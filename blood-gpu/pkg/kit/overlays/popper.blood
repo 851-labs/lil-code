@@ -42,7 +42,9 @@ pub struct Popper {
 /// The id to open a panel beside: the control declared as `key` in this scope.
 pub fn anchor<Msg>(v: ui.View<Msg>, key: str) -> ui.Id { v.scope_id().child(key) }
 /// What is in the panel declared as `key` in this scope has ids under this one.
-pub fn popper_id<Msg>(v: ui.View<Msg>, key: str) -> ui.Id { v.scope_id().child(key).child("side").child("panel").child("on") }
+pub fn popper_id<Msg>(v: ui.View<Msg>, key: str) -> ui.Id {
+    v.scope_id().child(key).child("side").child("panel").child("on")
+}
 
 pub fn Pop.on<Msg>(mut s: Pop, m: PopMsg, mut c: ui.Cmds<Msg>) {
     match m {
@@ -72,7 +74,10 @@ struct PopGroups { holder: ui.Group, inner: Option<(ui.Group, ui.Group, ui.Group
 
 /// Draws a panel of `size`, or smaller where there is less room. `body` draws what is on it.
 @inline
-pub fn popper<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: Pop, size: ui.Size, o: Popper, p: Palette, send: |PopMsg| -> Msg, body: |mut ui.View<Msg>, f32, f32| -> ()) {
+pub fn popper<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, s: Pop, size: ui.Size, o: Popper, p: Palette, send: |PopMsg| -> Msg,
+    body: |mut ui.View<Msg>, f32, f32| -> ()
+) {
     let a = pop_at(mut v, s, o) { _ => size }
     let id = popper_id(v, key)
     let g = pop_open(mut v, key, s, a, o, p)
@@ -87,7 +92,9 @@ fn pop_at<Msg>(mut v: ui.View<Msg>, s: Pop, o: Popper, fit: |ui.Size| -> ui.Size
     if !s.open { return PopAt {} }
     let window = ui.Rect.new(0.0, o.top, v.width(), v.height() - o.top)
     let place = v.place_of(s.anchor)
-    if place is .Some(a) { return PopAt { at: if a.is_seen() { o.at.frame(a.rect, window, false, fit) } else { .None }, place } }
+    if place is .Some(a) {
+        return PopAt { at: if a.is_seen() { o.at.frame(a.rect, window, false, fit) } else { .None }, place }
+    }
     // Until then the panel is laid out unseen. So it can take the keyboard and scroll to its selection
     // before it shows.
     let size = fit(ui.Size { w: window.w - o.at.inset * 2.0, h: window.h - o.at.inset * 2.0 })
@@ -98,16 +105,50 @@ fn pop_open<Msg>(mut v: ui.View<Msg>, key: str, s: Pop, a: PopAt, o: Popper, p: 
     // A panel whose control left the view goes at once.
     let lost = s.open && a.at is .None
     let under = ui.Style { blocks_input: false }
-    let holder = v.open_stack(key, ui.Box { h: .Fill, style: v.style(ui.Style { snap_children: lost || p.reduce_motion, ..under }) })
+    let holder = v.open_stack(
+        key, ui.Box { h: .Fill, style: v.style(ui.Style { snap_children: lost || p.reduce_motion, ..under }) }
+    )
     let .Some(r) = a.at else { return PopGroups { holder: move holder, inner: .None } }
-    let side = v.open_col("side", ui.Box { h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 }, ..under }) })
+    let side = v.open_col(
+        "side",
+        ui.Box {
+            h: .Fill,
+            style: v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 }, ..under })
+        }
+    )
     // Like a local `NSMenu` it appears at once and is gone 0.24 s after it closes, the engine's usual fade.
     // A transition of its own would make it slide as well.
-    let panel = v.open_stack("panel", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style: v.style(ui.Style { radius: o.radius, squircle: true, opacity: if a.place is .None { 0.0 } else { 1.0 }, fade_exit: !p.reduce_motion, exit_group: if a.place is .None { 0u8 } else { POPPERS } }) })
-    if o.shadow { v.rect("shadow", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: o.radius, squircle: true, shadow_blur: 24.0, shadow_dy: 4.0, shadow_alpha: 0.15 }) }) }
+    let panel = v.open_stack(
+        "panel",
+        ui.Box {
+            w: .Fixed(r.w), h: .Fixed(r.h),
+            style: v.style(ui.Style {
+                radius: o.radius, squircle: true, opacity: if a.place is .None { 0.0 } else { 1.0 },
+                fade_exit: !p.reduce_motion, exit_group: if a.place is .None { 0u8 } else { POPPERS }
+            })
+        }
+    )
+    if o.shadow {
+        v.rect(
+            "shadow",
+            ui.Box {
+                h: .Fill,
+                style: v.style(ui.Style {
+                    bg: .Some(ui.Color.clear()), radius: o.radius, squircle: true, shadow_blur: 24.0, shadow_dy: 4.0,
+                    shadow_alpha: 0.15
+                })
+            }
+        )
+    }
     v.glass("glass", ui.GlassLook { id: o.glass, radius: o.radius }, .Fill, .Fill)
     // Everything on glass shares one layer, so a panel over other glass first clears what is written there.
-    let on = v.open_col("on", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, vibrancy: a.place is .Some(_), radius: o.radius, squircle: true }) })
+    let on = v.open_col(
+        "on",
+        ui.Box {
+            h: .Fill,
+            style: v.style(ui.Style { overlay: true, vibrancy: a.place is .Some(_), radius: o.radius, squircle: true })
+        }
+    )
     PopGroups { holder: move holder, inner: .Some((move side, move panel, move on)) }
 }
 
@@ -141,7 +182,9 @@ fn pop_close<Msg: std.Clone>(mut v: ui.View<Msg>, s: Pop, a: PopAt, move g: PopG
         if a.place is .Some(at) { v.pin_to(s.anchor, at) }
         v.end(move side)
         // In a layer of its own it comes before the keys of the page.
-        v.col("keys", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => v.key(.Escape, ui.Mods {}, says[0].clone()) }
+        v.col("keys", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+            v.key(.Escape, ui.Mods {}, says[0].clone())
+        }
     }
     v.end(move holder)
     if says.len() > 1 { v.tell(says[1].clone()) }

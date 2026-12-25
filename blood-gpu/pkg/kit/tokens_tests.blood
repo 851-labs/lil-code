@@ -4,16 +4,22 @@ namespace kit.tokens_tests
 /// In the order of `appkit.Probe.colors`.
 priv fn ours(p: kit.Palette) -> Vec<ui.Color> {
     [
-        p.label, p.secondary, p.tertiary, p.quaternary, p.placeholder, p.disabled, p.link, p.content, p.window, p.under_page
+        p.label, p.secondary, p.tertiary, p.quaternary, p.placeholder, p.disabled, p.link, p.content, p.window,
+        p.under_page
         p.separator, p.fill, p.fill_strong, p.fill_weak, p.control, p.accent, p.on_accent, p.selected, p.selected_quiet
         p.text_selection, p.text_selection_quiet, p.focus, p.find, p.red, p.orange, p.yellow, p.green, p.blue
     ]
 }
-priv fn encoded(l: f32) -> f64 { let x = l.to_f64(); if x <= 0.0031308 { x * 12.92 } else { 1.055 * x.pow(1.0 / 2.4) - 0.055 } }
+priv fn encoded(l: f32) -> f64 {
+    let x = l.to_f64()
+    if x <= 0.0031308 { x * 12.92 } else { 1.055 * x.pow(1.0 / 2.4) - 0.055 }
+}
 priv fn near(a: f64, b: f64, by: f64) -> bool { (a - b).abs() <= by }
 
 priv fn off_by(dark: bool) -> f64 needs { appkit.Probe, ui.WindowHost } {
-    let sh = ui.Window.open(64.0, 64.0, "look", if dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, ui.SurfaceMode.Headless {})
+    let sh = ui.Window.open(
+        64.0, 64.0, "look", if dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, ui.SurfaceMode.Headless {}
+    )
     defer sh.close()
     let look = sh.look()
     assert look.dark == dark
@@ -48,7 +54,10 @@ priv fn swatches(_s: Nothing, mut v: ui.View<Nothing>) {
 }
 /// Each channel must be `under * (1 - alpha) + over * alpha` of the encoded values, as in AppKit.
 priv fn blends(dark: bool) -> bool needs { ui.WindowHost } {
-    let sh = ui.Window.open(60.0, 20.0, "blend", if dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
+    let sh = ui.Window.open(
+        60.0, 20.0, "blend", if dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light },
+        ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x }
+    )
     defer sh.close()
     let w = ui.Scene.new<Nothing>(60.0, 20.0)
     let look = sh.look()
@@ -109,13 +118,18 @@ test "Controls get an edge only with Increase Contrast" {
 }
 test "A Core Animation spring keeps its frequency and damping" {
     let (down, up) = (kit.ca_spring(540.0, 34.0), kit.ca_spring(540.0, 24.0))
-    assert near(down.duration.to_f64(), kit.LIFT.enter.duration.to_f64(), 0.0005) && near(down.bounce.to_f64(), kit.LIFT.enter.bounce.to_f64(), 0.0005)
+    assert near(down.duration.to_f64(), kit.LIFT.enter.duration.to_f64(), 0.0005)
+    assert near(down.bounce.to_f64(), kit.LIFT.enter.bounce.to_f64(), 0.0005)
     assert near(up.bounce.to_f64(), kit.LIFT.exit.bounce.to_f64(), 0.0005)
 }
 /// Pixels of AppKit's own labels, read from captures on macOS 27: the material, then label to quaternary.
 test "Labels on materials land on AppKit's pixels" {
-    let glass: [(bool, [f64; 5]); 2] = [(true, [39.0, 233.0, 116.0, 90.0, 77.0]), (false, [237.0, 59.0, 135.0, 160.0, 173.0])]
-    let effect: [(bool, [f64; 5]); 2] = [(true, [75.0, 237.0, 199.0, 140.0, 110.0]), (false, [230.0, 69.0, 103.0, 166.0, 205.0])]
+    let glass: [(bool, [f64; 5]); 2] = [
+        (true, [39.0, 233.0, 116.0, 90.0, 77.0]), (false, [237.0, 59.0, 135.0, 160.0, 173.0])
+    ]
+    let effect: [(bool, [f64; 5]); 2] = [
+        (true, [75.0, 237.0, 199.0, 140.0, 110.0]), (false, [230.0, 69.0, 103.0, 166.0, 205.0])
+    ]
     for (dark, want) in glass { assert lands(kit.palette(dark).on_glass(), want) }
     for (dark, want) in effect { assert lands(kit.palette(dark).on_material(), want) }
 }
@@ -129,13 +143,20 @@ priv fn lands(p: kit.Palette, want: [f64]) -> bool {
 }
 
 priv fn frosted(_s: Nothing, mut v: ui.View<Nothing>) {
-    v.row("all", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(v.look().colors.text_background) }) }) { mut v =>
-        v.stack("panel", ui.Box { w: .Fixed(80.0), h: .Fixed(80.0), style: v.style(ui.Style { overlay: true, frost: 1.0 }) }) { mut _v => }
+    v.row(
+        "all", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(v.look().colors.text_background) }) }
+    ) { mut v =>
+        v.stack(
+            "panel", ui.Box { w: .Fixed(80.0), h: .Fixed(80.0), style: v.style(ui.Style { overlay: true, frost: 1.0 }) }
+        ) { mut _v => }
     }
 }
 /// The middle of a frosted panel over the content.
 priv fn frost_at(dark: bool) -> f64 needs { ui.WindowHost } {
-    let sh = ui.Window.open(80.0, 80.0, "frost", if dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
+    let sh = ui.Window.open(
+        80.0, 80.0, "frost", if dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light },
+        ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x }
+    )
     defer sh.close()
     let w = ui.Scene.new<Nothing>(80.0, 80.0)
     w.set_look(ui.Look.standard(dark))

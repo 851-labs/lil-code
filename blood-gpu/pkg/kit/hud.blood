@@ -45,7 +45,9 @@ pub struct FrameLog {
     own: Vec<u64> = []
 }
 
-pub fn FrameLog.new(cap: u64, refresh_hz: u64) -> FrameLog { FrameLog { cap, refresh_ms: if refresh_hz == 0 { 8.333 } else { 1000.0 / refresh_hz.to_f64() } } }
+pub fn FrameLog.new(cap: u64, refresh_hz: u64) -> FrameLog {
+    FrameLog { cap, refresh_ms: if refresh_hz == 0 { 8.333 } else { 1000.0 / refresh_hz.to_f64() } }
+}
 
 /// Longer than any rest.
 const NEVER: u64 = 1000000000000
@@ -93,7 +95,9 @@ priv fn after(seqs: Vec<u64>, seq: u64) -> Vec<u64> {
 /// the frame is due when the next event does.
 priv fn FrameLog.gap(l: FrameLog, t: ui.Turn, r: ui.FrameReceipt, at: u64) -> f64 {
     let rested = t.woke_ns == 0 || ms(t.slept_ns) > l.refresh_ms * 1.5
-    if l.last_ns != 0 && (l.last_moving || (!rested && !l.last_broken)) { return if at > l.last_ns { ms(at - l.last_ns) } else { 0.0 } }
+    if l.last_ns != 0 && (l.last_moving || (!rested && !l.last_broken)) {
+        return if at > l.last_ns { ms(at - l.last_ns) } else { 0.0 }
+    }
     if t.woke_ns == 0 || t.events == 0 || r.submit_ns < t.woke_ns + r.wait_ns { return 0.0 }
     let answer = ms(r.submit_ns - t.woke_ns - r.wait_ns)
     if answer > l.refresh_ms { answer } else { 0.0 }
@@ -118,7 +122,8 @@ pub fn FrameLog.receipt(mut l: FrameLog, r: ui.FrameReceipt) {
     if alone { return }
     let present = if t.present_ns > r.wait_ns { t.present_ns - r.wait_ns } else { 0 }
     l.samples.push(FrameSample {
-        seq: r.seq, input: ms(t.input_ns), draw: ms(t.draw_ns), layout: ms(t.layout_ns), present: ms(present), wait: ms(r.wait_ns)
+        seq: r.seq, input: ms(t.input_ns), draw: ms(t.draw_ns), layout: ms(t.layout_ns), present: ms(present),
+        wait: ms(r.wait_ns)
         gpu: ms(r.gpu_ns), draws: r.draws, gap, dropped: missed(gap, l.refresh_ms), shown: r.shown_ns != 0
     })
     if l.cap != 0 && l.samples.len() > l.cap { l.samples = l.samples.slice(l.samples.len() - l.cap, l.samples.len()) }
@@ -128,7 +133,9 @@ pub fn FrameLog.receipt(mut l: FrameLog, r: ui.FrameReceipt) {
 pub fn percentile(values: Vec<f64>, share: u64) -> f64 {
     if values.is_empty() { return 0.0 }
     let sorted = values.clone()
-    sorted.sort_by { a, b => if a < b { std.Ordering.Less } else if a > b { std.Ordering.Greater } else { std.Ordering.Equal } }
+    sorted.sort_by { a, b =>
+        if a < b { std.Ordering.Less } else if a > b { std.Ordering.Greater } else { std.Ordering.Equal }
+    }
     let rank = (sorted.len() * share + 999) / 1000
     sorted[if rank == 0 { 0 } else { rank - 1 }]
 }
@@ -153,7 +160,9 @@ priv fn row<Msg>(name: str, title: str, a: str, b: str, c: str, style: ui.StyleI
 priv fn cell<Msg>(name: str, value: str, style: ui.StyleId, mut v: ui.View<Msg>) {
     v.row(name, ui.Box { w: .Fixed(58.0), justify: .End }) { mut v => v.text("text", value, style) }
 }
-priv fn figure(values: Vec<f64>, share: u64) -> str { if values.is_empty() { "–" } else { std.text.fmt_f64_fixed(percentile(values, share), 1) } }
+priv fn figure(values: Vec<f64>, share: u64) -> str {
+    if values.is_empty() { "–" } else { std.text.fmt_f64_fixed(percentile(values, share), 1) }
+}
 priv fn figures<Msg>(name: str, values: Vec<f64>, style: ui.StyleId, mut v: ui.View<Msg>) {
     row(name, name, figure(values, 500), figure(values, 950), figure(values, 990), style, mut v)
 }
@@ -176,11 +185,16 @@ pub fn hud<Msg>(l: FrameLog, mut v: ui.View<Msg>) {
     let draws = if shown.is_empty() { 0 } else { shown[shown.len() - 1].draws }
     let rate = percentile(gaps, 500)
     // A display shows no more than its refresh rate, even if covered frames were handed over sooner.
-    let fps = if rate > 0.0 { "${(1000.0 / (if rate < l.refresh_ms { l.refresh_ms } else { rate }) + 0.5).floor().to_u64()} fps" } else { "still" }
+    let fps = if rate > 0.0 {
+        "${(1000.0 / (if rate < l.refresh_ms { l.refresh_ms } else { rate }) + 0.5).floor().to_u64()} fps"
+    } else { "still" }
     let strong = v.style(ui.Style { font: Text.Subheadline.weight(ui.FACE_MONO), color: .Some(white(0.9)) })
     let quiet = v.style(ui.Style { font: Text.Subheadline.weight(ui.FACE_MONO), color: .Some(white(0.6)) })
     let layer = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets.all(SPACE_M) })
-    let panel = v.style(ui.Style { radius: 10.0, squircle: true, pad: ui.Insets.all(10.0), bg: .Some(ui.Color.from_rgb(0x18181A, 1.0)), border: .Some(white(0.12)), border_w: 0.5 })
+    let panel = v.style(ui.Style {
+        radius: 10.0, squircle: true, pad: ui.Insets.all(10.0), bg: .Some(ui.Color.from_rgb(0x18181A, 1.0)),
+        border: .Some(white(0.12)), border_w: 0.5
+    })
     v.col("hud", ui.Box { h: .Fill, justify: .End, align: .End, style: layer }) { mut v =>
         v.col("panel", ui.Box { w: .Fixed(HUD_W + 20.0), gap: SPACE_XS, style: panel }) { mut v =>
             v.row("top", ui.Box { justify: .SpaceBetween }) { mut v =>
@@ -192,14 +206,29 @@ pub fn hud<Msg>(l: FrameLog, mut v: ui.View<Msg>) {
                 let x = HUD_W - shown.len().to_f32() * step + step / 2.0
                 for s in shown {
                     let total = if s.gap > 0.0 { s.gap } else { s.cpu() }
-                    let ink = if s.dropped > 1 { ui.Color.from_rgb(0xFF453A, 1.0) } else if s.dropped == 1 { ui.Color.from_rgb(0xFF9F0A, 1.0) } else { white(0.28) }
-                    c.line(ui.canvas.Pt { x, y: GRAPH_H }, ui.canvas.Pt { x, y: GRAPH_H - bar(total) }, ui.canvas.StrokeStyle { width: step - 0.5, ink })
-                    c.line(ui.canvas.Pt { x, y: GRAPH_H }, ui.canvas.Pt { x, y: GRAPH_H - bar(s.cpu()) }, ui.canvas.StrokeStyle { width: step - 0.5, ink: ui.Color.from_rgb(0x30D158, 1.0) })
+                    let ink = if s.dropped > 1 {
+                        ui.Color.from_rgb(0xFF453A, 1.0)
+                    } else if s.dropped == 1 {
+                        ui.Color.from_rgb(0xFF9F0A, 1.0)
+                    } else {
+                        white(0.28)
+                    }
+                    c.line(
+                        ui.canvas.Pt { x, y: GRAPH_H }, ui.canvas.Pt { x, y: GRAPH_H - bar(total) },
+                        ui.canvas.StrokeStyle { width: step - 0.5, ink }
+                    )
+                    c.line(
+                        ui.canvas.Pt { x, y: GRAPH_H }, ui.canvas.Pt { x, y: GRAPH_H - bar(s.cpu()) },
+                        ui.canvas.StrokeStyle { width: step - 0.5, ink: ui.Color.from_rgb(0x30D158, 1.0) }
+                    )
                     x += step
                 }
                 for n in 1..3 {
                     let y = GRAPH_H - bar(l.refresh_ms * n.to_f64())
-                    c.line(ui.canvas.Pt { x: 0.0, y }, ui.canvas.Pt { x: HUD_W, y }, ui.canvas.StrokeStyle { width: 0.5, ink: white(0.35) })
+                    c.line(
+                        ui.canvas.Pt { x: 0.0, y }, ui.canvas.Pt { x: HUD_W, y },
+                        ui.canvas.StrokeStyle { width: 0.5, ink: white(0.35) }
+                    )
                 }
             }
             row("head", "ms", "p50", "p95", "p99", quiet, mut v)

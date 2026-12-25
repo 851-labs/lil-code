@@ -56,7 +56,11 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: f32, s: Sli
             })
         }
         let r = ui.Rect.new(x - held * 1.5, 0.0, SLIDER_KNOB + held * 3.0, SLIDER_H)
-        if f.ring { ornament(mut v, "pinned", r, ui.Style {}) { mut v => pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, r.w, r.h), r.h, p) } }
+        if f.ring {
+            ornament(mut v, "pinned", r, ui.Style {}) { mut v =>
+                pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, r.w, r.h), r.h, p)
+            }
+        }
         ornament(mut v, "ring", r, ui.Style { corners: .Capsule, focus_for: id }) { mut v => }
         knob(mut v, r, u.enabled, p)
     }

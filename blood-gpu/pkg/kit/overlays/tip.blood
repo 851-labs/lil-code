@@ -120,7 +120,9 @@ fn tip_frame(x: f32, y: f32, size: ui.Size, window: ui.Size) -> ui.Rect {
 
 /// Draws the tip that is due.
 pub fn tip_layer<Msg>(mut v: ui.View<Msg>, s: Tips, p: Palette, send: |move TipMsg| -> Msg) {
-    let holder = v.open_stack("tips", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
+    let holder = v.open_stack(
+        "tips", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }
+    )
     if s.due && !s.hushed && s.at is .Some(pointer) { tip_box(mut v, s.text, pointer, p) }
     v.decorative()
     v.end(move holder)
@@ -135,16 +137,32 @@ fn tip_box<Msg>(mut v: ui.View<Msg>, text: str, pointer: (f32, f32), p: Palette)
     let window = ui.Size { w: v.width(), h: v.height() }
     let room = std.num.min<f32>(TIP_W, window.w - SPACE_S - TIP_PAD_X * 2.0)
     let flow = v.wrap_rich(text, [ui.RichSpan { end: text.len.to_u32(), font }], room)
-    let size = ui.Size { w: std.f32.ceil(flow.width) + TIP_PAD_X * 2.0, h: flow.lines.len().to_f32() * TIP_LINE + TIP_PAD_Y * 2.0 }
+    let size = ui.Size {
+        w: std.f32.ceil(flow.width) + TIP_PAD_X * 2.0, h: flow.lines.len().to_f32() * TIP_LINE + TIP_PAD_Y * 2.0
+    }
     let r = tip_frame(pointer.0, pointer.1, size, window)
-    let hold = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } })
-    let look = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(if p.dark { 0x2D2D2D } else { 0xF3F3F3 }, 1.0)), border_w: 0.5, border: .Some(p.ink(if p.dark { 0.2 } else { 0.16 })), radius: RADIUS_FIELD, squircle: true, shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: 0.2, fade_exit: true, transition: .Curve(FADE), blocks_input: false })
+    let hold = v.style(ui.Style {
+        overlay: true, blocks_input: false, pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 }
+    })
+    let look = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(if p.dark { 0x2D2D2D } else { 0xF3F3F3 }, 1.0)), border_w: 0.5,
+        border: .Some(p.ink(if p.dark { 0.2 } else { 0.16 })), radius: RADIUS_FIELD, squircle: true, shadow_blur: 10.0,
+        shadow_dy: 3.0, shadow_alpha: 0.2, fade_exit: true, transition: .Curve(FADE), blocks_input: false
+    })
     v.col("place", ui.Box { h: .Fill, style: hold }) { mut v =>
-        v.col("tip", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), pad: ui.Insets { left: TIP_PAD_X, top: TIP_PAD_Y, right: 0.0, bottom: 0.0 }, style: look }) { mut v =>
+        v.col(
+            "tip",
+            ui.Box {
+                w: .Fixed(r.w), h: .Fixed(r.h),
+                pad: ui.Insets { left: TIP_PAD_X, top: TIP_PAD_Y, right: 0.0, bottom: 0.0 }, style: look
+            }
+        ) { mut v =>
             let ink = v.style(ui.Style { font, color: .Some(p.label) })
             for i in 0..flow.lines.len() {
                 let l = flow.lines[i]
-                v.text_box("$i", text[l.start.to_u64()..l.end.to_u64()], .Fixed(std.f32.ceil(l.w) + 1.0), .Fixed(TIP_LINE), ink)
+                v.text_box(
+                    "$i", text[l.start.to_u64()..l.end.to_u64()], .Fixed(std.f32.ceil(l.w) + 1.0), .Fixed(TIP_LINE), ink
+                )
             }
         }
     }

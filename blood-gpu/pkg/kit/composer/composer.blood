@@ -122,11 +122,18 @@ pub fn on(mut s: State, setup: Setup, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Ou
                 .Nothing => .Nothing
                 .Edited => if before is .Some(was) { s.editor = was.clone(); .Nothing } else { .Edited }
                 // Return sends even while a turn runs: the owner queues or steers with it.
-                .Submit => if !setup.read_only && !(setup.primary is .Waiting) && has_message(s.editor.text) { .Send } else { .Nothing }
+                .Submit => {
+                    let sends = !setup.read_only && !(setup.primary is .Waiting) && has_message(s.editor.text)
+                    if sends { .Send } else { .Nothing }
+                }
             }
         }
         // Stop always works. Send waits until an input method is done with its text.
-        .Press => if !ready(s, setup) { .Nothing } else if setup.primary is .Stop { .Stop } else if s.editor.composing() { .Nothing } else { .Send }
+        .Press => {
+            if !ready(s, setup) { return .Nothing }
+            if setup.primary is .Stop { return .Stop }
+            if s.editor.composing() { .Nothing } else { .Send }
+        }
         .Attach => .Attach
         .Menu(which, m) => s.choose(setup, which, move m, mut cmds)
         .Tip(m) => { s.tips.on(move m, mut cmds) { move m => .Tip(move m) }; .Nothing }
@@ -144,7 +151,9 @@ pub fn sent(mut s: State) -> str {
 }
 
 /// The keyboard target of the composer declared as `key` in the scope `at`.
-pub fn focus_id(at: ui.Id, key: str) -> ui.Id { at.child(key).child("on").child("edit").child("edit").child("area").child("text") }
+pub fn focus_id(at: ui.Id, key: str) -> ui.Id {
+    at.child(key).child("on").child("edit").child("edit").child("area").child("text")
+}
 
 fn notice_h(setup: Setup) -> f32 { match setup.notice { .Some(n) => if n.inline { 20.0 } else { 28.0 }, .None => 0.0 } }
 
@@ -157,7 +166,8 @@ pub fn height(lines: u64, setup: Setup) -> f32 {
 
 priv fn area_look(setup: Setup, p: kit.Palette) -> ui.AreaLook {
     ui.AreaLook {
-        font: kit.Text.Body.font(), line_h: LINE, color: if setup.ghost { ui.Color.clear() } else { p.ink(1.0) }, caret: if setup.ghost { ui.Color.clear() } else { p.accent }, bar: p.ink(0.4)
+        font: kit.Text.Body.font(), line_h: LINE, color: if setup.ghost { ui.Color.clear() } else { p.ink(1.0) },
+        caret: if setup.ghost { ui.Color.clear() } else { p.accent }, bar: p.ink(0.4)
         selection: p.text_selection, behind: p.text_selection_quiet, front: p.key
         label: "Message", hint: setup.prompt.clone()
     }
@@ -211,7 +221,9 @@ pub fn draw(mut v: ui.View<Msg>, key: str, s: State, setup: Setup, o: Panel, p: 
                 }
             }
             Desk { s, setup, fit, p, t: tones(p) }.draw(mut v, w, h)
-            v.col("edit", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: TEXT_X, top: TEXT_Y + above } }) { mut v =>
+            v.col(
+                "edit", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: TEXT_X, top: TEXT_Y + above } }
+            ) { mut v =>
                 v.scope("area", |move m: ui.AreaMsg| -> Msg { .Edit(move m) }) { mut v =>
                     let now = h - AROUND - room - above
                     s.editor.draw("text", flow, look, now, to - AROUND - extra - files, mut v)

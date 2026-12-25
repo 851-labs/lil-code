@@ -30,11 +30,15 @@ pub fn bare_field<Msg>(mut v: ui.View<Msg>, ink: ui.Color, pad: ui.Insets, p: Pa
 }
 
 /// `label` is what VoiceOver calls it. The engine edits the text and `send` gets all of it.
-pub fn text_field<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: str, o: Field, p: Palette, send: |move str| -> Msg) {
+pub fn text_field<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, value: str, o: Field, p: Palette, send: |move str| -> Msg
+) {
     let id = field_id(v.scope_id().child(key))
     let f = feel(mut v, id, o.use, p)
     let font = Text.Body.font()
-    v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id }) }) { mut v =>
+    v.stack(
+        key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id }) }
+    ) { mut v =>
         field_face(mut v, f, o.w, o.h, p)
         let ink = if !o.use.enabled { p.ink(DIM) } else if value == "" { p.secondary } else { p.label }
         let words = if value == "" { o.prompt } else { value }
@@ -43,7 +47,9 @@ pub fn text_field<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: str, o:
             v.field("field", o.prompt, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
             v.describe_name(label)
         } else {
-            v.stack("field", ui.Box { h: .Fill, style: v.style(ui.Style { pad: FIELD_TEXT, clip_children: true }) }) { mut v =>
+            v.stack(
+                "field", ui.Box { h: .Fill, style: v.style(ui.Style { pad: FIELD_TEXT, clip_children: true }) }
+            ) { mut v =>
                 v.describe_role(.TextField)
                 v.describe_name(label)
                 v.describe(ui.DISABLED, value)
@@ -56,5 +62,11 @@ pub fn text_field<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: str, o:
 
 /// What is wrong with a field, right under it. It keeps its room while there is nothing to say.
 pub fn field_note<Msg>(mut v: ui.View<Msg>, key: str, note: str, w: f32, p: Palette) {
-    v.text_box(key, note, .Fixed(w), .Fixed(18.0), v.style(ui.Style { font: Text.Callout.font(), color: .Some(p.secondary), pad: ui.Insets { left: CELL, top: 0.0, right: CELL, bottom: 3.0 } }))
+    v.text_box(
+        key, note, .Fixed(w), .Fixed(18.0),
+        v.style(ui.Style {
+            font: Text.Callout.font(), color: .Some(p.secondary),
+            pad: ui.Insets { left: CELL, top: 0.0, right: CELL, bottom: 3.0 }
+        })
+    )
 }

@@ -29,7 +29,10 @@ fn track_stop<Msg>(mut v: ui.View<Msg>, ids: [ui.Id], live: [bool], chosen: Opti
 }
 
 /// Makes the target button segment `i`. Its left edges are `xs`, of a control `w` by `h`.
-fn track_keys<Msg>(mut v: ui.View<Msg>, group: ui.Id, i: u64, stop: u64, xs: [f32], w: f32, h: f32, live: [bool], slides: bool, send: |u64| -> Msg) {
+fn track_keys<Msg>(
+    mut v: ui.View<Msg>, group: ui.Id, i: u64, stop: u64, xs: [f32], w: f32, h: f32, live: [bool], slides: bool,
+    send: |u64| -> Msg
+) {
     if i != stop { v.skip_tab() }
     if !live[i] { return }
     v.walk_in(group)

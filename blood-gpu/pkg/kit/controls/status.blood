@@ -20,10 +20,18 @@ pub fn progress<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: Option<f3
             .Some(to) => {
                 let t = ui.clamp01(v.spring("value", ui.clamp01(to), ui.motion.REFLOW))
                 v.describe_u64(0u8, std.f32.round(ui.clamp01(to) * 100.0).to_u64())
-                if t > 0.0 { ornament(mut v, "fill", ui.Rect.new(0.0, 0.0, std.num.max<f32>(w * t, BAR_H), BAR_H), ui.Style { corners: .Capsule, bg: .Some(fill) }) { mut v => } }
+                if t > 0.0 {
+                    ornament(
+                        mut v, "fill", ui.Rect.new(0.0, 0.0, std.num.max<f32>(w * t, BAR_H), BAR_H),
+                        ui.Style { corners: .Capsule, bg: .Some(fill) }
+                    ) { mut v => }
+                }
             }
             .None => v.canvas("travel", ui.Size { w, h: BAR_H }) { mut c, _ =>
-                let st = ui.canvas.StrokeStyle { width: BAR_H, ink: fill, caps: ui.CAP_ROUND, s0: 0.0, s1: 0.3, drift: .Slide { period_ns: 1_400_000_000 } }
+                let st = ui.canvas.StrokeStyle {
+                    width: BAR_H, ink: fill, caps: ui.CAP_ROUND, s0: 0.0, s1: 0.3,
+                    drift: .Slide { period_ns: 1_400_000_000 }
+                }
                 c.line(ui.canvas.Pt.new(BAR_H / 2.0, BAR_H / 2.0), ui.canvas.Pt.new(w - BAR_H / 2.0, BAR_H / 2.0), st)
             }
         }
@@ -38,8 +46,14 @@ pub fn spinner<Msg>(mut v: ui.View<Msg>, key: str, label: str, side: f32, p: Pal
         for i in 0..8 {
             let a = i.to_f32() * ui.motion.TAU / 8.0
             let (x, y) = (std.f32.sin(a), 0.0 - std.f32.cos(a))
-            let st = ui.canvas.StrokeStyle { width: side / 8.0, ink: p.ink(0.55), caps: ui.CAP_ROUND, drift: .Fade { period_ns: 900_000_000, low: 0.12, turn: (8 - i).to_f32() / 8.0 } }
-            c.line(ui.canvas.Pt.new(mid + x * side * 0.25, mid + y * side * 0.25), ui.canvas.Pt.new(mid + x * side * 0.4375, mid + y * side * 0.4375), st)
+            let st = ui.canvas.StrokeStyle {
+                width: side / 8.0, ink: p.ink(0.55), caps: ui.CAP_ROUND,
+                drift: .Fade { period_ns: 900_000_000, low: 0.12, turn: (8 - i).to_f32() / 8.0 }
+            }
+            c.line(
+                ui.canvas.Pt.new(mid + x * side * 0.25, mid + y * side * 0.25),
+                ui.canvas.Pt.new(mid + x * side * 0.4375, mid + y * side * 0.4375), st
+            )
         }
     }
     v.describe_role(.Progress)
@@ -56,8 +70,17 @@ pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, text: str, tone: Tone, u: Use, 
     let loud = !(tone is .Quiet) && live
     v.stack(key, ui.Box { w: .Fixed(want), h: .Fixed(16.0) }) { mut v =>
         let w = v.spring("w", want, ui.motion.POP)
-        plate(mut v, ui.Rect.new((want - w) / 2.0, 0.0, w, 16.0), 8.0, if !loud { p.ink(0.1) } else if tone is .Accent { p.accent } else { p.red })
-        v.text_box("text", text, .Fill, .Fill, v.style(ui.Style { font, color: .Some(if loud { white(1.0) } else if u.enabled { p.secondary } else { p.ink(DIM) }), pad: ui.Insets { left: 0.0, top: 1.0, right: 0.0, bottom: 1.0 } }))
+        plate(
+            mut v, ui.Rect.new((want - w) / 2.0, 0.0, w, 16.0), 8.0,
+            if !loud { p.ink(0.1) } else if tone is .Accent { p.accent } else { p.red }
+        )
+        v.text_box(
+            "text", text, .Fill, .Fill,
+            v.style(ui.Style {
+                font, color: .Some(if loud { white(1.0) } else if u.enabled { p.secondary } else { p.ink(DIM) }),
+                pad: ui.Insets { left: 0.0, top: 1.0, right: 0.0, bottom: 1.0 }
+            })
+        )
     }
 }
 
@@ -65,7 +88,10 @@ pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, text: str, tone: Tone, u: Use, 
 pub fn disclosure<Msg>(mut v: ui.View<Msg>, key: str, label: str, open: bool, u: Use, p: Palette, move msg: Msg) {
     let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)
-    v.stack(key, ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: v.style(ui.Style { radius: RADIUS_SMALL, focus_for: id }) }) { mut v =>
+    v.stack(
+        key,
+        ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: v.style(ui.Style { radius: RADIUS_SMALL, focus_for: id }) }
+    ) { mut v =>
         let turn = v.spring("turn", flag(open), THROW)
         pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, 16.0, 16.0), 4.0, p)
         touch(mut v, label, u, move msg)
@@ -82,14 +108,21 @@ fn chevron<Msg>(mut v: ui.View<Msg>, turn: f32, side: f32, ink: ui.Color) {
         let a = turn * ui.motion.TAU / 4.0
         let st = ui.canvas.StrokeStyle { width: 1.6, ink, caps: ui.CAP_ROUND }
         let tip = ui.canvas.Pt.new(mid.x + 1.7, mid.y).rotate(mid, a)
-        elbow(mut c, ui.canvas.Pt.new(mid.x - 1.6, mid.y - 3.3).rotate(mid, a), tip, ui.canvas.Pt.new(mid.x - 1.6, mid.y + 3.3).rotate(mid, a), st)
+        elbow(
+            mut c, ui.canvas.Pt.new(mid.x - 1.6, mid.y - 3.3).rotate(mid, a), tip,
+            ui.canvas.Pt.new(mid.x - 1.6, mid.y + 3.3).rotate(mid, a), st
+        )
     }
     v.decorative()
 }
 
 /// How something is doing, as a dot with a name for VoiceOver.
 pub fn status_dot<Msg>(mut v: ui.View<Msg>, key: str, label: str, ink: ui.Color) {
-    v.col(key, ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink) }) }) { mut v => v.describe_name(label) }
+    v.col(
+        key, ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink) }) }
+    ) { mut v =>
+        v.describe_name(label)
+    }
 }
 
 /// "Connected" with its check, "Disconnected" with its dash: a symbol in a color and quiet words.
@@ -97,6 +130,8 @@ pub fn status_line<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, words: st
     v.row(key, ui.Box { w: .Hug, h: .Fixed(18.0), gap: 6.0, align: .Center }) { mut v =>
         v.system_symbol("image", symbol.name(), 18.0, BODY, 0u8, .Color { color: ink })
         v.decorative()
-        v.text_box("words", words, .Hug, .Fixed(16.0), v.style(ui.Style { font: Text.Body.font(), color: .Some(p.secondary) }))
+        v.text_box(
+            "words", words, .Hug, .Fixed(16.0), v.style(ui.Style { font: Text.Body.font(), color: .Some(p.secondary) })
+        )
     }
 }

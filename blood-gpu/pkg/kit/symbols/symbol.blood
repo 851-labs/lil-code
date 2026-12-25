@@ -6,7 +6,8 @@ namespace kit
 /// `info`, with the width of `NSImage` at 13 points Regular.
 @derive(Eq, Show) pub enum Symbol {
     None
-    ArrowClockwise, ArrowCounterclockwise, ArrowDown, ArrowTriangleBranch, ArrowTurnDownLeft, ArrowUp, ArrowUpRightSquare
+    ArrowClockwise, ArrowCounterclockwise, ArrowDown, ArrowTriangleBranch, ArrowTurnDownLeft, ArrowUp,
+    ArrowUpRightSquare
     Bold, BubbleLeft, Checkmark, CheckmarkCircleFill, CheckmarkShield, ChevronBackward, ChevronDown
     ChevronForward, ChevronUpChevronDown, CircleLefthalfFilled, Command, Cpu, DocOnDoc, Ellipsis
     ExclamationmarkCircle, ExclamationmarkTriangleFill, Eye, EyeSlash, Folder, FolderBadgePlus, Gearshape
@@ -149,7 +150,10 @@ fn symbol_at<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, x: f32, pt: f32
     // Padding can't start left of the group, so near its edge the square is smaller. Above and below
     // it goes past a low group.
     let side = std.num.min<f32>(SYMBOL_ROOM, (x + dx) * 2.0)
-    let pad = ui.Insets { left: x + dx - side / 2.0, top: std.num.max<f32>(dy * 2.0, 0.0), right: 0.0, bottom: std.num.max<f32>(dy * -2.0, 0.0) }
+    let pad = ui.Insets {
+        left: x + dx - side / 2.0, top: std.num.max<f32>(dy * 2.0, 0.0), right: 0.0,
+        bottom: std.num.max<f32>(dy * -2.0, 0.0)
+    }
     v.col(key, ui.Box { h: .Fill, justify: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
         v.decorative()
         v.system_symbol("image", symbol.name(), side, pt, weight, .Color { color: ink })
@@ -165,7 +169,9 @@ pub fn place_symbol<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, r: ui.Re
     let odd = std.f32.round((r.w - size) / 2.0) * 2.0 != r.w - size
     let nudge: f32 = if fit == 1.0 && odd { 0.5 } else { 0.0 }
     let box = ui.Rect.new(r.x + (r.w - side) / 2.0 + nudge, r.y + (r.h - side) / 2.0 - nudge, side, side)
-    place(mut v, key, box) { mut v => v.system_symbol("image", symbol.name(), side, pt * fit, 0u8, .Color { color: ink }) }
+    place(mut v, key, box) { mut v =>
+        v.system_symbol("image", symbol.name(), side, pt * fit, 0u8, .Color { color: ink })
+    }
     v.decorative()
 }
 

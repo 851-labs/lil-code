@@ -45,7 +45,9 @@ fn Segment.label(g: Segment) -> str { if g.name != "" { g.name.clone() } else { 
 fn is_in(list: [u64], i: u64) -> bool { for x in list { if x == i { return true } }; false }
 
 /// The room of a segment's symbol and what is between it and the title.
-fn Segment.lead(g: Segment) -> f32 { if g.symbol.is_none() { 0.0 } else { g.symbol.width(BODY) + if g.title != "" { SYMBOL_GAP } else { 0.0 } } }
+fn Segment.lead(g: Segment) -> f32 {
+    if g.symbol.is_none() { 0.0 } else { g.symbol.width(BODY) + if g.title != "" { SYMBOL_GAP } else { 0.0 } }
+}
 
 /// How much of a segment its symbol and title take.
 fn segment_ink<Msg>(mut v: ui.View<Msg>, g: Segment) -> f32 {
@@ -95,7 +97,10 @@ pub fn segmented_width<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Segmented)
 
 /// `chosen` are the indices that are on, and `send` gets the index that was pressed. Tab stops once,
 /// the arrow keys go from segment to segment and Space presses.
-pub fn segmented<Msg>(mut v: ui.View<Msg>, key: str, label: str, items: [Segment], chosen: [u64], s: Segmented, p: Palette, send: |u64| -> Msg) {
+pub fn segmented<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, items: [Segment], chosen: [u64], s: Segmented, p: Palette,
+    send: |u64| -> Msg
+) {
     let n = items.len()
     if n == 0 { return }
     let widths = segmented_widths(mut v, items, s)
@@ -116,7 +121,10 @@ pub fn segmented<Msg>(mut v: ui.View<Msg>, key: str, label: str, items: [Segment
         v.describe_name(label)
         if s.choosing is .One {
             v.describe_role(.RadioGroup)
-            v.describe(if s.use.enabled { 0u8 } else { ui.DISABLED }, if chosen.len() > 0 && chosen[0] < n { items[chosen[0]].label() } else { "" })
+            v.describe(
+                if s.use.enabled { 0u8 } else { ui.DISABLED },
+                if chosen.len() > 0 && chosen[0] < n { items[chosen[0]].label() } else { "" }
+            )
         }
         plate(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p.ink(CONTROL))
         chosen_plates(mut v, xs, w, h, round, chosen, front, s.use.enabled, p)
@@ -138,9 +146,16 @@ pub fn segmented<Msg>(mut v: ui.View<Msg>, key: str, label: str, items: [Segment
             segment_symbol(mut v, i, items[i], r, segment_color(is_in(chosen, i) && front, live[i], p))
             let hold = v.style(ui.Style { pad: ui.Insets { left: r.x, top: 0.0, right: 0.0, bottom: 0.0 } })
             v.col("segment-${i}", ui.Box { h: .Fill, style: hold }) { mut v =>
-                v.stack("face", ui.Box { w: .Fixed(r.w), h: .Fixed(h), style: v.style(ui.Style { radius: round, focus_for: ids[i] }) }) { mut v =>
+                v.stack(
+                    "face",
+                    ui.Box {
+                        w: .Fixed(r.w), h: .Fixed(h), style: v.style(ui.Style { radius: round, focus_for: ids[i] })
+                    }
+                ) { mut v =>
                     touch(mut v, items[i].label(), Use { enabled: live[i], ..s.use }, send(i))
-                    match s.choosing { .One => v.describe_role(.Radio), .Any => v.describe_role(.CheckBox), .Momentary => {} }
+                    match s.choosing {
+                        .One => v.describe_role(.Radio), .Any => v.describe_role(.CheckBox), .Momentary => {}
+                    }
                     if is_in(chosen, i) { v.describe(ui.CHECKED, "") }
                     track_keys(mut v, id, i, stop, xs, w, h, live, slides, send)
                 }
@@ -155,7 +170,9 @@ fn Segmented.round(s: Segmented) -> f32 {
 }
 
 /// Neighbors that are both chosen share one plate with a line between them.
-fn chosen_plates<Msg>(mut v: ui.View<Msg>, xs: [f32], w: f32, h: f32, round: f32, chosen: [u64], front: bool, enabled: bool, p: Palette) {
+fn chosen_plates<Msg>(
+    mut v: ui.View<Msg>, xs: [f32], w: f32, h: f32, round: f32, chosen: [u64], front: bool, enabled: bool, p: Palette
+) {
     let n = xs.len()
     let fill = if !front { p.ink(WELL_BEHIND) } else { p.tinted(if enabled { p.accent } else { faded(p.accent) }) }
     let i: u64 = 0
@@ -168,7 +185,9 @@ fn chosen_plates<Msg>(mut v: ui.View<Msg>, xs: [f32], w: f32, h: f32, round: f32
     }
 }
 
-fn segment_color(lit: bool, live: bool, p: Palette) -> ui.Color { if lit { white(if live { 1.0 } else { 0.45 }) } else { p.words(live) } }
+fn segment_color(lit: bool, live: bool, p: Palette) -> ui.Color {
+    if lit { white(if live { 1.0 } else { 0.45 }) } else { p.words(live) }
+}
 
 fn segment_title<Msg>(mut v: ui.View<Msg>, g: Segment, r: ui.Rect, ink: ui.Color) {
     if g.title == "" { return }

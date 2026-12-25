@@ -20,7 +20,9 @@ pub fn Edge.tip(e: Edge) -> str { "Drag to resize the ${e.pane()}. Double-click 
 
 /// The pointer that holds the grip: where it took it in the window, and how wide the pane was.
 @derive(Copy, Eq) pub struct Divider { held: Option<(f32, f32)> = .None }
-@derive(Copy, Eq) pub enum DividerMsg { Take { x: f32, w: f32 }, Drag { x: f32, dir: f32, min: f32, max: f32 }, Drop, Set(f32), Reset }
+@derive(Copy, Eq) pub enum DividerMsg {
+    Take { x: f32, w: f32 }, Drag { x: f32, dir: f32, min: f32, max: f32 }, Drop, Set(f32), Reset
+}
 @derive(Copy, Eq, Show) pub enum Resize { To(f32), Reset }
 
 pub fn Divider.is_held(d: Divider) -> bool { d.held is .Some(_) }
@@ -28,7 +30,9 @@ pub fn Divider.is_held(d: Divider) -> bool { d.held is .Some(_) }
 pub fn Divider.on(mut d: Divider, m: DividerMsg) -> Option<Resize> {
     match m {
         .Take { x, w } => d.held = .Some((x, w))
-        .Drag { x, dir, min, max } => if d.held is .Some((from, w)) { return .Some(.To(std.num.clamp((w + dir * (x - from)).round(), min, max))) }
+        .Drag { x, dir, min, max } => if d.held is .Some((from, w)) {
+            return .Some(.To(std.num.clamp((w + dir * (x - from)).round(), min, max)))
+        }
         .Drop => d.held = .None
         .Set(w) => return .Some(.To(w))
         .Reset => { d.held = .None; return .Some(.Reset) }
@@ -61,7 +65,11 @@ pub fn divider<Msg>(
     v.on_input { move e =>
         let x = e.rect.x + e.x
         match e.kind {
-            .Down { button, clicks } => if !(button is .Left) { .Pass } else if clicks == 2 { .Send(send(.Reset)) } else { .Send(send(.Take { x, w })) }
+            .Down { button, clicks } => if !(button is .Left) { .Pass } else if clicks == 2 {
+                .Send(send(.Reset))
+            } else {
+                .Send(send(.Take { x, w }))
+            }
             .Move => if d.is_held() { .Send(send(.Drag { x, dir, min, max })) } else { .Pass }
             .Up { .. } | .Cancel => if d.is_held() { .Send(send(.Drop)) } else { .Pass }
             .Key { key, .. } => {

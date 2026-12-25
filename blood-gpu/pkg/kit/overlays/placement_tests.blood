@@ -4,15 +4,21 @@ namespace kit.placement_tests
 const WINDOW: ui.Rect = ui.Rect { x: 12.0, y: 20.0, w: 620.0, h: 480.0 }
 const ANCHOR: ui.Rect = ui.Rect { x: 260.0, y: 274.0, w: 90.0, h: 26.0 }
 
-priv fn at(p: kit.Placement, anchor: ui.Rect, window: ui.Rect, rtl: bool, w: f32, h: f32) -> Option<ui.Rect> { p.frame(anchor, window, rtl) { _ => ui.Size { w, h } } }
+priv fn at(p: kit.Placement, anchor: ui.Rect, window: ui.Rect, rtl: bool, w: f32, h: f32) -> Option<ui.Rect> {
+    p.frame(anchor, window, rtl) { _ => ui.Size { w, h } }
+}
 
 test "below and above" {
     assert at(kit.Placement {}, ANCHOR, WINDOW, false, 204.0, 120.0) == .Some(ui.Rect.new(260.0, 304.0, 204.0, 120.0))
-    assert at(kit.Placement { side: .Above, gap: 6.0 }, ANCHOR, WINDOW, false, 204.0, 120.0) == .Some(ui.Rect.new(260.0, 148.0, 204.0, 120.0))
+    assert at(
+        kit.Placement { side: .Above, gap: 6.0 }, ANCHOR, WINDOW, false, 204.0, 120.0
+    ) == .Some(ui.Rect.new(260.0, 148.0, 204.0, 120.0))
 }
 
 test "each edge, and the other way around from right to left" {
-    let cases: [(kit.Along, f32, f32); 3] = [(.Leading, 260.0, 146.0), (.Center, 203.0, 203.0), (.Trailing, 146.0, 260.0)]
+    let cases: [(kit.Along, f32, f32); 3] = [
+        (.Leading, 260.0, 146.0), (.Center, 203.0, 203.0), (.Trailing, 146.0, 260.0)
+    ]
     for (along, ltr, rtl) in cases {
         let p = kit.Placement { along }
         let a = at(p, ANCHOR, WINDOW, false, 204.0, 120.0) ?? ui.Rect.zero()
@@ -23,10 +29,14 @@ test "each edge, and the other way around from right to left" {
 
 test "it flips where there is more room, and stays in the window" {
     // Near the bottom right corner.
-    assert at(kit.Placement {}, ui.Rect.new(572.0, 464.0, 60.0, 26.0), WINDOW, false, 204.0, 120.0) == .Some(ui.Rect.new(420.0, 340.0, 204.0, 120.0))
+    assert at(
+        kit.Placement {}, ui.Rect.new(572.0, 464.0, 60.0, 26.0), WINDOW, false, 204.0, 120.0
+    ) == .Some(ui.Rect.new(420.0, 340.0, 204.0, 120.0))
     // Near the top, though it would rather be above.
     let p = kit.Placement { side: .Above, along: .Trailing, gap: 3.0, inset: 10.0 }
-    assert at(p, ui.Rect.new(17.0, 34.0, 48.0, 26.0), WINDOW, false, 204.0, 120.0) == .Some(ui.Rect.new(22.0, 63.0, 204.0, 120.0))
+    assert at(
+        p, ui.Rect.new(17.0, 34.0, 48.0, 26.0), WINDOW, false, 204.0, 120.0
+    ) == .Some(ui.Rect.new(22.0, 63.0, 204.0, 120.0))
 }
 
 test "a panel larger than the window is cut to the side it is on" {
@@ -36,7 +46,10 @@ test "a panel larger than the window is cut to the side it is on" {
 
 test "it measures again for the room that is left" {
     let asked: Vec<f32> = []
-    let r = kit.Placement {}.frame(ANCHOR, WINDOW, false) { room => asked.push(room.h); ui.Size { w: 204.0, h: if room.h > 300.0 { 400.0 } else { 224.0 } } }
+    let r = kit.Placement {}.frame(ANCHOR, WINDOW, false) { room =>
+        asked.push(room.h)
+        ui.Size { w: 204.0, h: if room.h > 300.0 { 400.0 } else { 224.0 } }
+    }
     assert asked == [464.0, 242.0] && (r ?? ui.Rect.zero()).h == 224.0
 }
 

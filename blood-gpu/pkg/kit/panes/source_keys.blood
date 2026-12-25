@@ -5,11 +5,15 @@ namespace kit.panes
 @derive(Copy, Eq) pub enum Step { Char, Word, Line, LineEnd, All }
 
 fn SourceView.key(s: SourceView, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<SourceMsg> {
-    if key is .Char { ch } && mods.cmd { return if ch == 'c' { .Send(.Copy) } else if ch == 'a' { .Send(.All) } else { .Pass } }
+    if key is .Char { ch } && mods.cmd {
+        return if ch == 'c' { .Send(.Copy) } else if ch == 'a' { .Send(.All) } else { .Pass }
+    }
     if mods.ctrl { return .Pass }
     if mods.shift {
         match key {
-            .Left | .Right => return .Send(.Extend { by: if mods.cmd { .LineEnd } else if mods.opt { .Word } else { .Char }, back: key is .Left })
+            .Left | .Right => return .Send(.Extend {
+                by: if mods.cmd { .LineEnd } else if mods.opt { .Word } else { .Char }, back: key is .Left
+            })
             .Up | .Down => return .Send(.Extend { by: if mods.cmd { .All } else { .Line }, back: key is .Up })
             .Home | .End => return .Send(.Extend { by: .All, back: key is .Home })
             _ => {}
@@ -18,7 +22,8 @@ fn SourceView.key(s: SourceView, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<Sourc
     if !s.scrolls || s.held.most() <= 0.0 || mods.opt { return .Pass }
     let page = kit.scroll.page(s.held)
     let by = match key {
-        .Up => if mods.cmd { 0.0 - s.held.all } else { 0.0 - s.source.line }, .Down => if mods.cmd { s.held.all } else { s.source.line }
+        .Up => if mods.cmd { 0.0 - s.held.all } else { 0.0 - s.source.line },
+        .Down => if mods.cmd { s.held.all } else { s.source.line }
         .PageUp => 0.0 - page, .PageDown => page, .Space => if mods.shift { 0.0 - page } else { page }
         .Home => 0.0 - s.held.all, .End => s.held.all, _ => return .Pass
     }
@@ -54,8 +59,20 @@ priv fn SourceView.moved(s: SourceView, at: u64, by: Step, back: bool) -> u64 {
         .Word => {
             let i = at
             // Past what is between the words, then to the end of the word.
-            while if back { i > 0 && !in_word(s.source.text, ui.prev_utf8_cluster(b, 0, i)) } else { i < b.len && !in_word(s.source.text, i) } { i = s.moved(i, .Char, back) }
-            while if back { i > 0 && in_word(s.source.text, ui.prev_utf8_cluster(b, 0, i)) } else { i < b.len && in_word(s.source.text, i) } { i = s.moved(i, .Char, back) }
+            while if back {
+                i > 0 && !in_word(s.source.text, ui.prev_utf8_cluster(b, 0, i))
+            } else {
+                i < b.len && !in_word(s.source.text, i)
+            } {
+                i = s.moved(i, .Char, back)
+            }
+            while if back {
+                i > 0 && in_word(s.source.text, ui.prev_utf8_cluster(b, 0, i))
+            } else {
+                i < b.len && in_word(s.source.text, i)
+            } {
+                i = s.moved(i, .Char, back)
+            }
             i
         }
         .Line => {
@@ -70,7 +87,11 @@ priv fn SourceView.moved(s: SourceView, at: u64, by: Step, back: bool) -> u64 {
     }
 }
 /// How far a line is set in, in cells.
-priv fn SourceView.inset(s: SourceView, line: Line) -> f32 { if line.goes_on { s.source.hang / (s.source.size * 0.618) } else { 0.0 } }
+priv fn SourceView.inset(s: SourceView, line: Line) -> f32 {
+    if line.goes_on { s.source.hang / (s.source.size * 0.618) } else { 0.0 }
+}
 priv fn in_word(text: str, at: u64) -> bool {
-    match std.text.Char.check(std.text.scalar_at(text, at)) { .Some(c) => std.text.is_alphanumeric(c) || std.text.scalar_at(text, at) == 95, .None => false }
+    match std.text.Char.check(std.text.scalar_at(text, at)) {
+        .Some(c) => std.text.is_alphanumeric(c) || std.text.scalar_at(text, at) == 95, .None => false
+    }
 }

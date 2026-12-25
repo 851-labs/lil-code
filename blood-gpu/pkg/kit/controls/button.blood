@@ -47,7 +47,9 @@ pub fn button_width<Msg>(mut v: ui.View<Msg>, label: str, b: Button) -> f32 {
     std.num.max<f32>(b.min_w, half_up(text) + (b.size.pad() * 2.0 + b.beside()))
 }
 /// The room for the symbol beside a title.
-fn Button.beside(b: Button) -> f32 { if !b.symbol.is_none() { b.symbol.width(b.size.type_size()) + SYMBOL_GAP } else { 0.0 } }
+fn Button.beside(b: Button) -> f32 {
+    if !b.symbol.is_none() { b.symbol.width(b.size.type_size()) + SYMBOL_GAP } else { 0.0 }
+}
 
 /// A capsule with a title, or with only a symbol: then give it a `w` and a `name`.
 pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Palette, move msg: Msg) {
@@ -55,7 +57,9 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Pale
     let w = button_width(mut v, label, b)
     let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, b.use, p)
-    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }) { mut v =>
+    v.stack(
+        key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }
+    ) { mut v =>
         let press = ui.clamp01(v.spring("press", flag(f.press), PRESS))
         plate(mut v, ui.Rect.new(0.0, 0.0, w, h), h, button_fill(b.role, f, press, b.use.enabled, p))
         pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, h), h, p)
@@ -72,7 +76,11 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Pale
         if b.help != "" && b.use.enabled { v.describe_help(name, b.help) }
         if !b.symbol.is_none() {
             let half = (beside - SYMBOL_GAP) / 2.0
-            symbol_at(mut v, "symbol", b.symbol, if label == "" { w / 2.0 } else if b.symbol_after { w - pad - half } else { pad + half }, b.size.type_size(), 0u8, ink)
+            symbol_at(
+                mut v, "symbol", b.symbol,
+                if label == "" { w / 2.0 } else if b.symbol_after { w - pad - half } else { pad + half },
+                b.size.type_size(), 0u8, ink
+            )
         }
     }
 }
@@ -96,12 +104,16 @@ pub struct IconButton {
 }
 
 /// A round button with an SF Symbol. `label` is what VoiceOver says.
-pub fn icon_button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, symbol: Symbol, b: IconButton, p: Palette, move msg: Msg) {
+pub fn icon_button<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, label: str, symbol: Symbol, b: IconButton, p: Palette, move msg: Msg
+) {
     let side = b.side
     let round = if b.corner > 0.0 { b.corner } else { side / 2.0 }
     let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, b.use, p)
-    v.stack(key, ui.Box { w: .Fixed(side), h: .Fixed(side), style: v.style(ui.Style { radius: round, focus_for: id }) }) { mut v =>
+    v.stack(
+        key, ui.Box { w: .Fixed(side), h: .Fixed(side), style: v.style(ui.Style { radius: round, focus_for: id }) }
+    ) { mut v =>
         let press = ui.clamp01(v.spring("press", flag(f.press || b.menu && v.menu_open(id)), PRESS))
         let on = v.spring("on", flag(b.on), ui.motion.SNAP)
         let r = ui.Rect.new(0.0, 0.0, side, side)
@@ -125,7 +137,9 @@ pub fn link<Msg>(mut v: ui.View<Msg>, key: str, label: str, u: Use, p: Palette, 
     let w = std.f32.ceil(v.measure_text(label, font))
     let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)
-    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(16.0), style: v.style(ui.Style { radius: 3.0, focus_for: id }) }) { mut v =>
+    v.stack(
+        key, ui.Box { w: .Fixed(w), h: .Fixed(16.0), style: v.style(ui.Style { radius: 3.0, focus_for: id }) }
+    ) { mut v =>
         let under = ui.clamp01(v.spring("under", flag(f.hover), ui.motion.SNAP))
         let press = ui.clamp01(v.spring("press", flag(f.press), PRESS))
         let ink = if !u.enabled { p.ink(DIM) } else { p.link.with_alpha(1.0 - 0.4 * press) }

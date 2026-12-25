@@ -1,7 +1,10 @@
 /// What the composer sends, how tall it is and where its controls go.
 namespace kit.composer_tests
 
-struct S { c: kit.composer.State = kit.composer.State {}, set: kit.composer.Setup = kit.composer.Setup {}, outs: Vec<kit.composer.Out> = [], w: f32 = 640.0 }
+struct S {
+    c: kit.composer.State = kit.composer.State {}, set: kit.composer.Setup = kit.composer.Setup {},
+    outs: Vec<kit.composer.Out> = [], w: f32 = 640.0
+}
 
 fn draw(s: S, mut v: ui.View<kit.composer.Msg>) {
     let _ = kit.composer.draw(mut v, "c", s.c, s.set, kit.composer.Panel { w: s.w, glass: 1 }, kit.palette(true))
@@ -31,11 +34,22 @@ fn Rig.wait(mut r: Rig, frames: u64) { for _ in 0..frames { r.input(.Tick { now_
 fn Rig.kind(mut r: Rig, text: str) { r.input(.Commit { text: text.clone() }) }
 fn Rig.enter(mut r: Rig, mods: ui.Mods) { r.input(.Key { key: .Enter, mods }) }
 fn Rig.click(mut r: Rig, x: f32, y: f32) { r.input(.Down { x, y }); r.input(.Up { x, y }) }
-fn Rig.last(r: Rig) -> kit.composer.Out { if r.s.outs.is_empty() { .Nothing } else { r.s.outs[r.s.outs.len() - 1u64].clone() } }
+fn Rig.last(r: Rig) -> kit.composer.Out {
+    if r.s.outs.is_empty() { .Nothing } else { r.s.outs[r.s.outs.len() - 1u64].clone() }
+}
 
 fn full() -> kit.composer.Setup {
     kit.composer.Setup {
-        access: .Some(kit.composer.Pick { title: "Ask", symbol: .Eye, menu: kit.ComboMenu { selected: "ask", options: [kit.ComboOption { id: "none", title: "No access" }, kit.ComboOption { id: "ask", title: "Ask" }] } }), harness: kit.composer.Pick { title: "Codex", symbol: .Terminal }
+        access: .Some(kit.composer.Pick {
+            title: "Ask", symbol: .Eye,
+            menu: kit.ComboMenu {
+                selected: "ask",
+                options: [
+                    kit.ComboOption { id: "none", title: "No access" }, kit.ComboOption { id: "ask", title: "Ask" }
+                ]
+            }
+        }),
+        harness: kit.composer.Pick { title: "Codex", symbol: .Terminal }
         model: .Some(kit.composer.Pick { title: "Model", symbol: .Cpu })
     }
 }
@@ -153,7 +167,9 @@ test "an account signing in hides its picker, and a missing project the access" 
 }
 
 test "a notice with an action can be clicked, one without can't" {
-    let r = rig(S { set: kit.composer.Setup { notice: .Some(kit.composer.Notice { title: "Sign in again", action: true }) } })
+    let r = rig(S {
+        set: kit.composer.Setup { notice: .Some(kit.composer.Notice { title: "Sign in again", action: true }) }
+    })
     r.click(60.0, 74.0)
     assert r.last() == .Notice
     let q = rig(S { set: kit.composer.Setup { notice: .Some(kit.composer.Notice { title: "Sign in again" }) } })
@@ -199,7 +215,9 @@ test "Stop works while an input method is composing" {
 }
 
 test "every control has a name for VoiceOver" {
-    let set = kit.composer.Setup { model: .Some(kit.composer.Pick { title: "Anthropic · Opus", short: "Opus", symbol: .Cpu }), ..full() }
+    let set = kit.composer.Setup {
+        model: .Some(kit.composer.Pick { title: "Anthropic · Opus", short: "Opus", symbol: .Cpu }), ..full()
+    }
     let r = rig(S { set: move set, w: 400.0 })
     r.kind("hi")
     assert r.w.spoken(.TextArea, "Message\nAsk anything…") == .Some("hi")

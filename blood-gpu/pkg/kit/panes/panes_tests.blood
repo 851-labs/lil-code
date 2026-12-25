@@ -10,8 +10,15 @@ const H: f32 = 100.0
 fn show(m: Page, mut v: ui.View<Msg>) {
     let p = kit.palette(true)
     v.col("page", ui.Box { h: .Fill }) { mut v =>
-        v.stack("text", ui.Box { h: .Fixed(H) }) { mut v => v.scope("patch", |move m: SourceMsg| -> Msg { .Text(m) }) { mut v => m.view.draw(p, mut v, W, H) } }
-        v.row("panes", ui.Box { h: .Fixed(H), pad: ui.Insets { left: m.wide - 4.0 } }) { mut v => divider(mut v, "grip", m.grip, Span { edge: .Leading, w: m.wide, min: 210.0, max: 344.0 }, p, |m: DividerMsg| -> Msg { .Grip(m) }) }
+        v.stack("text", ui.Box { h: .Fixed(H) }) { mut v =>
+            v.scope("patch", |move m: SourceMsg| -> Msg { .Text(m) }) { mut v => m.view.draw(p, mut v, W, H) }
+        }
+        v.row("panes", ui.Box { h: .Fixed(H), pad: ui.Insets { left: m.wide - 4.0 } }) { mut v =>
+            divider(
+                mut v, "grip", m.grip, Span { edge: .Leading, w: m.wide, min: 210.0, max: 344.0 }, p,
+                |m: DividerMsg| -> Msg { .Grip(m) }
+            )
+        }
     }
 }
 fn take(mut m: Page, move msg: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
@@ -26,11 +33,20 @@ fn Desk.of(move source: Source) -> Desk {
     d.wait(3)
     move d
 }
-fn Desk.send(mut d: Desk, e: ui.Input) { d.scene.input_with(mut d.m, e, show, take); let _ = d.scene.step_with(d.m, mut d.shell, ui.OutlineText {}, show) }
-fn Desk.wait(mut d: Desk, frames: u64) { for _ in 0..frames { let now = d.scene.now_ns + 16_000_000; d.send(.Tick { now_ns: now }) } }
+fn Desk.send(mut d: Desk, e: ui.Input) {
+    d.scene.input_with(mut d.m, e, show, take)
+    let _ = d.scene.step_with(d.m, mut d.shell, ui.OutlineText {}, show)
+}
+fn Desk.wait(mut d: Desk, frames: u64) {
+    for _ in 0..frames { let now = d.scene.now_ns + 16_000_000; d.send(.Tick { now_ns: now }) }
+}
 fn Desk.click(mut d: Desk, x: f32, y: f32) { d.send(.Down { x, y }); d.send(.Up { x, y }) }
 
-fn cut(s: Source, first: u64, rest: u64) -> Vec<str> { let out: Vec<str> = []; for l in s.lines(first, rest) { out.push(s.text[l.start..l.end].clone()) }; out }
+fn cut(s: Source, first: u64, rest: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in s.lines(first, rest) { out.push(s.text[l.start..l.end].clone()) }
+    out
+}
 
 test "lines break after spaces and the rest is set in" {
     let s = Source.patch("+let other = threads\n-x")
@@ -45,9 +61,13 @@ test "lines break after spaces and the rest is set in" {
 test "code breaks where AppKit breaks it" {
     // From NSTextView at the same widths.
     let s = Source.code("    if a.b?.c == nil && x/y-z != foo_bar::baz(1, -2, 3.5) || !list.isEmpty { return }", "")
-    assert cut(s, 31, 31) == ["    if a.b?.c == nil && x/y-z !", "= foo_bar::baz(1, -2, 3.5) || !", "list.isEmpty { return }"]
+    assert cut(s, 31, 31) == [
+        "    if a.b?.c == nil && x/y-z !", "= foo_bar::baz(1, -2, 3.5) || !", "list.isEmpty { return }"
+    ]
     let link = Source.code("https://example.com/a/very/long-path/with-parts?and=query&more=1#hash", "")
-    assert cut(link, 18, 18) == ["https://", "example.com/a/", "very/long-path/", "with-parts?", "and=query&more=1#h", "ash"]
+    assert cut(link, 18, 18) == [
+        "https://", "example.com/a/", "very/long-path/", "with-parts?", "and=query&more=1#h", "ash"
+    ]
 }
 
 test "a patch is colored by the line" {

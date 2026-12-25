@@ -15,9 +15,12 @@ priv struct State {
 
 priv fn menu(s: State) -> kit.ComboMenu {
     kit.ComboMenu { selected: s.selected.clone(), options: [
-        kit.ComboOption { id: "a", title: "Main", detail: "Café", section: "Branches" }, kit.ComboOption { id: "b", title: "Release", section: "Branches" }
+        kit.ComboOption { id: "a", title: "Main", detail: "Café", section: "Branches" },
+        kit.ComboOption { id: "b", title: "Release", section: "Branches" }
         kit.ComboOption { id: "c", title: "Manage", section: "More" }
-    ], pages: [kit.ComboPage { id: "c", title: "Manage", options: [kit.ComboOption { id: "a", title: "Hide main" }, kit.ComboOption { id: "z", title: "Add" }] }] }
+    ], pages: [kit.ComboPage { id: "c", title: "Manage", options: [
+        kit.ComboOption { id: "a", title: "Hide main" }, kit.ComboOption { id: "z", title: "Add" }
+    ] }] }
 }
 priv fn actions() -> Vec<kit.PaletteAction> {
     let out: Vec<kit.PaletteAction> = [kit.PaletteAction { title: "New thread", hint: "⌘N" }]
@@ -30,11 +33,20 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { h: .Fill }) { mut v =>
         let page = v.open_scroll("page", ui.Box { h: .Fill })
         v.spacer("above", .Fill, .Fixed(100.0))
-        v.row("line", ui.Box { h: .Fixed(30.0) }) { mut v => kit.combo_button(mut v, "pick", s.box, menu(s), kit.ComboButton { label: "Branch", w: 100.0, use: kit.Use { enabled: s.enabled } }, p) { move m => .Box(move m) } }
-        v.row("find line", ui.Box { h: .Fixed(30.0) }) { mut v => kit.search(mut v, "find", s.find, kit.Search {}, p) { move t => .Find(move t) } }
-        v.row("other line", ui.Box { h: .Fixed(30.0) }) { mut v => v.button_box("other", "Other", .Fixed(100.0), .Fixed(24.0), ui.StyleId.none(), .Other) }
+        v.row("line", ui.Box { h: .Fixed(30.0) }) { mut v =>
+            let look = kit.ComboButton { label: "Branch", w: 100.0, use: kit.Use { enabled: s.enabled } }
+            kit.combo_button(mut v, "pick", s.box, menu(s), look, p) { move m => .Box(move m) }
+        }
+        v.row("find line", ui.Box { h: .Fixed(30.0) }) { mut v =>
+            kit.search(mut v, "find", s.find, kit.Search {}, p) { move t => .Find(move t) }
+        }
+        v.row("other line", ui.Box { h: .Fixed(30.0) }) { mut v =>
+            v.button_box("other", "Other", .Fixed(100.0), .Fixed(24.0), ui.StyleId.none(), .Other)
+        }
         v.row("tip line", ui.Box { h: .Fixed(30.0) }) { mut v =>
-            kit.icon_button(mut v, "new", "New", .Plus, kit.IconButton { use: kit.Use { enabled: s.enabled } }, p, .Other)
+            kit.icon_button(
+                mut v, "new", "New", .Plus, kit.IconButton { use: kit.Use { enabled: s.enabled } }, p, .Other
+            )
             kit.tip(mut v, "new", s.tips, kit.tip_text("New", "⌘N")) { move m => .Tip(move m) }
             kit.toolbar_button(mut v, "side", "Sidebar", .SidebarLeft, kit.ToolbarButton { id: 4 }, p, .Other)
             kit.tip(mut v, "side", s.tips, "Sidebar") { move m => .Tip(move m) }
@@ -43,9 +55,16 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
         }
         v.spacer("below", .Fill, .Fixed(900.0))
         v.end(move page)
-        kit.combo_menu(mut v, "menu", s.box, menu(s), kit.Combo { glass: 1, prompt: "Search…" }, p) { move m => .Box(move m) }
-        kit.command_palette(mut v, "palette", s.palette, actions(), kit.PaletteLook { glass: 2 }, ui.Size { w: 600.0, h: 500.0 }, p) { move m => .Palette(move m) }
-        kit.popper(mut v, "note", s.note, ui.Size { w: 100.0, h: 40.0 }, kit.Popper { glass: 3 }, p, |m: kit.PopMsg| -> Msg { .Note(m) }) { mut v, _, _ => }
+        kit.combo_menu(mut v, "menu", s.box, menu(s), kit.Combo { glass: 1, prompt: "Search…" }, p) { move m =>
+            .Box(move m)
+        }
+        let (look, room) = (kit.PaletteLook { glass: 2 }, ui.Size { w: 600.0, h: 500.0 })
+        kit.command_palette(mut v, "palette", s.palette, actions(), look, room, p) { move m => .Palette(move m) }
+        kit.popper(
+            mut v, "note", s.note, ui.Size { w: 100.0, h: 40.0 }, kit.Popper { glass: 3 }, p,
+            |m: kit.PopMsg| -> Msg { .Note(m) }
+        ) { mut v, _, _ =>
+        }
         kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
     }
 }
@@ -80,7 +99,13 @@ priv fn Desk.frames(mut d: Desk, n: u64) {
         let _ = d.w.step_with(d.s, mut d.sh, ui.OutlineText {}, draw)
     }
 }
-priv fn Desk.click(mut d: Desk, x: f32, y: f32) { d.send(.Move { x, y }); d.send(.Down { x, y }); d.frames(1); d.send(.Up { x, y }); d.frames(3) }
+priv fn Desk.click(mut d: Desk, x: f32, y: f32) {
+    d.send(.Move { x, y })
+    d.send(.Down { x, y })
+    d.frames(1)
+    d.send(.Up { x, y })
+    d.frames(3)
+}
 priv fn Desk.key(mut d: Desk, key: ui.KeyIn) { d.send(.Key { key }); d.frames(2) }
 priv fn Desk.type_in(mut d: Desk, text: str) { d.send(.Commit { text: text.clone(), composed: false }); d.frames(2) }
 priv fn pop() -> ui.Id { ui.key("root").child("menu").child("side").child("panel").child("on") }
@@ -246,7 +271,10 @@ test "A tip finds its control on glass, and an action that is off" {
     let d = desk()
     let line = ui.key("root").child("page").child("tip line")
     let history = line.child("history")
-    for (id, words) in [(kit.glass_id(line.child("side")), "Sidebar"), (kit.action_id(history, 0), "Back"), (kit.action_id(history, 1), "Forward")] {
+    for (id, words) in [
+        (kit.glass_id(line.child("side")), "Sidebar"), (kit.action_id(history, 0), "Back"),
+        (kit.action_id(history, 1), "Forward")
+    ] {
         let r = d.w.rect_of(id) ?? ui.Rect.zero()
         d.send(.Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
         d.frames(200)
@@ -316,7 +344,9 @@ test "Escape closes a panel before it reaches the field that has the keyboard" {
     let d = desk()
     d.click(60.0, 145.0)
     d.type_in("abc")
-    ui.dispatch_with(mut d.w, mut d.s, .Note(.Toggle(ui.key("root").child("page").child("line").child("pick"))), draw, on)
+    ui.dispatch_with(
+        mut d.w, mut d.s, .Note(.Toggle(ui.key("root").child("page").child("line").child("pick"))), draw, on
+    )
     d.frames(3)
     assert d.s.note.open && d.w.focused() == find()
     d.key(.Escape)
@@ -344,7 +374,9 @@ test "a panel that opens after another takes its place at once" {
     let left = d.w.slab.shown
     assert left.id.len() == left.exiting_from.to_u64()
     // As VoiceOver does it: there is no press, so the menu learns of it only when the keyboard goes.
-    ui.dispatch_with(mut d.w, mut d.s, .Note(.Toggle(ui.key("root").child("page").child("line").child("pick"))), draw, on)
+    ui.dispatch_with(
+        mut d.w, mut d.s, .Note(.Toggle(ui.key("root").child("page").child("line").child("pick"))), draw, on
+    )
     ui.dispatch_with(mut d.w, mut d.s, .Box(.Leave), draw, on)
     d.frames(3)
     let now = d.w.slab.shown

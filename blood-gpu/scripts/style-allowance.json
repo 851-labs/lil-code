@@ -4,7 +4,7 @@
   },
   "pkg/kit": {
     "lint": 15,
-    "long": 393,
-    "params": 12
+    "long": 9,
+    "params": 7
   }
 }

@@ -26,14 +26,30 @@ priv fn draw(s: Prefs, mut v: ui.View<Msg>) {
     let p = kit.palette(true)
     let use = kit.Use { enabled: s.enabled }
     v.col("page", ui.Box { h: .Fill }) { mut v =>
-        v.row("0", ui.Box { h: .Fixed(40.0) }) { mut v => kit.button(mut v, "go", "Cancel", kit.Button { use }, p, .Press) }
-        v.row("1", ui.Box { h: .Fixed(40.0) }) { mut v => kit.switch(mut v, "sync", "Sync", s.sync, kit.Switch { use }, p) { on => .Sync(on) } }
-        v.row("2", ui.Box { h: .Fixed(40.0) }) { mut v => kit.segments(mut v, "tabs", "View", NAMES, s.tab, kit.Segments { use }, p) { i => .Tab(i) } }
-        v.row("3", ui.Box { h: .Fixed(40.0) }) { mut v => kit.slider(mut v, "level", "Volume", s.level, kit.Slider { w: 220.0, step: 0.1, use }, p) { x => .Level(x) } }
-        v.row("4", ui.Box { h: .Fixed(40.0) }) { mut v => kit.checkbox(mut v, "check", "Tests", s.check, use, p, .Check) }
-        v.row("5", ui.Box { h: .Fixed(40.0) }) { mut v => kit.popup(mut v, "font", "Font", "Menlo", kit.Popup { use }, p, .Font) }
-        v.row("6", ui.Box { h: .Fixed(80.0) }) { mut v => kit.radios(mut v, "theme", "Appearance", THEMES, s.theme, use, p) { i => .Theme(i) } }
-        v.row("7", ui.Box { h: .Fixed(40.0) }) { mut v => kit.search(mut v, "find", s.find, kit.Search { use }, p) { move t => .Find(move t) } }
+        v.row("0", ui.Box { h: .Fixed(40.0) }) { mut v =>
+            kit.button(mut v, "go", "Cancel", kit.Button { use }, p, .Press)
+        }
+        v.row("1", ui.Box { h: .Fixed(40.0) }) { mut v =>
+            kit.switch(mut v, "sync", "Sync", s.sync, kit.Switch { use }, p) { on => .Sync(on) }
+        }
+        v.row("2", ui.Box { h: .Fixed(40.0) }) { mut v =>
+            kit.segments(mut v, "tabs", "View", NAMES, s.tab, kit.Segments { use }, p) { i => .Tab(i) }
+        }
+        v.row("3", ui.Box { h: .Fixed(40.0) }) { mut v =>
+            kit.slider(mut v, "level", "Volume", s.level, kit.Slider { w: 220.0, step: 0.1, use }, p) { x => .Level(x) }
+        }
+        v.row("4", ui.Box { h: .Fixed(40.0) }) { mut v =>
+            kit.checkbox(mut v, "check", "Tests", s.check, use, p, .Check)
+        }
+        v.row("5", ui.Box { h: .Fixed(40.0) }) { mut v =>
+            kit.popup(mut v, "font", "Font", "Menlo", kit.Popup { use }, p, .Font)
+        }
+        v.row("6", ui.Box { h: .Fixed(80.0) }) { mut v =>
+            kit.radios(mut v, "theme", "Appearance", THEMES, s.theme, use, p) { i => .Theme(i) }
+        }
+        v.row("7", ui.Box { h: .Fixed(40.0) }) { mut v =>
+            kit.search(mut v, "find", s.find, kit.Search { use }, p) { move t => .Find(move t) }
+        }
         v.row("8", ui.Box { h: .Fixed(40.0) }) { mut v =>
             kit.progress(mut v, "some", "Indexing", .Some(0.6), kit.Progress { w: 100.0, use }, p)
             if !s.busy { return }
@@ -59,7 +75,9 @@ priv fn on(mut s: Prefs, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
 priv struct Bench { w: ui.Scene<Msg>, sh: ui.FakeShell, text: ui.OutlineText, s: Prefs, now: u64 }
 
 priv fn bench(move s: Prefs) -> Bench {
-    let b = Bench { w: ui.Scene.open<Msg>(256, 400.0, 500.0), sh: ui.FakeShell {}, text: ui.OutlineText {}, s, now: 1_000_000_000 }
+    let b = Bench {
+        w: ui.Scene.open<Msg>(256, 400.0, 500.0), sh: ui.FakeShell {}, text: ui.OutlineText {}, s, now: 1_000_000_000
+    }
     b.frame(1)
     b
 }
@@ -72,7 +90,12 @@ priv fn Bench.frame(mut b: Bench, n: u64) {
     }
 }
 priv fn Bench.send(mut b: Bench, ev: ui.Input) { b.w.input_with(mut b.s, ev, draw, on) }
-priv fn Bench.click(mut b: Bench, x: f32, y: f32) { b.send(.Down { x, y }); b.frame(2); b.send(.Up { x, y }); b.frame(1) }
+priv fn Bench.click(mut b: Bench, x: f32, y: f32) {
+    b.send(.Down { x, y })
+    b.frame(2)
+    b.send(.Up { x, y })
+    b.frame(1)
+}
 priv fn Bench.key(mut b: Bench, key: ui.KeyIn) { b.send(.Key { key }); b.frame(1) }
 priv fn id(row: str, name: str) -> ui.Id { ui.key("page").child(row).child(name).child("touch") }
 
@@ -316,11 +339,16 @@ test "a drag along the segments counts where it is let go" {
     assert b.w.rect_of(drop) is .None
 }
 
-priv fn title(i: u64) -> ui.Id { ui.key("page").child("2").child("tabs").child("segment-${i}").child("face").child("choose") }
+priv fn title(i: u64) -> ui.Id {
+    ui.key("page").child("2").child("tabs").child("segment-${i}").child("face").child("choose")
+}
 
 test "Tab stops once at each control and the arrows work where it stops" {
     let b = bench(Prefs {})
-    let stops = [id("0", "go"), id("1", "sync"), title(0), id("3", "level"), id("4", "check"), id("5", "font"), id("6", "theme"), ui.key("page").child("7").child("find").child("field"), id("0", "go")]
+    let stops = [
+        id("0", "go"), id("1", "sync"), title(0), id("3", "level"), id("4", "check"), id("5", "font"), id("6", "theme"),
+        ui.key("page").child("7").child("find").child("field"), id("0", "go")
+    ]
     for stop in stops { b.key(.Tab); assert b.w.eph.focus == stop }
     b.key(.Tab)
     b.key(.Tab)
@@ -357,7 +385,9 @@ test "a slider puts its thumb under the pointer and follows past the ends" {
     assert b.s.level == 1.0
 }
 
-priv fn Bench.role(b: Bench, who: ui.Id) -> Option<ui.engine.Role> { match b.w.a11y.node(who) { .Some(n) => .Some(n.role), .None => .None } }
+priv fn Bench.role(b: Bench, who: ui.Id) -> Option<ui.engine.Role> {
+    match b.w.a11y.node(who) { .Some(n) => .Some(n.role), .None => .None }
+}
 
 test "VoiceOver hears each control's kind, name and state" {
     let b = bench(Prefs { sync: true, check: .Mixed })
@@ -396,7 +426,8 @@ test "a disabled control takes no pointer, no key and no focus" {
     for y in [12.0f32, 52.0, 92.0, 128.0, 168.0, 212.0, 270.0, 334.0, 420.0] { b.click(12.0, y) }
     b.key(.Tab)
     b.key(.Space)
-    assert b.s.presses == 0 && b.s.flips == 0 && b.s.tabs == 0 && b.s.level == 0.5 && b.s.check is .Off && b.s.theme == 0
+    assert b.s.presses == 0 && b.s.flips == 0 && b.s.tabs == 0 && b.s.level == 0.5
+    assert b.s.check is .Off && b.s.theme == 0
     assert b.w.eph.focus.is_none()
 }
 
@@ -418,7 +449,9 @@ test "reduced motion goes straight to the end" {
 }
 
 test "the space between two titles belongs to the nearer one" {
-    let rects: [ui.Rect; 3] = [ui.Rect.new(2.0, 2.0, 50.0, 20.0), ui.Rect.new(56.0, 2.0, 40.0, 20.0), ui.Rect.new(100.0, 2.0, 60.0, 20.0)]
+    let rects: [ui.Rect; 3] = [
+        ui.Rect.new(2.0, 2.0, 50.0, 20.0), ui.Rect.new(56.0, 2.0, 40.0, 20.0), ui.Rect.new(100.0, 2.0, 60.0, 20.0)
+    ]
     assert kit.segment_at(rects, -40.0) == 0 && kit.segment_at(rects, 53.0) == 0
     assert kit.segment_at(rects, 55.0) == 1 && kit.segment_at(rects, 97.0) == 1
     assert kit.segment_at(rects, 99.0) == 2 && kit.segment_at(rects, 900.0) == 2

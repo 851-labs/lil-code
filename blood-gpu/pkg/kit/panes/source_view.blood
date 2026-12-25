@@ -64,7 +64,9 @@ pub fn SourceView.selected_text(s: SourceView) -> str {
 }
 
 priv fn Source.font(s: Source) -> ui.Font { ui.Font.sized(s.size, ui.FACE_MONO) }
-priv fn cell<Msg>(s: Source, mut v: ui.View<Msg>) -> f32 { std.f32.max(1.0, v.measure_text("00000000000000000000", s.font()) / 20.0) }
+priv fn cell<Msg>(s: Source, mut v: ui.View<Msg>) -> f32 {
+    std.f32.max(1.0, v.measure_text("00000000000000000000", s.font()) / 20.0)
+}
 priv fn SourceView.room_in(s: SourceView, w: f32, cell: f32) -> Room {
     let wide = std.f32.max(cell, w - s.pad.left - s.pad.right) + 0.01
     Room { first: (wide / cell).to_u64(), rest: (std.f32.max(cell, wide - s.source.hang) / cell).to_u64() }
@@ -93,13 +95,17 @@ pub fn SourceView.on(mut s: SourceView, m: SourceMsg, mut cmds: ui.Cmds<SourceMs
         .Drag { at, x, y } => {
             if s.chosen is .Some(c) { s.chosen = .Some(Chosen { head: s.head_for(c, at), ..c }) }
             s.pressed = .Some((x, y))
-            let pull = if !s.scrolls { 0.0 } else if y < 0.0 { y } else if y > s.held.view { y - s.held.view } else { 0.0 }
+            let pull = if !s.scrolls { 0.0 } else if y < 0.0 { y } else if y > s.held.view {
+                y - s.held.view
+            } else { 0.0 }
             if pull != 0.0 && s.pull == 0.0 { s.turn += 1; cmds.after(std.time.millis(16), .Pull(s.turn)) }
             s.pull = pull
         }
         .Pull(turn) => if turn == s.turn && s.pull != 0.0 && s.chosen is .Some(c) && s.pressed is .Some((x, y)) {
             s.held.put(s.held.at(now) + std.num.clamp(s.pull * 0.4, -40.0, 40.0))
-            if s.byte_near(x, std.num.clamp(y, 0.0, s.held.view), 0.0, now) is .Some(at) { s.chosen = .Some(Chosen { head: s.head_for(c, at), ..c }) }
+            if s.byte_near(x, std.num.clamp(y, 0.0, s.held.view), 0.0, now) is .Some(at) {
+                s.chosen = .Some(Chosen { head: s.head_for(c, at), ..c })
+            }
             cmds.after(std.time.millis(16), .Pull(turn))
         }
         .Drop => { s.pressed = .None; s.pull = 0.0; s.turn += 1 }
@@ -107,7 +113,9 @@ pub fn SourceView.on(mut s: SourceView, m: SourceMsg, mut cmds: ui.Cmds<SourceMs
         .Extend { by, back } => s.extend(by, back, now)
         .Menu(at) => {
             // A right click outside the selection takes the word under it.
-            let kept = match s.chosen { .Some(c) => { let (a, z) = c.ends(); a < z && at >= a && at <= z }, .None => false }
+            let kept = match s.chosen {
+                .Some(c) => { let (a, z) = c.ends(); a < z && at >= a && at <= z }, .None => false
+            }
             if !kept { s.press(at, .Word) }
             s.focused = true
             let menu = ui.Menu.new<SourceMsg>()
@@ -119,7 +127,9 @@ pub fn SourceView.on(mut s: SourceView, m: SourceMsg, mut cmds: ui.Cmds<SourceMs
         .All => s.chosen = .Some(Chosen { from: 0, to: s.source.text.len().to_u32(), head: 0 })
     }
 }
-priv fn SourceView.all(s: SourceView) -> f32 { s.lines.len().to_f32() * s.source.line - s.source.tail + s.pad.top + s.pad.bottom }
+priv fn SourceView.all(s: SourceView) -> f32 {
+    s.lines.len().to_f32() * s.source.line - s.source.tail + s.pad.top + s.pad.bottom
+}
 priv fn SourceView.press(mut s: SourceView, at: u32, unit: kit.transcript.Unit) {
     let (a, z) = kit.transcript.unit_range(s.source.text, at, unit)
     s.chosen = .Some(Chosen { from: a, to: z, head: a, unit })
@@ -152,7 +162,9 @@ pub fn SourceView.draw(s: SourceView, p: kit.Palette, mut v: ui.View<SourceMsg>,
     let all = n.to_f32() * s.source.line - s.source.tail + s.pad.top + s.pad.bottom
     let at = if s.scrolls { ui.engine.on_pixels(s.held.at(now)) } else { 0.0 }
     if s.scrolls && s.held.busy(now) { v.keep_moving() }
-    let g = v.open_stack("source", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) })
+    let g = v.open_stack(
+        "source", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) }
+    )
     let words = v.open_stack("words", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) })
     let first = (std.f32.max(0.0, at - s.pad.top) / s.source.line).to_u64()
     let last = std.num.min(n, (std.f32.max(0.0, at - s.pad.top + h) / s.source.line).to_u64() + 1)
@@ -163,15 +175,22 @@ pub fn SourceView.draw(s: SourceView, p: kit.Palette, mut v: ui.View<SourceMsg>,
     v.end(move words)
     v.describe_role(.TextArea)
     v.describe_name(s.name)
-    v.describe(ui.READ_ONLY | ui.SELECTABLE, s.source.text[0..s.source.text.floor_char_boundary(std.num.min(s.source.text.len(), 100_000))])
+    v.describe(
+        ui.READ_ONLY | ui.SELECTABLE,
+        s.source.text[0..s.source.text.floor_char_boundary(std.num.min(s.source.text.len(), 100_000))]
+    )
     let id = v.scope_id().child("words")
     if v.is_hovered(id) || s.pressed is .Some(_) { v.pointer(.Text) }
     v.on_input { move e => s.reply(e, cell, now) }
-    if s.scrolls && s.held.knob(ui.Rect.new(0.0, 0.0, w, h), all, at, now, v.scrollers_take_room) is .Some(k) { s.held.draw_knob(mut v, k, p, |m: kit.scroll.HeldMsg| -> SourceMsg { .Roll(m) }) }
+    if s.scrolls && s.held.knob(ui.Rect.new(0.0, 0.0, w, h), all, at, now, v.scrollers_take_room) is .Some(k) {
+        s.held.draw_knob(mut v, k, p, |m: kit.scroll.HeldMsg| -> SourceMsg { .Roll(m) })
+    }
     v.end(move g)
 }
 
-priv fn SourceView.draw_line(s: SourceView, mut v: ui.View<SourceMsg>, p: kit.Palette, line: Line, more: bool, y: f32, w: f32, cell: f32) {
+priv fn SourceView.draw_line(
+    s: SourceView, mut v: ui.View<SourceMsg>, p: kit.Palette, line: Line, more: bool, y: f32, w: f32, cell: f32
+) {
     let left = s.pad.left + if line.goes_on { s.source.hang } else { 0.0 }
     if s.chosen is .Some(c) {
         let (a, z) = c.ends()
@@ -182,7 +201,9 @@ priv fn SourceView.draw_line(s: SourceView, mut v: ui.View<SourceMsg>, p: kit.Pa
         if from < to || on {
             let x = left + s.source.span(line.start, from).to_f32() * cell
             let end = if on { w - s.pad.right } else { left + s.source.span(line.start, to).to_f32() * cell }
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, end - x, s.source.line), fill: p.selected_text(s.focused) })
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect.new(x, y, end - x, s.source.line), fill: p.selected_text(s.focused)
+            })
         }
     }
     let at = line.start
@@ -198,7 +219,12 @@ priv fn SourceView.draw_line(s: SourceView, mut v: ui.View<SourceMsg>, p: kit.Pa
             let end = from
             let b: [u8] = s.source.text
             while end < to && b[end] != '\t' { end += 1 }
-            if end > from { kit.transcript.put_text(mut v, s.source.text[from..end], x, y + s.source.baseline, w, s.source.font(), piece.ink.color(p)); x += s.source.span(from, end).to_f32() * cell }
+            if end > from {
+                kit.transcript.put_text(
+                    mut v, s.source.text[from..end], x, y + s.source.baseline, w, s.source.font(), piece.ink.color(p)
+                )
+                x += s.source.span(from, end).to_f32() * cell
+            }
             if end < to { x += cell * 4.0; end += 1 }
             from = end
         }
@@ -214,7 +240,9 @@ priv fn Source.stretch_at(s: Source, at: u64) -> u64 {
 }
 
 priv fn SourceView.reply(s: SourceView, e: ui.InputEvent, cell: f32, now: u64) -> ui.Reply<SourceMsg> {
-    if s.scrolls && s.held.input(e) is .Some(r) { return match r { .Send(m) => .Send(.Roll(m)), .Menu(m) => .Menu(.Roll(m)), .Take => .Take, .Pass => .Pass } }
+    if s.scrolls && s.held.input(e) is .Some(r) {
+        return match r { .Send(m) => .Send(.Roll(m)), .Menu(m) => .Menu(.Roll(m)), .Take => .Take, .Pass => .Pass }
+    }
     match e.kind {
         .Down { button, clicks } => {
             let .Some(at) = s.byte_near(e.x, e.y, cell, now) else { return .Pass }
@@ -225,7 +253,9 @@ priv fn SourceView.reply(s: SourceView, e: ui.InputEvent, cell: f32, now: u64) -
             let .Some((x, y)) = s.pressed else { return .Pass }
             // A click may slip a little.
             if s.pull == 0.0 && (e.x - x).abs() < 1.0 && (e.y - y).abs() < 1.0 { return .Take }
-            if s.byte_near(e.x, std.num.clamp(e.y, 0.0, s.held.view), cell, now) is .Some(at) { .Send(.Drag { at, x: e.x, y: e.y }) } else { .Take }
+            if s.byte_near(e.x, std.num.clamp(e.y, 0.0, s.held.view), cell, now) is .Some(at) {
+                .Send(.Drag { at, x: e.x, y: e.y })
+            } else { .Take }
         }
         .Up { .. } | .Cancel => if s.pressed is .Some(_) { .Send(.Drop) } else { .Pass }
         .Focus => .Send(.Focus(true))

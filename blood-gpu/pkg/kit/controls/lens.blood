@@ -8,7 +8,9 @@ const LENS_ZOOM: f32 = 1.1
 /// The track of the control looks this much narrower on every side in it.
 const LENS_INSET: f32 = 2.0
 /// There at once, and gone before the thumb has settled.
-const LENS: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.05, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.1, bounce: 0.0 } }
+const LENS: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.05, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.1, bounce: 0.0 }
+}
 
 /// Draws a lens at `r` of a control that is `w` by `h`. `body` draws the control once more, as it looks through
 /// the glass: its corner is `LENS_ROOM` from the left and the top of the open group.
@@ -19,9 +21,20 @@ fn lens<Msg>(mut v: ui.View<Msg>, w: f32, h: f32, r: ui.Rect, shown: f32, p: Pal
     let middle = ui.Box { h: .Fill, align: .Center, justify: .Center }
     let room = v.open_col("lens", middle)
     v.decorative()
-    let field = v.open_stack("field", ui.Box { w: .Fixed(w + LENS_ROOM * 2.0), h: .Fixed(h + LENS_ROOM * 2.0), style: v.style(ui.Style { opacity: shown }) })
-    let hold = v.open_col("hold", ui.Box { h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) })
-    let glass = ui.Style { corners: .Capsule, clip_children: true, bg: .Some(p.content), shadow_blur: 8.0, shadow_dy: 2.0, shadow_alpha: 0.12 }
+    let field = v.open_stack(
+        "field",
+        ui.Box {
+            w: .Fixed(w + LENS_ROOM * 2.0), h: .Fixed(h + LENS_ROOM * 2.0), style: v.style(ui.Style { opacity: shown })
+        }
+    )
+    let hold = v.open_col(
+        "hold",
+        ui.Box { h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) }
+    )
+    let glass = ui.Style {
+        corners: .Capsule, clip_children: true, bg: .Some(p.content), shadow_blur: 8.0, shadow_dy: 2.0,
+        shadow_alpha: 0.12
+    }
     let drop = v.open_stack("drop", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style: v.style(glass) })
     let back = v.open_col("back", middle)
     let all = v.open_stack("all", ui.Box { w: .Fixed(r.w + x * 2.0), h: .Fixed(r.h + y * 2.0) })
@@ -30,7 +43,9 @@ fn lens<Msg>(mut v: ui.View<Msg>, w: f32, h: f32, r: ui.Rect, shown: f32, p: Pal
     v.end(move back)
     v.end(move drop)
     v.end(move hold)
-    ornament(mut v, "rim", ui.Rect.new(x, y, r.w, r.h), ui.Style {}) { mut v => lens_rim(mut v, ui.Rect.new(0.0, 0.0, r.w, r.h), p) }
+    ornament(mut v, "rim", ui.Rect.new(x, y, r.w, r.h), ui.Style {}) { mut v =>
+        lens_rim(mut v, ui.Rect.new(0.0, 0.0, r.w, r.h), p)
+    }
     v.end(move field)
     v.end(move room)
 }

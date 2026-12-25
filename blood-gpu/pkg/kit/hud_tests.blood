@@ -3,8 +3,12 @@ namespace kit.hud_tests
 
 const MS: u64 = 1000000
 
-fn turn(seq: u64, moving: bool) -> ui.Turn { ui.Turn { seq, moving, input_ns: 1 * MS, draw_ns: 2 * MS, layout_ns: 3 * MS, present_ns: 6 * MS } }
-fn receipt(seq: u64, shown_ms: u64) -> ui.FrameReceipt { ui.FrameReceipt { seq, submit_ns: shown_ms * MS, shown_ns: shown_ms * MS, wait_ns: 2 * MS, gpu_ns: MS, draws: 7 } }
+fn turn(seq: u64, moving: bool) -> ui.Turn {
+    ui.Turn { seq, moving, input_ns: 1 * MS, draw_ns: 2 * MS, layout_ns: 3 * MS, present_ns: 6 * MS }
+}
+fn receipt(seq: u64, shown_ms: u64) -> ui.FrameReceipt {
+    ui.FrameReceipt { seq, submit_ns: shown_ms * MS, shown_ns: shown_ms * MS, wait_ns: 2 * MS, gpu_ns: MS, draws: 7 }
+}
 
 test "a frame's work leaves out the time it waited" {
     let l = kit.FrameLog.new(0, 100)

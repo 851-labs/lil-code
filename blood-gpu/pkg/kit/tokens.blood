@@ -75,9 +75,11 @@ pub fn palette_of(look: ui.Look) -> Palette {
         dark: look.dark
         label: c.label, secondary: c.secondary_label, tertiary: c.tertiary_label, quaternary: c.quaternary_label
         placeholder: c.placeholder_text, disabled: c.disabled_control_text, link: c.link
-        content: c.text_background, window: c.window_background, under_page: c.under_page_background, separator: c.separator
+        content: c.text_background, window: c.window_background, under_page: c.under_page_background,
+        separator: c.separator
         fill: c.tertiary_system_fill, fill_strong: c.system_fill, fill_weak: c.quaternary_system_fill
-        hover: ink.with_alpha(if look.dark { 0.10 } else { 0.07 }), press: ink.with_alpha(if look.dark { 0.14 } else { 0.10 })
+        hover: ink.with_alpha(if look.dark { 0.10 } else { 0.07 }),
+        press: ink.with_alpha(if look.dark { 0.14 } else { 0.10 })
         control: c.control, outline: if look.contrast { c.secondary_label } else { ui.Color.clear() }
         accent: c.accent, on_accent: c.alternate_selected_control_text
         selected: c.selected_content_background, on_selected: c.alternate_selected_control_text
@@ -85,7 +87,8 @@ pub fn palette_of(look: ui.Look) -> Palette {
         text_selection: c.selected_text_background, text_selection_quiet: c.unemphasized_selected_text_background
         focus: c.keyboard_focus_indicator, find: c.find_highlight
         red: c.red, orange: c.orange, yellow: c.yellow, green: c.green, blue: c.blue
-        pink: ui.Color.from_rgb(if look.dark { 0xFF375F } else { 0xFF2D55 }, 1.0), cyan: ui.Color.from_rgb(if look.dark { 0x00D2E0 } else { 0x00C3D0 }, 1.0)
+        pink: ui.Color.from_rgb(if look.dark { 0xFF375F } else { 0xFF2D55 }, 1.0),
+        cyan: ui.Color.from_rgb(if look.dark { 0x00D2E0 } else { 0x00C3D0 }, 1.0)
         purple: ui.Color.from_rgb(if look.dark { 0xDB34F2 } else { 0xCB30E0 }, 1.0)
         key: look.key, active: look.active, contrast: look.contrast
         reduce_motion: look.reduce_motion, reduce_transparency: look.reduce_transparency
@@ -111,7 +114,10 @@ priv fn Palette.over(p: Palette, first: f32, second: f32, third: f32, fourth: f3
     // Increase Contrast and Reduce Transparency make materials opaque, and the plain labels are meant for that.
     if p.contrast || p.reduce_transparency { return p }
     let ink = p.label.with_alpha(1.0)
-    Palette { label: ink.with_alpha(first), secondary: ink.with_alpha(second), tertiary: ink.with_alpha(third), quaternary: ink.with_alpha(fourth), ..p }
+    Palette {
+        label: ink.with_alpha(first), secondary: ink.with_alpha(second), tertiary: ink.with_alpha(third),
+        quaternary: ink.with_alpha(fourth), ..p
+    }
 }
 /// For the sidebar, the inspector and glass: `let p = p.on_glass()`.
 pub fn Palette.on_glass(p: Palette) -> Palette {
@@ -126,11 +132,17 @@ pub fn Palette.on_material(p: Palette) -> Palette {
 
 /// A selected row: the accent while its list has the keyboard and the window is in front, gray otherwise.
 pub fn Palette.selection(p: Palette, focused: bool) -> Selection {
-    if focused && p.key { Selection { fill: p.selected, label: p.on_selected } } else { Selection { fill: p.selected_quiet, label: p.label } }
+    if focused && p.key {
+        Selection { fill: p.selected, label: p.on_selected }
+    } else {
+        Selection { fill: p.selected_quiet, label: p.label }
+    }
 }
 
 /// The background of selected text.
-pub fn Palette.selected_text(p: Palette, focused: bool) -> ui.Color { if focused && p.key { p.text_selection } else { p.text_selection_quiet } }
+pub fn Palette.selected_text(p: Palette, focused: bool) -> ui.Color {
+    if focused && p.key { p.text_selection } else { p.text_selection_quiet }
+}
 
 // Type
 
@@ -160,19 +172,24 @@ pub enum Text {
 
 pub fn Text.size(t: Text) -> f32 {
     match t {
-        .LargeTitle => 26.0, .Title => 22.0, .Title2 => 17.0, .Title3 => 15.0, .Large => 14.0, .Headline | .Body | .Mono => 13.0
+        .LargeTitle => 26.0, .Title => 22.0, .Title2 => 17.0, .Title3 => 15.0, .Large => 14.0,
+        .Headline | .Body | .Mono => 13.0
         .Callout | .MonoSmall => 12.0, .Subheadline => 11.0, .Caption | .CaptionStrong => 10.0
     }
 }
 /// The height of one line, which is what the engine lays it out with.
 pub fn Text.line(t: Text) -> f32 {
     match t {
-        .LargeTitle => 30.0, .Title => 26.0, .Title2 => 20.0, .Title3 => 18.0, .Large => 17.0, .Headline | .Body | .Mono => 16.0
+        .LargeTitle => 30.0, .Title => 26.0, .Title2 => 20.0, .Title3 => 18.0, .Large => 17.0,
+        .Headline | .Body | .Mono => 16.0
         .Callout | .MonoSmall => 15.0, .Subheadline => 13.0, .Caption | .CaptionStrong => 12.0
     }
 }
 pub fn Text.face(t: Text) -> u8 {
-    match t { .Headline => ui.FACE_BOLD, .CaptionStrong => ui.FACE_MEDIUM, .Mono | .MonoSmall => ui.FACE_MONO, _ => ui.FACE_REGULAR }
+    match t {
+        .Headline => ui.FACE_BOLD, .CaptionStrong => ui.FACE_MEDIUM, .Mono | .MonoSmall => ui.FACE_MONO,
+        _ => ui.FACE_REGULAR
+    }
 }
 pub fn Text.font(t: Text) -> ui.Font { ui.Font.sized(t.size(), t.face()) }
 /// The same size in another weight: `kit.Text.Body.weight(ui.FACE_MEDIUM)`.

@@ -91,7 +91,9 @@ fn ComboState.index(s: ComboState, options: Vec<ComboOption>, selected: str, fou
 fn option_key(id: str) -> str { "option:$id" }
 
 /// What the message chose, if it chose something. Give it the menu that was drawn.
-pub fn ComboState.on<Msg>(mut s: ComboState, move m: ComboMsg, menu: ComboMenu, mut c: ui.Cmds<Msg>) -> Option<ComboPick> {
+pub fn ComboState.on<Msg>(
+    mut s: ComboState, move m: ComboMsg, menu: ComboMenu, mut c: ui.Cmds<Msg>
+) -> Option<ComboPick> {
     let options = menu.shown(s.page)
     let selected = menu.checked(s.page)
     let found = matching_options(options, s.query)
@@ -111,8 +113,16 @@ pub fn ComboState.on<Msg>(mut s: ComboState, move m: ComboMsg, menu: ComboMenu, 
             s.reveal(options, found[..], to, list, mut c)
         }
         .Point(id) => { s.at = .Some(move id); s.stamp = stamp_of(options, selected) }
-        .Choose => { if found.len() > 0 { return .Some(ComboPick { id: options[found[s.index(options, selected, found[..])]].id.clone(), page: s.page.clone() }) } }
-        .Pick(id) => { if options.any({ o => o.id == id }) { return .Some(ComboPick { id: move id, page: s.page.clone() }) } }
+        .Choose => {
+            if found.len() > 0 {
+                return .Some(ComboPick {
+                    id: options[found[s.index(options, selected, found[..])]].id.clone(), page: s.page.clone()
+                })
+            }
+        }
+        .Pick(id) => {
+            if options.any({ o => o.id == id }) { return .Some(ComboPick { id: move id, page: s.page.clone() }) }
+        }
         .Leave => { s.query = ""; s.at = .None }
         _ => {}
     }
@@ -127,8 +137,14 @@ fn ComboState.show<Msg>(s: ComboState, menu: ComboMenu, list: ui.Id, mut c: ui.C
 }
 
 /// Scrolls just enough to show row `i`, and the heading above the first one.
-fn ComboState.reveal<Msg>(s: ComboState, options: Vec<ComboOption>, found: [u64], i: u64, list: ui.Id, mut c: ui.Cmds<Msg>) {
-    if i == 0 { c.scroll(list, .Start, false) } else if i < found.len { c.scroll(list.child("rows").child(option_key(options[found[i]].id)), .Reveal, false) }
+fn ComboState.reveal<Msg>(
+    s: ComboState, options: Vec<ComboOption>, found: [u64], i: u64, list: ui.Id, mut c: ui.Cmds<Msg>
+) {
+    if i == 0 {
+        c.scroll(list, .Start, false)
+    } else if i < found.len {
+        c.scroll(list.child("rows").child(option_key(options[found[i]].id)), .Reveal, false)
+    }
 }
 
 /// The size for all of its options, so that a search never moves the field.
@@ -174,21 +190,40 @@ fn combo_fit(size: ui.Size, room: ui.Size) -> ui.Size {
 }
 
 /// Draws the list on glass of its own, as large as `size`: `kit.combo_size`.
-pub fn combo_panel<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: ComboState, menu: ComboMenu, o: ComboPanel, size: ui.Size, p: Palette, send: |move ComboMsg| -> Msg) {
-    v.glass_panel(key, o.glass, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }, MENU_RADIUS) { mut v => combo_contents(mut v, s, menu, o, size.w, size.h, p, send) }
+pub fn combo_panel<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, s: ComboState, menu: ComboMenu, o: ComboPanel, size: ui.Size, p: Palette,
+    send: |move ComboMsg| -> Msg
+) {
+    v.glass_panel(key, o.glass, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }, MENU_RADIUS) { mut v =>
+        combo_contents(mut v, s, menu, o, size.w, size.h, p, send)
+    }
 }
 
-fn combo_contents<Msg: std.Clone>(mut v: ui.View<Msg>, s: ComboState, menu: ComboMenu, o: ComboPanel, w: f32, h: f32, p: Palette, send: |move ComboMsg| -> Msg) {
+fn combo_contents<Msg: std.Clone>(
+    mut v: ui.View<Msg>, s: ComboState, menu: ComboMenu, o: ComboPanel, w: f32, h: f32, p: Palette,
+    send: |move ComboMsg| -> Msg
+) {
     let options = menu.shown(s.page)
     let selected = menu.checked(s.page)
     let found = matching_options(options, s.query)
     let lit = s.index(options, selected, found[..])
     let all = v.open_stack("menu", ui.Box { h: .Fill })
     let list = kit.scroll.content(v.scope_id().child("list place").child("list"))
-    let under = v.open_col("list place", ui.Box { h: .Fill, style: v.style(ui.Style { swap_children: true }), pad: ui.Insets { left: 0.0, top: MENU_HEADER, right: 0.0, bottom: 0.0 } })
+    let under = v.open_col(
+        "list place",
+        ui.Box {
+            h: .Fill, style: v.style(ui.Style { swap_children: true }),
+            pad: ui.Insets { left: 0.0, top: MENU_HEADER, right: 0.0, bottom: 0.0 }
+        }
+    )
     if found.len() > 0 {
-        kit.scroll.area(mut v, "list", p, ui.Box { w: .Fixed(w), h: .Fixed(h - MENU_HEADER) }, kit.scroll.Spec { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: MENU_INSET } }) { mut v =>
-            v.col("rows", ui.Box { h: .Hug, style: v.style(ui.Style { swap_children: true }) }) { mut v => combo_rows(mut v, options, found[..], lit, selected, w, h - MENU_HEADER - MENU_INSET, p, send) }
+        kit.scroll.area(
+            mut v, "list", p, ui.Box { w: .Fixed(w), h: .Fixed(h - MENU_HEADER) },
+            kit.scroll.Spec { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: MENU_INSET } }
+        ) { mut v =>
+            v.col("rows", ui.Box { h: .Hug, style: v.style(ui.Style { swap_children: true }) }) { mut v =>
+                combo_rows(mut v, options, found[..], lit, selected, w, h - MENU_HEADER - MENU_INSET, p, send)
+            }
             v.describe_role(.List)
             v.describe_help(menu.name_of(s.page), menu.help_of(s.page))
         }
@@ -201,34 +236,47 @@ fn combo_contents<Msg: std.Clone>(mut v: ui.View<Msg>, s: ComboState, menu: Comb
         }
     }
     v.end(move under)
-    let head = v.open_stack("head", ui.Box { style: v.style(ui.Style { swap_children: true }), w: .Fixed(w), h: .Fixed(MENU_HEADER) })
+    let head = v.open_stack(
+        "head", ui.Box { style: v.style(ui.Style { swap_children: true }), w: .Fixed(w), h: .Fixed(MENU_HEADER) }
+    )
     combo_head(mut v, s.query, o, w, list, p, send)
     v.end(move head)
     v.end(move all)
 }
 
-fn combo_head<Msg: std.Clone>(mut v: ui.View<Msg>, query: str, o: ComboPanel, w: f32, list: ui.Id, p: Palette, send: |move ComboMsg| -> Msg) {
+fn combo_head<Msg: std.Clone>(
+    mut v: ui.View<Msg>, query: str, o: ComboPanel, w: f32, list: ui.Id, p: Palette, send: |move ComboMsg| -> Msg
+) {
     let spec = menu_field(mut v, query, w, o.glass, p)
     v.field("field", o.prompt, query, spec) { move text => send(.Query { text: move text, list }) }
     menu_keys(mut v, o.prompt, send(.Move { by: -1, list }), send(.Move { by: 1, list }), send(.Choose), send(.Leave))
     if query != "" { menu_clear(mut v, p, send(.Query { text: "", list })) }
 }
 
-fn combo_rows<Msg: std.Clone>(mut v: ui.View<Msg>, options: Vec<ComboOption>, found: [u64], lit: u64, selected: str, w: f32, h: f32, p: Palette, send: |move ComboMsg| -> Msg) {
+fn combo_rows<Msg: std.Clone>(
+    mut v: ui.View<Msg>, options: Vec<ComboOption>, found: [u64], lit: u64, selected: str, w: f32, h: f32, p: Palette,
+    send: |move ComboMsg| -> Msg
+) {
     // A search can leave room under the last row. Then it doesn't touch the glass.
     let full = rows_in(options, found).to_f32() * MENU_ROW >= h
     let section = ""
     for i in 0..found.len {
         let x = options[found[i]]
         if x.section != section && x.section != "" {
-            menu_row(mut v, "heading:${x.id}", MenuRow { title: x.section.clone(), heading: true }, w, false, p, send(.Choose), send(.Choose))
+            menu_row(
+                mut v, "heading:${x.id}", MenuRow { title: x.section.clone(), heading: true }, w, false, p,
+                send(.Choose), send(.Choose)
+            )
         }
         section = x.section.clone()
         let checked = x.id == selected && selected != ""
         let spoken = x.title.clone()
         if x.detail != "" { spoken.push(", ${x.detail}") }
         if checked { spoken.push(", Current value") }
-        let row = MenuRow { title: x.title.clone(), symbol: x.symbol.name().to_owned(), bright: true, detail: x.detail.clone(), checked, middle: true, spoken, place: .Some((i + 1, found.len)), last: full && i + 1 == found.len }
+        let row = MenuRow {
+            title: x.title.clone(), symbol: x.symbol.name().to_owned(), bright: true, detail: x.detail.clone(), checked,
+            middle: true, spoken, place: .Some((i + 1, found.len)), last: full && i + 1 == found.len
+        }
         menu_row(mut v, option_key(x.id), row, w, i == lit, p, send(.Point(x.id.clone())), send(.Pick(x.id.clone())))
     }
 }

@@ -35,11 +35,15 @@ fn State.choose(mut s: State, setup: Setup, which: Picker, move m: kit.ComboMsg,
         .Harness => s.harness.on(move m, menu, mut cmds)
         .Model => s.model.on(move m, menu, mut cmds)
     }
-    match pick { .Some(p) => if picks(setup, which) { .Chose { which, id: p.id.clone() } } else { .Nothing }, .None => .Nothing }
+    match pick {
+        .Some(p) => if picks(setup, which) { .Chose { which, id: p.id.clone() } } else { .Nothing }, .None => .Nothing
+    }
 }
 
 /// Closes the menus, as when another draft comes to the panel.
-pub fn State.dismiss(mut s: State, mut cmds: ui.Cmds<Msg>) { for p in [Picker.Access, Picker.Harness, Picker.Model] { s.dismiss_one(p, mut cmds) } }
+pub fn State.dismiss(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    for p in [Picker.Access, Picker.Harness, Picker.Model] { s.dismiss_one(p, mut cmds) }
+}
 pub fn State.dismiss_one(mut s: State, p: Picker, mut cmds: ui.Cmds<Msg>) {
     match p {
         .Access => if s.access.is_open() { s.access.dismiss(mut cmds) }
@@ -49,7 +53,9 @@ pub fn State.dismiss_one(mut s: State, p: Picker, mut cmds: ui.Cmds<Msg>) {
 }
 /// Closes the menu of a picker that is gone or can't be used now. Call it after `setup` changed.
 pub fn State.settle(mut s: State, setup: Setup, mut cmds: ui.Cmds<Msg>) {
-    for p in [Picker.Access, Picker.Harness, Picker.Model] { if !picks(setup, p) || p is .Harness && setup.connecting != "" { s.dismiss_one(p, mut cmds) } }
+    for p in [Picker.Access, Picker.Harness, Picker.Model] {
+        if !picks(setup, p) || p is .Harness && setup.connecting != "" { s.dismiss_one(p, mut cmds) }
+    }
 }
 
 /// Draws the open menu and the tip that is due. It goes at the end of the window's root, in every draw, in

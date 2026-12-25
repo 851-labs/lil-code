@@ -19,7 +19,8 @@ pub struct PaletteAction { title: str, icon: str = "", hint: str = "", keywords:
 /// Accented letters by the letter under the accent.
 const PLAIN: [(str, str); 19] = [
     ("a", "àáâãäåāăąǎ"), ("c", "çćĉċč"), ("d", "ďđ"), ("e", "èéêëēĕėęěẽ"), ("g", "ĝğġģ"), ("h", "ĥ"), ("i", "ìíîïĩīĭį")
-    ("j", "ĵ"), ("k", "ķ"), ("l", "ĺļľ"), ("n", "ñńņňǹ"), ("o", "òóôõöōŏőǒ"), ("r", "ŕŗř"), ("s", "śŝşšș"), ("t", "ţťț"), ("u", "ùúûüũūŭůűųǔ")
+    ("j", "ĵ"), ("k", "ķ"), ("l", "ĺļľ"), ("n", "ñńņňǹ"), ("o", "òóôõöōŏőǒ"), ("r", "ŕŗř"), ("s", "śŝşšș"),
+    ("t", "ţťț"), ("u", "ùúûüũūŭůűųǔ")
     ("w", "ŵ"), ("y", "ýÿŷ"), ("z", "źżž")
 ]
 
@@ -62,7 +63,9 @@ pub fn matching_options(options: Vec<ComboOption>, query: str) -> Vec<u64> {
     let found: Vec<u64> = []
     for i in 0..options.len() {
         let o = options[i]
-        if terms.len() == 0 || has_all(plain("${o.title} ${o.detail} ${o.section} ${o.keywords}"), terms) { found.push(i) }
+        if terms.len() == 0 || has_all(plain("${o.title} ${o.detail} ${o.section} ${o.keywords}"), terms) {
+            found.push(i)
+        }
     }
     found
 }

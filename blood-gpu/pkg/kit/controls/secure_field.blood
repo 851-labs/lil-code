@@ -89,13 +89,29 @@ fn secret_key(s: Secret, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<SecretMsg> {
     match ui.edit_key(key, mods) {
         .Move { unit, right, extend } => {
             let step = unit is .Grapheme
-            let to = if !step { if right { n } else { 0 } } else if lo != hi && !extend { if right { hi } else { lo } } else if right { std.num.min<u64>(s.head + 1, n) } else { s.head.saturating_sub(1) }
+            let to = if !step {
+                if right { n } else { 0 }
+            } else if lo != hi && !extend {
+                if right { hi } else { lo }
+            } else if right {
+                std.num.min<u64>(s.head + 1, n)
+            } else {
+                s.head.saturating_sub(1)
+            }
             .Send(.Select(if extend { s.anchor } else { to }, to))
         }
         .Delete { unit, right } => {
             if lo != hi { return .Send(.Erase(lo, hi)) }
-            if !(unit is .Grapheme) { return .Send(if right { SecretMsg.Erase(s.head, n) } else { SecretMsg.Erase(0, s.head) }) }
-            .Send(if right { SecretMsg.Erase(s.head, std.num.min<u64>(s.head + 1, n)) } else { SecretMsg.Erase(s.head.saturating_sub(1), s.head) })
+            if !(unit is .Grapheme) {
+                return .Send(if right { SecretMsg.Erase(s.head, n) } else { SecretMsg.Erase(0, s.head) })
+            }
+            .Send(
+                if right {
+                    SecretMsg.Erase(s.head, std.num.min<u64>(s.head + 1, n))
+                } else {
+                    SecretMsg.Erase(s.head.saturating_sub(1), s.head)
+                }
+            )
         }
         .SelectAll => .Send(.Select(0, n))
         .Copy | .Cut | .Undo | .Redo => .Take
@@ -111,9 +127,16 @@ pub fn secure_field(mut v: ui.View<SecretMsg>, key: str, label: str, s: Secret, 
     let room = o.w - FIELD_TEXT.left - FIELD_TEXT.right
     // The caret stays in sight.
     let slide = std.num.max<f32>(s.head.to_f32() * DOT_STEP + 1.0 - room, 0.0)
-    v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id }) }) { mut v =>
+    v.stack(
+        key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id }) }
+    ) { mut v =>
         field_face(mut v, f, o.w, o.h, p)
-        if n == 0 { line_at(mut v, o.prompt, FIELD_TEXT.left, FIELD_TEXT.top, room, if o.use.enabled { p.secondary } else { p.ink(DIM) }) }
+        if n == 0 {
+            line_at(
+                mut v, o.prompt, FIELD_TEXT.left, FIELD_TEXT.top, room,
+                if o.use.enabled { p.secondary } else { p.ink(DIM) }
+            )
+        }
         let hold = v.style(ui.Style { pad: ui.Insets { bottom: 0.0, top: 0.0, ..FIELD_TEXT } })
         v.col("field", ui.Box { h: .Fill, style: hold }) { mut v =>
             v.stack("dots", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
@@ -124,17 +147,24 @@ pub fn secure_field(mut v: ui.View<SecretMsg>, key: str, label: str, s: Secret, 
         v.describe_role(.TextField)
         v.describe_name(label)
         // VoiceOver hears how much is there, never what.
-        v.describe(if o.use.enabled { 0u8 } else { ui.DISABLED }, if n == 0 { o.prompt.clone() } else { "secure, ${n} characters" })
+        v.describe(
+            if o.use.enabled { 0u8 } else { ui.DISABLED },
+            if n == 0 { o.prompt.clone() } else { "secure, ${n} characters" }
+        )
         if !o.use.enabled { return }
         v.on_input(|move ev| -> ui.Reply<SecretMsg> {
-            let at = std.num.min<u64>(std.f32.round(std.num.max<f32>(ev.x - FIELD_TEXT.left + slide, 0.0) / DOT_STEP).to_u64(), n)
+            let at = std.num.min<u64>(
+                std.f32.round(std.num.max<f32>(ev.x - FIELD_TEXT.left + slide, 0.0) / DOT_STEP).to_u64(), n
+            )
             match move ev.kind {
                 .Down { button, clicks } => {
                     if !(button is .Left) { return .Pass }
                     if clicks >= 2u32 { return .Send(.Press(0, n, .All)) }
                     .Send(.Press(if ev.mods.shift { s.anchor } else { at }, at, .Letter))
                 }
-                .Move => if s.grip is .Letter && at != s.head { .Send(.Select(s.anchor, at)) } else if s.grip is .None { .Pass } else { .Take }
+                .Move => if s.grip is .Letter && at != s.head {
+                    .Send(.Select(s.anchor, at))
+                } else if s.grip is .None { .Pass } else { .Take }
                 .Up { .. } | .Cancel => .Send(.LetGo)
                 .Key { key: k, .. } => secret_key(s, k, ev.mods)
                 .Text { text } => .Send(.Insert(move text))
@@ -147,7 +177,10 @@ pub fn secure_field(mut v: ui.View<SecretMsg>, key: str, label: str, s: Secret, 
         })
         // Nothing is ever offered to Copy, whatever is selected.
         let nothing: [u8] = ""
-        v.text_input(ui.Rect.new(FIELD_TEXT.left + s.head.to_f32() * DOT_STEP - slide, FIELD_TEXT.top, 1.0, 16.0), 0u32, 0u32, nothing, ui.SECRET_INPUT)
+        v.text_input(
+            ui.Rect.new(FIELD_TEXT.left + s.head.to_f32() * DOT_STEP - slide, FIELD_TEXT.top, 1.0, 16.0), 0u32, 0u32,
+            nothing, ui.SECRET_INPUT
+        )
     }
 }
 
@@ -155,7 +188,10 @@ fn secret_dots(mut v: ui.View<SecretMsg>, s: Secret, n: u64, slide: f32, enabled
     let (lo, hi) = (std.num.min<u64>(s.anchor, s.head), std.num.max<u64>(s.anchor, s.head))
     let top = FIELD_TEXT.top
     if s.focused && enabled && hi > lo {
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(lo.to_f32() * DOT_STEP - slide, top, (hi - lo).to_f32() * DOT_STEP, 16.0), fill: p.selected_text(true) })
+        let _ = v.paint_rect(ui.PaintRect {
+            at: ui.Rect.new(lo.to_f32() * DOT_STEP - slide, top, (hi - lo).to_f32() * DOT_STEP, 16.0),
+            fill: p.selected_text(true)
+        })
     }
     for i in 0..n {
         let x = i.to_f32() * DOT_STEP - slide

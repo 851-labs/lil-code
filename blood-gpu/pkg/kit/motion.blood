@@ -16,25 +16,44 @@ pub const MORPH: ui.motion.Spring = ui.motion.Spring { duration: 0.38, bounce: 0
 pub const FADE: ui.motion.Spring = ui.motion.Spring { duration: 0.2, bounce: 0.0 }
 /// A capsule that rises under a press and springs back: stiffness 540, damping 34 and 24.
 pub const LIFT: ui.motion.Token = ui.motion.Token {
-    enter: ui.motion.Spring { duration: 0.2704, bounce: 0.2684 }, exit: ui.motion.Spring { duration: 0.2704, bounce: 0.4836 }
+    enter: ui.motion.Spring { duration: 0.2704, bounce: 0.2684 },
+    exit: ui.motion.Spring { duration: 0.2704, bounce: 0.4836 }
 }
 /// Down at once, back with a small bounce.
-pub const PRESS: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.12, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.38, bounce: 0.35 } }
+pub const PRESS: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.12, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.38, bounce: 0.35 }
+}
 /// A thumb on its way to a new place.
-pub const THROW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.32, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.18 } }
+pub const THROW: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.32, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.18 }
+}
 /// A thumb under the pointer.
-pub const FOLLOW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.05, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.05, bounce: 0.0 } }
+pub const FOLLOW: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.05, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.05, bounce: 0.0 }
+}
 /// The two edges of an indicator. The one in front hurries, so the indicator stretches as it goes.
-pub const LEFT_EDGE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.32, bounce: 0.16 }, exit: ui.motion.Spring { duration: 0.24, bounce: 0.12 } }
-pub const RIGHT_EDGE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.24, bounce: 0.12 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.16 } }
+pub const LEFT_EDGE: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.32, bounce: 0.16 }, exit: ui.motion.Spring { duration: 0.24, bounce: 0.12 }
+}
+pub const RIGHT_EDGE: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.24, bounce: 0.12 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.16 }
+}
 /// The fill under a row: there at once, gone softly.
-pub const HIGHLIGHT: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.02, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.25, bounce: 0.0 } }
+pub const HIGHLIGHT: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.02, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.25, bounce: 0.0 }
+}
 /// A panel that grows and shrinks with its text.
-pub const GROW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.34, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.08 } }
+pub const GROW: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.34, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.08 }
+}
 /// One symbol taking another's place in a button.
-pub const SWAP: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.36, bounce: 0.24 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.16 } }
+pub const SWAP: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.36, bounce: 0.24 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.16 }
+}
 /// A large piece of glass taking another shape.
-pub const TURN: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.5, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.5, bounce: 0.18 } }
+pub const TURN: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.5, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.5, bounce: 0.18 }
+}
 /// The wait between two neighbors of a staggered reveal, and how many wait at most.
 pub const STAGGER: f32 = 0.03
 pub const STAGGER_ROWS: u64 = 8u64
@@ -86,7 +105,10 @@ pub fn Motion.card(m: Motion, s: ui.Style) -> ui.Style {
 pub fn Motion.row(m: Motion, s: ui.Style) -> ui.Style {
     if m.calm { return m.appear(s) }
     // Its content waits until there is room for it, or thin slices of it would show.
-    ui.Style { fold: true, fade_enter: true, opacity_window: ui.OpacityWindow { start: 0.7, end: 1.0 }, lift: LIFT_SHADOW, ..m.card(s) }
+    ui.Style {
+        fold: true, fade_enter: true, opacity_window: ui.OpacityWindow { start: 0.7, end: 1.0 }, lift: LIFT_SHADOW,
+        ..m.card(s)
+    }
 }
 
 /// The fill of something in the air. Shadows barely show in dark mode; there, what is closer is lighter.
