@@ -37,7 +37,8 @@ pub fn hero<Msg>(mut v: ui.View<Msg>, key: str, h: Hero, size: ui.Size, p: kit.P
     let numbers: [f32; 4] = [frame.seconds.to_f32(), frame.caret.to_f32(), if p.dark { 1.0 } else { 0.0 }, 0.0]
     v.stack(key, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
         v.picture("opening", size, ui.Picture { name: if p.dark { "hero-opening-dark" } else { "hero-opening-light" } }, ui.StyleId.none())
-        v.picture("film", size, ui.Picture { name: "hero", numbers, own: true, hold: playing && !awake }, v.style(ui.Style { opacity: shown }))
+        // In its own box for each look, so that a film on hold still changes with the Mac's appearance.
+        v.picture(if p.dark { "film dark" } else { "film light" }, size, ui.Picture { name: "hero", numbers, own: true, hold: playing && !awake }, v.style(ui.Style { opacity: shown }))
     }
     v.decorative()
 }

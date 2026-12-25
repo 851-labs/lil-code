@@ -1,0 +1,67 @@
+/// The first launch: the artwork, a greeting and "Get Started". Which harness is available and how it is billed
+/// are questions for later.
+namespace client
+
+pub const WELCOME_SIZE: ui.Size = ui.Size { w: 500.0, h: 324.0 }
+
+@derive(Copy, Eq) pub struct Welcome {
+    hero: Hero = Hero {}
+    /// "Get Started" was clicked. It works once.
+    started: bool = false
+    /// Says that the accounts of an older version have to be connected again.
+    pub reconnect: bool = false
+}
+
+/// Plays the artwork, once the window shows. `now` is `cmds.now()`, `calm` is Reduce Motion.
+pub fn Welcome.show(mut w: Welcome, now: u64, calm: bool) { w.hero.play(now, calm) }
+
+/// Answers "Get Started": false if that has already happened. Give the keyboard to the editor in the same update.
+pub fn Welcome.start(mut w: Welcome, now: u64, calm: bool) -> bool {
+    if w.started { return false }
+    w.started = true
+    w.hero.connect(true, now, calm)
+    true
+}
+
+/// Draws it `size` large, over a background in the window's color. "Get Started" sends `start`.
+pub fn welcome<Msg>(mut v: ui.View<Msg>, key: str, w: Welcome, size: ui.Size, p: kit.Palette, move start: Msg) {
+    let top = (size.h - WELCOME_SIZE.h) / 2.0
+    // The notice takes a second line.
+    let extra: f32 = if w.reconnect { 18.0 } else { 0.0 }
+    let said: Vec<str> = if w.reconnect {
+        ["Reconnect your accounts to use this new profile.", "Your chats and drafts are still available in Lil Code 0.1.0."]
+    } else { ["Start a conversation. Add a project anytime."] }
+    v.stack(key, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: v.style(ui.Style { bg: .Some(p.window) }) }) { mut v =>
+        place(mut v, "artwork", 0.0, top) { mut v => hero(mut v, "hero", w.hero, ui.Size { w: size.w, h: HERO_SIZE.h }, p) }
+        centered(mut v, "heading", "Welcome to Lil Code", size.w, top + 161.0 - extra / 2.0, ui.Font.sized(30.0, ui.FACE_BOLD), p.label)
+        for i in 0..said.len() {
+            centered(mut v, "detail $i", said[i], size.w, top + 201.0 - extra / 2.0 + i.to_f32() * 19.0, ui.Font.sized(15.0, ui.FACE_REGULAR), p.secondary)
+        }
+        let button = ui.Size { w: std.num.min<f32>(224.0, size.w - 40.0), h: 48.0 }
+        place(mut v, "start place", (size.w - button.w) / 2.0, top + 240.0 + extra / 2.0) { mut v =>
+            kit.sized_button(mut v, "start", "Get Started", button, ui.Font.sized(15.0, ui.FACE_SEMIBOLD), kit.Use { enabled: !w.started }, p, move start)
+        }
+    }
+}
+
+/// "Get Started" in the `welcome` called `key` in the container `parent`, for `cmds.focus`.
+pub fn welcome_start(parent: ui.Id, key: str) -> ui.Id { parent.child(key).child("start place").child("start").child("touch") }
+
+@inline
+priv fn place<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, body: |mut ui.View<Msg>| -> ()) {
+    let hold = v.open_col(key, ui.Box { h: .Hug, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } })
+    body(mut v)
+    v.end(move hold)
+}
+priv fn centered<Msg>(mut v: ui.View<Msg>, key: str, words: str, w: f32, y: f32, font: ui.Font, color: ui.Color) {
+    place(mut v, "$key place", 0.0, y) { mut v =>
+        v.col("line", ui.Box { w: .Fixed(w), h: .Hug, align: .Center }) { mut v => v.text(key, words, v.style(ui.Style { font, color: .Some(color) })) }
+    }
+}
+
+test "Get Started works once and turns the artwork" {
+    let w = Welcome {}
+    w.show(1000000000, false)
+    assert w.start(2000000000, false) && w.hero.motion.departing()
+    assert !w.start(3000000000, false)
+}
