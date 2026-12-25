@@ -29,6 +29,7 @@ fn Desk.click(mut d: Desk, name: str) {
     d.send(.Up { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
     d.wait(3)
 }
+fn Desk.wide(d: Desk, id: ui.Id) -> f32 { (d.scene.rect_of(id) ?? ui.Rect.zero()).w }
 fn Desk.id(d: Desk) -> str { d.s.page.story.id.clone() }
 
 const COMMAND: ui.Mods = ui.Mods { cmd: true }
@@ -74,6 +75,9 @@ test "search filters, Return opens the first result and Escape ends it" {
     assert d.id() == "buttons"
     assert d.scene.focused() == list_keys()
     d.press(.Char { ch: 'f' }, COMMAND)
+    // The words of the last search are selected.
+    d.kind("menus")
+    assert d.s.nav.query == "menus"
     d.press(.Escape)
     assert d.s.nav.query == ""
     assert d.id() == "buttons"
@@ -164,4 +168,35 @@ test "a compact window shows the contents, or the sidebar in their place" {
     assert d.s.widths() == PaneWidths { left: 255.0, right: 0.0 }
     d.wait(20)
     assert d.scene.focused() == list_keys()
+}
+test "the stress test starts over with the streams it has" {
+    let d = Desk.make("transcript-stress")
+    d.click("5")
+    assert d.s.page.sections[0].live.example().picker is .Some(k) && k.selected == 1
+    d.click("Reset example")
+    assert d.s.page.sections[0].turn == 1
+    assert d.s.page.sections[0].live.example().picker is .Some(k) && k.selected == 1
+}
+test "a page ends as far under its last example as Swift's" {
+    let d = Desk.make("divider")
+    let section = d.scene.rect_of(section_id(1, 0)) ?? ui.Rect.zero()
+    let frame = d.scene.rect_of(section_id(1, 0).child("own").child("frame")) ?? ui.Rect.zero()
+    assert section.y + section.h - frame.y - frame.h == 51.0
+}
+test "a pane slides when it is shown or hidden, and follows a hand or a page at once" {
+    let d = Desk.make("divider")
+    let side = ui.key("window").child("pixelbook").child("side")
+    let info = ui.key("window").child("pixelbook").child("info")
+    d.say(.Open("markdown"))
+    assert d.wide(info) == 260.0
+    d.send(.Move { x: 255.0, y: 400.0 })
+    d.send(.Down { x: 255.0, y: 400.0 })
+    d.send(.Move { x: 300.0, y: 400.0 })
+    d.step()
+    assert d.wide(side) == 300.0
+    d.send(.Up { x: 300.0, y: 400.0 })
+    d.press(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true })
+    assert d.wide(side) > 0.0 && d.wide(side) < 300.0
+    d.wait(60)
+    assert d.wide(side) == 0.0
 }

@@ -30,10 +30,10 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     let font = ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center)
     pixelbook.put(mut v, "left", ui.Rect.new(0.0, 0.0, w, area.h), ui.Style {}) { mut v =>
         v.material("material", .Sidebar, pixelbook.NATIVE, ui.CornerRadii { tl: 12.0 })
-        pixelbook.label(mut v, "width", "${w.to_i64()} pt", 0.0, area.h / 2.0 - 7.5, w, font, p.secondary)
+        pixelbook.label(mut v, "width", "${w.to_i64()} pt", 0.0, area.h / 2.0 - 9.0, w, font, p.secondary)
     }
-    pixelbook.label(mut v, "rest", "${(area.w - w).to_i64()} pt", w, area.h / 2.0 - 7.5, area.w - w, font, p.secondary)
-    pixelbook.fill(mut v, "line", ui.Rect.new(w - 1.0, 0.0, 1.0, area.h), p.separator)
+    pixelbook.label(mut v, "rest", "${(area.w - w).to_i64()} pt", w, area.h / 2.0 - 9.0, area.w - w, font, p.secondary)
+    pixelbook.fill(mut v, "line", ui.Rect.new(w - 0.5, 0.0, 0.5, area.h), p.separator)
     pixelbook.put(mut v, "divider", ui.Rect.new(w - 4.0, 0.0, 8.0, area.h), ui.Style {}) { mut v =>
         let grip = v.scope_id().child("grip")
         if v.is_hovered(grip) || v.is_held(grip) { v.pointer(.ResizeEW) }

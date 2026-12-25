@@ -14,8 +14,9 @@ fn gallery(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     if s.wide != w { v.tell(.Size(w)) }
     let want = s.panes.widths(w, s.page.story.has_contents())
     let m = kit.Motion {}
-    let left = kit.pane_width(mut v, "side", kit.PaneWidth { open: want.left > 0.0, size: if want.left > 0.0 { want.left } else { s.panes.sidebar_width } }, m).round()
-    let right = kit.pane_width(mut v, "info", kit.PaneWidth { open: want.right > 0.0, size: if want.right > 0.0 { want.right } else { s.panes.inspector_width } }, m).round()
+    let slides = s.slides && !p.reduce_motion
+    let left = kit.pane_width(mut v, "side", pane(want.left, s.panes.sidebar_width, slides), m).round()
+    let right = kit.pane_width(mut v, "info", pane(want.right, s.panes.inspector_width, slides), m).round()
     let a = Spots { w, h, left, right }
     let middle = std.f32.max(w - left - right, 1.0)
     keys(s, mut v)
@@ -50,11 +51,17 @@ fn gallery(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     }
 }
 
+/// `width` is what the pane gets now, 0 when it is hidden, and `usual` what it has when there is room.
+priv fn pane(width: f32, usual: f32, slides: bool) -> kit.PaneWidth {
+    kit.PaneWidth { open: width > 0.0, size: if width > 0.0 { width } else { usual }, held: if slides { .None } else { .Some(width) } }
+}
+
 /// The hairline of a pane, with room around it to take hold of. The arrow keys move it too.
 priv fn divider(key: str, name: str, pane: Pane, x: f32, width: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     if width < 0.5 { return }
     let dir: f32 = if pane is .Side { 1.0 } else { -1.0 }
-    fill(mut v, "$key line", ui.Rect.new(if pane is .Side { x - 1.0 } else { x }, 0.0, 1.0, h), p.separator)
+    // One pixel of the display, as macOS draws it between panes.
+    fill(mut v, "$key line", ui.Rect.new(x - 0.5, 0.0, 0.5, h), p.separator)
     put(mut v, key, ui.Rect.new(x - 4.0, 0.0, 8.0, h), ui.Style {}) { mut v =>
         let grip = v.scope_id().child("grip")
         if v.is_hovered(grip) || v.is_held(grip) { v.pointer(.ResizeEW) }
@@ -97,15 +104,15 @@ priv fn toolbar(s: State, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     let font = ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
     label(mut v, "name", story.title, x + 2.0, mid - 10.5, stop - x - 2.0, font, p.label)
     if a.right > 76.0 { label(mut v, "contents", "Table of Contents", split + 18.0, mid - 10.5, a.right - 78.0, font, p.label) }
-    round("sidebar", GLASS + 1, "Toggle sidebar", "sidebar.left", 90.0, p, mut v, .Toggle(.Side))
+    round("sidebar", GLASS + 1, "Toggle sidebar", "sidebar.left", 90.0, kit.Use {}, p, mut v, .Toggle(.Side))
     if story.has_contents() {
-        round("inspector", GLASS + 2, if s.panes.inspector { "Hide Table of Contents" } else { "Show Table of Contents" }, "sidebar.right", a.w - 48.0, p, mut v, .Toggle(.Info))
+        round("inspector", GLASS + 2, if s.panes.inspector { "Hide Table of Contents" } else { "Show Table of Contents" }, "sidebar.right", a.w - 48.0, kit.Use { expanded: s.panes.inspector }, p, mut v, .Toggle(.Info))
     }
 }
 
 /// A round glass button of the toolbar.
-priv fn round(key: str, id: u32, name: str, symbol: str, x: f32, p: kit.Palette, mut v: ui.View<Msg>, move msg: Msg) {
+priv fn round(key: str, id: u32, name: str, symbol: str, x: f32, use: kit.Use, p: kit.Palette, mut v: ui.View<Msg>, move msg: Msg) {
     put(mut v, key, ui.Rect.new(x, kit.TOOLBAR_HEIGHT / 2.0 - 18.0, 36.0, 36.0), ui.Style {}) { mut v =>
-        v.glass_panel("glass", id, ui.Box { w: .Fixed(36.0), h: .Fixed(36.0) }, 18.0) { mut v => kit.icon_button(mut v, "press", name, symbol, kit.IconButton { role: .Ghost, side: 36.0, size: 16.0 }, p, move msg) }
+        v.glass_panel("glass", id, ui.Box { w: .Fixed(36.0), h: .Fixed(36.0) }, 18.0) { mut v => kit.icon_button(mut v, "press", name, symbol, kit.IconButton { role: .Ghost, side: 36.0, size: 16.0, use }, p, move msg) }
     }
 }

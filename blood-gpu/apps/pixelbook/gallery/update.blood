@@ -4,7 +4,7 @@ namespace pixelbook
 fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {
         .Start => if s.widths().left > 0.0 { s.give_keys(list_keys(), mut cmds) } else { s.give_keys(contents_keys(), mut cmds) }
-        .Size(w) => { s.wide = w }
+        .Size(w) => { s.wide = w; s.slides = false }
         .Components(m) => {
             let rows = s.nav.rows()
             let ask = cmds.scope(|move m: navigation.Msg| -> Msg { .Components(move m) }) { mut c => s.nav.list.on(move m, rows, s.page.story.id, components().child("components"), mut c) }
@@ -41,8 +41,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             cmds.pop_up(move m)
         }
         .PickAt(i) => {
-            if s.page.story.id == STRESS { s.stress(i, mut cmds) }
-            else { for k in 0..s.page.sections.len() { s.pick(k, i, mut cmds) } }
+            for k in 0..s.page.sections.len() { s.pick(k, i, mut cmds) }
         }
         .Toggle(.Side) => {
             s.toggle_side()
@@ -50,6 +49,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .Toggle(.Info) => if s.page.story.has_contents() {
             s.panes.inspector = !s.panes.inspector
+            s.slides = true
             if s.panes.inspector { s.give_keys(contents_keys(), mut cmds) } else if s.focus == contents_keys() { s.give_keys(list_keys(), mut cmds) }
         }
         .Drag(pane, e) => {
@@ -110,9 +110,10 @@ priv fn pages(all: Vec<CatalogItem>) -> Vec<command_palette.Action> {
 }
 priv fn State.close_palette(mut s: State, mut cmds: ui.Cmds<Msg>) { s.palette.open = false; cmds.focus(s.focus) }
 
-priv fn State.toggle_side(mut s: State) { s.panes = s.panes.toggling_sidebar(s.wide, s.page.story.has_contents()) }
+priv fn State.toggle_side(mut s: State) { s.slides = true; s.panes = s.panes.toggling_sidebar(s.wide, s.page.story.has_contents()) }
 priv fn State.resize(mut s: State, pane: Pane, to: f32) {
     let now = s.widths()
+    s.slides = false
     s.panes = if pane is .Side { s.panes.with_sidebar(to, now, s.wide) } else { s.panes.with_inspector(to, now, s.wide) }
 }
 
@@ -128,7 +129,9 @@ fn State.choose(mut s: State, story: Story, section: u64, mut cmds: ui.Cmds<Msg>
     if story.id != s.page.story.id {
         // Whatever the old page still waits for finds nobody.
         s.pages += 1
+        let before = s.widths()
         s.page = Page.of(story, i, s.pages)
+        if s.widths() != before { s.slides = false }
         s.seen = Seen { current: i }
         s.toc = navigation.State {}
         s.folding = .None
@@ -144,7 +147,8 @@ priv fn State.section(mut s: State, page: u64, i: u64, move m: SectionMsg, mut c
     let host = Host {}
     let story = s.page.story.clone()
     let at = section_id(page, i).child("own")
-    let variant = if story.id == STRESS { s.seen.current } else { i }
+    // The stress test starts over with the number of streams it has now.
+    let variant = if story.id != STRESS { i } else if s.page.sections[i].live.example().picker is .Some(k) { k.selected } else { s.seen.current }
     cmds.scope(|move m: SectionMsg| -> Msg { .Section(page, i, move m) }) { mut c => s.page.sections[i].on(move m, story, variant, at, mut c, mut host) }
     s.announced.append_move(move host.announced)
     s.urls.append_move(move host.urls)
@@ -162,7 +166,3 @@ priv fn State.pick(mut s: State, k: u64, i: u64, mut cmds: ui.Cmds<Msg>) {
         }
     }
 }
-
-/// The stress test keeps its place while the number of streams changes. Without a choice of its own the
-/// variants of the story are the numbers.
-priv fn State.stress(mut s: State, i: u64, mut cmds: ui.Cmds<Msg>) { s.pick(0, i, mut cmds) }

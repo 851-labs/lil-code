@@ -28,7 +28,11 @@ fn after(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (
 /// What the frame on screen changed for the gallery, if anything.
 fn State.notice(mut s: State, mut w: ui.Scene<Msg>) -> Option<Msg> {
     if s.wanted is .Some(id) {
-        if w.focused() == id { s.wanted = .None }
+        if w.focused() == id {
+            s.wanted = .None
+            // What the field has is there to be typed over.
+            if id == search_id() { w.input_with(mut s, .Key { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } }, framed, on) }
+        }
         else if w.rect_of(id) is .Some(r) && r.x + r.w > 60.0 && r.x < s.wide - 60.0 { return .Some(.TakeKeys) }
     }
     let (seen, first, passed) = s.page.look(w)

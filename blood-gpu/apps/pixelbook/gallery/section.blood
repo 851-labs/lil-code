@@ -99,7 +99,7 @@ priv fn heading(s: Section, title: str, own: bool, w: f32, p: kit.Palette, mut v
     let tw = if title == "" { 0.0 } else { std.f32.min(end, std.f32.ceil(v.measure_text(title, font)) + 4.0) }
     let top: f32 = if own { 5.0 } else { 0.0 }
     v.stack("heading", ui.Box { h: .Fixed(if title == "" { 0.0 } else if own { 34.0 } else { 23.0 }) }) { mut v =>
-        if title != "" { label(mut v, "title", title, 2.0, top - 1.0, tw, font, p.label) }
+        if title != "" { put(mut v, "title", ui.Rect.new(2.0, top, tw, 20.0), ui.Style { clip_children: true }) { mut v => v.text_box("t", title, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font })) } }
         if s.said != "" { label(mut v, "said", s.said, tw + 12.0, top + 4.0, end - tw - 14.0, ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right), p.secondary) }
         if own { put(mut v, "reset", ui.Rect.new(w - 34.0, 0.0, 34.0, 34.0), ui.Style {}) { mut v => reset_button(title, p, mut v) } }
     }

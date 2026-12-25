@@ -66,7 +66,7 @@ fn Code.draw(c: Code, title: str, w: f32, p: kit.Palette, mut v: ui.View<Section
         }
         if c.source.folds {
             let words = if c.open { "Hide code" } else { "Show code" }
-            let b = kit.Button { size: .Large, min_w: 100.0 }
+            let b = kit.Button { size: .Large, min_w: 100.0, use: kit.Use { expanded: c.open } }
             let bw = kit.button_width(mut v, words, b)
             put(mut v, "fold", ui.Rect.new(((w - bw) / 2.0).floor(), tall - 42.0, bw, 28.0), ui.Style { corners: .Capsule, bg: .Some(well) }) { mut v =>
                 kit.button(mut v, "button", words, b, p, .Code(.Toggle))

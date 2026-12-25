@@ -44,12 +44,12 @@ fn Page.draw(g: Page, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                     v.scope("own", |move m: SectionMsg| -> Msg { .Section(id, i, move m) }) { mut v =>
                         g.sections[i].draw(g.story.variants[if bare { 0 } else { i }], g.story.style, column, available, bare, p, mut v)
                     }
-                    // Said last, so that the name belongs to the column.
+                    if i + 1 == n { v.rect("end", ui.Box { h: .Fixed(if bare { 14.0 } else { 51.0 }) }) }
                 }
+                // Said after the column, so that the name belongs to it.
                 let name = g.story.variants[i]
                 if !bare && name != "Default" { v.describe_role(.Group); v.describe_name(name) }
             }
-            v.rect("end", ui.Box { h: .Fixed(if bare { 14.0 } else { 19.0 }) })
         }
     }
 }
@@ -63,7 +63,7 @@ fn Page.draw_over(g: Page, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 priv fn introduction(s: Story, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.stack("title", ui.Box { h: .Fixed(75.0) }) { mut v => label(mut v, "words", s.title, 2.0, 31.5, COLUMN, ui.Font.sized(27.0, ui.FACE_BOLD), p.label) }
+    v.stack("title", ui.Box { h: .Fixed(75.0) }) { mut v => label(mut v, "words", s.title, 2.0, 31.0, COLUMN, ui.Font.sized(27.0, ui.FACE_BOLD), p.label) }
     let words = v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(14.0, ui.FACE_REGULAR), pad: ui.Insets { left: 2.0, bottom: 34.0 } })
     v.text_box("help", s.help, .Fill, .Hug, words)
 }
@@ -73,7 +73,7 @@ priv fn Page.streams(g: Page, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let id = g.id
     let e = g.sections[0].live.example()
     v.stack("streams", ui.Box { h: .Fixed(48.0) }) { mut v =>
-        label(mut v, "words", "Local streams", 2.0, 15.0, 96.0, ui.Font.sized(kit.BODY, ui.FACE_MEDIUM), p.label)
+        label(mut v, "words", "Local streams", 2.0, 12.5, 96.0, ui.Font.sized(kit.BODY, ui.FACE_MEDIUM), p.label)
         if e.picker is .Some(k) {
             let sp = kit.Segments {}
             put(mut v, "count", ui.Rect.new(99.0, 11.0, kit.segments_width(mut v, k.options, sp), 24.0), ui.Style {}) { mut v => kit.segments(mut v, "segments", k.label, k.options, k.selected, sp, p, |i| -> Msg { .PickAt(i) }) }
@@ -108,6 +108,8 @@ fn Page.look(g: Page, w: ui.Scene<Msg>) -> (Seen, Option<u64>, bool) {
         let id = section_id(g.id, i)
         let .Some(r) = w.rect_of(id) else { continue }
         if r.y <= top + HEADING_INSET + 0.5 { seen.current = i; passed = true }
+        // The room under the last example isn't part of it.
+        if w.rect_of(id.child("own").child("frame")) is .Some(f) { r.h = f.y + f.h - r.y }
         let tall = shows(r, top, bottom)
         if tall > 0.0 && !held {
             // Typing in an example resets that one, however little of it shows.

@@ -28,6 +28,9 @@ struct State {
     look: ui.Appearance = .System
     wide: f32 = 1490.0
     panes: PanePreferences = PanePreferences {}
+    /// Whether the panes move to their widths. Only showing and hiding one does that: a drag, a new window size
+    /// and another page have them there at once.
+    slides: bool = false
     /// How wide a pane was when its divider was taken.
     dragged: f32 = 0.0
     all: Vec<CatalogItem>

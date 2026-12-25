@@ -10,14 +10,19 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg { Streams(u64) }
 
 pub struct State { variant: u64 }
 
 pub fn start(variant: u64) -> State { State { variant } }
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 480.0, max_w: 1024.0, resettable: true, height: .Room { least: 416.0, most: 850.0 } } }
+/// The page draws the choice over the example.
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    let picks: Vec<Msg> = [.Streams(0), .Streams(1), .Streams(2)]
+    let streams = pixelbook.Picker { label: "Number of local streams", options: ["500", "5", "1"], selected: s.variant, picks }
+    pixelbook.Example { min_w: 480.0, max_w: 1024.0, resettable: true, height: .Room { least: 416.0, most: 850.0 }, picker: .Some(move streams) }
+}
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Streams(i) => { s.variant = i } } }
