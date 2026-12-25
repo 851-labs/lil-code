@@ -1738,6 +1738,8 @@ pub enum InputKind {
     Focus
     /// This node lost keyboard focus.
     Blur
+    /// A button went down outside the node. Only after `View.watch_outside`, and before the press itself.
+    Outside
 }
 
 /// Snapshot of one input event delivered to `View.on_input`.

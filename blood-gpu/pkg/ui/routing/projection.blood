@@ -453,6 +453,13 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
                 }
             }
         }
+        if decl.pins.len() != 0u64 {
+            let (sx, sy) = pinned_shift(decl, shown, i)
+            p_dx = p_dx + sx
+            p_rx = p_rx + sx
+            p_dy = p_dy + sy
+            p_ry = p_ry + sy
+        }
         if restoring { motion.resume_row(decl, eph, i, l, p_dx, p_dy, t_ns) }
         if seeded { grow_seed(decl, eph, prev, mut motion, i, l, p_dx, p_dy, p_alpha, t_ns) }
         let dx = if tracked { motion.at(id, ui.Prop.X, t_ns).x } else { 0.0 }

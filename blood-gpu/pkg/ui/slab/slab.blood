@@ -899,6 +899,13 @@ pub struct Decl {
     live_boxes: Vec<ui.engine.LiveAt> = []
     paints: Vec<ui.engine.PaintAt> = []
     paint_texts: Vec<ui.engine.PaintTextAt> = []
+    /// What `View.place_of` asked for, what `Scene` found, and the panels beside an anchor (`anchor.blood`).
+    asks: Vec<ui.Id> = []
+    places: Vec<ui.engine.PlaceAt> = []
+    pins: Vec<ui.engine.Pin> = []
+    outside: Vec<ui.engine.Outside> = []
+    pointer_x: f32 = -1.0
+    pointer_y: f32 = -1.0
     /// Editors the app draws itself, from `View.text_input`.
     inputs: Vec<ui.engine.TextInputAt> = []
     text_spots: Vec<ui.engine.TextSpot> = []
@@ -1093,6 +1100,9 @@ pub fn Decl.clear(mut d: ui.engine.Decl) {
     d.live_boxes.clear()
     d.paints.clear()
     d.paint_texts.clear()
+    d.asks.clear()
+    d.pins.clear()
+    d.outside.clear()
     d.inputs.clear()
     d.text_spots.clear()
     d.styles.clear()

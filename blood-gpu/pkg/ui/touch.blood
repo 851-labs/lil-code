@@ -61,7 +61,7 @@ namespace ui
 fn View.touch_stale<Msg>(v: ui.View<Msg>, e: ui.engine.Ephemera) -> bool { v.reads_touch && v.touch != e.touch() }
 
 /// A memo can't hold what changes with a press.
-priv fn reads<Msg>(mut v: ui.View<Msg>) -> ui.engine.Touch {
+fn reads<Msg>(mut v: ui.View<Msg>) -> ui.engine.Touch {
     v.reads_touch = true
     v.stop_memo()
     v.touch
