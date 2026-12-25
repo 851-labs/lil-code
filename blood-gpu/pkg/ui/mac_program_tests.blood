@@ -67,3 +67,10 @@ test "Undo and Redo are on in the Edit menu only when they would do something" {
         assert passes("edit_menu")?
     }
 }
+
+test "A press on a window behind says that it was the first" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        assert passes("first_press")?
+    }
+}

@@ -245,6 +245,7 @@ typedef struct MacShell {
 static UiHostTable     g_shells = UI_HOST_TABLE_INIT;
 static UiAppDelegate  *g_app_delegate = nil;
 static bool            g_key_passed_on = false;
+static bool            g_first_press = false;  // The press being sent finds a window without the keyboard.
 static NSMenu         *g_edit_menu = nil;
 static NSMenuItem     *g_close_menu_item = nil;
 static bool            g_close_menu_tabbed = false;
@@ -298,6 +299,7 @@ static void share_loop_for_resize(uint64_t host);
 static void unshare_loop_for_resize(uint64_t host);
 static void end_menu_tracking(void);
 static uint32_t press_mods(NSEvent *e);
+static uint32_t first_press_mods(NSEvent *e, bool first);
 static uint32_t release_mods(NSEvent *e);
 static void push_button(uint64_t host, NSView *view, NSEvent *e, uint32_t kind);
 static void refresh_look_input(MacShell *s);
@@ -1530,7 +1532,8 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
 - (BOOL)acceptsFirstResponder { return YES; }
 // A key that AppKit passed on: menu_takes_key gives it to the app.
 - (void)keyDown:(NSEvent *)e { (void)e; g_key_passed_on = true; }
-- (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
+// Only the app knows what is under the pointer, so it hears of the press and that it was the first.
+- (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; g_first_press = true; return YES; }
 #ifdef UI_METAL_TEST
 - (void)interpretKeyEvents:(NSArray<NSEvent *> *)eventArray {
     if (tl_test_ime_skip_interpret) {
@@ -1550,6 +1553,8 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
 #endif
 
 - (void)mouseDown:(NSEvent *)e {
+    bool first = g_first_press;
+    g_first_press = false;
     {
         BORROW_SHELL(s, self.shellHandle);
         if (s && !s->is_panel) {
@@ -1559,7 +1564,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
             NSPoint pt = [self convertPoint:e.locationInWindow fromView:nil];
             inbox_push(s, (HostEvent){
                 .kind = 4u,
-                .mods = press_mods(e),
+                .mods = first_press_mods(e, first),
                 .a = (int32_t)lround(pt.x * inv_ui * 16.0),
                 .b = (int32_t)lround(pt.y * inv_ui * 16.0),
                 .t_ns = shell_now_ns(s),
@@ -3404,7 +3409,8 @@ static uint64_t blood_ui_poll_impl(
                             // forwarding to AppKit so they never leak through to occluded sibling NSViews.
                             if (dst->metal_view) {
                                 NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
-                                inbox_push(dst, (HostEvent){ .kind = 4u, .mods = press_mods(e), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
+                                bool first = !dst->is_panel && !dst->window.isKeyWindow;
+                                inbox_push(dst, (HostEvent){ .kind = 4u, .mods = first_press_mods(e, first), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
                             }
                             NSWindow *win = dst->window;
                             NSView *mv = dst->metal_view;

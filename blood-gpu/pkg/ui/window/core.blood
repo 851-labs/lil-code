@@ -690,6 +690,7 @@ priv fn begin_host_dispatch<Msg: std.Clone>(
         return (true, move drv, move pump)
     }
     let .Some(input) = decoded else { return (false, InputDriver {}, .Done) }
+    if only_raises(w, ev) { return (false, InputDriver {}, .Done) }
     let meta = input_meta_from_host(ev, w.now_ns)
     let (drv, pump) = InputDriver.begin_input_with_meta(mut w, input, 0u64, meta)
     (true, move drv, move pump)

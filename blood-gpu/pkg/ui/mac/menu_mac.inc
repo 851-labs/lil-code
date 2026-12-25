@@ -174,6 +174,12 @@ static uint32_t press_mods(NSEvent *e) {
     return g_control_press ? mods | (1u << 16) : mods;
 }
 
+// A Control-click opens its menu in a window behind too, as a right click does.
+static uint32_t first_press_mods(NSEvent *e, bool first) {
+    uint32_t mods = press_mods(e);
+    return first && !g_control_press ? mods | UI_PRESS_FIRST : mods;
+}
+
 static uint32_t release_mods(NSEvent *e) {
     if (e.type == NSEventTypeRightMouseUp) return 1u << 16;
     bool right = g_control_press;

@@ -1,0 +1,20 @@
+/// The press that brings a window forward. As in AppKit it presses nothing else, except a scroller or the edge of a
+/// pane, which a person takes to see more of a window beside the one they work in.
+namespace ui.engine
+
+/// In the `mods` of an `EV_DOWN` whose window did not have the keyboard. `UI_PRESS_FIRST` in C.
+pub const FIRST_PRESS: u32 = 0x00040000u32
+
+/// Whether the press `ev` only brought its window forward.
+@budget(max_heap_allocs: 0)
+fn only_raises<Msg>(w: ui.Scene<Msg>, ev: HostEvent) -> bool {
+    if ev.kind != EV_DOWN || (ev.mods & FIRST_PRESS) == 0u32 { return false }
+    let (x, y) = (ev.a.to_f32() / 16.0, ev.b.to_f32() / 16.0)
+    if bar_under(w, x, y) is .Some(_) { return false }
+    let .Some(hit) = w.pick(.Control, x, y) else { return true }
+    let d = w.slab.v.decl
+    for m in d.marks {
+        if m.role is .Some(.Splitter) && d.id[m.node.to_u64()].bits == hit.target.owner.key { return false }
+    }
+    true
+}
