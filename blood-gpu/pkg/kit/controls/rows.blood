@@ -88,30 +88,31 @@ fn Row.facts(r: Row) -> str {
 
 fn row_face<Msg>(mut v: ui.View<Msg>, r: Row, w: f32, mid: f32, acting: bool, p: Palette) {
     let x = ROW_INSET + 10.0 + r.indent
-    let ink = if r.heading || r.secondary { p.secondary } else { p.words(r.use.enabled) }
-    if r.symbol != "" { at(mut v, "symbol", ui.Rect.new(x, mid - 9.0, 18.0, 18.0), ui.Style {}) { mut v => v.system_symbol("image", r.symbol, 18.0, 13.0, 0u8, .Color { color: p.secondary }) } }
+    let quiet = if r.use.enabled { p.secondary } else { p.ink(DIM) }
+    let ink = if r.heading || r.secondary { quiet } else { p.words(r.use.enabled) }
+    if r.symbol != "" { at(mut v, "symbol", ui.Rect.new(x, mid - 9.0, 18.0, 18.0), ui.Style {}) { mut v => v.system_symbol("image", r.symbol, 18.0, 13.0, 0u8, .Color { color: quiet }) } }
     let start = if r.heading { ROW_INSET + 12.0 } else if r.symbol == "" { x } else { x + 25.0 }
     let end = w - ROW_INSET - 10.0
     if r.heading && r.open is .Some(_) { end -= 22.0 }
     if r.trailing != "" && !acting {
-        at(mut v, "trailing", ui.Rect.new(end - 16.0, mid - 8.0, 16.0, 16.0), ui.Style {}) { mut v => v.system_symbol("image", r.trailing, 16.0, 12.0, 0u8, .Color { color: p.secondary }) }
+        at(mut v, "trailing", ui.Rect.new(end - 16.0, mid - 8.0, 16.0, 16.0), ui.Style {}) { mut v => v.system_symbol("image", r.trailing, 16.0, 12.0, 0u8, .Color { color: quiet }) }
         end -= 23.0
     }
     if r.unread && !acting {
-        at(mut v, "unread", ui.Rect.new(end - 11.5, mid - 3.5, 7.0, 7.0), ui.Style { corners: .Circle, bg: .Some(p.accent) }) { mut v => }
+        at(mut v, "unread", ui.Rect.new(end - 11.5, mid - 3.5, 7.0, 7.0), ui.Style { corners: .Circle, bg: .Some(if r.use.enabled { p.accent } else { quiet }) }) { mut v => }
         end -= 21.0
     }
     if r.detail != "" && !acting {
         let font = ui.Font.aligned(CAPTION, ui.FACE_REGULAR, .Right)
         let dw = std.f32.ceil(v.measure_text(r.detail, font)) + 2.0
-        at(mut v, "detail", ui.Rect.new(end - dw - 2.0, mid - 7.0, dw, 14.0), ui.Style {}) { mut v => v.text_box("text", r.detail, .Fill, .Fill, v.style(ui.Style { font, color: .Some(p.secondary) })) }
+        at(mut v, "detail", ui.Rect.new(end - dw - 2.0, mid - 7.0, dw, 14.0), ui.Style {}) { mut v => v.text_box("text", r.detail, .Fill, .Fill, v.style(ui.Style { font, color: .Some(quiet) })) }
         end -= dw + 9.0
     }
     let font = if r.heading { ui.Font.sized(CAPTION, ui.FACE_SEMIBOLD) } else { ui.Font.sized(BODY, ui.FACE_REGULAR) }
     let th: f32 = if r.heading { 14.0 } else { 16.0 }
     let lift: f32 = if r.subtitle != "" { 8.0 } else { 0.0 }
     if r.subtitle != "" {
-        let small = v.style(ui.Style { font: ui.Font.sized(CAPTION, ui.FACE_REGULAR), color: .Some(p.secondary) })
+        let small = v.style(ui.Style { font: ui.Font.sized(CAPTION, ui.FACE_REGULAR), color: .Some(quiet) })
         at(mut v, "subtitle", ui.Rect.new(start, mid + 1.0, std.num.max<f32>(end - start, 0.0), 15.0), ui.Style { clip_children: true }) { mut v => v.text_box("text", r.subtitle, .Fill, .Fill, small) }
     }
     at(mut v, "title", ui.Rect.new(start, mid - th / 2.0 - lift, std.num.max<f32>(end - start, 0.0), th), ui.Style { clip_children: true }) { mut v => v.text_box("text", r.title, .Fill, .Fill, v.style(ui.Style { font, color: .Some(ink) })) }
