@@ -46,7 +46,8 @@ pub fn Setup.draw_over(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
 priv fn Setup.form(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
     let state = s.state
     v.col("parts", ui.Box { h: .Hug, gap: 9.0 }) { mut v =>
-        let big = v.style(ui.Style { font: TITLE, color: .Some(p.label), pad: ui.Insets { left: kit.CELL, bottom: 10.0 } })
+        let under = ui.Insets { left: kit.CELL, bottom: 10.0 }
+        let big = v.style(ui.Style { font: TITLE, color: .Some(p.label), pad: under })
         v.text_box("heading", "Accounts", .Fill, .Fixed(40.0), big)
         v.describe_heading(1)
         v.col("paid by", ui.Box { h: .Hug, gap: 15.0 }) { mut v =>
@@ -293,10 +294,9 @@ priv fn Setup.sign_in_status(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<Se
                     let font = spans[run.span.to_u64()].font
                     // Both fonts stand on the same line.
                     let y = i.to_f32() * line_h + (STATUS.size_pt - font.size_pt) * 0.5
-                    let _ = v.paint_text(
-                        words[run.start.to_u64()..run.end.to_u64()],
-                        ui.PaintText { at: ui.Rect.new((w - line.w) / 2.0 + run.x, y, run.w + 6.0, line_h), color, font },
-                    )
+                    let at = ui.Rect.new((w - line.w) / 2.0 + run.x, y, run.w + 6.0, line_h)
+                    let part = words[run.start.to_u64()..run.end.to_u64()]
+                    let _ = v.paint_text(part, ui.PaintText { at, color, font })
                 }
             }
             kit.tip_area(mut v, s.tips, words, .Nothing) { move m => .Tip(move m) }

@@ -139,10 +139,8 @@ fn Sidebar.draw_name(s: Sidebar, app: model.App, p: kit.Palette, h: f32, mut v: 
     v.col("away", ui.Box { h: .Fill }) { mut _v => }
     v.on_input(|move i| -> ui.Reply<Msg> { if i.kind is .Down { .. } { .Send(.Name(.Cancel)) } else { .Pass } })
     // Over the words on the glass too, such as New Thread.
-    v.stack(
-        "name",
-        ui.Box { h: .Fill, pad: ui.Insets { left: 10.0, top: y, right: 6.0 }, style: v.style(ui.Style { overlay: true }) },
-    ) { mut v =>
+    let over = v.style(ui.Style { overlay: true })
+    v.stack("name", ui.Box { h: .Fill, pad: ui.Insets { left: 10.0, top: y, right: 6.0 }, style: over }) { mut v =>
         let face = ui.Style {
             radius: kit.RADIUS_PANEL, squircle: true
             bg: .Some(ui.Color.over_srgb(p.window, p.ink(1.0), if p.dark { 0.06 } else { 0.0 })), shadow_blur: 24.0

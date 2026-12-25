@@ -70,7 +70,8 @@ pub fn Accounts.on(mut a: Accounts, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Ou
 
 /// Draws the view `w` wide in the open stack.
 pub fn Accounts.draw(a: Accounts, app: model.App, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
-    v.col("page", ui.Box { w: .Fixed(w), h: .Hug, gap: GAP, pad: ui.Insets { left: EDGE, top: TOP, right: EDGE } }) { mut v =>
+    let pad = ui.Insets { left: EDGE, top: TOP, right: EDGE }
+    v.col("page", ui.Box { w: .Fixed(w), h: .Hug, gap: GAP, pad }) { mut v =>
         a.head(p, mut v)
         let rows = app.accounts.len()
         v.col("panel", ui.Box { h: .Hug, style: v.style(kit.group_box(p)) }) { mut v =>

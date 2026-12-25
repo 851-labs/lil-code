@@ -123,7 +123,9 @@ test "without an account the composer types but doesn't send" {
 }
 
 fn fitted(room: f32) -> Vec<f32> {
-    let face = Face { place: .Host, name: "", title: "", symbol: .None, value: "", tip: "", on: true, turn: 3, w: 100.0 }
+    let face = Face {
+        place: .Host, name: "", title: "", symbol: .None, value: "", tip: "", on: true, turn: 3, w: 100.0
+    }
     let all: Vec<Face> = [
         face.clone(), Face { turn: 0, w: 200.0, ..face.clone() }, Face { turn: 2, w: 120.0, ..face.clone() },
         Face { turn: 1, ..face.clone() },

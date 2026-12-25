@@ -1,7 +1,4 @@
 {
-  "pkg/client": {
-    "long": 2
-  },
   "pkg/kit": {
     "lint": 15,
     "long": 9,
