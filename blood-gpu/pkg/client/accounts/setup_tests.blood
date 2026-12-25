@@ -6,7 +6,11 @@ impl ui.App<SetupMsg> for SetupPage {
     fn draw(s: SetupPage, mut v: ui.View<SetupMsg>) {
         v.stack("page", ui.Box { h: .Fill }) { mut v => s.s.draw(kit.palette(false), SETUP, mut v) }
     }
-    fn on(mut s: SetupPage, msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>) { s.did = s.s.on(msg.clone(), mut cmds) }
+    fn on(mut s: SetupPage, msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>) {
+        // The pointer's own messages come after the click and ask for nothing.
+        let out = s.s.on(msg.clone(), mut cmds)
+        if !(out is .Nothing) { s.did = move out }
+    }
 }
 
 fn form(tools: [model.LocalProvider]) -> client.testing.Desk<SetupPage, SetupMsg> {
