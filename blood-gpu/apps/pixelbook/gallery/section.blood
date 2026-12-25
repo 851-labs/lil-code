@@ -55,8 +55,9 @@ fn reset_button(title: str, p: kit.Palette, mut v: ui.View<SectionMsg>) {
 }
 
 /// Draws the section `w` wide in the open column. `available` is the height the window has for it.
-/// `bare` leaves out the title and the reset button, for a page that has them elsewhere.
-fn Section.draw(s: Section, name: str, style: Style, w: f32, available: f32, bare: bool, p: kit.Palette, mut v: ui.View<SectionMsg>) {
+/// `bare` leaves out the title and the reset button, for a page that has them elsewhere. `glass` is an id for the
+/// pane under the button at the code.
+fn Section.draw(s: Section, name: str, style: Style, w: f32, available: f32, bare: bool, glass: u32, p: kit.Palette, mut v: ui.View<SectionMsg>) {
     let e = s.live.example()
     let title = if bare || name == "Default" { "" } else { name.clone() }
     let own = e.resettable && s.code is .None && title != ""
@@ -87,7 +88,7 @@ fn Section.draw(s: Section, name: str, style: Style, w: f32, available: f32, bar
         } else { live(s, p, area, mut v) }
     }
     if s.code is .Some(c) {
-        v.col("code", ui.Box { pad: ui.Insets { left: 1.0, right: 1.0, bottom: 1.0 } }) { mut v => c.draw(title, w - 2.0, p, mut v, e.resettable) }
+        v.col("code", ui.Box { pad: ui.Insets { left: 1.0, right: 1.0, bottom: 1.0 } }) { mut v => c.draw(title, w - 2.0, glass, p, mut v, e.resettable) }
     }
     v.end(move parts)
     if !(style is .Page) { v.rect("edge", ui.Box { h: .Fill, style: v.style(ui.Style { radius: 12.0, border_w: 1.0, border: .Some(p.separator) }) }) }

@@ -113,6 +113,6 @@ priv fn toolbar(s: State, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
 /// A round glass button of the toolbar.
 priv fn round(key: str, id: u32, name: str, symbol: str, x: f32, use: kit.Use, p: kit.Palette, mut v: ui.View<Msg>, move msg: Msg) {
     put(mut v, key, ui.Rect.new(x, kit.TOOLBAR_HEIGHT / 2.0 - 18.0, 36.0, 36.0), ui.Style {}) { mut v =>
-        v.glass_panel("glass", id, ui.Box { w: .Fixed(36.0), h: .Fixed(36.0) }, 18.0) { mut v => kit.icon_button(mut v, "press", name, symbol, kit.IconButton { role: .Ghost, side: 36.0, size: 16.0, use }, p, move msg) }
+        kit.toolbar_button(mut v, "button", name, symbol, id, use, p, move msg)
     }
 }

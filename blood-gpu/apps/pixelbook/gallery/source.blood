@@ -27,8 +27,13 @@ enum CodeMsg { Toggle, Copy, Copied(u64), Text(kit.transcript.Msg) }
 /// Colors for code this small: a little closer to the text's own.
 priv fn on_well(p: kit.Palette) -> kit.Palette {
     let ink = p.ink(1.0)
-    kit.Palette { pink: ui.Color.mix_srgb(p.pink, ink, 0.38), red: ui.Color.mix_srgb(p.red, ink, 0.38), blue: ui.Color.mix_srgb(p.blue, ink, 0.38), cyan: ui.Color.mix_srgb(p.cyan, ink, 0.38), purple: ui.Color.mix_srgb(p.purple, ink, 0.38), ..p }
+    // Punctuation is part ink and part content, so a darker content makes it closer too.
+    let content = ui.Color.over_srgb(p.content, ink, 0.25)
+    kit.Palette { content, pink: closer(p.pink, ink, p.dark), red: closer(p.red, ink, p.dark), blue: closer(p.blue, ink, p.dark), cyan: closer(p.cyan, ink, p.dark), purple: closer(p.purple, ink, p.dark), ..p }
 }
+
+/// AppKit's mix with 38 percent of the text's color, which is a little clear. It isn't made in sRGB.
+priv fn closer(c: ui.Color, ink: ui.Color, dark: bool) -> ui.Color { ui.Color.mix_srgb(c, ink, if dark { 0.38 } else { 0.32 }).with_alpha(0.942) }
 
 /// How much of the text is hidden, from the top of the fade to its end. By the last few points even bright
 /// colors are gone.
@@ -36,7 +41,7 @@ const FADE_AT: [f32; 7] = [0.0, 0.4, 0.54, 0.69, 0.82, 0.93, 0.98]
 const FADE_BY: [f32; 7] = [0.0, 0.0, 0.03, 0.27, 0.64, 0.93, 1.0]
 
 /// Draws the code `w` wide in the open column. `reset` is the button that belongs to the example above.
-fn Code.draw(c: Code, title: str, w: f32, p: kit.Palette, mut v: ui.View<SectionMsg>, resettable: bool) {
+fn Code.draw(c: Code, title: str, w: f32, glass: u32, p: kit.Palette, mut v: ui.View<SectionMsg>, resettable: bool) {
     let inset: f32 = if w < 500.0 { 12.0 } else { 18.0 }
     let line = v.style(ui.Style { bg: .Some(p.separator) })
     v.rect("top", ui.Box { h: .Fixed(1.0), style: line })
@@ -66,10 +71,9 @@ fn Code.draw(c: Code, title: str, w: f32, p: kit.Palette, mut v: ui.View<Section
         }
         if c.source.folds {
             let words = if c.open { "Hide code" } else { "Show code" }
-            let b = kit.Button { size: .Large, min_w: 100.0, use: kit.Use { expanded: c.open } }
-            let bw = kit.button_width(mut v, words, b)
-            put(mut v, "fold", ui.Rect.new(((w - bw) / 2.0).floor(), tall - 42.0, bw, 28.0), ui.Style { corners: .Capsule, bg: .Some(well) }) { mut v =>
-                kit.button(mut v, "button", words, b, p, .Code(.Toggle))
+            let bw = kit.button_width(mut v, words, kit.Button { size: .Large, min_w: 100.0 })
+            put(mut v, "fold", ui.Rect.new(((w - bw) / 2.0).floor(), tall - 42.0, bw, 28.0), ui.Style {}) { mut v =>
+                kit.glass_button(mut v, "button", words, kit.GlassButton { id: glass, w: bw, h: 28.0, use: kit.Use { expanded: c.open } }, p, .Code(.Toggle))
             }
         }
     }
