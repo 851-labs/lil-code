@@ -18,6 +18,11 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     v.scope("foot", |move m: kit.transcript.Msg| -> Msg { .Foot(move m) }) { mut v => let _ = s.foot.draw_alone(p, mut v, "", area.w) }
 }
 
+/// The tooltips, over the whole window.
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("foot", |move m: kit.transcript.Msg| -> Msg { .Foot(move m) }) { mut v => s.foot.draw_tips(p, mut v) }
+}
+
 /// `allowed` is what happened after the main button, and `declined` after the other one.
 pub fn on(mut s: State, move m: Msg, allowed: str, declined: str, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     let .Foot(m) = move m

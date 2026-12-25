@@ -23,6 +23,10 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     v.scope("turn", |move m: pixelbook.turn.Msg| -> Msg { .Turn(move m) }) { mut v => pixelbook.turn.draw(s.turn, p, area, mut v) }
 }
 
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("turn", |move m: pixelbook.turn.Msg| -> Msg { .Turn(move m) }) { mut v => pixelbook.turn.draw_over(s.turn, p, mut v) }
+}
+
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     let .Turn(m) = move m
     c.scope(|move m: pixelbook.turn.Msg| -> Msg { .Turn(move m) }) { mut c => pixelbook.turn.on(mut s.turn, move m, "Retry completed", "", mut c, mut host) }

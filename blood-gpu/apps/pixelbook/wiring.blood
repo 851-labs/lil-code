@@ -296,6 +296,9 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
         .Buttons(s) => v.scope(LIVE, |move m: pixelbook.examples.buttons.Msg| -> LiveMsg { .Buttons(move m) }) { mut v => pixelbook.examples.buttons.draw_over(s, p, mut v) }
         .SegmentedControls(s) => v.scope(LIVE, |move m: pixelbook.examples.segmented_controls.Msg| -> LiveMsg { .SegmentedControls(move m) }) { mut v => pixelbook.examples.segmented_controls.draw_over(s, p, mut v) }
         .Tooltips(s) => v.scope(LIVE, |move m: pixelbook.examples.tooltips.Msg| -> LiveMsg { .Tooltips(move m) }) { mut v => pixelbook.examples.tooltips.draw_over(s, p, mut v) }
+        .Approval(s) => v.scope(LIVE, |move m: pixelbook.examples.approval.Msg| -> LiveMsg { .Approval(move m) }) { mut v => pixelbook.examples.approval.draw_over(s, p, mut v) }
+        .Failure(s) => v.scope(LIVE, |move m: pixelbook.examples.failure.Msg| -> LiveMsg { .Failure(move m) }) { mut v => pixelbook.examples.failure.draw_over(s, p, mut v) }
+        .Working(s) => v.scope(LIVE, |move m: pixelbook.examples.working.Msg| -> LiveMsg { .Working(move m) }) { mut v => pixelbook.examples.working.draw_over(s, p, mut v) }
         .Benchmarks(s) => v.scope(LIVE, |move m: pixelbook.examples.benchmarks.Msg| -> LiveMsg { .Benchmarks(move m) }) { mut v => pixelbook.examples.benchmarks.draw_over(s, p, mut v) }
         .Colors(s) => v.scope(LIVE, |move m: pixelbook.examples.colors.Msg| -> LiveMsg { .Colors(move m) }) { mut v => pixelbook.examples.colors.draw_over(s, p, mut v) }
         .TranscriptStress(s) => v.scope(LIVE, |move m: pixelbook.examples.transcript_stress.Msg| -> LiveMsg { .TranscriptStress(move m) }) { mut v => pixelbook.examples.transcript_stress.draw_over(s, p, mut v) }

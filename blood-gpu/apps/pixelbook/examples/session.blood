@@ -42,6 +42,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    if s.foot is .Some(foot) { v.scope("foot", |move m: kit.transcript.Msg| -> Msg { .Foot(move m) }) { mut v => foot.view.draw_tips(p, mut v) } }
     v.scope("composer", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => s.composer.draw_over(s.work.app, p, s.glass + 1, mut v) }
 }
 
@@ -64,7 +65,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
         }
     }
     if s.work.said != said { host.report(s.work.message) }
-    if s.work.changes != changes { s.follow(mut host) }
+    if s.work.changes != changes { s.follow(c.now(), mut host) }
     if out is .Accounts { .Accounts } else { .Nothing }
 }
 
@@ -84,12 +85,14 @@ priv fn State.with_work(mut s: State, mut c: ui.Cmds<Msg>, act: |mut client.work
 }
 
 /// Shows the end of the turn as it is now, and says how it goes.
-priv fn State.follow(mut s: State, mut host: pixelbook.Host) {
+priv fn State.follow(mut s: State, now: u64, mut host: pixelbook.Host) {
     let app = s.work.app
     let phase = app.phase()
     let available = app.available()
     if phase is .Idle { s.foot = .None } else if !(s.foot is .Some(old) && old.phase == phase && old.available == available) {
-        s.foot = .Some(Foot { phase: phase.clone(), available, view: client.transcript.footer(phase, app.draft().identity.provider, available) })
+        let view = client.transcript.footer(phase, app.draft().identity.provider, available)
+        if !(s.foot is .Some(old) && old.phase == phase) { view.fade_in(now) }
+        s.foot = .Some(Foot { phase: phase.clone(), available, view })
     }
     if app.selected.is_empty() { return }
     host.report(match phase { .Streaming => "Sending…", .Waiting(_) | .Asking(_) => "Waiting for approval", .Failed(_) => "Failed", .Idle => "Turn ended" })
