@@ -127,20 +127,35 @@ fn lin_y(c: ui.Color) -> f32 {
     0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
 }
 
-/// Text without a color of its own is `labelColor`, as in `ui.Theme.{dark,light}().text`: these
-/// sRGB bytes (indexed by `theme_ix`) with this alpha.
-priv const THEME_TEXT_ALPHA: f32 = 0.8471
-priv const THEME_TEXT_BYTES: [[u8; 3]; 2] = [
-    [255u8, 255u8, 255u8], // Dark
-    [0u8, 0u8, 0u8],       // Light
-]
+/// The system colors the encoder uses by itself: text without a color of its own and the ring
+/// around the control that has the keyboard. `Scene.set_look` gives them to the declaration.
+@derive(Copy)
+struct LookInk {
+    /// labelColor, and its sRGB bytes so that plain text needs no `pow`.
+    text: ui.Color
+    text_srgb: [u8; 3]
+    /// Clear in a window that doesn't have the keyboard.
+    focus: ui.Color
+    /// Behind the selected text of a field.
+    selection: ui.Color
+}
 
-@inline(always)
+fn LookInk.of(look: ui.Look) -> LookInk {
+    let c = look.colors
+    LookInk {
+        text: c.label
+        text_srgb: [ui.linear_to_srgb_u8(c.label.r), ui.linear_to_srgb_u8(c.label.g), ui.linear_to_srgb_u8(c.label.b)]
+        focus: if look.key { c.keyboard_focus_indicator } else { ui.Color.clear() }
+        selection: if look.key { c.selected_text_background } else { c.unemphasized_selected_text_background }
+    }
+}
+
+/// The declaration's colors, or a plain Mac's when no look was set.
 @budget(max_heap_allocs: 0)
-priv fn theme_ix(theme: ui.tokens.Theme) -> u64 {
-    match theme {
-        ui.tokens.Theme.Dark => 0u64
-        ui.tokens.Theme.Light => 1u64
+fn look_ink(decl: ui.engine.Decl, theme: ui.tokens.Theme) -> LookInk {
+    match decl.ink {
+        .Some(ink) => ink
+        .None => LookInk.of(ui.Look.standard(theme is .Dark))
     }
 }
 
@@ -193,7 +208,7 @@ priv fn resolve_backdrop_lin_y(decl: ui.engine.Decl, shown: ui.engine.Shown, the
 
 @inline
 @budget(max_heap_allocs: 0)
-priv fn resolve_ink_rgba_state(st: ui.Style, state: u8, theme: ui.tokens.Theme, alpha: f32) -> [u8; 4] {
+priv fn resolve_ink_rgba_state(st: ui.Style, state: u8, ink: LookInk, alpha: f32) -> [u8; 4] {
     match resolve_ink_color(st, state) {
         .Some(c) => [
             ui.linear_to_srgb_u8(c.r),
@@ -202,32 +217,20 @@ priv fn resolve_ink_rgba_state(st: ui.Style, state: u8, theme: ui.tokens.Theme, 
             alpha_u8(c.a * alpha),
         ]
         .None => {
-            let c = THEME_TEXT_BYTES[theme_ix(theme)]
-            [c[0u64], c[1u64], c[2u64], alpha_u8(alpha * THEME_TEXT_ALPHA)]
+            let c = ink.text_srgb
+            [c[0u64], c[1u64], c[2u64], alpha_u8(alpha * ink.text.a)]
         }
     }
 }
 
 @inline
 @budget(max_heap_allocs: 0)
-priv fn resolve_ink_rgba(st: ui.Style, theme: ui.tokens.Theme, alpha: f32) -> [u8; 4] {
-    resolve_ink_rgba_state(st, 0u8, theme, alpha)
-}
-
-@inline
-@budget(max_heap_allocs: 0)
-priv fn resolve_ink_with_luma_state(st: ui.Style, state: u8, theme: ui.tokens.Theme, alpha: f32) -> ([u8; 4], f32) {
+priv fn resolve_ink_with_luma_state(st: ui.Style, state: u8, ink: LookInk, alpha: f32) -> ([u8; 4], f32) {
     let luma: f32 = match resolve_ink_color(st, state) {
         .Some(c) => lin_y(c)
-        .None => lin_y(theme_palette(theme).text)
+        .None => lin_y(ink.text)
     }
-    (resolve_ink_rgba_state(st, state, theme, alpha), luma)
-}
-
-@inline
-@budget(max_heap_allocs: 0)
-priv fn resolve_ink_with_luma(st: ui.Style, theme: ui.tokens.Theme, alpha: f32) -> ([u8; 4], f32) {
-    resolve_ink_with_luma_state(st, 0u8, theme, alpha)
+    (resolve_ink_rgba_state(st, state, ink, alpha), luma)
 }
 
 @budget(max_heap_allocs: 0)
@@ -480,7 +483,7 @@ fn touches_clip(at: ui.Rect, clip: ui.Rect, pad: f32) -> bool {
         && at.x - pad < clip.x + clip.w && at.x + at.w + pad > clip.x
 }
 
-const FOCUS_OUTSET: f32 = 3.5
+const FOCUS_OUTSET: f32 = 3.0
 
 /// Metal's quad_vs pads by 1.5 pt, or 2.4 blur radii + |dy| + 2 pt
 /// for a shadow. Leave room for the border and the outset focus ring too.
@@ -527,6 +530,7 @@ struct LayerBand {
 
 /// Tracks independent `base` and `ov` draw bands (reused by layout-lint band replay), plus node-ordered sidecar cursors used only during `encode_gpu`.
 pub struct DrawBands {
+    ink: LookInk
     base: LayerBand = LayerBand {}
     ov: LayerBand = LayerBand {}
     img_cur: u64 = 0u64
@@ -913,13 +917,11 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
     let flags: u32 = (if eff_squircle { ui.engine.QUAD_SQUIRCLE } else { 0u32 })
         | quad_band_flags(mut bands, overlay, reach, clip, alpha > 0.0)
     if draw_focus {
-        // Leave two points of the surface between the control and its
-        // 1.5 pt ring. Both contours have the same corner centers.
+        // The Mac's ring: keyboardFocusIndicatorColor, hugging the control, with the same corner centers.
         let inset = FOCUS_OUTSET
-        let base_ink = theme_palette(theme).text
-        let ink = ui.Color { a: 0.80, ..base_ink }
+        let ink = bands.ink.focus
         let fq = ui.engine.quad(at.inset(-inset), clip, ui.engine.QUAD_RECT, flags, eff_radius + inset,
-            1.5, clear, ink, 0.0, 0.0, 0.0, alpha)
+            FOCUS_OUTSET, clear, ink, 0.0, 0.0, 0.0, alpha)
         let fq2 = if asym {
             fq.with_radii(eff_radii[0u64] + inset, eff_radii[1u64] + inset, eff_radii[2u64] + inset, eff_radii[3u64] + inset)
         } else { fq }
@@ -1041,7 +1043,7 @@ priv fn emit_icon(spec: ui.IconSpec, at: ui.Rect, clip: ui.Rect, ic_r: [f32; 4],
                     ui.engine.icon_symbol(at, clip, off, len, spec.pt_size, base_w, ov, ui.linear_to_srgb_u8(c.r), ui.linear_to_srgb_u8(c.g), ui.linear_to_srgb_u8(c.b), alpha_u8(c.a * alpha))
                 }
                 ui.IconTint.StyleInk => {
-                    let rgba = resolve_ink_rgba_state(st, state, theme, alpha)
+                    let rgba = resolve_ink_rgba_state(st, state, bands.ink, alpha)
                     ui.engine.icon_symbol(at, clip, off, len, spec.pt_size, base_w, ov, rgba[0u64], rgba[1u64], rgba[2u64], rgba[3u64])
                 }
             }
@@ -1239,7 +1241,7 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
             if !touches_clip(if is_btn { at } else { tr }, clip, 16.0 * f.effective_scale()) { continue }
             let overlay = shown.style[i].overlay
             fb.glyph_layers |= if overlay { 2u8 } else { 1u8 }
-            let (rgba, ink_lin) = resolve_ink_with_luma_state(shown.style[i], state, theme, alpha)
+            let (rgba, ink_lin) = resolve_ink_with_luma_state(shown.style[i], state, bands.ink, alpha)
             let face: u8 = ui.engine.effective_face(f, shown.style[i])
             let al_enum = match shown.style[i].text_align {
                 .Some(a) => a
@@ -1397,6 +1399,7 @@ pub fn encode_gpu(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens
     while ov_s_start < shown.lives.len() && !shown.lives[ov_s_start].overlay { ov_s_start += 1u64 }
     let gi_init: u64 = if shown.ghost_payload.len() > 0u64 { 0u64 } else { shown.ghost_icons_from.to_u64() }
     let bands = DrawBands {
+        ink: look_ink(decl, theme)
         ghost_icon_cur: gi_init
         ov_tri_start: ov_t_start
         ov_tri_cur: ov_t_start

@@ -152,10 +152,13 @@ pub fn View.look<Msg>(v: ui.View<Msg>) -> ui.Look { v.look }
 /// Gives the scene a look, as the run loop does. Tests use it to draw light, inactive and so on.
 /// Everything is drawn anew, cached rows included, and Reduce Motion takes effect.
 pub fn Scene.set_look<Msg>(mut w: ui.Scene<Msg>, look: ui.Look) {
-    if look == w.slab.v.look && look == w.draft.look { return }
+    if look == w.slab.v.look && look == w.draft.look && w.slab.v.decl.ink is .Some(_) { return }
     if look.reduce_motion != w.slab.v.look.reduce_motion { w.prefer(if look.reduce_motion { .Reduced } else { .Full }) }
     w.slab.v.look = look
     w.draft.look = look
+    let ink = ui.engine.LookInk.of(look)
+    w.slab.v.decl.ink = .Some(ink)
+    w.draft.decl.ink = .Some(ink)
     // A row reused by revision holds the old colors.
     w.slab.v.drop_memos()
     w.draft.drop_memos()

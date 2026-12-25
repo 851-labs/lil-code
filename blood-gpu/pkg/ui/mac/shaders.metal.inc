@@ -38,6 +38,10 @@ static inline float txb_srgb_encode(float l) {
     return (l <= 0.0031308f) ? (l * 12.92f) : (1.055f * pow(max(l, 0.0031308f), 1.0f / 2.4f) - 0.055f);
 }
 
+static inline float txb_srgb_decode(float c) {
+    return (c <= 0.04045f) ? (c / 12.92f) : pow(max(c + 0.055f, 0.09545f) / 1.055f, 2.4f);
+}
+
 // Core Animation blends sRGB-encoded values, and so does every target here: the pixel formats are
 // plain unorm and blending happens on encoded, premultiplied color. Colors arrive linear and
 // premultiplied; this is the one conversion. Each fragment converts its inputs first and then only
@@ -1049,9 +1053,14 @@ fragment FrostedFOut fs_frosted(
     float lum = dot(b.rgb, float3(0.2126390f, 0.7151687f, 0.0721923f));
     float3 scattered = mix(b.rgb, float3(lum), 0.28f);
     float top_t = clamp(1.0f - (pt.y - f.rect.y) / max(f.rect.w, 1.0f), 0.0f, 1.0f);
-    float frost_lift = (0.008f + 0.012f * top_t * top_t) * b.a;
+    float frost_lift = 0.008f + 0.012f * top_t * top_t;
     float spec = edge * edge * (0.25f + 0.75f * clamp(-across.y, 0.0f, 1.0f)) * 0.06f;
-    float3 frosted = scattered + float3(frost_lift + spec);
+    // Both are amounts of light, so they are added to linear color: the lift stays visible on a dark
+    // panel and faint on a light one. Where nothing opaque lies under the panel only the rim shows.
+    float3 under = scattered / max(b.a, 1e-4f);
+    float3 frosted;
+    for (int i = 0; i < 3; i++) frosted[i] = min(txb_srgb_encode(txb_srgb_decode(under[i]) + frost_lift + spec), 1.0f);
+    frosted = frosted * b.a + float3(txb_srgb_encode(spec) * (1.0f - b.a));
     FrostedFOut out;
     out.color = float4(frosted * k, k);
     out.source = float4(0.0f, 0.0f, 0.0f, b.a);

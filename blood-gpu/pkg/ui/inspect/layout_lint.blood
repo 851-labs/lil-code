@@ -1417,7 +1417,7 @@ priv fn ll_compute_bands(d: ui.engine.Decl, s: ui.engine.Shown, pal: ui.Theme, t
         strokes: Vec.with_capacity<ResolvedStroke>(s.live.len()),
         text_vis: Vec.filled(n, ui.Rect.zero()),
     }
-    let draw_bands = ui.engine.DrawBands {}
+    let draw_bands = ui.engine.DrawBands { ink: ui.engine.look_ink(d, theme) }
     let cursors = BandCursors {
         ov_tri_start: ov_tri_start,
         ov_tri: ov_tri_start,
@@ -1943,7 +1943,7 @@ pub fn lint_contrast_pixels<Msg>(
     let n = d.len()
     if n == 0u64 { return }
     let marks = ll_inherited_marks(d, n)
-    let pal = ui.engine.theme_palette(config.theme)
+    let pal = ui.Theme { text: ui.engine.look_ink(d, config.theme).text, ..ui.engine.theme_palette(config.theme) }
     let cell_medium = w.slab.laid.is_cell_medium()
     let bands = ll_compute_bands(d, s, pal, config.theme, cell_medium)
     let hits = Vec.with_capacity<ContrastHit>(8u64)

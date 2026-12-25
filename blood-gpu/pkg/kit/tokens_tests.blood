@@ -148,3 +148,28 @@ priv fn lands(p: kit.Palette, want: [f64]) -> bool {
     }
     true
 }
+
+priv fn frosted(_s: Nothing, mut v: ui.View<Nothing>) {
+    v.row("all", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(v.look().colors.text_background) }) }) { mut v =>
+        v.stack("panel", ui.Box { w: .Fixed(80.0), h: .Fixed(80.0), style: v.style(ui.Style { overlay: true, frost: 1.0 }) }) { mut _v => }
+    }
+}
+/// The middle of a frosted panel over the content.
+priv fn frost_at(dark: bool) -> f64 needs { ui.WindowHost } {
+    let sh = ui.Window.open(80.0, 80.0, "frost", if dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
+    defer sh.close()
+    let w = ui.Scene.new<Nothing>(80.0, 80.0)
+    w.set_look(ui.Look.standard(dark))
+    let kind = w.step_host_with(Nothing {}, mut sh, frosted)
+    let _ = sh.present_offscreen(mut w, kind, false)
+    let px: buf<u8> = std.buf.filled<u8>(80 * 80 * 4, 0u8)
+    { let dst: [u8] = std.buf.slice_mut<u8>(mut px, 0, 25600); assert sh.read_pixels(mut dst) == 25600 }
+    px.get((40 * 80 + 40) * 4 + 1).to_f64()
+}
+test "Frost lifts a dark panel by an amount of light and leaves white white" {
+    provide { ui.WindowHost } {
+        // Halfway down the lift is 0.011 of linear light: gray 30 becomes gray 43.
+        assert near(frost_at(true), 43.0, 1.5)
+        assert frost_at(false) == 255.0
+    }
+}

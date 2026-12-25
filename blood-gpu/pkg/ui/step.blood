@@ -698,6 +698,7 @@ fn begin_draft<Msg>(mut w: Scene<Msg>) {
     w.draft.vh = w.slab.v.vh
     w.draft.now_ns = w.now_ns
     w.draft.look = w.slab.v.look
+    w.draft.decl.ink = w.slab.v.decl.ink
 }
 
 /// Internal to `pkg/ui`: restores a staged live `View` backed up around a scratch probe draw.
@@ -818,6 +819,7 @@ priv fn begin_probe_draw<Msg>(mut w: Scene<Msg>, target: ui.Id, include_self: bo
     w.draft.vh = w.slab.v.vh
     w.draft.now_ns = w.now_ns
     w.draft.look = w.slab.v.look
+    w.draft.decl.ink = w.slab.v.decl.ink
 }
 
 /// Starts a scratch field request draw without advancing or disturbing the live memo book.
