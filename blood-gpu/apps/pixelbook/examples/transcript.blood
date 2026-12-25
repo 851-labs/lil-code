@@ -1,4 +1,5 @@
-/// Transcript. See docs/STORIES.md for how a story is written.
+/// Transcript: seven looks at three conversations with Codex. The first four share one and the last two
+/// share a turn that still runs. Only what is open and where it starts differ.
 namespace pixelbook.examples.transcript
 
 pub fn story() -> pixelbook.Story {
@@ -10,14 +11,96 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+const NOTES: [str; 7] = [
+    "Open Worked for 45s to see what happened before the answer."
+    "Expand the search summary. The answer stays below the work."
+    "Open a query to inspect its result, then close and reopen the work section."
+    "Copy the route diagram or toggle line wrapping. Scroll up to open the linked trail notes."
+    "Browse 48 route studies. Open a thumbnail, then press Escape to come back."
+    "Inspect the latest progress and context marker."
+    "Open a file or a command. The image strip above stays independent."
+]
 
-pub struct State { variant: u64 }
+pub enum Msg {
+    Text(client.transcript.Msg)
+    /// Whether an answer is still being read aloud.
+    Listen
+}
 
-pub fn start(variant: u64) -> State { State { variant } }
+pub struct State { variant: u64, text: client.transcript.State }
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example {  } }
+pub fn start(variant: u64) -> State {
+    let c = if variant < 4 { walk() } else if variant == 4 { studies() } else { live() }
+    let assets = kit.transcript.Assets { files: if variant < 4 { trail_notes() } else if variant == 4 { Map.new() } else { sources() } }
+    if variant >= 4 {
+        for i in if variant == 4 { kit.images.sample_landscapes() } else { kit.images.sample_windows() } { assets.pictures.insert(i.source.clone()) }
+    }
+    let s = State { variant, text: client.transcript.State { agent: "Codex" } }
+    s.text.view.assets = move assets
+    // At either end, the wheel goes on to the page.
+    s.text.view.embedded = true
+    s.text.update(c, 0)
+    s.set_up(model.TranscriptPlan.of(c).nodes)
+    move s
+}
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+/// Opens what the variant shows open, and goes to where it starts. Without a place it starts at the end.
+priv fn State.set_up(mut s: State, nodes: Vec<model.TranscriptNode>) {
+    let first: Option<model.NodeId> = match s.variant {
+        3 | 5 => .None
+        4 => .Some(nodes[1].id.clone())
+        _ => .Some(nodes[0].id.clone())
+    }
+    for node in nodes {
+        if (s.variant == 1 || s.variant == 2) && node.id.part is .Work {
+            s.text.fold(node.id, true)
+            if s.variant == 2 {
+                first = .Some(node.id.clone())
+                for child in node.children { if child.id.part is .Group { s.text.fold(child.id, true); break } }
+            }
+            break
+        }
+        if s.variant == 6 && node.initially_open { first = .Some(node.id.clone()) }
+        if s.variant == 6 && node.children.len() == mixed().len() { s.text.fold(node.id, true) }
+    }
+    if first is .Some(id) { s.text.view.show_row(client.transcript.row_id(id), START) }
+}
+/// How far under the top edge the first row starts.
+const START: f32 = 23.0
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    pixelbook.Example { min_w: 320.0, max_w: 860.0, height: .Room { least: 300.0, most: 100_000.0 }, resettable: true, note: NOTES[s.variant].clone() }
+}
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    v.scope("text", |move m: client.transcript.Msg| -> Msg { .Text(move m) }) { mut v =>
+        let _ = s.text.draw_with(p, mut v, area.w, area.h, 0.0, .Some(paint))
+    }
+}
+priv fn paint(mut v: ui.View<kit.transcript.Msg>, source: str, w: f32, h: f32) { kit.images.paint(mut v, source, w, h) }
+
+/// A file or an image covers the whole window.
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("text", |move m: client.transcript.Msg| -> Msg { .Text(move m) }) { mut v =>
+        s.text.draw_tips(p, mut v)
+        let (w, h) = (v.width(), v.height())
+        s.text.draw_sheet(p, mut v, w, h, .Some(paint))
+    }
+}
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    match move m {
+        .Text(m) => {
+            let ask: Option<client.transcript.Ask> = c.scope(|move m: client.transcript.Msg| -> Msg { .Text(move m) }) { mut c => s.text.on(move m, mut c) }
+            match move ask {
+                .Some(.Open(url)) => host.open(url)
+                .Some(.Speak(words)) => { host.read(words); c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) }
+                .Some(.Quiet) => host.hush()
+                _ => {}
+            }
+        }
+        .Listen => if s.text.view.is_speaking() {
+            if host.reads { c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) } else { s.text.view.hush() }
+        }
+    }
+}

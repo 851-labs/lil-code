@@ -1,0 +1,94 @@
+/// The first conversation of the Transcript page: a question, nine searches and a long answer.
+namespace pixelbook.examples.transcript
+
+fn walk() -> model.Conversation {
+    let list: Vec<model.Block> = [.Prompt("Can you help me pick a short walk for Saturday? I’d like to be by the water for an hour or so and stop for coffee on my way home. I’m taking the bus, so a loop would make things easier. I’d also like to avoid any steep steps, especially if it rains overnight."), progress("I’ll compare the two lakeside paths, check the Saturday buses and look for a coffee stop close to the end of each walk.")]
+    for (query, result) in QUERIES { list.push(call(.SearchWeb(query.clone()), "$query\n\n$result")) }
+    list.push(.Reply(ANSWER.clone()))
+    talk("walk", "Pick a lakeside walk", move list, model.TurnRecord { outcome: .Completed, elapsed: .Some(45) })
+}
+
+fn trail_notes() -> Map<str, str> {
+    let files: Map<str, str> = Map.new()
+    files.insert("Alder-Loop.txt", ALDER.clone())
+    files.insert("Orchard-Path.txt", ORCHARD.clone())
+    files
+}
+
+const QUERIES: [(str, str); 9] = [
+    ("short lakeside walks near a bus stop with a café on the way back", "Two loops return to a café before noon.")
+    ("Alder Loop distance and elevation profile South Gate", "3.2 km with a gentle climb of 45 m.")
+    ("Alder Loop path surface after rain", "The boardwalk bypasses the muddy shoreline.")
+    ("Saturday morning bus timetable to South Gate", "The first two departures are at 08:20 and 08:50.")
+    ("boathouse café Saturday opening hours", "Opens at 09:00 on Saturdays.")
+    ("Orchard Path Mill Road circular walk map", "A paved 2.6 km circuit, beginning and ending at Mill Road.")
+    ("quiet route from Mill Road bus stop to the lake via the old orchard avoiding the steep staircase at North Pier", "The orchard spur avoids the steps.")
+    ("trail closures and maintenance this weekend", "The north staircase is closed for repairs.")
+    ("Alder Loop viewpoints morning light", "The east bank gets the earliest sun.")
+]
+
+const ALDER: str = """
+Alder Loop
+Distance     3.2 km
+Ascent       45 m
+Surface      Packed gravel and boardwalk
+Stop         South Gate
+
+Follow the blue posts along the water. The first bench
+faces the lake just before the boathouse.
+"""
+const ORCHARD: str = """
+Orchard Path
+Distance     2.6 km
+Ascent       20 m
+Surface      Paved
+Stop         Mill Road
+
+Cross the little stone bridge at the end of the orchard.
+The café is on the square opposite the bus stop.
+"""
+const ANSWER: str = """
+I’d take the **Alder Loop**. It follows the water almost the whole way and brings you back to the same bus stop. You can have coffee on the terrace while you wait.
+
+Both walks avoid the stairs at North Pier.
+
+### 1. [Alder Loop — 3.2 km](document:Alder-Loop.txt) ⭐ **My pick**
+
+- About 50 minutes at a relaxed pace.
+- A gentle climb of 45 metres.
+- A boardwalk through the wettest stretch.
+- Benches facing the lake just before the boathouse.
+- Coffee from 9 am.
+- A bus back every half hour.
+
+[View the route notes](document:Alder-Loop.txt)
+
+### 2. [Orchard Path — 2.6 km](document:Orchard-Path.txt)
+
+- About 40 minutes on foot.
+- Paved all the way around.
+- One short stretch by the lake.
+- A bakery opposite the Mill Road stop.
+
+### Where to turn
+
+```
+          Lake
+            │
+  ┌─────────┴─────────┐
+  │     Boardwalk     │
+  │                   │
+ East                West
+ bank                bank
+  │                   │
+  └─────┐       ┌─────┘
+        │       │
+    South Gate  Café
+        │
+     Bus stop
+```
+
+From South Gate, bear left toward the east bank. You’ll reach the boardwalk while the path is still quiet and finish at the café.
+
+**If it rains, take Orchard Path.** The paved circuit drains quickly and the bakery has indoor seating.
+"""

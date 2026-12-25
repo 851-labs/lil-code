@@ -1,0 +1,99 @@
+/// The other conversations of the Transcript page: a turn that was stopped, and one that still runs.
+namespace pixelbook.examples.transcript
+
+fn progress(text: str) -> model.Block { .Work(.Progress(text.clone())) }
+fn call(move kind: model.ToolKind, detail: str) -> model.Block { titled(move kind, "", detail) }
+priv fn titled(move kind: model.ToolKind, title: str, detail: str) -> model.Block {
+    .Work(.Call(model.ToolCall { kind: move kind, title: title.clone(), detail: detail.clone() }))
+}
+priv fn ran(command: str, result: str) -> model.Block { call(.Command(command.clone()), "$command\n\n$result") }
+priv fn images(all: Vec<kit.images.Image>) -> model.Block {
+    call(.Images([model.ViewedImage { id: i.source.clone(), name: i.name.clone(), width: i.width, height: i.height } for i in all]), "")
+}
+
+/// A conversation in the project all of them are in. `turn` is about its only prompt.
+fn talk(id: str, title: str, move list: Vec<model.Block>, move turn: model.TurnRecord) -> model.Conversation {
+    let entries = model.entries(move list)
+    entries[0].turn = .Some(move turn)
+    model.Conversation { id: id.clone(), project: "Fieldbook", title: title.clone(), entries: move entries }
+}
+
+priv fn batch(mut list: Vec<model.Block>, files: u64, commands: u64) {
+    for i in 1..files + 1 { list.push(call(.Read("Route-$i.json"), "Waypoint list and elevation samples from Route-$i.json.")) }
+    for i in 1..commands + 1 {
+        let command = "swift run fieldbook check --frame $i --format summary"
+        list.push(call(.Command(command.clone()), "$command\nFrame $i passed."))
+    }
+}
+
+fn studies() -> model.Conversation {
+    let list: Vec<model.Block> = [.Prompt("Try a few different palettes for the trail guide."), progress("I found the brightest edge where the ridge meets the lake. I’m varying the sky and foreground colors to see which combinations keep the two ridges distinct.")]
+    batch(mut list, 3, 28)
+    list.push(images(kit.images.sample_landscapes()))
+    list.push(progress("The [morning study](asset:ridge-0) has a softer reflection on the water. In the [evening study](asset:ridge-3), the sun is still competing with the far ridge."))
+    batch(mut list, 7, 67)
+    list.push(progress("I compared the silhouettes across the full series. The foreground trees are easy to read in the larger prints, but a few disappear at thumbnail size."))
+    batch(mut list, 12, 67)
+    list.push(progress("The [revised lake view](asset:ridge-7) separates the two shorelines. I’m checking how it looks on the smallest cover."))
+    batch(mut list, 7, 62)
+    list.push(progress("The new palette works at six cover sizes. I still have the two panoramic versions to check."))
+    list.push(.Status("Stopped"))
+    let notice = "entry-${list.len()}"
+    talk("studies", "Trail guide covers", move list, model.TurnRecord { outcome: .Stopped { notice }, elapsed: .Some(83383) })
+}
+
+fn live() -> model.Conversation {
+    let list: Vec<model.Block> = [
+        .Prompt("Check the route labels at several window widths."), progress("The map changes on `main` passed the first build. I’m checking how the labels behave as you scroll and resize the window.")
+        titled(.Read("MapView.swift"), "Checking route label placement", "Measuring the selected route in the preview.")
+        progress("The route overview now has three layouts. Each reserves space for the distance before it places the route name.")
+    ]
+    batch(mut list, 3, 8)
+    list.push(progress("The first 30 interface tests passed. I’m comparing the previews at narrow widths, including the dark appearance."))
+    list.push(call(.SearchFiles("routeStyle"), "Found 4 matches in MapView.swift."))
+    batch(mut list, 0, 30)
+    list.push(images(kit.images.sample_windows()))
+    list.push(progress("The route labels on `main` now wrap to whole lines. The narrow previews also show that the distance stays visible when the title is long."))
+    list.append_move(mixed())
+    list.push(progress("Fieldbook is open. I’ll try switching between routes and checking the keyboard shortcuts in the map window."))
+    list.push(titled(.Computer("Fieldbook"), "Testing route selection", "Checking focus and the selected route."))
+    list.push(.Work(.Compaction(.Running)))
+    let c = talk("live", "Review the map", move list, model.TurnRecord { outcome: .Running })
+    c.phase = .Streaming
+    move c
+}
+
+/// The calls that the last example shows open.
+fn mixed() -> Vec<model.Block> {
+    [
+        ran("rg -n 'routeStyle|selection|mapRegion|previewWidth' Sources/Fieldbook/Features/TrailGuide/Views/RouteOverview", "Found the route style in MapView.swift.")
+        call(.Read("MapView.swift"), "")
+        call(.Read("Route.swift"), "")
+        call(.Read("Palette.swift"), "")
+        call(.Read("TrailTests.swift"), "")
+        ran("swift build --product fieldbook", "Build complete.")
+        ran("swift test --filter TrailTests", "4 tests passed.")
+        ran("swift run fieldbook preview --width 360 --appearance light --route alder-loop", "Saved the compact preview.")
+        ran("swift run fieldbook preview --width 720 --appearance light --route alder-loop", "Saved the regular preview.")
+        ran("swift run fieldbook preview --width 720 --appearance dark --route alder-loop", "Saved the dark preview.")
+        ran("swift run fieldbook compare --appearance dark", "No unexpected changes.")
+        ran("swift run fieldbook audit --larger-text", "2 labels need more room.")
+        ran("swift run fieldbook measure --label trail-name", "172 points.")
+        ran("swift run fieldbook measure --label distance", "54 points.")
+        call(.Read("layout.sh"), "")
+        ran("swift run fieldbook check --all-routes", "All routes have names.")
+        ran("swift run fieldbook check --locale fr", "No labels overlap.")
+        ran("git diff --check", "No whitespace errors.")
+        call(.Integration("Fieldbook"), "Opened the route overview using sample data.")
+    ]
+}
+
+fn sources() -> Map<str, str> {
+    let files: Map<str, str> = Map.new()
+    files.insert("MapView.swift", "import SwiftUI\n\nstruct MapView: View {\n    var route: Route\n\n    var body: some View {\n        Text(route.name)\n    }\n}")
+    files.insert("Route.swift", "struct Route {\n    let name: String\n    let distance: Double\n}")
+    files.insert("Palette.swift", "import SwiftUI\n\nenum Palette {\n    static let lake = Color.teal\n    static let trail = Color.orange\n}")
+    files.insert("TrailTests.swift", "import Testing\n\n@Test func distance() {\n    let lake = Route(name: \"Alder\", distance: 3.2)\n    #expect(lake.distance > 0)\n}")
+    files.insert("layout.sh", "swift test --filter TrailTests\nswift run fieldbook preview --width 360")
+    files
+}
