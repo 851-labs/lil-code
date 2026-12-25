@@ -123,3 +123,8 @@ priv fn PaneWidth.give(w: PaneWidth, x: f32) -> f32 {
 pub fn pane_width<Msg>(mut v: ui.View<Msg>, name: str, w: PaneWidth, m: Motion) -> f32 {
     (v.spring_held(name, w.target(), w.held, m.token()) * 2.0).round() * 0.5
 }
+
+/// Marks the box just drawn as holding `tag`. With less motion it stays put and fades instead.
+pub fn hand_over<Msg>(mut v: ui.View<Msg>, tag: str, m: Motion) {
+    if !m.calm { v.shared(tag) }
+}

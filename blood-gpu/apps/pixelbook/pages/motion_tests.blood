@@ -76,3 +76,52 @@ test "a button can be clicked where it is seen while it moves" {
         r.assert_joined()
     }
 }
+
+test "a pane follows the divider under the hand and then settles where it was let go" {
+    let r = rig()
+    let edge = r.box(ui.key("motion").child("side-edge"))
+    assert edge.x == 260.0
+    let (x, y) = (edge.x + 2.0, 300.0f32)
+    r.w.input_with(mut r.s, .Down { x, y }, draw, on)
+    r.frame(16u64 * MS)
+    for i in 1..9 {
+        r.w.input_with(mut r.s, .Move { x: x + i.to_f32() * 10.0, y }, draw, on)
+        r.frame(16u64 * MS)
+        assert (r.box(ui.key("motion").child("side-edge")).x - 260.0 - i.to_f32() * 10.0).abs() < 0.6
+    }
+    r.w.input_with(mut r.s, .Up { x: x + 80.0, y }, draw, on)
+    r.frame(900u64 * MS)
+    assert r.s.side.open && r.box(ui.key("motion").child("side-edge")).x == 340.0
+}
+
+test "the content, the dividers and the native pane touch on every frame" {
+    let r = rig()
+    let root = ui.key("motion")
+    for turn in 0..6 {
+        r.send(if turn % 2 == 0 { .ToggleSide } else { .ToggleInfo })
+        for _ in 0..5 {
+            r.frame(16u64 * MS)
+            let (a, b, c, d) = (r.box(root.child("side-edge")), r.box(root.child("main")), r.box(root.child("info-edge")), r.box(root.child("info")))
+            let pane = r.box(root.child("info").child("material"))
+            assert (a.x + a.w - b.x).abs() < 0.01 && (b.x + b.w - c.x).abs() < 0.01 && (c.x + c.w - d.x).abs() < 0.01
+            assert (d.x + d.w - 1000.0).abs() < 0.01 && (pane.x - d.x).abs() < 0.01 && (pane.w - d.w).abs() < 0.01
+        }
+    }
+}
+
+test "with less motion nothing travels" {
+    let r = rig()
+    r.send(.Calm(true))
+    r.frame(900u64 * MS)
+    let bar = ui.key("motion").child("main").child("scroll").child("page").child("tabs").child("bar")
+    r.send(.Tab(3))
+    r.frame(16u64 * MS)
+    assert r.box(bar.index(3).child("pill")) == r.box(bar.index(3))
+    r.send(.ExpandAll)
+    let at = r.box(list().index(6))
+    r.frame(16u64 * MS)
+    assert r.box(list().index(6)) == at
+    r.send(.ToggleSide)
+    r.frame(16u64 * MS)
+    assert r.box(ui.key("motion").child("side-edge")).x == 0.0
+}

@@ -51,10 +51,10 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         v.row("side", ui.Box { w: .Fixed(side), h: .Fill, justify: .End, style: clip }) { mut v =>
             v.col("threads", ui.Box { w: .Fixed(std.num.max<f32>(side, s.side.size)), h: .Fill, style: v.style(ui.Style { bg: .Some(p.content) }) }) { mut v => threads(s, p, m, mut v) }
         }
-        divider("side-edge", side, p, mut v)
+        divider("side-edge", side, .Start, p, mut v)
         v.on_drag(|e| -> Option<Msg> { .Some(.Side(e, side)) })
         v.col("main", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.content), clip_children: true }) }) { mut v => main(s, p, m, mut v) }
-        divider("info-edge", info, p, mut v)
+        divider("info-edge", info, .End, p, mut v)
         v.on_drag(|e| -> Option<Msg> { .Some(.Info(e, info)) })
         v.stack("info", ui.Box { w: .Fixed(info), h: .Fill, style: clip }) { mut v =>
             v.pane("material", .Inspector, 1, .Fill, .Fill, 0.0)
@@ -64,9 +64,9 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 /// A hairline with room around it to take hold of.
-priv fn divider(key: str, width: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn divider(key: str, width: f32, side: ui.Justify, p: kit.Palette, mut v: ui.View<Msg>) {
     let shown = if width > 0.0 { 1.0 } else { 0.0 }
-    v.row(key, ui.Box { w: .Fixed(5.0), h: .Fill, justify: .Center, style: v.style(ui.Style { bg: .Some(p.content) }) }) { mut v =>
+    v.row(key, ui.Box { w: .Fixed(8.0), h: .Fill, justify: side, style: v.style(ui.Style { bg: .Some(p.content) }) }) { mut v =>
         v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(p.separator), opacity: shown }) })
     }
 }
@@ -164,7 +164,7 @@ priv fn tabs(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
             v.on_click(.Tab(i))
             if on {
                 v.rect("pill", ui.Box { w: .Fill, h: .Fill, style: v.style(m.shared(ui.Style { corners: .Capsule, bg: .Some(p.fill_strong) })) })
-                v.shared("pill")
+                kit.hand_over(mut v, "pill", m)
             }
             v.text_box("label", CARDS[i], .Fill, .Fill, v.style(ui.Style { text_align: .Some(.Center), pad: ui.Insets.xy(4.0, 5.0), color: .Some(if on { p.label } else { p.secondary }), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) }))
             v.end(move g)
@@ -194,7 +194,7 @@ priv fn card(i: u64, big: bool, p: kit.Palette, m: kit.Motion, mut v: ui.View<Ms
         }
     }
     v.end(move g)
-    v.shared(tag[i])
+    kit.hand_over(mut v, tag[i], m)
 }
 
 priv fn cards(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
@@ -206,7 +206,7 @@ priv fn cards(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
         }
     }
     if s.card is .Some(i) {
-        v.stack("open", ui.Box { h: .Fixed(170.0) }) { mut v => card(i, true, p, m, mut v) }
+        v.stack("open", ui.Box { h: .Fixed(204.0) }) { mut v => card(i, true, p, m, mut v) }
     }
 }
 
@@ -224,10 +224,10 @@ priv fn results(p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
 priv fn facts(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
     v.col("in", ui.Box { gap: 10.0, style: v.style(ui.Style { pad: ui.Insets { left: 16.0, top: 60.0, right: 16.0, bottom: 16.0 } }) }) { mut v =>
         heading("h", "Open threads", p, mut v)
-        v.col("open", ui.Box { style: v.style(m.card(ui.Style { radius: 8.0, squircle: true, bg: .Some(p.fill), clip_children: true })) }) { mut v =>
+        v.col("open", ui.Box { style: v.style(m.card(ui.Style { radius: 8.0, squircle: true, bg: .Some(card_fill(p)), clip_children: true })) }) { mut v =>
             for t in s.threads {
                 if !t.open { continue }
-                let g = v.open_row_ix(t.id.to_u64(), ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0, style: v.style(m.row(ui.Style { pad: ui.Insets.xy(10.0, 0.0) })) })
+                let g = v.open_row_ix(t.id.to_u64(), ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0, style: v.style(m.row(ui.Style { bg: .Some(card_fill(p)), pad: ui.Insets.xy(10.0, 0.0) })) })
                 v.text_box("t", TITLES[(t.id % 12u32).to_u64()], .Fill, .Fixed(15.0), v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
                 button("x", "Remove", false, p, mut v, .Remove(t.id))
                 v.end(move g)
