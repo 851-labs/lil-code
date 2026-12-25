@@ -278,6 +278,13 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
     let access_w = if setup.access is .Some(_) { face_w(mut v, access_title, access.symbol) } else { 24.0 + std.f32.ceil(v.measure_text(access_title, label)) }
     let model_w = if setup.model is .Some(_) { face_w(mut v, model_title, model_symbol) } else { 0.0 }
     let r = arrange(w, setup.attach, access_w, harness_w, model_w)
+    // The attach button takes room that the Mac app gives the model, so its short name steps in
+    // sooner here rather than being cut off.
+    if setup.attach && r.model_w < model_w && setup.model is .Some(m) && m.short != "" && model_title != m.short {
+        model_title = m.short.clone()
+        model_w = face_w(mut v, model_title, model_symbol)
+        r = arrange(w, setup.attach, access_w, harness_w, model_w)
+    }
     let harness_icon = symbol_w(setup.harness.symbol)
     let harness_title = shorten(mut v, setup.harness.title, FACE, r.harness_w - FACE_PAD * 2.0 - harness_icon - (if harness_icon > 0.0 { FACE_GAP } else { 0.0 }) + 1.0)
     let hint = ui.clamp01(v.spring("${key} hint", if s.editor.shown().len == 0u64 { 1.0 } else { 0.0 }, ui.motion.SETTLE))

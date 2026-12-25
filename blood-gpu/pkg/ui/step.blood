@@ -2603,6 +2603,7 @@ priv fn accept_input_down<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, grip: I
     if opens_menu {
         // A menu borrows the pointer. What was being typed keeps its focus and caret.
         w.menus.trigger = .Some(gid)
+        w.menus.pressed_at = .Some((x, y))
         d.need = d.need.join(ui.paint_if(rel))
     }
     // The editor that was pressed takes the keyboard, so that its menu acts on it.
@@ -2679,6 +2680,7 @@ fn InputDriver.begin_input_with_meta<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: u
     w.input_pending_grip = .None
     if ev is ui.Input.Key { .. } { w.key_handled = false }
     w.menus.trigger = .None
+    w.menus.pressed_at = .None
     let pointer_lifted = w.eph.follow_pointer(ev, serial)
     if pointer_lifted && w.eph.hover_to(ui.Id.none()) {
         ui.clear_hover_only_paint(mut w)

@@ -740,6 +740,8 @@ test "a right click on the selection keeps it, and one from elsewhere takes the 
     q.input(.Focus { id: ui.Id.none() })
     q.right(10, 8)
     assert q.w.eph.focus == ui.Id.root().child("t") && q.s.a.focused
+    let (items, there) = menu_of(q)
+    assert items.len() == 3 && there
 }
 
 test "the menu keys open the menu on the selection" {

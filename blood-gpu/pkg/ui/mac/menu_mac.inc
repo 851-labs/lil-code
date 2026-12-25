@@ -352,6 +352,8 @@ static NSMenu *read_menu(Wire *w, NSString *title, uint64_t host, uint32_t kind,
             [menu addItem:[NSMenuItem sectionHeaderWithTitle:wire_text(w, 2)]];
         } else if (tag == 6) {
             NSMenuItem *item = standard_item(wire_number(w, 1));
+            // Only the menu bar shows shortcuts, as with AppKit's own context menus.
+            if (kind == UI_ANSWER_POPUP) item.keyEquivalent = @"";
             if (item) [menu addItem:item]; else w->bad = true;
         } else w->bad = true;
     }

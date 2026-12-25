@@ -250,6 +250,8 @@ struct MenuDesk<Msg> {
     owner: ui.Id = ui.Id.none()
     /// The node that a menu press or key reached in the current input turn.
     trigger: Option<ui.Id> = .None
+    /// Where the pointer was when it opened the menu. None for a key.
+    pressed_at: Option<(f32, f32)> = .None
     popup: Option<ui.engine.Offer<Msg>> = .None
     bar: Option<ui.engine.Offer<Msg>> = .None
     dialogs: Vec<ui.engine.Dialog<Msg>> = []
@@ -340,12 +342,11 @@ fn take_asks<Msg>(mut w: ui.Scene<Msg>, mut sink: ui.Cmds<Msg>) {
             .Popup(style) => {
                 // One menu at a time: a second one would close the first without an answer.
                 if w.menus.popup is .Some(_) { continue }
-                let by_pointer = w.menus.trigger is .Some(_) && w.eph.input_grip is .Some(_)
                 let owner = match w.menus.trigger { .Some(id) => id, .None => w.eph.focus }
                 w.menus.owner = owner
                 w.menus.popup_token = token
                 w.menus.popup = .Some(move offer)
-                w.menus.errands.push(.Popup { token, owner, style, pointer: if by_pointer { .Some((w.eph.pointer_x, w.eph.pointer_y)) } else { .None }, wire: move wire })
+                w.menus.errands.push(.Popup { token, owner, style, pointer: w.menus.pressed_at, wire: move wire })
                 // The menu swallows the release, so the press ends here.
                 w.eph.input_grip = .None
             }
