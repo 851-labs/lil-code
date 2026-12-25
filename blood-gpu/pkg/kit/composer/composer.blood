@@ -32,7 +32,7 @@ pub struct Setup {
     notice: Option<Notice> = .None
     primary: Primary = .Send
     attach: bool = true
-    /// The picker whose menu is open.
+    /// Draws this picker as if its menu were open, for the gallery.
     open: Option<Picker> = .None
 }
 
@@ -182,14 +182,16 @@ fn shorten<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32) -> str {
 
 /// A picker at rest shows only its words. The pointer brings its capsule out, as in a toolbar.
 /// `name` and `value` are for VoiceOver: what is picked here, and the choice in full.
-fn face(mut v: ui.View<Msg>, key: str, name: str, value: str, title: str, symbol: str, x: f32, y: f32, w: f32, open: bool, t: Tones, move msg: Msg) {
+fn face(mut v: ui.View<Msg>, key: str, name: str, value: str, title: str, symbol: str, x: f32, y: f32, w: f32, pinned: Option<Picker>, t: Tones, which: Picker) {
     if w < 1.0 { return }
+    let hold = v.open_col(key, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: std.num.max<f32>(y, 0.0), right: 0.0, bottom: 0.0 } })
+    let open = pinned == .Some(which) || v.menu_open(v.scope_id().child("at"))
     let bg = if open { t.down } else { ui.Color.clear() }
     let st = v.style(ui.Style { corners: .Capsule, clip_children: true, bg: .Some(bg), hover_bg: .Some(if open { t.down } else { t.plate }), pressed_bg: .Some(t.down), animate: false })
     let words = if open { t.full } else { t.rest }
     let text = v.style(ui.Style { font: FACE, color: .Some(words), hover_color: .Some(t.full), pressed_color: .Some(t.full), inherit_hover: true })
-    at(mut v, key, ui.Rect.new(x, y, w, 26.0), st) { mut v =>
-        v.on_click(move msg)
+    v.stack("at", ui.Box { w: .Fixed(w), h: .Fixed(26.0), style: st }) { mut v =>
+        v.on_click(.Open(which))
         v.describe_role(.PopUp)
         v.describe_name(name)
         v.describe(if open { ui.EXPANDED } else { 0u8 }, value)
@@ -200,18 +202,9 @@ fn face(mut v: ui.View<Msg>, key: str, name: str, value: str, title: str, symbol
         let lead = FACE_PAD + icon + (if icon > 0.0 { FACE_GAP } else { 0.0 })
         at(mut v, "title", ui.Rect.new(lead, 5.0, w - lead - FACE_PAD + 2.0, LINE), ui.StyleId.none()) { mut v => v.text_box("t", title, .Fill, .Fixed(LINE), text) }
     }
-}
-
-/// Eight spokes that fade in turn. The renderer moves them, so nothing is drawn again.
-fn spinner(mut v: ui.View<Msg>, ink: ui.Color) {
-    v.canvas("spin", ui.Size { w: 16.0, h: 16.0 }) { mut c, _ =>
-        for i in 0u64..8u64 {
-            let a = i.to_f32() * ui.motion.TAU / 8.0
-            let (x, y) = (std.f32.sin(a), 0.0 - std.f32.cos(a))
-            let st = ui.canvas.StrokeStyle { width: 2.0, ink, caps: ui.CAP_ROUND, drift: .Fade { period_ns: 900_000_000, low: 0.12, turn: (8u64 - i).to_f32() / 8.0 } }
-            c.line(ui.canvas.Pt.new(8.0 + x * 4.0, 8.0 + y * 4.0), ui.canvas.Pt.new(8.0 + x * 7.0, 8.0 + y * 7.0), st)
-        }
-    }
+    // macOS draws the menu, over the picker, as soon as the button goes down.
+    v.opens_menu(.PopUp, .Open(which))
+    v.end(move hold)
 }
 
 /// The arrow leaves upward as the square grows in its place, and comes back as it shrinks.
@@ -296,7 +289,7 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
             }
         }
         if setup.access is .Some(_) {
-            face(mut v, "access", "Access", access.title, access_title, access.symbol, r.access, y - 13.0, v.spring("access w", r.access_w, ui.motion.SETTLE), setup.open == .Some(.Access), t, .Open(.Access))
+            face(mut v, "access", "Access", access.title, access_title, access.symbol, r.access, y - 13.0, v.spring("access w", r.access_w, ui.motion.SETTLE), setup.open, t, .Access)
         } else {
             let quiet = v.style(ui.Style { color: .Some(p.secondary), font: label })
             at(mut v, "lock", ui.Rect.new(r.access + 4.0, y - 8.0, 16.0, 16.0), ui.StyleId.none()) { mut v => v.system_symbol("s", "lock", 16.0, 13.0, 0u8, .Color { color: p.secondary }) }
@@ -306,13 +299,13 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
         let hw = v.spring("harness w", r.harness_w, ui.motion.SETTLE)
         if waiting {
             let quiet = v.style(ui.Style { color: .Some(p.secondary), font: label })
-            at(mut v, "spinner", ui.Rect.new(r.harness - 8.0, y - 8.0, 16.0, 16.0), v.style(ui.Style { fade_enter: true, fade_exit: true })) { mut v => spinner(mut v, p.secondary) }
+            at(mut v, "spinner", ui.Rect.new(r.harness - 8.0, y - 8.0, 16.0, 16.0), v.style(ui.Style { fade_enter: true, fade_exit: true })) { mut v => kit.spinner(mut v, "spin", "Connecting", 16.0, p) }
             at(mut v, "connecting", ui.Rect.new(r.harness + 14.0, y - 8.0, r.harness_w - 20.0, LINE), ui.StyleId.none()) { mut v => v.text_box("t", "Connecting to ${setup.connecting}…", .Fill, .Fixed(LINE), quiet) }
         } else {
-            face(mut v, "harness", "Harness", setup.harness.title, harness_title, setup.harness.symbol, hx, y - 13.0, hw, setup.open == .Some(.Harness), t, .Open(.Harness))
+            face(mut v, "harness", "Harness", setup.harness.title, harness_title, setup.harness.symbol, hx, y - 13.0, hw, setup.open, t, .Harness)
         }
         if setup.model is .Some(_) {
-            face(mut v, "model", "Model", model_full, model_title, model_symbol, v.spring("model x", r.model, ui.motion.SETTLE), y - 13.0, v.spring("model w", r.model_w, ui.motion.SETTLE), setup.open == .Some(.Model), t, .Open(.Model))
+            face(mut v, "model", "Model", model_full, model_title, model_symbol, v.spring("model x", r.model, ui.motion.SETTLE), y - 13.0, v.spring("model w", r.model_w, ui.motion.SETTLE), setup.open, t, .Model)
         }
         primary(mut v, r.send, y - 15.0, setup, ready(s, setup), t)
         if setup.notice is .Some(n) {
