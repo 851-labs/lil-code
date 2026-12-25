@@ -1,4 +1,4 @@
-/// Grouped Form. See docs/STORIES.md for how a story is written.
+/// Grouped Form: titled groups of settings, as Settings has them.
 namespace pixelbook.examples.grouped_form
 
 pub fn story() -> pixelbook.Story {
@@ -10,14 +10,68 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg { Animate(bool), Stamp(bool) }
 
-pub struct State { variant: u64 }
+pub struct State { sections: bool, motion: bool = true, timestamps: bool = false }
 
-pub fn start(variant: u64) -> State { State { variant } }
+pub fn start(variant: u64) -> State { State { sections: variant == 0 } }
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example {  } }
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    let (note, source) = if s.sections { ("Change either switch. These preferences stay in this example.", SECTIONS) } else { ("Pass a string for a trailing value, such as a keyboard shortcut.", ROWS) }
+    pixelbook.Example { min_w: 260.0, max_w: 510.0, resettable: s.sections, note: note.clone(), source: .Some(pixelbook.Source { text: source.clone() }) }
+}
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    kit.form(mut v, "form", area.w) { mut v =>
+        if !s.sections {
+            values(mut v, "Navigation", [("Back", "⌘["), ("Forward", "⌘]"), ("Command Palette", "⌘K")], area.w, p)
+            return
+        }
+        kit.form_group(mut v, "appearance", "Appearance", "Animations also follow the Reduce Motion setting in macOS.", area.w, p) { mut v =>
+            setting(mut v, "motion", "Animate sidebar and inspector", s.motion, true, p) { on => .Animate(on) }
+            setting(mut v, "timestamps", "Show thread timestamps", s.timestamps, false, p) { on => .Stamp(on) }
+        }
+        values(mut v, "New thread", [("Project", "Notes"), ("Host", "This Mac")], area.w, p)
+    }
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+priv fn setting(mut v: ui.View<Msg>, key: str, title: str, value: bool, first: bool, p: kit.Palette, send: |bool| -> Msg) {
+    kit.form_row(mut v, key, title, "", first, p) { mut v => kit.switch(mut v, "switch", title, value, .Small, kit.Use {}, p, send) }
+}
+
+priv fn values(mut v: ui.View<Msg>, title: str, rows: [(str, str)], w: f32, p: kit.Palette) {
+    kit.form_group(mut v, title, title, "", w, p) { mut v =>
+        for i in 0..rows.len() { kit.form_value(mut v, rows[i].0, rows[i].0, rows[i].1, i == 0, p) }
+    }
+}
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    match move m { .Animate(on) => { s.motion = on }, .Stamp(on) => { s.timestamps = on } }
+}
+
+const SECTIONS: str = """
+let motion = NSSwitch()
+let timestamps = NSSwitch()
+for toggle in [motion, timestamps] { toggle.controlSize = .small }
+motion.state = .on
+let form = GroupedForm([
+    .init("Appearance", rows: [
+        .init("Animate sidebar and inspector", trailing: motion),
+        .init("Show thread timestamps", trailing: timestamps),
+    ], footer: "Animations also follow the Reduce Motion setting in macOS."),
+    .init("New thread", rows: [
+        .init("Project", value: "Notes"),
+        .init("Host", value: "This Mac"),
+    ]),
+])
+"""
+
+const ROWS: str = """
+let form = GroupedForm([
+    .init("Navigation", rows: [
+        .init("Back", value: "⌘["),
+        .init("Forward", value: "⌘]"),
+        .init("Command Palette", value: "⌘K"),
+    ]),
+])
+"""

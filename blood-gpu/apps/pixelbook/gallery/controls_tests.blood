@@ -53,3 +53,28 @@ test "a pop-up button shows what was chosen, and starts over" {
     d.wait(3)
     assert d.menu_choice(1) == 0 && d.said(1) == ""
 }
+
+priv fn Desk.switches(d: Desk) -> (bool, bool) { if d.s.page.sections[0].live is .GroupedForm(s) { (s.motion, s.timestamps) } else { (false, false) } }
+
+test "the switches of a form turn by a click, Space and a drag, and start over" {
+    let d = Desk.make("grouped-form")
+    let row: [str; 7] = ["form", "appearance", "rows", "timestamps", "line", "trailing", "switch"]
+    assert d.switches() == (true, false)
+    d.click_part(0, row)
+    assert d.switches() == (true, true)
+    let r = d.part(0, row)
+    let y = r.y + r.h / 2.0
+    d.send(.Down { x: r.x + r.w - 12.0, y })
+    for i in 1..10u64 { d.send(.Move { x: r.x + r.w - 12.0 - 3.0 * i.to_f32(), y }) }
+    d.send(.Up { x: r.x + 5.0, y })
+    d.wait(3)
+    assert d.switches() == (true, false)
+    d.tab_to(0, ["form", "appearance", "rows", "timestamps", "line", "trailing", "switch", "touch"])
+    d.press(.Space)
+    assert d.switches() == (true, true)
+    d.click_part(0, ["form", "appearance", "rows", "motion", "line", "trailing", "switch"])
+    assert d.switches() == (false, true)
+    d.say(.Section(d.s.page.id, 0, .Reset))
+    d.wait(3)
+    assert d.switches() == (true, false)
+}
