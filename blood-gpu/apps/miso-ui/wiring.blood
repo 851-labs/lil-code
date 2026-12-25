@@ -12,9 +12,10 @@ fn catalog() -> Vec<Section> {
         Section { group: "Controls", id: "sliders", title: "Sliders", symbol: "slider.horizontal.3", note: "Drag the thumb, press anywhere on the track, or use the arrow keys.", words: "range value volume" }
         Section { group: "Controls", id: "fields", title: "Text Fields", symbol: "character.cursor.ibeam", note: "Text, searches and secrets, with everything a Mac field does.", words: "input search password secure" }
         Section { group: "Controls", id: "forms", title: "Forms", symbol: "list.bullet.rectangle", note: "Groups of settings with a control at the end of each row.", words: "settings preferences rows" }
+        Section { group: "Panels", id: "combo", title: "Pop-ups and Combo Boxes", symbol: "chevron.up.chevron.down", note: "Native menus for short lists, a searchable one for long lists.", words: "popup picker select dropdown" }
     ]
 }
-fn catalog_size() -> u64 { 6 }
+fn catalog_size() -> u64 { 7 }
 fn section_called(id: str) -> Option<u64> { let all = catalog(); all.find_index({ c => c.id == id }) }
 
 struct Live {
@@ -24,6 +25,7 @@ struct Live {
     sliders: sliders.State = sliders.State {}
     fields: fields.State = fields.State {}
     forms: forms.State = forms.State {}
+    combo: combo.State = combo.State {}
 }
 
 enum LiveMsg {
@@ -33,6 +35,7 @@ enum LiveMsg {
     Sliders(sliders.Msg)
     Fields(fields.Msg)
     Forms(forms.Msg)
+    Combo(combo.Msg)
 }
 
 fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) {
@@ -43,8 +46,14 @@ fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) 
         "sliders" => v.scope("sliders", |move m: sliders.Msg| -> LiveMsg { .Sliders(move m) }) { mut v => sliders.draw(l.sliders, w, p, mut v) }
         "fields" => v.scope("fields", |move m: fields.Msg| -> LiveMsg { .Fields(move m) }) { mut v => fields.draw(l.fields, w, p, mut v) }
         "forms" => v.scope("forms", |move m: forms.Msg| -> LiveMsg { .Forms(move m) }) { mut v => forms.draw(l.forms, w, p, mut v) }
+        "combo" => v.scope("combo", |move m: combo.Msg| -> LiveMsg { .Combo(move m) }) { mut v => combo.draw(l.combo, w, p, mut v) }
         _ => {}
     }
+}
+
+/// What belongs to the sections but lies over the whole window, such as their open panels.
+fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
+    v.scope("combo", |move m: combo.Msg| -> LiveMsg { .Combo(move m) }) { mut v => combo.draw_over(l.combo, p, mut v) }
 }
 
 fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
@@ -55,5 +64,6 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Sliders(m) => cmds.scope(|move m: sliders.Msg| -> LiveMsg { .Sliders(move m) }) { mut c => sliders.on(mut l.sliders, move m, mut c) }
         .Fields(m) => cmds.scope(|move m: fields.Msg| -> LiveMsg { .Fields(move m) }) { mut c => fields.on(mut l.fields, move m, mut c) }
         .Forms(m) => cmds.scope(|move m: forms.Msg| -> LiveMsg { .Forms(move m) }) { mut c => forms.on(mut l.forms, move m, mut c) }
+        .Combo(m) => cmds.scope(|move m: combo.Msg| -> LiveMsg { .Combo(move m) }) { mut c => combo.on(mut l.combo, move m, mut c) }
     }
 }
