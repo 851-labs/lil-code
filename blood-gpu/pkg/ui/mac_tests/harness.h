@@ -56,7 +56,7 @@ static NSEvent *key_event(NSEventType type, NSString *text, uint16_t code, uint3
 }
 
 // Presses a key and keeps what the app was told.
-static void press(NSString *text, uint16_t code, uint32_t mods) {
+__attribute__((unused)) static void press(NSString *text, uint16_t code, uint32_t mods) {
     [NSApp postEvent:key_event(NSEventTypeKeyDown, text, code, mods) atStart:NO];
     take(GOT_KEY);
 }

@@ -53,3 +53,10 @@ test "An input method gets Control keys while it composes" {
         assert passes("composing")?
     }
 }
+
+test "An app that is asked to quit saves, closes its windows and says yes" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        assert passes("quitting")?
+    }
+}

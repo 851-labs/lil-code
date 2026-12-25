@@ -2150,9 +2150,9 @@ static bool visit_pick_reopen_shell(void *ptr, void *ctx_ptr) {
 @implementation UiAppDelegate
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
     (void)sender;
-    // shell_mac.m pumps AppKit with nextEventMatchingMask: rather than [NSApp run], so returning
-    // NSTerminateLater would block inside AppKit's nested NSModalPanelRunLoopMode loop; returning
-    // NSTerminateCancel returns immediately so Blood receives EV_QUIT(UI_QUIT_APP).
+    // Only for terminate: inside the app; an event from outside arrives in quit_mac.inc. shell_mac.m
+    // pumps AppKit with nextEventMatchingMask: rather than [NSApp run], so NSTerminateLater would block
+    // inside AppKit's nested loop. NSTerminateCancel returns, and the app receives EV_QUIT(UI_QUIT_APP).
     uint32_t live = fan_out_quit_app();
     return live > 0u ? NSTerminateCancel : NSTerminateNow;
 }
@@ -2563,6 +2563,7 @@ static void sync_close_menu_for_key_window(NSWindow *ignoring) {
 }
 
 #include "keys_mac.inc"
+#include "quit_mac.inc"
 
 // A window opened for captures never is the active one, but has to look like it.
 @interface UiCaptureWindow : NSWindow @end
@@ -2583,6 +2584,7 @@ static void ensure_app_initialized(NSString *title) {
     [NSApp setDelegate:g_app_delegate];
     build_native_menus(g_app_delegate, title);
     [NSApp finishLaunching];
+    take_quit_events();
     NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
     pid_t self_pid = getpid();
     if (front && front.processIdentifier > 0 && front.processIdentifier != self_pid &&
@@ -5324,6 +5326,7 @@ uint64_t blood_ui_close(uint64_t host) {
     }
     if ([NSThread isMainThread]) end_menu_tracking();
     (void)ui_host_table_close(&g_shells, host, wake_shell_for_close, finish_close_shell_cb);
+    if ([NSThread isMainThread]) @autoreleasepool { [g_quit_events answerWhenClosed]; }
     return 0uLL;
 }
 
