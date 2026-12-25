@@ -99,3 +99,6 @@ fn form_line<Msg>(mut v: ui.View<Msg>, p: Palette) {
         v.col("ink", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.separator) }) }) { mut _v => }
     }
 }
+
+/// The look of the rounded panel around a group, as `NSBox` draws it.
+fn group_box(p: Palette) -> ui.Style { ui.Style { radius: RADIUS_GROUP, squircle: true, bg: .Some(p.ink(0.031)) } }

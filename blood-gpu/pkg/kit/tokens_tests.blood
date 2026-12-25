@@ -116,12 +116,6 @@ test "Controls get an edge only with Increase Contrast" {
     assert kit.palette(false).outline.a == 0.0
     assert kit.palette_of(ui.Look { contrast: true, ..ui.Look.standard(false) }).outline.a > 0.0
 }
-test "A Core Animation spring keeps its frequency and damping" {
-    let (down, up) = (kit.ca_spring(540.0, 34.0), kit.ca_spring(540.0, 24.0))
-    assert near(down.duration.to_f64(), kit.LIFT.enter.duration.to_f64(), 0.0005)
-    assert near(down.bounce.to_f64(), kit.LIFT.enter.bounce.to_f64(), 0.0005)
-    assert near(up.bounce.to_f64(), kit.LIFT.exit.bounce.to_f64(), 0.0005)
-}
 /// Pixels of AppKit's own labels, read from captures on macOS 27: the material, then label to quaternary.
 test "Labels on materials land on AppKit's pixels" {
     let glass: [(bool, [f64; 5]); 2] = [

@@ -1,4 +1,4 @@
-/// The rules behind the kit's springs and the panes a hand can drag.
+/// The rules behind the kit's springs.
 namespace kit.motion_tests
 
 const MS: u64 = 1_000_000u64
@@ -21,92 +21,6 @@ test "with less motion rows only fade" {
     assert s.fade_enter && s.fade_exit && !s.fold && !s.animate && s.resize is .None && s.lift == 0.0
     let box = kit.Motion { calm: true }.shared(ui.Style {})
     assert box.fade_enter && box.fade_exit && box.enter_after > 0.0 && !box.animate && box.resize is .None
-}
-
-priv fn drag(kind: ui.DragKind, dx: f32) -> ui.DragEvent {
-    ui.DragEvent { kind, x: 100.0 + dx, y: 0.0, start_x: 100.0, start_y: 0.0, dx, dy: 0.0, rect: ui.Rect.zero() }
-}
-
-test "a dragged pane follows the hand, resists past its limits and closes well below the smallest" {
-    let w = kit.PaneWidth { size: 260.0, min: 220.0, max: 390.0 }
-    w.drag(drag(.Start, 0.0), 260.0, 1.0)
-    w.drag(drag(.Move, 40.0), 0.0, 1.0)
-    assert w.held == .Some(300.0)
-    w.drag(drag(.Move, 230.0), 0.0, 1.0)
-    let .Some(far) = w.held else { assert false; return }
-    assert far > 390.0 && far < 430.0
-    w.drag(drag(.End, 230.0), 0.0, 1.0)
-    assert w.open && w.size == 390.0 && w.held is .None
-    w.drag(drag(.Start, 0.0), 390.0, 1.0)
-    w.drag(drag(.End, -330.0), 0.0, 1.0)
-    assert !w.open && w.target() == 0.0 && w.size == 390.0
-}
-
-test "the width under the hand never jumps on its way to closed" {
-    let w = kit.PaneWidth { size: 260.0, min: 220.0, max: 390.0 }
-    w.drag(drag(.Start, 0.0), 260.0, 1.0)
-    let last: f32 = 260.0
-    for i in 1u64..261u64 {
-        w.drag(drag(.Move, -i.to_f32()), 0.0, 1.0)
-        let .Some(x) = w.held else { assert false; return }
-        assert x <= last && last - x < 1.7
-        last = x
-    }
-    assert last == 0.0
-}
-
-test "a pane caught anywhere in its slide stays under the hand" {
-    for dir in [1.0f32, -1.0] {
-        for i in 0u64..440u64 {
-            let at = i.to_f32()
-            let w = kit.PaneWidth { size: 260.0, min: 220.0, max: 390.0 }
-            w.drag(drag(.Start, 0.0), at, dir)
-            assert w.held == .Some(at)
-            let last = at
-            // Away and back again: no step on the way, and none on the return.
-            for k in 1u64..61u64 {
-                let out: u64 = if k <= 30u64 { k } else { 60u64 - k }
-                w.drag(drag(.Move, out.to_f32()), 0.0, dir)
-                let .Some(x) = w.held else { assert false; return }
-                assert (x - last).abs() < 1.7
-                last = x
-            }
-            assert (last - at).abs() < 0.01
-        }
-    }
-}
-
-test "a pane caught below its smallest width follows exactly" {
-    let w = kit.PaneWidth { size: 260.0, min: 220.0, max: 390.0 }
-    w.drag(drag(.Start, 0.0), 100.0, 1.0)
-    w.drag(drag(.Move, 30.0), 0.0, 1.0)
-    assert w.held == .Some(130.0)
-    w.drag(drag(.End, 30.0), 0.0, 1.0)
-    assert w.open && w.size == 220.0
-}
-
-test "the keyboard and a double-click keep a pane within its limits" {
-    let w = kit.PaneWidth { size: 385.0 }
-    w.nudge(10.0)
-    assert w.size == 390.0
-    w.nudge(-500.0)
-    assert w.size == 220.0
-    w.open = false
-    w.nudge(10.0)
-    assert !w.open && w.size == 220.0
-    w.reset()
-    assert w.open && w.size == 260.0
-}
-
-test "a click on the divider changes nothing, and a pane on the right grows to the left" {
-    let w = kit.PaneWidth {}
-    let was = w
-    w.drag(drag(.Start, 0.0), 131.0, -1.0)
-    w.drag(drag(.End, 0.0), 131.0, -1.0)
-    assert w.open == was.open && w.size == was.size && w.held is .None
-    w.drag(drag(.Start, 0.0), 260.0, -1.0)
-    w.drag(drag(.End, -30.0), 0.0, -1.0)
-    assert w.size == 290.0
 }
 
 @derive(Copy) enum Msg { Open(bool), Hold(Option<f32>), Size(f32) }

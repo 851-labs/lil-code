@@ -250,21 +250,6 @@ pub fn submenu<Msg>(mut m: ui.Menu<Msg>, label: str, symbol: Symbol, body: |mut 
     m.menu_with(label, name, body)
 }
 
-/// A symbol in the middle of `r`, as an `NSImageView` of that size shows it: one that is too wide shrinks, and
-/// an odd one goes half a point to the right and up. The words beside it say the same to VoiceOver.
-pub fn place_symbol<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, r: ui.Rect, pt: f32, ink: ui.Color) {
-    let size = symbol.width(pt)
-    let fit = std.num.min<f32>(std.num.min<f32>(r.w, r.h) / size, 1.0)
-    let side = std.num.max<f32>(r.w, pt * 1.5)
-    let odd = std.f32.round((r.w - size) / 2.0) * 2.0 != r.w - size
-    let nudge: f32 = if fit == 1.0 && odd { 0.5 } else { 0.0 }
-    let box = ui.Rect.new(r.x + (r.w - side) / 2.0 + nudge, r.y + (r.h - side) / 2.0 - nudge, side, side)
-    place(mut v, key, box) { mut v =>
-        v.system_symbol("image", symbol.name(), side, pt * fit, 0u8, .Color { color: ink })
-    }
-    v.decorative()
-}
-
 test "A symbol is wider at a larger size, and a custom one brings its own width" {
     assert Symbol.Folder.width() == 18.0 && Symbol.Folder.width(26.0) == 36.0
     assert Symbol.Lock.tight() == 10.0 && Symbol.None.tight() == 0.0

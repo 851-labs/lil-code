@@ -63,13 +63,6 @@ pub const LIFT_SHADOW: f32 = 0.35
 /// `ui.motion.MAX_SETTLE`, or the engine gives long ones a quicker spring and rows drift apart.
 pub const SLOW: f32 = 4.0
 
-/// A `CASpringAnimation` of mass 1 in the engine's terms.
-pub fn ca_spring(stiffness: f32, damping: f32) -> ui.motion.Spring {
-    let w = stiffness.sqrt()
-    let zeta = damping / (2.0 * w)
-    ui.motion.Spring { duration: ui.motion.TAU / w, bounce: if zeta <= 1.0 { 1.0 - zeta } else { 1.0 / zeta - 1.0 } }
-}
-
 /// The motion of one view. With `calm`, for Reduce Motion, nothing travels: things fade where they are.
 @derive(Copy, Eq)
 pub struct Motion { slow: bool = false, calm: bool = false }
@@ -142,71 +135,10 @@ pub fn Motion.reveal(m: Motion, i: u64, s: ui.Style) -> ui.Style {
     ui.Style { enter_dy: if m.calm { 0.0 } else { 8.0 }, enter_after: after, ..m.appear(m.on(s, LAYOUT)) }
 }
 
-/// The width of a pane at the window's edge, which a hand can drag.
-@derive(Copy, Eq)
-pub struct PaneWidth {
-    open: bool = true
-    size: f32 = 260.0
-    min: f32 = 220.0
-    max: f32 = 390.0
-    /// The width a double-click on the divider brings back.
-    usual: f32 = 260.0
-    /// The width under the hand, and the one it took hold of.
-    held: Option<f32> = .None
-    from: f32 = 0.0
-}
-
-pub fn PaneWidth.target(w: PaneWidth) -> f32 { if w.open { w.size } else { 0.0 } }
-
-/// Follows a drag of the pane's divider. `shown` is the width on screen, so a pane can be caught
-/// in the middle of its slide. `dir` is 1 for a pane on the left and -1 for one on the right.
-/// Past its limits the pane gives way less and less. Let go well below the smallest and it closes.
-/// One caught below the smallest stays under the hand until it is let go.
-pub fn PaneWidth.drag(mut w: PaneWidth, e: ui.DragEvent, shown: f32, dir: f32) {
-    match e.kind {
-        .Start => { w.from = shown; w.held = .Some(shown) }
-        .Move => { if w.held is .Some(_) { w.held = .Some(w.give(w.from + dir * e.dx)) } }
-        .End => {
-            if w.held is .Some(_) && e.dx != 0.0 {
-                let to = w.from + dir * e.dx
-                w.open = to > w.min * 0.55
-                if w.open { w.size = std.num.min<f32>(std.num.max<f32>(to, w.min), w.max).round() }
-            }
-            w.held = .None
-        }
-        .Cancel => { w.held = .None }
-    }
-}
-
-/// Makes the pane `by` wider, for the keyboard.
-pub fn PaneWidth.nudge(mut w: PaneWidth, by: f32) {
-    if w.open { w.size = std.num.min<f32>(std.num.max<f32>(w.size + by, w.min), w.max) }
-}
-
-pub fn PaneWidth.reset(mut w: PaneWidth) {
-    w.held = .None
-    w.open = true
-    w.size = w.usual
-}
-
-/// What the hand sees at `x`: exact between the limits, a third of the way beyond them, and
-/// following again once it is on its way to closed. It starts at the width that was caught.
-priv fn PaneWidth.give(w: PaneWidth, x: f32) -> f32 {
-    // One caught past the largest starts to resist from there.
-    let most = std.num.max<f32>(w.max, w.from)
-    if x > most { return most + (x - most) * 0.3 }
-    if x >= w.min { return x }
-    if w.from < w.min { return std.num.max<f32>(0.0, x) }
-    let close = w.min * 0.55
-    let edge = w.min - (w.min - close) * 0.3
-    if x > close { return w.min - (w.min - x) * 0.3 }
-    std.num.max<f32>(0.0, edge * x / close)
-}
-
-/// The width to lay `w` out with now, in half points, the pixels of a Retina display, so the pane's material,
-/// its content and the text beside it move by the same pixels.
-pub fn pane_width<Msg>(mut v: ui.View<Msg>, name: str, w: PaneWidth, m: Motion) -> f32 {
-    (v.spring_held(name, w.target(), w.held, m.token()) * 2.0).round() * 0.5
+/// The width to lay a pane out with now, on its way to `to` or, with `held`, under the hand. In half points, the
+/// pixels of a Retina display, so the pane's material, its content and the text beside it move by the same pixels.
+pub fn pane_width<Msg>(mut v: ui.View<Msg>, name: str, to: f32, held: Option<f32>, m: Motion) -> f32 {
+    (v.spring_held(name, to, held, m.token()) * 2.0).round() * 0.5
 }
 
 /// Marks the box just drawn as holding `tag`. With less motion it stays put and fades instead.

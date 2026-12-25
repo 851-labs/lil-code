@@ -62,28 +62,3 @@ pub fn place_text<Msg>(
         if heading > 0 { v.describe_heading(heading) }
     }
 }
-
-/// Text in the frame of an `NSTextField`, whose words start `CELL` in from its sides.
-pub fn place_label<Msg>(
-    mut v: ui.View<Msg>, key: str, text: str, frame: ui.Rect, font: ui.Font, color: ui.Color, heading: u8 = 0,
-) {
-    let r = ui.Rect.new(frame.x + CELL, frame.y, frame.w - CELL * 2.0, frame.h)
-    place_text(mut v, key, text, r, font, color, heading)
-}
-
-/// A separator one point tall at `y`. AppKit draws the line of an `NSBox` half a point higher.
-pub fn rule<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, p: Palette) {
-    place_styled(mut v, key, ui.Rect.new(x, y - 0.5, w, 1.0), ui.Style { bg: .Some(p.separator) }) { mut _v => }
-    v.decorative()
-}
-
-/// The look of the rounded panel around a group, as `NSBox` draws it.
-fn group_box(p: Palette) -> ui.Style { ui.Style { radius: RADIUS_GROUP, squircle: true, bg: .Some(p.ink(0.031)) } }
-
-/// A rounded panel around a group.
-@inline
-pub fn panel<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, p: Palette, body: |mut ui.View<Msg>| -> ()) {
-    let g = open_place(mut v, key, r, v.style(group_box(p)))
-    body(mut v)
-    close_place(mut v, move g)
-}

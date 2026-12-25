@@ -14,8 +14,8 @@ fn gallery(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let want = s.panes.widths(w, s.page.story.has_contents())
     let m = kit.Motion {}
     let slides = s.slides && !p.reduce_motion
-    let left = kit.pane_width(mut v, "side", pane(want.left, s.panes.sidebar_width, slides), m).round()
-    let right = kit.pane_width(mut v, "info", pane(want.right, s.panes.inspector_width, slides), m).round()
+    let left = kit.pane_width(mut v, "side", want.left, if slides { .None } else { .Some(want.left) }, m).round()
+    let right = kit.pane_width(mut v, "info", want.right, if slides { .None } else { .Some(want.right) }, m).round()
     let a = Spots { w, h, left, right }
     let middle = std.f32.max(w - left - right, 1.0)
     keys(s, mut v)
@@ -66,14 +66,6 @@ fn gallery(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     }
     tooltips(s, a, mut v)
     kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
-}
-
-/// `width` is what the pane gets now, 0 when it is hidden, and `usual` what it has when there is room.
-priv fn pane(width: f32, usual: f32, slides: bool) -> kit.PaneWidth {
-    kit.PaneWidth {
-        open: width > 0.0, size: if width > 0.0 { width } else { usual }
-        held: if slides { .None } else { .Some(width) }
-    }
 }
 
 /// The hairline of a pane, with room around it to take hold of. The arrow keys move it too.

@@ -8,8 +8,8 @@ pub enum Mark {
     Codex, ClaudeCode, OpenCode, Acp, Cursor, Grok, Antigravity, Gemini, GitHubCopilot, Kiro
     Fx, Muse, Pi, PiAgent, OpenAI, ClaudeAI, Anthropic, Ollama, OpenRouter, OpenRouterWeb
 }
-/// What a mark is called: by people, by the asset catalog, and by the services that report it.
-pub struct Names { pub title: str, pub resource: str, pub aliases: Vec<str> }
+/// What a mark is called: by people and by the asset catalog.
+pub struct Names { pub title: str, pub resource: str }
 
 pub fn Mark.all() -> Vec<Mark> {
     [
@@ -17,33 +17,30 @@ pub fn Mark.all() -> Vec<Mark> {
         .Fx, .Muse, .Pi, .PiAgent, .OpenAI, .ClaudeAI, .Anthropic, .Ollama, .OpenRouter, .OpenRouterWeb
     ]
 }
-priv fn named(title: str, resource: str, move aliases: Vec<str>) -> Names {
-    Names { title: title.clone(), resource: resource.clone(), aliases: move aliases }
-}
 /// Keep the app's Codex and Claude Code marks. T3's provider picker also
 /// uses the OpenAI knot and the Claude star, available separately here.
 pub fn Mark.names(s: Mark) -> Names {
     match s {
-        .Codex => named("Codex", "HarnessCodex", ["codex-acp"])
-        .ClaudeCode => named("Claude Code", "HarnessClaudeCode", ["Claude", "claude-acp"])
-        .OpenCode => named("OpenCode", "HarnessOpenCode", ["opencode-v2"])
-        .Acp => named("ACP Registry", "HarnessACP", ["ACP"])
-        .Cursor => named("Cursor / Grok Build", "HarnessCursor", ["Cursor", "Grok Build"])
-        .Grok => named("Grok", "HarnessGrok", [])
-        .Antigravity => named("Antigravity", "HarnessAntigravity", ["antigravity-acp"])
-        .Gemini => named("Gemini CLI", "HarnessGemini", ["Gemini"])
-        .GitHubCopilot => named("GitHub Copilot", "HarnessGitHubCopilot", ["Copilot"])
-        .Kiro => named("Kiro", "HarnessKiro", [])
-        .Fx => named("fx", "HarnessFX", [])
-        .Muse => named("Muse Code", "HarnessMuse", ["Muse"])
-        .Pi => named("Pi", "HarnessPi", ["pi-acp"])
-        .PiAgent => named("Pi Agent", "HarnessPiAgent", [])
-        .OpenAI => named("OpenAI", "HarnessOpenAI", [])
-        .ClaudeAI => named("Claude AI", "HarnessClaudeAI", ["claudeAgent"])
-        .Anthropic => named("Anthropic", "HarnessAnthropic", [])
-        .Ollama => named("Ollama", "HarnessOllama", [])
-        .OpenRouter => named("OpenRouter", "HarnessOpenRouter", [])
-        .OpenRouterWeb => named("OpenRouter (web)", "HarnessOpenRouterWeb", ["openRouterWeb"])
+        .Codex => Names { title: "Codex", resource: "HarnessCodex" }
+        .ClaudeCode => Names { title: "Claude Code", resource: "HarnessClaudeCode" }
+        .OpenCode => Names { title: "OpenCode", resource: "HarnessOpenCode" }
+        .Acp => Names { title: "ACP Registry", resource: "HarnessACP" }
+        .Cursor => Names { title: "Cursor / Grok Build", resource: "HarnessCursor" }
+        .Grok => Names { title: "Grok", resource: "HarnessGrok" }
+        .Antigravity => Names { title: "Antigravity", resource: "HarnessAntigravity" }
+        .Gemini => Names { title: "Gemini CLI", resource: "HarnessGemini" }
+        .GitHubCopilot => Names { title: "GitHub Copilot", resource: "HarnessGitHubCopilot" }
+        .Kiro => Names { title: "Kiro", resource: "HarnessKiro" }
+        .Fx => Names { title: "fx", resource: "HarnessFX" }
+        .Muse => Names { title: "Muse Code", resource: "HarnessMuse" }
+        .Pi => Names { title: "Pi", resource: "HarnessPi" }
+        .PiAgent => Names { title: "Pi Agent", resource: "HarnessPiAgent" }
+        .OpenAI => Names { title: "OpenAI", resource: "HarnessOpenAI" }
+        .ClaudeAI => Names { title: "Claude AI", resource: "HarnessClaudeAI" }
+        .Anthropic => Names { title: "Anthropic", resource: "HarnessAnthropic" }
+        .Ollama => Names { title: "Ollama", resource: "HarnessOllama" }
+        .OpenRouter => Names { title: "OpenRouter", resource: "HarnessOpenRouter" }
+        .OpenRouterWeb => Names { title: "OpenRouter (web)", resource: "HarnessOpenRouterWeb" }
     }
 }
 pub fn Mark.title(s: Mark) -> str { s.names().title }
@@ -52,18 +49,6 @@ pub fn Mark.resource(s: Mark) -> str { s.names().resource }
 
 /// The mark for a button, a menu or a picker of the kit.
 pub fn Mark.symbol(s: Mark) -> kit.Symbol { .Custom { name: s.resource(), width: s.size(kit.BODY).w } }
-
-/// The mark of a provider, whatever case, spaces and dashes its name comes with.
-pub fn Mark.for_provider(name: str) -> Option<Mark> {
-    let wanted = provider_key(name)
-    for s in Mark.all() {
-        let names = s.names()
-        if provider_key(names.title) == wanted { return .Some(s) }
-        for alias in names.aliases { if provider_key(alias) == wanted { return .Some(s) } }
-    }
-    .None
-}
-priv fn provider_key(name: str) -> str { std.text.lower(name).replace(" ", "").replace("-", "").replace("_", "") }
 
 /// How large a mark is at a size and weight, with the margins it was drawn with. Its height is that of a capital
 /// letter's surroundings: what a square box of the same width doesn't cut off.
@@ -96,19 +81,6 @@ pub fn draw<Msg>(mut v: ui.View<Msg>, key: str, name: str, s: Mark, m: Look, col
     v.describe_name(name)
 }
 
-test "Mark resolves provider names" {
-    assert Mark.for_provider("Claude") == .Some(Mark.ClaudeCode)
-    assert Mark.for_provider("claudeAgent") == .Some(Mark.ClaudeAI)
-    assert Mark.for_provider("acpRegistry") == .Some(Mark.Acp)
-    assert Mark.for_provider("grok-build") == .Some(Mark.Cursor)
-    assert Mark.for_provider("openRouterWeb") == .Some(Mark.OpenRouterWeb)
-    assert Mark.for_provider("Other") == .None
-    for s in Mark.all() {
-        let names = s.names()
-        assert Mark.for_provider(std.text.upper(names.title)) == .Some(s)
-        for alias in names.aliases { assert Mark.for_provider(std.text.upper(alias)) == .Some(s) }
-    }
-}
 test "Every mark has a width, and heavier ones are wider" {
     for s in Mark.all() {
         let light = s.size(48.0, ui.SYMBOL_ULTRALIGHT)
