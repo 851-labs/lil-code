@@ -1,0 +1,154 @@
+/// The Morph page, driven with the events a person makes.
+namespace pixelbook.morph
+
+struct Desk { scene: ui.Scene<Msg>, s: State = State {}, shell: ui.FakeShell = ui.FakeShell {} }
+
+/// The page is where the gallery has it.
+fn show(s: State, mut v: ui.View<Msg>) {
+    v.stack("window", ui.Box { h: .Fill }) { mut v => v.scope("morph", |move m: Msg| -> Msg { move m }) { mut v => draw(s, kit.palette(true), mut v) } }
+}
+fn take(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> { on(mut s, move m, mut c); move c }
+
+fn Desk.make() -> Desk {
+    let d = Desk { scene: ui.Scene.new<Msg>(1200.0, 780.0) }
+    d.wait(1)
+    d.say(.Start)
+    move d
+}
+fn Desk.step(mut d: Desk) { let _ = d.scene.step_with(d.s, mut d.shell, ui.OutlineText {}, show) }
+fn Desk.send(mut d: Desk, e: ui.Input) { d.scene.input_with(mut d.s, e, show, take); d.step() }
+fn Desk.say(mut d: Desk, move m: Msg) { ui.dispatch_with(mut d.scene, mut d.s, move m, show, take); d.step() }
+fn Desk.wait(mut d: Desk, frames: u64) { for _ in 0..frames { let now = d.scene.now_ns + 16_000_000; d.send(.Tick { now_ns: now }) } }
+fn Desk.kind(mut d: Desk, text: str) { d.send(.Commit { text: text.clone() }) }
+fn Desk.enter(mut d: Desk) { d.send(.Key { key: .Enter }) }
+
+test "the composer has the keyboard when the page opens and after New Thread" {
+    let d = Desk.make()
+    d.kind("one")
+    assert d.s.composer.editor.text == "one"
+    d.say(.New)
+    d.wait(30)
+    d.kind(" two")
+    assert d.s.composer.editor.text == "one two"
+}
+
+fn Desk.front(d: Desk) -> u64 { d.s.front() ?? 999 }
+/// How many frames pass until nothing asks for another, up to `most`.
+fn Desk.rest(mut d: Desk, most: u64) -> u64 {
+    for n in 0..most { if !d.scene.wants_frame() && d.scene.next_deadline_ns() is .None { return n }; d.wait(1) }
+    most
+}
+
+test "the first message starts a thread, and the agent answers it" {
+    let d = Desk.make()
+    d.say(.New)
+    assert d.s.is_fresh()
+    d.kind("  Sort the list\nby date ")
+    d.enter()
+    assert !d.s.is_fresh()
+    assert d.s.composer.editor.text == ""
+    let i = d.front()
+    assert d.s.threads[i].title == "Sort the list"
+    assert d.s.threads[i].status == .Working
+    assert d.s.threads[i].view.rows[0].source == "Sort the list\nby date"
+    d.wait(800)
+    assert d.s.threads[i].run == 0
+    assert d.s.threads[i].status == .Idle
+    let n = d.s.threads[i].view.rows.len()
+    assert d.s.threads[i].view.rows[n - 1].shape is .Actions
+    assert d.s.threads[i].view.rows[n - 2].source == answer(1)
+    assert d.s.threads[i].files.len() == 1
+}
+
+test "stop calls the first message back, and the new conversation with it" {
+    let d = Desk.make()
+    let before = d.s.threads.len()
+    d.say(.New)
+    d.kind("Never mind")
+    d.enter()
+    d.wait(12)
+    d.send(.Key { key: .Escape })
+    assert d.s.is_fresh()
+    assert d.s.composer.editor.text == "Never mind"
+    d.wait(120)
+    assert d.s.open is .None
+    assert d.s.threads.len() == before
+    assert d.s.composer.editor.text == "Never mind"
+}
+
+test "a message on its way back can be sent again, as it was or changed" {
+    let d = Desk.make()
+    let i = d.front()
+    let rows = d.s.threads[i].view.rows.len()
+    d.kind("Again")
+    d.enter()
+    d.wait(8)
+    d.send(.Key { key: .Escape })
+    d.wait(4)
+    d.enter()
+    assert !d.s.threads[i].view.returning()
+    d.wait(4)
+    d.send(.Key { key: .Escape })
+    d.wait(4)
+    d.kind(" and again")
+    d.enter()
+    d.wait(40)
+    assert d.s.threads[i].view.rows.len() == rows + 2
+    assert d.s.threads[i].view.rows[rows].source == "Again and again"
+}
+
+test "sending during an answer ends it and starts another" {
+    let d = Desk.make()
+    let i = d.front()
+    d.kind("One")
+    d.enter()
+    d.wait(160)
+    let first = d.s.threads[i].run
+    assert d.s.threads[i].sent > 0
+    d.kind("Two")
+    d.enter()
+    assert d.s.threads[i].run != first
+    d.wait(800)
+    let actions: u64 = 0
+    for r in d.s.threads[i].view.rows { if r.shape is .Actions { actions += 1 } }
+    assert actions == 3
+    assert d.s.threads[i].run == 0
+}
+
+test "an answer goes on behind another conversation and leaves a mark" {
+    let d = Desk.make()
+    let i = d.front()
+    d.kind("Go on")
+    d.enter()
+    d.wait(20)
+    d.say(.Open(4))
+    d.wait(800)
+    assert d.s.threads[i].status == .Unread
+    d.say(.Open(1))
+    assert d.s.threads[i].status == .Idle
+}
+
+test "the page rests after a message when the keyboard is elsewhere" {
+    let d = Desk.make()
+    d.kind("Rest")
+    d.enter()
+    d.wait(900)
+    d.say(.Compose(.Edit(ui.AreaMsg { act: .Blur }), kit.transcript.Launch { x: 0.0, y: 0.0, w: 100.0 }))
+    assert d.rest(120) < 120
+}
+
+test "a patch breaks after a word, never after its sign or indentation" {
+    let line = "+            .animation(.smooth(duration: 0.3))"
+    let parts = breaks(line, 44, 40)
+    assert parts.len() == 2
+    assert line[parts[1].0..parts[1].1] == "0.3))"
+    assert breaks("short", 40, 40).len() == 1
+    assert breaks("", 40, 40).len() == 1
+    assert breaks("abcdef", 3, 2).len() == 3
+}
+
+test "a wide inspector leaves room for the conversation" {
+    let (side, info) = fit(1000.0, kit.PaneWidth { size: 254.0, usual: 254.0 }, kit.PaneWidth { size: 500.0, min: 280.0, max: 560.0, usual: 360.0 })
+    assert side.size == 254.0
+    assert info.size == 306.0
+}

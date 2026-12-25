@@ -1,0 +1,119 @@
+/// The conversations the Morph page opens with. They follow the Swift client's sample workspace, so the
+/// two can be compared side by side.
+namespace pixelbook.morph
+
+@derive(Copy, Eq, Show) pub enum Status { Idle, Working, Approval, Failed, Unread }
+
+pub struct Change { path: str, patch: str, before: bool = false }
+
+/// Counts the lines a patch adds and removes.
+pub fn Change.counts(c: Change) -> (u64, u64) {
+    let more: u64 = 0
+    let less: u64 = 0
+    for line in c.patch.split("\n") { if line.starts_with("+") { more += 1 } else if line.starts_with("-") { less += 1 } }
+    (more, less)
+}
+
+pub struct Thread {
+    id: u32
+    title: str
+    project: u64
+    age: str
+    pinned: bool = false
+    archived: bool = false
+    /// Runs on the Mac mini with Claude Code instead of here with Codex.
+    remote: bool = false
+    status: Status = .Idle
+    view: kit.transcript.State = kit.transcript.State {}
+    files: Vec<Change> = []
+    file: u64 = 0
+    /// The turn that is running, and how far it is. 0 is none.
+    run: u64 = 0
+    sent: u64 = 0
+}
+
+const PROJECTS: [str; 5] = ["lil-code", "lil-mux", "atlas", "inkwell", "website"]
+
+priv fn talk(prompt: str, answer: str) -> kit.transcript.State {
+    let s = blank()
+    s.push(kit.transcript.Row.prompt(prompt))
+    s.push(kit.transcript.Row.reply(answer))
+    s.push(kit.transcript.Row.actions(answer))
+    s.ready()
+    move s
+}
+/// An empty conversation with room for the toolbar and the composer at rest.
+pub fn blank() -> kit.transcript.State { kit.transcript.State { top: kit.TOOLBAR_HEIGHT, bottom: kit.composer.REST + UNDER + CLEAR } }
+
+priv fn step(title: str, file: str, detail: str) -> kit.transcript.Step { kit.transcript.Step { title: title.clone(), symbol: "book", file: file.clone(), detail: detail.clone() } }
+
+priv fn pinned() -> kit.transcript.State {
+    let s = blank()
+    s.push(kit.transcript.Row.prompt("Can we put pinned threads first and keep the rest in their original order?"))
+    s.push(kit.transcript.Row.work(kit.transcript.Step {
+        title: "Worked for 12s"
+        steps: [
+            kit.transcript.Step { note: "I’ll check how the sidebar orders threads and where it reads each thread’s pinned state." }
+            step("Read SidebarView.swift", "SidebarView.swift", "The sidebar displays threads in the order provided.")
+            step("Read ThreadList.swift", "ThreadList.swift", "Each thread carries a pinned flag.")
+        ]
+    }))
+    s.push(kit.transcript.Row.reply(PINNED))
+    s.push(kit.transcript.Row.actions(PINNED))
+    s.ready()
+    move s
+}
+
+pub fn threads() -> Vec<Thread> {
+    let existing = Change { path: "README.md", patch: "@@ -4,2 +4,3 @@\n ## Getting started\n+Requires macOS 15 or later.\n Open a project to begin.", before: true }
+    let ordered = Change { path: "Sources/ThreadList.swift", patch: "@@ -18,4 +18,8 @@\n struct ThreadList {\n     let threads: [Thread]\n-    var ordered: [Thread] { threads }\n+    var ordered: [Thread] {\n+        let pinned = threads.filter(\\.pinned)\n+        let other = threads.filter { !$0.pinned }\n+        return pinned + other\n+    }\n }" }
+    let shortcuts = blank()
+    shortcuts.push(kit.transcript.Row.prompt("Add a regression test for the new thread shortcut."))
+    shortcuts.push(kit.transcript.Row.reply("The existing tests cover switching between threads. I’ll add a case that presses ⌘N and checks that the previous draft survives."))
+    shortcuts.ready()
+    let restore = blank()
+    restore.push(kit.transcript.Row.prompt("Check the saved window bounds before restoring."))
+    restore.ready()
+    [
+        Thread { id: 1, title: "Keep pinned threads first", project: 0, age: "8m", pinned: true, view: pinned(), files: [move ordered, move existing] }
+        Thread { id: 2, title: "Restore split panes", project: 1, age: "1h", pinned: true, view: talk("Which state do we need to save for split panes?", "Save the split direction, the ratio and the IDs of both children. Restore the focused pane after the tree has been rebuilt.") }
+        Thread { id: 3, title: "Cover sidebar shortcuts", project: 0, age: "4m", status: .Approval, view: move shortcuts }
+        Thread { id: 4, title: "Simplify the composer", project: 0, age: "26m", view: talk("Simplify the composer", "Keep the text view mounted while switching between compact and expanded layouts.") }
+        Thread { id: 5, title: "Review keyboard focus", project: 0, age: "2h", view: talk("Review keyboard focus", "After selecting a conversation, return focus to its editor and restore the saved selection.") }
+        Thread { id: 6, title: "Measure launch time", project: 1, age: "3h", status: .Unread, view: talk("Measure launch time", "Measure from process start to the first painted frame, then record when the terminal accepts input.") }
+        Thread { id: 7, title: "Terminal color presets", project: 1, age: "5h", remote: true, view: talk("Terminal color presets", "Use the system palette by default. Keep custom colors local to each preset.") }
+        Thread { id: 8, title: "Window restoration", project: 1, age: "1d", status: .Failed, view: move restore }
+        Thread { id: 9, title: "Improve map labels", project: 2, age: "1d", view: talk("Improve map labels", "Hide labels that overlap a higher priority landmark.") }
+        Thread { id: 10, title: "Offline tile cache", project: 2, age: "2d", remote: true, view: talk("Offline tile cache", "Evict the least recently used tiles first and keep the current region in memory.") }
+        Thread { id: 11, title: "Markdown export", project: 3, age: "2d", view: talk("Markdown export", "Preserve the authored heading levels during export.") }
+        Thread { id: 12, title: "Release notes", project: 4, age: "3d", view: talk("Release notes", "Lead with the new shortcuts and include a short example for each.") }
+        Thread { id: 13, title: "Update the changelog", project: 4, age: "4d", view: talk("Update the changelog", "Group fixes by release date.") }
+        Thread { id: 14, title: "Window shortcuts", project: 0, age: "6d", archived: true, view: talk("Window shortcuts", "Added shortcuts to the Window menu.") }
+        Thread { id: 15, title: "Split pane focus", project: 1, age: "8d", archived: true, view: talk("Split pane focus", "Restore focus to the most recently used pane.") }
+    ]
+}
+
+/// What the agent does in a turn, before it answers.
+pub fn work() -> kit.transcript.Step {
+    kit.transcript.Step {
+        title: "Read 2 files, ran 1 command", symbol: "book"
+        steps: [
+            step("Read Sidebar.swift", "Sources/Sidebar.swift", "struct Sidebar: View {\n    let threads: [Thread]\n    @Binding var selection: Thread.ID?\n}")
+            step("Read Panes.swift", "Sources/Panes.swift", "Both panes keep their width while they are closed.")
+            kit.transcript.Step { title: "Ran swift test", symbol: "terminal", detail: "Test run with 41 tests passed after 0.86 seconds." }
+        ]
+    }
+}
+/// The file a turn changes.
+pub fn edit() -> Change {
+    Change { path: "Sources/Sidebar.swift", patch: "@@ -31,5 +31,7 @@\n     var body: some View {\n         List(threads) { ThreadRow($0) }\n-            .animation(.default, value: width)\n+            .frame(width: width)\n+            .animation(.smooth(duration: 0.3), value: width)\n+            .animation(.smooth(duration: 0.3), value: threads)\n     }\n }" }
+}
+
+pub fn answer(turn: u64) -> str { ANSWERS[(turn + 2) % 3] }
+
+const PINNED: str = "Split the list into two groups and join them with the **pinned threads first**. Swift preserves the order within each group.\n\n```ThreadList.swift\nfunc orderedThreads(_ threads: [Thread]) -> [Thread] {\n    let pinned = threads.filter(\\.pinned)\n    let other = threads.filter { !$0.pinned }\n\n    return pinned + other\n}\n```\n\nFor example, pinning the second and fourth threads puts them at the top in that order. Unpin both and the sidebar returns to its original order."
+const ANSWERS: [str; 3] = [
+    "The rows and the pane now share **one spring**. When the sidebar closes, its list keeps its width and slides out whole, so no title is cut off on the way.\n\n```swift\nlet motion = Animation.smooth(duration: 0.3)\n\nList(threads) { ThreadRow($0) }\n    .frame(width: width)\n    .animation(motion, value: width)\n    .animation(motion, value: threads)\n```\n\nA second click during the slide turns it around where it is. It keeps its speed, so nothing jumps.\n\n- The transcript’s column stays centered\n- The composer moves with it\n- With **Reduce Motion**, the pane appears in place"
+    "Yes. The order lives in `ThreadList`, so the sidebar and the command palette read the same list. I added a test that pins two threads, unpins them and compares the order with the start.\n\nAll 41 tests pass."
+    "It holds up. I tried it with 2,000 threads and the list still measures only the rows in view. Opening a folder takes **0.4 ms**, and scrolling allocates nothing after the first page."
+]
