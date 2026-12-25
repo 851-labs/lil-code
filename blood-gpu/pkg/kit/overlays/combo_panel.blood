@@ -193,8 +193,12 @@ fn combo_contents<Msg: std.Clone>(mut v: ui.View<Msg>, s: ComboState, menu: Comb
             v.describe_help(menu.name_of(s.page), menu.help_of(s.page))
         }
     } else {
-        let hold = v.style(ui.Style { pad: ui.Insets { left: SPACE_M, top: std.num.max<f32>((h - MENU_HEADER) / 2.0 - 10.0, 0.0), right: SPACE_M, bottom: 0.0 } })
-        v.col("none", ui.Box { h: .Fill, style: hold }) { mut v => v.text_box("text", "No results", .Fill, .Fixed(18.0), v.style(ui.Style { font: Text.Body.centered(), color: .Some(p.on_glass().secondary) })) }
+        // One point over the middle, as in the Mac app.
+        let hold = ui.Box { h: .Fill, justify: .Center, pad: ui.Insets { left: SPACE_M, right: SPACE_M, bottom: 2.0 } }
+        v.col("none", hold) { mut v =>
+            let look = v.style(ui.Style { font: Text.Body.centered(), color: .Some(p.on_glass().secondary) })
+            v.text_box("text", "No results", .Fill, .Fixed(18.0), look)
+        }
     }
     v.end(move under)
     let head = v.open_stack("head", ui.Box { style: v.style(ui.Style { swap_children: true }), w: .Fixed(w), h: .Fixed(MENU_HEADER) })
@@ -207,7 +211,7 @@ fn combo_head<Msg: std.Clone>(mut v: ui.View<Msg>, query: str, o: ComboPanel, w:
     let spec = menu_field(mut v, query, w, o.glass, p)
     v.field("field", o.prompt, query, spec) { move text => send(.Query { text: move text, list }) }
     menu_keys(mut v, o.prompt, send(.Move { by: -1, list }), send(.Move { by: 1, list }), send(.Choose), send(.Leave))
-    if query != "" { menu_clear(mut v, w, p, send(.Query { text: "", list })) }
+    if query != "" { menu_clear(mut v, p, send(.Query { text: "", list })) }
 }
 
 fn combo_rows<Msg: std.Clone>(mut v: ui.View<Msg>, options: Vec<ComboOption>, found: [u64], lit: u64, selected: str, w: f32, h: f32, p: Palette, send: |move ComboMsg| -> Msg) {

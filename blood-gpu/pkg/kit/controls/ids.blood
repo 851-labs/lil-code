@@ -11,4 +11,4 @@ pub fn field_id(at: ui.Id) -> ui.Id { at.child("field") }
 /// The segment numbered `i` of `segmented`.
 pub fn segment_id(at: ui.Id, i: u64) -> ui.Id { touch_id(at.child("segment-$i").child("face")) }
 /// The action numbered `i` of `toolbar_group` and `toolbar_history`.
-pub fn action_id(at: ui.Id, i: u64) -> ui.Id { touch_id(at.child("on").child("action-$i").child("face")) }
+pub fn action_id(at: ui.Id, i: u64) -> ui.Id { touch_id(at.child("on").child("actions").child("action-$i")) }

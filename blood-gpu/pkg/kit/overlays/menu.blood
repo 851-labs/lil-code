@@ -23,14 +23,15 @@ fn menu_field<Msg>(mut v: ui.View<Msg>, query: str, w: f32, glass: u32, p: Palet
 }
 
 /// The button at the end of a search that empties it. It leaves the caret in the field.
-fn menu_clear<Msg>(mut v: ui.View<Msg>, w: f32, p: Palette, move msg: Msg) {
-    let hold = v.open_col("clear", ui.Box { h: .Fill, pad: ui.Insets { left: w - MENU_INSET - 23.0, top: MENU_INSET + 5.5, right: 0.0, bottom: 0.0 } })
-    let g = v.open_stack("button", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0) })
-    v.system_symbol("image", "xmark.circle.fill", 18.0, 13.0, 0u8, .Color { color: p.secondary })
-    touch(mut v, "Clear", Use {}, move msg)
-    v.skip_tab()
-    v.end(move g)
-    v.end(move hold)
+fn menu_clear<Msg>(mut v: ui.View<Msg>, p: Palette, move msg: Msg) {
+    let end = ui.Insets { top: MENU_INSET + 5.5, right: MENU_INSET + 5.0 }
+    v.row("clear", ui.Box { h: .Fill, justify: .End, pad: end }) { mut v =>
+        v.stack("button", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0) }) { mut v =>
+            v.system_symbol("image", "xmark.circle.fill", 18.0, 13.0, 0u8, .Color { color: p.secondary })
+            touch(mut v, "Clear", Use {}, move msg)
+            v.skip_tab()
+        }
+    }
 }
 
 /// The field's name for VoiceOver, and the keys for the list below it: the arrow keys or Control-P and

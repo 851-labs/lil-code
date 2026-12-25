@@ -28,40 +28,47 @@ fn shine_rect(i: u64, n: u64, w: f32) -> ui.Rect {
 
 /// `send` gets the index of the action that was pressed. Tab stops once and the arrow keys go from one
 /// to the next.
-pub fn toolbar_group<Msg>(mut v: ui.View<Msg>, key: str, label: str, actions: [ToolbarAction], g: ToolbarGroup, p: Palette, send: |u64| -> Msg) {
+pub fn toolbar_group<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, actions: [ToolbarAction], g: ToolbarGroup, p: Palette, send: |u64| -> Msg
+) {
     let n = actions.len()
     if n == 0 { return }
     let id = v.scope_id().child(key)
     let each = g.w / n.to_f32()
-    let xs: Vec<f32> = []
-    let ids: Vec<ui.Id> = []
-    let live: Vec<bool> = []
-    for i in 0..n {
-        xs.push(i.to_f32() * each)
-        ids.push(action_id(id, i))
-        live.push(g.use.enabled && actions[i].enabled)
-    }
+    // Where each action starts, for the arrow keys and the light, which are measured in the whole capsule.
+    let xs: Vec<f32> = [i.to_f32() * each for i in 0..n]
+    let ids: Vec<ui.Id> = [action_id(id, i) for i in 0..n]
+    let live: Vec<bool> = [g.use.enabled && a.enabled for a in actions]
     let feels = track(mut v, ids, live, false, g.use, p)
     let stop = track_stop(mut v, ids, live, .None)
-    let (busy, held) = (false, false)
-    for f in feels { busy = busy || f.hover || f.press; held = held || f.press }
+    let held = feels.any({ f => f.press })
+    let busy = held || feels.any({ f => f.hover })
     v.stack(key, ui.Box { w: .Fixed(g.w), h: .Fixed(TOOLBAR_CONTROL) }) { mut v =>
         v.describe_name(label)
         glass_capsule(mut v, g.id, g.w, TOOLBAR_CONTROL, held) { mut v =>
             let glow = ui.clamp01(v.spring("glow", flag(held), PRESS))
-            if glow > 0.0 { plate(mut v, ui.Rect.new(0.0, 0.0, g.w, TOOLBAR_CONTROL).inset(-glass_swell(g.w, TOOLBAR_CONTROL) * glow), TOOLBAR_CONTROL, p.glass_glow(glow)) }
+            if glow > 0.0 {
+                let whole = ui.Rect.new(0.0, 0.0, g.w, TOOLBAR_CONTROL)
+                let swell = glass_swell(g.w, TOOLBAR_CONTROL) * glow
+                plate(mut v, whole.inset(-swell), TOOLBAR_CONTROL, p.glass_glow(glow))
+            }
             if g.divider && !busy { plate(mut v, ui.Rect.new(g.w / 2.0 - 0.5, 8.0, 1.0, 20.0), 0.0, p.ink(DIVIDER)) }
-            for i in 0..n {
-                let hold = v.style(ui.Style { pad: ui.Insets { left: xs[i], top: 0.0, right: 0.0, bottom: 0.0 } })
-                v.col("action-${i}", ui.Box { h: .Fill, style: hold }) { mut v =>
-                    v.stack("face", ui.Box { w: .Fixed(each), h: .Fixed(TOOLBAR_CONTROL), style: v.style(ui.Style { corners: .Capsule, focus_for: ids[i] }) }) { mut v =>
-                        let shine = shine_rect(i, n, g.w)
-                        glass_shine(mut v, ui.Rect.new(shine.x - xs[i], shine.y, shine.w, shine.h), false, feels[i], p)
+            v.row("actions", ui.Box { h: .Fill }) { mut v =>
+                for i in 0..n {
+                    let look = v.style(ui.Style { corners: .Capsule, focus_for: ids[i] })
+                    let cell = ui.Box { w: .Fixed(each), h: .Fixed(TOOLBAR_CONTROL), style: look }
+                    v.stack("action-$i", cell) { mut v =>
+                        let light = shine_rect(i, n, g.w)
+                        let shine = ui.Rect { x: light.x - xs[i], ..light }
+                        glass_shine(mut v, shine, false, feels[i], p)
                         touch(mut v, actions[i].name, Use { enabled: live[i], ..g.use }, send(i))
                         track_keys(mut v, id, i, stop, xs, g.w, TOOLBAR_CONTROL, live, false, send)
                         // The symbol sits in the middle of its light, and a chevron one point further out.
-                        let mid = shine.x + shine.w / 2.0 - xs[i] + if !g.divider { 0.0 } else if i == 0 { -1.0 } else { 1.0 }
-                        symbol_at(mut v, "symbol", actions[i].symbol, mid, TOOLBAR_SYMBOL, ui.SYMBOL_MEDIUM | ui.SYMBOL_LARGE, if live[i] { p.ink(1.0) } else { p.ink(0.4) })
+                        let out: f32 = if !g.divider { 0.0 } else if i == 0 { -1.0 } else { 1.0 }
+                        let ink = p.ink(if live[i] { 1.0 } else { 0.4 })
+                        let weight = ui.SYMBOL_MEDIUM | ui.SYMBOL_LARGE
+                        let mid = shine.x + shine.w / 2.0 + out
+                        symbol_at(mut v, "symbol", actions[i].symbol, mid, TOOLBAR_SYMBOL, weight, ink)
                     }
                 }
             }
