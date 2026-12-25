@@ -1,7 +1,7 @@
 /// Starting and following a turn.
 namespace model.window
 
-pub enum TurnIntent {
+enum TurnIntent {
     Send
     RetryPending
     RetryFailed
@@ -107,7 +107,7 @@ fn App.hear(mut app: App, thread: str, run: u64, move event: model.conversation.
 }
 
 /// The client went away. Whatever it was saying stays, marked as interrupted.
-pub fn App.disconnect(mut app: App) -> Vec<Effect> {
+fn App.disconnect(mut app: App) -> Vec<Effect> {
     app.navigation += 1
     app.pending = .None
     app.notice = .None

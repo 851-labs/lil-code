@@ -6,7 +6,7 @@ pub fn sample_review() -> model.conversation.Approval {
     model.conversation.Approval { id: "sidebar-tests", action: "Update Tests/SidebarTests.swift", folder: "~/Projects/miso" }
 }
 
-pub const SNIPPET: str = """
+const SNIPPET: str = """
     func orderedThreads(_ threads: [Thread]) -> [Thread] {
         let pinned = threads.filter(\\.pinned)
         let other = threads.filter { !$0.pinned }

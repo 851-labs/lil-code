@@ -137,13 +137,13 @@ pub struct AgentRecord { pub agent: str, pub available: bool, pub requires_accou
 /// What this app's token may do, as the server sees it.
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
-pub struct ClientRecord {
-    pub client_id: str, pub scopes: Vec<str>
-    pub project_id: Option<live.ProjectId>, pub account_id: Option<live.AccountId>
+struct ClientRecord {
+    client_id: str, scopes: Vec<str>
+    project_id: Option<live.ProjectId>, account_id: Option<live.AccountId>
 }
 
 @derive(Copy, Eq, Show)
-pub enum Status { Running, Waiting, Stopping, Completed, Failed, Cancelled, Interrupted, Unknown }
+enum Status { Running, Waiting, Stopping, Completed, Failed, Cancelled, Interrupted, Unknown }
 
 fn status_of(name: str) -> Status {
     match name {
@@ -157,11 +157,11 @@ fn status_of(name: str) -> Status {
         _ => .Unknown
     }
 }
-pub fn ThreadRecord.state(t: ThreadRecord) -> Status { status_of(t.status) }
-pub fn TurnRecord.state(t: TurnRecord) -> Status { status_of(t.status) }
+fn ThreadRecord.state(t: ThreadRecord) -> Status { status_of(t.status) }
+fn TurnRecord.state(t: TurnRecord) -> Status { status_of(t.status) }
 
 /// What a turn may do in the project, as the server calls it.
-pub fn access_name(a: model.conversation.Access) -> str {
+fn access_name(a: model.conversation.Access) -> str {
     match a {
         .None => "none"
         .ReadOnly => "read"
@@ -172,19 +172,19 @@ pub fn access_name(a: model.conversation.Access) -> str {
 priv fn access_of(name: str) -> Option<model.conversation.Access> {
     model.conversation.Access.all().find({ a => access_name(a) == name })
 }
-pub fn ThreadRecord.granted(t: ThreadRecord) -> Option<model.conversation.Access> { access_of(t.access) }
-pub fn TurnRecord.granted(t: TurnRecord) -> Option<model.conversation.Access> { access_of(t.access) }
+fn ThreadRecord.granted(t: ThreadRecord) -> Option<model.conversation.Access> { access_of(t.access) }
+fn TurnRecord.granted(t: TurnRecord) -> Option<model.conversation.Access> { access_of(t.access) }
 
 /// Where a conversation works.
 @derive(Copy, Eq, Show)
-pub enum Checkout { Project, NewWorktree, Unknown }
+enum Checkout { Project, NewWorktree, Unknown }
 
-pub fn ThreadLocation.project() -> ThreadLocation { ThreadLocation { kind: "local", base: .None } }
+fn ThreadLocation.project() -> ThreadLocation { ThreadLocation { kind: "local", base: .None } }
 /// A worktree of its own, from the commit or branch `base`.
-pub fn ThreadLocation.new_worktree(base: str) -> ThreadLocation {
+fn ThreadLocation.new_worktree(base: str) -> ThreadLocation {
     ThreadLocation { kind: "newWorktree", base: .Some(base.clone()) }
 }
-pub fn ThreadLocation.checkout(l: ThreadLocation) -> Checkout {
+fn ThreadLocation.checkout(l: ThreadLocation) -> Checkout {
     match l.kind {
         "local" => .Project
         "newWorktree" => .NewWorktree
@@ -193,22 +193,22 @@ pub fn ThreadLocation.checkout(l: ThreadLocation) -> Checkout {
 }
 
 /// It came from another program and can only be read. Anything but `null` says so.
-pub fn ThreadRecord.is_imported(t: ThreadRecord) -> bool { t.imported != "null" }
+fn ThreadRecord.is_imported(t: ThreadRecord) -> bool { t.imported != "null" }
 
 /// How an account pays.
 @derive(Copy, Eq, Show)
-pub enum Billing { Subscription, ApiKey, Unknown }
+enum Billing { Subscription, ApiKey, Unknown }
 
 const SUBSCRIPTION: str = "subscription"
 const API_KEY: str = "apiKey"
 
-pub fn AccountRecord.billing(a: AccountRecord) -> Billing {
+fn AccountRecord.billing(a: AccountRecord) -> Billing {
     if a.auth == SUBSCRIPTION { .Subscription } else if a.auth == API_KEY { .ApiKey } else { .Unknown }
 }
 
 /// What the server has of an account's sign-in or key.
 @derive(Copy, Eq, Show)
-pub enum Credential {
+enum Credential {
     /// The sign-in of the provider's program on this Mac.
     LocalLogin
     ApiKey
@@ -218,7 +218,7 @@ pub enum Credential {
     Conflict
     Unknown
 }
-pub fn AccountRecord.credential(a: AccountRecord) -> Credential {
+fn AccountRecord.credential(a: AccountRecord) -> Credential {
     match a.credential_status {
         "localLogin" => .LocalLogin
         "apiKey" => .ApiKey
@@ -229,7 +229,7 @@ pub fn AccountRecord.credential(a: AccountRecord) -> Credential {
 }
 
 /// A turn may be going on. A status this build doesn't know could be one of them.
-pub fn ThreadRecord.is_active(t: ThreadRecord) -> bool { t.state() is .Running | .Waiting | .Stopping | .Unknown }
+fn ThreadRecord.is_active(t: ThreadRecord) -> bool { t.state() is .Running | .Waiting | .Stopping | .Unknown }
 
 /// The same conversation with the same owner, account and agent.
 fn ThreadRecord.is_same(a: ThreadRecord, b: ThreadRecord) -> bool {

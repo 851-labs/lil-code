@@ -3,15 +3,15 @@ namespace live.service
 
 /// Explicit provider choices. The server refuses to reuse an instance started with others.
 @derive(Eq, Default)
-pub struct Launch {
-    pub claude: str = ""
-    pub codex: str = ""
-    pub opencode: str = ""
-    pub gh: str = ""
-    pub provider_network: bool = false
+struct Launch {
+    claude: str = ""
+    codex: str = ""
+    opencode: str = ""
+    gh: str = ""
+    provider_network: bool = false
 }
 
-pub fn Launch.arguments(l: Launch) -> Vec<str> fails { Failure } {
+fn Launch.arguments(l: Launch) -> Vec<str> fails { Failure } {
     let flags: Vec<str> = []
     let tools = [
         ("--claude", l.claude.clone()), ("--codex", l.codex.clone())
@@ -29,10 +29,10 @@ pub fn Launch.arguments(l: Launch) -> Vec<str> fails { Failure } {
 
 /// One running server.
 @derive(Eq, Show)
-pub struct Endpoint { pub url: str, pub device_id: str, pub instance_id: str, pub started: bool = false }
+struct Endpoint { url: str, device_id: str, instance_id: str, started: bool = false }
 
 @derive(Eq, Show)
-pub enum State { Vacant, Stale, Starting, Occupied, Ready { endpoint: Endpoint } }
+enum State { Vacant, Stale, Starting, Occupied, Ready { endpoint: Endpoint } }
 
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
@@ -62,7 +62,7 @@ fn Report.endpoint(r: Report) -> Endpoint fails { Failure } {
 }
 
 /// One private server profile. Its credentials live in `Secrets`.
-pub struct Profile { pub path: str }
+struct Profile { path: str }
 
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
@@ -73,7 +73,7 @@ struct Credentials { control_key: str, @std.Json(omit_empty) passphrase: Option<
 @std.Json(rename_all: "camelCase")
 struct Registration { device_id: str, launched_instance: Option<str> }
 
-pub fn Profile.new(path: str) -> Profile fails { Failure } {
+fn Profile.new(path: str) -> Profile fails { Failure } {
     if !path.starts_with("/") || path.len() < 2 || std.path.normalize(path) != path {
         fail .Invalid("Use a full path for the server profile.")
     }
@@ -110,7 +110,7 @@ priv fn Profile.control_line(p: Profile) -> str needs { Secrets, std.sys.Fs, std
 }
 
 /// Looks without starting or changing anything.
-pub fn Profile.discover(p: Profile) -> State needs { Helper, Secrets } fails { Failure } {
+fn Profile.discover(p: Profile) -> State needs { Helper, Secrets } fails { Failure } {
     let report = Report.read(Helper.invoke(["discover", "--profile", p.path.clone()], "")?)?
     match report.state {
         "vacant" => .Vacant
@@ -128,12 +128,12 @@ pub fn Profile.discover(p: Profile) -> State needs { Helper, Secrets } fails { F
 
 /// Whether exactly this instance still runs. Anyone on this computer can take over a port once
 /// its server is gone.
-pub fn Profile.running(p: Profile, e: Endpoint) -> bool needs { Helper, Secrets } fails { Failure } {
+fn Profile.running(p: Profile, e: Endpoint) -> bool needs { Helper, Secrets } fails { Failure } {
     p.discover()? is .Ready(now) && now.instance_id == e.instance_id && now.url == e.url
 }
 
 /// Reuses the running instance or starts one.
-pub fn Profile.ensure(
+fn Profile.ensure(
     p: Profile
     launch: Launch
 ) -> Endpoint needs { Helper, Secrets, std.sys.Fs, std.sys.Random } fails { Failure } {
@@ -151,7 +151,7 @@ pub fn Profile.ensure(
 }
 
 /// Joins the running server, whatever it was started with, or starts one with `launch`.
-pub fn Profile.attach(
+fn Profile.attach(
     p: Profile
     launch: Launch
 ) -> Endpoint needs { Helper, Secrets, std.sys.Fs, std.sys.Random } fails { Failure } {
@@ -175,14 +175,14 @@ fn Profile.owns(p: Profile, e: Endpoint) -> bool needs { Secrets } fails { Failu
     p.registration()? is .Some(known) && known.launched_instance == .Some(e.instance_id.clone())
 }
 /// Stops only the exact idle instance this app started.
-pub fn Profile.stop(p: Profile, e: Endpoint) needs { Helper, Secrets, std.sys.Fs, std.sys.Random } fails { Failure } {
+fn Profile.stop(p: Profile, e: Endpoint) needs { Helper, Secrets, std.sys.Fs, std.sys.Random } fails { Failure } {
     if !p.owns(e)? { fail problem(.Denied) }
     let args: Vec<str> = ["stop", "--profile", p.path.clone(), "--instance", e.instance_id.clone()]
     if Report.read(Helper.invoke(args, p.control_line()?)?)?.state != "stopped" { fail .Unconfirmed }
 }
 
 /// Calls one method as the server's owner. Returns the reply's JSON.
-pub fn Profile.call(
+fn Profile.call(
     p: Profile
     e: Endpoint
     method: str

@@ -125,7 +125,7 @@ pub fn ConnectedState.show_archived_conversation(mut s: ConnectedState) {
     pub project_id: str = ""
     pub project_binding: str = ""
 }
-pub fn ConnectedState.editor_scope(s: ConnectedState) -> EditorScope {
+fn ConnectedState.editor_scope(s: ConnectedState) -> EditorScope {
     EditorScope {
         authorization_id: s.authorization_id.clone()
         account_id: s.account_id.clone()

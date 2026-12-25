@@ -107,7 +107,7 @@ pub fn AccountSetup.can_cancel_sign_in(s: AccountSetup) -> bool { s.sign_in == S
 pub fn AccountSetup.can_choose_provider(s: AccountSetup) -> bool {
     s.checking_tool || (s.progress.is_empty() && !s.needs_sign_in())
 }
-pub fn AccountSetup.model_ready(s: AccountSetup) -> bool {
+fn AccountSetup.model_ready(s: AccountSetup) -> bool {
     s.provider != LocalProvider.OpenCode || is_opencode_model(s.model)
 }
 pub fn AccountSetup.can_connect(s: AccountSetup) -> bool {

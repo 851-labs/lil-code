@@ -32,7 +32,7 @@ pub enum Problem { Helper, Credentials, Occupied, Denied, Changed, Busy, Configu
 
 /// The next step the protocol guide prescribes for a failure.
 @derive(Copy, Eq, Show)
-pub enum Recovery {
+enum Recovery {
     /// Fix the input. Sending the same thing again can't help.
     Edit
     /// Reload the affected state, review it, then act with a fresh request.
@@ -74,9 +74,9 @@ pub enum SetupProblem {
 }
 fn setup(p: SetupProblem) -> Failure { .Setup(p) }
 
-pub fn problem(p: Problem) -> Failure { .Service(p) }
+fn problem(p: Problem) -> Failure { .Service(p) }
 
-pub fn Failure.message(f: Failure) -> str {
+fn Failure.message(f: Failure) -> str {
     match f {
         .Rejected { message, .. } => message.clone()
         .Offline => "The local server isn’t reachable. Nothing changed."
@@ -92,7 +92,7 @@ pub fn Failure.message(f: Failure) -> str {
     }
 }
 
-pub fn Problem.message(p: Problem) -> str {
+fn Problem.message(p: Problem) -> str {
     match p {
         .Helper => "This copy of Miso is missing its local helper."
         .Credentials => "Miso couldn’t access the saved credentials for this profile."
@@ -105,7 +105,7 @@ pub fn Problem.message(p: Problem) -> str {
     }
 }
 
-pub fn SetupProblem.message(p: SetupProblem) -> str {
+fn SetupProblem.message(p: SetupProblem) -> str {
     match p {
         .InvalidProject => "Choose an accessible project folder outside protected directories."
         .TrustRequired => "The project folder changed. Use Add Project to choose it again."
@@ -124,9 +124,9 @@ pub fn SetupProblem.message(p: SetupProblem) -> str {
 }
 
 /// Whether the server answered with exactly this code.
-pub fn Failure.is_code(f: Failure, expected: str) -> bool { f is .Rejected { code, .. } && code == expected }
+fn Failure.is_code(f: Failure, expected: str) -> bool { f is .Rejected { code, .. } && code == expected }
 
-pub fn Failure.recovery(f: Failure) -> Recovery {
+fn Failure.recovery(f: Failure) -> Recovery {
     match f {
         .Rejected { status, code, .. } => rejected_recovery(status, code)
         .Offline => .Reconnect
@@ -153,18 +153,18 @@ priv fn rejected_recovery(status: u16, code: str) -> Recovery {
 }
 
 /// The command may have changed something. Keep the exact request.
-pub fn Failure.uncertain(f: Failure) -> bool {
+fn Failure.uncertain(f: Failure) -> bool {
     let next = f.recovery()
     next is .Confirm | .Inspect
 }
 
 /// On a retry: the server looked this command up and declined it. It refuses as busy or
 /// stopping before looking, which settles nothing.
-pub fn Failure.answers_command(f: Failure) -> bool {
+fn Failure.answers_command(f: Failure) -> bool {
     let .Rejected { status, code, .. } = f else { return false }
     if status == 401 || status == 403 || code == "busy" || code == "stopping" { return false }
     !f.uncertain()
 }
 
 /// No later attempt with this token can succeed.
-pub fn Failure.denied(f: Failure) -> bool { f is .Rejected { status, .. } && (status == 401 || status == 403) }
+fn Failure.denied(f: Failure) -> bool { f is .Rejected { status, .. } && (status == 401 || status == 403) }

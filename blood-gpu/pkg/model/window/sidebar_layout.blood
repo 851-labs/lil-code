@@ -143,7 +143,7 @@ priv fn model.conversation.Conversation.row_state(c: model.conversation.Conversa
 }
 
 /// When a conversation was last used, unless something more important is shown there.
-pub fn SidebarLayout.timestamp(l: SidebarLayout, thread: model.conversation.Conversation) -> str {
+fn SidebarLayout.timestamp(l: SidebarLayout, thread: model.conversation.Conversation) -> str {
     if !l.shows(.Timestamp) || !(thread.phase is .Idle) || thread.unread || !thread.draft.text.is_empty() { return "" }
     thread.age.clone()
 }

@@ -49,7 +49,7 @@ priv fn ServerReport.grants_access(r: ServerReport, name: str) -> bool {
 /// An activity we don't know keeps every action paused.
 priv fn ServerReport.unfamiliar(r: ServerReport) -> bool { r.work is .Unknown(_) }
 
-pub fn ServerReport.can_read(r: ServerReport) -> bool {
+fn ServerReport.can_read(r: ServerReport) -> bool {
     r.compatible() && if r.access().is_some() { r.grants_access("read") } else { r.verified_read }
 }
 pub fn ServerReport.can_send(r: ServerReport, attachments: bool) -> bool {
@@ -57,7 +57,7 @@ pub fn ServerReport.can_send(r: ServerReport, attachments: bool) -> bool {
         && has_all(r.start_fields, ["threadId", "prompt", "requestId"])
         && (!attachments || r.start_fields.contains("attachmentIds"))
 }
-pub fn ServerReport.can_steer(r: ServerReport) -> bool {
+fn ServerReport.can_steer(r: ServerReport) -> bool {
     r.can_read() && r.grants_access("run") && !r.unfamiliar() && r.methods.contains("turn.steer") && r.capabilities.contains("turnSteer")
 }
 pub fn ServerReport.can_decide(r: ServerReport) -> bool {

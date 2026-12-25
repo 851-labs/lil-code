@@ -6,7 +6,7 @@ namespace model.samples
 @derive(Eq) pub enum HelperDiscovery {
     Vacant, Starting, Stale, Occupied, Unavailable, Ready(model.server.ServerReport)
 }
-@derive(Copy, Eq) pub enum HelperFailure { Unresolved, Incompatible, Denied, Changed, Busy }
+@derive(Copy, Eq) enum HelperFailure { Unresolved, Incompatible, Denied, Changed, Busy }
 
 @derive(Eq) pub struct MockHelper {
     pub state: HelperDiscovery

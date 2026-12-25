@@ -6,7 +6,7 @@ const ANSWER: str = "question.respond"
 const SKIP: str = "question.dismiss"
 
 @derive(std.Json, Eq)
-pub struct Method { pub name: str, pub grant: str, pub mutation: bool }
+struct Method { name: str, grant: str, mutation: bool }
 
 fn read(name: str) -> Method { Method { name: name.clone(), grant: "read", mutation: false } }
 fn organize(name: str) -> Method { Method { name: name.clone(), grant: "organize", mutation: true } }
@@ -14,7 +14,7 @@ fn run_turns(name: str) -> Method { Method { name: name.clone(), grant: "run", m
 
 /// Who a call speaks for. A rejected call is never repeated with more authority.
 @derive(std.Json, Copy, Eq, Show)
-pub enum Authority {
+enum Authority {
     /// The narrow token this app issued itself. It reads and organizes.
     Reader
     /// The person using this app, acting as the server's owner.
@@ -23,7 +23,7 @@ pub enum Authority {
 
 /// The narrowest authority for a method. Turns and approvals act as the owner, because an
 /// issued token can't spend a subscription or change a thread's access.
-pub fn Method.authority(m: Method) -> Authority {
+fn Method.authority(m: Method) -> Authority {
     // The server asks for more than `read` to show prompts that wait in an account's conversation.
     if m.name == "queue.list" { return .Owner }
     match m.grant { "discover" | "read" | "organize" => .Reader, _ => .Owner }

@@ -223,7 +223,7 @@ pub fn App.can_respond(app: App, allow: bool) -> bool {
     if app.browsing() || app.busy() || !(app.phase() is .Waiting(_)) { return false }
     if app.connected { !app.state.locked && app.state.can_decide } else { !allow || app.available() }
 }
-pub fn App.can_answer(app: App) -> bool {
+fn App.can_answer(app: App) -> bool {
     app.connected && !app.browsing() && !app.busy() && app.phase() is .Asking(_) && !app.state.locked
         && app.state.can_decide
 }

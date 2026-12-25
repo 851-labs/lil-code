@@ -3,23 +3,23 @@
 namespace live.service
 
 @derive(std.Json, Eq)
-pub struct LocalSettings {
+struct LocalSettings {
     /// The server these records belong to.
-    pub device: str
-    pub projects: Vec<SavedProject> = []
+    device: str
+    projects: Vec<SavedProject> = []
     /// The newest connection comes first.
-    pub accounts: Vec<SavedAccount> = []
+    accounts: Vec<SavedAccount> = []
     /// The server runs with one program for each provider.
-    pub tools: Vec<SavedTool> = []
+    tools: Vec<SavedTool> = []
     /// Where a window went last. The first window opens there next time.
-    pub last: Place = Place {}
+    last: Place = Place {}
 }
 /// A project and an account by their IDs. Empty means none.
 @derive(std.Json, Eq) pub struct Place {
     pub project: live.ProjectId = live.ProjectId {}
     pub account: live.AccountId = live.AccountId {}
 }
-@derive(std.Json, Eq) pub struct SavedProject { pub id: live.ProjectId, pub folder: ProjectFolder }
+@derive(std.Json, Eq) struct SavedProject { id: live.ProjectId, folder: ProjectFolder }
 
 @derive(std.Json, Eq) pub struct SavedAccount {
     pub id: live.AccountId
@@ -27,7 +27,7 @@ pub struct LocalSettings {
     pub key: bool
     pub model: str = ""
 }
-@derive(std.Json, Eq) pub struct SavedTool { pub provider: str, pub path: str }
+@derive(std.Json, Eq) struct SavedTool { provider: str, path: str }
 
 /// Where this app keeps its own things, and the home folder of the person it works for.
 pub struct LocalFiles {
@@ -42,7 +42,7 @@ const SETTINGS_NAME: str = "Accounts.json"
 const SETTINGS_LIMIT: u64 = 65_536
 
 /// Nothing before the first save.
-pub fn LocalFiles.settings(f: LocalFiles) -> Option<LocalSettings> needs { std.sys.Fs } fails { Failure } {
+fn LocalFiles.settings(f: LocalFiles) -> Option<LocalSettings> needs { std.sys.Fs } fails { Failure } {
     let path = std.path.join(f.folder, SETTINGS_NAME)
     let text = (read_private(path, SETTINGS_LIMIT) ?? fail setup(.Settings)) ?? return .None
     let settings = std.json.decode<LocalSettings>(text) ?? fail setup(.Settings)
@@ -50,7 +50,7 @@ pub fn LocalFiles.settings(f: LocalFiles) -> Option<LocalSettings> needs { std.s
     .Some(settings)
 }
 /// Whether nothing was ever set up. Settings that can't be read once held something.
-pub fn LocalFiles.is_new(f: LocalFiles) -> bool needs { std.sys.Fs } {
+fn LocalFiles.is_new(f: LocalFiles) -> bool needs { std.sys.Fs } {
     match try f.settings() {
         .Ok(.Some(s)) => s.projects.is_empty() && s.accounts.is_empty()
         .Ok(.None) => true
@@ -89,7 +89,7 @@ priv fn LocalSettings.is_valid(s: LocalSettings) -> bool {
     !s.device.is_empty()
 }
 
-pub fn LocalSettings.project(s: LocalSettings, id: live.ProjectId) -> Option<SavedProject> {
+fn LocalSettings.project(s: LocalSettings, id: live.ProjectId) -> Option<SavedProject> {
     s.projects.find({ p => p.id == id })
 }
 /// The newest choice wins over an older record of the same project or the same path.

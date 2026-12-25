@@ -53,7 +53,7 @@ pub fn Access.name(a: Access) -> str {
     pub block: Block
     pub turn: Option<TurnRecord> = .None
 }
-pub fn Entry.starts_turn(e: Entry) -> bool { e.block is .Prompt(_) || e.turn is .Some(_) }
+fn Entry.starts_turn(e: Entry) -> bool { e.block is .Prompt(_) || e.turn is .Some(_) }
 
 @derive(Eq) pub enum Phase {
     Idle
@@ -111,7 +111,7 @@ pub struct Conversation {
     pub needs_review: bool = false
 }
 
-pub fn Conversation.sidebar_position(c: Conversation) -> u64 {
+fn Conversation.sidebar_position(c: Conversation) -> u64 {
     (if c.pinned { c.pinned_position } else { c.section_position }) ?? std.u64.MAX
 }
 

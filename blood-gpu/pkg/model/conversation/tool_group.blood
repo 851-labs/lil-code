@@ -6,7 +6,7 @@ namespace model.conversation
 struct ToolMember { id: str, call: ToolCall }
 struct ToolGroup { members: Vec<ToolMember> = [] }
 
-pub struct ToolSummary { pub title: str, pub kind: LineKind }
+struct ToolSummary { title: str, kind: LineKind }
 
 fn ToolGroup.accepts(g: ToolGroup, call: ToolCall) -> bool {
     if g.members.is_empty() { return true }

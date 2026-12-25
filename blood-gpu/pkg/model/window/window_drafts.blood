@@ -58,7 +58,7 @@ pub fn WindowDrafts.edit(
 }
 
 /// Only the text can change while an account or folder is being checked.
-pub fn WindowDrafts.edit_while_connecting(mut d: WindowDrafts, text: str) {
+fn WindowDrafts.edit_while_connecting(mut d: WindowDrafts, text: str) {
     if d.value.fresh.request is .Some(_) { return }
     d.replace(model.workspace.SavedDraft { text: text.clone(), ..d.value.fresh.clone() }, "")
 }
@@ -80,20 +80,20 @@ pub fn WindowDrafts.begin_submission(
 }
 
 /// The thread moved on. Keeps the text, and asks for access again.
-pub fn WindowDrafts.reject_stale(mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: str) -> bool {
+fn WindowDrafts.reject_stale(mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: str) -> bool {
     if submitted.request.is_none() || d.input(id) != submitted { return false }
     d.replace(model.workspace.SavedDraft { request: .None, access: .None, ..submitted.clone() }, id)
     true
 }
 
 /// The client refused the message before sending it. Nothing is pending.
-pub fn WindowDrafts.withdraw(mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: str) {
+fn WindowDrafts.withdraw(mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: str) {
     if d.input(id) == submitted { d.replace(model.workspace.SavedDraft { request: .None, ..submitted.clone() }, id) }
 }
 
 /// Clears only the submitted copy. A late receipt can't consume a new edit or
 /// a different request, even when the selection has changed since.
-pub fn WindowDrafts.acknowledge(mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: str) -> bool {
+fn WindowDrafts.acknowledge(mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: str) -> bool {
     if submitted.request.is_none() || d.input(id) != submitted { return false }
     d.replace(model.workspace.SavedDraft {}, id)
     true
@@ -116,7 +116,7 @@ pub fn WindowDrafts.save_soon(d: WindowDrafts) -> Vec<Effect> {
     if d.persistent { [.SaveSoon { revision: d.revision }] } else { [] }
 }
 /// The wait is over. A newer edit has its own wait.
-pub fn WindowDrafts.save_due(mut d: WindowDrafts, revision: u64) -> Vec<Effect> {
+fn WindowDrafts.save_due(mut d: WindowDrafts, revision: u64) -> Vec<Effect> {
     if revision == d.revision { d.save(false) } else { [] }
 }
 /// Saves now. `saved` reports when everything up to here is on the disk.

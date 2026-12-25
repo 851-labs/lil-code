@@ -3,25 +3,25 @@
 namespace live.sync
 
 @derive(std.Json, Eq)
-pub struct Prepared {
-    pub method: Method
-    pub request_id: live.RequestId
+struct Prepared {
+    method: Method
+    request_id: live.RequestId
     /// What the person asked for, in their words. Never holds a secret.
-    pub label: str
-    pub authority: Authority
+    label: str
+    authority: Authority
     /// The exact JSON every attempt sends.
-    pub body: str
+    body: str
     /// Which client sent it, as the server sees it. Only the same one can repeat a request.
-    pub issue: str
+    issue: str
 }
 
 /// A new ID for a new intention. Never reuse one for changed input.
-pub fn fresh_id() -> str needs { std.sys.Random } fails { live.service.Failure } {
+fn fresh_id() -> str needs { std.sys.Random } fails { live.service.Failure } {
     "blood-${(std.Uuid.v4() ?? fail .Invalid("This action can’t be prepared.")).text()}"
 }
 
 /// The same, as the ID of a command.
-pub fn fresh_request() -> live.RequestId needs { std.sys.Random } fails { live.service.Failure } {
+fn fresh_request() -> live.RequestId needs { std.sys.Random } fails { live.service.Failure } {
     live.RequestId { text: fresh_id()? }
 }
 
@@ -29,38 +29,38 @@ pub fn fresh_request() -> live.RequestId needs { std.sys.Random } fails { live.s
 const COMMAND_LIMIT: u64 = 67_108_864
 
 /// Unresolved commands for one server and one client identity.
-pub struct Outbox { priv folder: str }
+struct Outbox { priv folder: str }
 
 /// `scope` names the device and client. Another identity never sees these commands.
-pub fn Outbox.open(root: str, scope: str) -> Outbox needs { std.sys.Fs } fails { live.service.Failure } {
+fn Outbox.open(root: str, scope: str) -> Outbox needs { std.sys.Fs } fails { live.service.Failure } {
     let folder = std.path.join(std.path.join(root, "outbox"), live.service.sha256_hex(scope))
     live.service.private_folder(folder) ?? fail .Invalid("Can’t save actions before sending them.")
     Outbox { folder }
 }
 
-pub fn Outbox.save(o: Outbox, p: Prepared) needs { std.sys.Fs } fails { live.service.Failure } {
+fn Outbox.save(o: Outbox, p: Prepared) needs { std.sys.Fs } fails { live.service.Failure } {
     if p.method.is_private() { return }
     live.service.write_private(
         o.folder, live.service.sha256_hex(p.request_id.text), std.json.encode(p)
     ) ?? fail .Invalid("Can’t save this action, so it wasn’t sent.")
 }
 
-pub fn Outbox.holds(o: Outbox, request_id: live.RequestId) -> bool needs { std.sys.Fs } {
+fn Outbox.holds(o: Outbox, request_id: live.RequestId) -> bool needs { std.sys.Fs } {
     std.sys.Fs.exists(o.path(request_id)) ?? false
 }
 
-pub fn Outbox.find(o: Outbox, request_id: live.RequestId) -> Option<Prepared> needs { std.sys.Fs } {
+fn Outbox.find(o: Outbox, request_id: live.RequestId) -> Option<Prepared> needs { std.sys.Fs } {
     read_saved(o.path(request_id))
 }
 
 /// The outcome is known, or the person chose to stop tracking it. A file that can't be removed is offered again
 /// later, and the server knows its request ID.
-pub fn Outbox.resolve(o: Outbox, request_id: live.RequestId) needs { std.sys.Fs } {
+fn Outbox.resolve(o: Outbox, request_id: live.RequestId) needs { std.sys.Fs } {
     std.sys.Fs.remove(o.path(request_id)) ?? ()
 }
 
 /// Commands left by a lost reply or an earlier launch, oldest first.
-pub fn Outbox.unresolved(o: Outbox) -> Vec<Prepared> needs { std.sys.Fs } {
+fn Outbox.unresolved(o: Outbox) -> Vec<Prepared> needs { std.sys.Fs } {
     let found: Vec<(std.time.Timestamp, Prepared)> = []
     for entry in std.sys.Fs.list(o.folder) ?? [] {
         if entry.name.contains(".") { continue }

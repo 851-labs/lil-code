@@ -5,7 +5,7 @@ namespace live.service
 pub struct ToolSearch { pub home: str, pub root: str = "/", pub path: str = "" }
 
 /// The first usable program of each provider.
-pub fn ToolSearch.detect(s: ToolSearch) -> Vec<model.accounts.ToolPath> needs { std.sys.Fs } {
+fn ToolSearch.detect(s: ToolSearch) -> Vec<model.accounts.ToolPath> needs { std.sys.Fs } {
     let found: Vec<model.accounts.ToolPath> = []
     for provider in model.accounts.LocalProvider.all() {
         for path in s.places(provider) {
@@ -41,7 +41,7 @@ priv fn ToolSearch.places(s: ToolSearch, provider: model.accounts.LocalProvider)
 
 /// Whether this is a program for Apple silicon that nobody else can change. The server also checks
 /// whose it is, right before it runs one.
-pub fn is_native_tool(path: str) -> bool needs { std.sys.Fs } {
+fn is_native_tool(path: str) -> bool needs { std.sys.Fs } {
     if !path.starts_with("/") { return false }
     try {
         let real = std.sys.Fs.resolve(path)?

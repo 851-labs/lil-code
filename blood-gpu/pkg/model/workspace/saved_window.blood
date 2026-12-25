@@ -27,7 +27,7 @@ pub fn SavedDraft.input(d: SavedDraft) -> model.conversation.Input {
     model.conversation.Input { text: d.text.clone(), worktree: d.worktree, base: d.base.clone(), access: d.access }
 }
 /// Compares bytes. An edit that looks the same can still change what is sent.
-pub fn SavedDraft.matches_input(d: SavedDraft, other: SavedDraft) -> bool { d.input() == other.input() }
+fn SavedDraft.matches_input(d: SavedDraft, other: SavedDraft) -> bool { d.input() == other.input() }
 /// Whether closing the window would lose something.
 pub fn SavedDraft.unfinished(d: SavedDraft) -> bool { !d.text.is_empty() || d.request is .Some(_) }
 

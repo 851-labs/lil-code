@@ -15,7 +15,7 @@ pub fn Draft.input(d: Draft) -> Input {
 /// What the workspace lets this window ask for.
 @derive(Copy) pub struct Grant { pub project: bool = false, pub approvals: bool = false }
 
-pub fn Input.is_allowed(input: Input, is_reply: bool, grant: Grant) -> bool {
+fn Input.is_allowed(input: Input, is_reply: bool, grant: Grant) -> bool {
     // An existing thread keeps its worktree when access is removed.
     (grant.project || (input.access == Access.None && !input.worktree))
         && (input.access != Access.Ask || grant.approvals)

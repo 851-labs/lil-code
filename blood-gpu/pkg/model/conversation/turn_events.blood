@@ -13,7 +13,7 @@ namespace model.conversation
 }
 
 /// Where the current turn begins.
-pub fn Conversation.turn_start(c: Conversation) -> Option<u64> {
+fn Conversation.turn_start(c: Conversation) -> Option<u64> {
     let i = c.entries.len()
     while i > 0 {
         i -= 1
@@ -63,7 +63,7 @@ pub fn Conversation.receive(mut c: Conversation, move event: Event, now: u64) ->
 }
 
 /// Closes the current turn's record. The first outcome stands.
-pub fn Conversation.finish_turn(mut c: Conversation, move outcome: Outcome, now: u64) {
+fn Conversation.finish_turn(mut c: Conversation, move outcome: Outcome, now: u64) {
     c.end_compaction()
     let .Some(i) = c.turn_start() else { return }
     let .Some(record) = c.entries[i].turn.clone() else { return }

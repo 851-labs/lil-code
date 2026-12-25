@@ -9,7 +9,7 @@ pub fn is_api_key(key: str) -> bool {
 }
 
 /// OpenCode bills an OpenAI account, so its model has to be one of OpenAI's.
-pub fn is_opencode_model(model: str) -> bool {
+fn is_opencode_model(model: str) -> bool {
     if !model.starts_with("openai/") || model.len() < 8 || model.len() > 128 { return false }
     let name = model[7..].clone()
     for i in 0..name.len() {
