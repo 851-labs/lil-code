@@ -41,6 +41,8 @@ priv fn SidebarWorld.arrange(mut w: SidebarWorld, asked: model.sidebar.Edit) -> 
     if lost || !w.directory.apply(edit) {
         w.coming.push(.Refused { ticket })
     } else {
+        // A server’s lists can have the edit before its answer is there.
+        w.coming.push(.Listed { directory: w.directory.clone(), with: [] })
         w.coming.push(.Arranged { ticket, section })
         w.coming.push(.Listed { directory: w.directory.clone(), with: [ticket] })
     }

@@ -19,27 +19,56 @@ pub struct Lists {
     /// The real IDs of new sections by the ones this app made up. A window may still use those.
     priv sections: Vec<(core.SectionId, core.SectionId)> = []
 }
-priv struct Pending { ticket: core.Ticket, edit: Edit }
+priv struct Pending {
+    ticket: core.Ticket
+    edit: Edit
+    /// The sections that were there when it was asked for.
+    before: Vec<core.SectionId>
+}
 
 pub fn Lists.new() -> Lists { Lists {} }
 
 /// Nothing before the server’s lists are there.
 pub fn Lists.shown(l: Lists) -> Option<Directory> {
+    if l.projected() is .Some((d, _)) { .Some(d.clone()) } else { .None }
+}
+/// The lists with every edit in place, and the real IDs of new sections by the ones this app made up.
+///
+/// The server's lists can have a new section before the answer that says its ID. It is the one with that name that
+/// wasn't there before.
+priv fn Lists.projected(l: Lists) -> Option<(Directory, Vec<(core.SectionId, core.SectionId)>)> {
     let .Some(d) = l.server.clone() else { return .None }
-    for e in l.edits { let _ = d.apply(e.edit) }
-    .Some(move d)
+    let known = l.sections.clone()
+    for e in l.edits {
+        let edit = with_real_ids(e.edit, known)
+        if edit is .Create { id, name } {
+            let made = d.sections.find({ s => s.name == name && !e.before.contains(s.id) })
+            if made is .Some(section) {
+                known.push((id.clone(), section.id.clone()))
+                continue
+            }
+        }
+        let _ = d.apply(edit)
+    }
+    .Some((d, known))
+}
+priv fn with_real_ids(edit: Edit, known: Vec<(core.SectionId, core.SectionId)>) -> Edit {
+    let out = edit.clone()
+    for (made_up, real) in known { out = out.resolving(made_up, real) }
+    out
 }
 /// Whether every edit is in the server's lists.
 pub fn Lists.settled(l: Lists) -> bool { l.edits.is_empty() }
 
 /// Nothing when the edit doesn't fit the lists as they are shown.
 pub fn Lists.arrange(mut l: Lists, asked: Edit) -> Option<core.Ticket> needs { Service } {
-    let .Some(d) = l.shown() else { return .None }
-    let edit = asked.clone()
-    for (made_up, real) in l.sections { edit = edit.resolving(made_up, real) }
+    let .Some((shown, known)) = l.projected() else { return .None }
+    let d = shown.clone()
+    let before = [s.id.clone() for s in d.sections]
+    let edit = with_real_ids(asked, known)
     if !d.apply(edit) { return .None }
     let ticket = Service.arrange(edit)
-    l.edits.push(Pending { ticket, edit })
+    l.edits.push(Pending { ticket, edit, before })
     .Some(ticket)
 }
 

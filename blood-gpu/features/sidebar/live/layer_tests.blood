@@ -16,6 +16,10 @@ fn Server.new() -> Server fails { std.json.Bad } {
 }
 fn Server.read(mut s: Server) {
     s.begun += 1
+    s.list()
+}
+/// The app hears of a change without a read.
+fn Server.list(mut s: Server) {
     s.news.push(.Snapshot(connection.link.Snapshot {
         phase: .Ready, pass: s.begun, device_id: "mac", client_id: "reader", sidebar: s.sidebar.clone()
         threads: [
@@ -23,8 +27,8 @@ fn Server.read(mut s: Server) {
         ]
     }))
 }
-/// Carries out the oldest edit, or refuses it.
-fn Server.work(mut s: Server, refuses: bool) {
+/// Carries out the oldest edit, or refuses it. With `early` the lists have it before the answer is there.
+fn Server.work(mut s: Server, refuses: bool, early: bool) {
     let .Some(.Arrange { ticket, edit }) = s.jobs.try_remove(0) else { return }
     if refuses { return s.news.push(.Answer(.Sidebar { ticket, failure: .Some(.Offline) })) }
     let section: Option<core.SectionId> = .None
@@ -37,7 +41,10 @@ fn Server.work(mut s: Server, refuses: bool) {
             })
         }
         .Place { thread, destination: .Section { id, .. } } => {
-            for one in mut s.sidebar.sections { if one.section_id == id { one.thread_ids.push(thread.clone()) } }
+            for one in mut s.sidebar.sections {
+                one.thread_ids.retain { t => t != thread }
+                if one.section_id == id { one.thread_ids.push(thread.clone()) }
+            }
         }
         .Pin { thread, pinned } => {
             s.sidebar.pinned_thread_ids.retain { id => id != thread }
@@ -45,6 +52,7 @@ fn Server.work(mut s: Server, refuses: bool) {
         }
         _ => ()
     }
+    if early { s.list() }
     s.news.push(.Answer(.Sidebar { ticket, section, begun: s.begun }))
 }
 fn pump(held: view Mutex<SidebarLink>, mut s: Server) {
@@ -62,7 +70,7 @@ test "the live layer of the sidebar keeps the contract" {
         model.sidebar.samples.arranging_story() { =>
             server.with { mut s =>
                 pump(held, mut s)
-                s.work(false)
+                s.work(false, true)
                 if s.news.is_empty() { s.read() }
                 tell(held, mut s)
             }
@@ -94,26 +102,52 @@ test "whatever order the answers and lists come in, no accepted change is undone
         let lists = model.sidebar.Lists.new()
         // Each change of the pin that wasn't refused.
         let pins: Vec<(core.Ticket, bool)> = []
-        for _ in 0..200 {
-            match r.below(5) {
+        // Each new section that `b` was put in, unless that was refused.
+        let homes: Vec<(core.Ticket, str)> = []
+        for step in 0..200 {
+            match r.below(6) {
                 0 => {
                     let pinned = r.below(2) == 0
                     if lists.arrange(.Pin { thread: .new("a"), pinned }) is .Some(ticket) { pins.push((ticket, pinned)) }
                 }
-                1 => s.work(r.below(4) == 0)
+                1 => s.work(r.below(4) == 0, r.below(2) == 0)
                 2 => s.read()
+                3 => {
+                    let id = core.SectionId.new("made-up-$step")
+                    let _ = lists.arrange(.Create { id: id.clone(), name: "Section $step" })
+                    if r.below(2) == 0 {
+                        pump(held, mut s)
+                        s.work(false, true)
+                        tell(held, mut s)
+                        for heard in move model.sidebar.Service.take() {
+                            if lists.hear(heard) is .Some(lost) {
+                                pins.retain { p => p.0 != lost }
+                                homes.retain { h => h.0 != lost }
+                            }
+                        }
+                    }
+                    let edit: model.sidebar.Edit = .Place { thread: .new("b"), destination: .Section { id, spot: .End } }
+                    if lists.arrange(edit) is .Some(ticket) { homes.push((ticket, "Section $step")) }
+                }
                 _ => tell(held, mut s)
             }
             pump(held, mut s)
             for heard in move model.sidebar.Service.take() {
-                if lists.hear(heard) is .Some(lost) { pins.retain { p => p.0 != lost } }
+                if lists.hear(heard) is .Some(lost) {
+                    pins.retain { p => p.0 != lost }
+                    homes.retain { h => h.0 != lost }
+                }
             }
             let asked = !pins.is_empty() && pins[pins.len() - 1].1
-            assert lists.shown() is .Some(d) && d.pinned.contains(core.ThreadId.new("a")) == asked
+            let .Some(d) = lists.shown() else { assert false }
+            assert d.pinned.contains(core.ThreadId.new("a")) == asked
+            let home = [one.name.clone() for one in d.sections if one.members.contains(core.ThreadId.new("b"))]
+            let last: Vec<str> = if homes.is_empty() { [] } else { [homes[homes.len() - 1].1.clone()] }
+            assert home == last
         }
         // The person stops, and everything still under way comes to its end.
         for _ in 0..300 {
-            s.work(false)
+            s.work(false, true)
             s.read()
             while !s.news.is_empty() { tell(held, mut s) }
             pump(held, mut s)
