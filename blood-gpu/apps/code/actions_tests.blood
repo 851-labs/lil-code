@@ -30,7 +30,7 @@ fn keys_in_bar(d: kit.testing.Desk<Page, Msg>) -> u64 {
 
 test "Return renames in the row, and the tab goes along with its text, caret and history" {
     let d = opened()
-    d.say(.Show("src/main.rs"))
+    d.say(Msg.at("src/main.rs", .Show))
     pause(mut d)
     d.kind("one")
     d.say(.Do(.Explorer))
@@ -47,7 +47,7 @@ test "Return renames in the row, and the tab goes along with its text, caret and
     d.frames(4)
     assert (d.page.world.text("src/start.rs") ?? "").starts_with("onemod lamp;") && !d.page.world.has("src/main.rs")
     // Undo in the text is about the text, and in the explorer about files.
-    d.say(.Edit("src/start.rs", .Key(.Char { ch: 'z' }, CMD)))
+    d.say(Msg.at("src/start.rs", .Edit(.Key(.Char { ch: 'z' }, CMD))))
     assert d.page.inner.project.files[0].text.buffer.saved().starts_with("mod lamp;")
     d.key(.Char { ch: 'z' }, CMD)
     d.frames(4)
@@ -56,10 +56,10 @@ test "Return renames in the row, and the tab goes along with its text, caret and
 }
 test "a folder that gets another name takes open folders and tabs along, and an ending changes the language" {
     let d = opened()
-    for path in ["src/lamp/mod.rs", "README.md"] { d.say(.Show(path.clone())) }
+    for path in ["src/lamp/mod.rs", "README.md"] { d.say(Msg.at(path, .Show)) }
     d.frames(4)
-    d.say(.Rename { from: "src", to: "Source" })
-    d.say(.Rename { from: "README.md", to: "README.json" })
+    d.say(.In(.Rename { from: "src", to: "Source" }))
+    d.say(.In(.Rename { from: "README.md", to: "README.json" }))
     d.frames(4)
     assert tabs(d) == ["Source/lamp/mod.rs", "README.json"] && tree(d).is_open("Source/lamp")
     assert d.page.inner.project.files[1].text.options.language == text.Language.of_file("a.json").name()
@@ -67,7 +67,7 @@ test "a folder that gets another name takes open folders and tabs along, and an 
     news(mut d)
     assert d.shows("new.rs")
     // Only capitals.
-    d.say(.Rename { from: "Source", to: "source" })
+    d.say(.In(.Rename { from: "Source", to: "source" }))
     d.frames(4)
     assert tabs(d)[0] == "source/lamp/mod.rs" && d.page.world.has("source/main.rs")
 }
@@ -92,8 +92,8 @@ test "a name that can't be is told in the row, and Escape keeps the old one" {
 }
 test "Command-Backspace deletes in the explorer only, chooses the next row, and Command-Z brings it back" {
     let d = opened()
-    d.say(.Show("README.md"))
-    d.say(.Show("src/main.rs"))
+    d.say(Msg.at("README.md", .Show))
+    d.say(Msg.at("src/main.rs", .Show))
     pause(mut d)
     d.key(.Backspace, CMD)
     d.key(.Char { ch: 'z' }, CMD)
@@ -112,30 +112,30 @@ test "Command-Backspace deletes in the explorer only, chooses the next row, and 
 }
 test "a folder with unsaved files asks before it goes to the Trash" {
     let d = opened()
-    d.say(.Show("src/main.rs"))
+    d.say(Msg.at("src/main.rs", .Show))
     pause(mut d)
     d.kind("x")
-    d.say(.On(.Delete, "src"))
+    d.say(Msg.at("src", .Do(.Delete)))
     answer(mut d, .Stay)
     assert d.page.world.has("src/main.rs") && tabs(d).len() == 1
-    d.say(.On(.Delete, "src"))
+    d.say(Msg.at("src", .Do(.Delete)))
     answer(mut d, .Drop)
     assert !d.page.world.has("src") && tabs(d).is_empty() && !d.shows("main.rs")
 }
 test "a disk without a Trash keeps the file, its tab and its row" {
     let d = opened()
-    d.say(.Show("README.md"))
+    d.say(Msg.at("README.md", .Show))
     pause(mut d)
     d.page.world.holds = .Some(.NoTrash)
-    d.say(.On(.Delete, "README.md"))
-    d.say(.Rename { from: "README.md", to: "x.md" })
+    d.say(Msg.at("README.md", .Do(.Delete)))
+    d.say(.In(.Rename { from: "README.md", to: "x.md" }))
     d.frames(4)
     assert d.page.world.has("README.md") && tabs(d) == ["README.md"] && d.shows("README.md")
     assert d.page.inner.project.done.is_empty()
 }
 test "a new file opens, its folders are made, and taking it back takes them too" {
     let d = opened()
-    d.say(.On(.NewFile, "src/main.rs"))
+    d.say(Msg.at("src/main.rs", .Do(.NewFile)))
     d.frames(4)
     assert d.focus().contains("File name")
     d.kind("a/b.txt")
@@ -150,7 +150,7 @@ test "a new file opens, its folders are made, and taking it back takes them too"
     d.key(.Char { ch: 'z' }, CMD)
     d.frames(4)
     assert !d.page.world.has("src/a") && tabs(d).is_empty()
-    d.say(.On(.NewFolder, ""))
+    d.say(Msg.at("", .Do(.NewFolder)))
     d.frames(4)
     d.kind("empty")
     d.key(.Enter)
@@ -159,14 +159,14 @@ test "a new file opens, its folders are made, and taking it back takes them too"
 }
 test "a name can be typed right away from the palette, with a closed sidebar and after a file was opened" {
     let d = opened()
-    d.say(.Show("src/main.rs"))
-    d.say(.On(.Rename, "README.md"))
+    d.say(Msg.at("src/main.rs", .Show))
+    d.say(Msg.at("README.md", .Do(.Rename)))
     d.frames(6)
     d.kind("READ")
     d.key(.Enter)
     d.frames(4)
     assert d.page.world.has("READ.md")
-    d.say(.Show("src/main.rs"))
+    d.say(Msg.at("src/main.rs", .Show))
     pause(mut d)
     d.say(.Do(.Sidebar))
     d.say(.Do(.Commands))
@@ -182,7 +182,7 @@ test "a name can be typed right away from the palette, with a closed sidebar and
 test "a command that is about no path works from a row too" {
     let d = opened()
     assert d.page.inner.side
-    d.say(.On(.Sidebar, "README.md"))
+    d.say(Msg.at("README.md", .Do(.Sidebar)))
     assert !d.page.inner.side
 }
 test "the menus have the same commands, off when nothing fits, and the keys only where they count" {
@@ -196,10 +196,10 @@ test "the menus have the same commands, off when nothing fits, and the keys only
     d.frames(4)
     assert tree(d).chosen() == ["README.md"] && in_explorer(d)
     d.say(.Do(.Reveal))
-    d.say(.On(.Reveal, ""))
+    d.say(Msg.at("", .Do(.Reveal)))
     assert d.page.world.revealed == ["README.md", ""]
     assert keys_in_bar(d) == 2
-    d.say(.Show("README.md"))
+    d.say(Msg.at("README.md", .Show))
     pause(mut d)
     assert keys_in_bar(d) == 0
     d.say(.Do(.CloseFolder))
@@ -207,11 +207,11 @@ test "the menus have the same commands, off when nothing fits, and the keys only
 }
 test "a text that nothing else has keeps its place" {
     let d = opened()
-    d.say(.Show("README.md"))
+    d.say(Msg.at("README.md", .Show))
     pause(mut d)
     d.page.world.remove("README.md")
     news(mut d)
-    d.say(.Rename { from: ".gitignore", to: "README.md" })
+    d.say(.In(.Rename { from: ".gitignore", to: "README.md" }))
     d.frames(4)
     assert d.page.world.has(".gitignore") && !d.page.world.has("README.md") && tabs(d) == ["README.md"]
     assert tree(d).name_of(".gitignore") == .Some(".gitignore")
@@ -263,9 +263,9 @@ priv fn taking_back() -> Life {
     l.say(.Start)
     l.say(.OpenFolder("/one"))
     l.settle()
-    l.say(.Make { path: "new.txt", what: .File })
+    l.say(Msg.at("new.txt", .Make(.File)))
     l.settle()
-    l.say(.Edit("new.txt", .Text("typed")))
+    l.say(Msg.at("new.txt", .Edit(.Text("typed"))))
     l.say(.Do(.TakeBack))
     l.say(.Answer(.Save))
     l
@@ -277,7 +277,7 @@ priv fn Life.names(l: Life) -> str {
 }
 test "Undo that waits for a save takes back its own step, though something else is on its way by then" {
     let l = taking_back()
-    l.say(.Rename { from: "b.txt", to: "c.txt" })
+    l.say(.In(.Rename { from: "b.txt", to: "c.txt" }))
     // The save is heard while the rename is still on its way.
     l.disk.work()
     l.say(.Heard([]))
@@ -289,7 +289,7 @@ test "Undo that waits for a save takes back its own step, though something else 
 }
 test "Undo that waits for a save leaves the steps that came after it in the list" {
     let l = taking_back()
-    l.say(.Rename { from: "b.txt", to: "c.txt" })
+    l.say(.In(.Rename { from: "b.txt", to: "c.txt" }))
     // Both are done before the window hears of either.
     l.disk.work()
     l.disk.work()
@@ -302,7 +302,7 @@ test "Undo that waits for a save leaves the steps that came after it in the list
 }
 test "Undo that waits for a save finds its file under a new name" {
     let l = taking_back()
-    l.say(.Rename { from: "new.txt", to: "other.txt" })
+    l.say(.In(.Rename { from: "new.txt", to: "other.txt" }))
     l.disk.work()
     l.say(.Heard([]))
     l.settle()
@@ -317,7 +317,7 @@ test "whatever moves while files are saved, no text is lost, doubled or put into
         l.say(.Start)
         l.say(.OpenFolder("/one"))
         l.settle()
-        for path in ["a.txt", "in/a.txt", "in/b.txt"] { l.say(.Show(path.clone())) }
+        for path in ["a.txt", "in/a.txt", "in/b.txt"] { l.say(Msg.at(path, .Show)) }
         l.settle()
         let typed: Vec<(str, str)> = []
         let log: Vec<str> = []
@@ -334,21 +334,21 @@ test "whatever moves while files are saved, no text is lost, doubled or put into
                         let from = sign.find("#") ?? 0
                         l.made += 1
                         let word = "<${l.made}>"
-                        l.say(.Edit(path.clone(), .Text(word.clone())))
+                        l.say(Msg.at(path, .Edit(.Text(word.clone()))))
                         l.words.push(Words { root: "/one", path: path.clone(), text: word.clone() })
                         typed.push((word, sign[from..from + 2].clone()))
                     }
                     "type $path"
                 }
-                4 | 5 => { l.say(.SaveAnew(path.clone())); "save $path" }
-                6 | 7 | 8 => { l.say(.Rename { from: path.clone(), to: other.clone() }); "rename $path to $other" }
+                4 | 5 => { l.say(Msg.at(path, .SaveAnew)); "save $path" }
+                6 | 7 | 8 => { l.say(.In(.Rename { from: path.clone(), to: other.clone() })); "rename $path to $other" }
                 9 | 10 => {
                     let to = if folder == "in" { "out" } else { "in" }
-                    l.say(.Rename { from: folder.clone(), to })
+                    l.say(.In(.Rename { from: folder.clone(), to }))
                     "rename $folder"
                 }
-                11 => { l.say(.On(.Delete, path.clone())); "delete $path" }
-                12 => { l.say(.On(.Delete, folder.clone())); "delete $folder" }
+                11 => { l.say(Msg.at(path, .Do(.Delete))); "delete $path" }
+                12 => { l.say(Msg.at(folder, .Do(.Delete))); "delete $folder" }
                 13 | 14 => { l.say(.Do(.TakeBack)); "take back" }
                 15 => {
                     // A question has one answer, which may still wait.
@@ -366,7 +366,7 @@ test "whatever moves while files are saved, no text is lost, doubled or put into
                     }
                     "answer"
                 }
-                16 => { l.say(.Show(path.clone())); "show $path" }
+                16 => { l.say(Msg.at(path, .Show)); "show $path" }
                 17 => {
                     let text = l.disk.text("/one", path)
                     for n in 0..3 { if text.contains("#$n") { loose.push("#$n") } }

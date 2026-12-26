@@ -125,16 +125,16 @@ test "typing keeps the file, marks it, and Save writes it" {
 }
 test "two files of one name show their folder" {
     let d = opened()
-    d.say(.Show("src/lamp/mod.rs"))
-    d.say(.Show("src/shade/mod.rs"))
-    d.say(.Show("README.md"))
+    d.say(Msg.at("src/lamp/mod.rs", .Show))
+    d.say(Msg.at("src/shade/mod.rs", .Show))
+    d.say(Msg.at("README.md", .Show))
     d.frames(4)
     let files: view Vec<File> = d.page.inner.project.files
     assert [tab_title(files, i) for i in 0..3] == ["mod.rs — lamp", "mod.rs — shade", "README.md"]
 }
 test "closing a tab goes to its neighbour, and asks about edits first" {
     let d = opened()
-    for path in ["README.md", "src/main.rs"] { d.say(.Show(path.clone())) }
+    for path in ["README.md", "src/main.rs"] { d.say(Msg.at(path, .Show)) }
     pause(mut d)
     d.kind("x")
     d.say(.Do(.CloseTab))
@@ -151,7 +151,7 @@ test "closing a tab goes to its neighbour, and asks about edits first" {
 test "leaving the project saves every file first" {
     let d = opened()
     for path in ["README.md", "src/main.rs"] {
-        d.say(.Show(path.clone()))
+        d.say(Msg.at(path, .Show))
         pause(mut d)
         d.kind("x")
     }
@@ -163,7 +163,7 @@ test "leaving the project saves every file first" {
 }
 test "a save that fails keeps the project open" {
     let d = opened()
-    d.say(.Show("README.md"))
+    d.say(Msg.at("README.md", .Show))
     pause(mut d)
     d.kind("x")
     d.page.world.refuses = .Some(.NoRoom)
@@ -174,7 +174,7 @@ test "a save that fails keeps the project open" {
 }
 test "a file that changed on disk is read again, or asked about after edits" {
     let d = opened()
-    d.say(.Show("README.md"))
+    d.say(Msg.at("README.md", .Show))
     pause(mut d)
     d.page.world.write("README.md", "one\n")
     news(mut d)
@@ -197,7 +197,7 @@ test "a file that changed on disk is read again, or asked about after edits" {
 }
 test "a text that was kept is unsaved, also after its edits are undone" {
     let d = opened()
-    d.say(.Show("README.md"))
+    d.say(Msg.at("README.md", .Show))
     pause(mut d)
     d.kind("x")
     d.page.world.write("README.md", "theirs\n")
@@ -212,7 +212,7 @@ test "a text that was kept is unsaved, also after its edits are undone" {
 }
 test "everything around the text has a name and can be reached with Tab" {
     let d = opened()
-    d.say(.Show("README.md"))
+    d.say(Msg.at("README.md", .Show))
     pause(mut d)
     d.kind("x")
     d.page.world.write("README.md", "theirs\n")
@@ -237,7 +237,7 @@ test "everything around the text has a name and can be reached with Tab" {
 }
 test "a deleted file keeps its text and can be saved again" {
     let d = opened()
-    d.say(.Show("README.md"))
+    d.say(Msg.at("README.md", .Show))
     pause(mut d)
     d.page.world.remove("README.md")
     news(mut d)
@@ -253,14 +253,14 @@ test "what can't be shown says why" {
         ("assets/lamp.bin", "Binary File"), ("assets/log.txt", "The File Is Too Large")
         ("assets/secret.txt", "No Permission")
     ] {
-        d.say(.Show(path.clone()))
+        d.say(Msg.at(path, .Show))
         d.frames(4)
         assert d.shows(words)
     }
 }
 test "an image shows in its own size, and follows the disk" {
     let d = opened()
-    d.say(.Show("assets/lamp.png"))
+    d.say(Msg.at("assets/lamp.png", .Show))
     d.frames(4)
     let .Picture(old) = d.page.inner.project.files[0].body else { assert false; return }
     assert (old.width, old.height) == (640, 400)
@@ -271,7 +271,7 @@ test "an image shows in its own size, and follows the disk" {
 }
 test "find looks in the shown file and Escape goes back to it" {
     let d = opened()
-    d.say(.Show("src/main.rs"))
+    d.say(Msg.at("src/main.rs", .Show))
     pause(mut d)
     d.say(.Do(.Find))
     d.frames(4)
@@ -310,7 +310,7 @@ test "a file is found by a part of its name" {
 }
 test "a tab is dragged in front of another, and stays" {
     let d = opened()
-    d.say(.Show("README.md"))
+    d.say(Msg.at("README.md", .Show))
     d.click("main.rs")
     pause(mut d)
     let from = d.scene.rect_of(tab("src/main.rs")) ?? ui.Rect.zero()
@@ -357,8 +357,8 @@ test "tabs stay between the window's buttons and the one for the sidebar, with r
     for i in 0..30 {
         let path = "src/file $i.rs"
         d.page.world.write(path, "x")
-        d.say(.Show(path.clone()))
-        d.say(.Keep(path.clone()))
+        d.say(Msg.at(path, .Show))
+        d.say(Msg.at(path, .Keep))
     }
     for side in [true, false] {
         if d.page.inner.side != side { d.say(.Do(.Sidebar)) }
@@ -384,14 +384,14 @@ fn press(mut d: kit.testing.Desk<Page, Msg>, keys: str) {
 test "the keys for tabs work wherever the keyboard is" {
     let d = opened()
     let files = ["README.md", "src/main.rs", "src/lamp/mod.rs"]
-    for path in files { d.say(.Show(path.clone())) }
+    for path in files { d.say(Msg.at(path, .Show)) }
     let ways = [
         ("ctrl+tab", "ctrl+shift+tab"), ("shift+cmd+]", "shift+cmd+["), ("opt+cmd+right", "opt+cmd+left")
         ("cmd+1", "cmd+9"), ("cmd+1", "cmd+3")
     ]
     for (next, back) in ways {
         for from in ["editor", "explorer", "find bar"] {
-            d.say(.Show(files[2].clone()))
+            d.say(Msg.at(files[2], .Show))
             pause(mut d)
             if from == "explorer" { d.say(.Do(.Explorer)) }
             if from == "find bar" { d.say(.Do(.Find)) }
@@ -414,7 +414,7 @@ test "the keys for tabs work wherever the keyboard is" {
 test "a closed tab comes back where it was, from wherever the keyboard is" {
     let d = opened()
     let files = ["README.md", "src/main.rs", "src/lamp/mod.rs"]
-    for path in files { d.say(.Show(path.clone())) }
+    for path in files { d.say(Msg.at(path, .Show)) }
     press(mut d, "cmd+1")
     press(mut d, "cmd+w")
     press(mut d, "cmd+w")
@@ -430,10 +430,10 @@ test "a closed tab comes back where it was, from wherever the keyboard is" {
     assert !d.page.inner.can(.ReopenTab)
     // One that is open again by other means is passed over.
     press(mut d, "cmd+w")
-    d.say(.Show("README.md"))
+    d.say(Msg.at("README.md", .Show))
     press(mut d, "shift+cmd+t")
     assert tabs(d).len() == 3
-    d.say(.CloseOthers("README.md"))
+    d.say(Msg.at("README.md", .CloseOthers))
     for _ in 0..2 { press(mut d, "shift+cmd+t") }
     assert tabs(d).len() == 3
 }
@@ -441,7 +441,7 @@ fn offered(d: kit.testing.Desk<Page, Msg>) -> Vec<str> { [a.title.clone() for a 
 test "one search finds files and commands, the last files first" {
     let d = opened()
     let files = ["README.md", "src/main.rs", "src/lamp/mod.rs"]
-    for path in files { d.say(.Show(path.clone())) }
+    for path in files { d.say(Msg.at(path, .Show)) }
     pause(mut d)
     press(mut d, "cmd+w")
     // `main.rs` is on screen, `README.md` was before it, and `mod.rs` is closed.
@@ -475,7 +475,7 @@ test "one search finds files and commands, the last files first" {
 }
 test "the palette opens from everywhere, for files or commands alone too, and Escape gives the keyboard back" {
     let d = opened()
-    d.say(.Show("README.md"))
+    d.say(Msg.at("README.md", .Show))
     pause(mut d)
     for from in [Act.Save, .Explorer, .Find] {
         d.say(.Do(from))

@@ -42,37 +42,47 @@ fn State.closes(s: State, path: str) -> bool {
     s.leaving is .Some(l) && l.what is .Trash { path: top, .. } && code.project.is_in(path, top)
         && s.project.after.any({ m => m is .Answer(.Drop) })
 }
-/// Whether it has to wait while something is on its way. One that waits and has a path is in `follow` too.
+/// Whether it has to wait while something is on its way.
 fn Msg.waits(m: Msg) -> bool {
     match m {
-        .Do(act) | .On(act, _) => match act {
-            .Save | .CloseTab | .CloseFolder | .CloseWindow | .Quit | .Delete | .TakeBack | .ReopenTab => true
-            .OpenFolder | .Search | .GoToFile | .Commands | .Find | .Replace | .FindNext | .FindPrevious
-            | .Definition | .Back | .Forward | .Sidebar | .Explorer | .NextTab | .PreviousTab | .NewFile | .NewFolder
-            | .Rename | .CopyPath | .CopyRelativePath | .Reveal | .Settings | .Shortcuts | .SettingsFile
-            | .ShortcutsFile => false
-        }
-        .Rename { .. } | .Make { .. } | .Trash { .. } | .Answer(_) | .OpenFolder(_) | .Close(_) | .CloseOthers(_)
-        | .SaveAnew(_) | .SaveCopy(_) | .KeepMine(_) | .ReadAgain(_) => true
+        .Do(act) => act.waits(), .In(m) => m.waits(), .Answer(_) | .OpenFolder(_) => true
         .Start | .Size(_) | .Settings(_) | .Desk(_) | .InFront(_) | .SaveSoon(_) | .Awake(_) | .Heard(_) | .Key(_)
-        | .Take | .Slow(_) | .Recents(_) | .Picked | .Forget(_) | .Tree(_) | .Front(_) | .Grip(_) | .Strip(_)
-        | .Carry(_) | .Nowhere | .Path(_) | .Reveal(_) | .Quick(_) | .Show(_) | .Keep(_) | .Copy(_) | .Edit(_, _)
-        | .Find(_, _) | .Zoom(_, _) | .Retry(_) | .Look(_) | .ToggleHud | .End(_) | .Names(_) => false
+        | .Take | .Slow(_) | .Recents(_) | .Picked | .Forget(_) | .Grip(_) | .Quick(_) | .Copy(_) | .Look(_)
+        | .ToggleHud | .End(_) | .Names(_) => false
+    }
+}
+priv fn ProjectMsg.waits(m: ProjectMsg) -> bool {
+    match m {
+        .Rename { .. } => true
+        .At(_, what) => match what {
+            .Do(act) => act.waits()
+            .Make(_) | .Trash { .. } | .Close | .CloseOthers | .SaveAnew | .SaveCopy | .KeepMine | .ReadAgain => true
+            .Show | .Reveal | .Keep | .Edit(_) | .Find(_) | .Zoom(_) | .Retry => false
+        }
+        .Tree(_) | .Front(_) | .Strip(_) | .Carry(_) | .Nowhere | .Path(_) => false
+    }
+}
+priv fn Act.waits(act: Act) -> bool {
+    match act {
+        .Save | .CloseTab | .CloseFolder | .CloseWindow | .Quit | .Delete | .TakeBack | .ReopenTab => true
+        .OpenFolder | .Search | .GoToFile | .Commands | .Find | .Replace | .FindNext | .FindPrevious | .Definition
+        | .Back | .Forward | .Sidebar | .Explorer | .NextTab | .PreviousTab | .NewFile | .NewFolder | .Rename
+        | .CopyPath | .CopyRelativePath | .Reveal | .Settings | .Shortcuts | .SettingsFile | .ShortcutsFile => false
     }
 }
 /// Where a path is after `from` became `to`.
 priv fn now_at(path: str, from: str, to: str) -> str { code.project.moved(path, from, to) ?? path.clone() }
 /// The same about where the file is now.
 priv fn Msg.follow(move m: Msg, from: str, to: str) -> Msg {
+    if m is .In(p) { .In(ProjectMsg.follow(p.clone(), from, to)) } else { move m }
+}
+priv fn ProjectMsg.follow(move m: ProjectMsg, from: str, to: str) -> ProjectMsg {
     match move m {
-        .On(act, path) => .On(act, now_at(path, from, to))
+        .At(path, what) => .At(now_at(path, from, to), move what)
         .Rename { from: one, to: other } => .Rename { from: now_at(one, from, to), to: now_at(other, from, to) }
-        .Make { path, what } => .Make { path: now_at(path, from, to), what }
-        .Trash { path, undoes } => .Trash { path: now_at(path, from, to), undoes }
-        .Close(path) => .Close(now_at(path, from, to)), .CloseOthers(path) => .CloseOthers(now_at(path, from, to))
-        .SaveAnew(path) => .SaveAnew(now_at(path, from, to)), .SaveCopy(path) => .SaveCopy(now_at(path, from, to))
-        .KeepMine(path) => .KeepMine(now_at(path, from, to)), .ReadAgain(path) => .ReadAgain(now_at(path, from, to))
-        other => move other
+        // None of these names a file by its path in the project, and none waits.
+        .Tree(m) => .Tree(move m), .Front(on) => .Front(on), .Strip(m) => .Strip(move m), .Carry(m) => .Carry(move m)
+        .Nowhere => .Nowhere, .Path(m) => .Path(move m)
     }
 }
 
@@ -92,7 +102,7 @@ fn State.row_menu(s: State, path: str) -> ui.Menu<Msg> {
     for i in 0..groups.len() {
         if i > 0 { m.line() }
         for a in groups[i] {
-            a.command().item(mut m, s.map, .On(a, path.clone()))
+            a.command().item(mut m, s.map, Msg.at(path, .Do(a)))
             m.enabled(s.can(a))
         }
     }
@@ -110,14 +120,14 @@ fn State.act_on(
         .NewFile | .NewFolder => {
             if !s.side { s.toggle_side(mut cmds) }
             let into = s.folder_for(path)
-            cmds.scope(|move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut c =>
+            cmds.scope(|move m: kit.tree.Msg| -> Msg { .In(.Tree(move m)) }) { mut c =>
                 s.project.explorer.tree.begin_new(into, act is .NewFolder, mut c)
             }
         }
         .Rename => {
             if path.is_empty() { return }
             if !s.side { s.toggle_side(mut cmds) }
-            cmds.scope(|move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut c =>
+            cmds.scope(|move m: kit.tree.Msg| -> Msg { .In(.Tree(move m)) }) { mut c =>
                 s.project.explorer.tree.begin_rename(path, mut c)
             }
         }
@@ -175,7 +185,7 @@ fn State.make(mut s: State, path: str, what: code.project.New) needs { code.proj
 fn State.trash(mut s: State, path: str, undoes: Option<core.Ticket>) needs { code.project.Trash } {
     if s.project.doing is .Some(_) {
         // It waited for a save, and something else began meanwhile.
-        s.project.after.push(.Trash { path: path.clone(), undoes })
+        s.project.after.push(Msg.at(path, .Trash { undoes }))
         return
     }
     let ticket = code.project.Trash.trash(s.project.root, path)

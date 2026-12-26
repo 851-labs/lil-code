@@ -11,7 +11,7 @@ fn by_hand(mut d: kit.testing.Desk<Page, Msg>, place: settings.Place, text: str)
 fn text_of(d: kit.testing.Desk<Page, Msg>, path: str) -> str { d.page.world.text(path) ?? "" }
 fn editing(path: str) -> kit.testing.Desk<Page, Msg> {
     let d = opened()
-    d.say(.Show(path.clone()))
+    d.say(Msg.at(path, .Show))
     pause(mut d)
     d
 }
@@ -33,14 +33,14 @@ test "the list of all settings is a settings file with the usual values" {
 
 test "a settings file changes every open tab at once, and those opened later" {
     let d = editing("README.md")
-    d.say(.Show("src/main.rs"))
+    d.say(Msg.at("src/main.rs", .Show))
     pause(mut d)
     by_hand(mut d, .Person, "{ \"editor.fontSize\": 20, \"editor.lineNumbers\": false, \"editor.wordWrap\": true }")
     for f in d.page.inner.project.files {
         assert f.text.options.size == 20.0 && f.text.options.line == 30.0 && !f.text.options.numbers
         assert f.text.options.wrap == .On && !f.is_changed()
     }
-    d.say(.Show("src/lamp/mod.rs"))
+    d.say(Msg.at("src/lamp/mod.rs", .Show))
     pause(mut d)
     assert d.page.inner.project.files.all({ f => f.text.options.size == 20.0 && f.text.options.language.len() > 0 })
     by_hand(mut d, .Person, "{ \"editor.fontSize\": 20, }}")

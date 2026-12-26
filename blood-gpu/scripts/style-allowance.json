@@ -11,9 +11,6 @@
   "apps/chat/window": {
     "cases": 1
   },
-  "apps/code": {
-    "cases": 1
-  },
   "apps/git/repository": {
     "cases": 3
   },

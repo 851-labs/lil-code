@@ -17,7 +17,8 @@ scripts/style-allowance.json lets it have:
   cases    a place that hides a new case of one of our enums: `!(x is .A | .B)`, a `_ =>` or `other =>` beside
            cases, and in a package a list of all the cases of an enum of three or more without values: derive
            `std.Variants` and use `values()`. Free are numbers, words, what the engine or the language names,
-           the enums in PICKED, and a `match` on a pair, which isn't read yet. Tests don't count.
+           the enums in PICKED, and a `match` on a pair, which isn't read yet. Names that both one of ours
+           and one of the engine's have count as the engine's. Tests don't count.
   bare     a function or constant with neither `pub` nor `priv` that no other file mentions, so it should be
            `priv`, or any such item that another package names in full, so it should be `pub`. A method called
            on a value isn't seen, nor a type that only its file names: others can still hold its values.

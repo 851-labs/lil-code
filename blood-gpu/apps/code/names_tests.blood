@@ -12,7 +12,7 @@ fn coded() -> kit.testing.Desk<Page, Msg> {
         d.page.names.write(path, words)
     }
     news(mut d)
-    d.say(.Show("src/desk.rs"))
+    d.say(Msg.at("src/desk.rs", .Show))
     pause(mut d)
     d
 }
@@ -51,7 +51,7 @@ test "back and forward go along the places" {
     let d = coded()
     ask(mut d, "helper")
     ask(mut d, "glow")
-    d.say(.Show("README.md"))
+    d.say(Msg.at("README.md", .Show))
     pause(mut d)
     d.say(.Do(.Back))
     pause(mut d)
@@ -96,7 +96,7 @@ test "a name that several places have shows them all, and one click goes to one"
     d.page.names.write("src/third.rs", "fn run(x: Unknown) { x.flip(); }\n")
     d.page.world.write("src/third.rs", "fn run(x: Unknown) { x.flip(); }\n")
     news(mut d)
-    d.say(.Show("src/third.rs"))
+    d.say(Msg.at("src/third.rs", .Show))
     pause(mut d)
     ask(mut d, "flip")
     assert d.page.inner.names.title == "2 definitions of “flip”"
@@ -186,7 +186,7 @@ test "back finds a place again after edits above it, and after the file was clos
     assert at_caret(d) == "src/desk.rs: elper();"
     d.say(.Do(.Forward))
     d.say(.Do(.Forward))
-    d.say(.Close("src/desk.rs"))
+    d.say(Msg.at("src/desk.rs", .Close))
     answer(mut d, .Save)
     d.say(.Do(.Back))
     pause(mut d)

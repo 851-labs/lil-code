@@ -35,7 +35,7 @@ test "a file that opens later has Vim too, and registers are shared" {
     let d = vim()
     d.kind("yy")
     let line = words(d).lines()[0].clone()
-    d.say(.Show("src/main.rs"))
+    d.say(Msg.at("src/main.rs", .Show))
     pause(mut d)
     d.kind("P")
     let i = d.page.inner.project.files.len() - 1

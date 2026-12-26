@@ -38,7 +38,6 @@ fn State.handle(
         s.project.after.push(move msg)
         return
     }
-    if msg.needs_project() && !s.has_project() { return }
     match move msg {
         .Start => {
             s.settings.follow("")
@@ -107,7 +106,6 @@ fn State.handle(
             .None => {}
         }
         .Answer(choice) => s.answer(choice, mut cmds)
-        .Close(path) => s.leave(.Tab(move path), mut cmds)
         .Copy(text) => cmds.copy_text(move text)
         .Look(look) => s.choose(.Person, "window.appearance", .Some(.Word(match look {
             .Light => "light"
@@ -116,65 +114,68 @@ fn State.handle(
         })))
         .ToggleHud => s.tools.toggle_hud()
         .End(m) => s.on_end(m, mut cmds)
-        .Show(path) => s.show(path, true, mut cmds)
-        .Edit(path, m) => s.edit(path, move m, mut cmds)
-        .Find(path, m) => s.find(path, move m, mut cmds)
+        .In(m) => if s.has_project() { s.in_project(move m, mut cmds) }
+    }
+}
+
+priv fn State.in_project(
+    mut s: State, move msg: ProjectMsg, mut cmds: ui.Cmds<Msg>
+) needs { code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, settings.Service } {
+    match move msg {
         .Tree(m) => s.on_tree(move m, mut cmds)
         .Front(on) => s.project.explorer.front = on
-        .On(act, path) => s.act_on(act, path, mut cmds)
-        .Rename { from, to } => s.rename(from, to, mut cmds)
-        .Make { path, what } => s.make(path, what)
-        .Trash { path, undoes } => if !s.is_moving() { s.leave(.Trash { path: move path, undoes }, mut cmds) }
         .Strip(m) => s.on_strip(move m, mut cmds)
         .Carry(m) => s.project.carry.on(move m, mut cmds)
         .Nowhere => { let _ = s.project.carry.take() }
         .Path(m) => match move kit.bars.answer(move m, mut cmds) {
             .Some(.Item(path)) => s.step_to(path, mut cmds)
             .Some(.More(hidden)) => cmds.pull_down(
-                kit.bars.more_steps(s.project.steps(), hidden) { move path => .Reveal(move path) }
+                kit.bars.more_steps(s.project.steps(), hidden) { move path => Msg.at(path, .Reveal) }
             )
             .None => {}
         }
-        .Reveal(path) => s.step_to(path, mut cmds)
-        .Keep(path) => if s.project.at(path) is .Some(i) { s.project.files[i].preview = false }
-        .CloseOthers(path) => s.close_others(path, mut cmds)
-        .Zoom(path, m) => if s.project.at(path) is .Some(i) && s.project.files[i].body is .Picture(was) {
+        .Rename { from, to } => s.rename(from, to, mut cmds)
+        .At(path, m) => s.at(path, move m, mut cmds)
+    }
+}
+priv fn State.at(
+    mut s: State, path: str, move msg: PathMsg, mut cmds: ui.Cmds<Msg>
+) needs { code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, settings.Service } {
+    match move msg {
+        .Do(act) => s.act_on(act, path, mut cmds)
+        .Make(what) => s.make(path, what)
+        .Trash { undoes } => if !s.is_moving() { s.leave(.Trash { path: path.clone(), undoes }, mut cmds) }
+        .Show => s.show(path, true, mut cmds)
+        .Reveal => s.step_to(path, mut cmds)
+        .Close => s.leave(.Tab(path.clone()), mut cmds)
+        .CloseOthers => s.close_others(path, mut cmds)
+        .Edit(m) => s.edit(path, move m, mut cmds)
+        .Find(m) => s.find(path, move m, mut cmds)
+        .Zoom(m) => if s.project.at(path) is .Some(i) && s.project.files[i].body is .Picture(was) {
             let now = was
             now.zoom.on(m, cmds.now())
             s.project.files[i].body = .Picture(now)
         }
-        .KeepMine(path) => if s.project.at(path) is .Some(i) {
+        .Keep => if s.project.at(path) is .Some(i) { s.project.files[i].preview = false }
+        .KeepMine => if s.project.at(path) is .Some(i) {
             s.project.files[i].keep_mine()
             s.wants = .Some(code_id(path))
         }
-        .ReadAgain(path) => if s.project.at(path) is .Some(i) {
+        .ReadAgain => if s.project.at(path) is .Some(i) {
             s.project.files[i].take_theirs()
             s.wants = .Some(code_id(path))
         }
-        .SaveAnew(path) => if !s.is_moving() && s.project.at(path) is .Some(i) {
+        .SaveAnew => if !s.is_moving() && s.project.at(path) is .Some(i) {
             s.project.files[i].save(s.project.root)
         }
-        .SaveCopy(path) => if !s.is_moving() && s.project.at(path) is .Some(i) { s.save_copy(i, 1) }
-        .Retry(path) => if s.project.at(path) is .Some(i) { s.project.files[i].ask() }
-    }
-}
-
-/// Whether it only means something while a project is open.
-priv fn Msg.needs_project(m: Msg) -> bool {
-    match m {
-        .Tree(_) | .Front(_) | .On(_, _) | .Rename { .. } | .Make { .. } | .Trash { .. } | .Strip(_) | .Carry(_)
-        | .Nowhere | .Path(_) | .Reveal(_) | .Keep(_) | .CloseOthers(_) | .Zoom(_, _) | .KeepMine(_)
-        | .ReadAgain(_) | .SaveAnew(_) | .SaveCopy(_) | .Retry(_) => true
-        .Start | .Size(_) | .Settings(_) | .Desk(_) | .InFront(_) | .SaveSoon(_) | .Awake(_) | .Heard(_) | .Do(_)
-        | .Key(_) | .Take | .Slow(_) | .Recents(_) | .Picked | .OpenFolder(_) | .Forget(_) | .Grip(_) | .Quick(_)
-        | .Show(_) | .Close(_) | .Copy(_) | .Edit(_, _) | .Find(_, _) | .Answer(_) | .Look(_) | .ToggleHud
-        | .End(_) | .Names(_) => false
+        .SaveCopy => if !s.is_moving() && s.project.at(path) is .Some(i) { s.save_copy(i, 1) }
+        .Retry => if s.project.at(path) is .Some(i) { s.project.files[i].ask() }
     }
 }
 priv fn State.on_tree(
     mut s: State, move m: kit.tree.Msg, mut cmds: ui.Cmds<Msg>
 ) needs { code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, settings.Service } {
-    let out = cmds.scope(|move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut c =>
+    let out = cmds.scope(|move m: kit.tree.Msg| -> Msg { .In(.Tree(move m)) }) { mut c =>
         s.project.explorer.tree.on(move m, mut c)
     }
     match move out {
@@ -187,10 +188,10 @@ priv fn State.on_tree(
         }
         .Some(.Renamed { id, name }) => {
             let to = code.project.join(code.project.folder_of(id), name)
-            s.handle(.Rename { from: move id, to }, mut cmds)
+            s.handle(.In(.Rename { from: move id, to }), mut cmds)
         }
         .Some(.Made { parent, name, folder }) => s.handle(
-            .Make { path: code.project.join(parent ?? "", name), what: if folder { .Folder } else { .File } }
+            Msg.at(code.project.join(parent ?? "", name), .Make(if folder { .Folder } else { .File }))
             mut cmds
         )
         .Some(.Remove) => s.handle(.Do(.Delete), mut cmds)
@@ -210,7 +211,7 @@ priv fn State.on_strip(
             s.pressed = .Some((id.clone(), now))
             s.show(id, false, mut cmds)
         }
-        .Some(.Close(id)) => s.handle(.Close(move id), mut cmds)
+        .Some(.Close(id)) => s.handle(Msg.at(id, .Close), mut cmds)
         .Some(.Menu(id)) => cmds.context_menu(s.project.tab_menu(id))
         .Some(.Place { id, to }) => if s.project.at(id) is .Some(i) {
             s.project.files[i].preview = false
@@ -363,7 +364,6 @@ fn State.show(mut s: State, path: str, keep: bool, mut cmds: ui.Cmds<Msg>) needs
 }
 /// A folder on the path is chosen in the tree, a file gets the keyboard.
 priv fn State.step_to(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
-    if !s.has_project() { return }
     if s.project.at(path) is .Some(_) {
         s.wants = .Some(code_id(path))
         return
@@ -391,9 +391,8 @@ fn State.drop_file(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs { code
 }
 
 priv fn State.edit(mut s: State, path: str, move m: kit.editor.Msg, mut cmds: ui.Cmds<Msg>) {
-    if !s.has_project() { return }
     let .Some(i) = s.project.at(path) else { return }
-    let out = cmds.scope(|move m: kit.editor.Msg| -> Msg { .Edit(path.clone(), move m) }) { mut c =>
+    let out = cmds.scope(|move m: kit.editor.Msg| -> Msg { Msg.at(path, .Edit(move m)) }) { mut c =>
         s.project.files[i].edit(mut s.vim, move m, mut c)
     }
     if out is .Follow(_) { s.names.asks = true }
@@ -424,7 +423,7 @@ priv fn State.find(mut s: State, path: str, move m: kit.FindMsg, mut cmds: ui.Cm
     let .Some(i) = s.project.at(path) else { return }
     let act = s.project.files[i].finder.on(move m)
     let with = s.project.files[i].finder.replacement()
-    let edited = cmds.scope(|move m: kit.editor.Msg| -> Msg { .Edit(path.clone(), move m) }) { mut c =>
+    let edited = cmds.scope(|move m: kit.editor.Msg| -> Msg { Msg.at(path, .Edit(move m)) }) { mut c =>
         match act {
             .Next => { let _ = s.project.files[i].text.run(.FindNext, mut c); false }
             .Back => { let _ = s.project.files[i].text.run(.FindPrevious, mut c); false }

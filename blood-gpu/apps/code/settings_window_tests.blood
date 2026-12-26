@@ -143,7 +143,7 @@ test "the file opens in a tab, and a save there changes the app" {
     d.redraw()
     pause(mut d)
     assert shown(d) == "/settings.json" && d.page.inner.raised == 1
-    d.say(.Edit("/settings.json", .Text("{ \"editor.tabSize\": 3 } //")))
+    d.say(Msg.at("/settings.json", .Edit(.Text("{ \"editor.tabSize\": 3 } //"))))
     assert d.page.inner.project.files[1].is_changed()
     d.say(.Do(.Save))
     d.frames(4)
@@ -154,10 +154,10 @@ test "the file opens in a tab, and a save there changes the app" {
     assert d.page.inner.project.files[1].text.buffer.saved().contains("window.appearance")
     assert !d.page.inner.project.files[1].is_changed()
     // Edits of both sides are for the person to decide.
-    d.say(.Edit("/settings.json", .Text(" ")))
+    d.say(Msg.at("/settings.json", .Edit(.Text(" "))))
     by_hand(mut d, .Person, "{}")
     assert d.page.inner.project.files[1].disk is .Other { .. }
-    d.say(.KeepMine("/settings.json"))
+    d.say(Msg.at("/settings.json", .KeepMine))
     d.say(.Do(.Save))
     d.frames(4)
     assert written(d, .Person).contains("editor.tabSize") && !d.page.inner.project.files[1].is_changed()

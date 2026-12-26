@@ -146,7 +146,7 @@ priv fn life() -> Life {
     l.say(.Start)
     l.say(.OpenFolder(ROOTS[0].clone()))
     l.calm()
-    for path in PATHS { l.say(.Show(path.clone())) }
+    for path in PATHS { l.say(Msg.at(path, .Show)) }
     l.calm()
     l
 }
@@ -212,14 +212,14 @@ priv fn Life.type_in(mut l: Life, path: str) {
     if !(l.s.project.files[i].body is .Code) { return }
     l.made += 1
     let text = "<${l.made}>"
-    l.say(.Edit(path.clone(), .Text(text.clone())))
+    l.say(Msg.at(path, .Edit(.Text(text.clone()))))
     let w = Words { root: l.s.project.root.clone(), path: path.clone(), text: move text }
     if l.in_tab(w) { l.words.push(move w) }
 }
 /// The person takes back their last edit.
 priv fn Life.undo(mut l: Life, path: str) {
     let before = [l.in_tab(w) for w in l.words]
-    l.say(.Edit(path.clone(), .Key(.Char { ch: 'z' }, ui.Mods { cmd: true })))
+    l.say(Msg.at(path, .Edit(.Key(.Char { ch: 'z' }, ui.Mods { cmd: true }))))
     for i in 0..l.words.len() {
         if !l.words[i].theirs && before[i] && !l.in_tab(l.words[i]) { l.words[i].over = true }
     }
@@ -247,11 +247,11 @@ priv fn Life.keep_mine(mut l: Life, path: str) {
         let theirs = contents.text.clone()
         for w in mut l.words { if w.theirs && w.path == path && theirs.contains(w.text) { w.seen = true } }
     }
-    l.say(.KeepMine(path.clone()))
+    l.say(Msg.at(path, .KeepMine))
 }
 priv fn Life.read_again(mut l: Life, path: str) {
     if l.s.project.at(path) is .Some(i) && l.s.project.files[i].disk is .Other { .. } { l.give_up(path) }
-    l.say(.ReadAgain(path.clone()))
+    l.say(Msg.at(path, .ReadAgain))
 }
 priv fn Life.answer(mut l: Life, choice: Choice) {
     if !(l.s.leaving is .Some(w) && !w.saving) { return }
@@ -290,16 +290,16 @@ test "what is typed is on the disk, in a tab, or given up in so many words" {
             let root = ROOTS[t.pick(ROOTS.len())].clone()
             let what = match t.pick(34) {
                 0 | 1 | 2 | 3 | 4 | 5 => { l.type_in(path); "type $path" }
-                6 | 7 => { l.say(.Show(path.clone())); "show $path" }
+                6 | 7 => { l.say(Msg.at(path, .Show)); "show $path" }
                 8 => { l.preview(path); "look at $path" }
                 9 | 10 | 11 => { l.say(.Do(.Save)); "save" }
                 12 | 13 => { l.write(root, path); "write $root/$path" }
                 14 => { l.remove(root, path); "remove $root/$path" }
                 15 => { l.keep_mine(path); "keep mine $path" }
                 16 => { l.read_again(path); "read again $path" }
-                17 => { l.say(.SaveAnew(path.clone())); "save anew $path" }
-                18 => { l.say(.Close(path.clone())); "close $path" }
-                19 => { l.say(.CloseOthers(path.clone())); "close others than $path" }
+                17 => { l.say(Msg.at(path, .SaveAnew)); "save anew $path" }
+                18 => { l.say(Msg.at(path, .Close)); "close $path" }
+                19 => { l.say(Msg.at(path, .CloseOthers)); "close others than $path" }
                 20 => { l.say(.OpenFolder(root.clone())); "open $root" }
                 21 => { l.say(.Do(.CloseFolder)); "close folder" }
                 22 => { l.say(.Do(.Quit)); "quit" }
@@ -370,7 +370,7 @@ test "a file with two kinds of line endings says that saving changes them" {
     assert l.s.project.files[i].news() is .None
     l.type_in(PATHS[0])
     assert l.s.project.files[i].news() is .Some(_)
-    l.say(.SaveAnew(PATHS[0].clone()))
+    l.say(Msg.at(PATHS[0], .SaveAnew))
     l.calm()
     assert l.s.project.files[i].news() is .None && !l.disk.text(ROOTS[0], PATHS[0]).contains("\r")
 }
@@ -402,7 +402,7 @@ test "a text whose file can't be read any more is saved to a copy" {
     l.type_in(PATHS[2])
     let i = l.s.project.at(PATHS[2]) ?? 0
     l.s.project.files[i].fail_read(.NoPermission)
-    l.say(.SaveCopy(PATHS[2].clone()))
+    l.say(Msg.at(PATHS[2], .SaveCopy))
     l.calm()
     assert l.disk.text(ROOTS[0], "in/a copy 2.txt").contains(l.words[0].text)
     assert l.s.project.files[i].path == "in/a copy 2.txt" && !l.s.project.files[i].is_changed()

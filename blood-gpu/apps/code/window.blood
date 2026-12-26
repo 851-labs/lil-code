@@ -62,7 +62,7 @@ fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     s.strokes.bind(mut v, s.map, s.places()) { m => .Key(m) }
     if v.look().key != s.awake { v.tell(.Awake(v.look().key)) }
     let front = s.has_project() && v.is_focused(s.project.explorer.tree.focus_id())
-    if front != s.project.explorer.front { v.tell(.Front(front)) }
+    if front != s.project.explorer.front { v.tell(.In(.Front(front))) }
     let root = v.scope_id().child("code")
     v.row("code", ui.Box { h: .Fill }) { mut v =>
         if s.has_project() { s.draw_project(s.project, p, mut v) } else { s.draw_chooser(w, h, p, mut v) }
@@ -90,7 +90,7 @@ fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     if s.has_project() {
         let tabs = s.project.tabs()
         s.project.strip.draw_carried(mut v, s.project.carry, tabs, p)
-        s.project.carry.finish(mut v, .Nowhere) { move m => .Carry(move m) }
+        s.project.carry.finish(mut v, .In(.Nowhere)) { move m => .In(.Carry(move m)) }
     }
     s.draw_names(p, mut v)
     s.quick.draw(p, mut v)
@@ -171,7 +171,7 @@ priv fn Project.draw_side(pr: Project, w: f32, h: f32, p: kit.Palette, mut v: ui
     )
     let room = std.num.max(1.0, h - top - HEADER)
     kit.place(mut v, "tree", ui.Rect.new(0.0, top + HEADER, w, room)) { mut v =>
-        v.scope("files", |move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut v =>
+        v.scope("files", |move m: kit.tree.Msg| -> Msg { .In(.Tree(move m)) }) { mut v =>
             pr.explorer.tree.draw_with(tree_icons(), pr.carry, p, mut v, w, room)
         }
     }
@@ -202,10 +202,10 @@ fn Project.steps(pr: Project) -> Vec<kit.bars.Step> {
 }
 fn Project.tab_menu(pr: Project, path: str) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
-    m.item("Close", .Close(path.clone()))
-    m.item("Close Others", .CloseOthers(path.clone()))
+    m.item("Close", Msg.at(path, .Close))
+    m.item("Close Others", Msg.at(path, .CloseOthers))
     m.enabled(pr.files.len() > 1)
-    if pr.at(path) is .Some(i) && pr.files[i].preview { m.item("Keep Open", .Keep(path.clone())) }
+    if pr.at(path) is .Some(i) && pr.files[i].preview { m.item("Keep Open", Msg.at(path, .Keep)) }
     if own_at(path) is .Some(_) { return move m }
     m.line()
     m.item("Copy Path", .Copy("${pr.root}/$path"))
@@ -226,7 +226,7 @@ priv fn Project.draw_stage(
         mut v, "tabs", ui.Rect.new(before, (kit.TOOLBAR_HEIGHT - kit.strip.HEIGHT) / 2.0, wide, kit.strip.HEIGHT)
     ) { mut v =>
         let bar = kit.strip.Bar { label: "Open Files", tabs, selected: pr.shown, w: wide, under: .Some(p.content) }
-        kit.strip.draw(mut v, "strip", pr.strip, pr.carry, bar, p) { move m => .Strip(move m) }
+        kit.strip.draw(mut v, "strip", pr.strip, pr.carry, bar, p) { move m => .In(.Strip(move m)) }
     }
     let .Some(i) = pr.at(pr.shown) else {
         let text = if slow.is_empty() { "Choose one in the explorer." } else { slow.clone() }
@@ -238,7 +238,7 @@ priv fn Project.draw_stage(
     let y = kit.TOOLBAR_HEIGHT - 4.0
     let steps = pr.steps()
     kit.place(mut v, "path", ui.Rect.new(0.0, y, w, kit.bars.PATH_H)) { mut v =>
-        kit.bars.path_bar(mut v, "bar", kit.bars.Path { label: "Path", steps, w }, p) { move m => .Path(move m) }
+        kit.bars.path_bar(mut v, "bar", kit.bars.Path { label: "Path", steps, w }, p) { move m => .In(.Path(move m)) }
     }
     y += kit.bars.PATH_H
     let news: Option<News> = if slow.is_empty() { f.news() } else { .Some(News { words: slow.clone(), tone: .Accent }) }
@@ -268,15 +268,15 @@ fn File.news(f: File) -> Option<News> {
     match f.disk {
         .Lost(.Missing) => .Some(News {
             words: "The file was deleted on disk. Its text is still here."
-            acts: [("Save Again", .SaveAnew(f.path.clone()))]
+            acts: [("Save Again", Msg.at(f.path, .SaveAnew))]
         })
         .Lost(_) => .Some(News {
             words: "The file can’t be read any more. Its text is still here."
-            acts: [("Save a Copy", .SaveCopy(f.path.clone()))]
+            acts: [("Save a Copy", Msg.at(f.path, .SaveCopy))]
         })
         .Other { .. } => .Some(News {
             words: "The file has changed on disk, and you have edits of your own."
-            acts: [("Keep Mine", .KeepMine(f.path.clone())), ("Read Again", .ReadAgain(f.path.clone()))]
+            acts: [("Keep Mine", Msg.at(f.path, .KeepMine)), ("Read Again", Msg.at(f.path, .ReadAgain))]
         })
         .Same => if f.is_changed() && f.text.buffer.was_mixed {
             .Some(News {
@@ -313,7 +313,7 @@ priv fn File.draw_body(f: File, root: str, r: ui.Rect, p: kit.Palette, mut v: ui
         .Reading => {}
         .Code => {
             kit.place(mut v, "text", r) { mut v =>
-                v.scope("file $path", |move m: kit.editor.Msg| -> Msg { .Edit(path.clone(), move m) }) { mut v =>
+                v.scope("file $path", |move m: kit.editor.Msg| -> Msg { Msg.at(path, .Edit(move m)) }) { mut v =>
                     f.text.draw(p, mut v, r.w, r.h)
                 }
             }
@@ -323,13 +323,13 @@ priv fn File.draw_body(f: File, root: str, r: ui.Rect, p: kit.Palette, mut v: ui
             let source = i.source(root, path)
             let (width, height) = (i.width.to_u64(), i.height.to_u64())
             let look = kit.images.Image { source, name: f.name.clone(), width, height }
-            kit.viewer.image(mut v, "image", i.zoom, look, ui.Size { w: r.w, h: r.h }, p) { m => .Zoom(path.clone(), m) }
+            kit.viewer.image(mut v, "image", i.zoom, look, ui.Size { w: r.w, h: r.h }, p) { m => Msg.at(path, .Zoom(m)) }
         }
         .Excuse(why) => kit.place(mut v, "excuse", r) { mut v =>
             let (symbol, title, text) = excuse(why)
             let retry = may_retry(why)
             let e = kit.EmptyState { symbol, title, text, action: if retry { "Try Again" } else { "" } }
-            kit.empty_state(mut v, "words", e, p, if retry { .Some(.Retry(path.clone())) } else { .None }, .None)
+            kit.empty_state(mut v, "words", e, p, if retry { .Some(Msg.at(path, .Retry)) } else { .None }, .None)
         }
     }
 }
@@ -343,7 +343,7 @@ priv fn File.draw_finder(f: File, r: ui.Rect, p: kit.Palette, mut v: ui.View<Msg
         found: if some { .Places { at: if at is .Some(i) { i + 1 } else { 0 }, of } } else { .Nothing }
     }
     let place = ui.Rect.new(r.w - bar.w - 18.0, r.y + 6.0, bar.w, kit.find_bar_height(f.finder, bar))
-    v.scope("find $path", |move m: kit.FindMsg| -> Msg { .Find(path.clone(), move m) }) { mut v =>
+    v.scope("find $path", |move m: kit.FindMsg| -> Msg { Msg.at(path, .Find(move m)) }) { mut v =>
         kit.place(mut v, "over", place) { mut v => kit.find_bar(mut v, "bar", f.finder, bar, p) }
     }
 }

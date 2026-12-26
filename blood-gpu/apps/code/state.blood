@@ -26,28 +26,40 @@ pub enum Msg {
     /// The panel for a folder has closed.
     Picked
     OpenFolder(str), Forget(str)
-    Tree(kit.tree.Msg)
-    /// The explorer got the keyboard, or lost it.
-    Front(bool)
-    /// A command for this file or folder. "" is the project.
-    On(Act, str)
-    Rename { from: str, to: str }, Make { path: str, what: code.project.New }
-    /// To the Trash, once what is on its way is done. `undoes` is the step that this takes back.
-    Trash { path: str, undoes: Option<core.Ticket> }
     Grip(kit.panes.DividerMsg)
-    Strip(kit.strip.TabMsg), Carry(kit.reorder.CarryMsg), Nowhere
-    Path(kit.bars.BarMsg), Reveal(str)
     Names(NamesMsg)
-    Quick(kit.PaletteMsg), Show(str), Keep(str), Close(str), CloseOthers(str), Copy(str)
-    /// For the open file with this path.
-    Edit(str, kit.editor.Msg), Find(str, kit.FindMsg), Zoom(str, kit.viewer.ZoomMsg)
-    KeepMine(str), ReadAgain(str), SaveAnew(str), SaveCopy(str), Retry(str)
+    Quick(kit.PaletteMsg), Copy(str)
+    /// What only means something while a project is open. Without one nothing happens.
+    In(ProjectMsg)
     /// The answer to the question whether to save.
     Answer(Choice)
     Look(ui.Appearance), ToggleHud
     /// About quitting, while the last settings are being saved.
     End(EndMsg)
 }
+pub enum ProjectMsg {
+    Tree(kit.tree.Msg)
+    /// The explorer got the keyboard, or lost it.
+    Front(bool)
+    Strip(kit.strip.TabMsg), Carry(kit.reorder.CarryMsg), Nowhere
+    Path(kit.bars.BarMsg)
+    Rename { from: str, to: str }
+    /// About one file or folder, by its path. "" is the project.
+    At(str, PathMsg)
+}
+pub enum PathMsg {
+    /// A command for it.
+    Do(Act)
+    Make(code.project.New)
+    /// To the Trash, once what is on its way is done. `undoes` is the step that this takes back.
+    Trash { undoes: Option<core.Ticket> }
+    Show, Reveal
+    // The rest is for an open file.
+    Keep, Close, CloseOthers
+    Edit(kit.editor.Msg), Find(kit.FindMsg), Zoom(kit.viewer.ZoomMsg)
+    KeepMine, ReadAgain, SaveAnew, SaveCopy, Retry
+}
+fn Msg.at(path: str, move what: PathMsg) -> Msg { .In(.At(path.clone(), move what)) }
 @derive(Copy, Eq) enum Choice { Save, Drop, Stay }
 
 /// A folder on its way. `slow` once the window says so.

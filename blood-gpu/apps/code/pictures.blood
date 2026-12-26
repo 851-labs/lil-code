@@ -56,24 +56,24 @@ fn State.next_picture(
             .Do(.Settings), .Settings([told(.Person, "{\n    \"editor.fontSize\" 15\n}\n")])
         ]
         .Project | .Conflict | .Search | .Rename | .WrongName => [
-            .OpenFolder(SAMPLE.clone()), .Show("README.md"), .Show("src/main.rs"), .Show("src/shade/mod.rs")
-            .Show("src/lamp/mod.rs"), .Tree(.Rows(.Beside))
+            .OpenFolder(SAMPLE.clone()), Msg.at("README.md", .Show), Msg.at("src/main.rs", .Show)
+            Msg.at("src/shade/mod.rs", .Show), Msg.at("src/lamp/mod.rs", .Show), .In(.Tree(.Rows(.Beside)))
         ]
     }
     for m in move steps { ui.dispatch_with(mut w, mut s, move m, posed, on) }
     if pose is .Search { ui.dispatch_with(mut w, mut s, .Do(.Search), posed, on) }
     if pose is .Rename | .WrongName {
-        ui.dispatch_with(mut w, mut s, .On(.Rename, "src/main.rs"), posed, on)
+        ui.dispatch_with(mut w, mut s, Msg.at("src/main.rs", .Do(.Rename)), posed, on)
         if pose is .WrongName {
             // As a paste of a name that the row above has.
             let all = ui.FieldSelection { anchor: 0, caret: "main.rs".len() }
             let change = ui.FieldChange { operation: .Paste, selection: all, text: "lamp" }
-            ui.dispatch_with(mut w, mut s, .Tree(.Name(.Edit(move change))), posed, on)
-            ui.dispatch_with(mut w, mut s, .Tree(.Name(.Enter)), posed, on)
+            ui.dispatch_with(mut w, mut s, .In(.Tree(.Name(.Edit(move change)))), posed, on)
+            ui.dispatch_with(mut w, mut s, .In(.Tree(.Name(.Enter))), posed, on)
         }
     }
     if pose is .Conflict {
-        ui.dispatch_with(mut w, mut s, .Edit("src/lamp/mod.rs", .Text("// ")), posed, on)
+        ui.dispatch_with(mut w, mut s, Msg.at("src/lamp/mod.rs", .Edit(.Text("// "))), posed, on)
         if s.project.at("src/lamp/mod.rs") is .Some(i) {
             let theirs = code.project.Contents { text: "// Not here any more.\n" }
             s.project.files[i].read(move theirs, code.project.Stamp.new(1, 0, 0))
