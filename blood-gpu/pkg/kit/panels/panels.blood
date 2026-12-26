@@ -1,0 +1,250 @@
+/// The panels of an editor's side bar. Each has a title that opens and closes it, the open ones share the height, and
+/// a title between two open ones can be dragged. For a title in a page that grows there is `kit.collapsible`.
+///
+/// ```blood
+/// let side = kit.panels.Side { label: "Files", panels: s.parts, w, h }
+/// kit.panels.draw(mut v, "side", s.panels, side, p, { move m => .Side(move m) }) { mut v, i, tall => … }
+/// // in `on`:
+/// if s.panels.on(move m, mut cmds) is .Some(e) { … e.panel … e.action … }
+/// ```
+namespace kit.panels
+
+pub struct Panel {
+    pub id: str
+    pub title: str
+    /// Quiet, after the title.
+    pub detail: str = ""
+    /// At the end of the title while it is open.
+    pub actions: Vec<Action> = []
+}
+pub struct Action { pub id: str, pub label: str, pub symbol: kit.Symbol }
+
+/// An action that was pressed.
+@derive(Eq) pub struct Event { pub panel: str, pub action: str }
+
+/// Which panels are open, and how they share the height.
+pub struct Panels {
+    priv open: Vec<Open>
+    priv held: Option<Hold> = .None
+}
+pub struct Open { priv id: str, priv share: f32 }
+/// The title under the hand, and how it was when the hand took it.
+pub struct Hold { priv i: u64, priv y: f32, priv ids: Vec<str>, priv bodies: Vec<f32>, priv pair: (u64, u64) }
+
+pub fn Panels.new(open: Vec<str>) -> Panels { Panels { open: [Open { id: id.clone(), share: 0.0 } for id in open] } }
+pub fn Panels.is_open(s: Panels, id: str) -> bool { s.open.any({ o => o.id == id }) }
+priv fn Panels.share(s: Panels, id: str) -> f32 {
+    match s.open.find_index({ o => o.id == id }) { .Some(i) => s.open[i].share, .None => 0.0 }
+}
+pub fn Panels.toggle(mut s: Panels, id: str) {
+    if s.is_open(id) { s.open.retain({ o => o.id != id }) } else { s.open.push(Open { id: id.clone(), share: 0.0 }) }
+}
+priv fn Panels.keep(mut s: Panels, ids: [str], bodies: [f32]) {
+    for i in 0..ids.len() {
+        let id = ids[i]
+        if s.open.find_index({ o => o.id == id }) is .Some(k) { s.open[k].share = bodies[i] }
+    }
+}
+
+pub enum PanelMsg {
+    Toggle(str)
+    Walk(ui.Id)
+    Act(Event)
+    Take(Hold)
+    /// The hand is at this height in the window.
+    Drag(f32)
+    Drop
+    /// Moved with the keyboard.
+    Nudge { hold: Hold, by: f32 }
+}
+
+pub fn Panels.on<Msg>(mut s: Panels, move m: PanelMsg, mut cmds: ui.Cmds<Msg>) -> Option<Event> {
+    match move m {
+        .Toggle(id) => s.toggle(id)
+        .Walk(at) => cmds.focus(at)
+        .Act(e) => return .Some(move e)
+        .Take(h) => s.held = .Some(move h)
+        .Drag(y) => {
+            let to = match s.held { .Some(h) => moved(h.bodies, h.pair, y - h.y), .None => return .None }
+            let ids = match s.held { .Some(h) => h.ids.clone(), .None => return .None }
+            s.keep(ids, to)
+        }
+        .Drop => s.held = .None
+        .Nudge { hold, by } => s.keep(hold.ids, moved(hold.bodies, hold.pair, by))
+    }
+    .None
+}
+
+pub struct Side { pub label: view str, pub panels: view Vec<Panel>, pub w: f32, pub h: f32 }
+
+/// How tall the bodies are now, and where they are going.
+struct Plan { now: Vec<f32>, to: Vec<f32>, open: Vec<bool>, bar: ui.Id }
+/// How tall body `i` is laid out: what it is going to have, so that nothing in it moves on the way.
+fn Plan.height(l: Plan, i: u64) -> f32 { std.num.max(l.now[i], l.to[i]) }
+
+/// `body` draws panel `i` in a box as wide as the side bar and as tall as its last argument.
+pub fn draw<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, s: Panels, b: Side, p: kit.Palette, send: |move PanelMsg| -> Msg,
+    body: |mut ui.View<Msg>, u64, f32| -> ()
+) {
+    let bar = v.scope_id().child(key)
+    let all = v.open_stack(key, ui.Box { w: .Fixed(b.w), h: .Fixed(b.h), style: clips(mut v) })
+    let plan = plan(mut v, s, b, bar, p)
+    let col = v.open_col("panels", ui.Box { w: .Fixed(b.w), h: .Fixed(b.h) })
+    for i in 0..plan.now.len() {
+        head(mut v, b, plan, i, p, send)
+        if plan.now[i] > 0.0 {
+            let g = open_body(mut v, b, plan, i)
+            body(mut v, i, plan.height(i))
+            close_body(mut v, move g)
+        }
+    }
+    v.end(move col)
+    grips(mut v, s, b, plan, p, send)
+    v.end(move all)
+    v.describe_role(.Group)
+    v.describe_name(b.label)
+}
+
+priv fn clips<Msg>(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { clip_children: true }) }
+
+fn plan<Msg>(mut v: ui.View<Msg>, s: Panels, b: Side, bar: ui.Id, p: kit.Palette) -> Plan {
+    let panels = b.panels.view_of()
+    let open = [s.is_open(x.id) for x in panels]
+    let to = bodies(open, [s.share(x.id) for x in panels], b.h - HEAD * panels.len().to_f32())
+    let token = p.motion().token()
+    let now: Vec<f32> = []
+    for i in 0..panels.len() {
+        // Under the hand they are exactly where it is.
+        let held: Option<f32> = if s.held is .Some(_) { .Some(to[i]) } else { .None }
+        now.push(std.num.max(0.0, v.spring_held("body ${panels[i].id}", to[i], held, token)))
+    }
+    Plan { now: move now, to: move to, open: move open, bar }
+}
+
+priv fn head_key(id: str) -> str { "head $id" }
+/// What has the keyboard in the title of panel `id`, for `cmds.focus`.
+pub fn head_id(side: ui.Id, id: str) -> ui.Id { kit.touch_id(side.child("panels").child(head_key(id))) }
+
+fn head<Msg: std.Clone>(
+    mut v: ui.View<Msg>, b: Side, plan: Plan, i: u64, p: kit.Palette, send: |move PanelMsg| -> Msg
+) {
+    let one: view Panel = b.panels[i]
+    let open = plan.open[i]
+    let id = head_id(plan.bar, one.id)
+    let feel = kit.feel(mut v, id, kit.Use {}, p)
+    let font = p.weight(.Subheadline, ui.FACE_SEMIBOLD)
+    let look = v.style(ui.Style { focus_for: id })
+    let box = v.open_stack(head_key(one.id), ui.Box { w: .Fixed(b.w), h: .Fixed(HEAD), style: look })
+    let fill = if feel.press { p.press } else if feel.hover { p.hover } else { p.fill_weak }
+    kit.plate(mut v, ui.Rect.new(0.0, 0.0, b.w, HEAD), 0.0, fill)
+    if i > 0 { kit.plate(mut v, ui.Rect.new(0.0, 0.0, b.w, 0.5), 0.0, p.separator) }
+    let actions = if open { one.actions.len().to_f32() * ACTION } else { 0.0 }
+    let room = b.w - TITLE_X - kit.SPACE_S - actions
+    let title = kit.shorten(mut v, one.title, font, room, .End)
+    let wide = v.measure_text(title, font)
+    kit.line(mut v, title, TITLE_X, room + 2.0, font, p.label)
+    let left = room - wide - 6.0
+    if !one.detail.is_empty() && left > 24.0 {
+        let quiet = p.font(.Subheadline)
+        let detail = kit.shorten(mut v, one.detail, quiet, left, .End)
+        kit.line(mut v, detail, TITLE_X + wide + 6.0, left + 2.0, quiet, p.secondary)
+    }
+    let turns = send(.Toggle(one.id.clone()))
+    kit.touch(mut v, one.title, kit.Use {}, turns.clone())
+    v.describe_role(.Disclosure)
+    v.describe(if open { ui.EXPANDED } else { ui.COLLAPSED }, one.detail)
+    v.on_key(if open { .Left } else { .Right }, ui.Mods {}, move turns)
+    if i > 0 { v.on_key(.Up, ui.Mods {}, send(.Walk(head_id(plan.bar, b.panels[i - 1].id)))) }
+    if i + 1 < b.panels.len() { v.on_key(.Down, ui.Mods {}, send(.Walk(head_id(plan.bar, b.panels[i + 1].id)))) }
+    let turn = v.spring("turn", kit.flag(open), p.motion().token())
+    let arrow = kit.open_at(mut v, "arrow", 4.0, (HEAD - 16.0) / 2.0)
+    kit.chevron(mut v, turn, 16.0, p.secondary)
+    v.end(move arrow)
+    if open { act(mut v, one, b.w - kit.SPACE_XS - actions, p, send) }
+    v.end(move box)
+}
+priv const TITLE_X: f32 = 22.0
+priv const ACTION: f32 = 22.0
+
+priv fn act<Msg: std.Clone>(
+    mut v: ui.View<Msg>, one: Panel, x: f32, p: kit.Palette, send: |move PanelMsg| -> Msg
+) {
+    for k in 0..one.actions.len() {
+        let a: view Action = one.actions[k]
+        let hold = kit.open_at(mut v, "at ${a.id}", x + ACTION * k.to_f32(), (HEAD - 20.0) / 2.0)
+        kit.icon_button(
+            mut v, "act", a.label, a.symbol.clone(),
+            kit.IconButton { role: .Ghost, side: 20.0, size: 11.0, corner: p.m.radii.small }, p,
+            send(.Act(Event { panel: one.id.clone(), action: a.id.clone() }))
+        )
+        v.end(move hold)
+    }
+}
+
+struct Body { clip: ui.Group, page: ui.Group }
+
+/// The body keeps the height it is going to have, and what doesn't show yet is cut off.
+priv fn open_body<Msg>(mut v: ui.View<Msg>, b: Side, plan: Plan, i: u64) -> Body {
+    let clip = v.open_col(
+        "body ${b.panels[i].id}", ui.Box { w: .Fixed(b.w), h: .Fixed(plan.now[i]), style: clips(mut v) }
+    )
+    // On its way out it can't be read or reached any more.
+    if !plan.open[i] { v.decorative() }
+    Body { clip: move clip, page: v.open_stack("page", ui.Box { w: .Fixed(b.w), h: .Fixed(plan.height(i)) }) }
+}
+priv fn close_body<Msg>(mut v: ui.View<Msg>, move g: Body) {
+    let Body { clip, page } = move g
+    v.end(move page)
+    v.end(move clip)
+}
+
+priv const GRIP: f32 = 6.0
+priv const STEP: f32 = 10.0
+
+/// Over the upper edge of each title that has an open panel over it and one under it.
+fn grips<Msg>(
+    mut v: ui.View<Msg>, s: Panels, b: Side, plan: Plan, p: kit.Palette, send: |move PanelMsg| -> Msg
+) {
+    let y: f32 = 0.0
+    for i in 0..plan.now.len() {
+        if around(plan.open, i) is .Some(pair) { grip(mut v, s, b, plan, i, pair, y, send) }
+        y += HEAD + plan.now[i]
+    }
+}
+
+priv fn grip<Msg>(
+    mut v: ui.View<Msg>, s: Panels, b: Side, plan: Plan, i: u64, pair: (u64, u64), y: f32,
+    send: |move PanelMsg| -> Msg
+) {
+    let name = "grip ${b.panels[i].id}"
+    let hold = kit.open_at(mut v, name, 0.0, y - GRIP / 2.0)
+    let id = v.scope_id().child("line")
+    v.rect("line", ui.Box { w: .Fixed(b.w), h: .Fixed(GRIP), style: v.style(ui.Style { focus_for: id }) })
+    v.describe_role(.Splitter)
+    v.describe_name("Resize ${b.panels[pair.0].title}")
+    v.describe_u64(0u8, std.f32.round(plan.to[pair.0]).to_u64())
+    let held = match s.held { .Some(h) => h.i == i, .None => false }
+    if v.is_hovered(id) || held { v.pointer(.ResizeNS) }
+    let ids = [x.id.clone() for x in b.panels.view_of()]
+    let to = plan.to.clone()
+    v.on_input { move e =>
+        let at = e.rect.y + e.y
+        match e.kind {
+            .Down { button: .Left, .. } => {
+                let hold = Hold { i, y: at, ids: ids.clone(), bodies: to.clone(), pair }
+                .Send(send(.Take(move hold)))
+            }
+            .Move => if held { .Send(send(.Drag(at))) } else { .Pass }
+            .Up { .. } | .Cancel => if held { .Send(send(.Drop)) } else { .Pass }
+            .Key { key, .. } => {
+                let by = match key { .Up => 0.0 - STEP, .Down => STEP, _ => return .Pass }
+                let hold = Hold { i, y: 0.0, ids: ids.clone(), bodies: to.clone(), pair }
+                .Send(send(.Nudge { hold: move hold, by }))
+            }
+            _ => .Pass
+        }
+    }
+    v.keep_focus()
+    v.end(move hold)
+}

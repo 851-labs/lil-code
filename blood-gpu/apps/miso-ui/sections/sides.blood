@@ -1,0 +1,66 @@
+/// The side bar of an editor, with panels that share its height.
+namespace miso_ui.sides
+
+pub enum Msg { Side(kit.panels.PanelMsg) }
+pub struct State { side: kit.panels.Panels, parts: Vec<kit.panels.Panel>, said: str = "" }
+
+pub fn start() -> State {
+    State {
+        side: kit.panels.Panels.new(["files", "outline"])
+        parts: [
+            kit.panels.Panel {
+                id: "files", title: "Files", detail: "Project"
+                actions: [
+                    kit.panels.Action { id: "new", label: "New File", symbol: .Plus }
+                    kit.panels.Action { id: "reload", label: "Reload Files", symbol: .ArrowClockwise }
+                ]
+            }
+            kit.panels.Panel { id: "outline", title: "Outline" }
+            kit.panels.Panel { id: "timeline", title: "Timeline", detail: "divider.blood" }
+        ]
+    }
+}
+
+priv const W: f32 = 260.0
+priv const H: f32 = 340.0
+priv const LINE: f32 = 20.0
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    miso_ui.shelf(mut v, "Side bar", 24.0, w, p) { mut v =>
+        let look = v.style(ui.Style {
+            bg: .Some(p.content), border: .Some(p.separator), border_w: 1.0, radius: p.m.radii.panel, squircle: true
+            clip_children: true
+        })
+        v.stack("window", ui.Box { w: .Fixed(W), h: .Fixed(H), style: look }) { mut v =>
+            let side = kit.panels.Side { label: "Side Bar", panels: s.parts, w: W, h: H }
+            kit.panels.draw(mut v, "side", s.side, side, p, { move m => .Side(move m) }) { mut v, i, tall =>
+                lines(mut v, i, tall, p)
+            }
+        }
+    }
+    miso_ui.shelf(mut v, "Last", 17.0, w, p) { mut v =>
+        let said = if s.said.is_empty() { "Press a title, or drag it between two open panels." } else { s.said }
+        miso_ui.say(mut v, "said", said, 0.0, p.font(.Body), p.secondary)
+    }
+}
+
+const WORDS: [[str; 4]; 3] = [
+    ["Sources", "Tests", "README.md", "LICENSE"], ["Divider", "Divider.on", "Span", "divider"]
+    ["Now", "Today, 11:20", "Yesterday, 18:02", "Monday, 9:45"]
+]
+
+priv fn lines(mut v: ui.View<Msg>, i: u64, tall: f32, p: kit.Palette) {
+    let pad = ui.Insets { left: 22.0, top: kit.SPACE_XS, right: kit.SPACE_S }
+    v.col("lines", ui.Box { h: .Fixed(tall), pad }) { mut v =>
+        for k in 0..WORDS[i].len {
+            if (k + 1).to_f32() * LINE > tall { break }
+            miso_ui.say(mut v, "line $k", WORDS[i][k], 0.0, p.font(.Body), p.label)
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Side(m) => if s.side.on(move m, mut cmds) is .Some(e) { s.said = "${e.action} in ${e.panel}" }
+    }
+}

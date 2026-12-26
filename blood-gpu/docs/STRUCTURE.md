@@ -40,6 +40,8 @@ A folder groups files, and a namespace can span folders. Inside a package a fold
 | `pkg/kit` | `navigation` |
 | `pkg/kit` | `strip` |
 | `pkg/kit` | `bars` |
+| `pkg/kit` | `panels` |
+| `pkg/kit` | `pages` |
 | `pkg/kit` | `toolbar` |
 | `pkg/kit` | `pickers` |
 | `pkg/kit` | `commands` |

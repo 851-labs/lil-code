@@ -1,0 +1,87 @@
+/// A list with what is chosen in it beside it. Without room for both, what is chosen slides over the list and has a way
+/// back.
+namespace kit.pages
+
+pub struct MasterDetail {
+    pub label: view str
+    /// What the list is called, for the way back, and what is chosen.
+    pub list: view str
+    pub title: view str
+    /// Something is chosen. Only a narrow one looks at this.
+    pub open: bool
+    pub w: f32
+    pub h: f32
+    pub list_w: f32 = 220.0
+    /// How narrow the detail may get beside the list.
+    pub least: f32 = 320.0
+}
+
+/// Whether both fit beside each other.
+pub fn MasterDetail.wide(m: MasterDetail) -> bool { m.w >= m.list_w + 1.0 + m.least }
+
+/// The room for the list, and for what is chosen in it.
+pub fn MasterDetail.list_size(m: MasterDetail) -> ui.Size {
+    if m.wide() { ui.Size { w: m.list_w, h: m.h } } else { ui.Size { w: m.w, h: m.h - BAR_H } }
+}
+pub fn MasterDetail.detail_size(m: MasterDetail) -> ui.Size {
+    ui.Size { w: if m.wide() { m.w - m.list_w - 1.0 } else { m.w }, h: m.list_size().h }
+}
+
+/// Answer `back` by choosing nothing. The two keep their keys when the room changes, so they keep their state.
+@inline
+pub fn master_detail<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, m: MasterDetail, p: kit.Palette, move back: Msg,
+    list: |mut ui.View<Msg>| -> (), detail: |mut ui.View<Msg>| -> ()
+) {
+    let wide = m.wide()
+    let all = open_all(mut v, key, m.w, m.h)
+    if !wide { way_back(mut v, m, p, move back) }
+    let room = ui.Size { w: m.w, h: m.list_size().h }
+    let top: u64 = if m.open { 1 } else { 0 }
+    let at = v.spring("depth", top.to_f32(), p.motion().token())
+    let under = open_layers(mut v, room)
+    if place(m, 0, at, top) is .Some(x) {
+        let g = open_layer(mut v, "list", x, m.list_size(), wide || !m.open, p)
+        list(mut v)
+        close_layer(mut v, move g)
+    }
+    if place(m, 1, at, top) is .Some(x) {
+        let g = open_detail(mut v, x, m.detail_size(), wide, m.open, p)
+        detail(mut v)
+        close_layer(mut v, move g)
+    }
+    if wide {
+        kit.ornament(
+            mut v, "line", ui.Rect.new(m.list_w, 0.0, 1.0, room.h), ui.Style { bg: .Some(p.separator) }
+        ) { mut _v => }
+    }
+    v.end(move under)
+    v.end(move all)
+    v.describe_role(.Group)
+    v.describe_name(m.label)
+}
+
+priv fn way_back<Msg: std.Clone>(mut v: ui.View<Msg>, m: MasterDetail, p: kit.Palette, move back: Msg) {
+    if m.open {
+        bar(mut v, "${m.title}", "${m.list}", m.w, p, move back)
+    } else {
+        bar(mut v, "${m.list}", "", m.w, p, move back)
+    }
+}
+
+/// Where part `i` starts, or nothing if it doesn't show.
+fn place(m: MasterDetail, i: u64, at: f32, top: u64) -> Option<f32> {
+    if m.wide() { return .Some(if i == 0 { 0.0 } else { m.list_w + 1.0 }) }
+    match offset(i, at, top) { .Some(by) => .Some(by * m.w), .None => .None }
+}
+
+/// Beside the list its box starts at the start as well, and is wider by the list.
+priv fn open_detail<Msg>(mut v: ui.View<Msg>, x: f32, size: ui.Size, wide: bool, open: bool, p: kit.Palette) -> Layer {
+    let whole = if wide { size.w + x } else { size.w }
+    let hold = v.open_row(
+        "detail", ui.Box { w: .Fixed(whole), h: .Fixed(size.h), pad: ui.Insets { left: std.num.max(x, 0.0) } }
+    )
+    if !wide && !open { v.decorative() }
+    let look = v.style(ui.Style { bg: .Some(p.content) })
+    Layer { hold: move hold, page: v.open_stack("page", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: look }) }
+}

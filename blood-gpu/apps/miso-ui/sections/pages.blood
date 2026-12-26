@@ -1,0 +1,97 @@
+/// Pages that slide over each other, and a list with its detail.
+namespace miso_ui.pages
+
+pub enum Msg { Open { page: u64, from: ui.Id }, Back, Pick(u64), Unpick, Narrow }
+
+pub struct State {
+    pages: kit.pages.Stack<u64>
+    picked: Option<u64> = .Some(1)
+    /// The last one picked, which still shows while it slides away.
+    last: u64 = 1
+    narrow: bool = false
+}
+pub fn start() -> State { State { pages: kit.pages.Stack.new(0u64) } }
+
+priv const NAMES: [str; 4] = ["Settings", "General", "Language", "Region"]
+priv const MAIL: [str; 4] = ["Welcome", "Invoice", "Meeting", "Newsletter"]
+priv const H: f32 = 210.0
+priv const W: f32 = 280.0
+priv const ROW: f32 = 28.0
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    miso_ui.shelf(mut v, "Stack", 24.0, w, p) { mut v =>
+        framed(mut v, W, p) { mut v =>
+            let before = match s.pages.before() { .Some(i) => NAMES[i].clone(), .None => "" }
+            let b = kit.pages.Shown { label: "Settings", title: NAMES[s.pages.top()], before, w: W, h: H }
+            kit.pages.draw(mut v, "pages", s.pages, b, p, .Back) { mut v, i => settings(mut v, s.pages.page(i), p) }
+        }
+    }
+    let wide = std.f32.min(miso_ui.shelf_width(w), 640.0)
+    let room = if s.narrow { W } else { wide }
+    miso_ui.shelf(mut v, "Width", 24.0, w, p) { mut v =>
+        kit.checkbox(mut v, "narrow", "Narrow", if s.narrow { .On } else { .Off }, kit.Labeled {}, p, .Narrow)
+    }
+    miso_ui.shelf(mut v, "List and detail", 24.0, w, p) { mut v =>
+        framed(mut v, room, p) { mut v =>
+            let m = kit.pages.MasterDetail {
+                label: "Mail", list: "Inbox", title: MAIL[s.last], open: s.picked is .Some(_), w: room, h: H
+                list_w: 180.0, least: 200.0
+            }
+            kit.pages.master_detail(mut v, "mail", m, p, .Unpick, { mut v => mail(mut v, m.list_size().w, p) }) { mut v =>
+                letter(mut v, MAIL[s.last], p)
+            }
+        }
+    }
+}
+
+@inline
+priv fn framed(mut v: ui.View<Msg>, w: f32, p: kit.Palette, body: |mut ui.View<Msg>| -> ()) {
+    let look = v.style(ui.Style {
+        bg: .Some(p.content), border: .Some(p.separator), border_w: 1.0, radius: p.m.radii.panel, squircle: true
+        clip_children: true
+    })
+    let g = v.open_stack("window", ui.Box { w: .Fixed(w), h: .Fixed(H), style: look })
+    body(mut v)
+    v.end(move g)
+}
+
+priv fn settings(mut v: ui.View<Msg>, page: u64, p: kit.Palette) {
+    let pad = ui.Insets.xy(kit.SPACE_M, kit.SPACE_M)
+    v.col("rows", ui.Box { pad, gap: kit.SPACE_S }) { mut v =>
+        miso_ui.say(mut v, "about", "This page is ${NAMES[page]}.", 0.0, p.font(.Body), p.secondary)
+        if page + 1 < NAMES.len {
+            let from = kit.touch_id(v.scope_id().child("next"))
+            kit.button(mut v, "next", "Open ${NAMES[page + 1]}", kit.Button {}, p, .Open { page: page + 1, from })
+        }
+    }
+}
+
+priv fn mail(mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
+    v.col("rows", ui.Box { pad: ui.Insets.xy(kit.SPACE_S, kit.SPACE_S), gap: 2.0 }) { mut v =>
+        for i in 0..MAIL.len {
+            v.stack("row $i", ui.Box { w: .Fixed(w - kit.SPACE_S * 2.0), h: .Fixed(ROW) }) { mut v =>
+                kit.link(mut v, "link", MAIL[i], kit.Use {}, p, .Pick(i))
+            }
+        }
+    }
+}
+
+priv fn letter(mut v: ui.View<Msg>, name: str, p: kit.Palette) {
+    v.col("letter", ui.Box { pad: ui.Insets.xy(kit.SPACE_L, kit.SPACE_L), gap: kit.SPACE_S }) { mut v =>
+        miso_ui.say(mut v, "name", name, 0.0, p.weight(.Large, ui.FACE_SEMIBOLD), p.label)
+        miso_ui.say(mut v, "body", "What $name says.", 0.0, p.font(.Body), p.secondary)
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Open { page, from } => s.pages.push(page, from)
+        .Back => s.pages.back(mut cmds)
+        .Pick(i) => {
+            s.picked = .Some(i)
+            s.last = i
+        }
+        .Unpick => s.picked = .None
+        .Narrow => s.narrow = !s.narrow
+    }
+}

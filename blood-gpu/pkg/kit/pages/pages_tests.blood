@@ -1,0 +1,19 @@
+/// Which pages show while they slide.
+namespace kit.pages
+
+test "at rest only the page on top shows, and on the way the one next to it as well" {
+    assert offset(1, 1.0, 1) == .Some(0.0) && offset(0, 1.0, 1) is .None
+    // Halfway in: the new page is half a width away, and the old one has gone along a little.
+    assert offset(1, 0.5, 1) == .Some(0.5) && offset(0, 0.5, 1) == .Some(-0.5 * ALONG)
+    // The page on top is there from the first frame, in both directions.
+    assert offset(1, 0.0, 1) == .Some(1.0) && offset(0, 1.0, 0) == .Some(-ALONG)
+    // Halfway back, the page that was left is still there.
+    assert offset(2, 1.5, 1) == .Some(0.5) && offset(2, 1.0, 1) is .None
+}
+
+test "a list and its detail are beside each other while both fit" {
+    let m = MasterDetail { label: "Mail", list: "Inbox", title: "Hello", open: false, w: 541.0, h: 300.0 }
+    assert m.wide() && place(m, 1, 0.0, 0) == .Some(221.0)
+    m.w = 540.0
+    assert !m.wide() && place(m, 0, 0.0, 0) == .Some(0.0) && place(m, 1, 0.0, 0) is .None
+}

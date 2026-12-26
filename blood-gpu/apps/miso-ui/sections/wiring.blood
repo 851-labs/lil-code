@@ -283,6 +283,18 @@ fn catalog() -> Vec<Section> {
             draw: { l, w, p, mut v => v.scope("bars", LiveMsg.Bars) { mut v => bars.draw(l.bars, w, p, mut v) } }
         }
         Section {
+            group: "Window", id: "sides", title: "Side Bar Panels", symbol: .SidebarLeft
+            note: "Titles that open and close, and share the height of a side bar."
+            words: "collapsible outline explorer resize fold"
+            draw: { l, w, p, mut v => v.scope("sides", LiveMsg.Sides) { mut v => sides.draw(l.sides, w, p, mut v) } }
+        }
+        Section {
+            group: "Window", id: "pages", title: "Pages and Details", symbol: .RectangleStack
+            note: "Pages that slide over each other, and a list beside what is chosen in it."
+            words: "navigation stack master detail back push"
+            draw: { l, w, p, mut v => v.scope("pages", LiveMsg.Pages) { mut v => pages.draw(l.pages, w, p, mut v) } }
+        }
+        Section {
             group: "Window", id: "panes", title: "Dividers and Panes", symbol: .RectangleSplit2x1
             note: "Drag a divider or double-click it. The arrow keys move it too."
             words: "split resize inspector"
@@ -506,6 +518,8 @@ struct Live {
     strips: strips.State = strips.start()
     bars: bars.State = bars.start()
     docks: docks.State = docks.start()
+    sides: sides.State = sides.start()
+    pages: pages.State = pages.start()
     scrolling: scrolling.State = scrolling.State {}
     materials: materials.State = materials.State {}
     glass: glass.State = glass.State {}
@@ -565,6 +579,8 @@ enum LiveMsg {
     Strips(strips.Msg)
     Bars(bars.Msg)
     Docks(docks.Msg)
+    Sides(sides.Msg)
+    Pages(pages.Msg)
     Scrolling(scrolling.Msg)
     Materials(materials.Msg)
     Glass(glass.Msg)
@@ -646,6 +662,8 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Strips(m) => cmds.scope(LiveMsg.Strips) { mut c => strips.on(mut l.strips, move m, mut c) }
         .Bars(m) => cmds.scope(LiveMsg.Bars) { mut c => bars.on(mut l.bars, move m, mut c) }
         .Docks(m) => cmds.scope(LiveMsg.Docks) { mut c => docks.on(mut l.docks, move m, mut c) }
+        .Sides(m) => cmds.scope(LiveMsg.Sides) { mut c => sides.on(mut l.sides, move m, mut c) }
+        .Pages(m) => cmds.scope(LiveMsg.Pages) { mut c => pages.on(mut l.pages, move m, mut c) }
         .Scrolling(m) => cmds.scope(LiveMsg.Scrolling) { mut c => scrolling.on(mut l.scrolling, move m, mut c) }
         .Materials(m) => cmds.scope(LiveMsg.Materials) { mut c => materials.on(mut l.materials, move m, mut c) }
         .Glass(m) => cmds.scope(LiveMsg.Glass) { mut c => glass.on(mut l.glass, move m, mut c) }
