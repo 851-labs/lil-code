@@ -35,6 +35,8 @@ priv const FADE: f32 = 24.0
 @derive(Eq) pub struct Strip {
     /// What was last brought into sight.
     priv shown: Option<Shown> = .None
+    /// The person moved a tab, and it hasn't been brought into sight since.
+    priv moved: bool = false
     /// The strip in the window, from the last press on one of its tabs.
     priv home: ui.Id = ui.NO_KEY
 }
@@ -54,6 +56,7 @@ pub fn Strip.new() -> Strip { Strip {} }
     Shift { id: str, to: u64 }
     Drag(kit.reorder.CarryMsg)
     Land { to: u64 }
+    /// Scrolls to `at`, if it is something.
     Show { what: Shown, at: ui.Id }
 }
 
@@ -84,19 +87,26 @@ pub fn Strip.on<Msg>(
             .Some(.Close(move id))
         }
         .Menu(id) => .Some(.Menu(move id))
-        .Shift { id, to } => .Some(.Place { id: move id, to })
+        .Shift { id, to } => {
+            s.moved = true
+            .Some(.Place { id: move id, to })
+        }
         .Drag(m) => {
             carry.on(move m, mut cmds)
             .None
         }
         .Land { to } => match carry.take() {
-            .Some(h) => .Some(.Place { id: h.id.clone(), to })
+            .Some(h) => {
+                s.moved = true
+                .Some(.Place { id: h.id.clone(), to })
+            }
             .None => .None
         }
         .Show { what, at } => {
             // The first time it is simply there.
-            cmds.scroll(at, .Reveal, s.shown is .Some(_))
+            if at != ui.NO_KEY { cmds.scroll(at, .Reveal, s.shown is .Some(_)) }
             s.shown = .Some(move what)
+            s.moved = false
             .None
         }
     }
@@ -140,8 +150,14 @@ pub fn draw<Msg: std.Clone>(
     // Under a hand the strip only scrolls at its ends.
     if selected is .Some(i) && carry.held() is .None {
         let what = Shown { id: tabs[i].id.clone(), start: slots[i].start, w: b.w }
+        // Tabs before it that come, go or change push it along. Someone who scrolled away from it stays there.
+        let follow = s.moved || in_sight(mut v, id) || match s.shown {
+            .Some(was) => was.id != what.id || was.w != what.w, .None => true
+        }
         let same = match s.shown { .Some(was) => was == what, .None => false }
-        if !same { v.tell(send(.Show { what: move what, at: aim_id(row) })) }
+        if !same || s.moved {
+            v.tell(send(.Show { what: move what, at: if follow { aim_id(row) } else { ui.NO_KEY } }))
+        }
     }
     let held: Option<u64> = match carry.held() { .Some(h) => tabs.find_index({ t => t.id == h.id }), .None => .None }
     let drop = aim(mut v, b, carry, id, row, slots, held)
@@ -189,6 +205,13 @@ pub fn draw<Msg: std.Clone>(
     v.end(move outer)
     v.describe_role(.RadioGroup)
     v.describe_name(b.label)
+}
+
+/// Whether the selected tab showed in the last frame.
+priv fn in_sight<Msg>(mut v: ui.View<Msg>, strip: ui.Id) -> bool {
+    let .Some(view) = v.place_of(view_id(strip)) else { return false }
+    let .Some(at) = v.place_of(aim_id(row_id(strip))) else { return false }
+    at.rect.right() > view.rect.x && at.rect.x < view.rect.right()
 }
 
 priv fn want<Msg>(mut v: ui.View<Msg>, t: Tab) -> f32 {

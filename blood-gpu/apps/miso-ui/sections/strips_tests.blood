@@ -110,3 +110,20 @@ test "a tab that the keyboard moves stays in sight" {
     let all = d.scene.rect_of(bar) ?? ui.Rect.zero()
     assert r.w > 0.0 && r.x >= all.x && r.right() <= all.right()
 }
+
+test "a tab that changes doesn't pull the strip back to the selected one" {
+    let d = rig()
+    for _ in 0..10 { d.click("New Tab in Terminals") }
+    d.frames(60)
+    let bar = ui.key("page").child("Terminals").child("shelf").child("pane").child("bar").child("tabs")
+    let (x, y) = middle(d, "Untitled 9")
+    d.scene.input(mut d.page, .Wheel { x, y, dx: -2000.0, dy: 0.0, precise: true })
+    d.frames(60)
+    let first = (d.scene.rect_of(kit.strip.tab_id(bar, "zsh")) ?? ui.Rect.zero()).x
+    let all = d.scene.rect_of(bar) ?? ui.Rect.zero()
+    assert first >= all.x
+    d.page.inner.panes[1].tabs[1].title = "build the whole project again"
+    d.redraw()
+    d.frames(60)
+    assert (d.scene.rect_of(kit.strip.tab_id(bar, "zsh")) ?? ui.Rect.zero()).x == first
+}
