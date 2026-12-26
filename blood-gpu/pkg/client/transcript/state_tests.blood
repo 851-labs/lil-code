@@ -55,15 +55,21 @@ test "a question's form sends an answer only when it is complete" {
     let r = room(waiting(.Asking(q.clone())))
     assert r.tab_to("Answer")
     r.key(.Space)
-    assert r.focus().starts_with("Brief")
-    r.key(.Space)
+    // The choices are one stop, and the arrows walk them. Nothing is chosen at first.
+    assert r.focus().starts_with("Which format") && r.focus().contains("radio group")
+    assert r.page.s.sheet is .Question(none) && none.answers()[0] == ""
+    r.key(.Down)
+    r.key(.Down)
+    assert r.page.s.sheet is .Question(second) && second.answers()[0] == "Detailed"
+    r.key(.Up)
     let .Question(form) = r.page.s.sheet else {
         assert false
         return
     }
     assert !form.is_complete() && form.answers() == ["Brief", ""]
     // Typing picks the person's own words.
-    assert r.tab_to("Which format")
+    r.key(.Tab)
+    assert r.focus().starts_with("Which format") && !r.focus().contains("radio group")
     r.kind("Short")
     assert r.page.s.sheet is .Question(now) && now.answers()[0] == "Short"
     assert r.tab_to("Who is it for?")

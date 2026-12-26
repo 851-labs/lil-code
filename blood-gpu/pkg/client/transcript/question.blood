@@ -69,7 +69,7 @@ priv fn say(mut v: ui.View<SheetMsg>, key: str, words: str, text: kit.Text, unde
 /// The control that gets the keyboard: the first option, or the editor where there are none.
 priv fn Form.first(f: Form) -> Vec<str> {
     let typed = !f.question.fields.is_empty() && f.question.fields[0].options.is_empty()
-    let steps: [str] = if typed { ["own", "box", "area", "text"] } else { ["option 0", "radio", "touch"] }
+    let steps: [str] = if typed { ["own", "box", "area", "text"] } else { ["choices", "options", "touch"] }
     let path: Vec<str> = ["form", "view", "content", "fields", "field 0"]
     for step in steps { path.push(step.clone()) }
     move path
@@ -112,25 +112,22 @@ priv fn Form.draw_field(f: Form, i: u64, p: kit.Palette, mut v: ui.View<SheetMsg
             say(mut v, "header", field.header, .Subheadline, kit.SPACE_XXS, p.secondary)
         }
         say(mut v, "text", field.text, .Body, 6.0, p.label)
-        for k in 0..n {
-            let o = field.options[k]
-            f.option(i, k, o.label, p, mut v)
-            if model.words.has_message(o.description) {
-                v.col("about $k", ui.Box { h: .Hug, pad: ui.Insets { left: UNDER_RADIO } }) { mut v =>
-                    say(mut v, "words", o.description, .Subheadline, kit.SPACE_XS, p.secondary)
+        if n > 0 {
+            let choices = [
+                kit.RadioChoice { label: o.label.clone(), about: o.description.clone() } for o in field.options
+            ]
+            if field.allows_text { choices.push(kit.RadioChoice { label: "Something else" }) }
+            let pad = ui.Insets { top: kit.SPACE_XXS, bottom: kit.SPACE_XS }
+            v.col("choices", ui.Box { h: .Hug, pad }) { mut v =>
+                // One past the last is none.
+                let picked = f.picks[i] ?? choices.len()
+                let look = kit.Labeled { max_w: FORM_W }
+                kit.explained_radios(mut v, "options", field.text, choices, picked, look, p) { option =>
+                    .Pick { field: i, option }
                 }
             }
         }
-        if field.allows_text {
-            if n > 0 { f.option(i, n, "Something else", p, mut v) }
-            f.own_words(i, if n == 0 { 0.0 } else { UNDER_RADIO }, p, mut v)
-        }
-    }
-}
-priv fn Form.option(f: Form, field: u64, option: u64, label: str, p: kit.Palette, mut v: ui.View<SheetMsg>) {
-    v.col("option $option", ui.Box { h: .Hug, pad: ui.Insets { top: kit.SPACE_XXS, bottom: kit.SPACE_XS } }) { mut v =>
-        let on = f.picks[field] == .Some(option)
-        kit.radio(mut v, "radio", label, on, kit.Labeled { max_w: FORM_W }, p, .Pick { field, option })
+        if field.allows_text { f.own_words(i, if n == 0 { 0.0 } else { UNDER_RADIO }, p, mut v) }
     }
 }
 /// The editor for the person's own words, `inset` from the left. It scrolls inside its box.

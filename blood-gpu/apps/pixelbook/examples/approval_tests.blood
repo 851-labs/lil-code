@@ -48,7 +48,7 @@ test "a question has a form, and every control of it has a name" {
     d.click("Answer…")
     d.wait(60)
     let stops = d.stops()
-    assert stops.len() >= 6 && stops[0].starts_with("Brief") && !stops.contains("")
+    assert stops.len() == 5 && stops[0].contains("radio group") && !stops.contains("")
     d.press(.Escape)
     assert d.scene.place_named("Answer these questions") is .None && d.s.page.sections[4].said == ""
     d.click("Answer…")
