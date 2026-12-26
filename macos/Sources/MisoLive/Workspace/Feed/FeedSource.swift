@@ -83,16 +83,26 @@ struct FeedSource: Sendable {
         return next
     }
 
-    /// Only the initial snapshot prefetches a small set of active conversations.
-    /// Later turns use the stream, including when several windows share a page.
+    /// Conversations to open: the visible ones, and a few active in the
+    /// background, whose rows show the question or approval they wait for.
+    /// A busy list keeps to its summaries. Once open, a page follows the stream.
+    func missing(from view: WorkspaceView, selected: Set<String>) -> Set<String> {
+        let active = view.threads.lazy.filter { $0.isActive && !selected.contains($0.threadID) }
+        let prefetch = active.prefix(5).count <= 4
+        return Set(
+            view.threads.lazy.filter {
+                view.transcripts[$0.threadID] == nil
+                    && (selected.contains($0.threadID) || (prefetch && $0.isActive))
+            }.map(\.threadID))
+    }
+
     func read(_ request: Request) async throws -> WorkspaceView {
         var next = request.view
         let project = next.projects.first
-        let active = next.threads.lazy.filter { $0.isActive && !request.selected.contains($0.threadID) }
-        let prefetch = request.fresh && active.prefix(5).count <= 4
+        let missing = missing(from: request.view, selected: request.selected)
         for (index, row) in request.view.threads.enumerated() {
             let id = row.threadID
-            let load = next.transcripts[id] == nil && (request.selected.contains(id) || (prefetch && row.isActive))
+            let load = missing.contains(id)
             if load || request.older[id] != nil {
                 let previous = request.previous[id].flatMap { $0.thread.matches(row) ? $0 : nil }
                 let before = load ? nil : request.older[id]

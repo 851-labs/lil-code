@@ -239,6 +239,28 @@ import Testing
         await feed.close()
     }
 
+    @Test func aBackgroundConversationOpensOnceWhenItStartsWaiting() async throws {
+        var rows = [Row(), Row(id: "other")]
+        let fixture = FeedFixture(rows)
+        let feed = try await fixture.feed()
+        let window = await FeedWindow(feed, selected: "visible")
+        try await until { window.state?.transcripts["visible"] != nil }
+        #expect(await fixture.reads == ["visible"])
+
+        rows[1].status = "waiting"
+        rows[1].sequence = 2
+        await fixture.replace(rows)
+        await fixture.change(1)
+        try await until { window.state?.transcripts["other"]?.pending.first?.approvalID == "pending" }
+
+        rows[1].title = "Later"
+        await fixture.replace(rows)
+        await fixture.change(1)
+        try await until { window.state?.transcripts["other"]?.thread.title == "Later" }
+        #expect(await fixture.reads == ["visible", "other"])
+        await feed.close()
+    }
+
     @Test func noProjectNeverReadsOtherConversationsOrCheckoutData() async throws {
         var rows = [
             Row(project: nil, access: "none"),

@@ -204,8 +204,7 @@ package actor WorkspaceFeed {
     }
 
     private var needsPage: Bool {
-        let missing = selected.subtracting(view.transcripts.keys)
-        return !olderPages.isEmpty || (!missing.isEmpty && view.threads.contains { missing.contains($0.threadID) })
+        !olderPages.isEmpty || !source.missing(from: view, selected: selected).isEmpty
     }
 
     private func loadPages(from initial: WorkspaceView? = nil, fresh: Bool = false, finished: Set<String> = []) {
