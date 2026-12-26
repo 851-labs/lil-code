@@ -265,6 +265,7 @@ priv fn State.reply(s: State, move e: ui.InputEvent, rows: Vec<Seen>, gutter: f3
         if s.points.any({ q => at >= q.caret.lo() && at < q.caret.hi() }) { return .Menu(.Menu { at: .None }) }
         return .Menu(.Menu { at: .Some(s.word_at(at)) })
     }
+    let wheel = kit.scroll.takes_wheel(s.held, s.slide, e)
     match move e.kind {
         .Down { button, clicks } => {
             if !(button is .Left) { return .Pass }
@@ -288,19 +289,9 @@ priv fn State.reply(s: State, move e: ui.InputEvent, rows: Vec<Seen>, gutter: f3
             .Send(.Drag { at, up, x: e.x, y: e.y })
         }
         .Up { .. } | .Cancel => if s.press is .None { .Pass } else { .Send(.Up) }
-        .Wheel { dx, dy, precise, phase, momentum } => {
-            let straight = dy.abs() >= dx.abs()
-            let room = if straight { s.held.most() } else { s.slide.most() }
-            let moves = if straight { s.held.busy(e.time_ns) } else { s.slide.busy(e.time_ns) }
-            if room <= 0.0 && !moves { return .Pass }
-            let leaves = if straight {
-                s.held.leaves(dy, phase, momentum, e.time_ns)
-            } else {
-                s.slide.leaves(dx, phase, momentum, e.time_ns)
-            }
-            if leaves { return .Pass }
+        .Wheel { dx, dy, precise, phase, momentum } => if wheel {
             .Send(.Wheel { dx, dy, precise, phase, momentum, at_ns: e.time_ns })
-        }
+        } else { .Pass }
         .Key { key, .. } => {
             // The input method has the keyboard until its text is finished.
             if composing { return .Take }

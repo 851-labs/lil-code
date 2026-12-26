@@ -375,16 +375,7 @@ priv fn State.under(s: State, x: f32, y: f32, down: f32) -> Under {
 /// What a wheel does here, also over a slot.
 fn State.wheel(s: State, e: ui.InputEvent) -> Option<Msg> {
     let .Wheel { dx, dy, precise, phase, momentum } = e.kind else { return .None }
-    let straight = dy.abs() >= dx.abs()
-    let room = if straight { s.held.most() } else { s.slide.most() }
-    let moves = if straight { s.held.busy(e.time_ns) } else { s.slide.busy(e.time_ns) }
-    if room <= 0.0 && !moves { return .None }
-    let leaves = if straight {
-        s.held.leaves(dy, phase, momentum, e.time_ns)
-    } else {
-        s.slide.leaves(dx, phase, momentum, e.time_ns)
-    }
-    if leaves { return .None }
+    if !kit.scroll.takes_wheel(s.held, s.slide, e) { return .None }
     .Some(.Wheel { dx, dy, precise, phase, momentum, at_ns: e.time_ns })
 }
 

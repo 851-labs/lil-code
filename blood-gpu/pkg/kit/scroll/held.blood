@@ -102,6 +102,19 @@ pub fn Held.leaves(h: Held, by: f32, phase: ui.ScrollPhase, momentum: ui.ScrollP
 }
 priv fn Held.goes(h: Held, by: f32) -> bool { std.num.clamp(h.target() + by, 0.0, h.most()) != h.target() }
 
+/// Whether a wheel event is for a box that scrolls both ways, `down` and `across`. A swipe that has moved the box
+/// stays with it until the fingers lift. That event has no movement, so its direction says nothing.
+pub fn takes_wheel(down: Held, across: Held, e: ui.InputEvent) -> bool {
+    let .Wheel { dx, dy, phase, momentum, .. } = e.kind else { return false }
+    let goes_on = phase is .Changed | .Stationary | .Ended | .Cancelled
+    if goes_on && (down.swipe.down || across.swipe.down) { return true }
+    if dy.abs() >= dx.abs() { down.can_take(dy, phase, momentum, e.time_ns) }
+    else { across.can_take(dx, phase, momentum, e.time_ns) }
+}
+priv fn Held.can_take(h: Held, by: f32, phase: ui.ScrollPhase, momentum: ui.ScrollPhase, at_ns: u64) -> bool {
+    (h.most() > 0.0 || h.busy(at_ns)) && !h.leaves(by, phase, momentum, at_ns)
+}
+
 /// One event of a trackpad or a wheel, by the rules of the engine's own scroll views.
 priv fn Held.wheel(
     mut h: Held, by: f32, precise: bool, phase: ui.ScrollPhase, momentum: ui.ScrollPhase, at_ns: u64, now: u64,

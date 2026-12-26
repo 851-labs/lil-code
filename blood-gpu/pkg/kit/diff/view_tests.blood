@@ -302,3 +302,24 @@ test "a slot is as tall as what is in it, and the lines in sight stay while it g
     d.frames(2)
     assert d.page.s.held.busy(d.scene.now_ns) && close(d.page.s.held.target(), to + 20.0)
 }
+
+/// One event of a trackpad.
+fn swipe(mut d: kit.testing.Desk<Page, Msg>, dx: f32, phase: ui.ScrollPhase) {
+    d.send(ui.Input.Wheel { x: 300.0, y: 60.0, dx, dy: 0.0, precise: true, phase })
+    d.wait(8)
+}
+test "swipes sideways end where a text is too short to scroll down" {
+    let d = desk([File.of_texts("a.txt", "a", std.text.repeat("wide ", 60))], Options {})
+    let most = d.page.s.slide.most()
+    assert d.page.s.held.most() == 0.0 && most > 0.0
+    for (by, end) in [(-400.0f32, 0.0f32), (400.0f32, most)] {
+        // Fingers that lift send no movement. Each swipe has to come back, and none may add to the last.
+        for _ in 0..6 {
+            swipe(mut d, 0.0, .Began)
+            for _ in 0..20 { swipe(mut d, by, .Changed) }
+            swipe(mut d, 0.0, .Ended)
+        }
+        d.wait(2000)
+        assert d.page.s.slide.at(d.scene.now_ns) == end
+    }
+}
