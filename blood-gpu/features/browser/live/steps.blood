@@ -21,12 +21,18 @@ priv fn target(folder: str) -> str needs { std.sys.Fs } fails { model.browser.Fa
     real
 }
 priv fn is_there(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.stat(path)) is .Ok(_) }
+/// Only what tells it from others, which is quicker than all of it.
+priv fn id_at(path: str) -> model.browser.Id needs { Mac } fails { model.browser.Fault } {
+    let id: [u64; 2] = [0u64; 2]
+    let code = Mac.id(path, mut id)
+    if code != 0 { fail fault_of(code) }
+    model.browser.Id { disk: id[0], file: id[1] }
+}
 /// Whether a folder at a real path is the file `id` or somewhere in it, however it is written.
-priv fn is_below(folder: str, id: model.browser.Id) -> bool needs { std.sys.Fs } fails { model.browser.Fault } {
+priv fn is_below(folder: str, id: model.browser.Id) -> bool needs { Mac } fails { model.browser.Fault } {
     let at = folder.clone()
     loop {
-        let here = stat_at(at)?
-        if here.inode == id.file && here.dev == id.disk { return true }
+        if id_at(at)? == id { return true }
         if at == "/" { return false }
         at = model.browser.folder_of(at)
     }
@@ -208,10 +214,15 @@ fn Shop.step(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, step: Step) needs {
         .Pack(items) => s.pack(m, mut j, items)?
         .Folder { into, name, holding } => s.make_folder(mut j, into, name, holding)?
         .Clear { path, id } => s.clear(m, mut j, path, id)?
-        .Trash(path) => s.trash(m, mut j, path)?
+        .Trash(path) => {
+            let id = item_at(s.files, path)?.id
+            s.trash(m, mut j, path, id)?
+        }
         .PutBack(path) => {
             let it = item_at(s.files, itself(path)?)?
-            let to = m.with({ a => a.looks.origin_of(it.path, it.id.file) }) ?? fail model.browser.Fault.Missing
+            let known = m.with { a => a.looks.origin_of(it.path, it.id.file) }
+            // Another app with the same folder can have put it there.
+            let to = known ?? origin_in(saved_origins(s.data), it.path, it.id.file) ?? fail model.browser.Fault.Missing
             s.bring(m, mut j, Bring { from: path.clone(), to, copies: false })?
         }
         .Return { from, to, id } => {
@@ -221,20 +232,20 @@ fn Shop.step(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, step: Step) needs {
         }
         .Unmake { path, id } => {
             if item_at(s.files, path)?.id != id { fail model.browser.Fault.Missing }
-            s.trash(m, mut j, path)?
+            s.trash(m, mut j, path, id)?
         }
         .Names(names) => s.rename(m, mut j, names)
         .Tag { path, tags, id } => {
             let old = item_at(s.files, path)?
             if (id ?? old.id) != old.id { fail model.browser.Fault.Missing }
-            check(Hands.tag(itself(path)?, tag_text(tags)))?
+            check(Hands.tag(itself(path)?, tag_text(tags), [old.id.disk, old.id.file]))?
             j.backs.push(.Tagged { path: path.clone(), tags: old.tags.clone(), id: old.id })
             j.did(path, path)
         }
         .Lock { path, on, id } => {
             let old = item_at(s.files, path)?
             if (id ?? old.id) != old.id { fail model.browser.Fault.Missing }
-            check(Hands.lock(itself(path)?, on))?
+            check(Hands.lock(itself(path)?, on, [old.id.disk, old.id.file]))?
             j.backs.push(.Locked { path: path.clone(), on: old.flags.locked, id: old.id })
             j.did(path, path)
         }
@@ -243,7 +254,7 @@ fn Shop.step(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, step: Step) needs {
             if (id ?? old.id) != old.id { fail model.browser.Fault.Missing }
             if old.flags.locked { fail model.browser.Fault.Locked }
             let was: [u64; 1] = [0u64]
-            check(Hands.hide_ending(itself(path)?, on, mut was))?
+            check(Hands.hide_ending(itself(path)?, on, [old.id.disk, old.id.file], mut was))?
             j.backs.push(.Hidden { path: path.clone(), on: was[0] != 0, id: old.id })
             j.did(path, path)
         }
@@ -253,7 +264,7 @@ fn Shop.step(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, step: Step) needs {
             if it.flags.locked { fail model.browser.Fault.Locked }
             let old: Vec<u8> = Vec.filled(65_536, 0)
             let used: [u64; 1] = [0u64]
-            check(Hands.comment(itself(path)?, text, mut old, mut used))?
+            check(Hands.comment(itself(path)?, text, [it.id.disk, it.id.file], mut old, mut used))?
             let was = std.text.from_utf8_lossy(old[0..used[0]])
             j.backs.push(.Commented { path: path.clone(), text: move was, id: it.id })
             j.did(path, path)
@@ -347,7 +358,7 @@ priv fn Shop.choose(
     match choice {
         .Skip => ()
         .Stop => j.stop()
-        .Replace => s.place(m, mut j, coming, b.to, if b.copies { .CopyOver } else { .MoveOver })?
+        .Replace => s.place(m, mut j, coming, b.to, if b.copies { .CopyOver(there.id) } else { .MoveOver(there.id) })?
         .KeepBoth => {
             let folder = model.browser.folder_of(b.to)
             for _ in 0..1000 {
@@ -379,8 +390,8 @@ priv fn Shop.choose(
 }
 
 /// How something gets to its place. `Over` is after the person said so.
-@derive(Copy, Eq) priv enum Way { Copy, CopyOver, Move, MoveOver }
-/// Puts something where nothing is, or where what is there may go to the Trash.
+@derive(Copy, Eq) priv enum Way { Copy, CopyOver(model.browser.Id), Move, MoveOver(model.browser.Id) }
+/// Puts something where nothing is, or where this one file may go to the Trash.
 priv fn Shop.place(
     s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, coming: model.browser.Item, to: str, way: Way
 ) needs {
@@ -389,11 +400,16 @@ priv fn Shop.place(
     let from = itself(coming.path)?
     let folder = target(model.browser.folder_of(to))?
     let place = model.browser.join(folder, model.browser.name_of(to))
-    let copies = way is .Copy | .CopyOver
+    let copies = way is .Copy | .CopyOver(_)
     let is_far = !copies && stat_at(folder)?.dev != coming.id.disk
-    let is_over = way is .CopyOver | .MoveOver
+    let over: Option<model.browser.Id> = match way {
+        .CopyOver(id) | .MoveOver(id) => .Some(id)
+        .Copy | .Move => .None
+    }
+    let is_over = over is .Some(_)
     // The same name in other capitals is no other thing.
-    let is_free = is_over || !is_there(place) || (!copies && stat_at(place)?.inode == coming.id.file)
+    let is_free = is_over || !is_there(place)
+        || (!copies && model.browser.is_same_name(from, place) && id_at(place)? == coming.id)
     if !is_free { fail model.browser.Fault.Exists }
     let ready = from.clone()
     if copies || is_far {
@@ -412,8 +428,12 @@ priv fn Shop.place(
         j.tally.items += copied[1]
         j.tally.now = Copied {}
     } else { j.tally.items += 1 }
-    let replaced: Result<(), model.browser.Fault> = if is_over { try s.trash(m, mut j, to) } else { .Ok(()) }
-    let code = if replaced is .Ok(_) { disk.rename(ready, place) } else { 0 }
+    let replaced: Result<(), model.browser.Fault> = match over {
+        .Some(id) => try s.trash(m, mut j, to, id)
+        .None => .Ok(())
+    }
+    let mover = if copies || is_far { disk.Only {} } else { only(coming.id) }
+    let code = if replaced is .Ok(_) { disk.rename_only(mover, ready, place) } else { 0 }
     if code != 0 || replaced is .Err(_) {
         if copies || is_far { s.drop_part(j, ready) }
         if replaced is .Err(why) { fail why }
@@ -427,7 +447,9 @@ priv fn Shop.place(
     if is_far {
         // It is there and complete. What can't go here stays, and so does the copy.
         let left = Hands.finish(from, place)
-        if left == 0 { left = remove(s.files, j.ticket, .Moved { from: from.clone(), to: place.clone() }) }
+        if left == 0 {
+            left = remove(s.files, j.ticket, .Moved { from: from.clone(), to: place.clone(), id: coming.id })
+        }
         if left != 0 {
             j.did("", to)
             fail fault_of(left)
@@ -443,15 +465,19 @@ priv fn Shop.drop_part(s: Shop, j: Job, part: str) needs { std.sys.Fs, Hands, Pe
     let _ = remove(s.files, .new(0), .Part(part.clone()))
 }
 
-priv fn Shop.trash(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, path: str) needs {
+priv fn Shop.trash(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, path: str, id: model.browser.Id) needs {
     std.sys.Fs, Mac, Person, disk.Trash
 } fails { model.browser.Fault } {
     let it = item_at(s.files, path)?
+    if it.id != id { fail model.browser.Fault.Changed }
     let real = itself(path)?
     let holds = Person.trashes().any({ trash => model.browser.is_in(resolve(trash) ?? trash.clone(), real) })
     if it.kind is .Volume || holds { fail model.browser.Fault.NoPermission }
     if it.flags.locked { fail model.browser.Fault.Locked }
-    let place = match move disk.Trash.put(real) { .Ok(place) => move place, .Err(code) => fail fault_of(code) }
+    let place = match move disk.Trash.put(real, only(id)) {
+        .Ok(place) => move place
+        .Err(code) => fail fault_of(code)
+    }
     j.did(path, place)
     // Nobody can say where it is, so nobody can take it back. It is in the Trash.
     if place.is_empty() { return }
@@ -466,7 +492,8 @@ priv fn Shop.trash(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, path: str) ne
 priv fn Shop.untrash(s: Shop, mut j: Job, path: str) needs { std.sys.Fs, disk.Calls } {
     let last = j.backs.pop() catch { std.NotFound {} => return }
     // The last thing that can be taken back is something else if nobody could say where this went.
-    if last is .Moved { from, to, .. } && from == path && disk.rename(to, itself(from) ?? from.clone()) == 0 {
+    if last is .Moved { from, to, id } && from == path
+        && disk.rename_only(only(id), to, itself(from) ?? from.clone()) == 0 {
         let _ = j.out.changes.pop() catch { std.NotFound {} => return }
         return
     }
@@ -508,7 +535,11 @@ priv fn Shop.clear(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, path: str, id
     let left = std.sys.Fs.list(real) ?? return
     // What was skipped stays, with its folder.
     if left.any({ e => e.name != STORE }) { return }
-    for e in left { s.trash(m, mut j, model.browser.join(path, e.name))? }
+    for e in left {
+        let rest = model.browser.join(path, e.name)
+        let id = item_at(s.files, rest)?.id
+        s.trash(m, mut j, rest, id)?
+    }
     let shells = "${s.data}/$SHELLS"
     let _ = try std.sys.Fs.make_dir_all(shells)
     let n = m.with { mut a =>
@@ -536,7 +567,7 @@ priv fn Shop.rename(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, names: Vec<N
             if (n.id ?? it.id) != it.id { fail model.browser.Fault.Missing }
             if it.flags.locked { fail model.browser.Fault.Locked }
             if ways.any({ way => model.browser.is_same_name(way.to, to) }) { fail model.browser.Fault.Exists }
-            if is_there(to) && stat_at(to)?.inode != it.id.file {
+            if is_there(to) && !(model.browser.is_same_name(from, to) && id_at(to)? == it.id) {
                 let is_one = false
                 for other in names { if model.browser.is_same_name(itself(other.from)?, to) { is_one = true } }
                 if !is_one { fail model.browser.Fault.Exists }
@@ -556,7 +587,7 @@ priv fn Shop.rename(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, names: Vec<N
         }
     } else {
         for i in 0..ways.len() {
-            let code = disk.rename(ways[i].from, ways[i].to)
+            let code = disk.rename_only(only(ways[i].id ?? continue), ways[i].from, ways[i].to)
             if code == 0 { continue }
             // Whoever took the old name meanwhile keeps it. Then the file is under its new one, which is no secret.
             for back in 0..i { let _ = disk.rename(ways[i - 1 - back].to, ways[i - 1 - back].from) }

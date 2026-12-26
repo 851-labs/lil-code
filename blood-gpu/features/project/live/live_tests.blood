@@ -354,7 +354,10 @@ test "without a window, deleted files of one name go to a folder of the app one 
         provide { disk.BoxTrash(place) } {
             for text in ["one", "two"] {
                 std.sys.write_text(file, text)?
-                match move disk.Trash.put(file) { .Ok(at) => places.push(move at), .Err(_) => assert false }
+                match move disk.Trash.put(file, disk.Only {}) {
+                    .Ok(at) => places.push(move at)
+                    .Err(_) => assert false
+                }
                 assert !(std.sys.Fs.exists(file)?)
             }
         }

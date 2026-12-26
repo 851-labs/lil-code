@@ -83,36 +83,106 @@ static bool is_second(const char *path, const char *name) {
 }
 // What an original was when it was copied. Any change of it, also of its tags, has another date of change.
 typedef struct {
-    ino_t file;
+    uint64_t file;
     off_t size;
     struct timespec changed;
 } Original;
-static void remember(MisoFiles *f, uint64_t ticket, const char *path, const struct stat *it) {
-    Original o = {it->st_ino, it->st_size, it->st_ctimespec};
+static Original original_of(const struct stat *it, bool made_up) {
+    Original o;
+    memset(&o, 0, sizeof o);
+    o.file = number_of(it, made_up);
+    o.size = it->st_size;
+    o.changed = it->st_ctimespec;
+    return o;
+}
+// `noted` is when. It is by itself, since names of one file have to be found by the rest.
+typedef struct {
+    Original it;
+    time_t noted;
+} Known;
+static void remember(MisoFiles *f, uint64_t ticket, const char *path, const struct stat *it, bool made_up) {
+    Known k;
+    memset(&k, 0, sizeof k);
+    k.it = original_of(it, made_up);
+    k.noted = time(NULL);
     @synchronized(f->originals) {
         if (!f->originals[@(ticket)]) f->originals[@(ticket)] = [NSMutableDictionary new];
-        f->originals[@(ticket)][@(path)] = [NSData dataWithBytes:&o length:sizeof o];
+        f->originals[@(ticket)][@(path)] = [NSData dataWithBytes:&k length:sizeof k];
     }
 }
-static bool is_unchanged(MisoFiles *f, uint64_t ticket, const char *path, const struct stat *it) {
+// The date of a change right before it was noted proves nothing on a disk with whole seconds: UNSURE.
+enum { CHANGED, UNSURE, UNCHANGED };
+static int state_of(MisoFiles *f, uint64_t ticket, const char *path, const struct stat *it, bool made_up, bool exact) {
     NSData *known;
     @synchronized(f->originals) { known = f->originals[@(ticket)][@(path)]; }
-    if (!known) return false;
-    const Original *o = known.bytes;
-    return o->file == it->st_ino && o->size == it->st_size && o->changed.tv_sec == it->st_ctimespec.tv_sec &&
-           o->changed.tv_nsec == it->st_ctimespec.tv_nsec;
+    if (!known) return CHANGED;
+    const Known *k = known.bytes;
+    Original now = original_of(it, made_up);
+    if (k->it.file != now.file || k->it.size != now.size) return CHANGED;
+    bool same = memcmp(&k->it, &now, sizeof now) == 0;
+    if (exact) return same ? UNCHANGED : CHANGED;
+    // Such a disk also cuts the dates off when a file leaves the memory.
+    if (labs(k->it.changed.tv_sec - now.changed.tv_sec) > 2) return CHANGED;
+    return same && it->st_ctimespec.tv_sec + 3 < k->noted ? UNCHANGED : UNSURE;
 }
 // One of the names of a file went, which changes the date for the others.
-static void forget_name(MisoFiles *f, uint64_t ticket, const struct stat *before, int file) {
+static void forget_name(MisoFiles *f, uint64_t ticket, const struct stat *before, int file, bool made_up) {
     struct stat now;
     if (fstat(file, &now) != 0 || now.st_size != before->st_size ||
         now.st_mtimespec.tv_sec != before->st_mtimespec.tv_sec || now.st_mtimespec.tv_nsec != before->st_mtimespec.tv_nsec) return;
-    Original old = {before->st_ino, before->st_size, before->st_ctimespec}, new = {now.st_ino, now.st_size, now.st_ctimespec};
-    NSData *was = [NSData dataWithBytes:&old length:sizeof old], *is = [NSData dataWithBytes:&new length:sizeof new];
+    Original was = original_of(before, made_up);
+    Known is;
+    memset(&is, 0, sizeof is);
+    is.it = original_of(&now, made_up);
+    is.noted = time(NULL);
+    NSData *new = [NSData dataWithBytes:&is length:sizeof is];
     @synchronized(f->originals) {
         NSMutableDictionary<NSString *, NSData *> *all = f->originals[@(ticket)];
-        for (NSString *path in [all allKeysForObject:was]) all[path] = is;
+        for (NSString *path in all.allKeys) {
+            if (memcmp(&((const Known *)all[path].bytes)->it, &was, sizeof was) == 0) all[path] = new;
+        }
     }
+}
+// Whether everything that belongs to a file besides its text is in the copy too.
+static bool has_same_extras(const char *a, const char *b) {
+    ssize_t size = listxattr(a, NULL, 0, XATTR_NOFOLLOW);
+    if (size <= 0) return size == 0 || errno == ENOTSUP || errno == EPERM;
+    NSMutableData *names = [NSMutableData dataWithLength:(NSUInteger)size + 1];
+    size = listxattr(a, names.mutableBytes, names.length - 1, XATTR_NOFOLLOW);
+    if (size < 0) return false;
+    for (const char *name = names.bytes; name < (const char *)names.bytes + size; name += strlen(name) + 1) {
+        // The system's own note, which it writes anew.
+        if (strcmp(name, "com.apple.provenance") == 0) continue;
+        ssize_t n = getxattr(a, name, NULL, 0, 0, XATTR_NOFOLLOW), m = getxattr(b, name, NULL, 0, 0, XATTR_NOFOLLOW);
+        if (n < 0 || n != m) return false;
+        NSMutableData *x = [NSMutableData dataWithLength:(NSUInteger)n], *y = [NSMutableData dataWithLength:(NSUInteger)n];
+        if (getxattr(a, name, x.mutableBytes, (size_t)n, 0, XATTR_NOFOLLOW) != n ||
+            getxattr(b, name, y.mutableBytes, (size_t)n, 0, XATTR_NOFOLLOW) != n || ![x isEqualToData:y]) return false;
+    }
+    return true;
+}
+// Reads a file and its copy. 0, ESTALE if they aren't the same, or why not.
+static int compare(MisoFiles *f, uint64_t ticket, const char *a, const char *b) {
+    enum { PIECE = 1 << 20 };
+    int x = open(a, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+    int y = open(b, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+    int why = x < 0 || y < 0 ? errno : 0;
+    char *one = malloc(PIECE), *other = malloc(PIECE);
+    // Not what is in memory of an older state of a file on a server.
+    if (why == 0) fcntl(x, F_NOCACHE, 1);
+    for (off_t at = 0; why == 0;) {
+        if ([f isStopped:ticket]) why = ECANCELED;
+        ssize_t n = pread(x, one, PIECE, at), m = pread(y, other, PIECE, at);
+        if (n < 0 || m < 0) why = errno ?: EIO;
+        else if (n != m || memcmp(one, other, (size_t)n) != 0) why = ESTALE;
+        if (n <= 0) break;
+        at += n;
+    }
+    free(one);
+    free(other);
+    if (x >= 0) close(x);
+    if (y >= 0) close(y);
+    return why ?: has_same_extras(a, b) ? 0 : ESTALE;
 }
 // Gives a copy the date that the original was made, which `copyfile` leaves out. 0, or why not.
 static int copy_birth(const struct stat *it, const char *to) {
@@ -178,11 +248,15 @@ int32_t files_copy(uint64_t handle, uint64_t ticket, const uint8_t *from, size_t
         if (!walk) return errno;
         int why = 0;
         bool seconds = !has_attributes(roots[0]);
+        struct statfs volume;
+        bool made_up = statfs(roots[0], &volume) == 0 && disk_makes_up(&volume);
         errno = 0;
         for (FTSENT *e; why == 0 && (e = fts_read(walk));) {
             if (seconds && e->fts_level > 0 && is_second(e->fts_path, e->fts_name)) continue;
             // Before anything of it is read, so that a change during the copy counts.
-            if (e->fts_statp && e->fts_info != FTS_DP && e->fts_info != FTS_NS) remember(f, ticket, e->fts_path, e->fts_statp);
+            if (e->fts_statp && e->fts_info != FTS_DP && e->fts_info != FTS_NS) {
+                remember(f, ticket, e->fts_path, e->fts_statp, made_up);
+            }
             if ([f isStopped:ticket]) why = ECANCELED;
             else if (e->fts_info == FTS_DNR || e->fts_info == FTS_ERR || e->fts_info == FTS_NS) why = e->fts_errno ?: EIO;
             else if (!counterpart(other, sizeof other, e->fts_path, strlen(roots[0]), b.UTF8String)) why = ENAMETOOLONG;
@@ -336,24 +410,53 @@ int32_t files_clear(const uint8_t *path, size_t length) {
     @autoreleasepool { return rmdir(text_of(path, length).UTF8String) == 0 ? 0 : errno; }
 }
 
-int32_t files_lock(const uint8_t *path, size_t length, bool on) {
+// Opens the file `id`, also a link itself, to change what belongs to it: 0, or why not. What can't be read can't be
+// opened. Then `file` is -1, and only the path is left.
+static int open_only(const char *path, const uint64_t *id, int *file, struct stat *it) {
+    int folder;
+    *file = -1;
+    int why = disk_open(path, id, &folder, it);
+    if (why == 0) {
+        *file = openat(folder, strrchr(path, '/') + 1, O_EVTONLY | O_SYMLINK | O_CLOEXEC | O_NONBLOCK);
+        struct stat held;
+        if (*file < 0) why = errno == EACCES || errno == EPERM ? 0 : errno;
+        else if (fstat(*file, &held) != 0 || held.st_dev != it->st_dev || held.st_ino != it->st_ino) why = ESTALE;
+    }
+    if (folder >= 0) close(folder);
+    if (why && *file >= 0) close(*file);
+    return why;
+}
+int32_t files_lock(const uint8_t *path, size_t length, bool on, const uint64_t *id, size_t count) {
     @autoreleasepool {
         const char *at = text_of(path, length).UTF8String;
         struct stat it;
-        if (lstat(at, &it) != 0) return errno;
+        int file;
+        if (count != 2) return EINVAL;
+        int why = open_only(at, id, &file, &it);
+        if (why) return why;
         uint32_t flags = on ? it.st_flags | UF_IMMUTABLE : it.st_flags & ~(uint32_t)UF_IMMUTABLE;
-        return lchflags(at, flags) == 0 ? 0 : errno;
+        why = (file < 0 ? lchflags(at, flags) : fchflags(file, flags)) == 0 ? 0 : errno;
+        if (file >= 0) close(file);
+        return why;
     }
 }
 // Gives a file these tags, each "Red\n6" with a 0 after it, and the color of the last one, as the Finder does.
-int32_t files_tag(const uint8_t *path, size_t length, const uint8_t *tags, size_t tags_length) {
+int32_t files_tag(const uint8_t *path, size_t length, const uint8_t *tags, size_t tags_length, const uint64_t *id,
+                  size_t count) {
     @autoreleasepool {
         static const char *const NAME = "com.apple.metadata:_kMDItemUserTags";
         const char *at = text_of(path, length).UTF8String;
+        struct stat it;
+        int file;
+        if (count != 2) return EINVAL;
+        int why = open_only(at, id, &file, &it);
+        if (why) return why;
+        // Nobody who can't read a file may change its tags.
+        if (file < 0) return EACCES;
         NSMutableArray<NSString *> *all = [[text_of(tags, tags_length) componentsSeparatedByString:@"\0"] mutableCopy];
         [all removeObject:@""];
         uint8_t finder[32] = {0};
-        getxattr(at, XATTR_FINDERINFO_NAME, finder, sizeof finder, 0, XATTR_NOFOLLOW);
+        fgetxattr(file, XATTR_FINDERINFO_NAME, finder, sizeof finder, 0, 0);
         int color = 0;
         for (NSString *tag in all) {
             int one = [tag componentsSeparatedByString:@"\n"].lastObject.intValue;
@@ -363,65 +466,86 @@ int32_t files_tag(const uint8_t *path, size_t length, const uint8_t *tags, size_
         bool empty = true;
         for (size_t i = 0; i < sizeof finder; i++) empty = empty && finder[i] == 0;
         int done;
-        if (all.count == 0) done = removexattr(at, NAME, XATTR_NOFOLLOW) == 0 || errno == ENOATTR ? 0 : -1;
+        if (all.count == 0) done = fremovexattr(file, NAME, 0) == 0 || errno == ENOATTR ? 0 : -1;
         else {
             NSData *data = [NSPropertyListSerialization dataWithPropertyList:all
                                                                       format:NSPropertyListBinaryFormat_v1_0
                                                                      options:0
                                                                        error:NULL];
-            done = setxattr(at, NAME, data.bytes, data.length, 0, XATTR_NOFOLLOW);
+            done = fsetxattr(file, NAME, data.bytes, data.length, 0, 0);
         }
-        if (done != 0) return errno;
-        done = empty ? removexattr(at, XATTR_FINDERINFO_NAME, XATTR_NOFOLLOW)
-                     : setxattr(at, XATTR_FINDERINFO_NAME, finder, sizeof finder, 0, XATTR_NOFOLLOW);
-        return done == 0 || errno == ENOATTR || errno == EPERM ? 0 : errno;
+        if (done != 0) why = errno;
+        else {
+            done = empty ? fremovexattr(file, XATTR_FINDERINFO_NAME, 0)
+                         : fsetxattr(file, XATTR_FINDERINFO_NAME, finder, sizeof finder, 0, 0);
+            why = done == 0 || errno == ENOATTR || errno == EPERM ? 0 : errno;
+        }
+        close(file);
+        return why;
     }
 }
 
 // Hides the ending of a name, or shows it. `was` says how it was.
-int32_t files_hide_ending(const uint8_t *path, size_t length, bool on, uint64_t *was, size_t was_length) {
+static int hide_ending(int file, bool on, uint64_t *was) {
+    uint8_t finder[32] = {0};
+    if (fgetxattr(file, XATTR_FINDERINFO_NAME, finder, sizeof finder, 0, 0) < 0 && errno != ENOATTR) return errno;
+    *was = finder[9] >> 4 & 1;
+    finder[9] = (uint8_t)((finder[9] & ~0x10) | (on ? 0x10 : 0));
+    bool empty = true;
+    for (size_t i = 0; i < sizeof finder; i++) empty = empty && finder[i] == 0;
+    int done = empty ? fremovexattr(file, XATTR_FINDERINFO_NAME, 0)
+                     : fsetxattr(file, XATTR_FINDERINFO_NAME, finder, sizeof finder, 0, 0);
+    return done == 0 || errno == ENOATTR ? 0 : errno;
+}
+int32_t files_hide_ending(const uint8_t *path, size_t length, bool on, const uint64_t *id, size_t count, uint64_t *was,
+                          size_t was_length) {
     @autoreleasepool {
-        const char *at = text_of(path, length).UTF8String;
-        uint8_t finder[32] = {0};
-        if (getxattr(at, XATTR_FINDERINFO_NAME, finder, sizeof finder, 0, XATTR_NOFOLLOW) < 0 && errno != ENOATTR)
-            return errno;
-        if (was_length > 0) was[0] = finder[9] >> 4 & 1;
-        finder[9] = (uint8_t)((finder[9] & ~0x10) | (on ? 0x10 : 0));
-        bool empty = true;
-        for (size_t i = 0; i < sizeof finder; i++) empty = empty && finder[i] == 0;
-        int done = empty ? removexattr(at, XATTR_FINDERINFO_NAME, XATTR_NOFOLLOW)
-                         : setxattr(at, XATTR_FINDERINFO_NAME, finder, sizeof finder, 0, XATTR_NOFOLLOW);
-        return done == 0 || errno == ENOATTR ? 0 : errno;
+        struct stat it;
+        int file;
+        if (count != 2 || was_length != 1) return EINVAL;
+        int why = open_only(text_of(path, length).UTF8String, id, &file, &it);
+        if (why || file < 0) return why ?: EACCES;
+        why = hide_ending(file, on, was);
+        close(file);
+        return why;
     }
 }
 // Gives a file a comment, or none for an empty text. `old` gets the one that it had. One that can't be kept for Undo
 // stays, and so does what isn't a text. The Finder has a second copy among its own notes, which this doesn't touch.
-int32_t files_comment(const uint8_t *path, size_t length, const uint8_t *text, size_t text_length, uint8_t *old,
-                      size_t old_length, uint64_t *used, size_t used_length) {
+static int comment(int file, NSString *text, uint8_t *old, size_t old_length, uint64_t *used) {
+    static const char *const NAME = "com.apple.metadata:kMDItemFinderComment";
+    ssize_t size = fgetxattr(file, NAME, NULL, 0, 0, 0);
+    if (size < 0 && errno != ENOATTR) return errno;
+    used[0] = 0;
+    if (size > 0) {
+        NSMutableData *data = [NSMutableData dataWithLength:(NSUInteger)size];
+        if (fgetxattr(file, NAME, data.mutableBytes, data.length, 0, 0) != size) return EAGAIN;
+        NSString *was = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL];
+        if (![was isKindOfClass:NSString.class]) return EFTYPE;
+        NSData *chars = [was dataUsingEncoding:NSUTF8StringEncoding];
+        if (!chars || chars.length > old_length) return EFBIG;
+        [chars getBytes:old length:chars.length];
+        used[0] = chars.length;
+    }
+    if (!text.length) return fremovexattr(file, NAME, 0) == 0 || errno == ENOATTR ? 0 : errno;
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:text
+                                                              format:NSPropertyListBinaryFormat_v1_0
+                                                             options:0
+                                                               error:NULL];
+    if (!data) return EINVAL;
+    return fsetxattr(file, NAME, data.bytes, data.length, 0, 0) == 0 ? 0 : errno;
+}
+int32_t files_comment(const uint8_t *path, size_t length, const uint8_t *text, size_t text_length, const uint64_t *id,
+                      size_t count, uint8_t *old, size_t old_length, uint64_t *used, size_t used_length) {
     @autoreleasepool {
-        static const char *const NAME = "com.apple.metadata:kMDItemFinderComment";
-        const char *at = text_of(path, length).UTF8String;
-        ssize_t size = getxattr(at, NAME, NULL, 0, 0, XATTR_NOFOLLOW);
-        if (size < 0 && errno != ENOATTR) return errno;
-        if (used_length < 1) return EINVAL;
-        used[0] = 0;
-        if (size > 0) {
-            NSMutableData *data = [NSMutableData dataWithLength:(NSUInteger)size];
-            if (getxattr(at, NAME, data.mutableBytes, data.length, 0, XATTR_NOFOLLOW) != size) return EAGAIN;
-            NSString *was = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL];
-            if (![was isKindOfClass:NSString.class]) return EFTYPE;
-            NSData *chars = [was dataUsingEncoding:NSUTF8StringEncoding];
-            if (!chars || chars.length > old_length) return EFBIG;
-            [chars getBytes:old length:chars.length];
-            used[0] = chars.length;
-        }
-        if (text_length == 0) return removexattr(at, NAME, XATTR_NOFOLLOW) == 0 || errno == ENOATTR ? 0 : errno;
-        NSData *data = [NSPropertyListSerialization dataWithPropertyList:text_of(text, text_length)
-                                                                  format:NSPropertyListBinaryFormat_v1_0
-                                                                 options:0
-                                                                   error:NULL];
-        if (!data) return EINVAL;
-        return setxattr(at, NAME, data.bytes, data.length, 0, XATTR_NOFOLLOW) == 0 ? 0 : errno;
+        struct stat it;
+        int file;
+        if (count != 2 || used_length != 1) return EINVAL;
+        int why = open_only(text_of(path, length).UTF8String, id, &file, &it);
+        if (why || file < 0) return why ?: EACCES;
+        why = comment(file, text_of(text, text_length), old, old_length, used);
+        close(file);
+        return why;
     }
 }
 
@@ -496,6 +620,8 @@ typedef struct {
     MisoFiles *files;
     uint64_t ticket, how;
     dev_t disk;
+    // Whether the disk makes up its numbers, and whether its dates are good to the last bit.
+    bool made_up, exact;
     // Of something moved: where the copy is. Only what is the same there goes: whatever changed or came since stays.
     const char *copy;
     size_t top;
@@ -547,7 +673,18 @@ static int remove_at(Removal *r, int folder, const char *name, const char *path)
     if (r->how == GRAVE_MOVED) {
         char other[PATH_MAX];
         if (!counterpart(other, sizeof other, path, r->top, r->copy) || !is_same(path, &it, other)) return ESTALE;
-        changed = !is_unchanged(r->files, r->ticket, path, &it);
+        int state = state_of(r->files, r->ticket, path, &it, r->made_up, r->exact);
+        if (state == UNSURE && S_ISREG(it.st_mode)) {
+            struct stat now;
+            int why = compare(r->files, r->ticket, path, other);
+            if (why) return why;
+            if (fstatat(folder, name, &now, AT_SYMLINK_NOFOLLOW) != 0) return errno;
+            bool same = now.st_ino == it.st_ino && now.st_size == it.st_size &&
+                        labs(now.st_mtimespec.tv_sec - it.st_mtimespec.tv_sec) <= 2 &&
+                        labs(now.st_ctimespec.tv_sec - it.st_ctimespec.tv_sec) <= 2;
+            if (!same) return ESTALE;
+        } else if (state == UNSURE && !has_same_extras(path, other)) state = CHANGED;
+        changed = state == CHANGED;
         // What is in a changed folder is looked at one by one.
         if (changed && !is_folder) return ESTALE;
     }
@@ -561,7 +698,7 @@ static int remove_at(Removal *r, int folder, const char *name, const char *path)
                        ? openat(folder, name, O_EVTONLY | O_NOFOLLOW | O_CLOEXEC) : -1;
         first = unlinkat(folder, name, 0) == 0 ? 0 : errno;
         if (file >= 0) {
-            if (!first) forget_name(r->files, r->ticket, &it, file);
+            if (!first) forget_name(r->files, r->ticket, &it, file, r->made_up);
             close(file);
         }
     } else {
@@ -588,22 +725,23 @@ int32_t files_remove(uint64_t handle, uint64_t ticket, uint64_t how, const uint8
                      const uint8_t *copy, size_t copy_length, const uint64_t *id, size_t count) {
     @autoreleasepool {
         NSString *at = text_of(path, length), *other = text_of(copy, copy_length);
-        NSString *around = at.stringByDeletingLastPathComponent, *name = at.lastPathComponent;
-        if (![at hasPrefix:@"/"] || !name.length || [name isEqualToString:@"/"] || [name isEqualToString:@".."] ||
-            [name isEqualToString:@"."] || count != 2 || how > GRAVE_MOVED || (how == GRAVE_MOVED) != (other.length > 0))
-            return EINVAL;
-        int folder = open(around.UTF8String, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW_ANY);
-        if (folder < 0) return errno;
+        if (count != 2 || how > GRAVE_MOVED || (how == GRAVE_MOVED) != (other.length > 0)) return EINVAL;
+        const char *real = at.UTF8String;
+        int folder;
         struct stat it, parent;
-        int why = fstatat(folder, name.UTF8String, &it, AT_SYMLINK_NOFOLLOW) == 0 ? 0 : errno;
-        if (why == 0 && fstat(folder, &parent) != 0) why = errno;
+        struct statfs volume;
+        int why = disk_open(real, id, &folder, &it);
+        if (folder < 0) return why;
+        if (why == 0 && (fstat(folder, &parent) != 0 || fstatfs(folder, &volume) != 0)) why = errno;
         // Not a disk that is mounted there.
         if (why == 0 && parent.st_dev != it.st_dev) why = EXDEV;
         // A Trash of somebody else is not for us to empty.
         if (why == 0 && how == GRAVE_TRASH && parent.st_uid != geteuid()) why = EPERM;
-        if (why == 0 && id[1] != 0 && (id[0] != (uint64_t)it.st_dev || id[1] != it.st_ino)) why = ESTALE;
-        Removal r = {files_of(handle), ticket, how, it.st_dev, other.UTF8String, strlen(at.UTF8String)};
-        if (why == 0) why = remove_at(&r, folder, name.UTF8String, at.UTF8String);
+        if (why == 0) {
+            Removal r = {files_of(handle), ticket, how, it.st_dev, disk_makes_up(&volume),
+                         strcmp(volume.f_fstypename, "apfs") == 0, other.UTF8String, strlen(real)};
+            why = remove_at(&r, folder, strrchr(real, '/') + 1, real);
+        }
         close(folder);
         return why;
     }

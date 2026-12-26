@@ -230,7 +230,7 @@ fn Shop.copied(s: Shop, m: std.sync.Mutex<Memory>, n: News) -> Option<model.brow
 priv fn Shop.save_origins(s: Shop, m: std.sync.Mutex<Memory>) needs { std.sys.Fs } {
     m.with { mut a =>
         if a.looks.new_origins.is_empty() { return }
-        save_origins(s.data, std.mem.replace(mut a.looks.new_origins, []))
+        if save_origins(s.data, a.looks.new_origins) { a.looks.new_origins = [] }
     }
 }
 
@@ -270,17 +270,19 @@ fn Shop.step_aside(
 ) -> Vec<Aside> needs { std.sys.Fs, Mac, disk.Calls } fails { model.browser.Fault } {
     let asides: Vec<Aside> = []
     let is_noted = m.with { mut a =>
-        for (from, id) in files {
+        for (from, _) in files {
             a.works.parts += 1
             let name = "$ASIDE${s.process}-${s.turn}-${a.works.parts}"
             let at = model.browser.join(model.browser.folder_of(from), name)
-            asides.push(Aside { from: from.clone(), at, file: id.file })
+            asides.push(Aside { from: from.clone(), at })
         }
         a.works.unfinished.asides.append_cloned(asides)
         s.save(a.works)
     }
     let code: i32 = if is_noted { 0 } else { NO_ROOM }
-    for a in asides { if code == 0 { code = disk.rename(a.from, a.at) } }
+    for i in 0..asides.len() {
+        if code == 0 { code = disk.rename_only(only(files[i].1), asides[i].from, asides[i].at) }
+    }
     if code != 0 {
         s.step_back(m, asides)
         fail fault_of(code)
@@ -300,13 +302,11 @@ fn Shop.forget_asides(s: Shop, m: std.sync.Mutex<Memory>, over: Vec<Aside>) need
         let _ = s.save(a.works)
     }
 }
+fn only(id: model.browser.Id) -> disk.Only { disk.Only { volume: id.disk, number: id.file } }
 /// Whether nothing is left to do for it.
 priv fn Shop.put_back(s: Shop, a: Aside) -> bool needs { std.sys.Fs, Mac, disk.Calls } {
-    match move (try item_at(s.files, a.at)) {
-        .Ok(it) => if it.id.file != a.file { return true }
-        // It has its new name already, or its disk isn't there.
-        .Err(why) => return why == .Missing && is_there(model.browser.folder_of(a.at))
-    }
+    // It has its new name already, or its disk isn't there. The name was ours alone, so it can't be another file.
+    if !is_there(a.at) { return is_there(model.browser.folder_of(a.at)) }
     let to = a.from.clone()
     for _ in 0..1000 {
         let code = disk.rename(a.at, to)
@@ -317,7 +317,7 @@ priv fn Shop.put_back(s: Shop, a: Aside) -> bool needs { std.sys.Fs, Mac, disk.C
     false
 }
 /// After an app that ended too early: gives files their names back, and removes what was left of its copies.
-fn Shop.clean(s: Shop) needs { std.sys.Fs, std.sys.Process, Mac, Hands, Person, Shovel, disk.Calls } {
+fn Shop.clean(s: Shop) needs { std.sys.Fs, Mac, Hands, Person, Shovel, disk.Calls } {
     for (name, u) in left_unfinished(s.data) {
         let asides = [a.clone() for a in u.asides if !s.put_back(a)]
         let parts: Vec<Batch> = []

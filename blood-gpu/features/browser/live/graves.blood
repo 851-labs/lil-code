@@ -10,7 +10,7 @@ enum Grave {
     Part(str)
     /// It was moved to another disk, and is there now. Whatever isn't the same there, or changed since this job copied
     /// it, stays here.
-    Moved { from: str, to: str }
+    Moved { from: str, to: str, id: model.browser.Id }
 }
 /// The names of our own parts start with this. The same is in `files.h`.
 const PART: str = ".miso-copy-"
@@ -27,10 +27,10 @@ fn remove(files: u64, ticket: core.Ticket, g: Grave) -> i32 needs { Hands, Perso
             if !model.browser.name_of(path).starts_with(PART) { return NOT_OURS }
             Shovel.remove(files, ticket.number, PARTS, path, "", [0, 0])
         }
-        .Moved { from, to } => {
+        .Moved { from, to, id } => {
             let code = Hands.check(from, to)
             if code != 0 { return code }
-            Shovel.remove(files, ticket.number, MOVED, from, to, [0, 0])
+            Shovel.remove(files, ticket.number, MOVED, from, to, [id.disk, id.file])
         }
     }
 }

@@ -41,8 +41,8 @@ test "an original that changed after its copy stays" {
         assert sh(home, "printf new! > f/db; xattr -w com.example.note hours g/note; chmod 600 g/note") == ""
         let codes = provide { BoxPerson(home, "${camp.data}/trash") } {
             (
-                remove(files, .new(1), .Moved { from: "$home/f", to: "$home/f2" }),
-                remove(files, .new(1), .Moved { from: "$home/g", to: "$home/g2" })
+                remove(files, .new(1), .Moved { from: "$home/f", to: "$home/f2", id: model.browser.Id {} }),
+                remove(files, .new(1), .Moved { from: "$home/g", to: "$home/g2", id: model.browser.Id {} })
             )
         }
         Mac.stop(files)
@@ -302,5 +302,92 @@ test "what couldn't be taken back can be another time, and a lock is only taken 
         line.close(move way)
         let _ = std.sync.Mutex.into_inner(move held)
         assert seen == (1, 0, 1) && is_there("$home/in/a") && sh(home, "stat -f '%Sf' b") == "-\n"
+    }
+}
+
+/// Mounts a new disk at `far`, or an old one again.
+priv fn plug(home: str, fs: str, is_new: bool) -> str needs { std.sys.Process } {
+    let make = if is_new { "mkdir far; hdiutil create -quiet -size 60m -fs '$fs' -volname T 'd$fs.dmg'; " } else { "" }
+    sh(home, "${make}hdiutil attach -quiet -nobrowse -noautoopen -mountpoint far 'd$fs.dmg'")
+}
+test "names put aside come back on every disk, after it was away" {
+    provide { std.sys.Host, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        let files = Mac.make()
+        let said = ""
+        for fs in ["ExFAT", "FAT32"] {
+            let _ = plug(home, fs, true)
+            let _ = sh(home, "printf one > far/a; : > far/b; : > far/c")
+            let files_of = [("$home/far/$name", item_at(files, "$home/far/$name")?.id) for name in ["a", "b", "c"]]
+            let m = std.sync.Mutex.new(Memory { looks: Looks {}, works: Works {} })
+            let dead = Shop { files, data: camp.data.clone(), process: 99_999_999 }
+            let asides = try dead.step_aside(m, files_of)
+            if asides is .Err(_) { said.push("$fs: no aside ") }
+            let _ = sh(home, "hdiutil detach -quiet -force far")
+            let _ = plug(home, fs, false)
+            provide { BoxPerson(home, "${camp.data}/trash") } {
+                let next = Shop { files, data: camp.data.clone(), process: 77 }
+                next.clean()
+            }
+            said.push("$fs: ")
+            let kept = sh(home, "ls -A far | grep -v '^\\._' | grep -v fseventsd | tr '\\n' ' '; true")
+            said.push(kept)
+            let _ = std.sync.Mutex.into_inner(move m)
+            let _ = sh(home, "hdiutil detach -quiet -force far; rmdir far")
+        }
+        Mac.stop(files)
+        Mac.free(files)
+        assert said == "ExFAT: a b c FAT32: a b c "
+    }
+}
+test "an empty file on other disks can be renamed back" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        let said = ""
+        for fs in ["ExFAT", "FAT32"] {
+            let _ = plug(home, fs, true)
+            let _ = sh(home, ": > far/a; : > far/b")
+            let (a, b) = ("$home/far/a", "$home/far/b")
+            let out = tries(camp, [.Rename([(a.clone(), "b"), (b.clone(), "a")]), .Undo(.new(1))], .Skip, "")
+            for o in out { said.push(why(o)) }
+            said.push(sh(home, "ls -A far | grep miso; true"))
+            let _ = sh(home, "hdiutil detach -quiet -force far; rmdir far")
+        }
+        assert said == ""
+    }
+}
+test "an original on another disk that changed right after its copy stays" {
+    provide { std.sys.Host, Mac, Hands, Shovel } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        let files = Mac.make()
+        let said = ""
+        for fs in ["APFS", "HFS+", "ExFAT", "FAT32"] {
+            let _ = plug(home, fs, true)
+            let lost: u64 = 0
+            for n in 0..8 {
+                let _ = sh(home, "mkdir far/f$n; printf old! > far/f$n/db")
+                let copied: [u64; 2] = [0u64; 2]
+                assert Hands.copy(files, 1, "$home/far/f$n", "$home/t$n", mut copied) == 0
+                let _ = sh(home, "printf new! > far/f$n/db")
+                let _ = provide { BoxPerson(home, "${camp.data}/trash") } {
+                    remove(files, .new(1), .Moved { from: "$home/far/f$n", to: "$home/t$n", id: model.browser.Id {} })
+                }
+                if sh(home, "cat far/f$n/db 2>/dev/null; true") != "new!" { lost += 1 }
+            }
+            said.push("$fs $lost ")
+            let _ = sh(home, "hdiutil detach -quiet -force far; rmdir far; rm -r t0 t1 t2 t3 t4 t5 t6 t7")
+        }
+        Mac.stop(files)
+        Mac.free(files)
+        assert said == "APFS 0 HFS+ 0 ExFAT 0 FAT32 0 "
     }
 }

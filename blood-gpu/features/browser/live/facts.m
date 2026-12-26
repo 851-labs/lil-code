@@ -1,6 +1,7 @@
 // Questions about one file, about disks, and what the Mac does with files besides changing them. Each is answered from
 // a thread of its own.
 #include "files.h"
+#include <sys/sysctl.h>
 #include <AppKit/AppKit.h>
 #include <ImageIO/ImageIO.h>
 #include <errno.h>
@@ -479,4 +480,17 @@ void files_clock(int64_t *out, size_t count) {
     localtime_r(&now, &here);
     out[0] = now;
     out[1] = here.tm_gmtoff;
+}
+
+// When a process began, or 0 if there is none, and what time it is, in microseconds.
+void files_began(uint64_t process, uint64_t *out, size_t count) {
+    if (count != 2) return;
+    struct kinfo_proc about;
+    size_t size = sizeof about;
+    int which[] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, (int)process};
+    memset(&about, 0, sizeof about);
+    bool found = process <= INT32_MAX && sysctl(which, 4, &about, &size, NULL, 0) == 0 && size > 0;
+    struct timeval began = about.kp_proc.p_starttime;
+    out[0] = found ? (uint64_t)began.tv_sec * 1000000 + (uint64_t)began.tv_usec : 0;
+    out[1] = clock_gettime_nsec_np(CLOCK_REALTIME) / 1000;
 }

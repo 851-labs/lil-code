@@ -24,6 +24,8 @@ pub shareable extern service Mac {
     fn open(files: u64, ticket: u64, paths: [u8], app: [u8]) = "files_open"
     fn apps(files: u64, ticket: u64, path: [u8]) = "files_apps"
     fn eject(files: u64, ticket: u64, path: [u8]) = "files_eject"
+    fn id(path: [u8], mut id: [u64]) -> i32 = "files_id"
+    fn began(process: u64, mut out: [u64]) = "files_began"
     fn clock(mut out: [i64]) = "files_clock"
     fn item(files: u64, path: [u8], mut numbers: [u64], mut text: [u8], mut used: [u64]) -> i32 = "files_item"
 }
@@ -37,10 +39,10 @@ pub shareable extern service Hands {
     fn clear(path: [u8]) -> i32 = "files_clear"
     fn finish(from: [u8], copy: [u8]) -> i32 = "files_finish"
     fn may_go(path: [u8]) -> i32 = "files_may_go"
-    fn lock(path: [u8], on: bool) -> i32 = "files_lock"
-    fn tag(path: [u8], tags: [u8]) -> i32 = "files_tag"
-    fn hide_ending(path: [u8], on: bool, mut was: [u64]) -> i32 = "files_hide_ending"
-    fn comment(path: [u8], text: [u8], mut old: [u8], mut used: [u64]) -> i32 = "files_comment"
+    fn lock(path: [u8], on: bool, id: [u64]) -> i32 = "files_lock"
+    fn tag(path: [u8], tags: [u8], id: [u64]) -> i32 = "files_tag"
+    fn hide_ending(path: [u8], on: bool, id: [u64], mut was: [u64]) -> i32 = "files_hide_ending"
+    fn comment(path: [u8], text: [u8], id: [u64], mut old: [u8], mut used: [u64]) -> i32 = "files_comment"
     fn alias(target: [u8], at: [u8]) -> i32 = "files_alias"
     fn pack(files: u64, ticket: u64, from: [u8], whole: bool, to: [u8]) -> i32 = "files_pack"
 }

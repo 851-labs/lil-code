@@ -30,10 +30,9 @@ fn serve_with(way: std.sync.Channel<connection.link.Far<Asked, model.browser.Hea
     let home = Person.home()
     let first: Vec<str> = ["/Applications", "$home/Desktop", "$home/Documents", "$home/Downloads"]
     let looks = Looks { favorites: saved_favorites(data) ?? first, origins: saved_origins(data) }
-    let s = Shop {
-        files: Mac.make(), data: data.clone(), process: std.sys.Process.pid()
-        turn: connection.link.clock_millis()
-    }
+    let (process, times): (u32, [u64; 2]) = (std.sys.Process.pid(), [0u64; 2])
+    Mac.began(process.to_u64(), mut times)
+    let s = Shop { files: Mac.make(), data: data.clone(), process, turn: times[1] }
     let m = std.sync.Mutex.new(Memory { looks: move looks, works: Works {} })
     s.clean()
     let voices = std.sync.Channel.unbounded<connection.link.Voice<model.browser.Heard>>()

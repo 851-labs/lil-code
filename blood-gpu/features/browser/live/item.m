@@ -132,7 +132,7 @@ static uint64_t mix(uint64_t h, uint64_t v) {
 }
 static uint64_t date(struct timespec t) { return (uint64_t)((int64_t)t.tv_sec + DATE_FROM); }
 
-static void add_item(MisoFiles *f, MisoNews *into, const char *path, const char *name, const Fact *it) {
+static void add_item(MisoFiles *f, MisoNews *into, const char *path, const char *name, const Fact *it, bool made_up) {
     bool is_dir = it->type == VDIR, is_link = it->type == VLNK;
     bool extras = !(it->more & EF_NO_XATTRS);
     uint16_t finder = (uint16_t)(it->finder[8] << 8 | it->finder[9]);
@@ -189,7 +189,7 @@ static void add_item(MisoFiles *f, MisoNews *into, const char *path, const char 
     [into number:date(it->added)];
     [into number:date(opened)];
     [into number:(uint64_t)(uint32_t)it->disk];
-    [into number:it->file];
+    [into number:disk_number(it->file, it->type == VREG && it->size == 0, it->created, made_up)];
     [into number:stamp];
     const char *texts[] = {path, title, uti.UTF8String, words.UTF8String};
     for (int i = 0; i < 4; i++) {
@@ -209,6 +209,16 @@ static void add_gone(MisoNews *into, const char *path) {
     [into chars:path];
 }
 
+static bool makes_up(const char *path, bool is_link) {
+    char around[PATH_MAX];
+    struct statfs volume;
+    // Asked for a link, the system tells of what it leads to.
+    size_t size = strlen(path) - (is_link ? strlen(strrchr(path, '/') ?: "") : 0);
+    if (size >= sizeof around) return false;
+    memcpy(around, path, size);
+    around[size] = 0;
+    return statfs(size ? around : "/", &volume) == 0 && disk_makes_up(&volume);
+}
 int item_read(MisoFiles *f, MisoNews *into, const char *path, bool gone) {
     if (gone) {
         add_gone(into, path);
@@ -218,10 +228,11 @@ int item_read(MisoFiles *f, MisoNews *into, const char *path, bool gone) {
     struct attrlist list = wanted(false);
     if (getattrlistat(AT_FDCWD, path, &list, room, sizeof room, FSOPT_NOFOLLOW | FSOPT_ATTR_CMN_EXTENDED) != 0) return errno;
     Fact it = fact_of(room);
+    bool made_up = makes_up(path, it.type == VLNK);
     const char *asked = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
     // "/" has the name of its volume.
     if (!it.name || !*asked) {
-        add_item(f, into, path, *asked ? asked : "/", &it);
+        add_item(f, into, path, *asked ? asked : "/", &it, made_up);
         return 0;
     }
     // The disk doesn't tell capitals apart, and knows how the name is written. That of a volume is not that of its folder.
@@ -230,7 +241,7 @@ int item_read(MisoFiles *f, MisoNews *into, const char *path, bool gone) {
     if (!same || snprintf(real, sizeof real, "%.*s%s", (int)(asked - path), path, it.name) >= (int)sizeof real) {
         strlcpy(real, path, sizeof real);
     }
-    add_item(f, into, real, strrchr(real, '/') + 1, &it);
+    add_item(f, into, real, strrchr(real, '/') + 1, &it, made_up);
     return 0;
 }
 
@@ -249,9 +260,24 @@ int32_t files_item(uint64_t handle, const uint8_t *path, size_t length, uint64_t
     }
 }
 
+// The volume and number of what is at a path, and nothing else of it. 0, or why not.
+int32_t files_id(const uint8_t *path, size_t length, uint64_t *id, size_t count) {
+    @autoreleasepool {
+        const char *at = text_of(path, length).UTF8String;
+        struct stat it;
+        if (count != 2) return EINVAL;
+        if (lstat(at, &it) != 0) return errno;
+        id[0] = (uint64_t)(uint32_t)it.st_dev;
+        id[1] = number_of(&it, makes_up(at, S_ISLNK(it.st_mode)));
+        return 0;
+    }
+}
+
 int items_read(MisoFiles *f, uint64_t ticket, const char *folder, bool (^piece)(MisoNews *)) {
     int dir = open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (dir < 0) return errno;
+    struct statfs volume;
+    bool made_up = fstatfs(dir, &volume) == 0 && disk_makes_up(&volume);
     struct attrlist list = wanted(true);
     size_t room = 256 * 1024;
     char *buffer = malloc(room);
@@ -280,7 +306,7 @@ int items_read(MisoFiles *f, uint64_t ticket, const char *folder, bool (^piece)(
                     }
                     into = [MisoNews kind:NEWS_LISTED ticket:ticket];
                 }
-                add_item(f, into, path, it.name, &it);
+                add_item(f, into, path, it.name, &it, made_up);
             }
         }
         if (why) break;

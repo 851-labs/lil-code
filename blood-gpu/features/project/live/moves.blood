@@ -76,7 +76,10 @@ fn Known.trash(
 ) needs { std.sys.Fs, disk.Trash } fails { model.project.Fault } {
     let real = o.itself(root, path)?
     let inode = inode_at(real)?
-    let place = match move disk.Trash.put(real) { .Ok(place) => move place, .Err(code) => fail fault_of_code(code) }
+    let place = match move disk.Trash.put(real, disk.Only {}) {
+        .Ok(place) => move place
+        .Err(code) => fail fault_of_code(code)
+    }
     o.drop(path)
     o.trashed.push(Trashed { ticket, path: path.clone(), place, inode })
 }

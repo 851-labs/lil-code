@@ -173,7 +173,7 @@ test "only what lies in a Trash or was named is deleted for good, and links are 
         let codes: Vec<i32> = provide { BoxPerson(home, trash) } {
             let graves: Vec<Grave> = [
                 .InTrash("$home/safe/a"), .InTrash("$trash/link/a"), .InTrash("$trash/../../home/safe"), .InTrash(trash.clone())
-                .Part("$home/safe/a"), .Moved { from: "$home/safe", to: "$home/out" }, .Named { path: "$home/door/a", id: any }
+                .Part("$home/safe/a"), .Moved { from: "$home/safe", to: "$home/out", id: any }, .Named { path: "$home/door/a", id: any }
                 .Named { path: "$home/out", id: model.browser.Id { disk: 1, file: 1 } }, .InTrash("$trash/link")
                 .InTrash("$trash/c"), .Named { path: "$home/out", id: any }, .Named { path: "$home/door", id: any }
             ]
@@ -251,5 +251,27 @@ test "what Get Info changes leaves the rest of the file as it was, and a disk sa
         assert seen.4 is .Some(far) && far.room is .Some(r) && r.total > 30_000_000 && r.total < 50_000_000
             && r.free > 0 && r.free <= r.total
         assert seen.5 is .Some(folder) && folder.room is .None
+    }
+}
+test "two apps on one folder keep what the other one knows of the Trash" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let data = std.sys.Fs.resolve(dir.path())?
+        std.tasks.par_for([n for n in 0..4]) { n =>
+            for i in 0..10 { let _ = save_origins(data, [Origin { place: "/t/$n $i", file: 1, from: "/h/$n $i" }]) }
+        }
+        assert saved_origins(data).len() == 40 && origin_in(saved_origins(data), "/t/3 9", 1) == .Some("/h/3 9")
+    }
+}
+test "the note of an app counts as long as that very app runs" {
+    provide { std.sys.Host, Mac } {
+        let process = std.sys.Process.pid()
+        let times: [u64; 2] = [0u64; 2]
+        Mac.began(process.to_u64(), mut times)
+        assert times[0] > 0 && times[0] < times[1]
+        // The second is of an app that ran before this one, and had its number.
+        assert is_running("$process-${times[1]}.json") && !is_running("$process-${times[0] - 1}.json")
+        assert !is_running("99999999-${times[1]}-3") && is_running("something else")
     }
 }
