@@ -163,9 +163,8 @@ priv fn Pattern.find_starts(mut p: Pattern) {
             }
             .Jump(by) => ways.push((pc.to_i64() + by).to_u64())
             // These take nothing. A group before it is set takes nothing either.
-            .Again(_) | .LineStart | .LineEnd | .WordStart | .WordEnd | .FileStart | .FileEnd | .Save(_) | .Moved(_) => {
-                ways.push(pc + 1)
-            }
+            .LineStart | .LineEnd | .WordStart | .WordEnd | .FileStart | .FileEnd => ways.push(pc + 1)
+            .Again(_) | .Save(_) | .Moved(_) => ways.push(pc + 1)
         }
     }
 }
