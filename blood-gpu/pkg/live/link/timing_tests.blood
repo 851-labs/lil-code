@@ -156,6 +156,53 @@ test "failed reads wait longer each time, and a new stream ends the wait" (seed:
     }
 }
 
+/// Makes sections while the server is slow, its stream is cut and other changes come in.
+priv fn arrange_in_a_storm(
+    l: Ends
+    seed: u64
+) -> Vec<Update> needs { std.tasks.Tasks, Play } fails { live.service.Failure } {
+    l.begin()?
+    let rng = std.rand.seeded(seed)
+    let heard: Vec<Update> = []
+    for i in 0..SECTIONS {
+        let (delay, cut) = (1 + rng.below(40), rng.below(3) == 0)
+        Play.change() { w => {
+            w.delay_ms = delay.to_i64()
+            w.hints.push(.Changed(.None))
+            if cut { w.cuts += 1 }
+        } }
+        after(rng.below(200).to_i64())
+        tell(l.jobs, Job.Arrange { ticket: .new(i + 1), edit: .Create { id: .new("temporary"), name: "Work" } })
+        after(rng.below(200).to_i64())
+        heard.append_move(l.take())
+    }
+    Play.change() { w => w.hints.push(.Changed(.None)) }
+    for _ in 0..200 {
+        after(100)
+        heard.append_move(l.take())
+    }
+    heard
+}
+priv const SECTIONS: u64 = 8
+
+test "a read that began after an answer has what was answered, and older views say that they are older" (seed: u64) {
+    provide { Rehearsal } {
+        let heard = rehearse<Vec<Update>>(seed) { l => try arrange_in_a_storm(l, seed) }?
+        let (made, begun, newest): (u64, u64, u64) = (0, 0, 0)
+        for u in heard {
+            if u is .Answer(.Sidebar { begun: reads, failure: .None, .. }) {
+                made += 1
+                begun = reads
+            }
+            if u is .Snapshot(w) {
+                newest = w.pass
+                assert w.pass <= begun || w.sidebar.sections.len() >= made
+            }
+        }
+        assert made == SECTIONS && newest > begun
+    }
+}
+
 /// Leaves while a read that takes a minute has just begun.
 priv fn leave_a_read(l: Ends) -> u64 needs { std.tasks.Tasks, std.sys.Clock, Play } fails { live.service.Failure } {
     l.begin()?

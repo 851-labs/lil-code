@@ -293,6 +293,7 @@ priv fn keep(
     inbox: Shared<Mutex<Vec<Update>>>
 ) needs { live.sync.Host, Wake, std.tasks.Tasks } {
     let r = Reader { view: Snapshot {}, shown: Shown {} }
+    let begun = std.sync.Atomic.new<u64>(0)
     while asked_to_connect(notes, mut r.shown) {
         // What was asked for without a connection isn't sent later, when nobody expects it.
         turn_away(jobs, inbox)
@@ -300,7 +301,7 @@ priv fn keep(
         while ending is .Moved {
             r.restart()
             r.publish(inbox)
-            match move (try connection(config, mut r, notes, jobs, door, inbox)) {
+            match move (try connection(config, mut r, notes, jobs, door, begun, inbox)) {
                 .Ok(e) => ending = e
                 .Err(f) => {
                     ending = .Failed
@@ -321,6 +322,7 @@ priv fn connection(
     notes: std.sync.Channel<Note>
     jobs: std.sync.Channel<Job>
     door: std.sync.Semaphore
+    begun: std.sync.Atomic<u64>
     inbox: Shared<Mutex<Vec<Update>>>
 ) -> Ending needs { live.sync.Host, Wake, std.tasks.Tasks } fails { live.service.Failure } {
     let p = live.service.Profile.new(config.profile)?
@@ -329,7 +331,7 @@ priv fn connection(
     r.view.device_id = a.hello.device_id.clone()
     r.view.client_id = a.current()?.client_id
     r.view.commands = a.commands()
-    session(a, mut r, notes, jobs, inbox)
+    session(a, mut r, notes, jobs, begun, inbox)
 }
 
 /// One connection: a task that listens, a task that writes in order, and the reader.
@@ -338,15 +340,16 @@ priv fn session(
     mut r: Reader
     notes: std.sync.Channel<Note>
     jobs: std.sync.Channel<Job>
+    begun: std.sync.Atomic<u64>
     inbox: Shared<Mutex<Vec<Update>>>
 ) -> Ending needs { live.sync.Host, Wake, std.tasks.Tasks } {
     r.catch_up(notes)
     scope {
         let feed = fork { a.follow() { pulse => { let _ = notes.try_send(.Heard(pulse.clone())) } } }
         defer std.tasks.Task.cancel(move feed)
-        let writer = fork { write(a, jobs, inbox) }
+        let writer = fork { write(a, jobs, begun, inbox) }
         defer std.tasks.Task.cancel(move writer)
-        r.run(a, notes) { reader => reader.publish(inbox) }
+        r.run(a, notes, begun) { reader => reader.publish(inbox) }
     }
 }
 
@@ -355,13 +358,15 @@ priv fn session(
 priv fn write(
     a: live.sync.Api
     jobs: std.sync.Channel<Job>
+    begun: std.sync.Atomic<u64>
     inbox: Shared<Mutex<Vec<Update>>>
 ) needs { live.sync.Host, Wake, std.tasks.Tasks } {
     scope {
         let stop = std.tasks.scope_token()
         while !stop.is_cancelled() {
             let job = jobs.recv() ?? return
-            post(inbox, .Answer(a.perform(job)))
+            let answer = a.perform(job)
+            post(inbox, .Answer((move answer).after(begun.load(.SeqCst))))
         }
     }
 }

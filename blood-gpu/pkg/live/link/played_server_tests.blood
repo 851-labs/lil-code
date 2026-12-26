@@ -26,7 +26,7 @@ struct World {
     busiest: u64 = 0
     /// How long a sign-in takes to end after it was stopped.
     parting_ms: i64 = 0
-    /// Calls that arrived to make a section.
+    /// Sections that were made.
     made: u64 = 0
 }
 shareable service Play { fn look() -> World; fn change(edit: |mut World| -> ()) }
@@ -53,7 +53,6 @@ layer Played: Play, live.sync.Transport, live.service.Helper needs { std.tasks.T
             w.running += 1
             w.busiest = std.num.max(w.busiest, w.running)
             if method == "client.current" { w.refusal = .None }
-            if method == "section.create" { w.made += 1 }
             if method == "project.list" { w.passes.push(clock_millis()) }
             w.delay_ms
         }
@@ -88,6 +87,7 @@ priv fn World.answer(mut w: World, method: str) -> Result<str, live.service.Fail
         w.failing -= 1
         return .Err(.Offline)
     }
+    if method == "section.create" { w.made += 1 }
     let page = w.page() ?? return .Err(.Unreadable)
     match method {
         "server.hello" => .Ok("{\"version\":1,\"deviceId\":\"${live.service.DEVICE}\",\"capabilities\":[],\"maxRequestBytes\":100000}")
@@ -96,7 +96,14 @@ priv fn World.answer(mut w: World, method: str) -> Result<str, live.service.Fail
         "project.list" => .Ok("{\"projects\":[]}")
         "account.list" => .Ok("{\"accounts\":[]}")
         "agent.list" => .Ok("{\"agents\":[]}")
-        "sidebar.read" => .Ok("{\"groupBy\":\"none\",\"pinnedThreadIds\":[],\"sections\":[]}")
+        "sidebar.read" => .Ok(std.json.encode(live.sync.SidebarRecord {
+            group_by: "none", pinned_thread_ids: []
+            sections: [
+                live.sync.SectionRecord {
+                    section_id: model.SectionId.new("s${n + 1}"), name: "Work", thread_ids: []
+                } for n in 0..w.made
+            ]
+        }))
         "thread.list" => .Ok(std.json.encode(live.sync.Threads { threads: [page.thread.clone()] }))
         "thread.read" => .Ok(std.json.encode(page))
         "section.create" => .Ok("{\"sectionId\":\"s${w.made}\"}")

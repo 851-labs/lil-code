@@ -8,8 +8,8 @@ struct PendingEdit {
     window: live.WindowId
     edit: model.workspace.SidebarEdit
     sent: bool = false
-    /// The server took it. The next snapshot has it.
-    done: bool = false
+    /// The server took it when this many reads had begun. The next one has it.
+    accepted: Option<u64> = .None
 }
 
 /// The server's layout with the edits it hasn't confirmed.
@@ -35,29 +35,33 @@ fn Desk.organize(mut d: Desk, window: live.WindowId, edit: model.workspace.Sideb
 
 /// One at a time, because a later edit may need the ID of a section that an earlier one makes.
 priv fn Desk.send_edit(mut d: Desk) -> Vec<Errand> {
-    let i = d.edits.find_index({ e => !e.done }) ?? return []
+    let i = d.edits.find_index({ e => e.accepted is .None }) ?? return []
     if d.edits[i].sent { return [] }
     d.edits[i].sent = true
     [.Send(.Arrange { ticket: d.edits[i].ticket, edit: d.edits[i].edit.clone() })]
 }
 
-/// A refused edit disappears from every window. What the server did decide comes with the refresh.
-fn Desk.arranged(
-    mut d: Desk, ticket: live.Ticket, section: Option<model.SectionId>, ok: bool
+/// An accepted edit stays until a read that began afterwards. An older view can still come once more.
+fn Desk.accepted(
+    mut d: Desk, ticket: live.Ticket, section: Option<model.SectionId>, begun: u64
 ) -> (Vec<Delivery>, Vec<Errand>) {
     let i = d.edits.find_index({ e => e.ticket == ticket }) ?? return ([], [])
-    let window = d.edits[i].window
-    let edit = d.edits[i].edit.clone()
-    if !ok {
-        let _ = d.edits.try_remove(i)
-    } else {
-        d.edits[i].done = true
-        if edit is .Create { id: temporary, name } && section is .Some(real) {
-            d.edits[i].edit = .Create { id: real.clone(), name: name.clone() }
-            for later in mut d.edits { if !later.sent { later.edit = later.edit.resolving(temporary, real) } }
-        }
+    d.edits[i].accepted = .Some(begun)
+    if d.edits[i].edit.clone() is .Create { id: temporary, name } && section is .Some(real) {
+        d.edits[i].edit = .Create { id: real.clone(), name: name.clone() }
+        for later in mut d.edits { if !later.sent { later.edit = later.edit.resolving(temporary, real) } }
     }
+    ([.Everyone], d.next_edit())
+}
+/// A refused edit disappears from every window. What the server did decide comes with the refresh.
+fn Desk.refused(mut d: Desk, ticket: live.Ticket) -> (Vec<Delivery>, Vec<Errand>) {
+    let i = d.edits.find_index({ e => e.ticket == ticket }) ?? return ([], [])
+    let window = d.edits[i].window
+    let _ = d.edits.try_remove(i)
+    ([.Everyone, .Notice { window, text: REFUSED }], d.next_edit())
+}
+priv fn Desk.next_edit(mut d: Desk) -> Vec<Errand> {
     let errands = d.send_edit()
     errands.push(.Refresh)
-    (if ok { [.Everyone] } else { [.Everyone, .Notice { window, text: REFUSED }] }, errands)
+    errands
 }

@@ -99,8 +99,11 @@ priv fn Reader.fell_behind(mut r: Reader, move f: live.service.Failure) {
 fn Reader.deny(mut r: Reader) { r.view = Snapshot { generation: r.view.generation, phase: .Denied } }
 
 /// Reads once. A failed read stays wanted and is tried again later.
-priv fn Reader.pass(mut r: Reader, a: live.sync.Api) -> Option<Ending> needs { live.sync.Host } {
-    match move (try r.view.read(a, r.shown, r.need)) {
+priv fn Reader.pass(
+    mut r: Reader, a: live.sync.Api, begun: std.sync.Atomic<u64>
+) -> Option<Ending> needs { live.sync.Host } {
+    let pass = begun.fetch_add(1, .SeqCst) + 1
+    match move (try r.view.read(a, r.shown, r.need, pass)) {
         .Ok(next) => {
             r.view = next
             r.need = Need {}
@@ -118,11 +121,13 @@ priv fn Reader.pass(mut r: Reader, a: live.sync.Api) -> Option<Ending> needs { l
 
 fn clock_millis() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
 
-/// Reads until the connection ends. `publish` gets every new snapshot.
+/// Reads until the connection ends. `publish` gets every new snapshot. `begun` counts the reads, for
+/// whoever has to know which of them can't have seen something yet.
 fn Reader.run(
     mut r: Reader
     a: live.sync.Api
     notes: std.sync.Channel<Note>
+    begun: std.sync.Atomic<u64>
     publish: |mut Reader| -> () from { publish }
 ) -> Ending needs { live.sync.Host } {
     loop {
@@ -133,7 +138,7 @@ fn Reader.run(
         }
         let now = clock_millis()
         if r.wants() && r.due <= now {
-            if r.pass(a) is .Some(e) { return e }
+            if r.pass(a, begun) is .Some(e) { return e }
             publish(mut r)
             continue
         }

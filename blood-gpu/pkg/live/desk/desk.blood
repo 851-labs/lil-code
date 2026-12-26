@@ -157,7 +157,7 @@ pub fn Desk.hear(mut d: Desk, move update: live.link.Update) -> (Vec<Delivery>, 
     match move update {
         .Snapshot(snapshot) => {
             d.view = snapshot
-            d.edits.retain { e => !e.done }
+            d.edits.retain { e => !(e.accepted is .Some(begun) && d.view.pass > begun) }
             ([.Everyone], [])
         }
         .Saved { ticket, ok } => {
@@ -176,7 +176,8 @@ pub fn Desk.hear(mut d: Desk, move update: live.link.Update) -> (Vec<Delivery>, 
         }
         .Setup { ticket, answer } => (d.arranged_setup(ticket, answer), [])
         .SignIn { ticket, end } => d.signed_in(ticket, end)
-        .Answer(.Sidebar { ticket, section, failure }) => d.arranged(ticket, section, failure.is_none())
+        .Answer(.Sidebar { ticket, failure: .Some(_), .. }) => d.refused(ticket)
+        .Answer(.Sidebar { ticket, section, begun, .. }) => d.accepted(ticket, section, begun)
     }
 }
 

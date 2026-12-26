@@ -35,6 +35,8 @@ pub enum Answer {
     Sidebar {
         ticket: live.Ticket
         section: Option<model.SectionId> = .None
+        /// How many reads had begun by then. Only a later one is sure to have the edit.
+        begun: u64 = 0
         failure: Option<live.service.Failure> = .None
     }
 }
@@ -57,6 +59,14 @@ fn live.sync.Api.perform(a: live.sync.Api, job: Job) -> Answer needs { live.sync
             .Ok(section) => .Sidebar { ticket, section: section.clone() }
             .Err(f) => .Sidebar { ticket, failure: .Some(f.clone()) }
         }
+    }
+}
+
+/// The same answer, given after this many reads had begun.
+fn Answer.after(move answer: Answer, reads: u64) -> Answer {
+    match move answer {
+        .Sidebar { ticket, section, failure, .. } => .Sidebar { ticket, section, begun: reads, failure }
+        other => other
     }
 }
 

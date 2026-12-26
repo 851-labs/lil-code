@@ -17,6 +17,8 @@ pub enum Phase {
 pub struct Snapshot {
     /// Orders the snapshots of one connection.
     pub generation: u64 = 0
+    /// The read that the lists and the sidebar come from. A snapshot that is published again keeps it.
+    pub pass: u64 = 0
     pub phase: Phase = Phase.Connecting
     pub device_id: str = ""
     pub client_id: str = ""
@@ -91,22 +93,23 @@ priv fn Need.covers(n: Need, t: model.ThreadId, project: Option<model.ProjectId>
     n.everything || n.threads.contains(t) || n.older.contains(t) || project is .Some(p) && n.projects.contains(p)
 }
 
-/// One pass over the server. Only a complete pass becomes a snapshot.
+/// The pass over the server with this number. Only a complete pass becomes a snapshot.
 fn Snapshot.read(
     w: Snapshot
     a: live.sync.Api
     shown: Shown
     need: Need
+    pass: u64
 ) -> Snapshot needs { live.sync.Host } fails { live.service.Failure } {
     let lists = if need.everything || !need.projects.is_empty() {
         Snapshot {
             projects: a.projects()?, known: a.files.known(w.device_id)?, accounts: a.accounts()?
-            agents: a.agents()?, threads: a.threads()?, sidebar: a.sidebar()?
+            agents: a.agents()?, threads: a.threads()?, sidebar: a.sidebar()?, pass
         }
     } else {
         Snapshot {
             projects: w.projects.clone(), known: w.known.clone(), accounts: w.accounts.clone()
-            agents: w.agents.clone(), threads: w.threads.clone(), sidebar: w.sidebar.clone()
+            agents: w.agents.clone(), threads: w.threads.clone(), sidebar: w.sidebar.clone(), pass: w.pass
         }
     }
     let next = Snapshot {

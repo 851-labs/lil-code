@@ -321,6 +321,23 @@ test "sidebar edits show at once, go one by one, and follow a new section’s re
     assert p.app.state.directory is .Some(left) && left.sections[0].members.is_empty()
 }
 
+test "an accepted sidebar edit stays until a read that began afterwards" {
+    let (d, window, p) = seated([])?
+    let asked = d.handle(window, mut p.app, .Send(.Organize(.Pin { thread: .new("t"), pinned: true })), 0)
+    let _ = d.hear(.Answer(.Sidebar { ticket: ticket_of(asked.errands), begun: 3 }))
+    // The view from before comes again when the connection breaks, and a read that ran already can end.
+    for (pass, phase) in [
+        (1u64, live.link.Phase.Retrying { failure: .Offline }), (1, .Connecting), (3, .Ready)
+    ] {
+        let _ = d.hear(.Snapshot(live.link.Snapshot { generation: 2, pass, phase: phase.clone(), ..snapshot()? }))
+        d.play(window, mut p, [])
+        assert p.app.state.directory is .Some(shown) && shown.pinned == [.new("t")]
+    }
+    let _ = d.hear(.Snapshot(live.link.Snapshot { generation: 3, pass: 4, ..snapshot()? }))
+    d.play(window, mut p, [])
+    assert p.app.state.directory is .Some(shown) && shown.pinned.is_empty()
+}
+
 test "a closed window’s unsent text can be reopened once" {
     let (d, first, p) = seated([])?
     let second = d.open(.Some(first))
