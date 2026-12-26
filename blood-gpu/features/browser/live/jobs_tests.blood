@@ -1,0 +1,177 @@
+/// Jobs in any order, on throwaway folders. Every file has a text of its own, so that a test sees whether one is lost.
+namespace live.browser
+
+/// Everything below a folder: a path from there, and the text of a file, or "/" for a folder. Links say where they go.
+priv fn all_in(top: str, folder: str) -> Vec<(str, str)> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<(str, str)> = []
+    for e in std.sys.Fs.list(folder)? {
+        let path = "$folder/${e.name}"
+        let short = path[top.len() + 1..path.len()].clone()
+        match e.kind {
+            .Dir => {
+                out.push((short, "/"))
+                out.append_move(all_in(top, path)?)
+            }
+            .Symlink => out.push((short, "-> ${std.sys.Fs.read_link(path)?}"))
+            _ => out.push((short, std.sys.Fs.read_text(path) ?? "?"))
+        }
+    }
+    out.sort_by { a, b => std.Ord.cmp(a.0, b.0) }
+    out
+}
+/// The end of a job. Its questions get any answer.
+priv fn finish(
+    mut t: std.Tape, job: core.Ticket
+) -> model.browser.Outcome needs { model.browser.Jobs, model.browser.News, connection.link.Bell } {
+    loop {
+        if until_asked(job) is .Some(o) { return o.clone() }
+        model.browser.Jobs.settle(job, CHOICES[t.pick(5)], t.bool())
+    }
+}
+priv fn seed_home(home: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for folder in ["a/deep", "b/deep", "c"] { std.sys.Fs.make_dir_all("$home/$folder")? }
+    for path in ["a/x.txt", "b/x.txt", "a/deep/x.txt", "b/deep/x.txt", "a/deep/y.txt", "c/z.txt", "x.txt"] {
+        std.sys.Fs.write("$home/$path", std.bytes.of_str("first $path"))?
+    }
+    std.sys.Fs.symlink("../c", "$home/a/link")?
+}
+/// Something that a person could do with what is there now.
+priv fn any_work(mut t: std.Tape, home: str) -> model.browser.Work needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = all_in(home, home)?
+    let folders: Vec<str> = [home.clone()]
+    for (path, text) in all { if text == "/" { folders.push("$home/$path") } }
+    let items: Vec<str> = []
+    for _ in 0..1 + t.pick(3) {
+        if all.is_empty() { break }
+        let path = "$home/${all[t.pick(all.len())].0}"
+        if !items.any({ i => model.browser.is_in(path, i) || model.browser.is_in(i, path) }) { items.push(path) }
+    }
+    let into = folders[t.pick(folders.len())].clone()
+    match t.pick(9) {
+        0 | 1 => .Copy { items, into }
+        2 | 3 | 4 => .Move { items, into }
+        5 => .Trash(items)
+        6 => .Duplicate(items)
+        7 => {
+            let holding: Vec<str> = [i.clone() for i in items if !model.browser.is_in(into, i)]
+            .NewFolder { into, name: "x.txt", holding }
+        }
+        _ => .Rename([(i.clone(), "${["x.txt", "deep", "new"][t.pick(3)]}") for i in items])
+    }
+}
+priv const CHOICES: [model.browser.Choice; 5] = [.Replace, .KeepBoth, .Merge, .Skip, .Stop]
+
+/// Every text below the home and in the Trash.
+priv fn texts_in(camp: Camp) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    for top in [camp.home.clone(), "${camp.data}/trash"] {
+        for (_, text) in all_in(top, top)? { if text != "/" { out.push(text.clone()) } }
+    }
+    out
+}
+/// Does eight things and takes them back, does them again, and takes them back.
+priv fn back_and_forth(mut t: std.Tape, camp: Camp) -> bool needs {
+    std.sys.Fs, model.browser.Jobs, model.browser.News, connection.link.Bell
+} fails { std.sys.IoError } {
+    let before = all_in(camp.home, camp.home)?
+    let done: Vec<core.Ticket> = []
+    for _ in 0..8 {
+        let job = model.browser.Jobs.begin(any_work(mut t, camp.home)?)
+        if finish(mut t, job).undoes { done.push(job) }
+    }
+    let after = all_in(camp.home, camp.home)?
+    for round in 0..3 {
+        done.reverse()
+        let next: Vec<core.Ticket> = []
+        for old in done {
+            let job = model.browser.Jobs.begin(.Undo(old))
+            let o = finish(mut t, job)
+            if !o.undoes || !o.troubles.is_empty() { return false }
+            next.push(job)
+        }
+        done = next
+        let now = all_in(camp.home, camp.home)?
+        if round == 1 && now != after || round != 1 && now != before { return false }
+    }
+    true
+}
+/// A new file of another program, unless the name is taken.
+priv fn write_new(path: str, text: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = match move (try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 0x1b6)) {
+        .Ok(fd) => move fd
+        .Err(_) => return false
+    }
+    let written = try std.sys.Fs.write_all(fd, std.bytes.of_str(text))
+    std.sys.Fs.close(move fd)?
+    written is .Ok(_)
+}
+/// Another program writes under the names that jobs want too, jobs are stopped, and taken back in any order. Says which
+/// text is lost, if any.
+priv fn among_others(mut t: std.Tape, camp: Camp) -> str needs {
+    std.sys.Fs, model.browser.Jobs, model.browser.News, connection.link.Bell
+} fails { std.sys.IoError } {
+    let done: Vec<core.Ticket> = []
+    for n in 0..14 {
+        let texts = texts_in(camp)?
+        let is_new = done.is_empty() || t.pick(3) > 0
+        let work: model.browser.Work =
+            if is_new { any_work(mut t, camp.home)? } else { .Undo(done[t.pick(done.len())]) }
+        let job = model.browser.Jobs.begin(work)
+        for name in ["a/x.txt", "b/deep/new", "c/x copy.txt", "x 2.txt"] {
+            if t.pick(3) == 0 && write_new("${camp.home}/$name", "theirs $n $name")? { texts.push("theirs $n $name") }
+        }
+        if t.pick(5) == 0 { model.browser.Jobs.stop(job) }
+        let o = finish(mut t, job)
+        if o.troubles.any({ trouble => trouble.path == "no answer" }) { return "answer" }
+        if o.undoes { done.push(job) }
+        let now = texts_in(camp)?
+        for text in texts { if !now.contains(text) { return text.clone() } }
+    }
+    ""
+}
+
+priv const TRIALS: u64 = 40
+
+test "taking everything back in turn leaves the home as it was" {
+    verify.property(seed: 41, trials: TRIALS) { mut t =>
+        provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+            let dir = std.r#test.TempDir.with_prefix("miso-files")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let camp = pitch(dir.path())?
+            seed_home(camp.home)?
+            let (line, way) = line()
+            let held = std.sync.Mutex.new(FilesLink.new(line))
+            let found = scope {
+                let work = fork { serve_unseen(way, camp.home, camp.data) }
+                defer std.tasks.Task.cancel(move work)
+                provide { MacJobs(held), MacNews(held) } { try back_and_forth(mut t, camp) }
+            }
+            line.close(move way)
+            let _ = std.sync.Mutex.into_inner(move held)
+            found? && stray(camp.home).is_empty()
+        }
+    }
+}
+
+test "no text is ever lost, whatever others do" {
+    verify.property(seed: 42, trials: TRIALS) { mut t =>
+        provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+            let dir = std.r#test.TempDir.with_prefix("miso-files")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let camp = pitch(dir.path())?
+            seed_home(camp.home)?
+            let (line, way) = line()
+            let held = std.sync.Mutex.new(FilesLink.new(line))
+            let found = scope {
+                let work = fork { serve_unseen(way, camp.home, camp.data) }
+                defer std.tasks.Task.cancel(move work)
+                provide { MacJobs(held), MacNews(held) } { try among_others(mut t, camp) }
+            }
+            line.close(move way)
+            let _ = std.sync.Mutex.into_inner(move held)
+            let lost = found?
+            t.show("lost", lost)
+            lost.is_empty() && stray(camp.home).is_empty()
+        }
+    }
+}

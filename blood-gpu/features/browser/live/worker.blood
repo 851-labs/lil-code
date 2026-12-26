@@ -1,0 +1,148 @@
+/// The tasks behind the layers. One takes the questions and one the news of the disk. Some more do the jobs, so that a
+/// long copy holds up nothing else.
+namespace live.browser
+
+priv const JOBS_AT_ONCE: u64 = 4
+
+/// Works until the line is closed, for an app without a window: `home` is all it knows of a person, and the Trash is a
+/// folder in `data`, the app's own.
+pub fn serve_unseen(
+    way: std.sync.Channel<connection.link.Far<Asked, model.browser.Heard>>, home: str, data: str
+) needs {
+    std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, connection.link.Wake, Mac, Hands, Shovel, disk.Calls
+} {
+    let trash = "$data/trash"
+    // A look at it needs a folder.
+    let _ = try std.sys.Fs.make_dir_all(trash)
+    provide { BoxPerson(home, trash), disk.BoxTrash(trash) } { serve_with(way, data) }
+}
+fn serve_with(way: std.sync.Channel<connection.link.Far<Asked, model.browser.Heard>>, data: str) needs {
+    std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, connection.link.Wake, Mac, Hands, Shovel, Person
+    disk.Calls, disk.Trash
+} {
+    let far = way.recv() ?? return
+    let home = Person.home()
+    let first: Vec<str> = ["/Applications", "$home/Desktop", "$home/Documents", "$home/Downloads"]
+    let looks = Looks { favorites: saved_favorites(data) ?? first, origins: saved_origins(data) }
+    let s = Shop {
+        files: Mac.make(), data: data.clone(), process: std.sys.Process.pid()
+    }
+    let m = std.sync.Mutex.new(Memory { looks: move looks, works: Works {} })
+    s.clean()
+    let voices = std.sync.Channel.unbounded<connection.link.Voice<model.browser.Heard>>()
+    for _ in 0..JOBS_AT_ONCE + 1 {
+        if move voices.try_send(far.voice()) is .Err(.Full { item } | .Closed { item }) {
+            connection.link.Voice.end<model.browser.Heard>(move item)
+        }
+    }
+    let jobs = std.sync.Channel.unbounded<Job>()
+    scope {
+        let telling = fork { tell_news(s, m, voices) }
+        let working = fork {
+            std.tasks.par_for([n for n in 0..JOBS_AT_ONCE]) { _ => do_jobs(s, m, jobs, voices) }
+        }
+        while far.next() is .Some(asked) { for h in move s.ask(m, asked, jobs) { far.post(move h) } }
+        Mac.stop(s.files)
+        std.sync.Channel.close(jobs)
+        std.tasks.Task.join_ok(move working)
+        std.tasks.Task.join_ok(move telling)
+    }
+    std.sync.Channel.release(move jobs)
+    std.sync.Channel.close_drain(move voices) { move v => connection.link.Voice.end<model.browser.Heard>(move v) }
+    Mac.free(s.files)
+    let _ = std.sync.Mutex.into_inner(move m)
+    connection.link.Far.hang_up<Asked, model.browser.Heard>(move far)
+}
+priv fn tell_news(
+    s: Shop, m: std.sync.Mutex<Memory>, voices: std.sync.Channel<connection.link.Voice<model.browser.Heard>>
+) needs { Mac, Person, connection.link.Wake } {
+    let voice = voices.recv() ?? return
+    while next_news(s.files) is .Some(n) {
+        if n.kind == .Copied {
+            if s.copied(m, n) is .Some(h) { voice.post(h.clone()) }
+            continue
+        }
+        for h in move m.with({ mut a => a.looks.hear(n, s.files) }) { voice.post(move h) }
+    }
+    connection.link.Voice.end<model.browser.Heard>(move voice)
+}
+priv fn do_jobs(
+    s: Shop, m: std.sync.Mutex<Memory>, jobs: std.sync.Channel<Job>
+    voices: std.sync.Channel<connection.link.Voice<model.browser.Heard>>
+) needs {
+    std.sys.Fs, std.sys.Clock, connection.link.Wake, Mac, Hands, Shovel, Person, disk.Calls, disk.Trash
+} {
+    let voice = voices.recv() ?? return
+    while move (try jobs.recv()) is .Ok(j) { run(s, m, voice, move j) }
+    connection.link.Voice.end<model.browser.Heard>(move voice)
+}
+
+/// Passes a question on. What is known already comes back at once.
+priv fn Shop.ask(
+    s: Shop, m: std.sync.Mutex<Memory>, asked: Asked, jobs: std.sync.Channel<Job>
+) -> Vec<model.browser.Heard> needs { std.sys.Fs, Mac, Person } {
+    let (ticket, n) = (asked.ticket, asked.ticket.number)
+    match asked.ask {
+        .Look { at, order } => return m.with { mut a => a.looks.look(s.files, ticket, at, order) }
+        .Arrange { look, order } => return m.with { mut a => a.looks.arrange(look, order) }
+        .Leave(look) => {
+            m.with { mut a => a.looks.leave(look) }
+            Mac.leave(s.files, look.number)
+        }
+        .Resolve { path, from } => Mac.resolve(s.files, n, full_path(path, from))
+        .Details(path) => Mac.details(s.files, n, path)
+        .Measure(path) => {
+            m.with { mut a => a.looks.measured.push((ticket, path.clone())) }
+            Mac.measure(s.files, n, path)
+        }
+        .Apps(path) => Mac.apps(s.files, n, path)
+        .Places => {
+            Mac.volumes(s.files, Person.disks_in())
+            return m.with { mut a =>
+                a.looks.wants_places = true
+                [a.looks.places()]
+            }
+        }
+        .Favor(folders) => {
+            save_favorites(s.data, folders)
+            return m.with { mut a =>
+                a.looks.favorites = folders.clone()
+                if a.looks.wants_places { [a.looks.places()] } else { [] }
+            }
+        }
+        .Begin(work) => let_run(jobs, Job.new(ticket, .Work(work.clone())))
+        .EmptyTrash => let_run(jobs, Job.new(ticket, .EmptyTrash))
+        .Erase(doomed) => let_run(jobs, Job.new(ticket, .Erase(doomed.clone())))
+        .Settle { job, choice, all } => s.take_up(m, job, .Some((choice, all)), jobs)
+        .Stop(job) => {
+            Mac.leave(s.files, job.number)
+            s.take_up(m, job, .None, jobs)
+        }
+        .Open { paths, app } => {
+            if !Person.open(s.files, n, "${std.text.join(paths, "\0")}\0", app ?? "") { return [heard(ticket, .Opened)] }
+        }
+        .Eject(path) => {
+            m.with { mut a => a.looks.ejecting.push((ticket, path.clone())) }
+            Mac.eject(s.files, n, path)
+        }
+    }
+    []
+}
+priv fn let_run(jobs: std.sync.Channel<Job>, move j: Job) { let _ = jobs.try_send(move j) }
+/// A job that was put aside goes on, with an answer or because it was stopped.
+priv fn Shop.take_up(
+    s: Shop, m: std.sync.Mutex<Memory>, job: core.Ticket, answer: Option<(model.browser.Choice, bool)>
+    jobs: std.sync.Channel<Job>
+) {
+    let j = s.unpark(m, job) ?? return
+    if answer is .Some((choice, all)) {
+        j.answer = .Some(choice)
+        if all { j.always = .Some(choice) }
+    }
+    let_run(jobs, move j)
+}
+/// "~" is the home, and what doesn't start with "/" is in `from`.
+priv fn full_path(path: str, from: str) -> str needs { Person } {
+    if path == "~" || path.starts_with("~/") { return "${Person.home()}${path[1..path.len()]}" }
+    if path.starts_with("/") { path.clone() } else { model.browser.join(from, path) }
+}

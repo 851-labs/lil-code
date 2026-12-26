@@ -65,7 +65,7 @@ A service of a list gives the whole state once, and then typed changes. The conn
 
 No app does this yet. Galleries provide the mocks. An app that shows a real server provides the live layers where it starts:
 
-1. **Lines.** `connection.link.pair()` and `connection.link.serve` are the one connection. `live.accounts`, `live.drafts`, `live.places`, `live.settings`, `live.files`, `live.server` and `live.project` each have a `line()` and a `serve` that runs in the background. `Wake.ring` comes from those threads, and tells the app's thread to look. `live.desk.Lines` holds the four that the desk uses.
+1. **Lines.** `connection.link.pair()` and `connection.link.serve` are the one connection. `live.accounts`, `live.drafts`, `live.places`, `live.settings`, `live.files`, `live.server`, `live.project` and `live.browser` each have a `line()` and a `serve` that runs in the background. `Wake.ring` comes from those threads, and tells the app's thread to look. `live.desk.Lines` holds the four that the desk uses.
 2. **Links.** Make one of each `…Link`, in a `Mutex`, and lend it through its layer. The layers of accounts and places share their line with the desk.
 3. **State for all windows.** One `Desk`, one `model.sidebar.Lists`, one `model.conversation.Transcripts`, one `model.changes.Reviews`.
 

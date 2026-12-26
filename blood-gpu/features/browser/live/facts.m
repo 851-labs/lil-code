@@ -1,0 +1,392 @@
+// Questions about one file, about disks, and what the Mac does with files besides changing them. Each is answered from
+// a thread of its own.
+#include "files.h"
+#include <AppKit/AppKit.h>
+#include <ImageIO/ImageIO.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <fts.h>
+#include <grp.h>
+#include <pwd.h>
+#include <string.h>
+#include <sys/mount.h>
+#include <sys/xattr.h>
+#include <time.h>
+#include <unistd.h>
+
+static void later(dispatch_block_t work) {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool { work(); }
+    });
+}
+static void failed(MisoFiles *f, uint64_t ticket, int why) {
+    MisoNews *n = [MisoNews kind:NEWS_FAILED ticket:ticket];
+    n->extra = (uint64_t)why;
+    [f post:n];
+}
+static bool is_alias(const char *path) {
+    uint8_t finder[32];
+    struct stat it;
+    return lstat(path, &it) == 0 && S_ISREG(it.st_mode) &&
+           getxattr(path, XATTR_FINDERINFO_NAME, finder, sizeof finder, 0, XATTR_NOFOLLOW) == sizeof finder &&
+           finder[8] & 0x80;
+}
+// Where an alias leads, without asking anybody and without connecting to a server. nil if it is lost.
+static NSString *target_of(NSString *path) {
+    NSURL *to = [NSURL URLByResolvingAliasFileAtURL:[NSURL fileURLWithPath:path]
+                                            options:NSURLBookmarkResolutionWithoutUI | NSURLBookmarkResolutionWithoutMounting
+                                              error:NULL];
+    return to.path;
+}
+
+// Follows links and aliases to what they lead to, and tells of that.
+void files_resolve(uint64_t handle, uint64_t ticket, const uint8_t *path, size_t length) {
+    MisoFiles *f = files_of(handle);
+    NSString *asked = text_of(path, length);
+    later(^{
+        NSString *at = asked;
+        // An alias can lead to another one. A circle ends too.
+        for (int i = 0; i < 16; i++) {
+            char *real = realpath(at.UTF8String, NULL);
+            if (!real) {
+                failed(f, ticket, errno);
+                return;
+            }
+            at = @(real);
+            free(real);
+            if (!is_alias(at.UTF8String)) break;
+            at = target_of(at);
+            if (!at) {
+                failed(f, ticket, ENOENT);
+                return;
+            }
+        }
+        MisoNews *n = [MisoNews kind:NEWS_FOUND ticket:ticket];
+        int why = item_read(f, n, at.UTF8String, false);
+        why ? failed(f, ticket, why) : [f post:n];
+    });
+}
+
+static id property_of(const char *path, const char *name) {
+    ssize_t size = getxattr(path, name, NULL, 0, 0, XATTR_NOFOLLOW);
+    if (size <= 0 || size > 1 << 20) return nil;
+    NSMutableData *data = [NSMutableData dataWithLength:(NSUInteger)size];
+    size = getxattr(path, name, data.mutableBytes, data.length, 0, XATTR_NOFOLLOW);
+    if (size <= 0) return nil;
+    data.length = (NSUInteger)size;
+    return [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL];
+}
+static void add_text(MisoNews *n, NSString *text) {
+    // A 0 ends each.
+    const char *chars = text.UTF8String ?: "";
+    [n->text appendBytes:chars length:strlen(chars) + 1];
+}
+// The item, its mode, how many sources, and then texts: owner, group, comment, target, version, the sources, and pairs
+// of what else is known.
+void files_details(uint64_t handle, uint64_t ticket, const uint8_t *path, size_t length) {
+    MisoFiles *f = files_of(handle);
+    NSString *asked = text_of(path, length);
+    later(^{
+        const char *at = asked.UTF8String;
+        MisoNews *n = [MisoNews kind:NEWS_DETAILS ticket:ticket];
+        struct stat it;
+        int why = lstat(at, &it) == 0 ? item_read(f, n, at, false) : errno;
+        if (why) {
+            failed(f, ticket, why);
+            return;
+        }
+        [n number:it.st_mode & 07777];
+        id comment = property_of(at, "com.apple.metadata:kMDItemFinderComment");
+        id from = property_of(at, "com.apple.metadata:kMDItemWhereFroms");
+        NSMutableArray<NSString *> *sources = [NSMutableArray new];
+        if ([from isKindOfClass:NSArray.class])
+            for (id one in from)
+                if ([one isKindOfClass:NSString.class] && [one length]) [sources addObject:one];
+        [n number:sources.count];
+        char room[1024];
+        struct passwd user, *has_user = NULL;
+        struct group group, *has_group = NULL;
+        getpwuid_r(it.st_uid, &user, room, sizeof room, &has_user);
+        add_text(n, has_user ? @(user.pw_name) : [NSString stringWithFormat:@"%u", it.st_uid]);
+        getgrgid_r(it.st_gid, &group, room, sizeof room, &has_group);
+        add_text(n, has_group ? @(group.gr_name) : [NSString stringWithFormat:@"%u", it.st_gid]);
+        add_text(n, [comment isKindOfClass:NSString.class] ? comment : @"");
+        NSString *target = @"";
+        if (S_ISLNK(it.st_mode)) {
+            char to[PATH_MAX];
+            ssize_t used = readlink(at, to, sizeof to - 1);
+            to[used > 0 ? used : 0] = 0;
+            target = @(to) ?: @"";
+        } else if (is_alias(at)) target = target_of(asked) ?: @"";
+        add_text(n, target);
+        NSBundle *bundle = S_ISDIR(it.st_mode) ? [NSBundle bundleWithPath:asked] : nil;
+        add_text(n, bundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"");
+        for (NSString *one in sources) add_text(n, one);
+        // Reading one that is only in iCloud would fetch it.
+        if (S_ISREG(it.st_mode) && !(it.st_flags & SF_DATALESS)) {
+            CGImageSourceRef image = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:asked], NULL);
+            if (image) {
+                NSDictionary *facts = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(image, 0, NULL));
+                NSNumber *w = facts[(__bridge NSString *)kCGImagePropertyPixelWidth];
+                NSNumber *h = facts[(__bridge NSString *)kCGImagePropertyPixelHeight];
+                if ([facts[(__bridge NSString *)kCGImagePropertyOrientation] intValue] >= 5) {
+                    NSNumber *was = w;
+                    w = h;
+                    h = was;
+                }
+                if (w && h) {
+                    add_text(n, @"Dimensions");
+                    add_text(n, [NSString stringWithFormat:@"%@×%@", w, h]);
+                }
+                CFRelease(image);
+            }
+        }
+        [f post:n];
+    });
+}
+
+// Counts what is in a folder. A file with two names in it counts once.
+void files_measure(uint64_t handle, uint64_t ticket, const uint8_t *path, size_t length) {
+    MisoFiles *f = files_of(handle);
+    NSString *asked = text_of(path, length);
+    later(^{
+        struct stat top;
+        if (stat(asked.UTF8String, &top) != 0) {
+            failed(f, ticket, errno);
+            return;
+        }
+        char *roots[] = {(char *)asked.UTF8String, NULL};
+        FTS *walk = fts_open(roots, FTS_PHYSICAL | FTS_COMFOLLOW | FTS_NOCHDIR | FTS_XDEV, NULL);
+        if (!walk) {
+            failed(f, ticket, errno);
+            return;
+        }
+        uint64_t size = 0, on_disk = 0, items = 0;
+        NSMutableSet<NSNumber *> *twice = [NSMutableSet new];
+        for (FTSENT *e; (e = fts_read(walk));) {
+            if (items % 256 == 0 && [f isStopped:ticket]) break;
+            if (e->fts_info == FTS_DP) continue;
+            if (e->fts_level > 0) items++;
+            if (!e->fts_statp || S_ISDIR(e->fts_statp->st_mode)) continue;
+            if (e->fts_statp->st_nlink > 1) {
+                NSNumber *file = @(e->fts_statp->st_ino);
+                if ([twice containsObject:file]) continue;
+                [twice addObject:file];
+            }
+            size += (uint64_t)e->fts_statp->st_size;
+            on_disk += (uint64_t)e->fts_statp->st_blocks * 512;
+        }
+        fts_close(walk);
+        if ([f isStopped:ticket]) return;
+        MisoNews *n = [MisoNews kind:NEWS_MEASURED ticket:ticket];
+        [n number:size];
+        [n number:on_disk];
+        [n number:items];
+        [f post:n];
+    });
+}
+
+// Which symbol a disk has, and whether it can go: the numbers of `news.blood`.
+enum { DISK_OWN, DISK_EXTERNAL, DISK_IMAGE, DISK_SERVER, DISK_EJECTS = 8 };
+// Tells of every disk that a person sees. With `within`, only of those in that folder, for an app without a window.
+static void tell_volumes(MisoFiles *f, NSString *within) {
+    NSArray *keys = @[
+        NSURLVolumeIsBrowsableKey, NSURLVolumeIsLocalKey, NSURLVolumeIsInternalKey, NSURLVolumeIsEjectableKey,
+        NSURLVolumeIsRemovableKey, NSURLVolumeIsRootFileSystemKey
+    ];
+    MisoNews *n = [MisoNews kind:NEWS_VOLUMES ticket:0];
+    NSMutableArray<NSNumber *> *whats = [NSMutableArray new];
+    // Doesn't wait for a server that is away.
+    struct statfs *all;
+    int count = getmntinfo_r_np(&all, MNT_NOWAIT);
+    for (int i = 0; i < count; i++) {
+        NSString *path = @(all[i].f_mntonname);
+        bool root = [path isEqualToString:@"/"];
+        if (within.length ? ![path hasPrefix:[within stringByAppendingString:@"/"]]
+                          : !root && (all[i].f_flags & MNT_DONTBROWSE)) continue;
+        NSURL *url = [NSURL fileURLWithPath:path isDirectory:YES];
+        bool local = all[i].f_flags & MNT_LOCAL;
+        uint64_t what = root ? DISK_OWN : DISK_EXTERNAL;
+        if (!local) what = DISK_SERVER;
+        else {
+            NSDictionary *is = [url resourceValuesForKeys:keys error:NULL];
+            if (![is[NSURLVolumeIsBrowsableKey] boolValue] && !root && !within.length) continue;
+            if (!root && [is[NSURLVolumeIsInternalKey] boolValue]) what = DISK_OWN;
+        }
+        if (item_read(f, n, path.UTF8String, false) != 0) continue;
+        [whats addObject:@(what | (root ? 0 : DISK_EJECTS))];
+    }
+    if (count > 0) free(all);
+    for (NSNumber *what in whats) [n number:what.unsignedLongLongValue];
+    [f post:n];
+}
+// Tells of the disks now, and again when one comes or goes.
+void files_volumes(uint64_t handle, const uint8_t *within, size_t length) {
+    MisoFiles *f = files_of(handle);
+    NSString *only = text_of(within, length);
+    if (!f->volumes) {
+        int folder = open(only.length ? only.UTF8String : "/Volumes", O_EVTONLY | O_CLOEXEC);
+        if (folder >= 0) {
+            dispatch_queue_t queue = dispatch_queue_create("miso.files.volumes", DISPATCH_QUEUE_SERIAL);
+            f->volumes = dispatch_source_create(DISPATCH_SOURCE_TYPE_VNODE, (uintptr_t)folder,
+                                                DISPATCH_VNODE_WRITE | DISPATCH_VNODE_LINK, queue);
+            __weak MisoFiles *weak = f;
+            dispatch_source_set_event_handler(f->volumes, ^{
+                MisoFiles *still = weak;
+                if (still) @autoreleasepool { tell_volumes(still, only); }
+            });
+            dispatch_source_set_cancel_handler(f->volumes, ^{ close(folder); });
+            dispatch_resume(f->volumes);
+        }
+    }
+    later(^{ tell_volumes(f, only); });
+}
+
+// Looks for files below a folder without Spotlight: by a word in the name, by a tag, or those that were opened. For an
+// app without a window, and for disks without an index.
+enum { FIND_NAME, FIND_TAG, FIND_OPENED, FIND_LIMIT = 10000 };
+void files_find(uint64_t handle, uint64_t ticket, const uint8_t *folder, size_t length, uint64_t what,
+                const uint8_t *words, size_t words_length) {
+    MisoFiles *f = files_of(handle);
+    NSString *top = text_of(folder, length), *text = text_of(words, words_length);
+    later(^{
+        NSArray<NSString *> *all = [text componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        char *roots[] = {(char *)top.UTF8String, NULL};
+        FTS *walk = fts_open(roots, FTS_PHYSICAL | FTS_NOCHDIR | FTS_XDEV, NULL);
+        if (!walk) {
+            failed(f, ticket, errno);
+            return;
+        }
+        MisoNews *n = [MisoNews kind:NEWS_LISTED ticket:ticket];
+        uint64_t found = 0, seen = 0;
+        for (FTSENT *e; found < FIND_LIMIT && (e = fts_read(walk));) {
+            @autoreleasepool {
+                if (seen++ % 256 == 0 && [f isStopped:ticket]) break;
+                if (e->fts_info == FTS_DP || e->fts_level == 0) continue;
+                // Nobody looks for what is hidden, or in the parts of a package.
+                if (e->fts_name[0] == '.' || (e->fts_statp && e->fts_statp->st_flags & UF_HIDDEN)) {
+                    fts_set(walk, e, FTS_SKIP);
+                    continue;
+                }
+                NSString *name = @(e->fts_name);
+                bool fits = true;
+                if (what == FIND_NAME) {
+                    bool any = false;
+                    for (NSString *word in all) {
+                        if (!word.length) continue;
+                        any = true;
+                        fits = fits && [name localizedStandardContainsString:word];
+                    }
+                    if (!(fits && any)) continue;
+                } else if (what == FIND_TAG) {
+                    id tags = property_of(e->fts_path, "com.apple.metadata:_kMDItemUserTags");
+                    fits = false;
+                    if ([tags isKindOfClass:NSArray.class])
+                        for (id tag in tags)
+                            fits = fits || ([tag isKindOfClass:NSString.class] &&
+                                            [[tag componentsSeparatedByString:@"\n"][0] isEqualToString:text]);
+                    if (!fits) continue;
+                } else if (getxattr(e->fts_path, "com.apple.lastuseddate#PS", NULL, 0, 0, XATTR_NOFOLLOW) <= 0) continue;
+                if (item_read(f, n, e->fts_path, false) == 0) found++;
+                if (n->numbers.length >= 1000 * ITEM_NUMBERS * 8) {
+                    [f post:n];
+                    n = [MisoNews kind:NEWS_LISTED ticket:ticket];
+                }
+            }
+        }
+        fts_close(walk);
+        n->extra = 1;
+        [f post:n];
+    });
+}
+
+// Opens files with the app at `app`, or each with its own.
+void files_open(uint64_t handle, uint64_t ticket, const uint8_t *paths, size_t length, const uint8_t *app, size_t app_length) {
+    MisoFiles *f = files_of(handle);
+    NSMutableArray<NSURL *> *urls = [NSMutableArray new];
+    for (NSString *path in [text_of(paths, length) componentsSeparatedByString:@"\0"])
+        if (path.length) [urls addObject:[NSURL fileURLWithPath:path]];
+    NSString *with = text_of(app, app_length);
+    later(^{
+        NSWorkspaceOpenConfiguration *how = [NSWorkspaceOpenConfiguration configuration];
+        void (^done)(NSError *) = ^(NSError *error) {
+            error ? failed(f, ticket, EIO) : [f post:[MisoNews kind:NEWS_DONE ticket:ticket]];
+        };
+        if (with.length) {
+            [NSWorkspace.sharedWorkspace openURLs:urls
+                             withApplicationAtURL:[NSURL fileURLWithPath:with]
+                                    configuration:how
+                                completionHandler:^(NSRunningApplication *a, NSError *e) { (void)a; done(e); }];
+            return;
+        }
+        // All that belong to one app go to it at once, so that it opens them as one.
+        NSMutableDictionary<NSURL *, NSMutableArray<NSURL *> *> *by_app = [NSMutableDictionary new];
+        for (NSURL *url in urls) {
+            NSURL *own = [NSWorkspace.sharedWorkspace URLForApplicationToOpenURL:url];
+            if (!own) {
+                failed(f, ticket, ENOEXEC);
+                return;
+            }
+            if (!by_app[own]) by_app[own] = [NSMutableArray new];
+            [by_app[own] addObject:url];
+        }
+        dispatch_group_t group = dispatch_group_create();
+        __block NSError *first = nil;
+        for (NSURL *own in by_app) {
+            dispatch_group_enter(group);
+            [NSWorkspace.sharedWorkspace openURLs:by_app[own]
+                             withApplicationAtURL:own
+                                    configuration:how
+                                completionHandler:^(NSRunningApplication *a, NSError *e) {
+                                    (void)a;
+                                    @synchronized(group) { first = first ?: e; }
+                                    dispatch_group_leave(group);
+                                }];
+        }
+        dispatch_group_notify(group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ done(first); });
+    });
+}
+void files_apps(uint64_t handle, uint64_t ticket, const uint8_t *path, size_t length) {
+    MisoFiles *f = files_of(handle);
+    NSURL *url = [NSURL fileURLWithPath:text_of(path, length)];
+    later(^{
+        if (access(url.path.UTF8String, F_OK) != 0) {
+            failed(f, ticket, errno);
+            return;
+        }
+        NSURL *usual = [NSWorkspace.sharedWorkspace URLForApplicationToOpenURL:url];
+        NSMutableOrderedSet<NSURL *> *all = [NSMutableOrderedSet new];
+        if (usual) [all addObject:usual];
+        [all addObjectsFromArray:[NSWorkspace.sharedWorkspace URLsForApplicationsToOpenURL:url]];
+        MisoNews *n = [MisoNews kind:NEWS_APPS ticket:ticket];
+        n->extra = usual ? 1 : 0;
+        for (NSURL *app in all) {
+            add_text(n, app.path);
+            add_text(n, [NSFileManager.defaultManager displayNameAtPath:app.path].stringByDeletingPathExtension);
+        }
+        [f post:n];
+    });
+}
+void files_eject(uint64_t handle, uint64_t ticket, const uint8_t *path, size_t length) {
+    MisoFiles *f = files_of(handle);
+    NSURL *url = [NSURL fileURLWithPath:text_of(path, length) isDirectory:YES];
+    later(^{
+        [NSFileManager.defaultManager
+            unmountVolumeAtURL:url
+                       options:NSFileManagerUnmountAllPartitionsAndEjectDisk | NSFileManagerUnmountWithoutUI
+             completionHandler:^(NSError *error) {
+                 if (!error) [f post:[MisoNews kind:NEWS_DONE ticket:ticket]];
+                 else failed(f, ticket, error.code == NSFileManagerUnmountBusyError ? EBUSY : EIO);
+             }];
+    });
+}
+
+// The time in seconds, and how far the person's clock is ahead of the one in Greenwich.
+void files_clock(int64_t *out, size_t count) {
+    if (count != 2) return;
+    time_t now = time(NULL);
+    struct tm here;
+    localtime_r(&now, &here);
+    out[0] = now;
+    out[1] = here.tm_gmtoff;
+}

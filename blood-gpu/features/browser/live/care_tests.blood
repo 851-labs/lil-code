@@ -1,0 +1,193 @@
+/// What a job must not lose on the way: what belongs to a file besides its text, and the file itself when a disk, a
+/// stop or a crash comes in between. The second disk is an image that is mounted inside the test's own folder.
+namespace live.browser
+
+/// Runs a script in a folder and gives what it says. Paths are short that way, and need no quotes.
+fn sh(folder: str, script: str) -> str needs { std.sys.Process } {
+    let command = std.sys.Command {
+        program: "/bin/sh", args: ["-c", script.clone()], cwd: folder.clone(), stdout: .Capture, stderr: .Capture
+        timeout_ns: 60_000_000_000
+    }
+    let out: Option<std.sys.Output> = try std.sys.Process.run(command)
+    match move out {
+        .Some(out) => out.stdout.clone()
+        .None => "failed: $script"
+    }
+}
+/// Permissions, dates, flags, tags and other attributes, and where a link goes, of everything in a folder.
+priv const FACTS: str = "find . -exec stat -f '%N %Sp %m %B %Sf %z %Y' {} + | sort; find . -exec xattr -lsx {} + | sort"
+priv const RICH: str = """
+mkdir -p rich/inner
+echo text > rich/plain
+echo run > rich/tool
+chmod 751 rich/tool
+xattr -w com.example.note kept rich/plain
+xattr -w com.example.note around rich/inner
+printf fork > rich/plain/..namedfork/rsrc
+ln -s nowhere rich/broken
+ln -s ../plain rich/inner/link
+xattr -s -w com.example.note link rich/broken
+touch -t 200102030405 rich/plain
+echo fixed > rich/inner/fixed
+chflags uchg rich/inner/fixed
+touch -t 200203040506 rich/inner
+chmod 555 rich/inner
+touch -t 200304050607 rich rich/tool
+touch -t 200405060708 rich rich/tool
+"""
+priv const FREE: str = "chflags -R nouchg . ; chmod -R u+w . ; true"
+
+test "a copy keeps everything that belongs to a file, here and on another disk" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, RICH) == ""
+        for folder in ["near", "far", "moved"] { std.sys.Fs.make_dir_all("$home/$folder")? }
+        assert mount(camp, "far", 40) == ""
+        let facts = sh("$home/rich", FACTS)
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(FilesLink.new(line))
+        let seen = scope {
+            let work = fork { serve_unseen(way, home, camp.data) }
+            defer std.tasks.Task.cancel(move work)
+            provide { MacJobs(held), MacNews(held) } {
+                let rich: Vec<str> = ["$home/rich"]
+                let near = does(.Copy { items: rich.clone(), into: "$home/near" }, .Stop)
+                let far = does(.Copy { items: rich.clone(), into: "$home/far" }, .Stop)
+                (near.troubles.len(), far.troubles.len(), sh("$home/near/rich", FACTS), sh("$home/far/rich", FACTS))
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        unmount(camp, "far")
+        let _ = sh(home, FREE)
+        assert (seen.0, seen.1) == (0, 0)
+        assert seen.2 == facts
+        assert seen.3 == facts
+    }
+}
+
+test "a move to another disk leaves nothing behind, and comes back" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, RICH) == ""
+        std.sys.Fs.make_dir_all("$home/far")?
+        assert mount(camp, "far", 40) == ""
+        // More than the disk has room for.
+        assert sh(home, "mkdir big && mkfile -n 200m big/file && echo small > big/a && dd if=/dev/urandom of=big/full bs=1m count=60 2>/dev/null") == ""
+        let facts = sh("$home/rich", FACTS)
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(FilesLink.new(line))
+        let seen = scope {
+            let work = fork { serve_unseen(way, home, camp.data) }
+            defer std.tasks.Task.cancel(move work)
+            provide { MacJobs(held), MacNews(held) } {
+                let job = model.browser.Jobs.begin(.Move { items: ["$home/rich"], into: "$home/far" })
+                let there = until_asked(job)
+                let (left, moved) = (is_there("$home/rich"), sh("$home/far/rich", FACTS))
+                let back = does(.Undo(job), .Stop)
+                let full = does(.Move { items: ["$home/big"], into: "$home/far" }, .Stop)
+                (there, left, moved, back, sh("$home/rich", FACTS), full, is_there("$home/far/rich"))
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        let left = (is_there("$home/far/big"), stray("$home/far"))
+        let full = std.sys.Fs.stat("$home/big/full")?.len
+        unmount(camp, "far")
+        let _ = sh(home, FREE)
+        assert seen.0 is .Some(o) && o.troubles.is_empty() && o.undoes
+        assert !seen.1 && seen.2 == facts
+        assert seen.3.troubles.is_empty() && seen.4 == facts && !seen.6
+        // Without room nothing is lost, and no part stays.
+        assert seen.5.troubles == [model.browser.Trouble { path: "$home/big", why: .NoRoom }]
+        assert full == 62_914_560
+        assert !left.0 && left.1 == []
+    }
+}
+
+test "a stopped job is whole or not there, and parts of a crash go" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        std.sys.Fs.make_dir_all("$home/far")?
+        assert mount(camp, "far", 80) == ""
+        assert sh(home, "mkdir many && cd many && seq 3000 | split -l 1 -a 4 -") == ""
+        // What another app left: one is known to be a part, and the others only look like it.
+        std.sys.Fs.make_dir_all("$home/crash/.miso-copy-99999999-1-1/in")?
+        std.sys.Fs.write("$home/crash/.miso-copy-99999999-1-1/in/half", b"half".to_vec())?
+        std.sys.Fs.write("$home/crash/.miso-copy-mine", b"mine".to_vec())?
+        std.sys.Fs.write("$home/crash/keep", b"keep".to_vec())?
+        save_parts(camp.data, 99_999_999, [
+            Batch { folder: "$home/crash", start: ".miso-copy-99999999-1-" }, Batch { folder: "$home/crash", start: "" }
+        ])
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(FilesLink.new(line))
+        let seen = scope {
+            let work = fork { serve_unseen(way, home, camp.data) }
+            defer std.tasks.Task.cancel(move work)
+            provide { MacJobs(held), MacNews(held) } {
+                let job = model.browser.Jobs.begin(.Move { items: ["$home/many"], into: "$home/far" })
+                for _ in 0..200 {
+                    if model.browser.News.take().any({ h => h.event is .Progress(p) && p.items > 0 }) { break }
+                    connection.link.Bell.wait()
+                }
+                model.browser.Jobs.stop(job)
+                until_asked(job)
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        let here = (std.sys.Fs.list("$home/many") ?? []).len()
+        let there = (std.sys.Fs.list("$home/far/many") ?? []).len()
+        let left = stray("$home/far")
+        unmount(camp, "far")
+        assert seen is .Some(_)
+        // It can be stopped while the originals go, and then the copy is complete.
+        assert there == 3000 || there == 0 && here == 3000
+        assert left == []
+        assert [e.name.clone() for e in std.sys.Fs.list("$home/crash")?].len() == 2
+        assert std.sys.Fs.read_text("$home/crash/.miso-copy-mine")? == "mine"
+        assert saved_origins(camp.data) == [] && stale_parts(camp.data).is_empty()
+    }
+}
+
+test "only what lies in a Trash or was named is deleted for good, and links are not followed" {
+    provide { std.sys.Host, Mac, Hands, Shovel } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let (home, trash) = (camp.home.clone(), "${camp.data}/trash")
+        let setup = "mkdir -p safe out/deep; echo a > safe/a; echo b > out/deep/b; ln -s ../../safe out/deep/link; "
+        assert sh(home, "$setup ln -s ../home/safe ../data/trash/link; echo c > ../data/trash/c; ln -s safe door") == ""
+        let files = Mac.make()
+        let codes: Vec<i32> = provide { BoxPerson(home, trash) } {
+            let graves: Vec<Grave> = [
+                .InTrash("$home/safe/a"), .InTrash("$trash/link/a"), .InTrash("$trash/../../home/safe"), .InTrash(trash.clone())
+                .Part("$home/safe/a"), .Moved { from: "$home/safe", to: "$home/out" }, .InTrash("$trash/link")
+                .InTrash("$trash/c"), .Named("$home/out"), .Named("$home/door")
+            ]
+            [remove(files, .new(0), grave) for grave in graves]
+        }
+        Mac.stop(files)
+        Mac.free(files)
+        assert [code != 0 for code in codes] == [true, true, true, true, true, true, false, false, false, false]
+        assert std.sys.Fs.read_text("$home/safe/a")? == "a\n"
+        assert std.sys.Fs.list(trash)?.is_empty() && std.sys.Fs.list(home)?.len() == 1
+    }
+}
+
+priv fn mount(camp: Camp, name: str, megabytes: u64) -> str needs { std.sys.Process } {
+    let make = "hdiutil create -quiet -size ${megabytes}m -fs APFS -volname MisoTest $name.dmg"
+    sh(camp.data, "$make && hdiutil attach -quiet -nobrowse -noautoopen -mountpoint ../home/$name $name.dmg")
+}
+priv fn unmount(camp: Camp, name: str) needs { std.sys.Process } {
+    let _ = sh(camp.data, "chflags -R nouchg ../home/$name; hdiutil detach -quiet -force ../home/$name")
+}

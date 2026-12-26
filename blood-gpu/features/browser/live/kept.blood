@@ -1,0 +1,65 @@
+/// What the app remembers, in files of its own folder. One that can't be read counts as empty: no file of the person
+/// depends on it.
+namespace live.browser
+
+priv const LIMIT: u64 = 4_194_304
+priv const PLACES: str = "Places.json"
+priv const ORIGINS: str = "Trash.json"
+/// Each process has its own: "Copies-123.json".
+priv const PARTS: str = "Copies-"
+/// Older ones are forgotten.
+priv const MOST_ORIGINS: u64 = 5000
+
+@derive(std.Json) priv struct SavedPlaces { favorites: Vec<str> = [] }
+@derive(std.Json) priv struct SavedOrigins { origins: Vec<Origin> = [] }
+/// Copies under way: folders, and how the names of the parts in them start. After a crash they are still there.
+@derive(std.Json) priv struct SavedParts { parts: Vec<Batch> = [] }
+@derive(Eq, std.Json) struct Batch { folder: str, start: str }
+
+priv fn read<T: std.Json>(data: str, name: str) -> Option<T> needs { std.sys.Fs } {
+    let found = connection.service.read_private(std.path.join(data, name), LIMIT) ?? return .None
+    let .Some(text) = found else { return .None }
+    let saved = std.json.decode<T>(text) ?? return .None
+    .Some(move saved)
+}
+/// Without room for it the file stays as it was.
+priv fn keep(data: str, name: str, text: str) needs { std.sys.Fs } {
+    let _ = try connection.service.write_private(data, name, text)
+}
+
+fn saved_favorites(data: str) -> Option<Vec<str>> needs { std.sys.Fs } {
+    match read<SavedPlaces>(data, PLACES) { .Some(s) => .Some(s.favorites.clone()), .None => .None }
+}
+fn save_favorites(data: str, favorites: Vec<str>) needs { std.sys.Fs } {
+    keep(data, PLACES, std.json.encode(SavedPlaces { favorites: favorites.clone() }))
+}
+fn saved_origins(data: str) -> Vec<Origin> needs { std.sys.Fs } {
+    match read<SavedOrigins>(data, ORIGINS) { .Some(s) => s.origins.clone(), .None => [] }
+}
+/// Adds these. Another window of the app may have added some too.
+fn save_origins(data: str, new: Vec<Origin>) needs { std.sys.Fs } {
+    let all = saved_origins(data)
+    all.append_cloned(new)
+    let from = all.len() - std.num.min(all.len(), MOST_ORIGINS)
+    keep(data, ORIGINS, std.json.encode(SavedOrigins { origins: all.slice(from, all.len()) }))
+}
+fn save_parts(data: str, process: u32, parts: Vec<Batch>) needs { std.sys.Fs } {
+    let name = "$PARTS$process.json"
+    // Nothing is lost if it stays: there are no such parts any more.
+    if parts.is_empty() { let _ = try std.sys.Fs.remove(std.path.join(data, name)) } else {
+        keep(data, name, std.json.encode(SavedParts { parts: parts.clone() }))
+    }
+}
+/// The parts of apps that don't run any more.
+fn stale_parts(data: str) -> Vec<(u32, Vec<Batch>)> needs { std.sys.Fs, std.sys.Process } {
+    let out: Vec<(u32, Vec<Batch>)> = []
+    for e in std.sys.Fs.list(data) ?? [] {
+        if !e.name.starts_with(PARTS) || !e.name.ends_with(".json") { continue }
+        let number: Option<u64> = try std.num.parse_u64(e.name[PARTS.len()..e.name.len() - 5])
+        let .Some(process) = number else { continue }
+        // Asks only whether it is there.
+        if (try std.sys.Process.kill(process, 0)) is .Ok(_) { continue }
+        if read<SavedParts>(data, e.name) is .Some(s) { out.push((process.to_u32(), s.parts.clone())) }
+    }
+    out
+}

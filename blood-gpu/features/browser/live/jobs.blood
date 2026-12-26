@@ -1,0 +1,248 @@
+/// The jobs: what they remember, how they go on, and how they end. `steps.blood` has what each step does.
+///
+/// A job is a list of steps, so that a question can come between two of them. Then it is put aside and holds up
+/// nobody.
+namespace live.browser
+
+enum Step {
+    /// Asks if something is there.
+    Bring { from: str, to: str, copies: bool }
+    /// A copy beside the original.
+    Twin(str)
+    Alias { target: str, into: str }
+    Pack(Vec<str>)
+    Folder { into: str, name: str, holding: Vec<str> }
+    /// A folder that was merged into another one goes, if nothing is left in it.
+    Clear(str)
+    Trash(str), PutBack(str)
+    /// Whole paths.
+    Names(Vec<(str, str)>)
+    Tag { path: str, tags: Vec<model.browser.Tag> }
+    Lock { path: str, on: bool }
+    /// Exactly there and only if it is still the same file, or not at all.
+    Return { from: str, to: str, id: model.browser.Id }
+    /// Something that was made goes to the Trash, if it is still that.
+    Unmake { path: str, id: model.browser.Id }
+    /// From what `Clear` kept of it.
+    Remake { path: str, shell: str }
+    Bury(Grave)
+}
+/// How something that was done is taken back.
+@derive(Eq) enum Back {
+    Moved { from: str, to: str, id: model.browser.Id }
+    Made { path: str, id: model.browser.Id }
+    /// `shell` is an empty folder with the dates, tags and permissions of the one that went.
+    Cleared { path: str, shell: str }
+    Names(Vec<(str, str)>)
+    Tagged { path: str, tags: Vec<model.browser.Tag> }
+    Locked { path: str, on: bool }
+}
+struct Job {
+    ticket: core.Ticket
+    /// What it does, until its steps are known.
+    plan: Option<Plan>
+    /// The next one is the last.
+    steps: Vec<Step> = []
+    always: Option<model.browser.Choice> = .None
+    /// What it asked about, and the answer.
+    asks: Option<Clash> = .None
+    answer: Option<model.browser.Choice> = .None
+    /// Not told yet.
+    question: Option<model.browser.Conflict> = .None
+    out: model.browser.Outcome = model.browser.Outcome {}
+    backs: Vec<Back> = []
+    /// Where it made parts.
+    batches: Vec<str> = []
+    tally: Tally
+}
+enum Plan { Work(model.browser.Work), EmptyTrash, Erase(model.browser.Doomed) }
+fn Job.new(ticket: core.Ticket, move plan: Plan) -> Job { Job { ticket, plan: .Some(move plan), tally: Tally {} } }
+struct Clash { from: str, to: str, copies: bool }
+/// `now` is of the copy that is under way, and not in `bytes` and `items` yet.
+@derive(Copy) struct Copied { bytes: u64 = 0, items: u64 = 0 }
+struct Tally {
+    items: u64 = 0
+    of_items: u64 = 0
+    bytes: u64 = 0
+    of_bytes: u64 = 0
+    at: str = ""
+    now: Copied = Copied {}
+    /// When it was told last, in the clock's milliseconds.
+    told: u64 = 0
+}
+fn Tally.progress(t: Tally) -> model.browser.Progress {
+    let (bytes, items) = (t.bytes + t.now.bytes, t.items + t.now.items)
+    model.browser.Progress {
+        items, bytes, at: t.at.clone()
+        of_items: std.num.max(items, t.of_items), of_bytes: std.num.max(bytes, t.of_bytes)
+    }
+}
+
+struct Works {
+    parked: Vec<Job> = []
+    /// What each finished job can take back.
+    kept: Vec<(core.Ticket, Vec<Back>)> = []
+    /// Of the jobs that run.
+    tallies: Vec<(core.Ticket, Tally)> = []
+    batches: Vec<Batch> = []
+    parts: u64 = 0
+}
+/// What the workers share.
+struct Memory { looks: Looks, works: Works }
+struct Shop {
+    files: u64
+    /// The app's own folder, and this process, for the names of parts.
+    data: str
+    process: u32
+}
+
+/// Runs a job until it ends or asks.
+fn run(
+    s: Shop, m: std.sync.Mutex<Memory>, voice: connection.link.Voice<model.browser.Heard>, move j: Job
+) needs {
+    std.sys.Fs, std.sys.Clock, connection.link.Wake, Mac, Hands, Shovel, Person, disk.Calls, disk.Trash
+} {
+    let j = move j
+    let ticket = j.ticket
+    if move std.mem.replace(mut j.plan, .None) is .Some(plan) {
+        j.tell(s, m, voice, true)
+        j.steps = s.steps_of(m, mut j, plan)
+        j.steps.reverse()
+        s.count(mut j)
+        j.tell(s, m, voice, true)
+    }
+    if j.asks is .Some(c) && j.answer is .Some(choice) {
+        let (from, to, copies) = (c.from.clone(), c.to.clone(), c.copies)
+        j.asks = .None
+        j.answer = .None
+        let done = try s.choose(m, mut j, from, to, copies, choice)
+        s.settle_step(mut j, from, done)
+    }
+    while !Mac.is_stopped(s.files, ticket.number) {
+        let step = j.steps.pop() catch { std.NotFound {} => break }
+        let path = step.path()
+        j.tally.at = model.browser.typed(model.browser.name_of(path))
+        j.tell(s, m, voice, false)
+        let done = try s.step(m, mut j, step)
+        s.settle_step(mut j, path, done)
+        if j.asks is .Some(_) && !Mac.is_stopped(s.files, ticket.number) {
+            s.save_origins(m)
+            // It has to be put aside before anyone can answer.
+            let question = std.mem.replace(mut j.question, .None)
+            m.with { mut a =>
+                a.works.tallies.retain({ t => t.0 != ticket })
+                a.works.parked.push(move j)
+            }
+            if move question is .Some(c) { voice.post(heard(ticket, .Asks(move c))) }
+            if !Mac.is_stopped(s.files, ticket.number) { return }
+            // The stop can have come just before that, and found nothing to take up.
+            j = s.unpark(m, ticket) ?? return
+            break
+        }
+    }
+    if Mac.is_stopped(s.files, ticket.number) { j.out.stopped = true }
+    s.end(m, move j, voice)
+}
+fn Shop.unpark(s: Shop, m: std.sync.Mutex<Memory>, job: core.Ticket) -> Option<Job> {
+    m.with { mut a =>
+        let .Some(at) = a.works.parked.find_index({ j => j.ticket == job }) else { return .None }
+        .Some(a.works.parked.remove(at) catch { std.NotFound {} => return .None })
+    }
+}
+/// What a stopped job leaves half done was cleaned up, and is no trouble.
+priv fn Shop.settle_step(
+    s: Shop, mut j: Job, path: str, done: Result<(), model.browser.Fault>
+) needs { Mac } {
+    if done is .Err(why) && !Mac.is_stopped(s.files, j.ticket.number) { j.trouble(path, why) }
+}
+priv fn Shop.end(
+    s: Shop, m: std.sync.Mutex<Memory>, move j: Job, voice: connection.link.Voice<model.browser.Heard>
+) needs { std.sys.Fs, connection.link.Wake, Mac } {
+    let ticket = j.ticket
+    s.save_origins(m)
+    let out = j.out.clone()
+    out.undoes = !j.backs.is_empty()
+    m.with { mut a =>
+        a.works.tallies.retain({ t => t.0 != ticket })
+        if out.undoes { a.works.kept.push((ticket, j.backs.clone())) }
+        if !j.batches.is_empty() {
+            let start = part_start(s.process, ticket)
+            a.works.batches.retain({ b => b.start != start })
+            save_parts(s.data, s.process, a.works.batches)
+        }
+    }
+    Mac.forget(s.files, ticket.number)
+    voice.post(heard(ticket, .Finished(move out)))
+}
+fn Job.trouble(mut j: Job, path: str, why: model.browser.Fault) {
+    j.out.troubles.push(model.browser.Trouble { path: path.clone(), why })
+}
+fn Job.did(mut j: Job, from: str, to: str) {
+    j.out.changes.push(model.browser.Change { from: from.clone(), to: to.clone() })
+}
+/// How often a job says how far it is, in milliseconds.
+priv const SOMETIMES: u64 = 100
+priv fn Job.tell(
+    mut j: Job, s: Shop, m: std.sync.Mutex<Memory>, voice: connection.link.Voice<model.browser.Heard>, always: bool
+) needs { std.sys.Clock, connection.link.Wake } {
+    let now = connection.link.clock_millis()
+    let is_due = always || now >= j.tally.told + SOMETIMES
+    if is_due { j.tally.told = now }
+    j.share(s, m)
+    if is_due { voice.post(heard(j.ticket, .Progress(j.tally.progress()))) }
+}
+/// Lets the others see how far it is, for the news of a copy under way.
+fn Job.share(j: Job, s: Shop, m: std.sync.Mutex<Memory>) {
+    m.with { mut a =>
+        a.works.tallies.retain({ t => t.0 != j.ticket })
+        a.works.tallies.push((j.ticket, j.tally.clone()))
+    }
+}
+/// What is said of a copy that is under way.
+fn Shop.copied(s: Shop, m: std.sync.Mutex<Memory>, n: News) -> Option<model.browser.Heard> {
+    m.with { mut a =>
+        let .Some(i) = a.works.tallies.find_index({ t => t.0 == n.ticket }) else { return .None }
+        a.works.tallies[i].1.now = Copied { bytes: n.numbers[0], items: n.numbers[1] }
+        .Some(heard(n.ticket, .Progress(a.works.tallies[i].1.progress())))
+    }
+}
+priv fn Shop.save_origins(s: Shop, m: std.sync.Mutex<Memory>) needs { std.sys.Fs } {
+    m.with { mut a =>
+        if a.looks.new_origins.is_empty() { return }
+        save_origins(s.data, std.mem.replace(mut a.looks.new_origins, []))
+    }
+}
+
+/// The start of the names of all parts of a job.
+priv fn part_start(process: u32, ticket: core.Ticket) -> str { "$PART$process-${ticket.number}-" }
+/// A name in `folder` for something of ours that isn't whole yet. It is written down first, so that it goes after a
+/// crash too.
+fn Shop.part(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, folder: str) -> str needs { std.sys.Fs } {
+    let start = part_start(s.process, j.ticket)
+    let is_new = !j.batches.contains(folder)
+    if is_new { j.batches.push(folder.clone()) }
+    m.with { mut a =>
+        if is_new {
+            a.works.batches.push(Batch { folder: folder.clone(), start: start.clone() })
+            save_parts(s.data, s.process, a.works.batches)
+        }
+        a.works.parts += 1
+        model.browser.join(folder, "$start${a.works.parts}")
+    }
+}
+/// Removes what an app that ended too early left of its copies.
+fn Shop.clean(s: Shop) needs { std.sys.Fs, std.sys.Process, Hands, Person, Shovel } {
+    for (process, batches) in stale_parts(s.data) {
+        for b in batches {
+            if !b.start.starts_with(PART) || b.start.len() < PART.len() + 4 { continue }
+            for e in std.sys.Fs.list(b.folder) ?? [] {
+                if !e.name.starts_with(b.start) { continue }
+                let _ = remove(s.files, .new(0), .Part(model.browser.join(b.folder, e.name)))
+            }
+        }
+        save_parts(s.data, process, [])
+    }
+    let shells = "${s.data}/$SHELLS"
+    for e in std.sys.Fs.list(shells) ?? [] { let _ = Hands.clear("$shells/${e.name}") }
+}
+priv const SHELLS: str = "cleared"

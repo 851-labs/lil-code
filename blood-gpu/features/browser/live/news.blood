@@ -1,0 +1,156 @@
+/// The news from `looks.m`, put into the model's words.
+namespace live.browser
+
+/// The numbers of `files.h`.
+/// In the order of the numbers in `files.h`, which start with 1.
+@derive(Copy, Eq, std.Variants) enum Kind {
+    Listed, Changed, Went, Failed, Found, Details, Measured, Volumes, Room, Copied, Done, Apps
+}
+struct News { kind: Kind, ticket: core.Ticket, extra: u64, numbers: Vec<u64>, text: Vec<u8> }
+
+/// Waits for the next. Nothing means that it is over.
+fn next_news(files: u64) -> Option<News> needs { Mac } {
+    let head: [u64; 5] = [0u64; 5]
+    if !Mac.wait(files, mut head) { return .None }
+    let numbers: Vec<u64> = Vec.filled(head[3], 0)
+    let text: Vec<u8> = Vec.filled(head[4], 0)
+    if !Mac.take(files, mut numbers, mut text) { return .None }
+    .Some(News {
+        kind: Kind.values()[head[0] - 1], ticket: core.Ticket.new(head[1]), extra: head[2]
+        numbers: move numbers, text: move text
+    })
+}
+
+/// How many numbers an item has.
+const ITEM: u64 = 17
+priv const GONE: u64 = 99
+priv const HIDDEN: u64 = 1
+priv const LOCKED: u64 = 2
+priv const READ_ONLY: u64 = 4
+priv const SHORT: u64 = 8
+priv const AWAY: u64 = 16
+/// Dates come with this on top, so that those before 1970 have no sign.
+priv const DATE_FROM: i64 = 1_099_511_627_776
+
+/// The first `count` items, the paths of those that are gone, and where their text ends.
+fn items_of(numbers: [u64], text: [u8], count: u64) -> (Vec<model.browser.Item>, Vec<str>, u64) {
+    let items: Vec<model.browser.Item> = Vec.with_capacity<model.browser.Item>(count)
+    let gone: Vec<str> = []
+    let at: u64 = 0
+    for i in 0..count {
+        let n = numbers[i * ITEM..(i + 1) * ITEM]
+        let texts: Vec<str> = []
+        for field in 11..ITEM {
+            texts.push(std.text.from_utf8_lossy(text[at..at + n[field]]))
+            at += n[field]
+        }
+        if n[0] == GONE {
+            gone.push(texts[0].clone())
+            continue
+        }
+        items.push(model.browser.Item {
+            path: texts[0].clone(), title: texts[1].clone(), kind: kind_of(n[0])
+            class: model.browser.Class { uti: texts[2].clone(), words: texts[3].clone() }
+            id: model.browser.Id { disk: n[8], file: n[9] }, stamp: n[10]
+            size: if n[2] == 0 { .None } else { .Some(n[2] - 1) }
+            on_disk: if n[3] == 0 { .None } else { .Some(n[3] - 1) }
+            times: model.browser.Times {
+                created: date(n[4]), modified: date(n[5]), added: date(n[6]), opened: date(n[7])
+            }
+            tags: tags_of(texts[4])
+            flags: model.browser.Flags {
+                hidden: n[1] & HIDDEN != 0, locked: n[1] & LOCKED != 0, read_only: n[1] & READ_ONLY != 0
+                short: n[1] & SHORT != 0, away: n[1] & AWAY != 0
+            }
+        })
+    }
+    (items, gone, at)
+}
+priv fn date(n: u64) -> model.browser.Time { model.browser.Time.at(n.to_i64() - DATE_FROM) }
+priv fn kind_of(n: u64) -> model.browser.Kind {
+    match n {
+        0 => .Folder
+        2 => .Package
+        3 => .Volume
+        4 => .Link(.Folder)
+        5 => .Link(.File)
+        6 => .Link(.Nothing)
+        7 => .Alias
+        _ => .File
+    }
+}
+/// "Red\n6" for each, with a 0 after it. An old one has no number.
+priv fn tags_of(all: str) -> Vec<model.browser.Tag> {
+    let out: Vec<model.browser.Tag> = []
+    for one in all.split("\0") {
+        if one.is_empty() { continue }
+        let parts = one.split("\n")
+        let number: Option<u64> = if parts.len() > 1 { try std.num.parse_u64(parts[1]) } else { .None }
+        let colors = model.browser.TagColor.values()
+        let n = number ?? 0
+        out.push(model.browser.Tag { name: parts[0].clone(), color: if n < colors.len() { colors[n] } else { .None } })
+    }
+    out
+}
+/// The other way, for `Hands.tag`.
+fn tag_text(tags: Vec<model.browser.Tag>) -> str {
+    let out = ""
+    for t in tags {
+        let n = model.browser.TagColor.values().find_index({ c => c == t.color }) ?? 0
+        out.push("${t.name}\n$n\0")
+    }
+    out
+}
+
+/// What is at a path, or why nobody knows.
+fn item_at(files: u64, path: str) -> model.browser.Item needs { Mac } fails { model.browser.Fault } {
+    let numbers: [u64; 17] = [0u64; 17]
+    let text: Vec<u8> = Vec.filled(16_384, 0)
+    let used: [u64; 1] = [0u64]
+    let code = Mac.item(files, path, mut numbers, mut text, mut used)
+    if code != 0 { fail fault_of(code) }
+    let (items, _, _) = items_of(numbers, text, 1)
+    items[0].clone()
+}
+
+/// Texts with a 0 after each.
+priv fn texts_of(text: [u8]) -> Vec<str> {
+    let all = std.text.from_utf8_lossy(text).split("\0")
+    let _ = all.try_pop()
+    all
+}
+fn details_of(n: News) -> model.browser.Details {
+    let (items, _, at) = items_of(n.numbers, n.text, 1)
+    let (mode, sources) = (n.numbers[ITEM], n.numbers[ITEM + 1])
+    let t = texts_of(n.text[at..n.text.len()])
+    let more: Vec<(str, str)> = []
+    let i = 5 + sources
+    while i + 1 < t.len() {
+        more.push((t[i].clone(), t[i + 1].clone()))
+        i += 2
+    }
+    model.browser.Details {
+        item: items[0].clone(), owner: t[0].clone(), group: t[1].clone(), comment: t[2].clone(), target: t[3].clone()
+        version: t[4].clone(), mode: mode.to_u32(), sources: [t[k].clone() for k in 5..5 + sources], more
+    }
+}
+fn apps_of(n: News) -> Vec<model.browser.App> {
+    let t = texts_of(n.text)
+    [
+        model.browser.App { path: t[2 * i].clone(), title: t[2 * i + 1].clone(), usual: i == 0 && n.extra == 1 }
+        for i in 0..t.len() / 2
+    ]
+}
+/// A disk, and what the side bar says of it.
+struct Volume { item: model.browser.Item, look: model.browser.PlaceLook, ejects: bool }
+fn volumes_of(n: News) -> Vec<Volume> {
+    let count = n.numbers.len() / (ITEM + 1)
+    let (items, _, _) = items_of(n.numbers, n.text, count)
+    let out: Vec<Volume> = []
+    for i in 0..items.len() {
+        let what = n.numbers[count * ITEM + i]
+        let look: model.browser.PlaceLook = match what & 7 { 0 => .Disk, 2 => .Image, 3 => .Server, _ => .External }
+        out.push(Volume { item: items[i].clone(), look, ejects: what & 8 != 0 })
+    }
+    out
+}

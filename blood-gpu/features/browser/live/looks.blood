@@ -1,0 +1,254 @@
+/// What the browsers look at, and the side bar. The news of the disk comes in here, and goes out in the model's words.
+namespace live.browser
+
+struct Look {
+    listing: model.browser.Listing
+    at: model.browser.Spot
+    order: model.browser.Order
+    /// Not told yet: each piece is as large as all before it, so that sorting them again doesn't add up.
+    held: Vec<model.browser.Item> = []
+    /// What came so far when a folder is read once more.
+    again: Vec<model.browser.Item> = []
+}
+struct Looks {
+    all: Vec<Look> = []
+    /// Nothing until the disks were counted.
+    volumes: Option<Vec<Volume>> = .None
+    favorites: Vec<str> = []
+    wants_places: bool = false
+    /// Where things in the Trash were.
+    origins: Vec<Origin> = []
+    /// Those that aren't in the file yet.
+    new_origins: Vec<Origin> = []
+    /// What the disk's answer doesn't say again.
+    measured: Vec<(core.Ticket, str)> = []
+    ejecting: Vec<(core.Ticket, str)> = []
+}
+/// `place` is its path in the Trash. After the Trash was emptied another file can have that, so `file` has to fit too.
+@derive(Eq, std.Json) struct Origin { place: str, file: u64, from: str }
+
+fn heard(ticket: core.Ticket, move event: model.browser.Event) -> model.browser.Heard {
+    model.browser.Heard { ticket: .Some(ticket), event: move event }
+}
+fn failed(ticket: core.Ticket, path: str, why: model.browser.Fault) -> model.browser.Heard {
+    heard(ticket, .Failed { path: path.clone(), why })
+}
+
+/// Begins a look. What is known already comes back at once.
+fn Looks.look(
+    mut l: Looks, files: u64, ticket: core.Ticket, at: model.browser.Spot, order: model.browser.Order
+) -> Vec<model.browser.Heard> needs { Mac, Person } {
+    l.all.push(Look { listing: model.browser.Listing.new(ticket), at: at.clone(), order })
+    match at {
+        .Folder(path) => {
+            Mac.look(files, ticket.number, "$path\0")
+            []
+        }
+        .Trash => {
+            let folders = Person.trashes()
+            Mac.look(files, ticket.number, "${std.text.join(folders, "\0")}\0")
+            []
+        }
+        .Computer => l.tell_disks()
+        .Recents | .Tag(_) | .Search(_) => {
+            Person.find(files, ticket.number, at)
+            []
+        }
+        // Nobody shares anything with it yet.
+        .Shared => {
+            let i = l.all.len() - 1
+            l.all[i].take([], true) ?? []
+        }
+    }
+}
+fn Looks.arrange(
+    mut l: Looks, ticket: core.Ticket, order: model.browser.Order
+) -> Vec<model.browser.Heard> needs { Mac } {
+    let .Some(i) = l.find(ticket) else { return [] }
+    l.all[i].order = order
+    let rows = order.arrange(l.all[i].listing.items, clock())
+    l.all[i].listing.rows = rows.clone()
+    [heard(ticket, .Arranged(rows))]
+}
+fn Looks.leave(mut l: Looks, ticket: core.Ticket) { l.all.retain({ look => look.listing.ticket != ticket }) }
+priv fn Looks.find(l: Looks, ticket: core.Ticket) -> Option<u64> {
+    l.all.find_index({ look => look.listing.ticket == ticket })
+}
+
+/// What the browsers hear of a piece of news. Nothing for one that nobody waits for any more.
+fn Looks.hear(mut l: Looks, n: News, files: u64) -> Vec<model.browser.Heard> needs { Mac, Person } {
+    match n.kind {
+        .Listed | .Changed | .Went | .Room | .Failed => l.hear_look(n, files)
+        .Found => [heard(n.ticket, .Found(items_of(n.numbers, n.text, 1).0[0].clone()))]
+        .Details => [heard(n.ticket, .Details(details_of(n)))]
+        .Measured => {
+            let path = take_path(mut l.measured, n.ticket) ?? ""
+            [heard(n.ticket, .Measured { path, size: n.numbers[0], on_disk: n.numbers[1], items: n.numbers[2] })]
+        }
+        .Apps => [heard(n.ticket, .Apps(apps_of(n)))]
+        .Volumes => {
+            l.volumes = .Some(volumes_of(n))
+            let out = l.tell_disks()
+            if l.wants_places { out.push(l.places()) }
+            out
+        }
+        .Done => [heard(n.ticket, if take_path(mut l.ejecting, n.ticket) is .Some(_) { .Ejected } else { .Opened })]
+        // `Shop.copied` has it.
+        .Copied => []
+    }
+}
+priv fn Looks.hear_look(mut l: Looks, n: News, files: u64) -> Vec<model.browser.Heard> needs { Mac } {
+    let .Some(i) = l.find(n.ticket) else {
+        if n.kind != .Failed { return [] }
+        let path = take_path(mut l.measured, n.ticket) ?? take_path(mut l.ejecting, n.ticket) ?? ""
+        return [failed(n.ticket, path, fault_of(n.extra.to_i32()))]
+    }
+    let count = n.numbers.len() / ITEM
+    match n.kind {
+        .Listed => {
+            let (items, _, _) = items_of(n.numbers, n.text, count)
+            l.add_origins(mut items, l.all[i].at)
+            let is_last = n.extra & 1 != 0
+            (if n.extra & 2 == 0 { l.all[i].take(items, is_last) } else { l.all[i].take_again(items, is_last) }) ?? []
+        }
+        .Changed => {
+            let (items, gone, _) = items_of(n.numbers, n.text, count)
+            l.add_origins(mut items, l.all[i].at)
+            l.all[i].change(gone, items) ?? []
+        }
+        .Went => {
+            let to = std.text.from_utf8_lossy(n.text)
+            l.all[i].at = .Folder(to.clone())
+            let h = heard(n.ticket, .Went(to))
+            let _ = l.all[i].listing.hear(h)
+            [h]
+        }
+        .Room => [heard(n.ticket, .Room(model.browser.Room { free: n.numbers[0], total: n.numbers[1] }))]
+        .Failed => {
+            let path = if l.all[i].at is .Folder(p) { p.clone() } else { "" }
+            l.leave(n.ticket)
+            Mac.leave(files, n.ticket.number)
+            [failed(n.ticket, path, fault_of(n.extra.to_i32()))]
+        }
+        .Found | .Details | .Measured | .Apps | .Volumes | .Done | .Copied => []
+    }
+}
+priv fn Looks.add_origins(l: Looks, mut items: Vec<model.browser.Item>, at: model.browser.Spot) {
+    if !(at is .Trash) { return }
+    for i in mut items { i.origin = l.origin_of(i.path, i.id.file) }
+}
+fn Looks.origin_of(l: Looks, place: str, file: u64) -> Option<str> {
+    for o in l.origins { if o.place == place && o.file == file { return .Some(o.from.clone()) } }
+    .None
+}
+
+/// The path that was asked about with this ticket. It is forgotten then.
+priv fn take_path(mut all: Vec<(core.Ticket, str)>, ticket: core.Ticket) -> Option<str> {
+    let at = all.find_index({ a => a.0 == ticket }) ?? return .None
+    let found = all.remove(at) catch { std.NotFound {} => return .None }
+    .Some(found.1.clone())
+}
+
+priv fn Look.take(
+    mut l: Look, items: Vec<model.browser.Item>, is_last: bool
+) -> Option<Vec<model.browser.Heard>> needs { Mac } {
+    l.held.append_cloned(items)
+    if !is_last && l.held.len() < std.num.max(model.browser.PIECE, l.listing.items.len()) { return .None }
+    let news = std.mem.replace(mut l.held, [])
+    for i in news { l.listing.put(i) }
+    if is_last { l.listing.stage = .Whole }
+    l.listing.rows = l.order.arrange(l.listing.items, clock())
+    .Some([heard(l.listing.ticket, .Listed { items: news, whole: is_last, rows: l.listing.rows.clone() })])
+}
+/// The folder was read once more: what is different is news.
+priv fn Look.take_again(
+    mut l: Look, items: Vec<model.browser.Item>, is_last: bool
+) -> Option<Vec<model.browser.Heard>> needs { Mac } {
+    l.again.append_cloned(items)
+    if !is_last { return .None }
+    let all = std.mem.replace(mut l.again, [])
+    let there = std.Set.new<str>()
+    for i in all { let _ = there.insert(i.path.clone()) }
+    l.change([i.path.clone() for i in l.listing.items if !there.contains(i.path)], all)
+}
+/// Nothing if it is all known already.
+priv fn Look.change(
+    mut l: Look, gone: Vec<str>, now: Vec<model.browser.Item>
+) -> Option<Vec<model.browser.Heard>> needs { Mac } {
+    let lost = [path.clone() for path in gone if l.listing.find(path) is .Some(_)]
+    let other = [
+        i.clone() for i in now if match l.listing.find(i.path) { .Some(at) => l.listing.items[at] != i, .None => true }
+    ]
+    if lost.is_empty() && other.is_empty() { return .None }
+    for path in lost { l.listing.drop(path) }
+    for i in other { l.listing.put(i) }
+    l.listing.rows = l.order.arrange(l.listing.items, clock())
+    .Some([heard(l.listing.ticket, .Changed { gone: lost, now: other, rows: l.listing.rows.clone() })])
+}
+
+/// The disks are listed as a folder would be.
+priv fn Looks.tell_disks(mut l: Looks) -> Vec<model.browser.Heard> needs { Mac } {
+    let .Some(volumes) = l.volumes else { return [] }
+    let items = [v.item.clone() for v in volumes]
+    let out: Vec<model.browser.Heard> = []
+    for look in mut l.all {
+        if !(look.at is .Computer) { continue }
+        let news = if look.listing.stage is .Coming { look.take(items, true) } else { look.take_again(items, true) }
+        out.append_move(news ?? [])
+    }
+    out
+}
+
+fn homes(home: str) -> model.browser.Homes {
+    model.browser.Homes {
+        home: home.clone(), desktop: "$home/Desktop", documents: "$home/Documents", downloads: "$home/Downloads"
+        applications: "/Applications", utilities: "/Applications/Utilities"
+        cloud: "$home/Library/Mobile Documents/com~apple~CloudDocs"
+    }
+}
+fn Looks.places(l: Looks) -> model.browser.Heard needs { Person } {
+    let home = Person.home()
+    let all: Vec<model.browser.Place> = [
+        model.browser.Place { spot: .Recents, title: "Recents", section: .Top, look: .Recents }
+        model.browser.Place { spot: .Shared, title: "Shared", section: .Top, look: .Shared }
+    ]
+    for path in l.favorites {
+        let title = model.browser.typed(model.browser.name_of(path))
+        all.push(model.browser.Place {
+            spot: .Folder(path.clone()), title, section: .Favorites, look: look_of(path, home)
+        })
+    }
+    if l.volumes is .Some(volumes) {
+        for v in volumes {
+            all.push(model.browser.Place {
+                spot: .Folder(v.item.path.clone()), title: v.item.title.clone(), section: .Locations, look: v.look
+                ejects: v.ejects
+            })
+        }
+    }
+    all.push(model.browser.Place { spot: .Trash, title: "Trash", section: .Locations, look: .Trash })
+    for (name, color) in TAGS {
+        all.push(model.browser.Place {
+            spot: .Tag(name.clone()), title: name.clone(), section: .Tags, look: .Tag(color)
+        })
+    }
+    model.browser.Heard { event: .Places { places: move all, homes: homes(home) } }
+}
+priv const TAGS: [(str, model.browser.TagColor); 7] = [
+    ("Red", .Red), ("Orange", .Orange), ("Yellow", .Yellow), ("Green", .Green), ("Blue", .Blue), ("Purple", .Purple)
+    ("Gray", .Gray)
+]
+priv fn look_of(path: str, home: str) -> model.browser.PlaceLook {
+    if path == home { return .Home }
+    if path == "/Applications" { return .Applications }
+    if model.browser.folder_of(path) != home { return .Folder }
+    match model.browser.name_of(path) {
+        "Desktop" => .Desktop
+        "Documents" => .Documents
+        "Downloads" => .Downloads
+        "Movies" => .Movies
+        "Music" => .Music
+        "Pictures" => .Pictures
+        _ => .Folder
+    }
+}

@@ -1,0 +1,98 @@
+/// What only the Mac's own calls can do, from the `.m` files here. Everything belongs to `files`, which `make` gives.
+/// Whoever runs the app provides `Mac` next to `std.sys.Host`.
+namespace live.browser
+
+pub shareable extern service Mac {
+    fn make() -> u64 = "files_new"
+    fn look(files: u64, ticket: u64, folders: [u8]) = "files_look"
+    fn leave(files: u64, ticket: u64) = "files_leave"
+    fn forget(files: u64, ticket: u64) = "files_forget"
+    fn is_stopped(files: u64, ticket: u64) -> bool = "files_is_stopped"
+    fn wait(files: u64, mut head: [u64]) -> bool = "files_wait"
+    fn take(files: u64, mut numbers: [u64], mut text: [u8]) -> bool = "files_take"
+    fn stop(files: u64) = "files_stop"
+    fn free(files: u64) = "files_free"
+
+    fn resolve(files: u64, ticket: u64, path: [u8]) = "files_resolve"
+    fn details(files: u64, ticket: u64, path: [u8]) = "files_details"
+    fn measure(files: u64, ticket: u64, path: [u8]) = "files_measure"
+    fn volumes(files: u64, within: [u8]) = "files_volumes"
+    fn find(files: u64, ticket: u64, folder: [u8], what: u64, words: [u8]) = "files_find"
+    fn open(files: u64, ticket: u64, paths: [u8], app: [u8]) = "files_open"
+    fn apps(files: u64, ticket: u64, path: [u8]) = "files_apps"
+    fn eject(files: u64, ticket: u64, path: [u8]) = "files_eject"
+    fn clock(mut out: [i64]) = "files_clock"
+    fn item(files: u64, path: [u8], mut numbers: [u64], mut text: [u8], mut used: [u64]) -> i32 = "files_item"
+}
+/// The calls that change files. `jobs.blood` alone needs them.
+pub shareable extern service Hands {
+    fn copy(files: u64, ticket: u64, from: [u8], to: [u8], mut copied: [u64]) -> i32 = "files_copy"
+    fn fits(files: u64, ticket: u64, path: [u8], folder: [u8]) -> i32 = "files_fits"
+    fn count(files: u64, ticket: u64, path: [u8], mut out: [u64]) -> i32 = "files_count"
+    fn check(from: [u8], copy: [u8]) -> i32 = "files_check"
+    fn shell(from: [u8], to: [u8]) -> i32 = "files_shell"
+    fn clear(path: [u8]) -> i32 = "files_clear"
+    fn lock(path: [u8], on: bool) -> i32 = "files_lock"
+    fn tag(path: [u8], tags: [u8]) -> i32 = "files_tag"
+    fn alias(target: [u8], at: [u8]) -> i32 = "files_alias"
+    fn pack(files: u64, ticket: u64, from: [u8], whole: bool, to: [u8]) -> i32 = "files_pack"
+}
+/// The one call that deletes for good. `graves.blood` alone needs it.
+pub shareable extern service Shovel {
+    fn remove(files: u64, ticket: u64, path: [u8], copy: [u8]) -> i32 = "files_remove"
+}
+
+/// What belongs to the person: tests and an app without a window have a home of their own.
+pub shareable service Person {
+    fn home() -> str
+    /// The folders that are the Trash together. The first is that of the home.
+    fn trashes() -> Vec<str>
+    /// Only disks in this folder are shown, or all if it is empty.
+    fn disks_in() -> str
+    /// Looks for files. They come as a folder's do.
+    fn find(files: u64, ticket: u64, at: model.browser.Spot)
+    fn open(files: u64, ticket: u64, paths: str, app: str) -> bool
+}
+/// A home in a folder, without anything of the person who runs it. Nothing is opened.
+pub layer BoxPerson(place: str, trash: str): Person needs { Mac } {
+    fn home() -> str { place.clone() }
+    fn trashes() -> Vec<str> { [trash.clone()] }
+    fn disks_in() -> str { model.browser.folder_of(place) }
+    fn find(files: u64, ticket: u64, at: model.browser.Spot) {
+        match at {
+            .Tag(name) => Mac.find(files, ticket, place, FIND_TAG, name)
+            .Search(q) => Mac.find(files, ticket, q.within ?? place.clone(), FIND_NAME, q.words)
+            .Folder(_) | .Recents | .Shared | .Trash | .Computer => Mac.find(files, ticket, place, FIND_OPENED, "")
+        }
+    }
+    fn open(_files: u64, _ticket: u64, _paths: str, _app: str) -> bool { false }
+}
+priv const FIND_NAME: u64 = 0
+priv const FIND_TAG: u64 = 1
+priv const FIND_OPENED: u64 = 2
+
+fn clock() -> model.browser.Clock needs { Mac } {
+    let out: [i64; 2] = [0i64; 2]
+    Mac.clock(mut out)
+    model.browser.Clock { now: model.browser.Time.at(out[0]), ahead: out[1] }
+}
+
+/// The numbers are those of `errno.h`, and of `disk`.
+fn fault_of(code: i32) -> model.browser.Fault {
+    match code {
+        disk.NO_TRASH => .NoTrash
+        2 => .Missing
+        1 | 13 => .NoPermission
+        17 | 66 => .Exists
+        20 | 21 | 62 => .WrongKind
+        27 => .TooLarge
+        28 | 69 => .NoRoom
+        30 => .ReadOnly
+        63 | 92 => .BadName
+        16 => .Busy
+        70 => .Changed
+        // No such device, no answer, not connected, no way there.
+        6 | 19 | 51 | 57 | 60 | 64 | 65 => .Gone
+        _ => .Other
+    }
+}
