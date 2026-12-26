@@ -61,3 +61,17 @@ test "code in a text copies from its button, and its long lines move sideways or
     d.click("Wrap lines")
     assert d.page.view.slid.is_empty() && d.page.view.height(mut d.scene.slab.v, 600.0) > one
 }
+
+test "a table that is too wide moves sideways under the wheel, and one that fits does not" {
+    let many = "Long name of a column | ".repeat(9)
+    let table = "| $many\n|${"---|".repeat(9)}\n| ${"cell | ".repeat(9)}"
+    let d = desk_of(State.new(table))
+    d.send(.Wheel { x: 100.0, y: 12.0, dx: 90.0, dy: 0.0, precise: true })
+    assert d.page.view.slid.values().any({ x => x == 90.0 })
+    d.send(.Wheel { x: 100.0, y: 12.0, dx: 9000.0, dy: 0.0, precise: true })
+    let most = d.page.view.slid.values().fold(0.0, { a, x => std.f32.max(a, x) })
+    assert most > 200.0 && most < 3000.0
+    let small = desk_of(State.new("| A | B |\n|---|---|\n| 1 | 2 |"))
+    small.send(.Wheel { x: 100.0, y: 12.0, dx: 90.0, dy: 0.0, precise: true })
+    assert small.page.view.slid.is_empty()
+}

@@ -149,6 +149,8 @@ test "a selection crosses messages and copies as text" {
     assert d.page.view.selected_text() == "First question\n\nSome bold text.\nMore.\n\nLast"
     d.send(.Key { key: .Char { ch: 'c' }, mods: ui.Mods { cmd: true } })
     assert d.scene.clipboard == "First question\n\nSome bold text.\nMore.\n\nLast"
+    d.say(.CopySelection(.Markdown))
+    assert d.scene.clipboard == "First question\n\nSome **bold** text.\n\nMore.\n\nLast"
 }
 
 test "dragging selects what is under it" {

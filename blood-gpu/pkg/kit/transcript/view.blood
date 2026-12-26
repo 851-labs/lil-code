@@ -143,7 +143,7 @@ priv fn draw_text(mut v: ui.View<Msg>, g: Ground, r: RowArt) {
     let a = g.art(r)
     a.paint(mut v)
     for panel in shown.laid.panels {
-        let .Code { title } = r.doc.blocks[panel.block].kind else { continue }
+        let .Code { title, .. } = r.doc.blocks[panel.block].kind else { continue }
         let at = a.title_at(panel)
         if title.is_empty() || !r.sees(at.y, at.h) { continue }
         kit.place_at(mut v, "title${panel.block}", at.x, at.y) { mut v =>

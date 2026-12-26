@@ -32,6 +32,17 @@ priv fn measure_columns<Msg>(mut v: ui.View<Msg>, doc: Doc, b: Block, n: u64) ->
     move kept
 }
 
+/// The width a table is laid out in: the room there is, or more when even the narrowest columns don't fit.
+/// Then it moves sideways.
+priv fn width_for(sizes: [f32], room: f32) -> f32 {
+    let n = sizes.len() / 2
+    let least: f32 = 0.0
+    for c in 0..n { least += sizes[c * 2] }
+    let gaps = (n - 1).to_f32()
+    let tight = std.f32.floor(room * std.num.min(0.03 * gaps, 0.18))
+    if least + std.num.min(22.0 * gaps, tight) <= room { room } else { std.f32.ceil(least + 22.0 * gaps) }
+}
+
 /// Shares `width` between columns: everyone gets its narrowest width first, and what is left goes where
 /// it saves lines. Answers a width and the gap after it, in pairs.
 fn fit_columns(sizes: [f32], width: f32) -> Vec<f32> {
@@ -75,7 +86,8 @@ fn fit_columns(sizes: [f32], width: f32) -> Vec<f32> {
 }
 
 fn lay_table<Msg>(
-    mut v: ui.View<Msg>, mut laid: Laid, c: Column, i: u64, key: u64, columns: [text.CellAlignment], y: f32,
+    mut v: ui.View<Msg>, set: Setting, mut laid: Laid, c: Column, i: u64, key: u64, columns: [text.CellAlignment],
+    y: f32,
 ) -> f32 {
     let b = c.doc.blocks[i]
     let n = columns.len()
@@ -83,16 +95,20 @@ fn lay_table<Msg>(
     let hash = key
     for p in b.first..b.last { hash = mix(hash, c.doc.pieces[p].hash) }
     let sizes = match v.take_rich(hash) { .Some(t) => move t, .None => measure_columns(mut v, c.doc, b, n) }
-    let fit = fit_columns(sizes.extra.view_of(), c.w)
+    let wide = if set.tables is .Slide { width_for(sizes.extra.view_of(), c.w) } else { c.w }
+    let fit = fit_columns(sizes.extra.view_of(), wide)
     v.keep_rich(hash, move sizes)
     let rows = (b.last - b.first) / n
     let pitch = line_height(kit.BODY)
+    let most = wide - c.w
+    let slide = std.num.min(most, set.slid.lookup(key) ?? 0.0)
+    let start = laid.bodies.len()
     let at = y
     for r in 0..rows {
         let first = b.first + r * n
         if r > 0 && c.doc.pieces[first].start >= c.limit { break }
         if r > 0 { at += 8.0 }
-        let left = c.x
+        let left = c.x - slide
         let tall = pitch
         for k in 0..n {
             let (piece, w) = (first + k, fit[k * 2])
@@ -103,6 +119,7 @@ fn lay_table<Msg>(
             let lines = t.lines.len()
             let body = Body {
                 block: i, piece, key: cell, x: left, y: at, w, pitch, baseline: prose_baseline(kit.BODY), align
+                clip: most > 0.0
                 tall: taller_lines(t, c.doc.pieces[piece], lines, weight), more: rounded_more(kit.BODY)
                 lines, text: move t
             }
@@ -117,5 +134,9 @@ fn lay_table<Msg>(
             at += 1.0
         }
     }
+    if most <= 0.0 { return at }
+    // The scroller has a place of its own under the last row.
+    at += ui.engine.BAR_ZONE
+    laid.wides.push(Wide { block: i, from: start, to: laid.bodies.len(), y, h: at - y, key, most, at: slide })
     at
 }

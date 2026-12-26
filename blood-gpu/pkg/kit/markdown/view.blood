@@ -11,6 +11,8 @@ namespace kit.markdown
 pub struct State {
     priv doc: Doc = Doc {}
     priv assets: Assets = Assets {}
+    /// Whether it was Markdown, or words as they are.
+    priv reads: CopyKind = .Words
     priv selection: Option<Selection> = .None
     /// Where a press began, and whether it has become a drag.
     priv pressed: Option<(f32, f32)> = .None
@@ -42,7 +44,7 @@ pub enum Msg {
     /// A right click, on a link or beside one.
     Menu { at: u32, link: Option<u32> }
     CopyLink(str)
-    Copy
+    Copy(CopyKind)
     SelectAll
     /// The button has said for long enough that it copied.
     Copied(u64)
@@ -55,7 +57,7 @@ pub enum Msg {
 pub fn State.new(markdown: str) -> State { State.with(markdown, Assets {}) }
 /// Markdown that may also open what `assets` has.
 pub fn State.with(markdown: str, move assets: Assets) -> State {
-    State { doc: Doc.reply(markdown, assets), assets: move assets }
+    State { doc: Doc.reply(markdown, assets), assets: move assets, reads: .Markdown }
 }
 /// Words as they are, without reading any Markdown in them.
 pub fn State.plain(value: str) -> State { State { doc: Doc.plain(value) } }
@@ -77,11 +79,11 @@ priv fn Doc.block(source: str, move spans: Vec<ui.RichSpan>) -> Doc {
 }
 
 /// The words that are selected.
-pub fn State.selected(s: State) -> str {
+pub fn State.selected(s: State) -> str { s.taken(.Words) }
+priv fn State.taken(s: State, kind: CopyKind) -> str {
     let .Some(chosen) = s.selection else { return "" }
     let (a, b) = chosen.bytes(0) ?? return ""
-    let end = std.num.min(b.to_u64(), s.doc.text.len())
-    if a.to_u64() >= end { "" } else { s.doc.text[a.to_u64()..end].clone() }
+    s.doc.copied(a.to_u64(), b.to_u64(), kind)
 }
 /// Lets go of the selection, as a label does when another control gets the keyboard.
 pub fn State.deselect(mut s: State) { s.selection = .None }
@@ -129,8 +131,8 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             cmds.context_menu(s.menu(link))
         }
         .CopyLink(to) => cmds.copy_text(move to)
-        .Copy => {
-            let words = s.selected()
+        .Copy(kind) => {
+            let words = s.taken(kind)
             if !words.is_empty() { cmds.copy_text(move words) }
         }
         .SelectAll => { s.selection = .Some(Selection.all(Pos { row: 0, at: std.u32.MAX })) }
@@ -170,9 +172,14 @@ priv fn State.menu(s: State, link: Option<u32>) -> ui.Menu<Msg> {
         kit.menu_symbol(mut m, .Link)
         m.line()
     }
-    m.item("Copy", .Copy)
+    m.item("Copy", .Copy(.Words))
     kit.menu_symbol(mut m, .DocOnDoc)
     m.enabled(!s.selected().is_empty())
+    if s.reads is .Markdown {
+        m.item("Copy as Markdown", .Copy(.Markdown))
+        kit.menu_symbol(mut m, .DocOnDoc)
+        m.enabled(!s.selected().is_empty())
+    }
     m.item("Select All", .SelectAll)
     kit.menu_symbol(mut m, .SelectionPinInOut)
     m
@@ -240,7 +247,7 @@ priv const SPOKEN: u64 = 4000
 
 /// The name of a file that is cut short says all of itself in a tip.
 priv fn name_panel(mut v: ui.View<Act>, a: Art, panel: Panel) {
-    let .Code { title } = a.doc.blocks[panel.block].kind else { return }
+    let .Code { title, .. } = a.doc.blocks[panel.block].kind else { return }
     if title.is_empty() { return }
     let at = a.title_at(panel)
     kit.place_at(mut v, "title${panel.block}", at.x, at.y) { mut v =>
@@ -300,7 +307,7 @@ priv fn State.answer(s: State, e: ui.InputEvent, on: Option<Touch>, keys: Option
         .Blur => .Send(.Focus(false))
         .Key { key, .. } => {
             if key is .Char { ch } && e.mods.cmd {
-                if ch == 'c' && !s.selected().is_empty() { return .Send(.Copy) }
+                if ch == 'c' && !s.selected().is_empty() { return .Send(.Copy(.Words)) }
                 if ch == 'a' { return .Send(.SelectAll) }
             }
             match keys { .Some(new) => .Send(.Extend(new)), .None => .Pass }

@@ -49,7 +49,7 @@ priv fn draw_panel(mut v: ui.View<Act>, a: Art, panel: Panel) {
 priv fn draw_panel_bar(mut v: ui.View<Act>, a: Art, panel: Panel) {
     let top = a.y + panel.y
     let ink = a.p.tone(0.85)
-    if a.doc.blocks[panel.block].kind is .Code { title } && !title.is_empty() {
+    if a.doc.blocks[panel.block].kind is .Code { title, .. } && !title.is_empty() {
         let at = a.title_at(panel)
         let font = ui.Font.sized(kit.BODY, ui.FACE_MEDIUM)
         let short = kit.cut_to(mut v, title, font, at.w - 4.0, .Middle)

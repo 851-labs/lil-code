@@ -290,8 +290,8 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.flash(.Answer(id), mut cmds)
         }
         .CopyLink { row, to } => if s.link(row, to) is .Some(.Open(page)) { cmds.copy_text(move page) }
-        .CopySelection => {
-            let chosen = s.selected_text()
+        .CopySelection(kind) => {
+            let chosen = s.taken(kind)
             if !chosen.is_empty() { cmds.copy_text(move chosen) }
         }
         .SelectAll => s.select_all()
@@ -347,9 +347,13 @@ priv fn State.text_menu(s: State, over: Option<(u64, u32)>) -> ui.Menu<Msg> {
         kit.menu_symbol(mut m, .Link)
         m.line()
     }
-    m.item("Copy", .CopySelection)
+    let some = s.selection is .Some(chosen) && !chosen.is_empty()
+    m.item("Copy", .CopySelection(.Words))
     kit.menu_symbol(mut m, .DocOnDoc)
-    m.enabled(match s.selection { .Some(chosen) => !chosen.is_empty(), .None => false })
+    m.enabled(some)
+    m.item("Copy as Markdown", .CopySelection(.Markdown))
+    kit.menu_symbol(mut m, .DocOnDoc)
+    m.enabled(some)
     m.item("Select All", .SelectAll)
     kit.menu_symbol(mut m, .SelectionPinInOut)
     m

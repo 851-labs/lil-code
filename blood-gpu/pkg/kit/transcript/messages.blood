@@ -74,7 +74,7 @@ pub enum Msg {
     /// An answer as Markdown, and without its markup.
     CopyAnswer(RowId)
     CopyPlain(RowId)
-    CopySelection
+    CopySelection(kit.markdown.CopyKind)
     SelectAll
     /// The button has said for long enough that it copied.
     Copied(Copied)

@@ -119,7 +119,7 @@ priv fn lay_said<Msg>(
     let (lead, trim): (f32, f32) = if line.leads { (1.0, 3.0) } else { (0.0, 0.0) }
     let first = shown.laid.bodies.len()
     let place = kit.markdown.Column { x, w: c.w - x, ..c }
-    let set = s.setting(s.rows[shown.row], v.now_ns)
+    let set = kit.markdown.Setting { tables: .Squeeze, ..s.setting(s.rows[shown.row], v.now_ns) }
     let end = kit.markdown.lay_blocks(mut v, set, mut shown.laid, place, line.first, line.last, top + y + lead)
     let h = std.f32.ceil(end - top - y - trim - 0.01)
     shown.spots.push(Spot { line: i, y, h, first, last: shown.laid.bodies.len() })

@@ -7,7 +7,8 @@ struct Piece { start: u32, end: u32, spans: Vec<ui.RichSpan> = [], hash: u64 = 0
 
 @derive(Eq) enum BlockKind {
     Prose { size: f32 }
-    Code { title: str }
+    /// `language` is what its fence says, or a file's.
+    Code { title: str, language: str = "" }
     /// What a tool printed.
     Detail
     /// One line of a patch or a file. What wraps goes on further in.
@@ -15,7 +16,7 @@ struct Piece { start: u32, end: u32, spans: Vec<ui.RichSpan> = [], hash: u64 = 0
     Table { columns: Vec<text.CellAlignment> }
     Rule
 }
-struct Block {
+@derive(Eq) struct Block {
     kind: BlockKind
     /// Its pieces, `first..last` of the document's. A table has one per cell, row by row.
     first: u64
@@ -23,6 +24,8 @@ struct Block {
     before: f32 = 0.0
     indent: f32 = 0.0
     quote: u64 = 0
+    /// How many lists it is in.
+    depth: u64 = 0
     /// The level of a heading, or 0.
     heading: u64 = 0
     marker: str = ""
@@ -162,7 +165,8 @@ priv fn Reader.block(mut r: Reader, parsed: text.MarkdownDocument, i: u64, befor
     let source = parsed.blocks[i]
     let quote = std.num.min(4, source.quote_depth)
     let edge = quote.to_f32() * 14.0
-    let block = Block { kind: .Rule, first: r.doc.pieces.len(), last: r.doc.pieces.len(), before, indent: edge, quote }
+    let block = Block { kind: .Rule, first: r.doc.pieces.len(), last: r.doc.pieces.len(), before, indent: edge, quote
+        depth: source.list_depth }
     let base = Base { ink: if source.quote_depth > 0 { .Secondary } else { .Label } }
     match source.kind {
         .Heading { level } => {
@@ -173,7 +177,7 @@ priv fn Reader.block(mut r: Reader, parsed: text.MarkdownDocument, i: u64, befor
         }
         .Paragraph => { block.kind = .Prose(kit.BODY) }
         .Code { language, info } => {
-            block.kind = .Code(code_title(language))
+            block.kind = .Code { title: code_title(language), language: language.clone() }
             r.code(source.range, code_language(language))
             block.last = r.doc.pieces.len()
             r.doc.blocks.push(move block)

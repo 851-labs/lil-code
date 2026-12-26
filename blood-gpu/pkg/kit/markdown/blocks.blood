@@ -42,7 +42,8 @@ fn written(t: ui.RichText, start: u32, limit: u32) -> u64 {
     n
 }
 
-/// What the owner of a text says about how it is laid out. `wrapped` and `slid` go by the keys of its panels.
+/// What the owner of a text says about how it is laid out. `wrapped` and `slid` go by the keys of its panels and
+/// tables.
 struct Setting {
     /// Tells the text from every other one in the window.
     id: u64
@@ -52,7 +53,10 @@ struct Setting {
     small: bool = false
     /// Panels glide to a new height.
     springs: bool = false
+    tables: TableRoom = .Slide
 }
+/// What a table does that is wider than its room: it moves sideways, or its columns get too narrow.
+@derive(Copy) enum TableRoom { Slide, Squeeze }
 
 /// Lays out blocks `from..to` below `y`, and answers where they end.
 fn lay_blocks<Msg>(
@@ -91,7 +95,7 @@ fn lay_blocks<Msg>(
                 laid.bodies.push(move body)
             }
             .Code { .. } => { at = lay_code(mut v, set, mut laid, c, i, key, at) }
-            .Table { columns } => { at = lay_table(mut v, mut laid, c, i, key, columns.view_of(), at) }
+            .Table { columns } => { at = lay_table(mut v, set, mut laid, c, i, key, columns.view_of(), at) }
             .Rule => {
                 let line = line_height(kit.BODY)
                 laid.marks.push(Mark {

@@ -1,7 +1,7 @@
 /// Draws a document that was laid out: first what is only paint, then the parts that are elements of their own.
 namespace kit.markdown
 
-/// Paints the text, and what lies under and beside it. Code comes with `parts`.
+/// Paints the text, and what lies under and beside it. Code and wide tables come with `parts`.
 fn Art.paint<Msg>(a: Art, mut v: ui.View<Msg>) {
     for m in a.laid.marks {
         // Mixed only for a text that has one: that takes longer than drawing a line of it.
@@ -21,19 +21,39 @@ fn Art.paint<Msg>(a: Art, mut v: ui.View<Msg>) {
 
 /// Whether it has anything for `parts` to draw.
 fn Art.has_parts(a: Art) -> bool {
-    if !a.laid.panels.is_empty() || !a.doc.links.is_empty() { return true }
+    if !a.laid.panels.is_empty() || !a.laid.wides.is_empty() || !a.doc.links.is_empty() { return true }
     for b in a.doc.blocks { if b.heading > 0 { return true } }
     false
 }
-/// Draws code with its buttons, and makes the headings and links elements.
+/// Draws code with its buttons and tables that move sideways, and makes the headings and links elements.
 fn Art.parts(a: Art, mut v: ui.View<Act>) {
     for panel in a.laid.panels { if panel.h > 0.0 && a.sees(a.y + panel.y, panel.h) { draw_panel(mut v, a, panel) } }
+    for t in a.laid.wides { if a.sees(a.y + t.y, t.h) { draw_wide(mut v, a, t) } }
     for i in 0..a.laid.bodies.len() {
         let b: view Body = a.laid.bodies[i]
         if b.clip { continue }
         name_heading(mut v, a, i)
         draw_links(mut v, a, i, a.x + b.x, a.y + b.y)
     }
+}
+
+/// Draws the cells of a table that is wider than its room.
+priv fn draw_wide(mut v: ui.View<Act>, a: Art, t: Wide) {
+    let y = a.y + t.y
+    let at = kit.open_at(mut v, "table${t.block}", a.x, y)
+    let clip = v.style(ui.Style { clip_children: true })
+    let cells = v.open_stack("cells", ui.Box { w: .Fixed(a.w), h: .Fixed(t.h), style: clip })
+    let inside = Art { low: a.low - y, high: a.high - y, ..a }
+    for i in t.from..t.to {
+        let b: view Body = a.laid.bodies[i]
+        let top = b.y - t.y
+        paint_body(mut v, inside, b, b.x, top)
+        // What is out of sight can't be pressed.
+        if b.x + b.w > 0.0 && b.x < a.w { draw_links(mut v, inside, i, b.x, top) }
+    }
+    SideThumb { of: t.key, view: a.w, most: t.most, at: t.at }.draw(mut v, a.side, a.p, t.h)
+    v.end(move cells)
+    v.end(move at)
 }
 
 /// Makes a heading an element of its own, so that VoiceOver can go from one to the next.

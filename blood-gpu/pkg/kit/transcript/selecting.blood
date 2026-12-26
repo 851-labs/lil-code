@@ -21,7 +21,9 @@ fn State.select_all(mut s: State) {
 }
 
 /// The selection as plain text. A blank line separates messages.
-pub fn State.selected_text(s: State) -> str {
+pub fn State.selected_text(s: State) -> str { s.taken(.Words) }
+/// The same as words or as Markdown. Only an answer has any.
+fn State.taken(s: State, kind: kit.markdown.CopyKind) -> str {
     let .Some(chosen) = s.selection else { return "" }
     let (a, b) = chosen.ends()
     let out = ""
@@ -31,9 +33,9 @@ pub fn State.selected_text(s: State) -> str {
         let from = if i == a.row { a.at.to_u64() } else { 0 }
         let to = if i == b.row { b.at.to_u64() } else { std.u64.MAX }
         let part = if row.doc is .Some(doc) {
-            row.copied(doc, from, to)
+            row.copied(doc, from, to, kind)
         } else {
-            row.copied(row.read(s.assets), from, to)
+            row.copied(row.read(s.assets), from, to, kind)
         }
         if part.is_empty() { continue }
         if !out.is_empty() { out.push("\n\n") }
@@ -42,11 +44,9 @@ pub fn State.selected_text(s: State) -> str {
     move out
 }
 /// Bytes `from..to` of the row, without work that is folded away.
-fn Row.copied(row: Row, doc: kit.markdown.Doc, from: u64, to: u64) -> str {
-    if !(row.shape is .Work) {
-        let end = std.num.min(to, doc.text.len())
-        return if from >= end { "" } else { doc.text[from..end].clone() }
-    }
+fn Row.copied(row: Row, doc: kit.markdown.Doc, from: u64, to: u64, kind: kit.markdown.CopyKind) -> str {
+    if row.shape is .Reply { return doc.copied(from, to, kind) }
+    if !(row.shape is .Work) { return doc.copied(from, to, .Words) }
     let out = ""
     let i: u64 = 0
     while i < row.lines.len() {

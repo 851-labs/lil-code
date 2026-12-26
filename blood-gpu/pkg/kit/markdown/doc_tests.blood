@@ -65,7 +65,7 @@ test "new words appear in order and soon" {
 test "a code block may name its language in any script" {
     for (name, title) in [("été", "Été"), ("日本", "日本"), ("🦀", "🦀"), ("rust", "Rust"), ("", "Plain text")] {
         let d = Doc.markdown("```$name\nx\n```")
-        assert d.blocks[0].kind is .Code { title: shown } && shown == title
+        assert d.blocks[0].kind is .Code { title: shown, .. } && shown == title
     }
 }
 

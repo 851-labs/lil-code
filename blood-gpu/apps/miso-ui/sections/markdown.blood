@@ -35,6 +35,11 @@ A **slow** walk by the river, *mostly* flat. We left the ~~east~~ west gate with
 | Wildflower meadow | 08:20 | 3.2 |
 | Mill | 09:00 | 4.5 |
 
+| Stop | Opens | Closes | Water | Shade | Benches | Coffee | Bus | Parking | Lift | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Bridge | 07:00 | 21:00 | Yes | Some | 4 | No | 12, 14 | Free | No | Loud at noon |
+| Mill | 09:00 | 18:00 | Yes | Plenty | 11 | Yes | 14 | Paid | Yes | Closed on Mondays |
+
 ```swift
 let miles = [1.4, 3.2, 4.5]
 print(miles.reduce(0, +)) // all of it, in one long line that goes on past the edge of the panel

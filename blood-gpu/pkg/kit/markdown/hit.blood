@@ -4,8 +4,8 @@ namespace kit.markdown
 /// What the pointer is on: words, a link by its number, or neither.
 @derive(Copy, Eq, Show) pub enum Over { Nothing, Text, Link(u32) }
 
-/// What is at a point: the nearest byte, what the point is right on, and the code that would move sideways there,
-/// with how far it can.
+/// What is at a point: the nearest byte, what the point is right on, and the code or table that would move sideways
+/// there, with how far it can.
 @derive(Copy) struct Touch { at: u32, over: Over, slides: Option<(u64, f32)> }
 
 /// The body and the line under or nearest to a point, after how far away they are.
@@ -44,5 +44,6 @@ fn Laid.touch<Msg>(laid: Laid, mut v: ui.View<Msg>, doc: Doc, i: u64, l: u64, x:
     }
     let slides: Option<(u64, f32)> = .None
     for p in laid.panels { if y >= p.y && y < p.y + p.h && p.most > 0.0 { slides = .Some((p.key, p.most)) } }
+    for t in laid.wides { if y >= t.y && y < t.y + t.h { slides = .Some((t.key, t.most)) } }
     Touch { at: piece.start + at, over, slides }
 }
