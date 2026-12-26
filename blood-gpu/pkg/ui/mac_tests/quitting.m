@@ -15,12 +15,15 @@ static int app(const char *file) {
     bool refused = false;
     puts("ready");
     fflush(stdout);
-    for (int turn = 0; turn < 1000; turn++) {
+    // By the clock: a busy Mac sends so many other events that a count of turns can be over in no time.
+    NSDate *late = [NSDate dateWithTimeIntervalSinceNow:60.0];
+    while (late.timeIntervalSinceNow > 0.0) {
         uint64_t n = blood_ui_poll(g_host, 20u, some, 64u);
         for (uint64_t i = 0u; i < n; i++) {
             if (some[i].kind != GOT_QUIT || some[i].mods != UI_QUIT_APP) continue;
             // Its loop goes on while the event waits.
-            for (int more = 0; more < 5; more++) (void)blood_ui_poll(g_host, 20u, some, 64u);
+            HostEvent rest[64];
+            for (int more = 0; more < 5; more++) (void)blood_ui_poll(g_host, 20u, rest, 64u);
             if (!refused) {
                 refused = blood_ui_refuse_quit() == 1u && blood_ui_refuse_quit() == 0u;
                 break;  // The other window heard of the same quit.
