@@ -1,0 +1,98 @@
+/// A terminal and a log under random output, while someone selects, scrolls, searches and resizes.
+namespace kit.terminal
+
+priv const OUTPUT: [str; 30] = [
+    "abc ", "日本", "e\u{301}", "👩🏾‍💻", "https://a.b/c ", "\r\n", "\n", "\n\n\n\n", "\r", "\t", "\u{8}", "\u{1b}[H", "\u{1b}[5;9H"
+    "\u{1b}[J", "\u{1b}[1J", "\u{1b}[2J", "\u{1b}[3J", "\u{1b}[K", "\u{1b}[L", "\u{1b}[M", "\u{1b}[2;4r", "\u{1b}[r"
+    "\u{1b}[?1049h", "\u{1b}[?1049l", "\u{1b}c", "\u{1b}[41m", "\u{1b}[?1000h", "\u{1b}[?1000l"
+    "\u{1b}]8;;https://x.y\u{7}", "\u{1b}]8;;\u{7}"
+]
+priv fn output(mut t: std.Tape) -> str {
+    let out = ""
+    for _ in 0..t.pick(14) {
+        out.push(OUTPUT[t.pick(OUTPUT.len())])
+        if t.pick(6) == 0 { for i in 0..t.pick(30) { out.push("row $i\r\n") } }
+    }
+    out
+}
+priv const KEYS: [ui.KeyIn; 8] = [.Up, .Down, .PageUp, .PageDown, .Home, .End, .Enter, .Escape]
+
+/// What a person does with the mouse and the keys. `held` says whether the button is down.
+priv fn act<S: ui.App<M>, M: std.Clone>(mut t: std.Tape, mut d: kit.testing.Desk<S, M>, w: f32, h: f32, mut held: bool) {
+    let (x, y) = (t.pick(w.to_u64()).to_f32(), t.pick(h.to_u64() + 80).to_f32() - 40.0)
+    match t.pick(7) {
+        0 => if !held {
+            d.send(.Down { x, y: std.num.clamp(y, 1.0, h - 1.0) })
+            held = true
+        }
+        1 | 2 => d.send(.Move { x, y })
+        3 => if held {
+            d.send(.Up { x, y })
+            held = false
+        }
+        4 => d.send(.Wheel { x, y: h / 2.0, dy: y - h / 2.0, precise: t.bool() })
+        5 => d.key(KEYS[t.pick(KEYS.len())], ui.Mods { shift: t.bool() })
+        _ => d.wait(t.pick(200))
+    }
+}
+
+test "a terminal keeps its place and its selection, whatever the program writes meanwhile" {
+    verify.property(seed: 91, trials: 150) { mut t =>
+        let d = kit.testing.Desk.open(TERM_W, TERM_H, Room { term: State.new(t.pick(12)), size: (0, 0) })
+        let held = false
+        for _ in 0..t.pick(24) {
+            match t.pick(5) {
+                0 | 1 => {
+                    let bytes = output(mut t)
+                    t.show("writes", bytes)
+                    d.page.sent.push(d.page.term.feed(std.bytes.of_str(bytes).view_of(), d.scene.now_ns))
+                }
+                2 => {
+                    let words = ["a", "row 1", "日", ""][t.pick(4)]
+                    d.page.term.search(words)
+                    let _ = d.page.term.find(t.bool(), d.scene.now_ns)
+                }
+                3 => {
+                    d.page.w = 60.0 + t.pick(440).to_f32()
+                    d.page.h = 20.0 + t.pick(190).to_f32()
+                }
+                _ => {}
+            }
+            if t.bool() { d.redraw() }
+            act(mut t, mut d, TERM_W, TERM_H, mut held)
+            let s: view State = d.page.term
+            let _ = s.selected_text()
+            let at = s.held.at(d.scene.now_ns)
+            if s.follow && !held && s.held.target() < s.held.most() - 1.0 { return false }
+            if at.is_nan() || s.held.target() > s.held.most() + 0.01 { return false }
+        }
+        true
+    }
+}
+
+test "a log keeps its place and its selection while more arrives and it wraps elsewhere" {
+    verify.property(seed: 92, trials: 150) { mut t =>
+        let d = kit.testing.Desk.open(W, H, Page {})
+        let held = false
+        for _ in 0..t.pick(24) {
+            if t.bool() {
+                let bytes = output(mut t)
+                t.show("writes", bytes)
+                d.page.view.feed(std.bytes.of_str(bytes).view_of(), d.scene.now_ns)
+            }
+            if t.pick(4) == 0 { d.say(.Sized { width: 1 + t.pick(60), h: 10.0 + t.pick(190).to_f32() }) }
+            if t.bool() { d.redraw() }
+            act(mut t, mut d, W, H, mut held)
+            let s: view LogState = d.page.view
+            let _ = s.selected_text()
+            if s.held.target() > s.held.most() + 0.01 || s.held.target() < -0.01 { return false }
+            let rows: u64 = 0
+            for line in s.log().first()..s.log().end() {
+                if s.fold.row_of(line) != rows || s.fold.line_at(rows) != (line, 0) { return false }
+                rows += std.num.max(1, (s.log().cols(line) + s.width - 1) / s.width)
+            }
+            if rows != s.rows() { return false }
+        }
+        true
+    }
+}

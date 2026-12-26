@@ -4,11 +4,11 @@ namespace kit.terminal
 priv const TERM_W: f32 = 500.0
 priv const TERM_H: f32 = 211.0
 
-priv struct Room { term: State, size: (u64, u64), sent: str = "", opened: str = "" }
+priv struct Room { term: State, size: (u64, u64), sent: str = "", opened: str = "", w: f32 = TERM_W, h: f32 = TERM_H }
 impl ui.App<Msg> for Room {
     fn draw(a: Room, mut v: ui.View<Msg>) {
         v.stack("root", ui.Box { w: .Fixed(TERM_W), h: .Fixed(TERM_H) }) { mut v =>
-            a.term.draw(kit.palette(true), mut v, "Shell", TERM_W, TERM_H)
+            a.term.draw(kit.palette(true), mut v, "Shell", a.w, a.h)
         }
     }
     fn on(mut a: Room, m: Msg, mut c: ui.Cmds<Msg>) {
