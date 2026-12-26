@@ -67,6 +67,9 @@ pub fn LineLexer.start(language: str) -> LineLexer {
 pub fn LineLexer.is_plain(l: LineLexer) -> bool { l.language == .Plain }
 pub fn LineLexer.language(l: LineLexer) -> Language { l.language }
 
+/// Whether the next line is code inside Markdown.
+fn LineLexer.is_in_fence(l: LineLexer) -> bool { l.fence.mark != 0 }
+
 /// Starts over in `language`, as at the top of a file.
 priv fn LineLexer.enter(mut l: LineLexer, language: Language) {
     l.here = language
