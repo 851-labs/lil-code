@@ -5,6 +5,8 @@
 ///     provide { chat.desk.sidebar.Sidebar(links.sidebar), chat.desk.sending.Sending(links.sending), .. } { .. }
 ///
 /// When the app wakes, `take` gives the news. After every call of a service, `run` does what it asked for.
+///
+/// Each has a lock of its own, which is held for one call. Nobody takes a second one meanwhile, so they need no order.
 namespace chat.desk
 
 pub linear struct Links {
