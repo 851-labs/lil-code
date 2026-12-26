@@ -931,19 +931,6 @@ fn ring_visible(d: Decl, s: Shown, focus: ui.Id) -> bool {
     !button_covered(d, s, i, at)
 }
 
-/// Returns `Some(node)` when `focus` is a live, enabled, unclipped, non-occluded focusable node
-/// currently hidden only by zero alpha (for example on the first frame of `fade_enter`).
-@budget(max_heap_allocs: 0)
-fn focus_zero_alpha_node(d: Decl, s: Shown, focus: ui.Id) -> Option<u64> {
-    let .Some(node) = d.find(focus) else { return .None }
-    let i = node.to_u64()
-    if !is_clickable(d, i, d.kind[i]) || s.alpha[i] != 0.0 { return .None }
-    if has_any_disabled(d) && is_disabled_node(d, i) { return .None }
-    let at = clip_to(s.clip[i], s.presented[i])
-    if !(at.w > 0.0 && at.h > 0.0) || button_covered(d, s, i, at) { return .None }
-    .Some(i)
-}
-
 /// True when `eph.focus` should display visible focus chrome (outset ring and focused
 /// fill): always for keyboard/programmatic focus, and for pointer focus only on enabled
 /// editable fields.

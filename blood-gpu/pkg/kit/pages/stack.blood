@@ -104,8 +104,7 @@ pub fn draw<Page, Msg: std.Clone>(
 }
 
 /// How far page `i` is from its place, as a part of the width, when the way is at `at` and leads to `top`. Nothing
-/// for one that can't be seen. A page comes from the end over the one before it, which stands still: what gets the
-/// keyboard back has to be in sight in the first frame.
+/// for one that can't be seen. A page comes from the end over the one before it, which stands still.
 fn offset(i: u64, at: f32, top: u64) -> Option<f32> {
     let by = i.to_f32() - at
     if i > top { return if by < 1.0 - STILL { .Some(std.num.max(by, 0.0)) } else { .None } }

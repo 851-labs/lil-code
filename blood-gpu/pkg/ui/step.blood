@@ -191,10 +191,11 @@ pub struct Scene<Msg> {
     surfaces_dirty: bool = false
     /// Set when wheel or pan changed a scroll offset so the next paint re-picks hover against post-scroll hits.
     scroll_moved: bool = false
-    /// At most one deferred `Effect.Focus` request waiting for a newly mounted route in this update.
+    /// The control that the app gives the keyboard to once it can be seen. `focus_wait` says for how long.
     pending_focus: Option<ui.authority.Target> = .None
     /// What a field selects when that request comes true.
     focus_entry: ui.engine.FieldEntry = .Asked
+    focus_wait: ui.engine.FocusWait = ui.engine.FocusWait {}
     /// Fingerprint of `members` after the latest live `Membership.sync`.
     live_routes_hash: u64 = 0
     /// Tracked reserved capacities for lazily-allocated `Decl` and rotating `Shown` sidecars.
@@ -361,12 +362,13 @@ pub fn Scene.wants_frame_now<Msg>(w: ui.Scene<Msg>) -> bool {
         || (!w.quit && w.eph.input_grip is .None && w.eph.drag is .None && w.input_pending_leave is .Some(_))
 }
 
-/// Earliest `due_ns` among queued `Cmds.after` timers, scrollers about to fade and the next step of a
-/// spinner, or `.None`.
+/// Earliest `due_ns` among queued `Cmds.after` timers, scrollers about to fade, the next step of a
+/// spinner and the end of a wait for the keyboard, or `.None`.
 @budget(max_heap_allocs: 0)
 pub fn Scene.next_deadline_ns<Msg>(w: ui.Scene<Msg>) -> Option<u64> {
     let best = w.eph.bar_deadline(w.shown_ns) ?? std.u64.MAX
     if w.slab.shown.drifting is .Fades { best = std.num.min<u64>(best, w.shown_ns + ui.engine.FADE_STEP_NS) }
+    if ui.engine.focus_wait_ends(w) is .Some(end) { best = std.num.min<u64>(best, end) }
     for later in w.later { if later.due_ns < best { best = later.due_ns } }
     if best == std.u64.MAX { .None } else { .Some(best) }
 }
@@ -463,7 +465,7 @@ pub fn Scene.pressed<Msg>(w: ui.Scene<Msg>) -> ui.Id {
 pub fn Scene.needs_routes_step<Msg>(w: ui.Scene<Msg>) -> bool {
     let dirty = !(w.pending is ui.engine.FrameKind.Idle) || w.staged
     if w.pending_focus is .Some(pf) && target_live_admitted(w.authority, pf) {
-        if dirty || w.now_ns > w.shown_ns { return true }
+        if dirty || focus_wants_frame(w) { return true }
     }
     dirty && w.live_routes_hash != w.routing.routes_hash
 }
@@ -473,10 +475,17 @@ fn target_live_admitted(a: ui.authority.ControlRegistry, t: ui.authority.Target)
     if a.right(t.owner.key) is .Some(r) { r.enabled && r.target == t } else { false }
 }
 
+/// Whether another frame could show what waits for the keyboard. In a window where nothing moves, one was enough.
+@budget(max_heap_allocs: 0)
+priv fn focus_wants_frame<Msg>(w: Scene<Msg>) -> bool {
+    w.pending_focus is .Some(_) && w.now_ns > w.shown_ns && (!w.focus_wait.tried || moving(w))
+}
+
 @budget(max_heap_allocs: 0)
 fn clear_pending_focus<Msg>(mut w: Scene<Msg>) {
     w.hover_only_paint = false
     w.pending_focus = .None
+    w.focus_wait = ui.engine.FocusWait {}
     w.routing.clear_provisional_focus()
 }
 
@@ -497,7 +506,9 @@ priv fn validate_pending_focus<Msg>(mut w: Scene<Msg>) {
     w.hover_only_paint = false
     if w.pending_focus is .Some(pf) && !target_live_admitted(w.authority, pf) {
         w.pending_focus = .None
+        w.focus_wait = ui.engine.FocusWait {}
     }
+    ui.engine.find_waited_focus(mut w)
 }
 
 @budget(max_heap_allocs: 0)
@@ -522,26 +533,6 @@ priv fn members_fingerprint(m: ui.engine.Membership, fields: [ui.engine.FieldBin
 }
 
 @budget(max_heap_allocs: 0)
-priv fn alpha_entering(m: ui.engine.Tracks, id: ui.Id, now_ns: u64) -> bool {
-    if m.pref is .Instant { return false }
-    for it in m.items {
-        if it.id == id && it.prop is .Alpha && it.s.busy(now_ns) && it.s.seg.target > 0.0 {
-            return true
-        }
-    }
-    false
-}
-
-@budget(max_heap_allocs: 0)
-priv fn focus_entering(d: ui.engine.Decl, m: ui.engine.Tracks, i: u64, now_ns: u64) -> bool {
-    loop (cur: u64 = i) {
-        if alpha_entering(m, d.id[cur], now_ns) { break true }
-        let p = d.parent[cur]
-        if p == ui.NO_NODE { break false } else { continue(p.to_u64()) }
-    }
-}
-
-@budget(max_heap_allocs: 0)
 fn activate_confirmed_focus<Msg>(mut w: Scene<Msg>, target: ui.authority.Target) -> bool {
     w.hover_only_paint = false
     if !target_live_admitted(w.authority, target) { return false }
@@ -563,6 +554,8 @@ priv fn resolve_pending_focus<Msg>(mut w: Scene<Msg>) -> Option<ui.authority.Tar
     }
     w.pending_focus = .None
     let .Some(target) = candidate else { return .None }
+    let until = w.focus_wait.until
+    w.focus_wait = ui.engine.FocusWait {}
     if !target_live_admitted(w.authority, target) { return .None }
     let id = ui.Id { bits: target.owner.key }
     if ui.engine.ring_visible(w.slab.v.decl, w.slab.shown, id) {
@@ -576,9 +569,10 @@ priv fn resolve_pending_focus<Msg>(mut w: Scene<Msg>) -> Option<ui.authority.Tar
         }
         return .Some(target)
     }
-    if ui.engine.focus_zero_alpha_node(w.slab.v.decl, w.slab.shown, id) is .Some(node)
-        && focus_entering(w.slab.v.decl, w.motion, node, w.now_ns) {
+    // It may still slide or fade in.
+    if w.eph.focus.is_none() {
         w.pending_focus = .Some(target)
+        w.focus_wait = ui.engine.FocusWait { until, tried: true }
     }
     .None
 }
@@ -1066,7 +1060,7 @@ fn step_begin<Msg, S: ui.engine.Backend>(mut w: ui.Scene<Msg>, mut shell: S) -> 
     w.hover_only_paint = false
     let kind = w.pending
     w.pending = ui.engine.FrameKind.Idle
-    if w.pending_focus is .Some(pf) && target_live_admitted(w.authority, pf) && w.now_ns > w.shown_ns {
+    if w.pending_focus is .Some(pf) && target_live_admitted(w.authority, pf) && focus_wants_frame(w) {
         kind = kind.join(ui.engine.FrameKind.Paint)
         hover_only = false
     }
@@ -2844,6 +2838,8 @@ fn InputDriver.start_input<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, s
     w.input_stashed = .None
     w.input_pending_msg.clear()
     w.input_pending_grip = .None
+    // Also when a handler takes the press.
+    if ev is ui.Input.Down { .. } && meta.button is .Left && focus_waiting(w) { ui.clear_pending_focus(mut w) }
     if ev is ui.Input.Key { .. } { w.key_handled = false }
     // A press through accessibility names its control, which need not have the focus.
     w.menus.trigger = match ev { ui.Input.Activate { id } => if w.control(id) is .Some(_) { .Some(id) } else { .None }, _ => .None }
@@ -4518,6 +4514,7 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
         ui.Input.Tick { now_ns } => {
             w.now_ns = now_ns
             let _ = w.clock.advance(now_ns)
+            ui.engine.tick_focus_wait(mut w)
             ui.engine.scroll_tick(mut w)
             if w.eph.end_tap(now_ns) { w.pending = w.pending.join(.Paint) }
             let n = w.later.len()
