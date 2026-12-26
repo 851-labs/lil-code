@@ -67,11 +67,6 @@ pub fn State.plain(value: str) -> State { State { doc: Doc.plain(value) } }
 pub fn State.code(source: str, language: str) -> State {
     State { doc: Doc.block(source, code_spans(source, language)) }
 }
-/// A line of quiet small code, such as a name to copy.
-pub fn State.name(value: str) -> State {
-    let font = kit.Text.MonoSmall.font()
-    State { doc: Doc.block(value, [ui.RichSpan { end: value.len().to_u32(), font, mark: Ink.Secondary.code() }]) }
-}
 /// Lines of code with nothing around them.
 priv fn Doc.block(source: str, move spans: Vec<ui.RichSpan>) -> Doc {
     let d = Doc { text: source.clone() }
@@ -87,9 +82,6 @@ priv fn State.taken(s: State, kind: CopyKind) -> str {
     let (a, b) = chosen.bytes(0) ?? return ""
     s.doc.copied(a.to_u64(), b.to_u64(), kind)
 }
-/// Lets go of the selection, as a label does when another control gets the keyboard.
-pub fn State.deselect(mut s: State) { s.selection = .None }
-
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
     match move msg {
         .Press { at, clicks, extend, x, y } => {

@@ -102,7 +102,7 @@ A package uses only those below it, and a folder in a package only those after i
 
 | Package | What it is | Uses |
 |---|---|---|
-| `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `brand`, `model`, `model.conversation`, `core`, `model.decisions`, `model.drafts`, `model.sidebar`, `model.accounts`, `model.server`, `client.chrome`, `client.changes`, `client.transcript`, `client.accounts`, `client.server`, `model.settings`, `model.files`, `client.settings`, `client.sidebar`, `client.composer`, `client.samples`, `client.workspace`, `client.shortcuts`, `text`, `ui` |
+| `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `model`, `model.conversation`, `core`, `model.decisions`, `model.drafts`, `model.sidebar`, `model.accounts`, `model.server`, `client.chrome`, `client.changes`, `client.transcript`, `client.accounts`, `client.server`, `model.settings`, `model.files`, `client.settings`, `client.sidebar`, `client.composer`, `client.samples`, `client.workspace`, `client.shortcuts`, `text`, `ui` |
 | `apps/code` | Miso Code, an editor for the files of one folder | `replay`, `kit`, `live.project`, `model.project`, `connection`, `text`, `core`, `ui`, `tree_icons`, `interface_icons` |
 | `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `tree_icons`, `file_icons`, `text`, `ui` |
 | `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `model.conversation`, `core`, `model.drafts`, `model.accounts`, `client.chrome`, `client.changes`, `client.transcript`, `model.settings`, `client.settings`, `client.sidebar`, `client.composer`, `client.samples`, `client.workspace`, `client.shortcuts`, `client.server`, `ui` |

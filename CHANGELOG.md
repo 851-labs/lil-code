@@ -13,7 +13,7 @@
 - Run the apps of the Metal prototype without a window with `./b drive`, and read, use and photograph them from the command line.
 - Drag tabs and press buttons in the title bar without moving the window, in the Metal prototype.
 - Add Miso UI, a window in the Metal prototype with every control of the UI kit on one page.
-- Keep only the pages of the app in Pixelbook, now that Miso UI has every control, in the Metal prototype.
+- Keep only the pages of the app in Pixelbook, in the order a person meets them, now that Miso UI has every control, in the Metal prototype.
 - Show lists that are always open, long values in a form and the finer points of Markdown in Miso UI, in the Metal prototype.
 - Open Settings in its own window from the examples of the Metal prototype’s gallery.
 - Draw glass and sidebars in Metal too, with calmer glass that text is easy to read on, in the Metal prototype.

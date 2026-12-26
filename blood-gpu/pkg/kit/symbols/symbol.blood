@@ -11,7 +11,7 @@ namespace kit
     BubbleLeft
     BubbleMiddleBottom, ButtonHorizontal, CharacterCursorIbeam, ChartXyaxisLine, Checkmark, CheckmarkCircleFill
     Calendar, CheckmarkShield, ChevronBackward, ChevronDown, ChevronForward, ChevronLeftForwardslashChevronRight
-    ChevronRight, ChevronUpChevronDown, CircleFill, CircleGrid2x2, CircleLefthalfFilled, CircleSquare
+    ChevronRight, ChevronUpChevronDown, CircleFill, CircleLefthalfFilled, CircleSquare
     Clock, Command, Cpu, Desktopcomputer, Display, Doc, DocOnDoc, DocText, Ellipsis, ExclamationmarkBubble
     ExclamationmarkCircle, ExclamationmarkTriangle, ExclamationmarkTriangleFill, Eye, EyeSlash
     FilemenuAndSelection, Folder, FolderBadgePlus, GaugeWithDotsNeedle50percent
@@ -19,15 +19,15 @@ namespace kit
     InfoCircleFill, Italic, Key, Keyboard, Laptopcomputer
     Link, ListBullet, ListBulletIndent, ListBulletRectangle
     ListTriangle, Lock, LockOpen, Macmini, Magnifyingglass
-    MenubarRectangle, Minus, MinusCircle, MinusCircleFill, MinusMagnifyingglass, NoteText, OneMagnifyingglass
+    MenubarRectangle, Minus, MinusCircle, MinusCircleFill, NoteText
     Paintpalette, Paperclip, Pencil, PersonBubble, PersonCropCircle, PersonCropCircleFill, PersonFill, Photo
     PhotoOnRectangle, Pin, PinFill, PinSlash, Play, PlayFill, PlayRectangle, Plus, PlusForwardslashMinus
     PlusMagnifyingglass, Plusminus, PlusSquareOnSquare, PointTopleftDownToPointBottomrightCurvepath
-    Puzzlepiece, QuestionmarkBubble, Rectangle3Group, RectangleGrid2x2, RectangleOnRectangle
+    Puzzlepiece, QuestionmarkBubble, Rectangle3Group, RectangleOnRectangle
     RectangleSlash, RectangleSplit2x1, RectangleSplit2x2, RectangleSplit3x1, RectangleStack, Safari, Scroll
     SelectionPinInOut, ServerRack, SidebarLeft, SidebarRight, SliderHorizontal3, Sparkles, SpeakerFill
     SpeakerWave2, SpeakerWave3Fill, Speedometer, SquareAndArrowUp, SquareAndPencil, SquareGrid2x2
-    SquareOnSquare, SquareOnSquareDashed, SquareStack3dUp, StarSquareOnSquare, Stop, StopCircle, StopFill
+    SquareOnSquareDashed, SquareStack3dUp, StarSquareOnSquare, Stop, StopCircle, StopFill
     Strikethrough, Switch2, Tag, Terminal, TextAlignleft, TextBubble, TextBubbleFill, Textformat
     Textformat123, Trash
     Tray, Underline, Waveform, Wrench, WrenchAndScrewdriver, Xmark, XmarkCircleFill
@@ -87,7 +87,6 @@ priv fn Symbol.info(s: Symbol) -> (view str, f32) from { s } {
         .ChevronRight => ("chevron.right", 10.0)
         .ChevronUpChevronDown => ("chevron.up.chevron.down", 12.0)
         .CircleFill => ("circle.fill", 15.0)
-        .CircleGrid2x2 => ("circle.grid.2x2", 16.0)
         .CircleLefthalfFilled => ("circle.lefthalf.filled", 15.0)
         .CircleSquare => ("circle.square", 15.0)
         .Clock => ("clock", 15.0)
@@ -131,9 +130,7 @@ priv fn Symbol.info(s: Symbol) -> (view str, f32) from { s } {
         .Minus => ("minus", 14.0)
         .MinusCircle => ("minus.circle", 15.0)
         .MinusCircleFill => ("minus.circle.fill", 15.0)
-        .MinusMagnifyingglass => ("minus.magnifyingglass", 16.0)
         .NoteText => ("note.text", 16.0)
-        .OneMagnifyingglass => ("1.magnifyingglass", 16.0)
         .Paintpalette => ("paintpalette", 18.0)
         .Paperclip => ("paperclip", 15.0)
         .Pencil => ("pencil", 14.0)
@@ -158,7 +155,6 @@ priv fn Symbol.info(s: Symbol) -> (view str, f32) from { s } {
         .Puzzlepiece => ("puzzlepiece", 22.0)
         .QuestionmarkBubble => ("questionmark.bubble", 17.0)
         .Rectangle3Group => ("rectangle.3.group", 21.0)
-        .RectangleGrid2x2 => ("rectangle.grid.2x2", 18.0)
         .RectangleOnRectangle => ("rectangle.on.rectangle", 19.0)
         .RectangleSlash => ("rectangle.slash", 19.0)
         .RectangleSplit2x1 => ("rectangle.split.2x1", 18.0)
@@ -180,7 +176,6 @@ priv fn Symbol.info(s: Symbol) -> (view str, f32) from { s } {
         .SquareAndArrowUp => ("square.and.arrow.up", 15.0)
         .SquareAndPencil => ("square.and.pencil", 17.0)
         .SquareGrid2x2 => ("square.grid.2x2", 15.0)
-        .SquareOnSquare => ("square.on.square", 17.0)
         .SquareOnSquareDashed => ("square.on.square.dashed", 17.0)
         .SquareStack3dUp => ("square.stack.3d.up", 16.0)
         .StarSquareOnSquare => ("star.square.on.square", 17.0)
@@ -241,7 +236,7 @@ priv fn Symbol.nudge(s: Symbol, pt: f32, weight: u8) -> (f32, f32) {
     match s {
         .SquareAndPencil => (0.5, if large { -1.5 } else { -1.0 })
         .Magnifyingglass => if large { (0.0, -1.0) } else { (0.5, -0.5) }
-        .MinusMagnifyingglass | .OneMagnifyingglass | .PlusMagnifyingglass | .Plus => (0.5, -0.5)
+        .PlusMagnifyingglass | .Plus => (0.5, -0.5)
         .PlayFill | .StopFill | .Strikethrough | .SidebarLeft | .SidebarRight | .ChevronBackward => (0.5, -0.5)
         .Ellipsis | .Bold | .Italic | .ChevronForward => (0.0, -0.5)
         .Underline => (0.5, 0.5)

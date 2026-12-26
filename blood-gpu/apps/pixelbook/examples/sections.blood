@@ -1,9 +1,9 @@
-/// Sections: the sidebar with sections of its own, with the archive open, and grouped by host.
+/// Sidebar Sections: the sidebar with sections of its own, with the archive open, and grouped by host.
 namespace pixelbook.examples.sections
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "sections", title: "Sections", symbol: .FolderBadgePlus
+        id: "sections", title: "Sidebar Sections", symbol: .FolderBadgePlus
         help: "Drag a thread to a section or use Move to Section in its menu. Pin, archive and restore from the same menu."
         variants: ["Custom", "Archived", "By host"]
     }

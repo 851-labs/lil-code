@@ -4,6 +4,12 @@ namespace miso_ui.symbols
 pub enum Msg { Nothing }
 pub struct State {}
 
+/// The sizes of a mark besides the one with its name: in a menu, a list and the setup of an account.
+priv const SIZES: [f32; 4] = [13.0, 20.0, 32.0, 48.0]
+priv const WEIGHTS: [u8; 9] = [
+    ui.SYMBOL_ULTRALIGHT, ui.SYMBOL_THIN, ui.SYMBOL_LIGHT, ui.SYMBOL_REGULAR, ui.SYMBOL_MEDIUM, ui.SYMBOL_SEMIBOLD
+    ui.SYMBOL_BOLD, ui.SYMBOL_HEAVY, ui.SYMBOL_BLACK
+]
 const NAMES: [str; 32] = [
     "square.and.pencil", "magnifyingglass", "sidebar.left", "sidebar.right", "folder", "doc.text", "terminal",
     "gearshape", "trash", "archivebox", "tray", "paperclip", "photo", "link", "globe", "network"
@@ -50,6 +56,36 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                     })
                 )
             } }
+        }
+    }
+    miso_ui.shelf(mut v, "Harness sizes", SIZES[0] + 8.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: room, h: 0.0, gap: 10.0 }
+        for points in SIZES {
+            f.line(points + 8.0)
+            for mark in brand.Mark.values() {
+                let slot = ui.Size { w: points * 1.6, h: points + 8.0 }
+                f.slot(mut v, slot.w) { mut v =>
+                    brand.draw(
+                        mut v, "mark", "${mark.title()}, ${points.to_u64()} points", mark,
+                        brand.Look { points, room: .Some(slot) }, p.label
+                    )
+                }
+            }
+        }
+    }
+    miso_ui.shelf(mut v, "Harness weights", 40.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: room, h: 40.0, gap: 8.0 }
+        let slot = ui.Size { w: 56.0, h: 40.0 }
+        for mark in [brand.Mark.Codex, .Acp] {
+            f.line(slot.h)
+            for weight in WEIGHTS {
+                f.slot(mut v, slot.w) { mut v =>
+                    brand.draw(
+                        mut v, "mark", mark.title(), mark,
+                        brand.Look { points: 32.0, weight, room: .Some(slot) }, p.label
+                    )
+                }
+            }
         }
     }
 }

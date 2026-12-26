@@ -12,6 +12,9 @@ fn places() -> Vec<Places> {
         Places {
             title: "Conversation"
             ids: """
+            welcome
+            composer
+            context
             transcript
               prompt
               reply
@@ -22,24 +25,30 @@ fn places() -> Vec<Places> {
               failure
               working
               playback
-              benchmarks
-            welcome
-            composer
-            context
             """
         }
-        Places { title: "Performance", ids: STRESS.clone() }
         Places {
-            title: "Navigation"
+            title: "Performance"
+            ids: """
+            benchmarks
+            transcript-stress
+            """
+        }
+        Places {
+            title: "Window"
             ids: """
             panels
             sidebar
               sections
             changes
+            """
+        }
+        Places {
+            title: "Settings"
+            ids: """
             settings
             accounts
               server-access
-              symbols
             """
         }
     ]

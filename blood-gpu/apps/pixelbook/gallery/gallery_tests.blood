@@ -72,14 +72,15 @@ test "the arrow keys walk the components and fold them" {
     d.press(.Left)
     assert d.s.nav.is_folded("transcript")
     d.press(.Down)
-    assert d.id() == "welcome"
+    assert d.id() == "benchmarks"
     d.press(.End)
-    assert d.id() == "symbols"
+    assert d.id() == "server-access"
     d.press(.Home)
-    assert d.id() == "transcript"
+    assert d.id() == "welcome"
+    d.say(.Open("transcript"))
     d.press(.Right)
     assert !d.s.nav.is_folded("transcript")
-    d.kind("co")
+    d.kind("cod")
     assert d.id() == "code"
 }
 test "search filters, Return opens the first result and Escape ends it" {
@@ -129,11 +130,11 @@ test "the palette opens the section that its search names, and a press beside it
     assert !d.s.palette.is_open() && d.scene.focused() == list_keys() && d.id() == "composer"
 }
 test "previous and next go round, and only through what a search left" {
-    let d = Desk.make("transcript")
+    let d = Desk.make("welcome")
     d.press(.Char { ch: '[' }, COMMAND)
-    assert d.id() == "symbols"
+    assert d.id() == "server-access"
     d.press(.Char { ch: ']' }, COMMAND)
-    assert d.id() == "transcript"
+    assert d.id() == "welcome"
 }
 test "the table of contents scrolls the page and follows it" {
     let d = Desk.make("composer")
@@ -251,14 +252,15 @@ test "the stress test starts over with the streams it has" {
     assert d.stress().source.revision == 0 && !d.stress().source.running
     assert d.s.page.sections[0].live.example().picker is .Some(k) && k.selected == 1
 }
-test "a page ends 51 points under its last example" {
-    let d = Desk.make("symbols")
-    let section = d.scene.rect_of(section_id(1, 0)) ?? ui.Rect.zero()
-    let frame = d.scene.rect_of(section_id(1, 0).child("own").child("frame")) ?? ui.Rect.zero()
+test "a page with one example ends 51 points under it" {
+    let d = Desk.make("benchmarks")
+    let last = section_id(1, 0)
+    let section = d.scene.rect_of(last) ?? ui.Rect.zero()
+    let frame = d.scene.rect_of(last.child("own").child("frame")) ?? ui.Rect.zero()
     assert section.y + section.h - frame.y - frame.h == 51.0
 }
 test "a pane slides when it is shown or hidden, and follows a hand or a page at once" {
-    let d = Desk.make("symbols")
+    let d = Desk.make("transcript-stress")
     let side = ui.key("window").child("pixelbook").child("side")
     let info = ui.key("window").child("pixelbook").child("info")
     d.say(.Open("composer"))

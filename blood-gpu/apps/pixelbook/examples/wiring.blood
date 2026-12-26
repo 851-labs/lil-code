@@ -34,7 +34,6 @@ enum Live {
     Settings(examples.settings.State)
     Accounts(examples.accounts.State)
     ServerAccess(examples.server_access.State)
-    Symbols(examples.symbols.State)
 }
 
 enum LiveMsg {
@@ -60,7 +59,6 @@ enum LiveMsg {
     Settings(examples.settings.Msg)
     Accounts(examples.accounts.Msg)
     ServerAccess(examples.server_access.Msg)
-    Symbols(examples.symbols.Msg)
 }
 
 /// A story and how its example starts, with the number of a variant.
@@ -94,7 +92,6 @@ fn entries() -> Vec<Entry> {
         Entry { story: examples.settings.story(), start: { n => .Settings(examples.settings.start(n)) } }
         Entry { story: examples.accounts.story(), start: { n => .Accounts(examples.accounts.start(n)) } }
         Entry { story: examples.server_access.story(), start: { n => .ServerAccess(examples.server_access.start(n)) } }
-        Entry { story: examples.symbols.story(), start: { n => .Symbols(examples.symbols.start(n)) } }
     ]
 }
 
@@ -134,7 +131,6 @@ fn Live.example(l: Live) -> Example<LiveMsg> {
         .Settings(s) => examples.settings.example(s).wrapped(LiveMsg.Settings)
         .Accounts(s) => examples.accounts.example(s).wrapped(LiveMsg.Accounts)
         .ServerAccess(s) => examples.server_access.example(s).wrapped(LiveMsg.ServerAccess)
-        .Symbols(s) => examples.symbols.example(s).wrapped(LiveMsg.Symbols)
     }
 }
 
@@ -165,7 +161,6 @@ fn Live.draw(l: Live, p: kit.Palette, area: ui.Size, mut v: ui.View<LiveMsg>) {
         .Accounts(s) => v.scope(LIVE, LiveMsg.Accounts) { mut v => examples.accounts.draw(s, p, area, mut v) }
         .ServerAccess(s) =>
             v.scope(LIVE, LiveMsg.ServerAccess) { mut v => examples.server_access.draw(s, p, area, mut v) }
-        .Symbols(s) => v.scope(LIVE, LiveMsg.Symbols) { mut v => examples.symbols.draw(s, p, area, mut v) }
     }
 }
 
@@ -255,7 +250,6 @@ fn Live.after(move l: Live, move msg: LiveMsg, mut c: ui.Cmds<LiveMsg>, mut h: H
             .Accounts(step(move s, move m, mut c, mut h, LiveMsg.Accounts, examples.accounts.on))
         (.ServerAccess(s), .ServerAccess(m)) =>
             .ServerAccess(step(move s, move m, mut c, mut h, LiveMsg.ServerAccess, examples.server_access.on))
-        (.Symbols(s), .Symbols(m)) => .Symbols(step(move s, move m, mut c, mut h, LiveMsg.Symbols, examples.symbols.on))
         (l, _) => l
     }
 }

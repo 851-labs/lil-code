@@ -5,7 +5,6 @@ Package {
     deps: [
         Dep { name: "model.conversation" }, Dep { name: "client.transcript", allow_ffi: true }
         Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }
-        Dep { name: "brand", allow_ffi: true }
         Dep { name: "replay", allow_ffi: true }, Dep { name: "client", allow_ffi: true }, Dep { name: "core" }
         Dep { name: "model" }, Dep { name: "model.decisions" }, Dep { name: "model.drafts" }, Dep { name: "client.changes", allow_ffi: true }
         Dep { name: "model.accounts" }, Dep { name: "model.server" }, Dep { name: "client.chrome", allow_ffi: true }

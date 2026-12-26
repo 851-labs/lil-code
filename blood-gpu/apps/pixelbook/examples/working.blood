@@ -1,9 +1,9 @@
-/// Working Indicator: the line under a conversation while a reply is written.
+/// Working: the line under a conversation while a reply is written.
 namespace pixelbook.examples.working
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "working", title: "Working Indicator", symbol: .Waveform
+        id: "working", title: "Working", symbol: .Waveform
         help: "The native progress indicator runs while a reply is streaming."
         variants: ["This Mac", "Mac mini"]
     }

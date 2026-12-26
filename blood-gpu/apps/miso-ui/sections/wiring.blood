@@ -369,7 +369,7 @@ fn catalog() -> Vec<Section> {
         Section {
             group: "Content", id: "symbols", title: "Symbols", symbol: .StarSquareOnSquare
             note: "SF Symbols in the sizes the kit uses, and the marks of the harnesses."
-            words: "icons logos sf"
+            words: "icons logos sf brand mark weight size"
             draw: { l, w, p, mut v =>
                 v.scope("symbols", LiveMsg.Symbols) { mut v => symbols.draw(l.symbols, w, p, mut v) }
             }
