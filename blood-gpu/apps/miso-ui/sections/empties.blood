@@ -1,0 +1,39 @@
+/// Empty states.
+namespace miso_ui.empties
+
+pub enum Msg { Open, Learn, Clear }
+
+pub struct State { found: bool = false }
+
+priv const WIDE: f32 = 460.0
+priv const TALL: f32 = 240.0
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = std.f32.min(miso_ui.shelf_width(w), WIDE)
+    let box = ui.Box { w: .Fixed(room), h: .Fixed(TALL) }
+    let look = kit.Card { look: .Outlined, box }
+    miso_ui.shelf(mut v, "To start with", TALL, w, p) { mut v =>
+        kit.card(mut v, "start", look, p) { mut v =>
+            if s.found {
+                let e = kit.EmptyState { symbol: .CheckmarkCircleFill, title: "One project open", other: "Close It" }
+                kit.empty_state(mut v, "open", e, p, .None, .Some(.Clear))
+            } else {
+                let e = kit.EmptyState {
+                    symbol: .Folder, title: "No projects yet", text: "Open a folder and what you do there shows up here."
+                    action: "Open Folder…", other: "Learn More"
+                }
+                kit.empty_state(mut v, "none", e, p, .Some(.Open), .Some(.Learn))
+            }
+        }
+    }
+    miso_ui.shelf(mut v, "Only words", TALL, w, p) { mut v =>
+        kit.card(mut v, "words", look, p) { mut v =>
+            let e = kit.EmptyState { title: "No results for “orchard”", text: "Check the spelling, or search everywhere." }
+            kit.empty_state(mut v, "found", e, p, .None, .None)
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg { .Open => s.found = true, .Learn => (), .Clear => s.found = false }
+}

@@ -236,12 +236,8 @@ fn combo_contents<Msg: std.Clone>(
             v.describe_help(menu.name_of(s.page), menu.help_of(s.page))
         }
     } else {
-        // One point over the middle, as in the Mac app.
-        let hold = ui.Box { h: .Fill, justify: .Center, pad: ui.Insets { left: SPACE_M, right: SPACE_M, bottom: 2.0 } }
-        v.col("none", hold) { mut v =>
-            let look = v.style(ui.Style { font: Text.Body.centered(), color: .Some(p.on_glass().secondary) })
-            v.text_box("text", "No results", .Fill, .Fixed(18.0), look)
-        }
+        // Two points over the middle, as in the Mac app.
+        nothing_found(mut v, "No results", SPACE_M, 4.0, p)
     }
     v.end(move under)
     let head = v.open_stack(

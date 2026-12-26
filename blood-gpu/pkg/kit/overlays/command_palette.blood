@@ -219,11 +219,7 @@ pub fn command_palette<Msg: std.Clone>(
         palette_list(mut v, s, actions, found, o.label, ui.Size { w: r.w, h: list_h }, p, send)
     } else {
         // Over the middle by the inset under the list and as much again, as in the Mac app.
-        let pad = ui.Insets { left: MENU_INSET, right: MENU_INSET, bottom: MENU_INSET * 2.0 }
-        v.col("none", ui.Box { h: .Fill, justify: .Center, pad }) { mut v =>
-            let look = v.style(ui.Style { font: Text.Body.centered(), color: .Some(p.on_glass().secondary) })
-            v.text_box("text", o.empty, .Fill, .Fixed(16.0), look)
-        }
+        nothing_found(mut v, o.empty, MENU_INSET, MENU_INSET * 2.0, p)
     }
     v.end(move under)
     let head = v.open_stack("head", ui.Box { w: .Fixed(r.w), h: .Fixed(MENU_HEADER) })

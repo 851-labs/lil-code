@@ -1,0 +1,60 @@
+/// What stands where there is nothing yet: why, and what to do about it.
+namespace kit
+
+pub struct EmptyState {
+    pub symbol: Symbol = .None
+    pub title: str
+    pub text: str = ""
+    /// The title of the button that starts something, and of a quieter one beside it.
+    pub action: str = ""
+    pub other: str = ""
+    pub use: Use = Use {}
+}
+
+priv const EMPTY_SYMBOL: f32 = 34.0
+priv const EMPTY_SYMBOL_ROOM: f32 = 44.0
+/// Longer lines are hard to read in the middle of nothing.
+priv const EMPTY_WIDE: f32 = 320.0
+/// It looks centered a little above the middle.
+priv const EMPTY_RISE: f32 = 24.0
+
+/// Fills its place and stands in the middle of it. `act` and `other` are what the buttons send.
+pub fn empty_state<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, e: EmptyState, p: Palette, move act: Option<Msg>, move other: Option<Msg>
+) {
+    let pad = ui.Insets { left: SPACE_L, right: SPACE_L, bottom: EMPTY_RISE }
+    v.col(key, ui.Box { h: .Fill, align: .Center, justify: .Center, pad }) { mut v =>
+        v.describe_name(e.title)
+        v.col("all", ui.Box { w: .Hug, max_w: EMPTY_WIDE, gap: SPACE_XS, align: .Center }) { mut v =>
+            if !e.symbol.is_none() {
+                let ink = ui.IconTint.Color { color: p.tertiary }
+                v.system_symbol("symbol", e.symbol.name(), EMPTY_SYMBOL_ROOM, EMPTY_SYMBOL, ui.SYMBOL_REGULAR, ink)
+                v.decorative()
+            }
+            let title = ui.Style { font: Text.Title3.centered(ui.FACE_SEMIBOLD), color: .Some(p.label) }
+            v.text("title", e.title, v.style(title))
+            v.describe_heading(2)
+            if !e.text.is_empty() {
+                let quiet = ui.Style { font: Text.Body.centered(), color: .Some(p.secondary) }
+                v.text("text", e.text, v.style(quiet))
+            }
+            if act is .Some(_) || other is .Some(_) {
+                v.row("buttons", ui.Box { w: .Hug, gap: SPACE_S, pad: ui.Insets { top: SPACE_S } }) { mut v =>
+                    if other is .Some(msg) { button(mut v, "other", e.other, Button { use: e.use }, p, msg.clone()) }
+                    if act is .Some(msg) {
+                        button(mut v, "act", e.action, Button { role: .Primary, use: e.use }, p, msg.clone())
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One quiet line in the middle of a list on glass that found nothing. `sides` and `below` move the middle.
+fn nothing_found<Msg>(mut v: ui.View<Msg>, words: str, sides: f32, below: f32, p: Palette) {
+    let pad = ui.Insets { left: sides, right: sides, bottom: below }
+    v.col("none", ui.Box { h: .Fill, justify: .Center, pad }) { mut v =>
+        let look = v.style(ui.Style { font: Text.Body.centered(), color: .Some(p.on_glass().secondary) })
+        v.text_box("text", words, .Fill, .Fixed(Text.Body.line()), look)
+    }
+}
