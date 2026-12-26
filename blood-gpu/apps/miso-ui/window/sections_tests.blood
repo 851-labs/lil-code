@@ -32,8 +32,8 @@ priv fn Desk.controls(d: Desk, i: u64) -> Vec<Control> {
 }
 /// Whether a person can press what has this role.
 priv fn pressable(role: u8) -> bool {
-    let roles: [ui.engine.Role; 8] = [
-        .Button, .Switch, .CheckBox, .Radio, .Slider, .PopUp, .Disclosure, .TextField
+    let roles: [ui.engine.Role; 9] = [
+        .Button, .Link, .Switch, .CheckBox, .Radio, .Slider, .PopUp, .Disclosure, .TextField
     ]
     for r in roles { if r.raw() == role { return true } }
     false
