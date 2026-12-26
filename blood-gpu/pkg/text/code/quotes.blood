@@ -1,4 +1,4 @@
-/// How the languages of `code_lexer.blood` write comments and strings.
+/// How the languages of `lexer.blood` write comments and strings.
 namespace text
 
 /// The mark of a string that goes on until a line that starts with a certain word. No key types it.

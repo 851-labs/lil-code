@@ -20,7 +20,7 @@ namespace text
     quotes: Quotes
     later: Later
 }
-/// A list in `code_words.blood`.
+/// A list in `words.blood`.
 @derive(Copy, Eq) enum Words {
     None
     BloodWords, KotlinWords, JavaScriptWords, SwiftWords, GoWords, JavaWords, CSharpWords, RubyWords, PhpWords
