@@ -14,7 +14,7 @@ namespace kit
     /// The capsule before the pointer comes.
     pub fill: ui.Color = ui.Color.clear()
     /// The theme's sizes and radii.
-    pub m: Metrics = Metrics {}
+    pub m: Metrics
 }
 
 /// On the window and its sidebar.
@@ -55,7 +55,7 @@ pub fn quiet_press<Msg>(mut v: ui.View<Msg>, name: str, on: bool, move msg: Msg)
     pub lead: f32 = 13.0
     pub trail: f32 = 13.0
     /// The theme's type.
-    pub m: Metrics = Metrics {}
+    pub m: Metrics
 }
 
 priv const QUIET_GAP: f32 = 3.5

@@ -99,7 +99,7 @@ fn tones(p: kit.Palette) -> Tones {
 }
 
 fn Tones.quiet(t: Tones, on: bool) -> kit.Quiet {
-    kit.Quiet { on, rest: t.rest, full: t.full, off: t.off, hover: t.plate, down: t.down }
+    kit.Quiet { on, rest: t.rest, full: t.full, off: t.off, hover: t.plate, down: t.down, m: TYPE }
 }
 
 /// The same on a page, where the round button is one like any other.

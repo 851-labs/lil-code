@@ -131,7 +131,7 @@ pub fn Page.draw(s: Page, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
 
 /// The kit's quiet button, in the smaller type of a caption.
 priv fn more(mut v: ui.View<Msg>, title: str, p: kit.Palette) {
-    let look = kit.Quiet { rest: p.tertiary, full: p.secondary, off: p.tertiary, hover: p.fill, down: p.fill }
+    let look = kit.Quiet { rest: p.tertiary, full: p.secondary, off: p.tertiary, hover: p.fill, down: p.fill, m: p.m }
     kit.quiet(mut v, "button", 100.0, 20.0, look) { mut v, _words =>
         v.text_box(
             "title", title, .Fill, .Fill,

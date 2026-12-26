@@ -46,7 +46,7 @@ priv fn button_ink(role: Role, f: Feel, enabled: bool, p: Palette) -> ui.Color {
 priv fn Button.type_of(b: Button, m: Metrics) -> ui.Font { b.font ?? m.title_font(b.size) }
 
 /// How wide `button` comes out. `m` is the theme's, `p.m`.
-pub fn button_width<Msg>(mut v: ui.View<Msg>, label: str, b: Button, m: Metrics = Metrics {}) -> f32 {
+pub fn button_width<Msg>(mut v: ui.View<Msg>, label: str, b: Button, m: Metrics) -> f32 {
     if b.w > 0.0 { return b.w }
     let text = v.measure_text(label, b.type_of(m))
     let w = std.num.max(b.min_w, half_up(text) + (m.pads.of(b.size) * 2.0 + b.beside(m)))

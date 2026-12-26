@@ -1,7 +1,10 @@
 /// The composer's pickers: how they look at rest, their menus and the tips of the panel.
 namespace kit.composer
 
-fn label_of(symbol: kit.Symbol) -> kit.QuietLabel { kit.QuietLabel { icon: symbol.tight() } }
+/// The composer keeps the Mac's type, as its text does.
+const TYPE: kit.Metrics = kit.Metrics {}
+
+fn label_of(symbol: kit.Symbol) -> kit.QuietLabel { kit.QuietLabel { icon: symbol.tight(), m: TYPE } }
 
 /// AppKit's is half a point narrower than its parts.
 fn face_w<Msg>(mut v: ui.View<Msg>, title: str, symbol: kit.Symbol) -> f32 {

@@ -26,7 +26,7 @@ priv fn Badge.beside(b: Badge) -> f32 {
 }
 
 /// How wide `badge` comes out. It is never narrower than a circle.
-pub fn badge_width<Msg>(mut v: ui.View<Msg>, text: str, b: Badge, m: Metrics = Metrics {}) -> f32 {
+pub fn badge_width<Msg>(mut v: ui.View<Msg>, text: str, b: Badge, m: Metrics) -> f32 {
     std.num.max(BADGE_H, std.f32.ceil(v.measure_text(text, badge_font(m)) + b.beside()) + BADGE_PAD * 2.0)
 }
 

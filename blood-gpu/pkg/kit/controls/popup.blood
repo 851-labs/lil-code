@@ -12,7 +12,7 @@ pub struct Popup {
 }
 
 /// How wide `popup` comes out. AppKit makes room for the longest item of the menu: give that one as `value`.
-pub fn popup_width<Msg>(mut v: ui.View<Msg>, value: str, o: Popup, m: Metrics = Metrics {}) -> f32 {
+pub fn popup_width<Msg>(mut v: ui.View<Msg>, value: str, o: Popup, m: Metrics) -> f32 {
     let lead = if !o.symbol.is_none() { o.symbol.width(m.type.body) + SYMBOL_GAP } else { 0.0 }
     std.f32.ceil(
         half_up(v.measure_text(value, m.font(.Body))) + lead + m.pads.of(o.size) * 2.0 + match o.size {

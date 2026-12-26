@@ -94,7 +94,7 @@ priv fn fair_share(needs: [f32], room: f32) -> f32 {
 }
 
 /// How wide `segmented` comes out.
-pub fn segmented_width<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Segmented, m: Metrics = Metrics {}) -> f32 {
+pub fn segmented_width<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Segmented, m: Metrics) -> f32 {
     let w: f32 = 0.0
     for one in segmented_widths(mut v, items, s, m) { w += one }
     w

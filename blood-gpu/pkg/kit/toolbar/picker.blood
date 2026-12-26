@@ -12,7 +12,7 @@ priv const PICKER_PAD: f32 = SPACE_M
 }
 
 /// How wide `toolbar_picker` comes out with `value`. Give the longest choice for a steady width.
-pub fn toolbar_picker_width<Msg>(mut v: ui.View<Msg>, value: str, m: Metrics = Metrics {}) -> f32 {
+pub fn toolbar_picker_width<Msg>(mut v: ui.View<Msg>, value: str, m: Metrics) -> f32 {
     half_up(v.measure_text(value, m.font(.Body))) + PICKER_PAD + 25.5
 }
 

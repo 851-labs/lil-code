@@ -100,7 +100,7 @@ priv fn face_width<Msg>(mut v: ui.View<Msg>, f: ComboFace, m: Metrics) -> f32 {
 }
 
 /// How wide `combo_button` comes out.
-pub fn combo_width<Msg>(mut v: ui.View<Msg>, menu: ComboMenu, b: ComboButton, m: Metrics = Metrics {}) -> f32 {
+pub fn combo_width<Msg>(mut v: ui.View<Msg>, menu: ComboMenu, b: ComboButton, m: Metrics) -> f32 {
     if b.w > 0.0 { b.w } else { face_width(mut v, face_of(menu, b), m) }
 }
 

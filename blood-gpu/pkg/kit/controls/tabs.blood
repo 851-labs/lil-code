@@ -211,7 +211,7 @@ priv fn thumb_plates<Msg>(mut v: ui.View<Msg>, r: ui.Rect, round: f32, on_glass:
 }
 
 /// How wide `tabs` comes out, for the panel under it.
-pub fn tabs_width<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Tabs, m: Metrics = Metrics {}) -> f32 {
+pub fn tabs_width<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Tabs, m: Metrics) -> f32 {
     let (_, w) = tab_rects(mut v, items, s, m)
     w
 }

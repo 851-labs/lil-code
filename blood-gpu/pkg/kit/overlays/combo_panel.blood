@@ -166,7 +166,7 @@ fn ComboState.reveal<Msg>(
 
 /// The size for all of its options, so that a search never moves the field.
 pub fn combo_size<Msg>(
-    mut v: ui.View<Msg>, options: Vec<ComboOption>, o: ComboPanel, m: Metrics = Metrics {}
+    mut v: ui.View<Msg>, options: Vec<ComboOption>, o: ComboPanel, m: Metrics
 ) -> ui.Size {
     let normal = m.font(.Body)
     let small = m.font(.Subheadline)
