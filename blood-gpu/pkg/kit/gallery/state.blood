@@ -171,7 +171,6 @@ pub fn State.show(mut s: State, move ids: Vec<str>) {
     if s.strip.target() != s.strip.roll.target() { s.strip.put(s.strip.target()) }
 }
 
-pub fn State.ids(s: State) -> [str] { s.ids.view_of() }
 /// In their order.
 pub fn State.chosen(s: State) -> Vec<str> { [s.ids[i].clone() for i in s.picks.rows()] }
 /// Whether the one at this place is chosen. It copies nothing.
@@ -180,7 +179,7 @@ pub fn State.count_chosen(s: State) -> u64 { s.picks.count() }
 /// What was dragged from here last, also when other things are shown by now.
 pub fn State.dragged(s: State) -> [str] { s.hand.ids.view_of() }
 /// What is shown large: the one with the keyboard, or the first as long as nothing is chosen.
-pub fn State.current(s: State) -> Option<str> {
+fn State.current(s: State) -> Option<str> {
     let i = s.large()?
     .Some(s.ids[i].clone())
 }
@@ -191,7 +190,7 @@ fn State.large(s: State) -> Option<u64> {
 }
 fn State.find(s: State, id: str) -> Option<u64> { s.ids.find_index({ one => one == id }) }
 /// Chooses one and brings it to the middle of the strip.
-pub fn State.choose(mut s: State, id: str, now: u64) { s.choose_all([id.clone()], now) }
+fn State.choose(mut s: State, id: str, now: u64) { s.choose_all([id.clone()], now) }
 /// Chooses all of these that are here, as after a change from another view, and shows the first.
 pub fn State.choose_all(mut s: State, ids: [str], now: u64) {
     let wanted: Set<str> = Set.new()
@@ -205,11 +204,10 @@ pub fn State.focus_id(s: State) -> ui.Id { cells_of(s.box) }
 
 /// Shows or hides the panel at the side. A gallery without room for it doesn't show it in any case.
 pub fn State.set_panel(mut s: State, on: bool) { s.panel.shows = on }
-pub fn State.has_panel(s: State) -> bool { s.panel.shows }
-pub fn State.set_panel_width(mut s: State, w: f32) {
+priv fn State.set_panel_width(mut s: State, w: f32) {
     s.panel.w = std.num.clamp(std.f32.round(w), PANEL_LEAST, PANEL_MOST)
 }
-pub fn State.panel_width(s: State) -> f32 { s.panel.w }
+fn State.panel_width(s: State) -> f32 { s.panel.w }
 
 /// Edits the name under the large preview.
 pub fn State.begin_rename<M>(mut s: State, id: str, item: Item, mut cmds: ui.Cmds<M>) {
@@ -382,7 +380,7 @@ pub fn State.on<M>(mut s: State, move m: Msg, mut cmds: ui.Cmds<M>, about: |u64|
 }
 priv const CREEP_PAUSE: u64 = 100_000_000
 
-fn State.field_id(s: State) -> ui.Id { kit.field_id(s.box.child("edit").child("at").child("name")) }
+priv fn State.field_id(s: State) -> ui.Id { kit.field_id(s.box.child("edit").child("at").child("name")) }
 
 priv fn State.press(
     mut s: State, cell: Option<u64>, at: Spot, clicks: u32, mods: ui.Mods, now: u64,

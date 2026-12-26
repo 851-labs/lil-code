@@ -7,7 +7,7 @@ namespace kit
 
 /// A press in the one form that names it: a letter is small, with Shift beside it, and a sign such as "%" has its
 /// Shift in it.
-pub fn Chord.of(key: ui.KeyIn, mods: ui.Mods) -> Chord {
+fn Chord.of(key: ui.KeyIn, mods: ui.Mods) -> Chord {
     let .Char { ch } = key else { return Chord { key, mods } }
     if ch == ' ' { return Chord { key: .Space, mods } }
     if ch >= 'A' && ch <= 'Z' { return Chord { key: .Char { ch: ch + 32 }, mods: ui.Mods { shift: true, ..mods } } }
@@ -21,7 +21,7 @@ pub fn Chord.label(c: Chord) -> str { "${mods_label(c.mods)}${key_label(c.key)}"
 /// For a menu.
 pub fn Chord.menu(c: Chord) -> ui.KeyChord { ui.keys(c.key, c.mods) }
 /// Whether an app can have it: with ⌘ or ⌃, or a function key. The rest is for typing and moving around.
-pub fn Chord.is_shortcut(c: Chord) -> bool {
+fn Chord.is_shortcut(c: Chord) -> bool {
     match c.key {
         .Hotkey { .. } | .Command { .. } => false
         .F { .. } => true
@@ -121,7 +121,7 @@ pub fn Keys.of(all: [Chord]) -> Keys { Keys { all: [Chord.of(c.key, c.mods) for 
 pub fn Keys.chords(k: Keys) -> [Chord] { k.all.view_of() }
 pub fn Keys.is_sequence(k: Keys) -> bool { k.all.len() > 1 }
 /// Whether they are `typed`, or go on from there.
-pub fn Keys.begins_with(k: Keys, typed: [Chord]) -> bool {
+fn Keys.begins_with(k: Keys, typed: [Chord]) -> bool {
     if typed.len > k.all.len() { return false }
     for i in 0..typed.len { if k.all[i] != typed[i] { return false } }
     true

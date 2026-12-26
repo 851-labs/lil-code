@@ -10,7 +10,7 @@ pub fn Tone.color(t: Tone, p: Palette) -> ui.Color {
     }
 }
 /// A light veil of the color, for a surface with words on it.
-fn Tone.wash(t: Tone, p: Palette) -> ui.Color {
+pub fn Tone.wash(t: Tone, p: Palette) -> ui.Color {
     if t is .Quiet { p.ink(0.08) } else { t.color(p).with_alpha(if p.dark { 0.2 } else { 0.13 }) }
 }
 /// The color as words that can be read on its `wash`. The system's own colors are too light for that in light mode.
@@ -28,7 +28,7 @@ fn words_on(c: ui.Color) -> ui.Color {
 priv const WHITE_FIRST: f32 = 1.8
 
 /// Says the same with a shape, for people who don't tell the colors apart.
-pub fn Tone.symbol(t: Tone) -> Symbol {
+fn Tone.symbol(t: Tone) -> Symbol {
     match t {
         .Quiet => .MinusCircleFill, .Accent => .InfoCircleFill, .Good => .CheckmarkCircleFill
         .Warning => .ExclamationmarkTriangleFill, .Alert => .XmarkCircleFill

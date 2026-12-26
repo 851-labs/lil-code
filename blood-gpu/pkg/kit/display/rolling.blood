@@ -58,7 +58,7 @@ fn turned(wheel: i64, from: i64, to: i64, up: bool) -> i64 {
 }
 
 /// "-1,204,000"
-pub fn thousands(n: i64) -> str {
+fn thousands(n: i64) -> str {
     let digits = "$n"
     let sign = if n < 0 { "-" } else { "" }
     let bare = if n < 0 { digits[1..].clone() } else { digits.clone() }

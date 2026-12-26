@@ -15,7 +15,7 @@ const FOLD_NS: u64 = 215_000_000
 /// Content of a row that changes is mixed over this time.
 const MIX_NS: u64 = 140_000_000
 /// The first slice of a fold is in the frame that answers the click.
-const LEAD_NS: u64 = 8_333_333
+priv const LEAD_NS: u64 = 8_333_333
 /// Letters typed within this time make one prefix.
 const TYPE_NS: u64 = 700_000_000
 
@@ -120,7 +120,7 @@ fn State.offset_in(s: State, now: u64, h: f32) -> f32 {
     // A window past its end stretches only under fingers and in a bounce.
     if s.held.roll is .Rest { .. } | .Glide { .. } { std.num.clamp(at, 0.0, most) } else { at }
 }
-fn State.offset(s: State, now: u64) -> f32 { s.offset_in(now, s.held.view) }
+pub fn State.offset(s: State, now: u64) -> f32 { s.offset_in(now, s.held.view) }
 
 pub fn State.items(s: State) -> [Item] { s.items.view_of() }
 /// The selected row, unless it is folded away.
@@ -133,7 +133,7 @@ pub fn State.active(s: State) -> Option<view str> {
     match s.focus_group { .Some(id) => .Some(id[0..]), .None => s.selected() }
 }
 fn State.is_active(s: State, item: Item) -> bool { match s.active() { .Some(id) => id == item.id, .None => false } }
-fn State.item(s: State, id: str) -> Option<view Item> {
+pub fn State.item(s: State, id: str) -> Option<view Item> {
     let .Some(i) = s.layout.index.lookup(id) else { return .None }
     .Some(s.layout.slots[i].item)
 }
@@ -211,7 +211,7 @@ priv fn State.anchor(s: State, top: f32, view: f32) -> Option<(str, u64, f32)> {
     .None
 }
 /// The scrolled height once everything has settled.
-fn State.end(s: State) -> f32 { s.top + std.f32.ceil(s.layout.target_origin(s.layout.slots.len())) + s.pad() }
+pub fn State.end(s: State) -> f32 { s.top + std.f32.ceil(s.layout.target_origin(s.layout.slots.len())) + s.pad() }
 
 /// Remembers rows whose content changes, so that `draw` can mix the two.
 priv fn State.keep_old(mut s: State, items: Vec<Item>, now: u64) {
@@ -234,7 +234,7 @@ priv fn State.keep_old(mut s: State, items: Vec<Item>, now: u64) {
 /// Ends a fold that has run out. Call it before anything that reads the layout.
 fn State.settle(mut s: State, now: u64) { if s.start.is_some() && s.clock(now) >= 1.0 { s.finish() } }
 /// Puts every row in its place at once.
-pub fn State.finish(mut s: State) {
+fn State.finish(mut s: State) {
     if s.start is .None { return }
     s.start = .None
     s.layout.advance(1.0)

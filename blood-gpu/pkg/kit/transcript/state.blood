@@ -79,7 +79,7 @@ pub struct State {
 }
 
 /// Rows this near the window have their documents ready.
-const NEAR: u64 = 14
+priv const NEAR: u64 = 14
 /// How often a drag past an edge moves the page.
 priv const DRAG_STEP: std.time.Duration = std.time.millis(16)
 

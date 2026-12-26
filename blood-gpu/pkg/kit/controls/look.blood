@@ -74,7 +74,7 @@ fn Palette.tinted(p: Palette, c: ui.Color) -> ui.Color {
     ui.Color { a: c.alpha(), ..ui.Color.over_srgb(c, p.ink(1.0), p.amount(TINT)) }
 }
 
-fn Palette.words(p: Palette, enabled: bool) -> ui.Color { if enabled { p.label } else { p.shade(DIM) } }
+pub fn Palette.words(p: Palette, enabled: bool) -> ui.Color { if enabled { p.label } else { p.shade(DIM) } }
 /// A colored fill under the pointer: darker on light, lighter on dark.
 fn Palette.pushed(p: Palette, c: ui.Color, press: f32) -> ui.Color {
     let to = ui.Color.over_srgb(c, p.ink(1.0), p.amount(PUSHED))
@@ -151,7 +151,7 @@ fn touch<Msg>(mut v: ui.View<Msg>, label: str, u: Use, move msg: Msg) {
 
 /// A control that is off doesn't hear the pointer, but its tip still shows. This part only knows that
 /// the pointer is over it.
-fn rest<Msg>(mut v: ui.View<Msg>) {
+priv fn rest<Msg>(mut v: ui.View<Msg>) {
     v.scope("touch", |move m: Msg| -> Msg { move m }) { mut v =>
         v.col(REST, ui.Box { h: .Fill, style: v.style(ui.Style {}) }) { mut _v => () }
         v.on_input(|move _e: ui.InputEvent| -> ui.Reply<Msg> { .Pass })

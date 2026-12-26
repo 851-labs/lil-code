@@ -26,8 +26,8 @@ priv const NAME: f32 = 104.0
 /// A name beside its picture.
 priv const NAME_BESIDE: f32 = 128.0
 /// From a picture to the name beside it, and from its plate to the name below.
-const APART: f32 = 4.0
-const UNDER: f32 = 3.0
+priv const APART: f32 = 4.0
+priv const UNDER: f32 = 3.0
 /// Left and right of all cells. Six of them fit into a window of the Finder's usual size.
 const SIDE: f32 = 8.0
 /// Over the first line and under the last.
@@ -37,7 +37,7 @@ const HEADING: f32 = 32.0
 const NOTE_LESS: f32 = 1.0
 
 /// The two lines of a name are a point further apart than those of a text.
-fn Look.line(k: Look) -> f32 { kit.line_of(k.text) + 1.0 }
+pub fn Look.line(k: Look) -> f32 { kit.line_of(k.text) + 1.0 }
 fn Look.note_line(k: Look) -> f32 { if k.notes { kit.line_of(k.text - NOTE_LESS) } else { 0.0 } }
 /// Two lines of the name, and the note.
 priv fn Look.words_h(k: Look) -> f32 { k.line() * 2.0 + k.note_line() }
@@ -115,7 +115,7 @@ priv fn Layout.last(s: Layout, before: |Span| -> bool) -> u64 {
 }
 fn Layout.span_of(s: Layout, cell: u64) -> u64 { s.last({ g => g.first <= cell }) }
 fn Layout.span_at(s: Layout, y: f32) -> u64 { s.last({ g => g.top <= y }) }
-fn Layout.lines(s: Layout, g: Span) -> u64 { (g.end - g.first + s.columns - 1) / s.columns }
+priv fn Layout.lines(s: Layout, g: Span) -> u64 { (g.end - g.first + s.columns - 1) / s.columns }
 
 /// The room of a cell in the content: its picture, its name and half of the gaps around them.
 fn Layout.room(s: Layout, cell: u64) -> ui.Rect {
@@ -127,7 +127,7 @@ fn Layout.room(s: Layout, cell: u64) -> ui.Rect {
 
 /// A heading, or the line `line` of the group.
 @derive(Copy) struct Row { span: u64, line: Option<u64>, top: f32, h: f32 }
-fn Layout.row(s: Layout, row: u64) -> Row {
+pub fn Layout.row(s: Layout, row: u64) -> Row {
     let n = s.last({ g => g.row <= row })
     let g = s.spans[n]
     if row == g.row { return Row { span: n, line: .None, top: g.top, h: g.body - g.top } }
@@ -196,7 +196,7 @@ fn Layout.plate(s: Layout) -> ui.Rect {
     }
 }
 /// The place for the words in a room.
-fn Layout.words(s: Layout) -> ui.Rect {
+pub fn Layout.words(s: Layout) -> ui.Rect {
     let k = s.look
     let plate = s.plate()
     match k.names {

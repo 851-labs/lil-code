@@ -17,8 +17,8 @@ namespace kit
     pub optional: bool = false
 }
 
-fn DateLimits.has(l: DateLimits, d: Date) -> bool { !d.is_before(l.least) && !l.most.is_before(d) }
-fn DateLimits.clamp(l: DateLimits, d: Date) -> Date {
+priv fn DateLimits.has(l: DateLimits, d: Date) -> bool { !d.is_before(l.least) && !l.most.is_before(d) }
+priv fn DateLimits.clamp(l: DateLimits, d: Date) -> Date {
     if d.is_before(l.least) { l.least } else if l.most.is_before(d) { l.most } else { d }
 }
 

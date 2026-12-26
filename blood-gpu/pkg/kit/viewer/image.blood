@@ -37,7 +37,7 @@ priv fn shown<Msg>(mut v: ui.View<Msg>, z: Zoom, i: kit.images.Image, room: ui.S
 }
 /// The size to paint a picture at. It doubles in steps, so that a zoom doesn't paint a new one in each frame, and
 /// there is nothing more to see past its own size.
-fn Zoom.detail(z: Zoom, content: ui.Size) -> ui.Size {
+priv fn Zoom.detail(z: Zoom, content: ui.Size) -> ui.Size {
     let part: f32 = 1.0
     while part / 2.0 >= z.to.scale && content.w * part > 256.0 { part /= 2.0 }
     ui.Size { w: std.f32.round(content.w * part), h: std.f32.round(content.h * part) }

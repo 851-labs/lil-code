@@ -89,9 +89,9 @@ fn Plan.new<Msg>(mut v: ui.View<Msg>, s: State, w: f32, h: f32, cover: f32, m: k
     plan.drop_hidden(mut v, h)
     move plan
 }
-fn Plan.slide(mut plan: Plan, by: f32) { for row in mut plan.rows { row.y += by } }
+priv fn Plan.slide(mut plan: Plan, by: f32) { for row in mut plan.rows { row.y += by } }
 /// Where the conversation ends, when that is near.
-fn Plan.end_y(plan: Plan, n: u64) -> Option<f32> {
+priv fn Plan.end_y(plan: Plan, n: u64) -> Option<f32> {
     let last = plan.rows[plan.rows.len() - 1]
     if last.row + 1 == n { .Some(last.y + last.h) } else { .None }
 }
@@ -143,7 +143,7 @@ fn Plan.is_busy(plan: Plan) -> bool {
 }
 
 /// The row at the top of the window, as something to hold on to. `up` and `down` count from there.
-fn Plan.anchor(plan: Plan) -> Anchor {
+priv fn Plan.anchor(plan: Plan) -> Anchor {
     for shown in plan.rows {
         let y = shown.y - plan.band
         if y + shown.h > 0.0 { return .Row { row: shown.row, within: 0.0 - y } }

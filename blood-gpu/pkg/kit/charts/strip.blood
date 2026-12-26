@@ -17,7 +17,7 @@ pub struct Strip {
 }
 
 /// What one canvas holds, with room for guides.
-pub const STRIP_MOST: u64 = 120
+priv const STRIP_MOST: u64 = 120
 priv const STRIP_GAP: f32 = 0.5
 
 priv fn Strip.tall(s: Strip, value: f64) -> f32 {

@@ -13,7 +13,7 @@ namespace kit.terminal
 }
 
 /// A press with `clicks` on a line that reads `strip`.
-fn Selection.start(spot: Spot, clicks: u32, strip: terminal.Strip) -> Selection {
+pub fn Selection.start(spot: Spot, clicks: u32, strip: terminal.Strip) -> Selection {
     let unit: Unit = if clicks >= 3 { .Line } else if clicks == 2 { .Word } else { .Letter }
     let (from, to) = unit_at(spot, unit, strip)
     Selection { from, to, head: to, unit }

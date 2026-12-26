@@ -219,7 +219,7 @@ pub fn MenuState.on<Msg>(
     .None
 }
 
-pub fn MenuState.close<Msg>(mut s: MenuState, mut c: ui.Cmds<Msg>) {
+priv fn MenuState.close<Msg>(mut s: MenuState, mut c: ui.Cmds<Msg>) {
     if !s.back.is_none() { c.focus_back(s.back) }
     s = MenuState { turn: s.turn + 1 }
 }

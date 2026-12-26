@@ -38,10 +38,10 @@ pub struct Hovers {
 pub fn Hovers.new() -> Hovers { Hovers {} }
 /// What the panel is about: the number that `hover_for` or `open` got.
 pub fn Hovers.about(s: Hovers) -> u64 { s.about }
-pub fn Hovers.is_open(s: Hovers) -> bool { s.stage is .Shown | .Leaving | .Pinned }
+priv fn Hovers.is_open(s: Hovers) -> bool { s.stage is .Shown | .Leaving | .Pinned }
 
 /// Opens it beside this control without the pointer, for a command. Escape or a press elsewhere closes it.
-pub fn Hovers.open(mut s: Hovers, id: ui.Id, about: u64) {
+fn Hovers.open(mut s: Hovers, id: ui.Id, about: u64) {
     s = Hovers { over: id, about, stage: .Pinned, turn: s.turn + 1 }
 }
 

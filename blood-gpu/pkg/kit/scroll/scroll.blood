@@ -83,7 +83,7 @@ fn close_area<Msg>(mut v: ui.View<Msg>, move g: OpenArea, p: kit.Palette, spec: 
 }
 
 /// The edges and the scrollers over the content.
-fn parts<Msg>(mut v: ui.View<Msg>, p: kit.Palette, spec: Spec, right: f32, under: f32) {
+priv fn parts<Msg>(mut v: ui.View<Msg>, p: kit.Palette, spec: Spec, right: f32, under: f32) {
     if !(spec.edge is .None) {
         let bar = if spec.edge is .Opaque { under_page_bar(p) } else { under_pane_bar(p) }
         if spec.over_top > 0.0 { edge(mut v, ui.engine.EDGE_TOP_KEY, spec.over_top, bar, p, true, 0.0) }
@@ -111,7 +111,7 @@ fn parts<Msg>(mut v: ui.View<Msg>, p: kit.Palette, spec: Spec, right: f32, under
 
 /// The soft edge under a bar `h` tall, for a list that scrolls itself and has `above` points out of sight there.
 /// What is on the bar has to be on the overlay, as in an `area`.
-pub fn over<Msg>(mut v: ui.View<Msg>, key: str, h: f32, above: f32, p: kit.Palette) {
+fn over<Msg>(mut v: ui.View<Msg>, key: str, h: f32, above: f32, p: kit.Palette) {
     let shown = std.f32.smoothstep(0.0, 16.0, above)
     if shown <= 0.0 { return }
     edge(mut v, key, h, under_page_bar(p), p, true, shown)
@@ -130,7 +130,7 @@ pub fn over_pane<Msg>(mut v: ui.View<Msg>, key: str, h: f32, above: f32, p: kit.
 }
 
 /// The blur under a bar and the hairline past it. The engine shows both once content is under them.
-fn edge<Msg>(mut v: ui.View<Msg>, key: str, h: f32, under: ui.Style, p: kit.Palette, top: bool, shown: f32) {
+priv fn edge<Msg>(mut v: ui.View<Msg>, key: str, h: f32, under: ui.Style, p: kit.Palette, top: bool, shown: f32) {
     let hidden = v.style(ui.Style { opacity: shown })
     let line = p.ink(if p.dark { 0.07 } else { 0.1 })
     let g = v.open_col(key, ui.Box { h: .Fill, justify: if top { .Start } else { .End }, style: hidden })

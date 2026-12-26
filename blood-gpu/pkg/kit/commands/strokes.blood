@@ -25,7 +25,7 @@ pub struct Strokes {
 pub fn Strokes.new() -> Strokes { Strokes {} }
 /// With another limit. Keys that also begin a sequence run only when it is over, so an app with many of them wants
 /// a short one.
-pub fn Strokes.waiting(ms: i64) -> Strokes { Strokes { wait_ms: ms } }
+fn Strokes.waiting(ms: i64) -> Strokes { Strokes { wait_ms: ms } }
 pub fn Strokes.is_waiting(s: Strokes) -> bool { !s.typed.is_empty() }
 /// Forgets the keys so far, for a window that loses the keyboard.
 pub fn Strokes.cancel(mut s: Strokes) {
@@ -78,13 +78,13 @@ pub fn Strokes.on<Msg>(
 }
 
 /// The keys so far, such as "⌃B".
-fn Strokes.label(s: Strokes) -> str { kit.Keys.of(s.typed.view_of()).label() }
+pub fn Strokes.label(s: Strokes) -> str { kit.Keys.of(s.typed.view_of()).label() }
 
 /// A way to go on: the keys that are left, and what they do.
 @derive(Eq, Show) pub struct NextKeys { pub keys: str, pub title: str }
 
 /// The ways to go on from here, as `Strokes.hint` lists them.
-pub fn Strokes.next(s: Strokes, map: Keymap, now: [str]) -> Vec<NextKeys> {
+fn Strokes.next(s: Strokes, map: Keymap, now: [str]) -> Vec<NextKeys> {
     let out: Vec<NextKeys> = []
     if !s.is_waiting() { return out }
     let typed = s.typed.view_of()

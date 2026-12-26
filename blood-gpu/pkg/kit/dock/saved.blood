@@ -21,14 +21,14 @@ priv const DEEPEST: u64 = 64
 /// Larger than any screen, and exact as an `f32`.
 priv const FAR: f32 = 100_000.0
 
-pub fn Tree.save(t: Tree) -> str { std.json.encode(t.saved()) }
+fn Tree.save(t: Tree) -> str { std.json.encode(t.saved()) }
 /// The tree that `save` wrote.
-pub fn Tree.restore(text: str) -> Tree fails { BadLayout } {
+fn Tree.restore(text: str) -> Tree fails { BadLayout } {
     let saved = std.json.decode<SavedTree>(text) catch { std.json.Bad { at, .. } => fail BadLayout { why: "not JSON at $at" } }
     Tree.of_saved(saved)?
 }
 
-fn Tree.saved(t: Tree) -> SavedTree {
+priv fn Tree.saved(t: Tree) -> SavedTree {
     SavedTree { root: t.root.saved(), focus: t.focus.n, zoom: if t.zoom is .Some(z) { .Some(z.n) } else { .None } }
 }
 priv fn Node.saved(n: Node) -> SavedNode {
@@ -114,7 +114,7 @@ pub fn Docks.save(d: Docks) -> str {
     })
 }
 /// The panes and tabs that `save` wrote, without the tabs that `known` doesn't know, such as files that are gone.
-pub fn Docks.restore(text: str, known: |str| -> bool) -> Docks fails { BadLayout } {
+fn Docks.restore(text: str, known: |str| -> bool) -> Docks fails { BadLayout } {
     let saved = std.json.decode<SavedDocks>(text) catch { std.json.Bad { at, .. } => fail BadLayout { why: "not JSON at $at" } }
     let d = Docks.new(Tree.of_saved(saved.panes)?)
     let (focus, zoom) = (d.panes.tree.focused(), d.panes.tree.zoomed())

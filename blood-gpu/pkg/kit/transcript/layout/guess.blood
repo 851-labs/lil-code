@@ -4,7 +4,7 @@ namespace kit.transcript
 
 /// Characters in a line of the reading column, on average. Guesses are for the Mac's type, whatever the theme: a row
 /// is measured as soon as it comes near.
-const ACROSS: u64 = 104
+priv const ACROSS: u64 = 104
 priv const TEXT_LINE: f32 = 23.0
 
 @derive(Copy, Eq) enum Part { Nothing, Text, Item, Heading, Table, Code }

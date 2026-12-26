@@ -120,7 +120,7 @@ priv fn Shown.cut_at(mut shown: Shown, room: f32) {
 }
 
 /// Whether a reply is being written, or was until a moment ago and still settles.
-fn Row.is_fresh(row: Row, now: u64) -> bool {
+priv fn Row.is_fresh(row: Row, now: u64) -> bool {
     let n = row.births.len()
     row.live || n > 0 && now < row.births[n - 1].at + 1_000_000_000
 }

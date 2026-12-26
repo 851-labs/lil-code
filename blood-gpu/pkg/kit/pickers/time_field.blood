@@ -44,7 +44,7 @@ pub fn TimePicker.on<Msg>(mut s: TimePicker, m: TimeMsg, mut cmds: ui.Cmds<Msg>)
 }
 
 /// `by` on, around the clock. The other parts stay.
-fn DayTime.step(t: DayTime, part: TimePart, by: i64) -> DayTime {
+priv fn DayTime.step(t: DayTime, part: TimePart, by: i64) -> DayTime {
     match part {
         .Hour => DayTime { hour: (t.hour + by % 24 + 24) % 24, ..t }
         .Minute => DayTime { minute: (t.minute + by % 60 + 60) % 60, ..t }

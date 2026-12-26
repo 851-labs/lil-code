@@ -62,7 +62,7 @@ pub fn button_width<Msg>(mut v: ui.View<Msg>, label: str, b: Button, m: Metrics)
     if b.max_w > 0.0 { std.num.min(w, b.max_w) } else { w }
 }
 /// The room for the symbol beside a title.
-fn Button.beside(b: Button, m: Metrics) -> f32 {
+priv fn Button.beside(b: Button, m: Metrics) -> f32 {
     if !b.symbol.is_none() { b.symbol.width(m.title_size(b.size)) + SYMBOL_GAP } else { 0.0 }
 }
 

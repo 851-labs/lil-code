@@ -73,7 +73,7 @@ priv const PALETTE_W: f32 = 400.0
 priv const LIFT_MS: i64 = 50
 
 /// One that is open from the start as part of a page, and leaves the keyboard where it is.
-pub fn CommandPalette.embedded(query: str) -> CommandPalette {
+fn CommandPalette.embedded(query: str) -> CommandPalette {
     CommandPalette { stage: .Shown { back: ui.Id.none() }, query: query.clone(), embedded: true }
 }
 

@@ -2,7 +2,7 @@
 /// form is `segmented`.
 namespace kit
 
-const EDGE: f32 = 2.0
+priv const EDGE: f32 = 2.0
 priv const BETWEEN: f32 = 5.0
 
 @derive(Copy) pub struct Tabs {

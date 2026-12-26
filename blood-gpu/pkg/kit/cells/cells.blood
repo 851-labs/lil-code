@@ -13,7 +13,7 @@ fn is_blank(b: u8) -> bool { b == ' ' || b == '\t' }
 /// One character of a line: its bytes and its columns.
 @derive(Copy) struct Cell { at: u64, end: u64, col: u64, wide: u64 }
 /// The character at byte `at`, which starts in column `col`.
-fn cell(line: [u8], at: u64, col: u64, tab: u64) -> Cell {
+priv fn cell(line: [u8], at: u64, col: u64, tab: u64) -> Cell {
     let b = line[at]
     if b == '\t' { return Cell { at, end: at + 1, col, wide: tab - col % tab } }
     if b < 0x80 && (at + 1 == line.len() || line[at + 1] < 0x80) { return Cell { at, end: at + 1, col, wide: 1 } }

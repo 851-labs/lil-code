@@ -30,12 +30,12 @@ pub fn sample_windows() -> Vec<Image> {
 }
 
 /// The image `source` stretched over the open container, which is `w` by `h`.
-pub fn paint<Msg>(mut v: ui.View<Msg>, source: str, w: f32, h: f32) {
+fn paint<Msg>(mut v: ui.View<Msg>, source: str, w: f32, h: f32) {
     v.picture("picture", ui.Size { w, h }, ui.Picture { name: source.clone() }, ui.StyleId.none())
 }
 
 /// The largest size with the image's shape that fits in `room`. It scales up too.
-pub fn Image.fit(i: Image, room: ui.Size) -> ui.Size {
+fn Image.fit(i: Image, room: ui.Size) -> ui.Size {
     if i.width == 0 || i.height == 0 { return room }
     let (w, h) = (i.width.to_f32(), i.height.to_f32())
     let scale = std.num.min(room.w / w, room.h / h)
@@ -43,14 +43,14 @@ pub fn Image.fit(i: Image, room: ui.Size) -> ui.Size {
 }
 
 /// What VoiceOver says about an image: its name, and why there is nothing to see.
-pub fn Image.spoken(i: Image) -> str { "${i.name}${i.look.excuse()}" }
+fn Image.spoken(i: Image) -> str { "${i.name}${i.look.excuse()}" }
 /// Why there is nothing to see, to follow a name.
 fn Look.excuse(l: Look) -> view str from {} {
     match l { .Ready => "", .Loading => ", loading", .Missing => ", preview unavailable" }
 }
 
 /// The fill, the image or what stands in for it, and the edge. It fills the open container, which is `size`.
-fn face<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, radius: f32, dim: f32, p: kit.Palette) {
+priv fn face<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, radius: f32, dim: f32, p: kit.Palette) {
     let whole = ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }
     let hold = v.style(ui.Style { radius, clip_children: true, bg: .Some(p.quaternary) })
     v.stack("face", ui.Box { style: hold, ..whole }) { mut v =>

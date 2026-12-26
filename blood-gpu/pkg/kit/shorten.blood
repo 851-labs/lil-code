@@ -30,7 +30,7 @@ pub fn shorten<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32, cut: 
 }
 
 /// How much of a name comes before its ending: 5 of "notes.txt". ".gitignore" is all name.
-pub fn stem(name: str) -> u64 {
+fn stem(name: str) -> u64 {
     let at: u64 = 0
     for i in 1..name.len() { if name.byte(i) == '.' { at = i } }
     if at == 0 { name.len() } else { at }

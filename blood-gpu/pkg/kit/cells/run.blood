@@ -4,7 +4,7 @@ namespace kit.cells
 
 pub fn font() -> ui.Font { Face {}.font() }
 /// The usual height of a row.
-pub const LINE: f32 = 20.0
+const LINE: f32 = 20.0
 /// How large the letters are, and how high a row is.
 @derive(Copy, Eq) struct Face { size: f32 = kit.BODY, line: f32 = LINE }
 fn Face.font(f: Face) -> ui.Font { ui.Font.sized(f.size, ui.FACE_MONO) }

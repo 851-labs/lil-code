@@ -119,7 +119,7 @@ fn RowArt.paint_letters<Msg>(a: RowArt, mut v: ui.View<Msg>, at: RowAt) {
 /// From the top of a line to the underline: just below the letters.
 priv const UNDER: f32 = 12.5
 
-fn bar<Msg>(mut v: ui.View<Msg>, row: ui.Rect, down: f32, fill: ui.Color) {
+priv fn bar<Msg>(mut v: ui.View<Msg>, row: ui.Rect, down: f32, fill: ui.Color) {
     let at = ui.Rect.new(row.x, row.y + ui.engine.on_pixels(down), row.w, 1.0)
     let _ = v.paint_rect(ui.PaintRect { at, fill })
 }

@@ -9,7 +9,7 @@ fn State.pane_with(s: State, id: str) -> Option<PaneId> {
     .None
 }
 /// The pane in the hand.
-pub fn State.carried(s: State, carry: kit.reorder.Carry) -> Option<PaneId> { s.pane_with(carry.held()?.id) }
+fn State.carried(s: State, carry: kit.reorder.Carry) -> Option<PaneId> { s.pane_with(carry.held()?.id) }
 
 /// Lets a pane be dragged by `node`, which was just closed: its header. Buttons and tabs in it still work.
 /// `press` is the dock's own `.Press(pane)`, which the drag would keep from the pane.

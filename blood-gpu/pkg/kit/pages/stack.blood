@@ -24,7 +24,7 @@ pub fn door<Msg>(mut v: ui.View<Msg>, stack: ui.Id, from: ui.Id) -> Door {
     Door { from, to: if v.is_focused(from) { back_id(stack) } else { ui.NO_KEY } }
 }
 /// The way back in a stack or a master-detail, for `cmds.focus`.
-pub fn back_id(stack: ui.Id) -> ui.Id { kit.touch_id(stack.child("bar").child("at").child("back")) }
+priv fn back_id(stack: ui.Id) -> ui.Id { kit.touch_id(stack.child("bar").child("at").child("back")) }
 
 /// The app's own pages, the first at the bottom.
 pub struct Stack<Page> {
@@ -72,9 +72,9 @@ pub struct Shown {
     pub h: f32
 }
 
-pub const BAR_H: f32 = 36.0
+const BAR_H: f32 = 36.0
 /// The room under the bar.
-pub fn Shown.page_size(b: Shown) -> ui.Size { ui.Size { w: b.w, h: b.h - BAR_H } }
+priv fn Shown.page_size(b: Shown) -> ui.Size { ui.Size { w: b.w, h: b.h - BAR_H } }
 /// This near to its place a page has arrived.
 priv const STILL: f32 = 0.002
 

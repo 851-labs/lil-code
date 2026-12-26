@@ -33,7 +33,7 @@ priv fn Edges.over(e: Edges, at: ui.Rect) -> Edges {
     }
 }
 /// The rect, on half points: the pixels of a Retina display, so panes that touch move by the same ones.
-fn Edges.rect(e: Edges, at: ui.Rect) -> ui.Rect {
+pub fn Edges.rect(e: Edges, at: ui.Rect) -> ui.Rect {
     let to = e.over(at)
     let (x, y) = (half(to.left.x), half(to.top.x))
     ui.Rect.new(x, y, std.num.max(half(to.right.x) - x, 0.0), std.num.max(half(to.bottom.x) - y, 0.0))

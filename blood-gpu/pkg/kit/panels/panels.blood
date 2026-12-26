@@ -82,7 +82,7 @@ pub struct Side { pub label: view str, pub panels: view Vec<Panel>, pub w: f32, 
 /// How tall the bodies are now, and where they are going.
 struct Plan { now: Vec<f32>, to: Vec<f32>, open: Vec<bool>, bar: ui.Id }
 /// How tall body `i` is laid out: what it is going to have, so that nothing in it moves on the way.
-fn Plan.height(l: Plan, i: u64) -> f32 { std.num.max(l.now[i], l.to[i]) }
+priv fn Plan.height(l: Plan, i: u64) -> f32 { std.num.max(l.now[i], l.to[i]) }
 
 /// `body` draws panel `i` in a box as wide as the side bar and as tall as its last argument.
 pub fn draw<Msg: std.Clone>(
@@ -110,7 +110,7 @@ pub fn draw<Msg: std.Clone>(
 
 priv fn clips<Msg>(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { clip_children: true }) }
 
-fn plan<Msg>(mut v: ui.View<Msg>, s: Panels, b: Side, bar: ui.Id, p: kit.Palette) -> Plan {
+priv fn plan<Msg>(mut v: ui.View<Msg>, s: Panels, b: Side, bar: ui.Id, p: kit.Palette) -> Plan {
     let panels = b.panels.view_of()
     let open = [s.is_open(x.id) for x in panels]
     let to = bodies(open, [s.share(x.id) for x in panels], b.h - HEAD * panels.len().to_f32())
@@ -126,9 +126,9 @@ fn plan<Msg>(mut v: ui.View<Msg>, s: Panels, b: Side, bar: ui.Id, p: kit.Palette
 
 priv fn head_key(id: str) -> str { "head $id" }
 /// What has the keyboard in the title of panel `id`, for `cmds.focus`.
-pub fn head_id(side: ui.Id, id: str) -> ui.Id { kit.touch_id(side.child("panels").child(head_key(id))) }
+priv fn head_id(side: ui.Id, id: str) -> ui.Id { kit.touch_id(side.child("panels").child(head_key(id))) }
 
-fn head<Msg: std.Clone>(
+priv fn head<Msg: std.Clone>(
     mut v: ui.View<Msg>, b: Side, plan: Plan, i: u64, p: kit.Palette, send: |move PanelMsg| -> Msg
 ) {
     let one: view Panel = b.panels[i]
@@ -205,7 +205,7 @@ priv const GRIP: f32 = 6.0
 priv const STEP: f32 = 10.0
 
 /// Over the upper edge of each title that has an open panel over it and one under it.
-fn grips<Msg>(
+priv fn grips<Msg>(
     mut v: ui.View<Msg>, s: Panels, b: Side, plan: Plan, p: kit.Palette, send: |move PanelMsg| -> Msg
 ) {
     let y: f32 = 0.0

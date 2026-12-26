@@ -2,7 +2,7 @@
 namespace kit.navigation
 
 /// Rows are ready this far beyond the edges.
-const BEYOND: f32 = 60.0
+priv const BEYOND: f32 = 60.0
 
 /// Draws the list, `w` by `h`, in the open container. Over a sidebar's material, give it `p.on_pane()`.
 pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
@@ -99,7 +99,7 @@ pub fn State.row_at(s: State, y: f32, now: u64) -> Option<str> {
     }
 }
 
-fn State.reply(s: State, move e: ui.InputEvent, now: u64) -> ui.Reply<Msg> {
+priv fn State.reply(s: State, move e: ui.InputEvent, now: u64) -> ui.Reply<Msg> {
     if s.held.input(e) is .Some(r) {
         return match r { .Send(m) => .Send(.Roll(m)), .Menu(m) => .Menu(.Roll(m)), .Take => .Take, .Pass => .Pass }
     }

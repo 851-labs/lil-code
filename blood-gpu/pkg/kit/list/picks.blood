@@ -18,7 +18,7 @@ pub struct Picks {
 }
 
 pub fn Picks.new(many: bool) -> Picks { Picks { many } }
-pub fn Picks.has(s: Picks, row: u64) -> bool {
+fn Picks.has(s: Picks, row: u64) -> bool {
     // A rubber band over a grid leaves a run in each of its lines.
     let low: u64 = 0
     let high = s.runs.len()
@@ -31,7 +31,7 @@ pub fn Picks.has(s: Picks, row: u64) -> bool {
 /// Nothing is chosen, and the keyboard is on no row.
 fn Picks.is_new(s: Picks) -> bool { s.runs.is_empty() && s.anchor is .None && s.cursor is .None }
 /// How many rows are chosen. Headers in the middle of a run count too.
-pub fn Picks.count(s: Picks) -> u64 {
+fn Picks.count(s: Picks) -> u64 {
     let n: u64 = 0
     for r in s.runs { n += r.to - r.from }
     n
@@ -54,8 +54,8 @@ pub fn Picks.only(mut s: Picks, row: u64) {
     s.cursor = .Some(row)
 }
 /// Moves the keyboard to `row` without choosing it.
-pub fn Picks.stand(mut s: Picks, row: u64) { s.cursor = .Some(row) }
-pub fn Picks.clear(mut s: Picks) {
+fn Picks.stand(mut s: Picks, row: u64) { s.cursor = .Some(row) }
+fn Picks.clear(mut s: Picks) {
     s.runs = []
     s.kept = []
     s.anchor = .None
@@ -68,7 +68,7 @@ fn Picks.all(mut s: Picks, count: u64, first: u64) {
     if s.cursor is .None { s.cursor = .Some(first) }
 }
 /// Adds the row or takes it out, as Command does.
-fn Picks.toggle(mut s: Picks, row: u64) {
+priv fn Picks.toggle(mut s: Picks, row: u64) {
     let had = s.has(row)
     let one = Run { from: row, to: row + 1 }
     s.kept = without(s.runs, one)
@@ -90,7 +90,7 @@ fn Picks.press(mut s: Picks, row: u64, mods: ui.Mods) {
 }
 
 /// Chooses these, which are in order, and leaves the keyboard on the first.
-pub fn Picks.these(mut s: Picks, rows: [u64]) {
+fn Picks.these(mut s: Picks, rows: [u64]) {
     s.clear()
     s.runs = runs_of(rows)
     if !rows.is_empty() {

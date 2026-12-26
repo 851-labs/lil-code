@@ -29,7 +29,7 @@ fn Row.line_on(r: Row, side: Side) -> Option<u64> {
     if found is .Some(i) { .Some(i.to_u64()) } else { .None }
 }
 /// The line in a row, and the old one if there are two.
-fn Row.line(r: Row) -> Option<u64> { r.line_on(if r.line_on(.Old) is .None { .New } else { .Old }) }
+pub fn Row.line(r: Row) -> Option<u64> { r.line_on(if r.line_on(.Old) is .None { .New } else { .Old }) }
 
 /// Works out the rows again. What was at the top stays there.
 fn State.arrange(mut s: State) { s.arrange_at(s.held.target()) }

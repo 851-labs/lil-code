@@ -11,7 +11,7 @@ namespace kit
 /// Rows, cards and panes. The same way in and out: that is what keeps edges together.
 const LAYOUT: ui.motion.Spring = ui.motion.Spring { duration: 0.32, bounce: 0.0 }
 /// One box becoming another somewhere else, with a trace of life at the end.
-pub const MORPH: ui.motion.Spring = ui.motion.Spring { duration: 0.38, bounce: 0.1 }
+const MORPH: ui.motion.Spring = ui.motion.Spring { duration: 0.38, bounce: 0.1 }
 /// Text and icons that appear and go.
 const FADE: ui.motion.Spring = ui.motion.Spring { duration: 0.2, bounce: 0.0 }
 /// A capsule that rises under a press and springs back: stiffness 540, damping 34 and 24.
@@ -76,10 +76,10 @@ pub struct Motion {
 
 priv fn Motion.stretch(m: Motion) -> f32 { m.pace * if m.slow { SLOW } else { 1.0 } }
 
-pub fn Motion.spring(m: Motion, s: ui.motion.Spring) -> ui.motion.Spring { paced(s, m.stretch(), m.bounce) }
+fn Motion.spring(m: Motion, s: ui.motion.Spring) -> ui.motion.Spring { paced(s, m.stretch(), m.bounce) }
 
 /// The layout spring for a number `draw` works out itself with `v.spring`.
-pub fn Motion.token(m: Motion) -> ui.motion.Token {
+fn Motion.token(m: Motion) -> ui.motion.Token {
     let s = if m.calm { ui.motion.Spring { duration: 0.001, bounce: 0.0 } } else { m.spring(LAYOUT) }
     ui.motion.Token { enter: s, exit: s }
 }
@@ -127,7 +127,7 @@ pub fn Motion.shared(m: Motion, s: ui.Style) -> ui.Style {
 }
 
 /// Content that fades in and out where it is. In a shared box it rides along.
-pub fn Motion.fade(m: Motion, s: ui.Style) -> ui.Style {
+fn Motion.fade(m: Motion, s: ui.Style) -> ui.Style {
     if m.calm { return m.appear(s) }
     ui.Style { transition: .Curve(m.spring(FADE)), ..m.appear(s) }
 }

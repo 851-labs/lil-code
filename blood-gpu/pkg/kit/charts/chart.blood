@@ -29,7 +29,7 @@ pub struct Chart {
 
 fn Chart.label(c: Chart, i: u64) -> str { if i < c.labels.len() { c.labels[i].clone() } else { "" } }
 /// How many places there are.
-fn Chart.places(c: Chart) -> u64 {
+priv fn Chart.places(c: Chart) -> u64 {
     let n = c.labels.len()
     for s in c.series { n = std.num.max(n, s.values.len()) }
     n
@@ -52,7 +52,7 @@ fn Chart.scale(c: Chart, h: f32) -> Scale {
 }
 
 /// The color of the series at `i`, or gray from the ninth on.
-pub fn series_ink(i: u64, p: kit.Palette) -> ui.Color {
+fn series_ink(i: u64, p: kit.Palette) -> ui.Color {
     let all = kit.Hue.values()
     if i < all.len() { all[i].color(p) } else { p.secondary }
 }

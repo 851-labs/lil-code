@@ -38,7 +38,7 @@ fn field_problem<Msg>(mut v: ui.View<Msg>, problem: str, w: f32, h: f32, p: Pale
 }
 
 /// The style of a field on a box that something else draws. `ink` is the text's, or the prompt's while it is empty.
-pub fn bare_field<Msg>(mut v: ui.View<Msg>, ink: ui.Color, pad: ui.Insets, p: Palette) -> ui.StyleId {
+fn bare_field<Msg>(mut v: ui.View<Msg>, ink: ui.Color, pad: ui.Insets, p: Palette) -> ui.StyleId {
     let clear: Option<ui.Color> = .Some(ui.Color.clear())
     v.style(ui.Style {
         bg: clear, hover_bg: clear, pressed_bg: clear, color: .Some(ink), caret_ink: .Some(p.accent)

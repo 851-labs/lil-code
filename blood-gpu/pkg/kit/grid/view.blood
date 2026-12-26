@@ -158,7 +158,7 @@ priv fn State.draw_lines<M: std.Clone>(
     v.end(move list)
 }
 /// The heading that stays at the top while its cells pass under it. The next one pushes it out.
-fn Layout.pinned(s: Layout, up: f32) -> Option<ui.Sticky> {
+priv fn Layout.pinned(s: Layout, up: f32) -> Option<ui.Sticky> {
     let n = s.span_at(up)
     let g = s.spans[n]
     if g.body <= g.top || g.top >= up { return .None }

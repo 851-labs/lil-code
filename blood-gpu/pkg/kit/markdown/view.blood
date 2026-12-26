@@ -76,7 +76,7 @@ priv fn Doc.block(source: str, move spans: Vec<ui.RichSpan>) -> Doc {
 }
 
 /// The words that are selected.
-pub fn State.selected(s: State) -> str { s.taken(.Words) }
+fn State.selected(s: State) -> str { s.taken(.Words) }
 priv fn State.taken(s: State, kind: CopyKind) -> str {
     let .Some(chosen) = s.selection else { return "" }
     let (a, b) = chosen.bytes(0) ?? return ""

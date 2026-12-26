@@ -3,14 +3,14 @@ namespace kit.commands
 
 /// Where a rule holds, see `Binding.place`.
 @derive(Eq) struct Place { all: Vec<str> = [], none: Vec<str> = [] }
-fn Place.of(text: str) -> Place {
+priv fn Place.of(text: str) -> Place {
     let p = Place {}
     for word in std.text.split_whitespace(text) {
         if word.starts_with("!") { p.none.push(word[1..].clone()) } else { p.all.push(word.clone()) }
     }
     p
 }
-fn Place.holds(p: Place, now: [str]) -> bool {
+priv fn Place.holds(p: Place, now: [str]) -> bool {
     p.all.all { word => has(now, word) } && !p.none.any { word => has(now, word) }
 }
 priv fn has(words: [str], word: str) -> bool {
@@ -35,7 +35,7 @@ struct Rule {
     listed: bool = false
 }
 /// Of two rules for the same keys the higher one counts: the one for a closer place, then the person's own.
-fn Rule.weight(r: Rule) -> u64 {
+priv fn Rule.weight(r: Rule) -> u64 {
     r.place.all.len() * 4 + (if r.own { 2u64 } else { 0u64 }) + (if r.place.none.is_empty() { 0u64 } else { 1u64 })
 }
 
@@ -104,7 +104,7 @@ pub fn Keymap.set(mut m: Keymap, command: str, move keys: Vec<kit.Keys>) {
     m.build()
 }
 /// Gives it the usual ones back.
-pub fn Keymap.reset(mut m: Keymap, command: str) {
+fn Keymap.reset(mut m: Keymap, command: str) {
     m.chosen.retain({ c => c.command != command })
     m.build()
 }
@@ -171,7 +171,7 @@ pub fn Keymap.save(m: Keymap) -> str {
 }
 /// Takes what `save` wrote, in place of what was chosen before. Gives back the lines it can't use, with a command or
 /// keys that it doesn't know. Empty lines and those that start with "#" are for people.
-pub fn Keymap.load(mut m: Keymap, text: str) -> Vec<str> {
+fn Keymap.load(mut m: Keymap, text: str) -> Vec<str> {
     m.chosen.clear()
     let wrong: Vec<str> = []
     for line in text.split("\n") {

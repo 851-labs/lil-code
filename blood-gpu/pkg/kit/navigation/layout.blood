@@ -10,7 +10,7 @@ namespace kit.navigation
     disclosure: f32
 }
 /// `more` is what the theme adds to the height of a row.
-fn Metrics.of(item: Item, more: f32) -> Metrics {
+pub fn Metrics.of(item: Item, more: f32) -> Metrics {
     let height = item.height + more
     Metrics {
         height, content_height: height, opacity: 1.0, indent: item.indentation
@@ -18,7 +18,7 @@ fn Metrics.of(item: Item, more: f32) -> Metrics {
         disclosure: if item.expanded ?? false { 1.0 } else { 0.0 }
     }
 }
-fn Metrics.collapsed(m: Metrics) -> Metrics { Metrics { height: 0.0, opacity: 0.0, ..m } }
+priv fn Metrics.collapsed(m: Metrics) -> Metrics { Metrics { height: 0.0, opacity: 0.0, ..m } }
 priv fn Metrics.toward(m: Metrics, end: Metrics, progress: f32) -> Metrics {
     if progress >= 1.0 { return end }
     if progress <= 0.0 || m == end { return m }

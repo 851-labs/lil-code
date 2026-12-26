@@ -26,19 +26,19 @@ fn Heights.grown(move s: Heights, more: f32) -> Heights {
         .Own(tops) => .Own([tops[i] + more * i.to_f32() for i in 0..tops.len()])
     }
 }
-pub fn Heights.count(s: Heights) -> u64 {
+fn Heights.count(s: Heights) -> u64 {
     match s { .Same { count, .. } => count, .Own(tops) => tops.len().saturating_sub(1) }
 }
 /// The top of a row. That of the row after the last is where the content ends.
-pub fn Heights.top(s: Heights, row: u64) -> f32 {
+fn Heights.top(s: Heights, row: u64) -> f32 {
     match s { .Same { h, .. } => h * row.to_f32(), .Own(tops) => if tops.is_empty() { 0.0 } else { tops[row] } }
 }
-pub fn Heights.height(s: Heights, row: u64) -> f32 {
+fn Heights.height(s: Heights, row: u64) -> f32 {
     match s { .Same { h, .. } => h, .Own(tops) => tops[row + 1] - tops[row] }
 }
-pub fn Heights.all(s: Heights) -> f32 { s.top(s.count()) }
+fn Heights.all(s: Heights) -> f32 { s.top(s.count()) }
 /// The row at `y`, the first one above them and the last one below.
-pub fn Heights.at(s: Heights, y: f32) -> u64 {
+fn Heights.at(s: Heights, y: f32) -> u64 {
     let n = s.count()
     if n == 0 || y <= 0.0 { return 0 }
     match s {

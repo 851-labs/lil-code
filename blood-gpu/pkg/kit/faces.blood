@@ -4,10 +4,10 @@ namespace kit
 
 pub const FACE_CODE_MEDIUM: u8 = ui.FACE_USER
 pub const FACE_CODE_SEMIBOLD: u8 = ui.FACE_USER + 1u8
-pub const FACE_ROUND: u8 = ui.FACE_USER + 2u8
-pub const FACE_ROUND_MEDIUM: u8 = ui.FACE_USER + 3u8
-pub const FACE_ROUND_SEMIBOLD: u8 = ui.FACE_USER + 4u8
-pub const FACE_ROUND_BOLD: u8 = ui.FACE_USER + 5u8
+const FACE_ROUND: u8 = ui.FACE_USER + 2u8
+const FACE_ROUND_MEDIUM: u8 = ui.FACE_USER + 3u8
+const FACE_ROUND_SEMIBOLD: u8 = ui.FACE_USER + 4u8
+const FACE_ROUND_BOLD: u8 = ui.FACE_USER + 5u8
 
 /// Every window that shows them asks for them once, when it opens (`ui.app.WindowSpec.faces`). Without this
 /// they are the system font.

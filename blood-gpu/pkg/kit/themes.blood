@@ -1,10 +1,10 @@
 /// The themes there are. `MAC` is the default, and is what every token stands for.
 namespace kit
 
-pub const MAC: Theme = Theme { name: "Mac" }
+const MAC: Theme = Theme { name: "Mac" }
 
 /// Dense, square and quick, for an editor or a terminal.
-pub const GRID: Theme = Theme {
+const GRID: Theme = Theme {
     name: "Grid"
     light: Colors {
         ink: .Some(0x161B22), secondary: 0.66, content: .Some(0xFAFBFC), window: .Some(0xF1F3F5)
@@ -49,7 +49,7 @@ pub const GRID: Theme = Theme {
 }
 
 /// Warm, large and round, with an accent of its own.
-pub const CLAY: Theme = Theme {
+const CLAY: Theme = Theme {
     name: "Clay"
     light: Colors {
         ink: .Some(0x3A2618), secondary: 0.72, content: .Some(0xFBF4E9), window: .Some(0xF5EBDC)

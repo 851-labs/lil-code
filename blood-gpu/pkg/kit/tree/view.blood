@@ -41,13 +41,13 @@ pub fn symbol_of(name: str) -> kit.Symbol {
 priv fn usual() -> Icons {
     Icons { icon: { name, kind => if kind is .File { symbol_of(name) } else { .Folder } } }
 }
-fn Icons.of(all: Icons, n: Node, open: bool) -> kit.Symbol {
+priv fn Icons.of(all: Icons, n: Node, open: bool) -> kit.Symbol {
     if !n.symbol.is_none() { return n.symbol.clone() }
     let icon = all.icon
     icon(n.name.clone(), if !n.folder { .File } else if open { .OpenFolder } else { .Folder }).clone()
 }
 
-fn Mark.color(m: Mark, p: kit.Palette) -> ui.Color {
+priv fn Mark.color(m: Mark, p: kit.Palette) -> ui.Color {
     match m {
         .None => p.label, .Ignored => p.tertiary, .New => kit.Tone.Good.words(p)
         .Changed => kit.Tone.Warning.words(p), .Renamed => kit.Tone.Accent.words(p)
@@ -291,7 +291,7 @@ priv fn State.draw_target(s: State, mut v: ui.View<Msg>, c: kit.reorder.Carry, p
 pub fn State.draw_carried<M>(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>) {
     s.draw_carried_with(usual(), c, p, mut v)
 }
-pub fn State.draw_carried_with<M>(
+priv fn State.draw_carried_with<M>(
     s: State, icons: Icons, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>
 ) {
     let .Some(h) = c.held() else { return }

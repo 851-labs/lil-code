@@ -89,7 +89,7 @@ priv fn State.move_by(mut s: State, from: Anchor, up: f32, down: f32, by: f32) -
     left
 }
 /// Fingers landing on a page that is still moving stop it where it is. One that is stretched stays so.
-fn State.catch(mut s: State, from: Anchor, up: f32, down: f32, at_ns: u64, now: u64) {
+priv fn State.catch(mut s: State, from: Anchor, up: f32, down: f32, at_ns: u64, now: u64) {
     let x = s.drift(now).x
     s.swipe = ui.engine.Swipe { down: true, at_ns }
     if !s.drifts(now) { return }
@@ -101,7 +101,7 @@ fn State.catch(mut s: State, from: Anchor, up: f32, down: f32, at_ns: u64, now: 
     s.settle()
 }
 /// The page is `out` past an end, moving at `v` points a second, and comes back as `NSScrollView` does.
-fn State.bounce(mut s: State, out: f32, v: f32, now: u64) {
+priv fn State.bounce(mut s: State, out: f32, v: f32, now: u64) {
     s.shift.snap(0.0)
     s.roll = .Bounce { end: 0.0, out, v, start_ns: now }
 }

@@ -53,15 +53,15 @@ priv const GLIDE_NS: u64 = 260_000_000
 priv const NUDGE: f32 = 60.0
 
 /// The scale that shows all of it.
-fn Zoom.fit(z: Zoom) -> f32 {
+priv fn Zoom.fit(z: Zoom) -> f32 {
     if z.content.w <= 0.0 || z.content.h <= 0.0 || z.room.w <= 0.0 || z.room.h <= 0.0 { return 1.0 }
     let all = std.num.min(z.room.w / z.content.w, z.room.h / z.content.h)
     if z.grow is .Never { std.num.min(all, 1.0) } else { all }
 }
 /// The scale it is at, or on its way to.
-pub fn Zoom.scale(z: Zoom) -> f32 { z.to.scale }
+fn Zoom.scale(z: Zoom) -> f32 { z.to.scale }
 /// Whether all of it shows, as large as it goes.
-pub fn Zoom.is_fit(z: Zoom) -> bool { (z.to.scale / z.fit() - 1.0).abs() < 0.001 }
+fn Zoom.is_fit(z: Zoom) -> bool { (z.to.scale / z.fit() - 1.0).abs() < 0.001 }
 /// Whether a drag has somewhere to go.
 priv fn Zoom.pans(z: Zoom) -> bool {
     z.content.w * z.to.scale > z.room.w + 0.5 || z.content.h * z.to.scale > z.room.h + 0.5
@@ -76,7 +76,7 @@ priv fn Zoom.kept(z: Zoom, at: Place) -> Place {
     Place { scale, x: std.num.clamp(at.x, 0.0 - x, x), y: std.num.clamp(at.y, 0.0 - y, y) }
 }
 /// Where it is in this frame. Going straight between two places keeps the point still that the zoom is about.
-fn Zoom.at(z: Zoom, now: u64) -> Place {
+priv fn Zoom.at(z: Zoom, now: u64) -> Place {
     if !z.is_moving(now) { return z.to }
     let t = now.saturating_sub(z.began).to_f32() / GLIDE_NS.to_f32()
     let left = (1.0 - t) * (1.0 - t) * (1.0 - t)
@@ -86,7 +86,7 @@ fn Zoom.at(z: Zoom, now: u64) -> Place {
         y: z.to.y + (z.from.y - z.to.y) * left
     }
 }
-fn Zoom.is_moving(z: Zoom, now: u64) -> bool { z.glides && now < z.began + GLIDE_NS }
+priv fn Zoom.is_moving(z: Zoom, now: u64) -> bool { z.glides && now < z.began + GLIDE_NS }
 
 @derive(Copy, Eq) enum Way { Jump, Glide }
 priv fn Zoom.go(mut z: Zoom, at: Place, how: Way, now: u64) {

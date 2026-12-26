@@ -30,7 +30,7 @@ namespace kit
 /// What the person wants. The owner can say no, with a `problem`.
 @derive(Eq) pub enum Recorded { Nothing, Set(Keys), Clear }
 
-pub fn Recorder.is_listening(s: Recorder) -> bool { !s.at.is_none() }
+fn Recorder.is_listening(s: Recorder) -> bool { !s.at.is_none() }
 
 pub fn Recorder.on<Msg>(mut s: Recorder, m: RecorderMsg, mut cmds: ui.Cmds<Msg>) -> Recorded {
     match m {

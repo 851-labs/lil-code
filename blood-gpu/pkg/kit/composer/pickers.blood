@@ -8,7 +8,7 @@ fn face_w<Msg>(mut v: ui.View<Msg>, title: str, symbol: kit.Symbol, m: kit.Metri
     kit.QuietLabel { trail: 12.5, ..label_of(symbol, m) }.width(mut v, title)
 }
 
-fn Picker.key(p: Picker) -> str { match p { .Access => "access", .Harness => "harness", .Model => "model" } }
+pub fn Picker.key(p: Picker) -> str { match p { .Access => "access", .Harness => "harness", .Model => "model" } }
 fn Picker.name(p: Picker) -> str { match p { .Access => "Access", .Harness => "Choose Harness", .Model => "Model" } }
 fn State.box(s: State, p: Picker) -> view kit.ComboBox from { s } {
     match p { .Access => s.access, .Harness => s.harness, .Model => s.model }

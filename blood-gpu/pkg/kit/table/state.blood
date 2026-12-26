@@ -188,9 +188,9 @@ fn State.has(s: State, e: Edit, places: [Place]) -> bool {
 }
 /// The columns as they stand now, for the next time.
 pub fn State.columns(s: State) -> Vec<Column> { [s.columns.all[i].clone() for i in s.columns.order] }
-pub fn State.ids(s: State) -> [str] { s.ids.view_of() }
+fn State.ids(s: State) -> [str] { s.ids.view_of() }
 pub fn State.chosen(s: State) -> Vec<str> { [s.ids[i].clone() for i in s.rows.picks.rows()] }
-pub fn State.choose(mut s: State, id: str, now: u64) {
+fn State.choose(mut s: State, id: str, now: u64) {
     let .Some(i) = s.ids.find_index({ one => one == id }) else { return }
     s.rows.picks.only(i)
     s.rows.reveal(i, now)
@@ -205,18 +205,12 @@ pub fn State.choose_all(mut s: State, ids: Vec<str>, now: u64) {
     s.rows.picks.these(rows)
     if !rows.is_empty() { s.rows.reveal(rows[0], now) }
 }
-/// The row that is chosen, if it is the only one.
-pub fn State.chosen_one(s: State) -> Option<str> {
-    if s.count() != 1 { return .None }
-    let all = s.chosen()
-    .Some(all[0].clone())
-}
 /// Whether the row at this place is. It copies nothing.
 pub fn State.is_chosen(s: State, row: u64) -> bool { s.rows.picks.has(row) }
 /// How many rows are chosen.
 pub fn State.count(s: State) -> u64 { s.rows.picks.count() }
 /// The row and the column that the keyboard is in.
-pub fn State.cell(s: State) -> Option<(str, str)> {
+fn State.cell(s: State) -> Option<(str, str)> {
     let row = s.rows.picks.at()?
     let at = s.here()?
     .Some((s.ids[row].clone(), s.columns.all[at].id.clone()))

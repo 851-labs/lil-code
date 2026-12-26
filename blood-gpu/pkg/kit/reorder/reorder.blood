@@ -24,13 +24,13 @@ namespace kit.reorder
 
 /// Where an item is along its list while nothing is dragged.
 @derive(Copy, Eq, Show) pub struct Slot { pub start: f32, pub len: f32 }
-pub fn Slot.end(s: Slot) -> f32 { s.start + s.len }
-pub fn Slot.middle(s: Slot) -> f32 { s.start + s.len / 2.0 }
+fn Slot.end(s: Slot) -> f32 { s.start + s.len }
+priv fn Slot.middle(s: Slot) -> f32 { s.start + s.len / 2.0 }
 
 /// The index an item lands at, among the others: 0 is before all of them. `start` and `end` are the edges of
 /// what is carried, and `from` is its own index if it comes from this list. An item steps aside once the edge
 /// that comes at it has passed its middle, so a long item can go past a short one at the very end too.
-pub fn landing(slots: [Slot], from: Option<u64>, start: f32, end: f32) -> u64 {
+fn landing(slots: [Slot], from: Option<u64>, start: f32, end: f32) -> u64 {
     let to: u64 = 0
     for i in 0..slots.len() {
         let passed = match from {
@@ -46,7 +46,7 @@ pub fn landing(slots: [Slot], from: Option<u64>, start: f32, end: f32) -> u64 {
 }
 
 /// How far item `i` steps aside for one that takes `room` points, its gap included, and would land at `to`.
-pub fn shift(i: u64, from: Option<u64>, to: u64, room: f32) -> f32 {
+fn shift(i: u64, from: Option<u64>, to: u64, room: f32) -> f32 {
     let .Some(own) = from else { return if i >= to { room } else { 0.0 } }
     if i > own && i <= to { return -room }
     if i < own && i >= to { return room }
@@ -74,7 +74,7 @@ priv const NEAR: f32 = 28.0
 /// Points a second at the very end.
 priv const FASTEST: f32 = 720.0
 /// How fast a list whose view goes from `start` to `end` scrolls with the pointer at `at`: back below 0.
-pub fn pull(at: f32, start: f32, end: f32) -> f32 {
+fn pull(at: f32, start: f32, end: f32) -> f32 {
     let near = std.num.min(NEAR, (end - start) / 4.0)
     if near <= 0.0 { return 0.0 }
     let before = ui.clamp01((start + near - at) / near)
@@ -83,7 +83,7 @@ pub fn pull(at: f32, start: f32, end: f32) -> f32 {
 }
 
 /// A press that moves this far is a drag.
-pub const SLOP: f32 = 4.0
+const SLOP: f32 = 4.0
 
 /// What the hand holds, in window points.
 @derive(Eq) pub struct Held {
@@ -197,7 +197,7 @@ pub fn Carry.finish<Msg>(c: Carry, mut v: ui.View<Msg>, move nowhere: Msg, send:
 
 /// Scrolls a list while something is held near an end of it. `scroll` is the scroll view and `inner` the only box
 /// in it. Call it while `over` says the hand is there.
-pub fn Carry.creep<Msg>(
+fn Carry.creep<Msg>(
     c: Carry, mut v: ui.View<Msg>, scroll: ui.Id, inner: ui.Id, axis: Axis, send: |move CarryMsg| -> Msg
 ) {
     let .Some(h) = c.held else { return }
@@ -220,7 +220,7 @@ pub fn Carry.creep<Msg>(
 pub enum Tap<Msg> { Press(Msg), Click(Msg), Nothing }
 
 /// Lets `node`, which was just closed, be dragged as `id`. Give it `on_click` too, for the keyboard and VoiceOver.
-pub fn grab<Msg: std.Clone>(
+fn grab<Msg: std.Clone>(
     mut v: ui.View<Msg>, node: ui.Id, c: Carry, id: str, tap: Tap<Msg>, send: |move CarryMsg| -> Msg
 ) {
     v.on_drag(|e: ui.DragEvent| -> Option<Msg> {

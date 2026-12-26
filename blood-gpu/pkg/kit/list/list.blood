@@ -97,7 +97,6 @@ pub fn State.show(mut s: State, move items: Vec<Item>) {
 pub fn State.chosen(s: State) -> Vec<str> {
     [s.items[i].id.clone() for i in s.rows.picks.rows() if s.items[i].kind is .Item]
 }
-pub fn State.items(s: State) -> view Vec<Item> { s.items }
 pub fn State.focus_id(s: State) -> ui.Id { s.rows.focus_id() }
 /// Chooses an item and scrolls to it.
 pub fn State.choose(mut s: State, id: str, now: u64) {

@@ -35,7 +35,6 @@ pub fn Finder.new() -> Finder { Finder {} }
 pub fn Finder.wanted(s: Finder) -> Wanted { Wanted { text: s.query.value.clone(), how: s.how } }
 /// What goes in the place of what was found.
 pub fn Finder.replacement(s: Finder) -> str { s.with.value.clone() }
-pub fn Finder.replacing(s: Finder) -> bool { s.replacing }
 /// Opens it with `text`, such as the selection, or with what it had if that is empty.
 pub fn Finder.start(mut s: Finder, text: str, replacing: bool) {
     s.replacing = replacing

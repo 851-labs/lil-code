@@ -93,7 +93,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<E
 }
 
 /// Chooses a row, as a click or Return does. A folder folds instead, and the keyboard stays where it is.
-pub fn State.activate(mut s: State, id: str, keys: bool, now: u64, mut cmds: ui.Cmds<Msg>) -> Option<Event> {
+priv fn State.activate(mut s: State, id: str, keys: bool, now: u64, mut cmds: ui.Cmds<Msg>) -> Option<Event> {
     let .Some(i) = s.layout.index.lookup(id) else { return .None }
     if !(s.layout.slots[i].item.role is .Item) { return s.toggle(id) }
     if s.style is .Sidebar { cmds.focus(s.focus_id()) }

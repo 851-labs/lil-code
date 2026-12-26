@@ -4,8 +4,8 @@
 namespace kit.composer
 
 /// The panel at rest, and the most it grows to.
-pub const REST: f32 = 104.0
-pub const MOST: f32 = 212.0
+priv const REST: f32 = 104.0
+priv const MOST: f32 = 212.0
 /// Where the text starts in the panel.
 priv const TEXT_X: f32 = 16.0
 priv const TEXT_Y: f32 = 14.0
@@ -111,7 +111,7 @@ pub fn has_message(text: str) -> bool {
 }
 
 /// Whether the round button does anything now.
-pub fn ready(s: State, setup: Setup) -> bool {
+fn ready(s: State, setup: Setup) -> bool {
     if !setup.allowed { return false }
     match setup.primary { .Send => has_message(s.editor.shown()), .Stop => true, .Waiting => false }
 }
@@ -170,7 +170,7 @@ priv fn notice_h(setup: Setup) -> f32 {
 fn line_h(m: kit.Metrics) -> f32 { kit.line_of(m.type.body) }
 
 /// The height the panel settles at for `lines` lines of text in the theme's type, `p.m`.
-pub fn height(lines: u64, setup: Setup, m: kit.Metrics) -> f32 {
+fn height(lines: u64, setup: Setup, m: kit.Metrics) -> f32 {
     let extra = notice_h(setup)
     let least = if extra > 20.0 { REST + extra } else { REST }
     std.num.max(least, std.num.min(MOST, lines.to_f32() * line_h(m) + 66.0) + extra) + files_h(setup)

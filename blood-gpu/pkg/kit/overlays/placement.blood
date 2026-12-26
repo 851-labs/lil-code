@@ -19,7 +19,7 @@ pub struct Placement {
 /// The panel's frame in window points, y down. `fit` measures the panel for the room there is: first
 /// for the whole window, then for the side it ends up on if it is too tall for it. `.None` when the
 /// control is out of sight or nothing fits.
-pub fn Placement.frame(
+fn Placement.frame(
     p: Placement, anchor: ui.Rect, window: ui.Rect, rtl: bool, fit: |ui.Size| -> ui.Size
 ) -> Option<ui.Rect> {
     let m = std.num.max(p.inset, 0.0)

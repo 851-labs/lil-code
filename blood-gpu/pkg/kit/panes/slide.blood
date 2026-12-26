@@ -31,7 +31,7 @@ pub fn Slide.go(mut s: Slide, to: Widths, now: u64) {
 pub fn Slide.put(mut s: Slide, to: Widths) { s = Slide.at_rest(to) }
 pub fn Slide.busy(s: Slide, now: u64) -> bool { s.from != s.to && now < s.start + s.long }
 
-pub fn Slide.at(s: Slide, now: u64) -> Widths {
+fn Slide.at(s: Slide, now: u64) -> Widths {
     if !s.busy(now) { return s.to }
     let t = if now > s.start { (now - s.start).to_f32() / s.long.to_f32() } else { 0.0 }
     let e = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)

@@ -43,11 +43,11 @@ priv const JOINT: Shade = Shade { usual: 0.2, light: 0.8, dark: 0.8 }
 /// What a chosen segment adds to the control in a window behind others.
 priv const SEGMENT_BEHIND: Shade = Shade { usual: 0.141, light: 0.367, dark: 0.319 }
 
-fn Segment.label(g: Segment) -> str { if !g.name.is_empty() { g.name.clone() } else { g.title.clone() } }
+priv fn Segment.label(g: Segment) -> str { if !g.name.is_empty() { g.name.clone() } else { g.title.clone() } }
 priv fn is_in(list: [u64], i: u64) -> bool { for x in list { if x == i { return true } }; false }
 
 /// The room of a segment's symbol and what is between it and the title.
-fn Segment.lead(g: Segment, m: Metrics) -> f32 {
+priv fn Segment.lead(g: Segment, m: Metrics) -> f32 {
     if g.symbol.is_none() { return 0.0 }
     g.symbol.width(m.type.body) + if !g.title.is_empty() { SYMBOL_GAP } else { 0.0 }
 }
@@ -175,7 +175,7 @@ pub fn segmented<Msg>(
     }
 }
 
-fn Segmented.round(s: Segmented, p: Palette) -> f32 {
+priv fn Segmented.round(s: Segmented, p: Palette) -> f32 {
     if s.corners is .Capsule || s.corners is .Automatic && s.size.is_round() { return p.pill(p.height(s.size)) }
     match s.size {
         .Mini => p.m.radii.small, .Small => p.m.radii.field, .Regular | .Large | .ExtraLarge => p.m.radii.control

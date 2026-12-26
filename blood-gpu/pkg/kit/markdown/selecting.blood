@@ -14,7 +14,7 @@ fn Pos.before(a: Pos, b: Pos) -> bool { a.row < b.row || a.row == b.row && a.at 
     priv up: bool = false, priv goal: Option<f32> = .None
 }
 /// Where the selection starts and ends, in reading order.
-pub fn Selection.ends(s: Selection) -> (Pos, Pos) {
+fn Selection.ends(s: Selection) -> (Pos, Pos) {
     if s.head.before(s.from) { (s.head, s.to) } else if s.to.before(s.head) { (s.from, s.head) } else { (s.from, s.to) }
 }
 fn Selection.has(s: Selection, pos: Pos) -> bool {

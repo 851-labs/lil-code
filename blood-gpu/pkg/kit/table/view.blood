@@ -2,7 +2,7 @@
 namespace kit.table
 
 /// The header's height.
-pub const HEAD: f32 = 26.0
+const HEAD: f32 = 26.0
 /// Between the edge of a cell and its words.
 priv const PAD: f32 = 8.0
 /// Before and after a name that is edited in a list.

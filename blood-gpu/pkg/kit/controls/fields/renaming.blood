@@ -17,12 +17,12 @@ pub fn Renaming.of(name: str, whole: bool) -> Renaming {
     Renaming { field: move field }
 }
 /// The new name, if there is one that can be. `was` is the old one.
-pub fn Renaming.result(r: Renaming, was: str) -> Option<str> {
+fn Renaming.result(r: Renaming, was: str) -> Option<str> {
     let name = r.field.value
     if !r.problem.is_empty() || name.trim().is_empty() || name == was { .None } else { .Some(name.clone()) }
 }
 /// What a key means for the field that hasn't the keyboard yet. Until then what is typed comes to the view.
-pub fn Renaming.early(r: Renaming, key: ui.KeyIn) -> Option<FieldEvent> {
+fn Renaming.early(r: Renaming, key: ui.KeyIn) -> Option<FieldEvent> {
     match key {
         .Enter => .Some(.Enter), .Escape => .Some(.Escape)
         .Space => .Some(r.typing(" "))
@@ -31,6 +31,6 @@ pub fn Renaming.early(r: Renaming, key: ui.KeyIn) -> Option<FieldEvent> {
         _ => .None
     }
 }
-pub fn Renaming.typing(r: Renaming, text: str) -> FieldEvent {
+fn Renaming.typing(r: Renaming, text: str) -> FieldEvent {
     .Edit(ui.FieldChange { operation: .Type, selection: r.field.selection, text: text.clone() })
 }

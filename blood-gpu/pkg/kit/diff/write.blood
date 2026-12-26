@@ -22,7 +22,7 @@ priv struct Item {
 ///
 /// Lines that aren't picked stay as they are in the file that the patch is for. A patch without lines around its
 /// changes, as `git diff -U0` writes it, needs `--unidiff-zero` here too.
-pub fn File.patch(f: File, lines: [u64], way: Way) -> str {
+fn File.patch(f: File, lines: [u64], way: Way) -> str {
     let picked: Vec<bool> = Vec.filled(f.lines.len(), false)
     for i in lines { if i < f.lines.len() && !(f.lines[i].change is .Same) { picked[i] = true } }
     if f.status is .Binary || f.path.is_empty() || !picked.any({ on => on }) { return "" }

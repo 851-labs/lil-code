@@ -169,7 +169,7 @@ pub struct Type {
     pub mono: u8 = ui.FACE_MONO
 }
 
-pub fn Type.size(y: Type, t: Text) -> f32 {
+fn Type.size(y: Type, t: Text) -> f32 {
     match t {
         .LargeTitle => y.large_title, .Title => y.title, .Title2 => y.title2, .Title3 => y.title3, .Large => y.large
         .Headline | .Body | .Mono => y.body
@@ -178,7 +178,7 @@ pub fn Type.size(y: Type, t: Text) -> f32 {
 }
 
 /// The theme's face for one of the engine's weights.
-pub fn Type.face(y: Type, face: u8) -> u8 {
+fn Type.face(y: Type, face: u8) -> u8 {
     if face == ui.FACE_REGULAR {
         y.regular
     } else if face == ui.FACE_MEDIUM {
@@ -189,11 +189,11 @@ pub fn Type.face(y: Type, face: u8) -> u8 {
 }
 
 /// How tall AppKit makes a line of San Francisco at `size`.
-pub fn line_of(size: f32) -> f32 { std.f32.round(size * 0.966_796_88) + std.f32.round(size * 0.210_937_5) }
+fn line_of(size: f32) -> f32 { std.f32.round(size * 0.966_796_88) + std.f32.round(size * 0.210_937_5) }
 
 // What controls ask the palette of a frame
 
-pub fn Palette.size(p: Palette, t: Text) -> f32 { p.m.type.size(t) }
+fn Palette.size(p: Palette, t: Text) -> f32 { p.m.type.size(t) }
 /// The height of one line.
 pub fn Palette.line(p: Palette, t: Text) -> f32 { line_of(p.size(t)) }
 pub fn Palette.font(p: Palette, t: Text) -> ui.Font { p.weight(t, t.face()) }
@@ -204,7 +204,7 @@ pub fn Palette.centered(p: Palette, t: Text, face: u8 = ui.FACE_REGULAR) -> ui.F
     ui.Font.aligned(p.size(t), p.m.type.face(face), .Center)
 }
 /// For what is measured without a palette.
-pub fn Metrics.font(m: Metrics, t: Text, face: u8 = ui.FACE_REGULAR) -> ui.Font {
+fn Metrics.font(m: Metrics, t: Text, face: u8 = ui.FACE_REGULAR) -> ui.Font {
     ui.Font.sized(m.type.size(t), m.type.face(face))
 }
 
@@ -231,10 +231,10 @@ fn Palette.readable(p: Palette, ink: ui.Color, fill: ui.Color, usual: f32, least
 }
 
 /// A shadow's strength in this theme: `shadow_alpha: p.shadow(0.2)`.
-pub fn Palette.shadow(p: Palette, alpha: f32) -> f32 { ui.clamp01(alpha * p.m.shadow) }
+fn Palette.shadow(p: Palette, alpha: f32) -> f32 { ui.clamp01(alpha * p.m.shadow) }
 
 /// Glass as this theme has it: `ui.GlassLook { lift: 1.0, ..p.glass(radius) }`.
-pub fn Palette.glass(p: Palette, radius: f32) -> ui.GlassLook {
+fn Palette.glass(p: Palette, radius: f32) -> ui.GlassLook {
     ui.GlassLook { radius, frost: p.m.frost, tint: p.glass_tint, shadow: p.m.shadow, rim: p.m.rim }
 }
 
@@ -273,11 +273,11 @@ pub fn Palette.motion(p: Palette) -> Motion {
 /// One of the springs in motion.blood at the theme's pace.
 pub fn Palette.moves(p: Palette, t: ui.motion.Token) -> ui.motion.Token { p.m.moves(t) }
 /// For what is laid out without a palette.
-pub fn Metrics.moves(m: Metrics, t: ui.motion.Token) -> ui.motion.Token {
+fn Metrics.moves(m: Metrics, t: ui.motion.Token) -> ui.motion.Token {
     if m.pace == 1.0 && m.bounce == 1.0 { return t }
     ui.motion.Token { enter: m.spring(t.enter), exit: m.spring(t.exit) }
 }
-fn Metrics.spring(m: Metrics, s: ui.motion.Spring) -> ui.motion.Spring { paced(s, m.pace, m.bounce) }
+pub fn Metrics.spring(m: Metrics, s: ui.motion.Spring) -> ui.motion.Spring { paced(s, m.pace, m.bounce) }
 fn paced(s: ui.motion.Spring, pace: f32, bounce: f32) -> ui.motion.Spring {
     ui.motion.Spring { duration: s.duration * pace, bounce: std.num.min(s.bounce * bounce, 0.6) }
 }

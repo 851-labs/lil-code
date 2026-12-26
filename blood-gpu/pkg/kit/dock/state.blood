@@ -85,7 +85,7 @@ fn State.scene(s: State, room: Room) -> Scene {
 
 /// Changes the layout, and lets the panes move from where they show to where they belong. All changes go through
 /// here, also those that nobody asked for, as when a shell exits.
-pub fn State.change<R>(mut s: State, now: u64, work: |mut Tree| -> R) -> R {
+fn State.change<R>(mut s: State, now: u64, work: |mut Tree| -> R) -> R {
     let was = s.scene(s.room)
     let zoomed = s.tree.zoomed()
     let out = work(mut s.tree)
@@ -199,7 +199,7 @@ priv const KEYS: [(ui.KeyIn, ui.Mods, Act); 19] = [
 ]
 
 /// What a key asks of a pane. An app can ask this where its own keys arrive, or put the same ones into its menus.
-pub fn act_for(key: ui.KeyIn, mods: ui.Mods) -> Option<Act> {
+fn act_for(key: ui.KeyIn, mods: ui.Mods) -> Option<Act> {
     let key: ui.KeyIn = if key is .Char { ch: 'D' } { .Char { ch: 'd' } } else { key }
     for (k, m, act) in KEYS { if k == key && m == mods { return .Some(act) } }
     .None

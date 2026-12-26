@@ -38,7 +38,7 @@ fn close_place<Msg>(mut v: ui.View<Msg>, move g: Placed) {
 
 /// Puts `body`, which has a size of its own, at `x` and `y` of the open stack.
 @inline
-pub fn place_at<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, body: |mut ui.View<Msg>| -> ()) {
+fn place_at<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, body: |mut ui.View<Msg>| -> ()) {
     let hold = open_at(mut v, key, x, y)
     body(mut v)
     v.end(move hold)

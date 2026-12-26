@@ -178,7 +178,7 @@ priv fn put_file(mut v: ui.View<Msg>, g: Ground, file: str, x: f32, base: f32, w
 /// What stands in front of the name of a file that was read.
 priv const READ: str = "Read "
 /// The last part of a path.
-fn file_name(path: str) -> view str {
+priv fn file_name(path: str) -> view str {
     let b: [u8] = path
     let from = b.len()
     while from > 0 && b[from - 1] != '/' { from -= 1 }

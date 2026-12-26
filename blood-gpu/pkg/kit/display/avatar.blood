@@ -16,7 +16,7 @@ pub struct Person {
 
 /// The first letters of the first and the last word: "Ada King Lovelace" is AL. One letter for a single word, and
 /// none where there is no word. Of a mail address only the name counts.
-pub fn initials(name: str) -> str {
+fn initials(name: str) -> str {
     let at = name.find_from("@", 0) ?? 0
     let whole = if at == 0 { name.clone() } else { name[..at].clone().replace(".", " ").clone().replace("_", " ").clone() }
     let first = ""
@@ -75,13 +75,13 @@ pub fn avatar<Msg>(mut v: ui.View<Msg>, key: str, who: Person, a: Avatar, p: Pal
 
 /// How many of `n` people a stack with room for `most` shows, and how many are left for the number at its end. The
 /// number takes a place too, so it is never 1.
-pub fn stack_split(n: u64, most: u64) -> (u64, u64) {
+fn stack_split(n: u64, most: u64) -> (u64, u64) {
     let most = std.num.max(most, 1)
     if n <= most { (n, 0) } else { (most - 1, n - (most - 1)) }
 }
 
 /// "Ada, Grace and 3 more", as VoiceOver says a stack.
-pub fn stack_words(people: Vec<Person>, most: u64) -> str {
+fn stack_words(people: Vec<Person>, most: u64) -> str {
     let (shown, rest) = stack_split(people.len(), most)
     let names = [people[i].spoken() for i in 0..shown]
     if rest > 0 { names.push(if shown == 0 { "$rest people" } else { "$rest more" }) }
@@ -97,7 +97,7 @@ priv const OVERLAP: f32 = 0.15
 priv const STACK_GAP: f32 = 2.0
 
 /// How wide `avatars` comes out.
-pub fn avatars_width(n: u64, most: u64, side: f32) -> f32 {
+priv fn avatars_width(n: u64, most: u64, side: f32) -> f32 {
     let shown = std.num.min(n, std.num.max(most, 1))
     if shown == 0 { 0.0 } else { side + (shown - 1).to_f32() * std.f32.round(side * (1.0 - OVERLAP)) }
 }

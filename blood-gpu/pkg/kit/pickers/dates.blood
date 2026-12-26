@@ -9,13 +9,13 @@ priv const LAST_YEAR: i64 = 9999
 const FIRST: Date = Date { year: 1, month: 1, day: 1 }
 const LAST: Date = Date { year: LAST_YEAR, month: 12, day: 31 }
 
-pub fn is_leap(year: i64) -> bool { year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) }
-pub fn days_in(year: i64, month: i64) -> i64 {
+fn is_leap(year: i64) -> bool { year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) }
+fn days_in(year: i64, month: i64) -> i64 {
     match month { 2 => if is_leap(year) { 29 } else { 28 }, 4 | 6 | 9 | 11 => 30, _ => 31 }
 }
 
 /// `.None` for a day that isn't in the calendar, such as 30 February.
-pub fn Date.of(year: i64, month: i64, day: i64) -> Option<Date> {
+fn Date.of(year: i64, month: i64, day: i64) -> Option<Date> {
     if year < 1 || year > LAST_YEAR || month < 1 || month > 12 || day < 1 || day > days_in(year, month) { return .None }
     .Some(Date { year, month, day })
 }
@@ -42,7 +42,7 @@ fn Date.from_number(n: i64) -> Date {
     Date { year, month, day: left + 1 }
 }
 
-pub fn Date.add_days(d: Date, n: i64) -> Date { Date.from_number(d.number() + n) }
+fn Date.add_days(d: Date, n: i64) -> Date { Date.from_number(d.number() + n) }
 /// The same day `n` months on, or the last one of a shorter month.
 pub fn Date.add_months(d: Date, n: i64) -> Date {
     let all = d.year * 12 + d.month - 1 + n
@@ -52,8 +52,8 @@ pub fn Date.add_months(d: Date, n: i64) -> Date {
     Date { year, month, day: std.num.min(d.day, days_in(year, month)) }
 }
 /// 0 is Sunday.
-pub fn Date.weekday(d: Date) -> i64 { (d.number() + 1) % 7 }
-pub fn Date.is_before(d: Date, other: Date) -> bool { d.number() < other.number() }
+fn Date.weekday(d: Date) -> i64 { (d.number() + 1) % 7 }
+fn Date.is_before(d: Date, other: Date) -> bool { d.number() < other.number() }
 fn Date.is_in_month(d: Date, of: Date) -> bool { d.year == of.year && d.month == of.month }
 /// The first day of its week, when weeks start on `first`.
 fn Date.week_start(d: Date, first: i64) -> Date { d.add_days(-d.days_into_week(first)) }
@@ -125,7 +125,7 @@ fn format_parts(format: str) -> Vec<FormatPart> {
 }
 
 /// At least `n` digits.
-fn digits(x: i64, n: u64) -> str {
+priv fn digits(x: i64, n: u64) -> str {
     let out = "$x"
     while out.len() < n { out = "0$out" }
     out
@@ -154,7 +154,7 @@ pub fn Calendar.write(c: Calendar, d: Date, format: str) -> str {
 
 /// What a person typed: "25.12.2026", "25/12", "2026-12-25" or "25 Dec". A missing year is this one, and two
 /// digits are the year closest to now.
-pub fn Calendar.read(c: Calendar, text: str) -> Option<Date> {
+fn Calendar.read(c: Calendar, text: str) -> Option<Date> {
     let numbers: Vec<(i64, u64)> = []
     let named: Option<i64> = .None
     let other = false
@@ -251,7 +251,7 @@ fn Calendar.is_24h(c: Calendar) -> bool {
     true
 }
 
-pub fn Calendar.write_time(c: Calendar, t: DayTime) -> str {
+fn Calendar.write_time(c: Calendar, t: DayTime) -> str {
     let out = ""
     for part in format_parts(c.time) {
         match part { .Words(w) => out.push(w), .Field { letter, n } => out.push(c.time_part(t, letter, n)) }

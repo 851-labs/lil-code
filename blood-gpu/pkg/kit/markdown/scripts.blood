@@ -4,7 +4,7 @@ namespace kit.markdown
 
 /// What AppKit knows of a font, per point of size. `mark` is a quarter of its capitals and small letters.
 @derive(Copy, Eq) struct Metrics { ascent: f32, descent: f32, mark: f32 }
-const PLAIN: Metrics = Metrics { ascent: kit.ASCENT, descent: kit.DESCENT, mark: (CAP + X_HEIGHT) / 4.0 }
+priv const PLAIN: Metrics = Metrics { ascent: kit.ASCENT, descent: kit.DESCENT, mark: (CAP + X_HEIGHT) / 4.0 }
 priv const HEBREW: Metrics = Metrics { ascent: 0.952_148_4, descent: 0.241_210_94, mark: (CAP + X_HEIGHT) / 4.0 }
 priv const ARABIC: Metrics = Metrics { ascent: 1.000_976_6, descent: 0.241_210_94, mark: 0.280_395_5 }
 priv const DEVANAGARI: Metrics = Metrics { ascent: 1.083_002_2, descent: 0.451_000_9, mark: 0.29 }

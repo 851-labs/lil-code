@@ -8,7 +8,7 @@ namespace kit.images
 priv const LEND_FROM: f32 = 4.0
 
 /// Command-C on the picture that has the keyboard.
-pub fn copies<Msg>(mut v: ui.View<Msg>, move msg: Msg) { v.on_key(.Char { ch: 'c' }, ui.Mods { cmd: true }, move msg) }
+fn copies<Msg>(mut v: ui.View<Msg>, move msg: Msg) { v.on_key(.Char { ch: 'c' }, ui.Mods { cmd: true }, move msg) }
 
 /// For the `View.on_drag` of a picture. The engine leaves the click of such a control to it, so `Press`
 /// stands for that.

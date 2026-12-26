@@ -56,7 +56,7 @@ const PAD_X: f32 = kit.SPACE_M
 const PAD_Y: f32 = kit.SPACE_S
 pub fn LogState.new() -> LogState { LogState { log: terminal.Log.new() } }
 
-pub fn LogState.log(s: LogState) -> view terminal.Log from { s } { s.log }
+fn LogState.log(s: LogState) -> view terminal.Log from { s } { s.log }
 
 /// Takes what the command wrote next.
 pub fn LogState.feed(mut s: LogState, bytes: [u8], now: u64) {
@@ -84,7 +84,7 @@ pub fn LogState.to_end(mut s: LogState, now: u64) {
     s.held.glide(s.held.most(), now)
 }
 
-pub fn LogState.selected_text(s: LogState) -> str {
+fn LogState.selected_text(s: LogState) -> str {
     let .Some(chosen) = s.hand.selection else { return "" }
     let (from, to) = chosen.ends()
     s.log.copied(from, to)

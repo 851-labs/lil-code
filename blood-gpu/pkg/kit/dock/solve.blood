@@ -10,7 +10,7 @@ namespace kit.dock
     Points { now: f32, usual: f32 }
 }
 /// A side panel, `w` points wide or high.
-pub fn Size.points(w: f32) -> Size { .Points { now: w, usual: w } }
+fn Size.points(w: f32) -> Size { .Points { now: w, usual: w } }
 
 /// A share never gets to 0, or its part couldn't come back when the others close.
 const LEAST_SHARE: f32 = 0.0001

@@ -21,7 +21,7 @@ namespace kit
 priv fn RangeSlider.track(s: RangeSlider, knob: f32) -> f32 { std.num.max(s.w, knob * 3.0) }
 
 /// The range with one end moved to `to`, or as far as the other end lets it.
-pub fn Range.with(r: Range, end: RangeEnd, to: f32, gap: f32) -> Range {
+fn Range.with(r: Range, end: RangeEnd, to: f32, gap: f32) -> Range {
     let gap = ui.clamp01(gap)
     match end {
         .Low => Range { low: std.num.max(0.0, std.num.min(to, r.high - gap)), high: r.high }
@@ -42,7 +42,7 @@ priv fn RangeEnd.name(e: RangeEnd, label: str) -> str {
 }
 
 /// What takes the clicks and the keyboard for one of the thumbs, see `touch_id`.
-pub fn range_id(at: ui.Id, end: RangeEnd) -> ui.Id { touch_id(at.child(end.key()).child("at")) }
+priv fn range_id(at: ui.Id, end: RangeEnd) -> ui.Id { touch_id(at.child(end.key()).child("at")) }
 
 /// `send` gets the new range. Each thumb is a stop for Tab. A press on the track moves the thumb that is closer.
 pub fn range_slider<Msg>(

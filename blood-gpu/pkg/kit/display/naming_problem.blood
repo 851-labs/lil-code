@@ -9,7 +9,7 @@ priv const PROBLEM_EDGE: f32 = 6.0
 /// Says what is wrong with a name, under its field, or over it when there is no room below. `field` is where the
 /// field is in the open stack, which is as large as `size`. Draw it last. It isn't cut off with what is scrolled,
 /// so it goes when its field is out of sight.
-pub fn naming_problem<Msg>(mut v: ui.View<Msg>, words: str, field: ui.Rect, size: ui.Size, p: Palette) {
+fn naming_problem<Msg>(mut v: ui.View<Msg>, words: str, field: ui.Rect, size: ui.Size, p: Palette) {
     if words.is_empty() || field.bottom() <= 0.0 || field.y >= size.h { return }
     if field.right() <= 0.0 || field.x >= size.w { return }
     let x = std.num.max(std.num.min(field.x, size.w - PROBLEM_EDGE - PROBLEM_LEAST), PROBLEM_EDGE)

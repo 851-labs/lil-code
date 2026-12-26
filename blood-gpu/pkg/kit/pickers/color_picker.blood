@@ -200,7 +200,7 @@ priv fn color_dot<Msg>(mut v: ui.View<Msg>, key: str, label: str, c: Hsv, u: Use
 }
 
 /// A color on `r`, over a chessboard where it lets something through.
-fn swatch<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, radius: f32, c: ui.Color, p: Palette) {
+priv fn swatch<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, radius: f32, c: ui.Color, p: Palette) {
     let round = std.num.min(radius, r.h / 2.0)
     ornament(mut v, key, r, ui.Style { radius: round, clip_children: true }) { mut v =>
         let all = ui.Rect.new(0.0, 0.0, r.w, r.h)

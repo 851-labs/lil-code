@@ -21,7 +21,7 @@ pub fn Node.folder(id: str, name: str) -> Node { Node { id: id.clone(), name: na
 /// What happened to a file. A folder shows that something in it changed.
 @derive(Copy, Eq, std.Variants) pub enum Mark { None, New, Changed, Renamed, Removed, Conflict, Ignored }
 /// The letter at the end of the row, as Git and editors have it.
-pub fn Mark.letter(m: Mark) -> view str {
+fn Mark.letter(m: Mark) -> view str {
     match m {
         .None | .Ignored => "", .New => "U", .Changed => "M", .Renamed => "R", .Removed => "D", .Conflict => "!"
     }
@@ -57,7 +57,7 @@ struct Entry {
 /// A node for a message, which can arrive after the node is gone and its place has another.
 @derive(Copy, Eq) struct Ref { node: u64, born: u64 }
 const ROOT: u64 = 0
-const HIDDEN: u64 = 0xFFFF_FFFF
+priv const HIDDEN: u64 = 0xFFFF_FFFF
 /// Stands for something new that has no name yet.
 const DRAFT: u64 = HIDDEN
 
@@ -80,7 +80,7 @@ struct Nodes {
     draft: Option<u64> = .None
 }
 
-fn Nodes.new(joins: bool) -> Nodes {
+pub fn Nodes.new(joins: bool) -> Nodes {
     let root = Entry { node: Node.folder("", ""), parent: ROOT, open: true }
     Nodes { all: [move root], joins }
 }
@@ -219,7 +219,7 @@ priv fn Nodes.sort(s: Nodes, mut kids: Vec<u64>) {
     kids.sort_by({ a, b => order(all[a].node, all[b].node) })
 }
 /// Folders first, and names as people sort them.
-fn order(a: Node, b: Node) -> std.Ordering {
+priv fn order(a: Node, b: Node) -> std.Ordering {
     if a.folder != b.folder { return if a.folder { .Less } else { .Greater } }
     by_name(a.name, b.name)
 }
@@ -331,7 +331,7 @@ fn Nodes.below(s: Nodes, row: u64) -> (u64, u64) {
     (row + 1, end)
 }
 /// What a row says: the name, or those of a chain.
-fn Nodes.name(s: Nodes, l: Line) -> str {
+pub fn Nodes.name(s: Nodes, l: Line) -> str {
     let out = s.all[l.top].node.name.clone()
     let i = l.top
     while i != l.node {

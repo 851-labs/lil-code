@@ -109,7 +109,7 @@ priv fn State.settle(mut s: State, gone: u64, now: u64) {
 /// The height of what is above the screen.
 fn State.above(s: State) -> f32 { (s.screen.top() - s.screen.first()).to_f32() * TYPE.line() }
 
-pub fn State.selected_text(s: State) -> str {
+fn State.selected_text(s: State) -> str {
     let .Some(chosen) = s.hand.selection else { return "" }
     let (from, to) = chosen.ends()
     s.screen.copied(from, to)

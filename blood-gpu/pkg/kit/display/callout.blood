@@ -3,7 +3,7 @@ namespace kit
 
 @derive(Copy, Eq, Show, std.Variants) pub enum CalloutKind { Note, Success, Warning, Error }
 
-pub fn CalloutKind.tone(k: CalloutKind) -> Tone {
+priv fn CalloutKind.tone(k: CalloutKind) -> Tone {
     match k { .Note => .Accent, .Success => .Good, .Warning => .Warning, .Error => .Alert }
 }
 /// VoiceOver says this first, because it can't see the color.

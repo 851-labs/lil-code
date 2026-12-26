@@ -2,7 +2,7 @@
 namespace kit.composer
 
 /// The controls keep this far from the panel's sides, and their row this far from its lower edge.
-const EDGE: f32 = 12.0
+priv const EDGE: f32 = 12.0
 priv const FOOT: f32 = 11.0
 /// The height of a picker, and of the attach button.
 priv const FACE_H: f32 = 26.0
@@ -30,11 +30,11 @@ fn arrange(w: f32, attach: bool, want: Wants) -> Row {
 /// The titles that fit, and the row they make.
 struct Fit { access: str, harness: str, model: str, row: Row, wants: Wants }
 
-fn connecting(to: str) -> str { "Connecting to $to…" }
+priv fn connecting(to: str) -> str { "Connecting to $to…" }
 priv const NO_ACCESS: str = "No project access"
 priv const NOTE: kit.Text = .Callout
 
-fn Fit.measure(mut f: Fit, mut v: ui.View<Msg>, setup: Setup, w: f32, m: kit.Metrics) {
+priv fn Fit.measure(mut f: Fit, mut v: ui.View<Msg>, setup: Setup, w: f32, m: kit.Metrics) {
     let note = m.font(NOTE, ui.FACE_MEDIUM)
     f.wants = Wants {
         access: match setup.access {
@@ -50,7 +50,7 @@ fn Fit.measure(mut f: Fit, mut v: ui.View<Msg>, setup: Setup, w: f32, m: kit.Met
     f.row = arrange(w, setup.attach, f.wants)
 }
 /// Whether a title is cut off.
-fn Fit.cuts(f: Fit) -> bool { f.row.model < f.wants.model || f.row.harness < f.wants.harness }
+priv fn Fit.cuts(f: Fit) -> bool { f.row.model < f.wants.model || f.row.harness < f.wants.harness }
 
 /// Picks the titles for a panel `w` wide.
 fn fit(mut v: ui.View<Msg>, setup: Setup, w: f32, m: kit.Metrics) -> Fit {
@@ -103,7 +103,7 @@ fn tones(p: kit.Palette) -> Tones {
     }
 }
 
-fn Tones.quiet(t: Tones, on: bool) -> kit.Quiet {
+priv fn Tones.quiet(t: Tones, on: bool) -> kit.Quiet {
     kit.Quiet { on, rest: t.rest, full: t.full, off: t.off, hover: t.plate, down: t.down, m: t.m }
 }
 
@@ -142,7 +142,7 @@ fn Desk.draw(d: Desk, mut v: ui.View<Msg>, w: f32, h: f32) {
     }
 }
 
-fn Desk.attach(d: Desk, mut v: ui.View<Msg>) {
+priv fn Desk.attach(d: Desk, mut v: ui.View<Msg>) {
     kit.quiet(mut v, "attach", FACE_H, FACE_H, d.t.quiet(true)) { mut v, mark =>
         kit.quiet_press(mut v, "Attach Files", true, .Attach)
         kit.place(mut v, "icon", ui.Rect.new(3.0, 3.0, 20.0, 20.0)) { mut v =>
@@ -151,7 +151,7 @@ fn Desk.attach(d: Desk, mut v: ui.View<Msg>) {
     }
 }
 
-fn Desk.access(d: Desk, mut v: ui.View<Msg>) {
+priv fn Desk.access(d: Desk, mut v: ui.View<Msg>) {
     if d.setup.access is .Some(a) {
         let w = v.spring("access w", d.fit.row.access, d.p.moves(ui.motion.SETTLE))
         d.face(mut v, .Access, a, d.fit.access, w)
@@ -165,7 +165,7 @@ fn Desk.access(d: Desk, mut v: ui.View<Msg>) {
     }
 }
 
-fn Desk.harness(d: Desk, mut v: ui.View<Msg>) {
+priv fn Desk.harness(d: Desk, mut v: ui.View<Msg>) {
     let w = v.spring("harness w", d.fit.row.harness, d.p.moves(ui.motion.SETTLE))
     let .Some(to) = d.setup.connecting else {
         d.face(mut v, .Harness, d.setup.harness, d.fit.harness, w)
@@ -183,7 +183,7 @@ fn Desk.harness(d: Desk, mut v: ui.View<Msg>) {
 }
 
 /// A few quiet words in place of a picker, with a tip.
-fn Desk.note(d: Desk, mut v: ui.View<Msg>, text: str, tip: str) {
+priv fn Desk.note(d: Desk, mut v: ui.View<Msg>, text: str, tip: str) {
     let look = v.style(ui.Style { color: .Some(d.p.on_glass().secondary), font: d.p.weight(NOTE, ui.FACE_MEDIUM) })
     v.text_box("words", text, .Fill, .Fixed(line_h(d.p.m)), look)
     v.describe_help(text, tip)
@@ -193,7 +193,7 @@ fn Desk.note(d: Desk, mut v: ui.View<Msg>, text: str, tip: str) {
 
 /// A picker at rest shows only its words. The pointer brings its capsule out, as in a toolbar.
 /// `title` is what fits of the choice.
-fn Desk.face(d: Desk, mut v: ui.View<Msg>, which: Picker, pick: Pick, title: str, w: f32) {
+priv fn Desk.face(d: Desk, mut v: ui.View<Msg>, which: Picker, pick: Pick, title: str, w: f32) {
     if w < 1.0 { return }
     kit.quiet(mut v, which.key(), w, FACE_H, d.t.quiet(pick.enabled)) { mut v, words =>
         let me = v.scope_id()
@@ -208,7 +208,7 @@ fn Desk.face(d: Desk, mut v: ui.View<Msg>, which: Picker, pick: Pick, title: str
 }
 
 /// A notice with something to do is a button that shows its capsule.
-fn Desk.notice(d: Desk, mut v: ui.View<Msg>, n: Notice, most: f32) {
+priv fn Desk.notice(d: Desk, mut v: ui.View<Msg>, n: Notice, most: f32) {
     let t = d.t
     let hover = ui.Color.mix_srgb(t.plate, t.down, 0.45)
     let lit = kit.Quiet { rest: t.full, fill: t.plate, hover, ..t.quiet(true) }

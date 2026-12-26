@@ -12,7 +12,7 @@ priv const MODIFIERS: [str; 4] = ["⌃", "⌥", "⇧", "⌘"]
 priv const TO: str = "–"
 
 /// Takes "⇧⌘N", "⌘K S" or "⌘1–⌘9" apart. What follows the modifiers up to a space or a dash is one key.
-pub fn key_parts(shortcut: str) -> Vec<KeyPart> {
+fn key_parts(shortcut: str) -> Vec<KeyPart> {
     let out: Vec<KeyPart> = []
     for word in shortcut.split(" ") {
         if word.is_empty() { continue }
@@ -44,7 +44,7 @@ pub fn key_parts(shortcut: str) -> Vec<KeyPart> {
 }
 
 /// "Shift Command N", as VoiceOver says a shortcut.
-pub fn spoken_keys(shortcut: str) -> str {
+fn spoken_keys(shortcut: str) -> str {
     std.text.join([
         match one { .Cap(key) => key_word(key).clone(), .Word(word) => joint(word) }
         for one in key_parts(shortcut)

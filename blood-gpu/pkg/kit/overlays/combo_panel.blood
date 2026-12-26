@@ -60,7 +60,7 @@ fn ComboMenu.shown(m: ComboMenu, page: str) -> view Vec<ComboOption> from { m } 
 fn ComboMenu.has(m: ComboMenu, id: str) -> bool { m.options.any { o => o.id == id } }
 fn ComboMenu.page_of(m: ComboMenu, id: str) -> bool { m.pages.any { g => g.id == id } }
 /// What VoiceOver calls the list: a page by its title.
-fn ComboMenu.name_of(m: ComboMenu, page: str) -> str {
+priv fn ComboMenu.name_of(m: ComboMenu, page: str) -> str {
     for g in m.pages { if g.id == page { return g.title.clone() } }
     "Options"
 }
@@ -69,7 +69,7 @@ priv fn ComboMenu.help_of(m: ComboMenu, page: str) -> str {
     ""
 }
 /// The checked option. A page has none.
-fn ComboMenu.checked(m: ComboMenu, page: str) -> str { if page.is_empty() { m.selected.clone() } else { "" } }
+pub fn ComboMenu.checked(m: ComboMenu, page: str) -> str { if page.is_empty() { m.selected.clone() } else { "" } }
 
 /// Whether `id` has a check on this page.
 priv fn ComboMenu.checks(m: ComboMenu, page: str, id: str) -> bool {
@@ -89,7 +89,7 @@ priv fn stamp_of(options: Vec<ComboOption>, selected: str) -> u64 {
 }
 
 /// The place of the highlight among `found`.
-fn ComboState.index(s: ComboState, options: Vec<ComboOption>, selected: str, found: [u64]) -> u64 {
+priv fn ComboState.index(s: ComboState, options: Vec<ComboOption>, selected: str, found: [u64]) -> u64 {
     let plain_list = std.text.trim(s.query).is_empty()
     // New options or a new choice start again from the choice, but a search keeps its place.
     let kept = !plain_list || s.stamp == stamp_of(options, selected)
@@ -147,14 +147,14 @@ pub fn ComboState.on<Msg>(
 }
 
 /// Scrolls to the selected option of a list that has just opened.
-fn ComboState.show<Msg>(s: ComboState, menu: ComboMenu, list: ui.Id, mut c: ui.Cmds<Msg>) {
+pub fn ComboState.show<Msg>(s: ComboState, menu: ComboMenu, list: ui.Id, mut c: ui.Cmds<Msg>) {
     let options = menu.shown(s.page)
     let found = matching_options(options, s.query)
     s.reveal(options, found[..], s.index(options, menu.checked(s.page), found[..]), list, mut c)
 }
 
 /// Scrolls just enough to show row `i`, and the heading above the first one.
-fn ComboState.reveal<Msg>(
+priv fn ComboState.reveal<Msg>(
     s: ComboState, options: Vec<ComboOption>, found: [u64], i: u64, list: ui.Id, mut c: ui.Cmds<Msg>
 ) {
     if i == 0 {

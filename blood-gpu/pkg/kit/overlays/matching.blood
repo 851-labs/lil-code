@@ -27,7 +27,7 @@ pub struct PaletteAction {
 }
 
 /// Accented letters by the letter under the accent.
-const PLAIN: [(str, str); 19] = [
+priv const PLAIN: [(str, str); 19] = [
     ("a", "àáâãäåāăąǎ"), ("c", "çćĉċč"), ("d", "ďđ"), ("e", "èéêëēĕėęěẽ"), ("g", "ĝğġģ"), ("h", "ĥ"), ("i", "ìíîïĩīĭį")
     ("j", "ĵ"), ("k", "ķ"), ("l", "ĺļľ"), ("n", "ñńņňǹ"), ("o", "òóôõöōŏőǒ"), ("r", "ŕŗř"), ("s", "śŝşšș"),
     ("t", "ţťț"), ("u", "ùúûüũūŭůűųǔ")

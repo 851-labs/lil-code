@@ -19,18 +19,18 @@ namespace kit.dock
 
 pub struct Frames { pub panes: Vec<PaneFrame> = [], pub grips: Vec<GripFrame> = [] }
 
-pub fn Frames.of(f: Frames, id: PaneId) -> Option<ui.Rect> {
+fn Frames.of(f: Frames, id: PaneId) -> Option<ui.Rect> {
     for one in f.panes { if one.pane == id { return .Some(one.rect) } }
     .None
 }
 /// The pane under a point.
-pub fn Frames.at(f: Frames, x: f32, y: f32) -> Option<PaneId> {
+fn Frames.at(f: Frames, x: f32, y: f32) -> Option<PaneId> {
     for one in f.panes { if one.rect.contains(x, y) { return .Some(one.pane) } }
     .None
 }
 
 /// The least a node can do with along an axis: its parts one after the other, or the greediest of them.
-fn Node.needs(n: Node, along: Axis, gap: f32) -> f32 {
+priv fn Node.needs(n: Node, along: Axis, gap: f32) -> f32 {
     if n.is_pane() { return if along is .Row { n.least.w } else { n.least.h } }
     let out: f32 = 0.0
     if n.axis == along {
@@ -41,12 +41,12 @@ fn Node.needs(n: Node, along: Axis, gap: f32) -> f32 {
     out
 }
 /// The smallest window in which no pane gets less than its least.
-pub fn Tree.needs(t: Tree, gap: f32) -> ui.Size {
+fn Tree.needs(t: Tree, gap: f32) -> ui.Size {
     ui.Size { w: t.root.needs(.Row, gap), h: t.root.needs(.Column, gap) }
 }
 
 /// Every pane and divider. While a pane is zoomed, the others stay where they would be.
-pub fn Tree.frames(t: Tree, room: Room) -> Frames {
+fn Tree.frames(t: Tree, room: Room) -> Frames {
     let out = Frames {}
     t.root.lay(room.area, room.gap, mut out)
     move out
@@ -98,7 +98,7 @@ priv fn Node.limits(n: Node, i: u64, long: [f32], gap: f32) -> (f32, f32) {
 }
 
 /// Moves a divider until the part before it is `to` long, or as far as the two parts beside it allow.
-pub fn Tree.resize(mut t: Tree, g: Grip, to: f32, room: Room) -> bool { t.root.resize(g, to, room.area, room.gap) }
+fn Tree.resize(mut t: Tree, g: Grip, to: f32, room: Room) -> bool { t.root.resize(g, to, room.area, room.gap) }
 priv fn Node.resize(mut n: Node, g: Grip, to: f32, area: ui.Rect, gap: f32) -> bool {
     if n.is_pane() { return false }
     let gap = n.gap(area, gap)
@@ -131,7 +131,7 @@ priv fn Node.resize(mut n: Node, g: Grip, to: f32, area: ui.Rect, gap: f32) -> b
 
 /// The pane next to `from` on a side, as a person sees it: the nearest one there. Of several that are as near, it is
 /// the one with the longest border to `from`, and the first of those.
-pub fn Frames.toward(f: Frames, from: PaneId, side: Side) -> Option<PaneId> {
+fn Frames.toward(f: Frames, from: PaneId, side: Side) -> Option<PaneId> {
     let .Some(a) = f.of(from) else { return .None }
     let best: Option<PaneFrame> = .None
     let (near, shared): (f32, f32) = (0.0, 0.0)
@@ -158,13 +158,13 @@ pub fn Frames.toward(f: Frames, from: PaneId, side: Side) -> Option<PaneId> {
 priv const CLOSE: f32 = 0.01
 
 /// Gives the keyboard to the pane on a side. False when there is none.
-pub fn Tree.focus_toward(mut t: Tree, side: Side, room: Room) -> bool {
+fn Tree.focus_toward(mut t: Tree, side: Side, room: Room) -> bool {
     let .Some(to) = t.frames(room).toward(t.focused(), side) else { return false }
     t.focus_on(to)
 }
 
 /// Moves the divider of a pane to a side, as with the keyboard: the one after it, or the one before if it is the last.
-pub fn Tree.push(mut t: Tree, id: PaneId, side: Side, by: f32, room: Room) -> bool {
+fn Tree.push(mut t: Tree, id: PaneId, side: Side, by: f32, room: Room) -> bool {
     let .Some(path) = t.path_to(id) else { return false }
     let .Some(grip) = t.root.grip_of(path, 0, side.axis()) else { return false }
     for g in t.frames(room).grips {

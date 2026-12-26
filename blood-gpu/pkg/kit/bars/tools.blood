@@ -2,7 +2,7 @@
 /// buttons in a window's title bar there are `kit.toolbar_button` and its kind.
 namespace kit.bars
 
-pub const TOOLS_H: f32 = 36.0
+priv const TOOLS_H: f32 = 36.0
 priv const TOOL_FACE: f32 = 26.0
 priv const TOOL_ICON: f32 = 28.0
 priv const TOOL_GAP: f32 = 2.0

@@ -17,9 +17,9 @@ namespace kit.dock
 pub struct Groups { priv all: Vec<Group> }
 
 /// The groups of a new tree, all without tabs.
-pub fn Groups.new(t: Tree) -> Groups { Groups { all: [Group { pane } for pane in t.panes()] } }
+fn Groups.new(t: Tree) -> Groups { Groups { all: [Group { pane } for pane in t.panes()] } }
 
-pub fn Groups.of(g: Groups, pane: PaneId) -> Option<view Group> from { g } {
+fn Groups.of(g: Groups, pane: PaneId) -> Option<view Group> from { g } {
     for one in g.all { if one.pane == pane { return .Some(one) } }
     .None
 }
@@ -55,7 +55,7 @@ pub fn Groups.open(mut g: Groups, mut t: Tree, tab: str, pane: PaneId) -> bool {
 }
 
 /// Closes a tab. The one after it is selected next, or the last.
-pub fn Groups.close(mut g: Groups, mut t: Tree, tab: str) -> bool {
+fn Groups.close(mut g: Groups, mut t: Tree, tab: str) -> bool {
     let .Some(pane) = g.pane_of(tab) else { return false }
     g.take(tab)
     g.tidy(mut t, pane)
@@ -63,7 +63,7 @@ pub fn Groups.close(mut g: Groups, mut t: Tree, tab: str) -> bool {
 }
 
 /// Puts a tab at `to` among the others of a pane, from wherever it is or as a new one, and shows it.
-pub fn Groups.place(mut g: Groups, mut t: Tree, tab: str, pane: PaneId, to: u64) -> bool {
+fn Groups.place(mut g: Groups, mut t: Tree, tab: str, pane: PaneId, to: u64) -> bool {
     if g.index(pane) is .None { return false }
     let from = g.pane_of(tab) ?? pane
     g.take(tab)
@@ -74,7 +74,7 @@ pub fn Groups.place(mut g: Groups, mut t: Tree, tab: str, pane: PaneId, to: u64)
 }
 
 /// Puts all tabs of a pane at `to` among those of another, and shows the one that it showed.
-pub fn Groups.merge(mut g: Groups, mut t: Tree, from: PaneId, pane: PaneId, to: u64) -> bool {
+fn Groups.merge(mut g: Groups, mut t: Tree, from: PaneId, pane: PaneId, to: u64) -> bool {
     if from == pane || g.index(pane) is .None { return false }
     let .Some(i) = g.index(from) else { return false }
     let selected = g.all[i].selected.clone()
@@ -91,7 +91,7 @@ pub fn Groups.merge(mut g: Groups, mut t: Tree, from: PaneId, pane: PaneId, to: 
 }
 
 /// Opens a pane for a tab, which can be a new one. A pane that has only this tab moves there as it is.
-pub fn Groups.split_off(mut g: Groups, mut t: Tree, tab: str, at: Place, fresh: Fresh) -> bool {
+fn Groups.split_off(mut g: Groups, mut t: Tree, tab: str, at: Place, fresh: Fresh) -> bool {
     if g.pane_of(tab) is .Some(from) && g.of(from) is .Some(own) && own.tabs.len() == 1 && !own.stays {
         return t.move_to(from, at)
     }
@@ -104,7 +104,7 @@ pub fn Groups.split_off(mut g: Groups, mut t: Tree, tab: str, at: Place, fresh: 
 }
 
 /// Closes a pane with all its tabs, and gives them back.
-pub fn Groups.close_pane(mut g: Groups, mut t: Tree, pane: PaneId) -> Vec<str> {
+fn Groups.close_pane(mut g: Groups, mut t: Tree, pane: PaneId) -> Vec<str> {
     let .Some(i) = g.index(pane) else { return [] }
     let tabs = std.mem.take(mut g.all[i].tabs)
     g.all[i].selected = ""
@@ -113,7 +113,7 @@ pub fn Groups.close_pane(mut g: Groups, mut t: Tree, pane: PaneId) -> Vec<str> {
 }
 
 /// Gives a group to every pane that has none, after a change to the tree itself, and drops those without a pane.
-pub fn Groups.follow(mut g: Groups, t: Tree) {
+fn Groups.follow(mut g: Groups, t: Tree) {
     g.all.retain({ one => t.has(one.pane) })
     for pane in t.panes() { if g.index(pane) is .None { g.all.push(Group { pane }) } }
 }

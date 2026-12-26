@@ -12,7 +12,7 @@ pub enum CopyMsg { Copy { id: ui.Id, text: str }, Rest(u64) }
 @derive(Copy) pub struct Copies { priv at: ui.Id = ui.Id.none(), priv turn: u64 = 0 }
 pub fn Copies.new() -> Copies { Copies {} }
 /// Whether one of the buttons shows its check.
-pub fn Copies.busy(s: Copies) -> bool { !s.at.is_none() }
+fn Copies.busy(s: Copies) -> bool { !s.at.is_none() }
 
 /// How long the check shows.
 priv const COPIED_MS: i64 = 1500

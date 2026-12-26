@@ -20,7 +20,7 @@ namespace kit
 priv const GUTTER_MARK: f32 = 3.0
 
 /// Paints it on the open group. Two columns of numbers are two calls.
-pub fn gutter_row<Msg>(mut v: ui.View<Msg>, r: GutterRow, p: Palette) {
+fn gutter_row<Msg>(mut v: ui.View<Msg>, r: GutterRow, p: Palette) {
     if r.number is .Some(n) {
         let digits = "$n"
         let wide = v.measure_text(digits, r.font)
@@ -38,7 +38,7 @@ pub fn gutter_row<Msg>(mut v: ui.View<Msg>, r: GutterRow, p: Palette) {
 
 /// How wide a column for the numbers up to `lines` is, without anything around them. It never gets narrower
 /// than two digits, so a file that grows doesn't move at line 10.
-pub fn gutter_digits(lines: u64) -> u64 {
+fn gutter_digits(lines: u64) -> u64 {
     let n = lines
     let digits: u64 = 1
     while n >= 10 {

@@ -25,7 +25,7 @@ priv fn Badge.beside(b: Badge) -> f32 {
 }
 
 /// How wide `badge` comes out. It is never narrower than a circle.
-pub fn badge_width<Msg>(mut v: ui.View<Msg>, text: str, b: Badge, m: Metrics) -> f32 {
+fn badge_width<Msg>(mut v: ui.View<Msg>, text: str, b: Badge, m: Metrics) -> f32 {
     std.num.max(m.badge, std.f32.ceil(v.measure_text(text, badge_font(m)) + b.beside()) + BADGE_PAD * 2.0)
 }
 
@@ -57,10 +57,10 @@ pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, text: str, b: Badge, p: Palette
 }
 
 /// The highest number that a count shows in full.
-pub const COUNT_MOST: u64 = 99
+const COUNT_MOST: u64 = 99
 
 /// What a count of `n` says: nothing for none, and "99+" past `most`.
-pub fn count_text(n: u64, most: u64 = COUNT_MOST) -> str {
+fn count_text(n: u64, most: u64 = COUNT_MOST) -> str {
     if n == 0 { "" } else if n > most { "$most+" } else { "$n" }
 }
 

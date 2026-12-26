@@ -44,8 +44,6 @@ priv const ARROW: f32 = 11.0
 const MORE: str = "more"
 
 fn item_key(id: str) -> str { "item $id" }
-/// What has the keyboard in item `id` of the bar `bar`, for `cmds.focus`.
-pub fn item_id(bar: ui.Id, id: str) -> ui.Id { kit.touch_id(bar.child(item_key(id))) }
 
 /// How a part answers.
 @derive(Copy, Eq) enum Acts { Button, Menu, Toggle, Choice, Nothing }

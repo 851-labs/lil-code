@@ -42,7 +42,7 @@ pub enum Part {
 }
 
 struct Column { id: str, w: f32, ids: Vec<str>, rows: kit.list.Rows }
-fn Column.key(c: Column) -> u64 { c.id.hash() }
+pub fn Column.key(c: Column) -> u64 { c.id.hash() }
 fn Column.find(c: Column, id: str) -> Option<u64> { c.ids.find_index({ one => one == id }) }
 
 pub struct State {
@@ -139,7 +139,7 @@ pub enum Msg {
 }
 
 const LEAST: f32 = 96.0
-const MOST: f32 = 900.0
+priv const MOST: f32 = 900.0
 /// The preview gets the room that is left, and at least this.
 const PREVIEW: f32 = 260.0
 
@@ -292,7 +292,7 @@ pub fn State.row_id(s: State, id: str) -> Option<ui.Id> {
     .Some(c.rows.row_id(id.hash()))
 }
 /// How wide a new column is: as the last one that was resized.
-pub fn State.width(s: State) -> f32 { s.o.width }
+fn State.width(s: State) -> f32 { s.o.width }
 
 /// Edits the name of a row in its place.
 pub fn State.begin_rename<M>(mut s: State, id: str, item: Item, mut cmds: ui.Cmds<M>) {

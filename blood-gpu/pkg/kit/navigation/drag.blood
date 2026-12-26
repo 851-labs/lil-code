@@ -4,7 +4,7 @@ namespace kit.navigation
 /// A press that moves this far is a drag.
 const DRAG_FROM: f32 = 4.0
 /// This close to the top or the bottom, the list scrolls.
-const EDGE: f32 = 28.0
+priv const EDGE: f32 = 28.0
 priv const TURN_MS: i64 = 16
 
 /// How a row is dragged: where it was in the window, where in it the hand took it, and how far that went.
@@ -39,7 +39,7 @@ struct Drag {
     /// When a row that isn't dropped anywhere began to fly back.
     home: Option<u64> = .None
 }
-fn Drag.y(d: Drag) -> f32 { d.from_y + d.dy }
+priv fn Drag.y(d: Drag) -> f32 { d.from_y + d.dy }
 
 /// A row is under the hand.
 fn State.carries(s: State) -> bool { match s.drag { .Some(d) => d.home is .None, .None => false } }

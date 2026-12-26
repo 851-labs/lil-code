@@ -10,7 +10,7 @@ pub fn Hue.color(h: Hue, p: Palette) -> ui.Color {
     ui.Color.from_rgb(p.hues[std.arena.Ordinal.index(h)], 1.0)
 }
 /// The same hue for the same name in every run, on every Mac.
-pub fn Hue.of(name: str) -> Hue {
+fn Hue.of(name: str) -> Hue {
     let code: u64 = 5381
     let bytes: [u8] = name
     for b in bytes { code = code.wrapping_mul(33).wrapping_add(b.to_u64()) }

@@ -26,7 +26,7 @@ pub enum SecretMsg {
 
 /// From one dot to the next, and across one.
 priv const DOT_STEP: f32 = 8.125
-const DOT: f32 = 5.75
+priv const DOT: f32 = 5.75
 
 pub fn Secret.is_empty(s: Secret) -> bool { s.text.is_empty() }
 /// Hands the text over and forgets it.
@@ -43,13 +43,13 @@ pub fn Secret.count(s: Secret) -> u64 {
     n
 }
 /// The byte where character `n` starts.
-fn Secret.byte(s: Secret, n: u64) -> u64 {
+priv fn Secret.byte(s: Secret, n: u64) -> u64 {
     let i: u64 = 0
     for _ in 0..n { if i < s.text.len() { i = s.text.next_grapheme(i) } }
     i
 }
 
-fn Secret.replace(mut s: Secret, lo: u64, hi: u64, with: str) {
+priv fn Secret.replace(mut s: Secret, lo: u64, hi: u64, with: str) {
     let (from, to) = (s.byte(lo), s.byte(hi))
     let before = s.count()
     s.text = "${s.text[0..from]}${with}${s.text[to..s.text.len()]}"
@@ -208,7 +208,7 @@ priv fn secret_dots(
 }
 
 /// Paints one line of body text at a place on the open group.
-fn line_at<Msg>(mut v: ui.View<Msg>, text: str, x: f32, y: f32, w: f32, ink: ui.Color, p: Palette) {
+priv fn line_at<Msg>(mut v: ui.View<Msg>, text: str, x: f32, y: f32, w: f32, ink: ui.Color, p: Palette) {
     let at = ui.Rect.new(x, y, w, p.line(.Body))
     let _ = v.paint_text(text, ui.PaintText { at, color: ink, font: p.font(.Body) })
 }

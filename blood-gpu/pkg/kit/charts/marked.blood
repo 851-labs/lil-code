@@ -10,8 +10,8 @@ priv const DASHES: [[f32; 4]; 9] = [
     [3.0, 5.0, 3.0, 5.0], [16.0, 5.0, 3.0, 5.0], [0.0, 5.0, 4.0, 5.0], [0.0, 10.0, 0.0, 10.0]
 ]
 /// How many ways to look different there are.
-pub const MARKS: u64 = 9
-fn mark_of(series: u64) -> u64 { std.num.min(series, MARKS - 1) }
+const MARKS: u64 = 9
+priv fn mark_of(series: u64) -> u64 { std.num.min(series, MARKS - 1) }
 
 /// The dashes of a line, each as the stretch of points it covers. They go around corners, and count on over all of
 /// the line, so that one with many short segments keeps its rhythm.

@@ -43,7 +43,7 @@ pub struct ComboButton {
 /// The height of a `bare` one.
 pub const COMBO_H: f32 = 26.0
 /// How tall `combo_button` comes out.
-pub fn combo_height(b: ComboButton, m: Metrics) -> f32 { if b.bare { COMBO_H } else { m.heights.of(.Regular) } }
+priv fn combo_height(b: ComboButton, m: Metrics) -> f32 { if b.bare { COMBO_H } else { m.heights.of(.Regular) } }
 
 /// What is in its search.
 pub fn ComboBox.typed(s: ComboBox) -> str { s.list.query.clone() }
@@ -106,7 +106,7 @@ priv fn face_width<Msg>(mut v: ui.View<Msg>, f: ComboFace, m: Metrics) -> f32 {
 }
 
 /// How wide `combo_button` comes out.
-pub fn combo_width<Msg>(mut v: ui.View<Msg>, menu: ComboMenu, b: ComboButton, m: Metrics) -> f32 {
+priv fn combo_width<Msg>(mut v: ui.View<Msg>, menu: ComboMenu, b: ComboButton, m: Metrics) -> f32 {
     if b.w > 0.0 { return b.w }
     let face = face_of(menu, b)
     if b.bare { face_width(mut v, face, m) } else { popup_width(mut v, face.title, face.popup(0.0, b.use), m) }

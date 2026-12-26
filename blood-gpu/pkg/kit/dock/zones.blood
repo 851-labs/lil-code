@@ -50,7 +50,7 @@ priv fn near_edge(x: f32, y: f32, r: ui.Rect, w: f32, h: f32) -> Option<Side> {
 }
 
 /// What the new pane will cover, for the preview.
-fn Zone.rect(z: Zone, r: ui.Rect, whole: ui.Rect) -> ui.Rect {
+pub fn Zone.rect(z: Zone, r: ui.Rect, whole: ui.Rect) -> ui.Rect {
     match z { .Join => r, .Half(side) => part_of(r, side, 0.5), .Along(side) => part_of(whole, side, ALONG) }
 }
 priv fn part_of(r: ui.Rect, side: Side, much: f32) -> ui.Rect {

@@ -93,7 +93,7 @@ priv const LABEL_GAP: f32 = 6.0
 priv const ABOUT_GAP: f32 = 4.0
 
 /// The room of a mark with its title: as wide as the title, and as tall as its lines.
-fn Labeled.room(c: Labeled, side: f32) -> ui.Box {
+priv fn Labeled.room(c: Labeled, side: f32) -> ui.Box {
     ui.Box { w: .Hug, h: .Hug, min_w: side, min_h: side, max_w: c.max_w }
 }
 

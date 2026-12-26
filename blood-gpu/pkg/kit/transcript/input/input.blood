@@ -59,10 +59,10 @@ fn reply(s: State, move e: ui.InputEvent, hit: Option<Hit>, at: Place, thumb: Op
     }
 }
 
-fn Hover.link(h: Hover) -> Option<(u64, u32)> { if h is .Link { row, link } { .Some((row, link)) } else { .None } }
-fn State.over_bar(s: State) -> bool { match s.bar { .Some(b) => b.over, .None => false } }
+priv fn Hover.link(h: Hover) -> Option<(u64, u32)> { if h is .Link { row, link } { .Some((row, link)) } else { .None } }
+priv fn State.over_bar(s: State) -> bool { match s.bar { .Some(b) => b.over, .None => false } }
 /// How far a page turns.
-fn page_of(s: State, at: Place) -> f32 { at.h - s.top - s.bottom - 60.0 }
+priv fn page_of(s: State, at: Place) -> f32 { at.h - s.top - s.bottom - 60.0 }
 
 fn key_reply(s: State, key: ui.KeyIn, mods: ui.Mods, at: Place) -> ui.Reply<Msg> {
     let page = page_of(s, at)

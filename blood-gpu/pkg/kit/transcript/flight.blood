@@ -13,7 +13,7 @@ namespace kit.transcript
 
 /// Up and across. Across is softer, so the message leaves the composer before it swings to its side.
 priv const RISE: ui.motion.Spring = ui.motion.Spring { duration: 0.42, bounce: 0.12 }
-const SWING: ui.motion.Spring = ui.motion.Spring { duration: 0.48, bounce: 0.08 }
+priv const SWING: ui.motion.Spring = ui.motion.Spring { duration: 0.48, bounce: 0.08 }
 
 struct Flight {
     /// The id of its row.
@@ -27,7 +27,7 @@ struct Flight {
     swing: ui.motion.Track = ui.motion.Track.rest(0.0)
 }
 
-fn Flight.moves(f: Flight, now: u64) -> bool { f.rise.is_active(now) || f.swing.is_active(now) }
+priv fn Flight.moves(f: Flight, now: u64) -> bool { f.rise.is_active(now) || f.swing.is_active(now) }
 
 /// Whether the row is still opening or closing.
 priv fn Row.opens(row: Row, now: u64) -> bool {
@@ -61,7 +61,7 @@ fn State.in_flight(s: State, id: RowId, full: bool) -> bool {
     false
 }
 
-fn between(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+priv fn between(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 
 /// The bubble around the message at `x` and `y` of its way, from the text it had in the composer.
 fn hull(from: ui.Rect, to: ui.Rect, x: f32, y: f32) -> ui.Rect {

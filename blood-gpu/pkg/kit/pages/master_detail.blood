@@ -35,7 +35,7 @@ pub fn MasterDetail.wide(m: MasterDetail) -> bool { m.w >= m.list_w + 1.0 + m.le
 pub fn MasterDetail.list_size(m: MasterDetail) -> ui.Size {
     if m.wide() { ui.Size { w: m.list_w, h: m.h } } else { ui.Size { w: m.w, h: m.h - BAR_H } }
 }
-pub fn MasterDetail.detail_size(m: MasterDetail) -> ui.Size {
+priv fn MasterDetail.detail_size(m: MasterDetail) -> ui.Size {
     ui.Size { w: if m.wide() { m.w - m.list_w - 1.0 } else { m.w }, h: m.list_size().h }
 }
 

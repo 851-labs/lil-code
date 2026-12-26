@@ -106,7 +106,7 @@ pub fn Toasts.on<Msg>(mut s: Toasts, m: ToastMsg, mut c: ui.Cmds<Msg>, send: |To
 }
 
 /// How many there are, with those that wait.
-pub fn Toasts.count(s: Toasts) -> u64 { s.all.len() }
+fn Toasts.count(s: Toasts) -> u64 { s.all.len() }
 /// Whether the toast with this id shows now.
 pub fn Toasts.on_screen(s: Toasts, id: str) -> bool {
     for i in 0..std.num.min(s.all.len(), TOASTS_SHOWN) { if s.all[i].toast.id == id { return true } }

@@ -177,7 +177,7 @@ priv fn name_at(rest: str) -> Option<str> {
 }
 
 /// A number in small raised digits.
-fn raised(n: u64) -> str {
+priv fn raised(n: u64) -> str {
     let out = ""
     let digits = "$n"
     let b: [u8] = digits

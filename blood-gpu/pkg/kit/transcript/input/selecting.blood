@@ -21,7 +21,7 @@ fn State.select_all(mut s: State) {
 }
 
 /// The selection as plain text. A blank line separates messages.
-pub fn State.selected_text(s: State) -> str { s.taken(.Words) }
+fn State.selected_text(s: State) -> str { s.taken(.Words) }
 /// The same as words or as Markdown. Only an answer has any.
 fn State.taken(s: State, kind: kit.markdown.CopyKind) -> str {
     let .Some(chosen) = s.selection else { return "" }
@@ -44,7 +44,7 @@ fn State.taken(s: State, kind: kit.markdown.CopyKind) -> str {
     move out
 }
 /// Bytes `from..to` of the row, without work that is folded away.
-fn Row.copied(row: Row, doc: kit.markdown.Doc, from: u64, to: u64, kind: kit.markdown.CopyKind) -> str {
+priv fn Row.copied(row: Row, doc: kit.markdown.Doc, from: u64, to: u64, kind: kit.markdown.CopyKind) -> str {
     if row.shape is .Reply { return doc.copied(from, to, kind) }
     if !(row.shape is .Work) { return doc.copied(from, to, .Words) }
     let out = ""

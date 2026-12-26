@@ -22,7 +22,7 @@ priv const PICTURE_LINK: str = "asset:"
 fn is_picture(link: str) -> bool { link.starts_with(PICTURE_LINK) }
 
 /// What a link goes to, if it may open.
-pub fn Assets.target(a: Assets, link: str) -> Option<Target> {
+fn Assets.target(a: Assets, link: str) -> Option<Target> {
     if link.starts_with(FILE_LINK) {
         let key = link[FILE_LINK.len()..].clone()
         return if a.files.contains(key) { .Some(.File(key)) } else { .None }

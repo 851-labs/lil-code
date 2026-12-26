@@ -162,7 +162,7 @@ fn Doc.add_detail(mut d: Doc, value: str) {
 }
 
 /// Appends another document's blocks after the text so far. Its footnotes come after those that are there.
-fn Doc.add(mut d: Doc, move other: Doc) {
+pub fn Doc.add(mut d: Doc, move other: Doc) {
     let notes = [Footnote { piece: n.piece + d.pieces.len(), ..n } for n in other.notes]
     d.append(move other, d.notes.len())
     for n in notes { d.notes.push(n) }

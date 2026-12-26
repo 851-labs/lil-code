@@ -199,7 +199,7 @@ pub fn State.put(mut s: State, ids: [str], to: Option<str>) {
     s.settle_edit()
     s.relay(.Some(folder))
 }
-pub fn State.set_mark(mut s: State, id: str, mark: Mark) {
+fn State.set_mark(mut s: State, id: str, mark: Mark) {
     if s.nodes.find(id) is .Some(i) { s.nodes.set_mark(i, mark) }
 }
 /// Opens a folder whose content is here, or closes it.
@@ -255,10 +255,8 @@ pub fn State.parent_of(s: State, id: str) -> Option<str> {
     match s.nodes.find(id) { .Some(i) => s.id_of(s.nodes.all[i].parent), .None => .None }
 }
 /// How many nodes the tree knows of.
-pub fn State.count(s: State) -> u64 { s.nodes.count() }
+fn State.count(s: State) -> u64 { s.nodes.count() }
 pub fn State.focus_id(s: State) -> ui.Id { s.rows.focus_id() }
-/// A row, for a menu beside it.
-pub fn State.row_id(s: State, id: str) -> ui.Id { s.rows.row_id(id.hash()) }
 
 // Names
 

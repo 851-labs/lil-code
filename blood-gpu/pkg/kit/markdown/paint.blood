@@ -150,7 +150,7 @@ fn shade_at(births: [Birth], at: u32, now: u64) -> f32 {
     1.0
 }
 /// How visible text that appeared at `at` is by `now`.
-fn fade(at: u64, now: u64) -> f32 {
+priv fn fade(at: u64, now: u64) -> f32 {
     if now <= at { return 0.0 }
     let t = std.num.min(1.0, (now - at).to_f32() / FADE.to_f32())
     1.0 - (1.0 - t) * (1.0 - t)

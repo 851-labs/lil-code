@@ -1,7 +1,7 @@
 /// The transcript's numbers and colors.
 namespace kit.transcript
 
-pub const COLUMN: f32 = 736.0
+const COLUMN: f32 = 736.0
 /// Space on both sides of the column in a narrow window, together.
 const GUTTER: f32 = 68.0
 const TOP: f32 = 23.0
