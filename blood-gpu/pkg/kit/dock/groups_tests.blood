@@ -1,0 +1,78 @@
+/// What holds for tabs whatever is dragged where.
+namespace kit.dock
+
+priv const AROUND: [Side; 4] = [.Left, .Right, .Top, .Bottom]
+/// The promises at the top of groups.blood.
+priv fn is_whole(g: Groups, t: Tree, tabs: Set<str>) -> bool {
+    let panes = t.panes()
+    if g.views().len() != panes.len() { return false }
+    let seen: Set<str> = Set.new()
+    for one in g.views() {
+        if !panes.contains(one.pane) { return false }
+        if one.tabs.is_empty() {
+            if one.selected != "" || !one.stays && panes.len() > 1 { return false }
+        } else if !one.tabs.contains(one.selected) { return false }
+        for tab in one.tabs { if !seen.insert(tab.clone()) || !tabs.contains(tab) { return false } }
+    }
+    seen.len() == tabs.len()
+}
+
+test "no tab is lost or doubled, and only a pane that stays is empty" {
+    verify.property(seed: 862, trials: 1500) { mut t =>
+        let tree = Tree.new(LEAST)
+        let g = Groups.new(tree)
+        if t.bool() { g.keep(tree.focused(), true) }
+        let tabs: Set<str> = Set.new()
+        for n in 0..t.pick(30) {
+            let panes = tree.panes()
+            let pane = panes[t.pick(panes.len())]
+            let side = AROUND[t.pick(4)]
+            let place = if t.pick(4) == 0 { Place.Edge(side) } else { Place.Beside(pane, side) }
+            let id = "tab-${t.pick(n + 1)}"
+            let known = tabs.contains(id)
+            match t.pick(6) {
+                0 | 1 => {
+                    if !g.open(mut tree, id, pane) { return false }
+                    let _ = tabs.insert(id.clone())
+                }
+                2 => if g.place(mut tree, id, pane, t.pick(5)) != known { return false }
+                3 => if g.split_off(mut tree, id, place, Fresh {}) && !known { return false }
+                4 => {
+                    if g.close(mut tree, id) != known { return false }
+                    let _ = tabs.remove(id)
+                }
+                _ => for gone in g.close_pane(mut tree, pane) { let _ = tabs.remove(gone) }
+            }
+            if !is_whole(g, tree, tabs) { return false }
+        }
+        true
+    }
+}
+
+test "the tab after a closed one is selected, and the pane goes with its last" {
+    let t = Tree.new(LEAST)
+    let g = Groups.new(t)
+    let left = t.focused()
+    for tab in ["a", "b", "c"] { assert g.open(mut t, tab, left) }
+    assert g.select(mut t, "b") && g.close(mut t, "b")
+    let .Some(one) = g.of(left) else { assert false; return }
+    assert one.selected == "c" && one.tabs == ["a", "c"]
+    assert g.split_off(mut t, "c", .Beside(left, .Right), Fresh {}) && t.panes().len() == 2
+    // It is alone in its pane, so the pane itself moves.
+    let right = g.pane_of("c") ?? left
+    assert g.split_off(mut t, "c", .Beside(left, .Top), Fresh {}) && g.pane_of("c") == .Some(right)
+    assert t.panes() == [right, left]
+    assert g.place(mut t, "c", left, 0) && t.panes() == [left] && t.focused() == left
+}
+
+test "a tab lands beside a pane near its edges, in it near the middle, and along the dock at the very edge" {
+    let whole = ui.Rect.new(0.0, 0.0, 800.0, 600.0)
+    let r = ui.Rect.new(400.0, 0.0, 400.0, 600.0)
+    for (x, y, zone) in [
+        (600.0f32, 300.0f32, Zone.Join), (420.0, 300.0, .Half(.Left)), (600.0, 520.0, .Half(.Bottom))
+        (795.0, 300.0, .Along(.Right)), (600.0, 5.0, .Along(.Top))
+    ] { assert zone_at(x, y, r, whole, LEAST) == zone }
+    assert Zone.Half(.Right).rect(r, whole) == ui.Rect.new(600.0, 0.0, 200.0, 600.0)
+    // Too narrow for two panes side by side.
+    assert zone_at(405.0, 300.0, ui.Rect.new(400.0, 0.0, 200.0, 600.0), whole, LEAST) == .Join
+}

@@ -1,0 +1,120 @@
+/// Tabs in the panes of a tree: which are in which pane, and in what order. A tab is an ID of the app's, there once.
+/// It draws nothing.
+///
+/// Whatever is done to it, these hold: every pane has a group, no tab is in two, the selected tab of a group is one of
+/// its own, and a pane whose last tab goes closes, unless it is the last pane or one that stays.
+namespace kit.dock
+
+@derive(Eq) pub struct Group {
+    pub pane: PaneId
+    pub tabs: Vec<str> = []
+    /// Empty when there are no tabs.
+    pub selected: str = ""
+    /// The pane stays without tabs, as the middle of an editor does.
+    pub stays: bool = false
+}
+
+pub struct Groups { priv all: Vec<Group> }
+
+/// The groups of a new tree, all without tabs.
+pub fn Groups.new(t: Tree) -> Groups { Groups { all: [Group { pane } for pane in t.panes()] } }
+
+pub fn Groups.of(g: Groups, pane: PaneId) -> Option<view Group> from { g } {
+    for one in g.all { if one.pane == pane { return .Some(one) } }
+    .None
+}
+/// The pane that has a tab.
+pub fn Groups.pane_of(g: Groups, tab: str) -> Option<PaneId> {
+    for one in g.all { if one.tabs.any({ t => t == tab }) { return .Some(one.pane) } }
+    .None
+}
+fn Groups.views(g: Groups) -> [Group] { g.all.view_of() }
+priv fn Groups.index(g: Groups, pane: PaneId) -> Option<u64> { g.all.find_index({ one => one.pane == pane }) }
+
+/// Whether a pane stays when its last tab goes.
+pub fn Groups.keep(mut g: Groups, pane: PaneId, stays: bool) {
+    if g.index(pane) is .Some(i) { g.all[i].stays = stays }
+}
+
+/// Shows a tab and gives its pane the keyboard. False when there is no such tab.
+pub fn Groups.select(mut g: Groups, mut t: Tree, tab: str) -> bool {
+    let .Some(pane) = g.pane_of(tab) else { return false }
+    let .Some(i) = g.index(pane) else { return false }
+    g.all[i].selected = tab.clone()
+    t.focus_on(pane)
+}
+
+/// Opens a tab after the selected one of a pane, or shows it where it is already.
+pub fn Groups.open(mut g: Groups, mut t: Tree, tab: str, pane: PaneId) -> bool {
+    if g.select(mut t, tab) { return true }
+    let .Some(one) = g.of(pane) else { return false }
+    let own = one.selected
+    let at = (one.tabs.find_index({ t => t == own }) ?? one.tabs.len()) + 1
+    g.put(tab, pane, at)
+    t.focus_on(pane)
+}
+
+/// Closes a tab. The one after it is selected next, or the last.
+pub fn Groups.close(mut g: Groups, mut t: Tree, tab: str) -> bool {
+    let .Some(pane) = g.pane_of(tab) else { return false }
+    g.take(tab)
+    g.tidy(mut t, pane)
+    true
+}
+
+/// Puts a tab at `to` among the others of a pane, from wherever it is, and shows it.
+pub fn Groups.place(mut g: Groups, mut t: Tree, tab: str, pane: PaneId, to: u64) -> bool {
+    let .Some(from) = g.pane_of(tab) else { return false }
+    if g.index(pane) is .None { return false }
+    g.take(tab)
+    g.put(tab, pane, to)
+    let _ = t.focus_on(pane)
+    if from != pane { g.tidy(mut t, from) }
+    true
+}
+
+/// Opens a pane for a tab. A pane that has only this tab moves there as it is.
+pub fn Groups.split_off(mut g: Groups, mut t: Tree, tab: str, at: Place, fresh: Fresh) -> bool {
+    let .Some(from) = g.pane_of(tab) else { return false }
+    let .Some(own) = g.of(from) else { return false }
+    if own.tabs.len() == 1 && !own.stays { return t.move_to(from, at) }
+    let .Some(new) = t.open(at, fresh) else { return false }
+    g.take(tab)
+    g.all.push(Group { pane: new, tabs: [tab.clone()], selected: tab.clone() })
+    true
+}
+
+/// Closes a pane with all its tabs, and gives them back.
+pub fn Groups.close_pane(mut g: Groups, mut t: Tree, pane: PaneId) -> Vec<str> {
+    let .Some(i) = g.index(pane) else { return [] }
+    let tabs = std.mem.take(mut g.all[i].tabs)
+    g.all[i].selected = ""
+    if t.close(pane) { let _ = g.all.try_remove(i) }
+    move tabs
+}
+
+/// Gives a group to every pane that has none, after a change to the tree itself, and drops those without a pane.
+pub fn Groups.follow(mut g: Groups, t: Tree) {
+    g.all.retain({ one => t.has(one.pane) })
+    for pane in t.panes() { if g.index(pane) is .None { g.all.push(Group { pane }) } }
+}
+
+priv fn Groups.put(mut g: Groups, tab: str, pane: PaneId, to: u64) {
+    let .Some(i) = g.index(pane) else { return }
+    kit.reorder.put_item(mut g.all[i].tabs, to, tab.clone())
+    g.all[i].selected = tab.clone()
+}
+priv fn Groups.take(mut g: Groups, tab: str) {
+    let .Some(k) = g.all.find_index({ one => one.tabs.any({ t => t == tab }) }) else { return }
+    let .Some(i) = g.all[k].tabs.find_index({ t => t == tab }) else { return }
+    let _ = g.all[k].tabs.try_remove(i)
+    if g.all[k].selected != tab { return }
+    let left = g.all[k].tabs.len()
+    let next = if left == 0 { "" } else { g.all[k].tabs[std.num.min(i, left - 1)].clone() }
+    g.all[k].selected = move next
+}
+/// Closes a pane that has no tabs left.
+priv fn Groups.tidy(mut g: Groups, mut t: Tree, pane: PaneId) {
+    let .Some(i) = g.index(pane) else { return }
+    if g.all[i].tabs.is_empty() && !g.all[i].stays && t.close(pane) { let _ = g.all.try_remove(i) }
+}

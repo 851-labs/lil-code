@@ -93,3 +93,47 @@ priv fn node_of(s: SavedNode, mut next: u64) -> Node {
         parts: [node_of(part, mut next) for part in s.parts]
     }
 }
+
+@derive(std.Json) struct SavedGroup {
+    pane: u64
+    @std.Json(omit_empty) tabs: Vec<str> = []
+    @std.Json(omit_empty) selected: str = ""
+    @std.Json(omit_empty) stays: Option<bool> = .None
+}
+@derive(std.Json) struct SavedDocks { panes: SavedTree, groups: Vec<SavedGroup> }
+
+pub fn Docks.save(d: Docks) -> str {
+    std.json.encode(SavedDocks {
+        panes: d.panes.tree.saved()
+        groups: [
+            SavedGroup {
+                pane: g.pane.n, tabs: g.tabs.clone(), selected: g.selected.clone()
+                stays: if g.stays { .Some(true) } else { .None }
+            } for g in d.groups.views()
+        ]
+    })
+}
+/// The panes and tabs that `save` wrote, without the tabs that `known` doesn't know, such as files that are gone.
+pub fn Docks.restore(text: str, known: |str| -> bool) -> Docks fails { BadLayout } {
+    let saved = std.json.decode<SavedDocks>(text) catch { std.json.Bad { at, .. } => fail BadLayout { why: "not JSON at $at" } }
+    let d = Docks.new(Tree.of_saved(saved.panes)?)
+    let (focus, zoom) = (d.panes.tree.focused(), d.panes.tree.zoomed())
+    for one in saved.groups {
+        let pane = PaneId { n: one.pane }
+        d.groups.keep(pane, one.stays ?? false)
+        for tab in one.tabs {
+            if known(tab) && d.groups.pane_of(tab) is .None { let _ = d.groups.open(mut d.panes.tree, tab, pane) }
+        }
+        if d.groups.of(pane) is .Some(g) && g.tabs.contains(one.selected) {
+            let _ = d.groups.select(mut d.panes.tree, one.selected)
+        }
+    }
+    // A pane that lost all its tabs goes too.
+    for pane in d.panes.tree.panes() {
+        let empty = d.groups.of(pane) is .Some(g) && g.tabs.is_empty() && !g.stays
+        if empty { let _ = d.groups.close_pane(mut d.panes.tree, pane) }
+    }
+    let _ = d.panes.tree.focus_on(focus)
+    if zoom is .Some(z) && d.panes.tree.zoomed() is .None { d.panes.tree.toggle_zoom(z) }
+    move d
+}

@@ -1,0 +1,154 @@
+/// Panes with tabs that can be dragged from one to another, or to an edge to open a pane there, as in an editor.
+///
+/// ```blood
+/// let look = kit.dock.Look { w, h }
+/// v.stack("dock", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+///     let name = |id| -> str { s.docks.name_of(id, tab_of) }
+///     let send = |move m| -> Msg { .Docks(.Panes(m)) }
+///     kit.dock.panes(mut v, "panes", s.docks.panes, look, p, send, name) { mut v, move one =>
+///         v.col("pane", ui.Box { w: .Fixed(one.rest.w), h: .Fixed(one.rest.h) }) { mut v =>
+///             let below = s.docks.draw_tabs(mut v, one, s.carry, p, Msg.Docks, tab_of)
+///             s.draw_file(s.docks.selected_in(one.pane), below, p, mut v)
+///         }
+///     }
+///     s.docks.draw_landing(mut v, "panes", s.carry, look, p) { move m => .Docks(move m) }
+/// }
+/// // over the whole window, at the end of its root:
+/// s.docks.draw_carried(mut v, s.carry, p, tab_of)
+/// s.carry.finish(mut v, .Nowhere) { move m => .Carry(move m) }
+/// // in `on`:
+/// match s.docks.on(mut s.carry, move m, mut cmds) {
+///     .Some(.Close(tab)) => { let _ = s.docks.close(tab, mut cmds) }
+///     …
+/// }
+/// ```
+namespace kit.dock
+
+priv struct Bar { pane: PaneId, strip: kit.strip.Strip }
+
+pub struct Docks {
+    pub panes: State
+    pub groups: Groups
+    priv bars: Vec<Bar> = []
+}
+/// Panes without tabs. Open some with `open`.
+pub fn Docks.new(move tree: Tree) -> Docks {
+    let groups = Groups.new(tree)
+    let d = Docks { panes: State.new(move tree), groups: move groups }
+    d.follow()
+    move d
+}
+
+@derive(Eq) pub enum DocksMsg {
+    Panes(Msg)
+    Strip { pane: PaneId, m: kit.strip.TabMsg }
+    /// What the hand holds was dropped on a pane, below its tabs.
+    Land { pane: PaneId, zone: Zone }
+}
+
+/// What the owner does after a message.
+@derive(Eq) pub enum DocksOut {
+    /// Somebody chose a tab. Give the keyboard to what is in it.
+    Selected(str)
+    /// Somebody wants to close a tab. Answer with `close`, now or after asking.
+    Close(str)
+    /// Answer with `cmds.context_menu`.
+    Menu(str)
+    /// A new pane without tabs opened. Answer with `open`.
+    Opened(PaneId)
+}
+
+/// The tab that has the keyboard, or "" in a pane without.
+pub fn Docks.selected(d: Docks) -> str { d.selected_in(d.panes.focused()) }
+pub fn Docks.selected_in(d: Docks, pane: PaneId) -> str {
+    match d.groups.of(pane) { .Some(one) => one.selected.clone(), .None => "" }
+}
+
+/// Changes panes and tabs in one go, with the motion that belongs to it. Says what `work` said.
+pub fn Docks.change(mut d: Docks, now: u64, work: |mut Groups, mut Tree| -> bool) -> bool {
+    let groups = std.mem.replace(mut d.groups, Groups { all: [] })
+    let out = d.panes.change(now) { mut t => work(mut groups, mut t) }
+    d.groups = move groups
+    d.follow()
+    out
+}
+/// Opens a tab in the pane with the keyboard, or shows it where it is already.
+pub fn Docks.open(mut d: Docks, tab: str, now: u64) -> bool {
+    let pane = d.panes.focused()
+    d.change(now) { mut g, mut t => g.open(mut t, tab, pane) }
+}
+/// Closes a tab. When that was the last of its pane, the keyboard goes on to the next one.
+pub fn Docks.close<Msg2>(mut d: Docks, tab: str, mut cmds: ui.Cmds<Msg2>) -> bool {
+    let was = d.panes.focused()
+    let done = d.change(cmds.now()) { mut g, mut t => g.close(mut t, tab) }
+    if d.panes.focused() != was { let _ = d.panes.chosen(mut cmds) }
+    done
+}
+
+/// Every pane has a group and a strip, and nothing else has.
+priv fn Docks.follow(mut d: Docks) {
+    d.groups.follow(d.panes.tree)
+    let tree: view Tree = d.panes.tree
+    d.bars.retain({ one => tree.has(one.pane) })
+    for pane in tree.panes() {
+        if !d.bars.any({ one => one.pane == pane }) { d.bars.push(Bar { pane, strip: kit.strip.Strip.new() }) }
+    }
+}
+fn Docks.strip_of(d: Docks, pane: PaneId) -> Option<view kit.strip.Strip> from { d } {
+    for one in d.bars { if one.pane == pane { return .Some(one.strip) } }
+    .None
+}
+
+pub fn Docks.on<Msg2>(
+    mut d: Docks, mut carry: kit.reorder.Carry, move m: DocksMsg, mut cmds: ui.Cmds<Msg2>
+) -> Option<DocksOut> {
+    match move m {
+        .Panes(m) => d.on_panes(m, mut cmds)
+        .Strip { pane, m } => {
+            let .Some(i) = d.bars.find_index({ one => one.pane == pane }) else { return .None }
+            let .Some(e) = d.bars[i].strip.on(mut carry, move m, mut cmds) else { return .None }
+            match move e {
+                .Select(id) => d.show(move id, cmds.now())
+                .Close(id) => .Some(.Close(move id))
+                .Menu(id) => .Some(.Menu(move id))
+                .Place { id, to } => {
+                    if !d.change(cmds.now(), { mut g, mut t => g.place(mut t, id, pane, to) }) { return .None }
+                    .Some(.Selected(move id))
+                }
+            }
+        }
+        .Land { pane, zone } => {
+            let .Some(held) = carry.take() else { return .None }
+            let id = held.id.clone()
+            let now = cmds.now()
+            let least = d.panes.tree.least_of(pane) ?? LEAST
+            let done = match zone {
+                .Join => d.change(now, { mut g, mut t => g.place(mut t, id, pane, std.u64.MAX) })
+                .Half(side) => d.change(now, { mut g, mut t =>
+                    g.split_off(mut t, id, .Beside(pane, side), Fresh { least })
+                })
+                .Along(side) => d.change(now, { mut g, mut t =>
+                    g.split_off(mut t, id, .Edge(side), Fresh { least, size: .Some(.Share(ALONG)) })
+                })
+            }
+            if done { let _ = d.panes.chosen(mut cmds) }
+            if done { .Some(.Selected(move id)) } else { .None }
+        }
+    }
+}
+
+priv fn Docks.show(mut d: Docks, move id: str, now: u64) -> Option<DocksOut> {
+    if d.change(now, { mut g, mut t => g.select(mut t, id) }) { .Some(.Selected(move id)) } else { .None }
+}
+
+priv fn Docks.on_panes<Msg2>(mut d: Docks, m: Msg, mut cmds: ui.Cmds<Msg2>) -> Option<DocksOut> {
+    // Closing goes tab by tab, and the pane goes with its last.
+    if m is .Do(.Close) && d.selected() != "" { return .Some(.Close(d.selected())) }
+    let out = d.panes.on(m, mut cmds)
+    d.follow()
+    match out {
+        .Some(.Opened(pane)) => .Some(.Opened(pane))
+        .Some(.Focused(_)) => if d.selected() == "" { .None } else { .Some(.Selected(d.selected())) }
+        _ => .None
+    }
+}

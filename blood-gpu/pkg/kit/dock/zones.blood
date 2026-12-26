@@ -1,0 +1,56 @@
+/// Where a tab lands that is dropped on a pane.
+namespace kit.dock
+
+@derive(Copy, Eq, Show) pub enum Zone {
+    /// Among the tabs of the pane.
+    Join
+    /// In a new pane, in that half of this one.
+    Half(Side)
+    /// In a new pane along a whole side of the dock.
+    Along(Side)
+}
+
+/// How far a zone goes in from the edge of a pane, as a part of its size.
+priv const DEEP: f32 = 0.25
+/// This close to the edge of the dock, a tab goes along all of it.
+priv const BAND: f32 = 14.0
+/// How much of the dock a pane along a side takes.
+const ALONG: f32 = 0.25
+
+/// The zone under `x` and `y`, for a pane at `r` in a dock at `whole`. A pane that is too small for two of `least`
+/// isn't split.
+fn zone_at(x: f32, y: f32, r: ui.Rect, whole: ui.Rect, least: ui.Size) -> Zone {
+    if near_edge(x, y, whole, BAND, BAND) is .Some(side) { return .Along(side) }
+    let w = if r.w >= least.w * 2.0 { r.w * DEEP } else { 0.0 }
+    let h = if r.h >= least.h * 2.0 { r.h * DEEP } else { 0.0 }
+    if near_edge(x, y, r, w, h) is .Some(side) { .Half(side) } else { .Join }
+}
+
+/// The edge of `r` that is closest, if it is less than `w` away sideways or `h` up and down. Corners belong to the
+/// edge that is closer in proportion.
+priv fn near_edge(x: f32, y: f32, r: ui.Rect, w: f32, h: f32) -> Option<Side> {
+    let best: Option<Side> = .None
+    let nearest: f32 = 1.0
+    for (side, away, deep) in [
+        (Side.Left, x - r.x, w), (Side.Right, r.right() - x, w)
+        (Side.Top, y - r.y, h), (Side.Bottom, r.bottom() - y, h)
+    ] {
+        if deep <= 0.0 || away / deep >= nearest { continue }
+        best = .Some(side)
+        nearest = away / deep
+    }
+    best
+}
+
+/// What the new pane will cover, for the preview.
+fn Zone.rect(z: Zone, r: ui.Rect, whole: ui.Rect) -> ui.Rect {
+    match z { .Join => r, .Half(side) => part_of(r, side, 0.5), .Along(side) => part_of(whole, side, ALONG) }
+}
+priv fn part_of(r: ui.Rect, side: Side, much: f32) -> ui.Rect {
+    match side {
+        .Left => ui.Rect { w: r.w * much, ..r }
+        .Right => ui.Rect { x: r.right() - r.w * much, w: r.w * much, ..r }
+        .Top => ui.Rect { h: r.h * much, ..r }
+        .Bottom => ui.Rect { y: r.bottom() - r.h * much, h: r.h * much, ..r }
+    }
+}

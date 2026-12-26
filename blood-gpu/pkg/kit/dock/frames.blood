@@ -3,7 +3,7 @@
 namespace kit.dock
 
 /// The room for a tree, and what is left free between two panes.
-@derive(Copy) pub struct Room { pub area: ui.Rect, pub gap: f32 = 1.0 }
+@derive(Copy, Eq) pub struct Room { pub area: ui.Rect, pub gap: f32 = 1.0 }
 
 @derive(Copy) pub struct PaneFrame { pub pane: PaneId, pub rect: ui.Rect }
 /// A divider: the gap between two parts. `before` is the length of the part before it, which can be anything from

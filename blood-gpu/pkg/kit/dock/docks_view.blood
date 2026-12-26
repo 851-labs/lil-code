@@ -1,0 +1,104 @@
+/// Draws panes with tabs, and where a tab in the hand would land.
+namespace kit.dock
+
+/// How strongly the place where a tab would land is colored.
+priv const TINT: f32 = 0.18
+priv const INSET: f32 = 3.0
+
+/// The tabs of a pane, first in its column. Gives the room below them. `tab` describes a tab by its ID.
+pub fn Docks.draw_tabs<M>(
+    d: Docks, mut v: ui.View<M>, one: Shown, carry: kit.reorder.Carry, p: kit.Palette
+    send: fn(move DocksMsg) -> M, tab: |move str| -> kit.strip.Tab
+) -> Shown {
+    let below = Shown {
+        h: std.num.max(one.h - TOP, 0.0), rest: ui.Size { w: one.rest.w, h: std.num.max(one.rest.h - TOP, 0.0) }, ..one
+    }
+    let .Some(group) = d.groups.of(one.pane) else { return below }
+    let .Some(strip) = d.strip_of(one.pane) else { return below }
+    let tabs = [tab(id.clone()) for id in group.tabs]
+    let bar = kit.strip.Bar { label: "Tabs", tabs, selected: group.selected, w: one.rest.w }
+    v.scope("bar", { move m => send(move m) }) { mut v =>
+        kit.strip.draw(mut v, "tabs", strip, carry, bar, p) { move m => .Strip { pane: group.pane, m: move m } }
+    }
+    v.rect("line", ui.Box { h: .Fixed(LINE), style: v.style(ui.Style { bg: .Some(p.separator) }) })
+    below
+}
+
+/// Where the tab in the hand would land. Draw it right after `panes`, over them in one stack. `key` and `look` are
+/// those of `panes`.
+pub fn Docks.draw_landing<M>(
+    d: Docks, mut v: ui.View<M>, key: str, carry: kit.reorder.Carry, look: Look, p: kit.Palette
+    send: |move DocksMsg| -> M
+) {
+    let at = v.scope_id().child(key)
+    let .Some(to) = aim(mut v, at, d, carry, look) else { return }
+    carry.land(mut v, send(.Land { pane: to.pane, zone: to.zone }))
+    if to.shows { preview(mut v, to.rect, p) }
+}
+
+/// What VoiceOver calls a pane: its selected tab.
+pub fn Docks.name_of(d: Docks, pane: PaneId, tab: |move str| -> kit.strip.Tab) -> str {
+    match d.groups.of(pane) {
+        .Some(one) if one.selected != "" => tab(one.selected.clone()).title.clone()
+        _ => "Empty pane"
+    }
+}
+
+priv const LINE: f32 = 0.5
+/// The tabs and the line under them.
+priv const TOP: f32 = kit.strip.HEIGHT + LINE
+
+@derive(Copy) priv struct Aim { pane: PaneId, zone: Zone, rect: ui.Rect, shows: bool }
+
+/// Where the tab in the hand would land. Over the tabs of a pane, its strip answers instead.
+priv fn aim<M>(mut v: ui.View<M>, at: ui.Id, d: Docks, carry: kit.reorder.Carry, look: Look) -> Option<Aim> {
+    let .Some(origin) = carry.over(mut v, at) else { return .None }
+    let .Some(held) = carry.held() else { return .None }
+    // Something else than one of these tabs.
+    let .Some(from) = d.groups.pane_of(held.id) else { return .None }
+    let (x, y) = (held.x - origin.x, held.y - origin.y)
+    let whole = ui.Rect.new(0.0, 0.0, look.w, look.h)
+    let frames = d.panes.tree.frames(Room { area: whole, gap: look.gap })
+    let (pane, r) = match d.panes.tree.zoomed() {
+        .Some(z) => (z, whole)
+        .None => {
+            let .Some(id) = frames.at(x, y) else { return .None }
+            let .Some(r) = frames.of(id) else { return .None }
+            (id, r)
+        }
+    }
+    if y < r.y + TOP { return .None }
+    let below = ui.Rect { y: r.y + TOP, h: r.h - TOP, ..r }
+    // The upper edge of the dock is under the tabs, too.
+    let field = if r.y < 1.0 { ui.Rect { y: TOP, h: look.h - TOP, ..whole } } else { whole }
+    let zone = zone_at(x, y, below, field, d.panes.tree.least_of(pane) ?? LEAST)
+    // The only tab of a pane can't share it with itself.
+    let alone = d.groups.of(pane) is .Some(own) && own.tabs.len() == 1 && !own.stays
+    let stays = pane == from && (zone is .Join || zone is .Half(_) && alone)
+    .Some(Aim { pane, zone, rect: zone.rect(r, whole), shows: !stays })
+}
+
+/// Goes from one place to the next, so the eye can follow.
+priv fn preview<M>(mut v: ui.View<M>, to: ui.Rect, p: kit.Palette) {
+    let motion = kit.Motion { calm: p.reduce_motion }
+    let token = motion.token()
+    let x = v.spring("land-x", to.x + INSET, token)
+    let y = v.spring("land-y", to.y + INSET, token)
+    let w = v.spring("land-w", to.w - INSET * 2.0, token)
+    let h = v.spring("land-h", to.h - INSET * 2.0, token)
+    let look = motion.fade(ui.Style {
+        bg: .Some(p.accent.with_alpha(TINT)), border: .Some(p.accent), border_w: 1.0, radius: kit.RADIUS_CONTROL
+        blocks_input: false
+    })
+    kit.ornament(mut v, "land", ui.Rect.new(x, y, std.num.max(w, 0.0), std.num.max(h, 0.0)), look) { mut _v => }
+}
+
+/// The tab in the hand, over the whole window.
+pub fn Docks.draw_carried<M>(
+    d: Docks, mut v: ui.View<M>, carry: kit.reorder.Carry, p: kit.Palette, tab: |move str| -> kit.strip.Tab
+) {
+    let .Some(held) = carry.held() else { return }
+    let .Some(from) = d.groups.pane_of(held.id) else { return }
+    let .Some(strip) = d.strip_of(from) else { return }
+    strip.draw_carried(mut v, carry, [tab(held.id.clone())], p)
+}

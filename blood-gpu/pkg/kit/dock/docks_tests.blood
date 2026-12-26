@@ -1,0 +1,150 @@
+/// Tabs that are dragged between panes.
+namespace kit.dock.docks_tests
+
+priv enum Msg { Docks(kit.dock.DocksMsg), Carry(kit.reorder.CarryMsg), Nowhere }
+priv struct Page {
+    docks: kit.dock.Docks
+    carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    outs: Vec<kit.dock.DocksOut> = []
+}
+
+priv const W: f32 = 800.0
+priv const H: f32 = 400.0
+
+priv fn a_tab(move id: str) -> kit.strip.Tab { kit.strip.Tab { id: id.clone(), title: move id } }
+
+impl ui.App<Msg> for Page {
+    fn draw(s: Page, mut v: ui.View<Msg>) {
+        let p = kit.Palette { reduce_motion: true, ..kit.palette(true) }
+        let look = kit.dock.Look { w: W, h: H, keys: true }
+        v.stack("dock", ui.Box { w: .Fixed(W), h: .Fixed(H) }) { mut v =>
+            kit.dock.panes(
+                mut v, "panes", s.docks.panes, look, p, |move m| -> Msg { .Docks(.Panes(m)) }
+                |id| -> str { "With ${s.docks.name_of(id, a_tab)}" }
+            ) { mut v, move one =>
+                v.col("pane", ui.Box { w: .Fixed(one.rest.w), h: .Fixed(one.rest.h) }) { mut v =>
+                    let _ = s.docks.draw_tabs(mut v, one, s.carry, p, Msg.Docks, a_tab)
+                    v.label("Text of ${s.docks.selected_in(one.pane)}")
+                }
+            }
+            s.docks.draw_landing(mut v, "panes", s.carry, look, p) { move m => .Docks(move m) }
+        }
+        s.docks.draw_carried(mut v, s.carry, p, a_tab)
+        s.carry.finish(mut v, .Nowhere) { move m => .Carry(move m) }
+    }
+    fn on(mut s: Page, msg: Msg, mut c: ui.Cmds<Msg>) {
+        match msg.clone() {
+            .Docks(m) => if s.docks.on(mut s.carry, move m, mut c) is .Some(out) {
+                if out is .Close(tab) { let _ = s.docks.close(tab, mut c) }
+                if out is .Opened(_) { let _ = s.docks.open("new", c.now()) }
+                s.outs.push(move out)
+            }
+            .Carry(m) => s.carry.on(move m, mut c)
+            .Nowhere => { let _ = s.carry.take() }
+        }
+    }
+}
+
+priv fn desk() -> kit.testing.Desk<Page, Msg> {
+    let docks = kit.dock.Docks.new(kit.dock.Tree.new(kit.dock.LEAST))
+    for tab in ["one", "two", "three"] { let _ = docks.open(tab, 0) }
+    let d = kit.testing.Desk.open(W, H + 60.0, Page { docks: move docks })
+    d.frames(3)
+    move d
+}
+priv fn lift(mut d: kit.testing.Desk<Page, Msg>, name: str, x: f32, y: f32) {
+    let r = d.place(name)
+    let (from_x, from_y) = (r.x + 20.0, r.y + r.h / 2.0)
+    d.send(.Down { x: from_x, y: from_y })
+    d.send(.Move { x: from_x + 8.0, y: from_y })
+    d.frames(2)
+    d.send(.Move { x, y })
+    d.frames(2)
+}
+priv fn drop(mut d: kit.testing.Desk<Page, Msg>, x: f32, y: f32) {
+    d.send(.Up { x, y })
+    d.frames(4)
+}
+/// The tabs of each pane, from the first to the last.
+priv fn panes(d: kit.testing.Desk<Page, Msg>) -> Vec<str> {
+    let docks: view kit.dock.Docks = d.page.docks
+    let out: Vec<str> = []
+    for id in docks.panes.tree.panes() {
+        let line = ""
+        if docks.groups.of(id) is .Some(g) {
+            for tab in g.tabs { line = if line == "" { tab.clone() } else { "$line $tab" } }
+        }
+        out.push(move line)
+    }
+    move out
+}
+priv fn preview(d: kit.testing.Desk<Page, Msg>) -> Option<ui.Rect> {
+    d.scene.rect_of(ui.key("dock").child("land").child("at"))
+}
+
+test "a tab dropped at an edge opens a pane there, after a preview of it" {
+    let d = desk()
+    lift(mut d, "two", W - 60.0, 200.0)
+    let .Some(r) = preview(d) else { assert false; return }
+    assert (r.x - W / 2.0).abs() < 5.0 && r.w > W / 2.0 - 10.0 && panes(d).len() == 1
+    drop(mut d, W - 60.0, 200.0)
+    assert panes(d) == ["one three", "two"] && preview(d) is .None
+    assert d.page.docks.selected() == "two" && d.shows("Text of two")
+}
+
+test "a tab joins another pane in its middle or among its tabs, and an empty pane closes" {
+    let d = desk()
+    lift(mut d, "two", W - 60.0, 200.0)
+    drop(mut d, W - 60.0, 200.0)
+    lift(mut d, "one", W * 0.75, 220.0)
+    drop(mut d, W * 0.75, 220.0)
+    assert panes(d) == ["three", "two one"]
+    // The strip takes this one.
+    let r = d.place("two")
+    lift(mut d, "three", r.x + 25.0, r.y + 10.0)
+    assert preview(d) is .None
+    drop(mut d, r.x + 25.0, r.y + 10.0)
+    assert panes(d).len() == 1 && panes(d)[0].contains("three")
+}
+
+test "Escape and a drop outside leave a tab where it was" {
+    let d = desk()
+    lift(mut d, "two", W - 60.0, 200.0)
+    d.key(.Escape)
+    d.frames(2)
+    assert preview(d) is .None
+    drop(mut d, W - 60.0, 200.0)
+    assert panes(d) == ["one two three"]
+    lift(mut d, "two", 300.0, H + 40.0)
+    assert preview(d) is .None
+    drop(mut d, 300.0, H + 40.0)
+    assert panes(d) == ["one two three"] && d.page.carry.held() is .None
+}
+
+test "the keys split and close, tab by tab" {
+    let d = desk()
+    d.click_at(300.0, 200.0)
+    d.send(.Key { key: .Char { ch: 'd' }, mods: ui.Mods { cmd: true } })
+    d.frames(3)
+    assert panes(d) == ["one two three", "new"] && d.page.docks.selected() == "new"
+    d.send(.Key { key: .Char { ch: 'w' }, mods: ui.Mods { cmd: true } })
+    d.frames(3)
+    assert panes(d) == ["one two three"]
+    d.send(.Key { key: .Char { ch: 'w' }, mods: ui.Mods { cmd: true } })
+    d.frames(3)
+    assert panes(d) == ["one two"] && d.page.docks.selected() == "two"
+}
+
+test "panes and tabs come back from text, without the ones that are gone" {
+    let d = desk()
+    lift(mut d, "two", W - 60.0, 200.0)
+    drop(mut d, W - 60.0, 200.0)
+    let text = d.page.docks.save()
+    let same = kit.dock.Docks.restore(text, { _tab => true }) catch { kit.dock.BadLayout { .. } => return broken() }
+    assert same.save() == text
+    let fewer = kit.dock.Docks.restore(text, { tab => tab != "two" }) catch {
+        kit.dock.BadLayout { .. } => return broken()
+    }
+    assert fewer.panes.tree.panes().len() == 1 && fewer.selected() == "three"
+}
+priv fn broken() { assert false }

@@ -38,7 +38,7 @@ priv const RING: f32 = 2.0
 /// The dock. `name` says what VoiceOver calls a pane, and `body` draws one into a box of its size, usually with
 /// `header` first. While a pane is zoomed, the others are not drawn.
 pub fn panes<Msg2>(
-    mut v: ui.View<Msg2>, key: str, s: State, look: Look, p: kit.Palette, send: |Msg| -> Msg2,
+    mut v: ui.View<Msg2>, key: str, s: State, look: Look, p: kit.Palette, send: |move Msg| -> Msg2,
     name: |PaneId| -> str, body: |mut ui.View<Msg2>, move Shown| -> ()
 ) {
     let room = Room { area: ui.Rect.new(0.0, 0.0, look.w, look.h), gap: look.gap }
@@ -94,7 +94,7 @@ pub fn panes<Msg2>(
 
 priv fn pane<Msg2>(
     mut v: ui.View<Msg2>, move s: Shown, r: ui.Rect, look: Look, style: ui.StyleId, name: str,
-    send: |Msg| -> Msg2, body: |mut ui.View<Msg2>, move Shown| -> ()
+    send: |move Msg| -> Msg2, body: |mut ui.View<Msg2>, move Shown| -> ()
 ) {
     let hold = kit.open_at(mut v, s.pane.key(), r.x, r.y)
     v.stack("box", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style }) { mut v =>
@@ -144,7 +144,7 @@ priv fn State.moved(s: State, g: GripFrame, scene: Scene, now: u64) -> ui.Rect {
 
 /// The grip lies over the panes beside it. Its line is a hairline that gets wide and blue under the pointer.
 priv fn divider<Msg2>(
-    mut v: ui.View<Msg2>, g: GripFrame, r: ui.Rect, s: State, p: kit.Palette, send: |Msg| -> Msg2
+    mut v: ui.View<Msg2>, g: GripFrame, r: ui.Rect, s: State, p: kit.Palette, send: |move Msg| -> Msg2
 ) {
     let row = g.axis is .Row
     let grab = std.num.max(GRAB, if row { r.w } else { r.h })

@@ -3,7 +3,7 @@
 /// ```blood
 /// // The window's state holds a `kit.dock.State`, and what is in each pane under its `PaneId`.
 /// let look = kit.dock.Look { w, h }
-/// kit.dock.panes(mut v, "panes", s.dock, look, p, |m| -> Msg { .Dock(m) }, |id| -> str { s.name(id) }) {
+/// kit.dock.panes(mut v, "panes", s.dock, look, p, |move m| -> Msg { .Dock(m) }, |id| -> str { s.name(id) }) {
 ///     mut v, move one => s.draw_pane(one, p, mut v)
 /// }
 /// // In `on`:
@@ -27,7 +27,7 @@ namespace kit.dock
     Equalize
 }
 
-@derive(Copy) pub enum Msg {
+@derive(Copy, Eq) pub enum Msg {
     /// Draw saw a new size or setting.
     Sized { at: ui.Id, room: Room, calm: bool, keys: bool }
     Do(Act)
@@ -139,7 +139,7 @@ pub fn State.on<Msg2>(mut s: State, m: Msg, mut cmds: ui.Cmds<Msg2>) -> Option<O
 }
 
 /// Tells the owner who has the keyboard, and moves it when the panes themselves take keys.
-priv fn State.chosen<Msg2>(s: State, mut cmds: ui.Cmds<Msg2>) -> Option<Out> {
+fn State.chosen<Msg2>(s: State, mut cmds: ui.Cmds<Msg2>) -> Option<Out> {
     let id = s.focused()
     if s.keys { cmds.focus(s.box_of(id)) }
     .Some(.Focused(id))

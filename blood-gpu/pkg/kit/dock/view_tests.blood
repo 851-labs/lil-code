@@ -12,7 +12,7 @@ impl ui.App<kit.dock.Msg> for Page {
         v.stack("page", ui.Box { h: .Fill }) { mut v =>
             kit.dock.panes(
                 mut v, "dock", s.dock, kit.dock.Look { w: s.w, h: H, keys: true }, p,
-                |m| -> kit.dock.Msg { m }, |id| -> str { "Pane ${id.n}" }
+                |move m| -> kit.dock.Msg { m }, |id| -> str { "Pane ${id.n}" }
             ) { mut v, move one =>
                 v.col("body", ui.Box { w: .Fixed(one.rest.w), h: .Fixed(one.rest.h) }) { mut v =>
                     kit.dock.header(mut v, p) { mut v => v.label("Title ${one.pane.n}") }
