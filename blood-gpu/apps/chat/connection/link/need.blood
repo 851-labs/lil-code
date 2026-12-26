@@ -181,7 +181,8 @@ fn Reader.adopt(mut r: Reader, move news: News, pass: u64) {
     r.view.phase = .Ready
 }
 
-/// What the windows get.
+/// What the windows get. It is a copy, since `Shared` has to be released by hand, and so would every snapshot and
+/// update that holds one.
 fn Reader.look(r: Reader) -> Snapshot {
     let w = r.mirror.workspace
     let next = r.view.clone()

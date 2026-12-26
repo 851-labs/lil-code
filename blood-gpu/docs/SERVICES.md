@@ -34,6 +34,20 @@ A layer can also own its data: it takes it by value, `pub layer Own(move start: 
 
 Live and Mock run the same contract, such as `accounts/samples/contract.blood`. A gallery can't show a flow that the live layer doesn't have.
 
+## What waits between threads
+
+One rule for every channel and every list that one thread fills and another empties:
+
+1. It has a bound, and a line beside it says what happens when it is full. Where a list can't have one, that line says why it stays short.
+2. A channel that hands something over, such as the end of a line, has room for just that.
+3. Of a state, only the newest waits: it replaces or joins what nobody took yet. The channel is then a bell with room for one, and the state is in a lock.
+4. Work that needs an answer is never dropped without a word. A background task waits for room. The thread that draws never waits: a job that finds no room is answered as one that never went out.
+5. Whoever makes a channel closes it, and cancelling a task ends its wait for room.
+
+A lock is never held while a file is read, a program runs or a server answers. Copy out what that needs, do it, and take the lock again. `apps/chat/connection/link/notes.blood` and `apps/code/definitions/live/room.blood` are examples of both.
+
+`pkg/worker`, `pkg/settings/files` and the live layers of `code.project` and `file_explorer.browser` don't follow this yet.
+
 ## The services
 
 A `needs` row says what a function can do, so what reads, what changes and what deletes for good are services of their own in `file_explorer.browser` and `code.project`. The five layers of the browser over one world share their tickets, and two worlds can run beside each other. The project has one layer that gives all five of its services.

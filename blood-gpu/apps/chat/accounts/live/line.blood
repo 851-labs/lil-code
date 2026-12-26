@@ -31,7 +31,8 @@ fn pack(
     move setups: std.sync.Channel<worker.Far<SetupNote, Heard>>
     move sign_ins: std.sync.Channel<worker.Far<SignInNote, Heard>>
 ) -> std.sync.Channel<Ways> {
-    let ways = std.sync.Channel.unbounded<Ways>()
+    // It hands over this one thing.
+    let ways = std.sync.Channel.new<Ways>(1)
     match ways.try_send(Ways { setups: move setups, sign_ins: move sign_ins }) {
         .Ok(_) => ()
         .Err(.Full { item } | .Closed { item }) => end_ways(move item)
