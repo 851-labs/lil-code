@@ -56,9 +56,17 @@ fn Desk.accepted(
 /// A refused edit disappears from every window. What the server did decide comes with the refresh.
 fn Desk.refused(mut d: Desk, ticket: live.Ticket) -> (Vec<Delivery>, Vec<Errand>) {
     let i = d.edits.find_index({ e => e.ticket == ticket }) ?? return ([], [])
-    let window = d.edits[i].window
+    let refused = d.edits[i].clone()
     let _ = d.edits.try_remove(i)
-    ([.Everyone, .Notice { window, text: REFUSED }], d.next_edit())
+    let told: Vec<live.WindowId> = [refused.window]
+    if refused.edit is .Create { id, .. } {
+        // The server would refuse whatever was to be done with the section too.
+        for e in d.edits { if e.edit.names(id) && !(told.any { w => w == e.window }) { told.push(e.window) } }
+        d.edits.retain { e => !e.edit.names(id) }
+    }
+    let deliveries: Vec<Delivery> = [.Everyone]
+    for window in told { deliveries.push(.Notice { window, text: REFUSED }) }
+    (deliveries, d.next_edit())
 }
 priv fn Desk.next_edit(mut d: Desk) -> Vec<Errand> {
     let errands = d.send_edit()

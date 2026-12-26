@@ -321,6 +321,20 @@ test "sidebar edits show at once, go one by one, and follow a new section’s re
     assert p.app.state.directory is .Some(left) && left.sections[0].members.is_empty()
 }
 
+test "a refused section takes what was to go in it along, with one notice" {
+    let (d, window, p) = seated([])?
+    let asked = d.handle(window, mut p.app, .Send(.Organize(.Create { id: .new("temporary"), name: "Work" })), 0)
+    let _ = d.handle(
+        window, mut p.app
+        .Send(.Organize(.Place { thread: .new("t"), destination: .Section { id: .new("temporary"), spot: .End } })), 0
+    )
+    let _ = d.handle(window, mut p.app, .Send(.Organize(.Pin { thread: .new("t"), pinned: true })), 0)
+    let (told, next) = d.hear(.Answer(.Sidebar { ticket: ticket_of(asked.errands), failure: .Some(.Offline) }))
+    told.retain { t => t is .Notice { .. } }
+    assert told.len() == 1
+    assert next[0] is .Send(.Arrange { edit: .Pin { .. }, .. })
+}
+
 test "an accepted sidebar edit stays until a read that began afterwards" {
     let (d, window, p) = seated([])?
     let asked = d.handle(window, mut p.app, .Send(.Organize(.Pin { thread: .new("t"), pinned: true })), 0)
