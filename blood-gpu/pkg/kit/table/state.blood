@@ -339,7 +339,7 @@ fn State.on_rows<M>(
         .Key { key, mods } => if s.asked_key(key, mods, cmds.now()) is .Some(asked) {
             return .Some(.Key { key: asked, mods })
         } else if !cells && !s.branches.is_empty() && key is .Left | .Right && !mods.cmd && !mods.ctrl {
-            return s.fold_chosen(key is .Right, mods.opt, cmds.now())
+            return s.fold_chosen(Turn { open: key is .Right, all: mods.opt }, cmds.now())
         } else if !cells && key is .Left | .Right {
             s.slide.glide(s.slide.target() + if key is .Right { STEP } else { -STEP }, cmds.now())
             return .None

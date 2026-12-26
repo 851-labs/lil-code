@@ -98,8 +98,8 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
         .Key(key, mods) => return s.key(key, mods, now, mut cmds)
         .Type(words) => {
             match words {
-                "j" => s.step_line(true, false, now)
-                "k" => s.step_line(false, false, now)
+                "j" => s.step_line(.Below, .Line, now)
+                "k" => s.step_line(.Above, .Line, now)
                 "]" => s.step_change(true, now)
                 "[" => s.step_change(false, now)
                 _ => {}
@@ -240,8 +240,8 @@ priv fn State.menu(s: State, at: Option<Place>) -> ui.Menu<Msg> {
 
 priv fn State.key(mut s: State, key: ui.KeyIn, mods: ui.Mods, now: u64, mut cmds: ui.Cmds<Msg>) -> Out {
     match key {
-        .Up => s.step_line(false, mods.shift, now)
-        .Down => s.step_line(true, mods.shift, now)
+        .Up => s.step_line(.Above, if mods.shift { .Range } else { .Line }, now)
+        .Down => s.step_line(.Below, if mods.shift { .Range } else { .Line }, now)
         .PageUp => s.held.glide(s.held.target() - s.frame.h + KEPT, now)
         .PageDown | .Space => {
             let by = if mods.shift && key is .Space { KEPT - s.frame.h } else { s.frame.h - KEPT }
@@ -274,8 +274,12 @@ priv fn State.takes(s: State, key: ui.KeyIn, mods: ui.Mods) -> bool {
         _ => false
     }
 }
-/// Selects the line after or before the selected one, or the first one in sight.
-priv fn State.step_line(mut s: State, on: bool, extend: bool, now: u64) {
+@derive(Copy, Eq) priv enum Next { Above, Below }
+/// What is selected after a step: only the new line, or all from where the selection started.
+@derive(Copy, Eq) priv enum Takes { Line, Range }
+
+/// Selects the line above or below the selected one, or the first one in sight.
+priv fn State.step_line(mut s: State, to: Next, takes: Takes, now: u64) {
     let side: Side = match s.picked {
         .Some(q) => q.side
         .None => if s.options.layout is .Unified { .Both } else { .New }
@@ -285,13 +289,13 @@ priv fn State.step_line(mut s: State, on: bool, extend: bool, now: u64) {
         .None => .None
     }
     let next = match row {
-        .Some(r) => s.next_line(r, side, on)
+        .Some(r) => s.next_line(r, side, to)
         .None => s.first_line(side)
     }
     let .Some(r) = next else { return }
     let file = s.rows[r].file.to_u64()
     let line = s.rows[r].line_on(side) ?? return
-    let anchor = match s.picked { .Some(q) => if extend && q.file == file { q.anchor } else { line }, .None => line }
+    let anchor = if takes is .Range && s.picked is .Some(q) && q.file == file { q.anchor } else { line }
     s.marked = .None
     s.picked = .Some(Picked { side, file, anchor, head: line })
     s.show_row(r, now)
@@ -302,12 +306,12 @@ priv fn State.first_line(s: State, side: Side) -> Option<u64> {
     let top = s.held.target() + if s.options.headers is .Shown { HEAD } else { 0.0 }
     let r = s.heights.at(top)
     let whole = s.heights.top(r) >= top - 0.5
-    if whole && s.rows[r].line_on(side) is .Some(_) { .Some(r) } else { s.next_line(r, side, true) }
+    if whole && s.rows[r].line_on(side) is .Some(_) { .Some(r) } else { s.next_line(r, side, .Below) }
 }
-priv fn State.next_line(s: State, from: u64, side: Side, on: bool) -> Option<u64> {
+priv fn State.next_line(s: State, from: u64, side: Side, to: Next) -> Option<u64> {
     let r = from
     loop {
-        if on {
+        if to is .Below {
             r += 1
             if r >= s.rows.len() { return .None }
         } else {

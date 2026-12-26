@@ -26,9 +26,12 @@ priv fn State.parent(s: State, row: u64) -> Option<u64> {
     }
     .None
 }
+/// What an arrow does to rows: whether they get open, and whether all that is in them does as well.
+@derive(Copy, Eq) struct Turn { open: bool, all: bool }
 /// What the right and the left arrow do with the rows that are chosen. A single one that is closed already leaves the
 /// keyboard to the row that it is in.
-fn State.fold_chosen(mut s: State, open: bool, all: bool, now: u64) -> Option<Out> {
+fn State.fold_chosen(mut s: State, turn: Turn, now: u64) -> Option<Out> {
+    let Turn { open, all } = turn
     let rows: Vec<str> = []
     for i in s.rows.picks.rows() {
         if i >= s.branches.len() { break }

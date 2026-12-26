@@ -58,7 +58,7 @@ pub fn master_detail<Msg: std.Clone>(
         close_layer(mut v, move g)
     }
     if place(m, 1, at, top) is .Some(x) {
-        let g = open_detail(mut v, x, m.detail_size(), wide, m.open, p)
+        let g = open_detail(mut v, m, x, p)
         detail(mut v)
         close_layer(mut v, move g)
     }
@@ -88,12 +88,13 @@ fn place(m: MasterDetail, i: u64, at: f32, top: u64) -> Option<f32> {
 }
 
 /// Beside the list its box starts at the start as well, and is wider by the list.
-priv fn open_detail<Msg>(mut v: ui.View<Msg>, x: f32, size: ui.Size, wide: bool, open: bool, p: kit.Palette) -> Layer {
+priv fn open_detail<Msg>(mut v: ui.View<Msg>, m: MasterDetail, x: f32, p: kit.Palette) -> Layer {
+    let (size, wide) = (m.detail_size(), m.wide())
     let whole = if wide { size.w + x } else { size.w }
     let hold = v.open_row(
         "detail", ui.Box { w: .Fixed(whole), h: .Fixed(size.h), pad: ui.Insets { left: std.num.max(x, 0.0) } }
     )
-    if !wide && !open { v.decorative() }
+    if !wide && !m.open { v.decorative() }
     let look = v.style(ui.Style { bg: .Some(p.content) })
     Layer { hold: move hold, page: v.open_stack("page", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: look }) }
 }
