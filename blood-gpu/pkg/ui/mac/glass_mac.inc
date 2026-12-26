@@ -234,7 +234,7 @@ typedef struct {
     simd_float4 box[MAX_GLASS];   // By number, for the shader.
     uint32_t    slot[MAX_GLASS];
     uint32_t    known[MAX_GLASS]; // 0 not yet, 1 bright, 2 dark
-    bool        dark[MAX_GLASS];  // The look it has now.
+    bool        dark[MAX_GLASS];  // The look it keeps in the dead band. Nothing known, that is the window's.
     uint32_t    group[MAX_GLASS]; // Pieces that flow together turn together. 0 is on its own.
 } GlassWatches;
 
@@ -247,7 +247,7 @@ static void glass_watches(const QuadInst *quads, const uint32_t *ix, uint32_t fr
         w->box[w->n] = quad_box(q);
         w->slot[w->n] = slot;
         w->known[w->n] = (uint32_t)(float)q->shadow[0] >> 8u;
-        w->dark[w->n] = w->known[w->n] ? w->known[w->n] == 2u : (float)q->second_ink[3] > 0.5f;
+        w->dark[w->n] = w->known[w->n] ? w->known[w->n] == 2u : (uint32_t)(float)q->shadow[1] & 1u;
         w->group[w->n] = (uint32_t)(float)q->shadow[0] & 255u;
         w->n++;
     }

@@ -193,6 +193,10 @@ pub fn View.look<Msg>(v: ui.View<Msg>) -> ui.Look { v.look }
 pub fn Scene.set_look<Msg>(mut w: ui.Scene<Msg>, look: ui.Look) {
     if look == w.slab.v.look && look == w.draft.look && w.slab.v.decl.ink is .Some(_) { return }
     if look.reduce_motion != w.slab.v.look.reduce_motion { w.prefer(if look.reduce_motion { .Reduced } else { .Full }) }
+    if look.dark != w.slab.v.look.dark {
+        w.slab.v.springs.ask_again()
+        w.draft.springs.ask_again()
+    }
     w.slab.v.look = look
     w.draft.look = look
     w.eph.input_clicks.within_ns = look.double_click_ns

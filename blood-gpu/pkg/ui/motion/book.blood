@@ -9,7 +9,13 @@ pub const EV_GLASS: u32 = 24u32
 priv const MAX_WATCHES: u64 = 63
 
 /// A watched piece of glass. Its place in the list, from 1, is its slot.
-struct Watch { id: ui.Id, over_dark: Option<bool> = .None, seen: u64 = 0 }
+struct Watch {
+    id: ui.Id
+    over_dark: Option<bool> = .None
+    /// The window's look changed since, so the renderer decides anew and what came before doesn't count.
+    stale: bool = false
+    seen: u64 = 0
+}
 
 struct NamedSpring {
     id: ui.Id
@@ -113,16 +119,21 @@ fn SpringBook.watch(mut b: ui.engine.SpringBook, id: ui.Id) -> ui.GlassWatch {
         }
     }
     if !b.probing { b.watches[i].seen = b.draw }
-    ui.GlassWatch { slot: (i + 1).to_u32(), over_dark: b.watches[i].over_dark }
+    ui.GlassWatch { slot: (i + 1).to_u32(), over_dark: b.watches[i].over_dark, stale: b.watches[i].stale }
 }
 
 /// Keeps what lies under the glass in `slot`, and says whether that is news.
 fn SpringBook.glass_seen(mut b: ui.engine.SpringBook, slot: u32, over_dark: bool) -> bool {
     let i = slot.to_u64()
-    if i == 0 || i > b.watches.len() || b.watches[i - 1].over_dark == .Some(over_dark) { return false }
+    if i == 0 || i > b.watches.len() { return false }
+    if b.watches[i - 1].over_dark == .Some(over_dark) && !b.watches[i - 1].stale { return false }
     b.watches[i - 1].over_dark = .Some(over_dark)
+    b.watches[i - 1].stale = false
     true
 }
+
+/// The window turned light or dark. Until the renderer answers, glass stays as it is.
+fn SpringBook.ask_again(mut b: ui.engine.SpringBook) { for i in 0..b.watches.len() { b.watches[i].stale = true } }
 
 /// The spring `id` at `now_ns`, on its way to `target`. A new one starts there. The first ask of
 /// a draw sets the target; a second one with the same name only reads it.

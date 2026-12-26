@@ -311,6 +311,7 @@ pub struct GlassWatch {
     slot: u32 = 0u32
     /// `.None` until the renderer has looked.
     pub over_dark: Option<bool> = .None
+    stale: bool = false
 }
 
 /// A wave that runs out from a point of the glass and sways the light at its rim.
@@ -987,7 +988,10 @@ pub fn liquid_quad(rect: ui.Rect, clip: ui.Rect, flags: u32, radius: f32, g: ui.
     let solid_glass = (tone & ui.engine.LIQUID_SOLID) != 0u32
     let night = g.night ?? (if (tone & ui.engine.LIQUID_DARK) != 0u32 { 1.0 } else { 0.0 })
     let slot = if solid_glass { 0u32 } else { g.watch.slot & 63u32 }
-    let known = match g.watch.over_dark { .None => 0u32, .Some(false) => 1u32, .Some(true) => 2u32 }
+    let known = match g.watch.over_dark {
+        .Some(dark) if !g.watch.stale => if dark { 2u32 } else { 1u32 }
+        _ => 0u32
+    }
     let kinds = (slot << 5u32) | (if g.lens { ui.engine.LIQUID_LENS } else { 0u32 }) | (if waves is .Some(_) { ui.engine.LIQUID_RIPPLE } else { 0u32 })
     ui.engine.QuadInst {
         rect: rect4(rect)

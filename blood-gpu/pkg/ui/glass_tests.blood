@@ -74,6 +74,7 @@ fn watches(sh: ui.Window) -> Vec<(u32, u32)> {
 test "Watched glass keeps its slot, and draws again when what it lies over has turned" {
     let sh = ui.Window.headless(.Light)
     let w = ui.Scene.open<Msg>(64, 400.0, 100.0)
+    w.set_look(ui.Look.standard(false))
     let _ = w.step_with(2u32, mut sh, ui.OutlineText {}, draw_watched)
     assert watches(sh) == [(1, 0), (2, 0)]
     assert std.simd.f16x4.to_array(sh.core.fb.quads[0].second_ink)[3].to_f32() == 0.25
@@ -83,6 +84,13 @@ test "Watched glass keeps its slot, and draws again when what it lies over has t
         let _ = w.step_with(2u32, mut sh, ui.OutlineText {}, draw_watched)
         assert watches(sh) == [(1, 0), (2, if dark { 2 } else { 1 })]
     }
+    // In a window that turned dark, the renderer decides without what was true before.
+    w.set_look(ui.Look.standard(true))
+    let _ = w.step_with(2u32, mut sh, ui.OutlineText {}, draw_watched)
+    assert watches(sh) == [(1, 0), (2, 0)]
+    w.glass_seen(2, true)
+    let _ = w.step_with(2u32, mut sh, ui.OutlineText {}, draw_watched)
+    assert watches(sh) == [(1, 0), (2, 2)]
     w.glass_seen(2, false)
     w.glass_seen(1, true)
     // Nobody has these.
@@ -162,5 +170,30 @@ test "vibrant ink adds light when it is light and takes light away when it is da
                 assert (dark[i][c] - under[c] + 51).abs() <= 1
             }
         }
+    }
+}
+
+/// Whether glass on an empty page hears that it lies over something dark, in a window without a screen.
+fn empty_page_is_dark(dark: bool) -> Option<bool> needs { ui.WindowHost } {
+    let theme: ui.tokens.Theme = if dark { .Dark } else { .Light }
+    let sh = ui.Window.open(400.0, 100.0, "empty", theme, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
+    defer sh.close()
+    let w = ui.Scene.new<Msg>(400.0, 100.0)
+    ui.engine.sync_look(mut sh, mut w)
+    let kind = w.step_host_with(1u32, mut sh, draw_watched)
+    let _ = sh.present_offscreen(mut w, kind, false)
+    let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.NO_EVENT)
+    let n = { let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0, 32); sh.drain(mut into) }
+    for i in 0..n {
+        let e = ev.get(i)
+        if e.kind == ui.engine.EV_GLASS { return .Some(e.b != 0) }
+    }
+    .None
+}
+
+test "Glass over an empty page lies on the page's color without a screen too" {
+    provide { ui.WindowHost } {
+        assert empty_page_is_dark(false) == .Some(false)
+        assert empty_page_is_dark(true) == .Some(true)
     }
 }

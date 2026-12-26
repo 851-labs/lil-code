@@ -802,8 +802,10 @@ static void sync_metal_scale(MacShell *s) {
 
 // Every frame starts from the content color, and the window has it behind for what it shows while it grows, before
 // Metal has drawn there. An overlay window stays clear.
+// The color behind the content. Glass shows it, so a window without a screen has it too, once its app has asked
+// for the look. Until then such a window stays clear.
 static void set_content_color(MacShell *s, NSColor *color) {
-    if (s->headless || s->is_overlay || !s->window) return;
+    if (s->is_overlay || (!s->headless && !s->window)) return;
     NSColor *c = [color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
     if (!c) return;
     s->window.contentView.layer.backgroundColor = c.CGColor;
