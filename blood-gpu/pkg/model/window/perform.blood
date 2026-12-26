@@ -109,6 +109,7 @@ priv fn notice_of(why: model.decisions.Refusal) -> model.workspace.WindowNotice 
         .Denied => .Denied
         .Unsupported => .Unsupported
         .Conflict => .Conflict
+        .Unavailable => .Unavailable
         .Unconfirmed => .Unconfirmed
     }
     notice_about(refusal)

@@ -88,3 +88,9 @@ test "nothing is sent while the server isn’t there" {
     let link = std.sync.Mutex.into_inner(move held)
     assert link.errands().is_empty()
 }
+
+test "a server that is busy doesn’t deny the account" {
+    let link = SendingLink.new()
+    link.hear(.Answer(.Conversation { ticket: .new(1), result: .Err(connection.service.problem(.Busy)) }))
+    assert link.coming[0].outcome == .Refused(.Unavailable)
+}

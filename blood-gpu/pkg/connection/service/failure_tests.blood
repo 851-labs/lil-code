@@ -33,3 +33,12 @@ test "a lost or unreadable reply is uncertain, a refused connection is not" {
     assert Failure.Unconfirmed.uncertain() && Failure.Unreadable.uncertain()
     assert !Failure.Offline.uncertain() && !rejected(409, "stale_turn").uncertain()
 }
+
+test "a server that is busy or can't be reached is no reason to doubt the account" {
+    for p in [Problem.Busy, .Helper, .Occupied] { assert problem(p).meaning() is .Unavailable }
+    assert problem(.Configuration).meaning() is .Unsupported
+    for p in [Problem.Denied, .Credentials] { assert problem(p).meaning() is .Denied }
+    assert setup(.OldServer).meaning() is .Unsupported && setup(.Settings).meaning() is .Unavailable
+    assert setup(.InvalidProject).meaning() is .TrustRequired
+    assert setup(.SignInRequired(.Codex)).meaning() is .Denied && setup(.KeyAccount).meaning() is .Denied
+}

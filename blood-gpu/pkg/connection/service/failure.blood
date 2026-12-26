@@ -134,7 +134,10 @@ fn Failure.recovery(f: Failure) -> Recovery {
         .Superseded => .Inspect
         .Unsupported(_) | .Missing(_) => .Rediscover
         .NotPermitted(_) => .Access
-        .Service(p) => if p is .Busy { .Refresh } else { .Reconnect }
+        .Service(p) => match p {
+            .Busy => .Refresh
+            .Helper | .Credentials | .Occupied | .Denied | .Changed | .Configuration | .Incompatible => .Reconnect
+        }
         .Invalid(_) | .Setup(_) => .Edit
     }
 }
@@ -197,6 +200,8 @@ pub enum Meaning {
     /// The server is too old for it.
     Unsupported
     Conflict
+    /// The server is busy, or can't be used from here now. The account has nothing to do with it.
+    Unavailable
     /// The server may have it, from now or from an earlier attempt.
     Unconfirmed
 }
@@ -217,9 +222,20 @@ pub fn Failure.meaning(f: Failure) -> Meaning {
         .Offline | .Unconfirmed | .Unreadable => .Unconfirmed
         .Unsupported(_) | .Missing(_) => .Unsupported
         .NotPermitted(_) => .Denied
-        .Service(p) => if p is .Changed { .Changed } else if p is .Incompatible { .Unsupported } else { .Denied }
+        .Service(p) => match p {
+            .Changed => .Changed
+            .Incompatible | .Configuration => .Unsupported
+            .Denied | .Credentials => .Denied
+            .Busy | .Helper | .Occupied => .Unavailable
+        }
         .Superseded => .Changed
         .Invalid(_) => .Invalid
-        .Setup(p) => if p is .TrustRequired { .TrustRequired } else { .Denied }
+        .Setup(p) => match p {
+            .TrustRequired | .InvalidProject => .TrustRequired
+            .OldServer => .Unsupported
+            .Settings => .Unavailable
+            .MissingTool(_) | .SignInRequired(_) | .Inspection(_) | .AccountChanged | .KeyAccount
+            | .KeyNotSaved => .Denied
+        }
     }
 }

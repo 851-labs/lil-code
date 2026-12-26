@@ -72,3 +72,16 @@ test "nothing is answered while the server isn’t there" {
     let link = std.sync.Mutex.into_inner(move held)
     assert link.errands().is_empty()
 }
+
+test "a server that is busy doesn’t deny the account" {
+    let busy = connection.service.problem(.Busy)
+    let held = std.sync.Mutex.new(DecisionsLink.new())
+    provide { Decisions(held) } {
+        let ticket = model.decisions.Service.settle(.new("q"), .Question { question: .new("which"), answers: [] })
+        let _ = model.decisions.Service.take()
+        held.with { mut d => d.hear(.Answer(.Decision { ticket, failure: .Some(busy) })) }
+        let heard = model.decisions.Service.take()
+        assert heard.len() == 1 && heard[0].outcome == .Refused(.Unavailable)
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}
