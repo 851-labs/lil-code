@@ -18,8 +18,6 @@ namespace kit
 
 @derive(Copy, Eq) pub enum Size { Mini, Small, Regular, Large, ExtraLarge }
 
-/// The Mac's height. With a palette it is `p.height(size)`.
-pub fn Size.height(s: Size) -> f32 { (Metrics {}).heights.of(s) }
 /// The theme's number for a control of `size`: `p.m.heights.of(.Small)`.
 pub fn Steps.of(s: Steps, size: Size) -> f32 {
     match size {
@@ -28,8 +26,6 @@ pub fn Steps.of(s: Steps, size: Size) -> f32 {
 }
 pub fn Palette.height(p: Palette, s: Size) -> f32 { p.m.heights.of(s) }
 /// The type of a push button. Pop-up buttons and segments are 13 points in every size.
-/// The Mac's padding. In a theme it is `p.m.pads.of(size)`.
-fn Size.pad(s: Size) -> f32 { (Metrics {}).pads.of(s) }
 fn Metrics.title_size(m: Metrics, s: Size) -> f32 {
     match s { .Mini => m.type.body - 4.0, .Small => m.type.subheadline, _ => m.type.body }
 }
@@ -202,5 +198,5 @@ fn knob<Msg>(mut v: ui.View<Msg>, r: ui.Rect, enabled: bool, p: Palette) {
             radius: p.pill(r.h), bg: .Some(white(1.0)), shadow_blur: 1.5, shadow_dy: 0.5
             shadow_alpha: p.shadow(0.12 * s)
         }
-    ) { mut _v => }
+    ) { mut v => outline(mut v, ui.Rect.new(0.0, 0.0, r.w, r.h), p.pill(r.h), p) }
 }

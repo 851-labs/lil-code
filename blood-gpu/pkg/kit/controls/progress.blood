@@ -139,8 +139,10 @@ priv fn step_mark<Msg>(mut v: ui.View<Msg>, i: u64, at: u64, r: ui.Rect, p: Pale
             }
         }
         // The check of a checkbox, whose box is a little smaller than the dot.
-        place(mut v, "check", ui.Rect.new((STEP_DOT - BOX) / 2.0, (STEP_DOT - BOX) / 2.0, BOX, BOX)) { mut v =>
-            v.canvas("mark", ui.Size { w: BOX, h: BOX }) { mut c, _ => paint_mark(mut c, done, 0.0, white(1.0)) }
+        place(mut v, "check", ui.Rect.new(2.0, 2.0, STEP_DOT - 4.0, STEP_DOT - 4.0)) { mut v =>
+            v.canvas("mark", ui.Size { w: CHECK_BOX, h: CHECK_BOX }) { mut c, _ =>
+                paint_mark(mut c, done, 0.0, white(1.0), 1.0)
+            }
         }
     }
 }

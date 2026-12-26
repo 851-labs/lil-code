@@ -96,6 +96,13 @@ pub struct Metrics {
     /// makes taller or lower grow by as much as these do.
     pub nav_row: f32 = SIDEBAR_ROW
     pub list_row: f32 = LIST_ROW
+    /// The height of buttons, groups and pickers in a toolbar. The bar itself is as tall as the window's own.
+    pub toolbar_control: f32 = TOOLBAR_CONTROL
+    /// The side of a checkbox and of a radio button.
+    pub check_box: f32 = CHECK_BOX
+    /// The height of a slider's thumb, which is a little wider. The track goes along.
+    pub slider: f32 = 16.0
+    pub badge: f32 = 16.0
     /// A line around controls that have a fill. The Mac has none.
     pub outline: f32 = 0.0
     /// The focus ring, outside of the control. At most 3 points.

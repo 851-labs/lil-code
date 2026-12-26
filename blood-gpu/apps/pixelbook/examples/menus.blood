@@ -34,7 +34,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     // As wide as the longest choice needs, so that it stays the same.
     let w: f32 = 0.0
     for c in s.choices { w = std.f32.max(w, kit.popup_width(mut v, c, kit.Popup {}, p.m)) }
-    let h = kit.Size.Regular.height()
+    let h = p.height(.Regular)
     // AppKit centers it by its width before that is rounded up.
     let x = ((area.w - w) / 2.0 * 2.0).round() / 2.0 + 0.5
     kit.place(mut v, "menu", ui.Rect.new(x, (area.h - h) / 2.0, w, h)) { mut v =>

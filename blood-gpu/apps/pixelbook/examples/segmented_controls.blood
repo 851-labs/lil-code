@@ -88,9 +88,11 @@ const GAP: f32 = 14.0
 /// The height of a caption.
 priv const CAPTION: f32 = 18.0
 
-priv fn Line.height(l: Line) -> f32 { std.f32.max(CAPTION, l.look.size.height()) }
+/// The page is laid out before there is a palette. Pixelbook always shows the Mac's theme.
+priv fn tall(s: kit.Size) -> f32 { kit.MAC.metrics.heights.of(s) }
+priv fn Line.height(l: Line) -> f32 { std.f32.max(CAPTION, tall(l.look.size)) }
 priv fn State.height(s: State) -> f32 {
-    if s.variant == 0 { return kit.Size.Large.height() }
+    if s.variant == 0 { return tall(.Large) }
     let h = GAP * (s.lines.len().to_f32() - 1.0)
     for l in s.lines { h += l.height() }
     h
@@ -137,7 +139,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     let y: f32 = 0.0
     for k in 0..s.lines.len() {
         let l = s.lines[k]
-        let h = l.look.size.height()
+        let h = p.height(l.look.size)
         let row = l.height()
         if l.caption != "" {
             pixelbook.label(

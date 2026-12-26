@@ -14,7 +14,6 @@ pub struct Badge {
     pub use: Use = Use {}
 }
 
-priv const BADGE_H: f32 = 16.0
 /// At both ends of the words.
 priv const BADGE_PAD: f32 = 5.0
 priv const BADGE_SYMBOL: f32 = 9.0
@@ -27,7 +26,7 @@ priv fn Badge.beside(b: Badge) -> f32 {
 
 /// How wide `badge` comes out. It is never narrower than a circle.
 pub fn badge_width<Msg>(mut v: ui.View<Msg>, text: str, b: Badge, m: Metrics) -> f32 {
-    std.num.max(BADGE_H, std.f32.ceil(v.measure_text(text, badge_font(m)) + b.beside()) + BADGE_PAD * 2.0)
+    std.num.max(m.badge, std.f32.ceil(v.measure_text(text, badge_font(m)) + b.beside()) + BADGE_PAD * 2.0)
 }
 
 /// Words or a number in a capsule. It widens with them on a spring.
@@ -39,12 +38,12 @@ pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, text: str, b: Badge, p: Palette
     let want = badge_width(mut v, text, b, p.m)
     let solid = b.look is .Solid && !(tone is .Quiet)
     let ink = if !u.enabled { p.shade(DIM) } else if solid { words_on(tone.color(p)) } else { tone.words(p) }
-    v.stack(key, ui.Box { w: .Fixed(want), h: .Fixed(BADGE_H) }) { mut v =>
+    v.stack(key, ui.Box { w: .Fixed(want), h: .Fixed(p.m.badge) }) { mut v =>
         let w = v.spring("w", want, p.moves(ui.motion.POP))
-        let at = ui.Rect.new((want - w) / 2.0, 0.0, w, BADGE_H)
+        let at = ui.Rect.new((want - w) / 2.0, 0.0, w, p.m.badge)
         match b.look {
-            .Outline => stroke(mut v, at, p.pill(BADGE_H), 1.0, ink.scale_alpha(0.5))
-            _ => plate(mut v, at, p.pill(BADGE_H), if solid { tone.color(p) } else { tone.wash(p) })
+            .Outline => stroke(mut v, at, p.pill(p.m.badge), 1.0, ink.scale_alpha(0.5))
+            _ => plate(mut v, at, p.pill(p.m.badge), if solid { tone.color(p) } else { tone.wash(p) })
         }
         let beside = b.beside()
         if beside > 0.0 {

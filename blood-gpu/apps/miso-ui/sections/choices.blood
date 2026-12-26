@@ -38,7 +38,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             ("focused off", false, kit.Use { pose: .Focused, tab: false })
             ("behind", true, kit.Use { pose: .Behind, tab: false })
         ] {
-            f.slot(mut v, 54.0) { mut v =>
+            f.slot(mut v, 54.0 * p.height(.Regular) / 24.0) { mut v =>
                 kit.switch(mut v, "switch", "Switch, $key", on, kit.Switch { use }, p, |on| -> Msg { .Switch(0, on) })
             }
         }
@@ -62,13 +62,14 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
     miso_ui.shelf(mut v, "Checkbox states", 16.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 16.0, gap: 18.0 }
+        let each = std.num.max(74.0, p.m.check_box * 2.0 + p.size(.Body) * 4.0 - 10.0)
         for (name, state, use) in [
             ("Off", kit.Check.Off, off), ("On", .On, off), ("Mixed", .Mixed, off)
             ("Pressed", .On, kit.Use { pose: .Pressed, tab: false })
             ("Focused", .On, kit.Use { pose: .Focused, tab: false })
             ("Behind", .On, kit.Use { pose: .Behind, tab: false })
         ] {
-            f.slot(mut v, 74.0) { mut v => kit.checkbox(mut v, "box", name, state, kit.Labeled { use }, p, .All) }
+            f.slot(mut v, each) { mut v => kit.checkbox(mut v, "box", name, state, kit.Labeled { use }, p, .All) }
         }
     }
     miso_ui.shelf(mut v, "Radio buttons", 16.0, w, p) { mut v =>

@@ -18,7 +18,7 @@ namespace kit
 }
 
 /// How wide it is, with room for both thumbs.
-priv fn RangeSlider.track(s: RangeSlider) -> f32 { std.num.max(s.w, SLIDER_KNOB * 3.0) }
+priv fn RangeSlider.track(s: RangeSlider, knob: f32) -> f32 { std.num.max(s.w, knob * 3.0) }
 
 /// The range with one end moved to `to`, or as far as the other end lets it.
 pub fn Range.with(r: Range, end: RangeEnd, to: f32, gap: f32) -> Range {
@@ -48,23 +48,25 @@ pub fn range_id(at: ui.Id, end: RangeEnd) -> ui.Id { touch_id(at.child(end.key()
 pub fn range_slider<Msg>(
     mut v: ui.View<Msg>, key: str, label: str, value: Range, s: RangeSlider, p: Palette, send: |Range| -> Msg
 ) {
-    let w = s.track()
+    let knob = p.m.knob()
+    let tall = p.m.slider
+    let w = s.track(knob)
     let u = s.use
     let now = value.tidy()
     let me = v.scope_id().child(key)
     let (low_id, high_id) = (range_id(me, .Low), range_id(me, .High))
     let low = feel(mut v, low_id, u, p)
     let high = feel(mut v, high_id, u, p)
-    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(SLIDER_H) }) { mut v =>
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(tall) }) { mut v =>
         v.describe_role(.Group)
         v.describe_name(label)
-        let from = v.spring("low", now.low, if low.held { FOLLOW } else { p.moves(ui.motion.SNAP) }) * (w - SLIDER_KNOB)
-        let to = v.spring("high", now.high, if high.held { FOLLOW } else { p.moves(ui.motion.SNAP) }) * (w - SLIDER_KNOB)
-        slider_rail(mut v, w, from + SLIDER_KNOB / 2.0, to + SLIDER_KNOB / 2.0, low, u, p)
+        let from = v.spring("low", now.low, if low.held { FOLLOW } else { p.moves(ui.motion.SNAP) }) * (w - knob)
+        let to = v.spring("high", now.high, if high.held { FOLLOW } else { p.moves(ui.motion.SNAP) }) * (w - knob)
+        slider_rail(mut v, w, from + knob / 2.0, to + knob / 2.0, low, u, p)
         // Each thumb takes the presses on its side of the middle between them. So two that meet can both be grabbed.
-        let middle = (slider_middle(now.low, w) + slider_middle(now.high, w)) / 2.0
-        range_touch(mut v, label, .Low, ui.Rect.new(0.0, 0.0, middle, SLIDER_H), now, s, send)
-        range_touch(mut v, label, .High, ui.Rect.new(middle, 0.0, w - middle, SLIDER_H), now, s, send)
+        let middle = (slider_middle(now.low, w, knob) + slider_middle(now.high, w, knob)) / 2.0
+        range_touch(mut v, label, .Low, ui.Rect.new(0.0, 0.0, middle, tall), now, s, knob, send)
+        range_touch(mut v, label, .High, ui.Rect.new(middle, 0.0, w - middle, tall), now, s, knob, send)
         for (end, x, id, f) in [(RangeEnd.Low, from, low_id, low), (.High, to, high_id, high)] {
             let held = v.spring("held ${end.key()}", flag(f.held), p.moves(PRESS))
             v.stack("thumb ${end.key()}", ui.Box { h: .Fill }) { mut v => slider_thumb(mut v, x, held, id, f, u, p) }
@@ -75,9 +77,10 @@ pub fn range_slider<Msg>(
 
 /// The part that hears the pointer and the keyboard for one thumb, over its share `r` of the track.
 priv fn range_touch<Msg>(
-    mut v: ui.View<Msg>, label: str, end: RangeEnd, r: ui.Rect, now: Range, s: RangeSlider, send: |Range| -> Msg
+    mut v: ui.View<Msg>, label: str, end: RangeEnd, r: ui.Rect, now: Range, s: RangeSlider, knob: f32,
+    send: |Range| -> Msg
 ) {
-    let w = s.track()
+    let w = s.track(knob)
     let at = now.at(end)
     place(mut v, end.key(), r) { mut v =>
         touch(mut v, end.name(label), s.use, send(now))
@@ -89,7 +92,7 @@ priv fn range_touch<Msg>(
             if !is_moving(ev.kind) { return .None }
             // The rect is this thumb's share when the press came, and its outer edge is the track's.
             let left = if end is .Low { ev.rect.x } else { ev.rect.right() - w }
-            let to = now.with(end, slider_drag(ev, left, w), s.gap)
+            let to = now.with(end, slider_drag(ev, left, w, knob), s.gap)
             if to == now { .None } else { .Some(send(to)) }
         })
     }

@@ -142,7 +142,7 @@ pub fn color_popover<Msg: std.Clone>(
 priv fn color_panel_height(s: ColorPicker, p: Palette) -> f32 {
     let strips: f32 = if s.opacity { 2.0 } else { 1.0 }
     let recent = if s.recent.is_empty() { 0.0 } else { RECENT_DOT + PANEL_GAP }
-    AREA_H + (SLIDER_H + PANEL_GAP) * strips + PANEL_GAP + p.height(.Regular) + recent
+    AREA_H + (p.m.slider + PANEL_GAP) * strips + PANEL_GAP + p.height(.Regular) + recent
 }
 
 /// What the well opens, for a place where it always shows.
@@ -272,7 +272,7 @@ priv fn color_area<Msg>(
                 .Some(send(.Shade { saturation, brightness: 1.0 - ui.clamp01((ev.y - ev.rect.y) / AREA_H) }))
             })
         }
-        let held = v.spring("held", flag(f.held), PRESS)
+        let held = v.spring("held", flag(f.held), p.moves(PRESS))
         let side = 14.0 + held * 4.0
         // It stays whole at the edges.
         let x = std.num.clamp(c.saturation * AREA_W, side / 2.0, AREA_W - side / 2.0)
@@ -297,11 +297,11 @@ priv fn color_strip<Msg>(
     let id = touch_id(v.scope_id().child(key))
     let u = s.use
     let look = v.style(ui.Style { opacity: if u.enabled { 1.0 } else { 0.4 } })
-    v.stack(key, ui.Box { w: .Fixed(AREA_W), h: .Fixed(SLIDER_H), style: look }) { mut v =>
+    v.stack(key, ui.Box { w: .Fixed(AREA_W), h: .Fixed(p.m.slider), style: look }) { mut v =>
         let f = feel(mut v, id, u, p)
-        let r = ui.Rect.new(0.0, (SLIDER_H - STRIP_H) / 2.0, AREA_W, STRIP_H)
+        let r = ui.Rect.new(0.0, (p.m.slider - STRIP_H) / 2.0, AREA_W, STRIP_H)
         ornament(mut v, "track", r, ui.Style { corners: .Capsule, clip_children: true }) { mut v =>
-            if s.ramp { alpha_track(mut v, at) } else { hue_track(mut v) }
+            if s.ramp { alpha_track(mut v, at, p.m.knob() / 2.0) } else { hue_track(mut v, p.m.knob() / 2.0) }
         }
         touch(mut v, label, u, send(s.value))
         v.describe_role(.Slider)
@@ -310,39 +310,37 @@ priv fn color_strip<Msg>(
             for (k, to) in slider_keys(s.value, COLOR_STEP) { v.on_key(k, ui.Mods {}, send(to)) }
             v.drag_from(s.value)
             v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
-                if is_moving(ev.kind) { .Some(send(slider_drag(ev, ev.rect.x, AREA_W))) } else { .None }
+                if is_moving(ev.kind) { .Some(send(slider_drag(ev, ev.rect.x, AREA_W, p.m.knob()))) } else { .None }
             })
         }
-        let held = v.spring("held", flag(f.held), PRESS)
-        let x = slider_middle(s.value, AREA_W) - SLIDER_KNOB / 2.0
+        let held = v.spring("held", flag(f.held), p.moves(PRESS))
+        let x = slider_middle(s.value, AREA_W, p.m.knob()) - p.m.knob() / 2.0
         slider_thumb(mut v, x, held, id, f, u, p)
-        let inside = ui.Rect.new(x, 0.0, SLIDER_KNOB, SLIDER_H).inset(3.0)
+        let inside = ui.Rect.new(x, 0.0, p.m.knob(), p.m.slider).inset(3.0)
         ornament(mut v, "color", inside, ui.Style { corners: .Capsule, bg: .Some(at.with_alpha(1.0)) }) { mut _v => }
     }
 }
 
-/// The ends of a track reach past the thumb's middle, and show the first and the last color there.
-priv const TRACK_END: f32 = SLIDER_KNOB / 2.0
-
-priv fn hue_track<Msg>(mut v: ui.View<Msg>) {
-    let each = (AREA_W - TRACK_END * 2.0) / 6.0
+/// The ends of a track reach past the thumb's middle, by `end`, and show the first and the last color there.
+priv fn hue_track<Msg>(mut v: ui.View<Msg>, end: f32) {
+    let each = (AREA_W - end * 2.0) / 6.0
     let hues = [
         Hsv { hue: i.to_f32() / 6.0, saturation: 1.0, brightness: 1.0 }.color() for i in 0..7
     ]
     ornament(mut v, "ends", ui.Rect.new(0.0, 0.0, AREA_W, STRIP_H), ui.Style { bg: .Some(hues[0]) }) { mut _v => }
     for i in 0..6 {
-        let r = ui.Rect.new(TRACK_END + each * i.to_f32(), 0.0, each, STRIP_H)
+        let r = ui.Rect.new(end + each * i.to_f32(), 0.0, each, STRIP_H)
         let look = ui.Style { gradient: .Some(ui.Gradient { from: hues[i], to: hues[i + 1] }) }
         ornament(mut v, "hue $i", r, look) { mut _v => }
     }
 }
-priv fn alpha_track<Msg>(mut v: ui.View<Msg>, c: ui.Color) {
+priv fn alpha_track<Msg>(mut v: ui.View<Msg>, c: ui.Color, end: f32) {
     let all = ui.Rect.new(0.0, 0.0, AREA_W, STRIP_H)
     chessboard(mut v, all)
     let ramp = ui.Gradient { from: c.with_alpha(0.0), to: c.with_alpha(1.0) }
-    ornament(mut v, "ramp", ui.Rect.new(TRACK_END, 0.0, AREA_W - TRACK_END * 2.0, STRIP_H), ui.Style {
+    ornament(mut v, "ramp", ui.Rect.new(end, 0.0, AREA_W - end * 2.0, STRIP_H), ui.Style {
         gradient: .Some(ramp)
     }) { mut _v => }
-    let end = ui.Rect.new(AREA_W - TRACK_END, 0.0, TRACK_END, STRIP_H)
-    ornament(mut v, "end", end, ui.Style { bg: .Some(c.with_alpha(1.0)) }) { mut _v => }
+    let last = ui.Rect.new(AREA_W - end, 0.0, end, STRIP_H)
+    ornament(mut v, "end", last, ui.Style { bg: .Some(c.with_alpha(1.0)) }) { mut _v => }
 }

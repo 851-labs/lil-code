@@ -17,7 +17,7 @@ pub fn switch<Msg>(
         .Mini => (36.0, 16.0, 20.5), .Small => (44.0, 20.0, 26.0), .Regular => (54.0, 24.0, 32.0)
         _ => (64.0, 28.0, 38.0)
     }
-    let by = p.height(s.size) / s.size.height()
+    let by = p.height(s.size) / MAC.metrics.heights.of(s.size)
     let (w, h, kw) = (w * by, h * by, kw * by)
     let round = p.pill(h)
     let id = touch_id(v.scope_id().child(key))
@@ -91,17 +91,22 @@ priv fn switch_side<Msg>(mut v: ui.View<Msg>, id: ui.Id, w: f32) -> Option<bool>
     pub use: Use = Use {}
 }
 
-const BOX: f32 = 16.0
-priv const LABEL_AT: f32 = 22.0
+/// Between a mark and its title, and the words under that.
+priv const LABEL_GAP: f32 = 6.0
+priv const ABOUT_GAP: f32 = 4.0
 
 /// The room of a mark with its title: as wide as the title, and as tall as its lines.
-fn Labeled.room(c: Labeled) -> ui.Box { ui.Box { w: .Hug, h: .Hug, min_w: BOX, min_h: BOX, max_w: c.max_w } }
+fn Labeled.room(c: Labeled, side: f32) -> ui.Box {
+    ui.Box { w: .Hug, h: .Hug, min_w: side, min_h: side, max_w: c.max_w }
+}
 
 /// The title beside a mark, which stays on the first line.
 priv fn choice_title<Msg>(mut v: ui.View<Msg>, label: str, c: Labeled, p: Palette) {
     if label.is_empty() { return }
+    let side = p.m.check_box
+    let pad = ui.Insets { left: side + LABEL_GAP, top: std.num.max(0.0, (side - p.line(.Body)) / 2.0) }
     v.text_box("title", label, .Hug, .Hug, v.style(ui.Style {
-        font: p.font(.Body), color: .Some(p.words(c.use.enabled)), pad: ui.Insets { left: LABEL_AT }
+        font: p.font(.Body), color: .Some(p.words(c.use.enabled)), pad
     }))
     v.decorative()
 }
@@ -117,7 +122,7 @@ priv const MARK: Shade = Shade { usual: 0.85, light: 1.0, dark: 1.0 }
 priv const MARK_OFF: Shade = Shade { usual: 0.31, light: 0.557, dark: 0.497 }
 
 priv fn mark_fills<Msg>(mut v: ui.View<Msg>, t: f32, press: f32, f: Feel, u: Use, radius: f32, p: Palette) {
-    let r = ui.Rect.new(0.0, 0.0, BOX, BOX)
+    let r = ui.Rect.new(0.0, 0.0, p.m.check_box, p.m.check_box)
     plate(mut v, r, radius, well(u, press, p).scale_alpha(1.0 - t))
     let on = if !u.enabled {
         p.shade(CHOSEN_OFF)
@@ -142,9 +147,10 @@ priv fn mark_ink(f: Feel, u: Use, p: Palette) -> ui.Color {
 /// A square that draws its check on, stroke by stroke, with its title beside it.
 pub fn checkbox<Msg>(mut v: ui.View<Msg>, key: str, label: str, state: Check, c: Labeled, p: Palette, move msg: Msg) {
     let u = c.use
+    let side = p.m.check_box
     let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)
-    v.stack(key, c.room()) { mut v =>
+    v.stack(key, c.room(p.m.check_box)) { mut v =>
         let filled = v.spring("filled", flag(!(state is .Off)), p.moves(ui.motion.SNAP))
         let check = v.spring("check", flag(state is .On), p.moves(ui.motion.SETTLE))
         let dash = v.spring("dash", flag(state is .Mixed), p.moves(ui.motion.SETTLE))
@@ -155,22 +161,22 @@ pub fn checkbox<Msg>(mut v: ui.View<Msg>, key: str, label: str, state: Check, c:
         v.describe_role(.CheckBox)
         v.describe(if state is .On { ui.CHECKED } else { 0u8 }, if state is .Mixed { "mixed" } else { "" })
         ornament(
-            mut v, "ring", ui.Rect.new(0.0, 0.0, BOX, BOX), ui.Style { radius: p.m.radii.check, focus_for: id }
+            mut v, "ring", ui.Rect.new(0.0, 0.0, side, side), ui.Style { radius: p.m.radii.check, focus_for: id }
         ) { mut v =>
             let ink = mark_ink(f, u, p)
-            v.canvas("mark", ui.Size { w: BOX, h: BOX }) { mut c, _ =>
-                paint_mark(mut c, ui.clamp01(check), ui.clamp01(dash), ink)
+            v.canvas("mark", ui.Size { w: side, h: side }) { mut c, _ =>
+                paint_mark(mut c, ui.clamp01(check), ui.clamp01(dash), ink, side / CHECK_BOX)
             }
         }
     }
 }
 
-/// The check runs down the short arm and up the long one.
-fn paint_mark(mut c: ui.canvas.Ctx, check: f32, dash: f32, ink: ui.Color) {
-    let st = ui.canvas.StrokeStyle { width: 1.9, ink, caps: ui.CAP_ROUND }
-    let a = ui.canvas.Pt.new(4.0, 8.9)
-    let b = ui.canvas.Pt.new(6.9, 12.0)
-    let d = ui.canvas.Pt.new(12.1, 4.5)
+/// The check runs down the short arm and up the long one. It is `by` times as large as the Mac's.
+fn paint_mark(mut c: ui.canvas.Ctx, check: f32, dash: f32, ink: ui.Color, by: f32) {
+    let st = ui.canvas.StrokeStyle { width: 1.9 * by, ink, caps: ui.CAP_ROUND }
+    let a = ui.canvas.Pt.new(4.0 * by, 8.9 * by)
+    let b = ui.canvas.Pt.new(6.9 * by, 12.0 * by)
+    let d = ui.canvas.Pt.new(12.1 * by, 4.5 * by)
     let bend: f32 = 0.32
     let down = ui.clamp01(check / bend)
     let up = ui.clamp01((check - bend) / (1.0 - bend))
@@ -180,7 +186,8 @@ fn paint_mark(mut c: ui.canvas.Ctx, check: f32, dash: f32, ink: ui.Color) {
     } else if down > 0.0 {
         c.line(a, on_way, st)
     }
-    if dash > 0.0 { c.line(ui.canvas.Pt.new(8.0 - 2.4 * dash, 8.0), ui.canvas.Pt.new(8.0 + 2.4 * dash, 8.0), st) }
+    let (mid, half) = (8.0 * by, 2.4 * by * dash)
+    if dash > 0.0 { c.line(ui.canvas.Pt.new(mid - half, mid), ui.canvas.Pt.new(mid + half, mid), st) }
 }
 
 /// One choice of several, with its title beside it. `radios` makes a whole group of them.
@@ -194,6 +201,7 @@ priv fn radio_in<Msg>(
     move msg: Msg
 ) {
     let u = c.use
+    let side = p.m.check_box
     let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)
     let (ring, tapped) = match group {
@@ -201,19 +209,19 @@ priv fn radio_in<Msg>(
         .Some((_, false)) => (ui.Id.none(), false)
         .None => (id, false)
     }
-    v.stack(key, c.room()) { mut v =>
+    v.stack(key, c.room(p.m.check_box)) { mut v =>
         let t = v.spring("on", flag(on), p.moves(THROW))
         let press = ui.clamp01(v.spring("press", flag(f.press || tapped), p.moves(PRESS)))
-        mark_fills(mut v, ui.clamp01(t), press, f, u, BOX, p)
-        let dot = std.num.max(0.0, 5.0 * t)
-        plate(mut v, ui.Rect.new((BOX - dot) / 2.0, (BOX - dot) / 2.0, dot, dot), dot, mark_ink(f, u, p))
+        mark_fills(mut v, ui.clamp01(t), press, f, u, side, p)
+        let dot = std.num.max(0.0, side * 5.0 / 16.0 * t)
+        plate(mut v, ui.Rect.new((side - dot) / 2.0, (side - dot) / 2.0, dot, dot), dot, mark_ink(f, u, p))
         choice_title(mut v, label, c, p)
         touch(mut v, label, u, move msg)
         if group is .Some(_) { v.skip_tab() }
         v.describe_role(.Radio)
         if on { v.describe(ui.CHECKED, "") }
         ornament(
-            mut v, "ring", ui.Rect.new(0.0, 0.0, BOX, BOX), ui.Style { corners: .Capsule, focus_for: ring }
+            mut v, "ring", ui.Rect.new(0.0, 0.0, side, side), ui.Style { corners: .Capsule, focus_for: ring }
         ) { mut _v => }
     }
 }
@@ -232,9 +240,6 @@ pub fn radios<Msg>(
 /// A choice of `explained_radios`. `about` says what it means, in a smaller line under it.
 pub struct RadioChoice { pub label: str, pub about: str = "" }
 
-/// Where the words under a choice start.
-priv const ABOUT_AT: f32 = 20.0
-
 /// `radios` whose choices can have an explanation. Nothing is chosen while `selected` is past the last.
 pub fn explained_radios<Msg>(
     mut v: ui.View<Msg>, key: str, label: str, choices: [RadioChoice], selected: u64, c: Labeled, p: Palette,
@@ -246,7 +251,7 @@ pub fn explained_radios<Msg>(
     let id = touch_id(v.scope_id().child(key))
     // Without a choice the keyboard starts at the first.
     let now = if selected < n { selected } else { 0 }
-    v.stack(key, c.room()) { mut v =>
+    v.stack(key, c.room(p.m.check_box)) { mut v =>
         touch(mut v, label, u, send(now))
         v.describe_role(.RadioGroup)
         if selected < n { v.describe(0u8, choices[now].label) }
@@ -261,7 +266,7 @@ pub fn explained_radios<Msg>(
                 v.col("choice-$i", ui.Box { w: .Hug, h: .Hug, max_w: c.max_w, gap: SPACE_XS }) { mut v =>
                     radio_in(mut v, "radio", one.label, i == selected, c, .Some((id, i == now)), p, send(i))
                     if !one.about.trim().is_empty() {
-                        let pad = ui.Insets { left: ABOUT_AT }
+                        let pad = ui.Insets { left: p.m.check_box + ABOUT_GAP }
                         let look = ui.Style { font: p.font(.Subheadline), color: .Some(p.secondary), pad }
                         v.text_box("about", one.about, .Hug, .Hug, v.style(look))
                     }

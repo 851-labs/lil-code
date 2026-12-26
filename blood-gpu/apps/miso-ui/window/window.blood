@@ -53,9 +53,10 @@ priv const THEME_W: f32 = 76.0
 
 /// The name of the section being read, and the buttons for the sidebar and the look.
 priv fn toolbar(s: State, left: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let y = (kit.TOOLBAR_HEIGHT - kit.TOOLBAR_CONTROL) / 2.0
+    let side = p.m.toolbar_control
+    let y = (kit.TOOLBAR_HEIGHT - side) / 2.0
     let x = std.f32.max(140.0, left + 16.0)
-    kit.place(mut v, "side", ui.Rect.new(90.0, y, 36.0, 36.0)) { mut v =>
+    kit.place(mut v, "side", ui.Rect.new(90.0, y, side, side)) { mut v =>
         kit.toolbar_button(
             mut v, "button", "Toggle Sidebar", .SidebarLeft, kit.Use {}, p, .ToggleSide
         )
@@ -67,11 +68,11 @@ priv fn toolbar(s: State, left: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>
     ) { mut v =>
         say(mut v, "title", c.title, 0.0, p.weight(.Large, ui.FACE_SEMIBOLD), p.label)
     }
-    kit.place(mut v, "theme", ui.Rect.new(w - 56.0 - THEME_W, y, THEME_W, 36.0)) { mut v =>
+    kit.place(mut v, "theme", ui.Rect.new(w - 20.0 - side - THEME_W, y, THEME_W, side)) { mut v =>
         let look = kit.ToolbarPicker { w: THEME_W }
         kit.toolbar_picker(mut v, "button", "Theme", kit.THEMES[s.tools.theme].name, look, p, .PickTheme)
     }
-    kit.place(mut v, "look", ui.Rect.new(w - 48.0, y, 36.0, 36.0)) { mut v =>
+    kit.place(mut v, "look", ui.Rect.new(w - 12.0 - side, y, side, side)) { mut v =>
         kit.toolbar_button(
             mut v, "button", if p.dark { "Use Light Appearance" } else { "Use Dark Appearance" },
             .CircleLefthalfFilled, kit.Use {}, p, .Turn

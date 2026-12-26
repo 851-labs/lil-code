@@ -125,7 +125,10 @@ test "The Mac's theme has the Mac's sizes" {
     for (t, size, line) in steps {
         assert p.size(t) == size && p.line(t) == line && p.font(t) == t.font()
     }
-    for s in [kit.Size.Mini, .Small, .Regular, .Large, .ExtraLarge] { assert p.height(s) == s.height() }
+    let heights: [(kit.Size, f32); 5] = [
+        (.Mini, 16.0), (.Small, 20.0), (.Regular, 24.0), (.Large, 28.0), (.ExtraLarge, 36.0)
+    ]
+    for (s, h) in heights { assert p.height(s) == h }
     assert p.pill(24.0) == 12.0 && p.moves(kit.PRESS) == kit.PRESS
 }
 

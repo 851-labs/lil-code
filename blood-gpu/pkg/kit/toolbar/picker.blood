@@ -20,7 +20,7 @@ pub fn toolbar_picker<Msg: std.Clone>(
 ) {
     let use = t.use
     let wide = if t.w > 0.0 { t.w } else { toolbar_picker_width(mut v, value, p.m) }
-    let h = TOOLBAR_CONTROL
+    let h = p.m.toolbar_control
     let who = glass_id(v.scope_id().child(key))
     let f = feel(mut v, who, use, p)
     v.stack(

@@ -1,8 +1,6 @@
 /// Buttons that are a piece of glass.
 namespace kit
 
-/// The height of what is in a toolbar.
-pub const TOOLBAR_CONTROL: f32 = 36.0
 /// How much glass grows while it is held.
 priv const GLASS_LIFT: f32 = 0.03
 
@@ -112,12 +110,12 @@ pub fn glass_icon_button<Msg>(
     }
 }
 
-/// A toolbar's round button, 36 wide: `ToolbarPanelButton` in the Swift app.
+/// A toolbar's round button, 36 wide on the Mac: `ToolbarPanelButton` in the Swift app.
 pub fn toolbar_button<Msg>(
     mut v: ui.View<Msg>, key: str, label: str, symbol: Symbol, use: Use, p: Palette, move msg: Msg
 ) {
     let weight = ui.SYMBOL_MEDIUM | ui.SYMBOL_LARGE
-    let look = GlassIcon { side: TOOLBAR_CONTROL, size: TOOLBAR_SYMBOL, weight, use }
+    let look = GlassIcon { side: p.m.toolbar_control, size: TOOLBAR_SYMBOL, weight, use }
     glass_icon_button(mut v, key, label, symbol, look, p, move msg)
 }
 const TOOLBAR_SYMBOL: f32 = 13.0
