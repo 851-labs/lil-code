@@ -1,11 +1,12 @@
 /// The options that the galleries share.
 namespace replay.options
 
-/// Reads a command line for an app with the options `--probe` and `--wide N`.
+/// Reads a command line for an app with the options `--probe` and `--wide N`, and with `--odd N`, which
+/// likes no value.
 priv fn given(args: [str]) -> Result<(Options, replay.tools.Tools), str> needs { std.sys.Fs } {
     let k = replay.tools.Tools.new()
     let read = try read(mut k, args) { option, _value =>
-        match option { "--probe" => .Flag, "--wide" => .Value, _ => .Unknown }
+        match option { "--probe" => .Flag, "--wide" => .Value, "--odd" => .Refused, _ => .Unknown }
     }
     match move read { .Ok(o) => .Ok((move o, move k)), .Err(problem) => .Err(problem.line()) }
 }
@@ -63,5 +64,19 @@ test "a bench doesn't wait for pictures, unless it takes some of the window" {
             let .Ok((o, k)) = given(args) else { assert false; return }
             assert (try o.start(mut k, "panels", script)) is .Ok(_) && k.is_late() == late
         }
+    }
+}
+
+test "an option without its value ends the start, and no other option is taken for the value" {
+    provide { std.sys.Host } {
+        for option in [
+            "--listen", "--size", "--scale", "--page", "--theme", "--hot", "--out", "--shot", "--script", "--wide", "--odd"
+        ] {
+            let all: [Vec<str>; 3] = [[option.clone()], [option.clone(), "--headless"], [option.clone(), "", "--headless"]]
+            for args in all {
+                assert given(args) is .Err(why) && why == "$option needs something after it"
+            }
+        }
+        assert given(["--odd", "abc"]) is .Err(why) && why == "--odd can't be abc"
     }
 }

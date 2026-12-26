@@ -6,8 +6,11 @@ fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
     let read = try replay.options.read(mut s.tools, args) { option, value =>
         match option {
             "--wide" => {
-                s.wide = std.f32.max(820.0, (std.num.parse_u64(value) ?? 1240).to_f32())
-                .Value
+                let wide: Option<u64> = try std.num.parse_u64(value)
+                if wide is .Some(n) {
+                    s.wide = std.f32.max(820.0, n.to_f32())
+                    .Value
+                } else { .Refused }
             }
             _ => .Unknown
         }

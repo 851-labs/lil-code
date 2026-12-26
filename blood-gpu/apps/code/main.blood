@@ -70,7 +70,7 @@ pub fn main() -> u8 {
             return 1
         }
         defer replay.tools.close_unseen()
-        let data = data_folder(args, home)
+        let data = s.data_folder()
         // On the first start it isn't there yet.
         s.data = std.sys.Fs.resolve(data) ?? data.clone()
         let (line, way) = code.project.live.line()

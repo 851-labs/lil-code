@@ -1,0 +1,11 @@
+/// The options of Miso UI alone.
+namespace miso_ui
+
+test "--wide takes a number of points and nothing else" {
+    provide { std.sys.Host } {
+        let s = State {}
+        assert configure(mut s, ["--wide", "900"]) == "" && s.wide == 900.0
+        assert configure(mut s, ["--wide", "abc"]) == "--wide can't be abc"
+        assert configure(mut s, ["--wide", "--dark"]) == "--wide needs something after it"
+    }
+}

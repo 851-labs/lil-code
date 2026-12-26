@@ -12,13 +12,18 @@ pub struct Options {
     priv script: str = ""
 }
 
-/// How many arguments an app's own option takes, with itself.
-@derive(Copy, Eq) pub enum Own { Unknown, Flag, Value }
+/// What an app's own option is: a flag, or one with a value, which is `Refused` if it makes no sense.
+@derive(Copy, Eq) pub enum Own { Unknown, Flag, Value, Refused }
 
-pub enum Problem { Unknown(str), Theme(str), Unreadable(str), Script(str), Size(str), Name(str), NotHeadless }
+pub enum Problem {
+    Unknown(str), Missing(str), Refused { option: str, value: str }
+    Theme(str), Unreadable(str), Script(str), Size(str), Name(str), NotHeadless
+}
 pub fn Problem.line(p: Problem) -> str {
     match p {
         .Unknown(option) => "no option is called $option"
+        .Missing(option) => "$option needs something after it"
+        .Refused { option, value } => "$option can't be $value"
         .Theme(name) => "no theme is called $name"
         .Unreadable(path) => "can't read $path"
         .Script(why) => why.clone()
@@ -28,6 +33,12 @@ pub fn Problem.line(p: Problem) -> str {
     }
 }
 
+/// What follows the option at `i`. Another option there means that it was forgotten, and so does an empty text: that is
+/// what a shell makes of a variable that isn't set.
+priv fn value_of(args: [str], i: u64) -> str fails { Problem } {
+    if i + 1 == args.len() || args[i + 1].is_empty() || args[i + 1].starts_with("-") { fail .Missing(args[i].clone()) }
+    args[i + 1].clone()
+}
 /// Reads the arguments. `own` gets each option that is not a shared one, with what follows it.
 @inline
 pub fn read(mut k: replay.tools.Tools, args: [str], own: |str, str| -> Own) -> Options
@@ -35,7 +46,6 @@ pub fn read(mut k: replay.tools.Tools, args: [str], own: |str, str| -> Own) -> O
     let o = Options {}
     let i: u64 = 0
     while i < args.len() {
-        let value = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
         // Most options are followed by a value.
         let used: u64 = 2
         match args[i] {
@@ -76,20 +86,37 @@ pub fn read(mut k: replay.tools.Tools, args: [str], own: |str, str| -> Own) -> O
                 used = 1
             }
             "--listen" => {
+                let value = value_of(args, i)?
                 if !replay.drive.is_name(value) { fail .Name(value.clone()) }
                 k.name = move value
             }
-            "--size" => k.unseen.size = .Some(size_of(value) ?? fail .Size(value.clone()))
-            "--scale" => k.unseen.scale = match value { "1" => .Scale1x, "2" => .Retina2x, _ => fail .Size(value.clone()) }
-            "--page" => o.names.push(move value)
-            "--theme" => k.theme = theme_called(value) ?? fail .Theme(value.clone())
-            "--hot" => k.hot = move value
-            "--out" => k.folder = move value
-            "--shot" => o.script = "0 settle\n0 shot $value\n0 quit\n"
-            "--script" => o.script = std.sys.Fs.read_text(value) catch { _ => fail .Unreadable(value.clone()) }
-            _ => match own(args[i], value) {
+            "--size" => {
+                let value = value_of(args, i)?
+                k.unseen.size = .Some(size_of(value) ?? fail .Size(value.clone()))
+            }
+            "--scale" => {
+                let value = value_of(args, i)?
+                k.unseen.scale = match value { "1" => .Scale1x, "2" => .Retina2x, _ => fail .Size(value.clone()) }
+            }
+            "--page" => o.names.push(value_of(args, i)?)
+            "--theme" => {
+                let value = value_of(args, i)?
+                k.theme = theme_called(value) ?? fail .Theme(value.clone())
+            }
+            "--hot" => k.hot = value_of(args, i)?
+            "--out" => k.folder = value_of(args, i)?
+            "--shot" => o.script = "0 settle\n0 shot ${value_of(args, i)?}\n0 quit\n"
+            "--script" => {
+                let value = value_of(args, i)?
+                o.script = std.sys.Fs.read_text(value) catch { _ => fail .Unreadable(value.clone()) }
+            }
+            _ => match own(args[i], if i + 1 < args.len() { args[i + 1] } else { "" }) {
                 .Flag => used = 1
-                .Value => {}
+                .Value => {
+                    // The app has it already, and ends with this problem.
+                    let _ = value_of(args, i)?
+                }
+                .Refused => fail .Refused { option: args[i].clone(), value: value_of(args, i)? }
                 .Unknown => {
                     if args[i].starts_with("-") { fail .Unknown(args[i].clone()) }
                     o.names.push(args[i].clone())

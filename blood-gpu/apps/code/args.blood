@@ -3,9 +3,12 @@ namespace code
 
 /// Reads it into the state. Gives what is wrong with it, or an empty text.
 fn configure(mut s: State, args: [str], here: Option<str>) -> str needs { std.sys.Fs } {
-    let read = try replay.options.read(mut s.tools, args) { option, _value =>
+    let read = try replay.options.read(mut s.tools, args) { option, value =>
         match option {
-            "--data" => .Value
+            "--data" => {
+                s.data = value.clone()
+                .Value
+            }
             _ => .Unknown
         }
     }
@@ -33,8 +36,7 @@ fn configure(mut s: State, args: [str], here: Option<str>) -> str needs { std.sy
         .Err(problem) => problem.line()
     }
 }
-/// `--data FOLDER`: where the settings and the recent projects are kept.
-fn data_folder(args: [str], home: str) -> str {
-    for i in 0..args.len() { if args[i] == "--data" && i + 1 < args.len() { return args[i + 1].clone() } }
-    "$home/Library/Application Support/Miso Code"
+/// Where the settings and the recent projects are kept: in the folder of `--data`, or in the person's own.
+fn State.data_folder(s: State) -> str {
+    if s.data.is_empty() { "${s.home}/Library/Application Support/Miso Code" } else { s.data.clone() }
 }
