@@ -35,7 +35,12 @@ fn Fold.follow(mut f: Fold, log: terminal.Log, width: u64) -> u64 {
     gone
 }
 
-priv fn Fold.above(f: Fold, i: u64) -> u64 { if i == 0 { 0 } else { f.ends[std.num.min(i, f.ends.len()) - 1] } }
+/// How many rows the first `i` lines take. The one that is still being written counts as the last.
+priv fn Fold.above(f: Fold, i: u64) -> u64 {
+    let n = std.num.min(i, f.ends.len())
+    let finished = if n == 0 { 0 } else { f.ends[n - 1] }
+    if i > n { finished + f.open } else { finished }
+}
 
 fn Fold.rows(f: Fold) -> u64 { f.above(f.ends.len()) + f.open }
 /// The first row of line `line`.

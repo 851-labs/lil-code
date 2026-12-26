@@ -126,6 +126,22 @@ test "the keyboard gets to the last link that shows" {
     assert d.page.asked == "https://example.com/b"
 }
 
+test "output shows before its first line ends" {
+    let d = desk_with(b"")
+    assert d.page.view.rows() == 0
+    feed(mut d, b"abc")
+    assert d.page.view.rows() == 1
+    // Also when it takes several rows, alone and below a finished line.
+    feed(mut d, "x".repeat(200))
+    let rows = d.page.view.rows()
+    assert rows > 1
+    feed(mut d, b"\nmore")
+    assert d.page.view.rows() == rows + 1
+    d.click_at(50.0, 10.0)
+    d.key(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    assert d.page.view.selected_text() == "abc${"x".repeat(200)}\nmore"
+}
+
 test "a screen reader hears the lines that show" {
     let d = desk_with(lines(0, 100))
     assert d.shows("Output")
