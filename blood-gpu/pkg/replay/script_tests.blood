@@ -37,6 +37,20 @@ test "chords and names" {
     assert steps("0 type hé").len() == 2
 }
 
+test "keys that are held go with the pointer" {
+    let s = steps("0 with cmd+shift click 10 20")
+    assert s.len() == 3
+    assert s[1].act == replay.script.Act.Event { kind: ui.engine.EV_DOWN, mods: 3, a: 160, b: 320 }
+    assert steps("0 hold cmd")[0].act == replay.script.Act.Event { kind: ui.engine.EV_MODS, mods: 1, a: 0, b: 0 }
+    assert steps("0 hold none")[0].act == replay.script.Act.Event { kind: ui.engine.EV_MODS, mods: 0, a: 0, b: 0 }
+    assert steps("0 key f12")[0].act == replay.script.Act.Event {
+        kind: ui.engine.EV_KEY, mods: 0, a: ui.engine.HOST_KEY_F12, b: 0
+    }
+    for line in ["with 10 click 1 2", "with cmd key a", "with cmd", "hold", "hold x", "key f13", "key f"] {
+        assert (wrong_line("0 $line") == 1) == (line != "key f")
+    }
+}
+
 test "steps are sorted by time and comments are skipped" {
     let s = steps("# first\n\n2 quit\n1 shot a\n1 settle\n")
     assert s.len() == 3 && s[0].act == replay.script.Act.Shot { name: "a" } && s[1].act == replay.script.Act.Settle

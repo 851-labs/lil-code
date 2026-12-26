@@ -5,6 +5,8 @@
 ///     0.5 move 400 300 | click 400 300 | down 400 300 | up 400 300
 ///     0.6 rightclick 400 300
 ///     0.8 glide 100 100 900 500 0.6    move the pointer for 0.6 s
+///     1.2 with cmd click 400 300    any of these with the pointer, and cmd, shift, opt or ctrl held
+///     1.4 hold cmd                  only the key goes down, or up again with `hold none`
 ///     1.6 drag 300 200 600 200 0.4     the same with the button held
 ///     2.2 wheel 0 -600 0.5             scroll as fingers on a trackpad do
 ///     2.9 key cmd+shift+p | key escape
@@ -63,23 +65,36 @@ priv fn key_code(name: str) -> i32 fails { std.Malformed } {
         "up" => 0xF700, "down" => 0xF701, "left" => 0xF702, "right" => 0xF703
         "delete" => 0xF728, "home" => 0xF729, "end" => 0xF72B, "pageup" => 0xF72C, "pagedown" => 0xF72D
         _ => {
+            if name.len() > 1 && name.starts_with("f") {
+                let n = std.num.parse_u64(name[1..]) catch { _ => fail std.Malformed { at: 0 } }
+                if n < 1 || n > 12 { fail std.Malformed { at: 0 } }
+                return ui.engine.HOST_KEY_F1 + n.to_i32() - 1
+            }
             if name.len() != 1 { fail std.Malformed { at: 0 } }
             name.byte(0).to_i32()
         }
     }
 }
 
+/// The bit of a key that is held, or 0.
+priv fn held(name: str) -> u32 {
+    match name { "cmd" => 1, "shift" => 2, "opt" => 4, "ctrl" => 8, _ => 0 }
+}
+priv fn held_all(chord: str) -> u32 fails { std.Malformed } {
+    let mods: u32 = 0
+    for part in chord.split("+") {
+        if held(part) == 0 { fail std.Malformed { at: 0 } }
+        mods |= held(part)
+    }
+    mods
+}
+
 priv fn key(chord: str) -> Act fails { std.Malformed } {
     let mods: u32 = 0
     let code: i32 = 0
     for part in chord.split("+") {
-        match part {
-            "cmd" => { mods |= 1 }
-            "shift" => { mods |= 2 }
-            "opt" => { mods |= 4 }
-            "ctrl" => { mods |= 8 }
-            _ => { code = key_code(part)? }
-        }
+        let bit = held(part)
+        if bit != 0 { mods |= bit } else { code = key_code(part)? }
     }
     .Event { kind: ui.engine.EV_KEY, mods, a: code, b: 0 }
 }
@@ -128,13 +143,14 @@ priv fn wheel(mut out: Vec<Step>, at: u64, dx: f64, dy: f64, length: f64) {
 /// The word after the time of a line, which says what happens.
 @derive(Copy, Eq) enum Verb {
     Move, Down, Up, Click, RightClick, Glide, Drag, Wheel, Press, Key, Type, Pick, Choose, Settle
-    Shot, Size, Side, Quit
+    Shot, Size, Side, With, Hold, Quit
 }
 priv fn Verb.called(word: str) -> Option<Verb> {
     .Some(match word {
         "move" => .Move, "down" => .Down, "up" => .Up, "click" => .Click, "rightclick" => .RightClick
         "glide" => .Glide, "drag" => .Drag, "wheel" => .Wheel, "press" => .Press, "key" => .Key, "type" => .Type
-        "pick" => .Pick, "choose" => .Choose, "settle" => .Settle, "shot" => .Shot, "size" => .Size, "side" => .Side, "quit" => .Quit
+        "pick" => .Pick, "choose" => .Choose, "settle" => .Settle, "shot" => .Shot, "size" => .Size, "side" => .Side
+        "with" => .With, "hold" => .Hold, "quit" => .Quit
         _ => return .None
     })
 }
@@ -147,7 +163,7 @@ priv fn Verb.takes(v: Verb) -> Takes {
         .Glide | .Drag => .Numbers(5)
         .Wheel => .Numbers(3)
         .Pick => .Numbers(1)
-        .Press | .Key | .Type | .Choose | .Shot | .Side => .Words
+        .Press | .Key | .Type | .Choose | .Shot | .Side | .With | .Hold => .Words
         .Settle | .Quit => .Nothing
     }
 }
@@ -230,6 +246,20 @@ priv fn add_line(mut out: Vec<Step>, line: str) fails { std.Malformed } {
             add_line(mut out, "${words[0]} $rest")?
             for i in from..out.len() { out[i].side = true }
         }
+        .With => {
+            let from = out.len()
+            let mods = held_all(words[2])?
+            add_line(mut out, "${words[0]} ${rest[words[2].len()..].trim()}")?
+            for i in from..out.len() {
+                let .Event { kind, mods: own, a, b } = out[i].act else { fail std.Malformed { at: 0 } }
+                if !(kind is ui.engine.EV_MOVE | ui.engine.EV_DOWN | ui.engine.EV_UP) { fail std.Malformed { at: 0 } }
+                out[i].act = .Event { kind, mods: own | mods, a, b }
+            }
+        }
+        .Hold => out.push(Step {
+            at_ms: at
+            act: .Event { kind: ui.engine.EV_MODS, mods: if rest == "none" { 0 } else { held_all(rest)? }, a: 0, b: 0 }
+        })
         .Quit => out.push(Step { at_ms: at, act: .Quit })
     }
 }
