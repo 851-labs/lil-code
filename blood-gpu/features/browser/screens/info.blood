@@ -19,6 +19,8 @@ fn InfoPart.title(p: InfoPart) -> str {
 
 pub enum InfoMsg {
     Fold(InfoPart), Lock(bool), HideEnding(bool), Comment(ui.AreaMsg)
+    /// Whether the comment has the keyboard.
+    Writes(bool)
     /// The person is done with the comment.
     Keep
 }
@@ -45,6 +47,7 @@ pub struct Info {
     priv uncounted: bool = false
     priv apps: Vec<model.browser.App> = []
     priv comment: ui.TextArea = ui.TextArea.of("")
+    priv writing: bool = false
     /// The comment that the file has, or gets by the last wish.
     priv said: str = ""
     /// Why there is nothing to show.
@@ -55,6 +58,8 @@ pub struct Info {
 pub fn Info.new(path: str, clock: model.browser.Clock) -> Info { Info { path: path.clone(), clock } }
 /// Where the file is now. It follows a file that this app renames or moves.
 pub fn Info.path(i: Info) -> str { i.path.clone() }
+/// The comment has the keyboard, so that Copy and Undo are its own.
+pub fn Info.is_writing(i: Info) -> bool { i.writing }
 pub fn Info.title(i: Info) -> str { "${i.name()} Info" }
 pub fn Info.is_waiting(i: Info) -> bool {
     i.asked.details is .Some(_) || i.asked.measure is .Some(_) || i.asked.apps is .Some(_)
@@ -89,6 +94,7 @@ pub fn Info.on(mut i: Info, move msg: InfoMsg, mut cmds: ui.Cmds<InfoMsg>) -> Op
                 kit.area_on(mut i.comment, move m, mut c)
             }
         }
+        .Writes(on) => i.writing = on
         .Keep => return i.keep()
     }
     .None
@@ -361,6 +367,7 @@ priv fn Info.draw_comment(i: Info, w: f32, p: kit.Palette, mut v: ui.View<InfoMs
     }
     // Every word would be a step of Undo, so it is kept when the keyboard goes elsewhere.
     let writes = p.key && v.focus_within(v.scope_id().child("comment").child("field"))
+    if writes != i.writing { v.tell(.Writes(writes)) }
     if i.comment.text != i.said && i.can_comment() && !writes { v.tell(.Keep) }
 }
 priv fn Info.draw_preview_of(i: Info, it: model.browser.Item, w: f32, p: kit.Palette, mut v: ui.View<InfoMsg>) {

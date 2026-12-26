@@ -6,9 +6,10 @@ fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let .Some(i) = s.at(s.shown) else { return }
     let o = s.tabs[i].browser.offer()
     if s.front is .Info(_) | .Summary(_) {
-        // They would be about files in the window behind.
-        for c in mut o.commands { c.available = false }
-        o.places = []
+        // They would be about files in the window behind. Undo says what it takes back, and a text has its own.
+        for c in mut o.commands { if c.id != "undo" && c.id != "redo" { c.available = false } }
+        let writes = s.infos.any({ i => s.front == .Info(i.id) && i.info.is_writing() })
+        o.places = if writes { [] } else { [client.browser.IN_FILES] }
     }
     let now = "${std.text.join(o.places, " ")} ${s.tabs.len()} ${s.look == .System} ${s.look == .Dark}"
     for c in o.commands { now.push("\n${c.title} ${c.available} ${c.checked}") }
