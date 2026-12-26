@@ -113,11 +113,7 @@ pub(crate) fn authorize_run(grant: &Grant, thread: &Thread) -> Result<()> {
 
 pub(crate) fn scope(db: &Db, grant: &Grant, thread: &Thread) -> Result<()> {
     authorize_run(grant, thread)?;
-    if !grant.allows("pairedRun")
-        && db
-            .local(kinds::NATIVE_SESSION, &thread.thread_id)?
-            .unwrap_or(false)
-    {
+    if !grant.allows("pairedRun") && db.native_session(&thread.thread_id)?.unwrap_or(false) {
         return Err(Error::forbidden());
     }
     Ok(())
@@ -127,11 +123,7 @@ pub(crate) fn original_grant(db: &Db, author: &str, thread: &Thread) -> Result<G
     let grant = if author == "owner" {
         owner_grant()
     } else {
-        let hash: String = db
-            .local(kinds::CLIENT_ID, author)?
-            .ok_or_else(Error::forbidden)?;
-        db.local(kinds::CLIENT, &hash)?
-            .ok_or_else(Error::forbidden)?
+        db.client_by_id(author)?.ok_or_else(Error::forbidden)?
     };
     if grant.client_id != author {
         return Err(Error::forbidden());
@@ -143,10 +135,7 @@ pub(crate) fn original_grant(db: &Db, author: &str, thread: &Thread) -> Result<G
 fn validate_prompt(db: &Db, thread: &Thread, prompt: &str) -> Result<()> {
     check_prompt(prompt)?;
     if let Some(id) = thread.account_id.as_deref() {
-        if db
-            .local(kinds::NATIVE_SESSION, &thread.thread_id)?
-            .unwrap_or(false)
-        {
+        if db.native_session(&thread.thread_id)?.unwrap_or(false) {
             return accounts::validate_native(db, id, &thread.agent);
         }
         match accounts::credential(db, id, &thread.agent) {

@@ -182,10 +182,7 @@ impl App {
             return Err(Error::conflict("stopping", "Server is stopping"));
         }
         if grant.client_id != "owner" {
-            let key = db
-                .local(kinds::CLIENT_ID, &grant.client_id)?
-                .ok_or_else(Error::auth)?;
-            let current = db.local(kinds::CLIENT, &key)?.ok_or_else(Error::auth)?;
+            let current = db.client_by_id(&grant.client_id)?.ok_or_else(Error::auth)?;
             if request.is_none()
                 || !current.allows("mcp")
                 || current.project_id.as_deref() != Some(project)

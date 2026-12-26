@@ -7,7 +7,6 @@ use std::{
 };
 
 use miso_protocol::{CreatePull, PublishedPull};
-use miso_store::kinds;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
@@ -92,11 +91,11 @@ pub(super) fn executable(app: &App, db: &Db) -> Result<PathBuf> {
     }
     // An executable writable via another project's grant would let that
     // project run code as the owner's authenticated GitHub CLI.
-    for project in db.list(kinds::PROJECT)? {
-        if let Some(b) = db.local(kinds::BINDING, &project.project_id)? {
-            let folder = Path::new(&b.path);
+    for project in db.project_views(&crate::api::owner_grant())? {
+        if let Some(path_text) = project.path {
+            let folder = Path::new(&path_text);
             if path.starts_with(folder)
-                || (b.trusted
+                || (project.trusted
                     && folder.exists()
                     && sandbox::contains(folder, &path).unwrap_or(true))
             {

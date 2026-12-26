@@ -1,17 +1,14 @@
-use super::{StoredTask, enabled, storage};
+use super::{Occurrence, StoredTask, enabled};
 use crate::{Providers, db::Db, open};
-use miso_store::kinds;
+use miso_protocol::Receipt;
 use miso_store::testing::Faults;
-use serde_json::{Value, json};
+use serde_json::json;
 
-// Seed the previous private format explicitly so a type or key rename cannot
-// silently strand an existing definition or forget an accepted event.
 #[test]
-fn saved_definitions_and_receipts_keep_their_storage_format() {
+fn saved_definitions_and_event_receipts_survive_restart() {
     let root = tempfile::tempdir().unwrap();
-    let db = Db::open(&root.path().join("profile"), "synthetic task fixture").unwrap();
-    const TASK: kinds::Local<Value> = kinds::Local::new("task");
-    const EVENT: kinds::Local<Value> = kinds::Local::new("taskEvent:t");
+    let open = || Db::open(&root.path().join("profile"), "synthetic task fixture").unwrap();
+    let db = open();
     let saved = json!({
         "source": [11, 22],
         "info": {
@@ -21,20 +18,35 @@ fn saved_definitions_and_receipts_keep_their_storage_format() {
             "paused": true, "nextDueAt": null, "runCount": 1
         }
     });
-    db.remember(TASK, "t", &saved).unwrap();
-    let task = StoredTask::get(&db, "t").unwrap();
-    task.save(&db).unwrap();
-    assert_eq!(db.local(TASK, "t").unwrap(), Some(saved));
+    let mut task = StoredTask {
+        source: (11, 22),
+        info: serde_json::from_value(saved["info"].clone()).unwrap(),
+    };
+    task.info.run_count = 0;
+    let turn = Receipt {
+        thread_id: "thread".into(),
+        turn_id: "turn".into(),
+    };
+    let tx = db.transaction().unwrap();
+    task.record(&db, 1, Occurrence::Event("42".into()), Ok(&turn))
+        .unwrap();
+    tx.commit().unwrap();
+    drop(db);
 
+    let db = open();
+    let mut task = StoredTask::get(&db, "t").unwrap();
+    task.save(&db).unwrap();
+    assert_eq!(json!({"source":task.source,"info":task.info}), saved);
     let receipt = json!({"taskId":"t","runNumber":1,"threadId":"thread","turnId":"turn"});
-    db.remember(EVENT, "42", &receipt).unwrap();
-    let event = serde_json::from_value(json!({
-        "taskId":"t","eventType":"build.done","eventId":"42","requestId":"retry"
-    }))
-    .unwrap();
-    let found = storage::event_receipt(&db, &event).unwrap().unwrap();
+    let found = db.task_event("t", "42").unwrap().unwrap();
     assert_eq!(serde_json::to_value(&found).unwrap(), receipt);
-    assert!(storage::save_event(&db, "42", &found).is_err());
+    let tx = db.transaction().unwrap();
+    assert!(
+        task.record(&db, 2, Occurrence::Event("42".into()), Ok(&turn))
+            .is_err()
+    );
+    tx.rollback().unwrap();
+    assert!(db.task_run("t", 2).is_err());
 }
 
 #[tokio::test]
@@ -97,17 +109,10 @@ async fn replayed_ticks_rollback_and_coalesce_with_a_finite_attempt_cap() {
         let db = app.lock().unwrap();
         let id = task["taskId"].as_str().unwrap();
         let due = DUE + 47 * STEP;
-        let slot_key = kinds::task_slot(id);
-        assert_eq!(slot_key.name(), format!("taskSlot:{id}"));
-        let slot = db.local(slot_key, &due.to_string()).unwrap();
-        assert_eq!(slot, Some(1));
-        assert_eq!(db.local(kinds::TASK_DUE, id).unwrap(), Some(due + STEP));
-        let run_key = kinds::task_run(id);
-        assert_eq!(run_key.name(), format!("taskRun:{id}"));
-        let run = db
-            .local(run_key.json_fixture(), "00000000000000000001")
-            .unwrap();
-        assert_eq!(run, Some(runs[0].clone()));
+        let run = db.task_run(id, 1).unwrap();
+        assert_eq!(run.due_at, Some(due));
+        assert_eq!(db.task(id).unwrap().0.next_due_at, Some(due + STEP));
+        assert_eq!(json!(run), runs[0]);
     }
     assert_eq!(runs[0]["dueAt"], DUE + 47 * STEP);
     assert_eq!(

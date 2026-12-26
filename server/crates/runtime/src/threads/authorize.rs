@@ -8,7 +8,6 @@ use crate::{
     worker::Provider,
 };
 use miso_protocol::{Access, AccountAuth, ReasoningEffort, Thread};
-use miso_store::kinds;
 use std::sync::Arc;
 
 impl Turns<'_> {
@@ -84,10 +83,8 @@ impl Turns<'_> {
         let native = auth == AccountAuth::Subscription;
         // A prior turn or a branch can already have pinned the billing
         // method. Never overwrite that decision on a later admission.
-        match db.local(kinds::NATIVE_SESSION, &thread.thread_id)? {
-            Some(original) if original != native => return Err(accounts::account_mismatch()),
-            None => db.remember(kinds::NATIVE_SESSION, &thread.thread_id, &native)?,
-            Some(_) => {}
+        if !db.pin_native_session(&thread.thread_id, native)? {
+            return Err(accounts::account_mismatch());
         }
         match auth {
             AccountAuth::Subscription => self.subscription(thread, id),

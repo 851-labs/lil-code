@@ -4,7 +4,6 @@
 use super::{Provider, Sink};
 use crate::{Change, Error, Result, accounts, db::Db, devices, threads::queue};
 use miso_protocol::{Status, Thread};
-use miso_store::kinds;
 use tokio::sync::broadcast::error::RecvError;
 
 impl Sink {
@@ -57,9 +56,7 @@ impl Sink {
         }
 
         let id = thread.account_id.as_deref().ok_or_else(Error::forbidden)?;
-        let native = db
-            .local(kinds::NATIVE_SESSION, &thread.thread_id)?
-            .unwrap_or(false);
+        let native = db.native_session(&thread.thread_id)?.unwrap_or(false);
         if native != self.provider.native() {
             return Err(Error::forbidden());
         }

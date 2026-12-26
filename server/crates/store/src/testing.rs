@@ -39,9 +39,9 @@ impl Faults for Db {
 
     fn fail_checkout_removal(&self, fail: bool) -> Result<()> {
         let sql = if fail {
-            "CREATE TEMP TRIGGER fail_checkout_removal BEFORE DELETE ON private
-             WHEN old.kind='checkout' AND
-                  (SELECT COUNT(*) FROM private WHERE kind='checkout' AND body=old.body)=1
+            "CREATE TEMP TRIGGER fail_checkout_removal BEFORE UPDATE OF path ON thread_binding
+             WHEN new.path IS NULL AND
+                  (SELECT COUNT(*) FROM thread_binding WHERE path=old.path)=1
              BEGIN SELECT RAISE(ABORT, 'simulated checkout removal failure'); END;"
         } else {
             "DROP TRIGGER fail_checkout_removal"
@@ -51,8 +51,7 @@ impl Faults for Db {
 
     fn fail_task_run_writes(&self, fail: bool) -> Result<()> {
         let sql = if fail {
-            "CREATE TEMP TRIGGER fail_run BEFORE INSERT ON private
-             WHEN new.kind LIKE 'taskRun:%'
+            "CREATE TEMP TRIGGER fail_run BEFORE INSERT ON task_run
              BEGIN SELECT RAISE(ABORT, 'simulated task history failure'); END;"
         } else {
             "DROP TRIGGER fail_run"

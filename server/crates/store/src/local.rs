@@ -38,8 +38,7 @@ impl Db {
         Ok(())
     }
 
-    /// The private table's primary key must reject reused slots, events and
-    /// run numbers. Use remember only when overwriting is intentional.
+    /// Insert a private value only if this key is vacant.
     pub fn insert_once<T: Serialize>(&self, key: Local<T>, id: &str, value: &T) -> Result<()> {
         let body = Zeroizing::new(serde_json::to_string(value)?);
         self.conn
@@ -87,8 +86,14 @@ impl Db {
         self.conn
             .execute(
                 "DELETE FROM private
-                 WHERE kind IN ('approval','decision','question','answer') AND id=?",
-                [turn_id],
+                 WHERE kind IN (?,?,?,?) AND id=?",
+                [
+                    kinds::APPROVAL.name(),
+                    kinds::DECISION.name(),
+                    kinds::QUESTION.name(),
+                    kinds::ANSWER.name(),
+                    turn_id,
+                ],
             )
             .safe()?;
         Ok(())
@@ -98,8 +103,13 @@ impl Db {
     pub fn clear_all_prompts(&self) -> Result<()> {
         self.conn
             .execute(
-                "DELETE FROM private WHERE kind IN ('approval','decision','question','answer')",
-                [],
+                "DELETE FROM private WHERE kind IN (?,?,?,?)",
+                [
+                    kinds::APPROVAL.name(),
+                    kinds::DECISION.name(),
+                    kinds::QUESTION.name(),
+                    kinds::ANSWER.name(),
+                ],
             )
             .safe()?;
         Ok(())

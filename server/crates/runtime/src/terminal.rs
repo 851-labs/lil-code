@@ -78,24 +78,20 @@ pub(crate) fn overlaps(terminals: &Registry, folder: &Path) -> Result<bool> {
 pub(crate) fn open(access: &checkout::Access<'_>, p: OpenTerminal) -> Result<Pending<Terminal>> {
     let size = Size::new(p.columns, p.rows)?;
     let directory = checkout::resolve(access, &p.project_id, p.thread_id.as_deref(), false)?;
-    for t in access.db.list(kinds::THREAD)? {
-        if t.owner_id == access.db.id() && t.status.active() && t.access == Access::Edit {
+    for t in access.db.active_threads()? {
+        if t.access == Access::Edit {
             let folder = access
                 .db
-                .local(kinds::CHECKOUT, &t.thread_id)?
+                .checkout_path(&t.thread_id)?
                 .ok_or_else(threads::busy)?;
             if folder.exists() && sandbox::overlaps(&folder, &directory).unwrap_or(true) {
                 return Err(threads::busy());
             }
         }
     }
-    let (kind, id) = match p.thread_id.as_deref() {
-        Some(id) => (kinds::CHECKOUT_IDENTITY, id),
-        None => (kinds::BINDING_IDENTITY, p.project_id.as_str()),
-    };
     let identity = access
         .db
-        .local(kind, id)?
+        .directory_identity(&p.project_id, p.thread_id.as_deref())?
         .ok_or(TerminalError::Unavailable)?;
     let origin = Origin {
         client_id: access.grant.client_id.clone(),

@@ -58,10 +58,7 @@ pub(crate) fn pending(db: &Db, thread: &Thread) -> Result<Option<Approval>> {
 
 pub(crate) fn recover(db: &Db) -> Result<()> {
     let tx = db.transaction()?;
-    for mut thread in db.list(kinds::THREAD)? {
-        if thread.owner_id != db.id() || !thread.status.active() {
-            continue;
-        }
+    for mut thread in db.active_threads()? {
         let mut turn: Turn = db.get(kinds::TURN, &thread.turn_id)?;
         turn.error = Some("worker_lost".into());
         set_status(db, &mut thread, &mut turn, Status::Interrupted)?;
@@ -113,9 +110,11 @@ pub(crate) fn check_prompt(s: &str) -> Result<()> {
 }
 
 pub(crate) fn ensure_idle(db: &Db, project: &str) -> Result<()> {
-    if db.list(kinds::THREAD)?.iter().any(|t| {
-        t.owner_id == db.id() && t.project_id.as_deref() == Some(project) && t.status.active()
-    }) {
+    if db
+        .active_threads()?
+        .iter()
+        .any(|t| t.project_id.as_deref() == Some(project))
+    {
         return Err(busy());
     }
     Ok(())
@@ -147,10 +146,7 @@ impl Scope<'_> {
         let mut thread = self.thread(&input.thread_id)?;
         require_owner(self.db, &thread)?;
         if !self.grant.allows("pairedRun")
-            && self
-                .db
-                .local(kinds::NATIVE_SESSION, &thread.thread_id)?
-                .unwrap_or(false)
+            && self.db.native_session(&thread.thread_id)?.unwrap_or(false)
         {
             return Err(Error::forbidden());
         }

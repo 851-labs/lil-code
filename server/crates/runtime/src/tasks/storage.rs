@@ -1,4 +1,4 @@
-//! Task records use the profile's encrypted private table. The caller owns
+//! Task records use the profile's local tables. The caller owns
 //! the transaction that covers the definition, occurrence and thread changes.
 use super::{Occurrence, StoredTask};
 use crate::{
@@ -6,9 +6,7 @@ use crate::{
     error::{Error, Result},
     uid,
 };
-use miso_protocol::{
-    Receipt, Status, TaskReceipt, TaskRun, TaskRuns, TaskRunsQuery, Tasks, TriggerTask, Turn,
-};
+use miso_protocol::{Receipt, Status, TaskRun, TaskRuns, TaskRunsQuery, Tasks, Turn};
 use miso_store::kinds;
 
 const MAX_TASKS: i64 = 64;
@@ -39,11 +37,7 @@ pub(super) fn check_capacity(db: &Db) -> Result<()> {
 }
 
 pub(super) fn list(db: &Db) -> Result<Tasks> {
-    let tasks = db
-        .stored_tasks(super::TASK)?
-        .into_iter()
-        .map(|task| task.info)
-        .collect();
+    let tasks = db.stored_tasks()?;
     Ok(Tasks {
         enabled: enabled(db)?.is_some(),
         tasks,
@@ -52,21 +46,12 @@ pub(super) fn list(db: &Db) -> Result<Tasks> {
 
 impl StoredTask {
     pub(super) fn get(db: &Db, id: &str) -> Result<Self> {
-        db.local(super::TASK, id)?.ok_or_else(Error::missing)
+        let (info, source) = db.task(id)?;
+        Ok(Self { info, source })
     }
 
     pub(super) fn save(&self, db: &Db) -> Result<()> {
-        let task = &self.info;
-        db.remember(super::TASK, &task.task_id, self)?;
-        // Idle ticks only scan due times, never the prompt text.
-        if let Some(due) = task.next_due_at
-            && !task.paused
-        {
-            db.remember(kinds::TASK_DUE, &task.task_id, &due)?;
-        } else {
-            db.forget(kinds::TASK_DUE, &task.task_id)?;
-        }
-        Ok(())
+        db.save_task(&self.info, self.source)
     }
 
     pub(super) fn record(
@@ -97,31 +82,9 @@ impl StoredTask {
             },
             error: outcome.err().map(|err| err.code.into()),
         };
-        db.insert_once(kinds::task_run(&row.task_id), &run_id(row.run_number), &row)?;
+        db.insert_task_run(&row)?;
         self.save(db)
     }
-}
-
-pub(super) fn reserve_slot(db: &Db, id: &str, due: u64, number: u64) -> Result<()> {
-    db.insert_once(kinds::task_slot(id), &due.to_string(), &number)
-}
-
-pub(super) fn event_receipt(db: &Db, event: &TriggerTask) -> Result<Option<TaskReceipt>> {
-    db.local(kinds::task_event(&event.task_id), &event.event_id)
-}
-
-pub(super) fn save_event(db: &Db, id: &str, receipt: &TaskReceipt) -> Result<()> {
-    db.insert_once(kinds::task_event(&receipt.task_id), id, receipt)
-}
-
-// Run numbers are fixed-width text keys so SQLite orders them numerically.
-fn run_id(number: u64) -> String {
-    format!("{number:020}")
-}
-
-pub(super) fn run(db: &Db, task: &str, number: u64) -> Result<TaskRun> {
-    db.local(kinds::task_run(task), &run_id(number))?
-        .ok_or_else(Error::missing)
 }
 
 pub(super) fn runs(db: &Db, query: TaskRunsQuery) -> Result<TaskRuns> {
@@ -129,8 +92,7 @@ pub(super) fn runs(db: &Db, query: TaskRunsQuery) -> Result<TaskRuns> {
     if !(1..=100).contains(&limit) {
         return Err(Error::invalid("Read 1 to 100 runs per page"));
     }
-    let before = run_id(query.before.unwrap_or(u64::MAX));
-    let mut page = db.task_run_page(kinds::task_run(&query.task_id), &before, limit)?;
+    let mut page = db.task_run_page(&query.task_id, query.before.unwrap_or(u64::MAX), limit)?;
     for run in &mut page.runs {
         refresh_status(db, run)?;
     }

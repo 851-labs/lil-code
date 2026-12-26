@@ -102,12 +102,7 @@ impl super::Scope<'_> {
             if !questions::valid_answers(&question.fields, answers) {
                 return Err(Error::invalid("Supply one valid answer for each field"));
             }
-            if thread.agent != "fake"
-                && !self
-                    .db
-                    .local(kinds::NATIVE_SESSION, thread_id)?
-                    .unwrap_or(false)
-            {
+            if thread.agent != "fake" && !self.db.native_session(thread_id)?.unwrap_or(false) {
                 let account = thread.account_id.as_deref().ok_or_else(Error::forbidden)?;
                 let key = accounts::credential(self.db, account, &thread.agent)?;
                 if !key.is_empty() && questions::answer_text(answers).contains(key.as_str()) {

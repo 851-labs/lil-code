@@ -18,8 +18,6 @@ use miso_protocol::{
 use miso_store::kinds;
 use std::sync::{Arc, MutexGuard};
 
-pub(crate) const RESTORE: kinds::Local<Checkpoint> = kinds::Local::new(kinds::private::RESTORE);
-
 impl checkout::Access<'_> {
     pub(crate) fn preview_restore(&self, p: PreviewRestore) -> Result<RestorePreview> {
         self.restore_plan(p).map(RestorePlan::into_preview)
@@ -66,9 +64,9 @@ impl checkout::Access<'_> {
             .into_iter()
             .find(|f| f.path == request.path)
             .ok_or_else(unsupported)?;
-        let saved = self
+        let saved: Checkpoint = self
             .db
-            .local(RESTORE, &request.turn_id)?
+            .checkpoint(&request.turn_id)?
             .ok_or_else(unsupported)?;
         Ok(saved.plan(root, &request, &thread.turn_id, change)?)
     }

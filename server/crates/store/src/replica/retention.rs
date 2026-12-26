@@ -32,7 +32,7 @@ pub(super) fn keep_proofs(db: &Db, batch: &Batch) -> Result<()> {
 pub fn freeze(db: &Db, writer: &str) -> Result<()> {
     let mut stmt = db
         .conn
-        .prepare("SELECT sig FROM records WHERE writer=?")
+        .prepare("SELECT sig FROM record WHERE writer=?")
         .safe()?;
     let mut insert = db
         .conn
@@ -52,8 +52,8 @@ pub fn freeze(db: &Db, writer: &str) -> Result<()> {
 pub fn prune(db: &Db, revoked: &str) -> Result<usize> {
     db.conn
         .execute(
-            "DELETE FROM records WHERE writer=? AND NOT EXISTS
-             (SELECT 1 FROM attestations WHERE attestations.sig=records.sig)",
+            "DELETE FROM record WHERE writer=? AND NOT EXISTS
+             (SELECT 1 FROM attestations WHERE attestations.sig=record.sig)",
             [revoked],
         )
         .safe()

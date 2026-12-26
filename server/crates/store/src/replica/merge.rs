@@ -76,7 +76,7 @@ impl<'a> Merge<'a> {
             .collect();
         let mut current = db
             .conn
-            .prepare("SELECT stamp,writer,sig,body='null' FROM records WHERE kind=? AND id=?")
+            .prepare("SELECT stamp,writer,sig,body='null' FROM record WHERE kind=? AND id=?")
             .safe()?;
         let mut winners = Vec::new();
         for record in &batch.records {
@@ -115,7 +115,7 @@ impl<'a> Merge<'a> {
         let mut insert = db
             .conn
             .prepare(
-                "INSERT OR REPLACE INTO records(kind,id,stamp,writer,body,sig) VALUES(?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO record(kind,id,stamp,writer,body,sig) VALUES(?,?,?,?,?,?)",
             )
             .safe()?;
         let mut changed = self.winners.len();
@@ -128,7 +128,7 @@ impl<'a> Merge<'a> {
             changed += db
                 .conn
                 .execute(
-                    "DELETE FROM records WHERE kind=? AND id=?",
+                    "DELETE FROM record WHERE kind=? AND id=?",
                     params![names::ACCOUNT, format!("credential:{id}")],
                 )
                 .safe()?;

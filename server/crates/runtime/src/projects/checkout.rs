@@ -41,15 +41,13 @@ pub(crate) fn directory(raw: &str) -> Result<PathBuf> {
 
 pub(crate) fn root(db: &Db, project: &str) -> Result<(PathBuf, Identity)> {
     db.get(kinds::PROJECT, project)?;
-    let binding = db.local(kinds::BINDING, project)?.ok_or_else(absent)?;
+    let (binding, saved) = db.binding(project)?.ok_or_else(absent)?;
     if !binding.trusted {
         return Err(Error::conflict("untrusted", "Project requires local trust"));
     }
     let path = directory(&binding.path)?;
     let key = identity(&path)?;
-    if db.local(kinds::BINDING_IDENTITY, project)? != Some(key)
-        || sandbox::overlaps(&path, db.profile()).unwrap_or(true)
-    {
+    if saved != key || sandbox::overlaps(&path, db.profile()).unwrap_or(true) {
         return Err(absent());
     }
     #[cfg(target_os = "linux")]
@@ -91,17 +89,19 @@ pub(crate) fn current(db: &Db, thread: &Thread, root: &Path) -> Result<PathBuf> 
         return Err(Error::forbidden());
     }
     let source = identity(root)?;
-    if db.local(kinds::SOURCE, id)? != Some(source) {
+    let binding = db.thread_binding(id)?;
+    if binding.source != Some(source) {
         return Err(absent());
     }
     let path = directory(
-        db.local(kinds::CHECKOUT, id)?
+        binding
+            .path
             .ok_or_else(absent)?
             .to_str()
             .ok_or_else(absent)?,
     )?;
     let key = identity(&path)?;
-    if db.local(kinds::CHECKOUT_IDENTITY, id)? != Some(key) {
+    if binding.identity != Some(key) {
         return Err(absent());
     }
     match thread.location {
@@ -118,17 +118,14 @@ pub(crate) fn current(db: &Db, thread: &Thread, root: &Path) -> Result<PathBuf> 
                 return Err(absent());
             }
             let original = db.get(kinds::THREAD, owner)?;
+            let original_binding = db.thread_binding(owner)?;
             if original.project_id != thread.project_id
                 || original.account_id != thread.account_id
                 || original.owner_id != db.id()
                 || !matches!(original.location, Location::NewWorktree { .. })
-                || db
-                    .local(kinds::CHECKOUT, owner)?
-                    .as_deref()
-                    .and_then(Path::to_str)
-                    != path.to_str()
-                || db.local(kinds::CHECKOUT_IDENTITY, owner)? != Some(key)
-                || db.local(kinds::SOURCE, owner)? != Some(source)
+                || original_binding.path.as_deref().and_then(Path::to_str) != path.to_str()
+                || original_binding.identity != Some(key)
+                || original_binding.source != Some(source)
             {
                 return Err(absent());
             }
@@ -163,18 +160,15 @@ pub(crate) fn resolve(
         if terminal::overlaps(access.terminals, &path)? {
             return Err(busy());
         }
-        for other in access.db.list(kinds::THREAD)? {
+        for other in access.db.active_threads()? {
             // A conversation with no project access has no live checkout.
             // A prior turn's saved checkout identity is only for future reuse.
-            if other.owner_id != access.db.id()
-                || !other.status.active()
-                || other.access == ThreadAccess::None
-            {
+            if other.access == ThreadAccess::None {
                 continue;
             }
             let active = access
                 .db
-                .local(kinds::CHECKOUT, &other.thread_id)?
+                .checkout_path(&other.thread_id)?
                 .ok_or_else(busy)?;
             // Setup can have an exclusive, reserved worktree name before
             // there is a directory to compare. Its source Git metadata is busy.
@@ -209,10 +203,8 @@ pub(crate) fn bound(
     project: &str,
     thread: Option<&str>,
 ) -> Result<Checkout> {
-    let expected = match thread {
-        Some(id) => db.local(kinds::CHECKOUT_IDENTITY, id)?,
-        None => db.local(kinds::BINDING_IDENTITY, project)?,
-    }
-    .ok_or(ProjectError::FileUnavailable)?;
+    let expected = db
+        .directory_identity(project, thread)?
+        .ok_or(ProjectError::FileUnavailable)?;
     Ok(Checkout::open(path, expected)?)
 }

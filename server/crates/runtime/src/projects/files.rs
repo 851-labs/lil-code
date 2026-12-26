@@ -73,7 +73,6 @@ pub(crate) fn uncertain() -> Error {
 mod tests {
     use super::*;
     use crate::{Providers, open};
-    use miso_store::kinds;
     use miso_store::testing::Faults;
     use serde_json::json;
     use std::fs;
@@ -118,7 +117,7 @@ mod tests {
             assert!(
                 app.lock()
                     .unwrap()
-                    .local(kinds::CHECKOUT, thread.as_str().unwrap())
+                    .checkout_path(thread.as_str().unwrap())
                     .unwrap()
                     .is_none()
             );

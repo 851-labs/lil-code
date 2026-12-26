@@ -6,7 +6,6 @@ mod tests;
 
 use crate::{Result, db::Db};
 use miso_projects::{Error, Identity};
-use miso_store::kinds;
 use std::path::Path;
 
 struct Alias {
@@ -41,7 +40,8 @@ fn detach(db: &Db, path: &Path, users: Vec<String>) -> Result<Vec<Alias>> {
     let mut aliases = Vec::with_capacity(users.len());
     for id in users {
         let identity = db
-            .local(kinds::CHECKOUT_IDENTITY, &id)?
+            .thread_binding(&id)?
+            .identity
             .ok_or(Error::WorktreeUnavailable)?;
         db.forget_checkout(&id)?;
         aliases.push(Alias {
@@ -55,10 +55,8 @@ fn detach(db: &Db, path: &Path, users: Vec<String>) -> Result<Vec<Alias>> {
 
 fn restore(db: &Db, path: &Path, aliases: Vec<Alias>) -> Result<()> {
     let tx = db.transaction()?;
-    let path = path.to_path_buf();
     for alias in aliases {
-        db.insert_once(kinds::CHECKOUT, &alias.thread_id, &path)?;
-        db.insert_once(kinds::CHECKOUT_IDENTITY, &alias.thread_id, &alias.identity)?;
+        db.restore_checkout(&alias.thread_id, path, alias.identity)?;
     }
     tx.commit()
 }

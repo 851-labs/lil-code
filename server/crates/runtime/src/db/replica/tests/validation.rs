@@ -81,13 +81,9 @@ fn legacy_private_patches_cannot_be_sent_or_forwarded_and_do_not_stall_sync() {
     std::fs::create_dir(&root).unwrap();
     std::fs::write(root.join("single"), "test").unwrap();
     std::fs::hard_link(root.join("single"), temp.path().join("alias")).unwrap();
-    a.remember(kinds::CHECKOUT, "thread", &root).unwrap();
-    a.remember(
-        kinds::CHECKOUT_IDENTITY,
-        "thread",
-        &crate::projects::checkout::identity(&root).unwrap(),
-    )
-    .unwrap();
+    let identity = crate::projects::checkout::identity(&root).unwrap();
+    a.save_checkout("thread", &root, identity, Some(identity))
+        .unwrap();
     export_old("alias", "single");
     change(&a, "theme", "dark");
     let page = export_allowed(&a, 0, &allowed).unwrap();

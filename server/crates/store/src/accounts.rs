@@ -11,16 +11,11 @@ use serde::de::DeserializeOwned;
 impl Db {
     /// Decode only live profile metadata, excluding all credential rows.
     pub fn account_profiles<T: DeserializeOwned>(&self, key: Shared<T>) -> Result<Vec<T>> {
-        let mut query = self
-            .conn
-            .prepare(
-                "SELECT body FROM records
-                 WHERE kind=? AND id NOT GLOB 'credential:*' AND body!='null'",
-            )
-            .safe()?;
-        let rows = query
-            .query_map([key.name()], |r| r.get::<_, String>(0))
-            .safe()?;
+        if key.name() != wire::ACCOUNT {
+            return Err(crate::Error::internal());
+        }
+        let mut query = self.conn.prepare("SELECT body FROM account").safe()?;
+        let rows = query.query_map([], |r| r.get::<_, String>(0)).safe()?;
         rows.map(|row| Ok(serde_json::from_str(&row.safe()?)?))
             .collect()
     }
@@ -29,9 +24,8 @@ impl Db {
     pub fn account_exists(&self, id: &str) -> Result<bool> {
         self.conn
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM records
-                 WHERE kind=? AND id=? AND body!='null')",
-                [wire::ACCOUNT, id],
+                "SELECT EXISTS(SELECT 1 FROM account WHERE id=?)",
+                [id],
                 |r| r.get(0),
             )
             .safe()
@@ -40,12 +34,9 @@ impl Db {
     /// Read the provider identifier without deserializing the key.
     pub fn credential_agent(&self, key_id: &str) -> Result<Option<String>> {
         self.conn
-            .query_row(
-                "SELECT json_extract(body,'$.agent') FROM records
-                 WHERE kind=? AND id=? AND body!='null'",
-                [wire::ACCOUNT, key_id],
-                |r| r.get(0),
-            )
+            .query_row("SELECT agent FROM credential WHERE id=?", [key_id], |r| {
+                r.get(0)
+            })
             .optional()
             .safe()
     }
@@ -55,11 +46,9 @@ impl Db {
     pub fn contains_credential(&self, text: &str, bytes: Option<&[u8]>) -> Result<bool> {
         self.conn
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM records
-                 WHERE kind=? AND id LIKE 'credential:%' AND body!='null'
-                 AND (instr(?,json_extract(body,'$.credential'))>0
-                   OR instr(?,CAST(json_extract(body,'$.credential') AS BLOB))>0))",
-                params![wire::ACCOUNT, text, bytes],
+                "SELECT EXISTS(SELECT 1 FROM credential
+                 WHERE instr(?,secret)>0 OR instr(?,CAST(secret AS BLOB))>0)",
+                params![text, bytes],
                 |r| r.get(0),
             )
             .safe()

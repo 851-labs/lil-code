@@ -48,7 +48,7 @@ pub struct Authority<'a> {
 fn account_deleted(db: &Db, id: &str) -> Result<bool> {
     db.conn
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM records WHERE kind=? AND id=? AND body='null')",
+            "SELECT EXISTS(SELECT 1 FROM record WHERE kind=? AND id=? AND body='null')",
             [names::ACCOUNT, id],
             |r| r.get(0),
         )
@@ -105,7 +105,7 @@ pub fn export_allowed(
         .conn
         .prepare(
             "SELECT seq,kind,id,stamp,writer,body,sig,proof
-             FROM records LEFT JOIN attestations USING(sig)
+             FROM record LEFT JOIN attestations USING(sig)
              WHERE seq>? ORDER BY seq LIMIT ?",
         )
         .safe()?;

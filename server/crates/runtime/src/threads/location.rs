@@ -11,7 +11,6 @@ use crate::{
     worker::Worktree,
 };
 use miso_protocol::{Access, Location, Thread};
-use miso_store::kinds;
 use std::path::PathBuf;
 
 const MAX_ACTIVE: usize = 16;
@@ -58,11 +57,7 @@ impl Target {
         number: u64,
     ) -> Result<Self> {
         let start = Start::classify(db, thread, number)?;
-        let active = db
-            .list(kinds::THREAD)?
-            .into_iter()
-            .filter(|other| other.owner_id == thread.owner_id && other.status.active())
-            .collect::<Vec<_>>();
+        let active = db.active_threads()?;
         if active.len() >= MAX_ACTIVE {
             return Err(busy());
         }
@@ -90,12 +85,11 @@ impl Target {
         let id = &thread.thread_id;
         // Bind an initially text-only conversation on first access. Keep
         // this identity across downgrades, even if a worktree is removed.
-        let pinned = db.local(kinds::SOURCE, id)?;
+        let pinned = db.thread_binding(id)?.source;
         let first_binding =
             start == Start::New || (pinned.is_none() && matches!(thread.location, Location::Local));
-        if first_binding {
-            db.remember(kinds::SOURCE, id, &source)?;
-        } else if pinned != Some(source) || (start != Start::Branch && base.is_some()) {
+        if !first_binding && (pinned != Some(source) || (start != Start::Branch && base.is_some()))
+        {
             return Err(absent());
         }
         let target = if let Some(base) = base {
@@ -108,7 +102,6 @@ impl Target {
                 }),
             }
         } else if first_binding {
-            db.remember(kinds::CHECKOUT_IDENTITY, id, &source)?;
             Self {
                 start,
                 folder: root,
@@ -124,6 +117,15 @@ impl Target {
         if thread.access == Access::Edit {
             target.check_writers(db, terminals, active)?;
         }
+        if first_binding || target.worktree.is_some() {
+            target.folder.to_str().ok_or_else(absent)?;
+            db.save_checkout(
+                id,
+                &target.folder,
+                source,
+                target.worktree.is_none().then_some(source),
+            )?;
+        }
         Ok(target)
     }
 
@@ -138,9 +140,7 @@ impl Target {
             return Err(busy());
         }
         for other in active.into_iter().filter(|t| t.access == Access::Edit) {
-            let other_path = db
-                .local(kinds::CHECKOUT, &other.thread_id)?
-                .ok_or_else(busy)?;
+            let other_path = db.checkout_path(&other.thread_id)?.ok_or_else(busy)?;
             if Some(path) == other_path.to_str() {
                 return Err(busy());
             }

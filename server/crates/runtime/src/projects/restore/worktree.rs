@@ -38,7 +38,7 @@ impl checkout::Access<'_> {
                 || !matches!(thread.location, Location::NewWorktree { .. })
                 || self
                     .db
-                    .local(kinds::CHECKOUT, &thread.thread_id)?
+                    .checkout_path(&thread.thread_id)?
                     .as_deref()
                     .and_then(std::path::Path::to_str)
                     != self.managed_path(&thread).to_str()

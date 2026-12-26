@@ -14,7 +14,7 @@ use std::{
 use zeroize::Zeroizing;
 
 // The schema also covers the typed records within the encrypted tables.
-const PROFILE_VERSION: i64 = 3;
+const PROFILE_VERSION: i64 = 4;
 
 // A concurrent process launch can retain a duplicate descriptor briefly
 // between fork and exec. Explicit unlocking after the connection closes keeps
@@ -141,8 +141,7 @@ fn unlock(profile: &Path, passphrase: &str) -> anyhow::Result<Connection> {
     let schema: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .safe()?;
-    // Earlier records lack either fixed billing or per-turn access. Guessing
-    // either value could give a conversation powers its owner never granted.
+    // Check the format before installing any tables or changing journal mode.
     ensure!(
         schema <= PROFILE_VERSION,
         "This profile needs a newer version of Miso"
@@ -185,7 +184,7 @@ mod tests {
 
     #[test]
     fn incompatible_profiles_are_left_intact() {
-        for version in [0, 1, 2, PROFILE_VERSION + 1] {
+        for version in [0, 1, 2, 3, PROFILE_VERSION + 1] {
             check_incompatible_profile(version);
         }
     }
@@ -200,7 +199,7 @@ mod tests {
         db.conn
             .set_db_config(SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
             .unwrap();
-        db.conn.pragma_update(None, "user_version", 1).unwrap();
+        db.conn.pragma_update(None, "user_version", 3).unwrap();
         drop(db);
 
         let snapshot = || {
@@ -212,7 +211,10 @@ mod tests {
         let before = snapshot();
         assert!(!before[1].is_empty());
         let error = Db::open(&path, password).err().unwrap();
-        assert!(error.to_string().contains("earlier data format"));
+        assert_eq!(
+            error.to_string(),
+            "This profile uses an earlier data format. Choose a new profile for this build"
+        );
         assert!(snapshot() == before);
     }
 

@@ -7,7 +7,6 @@ use super::{Authority, Batch, apply, export_allowed, freeze, prune};
 use crate::db::fixtures;
 use crate::{db::Db, error::Result};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
-use miso_store::kinds;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use tempfile::TempDir;
@@ -71,13 +70,13 @@ fn an_intermediate_replica_can_restart_and_forward_without_the_original_device()
     let allowed = active(&founder, &[&a, &b, &c]);
     let account = crate::uid();
     let credential = format!("credential:{account}");
-    a.remember(
-        kinds::BINDING,
+    a.save_binding(
         "p",
         &miso_protocol::Binding {
             path: "/sample/local".into(),
             trusted: true,
         },
+        (1, 2),
     )
     .unwrap();
     a.put(
@@ -125,7 +124,7 @@ fn an_intermediate_replica_can_restart_and_forward_without_the_original_device()
         c.get(fixtures::ACCOUNT, &credential).unwrap()["credential"],
         "dummy-replica-value"
     );
-    assert!(c.local(kinds::BINDING, "p").unwrap().is_none());
+    assert!(c.binding("p").unwrap().is_none());
     assert_eq!(
         incoming(&b, export_allowed(&c, 0, &allowed).unwrap(), &allowed).unwrap(),
         0

@@ -5,7 +5,7 @@ use super::{Job, Provider, Sink, Worktree};
 use crate::{
     db::Db,
     error::{Error, Result},
-    projects::{checkout, protection, restore::RESTORE},
+    projects::{checkout, protection},
 };
 use miso_projects::{Baseline, Checkpoint};
 use miso_protocol::{Access, Patch, Thread};
@@ -157,8 +157,7 @@ impl Review {
         if self.patch.available
             && let Some(checkpoint) = &self.checkpoint
         {
-            db.remember(RESTORE, turn_id, checkpoint)?;
-            db.prune_checkpoints(128)?;
+            db.save_checkpoint(turn_id, checkpoint, 128)?;
         }
         Ok(())
     }

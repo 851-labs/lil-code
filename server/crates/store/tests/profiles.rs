@@ -39,13 +39,13 @@ fn a_profile_stays_private_encrypted_and_exclusive_across_restart() {
     assert!(Db::open(&path, PASSWORD).is_err());
 
     let marker = "storage-fixture-private-value";
-    db.remember(
-        kinds::BINDING,
+    db.save_binding(
         "sample",
         &miso_protocol::Binding {
             path: marker.into(),
             trusted: false,
         },
+        (u64::MAX, 9),
     )
     .unwrap();
     for entry in fs::read_dir(&path).unwrap() {
@@ -60,9 +60,12 @@ fn a_profile_stays_private_encrypted_and_exclusive_across_restart() {
     let db = Db::open(&path, PASSWORD).unwrap();
     assert_eq!(db.id(), identity);
     assert_eq!(
-        db.local(kinds::BINDING, "sample")
+        db.binding("sample")
             .unwrap()
-            .map(|b| b.path)
+            .map(|(b, key)| {
+                assert_eq!(key, (u64::MAX, 9));
+                b.path
+            })
             .as_deref(),
         Some(marker)
     );

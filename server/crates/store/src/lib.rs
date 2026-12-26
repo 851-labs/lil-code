@@ -13,7 +13,9 @@
 
 mod accounts;
 mod checkouts;
+mod clients;
 mod conversations;
+mod delegation;
 mod history;
 pub mod kinds;
 mod local;
@@ -28,6 +30,7 @@ mod tasks;
 #[doc(hidden)]
 pub mod testing;
 
+pub use checkouts::ThreadBinding;
 pub use history::HistoryPage;
 pub use receipts::{Lookup, ReceiptKey};
 
@@ -86,6 +89,22 @@ fn fetch_limit(limit: usize) -> Result<i64> {
         .ok_or_else(|| Error::invalid("Invalid page limit"))
 }
 
+// Decode nested values while the row is borrowed, without a temporary
+// plaintext copy. A nullable column maps to Option<T>.
+fn json_column<T: serde::de::DeserializeOwned>(
+    row: &rusqlite::Row<'_>,
+    index: usize,
+) -> rusqlite::Result<T> {
+    use rusqlite::types::Type;
+    let value = row.get_ref(index)?;
+    let bytes = match value {
+        rusqlite::types::ValueRef::Null => b"null".as_slice(),
+        _ => value.as_str()?.as_bytes(),
+    };
+    serde_json::from_slice(bytes)
+        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(e)))
+}
+
 // No SQL text, bindings or SQLite errors may cross the storage boundary.
 trait SqlResult<T> {
     fn safe(self) -> Result<T>;
@@ -94,5 +113,37 @@ trait SqlResult<T> {
 impl<T> SqlResult<T> for rusqlite::Result<T> {
     fn safe(self) -> Result<T> {
         self.map_err(|_| Error::internal())
+    }
+}
+
+#[cfg(test)]
+fn assert_plan(sql: &str, indexes: &[&str]) {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(include_str!("schema.sql")).unwrap();
+    let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+    let mut rows = stmt.raw_query();
+    let mut plan = Vec::new();
+    while let Some(row) = rows.next().unwrap() {
+        plan.push(row.get::<_, String>(3).unwrap());
+    }
+    // Iterating a single item's attachments is bounded. No other scan is.
+    for step in &plan {
+        assert!(
+            !step.starts_with("SCAN ")
+                || step.contains("VIRTUAL TABLE")
+                || step == "SCAN CONSTANT ROW",
+            "{sql}: {plan:?}"
+        );
+        assert!(!step.contains("TEMP B-TREE"), "{sql}: {plan:?}");
+    }
+    let mut searches = plan
+        .iter()
+        .filter(|s| s.starts_with("SEARCH "))
+        .collect::<Vec<_>>();
+    for index in indexes {
+        let Some(i) = searches.iter().position(|s| s.contains(index)) else {
+            panic!("missing search on {index} for {sql}: {plan:?}");
+        };
+        searches.swap_remove(i);
     }
 }

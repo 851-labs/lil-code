@@ -22,15 +22,11 @@ const DEFAULT_WAIT: u64 = 10_000;
 const MAX_WAIT: u64 = 30_000;
 
 pub(crate) fn is_child(db: &Db, id: &str) -> Result<bool> {
-    Ok(db.local(kinds::SUBAGENT, id)?.is_some())
+    db.is_subagent(id)
 }
 
 pub(crate) fn single_turn() -> Error {
     Error::conflict("single_turn", "A delegated thread accepts one turn")
-}
-
-fn links(db: &Db, turn: &str) -> Result<Vec<Receipt>> {
-    Ok(db.local(kinds::SUBAGENTS, turn)?.unwrap_or_default())
 }
 
 fn child_access(parent: &Thread) -> Access {
@@ -53,31 +49,19 @@ pub(crate) fn attach(db: &Db, parent: &Thread, child: &Thread) -> Result<()> {
     {
         return Err(Error::forbidden());
     }
-    let mut children = links(db, &parent.turn_id)?;
-    if children.len() >= LIMIT {
+    if !db.attach_subagent(parent, child, LIMIT)? {
         return Err(Error::conflict(
             "delegation_limit",
             "A parent turn can start at most four children",
         ));
     }
-    children.push(Receipt {
-        thread_id: child.thread_id.clone(),
-        turn_id: child.turn_id.clone(),
-    });
-    db.remember(kinds::SUBAGENTS, &parent.turn_id, &children)?;
-    db.remember(
-        kinds::SUBAGENT,
-        &child.thread_id,
-        &ListSubagents {
-            parent_thread_id: parent.thread_id.clone(),
-            parent_turn_id: parent.turn_id.clone(),
-        },
-    )?;
     if child.access == Access::None {
         // A downgraded parent can retain a worktree for a future turn. A
         // single-turn child with no project access must never pin it.
-        if db.local(kinds::NATIVE_SESSION, &parent.thread_id)? == Some(true) {
-            db.remember(kinds::NATIVE_SESSION, &child.thread_id, &true)?;
+        if db.native_session(&parent.thread_id)? == Some(true)
+            && !db.pin_native_session(&child.thread_id, true)?
+        {
+            return Err(Error::forbidden());
         }
         return Ok(());
     }
@@ -85,19 +69,14 @@ pub(crate) fn attach(db: &Db, parent: &Thread, child: &Thread) -> Result<()> {
 }
 
 fn children(db: &Db, parent: &Thread, turn_id: &str) -> Result<Vec<Thread>> {
-    links(db, turn_id)?
+    db.subagents(&parent.thread_id, turn_id)?
         .into_iter()
         .map(|link| {
             let child: Thread = db.get(kinds::THREAD, &link.thread_id)?;
-            let target: ListSubagents = db
-                .local(kinds::SUBAGENT, &link.thread_id)?
-                .ok_or_else(Error::missing)?;
             if child.owner_id != parent.owner_id
                 || child.project_id != parent.project_id
                 || child.thread_id != link.thread_id
                 || child.turn_id != link.turn_id
-                || target.parent_thread_id != parent.thread_id
-                || target.parent_turn_id != turn_id
             {
                 return Err(Error::missing());
             }

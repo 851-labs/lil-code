@@ -139,12 +139,12 @@ fn trusted_checkout(db: &Db, project: &str) -> Result<(u64, u64)> {
             "Restore the task's original checkout",
         )
     };
-    let binding = db.local(kinds::BINDING, project)?.ok_or_else(missing)?;
+    let (binding, saved) = db.binding(project)?.ok_or_else(missing)?;
     if !binding.trusted {
         return Err(Error::conflict("untrusted", "Project requires local trust"));
     }
     let source = crate::projects::checkout::identity(Path::new(&binding.path))?;
-    if db.local(kinds::BINDING_IDENTITY, project)? != Some(source) {
+    if saved != source {
         return Err(missing());
     }
     Ok(source)

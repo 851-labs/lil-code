@@ -1,5 +1,4 @@
 use crate::db::fixtures;
-use miso_store::kinds;
 use serde_json::json;
 
 #[test]
@@ -21,21 +20,21 @@ fn only_a_single_bound_login_with_network_can_trigger_an_authenticated_probe() {
         check(true),
         LoginCheck::Skip(Status::ReauthenticationRequired)
     ));
-    db.remember(kinds::NATIVE_LOGIN, "codex", &id).unwrap();
+    db.bind_login("codex", &id).unwrap();
     assert!(matches!(
         check(false),
         LoginCheck::Skip(Status::NetworkDisabled)
     ));
     assert!(matches!(check(true), LoginCheck::Codex { profile } if profile == db.profile()));
     super::verify_result(&db, "codex", Some(&id)).unwrap();
-    db.forget(kinds::NATIVE_LOGIN, "codex").unwrap();
+    db.unbind_login("codex", &id).unwrap();
     assert_eq!(
         super::verify_result(&db, "codex", Some(&id))
             .unwrap_err()
             .code,
         "reauth_required"
     );
-    db.remember(kinds::NATIVE_LOGIN, "codex", &id).unwrap();
+    db.bind_login("codex", &id).unwrap();
 
     // A conflicting record must never allow a provider probe or a fallback.
     db.put(

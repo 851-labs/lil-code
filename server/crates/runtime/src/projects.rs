@@ -16,7 +16,7 @@ use crate::{
     terminal, uid,
 };
 use miso_protocol::{
-    Bind, Binding, Empty, Grant, Project, ProjectId, ProjectUpdate, ProjectView, Projects, Register,
+    Bind, Binding, Empty, Grant, Project, ProjectId, ProjectUpdate, Projects, Register,
 };
 use miso_store::kinds;
 use std::path::Path;
@@ -33,16 +33,11 @@ pub(crate) fn register(db: &Db, p: Register) -> Result<Pending<ProjectId>> {
     if name.trim().is_empty() || name.len() > 200 {
         return Err(Error::invalid("Choose a short nonempty project name"));
     }
-    for project in db.list(kinds::PROJECT)? {
-        if db
-            .local(kinds::BINDING, &project.project_id)?
-            .is_some_and(|b| b.path == path)
-        {
-            return Err(Error::conflict(
-                "already_registered",
-                "Use project.bind to update a registered folder",
-            ));
-        }
+    if db.registered_path(&path)? {
+        return Err(Error::conflict(
+            "already_registered",
+            "Use project.bind to update a registered folder",
+        ));
     }
     let project_id = uid();
     db.put(
@@ -114,18 +109,15 @@ fn set_binding(
     trusted: bool,
 ) -> Result<Pending<ProjectId>> {
     let identity = checkout::identity(Path::new(&path))?;
-    let previous = db.local(kinds::BINDING, &project_id)?;
+    let previous = db.binding(&project_id)?;
     let existing = previous.is_some();
-    let rebind = previous.is_some_and(|b| b.trusted != trusted || b.path != path)
-        || db.local(kinds::BINDING_IDENTITY, &project_id)? != Some(identity);
-    if rebind {
-        db.revoke_checkout_grants(&project_id)?;
-    }
-    db.remember(kinds::BINDING_IDENTITY, &project_id, &identity)?;
-    db.remember(kinds::BINDING, &project_id, &Binding { path, trusted })?;
+    let rebind =
+        previous.is_none_or(|(b, key)| b.trusted != trusted || b.path != path || key != identity);
     // An unchanged binding still refreshes the project. Only an authority
     // change invalidates the project's running terminals after commit.
     if rebind {
+        db.revoke_checkout_grants(&project_id)?;
+        db.save_binding(&project_id, &Binding { path, trusted }, identity)?;
         let pending = changed(project_id.clone()).defer(terminal::Effect::Rebind(project_id));
         Ok(if existing {
             pending.authority_changed()
@@ -138,18 +130,6 @@ fn set_binding(
 }
 
 pub(crate) fn list(db: &Db, grant: &Grant, _: Empty) -> Result<Projects> {
-    let mut projects = vec![];
-    for p in db.list(kinds::PROJECT)? {
-        if !grant.permits(&p.project_id) {
-            continue;
-        }
-        let b = db.local(kinds::BINDING, &p.project_id)?;
-        projects.push(ProjectView {
-            project_id: p.project_id,
-            name: p.name,
-            trusted: b.as_ref().is_some_and(|v| v.trusted),
-            path: b.map(|v| v.path),
-        });
-    }
+    let projects = db.project_views(grant)?;
     Ok(Projects { projects })
 }

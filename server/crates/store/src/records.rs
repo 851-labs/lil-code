@@ -20,7 +20,7 @@ impl Db {
         let body: Option<String> = self
             .conn
             .query_row(
-                "SELECT body FROM records WHERE kind=? AND id=? AND body != 'null'",
+                "SELECT body FROM record WHERE kind=? AND id=? AND body != 'null'",
                 [key.name(), id],
                 |r| r.get(0),
             )
@@ -35,7 +35,7 @@ impl Db {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT body FROM records
+                "SELECT body FROM record
                  WHERE kind=? AND body != 'null'
                  ORDER BY stamp DESC, writer DESC, id",
             )
@@ -51,7 +51,7 @@ impl Db {
     pub fn revision(&self) -> Result<i64> {
         self.conn
             .query_row(
-                "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='records'),0)",
+                "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='record'),0)",
                 [],
                 |r| r.get(0),
             )
@@ -107,7 +107,7 @@ impl Db {
         let sig = self.sign(&message);
         self.conn
             .execute(
-                "INSERT OR REPLACE INTO records(kind,id,stamp,writer,body,sig) VALUES(?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO record(kind,id,stamp,writer,body,sig) VALUES(?,?,?,?,?,?)",
                 params![kind, id, stamp, writer, body.as_str(), sig],
             )
             .safe()?;
@@ -146,7 +146,7 @@ mod tests {
         db.observe(100).unwrap();
         db.put(kinds::PIN, "first", &true).unwrap();
         let seq = db.revision().unwrap();
-        db.conn.execute("DELETE FROM records", []).unwrap();
+        db.conn.execute("DELETE FROM record", []).unwrap();
         assert_eq!(db.revision().unwrap(), seq);
         drop(db);
         let db = Db::open(&path, password).unwrap();
@@ -154,7 +154,7 @@ mod tests {
         assert!(db.revision().unwrap() > seq);
         let stamp: i64 = db
             .conn
-            .query_row("SELECT stamp FROM records", [], |r| r.get(0))
+            .query_row("SELECT stamp FROM record", [], |r| r.get(0))
             .unwrap();
         assert_eq!(stamp, 102);
     }

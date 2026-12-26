@@ -6,7 +6,33 @@ use miso_protocol::{Access, Grant, Thread, ThreadsQuery};
 use rusqlite::params;
 use zeroize::Zeroizing;
 
+const SUMMARIES: &str = "SELECT t.body, p.pinned IS 1, a.archived IS 1, c.path, n.name
+    FROM thread t
+    LEFT JOIN pin p ON p.id=t.id
+    LEFT JOIN organization a ON a.id=t.id
+    LEFT JOIN title n ON n.id=t.id
+    LEFT JOIN thread_binding c ON c.thread_id=t.id AND t.writer=?1
+    WHERE (?2 OR t.project_id IS ?3)
+      AND (?4 IS NULL OR t.account_id=?4)
+      AND (?5 OR a.archived IS NOT 1)";
+
 impl Db {
+    /// Return only this owner's in-flight threads, in signed version order.
+    pub fn active_threads(&self) -> Result<Vec<Thread>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT body FROM thread WHERE writer=?
+                 AND status IN ('running','waiting','stopping') ORDER BY stamp DESC,id",
+            )
+            .safe()?;
+        let rows = stmt
+            .query_map([self.id()], |r| r.get::<_, String>(0))
+            .safe()?;
+        rows.map(|row| Ok(serde_json::from_str(&Zeroizing::new(row.safe()?))?))
+            .collect()
+    }
+
     /// Fetch visible summaries in one statement, including pins, archives and
     /// eligible local paths. An account grant without a project only sees chats
     /// without a folder. SQLite's `IS` compares those two nulls as equal.
@@ -22,22 +48,7 @@ impl Db {
         let project = query.project_id.as_ref().or(grant.project_id.as_ref());
         let any_project = grant.unrestricted() && project.is_none();
         let owner = self.id();
-        let mut stmt = self
-            .conn
-            .prepare_cached(
-                "SELECT t.body, json_extract(p.body,'$') IS 1, json_extract(a.body,'$') IS 1,
-                        c.body, json_extract(n.body,'$')
-                 FROM records AS t
-                 LEFT JOIN records AS p ON p.kind='pin' AND p.id=t.id
-                 LEFT JOIN records AS a ON a.kind='organization' AND a.id=t.id
-                 LEFT JOIN records AS n ON n.kind='title' AND n.id=t.id
-                 LEFT JOIN private AS c ON c.kind='checkout' AND c.id=t.id AND t.writer=?1
-                 WHERE t.kind='thread' AND t.body!='null'
-                   AND (?2 OR json_extract(t.body,'$.projectId') IS ?3)
-                   AND (?4 IS NULL OR json_extract(t.body,'$.accountId')=?4)
-                   AND (?5 OR json_extract(a.body,'$') IS NOT 1)",
-            )
-            .safe()?;
+        let mut stmt = self.conn.prepare_cached(SUMMARIES).safe()?;
         let mut rows = stmt
             .query(params![
                 owner,
@@ -63,9 +74,7 @@ impl Db {
                 && thread.project_id.is_some()
                 && thread.access != Access::None
             {
-                let path: Option<String> = row.get(3).safe()?;
-                path.map(|s| serde_json::from_str(&Zeroizing::new(s)))
-                    .transpose()?
+                row.get(3).safe()?
             } else {
                 None
             };
@@ -81,4 +90,10 @@ impl Db {
         });
         Ok(results)
     }
+}
+
+#[test]
+fn summaries_search_the_thread_range_and_join_each_setting_by_key() {
+    let key = "sqlite_autoindex_record_1";
+    crate::assert_plan(SUMMARIES, &[key, key, key, key, "thread_binding"]);
 }

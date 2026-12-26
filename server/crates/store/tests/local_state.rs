@@ -40,37 +40,34 @@ fn inherited_checkout_shares_only_the_binding_and_login_choice() {
     let root = tempfile::tempdir().unwrap();
     let db = Db::open(&root.path().join("profile"), "checkout test").unwrap();
     let folder = Path::new("local");
-    db.remember(kinds::SOURCE, "parent", &(1, 2)).unwrap();
-    db.remember(kinds::CHECKOUT, "parent", &folder.to_owned())
+    db.save_checkout("parent", folder, (1, 2), Some((1, 3)))
         .unwrap();
-    db.remember(kinds::CHECKOUT_IDENTITY, "parent", &(1, 3))
-        .unwrap();
-    db.remember(kinds::NATIVE_SESSION, "parent", &true).unwrap();
+    assert!(db.pin_native_session("parent", true).unwrap());
     db.save_session("parent", "local").unwrap();
     db.remember(QUEUE, "parent", &true).unwrap();
     seed_prompts(&db, "parent");
     db.inherit_checkout("parent", "child").unwrap();
-    assert_eq!(db.local(kinds::SOURCE, "child").unwrap(), Some((1, 2)));
-    assert_eq!(
-        db.local(kinds::CHECKOUT, "child").unwrap().as_deref(),
-        Some(folder)
-    );
-    assert_eq!(
-        db.local(kinds::CHECKOUT_IDENTITY, "child").unwrap(),
-        Some((1, 3))
-    );
-    assert_eq!(
-        db.local(kinds::NATIVE_SESSION, "child").unwrap(),
-        Some(true)
-    );
-    assert_eq!(db.local(kinds::SESSION, "child").unwrap(), None);
+    let binding = db.thread_binding("child").unwrap();
+    assert_eq!(binding.source, Some((1, 2)));
+    assert_eq!(binding.path.as_deref(), Some(folder));
+    assert_eq!(binding.identity, Some((1, 3)));
+    assert_eq!(db.native_session("child").unwrap(), Some(true));
+    assert_eq!(db.session_handle("child").unwrap(), None);
+    assert!(!db.pin_native_session("child", false).unwrap());
+    assert!(db.inherit_checkout("parent", "child").is_err());
     assert_eq!(db.local(QUEUE, "child").unwrap(), None);
     assert_eq!(prompts(&db, "child"), [false; 4]);
 
     assert_eq!(db.checkout_users(folder).unwrap(), ["child", "parent"]);
     db.forget_checkout("child").unwrap();
     assert_eq!(db.checkout_users(folder).unwrap(), ["parent"]);
-    assert_eq!(db.local(kinds::CHECKOUT_IDENTITY, "child").unwrap(), None);
+    let detached = db.thread_binding("child").unwrap();
+    assert_eq!(detached.path, None);
+    assert_eq!(detached.identity, None);
+    assert_eq!(detached.source, Some((1, 2)));
+    assert_eq!(db.native_session("child").unwrap(), Some(true));
+    db.restore_checkout("child", folder, (1, 3)).unwrap();
+    assert!(db.restore_checkout("child", folder, (1, 4)).is_err());
     assert_eq!(db.revision().unwrap(), 0);
 }
 
@@ -114,4 +111,94 @@ fn login_recovery_is_local_to_the_thread_and_consumed_on_commit() {
     assert_eq!(db.resume_session("source", 2).unwrap(), None);
     tx.commit().unwrap();
     assert!(db.resume_session("source", 2).is_err());
+}
+
+#[test]
+fn revoked_client_ids_and_hashes_stay_reserved() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Db::open(&root.path().join("profile"), "grant fixture").unwrap();
+    let grant = |id: &str, scope: &str| miso_protocol::Grant {
+        client_id: id.into(),
+        scopes: vec!["read".into(), scope.into()],
+        project_id: Some("p".into()),
+        account_id: None,
+    };
+    db.issue_client(&[1; 32], &grant("files", "fileRead"))
+        .unwrap();
+    db.issue_client(&[2; 32], &grant("reader", "organize"))
+        .unwrap();
+    assert_eq!(
+        db.client_by_hash(&[1; 32]).unwrap().unwrap().client_id,
+        "files"
+    );
+    db.revoke_checkout_grants("p").unwrap();
+    assert!(db.client_by_id("files").unwrap().is_none());
+    assert!(db.client_by_hash(&[1; 32]).unwrap().is_none());
+    assert!(db.client_by_id("reader").unwrap().is_some());
+    db.revoke_client("files").unwrap();
+    assert_eq!(db.revoke_client("unknown").unwrap_err().code, "not_found");
+    assert!(db.issue_client(&[3; 32], &grant("files", "read")).is_err());
+    assert!(db.issue_client(&[1; 32], &grant("new", "read")).is_err());
+    db.record_upload("reader", "file").unwrap();
+    db.record_upload("reader", "file").unwrap();
+    assert!(db.uploaded_by("reader", "file").unwrap());
+    assert!(!db.uploaded_by("files", "file").unwrap());
+}
+
+#[test]
+fn delegation_has_one_parent_per_child_and_keeps_launch_order() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Db::open(&root.path().join("profile"), "delegation fixture").unwrap();
+    let thread = |id: &str, turn: &str| {
+        serde_json::from_value(json!({
+            "threadId":id, "ownerId":db.id(), "title":id, "agent":"fake",
+            "location":{"kind":"local"}, "access":"none", "turnId":turn,
+            "status":"running", "updatedAt":1
+        }))
+        .unwrap()
+    };
+    let parent = thread("parent", "start");
+    let first = thread("z", "one");
+    let second = thread("a", "two");
+    assert!(db.attach_subagent(&parent, &first, 2).unwrap());
+    assert!(db.attach_subagent(&parent, &second, 2).unwrap());
+    assert!(db.is_subagent("z").unwrap());
+    assert!(
+        !db.attach_subagent(&parent, &thread("b", "three"), 2)
+            .unwrap()
+    );
+    let other = thread("other", "next");
+    assert!(
+        db.attach_subagent(&other, &thread("z", "three"), 2)
+            .is_err()
+    );
+    assert!(db.attach_subagent(&other, &thread("b", "two"), 2).is_err());
+    let children = db.subagents("parent", "start").unwrap();
+    assert_eq!(children.len(), 2);
+    assert_eq!(children[0].thread_id, "z");
+    assert_eq!(children[1].turn_id, "two");
+    assert!(db.subagents("other", "start").is_err());
+}
+
+#[test]
+fn pruning_uses_patch_sequence_and_keeps_signed_reviews() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Db::open(&root.path().join("profile"), "checkpoint fixture").unwrap();
+    for id in ["z", "a"] {
+        let patch = serde_json::from_value(json!({
+            "threadId":"t","turnId":id,"ownerId":db.id(),"files":[],
+            "preexisting":[],"available":true,"omitted":false
+        }))
+        .unwrap();
+        db.put(kinds::PATCH, id, &patch).unwrap();
+    }
+    // Save out of order so neither insertion order nor ID decides retention.
+    db.save_checkpoint("a", &"latest", 1).unwrap();
+    db.save_checkpoint("z", &"earliest", 1).unwrap();
+    assert_eq!(db.checkpoint::<String>("z").unwrap(), None);
+    assert_eq!(
+        db.checkpoint::<String>("a").unwrap().as_deref(),
+        Some("latest")
+    );
+    assert_eq!(db.list(kinds::PATCH).unwrap().len(), 2);
 }

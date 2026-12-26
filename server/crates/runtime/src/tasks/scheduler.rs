@@ -1,6 +1,6 @@
 //! Attempt one due slot per tick. The generation invalidates old loops when
 //! a profile disables and quickly re-enables timers.
-use super::{Occurrence, StoredTask, enabled, storage};
+use super::{Occurrence, StoredTask, enabled};
 use crate::{
     App, Change,
     db::Db,
@@ -95,7 +95,6 @@ fn dispatch(app: &Arc<App>, db: &Db, id: &str, at: u64) -> Result<()> {
         tx.rollback()?;
         tx = db.transaction()?;
     }
-    storage::reserve_slot(db, id, due, task.info.run_count + 1)?;
     let outcome = launch.as_ref().map(|run| &run.receipt);
     task.record(db, at, Occurrence::Scheduled(due), outcome)?;
     tx.commit()?;

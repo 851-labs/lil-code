@@ -155,11 +155,10 @@ impl Sink {
         if !matches!(thread.location, Location::NewWorktree { .. })
             || thread.base_commit.is_some()
             || self.folder != db.profile().join("worktrees").join(id)
-            || db.local(kinds::CHECKOUT, id)?.as_ref() != Some(&self.folder)
+            || !db.confirm_checkout(id, &self.folder, identity(&self.folder)?)?
         {
             return Err(absent());
         }
-        db.remember(kinds::CHECKOUT_IDENTITY, id, &identity(&self.folder)?)?;
         thread.base_commit = Some(sha);
         db.put(kinds::THREAD, id, &thread)?;
         tx.commit()?;

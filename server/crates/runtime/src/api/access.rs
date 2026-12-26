@@ -26,8 +26,7 @@ pub(crate) fn authenticate(db: &Db, owner: &[u8; 32], hash: &[u8; 32]) -> Result
     if bool::from(owner.ct_eq(hash)) {
         return Ok(owner_grant());
     }
-    db.local(kinds::CLIENT, &blake3::Hash::from_bytes(*hash).to_string())?
-        .ok_or_else(Error::auth)
+    db.client_by_hash(hash)?.ok_or_else(Error::auth)
 }
 
 pub(super) fn issue(access: &checkout::Access<'_>, p: Issue) -> Result<Pending<Issued>> {
@@ -80,10 +79,9 @@ pub(super) fn issue(access: &checkout::Access<'_>, p: Issue) -> Result<Pending<I
     }
     let token = token();
     let client_id = uid();
-    let hash = blake3::hash(token.as_bytes()).to_string();
-    db.remember(
-        kinds::CLIENT,
-        &hash,
+    let hash = blake3::hash(token.as_bytes());
+    db.issue_client(
+        hash.as_bytes(),
         &Grant {
             client_id: client_id.clone(),
             scopes: p
@@ -95,15 +93,11 @@ pub(super) fn issue(access: &checkout::Access<'_>, p: Issue) -> Result<Pending<I
             account_id: p.account_id,
         },
     )?;
-    db.remember(kinds::CLIENT_ID, &client_id, &hash)?;
     Ok(Pending::new(Issued { token, client_id }))
 }
 
 pub(super) fn revoke(db: &Db, p: Revoke) -> Result<Pending<Ack>> {
-    let hash = db
-        .local(kinds::CLIENT_ID, &p.client_id)?
-        .ok_or_else(Error::missing)?;
-    db.forget(kinds::CLIENT, &hash)?;
+    db.revoke_client(&p.client_id)?;
     Ok(Pending::new(Ack { ok: true })
         .defer(crate::terminal::Effect::Revoke(p.client_id))
         .authority_changed()

@@ -17,7 +17,7 @@ use miso_store::kinds;
 fn view(db: &Db, mut thread: Thread) -> Result<Thread> {
     if thread.access != Access::None && thread.project_id.is_some() && thread.owner_id == db.id() {
         thread.path = db
-            .local(kinds::CHECKOUT, &thread.thread_id)?
+            .checkout_path(&thread.thread_id)?
             .map(|path| path.display().to_string());
     } else {
         thread.path = None;

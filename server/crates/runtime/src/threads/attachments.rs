@@ -50,11 +50,7 @@ impl super::Scope<'_> {
         // An upload can precede its first history reference. Remember the
         // uploader even on deduplication, without granting a new read scope.
         if !self.grant.allows("read") || self.grant.account_id.is_some() {
-            self.db.remember(
-                kinds::UPLOAD,
-                &format!("{}:{id}", self.grant.client_id),
-                &true,
-            )?;
+            self.db.record_upload(&self.grant.client_id, id)?;
         }
         if created {
             let change = Change::Project(meta.project_id.clone());
@@ -99,16 +95,12 @@ impl super::Scope<'_> {
         if !validation::valid_hash(id) {
             return Err(invalid());
         }
-        let uploaded_here = || {
-            self.db
-                .local(kinds::UPLOAD, &format!("{}:{id}", self.grant.client_id))
-        };
+        let uploaded_here = || self.db.uploaded_by(&self.grant.client_id, id);
         // A full member can use replicated input on a paired turn. A run-only
         // client can only supply attachments it uploaded on this device.
         let reader = self.grant.allows("read");
         if !reader
-            && (turn_project.is_none()
-                || (!self.grant.allows("pairedRun") && uploaded_here()? != Some(true)))
+            && (turn_project.is_none() || (!self.grant.allows("pairedRun") && !uploaded_here()?))
         {
             return Err(Error::forbidden());
         }
@@ -123,7 +115,7 @@ impl super::Scope<'_> {
         // including by passing a known attachment ID to a different agent.
         if reader
             && let Some(account) = &self.grant.account_id
-            && uploaded_here()? != Some(true)
+            && !uploaded_here()?
             && !self.db.account_references_attachment(account, meta)?
         {
             return Err(Error::forbidden());

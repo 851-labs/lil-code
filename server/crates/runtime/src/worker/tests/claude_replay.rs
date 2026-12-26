@@ -3,7 +3,6 @@
 use std::{path::Path, sync::Arc, time::Duration};
 
 use base64::Engine;
-use miso_store::kinds;
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
@@ -122,7 +121,7 @@ impl Server {
             .app
             .lock()
             .unwrap()
-            .local(kinds::SESSION, receipt["threadId"].as_str().unwrap())
+            .session_handle(receipt["threadId"].as_str().unwrap())
             .unwrap();
         assert_eq!(marker.as_deref(), Some("claude-replay-v1"));
         assert!(!snapshot.to_string().contains("private-ephemeral-session"));

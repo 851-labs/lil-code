@@ -19,14 +19,8 @@ use miso_protocol::{
     Ack, Cancel, CancelTask, ConfigureTasks, CreateTask, DeleteTask, PauseTask, TaskId, TaskInfo,
     TaskReceipt, TaskRuns, TaskRunsQuery, Tasks, TriggerTask,
 };
-use miso_store::kinds;
-use serde::{Deserialize, Serialize};
-
 pub(crate) use storage::enabled;
 
-const TASK: kinds::Local<StoredTask> = kinds::Local::new(kinds::private::TASK);
-
-#[derive(Serialize, Deserialize)]
 pub(crate) struct StoredTask {
     info: TaskInfo,
     // Original directory identity. Project rebinding must never redirect a job.
@@ -85,12 +79,12 @@ pub(crate) fn trigger(app: &App, db: &Db, input: TriggerTask) -> Result<Pending<
     let mut task = StoredTask::get(db, &input.task_id)?;
     task.check_event(&input)?;
     // Disabling or pausing stops new work. A committed event still has a receipt.
-    if let Some(receipt) = storage::event_receipt(db, &input)? {
+    if let Some(receipt) = db.task_event(&input.task_id, &input.event_id)? {
         return Ok(Pending::new(receipt));
     }
     require_enabled(db)?;
     let turn = task.prepare(app, db)?;
-    let event = Occurrence::Event(input.event_id.clone());
+    let event = Occurrence::Event(input.event_id);
     task.record(db, now(), event, Ok(&turn.receipt))?;
     let receipt = turn.receipt;
     let result = TaskReceipt {
@@ -99,12 +93,11 @@ pub(crate) fn trigger(app: &App, db: &Db, input: TriggerTask) -> Result<Pending<
         thread_id: receipt.thread_id,
         turn_id: receipt.turn_id,
     };
-    storage::save_event(db, &input.event_id, &result)?;
     Ok(Pending::new(result).launch(turn.job))
 }
 
 pub(crate) fn cancel(scope: Scope<'_>, input: CancelTask) -> Result<Pending<Ack>> {
-    let run = storage::run(scope.db, &input.task_id, input.run_number)?;
+    let run = scope.db.task_run(&input.task_id, input.run_number)?;
     let (Some(thread_id), Some(turn_id)) = (run.thread_id, run.turn_id) else {
         return Err(Error::conflict(
             "stale_turn",

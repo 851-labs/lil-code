@@ -69,8 +69,13 @@ fn summaries_filter_before_decoding_and_only_join_eligible_local_paths() {
             "access":access, "turnId":"v", "status":"completed", "updatedAt":42
         });
         db.put(THREAD, id, &row).unwrap();
-        db.remember(kinds::CHECKOUT, id, &format!("checkout-{id}").into())
-            .unwrap();
+        db.save_checkout(
+            id,
+            std::path::Path::new(&format!("checkout-{id}")),
+            (1, 2),
+            Some((1, 2)),
+        )
+        .unwrap();
     }
     db.put(kinds::PIN, "d", &true).unwrap();
     db.put(kinds::ORGANIZATION, "b", &true).unwrap();
@@ -209,10 +214,7 @@ fn history_pages_filter_by_owner_and_status_before_counting_turns() {
     #[cfg(target_pointer_width = "64")]
     for oversized in [i64::MAX as usize, usize::MAX] {
         assert!(db.page(&thread, None, oversized).is_err());
-        assert!(
-            db.task_run_page(kinds::task_run("t"), "100", oversized)
-                .is_err()
-        );
+        assert!(db.task_run_page("t", 100, oversized).is_err());
     }
 }
 
@@ -259,4 +261,47 @@ fn replay_cursors_count_only_completed_turns_between_the_branch_and_the_head() {
     assert_eq!(older.before, None);
     // The client still sees every attempt in its ordinary history.
     assert_eq!(db.page(&thread, None, 7).unwrap().turns.len(), 7);
+}
+
+#[test]
+fn project_paths_require_live_projects_and_matching_grants() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("fixture"), "project fixture").unwrap();
+    let binding = miso_protocol::Binding {
+        path: "folder".into(),
+        trusted: true,
+    };
+    db.save_binding("a", &binding, (1, 2)).unwrap();
+    assert!(!db.registered_path("folder").unwrap());
+    for id in ["a", "b"] {
+        db.put(
+            kinds::PROJECT,
+            id,
+            &miso_protocol::Project {
+                project_id: id.into(),
+                name: id.into(),
+            },
+        )
+        .unwrap();
+    }
+    assert!(db.registered_path("folder").unwrap());
+    let mut grant = Grant {
+        client_id: "reader".into(),
+        scopes: vec!["read".into()],
+        project_id: None,
+        account_id: None,
+    };
+    let all = db.project_views(&grant).unwrap();
+    assert_eq!(all[0].project_id, "b");
+    assert!(!all[0].trusted);
+    assert_eq!(all[0].path, None);
+    assert!(all[1].trusted);
+    assert_eq!(all[1].path.as_deref(), Some("folder"));
+    grant.account_id = Some("one".into());
+    assert!(db.project_views(&grant).unwrap().is_empty());
+    grant.project_id = Some("a".into());
+    assert_eq!(db.project_views(&grant).unwrap().len(), 1);
+    db.tombstone(kinds::PROJECT, "a").unwrap();
+    assert!(!db.registered_path("folder").unwrap());
+    assert!(db.project_views(&grant).unwrap().is_empty());
 }

@@ -111,13 +111,13 @@ fn a_peer_page_and_its_cursor_survive_restart_only_after_commit() {
         removed: &BTreeSet::new(),
     };
     author
-        .remember(
-            kinds::BINDING,
+        .save_binding(
             "p",
             &miso_protocol::Binding {
                 path: "device-only".into(),
                 trusted: false,
             },
+            (u64::MAX, 9),
         )
         .unwrap();
     author.put(kinds::PIN, "p", &true).unwrap();
@@ -146,7 +146,7 @@ fn a_peer_page_and_its_cursor_survive_restart_only_after_commit() {
         Some(batch.through)
     );
     assert!(reader.get(kinds::PIN, "p").unwrap());
-    assert!(reader.local(kinds::BINDING, "p").unwrap().is_none());
+    assert!(reader.binding("p").unwrap().is_none());
     assert_eq!(reader.get(UNKNOWN, "p").unwrap_err().code, "not_found");
     let tx = reader.transaction().unwrap();
     assert_eq!(apply(&reader, batch, &roster, &RULES).unwrap(), 0);

@@ -40,15 +40,13 @@ pub(crate) struct Draft {
 
 fn trusted_project(db: &Db, id: &str) -> Result<BoundProject> {
     db.get(kinds::PROJECT, id)?;
-    let binding = db.local(kinds::BINDING, id)?.ok_or_else(project_error)?;
+    let (binding, saved) = db.binding(id)?.ok_or_else(project_error)?;
     if !binding.trusted {
         return Err(Error::conflict("untrusted", "Project requires local trust"));
     }
     let path = Path::new(&binding.path);
     let source = identity(path)?;
-    if db.local(kinds::BINDING_IDENTITY, id)? != Some(source)
-        || path.canonicalize().ok().as_deref() != Some(path)
-    {
+    if saved != source || path.canonicalize().ok().as_deref() != Some(path) {
         return Err(project_error());
     }
     Ok(BoundProject {

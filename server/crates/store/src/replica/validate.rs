@@ -175,7 +175,7 @@ impl Record {
             let writer: Option<String> = db
                 .conn
                 .query_row(
-                    "SELECT writer FROM records WHERE kind=? AND id=?",
+                    "SELECT writer FROM record WHERE kind=? AND id=?",
                     [kind, id],
                     |row| row.get(0),
                 )

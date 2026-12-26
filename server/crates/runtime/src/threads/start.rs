@@ -221,15 +221,6 @@ impl Turns<'_> {
             }
         };
 
-        if thread.access != Access::None {
-            target
-                .folder
-                .to_str()
-                .ok_or_else(crate::projects::checkout::absent)?;
-            self.scope
-                .db
-                .remember(kinds::CHECKOUT, &thread.thread_id, &target.folder)?;
-        }
         let mut turn = Turn {
             access: thread.access,
             thread_id: thread.thread_id.clone(),
