@@ -54,7 +54,6 @@ fn plan(update: &Value) -> Result<Vec<PlanStep>> {
 
 fn tool_activity(io: &mut Peer, tools: &mut Tools, update: &Value) -> Result<()> {
     let id = update["toolCallId"].as_str().context("invalid_tool_call")?;
-    let sink = io.output.as_mut();
     if update["sessionUpdate"] == "tool_call" {
         let tool = match update["kind"].as_str() {
             Some("execute") => ToolCall::Command {
@@ -74,11 +73,22 @@ fn tool_activity(io: &mut Peer, tools: &mut Tools, update: &Value) -> Result<()>
             },
             _ => ToolCall::Other,
         };
-        tools.start(sink, id, tool)?;
+        tools.start(io.output.as_mut(), id, tool)?;
     }
-    match update["status"].as_str() {
-        Some("completed") => tools.end(sink, id, ToolState::Completed),
-        Some("failed") => tools.end(sink, id, ToolState::Failed),
-        _ => Ok(()),
+    if let Some(parts) = update["content"].as_array() {
+        // Diffs and terminals carry paths and native IDs. Keep only text.
+        let text = parts
+            .iter()
+            .filter(|p| p["type"] == "content" && p["content"]["type"] == "text")
+            .filter_map(|p| p["content"]["text"].as_str())
+            .collect();
+        tools.receive(id, text);
     }
+    let state = match update["status"].as_str() {
+        Some("completed") => ToolState::Completed,
+        Some("failed") => ToolState::Failed,
+        _ => return Ok(()),
+    };
+    let output = tools.output(id).and_then(|text| io.clean(text));
+    tools.end(io.output.as_mut(), id, state, output)
 }

@@ -3,7 +3,7 @@
 use super::super::Session;
 use crate::{Event, Peer, Provider, Runtime, Task};
 use anyhow::Result;
-use miso_protocol::Access;
+use miso_protocol::{Access, EntryContent};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, PipeReader, Write, pipe},
@@ -36,6 +36,9 @@ impl Runtime for Observer {
         let message = match event {
             Event::Session(id) => format!("session {id}"),
             Event::Text(text) => text,
+            Event::Entry(_, EntryContent::Tool { state, output, .. }) => {
+                format!("{} {output:?}", json!(state))
+            }
             _ => panic!("unexpected event"),
         };
         self.0.send(message)?;
@@ -314,4 +317,46 @@ async fn legacy_model_changes_only_select_an_advertised_gemini_model() {
             assert_eq!(sent.len(), 2);
         }
     }
+}
+
+#[tokio::test]
+async fn show_tool_text_without_the_key_or_private_details() {
+    let (mut io, _requests, events) = peer(&task(), vec![]);
+    let mut tools = crate::tools::Tools::default();
+    let text = |text: &str| json!([{"type":"content","content":{"type":"text","text":text}}]);
+    for (content, status) in [
+        (text("draft"), "in_progress"),
+        (text("uses synthetic-key here"), "completed"),
+        // The end of a key can arrive in the next result.
+        (text("synthetic-"), "completed"),
+        (text("key"), "completed"),
+        (
+            json!([{"type":"diff","path":"/private","newText":"x"}]),
+            "failed",
+        ),
+    ] {
+        for update in [
+            json!({"sessionUpdate":"tool_call","toolCallId":"private","title":"secret","kind":"execute"}),
+            json!({"sessionUpdate":"tool_call_update","toolCallId":"private","status":status,"content":content}),
+        ] {
+            super::super::updates::apply(&mut io, &mut tools, &update)
+                .await
+                .unwrap();
+        }
+    }
+    let shown: Vec<_> = events
+        .try_iter()
+        .filter(|e| !e.starts_with("\"running"))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            // Reusing an ID interrupts the call before it.
+            "\"interrupted\" None",
+            r#""completed" Some("uses [redacted] here")"#,
+            r#""completed" Some("synthetic-")"#,
+            r#""completed" None"#,
+            r#""failed" None"#,
+        ]
+    );
 }

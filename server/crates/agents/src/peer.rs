@@ -98,6 +98,17 @@ impl Peer {
         ))
     }
 
+    /// Redact the credential from a whole tool result. Withhold the result
+    /// when it would complete a credential begun in an earlier field.
+    pub(super) fn clean(&mut self, text: String) -> Option<String> {
+        if self.provider.native() {
+            return Some(text);
+        }
+        let key = self.provider.redaction_key();
+        let text = text.replace(key, "[redacted]");
+        self.metadata.allows(key, [&text]).then_some(text)
+    }
+
     pub(super) async fn send(&mut self, value: Value) -> Result<()> {
         match &mut self.pipes {
             Pipes::Codex(route) => route.send(value).await,
