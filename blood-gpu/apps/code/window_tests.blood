@@ -168,6 +168,51 @@ test "a file that changed on disk is read again, or asked about after edits" {
     assert d.page.inner.project.files[0].text.buffer.saved() == "three\n"
     assert d.page.inner.project.files[0].mark() is .None
 }
+test "a text that was kept is unsaved, also after its edits are undone" {
+    let d = opened()
+    d.say(.Show("README.md"))
+    pause(mut d)
+    d.kind("x")
+    d.page.world.write("README.md", "theirs\n")
+    news(mut d)
+    d.click("Keep Mine")
+    d.frames(4)
+    d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+    d.frames(4)
+    d.say(.Do(.CloseTab))
+    answer(mut d, .Save)
+    assert tabs(d).is_empty() && (d.page.world.text("README.md") ?? "").starts_with("# Lamp")
+}
+test "everything around the text has a name and can be reached with Tab" {
+    let d = opened()
+    d.say(.Show("README.md"))
+    pause(mut d)
+    d.kind("x")
+    d.page.world.write("README.md", "theirs\n")
+    news(mut d)
+    d.say(.Do(.Explorer))
+    d.frames(4)
+    let heard: Vec<str> = []
+    for _ in 0..12 {
+        heard.push(d.focus())
+        d.key(.Tab)
+    }
+    for name in ["Files", "README.md", "Keep Mine", "Read Again"] {
+        assert heard.any({ one => one.contains(name) })
+    }
+    assert !heard.any({ one => one.is_empty() }) && d.focus().contains("text entry area")
+    // The text takes Tab for itself. The key for the explorer leads out of it, and what is left comes before that.
+    d.key(.Char { ch: 'e' }, ui.Mods { cmd: true, shift: true })
+    d.frames(4)
+    assert d.focus().contains("Files")
+    let before: Vec<str> = []
+    for _ in 0..3 {
+        d.key(.Tab, ui.Mods { shift: true })
+        before.push(d.focus())
+        if before[before.len() - 1].contains("text entry area") { break }
+    }
+    assert before.any({ one => one.contains("Toggle Sidebar") })
+}
 test "a deleted file keeps its text and can be saved again" {
     let d = opened()
     d.say(.Show("README.md"))

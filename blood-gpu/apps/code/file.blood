@@ -13,6 +13,8 @@ struct File {
     stamp: Option<model.project.Stamp> = .None
     encoding: model.project.Encoding = .Utf8
     disk: Disk = .Same
+    /// The person kept a text that the disk doesn't have, so it is unsaved even without an edit.
+    kept: bool = false
     asked: Option<core.Ticket> = .None
     saving: Option<Saving> = .None
     /// The bar to find something, and whether it is open.
@@ -35,7 +37,7 @@ struct Saving { ticket: core.Ticket, text: str, version: kit.editor.Version, aga
 fn File.new(path: str, preview: bool) -> File {
     File { path: path.clone(), name: model.project.name_of(path), preview }
 }
-fn File.is_changed(f: File) -> bool { f.body is .Code && f.text.is_changed() }
+fn File.is_changed(f: File) -> bool { f.body is .Code && (f.kept || f.text.is_changed()) }
 /// All of its text is on its way to the disk.
 fn File.is_saving(f: File) -> bool {
     let .Some(s) = f.saving else { return false }
@@ -57,11 +59,12 @@ fn File.read(mut f: File, move contents: model.project.Contents, stamp: model.pr
             f.disk = .Same
             return
         }
-        if f.text.is_changed() && f.text.buffer.saved() != contents.text {
+        if f.is_changed() && f.text.buffer.saved() != contents.text {
             f.disk = .Other { contents: move contents, stamp }
             return
         }
         f.text.read_again(contents.text)
+        f.kept = false
     } else {
         f.body = .Code
         f.text = kit.editor.State.open(contents.text, kit.editor.Options {
@@ -108,6 +111,7 @@ fn Picture.source(i: Picture, root: str, path: str) -> str {
 fn File.take_theirs(mut f: File) {
     let .Other { contents, stamp } = std.mem.replace(mut f.disk, .Same) else { return }
     f.text.read_again(contents.text)
+    f.kept = false
     f.stamp = .Some(stamp)
     f.encoding = contents.encoding
 }
@@ -115,6 +119,7 @@ fn File.take_theirs(mut f: File) {
 fn File.keep_mine(mut f: File) {
     let .Other { stamp, .. } = std.mem.replace(mut f.disk, .Same) else { return }
     f.stamp = .Some(stamp)
+    f.kept = true
 }
 
 /// Whether there is something to write and nothing to decide first. A file that was deleted is written anew.
@@ -140,6 +145,7 @@ fn File.saved(mut f: File, stamp: model.project.Stamp) needs { model.project.Ser
     f.stamp = .Some(stamp)
     f.disk = .Same
     f.text.saved_as(s.version)
+    f.kept = false
     if s.again { f.save() }
 }
 
