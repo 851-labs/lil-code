@@ -37,6 +37,10 @@ namespace kit
     /// the words. With `under` it has a second color: then `icon_at` draws "NAME.back" in that one, and "NAME.front"
     /// over it.
     Colored { name: str, width: f32, ink: Shades, under: Option<Shades> }
+    /// One that is a small picture in any number of colors: an outline with `inks` of its own. With `pale` there is
+    /// another, "NAME.light", for a light background. It keeps its colors on a filled row too, since most of these
+    /// would be a blot in one color.
+    Painted { name: str, width: f32, pale: bool }
 }
 /// A color as 0xRRGGBB, for a light background and for a dark one.
 @derive(Copy, Eq, Show) pub struct Shades { pub light: u32, pub dark: u32 }
@@ -200,11 +204,13 @@ priv fn Symbol.info(s: Symbol) -> (view str, f32) from { s } {
         .WrenchAndScrewdriver => ("wrench.and.screwdriver", 19.0)
         .Xmark => ("xmark", 14.0)
         .XmarkCircleFill => ("xmark.circle.fill", 15.0)
-        .Custom { name, width } | .Colored { name, width, .. } => (name, width)
+        .Custom { name, width } | .Colored { name, width, .. } | .Painted { name, width, .. } => (name, width)
     }
 }
 
 pub fn Symbol.is_none(s: Symbol) -> bool { s is .None }
+/// Whether `icon_at` gives it colors of its own.
+fn Symbol.has_colors(s: Symbol) -> bool { s is .Colored { .. } || s is .Painted { .. } }
 /// The name to pass to `View.system_symbol`.
 pub fn Symbol.name(s: Symbol) -> view str from { s } { s.info().0 }
 
@@ -220,7 +226,7 @@ pub fn Symbol.tight(s: Symbol) -> f32 {
     let margins: f32 = match s {
         .None => 0.0
         .ExclamationmarkCircle | .PersonCropCircle | .MinusCircle | .InfoCircle => 2.0
-        .Custom { .. } | .Colored { .. } => 2.0
+        .Custom { .. } | .Colored { .. } | .Painted { .. } => 2.0
         _ => 3.0
     }
     s.width() - margins
@@ -248,6 +254,9 @@ priv fn Symbol.nudge(s: Symbol, pt: f32, weight: u8) -> (f32, f32) {
 /// An ornament: the symbol with the middle of its image at `x` across the open group and halfway down
 /// it. `weight` is one of the `ui.SYMBOL_*`.
 pub fn symbol_at<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, x: f32, pt: f32, weight: u8, ink: ui.Color) {
+    tinted_at(mut v, key, symbol, x, pt, weight, .Color { color: ink })
+}
+priv fn tinted_at<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, x: f32, pt: f32, weight: u8, tint: ui.IconTint) {
     let (dx, dy) = symbol.nudge(pt, weight)
     // Padding can't start left of the group, so near its edge the square is smaller. Above and below
     // it goes past a low group.
@@ -258,7 +267,7 @@ pub fn symbol_at<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, x: f32, pt:
     }
     v.col(key, ui.Box { h: .Fill, justify: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
         v.decorative()
-        v.system_symbol("image", symbol.name(), side, pt, weight, .Color { color: ink })
+        v.system_symbol("image", symbol.name(), side, pt, weight, tint)
     }
 }
 
@@ -276,6 +285,11 @@ pub fn symbol_at<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, x: f32, pt:
 }
 /// `symbol_at` for a symbol that may have colors of its own.
 pub fn icon_at<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, l: IconLook, p: Palette) {
+    if symbol is .Painted { name, width, pale } {
+        let shown: Symbol = if pale && !p.dark { .Custom { name: "$name.light", width } } else { symbol }
+        tinted_at(mut v, key, shown, l.x, l.pt, 0u8, .Native { alpha: l.fade })
+        return
+    }
     if !l.plain && symbol is .Colored { name, width, ink, under } {
         let front = ink.color(p).scale_alpha(l.fade)
         if under is .Some(back) {

@@ -4546,7 +4546,7 @@ static const AtlasEntry *lookup_or_raster_icon(
         if (!ctx) return NULL;
         double real_w = dst_w > 0u ? dst_w : pw, real_h = dst_h > 0u ? dst_h : ph;
         double px = size_milli > 0u ? size_milli / 16.0 * m->scale : real_h * 0.82;
-        draw_outline(ctx, outline_named(bytes, len), icon_symbol_weight(weight), px, pw, ph, real_w, real_h);
+        draw_outline(ctx, outline_named(bytes, len), icon_symbol_weight(weight), icon_is_multicolor(weight), px, pw, ph, real_w, real_h);
         CGContextRelease(ctx);
     } else if (kind == UI_ICON_SYMBOL) {
 #if TARGET_OS_IOS

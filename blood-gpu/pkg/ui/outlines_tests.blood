@@ -7,24 +7,33 @@ priv const PROGRAM: str = "#import <AppKit/AppKit.h>
 static const float squares[] = { 10,-90, 90,-90, 90,-10, 10,-10, 30,-70, 70,-70, 70,-30, 30,-30 };
 static const float grid[] = { 0,0, 16,0, 16,16, 0,16, 4,4, 12,4, 12,12, 4,12, 0,0, 8,0, 8,2, 0,2 };
 static const UiOutline outlines[] = {
-    { \"test.solid\", { 0, -100, 100, 100 }, 0, false, \"MLLLZMLLLZ\", squares, NULL, NULL },
-    { \"test.ring\", { 0, -100, 100, 100 }, 0, true, \"MLLLZMLLLZ\", squares, NULL, NULL },
+    { \"test.solid\", { 0, -100, 100, 100 }, 0, false, \"MLLLZMLLLZ\", squares, NULL, NULL, NULL, NULL },
+    { \"test.ring\", { 0, -100, 100, 100 }, 0, true, \"MLLLZMLLLZ\", squares, NULL, NULL, NULL, NULL },
     { \"test.layers\", { 0, 0, 16, 16 }, 0, false, \"MLLLZMLLLZ|MLLLZ\", grid, NULL,
-      (const uint8_t[]){ 40 | UI_OUTLINE_EVEN_ODD, 100 } },
+      (const uint8_t[]){ 40 | UI_OUTLINE_EVEN_ODD, 100 }, NULL, NULL },
+    { \"test.lively\", { 0, 0, 16, 16 }, 0, false, \"MLLLZ|MLLLZ\",
+      (const float[]){ 0,0, 16,0, 16,8, 0,8, 0,8, 16,8, 16,16, 0,16 }, NULL, (const uint8_t[]){ 100, 100 },
+      (const uint32_t[]){ 0xFF8000, 0 }, (const UiOutlineFade[]){
+          { 1, 2, { 4, 0 }, { 12, 0 }, { { 0, 0xFF0000 }, { 1, 0x0000FF } } }, { 0 } } },
 };
-static int alpha(const char *name, uint8_t weight, int x, int y) {
-    static uint8_t px[128 * 128 * 4];
+static uint8_t px[128 * 128 * 4];
+static bool is(int x, int y, int r, int g, int b) {
+    const uint8_t *p = px + (y * 128 + x) * 4;
+    return abs(p[0] - r) < 6 && abs(p[1] - g) < 6 && abs(p[2] - b) < 6 && p[3] == 255;
+}
+static int seen(const char *name, uint8_t weight, bool colored, int x, int y) {
     memset(px, 0, sizeof px);
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef ctx = CGBitmapContextCreate(px, 128, 128, 8, 512, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-    draw_outline(ctx, outline_named((const uint8_t *)name, strlen(name)), weight, name[5] == 'l' ? 104.0 : 78.0, 128, 128, 128, 128);
+    draw_outline(ctx, outline_named((const uint8_t *)name, strlen(name)), weight, colored, name[5] == 'l' ? 104.0 : 78.0, 128, 128, 128, 128);
     CGContextRelease(ctx);
     CGColorSpaceRelease(space);
     return px[(y * 128 + x) * 4 + 3];
 }
+static int alpha(const char *name, uint8_t weight, int x, int y) { return seen(name, weight, false, x, y); }
 int main(void) { @autoreleasepool {
     if (outline_named((const uint8_t *)\"test.ring\", 9)) return 1;
-    ui_add_outlines(outlines, 3);
+    ui_add_outlines(outlines, 4);
     if (outline_named((const uint8_t *)\"test.rin\", 8)) return 2;
     if (alpha(\"test.solid\", 0, 64, 64) != 255 || alpha(\"test.solid\", 0, 32, 64) != 255) return 3;
     if (alpha(\"test.ring\", 0, 64, 64) != 0 || alpha(\"test.ring\", 5, 32, 64) != 255) return 4;
@@ -34,6 +43,11 @@ int main(void) { @autoreleasepool {
     if (alpha(\"test.layers\", 0, 8, 8) != 255 || alpha(\"test.layers\", 0, 8, 15) != 255) return 8;
     if (alpha(\"test.layers\", 0, 8, 16) != 102 || alpha(\"test.layers\", 0, 63, 8) != 255) return 9;
     if (alpha(\"test.layers\", 0, 64, 8) != 102) return 10;
+    // Colors only for who asks for them, and one that fades holds still beyond its ends.
+    if (alpha(\"test.lively\", 0, 64, 32) != 255 || !is(64, 32, 0, 0, 0) || !is(64, 96, 0, 0, 0)) return 11;
+    seen(\"test.lively\", 0, true, 0, 0);
+    if (!is(64, 32, 255, 128, 0)) return 12;
+    if (!is(8, 96, 255, 0, 0) || !is(64, 96, 127, 0, 127) || !is(120, 96, 0, 0, 255)) return 13;
     NSImage *image = ui_outline_image(@\"test.ring\", 13.0);
     return image.template && image.size.width == 17.0 && !ui_outline_image(@\"gear\", 13.0) ? 0 : 6;
 } }

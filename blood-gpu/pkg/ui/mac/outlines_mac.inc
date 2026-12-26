@@ -62,27 +62,62 @@ static CGPathRef outline_path(const UiOutline *k, OutlineCursor *from, double we
     return path;
 }
 
-static void draw_layers(CGContextRef ctx, const UiOutline *k, double px, double real_w, double real_h) {
+static void outline_ink(uint32_t ink, double alpha, CGFloat out[4]) {
+    for (int i = 0; i < 3; i++) out[i] = (ink >> (16 - 8 * i) & 255u) / 255.0;
+    out[3] = alpha;
+}
+
+/// Fills the path of the context with the colors of `f`.
+static void outline_fade(CGContextRef ctx, const UiOutline *k, const UiOutlineFade *f, double s, bool even_odd) {
+    CGFloat inks[8][4], at[8];
+    for (int i = 0; i < f->count; i++) {
+        outline_ink(f->stops[i].ink, 1.0, inks[i]);
+        at[i] = f->stops[i].at;
+    }
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGGradientRef colors = CGGradientCreateWithColorComponents(space, &inks[0][0], at, f->count);
+    double x = k->view_box[0] + k->view_box[2] / 2.0, y = k->view_box[1] + k->view_box[3] / 2.0;
+    CGContextSaveGState(ctx);
+    if (even_odd) CGContextEOClip(ctx); else CGContextClip(ctx);
+    CGContextDrawLinearGradient(ctx, colors, CGPointMake((f->from[0] - x) * s, (y - f->from[1]) * s),
+        CGPointMake((f->to[0] - x) * s, (y - f->to[1]) * s), kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+    CGContextRestoreGState(ctx);
+    CGGradientRelease(colors);
+    CGColorSpaceRelease(space);
+}
+
+static void draw_layers(CGContextRef ctx, const UiOutline *k, bool colored, double px, double real_w, double real_h) {
     double s = outline_unit(k, px);
     s *= fmin(1.0, fmin(real_w / (k->view_box[2] * s), real_h / (k->view_box[3] * s)));
     // The box starts on a whole pixel, so what is sharp in the grid stays sharp.
     double left = round((real_w - k->view_box[2] * s) / 2.0), low = round((real_h - k->view_box[3] * s) / 2.0);
     CGContextTranslateCTM(ctx, left + k->view_box[2] * s / 2.0, low + k->view_box[3] * s / 2.0);
     OutlineCursor from = { k->commands, k->at, NULL };
+    const uint32_t *ink = colored ? k->inks : NULL;
+    const UiOutlineFade *fade = ink ? k->fades : NULL;
     for (const uint8_t *layer = k->layers; *from.command; layer++) {
         CGPathRef path = outline_path(k, &from, 0.0, s);
         CGContextAddPath(ctx, path);
-        CGContextSetGrayFillColor(ctx, 0.0, (*layer & 0x7f) / 100.0);
-        if (*layer & UI_OUTLINE_EVEN_ODD) CGContextEOFillPath(ctx); else CGContextFillPath(ctx);
+        double cover = (*layer & 0x7f) / 100.0;
+        bool even_odd = *layer & UI_OUTLINE_EVEN_ODD;
+        if (fade && fade->count && fade->layer == layer - k->layers) {
+            outline_fade(ctx, k, fade++, s, even_odd);
+        } else {
+            CGFloat c[4] = { 0.0, 0.0, 0.0, cover };
+            if (ink) outline_ink(ink[layer - k->layers], cover, c);
+            CGContextSetRGBFillColor(ctx, c[0], c[1], c[2], c[3]);
+            if (even_odd) CGContextEOFillPath(ctx); else CGContextFillPath(ctx);
+        }
         CGPathRelease(path);
     }
 }
 
 /// Fills a `w` by `h` bitmap that stands for `real_w` by `real_h` pixels, with `px` pixels to a point size.
-static void draw_outline(CGContextRef ctx, const UiOutline *k, uint8_t weight, double px, double w, double h, double real_w, double real_h) {
+/// `colored` asks for the icon's own colors, if it has any.
+static void draw_outline(CGContextRef ctx, const UiOutline *k, uint8_t weight, bool colored, double px, double w, double h, double real_w, double real_h) {
     if (k->layers) {
         CGContextScaleCTM(ctx, w / real_w, h / real_h);
-        draw_layers(ctx, k, px, real_w, real_h);
+        draw_layers(ctx, k, colored, px, real_w, real_h);
         return;
     }
     OutlineCursor from = { k->commands, k->at, k->step };
@@ -111,7 +146,7 @@ NSImage *ui_outline_image(NSString *name, CGFloat points) {
     double s = outline_unit(k, points);
     double wide = ceil((k->view_box[2] + k->width_step * outline_weights[0]) * s), high = ceil(k->view_box[3] * s);
     NSImage *image = [NSImage imageWithSize:NSMakeSize(wide, high) flipped:NO drawingHandler:^BOOL(NSRect r) {
-        draw_outline(NSGraphicsContext.currentContext.CGContext, k, 0u, points, r.size.width, r.size.height, r.size.width, r.size.height);
+        draw_outline(NSGraphicsContext.currentContext.CGContext, k, 0u, false, points, r.size.width, r.size.height, r.size.width, r.size.height);
         return YES;
     }];
     image.template = YES;
