@@ -8,6 +8,7 @@
 ///
 /// Closing a window sends its message, and the window goes once the state stops asking for it. Asking again
 /// opens it where it was. The app ends when it asks for no window, on ⌘Q, and on `Cmds.quit` from any window.
+/// With `Shell.on_quit` it is asked first.
 namespace ui.app
 
 /// How a window opens and what it may do.
@@ -36,7 +37,11 @@ struct Wanted<WinId, Msg> {
 }
 
 /// The windows that the state asks for. The app fills it before every turn.
-pub struct Shell<WinId, Msg> { priv wanted: Vec<Wanted<WinId, Msg>> = [] }
+pub struct Shell<WinId, Msg> {
+    priv wanted: Vec<Wanted<WinId, Msg>> = []
+    priv quits: Option<Msg> = .None
+    priv deciding: bool = false
+}
 
 /// Asks for a window. The person closing it sends `closes`.
 pub fn Shell.window<WinId: std.Copy, Msg>(
@@ -64,6 +69,14 @@ pub fn Shell.raised<WinId, Msg>(mut sh: Shell<WinId, Msg>, count: u64) {
 pub fn Shell.shows<WinId, Msg>(mut sh: Shell<WinId, Msg>, revision: u64) {
     let n = sh.wanted.len()
     if n > 0 { sh.wanted[n - 1].revision = .Some(revision) }
+}
+
+/// ⌘Q, the Dock and logging out send `msg` instead of ending the app, to the window in front. The app answers with
+/// `Cmds.quit`, now or later. While it has yet to decide, `deciding` is true and macOS waits. Once it is false without
+/// a `Cmds.quit`, the app goes on and logging out stops.
+pub fn Shell.on_quit<WinId, Msg>(mut sh: Shell<WinId, Msg>, move msg: Msg, deciding: bool) {
+    sh.quits = .Some(move msg)
+    sh.deciding = deciding
 }
 
 struct Open<WinId, Msg> {
@@ -97,6 +110,9 @@ pub struct Runner<WinId, Msg> {
     /// Its windows have no screen, and this many pixels for a point.
     priv headless: Option<ui.BackingScale> = .None
     priv quit: bool = false
+    /// What a quit sends, and whether one waits for the app's answer.
+    priv quits: Option<Msg> = .None
+    priv asked: bool = false
     /// Something changed that the windows have yet to show, so the next turn comes at once.
     priv hurry: bool = true
     priv rested: u64 = 0
@@ -152,16 +168,24 @@ pub fn Runner.close<WinId, Msg>(mut r: Runner<WinId, Msg>) needs { ui.WindowHost
 priv fn Runner.settle<WinId: std.Eq + std.Copy, Msg: std.Clone>(
     mut r: Runner<WinId, Msg>, move shell: Shell<WinId, Msg>
 ) needs { ui.WindowHost } {
+    let Shell { wanted, quits, deciding } = move shell
+    let going = false
+    for w in r.open { if w.scene.quit { going = true } }
+    if r.asked && !deciding && !going {
+        r.asked = false
+        let _ = ui.WindowHost.refuse_quit()
+    }
+    r.quits = move quits
     let i: u64 = 0
     while i < r.open.len() {
         let kept = false
-        for w in shell.wanted { if w.id == r.open[i].id { kept = true } }
+        for w in wanted { if w.id == r.open[i].id { kept = true } }
         if kept { i += 1; continue }
         r.open[i].sh.close()
         let _ = r.open.remove(i) catch { std.NotFound {} => break }
         r.hurry = true
     }
-    for want in move shell.wanted {
+    for want in move wanted {
         let Wanted { id, title, spec, closes, opens, keyed, raised, revision } = move want
         let at = match r.at(id) {
             .Some(at) => at
@@ -322,7 +346,16 @@ pub fn Runner.next<WinId: std.Eq + std.Copy + std.Storable, S: std.Storable, Msg
             match move pump {
                 .Done => {
                     // The person closes one window. ⌘Q and `Cmds.quit` end them all.
-                    if r.open[i].scene.quit || drv.ended_by is .App { r.quit = true; break }
+                    if r.open[i].scene.quit || drv.ended_by is .App && r.quits is .None { r.quit = true; break }
+                    if drv.ended_by is .App {
+                        drv.ended_by = .Nothing
+                        r.hurry = true
+                        // Every window hears of it, and one of them asks.
+                        if r.asked || !r.asks(i) { break }
+                        r.asked = true
+                        if r.quits.clone() is .Some(m) { pump = .On { msg: move m }; continue }
+                        break
+                    }
                     if drv.ended_by is .Window {
                         drv.ended_by = .Nothing
                         pump = .On { msg: r.open[i].closes.clone() }
@@ -363,6 +396,12 @@ pub fn Runner.next<WinId: std.Eq + std.Copy + std.Storable, S: std.Storable, Msg
     }
     if said > 0 { r.spread(said) }
     true
+}
+
+/// Whether window `i` is the one that hears of a quit: the last one with the keyboard, or the first.
+priv fn Runner.asks<WinId: std.Eq, Msg>(r: Runner<WinId, Msg>, i: u64) -> bool {
+    let at: u64 = if r.key is .Some(k) { r.at(k) ?? 0 } else { 0 }
+    i == at
 }
 
 /// Puts a new window on screen once its second frame, which has what the first one asked for, is ready.

@@ -508,6 +508,9 @@ pub extern service WindowHost {
     fn send_parcel(host: u64, x: f32, y: f32, w: f32, h: f32, radius: f32, parcel: [u8]) -> u64 = "blood_ui_send_parcel"
     /// Forgets a picture that has no file.
     fn release_parcel(id: u64) -> u64 = "blood_ui_release_parcel"
+    /// The app goes on although macOS asked it to quit: the Dock hears no, and logging out stops. Gives how many
+    /// had asked.
+    fn refuse_quit() -> u64 = "blood_ui_refuse_quit"
     fn screenshot(host: u64, path: [u8]) -> u64 = "blood_ui_screenshot"
     fn read_pixels(host: u64, mut dst: [u8]) -> u64 = "blood_ui_read_pixels"
     fn display_at_pointer(host: u64, mut out: [ui.DisplayMetrics]) -> u64 = "blood_ui_display_at_pointer"

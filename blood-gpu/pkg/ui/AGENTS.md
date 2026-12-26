@@ -44,7 +44,7 @@ Retained UI toolkit layered over `abi`, `ui.authority`, `ui.doc`, `ui.handoff`, 
 ### Conventions & caveats
 
 - **`v.on_click(move msg)`** — attaches to the current target node in `View.scope` (the innermost open container before any children, the node/container just closed including memo replays, or the preceding leaf), makes it pointer- and keyboard-focusable, and replaces any prior message in place; it is a no-op with no node in scope, on a `Scroll` container, or on a text-field `Button`.
-- **Windows: `ui.app.Runner` & `Shell`** (`window/runner.blood`, ours, smaller than upstream's) — `while r.next(mut state, windows, draw, on, turn) {}`. `windows` fills the `Shell` with the windows that the state asks for (`window`, `on_open`, `on_key`, `raised`, `shows`); `draw` gets the window's id; `turn` runs after each window's frame. Closing a window only sends its message. The app ends without windows, on ⌘Q, and on `Cmds.quit`.
+- **Windows: `ui.app.Runner` & `Shell`** (`window/runner.blood`, ours, smaller than upstream's) — `while r.next(mut state, windows, draw, on, turn) {}`. `windows` fills the `Shell` with the windows that the state asks for (`window`, `on_open`, `on_key`, `raised`, `shows`); `draw` gets the window's id; `turn` runs after each window's frame. Closing a window only sends its message. The app ends without windows, on ⌘Q, and on `Cmds.quit`, unless `on_quit` asks the state first.
 - **`v.on_input(send)`** - `View.on_input<Msg>(mut v, send: |move ui.InputEvent| -> ui.Reply<Msg>)`
   (using `ui.Button`, `ui.InputKind`, and `ui.Reply` variants `.Send`/`.Take`/`.Pass`;
   `InputEvent.x`/`y` are local to `rect`, or `(0.0, 0.0)` for non-positional events) attaches to the

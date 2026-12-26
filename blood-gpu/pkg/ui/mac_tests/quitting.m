@@ -6,12 +6,13 @@
 
 extern char **environ;
 
-// An app with two windows that has something to write before it ends.
+// An app with two windows that says no the first time, and has something to write before it ends the second time.
 static uint64_t g_second;
 static int app(const char *file) {
     start();
     g_second = open_window();
     HostEvent some[64];
+    bool refused = false;
     puts("ready");
     fflush(stdout);
     for (int turn = 0; turn < 1000; turn++) {
@@ -20,6 +21,10 @@ static int app(const char *file) {
             if (some[i].kind != GOT_QUIT || some[i].mods != UI_QUIT_APP) continue;
             // Its loop goes on while the event waits.
             for (int more = 0; more < 5; more++) (void)blood_ui_poll(g_host, 20u, some, 64u);
+            if (!refused) {
+                refused = blood_ui_refuse_quit() == 1u && blood_ui_refuse_quit() == 0u;
+                break;  // The other window heard of the same quit.
+            }
             FILE *kept = fopen(file, "w");
             fputs("draft", kept);
             fclose(kept);
@@ -50,12 +55,20 @@ int main(int argc, char **argv) {
         char ready = 0;
         CHECK(read(out[0], &ready, 1u) == 1 && ready == 'r');
 
-        NSAppleEventDescriptor *quit = [NSAppleEventDescriptor
-            appleEventWithEventClass:kCoreEventClass eventID:kAEQuitApplication
-                    targetDescriptor:[NSAppleEventDescriptor descriptorWithProcessIdentifier:pid]
-                            returnID:kAutoGenerateReturnID transactionID:kAnyTransactionID];
         NSError *error = nil;
-        NSAppleEventDescriptor *reply = [quit sendEventWithOptions:NSAppleEventSendWaitForReply timeout:20.0 error:&error];
+        NSAppleEventDescriptor *(^ask)(NSError **) = ^(NSError **why) {
+            NSAppleEventDescriptor *quit = [NSAppleEventDescriptor
+                appleEventWithEventClass:kCoreEventClass eventID:kAEQuitApplication
+                        targetDescriptor:[NSAppleEventDescriptor descriptorWithProcessIdentifier:pid]
+                                returnID:kAutoGenerateReturnID transactionID:kAnyTransactionID];
+            return [quit sendEventWithOptions:NSAppleEventSendWaitForReply timeout:20.0 error:why];
+        };
+        NSAppleEventDescriptor *no = ask(&error);
+        CHECK([no paramDescriptorForKeyword:keyErrorNumber].int32Value == userCanceledErr || error.code == userCanceledErr,
+              "%s", error.description.UTF8String);
+        CHECK(kill(pid, 0) == 0);
+        error = nil;
+        NSAppleEventDescriptor *reply = ask(&error);
         int status = 0;
         CHECK(waitpid(pid, &status, 0) == pid);
         char kept[8] = { 0 };

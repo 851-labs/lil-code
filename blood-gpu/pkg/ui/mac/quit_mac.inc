@@ -2,8 +2,8 @@
 //
 // AppKit answers that event itself. It takes "no" as the answer unless the app ends inside
 // applicationShouldTerminate: or a loop nested in it, and the app's own loop can run in neither. So the event waits
-// here for its answer while the app goes on, and gets it when the last window has closed. Nothing says no: an app
-// that has something to keep does so before it closes its windows or after, and macOS waits for the process to end.
+// here for its answer while the app goes on. It is yes when the last window has closed, and macOS then waits for the
+// process to end. It is no when the app says so with blood_ui_refuse_quit, which stops logging out.
 
 static bool count_window(void *shell, void *count) {
     if (!((MacShell *)shell)->headless) ++*(uint32_t *)count;
@@ -13,26 +13,46 @@ static bool count_window(void *shell, void *count) {
 @interface UiQuitEvents : NSObject
 @end
 @implementation UiQuitEvents {
-    NSAppleEventManagerSuspensionID _waiting;
+    NSPointerArray *_waiting;
 }
 - (void)quit:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
     (void)event;
     (void)reply;
     if (fan_out_quit_app() == 0u) { [NSApp terminate:nil]; return; }
-    // One that comes while another waits is answered at once: the app is quitting.
-    if (!_waiting) _waiting = [NSAppleEventManager.sharedAppleEventManager suspendCurrentAppleEvent];
+    if (!_waiting) {
+        _waiting = [[NSPointerArray alloc] initWithOptions:NSPointerFunctionsOpaqueMemory | NSPointerFunctionsOpaquePersonality];
+    }
+    [_waiting addPointer:(void *)[NSAppleEventManager.sharedAppleEventManager suspendCurrentAppleEvent]];
+}
+// Every event that waits gets the same answer.
+- (uint64_t)answer:(bool)yes {
+    NSAppleEventManager *events = NSAppleEventManager.sharedAppleEventManager;
+    NSPointerArray *waiting = _waiting;
+    _waiting = nil;
+    for (NSUInteger i = 0u; i < waiting.count; i++) {
+        NSAppleEventManagerSuspensionID one = (NSAppleEventManagerSuspensionID)[waiting pointerAtIndex:i];
+        if (!yes) {
+            [[events replyAppleEventForSuspensionID:one]
+                setParamDescriptor:[NSAppleEventDescriptor descriptorWithInt32:userCanceledErr] forKeyword:keyErrorNumber];
+        }
+        [events resumeWithSuspensionID:one];
+    }
+    return waiting.count;
 }
 - (void)answerWhenClosed {
     uint32_t windows = 0u;
-    if (_waiting) (void)ui_host_table_for_each(&g_shells, count_window, &windows);
-    if (!_waiting || windows > 0u) return;
-    NSAppleEventManagerSuspensionID waiting = _waiting;
-    _waiting = NULL;
-    [NSAppleEventManager.sharedAppleEventManager resumeWithSuspensionID:waiting];
+    if (!_waiting) return;
+    (void)ui_host_table_for_each(&g_shells, count_window, &windows);
+    if (windows == 0u) (void)[self answer:true];
 }
 @end
 
 static UiQuitEvents *g_quit_events;
+
+uint64_t blood_ui_refuse_quit(void) {
+    if (![NSThread isMainThread]) return 0u;
+    @autoreleasepool { return [g_quit_events answer:false]; }
+}
 
 static void take_quit_events(void) {
     g_quit_events = [[UiQuitEvents alloc] init];

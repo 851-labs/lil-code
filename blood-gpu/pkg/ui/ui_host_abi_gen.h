@@ -163,6 +163,7 @@ extern uint64_t blood_ui_parcels(uint64_t host, uint64_t from, uint8_t *out_ptr,
 extern uint64_t blood_ui_answer_drop(uint64_t host, uint64_t takes);
 extern uint64_t blood_ui_send_parcel(uint64_t host, float x, float y, float w, float h, float radius, const uint8_t *parcel_ptr, uint64_t parcel_len);
 extern uint64_t blood_ui_release_parcel(uint64_t id);
+extern uint64_t blood_ui_refuse_quit(void);
 extern uint64_t blood_ui_screenshot(uint64_t host, const uint8_t *path_ptr, uint64_t path_len);
 extern uint64_t blood_ui_read_pixels(uint64_t host, uint8_t *dst_ptr, uint64_t dst_len);
 extern uint64_t blood_ui_display_at_pointer(uint64_t host, DisplayMetrics *out_ptr, uint64_t out_len);

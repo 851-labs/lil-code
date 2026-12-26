@@ -81,7 +81,7 @@ C, in `pkg/ui/mac`. An `.inc` is a part of `shell_mac.m`, `metal_mac.m`, `a11y_m
 | `place_mac.inc` | puts a window where the last one of its kind was |
 | `probe_mac.h`, `probe_mac.m` | the frame records behind `window/probe.blood` |
 | `probe_shell_mac.inc` | what a capture needs to know about a window |
-| `quit_mac.inc` | answers another program that asks the app to quit, such as the Dock or a logout |
+| `quit_mac.inc` | answers another program that asks the app to quit, such as the Dock or a logout, with yes or no |
 | `uploads_mac.inc` | draws new glyphs and icons into the atlases, which takes less memory than copying |
 
 ## What we do differently
@@ -131,7 +131,7 @@ What macOS does decides. We keep our side of a conflict in these places.
 
 **Windows**
 - AppKit remembers where windows were (`mac/place_mac.inc`).
-- When another program or a logout asks the app to quit, it closes its windows and then says yes (`mac/quit_mac.inc`).
+- When another program or a logout asks the app to quit, it closes its windows and then says yes (`mac/quit_mac.inc`). With `Shell.on_quit` the app is asked first and can say no, which stops a logout.
 - `ui.app.Runner` (`window/runner.blood`) runs all windows of an app as equals. It is smaller than upstream's.
 
 **Limits**

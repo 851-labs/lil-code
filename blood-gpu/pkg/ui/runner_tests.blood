@@ -2,7 +2,7 @@
 namespace ui.runner_tests
 
 @derive(Copy, Eq) enum WinId { Note(u64), Settings }
-@derive(Copy) enum Msg { Press(WinId), Shut(WinId), Opened(WinId), Keyed(WinId), Quit, Bar, Picked }
+@derive(Copy) enum Msg { Press(WinId), Shut(WinId), Opened(WinId), Keyed(WinId), Quit, Bar, Picked, Leave, Stay }
 
 struct App {
     open: Vec<WinId>
@@ -14,6 +14,11 @@ struct App {
     /// It keeps a window that the person wants to close, like one with unsaved work.
     refuses: bool = false
     picked: u64 = 0
+    /// It is asked before the app quits, and may take its time.
+    asks: bool = false
+    slow: bool = false
+    leaving: bool = false
+    asked: u64 = 0
     drawn: std.cell.Cell<(u64, u64)>
     wide: std.cell.Cell<f32>
 }
@@ -32,6 +37,7 @@ fn windows(s: App, mut sh: ui.app.Shell<WinId, Msg>) {
         sh.raised(s.raised)
         if id is .Settings { sh.shows(s.revision) }
     }
+    if s.asks { sh.on_quit(.Leave, s.leaving) }
 }
 fn draw(id: WinId, s: App, mut v: ui.View<Msg>) {
     let (one, two) = s.drawn.get()
@@ -40,6 +46,7 @@ fn draw(id: WinId, s: App, mut v: ui.View<Msg>) {
     v.key(.Escape, ui.Mods {}, .Shut(id))
     v.key(.Char { ch: 'q' }, ui.Mods {}, .Quit)
     v.key(.Char { ch: 'b' }, ui.Mods {}, .Bar)
+    v.key(.Char { ch: 's' }, ui.Mods {}, .Stay)
     v.col("root", ui.Box { h: .Fill }) { mut v =>
         v.button_box("press", "Press", .Fixed(100.0), .Fixed(40.0), ui.StyleId.none(), .Press(id))
     }
@@ -57,6 +64,8 @@ fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             cmds.menu_bar(move m)
         }
         .Picked => s.picked += 1
+        .Leave => { s.asked += 1; s.leaving = s.slow }
+        .Stay => s.leaving = false
     }
     cmds
 }
@@ -125,6 +134,33 @@ test "The app ends with its last window, on Command-Q and when a window says so"
             assert !turns(mut r, mut s, 1)
             r.close()
         }
+    }
+}
+test "An app that wants to be asked decides whether a quit goes on" {
+    provide { ui.WindowHost, ui.ProbeHost } {
+        let s = App.with([ONE, TWO])
+        s.asks = true
+        s.slow = true
+        let r = ui.app.Runner.headless<WinId, Msg>()
+        assert turns(mut r, mut s, 4)
+        // Every window hears of it, and the app once. A second quit meanwhile asks nothing new.
+        for _ in 0..2u64 {
+            post(r, ONE, ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)
+            post(r, TWO, ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)
+            assert turns(mut r, mut s, 3) && s.asked == 1 && s.leaving && r.count() == 2
+        }
+        // It stays, and works on.
+        post(r, ONE, ui.engine.EV_KEY, 0, 115, 0)
+        assert turns(mut r, mut s, 3) && !s.leaving
+        click(r, TWO)
+        assert turns(mut r, mut s, 2) && s.presses == [TWO]
+        // The next one asks again, and this time it goes.
+        post(r, ONE, ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)
+        post(r, TWO, ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)
+        assert turns(mut r, mut s, 3) && s.asked == 2
+        post(r, TWO, ui.engine.EV_KEY, 0, 113, 0)
+        assert !turns(mut r, mut s, 2)
+        r.close()
     }
 }
 test "The app may keep a window that the person wants to close" {
