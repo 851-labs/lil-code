@@ -3,7 +3,7 @@
 
 uint32_t ui_metal_test_glass_blurs(const UiMetal *m);
 
-enum { W = 200u, H = 100u, LIQUID = 6u, FROST = 16u, BAND = 1u << 8, MANY = 66u };
+enum { W = 400u, H = 100u, LIQUID = 6u, FROST = 16u, BAND = 1u << 8, MANY = 66u };
 
 static QuadInst rect(float x, float y, float w, float h, float r, float g, float b) {
     QuadInst q = { .rect = { x, y, w, h } };
@@ -57,14 +57,14 @@ int main(void) {
     @autoreleasepool {
         UiMetal *m = ui_metal_create(NULL, W, H, 1.0f, true);
         CHECK(m != NULL);
-        CHECK(draw(m, 0.3f, 150.0f) == 1u);
-        CHECK(draw(m, 0.3f, 150.0f) == 1u, "the same frame blurred again");
-        CHECK(draw(m, 0.3f, 170.0f) == 1u, "something far away counted");
+        CHECK(draw(m, 0.3f, 300.0f) == 1u);
+        CHECK(draw(m, 0.3f, 300.0f) == 1u, "the same frame blurred again");
+        CHECK(draw(m, 0.3f, 320.0f) == 1u, "something far away counted");
         CHECK(pixel(m, 5, 5)[1] == 0u);
         uint8_t before = pixel(m, 50, 50)[2];
         CHECK(before > pixel(m, 50, 50)[1], "the mark doesn't show through");
         CHECK(pixel(m, 25, 50)[1] > 60u, "the glass has no color of its own");
-        CHECK(draw(m, 1.0f, 170.0f) == 2u);
+        CHECK(draw(m, 1.0f, 320.0f) == 2u);
         CHECK(pixel(m, 50, 50)[2] > before);
         uint32_t blurs = draw_over_bar(m, 150.0f);
         CHECK(draw_over_bar(m, 150.0f) == blurs);

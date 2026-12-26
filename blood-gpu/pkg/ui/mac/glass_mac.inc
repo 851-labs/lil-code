@@ -1,13 +1,19 @@
 // Glass and blurs: quads that show what was drawn before them. Included by metal_mac.m.
 //
 // The encoder puts them first in their draw band, so a frame stops at most once in a band (glass_draw).
-// There it closes the pass, blurs the places that glass can see and goes on. A place that looks as it did
-// in the last frame keeps its blur, and when all do, the pass isn't closed at all.
+// There it closes the pass, blurs all that is drawn so far and goes on. When every place that glass can see
+// looks as it did in the last frame, the blur is kept and the pass isn't closed at all.
+
+// The blur, like the shaders of glass, is from ZeroKit (github.com/OskarGroth/ZeroKit), Copyright (c) 2026
+// Oskar Groth / Cindori, MIT License. Every program carries the notice, however it is packaged.
+__attribute__((used)) static const char ui_third_party_notices[] = {
+#embed "../../../THIRD_PARTY_NOTICES.md"
+, 0 };
 
 #define QUAD_LIQUID 6u
 
 // How far the shadow of raised glass goes.
-#define GLASS_SHADOW 32.0f
+#define GLASS_SHADOW 40.0f
 
 // How much of each kind the frame has drawn so far. The base layer comes first in every array.
 typedef struct { uint32_t quads, tris, images, strokes, icons, glyphs; } GlassUnder;
@@ -19,10 +25,6 @@ typedef struct {
     const UiMetalPipelines *psos;
 } GlassPass;
 
-// The blurs of a cut. The wide one starts from the close one, and has a quarter of its texels.
-enum { GLASS_CLOSE, GLASS_WIDE };
-static const float GLASS_TEXEL[GLASS_BLURS] = { 2.0f, 4.0f };
-
 static bool is_glass_quad(const QuadInst *q) {
     if (!(q->rect[2] > 0.0f) || !(q->rect[3] > 0.0f) || !((float)q->border[3] > 0.004f)) return false;
     return q->kind == QUAD_LIQUID || (q->flags & QUAD_FROST) != 0u;
@@ -30,15 +32,11 @@ static bool is_glass_quad(const QuadInst *q) {
 
 static inline bool is_solid_glass(const QuadInst *q) { return q->kind == QUAD_LIQUID && ((uint32_t)(float)q->shadow[1] & 2u); }
 
-// Clear glass shows only the close blur.
-static inline uint32_t glass_level(const QuadInst *q) {
-    return q->kind == QUAD_LIQUID && (float)q->border[0] >= 0.5f ? GLASS_CLOSE : GLASS_WIDE;
-}
-
-// How far around itself it looks.
+// How far around itself it looks. Large glass takes on the color of what lies around it (glass_body).
 static inline float glass_sight(const QuadInst *q) {
     if (is_solid_glass(q)) return 0.0f;
-    return glass_level(q) == GLASS_CLOSE ? 12.0f : 60.0f;
+    if (q->kind != QUAD_LIQUID) return 60.0f;
+    return fminf(q->rect[2], q->rect[3]) > 40.0f ? 140.0f : 40.0f;
 }
 
 // For glass that a frame has no room for.
@@ -57,7 +55,6 @@ static void glass_forget(UiMetal *m) {
 // A command buffer keeps what it still reads.
 static void glass_release(UiMetal *m) {
     for (uint32_t i = 0; i < GLASS_CUTS; i++) m->glass[i] = (GlassCut){ 0 };
-    for (uint32_t i = 0; i < GLASS_BLURS; i++) m->glass_work[i] = nil;
     m->glass_idle_frames = 0u;
 }
 
@@ -117,14 +114,13 @@ static void glass_add_marks(GlassSum *s, const GlyphInst *g, const uint16_t *tex
 }
 
 // A number for all that is drawn at `place`, or 0 when something there can change by itself.
-static uint64_t glass_key(UiMetal *m, const GlassPass *p, GlassUnder n, simd_float4 place, uint32_t levels) {
+static uint64_t glass_key(UiMetal *m, const GlassPass *p, GlassUnder n, simd_float4 place) {
     if (m->materials.any || m->icon_atlas_prev || m->atlas_needs_clear || m->color_atlas_needs_clear) return 0u;
     const InstanceSlot *slot = &m->slots[p->f->ri];
     const ClipRect *clips = slot->clips.items;
     GlassSum s = { 1u };
     glass_add(&s, &m->shader_reload_gen, sizeof(m->shader_reload_gen));
     glass_add(&s, &p->f->uniforms, offsetof(FrameUniforms, frame_ix));
-    glass_add(&s, &levels, sizeof(levels));
     glass_add(&s, &m->clear, sizeof(m->clear));
     const QuadInst *quads = slot->quads.items;
     // Glass down there shows more than what is right under it, and that counts here too.
@@ -183,21 +179,26 @@ static uint64_t glass_key(UiMetal *m, const GlassPass *p, GlassUnder n, simd_flo
     return s.hash ? s.hash : 1u;
 }
 
-static bool glass_texture(UiMetal *m, __strong id<MTLTexture> *tex, uint32_t level, bool *made) {
-    NSUInteger w = MAX((NSUInteger)((float)m->width_pt / GLASS_TEXEL[level]), 1u);
-    NSUInteger h = MAX((NSUInteger)((float)m->height_pt / GLASS_TEXEL[level]), 1u);
-    if (*tex && (*tex).width == w && (*tex).height == h) return true;
-    MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:UI_TARGET_FORMAT width:w height:h mipmapped:NO];
+// 10 bits a color keep wide blurs smooth, and unlike floats can't hold a value that isn't a number, which the
+// levels would spread over all glass.
+static bool glass_texture(UiMetal *m, GlassCut *cut) {
+    NSUInteger w = MAX((NSUInteger)m->width_pt / 2u, 1u), h = MAX((NSUInteger)m->height_pt / 2u, 1u);
+    if (cut->tex && cut->tex.width == w && cut->tex.height == h) return true;
+    MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGB10A2Unorm width:w height:h mipmapped:YES];
+    td.mipmapLevelCount = MIN(td.mipmapLevelCount, GLASS_LEVELS);
     td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
     td.storageMode = MTLStorageModePrivate;
-    *tex = [m->device newTextureWithDescriptor:td];
-    *made = true;
-    return *tex != nil;
+    *cut = (GlassCut){ .tex = [m->device newTextureWithDescriptor:td] };
+    for (NSUInteger i = 0; i < td.mipmapLevelCount; i++) {
+        cut->level[i] = [cut->tex newTextureViewWithPixelFormat:td.pixelFormat textureType:MTLTextureType2D levels:NSMakeRange(i, 1u) slices:NSMakeRange(0u, 1u)];
+        if (!cut->level[i]) { *cut = (GlassCut){ 0 }; return false; }
+    }
+    return cut->tex != nil;
 }
 
 // The places that the glass in [from, to) of the list can see, apart from each other.
 static uint32_t glass_places(const UiMetal *m, const GlassPass *p, uint32_t from, uint32_t to,
-    simd_float4 place[GLASS_PLACES], uint32_t levels[GLASS_PLACES]) {
+    simd_float4 place[GLASS_PLACES]) {
     const QuadInst *quads = m->slots[p->f->ri].quads.items;
     simd_float4 window = { 0.0f, 0.0f, (float)m->width_pt, (float)m->height_pt };
     uint32_t n = 0u;
@@ -207,97 +208,65 @@ static uint32_t glass_places(const UiMetal *m, const GlassPass *p, uint32_t from
         simd_float4 box = box_grow(quad_box(q), glass_sight(q));
         box = (simd_float4){ fmaxf(box.x, 0.0f), fmaxf(box.y, 0.0f), fminf(box.z, window.z), fminf(box.w, window.w) };
         if (!(box.z > box.x) || !(box.w > box.y)) continue;
-        uint32_t level = glass_level(q);
         for (uint32_t k = 0; k < n;) {
             if (!boxes_meet(place[k], box)) { k++; continue; }
             box = box_join(place[k], box);
-            level = MAX(level, levels[k]);
-            n--;
-            place[k] = place[n];
-            levels[k] = levels[n];
+            place[k] = place[--n];
             k = 0u;
         }
         if (n == GLASS_PLACES) {
             n--;
             box = box_join(place[n], box);
-            level = MAX(level, levels[n]);
         }
-        place[n] = box;
-        levels[n++] = level;
+        place[n++] = box;
     }
     return n;
 }
 
-// Each round blurs across and then down. The spacings are in texels of the blur that it makes.
-static bool glass_blur(UiMetal *m, const GlassPass *p, GlassCut *cut, const simd_float4 *place, const uint32_t *levels, uint32_t n) {
-    static const struct { float step; int from, to; } rounds[] = {
-        { 0.42f, -1, GLASS_CLOSE }, { 0.46f, GLASS_CLOSE, GLASS_CLOSE },
-        { 1.5f, GLASS_CLOSE, GLASS_WIDE }, { 3.2f, GLASS_WIDE, GLASS_WIDE },
-    };
-    uint32_t most = 0u;
-    for (uint32_t i = 0; i < n; i++) most = MAX(most, levels[i]);
-    for (size_t r = 0; r < sizeof(rounds) / sizeof(rounds[0]) && (uint32_t)rounds[r].to <= most; r++) {
-        id<MTLTexture> work = m->glass_work[rounds[r].to];
-        NSUInteger w = work.width, h = work.height;
-        float texel = GLASS_TEXEL[rounds[r].to];
-        for (int down = 0; down < 2; down++) {
-            MTLRenderPassDescriptor *bp = [MTLRenderPassDescriptor renderPassDescriptor];
-            bp.colorAttachments[0].texture = down ? cut->tex[rounds[r].to] : work;
-            bp.colorAttachments[0].loadAction = down ? MTLLoadActionLoad : MTLLoadActionDontCare;
-            bp.colorAttachments[0].storeAction = MTLStoreActionStore;
-            id<MTLRenderCommandEncoder> be = [p->cb renderCommandEncoderWithDescriptor:bp];
-            if (!be) return false;
-            float step[2] = { down ? 0.0f : rounds[r].step / (float)w, down ? rounds[r].step / (float)h : 0.0f };
-            [be setRenderPipelineState:p->psos->state[PIPE_BLUR]];
-            [be setFragmentTexture:down ? work : rounds[r].from < 0 ? p->target : cut->tex[rounds[r].from] atIndex:0];
-            [be setFragmentBytes:step length:sizeof(step) atIndex:0];
-            for (uint32_t i = 0; i < n; i++) {
-                if ((uint32_t)rounds[r].to > levels[i]) continue;
-                NSUInteger x0 = MIN((NSUInteger)(place[i].x / texel), w - 1u), y0 = MIN((NSUInteger)(place[i].y / texel), h - 1u);
-                NSUInteger x1 = MIN((NSUInteger)ceilf(place[i].z / texel), w), y1 = MIN((NSUInteger)ceilf(place[i].w / texel), h);
-                if (x1 <= x0 || y1 <= y0) continue;
-                [be setScissorRect:(MTLScissorRect){ x0, y0, x1 - x0, y1 - y0 }];
-                [be drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3]; ui_probe_draw();
-            }
-            [be endEncoding];
-        }
+// Every level is drawn whole, so that none has a texel that was never set.
+static bool glass_blur(const GlassPass *p, const GlassCut *cut, float scale) {
+    for (NSUInteger i = 0; i < cut->tex.mipmapLevelCount; i++) {
+        MTLRenderPassDescriptor *bp = [MTLRenderPassDescriptor renderPassDescriptor];
+        bp.colorAttachments[0].texture = cut->level[i];
+        bp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+        bp.colorAttachments[0].storeAction = MTLStoreActionStore;
+        id<MTLRenderCommandEncoder> be = [p->cb renderCommandEncoderWithDescriptor:bp];
+        if (!be) return false;
+        [be setRenderPipelineState:p->psos->state[i ? PIPE_BLUR : PIPE_BLUR_FIRST]];
+        [be setFragmentTexture:i ? cut->level[i - 1u] : p->target atIndex:0];
+        float half_pt[2] = { 0.5f * scale / (float)p->target.width, 0.5f * scale / (float)p->target.height };
+        if (i == 0u) [be setFragmentBytes:half_pt length:sizeof(half_pt) atIndex:0];
+        [be drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3]; ui_probe_draw();
+        [be endEncoding];
     }
     return true;
 }
 
-// Makes the blurs for the glass in [from, to). Closes and reopens the pass only when something changed.
+// Makes the blur for the glass in [from, to). Closes and reopens the pass only when something changed.
 static id<MTLRenderCommandEncoder> glass_look(UiMetal *m, id<MTLRenderCommandEncoder> enc, const GlassPass *p, GlassCut *cut,
     uint32_t from, uint32_t to, GlassUnder under) {
-    simd_float4 place[GLASS_PLACES], stale[GLASS_PLACES];
-    uint32_t levels[GLASS_PLACES], stale_levels[GLASS_PLACES], stale_n = 0u, most = 0u;
+    simd_float4 place[GLASS_PLACES];
     uint64_t key[GLASS_PLACES];
-    uint32_t n = glass_places(m, p, from, to, place, levels);
-    if (n == 0u || p->target.framebufferOnly) return enc;
-    for (uint32_t i = 0; i < n; i++) most = MAX(most, levels[i]);
-    bool made = false;
-    for (uint32_t i = 0; i <= most; i++) if (!glass_texture(m, &m->glass_work[i], i, &made)) return enc;
-    made = false;
-    for (uint32_t i = 0; i <= most; i++) if (!glass_texture(m, &cut->tex[i], i, &made)) return enc;
-    if (made) cut->places = 0u;
+    uint32_t n = glass_places(m, p, from, to, place);
+    if (n == 0u || p->target.framebufferOnly || !glass_texture(m, cut)) return enc;
+    bool same = true;
     for (uint32_t i = 0; i < n; i++) {
-        key[i] = glass_key(m, p, under, place[i], levels[i]);
-        bool same = false;
+        key[i] = glass_key(m, p, under, place[i]);
+        bool kept = false;
         for (uint32_t k = 0; k < cut->places && key[i]; k++) {
-            same |= cut->key[k] == key[i] && simd_equal(cut->place[k], place[i]);
+            kept |= cut->key[k] == key[i] && simd_equal(cut->place[k], place[i]);
         }
-        if (same) continue;
-        stale[stale_n] = place[i];
-        stale_levels[stale_n++] = levels[i];
+        same &= kept;
     }
+    if (same) return enc;
     memcpy(cut->place, place, n * sizeof(place[0]));
     memcpy(cut->key, key, n * sizeof(key[0]));
     cut->places = n;
-    if (stale_n == 0u) return enc;
 #ifdef UI_METAL_TEST
-    m->test_glass_blurs += stale_n;
+    m->test_glass_blurs++;
 #endif
     [enc endEncoding];
-    if (!glass_blur(m, p, cut, stale, stale_levels, stale_n)) return nil;
+    if (!glass_blur(p, cut, p->f->uniforms.scale)) return nil;
     MTLRenderPassDescriptor *op = [MTLRenderPassDescriptor renderPassDescriptor];
     op.colorAttachments[0].texture = p->target;
     op.colorAttachments[0].loadAction = MTLLoadActionLoad;
@@ -343,7 +312,7 @@ static id<MTLRenderCommandEncoder> glass_draw(UiMetal *m, id<MTLRenderCommandEnc
     [enc setFragmentBuffer:slot->quads.buffer offset:0 atIndex:0];
     [enc setFragmentBytes:&f->uniforms length:sizeof(f->uniforms) atIndex:1];
     [enc setFragmentBuffer:slot->clips.buffer offset:0 atIndex:2];
-    for (uint32_t i = 0; i < GLASS_BLURS; i++) [enc setFragmentTexture:cut->tex[i] atIndex:i];
+    [enc setFragmentTexture:cut->tex atIndex:0];
     uint64_t drawn = 0u;
     for (uint32_t i = from; i < to; i++) {
         if (drawn & (1uLL << i)) continue;
@@ -358,7 +327,7 @@ static id<MTLRenderCommandEncoder> glass_draw(UiMetal *m, id<MTLRenderCommandEnc
             lift = fmaxf(lift, (float)quads[ix[k]].border[2]);
         }
         // Room for the shadow.
-        if (glass) box = box_grow(box, 9.0f + 21.0f * lift);
+        if (glass) box = box_grow(box, 2.0f + 38.0f * lift);
         simd_float4 rect = { box.x, box.y, box.z - box.x, box.w - box.y };
         [enc setRenderPipelineState:p->psos->state[glass ? PIPE_GLASS : PIPE_EDGE]];
         [enc setVertexBytes:&rect length:sizeof(rect) atIndex:0];

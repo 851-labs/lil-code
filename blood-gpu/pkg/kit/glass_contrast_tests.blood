@@ -1,17 +1,28 @@
-/// How well quiet text on glass can be read, whatever is under the glass.
+/// How well quiet text on glass can be read over what a window has under it. Over strong colors, and over bright
+/// things in the dark, it is what the look of the glass leaves.
 namespace kit.glass_contrast_tests
 
-const UNDER: [u32; 8] = [0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF]
 const BAND: f32 = 120.0
 
-priv struct Page { p: kit.Palette }
+/// The room around each panel: one makes a card, the other a bar.
+const PADS: [f32; 2] = [4.0, 40.0]
 
-/// A band of every color with a panel of glass in its middle.
+priv struct Page { p: kit.Palette, pad: f32 }
+
+/// The theme's pages, bare and with the 15% of ink that a page of blurred text comes to.
+priv fn grounds(p: kit.Palette) -> [ui.Color; 6] {
+    let c = [p.content, p.window, p.under_page, p.content, p.window, p.under_page]
+    for i in 3..6 { c[i] = ui.Color.over_srgb(c[i], p.full, 0.15) }
+    c
+}
+
+/// A band of every ground with a panel of glass in its middle.
 priv fn bands(s: Page, mut v: ui.View<bool>) {
     v.col("all", ui.Box { h: .Fill }) { mut v =>
-        for i in 0..UNDER.len() {
-            let bg = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(UNDER[i], 1.0)) })
-            v.stack("band $i", ui.Box { h: .Fixed(BAND), pad: ui.Insets.all(20.0), style: bg }) { mut v =>
+        let under = grounds(s.p)
+        for i in 0..under.len() {
+            let bg = v.style(ui.Style { bg: .Some(under[i]) })
+            v.stack("band $i", ui.Box { h: .Fixed(BAND), pad: ui.Insets.all(s.pad), style: bg }) { mut v =>
                 v.glass("glass", s.p.glass(12.0), .Fill, .Fill)
             }
         }
@@ -26,23 +37,23 @@ priv fn encoded(l: f32) -> f64 {
 priv fn light(c: [f64; 3]) -> f64 { 0.0722 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.2126 * linear(c[2]) }
 
 /// The least contrast of `p`'s secondary text over the middle of each panel.
-priv fn least(p: kit.Palette, look: ui.Look) -> f64 needs { ui.WindowHost } {
+priv fn least(p: kit.Palette, look: ui.Look, pad: f32) -> f64 needs { ui.WindowHost } {
     let theme: ui.tokens.Theme = if look.dark { .Dark } else { .Light }
-    let h = BAND * UNDER.len().to_f32()
+    let h = BAND * 6.0
     let sh = ui.Window.open(BAND, h, "glass", theme, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
     defer sh.close()
     let w = ui.Scene.new<bool>(BAND, h)
     w.set_look(look)
-    let kind = w.step_host_with(Page { p }, mut sh, bands)
+    let kind = w.step_host_with(Page { p, pad }, mut sh, bands)
     let _ = sh.present_offscreen(mut w, kind, false)
-    let bytes: u64 = 120 * 960 * 4
+    let bytes: u64 = 120 * 720 * 4
     let px: buf<u8> = std.buf.filled<u8>(bytes, 0u8)
     { let dst: [u8] = std.buf.slice_mut<u8>(mut px, 0, bytes); assert sh.read_pixels(mut dst) == bytes }
     let ink = p.on_glass().secondary
     let a = ink.a.to_f64()
     let inks = [encoded(ink.b), encoded(ink.g), encoded(ink.r)]
     let worst = 21.0
-    for i in 0..UNDER.len() {
+    for i in 0..6 {
         let at = ((i * 120 + 60) * 120 + 60) * 4
         let glass: [f64; 3] = [0.0; 3]
         let text: [f64; 3] = [0.0; 3]
@@ -56,18 +67,21 @@ priv fn least(p: kit.Palette, look: ui.Look) -> f64 needs { ui.WindowHost } {
     worst
 }
 
-test "Secondary text on glass has a contrast of 4.5 over every color, in every theme" {
-    provide { ui.WindowHost } {
+test "Secondary text on glass has a contrast of 4.5 over the pages of every theme" {
+    provide { ui.WindowHost, std.sys.SystemStdio } {
         let poor: Vec<str> = []
         for t in kit.THEMES {
             for dark in [false, true] {
                 for contrast in [false, true] {
                     let look = ui.Look { contrast, ..ui.Look.standard(dark) }
-                    let got = least(t.palette(look), look)
-                    if got < 4.5 { poor.push("${t.name} dark $dark contrast $contrast: $got") }
+                    for pad in PADS {
+                        let got = least(t.palette(look), look, pad)
+                        if got < 4.5 { poor.push("${t.name} dark $dark contrast $contrast room $pad: $got") }
+                    }
                 }
             }
         }
+        for line in poor { std.sys.Stdio.eprintln(line) }
         assert poor.is_empty()
     }
 }

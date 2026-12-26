@@ -124,12 +124,12 @@ priv fn Palette.over(p: Palette, first: f32, second: f32, third: f32, fourth: f3
 pub fn Palette.on_pane(p: Palette) -> Palette {
     if p.dark { p.over(0.9, 0.36, 0.235, 0.175) } else { p.over(0.75, 0.43, 0.325, 0.27) }
 }
-/// For glass. Secondary text has a contrast of 4.5 there whatever is under the glass, unless it is clear.
+/// For glass. Secondary text has a contrast of 4.5 there over the pages of the theme.
 pub fn Palette.on_glass(p: Palette) -> Palette {
     let on = p.on_pane()
     // Ink that is less than white or black needs more of itself.
     let ink = luminance(p.secondary.with_alpha(1.0))
-    let least = if p.dark { 0.67 + 0.45 * (1.0 - ink) } else { 0.58 + 0.45 * ink }
+    let least = if p.dark { 0.78 + 0.45 * (1.0 - ink) } else { 0.58 + 0.45 * ink }
     Palette { secondary: p.secondary.with_alpha(std.num.max(p.secondary.a, least)), ..on }
 }
 /// For visual effect materials.

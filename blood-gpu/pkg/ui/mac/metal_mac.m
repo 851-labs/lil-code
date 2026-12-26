@@ -297,11 +297,12 @@ static inline uint32_t ui_max32(uint32_t a, uint32_t b) {
 // How often one frame may stop to look at what it has drawn. Glass in a later band shares the last one.
 #define GLASS_CUTS    6u
 #define GLASS_PLACES  8u
-#define GLASS_BLURS   2u
+#define GLASS_LEVELS  6u
 
 // What one stop of the frame blurred last time (glass_mac.inc).
 typedef struct {
-    id<MTLTexture> tex[GLASS_BLURS];
+    id<MTLTexture> tex;
+    id<MTLTexture> level[GLASS_LEVELS];
     uint32_t       places;
     simd_float4    place[GLASS_PLACES];
     uint64_t       key[GLASS_PLACES];
@@ -342,8 +343,8 @@ typedef struct {
 } UiLastFrame;
 
 typedef enum {
-    PIPE_QUAD, PIPE_TRI, PIPE_GLYPH, PIPE_GLYPH_COLOR, PIPE_ICON, PIPE_STROKE, PIPE_IMAGE, PIPE_BLUR, PIPE_GLASS, PIPE_EDGE,
-    PIPE_UPLOAD_MASK, PIPE_UPLOAD, PIPE_COUNT
+    PIPE_QUAD, PIPE_TRI, PIPE_GLYPH, PIPE_GLYPH_COLOR, PIPE_ICON, PIPE_STROKE, PIPE_IMAGE, PIPE_BLUR_FIRST, PIPE_BLUR, PIPE_GLASS,
+    PIPE_EDGE, PIPE_UPLOAD_MASK, PIPE_UPLOAD, PIPE_COUNT
 } UiPipeline;
 
 // One retained snapshot per encode: a frame never mixes a reloaded shader with an old one.
@@ -448,7 +449,6 @@ struct UiMetal {
     UiMetalPipelines           pipelines;
     UiMaterialPipelines        materials;
     GlassCut                   glass[GLASS_CUTS];
-    id<MTLTexture>             glass_work[GLASS_BLURS];
     uint32_t                   glass_idle_frames;
     CAMetalLayer              *layer;
     // What the window shows where nothing is drawn. Glass sees it too.
@@ -4937,6 +4937,7 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, char *diag, siz
         [PIPE_ICON]        = { @"glyph_vs", @"icon_fs" },
         [PIPE_STROKE]      = { @"stroke_vs", @"stroke_fs" },
         [PIPE_IMAGE]       = { @"image_vs", @"image_fs" },
+        [PIPE_BLUR_FIRST]  = { @"vs_fullscreen", @"fs_blur_first" },
         [PIPE_BLUR]        = { @"vs_fullscreen", @"fs_blur" },
         [PIPE_GLASS]       = { @"vs_glass", @"fs_glass" },
         [PIPE_EDGE]        = { @"vs_glass", @"fs_edge" },
@@ -4945,7 +4946,8 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, char *diag, siz
     };
     MTLRenderPipelineDescriptor *pd = [MTLRenderPipelineDescriptor new];
     pd.vertexFunction = [p->library newFunctionWithName:names[pass][0]];
-    pd.fragmentFunction = [p->library newFunctionWithName:names[pass][1]];
+    bool plain = pass == PIPE_GLASS && ![p->library.device supportsFamily:MTLGPUFamilyApple1];
+    pd.fragmentFunction = [p->library newFunctionWithName:plain ? @"fs_glass_plain" : names[pass][1]];
     if (!pd.vertexFunction || !pd.fragmentFunction) {
         copy_shader_diag("missing required Metal shader entrypoint", diag, cap);
         return false;
@@ -4954,7 +4956,9 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, char *diag, siz
     MTLRenderPipelineColorAttachmentDescriptor *color = pd.colorAttachments[0];
     bool upload = pass == PIPE_UPLOAD_MASK || pass == PIPE_UPLOAD;
     color.pixelFormat = pass == PIPE_UPLOAD_MASK ? MTLPixelFormatR8Unorm : upload ? MTLPixelFormatBGRA8Unorm : UI_TARGET_FORMAT;
-    if (pass != PIPE_BLUR && !upload) {
+    bool blur = pass == PIPE_BLUR_FIRST || pass == PIPE_BLUR;
+    if (blur) color.pixelFormat = MTLPixelFormatRGB10A2Unorm;
+    if (!blur && !upload) {
         // Premultiplied source-over with the dual-source mask of QuadFOut: glass keeps a
         // part of what is under it.
         bool dual = pass == PIPE_QUAD || pass == PIPE_GLASS;
@@ -5018,6 +5022,7 @@ static bool frame_pipelines(UiMetal *m, const UiLastFrame *f, UiMetalPipelines *
         [PIPE_ICON] = f->base_ic_count || f->ov_ic_count,
         [PIPE_STROKE] = f->base_s_count || f->ov_s_count,
         [PIPE_IMAGE] = f->base_i_count || f->ov_i_count,
+        [PIPE_BLUR_FIRST] = f->glass_n,
         [PIPE_BLUR] = f->glass_n,
         [PIPE_EDGE] = f->glass_n,
         [PIPE_GLASS] = f->glass_n,
@@ -6583,7 +6588,7 @@ uint64_t ui_metal_render_frame(
             release_idle_buffer(&m->glyph_stage[ri], slot_idle);
         }
         if (glass_n > 0u) m->glass_idle_frames = 0u;
-        else if (m->glass_work[0] && ++m->glass_idle_frames > IDLE_RELEASE_FRAMES) glass_release(m);
+        else if (m->glass[0].tex && ++m->glass_idle_frames > IDLE_RELEASE_FRAMES) glass_release(m);
         uint32_t cb_flags = 0u;
         if (m->icon_atlas_prev) cb_flags |= UI_ASYNC_FAIL_ICON_GROW;
         if (glass_n) cb_flags |= UI_ASYNC_FAIL_GLASS;
