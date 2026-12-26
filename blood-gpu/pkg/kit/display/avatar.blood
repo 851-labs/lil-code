@@ -87,8 +87,9 @@ pub fn stack_words(people: Vec<Person>, most: u64) -> str {
     "${std.text.join(names.slice(0, n - 1), ", ")} and ${names[n - 1]}"
 }
 
-/// The part of an avatar that the next one covers, and the gap around the one on top.
-priv const OVERLAP: f32 = 0.28
+/// The part of an avatar that the next one covers, no more than two letters leave free, and the gap around the one
+/// on top.
+priv const OVERLAP: f32 = 0.15
 priv const STACK_GAP: f32 = 2.0
 
 /// How wide `avatars` comes out.

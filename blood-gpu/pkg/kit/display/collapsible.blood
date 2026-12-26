@@ -12,6 +12,8 @@ pub struct Collapsible {
 
 priv const FOLD_HEAD: f32 = 32.0
 priv const FOLD_CHEVRON: f32 = 16.0
+priv const FOLD_SYMBOL: f32 = 20.0
+priv const FOLD_GAP: f32 = 6.0
 
 /// The title is one button over the whole line. The right arrow key opens and the left one closes, as in a Mac
 /// outline. `body` is drawn only while some of it shows; what is under it moves along as the page opens, and a press
@@ -26,7 +28,7 @@ pub fn collapsible<Msg: std.Clone>(
     // How much of the body shows, from 0 to 1.
     let shown = ui.clamp01(v.spring("shown", flag(c.open), p.motion().token()))
     if shown > 0.0 {
-        let g = open_fold(mut v, shown, c.open, p)
+        let g = open_fold(mut v, shown, c, p)
         body(mut v)
         close_fold(mut v, move g)
     }
@@ -49,12 +51,12 @@ priv fn fold_head<Msg: std.Clone>(mut v: ui.View<Msg>, title: str, c: Collapsibl
         v.describe(state | (if c.use.enabled { 0u8 } else { ui.DISABLED }), c.detail)
         if c.use.enabled { v.on_key(if c.open { .Left } else { .Right }, ui.Mods {}, move other) }
         let pad = ui.Insets.xy(SPACE_S, 0.0)
-        v.row("line", ui.Box { h: .Fill, gap: 6.0, align: .Center, pad }) { mut v =>
+        v.row("line", ui.Box { h: .Fill, gap: FOLD_GAP, align: .Center, pad }) { mut v =>
             v.stack("arrow", ui.Box { w: .Fixed(FOLD_CHEVRON), h: .Fixed(FOLD_CHEVRON) }) { mut v =>
                 chevron(mut v, turn, FOLD_CHEVRON, p.secondary)
             }
             if !c.symbol.is_none() {
-                v.stack("symbol", ui.Box { w: .Fixed(20.0), h: .Fill }) { mut v =>
+                v.stack("symbol", ui.Box { w: .Fixed(FOLD_SYMBOL), h: .Fill }) { mut v =>
                     symbol_at(mut v, "s", c.symbol, 10.0, BODY, ui.SYMBOL_REGULAR, p.secondary)
                 }
             }
@@ -74,7 +76,7 @@ priv struct Fold { hold: ui.Group, body: ui.Group }
 
 /// The body in a window that is as tall as what shows of it. At rest it is as tall as it wants to be, so it can grow
 /// and shrink by itself.
-priv fn open_fold<Msg>(mut v: ui.View<Msg>, shown: f32, open: bool, p: Palette) -> Fold {
+priv fn open_fold<Msg>(mut v: ui.View<Msg>, shown: f32, c: Collapsible, p: Palette) -> Fold {
     let body = v.scope_id().child("fold").child("body")
     let look = ui.Style { clip_children: shown < 1.0, opacity: shown }
     let h: ui.Sizing = if shown >= 1.0 { .Hug } else {
@@ -85,10 +87,11 @@ priv fn open_fold<Msg>(mut v: ui.View<Msg>, shown: f32, open: bool, p: Palette) 
     // A column leaves the body its whole height, where a stack would cut it to what shows and measure that.
     let hold = v.open_col("fold", ui.Box { h, style: v.style(fades) })
     // On its way out it can't be read or reached any more.
-    if !open { v.decorative() }
-    Fold { hold: move hold, body: v.open_col("body", ui.Box { pad: ui.Insets {
-        left: SPACE_S + FOLD_CHEVRON + 6.0, top: SPACE_XXS, right: SPACE_S, bottom: SPACE_M
-    } }) }
+    if !c.open { v.decorative() }
+    // It lines up with the title.
+    let left = SPACE_S + FOLD_CHEVRON + FOLD_GAP + if c.symbol.is_none() { 0.0 } else { FOLD_SYMBOL + FOLD_GAP }
+    let pad = ui.Insets { left, top: SPACE_XXS, right: SPACE_S, bottom: SPACE_M }
+    Fold { hold: move hold, body: v.open_col("body", ui.Box { pad }) }
 }
 
 priv fn close_fold<Msg>(mut v: ui.View<Msg>, move g: Fold) {
