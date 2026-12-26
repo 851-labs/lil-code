@@ -164,12 +164,13 @@ fn field_text_align(st: ui.Style, font: ui.Font) -> ui.TextAlign {
     }
 }
 
-/// Every field with text is declared with its stops, so without them the caret would be anywhere.
+/// Nothing if the field has text that nobody measured. Declaring it measures it, so that is a mistake
+/// in the engine.
 @budget(max_heap_allocs: 0)
-fn field_line_width(f: ui.engine.FieldBinding, stops: [ui.authority.GlyphStop]) -> f32 {
-    if f.value_len == 0u32 { return 0.0 }
-    assert field_stops_valid(stops, f.first_stop, f.stop_count)
-    field_stops_width(stops, f.first_stop, f.stop_count)
+fn field_line_width(f: ui.engine.FieldBinding, stops: [ui.authority.GlyphStop]) -> Option<f32> {
+    if f.value_len == 0u32 { return .Some(0.0) }
+    if !field_stops_valid(stops, f.first_stop, f.stop_count) { return .None }
+    .Some(field_stops_width(stops, f.first_stop, f.stop_count))
 }
 
 /// Marks the letters from byte `from` to `to` for `node`. In text of two directions they can be in
@@ -252,7 +253,8 @@ fn roll_field_drop<Msg>(mut w: ui.Scene<Msg>) {
     let i = f.node.to_u64()
     if i >= w.slab.shown.presented.len() || i >= w.slab.shown.style.len() { return }
     let tr = button_text_rect_in(w.slab.shown.presented[i], w.slab.shown.style[i].pad, w.slab.laid.is_cell_medium())
-    let most = std.num.max<f32>(field_line_width(f, w.slab.v.field_stops.view_of()) - field_room(tr), 0.0)
+    let .Some(line_w) = field_line_width(f, w.slab.v.field_stops.view_of()) else { return }
+    let most = std.num.max<f32>(line_w - field_room(tr), 0.0)
     let edge = std.num.min<f32>(DROP_EDGE, tr.w * 0.2)
     let by: f32 = if d.x < tr.x + edge { 0.0 - DROP_ROLL } else if d.x > tr.x + tr.w - edge { DROP_ROLL } else { 0.0 }
     let slide = field_clamp_f32(d.slide + by, 0.0, most)
@@ -272,6 +274,7 @@ priv fn field_room(tr: ui.Rect) -> f32 { if tr.w > 1.5 { tr.w - 1.5 } else { 0.0
 pub fn refresh_field_chrome(decl: ui.engine.Decl, fields: [ui.engine.FieldBinding], stops: [ui.authority.GlyphStop], laid: Laid, mut shown: ui.engine.Shown, eph: ui.engine.Ephemera) {
     shown.field_slides.clear()
     shown.field_paints.clear()
+    shown.unmeasured = 0u32
     shown.ime_cursor = ui.ImeCursor.inactive()
     shown.spots_from = 0u32
     shown.spots_to = 0u32
@@ -340,7 +343,11 @@ pub fn refresh_field_chrome(decl: ui.engine.Decl, fields: [ui.engine.FieldBindin
             shown.ime_cursor.active = f.active
             continue
         }
-        let line_w = field_line_width(f, stops)
+        let .Some(line_w) = field_line_width(f, stops) else {
+            // The text alone is better than a caret that is anywhere. `Scene.step` fails for it in tests.
+            shown.unmeasured += 1u32
+            continue
+        }
         let caret_x_raw = field_stop_x(stops, f.first_stop, f.stop_count, head, 0.0)
         let dropping: Option<FieldDrop> = if eph.drop is .Some(d) && d.field == f.id { .Some(d) } else { .None }
         let scroll = if dropping is .Some(d) {

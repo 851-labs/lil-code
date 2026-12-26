@@ -192,7 +192,9 @@ pub fn Scene.step_host_with<A, Msg: std.Storable>(
         drawn = true
         step_end_draw(mut w, ctx.kind)
     }
-    ui.engine.step_finish_host(mut w, mut sh, text, ctx)
+    let kind = ui.engine.step_finish_host(mut w, mut sh, text, ctx)
+    assert_measured(w)
+    kind
 }
 
 /// The normal scheduler with the same host-scoped cache as place_host.
@@ -249,7 +251,9 @@ pub fn Scene.step_outline_with<A, Msg: std.Storable, S: ui.engine.Backend>(
         drawn = true
         step_end_draw(mut w, ctx.kind)
     }
-    step_finish(mut w, mut shell, text, ctx)
+    let kind = step_finish(mut w, mut shell, text, ctx)
+    assert_measured(w)
+    kind
 }
 
 /// The normal scheduler for deterministic `OutlineText`, reusing memoized

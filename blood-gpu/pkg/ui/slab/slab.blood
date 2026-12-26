@@ -1396,6 +1396,8 @@ pub struct Shown {
     /// The letters of `field_text`, and what the input method replaces in it.
     field_stops: Vec<ui.authority.GlyphStop> = []
     field_swap: ui.engine.PreeditSwap = ui.engine.PreeditSwap {}
+    /// How many fields are shown without a caret, because nobody measured their text.
+    unmeasured: u32 = 0u32
     field_preedit_node: u32 = ui.NO_NODE
     ime_cursor: ui.ImeCursor = ui.ImeCursor.inactive()
     /// The focused editor's part of `Decl.text_spots`.

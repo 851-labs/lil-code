@@ -1593,6 +1593,25 @@ test "refresh_field_chrome skips fields when shown.style is shorter than decl" {
     assert w.slab.shown.field_paints.len() == 0u64
 }
 
+test "a field that nobody measured keeps its text and shows no caret" {
+    let w = ui.Scene.open<SimpleMsg>(64u64, 360.0, 200.0)
+    let sh = ui.Window.headless(.Dark)
+    let app = SimpleApp { bare: "abc" }
+    let text = ui.OutlineText {}
+    let _ = w.step_with(app, mut sh, text, simple_app_draw)
+    w.input_with(mut app, .Focus { id: ui.key("root").child("bare") }, simple_app_draw, simple_app_on)
+    let _ = w.step_with(app, mut sh, text, simple_app_draw)
+    assert w.slab.shown.unmeasured == 0u32
+
+    let nothing: Vec<ui.authority.GlyphStop> = []
+    ui.engine.refresh_field_chrome(
+        w.slab.v.decl, w.slab.v.fields.view_of(), nothing.view_of(), w.slab.laid, mut w.slab.shown, w.eph
+    )
+    // `Scene.step` fails for this count.
+    assert w.slab.shown.unmeasured == 1u32
+    assert w.slab.shown.field_paints.len() == 0u64
+}
+
 test "field_preedit remaps cursor offsets across CRLF, controls, and Unicode separators" {
     let w = ui.Scene.open<SimpleMsg>(64u64, 360.0, 200.0)
     let sh = ui.Window.headless(.Dark)

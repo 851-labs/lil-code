@@ -1128,6 +1128,10 @@ fn step_abort_draw<Msg>(mut w: ui.Scene<Msg>, kind: ui.engine.FrameKind) {
     w.pending = w.pending.join(kind)
 }
 
+/// Tests and benchmarks step a scene themselves, and a window doesn't. So a field that nobody measured
+/// fails here, and a person only misses its caret.
+fn assert_measured<Msg>(w: ui.Scene<Msg>) { assert w.slab.shown.unmeasured == 0u32 }
+
 /// Runs the frame the inputs asked for using `draw`, its phases in order, and returns it.
 @inline
 pub fn Scene.step_with<A, Msg: std.Storable, S: ui.engine.Backend, T: ui.engine.TextSystem>(
@@ -1148,7 +1152,9 @@ pub fn Scene.step_with<A, Msg: std.Storable, S: ui.engine.Backend, T: ui.engine.
         drawn = true
         step_end_draw(mut w, ctx.kind)
     }
-    step_finish(mut w, mut shell, text, ctx)
+    let kind = step_finish(mut w, mut shell, text, ctx)
+    assert_measured(w)
+    kind
 }
 
 /// Runs the frame the inputs asked for, its phases in order, and returns it.
@@ -1159,7 +1165,9 @@ pub fn Scene.step<A: ui.App<Msg>, Msg, S: ui.engine.Backend, T: ui.engine.TextSy
         ui.App.draw(app, mut w.slab.v)
         step_end_draw(mut w, ctx.kind)
     }
-    step_finish(mut w, mut shell, text, ctx)
+    let kind = step_finish(mut w, mut shell, text, ctx)
+    assert_measured(w)
+    kind
 }
 
 namespace ui.engine
@@ -1204,7 +1212,9 @@ fn Scene.step_host_text_measured_with<A, Msg: std.Storable, S: ui.engine.Backend
         drawn = true
         step_end_draw(mut w, ctx.kind)
     }
-    ui.engine.step_finish_host(mut w, mut shell, text, ctx)
+    let kind = ui.engine.step_finish_host(mut w, mut shell, text, ctx)
+    assert_measured(w)
+    kind
 }
 
 /// Internal to `pkg/ui`: `Scene.step_host_text` parameterized over `MeasureTextHost` for tests.
@@ -1220,7 +1230,9 @@ fn Scene.step_host_text_measured<A: ui.App<Msg>, Msg, S: ui.engine.Backend>(mut 
         }
         step_end_draw(mut w, ctx.kind)
     }
-    ui.engine.step_finish_host(mut w, mut shell, text, ctx)
+    let kind = ui.engine.step_finish_host(mut w, mut shell, text, ctx)
+    assert_measured(w)
+    kind
 }
 
 @inline(always)
