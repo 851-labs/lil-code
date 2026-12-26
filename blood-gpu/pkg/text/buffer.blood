@@ -23,6 +23,8 @@ pub struct Buffer {
     priv breaks: u64 = 0
     priv units: u64 = 0
     pub ending: LineEnding = .Lf
+    /// The file ended its lines in more than one way, so saving changes more than what was edited.
+    pub was_mixed: bool = false
 }
 
 /// What an edit did to the lines: from `line` on, `gone` line breaks went and `came` new ones took their place.
@@ -30,8 +32,13 @@ pub struct Buffer {
 
 pub fn Buffer.of(source: str) -> Buffer {
     let b = Buffer {}
-    if source.contains("\r\n") { b.ending = .Crlf }
-    if source.contains("\r") {
+    let returns = std.bytes.count_byte(source, '\r')
+    if returns > 0 {
+        let pairs = source.split("\r\n").len() - 1
+        let feeds = std.bytes.count_byte(source, '\n')
+        // What most lines end with.
+        if pairs * 2 > feeds { b.ending = .Crlf }
+        b.was_mixed = returns > pairs || feeds > pairs
         let _ = b.edit(0, 0, one_ending(source))
     } else {
         let _ = b.edit(0, 0, source)

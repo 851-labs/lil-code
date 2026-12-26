@@ -28,7 +28,9 @@ pub struct History {
     /// The bytes `past` holds.
     priv weight: u64 = 0
     priv next: u64 = 1
-    /// The step the file on disk has, and 0 for the text as it was opened. `.None` if that can't come back.
+    /// The step that led to the text before the first of `past`: 0 as the file was opened, or the last one dropped.
+    priv base: u64 = 0
+    /// The step the file on disk has. `.None` if that text can't come back.
     priv kept: Option<u64> = .Some(0)
 }
 
@@ -38,7 +40,7 @@ priv const WEIGHT: u64 = 64 * 1024 * 1024
 
 pub fn History.can_undo(h: History) -> bool { !h.past.is_empty() }
 pub fn History.can_redo(h: History) -> bool { !h.ahead.is_empty() }
-priv fn History.top(h: History) -> u64 { if h.past.is_empty() { 0 } else { h.past[h.past.len() - 1].id } }
+priv fn History.top(h: History) -> u64 { if h.past.is_empty() { h.base } else { h.past[h.past.len() - 1].id } }
 /// The file on disk has the text as it is now.
 pub fn History.saved(mut h: History) {
     h.kept = .Some(h.top())
@@ -98,11 +100,10 @@ priv fn History.trim(mut h: History) {
     let drop: u64 = 0
     while h.past.len() - drop > 1 && (h.past.len() - drop > STEPS || h.weight > WEIGHT) {
         h.weight -= weight_of(h.past[drop].changes)
-        // The text before the first step that is left is no longer the one that was opened.
-        let id = if drop == 0 { 0 } else { h.past[drop - 1].id }
-        if h.kept is .Some(kept) && kept <= id { h.kept = .None }
+        h.base = h.past[drop].id
         drop += 1
     }
+    if h.kept is .Some(kept) && kept < h.base { h.kept = .None }
     if drop > 0 { h.past.drop_front(drop) }
 }
 

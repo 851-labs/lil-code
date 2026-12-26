@@ -62,7 +62,9 @@ test "an empty buffer has one empty line" {
 test "a file keeps the ends of its lines" {
     let b = Buffer.of("a\r\nb\r\n")
     assert b.to_str() == "a\nb\n" && b.saved() == "a\r\nb\r\n"
-    assert Buffer.of("a\nb").saved() == "a\nb"
+    assert Buffer.of("a\nb").saved() == "a\nb" && !Buffer.of("a\r\nb").was_mixed
+    let stray = Buffer.of("a\nb\r\nc\n")
+    assert stray.saved() == "a\nb\nc\n" && stray.was_mixed && Buffer.of("a\rb").was_mixed
 }
 test "any edits leave what the same edits leave of a string, and undo takes them back" {
     let source = long_text(900)
@@ -136,9 +138,9 @@ test "typing at several carets undoes as one step until the caret moves or a lin
     assert b.to_str() == "oneabé\ntwoabé\n"
     carets = type_at(mut h, mut b, carets, "\n")
     assert h.undo(mut b) is .Some(_) && b.to_str() == "oneabé\ntwoabé\n"
-    let .Some(back) = h.undo(mut b) else { return }
+    let .Some(back) = h.undo(mut b) else { assert false }
     assert b.to_str() == "one\ntwo\n" && back.carets == [Caret.at(3), Caret.at(7)]
-    let .Some(again) = h.redo(mut b) else { return }
+    let .Some(again) = h.redo(mut b) else { assert false }
     assert b.to_str() == "oneabé\ntwoabé\n" && again.carets.len() == 2
     h.part()
     let _ = type_at(mut h, mut b, again.carets, "x")
@@ -177,4 +179,14 @@ test "a file is unchanged again once its edits are undone" {
     let _ = h.undo(mut b)
     // What was saved can't come back.
     assert h.is_changed()
+}
+test "a saved text stays known when the steps before it are forgotten" {
+    let b = Buffer.of("")
+    let h = History {}
+    for i in 0..STEPS + 5 {
+        let _ = h.apply(mut b, Step { edits: [Edit { lo: i, hi: i, with: "x" }], before: [], after: [] })
+        if i == 4 { h.saved() }
+    }
+    while h.undo(mut b) is .Some(_) { }
+    assert b.len() == 5 && !h.is_changed()
 }
