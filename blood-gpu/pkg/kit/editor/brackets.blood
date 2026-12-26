@@ -10,16 +10,8 @@ priv fn State.brackets(s: State, from: u64, to: u64) -> Vec<(u64, u8)> {
     let out: Vec<(u64, u8)> = []
     let start = s.buffer.line_start(from)
     s.colors.each(s.buffer, from) { line, words, spans =>
-        let bytes: [u8] = words
-        let k: u64 = 0
-        for i in 0..bytes.len() {
-            let b = bytes[i]
-            if !(b == '(' || b == ')' || b == '[' || b == ']' || b == '{' || b == '}') { continue }
-            while k < spans.len() && spans[k].end <= i { k += 1 }
-            let quoted = k < spans.len() && spans[k].start <= i && spans[k].role is .String | .Escape | .Comment
-            if !quoted { out.push((start + i, b)) }
-        }
-        start += bytes.len() + 1
+        for b in text.brackets_of(words, spans) { out.push((start + b.at, b.mark)) }
+        start += words.len() + 1
         line + 1 < to
     }
     move out
@@ -79,4 +71,9 @@ fn State.pair_at(s: State, at: u64) -> Option<(u64, u64)> {
         if other is .Some(o) { return .Some((b.0, o)) }
     }
     .None
+}
+/// Looks for the pair again, after the caret or the text has changed.
+fn State.find_pair(mut s: State) {
+    let c = s.points[s.main].caret
+    s.pair = if s.points.len() == 1 && c.is_empty() { s.pair_at(c.head) } else { .None }
 }

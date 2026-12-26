@@ -1,0 +1,48 @@
+/// Putting lines in comments, and taking them out.
+namespace kit.editor
+
+/// What a comment starts with, and what ends it unless the line does. Nothing for a language without comments.
+priv fn marks_of(language: text.Language) -> Option<(str, str)> {
+    let marks = language.comment_marks()
+    if marks.line is .Some(line) { return .Some((line, "")) }
+    marks.block
+}
+
+/// Puts the lines of the selections in comments, or takes them out if all of them are.
+fn State.toggle_comment(mut s: State) {
+    let .Some((open, close)) = marks_of(s.language) else { return }
+    let lines: Vec<u64> = []
+    for span in s.spans() {
+        for line in span.0..span.1 + 1 { if !s.buffer.line(line).trim().is_empty() { lines.push(line) } }
+    }
+    let least = std.u64.MAX
+    let commented = true
+    for line in lines {
+        let words = s.buffer.line(line)
+        least = std.num.min(least, indent_bytes(words))
+        let code = words.trim()
+        if !(code.starts_with(open) && code.ends_with(close)) { commented = false }
+    }
+    let edits: Vec<text.Edit> = []
+    for line in lines {
+        let start = s.buffer.line_start(line)
+        let words = s.buffer.line(line)
+        let end = start + words.len()
+        if !commented {
+            // All at one column, so the code keeps its shape.
+            edits.push(text.Edit { lo: start + least, hi: start + least, with: "$open " })
+            if !close.is_empty() { edits.push(text.Edit { lo: end, hi: end, with: " $close" }) }
+            continue
+        }
+        let at = indent_bytes(words)
+        let after = at + open.len()
+        if after < words.len() && words[after..words.len()].starts_with(" ") { after += 1 }
+        edits.push(text.Edit { lo: start + at, hi: start + after, with: "" })
+        if !close.is_empty() {
+            let tail = words.find(close) ?? words.len()
+            let from = if tail > after && words[0..tail].ends_with(" ") { tail - 1 } else { tail }
+            edits.push(text.Edit { lo: start + from, hi: start + tail + close.len(), with: "" })
+        }
+    }
+    s.amend(move edits)
+}

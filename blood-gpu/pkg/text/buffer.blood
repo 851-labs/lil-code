@@ -62,7 +62,7 @@ pub fn Buffer.saved(b: Buffer) -> str {
 }
 
 /// The piece that `at` is in and where that piece starts. Between two pieces it's the first.
-priv fn Buffer.place(b: Buffer, at: u64) -> (u64, u64) {
+fn Buffer.place(b: Buffer, at: u64) -> (u64, u64) {
     let base: u64 = 0
     for i in 0..b.pieces.len() {
         let end = base + b.pieces[i].text.len()

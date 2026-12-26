@@ -1,0 +1,28 @@
+/// Finding words, also across the pieces of a buffer.
+namespace text
+
+priv fn places(b: Buffer, q: Query) -> Vec<u64> { [m.lo for m in b.find(q, 0, 1000)] }
+
+test "words are found in either case, whole or not" {
+    let b = Buffer.of("Row row rows ÉCOLE école _row")
+    assert places(b, Query { words: "row" }) == [0u64, 4, 8, 28]
+    assert places(b, Query { words: "row", cased: true }) == [4u64, 8, 28]
+    assert places(b, Query { words: "ROW", whole: true }) == [0u64, 4]
+    assert places(b, Query { words: "école" }).len() == 2 && places(b, Query { words: "École", cased: true }).is_empty()
+    assert places(b, Query { words: "" }).is_empty()
+    assert Buffer.of("aaaa").find(Query { words: "aa" }, 1, 9) == [Match { lo: 1, hi: 3 }]
+}
+test "a match can lie across pieces and lines" {
+    let source = std.text.repeat("x", 9000)
+    source.push("needle\nneedle")
+    source.push(std.text.repeat("y", 9000))
+    for shift in 0..12u64 {
+        let b = Buffer.of(source)
+        let _ = b.edit(0, 0, std.text.repeat("é", shift * 400))
+        let q = Query { words: "Needle\nneedle" }
+        assert b.pieces.len() > 3
+        assert places(b, q) == [9000 + shift * 800]
+        assert b.find(q, 9001 + shift * 800, 9).is_empty()
+        assert places(b, Query { words: "needle" }).len() == 2
+    }
+}

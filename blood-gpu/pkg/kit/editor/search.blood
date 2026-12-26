@@ -1,0 +1,120 @@
+/// Finding words in the file, and selecting the same words in several places.
+namespace kit.editor
+
+/// More matches than this aren't shown or counted.
+pub const MATCHES: u64 = 20_000
+
+struct Search { query: text.Query, hits: Vec<text.Match> }
+
+/// Highlights what `query` finds, until it's `.None`. The matches follow every edit.
+pub fn State.find(mut s: State, move query: Option<text.Query>) {
+    match move query {
+        .None => s.search = .None
+        .Some(query) => {
+            if s.search is .Some(old) && old.query == query { return }
+            let hits = s.buffer.find(query, 0, MATCHES)
+            s.search = .Some(Search { query: move query, hits: move hits })
+        }
+    }
+}
+fn State.find_again(mut s: State) {
+    let .Some(old) = move std.mem.replace(mut s.search, .None) else { return }
+    s.find(.Some(old.query.clone()))
+}
+/// Which match is selected, counted from 0, and how many there are.
+pub fn State.matches(s: State) -> (Option<u64>, u64) {
+    let .Some(found) = s.search else { return (Option.None, 0) }
+    let c = s.points[s.main].caret
+    let at = first_from(found.hits, c.lo())
+    let chosen = at < found.hits.len() && found.hits[at].lo == c.lo() && found.hits[at].hi == c.hi()
+    (if chosen { Option.Some(at) } else { Option.None }, found.hits.len())
+}
+/// The first match that starts at `at` or later.
+fn first_from(hits: Vec<text.Match>, at: u64) -> u64 {
+    let lo: u64 = 0
+    let hi = hits.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if hits[mid].lo < at { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+/// Selects the next match after the caret, or the one before it, and goes around at the ends.
+fn State.find_next(mut s: State, back: bool) {
+    let .Some(found) = s.search else { return }
+    let n = found.hits.len()
+    if n == 0 { return }
+    let c = s.points[s.main].caret
+    let i = if back { (first_from(found.hits, c.lo()) + n - 1) % n } else { first_from(found.hits, c.hi()) % n }
+    let m = found.hits[i]
+    // An empty selection at the start of a match hasn't chosen it yet.
+    s.set_points([Point { caret: text.Caret { anchor: m.lo, head: m.hi } }], 0)
+}
+/// Puts `words` in place of the selected match and goes to the next. Without one selected it only goes there.
+pub fn State.replace(mut s: State, words: str, mut cmds: ui.Cmds<Msg>) -> Out {
+    if s.options.read_only { return .Nothing }
+    s.keep_marked()
+    let out: Out = .Nothing
+    if s.matches().0 is .Some(_) {
+        let c = s.points[s.main].caret
+        s.put([Put.of(c.lo(), c.hi(), words.clone())], .Alone)
+        out = .Edited
+    }
+    let _ = s.run(.FindNext, mut cmds)
+    out
+}
+/// Puts `words` in place of every match, as one step, and says how many there were.
+pub fn State.replace_all(mut s: State, words: str) -> u64 {
+    if s.options.read_only { return 0 }
+    s.keep_marked()
+    let .Some(found) = s.search else { return 0 }
+    // Also those past the ones that are shown.
+    let hits = s.buffer.find(found.query, 0, std.u64.MAX)
+    s.amend([text.Edit { lo: m.lo, hi: m.hi, with: words.clone() } for m in hits])
+    hits.len()
+}
+
+/// Selects the word at each caret, and then with every call the next place that has the same words.
+fn State.add_next(mut s: State) {
+    if s.points.any({ p => p.caret.is_empty() }) {
+        s.select_words()
+        return
+    }
+    let c = s.points[s.main].caret
+    let q = text.Query { words: s.buffer.slice(c.lo(), c.hi()), cased: true }
+    let from = c.hi()
+    for _ in 0..s.points.len() + 1 {
+        let next = s.buffer.find(q, from, 1)
+        if next.is_empty() { next = s.buffer.find(q, 0, 1) }
+        if next.is_empty() { return }
+        let m = next[0]
+        if !s.points.any({ p => m.lo < p.caret.hi() && m.hi > p.caret.lo() }) {
+            let points = s.points.clone()
+            points.push(Point { caret: text.Caret { anchor: m.lo, head: m.hi } })
+            let main = points.len() - 1
+            s.set_points(move points, main)
+            return
+        }
+        from = m.hi
+    }
+}
+/// Selects every place that has the selected words, or the word at the caret.
+fn State.select_same(mut s: State) {
+    if s.points[s.main].caret.is_empty() { s.select_words() }
+    let c = s.points[s.main].caret
+    if c.is_empty() { return }
+    let hits = s.buffer.find(text.Query { words: s.buffer.slice(c.lo(), c.hi()), cased: true }, 0, MATCHES)
+    let points = [Point { caret: text.Caret { anchor: m.lo, head: m.hi } } for m in hits]
+    let main = first_from(hits, c.lo())
+    if !points.is_empty() { s.set_points(move points, main) }
+}
+/// Selects the word at each caret that selects nothing yet.
+fn State.select_words(mut s: State) {
+    let next: Vec<Point> = []
+    for p in s.points {
+        let (lo, hi) = if p.caret.is_empty() { s.word_at(p.caret.head) } else { (p.caret.anchor, p.caret.head) }
+        next.push(Point { caret: text.Caret { anchor: lo, head: hi } })
+    }
+    let main = s.main
+    s.set_points(move next, main)
+}

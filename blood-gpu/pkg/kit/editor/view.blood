@@ -115,6 +115,7 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
     let font = font()
     let frame = Frame { w, h, letter: v.measure_text("0000000000", font) / 10.0 }
     if frame != s.frame { v.tell(.Shaped(frame)) }
+    if s.reading { v.tell(.Read) }
     if s.held.busy(now) || s.slide.busy(now) { v.keep_moving() }
     let down = ui.engine.on_pixels(s.held.at(now))
     let across = ui.engine.on_pixels(s.slide.at(now))
@@ -163,6 +164,20 @@ priv fn State.paint_gutter(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: 
 }
 
 priv fn State.paint_text(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Vec<Seen>, across: f32) {
+    if s.search is .Some(found) {
+        for r in rows {
+            let i = first_from(found.hits, r.start + r.lo)
+            // One that started on the row before can reach into this one.
+            if i > 0 && found.hits[i - 1].hi > r.start + r.lo { i -= 1 }
+            while i < found.hits.len() && found.hits[i].lo < r.start + r.hi {
+                if band(r, found.hits[i].lo, found.hits[i].hi, 0.0) is .Some(at) {
+                    let at = ui.Rect { x: at.x - across, ..at }
+                    let _ = v.paint_rect(ui.PaintRect { at, fill: p.find.scale_alpha(0.35), radius: 3.0 })
+                }
+                i += 1
+            }
+        }
+    }
     let ink = if p.key { p.text_selection } else { p.text_selection_quiet }
     for r in rows {
         for q in s.points {
@@ -193,7 +208,9 @@ priv fn State.paint_text(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Ve
     for q in s.points {
         if !q.caret.is_empty() { continue }
         if caret_at(rows, q) is .Some((x, y)) {
-            let at = ui.Rect.new(std.num.max(x - across - 0.5, 0.0), y, 1.5, LINE)
+            // At the start of a line it would lose its left half.
+            let left = x - across
+            let at = ui.Rect.new(if left > -1.0 { std.num.max(left - 0.5, 0.0) } else { left }, y, 1.5, LINE)
             let _ = v.paint_rect(ui.PaintRect { at, fill: p.label, radius: 0.5, beat: s.beat })
         }
     }
@@ -234,8 +251,8 @@ priv fn caret_at(rows: Vec<Seen>, q: Point) -> Option<(f32, f32)> {
 }
 /// A frame around the bracket at the caret and the one that belongs to it.
 priv fn State.paint_pair(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Vec<Seen>, across: f32) {
-    if s.points.len() > 1 || !s.points[0].caret.is_empty() || !s.focused { return }
-    let .Some((a, b)) = s.pair_at(s.points[0].caret.head) else { return }
+    if !s.focused { return }
+    let .Some((a, b)) = s.pair else { return }
     for at in [a, b] {
         for r in rows {
             if at < r.start + r.lo || at >= r.start + r.hi { continue }
@@ -326,7 +343,7 @@ priv fn State.describe(s: State, mut v: ui.View<Msg>, rows: Vec<Seen>, across: f
     let spot = match s.marked { .Some(m) => Point.at(m.lo + std.num.min(m.from, m.to)), .None => s.points[s.main] }
     let gutter = s.gutter()
     let (x, y) = caret_at(rows, spot) ?? (0.0, 0.0 - LINE)
-    let chosen = if s.marked is .Some(_) { "" } else { s.selected() }
+    let chosen = if s.marked is .Some(_) { "" } else { s.chosen.clone() }
     let at = ui.Rect.new(gutter + x - across, y, 1.0, LINE)
     v.text_input(at, s.unit_in(told, start), s.unit_in(told, end), chosen, s.epoch)
     if s.options.read_only { v.text_read_only() } else { v.text_history(s.history.can_undo(), s.history.can_redo()) }

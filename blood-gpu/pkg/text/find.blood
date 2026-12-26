@@ -1,0 +1,93 @@
+/// Finding words in a buffer.
+namespace text
+
+/// What to look for. Without `cased`, "A" finds "a". `whole` leaves out what is a part of a longer word.
+@derive(Eq) pub struct Query { pub words: str, pub cased: bool = false, pub whole: bool = false }
+@derive(Copy, Eq, Show) pub struct Match { pub lo: u64, pub hi: u64 }
+
+/// The first `limit` matches from byte `from` on. They don't overlap.
+pub fn Buffer.find(b: Buffer, q: Query, from: u64, limit: u64) -> Vec<Match> {
+    let out: Vec<Match> = []
+    let needle: Vec<std.text.Char> = [c for c in folded(q.words, q.cased).chars()]
+    if needle.is_empty() || limit == 0 { return move out }
+    // A match can go on in the next pieces. A letter in the other case can have more bytes than this one.
+    let reach = needle.len() * 4 + 4
+    let next = from
+    let (i, base) = b.place(from)
+    let before: std.text.Char = if from > 0 { b.scalar_before(from) } else { 0 }
+    while i < b.pieces.len() {
+        let size = b.pieces[i].text.len()
+        let window = b.pieces[i].text.clone()
+        let k = i + 1
+        while window.len() < size + reach && k < b.pieces.len() {
+            let more = b.pieces[k].text
+            window.push(more[0..more.floor_char_boundary(std.num.min(reach, more.len()))])
+            k += 1
+        }
+        let bytes: [u8] = window
+        let at = if next > base { next - base } else { 0 }
+        while at < size {
+            let start = candidate(bytes, at, size, needle[0], q.cased)
+            if start > at { before = last_scalar(window, start) }
+            at = start
+            if at >= size { break }
+            let end = match_at(window, at, needle, q.cased)
+            if end is .Some(end) {
+                if !q.whole || !(joins(before) && joins(needle[0])) && ends_word(window, end) {
+                    out.push(Match { lo: base + at, hi: base + end })
+                    if out.len() == limit { return move out }
+                    before = last_scalar(window, end)
+                    at = end
+                    continue
+                }
+            }
+            let d = std.text.decode_char(window, at)
+            before = d.c
+            at += d.len
+        }
+        next = std.num.max(next, base + at)
+        base += size
+        i += 1
+    }
+    move out
+}
+
+priv fn folded(value: str, cased: bool) -> str { if cased { value.clone() } else { std.text.lower(value) } }
+/// The next place in `at..end` where a match could start.
+priv fn candidate(bytes: [u8], at: u64, end: u64, first: u32, cased: bool) -> u64 {
+    if first >= 0x80 {
+        let i = at
+        // An ASCII letter is never the other case of one that isn't, but for two signs nobody types.
+        while i < end && bytes[i] < 0xc0 { i += 1 }
+        return i
+    }
+    let small = first.to_u8()
+    if cased || !(small >= 'a' && small <= 'z') { return std.num.min(std.bytes.find_byte(bytes, at, end, small), end) }
+    let i = at
+    while i < end && bytes[i] | 0x20 != small { i += 1 }
+    i
+}
+/// Where a match that starts at `at` ends.
+priv fn match_at(value: str, at: u64, needle: Vec<std.text.Char>, cased: bool) -> Option<u64> {
+    let to = at
+    for c in needle {
+        if to >= value.len() { return .None }
+        let d = std.text.decode_char(value, to)
+        if d.c != c && (cased || std.text.lower_char(d.c) != c) { return .None }
+        to += d.len
+    }
+    .Some(to)
+}
+/// Whether a letter belongs to the word beside it.
+priv fn joins(c: std.text.Char) -> bool { c == '_' || std.text.is_alphanumeric(c) }
+priv fn ends_word(value: str, end: u64) -> bool {
+    end >= value.len() || !joins(std.text.decode_char(value, end).c) || !joins(last_scalar(value, end))
+}
+priv fn last_scalar(value: str, end: u64) -> std.text.Char {
+    if end == 0 { return 0 }
+    std.text.decode_char(value, value.floor_char_boundary(end - 1)).c
+}
+priv fn Buffer.scalar_before(b: Buffer, at: u64) -> std.text.Char {
+    let (i, base) = b.place(at)
+    if i < b.pieces.len() { last_scalar(b.pieces[i].text, at - base) } else { 0 }
+}

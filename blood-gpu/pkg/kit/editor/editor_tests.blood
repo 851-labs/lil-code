@@ -252,3 +252,135 @@ test "the caret on a bracket finds the other one past strings and comments" {
     d.key(.Char { ch: '\\' }, ui.Mods { cmd: true, shift: true })
     assert carets(d) == "0:${end - 1}"
 }
+
+/// Carets and selections from lines and bytes, as if they were made by Option-clicks.
+fn select(mut d: kit.testing.Desk<Page, Msg>, carets: Vec<(u64, u64)>) {
+    d.page.s.set_points([Point { caret: text.Caret { anchor: a, head: b } } for (a, b) in carets], 0)
+}
+test "words that end a block go a step back, once they are whole" {
+    let d = desk("def a():\n    if b:\n        c", Options { language: "py" })
+    d.key(.Down, CMD)
+    d.key(.Enter)
+    for c in ["e", "l", "s", "e"] { d.kind(c) }
+    assert all(d).ends_with("c\n        else")
+    d.kind(":")
+    assert all(d).ends_with("c\n    else:")
+    d.key(.Enter)
+    d.kind("d")
+    assert all(d).ends_with("    else:\n        d")
+    let e = desk("if a\n  b", Options { language: "rb", indent: .Some(.Spaces(2)) })
+    e.key(.Down, CMD)
+    e.key(.Enter)
+    for c in ["e", "n", "d"] { e.kind(c) }
+    e.key(.Enter)
+    e.kind("x")
+    assert all(e) == "if a\n  b\nend\nx"
+}
+test "lines go in comments and out again" {
+    let d = swift("if a {\n    b\n\n        c\n}")
+    select(mut d, [(8, 22)])
+    d.key(.Char { ch: '/' }, CMD)
+    assert all(d) == "if a {\n    // b\n\n    //     c\n}"
+    d.key(.Char { ch: '/' }, CMD)
+    assert all(d) == "if a {\n    b\n\n        c\n}" && carets(d) == "1:1-3:8"
+    let css = desk("a { }", Options { language: "css" })
+    css.key(.Char { ch: '/' }, CMD)
+    assert all(css) == "/* a { } */"
+    css.key(.Char { ch: '/' }, CMD)
+    assert all(css) == "a { }"
+    let plain = desk("a", Options {})
+    plain.key(.Char { ch: '/' }, CMD)
+    assert all(plain) == "a"
+}
+test "lines move and are copied with their carets" {
+    let d = swift("aa\nbb\ncc\ndd")
+    select(mut d, [(1, 1), (4, 4)])
+    d.key(.Down, OPT)
+    assert all(d) == "cc\naa\nbb\ndd" && carets(d) == "1:1 2:1"
+    d.key(.Down, OPT)
+    d.key(.Down, OPT)
+    assert all(d) == "cc\ndd\naa\nbb" && carets(d) == "2:1 3:1"
+    d.key(.Up, OPT)
+    assert all(d) == "cc\naa\nbb\ndd"
+    select(mut d, [(1, 1)])
+    d.key(.Down, ui.Mods { opt: true, shift: true })
+    assert all(d) == "cc\ncc\naa\nbb\ndd" && carets(d) == "1:1"
+    d.key(.Up, ui.Mods { opt: true, shift: true })
+    assert all(d) == "cc\ncc\ncc\naa\nbb\ndd" && carets(d) == "1:1"
+    d.key(.Enter, CMD)
+    d.kind("x")
+    assert all(d).starts_with("cc\ncc\nx\ncc\n")
+    d.key(.Enter, ui.Mods { cmd: true, shift: true })
+    d.kind("y")
+    assert all(d).starts_with("cc\ncc\ny\nx\ncc\n")
+    select(mut d, [(0, 0)])
+    d.key(.Enter, ui.Mods { cmd: true, shift: true })
+    assert all(d).starts_with("\ncc") && carets(d) == "0:0"
+}
+test "lines that touch are deleted and cut together" {
+    let d = swift("aa\nbb")
+    select(mut d, [(1, 1), (4, 4)])
+    d.key(.Char { ch: 'x' }, CMD)
+    assert all(d) == "" && d.page.s.copied == "aa\nbb\n"
+    let e = swift("aa\nbb")
+    select(mut e, [(0, 1), (4, 4)])
+    e.key(.Char { ch: 'x' }, CMD)
+    assert all(e) == "a\nbb"
+    let f = swift("a\nb\nc\nd")
+    select(mut f, [(0, 0), (6, 6)])
+    f.key(.Char { ch: 'K' }, ui.Mods { cmd: true, shift: true })
+    assert all(f) == "b\nc"
+}
+test "a drag goes no further once the text has changed" {
+    let d = swift("aa bbbb")
+    let (x, y) = place(d.page.s, 0, 5)
+    d.click_at(x, y)
+    d.send(.Down { x, y })
+    assert carets(d) == "0:3-0:7"
+    d.key(.Backspace)
+    d.send(.Move { x: x + 20.0, y })
+    d.kind("c")
+    assert all(d) == "aa c"
+}
+test "Command-D takes the word and then the next ones, around the end" {
+    let d = swift("row rows\nRow row")
+    select(mut d, [(14, 14)])
+    let next: ui.KeyIn = .Char { ch: 'd' }
+    d.key(next, CMD)
+    assert carets(d) == "1:4-1:7"
+    d.key(next, CMD)
+    d.key(next, CMD)
+    d.key(next, CMD)
+    assert carets(d) == "0:0-0:3 0:4-0:7 1:4-1:7"
+    d.kind("a")
+    assert all(d) == "a as\nRow a"
+    d.key(.Char { ch: 'z' }, CMD)
+    d.key(.Escape)
+    d.key(.Char { ch: 'L' }, ui.Mods { cmd: true, shift: true })
+    assert d.page.s.carets().len() == 3
+}
+test "carets above and below keep the column" {
+    let d = swift("abcd\nab\nabcd")
+    select(mut d, [(3, 3)])
+    d.key(.Down, ui.Mods { cmd: true, opt: true })
+    d.key(.Down, ui.Mods { cmd: true, opt: true })
+    assert carets(d) == "0:3 1:2 2:3"
+}
+test "matches are counted, walked through and replaced" {
+    let d = swift("a b a\nA c")
+    d.page.s.find(.Some(text.Query { words: "a" }))
+    assert d.page.s.matches() == (.None, 3)
+    d.key(.Char { ch: 'g' }, CMD)
+    assert d.page.s.matches() == (.Some(0), 3) && carets(d) == "0:0-0:1"
+    d.key(.Char { ch: 'g' }, CMD)
+    d.key(.Char { ch: 'G' }, ui.Mods { cmd: true, shift: true })
+    d.key(.Char { ch: 'G' }, ui.Mods { cmd: true, shift: true })
+    assert d.page.s.matches() == (.Some(2), 3)
+    d.kind("x")
+    assert d.page.s.matches() == (.None, 2)
+    assert d.page.s.replace_all("aa") == 2 && all(d) == "aa b aa\nx c" && d.page.s.matches().1 == 4
+    d.key(.Char { ch: 'z' }, CMD)
+    assert all(d) == "a b a\nx c"
+    d.page.s.find(.None)
+    assert d.page.s.matches() == (.None, 0)
+}

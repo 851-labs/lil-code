@@ -80,6 +80,11 @@ fn State.type_text(mut s: State, words: str) {
             }
         }
         let closes = c.is_empty() && (words == "}" || words == "]" || words == ")")
+        let ends = !closes && c.is_empty() && !is_word(words)
+        if ends && s.block_end(c.head) is .Some(end) {
+            puts.push(Put.of(end.start, c.head, "${end.blanks}${end.word}$words"))
+            continue
+        }
         let lo: Option<(u64, str)> = if closes { s.outdented(c.head) } else { .None }
         if lo is .Some(lo) {
             puts.push(Put.of(lo.0, c.hi(), "${lo.1}$words"))
@@ -96,7 +101,8 @@ priv fn State.after(s: State, at: u64) -> u64 { if at < s.buffer.len() { s.step(
 priv fn State.closes_at(s: State, at: u64, open: str, next: str) -> bool {
     let free = next == "" || next == "\n" || next == " " || next == "\t" || next == ")" || next == "]" || next == "}"
         || next == "," || next == ";"
-    if !free { return false }
+    let bytes: [u8] = open
+    if !free || !s.language.pairs().any({ p => p.0 == bytes[0] }) { return false }
     if !is_quote(open) { return true }
     let before = if at > 0 { s.buffer.slice(s.step(at, false, .Grapheme), at) } else { "" }
     if before == open { return false }
@@ -113,6 +119,50 @@ priv fn State.outdented(s: State, at: u64) -> Option<(u64, str)> {
     if before.is_empty() || indent_bytes(before) < before.len() { return .None }
     let .Some(open) = s.open_before(at) else { return .None }
     .Some((start, s.blanks_of(s.buffer.line_of(open))))
+}
+/// Whether the language goes a step deeper after `before`, the first part of a line, as Python does after a colon.
+priv fn State.opens_block(s: State, line: u64, before: str) -> bool {
+    let out = false
+    s.colors.each(s.buffer, line) { _, _, spans =>
+        let near: Vec<text.LineSpan> = []
+        for t in spans {
+            if t.start < before.len() { near.push(text.LineSpan { end: std.num.min(t.end, before.len()), ..t }) }
+        }
+        out = s.language.opens_block(before, near)
+        false
+    }
+    move out
+}
+/// A word that ends a block, such as `else` in Python: where its line starts, and the blanks it should have.
+struct BlockEnd { start: u64, blanks: str, word: str }
+/// Only if the word is all there is before `at`, and still as deep as the lines of the block.
+priv fn State.block_end(s: State, at: u64) -> Option<BlockEnd> {
+    let line = s.buffer.line_of(at)
+    let start = s.buffer.line_start(line)
+    let before = s.buffer.slice(start, at)
+    let blanks = indent_bytes(before)
+    let word = before[blanks..before.len()].clone()
+    if blanks == 0 || !is_word(word) || !s.language.closes_block(word) { return .None }
+    let k = line
+    let near = true
+    while k > 0 && line - k < 2000 {
+        k -= 1
+        let words = s.buffer.line(k)
+        if words.trim().is_empty() { continue }
+        let less = indent_bytes(words)
+        if less < blanks {
+            // Someone has put the word in its place already.
+            if near && !s.opens_block(k, words) { return .None }
+            return .Some(BlockEnd { start, blanks: words[0..less].clone(), word: move word })
+        }
+        if near && less > blanks { return .None }
+        near = false
+    }
+    .None
+}
+priv fn is_word(words: str) -> bool {
+    let bytes: [u8] = words
+    !bytes.is_empty() && !bytes.any({ b => !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b == '_' || b >= 0x80) })
 }
 /// The blanks a line starts with.
 priv fn State.blanks_of(s: State, line: u64) -> str {
@@ -131,18 +181,26 @@ fn State.new_line(mut s: State) {
         let start = s.buffer.line_start(line)
         let before = s.buffer.slice(start, c.lo())
         let blanks = before[0..indent_bytes(before)].clone()
+        let lo = c.lo()
+        let kept = ""
+        if s.block_end(lo) is .Some(end) {
+            // `else` or `end`, which belongs a step to the left.
+            blanks = end.blanks.clone()
+            kept = "${end.blanks}${end.word}"
+            lo = end.start
+        }
         let code = before.trim()
         let opens = code.ends_with("{") || code.ends_with("(") || code.ends_with("[")
-        let deeper = opens || code.ends_with(":") && s.options.language is "py" | "python" | "yaml" | "yml"
+        let deeper = opens || s.opens_block(line, before)
         if !deeper {
-            puts.push(Put.of(c.lo(), c.hi(), "\n$blanks"))
+            puts.push(Put.of(lo, c.hi(), "$kept\n$blanks"))
             continue
         }
-        let with = "\n$blanks${s.unit()}"
+        let with = "$kept\n$blanks${s.unit()}"
         let caret = with.len()
         let next = s.buffer.slice(c.hi(), s.after(c.hi()))
         if opens && closer_of(code[code.len() - 1..code.len()]) is .Some(close) && next == close { with.push("\n$blanks") }
-        puts.push(Put { lo: c.lo(), hi: c.hi(), with: move with, anchor: caret, head: caret })
+        puts.push(Put { lo, hi: c.hi(), with: move with, anchor: caret, head: caret })
     }
     s.put(move puts, .Alone)
 }
@@ -244,6 +302,14 @@ fn State.paste(mut s: State, words: str) {
 pub fn State.selected(s: State) -> str {
     let parts = [s.buffer.slice(p.caret.lo(), p.caret.hi()) for p in s.points if !p.caret.is_empty()]
     std.text.join(parts, "\n")
+}
+
+/// What Copy and Cut take: what is selected, or else the line of each caret.
+fn State.to_copy(s: State) -> str {
+    if s.points.any({ p => !p.caret.is_empty() }) { return s.selected() }
+    let out = ""
+    for x in s.spans() { out.push("${s.buffer.slice(s.buffer.line_start(x.0), s.buffer.line_end(x.1))}\n") }
+    move out
 }
 
 fn State.travel(mut s: State, move went: Option<text.Travel>) {

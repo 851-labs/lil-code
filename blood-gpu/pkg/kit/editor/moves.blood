@@ -32,15 +32,9 @@ fn State.set_points(mut s: State, move points: Vec<Point>, main: u64) {
     s.main = i
     s.points = move out
     s.beat += 1
+    s.chosen = s.to_copy()
+    s.find_pair()
 }
-/// Moves every caret with `to`, which answers where one goes.
-priv fn State.each_point(mut s: State, to: |Point| -> Point) {
-    let next = [to(p) for p in s.points]
-    s.history.part()
-    let main = s.main
-    s.set_points(move next, main)
-}
-
 fn State.go(mut s: State, go: Go, extends: bool) {
     let next: Vec<Point> = []
     for p in s.points {
@@ -148,9 +142,10 @@ fn State.pressed(mut s: State, h: Hit) {
         // On a caret that is there already it takes that one away.
         let i = s.points.find_index({ p => p.caret.is_empty() && p.caret.head == h.at })
         if i is .Some(i) && s.points.len() > 1 {
-            let _ = s.points.try_remove(i)
-            s.main = std.num.min(s.main, s.points.len() - 1)
-            s.beat += 1
+            let next = s.points.clone()
+            let _ = next.try_remove(i)
+            let main = std.num.min(s.main, next.len() - 1)
+            s.set_points(move next, main)
             return
         }
     }

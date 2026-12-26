@@ -47,6 +47,7 @@ pub struct State {
     pub options: Options
     priv history: text.History = text.History.new()
     priv colors: text.LineColors
+    priv language: text.Language
     priv indent: Indent
     /// In order, and none touches another. `main` is the one last made, which the view follows.
     priv points: Vec<Point> = [Point.at(0)]
@@ -67,6 +68,10 @@ pub struct State {
     priv press: Option<Press> = .None
     /// The colors are being read a part at a time.
     priv reading: bool = false
+    priv search: Option<Search> = .None
+    /// What Copy takes, and the bracket at the caret with its other one. Drawing asks for both in every frame.
+    priv chosen: str = ""
+    priv pair: Option<(u64, u64)> = .None
     /// A line copied without a selection, which is pasted as a line.
     priv copied: str = ""
 }
@@ -120,6 +125,7 @@ pub fn State.open(source: str, move options: Options) -> State {
     let buffer = text.Buffer.of(source)
     let lines = buffer.line_count()
     let s = State {
+        language: text.Language.named(options.language)
         colors: text.LineColors.start(options.language), rows: Rows.of(lines)
         indent: options.indent ?? indent_of(buffer), buffer: move buffer, options: move options
     }
@@ -164,6 +170,7 @@ pub fn State.set_wrap(mut s: State, wrap: Wrap) {
     s.lay_out()
     s.held.put(s.rows.first(line).to_f32() * LINE)
     s.slide.put(0.0)
+    s.read()
 }
 
 /// How wide the gutter is.
@@ -223,6 +230,9 @@ fn State.edited(mut s: State, lines: Vec<text.LineEdit>) {
     s.rows = move rows
     s.widest = widest
     s.measure()
+    // It holds places of the text before.
+    s.press = .None
+    s.find_again()
 }
 /// Tells the scroll views how big the text is.
 fn State.measure(mut s: State) {
@@ -240,7 +250,10 @@ priv const READ: u64 = 6000
 fn State.read(mut s: State) {
     let bottom = s.top_row(0) + (s.frame.h / LINE).to_u64() + 2
     let (line, _) = s.rows.at(bottom)
+    let was = s.reading
     s.reading = !s.colors.read(s.buffer, line, READ)
+    // A comment above decides which brackets count.
+    if was && !s.reading { s.find_pair() }
 }
 
 /// Scrolls just far enough that the main caret shows.

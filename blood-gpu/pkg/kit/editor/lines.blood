@@ -19,14 +19,27 @@ fn State.spans(s: State) -> Vec<(u64, u64)> {
     }
     move out
 }
+/// The same, with those that touch as one.
+priv fn State.blocks(s: State) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for x in s.spans() {
+        let n = out.len()
+        if n > 0 && out[n - 1].1 + 1 == x.0 { out[n - 1].1 = x.1 } else { out.push(x) }
+    }
+    move out
+}
 /// Does `edits`, in order, and moves the ends of the selections along with the text around them.
-priv fn State.amend(mut s: State, move edits: Vec<text.Edit>) {
+fn State.amend(mut s: State, move edits: Vec<text.Edit>) {
     if edits.is_empty() { return }
     let after: Vec<Point> = []
     for p in s.points {
         let c = p.caret
         after.push(Point { caret: text.Caret { anchor: moved(edits, c.anchor), head: moved(edits, c.head) } })
     }
+    s.change(move edits, move after)
+}
+/// Does `edits`, in order, as one step, and puts the carets where `after` says.
+priv fn State.change(mut s: State, move edits: Vec<text.Edit>, move after: Vec<Point>) {
     let main = s.main
     let step = text.Step { edits: move edits, before: s.carets(), after: [p.caret for p in after] }
     let lines = s.history.apply(mut s.buffer, move step)
@@ -77,11 +90,89 @@ fn State.select_lines(mut s: State) {
 }
 fn State.delete_lines(mut s: State) {
     let edits: Vec<text.Edit> = []
-    for span in s.spans() {
+    for span in s.blocks() {
         let (lo, hi) = (s.buffer.line_start(span.0), s.buffer.line_start(span.1 + 1))
         // The last line goes with the line break before it.
         let from = if span.1 + 1 == s.buffer.line_count() && lo > 0 { lo - 1 } else { lo }
         edits.push(text.Edit { lo: from, hi, with: "" })
     }
     s.amend(move edits)
+}
+
+/// The carets, each moved with the lines it's on: those of the first span by the first of `by` and so on.
+priv fn State.carried(s: State, spans: Vec<(u64, u64)>, by: Vec<i64>) -> Vec<Point> {
+    let out: Vec<Point> = []
+    for p in s.points {
+        let line = s.buffer.line_of(p.caret.lo())
+        let i: u64 = 0
+        while i + 1 < spans.len() && spans[i].1 < line { i += 1 }
+        let anchor = (p.caret.anchor.to_i64() + by[i]).to_u64()
+        out.push(Point { caret: text.Caret { anchor, head: (p.caret.head.to_i64() + by[i]).to_u64() } })
+    }
+    move out
+}
+/// Trades places between the lines of the selections and the line above or below them.
+fn State.move_lines(mut s: State, down: bool) {
+    let spans = s.blocks()
+    if down && spans[spans.len() - 1].1 + 1 >= s.buffer.line_count() || !down && spans[0].0 == 0 { return }
+    let edits: Vec<text.Edit> = []
+    let by: Vec<i64> = []
+    for x in spans {
+        let (start, end) = (s.buffer.line_start(x.0), s.buffer.line_end(x.1))
+        if down {
+            let other = s.buffer.line(x.1 + 1)
+            by.push(other.len().to_i64() + 1)
+            edits.push(text.Edit { lo: start, hi: start, with: "$other\n" })
+            edits.push(text.Edit { lo: end, hi: end + other.len() + 1, with: "" })
+        } else {
+            let other = s.buffer.line(x.0 - 1)
+            by.push(0 - other.len().to_i64() - 1)
+            edits.push(text.Edit { lo: start - other.len() - 1, hi: start, with: "" })
+            edits.push(text.Edit { lo: end, hi: end, with: "\n$other" })
+        }
+    }
+    let after = s.carried(spans, by)
+    s.change(move edits, move after)
+}
+/// Copies the lines of the selections. The carets go with the copy above, or the one below.
+fn State.copy_lines_beside(mut s: State, down: bool) {
+    let spans = s.spans()
+    let edits: Vec<text.Edit> = []
+    let by: Vec<i64> = []
+    let sum: i64 = 0
+    for x in spans {
+        let end = s.buffer.line_end(x.1)
+        let words = s.buffer.slice(s.buffer.line_start(x.0), end)
+        if !down { by.push(sum) }
+        sum += words.len().to_i64() + 1
+        if down { by.push(sum) }
+        edits.push(text.Edit { lo: end, hi: end, with: "\n$words" })
+    }
+    let after = s.carried(spans, by)
+    s.change(move edits, move after)
+}
+/// Starts a new line above or below each caret's, wherever in its line the caret is.
+fn State.open_line(mut s: State, above: bool) {
+    let next: Vec<Point> = []
+    for x in s.spans() {
+        next.push(Point.at(if above && x.0 == 0 { 0 } else { s.buffer.line_end(if above { x.0 - 1 } else { x.1 }) }))
+    }
+    let last = next.len() - 1
+    let first = above && next[0].caret.head == 0
+    s.set_points(move next, last)
+    if first && s.points.len() == 1 {
+        s.put([Put { anchor: 0, head: 0, ..Put.of(0, 0, "\n") }], .Alone)
+        return
+    }
+    s.new_line()
+}
+/// Adds a caret on the row above or below each one.
+fn State.add_caret(mut s: State, down: bool) {
+    let next = s.points.clone()
+    let main = next.len() + s.main
+    for p in s.points {
+        let edge = s.spot(p.caret.head, p.up).0 == if down { s.rows.total - 1 } else { 0 }
+        next.push(if edge { p } else { s.target(p, if down { .Down } else { .Up }) })
+    }
+    s.set_points(move next, main)
 }
