@@ -6,20 +6,23 @@ pub layer MockLook(held: view Mutex<GitWorld>): git.repository.Look {
         held.with { mut w =>
             let repo = w.repo.clone()
             let inside = path == repo.root || path.starts_with("${repo.root}/")
-            if inside { w.answer(.Opened(repo)) } else { w.fails(.NoRepository) }
+            if !inside { return w.fails(.NoRepository) }
+            let ticket = w.shows(.Opened(repo.clone()))
+            if w.is_deaf { w.coming.push(git.repository.Heard { event: .Unwatched(repo) }) }
+            ticket
         }
     }
     fn close(at: git.repository.Repo) {}
     fn status(at: git.repository.Repo) -> core.Ticket {
         held.with { mut w =>
             let now = w.status()
-            w.answer(.Status(now))
+            w.shows(.Status(now))
         }
     }
     fn refs(at: git.repository.Repo) -> core.Ticket {
         held.with { mut w =>
             let now = w.refs()
-            w.answer(.Refs(now))
+            w.shows(.Refs(now))
         }
     }
     fn log(at: git.repository.Repo, of: git.repository.Tip, skip: u64) -> core.Ticket {
@@ -27,37 +30,37 @@ pub layer MockLook(held: view Mutex<GitWorld>): git.repository.Look {
             let all = w.log(of)
             let from = std.num.min(skip, all.len())
             let to = std.num.min(all.len(), from + git.repository.PAGE)
-            w.answer(.Log { commits: all.slice(from, to), whole: to == all.len() })
+            w.shows(.Log { commits: all.slice(from, to), whole: to == all.len() })
         }
     }
     fn steps(at: git.repository.Repo) -> core.Ticket {
         held.with { mut w =>
             let n = w.steps.len()
             let all = [w.steps[n - 1 - i].clone() for i in 0..n]
-            w.answer(.Steps(all))
+            w.shows(.Steps(all))
         }
     }
     fn stashes(at: git.repository.Repo) -> core.Ticket {
         held.with { mut w =>
             let all = [s.stash.clone() for s in w.shelf]
-            w.answer(.Stashes(all))
+            w.shows(.Stashes(all))
         }
     }
     fn alone(at: git.repository.Repo, branch: git.repository.Branch) -> core.Ticket {
         held.with { mut w =>
             let count = w.only_on(branch)
-            w.answer(.Alone { branch: branch.clone(), count })
+            w.shows(.Alone { branch: branch.clone(), count })
         }
     }
     fn attic(at: git.repository.Repo) -> core.Ticket {
         held.with { mut w =>
             let now = w.attic()
-            w.answer(.Attic(now))
+            w.shows(.Attic(now))
         }
     }
     fn patch(at: git.repository.Repo, of: git.repository.Sight, how: git.repository.PatchHow) -> core.Ticket {
         held.with { mut w => match w.patch(of, how) {
-            .Some(text) => w.answer(.Patch { text, cut: false })
+            .Some(text) => w.shows(.Patch { text, cut: false })
             .None => w.fails(.Missing)
         } }
     }

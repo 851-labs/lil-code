@@ -104,6 +104,8 @@ pub const PAGE: u64 = 300
     Failed(Fault)
     /// News: something in it is different now, by us or by another program.
     Moved(Repo)
+    /// News: nobody tells what other programs change in it. Opening it again tries once more.
+    Unwatched(Repo)
     /// News: a command that git ran.
     Ran(Ran)
 }

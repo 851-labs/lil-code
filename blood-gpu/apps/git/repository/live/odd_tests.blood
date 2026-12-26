@@ -109,8 +109,8 @@ test "a program that git left behind keeps nobody waiting" {
         assert c.sh(c.top, "chmod +x git") == ""
         let setup = Setup { program: "${c.top}/git", home: c.home.clone() }
         let began = worker.clock_millis()
-        let order = Order { words: ["x"], folder: c.top.clone(), env: ["PATH=/bin"], does: .Change }
-        let a = setup.run(move order, { => false })?
+        let order = Order { words: ["x"], folder: c.top.clone(), env: ["PATH=/bin"] }
+        let a = setup.change(move order)?
         assert a.code == 3 && a.out == std.bytes.of_str("done\n") && a.err == "why\n"
         assert worker.clock_millis() - began < 5000
     }
@@ -127,7 +127,7 @@ test "what a program writes as its last is never missed" {
         for n in 0..60 {
             let wait = "0.0${10 + n}"
             let order = Order { words: [wait], folder: c.top.clone(), env: ["PATH=/bin"] }
-            assert setup.run(move order, { => true })?.out == std.bytes.of_str("done\n")
+            assert setup.look(move order, { => true })?.out == std.bytes.of_str("done\n")
         }
     }
 }

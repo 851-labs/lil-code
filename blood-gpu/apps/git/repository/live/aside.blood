@@ -159,7 +159,7 @@ fn written(r: Result<(), std.sys.IoError>) fails { git.repository.Fault } {
 
 /// The index first, then the files out of the way, and then git writes its versions. It writes over nothing.
 priv fn Shop.put_aside(mut s: Shop, root: str, place: str, items: Vec<Item>)
-    needs { std.sys.Process, std.sys.Clock, disk.Calls } fails { git.repository.Fault, Stopped } {
+    needs { std.sys.Process, std.sys.Clock, disk.Calls, std.sys.Fs } fails { git.repository.Fault, Stopped } {
     let moves = [(i.path.clone(), i.before.clone(), i.after.clone()) for i in items if i.before != i.after]
     s.set_index(moves)?
     for i in 0..items.len() {
@@ -181,7 +181,7 @@ priv fn moved_badly(path: str, code: i32) -> git.repository.Fault {
 }
 /// From one entry to another. Those that go are first, so that a folder can come where a file was.
 priv fn Shop.set_index(mut s: Shop, moves: Vec<(str, Entry, Entry)>)
-    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
     if moves.is_empty() { return }
     let input: Vec<u8> = []
     for (path, was, e) in moves { if e.id.is_empty() {

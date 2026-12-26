@@ -66,6 +66,9 @@ test "an app hears its answers and what other programs change, and nothing that 
                 let last = answer(all[299], mut heard)
                 assert last is .Failed(f) && f.kind == .Busy && answer(all[0], mut heard) is .Refs(_)
                 for one in all { git.repository.Look.forget(one) }
+                assert c.sh(c.top, "mv repo away") == ""
+                assert answer(git.repository.Look.status(r), mut heard) is .Failed(f) && f.text.ends_with(" is gone.")
+                assert c.sh(c.top, "mv away repo") == ""
                 git.repository.Look.close(r)
                 assert answer(git.repository.Look.status(r), mut heard) is .Failed(_)
             }

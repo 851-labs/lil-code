@@ -7,6 +7,8 @@ pub struct Setup {
     /// Where the person's own settings are, and where filters and hooks look for programs.
     pub home: str
     pub path: str = "/usr/bin:/bin:/usr/sbin:/sbin"
+    /// Where files are for a moment.
+    pub papers: str = "/tmp"
     /// More for its environment, as "NAME=VALUE". Nothing of this app's own gets there.
     pub more: Vec<str> = []
 }
@@ -29,18 +31,15 @@ struct Order {
     input: Vec<u8> = []
     /// How much of its output counts.
     most: u64 = MOST
-    does: Does = .Look
     /// What the log shows instead of the words, when a person would type it otherwise.
     told: Vec<str> = []
 }
-/// A look ends when nobody wants it any more. What changes something is never stopped halfway, not even by us.
-@derive(Copy, Eq) enum Does { Look, Change }
 /// Nobody wants to know any more.
 struct Stopped {}
 
 const MOST: u64 = 268_435_456
 priv const MOST_WORDS: u64 = 65_536
-/// How long a wait for output is, before it looks whether anybody still wants it.
+/// How long a wait is, before it looks whether anybody still wants the answer.
 priv const SLICE_NS: u64 = 30_000_000
 
 /// `Left` when git is done and a program that it began still has its output.
@@ -51,7 +50,7 @@ priv enum End { All, Left(std.sys.Exit), Cut, Stopped, Broken(std.sys.IoError) }
 fn Setup.found(s: Setup) -> Setup needs { std.sys.Process, std.sys.Clock, std.sys.Fs } {
     let same = s.clone()
     let env: Vec<str> = ["HOME=${s.home}", "PATH=${s.path}", "LC_ALL=C"]
-    let a = try { s.run(Order { words: ["--exec-path"], folder: "/", env: move env }, { => true })? } catch {
+    let a = try { s.look(Order { words: ["--exec-path"], folder: "/", env: move env }, { => true })? } catch {
         // The first look has the same trouble, and says so.
         std.sys.IoError { .. } | Stopped {} => return same
     }
@@ -61,27 +60,17 @@ fn Setup.found(s: Setup) -> Setup needs { std.sys.Process, std.sys.Clock, std.sy
     Setup { program, ..same }
 }
 
-/// `goes_on` is asked again and again, and ends a look with a no.
-fn Setup.run(s: Setup, move o: Order, goes_on: || -> bool) -> Answer
+/// Runs git for a look. `goes_on` is asked again and again, and ends it with a no.
+fn Setup.look(s: Setup, move o: Order, goes_on: || -> bool) -> Answer
     needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError, Stopped } {
     let began = worker.clock_millis()
-    let Order { words, folder, env, input, most, does, .. } = move o
-    let cmd = std.sys.command(s.program)
-    cmd.args = move words
-    cmd.cwd = move folder
-    cmd.env = .Some(move env)
+    let most = o.most
     let how = std.sys.SpawnOptions.piped()
-    if input.is_empty() { how.stdin = .Null }
-    let child = std.sys.spawn_io(cmd, how)?
-    if !input.is_empty() {
-        // A git that ends before it has read all of it closes its input. Its code and its words say why.
-        let _ = try child.write_all(input)
-        child.close_stdin()
-    }
+    let child = s.begin(move o, move how)?
     let out = std.bytes.Bytes.new()
     let gone: Option<std.sys.Exit> = .None
     let end: End = loop {
-        if !goes_on() && does is .Look { break .Stopped }
+        if !goes_on() { break .Stopped }
         match try child.read_stdout_within(mut out, SLICE_NS) {
             .Ok(n) => if n == 0 { break .All } else if out.len() > most { break .Cut }
             .Err(e) => {
@@ -92,10 +81,9 @@ fn Setup.run(s: Setup, move o: Order, goes_on: || -> bool) -> Answer
             }
         }
     }
-    let whole = end is .All | .Left(_)
-    if !whole {
-        // This task ends, and git goes on without it.
-        if does is .Change { leave(move child) } else { std.sys.IoChild.abort(move child) }
+    let is_whole = end is .All | .Left(_)
+    if !is_whole {
+        std.sys.IoChild.abort(move child)
         if end is .Broken(e) { fail e.clone() }
         if end is .Stopped { fail Stopped {} }
         out.truncate(most)
@@ -107,11 +95,83 @@ fn Setup.run(s: Setup, move o: Order, goes_on: || -> bool) -> Answer
         leave(move child)
         exit
     } else { std.sys.IoChild.close_exit(move child)? }
-    let code: i32 = match exit {
-        .Code { code } => code.to_i32(), .Signal { number } => 128 + number.to_i32(), .Unknown => 255
-    }
     let words = std.text.from_utf8_lossy(err.view_of())
-    Answer { code, out: out.into_vec(), err: words, ms: worker.clock_millis() - began }
+    Answer { code: number_of(exit), out: out.into_vec(), err: words, ms: worker.clock_millis() - began }
+}
+/// Runs git for a change, to its end. Its words go to files and it has a session of its own, so git and its hooks go
+/// on as if nothing was when this app quits. Then this fails with `Stopped`.
+fn Setup.change(s: Setup, move o: Order) -> Answer
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, Stopped } {
+    let began = worker.clock_millis()
+    // They go also when git goes on alone: it has them open, and they last until it closes them.
+    let (out_path, out) = s.paper("out")?
+    defer throw_away(out_path)
+    defer std.sys.Fs.close_quiet(move out)
+    let (err_path, err) = s.paper("err")?
+    defer throw_away(err_path)
+    defer std.sys.Fs.close_quiet(move err)
+    let how = std.sys.SpawnOptions {
+        stdout: .File { path: out_path.clone(), append: true }, stderr: .File { path: err_path.clone(), append: true }
+        detached: true, ..std.sys.SpawnOptions.piped()
+    }
+    let child = s.begin(move o, move how)?
+    let end = loop {
+        match try child.wait_within(SLICE_NS) {
+            .Ok(.Some(exit)) => break Option.Some(exit)
+            .Ok(.None) => if std.tasks.scope_cancelled() { break Option.None }
+            .Err(e) => if e.kind != .TimedOut || std.tasks.scope_cancelled() { break Option.None }
+        }
+    }
+    leave(move child)
+    let exit = end ?? fail Stopped {}
+    let words: Option<std.bytes.Bytes> = try std.sys.Fs.read_regular_bounded_fd(err, MOST)
+    let said: Option<std.bytes.Bytes> = try std.sys.Fs.read_regular_bounded_fd(out, MOST)
+    let told = match words { .Some(w) => std.text.from_utf8_lossy(w.view_of()), .None => "Nobody can read what git said." }
+    let ms = worker.clock_millis() - began
+    match move said {
+        .Some(bytes) => Answer { code: number_of(exit), out: bytes.into_vec(), err: told, ms }
+        .None => Answer { code: number_of(exit), out: [], err: told, cut: true, ms }
+    }
+}
+priv fn throw_away(path: str) needs { std.sys.Fs } {
+    // One that stays is in a folder that the system clears.
+    let _ = try std.sys.Fs.remove(path)
+}
+/// A new file that only this person can read, and its path.
+priv fn Setup.paper(
+    s: Setup, what: str
+) -> (str, std.os.Fd) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let now = std.sys.Clock.wall().ns
+    for n in 0..100 {
+        let path = "${s.papers}/miso-git-$now-$n-$what"
+        match move (try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 0o600)) {
+            .Ok(fd) => {
+                std.sys.Fs.close(move fd)?
+                return (path.clone(), std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Read, 0)?)
+            }
+            .Err(e) => if e.kind != .Exists { fail e }
+        }
+    }
+    fail std.sys.io(.Exists, s.papers)
+}
+priv fn Setup.begin(s: Setup, move o: Order, move how: std.sys.SpawnOptions) -> std.sys.IoChild
+    needs { std.sys.Process } fails { std.sys.IoError } {
+    let Order { words, folder, env, input, .. } = move o
+    let cmd = std.sys.command(s.program)
+    cmd.args = move words
+    cmd.cwd = move folder
+    cmd.env = .Some(move env)
+    if input.is_empty() { how.stdin = .Null }
+    let child = std.sys.spawn_io(cmd, how)?
+    if !input.is_empty() {
+        // A git that ends before it has read all of it closes its input. Its code and its words say why.
+        let _ = try child.write_all(input)
+        child.close_stdin()
+    }
+    move child
+}
+priv fn number_of(e: std.sys.Exit) -> i32 {
+    match e { .Code { code } => code.to_i32(), .Signal { number } => 128 + number.to_i32(), .Unknown => 255 }
 }
 /// Lets go of a program, and it goes on by itself.
 priv fn leave(move child: std.sys.IoChild) needs { std.sys.Process } {

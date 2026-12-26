@@ -42,17 +42,22 @@ fn said(a: Answer) -> git.repository.Fault {
 /// Runs git for a look. Whether its code means trouble is up to the caller.
 fn Shop.run(mut s: Shop, move o: Order, goes_on: || -> bool) -> Answer
     needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
-    let words: Vec<str> = ["git"]
-    words.append_cloned(if o.told.is_empty() { o.words } else { o.told })
-    let reads = o.does is .Look
-    let a = try { s.setup.run(move o, goes_on)? } catch {
-        std.sys.IoError { kind, .. } => {
-            fail fault(.Git, if kind == .NotFound { "There is no git on this Mac." } else { "Git can’t run." })
-        }
+    let words = o.told_words()
+    let a = try { s.setup.look(move o, goes_on)? } catch {
+        std.sys.IoError { kind, .. } => fail no_git(kind)
         _ => ?
     }
-    s.ran.push(git.repository.Ran { words: move words, code: a.code, ms: a.ms, reads })
+    s.ran.push(git.repository.Ran { words: move words, code: a.code, ms: a.ms, reads: true })
     a
+}
+/// The line in the command log.
+fn Order.told_words(o: Order) -> Vec<str> {
+    let words: Vec<str> = ["git"]
+    words.append_cloned(if o.told.is_empty() { o.words } else { o.told })
+    words
+}
+fn no_git(kind: std.sys.IoKind) -> git.repository.Fault {
+    fault(.Git, if kind == .NotFound { "There is no git on this Mac." } else { "Git can’t run." })
 }
 /// Asks about the open repository.
 fn Shop.look(mut s: Shop, move words: Vec<str>, goes_on: || -> bool, most: u64 = MOST) -> Answer

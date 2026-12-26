@@ -33,6 +33,12 @@ pub struct GitWorld {
     pub person: git.repository.Person
     /// The next change does nothing and has this trouble.
     pub holds: Option<git.repository.Fault> = .None
+    /// Every look has this trouble.
+    pub blind: Option<git.repository.Fault> = .None
+    /// Nobody hears anything until this is over.
+    pub is_slow: bool = false
+    /// Nobody tells what other programs change.
+    pub is_deaf: bool = false
     /// So many files have a filter that nobody runs.
     pub unsure: u64 = 0
     priv made: u64 = 0
@@ -74,14 +80,14 @@ fn all_paths(trees: Vec<Vec<str>>) -> Vec<str> {
 // What other programs do. Nothing asks them, and whoever looks hears of it.
 
 /// Writes a file of the folder, or deletes it.
-pub fn GitWorld.write(mut w: GitWorld, path: str, text: Option<str>) {
+fn GitWorld.write(mut w: GitWorld, path: str, text: Option<str>) {
     w.work.set(path, text)
     w.moved()
 }
 pub fn GitWorld.read(w: GitWorld, path: str) -> Option<str> { w.work.get(path) }
-pub fn GitWorld.wait(mut w: GitWorld, seconds: i64) { w.now += seconds }
+fn GitWorld.wait(mut w: GitWorld, seconds: i64) { w.now += seconds }
 /// As `git push` leaves it: the remote has what the branch has.
-pub fn GitWorld.pushed(mut w: GitWorld, branch: str) {
+fn GitWorld.pushed(mut w: GitWorld, branch: str) {
     let .Some(i) = w.branches.find_index({ b => b.name == branch }) else { return }
     let (name, at) = ("origin/$branch", w.branches[i].at.clone())
     w.branches[i].follows = name.clone()
@@ -90,12 +96,8 @@ pub fn GitWorld.pushed(mut w: GitWorld, branch: str) {
         .None => w.remotes.push(Named { name, at })
     }
 }
-/// The remote has a branch that leads here, whatever is here under that name.
-pub fn GitWorld.put_remote(mut w: GitWorld, name: str, at: git.repository.Oid) {
-    w.remotes.push(Named { name: name.clone(), at: at.clone() })
-}
 /// Merges a branch into the one that is checked out. It takes each file from the side that changed it.
-pub fn GitWorld.merge(mut w: GitWorld, branch: str) {
+fn GitWorld.merge(mut w: GitWorld, branch: str) {
     let (.Some(theirs), .Some(ours)) = (w.branch_at(branch), w.head_at()) else { return }
     let base = w.common(ours, theirs)
     let (tree, was, new) = (w.tree_at(.Some(ours.clone())), w.tree_at(base), w.tree_at(.Some(theirs.clone())))
@@ -195,9 +197,14 @@ fn GitWorld.answer(mut w: GitWorld, move event: git.repository.Event) -> core.Ti
 fn GitWorld.fails(mut w: GitWorld, kind: git.repository.FaultKind) -> core.Ticket {
     w.answer(.Failed(git.repository.Fault { kind }))
 }
-fn GitWorld.moved(mut w: GitWorld) {
+priv fn GitWorld.moved(mut w: GitWorld) {
     let repo = w.repo.clone()
     w.coming.push(git.repository.Heard { event: .Moved(repo) })
+}
+/// The answer to a look.
+fn GitWorld.shows(mut w: GitWorld, move event: git.repository.Event) -> core.Ticket {
+    if w.blind is .Some(f) { return w.answer(.Failed(f.clone())) }
+    w.answer(move event)
 }
 /// Something changed, by this command.
 fn GitWorld.done(mut w: GitWorld, words: Vec<str>, kept: Option<git.repository.Kept>) -> core.Ticket {
@@ -206,13 +213,15 @@ fn GitWorld.done(mut w: GitWorld, words: Vec<str>, kept: Option<git.repository.K
     w.moved()
     ticket
 }
-fn GitWorld.ran(mut w: GitWorld, words: Vec<str>, code: i32) {
+priv fn GitWorld.ran(mut w: GitWorld, words: Vec<str>, code: i32) {
     let all: Vec<str> = ["git"]
     for one in words { all.push(one.clone()) }
     let ms = 4 + w.made * 7 % 23
     w.coming.push(git.repository.Heard { event: .Ran(git.repository.Ran { words: all, code, ms }) })
 }
-fn GitWorld.take(mut w: GitWorld) -> Vec<git.repository.Heard> { std.mem.replace(mut w.coming, []) }
+fn GitWorld.take(mut w: GitWorld) -> Vec<git.repository.Heard> {
+    if w.is_slow { [] } else { std.mem.replace(mut w.coming, []) }
+}
 /// The trouble that a test asked for.
 fn GitWorld.trouble(mut w: GitWorld, words: Vec<str>) -> Option<core.Ticket> {
     let .Some(fault) = std.mem.replace(mut w.holds, .None) else { return .None }

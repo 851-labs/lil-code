@@ -50,7 +50,7 @@ priv fn Shop.objects(mut s: Shop, how: str, ids: Vec<str>, most: u64) -> Vec<u8>
 }
 /// Gives them to git again, which may have cleaned up since.
 fn Shop.know_versions(mut s: Shop, place: str, items: Vec<Item>)
-    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
     let lost = [n for n in 0..items.len() if items[n].loses_version()]
     if lost.is_empty() { return }
     let paths = std.text.join(["$place/staged/$n" for n in lost], "\n")

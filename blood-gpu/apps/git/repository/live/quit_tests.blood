@@ -1,0 +1,53 @@
+/// What becomes of a commit when the app quits meanwhile.
+namespace git.repository.live
+
+/// Asks for a commit with this hook, and quits after `patience` milliseconds as the app does. Says what git's log and
+/// status are a little later, what was left behind, and how long quitting took.
+priv fn commit_and_quit(hook: str, patience: u64) -> (str, u64) needs {
+    std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Env, disk.Calls, std.tasks.Tasks
+} fails { std.sys.IoError, Outside } {
+    let dir = std.r#test.TempDir.with_prefix("miso-git")?
+    defer std.r#test.TempDir.close_quiet(move dir)
+    let c = pitch(dir.path())?
+    let begin = "git init -q -b main; echo a > a; git add a; git commit -q -m One; echo b > b; git add b; mkdir ../papers"
+    assert c.sh(c.repo, "$begin; mkdir -p .git/hooks") == ""
+    std.sys.Fs.write("${c.repo}/.git/hooks/pre-commit", std.bytes.of_str("#!/bin/sh\n$hook\n"))?
+    assert c.sh(c.repo, "chmod +x .git/hooks/pre-commit") == ""
+    let (fence, setup) = (Fence.around(c.top)?, Setup { papers: "${c.top}/papers", ..c.setup() })
+    let (line, way) = line()
+    let held = std.sync.Mutex.new(GitLink.new(line))
+    let began: u64 = 0
+    provide { worker.Wake.Silent, Looks(held), Records(held) } {
+        scope {
+            let work = fork { serve(way, fence, setup) }
+            defer std.tasks.Task.cancel(move work)
+            let _ = git.repository.Look.open(c.repo)
+            let repo = git.repository.Repo { root: c.repo.clone(), name: "repo" }
+            let message = git.repository.Message { title: "Two" }
+            let _ = git.repository.Record.commit(repo, message, git.repository.CommitHow {})
+            let _ = held.with { mut l => l.settle(worker.clock_millis() + patience) }
+            began = worker.clock_millis()
+        }
+    }
+    let took = worker.clock_millis() - began
+    line.close(move way)
+    let _ = std.sync.Mutex.into_inner(move held)
+    let left = "ls ../papers; git log -1 --format=%s; git status --porcelain; ls .git | grep lock || true"
+    (c.sh(c.repo, "sleep 4; $left").clone(), took)
+}
+test "a commit goes on after the app, also when its hook says something late" {
+    provide { std.sys.Host, disk.Calls, std.tasks.PoolTasks } {
+        for hook in ["sleep 3", "sleep 3; echo checked; echo twice >&2", "echo early; sleep 2; yes checked | head -100000"] {
+            let (now, took) = commit_and_quit(hook, 1000)?
+            assert now == "Two"
+            assert took < 1500
+        }
+    }
+}
+test "a hook that refuses is obeyed, before the app quits and after" {
+    provide { std.sys.Host, disk.Calls, std.tasks.PoolTasks } {
+        for hook in ["echo no; exit 1", "sleep 3; echo no; exit 1"] {
+            assert commit_and_quit(hook, 1000)?.0 == "One\nA  b"
+        }
+    }
+}

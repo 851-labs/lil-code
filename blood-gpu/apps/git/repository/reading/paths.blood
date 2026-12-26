@@ -6,7 +6,7 @@ namespace git.repository.reading
 /// U+10FF80 to U+10FFFF stand for the bytes 80 to FF. In UTF-8 they begin with these two, and with BE or BF after them.
 priv const STAND_IN: [u8; 2] = [0xf4, 0x8f]
 
-pub fn path_of(d: [u8]) -> str {
+fn path_of(d: [u8]) -> str {
     if !has_stand_in(d) && (try std.text.from_utf8_slice(d)) is .Ok(text) { return text.clone() }
     let out = std.bytes.Bytes.with_capacity(d.len() + 16)
     let at: u64 = 0

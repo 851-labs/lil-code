@@ -1,10 +1,13 @@
 /// What the block tells its host: its title, its commands, its menus and its buttons.
 namespace git.repository.screens
 
-pub fn State.offer(s: State) -> block.Offer {
+pub fn State.about(s: State) -> block.About {
     let (title, path) = if s.repo is .Some(r) { (r.name.clone(), r.root.clone()) } else { ("Miso Git", "") }
+    block.About { title, symbol: .ArrowTriangleBranch, path }
+}
+pub fn State.offer(s: State) -> block.Offer {
     block.Offer {
-        about: block.About { title, symbol: .ArrowTriangleBranch, path }
+        about: s.about()
         commands: [s.command(a) for a in Act.values()], places: s.places(), menus: menus(), bar: s.bar()
     }
 }
@@ -16,7 +19,7 @@ fn State.can(s: State, a: Act) -> bool {
     if s.sheet.is_open() || s.repo is .None { return false }
     let tab = s.tab()
     match a {
-        .Stage | .Discard => s.is_on(.Files) && !s.files().is_empty()
+        .Stage | .Discard => s.is_on(.Files) && s.first_file() is .Some(_)
         .StageAll | .StashAll | .Commit => !s.status.files.is_empty()
         .Amend => s.status.head.at is .Some(_), .Undo => !s.kept.is_empty()
         .EmptyAttic => !s.attic.places.is_empty()
@@ -63,10 +66,10 @@ fn State.titled(s: State, a: Act) -> str {
     let title = "${a.facts().1}"
     match a {
         .Stage => {
-            let files = s.files()
-            let what = if files.len() == 1 { "“${name_of(files[0].path)}”" } else { "${files.len()} Files" }
-            if files.is_empty() { return title }
-            if files.any({ f => f.has_unstaged() }) { "Stage $what" } else { "Unstage $what" }
+            let .Some(i) = s.first_file() else { return title }
+            let n = s.lists[index(.Files)].rows.picks.count()
+            let what = if n == 1 { "“${name_of(s.status.files[i].path)}”" } else { "$n Files" }
+            if s.has_unstaged_chosen() { "Stage $what" } else { "Unstage $what" }
         }
         .StageAll => if s.status.files.any({ f => f.has_unstaged() }) { "Stage All" } else { "Unstage All" }
         .EmptyAttic => if s.attic.places.is_empty() { title } else {
@@ -82,7 +85,7 @@ fn State.titled(s: State, a: Act) -> str {
             | .Wrap => title
     }
 }
-fn Act.symbol(a: Act) -> kit.Symbol {
+priv fn Act.symbol(a: Act) -> kit.Symbol {
     match a {
         .Stage | .StageAll => .Plus, .Commit | .Amend => .Checkmark, .Discard | .Delete | .Drop | .EmptyAttic => .Trash
         .CheckOut => .ArrowTurnDownLeft, .NewBranch | .ToBranches => .ArrowTriangleBranch, .RenameBranch => .Pencil

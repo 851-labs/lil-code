@@ -71,7 +71,17 @@ struct Main {
     /// The files are staged, and the sheet for the commit comes next.
     ThenCommit
 }
+/// Whether something is different once it is answered.
+fn Want.changes(w: Want) -> bool {
+    match w {
+        .Did(_) | .Back(_) | .Emptied(_) | .ThenCommit => true
+        .Open | .Status | .Refs | .Commits | .MoreCommits | .Steps | .Stashes | .Alone | .Attic | .Patch | .Log
+            | .MoreLog => false
+    }
+}
 struct Asked { ticket: core.Ticket, want: Want }
+/// What couldn't be read, and why. What shows of it is from before.
+struct Unread { want: Want, words: str }
 
 pub struct State {
     /// Where it was opened.
@@ -79,6 +89,9 @@ pub struct State {
     pub repo: Option<git.repository.Repo> = .None
     /// Why there is none.
     priv trouble: str = ""
+    priv unread: Vec<Unread> = []
+    /// Nobody tells what other programs change.
+    priv is_deaf: bool = false
     priv status: git.repository.Status = git.repository.Status {}
     priv refs: git.repository.Refs = git.repository.Refs {}
     /// The branches of all remotes, as "origin/main".
@@ -160,6 +173,12 @@ pub fn State.new(path: str, now: i64) -> State {
 pub fn State.tick(mut s: State, now: i64) { s.now = now }
 /// Something was asked for that isn't there yet.
 pub fn State.is_waiting(s: State) -> bool { !s.asked.is_empty() }
+/// Git is at a change, or one waits for its turn.
+pub fn State.is_changing(s: State) -> bool { !s.later.is_empty() || s.asked.any({ a => a.want.changes() }) }
+/// Whether this answer says that a change didn't work.
+pub fn State.is_refusal(s: State, h: git.repository.Heard) -> bool {
+    h.event is .Failed(_) && s.asked.any({ a => h.ticket == .Some(a.ticket) && a.want.changes() })
+}
 
 fn index(t: Tab) -> u64 { std.arena.Ordinal.index(t) }
 /// The tab of a panel that shows.
@@ -239,6 +258,20 @@ fn State.lay(mut s: State, t: Tab) {
 
 fn State.file(s: State) -> Option<git.repository.Change> {
     match s.at(.Files) { .Some(i) => .Some(s.status.files[i].clone()), .None => .None }
+}
+/// The first of the chosen files, as a place in the list from git. It is asked for in each frame, so it copies nothing.
+fn State.first_file(s: State) -> Option<u64> {
+    let l: view List = s.lists[index(.Files)]
+    let row = l.rows.picks.first()?
+    if row < l.shown.len() { .Some(l.shown[row]) } else { .None }
+}
+/// Whether one of them has changes that aren't staged. This copies nothing either.
+fn State.has_unstaged_chosen(s: State) -> bool {
+    let l: view List = s.lists[index(.Files)]
+    for row in 0..l.shown.len() {
+        if l.rows.picks.has(row) && s.status.files[l.shown[row]].has_unstaged() { return true }
+    }
+    false
 }
 /// All of the chosen files, from the top.
 fn State.files(s: State) -> Vec<git.repository.Change> {

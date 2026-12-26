@@ -1,0 +1,61 @@
+/// Quitting while git changes something.
+namespace git
+
+/// The window with everything staged, or on its way there, and cmd+q pressed after it.
+priv fn quitting() -> kit.testing.Desk<Page, Msg> {
+    let d = started()
+    d.page.world.is_slow = true
+    d.say(.Run("stage-all"))
+    press(mut d, .Quit)
+    d
+}
+/// Git is done, and its answers come.
+priv fn finish(mut d: kit.testing.Desk<Page, Msg>) {
+    d.page.world.is_slow = false
+    d.say(.Heard([]))
+    d.frames(4)
+}
+priv fn is_over(d: kit.testing.Desk<Page, Msg>) -> bool { d.scene.quit }
+priv fn alerts(d: kit.testing.Desk<Page, Msg>) -> u64 { d.scene.menus.dialogs.len() }
+
+test "quitting asks nothing when git has nothing to do" {
+    let d = started()
+    press(mut d, .Quit)
+    assert is_over(d) && alerts(d) == 0
+}
+test "quitting waits for a change, and goes on by itself" {
+    let d = quitting()
+    assert !is_over(d) && alerts(d) == 0
+    finish(mut d)
+    assert is_over(d) && alerts(d) == 0
+}
+test "quitting asks once when a change takes long, and both answers are kept" {
+    for answer in [EndMsg.Wait, EndMsg.Anyway] {
+        let d = quitting()
+        let round = d.page.inner.rounds
+        d.say(.End(.Late(round + 1)))
+        assert alerts(d) == 0
+        d.say(.End(.Late(round)))
+        d.say(.End(.Late(round)))
+        assert !is_over(d) && alerts(d) == 1
+        d.say(.End(answer))
+        assert is_over(d) == (answer is .Anyway)
+        finish(mut d)
+        assert is_over(d)
+    }
+}
+test "the window stays when the change didn't work, and when the person goes on working" {
+    let d = started()
+    d.page.world.is_slow = true
+    d.page.world.holds = .Some(git.repository.Fault { kind: .Git, text: "The hook says no." })
+    d.say(.Run("stage-all"))
+    press(mut d, .Quit)
+    finish(mut d)
+    assert !is_over(d) && d.page.inner.ending is .None && d.shows("The hook says no.")
+    let d = quitting()
+    d.say(.Run("log"))
+    finish(mut d)
+    assert !is_over(d)
+    press(mut d, .Quit)
+    assert is_over(d)
+}

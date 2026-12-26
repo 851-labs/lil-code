@@ -39,7 +39,7 @@ priv fn renamed(mut files: Vec<git.repository.Change>, last: Tree, index: Tree) 
         } else { i += 1 }
     }
 }
-fn GitWorld.track(w: GitWorld, branch: str) -> Option<git.repository.Track> {
+priv fn GitWorld.track(w: GitWorld, branch: str) -> Option<git.repository.Track> {
     let .Some(i) = w.branches.find_index({ b => b.name == branch }) else { return .None }
     let name = w.branches[i].follows.clone()
     if name.is_empty() { return .None }

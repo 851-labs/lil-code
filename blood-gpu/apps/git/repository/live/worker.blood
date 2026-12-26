@@ -45,13 +45,17 @@ pub fn serve(
             if asked.job is .Status | .Open(_) { known.with { mut k => k.told = false } }
             let ticket = asked.ticket
             let event = shop.answer(asked, { => gather(far, mut later, ticket) })
+            let deaf: Option<git.repository.Repo> = .None
             for ran in move std.mem.take(mut shop.ran) { far.post(git.repository.Heard { event: .Ran(move ran) }) }
             if event is .Some(.Opened(repo)) && shop.open is .Some(o) {
                 known.with { mut k => k = Known { repo: .Some(repo.clone()), objects: "${o.places.common}/objects" } }
                 // The app asks for everything after this, so nothing that changes from now on is missed.
-                let _ = watch.open([o.places.root.clone(), o.places.git.clone(), o.places.common.clone()])
+                if !watch.open([o.places.root.clone(), o.places.git.clone(), o.places.common.clone()]) {
+                    deaf = .Some(repo.clone())
+                }
             }
             if move event is .Some(e) { far.post(git.repository.Heard { ticket: .Some(ticket), event: move e }) }
+            if deaf is .Some(repo) { far.post(git.repository.Heard { event: .Unwatched(repo.clone()) }) }
             // The disk tells too, but later. What failed can have changed something as well.
             if asked.job.changes() && known.with({ mut k => k.news(.Anything) }) is .Some(repo) {
                 far.post(git.repository.Heard { event: .Moved(repo.clone()) })
@@ -88,6 +92,8 @@ fn Shop.answer(mut s: Shop, a: Asked, goes_on: || -> bool) -> Option<git.reposit
 priv fn Shop.look_at(mut s: Shop, a: Asked, goes_on: || -> bool) -> git.repository.Event
     needs { std.sys.Process, std.sys.Clock, std.sys.Fs, disk.Calls } fails { git.repository.Fault, Stopped } {
     if !(a.job is .Open(_)) && !(s.open is .Some(o) && o.repo.root == a.root) { fail fault(.NoRepository) }
+    // Git would only say that it can't begin there.
+    if !(a.job is .Open(_)) && !is_folder(a.root) { fail fault(.NoRepository, "The folder “${a.root}” is gone.") }
     match a.job {
         .Open(path) => .Opened(s.open(path, goes_on)?)
         .Status => .Status(s.status(goes_on)?)

@@ -58,6 +58,7 @@ fn State.follow(mut s: State) needs { git.repository.Look } {
         if i.log == to { to = .Commit(i.commit.id.clone()) } else { s.inside = .None }
     }
     if to == s.main.of { return }
+    s.unread.retain { u => u.want != .Patch && u.want != .Log }
     let headers: kit.diff.Headers = if to is .File { .. } { .Hidden } else { .Shown }
     let options = kit.diff.Options {
         name: "Changes", headers, layout: if s.split { .Split } else { .Unified }, wrap: if s.wraps { .On } else { .Off }
@@ -108,6 +109,7 @@ pub fn State.hear(mut s: State, h: git.repository.Heard, mut cmds: ui.Cmds<Msg>)
         .Opened(repo) => {
             s.repo = .Some(repo.clone())
             s.trouble = ""
+            s.is_deaf = false
             s.refresh()
             s.ask_attic()
         }
@@ -154,11 +156,13 @@ pub fn State.hear(mut s: State, h: git.repository.Heard, mut cmds: ui.Cmds<Msg>)
             s.moved_files(ticket)
             s.done(asked.want, kept, mut cmds)
         }
-        .Moved(_) | .Ran(_) => {}
+        .Moved(_) | .Unwatched(_) | .Ran(_) => {}
     }
+    s.unread.retain { u => u.want != asked.want }
     s.follow()
 }
 priv fn State.hear_news(mut s: State, e: git.repository.Event, now: u64) needs { git.repository.Look } {
+    if e is .Unwatched(r) && s.repo == .Some(r.clone()) { s.is_deaf = true }
     if e is .Moved(r) && s.repo == .Some(r.clone()) { s.refresh() }
     if e is .Ran(ran) && !ran.reads {
         s.ran.push(ran.clone())
@@ -208,14 +212,34 @@ priv fn State.failed(mut s: State, want: Want, f: git.repository.Fault, mut cmds
             if want is .Back(lost) && f.kind != .Missing { s.kept.push(lost.clone()) }
             // Some of it can be gone.
             if want is .Back(_) | .Emptied(_) { s.ask_attic() }
-            let toast = kit.Toast { text: "That didn’t work", detail: f.words(), news: .Failure, id: "failed" }
-            s.toasts.show(move toast, mut cmds) { m => .Toast(m) }
+            s.say_failed(f, mut cmds)
         }
-        // What is chosen can be gone by the time that git looks. `Moved` follows, and then something else is.
-        .Status | .Refs | .Commits | .MoreCommits | .Steps | .Stashes | .Alone | .Attic | .Patch | .Log | .MoreLog =>
+        .Status | .Refs | .Steps | .Stashes | .Attic | .Commits => s.not_read(want, f)
+        // The next question about them begins with the first ones.
+        .MoreCommits => s.not_read(.Commits, f)
+        .Alone => s.say_failed(f, mut cmds)
+        .Patch | .Log | .MoreLog => {
             s.main.waits = false
+            // What is chosen can be gone by the time that git looks. `Moved` follows, and then something else is.
+            if f.kind != .Missing { s.not_read(if want is .Patch { .Patch } else { .Log }, f) }
+        }
     }
 }
+priv fn State.say_failed(mut s: State, f: git.repository.Fault, mut cmds: ui.Cmds<Msg>) {
+    let toast = kit.Toast { text: "That didn’t work", detail: f.words(), news: .Failure, id: "failed" }
+    s.toasts.show(move toast, mut cmds) { m => .Toast(m) }
+}
+priv fn State.not_read(mut s: State, want: Want, f: git.repository.Fault) {
+    s.unread.retain { u => u.want != want }
+    s.unread.push(Unread { want: want.clone(), words: f.words() })
+}
+/// What the window can't show as it is now, and why.
+fn State.stale_words(s: State) -> str {
+    if !s.unread.is_empty() { return "Some of this can be out of date. ${s.unread[0].words}" }
+    if s.is_deaf { "What other programs change doesn’t show by itself." } else { "" }
+}
+/// Reads everything again, and tries once more to hear about changes.
+fn State.try_again(mut s: State) needs { git.repository.Look } { if s.is_deaf { s.start() } else { s.refresh() } }
 priv fn State.done(mut s: State, want: Want, kept: Option<git.repository.Kept>, mut cmds: ui.Cmds<Msg>)
     needs { git.repository.Look } {
     if want is .ThenCommit { return s.open_commit(false) }

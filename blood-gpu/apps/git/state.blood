@@ -26,6 +26,7 @@ pub enum Msg {
     /// A command of the window or of the block.
     Run(str), Key(kit.commands.StrokeMsg), Quick(kit.PaletteMsg)
     Look(ui.Appearance), ToggleHud
+    End(EndMsg)
 }
 
 pub struct State {
@@ -41,6 +42,11 @@ pub struct State {
     only_keys: bool = false
     map: kit.commands.Keymap
     strokes: kit.commands.Strokes = kit.commands.Strokes.new()
+    ending: Option<Ending> = .None
+    /// How often quitting has waited.
+    rounds: u64 = 0
+    /// The person quits without waiting for git.
+    anyway: bool = false
     /// What the menu bar shows.
     bar: str = ""
 }
@@ -52,5 +58,5 @@ fn State.new(path: str, now: i64) -> State {
 }
 /// Where the keyboard is, for the keys.
 fn State.places(s: State) -> Vec<str> {
-    if s.quick.is_open() { [git.repository.screens.IN_TEXT] } else { s.block.offer().places }
+    if s.quick.is_open() { [git.repository.screens.IN_TEXT] } else { s.block.places() }
 }

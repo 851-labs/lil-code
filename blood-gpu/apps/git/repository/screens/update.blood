@@ -18,10 +18,10 @@ pub enum Msg {
     Sheet(SheetMsg)
     /// The person agreed, in an alert that named all of it.
     Lose(git.repository.Doomed)
-    /// Brings back what was given up last.
-    BringBack
-    /// Stage everything, and then write the commit.
-    StageThenCommit
+    /// Brings back the very thing that the alert named.
+    BringBack(git.repository.Kept)
+    /// Stage these files, all that the alert counted, and then write the commit.
+    StageThenCommit(Vec<str>)
     /// Stage these too, although they are in conflict.
     StageAnyway(Vec<str>)
     Toast(kit.ToastMsg)
@@ -77,13 +77,14 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
             let loss = doomed.named()
             s.expect(ticket, if loss is .Attic(a) { .Emptied(a.places.clone()) } else { .Did(lost_words(loss)) })
         }
-        .BringBack => if s.repo is .Some(r) && s.kept.try_pop() is .Some(lost) {
+        .BringBack(kept) => if s.repo is .Some(r) && s.kept.find_index({ l => l.kept == kept }) is .Some(i) {
+            let lost = s.kept.try_remove(i) ?? return []
             s.toasts.clear("lost", mut cmds) { m => .Toast(m) }
             let ticket = git.repository.Lose.restore(r, lost.kept)
             s.expect(ticket, .Back(lost))
         }
-        .StageThenCommit => if s.repo is .Some(r) {
-            let ticket = git.repository.Stage.stage(r, [f.path.clone() for f in s.status.files])
+        .StageThenCommit(paths) => if s.repo is .Some(r) {
+            let ticket = git.repository.Stage.stage(r, paths)
             s.expect(ticket, .ThenCommit)
         }
         .StageAnyway(paths) => s.stage_these(paths)
@@ -95,19 +96,19 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
     asks
 }
 /// The keyboard goes to this panel.
-fn State.go(mut s: State, p: Panel) {
+priv fn State.go(mut s: State, p: Panel) {
     s.filtering = .None
     s.front = p
     s.wants = .Some(p)
 }
-fn State.show(mut s: State, t: Tab) {
+priv fn State.show(mut s: State, t: Tab) {
     if t.panel() is .Branches { s.branch_tab = t }
     if t.panel() is .Commits { s.commit_tab = t }
     s.go(t.panel())
 }
 
 /// So far into the row of a file is its mark.
-const MARK: f32 = 30.0
+priv const MARK: f32 = 30.0
 priv fn State.on_list(mut s: State, t: Tab, move act: kit.list.Act, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
     needs {
         git.repository.Look, git.repository.Stage, git.repository.Names, git.repository.Shelf
@@ -155,7 +156,7 @@ pub fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
             s.filtering = .Some(t)
             s.wants = .Some(t.panel())
         }
-        .Refresh => s.refresh()
+        .Refresh => s.try_again()
         .Undo => s.ask_undo(mut cmds)
         .Log => s.log_on = !s.log_on
         .StashAll => s.sheet.open_name(.Stash, "")

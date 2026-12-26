@@ -7,12 +7,18 @@ priv const RAN: f32 = 112.0
 priv const TITLE_GAP: f32 = 14.0
 /// The line about files that nobody can tell about.
 priv const DOUBT: f32 = 26.0
+/// The one about what can be out of date.
+priv const STALE: f32 = 34.0
 
 fn State.draw_main(s: State, w: f32, h: f32, f: block.Frame, left: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, h), fill: p.content })
     let top: f32 = if f.bar_elsewhere { 0.0 } else { block.BAR }
     if top > 0.0 { s.draw_bar(w, std.num.max(0.0, f.buttons - left), p, mut v) }
     let ran: f32 = if s.log_on && h > 360.0 { RAN } else { 0.0 }
+    if !s.stale_words().is_empty() {
+        kit.place(mut v, "stale", ui.Rect.new(0.0, top, w, STALE)) { mut v => s.draw_stale(w, p, mut v) }
+        top += STALE
+    }
     let doubt: f32 = if s.status.unsure > 0 { DOUBT } else { 0.0 }
     if doubt > 0.0 { kit.place(mut v, "doubt", ui.Rect.new(0.0, top, w, doubt)) { mut v => s.draw_doubt(w, p, mut v) } }
     let room = std.num.max(1.0, h - top - doubt - ran)
@@ -31,6 +37,21 @@ fn State.draw_main(s: State, w: f32, h: f32, f: block.Frame, left: f32, p: kit.P
     } }
 }
 
+priv fn State.draw_stale(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    rule(mut v, w, p)
+    let font = p.font(.Callout)
+    let line = p.line(.Callout)
+    let wide: f32 = 70.0
+    let room = std.num.max(1.0, w - TITLE_GAP * 3.0 - wide)
+    let words = kit.shorten(mut v, s.stale_words(), font, room, .End)
+    let at = ui.Rect.new(TITLE_GAP, std.f32.round((STALE - line) / 2.0) + 1.0, room, line)
+    kit.place_text(mut v, "words", words, at, font, p.label)
+    let h = p.height(.Small)
+    let at = ui.Rect.new(w - TITLE_GAP - wide, std.f32.round((STALE - h) / 2.0), wide, h)
+    kit.place(mut v, "again", at) { mut v =>
+        kit.button(mut v, "button", "Try Again", kit.Button { size: .Small }, p, .Run(Act.Refresh.id()))
+    }
+}
 /// What the list of files leaves out, and why.
 priv fn State.draw_doubt(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     rule(mut v, w, p)

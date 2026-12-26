@@ -33,18 +33,6 @@
   "apps/file-explorer/views": {
     "reach": 2
   },
-  "apps/git": {
-    "reach": 1
-  },
-  "apps/git/repository": {
-    "reach": 13
-  },
-  "apps/git/repository/live": {
-    "reach": 1
-  },
-  "apps/git/repository/screens": {
-    "reach": 5
-  },
   "apps/pixelbook": {
     "cases": 1
   },

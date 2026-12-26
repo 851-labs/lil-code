@@ -15,9 +15,9 @@ fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
     let spec = replay.window.spec("Miso Git", s.tools.unseen.size ?? ui.Size { w: WIDE, h: HIGH }, s.look)
     spec.least = ui.Size { w: 640.0, h: 400.0 }
     spec.faces = kit.theme_faces()
-    sh.window(.Main, s.block.offer().about.title, move spec, .Run(Act.Close.command().id))
+    sh.window(.Main, s.block.about().title, move spec, .Run(Act.Close.command().id))
     sh.on_open(.Start)
-    sh.on_quit(.Run(Act.Quit.command().id), false)
+    sh.on_quit(.Run(Act.Quit.command().id), s.ending is .Some(_))
 }
 priv fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let (w, h) = (v.vw, v.vh)

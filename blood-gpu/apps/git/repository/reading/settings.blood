@@ -20,7 +20,7 @@ pub fn settings(d: [u8]) -> Option<Vec<Setting>> {
     .Some(move out)
 }
 /// The last one counts.
-pub fn value_of(all: Vec<Setting>, key: str) -> Option<str> {
+fn value_of(all: Vec<Setting>, key: str) -> Option<str> {
     let found: Option<str> = .None
     for s in all { if s.key == key { found = .Some(s.value.clone()) } }
     found

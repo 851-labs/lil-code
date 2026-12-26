@@ -1,0 +1,34 @@
+/// What a frame costs with many chosen files.
+namespace git.repository.screens
+
+/// The block with this many changed files, all of them chosen.
+priv fn many(files: u64) -> kit.testing.Desk<Page, Msg> {
+    let d = opened()
+    d.page.inner.status.files = [
+        git.repository.Change { path: "a folder with a long name/file number $i.txt", unstaged: .Changed } for i in 0..files
+    ]
+    d.page.inner.lay(.Files)
+    d.page.inner.lists[index(.Files)].rows.picks.all(files, 0)
+    d.redraw()
+    d.frames(6)
+    d
+}
+/// Allocations of one offer and of one frame.
+priv fn cost(files: u64) -> (u64, u64) {
+    let d = many(files)
+    let s: view State = d.page.inner
+    assert s.files().len() == files && s.titled(.Stage) == "Stage $files Files"
+    let before = std.perf.heap_allocs()
+    let o = s.offer()
+    let offer = std.perf.heap_allocs() - before
+    assert !o.commands.is_empty()
+    let before = std.perf.heap_allocs()
+    d.redraw()
+    d.frames(1)
+    (offer, std.perf.heap_allocs() - before)
+}
+test "an offer and a frame cost the same for ten thousand chosen files as for a hundred" {
+    let (few, all) = (cost(100), cost(10_000))
+    assert all.0 < few.0 + 20
+    assert all.1 < few.1 + 50
+}

@@ -36,7 +36,7 @@ fn State.ask_undo(s: State, mut cmds: ui.Cmds<Msg>) {
         .Tag(t) => ("Do you want to bring back the tag “${t.name}”?", "It will be at ${t.at.short()} again.")
     }
     let ask = ui.Alert.new<Msg>(title, text)
-    ask.button("Bring Back", .Normal, .BringBack)
+    ask.button("Bring Back", .Normal, .BringBack(last.kept.clone()))
     ask.cancel("Cancel")
     cmds.alert(move ask)
 }
@@ -57,7 +57,7 @@ fn State.ask_stage_all(s: State, mut cmds: ui.Cmds<Msg>) {
     let also = if n == 0 { "" } else { " $n of them ${if n == 1 { "is" } else { "are" }} in conflict, and git takes that for solved." }
     let text = "$what changes. You can still write the message before $them committed.$also"
     let ask = ui.Alert.new<Msg>("Nothing is staged. Do you want to stage all changes?", text)
-    ask.button("Stage All", .Normal, .StageThenCommit)
+    ask.button("Stage All", .Normal, .StageThenCommit(paths_of(s.status.files)))
     ask.cancel("Cancel")
     cmds.alert(move ask)
 }

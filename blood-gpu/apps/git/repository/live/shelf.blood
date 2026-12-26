@@ -20,7 +20,7 @@ fn Shop.apply(mut s: Shop, id: git.repository.Oid, how: Back)
     let hex = checked(id)?
     s.ready()?
     if !s.stashes({ => true })?.any({ one => one.id == id }) { fail fault(.Missing) }
-    s.has_room_for(hex)?
+    s.must_have_room_for(hex)?
     let a = s.change(["stash", "apply", hex])?
     if a.code != 0 {
         if !std.text.from_utf8_lossy(a.out).contains("CONFLICT") { fail why(a) }
@@ -29,7 +29,7 @@ fn Shop.apply(mut s: Shop, id: git.repository.Oid, how: Back)
     if how is .Pop { s.drop(id)? }
 }
 /// Git brings back what it follows first, and only then finds out that a new file is in the way.
-priv fn Shop.has_room_for(mut s: Shop, hex: str)
+priv fn Shop.must_have_room_for(mut s: Shop, hex: str)
     needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
     let .Some(o) = s.open else { fail fault(.NoRepository) }
     let root = o.places.root.clone()
@@ -41,7 +41,7 @@ priv fn Shop.has_room_for(mut s: Shop, hex: str)
     }
 }
 fn Shop.drop(mut s: Shop, id: git.repository.Oid)
-    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
     let all = s.stashes({ => true })?
     let n = all.find_index({ one => one.id == id }) ?? fail fault(.Missing)
     let a = s.change(["stash", "drop", "stash@{$n}"])?

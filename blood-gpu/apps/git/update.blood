@@ -42,13 +42,16 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
         }
         .Look(look) => s.look = look
         .ToggleHud => s.tools.toggle_hud()
+        .End(m) => s.on_end(m, mut cmds)
     }
 }
 priv fn State.hear(
     mut s: State, news: Vec<git.repository.Heard>, mut cmds: ui.Cmds<Msg>
 ) needs { git.repository.Look, git.repository.Stage } {
     for h in news {
+        let is_refused = s.block.is_refusal(h)
         cmds.scope(|move m: git.repository.screens.Msg| -> Msg { .In(move m) }) { mut c => s.block.hear(h, mut c) }
+        s.end_after(is_refused, mut cmds)
     }
 }
 priv fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>)
@@ -58,12 +61,11 @@ priv fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>)
     if act_called(command) is .Some(a) {
         return match a {
             .Commands => s.open_quick(false, mut cmds), .Keys => s.open_quick(true, mut cmds)
-            .Close | .Quit => {
-                s.block.close()
-                cmds.quit()
-            }
+            .Close | .Quit => s.quit(mut cmds)
         }
     }
+    // Whoever goes on working doesn't want to quit.
+    s.ending = .None
     let asks = cmds.scope(
         |move m: git.repository.screens.Msg| -> Msg { .In(move m) }
     ) { mut c => s.block.run(command, mut c) }

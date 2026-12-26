@@ -76,7 +76,7 @@ priv fn State.empty_words(s: State, t: Tab) -> str {
 }
 
 /// Words on one line of a row, from `x`, `w` wide.
-fn words_at(
+priv fn words_at(
     mut v: ui.View<kit.list.Act>, key: str, text: str, x: f32, w: f32, h: f32, font: ui.Font, ink: ui.Color
 ) {
     if w < 8.0 { return }

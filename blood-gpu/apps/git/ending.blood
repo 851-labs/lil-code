@@ -1,0 +1,52 @@
+/// Quitting while git changes something. It waits a little for the end, and then asks.
+namespace git
+
+/// How long quitting waits before it asks. A commit without hooks takes far less.
+priv const WAITS_MS: i64 = 3000
+
+/// Quitting waits for git, or has asked what to do.
+struct Ending { round: u64, asked: bool = false }
+@derive(Copy) enum EndMsg {
+    /// This round of waiting takes too long.
+    Late(u64)
+    Anyway, Wait
+}
+
+fn State.quit(mut s: State, mut cmds: ui.Cmds<Msg>) needs { git.repository.Look } {
+    if s.anyway || !s.block.is_changing() {
+        s.ending = .None
+        s.block.close()
+        cmds.quit()
+        return
+    }
+    // An alert that closed without an answer is no reason to stay forever, so asking for it again begins anew.
+    let waits = match s.ending { .Some(e) => !e.asked, .None => false }
+    if waits { return }
+    s.rounds += 1
+    s.ending = .Some(Ending { round: s.rounds })
+    cmds.after(std.time.millis(WAITS_MS), .End(.Late(s.rounds)))
+}
+/// Goes on with quitting after an answer. Someone has to see that a change didn't work, so then the window stays.
+fn State.end_after(mut s: State, is_refused: bool, mut cmds: ui.Cmds<Msg>) needs { git.repository.Look } {
+    if is_refused { s.ending = .None }
+    if s.ending is .Some(_) && !s.block.is_changing() { s.quit(mut cmds) }
+}
+fn State.on_end(mut s: State, m: EndMsg, mut cmds: ui.Cmds<Msg>) needs { git.repository.Look } {
+    let .Some(e) = s.ending else { return }
+    match m {
+        .Late(round) => if e.round == round && !e.asked {
+            s.ending = .Some(Ending { round, asked: true })
+            let text = "If you quit now, git finishes the step that it is at, and nothing after it. You see how it ended when you open the repository again."
+            let a = ui.Alert.new<Msg>("Git is still at work. Do you want to wait?", text)
+            a.button("Wait", .Normal, .End(.Wait))
+            a.button("Quit Anyway", .Destructive, .End(.Anyway))
+            cmds.alert(move a)
+        }
+        .Anyway => {
+            s.anyway = true
+            s.quit(mut cmds)
+        }
+        // It quits by itself once git is done, unless the person goes on working. Quitting again asks again.
+        .Wait => {}
+    }
+}

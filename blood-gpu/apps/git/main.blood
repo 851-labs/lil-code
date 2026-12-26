@@ -6,7 +6,7 @@ shareable extern service Bell { fn wake() = "git_ring" }
 /// The task that runs git rings here.
 layer Ringing: worker.Wake needs { Bell } { fn ring() { Bell.wake() } }
 
-const USAGE: str = """
+priv const USAGE: str = """
 Usage: git
 
 Shows a git repository and does with it what git does, by the keys of Lazygit. For now the repository is made up and on
@@ -57,13 +57,15 @@ pub fn main() -> u8 {
                 return 1
             }
             // Whoever commits is in the box's own settings, and nothing of this Mac's is used.
-            let setup = git.repository.live.Setup { home: box.clone(), more: ["GIT_CONFIG_NOSYSTEM=1"] }
+            let setup = git.repository.live.Setup {
+                home: box.clone(), papers: std.sys.Env.var("TMPDIR") ?? "/tmp", more: ["GIT_CONFIG_NOSYSTEM=1"]
+            }
             let (line, way) = git.repository.live.line()
             let held = std.sync.Mutex.new(git.repository.live.GitLink.new(line))
             provide { std.tasks.PoolTasks, Bell, Ringing, disk.Calls } {
                 scope {
                     let work = fork { git.repository.live.serve(way, fence, setup) }
-                    // A change that git is at goes on to its end without us.
+                    // The change that git is at goes on to its end without us.
                     defer std.tasks.Task.cancel(move work)
                     provide {
                         git.repository.live.Looks(held), git.repository.live.Stages(held)
@@ -80,7 +82,7 @@ pub fn main() -> u8 {
                         }) {}
                         r.close()
                     }
-                    let until = worker.clock_millis() + worker.LAST_SAVES_MS
+                    let until = worker.clock_millis() + if s.anyway { 0 } else { worker.LAST_SAVES_MS }
                     if !held.with({ mut l => l.settle(until) }) {
                         std.sys.Stdio.eprintln("git: something was still going on at the end")
                     }

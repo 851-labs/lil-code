@@ -44,7 +44,7 @@ priv fn Page.with(mut s: Page, msg: Option<Msg>, mut cmds: ui.Cmds<Msg>) {
     }
     s.world = std.sync.Mutex.into_inner(move held)
 }
-priv fn opened() -> kit.testing.Desk<Page, Msg> {
+fn opened() -> kit.testing.Desk<Page, Msg> {
     let world = git.repository.samples.harbor()
     let page = Page { inner: State.new(world.repo.root, world.now), world: move world }
     let cmds = ui.Cmds.new<Msg>()
@@ -64,6 +64,11 @@ priv fn choose(mut d: kit.testing.Desk<Page, Msg>, path: str) {
         run(mut d, .Down)
     }
     assert false
+}
+/// The answer to the alert about what was given up last.
+priv fn bring_back(mut d: kit.testing.Desk<Page, Msg>) {
+    let kept: view Vec<Lost> = d.page.inner.kept
+    d.say(.BringBack(kept[kept.len() - 1].kept.clone()))
 }
 priv fn change(d: kit.testing.Desk<Page, Msg>, path: str) -> git.repository.Change {
     let all: view Vec<git.repository.Change> = d.page.inner.status.files
@@ -169,7 +174,7 @@ test "what is discarded comes back, and nothing goes without an alert" {
     d.say(.Lose(git.repository.Doomed.of(d.page.inner.files_to_lose())))
     d.frames(6)
     assert d.page.world.read("tests/tide.rs") is .None && d.page.inner.kept.len() == 1
-    d.say(.BringBack)
+    bring_back(mut d)
     d.frames(6)
     assert d.page.world.read("tests/tide.rs") == text && d.page.inner.kept.is_empty()
 }
@@ -194,11 +199,11 @@ test "what can’t come back now can be brought back later" {
     d.say(.Lose(git.repository.Doomed.of(d.page.inner.files_to_lose())))
     d.frames(6)
     d.page.world.write("tests/tide.rs", .Some("written since"))
-    d.say(.BringBack)
+    bring_back(mut d)
     d.frames(6)
     assert d.page.inner.kept.len() == 1 && d.page.inner.toasts.on_screen("failed")
     d.page.world.write("tests/tide.rs", .None)
-    d.say(.BringBack)
+    bring_back(mut d)
     d.frames(6)
     assert d.page.inner.kept.is_empty() && d.page.world.read("tests/tide.rs") == text
 }
@@ -329,4 +334,50 @@ test "files that nobody can tell about are named in a line, and not called chang
     d.page.world.unsure = 1
     run(mut d, .Refresh)
     assert d.shows(words)
+}
+
+test "a look that fails says so over what is from before, until one works" {
+    let d = opened()
+    let files = d.page.inner.status.files.len()
+    d.page.world.blind = .Some(git.repository.Fault { kind: .Git, text: "Git can’t run." })
+    run(mut d, .Refresh)
+    let words = "Some of this can be out of date. Git can’t run."
+    assert d.shows(words) && d.page.inner.status.files.len() == files && !d.page.inner.is_waiting()
+    d.page.world.blind = .None
+    d.click_at(W - 50.0, d.place(words).y + 6.0)
+    d.frames(6)
+    assert !d.shows(words) && d.page.inner.unread.is_empty()
+}
+test "what is gone by the time that git looks is no trouble" {
+    let d = opened()
+    d.page.world.blind = .Some(git.repository.Fault { kind: .Missing })
+    run(mut d, .Down)
+    assert d.page.inner.unread.is_empty() && !d.page.inner.main.waits
+}
+test "a window that doesn't hear of changes says so, and tries again" {
+    let d = opened()
+    d.page.world.is_deaf = true
+    d.page.inner.is_deaf = true
+    run(mut d, .Refresh)
+    let words = "What other programs change doesn’t show by itself."
+    assert d.shows(words) && d.page.inner.is_deaf
+    d.page.world.is_deaf = false
+    run(mut d, .Refresh)
+    assert !d.shows(words)
+}
+test "what comes back is what the alert named, whatever was discarded since" {
+    let d = opened()
+    for path in ["src/boat.rs", "src/tide.rs"] {
+        choose(mut d, path)
+        d.say(.Lose(git.repository.Doomed.of(d.page.inner.files_to_lose())))
+        d.frames(6)
+    }
+    let named = d.page.inner.kept[0].kept.clone()
+    d.say(.BringBack(named.clone()))
+    d.frames(6)
+    assert change(d, "src/boat.rs").path == "src/boat.rs"
+    assert d.page.inner.kept.len() == 1 && d.page.inner.kept[0].kept != named
+    // A second yes to the same question does nothing.
+    d.say(.BringBack(named.clone()))
+    assert d.page.inner.kept.len() == 1
 }

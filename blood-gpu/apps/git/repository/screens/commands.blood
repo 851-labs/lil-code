@@ -86,7 +86,7 @@ fn Tab.place(t: Tab) -> str {
     }
 }
 /// The words for where the keyboard is now.
-fn State.places(s: State) -> Vec<str> {
+pub fn State.places(s: State) -> Vec<str> {
     if s.sheet.is_open() || s.filtering is .Some(_) { return [IN_TEXT] }
     let out: Vec<str> = [IN_GIT]
     match s.tab() {

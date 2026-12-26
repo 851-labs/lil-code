@@ -30,7 +30,7 @@ pub fn Change.words(c: Change) -> str {
         "$what, partly staged"
     } else if c.has_staged() { "$what, staged" } else { what }
 }
-pub fn Mark.word(m: Mark) -> str {
+priv fn Mark.word(m: Mark) -> str {
     match m {
         .Same => "unchanged", .Added => "added", .Changed => "changed", .Removed => "deleted", .Renamed => "renamed"
         .Copied => "copied", .Retyped => "another type"
@@ -42,7 +42,7 @@ pub fn Mark.letter(m: Mark) -> str {
         .Same => " ", .Added => "A", .Changed => "M", .Removed => "D", .Renamed => "R", .Copied => "C", .Retyped => "T"
     }
 }
-pub fn Conflict.words(c: Conflict) -> str {
+priv fn Conflict.words(c: Conflict) -> str {
     match c {
         .BothChanged => "changed on both sides", .BothAdded => "added on both sides"
         .BothRemoved => "deleted on both sides", .OursAdded => "added here", .TheirsAdded => "added there"

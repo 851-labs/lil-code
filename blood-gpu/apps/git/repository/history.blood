@@ -6,13 +6,6 @@ namespace git.repository
 pub fn Oid.short(o: Oid) -> str { o.hex[0..std.num.min(o.hex.len(), 7)].clone() }
 
 @derive(Eq) pub struct Person { pub name: str, pub email: str = "" }
-/// The first letters of the first and the last name.
-pub fn Person.initials(p: Person) -> str {
-    let words = std.text.split_whitespace(p.name)
-    if words.is_empty() { return "?" }
-    let first = first_letter(words[0])
-    if words.len() == 1 { first } else { "$first${first_letter(words[words.len() - 1])}" }
-}
 priv fn first_letter(word: str) -> str {
     for i in 1..word.len() { if word.is_char_boundary(i) { return std.text.upper(word[0..i]) } }
     std.text.upper(word)

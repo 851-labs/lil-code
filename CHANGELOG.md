@@ -68,6 +68,7 @@
 - Open the settings of Miso Code in a window with Command-comma: search them, choose for yourself or for the project, give commands other keys, and open the files behind them, in the Metal prototype.
 - Start Miso Git, a window on a repository with the panels and keys of Lazygit: files, branches, commits with their graph, stashes and changes. For now the repository is made up and no git runs, in the Metal prototype.
 - See in Miso Git how much of what you discarded is still kept for Undo, and delete it with Empty Kept Files, in the Metal prototype.
+- Keep a commit in Miso Git when you quit while its hooks still run, and ask before quitting on it. Say when what shows can be out of date, in the Metal prototype.
 - Let two apps save the same settings, drafts or keys at once without an error, and remove what a save left that was cut off, in the Metal prototype.
 - Say so when an option of a command has nothing after it, so that `./b code --data` can’t open your own settings, in the Metal prototype.
 

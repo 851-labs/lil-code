@@ -27,28 +27,32 @@ fn Shop.ready(mut s: Shop)
 /// Runs git to its end, whoever waits for it. Git finds the repository from its folder as in a terminal: hooks would
 /// inherit a GIT_DIR. `told` is what the log shows instead of `words`.
 fn Shop.change(mut s: Shop, move words: Vec<str>, move input: Vec<u8> = [], move told: Vec<str> = []) -> Answer
-    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
     let .Some(o) = s.open else { fail fault(.NoRepository) }
     let env = s.setup.env(s.fence, [one.clone() for one in CHANGES])
     with_settings(mut env, [Given { key: g.0.clone(), value: g.1.clone() } for g in GIVEN])
     let order = Order {
-        words: move words, folder: o.places.root.clone(), env: move env, input: move input, does: .Change
+        words: move words, folder: o.places.root.clone(), env: move env, input: move input
         told: move told
     }
-    let a = s.run(move order, { => true })?
-    // It goes on by itself, and nobody knows its end.
+    let words = order.told_words()
+    let a = try { s.setup.change(move order)? } catch {
+        std.sys.IoError { kind, .. } => fail no_git(kind)
+        _ => ?
+    }
+    s.ran.push(git.repository.Ran { words: move words, code: a.code, ms: a.ms, reads: false })
     if a.cut { fail fault(.Git, "Git says too much. Look whether it did what you wanted.") }
     a
 }
 /// The same, when any code but 0 is trouble.
 fn Shop.must(mut s: Shop, move words: Vec<str>, move input: Vec<u8> = [], move told: Vec<str> = [])
-    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
     let a = s.change(move words, move input, move told)?
     if a.code != 0 { fail why(a) }
 }
 /// Paths go to the standard input: there can be more of them than a command line takes, and their bytes any.
 priv fn Shop.on_paths(mut s: Shop, words: Vec<str>, paths: Vec<str>)
-    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
     // Without a path git would take all of them.
     if paths.is_empty() { return }
     let all = words.clone()
@@ -182,6 +186,6 @@ fn Shop.tag(mut s: Shop, name: str, to: git.repository.Oid)
     if a.code != 0 { fail named(a) }
 }
 fn names_exactly(name: str) -> bool { git.repository.is_ref_name(name) && git.repository.reading.is_exact(name) }
-fn named(a: Answer) -> git.repository.Fault {
+priv fn named(a: Answer) -> git.repository.Fault {
     if a.err.contains("already exists") && !a.err.contains("no checkout") { fault(.Exists) } else { why(a) }
 }
