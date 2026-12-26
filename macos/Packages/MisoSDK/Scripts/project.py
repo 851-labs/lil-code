@@ -128,8 +128,47 @@ def project(document):
             raise ValueError(f"Swift alias collides with {name}")
         schemas[name] = {"type": "integer", "format": fmt, "minimum": 0}
 
+    # Workspace snapshots and events embed the same records as the individual
+    # reads. Share their generated types and validation, checking the entire
+    # nested shape before substituting references.
+    def share(ref, target):
+        old, new = schemas[ref], schemas[target]
+        if old == {"$ref": "#/components/schemas/" + target}:
+            return
+        def compare(a, b):
+            if a == b:
+                return
+            if isinstance(a, dict) and isinstance(b, dict) and a.keys() == b.keys():
+                if "$ref" in a:
+                    share(a["$ref"].split("/")[-1], b["$ref"].split("/")[-1])
+                else:
+                    for key in a:
+                        compare(a[key], b[key])
+            elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+                for x, y in zip(a, b):
+                    compare(x, y)
+            else:
+                raise ValueError(f"Review differing shapes for {ref} and {target}")
+        compare(old, new)
+        schemas[ref] = {"$ref": "#/components/schemas/" + target}
+
+    share("ThreadListResultThread", "ThreadReadResultThread")
+    for prefix in ("ChangeEvent", "WorkspaceReadResult"):
+        share(prefix + "Thread", "ThreadReadResultThread")
+        share(prefix + "Sidebar", "SidebarReadResult")
+        share(prefix + "Account", "AccountListResultAccount")
+        share(prefix + "ProjectView", "ProjectListResultProjectView")
+    share("WorkspaceReadResultAgent", "AgentListResultAgent")
+    for suffix in ("Approval", "Question", "Turn", "Entry"):
+        share("ChangeEvent" + suffix, "ThreadReadResult" + suffix)
+
     # Swift generates a closed enum for oneOf and drops sibling properties.
     # Decode the shared identity and the tagged payload from the same object.
+    change = schemas["ChangeEvent"]
+    for variant in change["oneOf"]:
+        variant["properties"].update(change["properties"])
+        variant["required"].extend(change["required"])
+    schemas["ChangeEvent"] = {"oneOf": change["oneOf"]}
     entry = schemas["ThreadReadResultEntry"]
     schemas["ThreadReadResultEntryContent"] = {"oneOf": entry.pop("oneOf")}
     schemas["ThreadReadResultEntryHeader"] = entry

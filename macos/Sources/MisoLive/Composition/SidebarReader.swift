@@ -30,18 +30,21 @@ struct SidebarReader: Sendable {
 
     func read(_ setup: LocalSetup) async throws -> WorkspaceCatalog {
         guard try await api.currentClient() == grant else { throw ServiceFailure.denied }
+        let snapshot = try await api.readWorkspace()
+        guard try await api.currentClient() == grant else { throw ServiceFailure.denied }
+        return try await catalog(snapshot, setup: setup)
+    }
+
+    fileprivate func catalog(_ snapshot: MisoAPI.Workspace, setup: LocalSetup) async throws -> WorkspaceCatalog {
+        try Task.checkCancellation()
         let settings = try setup.readSettings() ?? LocalSettings(deviceID: deviceID)
         guard settings.deviceID == deviceID else { throw ServiceFailure.changed }
-        async let tools = api.listAgents()
-        async let connections = api.listAccounts()
-        async let folders = api.listProjects()
-        async let history = api.listThreads(includeArchived: true)
-        async let organization = api.readSidebar()
-        let (agents, accounts, projects, threads, sidebar) =
-            try await (tools, connections, folders, history, organization)
-        guard try await api.currentClient() == grant else { throw ServiceFailure.denied }
-        try Task.checkCancellation()
-        var result = WorkspaceCatalog(deviceID: deviceID)
+        guard let sidebar = snapshot.sidebar else { throw ServiceFailure.denied }
+        let agents = snapshot.agents
+        let accounts = snapshot.accounts
+        let projects = snapshot.projects
+        let threads = snapshot.threads
+        var result = WorkspaceCatalog(deviceID: deviceID, snapshot: snapshot)
         for provider in LocalProvider.allCases {
             guard let item = agents.first(where: { $0.agent == provider.rawValue && $0.requiresAccount })
             else { continue }
@@ -124,8 +127,7 @@ struct SidebarReader: Sendable {
     func transcript(for row: MisoAPI.ThreadRecord, before: UInt64? = nil) async throws -> MisoAPI.Transcript {
         guard try await api.currentClient() == grant else { throw ServiceFailure.denied }
         let page = try await api.readTranscript(id: row.threadID, before: before)
-        guard page.thread.ownerID == row.ownerID, page.thread.projectID == row.projectID,
-            page.thread.accountID == row.accountID, page.thread.agent == row.agent,
+        guard page.thread.matches(row),
             page.thread.location == row.location, try await api.currentClient() == grant
         else { throw ServiceFailure.changed }
         return page
@@ -155,21 +157,8 @@ struct SidebarReader: Sendable {
         return client
     }
 
-    /// Coalesce bursts during streaming. The initial ready event and each
-    /// reconnect force a fresh list, even when invalidations were missed.
-    func changes() -> AsyncThrowingStream<Void, Error> {
-        AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { output in
-            let listener = Task {
-                do {
-                    for try await _ in try await api.events() {
-                        try Task.checkCancellation()
-                        output.yield(())
-                    }
-                    output.finish()
-                } catch { output.finish(throwing: error) }
-            }
-            output.onTermination = { _ in listener.cancel() }
-        }
+    fileprivate func changes(after cursor: String) async throws -> MisoAPI.Changes {
+        try await api.events(after: cursor)
     }
 }
 
@@ -226,6 +215,10 @@ extension WorkspaceAccess {
 }
 
 extension LiveApplication {
+    private var browsers: [ConversationBrowser] {
+        windows.values.map(\.browser) + draftWindows.values.map(\.browser)
+    }
+
     func observeSidebar(using service: LocalService, reader current: SidebarReader? = nil) {
         guard self.service === service, !quitting else { return }
         // Restored rows can be clicked before the event task gets its first
@@ -245,23 +238,49 @@ extension LiveApplication {
                     guard !Task.isCancelled, self?.service === service else { return }
                     self?.sidebarReader = reader
                 }
+                var snapshot = current == nil ? nil : self?.catalog.snapshot
                 var delay = Duration.milliseconds(250)
                 while !Task.isCancelled {
+                    var connected = false
                     do {
-                        for try await _ in reader.changes() {
+                        if snapshot == nil {
                             let readAt = ContinuousClock.now
                             let next = try await reader.read(setup)
                             guard !Task.isCancelled, let self, !quitting, self.service === service else { return }
+                            snapshot = next.snapshot
                             updateCatalog(next, readAt: readAt)
-                            delay = .milliseconds(250)
-                            try await clock.sleep(for: .milliseconds(160))
+                            for browser in browsers { browser.reload(using: reader) }
                         }
+                        guard let start = snapshot else { throw ServiceFailure.changed }
+                        let stream = try await reader.changes(after: start.cursor)
+                        connected = true
+                        for try await group in stream {
+                            guard !Task.isCancelled, let self, !quitting, self.service === service else { return }
+                            guard let updated = try snapshot?.applying(group), case .saved(_, let changes) = group
+                            else {
+                                snapshot = nil
+                                break
+                            }
+                            if changes.contains(where: \.affectsCatalog) {
+                                let readAt = ContinuousClock.now
+                                let next = try await reader.catalog(updated, setup: setup)
+                                guard !Task.isCancelled, !quitting, self.service === service else { return }
+                                updateCatalog(next, readAt: readAt)
+                            }
+                            for browser in browsers {
+                                await browser.apply(changes, using: reader)
+                            }
+                            snapshot = updated
+                            delay = .milliseconds(250)
+                        }
+                        if snapshot == nil { continue }
                     } catch MisoAPI.Failure.server(401, _, _), MisoAPI.Failure.server(403, _, _) {
                         throw ServiceFailure.denied
                     } catch is CancellationError { return } catch let problem as ServiceFailure {
                         throw problem
                     } catch let problem as LocalSetupError { throw problem } catch {
-                        // Reconnect the same reader, never restart a stopped service.
+                        // Only an established stream can resume after transport loss.
+                        if !connected || error as? MisoAPI.Failure == .invalidResponse { snapshot = nil }
                     }
                     try await clock.sleep(for: delay)
                     delay = min(.seconds(8), delay * 2)

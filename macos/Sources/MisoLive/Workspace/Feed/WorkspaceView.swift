@@ -21,11 +21,11 @@ package struct WorkspaceView: Sendable, Equatable {
 /// The visible, contiguous history for one thread, including any requested older pages.
 package struct FeedTranscript: Sendable, Equatable {
     package let sequence: Int64
-    package let thread: MisoAPI.ThreadRecord
-    package let turns: [MisoAPI.Turn]
-    package let entries: [MisoAPI.Entry]
-    package let question: MisoAPI.Question?
-    package let pending: [MisoAPI.Approval]
+    package internal(set) var thread: MisoAPI.ThreadRecord
+    package internal(set) var turns: [MisoAPI.Turn]
+    package internal(set) var entries: [MisoAPI.Entry]
+    package internal(set) var question: MisoAPI.Question?
+    package internal(set) var pending: [MisoAPI.Approval]
     package let before: UInt64?
 }
 
@@ -36,8 +36,8 @@ extension FeedTranscript {
         let earlier = prefix.turns.filter { !existing.contains($0.turnID) }
         let additions = prefix.entries.filter { !existing.contains($0.turnID) && !entryIDs.contains($0.entryID) }
         self.init(
-            sequence: prefix.sequence, thread: prefix.thread, turns: earlier + history.turns,
-            entries: additions + history.entries, question: prefix.question, pending: prefix.pending,
+            sequence: prefix.sequence, thread: history.thread, turns: earlier + history.turns,
+            entries: additions + history.entries, question: history.question, pending: history.pending,
             before: prefix.before)
     }
 
@@ -67,5 +67,16 @@ extension FeedTranscript {
             history.entries.filter { oldIDs.contains($0.turnID) && !newEntries.contains($0.entryID) }
             + head.entries
         before = oldTurns.isEmpty ? head.before : history.before
+    }
+}
+
+extension MisoAPI.Change {
+    var affectsCatalog: Bool {
+        switch self {
+        case .thread, .account, .sidebar, .project, .removed("account", _), .removed("project", _),
+            .removed("thread", _):
+            true
+        default: false
+        }
     }
 }

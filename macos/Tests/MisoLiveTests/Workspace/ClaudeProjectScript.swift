@@ -33,7 +33,7 @@ actor ClaudeProjectScript: ClientTransport {
             isSubscription: true, projectURL: URL(filePath: "/project"), verifiedProject: nil)
     }
 
-    private func call(_ args: [String], _ input: Data) throws -> Data {
+    private func call(_ args: [String], _ input: Data) async throws -> Data {
         switch args.first {
         case "discover": return Data(ServiceScript.vacant.utf8)
         case "ensure": return Data(ServiceScript.launched.utf8)
@@ -61,6 +61,7 @@ actor ClaudeProjectScript: ClientTransport {
             try #require(request["location"] as? [String: String] == ["kind": "local"])
             try #require(request["prompt"] as? String == "Review the notes")
             step = .decline
+            await publish()
             return Data(#"{"threadId":"t","turnId":"u"}"#.utf8)
         case "approval.respond":
             let decision = try #require(request["decision"] as? String)
@@ -74,6 +75,7 @@ actor ClaudeProjectScript: ClientTransport {
             default: throw ServiceFailure.denied
             }
             decisions.append(decision)
+            await publish()
             return Data(#"{"ok":true}"#.utf8)
         default: throw ServiceFailure.denied
         }
@@ -114,6 +116,20 @@ actor ClaudeProjectScript: ClientTransport {
             """
     }
 
+    private func publish() async {
+        let ids = #""threadId":"t","ownerId":"\#(owner)","turnId":"u""#
+        let answer = step == .completed ? "Review complete" : "Reviewing"
+        await reads.commit([
+            ("thread", "\"thread\":\(thread)"),
+            ("turn", #""turn":{\#(ids),"startedAt":1,"number":1,"access":"edit","status":"\#(status)"}"#),
+            (
+                "entry",
+                #""entry":{\#(ids),"entryId":"answer","position":1,"kind":"message","role":"assistant","text":"\#(answer)"}"#
+            ),
+            ("approval", ids + ",\"approval\":\(pending.isEmpty ? "null" : pending)"),
+        ])
+    }
+
     func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (
         HTTPResponse, HTTPBody?
     ) {
@@ -125,20 +141,23 @@ actor ClaudeProjectScript: ClientTransport {
                 """
         case "apiList":
             let methods = [
-                ("thread.list", "read"), ("thread.read", "read"), ("project.list", "read"),
+                ("workspace.read", "read"), ("thread.read", "read"), ("project.list", "read"),
                 ("thread.start", "run"), ("turn.start", "run"), ("turn.cancel", "run"),
                 ("approval.respond", "approve"),
             ].map { name, grant in
                 #"{"name":"\#(name)","grant":"\#(grant)","mutation":\#(grant != "read"),"summary":"fixture"}"#
             }
             json = #"{"methods":[\#(methods.joined(separator: ","))]}"#
-        case "threadList":
-            json = #"{"threads":[\#(step == .idle ? "" : thread)]}"#
+        case "workspaceRead":
+            json = """
+                {"cursor":"c\(step.rawValue)","agents":[],"accounts":[],"threads":[\(step == .idle ? "" : thread)],
+                 "projects":[{"projectId":"p","name":"Sample","trusted":true,"path":"/project"}]}
+                """
         case "threadRead":
             let ids = #""threadId":"t","ownerId":"\#(owner)","turnId":"u""#
             let answer = step == .completed ? "Review complete" : "Reviewing"
             json = """
-                {"seq":\(step.rawValue),"thread":\(thread),"pending":[\(pending)],
+                {"cursor":"c\(step.rawValue)","seq":\(step.rawValue),"thread":\(thread),"pending":[\(pending)],
                  "turns":[{\(ids),"startedAt":1,"number":1,"access":"edit","status":"\(status)"}],
                  "entries":[{\(ids),"entryId":"answer","position":1,"kind":"message","role":"assistant","text":"\(answer)"}]}
                 """

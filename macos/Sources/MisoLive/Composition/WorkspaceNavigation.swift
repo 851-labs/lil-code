@@ -20,6 +20,7 @@ struct WorkspaceCatalog: Sendable, Equatable {
     var directory: ConversationDirectory?
     var projectBindings: [String: String] = [:]
     var deviceID: String?
+    var snapshot: MisoAPI.Workspace?
 }
 
 extension LocalSetup {

@@ -69,14 +69,11 @@ package enum ConversationFailure: Error {
 
 @MainActor package struct ConversationClient {
     let prepare: @MainActor (ConversationRequest) throws -> ConversationOperation
-    let refresh: @MainActor () async -> Void
 
     package init(
         for drafts: WindowDrafts? = nil,
-        refresh: @escaping @MainActor () async -> Void = {},
         prepare: @escaping @MainActor (ConversationRequest) throws -> ConversationOperation
     ) {
-        self.refresh = refresh
         if let drafts {
             self.prepare = { [weak drafts] request in
                 guard let drafts, request.owner == ObjectIdentifier(drafts) else {

@@ -13,11 +13,10 @@ struct WireEntry: Codable, Hashable, Sendable {
         try content.encode(to: encoder)
     }
 
-    func kind(projectID: String?) throws -> MisoAPI.Entry.Kind {
+    func kind() throws -> MisoAPI.Entry.Kind {
         switch content {
         case .case1(let message):
-            let attachments = try (message.attachments ?? []).map { file in
-                guard file.projectId == projectID else { throw MisoAPI.Failure.invalidResponse }
+            let attachments = (message.attachments ?? []).map { file in
                 return MisoAPI.Attachment(
                     attachmentID: file.attachmentId, projectID: file.projectId, ownerID: file.ownerId,
                     name: file.name, mediaType: file.mediaType, byteLength: file.byteLength)

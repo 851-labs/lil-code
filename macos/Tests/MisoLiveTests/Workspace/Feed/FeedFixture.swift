@@ -30,7 +30,7 @@ actor FeedFixture: ClientTransport {
             """
             {\(fields),"projectId":\(jsonID(project)),"title":"\(title)","turnId":"u\(turns.last!)","status":"\(status)",
             "accountId":\(jsonID(account)),"agent":"fixture","location":\(location),
-            "path":\(jsonID(path)),"access":"\(access)","updatedAt":1}
+            "path":\(jsonID(path)),"access":"\(access)","updatedAt":\(id == "visible" ? 2 : 1)}
             """
         }
 
@@ -51,7 +51,7 @@ actor FeedFixture: ClientTransport {
                 "choices":["allow","deny"],"expiresAt":1234}
                 """
             return """
-                {"seq":\(sequence),"thread":\(record),"turns":[\(turns)],"entries":[\(entries)],
+                {"cursor":"start","seq":\(sequence),"thread":\(record),"turns":[\(turns)],"entries":[\(entries)],
                 "before":\(next),"pending":[\(status == "waiting" ? approval : "")]}
                 """
         }
@@ -70,7 +70,8 @@ actor FeedFixture: ClientTransport {
     private let project: String?
     private let scopes: [String]
     private let omitted: Set<String>
-    private let manualReady: Bool
+    private(set) var paths: [String] = []
+    private var position = 0
     private var failures: [String: Int] = [:]
     private var trusted = true
     private var readOverride: Row?
@@ -90,14 +91,13 @@ actor FeedFixture: ClientTransport {
 
     init(
         _ rows: [Row] = [Row()], scopes: [String] = ["read", "git"], omitted: Set<String> = [],
-        manualReady: Bool = false, account: String? = "a", project: String? = "p"
+        account: String? = "a", project: String? = "p"
     ) {
         self.rows = rows
         self.account = account
         self.project = project
         self.scopes = scopes
         self.omitted = omitted
-        self.manualReady = manualReady
     }
 
     func feed(accountID: String = "a", projectID: String? = "p") async throws -> WorkspaceFeed {
@@ -117,26 +117,52 @@ actor FeedFixture: ClientTransport {
         gate = nil
     }
     func fail(_ operation: String, status: Int) { failures[operation] = status }
-    func ready() { emit("event: ready\ndata: {}\n\n") }
-    func change(_ project: String? = "p") {
-        let hint = project.map { #"{ "projectId": "\#($0)" }"# } ?? "{}"
-        emit("event: changed\ndata: \(hint)\n\n")
-    }
+    func reset() { emit("event: reset\ndata: {\"type\":\"reset\"}\n\n") }
     func disconnect() { channel?.finish() }
 
+    func commit(_ fields: [(String, String)], complete: Bool = true) {
+        position += 1
+        for (index, pair) in fields.enumerated() {
+            let (name, payload) = pair
+            let end = complete && index == fields.count - 1 ? "id: c\(position)\n" : ""
+            let json = payload.replacingOccurrences(of: "\n", with: "")
+            emit("event: \(name)\n\(end)data: {\"cursor\":\"c\(position)\",\"type\":\"\(name)\",\(json)}\n\n")
+        }
+    }
+
+    func change(_ index: Int = 0) {
+        let row = rows[index]
+        let number = row.turns.last!
+        let fields = "\(row.fields),\"turnId\":\"u\(number)\""
+        commit([
+            ("thread", "\"thread\":\(row.record)"),
+            (
+                "turn",
+                #""turn":{\#(fields),"number":\#(number),"startedAt":1,"access":"\#(row.access)","status":"\#(row.status)"}"#
+            ),
+            (
+                "entry",
+                #""entry":{\#(fields),"entryId":"item\#(number)","position":1,"kind":"message","role":"assistant","text":"\#(row.title)"}"#
+            ),
+            ("approval", fields + ",\"approval\":null"),
+        ])
+    }
+
     func burst(_ count: Int) {
+        var changes: [(String, String)] = []
         for index in 0..<count {
             let row = index % rows.count
             rows[row].title = "Changed \(index)"
-            rows[row].sequence += 1
-            change()
+            changes.append(("thread", "\"thread\":\(rows[row].record)"))
         }
         rows[0].title = "Last visible update"
-        rows[0].sequence += 1
-        change()
-        // When the iterator asks for this final frame all burst hints have
-        // already passed through the feed, even on a slow test machine.
-        change("outside")
+        changes.append(("thread", "\"thread\":\(rows[0].record)"))
+        changes.append(
+            (
+                "entry",
+                #""entry":{\#(rows[0].fields),"turnId":"u2","entryId":"item2","position":1,"kind":"message","role":"assistant","text":"Last visible update"}"#
+            ))
+        commit(changes)
     }
 
     private func emit(_ frame: String) { channel?.yield(Array(frame.utf8)[...]) }
@@ -155,7 +181,7 @@ actor FeedFixture: ClientTransport {
             let (stream, output) = AsyncStream<ArraySlice<UInt8>>.makeStream()
             channel = output
             output.onTermination = { [weak self] _ in Task { await self?.finished() } }
-            if !manualReady { ready() }
+            paths.append(try #require(request.path))
             let bytes = stream.map { [weak self] frame in
                 await self?.pulled()
                 return frame
@@ -176,7 +202,7 @@ actor FeedFixture: ClientTransport {
                 {"clientId":"c","projectId":\(jsonID(project)),"accountId":\(jsonID(account)),"scopes":[\(scopes)]}
                 """
         case "apiList":
-            let names = ["project.list", "thread.list", "thread.read", "changes.diff", "git.branch.list"]
+            let names = ["workspace.read", "thread.read", "changes.diff", "git.branch.list"]
             let entries = names.filter { !omitted.contains($0) }.map { name in
                 let grant = name == "git.branch.list" ? "git" : "read"
                 return #"{"name":"\#(name)","grant":"\#(grant)","mutation":false,"summary":"fixture"}"#
@@ -188,10 +214,14 @@ actor FeedFixture: ClientTransport {
                 {"projects":[{"projectId":"p","name":"Sample","path":"/project","trusted":\(trusted)},
                 {"projectId":"outside","name":"Other","path":"elsewhere","trusted":true}]}
                 """
-        case "threadList":
-            #expect(input.projectId == project)
+        case "workspaceRead":
+            #expect(input.projectId == nil)
             listCount += 1
-            json = #"{"threads":[\#(rows.map(\.record).joined(separator: ","))]}"#
+            json = """
+                {"cursor":"c\(position)","agents":[],"accounts":[],"threads":[\(rows.map(\.record).joined(separator: ","))],
+                "projects":[{"projectId":"p","name":"Sample","path":"/project","trusted":\(trusted)},
+                {"projectId":"outside","name":"Other","path":"elsewhere","trusted":true}]}
+                """
         case "gitBranchList":
             #expect(input.projectId == "p")
             branchCount += 1

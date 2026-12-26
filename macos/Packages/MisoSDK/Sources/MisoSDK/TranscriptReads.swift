@@ -10,14 +10,17 @@ extension MisoAPI {
                 body: .json(.init(includeArchived: includeArchived ? true : nil, projectId: projectID))
             ).ok.body.json
         }
+        return try Self.threads(list.threads, projectID: projectID)
+    }
+
+    static func threads(_ values: [Components.Schemas.ThreadReadResultThread], projectID: String? = nil) throws
+        -> [ThreadRecord]
+    {
         var ids = Set<String>()
-        return try list.threads.map { thread in
-            guard projectID == nil || projectID == thread.projectId,
-                Self.hasReadIDs(
-                    thread.threadId, thread.projectId, thread.ownerId, thread.turnId, thread.accountId),
-                ids.insert(thread.threadId).inserted
+        return try values.map { thread in
+            guard projectID == nil || projectID == thread.projectId, ids.insert(thread.threadId).inserted
             else { throw Failure.invalidResponse }
-            return ThreadRecord(thread)
+            return try ThreadRecord(thread)
         }
     }
 
@@ -35,7 +38,7 @@ extension MisoAPI {
         }
         try Task.checkCancellation()
         let head = page.thread
-        guard head.threadId == id, Self.hasReadIDs(head.projectId, head.ownerId, head.turnId, head.accountId)
+        guard head.threadId.utf8.elementsEqual(id.utf8), Self.hasReadIDs(page.cursor)
         else { throw Failure.invalidResponse }
         if let before, let next = page.before, next >= before { throw Failure.invalidResponse }
 
@@ -55,9 +58,11 @@ extension MisoAPI {
             guard entry.threadId == id, entry.ownerId == head.ownerId, turnIDs.contains(entry.turnId),
                 Self.hasReadIDs(entry.entryId), entryIDs.insert(entry.entryId).inserted
             else { throw Failure.invalidResponse }
-            return Entry(
+            let result = Entry(
                 threadID: id, ownerID: entry.ownerId, turnID: entry.turnId, entryID: entry.entryId,
-                position: entry.position, kind: try value.kind(projectID: head.projectId))
+                position: entry.position, kind: try value.kind())
+            guard result.belongs(to: head.projectId) else { throw Failure.invalidResponse }
+            return result
         }
         let question = try page.question.map { question in
             guard question.threadId == id, question.turnId == head.turnId, Self.hasReadIDs(question.questionId)
@@ -74,13 +79,13 @@ extension MisoAPI {
             return try Approval(approval)
         }
         return Transcript(
-            sequence: page.seq, thread: ThreadRecord(head), turns: turns,
+            cursor: page.cursor, sequence: page.seq, thread: try ThreadRecord(head), turns: turns,
             entries: entries, question: question, pending: pending, before: page.before)
     }
 }
 
 extension MisoAPI.Approval {
-    fileprivate init(_ value: Components.Schemas.ThreadReadResultApproval) throws {
+    init(_ value: Components.Schemas.ThreadReadResultApproval) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         // The action is open JSON. Keep nested parameters and unknown keys, even on known kinds.
@@ -94,37 +99,11 @@ extension MisoAPI.Approval {
     }
 }
 
-// OpenAPI generates distinct types for the two response shapes. Convert them directly so a
-// sidebar refresh never has to serialize and decode the returned threads a second time.
 extension MisoAPI.ThreadRecord {
-    fileprivate init(_ thread: Components.Schemas.ThreadListResultThread) {
-        let location: Location =
-            switch thread.location {
-            case .case1(let local): Location(kind: local.kind.rawValue, base: nil)
-            case .case2(let tree): Location(kind: tree.kind.rawValue, base: tree.base)
-            }
-        self.init(
-            threadID: thread.threadId, projectID: thread.projectId, ownerID: thread.ownerId,
-            title: thread.title, agent: thread.agent, accountID: thread.accountId,
-            model: thread.model, effort: thread.effort, location: location,
-            baseCommit: thread.baseCommit, access: thread.access, turnID: thread.turnId,
-            status: thread.status, updatedAt: thread.updatedAt,
-            pinned: thread.pinned ?? false, archived: thread.archived ?? false,
-            parent: thread.parent.map { Parent(parentThreadID: $0.parentThreadId, parentTurnID: $0.parentTurnId) },
-            origin: thread.origin.map {
-                Origin(
-                    operation: $0.operation, sourceThreadID: $0.sourceThreadId, sourceTurnID: $0.sourceTurnId,
-                    inheritedTurns: $0.inheritedTurns, providerContext: $0.providerContext,
-                    filesRestored: $0.filesRestored)
-            },
-            imported: thread.imported.map {
-                Import(
-                    source: $0.source, fingerprint: $0.fingerprint,
-                    previewDigest: $0.previewDigest, historyOnly: $0.historyOnly)
-            }, path: thread.path)
-    }
-
-    fileprivate init(_ thread: Components.Schemas.ThreadReadResultThread) {
+    init(_ thread: Components.Schemas.ThreadReadResultThread) throws {
+        guard
+            MisoAPI.hasReadIDs(thread.threadId, thread.projectId, thread.ownerId, thread.turnId, thread.accountId)
+        else { throw MisoAPI.Failure.invalidResponse }
         let location: Location =
             switch thread.location {
             case .case1(let local): Location(kind: local.kind.rawValue, base: nil)

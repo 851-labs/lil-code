@@ -111,3 +111,80 @@ struct WorkspaceReadFacadeTests {
         #expect(await transport.requests.isEmpty)
     }
 }
+
+extension WorkspaceReadFacadeTests {
+    @Test func workspaceValidatesEveryListAndTheOptionalLayout() async throws {
+        let agent = #"{"agent":"fake","available":true,"requiresAccount":false}"#
+        let project = #"{"projectId":"p","name":"Project","trusted":true}"#
+        let account =
+            #"{"accountId":"a","name":"Local","agent":"fake","auth":"none","provider":"test","credentialStatus":"notRequired"}"#
+        let row =
+            #"{"threadId":"t","ownerId":"o","turnId":"u","agent":"fake","title":"Example","location":{"kind":"local"},"access":"none","status":"running","updatedAt":1}"#
+        let response = """
+            {"cursor":"start","agents":[\(agent)],"projects":[\(project)],"accounts":[\(account)],
+             "threads":[\(row)],"sidebar":{"groupBy":"none","pinnedThreadIds":["t"],"sections":[]}}
+            """
+        let transport = RecordingTransport(response)
+        let workspace = try await fixtureAPI(transport).readWorkspace()
+        #expect(workspace.cursor == "start" && workspace.sidebar?.pinned == ["t"])
+        #expect(workspace.threads.first?.threadID == "t" && workspace.projects.first?.projectID == "p")
+        try await check(transport, "workspace.read")
+        for item in [agent, project, account, row, #""t""#] {
+            let invalid = response.replacingOccurrences(of: "[\(item)]", with: "[\(item),\(item)]")
+            let api = try fixtureAPI(RecordingTransport(invalid))
+            await #expect(throws: MisoAPI.Failure.invalidResponse) { try await api.readWorkspace() }
+        }
+    }
+}
+
+extension WorkspaceReadFacadeTests {
+    @Test func streamValidatesNestedIdentitiesAndLayout() async throws {
+        let invalid = [
+            (
+                "thread",
+                #""thread":{"threadId":"","ownerId":"o","turnId":"u","agent":"fake","title":"T","location":{"kind":"local"},"access":"none","status":"running","updatedAt":1}"#
+            ),
+            (
+                "approval",
+                #""threadId":"t","turnId":"u","approval":{"threadId":"other","turnId":"u","agent":"fake","approvalId":"a","action":{},"cwd":"","scope":"once","choices":[],"expiresAt":1}"#
+            ),
+            (
+                "question",
+                #""threadId":"t","turnId":"u","question":{"threadId":"t","turnId":"old","questionId":"q","fields":[],"expiresAt":1}"#
+            ),
+            ("sidebar", #""sidebar":{"groupBy":"host","pinnedThreadIds":["t","t"],"sections":[]}"#),
+            (
+                "text",
+                #""threadId":"t","turnId":"u","entryId":"","ownerId":"o","position":1,"offset":0,"text":"message""#
+            ),
+        ]
+        for (name, fields) in invalid {
+            let frame = "event: \(name)\nid: c\ndata: {\"cursor\":\"c\",\"type\":\"\(name)\",\(fields)}\n\n"
+            let api = try fixtureAPI(RecordingTransport(frame, contentType: "text/event-stream"))
+            await #expect(throws: MisoAPI.Failure.invalidResponse) {
+                for try await _ in try await api.events(after: "start") {}
+            }
+        }
+    }
+
+    @Test func aLargeRecordAndAnUnknownLastFrameAdvanceOnlyTogether() async throws {
+        let output = String(repeating: "x", count: 32768)
+        let entry = """
+            {"threadId":"t","turnId":"u","entryId":"e","ownerId":"o","position":1,
+             "kind":"tool","state":"completed","call":{"type":"other"},"output":"\(output)"}
+            """.replacingOccurrences(of: "\n", with: "")
+        let frames =
+            "event: entry\ndata: {\"type\":\"entry\",\"cursor\":\"c\",\"entry\":\(entry)}\n\n"
+            + "event: future\nid: c\ndata: {\"type\":\"future\",\"cursor\":\"c\"}\n\n"
+        let api = try fixtureAPI(RecordingTransport(frames, contentType: "text/event-stream"))
+        var stream = try await api.events(after: "start").makeAsyncIterator()
+        guard case .saved("c", let changes) = try await stream.next(),
+            case .entry(let record) = changes.first
+        else {
+            Issue.record("Missing saved entry")
+            return
+        }
+        #expect(changes.count == 1 && record.kind == .tool(state: "completed", call: .other, output: output))
+        #expect(try await stream.next() == nil)
+    }
+}

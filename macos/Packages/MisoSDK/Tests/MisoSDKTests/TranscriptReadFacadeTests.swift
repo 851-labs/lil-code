@@ -32,7 +32,7 @@ struct TranscriptReadFacadeTests {
             {"threadId":"t1","ownerId":"d1","turnId":"u2","entryId":"m4","position":1,"kind":"message","role":"user","text":"ask"}
             """
         return """
-            {"seq":9223372036854775807,"before":\(older ? "null" : "2"),"futureSnapshot":{},
+            {"cursor":"start","seq":9223372036854775807,"before":\(older ? "null" : "2"),"futureSnapshot":{},
              "thread":\(head),
              "turns":[{"threadId":"t1","ownerId":"d1","turnId":"\(turn)","number":\(older ? 1 : 2),
                        "startedAt":11,"finishedAt":\(older ? "12" : "null"),
@@ -79,7 +79,7 @@ struct TranscriptReadFacadeTests {
         #expect(record.accountID == "a1" && record.access == "none")
         await #expect(throws: MisoAPI.Failure.invalidResponse) { try await list.listThreads(projectID: "p") }
         let page = """
-            {"seq":1,"thread":\(thread),"turns":[{"threadId":"t1","ownerId":"d1","turnId":"u1",
+            {"cursor":"start","seq":1,"thread":\(thread),"turns":[{"threadId":"t1","ownerId":"d1","turnId":"u1",
                 "number":1,"startedAt":1,"access":"none","status":"completed"}],"entries":[],"pending":[]}
             """
         let transcript = try await fixtureAPI(RecordingTransport(page)).readTranscript(id: "t1")
@@ -89,6 +89,7 @@ struct TranscriptReadFacadeTests {
 
     @Test func olderPagesKeepTheHeadApprovalAndPublicToolOutput() async throws {
         let newest = try await fixtureAPI(RecordingTransport(page(demo))).readTranscript(id: "t1", limit: 1)
+        #expect(newest.cursor == "start")
         #expect(newest.sequence == Int64.max && newest.before == 2 && newest.question == nil)
         #expect(newest.turns.first?.turnID == "u2" && newest.turns.first?.knownStatus == .waiting)
         #expect(newest.turns.first?.access == "read")
@@ -129,7 +130,7 @@ struct TranscriptReadFacadeTests {
             """
         }.joined(separator: ",")
         return """
-            {"seq":1,"thread":\(head),"pending":[],"before":null,
+            {"cursor":"start","seq":1,"thread":\(head),"pending":[],"before":null,
              "turns":[{"threadId":"t1","ownerId":"d1","turnId":"u1","number":1,
                        "access":"read","startedAt":1,"finishedAt":2,"status":"completed"}],
              "entries":[\(entries)],

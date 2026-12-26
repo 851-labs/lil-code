@@ -29,7 +29,7 @@ struct ConversationClientTests {
             let live = try #require(feature.client)
             var accepted: String?
             var attempts = 0
-            let interrupted = ConversationClient(refresh: live.refresh) { request in
+            let interrupted = ConversationClient { request in
                 let operation = try live.prepare(request)
                 guard case .submit(let draft) = request.action, case .deferred(let send) = operation.work
                 else { throw Probe.unexpectedOperation }
@@ -93,7 +93,7 @@ struct ConversationClientTests {
             let feature = content.model.conversations
             let live = try #require(feature.client)
             var competing: MisoAPI.Receipt?
-            let racing = ConversationClient(refresh: live.refresh) { request in
+            let racing = ConversationClient { request in
                 let operation = try live.prepare(request)
                 guard case .submit(let draft) = request.action, case .deferred(let send) = operation.work
                 else { throw Probe.unexpectedOperation }

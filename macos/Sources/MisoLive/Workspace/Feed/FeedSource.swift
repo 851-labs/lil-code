@@ -5,6 +5,9 @@ import MisoSDK
 struct FeedSource: Sendable {
     struct Request: Sendable {
         let view: WorkspaceView
+        let fresh: Bool
+        let previous: [String: FeedTranscript]
+        let finished: Set<String>
         let selected: Set<String>
         let older: [String: UInt64]
     }
@@ -33,9 +36,7 @@ struct FeedSource: Sendable {
             || !sameID(access.projectID, projectID)
         {
             issue = .denied
-        } else if (projectID != nil && !supports("project.list"))
-            || !supports("thread.list") || !supports("thread.read")
-        {
+        } else if !supports("workspace.read") || !supports("thread.read") {
             issue = .unsupported
         } else {
             issue = nil
@@ -44,8 +45,7 @@ struct FeedSource: Sendable {
         reviews = projectID != nil && supports("changes.diff")
     }
 
-    /// An omitted thread.list filter can return every project. Apply the
-    /// exact scope before fetching transcripts, active turns or patches.
+    /// Apply the exact scope before fetching transcripts or patches.
     private func includes(_ row: MisoAPI.ThreadRecord, in project: MisoAPI.Project?) -> Bool {
         guard sameID(row.ownerID, ownerID), sameID(row.accountID, accountID), sameID(row.projectID, projectID)
         else { return false }
@@ -59,62 +59,74 @@ struct FeedSource: Sendable {
         return true
     }
 
-    func read(_ request: Request) async throws -> WorkspaceView {
-        var next = WorkspaceView()
-        next.phase = .ready
-        next.generation = request.view.generation
-        if let projectID {
-            next.projects = try await api.listProjects().filter { sameID($0.projectID, projectID) }
-            guard next.projects.first?.trusted == true else { return next }
-        }
+    func project(_ workspace: MisoAPI.Workspace, onto view: WorkspaceView) -> WorkspaceView {
+        var next = view
+        next.projects = workspace.projects.filter { sameID($0.projectID, projectID) }
         let project = next.projects.first
-        let threads = try await api.listThreads(projectID: projectID, includeArchived: true)
-        // Prefetch a small set of active conversations for quick approval
-        // switches. In a busy list the summary already carries live status.
-        // Never make every stream compete with the visible transcript.
-        let authorized = threads.filter { includes($0, in: project) }
-        let backgroundLimit = 4
-        let background = authorized.lazy.filter {
-            !request.selected.contains($0.threadID)
-                && ($0.isActive || request.view.transcripts[$0.threadID]?.thread.isActive == true)
+        if projectID != nil && project?.trusted != true {
+            next.threads = []
+            next.branches = [:]
+        } else {
+            next.threads = workspace.threads.filter { includes($0, in: project) }
         }
-        let prefetch = background.prefix(backgroundLimit + 1).count <= backgroundLimit
-        for row in authorized {
-            try Task.checkCancellation()
-            let id = row.threadID
-            let previous = request.view.transcripts[id].flatMap { $0.thread.matches(row) ? $0 : nil }
-            let needed =
-                request.selected.contains(id) || request.older[id] != nil
-                || (prefetch && (row.isActive || previous?.thread.isActive == true))
-            guard needed else {
-                next.threads.append(row)
-                if previous?.thread == row {
-                    next.transcripts[id] = previous
-                    next.changes[id] = request.view.changes[id]
-                }
-                continue
-            }
+        let allowed = Dictionary(uniqueKeysWithValues: next.threads.map { ($0.threadID, $0) })
+        next.transcripts = view.transcripts.filter { id, history in
+            guard let row = allowed[id] else { return false }
+            return history.thread.matches(row) && includes(history.thread, in: project)
+        }
+        next.changes = view.changes.filter { id, patch in
+            guard let row = allowed[id], !row.isActive, ["read", "edit"].contains(row.access),
+                next.transcripts[id]?.thread.access == row.access
+            else { return false }
+            return sameID(row.turnID, patch.turnID)
+        }
+        return next
+    }
 
-            let history = try await history(for: row, in: project, previous: previous, older: request.older[id])
-            next.threads.append(history.thread)
-            next.transcripts[id] = history
-            if reviews, ["read", "edit"].contains(history.thread.access), !history.thread.isActive,
+    /// Only the initial snapshot prefetches a small set of active conversations.
+    /// Later turns use the stream, including when several windows share a page.
+    func read(_ request: Request) async throws -> WorkspaceView {
+        var next = request.view
+        let project = next.projects.first
+        let active = next.threads.lazy.filter { $0.isActive && !request.selected.contains($0.threadID) }
+        let prefetch = request.fresh && active.prefix(5).count <= 4
+        for (index, row) in request.view.threads.enumerated() {
+            let id = row.threadID
+            let load = next.transcripts[id] == nil && (request.selected.contains(id) || (prefetch && row.isActive))
+            if load || request.older[id] != nil {
+                let previous = request.previous[id].flatMap { $0.thread.matches(row) ? $0 : nil }
+                let before = load ? nil : request.older[id]
+                let page = try await api.readTranscript(id: id, before: before)
+                guard includes(page.thread, in: project), page.thread.matches(row),
+                    page.sequence >= (previous?.sequence ?? .min)
+                else { throw MisoAPI.Failure.invalidResponse }
+                if let before, let previous, previous.before == before {
+                    next.transcripts[id] = FeedTranscript(prefix: page, history: previous)
+                } else {
+                    next.transcripts[id] = FeedTranscript(head: page, history: nil)
+                    next.threads[index] = page.thread
+                }
+            }
+            guard reviews, load || request.finished.contains(id), let history = next.transcripts[id],
+                ["read", "edit"].contains(history.thread.access), !history.thread.isActive,
                 let latest = history.turns.last, sameID(latest.turnID, history.thread.turnID),
                 latest.access == history.thread.access
+            else { continue }
+            let turn = history.thread.turnID
+            if let patch = try await optionalRead({ try await api.changesDiff(threadID: id, turnID: turn) }),
+                sameID(patch.ownerID, row.ownerID)
             {
-                let turn = history.thread.turnID
-                if let patch = try await optionalRead({ try await api.changesDiff(threadID: id, turnID: turn) }),
-                    sameID(patch.ownerID, row.ownerID)
-                {
-                    next.changes[id] = patch
-                }
+                next.changes[id] = patch
             }
         }
-        if branches, let project, project.path != nil {
+        if request.fresh, branches, let project, project.trusted, project.path != nil {
             next.branches[project.projectID] = try await optionalRead {
                 try await api.listBranches(projectID: project.projectID)
             }
         }
+        next.phase = .ready
+        next.status = nil
+        next.readFailed = false
         return next
     }
 
@@ -131,31 +143,11 @@ struct FeedSource: Sendable {
         }
     }
 
-    private func history(
-        for row: MisoAPI.ThreadRecord, in project: MisoAPI.Project?, previous: FeedTranscript?,
-        older: UInt64?
-    ) async throws -> FeedTranscript {
-        var result = previous
-        func page(before: UInt64?) async throws -> MisoAPI.Transcript {
-            let page = try await api.readTranscript(id: row.threadID, before: before)
-            guard includes(page.thread, in: project), page.thread.matches(row),
-                page.sequence >= (result?.sequence ?? .min)
-            else { throw MisoAPI.Failure.invalidResponse }
-            return page
-        }
-        // Older pages report the current head too. Always read that head last
-        // so new turns or approvals cannot be paired with an out-of-date tail.
-        if let older, let previous, older == previous.before {
-            let prefix = try await page(before: older)
-            result = FeedTranscript(prefix: prefix, history: previous)
-        }
-        return FeedTranscript(head: try await page(before: nil), history: result)
-    }
 }
 
 /// Opaque identifiers can differ even when Swift compares the strings as
 /// canonically equivalent. Missing IDs only match other missing IDs.
-private func sameID(_ actual: String?, _ expected: String?) -> Bool {
+func sameID(_ actual: String?, _ expected: String?) -> Bool {
     guard let actual, let expected else { return actual == nil && expected == nil }
     return actual.utf8.elementsEqual(expected.utf8)
 }
@@ -166,7 +158,7 @@ extension MisoAPI.ThreadRecord {
             && sameID(ownerID, other.ownerID) && sameID(accountID, other.accountID) && agent == other.agent
     }
 
-    fileprivate var isActive: Bool {
+    var isActive: Bool {
         switch knownStatus {
         case .running, .waiting, .stopping: true
         default: false

@@ -97,7 +97,7 @@ struct OperationTests {
 
     @Test func catalog() throws {
         let routes = Set(OperationCase.all.map(\.route))
-        #expect(routes.count == 105)
+        #expect(routes.count == 106)
         #expect(Set(OperationCase.all.map(\.id)).count == routes.count)
         if let examples = try Self.export.get() {
             #expect(Set(examples.keys) == routes)
@@ -145,16 +145,16 @@ struct OperationTests {
     }
 
     @Test func eventStreamUsesTheSeparateGetRoute() async throws {
-        let payload = "event: ready\ndata: {}\n\n"
+        let payload = "event: reset\ndata: {\"type\":\"reset\"}\n\n"
         let transport = RecordingTransport(payload, contentType: "text/event-stream")
         let api = try fixtureAPI(transport)
-        let stream = try await api.client.events().ok.body.textEventStream
+        let stream = try await api.client.events(query: .init(after: "start")).ok.body.textEventStream
         let received = try await Data(collecting: stream, upTo: 1024)
         #expect(received == Data(payload.utf8))
         let call = try #require(await transport.requests.first)
         #expect(call.operation == "events")
         #expect(call.request.method == .get)
-        #expect(call.request.path == "/v1/events")
+        #expect(call.request.path == "/v1/events?after=start")
         #expect(call.body == nil)
     }
 

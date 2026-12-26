@@ -42,31 +42,31 @@ import Testing
     }
 
     @Test(arguments: [1, 500])
-    func fourWindowsShareOneBurstAndOneTrailingRead(threadCount: Int) async throws {
+    func fourWindowsShareOneGroupAndOneRead(threadCount: Int) async throws {
         var rows = [Row()]
         rows += (1..<threadCount).map { Row(id: "t\($0)") }
-        let fixture = FeedFixture(rows, manualReady: true)
+        let fixture = FeedFixture(rows)
+        await fixture.pause()
         let feed = try await fixture.feed()
         var windows = [FeedWindow]()
         for _ in 0..<4 { windows.append(await FeedWindow(feed)) }
         try await until { await fixture.subscriptions == 1 }
-        #expect(await fixture.listCount == 0)
-        await fixture.pause()
-        await fixture.ready()
         try await until { await fixture.isPaused }
         await fixture.burst(500)
-        try await until { await fixture.frames == 503 }
+        try await until { await fixture.frames == 502 }
         #expect(await fixture.listCount == 1)
         await fixture.resume()
         try await until { windows.allSatisfy { $0.state?.threads.first?.title == "Last visible update" } }
         for window in windows {
             #expect(window.state?.threads.count == threadCount)
-            if threadCount == 500 { #expect(window.state?.threads.last?.title == "Changed 499") }
+            if threadCount == 500 {
+                #expect(window.state?.threads.first(where: { $0.threadID == "t499" })?.title == "Changed 499")
+            }
             #expect(window.state?.transcripts["visible"]?.entries.first?.replyText == "Last visible update")
             #expect(window.deliveries <= 3)
         }
-        #expect(await fixture.listCount == 2)
-        #expect(await fixture.reads == ["visible", "visible"])
+        #expect(await fixture.listCount == 1)
+        #expect(await fixture.reads == ["visible"])
         #expect(await fixture.subscriptions == 1)
         for window in windows.dropLast() { await feed.remove(window: window.id) }
         #expect(await fixture.ended == 0)
@@ -82,7 +82,7 @@ import Testing
         try await until { window.state?.phase == .ready }
         let original = try #require(window.state?.generation)
         await fixture.fail("threadRead", status: 503)
-        await fixture.change()
+        await fixture.reset()
         try await until { window.state?.readFailed == true }
         #expect(window.state?.status == 503)
         #expect(window.state?.transcripts["visible"]?.sequence == Int64.max)
@@ -92,7 +92,7 @@ import Testing
         #expect(window.state?.generation == original + 2)
 
         await fixture.replace([Row(title: "Stale", sequence: 2)])
-        await fixture.change()
+        await fixture.reset()
         try await until { window.state?.readFailed == true }
         #expect(!window.titles.contains("Stale"))
         await fixture.replace([Row(sequence: .max)])
@@ -102,19 +102,16 @@ import Testing
     }
 
     @Test(.dependency(\.continuousClock, TestClock<Duration>()))
-    func reconnectWaitsForReadyAndRevocationClearsSnapshots() async throws {
+    func reconnectResumesOnlyCompleteGroupsAndRevocationClearsSnapshots() async throws {
         @Dependency(\.continuousClock, as: TestClock<Duration>.self) var clock
-        let fixture = FeedFixture(manualReady: true)
+        let fixture = FeedFixture()
         let feed = try await fixture.feed()
         let window = await FeedWindow(feed)
         try await until { await fixture.subscriptions == 1 }
-        await fixture.ready()
-        await fixture.change("outside")
-        try await until { await fixture.frames == 2 }
-        await clock.advance(by: .milliseconds(34))
-        #expect(await fixture.listCount == 0)
-        await clock.advance(by: .milliseconds(1))
         try await until { window.state?.phase == .ready }
+        await fixture.commit([("future", #""extra":1"#)])
+        await fixture.commit([("thread", "\"thread\":\(Row(title: "Cut off").record)")], complete: false)
+        try await until { await fixture.frames == 2 }
         await fixture.disconnect()
         try await until { window.state?.phase == .retrying }
         await fixture.replace([Row(title: "While disconnected", sequence: 2)])
@@ -123,11 +120,11 @@ import Testing
         await clock.advance(by: .milliseconds(1))
         try await until { await fixture.subscriptions == 2 }
         #expect(await fixture.listCount == 1)
-        await fixture.ready()
-        await fixture.change("outside")
-        try await until { await fixture.frames == 4 }
-        await clock.advance(by: .milliseconds(35))
+        #expect(await fixture.paths == ["/v1/events?after=c0", "/v1/events?after=c1"])
+        #expect(!window.titles.contains("Cut off"))
+        await fixture.change()
         try await until { window.state?.threads.first?.title == "While disconnected" }
+        #expect(await fixture.reads == ["visible"])
         await fixture.fail("events", status: 401)
         await fixture.disconnect()
         try await until { window.state?.phase == .retrying }
@@ -141,6 +138,44 @@ import Testing
         try await until { another.state?.phase == .denied }
         try await clock.checkSuspension()
         #expect(await fixture.subscriptions == 2)
+        await feed.close()
+    }
+
+    @Test func refusedResumeAndResetReadFreshSnapshots() async throws {
+        let fixture = FeedFixture()
+        let feed = try await fixture.feed()
+        let window = await FeedWindow(feed)
+        try await until { window.state?.phase == .ready }
+        await fixture.replace([Row(title: "After refusal", sequence: 2)])
+        await fixture.fail("events", status: 503)
+        await fixture.disconnect()
+        try await until { window.state?.transcripts["visible"]?.thread.title == "After refusal" }
+        #expect(await fixture.listCount == 2)
+        await fixture.replace([Row(title: "After reset", sequence: 3)])
+        await fixture.reset()
+        try await until { window.state?.transcripts["visible"]?.thread.title == "After reset" }
+        #expect(await fixture.listCount == 3)
+        #expect(await fixture.reads == ["visible", "visible", "visible"])
+        await feed.close()
+    }
+
+    @Test func laterReadDoesNotAdvanceTheWorkspaceCursor() async throws {
+        let fixture = FeedFixture([Row(title: "é🍣")])
+        let feed = try await fixture.feed()
+        let window = await FeedWindow(feed, selected: nil)
+        try await until { window.state?.phase == .ready }
+        await feed.select(window: window.id, threadID: "visible")
+        try await until { window.state?.transcripts["visible"] != nil }
+        let ids = #""threadId":"visible","ownerId":"owner","turnId":"u2","entryId":"item2","position":1"#
+        await fixture.commit([("text", ids + #","offset":0,"text":"é""#)])
+        await fixture.commit([("text", ids + #","offset":2,"text":"🍣""#)])
+        await fixture.commit([("text", ids + #","offset":6,"text":"!""#)])
+        try await until { window.state?.transcripts["visible"]?.entries.first?.replyText == "é🍣!" }
+        await fixture.disconnect()
+        try await until { await fixture.subscriptions == 2 }
+        #expect(await fixture.paths == ["/v1/events?after=c0", "/v1/events?after=c3"])
+        #expect(await fixture.listCount == 1)
+        #expect(await fixture.reads == ["visible"])
         await feed.close()
     }
 
@@ -195,8 +230,9 @@ import Testing
         rows[3].status = "completed"
         rows[3].sequence = 2
         await fixture.replace(rows)
+        await fixture.change(3)
         await feed.select(window: window.id, threadID: "other")
-        try await until { window.state?.transcripts["other"] != nil }
+        try await until { window.state?.transcripts["other"] != nil && window.state?.changes["decision"] != nil }
         #expect(window.state?.transcripts["decision"]?.pending.isEmpty == true)
         #expect(window.state?.changes["decision"]?.turnID == "u2")
         #expect(await fixture.reads.contains("excluded") == false)
@@ -216,12 +252,11 @@ import Testing
             Row(id: "leaked", project: nil, access: "none", path: "/project"),
             Row(id: "worktree", project: nil, access: "none", worktree: true),
         ]
-        let fixture = FeedFixture(rows, omitted: ["project.list"], manualReady: true, project: nil)
+        let fixture = FeedFixture(rows, omitted: ["project.list"], project: nil)
         let feed = try await fixture.feed(projectID: nil)
         let main = await FeedWindow(feed)
         let stale = await FeedWindow(feed, selected: "inProject")
         try await until { await fixture.subscriptions == 1 }
-        await fixture.ready()
         try await until { main.state?.phase == .ready && stale.state?.phase == .ready }
         let view = try #require(main.state)
         #expect(view.threads.map(\.threadID) == ["visible", "another"])
@@ -233,11 +268,11 @@ import Testing
         rows[0].title = "Updated"
         rows[0].sequence += 1
         await fixture.replace(rows)
-        await fixture.change("p")
-        try await until { await fixture.frames == 2 }
+        await fixture.commit([("thread", "\"thread\":\(rows[2].record)")])
+        try await until { await fixture.frames == 1 }
         try await Task.sleep(for: .milliseconds(100))
         #expect(await fixture.listCount == 1)
-        await fixture.change(nil)
+        await fixture.change()
         try await until { main.state?.threads.first?.title == "Updated" }
         #expect(await fixture.projectCount == 0)
         #expect(await fixture.branchCount == 0)
@@ -286,15 +321,17 @@ import Testing
         try await until { window.state?.changes["visible"] != nil }
         await fixture.replace([Row(access: "none", sequence: 2)])
         await fixture.change()
-        try await until { window.state?.transcripts["visible"]?.sequence == 2 }
+        try await until { window.state?.transcripts["visible"]?.thread.access == "none" }
         #expect(window.state?.changes.isEmpty == true)
         #expect(await fixture.reviews == ["visible"])
         await fixture.revokeTrust()
-        await fixture.change()
+        await fixture.commit([
+            ("project", #""project":{"projectId":"p","name":"Sample","trusted":false},"position":0"#)
+        ])
         try await until { window.state?.projects.first?.trusted == false }
         let view = try #require(window.state)
         #expect(view.threads.isEmpty && view.transcripts.isEmpty && view.branches.isEmpty)
-        #expect(await fixture.reads == ["visible", "visible"])
+        #expect(await fixture.reads == ["visible"])
         await feed.close()
     }
 
@@ -312,11 +349,12 @@ import Testing
         #expect(second.state?.transcripts["visible"]?.turns.map(\.number) == [1, UInt64.max])
         await fixture.replace([Row(title: "Revised", turns: [UInt64.max], cursor: .max, sequence: 2)])
         await fixture.change()
-        try await until { first.state?.transcripts["visible"]?.sequence == 2 }
+        try await until { first.state?.transcripts["visible"]?.thread.title == "Revised" }
         let history = try #require(first.state?.transcripts["visible"])
         #expect(history.entries.map(\.messageText) == ["Original", "Revised"])
         #expect(history.entries.map(\.entryID) == ["item1", "item\(UInt64.max)"])
         #expect(history.before == nil)
+        #expect(await fixture.reads == ["visible", "visible"])
         await feed.close()
     }
 
@@ -404,10 +442,12 @@ import Testing
 
         let noRead = FeedFixture(scopes: ["run", "future"])
         let older = FeedFixture(omitted: ["thread.read"])
+        let legacy = FeedFixture(omitted: ["workspace.read"])
         let unbound = FeedFixture(account: nil)
         let noProject = FeedFixture(project: nil)
         let differentBytes = FeedFixture(account: "e\u{301}")
         let blocked: [(WorkspaceFeed, WorkspaceView.Phase)] = [
+            (try await legacy.feed(), .unsupported),
             (try await noRead.feed(), .denied), (try await older.feed(), .unsupported),
             (try await limited.feed(accountID: "b"), .denied), (try await limited.feed(projectID: "q"), .denied),
             (try await limited.feed(projectID: nil), .denied), (try await noProject.feed(), .denied),
@@ -421,5 +461,6 @@ import Testing
         #expect(await limited.subscriptions == 1)
         #expect(await noRead.subscriptions == 0)
         #expect(await older.subscriptions == 0)
+        #expect(await legacy.subscriptions == 0)
     }
 }

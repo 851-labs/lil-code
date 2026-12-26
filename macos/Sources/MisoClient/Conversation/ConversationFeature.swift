@@ -199,7 +199,7 @@ package struct WindowNotice: Equatable {
     }
 
     private func run(_ operation: @escaping @MainActor () async throws -> Void) {
-        guard let client else { return }
+        guard client != nil else { return }
         action = Task { [weak self] in
             do {
                 try Task.checkCancellation()
@@ -210,7 +210,6 @@ package struct WindowNotice: Equatable {
             guard let self, !Task.isCancelled else { return }
             action = nil
             changed()
-            await client.refresh()
         }
         changed()
     }

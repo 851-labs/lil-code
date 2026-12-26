@@ -13,6 +13,7 @@ extension MisoAPI {
         public let status: String
         public let effort: String?
         public let access: String
+        public let cursor: String
         public let sequence: Int64
         public let before: UInt64?
 
@@ -29,10 +30,12 @@ extension MisoAPI {
                 .json
         }
         let thread = page.thread
-        guard thread.threadId == id, Self.hasReadIDs(thread.turnId) else { throw Failure.invalidResponse }
+        guard thread.threadId == id, Self.hasReadIDs(thread.turnId, page.cursor) else {
+            throw Failure.invalidResponse
+        }
         return ThreadSummary(
             threadID: thread.threadId, turnID: thread.turnId, title: thread.title, updatedAt: thread.updatedAt,
             status: thread.status, effort: thread.effort, access: thread.access,
-            sequence: page.seq, before: page.before)
+            cursor: page.cursor, sequence: page.seq, before: page.before)
     }
 }

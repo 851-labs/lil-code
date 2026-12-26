@@ -48,14 +48,24 @@ private final class LoopbackTransport: ClientTransport {
         HTTPResponse, HTTPBody?
     ) {
         let stream = request.method == .get
-        guard baseURL == url, let path = request.path, path.hasPrefix("/v1/"),
-            stream ? path == "/v1/events" : request.method == .post,
-            path.dropFirst(4).split(separator: ".", omittingEmptySubsequences: false).allSatisfy({ part in
-                !part.isEmpty && part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
-            })
-        else { throw Failure.invalidRequest }
-
-        var outbound = URLRequest(url: url.appending(path: String(path.dropFirst())))
+        guard baseURL == url, let path = request.path, path.hasPrefix("/v1/") else {
+            throw Failure.invalidRequest
+        }
+        let destination: URL
+        if stream {
+            guard path.hasPrefix("/v1/events?after="), !path.contains("&"), !path.contains("#"),
+                let endpoint = URL(string: path, relativeTo: url)?.absoluteURL
+            else { throw Failure.invalidRequest }
+            destination = endpoint
+        } else {
+            guard request.method == .post,
+                path.dropFirst(4).split(separator: ".", omittingEmptySubsequences: false).allSatisfy({ part in
+                    !part.isEmpty && part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+                })
+            else { throw Failure.invalidRequest }
+            destination = url.appending(path: String(path.dropFirst()))
+        }
+        var outbound = URLRequest(url: destination)
         outbound.httpMethod = request.method.rawValue
         outbound.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         outbound.setValue(request.headerFields[.accept], forHTTPHeaderField: "Accept")
@@ -82,7 +92,7 @@ private final class LoopbackTransport: ClientTransport {
                     bytes.task.cancel()
                     throw Failure.invalidResponse
                 }
-                return (metadata, HTTPBody(EventFrames(bytes), length: .unknown, iterationBehavior: .single))
+                return (metadata, HTTPBody(EventLines(bytes), length: .unknown, iterationBehavior: .single))
             }
 
             defer { bytes.task.cancel() }

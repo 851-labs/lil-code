@@ -65,9 +65,10 @@ import MisoSDK
             }
             base?.directory?.apply(edit)
         }
-        if receivedAt.map({ readAt >= $0 }) ?? true {
+        // A write reply cannot supersede a stream group still being projected.
+        if let refresh, receivedAt.map({ readAt >= $0 }) ?? true {
             receivedAt = readAt
-            if let refresh { base = refresh }
+            base = refresh
         }
         let next = projection()
         if pending.isEmpty { base = nil }
@@ -124,13 +125,13 @@ extension LiveApplication {
                 result = .failure(error)
             }
 
-            // Rebase on fresh shared state after a conflict, or at the end of
-            // a burst. Intermediate writes need no additional catalog scans.
+            // The shared stream confirms successful edits. Recover conflicts
+            // explicitly, and refresh a standalone reader after its last edit.
             var refresh: WorkspaceCatalog?
             let readAt = ContinuousClock.now
             let failed: Bool
             if case .failure = result { failed = true } else { failed = false }
-            if failed || sidebarChanges.pending.count == 1 {
+            if failed || (sidebarUpdates == nil && sidebarChanges.pending.count == 1) {
                 do {
                     refresh = try await reader.read(setup)
                 } catch {

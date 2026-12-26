@@ -3,7 +3,7 @@ import Foundation
 import MisoSDK
 
 /// One feed per authorized scope. Windows contribute the IDs they need.
-/// Coalesce hints and assemble pages before delivering to the main actor.
+/// Resume only after a whole group has been applied to every open page.
 package actor WorkspaceFeed {
     private struct Observer {
         let id = UUID()
@@ -16,11 +16,10 @@ package actor WorkspaceFeed {
     private var observers: [UUID: Observer] = [:]
     private var view = WorkspaceView()
     private var closed = false
-    private var connected = false
+    private var workspace: MisoAPI.Workspace?
     private var listening: Task<Void, Never>?
     private var reading: Task<Void, Never>?
     private var retryDelay = Duration.milliseconds(250)
-    private var dirty = false
     private var olderPages: [String: UInt64] = [:]
 
     package init(
@@ -59,7 +58,7 @@ package actor WorkspaceFeed {
             if listening == nil {
                 listen(after: .zero)
             } else if let selected, view.transcripts[selected] == nil {
-                refresh()
+                loadPages()
             }
         }
         // finish() drains buffered elements. Recheck membership at the point
@@ -80,11 +79,7 @@ package actor WorkspaceFeed {
     package func select(window: UUID, threadID: String?) {
         guard let observer = observers[window], observer.selected != threadID else { return }
         observers[window]?.selected = threadID
-        guard threadID != nil, connected else { return }
-        // Skip the invalidation debounce on a click. Retain a single
-        // in-flight read shared by all observers.
-        dirty = true
-        if reading == nil { scheduleRead(after: .zero) }
+        if let threadID, view.transcripts[threadID] == nil { loadPages() }
     }
 
     package func older(threadID: String) {
@@ -92,13 +87,14 @@ package actor WorkspaceFeed {
             let cursor = view.transcripts[threadID]?.before, olderPages[threadID] != cursor
         else { return }
         olderPages[threadID] = cursor
-        refresh()
+        loadPages()
     }
 
+    /// Explicit recovery from the window. Writes are followed on the stream.
     package func refresh() {
-        guard connected else { return }
-        dirty = true
-        if reading == nil { scheduleRead(after: .milliseconds(35)) }
+        guard listening != nil else { return }
+        stop()
+        listen(after: .zero)
     }
 
     package func remove(window: UUID) {
@@ -124,50 +120,101 @@ package actor WorkspaceFeed {
         view = WorkspaceView()
     }
 
-    private func stop(keepingPages: Bool = false) {
-        connected = false
+    private func stop() {
         listening?.cancel()
         listening = nil
         reading?.cancel()
         reading = nil
-        dirty = false
-        if !keepingPages { olderPages.removeAll() }
+        workspace = nil
+        olderPages.removeAll()
     }
 
-    private func listen(after delay: Duration) {
+    private func listen(after delay: Duration, resuming previous: MisoAPI.Workspace? = nil) {
         listening = Task { [weak self, api = source.api, clock] in
+            var operation = Operation.read
             do {
                 if delay > .zero { try await clock.sleep(for: delay) }
-                for try await event in try await api.events() {
-                    try Task.checkCancellation()
-                    await self?.receive(event)
+                let snapshot: MisoAPI.Workspace
+                if let previous {
+                    snapshot = previous
+                } else {
+                    snapshot = try await api.readWorkspace()
                 }
+                operation = .connect
+                let groups = try await api.events(after: snapshot.cursor)
+                try Task.checkCancellation()
+                await self?.connected(snapshot, fresh: previous == nil)
+                operation = .stream
+                for try await group in groups {
+                    try Task.checkCancellation()
+                    try await self?.receive(group)
+                }
+                try await self?.waitForPages()
                 await self?.failed(.stream, status: nil)
             } catch {
-                await self?.failed(.stream, status: error.feedStatus)
+                if error as? MisoAPI.Failure == .invalidResponse { operation = .read }
+                if operation == .stream { try? await self?.waitForPages() }
+                await self?.failed(operation, status: error.feedStatus)
             }
         }
     }
 
-    private func receive(_ event: MisoAPI.Event) {
+    private func connected(_ snapshot: MisoAPI.Workspace, fresh: Bool) {
         guard !Task.isCancelled else { return }
-        switch event {
-        case .ready: connected = true
-        case .changed(let projectID):
-            // A hint without a project invalidates all snapshots. A specific
-            // project's changes never refresh a conversation without a project.
-            if let projectID, projectID != source.projectID { return }
+        workspace = snapshot
+        if fresh {
+            loadPages(from: source.project(snapshot, onto: WorkspaceView()), fresh: true)
+        } else {
+            loadPages()
         }
-        refresh()
     }
 
-    /// One timer also owns the in-flight read. Hints before the read are
-    /// collapsed into it. A hint during the read schedules one trailing pass.
-    private func scheduleRead(after delay: Duration) {
-        reading = Task { [weak self, source, clock] in
+    private var selected: Set<String> { Set(observers.values.compactMap(\.selected)) }
+
+    /// Hold the iterator while opening a page. Its snapshot may already
+    /// include queued changes, but a late read can never overwrite newer text.
+    private func waitForPages() async throws {
+        while let reading {
+            try Task.checkCancellation()
+            await reading.value
+        }
+        try Task.checkCancellation()
+    }
+
+    private func receive(_ group: MisoAPI.ChangeGroup) async throws {
+        try await waitForPages()
+        guard let updated = try workspace?.applying(group), case .saved(_, let changes) = group else {
+            refresh()
+            return
+        }
+        var next = view
+        if changes.contains(where: \.affectsCatalog) {
+            next = source.project(updated, onto: view)
+        }
+        var finished = Set<String>()
+        for (id, history) in next.transcripts {
+            let result = try history.applying(changes)
+            if history.thread.isActive && !result.thread.isActive { finished.insert(id) }
+            next.transcripts[id] = result
+        }
+        workspace = updated
+        retryDelay = .milliseconds(250)
+        publish(next)
+        if !finished.isEmpty || needsPage { loadPages(finished: finished) }
+    }
+
+    private var needsPage: Bool {
+        let missing = selected.subtracting(view.transcripts.keys)
+        return !olderPages.isEmpty || (!missing.isEmpty && view.threads.contains { missing.contains($0.threadID) })
+    }
+
+    private func loadPages(from initial: WorkspaceView? = nil, fresh: Bool = false, finished: Set<String> = []) {
+        guard workspace != nil, reading == nil else { return }
+        let request = FeedSource.Request(
+            view: initial ?? view, fresh: fresh, previous: view.transcripts, finished: finished,
+            selected: selected, older: olderPages)
+        reading = Task { [weak self, source] in
             do {
-                try await clock.sleep(for: delay)
-                guard let request = await self?.beginRead() else { return }
                 let next = try await source.read(request)
                 await self?.received(next, request: request)
             } catch {
@@ -176,45 +223,34 @@ package actor WorkspaceFeed {
         }
     }
 
-    private func beginRead() -> FeedSource.Request? {
-        guard !Task.isCancelled else { return nil }
-        dirty = false
-        return FeedSource.Request(
-            view: view, selected: Set(observers.values.compactMap(\.selected)), older: olderPages)
-    }
-
     private func received(_ next: WorkspaceView, request: FeedSource.Request) {
         guard !Task.isCancelled else { return }
         reading = nil
         retryDelay = .milliseconds(250)
         for id in request.older.keys { olderPages[id] = nil }
         publish(next)
-        if dirty { refresh() }
+        if needsPage { loadPages() }
     }
 
-    private enum Operation { case stream, read }
+    private enum Operation { case connect, stream, read }
 
     private func failed(_ operation: Operation, status: Int?) {
         guard !Task.isCancelled else { return }
         let denied = status == 401 || status == 403
-        let unsupported = operation == .stream && (status == 404 || status == 405 || status == 501)
+        let unsupported = operation == .connect && (status == 404 || status == 405 || status == 501)
         if denied || unsupported {
             stop()
             publish(WorkspaceView(phase: denied ? .denied : .unsupported, status: status))
             return
         }
-
+        let resume = operation == .stream ? workspace : nil
+        stop()
         var next = view
         next.phase = .retrying
         next.status = status
         next.readFailed = operation == .read
         publish(next)
-        if operation == .read {
-            scheduleRead(after: backoff())
-        } else {
-            stop(keepingPages: true)
-            listen(after: backoff())
-        }
+        listen(after: backoff(), resuming: resume)
     }
 
     private func backoff() -> Duration {

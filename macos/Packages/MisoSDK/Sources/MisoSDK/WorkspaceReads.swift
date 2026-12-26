@@ -18,12 +18,40 @@ extension MisoAPI {
         public let credentialStatus: String
     }
 
+    /// The complete catalog visible to this grant at one position in the change stream.
+    public struct Workspace: Equatable, Sendable {
+        public let cursor: String
+        public let projects: [Project]
+        public let accounts: [AccountInfo]
+        public let agents: [AgentInfo]
+        public let threads: [ThreadRecord]
+        public let sidebar: Sidebar?
+    }
+
+    /// Restricted readers receive no shared layout.
+    public func readWorkspace() async throws -> Workspace {
+        let result = try await Self.perform {
+            try await client.workspaceRead(body: .json(.init())).ok.body.json
+        }
+        try Task.checkCancellation()
+        guard Self.hasReadIDs(result.cursor) else { throw Failure.invalidResponse }
+        return try Workspace(
+            cursor: result.cursor, projects: Self.projects(result.projects),
+            accounts: Self.accounts(result.accounts),
+            agents: Self.agents(result.agents), threads: Self.threads(result.threads),
+            sidebar: result.sidebar.map(Self.sidebar))
+    }
+
     public func listAgents() async throws -> [AgentInfo] {
         let response = try await Self.perform {
             try await client.agentList(body: .json(.init())).ok.body.json
         }
+        return try Self.agents(response.agents)
+    }
+
+    static func agents(_ values: [Components.Schemas.AgentListResultAgent]) throws -> [AgentInfo] {
         var names = Set<String>()
-        return try response.agents.map {
+        return try values.map {
             guard Self.hasReadIDs($0.agent), names.insert($0.agent).inserted else { throw Failure.invalidResponse }
             return AgentInfo(agent: $0.agent, available: $0.available, requiresAccount: $0.requiresAccount)
         }
@@ -33,15 +61,22 @@ extension MisoAPI {
         let response = try await Self.perform {
             try await client.accountList(body: .json(.init())).ok.body.json
         }
+        return try Self.accounts(response.accounts)
+    }
+
+    static func accounts(_ values: [Components.Schemas.AccountListResultAccount]) throws -> [AccountInfo] {
         var ids = Set<String>()
-        return try response.accounts.map {
-            guard Self.hasReadIDs($0.accountId, $0.agent), ids.insert($0.accountId).inserted else {
-                throw Failure.invalidResponse
-            }
-            return AccountInfo(
-                accountID: $0.accountId, name: $0.name, agent: $0.agent, provider: $0.provider,
-                auth: $0.auth, credentialStatus: $0.credentialStatus)
+        return try values.map {
+            guard ids.insert($0.accountId).inserted else { throw Failure.invalidResponse }
+            return try account($0)
         }
+    }
+
+    static func account(_ value: Components.Schemas.AccountListResultAccount) throws -> AccountInfo {
+        guard hasReadIDs(value.accountId, value.agent) else { throw Failure.invalidResponse }
+        return AccountInfo(
+            accountID: value.accountId, name: value.name, agent: value.agent, provider: value.provider,
+            auth: value.auth, credentialStatus: value.credentialStatus)
     }
 
     public struct ClientAccess: Equatable, Sendable {
@@ -116,13 +151,20 @@ extension MisoAPI {
         let list = try await Self.perform {
             try await client.projectList(body: .json(.init())).ok.body.json
         }
+        return try Self.projects(list.projects)
+    }
+
+    static func projects(_ values: [Components.Schemas.ProjectListResultProjectView]) throws -> [Project] {
         var ids = Set<String>()
-        return try list.projects.map {
-            guard Self.hasReadIDs($0.projectId), ids.insert($0.projectId).inserted else {
-                throw Failure.invalidResponse
-            }
-            return Project(projectID: $0.projectId, name: $0.name, path: $0.path, trusted: $0.trusted)
+        return try values.map {
+            guard ids.insert($0.projectId).inserted else { throw Failure.invalidResponse }
+            return try project($0)
         }
+    }
+
+    static func project(_ value: Components.Schemas.ProjectListResultProjectView) throws -> Project {
+        guard hasReadIDs(value.projectId) else { throw Failure.invalidResponse }
+        return Project(projectID: value.projectId, name: value.name, path: value.path, trusted: value.trusted)
     }
 
     public func listBranches(projectID: String, threadID: String? = nil) async throws -> BranchList {

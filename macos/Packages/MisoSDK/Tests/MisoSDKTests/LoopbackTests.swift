@@ -33,7 +33,7 @@ struct LoopbackTests {
         let peer = try LocalPeer()
         let api = try MisoAPI(loopback: peer.url, token: credential)
         let page = """
-            {"seq":9223372036854775807,"before":18446744073709551615,
+            {"cursor":"start","seq":9223372036854775807,"before":18446744073709551615,
             "thread":{"threadId":"server-id","turnId":"t","projectId":"p","ownerId":"o",
             "title":"Example","agent":"fixture","location":{"kind":"local"},"access":"read",
             "status":"waiting","updatedAt":18446744073709551615},"entries":[],"turns":[],"pending":[]}
@@ -84,13 +84,13 @@ struct LoopbackTests {
             #"{"error":{"code":"auth","message":"Token required"}}"#, status: 401,
             headers: "WWW-Authenticate: Basic realm=\"fixture\"\r\n")
         await #expect(throws: Failure.server(status: 401, code: nil, message: nil)) {
-            try await api.events()
+            try await api.events(after: "start")
         }
         _ = try await challenged
         #expect(!peer.hasConnection)
         async let denied = peer.reply(#"{"error":{"code":"forbidden","message":"Read required"}}"#, status: 403)
         await #expect(throws: Failure.server(status: 403, code: "forbidden", message: "Read required")) {
-            try await api.events()
+            try await api.events(after: "start")
         }
         _ = try await denied
         async let oversized = peer.reply(String(repeating: "x", count: 8193), status: 401)
@@ -98,40 +98,44 @@ struct LoopbackTests {
         _ = try await oversized
     }
 
-    @Test func streamSpansChunksSkipsUnknownEventsAndStartsFreshOnReconnect() async throws {
+    private let saved = "event: future\nid: x\ndata: {\"cursor\":\"x\",\"type\":\"future\"}\n\n"
+
+    @Test func streamSpansChunksSkipsUnknownEventsAndResumesCompleteGroups() async throws {
         let peer = try LocalPeer()
         let api = try MisoAPI(loopback: peer.url, token: credential)
         let data =
-            ": heartbeat\n\nevent: ready\r\ndata: {}\r\n\r\nevent: future\ndata: ignored\n\n"
-            + "event: changed\ndata: {\ndata: \"projectId\":\"π\",\"future\":true}\n\n"
-            + "event: changed\ndata: {}\n\nevent: changed\ndata: {\"projectId\":\"partial\"}"
+            ": heartbeat\n\nevent: removed\r\ndata: {\"cursor\":\"x\",\"type\":\"removed\",\r\n"
+            + "data: \"kind\":\"project\",\"id\":\"π\"}\r\n\r\n" + saved
+            + "event: future\ndata: {\"cursor\":\"y\",\"type\":\"future\"}\n\n"
+            + "event: future\nid: y\ndata: {\"cursor\":\"y\",\"type\":\"future\"}"
         async let subscription = peer.reply(data, type: sse, fragmented: true)
-        var received: [MisoAPI.Event] = []
-        for try await hint in try await api.events() { received.append(hint) }
-        #expect(received == [.ready, .changed(projectID: "π"), .changed(projectID: nil)])
+        var received: [MisoAPI.ChangeGroup] = []
+        for try await group in try await api.events(after: "start") { received.append(group) }
+        #expect(received == [.saved(cursor: "x", changes: [.removed(kind: "project", id: "π")])])
         let request = try await subscription
-        #expect(request.hasPrefix("GET /v1/events HTTP/"))
+        #expect(request.hasPrefix("GET /v1/events?after=start HTTP/"))
         #expect(request.contains("Authorization: Bearer \(credential)\r\n"))
 
-        async let reconnected = peer.reply(
-            "event: ready\ndata: {}\n\nevent: changed\ndata: {\"projectId\":null}\n\n", type: sse)
+        async let reconnected = peer.reply("event: reset\ndata: {\"type\":\"reset\"}\n\n", type: sse)
         received.removeAll()
-        for try await hint in try await api.events() { received.append(hint) }
-        #expect(received == [.ready, .changed(projectID: nil)])
+        for try await group in try await api.events(after: "x") { received.append(group) }
+        #expect(received == [.reset])
         let fresh = try await reconnected
-        #expect(fresh.hasPrefix("GET /v1/events HTTP/"))
+        #expect(fresh.hasPrefix("GET /v1/events?after=x HTTP/"))
         #expect(!fresh.lowercased().contains("last-event-id"))
     }
 
-    @Test func frameLimitDoesNotTruncateABurstOfSmallHints() async throws {
+    @Test func frameLimitDoesNotTruncateABurstOfSmallChanges() async throws {
         let peer = try LocalPeer()
         let api = try MisoAPI(loopback: peer.url, token: credential)
         let projects = (0..<500).map { "project-\($0)" }
-        let burst = projects.map { "event: changed\ndata: {\"projectId\":\"\($0)\"}\n\n" }.joined()
-        async let exchange = peer.reply("event: ready\ndata: {}\n\n" + burst, type: sse)
-        var hints: [MisoAPI.Event] = []
-        for try await hint in try await api.events() { hints.append(hint) }
-        #expect(hints == [.ready] + projects.map { .changed(projectID: $0) })
+        let burst = projects.map {
+            "event: removed\nid: \($0)\ndata: {\"cursor\":\"\($0)\",\"type\":\"removed\",\"kind\":\"project\",\"id\":\"\($0)\"}\n\n"
+        }.joined()
+        async let exchange = peer.reply(burst, type: sse)
+        var groups: [MisoAPI.ChangeGroup] = []
+        for try await group in try await api.events(after: "start") { groups.append(group) }
+        #expect(groups == projects.map { .saved(cursor: $0, changes: [.removed(kind: "project", id: $0)]) })
         _ = try await exchange
     }
 
@@ -139,23 +143,35 @@ struct LoopbackTests {
         let peer = try LocalPeer()
         let api = try MisoAPI(loopback: peer.url, token: credential)
         async let wrongType = peer.reply("not a stream", type: "text/html")
-        await #expect(throws: Failure.invalidResponse) { try await api.events() }
+        await #expect(throws: Failure.invalidResponse) { try await api.events(after: "start") }
         _ = try await wrongType
-        for bytes in ["event: changed\ndata: {\n\n", String(repeating: "x", count: 16_385)] {
-            async let exchange = peer.reply(bytes, type: sse)
+        async let exchange = peer.reply("event: removed\ndata: {\n\n", type: sse)
+        await #expect(throws: Failure.invalidResponse) {
+            for try await _ in try await api.events(after: "start") {}
+        }
+        _ = try await exchange
+        let partial = saved.replacingOccurrences(of: "id: x\n", with: "")
+        for bytes in [
+            saved.replacingOccurrences(of: "id: x", with: "id: y"),
+            saved.replacingOccurrences(of: "event: future", with: "event: removed"),
+            partial + saved.replacingOccurrences(of: "x", with: "y"),
+            String(repeating: partial, count: 8192) + saved,
+            String(repeating: "x", count: (16 << 20) + 1025),
+            partial + "event: future\ndata: " + String(repeating: " ", count: 16 << 20) + "{}\n\n",
+        ] {
+            let client = try fixtureAPI(RecordingTransport(bytes, contentType: sse))
             await #expect(throws: Failure.invalidResponse) {
-                for try await _ in try await api.events() {}
+                for try await _ in try await client.events(after: "start") {}
             }
-            _ = try await exchange
         }
     }
 
     @Test func droppingTheSubscriptionClosesTheSocket() async throws {
         let peer = try LocalPeer()
         let api = try MisoAPI(loopback: peer.url, token: credential)
-        async let exchange = peer.reply("event: ready\ndata: {}\n\n", type: sse, waitForClose: true)
-        for try await hint in try await api.events() {
-            #expect(hint == .ready)
+        async let exchange = peer.reply(saved, type: sse, waitForClose: true)
+        for try await hint in try await api.events(after: "start") {
+            #expect(hint == .saved(cursor: "x", changes: []))
             break
         }
         _ = try await exchange
@@ -176,11 +192,12 @@ struct LoopbackTests {
     @Test func cancellingWhileWaitingForTheNextEventClosesTheSocket() async throws {
         let peer = try LocalPeer()
         let api = try MisoAPI(loopback: peer.url, token: credential)
-        async let request = peer.reply("event: ready\ndata: {}\n\n", type: sse, waitForClose: true)
+        async let request = peer.reply(saved, type: sse, waitForClose: true)
         let (stream, ready) = AsyncStream<Void>.makeStream()
         let listener = Task {
             defer { ready.finish() }
-            for try await hint in try await api.events() where hint == .ready { ready.yield() }
+            for try await hint in try await api.events(after: "start")
+            where hint == .saved(cursor: "x", changes: []) { ready.yield() }
         }
         var iterator = stream.makeAsyncIterator()
         try #require(await iterator.next() != nil)

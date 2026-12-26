@@ -54,6 +54,7 @@ extension MisoAPI {
     /// One page in conversation order. The thread, approvals and waiting question always describe the head,
     /// even when reading an older page. Only `before` is a paging cursor.
     public struct Transcript: Equatable, Sendable {
+        public let cursor: String
         public let sequence: Int64
         public let thread: ThreadRecord
         public let turns: [Turn]

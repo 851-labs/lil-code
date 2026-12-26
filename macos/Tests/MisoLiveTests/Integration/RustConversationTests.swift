@@ -90,27 +90,22 @@ struct RustConversationTests {
         }
     }
 
-    @Test func eventReconnectRefreshesTheMissedTurn() async throws {
+    @Test func eventReconnectReplaysTheMissedTurn() async throws {
         try await RustWorkspace.withWorkspace { fixture in
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask {
-                    let first = try await Self.startWhileSubscribed(fixture)
+                    let (first, cursor) = try await Self.startWhileSubscribed(fixture)
                     // The first stream is gone. Make a complete change before subscribing again.
                     let api = fixture.api
                     try await api.prepareTurnCancel(threadID: first.threadID, turnID: first.turnID).send()
                     _ = try await fixture.waitFor(first, status: .cancelled)
 
-                    var stream = try await api.events().makeAsyncIterator()
-                    let ready = try await stream.next()
-                    try #require(ready == .ready)
-                    let snapshot = try await api.readTranscript(id: first.threadID)
-                    #expect(snapshot.thread.turnID == first.turnID && snapshot.thread.knownStatus == .cancelled)
-
+                    var stream = try await api.events(after: cursor).makeAsyncIterator()
+                    try await Self.wait(for: first, status: "cancelled", on: &stream)
                     let next = try await api.prepareTurnStart(
                         threadID: first.threadID, prompt: "again", access: .none, expectedHeadTurnID: first.turnID
                     ).send()
-                    let hint = try await stream.next()
-                    #expect(hint == .changed(projectID: fixture.projectID))
+                    try await Self.wait(for: next, status: "running", on: &stream)
                     let done = try await fixture.waitFor(next, status: .completed)
                     #expect(done.turns.map(\.status) == ["cancelled", "completed"])
                     #expect(done.turns.map(\.access) == ["none", "none"])
@@ -128,17 +123,30 @@ struct RustConversationTests {
 
     private struct EventTimeout: Error {}
 
-    private static func startWhileSubscribed(_ fixture: RustWorkspace) async throws -> MisoAPI.Receipt {
-        var stream = try await fixture.api.events().makeAsyncIterator()
-        let ready = try await stream.next()
-        try #require(ready == .ready)
+    @discardableResult private static func wait(
+        for receipt: MisoAPI.Receipt, status: String, on stream: inout MisoAPI.Changes.AsyncIterator
+    ) async throws -> String {
+        while let group = try await stream.next() {
+            guard case .saved(let cursor, let changes) = group else { break }
+            for case .thread(let row) in changes
+            where row.threadID == receipt.threadID
+                && row.turnID == receipt.turnID && row.status == status
+            {
+                return cursor
+            }
+        }
+        throw EventTimeout()
+    }
+
+    private static func startWhileSubscribed(_ fixture: RustWorkspace) async throws -> (MisoAPI.Receipt, String) {
+        let snapshot = try await fixture.api.readWorkspace()
+        var stream = try await fixture.api.events(after: snapshot.cursor).makeAsyncIterator()
         let first = try await fixture.api.prepareThreadStart(
             accountID: fixture.accountID, prompt: "wait", projectID: fixture.projectID
         ).send()
-        let hint = try await stream.next()
-        try #require(hint == .changed(projectID: fixture.projectID))
+        let cursor = try await wait(for: first, status: "running", on: &stream)
         _ = try await fixture.waitFor(first, status: .running)
-        return first
+        return (first, cursor)
     }
 
     @Test @MainActor func cleanupSurvivesCancellationDuringAnActiveTurn() async throws {

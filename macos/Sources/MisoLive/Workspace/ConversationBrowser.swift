@@ -17,6 +17,7 @@ import MisoSDK
         var cached: Cached?
         var notice: WindowNotice?
         var reading = true
+        var following = false
 
         init(_ target: ConversationTarget, cached: Cached?) {
             self.target = target
@@ -104,6 +105,7 @@ import MisoSDK
         let cursor = older ? previous?.before : nil
         guard !older || (cursor != nil && !current.reading) else { return }
         current.reading = true
+        current.following = true
         task?.cancel()
         task = Task { [weak self] in
             do {
@@ -124,6 +126,29 @@ import MisoSDK
                     target.entry.archived ? "Archived conversation" : "Read-only conversation")
                 changed()
             } catch { self?.fail(current, error) }
+        }
+    }
+
+    /// Read-only pages use the sidebar grant, never the editor underneath.
+    func reload(using reader: SidebarReader) {
+        guard let current = selection, current.following else { return }
+        current.cached = nil
+        read(current, using: reader)
+    }
+
+    func apply(_ changes: [MisoAPI.Change], using reader: SidebarReader) async {
+        guard let current = selection, current.following else { return }
+        if current.reading { await task?.value }
+        guard !Task.isCancelled, selection === current, let old = current.cached else { return }
+        do {
+            let next = try old.transcript.applying(changes)
+            guard next != old.transcript, current.target.matches(next.thread) else { return }
+            let value = Cached(target: current.target, transcript: next, draft: nil, authorization: nil)
+            current.cached = value
+            remember(value)
+            changed()
+        } catch {
+            reload(using: reader)
         }
     }
 

@@ -23,6 +23,10 @@ extension MisoAPI {
         let state = try await Self.perform {
             try await client.sidebarRead(body: .json(.init())).ok.body.json
         }
+        return try Self.sidebar(state)
+    }
+
+    static func sidebar(_ state: Components.Schemas.SidebarReadResult) throws -> Sidebar {
         guard let grouping = Grouping(rawValue: state.groupBy),
             Set(state.pinnedThreadIds).count == state.pinnedThreadIds.count,
             state.pinnedThreadIds.allSatisfy({ Self.hasReadIDs($0) })

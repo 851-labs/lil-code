@@ -39,7 +39,7 @@ struct CompatibilityTests {
     private func page(status: String = "completed", extra: String = "", before: String = "null") -> String {
         """
         {
-            "seq": 9223372036854775807, "before": \(before),
+            "cursor":"start","seq": 9223372036854775807, "before": \(before),
             "thread": {
                 "threadId":"18446744073709551615", "turnId":"9223372036854775808",
                 "projectId":"sample", "ownerId":"owner", "title":"Example", "agent":"fake",

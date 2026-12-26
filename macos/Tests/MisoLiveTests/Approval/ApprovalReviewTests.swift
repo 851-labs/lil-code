@@ -46,7 +46,7 @@ struct ApprovalReviewTests {
                 """
             } ?? ""
         let page = """
-            {"seq":4,"entries":[],"turns":[\(turn)],"thread":{
+            {"cursor":"start","seq":4,"entries":[],"turns":[\(turn)],"thread":{
                "threadId":"t1","ownerId":"d1","projectId":\(project),"turnId":"u1","path":"/project",
                "title":"Session","location":{"kind":"local"},"agent":"\(agent)","accountId":\(account),
                "status":"\(status)","access":"\(access)","updatedAt":1,"archived":\(archived)},

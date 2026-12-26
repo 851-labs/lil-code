@@ -360,8 +360,7 @@ import Observation
     }
 
     private func bindConversations() {
-        let refresh: @MainActor () async -> Void = { [feed] in await feed.refresh() }
-        let client = ConversationClient(for: drafts, refresh: refresh) { [weak self, feed] request in
+        let client = ConversationClient(for: drafts) { [weak self, feed] request in
             guard let self, !closed, !locked, browser.selection == nil, self.feed === feed else {
                 throw ConversationFailure.changed
             }
