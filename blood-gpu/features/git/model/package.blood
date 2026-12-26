@@ -1,2 +1,2 @@
 /// A git repository as Miso Git knows it: its files, branches and commits, and what can be done with them.
-Package { name: "model.git", deps: [Dep { name: "core" }] }
+Package { name: "model.git", caps: [], deps: [Dep { name: "core" }] }

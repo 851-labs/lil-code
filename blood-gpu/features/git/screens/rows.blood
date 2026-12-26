@@ -44,6 +44,21 @@ fn State.draw_list(s: State, t: Tab, w: f32, h: f32, p: kit.Palette, mut v: ui.V
             }
         }
     }
+    let now = v.now_ns
+    draw_more(mut v, "more above", 0.0, l.rows.top(0, now) < -MORE_LEAST, w, p)
+    draw_more(mut v, "more below", h - MORE, l.rows.top(l.ids.len(), now) > h + MORE_LEAST, w, p)
+}
+/// A shade over the rows that go on under an edge of the list.
+priv const MORE: f32 = 8.0
+/// Less than this is no row, but the room around them.
+priv const MORE_LEAST: f32 = 8.0
+priv fn draw_more(mut v: ui.View<Msg>, key: str, y: f32, shows: bool, w: f32, p: kit.Palette) {
+    if !shows { return }
+    let clear = ui.Color.clear()
+    let dark = ui.Color { a: if p.dark { 0.3 } else { 0.1 }, ..clear }
+    let gradient = if y > 0.0 { ui.Gradient { from: clear, to: dark } } else { ui.Gradient { from: dark, to: clear } }
+    let look = ui.Style { gradient: .Some(gradient), blocks_input: false }
+    kit.ornament(mut v, key, ui.Rect.new(0.0, y, w, MORE), look) { mut _v => }
 }
 /// The lines of a row lead nowhere when a filter took away the rows around it.
 priv fn graph_row(l: List, g: model.git.Graph, i: u64) -> model.git.GraphRow {
@@ -89,15 +104,21 @@ priv fn draw_file(mut v: ui.View<kit.list.Act>, f: model.git.Change, r: kit.list
     let end = r.w - 14.0
     let first = if f.is_new { "?" } else if staged { f.staged.letter() } else { "" }
     let second = if unstaged && !f.is_new { f.unstaged.letter() } else { "" }
+    let start = if second.is_empty() || first.is_empty() { end - 8.0 } else { end - 22.0 }
+    if r.chosen && r.front {
+        // On the accent the letters keep their colors, which say what is staged.
+        let ground = ui.Style { bg: .Some(p.content), radius: 4.0 }
+        let at = ui.Rect.new(start - 4.0, std.f32.round((r.h - 16.0) / 2.0), end - start + 8.0, 16.0)
+        kit.ornament(mut v, "ground", at, ground) { mut _v => }
+    }
     if !first.is_empty() {
-        let x = if second.is_empty() { end - 8.0 } else { end - 20.0 }
-        words_at(mut v, "staged", first, x, 12.0, r.h, mono, r.ink(p, if f.is_new { p.secondary } else { p.green }))
+        words_at(mut v, "staged", first, start, 12.0, r.h, mono, if f.is_new { p.secondary } else { p.green })
     }
     if !second.is_empty() {
-        words_at(mut v, "unstaged", second, end - 8.0, 12.0, r.h, mono, r.ink(p, mark_color(f.unstaged, p)))
+        words_at(mut v, "unstaged", second, end - 8.0, 12.0, r.h, mono, mark_color(f.unstaged, p))
     }
     let font = p.font(.Body)
-    let room = end - 24.0 - 52.0
+    let room = end - 28.0 - 52.0
     let title = kit.shorten(mut v, name, font, room, .Middle)
     let wide = v.measure_text(title, font) + 1.0
     let ink = if f.unstaged is .Removed { p.secondary } else { p.label }

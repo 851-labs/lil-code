@@ -153,8 +153,7 @@ priv fn State.draw_head(s: State, of: Panel, w: f32, p: kit.Palette, mut v: ui.V
     let l: view List = s.lists[index(shown)]
     let count = if !l.filter.is_empty() { "“${l.filter}”  ${l.ids.len()} of ${s.count(shown)}" }
         else if shown is .Files { files_words(s.status) }
-        else if shown is .Commits && !s.whole { "${s.commits.len()}+" }
-        else { "${s.count(shown)}" }
+        else { s.count_words(shown) }
     let font = p.font(.Subheadline)
     let wide = v.measure_text(count, font) + 1.0
     let x: f32 = 28.0
@@ -177,6 +176,13 @@ priv fn State.draw_head(s: State, of: Panel, w: f32, p: kit.Palette, mut v: ui.V
     if x + wide < w - 12.0 {
         kit.place_text(mut v, "count", count, ui.Rect.new(w - 14.0 - wide, y, wide, line), font, p.tertiary)
     }
+}
+/// How much there is, and which of it is chosen when not all of it can show.
+priv fn State.count_words(s: State, t: Tab) -> str {
+    let l: view List = s.lists[index(t)]
+    let all = "${s.count(t)}${if t is .Commits && !s.whole { "+" } else { "" }}"
+    let is_cut = l.ids.len().to_f32() * t.row() > l.rows.view() + 1.0 && l.rows.view() > 0.0
+    if is_cut && l.rows.picks.at() is .Some(i) { "${i + 1} of $all" } else { all }
 }
 priv fn files_words(s: model.git.Status) -> str {
     let all = s.files.len()
