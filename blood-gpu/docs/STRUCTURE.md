@@ -177,3 +177,10 @@ A package uses only those below it, and a folder in a package only those after i
 | `apps/chat/window` | `samples`, files, `workspace` |
 
 In `apps/chat/window` and `pkg/kit` a folder is a namespace too, such as `chat.window.workspace` or `kit.list`. Only what is in `controls`, `display`, `overlays`, `pickers`, `symbols`, `toolbar` and beside `package.blood` is in `kit` itself.
+
+Blood has packages for four things that we do ourselves:
+
+- **Pictures.** Its `image` writes PNG files without a palette, which keeps the approved pictures small, and brings every other format along. `pkg/replay` needs one format.
+- **Watching folders.** Its `watch` refuses a folder that isn't there yet, and tells of single files. `disk.Watch` waits for the folder, tells which folders to read again, and can be stopped from another thread.
+- **Comparing texts.** Its `diff` is as fast, and also tells more than 1500 changes apart, where ours calls everything between them new. But for its interface to C it asks for `allow_ffi` and ten callbacks, which the kit would have to grant.
+- **Searching in lists.** Its `fuzzy` takes letters in the order they were typed. `pkg/kit/overlays/matching.blood` takes words in any order, finds them in hints and keywords, ignores accents, and drops matches that are too scattered.
