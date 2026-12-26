@@ -15,6 +15,8 @@ struct File {
     disk: Disk = .Same
     /// The person kept a text that the disk doesn't have, so it is unsaved even without an edit.
     kept: bool = false
+    /// What a save does to the text first.
+    tidy: kit.editor.Tidy = kit.editor.Tidy {}
     asked: Option<core.Ticket> = .None
     saving: Option<Saving> = .None
     /// The bar to find something, and whether it is open.
@@ -33,7 +35,10 @@ enum Body {
 enum Disk { Same, Other { contents: model.project.Contents, stamp: model.project.Stamp }, Lost(model.project.Fault) }
 /// `text` is what goes to the disk, as the editor's `version`. `again` is for a second wish to save meanwhile.
 /// It goes to that `copy` of the file, or with 0 to the file.
-struct Saving { ticket: core.Ticket, text: str, version: kit.editor.Version, again: bool = false, copy: u64 = 0 }
+/// `auto` is as in `File.save`.
+struct Saving {
+    ticket: core.Ticket, text: str, version: kit.editor.Version, again: bool = false, copy: u64 = 0, auto: bool = false
+}
 
 fn File.new(path: str, preview: bool) -> File {
     File { path: path.clone(), name: model.project.name_of(path), preview }
@@ -127,14 +132,15 @@ fn File.keep_mine(mut f: File) {
 fn File.may_save(f: File) -> bool {
     match f.disk { .Same => f.is_changed(), .Lost(why) => why is .Missing, .Other { .. } => false }
 }
-/// `root` is the project it belongs to.
-fn File.save(mut f: File, root: str) needs { model.project.Service } {
+/// `root` is the project it belongs to. With `auto` nobody asked for it, and lines being worked on stay as they are.
+fn File.save(mut f: File, root: str, auto: bool = false) needs { model.project.Service } {
     if !f.may_save() || f.is_saving() { return }
     if std.mem.replace(mut f.saving, .None) is .Some(s) {
-        f.saving = .Some(Saving { again: true, ..s })
+        f.saving = .Some(Saving { again: true, auto, ..s })
         return
     }
     let .Some(stamp) = f.stamp else { return }
+    if f.tidy.blanks || f.tidy.last_break { f.text.tidy(kit.editor.Tidy { around: auto, ..f.tidy }) }
     let (text, version) = f.text.to_save()
     let contents = model.project.Contents { text: text.clone(), encoding: f.encoding }
     let ticket = if f.disk is .Same {
@@ -165,7 +171,7 @@ fn File.saved(mut f: File, root: str, stamp: model.project.Stamp) needs { model.
     f.text.saved_as(s.version)
     f.text.buffer.was_mixed = false
     f.kept = false
-    if s.again { f.save(root) }
+    if s.again { f.save(root, s.auto) }
 }
 
 /// It has another path now. The text, its edits and the carets stay.

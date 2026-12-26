@@ -23,7 +23,9 @@ fn State.list_recents(mut s: State, now: u64) {
     // Return opens the last project at once.
     if was.is_empty() && !s.recents.is_empty() { s.chooser.choose(s.recents[0].root, now) }
 }
-fn State.chose(mut s: State, move out: Option<kit.list.Out>, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+fn State.chose(
+    mut s: State, move out: Option<kit.list.Out>, mut cmds: ui.Cmds<Msg>
+) needs { model.project.Service, model.settings.Service } {
     match move out {
         .Some(.Opened(root)) => s.leave(.Open(move root), mut cmds)
         // One click is enough.

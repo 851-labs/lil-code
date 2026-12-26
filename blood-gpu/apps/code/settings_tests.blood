@@ -1,0 +1,138 @@
+/// What each setting does in the app, on a project without a disk.
+namespace code
+
+const ID: str = "editor.fontSize"
+/// Another program writes a file with settings.
+fn by_hand(mut d: kit.testing.Desk<Page, Msg>, place: model.settings.Place, text: str) {
+    d.page.kept.edit(place, text)
+    d.say(.Settings([]))
+    d.frames(4)
+}
+fn text_of(d: kit.testing.Desk<Page, Msg>, path: str) -> str { d.page.world.text(path) ?? "" }
+fn editing(path: str) -> kit.testing.Desk<Page, Msg> {
+    let d = opened()
+    d.say(.Show(path.clone()))
+    pause(mut d)
+    d
+}
+
+test "every setting does something, and has what it needs" {
+    // An id that no entry has, or one of another kind, stops the app here.
+    let s = State {}
+    let usual = s.options()
+    assert usual == kit.editor.Options {}
+    for e in entries() { assert !e.title.is_empty() && e.words.ends_with(".") && e.words.len() < 90 }
+}
+
+test "a settings file changes every open tab at once, and those opened later" {
+    let d = editing("README.md")
+    d.say(.Show("src/main.rs"))
+    pause(mut d)
+    by_hand(mut d, .Person, "{ \"editor.fontSize\": 20, \"editor.lineNumbers\": false, \"editor.wordWrap\": true }")
+    for f in d.page.inner.project.files {
+        assert f.text.options.size == 20.0 && f.text.options.line == 30.0 && !f.text.options.numbers
+        assert f.text.options.wrap == .On && !f.is_changed()
+    }
+    d.say(.Show("src/lamp/mod.rs"))
+    pause(mut d)
+    assert d.page.inner.project.files.all({ f => f.text.options.size == 20.0 && f.text.options.language.len() > 0 })
+    by_hand(mut d, .Person, "{ \"editor.fontSize\": 20, }}")
+    assert d.page.inner.project.files[0].text.options.size == 20.0 && d.page.inner.settings.person.broken is .Some(_)
+    by_hand(mut d, .Person, "")
+    assert d.page.inner.project.files[0].text.options == kit.editor.Options {
+        language: d.page.inner.project.files[0].text.options.language.clone(), name: "README.md"
+    }
+}
+
+test "a project's settings hold while it is open" {
+    let d = started()
+    d.page.kept.edit(.Project(SAMPLE.clone()), "{ \"editor.tabSize\": 2, \"window.sideBar\": \"left\" }")
+    d.say(.OpenFolder(SAMPLE.clone()))
+    d.frames(30)
+    assert d.page.inner.options().tab == 2 && d.page.inner.left
+    let tree = d.scene.place_named("Files") ?? ui.Rect.new(999.0, 0.0, 0.0, 0.0)
+    assert tree.x < 10.0
+    d.say(.Do(.CloseFolder))
+    d.frames(30)
+    assert d.page.inner.options().tab == 4 && !d.page.inner.left
+}
+
+test "the look follows the settings, and a menu changes them" {
+    let d = started()
+    d.say(.Look(.Dark))
+    assert d.page.inner.look == .Dark
+    assert d.page.kept.text(.Person) == "{\n    \"window.appearance\": \"dark\"\n}\n"
+    d.say(.Look(.System))
+    assert d.page.kept.text(.Person) == "{\n}\n"
+    by_hand(mut d, .Person, "{ \"window.theme\": \"clay\", \"window.appearance\": \"light\" }")
+    assert d.page.inner.look == .Light && kit.THEMES[d.page.inner.tools.theme].name == "Clay"
+    // The command line wins until the person chooses.
+    d.page.inner.fixed.look = .Some(.Dark)
+    by_hand(mut d, .Person, "{ \"window.theme\": \"clay\" }")
+    assert d.page.inner.look == .Dark
+    d.say(.Look(.Light))
+    assert d.page.inner.look == .Light
+}
+
+test "Auto Save writes after a pause, or when the window loses the keyboard" {
+    let d = editing("README.md")
+    d.kind("x")
+    d.wait(3000)
+    assert !text_of(d, "README.md").starts_with("x")
+    by_hand(mut d, .Person, "{ \"files.autoSave\": \"afterDelay\", \"files.trimBlanks\": true }")
+    d.kind("y ")
+    d.wait(500)
+    d.kind(" ")
+    d.wait(700)
+    assert !text_of(d, "README.md").starts_with("x")
+    d.wait(600)
+    // The blanks before the caret are still being typed.
+    assert text_of(d, "README.md").starts_with("xy  #") && !d.page.inner.project.files[0].is_changed()
+    by_hand(mut d, .Person, "{ \"files.autoSave\": \"onFocusChange\" }")
+    d.kind("z")
+    d.wait(3000)
+    assert text_of(d, "README.md").starts_with("xy  #")
+    d.say(.Awake(false))
+    assert text_of(d, "README.md").starts_with("xy  z#")
+    // A file that somebody deleted doesn't come back by itself.
+    d.kind("z")
+    d.page.world.remove("README.md")
+    news(mut d)
+    d.say(.Awake(false))
+    assert d.page.world.text("README.md") is .None
+}
+
+test "saving trims blanks and ends the last line if asked to" {
+    let d = editing("src/main.rs")
+    by_hand(mut d, .Person, "{ \"files.trimBlanks\": true, \"files.lastLineBreak\": true }")
+    d.kind("// a  \n")
+    d.key(.Down, ui.Mods { cmd: true })
+    d.kind("\n// end")
+    d.say(.Do(.Save))
+    d.frames(4)
+    let text = text_of(d, "src/main.rs")
+    assert text.starts_with("// a\n") && text.ends_with("// end\n") && !d.page.inner.project.files[0].is_changed()
+}
+
+test "hidden files go from the explorer and come back" {
+    let d = opened()
+    d.page.world.write(".env", "")
+    news(mut d)
+    assert d.shows(".env")
+    by_hand(mut d, .Person, "{ \"explorer.hiddenFiles\": false }")
+    assert !d.shows(".env") && d.shows("README.md")
+    by_hand(mut d, .Person, "{}")
+    assert d.shows(".env")
+}
+
+test "keys.json gives commands other keys, and takes them back" {
+    let d = editing("README.md")
+    by_hand(mut d, .Keys, "{ \"sidebar\": [\"ctrl+cmd+b\"], \"nobody\": [\"cmd+y\"], \"save\": 3 }")
+    d.key(.Char { ch: 'b' }, ui.Mods { cmd: true })
+    assert d.page.inner.side && d.page.inner.map.label("save") == "⌘S"
+    d.key(.Char { ch: 'b' }, ui.Mods { cmd: true, ctrl: true })
+    assert !d.page.inner.side
+    by_hand(mut d, .Keys, "")
+    d.key(.Char { ch: 'b' }, ui.Mods { cmd: true })
+    assert d.page.inner.side
+}

@@ -214,6 +214,8 @@ pub fn State.saved(mut s: State) {
     let (_, version) = s.to_save()
     s.saved_as(version)
 }
+/// Whether an input method has unfinished text in it, such as an accent that waits for its letter.
+pub fn State.is_composing(s: State) -> bool { s.marked is .Some(_) }
 /// What to write to the file, and its name for `saved_as`. Edits can go on while it is written.
 pub fn State.to_save(mut s: State) -> (str, Version) {
     // Unfinished text of the input method is in the file too, so it can't just go away.

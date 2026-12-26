@@ -183,3 +183,32 @@ fn State.add_caret(mut s: State, down: bool) {
     }
     s.set_points(move next, main)
 }
+
+/// What `State.tidy` does. `around` leaves the lines with a caret alone, for a save that nobody asked for.
+@derive(Copy, Eq) pub struct Tidy { pub blanks: bool = false, pub last_break: bool = false, pub around: bool = false }
+/// Takes the blanks from the ends of the lines, and ends the last line. The carets stay where they are, and Undo
+/// takes it back.
+pub fn State.tidy(mut s: State, t: Tidy) {
+    let busy = if t.around { [s.buffer.line_of(p.caret.head) for p in s.points] } else { [] }
+    let edits: Vec<text.Edit> = []
+    let last = s.buffer.line_count() - 1
+    let ended = true
+    s.buffer.each_line(0) { line, words =>
+        let len = words.len()
+        while len > 0 && (words.byte(len - 1) == ' ' || words.byte(len - 1) == '\t') { len -= 1 }
+        let trims = t.blanks && len < words.len() && !busy.contains(line)
+        if trims {
+            let lo = s.buffer.line_start(line)
+            edits.push(text.Edit { lo: lo + len, hi: lo + words.len(), with: "" })
+        }
+        if line == last { ended = if trims { len == 0 } else { words.is_empty() } }
+        true
+    }
+    let after = [
+        Point { caret: text.Caret { anchor: moved(edits, p.caret.anchor), head: moved(edits, p.caret.head) } }
+        for p in s.points
+    ]
+    let end = s.buffer.len()
+    if t.last_break && !ended { edits.push(text.Edit { lo: end, hi: end, with: "\n" }) }
+    if !edits.is_empty() { s.change(move edits, move after) }
+}

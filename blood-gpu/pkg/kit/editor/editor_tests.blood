@@ -708,3 +708,23 @@ test "swipes sideways end where a text is too short to scroll down" {
         assert d.page.s.slide.at(d.scene.now_ns) == end
     }
 }
+
+test "tidying takes blanks from the ends of lines and ends the last one, and the carets stay" {
+    let d = desk("a  \n\tb\t\n  \nc ", Options {})
+    d.key(.End)
+    d.page.s.tidy(Tidy { blanks: true, last_break: true, around: true })
+    assert all(d) == "a  \n\tb\n\nc\n" && carets(d) == "0:3"
+    d.page.s.tidy(Tidy { blanks: true, last_break: true })
+    assert all(d) == "a\n\tb\n\nc\n" && carets(d) == "0:1"
+    d.page.s.tidy(Tidy { blanks: true, last_break: true })
+    d.key(.Char { ch: 'z' }, CMD)
+    assert all(d) == "a  \n\tb\n\nc\n"
+    // At the very end the caret doesn't go to the new line.
+    let end = desk("ab", Options {})
+    end.key(.End)
+    end.page.s.tidy(Tidy { last_break: true })
+    assert all(end) == "ab\n" && carets(end) == "0:2"
+    let empty = desk("", Options {})
+    empty.page.s.tidy(Tidy { blanks: true, last_break: true })
+    assert all(empty) == ""
+}

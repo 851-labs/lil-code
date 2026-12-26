@@ -8,6 +8,15 @@ priv const HEADER: f32 = 26.0
 priv const NEWS: f32 = 36.0
 
 priv fn side_most(wide: f32) -> f32 { std.num.max(SIDE_LEAST, std.num.min(SIDE_MOST, wide - 360.0)) }
+fn State.side_widths(s: State) -> kit.panes.Widths {
+    let w = s.side_target()
+    if s.left { kit.panes.Widths { left: w } } else { kit.panes.Widths { right: w } }
+}
+/// How wide the sidebar is now, at either side.
+priv fn State.side_now(s: State, mut v: ui.View<Msg>, p: kit.Palette) -> f32 {
+    let now = s.slide.widths(mut v, p)
+    if s.left { now.left } else { now.right }
+}
 fn State.side_target(s: State) -> f32 { if s.side { std.num.min(s.side_width, side_most(s.wide)) } else { 0.0 } }
 
 priv fn stage_id() -> ui.Id { ui.key("window").child("code").child("stage") }
@@ -37,6 +46,7 @@ fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     if s.wide != w { v.tell(.Size(w)) }
     if s.wants is .Some(id) && v.place_of(id) is .Some(_) { v.tell(.Take) }
     s.strokes.bind(mut v, s.map, s.places()) { m => .Key(m) }
+    if v.look().key != s.awake { v.tell(.Awake(v.look().key)) }
     let front = s.has_project() && v.is_focused(s.project.explorer.tree.focus_id())
     if front != s.project.explorer.front { v.tell(.Front(front)) }
     let root = v.scope_id().child("code")
@@ -73,20 +83,29 @@ fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 
 priv fn State.draw_project(s: State, pr: Project, p: kit.Palette, mut v: ui.View<Msg>) {
     let (w, h) = (v.vw, v.vh)
-    let right = s.slide.widths(mut v, p).right
-    let room = std.num.max(1.0, w - right)
+    let side = s.side_now(mut v, p)
+    let room = std.num.max(1.0, w - side)
+    if s.left { s.draw_side(side, p, mut v) }
     let page = v.style(ui.Style { clip_children: true, bg: .Some(p.content) })
     v.stack("stage", ui.Box { w: .Fixed(room), h: .Fill, style: page }) { mut v =>
-        pr.draw_stage(ui.Size { w: room, h }, right, s.slow_words(), p, mut v)
+        let full = v.look().full_screen
+        let (before, after): (f32, f32) = if s.left {
+            (std.num.max(6.0, s.toggle_at(w, side, full, p) + toggle_room(p) - side), 0.0)
+        } else { (buttons(full), std.num.max(0.0, toggle_room(p) - side)) }
+        pr.draw_stage(ui.Size { w: room, h }, before, after, s.slow_words(), p, mut v)
     }
     v.describe_name("Editor")
+    if !s.left { s.draw_side(side, p, mut v) }
+}
+priv fn State.draw_side(s: State, side: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let (w, h) = (v.vw, v.vh)
     let clip = v.style(ui.Style { clip_children: true })
-    v.stack("side", ui.Box { w: .Fixed(right), h: .Fill, style: clip }) { mut v =>
+    v.stack("side", ui.Box { w: .Fixed(side), h: .Fill, style: clip }) { mut v =>
         v.material("material", .Sidebar, ui.CornerRadii {})
         // A closing sidebar slides out whole.
-        let whole = std.num.max(right, std.num.min(s.side_width, side_most(w)))
+        let whole = std.num.max(side, std.num.min(s.side_width, side_most(w)))
         v.stack("content", ui.Box { w: .Fixed(whole), h: .Fill }) { mut v =>
-            if right > 0.0 || s.side { pr.draw_side(whole, h, p.on_pane(), mut v) }
+            if side > 0.0 || s.side { s.project.draw_side(whole, h, p.on_pane(), mut v) }
         }
     }
     v.describe_name("Explorer")
@@ -94,17 +113,24 @@ priv fn State.draw_project(s: State, pr: Project, p: kit.Palette, mut v: ui.View
 /// The button for the sidebar, and the edge that changes its width.
 priv fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let (w, h) = (v.vw, v.vh)
-    let right = s.slide.widths(mut v, p).right
+    let side = s.side_now(mut v, p)
+    let at = s.toggle_at(w, side, v.look().full_screen, p)
     v.stack("over", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-        let side = p.m.toolbar_control
-        kit.place(mut v, "toggle", ui.Rect.new(w - toggle_room(p), (kit.TOOLBAR_HEIGHT - side) / 2.0, side, side)) { mut v =>
-            kit.toolbar_button(mut v, "button", "Toggle Sidebar", .SidebarRight, kit.Use {}, p, .Do(.Sidebar))
+        let b = p.m.toolbar_control
+        kit.place(mut v, "toggle", ui.Rect.new(at, (kit.TOOLBAR_HEIGHT - b) / 2.0, b, b)) { mut v =>
+            let symbol: kit.Symbol = if s.left { .SidebarLeft } else { .SidebarRight }
+            kit.toolbar_button(mut v, "button", "Toggle Sidebar", symbol, kit.Use {}, p, .Do(.Sidebar))
         }
-        if right > 0.0 {
-            kit.place(mut v, "edge", ui.Rect.new(w - right - kit.panes.GRIP / 2.0, 0.0, kit.panes.GRIP, h)) { mut v =>
+        if side > 0.0 {
+            let edge = if s.left { side } else { w - side }
+            kit.place(mut v, "edge", ui.Rect.new(edge - kit.panes.GRIP / 2.0, 0.0, kit.panes.GRIP, h)) { mut v =>
                 kit.panes.divider(
                     mut v, "grip", s.grip
-                    kit.panes.Span { edge: .Trailing, w: right, min: SIDE_LEAST, max: side_most(w), sidebar: true }, p
+                    kit.panes.Span {
+                        edge: if s.left { .Leading } else { .Trailing }
+                        w: side, min: SIDE_LEAST, max: side_most(w), sidebar: true
+                    }
+                    p
                     |m| -> Msg { .Grip(m) }
                 )
             }
@@ -113,8 +139,12 @@ priv fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 /// What the button for the sidebar takes at the end of the title bar.
 priv fn toggle_room(p: kit.Palette) -> f32 { p.m.toolbar_control + 10.0 }
-/// The window's three buttons.
-priv const BUTTONS: f32 = 90.0
+/// Where it is. At the left it is at the end of the sidebar, and beside the window's buttons without one.
+priv fn State.toggle_at(s: State, w: f32, side: f32, full: bool, p: kit.Palette) -> f32 {
+    if s.left { std.num.max(buttons(full), side - toggle_room(p)) } else { w - toggle_room(p) }
+}
+/// What the window's three buttons take.
+priv fn buttons(full: bool) -> f32 { if full { 6.0 } else { 90.0 } }
 /// Empty title bar after the tabs, to move the window by however many there are.
 priv const HANDLE: f32 = 48.0
 
@@ -164,17 +194,16 @@ fn Project.tab_menu(pr: Project, path: str) -> ui.Menu<Msg> {
     m
 }
 
-/// `right` is how wide the explorer is beside it. `slow` says which folder takes its time to open.
+/// `before` and `after` are what other things take of the title bar over it. `slow` says which folder takes its time to
+/// open.
 priv fn Project.draw_stage(
-    pr: Project, size: ui.Size, right: f32, slow: str, p: kit.Palette, mut v: ui.View<Msg>
+    pr: Project, size: ui.Size, before: f32, after: f32, slow: str, p: kit.Palette, mut v: ui.View<Msg>
 ) {
     let ui.Size { w, h } = size
-    let from = if v.look().full_screen { 6.0 } else { BUTTONS }
     let tabs = pr.tabs()
-    // The button for the sidebar is over the page while the sidebar is away.
-    let wide = std.num.max(1.0, w - from - std.num.max(0.0, toggle_room(p) - right) - HANDLE)
+    let wide = std.num.max(1.0, w - before - after - HANDLE)
     kit.place(
-        mut v, "tabs", ui.Rect.new(from, (kit.TOOLBAR_HEIGHT - kit.strip.HEIGHT) / 2.0, wide, kit.strip.HEIGHT)
+        mut v, "tabs", ui.Rect.new(before, (kit.TOOLBAR_HEIGHT - kit.strip.HEIGHT) / 2.0, wide, kit.strip.HEIGHT)
     ) { mut v =>
         let bar = kit.strip.Bar { label: "Open Files", tabs, selected: pr.shown, w: wide, under: .Some(p.content) }
         kit.strip.draw(mut v, "strip", pr.strip, pr.carry, bar, p) { move m => .Strip(move m) }

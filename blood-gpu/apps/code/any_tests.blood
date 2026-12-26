@@ -145,21 +145,27 @@ priv fn life() -> Life {
 fn Life.say(mut l: Life, move msg: Msg) {
     if l.ended { return }
     let held = std.sync.Mutex.new(std.mem.replace(mut l.disk, SlowDisk { folders: [] }))
-    provide { SlowMock(held) } {
+    // Nobody chooses a setting here.
+    let kept = std.sync.Mutex.new(model.settings.samples.SettingsWorld.new())
+    provide { SlowMock(held), model.settings.samples.SettingsMock(kept) } {
         let done = on(mut l.s, move msg, ui.Cmds.new<Msg>())
         while done.pop() is .Some(effect) { if effect is .Quit { l.ended = true } }
     }
     l.disk = std.sync.Mutex.into_inner(move held)
+    let _ = std.sync.Mutex.into_inner(move kept)
     l.look()
 }
 /// One click in the explorer.
 priv fn Life.preview(mut l: Life, path: str) {
     let held = std.sync.Mutex.new(std.mem.replace(mut l.disk, SlowDisk { folders: [] }))
-    provide { SlowMock(held) } {
+    // Nobody chooses a setting here.
+    let kept = std.sync.Mutex.new(model.settings.samples.SettingsWorld.new())
+    provide { SlowMock(held), model.settings.samples.SettingsMock(kept) } {
         let cmds = ui.Cmds.new<Msg>()
         l.s.show(path, false, mut cmds)
     }
     l.disk = std.sync.Mutex.into_inner(move held)
+    let _ = std.sync.Mutex.into_inner(move kept)
 }
 /// Everything that was asked is done and heard.
 priv fn Life.calm(mut l: Life) {

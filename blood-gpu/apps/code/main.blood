@@ -7,7 +7,7 @@ Usage: code [FOLDER]
        code --list
 
 A small code editor. Without a folder it asks for one.
---data FOLDER keeps the list of recent projects in another place.
+--data FOLDER keeps the settings and the list of recent projects in another place.
 --list shows the names for --pictures.
 --light, --dark, --theme, --hud, --shot and --script are explained in docs/TOOLS.md.
 """
@@ -41,14 +41,16 @@ pub fn main() -> u8 {
             // They show a project that isn't on any disk.
             s.tools.album.begin()
             let held = std.sync.Mutex.new(sample_world())
+            let kept = std.sync.Mutex.new(model.settings.samples.SettingsWorld.new())
             let r = ui.app.Runner.headless<WinId, Msg>(.Scale1x)
-            provide { model.project.samples.ProjectMock(held) } {
+            provide { model.project.samples.ProjectMock(held), model.settings.samples.SettingsMock(kept) } {
                 while r.next(mut s, windows, draw_window, on, |mut s, _id, mut sh, mut w, move t| -> (bool, u64) {
                     turn(mut s, mut sh, mut w, t)
                 }) {}
                 r.close()
             }
             let _ = std.sync.Mutex.into_inner(move held)
+            let _ = std.sync.Mutex.into_inner(move kept)
             return s.tools.album.finish([p.name().to_owned() for p in Pose.values()])
         }
         if s.tools.open_unseen(std.sys.Env.var("TMPDIR") ?? "/tmp") is .Some(why) {
@@ -59,6 +61,9 @@ pub fn main() -> u8 {
         let data = data_folder(args, home)
         let (line, way) = live.project.line()
         let held = std.sync.Mutex.new(live.project.ProjectLink.new(line))
+        let (kept_line, kept_way) = live.settings.line()
+        let kept = std.sync.Mutex.new(live.settings.SettingsLink.new(kept_line))
+        for heard in live.settings.read_now(data) { s.hear_first(heard) }
         let r = if s.tools.unseen.on {
             ui.app.Runner.headless<WinId, Msg>(s.tools.unseen.scale)
         } else { ui.app.Runner.new<WinId, Msg>() }
@@ -69,7 +74,9 @@ pub fn main() -> u8 {
                     if unseen { live.project.serve_unseen(way, data) } else { live.project.serve(way, data) }
                 }
                 defer std.tasks.Task.cancel(move work)
-                provide { live.project.Files(held) } {
+                let keeping = fork { live.settings.serve(kept_way, data) }
+                defer std.tasks.Task.cancel(move keeping)
+                provide { live.project.Files(held), live.settings.Settings(kept) } {
                     while r.next(mut s, windows, draw_window, on, |mut s, _id, mut sh, mut w, move t| -> (bool, u64) {
                         s.tools.awaits = held.with { mut a => a.awaits() }
                         turn(mut s, mut sh, mut w, t)
@@ -78,21 +85,29 @@ pub fn main() -> u8 {
                 }
                 let until = connection.link.clock_millis() + connection.link.LAST_SAVES_MS
                 let _ = held.with { mut a => a.settle(until) }
+                let _ = kept.with { mut a => a.settle(until) }
             }
         }
         line.close(move way)
+        kept_line.close(move kept_way)
         let _ = std.sync.Mutex.into_inner(move held)
+        let _ = std.sync.Mutex.into_inner(move kept)
         0
     }
 }
 priv fn turn(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
     needs {
-        model.project.Service, ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock
-        std.sys.Fs, std.sys.Stdio
+        model.project.Service, model.settings.Service, ui.WindowHost, ui.ProbeHost, replay.drive.Socket
+        std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } {
     let news = model.project.Service.take()
     if !news.is_empty() {
         ui.dispatch_with(mut w, mut s, .Heard(move news), framed, on)
+        return (false, 0)
+    }
+    let chosen = model.settings.Service.take()
+    if !chosen.is_empty() {
+        ui.dispatch_with(mut w, mut s, .Settings(move chosen), framed, on)
         return (false, 0)
     }
     if s.tools.album.on { s.next_picture(mut sh, mut w) }

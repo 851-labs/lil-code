@@ -2,9 +2,12 @@
 namespace code
 
 /// The mock has its answers at once. The live service rings for them, and `turn` brings them.
-pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { model.project.Service } {
+pub fn on(
+    mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>
+) -> ui.Cmds<Msg> needs { model.project.Service, model.settings.Service } {
     s.handle(move msg, mut cmds)
     loop {
+        for heard in model.settings.Service.take() { s.hear_settings(heard) }
         let news = model.project.Service.take()
         if news.is_empty() { break }
         for heard in move news { s.hear(move heard, mut cmds) }
@@ -21,22 +24,31 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
     move cmds
 }
 
-fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+fn State.handle(
+    mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>
+) needs { model.project.Service, model.settings.Service } {
     if s.project.doing is .Some(_) && msg.waits() {
         s.project.after.push(move msg)
         return
     }
     match move msg {
         .Start => {
+            s.settings.follow("")
             let _ = model.project.Service.recents()
             s.wants = .Some(s.chooser.focus_id())
             if !s.first.is_empty() { s.open(s.first.clone(), mut cmds) }
         }
         .Size(w) => {
             s.wide = w
-            s.slide.put(kit.panes.Widths { right: s.side_target() })
+            s.slide.put(s.side_widths())
         }
         .Heard(all) => for heard in move all { s.hear(move heard, mut cmds) }
+        .Settings(all) => for heard in all { s.hear_settings(heard) }
+        .SaveSoon(edit) => if edit == s.edits { s.save_all() }
+        .Awake(on) => {
+            s.awake = on
+            if !on && s.settings.word("files.autoSave") == "onFocusChange" { s.save_all() }
+        }
         .Do(act) => s.act(act, mut cmds)
         .Key(m) => {
             let run = s.strokes.on(m, s.map, s.places(), mut cmds) { move m => .Key(m) }
@@ -72,18 +84,22 @@ fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { mod
         .Grip(m) => match s.grip.on(m) {
             .Some(.To(w)) => {
                 s.side_width = w
-                s.slide.put(kit.panes.Widths { right: s.side_target() })
+                s.slide.put(s.side_widths())
             }
             .Some(.Reset) => {
                 s.side_width = SIDE_WIDTH
-                s.slide.go(kit.panes.Widths { right: s.side_target() }, cmds.now())
+                s.slide.go(s.side_widths(), cmds.now())
             }
             .None => {}
         }
         .Answer(choice) => s.answer(choice, mut cmds)
         .Close(path) => s.leave(.Tab(move path), mut cmds)
         .Copy(text) => cmds.copy_text(move text)
-        .Look(look) => s.look = look
+        .Look(look) => s.choose(.Person, "window.appearance", .Some(.Word(match look {
+            .Light => "light"
+            .Dark => "dark"
+            .System => "system"
+        })))
         .ToggleHud => s.tools.toggle_hud()
         .Show(path) => s.show(path, true, mut cmds)
         .Edit(path, m) => s.edit(path, move m, mut cmds)
@@ -93,7 +109,9 @@ fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { mod
 }
 
 /// What only means something while a project is open.
-priv fn State.in_project(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+priv fn State.in_project(
+    mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>
+) needs { model.project.Service, model.settings.Service } {
     if !s.has_project() { return }
     match move msg {
         .Tree(m) => {
@@ -185,7 +203,7 @@ priv fn State.in_project(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) ne
     }
 }
 
-fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs { model.project.Service, model.settings.Service } {
     if !s.can(act) { return }
     match act {
         .OpenFolder => cmds.open_files(
@@ -237,7 +255,7 @@ priv fn State.look_up(mut s: State, what: Scope, mut cmds: ui.Cmds<Msg>) needs {
 }
 fn State.toggle_side(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.side = !s.side
-    s.slide.go(kit.panes.Widths { right: s.side_target() }, cmds.now())
+    s.slide.go(s.side_widths(), cmds.now())
     if !s.side && s.shown() is .Some(f) && f.body is .Code { s.wants = .Some(code_id(f.path)) }
 }
 priv fn State.step_tab(mut s: State, ahead: bool, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
@@ -333,7 +351,10 @@ priv fn State.edit(mut s: State, path: str, move m: kit.editor.Msg, mut cmds: ui
     let out = cmds.scope(|move m: kit.editor.Msg| -> Msg { .Edit(path.clone(), move m) }) { mut c =>
         s.project.files[i].text.on(move m, mut c)
     }
-    if out is .Edited { s.project.files[i].preview = false }
+    if out is .Edited {
+        s.project.files[i].preview = false
+        s.plan_save(mut cmds)
+    }
 }
 
 priv fn State.open_finder(mut s: State, replacing: bool, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
@@ -366,7 +387,10 @@ priv fn State.find(mut s: State, path: str, move m: kit.FindMsg, mut cmds: ui.Cm
             _ => false
         }
     }
-    if edited { s.project.files[i].preview = false }
+    if edited {
+        s.project.files[i].preview = false
+        s.plan_save(mut cmds)
+    }
     if act is .Search { s.project.files[i].look() }
     if act is .Close {
         s.project.files[i].finding = false
@@ -376,7 +400,7 @@ priv fn State.find(mut s: State, path: str, move m: kit.FindMsg, mut cmds: ui.Cm
 }
 
 priv fn State.hear(mut s: State, move heard: model.project.Heard, mut cmds: ui.Cmds<Msg>)
-    needs { model.project.Service } {
+    needs { model.project.Service, model.settings.Service } {
     let model.project.Heard { ticket, event } = move heard
     if event is .Recents(_) || event is .Opened(_) || s.waits_for(ticket) {
         s.hear_folder(ticket, move event, mut cmds)
@@ -421,7 +445,10 @@ priv fn State.hear(mut s: State, move heard: model.project.Heard, mut cmds: ui.C
     }) else { return }
     let path = s.project.files[i].path.clone()
     match move event {
-        .Read { contents, stamp, .. } => s.project.files[i].read(move contents, stamp)
+        .Read { contents, stamp, .. } => {
+            s.project.files[i].read(move contents, stamp)
+            s.dress(i)
+        }
         .Picture { width, height, stamp, .. } => s.project.files[i].read_picture(width, height, stamp)
         .Saved { stamp, .. } => {
             if s.project.files[i].saving is .Some(w) && w.copy > 0 { s.become_copy(i, path) }
@@ -481,7 +508,7 @@ priv fn refusal(path: str, why: model.project.Fault) -> ui.Alert<Msg> {
 /// Answers about folders as a whole.
 priv fn State.hear_folder(
     mut s: State, ticket: Option<core.Ticket>, move event: model.project.Event, mut cmds: ui.Cmds<Msg>
-) needs { model.project.Service } {
+) needs { model.project.Service, model.settings.Service } {
     match move event {
         .Recents(all) => {
             s.recents = move all
@@ -512,16 +539,21 @@ priv fn State.look_again(mut s: State) needs { model.project.Service } {
     s.project.explorer.refresh()
     for f in mut s.project.files { f.ask() }
 }
-priv fn State.enter(mut s: State, move p: model.project.Project) needs { model.project.Service } {
+priv fn State.enter(
+    mut s: State, move p: model.project.Project
+) needs { model.project.Service, model.settings.Service } {
     s.put_away()
     let at = s.shelf.find_index({ kept => kept.0 == p.root })
     let explorer = if at is .Some(i) {
         match move (try s.shelf.remove(i)) { .Ok(kept) => kept.1, .Err(_) => Explorer {} }
     } else { Explorer {} }
     let explorer = move explorer
+    explorer.hidden = s.settings.is_on("explorer.hiddenFiles")
     explorer.refresh()
     s.wants = .Some(explorer.tree.focus_id())
     s.project = Project { root: p.root.clone(), name: p.name.clone(), explorer: move explorer }
+    s.settings.follow(p.root)
+    s.use_settings()
 }
 /// Leaves the project. Its tree stays as it is for the next time.
 fn State.put_away(mut s: State) {

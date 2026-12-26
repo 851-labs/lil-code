@@ -46,6 +46,12 @@ pub fn serve(
     let _ = std.sync.Mutex.into_inner(move known)
     connection.link.Far.hang_up<Asked, model.settings.Heard>(move far)
 }
+/// What the person's files have now, for an app that doesn't want to show the usual settings first. It waits for the
+/// disk, so it is for the start.
+pub fn read_now(folder: str) -> Vec<model.settings.Heard> needs { std.sys.Fs } {
+    let places = [model.settings.Place.Person, .Keys]
+    [model.settings.Heard { event: look(folder, place), place: place.clone() } for place in places]
+}
 priv fn tell_changes(
     watch: disk.Watch
     known: std.sync.Mutex<Known>

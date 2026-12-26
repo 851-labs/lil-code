@@ -6,6 +6,12 @@ namespace code
 
 pub enum Msg {
     Start, Size(f32)
+    /// What the files with settings have.
+    Settings(Vec<model.settings.Heard>)
+    /// Auto Save, if nothing was typed since that edit.
+    SaveSoon(u64)
+    /// The window got the keyboard, or lost it.
+    Awake(bool)
     /// Answers and news from the project service.
     Heard(Vec<model.project.Heard>)
     Do(Act), Key(kit.commands.StrokeMsg)
@@ -42,7 +48,13 @@ struct Opening { ticket: core.Ticket, root: str, slow: bool = false }
 priv const SLOW_MS: i64 = 400
 
 pub struct State {
-    /// Follows the Mac unless told otherwise.
+    settings: model.settings.Settings = model.settings.Settings.new(entries())
+    keys: model.settings.File = model.settings.File.new(.Keys)
+    fixed: Fixed = Fixed {}
+    /// How many edits there were.
+    edits: u64 = 0
+    /// Whether the window has the keyboard.
+    awake: bool = true
     look: ui.Appearance = .System
     tools: replay.tools.Tools = replay.tools.Tools.new()
     wide: f32 = WIDE
@@ -65,6 +77,8 @@ pub struct State {
     shelf: Vec<(str, Explorer)> = []
 
     side: bool = true
+    /// Whether the sidebar is at the left.
+    left: bool = false
     side_width: f32 = SIDE_WIDTH
     slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { right: SIDE_WIDTH })
     grip: kit.panes.Divider = kit.panes.Divider.new()
@@ -80,6 +94,9 @@ pub struct State {
     /// `--pictures`: the pictures left to take.
     poses: Vec<(Pose, ui.Appearance)> = []
 }
+
+/// What the command line says holds instead of the settings.
+@derive(Copy) struct Fixed { look: Option<ui.Appearance> = .None, theme: Option<u64> = .None }
 
 struct Problem { root: str, why: model.project.Fault }
 

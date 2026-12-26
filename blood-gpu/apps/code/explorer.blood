@@ -8,6 +8,8 @@ struct Explorer {
     waiting: Vec<core.Ticket> = []
     /// The path to choose once the folders around it are there.
     seeks: str = ""
+    /// Whether it shows names that begin with a dot.
+    hidden: bool = true
     /// It has the keyboard, so the keys for files count.
     front: bool = false
 }
@@ -33,6 +35,7 @@ fn Explorer.fill(
 ) needs { model.project.Service } {
     let nodes: Vec<kit.tree.Node> = []
     for one in entries {
+        if !e.hidden && one.name.starts_with(".") { continue }
         let path = model.project.join(folder, one.name)
         let node = if one.kind.opens() {
             kit.tree.Node.folder(path, one.name)

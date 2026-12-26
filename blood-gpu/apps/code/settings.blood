@@ -1,0 +1,179 @@
+/// The settings of Miso Code, and what each of them does. A new one is an entry here and the line that uses it.
+namespace code
+
+priv const LOOK: str = "Appearance"
+priv const EDITOR: str = "Editor"
+priv const FILES: str = "Files"
+priv fn switch_of(id: str, group: str, title: str, words: str, usual: bool) -> model.settings.Entry {
+    model.settings.Entry {
+        id: id.clone(), group: group.clone(), title: title.clone(), words: words.clone(), kind: .Switch
+        usual: .On(usual)
+    }
+}
+/// The first of the choices is the usual one.
+priv fn choice_of(
+    id: str, group: str, title: str, words: str, picks: [(str, str)]
+) -> model.settings.Entry {
+    model.settings.Entry {
+        id: id.clone(), group: group.clone(), title: title.clone(), words: words.clone()
+        kind: .Choice([model.settings.Pick.of(p.0, p.1) for p in picks]), usual: .Word(picks[0].0.clone())
+    }
+}
+fn entries() -> Vec<model.settings.Entry> {
+    [
+        choice_of(
+            "window.appearance", LOOK, "Appearance", "Light, dark, or whichever the Mac has."
+            [("system", "Like the Mac"), ("light", "Light"), ("dark", "Dark")]
+        )
+        model.settings.Entry {
+            id: "window.theme", group: LOOK, title: "Theme", words: "The style of the whole window."
+            kind: .Choice([model.settings.Pick.of(std.text.lower(t.name), t.name) for t in kit.THEMES])
+            usual: .Word(std.text.lower(kit.THEMES[0].name))
+        }
+        choice_of(
+            "window.sideBar", LOOK, "Sidebar", "The side of the window that has the explorer."
+            [("right", "Right"), ("left", "Left")]
+        )
+        model.settings.Entry {
+            id: "editor.fontSize", group: EDITOR, title: "Font Size", words: "How large the letters of the text are."
+            kind: .Number(model.settings.Limits { least: 8.0, most: 40.0, unit: "pt" }), usual: .Number(13.0)
+        }
+        model.settings.Entry {
+            id: "editor.lineHeight", group: EDITOR, title: "Line Height"
+            words: "The height of a line, as a multiple of the font size."
+            kind: .Number(model.settings.Limits { least: 1.0, most: 3.0, step: 0.1 }), usual: .Number(1.5)
+            also: "spacing"
+        }
+        model.settings.Entry {
+            id: "editor.tabSize", group: EDITOR, title: "Tab Size", words: "How many columns a tab takes."
+            kind: .Number(model.settings.Limits { least: 1.0, most: 16.0 }), usual: .Number(4.0), also: "indent"
+        }
+        choice_of(
+            "editor.indentation", EDITOR, "Indentation", "What the Tab key puts in."
+            [("auto", "Like the File"), ("spaces", "Spaces"), ("tabs", "Tabs")]
+        )
+        switch_of("editor.wordWrap", EDITOR, "Wrap Lines", "Breaks lines that are wider than the window.", false)
+        switch_of("editor.lineNumbers", EDITOR, "Line Numbers", "Shows the numbers beside the lines.", true)
+        switch_of("editor.folding", EDITOR, "Folding", "Lets blocks of lines be folded away.", true)
+        switch_of(
+            "editor.highlightLine", EDITOR, "Highlight Current Line", "Gives the line with the caret its own ground.", true
+        )
+        switch_of(
+            "editor.matchBrackets", EDITOR, "Highlight Bracket Pairs", "Frames the bracket at the caret and its other one."
+            true
+        )
+        choice_of(
+            "files.autoSave", FILES, "Auto Save", "Saves edits without Command-S."
+            [("off", "Off"), ("afterDelay", "After a Delay"), ("onFocusChange", "When the Window Loses Focus")]
+        )
+        model.settings.Entry {
+            id: "files.autoSaveDelay", group: FILES, title: "Auto Save Delay"
+            words: "How long after the last edit Auto Save waits."
+            kind: .Number(model.settings.Limits { least: 0.5, most: 60.0, step: 0.5, unit: "s" }), usual: .Number(1.0)
+        }
+        switch_of(
+            "files.trimBlanks", FILES, "Trim Blanks", "Takes spaces and tabs from the ends of lines when a file is saved."
+            false
+        )
+        switch_of(
+            "files.lastLineBreak", FILES, "Last Line Break", "Ends the last line with a line break when a file is saved."
+            false
+        )
+        switch_of(
+            "explorer.hiddenFiles", FILES, "Hidden Files", "Shows files whose names begin with a dot in the explorer.", true
+        )
+    ]
+}
+
+/// What the text of every file has.
+fn State.options(s: State) -> kit.editor.Options {
+    let size = s.settings.number("editor.fontSize").to_f32()
+    let tab = s.settings.number("editor.tabSize").to_u64()
+    kit.editor.Options {
+        size, line: std.f32.round(size * s.settings.number("editor.lineHeight").to_f32()), tab
+        indent: match s.settings.word("editor.indentation") {
+            "spaces" => .Some(.Spaces(tab))
+            "tabs" => .Some(.Tab)
+            _ => .None
+        }
+        wrap: if s.settings.is_on("editor.wordWrap") { .On } else { .Off }, numbers: s.settings.is_on("editor.lineNumbers")
+        folding: s.settings.is_on("editor.folding"), current_line: s.settings.is_on("editor.highlightLine"), pairs: s.settings.is_on("editor.matchBrackets")
+    }
+}
+fn State.dress(mut s: State, i: u64) {
+    let options = s.options()
+    s.project.files[i].tidy = kit.editor.Tidy {
+        blanks: s.settings.is_on("files.trimBlanks"), last_break: s.settings.is_on("files.lastLineBreak")
+    }
+    if s.project.files[i].body is .Code { s.project.files[i].text.choose(options) }
+}
+/// Shows what is chosen now, everywhere.
+fn State.use_settings(mut s: State) needs { model.project.Service } {
+    s.use_look()
+    for i in 0..s.project.files.len() { s.dress(i) }
+    let hidden = s.settings.is_on("explorer.hiddenFiles")
+    if s.project.explorer.hidden != hidden {
+        s.project.explorer.hidden = hidden
+        if s.has_project() { s.project.explorer.refresh() }
+    }
+}
+/// What was in the files before the app had a window.
+fn State.hear_first(mut s: State, heard: model.settings.Heard) {
+    if s.settings.hear(heard) { s.use_look() }
+    if s.keys.hear(heard) { s.use_keys() }
+}
+priv fn State.use_look(mut s: State) {
+    s.look = s.fixed.look ?? match s.settings.word("window.appearance") {
+        "light" => .Light
+        "dark" => .Dark
+        _ => .System
+    }
+    let theme = s.settings.word("window.theme")
+    for i in 0..kit.THEMES.len() {
+        if std.text.lower(kit.THEMES[i].name) == theme { s.tools.theme = s.fixed.theme ?? i }
+    }
+    let left = s.settings.word("window.sideBar") == "left"
+    if left != s.left {
+        s.left = left
+        s.slide.put(s.side_widths())
+    }
+}
+/// A person chose something in the window or a menu. It counts more than the command line that the app began with.
+fn State.choose(
+    mut s: State, scope: model.settings.Scope, id: str, move to: Option<model.settings.Value>
+) needs { model.project.Service, model.settings.Service } {
+    if id == "window.appearance" { s.fixed.look = .None }
+    if id == "window.theme" { s.fixed.theme = .None }
+    s.settings.choose(scope, id, move to)
+    s.use_settings()
+}
+/// What the files with settings say. The keys of a command that nobody knows are left alone.
+fn State.hear_settings(mut s: State, heard: model.settings.Heard) needs { model.project.Service } {
+    if s.settings.hear(heard) { s.use_settings() }
+    if s.keys.hear(heard) { s.use_keys() }
+}
+priv fn State.use_keys(mut s: State) {
+    s.map.reset_all()
+    for m in s.keys.members {
+        let .Words(all) = m.value else { continue }
+        s.map.set(m.key, [keys for text in all if kit.Keys.parse(text) is .Some(keys)])
+    }
+    // The menus show the keys.
+    s.bar = .None
+}
+
+/// Saves what Auto Save may: not a file that another program changed or deleted.
+fn State.save_all(mut s: State) needs { model.project.Service } {
+    if s.is_moving() { return }
+    for i in 0..s.project.files.len() {
+        let f: view File = s.project.files[i]
+        if f.is_changed() && f.disk is .Same && !f.text.is_composing() { s.project.files[i].save(s.project.root, true) }
+    }
+}
+/// After an edit.
+fn State.plan_save(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.edits += 1
+    if s.settings.word("files.autoSave") != "afterDelay" { return }
+    let wait = (s.settings.number("files.autoSaveDelay") * 1000.0).to_i64()
+    cmds.after(std.time.millis(wait), .SaveSoon(s.edits))
+}

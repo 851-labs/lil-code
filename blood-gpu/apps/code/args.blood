@@ -13,6 +13,8 @@ fn configure(mut s: State, args: [str], here: str) -> str needs { std.sys.Fs } {
         .Ok(o) => o
         .Err(problem) => return problem.line()
     }
+    if o.look != .System { s.fixed.look = .Some(o.look) }
+    if args.any({ a => a == "--theme" }) { s.fixed.theme = .Some(s.tools.theme) }
     s.look = o.look
     if o.pictures {
         for name in o.names { if pose_called(name) is .None { return "no picture is called \"$name\", see --list" } }
@@ -26,7 +28,7 @@ fn configure(mut s: State, args: [str], here: str) -> str needs { std.sys.Fs } {
         .Err(problem) => problem.line()
     }
 }
-/// `--data FOLDER`: where the recent projects are kept.
+/// `--data FOLDER`: where the settings and the recent projects are kept.
 fn data_folder(args: [str], home: str) -> str {
     for i in 0..args.len() { if args[i] == "--data" && i + 1 < args.len() { return args[i + 1].clone() } }
     "$home/Library/Application Support/Miso Code"
