@@ -19,7 +19,7 @@ fn area_of(b: text.Buffer, see: Sight, from: u64, m: Move, op: Op, force: Option
     let w = Walk.of(b, hi)
     if kind == .Inclusive {
         hi = w.start + after(w.words, w.at)
-    } else if w.at == 0 && w.line > start && force is .None && !m.exact {
+    } else if w.at == 0 && w.line > start && !m.exact {
         // Up to the start of a line means up to the end of the one before, and that is whole lines from an indentation.
         if in_indent { return Area { lo, hi: b.line_start(w.line - 1), lines: true } }
         hi = b.line_end(w.line - 1)

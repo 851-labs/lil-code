@@ -182,8 +182,10 @@ fn Walk.end_back(mut w: Walk, b: text.Buffer, count: u64, big: bool, stops: bool
 /// `(` and `)`: the start of a sentence. A sentence ends with `.`, `!` or `?`, any closing brackets and quotes,
 /// and a blank or the end of the line. An empty line is a sentence too.
 fn Walk.sentence(mut w: Walk, b: text.Buffer, count: u64, forward: bool) -> bool {
-    for left in 0..count {
-        let last = left + 1 == count
+    let left = count
+    while left > 0 {
+        left -= 1
+        let last = left == 0
         let (line, at) = (w.line, w.at)
         let found = false
         let skips = true
@@ -237,7 +239,12 @@ fn Walk.sentence(mut w: Walk, b: text.Buffer, count: u64, forward: bool) -> bool
             }
         }
         while skips && is_blank(w.letter()) { if w.incl(b) == .Edge { break } }
-        if !last && w.line == line && w.at == at { return false }
+        if w.line == line && w.at == at {
+            // It is back where it started, as from a sign that ends a sentence, so it goes on from the next letter.
+            let went = if forward { w.incl(b) } else { w.decl(b) }
+            if went == .Edge { return last }
+            left += 1
+        }
     }
     true
 }

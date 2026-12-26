@@ -254,7 +254,7 @@ fn State.travel(
     let p = s.pending.clone()
     let ask = Ask { count: p.times(), op: p.op, visual: s.mode.is_visual() }
     // Control-O at the end of a line works from the last letter.
-    let from = [if s.once { Cursor { at: s.last_letter(b, c.at), ..c } } else { c } for c in s.cursors]
+    let from = [if s.once { Cursor { at: letter_before_end(b, c.at), ..c } } else { c } for c in s.cursors]
     let moves = [move_of(s, c, ask) for c in from]
     if !moves.any({ x => x.ok }) { return step.failed = true }
     if p.op != .None {
@@ -266,7 +266,12 @@ fn State.travel(
             if !moves[i].ok { continue }
             if moves[i].large { large = true }
             let to = if moves[i].code { code_of(b, b.line_of(moves[i].to)) } else { moves[i].to }
-            all.push([area_of(b, see, s.cursors[i].at, Move { to, ..moves[i] }, p.op, p.force)])
+            let here = s.cursors[i].at
+            all.push(if p.force == .Some(.VisualBlock) && moves[i].kind == .Exclusive && to == here {
+                [Area { lo: here, hi: here }]
+            } else if p.force == .Some(.VisualBlock) {
+                block_areas(b, see, Cursor { at: to, anchor: here, goal: moves[i].goal })
+            } else { [area_of(b, see, here, Move { to, ..moves[i] }, p.op, p.force)] })
             kept.push(s.cursors[i])
         }
         s.main = std.num.min(s.main, kept.len() - 1)
@@ -287,7 +292,8 @@ fn State.travel(
     if s.once { for c in mut s.cursors { if c.goal == .Some(.End) { c.at = b.line_end(b.line_of(c.at)) } } }
     s.done(mut m, false)
 }
-priv fn State.last_letter(s: State, b: text.Buffer, at: u64) -> u64 {
+/// The last letter of its line for a place after it.
+fn letter_before_end(b: text.Buffer, at: u64) -> u64 {
     let w = Walk.of(b, at)
     if w.at > 0 && w.is_end() { w.start + before(w.words, w.at) } else { at }
 }
@@ -311,7 +317,9 @@ priv fn State.press_object(
             } else {
                 tidy(b, a, c, p.op)
             }
-            all.push([area])
+            all.push(if p.force == .Some(.VisualBlock) {
+                block_areas(b, see, Cursor { at: last_before(b, a.hi), anchor: a.lo })
+            } else { [area] })
             kept.push(s.cursors[i])
         }
         s.main = std.num.min(s.main, kept.len() - 1)
@@ -418,7 +426,8 @@ fn State.operate(
         let name = s.pending.register
         let empty = r.parts.all({ x => x.is_empty() })
         let is_gone = op != .Yank && b.len() == 0
-        if !is_gone && (!empty || op == .Yank || first[0].full) {
+        // Nothing taken from an empty line leaves the registers as they are, but for a change of all of it.
+        if !is_gone && (!empty || op == .Yank || op == .Change && first[0].full) {
             if (name == '+' || name == '*') { step.acts.push(.Copy(r.text())) }
             if op == .Yank { m.yank(name, move r) } else { m.keep_deleted(name, move r, large) }
         }
@@ -444,7 +453,9 @@ fn State.operate(
     step.from = [areas[0].lo for areas in all]
     // Vim empties the first of the lines last.
     if op == .Change && first[0].lines && first[0].last(b) > first[0].first(b) {
-        step.from = [b.line_start(areas[0].first(b) + 1) for areas in all]
+        step.from = [
+            on_goal(b, see, areas[0].first(b) + 1, .Col(cell_of(b, areas[0].lo, see.tab).0)) for areas in all
+        ]
     }
     s.combine(move parts, mut step)
     if op == .Change {
@@ -455,7 +466,9 @@ fn State.operate(
     }
     s.done(mut m, op != .Yank)
 }
-priv fn State.was_block(s: State, visual: bool) -> bool { visual && s.last is .Some((.VisualBlock, _)) }
+priv fn State.was_block(s: State, visual: bool) -> bool {
+    if visual { s.last is .Some((.VisualBlock, _)) } else { s.pending.force == .Some(.VisualBlock) }
+}
 priv fn widest(b: text.Buffer, see: Sight, areas: Vec<Area>) -> u64 {
     let most: u64 = 0
     for a in areas {

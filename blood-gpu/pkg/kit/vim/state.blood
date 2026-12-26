@@ -287,7 +287,7 @@ fn State.areas(s: State, b: text.Buffer, see: Sight, c: Cursor) -> Vec<Area> {
     let (lo, hi) = (std.num.min(c.at, c.anchor), std.num.max(c.at, c.anchor))
     if s.mode == .VisualLine {
         // The caret comes back to its column if it went up.
-        let from = if b.line_of(c.at) < b.line_of(c.anchor) { lo } else { b.line_start(b.line_of(lo)) }
+        let from = if s.redoing || b.line_of(c.at) < b.line_of(c.anchor) { lo } else { b.line_start(b.line_of(lo)) }
         return [Area { lo: fold_start(b, see, from), hi: fold_last(b, see, hi), lines: true }]
     }
     if s.mode != .VisualBlock {
@@ -296,6 +296,11 @@ fn State.areas(s: State, b: text.Buffer, see: Sight, c: Cursor) -> Vec<Area> {
         let end = if w.is_end() { std.num.min(hi + 1, b.len()) } else { w.start + after(w.words, w.at) }
         return [Area { lo, hi: end }]
     }
+    block_areas(b, see, c)
+}
+/// What a block between two corners has on each of its lines.
+fn block_areas(b: text.Buffer, see: Sight, c: Cursor) -> Vec<Area> {
+    let (lo, hi) = (std.num.min(c.at, c.anchor), std.num.max(c.at, c.anchor))
     let x = Columns.of(b, see, c)
     let out: Vec<Area> = []
     for line in b.line_of(lo)..b.line_of(hi) + 1 {

@@ -54,7 +54,8 @@ priv fn one(mut rng: std.rand.Rng) -> str {
             } else {
                 motion(mut rng)
             }
-            "${count(mut rng)}$op$to$end"
+            let force = if rng.below(8) == 0 { pick(mut rng, ["v", "V", "<C-v>"]) } else { "" }
+            "${count(mut rng)}$op$force$to$end"
         }
         4 => {
             let op = pick(mut rng, OPS)
@@ -112,24 +113,39 @@ priv fn random(seed: u64, n: u64, steps: u64) -> Vec<Case> {
     }
     move out
 }
-/// Vim has corners that nobody means to use and that aren't copied: a visual period after a block ended in an empty
-/// line, putting nothing over lines and then the period, `c` with a count of Backspace over empty lines, where a
-/// command that fails leaves the caret. So of a thousand cases `most` can differ, and those are printed.
-priv fn check(cases: Vec<Case>, most: u64) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.test.Asserts }
+/// Why a case differs on purpose.
+@derive(Copy, Eq) priv enum Why {
+    /// A command that can't be done leaves the caret where it was. In Vim it can have moved, as `J` with a count on the
+    /// last line does, and then the next command works somewhere else.
+    Fails
+    /// A command that changed nothing is no step for `u`.
+    Hollow
+    /// Vim tells a text that was always empty from one that became empty: `dd` yanks a line only from the second.
+    Emptied
+}
+/// All the random commands that are known to differ. Any other is a mistake.
+priv const KNOWN: [(str, Why); 7] = [
+    ("v[{B])p<Esc>rz3xu>2e", .Hollow)
+    ("v}<BS>D<Esc>3xu", .Hollow)
+    ("<C-v>Wg_aws!<Esc><Esc>", .Fails)
+    (";<C-v>_iwC!<Esc><Esc><<gUU", .Fails)
+    ("3ix<Esc>aq<Esc>gi+<Esc>gU2iW1d3,", .Fails)
+    ("12Jv2$$aW3,y<Esc>vW2feBP<Esc>rz", .Fails)
+    ("V p<Esc>rzvgegE|X<Esc>)3>>", .Emptied)
+]
+priv fn check(cases: Vec<Case>) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.test.Asserts }
     fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
-    let wrong = differ(cases)?
+    let wrong = [w.clone() for w in differ(cases)? if !KNOWN.any({ k => w.starts_with("${k.0}\n") })]
     for w in wrong { dbg(w.clone()) }
-    if wrong.len() * 1000 > cases.len() * most {
-        std.test.fail_msg("${wrong.len()} of ${cases.len()} are not what Vim does")
-    }
+    if !wrong.is_empty() { std.test.fail_msg("${wrong.len()} of ${cases.len()} are not what Vim does") }
 }
 test "one command does what Vim does" (seed: u64) {
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
-        check(random(seed, 1500, 1), 2)?
+        check(random(seed, 1500, 1))?
     }
 }
 test "commands after each other do what Vim does" (seed: u64) {
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
-        check(random(seed + 100, 800, 4), 10)?
+        check(random(seed + 100, 800, 4))?
     }
 }

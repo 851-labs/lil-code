@@ -39,7 +39,10 @@ fn State.press_first(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, ke
             return
         }
         if key == .Char('_') || op_of(key) == .Some(p.op) || g_op_of(key) == .Some(p.op) {
-            return s.operate_lines(b, see, mut m, mut step)
+            if p.force is .None { return s.operate_lines(b, see, mut m, mut step) }
+            return s.travel(b, see, mut m, mut step) { s, c, a =>
+                s.motion(b, see, c, .Char('_'), a) ?? Move.none(c.at)
+            }
         }
     }
     if key == .Char(';') || key == .Char(',') {
@@ -99,7 +102,7 @@ priv fn State.operate_selected(
     for c in s.cursors {
         let areas = s.areas(b, see, c)
         if whole && !areas[0].lines {
-            let last = b.line_start(areas[areas.len() - 1].last(b))
+            let last = b.line_start(b.line_of(std.num.max(c.at, c.anchor)))
             // As with whole lines, the caret comes back to its column if it went up.
             let first = areas[0].first(b)
             let keeps = !lines || b.line_of(c.at) < b.line_of(c.anchor)
@@ -458,8 +461,8 @@ priv fn State.join_lines(mut s: State, b: text.Buffer, see: Sight, mut m: Memory
         }
     }
     if visual {
-        // The period joins as many lines, with nothing selected.
-        s.pending.count = s.stretch(b, see).lines
+        // The period joins as many lines.
+        s.over = .Some(s.stretch(b, see))
         s.leave_visual(b)
     }
     if !any {
@@ -578,7 +581,9 @@ priv fn swap(b: text.Buffer, areas: Vec<Area>, words: str, shape: Shape, mode: M
     if mode == .VisualBlock && shape == .Letters && !words.contains("\n") {
         // What fits on a line goes on each of them.
         let all = [words.clone() for _ in areas]
-        return swap(b, areas, std.text.join(all, "\n"), .Block(0), mode, how, row)
+        let part = swap(b, areas, std.text.join(all, "\n"), .Block(0), mode, how, row)
+        // The caret goes to the last letter that came, as after a put without a block.
+        return Part { at: areas[0].lo + words.len() * how.count - (words.len() - before(words, words.len())), ..part }
     }
     let first = areas[0].first(b)
     let end = b.line_of(areas[areas.len() - 1].hi)
@@ -601,7 +606,11 @@ priv fn swap(b: text.Buffer, areas: Vec<Area>, words: str, shape: Shape, mode: M
         let all = std.text.repeat(words, how.count)
         Part { at: at + 1, land: .Code, edits: [text.Edit { lo: at, hi: at, with: "\n$all" }] }
     } else if shape == .Lines {
-        put(t, t.line_start(t.line_of(at) + (if how.after { row } else { 0 })), words, shape, how)
+        // Where a line lost its end, the lines come after it.
+        let line = b.line_of(areas[0].hi)
+        let at_end = areas[0].lo > b.line_start(line) && areas[0].hi > areas[0].lo && areas[0].hi == b.line_end(line)
+        let line = t.line_start(t.line_of(at) + (if how.after { row } else { 0 }))
+        put(t, line, words, shape, Put { after: how.after || at_end, ..how })
     } else { put(t, at, words, shape, Put { after: false, ..how }) }
     edit_all(mut t, part.edits)
     let all = t.to_str()
@@ -651,11 +660,17 @@ priv fn State.press_visual(mut s: State, b: text.Buffer, see: Sight, mut m: Memo
             for i in 0..s.cursors.len() {
                 let c = s.cursors[i]
                 if key == .Char('O') && is_block {
-                    // To the other side on the same line.
-                    let (a, z) = (cell_of(b, c.anchor, see.tab).0, cell_of(b, c.at, see.tab).0)
+                    // To the right on the same line, or to the left if it is there or the line ends before.
+                    let x = Columns.of(b, see, c)
+                    let (left, right): (Goal, Goal) = (.Col(x.left), .Col(x.right))
+                    let (to, from) = if on_goal(b, see, b.line_of(c.at), right) == c.at {
+                        (left, right)
+                    } else {
+                        (right, left)
+                    }
                     s.cursors[i] = Cursor {
-                        at: on_goal(b, see, b.line_of(c.at), .Col(a))
-                        anchor: on_goal(b, see, b.line_of(c.anchor), .Col(z))
+                        at: on_goal(b, see, b.line_of(c.at), to), anchor: on_goal(b, see, b.line_of(c.anchor), from)
+                        goal: .Some(to)
                     }
                 } else { s.cursors[i] = Cursor { at: c.anchor, anchor: c.at } }
             }

@@ -165,7 +165,7 @@ priv fn word_object(b: text.Buffer, at: u64, a: Asked, big: bool) -> Option<Area
             if s.class(big) == 0 && s.at > 0 { lo = s.place() }
         }
     }
-    .Some(Area { lo, hi, full: inclusive && hi > lo })
+    .Some(Area { lo, hi, full: inclusive })
 }
 
 priv fn beside(line: u64, forward: bool) -> u64 { if forward { line + 1 } else { line - 1 } }
@@ -254,7 +254,11 @@ priv fn sentence_object(b: text.Buffer, at: u64, a: Asked) -> Option<Area> {
         } else if !is_blank(w.letter()) { lo.first_blank(b) }
     }
     if a.visual {
-        if lo.place() == w.place() { return .Some(more_sentences(b, at, a)) }
+        if lo.place() == w.place() {
+            // One letter would be all, so it goes on from there.
+            w.over_sentences(b, if a.around { a.count * 2 } else { a.count }, false)
+            return .Some(Area { lo: a.anchor, hi: std.num.min(w.past(), b.len()), grew: true })
+        }
         return .Some(Area { lo: lo.place(), hi: std.num.min(w.past(), b.len()) })
     }
     let hi = if w.incl(b) == .Edge { std.num.min(w.past(), b.len()) } else { w.place() }

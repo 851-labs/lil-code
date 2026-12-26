@@ -42,7 +42,8 @@ fn State.motion(s: State, b: text.Buffer, see: Sight, c: Cursor, key: Key, a: As
         .Char('-') => .Some(Move { code: true, goal: .None, ..up_down(b, see, c, n, false, a.visual) })
         .Char('_') => {
             let m = if n > 1 { up_down(b, see, c, n - 1, true, a.visual) } else { Move { to: at, kind: .Lines } }
-            .Some(Move { code: true, goal: .None, ..m })
+            // Yanking doesn't go to the first letter.
+            .Some(Move { code: a.op != .Yank, goal: .None, ..m })
         }
         .Char('0') | .Home => .Some(Move { to: b.line_start(b.line_of(at)) })
         .Char('^') => .Some(Move { to: code_of(b, b.line_of(at)) })
@@ -122,7 +123,8 @@ fn g_motion(b: text.Buffer, c: Cursor, key: Key, a: Ask) -> Option<Move> {
             let words = b.line(line)
             let end = words.trim_end().len()
             let to = b.line_start(line) + (if end > 0 { before(words, end) } else { 0 })
-            .Some(Move { to, kind: .Inclusive, goal: .Some(.End) })
+            // A block that an operator makes of it goes to the end of every line.
+            .Some(Move { to, kind: .Inclusive, goal: if a.op == .None { .None } else { .Some(.End) } })
         }
         .Char('o') => {
             let w = Walk.of(b, std.num.min(a.n() - 1, b.len()))
@@ -214,7 +216,8 @@ priv fn sideways(b: text.Buffer, at: u64, n: u64, right: bool, wraps: bool, a: A
     let ok = left < n || a.op != .None
     // The line breaks it went over are letters like any other, unless it ran into the start of the text.
     let takes = a.op == .Delete || a.op == .Change
-    Move { to: w.place(), ok, exact: exact && left == 0 && takes }
+    let m = Move { to: w.place(), ok, exact: exact && left == 0 && takes }
+    if right { on_letter(b, m, a) } else { m }
 }
 
 /// `j` and `k`. A closed fold is one line.
@@ -237,7 +240,9 @@ priv fn up_down(b: text.Buffer, see: Sight, c: Cursor, n: u64, down: bool, visua
         }
     }
     let goal = c.goal ?? goal_of(b, c, visual, see.tab)
-    Move { to: on_goal(b, see, to, goal), kind: .Lines, goal: .Some(goal), ok: to != line }
+    let at = on_goal(b, see, to, goal)
+    if !visual { at = letter_before_end(b, at) }
+    Move { to: at, kind: .Lines, goal: .Some(goal), ok: to != line }
 }
 fn on_goal(b: text.Buffer, see: Sight, line: u64, goal: Goal) -> u64 {
     match goal {
