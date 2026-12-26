@@ -124,7 +124,7 @@ fn Desk.draw(d: Desk, mut v: ui.View<Msg>, w: f32, h: f32) {
         v.row("row", ui.Box { h: .Fixed(ROUND), gap: d.fit.row.gap, justify: .End, align: .Center }) { mut v =>
             d.harness(mut v)
             if d.setup.model is .Some(m) {
-                let mw = v.spring("model w", d.fit.row.model, ui.motion.SETTLE)
+                let mw = v.spring("model w", d.fit.row.model, d.p.moves(ui.motion.SETTLE))
                 d.face(mut v, .Model, m, d.fit.model, mw)
             }
             primary(mut v, d.setup.primary, d.setup.keys, ready(d.s, d.setup), d.s.tips, d.p, .Panel)
@@ -150,7 +150,7 @@ fn Desk.attach(d: Desk, mut v: ui.View<Msg>) {
 
 fn Desk.access(d: Desk, mut v: ui.View<Msg>) {
     if d.setup.access is .Some(a) {
-        let w = v.spring("access w", d.fit.row.access, ui.motion.SETTLE)
+        let w = v.spring("access w", d.fit.row.access, d.p.moves(ui.motion.SETTLE))
         d.face(mut v, .Access, a, d.fit.access, w)
         return
     }
@@ -162,7 +162,7 @@ fn Desk.access(d: Desk, mut v: ui.View<Msg>) {
 }
 
 fn Desk.harness(d: Desk, mut v: ui.View<Msg>) {
-    let w = v.spring("harness w", d.fit.row.harness, ui.motion.SETTLE)
+    let w = v.spring("harness w", d.fit.row.harness, d.p.moves(ui.motion.SETTLE))
     let .Some(to) = d.setup.connecting else {
         d.face(mut v, .Harness, d.setup.harness, d.fit.harness, w)
         return
@@ -231,8 +231,8 @@ pub fn primary(
     mut v: ui.View<Msg>, does: Primary, keys: Keys, on: bool, tips: kit.Tips, p: kit.Palette, ground: Ground
 ) {
     let t = if ground is .Panel { tones(p) } else { page_tones(p) }
-    let stop = v.spring("stop", if does is .Stop { 1.0 } else { 0.0 }, kit.SWAP)
-    let lit = ui.clamp01(v.spring("lit", if on { 1.0 } else { 0.0 }, ui.motion.SNAP))
+    let stop = v.spring("stop", if does is .Stop { 1.0 } else { 0.0 }, p.moves(kit.SWAP))
+    let lit = ui.clamp01(v.spring("lit", if on { 1.0 } else { 0.0 }, p.moves(ui.motion.SNAP)))
     let fill = ui.Color.mix_srgb(t.plate_off, t.plate, lit)
     let mark = ui.Color.mix_srgb(t.off, t.full, lit)
     let look = v.style(ui.Style {

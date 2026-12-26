@@ -57,9 +57,7 @@ pub fn preview_sheet<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, i: Image, window: ui.Size, p: kit.Palette, move done: Msg,
 ) {
     let size = preview_size(window)
-    let veil = v.style(
-        ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.2)), overlay: true, fade_enter: true, fade_exit: true }
-    )
+    let veil = v.style(ui.Style { bg: .Some(p.scrim), overlay: true, fade_enter: true, fade_exit: true })
     v.col(key, ui.Box { h: .Fill, align: .Center, justify: .Center, style: veil }) { mut v =>
         v.describe_dialog()
         v.describe_name(i.name)

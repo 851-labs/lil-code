@@ -3,15 +3,11 @@
 /// kinds puts the rest under one gray "Other"; the colors don't start over.
 namespace kit
 
-@derive(Copy, Eq, Show, std.Variants) pub enum Hue { Blue, Orange, Aqua, Yellow, Magenta, Green, Violet, Red }
+@derive(Copy, Eq, Show, std.Variants, std.arena.Ordinal)
+pub enum Hue { Blue, Orange, Aqua, Yellow, Magenta, Green, Violet, Red }
 
 pub fn Hue.color(h: Hue, p: Palette) -> ui.Color {
-    let (light, dark): (u32, u32) = match h {
-        .Blue => (0x257DE0, 0x338CED), .Orange => (0xF47230, 0xE76624), .Aqua => (0x00B894, 0x00A888)
-        .Yellow => (0xF2A600, 0xD28E05), .Magenta => (0xEE7FAC, 0xE24D8B), .Green => (0x008A17, 0x0AAC23)
-        .Violet => (0x6A4CE2, 0x9887EF), .Red => (0xEC4647, 0xEB6263)
-    }
-    ui.Color.from_rgb(if p.dark { dark } else { light }, 1.0)
+    ui.Color.from_rgb(p.hues[std.arena.Ordinal.index(h)], 1.0)
 }
 /// The same hue for the same name in every run, on every Mac.
 pub fn Hue.of(name: str) -> Hue {

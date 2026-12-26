@@ -153,7 +153,7 @@ priv fn time_segment<Msg>(
             }
         }
     }
-    let ink = if marked { white(1.0) } else { p.words(o.use.enabled) }
+    let ink = if marked { p.on_accent } else { p.words(o.use.enabled) }
     // A number ends beside what follows it, also when it has one digit.
     let font = p.font(.Body)
     let left = std.num.max(o.w - PART_PAD - v.measure_text(words, font), 0.0)

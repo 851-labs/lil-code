@@ -69,6 +69,12 @@ pub struct Palette {
     pub ground: Option<ui.Color>
     /// What content fades into where it scrolls under a bar.
     pub edge: ui.Color
+    /// Over the window behind a dialog.
+    pub scrim: ui.Color
+    /// What fills a bar or a ring in a window behind others.
+    pub idle: ui.Color
+    /// See `Hue`.
+    pub hues: [u32; 8]
     /// Mixed into glass, if the theme has a color for that.
     pub glass_tint: Option<ui.Color>
     pub code: CodeInks

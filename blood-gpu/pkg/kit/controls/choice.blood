@@ -145,9 +145,9 @@ pub fn checkbox<Msg>(mut v: ui.View<Msg>, key: str, label: str, state: Check, c:
     let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)
     v.stack(key, c.room()) { mut v =>
-        let filled = v.spring("filled", flag(!(state is .Off)), ui.motion.SNAP)
-        let check = v.spring("check", flag(state is .On), ui.motion.SETTLE)
-        let dash = v.spring("dash", flag(state is .Mixed), ui.motion.SETTLE)
+        let filled = v.spring("filled", flag(!(state is .Off)), p.moves(ui.motion.SNAP))
+        let check = v.spring("check", flag(state is .On), p.moves(ui.motion.SETTLE))
+        let dash = v.spring("dash", flag(state is .Mixed), p.moves(ui.motion.SETTLE))
         let press = ui.clamp01(v.spring("press", flag(f.press), p.moves(PRESS)))
         mark_fills(mut v, ui.clamp01(filled), press, f, u, p.m.radii.check, p)
         choice_title(mut v, label, c, p)

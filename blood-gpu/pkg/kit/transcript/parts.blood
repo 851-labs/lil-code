@@ -36,7 +36,7 @@ priv const JUMP: f32 = 32.0
 fn draw_jump(mut v: ui.View<Msg>, g: Ground) {
     let f = g.plan.f
     let away = g.s.jumps && !(g.s.at is .End) && g.plan.down > 1.0
-    let there = v.spring("jump", if away { 1.0 } else { 0.0 }, ui.motion.SETTLE)
+    let there = v.spring("jump", if away { 1.0 } else { 0.0 }, g.p.moves(ui.motion.SETTLE))
     if there < 0.004 { return }
     let y = f.h - JUMP - 12.0 - f.cover + (1.0 - there) * 10.0
     let at = kit.open_at(mut v, "jump", std.f32.round((f.w - JUMP) / 2.0), y)

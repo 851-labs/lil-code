@@ -46,6 +46,11 @@ pub struct Colors {
     pub pink: Option<u32> = .None
     pub cyan: Option<u32> = .None
     pub purple: Option<u32> = .None
+    /// What dims the window behind a dialog, and how much.
+    pub scrim: u32 = 0x000000
+    pub dims: f32 = 0.2
+    /// Eight colors for people and the series of a chart, in the order of `Hue`.
+    pub hues: Option<[u32; 8]> = .None
     /// Mixed into glass.
     pub glass: Option<u32> = .None
     /// Source code. `.None` takes the colors above, as Xcode does.
@@ -242,9 +247,11 @@ pub fn Palette.motion(p: Palette) -> Motion {
     Motion { calm: p.reduce_motion, pace: p.m.pace, bounce: p.m.bounce }
 }
 /// One of the springs in motion.blood at the theme's pace.
-pub fn Palette.moves(p: Palette, t: ui.motion.Token) -> ui.motion.Token {
-    if p.m.pace == 1.0 && p.m.bounce == 1.0 { return t }
-    ui.motion.Token { enter: p.m.spring(t.enter), exit: p.m.spring(t.exit) }
+pub fn Palette.moves(p: Palette, t: ui.motion.Token) -> ui.motion.Token { p.m.moves(t) }
+/// For what is laid out without a palette.
+pub fn Metrics.moves(m: Metrics, t: ui.motion.Token) -> ui.motion.Token {
+    if m.pace == 1.0 && m.bounce == 1.0 { return t }
+    ui.motion.Token { enter: m.spring(t.enter), exit: m.spring(t.exit) }
 }
 fn Metrics.spring(m: Metrics, s: ui.motion.Spring) -> ui.motion.Spring { paced(s, m.pace, m.bounce) }
 fn paced(s: ui.motion.Spring, pace: f32, bounce: f32) -> ui.motion.Spring {
@@ -341,6 +348,9 @@ pub fn Theme.palette(t: Theme, look: ui.Look) -> Palette {
         edge: grayed(
             base, ui.Color.from_rgb(if dark { 0x313131 } else { 0xFFFFFF }, 1.0), if dark { 0.085 } else { 0.0 }
         ).with_alpha(0.61)
+        scrim: ui.Color.from_rgb(own.scrim, own.dims)
+        idle: grayed(base, ui.Color.from_rgb(0xAAAAAA, 1.0), 0.35)
+        hues: own.hues ?? if dark { HUES_DARK } else { HUES_LIGHT }
         glass_tint: solid(own.glass)
         code: match own.code {
             .Some(k) => CodeInks {

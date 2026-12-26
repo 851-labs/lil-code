@@ -66,7 +66,7 @@ pub fn panes<Msg2>(
     let whole = v.open_stack(key, ui.Box { w: .Fixed(look.w), h: .Fixed(look.h), style: ground })
     let plain = ui.Style { bg: .Some(p.content), clip_children: true }
     // With less motion a new pane fades in where it is.
-    let style = v.style(if calm { kit.Motion { calm }.fade(plain) } else { plain })
+    let style = v.style(if calm { kit.Motion { calm, ..p.motion() }.fade(plain) } else { plain })
     let inside: Option<PaneId> = .None
     for one in order {
         let r = if busy { s.drifts.of(one.pane, now).rect(one.rect) } else { AT_REST.rect(one.rect) }
@@ -154,7 +154,7 @@ priv fn divider<Msg2>(
     let id = v.scope_id().child("grab")
     let held = s.held is .Some(h) && h.grip == g.grip
     let over = held || s.held is .None && v.is_hovered(id)
-    let lit = v.spring("lit", if over { 1.0 } else { 0.0 }, kit.HIGHLIGHT)
+    let lit = v.spring("lit", if over { 1.0 } else { 0.0 }, p.moves(kit.HIGHLIGHT))
     let b = if row {
         ui.Box { w: .Fixed(grab), h: .Fixed(half(r.h)), align: .Center, justify: .Center }
     } else {

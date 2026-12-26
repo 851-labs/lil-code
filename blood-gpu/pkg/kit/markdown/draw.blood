@@ -5,7 +5,9 @@ namespace kit.markdown
 fn Art.paint<Msg>(a: Art, mut v: ui.View<Msg>) {
     for m in a.laid.marks {
         // Mixed only for a text that has one: that takes longer than drawing a line of it.
-        let color = if m.faint {
+        let color = if m.faint && a.p.ground is .Some(_) {
+            a.p.tone(0.06)
+        } else if m.faint {
             ui.Color.over_srgb(a.p.content, ui.Color.from_rgb(0x808080, 1.0), 0.12)
         } else {
             a.p.tone(SEPARATOR)

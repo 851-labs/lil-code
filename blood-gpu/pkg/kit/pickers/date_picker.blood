@@ -253,7 +253,7 @@ priv fn day<Msg>(
             for (k, mods, to) in moves(d, c.first) { v.on_key(k, mods, send(.Look { to, grid: .Some(o.grid) })) }
         }
 
-        let ink = if o.chosen { if f.front { white(1.0) } else { p.label } } else if !o.enabled {
+        let ink = if o.chosen { if f.front { p.on_accent } else { p.label } } else if !o.enabled {
             p.shade(DIM)
         } else if today { p.accent } else if d.is_in_month(o.month) { p.label } else { p.tertiary }
         let font = p.centered(.Body, if today || o.chosen { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })

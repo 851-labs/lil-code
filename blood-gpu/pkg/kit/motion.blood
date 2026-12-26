@@ -111,7 +111,7 @@ pub fn Motion.row(m: Motion, s: ui.Style) -> ui.Style {
 
 /// The fill of something in the air. Shadows barely show in dark mode; there, what is closer is lighter.
 pub fn raised(p: Palette, fill: ui.Color) -> ui.Color {
-    if p.dark { ui.Color.over_srgb(fill, ui.Color.from_rgb(0xFFFFFF, 1.0), 0.09) } else { fill }
+    if p.dark { ui.Color.over_srgb(fill, p.full, 0.09) } else { fill }
 }
 
 /// Fades in where it is, also inside something that is itself new, and fades out.

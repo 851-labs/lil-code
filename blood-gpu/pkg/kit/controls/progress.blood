@@ -66,7 +66,7 @@ fn percent(share: f32) -> u64 { std.f32.round(share * 100.0).to_u64() }
 
 /// What fills a bar or a ring. It is gray in a window behind others.
 fn progress_ink<Msg>(mut v: ui.View<Msg>, u: Use, p: Palette) -> ui.Color {
-    if feel(mut v, ui.Id.none(), u, p).front && u.enabled { p.accent } else { ui.Color.from_rgb(0xAAAAAA, 1.0) }
+    if feel(mut v, ui.Id.none(), u, p).front && u.enabled { p.accent } else { p.idle }
 }
 
 @derive(Copy) pub struct StepProgress { pub w: f32 = 360.0, pub use: Use = Use {} }

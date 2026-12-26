@@ -41,7 +41,7 @@ pub fn text_area(mut v: ui.View<ui.AreaMsg>, key: str, label: str, text: ui.Text
     let flow = text.flow(look, std.num.max(o.w - AREA_PAD * 2.0 - AREA_CARET, 1.0), mut v)
     let around = AREA_PAD * 2.0
     let to = std.num.max(o.h, std.num.min(o.most, flow.height() + around))
-    let h = if p.reduce_motion || o.most <= o.h { to } else { v.spring("$key height", to, GROW) }
+    let h = if p.reduce_motion || o.most <= o.h { to } else { v.spring("$key height", to, p.moves(GROW)) }
     let box = v.style(ui.Style { radius: p.m.radii.field, focus_for: id })
     v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(h), style: box }) { mut v =>
         field_face(mut v, f, o.w, h, p)

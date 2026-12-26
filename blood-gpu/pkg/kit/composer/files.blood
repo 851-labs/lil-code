@@ -151,7 +151,7 @@ priv fn draw_cross(mut v: ui.View<Msg>, file: ui.Parcel, w: f32, p: kit.Palette)
 /// Lights up the panel while a drag that it takes is over it. Call it in the node that takes drops.
 fn draw_drop_light(mut v: ui.View<Msg>, me: ui.Id, w: f32, h: f32, p: kit.Palette) {
     let over = v.drop_over(me)
-    let lit = ui.clamp01(v.spring("drop light", if over { 1.0 } else { 0.0 }, ui.motion.SNAP))
+    let lit = ui.clamp01(v.spring("drop light", if over { 1.0 } else { 0.0 }, p.moves(ui.motion.SNAP)))
     if lit <= 0.0 { return }
     let _ = v.paint_rect(ui.PaintRect {
         at: ui.Rect.new(0.0, 0.0, w, h), radius: p.corner(kit.RADIUS_COMPOSER), fill: p.accent.scale_alpha(0.10 * lit)

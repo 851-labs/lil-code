@@ -62,7 +62,7 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
     let app = s.work.app
     let setup = s.composer.setup(app)
     let (to, scroll) = s.composer.settled(setup, p, column, mut v)
-    let tall = v.spring("tall", to, kit.GROW)
+    let tall = v.spring("tall", to, p.moves(kit.GROW))
     let low = h - tall - UNDER
     let middle = fresh_y(h, tall)
     let gone = ease_out(way(s.turned, GLIDE_NS, p, mut v))

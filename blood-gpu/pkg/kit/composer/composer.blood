@@ -217,13 +217,13 @@ pub fn draw(mut v: ui.View<Msg>, key: str, s: State, setup: Setup, o: Panel, p: 
     let to = height(flow.lines.len(), setup)
     let extra = notice_h(setup)
     let files = files_h(setup)
-    let h = match o.h { .Some(h) => h, .None => v.spring("${key} height", to, kit.GROW) }
-    let room = v.spring("${key} notice", extra, kit.GROW)
-    let above = v.spring("${key} files", files, kit.GROW)
+    let h = match o.h { .Some(h) => h, .None => v.spring("${key} height", to, p.moves(kit.GROW)) }
+    let room = v.spring("${key} notice", extra, p.moves(kit.GROW))
+    let above = v.spring("${key} files", files, p.moves(kit.GROW))
     let text_id = focus_id(v.scope_id(), key)
     let text_w = w - TEXT_X * 2.0
     let empty = s.editor.shown().len() == 0u64
-    let hint = ui.clamp01(v.spring("${key} hint", if empty { 1.0 } else { 0.0 }, ui.motion.SETTLE))
+    let hint = ui.clamp01(v.spring("${key} hint", if empty { 1.0 } else { 0.0 }, p.moves(ui.motion.SETTLE)))
     let fit = fit(mut v, setup, w, p.m)
     v.glass_panel(key, o.glass, ui.Box { w: .Fixed(w), h: .Fixed(h) }, p.corner(kit.RADIUS_COMPOSER)) { mut v =>
         v.stack("edit", ui.Box { w: .Fill, h: .Fill }) { mut v =>

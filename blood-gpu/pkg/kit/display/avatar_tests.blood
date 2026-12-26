@@ -37,10 +37,12 @@ priv fn contrast(a: ui.Color, b: ui.Color) -> f32 {
     (std.num.max(x, y) + 0.05) / (std.num.min(x, y) + 0.05)
 }
 test "initials can be read on every hue in light and dark" {
-    for dark in [false, true] {
-        for h in kit.Hue.values() {
-            let (ground, ink) = h.soft(kit.palette(dark))
-            assert contrast(ground, ink) >= 4.5
+    for t in kit.THEMES {
+        for dark in [false, true] {
+            for h in kit.Hue.values() {
+                let (ground, ink) = h.soft(t.palette(ui.Look.standard(dark)))
+                assert contrast(ground, ink) >= 4.5
+            }
         }
     }
 }

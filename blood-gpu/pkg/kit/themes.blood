@@ -57,6 +57,8 @@ pub const CLAY: Theme = Theme {
         code: .Some(Syntax {
             keyword: 0xA8391F, string: 0x4F6E22, number: 0x8A5200, kind: 0x1F6E6A, call: 0x7D4A8C, comment: 0x7A6555
         })
+        scrim: 0x3A2618, dims: 0.28
+        hues: .Some([0x3B76A3, 0xC8692A, 0x2A8F86, 0xC08A1C, 0xC45F85, 0x5C8230, 0x8A5AA0, 0xB5382A])
         ansi: .Some([
             0x3A2618, 0xB5382A, 0x4F7328, 0x916800, 0x2F6690, 0x9C3F78, 0x1F7470, 0x8A7564
             0x6B5443, 0xC54A3A, 0x5C8230, 0x9C7208, 0x3B76A3, 0xAC4D88, 0x2A827E, 0xB8A492
@@ -71,6 +73,8 @@ pub const CLAY: Theme = Theme {
         code: .Some(Syntax {
             keyword: 0xF0906E, string: 0xB4CC78, number: 0xE8C266, kind: 0x7CC7BE, call: 0xCF9FDC, comment: 0xAE9883
         })
+        scrim: 0x0F0906, dims: 0.45
+        hues: .Some([0x6A9FCB, 0xD98246, 0x4FA89F, 0xCFA03C, 0xD27A98, 0x86A84F, 0xB082C2, 0xE0705E])
         glass: .Some(0x4A3729)
         ansi: .Some([
             0x4A3A2E, 0xF0806E, 0xA3C46C, 0xE8C266, 0x86B6DC, 0xDD93C0, 0x7CC7BE, 0xD8C7B2
@@ -92,6 +96,10 @@ pub const CLAY: Theme = Theme {
 
 /// All of them, for a switch.
 pub const THEMES: [Theme; 3] = [MAC, GRID, CLAY]
+
+// Neighbors stay apart for people who don't see all colors. See `Hue`.
+const HUES_LIGHT: [u32; 8] = [0x257DE0, 0xF47230, 0x00B894, 0xF2A600, 0xEE7FAC, 0x008A17, 0x6A4CE2, 0xEC4647]
+const HUES_DARK: [u32; 8] = [0x338CED, 0xE76624, 0x00A888, 0xD28E05, 0xE24D8B, 0x0AAC23, 0x9887EF, 0xEB6263]
 
 // The Mac has no colors for a terminal in both appearances, so these are ours: the system's hues, dark enough
 // to read on white and light enough on dark.

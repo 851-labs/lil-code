@@ -83,7 +83,7 @@ priv fn open_fold<Msg>(mut v: ui.View<Msg>, shown: f32, c: Collapsible, p: Palet
         // The first frame doesn't know yet how tall it is, and has nothing to show.
         .Fixed(shown * if v.place_of(body) is .Some(at) { at.rect.h } else { 0.0 })
     }
-    let fades = if p.reduce_motion { Motion { calm: true }.fade(look) } else { look }
+    let fades = if p.reduce_motion { p.motion().fade(look) } else { look }
     // A column leaves the body its whole height, where a stack would cut it to what shows and measure that.
     let hold = v.open_col("fold", ui.Box { h, style: v.style(fades) })
     // On its way out it can't be read or reached any more.
