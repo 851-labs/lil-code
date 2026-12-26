@@ -40,6 +40,11 @@ priv fn FilesLink.ask(mut l: FilesLink, move ask: Ask) -> core.Ticket {
     l.line.send(Asked { ticket, ask: move ask })
     ticket
 }
+/// A ticket of nothing.
+priv fn FilesLink.unasked(mut l: FilesLink) -> core.Ticket {
+    l.made += 1
+    core.Ticket.new(l.made)
+}
 /// For what has no answer.
 priv fn FilesLink.tell(mut l: FilesLink, move ask: Ask) { l.line.send(Asked { ticket: .new(0), ask: move ask }) }
 priv fn FilesLink.end(mut l: FilesLink, ticket: core.Ticket) { l.open.retain({ t => t != ticket }) }
@@ -88,6 +93,20 @@ pub layer MacOpener(held: view Mutex<FilesLink>): model.browser.Opener {
     fn eject(path: str) -> core.Ticket { held.with { mut l => l.ask(.Eject(path.clone())) } }
     fn favor(folders: Vec<str>) { held.with { mut l => l.tell(.Favor(folders.clone())) } }
 }
+/// For a trial: it only notes what `MacOpener` would have done, so that no app of the person starts and no disk goes.
+/// Nothing answers.
+pub layer NotedOpener(held: view Mutex<FilesLink>, notes: view Mutex<Vec<str>>): model.browser.Opener {
+    fn open(paths: Vec<str>, app: Option<str>) -> core.Ticket {
+        let with = if app is .Some(a) { " with $a" } else { "" }
+        notes.with { mut all => all.push("open ${std.text.join(paths, ", ")}$with") }
+        held.with { mut l => l.unasked() }
+    }
+    fn eject(path: str) -> core.Ticket {
+        notes.with { mut all => all.push("eject $path") }
+        held.with { mut l => l.unasked() }
+    }
+    fn favor(folders: Vec<str>) { held.with { mut l => l.tell(.Favor(folders.clone())) } }
+}
 pub layer MacNews(held: view Mutex<FilesLink>): model.browser.News {
     fn take() -> Vec<model.browser.Heard> {
         held.with { mut l =>
@@ -105,4 +124,21 @@ priv fn is_answer(e: model.browser.Event) -> bool {
         .Asks(_) | .Finished(_) | .Found(_) | .Details(_) | .Measured { .. } | .Opened | .Ejected | .Apps(_)
         | .Failed { .. } => true
     }
+}
+
+test "what a trial would open is noted, and nobody is asked to open it" {
+    let (line, way) = line()
+    let held = std.sync.Mutex.new(FilesLink.new(line))
+    let notes = std.sync.Mutex.new(Vec.new<str>())
+    provide { NotedOpener(held, notes) } {
+        let first = model.browser.Opener.open(["/box/a.txt", "/box/b.txt"], .None)
+        let second = model.browser.Opener.open(["/box/a.txt"], .Some("/Applications/Text.app"))
+        let third = model.browser.Opener.eject("/box/Stick")
+        assert first != second && second != third && !held.with({ mut l => l.awaits() })
+    }
+    line.close(move way)
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert std.sync.Mutex.into_inner(move notes) == [
+        "open /box/a.txt, /box/b.txt", "open /box/a.txt with /Applications/Text.app", "eject /box/Stick"
+    ]
 }

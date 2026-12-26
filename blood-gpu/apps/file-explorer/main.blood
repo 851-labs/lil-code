@@ -65,6 +65,8 @@ pub fn main() -> u8 {
         drags.released = true
         let hands = std.sync.Mutex.new(move drags)
         if files is .Box { home, data, disks } {
+            // A trial starts no app of the person.
+            let notes = std.sync.Mutex.new(Vec.new<str>())
             let fence = live.browser.Fence.around(home, data, disks)
             if s.first.is_empty() { s.first = home.clone() }
             let (line, way) = live.browser.line()
@@ -83,7 +85,7 @@ pub fn main() -> u8 {
                     defer std.tasks.Task.cancel(move keeping)
                     provide {
                         live.browser.MacFolders(held), live.browser.MacJobs(held), live.browser.MacErase(held)
-                        live.browser.MacOpener(held), live.browser.MacNews(held), live.views.Views(views)
+                        live.browser.NotedOpener(held, notes), live.browser.MacNews(held), live.views.Views(views)
                         file_pictures.Mac
                     } {
                         if s.tools.unseen.on {
@@ -131,6 +133,7 @@ pub fn main() -> u8 {
             }
             line.close(move way)
             views_line.close(move views_way)
+            for one in std.sync.Mutex.into_inner(move notes) { std.sys.Stdio.eprintln("file-explorer: would $one") }
             let _ = std.sync.Mutex.into_inner(move held)
             let _ = std.sync.Mutex.into_inner(move views)
         } else {
