@@ -29,6 +29,10 @@ pub fn start() -> State {
     }
     s.gallery.show(["$i" for i in 0..MANY])
     s.columns.start("", inside(""))
+    for id in ["North Bed", "North Bed/Tomatoes"] {
+        s.columns.choose(id, 0)
+        s.go_on(0)
+    }
     s
 }
 
@@ -41,6 +45,12 @@ priv fn is_bed(row: u64) -> bool { row < BEDS.len() }
 priv fn row_item(row: u64) -> kit.columns.Item {
     let bed = is_bed(row)
     kit.columns.Item { name: if bed { BEDS[row].clone() } else { PLANTS[row - BEDS.len()].clone() }, opens: bed }
+}
+/// The row of the plant that is chosen in the columns, for its color.
+priv fn State.plant(s: State) -> u64 {
+    let chosen = s.columns.chosen()
+    if chosen.is_empty() { return 0 }
+    BEDS.len() + (PLANTS.find_index({ name => chosen[0].ends_with(name) }) ?? 0)
 }
 priv fn number(id: str) -> u64 { std.num.parse_u64(id) ?? 0 }
 
@@ -64,18 +74,18 @@ priv fn large_picture(mut v: ui.View<Msg>, at: u64, w: f32, h: f32, p: kit.Palet
 
 pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
     let w = r.wide()
-    miso_ui.large(mut v, "Columns", "", r, p) { mut v =>
+    miso_ui.large(mut v, "Columns", "Drag an edge", r, p) { mut v =>
         well(mut v, w, COLUMNS_H, p) { mut v =>
             let size = ui.Size { w, h: COLUMNS_H }
             s.columns.draw(s.carry, p, mut v, size, { move m => .Columns(move m) }, { _column, i => row_item(i) }) {
                 mut v, move part => match part {
                     .Icon { at, side, .. } => picture(mut v, at, side, side, p)
-                    .Preview { w, h } => large_picture(mut v, 0, w, h, p)
+                    .Preview { w, h } => large_picture(mut v, s.plant(), w, h, p)
                 }
             }
         }
     }
-    miso_ui.large(mut v, "Gallery", "", r, p) { mut v =>
+    miso_ui.large(mut v, "Gallery", "Click the name to change it", r, p) { mut v =>
         well(mut v, w, GALLERY_H, p) { mut v =>
             s.gallery.draw(s.carry, p, mut v, ui.Size { w, h: GALLERY_H }, { move m => .Gallery(move m) }, { i =>
                 kit.gallery.Item { name: s.names[i].clone() }
@@ -83,20 +93,25 @@ pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Pa
                 match part {
                     .Small { at, side, .. } => picture(mut v, at, side, side, p)
                     .Large { at, w, h } => large_picture(mut v, at, w, h, p)
-                    .Panel { at, w, .. } => about(mut v, at, w, p)
+                    .Panel { at, w, .. } => about(mut v, s.names[at], at, w, p)
                 }
             }
         }
     }
 }
-priv fn about(mut v: ui.View<Msg>, at: u64, w: f32, p: kit.Palette) {
-    v.col("about", ui.Box { w: .Fixed(w), pad: ui.Insets.all(16.0) }) { mut v =>
-        miso_ui.words(mut v, "words", "Picture ${at + 1} of $MANY, taken in the garden.", p)
+/// What there is to know about a picture.
+priv fn about(mut v: ui.View<Msg>, name: str, at: u64, w: f32, p: kit.Palette) {
+    let facts: Vec<kit.Fact> = [
+        kit.Fact { term: "Kind", value: "JPEG image" }, kit.Fact { term: "Picture", value: "${at + 1} of $MANY" }
+        kit.Fact { term: "Taken in", value: "The garden" }
+    ]
+    v.col("about", ui.Box { w: .Fixed(w), pad: ui.Insets.all(kit.SPACE_L) }) { mut v =>
+        kit.descriptions(mut v, "facts", "About $name", facts, w - kit.SPACE_L * 2.0, kit.Descriptions {}, p)
     }
 }
 priv fn well(mut v: ui.View<Msg>, w: f32, h: f32, p: kit.Palette, body: |mut ui.View<Msg>| -> ()) {
     let look = v.style(ui.Style {
-        bg: .Some(p.content), radius: kit.RADIUS_ROW, clip_children: true, border_w: 1.0, border: .Some(p.separator)
+        bg: .Some(p.content), radius: p.m.radii.row, clip_children: true, border_w: 1.0, border: .Some(p.separator)
     })
     v.stack("well", ui.Box { w: .Fixed(w), h: .Fixed(h), style: look }) { mut v => body(mut v) }
 }
