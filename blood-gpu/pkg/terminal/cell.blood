@@ -1,0 +1,219 @@
+/// One cell of a terminal, 16 bytes with its colors, and what doesn't fit in there.
+namespace terminal
+
+/// Beside the marks of a `Style` in `Cell.marks`: three bits for the underline, then these two.
+priv const UNDERLINE_SHIFT: u16 = 8
+priv const UNDERLINE_BITS: u16 = 0x0700
+/// The letter takes the next cell too.
+const WIDE: u16 = 0x0800
+/// The second cell of a wide letter.
+const TAIL: u16 = 0x1000
+/// In `Cell.glyph`: the rest is a place in `Pool.clusters`.
+priv const CLUSTER: u32 = 0x8000_0000
+
+/// A cell with no letter works as a pen too: letters written with it look like it.
+@derive(Copy, Eq)
+pub struct Cell {
+    /// A Unicode scalar, 0 for nothing, or `CLUSTER` and a number.
+    pub glyph: u32 = 0
+    pub ink: u32 = 0
+    pub ground: u32 = 0
+    pub marks: u16 = 0
+    /// A place in `Pool.extras`, or 0.
+    pub extra: u16 = 0
+}
+
+fn Cell.is_empty(c: Cell) -> bool { c.glyph == 0 && c.marks & TAIL == 0 }
+/// Whether nothing would be drawn for it.
+fn Cell.is_unseen(c: Cell) -> bool {
+    (c.glyph == 0 || c.glyph == 32) && c.ground == 0 && c.marks == 0 && c.extra == 0
+}
+fn Cell.is_tail(c: Cell) -> bool { c.marks & TAIL != 0 }
+fn Cell.is_wide(c: Cell) -> bool { c.marks & WIDE != 0 }
+fn Cell.with(pen: Cell, glyph: u32) -> Cell { Cell { glyph, ..pen } }
+/// What an erased cell keeps of the pen, as xterm does: the ground.
+priv fn Cell.erased(pen: Cell) -> Cell { Cell { ground: pen.ground } }
+/// Only the look, to compare and to write with.
+fn Cell.pen(c: Cell) -> Cell { Cell { glyph: 0, marks: c.marks & ~(WIDE | TAIL), ..c } }
+
+@derive(Copy, Eq)
+priv struct Extra {
+    /// A place in `Pool.links`, or 0.
+    link: u32 = 0
+    underline: u32 = 0
+}
+
+/// Letters of several characters, links and colors of underlines, which few cells have. Each is kept once, and
+/// all of it as long as the terminal: a program can only fill it up to `MOST_KEPT`, and then goes without.
+pub struct Pool {
+    priv clusters: Vec<str>
+    priv cluster_at: Map<str, u32>
+    priv extras: Vec<Extra>
+    priv extra_at: Map<u64, u32>
+    priv links: Vec<str>
+    priv link_at: Map<str, u32>
+}
+
+priv const MOST_KEPT: u64 = 65_535
+/// In bytes. The longest emoji have about 40. Marks piled on a letter beyond this are left out.
+priv const LONGEST_LETTER: u64 = 64
+priv const LONGEST_LINK: u64 = 4096
+
+fn Pool.new() -> Pool {
+    Pool {
+        clusters: []
+        cluster_at: Map.new()
+        extras: [Extra {}]
+        extra_at: Map.new()
+        links: [""]
+        link_at: Map.new()
+    }
+}
+
+/// The pen for a style and a link, which can be empty.
+fn Pool.pen(mut p: Pool, s: Style, link: str) -> Cell {
+    let underline: u16 = match s.underline {
+        .None => 0
+        .Single => 1
+        .Double => 2
+        .Curly => 3
+        .Dotted => 4
+        .Dashed => 5
+    }
+    Cell {
+        ink: s.ink.packed()
+        ground: s.ground.packed()
+        marks: s.marks | (underline << UNDERLINE_SHIFT)
+        extra: if link.is_empty() && s.underline_ink == .Default {
+            0
+        } else {
+            p.extra_of(Extra { link: p.link_number(link), underline: s.underline_ink.packed() })
+        }
+    }
+}
+
+priv fn Pool.link_number(mut p: Pool, link: str) -> u32 {
+    if link.is_empty() || link.len() > LONGEST_LINK { return 0 }
+    if p.link_at.lookup(link) is .Some(n) { return n }
+    if p.links.len() >= MOST_KEPT { return 0 }
+    let n = p.links.len().to_u32()
+    p.links.push(link.clone())
+    p.link_at.insert(link.clone(), n)
+    n
+}
+
+priv fn Pool.extra_of(mut p: Pool, e: Extra) -> u16 {
+    if e.link == 0 && e.underline == 0 { return 0 }
+    let key = (e.link.to_u64() << 32) | e.underline.to_u64()
+    if p.extra_at.lookup(key) is .Some(n) { return n.to_u16() }
+    if p.extras.len() >= MOST_KEPT { return 0 }
+    let n = p.extras.len().to_u32()
+    p.extras.push(e)
+    p.extra_at.insert(key, n)
+    n.to_u16()
+}
+
+/// How letters with the look of `c` are drawn.
+pub fn Pool.style(p: Pool, c: Cell) -> Style {
+    Style {
+        ink: Ink.unpacked(c.ink)
+        ground: Ink.unpacked(c.ground)
+        underline: match (c.marks & UNDERLINE_BITS) >> UNDERLINE_SHIFT {
+            0 => .None
+            1 => .Single
+            2 => .Double
+            3 => .Curly
+            4 => .Dotted
+            _ => .Dashed
+        }
+        underline_ink: Ink.unpacked(p.extras[c.extra.to_u64()].underline)
+        marks: c.marks & ~(UNDERLINE_BITS | WIDE | TAIL)
+    }
+}
+
+/// The address behind the letter, or nothing.
+pub fn Pool.link(p: Pool, c: Cell) -> view str from { p } {
+    let link: view str = p.links[p.extras[c.extra.to_u64()].link.to_u64()]
+    link
+}
+
+/// Adds the letter in `c` to `out`: a space for an empty cell, nothing for the second half of a wide one.
+fn Pool.push_letter(p: Pool, c: Cell, mut out: str) {
+    if c.is_tail() { return }
+    if c.glyph == 0 {
+        out.push(" ")
+    } else if c.glyph & CLUSTER != 0 {
+        out.push(p.clusters[(c.glyph & ~CLUSTER).to_u64()])
+    } else {
+        std.text.push_scalar(mut out, c.glyph)
+    }
+}
+
+/// What comes of a character after the letter in a cell.
+@derive(Copy, Eq)
+enum Joined {
+    /// It starts a letter of its own.
+    No
+    /// The letter has it now, and takes two cells where it took one.
+    Wider
+    /// The letter has it now, or there was no room for it.
+    Yes
+}
+
+/// Adds `c` to the letter in `cell` if Unicode counts both as one: an accent, a part of an emoji, a flag's second
+/// half. Whether output comes in one piece or many makes no difference.
+fn Pool.join(mut p: Pool, mut cell: Cell, c: u32, cols: u64) -> Joined {
+    if !may_join(c, cols) && !p.expects_more(cell) { return .No }
+    let letter = ""
+    p.push_letter(cell, mut letter)
+    let had = letter.len()
+    std.text.push_scalar(mut letter, c)
+    if std.text.next_grapheme(letter, 0) != letter.len() { return .No }
+    let keep: Option<u32> = if had > LONGEST_LETTER { .None } else { p.cluster_of(letter) }
+    let .Some(glyph) = keep else { return .Yes }
+    cell.glyph = glyph
+    if !cell.is_wide() && std.text.grapheme_width(letter) == 2 { .Wider } else { .Yes }
+}
+
+/// Characters that can belong to the letter before them. The others need no closer look.
+priv fn may_join(c: u32, cols: u64) -> bool {
+    cols == 0 || c >= 0x1F1E6 && c <= 0x1F1FF || c >= 0x1F3FB && c <= 0x1F3FF
+}
+
+/// Whether the letter ends in a joiner, which ties the next emoji to it.
+priv fn Pool.expects_more(p: Pool, cell: Cell) -> bool {
+    cell.glyph & CLUSTER != 0 && p.clusters[(cell.glyph & ~CLUSTER).to_u64()].ends_with("\u{200d}")
+}
+
+priv fn Pool.cluster_of(mut p: Pool, letter: str) -> Option<u32> {
+    if p.cluster_at.lookup(letter) is .Some(n) { return .Some(CLUSTER | n) }
+    if p.clusters.len() >= MOST_KEPT { return .None }
+    let n = p.clusters.len().to_u32()
+    p.clusters.push(letter.clone())
+    p.cluster_at.insert(letter.clone(), n)
+    .Some(CLUSTER | n)
+}
+
+/// Half of a wide letter is no letter: empties what is left of those that writing over `from..to` cuts in two.
+fn mend(mut cells: [Cell], from: u64, to: u64) {
+    if from > 0 && from < cells.len() && cells[from].is_tail() {
+        cells[from - 1] = cells[from - 1].erased()
+    }
+    if to < cells.len() && cells[to].is_tail() { cells[to] = cells[to].erased() }
+}
+
+/// The character at `i` of valid UTF-8, and how many bytes it takes.
+fn scalar_at(b: [u8], i: u64) -> (u32, u64) {
+    let first = b[i].to_u32()
+    if first < 0x80 { return (first, 1) }
+    let second = b[i + 1].to_u32() & 0x3F
+    if first < 0xE0 { return (((first & 0x1F) << 6) | second, 2) }
+    let third = b[i + 2].to_u32() & 0x3F
+    if first < 0xF0 { return (((first & 0x0F) << 12) | (second << 6) | third, 3) }
+    (((first & 0x07) << 18) | (second << 12) | (third << 6) | (b[i + 3].to_u32() & 0x3F), 4)
+}
+
+/// The cells a character takes on its own: 0, 1 or 2.
+fn cols_of(c: u32) -> u64 {
+    match std.text.Char.check(c) { .Some(x) => std.text.char_width(x), .None => 1 }
+}
