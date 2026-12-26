@@ -18,7 +18,8 @@ pub struct Edit { pub lo: u64, pub hi: u64, pub with: str }
 /// them. `before` and `after` are the carets.
 pub struct Step { pub edits: Vec<Edit>, pub before: Vec<Caret>, pub after: Vec<Caret>, pub run: Run = .Alone }
 
-/// What one edit replaced, at the place it had after the edits before it.
+/// What one edit replaced, at the place it had after the edits before it. Those of a step stay in the order of the text
+/// and never overlap, also when another step joined it.
 priv struct Change { at: u64, gone: str, came: str }
 priv struct Past { changes: Vec<Change>, before: Vec<Caret>, after: Vec<Caret>, run: Run, id: u64, follows: bool }
 
@@ -32,8 +33,8 @@ pub struct History {
     priv base: u64 = 0
     /// Steps go together until this ends. `.Some(true)` once there is one.
     priv group: Option<bool> = .None
-    /// The step the file on disk has. `.None` if that text can't come back.
-    priv kept: Option<u64> = .Some(0)
+    /// The step the file on disk has. No number is given twice, so it matches nothing once that text can't come back.
+    priv kept: u64 = 0
 }
 
 pub fn History.new() -> History { History {} }
@@ -59,11 +60,8 @@ pub fn History.version(mut h: History) -> u64 {
     h.top()
 }
 /// The file on disk has the text that had this version. There can be edits since.
-pub fn History.saved_at(mut h: History, version: u64) {
-    let is_there = version == h.base || h.past.any({ p => p.id == version }) || h.ahead.any({ p => p.id == version })
-    h.kept = if is_there { .Some(version) } else { .None }
-}
-pub fn History.is_changed(h: History) -> bool { !(h.kept is .Some(id) && id == h.top()) }
+pub fn History.saved_at(mut h: History, version: u64) { h.kept = version }
+pub fn History.is_changed(h: History) -> bool { h.kept != h.top() }
 /// The next edit starts a step of its own, as after the caret moved.
 pub fn History.part(mut h: History) { if !h.past.is_empty() { h.past[h.past.len() - 1].run = .Alone } }
 
@@ -104,12 +102,11 @@ pub fn History.apply(mut h: History, mut b: Buffer, move step: Step) -> Vec<Line
         }
     }
     if changes.is_empty() { return move lines }
-    for p in h.ahead { if h.kept is .Some(id) && id == p.id { h.kept = .None } }
     h.ahead.clear()
     h.weight += came + gone
     let last = h.past.len()
     let joins = last > 0 && run != .Alone && h.past[last - 1].run == run && h.past[last - 1].after == before
-        && !(h.kept is .Some(id) && id == h.past[last - 1].id) && joins_all(h.past[last - 1].changes, changes)
+        && h.kept != h.past[last - 1].id && joins_all(h.past[last - 1].changes, changes)
     if joins {
         let i: u64 = 0
         // What the edits of this step before it took away.
@@ -142,7 +139,6 @@ priv fn History.trim(mut h: History) {
         h.base = h.past[drop].id
         drop += 1
     }
-    if h.kept is .Some(kept) && kept < h.base { h.kept = .None }
     if drop > 0 { h.past.drop_front(drop) }
 }
 
@@ -208,65 +204,36 @@ priv fn History.undo_step(mut h: History, mut b: Buffer, move p: Past, mut lines
     h.part()
     move carets
 }
-/// Steps that joined another put their changes after its own, so only a stretch of them is in the order of the text.
-/// The answer is where the stretch that begins at `from` ends.
-priv fn in_order(changes: Vec<Change>, from: u64) -> u64 {
-    let i = from + 1
-    while i < changes.len() && changes[i].at >= changes[i - 1].at + changes[i - 1].came.len() { i += 1 }
-    i
-}
 /// Undoes the changes. The last ones go first, so that every place is the one the change had.
 priv fn change_back(mut b: Buffer, changes: Vec<Change>, mut lines: Vec<LineEdit>) {
-    let starts: Vec<u64> = []
-    let i: u64 = 0
-    while i < changes.len() {
-        starts.push(i)
-        i = in_order(changes, i)
-    }
-    let end = changes.len()
-    while starts.try_pop() is .Some(from) {
-        if end - from >= MANY {
-            // All of these are still there, so their places are those in the text as it is.
-            let r = b.rewrite()
-            for k in from..end {
-                let c: view Change = changes[k]
-                lines.push(r.edit(c.at, c.at + c.came.len(), c.gone).0)
-            }
-            b.rewritten(move r)
-        } else {
-            let k = end
-            while k > from {
-                k -= 1
-                lines.push(b.edit(changes[k].at, changes[k].at + changes[k].came.len(), changes[k].gone))
-            }
+    if changes.len() < MANY {
+        let k = changes.len()
+        while k > 0 {
+            k -= 1
+            lines.push(b.edit(changes[k].at, changes[k].at + changes[k].came.len(), changes[k].gone))
         }
-        end = from
+        return
     }
+    // All of them are still there and in the order of the text, so their places are those in the text as it is.
+    let r = b.rewrite()
+    for c in changes { lines.push(r.edit(c.at, c.at + c.came.len(), c.gone).0) }
+    b.rewritten(move r)
 }
 priv fn change_again(mut b: Buffer, changes: Vec<Change>, mut lines: Vec<LineEdit>) {
-    let from: u64 = 0
-    while from < changes.len() {
-        let end = in_order(changes, from)
-        if end - from >= MANY {
-            let r = b.rewrite()
-            let came: u64 = 0
-            let gone: u64 = 0
-            for k in from..end {
-                let c: view Change = changes[k]
-                let lo = c.at + gone - came
-                lines.push(r.edit(lo, lo + c.gone.len(), c.came).0)
-                came += c.came.len()
-                gone += c.gone.len()
-            }
-            b.rewritten(move r)
-        } else {
-            for k in from..end {
-                let c: view Change = changes[k]
-                lines.push(b.edit(c.at, c.at + c.gone.len(), c.came))
-            }
-        }
-        from = end
+    if changes.len() < MANY {
+        for c in changes { lines.push(b.edit(c.at, c.at + c.gone.len(), c.came)) }
+        return
     }
+    let r = b.rewrite()
+    let came: u64 = 0
+    let gone: u64 = 0
+    for c in changes {
+        let lo = c.at + gone - came
+        lines.push(r.edit(lo, lo + c.gone.len(), c.came).0)
+        came += c.came.len()
+        gone += c.gone.len()
+    }
+    b.rewritten(move r)
 }
 /// The carets before the step that would be done again.
 pub fn History.next_carets(h: History) -> Option<Vec<Caret>> {

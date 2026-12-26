@@ -254,6 +254,45 @@ test "erasing both ways joins, and typing after it doesn't" {
     let _ = h.undo(mut b)
     assert b.to_str() == "abcdef\nabcdef" && !h.can_undo()
 }
+test "edits as one span all that changed" {
+    verify.property(seed: 854, trials: 1000) { mut t =>
+        let source = long_text(12)
+        let b = Buffer.of(source)
+        let all: Vec<LineEdit> = []
+        for _ in 0..1 + t.pick(4) {
+            let lo = b.floor(t.pick(b.len() + 1))
+            let hi = b.floor(std.num.min(lo + t.pick(60), b.len()))
+            all.push(b.edit(lo, std.num.max(lo, hi), ["", "x", "é\n", "a\nb\nc"][t.pick(4)]))
+        }
+        let s = spanned(all)
+        let now = b.to_str()
+        t.show("now", now)
+        let (old, new) = (source.split("\n"), now.split("\n"))
+        source[0..s.at] == now[0..s.at] && source[s.at + s.cut..] == now[s.at + s.put..]
+            && old[0..s.line] == new[0..s.line] && old[s.line + s.gone + 1..] == new[s.line + s.came + 1..]
+    }
+}
+test "typing after an undo is a step of its own" {
+    let b = Buffer.of("")
+    let h = History {}
+    let carets = type_at(mut h, mut b, [Caret.at(0)], "a")
+    let _ = type_at(mut h, mut b, carets, "\n")
+    let _ = h.undo(mut b)
+    let _ = type_at(mut h, mut b, carets, "b")
+    assert b.to_str() == "ab" && !h.can_redo()
+    let _ = h.undo(mut b)
+    assert b.to_str() == "a"
+}
+test "the last step can be undone however large it is" {
+    let b = Buffer.of("a")
+    let h = History {}
+    let _ = type_at(mut h, mut b, [Caret.at(1)], "b")
+    let all = std.text.repeat("x", WEIGHT + 1)
+    let _ = h.apply(mut b, Step { edits: [Edit { lo: 0, hi: 2, with: move all }], before: [], after: [] })
+    assert b.len() == WEIGHT + 1
+    let _ = h.undo(mut b)
+    assert b.to_str() == "ab" && !h.can_undo()
+}
 test "a group of steps goes back and comes again as one" {
     let b = Buffer.of("one\n")
     let h = History {}
