@@ -55,7 +55,7 @@ priv fn entries_at(
 }
 priv fn target_of(root: str, link: str) -> model.project.Target needs { std.sys.Fs } {
     let real = std.sys.Fs.resolve(link) ?? return .Missing
-    if real != root && !real.starts_with("$root/") { return .Outside }
+    if !is_under(root, real) { return .Outside }
     let found = std.sys.Fs.stat(real) ?? return .Missing
     if found.kind is .Dir { .Folder } else { .File }
 }

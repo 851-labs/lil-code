@@ -114,18 +114,26 @@ test "a save keeps the permissions and the mark, and refuses what it may not wri
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = std.sys.Fs.resolve(dir.path())?
         make("$root/run.sh", 0x1c9, b"\xef\xbb\xbfa\r\nb")?
+        let old = std.sys.FileTime.At { value: std.time.Timestamp { ns: 1_000_000_000 } }
+        std.sys.Fs.set_times("$root/run.sh", old, old)?
         let mode = std.sys.Fs.stat("$root/run.sh")?.mode
         let (contents, stamp) = read_file(root, "run.sh")?
         assert contents == model.project.Contents { text: "a\r\nb", encoding: .Utf8Mark }
         let _ = save_file(root, "run.sh", model.project.Contents { text: "c\r\nd", ..contents }, stamp)?
         assert std.sys.Fs.read("$root/run.sh")? == b"\xef\xbb\xbfc\r\nd".to_vec()
-        assert std.sys.Fs.stat("$root/run.sh")?.mode == mode
+        let after = std.sys.Fs.stat("$root/run.sh")?
+        // Build tools go by the date.
+        assert after.mode == mode && after.modified.ns > 1_000_000_000
 
         make("$root/locked", 0x124, [])?
         let (_, empty) = read_file(root, "locked")?
         assert (try save_file(root, "locked", plain("x"), empty)) == .Err(.NoPermission)
         assert std.sys.Fs.read_text("$root/locked")? == "" && stray(root)? == []
     }
+}
+
+test "a whole disk can be the project" {
+    assert is_under("/", "/etc/hosts") && is_under("/a", "/a/b") && !is_under("/a", "/ab")
 }
 
 test "links are followed only inside the project" {

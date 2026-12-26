@@ -84,7 +84,11 @@ priv fn open(
         .Err(why) => return .Failed { path: root.clone(), why }
     }
     // Before anything is read, so that no change is missed.
-    if !Disk.watch_open(watch, real, GATHER) { return .Failed { path: root.clone(), why: .Other } }
+    if !Disk.watch_open(watch, real, GATHER) {
+        // Nobody would hear about changes in the project before, whose watch has ended.
+        project.with { mut p => p = Known {} }
+        return .Failed { path: root.clone(), why: .Other }
+    }
     project.with { mut p => p = Known.of(real) }
     remember(folder, real)
     .Opened(model.project.Project { root: real.clone(), name: model.project.name_of(real) })
