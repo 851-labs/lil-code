@@ -110,7 +110,7 @@ priv fn model.workspace.ConnectedState.conversation(
     let c = model.conversation.Conversation {
         id: row.id.clone(), project: s.project.clone(), title: row.title.clone(), age: row.age.clone()
         pinned: row.pinned
-        draft: s.shown_draft(row.input, row.model, row.owner), entries: [message.entry() for message in row.messages]
+        draft: s.shown_draft(row.input, row.model, row.owner), entries: row.entries.clone()
         phase: row.status.phase(), review_notice: row.review_notice.clone(), needs_review: row.needs_review
         changes: [
             model.conversation.FileChange {
@@ -129,17 +129,6 @@ priv fn model.workspace.ConnectedState.conversation(
     if c.pinned { c.pinned_position = place.position } else { c.section_position = place.position }
     c.directory_entry = move summary
     c
-}
-
-priv fn model.workspace.Message.entry(m: model.workspace.Message) -> model.conversation.Entry {
-    match m {
-        .Prompt { id, text } => model.conversation.Entry { id: "item/$id", block: .Prompt(text.clone()) }
-        .Reply { id, text } => model.conversation.Entry { id: "item/$id", block: .Reply(text.clone()) }
-        .Tool { id, text } => model.conversation.Entry {
-            id: "item/$id", block: .Activity { summary: "Tool result", detail: text.clone() }
-        }
-        .Notice { id, text } => model.conversation.Entry { id: "status/$id", block: .Status(text.clone()) }
-    }
 }
 
 priv fn model.workspace.RowStatus.phase(s: model.workspace.RowStatus) -> model.conversation.Phase {

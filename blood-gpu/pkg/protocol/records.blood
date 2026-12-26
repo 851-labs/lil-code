@@ -90,6 +90,8 @@ pub struct Agent { pub agent: str, pub available: bool, pub requires_account: bo
 /// One page of a conversation, and what holds for all of it.
 @derive(std.Json, Eq)
 pub struct Page {
+    /// Grows with every change, so that an older answer can be told from a newer one.
+    @std.Json(rename: "seq") pub sequence: i64
     pub thread: Thread
     pub turns: Vec<Turn>
     pub entries: Vec<RawEntry>

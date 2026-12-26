@@ -68,21 +68,32 @@ test "each command names exactly its own fields" {
 test "only a one-time approval can be allowed" {
     provide { std.sys.Host, connection.service.Secrets.Memory } {
         let a = offering()?
-        let shown = ApprovalRecord {
+        let shown = protocol.Approval {
             thread_id: core.ThreadId.new("t"), turn_id: core.TurnId.new("u"), approval_id: .new("a"), agent: "codex"
             cwd: "/", action: "{}", scope: "once", choices: ["allowOnce", "deny"], expires_at: 0
         }
         assert a.decide(core.RequestId.new("r"), shown, true)?.body.contains(r#""decision":"allowOnce""#)
-        let lasting = ApprovalRecord { scope: "session", ..shown }
+        let lasting = protocol.Approval { scope: "session", ..shown }
         assert (try a.decide(core.RequestId.new("r"), lasting, true)) is .Err(_)
         assert a.decide(core.RequestId.new("r"), lasting, false)?.body.contains(r#""decision":"deny""#)
     }
 }
 
+priv fn line(b: model.conversation.Block) -> str {
+    match b {
+        .Prompt(text) | .Reply(text) | .Status(text) => text.clone()
+        .Activity { summary, .. } => summary.clone()
+        .Work(.Call(call)) => call.label()
+        .Work(.Compaction(c)) => c.label()
+        .Work(.Progress(text)) => "Progress: $text"
+        .Code { file, .. } => file.clone()
+    }
+}
+
 /// Reads until the conversation's latest turn is in `state`.
 fn Api.wait(
-    a: Api, thread: core.ThreadId, state: Status
-) -> Transcript needs { Host } fails { connection.service.Failure } {
+    a: Api, thread: core.ThreadId, state: protocol.Status
+) -> protocol.History needs { Host } fails { connection.service.Failure } {
     for _ in 0..2000 {
         let page = a.transcript(thread, .None)?
         if page.thread.state() == state { return page }
@@ -109,7 +120,7 @@ test "real server: turns are steered, stopped, approved and never doubled" {
             let _ = a.wait(thread, .Running)?
             let _ = a.send(a.steer(fresh_request()?, first, "faster")?)?
             let done = a.wait(thread, .Completed)?
-            assert done.items.view_of().any({ i => i.text.contains("faster") })
+            assert done.says("faster")
 
             // A reply to what the person saw. The same reply after someone else's is stale.
             let next = a.command<Receipt>(a.reply(fresh_request()?, thread, first.turn_id, .None, "wait")?)?
@@ -122,7 +133,23 @@ test "real server: turns are steered, stopped, approved and never doubled" {
             let _ = a.send(a.reply(fresh_request()?, thread, next.turn_id, .None, "ask")?)?
             let waiting = a.wait(thread, .Waiting)?
             let _ = a.send(a.decide(fresh_request()?, waiting.pending[0], false)?)?
-            assert a.wait(thread, .Completed)?.items.view_of().any({ i => i.text == "denied" })
+            let denied = a.wait(thread, .Completed)?
+            let entries = denied.turns[denied.turns.len() - 1].entries
+            assert entries[1].block is .Work(.Call(c)) && c.state is .Declined && c.detail == "denied"
+
+            // One turn with every kind of entry.
+            let last = denied.thread.turn_id
+            let _ = a.send(a.reply(fresh_request()?, thread, last, .None, "entries")?)?
+            let asks = a.wait(thread, .Waiting)?
+            let .Some(question) = asks.question else { fail connection.service.Failure.Unreadable }
+            let _ = a.send(a.respond(fresh_request()?, question, ["Brief"])?)?
+            let whole = a.wait(thread, .Completed)?
+            assert whole.question is .None && whole.turns[whole.turns.len() - 1].turn.finished_at is .Some(_)
+            let rows = protocol.transcript([whole.turns[whole.turns.len() - 1].clone()])
+            assert [line(r.block) for r in rows] == [
+                "entries", "Plan · 1 of 1 done", "Checking.", "Read sample", "Context compacted", "Question answered"
+                "Brief summary."
+            ]
         }
     }
 }

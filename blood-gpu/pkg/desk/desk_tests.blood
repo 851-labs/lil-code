@@ -1,8 +1,8 @@
 /// Windows at the desk, without AppKit and without a server.
 namespace live.desk
 
-priv fn account(id: str) -> connection.sync.AccountRecord {
-    connection.sync.AccountRecord {
+priv fn account(id: str) -> protocol.Account {
+    protocol.Account {
         account_id: core.AccountId.new(id), name: id.clone(), agent: "codex", provider: "openai", auth: "subscription"
         credential_status: "localLogin"
     }
@@ -10,12 +10,12 @@ priv fn account(id: str) -> connection.sync.AccountRecord {
 
 /// Two accounts, and one finished conversation `t` that belongs to the second.
 fn snapshot() -> connection.link.Snapshot fails { std.json.Bad } {
-    let p = connection.sync.page(1, 2, .Some(1), "a")?
+    let p = protocol.page(1, 2, .Some(1), "a")?
     p.thread.status = "completed"
     p.thread.turn_id = core.TurnId.new("u2")
     p.thread.account_id = .Some(core.AccountId.new("home"))
     p.thread.agent = "codex"
-    p.turns[1].status = "completed"
+    p.turns[1].turn.status = "completed"
     let w = connection.link.Snapshot {
         generation: 1, phase: .Ready, device_id: "d", client_id: "c"
         commands: connection.view.offering([.StartThread, .StartTurn, .Stop, .Approve]), threads: [p.thread.clone()]
@@ -145,7 +145,7 @@ test "text typed without an account, in a window that was closed, opens with the
 /// The same workspace with a trusted project.
 fn with_project() -> connection.link.Snapshot fails { std.json.Bad } {
     connection.link.Snapshot {
-        projects: [connection.sync.ProjectRecord {
+        projects: [protocol.Project {
             project_id: core.ProjectId.new("p"), name: "code", path: .Some("/code"), trusted: true
         }]
         known: connection.service.Known { folders: [connection.service.KnownFolder {
@@ -181,7 +181,7 @@ priv fn follow_up(waits: bool) -> u64 fails { std.json.Bad, NotFound } {
     page.thread.thread_id = .new("n")
     page.thread.account_id = .Some(.new("work"))
     page.thread.project_id = .Some(.new("p"))
-    page.thread.location = connection.sync.ThreadLocation { kind: "newWorktree", base: .Some("main") }
+    page.thread.location = protocol.Location { kind: "newWorktree", base: .Some("main") }
     w.threads = [page.thread.clone()]
     w.transcripts = Map.new()
     w.transcripts.insert(.new("n"), page)
@@ -431,7 +431,7 @@ test "a window waits while a folder is added, then goes there with its text" {
     d.play(window, mut p, [])
     assert p.app.state.mode == .ChoosingProject
     let _ = d.hear_link(.Snapshot(connection.link.Snapshot {
-        projects: [connection.sync.ProjectRecord {
+        projects: [protocol.Project {
             project_id: core.ProjectId.new("p"), name: "code", path: .Some("/code"), trusted: true
         }]
         known: connection.service.Known { folders: [connection.service.KnownFolder {
@@ -461,7 +461,7 @@ test "a replaced folder can’t be worked in" {
         project: core.ProjectId.new("p"), binding: "1:2", is_current: false
     }]
     let w = connection.link.Snapshot {
-        projects: [connection.sync.ProjectRecord {
+        projects: [protocol.Project {
             project_id: core.ProjectId.new("p"), name: "code", path: .Some("/code"), trusted: true
         }]
         known: connection.service.Known { folders }, ..snapshot()?
@@ -478,7 +478,7 @@ test "the first window opens where a window went last, and later moves are remem
     let d = Desk {}
     let window = d.open(.None)
     let _ = d.hear_link(.Snapshot(connection.link.Snapshot {
-        projects: [connection.sync.ProjectRecord {
+        projects: [protocol.Project {
             project_id: core.ProjectId.new("p"), name: "code", path: .Some("/code"), trusted: true
         }]
         known, ..snapshot()?
@@ -544,14 +544,14 @@ test "Reconnect asks the link to connect" {
 }
 
 test "an answer goes to the server only for the exact request that was shown" {
-    let page = connection.sync.waiting(connection.sync.command("make test", ""))?
+    let page = protocol.waiting(protocol.command("make test", ""))?
     page.thread.account_id = .Some(core.AccountId.new("work"))
     page.thread.project_id = .Some(core.ProjectId.new("p"))
     let w = connection.link.Snapshot {
         phase: .Ready, device_id: "d", client_id: "c", commands: connection.view.offering([.Approve])
         threads: [page.thread.clone()]
         accounts: [account("work")]
-        projects: [connection.sync.ProjectRecord {
+        projects: [protocol.Project {
             project_id: core.ProjectId.new("p"), name: "code", path: .Some("/code"), trusted: true
         }]
     }
@@ -566,7 +566,7 @@ test "an answer goes to the server only for the exact request that was shown" {
     let job = try w.job(.new(1), request, scope, 1000)
     assert job is .Ok(.Decide { details: sent, allow: true, .. }) && sent == details
     // Another command under the same ID.
-    page.pending[0].action = connection.sync.command("rm -rf .", "")
+    page.pending[0].action = protocol.command("rm -rf .", "")
     w.transcripts.insert(core.ThreadId.new("t"), page.clone())
     assert (try w.job(.new(1), request, scope, 1000)) is .Err(.Changed)
 }

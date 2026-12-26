@@ -28,7 +28,7 @@ pub struct ThreadStart {
 priv struct StartBody {
     request_id: core.RequestId
     @std.Json(omit_empty: true) project_id: Option<core.ProjectId> = .None
-    location: ThreadLocation
+    location: protocol.Location
     @std.Json(omit_empty: true) agent: str = ""
     @std.Json(omit_empty: true) account_id: Option<core.AccountId> = .None
     @std.Json(omit_empty: true) model: str = ""
@@ -108,13 +108,13 @@ fn Api.start_thread(
     prompt: str
 ) -> Prepared fails { connection.service.Failure } {
     let location = if start.worktree is .Some(base) {
-        ThreadLocation.new_worktree(base)
+        protocol.Location.new_worktree(base)
     } else {
-        ThreadLocation.project()
+        protocol.Location.project()
     }
     let body = StartBody {
         request_id: id.clone(), project_id: start.project.clone(), location, agent: start.agent.clone()
-        account_id: start.account.clone(), model: start.model.clone(), access: access_name(access)
+        account_id: start.account.clone(), model: start.model.clone(), access: protocol.access_name(access)
         prompt: prompt.clone()
     }
     a.prepare(Command.StartThread.method(), id, std.json.encode(body), "Start conversation")?
@@ -130,7 +130,7 @@ fn Api.reply(
     prompt: str
 ) -> Prepared fails { connection.service.Failure } {
     let body = ReplyBody {
-        request_id: id.clone(), thread_id: thread.clone(), access: access_name(access)
+        request_id: id.clone(), thread_id: thread.clone(), access: protocol.access_name(access)
         expected_head_turn_id: head.clone(), prompt: prompt.clone()
     }
     a.prepare(Command.StartTurn.method(), id, std.json.encode(body), "Send message")?
@@ -146,12 +146,8 @@ fn Api.stop_turn(a: Api, id: core.RequestId, turn: Receipt) -> Prepared fails { 
     let body = StopBody { request_id: id.clone(), thread_id: turn.thread_id.clone(), turn_id: turn.turn_id.clone() }
     a.prepare(Command.Stop.method(), id, std.json.encode(body), "Stop")?
 }
-/// Whether the server offers this answer for this one action. Any wider scope is refused.
-fn ApprovalRecord.offers(a: ApprovalRecord, allow: bool) -> bool {
-    if allow { a.scope == "once" && a.choices.contains("allowOnce") } else { a.choices.contains("deny") }
-}
 /// The body of an answer to one approval.
-pub fn decision(id: core.RequestId, shown: ApprovalRecord, allow: bool) -> str fails { connection.service.Failure } {
+pub fn decision(id: core.RequestId, shown: protocol.Approval, allow: bool) -> str fails { connection.service.Failure } {
     if !shown.offers(allow) { fail .Invalid("This action can’t be answered here.") }
     std.json.encode(DecideBody {
         request_id: id.clone(), thread_id: shown.thread_id.clone(), turn_id: shown.turn_id.clone()
@@ -162,7 +158,7 @@ pub fn decision(id: core.RequestId, shown: ApprovalRecord, allow: bool) -> str f
 fn Api.decide(
     a: Api
     id: core.RequestId
-    shown: ApprovalRecord
+    shown: protocol.Approval
     allow: bool
 ) -> Prepared fails { connection.service.Failure } {
     let body = decision(id, shown, allow)?
@@ -191,7 +187,7 @@ priv struct SkipBody {
 fn Api.respond(
     a: Api
     id: core.RequestId
-    asked: QuestionRecord
+    asked: protocol.Question
     answers: Vec<str>
 ) -> Prepared fails { connection.service.Failure } {
     let (thread_id, turn_id, question_id) = (asked.thread_id.clone(), asked.turn_id.clone(), asked.question_id.clone())

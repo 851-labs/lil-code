@@ -24,7 +24,7 @@ struct Floor {
     /// Messages without an answer whose access or place the person changed. Each goes as a new one then.
     changed: Vec<str> = []
     /// The conversations that came from it, which the next snapshot lists.
-    threads: Vec<connection.sync.ThreadRecord> = []
+    threads: Vec<protocol.Thread> = []
     /// Every text that nobody deleted.
     texts: Vec<str> = []
     /// What the desk heard last from the reader, which it may hear again.
@@ -191,11 +191,11 @@ priv fn Floor.turn_server(mut f: Floor) fails { std.json.Bad } {
     if job is .Start { start, .. } && known is .None {
         let first = snapshot()?.threads[0].clone()
         let location = if start.worktree is .Some(_) {
-            connection.sync.ThreadLocation { kind: "newWorktree", base: .Some("main") }
+            protocol.Location { kind: "newWorktree", base: .Some("main") }
         } else {
             first.location.clone()
         }
-        f.threads.push(connection.sync.ThreadRecord {
+        f.threads.push(protocol.Thread {
             thread_id: thread.clone(), account_id: start.account.clone(), project_id: start.project.clone(), location
             ..first
         })
@@ -241,7 +241,7 @@ priv fn Floor.read(mut f: Floor) fails { std.json.Bad } {
     let page = with_project()?.transcripts.get_cloned(core.ThreadId.new("t")) ?? return
     for t in f.threads {
         w.threads.push(t.clone())
-        w.transcripts.insert(t.thread_id.clone(), connection.sync.Transcript { thread: t.clone(), ..page.clone() })
+        w.transcripts.insert(t.thread_id.clone(), protocol.History { thread: t.clone(), ..page.clone() })
     }
     // Another version of the server may not offer approvals.
     if f.rng.below(3) == 0 { let _ = w.commands.remove(.Approve) }

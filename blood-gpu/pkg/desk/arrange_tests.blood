@@ -170,7 +170,7 @@ priv fn change_a_file(l: Lines, home: str) needs {
     let .Conversation { result: .Ok(receipt), .. } = l.link.answer()? else { fail .Unreadable }
     let thread = receipt.thread.clone()
     l.link.open(connection.link.Shown { threads: [thread.clone()], projects: [id.clone()] })
-    let running = l.link.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.items.len() > 1 }?
+    let running = l.link.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.turns[0].entries.len() > 1 }?
     connection.service.write_private(code, "notes", "two\n") ?? fail .Offline
     let turn = if running.thread(thread) is .Some(t) { t.turn_id.clone() } else { core.TurnId {} }
     l.link.send(.Stop { ticket: .new(3), turn: connection.sync.Receipt { thread_id: thread.clone(), turn_id: turn } })

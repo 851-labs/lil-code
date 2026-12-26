@@ -94,16 +94,16 @@ priv fn World.answer(mut w: World, method: str) -> Result<str, connection.servic
         "project.list" => .Ok("{\"projects\":[]}")
         "account.list" => .Ok("{\"accounts\":[]}")
         "agent.list" => .Ok("{\"agents\":[]}")
-        "sidebar.read" => .Ok(std.json.encode(connection.sync.SidebarRecord {
+        "sidebar.read" => .Ok(std.json.encode(protocol.Sidebar {
             group_by: "none", pinned_thread_ids: []
             sections: [
-                connection.sync.SectionRecord {
+                protocol.Section {
                     section_id: core.SectionId.new("s${n + 1}"), name: "Work", thread_ids: []
                 } for n in 0..w.made
             ]
         }))
         "thread.list" => .Ok(std.json.encode(connection.sync.Threads { threads: [page.thread.clone()] }))
-        "thread.read" => .Ok(std.json.encode(page))
+        "thread.read" => .Ok(protocol.page_json(page))
         "section.create" => .Ok("{\"sectionId\":\"s${w.made}\"}")
         _ => .Err(.Missing(method.clone()))
     }
@@ -115,8 +115,8 @@ priv fn methods() -> Vec<connection.sync.Method> {
     all.push(connection.sync.Command.CreateSection.method())
     all
 }
-priv fn World.page(w: World) -> connection.sync.Transcript fails { std.json.Bad } {
-    let page = connection.sync.page(1, 1, .None, "")?
+priv fn World.page(w: World) -> protocol.History fails { std.json.Bad } {
+    let page = protocol.page(1, 1, .None, "")?
     page.sequence = w.revision.to_i64()
     page.thread.title = "${w.revision}"
     page.thread.project_id = .Some(core.ProjectId.new("p"))

@@ -145,7 +145,7 @@ priv fn connection.sync.Api.answer_now(
     answers: Vec<str>
 ) -> connection.sync.Receipt needs { connection.sync.Host } fails { connection.service.Failure } {
     let page = a.transcript(thread, .None)?
-    let .Some(asked) = a.question(thread, page.thread.turn_id)? else { fail connection.service.problem(.Changed) }
+    let .Some(asked) = page.question else { fail connection.service.problem(.Changed) }
     if asked.question_id != question || !asked.belongs_to(page.thread) || asked.expires_at <= unix_millis() {
         fail connection.service.problem(.Changed)
     }

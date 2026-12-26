@@ -15,14 +15,14 @@ priv struct Binding { request_id: core.RequestId, account_id: core.AccountId, co
 priv struct Inspect { agent: str, account_id: core.AccountId }
 @derive(std.Json) priv struct Inspection { agent: str, available: bool, ready: bool, status: str }
 
-fn belongs_to(a: connection.sync.AccountRecord, p: model.accounts.LocalProvider) -> bool {
+fn belongs_to(a: protocol.Account, p: model.accounts.LocalProvider) -> bool {
     a.agent == p.id() && a.provider == (if p is .Claude { "anthropic" } else { "openai" })
 }
 
 priv fn accounts(
     o: connection.sync.Owner
     provider: model.accounts.LocalProvider
-) -> Vec<connection.sync.AccountRecord> needs { connection.sync.Host } fails { connection.service.Failure } {
+) -> Vec<protocol.Account> needs { connection.sync.Host } fails { connection.service.Failure } {
     let all = o.call<connection.sync.Accounts>("account.list", "{}")?.accounts
     [a.clone() for a in all if belongs_to(a, provider)]
 }
@@ -61,10 +61,10 @@ fn save_key(
     if !provider.supports_key() || !model.accounts.is_api_key(key) { fail connection.service.setup(.KeyAccount) }
     let body = NewAccount {
         request_id: connection.sync.fresh_request()?, agent: provider.id(), name: name.clone()
-        auth: connection.sync.API_KEY
+        auth: protocol.API_KEY
         credential: key.clone()
     }
-    let saved = o.call<connection.sync.AccountRecord>("account.save", std.json.encode(body))?
+    let saved = o.call<protocol.Account>("account.save", std.json.encode(body))?
     let same = belongs_to(saved, provider) && saved.name == name && !saved.account_id.is_empty()
     if !same || saved.credential() != .ApiKey { fail .Unreadable }
 }
@@ -109,12 +109,12 @@ priv fn subscription(
     let account = if same.len() == 1 { same[0].clone() } else {
         let body = NewAccount {
             request_id: connection.sync.fresh_request()?, agent: provider.id(), name: name.clone()
-            auth: connection.sync.SUBSCRIPTION, credential: ""
+            auth: protocol.SUBSCRIPTION, credential: ""
         }
-        o.call<connection.sync.AccountRecord>("account.save", std.json.encode(body))?
+        o.call<protocol.Account>("account.save", std.json.encode(body))?
     }
     check(account, provider, name, .Lost)?
-    let done = o.call<connection.sync.AccountRecord>(
+    let done = o.call<protocol.Account>(
         "account.bind"
         std.json.encode(Binding {
             request_id: connection.sync.fresh_request()?, account_id: account.account_id.clone(), connected: true
@@ -125,10 +125,10 @@ priv fn subscription(
     done.account_id
 }
 priv fn check(
-    a: connection.sync.AccountRecord
+    a: protocol.Account
     provider: model.accounts.LocalProvider
     name: str
-    expected: connection.sync.Credential
+    expected: protocol.Credential
 ) fails { connection.service.Failure } {
     let same = belongs_to(a, provider) && a.name == name && !a.account_id.is_empty() && a.billing() is .Subscription
     if !same || a.credential() != expected { fail connection.service.setup(.AccountChanged) }

@@ -1,7 +1,7 @@
 /// Connecting a provider from a window.
 namespace live.desk
 
-const CODEX: connection.sync.AgentRecord = connection.sync.AgentRecord {
+const CODEX: protocol.Agent = protocol.Agent {
     agent: "codex", available: true, requires_account: true
 }
 
@@ -12,7 +12,7 @@ priv fn ticket_in(errands: Vec<Errand>) -> core.Ticket {
 }
 priv fn show_agents(mut d: Desk, available: bool) fails { std.json.Bad } {
     let _ = d.hear_link(.Snapshot(connection.link.Snapshot {
-        agents: [connection.sync.AgentRecord { available, ..CODEX }], ..snapshot()?
+        agents: [protocol.Agent { available, ..CODEX }], ..snapshot()?
     }))
 }
 
@@ -44,7 +44,7 @@ test "a provider that isn’t installed opens the accounts panel" {
 
 test "an account that lost its key is billed again only after a review" {
     let (d, window, p) = seated([])?
-    let lost = connection.sync.AccountRecord {
+    let lost = protocol.Account {
         account_id: core.AccountId.new("k"), name: "Codex API 1", agent: "codex", provider: "openai", auth: "apiKey"
         credential_status: "reauthenticationRequired"
     }

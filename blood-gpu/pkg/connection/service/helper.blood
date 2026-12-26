@@ -81,7 +81,7 @@ priv fn http_rejection(diagnostic: str) -> Option<Failure> {
     if head.len() != 2 { return .None }
     let status = std.num.parse_u64(head[0]) ?? 0
     let message = rest[dash + 5..].clone()
-    if status < 100 || status > 999 || !is_id(head[1]) || has_control(message) { return .None }
+    if status < 100 || status > 999 || !protocol.is_id(head[1]) || has_control(message) { return .None }
     .Some(.Rejected { status: status.to_u16(), code: head[1].clone(), message })
 }
 

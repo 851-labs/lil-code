@@ -23,13 +23,6 @@ pub enum RowStatus {
     Question(model.conversation.Question)
 }
 
-pub enum Message {
-    Prompt { id: str, text: str }
-    Reply { id: str, text: str }
-    Tool { id: str, text: str }
-    Notice { id: str, text: str }
-}
-
 pub struct RowFile { pub path: str, pub patch: str, pub before: bool = false }
 
 /// One conversation as the server describes it.
@@ -45,7 +38,8 @@ pub struct ConversationRow {
     pub owner: Option<ConnectedAccount> = .None
     pub needs_review: bool = false
     pub input: model.conversation.Input = model.conversation.Input {}
-    pub messages: Vec<Message> = []
+    /// Only of the conversation that is open.
+    pub entries: Vec<model.conversation.Entry> = []
     pub status: RowStatus = RowStatus.Idle
     pub files: Vec<RowFile> = []
     pub review_notice: str = ""

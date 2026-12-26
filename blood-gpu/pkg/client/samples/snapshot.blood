@@ -139,14 +139,14 @@ priv fn SampleWorkspace.submit(
     for t in state.threads { newest = std.num.max(newest, t.updated_at) }
     row.updated_at = newest + 1
     row.age = "Now"
-    row.messages.push(.Prompt { id: w.next_id("prompt"), text: draft.text.clone() })
+    row.entries.push(model.conversation.Entry { id: w.next_id("prompt"), block: .Prompt(draft.text.clone()) })
     if draft.access == model.conversation.Access.Ask && !state.project_path.is_empty() {
         row.status = .Approval {
             id: .Some(.new(w.next_id("approval"))), summary: "Run swift test", folder: state.project_path.clone()
             details: "swift test"
         }
     } else {
-        row.messages.push(.Reply { id: w.next_id("reply"), text: "Sample message received in Pixelbook." })
+        row.entries.push(model.conversation.Entry { id: w.next_id("reply"), block: .Reply("Sample message received in Pixelbook.") })
     }
     .Ok(model.workspace.ConversationReceipt { thread: row.id.clone(), row: .Some(row) })
 }
@@ -155,6 +155,6 @@ priv fn SampleWorkspace.settled(
 ) -> model.workspace.ConversationReceipt {
     let next = row.clone()
     next.status = .Idle
-    next.messages.push(.Notice { id: w.next_id("notice"), text: notice.clone() })
+    next.entries.push(model.conversation.Entry { id: w.next_id("notice"), block: .Status(notice.clone()) })
     model.workspace.ConversationReceipt { thread: next.id.clone(), row: .Some(next) }
 }

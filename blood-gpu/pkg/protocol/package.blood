@@ -1,3 +1,3 @@
 /// The server's records and its stream of changes, and how a conversation's history reads in a transcript. It has no
 /// connection.
-Package { name: "protocol", deps: [Dep { name: "core" }, Dep { name: "model" }] }
+Package { name: "protocol", deps: [Dep { name: "core" }, Dep { name: "model" }, Dep { name: "model.accounts" }] }

@@ -36,7 +36,7 @@ priv fn OldServer.ready(s: OldServer, started: bool) -> str {
     "{\"state\":\"ready\",\"deviceId\":\"${connection.service.DEVICE}\",\"instanceId\":\"i${s.instance}\",\"url\":\"http://127.0.0.1:4000\",\"version\":1,\"started\":$started}"
 }
 priv fn OldServer.call(mut s: OldServer, method: str, body: str) -> str fails { connection.service.Failure } {
-    let page = connection.sync.waiting(connection.sync.command("make test", "")) ?? fail .Unreadable
+    let page = protocol.waiting(protocol.command("make test", "")) ?? fail .Unreadable
     page.pending[0].expires_at = 9_000_000_000_000
     if !s.waits { page.thread.status = "completed" }
     match method {
@@ -53,7 +53,7 @@ priv fn OldServer.call(mut s: OldServer, method: str, body: str) -> str fails { 
         "client.current" => "{\"clientId\":\"owner\",\"scopes\":[\"admin\"],\"projectId\":null,\"accountId\":null}"
         "account.list" => "{\"accounts\":[]}"
         "thread.list" => std.json.encode(connection.sync.Threads { threads: [page.thread.clone()] })
-        "thread.read" => std.json.encode(page)
+        "thread.read" => protocol.page_json(page)
         "approval.respond" => {
             s.answered.push(body.clone())
             s.waits = false

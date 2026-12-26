@@ -114,7 +114,7 @@ priv fn Client.rejection(c: Client, status: u16, text: str) -> connection.servic
         .Unreadable
     }
     let p = (std.json.decode<ProblemReply>(text) ?? return other).error
-    if !connection.service.is_id(p.code) || connection.service.has_control(p.message) { return other }
+    if !protocol.is_id(p.code) || connection.service.has_control(p.message) { return other }
     if p.message.contains(c.token) || p.code.contains(c.token) { return other }
     .Rejected { status, code: p.code.clone(), message: p.message.clone() }
 }
@@ -125,7 +125,7 @@ priv fn is_token(t: str) -> bool {
 }
 priv fn is_method(name: str) -> bool {
     for part in name.split(".") {
-        if part.is_empty() || part.contains("-") || part.contains("_") || !connection.service.is_id(part) { return false }
+        if part.is_empty() || part.contains("-") || part.contains("_") || !protocol.is_id(part) { return false }
     }
     true
 }

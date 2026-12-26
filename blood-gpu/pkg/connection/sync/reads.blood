@@ -1,10 +1,10 @@
 /// The questions this client asks. None of them changes anything.
 namespace connection.sync
 
-@derive(std.Json) pub struct Threads { pub threads: Vec<ThreadRecord> }
-@derive(std.Json) struct Projects { projects: Vec<ProjectRecord> }
-@derive(std.Json) pub struct Accounts { pub accounts: Vec<AccountRecord> }
-@derive(std.Json) struct Agents { agents: Vec<AgentRecord> }
+@derive(std.Json) pub struct Threads { pub threads: Vec<protocol.Thread> }
+@derive(std.Json) struct Projects { projects: Vec<protocol.Project> }
+@derive(std.Json) pub struct Accounts { pub accounts: Vec<protocol.Account> }
+@derive(std.Json) struct Agents { agents: Vec<protocol.Agent> }
 
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
@@ -15,33 +15,21 @@ fn Api.current(a: Api) -> ClientRecord needs { Host } fails { connection.service
     a.read<ClientRecord>(Method { name: "client.current", grant: "discover", mutation: false }, "{}")?
 }
 /// Every conversation, archived ones too.
-fn Api.threads(a: Api) -> Vec<ThreadRecord> needs { Host } fails { connection.service.Failure } {
+fn Api.threads(a: Api) -> Vec<protocol.Thread> needs { Host } fails { connection.service.Failure } {
     a.read<Threads>(read("thread.list"), "{\"includeArchived\":true}")?.threads
 }
-fn Api.projects(a: Api) -> Vec<ProjectRecord> needs { Host } fails { connection.service.Failure } {
+fn Api.projects(a: Api) -> Vec<protocol.Project> needs { Host } fails { connection.service.Failure } {
     a.read<Projects>(read("project.list"), "{}")?.projects
 }
-fn Api.accounts(a: Api) -> Vec<AccountRecord> needs { Host } fails { connection.service.Failure } {
+fn Api.accounts(a: Api) -> Vec<protocol.Account> needs { Host } fails { connection.service.Failure } {
     a.read<Accounts>(read("account.list"), "{}")?.accounts
 }
 /// The agents the server knows. It doesn't ask them whether they are signed in.
-fn Api.agents(a: Api) -> Vec<AgentRecord> needs { Host } fails { connection.service.Failure } {
+fn Api.agents(a: Api) -> Vec<protocol.Agent> needs { Host } fails { connection.service.Failure } {
     a.read<Agents>(read("agent.list"), "{}")?.agents
 }
-fn Api.sidebar(a: Api) -> SidebarRecord needs { Host } fails { connection.service.Failure } {
-    a.read<SidebarRecord>(read("sidebar.read"), "{}")?
-}
-
-@derive(std.Json) struct Interaction { pending: Option<QuestionRecord> }
-/// What the turn asks, or nothing.
-fn Api.question(
-    a: Api
-    thread: core.ThreadId
-    turn: core.TurnId
-) -> Option<QuestionRecord> needs { Host } fails { connection.service.Failure } {
-    let m = read("interaction.read")
-    if !a.permits(m) { return .None }
-    a.read<Interaction>(m, std.json.encode(TurnQuery { thread_id: thread.clone(), turn_id: turn.clone() }))?.pending
+fn Api.sidebar(a: Api) -> protocol.Sidebar needs { Host } fails { connection.service.Failure } {
+    a.read<protocol.Sidebar>(read("sidebar.read"), "{}")?
 }
 
 @derive(std.Json) struct Branches { branches: Vec<BranchRecord> }
@@ -63,7 +51,7 @@ fn Api.branches(a: Api, project: core.ProjectId) -> Vec<str> needs { Host } {
 @std.Json(rename_all: "camelCase")
 struct TurnQuery { thread_id: core.ThreadId, turn_id: core.TurnId }
 /// The files a finished turn changed, or nothing when the server can't say.
-fn Api.changes(a: Api, thread: ThreadRecord) -> Option<PatchRecord> needs { Host } {
+fn Api.changes(a: Api, thread: protocol.Thread) -> Option<PatchRecord> needs { Host } {
     let found = try a.read<PatchRecord>(
         read("changes.diff")
         std.json.encode(TurnQuery { thread_id: thread.thread_id.clone(), turn_id: thread.turn_id.clone() })
@@ -78,10 +66,10 @@ fn Api.transcript(
     a: Api
     thread: core.ThreadId
     before: Option<u64>
-) -> Transcript needs { Host } fails { connection.service.Failure } {
-    let page = a.read<Transcript>(
+) -> protocol.History needs { Host } fails { connection.service.Failure } {
+    let page = a.read<protocol.Page>(
         read("thread.read"), std.json.encode(TranscriptQuery { thread_id: thread.clone(), before })
     )?
     if page.thread.thread_id != thread { fail .Unreadable }
-    page
+    protocol.History.of(page)
 }

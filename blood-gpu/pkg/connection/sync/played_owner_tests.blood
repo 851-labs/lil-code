@@ -6,7 +6,7 @@ struct Peer {
     running: bool = false
     /// The flags of the running server. A bare `ensure` joins any.
     flags: str = ""
-    accounts: Vec<AccountRecord> = []
+    accounts: Vec<protocol.Account> = []
     /// What `agent.inspect` finds.
     status: str = "ready"
     capabilities: str = "\"conversationAccess\""
@@ -59,7 +59,7 @@ priv fn Peer.call(mut p: Peer, method: str, body: str) -> Result<str, connection
         "account.save" => {
             let agent = asked.agent ?? ""
             let key = asked.auth == .Some("apiKey")
-            let made = AccountRecord {
+            let made = protocol.Account {
                 account_id: core.AccountId.new("account-${p.accounts.len() + 1}"), name: asked.name ?? ""
                 agent: agent.clone(), provider: if agent == "claude" { "anthropic" } else { "openai" }
                 auth: asked.auth ?? "", credential_status: if key { "apiKey" } else { "reauthenticationRequired" }

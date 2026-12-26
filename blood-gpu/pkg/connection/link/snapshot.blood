@@ -24,38 +24,36 @@ pub struct Snapshot {
     pub client_id: str = ""
     /// Commands the running server offers as this build knows them.
     pub commands: Set<connection.sync.Command> = Set.new()
-    pub projects: Vec<connection.sync.ProjectRecord> = []
+    pub projects: Vec<protocol.Project> = []
     /// What this app set up itself.
     pub known: connection.service.Known = connection.service.Known {}
-    pub accounts: Vec<connection.sync.AccountRecord> = []
-    pub agents: Vec<connection.sync.AgentRecord> = []
-    pub threads: Vec<connection.sync.ThreadRecord> = []
-    pub sidebar: connection.sync.SidebarRecord = connection.sync.SidebarRecord {
+    pub accounts: Vec<protocol.Account> = []
+    pub agents: Vec<protocol.Agent> = []
+    pub threads: Vec<protocol.Thread> = []
+    pub sidebar: protocol.Sidebar = protocol.Sidebar {
         group_by: "none", pinned_thread_ids: [], sections: []
     }
     /// The conversations that are open in a window.
-    pub transcripts: Map<core.ThreadId, connection.sync.Transcript> = Map.new()
+    pub transcripts: Map<core.ThreadId, protocol.History> = Map.new()
     /// The changed files of those that have a review.
     pub changes: Map<core.ThreadId, connection.sync.PatchRecord> = Map.new()
-    /// What those that wait want to know.
-    pub questions: Map<core.ThreadId, connection.sync.QuestionRecord> = Map.new()
     /// The branches of each project that a window shows.
     pub branches: Map<core.ProjectId, Vec<str>> = Map.new()
 }
 /// What the windows show. Only this is read in full.
 @derive(Eq) pub struct Shown { pub threads: Vec<core.ThreadId> = [], pub projects: Vec<core.ProjectId> = [] }
 
-pub fn Snapshot.thread(w: Snapshot, id: core.ThreadId) -> Option<view connection.sync.ThreadRecord> {
+pub fn Snapshot.thread(w: Snapshot, id: core.ThreadId) -> Option<view protocol.Thread> {
     if w.threads.find_index({ t => t.thread_id == id }) is .Some(i) { w.threads.get_view(i) } else { .None }
 }
-fn Snapshot.account(w: Snapshot, id: core.AccountId) -> Option<view connection.sync.AccountRecord> {
+fn Snapshot.account(w: Snapshot, id: core.AccountId) -> Option<view protocol.Account> {
     if w.accounts.find_index({ a => a.account_id == id }) is .Some(i) { w.accounts.get_view(i) } else { .None }
 }
-fn Snapshot.project(w: Snapshot, id: core.ProjectId) -> Option<view connection.sync.ProjectRecord> {
+fn Snapshot.project(w: Snapshot, id: core.ProjectId) -> Option<view protocol.Project> {
     if w.projects.find_index({ p => p.project_id == id }) is .Some(i) { w.projects.get_view(i) } else { .None }
 }
 /// Trusted by the server, and still the folder that was added.
-fn Snapshot.can_use(w: Snapshot, p: connection.sync.ProjectRecord) -> bool {
+fn Snapshot.can_use(w: Snapshot, p: protocol.Project) -> bool {
     p.trusted && !(w.folder(p.project_id) is .Some(f) && !f.is_current)
 }
 fn Snapshot.folder(w: Snapshot, project: core.ProjectId) -> Option<view connection.service.KnownFolder> {
@@ -68,6 +66,12 @@ fn Snapshot.folder(w: Snapshot, project: core.ProjectId) -> Option<view connecti
 /// Which folder a project was when it was added. Empty for one that this app didn't add.
 fn Snapshot.binding(w: Snapshot, project: Option<core.ProjectId>) -> str {
     if project is .Some(id) && w.folder(id) is .Some(f) { f.binding.clone() } else { "" }
+}
+
+/// What a waiting turn wants to know.
+pub fn Snapshot.question(w: Snapshot, id: core.ThreadId) -> Option<protocol.Question> {
+    let page = w.transcripts.get_view(id) ?? return .None
+    if page.asks() { page.question.clone() } else { .None }
 }
 
 pub fn Snapshot.offers(w: Snapshot, command: connection.sync.Command) -> bool { w.commands.contains(command) }
@@ -124,7 +128,6 @@ fn Snapshot.read(
         }
         let .Some(page) = a.open_transcript(id, w.transcripts.get_view(id), need.older.contains(id))? else { continue }
         if a.review(page, w.changes.get_view(id)) is .Some(patch) { next.changes.insert(id.clone(), patch) }
-        if page.asks() && a.question(id, page.thread.turn_id)? is .Some(q) { next.questions.insert(id.clone(), q) }
         next.transcripts.insert(id.clone(), move page)
     }
     for id in shown.projects {
@@ -140,13 +143,12 @@ fn Snapshot.read(
 priv fn Snapshot.keep(mut w: Snapshot, before: Snapshot, id: core.ThreadId) {
     if before.transcripts.get_view(id) is .Some(page) { w.transcripts.insert(id.clone(), page.to_owned()) }
     if before.changes.get_view(id) is .Some(patch) { w.changes.insert(id.clone(), patch.to_owned()) }
-    if before.questions.get_view(id) is .Some(q) { w.questions.insert(id.clone(), q.to_owned()) }
 }
 
 /// The files that the last turn changed, once it has ended. A saved review never changes.
 priv fn connection.sync.Api.review(
     a: connection.sync.Api
-    page: connection.sync.Transcript
+    page: protocol.History
     old: Option<view connection.sync.PatchRecord>
 ) -> Option<connection.sync.PatchRecord> needs { connection.sync.Host } {
     let t = page.thread
@@ -162,34 +164,36 @@ priv fn connection.sync.Api.review(
 priv fn connection.sync.Api.open_transcript(
     a: connection.sync.Api
     id: core.ThreadId
-    old: Option<view connection.sync.Transcript>
+    old: Option<view protocol.History>
     older: bool
-) -> Option<connection.sync.Transcript> needs { connection.sync.Host } fails { connection.service.Failure } {
+) -> Option<protocol.History> needs { connection.sync.Host } fails { connection.service.Failure } {
     let .Some(known) = old else { return a.newest_page(id)? }
     if older && known.before is .Some(cursor) {
         let page = a.transcript(id, .Some(cursor))?
         if !page.thread.is_same(known.thread) || page.sequence < known.sequence { fail .Unreadable }
-        let longer = page.before_history(known)
+        let longer = known.to_owned()
+        longer.add_older(page)
+        longer.sequence = page.sequence
         let .Some(head) = a.newest_page(id)? else { return .None }
-        return .Some(head.joined(longer)?)
+        return .Some(joined(head, longer)?)
     }
     let .Some(head) = a.newest_page(id)? else { return .None }
-    .Some(head.joined(known)?)
+    .Some(joined(head, known)?)
 }
 priv fn connection.sync.Api.newest_page(
     a: connection.sync.Api
     id: core.ThreadId
-) -> Option<connection.sync.Transcript> needs { connection.sync.Host } fails { connection.service.Failure } {
+) -> Option<protocol.History> needs { connection.sync.Host } fails { connection.service.Failure } {
     match move (try a.transcript(id, .None)) {
         .Ok(page) => .Some(page)
         .Err(f) => if f.is_code("not_found") { .None } else { fail f }
     }
 }
 /// The newest page with the older turns that `known` has.
-priv fn connection.sync.Transcript.joined(
-    move head: connection.sync.Transcript
-    known: connection.sync.Transcript
-) -> connection.sync.Transcript fails { connection.service.Failure } {
+priv fn joined(
+    move head: protocol.History
+    known: protocol.History
+) -> protocol.History fails { connection.service.Failure } {
     // A conversation that was moved to another account or project starts afresh.
     if !head.thread.is_same(known.thread) { return head }
     if head.sequence < known.sequence { fail .Unreadable }

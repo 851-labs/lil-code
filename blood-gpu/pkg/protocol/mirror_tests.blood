@@ -22,7 +22,7 @@ priv fn piece(offset: u64, text: str) -> Change {
         thread_id: .new("t"), turn_id: .new("u"), entry_id: "m", position: 2, offset, text: text.clone(), phase: .None
     })
 }
-priv fn history(move turns: Vec<TurnHistory>) -> History { History { thread: thread_at("t"), turns } }
+priv fn history(move turns: Vec<TurnHistory>) -> History { History { sequence: 7, thread: thread_at("t"), turns } }
 /// One open conversation with one turn, whose prompt is there.
 priv fn mirror() -> Mirror {
     let prompt = entry_at("u", "p", 1, .Prompt("Go"))
@@ -169,23 +169,6 @@ test "resuming after a drop at any place ends like a fresh read" {
         }
         assert reply_in(m) == "Grüße an alle Leser."
     }
-}
-
-priv fn page_of(move turns: Vec<TurnHistory>, before: Option<u64>) -> History {
-    History { before, ..history(move turns) }
-}
-priv fn one(id: str, number: u64) -> TurnHistory { TurnHistory { turn: turn_at(id, number) } }
-
-test "pages join by whole turns" {
-    let newer = page_of([one("c", 3), one("d", 4)], .Some(3))
-    let joined = newer.clone().after(page_of([one("a", 1), one("b", 2), one("c", 3)], .None))
-    assert ids(joined.turns) == "a b c d" && joined.before is .None
-    // Turns between them weren't read.
-    let gap = newer.clone().after(page_of([one("a", 1)], .None))
-    assert ids(gap.turns) == "c d" && gap.before == .Some(3)
-    let long = newer
-    long.add_older(page_of([one("b", 2), one("c", 3)], .Some(2)))
-    assert ids(long.turns) == "b c d" && long.before == .Some(2)
 }
 
 test "a page puts its entries under their turns" {

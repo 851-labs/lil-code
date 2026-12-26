@@ -41,8 +41,8 @@ test "Reconnect looks for a server that is gone, and only reads again from one t
 
 test "nothing stays on screen once access is refused" {
     let r = reader()
-    let page = connection.sync.page(1, 2, .None, "")?
-    let account = connection.sync.AccountRecord {
+    let page = protocol.page(1, 2, .None, "")?
+    let account = protocol.Account {
         account_id: core.AccountId.new("a"), name: "Work", agent: "codex", provider: "openai", auth: "subscription", credential_status: "localLogin"
     }
     r.view = Snapshot { generation: 7, device_id: "d", accounts: [account], threads: [page.thread.clone()] }
@@ -100,7 +100,7 @@ priv fn use_link(l: Link) needs { Bell } fails { connection.service.Failure } {
 
     let scope = connection.view.WindowScope { selected: .Some(thread.clone()) }
     let shown = done.show(scope, 0)
-    assert shown.can_send() && shown.threads[0].messages.len() >= 2
+    assert shown.can_send() && shown.threads[0].entries.len() >= 2
     let draft = model.workspace.SavedDraft {
         text: "again"
         request: .Some(model.workspace.SavedRequest {

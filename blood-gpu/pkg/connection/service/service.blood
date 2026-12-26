@@ -57,7 +57,7 @@ fn Report.endpoint(r: Report) -> Endpoint fails { Failure } {
         started: r.started ?? false
     }
     let _ = loopback_port(e.url)?
-    if e.device_id.len() != 64 || !is_id(e.device_id) || !is_id(e.instance_id) { fail .Unreadable }
+    if e.device_id.len() != 64 || !protocol.is_id(e.device_id) || !protocol.is_id(e.instance_id) { fail .Unreadable }
     e
 }
 
@@ -208,17 +208,6 @@ fn loopback_port(url: str) -> u16 fails { Failure } {
     port.to_u16()
 }
 
-/// Letters, digits, `-` and `_`: safe as an argument and to show.
-fn is_id(text: str) -> bool {
-    if text.is_empty() || text.len() > 128 || text.starts_with("-") || text.starts_with("_") { return false }
-    for i in 0..text.len() {
-        let c = text.byte(i)
-        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
-            return false
-        }
-    }
-    true
-}
 
 pub fn sha256_hex(text: str) -> str {
     let h = std.crypto.Sha256.new()

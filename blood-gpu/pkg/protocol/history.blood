@@ -5,6 +5,7 @@ namespace protocol
 @derive(Eq) pub struct TurnHistory { pub turn: Turn, pub entries: Vec<Entry> = [] }
 
 @derive(Eq) pub struct History {
+    pub sequence: i64
     pub thread: Thread
     /// Oldest first.
     pub turns: Vec<TurnHistory> = []
@@ -16,7 +17,8 @@ namespace protocol
 
 pub fn History.of(page: Page) -> History {
     let h = History {
-        thread: page.thread.clone(), turns: [TurnHistory { turn: t.clone() } for t in page.turns]
+        sequence: page.sequence, thread: page.thread.clone()
+        turns: [TurnHistory { turn: t.clone() } for t in page.turns]
         question: page.question.clone(), pending: page.pending.clone(), before: page.before
     }
     for raw in page.entries {
@@ -25,7 +27,13 @@ pub fn History.of(page: Page) -> History {
     h
 }
 
-fn History.turn_index(h: History, id: core.TurnId) -> Option<u64> { h.turns.find_index { t => t.turn.turn_id == id } }
+/// The newest turn. Its entries can still grow.
+pub fn History.last_turn(h: History) -> Option<view Turn> {
+    if h.turns.is_empty() { .None } else { .Some(h.turns[h.turns.len() - 1].turn) }
+}
+priv fn History.turn_index(h: History, id: core.TurnId) -> Option<u64> {
+    h.turns.find_index { t => t.turn.turn_id == id }
+}
 
 /// The newest page, read again, with the older turns that `old` has. After a long disconnect there may be a gap
 /// between them. Then only the new page counts, and it says where older ones begin.

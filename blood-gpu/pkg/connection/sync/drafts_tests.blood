@@ -92,7 +92,7 @@ test "real server: a message that was saved but never sent goes out later as it 
             }
             assert !thread.is_empty() && !after.outbox.holds(core.RequestId.new("kept-request-1"))
             let page = after.wait(thread, .Completed)?
-            assert page.turns.len() == 1 && page.items[0].text == "first"
+            assert page.turns.len() == 1 && page.says("first")
 
             // The same bytes once more are the same message, not a second one.
             after.outbox.save(kept)?

@@ -42,7 +42,7 @@ pub fn connection.link.Snapshot.job(
         .Answer { question, answers } => {
             let .Some(thread) = request.thread else { fail .Changed }
             if !shown.can_decide() { fail .Denied }
-            if !(w.questions.get_view(thread) is .Some(q) && q.question_id == question && q.expires_at > now) {
+            if !(w.question(thread) is .Some(q) && q.question_id == question && q.expires_at > now) {
                 fail .Changed
             }
             .Answer { ticket, thread: thread.clone(), question: question.clone(), answers: answers.clone() }

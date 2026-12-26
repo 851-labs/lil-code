@@ -17,10 +17,10 @@ pub struct WindowScope {
 pub fn connection.link.Snapshot.show(
     w: connection.link.Snapshot, scope: WindowScope, now: u64
 ) -> model.workspace.ConnectedState {
-    let open: Option<view connection.sync.ThreadRecord> = if scope.selected is .Some(id) { w.thread(id) } else { .None }
+    let open: Option<view protocol.Thread> = if scope.selected is .Some(id) { w.thread(id) } else { .None }
     let project = if open is .Some(t) { t.project_id.clone() } else { scope.project.clone() }
     let account = if open is .Some(t) { t.account_id.clone() } else { scope.account.clone() }
-    let record: Option<view connection.sync.AccountRecord> = if account is .Some(id) { w.account(id) } else { .None }
+    let record: Option<view protocol.Account> = if account is .Some(id) { w.account(id) } else { .None }
     let subscription = record is .Some(a) && a.billing() is .Subscription
     let agent = if open is .Some(t) { t.agent.clone() } else if record is .Some(a) { a.agent.clone() } else { "" }
     let folders = [
@@ -130,7 +130,7 @@ fn connection.link.Snapshot.has_connected(w: connection.link.Snapshot, account: 
     w.account(account) is .Some(a) && !w.connected(a).needs_connection
 }
 fn connection.link.Snapshot.connected(
-    w: connection.link.Snapshot, a: connection.sync.AccountRecord
+    w: connection.link.Snapshot, a: protocol.Account
 ) -> model.workspace.ConnectedAccount {
     let subscription = a.billing() is .Subscription
     let missing = w.harnesses().any { h => h.tool.id() == a.agent && h.setup is .Install }
@@ -143,7 +143,7 @@ fn connection.link.Snapshot.connected(
 
 priv fn connection.link.Snapshot.row(
     w: connection.link.Snapshot
-    t: connection.sync.ThreadRecord
+    t: protocol.Thread
     selected: Option<core.ThreadId>
     subscription: bool
     now: u64
@@ -163,9 +163,9 @@ priv fn connection.link.Snapshot.row(
             let shown = if page is .Some(p) {
                 p.review(subscription, now)
             } else {
-                connection.sync.ApprovalReview { details: "Open the conversation to review it." }
+                protocol.ApprovalReview { details: "Open the conversation to review it." }
             }
-            let connection.sync.ApprovalReview { approval, summary, details, .. } = move shown
+            let protocol.ApprovalReview { approval, summary, details, .. } = move shown
             let (id, folder) = if move approval is .Some(a) {
                 (Option.Some(a.approval_id), a.cwd)
             } else {
@@ -175,8 +175,8 @@ priv fn connection.link.Snapshot.row(
         }
         .Completed | .Failed | .Cancelled | .Interrupted | .Unknown => ()
     }
-    if t.state() is .Waiting && w.questions.get_view(t.thread_id) is .Some(q) { row.status = .Question(q.shown()) }
-    if selected == .Some(t.thread_id.clone()) && page is .Some(p) { row.messages = p.messages() }
+    if t.state() is .Waiting && w.question(t.thread_id) is .Some(q) { row.status = .Question(q.shown()) }
+    if selected == .Some(t.thread_id.clone()) && page is .Some(p) { row.entries = protocol.transcript(p.turns) }
     row.show_changes(w.changes.get_view(t.thread_id))
     row
 }
@@ -268,7 +268,7 @@ priv fn connection.link.Snapshot.permit_open(
         .Waiting => {
             let stop = w.offers(.Stop)
             s.mode = .Open(.Turn { stop, decide: false })
-            if w.questions.get_view(id) is .Some(q) {
+            if w.question(id) is .Some(q) {
                 let refusal = q.refusal(page.thread, now)
                 if !refusal.is_empty() { return (refusal, .Some(.Refresh)) }
                 s.mode = .Open(.Turn { stop, decide: w.offers(.Answer) && w.offers(.Skip) })
@@ -281,34 +281,6 @@ priv fn connection.link.Snapshot.permit_open(
         .Completed | .Failed | .Cancelled | .Interrupted => { if w.offers(.StartTurn) { s.mode = .Open(.Send) } }
     }
     ("", .None)
-}
-
-/// The transcript as messages, with how each turn ended.
-priv fn connection.sync.Transcript.messages(p: connection.sync.Transcript) -> Vec<model.workspace.Message> {
-    let out: Vec<model.workspace.Message> = []
-    for turn in p.turns {
-        for item in p.items {
-            if item.turn_id != turn.turn_id { continue }
-            let text = item.text.clone()
-            for file in item.attachments { text.push("\nAttachment · ${file.name}") }
-            let id = item.item_id.clone()
-            out.push(match item.role {
-                "user" => model.workspace.Message.Prompt { id, text }
-                "assistant" => .Reply { id, text }
-                "tool" => .Tool { id, text }
-                _ => .Notice { id: "item/$id", text: "Unsupported message" }
-            })
-        }
-        let outcome = match turn.state() {
-            .Cancelled => "Stopped"
-            .Interrupted => "Interrupted"
-            .Failed => "The turn failed. Send a follow-up to continue."
-            .Unknown => "Unknown turn status"
-            .Running | .Waiting | .Stopping | .Completed => ""
-        }
-        if !outcome.is_empty() { out.push(.Notice { id: "turn/${turn.turn_id.text}", text: outcome }) }
-    }
-    out
 }
 
 fn age(then: u64, now: u64) -> str {

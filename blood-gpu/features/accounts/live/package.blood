@@ -4,6 +4,6 @@ Package {
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
     deps: [
         Dep { name: "connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
-        Dep { name: "core" }, Dep { name: "model.accounts" }
+        Dep { name: "core" }, Dep { name: "protocol" }, Dep { name: "model.accounts" }
     ]
 }

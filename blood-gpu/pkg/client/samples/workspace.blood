@@ -72,16 +72,16 @@ fn SampleWorkspace.open(
 priv fn trail_row() -> model.workspace.ConversationRow {
     model.workspace.ConversationRow {
         id: .new("map"), title: "Plan a trail map", model: "Default", age: "8m", updated_at: 2
-        messages: [
-            .Prompt { id: "question", text: "What should we include on the trail map?" }
-            .Reply { id: "answer", text: "Show the river path, the footbridge and a way back to the trailhead." }
+        entries: [
+            model.conversation.Entry { id: "question", block: .Prompt("What should we include on the trail map?") }
+            model.conversation.Entry { id: "answer", block: .Reply("Show the river path, the footbridge and a way back to the trailhead.") }
         ]
     }
 }
 priv fn shortcuts_row() -> model.workspace.ConversationRow {
-    model.workspace.ConversationRow { id: .new("keys"), title: "Map shortcuts", model: "Default", age: "1h", updated_at: 1, messages: [
-        .Prompt { id: "question", text: "How can I move through the list without a mouse?" }
-        .Reply { id: "answer", text: "Use the up and down arrows to move, then press Return to open a trail." }
+    model.workspace.ConversationRow { id: .new("keys"), title: "Map shortcuts", model: "Default", age: "1h", updated_at: 1, entries: [
+        model.conversation.Entry { id: "question", block: .Prompt("How can I move through the list without a mouse?") }
+        model.conversation.Entry { id: "answer", block: .Reply("Use the up and down arrows to move, then press Return to open a trail.") }
     ] }
 }
 

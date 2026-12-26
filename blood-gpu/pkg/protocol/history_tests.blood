@@ -1,0 +1,120 @@
+/// Pages read in any order, against a server whose conversation grows and rewrites its last turns.
+namespace protocol
+
+priv const THREAD: str = r#"{"threadId":"t","projectId":null,"ownerId":"d","title":"T","agent":"fake","accountId":null,"location":{"kind":"local"},"access":"none","turnId":"u3","status":"STATUS","updatedAt":5,"later":{"a":[1]}}"#
+
+fn thread_json(status: str) -> str { THREAD.replace("STATUS", status) }
+
+/// A page of numbered turns with one message each.
+fn page(first: u64, last: u64, before: Option<u64>, text: str) -> History fails { std.json.Bad } {
+    let h = History { sequence: 9, thread: std.json.decode<Thread>(thread_json("running"))?, before }
+    for n in first..=last {
+        let turn = Turn {
+            thread_id: .new("t"), owner_id: "d", turn_id: .new("u$n"), number: n, started_at: 0
+            finished_at: .Some(0), access: "none", status: "completed", error: .None
+        }
+        let entry = Entry {
+            thread_id: .new("t"), turn_id: .new("u$n"), entry_id: "i$n", position: 1, block: .Prompt(text.clone())
+        }
+        h.turns.push(TurnHistory { turn, entries: [entry] })
+    }
+    h
+}
+/// How a server would send it, for a page made by `page`.
+fn page_json(h: History) -> str {
+    let raw: Vec<RawEntry> = []
+    for t in h.turns {
+        for e in t.entries {
+            let text = if e.block is .Prompt(text) { std.json.encode(text) } else { "null" }
+            let (turn, id) = (std.json.encode(e.turn_id), std.json.encode(e.entry_id))
+            let place = "\"threadId\":\"t\",\"turnId\":$turn,\"entryId\":$id,\"position\":${e.position}"
+            raw.push(RawEntry { json: "{$place,\"kind\":\"message\",\"role\":\"user\",\"text\":$text}" })
+        }
+    }
+    std.json.encode(Page {
+        sequence: h.sequence, thread: h.thread.clone(), turns: [t.turn.clone() for t in h.turns], entries: raw
+        question: h.question.clone(), pending: h.pending.clone(), before: h.before
+    })
+}
+/// Whether any message has `words`.
+fn History.says(h: History, words: str) -> bool {
+    for t in h.turns {
+        for e in t.entries { if e.block is .Prompt(text) | .Reply(text) && text.contains(words) { return true } }
+    }
+    false
+}
+/// The text of each turn's only message.
+priv fn TurnHistory.said(t: TurnHistory) -> str {
+    if t.entries.len() == 1 && t.entries[0].block is .Prompt(text) { text.clone() } else { "?" }
+}
+priv fn History.shape(h: History) -> str {
+    "${std.text.join(["${t.turn.turn_id.text}${t.said()}" for t in h.turns], " ")} | ${h.before ?? 0}"
+}
+
+test "a page survives the way through JSON" {
+    let h = page(1, 2, .Some(1), "a")?
+    assert History.of(std.json.decode<Page>(page_json(h))?) == h
+}
+
+test "a new page replaces its turns and keeps the older ones" {
+    let old = page(1, 4, .Some(1), "a")?
+    assert page(3, 5, .Some(3), "b")?.after(old).shape() == "u1a u2a u3b u4b u5b | 1"
+    // A gap: nothing connects the old turns to the new page.
+    assert page(7, 8, .Some(7), "b")?.after(old).shape() == "u7b u8b | 7"
+    // The page is the whole conversation.
+    assert page(3, 5, .None, "b")?.after(old).shape() == "u3b u4b u5b | 0"
+}
+
+test "an older page goes in front" {
+    let h = page(3, 4, .Some(3), "a")?
+    h.add_older(page(1, 3, .None, "b")?)
+    assert h.shape() == "u1b u2b u3a u4a | 0"
+}
+
+/// A conversation as the server has it: the text of each turn, the first one being `u1`.
+struct Told { turns: Vec<str> = [] }
+
+/// The `count` turns before turn number `end + 1`, as one page.
+priv fn Told.page(told: Told, end: u64, count: u64) -> History fails { std.json.Bad } {
+    let first = end - std.num.min(count, end) + 1
+    let p = page(first, end, if first > 1 { .Some(first) } else { .None }, "")?
+    for i in 0..p.turns.len() { p.turns[i].entries[0].block = .Prompt(told.turns[first + i - 1].clone()) }
+    p
+}
+/// The number of the first turn that is loaded, once everything about the page holds together.
+priv fn History.checked(t: History) -> u64 {
+    let first = t.before ?? 1
+    let ids = ["u${first + i}" for i in 0..t.turns.len()]
+    assert [x.turn.turn_id.text.clone() for x in t.turns] == ids
+    first
+}
+
+test "whatever pages arrive, the turns stay in one piece and the newest are up to date" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let told = Told { turns: ["v0" for _ in 0..12] }
+    let shown = told.page(12, 4)?
+    for step in 1..60 {
+        let first = shown.checked()
+        if r.below(3) == 0 && shown.before is .Some(cursor) {
+            // The older page may overlap what is there by a turn, after a rewrite on the server.
+            let end = cursor - 1 + r.below(2)
+            let longer = shown.clone()
+            longer.add_older(told.page(end, 2 + r.below(5))?)
+            assert longer.turns.len() > shown.turns.len() && longer.checked() < first
+            shown = longer
+            continue
+        }
+        for _ in 0..r.below(8) { told.turns.push("v$step") }
+        let last = told.turns.len()
+        told.turns[last - 1] = "v$step"
+        let head = told.page(last, 1 + r.below(6))?
+        let (start, count) = (head.before ?? 1, head.turns.len())
+        let joins = shown.turns.find_index({ t => t.turn.turn_id == head.turns[0].turn.turn_id }) is .Some(_)
+        shown = head.after(shown)
+        assert shown.checked() == (if joins && start > 1 { first } else { start })
+        assert shown.turns[shown.turns.len() - 1].turn.turn_id.text == "u$last"
+        for i in 0..count {
+            assert shown.turns[shown.turns.len() - count + i].said() == told.turns[last - count + i]
+        }
+    }
+}

@@ -26,12 +26,12 @@ fn Turn.seconds(t: Turn) -> Option<u64> {
 
 /// How the turn ended, for the transcript. Nothing when it runs or ended well.
 fn Turn.notice(t: Turn) -> Option<str> {
-    match t.status {
-        "running" | "waiting" | "stopping" | "completed" => .None
-        "cancelled" => .Some("Stopped")
-        "interrupted" => .Some("Interrupted")
-        "failed" => .Some(failure(t.error.clone() ?? ""))
-        _ => .Some("Unknown turn status")
+    match t.state() {
+        .Running | .Waiting | .Stopping | .Completed => .None
+        .Cancelled => .Some("Stopped")
+        .Interrupted => .Some("Interrupted")
+        .Failed => .Some(failure(t.error.clone() ?? ""))
+        .Unknown => .Some("Unknown turn status")
     }
 }
 priv fn failure(code: str) -> str {
@@ -48,12 +48,11 @@ priv fn failure(code: str) -> str {
 }
 
 priv fn Turn.outcome(t: Turn, notice: str) -> model.conversation.Outcome {
-    match t.status {
-        "completed" => .Completed
-        "cancelled" => .Stopped { notice: notice.clone() }
-        "failed" | "interrupted" => .Failed
-        // A status this build doesn't know never counts as finished.
-        _ => .Running
+    match t.state() {
+        .Completed => .Completed
+        .Cancelled => .Stopped { notice: notice.clone() }
+        .Failed | .Interrupted => .Failed
+        .Running | .Waiting | .Stopping | .Unknown => .Running
     }
 }
 

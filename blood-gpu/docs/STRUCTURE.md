@@ -13,9 +13,9 @@ Each package uses only those below it. `./b style` compares both tables here wit
 | `pkg/replay` | The frame HUD, replays, captures, the picture check and the bench report | `kit`, `ui` |
 | `pkg/brand` | The marks of companies and tools | `kit`, `ui` |
 | `pkg/kit` | Our tokens and controls | `terminal`, `text`, `ui`, and `appkit` in tests |
-| `pkg/desk` | All windows on one server: what each shows, and where each goes. No app uses it yet | `connection`, `live.accounts`, `model`, `core`, `model.accounts` |
-| `pkg/connection` | The connection to the server, and a queue with a worker for each feature | `model`, `core`, `model.accounts` |
-| `pkg/protocol` | The server's records, its stream of changes, and the transcript they make. No app uses it yet | `model`, `core` |
+| `pkg/desk` | All windows on one server: what each shows, and where each goes. No app uses it yet | `connection`, `live.accounts`, `protocol`, `model`, `core`, `model.accounts` |
+| `pkg/connection` | The connection to the server, and a queue with a worker for each feature | `protocol`, `model`, `core`, `model.accounts` |
+| `pkg/protocol` | The server's records, its stream of changes, and the transcript they make | `model`, `core`, `model.accounts` |
 | `pkg/model` | State and rules, without drawing | `core`, `model.accounts` |
 | `pkg/core` | The names that every feature shares: the server's IDs, and tickets for answers | nothing |
 | `pkg/text` | Markdown and source highlighting, without drawing | nothing |
