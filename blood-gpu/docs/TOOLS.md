@@ -8,6 +8,7 @@
 ./b review [section ...]      # capture sections of Miso UI in every look, into build/review/sheet.png
 ./b hot [miso-ui] [flags]     # open Pixelbook or Miso UI and load every saved change into it
 python3 scripts/measure.py   # time clean and incremental builds, about a minute
+./b headers                  # write the headers that the engine's C and Metal share with its Blood
 ./b style                    # line lengths, parameter counts, lint warnings and the order of packages
 ```
 

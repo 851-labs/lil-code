@@ -1,7 +1,8 @@
 #!/bin/sh
 # Runs the pinned compiler in this workspace: ./b check, ./b test shell. And the galleries:
 # ./b pixelbook, ./b miso-ui, ./b review [section of Miso UI ...], ./b hot [miso-ui]. ./b style checks
-# line lengths, parameter counts, lint warnings and what each package and folder uses.
+# line lengths, parameter counts, lint warnings and what each package and folder uses. ./b headers writes the headers
+# that the engine's C and Metal share with its Blood.
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
 blood=$(sh "$root/scripts/toolchain.sh")
@@ -35,6 +36,9 @@ hot)
     app=pixelbook
     case "${1:-}" in pixelbook | miso-ui) app=$(package "$1"); shift ;; esac
     exec sh "$root/scripts/hot.sh" "$blood" "$app" "$@"
+    ;;
+headers)
+    exec sh "$root/scripts/headers.sh" "$blood"
     ;;
 check)
     # A shader edit without a rebuild makes every launch compile the shaders.

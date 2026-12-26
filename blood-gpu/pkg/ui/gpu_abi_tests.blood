@@ -108,7 +108,7 @@ test "a quad and a glyph land as one typed instance each, premultiplied in f16, 
 test "the checked-in mac/ui_types.h is the header the structs derive, and clang -std=c11 -Wall -Wextra -Werror takes it" {
     let path: str = "pkg/ui/mac/ui_types.h"
     provide { std.sys.FsSys, std.sys.SystemFs } {
-        assert std.sys.Fs.read_text(path)? == ui.engine.abi_c_header()
+        if std.sys.Fs.read_text(path)? != ui.engine.abi_c_header() { std.test.fail_msg("pkg/ui/mac/ui_types.h is old: ./b headers writes it") }
         let cmd = std.sys.command("clang")
         for a in ["-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", path.clone()] {
             std.sys.arg(mut cmd, a)
@@ -121,7 +121,7 @@ test "the checked-in mac/ui_types.h is the header the structs derive, and clang 
 test "the checked-in mac/ui_types.metal.inc is the Metal the structs derive" {
     provide { std.sys.FsSys, std.sys.SystemFs } {
         let derived: str = std.sys.Fs.read_text("pkg/ui/mac/ui_types.metal.inc")?
-        assert derived == ui.engine.abi_metal_header()
+        if derived != ui.engine.abi_metal_header() { std.test.fail_msg("pkg/ui/mac/ui_types.metal.inc is old: ./b headers writes it") }
         assert derived.contains("struct QuadInst {\n    float4 rect;\n    float4 clip;\n")
         assert derived.contains("    half4 radii;\n")
         assert derived.contains("static_assert(__builtin_offsetof(GlyphInst, uv_size) == 24, \"GlyphInst.uv_size: offset\");")

@@ -998,7 +998,9 @@ test "ui_host_abi_gen.h matches @derive(abi.C) byte-for-byte and all WindowHost 
     }
 
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
-        assert std.sys.Fs.read_text("pkg/ui/ui_host_abi_gen.h")? == derived_header
+        if std.sys.Fs.read_text("pkg/ui/ui_host_abi_gen.h")? != derived_header {
+            std.test.fail_msg("pkg/ui/ui_host_abi_gen.h is old: ./b headers writes it")
+        }
         assert !std.sys.Fs.exists("pkg/ui/linux_shell.blood")?
         assert !std.sys.Fs.exists("pkg/ui/mac_shell.blood")?
         assert !std.sys.Fs.exists("pkg/ui/window_host.blood")?
