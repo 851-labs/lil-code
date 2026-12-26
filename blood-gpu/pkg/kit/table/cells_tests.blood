@@ -69,3 +69,43 @@ test "a whole long grid is copied, not only the rows the system was told of" {
     d.key(.Char { ch: 'c' }, CMD)
     assert d.scene.clipboard.starts_with("File 0\t0\tText\n") && d.scene.clipboard.ends_with("File 299\t2990\tText")
 }
+
+/// What the grid says to these, one after the other without a frame between them.
+priv fn at_once(acts: [kit.list.Act]) -> (Vec<str>, Option<(str, str)>, str) {
+    let t = State.new("Files", columns(), picks: .Cells)
+    t.show(["0", "1", "2"])
+    let none = ui.Cmds.new<Msg>()
+    let _ = t.on(.Sized { w: W, all: W }, mut none, { _, _ => "" })
+    t.choose("0", 0)
+    let ids: Vec<str> = ["0", "1", "2"]
+    let said: Vec<str> = []
+    let copied = ""
+    for a in acts {
+        let cmds = ui.Cmds.new<Msg>()
+        let out = t.on(.Rows(a.clone()), mut cmds, { r, c => words(ids, r, c) })
+        if out is .Some(.Edited(all)) { for e in all { said.push("${e.column} of ${e.row} is ${e.text}") } }
+        if !cmds.copied.is_empty() { copied = cmds.copied.clone() }
+    }
+    (said, t.cell(), copied)
+}
+priv fn press(key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) -> kit.list.Act { .Key { key, mods } }
+
+test "keys that come before the field has the keyboard do what they do in it" {
+    let (said, at, _) = at_once([.Type("5"), press(.Enter)])
+    assert said == ["name of 0 is 5"] && at == .Some(("1", "name"))
+    let (said, at, _) = at_once([.Type("5"), .Type("6"), press(.Backspace), .Paste("7"), press(.Tab)])
+    assert said == ["name of 0 is 57"] && at == .Some(("0", "size"))
+    let (said, at, _) = at_once([.Type("5"), press(.Escape), press(.Tab)])
+    assert said == [] && at == .Some(("0", "size"))
+    // An arrow keeps what was typed and goes on.
+    let (said, at, _) = at_once([.Type("5"), press(.Down), .Type("6"), press(.Right)])
+    assert said == ["name of 0 is 5", "name of 1 is 6"] && at == .Some(("1", "size"))
+    // Return chose all of the old words, which the first letter replaces.
+    let (said, _, _) = at_once([press(.Enter), .Type("a"), press(.Enter)])
+    assert said == ["name of 0 is a"]
+}
+
+test "Command-X takes only what it copied, also right after the block grew" {
+    let (said, _, copied) = at_once([press(.Down, SHIFT), press(.Char { ch: 'x' }, CMD)])
+    assert said == ["name of 0 is ", "name of 1 is "] && copied == "File 0\nFile 1"
+}

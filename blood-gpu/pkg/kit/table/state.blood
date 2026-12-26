@@ -298,7 +298,7 @@ priv fn State.field_id(s: State, e: Edit) -> ui.Id {
     let cell = s.rows.row_id(e.row.hash()).child(s.columns.all[e.at].id).child("cell").child("whole")
     kit.field_id(cell.child("words"))
 }
-priv fn State.end_edit(mut s: State, keep: bool) -> Option<Out> {
+fn State.end_edit(mut s: State, keep: bool) -> Option<Out> {
     let .Some(e) = std.mem.replace(mut s.edit, .None) else { return .None }
     if !keep || !s.ids.any({ id => id == e.row }) { return .None }
     .Some(.Edited([

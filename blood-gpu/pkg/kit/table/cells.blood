@@ -16,10 +16,12 @@ fn State.block(s: State, places: [Place]) -> Option<Block> {
 }
 /// What the rows have to know of the grid.
 fn State.told(s: State, places: [Place], text: |u64, u64| -> str) -> kit.list.Cells {
-    let .Some(b) = s.block(places) else { return kit.list.Cells { chosen: "", before: false, after: false } }
+    let .Some(b) = s.block(places) else {
+        return kit.list.Cells { chosen: "", before: false, after: false, typing: false }
+    }
     kit.list.Cells {
         chosen: b.write(TOLD, { r, c => text(r, places[c].at) }), before: s.beside(true) is .Some(_)
-        after: s.beside(false) is .Some(_)
+        after: s.beside(false) is .Some(_), typing: s.edit is .Some(_)
     }
 }
 /// The cell that Tab goes to. After the last one of a row comes the first of the next.
@@ -51,6 +53,65 @@ priv fn State.go(mut s: State, to: Corner, now: u64) {
 }
 
 fn State.on_cells<M>(
+    mut s: State, move act: kit.list.Act, mut cmds: ui.Cmds<M>, text: |u64, u64| -> str,
+) -> Option<Out> from {} {
+    if s.edit is .Some(e) && !e.seen {
+        match s.early(act) {
+            .Took => return .None
+            .Field(m) => return s.on(move m, mut cmds, text)
+            .Ends => {
+                cmds.focus(s.rows.focus_id())
+                let first = s.end_edit(true)
+                return both(move first, s.act(move act, mut cmds, text))
+            }
+            .Beside => {}
+        }
+    }
+    s.act(move act, mut cmds, text)
+}
+
+/// What becomes of something that a person does before the field has the keyboard, because its row still scrolls
+/// into sight or no frame has come since.
+priv enum Early {
+    /// The field got it.
+    Took
+    Field(Msg)
+    /// It ends the editing first.
+    Ends
+    /// It has nothing to do with it.
+    Beside
+}
+priv fn State.early(mut s: State, act: kit.list.Act) -> Early {
+    match act {
+        .Type(letters) => s.put(.Type, letters)
+        .Paste(words) => s.put(.Paste, words)
+        .Key { key, mods } => match key {
+            .Backspace => s.put(.Backspace, "")
+            .Delete => s.put(.ForwardDelete, "")
+            .Enter => .Field(.Field(.Enter))
+            .Escape => .Field(.Field(.Escape))
+            .Tab => .Field(.FieldTab { back: mods.shift })
+            _ => .Ends
+        }
+        .Press { .. } | .Take(_) | .Menu { .. } | .Beside => .Ends
+        _ => .Beside
+    }
+}
+priv fn State.put(mut s: State, operation: ui.FieldOperation, words: str) -> Early {
+    let .Some(e) = s.edit else { return .Beside }
+    let field = e.field.clone()
+    let _ = field.apply_change(ui.FieldChange { operation, selection: field.selection, text: words.clone() })
+    s.edit = .Some(Edit { row: e.row.clone(), at: e.at, field: move field })
+    .Took
+}
+/// The changes of both, or what there is.
+priv fn both(move first: Option<Out>, move second: Option<Out>) -> Option<Out> {
+    let .Some(.Edited(all)) = move first else { return move second }
+    if move second is .Some(.Edited(more)) { for c in move more { all.push(move c) } }
+    .Some(.Edited(move all))
+}
+
+priv fn State.act<M>(
     mut s: State, move act: kit.list.Act, mut cmds: ui.Cmds<M>, text: |u64, u64| -> str,
 ) -> Option<Out> from {} {
     let now = cmds.now()
@@ -85,7 +146,7 @@ fn State.on_cells<M>(
         }
         .Take(_) => {}
         .Type(letters) => {
-            if was is .Some(at) { s.type_in(at.row, letters, mut cmds) }
+            if was is .Some(at) { s.begin_edit(at.row, letters, .End, mut cmds) }
             return .None
         }
         .Paste(words) => return s.paste(words, places)
@@ -125,18 +186,6 @@ fn State.on_cells<M>(
     move out
 }
 
-/// Letters replace what is in the cell.
-priv fn State.type_in<M>(mut s: State, row: u64, letters: str, mut cmds: ui.Cmds<M>) {
-    // The field for the letters before may not have the keyboard yet.
-    if s.edit is .Some(e) && !e.seen {
-        let field = e.field.clone()
-        field.set("${field.value}$letters")
-        field.select(field.value.len(), field.value.len())
-        s.edit = .Some(Edit { row: e.row.clone(), at: e.at, field: move field })
-        return
-    }
-    s.begin_edit(row, letters, .End, mut cmds)
-}
 priv fn State.chord<M>(
     mut s: State, ch: u32, places: [Place], mut cmds: ui.Cmds<M>, text: |u64, u64| -> str,
 ) -> Option<Out> from {} {
@@ -149,8 +198,8 @@ priv fn State.chord<M>(
         return .Some(.Chose)
     }
     let b = s.block(places)?
-    // The system copied the rows it was told of.
-    if b.bottom - b.top > TOLD { cmds.copy_text(b.write(b.bottom, { r, c => text(r, places[c].at) })) }
+    // The system copied what it was told in the last frame. That may be only some of the rows, or an older block.
+    cmds.copy_text(b.write(b.bottom, { r, c => text(r, places[c].at) }))
     if ch == 'x' { s.clear(places) } else { .None }
 }
 priv fn State.clear(s: State, places: [Place]) -> Option<Out> { s.write(s.block(places)?, places, { _, _ => "" }) }
