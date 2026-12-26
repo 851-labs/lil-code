@@ -16,11 +16,14 @@ priv fn clash(names: [str]) -> kit.testing.Desk<Page, Told> {
     run(mut d, 0, "paste")
     d
 }
-test "what is in the way is asked about once, and nothing goes away before that" {
+test "what is in the way is asked about once for files and once for folders, and nothing goes away before that" {
     let d = clash(["Lease.pdf", "Letter to Ana.pages", "Travel"])
-    assert d.page.disks[0].blocks[0].questions.is_open() && d.shows("Do the same with the next 2")
+    assert d.page.disks[0].blocks[0].questions.is_open() && d.shows("Do the same with the next one")
     assert !d.page.disks[0].blocks[0].can(.SelectAll) && !d.page.disks[0].blocks[1].questions.is_open()
     tell(mut d, .Question(.All(true)))
+    tell(mut d, .Question(.Dialog(.Answer(.Confirm))))
+    // The folder is asked about by itself.
+    assert d.page.disks[0].blocks[0].questions.is_open() && !d.shows("Do the same with the next one")
     tell(mut d, .Question(.Dialog(.Answer(.Confirm))))
     let s: view State = d.page.disks[0].blocks[0]
     assert !s.questions.is_open() && s.jobs.is_empty()

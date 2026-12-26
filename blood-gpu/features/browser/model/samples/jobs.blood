@@ -35,7 +35,7 @@ struct Job {
     /// The next one is the last.
     steps: Vec<Step>
     of: u64
-    always: Option<model.browser.Choice> = .None
+    always: model.browser.Always = model.browser.Always {}
     asks: Option<(str, str, bool)> = .None
     out: model.browser.Outcome = model.browser.Outcome {}
     backs: Vec<Back> = []
@@ -320,15 +320,26 @@ priv fn BrowserWorld.bring(mut w: BrowserWorld, mut j: Job, from: str, to: str, 
         w.place(mut j, from, to, copies)
         return
     }
-    let merges = coming.kind is .Folder && there.kind is .Folder
-    if j.always is .Some(choice) && (merges || !(choice is .Merge)) {
+    let meeting = model.browser.Meeting.between(coming, there)
+    if j.always.about(meeting) is .Some(choice) {
         w.choose(mut j, from, to, copies, choice)
         return
     }
     let more: u64 = 0
-    for s in j.steps { if s is .Copy { to: t, .. } | .Move { to: t, .. } { if w.has(t) { more += 1 } } }
-    w.say(j.ticket, .Asks(model.browser.Conflict { coming, there, merges, more }))
+    for s in j.steps {
+        let .Some((f, t)) = s.ways() else { continue }
+        if w.meeting(f, t) == .Some(meeting) { more += 1 }
+    }
+    if meeting is .Mixed { more = 0 }
+    w.say(j.ticket, .Asks(model.browser.Conflict { coming, there, merges: meeting is .Folders, more }))
     j.asks = .Some((from.clone(), to.clone(), copies))
+}
+/// From where to where something comes that may be asked about.
+priv fn Step.ways(s: Step) -> Option<(str, str)> {
+    if s is .Copy { from, to } | .Move { from, to } { .Some((from.clone(), to.clone())) } else { .None }
+}
+priv fn BrowserWorld.meeting(w: BrowserWorld, from: str, to: str) -> Option<model.browser.Meeting> {
+    .Some(model.browser.Meeting.between(w.item(from)?, w.item(to)?))
 }
 priv fn BrowserWorld.choose(
     mut w: BrowserWorld, mut j: Job, from: str, to: str, copies: bool, choice: model.browser.Choice
@@ -431,7 +442,7 @@ fn BrowserWorld.settle(mut w: BrowserWorld, job: core.Ticket, choice: model.brow
     let j = w.jobs.remove(at) catch { std.NotFound {} => return }
     let j = move j
     let .Some((from, to, copies)) = std.mem.replace(mut j.asks, .None) else { return }
-    if all { j.always = .Some(choice) }
+    if all { if w.meeting(from, to) is .Some(m) { j.always.keep(m, choice) } }
     w.choose(mut j, from, to, copies, choice)
     w.run(move j)
 }

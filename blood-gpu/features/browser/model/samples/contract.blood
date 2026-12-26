@@ -150,10 +150,14 @@ priv fn conflicts(
     let copy: model.browser.Work = .Copy { items: both.clone(), into: "$home/out" }
     let (skip, asked) = w.ask(copy, rest)
     r.see("asks", asked is .Some(c) && c.coming.path == "$home/in/a.txt" && c.there.path == "$home/out/a.txt" && !c.merges
-        && c.there.size == .Some(7) && c.more == 1)
+        && c.there.size == .Some(7) && c.more == 0)
+    model.browser.Jobs.settle(skip, .Skip, true)
+    r.see("files say nothing about folders", w.until(skip, rest, { e => e is .Asks(_) }) is .Some(.Asks(c)) && c.merges)
     model.browser.Jobs.settle(skip, .Skip, true)
     r.see("skip all", !w.finish(skip, rest).undoes && w.names("$home/out", rest) == ["a.txt", "deep"])
     let (keep, _) = w.ask(copy, rest)
+    model.browser.Jobs.settle(keep, .KeepBoth, true)
+    let _ = w.until(keep, rest, { e => e is .Asks(_) })
     model.browser.Jobs.settle(keep, .KeepBoth, true)
     let _ = w.finish(keep, rest)
     r.see("keep both", w.names("$home/out", rest) == ["a 2.txt", "a.txt", "deep", "deep 2"])
@@ -178,9 +182,48 @@ priv fn conflicts(
     let (_, _) = w.outcome(.Undo(merge), rest)
     r.see("undo a merge", w.names("$home/in/deep", rest) == ["one.txt", "two.txt"]
         && w.names("$home/out/deep", rest) == ["two.txt"] && w.size("$home/out/deep/two.txt", rest) == 9)
+    same_again(mut r, mut w, home, rest)
     let (stop, _) = w.ask(copy, rest)
     model.browser.Jobs.stop(stop)
     r.see("cancel", w.finish(stop, rest).stopped && w.names("$home/out", rest) == ["a.txt", "deep"])
+}
+/// "Do the same" goes for files with files and for folders with folders, at any depth. A file and a folder always ask.
+priv fn same_again(
+    mut r: Report, mut w: Wait, home: str, rest: || -> () from { rest }
+) needs { model.browser.Folders, model.browser.Jobs, model.browser.News } {
+    let (from, to) = ("$home/in/new", "$home/out/old")
+    let (_, _) = w.outcome(.NewFolder { into: "$home/in", name: "new", holding: [] }, rest)
+    let (_, _) = w.outcome(.NewFolder { into: "$home/out", name: "old", holding: [] }, rest)
+    for side in [from.clone(), to.clone()] {
+        let (_, _) = w.outcome(.NewFolder { into: side.clone(), name: "a", holding: [] }, rest)
+        let (_, _) = w.outcome(.NewFolder { into: "$side/a", name: "b", holding: [] }, rest)
+        let (_, _) = w.outcome(.NewFolder { into: side.clone(), name: "z", holding: [] }, rest)
+        for into in [side.clone(), "$side/a/b"] {
+            let (_, _) = w.outcome(.Copy { items: ["$home/in/a.txt", "$home/in/deep/one.txt"], into: into.clone() }, rest)
+        }
+    }
+    // Here a file is in the way of a folder.
+    let (_, _) = w.outcome(.Trash(["$to/z"]), rest)
+    let (_, _) = w.outcome(.Copy { items: ["$home/in/deep/two.txt"], into: to.clone() }, rest)
+    let (_, _) = w.outcome(.Rename([("$to/two.txt", "z")]), rest)
+    let items: Vec<str> = ["$from/$name" for name in ["a", "a.txt", "one.txt", "z"]]
+    let job = model.browser.Jobs.begin(.Copy { items, into: to.clone() })
+    let asked: Vec<str> = []
+    loop {
+        let next = w.until(job, rest, { e => e is .Asks(_) | .Finished(_) })
+        let .Some(.Asks(c)) = next else { break }
+        let is_mixed = c.there.path == "$to/z"
+        let kind = if c.merges { "folders" } else if is_mixed { "mixed" } else { "files" }
+        asked.push("$kind ${c.more}")
+        if asked.len() > 9 { break }
+        let choice: model.browser.Choice = if c.merges { .Merge } else if is_mixed { .Skip } else { .Replace }
+        model.browser.Jobs.settle(job, choice, true)
+    }
+    asked.sort()
+    // The files are those in "a/b" or those beside it, whichever comes first, and one of the two is known then.
+    r.see("asks once for each kind: $asked", asked.len() == 3 && asked[1] == "folders 0" && asked[2] == "mixed 0")
+    r.see("a file stays in the way of a folder", w.size("$to/z", rest) == 3)
+    let (_, _) = w.outcome(.Trash([from.clone(), to.clone()]), rest)
 }
 priv fn Wait.size(
     mut w: Wait, path: str, rest: || -> () from { rest }

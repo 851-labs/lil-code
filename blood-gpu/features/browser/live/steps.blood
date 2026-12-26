@@ -366,15 +366,23 @@ priv fn Shop.bring(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, b: Bring) nee
     let there = found?
     // Over a folder that it is in, it would go along to the Trash.
     if s.is_below(s.target(model.browser.folder_of(from))?, there.id)? { fail model.browser.Fault.Inside }
-    let merges = coming.kind is .Folder && there.kind is .Folder
-    if j.always is .Some(choice) && (merges || !(choice is .Merge)) {
+    let meeting = model.browser.Meeting.between(coming, there)
+    if j.always.about(meeting) is .Some(choice) {
         return s.choose(m, mut j, b, coming, there, choice)?
     }
     let more: u64 = 0
-    for step in j.steps { if step is .Bring(other) { if is_there(other.to) { more += 1 } } }
-    j.asks = .Some(Clash { bring: b.clone(), coming: coming.id, there: there.id })
+    if !(meeting is .Mixed) {
+        for step in j.steps {
+            if step is .Bring(o) { if is_there(o.to) && s.meeting(o.from, o.to) == .Some(meeting) { more += 1 } }
+        }
+    }
+    j.asks = .Some(Clash { bring: b.clone(), coming: coming.id, there: there.id, meeting })
     // Whoever takes the job up again tells it.
-    j.question = .Some(model.browser.Conflict { coming, there, merges, more })
+    j.question = .Some(model.browser.Conflict { coming, there, merges: meeting is .Folders, more })
+}
+priv fn Shop.meeting(s: Shop, from: str, to: str) -> Option<model.browser.Meeting> needs { Mac } {
+    let both = try { (item_at(s.files, from)?, item_at(s.files, to)?) }
+    match both { .Ok((coming, there)) => .Some(model.browser.Meeting.between(coming, there)), .Err(_) => .None }
 }
 /// The person's answer is about what they were shown. If something else is there by now, they are asked about that.
 fn Shop.answer(
@@ -389,7 +397,7 @@ fn Shop.answer(
     }
     if choice is .Skip { return }
     if choice is .Stop { return j.stop() }
-    j.always = .None
+    j.always = model.browser.Always {}
     s.bring(m, mut j, b)?
 }
 priv fn Job.stop(mut j: Job) {

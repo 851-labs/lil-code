@@ -39,8 +39,27 @@ pub fn Doomed.paths(d: Doomed) -> Vec<str> { [path.clone() for (path, _) in d.al
     pub there: Item
     /// Both are folders.
     pub merges: bool
-    /// How many of the job may still ask, for "Apply to All".
+    /// How many that are known by now will ask the same, for "Do the same". None if a file and a folder are in each
+    /// other's way: that is always asked.
     pub more: u64
+}
+/// What is in the way of what.
+@derive(Copy, Eq, Show) pub enum Meeting { Files, Folders, Mixed }
+pub fn Meeting.between(coming: Item, there: Item) -> Meeting {
+    let (new, old) = (coming.kind is .Folder, there.kind is .Folder)
+    if new != old { .Mixed } else if new { .Folders } else { .Files }
+}
+/// What "Do the same" was said to in a job. An answer about files says nothing about folders.
+pub struct Always { pub files: Option<Choice> = .None, pub folders: Option<Choice> = .None }
+pub fn Always.about(a: Always, m: Meeting) -> Option<Choice> {
+    match m { .Files => a.files, .Folders => a.folders, .Mixed => .None }
+}
+pub fn Always.keep(mut a: Always, m: Meeting, choice: Choice) {
+    match m {
+        .Files => a.files = .Some(choice)
+        .Folders => a.folders = .Some(choice)
+        .Mixed => ()
+    }
 }
 @derive(Copy, Eq, Show) pub enum Choice {
     /// What is there goes to the Trash, so that Undo brings it back.

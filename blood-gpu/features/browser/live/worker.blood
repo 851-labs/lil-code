@@ -166,7 +166,7 @@ priv fn Shop.take_up(
     let j = s.unpark(m, job) ?? return
     if answer is .Some((choice, all)) {
         j.answer = .Some(choice)
-        if all { j.always = .Some(choice) }
+        if all { if j.asks is .Some(c) { j.always.keep(c.meeting, choice) } }
     }
     let_run(jobs, move j)
 }

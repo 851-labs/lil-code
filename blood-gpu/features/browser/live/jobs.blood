@@ -55,7 +55,7 @@ struct Job {
     plan: Option<Plan>
     /// The next one is the last.
     steps: Vec<Step> = []
-    always: Option<model.browser.Choice> = .None
+    always: model.browser.Always = model.browser.Always {}
     /// What it asked about, and the answer.
     asks: Option<Clash> = .None
     answer: Option<model.browser.Choice> = .None
@@ -72,7 +72,7 @@ struct Job {
 enum Plan { Work(model.browser.Work), EmptyTrash, Erase(model.browser.Doomed) }
 fn Job.new(ticket: core.Ticket, move plan: Plan) -> Job { Job { ticket, plan: .Some(move plan), tally: Tally {} } }
 /// What the person was asked about.
-struct Clash { bring: Bring, coming: model.browser.Id, there: model.browser.Id }
+struct Clash { bring: Bring, coming: model.browser.Id, there: model.browser.Id, meeting: model.browser.Meeting }
 /// `now` is of the copy that is under way, and not in `bytes` and `items` yet.
 @derive(Copy) struct Copied { bytes: u64 = 0, items: u64 = 0 }
 struct Tally {
