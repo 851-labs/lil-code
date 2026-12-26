@@ -29,7 +29,6 @@ pub fn main() -> u8 {
         }
         let home = std.sys.Env.var("HOME") ?? ""
         let s = State { home: home.clone() }
-        s.tools.theme = NIGHT
         let problem = configure(mut s, args, std.sys.Fs.resolve(".") ?? "")
         if problem.len > 0 {
             std.sys.Stdio.eprintln("code: $problem")
@@ -72,9 +71,6 @@ pub fn main() -> u8 {
         0
     }
 }
-/// The theme that is dense and nearly black.
-priv const NIGHT: u64 = 1
-
 priv fn turn(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
     needs {
         model.project.Service, ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio

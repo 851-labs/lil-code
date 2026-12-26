@@ -46,12 +46,12 @@ fn State.can(s: State, a: Act) -> bool {
 }
 
 /// What the menu bar says, and which of its items are on.
-@derive(Eq) struct Bar { on: Vec<bool>, recents: Vec<(str, str)>, look: ui.Appearance, theme: u64 }
+@derive(Eq) struct Bar { on: Vec<bool>, recents: Vec<(str, str)>, look: ui.Appearance }
 
 /// Gives macOS the menu bar when something in it has changed.
 fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let bar = Bar {
-        on: [s.can(a) for a in Act.values()], look: s.look, theme: s.tools.theme
+        on: [s.can(a) for a in Act.values()], look: s.look
         recents: [
             (r.root.clone(), "${r.name} — ${s.tilde(model.project.folder_of(r.root))}") for r in s.recents if !r.missing
         ]
@@ -118,12 +118,6 @@ fn Bar.menus(b: Bar, map: kit.commands.Keymap) -> ui.Menu<Msg> {
             ] {
                 a.item(title, .Look(look))
                 a.checked(look == b.look)
-            }
-        }
-        w.menu("Theme") { mut t =>
-            for i in 0..kit.THEMES.len() {
-                t.item(kit.THEMES[i].name, .Theme(i))
-                t.checked(i == b.theme)
             }
         }
         w.line()

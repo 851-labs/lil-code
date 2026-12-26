@@ -26,7 +26,7 @@ pub enum Msg {
     KeepMine(str), ReadAgain(str), SaveAnew(str), SaveCopy(str), Retry(str)
     /// The answer to the question whether to save.
     Answer(Choice)
-    Look(ui.Appearance), Theme(u64), ToggleHud
+    Look(ui.Appearance), ToggleHud
 }
 @derive(Copy, Eq) enum Choice { Save, Drop, Stay }
 

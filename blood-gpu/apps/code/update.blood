@@ -67,7 +67,6 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs 
         .Close(path) => s.leave(.Tab(move path), mut cmds)
         .Copy(text) => cmds.copy_text(move text)
         .Look(look) => s.look = look
-        .Theme(i) => s.tools.theme = i
         .ToggleHud => s.tools.toggle_hud()
         .Show(path) => s.show(path, true, mut cmds)
         .Edit(path, m) => s.edit(path, move m, mut cmds)
