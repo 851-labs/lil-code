@@ -127,12 +127,15 @@ async fn events(
     if let Some(after) = after {
         let mut changes = runtime.changes(token, &after).await?;
         let stream = async_stream::stream! {
+            // Some HTTP clients, including URLSession, only report an open
+            // response once its body has data. The first change can be far away.
+            yield Ok::<_, Infallible>(Event::default().comment("open"));
             while let Some(frame) = changes.next().await {
                 let mut event = Event::default().event(frame.name).data(&*frame.data);
                 if let Some(id) = frame.id {
                     event = event.id(id);
                 }
-                yield Ok::<_, Infallible>(event);
+                yield Ok(event);
             }
         };
         return Ok(Sse::new(stream)

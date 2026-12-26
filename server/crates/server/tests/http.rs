@@ -232,6 +232,40 @@ async fn invalid_text_options_return_the_public_error_envelope() {
 }
 
 #[tokio::test]
+async fn an_idle_change_stream_opens_at_once() {
+    let server = Server::start().await;
+    let snapshot: serde_json::Value = server
+        .owner_post("workspace.read")
+        .body("{}")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mut stream = server
+        .client
+        .get(format!(
+            "{}/events?after={}",
+            server.base,
+            snapshot["cursor"].as_str().unwrap()
+        ))
+        .bearer_auth(&server.owner)
+        .send()
+        .await
+        .unwrap();
+    // Well before the first keep-alive.
+    let first = tokio::time::timeout(std::time::Duration::from_secs(5), stream.chunk())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(first.starts_with(b":"));
+    drop(stream);
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn malformed_input_and_unknown_methods_use_the_public_error_envelope() {
     let server = Server::start().await;
     for body in [
