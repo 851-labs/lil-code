@@ -359,13 +359,8 @@ fn State.shape(mut s: State, frame: Frame) {
 priv fn State.pull_of(s: State, press: Press) -> (f32, f32) {
     if press.grip == .Lift { return (0.0, 0.0) }
     let left = s.gutter()
-    let x = if s.slide.most() > 0.0 { pull(press.x, left, s.frame.w) } else { 0.0 }
-    (x, if s.held.most() > 0.0 { pull(press.y, 0.0, s.frame.h) } else { 0.0 })
-}
-priv fn pull(at: f32, lo: f32, hi: f32) -> f32 {
-    let past = if at < lo { at - lo } else if at > hi { at - hi } else { return 0.0 }
-    let step = std.num.clamp(past.abs() / 4.0, 1.5, 20.0)
-    if past < 0.0 { 0.0 - step } else { step }
+    let x = if s.slide.most() > 0.0 { kit.cells.pull(press.x, left, s.frame.w) } else { 0.0 }
+    (x, if s.held.most() > 0.0 { kit.cells.pull(press.y, 0.0, s.frame.h) } else { 0.0 })
 }
 priv fn State.pull_on(s: State, mut cmds: ui.Cmds<Msg>) {
     if s.press is .Some(press) && s.pull_of(press) != (0.0, 0.0) { cmds.after(std.time.millis(16), .Pull) }

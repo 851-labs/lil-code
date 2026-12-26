@@ -1,6 +1,6 @@
 /// Columns of code in a font whose letters are all as wide. They decide where long lines wrap and where the caret
 /// lands on another line. Where letters really are comes from the text system while drawing.
-namespace kit.editor
+namespace kit.cells
 
 /// The widest character of a script that takes two columns.
 priv fn is_wide(cp: u32) -> bool {

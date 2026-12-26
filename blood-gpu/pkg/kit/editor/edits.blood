@@ -116,7 +116,7 @@ priv fn State.closes_at(s: State, at: u64, open: str, next: str) -> bool {
 priv fn State.outdented(s: State, at: u64) -> Option<(u64, str)> {
     let start = s.buffer.line_start(s.buffer.line_of(at))
     let before = s.buffer.slice(start, at)
-    if before.is_empty() || indent_bytes(before) < before.len() { return .None }
+    if before.is_empty() || kit.cells.indent_bytes(before) < before.len() { return .None }
     let .Some(open) = s.open_before(at) else { return .None }
     .Some((start, s.blanks_of(s.buffer.line_of(open))))
 }
@@ -140,7 +140,7 @@ priv fn State.block_end(s: State, at: u64) -> Option<BlockEnd> {
     let line = s.buffer.line_of(at)
     let start = s.buffer.line_start(line)
     let before = s.buffer.slice(start, at)
-    let blanks = indent_bytes(before)
+    let blanks = kit.cells.indent_bytes(before)
     let word = before[blanks..before.len()].clone()
     if blanks == 0 || !is_word(word) || !s.language.closes_block(word) { return .None }
     let k = line
@@ -149,7 +149,7 @@ priv fn State.block_end(s: State, at: u64) -> Option<BlockEnd> {
         k -= 1
         let words = s.buffer.line(k)
         if words.trim().is_empty() { continue }
-        let less = indent_bytes(words)
+        let less = kit.cells.indent_bytes(words)
         if less < blanks {
             // Someone has put the word in its place already.
             if near && !s.opens_block(k, words) { return .None }
@@ -167,7 +167,7 @@ priv fn is_word(words: str) -> bool {
 /// The blanks a line starts with.
 priv fn State.blanks_of(s: State, line: u64) -> str {
     let words = s.buffer.line(line)
-    words[0..indent_bytes(words)].clone()
+    words[0..kit.cells.indent_bytes(words)].clone()
 }
 fn State.unit(s: State) -> str { match s.indent { .Tab => "\t", .Spaces(n) => std.text.repeat(" ", n) } }
 
@@ -180,7 +180,7 @@ fn State.new_line(mut s: State) {
         let line = s.buffer.line_of(c.lo())
         let start = s.buffer.line_start(line)
         let before = s.buffer.slice(start, c.lo())
-        let blanks = before[0..indent_bytes(before)].clone()
+        let blanks = before[0..kit.cells.indent_bytes(before)].clone()
         let lo = c.lo()
         let kept = ""
         if s.block_end(lo) is .Some(end) {
@@ -220,7 +220,7 @@ fn State.tab(mut s: State) {
             .Spaces(n) => {
                 let start = s.buffer.line_start(s.buffer.line_of(c.lo()))
                 let before = s.buffer.slice(start, c.lo())
-                std.text.repeat(" ", n - column_of(before, before.len(), s.options.tab) % n)
+                std.text.repeat(" ", n - kit.cells.column_of(before, before.len(), s.options.tab) % n)
             }
         }
         puts.push(Put.of(c.lo(), c.hi(), move with))

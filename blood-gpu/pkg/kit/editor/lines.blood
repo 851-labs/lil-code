@@ -73,7 +73,7 @@ fn State.shift_lines(mut s: State, right: bool) {
         for line in span.0..span.1 + 1 {
             let at = s.buffer.line_start(line)
             let words = s.buffer.line(line)
-            let blanks = indent_bytes(words)
+            let blanks = kit.cells.indent_bytes(words)
             if right {
                 if !words.is_empty() { edits.push(text.Edit { lo: at, hi: at, with: s.unit() }) }
                 continue

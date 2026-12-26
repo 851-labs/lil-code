@@ -1,0 +1,89 @@
+/// A stretch of a line of code, laid out, colored, and asked where its letters are. The editor and the diff draw
+/// code with it.
+namespace kit.cells
+
+pub fn font() -> ui.Font { ui.Font.sized(kit.BODY, ui.FACE_MONO) }
+/// The height of a row.
+const LINE: f32 = 20.0
+fn letter_width<Msg>(mut v: ui.View<Msg>) -> f32 { v.measure_text("0000000000", font()) / 10.0 }
+
+/// What shows of the rows: from `across` on, `w` wide. A tab is `tab` columns.
+@derive(Copy) struct Window { across: f32, w: f32, letter: f32, tab: u64 }
+
+/// Bytes `lo..hi` of a line. `x` is where they start, from the left of what scrolls.
+struct Run {
+    lo: u64
+    hi: u64
+    x: f32
+    drawn: Drawn
+    flow: ui.TextFlow
+    spans: Vec<text.LineSpan>
+}
+
+/// A row of a long line is laid out only around what shows, from a column that is a multiple of this.
+priv const PIECE: u64 = 256
+priv const LONG: u64 = 1024
+
+/// Lays out row `i` of a line that wraps like `w`.
+fn Run.lay<Msg>(
+    mut v: ui.View<Msg>, words: str, w: Wrapped, i: u64, spans: Vec<text.LineSpan>, seen: Window,
+) -> Run {
+    let bytes: [u8] = words
+    let tab = seen.tab
+    let (lo, hi) = (w.starts[i], w.end(i, bytes.len()))
+    let col = column_of(bytes, lo, tab)
+    let x = if i > 0 { w.hang.to_f32() * seen.letter } else { 0.0 }
+    if hi - lo > LONG {
+        let from = (seen.across / seen.letter).to_u64() / PIECE * PIECE
+        let room = (seen.w / seen.letter).to_u64() + 2 * PIECE
+        let a = byte_near(bytes, lo, hi, from, tab)
+        hi = byte_near(bytes, a, hi, room, tab)
+        let at = column_of(bytes, a, tab)
+        x += (at - col).to_f32() * seen.letter
+        col = at
+        lo = a
+    }
+    let drawn = drawn(words, lo, hi, col, tab)
+    let flow = v.text_flow(drawn.text, font(), LINE, 1_000_000.0)
+    Run { lo, hi, x, drawn: move drawn, flow: move flow, spans: spans.clone() }
+}
+
+/// The x of a byte of the line.
+fn Run.x_of(r: Run, at: u64) -> f32 {
+    r.x + r.flow.x_on(0, r.drawn.to_text(std.num.clamp(at, r.lo, r.hi) - r.lo))
+}
+/// The byte nearest `x`, where a caret goes.
+fn Run.hit(r: Run, x: f32) -> u64 { r.lo + r.drawn.from_text(r.flow.hit(x - r.x, LINE / 2.0).at) }
+/// The byte of the letter under `x`, for a double-click.
+fn Run.under(r: Run, x: f32) -> u64 { r.lo + r.drawn.from_text(r.flow.under(x - r.x, LINE / 2.0)) }
+
+/// Paints the letters, a stretch of one color at a time, with what scrolls starting at (`left`, `y`).
+fn Run.paint<Msg>(r: Run, mut v: ui.View<Msg>, p: kit.Palette, left: f32, y: f32) {
+    let done: u64 = 0
+    for t in r.spans {
+        if t.end <= r.lo { continue }
+        if t.start >= r.hi { break }
+        let a = r.drawn.to_text(std.num.max(t.start, r.lo) - r.lo)
+        let b = r.drawn.to_text(std.num.min(t.end, r.hi) - r.lo)
+        r.paint_part(mut v, p, left, y, done, a, .Plain)
+        r.paint_part(mut v, p, left, y, a, b, t.role)
+        done = b
+    }
+    r.paint_part(mut v, p, left, y, done, r.drawn.text.len(), .Plain)
+}
+/// Paints `a..b` of what is drawn in the color of `role`.
+priv fn Run.paint_part<Msg>(
+    r: Run, mut v: ui.View<Msg>, p: kit.Palette, left: f32, y: f32, a: u64, b: u64, role: text.HighlightRole,
+) {
+    if a >= b { return }
+    let x = r.flow.x_on(0, a)
+    let at = ui.Rect.new(left + r.x + x, y, r.flow.x_on(0, b) - x + 80.0, LINE)
+    let _ = v.paint_text(r.drawn.text[a..b], ui.PaintText { at, color: kit.code_ink(role, p), font: font() })
+}
+
+/// How far a press at `at`, held past `lo..hi`, scrolls in a 60th of a second: more the farther it is.
+fn pull(at: f32, lo: f32, hi: f32) -> f32 {
+    let past = if at < lo { at - lo } else if at > hi { at - hi } else { return 0.0 }
+    let step = std.num.clamp(past.abs() / 4.0, 1.5, 20.0)
+    if past < 0.0 { 0.0 - step } else { step }
+}

@@ -19,7 +19,7 @@ fn State.toggle_comment(mut s: State) {
     let commented = true
     for line in lines {
         let words = s.buffer.line(line)
-        least = std.num.min(least, indent_bytes(words))
+        least = std.num.min(least, kit.cells.indent_bytes(words))
         let code = words.trim()
         // `/*/` only starts one.
         let whole = code.len() >= open.len() + close.len()
@@ -36,7 +36,7 @@ fn State.toggle_comment(mut s: State) {
             if !close.is_empty() { edits.push(text.Edit { lo: end, hi: end, with: " $close" }) }
             continue
         }
-        let at = indent_bytes(words)
+        let at = kit.cells.indent_bytes(words)
         let after = at + open.len()
         if after < words.len() && words[after..words.len()].starts_with(" ") { after += 1 }
         edits.push(text.Edit { lo: start + at, hi: start + after, with: "" })

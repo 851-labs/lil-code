@@ -55,6 +55,7 @@ A folder groups files, and a namespace can span folders. Inside a package a fold
 | `pkg/kit` | `symbols` |
 | `pkg/kit` | `scroll` |
 | `pkg/kit` | `reorder` |
+| `pkg/kit` | `cells` |
 | `pkg/kit` | files |
 | `pkg/live` | `layers`, `desk`, `link`, `accounts`, `server`, `sync`, `service`, files |
 | `pkg/model` | `samples`, `window`, `workspace`, `conversation`, `words` |

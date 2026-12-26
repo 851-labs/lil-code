@@ -91,7 +91,7 @@ priv fn State.to_side(s: State, p: Point, right: bool) -> Point {
         let end = w.end(i, words.len())
         return Point { up: i + 1 < w.starts.len(), ..Point.at(start + end) }
     }
-    let code = indent_bytes(words)
+    let code = kit.cells.indent_bytes(words)
     Point.at(start + (if i > 0 { w.starts[i] } else if within == code { 0 } else { code }))
 }
 /// The next place for a caret by the rules every text field has. They get the lines around it, and more of them
