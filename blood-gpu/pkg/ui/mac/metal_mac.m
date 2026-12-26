@@ -3691,7 +3691,7 @@ static bool shape_runs_to_glyphs(
 
         bool clip_indexed = (tr->align & UI_RUN_CLIP_INDEX) != 0u;
         bool banded = clip_indexed && (tr->align & UI_RUN_BANDED) != 0u;
-        ClipRect ref_clip = { { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f } };
+        ClipRect ref_clip = { 0 };
         float rclip[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
         uint32_t ref_ix = MAX_CLIPS;
         bool has_clip = false;
