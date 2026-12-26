@@ -1,0 +1,74 @@
+/// Who gets this profile's credentials, and when new ones are made.
+namespace chat.connection.service
+
+shareable service Given { fn inputs() -> Vec<str> }
+/// Gives one report after the other, and the last one again and again. It keeps what it is given.
+layer Helper.Script(move reports: Vec<str>): Helper, Given {
+    let seen: Shared<Mutex<Vec<str>>> = Shared.new_mutex<Vec<str>>(Vec.new())
+    fn inputs() -> Vec<str> { seen.with_mutex() { s => s.clone() } }
+    fn invoke(args: Vec<str>, input: str) -> str fails { Failure } {
+        let count = seen.with_mutex() { s =>
+            s.push("${args[0]} ${input.trim()}")
+            s.len()
+        }
+        reports[std.num.min(count, reports.len()) - 1].clone()
+    }
+}
+const VACANT: str = "{\"state\":\"vacant\"}"
+const PLACE: str = "/profiles/a"
+priv fn is_changed<T>(r: Result<T, Failure>) -> bool { r is .Err(f) && f == problem(.Changed) }
+
+test "a server that runs already gets the control key and never the passphrase" {
+    let one = ready("http://127.0.0.1:4000", 1, "one")
+    provide { Helper.Script([one]), Secrets.Memory, std.sys.MemFs, std.sys.Random.Fixed } {
+        Secrets.save(sha256_hex(PLACE), "{\"controlKey\":\"k\",\"passphrase\":\"p\"}")?
+        let _ = Profile.new(PLACE)?.ensure(Launch {})?
+        assert Given.inputs() == ["discover ", "ensure {\"controlKey\":\"k\"}"]
+    }
+}
+
+test "a server for another device, or one that changed on the way, isn’t taken for this profile’s" {
+    let one = ready("http://127.0.0.1:4000", 1, "one")
+    let other = one.replace(DEVICE, "0".repeat(64))
+    let two = ready("http://127.0.0.1:4000", 1, "two")
+    let cases: Vec<(Vec<str>, bool)> = [
+        ([one.clone(), two], false), ([other.clone()], true), ([VACANT.clone(), other.clone()], true)
+    ]
+    for (reports, is_known) in cases {
+        provide { Helper.Script(reports.clone()), Secrets.Memory, std.sys.MemFs, std.sys.Random.Fixed } {
+            Secrets.save(sha256_hex(PLACE), "{\"controlKey\":\"k\"}")?
+            std.sys.Fs.make_dir_all("$PLACE/data")?
+            let device_key = "device-${sha256_hex(PLACE)}"
+            if is_known { Secrets.save(device_key, "{\"deviceId\":\"$DEVICE\",\"launchedInstance\":null}")? }
+            assert is_changed(try Profile.new(PLACE)?.ensure(Launch {}))
+            // What is known of the profile stays.
+            assert (Secrets.load(device_key)? ?? "").contains(DEVICE) == is_known
+        }
+    }
+}
+
+test "a profile that has data but no credentials gets no new ones" {
+    provide { Helper.Script([VACANT.clone()]), Secrets.Memory, std.sys.MemFs, std.sys.Random.Fixed } {
+        std.sys.Fs.make_dir_all("$PLACE/data")?
+        assert (try Profile.new(PLACE)?.ensure(Launch {})) is .Err(f) && f == problem(.Credentials)
+        assert Secrets.load(sha256_hex(PLACE))? is .None && Given.inputs() == ["discover "]
+    }
+}
+
+test "records that contradict themselves aren’t saved, and an account keeps its kind" {
+    provide { std.sys.MemFs, std.sys.Random.Fixed } {
+        let files = LocalFiles { folder: "/app" }
+        let account = SavedAccount { id: .new("a"), provider: "codex", key: false }
+        let good = LocalSettings { device: "d", accounts: [account.clone()] }
+        files.save(good)?
+        let twice = LocalSettings { accounts: [account.clone(), account], ..good.clone() }
+        assert (try files.save(twice)) is .Err(f) && f == setup(.Settings)
+        assert files.settings()? == .Some(good.clone())
+        let choice = chat.accounts.AccountChoice {
+            provider: .Codex, executable: "/codex", tools: [], key_account_id: .Some(.new("a")), model: ""
+        }
+        let next = good.clone()
+        assert (try next.remember_account(.new("a"), choice)) is .Err(f) && f == setup(.AccountChanged)
+        assert next == good
+    }
+}

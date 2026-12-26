@@ -1,0 +1,231 @@
+/// Who gets the token, and whose answers count.
+namespace chat.connection.sync
+
+service Overheard {
+    fn tokens() -> Vec<str>
+    /// The bodies of the calls.
+    fn bodies() -> Vec<str>
+}
+/// How a stranger at the server's address treats whoever comes.
+enum Manner {
+    Refuses(chat.connection.service.Failure)
+    /// It opens each stream and ends it at once.
+    HangsUp
+    /// It loses the first answer and then gives this one.
+    Forgets(str)
+}
+/// Whoever listens at the server's address. It keeps every token it gets.
+layer Transport.Stranger(move manner: Manner): Transport, Overheard {
+    let heard: Shared<Mutex<Vec<(str, str)>>> = Shared.new_mutex<Vec<(str, str)>>(Vec.new())
+    fn tokens() -> Vec<str> { heard.with_mutex() { h => [t.0.clone() for t in h] } }
+    fn bodies() -> Vec<str> { heard.with_mutex() { h => [t.1.clone() for t in h] } }
+    fn call(c: Client, method: str, body: str) -> str fails { chat.connection.service.Failure } {
+        let count = heard.with_mutex() { h =>
+            h.push((c.token.clone(), body.clone()))
+            h.len()
+        }
+        match manner {
+            .Refuses(f) => fail f.clone()
+            .HangsUp => fail .Offline
+            .Forgets(answer) => {
+                if count == 1 { fail .Unconfirmed }
+                answer.clone()
+            }
+        }
+    }
+    fn follow(
+        c: Client, after: str, stop: std.tasks.CancelToken, tell: Told -> bool
+    ) fails { chat.connection.service.Failure } {
+        heard.with_mutex() { h => h.push((c.token.clone(), "")) }
+        if manner is .HangsUp { let _ = tell(.Open) }
+        fail .Offline
+    }
+}
+/// The report of a server at the address of `connected`.
+priv fn server(instance: str) -> str { chat.connection.service.ready("http://127.0.0.1:1", 1, instance) }
+
+test "after a call that got no answer, the token goes only to the same instance" {
+    for why in [chat.connection.service.Failure.Offline, .Unconfirmed] {
+        provide {
+            std.sys.MemFs, std.sys.Random.Fixed, std.sys.Clock.Live, chat.connection.service.Secrets.Memory
+            Transport.Stranger(.Refuses(why.clone()))
+        } {
+            let a = Api { methods: [read("thread.list").listed()], ..connected("/app")? }
+            provide { chat.connection.service.Helper.Says(server("j")) } {
+                for _ in 0..3 { assert (try a.read<Threads>(read("thread.list"), "{}")) is .Err(f) && f == .Offline }
+            }
+            assert Overheard.tokens() == ["t"]
+            provide { chat.connection.service.Helper.Says(server("i")) } {
+                for _ in 0..2 { assert (try a.read<Threads>(read("thread.list"), "{}")) is .Err(f) && f == .Offline }
+            }
+            assert Overheard.tokens().len() == 3
+        }
+    }
+}
+
+/// How often a stream was asked for within ten seconds, while the helper gives this report.
+priv fn streams(move manner: Manner, report: str) -> u64 fails { chat.connection.service.Failure } {
+    provide {
+        std.tasks.Tasks.Deterministic, std.tasks.SimClock, std.sys.MemFs, std.sys.Random.Fixed
+        chat.connection.service.Secrets.Memory, Transport.Stranger(move manner)
+        chat.connection.service.Helper.Says(report.clone())
+    } {
+        let a = connected("/app")?
+        let starts = std.sync.Channel.new<str>(1)
+        let _ = starts.try_send("i.1")
+        scope {
+            let feed = fork { a.follow(starts) { move _pulse => () } }
+            defer std.tasks.Task.cancel(move feed)
+            std.tasks.sleep(std.time.millis(10_000)) ?? ()
+        }
+        std.sync.Channel.release(move starts)
+        Overheard.tokens().len()
+    }
+}
+test "a broken stream is asked for again only from the server that is still there, and less often while it fails" {
+    assert streams(.Refuses(.Offline), chat.connection.service.VACANT)? == 1
+    assert streams(.Refuses(.Offline), server("j"))? == 1
+    let failing = streams(.Refuses(.Offline), server("i"))?
+    assert failing > 3 && failing < 9
+    // One that opened was well, so the wait begins anew.
+    assert streams(.HangsUp, server("i"))? > 30
+}
+
+test "a server that says it is another device gets no connection" {
+    let hello = "{\"version\":1,\"deviceId\":\"another\",\"capabilities\":[],\"maxRequestBytes\":100}"
+    provide {
+        std.sys.MemFs, std.sys.Random.Fixed, std.sys.Clock.Live, chat.connection.service.Secrets.Memory
+        Transport.Fixed(hello.clone()), chat.connection.service.Helper.Says("{\"token\":\"t\"}")
+    } {
+        let a = connected("/app")?
+        assert (try Api.connect(a.profile, a.endpoint, 0, a.files.clone())) is .Err(f)
+            && f == chat.connection.service.problem(.Changed)
+    }
+    provide {
+        std.sys.MemFs, std.sys.Random.Fixed, std.sys.Clock.Live, chat.connection.service.Secrets.Memory
+        Transport.Fixed(""), chat.connection.service.Helper.Says(hello.clone())
+    } {
+        let a = connected("/app")?
+        let o = Owner { profile: a.profile.clone(), endpoint: a.endpoint.clone() }
+        assert (try o.check()) is .Err(f) && f == chat.connection.service.problem(.Changed)
+    }
+}
+
+test "a folder that the server has twice, or gives another ID, isn’t trusted" {
+    let one = "{\"projectId\":\"a\",\"name\":\"\",\"path\":\"/code\",\"trusted\":true}"
+    let twice = "{\"projects\":[$one,${one.replace("\"a\"", "\"b\"")}]}"
+    for (answer, asks_for_list) in [(twice, true), ("{\"projectId\":\"b\"}", false)] {
+        provide {
+            std.sys.MemFs, std.sys.Random.Fixed, std.sys.Clock.Live, chat.connection.service.Secrets.Memory
+            Transport.Fixed(""), chat.connection.service.Helper.Says(answer.clone())
+        } {
+            let a = connected("/app")?
+            let o = Owner { profile: a.profile.clone(), endpoint: a.endpoint.clone() }
+            if asks_for_list {
+                assert (try o.project("/code")) is .Err(f) && f == chat.connection.service.setup(.TrustRequired)
+            } else {
+                assert (try o.trust("/code", .Some(.new("a")))) is .Err(f) && f == .Unreadable
+                assert o.trust("/code", .Some(.new("b")))?.text == "b"
+            }
+        }
+    }
+}
+
+test "an answer about another conversation or turn doesn’t count" {
+    let page = chat.protocol.page(1, 1, .None, "")?
+    let thread = page.thread.clone()
+    let patch = PatchRecord {
+        thread_id: thread.thread_id.clone(), turn_id: .new("before"), owner_id: thread.owner_id.clone(), files: []
+        preexisting: [], available: true
+    }
+    let right = PatchRecord { turn_id: thread.turn_id.clone(), ..patch.clone() }
+    let another = PatchRecord { owner_id: "another", ..right.clone() }
+    provide {
+        std.sys.MemFs, std.sys.Random.Fixed, std.sys.Clock.Live, chat.connection.service.Secrets.Memory
+        chat.connection.service.Helper.Away
+    } {
+        let a = Api { methods: [read("thread.read").listed(), read("changes.diff").listed()], ..connected("/app")? }
+        provide { Transport.Fixed(chat.protocol.page_json(page)) } {
+            assert a.transcript(thread.thread_id, .None)?.thread.thread_id == thread.thread_id
+            assert (try a.transcript(.new("another"), .None)) is .Err(f) && f == .Unreadable
+        }
+        for (answer, counts) in [(patch, false), (another, false), (right, true)] {
+            provide { Transport.Fixed(std.json.encode(answer)) } { assert a.changes(thread)?.is_some() == counts }
+        }
+    }
+}
+
+test "a command that can’t be saved isn’t sent, and one whose answer can’t be read stays saved" {
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, Transport.Http, chat.connection.service.Secrets.Memory
+        chat.connection.service.Helper.Peer
+    } {
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let method = Command.StartTurn.method()
+        let a = Api { methods: [method.listed()], ..connected(folder.path())? }
+        let p = a.prepare(method, .new("r1"), "{\"requestId\":\"r1\"}", "Send message")?
+        let place = std.path.join(folder.path(), "outbox/${chat.connection.service.sha256_hex("d/managed")}")
+        private_files.restrict("0500", place)?
+        assert (try a.send(p)) is .Err(.Invalid(_)) && Stage.look().calls.is_empty()
+        private_files.restrict("0700", place)?
+        provide { chat.connection.service.Helper.Says("{}") } {
+            assert (try a.command<Receipt>(p)) is .Err(f) && f == .Unreadable
+        }
+        assert a.outbox.unresolved()? == [p]
+    }
+}
+
+test "a command from before access was renewed isn’t sent again, since the server would take it for a new one" {
+    provide {
+        std.sys.MemFs, std.sys.Random.Fixed, std.sys.Clock.Live, chat.connection.service.Secrets.Memory
+        Transport.Stranger(.HangsUp), chat.connection.service.Helper.Says(server("i"))
+    } {
+        let method = Command.CreateSection.method()
+        let a = Api { methods: [method.listed()], ..connected("/app")? }
+        let p = a.prepare(method, .new("r1"), "{}", "")?
+        let later = Api { generation: 1, ..a }
+        assert (try later.send(p)) is .Err(f) && f == .Superseded && Overheard.tokens().is_empty()
+    }
+}
+
+test "a new section whose answer was lost is asked for once more with the same ID" {
+    provide {
+        std.sys.MemFs, std.sys.Random.Fixed, std.sys.Clock.Live, chat.connection.service.Secrets.Memory
+        Transport.Stranger(.Forgets("{\"sectionId\":\"s\"}")), chat.connection.service.Helper.Says(server("i"))
+    } {
+        let a = Api { methods: [Command.CreateSection.method().listed()], ..connected("/app")? }
+        let done = a.perform(.Arrange { ticket: .new(1), edit: .Create { id: .new("temporary"), name: "Work" } })
+        assert done is .Sidebar { section: .Some(id), failure: .None, .. } && id.text == "s"
+        let sent = Overheard.bodies()
+        assert sent.len() == 2 && sent[0] == sent[1] && a.outbox.unresolved()?.is_empty()
+    }
+}
+
+const ASKED: str = r#"{"threadId":"t","turnId":"u1","questionId":"q","expiresAt":9999999999999,"fields":[{"fieldId":"1","header":"","question":"Which?","options":[{"label":"Brief","description":""}],"allowText":false}]}"#
+/// Answers the question `id` of a conversation that asks this. Returns what the owner then asks of the server.
+priv fn answer(asked: str, id: str) -> Vec<str> needs { std.sys.Clock } fails {
+    chat.connection.service.Failure, std.json.Bad
+} {
+    let page = chat.protocol.page(1, 1, .None, "")?
+    page.question = .Some(std.json.decode<chat.protocol.Question>(asked)?)
+    page.thread.turn_id = .new("u1")
+    provide {
+        std.sys.MemFs, std.sys.Random.Fixed, chat.connection.service.Secrets.Memory, chat.connection.service.Helper.Peer
+        Transport.Fixed(chat.protocol.page_json(page))
+    } {
+        let a = Api { methods: [read("thread.read").listed(), Command.Answer.method().listed()], ..connected("/app")? }
+        a.hello.max_request_bytes = 1000
+        let _ = a.perform(.Settle {
+            ticket: .new(1), thread: .new("t"), reply: .Question { question: .new(id), answers: ["Brief"] }
+            subscription: false
+        })
+        Stage.look().methods()
+    }
+}
+test "an answer goes only to the question that the person saw, and not once it has expired" {
+    provide { std.sys.Clock.Live } {
+        assert answer(ASKED, "q")? == ["question.respond"]
+        assert answer(ASKED, "before")?.is_empty() && answer(ASKED.replace("9999999999999", "1"), "q")?.is_empty()
+    }
+}

@@ -148,40 +148,6 @@ test "a grant is asked for with a stable ID" {
     assert grant_request("d", 0).contains("\"scopes\":[\"organize\",\"read\"],\"projectId\":null,\"accountId\":null,\"allowHostShell\":false")
 }
 
-service Overheard { fn tokens() -> Vec<str> }
-/// Whoever listens at the server's address. It keeps every token it gets and says nothing.
-layer Transport.Stranger: Transport, Overheard {
-    let heard: Shared<Mutex<Vec<str>>> = Shared.new_mutex<Vec<str>>(Vec.new())
-    fn tokens() -> Vec<str> { heard.with_mutex() { h => h.clone() } }
-    fn call(c: Client, method: str, body: str) -> str fails { chat.connection.service.Failure } {
-        heard.with_mutex() { h => h.push(c.token.clone()) }
-        fail .Offline
-    }
-    fn follow(
-        c: Client, after: str, stop: std.tasks.CancelToken, tell: Told -> bool
-    ) fails { chat.connection.service.Failure } {
-        heard.with_mutex() { h => h.push(c.token.clone()) }
-        fail .Offline
-    }
-}
-test "after a call that found no server, the token goes only to the same instance" {
-    provide { std.sys.Host, chat.connection.service.Secrets.Memory, Transport.Stranger } {
-        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
-        defer std.r#test.TempDir.close_quiet(move folder)
-        let a = Api { methods: [read("thread.list").listed()], ..connected(folder.path())? }
-        let same = chat.connection.service.ready("http://127.0.0.1:1", 1, "i")
-        let other = chat.connection.service.ready("http://127.0.0.1:1", 1, "j")
-        provide { chat.connection.service.Helper.Says(other) } {
-            for _ in 0..3 { assert (try a.read<Threads>(read("thread.list"), "{}")) is .Err(f) && f == .Offline }
-        }
-        assert Overheard.tokens() == ["t"]
-        provide { chat.connection.service.Helper.Says(same) } {
-            for _ in 0..2 { assert (try a.read<Threads>(read("thread.list"), "{}")) is .Err(f) && f == .Offline }
-        }
-        assert Overheard.tokens().len() == 3
-    }
-}
-
 test "a new message doesn’t go to a project whose folder is another by now, and a saved one goes again as it was" {
     provide {
         std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http, chat.connection.service.Secrets.Memory,

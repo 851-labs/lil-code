@@ -43,17 +43,22 @@ test "a program gets its input and nothing of this app’s environment" {
     }
 }
 
-test "a program in a folder where others can write isn’t started" {
+test "a program that others could change or replace isn’t started" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("miso-connection")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let path = script(folder, "echo done")?
-        private_files.restrict("0777", folder.path())?
         provide { Helper.Program(path.clone()) } {
-            assert (try Helper.invoke(["api"], "")) is .Err(f) && f == problem(.Helper)
+            for (mode, place, usual) in [
+                ("0720", folder.path(), "0700"), ("0702", folder.path(), "0700")
+                ("0720", path.clone(), "0700"), ("0702", path.clone(), "0700")
+            ] {
+                private_files.restrict(mode, place)?
+                assert (try Helper.invoke(["api"], "")) is .Err(f) && f == problem(.Helper)
+                private_files.restrict(usual, place)?
+            }
+            assert Helper.invoke(["api"], "")? == "done\n"
         }
-        private_files.restrict("0700", folder.path())?
-        provide { Helper.Program(path) } { assert Helper.invoke(["api"], "")? == "done\n" }
     }
 }
 

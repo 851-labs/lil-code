@@ -114,6 +114,8 @@ test "only a clean error envelope is shown" {
         assert echo is .Err(f) && f == .Unreadable
         let page = exchange(http_reply("502 Bad Gateway", "<html>"))?.0
         assert page is .Err(f) && f == .Unreadable
+        let long = "{\"error\":{\"code\":\"bad\",\"message\":\"${"x".repeat(9000)}\"}}"
+        assert exchange(http_reply("400 Bad Request", long))?.0 is .Err(f) && f == .Unreadable
         let refused = exchange(http_reply("401 Unauthorized", "<html>"))?.0
         assert refused is .Err(f) && f.denied()
         let moved = exchange("HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/\r\nContent-Length: 0\r\n\r\n")?.0
