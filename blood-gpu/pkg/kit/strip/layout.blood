@@ -18,13 +18,19 @@ pub struct Tab {
     /// Only its symbol, before the others and always there. Give it one.
     pub pinned: bool = false
     pub closes: bool = true
+    /// Only looked at: the next one takes its place. Its title leans.
+    pub preview: bool = false
     /// What VoiceOver adds, such as the whole path.
     pub help: str = ""
 }
 /// What VoiceOver calls it.
 fn Tab.spoken(t: Tab) -> str {
-    let more = if t.pinned { ", pinned" } else { "" }
+    let more = if t.pinned { ", pinned" } else if t.preview { ", preview" } else { "" }
     if t.mark is .None { "${t.title}$more" } else { "${t.title}$more, ${t.mark.words()}" }
+}
+
+fn Tab.font(t: Tab, m: kit.Metrics) -> ui.Font {
+    m.font(.Body, if t.preview { ui.FACE_ITALIC } else { ui.FACE_REGULAR })
 }
 
 const PINNED_W: f32 = 36.0

@@ -216,7 +216,7 @@ priv fn in_sight<Msg>(mut v: ui.View<Msg>, strip: ui.Id) -> bool {
 
 priv fn want<Msg>(mut v: ui.View<Msg>, t: Tab, m: kit.Metrics) -> f32 {
     let icon = if t.symbol.is_none() { 0.0 } else { ICON + 4.0 }
-    std.f32.ceil(PAD + icon + v.measure_text(t.title, m.font(.Body)) + 6.0 + CLOSE + CLOSE_PAD)
+    std.f32.ceil(PAD + icon + v.measure_text(t.title, t.font(m)) + 6.0 + CLOSE + CLOSE_PAD)
 }
 
 /// Where what is held over this strip would land, how much room it takes, and where it is in the row now.
@@ -364,7 +364,7 @@ priv fn paint<Msg>(mut v: ui.View<Msg>, t: Tab, s: Spot, p: kit.Palette, over: b
     // Without a button or a mark the title has all the room.
     let slot = t.closes && (over || s.selected) || !(t.mark is .None)
     let room = s.w - x - if slot { CLOSE + CLOSE_PAD + 4.0 } else { PAD }
-    let font = p.font(.Body)
+    let font = t.font(p.m)
     let title = kit.shorten(mut v, t.title, font, room, .Middle)
     kit.line(mut v, title, x, room + 2.0, font, s.ink(p))
 }

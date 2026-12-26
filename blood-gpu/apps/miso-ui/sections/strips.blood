@@ -30,7 +30,7 @@ pub fn start() -> State {
     for i in 0..FILES.len {
         first.push(kit.strip.Tab {
             id: FILES[i].clone(), title: FILES[i].clone(), symbol: .DocText, help: "In Sources"
-            mark: if i == 1 { .Unsaved } else { .None }
+            mark: if i == 1 { .Unsaved } else { .None }, preview: i + 1 == FILES.len
         })
     }
     let second: Vec<kit.strip.Tab> = [
