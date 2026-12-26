@@ -34,8 +34,8 @@ fn State.key_slot(mut s: State, id: str, has: bool) {
 /// Shows these slots and no others. The lines in sight stay where they are, and a line that was folded away shows
 /// with those around it. Other files take the slots away, since their lines are others.
 pub fn State.set_slots(mut s: State, move slots: Vec<Slot>, now: u64) {
-    let tall: Map<str, f32> = Map.new()
-    for q in slots { if s.tall.lookup(q.id) is .Some(h) { tall.insert(q.id.clone(), h) } }
+    let tall = std.BTreeMap.new<str, f32>()
+    for q in slots { if s.tall.get_cloned(q.id) is .Some(h) { tall.insert(q.id.clone(), h) } }
     s.tall = move tall
     s.slots = [q.clone() for q in slots if q.file < s.files.len() && q.line < s.files[q.file].file.lines.len()]
     for i in 0..s.slots.len() { s.uncover(s.slots[i].file, s.slots[i].line) }
@@ -59,7 +59,7 @@ priv fn State.uncover(mut s: State, file: u64, line: u64) {
     s.files[file].folds = move folds
 }
 
-fn State.slot_height(s: State, slot: u64) -> f32 { s.tall.lookup(s.slots[slot].id) ?? GUESS }
+fn State.slot_height(s: State, slot: u64) -> f32 { s.tall.get_cloned(s.slots[slot].id) ?? GUESS }
 /// A slot was laid out, and is `h` tall.
 fn State.fit_slot(mut s: State, id: str, h: f32, now: u64) {
     if !s.slots.any({ q => q.id == id }) { return }
@@ -138,7 +138,7 @@ pub fn State.close_slot<M>(
     if has != had { v.tell(send(.SlotKeys { id: s.slots[i].id.clone(), has })) }
     let .Some(place) = v.place_of(id) else { return }
     let h = place.rect.h
-    if h > 0.0 && (s.tall.lookup(s.slots[i].id) ?? 0.0) != h {
+    if h > 0.0 && (s.tall.get_cloned(s.slots[i].id) ?? 0.0) != h {
         v.tell(send(.Slotted { id: s.slots[i].id.clone(), h }))
     }
 }

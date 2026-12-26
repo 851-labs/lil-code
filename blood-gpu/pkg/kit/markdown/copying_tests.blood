@@ -40,12 +40,13 @@ test "a whole text comes back as the Markdown it was" {
 test "what is copied reads as the same text again" {
     for source in [
         ALL, "a <b> \\[x\\] \\`y\\`", "**a *b* c** d", "- One\n\n    Its second paragraph\n- Two", "`` a`b ``"
+        "````\na\n```\nb\n````", "a \\\\# b", "| a\\|b | `x\\|y` |\n|---|---|\n| 1 | c\\|d |"
         "one\\\ntwo", "1) x\n2) y", "````` a```b ````` and `` `c` ``", "[x](<a b.html>) [y](<a)b>) [z](https://e.com/w_(q))", "&amp;amp; &amp;#35; a & b"
         "[q](https://e.com/?a&amp;lt;)", "One[^1] and two[^2].\n\n[^1]: First\n\n    Again\n\n[^2]: Second", "![A lake](lake.png)\n\nText", "\\# no heading\n\n\\- no list\n\n\\> no quote"
     ] {
         let d = Doc.markdown(source)
         let again = Doc.markdown(d.as_markdown(0, std.u32.MAX))
-        assert again.text == d.text && again.blocks == d.blocks
+        assert again.text == d.text && again.blocks == d.blocks && again.links == d.links
         assert [p.spans.clone() for p in again.pieces] == [p.spans.clone() for p in d.pieces]
     }
 }

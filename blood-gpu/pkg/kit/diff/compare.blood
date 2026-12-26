@@ -5,7 +5,7 @@ namespace kit.diff
 pub fn File.of_texts(path: str, old: str, new: str) -> File {
     let a = split_lines(old)
     let b = split_lines(new)
-    let names: Map<str, u32> = Map.new()
+    let names = std.BTreeMap.new<str, u32>()
     let x = numbered([l.text.clone() for l in a], mut names)
     let y = numbered([l.text.clone() for l in b], mut names)
     let f = File { path: path.clone() }
@@ -58,10 +58,10 @@ fn without_return(line: str) -> (str, End) {
     if line.ends_with("\r") { (line[0..line.len() - 1].clone(), .Windows) } else { (line.clone(), .Feed) }
 }
 /// A number for each word or line, the same for the same.
-priv fn numbered(all: Vec<str>, mut names: Map<str, u32>) -> Vec<u32> {
+priv fn numbered(all: Vec<str>, mut names: std.BTreeMap<str, u32>) -> Vec<u32> {
     let out: Vec<u32> = Vec.with_capacity<u32>(all.len())
     for one in all {
-        if names.lookup(one) is .Some(n) {
+        if names.get_cloned(one) is .Some(n) {
             out.push(n)
         } else {
             let n = names.len().to_u32()
@@ -181,7 +181,7 @@ fn words_changed(a: str, b: str) -> Reworded {
     let (x, y) = (words_of(a), words_of(b))
     let work = (a.len() + b.len()) * 4
     if x.len() + y.len() > MOST_WORDS { return Reworded { work } }
-    let names: Map<str, u32> = Map.new()
+    let names = std.BTreeMap.new<str, u32>()
     let xs = numbered([a[p.from..p.to].clone() for p in x], mut names)
     let ys = numbered([b[p.from..p.to].clone() for p in y], mut names)
     let pairs = matches(xs.view_of(), ys.view_of(), MOST_APART)

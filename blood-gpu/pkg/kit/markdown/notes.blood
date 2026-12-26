@@ -67,10 +67,10 @@ priv fn is_name(name: str) -> bool {
 
 /// Splits the source into what isn't a note and the notes by name. A note goes on over the lines right after it, and
 /// past an empty line as long as they are indented.
-priv fn take_notes(source: str) -> (str, Map<str, str>) {
+priv fn take_notes(source: str) -> (str, std.BTreeMap<str, str>) {
     let lines = [line.clone() for line in source.split("\n")]
     let rest = ""
-    let bodies: Map<str, str> = Map.new()
+    let bodies = std.BTreeMap.new<str, str>()
     let fence = Fence {}
     let i: u64 = 0
     while i < lines.len() {
@@ -105,7 +105,7 @@ priv fn take_notes(source: str) -> (str, Map<str, str>) {
 }
 
 /// Turns the names of notes into links with their numbers. Code keeps its letters. `order` gets new names.
-priv fn number_names(source: str, bodies: Map<str, str>, mut order: Vec<str>) -> str {
+priv fn number_names(source: str, bodies: std.BTreeMap<str, str>, mut order: Vec<str>) -> str {
     let out = ""
     let fence = Fence {}
     let first = true
@@ -194,5 +194,7 @@ test "notes are numbered in the order they are named, and code keeps its letters
     assert n.text.starts_with("One[¹](note:1) and two[²](note:2), `[^a]` and [^none].")
     assert n.text.contains("```\n[^a]\n```") && !n.text.contains("Unused")
     assert n.notes == ["See[²](note:2)", "First\nmore\n\nAgain"]
+    let once = part_notes("\\[^1] a[^1]\n\n[^1]: First\n[^1]: Second") ?? Noted { text: "", notes: [] }
+    assert once.text.starts_with("\\[^1] a[¹](note:1)") && once.notes == ["First"]
     assert part_notes("Nothing[^1] here") is .None && raised(120) == "¹²⁰"
 }

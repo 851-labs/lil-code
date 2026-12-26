@@ -46,13 +46,13 @@ priv struct Extra {
 /// all of it as long as the terminal: a program can only fill it up to `MOST_KEPT`, and then goes without.
 pub struct Pool {
     priv clusters: Vec<str>
-    priv cluster_at: Map<str, u32>
+    priv cluster_at: std.BTreeMap<str, u32>
     priv extras: Vec<Extra>
     priv extra_at: Map<u64, u32>
     priv links: Vec<str>
     /// The bytes in `links`.
     priv link_bytes: u64
-    priv link_at: Map<str, u32>
+    priv link_at: std.BTreeMap<str, u32>
 }
 
 priv const MOST_KEPT: u64 = 65_535
@@ -65,12 +65,12 @@ priv const MOST_LINK_BYTES: u64 = 4_000_000
 fn Pool.new() -> Pool {
     Pool {
         clusters: []
-        cluster_at: Map.new()
+        cluster_at: std.BTreeMap.new<str, u32>()
         extras: [Extra {}]
         extra_at: Map.new()
         links: [""]
         link_bytes: 0
-        link_at: Map.new()
+        link_at: std.BTreeMap.new<str, u32>()
     }
 }
 
@@ -98,7 +98,7 @@ fn Pool.pen(mut p: Pool, s: Style, link: str) -> Cell {
 
 priv fn Pool.link_number(mut p: Pool, link: str) -> u32 {
     if link.is_empty() || link.len() > LONGEST_LINK { return 0 }
-    if p.link_at.lookup(link) is .Some(n) { return n }
+    if p.link_at.get_cloned(link) is .Some(n) { return n }
     if p.links.len() >= MOST_KEPT || p.link_bytes + link.len() > MOST_LINK_BYTES { return 0 }
     let n = p.links.len().to_u32()
     p.link_bytes += link.len()
@@ -191,7 +191,7 @@ priv fn Pool.expects_more(p: Pool, cell: Cell) -> bool {
 }
 
 priv fn Pool.cluster_of(mut p: Pool, letter: str) -> Option<u32> {
-    if p.cluster_at.lookup(letter) is .Some(n) { return .Some(CLUSTER | n) }
+    if p.cluster_at.get_cloned(letter) is .Some(n) { return .Some(CLUSTER | n) }
     if p.clusters.len() >= MOST_KEPT { return .None }
     let n = p.clusters.len().to_u32()
     p.clusters.push(letter.clone())

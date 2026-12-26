@@ -92,8 +92,8 @@ priv fn filled(f: File, old: str) -> (File, Vec<u64>) {
 }
 
 /// Gives git patches of all changes of `f` and of some, for and against. `all` has every line of the file, and
-/// `places` says where those of `f` are in it.
-priv fn check(folder: str, mut d: Dice, f: File, all: File, places: [u64])
+/// `places` says where those of `f` are in it. `bare` is for a patch without lines around its changes.
+priv fn check(folder: str, mut d: Dice, f: File, all: File, places: [u64], bare: bool)
     needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed }
 {
     let (file, patch) = (std.path.join(folder, NAME), std.path.join(folder, "patch"))
@@ -108,10 +108,14 @@ priv fn check(folder: str, mut d: Dice, f: File, all: File, places: [u64])
             if !missing { std.sys.write_text(file, before)? }
             std.sys.write_text(patch, f.patch(picked, way))?
             let done: Vec<str> = if way == .Apply { ["apply", "patch"] } else { ["apply", "--reverse", "patch"] }
-            assert git(folder, done, 0)? is .Some(_)
-            assert read(file)? == left(all, there, way)
             // The other way it undoes itself.
             let back: Vec<str> = if way == .Apply { ["apply", "--reverse", "patch"] } else { ["apply", "patch"] }
+            if bare {
+                done.push("--unidiff-zero")
+                back.push("--unidiff-zero")
+            }
+            assert git(folder, done, 0)? is .Some(_)
+            assert read(file)? == left(all, there, way)
             assert git(folder, back, 0)? is .Some(_)
             assert read(file)? == before
             if std.sys.Fs.exists(file)? { std.sys.Fs.remove(file)? }
@@ -139,22 +143,36 @@ test "git makes only the picked changes, and takes only the picked ones back" {
                 // The same from git, which leaves lines out.
                 std.sys.write_text(td.join("one")?, old)?
                 std.sys.write_text(td.join("two")?, new)?
-                let said = git(folder, ["diff", "--no-index", "one", "two"], 1)? ?? ""
-                let read = read_patch(said)
-                if read.is_empty() { continue }
-                read[0].path = NAME
-                let (all, places) = filled(read[0], old)
-                check(folder, mut d, read[0], all, places)?
+                for bare in [false, true] {
+                    let around = if bare { "-U0" } else { "-U3" }
+                    let said = git(folder, ["diff", "--no-index", around, "one", "two"], 1)? ?? ""
+                    let read = read_patch(said)
+                    if read.is_empty() { continue }
+                    read[0].path = NAME
+                    let (all, places) = filled(read[0], old)
+                    check(folder, mut d, read[0], all, places, bare)?
+                }
             }
-            check(folder, mut d, f, f, [i for i in 0..f.lines.len()])?
+            check(folder, mut d, f, f, [i for i in 0..f.lines.len()], false)?
         }
+        // Other lines come after the last one, which had no end.
+        let grown = File.of_texts(NAME, "a\r\nb", "A\r\nb\r\nc\r\n")
+        for _ in 0..12 { check(folder, mut d, grown, grown, [i for i in 0..grown.lines.len()], false)? }
+        // One that ends with half of a line break.
+        let half = File.of_texts(NAME, "a\nb\r", "a\nc\r")
+        check(folder, mut d, half, half, [0, 1, 2], false)?
         // One line of a renamed file, which comes along.
-        std.sys.write_text(td.join("was")?, "a\nb\n")?
-        let moved = File.of_texts("is", "a\nb\n", "A\nB\n")
-        moved.was = "was"
+        std.sys.write_text(td.join("\"was\"")?, "a\nb\n")?
+        let moved = File.of_texts("\"is\"", "a\nb\n", "A\nB\n")
+        moved.was = "\"was\""
         moved.status = .Renamed
         std.sys.write_text(td.join("patch")?, moved.patch([0, 2], .Apply))?
         assert git(folder, ["apply", "patch"], 0)? is .Some(_)
-        assert read(td.join("is")?)? == "b\nA\n" && !std.sys.Fs.exists(td.join("was")?)?
+        assert read(td.join("\"is\"")?)? == "b\nA\n" && !std.sys.Fs.exists(td.join("\"was\"")?)?
+        // Taking a line back leaves the name.
+        std.sys.write_text(td.join("patch")?, moved.patch([0, 2], .Reverse))?
+        std.sys.write_text(td.join("\"is\"")?, "A\nB\n")?
+        assert git(folder, ["apply", "--reverse", "patch"], 0)? is .Some(_)
+        assert read(td.join("\"is\"")?)? == "a\nB\n"
     }
 }

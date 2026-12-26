@@ -122,6 +122,10 @@ Add it to `Symbol` and `Symbol.info` in `pkg/kit/symbols/symbol.blood`. `swift s
 
 `./b style` finds a function or constant without either that only its file mentions, and any name without either that another package names in full. It can't see a method called on a value. `./b style --reach` can: it asks the compiler, takes some minutes, and also finds what nothing uses. Where the compiler doesn't know the type of a value it names every method with that name, so the rule asks for `pub` only where one method alone has the caller. Run it after larger changes.
 
+## Maps
+
+`Map` and `Set` can be made slow by whoever picks the keys. So they are for keys that are ours, or few. Many keys from outside, such as words of a text or links in a terminal, go into a `std.BTreeMap` or a `std.BTreeSet`. The lists of the kit keep a `Map` for the ids of their rows: with 100,000 files in a folder the other takes 60 ms and not 11.
+
 ## Tests
 
 Tests sit beside the code as `*_tests.blood`. A few short ones stand at the end of the file they test instead. They are in the namespace of the code they test. In `kit` itself, whose folders share one namespace, a test file has its own, named after the file: `kit.forms_tests`. They run a real `ui.Scene` and find things by key or by accessible name. `kit.testing.Desk` opens a page in a window that nobody sees, and clicks, types and waits in it.

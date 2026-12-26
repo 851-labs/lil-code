@@ -45,7 +45,7 @@ pub struct State {
     priv highest: u64 = 0
     priv slots: Vec<Slot> = []
     /// How tall each slot is, by its `id`.
-    priv tall: Map<str, f32> = Map.new()
+    priv tall: std.BTreeMap<str, f32> = std.BTreeMap.new<str, f32>()
     priv keyed: Option<Keyed> = .None
     priv held: kit.scroll.Held = kit.scroll.Held.new()
     priv slide: kit.scroll.Held = kit.scroll.Held.new()
