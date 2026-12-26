@@ -90,6 +90,22 @@ test "a folder remembers the order and the widths of its columns, and how it wri
     assert d.page.disks[0].blocks[1].view().list.columns == v.list.columns
     assert !d.page.disks[0].blocks[1].viewing.relative
 }
+/// Of the row of Travel.
+priv fn row_height(d: kit.testing.Desk<Page, Told>) -> f32 { d.place("Travel").h }
+test "a list has larger rows for larger icons and words, in this folder only" {
+    let d = opened(.List)
+    let small = row_height(d)
+    choose_option(mut d, .Large(true))
+    assert row_height(d) > small && kept(d, DOCUMENTS) is .Some(v) && v.list.large
+    choose_option(mut d, .Large(false))
+    choose_option(mut d, .ListText(16.0))
+    assert row_height(d) > small && kept(d, DOCUMENTS) is .Some(v) && v.list.text == 16.0
+    enter(mut d)
+    assert d.page.disks[0].blocks[1].viewing.size == ListSize {}
+    run(mut d, 1, "back")
+    d.frames(10)
+    assert row_height(d) > small
+}
 test "the defaults are for every place without a view of its own" {
     let d = opened(.List)
     run(mut d, 0, "sort-kind")

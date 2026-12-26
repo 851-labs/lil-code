@@ -44,6 +44,8 @@ pub struct State {
     priv edit: Option<Edit> = .None
     /// Which rows something can be dropped on, in their order.
     priv targets: Vec<bool> = []
+    /// The size of the words in the rows, or that of the theme.
+    priv text: Option<f32> = .None
     /// The rows that are headings, from the top.
     priv heads: Vec<u64> = []
     /// See `set_branches`.
@@ -165,6 +167,13 @@ pub fn State.show(mut s: State, move ids: Vec<str>) {
         s.aim = .None
     }
     s.rows.lay(.Same { h: s.o.row, count: s.ids.len() }, { i => places.lookup(old[i]) })
+}
+/// How high the rows are, and how large the words in them if that isn't up to the theme.
+pub fn State.set_rows(mut s: State, h: f32, text: Option<f32>) {
+    s.text = text
+    if h == s.o.row { return }
+    s.o.row = h
+    s.show(s.ids.clone())
 }
 /// Says for each row, in the order of `show`, whether something can be dropped on it. Call it after `show`.
 pub fn State.set_targets(mut s: State, move all: Vec<bool>) { s.targets = move all }

@@ -10,9 +10,24 @@ priv const ADDED: u64 = 4
 priv const SIZE: u64 = 5
 priv const KIND: u64 = 6
 priv const TAGS: u64 = 7
-/// Between the edge of a name's cell and its words: the icon.
-const ICON: f32 = 22.0
-const LIST_ICON: f32 = 16.0
+/// Between the icon of a name's cell and its words.
+priv const BESIDE_ICON: f32 = 6.0
+/// Around the words of a row, above and below together.
+priv const ROW_PAD: f32 = 8.0
+
+/// How large the list is.
+@derive(Copy, Eq) struct ListSize { large: bool = false, text: f32 = file_explorer.views.LIST_TEXT }
+fn ListSize.icon(z: ListSize) -> f32 { if z.large { 32.0 } else { 16.0 } }
+priv fn ListSize.row(z: ListSize) -> f32 {
+    std.num.max(if z.large { 38.0 } else { 24.0 }, std.f32.ceil(z.text * 1.2) + ROW_PAD)
+}
+fn State.size_list(mut s: State, z: ListSize) {
+    s.viewing.size = z
+    s.list.set_rows(z.row(), if z.text == file_explorer.views.LIST_TEXT { .None } else { .Some(z.text) })
+    let columns = s.list.columns()
+    for c in mut columns { if c.id == by_id(.Name) { c.lead = z.icon() + BESIDE_ICON } }
+    s.list.set_columns(move columns)
+}
 
 priv fn date(id: str, title: str, hidden: bool) -> kit.table.Column {
     kit.table.Column { hidden, ..kit.table.Column.new(id, title, 170.0) }
@@ -20,7 +35,7 @@ priv fn date(id: str, title: str, hidden: bool) -> kit.table.Column {
 /// All of them in their usual order, with the ones that show at first.
 priv fn all_columns() -> Vec<kit.table.Column> {
     [
-        kit.table.Column { grows: true, min: 120.0, lead: ICON, ..kit.table.Column.new("name", "Name", 220.0) }
+        kit.table.Column { grows: true, min: 120.0, lead: 22.0, ..kit.table.Column.new("name", "Name", 220.0) }
         date("modified", "Date Modified", false), date("created", "Date Created", true)
         date("opened", "Date Last Opened", true), date("added", "Date Added", true)
         kit.table.Column { align: .End, ..kit.table.Column.new("size", "Size", 80.0) }
@@ -184,8 +199,11 @@ fn State.draw_files(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg
 /// The icon, and the name if its tags take some of its room. Otherwise the table writes it.
 priv fn State.draw_name(s: State, mut v: ui.View<Msg>, c: kit.table.Cell, p: kit.Palette) -> bool {
     let .Some(i) = s.at(c.row) else { return false }
-    kit.place(mut v, "picture", ui.Rect.new(8.0 + c.inset, (c.h - LIST_ICON) / 2.0, LIST_ICON, LIST_ICON)) { mut v =>
-        s.draw_picture(mut v, i, LIST_ICON, .Icon)
+    let side = s.viewing.size.icon()
+    // A large one can show what is in the file.
+    let look: file_explorer.pictures.Look = if s.viewing.size.large { .Thumbnail } else { .Icon }
+    kit.place(mut v, "picture", ui.Rect.new(8.0 + c.inset, (c.h - side) / 2.0, side, side)) { mut v =>
+        s.draw_picture(mut v, i, side, look)
     }
     let marks = marks_of(i, p)
     let dots = marks.width()

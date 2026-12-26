@@ -31,6 +31,9 @@ namespace file_explorer.views
     pub contents: bool = true
 }
 
+/// The size of the words in a list, unless the person chose another.
+pub const LIST_TEXT: f32 = 13.0
+
 /// How the list is laid out.
 @derive(Eq) pub struct List {
     /// The columns that show, from left to right.
@@ -41,6 +44,9 @@ namespace file_explorer.views
     pub relative: bool = true
     /// Counts what is in folders.
     pub sizes: bool = false
+    /// Icons of 32 points instead of 16.
+    pub large: bool = false
+    pub text: f32 = LIST_TEXT
 }
 /// A column of the list. A width of 0 is the usual one.
 @derive(Copy, Eq) pub struct Column { pub by: file_explorer.browser.By, pub w: f32 = 0.0 }

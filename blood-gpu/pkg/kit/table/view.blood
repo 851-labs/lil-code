@@ -152,6 +152,12 @@ priv fn State.follow_hand<M>(
     if to is .Some(_) { c.land(mut v, send(.LandRow(over))) }
 }
 
+priv fn State.font(s: State, p: kit.Palette) -> ui.Font {
+    if s.text is .Some(size) { ui.Font.sized(size, p.m.type.face(ui.FACE_REGULAR)) } else { p.font(.Body) }
+}
+priv fn State.line(s: State, p: kit.Palette) -> f32 {
+    if s.text is .Some(size) { kit.line_of(size) } else { p.line(.Body) }
+}
 /// Draws a row, and says whether the field is in it.
 priv fn State.draw_row<M>(
     s: State, mut v: ui.View<M>, f: Frame, r: kit.list.Shown, places: [Place], send: |move Msg| -> M from {},
@@ -180,7 +186,7 @@ priv fn State.draw_row<M>(
             under: if r.chosen && !cells { p.selection(r.front).fill } else { p.content }
             ink: if cells { p.label } else { r.ink(p, p.label) }
             quiet: if cells { p.secondary } else { r.ink(p, p.secondary) }
-            font: p.font(.Body), line: p.line(.Body), lead: s.columns.all[q.at].lead + s.inset(r.row, q.at)
+            font: s.font(p), line: s.line(p), lead: s.columns.all[q.at].lead + s.inset(r.row, q.at)
             inset: s.inset(r.row, q.at)
         }
         // What starts left of the table keeps its end where it is.
@@ -250,7 +256,7 @@ priv fn State.draw_field<M>(
     let left = c.lead + PAD - inset
     let most = std.num.max(1.0, c.w - left - 1.0)
     let w = if own {
-        std.num.clamp(std.f32.ceil(v.measure_text(e.field.value, p.font(.Body))) + inset * 2.0 + 4.0, 24.0, most)
+        std.num.clamp(std.f32.ceil(v.measure_text(e.field.value, s.font(p))) + inset * 2.0 + 4.0, 24.0, most)
     } else { most }
     let lead = kit.open_at(mut v, "lead", left, if own { std.f32.floor((c.h - h) / 2.0) } else { 0.0 })
     let id = kit.field_id(v.scope_id().child("words"))
@@ -293,7 +299,7 @@ priv fn State.measure<M>(
     let now = v.now_ns
     let first = s.rows.under(0.0, now) ?? 0
     let end = std.num.min(first + ((h - HEAD) / (s.o.row + s.rows.more())).to_u64() + 2, s.ids.len())
-    let font = p.font(.Body)
+    let font = s.font(p)
     for row in first..end { most = std.num.max(most, v.measure_text(text(row, at), font) + s.inset(row, at)) }
     v.tell(send(.SetWidth { at, w: std.f32.ceil(most) + s.columns.all[at].lead + PAD * 2.0 + 2.0 }))
 }

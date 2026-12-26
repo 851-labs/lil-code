@@ -30,6 +30,7 @@ pub fn Coming.of(e: ui.FileDrop, around: bool) -> Coming {
     }
 }
 /// How large the grid shows a file.
+priv const COLUMN_ICON: f32 = 16.0
 priv const CELL_ICON: f32 = 64.0
 /// What a view calls files that aren't its own.
 priv const FOREIGN: str = "files from elsewhere"
@@ -60,9 +61,10 @@ fn State.hold(
 }
 /// The picture of a file where its view has it, in the cell or row at `from`.
 priv fn State.lifted(s: State, path: str, from: ui.Rect) -> file_explorer.outside.Lifted {
+    let listed = s.viewing.size.icon()
     let (x, y, side): (f32, f32, f32) = match s.look {
-        .Icons => ((from.w - CELL_ICON) / 2.0, 4.0, CELL_ICON), .List => (8.0, (from.h - LIST_ICON) / 2.0, LIST_ICON)
-        .Columns => (8.0, (from.h - LIST_ICON) / 2.0, LIST_ICON)
+        .Icons => ((from.w - CELL_ICON) / 2.0, 4.0, CELL_ICON), .List => (8.0, (from.h - listed) / 2.0, listed)
+        .Columns => (8.0, (from.h - COLUMN_ICON) / 2.0, COLUMN_ICON)
         .Gallery => {
             let side = std.num.min(from.w, from.h)
             ((from.w - side) / 2.0, (from.h - side) / 2.0, side)
