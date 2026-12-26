@@ -3,7 +3,7 @@
 
 Run it after a change to the lists below: python3 scripts/icons.py FOLDER
 
-FOLDER holds the two packages of PACKAGES as npm publishes them. Fetch them into a folder outside of the repository;
+FOLDER holds the packages of PACKAGES as npm publishes them. Fetch them into a folder outside of the repository;
 without them this says from where. They are only read, in memory: nothing is unpacked, installed or run.
 """
 import base64
@@ -24,10 +24,17 @@ PACKAGES = {
     "vscode-icons-0.0.14.tgz": (
         "https://registry.npmjs.org/@pierre/vscode-icons/-/vscode-icons-0.0.14.tgz",
         "W8ezrz4wiu6L7XpAIQR59cIvonvtf3tD5GdTLkel//LHWZG+dLkxhGk3MqkgDsyOs7dJ6OZWa+/7qMVWKeUzGQ=="),
+    # Only for OLDER.
+    "vscode-icons-0.0.12.tgz": (
+        "https://registry.npmjs.org/@pierre/vscode-icons/-/vscode-icons-0.0.12.tgz",
+        "5kqw5V2EsFwUEYMTeSRwS6k3baUrz8cSawO0JYI6bkJ9RK3hDloG4Cq70e6w7J/XsscBfh0jE8FcGlwiN/jiQg=="),
     "icons-0.9.0.tgz": (
         "https://registry.npmjs.org/@pierre/icons/-/icons-0.9.0.tgz",
         "lsvXfhb0ynOaQ+eFM54h8n3jS39Glh6Mng8VNFnxdwJTh0Mo8OGmU27mA3u8Ayha7bZNsAqhNw3jaflnPQEH/Q=="),
 }
+
+# Drawings that are taken from the older version. 0.0.13 drew the whale of Docker anew, without its containers.
+OLDER = ["docker"]
 
 # What Pierre's set lacks. The drop and the M are ours, in its style and its colors; the lock is from its other set.
 RED, CYAN, GRAY = ("#d52c36", "#ff6762"), ("#1ca1c7", "#68cdf2"), ("#84848A", "#adadb1")
@@ -395,7 +402,7 @@ def files(pierre: dict[str, str], other: dict[str, str]) -> None:
         for name, ink, under in facts.values())
     (FILES / "shapes.c").write_text(table(
         "// Icons for files and folders, as symbols that the engine draws. Made by scripts/icons.py from Pierre's\n"
-        "// vscode-icons 0.0.14, with three more. Don't edit it. THIRD_PARTY_NOTICES.md has the license.\n", entries,
+        "// vscode-icons 0.0.14, Docker's from 0.0.12, with three more. Don't edit it. THIRD_PARTY_NOTICES.md has the license.\n", entries,
         "__attribute__((constructor)) static void add_shapes(void) "
         "{ ui_add_outlines(shapes, sizeof shapes / sizeof shapes[0]); }\n"))
     (FILES / "catalog.blood").write_text(
@@ -431,7 +438,12 @@ def main() -> None:
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     folder = Path(sys.argv[1])
-    ours, other = (package(folder, name) for name in PACKAGES)
+    ours, older, other = (package(folder, name) for name in PACKAGES)
+    for icon in OLDER:
+        for look in ("", "-light", "-color", "-color-light"):
+            path = f"icons/{icon}{look}.svg"
+            assert path in ours
+            ours[path] = older[path]
     files(ours, other)
     interface(other)
 
