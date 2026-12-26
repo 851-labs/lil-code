@@ -235,6 +235,7 @@ test "what can't be read keeps its names, and the uses say so until it can be" {
         put("$top/sub/a.rs", "fn two() { one() }")
         put("$top/sub/c.rs", "fn three() {}")
         let room = std.sync.Mutex.new(Room.new(top, 1))
+        room.with { mut r => r.is_reading = false }
         let all: Vec<str> = ["b.rs", "sub/a.rs", "sub/c.rs"]
         let before = look_again(room)
         set_mode("$top/sub", "000")
@@ -277,4 +278,54 @@ test "what couldn't be read is tried again after a while, but not forever" {
     std.sync.Channel.release(move tasks)
     let _ = std.sync.Mutex.into_inner(move room)
     assert is_again && is_planned && !is_open
+}
+
+test "a question for uses waits until the project has been read" {
+    let r = Room.new("/p", 1)
+    let home = code.definitions.Place {
+        path: "b.rs", span: code.definitions.Span { line: 0, start: 3, end: 6 }, kind: .Function, text: ""
+    }
+    let asked = Asked { ticket: .new(1), job: .Uses { word: "one", home: home.clone() } }
+    r.uses = asked.ticket
+    assert !r.has_to_wait(asked, code.definitions.Place { kind: .Local, ..home.clone() }) && r.search is .None
+    assert r.has_to_wait(asked, home) && r.search is .Some(a) && a.ticket == asked.ticket
+    // A newer question isn't replaced by the one that waited.
+    let newer = Asked { ticket: .new(2), job: .Uses { word: "two", home: home.clone() } }
+    r.uses = newer.ticket
+    r.search = .Some(newer.clone())
+    assert r.has_to_wait(asked, home) && r.search is .Some(a) && a.ticket == newer.ticket
+    r.is_reading = false
+    assert !r.has_to_wait(newer, home)
+}
+test "uses asked for right after opening are all there" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-names")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        put("$top/a.rs", "fn one() {}")
+        for i in 0..100 { put("$top/z$i.rs", "fn f$i() { one() }") }
+        let (line, way) = line()
+        let link = NamesLink.new(line)
+        let home = code.definitions.Place {
+            path: "a.rs", span: code.definitions.Span { line: 0, start: 3, end: 6 }, kind: .Function, text: ""
+        }
+        let found: Option<u64> = .None
+        scope {
+            let serving = fork { serve(way) }
+            defer std.tasks.Task.cancel(move serving)
+            let _ = link.ask(.Follow(top.clone()))
+            let ticket = link.ask(.Uses { word: "one", home })
+            for _ in 0..1500 {
+                for heard in link.line.take() {
+                    if heard.ticket == ticket && heard.event is .Uses { places, missing: .Nothing } {
+                        found = .Some(places.len())
+                    }
+                }
+                if found.is_some() { break }
+                worker.Bell.wait()
+            }
+        }
+        line.close(move way)
+        assert found == .Some(100)
+    }
 }

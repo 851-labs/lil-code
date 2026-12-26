@@ -23,7 +23,7 @@ pub fn serve(
     let searches = std.sync.Channel.new<()>(1)
     scope {
         let watching = fork { tell_changes(watch, room, tasks) }
-        let reading = fork { read_files(room, tasks, voices) }
+        let reading = fork { read_files(room, tasks, searches, voices) }
         let searching = fork { find_uses(room, searches, voices) }
         while far.next() is .Some(asked) {
             match asked.job {
@@ -105,7 +105,7 @@ priv fn next_task(room: std.sync.Mutex<Room>, tasks: std.sync.Channel<()>, tries
     }
 }
 priv fn read_files(
-    room: std.sync.Mutex<Room>, tasks: std.sync.Channel<()>
+    room: std.sync.Mutex<Room>, tasks: std.sync.Channel<()>, searches: std.sync.Channel<()>
     voices: std.sync.Channel<worker.Voice<code.definitions.Heard>>
 ) needs { std.sys.Fs, std.sys.Process, worker.Wake } {
     let voice = voices.recv() ?? return
@@ -121,6 +121,8 @@ priv fn read_files(
             let event = answer(room, asked, task.turn, { root, path => text_at(root, path) }) ?? continue
             voice.post(code.definitions.Heard { ticket: asked.ticket, event: move event })
         }
+        // A question for uses can have waited too.
+        let _ = searches.try_send(())
     }
     worker.Voice.end<code.definitions.Heard>(move voice)
 }
@@ -139,6 +141,8 @@ priv fn read_all(room: std.sync.Mutex<Room>, task: Task) -> bool needs { std.sys
     let strange = room.with({ r => r.strangers(task) })
     let ignored = if strange.is_empty() { [] } else { code.project.live.ignored(root, code.project.live.GIT, strange) }
     if !room.with({ mut r => r.skip(task, ignored) }) { return room.with({ r => r.gaps != .Shut }) }
+    // Git says nothing of a folder that it can't look into, if it doesn't know any file in there. So the first time a
+    // project is opened, nobody hears that such a folder was left out.
     let (files, more) = code.project.live.names(root, code.project.live.GIT) { =>
         !std.tasks.scope_cancelled() && room.with({ r => r.turn == task.turn })
     }
@@ -242,11 +246,12 @@ priv fn find_uses(
     }
     worker.Voice.end<code.definitions.Heard>(move voice)
 }
-/// Nothing when another question came meanwhile.
+/// Nothing when another question came meanwhile, or when it has to wait: the files that aren't read yet have uses too.
 priv fn uses_of(
     room: std.sync.Mutex<Room>, asked: Asked
 ) -> Option<code.definitions.Event> needs { std.sys.Fs } {
     let .Uses { home, .. } = asked.job else { return .None }
+    if room.with({ mut r => r.has_to_wait(asked, home) }) { return .None }
     let (root, paths, gaps) = room.with { r => (r.root.clone(), r.shelf.paths(), r.gaps) }
     // Those of the file itself come first.
     let is_local = home.kind == .Local
@@ -274,6 +279,13 @@ priv fn uses_of(
         }
     }
     .Some(.Uses { places: move places, missing })
+}
+/// Puts the question back until the project has been read, unless there is a newer one. A local has all its uses in its
+/// own file.
+fn Room.has_to_wait(mut r: Room, asked: Asked, home: code.definitions.Place) -> bool {
+    if !r.is_reading || home.kind == .Local { return false }
+    if r.uses == asked.ticket { r.search = .Some(asked.clone()) }
+    true
 }
 priv fn Room.uses_in(r: Room, asked: Asked, path: str, words: str) -> Option<Vec<code.definitions.Place>> {
     let .Uses { word, home } = asked.job else { return .None }
