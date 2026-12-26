@@ -16,6 +16,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         if news.is_empty() { break }
         s.hear(news, mut cmds)
     }
+    s.is_unsaved = !(file_explorer.views.Service.saving() is .Done)
     s.show_bar(mut cmds)
     move cmds
 }
@@ -120,9 +121,11 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             s.options = false
             if s.front is .Options { s.front = .Main }
         }
-        // The views go on in memory when they can't be saved, and nobody has to act on it.
-        .Viewed(news) => if news.contains(.Loaded) {
-            for i in 0..s.tabs.len() { s.tabs[i].browser.views_came(cmds.now()) }
+        .End(m) => s.on_end(m, mut cmds)
+        // Until the app quits, views go on in memory when they can't be saved, and nobody has to act on it.
+        .Viewed(news) => {
+            if news.contains(.Loaded) { for i in 0..s.tabs.len() { s.tabs[i].browser.views_came(cmds.now()) } }
+            s.end_after(mut cmds)
         }
     }
 }
@@ -181,7 +184,10 @@ priv fn State.number(s: State, id: str) -> u64 {
 }
 /// Asks first if something is unfinished in one of them.
 priv fn State.close(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
-    needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.QuickLook } {
+    needs {
+        file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.QuickLook
+        file_explorer.views.Service
+    } {
     for t in s.tabs {
         if !ids.contains(t.id) { continue }
         if t.browser.leave() is .Asks { title, text, go, stay } {
@@ -195,8 +201,12 @@ priv fn State.close(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
     s.drop(ids, mut cmds)
 }
 /// Without a tab there is no window, and nothing left to do.
-priv fn State.drop(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
-    needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.QuickLook } {
+fn State.drop(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
+    needs {
+        file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.QuickLook
+        file_explorer.views.Service
+    } {
+    if s.tabs.all({ t => ids.contains(t.id) }) && !s.may_end(ids, mut cmds) { return }
     let at = s.at(s.shown) ?? 0
     for id in ids {
         let .Some(i) = s.at(id) else { continue }

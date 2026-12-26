@@ -62,3 +62,34 @@ test "what changes before the file is read stands over it" {
         assert kept.of(.Folder("/b")) is .Some(v) && v.look is .Columns
     }
 }
+test "a save that failed is known until it worked after all" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell } {
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let own = "${std.sys.Fs.resolve(folder.path())?}/app"
+        // A file stands where the folder has to be.
+        std.sys.Fs.write(own, [120u8])?
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(ViewsLink.new(line))
+        let ends: Vec<file_explorer.views.Saving> = scope {
+            let work = fork { serve(way, own) }
+            defer std.tasks.Task.cancel(move work)
+            provide { Views(held) } {
+                let ends: Vec<file_explorer.views.Saving> = [file_explorer.views.Service.saving()]
+                file_explorer.views.Service.keep(.Folder("/a"), file_explorer.views.View { look: .List })
+                ends.push(file_explorer.views.Service.saving())
+                assert hear(.NotSaved)
+                ends.push(file_explorer.views.Service.saving())
+                let gone = try { std.sys.Fs.remove(own)?; true } catch { std.sys.IoError { .. } => false }
+                assert gone
+                file_explorer.views.Service.save_again()
+                assert hear(.Saved)
+                ends.push(file_explorer.views.Service.saving())
+                ends
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        assert ends == [.Done, .Waits, .Failed, .Done]
+    }
+}

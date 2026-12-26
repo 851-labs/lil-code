@@ -134,7 +134,7 @@ pub fn main() -> u8 {
                         r.close()
                     }
                     let until = worker.clock_millis() + worker.LAST_SAVES_MS
-                    // The windows are gone, and how a folder is shown isn't worth keeping them for.
+                    // The windows are gone. Whoever is here has said to quit anyway, or was asked by nobody.
                     if !views.with({ mut a => a.settle(until) }) {
                         std.sys.Stdio.eprintln("file-explorer: the last changes of the views weren't saved")
                     }

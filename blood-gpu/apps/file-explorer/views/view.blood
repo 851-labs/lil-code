@@ -44,10 +44,16 @@ pub service Service {
     fn moved(by: file_explorer.browser.Outcome)
     /// What happened since the last call. Call it once a turn: changes are written then.
     fn take() -> Vec<News>
+    /// Whether the changes are kept beyond this run. `Saved` or `NotSaved` comes when it is no longer `Waits`.
+    fn saving() -> Saving
+    /// Tries once more what couldn't be saved.
+    fn save_again()
 }
+@derive(Copy, Eq, Show) pub enum Saving { Done, Waits, Failed }
 @derive(Copy, Eq, Show) pub enum News {
     /// What was kept before is known now, so every open place may have another view.
     Loaded
-    /// The last changes are gone when the app quits.
+    Saved
+    /// The last changes are gone when the app quits, unless they are saved after all.
     NotSaved
 }

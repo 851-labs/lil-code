@@ -22,7 +22,7 @@ fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
     spec.faces = kit.theme_faces()
     sh.window(.Main, title, move spec, .Run(Act.CloseWindow.command().id))
     sh.on_open(.Start)
-    sh.on_quit(.Run(Act.Quit.command().id), s.tabs.any({ t => !(t.browser.leave() is .Free) }))
+    sh.on_quit(.Run(Act.Quit.command().id), s.is_unsaved || s.tabs.any({ t => !(t.browser.leave() is .Free) }))
     sh.on_key(.Front(.Main))
     for i in s.infos {
         let small = s.small("Get Info", file_explorer.browser.screens.INFO_SIZE)

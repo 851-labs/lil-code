@@ -32,6 +32,8 @@ pub struct ViewsLink {
     priv changed: bool = false
     priv usual_changed: bool = false
     priv saves: bool = false
+    /// The last save failed, and nothing has changed since.
+    priv failed: bool = false
 }
 pub fn ViewsLink.new(line: worker.Line<Job, Answer>) -> ViewsLink {
     line.send(.Load)
@@ -40,6 +42,7 @@ pub fn ViewsLink.new(line: worker.Line<Job, Answer>) -> ViewsLink {
 priv fn ViewsLink.save(mut a: ViewsLink) {
     if !a.ready || !a.changed || a.saves { return }
     a.changed = false
+    a.failed = false
     a.saves = true
     a.line.send(.Save(a.kept.clone()))
 }
@@ -56,9 +59,13 @@ priv fn ViewsLink.take(mut a: ViewsLink) -> Vec<file_explorer.views.News> {
                 a.ready = true
                 out.push(.Loaded)
             }
-            .Saved => a.saves = false
+            .Saved => {
+                a.saves = false
+                out.push(.Saved)
+            }
             .NotSaved => {
                 a.saves = false
+                a.failed = true
                 out.push(.NotSaved)
             }
         }
@@ -66,13 +73,19 @@ priv fn ViewsLink.take(mut a: ViewsLink) -> Vec<file_explorer.views.News> {
     a.save()
     out
 }
+pub fn ViewsLink.saving(a: ViewsLink) -> file_explorer.views.Saving {
+    if a.changed || a.saves { .Waits } else if a.failed { .Failed } else { .Done }
+}
 /// Waits until every change so far is saved, but not after `until`, in the clock's milliseconds.
 pub fn ViewsLink.settle(mut a: ViewsLink, until: u64) -> bool needs { std.sys.Clock } {
     if !a.line.settle(until, { round => .Settle { round } }) { return false }
     // What was read or written until now is in, and what changed meanwhile goes out. Nobody is left to hear the news.
-    let failed = a.take().contains(.NotSaved)
-    if !a.saves { return !failed }
-    a.line.settle(until, { round => .Settle { round } }) && !a.take().contains(.NotSaved)
+    let _ = a.take()
+    if a.saves {
+        if !a.line.settle(until, { round => .Settle { round } }) { return false }
+        let _ = a.take()
+    }
+    a.saving() is .Done
 }
 
 pub layer Views(held: view Mutex<ViewsLink>): file_explorer.views.Service {
@@ -99,4 +112,6 @@ pub layer Views(held: view Mutex<ViewsLink>): file_explorer.views.Service {
         }
     }
     fn take() -> Vec<file_explorer.views.News> { held.with { mut a => a.take() } }
+    fn saving() -> file_explorer.views.Saving { held.with { mut a => a.saving() } }
+    fn save_again() { held.with { mut a => if a.failed { a.changed = true } } }
 }

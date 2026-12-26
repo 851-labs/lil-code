@@ -1,0 +1,69 @@
+/// Quitting once the last views are saved. Jobs of files were asked about before, see `State.close`.
+namespace file_explorer
+
+/// Quitting waits for the file with the views, or has asked what to do without it. `tabs` are those that may close:
+/// what is unfinished in them was asked about, and one that is opened meanwhile stays.
+struct Ending { round: u64, tabs: Vec<u64>, asked: bool = false }
+@derive(Copy) enum EndMsg {
+    /// This round of waiting takes too long.
+    Late(u64)
+    Anyway, Stay
+}
+
+/// Whether the last tabs may go now. If not, it goes on by itself or asks.
+fn State.may_end(mut s: State, tabs: Vec<u64>, mut cmds: ui.Cmds<Msg>) -> bool needs { file_explorer.views.Service } {
+    if s.anyway || file_explorer.views.Service.saving() is .Done {
+        s.ending = .None
+        return true
+    }
+    if s.ending is .Some(_) { return false }
+    // The disk may have room again.
+    file_explorer.views.Service.save_again()
+    s.rounds += 1
+    s.ending = .Some(Ending { round: s.rounds, tabs: tabs.clone() })
+    cmds.after(std.time.millis(worker.LAST_SAVES_MS.to_i64()), .End(.Late(s.rounds)))
+    false
+}
+/// Goes on with quitting after news of the views.
+fn State.end_after(mut s: State, mut cmds: ui.Cmds<Msg>)
+    needs {
+        file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.QuickLook
+        file_explorer.views.Service
+    } {
+    let .Some(e) = s.ending else { return }
+    match file_explorer.views.Service.saving() {
+        .Waits => {}
+        .Failed => if !e.asked { s.ask_to_end("They couldn’t be saved.", mut cmds) }
+        .Done => {
+            let tabs = e.tabs.clone()
+            s.ending = .None
+            s.drop(tabs, mut cmds)
+        }
+    }
+}
+priv fn State.ask_to_end(mut s: State, why: str, mut cmds: ui.Cmds<Msg>) {
+    let .Some(e) = s.ending else { return }
+    s.ending = .Some(Ending { round: e.round, tabs: e.tabs.clone(), asked: true })
+    let a = ui.Alert.new<Msg>("Do you want to quit without your last changes to how folders are shown?", why)
+    a.button("Cancel", .Cancel, .End(.Stay))
+    a.button("Quit Anyway", .Destructive, .End(.Anyway))
+    cmds.alert(move a)
+}
+fn State.on_end(mut s: State, m: EndMsg, mut cmds: ui.Cmds<Msg>)
+    needs {
+        file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.QuickLook
+        file_explorer.views.Service
+    } {
+    match m {
+        .Late(round) => if s.ending is .Some(e) && e.round == round && !e.asked {
+            s.ask_to_end("They are still being saved.", mut cmds)
+        }
+        .Anyway => if s.ending is .Some(e) {
+            let tabs = e.tabs.clone()
+            s.anyway = true
+            s.drop(tabs, mut cmds)
+            s.anyway = false
+        }
+        .Stay => s.ending = .None
+    }
+}

@@ -1,0 +1,73 @@
+/// Quitting while the views of folders are on their way to the disk.
+namespace file_explorer
+
+priv const COMMAND: ui.Mods = ui.Mods { cmd: true }
+
+/// The window after cmd+q, with a layer that says this of its saves.
+priv fn quitting(saving: file_explorer.views.Saving) -> kit.testing.Desk<Page, Msg> {
+    let d = opened()
+    d.page.views.saving = saving
+    press(mut d, .Char { ch: 'q' }, COMMAND)
+    d
+}
+priv fn hear(mut d: kit.testing.Desk<Page, Msg>, saving: file_explorer.views.Saving, news: file_explorer.views.News) {
+    d.page.views.saving = saving
+    d.say(.Viewed([news]))
+    d.frames(4)
+}
+/// Without a tab the app quits.
+priv fn is_over(d: kit.testing.Desk<Page, Msg>) -> bool { d.page.inner.tabs.is_empty() }
+priv fn alerts(d: kit.testing.Desk<Page, Msg>) -> u64 { d.scene.menus.dialogs.len() }
+
+test "quitting asks nothing when all views are saved" {
+    let d = quitting(.Done)
+    assert is_over(d) && alerts(d) == 0
+}
+test "quitting waits for the last views and goes on by itself" {
+    let d = quitting(.Waits)
+    assert !is_over(d) && alerts(d) == 0 && d.page.inner.is_unsaved
+    hear(mut d, .Done, .Saved)
+    assert is_over(d) && alerts(d) == 0
+}
+test "closing the last tab waits for the views too, and another tab doesn't" {
+    let d = opened()
+    press(mut d, .Char { ch: 't' }, COMMAND)
+    d.page.views.saving = .Waits
+    press(mut d, .Char { ch: 'w' }, COMMAND)
+    assert d.page.inner.tabs.len() == 1 && d.page.inner.ending is .None
+    press(mut d, .Char { ch: 'w' }, COMMAND)
+    assert d.page.inner.tabs.len() == 1 && d.page.inner.ending is .Some(_)
+}
+test "quitting tries a failed save again, and asks when it fails once more" {
+    let d = quitting(.Failed)
+    assert !is_over(d) && alerts(d) == 0 && d.page.views.saving is .Waits
+    hear(mut d, .Failed, .NotSaved)
+    assert !is_over(d) && alerts(d) == 1
+    d.say(.End(.Stay))
+    assert !is_over(d) && d.page.inner.ending is .None
+    // News that comes later quits nothing.
+    hear(mut d, .Done, .Saved)
+    assert !is_over(d)
+    d.page.views.saving = .Failed
+    d.say(.Run("window-quit"))
+    hear(mut d, .Failed, .NotSaved)
+    d.say(.End(.Anyway))
+    assert is_over(d)
+}
+test "quitting asks when saving takes too long, once" {
+    let d = quitting(.Waits)
+    let round = d.page.inner.rounds
+    d.say(.End(.Late(round + 1)))
+    assert alerts(d) == 0
+    d.say(.End(.Late(round)))
+    d.say(.End(.Late(round)))
+    assert !is_over(d) && alerts(d) == 1
+    hear(mut d, .Done, .Saved)
+    assert is_over(d)
+}
+test "a tab that is opened while quitting waits stays" {
+    let d = quitting(.Waits)
+    press(mut d, .Char { ch: 't' }, COMMAND)
+    hear(mut d, .Done, .Saved)
+    assert d.page.inner.tabs.len() == 1 && d.page.inner.ending is .None
+}
