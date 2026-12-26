@@ -26,7 +26,7 @@ fn RowArt.inside(r: RowArt, x: f32, y: f32, h: f32) -> RowArt {
 fn RowArt.sees(r: RowArt, top: f32, h: f32) -> bool { top < r.high && top + h > r.low }
 
 /// Where a run has to sit so that its baseline lands on `base`.
-fn run_top(base: f32, size: f32, h: f32) -> f32 { base - (h + size * (ASCENT - DESCENT)) / 2.0 }
+priv fn run_top(base: f32, size: f32, h: f32) -> f32 { base - (h + size * (ASCENT - DESCENT)) / 2.0 }
 
 /// Draws one stretch of text with its baseline at `base`.
 fn put_text<Msg>(mut v: ui.View<Msg>, value: str, x: f32, base: f32, w: f32, font: ui.Font, color: ui.Color) {

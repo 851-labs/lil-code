@@ -10,7 +10,7 @@ namespace kit.transcript
 @derive(Copy, Eq) pub struct Launch { x: f32, y: f32, w: f32, line_h: f32 = 16.0, scroll: f32 = 0.0, room: f32 = 1.0e6 }
 
 /// Up and across. Across is softer, so the message leaves the composer before it swings to its side.
-const RISE: ui.motion.Spring = ui.motion.Spring { duration: 0.42, bounce: 0.12 }
+priv const RISE: ui.motion.Spring = ui.motion.Spring { duration: 0.42, bounce: 0.12 }
 const SWING: ui.motion.Spring = ui.motion.Spring { duration: 0.48, bounce: 0.08 }
 
 struct Flight {

@@ -2,7 +2,7 @@
 namespace kit.transcript
 
 /// The body under or nearest to a point, and the line of it.
-fn Plan.nearest(plan: Plan, x: f32, y: f32) -> Option<(u64, u64, u64)> {
+priv fn Plan.nearest(plan: Plan, x: f32, y: f32) -> Option<(u64, u64, u64)> {
     let best: Option<(u64, u64, u64)> = .None
     let score: f32 = 1.0e9
     for r in 0..plan.rows.len() {

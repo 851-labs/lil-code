@@ -148,7 +148,7 @@ fn lay_row<Msg>(mut v: ui.View<Msg>, s: State, f: Frame, index: u64) -> Shown {
 
 /// Ends what is seen of the row at `room`. A panel or bubble there keeps its lower edge, so it opens
 /// like a drawer. Text is cut off.
-fn Shown.cut_at(mut shown: Shown, room: f32) {
+priv fn Shown.cut_at(mut shown: Shown, room: f32) {
     shown.cut = true
     for p in 0..shown.panels.len() {
         let panel = shown.panels[p]

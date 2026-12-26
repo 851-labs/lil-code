@@ -18,14 +18,14 @@ namespace kit.transcript
 }
 
 /// The space around what is in the card, and around its buttons.
-const CARD_PAD: f32 = 17.0
-const CARD_EDGE: f32 = 15.0
-const CARD_TOP: f32 = 12.0
-const CARD_LINE: f32 = 20.0
+priv const CARD_PAD: f32 = 17.0
+priv const CARD_EDGE: f32 = 15.0
+priv const CARD_TOP: f32 = 12.0
+priv const CARD_LINE: f32 = 20.0
 /// What the symbol takes in front of the title, with the gap after it.
-const CARD_ICON: f32 = 25.0
-const CARD_BUTTON: f32 = 28.0
-const CARD_BUTTON_MIN: f32 = 80.0
+priv const CARD_ICON: f32 = 25.0
+priv const CARD_BUTTON: f32 = 28.0
+priv const CARD_BUTTON_MIN: f32 = 80.0
 
 /// How the buttons of a card are arranged: side by side, or on top of each other where that is too narrow.
 @derive(Copy, Eq) priv enum Footer { Beside { accept: f32, decline: f32 }, Stacked }

@@ -33,7 +33,7 @@ fn Plan.place(plan: Plan) -> Place {
 }
 
 /// The space under the last row. What waits for a person sits closer to the end.
-fn State.floor_room(s: State) -> f32 {
+priv fn State.floor_room(s: State) -> f32 {
     let last = s.rows[s.rows.len() - 1].shape
     if last is .Status | .Card { BOTTOM } else if last is .Prompt { s.rest + 29.0 } else { s.rest }
 }
@@ -95,7 +95,7 @@ fn Plan.end_y(plan: Plan, n: u64) -> Option<f32> {
     let last = plan.rows[plan.rows.len() - 1]
     if last.row + 1 == n { .Some(last.y + last.h) } else { .None }
 }
-fn Plan.fill_up<Msg>(mut plan: Plan, mut v: ui.View<Msg>, s: State, low: f32) {
+priv fn Plan.fill_up<Msg>(mut plan: Plan, mut v: ui.View<Msg>, s: State, low: f32) {
     if plan.rows[0].row == 0 || plan.rows[0].y <= low { return }
     plan.rows.reverse()
     loop {
@@ -108,7 +108,7 @@ fn Plan.fill_up<Msg>(mut plan: Plan, mut v: ui.View<Msg>, s: State, low: f32) {
     }
     plan.rows.reverse()
 }
-fn Plan.fill_down<Msg>(mut plan: Plan, mut v: ui.View<Msg>, s: State, high: f32) {
+priv fn Plan.fill_down<Msg>(mut plan: Plan, mut v: ui.View<Msg>, s: State, high: f32) {
     loop {
         let last = plan.rows.len() - 1
         let y = plan.rows[last].y + plan.rows[last].h
@@ -119,7 +119,7 @@ fn Plan.fill_down<Msg>(mut plan: Plan, mut v: ui.View<Msg>, s: State, high: f32)
     }
 }
 /// A long scroll walks past rows that are not in the window at its end.
-fn Plan.drop_hidden<Msg>(mut plan: Plan, mut v: ui.View<Msg>, h: f32) {
+priv fn Plan.drop_hidden<Msg>(mut plan: Plan, mut v: ui.View<Msg>, h: f32) {
     let kept: Vec<Shown> = []
     let all = std.mem.replace(mut plan.rows, [])
     let n = all.len()

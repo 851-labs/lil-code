@@ -59,7 +59,7 @@ priv fn alike(x: [u8], y: [u8], i: u64, j: u64) -> bool {
     for k in 0u64..16u64 { if x[i + k] != y[j + k] { return false } }
     true
 }
-fn is_markup(c: u8) -> bool {
+priv fn is_markup(c: u8) -> bool {
     match c {
         ' ' | '\n' | '!' | '#' | '(' | ')' | '*' | '-' | ':' | '>' | '[' | ']' | '_' | '`' | '|' | '~' => true
         _ => false

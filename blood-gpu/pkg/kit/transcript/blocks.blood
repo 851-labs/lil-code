@@ -122,7 +122,7 @@ priv fn listing<Msg>(mut v: ui.View<Msg>, c: Column, i: u64, key: u64, small: bo
     Body { block: i, piece, key: k, x: c.x, y: 0.0, w: c.w, pitch, baseline, hang, lines: t.lines.len(), text: move t }
 }
 
-fn lay_code<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, c: Column, i: u64, key: u64, y: f32) -> f32 {
+priv fn lay_code<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, c: Column, i: u64, key: u64, y: f32) -> f32 {
     let piece = c.doc.blocks[i].first
     let wrapped = s.wrapped.contains(key)
     let room = c.w - 40.0

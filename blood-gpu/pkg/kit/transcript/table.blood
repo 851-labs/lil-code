@@ -2,7 +2,7 @@
 namespace kit.transcript
 
 /// The narrowest and the best width of each column, in pairs.
-fn measure_columns<Msg>(mut v: ui.View<Msg>, doc: Doc, b: Block, n: u64) -> ui.RichText {
+priv fn measure_columns<Msg>(mut v: ui.View<Msg>, doc: Doc, b: Block, n: u64) -> ui.RichText {
     let kept = ui.RichText { extra: Vec.filled(n * 2, 44.0) }
     for c in 0..n { kept.extra[c * 2 + 1] = 80.0 }
     for p in b.first..b.last {

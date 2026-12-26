@@ -5,14 +5,14 @@ namespace kit.transcript
 /// What AppKit knows of a font, per point of size. `mark` is a quarter of its capitals and small letters.
 @derive(Copy, Eq) struct Metrics { ascent: f32, descent: f32, mark: f32 }
 const PLAIN: Metrics = Metrics { ascent: ASCENT, descent: DESCENT, mark: (CAP + X_HEIGHT) / 4.0 }
-const HEBREW: Metrics = Metrics { ascent: 0.952_148_4, descent: 0.241_210_94, mark: (CAP + X_HEIGHT) / 4.0 }
-const ARABIC: Metrics = Metrics { ascent: 1.000_976_6, descent: 0.241_210_94, mark: 0.280_395_5 }
-const DEVANAGARI: Metrics = Metrics { ascent: 1.083_002_2, descent: 0.451_000_9, mark: 0.29 }
-const THAI: Metrics = Metrics { ascent: 1.081_634_5, descent: 0.228_118_9, mark: 0.325_781_25 }
-const HAN: Metrics = Metrics { ascent: ASCENT, descent: DESCENT, mark: 0.355_058_37 }
-const KANA: Metrics = Metrics { ascent: ASCENT, descent: DESCENT, mark: 0.318_953_7 }
-const HANGUL: Metrics = Metrics { ascent: 0.860_001_74, descent: 0.140_000_28, mark: 0.300_5 }
-const EMOJI: Metrics = Metrics { ascent: 0.966_247_6, descent: 0.211_242_67, mark: 0.445_312_5 }
+priv const HEBREW: Metrics = Metrics { ascent: 0.952_148_4, descent: 0.241_210_94, mark: (CAP + X_HEIGHT) / 4.0 }
+priv const ARABIC: Metrics = Metrics { ascent: 1.000_976_6, descent: 0.241_210_94, mark: 0.280_395_5 }
+priv const DEVANAGARI: Metrics = Metrics { ascent: 1.083_002_2, descent: 0.451_000_9, mark: 0.29 }
+priv const THAI: Metrics = Metrics { ascent: 1.081_634_5, descent: 0.228_118_9, mark: 0.325_781_25 }
+priv const HAN: Metrics = Metrics { ascent: ASCENT, descent: DESCENT, mark: 0.355_058_37 }
+priv const KANA: Metrics = Metrics { ascent: ASCENT, descent: DESCENT, mark: 0.318_953_7 }
+priv const HANGUL: Metrics = Metrics { ascent: 0.860_001_74, descent: 0.140_000_28, mark: 0.300_5 }
+priv const EMOJI: Metrics = Metrics { ascent: 0.966_247_6, descent: 0.211_242_67, mark: 0.445_312_5 }
 
 /// The font that draws `c`, or nothing when San Francisco does.
 priv fn borrowed(c: u32) -> Option<Metrics> {

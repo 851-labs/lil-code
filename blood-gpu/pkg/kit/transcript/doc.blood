@@ -321,7 +321,7 @@ priv fn role_ink(role: text.HighlightRole) -> Ink {
     }
 }
 
-fn code_title(language: str) -> str {
+priv fn code_title(language: str) -> str {
     // A file keeps its name.
     if language.contains(".") { return language.clone() }
     let name = std.text.lower(language)

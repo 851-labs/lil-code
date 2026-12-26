@@ -35,7 +35,7 @@ fn State.press(mut s: State, pos: Pos, clicks: u32, extend: bool) {
     let (a, b) = s.unit_at(pos, unit)
     s.selection = .Some(Selection { from: a, to: b, head: b, unit })
 }
-fn State.unit_at(s: State, pos: Pos, unit: Unit) -> (Pos, Pos) {
+priv fn State.unit_at(s: State, pos: Pos, unit: Unit) -> (Pos, Pos) {
     let .Some(doc) = s.rows[pos.row].doc else { return (pos, pos) }
     let (a, b) = unit_range(doc.text, pos.at, unit)
     (Pos { row: pos.row, at: a }, Pos { row: pos.row, at: b })

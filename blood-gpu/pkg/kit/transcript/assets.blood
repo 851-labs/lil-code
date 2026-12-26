@@ -15,8 +15,8 @@ pub struct Assets {
 pub fn Assets.look(a: Assets, id: str) -> kit.images.Look { if a.pictures.contains(id) { .Ready } else { .Missing } }
 
 /// How links to granted files and images start.
-const FILE_LINK: str = "document:"
-const PICTURE_LINK: str = "asset:"
+priv const FILE_LINK: str = "document:"
+priv const PICTURE_LINK: str = "asset:"
 fn is_picture(link: str) -> bool { link.starts_with(PICTURE_LINK) }
 
 /// What a link goes to, if it may open.
@@ -33,7 +33,7 @@ pub fn Assets.target(a: Assets, link: str) -> Option<Target> {
 }
 
 /// An address of a web page that names its host and carries no user or password.
-fn is_web(link: str) -> bool {
+priv fn is_web(link: str) -> bool {
     let b: [u8] = link
     for c in b { if c <= 32 || c == 127 { return false } }
     let low = std.text.lower(link)

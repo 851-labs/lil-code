@@ -2,7 +2,7 @@
 namespace kit.transcript
 
 /// How long another conversation takes to fade in.
-const ARRIVAL: u64 = 160_000_000
+priv const ARRIVAL: u64 = 160_000_000
 
 /// Draws it in the open container, which has to be a stack `w` by `h`.
 pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {

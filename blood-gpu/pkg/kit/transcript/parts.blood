@@ -101,7 +101,7 @@ fn draw_status(mut v: ui.View<Msg>, g: Ground, r: RowArt) {
     kit.place_at(mut v, "spinner", r.x, r.y + 6.0) { mut v => kit.spinner(mut v, "spokes", "Working", 16.0, g.p) }
 }
 
-const JUMP: f32 = 32.0
+priv const JUMP: f32 = 32.0
 
 /// The button that goes back to the end.
 fn draw_jump(mut v: ui.View<Msg>, g: Ground) {
