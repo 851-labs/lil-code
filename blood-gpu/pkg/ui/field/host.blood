@@ -39,7 +39,7 @@ pub fn field_ime_text(host: u64, ev: ui.engine.HostEvent) -> str needs { ui.Wind
 pub fn TextField.handle(mut f: TextField, host: u64, ev: ui.engine.HostEvent) -> FieldAction needs { ui.WindowHost } {
     if ev.kind == ui.engine.EV_BLUR { f.blur(); return .Handled }
     if ev.kind == ui.engine.EV_PREEDIT {
-        f.preedit(ui.field_ime_text(host, ev), ev.a.to_u64(), ev.b.to_u64())
+        f.preedit(ui.field_ime_text(host, ev))
         f.ended_preedit = false
         return .Handled
     }
@@ -52,46 +52,4 @@ pub fn TextField.handle(mut f: TextField, host: u64, ev: ui.engine.HostEvent) ->
         return field_clipboard(mut f, host, action)
     }
     action
-}
-
-/// Press, shift-press, motion with capture and release share the line map.
-/// The parent chooses the hit target (including padding) on pointer-down.
-pub fn TextField.pointer_event(mut f: TextField, viewport: ui.Rect, ev: ui.engine.HostEvent) -> bool {
-    let x = ev.a.to_f32() / 16.0
-    if ev.kind == ui.engine.EV_DOWN {
-        let local = x - viewport.x
-        let at = f.hit(local)
-        let extend = ui.engine.mac_mods(ev.mods).shift
-        // A single click takes the nearest insertion point. A double click
-        // selects the word under the pointer, including a glyph's right half.
-        if !extend && f.pointer.clicks == 1 && f.pointer.repeated(x, ev.t_ns, f.double_click_ns)
-            && at > 0 && f.line.ordered && !f.line.dirty && f.marked_line.len == 0
-            && f.line.offset(at) > local + f.line.scroll {
-            at = f.value.prev_grapheme(at)
-        }
-        f.press(at, x, extend, ev.t_ns)
-        return true
-    }
-    if !f.pointer.down { return false }
-    if ev.kind == ui.engine.EV_UP { f.release(); return true }
-    if ev.kind != ui.engine.EV_MOVE { return false }
-    let at = f.hit(x - viewport.x)
-    f.drag(at)
-    true
-}
-
-/// Stage a native editable-text node alongside the normal shell frame.
-/// Expose committed text only: a provisional IME candidate is not a value.
-pub fn TextField.describe(f: TextField, mut sh: ui.Window, id: u64, label: str, r: ui.Rect, focused: bool) {
-    let at = sh.a11y_bytes.len()
-    for i in 0..label.len { sh.a11y_bytes.push(label.byte(i)) }
-    for i in 0..f.value.len { sh.a11y_bytes.push(f.value.byte(i)) }
-    sh.a11y_nodes.push(ui.engine.A11yNode {
-        id, parent: 0, x: r.x, y: r.y, w: r.w, h: r.h,
-        label_at: at.to_u32(), label_len: label.len.to_u32(), value_at: (at + label.len).to_u32(),
-        value_len: f.value.len.to_u32(), pos_in_set: 0, set_size: 0,
-        role: ui.engine.Role.TextField.raw(), flags: 0, level: 0, acts: 0,
-    })
-    if focused { sh.a11y_focus = id; sh.a11y_focus_changed = true }
-    sh.a11y_dirty = true
 }

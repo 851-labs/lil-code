@@ -52,18 +52,12 @@ pub struct TextField {
     value: str = ""
     rev: u64 = 0
     selection: FieldSelection = FieldSelection {}
-    /// Display-only replacement for the selected range, with its own IME clause.
+    /// The line as it would be with the marked text in place of the selection.
     marked_line: str = ""
-    marked: FieldSelection = FieldSelection {}
-    clause: FieldSelection = FieldSelection {}
     undo_stack: FieldStack = FieldStack {}
     redo_stack: FieldStack = FieldStack {}
     group: FieldEdit = FieldEdit.Separate
     last_edit_ns: u64 = 0
-    pointer: FieldPointer = FieldPointer {}
-    /// For an app that gives the field its presses itself: `ui.Look.double_click_ns`.
-    double_click_ns: u64 = ui.DOUBLE_CLICK_NS
-    line: FieldLine = FieldLine {}
 }
 
 /// A single undo history cannot retain an unbounded number of large pastes.
@@ -120,7 +114,6 @@ pub fn TextField.set(mut f: TextField, text: str) {
     f.undo_stack = FieldStack {}
     f.redo_stack = FieldStack {}
     f.blur()
-    f.line = FieldLine {}
 }
 
 pub fn TextField.selected(f: TextField) -> str {
@@ -133,18 +126,13 @@ fn field_boundary(s: str, at: u64, forward: bool) -> u64 {
 }
 
 pub fn TextField.unmark(mut f: TextField) {
-    if f.marked_line.len == 0 { return }
     f.marked_line = ""
-    f.marked = FieldSelection {}
-    f.clause = FieldSelection {}
-    f.line.dirty = true
 }
 
 pub fn TextField.blur(mut f: TextField) {
     f.unmark()
     f.group = .Separate
     f.ended_preedit = false
-    f.pointer = FieldPointer {}
 }
 
 fn field_place(mut f: TextField, anchor: u64, caret: u64) {
@@ -176,21 +164,14 @@ fn field_splice(s: str, lo: u64, hi: u64, text: str) -> str {
     out
 }
 
-pub fn TextField.preedit(mut f: TextField, text: str, start: u64, end: u64) {
+pub fn TextField.preedit(mut f: TextField, text: str) {
     if f.read_only { return }
     f.ended_preedit = f.marked_line.len > 0
     f.unmark()
     f.group = .Separate
     let clean = field_single_line(text)
     if clean.len == 0 { return }
-    let lo = f.selection.start()
-    f.marked_line = field_splice(f.value, lo, f.selection.end(), clean)
-    f.marked = FieldSelection { anchor: lo, caret: lo + clean.len }
-    f.clause = FieldSelection {
-        anchor: lo + field_boundary(clean, start, false),
-        caret: lo + field_boundary(clean, end, false),
-    }
-    f.line.dirty = true
+    f.marked_line = field_splice(f.value, f.selection.start(), f.selection.end(), clean)
 }
 
 fn field_edit(mut f: TextField, lo: u64, hi: u64, text: str, kind: FieldEdit, ns: u64) -> FieldAction {
@@ -213,8 +194,6 @@ fn field_edit(mut f: TextField, lo: u64, hi: u64, text: str, kind: FieldEdit, ns
     // A joiner or regional indicator can merge both sides of the edit.
     let caret = field_boundary(f.value, lo + text.len, true)
     f.selection = FieldSelection { anchor: caret, caret }
-    f.pointer = FieldPointer {}
-    f.line.dirty = true
     .Changed
 }
 
@@ -265,6 +244,11 @@ fn field_history(mut f: TextField, redo: bool) -> FieldAction {
     f.selection = snapshot.selection
     f.value = move snapshot.value
     f.rev += 1
-    f.line.dirty = true
     .Changed
+}
+
+/// What Undo and Redo in the Edit menu can do, for the host.
+@budget(max_heap_allocs: 0)
+fn TextField.ime_active(f: TextField) -> u32 {
+    ui.ime_active(!f.undo_stack.entries.is_empty(), !f.redo_stack.entries.is_empty())
 }

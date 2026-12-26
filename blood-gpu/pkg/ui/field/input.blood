@@ -1,4 +1,4 @@
-/// Navigation, pointer selection and change application for a single-line TextField. Caret
+/// Navigation and change application for a single-line TextField. Caret
 /// steps, word runs and the shortcut table live in the shared `pkg/ui/text/edit_core.blood`.
 namespace ui
 
@@ -6,13 +6,6 @@ namespace ui
 @budget(max_heap_allocs: 0)
 priv fn field_step(s: str, from: u64, right: bool, unit: ui.CaretUnit) -> u64 {
     ui.edit_step(s, 0, s.len, from, right, unit)
-}
-
-/// The double-click run around `at` (`ui.edit_run`).
-@budget(max_heap_allocs: 0)
-fn field_run(s: str, at: u64) -> FieldSelection {
-    let (lo, hi) = ui.edit_run(s, 0, s.len, at)
-    FieldSelection { anchor: lo, caret: hi }
 }
 
 priv fn field_move(mut f: TextField, right: bool, extend: bool, unit: ui.CaretUnit) -> FieldAction {
@@ -75,53 +68,6 @@ pub fn TextField.key(mut f: TextField, ev: ui.engine.HostEvent) -> FieldAction {
         .Command { does } => field_command(mut f, does, ev.t_ns)
     }
 }
-
-@derive(Copy)
-struct FieldPointer {
-    down: bool = false
-    time: u64 = 0
-    x: f32 = 0.0
-    clicks: u32 = 0
-    origin: FieldSelection = FieldSelection {}
-}
-
-fn FieldPointer.repeated(p: FieldPointer, x: f32, ns: u64, within_ns: u64) -> bool {
-    p.clicks > 0 && ns > p.time && ns - p.time <= within_ns && std.f32.abs(x - p.x) <= 4.0
-}
-
-/// `at` is a byte offset returned by `hit`. Double-click then drag extends
-/// by whole words in either direction. Triple-click selects the entire line.
-pub fn TextField.press(mut f: TextField, at: u64, x: f32, extend: bool, ns: u64) {
-    let p = f.pointer
-    let again = !extend && p.repeated(x, ns, f.double_click_ns)
-    let clicks = if again { p.clicks % 3 + 1 } else { 1u32 }
-    let caret = field_boundary(f.value, at, false)
-    let span = if clicks == 3 { FieldSelection { anchor: 0, caret: f.value.len } }
-        else if clicks == 2 { field_run(f.value, caret) }
-        else { FieldSelection { anchor: if extend { f.selection.anchor } else { caret }, caret } }
-    field_place(mut f, span.anchor, span.caret)
-    f.pointer = FieldPointer { down: true, time: ns, x, clicks, origin: span }
-}
-
-pub fn TextField.drag(mut f: TextField, at: u64) {
-    let p = f.pointer
-    if !p.down || p.clicks == 3 { return }
-    let caret = field_boundary(f.value, at, false)
-    let origin = p.origin
-    if p.clicks != 2 {
-        field_place(mut f, origin.anchor, caret)
-    } else if caret < origin.start() {
-        let word = field_run(f.value, caret)
-        field_place(mut f, origin.end(), word.start())
-    } else if caret > origin.end() {
-        let word = field_run(f.value, f.value.prev_grapheme(caret))
-        field_place(mut f, origin.start(), word.end())
-    } else {
-        field_place(mut f, origin.anchor, origin.caret)
-    }
-}
-
-pub fn TextField.release(mut f: TextField) { f.pointer.down = false }
 
 /// Positions are UTF-8 bytes in the last committed value. The platform owns
 /// transient composition. A committed replacement is one undoable edit.

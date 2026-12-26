@@ -17,6 +17,17 @@ priv fn query_offsets(host: u64, text: str) -> Vec<f32> needs { ui.WindowHost } 
     out
 }
 
+/// The byte a press at `x` takes in a field with these offsets.
+priv fn hit(text: str, xs: Vec<f32>, x: f32) -> u32 {
+    let stops: Vec<ui.authority.GlyphStop> = []
+    let byte: u64 = 0u64
+    for i in 0..xs.len() {
+        stops.push(ui.authority.GlyphStop { byte, x: xs[i] })
+        if byte < text.len { byte = text.next_grapheme(byte) }
+    }
+    ui.engine.field_hit_stops(stops, 0u32, stops.len().to_u32(), x)
+}
+
 priv fn repeat_str(piece: str, count: u64) -> str {
     let s: str = ""
     for _ in 0..count {
@@ -49,7 +60,6 @@ test "field_offsets: live host handles LTR, RTL Hebrew/Arabic, UAX #9 mixed bidi
             defer real.close()
             assert real.is_open()
             let h = real.core.host_handle()
-            let font = ui.FieldFont { size: 13.0, face: 0u8 }
 
             // 1. Pure LTR ("hello"): monotonically increasing 0..W.
             let ltr = query_offsets(h, "hello")
@@ -59,11 +69,8 @@ test "field_offsets: live host handles LTR, RTL Hebrew/Arabic, UAX #9 mixed bidi
             for i: u64 in 0..5 {
                 assert ltr[i] < ltr[i + 1u64]
             }
-            let f_ltr = ui.TextField {}
-            f_ltr.set("hello")
-            f_ltr.layout(h, font, 200.0)
-            assert f_ltr.hit(0.5) == 0u64
-            assert f_ltr.hit(ltr[5u64] - 0.5) == 5u64
+            assert hit("hello", ltr, 0.5) == 0u32
+            assert hit("hello", ltr, ltr[5u64] - 0.5) == 5u32
 
             // 2. Pure RTL Hebrew ("שלום"): strictly decreasing W..0, right edge -> byte 0, left edge -> byte 8.
             let heb = query_offsets(h, "שלום")
@@ -73,11 +80,8 @@ test "field_offsets: live host handles LTR, RTL Hebrew/Arabic, UAX #9 mixed bidi
             for i: u64 in 0..4 {
                 assert heb[i] > heb[i + 1u64]
             }
-            let f_heb = ui.TextField {}
-            f_heb.set("שלום")
-            f_heb.layout(h, font, 200.0)
-            assert f_heb.hit(heb[0u64] - 0.5) == 0u64
-            assert f_heb.hit(0.5) == 8u64
+            assert hit("שלום", heb, heb[0u64] - 0.5) == 0u32
+            assert hit("שלום", heb, 0.5) == 8u32
 
             // 3. Pure RTL Arabic ("مرحبا"): strictly decreasing W..0, right edge -> byte 0, left edge -> byte 10.
             let arb = query_offsets(h, "مرحبا")
@@ -87,25 +91,19 @@ test "field_offsets: live host handles LTR, RTL Hebrew/Arabic, UAX #9 mixed bidi
             for i: u64 in 0..5 {
                 assert arb[i] > arb[i + 1u64]
             }
-            let f_arb = ui.TextField {}
-            f_arb.set("مرحبا")
-            f_arb.layout(h, font, 200.0)
-            assert f_arb.hit(arb[0u64] - 0.5) == 0u64
-            assert f_arb.hit(0.5) == 10u64
+            assert hit("مرحبا", arb, arb[0u64] - 0.5) == 0u32
+            assert hit("مرحبا", arb, 0.5) == 10u32
 
             // 4. Mixed LTR + RTL ("hi שלום"): LTR prefix increases, RTL interior decreases inside its visual span,
-            //    and TextField hit-testing reaches both the start and the trailing end of the line.
+            //    and a press reaches both the start and the trailing end of the line.
             let mix = query_offsets(h, "hi שלום")
             assert mix.len() == 8u64
             assert std.f32.abs(mix[0u64]) < 0.01
             assert mix[0u64] < mix[1u64] && mix[1u64] < mix[2u64] && mix[2u64] < mix[3u64]
             assert mix[4u64] > mix[5u64] && mix[5u64] > mix[6u64]
             assert mix[6u64] > mix[3u64] && mix[4u64] < mix[7u64]
-            let f_mix = ui.TextField {}
-            f_mix.set("hi שלום")
-            f_mix.layout(h, font, 200.0)
-            assert f_mix.hit(0.5) == 0u64
-            assert f_mix.hit(mix[7u64] - 0.5) == 11u64
+            assert hit("hi שלום", mix, 0.5) == 0u32
+            assert hit("hi שלום", mix, mix[7u64] - 0.5) == 11u32
 
             // 5. Mixed RTL + digits ("שלום 123"): RTL prefix decreases, digits increase inside (0, boundary).
             let rtl_num = query_offsets(h, "שלום 123")
@@ -460,152 +458,6 @@ test "field_offsets: utf8_scalar guards bounds and matches bidi_decode UTF-8 par
     let supp_rtl: Vec<u8> = [0xF0u8, 0x90u8, 0xA0u8, 0x80u8, 0x61u8]
     assert table_offsets_with(1u64, supp_rtl, [0u64, 4u64, 5u64], mut out) == 3u64
     assert near(out[0u64], 16.75) && near(out[1u64], 7.25) && near(out[2u64], 0.0)
-}
-
-test "field_offsets: FieldLine.shape sanitizes NaN, Inf, and negative font sizes" {
-    provide { ui.WindowHost } {
-        let nan_sz: f32 = 0.0 / 0.0
-        let pos_inf: f32 = 1.0 / 0.0
-        let neg_inf: f32 = -1.0 / 0.0
-        for bad in [nan_sz, pos_inf, neg_inf, -4.0] {
-            let f = ui.TextField {}
-            f.set("abc")
-            f.layout(0u64, ui.FieldFont { size: bad, face: 0u8 }, 100.0)
-            assert !f.line.dirty && f.line.font.size == 0.0 && f.line.width == 0.0
-            assert f.line.x.len() == 4u64 && std.f32.is_finite(f.caret_x()) && f.caret_x() == 0.0
-            for x in f.line.x {
-                assert std.f32.is_finite(x) && x == 0.0
-            }
-            // Repeated layout with the same sanitized size must hit the shape cache (sentinel stays).
-            f.line.width = 7.0
-            f.layout(0u64, ui.FieldFont { size: bad, face: 0u8 }, 100.0)
-            assert f.line.width == 7.0
-        }
-        let ok = ui.TextField {}
-        ok.set("abc")
-        ok.layout(0u64, ui.FieldFont { size: nan_sz, face: 0u8 }, 100.0)
-        assert ok.line.width == 0.0
-        ok.layout(0u64, ui.FieldFont { size: 10.0, face: 0u8 }, 100.0)
-        assert ok.line.font.size == 10.0 && near(ok.line.width, 16.5) && ok.line.x.len() == 4u64
-    }
-}
-
-test "FieldLine.shape sanitizes non-finite letter_spacing and preserves negative tracking" {
-    provide { ui.WindowHost } {
-        for bad in [std.f32.NAN, std.f32.INFINITY, std.f32.NEG_INFINITY, -0.0] {
-            let f = ui.TextField {}
-            f.set("abc")
-            f.layout(0, ui.FieldFont { size: 10.0, letter_spacing: bad }, 100.0)
-            assert !f.line.dirty
-            assert f.line.font.letter_spacing.to_bits() == 0
-            assert f.line.x.len() == 4
-            assert near(f.line.x[1], 5.5)
-            assert near(f.line.x[2], 11.0)
-            assert near(f.line.x[3], 16.5)
-            assert near(f.line.width, 16.5)
-            // Repeated layout with the same input or 0.0 must hit the shape cache.
-            f.line.width = 7.0
-            f.layout(0, ui.FieldFont { size: 10.0, letter_spacing: bad }, 100.0)
-            assert f.line.width == 7.0
-            f.layout(0, ui.FieldFont { size: 10.0, letter_spacing: 0.0 }, 100.0)
-            assert f.line.width == 7.0
-        }
-
-        let tracked = ui.TextField {}
-        tracked.set("abc")
-        tracked.layout(0, ui.FieldFont { size: 10.0, letter_spacing: std.f32.NAN }, 100.0)
-        tracked.layout(0, ui.FieldFont { size: 10.0, letter_spacing: -1.0 }, 100.0)
-        assert tracked.line.font.letter_spacing == -1.0
-        assert near(tracked.line.width, 13.5)
-        tracked.line.width = 7.0
-        tracked.layout(0, ui.FieldFont { size: 10.0, letter_spacing: -1.0 }, 100.0)
-        assert tracked.line.width == 7.0
-        tracked.layout(0, ui.FieldFont { size: 10.0, letter_spacing: std.f32.INFINITY }, 100.0)
-        assert tracked.line.font.letter_spacing.to_bits() == 0
-        assert near(tracked.line.width, 16.5)
-        tracked.layout(0, ui.FieldFont { size: 10.0, letter_spacing: 1.5 }, 100.0)
-        assert tracked.line.font.letter_spacing == 1.5
-        assert near(tracked.line.width, 21.0)
-        tracked.layout(0, ui.FieldFont { size: 10.0, letter_spacing: -20.0 }, 100.0)
-        assert tracked.line.font.letter_spacing == -20.0
-        assert tracked.line.width == 0.0
-    }
-}
-
-test "FieldFont forwards tabular_digits and invalidates the FieldLine.shape cache" {
-    // Font.feature_bits puts tabular_digits at bit 9 (512); measure_key and run_style shift by 8.
-    let tabular_bit: u32 = 1 << 17
-    let plain = ui.FieldFont { size: 10.0, face: 2 }
-    let tabular = ui.FieldFont { size: 10.0, face: 2, tabular_digits: true }
-    assert !plain.text_font().tabular_digits
-    assert tabular.text_font().tabular_digits
-    assert plain.text_font().measure_key() == 2
-    assert tabular.text_font().measure_key() == (2 | tabular_bit)
-    assert plain.text_font().run_style() == 0
-    assert tabular.text_font().run_style() == tabular_bit
-
-    let tracked_plain = ui.FieldFont { size: 10.0, face: 2, letter_spacing: -0.5 }
-    let tracked_tabular = ui.FieldFont {
-        size: 10.0, face: 2, letter_spacing: -0.5, tabular_digits: true,
-    }
-    let key_off = tracked_plain.text_font().measure_key()
-    let key_on = tracked_tabular.text_font().measure_key()
-    assert (key_off & tabular_bit) == 0
-    assert key_off != 2
-    assert key_on == (key_off | tabular_bit)
-
-    provide { ui.WindowHost } {
-        let f = ui.TextField {}
-        f.set("123")
-        f.layout(0, plain, 100.0)
-        assert !f.line.font.tabular_digits
-        assert near(f.line.width, 16.5)
-        f.line.width = 7.0
-        f.layout(0, plain, 100.0)
-        assert f.line.width == 7.0
-
-        f.layout(0, tabular, 100.0)
-        assert f.line.font.tabular_digits
-        assert near(f.line.width, 16.5)
-        f.line.width = 7.0
-        f.layout(0, tabular, 100.0)
-        assert f.line.width == 7.0
-
-        f.layout(0, plain, 100.0)
-        assert !f.line.font.tabular_digits
-        assert near(f.line.width, 16.5)
-
-        let white = ui.Color.srgb(255, 255, 255, 1.0)
-        let ink = ui.FieldInk { text: white, placeholder: white, selection: white, caret: white }
-        let viewport = ui.Rect.new(0.0, 0.0, 100.0, 20.0)
-        let banded = ui.engine.RUN_CLIP_INDEX | ui.engine.RUN_BANDED
-
-        let fb_plain = ui.engine.FrameBuffers.new()
-        let bytes_plain: Vec<u8> = []
-        f.paint(mut fb_plain, mut bytes_plain, viewport, "000", ink, false)
-        assert fb_plain.runs.len() == 1
-        assert (fb_plain.runs[0].align & ui.engine.RUN_BANDED) == 0
-
-        let nan_tabular = ui.FieldFont {
-            size: 10.0, face: 2, letter_spacing: std.f32.NAN, tabular_digits: true,
-        }
-        f.layout(0, nan_tabular, 100.0)
-        let fb_tabular = ui.engine.FrameBuffers.new()
-        let bytes_tabular: Vec<u8> = []
-        f.paint(mut fb_tabular, mut bytes_tabular, viewport, "000", ink, false)
-        assert fb_tabular.runs.len() == 1
-        assert (fb_tabular.runs[0].align & banded) == banded
-        assert std.simd.f32x4.to_array(fb_tabular.runs[0].clip)[1].to_bits() == tabular_bit
-
-        let empty = ui.TextField {}
-        empty.layout(0, tabular, 100.0)
-        let fb_placeholder = ui.engine.FrameBuffers.new()
-        let bytes_placeholder: Vec<u8> = []
-        empty.paint(mut fb_placeholder, mut bytes_placeholder, viewport, "000", ink, false)
-        assert fb_placeholder.runs.len() == 1
-        assert (fb_placeholder.runs[0].align & banded) == banded
-        assert std.simd.f32x4.to_array(fb_placeholder.runs[0].clip)[1].to_bits() == tabular_bit
-    }
 }
 
 test "field_offsets: field_slide_info advances cursor monotonically and resets on backtrack" {

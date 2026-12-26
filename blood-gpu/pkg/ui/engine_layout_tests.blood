@@ -190,7 +190,6 @@ test "indexed groups preserve scoped field identity, box, font, accessibility, m
     provide { ui.WindowHost } {
         let app = Form {}
         app.name.set("Hi")
-        app.name.layout(0, ui.FieldFont { size: 17.0, face: ui.FACE_MEDIUM }, 128.0)
         let w = ui.Scene.open<Msg>(16, 220.0, 100.0)
         let sh = ui.Window.headless(.Dark)
         w.prefer(.Instant)

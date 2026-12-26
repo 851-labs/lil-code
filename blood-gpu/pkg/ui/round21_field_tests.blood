@@ -528,7 +528,7 @@ test "Round 21: single-grapheme IME commit breaks undo coalescing while ordinary
     // coalesces (undo leaves "", not "a"), while genuine commits after a clear use COMMIT_COMPOSED.
     provide { ui.WindowHost } {
         let tf = ui.TextField {}
-        tf.preedit("に", 3u64, 3u64)
+        tf.preedit("に")
         assert tf.handle(0u64, ui.engine.HostEvent { kind: ui.engine.EV_PREEDIT, mods: 0u32, a: 0, b: 0, t_ns: 200u64 }) is .Handled
         assert tf.handle(0u64, ui.engine.HostEvent { kind: ui.engine.EV_TEXT, mods: 0u32, a: 0, b: 'a', t_ns: 210u64 }) is .Changed
         assert tf.handle(0u64, ui.engine.HostEvent { kind: ui.engine.EV_TEXT, mods: 0u32, a: 0, b: 'b', t_ns: 220u64 }) is .Changed
@@ -536,7 +536,7 @@ test "Round 21: single-grapheme IME commit breaks undo coalescing while ordinary
         assert tf.handle(0u64, ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 1u32, a: 'z', b: 0, t_ns: 230u64 }) is .Changed
         assert tf.value == ""
 
-        tf.preedit("に", 3u64, 3u64)
+        tf.preedit("に")
         assert tf.handle(0u64, ui.engine.HostEvent { kind: ui.engine.EV_PREEDIT, mods: 0u32, a: 0, b: 0, t_ns: 240u64 }) is .Handled
         assert tf.commit("a", 250u64) is .Changed
         assert tf.commit("b", 260u64) is .Changed
@@ -544,7 +544,7 @@ test "Round 21: single-grapheme IME commit breaks undo coalescing while ordinary
         assert tf.handle(0u64, ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 1u32, a: 'z', b: 0, t_ns: 270u64 }) is .Changed
         assert tf.value == ""
 
-        tf.preedit("に", 3u64, 3u64)
+        tf.preedit("に")
         assert tf.handle(0u64, ui.engine.HostEvent { kind: ui.engine.EV_PREEDIT, mods: 0u32, a: 0, b: 0, t_ns: 280u64 }) is .Handled
         assert tf.commit_ime("日", 290u64) is .Changed
         assert tf.commit("x", 300u64) is .Changed

@@ -566,7 +566,7 @@ test "phase0: TextField pure commit, preedit, selection, cut, and paste hold" {
     assert f.selected() == "ell"
     assert f.cut() == .Changed && f.value == "ho"
     assert f.paste("ELL") == .Changed && f.value == "hELLo"
-    f.preedit("ka", 0u64, 2u64)
+    f.preedit("ka")
     assert f.value == "hELLo"
     assert f.commit_ime("か", 2_000u64) == .Changed
     // Caret stays at byte 4 (right after pasted "ELL", before "o").
