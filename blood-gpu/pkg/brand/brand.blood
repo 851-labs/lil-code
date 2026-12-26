@@ -64,11 +64,11 @@ pub fn Mark.size(s: Mark, points: f32, weight: u8 = ui.SYMBOL_REGULAR) -> ui.Siz
 
 /// How to draw a mark on its own. It sits in the middle of `room`, or of a box as large as `size` says.
 @derive(Copy) pub struct Look {
-    points: f32 = 13.0
-    weight: u8 = ui.SYMBOL_REGULAR
-    room: Option<ui.Size> = .None
+    pub points: f32 = 13.0
+    pub weight: u8 = ui.SYMBOL_REGULAR
+    pub room: Option<ui.Size> = .None
     /// For a mark on glass.
-    overlay: bool = false
+    pub overlay: bool = false
 }
 
 /// A mark that VoiceOver calls `name`. Follow it with `v.decorative()` when the words beside it say the same.

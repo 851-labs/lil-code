@@ -66,7 +66,7 @@ struct State {
     asked: u64 = 0
     front: WinId = .Gallery
     review: Review = Review {}
-    tools: replay.tools.Tools = replay.tools.Tools {}
+    tools: replay.tools.Tools = replay.tools.Tools.new()
 }
 
 fn State.open(id: str) -> State {

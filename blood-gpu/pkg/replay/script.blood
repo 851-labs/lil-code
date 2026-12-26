@@ -28,7 +28,7 @@ namespace replay.script
     Size { w: u32, h: u32 }
     Quit
 }
-@derive(Eq) pub struct Step { at_ms: u64, act: Act, side: bool = false }
+@derive(Eq) pub struct Step { pub at_ms: u64, pub act: Act, pub side: bool = false }
 
 /// Events for a movement come at this distance, twice for each frame of a 120 Hz display.
 priv const EVERY_MS: u64 = 4

@@ -45,7 +45,7 @@ pub fn leave<S: std.Storable>(
 
 /// What a newer image starts with. `state` is missing when it has another shape now.
 pub struct Taken<S: std.Storable> {
-    pub window: u64, pub state: Option<S>, pub page: str, pub look: ui.Appearance, folder: str, image: u64
+    pub window: u64, pub state: Option<S>, pub page: str, pub look: ui.Appearance, priv folder: str, priv image: u64
 }
 
 pub fn take<S: std.Storable>(kept: u64) -> Taken<S> {

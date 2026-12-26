@@ -1,14 +1,8 @@
 {
-  "pkg/brand": {
-    "fields": 4
-  },
   "pkg/client": {
     "fields": 99
   },
   "pkg/kit": {
     "cases": 1
-  },
-  "pkg/replay": {
-    "fields": 34
   }
 }

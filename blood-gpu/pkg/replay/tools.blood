@@ -18,45 +18,46 @@ priv const SLEEP_MS: u64 = 1000
 
 pub struct Tools {
     /// Where `./b hot` puts newer images, the number of the next one, and whether it is there.
-    hot: str = ""
-    image: u64 = 1
-    reload: bool = false
+    pub hot: str = ""
+    pub image: u64 = 1
+    pub reload: bool = false
 
     /// `--slow`: everything takes four times as long. `slowed` is when the app's clock was last held back.
-    slow: bool = false
-    slowed: u64 = 0
+    pub slow: bool = false
+    priv slowed: u64 = 0
     /// `--calm`: Reduce Motion for this window alone.
     pub calm: bool = false
 
-    hud: bool = false
-    log: replay.hud.FrameLog = replay.hud.FrameLog {}
-    hud_drawn: u64 = 0
-    hud_seq: u64 = 0
+    pub hud: bool = false
+    priv log: replay.hud.FrameLog = replay.hud.FrameLog {}
+    priv hud_drawn: u64 = 0
+    priv hud_seq: u64 = 0
 
     /// A script is running.
-    running: bool = false
-    steps: Vec<replay.script.Step> = []
+    priv running: bool = false
+    pub steps: Vec<replay.script.Step> = []
     /// Where pictures go, from `--out`. Empty until somebody says.
     pub folder: str = ""
-    next: u64 = 0
-    started: u64 = 0
-    finger: Option<(f32, f32)> = .None
-    last_busy: u64 = 0
-    settling: u64 = 0
+    priv next: u64 = 0
+    priv started: u64 = 0
+    priv finger: Option<(f32, f32)> = .None
+    priv last_busy: u64 = 0
+    priv settling: u64 = 0
     /// The window beside the main one, for the steps that name it. The owner tells before every `turn`.
     pub other: Option<Other> = .None
 
     /// The page being measured, or empty.
-    bench: str = ""
-    idle_from: u64 = 0
-    idle_seq: u64 = 0
-    idle_turns: u64 = 0
-    settled: bool = true
+    pub bench: str = ""
+    priv idle_from: u64 = 0
+    priv idle_seq: u64 = 0
+    priv idle_turns: u64 = 0
+    priv settled: bool = true
     /// When the script began, how long it took and whether it had to stop early.
-    began: u64 = 0
-    ran_ns: u64 = 0
-    cut_short: bool = false
+    priv began: u64 = 0
+    priv ran_ns: u64 = 0
+    priv cut_short: bool = false
 }
+pub fn Tools.new() -> Tools { Tools {} }
 
 /// A second window as a script sees it: its host, whether it moves, and where `Tools.seeks` is in it.
 @derive(Copy) pub struct Other { pub host: u64, pub moving: bool, pub at: Option<ui.Rect> }

@@ -43,5 +43,5 @@ struct State {
     look_set: ui.Appearance = .System
     /// `--probe`: only moving glass between marks.
     probe: bool = false
-    tools: replay.tools.Tools = replay.tools.Tools {}
+    tools: replay.tools.Tools = replay.tools.Tools.new()
 }

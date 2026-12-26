@@ -2,13 +2,13 @@
 namespace replay.report
 
 @derive(Copy) pub struct Idle {
-    ms: u64
+    pub ms: u64
     /// Frames presented while nothing happened. It must be 0.
-    frames: u64
+    pub frames: u64
     /// Times the loop woke up.
-    turns: u64
+    pub turns: u64
     /// Whether the page came to rest by itself.
-    settled: bool
+    pub settled: bool
 }
 
 priv fn num(x: f64) -> str { std.text.fmt_f64_fixed(x, 3) }

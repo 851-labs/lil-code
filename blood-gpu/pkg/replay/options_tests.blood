@@ -3,7 +3,7 @@ namespace replay.options
 
 /// Reads a command line for an app with the options `--probe` and `--wide N`.
 priv fn given(args: [str]) -> Result<(Options, replay.tools.Tools), str> needs { std.sys.Fs } {
-    let k = replay.tools.Tools {}
+    let k = replay.tools.Tools.new()
     let read = try read(mut k, args) { option, _value =>
         match option { "--probe" => .Flag, "--wide" => .Value, _ => .Unknown }
     }

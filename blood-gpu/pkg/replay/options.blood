@@ -6,7 +6,7 @@ pub struct Options {
     /// What was named without an option or with `--page`: stories or sections.
     pub names: Vec<str> = []
     pub bench: bool = false
-    script: str = ""
+    priv script: str = ""
 }
 
 /// How many arguments an app's own option takes, with itself.
