@@ -47,7 +47,11 @@ struct Edit {
     field: ui.TextField
     /// The field had the keyboard, so losing it ends the editing.
     seen: bool = false
+    /// Why it can't be the name, or "". Asking every neighbor takes too long for each frame.
+    problem: str = ""
 }
+
+fn Edit.node(e: Edit) -> u64 { match e.what { .Old(i) => i, .New { .. } => DRAFT } }
 
 pub enum Msg {
     Rows(kit.list.Act)
@@ -60,6 +64,8 @@ pub enum Msg {
     /// Something may take so long that it shows.
     Look
     Land(u64)
+    /// What this folder holds is needed.
+    Ask(u64)
 }
 
 /// What the owner should do or know. Nodes are named by their `id`, and the top level by `.None`.
@@ -99,7 +105,7 @@ priv fn about(n: Nodes, edit: Option<Edit>, row: u64) -> kit.list.Row {
     kit.list.Row { key: n.all[node].node.id.hash(), busy }
 }
 priv fn State.id_of(s: State, node: u64) -> Option<str> {
-    if node == ROOT { .None } else { .Some(s.nodes.all[node].node.id.clone()) }
+    if node == ROOT || node == DRAFT { .None } else { .Some(s.nodes.all[node].node.id.clone()) }
 }
 priv fn State.place(s: State, id: Option<str>) -> Option<u64> {
     match id { .Some(name) => s.nodes.find(name), .None => .Some(ROOT) }
@@ -119,6 +125,11 @@ priv fn State.relay(mut s: State, fallback: Option<u64>) {
         } else if n > 0 {
             s.rows.picks.stand(std.num.min(row, n - 1))
         }
+    }
+    // A name whose row went away can't be finished.
+    if s.edit is .Some(e) && s.nodes.row_of(e.node()) is .None {
+        s.edit = .None
+        s.nodes.draft = .None
     }
 }
 
@@ -212,6 +223,7 @@ pub fn State.row_id(s: State, id: str) -> ui.Id { s.rows.row_id(id.hash()) }
 /// Edits the name of a node in its row.
 pub fn State.begin_rename(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
     let .Some(i) = s.nodes.find(id) else { return }
+    s.nodes.draft = .None
     if !s.choose(id, cmds.now()) { return }
     let name: view str = s.nodes.all[i].node.name
     let field = ui.TextField {}
@@ -229,6 +241,7 @@ pub fn State.begin_new(mut s: State, parent: Option<str>, folder: bool, mut cmds
     s.edit = .Some(Edit { what: .New { folder }, field: ui.TextField {} })
     s.relay(.None)
     if s.nodes.row_of(DRAFT) is .Some(row) { s.rows.reveal(row, cmds.now()) }
+    if s.nodes.all[i].stock is .Unknown && i != ROOT { cmds.send(.Ask(i)) }
     cmds.focus(s.field_id(DRAFT))
 }
 priv fn State.field_id(s: State, key: u64) -> ui.Id {
@@ -240,10 +253,16 @@ priv fn stem(name: str) -> u64 {
     for i in 1..name.len() { if name.byte(i) == '.' { at = i } }
     if at == 0 { name.len() } else { at }
 }
-/// Why this can't be the name, or "" if it can.
-fn State.problem(s: State) -> str {
-    let .Some(e) = s.edit else { return "" }
+fn State.problem(s: State) -> str { match s.edit { .Some(e) => e.problem.clone(), .None => "" } }
+/// Asks again whether what is typed can be the name.
+priv fn State.judge(mut s: State) {
+    let .Some(e) = s.edit else { return }
+    let problem = s.fault(e)
+    s.edit = .Some(Edit { what: e.what, field: e.field.clone(), seen: e.seen, problem: move problem })
+}
+priv fn State.fault(s: State, e: Edit) -> str {
     let name = e.field.value.trim()
+    if name == "." || name == ".." { return "“$name” can’t be a name." }
     if name.contains("/") { return "A name can’t have a slash." }
     let (folder, own) = match e.what {
         .Old(i) => (s.nodes.all[i].parent, i), .New { .. } => (s.nodes.draft ?? ROOT, DRAFT)
@@ -262,6 +281,7 @@ priv fn State.settle_edit(mut s: State) {
         s.nodes.draft = .None
         s.edit = .None
     }
+    s.judge()
 }
 priv fn State.end_edit(mut s: State, keep: bool) -> Option<Out> {
     let fine = s.problem().is_empty()
@@ -295,12 +315,13 @@ priv fn State.toggle(mut s: State, node: u64, deep: bool, mut cmds: ui.Cmds<Msg>
     if deep { s.nodes.open_all(node, open) } else { s.nodes.all[node].open = open }
     let chosen = s.rows.picks.count()
     s.relay(.Some(node))
-    if open && s.nodes.all[node].stock is .Unknown {
-        s.nodes.all[node].stock = .Asked { at: cmds.now() }
-        cmds.after(std.time.millis(PATIENCE_MS), .Look)
-        return .Some(.Load(s.nodes.all[node].node.id.clone()))
-    }
+    if open && s.nodes.all[node].stock is .Unknown { return s.ask(node, mut cmds) }
     if s.rows.picks.count() != chosen { .Some(.Chose) } else { .None }
+}
+priv fn State.ask(mut s: State, node: u64, mut cmds: ui.Cmds<Msg>) -> Option<Out> {
+    s.nodes.all[node].stock = .Asked { at: cmds.now() }
+    cmds.after(std.time.millis(PATIENCE_MS), .Look)
+    .Some(.Load(s.nodes.all[node].node.id.clone()))
 }
 priv fn State.open_row(mut s: State, row: u64, keep: bool, mut cmds: ui.Cmds<Msg>) -> Option<Out> {
     let node = s.nodes.lines[row].node
@@ -329,6 +350,7 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out
             let field = e.field.clone()
             let _ = field.apply_change(change)
             s.edit = .Some(Edit { what: e.what, field: move field, seen: e.seen })
+            s.judge()
         }
         .Name(.Enter) => {
             if !s.problem().is_empty() { return .None }
@@ -340,7 +362,7 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out
             return s.end_edit(false)
         }
         .NameSeen => if s.edit is .Some(e) {
-            s.edit = .Some(Edit { what: e.what, field: e.field.clone(), seen: true })
+            s.edit = .Some(Edit { what: e.what, field: e.field.clone(), seen: true, problem: e.problem.clone() })
         }
         .NameLeft => return s.end_edit(true)
         .Aim(node) => {
@@ -353,6 +375,7 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out
             if s.nodes.all[node].live && !s.nodes.all[node].open { return s.toggle(node, false, mut cmds) }
         }
         .Look => {}
+        .Ask(node) => if s.nodes.all[node].live && s.nodes.all[node].stock is .Unknown { return s.ask(node, mut cmds) }
         .Land(node) => {
             s.aim = .None
             s.wait += 1
@@ -377,7 +400,7 @@ priv fn State.heed(mut s: State, move e: kit.list.Event, mut cmds: ui.Cmds<Msg>)
             s.open_row(row, how is .Pointer, mut cmds)
         }
         .Menu(row) => .Some(.Menu(match row { .Some(i) => s.id_of(s.nodes.lines[i].node), .None => .None }))
-        .Lifted { row, how } => .Some(.Carry(how.carry(s.nodes.all[s.nodes.lines[row].node].node.id)))
+        .Lifted { row, how } => if s.nodes.lines[row].node == DRAFT { .None } else { .Some(.Carry(how.carry(s.nodes.all[s.nodes.lines[row].node].node.id))) }
         .Carried(m) => .Some(.Carry(move m))
         .Key { .. } => .None
     }
@@ -408,13 +431,13 @@ priv fn State.key(mut s: State, key: ui.KeyIn, mods: ui.Mods, mut cmds: ui.Cmds<
         }
         .Up => if mods.cmd { s.go_up(row, now) } else { .Other }
         .Down => if mods.cmd { .Mine(s.open_row(row, true, mut cmds)) } else { .Other }
-        .Enter | .F { .. } => {
+        .Enter | .F { n: 2 } => {
             if !s.o.edits { return .Other }
             let id = s.nodes.all[node].node.id.clone()
             s.begin_rename(id, mut cmds)
             .Mine(.None)
         }
-        .Backspace => .Mine(if s.rows.picks.count() > 0 { .Some(.Remove) } else { .None })
+        .Backspace => if !mods.cmd { .Other } else { .Mine(if s.rows.picks.count() > 0 { .Some(.Remove) } else { .None }) }
         _ => .Other
     }
 }

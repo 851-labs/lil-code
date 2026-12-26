@@ -14,7 +14,7 @@ priv fn files(names: [str]) -> Vec<Node> {
     }
     out
 }
-priv fn rows(s: Nodes) -> Vec<str> { [s.name(l) for l in s.lines] }
+priv fn rows(s: Nodes) -> Vec<str> { [if l.node == DRAFT { "" } else { s.name(l) } for l in s.lines] }
 
 test "folders come first, and numbers in names count as numbers" {
     let n = Nodes.new(false)
@@ -42,6 +42,18 @@ test "a folder that is read again keeps what is still there, open and all" {
     assert rows(n) == ["x"] && n.count() == 1 && n.free.len() == 5
     n.fill(ROOT, files(["x", "y"]))
     assert n.free.len() == 4
+}
+
+test "a file that became a folder stays, and so does one that is told in its new folder first" {
+    let n = Nodes.new(false)
+    n.fill(ROOT, files(["p/", "q/", "x"]))
+    n.fill(ROOT, [Node.folder("p/", "p"), Node.folder("q/", "q"), Node.folder("x", "x")])
+    assert n.count() == 3 && n.all[n.find("x") ?? ROOT].node.folder
+    let (p, q) = (n.find("p/") ?? ROOT, n.find("q/") ?? ROOT)
+    n.fill(p, files(["y"]))
+    n.fill(q, files(["y"]))
+    n.fill(p, [])
+    assert n.count() == 4 && n.all[n.find("y") ?? ROOT].parent == q
 }
 
 test "a folder counts the marks below it wherever they go" {
@@ -199,6 +211,31 @@ test "something new gets its name in its folder, and nothing is made without one
     d.click("zoo.md")
     d.frames(2)
     assert d.page.tree.nodes.row_of(DRAFT) is .None && d.page.said == ["make new.ts in src/", "open zoo.md"]
+}
+
+test "a name being typed goes with its row, and asks for what its folder holds" {
+    let d = project(Options { joins: true })
+    d.page.tree.fill(.Some("lib/"), files(["deep/"]))
+    d.say(.NewIn("lib/"))
+    d.frames(2)
+    // The folder in the middle of "lib/deep" has a row of its own for this.
+    assert shown(d) == ["src", "lib", "", "deep", "a.ts", "b.ts", "notes.txt", "zoo.md"]
+    d.kind("half")
+    let at = d.place("New file")
+    d.right_click_at(20.0, at.y + 12.0)
+    d.click("Close src")
+    d.click("Open src")
+    d.frames(2)
+    assert d.page.said == [] && d.page.tree.edit is .None
+    d.say(.NewIn("deep/"))
+    d.frames(2)
+    assert d.page.said == ["load deep/"]
+    d.page.tree.fill(.Some("deep/"), files(["one"]))
+    d.kind("ONE")
+    assert d.shows("“ONE” is already here.")
+    let sink = ui.Cmds.new<Msg>()
+    d.page.tree.begin_rename("a.ts", mut sink)
+    assert d.page.tree.nodes.draft is .None && d.page.tree.nodes.row_of(DRAFT) is .None
 }
 
 test "a file held over a closed folder opens it and goes in, but not where it is already" {

@@ -174,19 +174,14 @@ priv fn draw_arrow(
 /// The field for a name, from `x` to the end of the row.
 priv fn State.draw_field(s: State, mut v: ui.View<Msg>, p: kit.Palette, x: f32, w: f32) {
     let .Some(e) = s.edit else { return }
-    let bad = !s.problem().is_empty()
     // The words stay where the name was.
     let left = x - 6.0
     let wide = std.num.max(w - left - PAD, 40.0)
     let label = match e.what { .Old(_) => "Name", .New { folder } => if folder { "Folder name" } else { "File name" } }
     kit.place(mut v, "edit", ui.Rect.new(left, (ROW - FIELD) / 2.0, wide, FIELD)) { mut v =>
         let id = kit.field_id(v.scope_id().child("name"))
-        kit.owned_field(mut v, "name", label, e.field, kit.Field { w: wide, h: FIELD }, p) { move c => .Name(move c) }
-        if bad {
-            kit.ornament(mut v, "bad", ui.Rect.new(0.0, 0.0, wide, FIELD), ui.Style {
-                border_w: 1.5, border: .Some(p.red), radius: kit.RADIUS_FIELD, blocks_input: false
-            }) { mut _v => }
-        }
+        let look = kit.Field { w: wide, h: FIELD, problem: s.problem() }
+        kit.owned_field(mut v, "name", label, e.field, look, p) { move c => .Name(move c) }
         let here = v.is_focused(id)
         if here && !e.seen { v.tell(.NameSeen) }
         if !here && e.seen { v.tell(.NameLeft) }

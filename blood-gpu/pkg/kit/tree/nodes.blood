@@ -91,9 +91,18 @@ fn Nodes.fill(mut s: Nodes, parent: u64, move nodes: Vec<Node>) {
             kids.push(i)
             continue
         }
-        // An id that shows up a second time would make two rows of one thing.
-        if was is .Some(_) { continue }
-        kids.push(s.add(parent, move n))
+        if was is .Some(i) {
+            // An id that comes a second time would make two rows of one thing, and a folder can't be in itself.
+            if kept.contains(i) || s.holds(i, parent) { continue }
+            // It was a file and is a folder now, or it was somewhere else.
+            if s.all[i].parent == parent {
+                old.retain({ k => k != i })
+                s.drop(i)
+            } else { s.remove(i) }
+        }
+        let i = s.add(parent, move n)
+        let _ = kept.insert(i)
+        kids.push(i)
     }
     for i in old { if !kept.contains(i) { s.drop(i) } }
     s.sort(mut kids)
@@ -265,7 +274,8 @@ fn Nodes.lay(mut s: Nodes) {
 priv fn Nodes.end_of_chain(s: Nodes, top: u64) -> u64 {
     let i = top
     if !s.joins { return i }
-    while s.all[i].node.folder && s.all[i].kids.len() == 1 && s.all[s.all[i].kids[0]].node.folder {
+    // The row for something new comes right below its folder, so that one ends the chain.
+    while s.draft != .Some(i) && s.all[i].node.folder && s.all[i].kids.len() == 1 && s.all[s.all[i].kids[0]].node.folder {
         i = s.all[i].kids[0]
     }
     i
