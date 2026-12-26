@@ -127,3 +127,45 @@ test "a tab that changes doesn't pull the strip back to the selected one" {
     d.frames(60)
     assert (d.scene.rect_of(kit.strip.tab_id(bar, "zsh")) ?? ui.Rect.zero()).x == first
 }
+
+test "whatever closes, comes and moves under a drag, each tab is there once and nothing stays in the hand" {
+    verify.property(seed: 961, trials: 80) { mut t =>
+        let d = rig()
+        let down = false
+        let rows = [middle(d, "Overview, pinned").1, middle(d, "zsh").1]
+        for _ in 0..t.pick(30) {
+            let pane = t.pick(2)
+            let tabs = ids(d, pane)
+            let (x, y) = (t.pick(700).to_f32(), t.pick(260).to_f32())
+            let does = t.pick(9)
+            t.show("does", does)
+            match does {
+                0 | 1 => if !down {
+                    d.send(.Down { x, y: rows[pane] })
+                    d.send(.Move { x: x + 8.0, y: rows[pane] })
+                    down = true
+                }
+                2 | 3 => d.send(.Move { x, y: if t.bool() { rows[pane] } else { y } })
+                4 => if down {
+                    d.send(.Up { x, y: if t.bool() { rows[pane] } else { y } })
+                    down = false
+                }
+                5 => if !tabs.is_empty() { d.say(.Close { pane, id: tabs[t.pick(tabs.len())].clone() }) }
+                6 => d.say(.Add(pane))
+                7 => d.key([ui.KeyIn.Left, .Right, .Escape, .Delete][t.pick(4)], ui.Mods { opt: t.bool() })
+                _ => if !tabs.is_empty() { d.say(.Pin { pane, id: tabs[t.pick(tabs.len())].clone() }) }
+            }
+            if t.bool() { d.frames(t.pick(20)) }
+            let all = ids(d, 0)
+            for id in ids(d, 1) { all.push(id.clone()) }
+            for i in 0..all.len() { if all[i + 1..].any({ id => id == all[i] }) { return false } }
+            for one in d.page.inner.panes {
+                if one.tabs.is_empty() != one.selected.is_empty() { return false }
+                if !one.tabs.is_empty() && !one.tabs.any({ tab => tab.id == one.selected }) { return false }
+            }
+        }
+        if down { d.send(.Up { x: 1.0, y: 1.0 }) }
+        d.wait(3000)
+        d.page.inner.carry.held() is .None
+    }
+}
