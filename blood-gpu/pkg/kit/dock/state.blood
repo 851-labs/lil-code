@@ -144,7 +144,8 @@ fn State.chosen<Msg2>(s: State, mut cmds: ui.Cmds<Msg2>) -> Option<Out> {
     if s.keys { cmds.focus(s.box_of(id)) }
     .Some(.Focused(id))
 }
-priv fn State.box_of(s: State, id: PaneId) -> ui.Id { s.at.child(id.key()).child("box") }
+/// The box of a pane, with everything in it: its children are what `body` draws.
+pub fn State.box_of(s: State, id: PaneId) -> ui.Id { s.at.child(id.key()).child("box") }
 fn PaneId.key(id: PaneId) -> str { "pane-${id.n}" }
 fn Grip.key(g: Grip) -> str { "grip-${g.split}-${g.at}" }
 
@@ -179,30 +180,32 @@ priv fn State.act<Msg2>(mut s: State, act: Act, mut cmds: ui.Cmds<Msg2>) -> Opti
     .None
 }
 
-/// The keys that Mac terminals and editors use for panes. An app asks this first where its own keys arrive, or puts
-/// the same ones into its menus.
+priv const CMD: ui.Mods = ui.Mods { cmd: true }
+priv const CMD_SHIFT: ui.Mods = ui.Mods { cmd: true, shift: true }
+priv const CMD_OPT: ui.Mods = ui.Mods { cmd: true, opt: true }
+priv const CMD_CTRL: ui.Mods = ui.Mods { cmd: true, ctrl: true }
+priv const CMD_OPT_SHIFT: ui.Mods = ui.Mods { cmd: true, opt: true, shift: true }
+/// The keys that Mac terminals and editors use for panes.
+priv const KEYS: [(ui.KeyIn, ui.Mods, Act); 19] = [
+    (.Char { ch: 'd' }, CMD, .Split(.Right)), (.Char { ch: 'd' }, CMD_SHIFT, .Split(.Bottom))
+    (.Char { ch: 'w' }, CMD, .Close), (.Enter, CMD_SHIFT, .Zoom), (.Char { ch: '=' }, CMD_CTRL, .Equalize)
+    (.Char { ch: ']' }, CMD, .Next), (.Char { ch: '[' }, CMD, .Previous)
+    (.Left, CMD_OPT, .Focus(.Left)), (.Right, CMD_OPT, .Focus(.Right))
+    (.Up, CMD_OPT, .Focus(.Top)), (.Down, CMD_OPT, .Focus(.Bottom))
+    (.Left, CMD_CTRL, .Push(.Left)), (.Right, CMD_CTRL, .Push(.Right))
+    (.Up, CMD_CTRL, .Push(.Top)), (.Down, CMD_CTRL, .Push(.Bottom))
+    (.Left, CMD_OPT_SHIFT, .Swap(.Left)), (.Right, CMD_OPT_SHIFT, .Swap(.Right))
+    (.Up, CMD_OPT_SHIFT, .Swap(.Top)), (.Down, CMD_OPT_SHIFT, .Swap(.Bottom))
+]
+
+/// What a key asks of a pane. An app can ask this where its own keys arrive, or put the same ones into its menus.
 pub fn act_for(key: ui.KeyIn, mods: ui.Mods) -> Option<Act> {
-    if !mods.cmd { return .None }
-    let side: Option<Side> = match key {
-        .Left => .Some(.Left), .Right => .Some(.Right), .Up => .Some(.Top), .Down => .Some(.Bottom), _ => .None
-    }
-    if side is .Some(side) {
-        return match (mods.opt, mods.ctrl, mods.shift) {
-            (true, false, false) => .Some(.Focus(side))
-            (false, true, false) => .Some(.Push(side))
-            (true, false, true) => .Some(.Swap(side))
-            _ => .None
-        }
-    }
-    if mods.opt { return .None }
-    if key is .Enter { return if mods.shift && !mods.ctrl { .Some(.Zoom) } else { .None } }
-    let .Char { ch } = key else { return .None }
-    if mods.ctrl { return if ch == '=' { .Some(.Equalize) } else { .None } }
-    match ch {
-        'd' | 'D' => .Some(.Split(if mods.shift { .Bottom } else { .Right }))
-        'w' if !mods.shift => .Some(.Close)
-        ']' => .Some(.Next)
-        '[' => .Some(.Previous)
-        _ => .None
-    }
+    let key: ui.KeyIn = if key is .Char { ch: 'D' } { .Char { ch: 'd' } } else { key }
+    for (k, m, act) in KEYS { if k == key && m == mods { return .Some(act) } }
+    .None
+}
+/// The same keys while an editor or a terminal in a pane has the keyboard. That one hears them first.
+pub fn State.bind_keys<Msg2>(s: State, mut v: ui.View<Msg2>, send: |Act| -> Msg2) {
+    if s.within is .None { return }
+    for (key, mods, act) in KEYS { v.key(key, mods, send(act)) }
 }

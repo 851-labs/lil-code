@@ -30,17 +30,21 @@ test "no tab is lost or doubled, and only a pane that stays is empty" {
             let place = if t.pick(4) == 0 { Place.Edge(side) } else { Place.Beside(pane, side) }
             let id = "tab-${t.pick(n + 1)}"
             let known = tabs.contains(id)
-            match t.pick(6) {
+            match t.pick(7) {
                 0 | 1 => {
                     if !g.open(mut tree, id, pane) { return false }
                     let _ = tabs.insert(id.clone())
                 }
-                2 => if g.place(mut tree, id, pane, t.pick(5)) != known { return false }
-                3 => if g.split_off(mut tree, id, place, Fresh {}) && !known { return false }
+                2 => {
+                    if !g.place(mut tree, id, pane, t.pick(5)) { return false }
+                    let _ = tabs.insert(id.clone())
+                }
+                3 => if g.split_off(mut tree, id, place, Fresh {}) { let _ = tabs.insert(id.clone()) }
                 4 => {
                     if g.close(mut tree, id) != known { return false }
                     let _ = tabs.remove(id)
                 }
+                5 => { let _ = g.merge(mut tree, panes[t.pick(panes.len())], pane, t.pick(5)) }
                 _ => for gone in g.close_pane(mut tree, pane) { let _ = tabs.remove(gone) }
             }
             if !is_whole(g, tree, tabs) { return false }

@@ -42,8 +42,10 @@ pub fn Docks.new(move tree: Tree) -> Docks {
 @derive(Eq) pub enum DocksMsg {
     Panes(Msg)
     Strip { pane: PaneId, m: kit.strip.TabMsg }
+    /// A pane is dragged by the empty part of its tabs.
+    Carry(kit.reorder.CarryMsg)
     /// What the hand holds was dropped on a pane, below its tabs.
-    Land { pane: PaneId, zone: Zone }
+    Land(Landing)
 }
 
 /// What the owner does after a message.
@@ -56,6 +58,9 @@ pub fn Docks.new(move tree: Tree) -> Docks {
     Menu(str)
     /// A new pane without tabs opened. Answer with `open`.
     Opened(PaneId)
+    /// Something was dropped that isn't one of these tabs, such as a file from a list. Answer with `put` to make a
+    /// tab for it there, or do nothing.
+    Dropped { id: str, to: Landing }
     /// A pane without tabs is gone.
     Closed(PaneId)
     /// The last pane doesn't close by itself, and has no tabs. An app may close its window.
@@ -116,30 +121,67 @@ pub fn Docks.on<Msg2>(
                 .Select(id) => d.show(move id, cmds.now())
                 .Close(id) => .Some(.Close(move id))
                 .Menu(id) => .Some(.Menu(move id))
-                .Place { id, to } => {
-                    if !d.change(cmds.now(), { mut g, mut t => g.place(mut t, id, pane, to) }) { return .None }
-                    .Some(.Selected(move id))
-                }
+                .Place { id, to } => d.drop(move id, .Tabs { pane, to }, mut cmds)
             }
         }
-        .Land { pane, zone } => {
-            let .Some(held) = carry.take() else { return .None }
-            let id = held.id.clone()
-            let now = cmds.now()
-            let least = d.panes.tree.least_of(pane) ?? LEAST
-            let done = match zone {
-                .Join => d.change(now, { mut g, mut t => g.place(mut t, id, pane, std.u64.MAX) })
-                .Half(side) => d.change(now, { mut g, mut t =>
-                    g.split_off(mut t, id, .Beside(pane, side), Fresh { least })
-                })
-                .Along(side) => d.change(now, { mut g, mut t =>
-                    g.split_off(mut t, id, .Edge(side), Fresh { least, size: .Some(.Share(ALONG)) })
-                })
-            }
-            if done { let _ = d.panes.chosen(mut cmds) }
-            if done { .Some(.Selected(move id)) } else { .None }
+        .Carry(m) => {
+            carry.on(move m, mut cmds)
+            .None
+        }
+        .Land(to) => match carry.take() {
+            .Some(held) => d.drop(held.id.clone(), to, mut cmds)
+            .None => .None
         }
     }
+}
+
+/// What was dropped is a pane, one of the tabs, or something that only the owner knows.
+priv fn Docks.drop<Msg2>(mut d: Docks, move id: str, to: Landing, mut cmds: ui.Cmds<Msg2>) -> Option<DocksOut> {
+    let done = if d.panes.pane_with(id) is .Some(from) {
+        d.drop_pane(from, to, mut cmds)
+    } else if d.groups.pane_of(id) is .Some(_) {
+        d.put(id, to, mut cmds)
+    } else {
+        return .Some(.Dropped { id: move id, to })
+    }
+    if done && d.selected() != "" { .Some(.Selected(d.selected())) } else { .None }
+}
+
+/// Puts a tab where something was dropped, and gives it the keyboard. It can be a new one, or come from another pane.
+pub fn Docks.put<Msg2>(mut d: Docks, tab: str, to: Landing, mut cmds: ui.Cmds<Msg2>) -> bool {
+    let now = cmds.now()
+    let done = match to {
+        .Tabs { pane, to } => d.change(now, { mut g, mut t => g.place(mut t, tab, pane, to) })
+        .Zone { pane, zone } => {
+            let least = d.panes.tree.least_of(pane) ?? LEAST
+            match zone {
+                .Join => d.change(now, { mut g, mut t => g.place(mut t, tab, pane, std.u64.MAX) })
+                .Half(side) => d.change(now, { mut g, mut t =>
+                    g.split_off(mut t, tab, .Beside(pane, side), Fresh { least })
+                })
+                .Along(side) => d.change(now, { mut g, mut t =>
+                    g.split_off(mut t, tab, .Edge(side), Fresh { least, size: .Some(.Share(ALONG)) })
+                })
+            }
+        }
+    }
+    if done { let _ = d.panes.chosen(mut cmds) }
+    done
+}
+
+/// A pane that is dropped in another gives it all its tabs.
+priv fn Docks.drop_pane<Msg2>(mut d: Docks, from: PaneId, to: Landing, mut cmds: ui.Cmds<Msg2>) -> bool {
+    let now = cmds.now()
+    let done = match to {
+        .Tabs { pane, to } => d.change(now, { mut g, mut t => g.merge(mut t, from, pane, to) })
+        .Zone { pane, zone } => match zone {
+            .Join => d.change(now, { mut g, mut t => g.merge(mut t, from, pane, std.u64.MAX) })
+            .Half(side) => d.change(now, { mut _g, mut t => t.move_to(from, .Beside(pane, side)) })
+            .Along(side) => d.change(now, { mut _g, mut t => t.move_to(from, .Edge(side)) })
+        }
+    }
+    if done { let _ = d.panes.chosen(mut cmds) }
+    done
 }
 
 priv fn Docks.show(mut d: Docks, move id: str, now: u64) -> Option<DocksOut> {

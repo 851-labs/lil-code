@@ -62,10 +62,10 @@ pub fn Groups.close(mut g: Groups, mut t: Tree, tab: str) -> bool {
     true
 }
 
-/// Puts a tab at `to` among the others of a pane, from wherever it is, and shows it.
+/// Puts a tab at `to` among the others of a pane, from wherever it is or as a new one, and shows it.
 pub fn Groups.place(mut g: Groups, mut t: Tree, tab: str, pane: PaneId, to: u64) -> bool {
-    let .Some(from) = g.pane_of(tab) else { return false }
     if g.index(pane) is .None { return false }
+    let from = g.pane_of(tab) ?? pane
     g.take(tab)
     g.put(tab, pane, to)
     let _ = t.focus_on(pane)
@@ -73,14 +73,33 @@ pub fn Groups.place(mut g: Groups, mut t: Tree, tab: str, pane: PaneId, to: u64)
     true
 }
 
-/// Opens a pane for a tab. A pane that has only this tab moves there as it is.
+/// Puts all tabs of a pane at `to` among those of another, and shows the one that it showed.
+pub fn Groups.merge(mut g: Groups, mut t: Tree, from: PaneId, pane: PaneId, to: u64) -> bool {
+    if from == pane || g.index(pane) is .None { return false }
+    let .Some(i) = g.index(from) else { return false }
+    let selected = g.all[i].selected.clone()
+    let at = to
+    for tab in g.all[i].tabs.clone() {
+        g.take(tab)
+        g.put(tab, pane, at)
+        at = at.saturating_add(1)
+    }
+    if selected != "" { let _ = g.select(mut t, selected) }
+    let _ = t.focus_on(pane)
+    g.tidy(mut t, from)
+    true
+}
+
+/// Opens a pane for a tab, which can be a new one. A pane that has only this tab moves there as it is.
 pub fn Groups.split_off(mut g: Groups, mut t: Tree, tab: str, at: Place, fresh: Fresh) -> bool {
-    let .Some(from) = g.pane_of(tab) else { return false }
-    let .Some(own) = g.of(from) else { return false }
-    if own.tabs.len() == 1 && !own.stays { return t.move_to(from, at) }
+    if g.pane_of(tab) is .Some(from) && g.of(from) is .Some(own) && own.tabs.len() == 1 && !own.stays {
+        return t.move_to(from, at)
+    }
     let .Some(new) = t.open(at, fresh) else { return false }
     g.take(tab)
     g.all.push(Group { pane: new, tabs: [tab.clone()], selected: tab.clone() })
+    // A new tab leaves the pane empty that waited for one.
+    for pane in t.panes() { g.tidy(mut t, pane) }
     true
 }
 

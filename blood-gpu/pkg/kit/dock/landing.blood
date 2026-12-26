@@ -1,0 +1,101 @@
+/// Panes that are dragged by their header, and the preview of where something in the hand would land.
+namespace kit.dock
+
+/// The name of a pane in a `kit.reorder.Carry`, unlike that of anything else in the window.
+priv fn State.carry_id(s: State, pane: PaneId) -> str { "dock ${s.at.hash()} ${pane.key()}" }
+/// The pane with this name.
+fn State.pane_with(s: State, id: str) -> Option<PaneId> {
+    for pane in s.tree.panes() { if s.carry_id(pane) == id { return .Some(pane) } }
+    .None
+}
+/// The pane in the hand.
+pub fn State.carried(s: State, carry: kit.reorder.Carry) -> Option<PaneId> { s.pane_with(carry.held()?.id) }
+
+/// Lets a pane be dragged by `node`, which was just closed: its header. Buttons and tabs in it still work.
+pub fn State.grab<M: std.Clone>(
+    s: State, mut v: ui.View<M>, node: ui.Id, pane: PaneId, carry: kit.reorder.Carry
+    send: |move kit.reorder.CarryMsg| -> M
+) {
+    // The last pane has nowhere to go.
+    if s.tree.panes().len() > 1 { kit.reorder.grab(mut v, node, carry, s.carry_id(pane), .Nothing, send) }
+}
+
+/// Where a dragged pane would land: beside another, along a side of the dock, or in the middle of another, with which
+/// it trades places. Draw it right after `panes`, over them in one stack. `key` and `look` are those of `panes`.
+pub fn State.draw_landing<M>(
+    s: State, mut v: ui.View<M>, key: str, carry: kit.reorder.Carry, look: Look, p: kit.Palette
+    send: |move Landing| -> M
+) {
+    let at = v.scope_id().child(key)
+    let .Some(own) = s.carried(carry) else { return }
+    let .Some(to) = s.aim(mut v, at, carry, look, 0.0) else { return }
+    carry.land(mut v, send(.Zone { pane: to.pane, zone: to.zone }))
+    if to.pane != own || to.zone is .Along(_) { preview(mut v, to.rect, p) }
+}
+/// Moves the pane that was dropped there. For the message of `draw_landing`.
+pub fn State.land<Msg2>(
+    mut s: State, mut carry: kit.reorder.Carry, to: Landing, mut cmds: ui.Cmds<Msg2>
+) -> Option<Out> {
+    let .Some(own) = s.carried(carry) else { return .None }
+    let _ = carry.take()
+    let .Zone { pane, zone } = to else { return .None }
+    let done = s.change(cmds.now()) { mut t =>
+        match zone {
+            .Join => t.swap(own, pane) && t.focus_on(own)
+            .Half(side) => t.move_to(own, .Beside(pane, side))
+            .Along(side) => t.move_to(own, .Edge(side))
+        }
+    }
+    if done { s.chosen(mut cmds) } else { .None }
+}
+/// The pane in the hand, over the whole window.
+pub fn State.draw_carried<M>(
+    s: State, mut v: ui.View<M>, carry: kit.reorder.Carry, p: kit.Palette, name: |PaneId| -> str
+) {
+    if s.carried(carry) is .Some(pane) { kit.list.draw_hand(mut v, p, carry, name(pane), .None, 1) }
+}
+
+@derive(Copy) struct Aim { pane: PaneId, zone: Zone, rect: ui.Rect }
+
+/// The pane and zone under the hand. The first `top` points of a pane are its tabs, which answer for themselves.
+fn State.aim<M>(
+    s: State, mut v: ui.View<M>, at: ui.Id, carry: kit.reorder.Carry, look: Look, top: f32
+) -> Option<Aim> {
+    let origin = carry.over(mut v, at)?
+    let held = carry.held()?
+    let (x, y) = (held.x - origin.x, held.y - origin.y)
+    let whole = ui.Rect.new(0.0, 0.0, look.w, look.h)
+    let (pane, r) = match s.tree.zoomed() {
+        .Some(z) => (z, whole)
+        .None => {
+            let frames = s.tree.frames(Room { area: whole, gap: look.gap })
+            let id = frames.at(x, y)?
+            (id, frames.of(id)?)
+        }
+    }
+    if y < r.y + top { return .None }
+    let below = ui.Rect { y: r.y + top, h: r.h - top, ..r }
+    // The upper edge of the dock is under the tabs, too.
+    let field = if r.y < 1.0 { ui.Rect { y: top, h: look.h - top, ..whole } } else { whole }
+    let zone = zone_at(x, y, below, field, s.tree.least_of(pane) ?? LEAST)
+    .Some(Aim { pane, zone, rect: zone.rect(r, whole) })
+}
+
+/// How strongly the place where a tab would land is colored.
+priv const TINT: f32 = 0.18
+priv const INSET: f32 = 3.0
+
+/// Goes from one place to the next, so the eye can follow.
+fn preview<M>(mut v: ui.View<M>, to: ui.Rect, p: kit.Palette) {
+    let motion = p.motion()
+    let token = motion.token()
+    let x = v.spring("land-x", to.x + INSET, token)
+    let y = v.spring("land-y", to.y + INSET, token)
+    let w = v.spring("land-w", to.w - INSET * 2.0, token)
+    let h = v.spring("land-h", to.h - INSET * 2.0, token)
+    let look = motion.fade(ui.Style {
+        bg: .Some(p.accent.with_alpha(TINT)), border: .Some(p.accent), border_w: 1.0, radius: p.m.radii.control
+        blocks_input: false
+    })
+    kit.ornament(mut v, "land", ui.Rect.new(x, y, std.num.max(w, 0.0), std.num.max(h, 0.0)), look) { mut _v => }
+}

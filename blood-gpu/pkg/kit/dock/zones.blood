@@ -1,4 +1,4 @@
-/// Where a tab lands that is dropped on a pane.
+/// Where something lands that is dropped on a pane.
 namespace kit.dock
 
 @derive(Copy, Eq, Show) pub enum Zone {
@@ -8,6 +8,13 @@ namespace kit.dock
     Half(Side)
     /// In a new pane along a whole side of the dock.
     Along(Side)
+}
+
+/// Where something was dropped.
+@derive(Copy, Eq, Show) pub enum Landing {
+    /// Among the tabs of a pane, before the one that is at `to` now.
+    Tabs { pane: PaneId, to: u64 }
+    Zone { pane: PaneId, zone: Zone }
 }
 
 /// How far a zone goes in from the edge of a pane, as a part of its size.
