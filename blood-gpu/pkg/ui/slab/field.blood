@@ -378,13 +378,11 @@ pub fn refresh_field_chrome(decl: ui.engine.Decl, fields: [ui.engine.FieldBindin
         }
         let raw_cx = ox + caret_x_raw - scroll
         let cx = if at.w >= 1.5 && raw_cx > at.w - 1.5 { at.w - 1.5 } else if raw_cx < 0.0 { 0.0 } else { raw_cx }
-        // The end of a selection doesn't blink.
-        let beat: u64 = if anchor == head { caret_beat(f, head) } else { 0u64 }
-        // While something is dragged over the field, the only caret is where it would go.
-        if dropping is .None {
+        // A selection has no caret. While something is dragged over the field, the only one is where it would go.
+        if anchor == head && dropping is .None {
             shown.field_paints.push(ui.engine.PaintAt {
                 node: f.node
-                mark: ui.PaintRect { at: ui.Rect.new(cx, oy, 1.5, h), fill: caret_color, beat }
+                mark: ui.PaintRect { at: ui.Rect.new(cx, oy, 1.5, h), fill: caret_color, beat: caret_beat(f, head) }
                 caret_ink: true
             })
         }

@@ -162,7 +162,9 @@ test "a selection covers its letters and no others, in text of two directions to
             for i in 1u64..at.len() {
                 r.select(at[i - 1u64], at[i])
                 let marks = r.marks()
-                assert marks.len() == 2u64
+                assert marks.len() == 1u64
+                // No caret is drawn at its end, but the input method still hears where that is.
+                assert near(r.window.core.ime_cursor.x - r.left(), xs[i])
                 let m = marks[0u64]
                 for other in seen { assert m.x >= other.x + other.w - 0.1 || m.x + m.w <= other.x + 0.1 }
                 sum += m.w
@@ -181,7 +183,7 @@ test "a selection covers its letters and no others, in text of two directions to
         // From inside one direction to inside the other it is two pieces.
         mixed.select(2u64, 6u64)
         let marks = mixed.marks()
-        assert marks.len() == 3u64
+        assert marks.len() == 2u64
         assert near(marks[0u64].x, mixed.width("ab")) && near(marks[0u64].x + marks[0u64].w, word)
         assert near(marks[1u64].x + marks[1u64].w, word + hebrew)
     }

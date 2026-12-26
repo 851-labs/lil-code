@@ -202,7 +202,7 @@ test "P0-3: styled View.field renders placeholder and routes typed input, Shift 
         if r[2] == 1.5 { caret_quads += 1u64 }
         else if r[2] > 0.0 && r[2] < field_box.w - 1.0 && r[3] < field_box.h { selection_quads += 1u64 }
     }
-    assert caret_quads >= 1u64 && selection_quads >= 1u64
+    assert caret_quads == 0u64 && selection_quads >= 1u64
     let clipped_run = false
     for run in sh.core.fb.runs {
         if run_bytes(decl, run, "ab") {
@@ -1068,7 +1068,7 @@ test "Round 21: Effect.Focus on View.field places caret and selection, paints ch
     assert w.eph.caret == .Some(ui.engine.Caret { field: main_id, at: 2u32 })
     assert w.eph.selection == .Some(ui.engine.Selection { field: main_id, anchor: 0u32, head: 2u32 })
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, field_focus_app_draw)
-    assert w.slab.shown.field_paints.len() == 2u64
+    assert w.slab.shown.field_paints.len() == 1u64
     w.input_with(mut app, ui.Input.Key { key: ui.KeyIn.Char { ch: 'Y' } }, field_focus_app_draw, field_focus_app_on)
     assert app.main.value == "Y a" && w.eph.selection is .None
 
