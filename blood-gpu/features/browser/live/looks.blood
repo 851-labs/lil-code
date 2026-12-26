@@ -25,6 +25,8 @@ struct Looks {
     /// The folders of the fence, as they were named and as they are. Whether a favorite is in one shows in its path:
     /// a look at a server that is away would take long. Opening it is what is checked.
     inside: Vec<str> = []
+    /// Whether iCloud Drive was there when the side bar was asked for.
+    has_cloud: bool = false
     /// What the disk's answer doesn't say again.
     measured: Vec<(core.Ticket, str)> = []
     ejecting: Vec<(core.Ticket, str)> = []
@@ -222,6 +224,12 @@ fn homes(home: str) -> model.browser.Homes {
         cloud: "$home/Library/Mobile Documents/com~apple~CloudDocs"
     }
 }
+/// Only whether it is there: reading what is in it could bring files from iCloud.
+fn sees_cloud(files: u64) -> bool needs { Mac, Person } {
+    let cloud = homes(Person.home()).cloud
+    let found: [u64; 2] = [0u64; 2]
+    Mac.allows(files, cloud) != 1 && Mac.id(files, cloud, mut found) == 0
+}
 /// Without folders outside, which nobody could open.
 fn Looks.places(l: Looks) -> model.browser.Heard needs { Person } {
     let home = Person.home()
@@ -237,9 +245,7 @@ fn Looks.places(l: Looks) -> model.browser.Heard needs { Person } {
         })
     }
     let homes = homes(home)
-    let found: [u64; 2] = [0u64; 2]
-    // Only whether it is there: reading what is in it could bring files from iCloud.
-    if Mac.allows(files, homes.cloud) != 1 && Mac.id(files, homes.cloud, mut found) == 0 {
+    if l.has_cloud {
         all.push(model.browser.Place {
             spot: .Folder(homes.cloud.clone()), title: "iCloud Drive", section: .Locations, look: .Cloud
         })

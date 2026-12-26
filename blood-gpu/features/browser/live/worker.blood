@@ -177,7 +177,9 @@ priv fn Shop.ask(
         .Apps(path) => Mac.apps(s.files, n, path)
         .Places => {
             Mac.volumes(s.files, Person.disks_in())
+            let has_cloud = sees_cloud(s.files)
             return m.memory.with { mut a =>
+                a.looks.has_cloud = has_cloud
                 a.looks.wants_places = true
                 [a.looks.places()]
             }
