@@ -5,14 +5,14 @@
 ## Merge a newer release
 
 1. Clone Blood somewhere outside this repository, with the tags of both releases.
-2. `python3 scripts/merge-upstream.py CLONE v0.0.23 vNEW` reports which files merge, conflict, are new or are gone. Add `--write` to write them, with diff3 conflict markers.
+2. `python3 scripts/merge-upstream.py CLONE v0.0.23 vNEW` reports which files merge, conflict, are new or are gone. Add `--write` to write them, with diff3 conflict markers, and to renew `scripts/upstream-files.txt`.
 3. Resolve the conflicts. "What we do differently" below says which side wins. For a file that is `gone upstream`, `git log --diff-filter=D -- FILE` in the clone says where its contents went.
 4. Look at each `new upstream` file: take it with its test, or add it to the list of what we left out.
 5. Put the new version and checksum in `scripts/toolchain.sh`, `b` and `workspace.blood`. Generated files come from their scripts: `pkg/ui/mac/build-metallib.sh` for the shaders, and the tests name the others.
 6. Run `./b check`, `./b test pkg/ui pkg/abi`, then the other packages. Compare the Pixelbook's pictures and `--bench` with those from before.
 7. Change the version in this file.
 
-A file that only we have shows as `only ours`. Upstream can't conflict with it, so put new things in files of our own where you can.
+A file that only we have shows as `only ours`. Upstream can't conflict with it, so put new things in files of our own where you can, and list them below. `./b style` compares the tables with the folders.
 
 ## Tests
 
@@ -28,7 +28,7 @@ What we left out of v0.0.23:
 
 ## Files that only we have
 
-Upstream has none of these, so a merge never touches them. Tests beside them are left out here.
+Upstream has none of these, so a merge never touches them. Tests beside them, and the programs in `mac_tests` that they build, are left out here.
 
 Blood, in `pkg/ui`:
 
@@ -46,6 +46,7 @@ Blood, in `pkg/ui`:
 | `field/text_input.blood` | tells input methods and the clipboard about an editor that the app draws itself |
 | `inspect/access_lint.blood` | finds controls that a screen reader can't name |
 | `motion/roll.blood` | how scrolled content moves by itself, with AppKit's numbers |
+| `routing/first_press.blood` | the press that brings a window forward, which presses nothing but scrollers and the edges of panes |
 | `routing/scroll_input.blood` | wheels, trackpads and keys on scroll views |
 | `routing/scrollers.blood` | scrollers: their size, fade, and drags on them |
 | `routing/scroll_hold.blood` | keeps the reading position when a scroll view changes its size |
@@ -60,9 +61,11 @@ C, in `pkg/ui/mac`. An `.inc` is a part of `shell_mac.m`, `metal_mac.m` or anoth
 
 | File | What it does |
 | --- | --- |
+| `access_probe_mac.m` | a program that prints what VoiceOver is told, for `mac_access_tests.blood` |
 | `caret_mac.inc` | the caret in a layer that Core Animation blinks |
 | `cover_mac.inc` | leaves out the frames of a window that nobody can see |
 | `drag_mac.inc` | the clipboard and drags, for `drop.blood` |
+| `keys_mac.inc` | what a key press means: a shortcut, text, or a command of the person's own key bindings |
 | `layer_ring_mac.inc` | shows Metal's pixels as layer contents, in one transaction with the panes |
 | `look_mac.inc` | reads the system for `look.blood` |
 | `menu_mac.inc` | AppKit's menus, alerts and panels, for `menu_host.blood` |
@@ -73,6 +76,7 @@ C, in `pkg/ui/mac`. An `.inc` is a part of `shell_mac.m`, `metal_mac.m` or anoth
 | `place_mac.inc` | puts a window where the last one of its kind was |
 | `probe_mac.h`, `probe_mac.m` | the frame records behind `window/probe.blood` |
 | `probe_shell_mac.inc` | what a capture needs to know about a window |
+| `quit_mac.inc` | answers another program that asks the app to quit, such as the Dock or a logout |
 | `uploads_mac.inc` | draws new glyphs and icons into the atlases, which takes less memory than copying |
 
 ## What we do differently
@@ -92,26 +96,34 @@ What macOS does decides. We keep our side of a conflict in these places.
 - A frosted box in the base layer is a soft scroll edge (`PIPE_EDGE`). There are raised rows with a shadow, and dotted surfaces.
 - Surfaces have an opacity and a tint, and fade out as ghosts.
 - A window with native panes shows its pixels as layer contents (`mac/layer_ring_mac.inc`). There Core Animation blinks the caret from a layer of its own (`mac/caret_mac.inc`, `QUAD_CARET`), so a window at rest draws nothing. Upstream's `FieldBlink` and `FieldFocus` are gone.
-- A window that nobody can see draws nothing, and its motion ticks slowly until it shows again (`mac/cover_mac.inc`). `MISO_BACKGROUND=1` turns that off for captures.
+- A window that nobody can see draws nothing, and its motion ticks slowly until it shows again, once a second if it never ends (`mac/cover_mac.inc`). `MISO_BACKGROUND=1` turns that off for captures.
 - A window at rest gives its spare surfaces back after a second, and the last ones four seconds later.
 
 **Input**
 - A press on an empty part of the window leaves the keyboard, and its ring, where they are.
+- The click that brings a window forward presses nothing, except a scroller or the edge of a pane (`routing/first_press.blood`). With Command held it leaves the window behind, on glass too.
+- Keys go through the person's own key bindings, and an input method gets the Control keys while it composes (`mac/keys_mac.inc`). The menu bar is offered shortcuts without Command too, and Cmd+` stays with macOS. The shell tells an input method when the caret moved, so its candidates stay beside it.
 - `View.text_input` is our editor (`field/area.blood`). With the focus in one, the clipboard is read at once.
-- The menu bar comes from the app (`mac/menu_mac.inc`). Context menus carry symbols, headers, destructive items and standard commands (wire version 2).
-- Files and pictures come from the clipboard and from drags (`drop.blood`, `mac/drag_mac.inc`).
+- The menu bar comes from the app (`mac/menu_mac.inc`). Context menus carry symbols, headers, destructive items and standard commands (wire version 2). Undo and Redo are on only when they would do something, and Hide and Quit name the app.
+- Files and pictures come from the clipboard and from drags (`drop.blood`, `mac/drag_mac.inc`). Every text field takes dropped text and links, and selected text can be dragged to move or copy it.
+- Dividers show macOS 15's cursors for columns and rows.
 - One committed text can be long, for dictation (`ui_ime.h`). Clicks count up within half a second.
 - A gesture that ends over a view that takes the wheel still lets go of stretched content.
 - The owner doesn't want spelling, autocorrect, Writing Tools, Look Up or Services. Don't take upstream's work on them.
 
 **Accessibility**
 - A box without a name isn't in the tree; what is in it counts as its parent's. There are more roles, text ranges, help, heading levels and "open the shortcut menu". `inspect/access_lint.blood` finds controls without a name.
+- A list with numbered rows is a table with rows, cells and one column, as `NSTableView` has it.
+- Each control offers only the actions and states it has. The words of a control aren't said again by the text inside it. Search and secret fields have roles of their own, and only what opens says whether it is open.
+- VoiceOver's increment and decrement move a slider, and widen the pane on either side of a divider.
 
 **Host functions**
 - We have more of them, and `ui_host_abi_gen.h` declares them all. It is the text of `ui.host_abi_c_header()`; a test in `window_host_tests.blood` fails when it is old.
 
 **Windows**
-- AppKit remembers where windows were (`mac/place_mac.inc`). `ui.app.Runner` (`window/runner.blood`) runs all windows of an app as equals. It is smaller than upstream's.
+- AppKit remembers where windows were (`mac/place_mac.inc`).
+- When another program or a logout asks the app to quit, it closes its windows and then says yes (`mac/quit_mac.inc`).
+- `ui.app.Runner` (`window/runner.blood`) runs all windows of an app as equals. It is smaller than upstream's.
 
 **Limits**
 - A frame can measure more text (`MAX_MEASURE_ENTRIES`, `MAX_MEASURE_BYTES` and `MAX_MEASURE_PENDING`). `ui.Style` is larger, and tests that hold its size have ours.

@@ -11,6 +11,8 @@ scripts/style-allowance.json lets it have:
   bare     a function or constant with neither `pub` nor `priv` that no other file mentions, so it should be
            `priv`, or any such item that another package names in full, so it should be `pub`. A method called
            on a value isn't seen, nor a type that only its file names: others can still hold its values.
+  engine   a file of pkg/ui or pkg/abi that upstream lacks and docs/ENGINE.md doesn't list, or the other way
+           round. Tests don't count.
 
 ./b style --shrink lowers the allowance to what is left. Nothing raises it.
 """
@@ -20,6 +22,8 @@ import pathlib
 import re
 import subprocess
 import sys
+
+import engine_files
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 STRUCTURE = ROOT / "docs/STRUCTURE.md"
@@ -248,6 +252,8 @@ def findings():
             found[package(m[1]), "lint"].append(line)
     for where, all_ in uses().items():
         found[where, "uses"] += sorted(set(all_))
+    for wrong in engine_files.differences(engine_files.upstream()):
+        found["pkg/ui", "engine"].append(wrong)
     return found
 
 

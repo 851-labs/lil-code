@@ -4,15 +4,17 @@
     python3 scripts/merge-upstream.py CLONE FROM TO [--write]
 
 CLONE is a git clone of github.com/anomalyco/blood that has both tags, such as v0.0.23 and v0.0.24. Without
---write it only reports. docs/ENGINE.md has the whole procedure.
+--write it only reports. It ends with what the tables of our own files in docs/ENGINE.md have wrong.
+docs/ENGINE.md has the whole procedure.
 """
 import argparse
 import pathlib
 import subprocess
 import tempfile
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-PACKAGES = ["pkg/ui", "pkg/abi"]
+import engine_files
+from engine_files import PACKAGES, ROOT
+
 # pkg/ui/mac/build-metallib.sh makes these from the merged shaders.
 BUILT = {"pkg/ui/mac/shaders.metallib", "pkg/ui/mac/shaders_metallib.inc"}
 
@@ -75,6 +77,10 @@ def main():
             (ROOT / path).write_bytes(merged)
     for path in sorted(new.keys() - old.keys()):
         print(f"{'both added' if path in held else 'new upstream':<12} {path}")
+    if options.write:
+        engine_files.remember(new)
+    for wrong in engine_files.differences(set(new)):
+        print(wrong)
 
 
 if __name__ == "__main__":
