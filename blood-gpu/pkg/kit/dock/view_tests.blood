@@ -138,3 +138,31 @@ test "a larger window moves the panes at once" {
     d.redraw()
     assert at(d, 1).w == 300.0 && at(d, 2).right() == 601.0
 }
+
+test "a divider that goes away under the hand is let go" {
+    for act in [kit.dock.Act.Close, .Zoom] {
+        let d = desk()
+        d.say(.Do(.Split(.Right)))
+        d.frames(60)
+        let x = grip(d).x + 4.0
+        d.send(.Down { x, y: 200.0 })
+        d.send(.Move { x: x + 50.0, y: 200.0 })
+        d.say(.Do(act))
+        d.frames(60)
+        d.send(.Up { x: x + 50.0, y: 200.0 })
+        d.say(.Do(if act is .Zoom { .Zoom } else { .Split(.Right) }))
+        d.frames(60)
+        let was = at(d, 1).w
+        let x = grip(d).x + 4.0
+        d.send(.Move { x, y: 200.0 })
+        d.send(.Move { x: x + 3.0, y: 200.0 })
+        d.frames(60)
+        assert at(d, 1).w == was
+        // It can be taken again.
+        d.send(.Down { x, y: 200.0 })
+        d.send(.Move { x: x - 40.0, y: 200.0 })
+        d.frames(1)
+        assert at(d, 1).w == was - 40.0
+        d.send(.Up { x: x - 40.0, y: 200.0 })
+    }
+}

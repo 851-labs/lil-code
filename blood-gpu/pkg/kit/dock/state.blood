@@ -83,16 +83,21 @@ fn State.scene(s: State, room: Room) -> Scene {
     Scene { panes: move panes, focus: s.tree.focused() }
 }
 
-/// Changes the layout, and lets the panes move from where they show to where they belong.
+/// Changes the layout, and lets the panes move from where they show to where they belong. All changes go through
+/// here, also those that nobody asked for, as when a shell exits.
 pub fn State.change<R>(mut s: State, now: u64, work: |mut Tree| -> R) -> R {
     let was = s.scene(s.room)
     let zoomed = s.tree.zoomed()
     let out = work(mut s.tree)
+    // The divider in a hand can be another one now, or none, and then nothing hears the button go up.
+    let to = s.scene(s.room)
+    let same = [one.pane for one in was.panes] == [one.pane for one in to.panes]
+    if !same || s.tree.zoomed() is .Some(_) { s.held = .None }
     if s.calm || s.room.area.w <= 0.0 {
         s.drifts = Drifts {}
         return out
     }
-    s.drifts = s.drifts.turn(was, s.scene(s.room), s.room, now)
+    s.drifts = s.drifts.turn(was, to, s.room, now)
     s.top = .Some(zoomed ?? s.tree.focused())
     out
 }
@@ -141,6 +146,7 @@ priv fn State.chosen<Msg2>(s: State, mut cmds: ui.Cmds<Msg2>) -> Option<Out> {
 }
 priv fn State.box_of(s: State, id: PaneId) -> ui.Id { s.at.child(id.key()).child("box") }
 fn PaneId.key(id: PaneId) -> str { "pane-${id.n}" }
+fn Grip.key(g: Grip) -> str { "grip-${g.split}-${g.at}" }
 
 priv fn State.act<Msg2>(mut s: State, act: Act, mut cmds: ui.Cmds<Msg2>) -> Option<Out> {
     let now = cmds.now()

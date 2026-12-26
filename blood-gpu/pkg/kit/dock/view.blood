@@ -147,11 +147,10 @@ priv fn divider<Msg2>(
     mut v: ui.View<Msg2>, g: GripFrame, r: ui.Rect, s: State, p: kit.Palette, send: |Msg| -> Msg2
 ) {
     let row = g.axis is .Row
-    let key = "grip-${g.grip.split}-${g.grip.at}"
     let grab = std.num.max(GRAB, if row { r.w } else { r.h })
     let (x, y) = if row { (r.x + r.w / 2.0 - grab / 2.0, r.y) } else { (r.x, r.y + r.h / 2.0 - grab / 2.0) }
     // At the very edge of the window the grip is cut off instead of moved.
-    let hold = kit.open_at(mut v, key, half(x), half(y))
+    let hold = kit.open_at(mut v, g.grip.key(), half(x), half(y))
     let id = v.scope_id().child("grab")
     let held = s.held is .Some(h) && h.grip == g.grip
     let over = held || s.held is .None && v.is_hovered(id)
