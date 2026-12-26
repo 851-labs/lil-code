@@ -81,9 +81,9 @@ pub fn Workspace.confirm(mut w: Workspace, accepted: bool, now_ns: u64) {
     if review is .Some(r) { w.perform(.Confirmed { ticket: r.ticket, accepted }, now_ns) }
 }
 
-/// Makes a section, with the conversation `moving` in it unless that is empty.
-pub fn Workspace.create_section(mut w: Workspace, name: str, moving: str, now_ns: u64) {
-    let section = model.workspace.ThreadSection { id: w.app.make_id("section"), name: name.clone() }
+/// Makes a section, for the conversation `moving` if there is one.
+pub fn Workspace.create_section(mut w: Workspace, name: str, moving: Option<str>, now_ns: u64) {
+    let section = model.workspace.ThreadSection { id: model.SectionId { text: w.app.make_id("section") }, name: name.clone() }
     w.perform(.Organize(.Create { section, moving: moving.clone() }), now_ns)
 }
 

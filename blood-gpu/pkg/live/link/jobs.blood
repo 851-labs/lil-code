@@ -28,7 +28,7 @@ pub enum Answer {
         ticket: u64, result: Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure>
     }
     /// `section` is the server's ID for a section this edit made.
-    Sidebar { ticket: u64, section: str = "", failure: Option<live.service.Failure> = .None }
+    Sidebar { ticket: u64, section: Option<model.SectionId> = .None, failure: Option<live.service.Failure> = .None }
 }
 
 /// Runs one job to its end.
@@ -139,11 +139,11 @@ priv fn live.sync.Api.answer_now(
 priv fn live.sync.Api.arrange_now(
     a: live.sync.Api
     edit: model.workspace.SidebarEdit
-) -> str needs { live.sync.Host } fails { live.service.Failure } {
+) -> Option<model.SectionId> needs { live.sync.Host } fails { live.service.Failure } {
     let p = a.arrange(live.sync.fresh_request()?, edit)?
     let first = try a.send(p)
     let text = if first is .Err(f) && f.uncertain() { a.settle(p)? } else { first? }
-    if edit is .Create { .. } { live.sync.decode<live.sync.NewSection>(text)?.section_id } else { "" }
+    if edit is .Create { .. } { .Some(live.sync.decode<live.sync.NewSection>(text)?.section_id) } else { .None }
 }
 
 /// How the window's model names a failure. Anything that may have reached the server, now or in

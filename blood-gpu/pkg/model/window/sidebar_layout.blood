@@ -20,7 +20,7 @@ pub fn SidebarLayout.toggle_group(mut l: SidebarLayout, group: SidebarGroup) {
 pub fn SidebarLayout.parent(l: SidebarLayout, thread: model.conversation.Conversation) -> SidebarGroup {
     if thread.archived { return .Archived }
     if thread.pinned { return .Pinned }
-    if !thread.section_id.is_empty() { return .Custom(thread.section_id.clone()) }
+    if thread.section_id is .Some(id) { return .Custom(id.clone()) }
     match l.grouping {
         .None => .Main
         .Project => .Project(
@@ -182,7 +182,7 @@ pub fn SidebarItem.key(item: SidebarItem) -> str {
             .Pinned => "pinned"
             .Main => "main"
             .Archived => "archived"
-            .Custom(id) => "section/$id"
+            .Custom(id) => "section/${id.text}"
             .Project(id) => "project/$id"
             .Host(id) => "host/$id"
         }
@@ -199,7 +199,7 @@ pub fn SidebarItem.from_key(key: str) -> Option<SidebarItem> {
     let id = key[slash + 1..].clone()
     match key[..slash] {
         "thread" => .Some(.Thread(id))
-        "section" => .Some(.Group(.Custom(id)))
+        "section" => .Some(.Group(.Custom(model.SectionId.new(id))))
         "project" => .Some(.Group(.Project(id)))
         "host" => .Some(.Group(.Host(id)))
         _ => .None

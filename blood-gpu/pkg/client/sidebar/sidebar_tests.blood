@@ -136,16 +136,16 @@ test "a drag near the end scrolls the list" {
 
 test "a new section takes the conversation it was made for" {
     let d = desk(client.samples.mock())
-    d.say(.NameSection { rename: "", moving: "composer" })
+    d.say(.NameSection(.Some("composer")))
     d.frames(3)
     d.kind("Side Projects")
     assert d.page.s.name is .Some(e) && e.field.value == "Side Projects"
     d.key(.Enter)
     assert d.page.s.name is .None && d.page.data.work.app.sections.len() == 1
     let id = d.page.data.work.app.sections[0].id.clone()
-    assert d.page.data.work.app.thread("composer") is .Some(t) && t.section_id == id
+    assert d.page.data.work.app.thread("composer") is .Some(t) && t.section_id == Option.Some(id)
     // The name is taken now, whatever its case.
-    d.say(.NameSection { rename: "", moving: "" })
+    d.say(.NameSection(.None))
     d.frames(3)
     d.kind("side projects")
     assert d.page.s.name is .Some(e) && e.hint(d.page.data.work.app) == "Choose a unique section name."

@@ -127,7 +127,7 @@ pub struct SidebarRecord {
 }
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
-pub struct SectionRecord { pub section_id: str, pub name: str, pub thread_ids: Vec<model.ThreadId> }
+pub struct SectionRecord { pub section_id: model.SectionId, pub name: str, pub thread_ids: Vec<model.ThreadId> }
 
 /// A provider's program as the server was started with it.
 @derive(std.Json, Eq)

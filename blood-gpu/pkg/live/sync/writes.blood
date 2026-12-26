@@ -7,7 +7,7 @@ namespace live.sync
 pub struct Receipt { pub thread_id: model.ThreadId, pub turn_id: model.TurnId }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-struct NewSection { section_id: str }
+struct NewSection { section_id: model.SectionId }
 
 
 /// What a new conversation runs with. An empty ID or name means none.
@@ -39,8 +39,8 @@ priv struct Body {
     @std.Json(omit_empty: true) expected_head_turn_id: str = ""
     @std.Json(omit_empty: true) prompt: str = ""
     @std.Json(omit_empty: true) group_by: str = ""
-    @std.Json(omit_empty: true) section_id: str = ""
-    @std.Json(omit_empty: true) before_section_id: str = ""
+    @std.Json(omit_empty: true) section_id: Option<model.SectionId> = .None
+    @std.Json(omit_empty: true) before_section_id: Option<model.SectionId> = .None
     @std.Json(omit_empty: true) name: str = ""
     @std.Json(omit_empty: true) title: str = ""
     @std.Json(omit_empty: true) pinned: Option<bool> = .None
@@ -51,7 +51,7 @@ priv struct Body {
 @std.Json(rename_all: "camelCase")
 priv struct PlacementBody {
     kind: str
-    @std.Json(omit_empty: true) section_id: str = ""
+    @std.Json(omit_empty: true) section_id: Option<model.SectionId> = .None
     @std.Json(omit_empty: true) before_thread_id: str = ""
 }
 
@@ -185,17 +185,17 @@ fn Api.arrange(
             "section.create"
         }
         .Rename { id: section, name } => {
-            body.section_id = section.clone()
+            body.section_id = .Some(section.clone())
             body.name = name.clone()
             "section.rename"
         }
         .Reorder { id: section, before } => {
-            body.section_id = section.clone()
+            body.section_id = .Some(section.clone())
             body.before_section_id = before.clone()
             "section.move"
         }
         .Remove(section) => {
-            body.section_id = section.clone()
+            body.section_id = .Some(section.clone())
             "section.delete"
         }
         .Title { thread, title } => {
@@ -218,7 +218,7 @@ fn Api.arrange(
             body.placement = .Some(match destination {
                 .Pinned => PlacementBody { kind: "pinned", before_thread_id: before.clone() }
                 .Section(section) => PlacementBody {
-                    kind: "section", section_id: section.clone(), before_thread_id: before.clone()
+                    kind: "section", section_id: .Some(section.clone()), before_thread_id: before.clone()
                 }
                 .Ungrouped => PlacementBody { kind: "default" }
             })

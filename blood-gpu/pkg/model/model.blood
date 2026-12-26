@@ -21,6 +21,10 @@ pub fn ProjectId.is_empty(id: ProjectId) -> bool { id.text.is_empty() }
 pub fn AccountId.new(text: str) -> AccountId { AccountId { text: text.clone() } }
 pub fn AccountId.is_empty(id: AccountId) -> bool { id.text.is_empty() }
 
+/// A section of the sidebar.
+@derive(Eq, Hash, std.Json) @std.Json(transparent) pub struct SectionId { pub text: str = "" }
+pub fn SectionId.new(text: str) -> SectionId { SectionId { text: text.clone() } }
+
 /// One intention of a person, however often it is sent.
 @derive(Eq, Hash, std.Json) @std.Json(transparent) pub struct RequestId { pub text: str = "" }
 pub fn RequestId.new(text: str) -> RequestId { RequestId { text: text.clone() } }

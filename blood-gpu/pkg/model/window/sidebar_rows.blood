@@ -16,7 +16,7 @@ pub fn SidebarProperty.name(p: SidebarProperty) -> str {
 
 @derive(Eq, Hash) pub enum SidebarGroup {
     Pinned
-    Custom(str)
+    Custom(model.SectionId)
     Main
     Archived
     /// A project's ID, or empty for conversations without one.

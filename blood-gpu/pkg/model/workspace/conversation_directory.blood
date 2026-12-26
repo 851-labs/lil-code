@@ -2,7 +2,7 @@
 /// still needs the conversation's own authorization to act on it.
 namespace model.workspace
 
-@derive(Eq) pub struct DirectorySection { pub id: str, pub name: str, pub members: Vec<str> = [] }
+@derive(Eq) pub struct DirectorySection { pub id: model.SectionId, pub name: str, pub members: Vec<str> = [] }
 
 @derive(Copy, Eq) pub enum SidebarGrouping { None, Project, Host }
 pub fn SidebarGrouping.all() -> Vec<SidebarGrouping> { [.None, .Project, .Host] }

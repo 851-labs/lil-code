@@ -21,8 +21,8 @@ fn directory_state(grouping: SidebarGrouping) -> ConnectedState {
         })
     }
     let sections: Vec<DirectorySection> = [
-        DirectorySection { id: "a", name: "Side Projects", members: ["t3", "t1", "t2"] }
-        DirectorySection { id: "b", name: "Icebox" }
+        DirectorySection { id: .new("a"), name: "Side Projects", members: ["t3", "t1", "t2"] }
+        DirectorySection { id: .new("b"), name: "Icebox" }
     ]
     state.directory = .Some(ConversationDirectory {
         device_id: "mac", reader_id: "reader", grouping, entries, pinned: ["t4", "t1", "t0"], sections
@@ -49,38 +49,43 @@ test "a directory edit fits or changes nothing" {
     let state = directory_state(.None)
     let .Some(d) = state.directory else { fail NotFound {} }
     let d = d.clone()
-    assert !d.apply(.Place { thread: "t5", destination: .Section("a"), before: "missing" })
-    assert !d.apply(.Place { thread: "t5", destination: .Section("a"), before: "t1" })
+    assert !d.apply(.Place { thread: "t5", destination: .Section(.new("a")), before: "missing" })
+    assert !d.apply(.Place { thread: "t5", destination: .Section(.new("a")), before: "t1" })
     assert !d.apply(.Place { thread: "t0", destination: .Pinned, before: "" })
-    assert !d.apply(.Rename { id: "b", name: "side projects" })
+    assert !d.apply(.Rename { id: .new("b"), name: "side projects" })
     assert !d.apply(.Title { thread: "t1", title: " padded " })
-    assert d.apply(.Place { thread: "t4", destination: .Section("a"), before: "t2" })
+    assert d.apply(.Place { thread: "t4", destination: .Section(.new("a")), before: "t2" })
     assert d.sections[0].members == ["t3", "t1", "t4", "t2"] && d.pinned == ["t1", "t0"]
-    assert d.apply(.Reorder { id: "b", before: "a" }) && d.sections[0].id == "b"
-    assert d.apply(.Reorder { id: "b", before: "" }) && d.sections[1].id == "b"
+    assert d.apply(.Reorder { id: .new("b"), before: .Some(.new("a")) }) && d.sections[0].id.text == "b"
+    assert d.apply(.Reorder { id: .new("b"), before: .None }) && d.sections[1].id.text == "b"
 }
 
 test "a move goes to the server only when the directory shown allows it" {
     let app = model.window.App.connect(directory_state(.None), model.window.WindowDrafts.new(SavedWindow {}, false))
-    let effects = app.perform(.Organize(.Create { section: ThreadSection { id: "new-1", name: " Next " }, moving: "t5" }))
+    let effects = app.perform(.Organize(.Create {
+        section: ThreadSection { id: .new("new-1"), name: " Next " }, moving: .Some("t5")
+    }))
     assert effects.len() == 2
-    assert effects[0] is .Send(.Organize(edit)) && edit == SidebarEdit.Create { id: "new-1", name: "Next" }
+    assert effects[0] is .Send(.Organize(edit)) && edit == SidebarEdit.Create { id: .new("new-1"), name: "Next" }
     assert effects[1] is .Send(.Organize(edit))
-        && edit == SidebarEdit.Place { thread: "t5", destination: .Section("new-1"), before: "" }
-    assert app.perform(.Organize(.Move { thread: "t5", section: "missing", before: "" })).is_empty()
-    assert app.perform(.Organize(.Reorder { section: "a", down: false })).is_empty()
-    assert app.perform(.Organize(.Reorder { section: "a", down: true })).len() == 1
+        && edit == SidebarEdit.Place { thread: "t5", destination: .Section(.new("new-1")), before: "" }
+    assert app.perform(.Organize(.Move { thread: "t5", section: .Some(.new("missing")), before: "" })).is_empty()
+    assert app.perform(.Organize(.Reorder { section: .new("a"), down: false })).is_empty()
+    assert app.perform(.Organize(.Reorder { section: .new("a"), down: true })).len() == 1
 }
 
 priv fn random_edit(mut r: std.rand.Rng, step: u64) -> SidebarEdit {
     let thread = "t${r.below(10)}"
-    let section = ["a", "b", "new", "missing"][r.below(4)].clone()
+    let section = model.SectionId.new(["a", "b", "new", "missing"][r.below(4)])
     let before = if r.below(2) == 0 { "" } else { "t${r.below(10)}" }
     let loose = r.below(4) == 0
     match r.below(8) {
         0 => .Create { id: section, name: "Section ${r.below(4)}" }
         1 => .Rename { id: section, name: "Name $step" }
-        2 => .Reorder { id: section, before: ["", "a", "b", "new"][r.below(4)].clone() }
+        2 => {
+            let next = r.below(4)
+            .Reorder { id: section, before: if next == 0 { .None } else { .Some(.new(["a", "b", "new"][next - 1])) } }
+        }
         // Seldom, so that the sections fill up.
         3 if loose => .Remove(section)
         3 => .Create { id: section, name: "Section $step" }

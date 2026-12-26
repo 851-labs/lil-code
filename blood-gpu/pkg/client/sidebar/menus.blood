@@ -33,7 +33,7 @@ fn Sidebar.menu(s: Sidebar, key: str, app: model.window.App) -> ui.Menu<Msg> {
         }
         .None => ()
     }
-    m.item("New Section…", .NameSection { rename: "", moving: "" })
+    m.item("New Section…", .NameSection(.None))
     kit.menu_symbol(mut m, .FolderBadgePlus)
     m.enabled(edits)
     m.line()
@@ -61,9 +61,9 @@ priv fn Sidebar.view_items(s: Sidebar, app: model.window.App, mut m: ui.Menu<Msg
     }
 }
 
-priv fn section_items(app: model.window.App, id: str, mut m: ui.Menu<Msg>) {
+priv fn section_items(app: model.window.App, id: model.SectionId, mut m: ui.Menu<Msg>) {
     let .Some(i) = app.section_index(id) else { return }
-    m.item("Rename Section…", .NameSection { rename: id.clone(), moving: "" })
+    m.item("Rename Section…", .RenameSection(id.clone()))
     kit.menu_symbol(mut m, .Pencil)
     m.item("Move Up", .Organize { change: .Reorder { section: id.clone(), down: false }, reveal: "" })
     kit.menu_symbol(mut m, .ArrowUp)
@@ -93,20 +93,20 @@ priv fn Sidebar.thread_items(s: Sidebar, app: model.window.App, id: str, mut m: 
     kit.menu_symbol(mut m, if t.pinned { .PinSlash } else { .Pin })
     kit.submenu(mut m, "Move to Section", .Folder) { mut g =>
         g.item(
-            "None", .Organize { change: .Move { thread: id.clone(), section: "", before: "" }, reveal: id.clone() },
+            "None", .Organize { change: .Move { thread: id.clone(), section: .None, before: "" }, reveal: id.clone() },
         )
-        g.checked(!t.pinned && t.section_id.is_empty())
+        g.checked(!t.pinned && t.section_id is .None)
         for one in app.sections {
             g.item(
                 one.name,
                 .Organize {
-                    change: .Move { thread: id.clone(), section: one.id.clone(), before: "" }, reveal: id.clone()
+                    change: .Move { thread: id.clone(), section: .Some(one.id.clone()), before: "" }, reveal: id.clone()
                 },
             )
-            g.checked(!t.pinned && t.section_id == one.id)
+            g.checked(!t.pinned && t.section_id == Option.Some(one.id.clone()))
         }
         g.line()
-        g.item("New Section…", .NameSection { rename: "", moving: id.clone() })
+        g.item("New Section…", .NameSection(.Some(id.clone())))
         kit.menu_symbol(mut g, .FolderBadgePlus)
     }
     s.order_items(t, mut m)

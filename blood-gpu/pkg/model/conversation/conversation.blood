@@ -91,7 +91,7 @@ pub struct Conversation {
     pub age: str = "now"
     pub pinned: bool = false
     /// The section it belongs to, or empty.
-    pub section_id: str = ""
+    pub section_id: Option<model.SectionId> = .None
     pub archived: bool = false
     /// The server's summary, when there is one.
     pub directory_entry: Option<DirectoryEntry> = .None

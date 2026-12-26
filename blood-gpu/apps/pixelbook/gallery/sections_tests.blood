@@ -16,7 +16,7 @@ test "a thread moves between sections and out of the archive" {
         .Live(
             turn,
             .Sections(.Side(.Organize {
-                change: .Move { thread: "composer", section: "icebox", before: "" }, reveal: "composer"
+                change: .Move { thread: "composer", section: .Some(.new("icebox")), before: "" }, reveal: "composer"
             }))
         )
     ))

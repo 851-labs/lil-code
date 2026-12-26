@@ -116,8 +116,8 @@ priv fn use_link(l: Link) needs { Bell } fails { live.service.Failure } {
     l.send(reply)
     assert l.answer()? is .Conversation { result: .Ok(_), .. }
 
-    l.send(.Arrange { ticket: 3, edit: .Create { id: "temporary", name: "Work" } })
-    assert l.answer()? is .Sidebar { section, failure: .None, .. } && !section.is_empty()
+    l.send(.Arrange { ticket: 3, edit: .Create { id: .new("temporary"), name: "Work" } })
+    assert l.answer()? is .Sidebar { section, failure: .None, .. } && section is .Some(_)
     let last = l.until() { w => w.sidebar.sections.len() == 1 }?
     assert last.thread(thread) is .Some(_) && last.transcripts.get_cloned(thread) is .Some(t) && t.turns.len() == 2
 }
@@ -171,7 +171,7 @@ test "a link connects only when asked, and says why it can’t" {
                 assert why is .Ok(w) && w.failure == .Some(live.service.problem(.Helper)) && w.generation == 2
                 // Neither this nor the message waits for a later connection.
                 near.refresh()
-                near.send(.Arrange { ticket: 9, edit: .Create { id: "temporary", name: "Work" } })
+                near.send(.Arrange { ticket: 9, edit: .Create { id: .new("temporary"), name: "Work" } })
                 near.connect()
                 assert (try near.answer()) is .Ok(.Sidebar { ticket: 9, failure: .Some(.Offline), .. })
                 near.connect()

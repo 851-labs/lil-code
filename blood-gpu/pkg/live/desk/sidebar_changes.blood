@@ -42,7 +42,7 @@ priv fn Desk.send_edit(mut d: Desk) -> Vec<Errand> {
 }
 
 /// A refused edit disappears from every window. What the server did decide comes with the refresh.
-fn Desk.arranged(mut d: Desk, ticket: u64, section: str, ok: bool) -> (Vec<Delivery>, Vec<Errand>) {
+fn Desk.arranged(mut d: Desk, ticket: u64, section: Option<model.SectionId>, ok: bool) -> (Vec<Delivery>, Vec<Errand>) {
     let i = d.edits.find_index({ e => e.ticket == ticket }) ?? return ([], [])
     let window = d.edits[i].window
     let edit = d.edits[i].edit.clone()
@@ -50,9 +50,9 @@ fn Desk.arranged(mut d: Desk, ticket: u64, section: str, ok: bool) -> (Vec<Deliv
         let _ = d.edits.try_remove(i)
     } else {
         d.edits[i].done = true
-        if edit is .Create { id: temporary, name } && !section.is_empty() {
-            d.edits[i].edit = .Create { id: section.clone(), name: name.clone() }
-            for later in mut d.edits { if !later.sent { later.edit = later.edit.resolving(temporary, section) } }
+        if edit is .Create { id: temporary, name } && section is .Some(real) {
+            d.edits[i].edit = .Create { id: real.clone(), name: name.clone() }
+            for later in mut d.edits { if !later.sent { later.edit = later.edit.resolving(temporary, real) } }
         }
     }
     let errands = d.send_edit()

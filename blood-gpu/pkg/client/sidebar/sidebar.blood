@@ -24,7 +24,9 @@ pub enum Msg {
     Fold(str)
     Group(model.workspace.SidebarGrouping), Show(model.window.SidebarProperty)
     /// Asks for the name of a new section, which `moving` goes to, or of the section `rename`.
-    NameSection { rename: str, moving: str }
+    /// Names a new section, for a conversation if there is one.
+    NameSection(Option<str>)
+    RenameSection(model.SectionId)
     NameThread(str)
     Name(NameMsg)
     Quiet(u64)
@@ -39,7 +41,7 @@ pub enum Out {
     /// the arrow keys came by.
     Do { action: model.window.Action, keyboard: Keyboard }
     /// Makes a section of this name, with the conversation `moving` in it unless that is empty.
-    CreateSection { name: str, moving: str, keyboard: Keyboard }
+    CreateSection { name: str, moving: Option<str>, keyboard: Keyboard }
     /// The person shows or hides timestamps, which is a setting.
     Timestamps(bool)
 }
@@ -220,7 +222,8 @@ pub fn Sidebar.on(mut s: Sidebar, move msg: Msg, app: model.window.App, mut cmds
             s.layout.toggle_property(property)
             if property == model.window.SidebarProperty.Timestamp { return .Timestamps(s.layout.shows(property)) }
         }
-        .NameSection { rename, moving } => s.name_section(rename, moving, app, cmds.now())
+        .NameSection(moving) => s.name_section(moving, app, cmds.now())
+        .RenameSection(id) => s.rename_section(id, app, cmds.now())
         .NameThread(id) => s.name_thread(id, app, cmds.now())
         .Name(m) => return s.on_name(move m, app, mut cmds)
         .Quiet(n) => if n == s.notices { s.notice = "" }

@@ -2,37 +2,38 @@
 /// project, host, account, permissions or execution state of a conversation.
 namespace model.workspace
 
-/// Thread IDs and section IDs occupy separate namespaces. An empty `before` means the end.
+/// Without a `before`, or with an empty one, a move goes to the end.
 @derive(Eq) pub enum SidebarEdit {
     Group(SidebarGrouping)
-    Create { id: str, name: str }
-    Rename { id: str, name: str }
-    Reorder { id: str, before: str }
-    Remove(str)
+    Create { id: model.SectionId, name: str }
+    Rename { id: model.SectionId, name: str }
+    Reorder { id: model.SectionId, before: Option<model.SectionId> }
+    Remove(model.SectionId)
     Title { thread: str, title: str }
     Pin { thread: str, pinned: bool }
     Archive { thread: str, archived: bool }
     Place { thread: str, destination: Destination, before: str }
 }
 
-@derive(Eq) pub enum Destination { Ungrouped, Pinned, Section(str) }
+@derive(Eq) pub enum Destination { Ungrouped, Pinned, Section(model.SectionId) }
 
-@derive(Eq) pub struct ThreadSection { pub id: str, pub name: str }
+@derive(Eq) pub struct ThreadSection { pub id: model.SectionId, pub name: str }
 
 /// The section name that would be kept, or nothing if it's no good or taken.
-pub fn valid_section_name(raw: str, among: Vec<ThreadSection>, except: str) -> Option<str> {
+pub fn valid_section_name(raw: str, among: Vec<ThreadSection>, except: Option<model.SectionId>) -> Option<str> {
     let .Some(name) = model.words.cleaned(raw, 120) else { return .None }
-    let taken = among.find_index { s => s.id != except && s.name.lower() == name.lower() }
+    let taken = among.find_index { s => Option.Some(s.id.clone()) != except && s.name.lower() == name.lower() }
     if taken is .Some(_) { .None } else { .Some(move name) }
 }
 
 /// Points an edit at the ID the server gave a new section.
-pub fn SidebarEdit.resolving(edit: SidebarEdit, temporary: str, id: str) -> SidebarEdit {
+pub fn SidebarEdit.resolving(edit: SidebarEdit, temporary: model.SectionId, id: model.SectionId) -> SidebarEdit {
     match edit {
         .Rename { id: key, name } => .Rename { id: resolved(key, temporary, id), name: name.clone() }
         .Remove(key) => .Remove(resolved(key, temporary, id))
         .Reorder { id: key, before } => .Reorder {
-            id: resolved(key, temporary, id), before: resolved(before, temporary, id)
+            id: resolved(key, temporary, id)
+            before: if before is .Some(b) { .Some(resolved(b, temporary, id)) } else { .None }
         }
         .Place { thread, destination: .Section(key), before } => .Place {
             thread: thread.clone(), destination: .Section(resolved(key, temporary, id)), before: before.clone()
@@ -40,7 +41,9 @@ pub fn SidebarEdit.resolving(edit: SidebarEdit, temporary: str, id: str) -> Side
         _ => edit.clone()
     }
 }
-priv fn resolved(key: str, temporary: str, id: str) -> str { if key == temporary { id.clone() } else { key.clone() } }
+priv fn resolved(key: model.SectionId, temporary: model.SectionId, id: model.SectionId) -> model.SectionId {
+    if key == temporary { id.clone() } else { key.clone() }
+}
 
 /// Applies one edit. Returns false, and changes nothing, when the edit doesn't
 /// fit: a missing anchor must not turn a move into an append. Pinning and
@@ -52,20 +55,24 @@ pub fn ConversationDirectory.apply(mut d: ConversationDirectory, edit: SidebarEd
             true
         }
         .Create { id, name } => {
-            if id.is_empty() || d.section(id) is .Some(_) || !d.free_name(name, "") { return false }
+            if id.text.is_empty() || d.section(id) is .Some(_) || !d.free_name(name, .None) { return false }
             d.sections.push(DirectorySection { id: id.clone(), name: name.clone() })
             true
         }
         .Rename { id, name } => {
             let .Some(i) = d.section(id) else { return false }
-            if !d.free_name(name, id) { return false }
+            if !d.free_name(name, .Some(id.clone())) { return false }
             d.sections[i].name = name.clone()
             true
         }
         .Reorder { id, before } => {
             let .Some(from) = d.section(id) else { return false }
-            let .Some(to) = insertion_point(before, [s.id.clone() for s in d.sections]) else { return false }
-            if id == before { return false }
+            let to = d.sections.len()
+            if before is .Some(next) {
+                let .Some(at) = d.section(next) else { return false }
+                if at == from { return false }
+                to = at
+            }
             let .Some(section) = d.sections.try_remove(from) else { return false }
             // Both places were in the list, so this can't miss.
             d.sections.insert(if to > from { to - 1 } else { to }, move section) ?? ()
@@ -143,13 +150,15 @@ priv fn placed(thread: str, before: str, among: Vec<str>) -> Option<Vec<str>> {
 priv fn insertion_point(before: str, order: Vec<str>) -> Option<u64> {
     if before.is_empty() { .Some(order.len()) } else { order.find_index { id => id == before } }
 }
-priv fn ConversationDirectory.section(d: ConversationDirectory, id: str) -> Option<u64> {
+priv fn ConversationDirectory.section(d: ConversationDirectory, id: model.SectionId) -> Option<u64> {
     d.sections.find_index { s => s.id == id }
 }
 priv fn ConversationDirectory.active(d: ConversationDirectory, id: str) -> bool {
     d.entry(id) is .Some(e) && !e.archived
 }
-priv fn ConversationDirectory.free_name(d: ConversationDirectory, name: str, except: str) -> bool {
+priv fn ConversationDirectory.free_name(
+    d: ConversationDirectory, name: str, except: Option<model.SectionId>
+) -> bool {
     let sections = [ThreadSection { id: s.id.clone(), name: s.name.clone() } for s in d.sections]
     valid_section_name(name, sections, except) == Option.Some(name.clone())
 }

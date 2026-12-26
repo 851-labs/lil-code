@@ -29,9 +29,11 @@ test "commands carry only what they mean" {
         assert reply.authority == .Owner
         // The end of the list has no `before`.
         assert a.arrange(
-            model.RequestId.new("r"), .Reorder { id: "s", before: "" }
+            model.RequestId.new("r"), .Reorder { id: .new("s"), before: .None }
         )?.body == r#"{"requestId":"r","sectionId":"s"}"#
-        let place = a.arrange(model.RequestId.new("r"), .Place { thread: "t", destination: .Section("s"), before: "b" })?
+        let place = a.arrange(
+            model.RequestId.new("r"), .Place { thread: "t", destination: .Section(.new("s")), before: "b" }
+        )?
         assert place.body == r#"{"requestId":"r","threadId":"t","placement":{"kind":"section","sectionId":"s","beforeThreadId":"b"}}"#
         assert place.authority == .Reader
     }
@@ -111,12 +113,16 @@ test "real server: the sidebar takes each kind of edit" {
             let thread = a.command<Receipt>(
                 a.start_thread(fresh_request()?, ThreadStart { agent: "fake" }, .None, "hi")?
             )?.thread_id
-            let work = a.command<NewSection>(a.arrange(fresh_request()?, .Create { id: "", name: "Work" })?)?.section_id
-            let home = a.command<NewSection>(a.arrange(fresh_request()?, .Create { id: "", name: "Home" })?)?.section_id
+            let work = a.command<NewSection>(
+                a.arrange(fresh_request()?, .Create { id: .new(""), name: "Work" })?
+            )?.section_id
+            let home = a.command<NewSection>(
+                a.arrange(fresh_request()?, .Create { id: .new(""), name: "Home" })?
+            )?.section_id
             let edits: Vec<model.workspace.SidebarEdit> = [
                 .Group(.Project)
                 .Rename { id: work.clone(), name: "Later" }
-                .Reorder { id: home.clone(), before: work }
+                .Reorder { id: home.clone(), before: .Some(work) }
                 .Place { thread: thread.text.clone(), destination: .Section(home.clone()), before: "" }
                 .Title { thread: thread.text.clone(), title: "Greeting" }
             ]

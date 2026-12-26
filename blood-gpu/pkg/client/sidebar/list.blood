@@ -96,8 +96,8 @@ priv fn Sidebar.drop(mut s: Sidebar, id: str, group: str, before: str, app: mode
     let next = if model.window.SidebarItem.from_key(before) is .Some(.Thread(next)) { next.clone() } else { "" }
     let change: model.window.ThreadOrganization = match group {
         .Pinned => .InsertPinned { thread: thread.clone(), before: next }
-        .Custom(section) => .Move { thread: thread.clone(), section: section.clone(), before: next }
-        _ => .Move { thread: thread.clone(), section: "", before: "" }
+        .Custom(section) => .Move { thread: thread.clone(), section: .Some(section.clone()), before: next }
+        _ => .Move { thread: thread.clone(), section: .None, before: "" }
     }
     s.organize(change, thread, app)
 }
