@@ -79,10 +79,15 @@ fn grouped(n: u64) -> str {
     out
 }
 
+/// Why `what` can't be shown.
+fn unseen_words(f: model.browser.Fault, what: str) -> str {
+    if f is .NoPermission { return "$what can’t be opened because you don’t have permission to see it." }
+    fault_words(f, what)
+}
 /// What is wrong, as a sentence about `what`.
 fn fault_words(f: model.browser.Fault, what: str) -> str {
     match f {
-        .Missing => "$what can’t be found.", .NoPermission => "You don’t have permission to change or see $what."
+        .Missing => "$what can’t be found.", .NoPermission => "You don’t have permission to change $what."
         .WrongKind => "$what isn’t the kind of thing that this needs.", .NoRoom => "There isn’t enough free space for $what."
         .ReadOnly => "$what is on a disk that can only be read.", .Exists => "The name of $what is already taken."
         .BadName => "$what can’t have that name. Try one that is shorter or has no colon."

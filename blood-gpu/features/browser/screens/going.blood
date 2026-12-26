@@ -36,7 +36,7 @@ fn State.hear_going(mut s: State, h: model.browser.Heard, mut cmds: ui.Cmds<Msg>
     s.going.asked = .None
     if h.event is .Found(i) { cmds.send(.Arrive(i.clone())) }
     if h.event is .Failed { why, .. } {
-        s.going.problem = fault_words(why, "“${s.going.path.trim()}”")
+        s.going.problem = unseen_words(why, "“${s.going.path.trim()}”")
         s.going.modal.open()
     }
     true

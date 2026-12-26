@@ -249,7 +249,10 @@ priv fn State.answer(mut s: State, id: u64, move asks: Vec<block.Ask>, mut cmds:
     } {
     for a in move asks {
         match move a {
-            .Open(paths) => { let _ = model.browser.Opener.open(paths, .None) }
+            .Open(paths) => {
+                let ticket = model.browser.Opener.open(paths, .None)
+                if s.tabs.find_index({ t => t.id == id }) is .Some(at) { s.tabs[at].browser.expect(ticket) }
+            }
             .Another { at, front } => s.add(.Folder(move at), front)
             .Reveal(path) => s.add(.Folder(model.browser.folder_of(path)), true)
             .Info(paths) => if paths.len() > client.browser.INFO_MOST { s.sum_up(id, paths) } else { s.inform(paths) }

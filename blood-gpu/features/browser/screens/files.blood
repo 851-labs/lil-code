@@ -124,7 +124,7 @@ priv fn State.draw_icon(s: State, mut v: ui.View<Msg>, c: kit.table.Cell) {
 priv fn State.nothing(s: State) -> str {
     let .Some(l) = s.listing else { return "" }
     match l.stage {
-        .Failed(why) => fault_words(why, "“${s.title()}”")
+        .Failed(why) => unseen_words(why, "“${s.title()}”")
         .Whole => if l.rows.order.is_empty() && s.spot is .Search(_) { "No Results" } else { "" }
         .Coming => ""
     }

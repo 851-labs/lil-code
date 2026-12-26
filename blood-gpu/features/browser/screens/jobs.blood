@@ -122,6 +122,10 @@ fn State.open(mut s: State, move paths: Vec<str>, mut cmds: ui.Cmds<Msg>) -> Vec
         s.go(.Folder(paths[0].clone()), mut cmds)
         return []
     }
+    if paths.len() == 1 && s.item(paths[0]) is .Some(i) && i.kind is .Link(.Nothing) {
+        say("The original of “${i.title}” can’t be found.", mut cmds)
+        return []
+    }
     let out: Vec<block.Ask> = []
     let files: Vec<str> = []
     for path in move paths {
@@ -188,6 +192,8 @@ priv fn say(text: str, mut cmds: ui.Cmds<Msg>) {
     cmds.alert(move a)
 }
 
+/// The host asked for something that this browser wanted. When it fails, the browser says why.
+pub fn State.expect(mut s: State, ticket: core.Ticket) { s.asked.push(ticket) }
 /// An answer or news of the service. The host gives each one to all its browsers.
 pub fn State.hear(mut s: State, h: model.browser.Heard, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask> {
     if h.event is .Places { places, homes } {
@@ -202,7 +208,7 @@ pub fn State.hear(mut s: State, h: model.browser.Heard, mut cmds: ui.Cmds<Msg>) 
     }
     if h.ticket is .Some(t) && s.asked.find_index({ one => one == t }) is .Some(at) {
         let _ = s.asked.try_remove(at)
-        if h.event is .Failed { path, why } { say(fault_words(why, named([path.clone()])), mut cmds) }
+        if h.event is .Failed { path, why } { say(unseen_words(why, named([path.clone()])), mut cmds) }
         return []
     }
     if s.hear_apps(h, mut cmds) || s.hear_going(h, mut cmds) { return [] }

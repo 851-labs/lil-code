@@ -87,6 +87,23 @@ test "a folder that opens in a tab stays behind, and files go to their apps" {
     press(mut d, .Char { ch: 'o' })
     assert d.page.world.opened.len() == 1 && d.page.inner.tabs.len() == 2
 }
+test "a file that can't be opened says why" {
+    let d = opened()
+    d.click("Lease.pdf")
+    // Another program takes it, and no news of that has come yet.
+    d.page.world.remove("$HOME/Documents/Lease.pdf")
+    press(mut d, .Char { ch: 'o' })
+    assert d.page.world.opened.is_empty() && d.scene.menus.dialogs.len() == 1
+}
+test "a link that leads nowhere says so" {
+    let world = model.browser.samples.BrowserWorld.sample()
+    world.write("$HOME/Documents/Way out", "")
+    world.change("$HOME/Documents/Way out", { mut t => t.item.kind = .Link(.Nothing) })
+    let d = opened(move world)
+    d.click("Way out")
+    press(mut d, .Char { ch: 'o' })
+    assert d.page.world.opened.is_empty() && d.scene.menus.dialogs.len() == 1 && d.page.inner.tabs.len() == 1
+}
 test "Get Info opens a window for each file, once, and it follows the file" {
     let d = opened()
     d.click("Lease.pdf")

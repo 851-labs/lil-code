@@ -131,8 +131,6 @@ pub struct State {
     /// These are chosen as soon as they are listed. The only one can get a new name then.
     pub coming: Vec<str> = []
     pub renames_coming: bool = false
-    /// Why something that the person asked for did not happen.
-    pub trouble: str = ""
 
     /// The search field is open, with these words in it.
     pub seeking: bool = false
