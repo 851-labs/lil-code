@@ -5,16 +5,19 @@ namespace live.browser
 priv const LIMIT: u64 = 4_194_304
 priv const PLACES: str = "Places.json"
 priv const ORIGINS: str = "Trash.json"
-/// Each process has its own: "Copies-123.json".
-priv const PARTS: str = "Copies-"
+/// Every worker has its own: "Copies-123-4.json", with its process in front.
+priv const UNFINISHED: str = "Copies-"
 /// Older ones are forgotten.
 priv const MOST_ORIGINS: u64 = 5000
 
 @derive(std.Json) priv struct SavedPlaces { favorites: Vec<str> = [] }
 @derive(std.Json) priv struct SavedOrigins { origins: Vec<Origin> = [] }
-/// Copies under way: folders, and how the names of the parts in them start. After a crash they are still there.
-@derive(std.Json) priv struct SavedParts { parts: Vec<Batch> = [] }
+/// What a worker has in the middle of something. After a crash it is still there.
+@derive(std.Json) struct Unfinished { parts: Vec<Batch> = [], asides: Vec<Aside> = [] }
+/// Copies under way: a folder, and how the names of the parts in it start.
 @derive(Eq, std.Json) struct Batch { folder: str, start: str }
+/// Something of the person's that has another name for a moment, while names change places.
+@derive(Eq, std.Json) struct Aside { from: str, at: str, file: u64 }
 
 priv fn read<T: std.Json>(data: str, name: str) -> Option<T> needs { std.sys.Fs } {
     let found = connection.service.read_private(std.path.join(data, name), LIMIT) ?? return .None
@@ -22,16 +25,16 @@ priv fn read<T: std.Json>(data: str, name: str) -> Option<T> needs { std.sys.Fs 
     let saved = std.json.decode<T>(text) ?? return .None
     .Some(move saved)
 }
-/// Without room for it the file stays as it was.
-priv fn keep(data: str, name: str, text: str) needs { std.sys.Fs } {
-    let _ = try connection.service.write_private(data, name, text)
+/// Without room for it the file stays as it was, and this is false.
+priv fn keep(data: str, name: str, text: str) -> bool needs { std.sys.Fs } {
+    (try connection.service.write_private(data, name, text)) is .Ok(_)
 }
 
 fn saved_favorites(data: str) -> Option<Vec<str>> needs { std.sys.Fs } {
     match read<SavedPlaces>(data, PLACES) { .Some(s) => .Some(s.favorites.clone()), .None => .None }
 }
 fn save_favorites(data: str, favorites: Vec<str>) needs { std.sys.Fs } {
-    keep(data, PLACES, std.json.encode(SavedPlaces { favorites: favorites.clone() }))
+    let _ = keep(data, PLACES, std.json.encode(SavedPlaces { favorites: favorites.clone() }))
 }
 fn saved_origins(data: str) -> Vec<Origin> needs { std.sys.Fs } {
     match read<SavedOrigins>(data, ORIGINS) { .Some(s) => s.origins.clone(), .None => [] }
@@ -41,25 +44,30 @@ fn save_origins(data: str, new: Vec<Origin>) needs { std.sys.Fs } {
     let all = saved_origins(data)
     all.append_cloned(new)
     let from = all.len() - std.num.min(all.len(), MOST_ORIGINS)
-    keep(data, ORIGINS, std.json.encode(SavedOrigins { origins: all.slice(from, all.len()) }))
+    let _ = keep(data, ORIGINS, std.json.encode(SavedOrigins { origins: all.slice(from, all.len()) }))
 }
-fn save_parts(data: str, process: u32, parts: Vec<Batch>) needs { std.sys.Fs } {
-    let name = "$PARTS$process.json"
-    // Nothing is lost if it stays: there are no such parts any more.
-    if parts.is_empty() { let _ = try std.sys.Fs.remove(std.path.join(data, name)) } else {
-        keep(data, name, std.json.encode(SavedParts { parts: parts.clone() }))
-    }
+fn unfinished_name(process: u32, turn: u64) -> str { "$UNFINISHED$process-$turn.json" }
+/// Whether it is written down, for good.
+fn save_unfinished(data: str, name: str, u: Unfinished) -> bool needs { std.sys.Fs } {
+    if !u.parts.is_empty() || !u.asides.is_empty() { return keep(data, name, std.json.encode(u)) }
+    // Nothing is lost if it stays: there is nothing like that any more.
+    let _ = try std.sys.Fs.remove(std.path.join(data, name))
+    true
 }
-/// The parts of apps that don't run any more.
-fn stale_parts(data: str) -> Vec<(u32, Vec<Batch>)> needs { std.sys.Fs, std.sys.Process } {
-    let out: Vec<(u32, Vec<Batch>)> = []
+/// What apps that don't run any more left, and the names of their files.
+fn left_unfinished(data: str) -> Vec<(str, Unfinished)> needs { std.sys.Fs, std.sys.Process } {
+    let out: Vec<(str, Unfinished)> = []
     for e in std.sys.Fs.list(data) ?? [] {
-        if !e.name.starts_with(PARTS) || !e.name.ends_with(".json") { continue }
-        let number: Option<u64> = try std.num.parse_u64(e.name[PARTS.len()..e.name.len() - 5])
-        let .Some(process) = number else { continue }
-        // Asks only whether it is there.
-        if (try std.sys.Process.kill(process, 0)) is .Ok(_) { continue }
-        if read<SavedParts>(data, e.name) is .Some(s) { out.push((process.to_u32(), s.parts.clone())) }
+        if !e.name.starts_with(UNFINISHED) || !e.name.ends_with(".json") { continue }
+        if is_running(e.name[UNFINISHED.len()..e.name.len()]) { continue }
+        if read<Unfinished>(data, e.name) is .Some(u) { out.push((e.name.clone(), u.clone())) }
     }
     out
+}
+/// Whether the app still runs that made something with this name: its process comes first. In doubt it does.
+fn is_running(name: str) -> bool needs { std.sys.Process } {
+    let number: Option<u64> = try std.num.parse_u64(name.split("-")[0])
+    let .Some(process) = number else { return true }
+    // Asks only whether it is there.
+    (try std.sys.Process.kill(process, 0)) is .Ok(_)
 }

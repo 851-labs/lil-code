@@ -248,7 +248,15 @@ priv fn erasing(
     r.see("empty the Trash", !empty.undoes && empty.troubles.is_empty())
     let (_, never) = w.outcome(.Undo(last), rest)
     r.see("nothing comes back from an empty Trash", !never.undoes && !w.names("$home/in", rest).contains("a.txt"))
-    let erased = w.finish(model.browser.Erase.erase(model.browser.Doomed.named(["$home/in/file 9.txt"])), rest)
+    let found = w.until(model.browser.Folders.resolve("file 9.txt", "$home/in"), rest, { _ => true })
+    let .Some(.Found(named)) = found else { return r.see("find what to erase", false) }
+    // Another file took its place while the alert was open.
+    let id = model.browser.Id { disk: named.id.disk, file: named.id.file + 1 }
+    let was = model.browser.Item { id, ..named.clone() }
+    let other = w.finish(model.browser.Erase.erase(model.browser.Doomed.of([was])), rest)
+    r.see("erase only what was named", other.changes.is_empty()
+        && other.troubles == [model.browser.Trouble { path: "$home/in/file 9.txt", why: .Changed }])
+    let erased = w.finish(model.browser.Erase.erase(model.browser.Doomed.of([named])), rest)
     r.see("erase", !erased.undoes && erased.changes == [model.browser.Change { from: "$home/in/file 9.txt", to: "" }]
         && !w.names("$home/in", rest).contains("file 9.txt"))
 }

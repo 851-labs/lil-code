@@ -12,7 +12,8 @@ enum Step {
     Names(Vec<(str, str)>)
     Tag { path: str, tags: Vec<model.browser.Tag> }
     Lock { path: str, on: bool }
-    Erase(str)
+    /// Without an `id` whatever is there.
+    Erase { path: str, id: Option<model.browser.Id> }
     /// Put back exactly there, or not at all.
     Return { from: str, to: str }
     Remake(str)
@@ -42,8 +43,8 @@ fn BrowserWorld.begin(mut w: BrowserWorld, work: model.browser.Work) -> core.Tic
     w.start(move steps, move out)
 }
 /// The one way to the step that deletes for good.
-fn BrowserWorld.erase(mut w: BrowserWorld, paths: Vec<str>) -> core.Ticket {
-    w.start([.Erase(path.clone()) for path in paths], model.browser.Outcome {})
+fn BrowserWorld.erase(mut w: BrowserWorld, all: Vec<(str, Option<model.browser.Id>)>) -> core.Ticket {
+    w.start([.Erase { path: path.clone(), id } for (path, id) in all], model.browser.Outcome {})
 }
 priv fn BrowserWorld.start(
     mut w: BrowserWorld, move steps: Vec<Step>, move out: model.browser.Outcome
@@ -248,9 +249,13 @@ priv fn BrowserWorld.step(mut w: BrowserWorld, mut j: Job, step: Step) {
             j.backs.push(.Locked { path: path.clone(), on: w.things[i].item.flags.locked })
             w.things[i].item.flags.locked = on
         }
-        .Erase(path) => {
-            if !w.has(path) {
+        .Erase { path, id } => {
+            let .Some(it) = w.item(path) else {
                 trouble(mut j.out, path, .Missing)
+                return
+            }
+            if (id ?? it.id) != it.id {
+                trouble(mut j.out, path, .Changed)
                 return
             }
             let _ = w.lift(path)

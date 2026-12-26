@@ -1,0 +1,306 @@
+/// Ways in which something could be lost.
+namespace live.browser
+
+test "names that change places survive a crash" {
+    provide { std.sys.Host, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "printf one > a; printf two > b") == ""
+        let files = Mac.make()
+        let files_of = [("$home/$name", item_at(files, "$home/$name")?.id) for name in ["a", "b"]]
+        let m = std.sync.Mutex.new(Memory { looks: Looks {}, works: Works {} })
+        // What a rename does until the power goes, just before anything has its new name.
+        let dead = Shop { files, data: camp.data.clone(), process: 99_999_999 }
+        let asides = try dead.step_aside(m, files_of)
+        assert asides is .Ok(_) && !is_there("$home/a") && !is_there("$home/b")
+        // The next start.
+        provide { BoxPerson(home, "${camp.data}/trash") } {
+            let next = Shop { files, data: camp.data.clone(), process: 77 }
+            next.clean()
+        }
+        let after = sh(home, "cat .miso* a b 2>/dev/null; true")
+        let _ = std.sync.Mutex.into_inner(move m)
+        Mac.stop(files)
+        Mac.free(files)
+        assert after == "onetwo"
+    }
+}
+test "an original that changed after its copy stays" {
+    provide { std.sys.Host, Mac, Hands, Shovel } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir f g; printf old! > f/db; printf x > g/note") == ""
+        let files = Mac.make()
+        let copied: [u64; 2] = [0u64; 2]
+        assert Hands.copy(files, 1, "$home/f", "$home/f2", mut copied) == 0
+        assert Hands.copy(files, 1, "$home/g", "$home/g2", mut copied) == 0
+        assert sh(home, "printf new! > f/db; xattr -w com.example.note hours g/note; chmod 600 g/note") == ""
+        let codes = provide { BoxPerson(home, "${camp.data}/trash") } {
+            (
+                remove(files, .new(1), .Moved { from: "$home/f", to: "$home/f2" }),
+                remove(files, .new(1), .Moved { from: "$home/g", to: "$home/g2" })
+            )
+        }
+        Mac.stop(files)
+        Mac.free(files)
+        let left = sh(home, "cat f/db f2/db; xattr -p com.example.note g/note g2/note 2>/dev/null; true")
+        assert left.contains("new!") && left.contains("hours")
+        assert codes.0 != 0
+    }
+}
+test "a Trash that is a link isn't emptied" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        assert sh(camp.home, "mkdir Documents; echo a > Documents/a; rmdir ../data/trash; ln -s ../home/Documents ../data/trash") == ""
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(FilesLink.new(line))
+        scope {
+            let work = fork { serve_unseen(way, camp.home, camp.data) }
+            defer std.tasks.Task.cancel(move work)
+            provide { MacErase(held), MacNews(held) } { let _ = until_asked(model.browser.Erase.empty_trash()) }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        assert sh(camp.home, "ls Documents") == "a\n"
+    }
+}
+/// Does works in turn, all with one answer. `between` is a script for each question.
+priv fn tries(
+    camp: Camp, works: Vec<model.browser.Work>, choice: model.browser.Choice, between: str
+) -> Vec<model.browser.Outcome> needs {
+    std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, connection.link.Wake, connection.link.Bell, Mac, Hands
+    Shovel, disk.Calls
+} {
+    let (line, way) = line()
+    let held = std.sync.Mutex.new(FilesLink.new(line))
+    let out: Vec<model.browser.Outcome> = scope {
+        let work = fork { serve_unseen(way, camp.home, camp.data) }
+        defer std.tasks.Task.cancel(move work)
+        provide { MacJobs(held), MacNews(held) } {
+            let all: Vec<model.browser.Outcome> = []
+            for w in works {
+                let job = model.browser.Jobs.begin(w)
+                loop {
+                    if until_asked(job) is .Some(o) {
+                        all.push(o.clone())
+                        break
+                    }
+                    if !between.is_empty() { let _ = sh(camp.home, between) }
+                    model.browser.Jobs.settle(job, choice, true)
+                }
+            }
+            move all
+        }
+    }
+    line.close(move way)
+    let _ = std.sync.Mutex.into_inner(move held)
+    out
+}
+test "a folder that nobody may delete is copied, as Documents is one" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir Documents to; echo a > Documents/a; chmod +a 'group:everyone deny delete' Documents") == ""
+        let out = tries(camp, [.Copy { items: ["$home/Documents"], into: "$home/to" }], .Skip, "")
+        let there = sh(home, "ls -A to")
+        let _ = sh(home, "chmod -RN .")
+        assert there == "Documents\n"
+        assert out[0].troubles.is_empty()
+    }
+}
+test "a folder that becomes a link while the question is open isn't merged" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir -p f to/f safe; echo a > f/a; echo s > safe/s") == ""
+        let _ = tries(
+            camp, [.Move { items: ["$home/f"], into: "$home/to" }], .Merge, "test -L f || { mv f g; ln -s safe f; }"
+        )
+        assert sh(home, "ls safe") == "s\n"
+    }
+}
+test "merge into a folder that became a link" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir -p f to/f safe; echo a > f/a; echo s > safe/s") == ""
+        let _ = tries(
+            camp, [.Move { items: ["$home/f"], into: "$home/to" }], .Merge, "test -L to/f || { mv to/f g; ln -s ../safe to/f; }"
+        )
+        assert sh(home, "ls safe") == "s\n"
+    }
+}
+test "undo leaves alone what somebody put in the place" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "echo a > a; echo t > t") == ""
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(FilesLink.new(line))
+        scope {
+            let work = fork { serve_unseen(way, camp.home, camp.data) }
+            defer std.tasks.Task.cancel(move work)
+            provide { MacJobs(held), MacNews(held) } {
+                let named = model.browser.Jobs.begin(.Rename([("$home/a", "b")]))
+                let _ = until_asked(named)
+                let tagged = model.browser.Jobs.begin(.Tag([("$home/t", [])]))
+                let _ = until_asked(tagged)
+                let _ = sh(home, "mv b mine; echo theirs > b; mv t t1; echo new > t; xattr -w com.apple.metadata:_kMDItemUserTags '(\"Red\")' t")
+                let _ = does(.Undo(named), .Stop)
+                let _ = does(.Undo(tagged), .Stop)
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        assert sh(home, "cat b; xattr t | grep Tags") == "theirs\ncom.apple.metadata:_kMDItemUserTags\n"
+    }
+}
+test "quitting in the middle of a copy leaves no part for good" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir many to && cd many && seq 9000 | split -l 1 -a 4 -") == ""
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(FilesLink.new(line))
+        scope {
+            let work = fork { serve_unseen(way, camp.home, camp.data) }
+            defer std.tasks.Task.cancel(move work)
+            provide { MacJobs(held), MacNews(held) } {
+                let _ = model.browser.Jobs.begin(.Copy { items: ["$home/many"], into: "$home/to" })
+                for _ in 0..200 {
+                    if model.browser.News.take().any({ h => h.event is .Progress(p) && p.items > 0 }) { break }
+                    connection.link.Bell.wait()
+                }
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        let left = stray("$home/to")
+        let known = sh(camp.data, "cat Copies-* 2>/dev/null; true")
+        assert left.is_empty() || known.contains(".miso-copy")
+    }
+}
+test "other disks keep what is copied to them" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        let said = ""
+        for fs in ["ExFAT", "FAT32"] {
+            let _ = sh(home, "mkdir -p f/d far; echo a > f/a; echo b > f/d/b; xattr -w com.example.note kept f/a; chmod 444 f/d/b")
+            let _ = sh(home, "cp -Rp f g; hdiutil create -quiet -size 60m -fs '$fs' -volname T d$fs.dmg; hdiutil attach -quiet -nobrowse -noautoopen -mountpoint far 'd$fs.dmg'")
+            let out = tries(camp, [
+                .Copy { items: ["$home/f"], into: "$home/far" }, .Move { items: ["$home/g"], into: "$home/far" }
+                .Undo(.new(2)), .Rename([("$home/far/f", "q")]), .Undo(.new(4))
+            ], .Skip, "")
+            for o in out { said.push(why(o)) }
+            said.push(sh(home, "test -d g/d || echo g is not back; test -e far/g && find far/g; true"))
+            let _ = sh(home, "hdiutil detach -quiet -force far; chmod -R u+w f g; rm -rf f g far")
+        }
+        assert said == ""
+    }
+}
+
+priv fn why(o: model.browser.Outcome) -> str {
+    let out = ""
+    for t in o.troubles { out.push("${model.browser.name_of(t.path)} ${t.why} ") }
+    out
+}
+
+test "append-only files are copied, and stay that" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir -p to in; echo a > log; echo b > in/log; chflags uappnd log in/log") == ""
+        let out = tries(camp, [.Copy { items: ["$home/log", "$home/in"], into: "$home/to" }], .Skip, "")
+        let flags = sh(home, "stat -f '%Sf' to/log to/in/log")
+        let left = stray("$home/to")
+        let _ = sh(home, "chflags -R nouappnd .")
+        assert out[0].troubles.is_empty() && flags == "uappnd\nuappnd\n" && left == []
+    }
+}
+test "holes in a file take no room on another disk, and names that are one there are refused" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir near far to; mkfile -n 3g near/holes; echo end >> near/holes") == ""
+        assert mount(camp, "far", 60) == ""
+        let case = "hdiutil create -quiet -size 20m -fs 'Case-sensitive APFS' -volname C c.dmg && mkdir ../home/case && "
+        assert sh(camp.data, "$case hdiutil attach -quiet -nobrowse -noautoopen -mountpoint ../home/case c.dmg") == ""
+        assert sh(home, "mkdir case/f; echo a > case/f/a; echo A > case/f/A") == ""
+        let out = tries(camp, [
+            .Move { items: ["$home/near/holes"], into: "$home/far" }, .Move { items: ["$home/case/f"], into: "$home/to" }
+        ], .Skip, "")
+        let end = sh(home, "tail -c 4 far/holes; cat case/f/a case/f/A")
+        let left = stray("$home/to")
+        unmount(camp, "far")
+        unmount(camp, "case")
+        assert out[0].troubles.is_empty() && end == "end\na\nA\n"
+        assert out[1].troubles == [model.browser.Trouble { path: "$home/case/f", why: .BadName }] && left == []
+    }
+}
+test "an archive has links as links, and a pipe holds up nobody" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir secret pipes; echo s > secret/s; ln -s secret door; mkfifo pipes/p") == ""
+        let out = tries(camp, [.Compress(["$home/door"]), .Compress(["$home/pipes"])], .Skip, "")
+        assert out[0].troubles.is_empty() && out[1].troubles.len() == 1
+        assert !sh(home, "unzip -l door.zip").contains("secret/s") && !sh(home, "unzip -l door.zip").contains("door/s")
+        assert stray(home) == [] && !is_there("$home/pipes.zip")
+    }
+}
+test "what couldn't be taken back can be another time, and a lock is only taken off the same file" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir in to; echo a > in/a; echo b > b; chflags uchg b") == ""
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(FilesLink.new(line))
+        let seen = scope {
+            let work = fork { serve_unseen(way, camp.home, camp.data) }
+            defer std.tasks.Task.cancel(move work)
+            provide { MacJobs(held), MacNews(held) } {
+                let moved = model.browser.Jobs.begin(.Move { items: ["$home/in/a"], into: "$home/to" })
+                let _ = until_asked(moved)
+                let _ = sh(home, "chmod 555 in")
+                let no = does(.Undo(moved), .Stop)
+                let _ = sh(home, "chmod 755 in")
+                let yes = does(.Undo(moved), .Stop)
+                let open = model.browser.Jobs.begin(.Lock { items: ["$home/b"], on: false })
+                let _ = until_asked(open)
+                let _ = sh(home, "mv b mine; echo theirs > b")
+                let other = does(.Undo(open), .Stop)
+                (no.troubles.len(), yes.troubles.len(), other.troubles.len())
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        assert seen == (1, 0, 1) && is_there("$home/in/a") && sh(home, "stat -f '%Sf' b") == "-\n"
+    }
+}

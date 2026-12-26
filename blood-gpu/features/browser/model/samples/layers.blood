@@ -67,11 +67,13 @@ pub layer MockJobs(held: view Mutex<BrowserWorld>): model.browser.Jobs {
 pub layer MockErase(held: view Mutex<BrowserWorld>): model.browser.Erase {
     fn empty_trash() -> core.Ticket {
         held.with { mut w =>
-            let all = [i.path.clone() for i in w.shown_at(.Trash)]
+            let all: Vec<(str, Option<model.browser.Id>)> = [(i.path.clone(), .None) for i in w.shown_at(.Trash)]
             w.erase(all)
         }
     }
-    fn erase(doomed: model.browser.Doomed) -> core.Ticket { held.with { mut w => w.erase(doomed.paths()) } }
+    fn erase(doomed: model.browser.Doomed) -> core.Ticket { 
+        held.with { mut w => w.erase([(path.clone(), .Some(id)) for (path, id) in doomed.named()]) }
+    }
 }
 pub layer MockOpener(held: view Mutex<BrowserWorld>): model.browser.Opener {
     fn open(paths: Vec<str>, app: Option<str>) -> core.Ticket {

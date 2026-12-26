@@ -23,9 +23,11 @@ namespace model.browser
     Undo(core.Ticket)
 }
 /// What the person agreed to lose, in an alert that named it. There is no other way to make one.
-@derive(Eq) pub struct Doomed { priv paths: Vec<str> }
-pub fn Doomed.named(paths: Vec<str>) -> Doomed { Doomed { paths: paths.clone() } }
-pub fn Doomed.paths(d: Doomed) -> Vec<str> { d.paths.clone() }
+/// What is at one of these paths by the time of the yes, and wasn't when the alert came, stays.
+@derive(Eq) pub struct Doomed { priv all: Vec<(str, Id)> }
+pub fn Doomed.of(items: Vec<Item>) -> Doomed { Doomed { all: [(i.path.clone(), i.id) for i in items] } }
+pub fn Doomed.named(d: Doomed) -> Vec<(str, Id)> { d.all.clone() }
+pub fn Doomed.paths(d: Doomed) -> Vec<str> { [path.clone() for (path, _) in d.all] }
 
 /// Something is in the way. The job waits for `Jobs.settle`.
 @derive(Eq) pub struct Conflict {
@@ -130,13 +132,15 @@ pub fn Past.start(mut p: Past, job: core.Ticket, back: bool) {
     if p.going is .None && next is .Some(d) { p.going = .Some(Going { job, title: d.title.clone(), back }) }
 }
 pub fn Past.is_going(p: Past) -> bool { p.going is .Some(_) }
-/// Whether that was the job it waited for. One that did nothing is forgotten: it never will.
+/// Whether that was the job it waited for. One that did nothing is forgotten if what it was about is gone. Otherwise it
+/// can be tried again.
 pub fn Past.ended(mut p: Past, job: core.Ticket, o: Outcome) -> bool {
     let .Some(g) = p.going else { return false }
     if g.job != job { return false }
     let deed = Deed { job, title: g.title.clone() }
     let back = g.back
     p.going = .None
+    if !o.undoes && (o.stopped || o.troubles.any({ trouble => trouble.why != .Missing })) { return true }
     if back { let _ = p.done.pop() catch { std.NotFound {} => return true } } else {
         let _ = p.undone.pop() catch { std.NotFound {} => return true }
     }
@@ -156,6 +160,9 @@ test "undo and redo go back and forth, and something new ends redo" {
     p.start(t(4), false)
     assert p.ended(t(4), ok) && p.undo() == .Some(Deed { job: t(4), title: "Copy" }) && p.redo() is .None
     // The Trash was emptied meanwhile.
+    p.start(t(5), true)
+    let busy = Outcome { troubles: [Trouble { path: "/a", why: .NoPermission }] }
+    assert p.ended(t(5), busy) && p.undo() == .Some(Deed { job: t(4), title: "Copy" })
     p.start(t(5), true)
     assert p.ended(t(5), Outcome {}) && p.redo() is .None && p.undo() == .Some(Deed { job: t(1), title: "Move" })
     p.start(t(6), true)

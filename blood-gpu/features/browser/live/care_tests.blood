@@ -125,9 +125,10 @@ test "a stopped job is whole or not there, and parts of a crash go" {
         std.sys.Fs.write("$home/crash/.miso-copy-99999999-1-1/in/half", b"half".to_vec())?
         std.sys.Fs.write("$home/crash/.miso-copy-mine", b"mine".to_vec())?
         std.sys.Fs.write("$home/crash/keep", b"keep".to_vec())?
-        save_parts(camp.data, 99_999_999, [
+        let parts: Vec<Batch> = [
             Batch { folder: "$home/crash", start: ".miso-copy-99999999-1-" }, Batch { folder: "$home/crash", start: "" }
-        ])
+        ]
+        assert save_unfinished(camp.data, unfinished_name(99_999_999, 0), Unfinished { parts })
         let (line, way) = line()
         let held = std.sync.Mutex.new(FilesLink.new(line))
         let seen = scope {
@@ -155,7 +156,7 @@ test "a stopped job is whole or not there, and parts of a crash go" {
         assert left == []
         assert [e.name.clone() for e in std.sys.Fs.list("$home/crash")?].len() == 2
         assert std.sys.Fs.read_text("$home/crash/.miso-copy-mine")? == "mine"
-        assert saved_origins(camp.data) == [] && stale_parts(camp.data).is_empty()
+        assert saved_origins(camp.data) == [] && left_unfinished(camp.data).is_empty()
     }
 }
 
@@ -168,17 +169,20 @@ test "only what lies in a Trash or was named is deleted for good, and links are 
         let setup = "mkdir -p safe out/deep; echo a > safe/a; echo b > out/deep/b; ln -s ../../safe out/deep/link; "
         assert sh(home, "$setup ln -s ../home/safe ../data/trash/link; echo c > ../data/trash/c; ln -s safe door") == ""
         let files = Mac.make()
+        let any = model.browser.Id {}
         let codes: Vec<i32> = provide { BoxPerson(home, trash) } {
             let graves: Vec<Grave> = [
                 .InTrash("$home/safe/a"), .InTrash("$trash/link/a"), .InTrash("$trash/../../home/safe"), .InTrash(trash.clone())
-                .Part("$home/safe/a"), .Moved { from: "$home/safe", to: "$home/out" }, .InTrash("$trash/link")
-                .InTrash("$trash/c"), .Named("$home/out"), .Named("$home/door")
+                .Part("$home/safe/a"), .Moved { from: "$home/safe", to: "$home/out" }, .Named { path: "$home/door/a", id: any }
+                .Named { path: "$home/out", id: model.browser.Id { disk: 1, file: 1 } }, .InTrash("$trash/link")
+                .InTrash("$trash/c"), .Named { path: "$home/out", id: any }, .Named { path: "$home/door", id: any }
             ]
             [remove(files, .new(0), grave) for grave in graves]
         }
         Mac.stop(files)
         Mac.free(files)
-        assert [code != 0 for code in codes] == [true, true, true, true, true, true, false, false, false, false]
+        // The first eight are refused.
+        assert [code != 0 for code in codes] == [i < 8 for i in 0..12]
         assert std.sys.Fs.read_text("$home/safe/a")? == "a\n"
         assert std.sys.Fs.list(trash)?.is_empty() && std.sys.Fs.list(home)?.len() == 1
     }

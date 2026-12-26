@@ -6,19 +6,19 @@ namespace live.browser
 
 enum Step {
     /// Asks if something is there.
-    Bring { from: str, to: str, copies: bool }
+    Bring(Bring)
     /// A copy beside the original.
     Twin(str)
     Alias { target: str, into: str }
     Pack(Vec<str>)
     Folder { into: str, name: str, holding: Vec<str> }
     /// A folder that was merged into another one goes, if nothing is left in it.
-    Clear(str)
+    Clear { path: str, id: model.browser.Id }
     Trash(str), PutBack(str)
-    /// Whole paths.
-    Names(Vec<(str, str)>)
-    Tag { path: str, tags: Vec<model.browser.Tag> }
-    Lock { path: str, on: bool }
+    /// Whole paths. With an `id`, as when it is taken back, only if it is still that file.
+    Names(Vec<Name>)
+    Tag { path: str, tags: Vec<model.browser.Tag>, id: Option<model.browser.Id> }
+    Lock { path: str, on: bool, id: Option<model.browser.Id> }
     /// Exactly there and only if it is still the same file, or not at all.
     Return { from: str, to: str, id: model.browser.Id }
     /// Something that was made goes to the Trash, if it is still that.
@@ -27,15 +27,23 @@ enum Step {
     Remake { path: str, shell: str }
     Bury(Grave)
 }
+struct Bring {
+    from: str
+    to: str
+    copies: bool
+    /// What was looked into when two folders merged, and what it goes into. Under their paths can be others by now.
+    within: Option<(model.browser.Id, model.browser.Id)> = .None
+}
+@derive(Eq) struct Name { from: str, to: str, id: Option<model.browser.Id> = .None }
 /// How something that was done is taken back.
 @derive(Eq) enum Back {
     Moved { from: str, to: str, id: model.browser.Id }
     Made { path: str, id: model.browser.Id }
     /// `shell` is an empty folder with the dates, tags and permissions of the one that went.
     Cleared { path: str, shell: str }
-    Names(Vec<(str, str)>)
-    Tagged { path: str, tags: Vec<model.browser.Tag> }
-    Locked { path: str, on: bool }
+    Names(Vec<Name>)
+    Tagged { path: str, tags: Vec<model.browser.Tag>, id: model.browser.Id }
+    Locked { path: str, on: bool, id: model.browser.Id }
 }
 struct Job {
     ticket: core.Ticket
@@ -51,13 +59,16 @@ struct Job {
     question: Option<model.browser.Conflict> = .None
     out: model.browser.Outcome = model.browser.Outcome {}
     backs: Vec<Back> = []
+    /// What it takes back.
+    undoes: Option<(core.Ticket, Vec<Back>)> = .None
     /// Where it made parts.
     batches: Vec<str> = []
     tally: Tally
 }
 enum Plan { Work(model.browser.Work), EmptyTrash, Erase(model.browser.Doomed) }
 fn Job.new(ticket: core.Ticket, move plan: Plan) -> Job { Job { ticket, plan: .Some(move plan), tally: Tally {} } }
-struct Clash { from: str, to: str, copies: bool }
+/// What the person was asked about.
+struct Clash { bring: Bring, coming: model.browser.Id, there: model.browser.Id }
 /// `now` is of the copy that is under way, and not in `bytes` and `items` yet.
 @derive(Copy) struct Copied { bytes: u64 = 0, items: u64 = 0 }
 struct Tally {
@@ -84,7 +95,7 @@ struct Works {
     kept: Vec<(core.Ticket, Vec<Back>)> = []
     /// Of the jobs that run.
     tallies: Vec<(core.Ticket, Tally)> = []
-    batches: Vec<Batch> = []
+    unfinished: Unfinished = Unfinished {}
     parts: u64 = 0
 }
 /// What the workers share.
@@ -94,6 +105,8 @@ struct Shop {
     /// The app's own folder, and this process, for the names of parts.
     data: str
     process: u32
+    /// Another worker of this process has another one.
+    turn: u64 = 0
 }
 
 /// Runs a job until it ends or asks.
@@ -112,11 +125,12 @@ fn run(
         j.tell(s, m, voice, true)
     }
     if j.asks is .Some(c) && j.answer is .Some(choice) {
-        let (from, to, copies) = (c.from.clone(), c.to.clone(), c.copies)
+        let b = c.bring.clone()
+        let ids = (c.coming, c.there)
         j.asks = .None
         j.answer = .None
-        let done = try s.choose(m, mut j, from, to, copies, choice)
-        s.settle_step(mut j, from, done)
+        let done = try s.answer(m, mut j, b, ids, choice)
+        s.settle_step(mut j, b.from, done)
     }
     while !Mac.is_stopped(s.files, ticket.number) {
         let step = j.steps.pop() catch { std.NotFound {} => break }
@@ -164,11 +178,14 @@ priv fn Shop.end(
     out.undoes = !j.backs.is_empty()
     m.with { mut a =>
         a.works.tallies.retain({ t => t.0 != ticket })
-        if out.undoes { a.works.kept.push((ticket, j.backs.clone())) }
+        if out.undoes { a.works.kept.push((ticket, j.backs.clone())) } else if j.undoes is .Some(u) {
+            // Nothing was taken back, but perhaps it can be another time.
+            a.works.kept.push((u.0, u.1.clone()))
+        }
         if !j.batches.is_empty() {
-            let start = part_start(s.process, ticket)
-            a.works.batches.retain({ b => b.start != start })
-            save_parts(s.data, s.process, a.works.batches)
+            let start = s.part_start(ticket)
+            a.works.unfinished.parts.retain({ b => b.start != start || !b.is_over() })
+            let _ = s.save(a.works)
         }
     }
     Mac.forget(s.files, ticket.number)
@@ -214,35 +231,105 @@ priv fn Shop.save_origins(s: Shop, m: std.sync.Mutex<Memory>) needs { std.sys.Fs
 }
 
 /// The start of the names of all parts of a job.
-priv fn part_start(process: u32, ticket: core.Ticket) -> str { "$PART$process-${ticket.number}-" }
+priv fn Shop.part_start(s: Shop, ticket: core.Ticket) -> str { "$PART${s.process}-${s.turn}-${ticket.number}-" }
+/// Whether none of these parts is left, as far as anybody can see.
+priv fn Batch.is_over(b: Batch) -> bool needs { std.sys.Fs } {
+    match move (try std.sys.Fs.list(b.folder)) {
+        .Ok(all) => !all.any({ e => e.name.starts_with(b.start) })
+        // Its disk can come back.
+        .Err(_) => false
+    }
+}
+priv fn Shop.save(s: Shop, w: Works) -> bool needs { std.sys.Fs } {
+    save_unfinished(s.data, unfinished_name(s.process, s.turn), w.unfinished)
+}
 /// A name in `folder` for something of ours that isn't whole yet. It is written down first, so that it goes after a
 /// crash too.
 fn Shop.part(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, folder: str) -> str needs { std.sys.Fs } {
-    let start = part_start(s.process, j.ticket)
+    let start = s.part_start(j.ticket)
     let is_new = !j.batches.contains(folder)
     if is_new { j.batches.push(folder.clone()) }
     m.with { mut a =>
         if is_new {
-            a.works.batches.push(Batch { folder: folder.clone(), start: start.clone() })
-            save_parts(s.data, s.process, a.works.batches)
+            a.works.unfinished.parts.push(Batch { folder: folder.clone(), start: start.clone() })
+            // Without room for the note, the copy has none either.
+            let _ = s.save(a.works)
         }
         a.works.parts += 1
         model.browser.join(folder, "$start${a.works.parts}")
     }
 }
-/// Removes what an app that ended too early left of its copies.
-fn Shop.clean(s: Shop) needs { std.sys.Fs, std.sys.Process, Hands, Person, Shovel } {
-    for (process, batches) in stale_parts(s.data) {
-        for b in batches {
+/// Gives files names that nobody else has, so that they can change places. If the app ends before they have their new
+/// ones, it gives them back when it starts again: that is written down first. All of them or none.
+fn Shop.step_aside(
+    s: Shop, m: std.sync.Mutex<Memory>, files: Vec<(str, model.browser.Id)>
+) -> Vec<Aside> needs { std.sys.Fs, Mac, disk.Calls } fails { model.browser.Fault } {
+    let asides: Vec<Aside> = []
+    let is_noted = m.with { mut a =>
+        for (from, id) in files {
+            a.works.parts += 1
+            let name = "$ASIDE${s.process}-${s.turn}-${a.works.parts}"
+            let at = model.browser.join(model.browser.folder_of(from), name)
+            asides.push(Aside { from: from.clone(), at, file: id.file })
+        }
+        a.works.unfinished.asides.append_cloned(asides)
+        s.save(a.works)
+    }
+    let code: i32 = if is_noted { 0 } else { NO_ROOM }
+    for a in asides { if code == 0 { code = disk.rename(a.from, a.at) } }
+    if code != 0 {
+        s.step_back(m, asides)
+        fail fault_of(code)
+    }
+    asides
+}
+priv const NO_ROOM: i32 = 28
+/// Not the start of a part: those are removed.
+priv const ASIDE: str = ".miso-aside-"
+/// Gives them their old names back. What can't have one now gets it when the app starts again.
+fn Shop.step_back(s: Shop, m: std.sync.Mutex<Memory>, asides: Vec<Aside>) needs { std.sys.Fs, Mac, disk.Calls } {
+    s.forget_asides(m, [a.clone() for a in asides if s.put_back(a)])
+}
+fn Shop.forget_asides(s: Shop, m: std.sync.Mutex<Memory>, over: Vec<Aside>) needs { std.sys.Fs } {
+    m.with { mut a =>
+        a.works.unfinished.asides.retain({ one => !over.contains(one) })
+        let _ = s.save(a.works)
+    }
+}
+/// Whether nothing is left to do for it.
+priv fn Shop.put_back(s: Shop, a: Aside) -> bool needs { std.sys.Fs, Mac, disk.Calls } {
+    match move (try item_at(s.files, a.at)) {
+        .Ok(it) => if it.id.file != a.file { return true }
+        // It has its new name already, or its disk isn't there.
+        .Err(why) => return why == .Missing && is_there(model.browser.folder_of(a.at))
+    }
+    let to = a.from.clone()
+    for _ in 0..1000 {
+        let code = disk.rename(a.at, to)
+        if code != disk.TAKEN { return code == 0 }
+        // Beside whoever has the name now, where the person sees it.
+        to = free_path(model.browser.folder_of(a.from), model.browser.name_of(a.from), .Next)
+    }
+    false
+}
+/// After an app that ended too early: gives files their names back, and removes what was left of its copies.
+fn Shop.clean(s: Shop) needs { std.sys.Fs, std.sys.Process, Mac, Hands, Person, Shovel, disk.Calls } {
+    for (name, u) in left_unfinished(s.data) {
+        let asides = [a.clone() for a in u.asides if !s.put_back(a)]
+        let parts: Vec<Batch> = []
+        for b in u.parts {
             if !b.start.starts_with(PART) || b.start.len() < PART.len() + 4 { continue }
             for e in std.sys.Fs.list(b.folder) ?? [] {
                 if !e.name.starts_with(b.start) { continue }
                 let _ = remove(s.files, .new(0), .Part(model.browser.join(b.folder, e.name)))
             }
+            if !b.is_over() { parts.push(b.clone()) }
         }
-        save_parts(s.data, process, [])
+        let _ = save_unfinished(s.data, name, Unfinished { parts, asides })
     }
     let shells = "${s.data}/$SHELLS"
-    for e in std.sys.Fs.list(shells) ?? [] { let _ = Hands.clear("$shells/${e.name}") }
+    for e in std.sys.Fs.list(shells) ?? [] {
+        if !is_running(e.name) { let _ = Hands.clear("$shells/${e.name}") }
+    }
 }
 priv const SHELLS: str = "cleared"

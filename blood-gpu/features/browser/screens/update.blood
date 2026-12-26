@@ -160,7 +160,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
             s.everywhere = all
             if s.spot is .Search(_) { s.search(mut cmds) }
         }
-        .Erase(paths) => s.erase(paths)
+        .Erase(doomed) => s.erase(doomed)
         .Tagger(m) => s.answer_tagger(move m, mut cmds)
         .Renamer(m) => s.answer_renamer(move m, mut cmds)
         .EmptyTrash => s.jobs.push(Job { ticket: model.browser.Erase.empty_trash(), title: "Empty Trash" })
@@ -168,9 +168,9 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
     []
 }
 /// The answer of the alert that named these paths, and never anything else.
-priv fn State.erase(mut s: State, paths: Vec<str>) needs { model.browser.Erase } {
-    let ticket = model.browser.Erase.erase(model.browser.Doomed.named(paths))
-    s.jobs.push(Job { ticket, title: "Delete of ${named(paths)}" })
+priv fn State.erase(mut s: State, doomed: model.browser.Doomed) needs { model.browser.Erase } {
+    let ticket = model.browser.Erase.erase(doomed)
+    s.jobs.push(Job { ticket, title: "Delete of ${named(doomed.paths())}" })
 }
 /// The person types on for less than this between two letters.
 priv const SEEK_MS: i64 = 250

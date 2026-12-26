@@ -11,9 +11,9 @@ pub fn serve_unseen(
 ) needs {
     std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, connection.link.Wake, Mac, Hands, Shovel, disk.Calls
 } {
-    let trash = "$data/trash"
-    // A look at it needs a folder.
-    let _ = try std.sys.Fs.make_dir_all(trash)
+    // A look at it needs a folder, and nothing is deleted through a link.
+    let _ = try std.sys.Fs.make_dir_all("$data/trash")
+    let trash = "${std.sys.Fs.resolve(data) ?? data.clone()}/trash"
     provide { BoxPerson(home, trash), disk.BoxTrash(trash) } { serve_with(way, data) }
 }
 /// The same for the person who runs the app and sees it, with their own Trash.
@@ -21,7 +21,7 @@ pub fn serve(
     way: std.sync.Channel<connection.link.Far<Asked, model.browser.Heard>>, home: str, data: str
 ) needs {
     std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, connection.link.Wake, Mac, Hands, Shovel, disk.Calls
-} { provide { MacIndex, MacPerson(home), disk.MacTrash } { serve_with(way, data) } }
+} { provide { MacIndex, MacPerson(std.sys.Fs.resolve(home) ?? home.clone()), disk.MacTrash } { serve_with(way, data) } }
 fn serve_with(way: std.sync.Channel<connection.link.Far<Asked, model.browser.Heard>>, data: str) needs {
     std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, connection.link.Wake, Mac, Hands, Shovel, Person
     disk.Calls, disk.Trash
@@ -32,6 +32,7 @@ fn serve_with(way: std.sync.Channel<connection.link.Far<Asked, model.browser.Hea
     let looks = Looks { favorites: saved_favorites(data) ?? first, origins: saved_origins(data) }
     let s = Shop {
         files: Mac.make(), data: data.clone(), process: std.sys.Process.pid()
+        turn: connection.link.clock_millis()
     }
     let m = std.sync.Mutex.new(Memory { looks: move looks, works: Works {} })
     s.clean()

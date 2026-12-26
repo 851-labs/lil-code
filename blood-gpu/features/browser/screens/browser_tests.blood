@@ -229,7 +229,8 @@ test "nothing is deleted for good without its alert" {
     choose(mut d, 1, "$HOME/Documents/Lease.pdf")
     run(mut d, 1, "erase")
     assert has(d, "$HOME/Documents/Lease.pdf")
-    d.say(Told { at: 1, msg: .Erase(["$HOME/Documents/Lease.pdf"]) })
+    let item = d.page.disks[0].blocks[1].item("$HOME/Documents/Lease.pdf") ?? model.browser.Item { path: "nothing", title: "nothing", kind: .File }
+    d.say(Told { at: 1, msg: .Erase(model.browser.Doomed.of([item])) })
     assert !has(d, "$HOME/Documents/Lease.pdf") && !d.page.disks[0].blocks[1].can(.Undo)
 }
 test "the side bar and the header of the list" {

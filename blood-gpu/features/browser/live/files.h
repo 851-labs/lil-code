@@ -48,9 +48,12 @@ enum { FLAG_HIDDEN = 1, FLAG_LOCKED = 2, FLAG_READ_ONLY = 4, FLAG_SHORT = 8, FLA
     // Of file types, by their ending.
     NSMutableDictionary<NSString *, NSArray *> *classes;
     dispatch_source_t volumes;
+    // By ticket and then by path: what each original was when it was copied, for a move that deletes it afterwards.
+    NSMutableDictionary<NSNumber *, NSMutableDictionary<NSString *, NSData *> *> *originals;
     bool over;
 }
 - (void)post:(MisoNews *)news;
+// Ticket 0 is what has to be done in any case, like removing our own parts. It never stops.
 - (bool)isStopped:(uint64_t)ticket;
 @end
 static inline MisoFiles *files_of(uint64_t handle) { return (__bridge MisoFiles *)(void *)(uintptr_t)handle; }

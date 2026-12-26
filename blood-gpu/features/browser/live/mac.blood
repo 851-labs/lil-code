@@ -35,6 +35,8 @@ pub shareable extern service Hands {
     fn check(from: [u8], copy: [u8]) -> i32 = "files_check"
     fn shell(from: [u8], to: [u8]) -> i32 = "files_shell"
     fn clear(path: [u8]) -> i32 = "files_clear"
+    fn finish(from: [u8], copy: [u8]) -> i32 = "files_finish"
+    fn may_go(path: [u8]) -> i32 = "files_may_go"
     fn lock(path: [u8], on: bool) -> i32 = "files_lock"
     fn tag(path: [u8], tags: [u8]) -> i32 = "files_tag"
     fn alias(target: [u8], at: [u8]) -> i32 = "files_alias"
@@ -42,7 +44,7 @@ pub shareable extern service Hands {
 }
 /// The one call that deletes for good. `graves.blood` alone needs it.
 pub shareable extern service Shovel {
-    fn remove(files: u64, ticket: u64, path: [u8], copy: [u8]) -> i32 = "files_remove"
+    fn remove(files: u64, ticket: u64, how: u64, path: [u8], copy: [u8], id: [u64]) -> i32 = "files_remove"
 }
 
 /// What belongs to the person: tests and an app without a window have a home of their own.

@@ -32,7 +32,7 @@
     [rest unlock];
 }
 - (bool)isStopped:(uint64_t)ticket {
-    @synchronized(stopped) { return over || [stopped containsObject:@(ticket)]; }
+    @synchronized(stopped) { return ticket != 0 && (over || [stopped containsObject:@(ticket)]); }
 }
 @end
 
@@ -211,6 +211,7 @@ uint64_t files_new(void) {
     f->looks = [NSMutableDictionary new];
     f->stopped = [NSMutableSet new];
     f->classes = [NSMutableDictionary new];
+    f->originals = [NSMutableDictionary new];
     return (uint64_t)(uintptr_t)CFBridgingRetain(f);
 }
 
@@ -281,6 +282,7 @@ void files_leave(uint64_t handle, uint64_t ticket) {
 void files_forget(uint64_t handle, uint64_t ticket) {
     MisoFiles *f = files_of(handle);
     @synchronized(f->stopped) { [f->stopped removeObject:@(ticket)]; }
+    @synchronized(f->originals) { [f->originals removeObjectForKey:@(ticket)]; }
 }
 bool files_is_stopped(uint64_t handle, uint64_t ticket) { return [files_of(handle) isStopped:ticket]; }
 

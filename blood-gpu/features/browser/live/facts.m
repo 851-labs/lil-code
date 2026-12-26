@@ -363,11 +363,17 @@ bool files_trashes(const uint8_t *home, size_t length, uint8_t *text, size_t roo
         for (int i = 0; i < count; i++) {
             if (!(disks[i].f_flags & MNT_LOCAL) || disks[i].f_flags & MNT_DONTBROWSE) continue;
             NSString *trash = [NSString stringWithFormat:@"%s/.Trashes/%u", disks[i].f_mntonname, getuid()];
-            struct stat it;
-            if (![trash hasPrefix:@"//"] && lstat(trash.UTF8String, &it) == 0 && S_ISDIR(it.st_mode)) [all addObject:trash];
+            if (![trash hasPrefix:@"//"]) [all addObject:trash];
         }
         if (count > 0) free(disks);
-        for (NSString *path in all) [out appendBytes:path.UTF8String length:strlen(path.UTF8String) + 1];
+        for (NSString *path in all) {
+            // A disk can bring a link in its place, which leads to files that nobody put there.
+            int real = open(path.UTF8String, O_EVTONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW_ANY);
+            struct stat it;
+            bool own = real >= 0 && fstat(real, &it) == 0 && it.st_uid == getuid();
+            if (real >= 0) close(real);
+            if (own) [out appendBytes:path.UTF8String length:strlen(path.UTF8String) + 1];
+        }
         if (out.length > room) return false;
         memcpy(text, out.bytes, out.length);
         used[0] = out.length;

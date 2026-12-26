@@ -35,13 +35,15 @@ fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
         .Trash => s.trash(chosen)
         .PutBack => s.begin(.PutBack(chosen.clone()), "Put Back of ${named(chosen)}", .Nothing)
         .Erase => {
+            let doomed: Vec<model.browser.Item> = []
+            for path in chosen { doomed.push(s.item(path) ?? return []) }
             let what = if chosen.len() == 1 { named(chosen) } else { "these ${chosen.len()} items" }
             // The alert names them, so that nothing else can be meant.
             let list = std.text.join([model.browser.typed(model.browser.name_of(c)) for c in first(chosen, 8)], "\n")
             let more = if chosen.len() > 8 { "\nand ${chosen.len() - 8} more" } else { "" }
             let ask = ui.Alert.new<Msg>("Delete $what for good?", "This can’t be undone.\n\n$list$more")
             ask.critical = true
-            ask.button("Delete", .Destructive, .Erase(move chosen))
+            ask.button("Delete", .Destructive, .Erase(.of(doomed)))
             ask.cancel("Cancel")
             cmds.alert(move ask)
         }

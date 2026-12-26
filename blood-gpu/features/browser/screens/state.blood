@@ -47,7 +47,7 @@ pub enum Msg {
     /// Search the whole Mac, or where the search began.
     Everywhere(bool)
     /// The person agreed, in an alert that named all of it.
-    Erase(Vec<str>)
+    Erase(model.browser.Doomed)
     Renamer(RenamerMsg)
     Tagger(kit.ComboMsg)
     Option(OptionMsg)
