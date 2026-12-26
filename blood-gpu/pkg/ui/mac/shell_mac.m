@@ -247,6 +247,7 @@ static UiAppDelegate  *g_app_delegate = nil;
 static bool            g_key_passed_on = false;
 static bool            g_key_is_bound = false;  // The person's own key bindings say what the key being sent does.
 static void push_command(struct MacShell *s, SEL selector);
+static bool is_pane_host(NSView *v);
 static bool            g_first_press = false;  // The press being sent finds a window without the keyboard.
 static NSMenu         *g_edit_menu = nil;
 static NSMenuItem     *g_close_menu_item = nil;
@@ -3211,28 +3212,29 @@ static uint64_t poll_headless_shell(
     return written;
 }
 
-static bool shell_has_sibling_above_metal(const MacShell *s) {
-    if (!s || s->headless || !s->window || !s->metal_view) return false;
+// The views over the Metal view, without our own overlay.
+static NSArray<NSView *> *views_above_metal(const MacShell *s) {
+    if (!s || s->headless || !s->window || !s->metal_view) return @[];
     NSArray<NSView *> *subs = s->window.contentView.subviews;
     NSUInteger metal_ix = [subs indexOfObjectIdenticalTo:s->metal_view];
-    if (metal_ix == NSNotFound) return false;
+    if (metal_ix == NSNotFound) return @[];
+    NSMutableArray<NSView *> *above = [NSMutableArray array];
     for (NSUInteger i = metal_ix + 1; i < subs.count; i++) {
-        NSView *sub = subs[i];
-        if (sub == s->overlay_metal_view || sub.isHidden) continue;
-        return true;
+        if (subs[i] != s->overlay_metal_view && !subs[i].isHidden) [above addObject:subs[i]];
     }
+    return above;
+}
+
+// Views of others that may want input. Our own glass takes none.
+static bool shell_has_sibling_above_metal(const MacShell *s) {
+    for (NSView *sub in views_above_metal(s)) if (!is_pane_host(sub)) return true;
     return false;
 }
 
 static NSView *hosted_sibling_root(const MacShell *s, NSView *v) {
-    if (!s || !v || s->headless || !s->window || !s->metal_view) return nil;
-    NSArray<NSView *> *subs = s->window.contentView.subviews;
-    NSUInteger metal_ix = [subs indexOfObjectIdenticalTo:s->metal_view];
-    if (metal_ix == NSNotFound) return nil;
-    for (NSUInteger i = metal_ix + 1; i < subs.count; i++) {
-        NSView *sub = subs[i];
-        if (sub == s->overlay_metal_view || sub.isHidden) continue;
-        if (v == sub || [v isDescendantOf:sub]) return sub;
+    if (!v) return nil;
+    for (NSView *sub in views_above_metal(s)) {
+        if (!is_pane_host(sub) && (v == sub || [v isDescendantOf:sub])) return sub;
     }
     return nil;
 }
@@ -3855,8 +3857,8 @@ uint64_t blood_ui_present_frame(
     if (!offscreen_only && !s->headless) {
         if (on_main) {
             @autoreleasepool {
-                bool has_sib = shell_has_sibling_above_metal(s);
-                bool want_ov = has_sib && (shell_overlay_has_hits(s)
+                // Glass covers the Metal view too, so what lies on it needs the overlay.
+                bool want_ov = views_above_metal(s).count > 0 && (shell_overlay_has_hits(s)
                     || frame_has_overlay(quads, qn, tris, tn, icons, ic_n, runs, rn, strokes, sn, images, img_n));
                 ov_toggled = sync_overlay_metal_view(s, want_ov);
                 if (ov_toggled && want_ov && s->window && s->overlay_metal_view

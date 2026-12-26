@@ -75,6 +75,8 @@ static bool glass_fallback_forced(void) {
     return forced == 1;
 }
 
+static bool is_pane_host(NSView *v) { return [v isKindOfClass:UiPaneHost.class]; }
+
 static UiPaneHost *pane_host(MacShell *s, bool over, bool make) {
     NSView *root = s->window.contentView;
     NSString *name = over ? @"panes.over" : @"panes.under";
