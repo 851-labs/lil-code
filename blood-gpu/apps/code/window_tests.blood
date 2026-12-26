@@ -190,8 +190,17 @@ test "what can't be shown says why" {
         d.frames(4)
         assert d.shows(words)
     }
+}
+test "an image shows in its own size, and follows the disk" {
+    let d = opened()
     d.say(.Show("assets/lamp.png"))
-    assert d.page.inner.project.files[3].body is .Picture(_)
+    d.frames(4)
+    let .Picture(old) = d.page.inner.project.files[0].body else { assert false; return }
+    assert (old.width, old.height) == (640, 400)
+    d.page.world.paint("assets/lamp.png", 20, 30)
+    news(mut d)
+    let .Picture(new) = d.page.inner.project.files[0].body else { assert false; return }
+    assert (new.width, new.height) == (20, 30) && new.source("/a", "b.png") != old.source("/a", "b.png")
 }
 test "find looks in the shown file and Escape goes back to it" {
     let d = opened()

@@ -114,9 +114,9 @@ priv fn State.in_project(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) ne
             s.show(path, true, mut cmds)
         }
         .Zoom(path, m) => if s.project.at(path) is .Some(i) && s.project.files[i].body is .Picture(was) {
-            let z = was
-            z.on(m, cmds.now())
-            s.project.files[i].body = .Picture(z)
+            let now = was
+            now.zoom.on(m, cmds.now())
+            s.project.files[i].body = .Picture(now)
         }
         .KeepMine(path) => if s.project.at(path) is .Some(i) {
             s.project.files[i].keep_mine()
@@ -291,7 +291,7 @@ priv fn State.hear(mut s: State, move heard: model.project.Heard, mut cmds: ui.C
     let .Some(t) = ticket else {
         if event is .Changed { folders, files } {
             for folder in folders { if s.project.explorer.listed.contains(folder) { s.project.explorer.list(folder) } }
-            for f in mut s.project.files { if files.contains(f.path) && !(f.body is .Excuse(_)) { f.ask() } }
+            for f in mut s.project.files { if files.contains(f.path) { f.ask() } }
         }
         return
     }
@@ -313,7 +313,7 @@ priv fn State.hear(mut s: State, move heard: model.project.Heard, mut cmds: ui.C
     let path = s.project.files[i].path.clone()
     match move event {
         .Read { contents, stamp, .. } => s.project.files[i].read(move contents, stamp)
-        .Picture { .. } => s.project.files[i].fail_read(.Image)
+        .Picture { width, height, stamp, .. } => s.project.files[i].read_picture(width, height, stamp)
         .Saved { stamp, .. } => {
             s.project.files[i].saved(stamp)
             s.go_on(mut cmds)

@@ -21,10 +21,12 @@ struct File {
 }
 enum Body {
     Reading, Code
-    Picture(kit.viewer.Zoom)
+    Picture(Picture)
     /// Why it can't be shown.
     Excuse(model.project.Fault)
 }
+/// `turn` counts how often it changed on disk.
+@derive(Copy) struct Picture { zoom: kit.viewer.Zoom, width: u32, height: u32, turn: u64 = 0 }
 /// What another program did to a file with edits.
 enum Disk { Same, Other { contents: model.project.Contents, stamp: model.project.Stamp }, Lost(model.project.Fault) }
 /// `text` is what goes to the disk, as the editor's `version`. `again` is for a second wish to save meanwhile.
@@ -75,11 +77,32 @@ fn File.fail_read(mut f: File, why: model.project.Fault) {
     f.asked = .None
     if f.body is .Code {
         f.disk = .Lost(why)
-    } else if why is .Image {
-        f.body = .Picture(kit.viewer.Zoom.new(.Never))
     } else {
         f.body = .Excuse(why)
     }
+}
+/// It is an image. A new one at the same place keeps the zoom only if it is as large.
+fn File.read_picture(mut f: File, width: u32, height: u32, stamp: model.project.Stamp) {
+    f.asked = .None
+    if f.body is .Code {
+        f.disk = .Lost(.WrongKind)
+        return
+    }
+    let next = Picture { zoom: kit.viewer.Zoom.new(.Never), width, height }
+    if f.body is .Picture(was) {
+        if f.stamp == .Some(stamp) { return }
+        next.turn = was.turn + 1
+        if (was.width, was.height) == (width, height) { next.zoom = was.zoom }
+    }
+    f.body = .Picture(next)
+    f.stamp = .Some(stamp)
+}
+/// Where the window finds it. The engine keeps what it painted under a name, so a new version needs another one: the
+/// same path with more dots.
+fn Picture.source(i: Picture, root: str, path: str) -> str {
+    let dots = ""
+    for _ in 0..i.turn % 16 { dots.push("./") }
+    "file:$root/$dots$path"
 }
 /// The text of the disk in place of the person's own.
 fn File.take_theirs(mut f: File) {
@@ -143,10 +166,10 @@ fn excuse(why: model.project.Fault) -> (kit.Symbol, str, str) {
         .Binary => (.Cpu, "Binary File", "It has no text to show.")
         .NotUtf8 => (.Textformat, "Unknown Encoding", "Only text in UTF-8 can be shown.")
         .TooLarge => (.DocText, "The File Is Too Large", "Files of more than 20 MB aren’t opened.")
-        .Image | .Changed | .NoRoom | .Other => (.ExclamationmarkTriangle, "The File Can’t Be Read", "")
+        .Changed | .NoRoom | .Other => (.ExclamationmarkTriangle, "The File Can’t Be Read", "")
     }
 }
 /// Whether another try could go better.
 fn may_retry(why: model.project.Fault) -> bool {
-    why is .Missing | .NoPermission | .WrongKind | .Image | .Changed | .NoRoom | .Other
+    why is .Missing | .NoPermission | .WrongKind | .Changed | .NoRoom | .Other
 }

@@ -244,9 +244,11 @@ priv fn File.draw_body(f: File, root: str, r: ui.Rect, p: kit.Palette, mut v: ui
             }
             if f.finding { f.draw_finder(r, p, mut v) }
         }
-        .Picture(z) => kit.place(mut v, "picture", r) { mut v =>
-            let i = kit.images.Image { source: "file:$root/$path", name: f.name.clone(), width: 0, height: 0 }
-            kit.viewer.image(mut v, "image", z, i, ui.Size { w: r.w, h: r.h }, p) { m => .Zoom(path.clone(), m) }
+        .Picture(i) => kit.place(mut v, "picture", r) { mut v =>
+            let source = i.source(root, path)
+            let (width, height) = (i.width.to_u64(), i.height.to_u64())
+            let look = kit.images.Image { source, name: f.name.clone(), width, height }
+            kit.viewer.image(mut v, "image", i.zoom, look, ui.Size { w: r.w, h: r.h }, p) { m => .Zoom(path.clone(), m) }
         }
         .Excuse(why) => kit.place(mut v, "excuse", r) { mut v =>
             let (symbol, title, text) = excuse(why)

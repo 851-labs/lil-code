@@ -90,8 +90,6 @@ pub fn Stamp.new(size: u64, high: u64, low: u64) -> Stamp { Stamp { size, high, 
     Missing, NoPermission, Outside
     /// A folder where a file should be, or the other way around.
     WrongKind
-    /// By its name.
-    Image
     Binary, NotUtf8, TooLarge
     /// Another program has written the file since it was read, or made one where `create` should.
     Changed
