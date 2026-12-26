@@ -18,7 +18,7 @@ const SNIPPET: str = """
 pub fn sample_history() -> Vec<model.conversation.Conversation> { [
     pinned_threads()
     model.conversation.Conversation {
-        id: "split-panes", project: "lil-mux", title: "Restore split panes", age: "1h", pinned: true
+        id: .new("split-panes"), project: "lil-mux", title: "Restore split panes", age: "1h", pinned: true
         entries: model.conversation.entries([
             .Prompt("Which state do we need to save for split panes?")
             .Reply("Save the split direction, the ratio and the IDs of both children. Restore the focused pane after the tree has been rebuilt.")
@@ -33,7 +33,7 @@ pub fn sample_history() -> Vec<model.conversation.Conversation> { [
     }
     remote(exchange("color-presets", "lil-mux", "Terminal color presets", "5h", "Use the system palette by default. Keep custom colors local to each preset."))
     model.conversation.Conversation {
-        id: "window-restoration", project: "lil-mux", title: "Window restoration", age: "1d"
+        id: .new("window-restoration"), project: "lil-mux", title: "Window restoration", age: "1d"
         entries: model.conversation.entries([.Prompt("Check the saved window bounds before restoring.")])
         phase: .Failed("The run was interrupted.")
         submitted: .Some(model.conversation.Draft { text: "Check the saved window bounds before restoring." })
@@ -49,7 +49,7 @@ pub fn sample_history() -> Vec<model.conversation.Conversation> { [
 
 priv fn exchange(id: str, project: str, title: str, age: str, reply: str) -> model.conversation.Conversation {
     model.conversation.Conversation {
-        id: id.clone(), project: project.clone(), title: title.clone(), age: age.clone()
+        id: .new(id), project: project.clone(), title: title.clone(), age: age.clone()
         entries: model.conversation.entries([.Prompt(title.clone()), .Reply(reply.clone())])
     }
 }
@@ -64,7 +64,7 @@ priv fn remote(move c: model.conversation.Conversation) -> model.conversation.Co
 
 priv fn pinned_threads() -> model.conversation.Conversation {
     let c = model.conversation.Conversation {
-        id: "pinned-threads", project: "miso", title: "Keep pinned threads first", age: "8m", pinned: true
+        id: .new("pinned-threads"), project: "miso", title: "Keep pinned threads first", age: "8m", pinned: true
         entries: model.conversation.entries([
             .Prompt("Can we put pinned threads first and keep the rest in their original order?")
             .Work(.Progress("I’ll check how the sidebar orders threads and where it reads each thread’s pinned state."))
@@ -82,7 +82,7 @@ priv fn pinned_threads() -> model.conversation.Conversation {
 
 priv fn sidebar_shortcuts() -> model.conversation.Conversation {
     model.conversation.Conversation {
-        id: "sidebar-shortcuts", project: "miso", title: "Cover sidebar shortcuts", age: "4m"
+        id: .new("sidebar-shortcuts"), project: "miso", title: "Cover sidebar shortcuts", age: "4m"
         entries: model.conversation.entries([
             .Prompt("Add a regression test for the new thread shortcut.")
             .Work(.Call(model.conversation.ToolCall { kind: .Read("SidebarTests.swift"), detail: "Found 6 tests for keyboard navigation." }))

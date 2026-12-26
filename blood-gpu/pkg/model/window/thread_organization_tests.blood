@@ -28,7 +28,7 @@ test "section edits are reversible and keep the draft" {
     assert section_names(app) == "Later, Today"
     assert organize(mut app, .Pin { thread: id.clone(), pinned: true })
     assert organize(mut app, .Archive { thread: id.clone(), archived: true })
-    assert app.selected == id && app.browsing()
+    assert app.selected == id.text && app.browsing()
     assert organize(mut app, .Archive { thread: id.clone(), archived: false })
     assert app.current() is .Some(c) && c.pinned
     assert organize(mut app, .Pin { thread: id.clone(), pinned: false })
@@ -37,10 +37,10 @@ test "section edits are reversible and keep the draft" {
     assert !organize(mut app, .Move { thread: id.clone(), destination: .Section { id: .new("unknown"), spot: .End } })
     assert organize(mut app, .Remove(.new("b")))
     assert app.current() is .Some(c) && c.section_id is .None
-    assert app.draft().text == "Draft to preserve" && app.selected == id
+    assert app.draft().text == "Draft to preserve" && app.selected == id.text
 }
 
 test "a conversation that waits for approval can't be archived" {
     let app = sample()
-    assert !organize(mut app, .Archive { thread: "sidebar-shortcuts", archived: true })
+    assert !organize(mut app, .Archive { thread: .new("sidebar-shortcuts"), archived: true })
 }

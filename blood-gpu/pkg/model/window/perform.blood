@@ -54,7 +54,7 @@ pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
             }
         }
         .Retry(id) => {
-            if app.selected != id || !app.can_retry() { return [] }
+            if app.selected != id.text || !app.can_retry() { return [] }
             let input: Option<model.conversation.Draft> = if app.current() is .Some(c) {
                 c.submitted.clone()
             } else {
@@ -64,14 +64,14 @@ pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
         }
         .Respond { thread, approval, allow } => {
             // The person agreed to what they saw. Anything else on screen now is another request.
-            if app.selected != thread || !app.can_respond(allow)
+            if app.selected != thread.text || !app.can_respond(allow)
                 || app.phase() != model.conversation.Phase.Waiting(approval.clone()) {
                 return []
             }
             app.start(.Respond { approval, allow }, app.decision_input())
         }
         .Answer { thread, question, answers } => {
-            if app.selected != thread { return [] }
+            if app.selected != thread.text { return [] }
             // It may have expired, or been answered elsewhere, while the person was typing.
             if app.phase() != model.conversation.Phase.Asking(question.clone()) {
                 app.notice = .Some(model.workspace.WindowNotice { text: "That question already ended · Nothing was sent" })
@@ -122,7 +122,7 @@ priv fn App.set_draft(mut app: App, move draft: model.conversation.Draft) -> Vec
         }
         effects.append_move(app.drafts.save_soon())
     }
-    if app.index(app.selected) is .Some(i) { app.threads[i].draft = move draft } else { app.fresh = move draft }
+    if app.current_index() is .Some(i) { app.threads[i].draft = move draft } else { app.fresh = move draft }
     effects
 }
 
@@ -156,7 +156,7 @@ priv fn App.choose_in_sample(mut app: App, move choice: Choice) -> Vec<Effect> {
         }
         .Select(id) => {
             let .Some(i) = app.index(id) else { return [] }
-            app.open(id, app.threads[i].project.clone())
+            app.open(id.text, app.threads[i].project.clone())
             app.threads[i].unread = false
         }
         .Organize(change) => if !app.organize(change) { return [] }
@@ -195,7 +195,7 @@ priv fn App.open(mut app: App, id: str, project: str) {
     if app.selected == id && app.project == project { return }
     // A choice made before typing doesn't outlive the visit.
     if !model.words.has_message(app.draft().text) {
-        if app.index(app.selected) is .Some(i) {
+        if app.current_index() is .Some(i) {
             app.threads[i].draft.access = .None
         } else {
             app.fresh = model.conversation.Draft {

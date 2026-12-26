@@ -16,7 +16,7 @@ struct PendingEdit {
 fn Desk.project_edits(d: Desk, mut state: model.workspace.ConnectedState) {
     let .Some(directory) = state.directory.clone() else { return }
     for e in d.edits { let _ = directory.apply(e.edit) }
-    let archived = directory.entry(state.selected) is .Some(entry) && entry.archived
+    let archived = directory.entry(.new(state.selected)) is .Some(entry) && entry.archived
     if archived && !state.browsing { state.show_archived_conversation() }
     state.directory = .Some(move directory)
 }

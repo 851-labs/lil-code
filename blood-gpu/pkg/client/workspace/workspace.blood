@@ -82,7 +82,7 @@ pub fn Workspace.confirm(mut w: Workspace, accepted: bool, now_ns: u64) {
 }
 
 /// Makes a section, for the conversation `moving` if there is one.
-pub fn Workspace.create_section(mut w: Workspace, name: str, moving: Option<str>, now_ns: u64) {
+pub fn Workspace.create_section(mut w: Workspace, name: str, moving: Option<model.ThreadId>, now_ns: u64) {
     let section = model.workspace.ThreadSection { id: model.SectionId { text: w.app.make_id("section") }, name: name.clone() }
     w.perform(.Choose(.Organize(.Create { section, moving: moving.clone() })), now_ns)
 }
@@ -137,5 +137,5 @@ pub fn Workspace.can_go(w: Workspace, way: Way) -> bool {
 pub fn Workspace.go(mut w: Workspace, way: Way, now_ns: u64) {
     let target = match way { .Back => w.history.back(), .Forward => w.history.forward() }
     let .Some(key) = target else { return }
-    w.perform(.Choose(if key.thread.is_empty() { .NewThread } else { .Select(key.thread.clone()) }), now_ns)
+    w.perform(.Choose(if key.thread.is_empty() { .NewThread } else { .Select(.new(key.thread)) }), now_ns)
 }

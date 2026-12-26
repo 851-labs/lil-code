@@ -106,7 +106,7 @@ priv fn State.take_form(mut s: State) -> Option<Form> {
 }
 /// The default button, or the one beside it. A form that is not complete stays open.
 priv fn State.close_with(mut s: State, yes: bool) -> Out {
-    let thread = s.thread.clone()
+    let .Some(thread) = s.thread.clone() else { return .Nothing }
     let action: model.window.Action = match s.sheet {
         .Question(form) => {
             if yes && !form.is_complete() { return .Nothing }

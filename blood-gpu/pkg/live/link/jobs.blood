@@ -74,7 +74,7 @@ fn Job.unsent(job: Job) -> Answer {
 
 priv fn answer(ticket: live.Ticket, result: Result<live.sync.Receipt, live.service.Failure>) -> Answer {
     .Conversation { ticket, result: match result {
-        .Ok(r) => .Ok(model.workspace.ConversationReceipt { thread: r.thread_id.text.clone() })
+        .Ok(r) => .Ok(model.workspace.ConversationReceipt { thread: r.thread_id.clone() })
         .Err(f) => .Err(f.conversation())
     } }
 }

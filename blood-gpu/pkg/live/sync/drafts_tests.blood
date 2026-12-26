@@ -85,9 +85,13 @@ test "real server: a message that was saved but never sent goes out later as it 
                 ticket: .new(1), id: model.RequestId.new("kept-request-1"), start: start.clone(), access: .None
                 prompt: "changed"
             })
-            let thread = if first is .Conversation { result: .Ok(receipt), .. } { receipt.thread.clone() } else { "" }
+            let thread = if first is .Conversation { result: .Ok(receipt), .. } {
+                receipt.thread.clone()
+            } else {
+                model.ThreadId {}
+            }
             assert !thread.is_empty() && !after.outbox.holds(model.RequestId.new("kept-request-1"))
-            let page = after.wait(model.ThreadId.new(thread), .Completed)?
+            let page = after.wait(thread, .Completed)?
             assert page.turns.len() == 1 && page.items[0].text == "first"
 
             // The same bytes once more are the same message, not a second one.
@@ -96,7 +100,7 @@ test "real server: a message that was saved but never sent goes out later as it 
                 ticket: .new(2), id: model.RequestId.new("kept-request-1"), start, access: .None, prompt: "changed"
             })
             assert again is .Conversation { result: .Ok(receipt), .. } && receipt.thread == thread
-            assert after.threads()?.len() == 1 && after.transcript(model.ThreadId.new(thread), .None)?.turns.len() == 1
+            assert after.threads()?.len() == 1 && after.transcript(thread, .None)?.turns.len() == 1
         }
     }
 }

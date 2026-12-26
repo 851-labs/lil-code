@@ -103,5 +103,5 @@ priv fn Sidebar.drop(mut s: Sidebar, id: str, group: str, before: str, app: mode
         .Custom(id) => .Section { id: id.clone(), spot }
         .Main | .Archived | .Project(_) | .Host(_) => .Ungrouped
     }
-    s.organize(.Move { thread: thread.clone(), destination }, thread, app)
+    s.organize(.Move { thread: thread.clone(), destination }, .Some(thread), app)
 }

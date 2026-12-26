@@ -10,7 +10,7 @@ priv fn asked(move outcome: Outcome, elapsed: Option<u64>) -> Entry {
 priv fn progress() -> Entry { Entry { id: "progress", block: .Work(.Progress("I’ll check the options.")) } }
 priv fn answer() -> Entry { Entry { id: "answer", block: .Reply("Here is **the answer**.") } }
 priv fn chat(move entries: Vec<Entry>, move phase: Phase) -> Conversation {
-    Conversation { id: "chat", project: "Example", title: "Chat", entries, phase }
+    Conversation { id: .new("chat"), project: "Example", title: "Chat", entries, phase }
 }
 
 priv fn title(node: TranscriptNode) -> str { if node.body is .Line(line) { line.title.clone() } else { "" } }

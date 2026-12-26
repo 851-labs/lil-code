@@ -2,15 +2,15 @@
 namespace model.window
 
 @derive(Eq) pub enum ThreadOrganization {
-    Create { section: model.workspace.ThreadSection, moving: Option<str> }
+    Create { section: model.workspace.ThreadSection, moving: Option<model.ThreadId> }
     Rename { section: model.SectionId, name: str }
     /// Up is false.
     Reorder { section: model.SectionId, down: bool }
     Remove(model.SectionId)
-    Title { thread: str, title: str }
-    Move { thread: str, destination: model.workspace.Destination }
-    Pin { thread: str, pinned: bool }
-    Archive { thread: str, archived: bool }
+    Title { thread: model.ThreadId, title: str }
+    Move { thread: model.ThreadId, destination: model.workspace.Destination }
+    Pin { thread: model.ThreadId, pinned: bool }
+    Archive { thread: model.ThreadId, archived: bool }
 }
 
 /// Applies a change to a sample's conversations. False means it was refused and nothing changed.
@@ -97,7 +97,9 @@ fn App.organize(mut app: App, change: ThreadOrganization) -> bool {
 
 pub fn App.section_index(app: App, id: model.SectionId) -> Option<u64> { app.sections.find_index { s => s.id == id } }
 /// A conversation that can still move.
-priv fn App.active(app: App, id: str) -> Option<u64> { app.threads.find_index { t => t.id == id && !t.archived } }
+priv fn App.active(app: App, id: model.ThreadId) -> Option<u64> {
+    app.threads.find_index { t => t.id == id && !t.archived }
+}
 
 /// Puts a conversation in a section, or without one among the pinned. Archived members
 /// keep their place in the order but are never a drop target.

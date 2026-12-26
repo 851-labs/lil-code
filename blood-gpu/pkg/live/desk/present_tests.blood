@@ -46,7 +46,7 @@ test "nothing can be sent on what is out of date" {
 
 test "a draft of a missing conversation never becomes a new prompt" {
     let s = in_state("completed")?.show(WindowScope { selected: model.ThreadId.new("gone") }, 0)
-    assert s.threads[0].id == "gone" && !s.can_send && s.recovery == .Some(.Refresh)
+    assert s.threads[0].id.text == "gone" && !s.can_send && s.recovery == .Some(.Refresh)
 }
 
 test "an unconfirmed message can only be retried" {

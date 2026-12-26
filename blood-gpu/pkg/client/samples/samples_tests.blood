@@ -36,7 +36,7 @@ test "A turn plays to its end, and an approval goes on with it" {
     assert b.s.is_playing()
     b.finish()
     let .Waiting(approval) = b.s.work.app.phase() else { assert false }
-    let thread = b.s.work.app.selected.clone()
+    let thread = model.ThreadId.new(b.s.work.app.selected)
     b.perform(.Respond { thread, approval, allow: true })
     b.finish()
     assert b.s.work.app.phase() == model.conversation.Phase.Idle && !b.s.is_playing() && b.s.driver.playing.is_empty()
@@ -61,9 +61,9 @@ test "Stopping ends a playback, and the next one is its own" {
 
 test "A failed turn can be tried again" {
     let b = bench(mock())
-    b.perform(.Choose(.Select("window-restoration")))
+    b.perform(.Choose(.Select(.new("window-restoration"))))
     assert b.s.work.app.can_retry()
-    b.perform(.Retry("window-restoration"))
+    b.perform(.Retry(.new("window-restoration")))
     assert b.s.is_playing()
     b.finish()
     assert !(b.s.work.app.phase() is .Failed(_))
@@ -73,7 +73,7 @@ test "Turns go on in conversations that are not in front" {
     let b = bench(mock())
     b.perform(.Write("First"))
     b.perform(.Send)
-    let first = b.s.work.app.selected.clone()
+    let first = model.ThreadId.new(b.s.work.app.selected)
     b.perform(.Choose(.NewThread))
     b.perform(.Write("Second"))
     b.perform(.Send)
@@ -95,9 +95,9 @@ test "Drafts stay with their conversations, and Back finds the way" {
     let b = bench(mock())
     b.perform(.Choose(.NewThread))
     b.perform(.Write("New one"))
-    b.perform(.Choose(.Select("pinned-threads")))
+    b.perform(.Choose(.Select(.new("pinned-threads"))))
     b.perform(.Write("A reply"))
-    b.perform(.Choose(.Select("split-panes")))
+    b.perform(.Choose(.Select(.new("split-panes"))))
     assert b.s.work.app.draft().text == "" && b.s.work.can_go(.Back) && !b.s.work.can_go(.Forward)
     b.s.work.go(.Back, 0)
     assert b.s.work.app.selected == "pinned-threads" && b.s.work.app.draft().text == "A reply" && b.s.work.can_go(.Forward)
@@ -135,7 +135,7 @@ test "A sample message asks once, and only for the turn that allowed it" {
         example(Start { project: .Some(fieldbook()), input: model.conversation.Input { text: "Run the tests.", access: .Ask } })
     )
     b.perform(.Send)
-    let thread = b.s.work.app.selected.clone()
+    let thread = model.ThreadId.new(b.s.work.app.selected)
     let .Waiting(approval) = b.s.work.app.phase() else { assert false }
     assert approval.details == "swift test" && b.s.work.app.draft().access == model.conversation.Access.None
         && b.s.work.app.can_respond(true)
@@ -143,7 +143,7 @@ test "A sample message asks once, and only for the turn that allowed it" {
     assert b.s.work.app.phase() == model.conversation.Phase.Idle && b.s.work.app.available()
     b.perform(.Write("Thanks"))
     b.perform(.Send)
-    assert b.s.work.app.selected == thread && b.s.work.app.phase() == model.conversation.Phase.Idle
+    assert b.s.work.app.selected == thread.text && b.s.work.app.phase() == model.conversation.Phase.Idle
         && b.s.work.app.draft().text == ""
     assert b.s.work.app.state.threads.len() == 1 && b.s.work.app.state.threads[0].messages.len() == 4
 }
@@ -163,10 +163,10 @@ test "Changing the harness keeps the draft" {
 test "Shared history opens with its original harness" {
     let b = bench(example(Start { sample_history: true }))
     assert b.s.work.app.selected == "map" && b.s.work.app.threads.len() == 2
-    b.perform(.Choose(.Select("keys")))
+    b.perform(.Choose(.Select(.new("keys"))))
     assert b.s.work.app.selected == "keys" && b.s.work.app.state.account_id == .Some(.new("claude"))
         && b.s.work.app.threads.len() == 2
-    b.perform(.Choose(.Select("map")))
+    b.perform(.Choose(.Select(.new("map"))))
     assert b.s.work.app.state.account_id == .Some(.new("codex")) && b.s.work.app.threads[0].entries.len() == 2
 }
 

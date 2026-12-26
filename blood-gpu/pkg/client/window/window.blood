@@ -15,7 +15,7 @@ pub enum Msg {
     Side(client.sidebar.Msg), Compose(client.composer.Msg), Slot(SlotMsg)
     /// Changes the workspace.
     Do(model.window.Action)
-    New, Select(str), Send, Stop, Retry, Review, Latest
+    New, Select(model.ThreadId), Send, Stop, Retry, Review, Latest
     Toggle(Pane), Grip(Pane, kit.panes.DividerMsg)
     /// Back and Forward, the neighbor in the sidebar, and one by its place there.
     Go(client.workspace.Way), Beside(client.sidebar.Neighbor), Nth(u64)
@@ -229,7 +229,7 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             w.latest(cmds)
         }
         .Stop => w.perform(.Stop, mut cmds)
-        .Retry => w.perform(.Retry(w.work.app.selected.clone()), mut cmds)
+        .Retry => w.perform(.Retry(.new(w.work.app.selected)), mut cmds)
         .Latest => w.latest(cmds)
         .Review => {
             w.latest(cmds)

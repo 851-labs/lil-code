@@ -61,7 +61,7 @@ fn name_of(place: Place) -> str {
 }
 /// Goes to another conversation.
 fn go(mut d: kit.testing.Desk<Page, PageMsg>, id: str) {
-    d.say(.Compose(.Do(.Choose(.Select(id.clone())))))
+    d.say(.Compose(.Do(.Choose(.Select(.new(id))))))
     d.frames(2)
 }
 

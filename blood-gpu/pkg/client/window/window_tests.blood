@@ -69,7 +69,7 @@ test "a sent message flies from the composer to its row, and with Reduce Motion 
         let d = desk()
         d.scene.prefer(motion)
         for start in ["", "composer"] {
-            d.say(.One(.Window(if start.is_empty() { .New } else { .Select(start.clone()) })))
+            d.say(.One(.Window(if start.is_empty() { .New } else { .Select(.new(start)) })))
             d.frames(60)
             d.kind("Check the titles")
             d.key(.Enter)
@@ -123,8 +123,8 @@ test "an approval is answered in the conversation" {
 
 test "Back and Forward return, and the keyboard goes to the composer" {
     let d = desk()
-    d.say(.One(.Window(.Select("composer"))))
-    d.say(.One(.Window(.Select("split-panes"))))
+    d.say(.One(.Window(.Select(.new("composer")))))
+    d.say(.One(.Window(.Select(.new("split-panes")))))
     d.key(.Char { ch: '[' }, ui.Mods { cmd: true })
     assert d.page.one.window.work.app.selected == "composer"
     d.kind("here")
@@ -139,7 +139,7 @@ test "a new conversation closes the inspector" {
     let d = desk()
     d.say(.One(.Window(.Toggle(.Info))))
     assert !d.page.one.window.panes.info
-    d.say(.One(.Window(.Select("composer"))))
+    d.say(.One(.Window(.Select(.new("composer")))))
     d.say(.One(.Window(.Toggle(.Info))))
     d.frames(60)
     assert d.page.one.window.panes.slide.target() == kit.panes.Widths { left: 254.0, right: 330.0 }
@@ -174,7 +174,7 @@ test "a divider resizes its pane, stops at its limits, and a double-click brings
 
 test "the command palette runs a command and gives the keyboard back" {
     let d = desk()
-    d.say(.One(.Window(.Select("composer"))))
+    d.say(.One(.Window(.Select(.new("composer")))))
     d.frames(2)
     d.key(.Char { ch: 'k' }, ui.Mods { cmd: true })
     d.frames(3)
@@ -217,7 +217,7 @@ fn titles(w: Window) -> str {
 test "the commands come in the order of the Mac app's palette" {
     let d = desk()
     assert titles(d.page.one.window).starts_with("|New thread|Settings…|Manage accounts|Hide sidebar|Use New Worktree")
-    d.say(.One(.Window(.Select("sidebar-shortcuts"))))
+    d.say(.One(.Window(.Select(.new("sidebar-shortcuts")))))
     let first = "|New thread|Stop current turn|Review approval|Show inspector|Settings…|Manage accounts|Hide sidebar"
     assert titles(d.page.one.window).starts_with("$first|Jump to latest message")
     assert titles(d.page.one.window).ends_with("|Back|Previous sidebar item|Next sidebar item")
@@ -317,17 +317,17 @@ test "VoiceOver hears an answer once, when all of it is there" {
     let heard = d.page.one.window.take_words()
     assert heard.len() == 1 && !heard[0].is_empty()
     // Another conversation that comes to the front says nothing.
-    d.say(.One(.Window(.Select("sidebar-shortcuts"))))
+    d.say(.One(.Window(.Select(.new("sidebar-shortcuts")))))
     assert d.page.one.window.take_words().is_empty()
 }
 
 test "a question closed without an answer gives the keyboard back to its card" {
     let d = desk()
     for i in 0..d.page.one.window.work.app.threads.len() {
-        if d.page.one.window.work.app.threads[i].id != "sidebar-shortcuts" { continue }
+        if d.page.one.window.work.app.threads[i].id.text != "sidebar-shortcuts" { continue }
         d.page.one.window.work.app.threads[i].phase = .Asking(model.samples.sample_question())
     }
-    d.say(.One(.Window(.Select("sidebar-shortcuts"))))
+    d.say(.One(.Window(.Select(.new("sidebar-shortcuts")))))
     d.frames(60)
     d.say(.One(.Window(.Review)))
     d.frames(2)
@@ -353,7 +353,7 @@ fn point_at(mut d: kit.testing.Desk<Page, PageMsg>, id: ui.Id) {
 
 test "the hint of a toolbar shows while the pointer is on its bar or on a button over it" {
     let d = desk()
-    d.say(.One(.Window(.Select("composer"))))
+    d.say(.One(.Window(.Select(.new("composer")))))
     d.frames(60)
     point(mut d, 600.0, 300.0)
     d.send(.Wheel { x: 600.0, y: 300.0, dy: 100_000.0, precise: true })

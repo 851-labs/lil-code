@@ -49,7 +49,7 @@ pub struct App {
     priv fresh: model.conversation.Draft = model.conversation.Draft {}
     priv inactive: Map<str, model.conversation.Draft> = Map.new()
     /// The run that may still change each conversation.
-    priv runs: Map<str, u64> = Map.new()
+    priv runs: Map<model.ThreadId, u64> = Map.new()
     priv pending: Option<Pending> = .None
     /// Counts what this window made: conversations, runs and requests.
     priv made: u64 = 0
@@ -76,14 +76,14 @@ pub enum Action {
     /// Sends the unconfirmed message again, exactly as it was.
     RetryPending
     /// Runs a failed turn again.
-    Retry(str)
-    Respond { thread: str, approval: model.conversation.Approval, allow: bool }
+    Retry(model.ThreadId)
+    Respond { thread: model.ThreadId, approval: model.conversation.Approval, allow: bool }
     /// One answer for each field, or none to let the turn go on without them.
-    Answer { thread: str, question: model.conversation.Question, answers: Vec<str> }
+    Answer { thread: model.ThreadId, question: model.conversation.Question, answers: Vec<str> }
     RetrySave
 
     /// Answers `Run`, once for each event.
-    Receive { thread: str, run: u64, event: model.conversation.Event }
+    Receive { thread: model.ThreadId, run: u64, event: model.conversation.Event }
     /// Answers `Confirm`.
     Confirmed { ticket: u64, accepted: bool }
     /// Answers `Request`.
@@ -99,7 +99,7 @@ pub enum Choice {
     NewThread
     /// A new conversation in this project.
     New(str)
-    Select(str)
+    Select(model.ThreadId)
     AddProject
     /// Without one a message has no files. A sample knows its projects by name.
     Project(Option<model.ProjectId>)
@@ -119,7 +119,7 @@ pub enum Effect {
     /// Draw everything again.
     Changed
     /// Only the end of this transcript changed.
-    Output { thread: str }
+    Output { thread: model.ThreadId }
     /// Play the turn and report each event with `Receive`. Stop when `app.is_running(thread, run)` says no.
     Run(model.conversation.Turn)
     /// Ask the workspace for another snapshot.
@@ -143,16 +143,20 @@ pub fn App.alone(
     App { project: names[0].clone(), projects: names, project_branches: projects, accounts, threads }
 }
 
-pub fn App.index(app: App, id: str) -> Option<u64> { app.threads.find_index { t => t.id == id } }
-pub fn App.thread(app: App, id: str) -> Option<view model.conversation.Conversation> {
+pub fn App.index(app: App, id: model.ThreadId) -> Option<u64> { app.threads.find_index { t => t.id == id } }
+pub fn App.thread(app: App, id: model.ThreadId) -> Option<view model.conversation.Conversation> {
     if app.index(id) is .Some(i) { app.threads.get_view(i) } else { .None }
 }
-pub fn App.current(app: App) -> Option<view model.conversation.Conversation> { app.thread(app.selected) }
+/// Where the open conversation is in `threads`.
+fn App.current_index(app: App) -> Option<u64> { app.threads.find_index { t => t.id.text == app.selected } }
+pub fn App.current(app: App) -> Option<view model.conversation.Conversation> {
+    if app.current_index() is .Some(i) { app.threads.get_view(i) } else { .None }
+}
 pub fn App.phase(app: App) -> model.conversation.Phase {
     if app.current() is .Some(c) { c.phase.clone() } else { .Idle }
 }
 pub fn App.draft(app: App) -> view model.conversation.Draft {
-    if app.index(app.selected) is .Some(i) { app.threads[i].draft } else { app.fresh }
+    if app.current_index() is .Some(i) { app.threads[i].draft } else { app.fresh }
 }
 
 pub fn App.account(app: App) -> Option<model.accounts.Account> {
@@ -234,7 +238,7 @@ fn App.can_answer(app: App) -> bool {
         && app.state.can_decide
 }
 /// Whether events of this run still count.
-pub fn App.is_running(app: App, thread: str, run: u64) -> bool {
+pub fn App.is_running(app: App, thread: model.ThreadId, run: u64) -> bool {
     app.runs.get_view(thread) is .Some(latest) && latest == run
 }
 

@@ -28,7 +28,7 @@ pub fn SidebarGroup.keeps_member_order(g: SidebarGroup) -> bool { g is .Pinned |
 /// Projects and hosts are folders inside the main section.
 pub fn SidebarGroup.is_section(g: SidebarGroup) -> bool { !(g is .Project(_) || g is .Host(_)) }
 
-@derive(Eq, Hash) pub enum SidebarItem { Group(SidebarGroup), Thread(str) }
+@derive(Eq, Hash) pub enum SidebarItem { Group(SidebarGroup), Thread(model.ThreadId) }
 
 @derive(Copy, Eq) pub enum RowState { Normal, Streaming, Approval, Question, Failure, Draft, Unread }
 pub fn RowState.name(s: RowState) -> str {

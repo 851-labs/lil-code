@@ -21,11 +21,11 @@ fn App.start(mut app: App, move intent: TurnIntent, move input: model.conversati
 priv fn App.start_sample(mut app: App, move intent: TurnIntent, move input: model.conversation.Draft) -> Vec<Effect> {
     app.notice = .None
     let sends = intent is .Send | .RetryPending
-    let at = app.index(app.selected) ?? 0
+    let at = app.current_index() ?? 0
     let c = if app.selected.is_empty() {
         app.new_conversation(input)
     } else {
-        app.threads.try_remove(at) ?? model.conversation.Conversation { id: "", project: "", title: "" }
+        app.threads.try_remove(at) ?? model.conversation.Conversation { id: .new(""), project: "", title: "" }
     }
     let id = c.id.clone()
     let effects: Vec<Effect> = [.Changed]
@@ -41,7 +41,7 @@ priv fn App.start_sample(mut app: App, move intent: TurnIntent, move input: mode
     }
     if app.selected.is_empty() {
         app.fresh = model.conversation.Draft {}
-        app.selected = id.clone()
+        app.selected = id.text.clone()
     }
     // A new message brings its conversation to the top. `at` is where it was taken out, so it still fits.
     app.threads.insert(if sends { 0 } else { at }, move c) ?? ()
@@ -50,7 +50,7 @@ priv fn App.start_sample(mut app: App, move intent: TurnIntent, move input: mode
 
 priv fn App.new_conversation(mut app: App, input: model.conversation.Draft) -> model.conversation.Conversation {
     model.conversation.Conversation {
-        id: app.make_id("thread"), project: app.project.clone()
+        id: model.ThreadId { text: app.make_id("thread") }, project: app.project.clone()
         title: model.words.prefix(model.words.trimmed(input.text), 72).replace("\n", " "), draft: input.clone()
     }
 }
@@ -95,14 +95,14 @@ priv fn model.conversation.Conversation.begin(
 }
 
 /// An event from a run. One that was stopped or replaced has nothing more to say.
-fn App.hear(mut app: App, thread: str, run: u64, move event: model.conversation.Event) -> Vec<Effect> {
+fn App.hear(mut app: App, thread: model.ThreadId, run: u64, move event: model.conversation.Event) -> Vec<Effect> {
     if !app.is_running(thread, run) { return [] }
     let .Some(i) = app.index(thread) else { return [] }
     let finished = event is .Finished
     let drawing = app.threads[i].receive(move event, app.now)
     if drawing == model.conversation.Drawing.Content { return [.Output { thread: thread.clone() }] }
     if drawing == model.conversation.Drawing.Ended { let _ = app.runs.remove(thread) }
-    if finished { app.threads[i].unread = app.selected != thread }
+    if finished { app.threads[i].unread = app.selected != thread.text }
     [.Changed]
 }
 

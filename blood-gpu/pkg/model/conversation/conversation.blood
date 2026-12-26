@@ -68,7 +68,7 @@ pub fn Phase.can_send(p: Phase) -> bool { p is .Idle || p is .Failed(_) }
 
 /// The server's summary of a conversation, for the list of all of them.
 @derive(Eq) pub struct DirectoryEntry {
-    pub id: str
+    pub id: model.ThreadId
     pub owner_id: str
     pub host: str
     pub project_id: Option<model.ProjectId> = .None
@@ -85,7 +85,7 @@ pub fn Phase.can_send(p: Phase) -> bool { p is .Idle || p is .Failed(_) }
 }
 
 pub struct Conversation {
-    pub id: str
+    pub id: model.ThreadId
     pub project: str
     pub title: str
     pub age: str = "now"
@@ -133,7 +133,7 @@ pub fn entries(move blocks: Vec<Block>) -> Vec<Entry> {
 pub struct Turn {
     /// Tells this run from an earlier one of the same conversation.
     pub run: u64 = 0
-    pub thread: str
+    pub thread: model.ThreadId
     pub project: str
     pub input: Draft
     /// Set when the turn continues after an approval.

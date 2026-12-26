@@ -3,10 +3,10 @@ namespace model.conversation
 test "an approved edit appears in Changes, and a declined one doesn't" {
     for allow in [true, false] {
         let app = model.window.sample()
-        let _ = app.perform(.Choose(.Select("sidebar-shortcuts")))
+        let _ = app.perform(.Choose(.Select(.new("sidebar-shortcuts"))))
         let .Waiting(approval) = app.phase() else { fail NotFound {} }
         let approval = approval.clone()
-        let answered = app.perform(.Respond { thread: "sidebar-shortcuts", approval: approval.clone(), allow })
+        let answered = app.perform(.Respond { thread: .new("sidebar-shortcuts"), approval: approval.clone(), allow })
         model.window.play(mut app, move answered)
         let .Some(c) = app.current() else { fail NotFound {} }
         assert c.phase == Phase.Idle && c.changes.len() == if allow { 2 } else { 1 }

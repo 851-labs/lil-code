@@ -100,7 +100,7 @@ priv fn Composer.has_left(mut c: Composer, app: model.window.App) -> Option<Send
     if app.busy() { return .None }
     let sent = std.mem.replace(mut c.sending, .None) ?? return .None
     let key: view model.window.DraftKey = sent.key
-    let left = if !key.thread.is_empty() { app.thread(key.thread) is .Some(t) && t.draft.text.is_empty() }
+    let left = if !key.thread.is_empty() { app.thread(.new(key.thread)) is .Some(t) && t.draft.text.is_empty() }
         else if app.connected { app.drafts.value.fresh.text.is_empty() }
         // The simulated client opens the new conversation at once.
         else { !app.selected.is_empty() || app.draft().text.is_empty() }

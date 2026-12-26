@@ -9,15 +9,15 @@ namespace model.workspace
     /// Without a `before` it goes to the end.
     Reorder { id: model.SectionId, before: Option<model.SectionId> }
     Remove(model.SectionId)
-    Title { thread: str, title: str }
-    Pin { thread: str, pinned: bool }
-    Archive { thread: str, archived: bool }
-    Place { thread: str, destination: Destination }
+    Title { thread: model.ThreadId, title: str }
+    Pin { thread: model.ThreadId, pinned: bool }
+    Archive { thread: model.ThreadId, archived: bool }
+    Place { thread: model.ThreadId, destination: Destination }
 }
 
 /// Where a conversation goes. Only pins and sections have an order of their own.
 @derive(Eq) pub enum Destination { Ungrouped, Pinned(Spot), Section { id: model.SectionId, spot: Spot } }
-@derive(Eq) pub enum Spot { Before(str), End }
+@derive(Eq) pub enum Spot { Before(model.ThreadId), End }
 
 @derive(Eq) pub struct ThreadSection { pub id: model.SectionId, pub name: str }
 
@@ -110,7 +110,9 @@ pub fn ConversationDirectory.apply(mut d: ConversationDirectory, edit: SidebarEd
     }
 }
 
-priv fn ConversationDirectory.place(mut d: ConversationDirectory, thread: str, destination: Destination) -> bool {
+priv fn ConversationDirectory.place(
+    mut d: ConversationDirectory, thread: model.ThreadId, destination: Destination
+) -> bool {
     match destination {
         .Ungrouped => {
             d.lift(thread)
@@ -132,14 +134,14 @@ priv fn ConversationDirectory.place(mut d: ConversationDirectory, thread: str, d
     }
 }
 /// Takes a conversation out of the pinned list and every section.
-priv fn ConversationDirectory.lift(mut d: ConversationDirectory, thread: str) {
+priv fn ConversationDirectory.lift(mut d: ConversationDirectory, thread: model.ThreadId) {
     d.pinned.retain { id => id != thread }
     for section in mut d.sections { section.members.retain { id => id != thread } }
 }
 /// The list with `thread` moved to `spot`, or nothing when that is in front of a conversation that isn’t there.
 priv fn ConversationDirectory.placed(
-    d: ConversationDirectory, thread: str, spot: Spot, among: Vec<str>
-) -> Option<Vec<str>> {
+    d: ConversationDirectory, thread: model.ThreadId, spot: Spot, among: Vec<model.ThreadId>
+) -> Option<Vec<model.ThreadId>> {
     let order = [id.clone() for id in among if id != thread]
     let at = order.len()
     if spot is .Before(next) {
@@ -154,7 +156,7 @@ priv fn ConversationDirectory.placed(
 priv fn ConversationDirectory.section(d: ConversationDirectory, id: model.SectionId) -> Option<u64> {
     d.sections.find_index { s => s.id == id }
 }
-priv fn ConversationDirectory.active(d: ConversationDirectory, id: str) -> bool {
+priv fn ConversationDirectory.active(d: ConversationDirectory, id: model.ThreadId) -> bool {
     d.entry(id) is .Some(e) && !e.archived
 }
 priv fn ConversationDirectory.free_name(

@@ -181,7 +181,7 @@ priv fn SidebarLayout.row(
 /// The item as text, for lists that know rows only by an ID.
 pub fn SidebarItem.key(item: SidebarItem) -> str {
     match item {
-        .Thread(id) => "thread/$id"
+        .Thread(id) => "thread/${id.text}"
         .Group(group) => match group {
             .Pinned => "pinned"
             .Main => "main"
@@ -202,7 +202,7 @@ pub fn SidebarItem.from_key(key: str) -> Option<SidebarItem> {
     let slash = key.find("/") catch { NotFound {} => return .None }
     let id = key[slash + 1..].clone()
     match key[..slash] {
-        "thread" => .Some(.Thread(id))
+        "thread" => .Some(.Thread(model.ThreadId { text: id }))
         "section" => .Some(.Group(.Custom(model.SectionId.new(id))))
         "project" => .Some(.Group(.Project(model.ProjectId { text: id }.known())))
         "host" => .Some(.Group(.Host(id)))

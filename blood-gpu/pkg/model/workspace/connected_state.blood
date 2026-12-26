@@ -34,7 +34,7 @@ pub struct RowFile { pub path: str, pub patch: str, pub before: bool = false }
 
 /// One conversation as the server describes it.
 pub struct ConversationRow {
-    pub id: str
+    pub id: model.ThreadId
     pub title: str
     pub model: str
     pub pinned: bool = false

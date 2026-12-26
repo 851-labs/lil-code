@@ -12,11 +12,11 @@ namespace client.changes
 pub struct State {
     /// Whether the button that closes it is drawn here. A window with a toolbar has its own.
     pub closes: bool = true
-    thread: str = ""
+    thread: Option<model.ThreadId> = .None
     files: Vec<model.conversation.FileChange> = []
     notice: str = ""
     /// The file picked in each thread, by its id.
-    picked: Map<str, str> = Map.new()
+    picked: Map<model.ThreadId, str> = Map.new()
     list: kit.navigation.State = kit.navigation.State { name: "Changed files", top: 56.0 }
     patch: kit.transcript.State = kit.transcript.State {}
     /// Which file `patch` shows.
@@ -55,8 +55,8 @@ pub fn State.animates(mut s: State, on: bool) { s.list.still = !on }
 /// the reader looks at an old change and the thread just made a new one.
 pub fn State.show(mut s: State, c: model.conversation.Conversation, now: u64 = 0) {
     s.notice = c.review_notice.clone()
-    if c.id == s.thread && c.changes == s.files { return }
-    if c.id == s.thread && s.current() is .Some(k) && s.files[k].preexisting {
+    if s.thread == .Some(c.id.clone()) && c.changes == s.files { return }
+    if s.thread == .Some(c.id.clone()) && s.current() is .Some(k) && s.files[k].preexisting {
         for f in c.changes {
             if !f.preexisting && !s.files.contains(f) {
                 s.picked.insert(c.id.clone(), f.id())
@@ -64,7 +64,7 @@ pub fn State.show(mut s: State, c: model.conversation.Conversation, now: u64 = 0
             }
         }
     }
-    s.thread = c.id.clone()
+    s.thread = .Some(c.id.clone())
     s.files = c.changes.clone()
     s.read()
     s.list_files(now)
@@ -76,7 +76,7 @@ fn State.order(s: State) -> Vec<u64> {
     out
 }
 fn State.current(s: State) -> Option<u64> {
-    if s.picked.get_view(s.thread) is .Some(id) {
+    if s.thread is .Some(thread) && s.picked.get_view(thread) is .Some(id) {
         for i in 0..s.files.len() { if s.files[i].id() == id { return .Some(i) } }
     }
     if s.files.is_empty() { .None } else { .Some(0) }
@@ -87,13 +87,14 @@ priv fn State.read(mut s: State) {
         s.reads = ""
         return
     }
-    let key = "${s.thread}\n${s.files[i].id()}\n${s.files[i].patch}"
+    let thread = s.thread.clone() ?? model.ThreadId {}
+    let key = "${thread.text}\n${s.files[i].id()}\n${s.files[i].patch}"
     if s.reads == key { return }
     s.patch = kit.transcript.State.patch(s.files[i].patch, -2.0)
     s.reads = move key
 }
 fn State.pick(mut s: State, id: str) {
-    s.picked.insert(s.thread.clone(), id.clone())
+    if s.thread is .Some(thread) { s.picked.insert(thread.clone(), id.clone()) }
     s.read()
 }
 

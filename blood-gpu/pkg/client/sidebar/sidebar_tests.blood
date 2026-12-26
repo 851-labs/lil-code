@@ -68,8 +68,8 @@ test "a click on a heading folds it, and a selection opens what hides it" {
     click(mut d, "archived")
     assert !d.page.s.layout.is_collapsed(.Archived)
     click(mut d, "pinned")
-    assert d.page.s.layout.is_collapsed(.Pinned) && !d.page.s.threads().contains("split-panes")
-    d.page.data.work.perform(.Choose(.Select("split-panes")), 0)
+    assert d.page.s.layout.is_collapsed(.Pinned) && !d.page.s.threads().contains(.new("split-panes"))
+    d.page.data.work.perform(.Choose(.Select(.new("split-panes"))), 0)
     d.page.s.sync(d.page.data.work.app, 0)
     assert !d.page.s.layout.is_collapsed(.Pinned)
 }
@@ -109,13 +109,13 @@ test "a drag pins a conversation where it is dropped" {
     assert d.page.s.carried == "thread/composer"
     d.send(.Up { x: ACROSS, y: middle(d, "thread/split-panes") - 8.0 })
     let ids = d.page.s.threads()
-    assert ids[0] == "pinned-threads" && ids[1] == "composer" && ids[2] == "split-panes" && from > 0.0
+    assert ids[0].text == "pinned-threads" && ids[1].text == "composer" && ids[2].text == "split-panes" && from > 0.0
     assert d.page.s.carried.is_empty() && d.page.data.work.app.selected == ""
     // Back to the threads that keep no order.
     d.frames(30)
     pull(mut d, "thread/composer", middle(d, "main"))
     d.send(.Up { x: ACROSS, y: middle(d, "main") })
-    assert d.page.data.work.app.thread("composer") is .Some(t) && !t.pinned
+    assert d.page.data.work.app.thread(.new("composer")) is .Some(t) && !t.pinned
 }
 
 test "nothing lands in the archive, and Escape or a drop outside changes nothing" {
@@ -123,7 +123,7 @@ test "nothing lands in the archive, and Escape or a drop outside changes nothing
     pull(mut d, "thread/pinned-threads", middle(d, "main"))
     d.send(.Move { x: OUTSIDE, y: 300.0 })
     d.send(.Up { x: OUTSIDE, y: 300.0 })
-    assert d.page.data.work.app.thread("pinned-threads") is .Some(t) && t.pinned
+    assert d.page.data.work.app.thread(.new("pinned-threads")) is .Some(t) && t.pinned
 }
 
 test "a drag near the end scrolls the list" {
@@ -136,14 +136,14 @@ test "a drag near the end scrolls the list" {
 
 test "a new section takes the conversation it was made for" {
     let d = desk(client.samples.mock())
-    d.say(.NameSection(.Some("composer")))
+    d.say(.NameSection(.Some(.new("composer"))))
     d.frames(3)
     d.kind("Side Projects")
     assert d.page.s.name is .Some(e) && e.field.value == "Side Projects"
     d.key(.Enter)
     assert d.page.s.name is .None && d.page.data.work.app.sections.len() == 1
     let id = d.page.data.work.app.sections[0].id.clone()
-    assert d.page.data.work.app.thread("composer") is .Some(t) && t.section_id == Option.Some(id)
+    assert d.page.data.work.app.thread(.new("composer")) is .Some(t) && t.section_id == Option.Some(id)
     // The name is taken now, whatever its case.
     d.say(.NameSection(.None))
     d.frames(3)
@@ -157,18 +157,18 @@ test "a new section takes the conversation it was made for" {
 
 test "renaming starts with the old name selected" {
     let d = desk(client.samples.mock())
-    d.say(.NameThread("composer"))
+    d.say(.NameThread(.new("composer")))
     d.frames(3)
     d.key(.Enter)
     assert d.page.s.name is .Some(_)
     d.kind("A better name")
     d.key(.Enter)
-    assert d.page.data.work.app.thread("composer") is .Some(t) && t.title == "A better name"
+    assert d.page.data.work.app.thread(.new("composer")) is .Some(t) && t.title == "A better name"
 }
 
 test "the panel for a name fits a narrow window, and its button a longer word" {
     let d = desk(client.samples.mock(), 200.0)
-    d.say(.NameThread("composer"))
+    d.say(.NameThread(.new("composer")))
     d.frames(3)
     let (field, cancel, rename) = (d.place("Thread name"), d.place("Cancel"), d.place("Rename"))
     assert field.x >= 10.0 && field.right() <= 194.0
@@ -181,9 +181,9 @@ test "a workspace's sidebar groups through the workspace, and its buttons pin an
     d.say(.Group(.Project))
     assert d.page.data.work.app.state.directory is .Some(f) && f.grouping == model.workspace.SidebarGrouping.Project
     d.say(.List(.Act { id: "thread/keys", action: 0 }))
-    assert d.page.s.threads()[0] == "keys" && d.page.s.rows[0].item == model.window.SidebarItem.Group(.Pinned)
+    assert d.page.s.threads()[0].text == "keys" && d.page.s.rows[0].item == model.window.SidebarItem.Group(.Pinned)
     d.say(.List(.Act { id: "thread/map", action: 1 }))
-    assert d.page.data.work.app.thread("map") is .Some(t) && t.archived
+    assert d.page.data.work.app.thread(.new("map")) is .Some(t) && t.archived
 }
 
 test "the arrow keys leave the keyboard in the list where a conversation waits" {
@@ -201,7 +201,7 @@ test "a heading is marked only while it has the keyboard" {
     d.key(.Up)
     d.frames(2)
     assert d.page.s.list.active() == "pinned"
-    d.say(.NameThread("composer"))
+    d.say(.NameThread(.new("composer")))
     d.frames(3)
     assert d.page.s.list.active() == "thread/pinned-threads"
 }
@@ -224,22 +224,22 @@ test "Escape lets go of a conversation until the button comes up" {
     d.send(.Move { x: ACROSS, y: 300.0 })
     assert d.page.s.carried.is_empty()
     d.send(.Up { x: ACROSS, y: middle(d, "main") })
-    assert d.page.data.work.app.thread("pinned-threads") is .Some(t) && t.pinned
+    assert d.page.data.work.app.thread(.new("pinned-threads")) is .Some(t) && t.pinned
     pull(mut d, "thread/pinned-threads", middle(d, "main"))
     assert !d.page.s.carried.is_empty()
     d.send(.Up { x: ACROSS, y: middle(d, "main") })
-    assert d.page.data.work.app.thread("pinned-threads") is .Some(t) && !t.pinned
+    assert d.page.data.work.app.thread(.new("pinned-threads")) is .Some(t) && !t.pinned
 }
 
 test "the keyboard goes back to the list or the composer after a name" {
     let d = desk(client.samples.mock())
-    d.say(.NameThread("composer"))
+    d.say(.NameThread(.new("composer")))
     d.frames(3)
     d.key(.Escape)
     assert d.page.out is .Compose
     d.say(.Enter("thread/pinned-threads"))
     d.frames(2)
-    d.say(.NameThread("composer"))
+    d.say(.NameThread(.new("composer")))
     d.frames(3)
     d.key(.Escape)
     d.frames(2)
@@ -248,6 +248,6 @@ test "the keyboard goes back to the list or the composer after a name" {
 
 test "the name of a conversation is asked for at its row" {
     let d = desk(client.samples.mock())
-    d.say(.NameThread("composer"))
+    d.say(.NameThread(.new("composer")))
     assert d.page.s.name is .Some(e) && (e.y + e.row / 2.0 - middle(d, "thread/composer")).abs() < 1.0
 }

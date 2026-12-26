@@ -154,7 +154,7 @@ priv fn change_a_file(l: live.link.Link, home: str) needs {
         start: live.sync.ThreadStart { agent: "fake", project: id.clone() }, access: .ReadOnly, prompt: "wait"
     })
     let .Conversation { result: .Ok(receipt), .. } = l.answer()? else { fail .Unreadable }
-    let thread = model.ThreadId.new(receipt.thread)
+    let thread = receipt.thread.clone()
     l.open(live.link.Shown { threads: [thread.clone()], projects: [id.clone()] })
     let running = l.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.items.len() > 1 }?
     live.service.write_private(code, "notes", "two\n") ?? fail .Offline

@@ -5,9 +5,9 @@ priv enum NameMsg { Edit(ui.FieldChange), Commit, Cancel, At { field: ui.Id, lis
 
 @derive(Eq) priv enum Named {
     /// A new section, and the conversation that goes into it.
-    NewSection(Option<str>)
+    NewSection(Option<model.ThreadId>)
     Section(model.SectionId)
-    Thread(str)
+    Thread(model.ThreadId)
 }
 
 struct NameEditor {
@@ -55,7 +55,7 @@ fn NameEditor.hint(e: NameEditor, app: model.window.App) -> str {
 }
 
 /// Names a new section, for the conversation `moving` if there is one.
-fn Sidebar.name_section(mut s: Sidebar, moving: Option<str>, app: model.window.App, now: u64) {
+fn Sidebar.name_section(mut s: Sidebar, moving: Option<model.ThreadId>, app: model.window.App, now: u64) {
     let row = if moving is .Some(id) { thread_key(id) } else { "" }
     let what: Named = .NewSection(moving.clone())
     s.edit_name(Naming { what, title: "New Section", label: "Section name", current: "", row }, app, now)
@@ -68,7 +68,7 @@ fn Sidebar.rename_section(mut s: Sidebar, id: model.SectionId, app: model.window
     }
     s.edit_name(move n, app, now)
 }
-fn Sidebar.name_thread(mut s: Sidebar, id: str, app: model.window.App, now: u64) {
+fn Sidebar.name_thread(mut s: Sidebar, id: model.ThreadId, app: model.window.App, now: u64) {
     let title = if app.thread(id) is .Some(t) { t.title.clone() } else { return }
     let n = Naming {
         what: .Thread(id.clone()), title: "Rename Thread", label: "Thread name", current: title, row: thread_key(id)
@@ -123,12 +123,12 @@ fn Sidebar.on_name(mut s: Sidebar, move m: NameMsg, app: model.window.App, mut c
             }
             if keyboard is .List { s.take_keyboard(mut cmds) }
             match e.what {
-                .Section(id) => s.organize(.Rename { section: id.clone(), name }, "", app, keyboard)
+                .Section(id) => s.organize(.Rename { section: id.clone(), name }, .None, app, keyboard)
                 .NewSection(moving) => {
-                    s.reveal = moving.clone() ?? ""
+                    s.reveal = moving.clone()
                     .CreateSection { name, moving: moving.clone(), keyboard }
                 }
-                .Thread(id) => s.organize(.Title { thread: id.clone(), title: name }, id, app, keyboard)
+                .Thread(id) => s.organize(.Title { thread: id.clone(), title: name }, .Some(id.clone()), app, keyboard)
             }
         }
     }

@@ -155,10 +155,10 @@ priv fn Floor.turn_server(mut f: Floor) fails { std.json.Bad } {
         f.check(!f.taken.values().contains(prompt), "a message arrived twice")
         f.taken.insert(id.clone(), prompt.clone())
     }
-    let thread = if job is .Reply { thread: open, .. } { open.text.clone() } else { "n-$id" }
+    let thread = if job is .Reply { thread: open, .. } { open.clone() } else { model.ThreadId.new("n-$id") }
     if job is .Start { start, .. } && known is .None {
         f.threads.push(live.sync.ThreadRecord {
-            thread_id: model.ThreadId.new(thread), account_id: .Some(start.account.clone()), ..snapshot()?.threads[0]
+            thread_id: thread.clone(), account_id: .Some(start.account.clone()), ..snapshot()?.threads[0]
         })
     }
     if luck == 2 {

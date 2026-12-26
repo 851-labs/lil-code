@@ -16,7 +16,7 @@ fn play(
     provider: model.accounts.Provider, access: model.conversation.Access, allow: bool
 ) -> Vec<model.conversation.Conversation> {
     let c = model.samples.sample_history()[0].clone()
-    c.id = "played"
+    c.id = .new("played")
     c.entries = []
     c.draft.identity.provider = provider.clone()
     c.draft.access = access
@@ -24,7 +24,7 @@ fn play(
     c.phase = .Streaming
     let out: Vec<model.conversation.Conversation> = [c.clone()]
     let turn = model.conversation.Turn {
-        thread: "played", run: 1, project: "miso"
+        thread: .new("played"), run: 1, project: "miso"
         input: model.conversation.Draft { text: "Add a test", identity: c.draft.identity.clone(), access }
     }
     for step in model.samples.MockClient.run(turn) {

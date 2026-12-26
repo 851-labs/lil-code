@@ -81,22 +81,22 @@ priv struct RemoveBody { request_id: model.RequestId, section_id: model.SectionI
 // `thread.update` changes one thing at a time here.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct TitleBody { request_id: model.RequestId, thread_id: str, title: str }
+priv struct TitleBody { request_id: model.RequestId, thread_id: model.ThreadId, title: str }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct PinBody { request_id: model.RequestId, thread_id: str, pinned: bool }
+priv struct PinBody { request_id: model.RequestId, thread_id: model.ThreadId, pinned: bool }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct ArchiveBody { request_id: model.RequestId, thread_id: str, archived: bool }
+priv struct ArchiveBody { request_id: model.RequestId, thread_id: model.ThreadId, archived: bool }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct PlaceBody { request_id: model.RequestId, thread_id: str, placement: Placement }
+priv struct PlaceBody { request_id: model.RequestId, thread_id: model.ThreadId, placement: Placement }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 priv struct Placement {
     kind: str
     @std.Json(omit_empty: true) section_id: Option<model.SectionId> = .None
-    @std.Json(omit_empty: true) before_thread_id: str = ""
+    @std.Json(omit_empty: true) before_thread_id: Option<model.ThreadId> = .None
 }
 
 fn Api.start_thread(
@@ -207,7 +207,9 @@ fn Api.respond(
     )?
 }
 
-priv fn before(spot: model.workspace.Spot) -> str { if spot is .Before(next) { next.clone() } else { "" } }
+priv fn before(spot: model.workspace.Spot) -> Option<model.ThreadId> {
+    if spot is .Before(next) { .Some(next.clone()) } else { .None }
+}
 
 /// One change to the sidebar. `thread.update` takes a placement only on its own.
 fn Api.arrange(

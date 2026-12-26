@@ -70,7 +70,7 @@ fn SampleWorkspace.open(
 }
 priv fn trail_row() -> model.workspace.ConversationRow {
     model.workspace.ConversationRow {
-        id: "map", title: "Plan a trail map", model: "Default", age: "8m", updated_at: 2
+        id: .new("map"), title: "Plan a trail map", model: "Default", age: "8m", updated_at: 2
         messages: [
             .Prompt { id: "question", text: "What should we include on the trail map?" }
             .Reply { id: "answer", text: "Show the river path, the footbridge and a way back to the trailhead." }
@@ -78,7 +78,7 @@ priv fn trail_row() -> model.workspace.ConversationRow {
     }
 }
 priv fn shortcuts_row() -> model.workspace.ConversationRow {
-    model.workspace.ConversationRow { id: "keys", title: "Map shortcuts", model: "Default", age: "1h", updated_at: 1, messages: [
+    model.workspace.ConversationRow { id: .new("keys"), title: "Map shortcuts", model: "Default", age: "1h", updated_at: 1, messages: [
         .Prompt { id: "question", text: "How can I move through the list without a mouse?" }
         .Reply { id: "answer", text: "Use the up and down arrows to move, then press Return to open a trail." }
     ] }
@@ -141,7 +141,8 @@ priv fn SampleWorkspace.select(
             state, window, SampleVisit { account: state.account_id.clone(), project: .None, new_thread: true }
         )
     }
-    if !id.is_empty() && state.directory is .Some(d) && d.entry(id) is .Some(entry) && entry.account_id is .Some(_) {
+    if !id.is_empty() && state.directory is .Some(d) && d.entry(.new(id)) is .Some(entry)
+        && entry.account_id is .Some(_) {
         if entry.account_id != state.account_id || entry.project_id != state.project_id {
             return w.visit(
                 state, window,
@@ -151,7 +152,7 @@ priv fn SampleWorkspace.select(
             )
         }
     }
-    if !id.is_empty() && state.threads.find_index({ t => t.id == id }) is .None { return .Nothing }
+    if !id.is_empty() && state.threads.find_index({ t => t.id.text == id }) is .None { return .Nothing }
     .Open { state: state.clone(), thread: id.clone() }
 }
 /// A gallery example has one editor. Swap its draft instead of creating a
@@ -195,7 +196,7 @@ priv fn SampleWorkspace.visit(
     target.state.accounts = state.accounts.clone()
     target.state.projects = state.projects.clone()
     if !to.thread.is_empty() {
-        if target.state.threads.find_index({ t => t.id == to.thread }) is .None { return .Nothing }
+        if target.state.threads.find_index({ t => t.id.text == to.thread }) is .None { return .Nothing }
         target.window.selected = to.thread.clone()
     } else if to.new_thread || (to.project != state.project_id && window.fresh.text.is_empty()) {
         target.window.selected = ""

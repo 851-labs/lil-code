@@ -151,7 +151,7 @@ test "a window at rest draws nothing" {
 
 test "arrow keys walk the images of a strip and bring them into view" {
     let c = model.samples.sample_history()[0].clone()
-    c.id = "images"
+    c.id = .new("images")
     c.entries = []
     let _ = c.add(.Prompt("Look at these"))
     let images = [model.conversation.ViewedImage { id: "i$i", name: "Study ${i + 1}", width: 600, height: 400 } for i in 0..12]

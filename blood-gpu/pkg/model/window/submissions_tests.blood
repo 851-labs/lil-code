@@ -49,7 +49,9 @@ test "a refused message comes back without a request" {
 test "a stale reply keeps its text and asks for access again" {
     let state = page("")
     state.can_request_approval = true
-    state.threads = [model.workspace.ConversationRow { id: "one", title: "One", model: "Test", head_turn_id: .Some(.new("7")) }]
+    state.threads = [model.workspace.ConversationRow {
+        id: .new("one"), title: "One", model: "Test", head_turn_id: .Some(.new("7"))
+    }]
     let window = model.workspace.SavedWindow { selected: "one" }
     window.threads.insert("one", model.workspace.SavedDraft { text: "Go on", access: .Ask })
     let app = App.connect(state, WindowDrafts.new(window, false))
@@ -68,7 +70,7 @@ test "a decision is confirmed once, for exactly the request shown" {
     app.reviews_decisions = true
     let .Waiting(original) = app.phase() else { fail NotFound {} }
     let original = original.clone()
-    let previous = confirmation(app.perform(.Respond { thread: "one", approval: original.clone(), allow: true }))
+    let previous = confirmation(app.perform(.Respond { thread: .new("one"), approval: original.clone(), allow: true }))
     assert previous > 0 && app.busy()
     // Canonically equivalent Unicode can describe different command bytes.
     let _ = app.apply(model.workspace.ConnectedState { threads: [waiting_row("echo cafe\u{301}")], ..state.clone() })
@@ -76,18 +78,18 @@ test "a decision is confirmed once, for exactly the request shown" {
     assert !app.busy()
     let .Waiting(current) = app.phase() else { fail NotFound {} }
     let current = current.clone()
-    assert app.perform(.Respond { thread: "one", approval: original, allow: true }).is_empty()
-    let retired = confirmation(app.perform(.Respond { thread: "one", approval: current.clone(), allow: true }))
+    assert app.perform(.Respond { thread: .new("one"), approval: original, allow: true }).is_empty()
+    let retired = confirmation(app.perform(.Respond { thread: .new("one"), approval: current.clone(), allow: true }))
     app.bind(WindowDrafts.new(model.workspace.SavedWindow { selected: "one" }, false))
     assert app.perform(.Confirmed { ticket: retired, accepted: true }).is_empty() && !app.busy()
-    let active = confirmation(app.perform(.Respond { thread: "one", approval: current, allow: false }))
+    let active = confirmation(app.perform(.Respond { thread: .new("one"), approval: current, allow: false }))
     assert app.perform(.Confirmed { ticket: previous, accepted: true }).is_empty()
     assert writes(app.perform(.Confirmed { ticket: active, accepted: true })) == "sent"
     assert app.perform(.Confirmed { ticket: active, accepted: true }).is_empty()
 }
 priv fn waiting_row(details: str) -> model.workspace.ConversationRow {
     model.workspace.ConversationRow {
-        id: "one", title: "Title", model: "Test"
+        id: .new("one"), title: "Title", model: "Test"
         status: .Approval { id: "request", summary: "Run tests", folder: "Example", details: details.clone() }
     }
 }
@@ -109,7 +111,7 @@ test "a failed save sends nothing, and saving again doesn't retry" {
     let _ = app.perform(.RetryPending)
     let (ticket, again) = sent(app.perform(.Saved { ok: true }))
     assert again == first
-    let done = app.perform(.Reply { ticket, result: .Ok(model.workspace.ConversationReceipt { thread: "one" }) })
+    let done = app.perform(.Reply { ticket, result: .Ok(model.workspace.ConversationReceipt { thread: .new("one") }) })
     assert writes(done) == "cleared flush" && selections(done) == ["one"]
     assert app.drafts.value.fresh == model.workspace.SavedDraft {}
 }
@@ -136,7 +138,7 @@ test "a message typed over while an earlier save runs is on the disk before it i
     // What was typed since is saved next, and stays when the message arrives.
     assert saved_window(after).fresh.text == "Next"
     let _ = app.perform(.Saved { ok: true })
-    let _ = app.perform(.Reply { ticket, result: .Ok(model.workspace.ConversationReceipt { thread: "one" }) })
+    let _ = app.perform(.Reply { ticket, result: .Ok(model.workspace.ConversationReceipt { thread: .new("one") }) })
     assert !app.busy() && !app.drafts.busy() && app.drafts.value.fresh.text == "Next"
 }
 
@@ -161,24 +163,24 @@ test "a late receipt can't clear or move the next editor" {
     let (old, _) = sent(app.perform(.Send))
     app.bind(WindowDrafts.new(typed("Same text"), false))
     assert app.perform(.Reply {
-        ticket: old, result: .Ok(model.workspace.ConversationReceipt { thread: "retired" })
+        ticket: old, result: .Ok(model.workspace.ConversationReceipt { thread: .new("retired") })
     }).is_empty()
     assert app.drafts.value.fresh == typed("Same text").fresh
     let (ticket, _) = sent(app.perform(.Send))
     assert selections(app.perform(.Reply {
-        ticket, result: .Ok(model.workspace.ConversationReceipt { thread: "new" })
+        ticket, result: .Ok(model.workspace.ConversationReceipt { thread: .new("new") })
     })) == ["new"]
     assert app.drafts.value.fresh.text == ""
 }
 
 test "a receipt doesn't move someone who went elsewhere" {
     let state = page("")
-    state.threads = [model.workspace.ConversationRow { id: "other", title: "Other", model: "Test" }]
+    state.threads = [model.workspace.ConversationRow { id: .new("other"), title: "Other", model: "Test" }]
     let app = App.connect(state, WindowDrafts.new(typed("Draft"), false))
     let (ticket, _) = sent(app.perform(.Send))
-    assert selections(app.perform(.Choose(.Select("other")))) == ["other"]
+    assert selections(app.perform(.Choose(.Select(.new("other"))))) == ["other"]
     assert selections(app.perform(.Reply {
-        ticket, result: .Ok(model.workspace.ConversationReceipt { thread: "new" })
+        ticket, result: .Ok(model.workspace.ConversationReceipt { thread: .new("new") })
     })).is_empty()
 }
 
@@ -195,23 +197,25 @@ test "an answer goes only to the question on show" {
     let asking = model.workspace.ConnectedState {
         can_send: false, can_decide: true, selected: "t"
         threads: [model.workspace.ConversationRow {
-            id: "t", title: "T", model: "", status: .Question(question.clone())
+            id: .new("t"), title: "T", model: "", status: .Question(question.clone())
         }]
         ..page("")
     }
     let app = App.connect(asking.clone(), WindowDrafts.new(model.workspace.SavedWindow { selected: "t" }, false))
     assert app.can_answer() && !app.can_send("x") && !app.can_respond(true)
-    assert app.perform(.Answer { thread: "t", question: question.clone(), answers: ["Brief"] }).is_empty()
-    let effects = app.perform(.Answer { thread: "t", question: question.clone(), answers: ["Brief", "Me"] })
+    assert app.perform(.Answer { thread: .new("t"), question: question.clone(), answers: ["Brief"] }).is_empty()
+    let effects = app.perform(.Answer { thread: .new("t"), question: question.clone(), answers: ["Brief", "Me"] })
     assert effects.view_of().any({ e =>
         e is .Request { request, .. } && request.action is .Answer { question: "sample", answers } && answers.len() == 2
     }) && app.busy()
 
     let other = App.connect(asking, WindowDrafts.new(model.workspace.SavedWindow { selected: "t" }, false))
     let late = other.perform(.Answer {
-        thread: "t", question: model.conversation.Question { id: "earlier", ..question.clone() }, answers: []
+        thread: .new("t"), question: model.conversation.Question { id: "earlier", ..question.clone() }, answers: []
     })
     assert late.len() == 1 && !other.busy() && other.notice is .Some(n) && n.text.starts_with("That question already ended")
     // Skipping needs no answers.
-    assert other.perform(.Answer { thread: "t", question, answers: [] }).view_of().any({ e => e is .Request { .. } })
+    assert other.perform(.Answer {
+        thread: .new("t"), question, answers: []
+    }).view_of().any({ e => e is .Request { .. } })
 }

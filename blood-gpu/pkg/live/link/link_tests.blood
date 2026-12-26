@@ -91,7 +91,7 @@ priv fn use_link(l: Link) needs { Bell } fails { live.service.Failure } {
     })
     let .Conversation { ticket, result: .Ok(receipt) } = l.answer()? else { fail .Unreadable }
     assert ticket == .new(1)
-    let thread = model.ThreadId.new(receipt.thread)
+    let thread = receipt.thread.clone()
     l.open(Shown { threads: [thread.clone()] })
     let done = l.until() { w =>
         w.transcripts.get_cloned(thread) is .Some(t) && t.thread.state() is .Completed && w.thread(thread) is .Some(r)

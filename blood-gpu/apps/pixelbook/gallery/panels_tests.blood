@@ -13,7 +13,7 @@ fn Desk.shows(d: Desk, i: u64) -> (str, str, str) {
 /// Opens a row of the first sidebar.
 fn Desk.pick(mut d: Desk, id: str) {
     let turn = d.s.page.sections[0].turn
-    d.say(.Section(d.s.page.id, 0, .Live(turn, .Panels(.Window(.Window(.Select(id.clone())))))))
+    d.say(.Section(d.s.page.id, 0, .Live(turn, .Panels(.Window(.Window(.Select(.new(id))))))))
     d.wait(30)
 }
 

@@ -4,7 +4,7 @@ namespace model.window
 fn row_titles(l: SidebarLayout, app: App) -> Vec<str> { [r.title.clone() for r in l.rows(app, false)] }
 fn sidebar_row(l: SidebarLayout, app: App, id: str) -> SidebarRow {
     let rows = l.rows(app, false)
-    let i = rows.find_index({ r => r.item == SidebarItem.Thread(id.clone()) }) ?? 0
+    let i = rows.find_index({ r => r.item == SidebarItem.Thread(.new(id)) }) ?? 0
     rows[i].clone()
 }
 
@@ -35,7 +35,7 @@ test "a folded folder keeps its approvals in sight" {
 test "revealing a conversation opens its folder and the main section" {
     let app = sample()
     let l = SidebarLayout { grouping: .Host, collapsed: [.Main, .Host("Mac mini"), .Host("This Mac")] }
-    let i = app.index("color-presets") ?? 0
+    let i = app.index(.new("color-presets")) ?? 0
     l.reveal(app.threads[i])
     assert l.collapsed == [SidebarGroup.Host("This Mac")]
 }
@@ -70,8 +70,8 @@ test "pinned and archived conversations keep their place in a section" {
     assert section_order(l, app) == [ids[2].clone(), ids[0].clone(), ids[1].clone()]
 }
 /// The conversations shown under the section called "a".
-fn section_order(l: SidebarLayout, app: App) -> Vec<str> {
-    let ids: Vec<str> = []
+fn section_order(l: SidebarLayout, app: App) -> Vec<model.ThreadId> {
+    let ids: Vec<model.ThreadId> = []
     let inside = false
     for row in l.rows(app, false) {
         match row.item {
@@ -94,15 +94,15 @@ test "folders with the same name show where they are" {
 fn entry_in(id: str, project: str) -> model.conversation.Conversation {
     let name = if project.is_empty() { "No Project" } else { "Notes" }
     let entry = model.conversation.DirectoryEntry {
-        id: id.clone(), owner_id: "mac", host: "This Mac", project_id: model.ProjectId.new(project).known(), project: name.clone()
+        id: .new(id), owner_id: "mac", host: "This Mac", project_id: model.ProjectId.new(project).known(), project: name.clone()
         provider: .Tool(.Codex), title: id.clone()
     }
-    model.conversation.Conversation { id: id.clone(), project: name, title: id.clone(), directory_entry: .Some(entry) }
+    model.conversation.Conversation { id: .new(id), project: name, title: id.clone(), directory_entry: .Some(entry) }
 }
 
 test "an item survives its key" {
     let items: Vec<SidebarItem> = [
-        .Thread("a/b"), .Group(.Pinned), .Group(.Main), .Group(.Archived)
+        .Thread(.new("a/b")), .Group(.Pinned), .Group(.Main), .Group(.Archived)
         .Group(.Custom(.new("section-1-4"))), .Group(.Project(.None)), .Group(.Host("Mac mini"))
     ]
     for item in items { assert SidebarItem.from_key(item.key()) == .Some(item.clone()) }

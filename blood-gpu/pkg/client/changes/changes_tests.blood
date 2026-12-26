@@ -26,7 +26,7 @@ test "a new change takes the place of an old one, not of a new one" {
 test "each thread keeps the file that was picked in it" {
     let one = with_changes([model.samples.existing_change(), model.samples.pinned_patch()])
     let two = one.clone()
-    two.id = "two"
+    two.id = .new("two")
     let s = State {}
     s.show(one)
     s.pick(model.samples.pinned_patch().id())

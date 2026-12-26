@@ -18,7 +18,7 @@ pub enum RequestAction {
 
 /// The server took the request. The row, when there is one, is already up to
 /// date. Otherwise the next snapshot brings it.
-pub struct ConversationReceipt { pub thread: str, pub row: Option<ConversationRow> = .None }
+pub struct ConversationReceipt { pub thread: model.ThreadId, pub row: Option<ConversationRow> = .None }
 
 @derive(Copy, Eq) pub enum ConversationFailure {
     /// Refused before sending.

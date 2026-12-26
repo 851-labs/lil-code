@@ -66,8 +66,8 @@ enum SceneMsg { Window(client.demo.Msg), Do(Deed), Append(str) }
 
 struct Stage {
     demo: client.demo.Demo
-    thread: str
-    other: str
+    thread: model.ThreadId
+    other: model.ThreadId
     /// The entry that opens the middle turn, or empty.
     middle: str
     /// Every refresh draws a frame, whether anything changed or not.
@@ -80,7 +80,7 @@ const SPARE: str = "spare"
 priv fn sample_thread(
     id: str, title: str, move entries: Vec<model.conversation.Entry>
 ) -> model.conversation.Conversation {
-    model.conversation.Conversation { id: id.clone(), project: "miso", title: title.clone(), entries: move entries }
+    model.conversation.Conversation { id: .new(id), project: "miso", title: title.clone(), entries: move entries }
 }
 priv fn call(move kind: model.conversation.ToolKind, detail: str) -> model.conversation.Block {
     .Work(.Call(model.conversation.ToolCall { kind, detail: detail.clone() }))
@@ -127,7 +127,7 @@ fn Stage.of(input: Input, selected: bool) -> Stage {
     data.driver = client.samples.Driver.fed()
     let demo = client.demo.Demo.of(move data, 1)
     Stage {
-        demo: move demo, thread, other: SPARE
+        demo: move demo, thread, other: .new(SPARE)
         middle: if input.turns.len() > 1 { "entry-${input.turns.len() / 2 * 2}" } else { "" }
     }
 }
@@ -244,7 +244,7 @@ priv fn Stage.deliver(mut s: Stage, all: Vec<kit.images.Image>, loaded: bool, no
     s.demo.window.slots.talk.grant(kit.transcript.Assets { files: move files, pictures: move here }, c, now)
 }
 priv fn Stage.show_thread(mut s: Stage, id: str, mut c: ui.Cmds<client.demo.Msg>) {
-    s.demo.perform(.Choose(.Select(id.clone())), mut c)
+    s.demo.perform(.Choose(.Select(.new(id))), mut c)
 }
 
 priv fn Stage.use_tool(mut s: Stage, t: Tool, mut c: ui.Cmds<client.demo.Msg>) {

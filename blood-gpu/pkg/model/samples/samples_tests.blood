@@ -5,7 +5,7 @@ test "every sample conversation can be opened and belongs to an account and a pr
     let client = MockClient {}
     let seen: Set<str> = Set.new()
     for c in client.history {
-        assert seen.insert(c.id.clone()) && !c.title.is_empty() && !c.entries.is_empty()
+        assert seen.insert(c.id.text.clone()) && !c.title.is_empty() && !c.entries.is_empty()
         assert c.entries[0].starts_turn() && client.projects.contains(c.project)
         let who = c.draft.identity.clone()
         let i = client.accounts.find_index({ a => who.account_id == .Some(a.id.clone()) }) ?? fail NotFound {}
@@ -24,7 +24,7 @@ test "a turn ends once, at any pace, and asks only for access that includes edit
                     account_id: .Some(account.id.clone()), provider: account.provider.clone(), model: model_name.clone()
                 }
                 let input = model.conversation.Draft { text: "Fix the focus ring", access, identity }
-                let steps = MockClient.run(model.conversation.Turn { thread: "t", run: 7, project: "miso", input })
+                let steps = MockClient.run(model.conversation.Turn { thread: .new("t"), run: 7, project: "miso", input })
                 let ends = [i for i in 0..steps.len() if steps[i].event is .Finished | .Request(_) | .Failed(_)]
                 assert ends == [steps.len() - 1]
                 assert (steps[steps.len() - 1].event is .Request(_)) == (access == model.conversation.Access.Ask)
@@ -40,7 +40,7 @@ test "only an approved edit changes a file, and it is the one that was asked for
         for allow in [true, false] {
             let decision = model.conversation.Decision { approval: approval.clone(), allow }
             let steps = MockClient.run(model.conversation.Turn {
-                thread: "t", run: 7, project: "miso", input: model.conversation.Draft {}, decision: .Some(decision)
+                thread: .new("t"), run: 7, project: "miso", input: model.conversation.Draft {}, decision: .Some(decision)
             })
             let changed = [change.path.clone() for step in steps if step.event is .Change(change)]
             assert changed == (if allow { [approved_patch(approval).path] } else { [] })
@@ -54,7 +54,7 @@ test "a sample window can open every conversation, and offers the branches of it
     let app = model.window.App.sample(MockClient {})
     for id in [c.id.clone() for c in app.threads] {
         let _ = app.perform(.Choose(.Select(id.clone())))
-        assert app.selected == id && app.current().is_some()
+        assert app.selected == id.text && app.current().is_some()
         if app.current() is .Some(c) { assert c.id == id && c.project == app.project }
     }
     for project in app.projects.clone() {

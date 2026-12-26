@@ -6,10 +6,10 @@ pub fn live.link.Snapshot.directory(w: live.link.Snapshot) -> model.workspace.Co
     model.workspace.ConversationDirectory {
         device_id: w.device_id.clone(), reader_id: w.client_id.clone()
         grouping: match w.sidebar.group_by { "project" => .Project, "host" => .Host, _ => .None }
-        pinned: [id.text.clone() for id in w.sidebar.pinned_thread_ids]
+        pinned: w.sidebar.pinned_thread_ids.clone()
         sections: [
             model.workspace.DirectorySection {
-                id: s.section_id.clone(), name: s.name.clone(), members: [id.text.clone() for id in s.thread_ids]
+                id: s.section_id.clone(), name: s.name.clone(), members: s.thread_ids.clone()
             }
             for s in w.sidebar.sections
         ]
@@ -36,7 +36,7 @@ priv fn live.link.Snapshot.entry(
     let trusted = project.is_empty() || folder is .Some(p) && w.can_use(p)
     let known = t.state() != .Unknown && t.location.checkout() != .Unknown
     model.conversation.DirectoryEntry {
-        id: t.thread_id.text.clone(), owner_id: t.owner_id.clone(), host, project_id: project.known()
+        id: t.thread_id.clone(), owner_id: t.owner_id.clone(), host, project_id: project.known()
         project: if project.is_empty() { "No Project" } else { w.project_name(project) }
         account_id: t.account_id.clone()
         provider: model.accounts.Provider.from_agent(t.agent)

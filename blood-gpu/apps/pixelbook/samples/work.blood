@@ -27,7 +27,7 @@ fn talk(
 ) -> model.conversation.Conversation {
     let entries = model.conversation.entries(move list)
     entries[0].turn = .Some(move turn)
-    model.conversation.Conversation { id: id.clone(), project: "Fieldbook", title: title.clone(), entries: move entries }
+    model.conversation.Conversation { id: .new(id), project: "Fieldbook", title: title.clone(), entries: move entries }
 }
 
 priv fn batch(mut list: Vec<model.conversation.Block>, files: u64, commands: u64) {

@@ -13,7 +13,7 @@ fn play(mut app: App, move effects: Vec<Effect>) {
 /// The run that the effects start.
 fn started(effects: Vec<Effect>) -> model.conversation.Turn {
     for effect in effects { if effect is .Run(turn) { return turn.clone() } }
-    model.conversation.Turn { thread: "", project: "", input: model.conversation.Draft {} }
+    model.conversation.Turn { thread: .new(""), project: "", input: model.conversation.Draft {} }
 }
 fn hear(mut app: App, turn: model.conversation.Turn, move event: model.conversation.Event) -> Vec<Effect> {
     app.perform(.Receive { thread: turn.thread.clone(), run: turn.run, event })
@@ -24,7 +24,7 @@ fn blocks(app: App) -> Vec<model.conversation.Block> {
 fn sample() -> App { App.sample(model.samples.MockClient {}) }
 
 test "a growing reply keeps its entry, and a tool result starts a new one" {
-    let c = model.conversation.Conversation { id: "a", project: "Test", title: "Long answer" }
+    let c = model.conversation.Conversation { id: .new("a"), project: "Test", title: "Long answer" }
     let _ = c.receive(.Delta("Swift 🐈 "), 0)
     let saved = c.clone()
     for _ in 0..300 { let _ = c.receive(.Delta("e\u{301}"), 0) }
@@ -153,7 +153,7 @@ fn workflow(approve: bool) -> App {
         assert approval.folder == "~/Worktrees/miso-demo"
         let _ = app.perform(.Write("next"))
         let answered = app.perform(.Respond {
-            thread: app.selected.clone(), approval: approval.clone(), allow: approve
+            thread: .new(app.selected), approval: approval.clone(), allow: approve
         })
         play(mut app, move answered)
     }

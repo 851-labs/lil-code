@@ -54,10 +54,10 @@ pub fn live.link.Snapshot.show(w: live.link.Snapshot, scope: WindowScope, now: u
     }
     w.add_elsewhere(mut s, now)
     // Never turn the draft of a missing conversation into a new prompt.
-    if !scope.selected.is_empty() && s.threads.find_index({ r => r.id == scope.selected.text }) is .None {
+    if !scope.selected.is_empty() && s.threads.find_index({ r => r.id == scope.selected }) is .None {
         // The front is always there.
         s.threads.insert(
-            0, model.workspace.ConversationRow { id: scope.selected.text.clone(), title: "Saved conversation", model: "Default" }
+            0, model.workspace.ConversationRow { id: scope.selected.clone(), title: "Saved conversation", model: "Default" }
         ) ?? ()
     }
     w.permit(mut s, scope, now)
@@ -77,7 +77,7 @@ priv fn live.link.Snapshot.branch_choices(w: live.link.Snapshot, project: model.
 priv fn live.link.Snapshot.add_elsewhere(w: live.link.Snapshot, mut s: model.workspace.ConnectedState, now: u64) {
     let here = s.threads.len()
     for t in w.threads {
-        if s.threads.find_index({ r => r.id == t.thread_id.text }) is .Some(_) { continue }
+        if s.threads.find_index({ r => r.id == t.thread_id }) is .Some(_) { continue }
         let account = t.account_id.clone() ?? model.AccountId {}
         let owner = if w.account(account) is .Some(a) { w.connected(a) } else {
             model.workspace.ConnectedAccount {
@@ -85,7 +85,7 @@ priv fn live.link.Snapshot.add_elsewhere(w: live.link.Snapshot, mut s: model.wor
             }
         }
         s.threads.push(model.workspace.ConversationRow {
-            id: t.thread_id.text.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned
+            id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned
             age: age(t.updated_at, now)
             updated_at: t.updated_at, owner: .Some(owner), needs_review: t.state() is .Waiting
             input: model.conversation.Input { worktree: t.location.checkout() is .NewWorktree }
@@ -94,7 +94,7 @@ priv fn live.link.Snapshot.add_elsewhere(w: live.link.Snapshot, mut s: model.wor
     }
     if s.threads.len() == here { return }
     s.threads.sort_by() { a, b =>
-        if a.updated_at == b.updated_at { a.id.cmp(b.id) } else { b.updated_at.cmp(a.updated_at) }
+        if a.updated_at == b.updated_at { a.id.text.cmp(b.id.text) } else { b.updated_at.cmp(a.updated_at) }
     }
 }
 
@@ -142,7 +142,7 @@ priv fn live.link.Snapshot.row(
 ) -> model.workspace.ConversationRow {
     let page = w.transcripts.get_view(t.thread_id)
     let row = model.workspace.ConversationRow {
-        id: t.thread_id.text.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned
+        id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned
         age: age(t.updated_at, now)
         updated_at: t.updated_at, head_turn_id: .Some(t.turn_id.clone())
         input: model.conversation.Input {

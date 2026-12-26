@@ -99,7 +99,7 @@ fn Writer.on(mut s: Writer, move m: WriterMsg, mut c: ui.Cmds<WriterMsg>) {
 }
 /// What a button of the card does.
 priv fn Writer.answer(s: Writer, ask: Option<kit.transcript.Ask>) -> Option<model.window.Action> {
-    let thread = s.data.work.app.selected.clone()
+    let thread = model.ThreadId.new(s.data.work.app.selected)
     let allow = match ask {
         .Some(.Accept) => true
         .Some(.Decline) => false

@@ -21,13 +21,13 @@ pub fn start(variant: u64) -> State {
     if variant == 3 {
         let details = "Run in ~/Projects/miso\n\nswift test --filter Sidebar\ngit add Tests/Snapshots"
         request = model.conversation.Approval { server_id: "sample", details, ..request }
-        return .Asks(client.transcript.State.card(.Waiting(request), "sample", "Codex"))
+        return .Asks(client.transcript.State.card(.Waiting(request), .new("sample"), "Codex"))
     }
     if variant == 4 {
-        return .Asks(client.transcript.State.card(.Asking(model.samples.sample_question()), "sample", "Codex"))
+        return .Asks(client.transcript.State.card(.Asking(model.samples.sample_question()), .new("sample"), "Codex"))
     }
     if variant == 5 {
-        return .Asks(client.transcript.State.card(.Asking(long_question()), "sample", "Codex"))
+        return .Asks(client.transcript.State.card(.Asking(long_question()), .new("sample"), "Codex"))
     }
     if variant == 2 {
         request = model.conversation.Approval {

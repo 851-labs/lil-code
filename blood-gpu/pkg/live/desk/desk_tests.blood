@@ -184,7 +184,7 @@ test "opening another account’s conversation moves the window and leaves the d
     let (d, window, p) = seated([])?
     let _ = p.app.perform(.Write("unsent"))
     p.errands = []
-    let _ = d.act(window, mut p, .Choose(.Select("t")))
+    let _ = d.act(window, mut p, .Choose(.Select(.new("t"))))
     assert p.errands.view_of().any({ e =>
         e is .Save { scope, window: w, .. } && scope == at("work") && w.fresh.text == "unsent"
     })
@@ -221,7 +221,7 @@ test "answers find the window and the request that asked" {
     let jobs = d.act(window, mut p, .Send)
     let ticket = ticket_of([.Send(jobs[0].clone())])
     let (found, _) = d.hear(.Answer(.Conversation {
-        ticket, result: .Ok(model.workspace.ConversationReceipt { thread: "t" })
+        ticket, result: .Ok(model.workspace.ConversationReceipt { thread: .new("t") })
     }))
     assert found.len() == 1 && found[0] is .Act { window: to, .. } && to == window
     for delivery in found { if delivery is .Act { action, .. } { let _ = p.app.perform(action.clone()) } }
@@ -234,12 +234,12 @@ test "sidebar edits show at once, go one by one, and follow a new section’s re
     let first = d.handle(window, mut p.app, .Send(.Organize(.Create { id: .new("temporary"), name: "Work" })), 0)
     let second = d.handle(
         window, mut p.app
-        .Send(.Organize(.Place { thread: "t", destination: .Section { id: .new("temporary"), spot: .End } })), 0
+        .Send(.Organize(.Place { thread: .new("t"), destination: .Section { id: .new("temporary"), spot: .End } })), 0
     )
     d.play(window, mut p, [])
     let ticket = ticket_of(first.errands)
     assert first.errands.len() == 1 && ticket != .new(0) && second.errands.is_empty()
-    assert p.app.state.directory is .Some(shown) && shown.sections.len() == 1 && shown.sections[0].members == ["t"]
+    assert p.app.state.directory is .Some(shown) && shown.sections.len() == 1 && shown.sections[0].members == [.new("t")]
     let (_, next) = d.hear(.Answer(.Sidebar { ticket, section: .Some(.new("real")) }))
     assert next[0] is .Send(.Arrange { edit: .Place { destination: .Section { id: to, .. }, .. }, .. }) && to.text == "real"
     let _ = d.hear(.Answer(.Sidebar { ticket: ticket_of(next), failure: .Some(.Offline) }))

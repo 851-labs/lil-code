@@ -7,7 +7,7 @@ fn Desk.rows(d: Desk, i: u64) -> str {
     let front = s.data.work.app.selected.clone()
     let names: Vec<str> = []
     for r in s.sidebar.rows {
-        names.push(if r.item is .Thread(id) && id == front { "[${r.title}]" } else { r.title.clone() })
+        names.push(if r.item is .Thread(id) && id.text == front { "[${r.title}]" } else { r.title.clone() })
     }
     std.text.join(names, ", ")
 }

@@ -35,7 +35,8 @@ test "commands carry only what they mean" {
             model.RequestId.new("r"), .Reorder { id: .new("s"), before: .None }
         )?.body == r#"{"requestId":"r","sectionId":"s"}"#
         let place = a.arrange(
-            model.RequestId.new("r"), .Place { thread: "t", destination: .Section { id: .new("s"), spot: .Before("b") } }
+            model.RequestId.new("r")
+            .Place { thread: .new("t"), destination: .Section { id: .new("s"), spot: .Before(.new("b")) } }
         )?
         assert place.body == r#"{"requestId":"r","threadId":"t","placement":{"kind":"section","sectionId":"s","beforeThreadId":"b"}}"#
         assert place.authority == .Reader
@@ -56,12 +57,12 @@ test "each command names exactly its own fields" {
             (.Rename { id: .new("s"), name: "Later" }, r#""sectionId":"s","name":"Later""#)
             (.Reorder { id: .new("s"), before: .Some(.new("b")) }, r#""sectionId":"s","beforeSectionId":"b""#)
             (.Remove(.new("s")), r#""sectionId":"s""#)
-            (.Title { thread: "t", title: "Greeting" }, r#""threadId":"t","title":"Greeting""#)
+            (.Title { thread: .new("t"), title: "Greeting" }, r#""threadId":"t","title":"Greeting""#)
             // False is a value here, not a missing one.
-            (.Pin { thread: "t", pinned: false }, r#""threadId":"t","pinned":false"#)
-            (.Archive { thread: "t", archived: false }, r#""threadId":"t","archived":false"#)
-            (.Place { thread: "t", destination: .Pinned(.End) }, r#""threadId":"t","placement":{"kind":"pinned"}"#)
-            (.Place { thread: "t", destination: .Ungrouped }, r#""threadId":"t","placement":{"kind":"default"}"#)
+            (.Pin { thread: .new("t"), pinned: false }, r#""threadId":"t","pinned":false"#)
+            (.Archive { thread: .new("t"), archived: false }, r#""threadId":"t","archived":false"#)
+            (.Place { thread: .new("t"), destination: .Pinned(.End) }, r#""threadId":"t","placement":{"kind":"pinned"}"#)
+            (.Place { thread: .new("t"), destination: .Ungrouped }, r#""threadId":"t","placement":{"kind":"default"}"#)
         ]
         for (edit, fields) in edits { assert a.arrange(id, edit)?.body == "{\"requestId\":\"r\",$fields}" }
     }
@@ -151,8 +152,8 @@ test "real server: the sidebar takes each kind of edit" {
                 .Group(.Project)
                 .Rename { id: work.clone(), name: "Later" }
                 .Reorder { id: home.clone(), before: .Some(work) }
-                .Place { thread: thread.text.clone(), destination: .Section { id: home.clone(), spot: .End } }
-                .Title { thread: thread.text.clone(), title: "Greeting" }
+                .Place { thread: thread.clone(), destination: .Section { id: home.clone(), spot: .End } }
+                .Title { thread: thread.clone(), title: "Greeting" }
             ]
             for edit in edits { let _ = a.send(a.arrange(fresh_request()?, edit)?)? }
             let after = a.sidebar()?
@@ -161,8 +162,8 @@ test "real server: the sidebar takes each kind of edit" {
 
             let _ = a.wait(thread, .Completed)?
             let more: Vec<model.workspace.SidebarEdit> = [
-                .Pin { thread: thread.text.clone(), pinned: true }, .Remove(home)
-                .Archive { thread: thread.text.clone(), archived: true }
+                .Pin { thread: thread.clone(), pinned: true }, .Remove(home)
+                .Archive { thread: thread.clone(), archived: true }
             ]
             for edit in more { let _ = a.send(a.arrange(fresh_request()?, edit)?)? }
             assert a.sidebar()?.sections.len() == 1 && a.threads()?[0].archived

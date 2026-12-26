@@ -16,7 +16,7 @@ pub enum Msg {
 }
 
 /// A turn of the simulated client that is under way.
-priv struct Playback { id: u64, thread: str, run: u64, steps: Vec<model.samples.Step>, next: u64 = 0 }
+priv struct Playback { id: u64, thread: model.ThreadId, run: u64, steps: Vec<model.samples.Step>, next: u64 = 0 }
 
 /// Who sends the events of a turn.
 @derive(Copy) priv enum Turns {
@@ -34,7 +34,7 @@ pub struct Driver {
     playing: Vec<Playback> = []
     plays: u64 = 0
     /// The conversation and the run that wait for the owner's events.
-    pub awaits: Option<(str, u64)> = .None
+    pub awaits: Option<(model.ThreadId, u64)> = .None
     source: Source = .Simulated
     /// Answers a window with `Source.Snapshots`.
     snapshots: SampleWorkspace = SampleWorkspace {}

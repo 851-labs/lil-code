@@ -70,7 +70,7 @@ priv fn App.message(
     if !kept.matches_input(model.workspace.SavedDraft.from_input(input.input())) || kept.request.is_some() != retries {
         return .None
     }
-    let head: Option<model.TurnId> = if app.row(thread) is .Some(row) { row.head_turn_id.clone() } else { .None }
+    let head: Option<model.TurnId> = if app.row(.new(thread)) is .Some(row) { row.head_turn_id.clone() } else { .None }
     app.drafts.begin_submission(thread, app.state.initial_model, head)
 }
 
@@ -135,7 +135,7 @@ fn App.reply(
 
 priv fn App.accept(mut app: App, p: Pending, receipt: model.workspace.ConversationReceipt) -> Vec<Effect> {
     let expected = p.request.thread
-    if receipt.thread.is_empty() || (!expected.is_empty() && expected != receipt.thread) {
+    if receipt.thread.is_empty() || (!expected.is_empty() && expected != receipt.thread.text) {
         return app.refuse(p, .Changed)
     }
     if receipt.row is .Some(row) { app.replace_row(row) }
@@ -143,7 +143,7 @@ priv fn App.accept(mut app: App, p: Pending, receipt: model.workspace.Conversati
     app.project_window()
     if !cleared { return [] }
     let effects = app.drafts.flush()
-    if p.navigation == app.navigation && !app.composing { effects.push(.Send(.Select(receipt.thread.clone()))) }
+    if p.navigation == app.navigation && !app.composing { effects.push(.Send(.Select(receipt.thread.text.clone()))) }
     effects
 }
 

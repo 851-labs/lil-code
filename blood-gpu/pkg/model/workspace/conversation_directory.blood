@@ -2,7 +2,9 @@
 /// still needs the conversation's own authorization to act on it.
 namespace model.workspace
 
-@derive(Eq) pub struct DirectorySection { pub id: model.SectionId, pub name: str, pub members: Vec<str> = [] }
+@derive(Eq) pub struct DirectorySection {
+    pub id: model.SectionId, pub name: str, pub members: Vec<model.ThreadId> = []
+}
 
 @derive(Copy, Eq) pub enum SidebarGrouping { None, Project, Host }
 pub fn SidebarGrouping.all() -> Vec<SidebarGrouping> { [.None, .Project, .Host] }
@@ -17,7 +19,7 @@ pub struct ConversationDirectory {
     pub device_id: str
     pub reader_id: str
     pub grouping: SidebarGrouping = SidebarGrouping.None
-    pub pinned: Vec<str> = []
+    pub pinned: Vec<model.ThreadId> = []
     pub sections: Vec<DirectorySection> = []
     /// In the server's order.
     pub entries: Vec<model.conversation.DirectoryEntry> = []
@@ -26,18 +28,18 @@ pub struct ConversationDirectory {
 /// A list and a layout can be read on either side of an insert or a deletion.
 /// Drops every place that names a conversation the list doesn't have.
 pub fn ConversationDirectory.settled(move d: ConversationDirectory) -> ConversationDirectory {
-    let known: Set<str> = Set.new()
+    let known: Set<model.ThreadId> = Set.new()
     for entry in d.entries { let _ = known.insert(entry.id.clone()) }
     d.pinned.retain { id => known.contains(id) }
     for section in mut d.sections { section.members.retain { id => known.contains(id) } }
     d
 }
 
-pub fn ConversationDirectory.index(d: ConversationDirectory, id: str) -> Option<u64> {
+pub fn ConversationDirectory.index(d: ConversationDirectory, id: model.ThreadId) -> Option<u64> {
     d.entries.find_index { e => e.id == id }
 }
 pub fn ConversationDirectory.entry(
-    d: ConversationDirectory, id: str
+    d: ConversationDirectory, id: model.ThreadId
 ) -> Option<view model.conversation.DirectoryEntry> {
     if d.index(id) is .Some(i) { d.entries.get_view(i) } else { .None }
 }

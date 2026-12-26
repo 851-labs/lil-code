@@ -20,12 +20,12 @@ pub struct State {
     /// What covers the window: a file, an image, a question or a request.
     pub sheet: Sheet = .None
     stage: Stage = .Opening
-    thread: str = ""
+    thread: Option<model.ThreadId> = .None
     phase: model.conversation.Phase = model.conversation.Phase.Idle
     plan: Option<model.conversation.TranscriptPlan> = .None
     entries: u64 = 0
     revision: u64 = 0
-    kept: Map<str, kit.transcript.Memory> = Map.new()
+    kept: Map<model.ThreadId, kit.transcript.Memory> = Map.new()
 }
 
 pub enum Msg { View(kit.transcript.Msg), Sheet(SheetMsg) }
@@ -50,18 +50,18 @@ pub fn State.of(c: model.conversation.Conversation, agent: str, now: u64) -> Sta
     move s
 }
 
-/// The conversation on screen, or empty.
-pub fn State.shown(s: State) -> view str { s.thread[0..] }
+/// The conversation on screen.
+pub fn State.shown(s: State) -> Option<model.ThreadId> { s.thread.clone() }
 
 /// Shows `c` as it is now. Only what changed is read again; another conversation comes up as it was left.
 pub fn State.update(mut s: State, c: model.conversation.Conversation, now: u64) {
-    if c.id == s.thread && s.grew(c, now) { return }
+    if s.thread == .Some(c.id.clone()) && s.grew(c, now) { return }
     s.show(c, true, now)
 }
 /// `keeps` the rows that say the same as before, or reads all of them again.
 priv fn State.show(mut s: State, c: model.conversation.Conversation, keeps: bool, now: u64) {
     let next = model.conversation.TranscriptPlan.of(c)
-    let same = c.id == s.thread && s.plan is .Some(_)
+    let same = s.thread == .Some(c.id.clone()) && s.plan is .Some(_)
     let rows = s.rows_for(next, c, same && keeps)
     if same { s.view.sync(move rows, now) } else {
         s.leave()
@@ -69,9 +69,9 @@ priv fn State.show(mut s: State, c: model.conversation.Conversation, keeps: bool
         // A request is never left out of sight.
         if c.phase.needs_person() { memory.at = .None }
         s.view.recall_place(move memory, move rows, now)
-        if !s.thread.is_empty() { s.view.fade_in(now) }
+        if s.thread is .Some(_) { s.view.fade_in(now) }
     }
-    s.thread = c.id.clone()
+    s.thread = .Some(c.id.clone())
     s.phase = c.phase.clone()
     s.plan = .Some(next)
     s.entries = c.entries.len()
@@ -129,7 +129,7 @@ priv fn State.rows_for(
 
 /// Remembers how the conversation was left, and clears the page.
 priv fn State.leave(mut s: State) {
-    if !s.thread.is_empty() { s.kept.insert(s.thread.clone(), s.view.memory()) }
+    if s.thread is .Some(id) { s.kept.insert(id.clone(), s.view.memory()) }
     let old = std.mem.replace(mut s.view, kit.transcript.State {})
     // An answer that is read aloud stops once the page shows without it. Rows of two conversations can
     // have the same id, so it gets one that no row has.
@@ -179,9 +179,10 @@ priv fn State.answer(mut s: State, move ask: kit.transcript.Ask) -> Out {
 }
 /// Someone pressed a button of the card. What a server asks is shown in full first.
 priv fn State.decide(mut s: State, allow: bool) -> Out {
+    let .Some(thread) = s.thread.clone() else { return .Nothing }
     match s.phase.clone() {
         .Waiting(approval) => {
-            if approval.server_id.is_empty() { return .Do(.Respond { thread: s.thread.clone(), approval, allow }) }
+            if approval.server_id.is_empty() { return .Do(.Respond { thread, approval, allow }) }
             s.open_sheet(Sheet.review(approval, allow))
             .Nothing
         }
@@ -189,7 +190,7 @@ priv fn State.decide(mut s: State, allow: bool) -> Out {
             s.open_sheet(Sheet.question(question))
             .Nothing
         }
-        .Failed(_) => .Do(.Retry(s.thread.clone()))
+        .Failed(_) => .Do(.Retry(thread))
         _ => .Nothing
     }
 }
@@ -213,8 +214,10 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
 
 /// Only the card of a request or a question, in a conversation called `thread`. Its buttons open the same sheets and
 /// answer the same. Draw it with `draw_card`, as wide as it should be, and `draw_over` last.
-pub fn State.card(phase: model.conversation.Phase, thread: str, agent: str) -> State {
-    State { view: footer(phase, agent, true), agent: agent.clone(), thread: thread.clone(), phase: phase.clone() }
+pub fn State.card(phase: model.conversation.Phase, thread: model.ThreadId, agent: str) -> State {
+    State {
+        view: footer(phase, agent, true), agent: agent.clone(), thread: .Some(thread.clone()), phase: phase.clone()
+    }
 }
 pub fn State.draw_card(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32) {
     v.scope("transcript", |move m: kit.transcript.Msg| -> Msg { .View(move m) }) { mut v =>

@@ -52,7 +52,7 @@ priv fn be_asked(
         prompt: "question"
     })
     let .Conversation { result: .Ok(receipt), .. } = l.answer()? else { fail .Unreadable }
-    let thread = model.ThreadId.new(receipt.thread)
+    let thread = receipt.thread.clone()
     l.open(live.link.Shown { threads: [thread.clone()] })
     let w = l.until() { w => w.questions.contains(thread) && w.thread(thread) is .Some(t) && t.state() is .Waiting }?
     let scope = WindowScope { selected: thread.clone() }
