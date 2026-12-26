@@ -6,30 +6,46 @@ namespace connection.sync
     StartThread, StartTurn, Steer, Stop, Approve, Answer, Skip
     GroupSidebar, CreateSection, RenameSection, MoveSection, DeleteSection, UpdateThread
 }
-/// The server's name for it, with the grant it takes.
+/// The server's name for it, with the grant it takes, and whether its input is a secret.
 fn Command.method(c: Command) -> Method {
-    let (name, grant) = match c {
-        .StartThread => ("thread.start", "run")
-        .StartTurn => ("turn.start", "run")
-        .Steer => ("turn.steer", "run")
-        .Stop => ("turn.cancel", "run")
-        .Approve => ("approval.respond", "approve")
-        .Answer => ("question.respond", "run")
-        .Skip => ("question.dismiss", "run")
-        .GroupSidebar => ("sidebar.group", "organize")
-        .CreateSection => ("section.create", "organize")
-        .RenameSection => ("section.rename", "organize")
-        .MoveSection => ("section.move", "organize")
-        .DeleteSection => ("section.delete", "organize")
-        .UpdateThread => ("thread.update", "organize")
+    let (name, grant, private) = match c {
+        .StartThread => ("thread.start", "run", false)
+        .StartTurn => ("turn.start", "run", false)
+        .Steer => ("turn.steer", "run", false)
+        .Stop => ("turn.cancel", "run", false)
+        .Approve => ("approval.respond", "approve", false)
+        .Answer => ("question.respond", "run", false)
+        .Skip => ("question.dismiss", "run", false)
+        .GroupSidebar => ("sidebar.group", "organize", false)
+        .CreateSection => ("section.create", "organize", false)
+        .RenameSection => ("section.rename", "organize", false)
+        .MoveSection => ("section.move", "organize", false)
+        .DeleteSection => ("section.delete", "organize", false)
+        .UpdateThread => ("thread.update", "organize", false)
     }
-    Method { name, grant, mutation: true }
+    Method { name, grant, mutation: true, private }
 }
 
 @derive(std.Json, Eq)
-pub struct Method { pub name: str, pub grant: str, pub mutation: bool }
+pub struct Method {
+    pub name: str
+    pub grant: str
+    pub mutation: bool
+    /// Its input is a secret or raw keystrokes, as of `account.save`, `device.join`, `terminal.input` and
+    /// `terminal.resize`: repeated from memory only and never written to disk. It has no usual value, so that each
+    /// method says it.
+    pub private: bool
+}
+/// A method as the server lists it, which doesn't say whether its input is a secret. It can't be sent: only a `Method`
+/// that this build knows can.
+@derive(std.Json, Eq)
+pub struct Listed { pub name: str, pub grant: str, pub mutation: bool }
+/// How the server has to list it.
+pub fn Method.listed(m: Method) -> Listed {
+    Listed { name: m.name.clone(), grant: m.grant.clone(), mutation: m.mutation }
+}
 
-pub fn read(name: str) -> Method { Method { name: name.clone(), grant: "read", mutation: false } }
+pub fn read(name: str) -> Method { Method { name: name.clone(), grant: "read", mutation: false, private: false } }
 
 /// Who a call speaks for. A rejected call is never repeated with more authority.
 @derive(std.Json, Copy, Eq, Show)
@@ -50,9 +66,4 @@ fn Method.authority(m: Method) -> Authority fails { connection.service.Failure }
         "run" | "approve" | "fileRead" | "fileWrite" | "git" | "mcp" | "extension" | "terminal" | "admin" => .Owner
         unknown => fail .NotPermitted(unknown.clone())
     }
-}
-
-/// Input is a secret or raw keystrokes: repeated from memory only and never written to disk.
-fn Method.is_private(m: Method) -> bool {
-    match m.name { "account.save" | "device.join" | "terminal.input" | "terminal.resize" => true, _ => false }
 }

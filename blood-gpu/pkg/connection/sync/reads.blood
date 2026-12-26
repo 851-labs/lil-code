@@ -11,7 +11,7 @@ pub struct TranscriptQuery { pub thread_id: core.ThreadId, @std.Json(omit_empty:
 
 /// Who this app is to the server, which may have narrowed or withdrawn its access.
 fn Api.current(a: Api) -> ClientRecord needs { Host } fails { connection.service.Failure } {
-    a.read<ClientRecord>(Method { name: "client.current", grant: "discover", mutation: false }, "{}")?
+    a.read<ClientRecord>(Method { name: "client.current", grant: "discover", mutation: false, private: false }, "{}")?
 }
 /// Everything but the insides of conversations, archived ones too. The server doesn't ask the agents whether they are
 /// signed in.
@@ -29,7 +29,7 @@ fn Api.branches(
     a: Api, project: core.ProjectId
 ) -> Vec<str> needs { Host } fails { connection.service.Failure } {
     let found = try a.read<Branches>(
-        Method { name: "git.branch.list", grant: "git", mutation: false }
+        Method { name: "git.branch.list", grant: "git", mutation: false, private: false }
         std.json.encode(BranchQuery { project_id: project.clone() })
     )
     match found {

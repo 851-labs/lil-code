@@ -1,7 +1,7 @@
 namespace connection.sync
 
 test "a grant that this build doesn't know gets no authority" {
-    let m = Method { name: "thread.future", grant: "futureGrant", mutation: true }
+    let m = Method { name: "thread.future", grant: "futureGrant", mutation: true, private: false }
     assert (try m.authority()) == .Err(.NotPermitted("futureGrant"))
     assert (try Method { grant: "organise", ..m.clone() }.authority()) == .Err(.NotPermitted("organise"))
 }
@@ -10,4 +10,9 @@ test "every command of this client has an authority, and only arranging the side
         let m = c.method()
         assert m.authority()? == if m.grant == "organize" { Authority.Reader } else { .Owner }
     }
+}
+test "a method that only the server knows can't become a saved command" {
+    // Nobody here has said whether its input is a secret.
+    let listed = "{\"name\":\"account.rekey\",\"grant\":\"admin\",\"mutation\":true}"
+    assert (try std.json.decode<Method>(listed)).is_err()
 }

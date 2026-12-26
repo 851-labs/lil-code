@@ -9,7 +9,7 @@ priv fn offering() -> Api needs {
     defer std.r#test.TempDir.close_quiet(move folder)
     let a = connected(folder.path())?
     a.hello.max_request_bytes = 1000
-    a.methods = [c.method() for c in Command.values()]
+    a.methods = [c.method().listed() for c in Command.values()]
     a
 }
 

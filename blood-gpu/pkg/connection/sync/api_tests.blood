@@ -2,7 +2,7 @@ namespace connection.sync
 
 const STEER: str = "{\"requestId\":\"r1\",\"prompt\":\"naïve “quotes”\\n🎄\"}"
 
-priv fn steer() -> Method { Method { name: "turn.steer", grant: "run", mutation: true } }
+priv fn steer() -> Method { Method { name: "turn.steer", grant: "run", mutation: true, private: false } }
 
 /// Loses the first reply, refuses the second attempt as busy, then answers.
 layer connection.service.Helper.Flaky: connection.service.Helper {
@@ -27,7 +27,7 @@ fn connected(folder: str) -> Api needs { std.sys.Fs, connection.service.Secrets 
         generation: 0
         reader: Client.new("http://127.0.0.1:1", "t")?
         hello: Hello { version: 1, device_id: "d", capabilities: [], max_request_bytes: 100 }
-        methods: [steer()]
+        methods: [steer().listed()]
         outbox: Outbox.open(folder, "d/managed")?
         doubted: std.sync.Atomic.new(false)
     }
@@ -102,7 +102,7 @@ test "saved commands are private to the user and to one identity" {
         assert std.sys.Fs.stat(std.path.join(outbox, file))?.mode & 0x1ff == 0x180
         assert Outbox.open(folder.path(), "d/two")?.unresolved().is_empty()
         o.save(Prepared {
-            method: Method { name: "account.save", grant: "admin", mutation: true }
+            method: Method { name: "account.save", grant: "admin", mutation: true, private: true }
             request_id: core.RequestId.new("r2"), ..p.clone()
         })?
         assert o.unresolved().len() == 1

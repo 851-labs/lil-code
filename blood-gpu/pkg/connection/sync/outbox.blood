@@ -39,7 +39,7 @@ fn Outbox.open(root: str, scope: str) -> Outbox needs { std.sys.Fs } fails { con
 }
 
 fn Outbox.save(o: Outbox, p: Prepared) needs { std.sys.Fs } fails { connection.service.Failure } {
-    if p.method.is_private() { return }
+    if p.method.private { return }
     connection.service.write_private(
         o.folder, connection.service.sha256_hex(p.request_id.text), std.json.encode(p)
     ) ?? fail .Invalid("Can’t save this action, so it wasn’t sent.")

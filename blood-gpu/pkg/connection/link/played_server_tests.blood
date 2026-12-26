@@ -148,12 +148,12 @@ priv fn World.answer(mut w: World, method: str) -> Result<str, connection.servic
     }
 }
 priv fn is_extra(method: str) -> bool { method == "git.branch.list" || method == "changes.diff" }
-priv fn methods() -> Vec<connection.sync.Method> {
+priv fn methods() -> Vec<connection.sync.Listed> {
     let reads = ["workspace.read", "thread.read", "changes.diff"]
-    let all = [connection.sync.read(name) for name in reads]
-    all.push(connection.sync.Method { name: "client.current", grant: "discover", mutation: false })
-    all.push(connection.sync.Method { name: "git.branch.list", grant: "git", mutation: false })
-    all.push(connection.sync.Command.CreateSection.method())
+    let all = [connection.sync.read(name).listed() for name in reads]
+    all.push(connection.sync.Listed { name: "client.current", grant: "discover", mutation: false })
+    all.push(connection.sync.Listed { name: "git.branch.list", grant: "git", mutation: false })
+    all.push(connection.sync.Command.CreateSection.method().listed())
     all
 }
 priv fn World.cursor(w: World, group: u64) -> str { "i${w.instance}.$group" }

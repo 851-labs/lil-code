@@ -93,9 +93,9 @@ priv fn hello(
     if hello.device_id != o.endpoint.device_id { fail connection.service.problem(.Changed) }
     hello
 }
-priv fn is_as_expected(m: connection.sync.Method) -> bool {
+priv fn is_as_expected(m: connection.sync.Listed) -> bool {
     for c in connection.sync.Command.values() {
-        let known = c.method()
+        let known = c.method().listed()
         if known.name == m.name { return known == m }
     }
     true

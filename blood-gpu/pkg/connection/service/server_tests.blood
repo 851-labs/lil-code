@@ -47,7 +47,7 @@ test "real server: a narrow token reads and organizes, and never runs a turn" {
             let turn = try connection.sync.Transport.call(a.reader, "turn.cancel", "{\"requestId\":\"r\",\"threadId\":\"t\",\"turnId\":\"u\"}")
             assert turn is .Err(f) && f.recovery() == .Access
 
-            let m = connection.sync.Method { name: "section.create", grant: "organize", mutation: true }
+            let m = connection.sync.Method { name: "section.create", grant: "organize", mutation: true, private: false }
             let made = a.prepare(m, core.RequestId.new("s1"), "{\"requestId\":\"s1\",\"name\":\"Work\"}", "Create section")?
             // Sending the frozen command twice makes one section.
             assert a.send(made)? == a.send(made)?

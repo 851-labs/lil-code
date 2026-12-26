@@ -45,9 +45,9 @@ priv fn OldServer.call(mut s: OldServer, method: str, body: str) -> str fails { 
             "{\"version\":1,\"deviceId\":\"${connection.service.DEVICE}\",\"capabilities\":[\"turnSteer\",\"attachments\"$newer],\"maxRequestBytes\":100000}"
         }
         "api.list" => {
-            let methods = [connection.sync.read(name) for name in ["thread.list", "thread.read"]]
-            methods.push(connection.sync.Method { name: "client.current", grant: "discover", mutation: false })
-            for c in connection.sync.Command.values() { methods.push(c.method()) }
+            let methods = [connection.sync.read(name).listed() for name in ["thread.list", "thread.read"]]
+            methods.push(connection.sync.Listed { name: "client.current", grant: "discover", mutation: false })
+            for c in connection.sync.Command.values() { methods.push(c.method().listed()) }
             std.json.encode(connection.sync.Catalog { methods })
         }
         "client.current" => "{\"clientId\":\"owner\",\"scopes\":[\"admin\"],\"projectId\":null,\"accountId\":null}"
