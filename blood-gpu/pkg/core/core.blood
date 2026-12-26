@@ -1,6 +1,17 @@
-/// What the services of every app share.
+/// What the services of every app share: tickets for answers and moments on the calendar.
 namespace core
 
 /// Brings the answer of a service back to what asked for it. The service gives them out.
 @derive(Copy, Eq) pub struct Ticket { pub number: u64 }
 pub fn Ticket.new(number: u64) -> Ticket { Ticket { number } }
+
+/// A moment on the calendar, in milliseconds since 1970, as servers give it. The `now` of a window counts nanoseconds
+/// from some other start, so the two can't be mixed up.
+@derive(Copy, Eq, std.Json) @std.Json(transparent) pub struct UnixMillis { pub ms: u64 }
+pub fn UnixMillis.new(ms: u64) -> UnixMillis { UnixMillis { ms } }
+/// Whether `t` is over at `now`, as for something that expires.
+pub fn UnixMillis.is_past(t: UnixMillis, now: UnixMillis) -> bool { t.ms <= now.ms }
+/// Whole seconds from `t` to `later`. 0 when the clocks of two devices disagree on which came first.
+pub fn UnixMillis.seconds_to(t: UnixMillis, later: UnixMillis) -> u64 {
+    if later.ms > t.ms { (later.ms - t.ms) / 1000 } else { 0 }
+}

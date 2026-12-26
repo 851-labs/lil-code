@@ -10,8 +10,8 @@ fn page(first: u64, last: u64, before: Option<u64>, text: str) -> History fails 
     let h = History { thread: std.json.decode<Thread>(thread_json("running"))?, before }
     for n in first..=last {
         let turn = Turn {
-            thread_id: .new("t"), owner_id: "d", turn_id: .new("u$n"), number: n, started_at: 0
-            finished_at: .Some(0), access: "none", status: "completed", error: .None
+            thread_id: .new("t"), owner_id: "d", turn_id: .new("u$n"), number: n, started_at: .new(0)
+            finished_at: .Some(.new(0)), access: "none", status: "completed", error: .None
         }
         let entry = Entry {
             thread_id: .new("t"), turn_id: .new("u$n"), entry_id: "i$n", position: 1, block: .Prompt(text.clone())

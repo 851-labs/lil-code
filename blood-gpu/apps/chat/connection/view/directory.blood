@@ -42,7 +42,7 @@ priv fn chat.connection.link.Snapshot.entry(
         provider: chat.accounts.Provider.from_agent(t.agent)
         title: t.title.clone(), archived: t.archived
         can_resume: t.owner_id == w.device_id && trusted && known && !t.is_imported() && !t.archived
-        updated_at: t.updated_at, busy: t.state() is .Running | .Stopping | .Waiting
+        updated_at: t.updated_at.ms, busy: t.state() is .Running | .Stopping | .Waiting
         worktree: t.location.checkout() is .NewWorktree
     }
 }

@@ -166,7 +166,7 @@ priv fn chat.connection.sync.Api.answer_now(
 ) needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
     let page = a.transcript(thread, .None)?
     let .Some(asked) = page.question else { fail chat.connection.service.problem(.Changed) }
-    if asked.question_id != question || !asked.belongs_to(page.thread) || asked.expires_at <= unix_millis() {
+    if asked.question_id != question || !asked.belongs_to(page.thread) || asked.expires_at.is_past(unix_millis()) {
         fail chat.connection.service.problem(.Changed)
     }
     let _ = a.settle(a.respond(chat.connection.sync.fresh_request()?, asked, answers)?)?
@@ -185,4 +185,6 @@ priv fn chat.connection.sync.Api.arrange_now(
     } else { .None }
 }
 
-priv fn unix_millis() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
+priv fn unix_millis() -> core.UnixMillis needs { std.sys.Clock } {
+    .new((std.sys.Clock.wall().ns / 1_000_000).to_u64())
+}

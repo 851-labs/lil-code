@@ -8,10 +8,10 @@ pub struct Turn {
     pub owner_id: str
     pub turn_id: chat.ids.TurnId
     pub number: u64
-    /// In Unix milliseconds on the device that ran it, like `finished_at`.
-    pub started_at: u64
+    /// On the clock of the device that ran it, like `finished_at`.
+    pub started_at: core.UnixMillis
     /// Nothing while it runs.
-    pub finished_at: Option<u64>
+    pub finished_at: Option<core.UnixMillis>
     pub access: str
     pub status: str
     /// A code for what went wrong, never a provider's own words.
@@ -21,7 +21,7 @@ pub struct Turn {
 /// Whole seconds from start to end. Nothing while it runs.
 fn Turn.seconds(t: Turn) -> Option<u64> {
     let end = t.finished_at ?? return .None
-    .Some(if end > t.started_at { (end - t.started_at) / 1000 } else { 0 })
+    .Some(t.started_at.seconds_to(end))
 }
 
 /// How the turn ended, for the transcript. Nothing when it runs or ended well.

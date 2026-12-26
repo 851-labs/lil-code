@@ -39,7 +39,7 @@ priv fn OldServer.ready(s: OldServer, started: bool) -> str {
 }
 priv fn OldServer.call(mut s: OldServer, method: str, body: str) -> str fails { chat.connection.service.Failure } {
     let page = chat.protocol.waiting(chat.protocol.command("make test", "")) ?? fail .Unreadable
-    page.pending[0].expires_at = 9_000_000_000_000
+    page.pending[0].expires_at = .new(9_000_000_000_000)
     if !s.waits { page.thread.status = "completed" }
     match method {
         "server.hello" => {

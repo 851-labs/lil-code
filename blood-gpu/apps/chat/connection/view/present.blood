@@ -15,7 +15,7 @@ pub struct WindowScope {
 
 /// `now` is in Unix milliseconds.
 pub fn chat.connection.link.Snapshot.show(
-    w: chat.connection.link.Snapshot, scope: WindowScope, now: u64
+    w: chat.connection.link.Snapshot, scope: WindowScope, now: core.UnixMillis
 ) -> chat.window.workspace.ConnectedState {
     let open: Option<view chat.protocol.Thread> = if scope.selected is .Some(id) { w.thread(id) } else { .None }
     let project = if open is .Some(t) { t.project_id.clone() } else { scope.project.clone() }
@@ -97,12 +97,12 @@ priv fn chat.connection.link.Snapshot.branch_choices(
 
 /// A conversation of another project or account: only a title and a destination. Selecting it moves the window there.
 priv fn row_elsewhere(
-    t: chat.protocol.Thread, move owner: chat.window.workspace.ConnectedAccount, now: u64
+    t: chat.protocol.Thread, move owner: chat.window.workspace.ConnectedAccount, now: core.UnixMillis
 ) -> chat.window.workspace.ConversationRow {
     chat.window.workspace.ConversationRow {
         id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned
         age: age(t.updated_at, now)
-        updated_at: t.updated_at, owner: .Some(owner), needs_review: t.state() is .Waiting
+        updated_at: t.updated_at.ms, owner: .Some(owner), needs_review: t.state() is .Waiting
         input: chat.drafts.Input { worktree: t.location.checkout() is .NewWorktree }
         status: if t.state() is .Running | .Stopping { .Working } else { .Idle }
     }
@@ -151,13 +151,13 @@ priv fn chat.connection.link.Snapshot.row(
     w: chat.connection.link.Snapshot
     t: chat.protocol.Thread
     subscription: bool
-    now: u64
+    now: core.UnixMillis
 ) -> chat.window.workspace.ConversationRow {
     let page = w.transcripts.get_view(t.thread_id)
     let row = chat.window.workspace.ConversationRow {
         id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned
         age: age(t.updated_at, now)
-        updated_at: t.updated_at, head_turn_id: .Some(t.turn_id.clone())
+        updated_at: t.updated_at.ms, head_turn_id: .Some(t.turn_id.clone())
         input: chat.drafts.Input {
             worktree: t.location.checkout() is .NewWorktree, base: t.location.base.clone() ?? "HEAD"
         }
@@ -186,7 +186,8 @@ priv fn chat.connection.link.Snapshot.row(
 
 /// What the window may do now, and the notice that explains why not.
 priv fn chat.connection.link.Snapshot.permit(
-    w: chat.connection.link.Snapshot, mut s: chat.window.workspace.ConnectedState, scope: WindowScope, now: u64
+    w: chat.connection.link.Snapshot, mut s: chat.window.workspace.ConnectedState, scope: WindowScope
+    now: core.UnixMillis
 ) {
     let (text, recovery): (str, Option<chat.window.workspace.Recovery>) = match w.phase {
         .Connecting => ("Connecting to the local server…", .None)
@@ -222,7 +223,7 @@ priv fn chat.connection.link.Snapshot.permit_open(
     w: chat.connection.link.Snapshot
     mut s: chat.window.workspace.ConnectedState
     id: chat.ids.ThreadId
-    now: u64
+    now: core.UnixMillis
 ) -> (str, Option<chat.window.workspace.Recovery>) {
     let .Some(t) = w.thread(id) else { return ("Conversation unavailable · Refresh", .Some(.Refresh)) }
     let .Some(page) = w.transcripts.get_view(id) else { return ("Loading messages…", .Some(.Refresh)) }
@@ -260,8 +261,8 @@ priv fn chat.connection.link.Snapshot.permit_open(
     ("", .None)
 }
 
-fn age(then: u64, now: u64) -> str {
-    let seconds = if now > then { (now - then) / 1000 } else { 0 }
+fn age(then: core.UnixMillis, now: core.UnixMillis) -> str {
+    let seconds = then.seconds_to(now)
     if seconds < 60 { return "now" }
     if seconds < 3600 { return "${seconds / 60}m" }
     if seconds < 86400 { "${seconds / 3600}h" } else { "${seconds / 86400}d" }

@@ -1,2 +1,2 @@
-/// The one name that the services of every app share: tickets for answers.
+/// What the services of every app share: tickets for answers and moments on the calendar.
 Package { name: "core", caps: [] }

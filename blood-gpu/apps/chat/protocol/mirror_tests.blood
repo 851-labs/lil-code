@@ -4,12 +4,12 @@ priv fn thread_at(id: str) -> Thread {
     Thread {
         thread_id: .new(id), project_id: .None, owner_id: "o", title: "T", agent: "fake", account_id: .None
         model: .None, location: Location { kind: "local", base: .None }, access: "none", turn_id: .new("u")
-        status: "running", updated_at: 1, path: .None
+        status: "running", updated_at: .new(1), path: .None
     }
 }
 priv fn turn_at(id: str, number: u64) -> Turn {
     Turn {
-        thread_id: .new("t"), owner_id: "o", turn_id: .new(id), number, started_at: 1, finished_at: .None
+        thread_id: .new("t"), owner_id: "o", turn_id: .new(id), number, started_at: .new(1), finished_at: .None
         access: "none", status: "running", error: .None
     }
 }
@@ -98,11 +98,11 @@ test "changes to what wasn't read are left out" {
 test "a question and an approval wait until their own turn clears them" {
     let m = mirror()
     let asks = Question {
-        thread_id: .new("t"), turn_id: .new("u"), question_id: .new("q"), fields: [], expires_at: 9
+        thread_id: .new("t"), turn_id: .new("u"), question_id: .new("q"), fields: [], expires_at: .new(9)
     }
     let wants = Approval {
         thread_id: .new("t"), turn_id: .new("u"), approval_id: .new("a"), agent: "fake", cwd: "/", action: "{}"
-        scope: "once", choices: [], expires_at: 9
+        scope: "once", choices: [], expires_at: .new(9)
     }
     let question = Change.Question { thread_id: .new("t"), turn_id: .new("u"), question: .Some(asks) }
     let approval = Change.Approval { thread_id: .new("t"), turn_id: .new("u"), approval: .Some(wants) }

@@ -136,7 +136,7 @@ priv fn waiting_in(
     let query = std.json.encode(chat.connection.sync.TranscriptQuery { thread_id: t.thread_id.clone(), before: .None })
     let page = chat.protocol.History.of(o.call<chat.protocol.Page>("thread.read", query)?)
     if page.thread.thread_id != t.thread_id { fail .Unreadable }
-    let now = (std.sys.Clock.wall().ns / 1_000_000).to_u64()
+    let now = core.UnixMillis.new((std.sys.Clock.wall().ns / 1_000_000).to_u64())
     let review = page.review(subscription, now)
     let .Some(record) = review.approval.clone() else { return .None }
     .Some(Waiting { record, review })

@@ -23,7 +23,7 @@ priv fn elsewhere(n: u64) -> chat.connection.link.Snapshot fails { std.json.Bad 
         let t = w.threads[0].clone()
         t.thread_id = chat.ids.ThreadId.new("a-conversation-with-id-$i")
         t.project_id = .Some(.new("another"))
-        t.updated_at = i
+        t.updated_at = .new(i)
         w.threads.push(t)
     }
     w
@@ -31,8 +31,8 @@ priv fn elsewhere(n: u64) -> chat.connection.link.Snapshot fails { std.json.Bad 
 
 test "a snapshot of ten times as many conversations is ten times the work" {
     let (few, many) = (elsewhere(400)?, elsewhere(4_000)?)
-    let small = work_of({ => let _ = few.show(open(), 65_000) })?
-    let large = work_of({ => let _ = many.show(open(), 65_000) })?
+    let small = work_of({ => let _ = few.show(open(), .new(65_000)) })?
+    let large = work_of({ => let _ = many.show(open(), .new(65_000)) })?
     // Looking for each in all of them would take a hundred times.
     assert small > 0 && large <= small * 20
 }

@@ -25,8 +25,8 @@ priv fn allow(id: str, details: str) -> Vec<str>
 }
 test "nothing is sent when the server has another action under the same ID by now" {
     let page = chat.protocol.waiting(chat.protocol.command("make test", ""))?
-    page.pending[0].expires_at = 9_999_999_999_999
-    let details = page.review(true, 1000).details
+    page.pending[0].expires_at = .new(9_999_999_999_999)
+    let details = page.review(true, .new(1000)).details
     let same = chat.protocol.page_json(page)
     page.pending[0].action = chat.protocol.command("rm -rf .", "")
     let another = chat.protocol.page_json(page)

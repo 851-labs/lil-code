@@ -39,7 +39,7 @@ struct Played {
 /// Shows the window, and gives it `drafts` if it asks for any.
 fn Desk.play(mut d: Desk, window: chat.connection.WindowId, mut p: Played, drafts: Vec<chat.drafts.SavedWindow>) {
     for _ in 0..2 {
-        let (state, errands) = d.show(window, p.app, .new(), 0)
+        let (state, errands) = d.show(window, p.app, .new(), .new(0))
         let _ = p.app.apply(move state)
         for errand in errands {
             p.errands.push(errand.clone())
@@ -180,7 +180,7 @@ test "text typed without an account, in a window that was closed, opens with the
     let window = d.open(.None)
     let _ = d.hear_link(.Snapshot(snapshot()?))
     let p = Played { app: new_app() }
-    let (_, errands) = d.show(window, p.app, .new(), 0)
+    let (_, errands) = d.show(window, p.app, .new(), .new(0))
     let .Some(.Load { ticket, scope }) = errands.get_cloned(0) else { fail NotFound {} }
     let early = chat.drafts.SavedWindow { id: "w", fresh: chat.drafts.SavedDraft { text: "hello there" } }
     let drafts = chat.drafts.live.LoadedDrafts.played(scope, [], [early], "s-")
@@ -272,7 +272,7 @@ test "drafts that were read for another client are not shown" {
     // The window is still waiting for its drafts when the server knows this Mac under a new name.
     for client in ["c", "d"] {
         let _ = d.hear_link(.Snapshot(chat.connection.link.Snapshot { client_id: client.clone(), ..snapshot()? }))
-        let (state, errands) = d.show(window, p.app, .new(), 0)
+        let (state, errands) = d.show(window, p.app, .new(), .new(0))
         let _ = p.app.apply(move state)
         for errand in errands { if errand is .Load { ticket, scope } { asked.push((ticket, scope.clone())) } }
     }
@@ -286,7 +286,7 @@ test "drafts that were read for another client are not shown" {
         // Nobody waits for the first read any more.
         assert found.len() == (if scope.client == "c" { 0 } else { 1 })
         for f in found { if f is .Drafts { drafts: loaded, .. } { let _ = d.bind(window, mut p.app, loaded) } }
-        let (state, _) = d.show(window, p.app, .new(), 0)
+        let (state, _) = d.show(window, p.app, .new(), .new(0))
         let _ = p.app.apply(move state)
         assert p.app.state.locked() == (scope.client == "c")
         assert p.app.drafts.input(.None).text == (if scope.client == "c" { "" } else { "d" })
@@ -390,7 +390,7 @@ test "a window shows the sidebar’s edits, and a conversation that one archives
     d.play(window, mut p, [])
     let edit: chat.window.workspace.WindowIntent = .Organize(.Archive { thread: .new("t"), archived: true })
     assert d.handle(window, mut p.app, .Send(edit.clone())).rest is .Some(.Send(back)) && back == edit
-    let (state, _) = d.show(window, p.app, archived_lists(d.view.directory()), 0)
+    let (state, _) = d.show(window, p.app, archived_lists(d.view.directory()), .new(0))
     assert state.browsing() && state.directory is .Some(shown) && shown.entries[0].archived
 }
 priv fn archived_lists(directory: chat.sidebar.Directory) -> chat.sidebar.Lists {
@@ -475,7 +475,7 @@ test "a replaced folder can’t be worked in" {
         }]
         known: chat.connection.service.Known { folders }, ..snapshot()?
     }
-    let shown = w.show(chat.connection.view.WindowScope { project: .Some(.new("p")), account: .Some(.new("work")) }, 0)
+    let shown = w.show(chat.connection.view.WindowScope { project: .Some(.new("p")), account: .Some(.new("work")) }, .new(0))
     assert !shown.project_available && shown.projects.is_empty()
 }
 
@@ -517,7 +517,7 @@ test "a conversation without an account stays open" {
     let _ = d.act(window, mut p, .Choose(.Select(.new("t"))))
     // Its drafts arrive before the window is drawn again.
     d.play(window, mut p, [])
-    let (state, _) = d.show(window, p.app, .new(), 0)
+    let (state, _) = d.show(window, p.app, .new(), .new(0))
     assert state.selected == .Some(.new("t")) && state.account_id is .None
 }
 
@@ -538,7 +538,7 @@ test "a failed save is offered again, and a second press doesn’t repeat it" {
     let _ = p.app.perform(.Write("unsaved"))
     let _ = p.app.drafts.flush()
     let _ = p.app.perform(.Saved { ok: false })
-    let (state, _) = d.show(window, p.app, .new(), 0)
+    let (state, _) = d.show(window, p.app, .new(), .new(0))
     assert state.notice.starts_with("Draft not saved") && state.recovery == .Some(.Refresh)
     let again = d.handle(window, mut p.app, .Send(.Recover(.Refresh)))
     assert again.effects.len() == 1 && again.effects[0] is .Keep(.Save { .. }) && again.errands.is_empty()

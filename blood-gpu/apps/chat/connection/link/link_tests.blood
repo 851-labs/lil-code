@@ -124,7 +124,7 @@ priv fn use_link(l: Link) needs { worker.Bell } fails { chat.connection.service.
             && r.status == "completed"
     }?
 
-    let shown = done.show(chat.connection.view.WindowScope { selected: .Some(thread.clone()) }, 0)
+    let shown = done.show(chat.connection.view.WindowScope { selected: .Some(thread.clone()) }, .new(0))
     assert shown.can_send()
     let reply = Job.Reply {
         ticket: .new(2), id: .new("blood-2"), project: .None, thread: thread.clone()

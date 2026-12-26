@@ -88,7 +88,7 @@ priv fn replace_a_folder(
     make(code)?
     l.link.refresh()
     let replaced = l.link.until() { w => w.known.folders.len() == 1 && !w.known.folders[0].is_current }?
-    assert replaced.show(chat.connection.view.WindowScope {}, 0).projects.is_empty()
+    assert replaced.show(chat.connection.view.WindowScope {}, .new(0)).projects.is_empty()
     l.link.send(.Start {
         ticket: .new(4), id: chat.ids.RequestId.new("blood-1")
         start: chat.connection.sync.ThreadStart { agent: "fake", project: .Some(id.clone()) }, access: .None, prompt: "hello"
@@ -137,7 +137,7 @@ priv fn add_a_key(l: Lines, home: str) needs { std.sys.Fs, worker.Bell } fails {
     assert keys.len() == 1 && keys[0].name == "Codex API 1"
     l.link.refresh()
     let shown = l.link.until() { w => w.accounts.len() > started.accounts.len() }?
-    let state = shown.show(chat.connection.view.WindowScope { account: .Some(keys[0].id.clone()) }, 0)
+    let state = shown.show(chat.connection.view.WindowScope { account: .Some(keys[0].id.clone()) }, .new(0))
     assert state.harnesses.find({ h => h.tool is .Codex }) is .Some(h) && h.setup is .Subscription
     assert state.accounts.find({ a => a.id == keys[0].id }) is .Some(a) && !a.subscription && !a.needs_connection
         && state.can_send()
@@ -173,7 +173,7 @@ priv fn change_a_file(l: Lines, home: str) needs {
     let .Ok(id) = l.add(code) else { fail .Unreadable }
     l.link.visit([id.clone()])
     let there = l.link.until() { w => w.branches.get_cloned(id) is .Some(b) && !b.is_empty() }?
-    assert there.show(chat.connection.view.WindowScope { project: .Some(id.clone()) }, 0).branches == ["HEAD", "main", "topic"]
+    assert there.show(chat.connection.view.WindowScope { project: .Some(id.clone()) }, .new(0)).branches == ["HEAD", "main", "topic"]
 
     l.link.send(.Start {
         ticket: .new(2), id: chat.ids.RequestId.new("blood-1")

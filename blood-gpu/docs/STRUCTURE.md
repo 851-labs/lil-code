@@ -152,7 +152,7 @@ A package uses only those below it, and a folder in a package only those after i
 | `pkg/worker` | A queue to a worker in the background, and what comes back from it | nothing |
 | `pkg/trial` | Which folders an app may use while someone tries it out: throwaway ones, and never a real home | nothing |
 | `pkg/private_files` | Files of an app that only this user can read or change | nothing |
-| `pkg/core` | Tickets, which bring the answer of a service back to what asked | nothing |
+| `pkg/core` | Tickets, which bring the answer of a service back to what asked, and moments on the calendar | nothing |
 | `pkg/text` | Markdown and source highlighting, without drawing | nothing |
 | `pkg/terminal` | What command-line programs write, and the screen of a terminal, without drawing | nothing |
 | `pkg/shell` | Programs on a pseudo-terminal, as a service. No app uses it yet | nothing |

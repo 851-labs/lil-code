@@ -12,7 +12,7 @@ fn waiting(action: str) -> History fails { std.json.Bad } {
     }
     t.pending = [Approval {
         thread_id: chat.ids.ThreadId.new("t"), turn_id: chat.ids.TurnId.new("u1"), approval_id: .new("a"), agent: "codex"
-        cwd: "/code", action: action.clone(), scope: "once", choices: ["allowOnce", "deny"], expires_at: 2000
+        cwd: "/code", action: action.clone(), scope: "once", choices: ["allowOnce", "deny"], expires_at: .new(2000)
     }]
     t
 }
@@ -21,54 +21,56 @@ fn command(text: str, extra: str) -> str {
 }
 
 test "a known command is shown in full" {
-    let r = waiting(command("make test", ""))?.review(true, 1000)
+    let r = waiting(command("make test", ""))?.review(true, .new(1000))
     assert r.approval.is_some() && r.summary == "Run a command in a temporary offline copy"
     assert r.details.contains("Command  \"make test\"") && r.details.contains("\"isolatedCopy\":true")
-    assert r.still_shows(r.details, 1999) && !r.still_shows(r.details, 2000) && !r.still_shows("other", 1000)
+    assert r.still_shows(r.details, .new(1999)) && !r.still_shows(r.details, .new(2000))
+        && !r.still_shows("other", .new(1000))
 }
 
 test "anything unverified is refused" {
-    assert waiting(command("make", ",\"sudo\":true"))?.review(true, 1000).approval.is_none()
-    assert waiting(command("make", "").replace("false", "true"))?.review(true, 1000).approval.is_none()
-    assert waiting(command("make\nrm x", ""))?.review(true, 1000).approval.is_none()
+    assert waiting(command("make", ",\"sudo\":true"))?.review(true, .new(1000)).approval.is_none()
+    assert waiting(command("make", "").replace("false", "true"))?.review(true, .new(1000)).approval.is_none()
+    assert waiting(command("make\nrm x", ""))?.review(true, .new(1000)).approval.is_none()
     // A right-to-left override would show another command than the one that runs.
-    assert waiting(command("make \u{202e}x", ""))?.review(true, 1000).approval.is_none()
-    assert waiting("{\"kind\":\"demo\"}")?.review(true, 1000).approval.is_none()
-    assert waiting(command("make", ""))?.review(true, 2000).refusal == "This approval has expired."
+    assert waiting(command("make \u{202e}x", ""))?.review(true, .new(1000)).approval.is_none()
+    assert waiting("{\"kind\":\"demo\"}")?.review(true, .new(1000)).approval.is_none()
+    assert waiting(command("make", ""))?.review(true, .new(2000)).refusal == "This approval has expired."
     let older = waiting(command("make", ""))?
     older.pending[0].turn_id = chat.ids.TurnId.new("u0")
-    assert older.review(true, 1000).approval.is_none()
+    assert older.review(true, .new(1000)).approval.is_none()
     let read_only = waiting(command("make", ""))?
     read_only.thread.access = "read"
-    assert read_only.review(true, 1000).approval.is_none()
+    assert read_only.review(true, .new(1000)).approval.is_none()
 }
 
 test "nothing in an action can hide" {
     // An Arabic number sign and a language tag have no shape of their own.
-    for hidden in ["\u{600}", "\u{e0041}"] { assert waiting(command("make${hidden}x", ""))?.review(true, 1000).approval.is_none() }
+    for hidden in ["\u{600}", "\u{e0041}"] { assert waiting(command("make${hidden}x", ""))?.review(true, .new(1000)).approval.is_none() }
     let change = r#"{"kind":"fileChange","cwd":"/code","changes":[{"type":"diff","path":"a","oldText":OLD,"newText":"NEW"}]}"#
-    assert waiting(change.replace("OLD", "null").replace("NEW", "a\u{e0041}"))?.review(true, 1000).details.contains(r"a\uDB40\uDC41")
+    assert waiting(change.replace("OLD", "null").replace("NEW", "a\u{e0041}"))?.review(true, .new(1000)).details.contains(r"a\uDB40\uDC41")
     for old in ["{}", "3", r#""b\u0000""#, r#""\u0061""#] {
-        assert waiting(change.replace("OLD", old).replace("NEW", "a"))?.review(true, 1000).approval.is_none()
+        assert waiting(change.replace("OLD", old).replace("NEW", "a"))?.review(true, .new(1000)).approval.is_none()
     }
 }
 
 test "an answer is bound to the account, project and owner it was shown with" {
     let before = waiting(command("make test", ""))?
-    let details = before.review(true, 1000).details
-    assert before.review(true, 1000).still_shows(details, 1000)
+    let details = before.review(true, .new(1000)).details
+    assert before.review(true, .new(1000)).still_shows(details, .new(1000))
     let moved = waiting(command("make test", ""))?
     moved.thread.account_id = .Some(chat.ids.AccountId.new("another"))
-    assert moved.review(true, 1000).approval.is_some() && !moved.review(true, 1000).still_shows(details, 1000)
+    assert moved.review(true, .new(1000)).approval.is_some()
+    assert !moved.review(true, .new(1000)).still_shows(details, .new(1000))
     let foreign = waiting(command("make test", ""))?
     foreign.turns[0].turn.thread_id = chat.ids.ThreadId.new("elsewhere")
-    assert foreign.review(true, 1000).approval.is_none()
+    assert foreign.review(true, .new(1000)).approval.is_none()
 }
 
 test "a file change stays inside the checkout" {
     let change = r#"{"kind":"fileChange","cwd":"/code","changes":[{"type":"diff","path":"PATH","oldText":null,"newText":"a"}]}"#
-    assert waiting(change.replace("PATH", "src/a"))?.review(true, 1000).summary == "Create one file"
-    assert waiting(change.replace("PATH", "src/a").replace("null", "\"b\""))?.review(true, 1000).summary == "Change one file"
-    assert waiting(change.replace("PATH", "../a"))?.review(true, 1000).approval.is_none()
-    assert waiting(change.replace("PATH", "/etc/a"))?.review(true, 1000).approval.is_none()
+    assert waiting(change.replace("PATH", "src/a"))?.review(true, .new(1000)).summary == "Create one file"
+    assert waiting(change.replace("PATH", "src/a").replace("null", "\"b\""))?.review(true, .new(1000)).summary == "Change one file"
+    assert waiting(change.replace("PATH", "../a"))?.review(true, .new(1000)).approval.is_none()
+    assert waiting(change.replace("PATH", "/etc/a"))?.review(true, .new(1000)).approval.is_none()
 }

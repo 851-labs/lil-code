@@ -29,9 +29,9 @@ priv fn Question.is_familiar(q: Question) -> bool {
     is_id(q.question_id.text) && ids.len() >= 1 && ids.len() <= 3
 }
 /// Why it can't be answered, or nothing.
-pub fn Question.refusal(q: Question, t: Thread, now: u64) -> str {
+pub fn Question.refusal(q: Question, t: Thread, now: core.UnixMillis) -> str {
     if t.archived || t.is_imported() || !q.belongs_to(t) || !q.is_familiar() {
         return "This version can’t answer this question. Stop the turn or let it expire."
     }
-    if q.expires_at <= now { "This question expired. The agent continues without an answer." } else { "" }
+    if q.expires_at.is_past(now) { "This question expired. The agent continues without an answer." } else { "" }
 }

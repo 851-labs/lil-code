@@ -2,7 +2,8 @@ namespace chat.protocol
 
 priv fn turn(status: str, finished_at: Option<u64>, error: Option<str>) -> Turn {
     Turn {
-        thread_id: .new("t"), owner_id: "o", turn_id: .new("u"), number: 1, started_at: 1000, finished_at
+        thread_id: .new("t"), owner_id: "o", turn_id: .new("u"), number: 1, started_at: .new(1000)
+        finished_at: if finished_at is .Some(at) { .Some(.new(at)) } else { .None }
         access: "read", status: status.clone(), error: error.clone()
     }
 }

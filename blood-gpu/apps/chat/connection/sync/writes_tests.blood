@@ -72,7 +72,7 @@ test "only a one-time approval can be allowed" {
         let a = offering()?
         let shown = chat.protocol.Approval {
             thread_id: chat.ids.ThreadId.new("t"), turn_id: chat.ids.TurnId.new("u"), approval_id: .new("a"), agent: "codex"
-            cwd: "/", action: "{}", scope: "once", choices: ["allowOnce", "deny"], expires_at: 0
+            cwd: "/", action: "{}", scope: "once", choices: ["allowOnce", "deny"], expires_at: .new(0)
         }
         assert a.decide(chat.ids.RequestId.new("r"), shown, true)?.body.contains(r#""decision":"allowOnce""#)
         let lasting = chat.protocol.Approval { scope: "session", ..shown }

@@ -55,7 +55,7 @@ priv fn Floor.at(f: Floor, window: chat.connection.WindowId) -> Option<u64> {
 /// The app draws every window again, which is also when the desk asks for drafts.
 priv fn Floor.draw(mut f: Floor) {
     for i in 0..f.windows.len() {
-        let (state, errands) = f.desk.show(f.windows[i].id, f.windows[i].app, .new(), 0)
+        let (state, errands) = f.desk.show(f.windows[i].id, f.windows[i].app, .new(), .new(0))
         let _ = f.windows[i].app.apply(move state)
         f.run(move errands)
     }

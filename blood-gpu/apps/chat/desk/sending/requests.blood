@@ -45,7 +45,7 @@ priv fn chat.connection.link.Snapshot.offer(
     w: chat.connection.link.Snapshot, scope: chat.connection.view.WindowScope
 ) -> chat.window.workspace.ConnectedState fails { chat.sending.Refusal } {
     if !(w.phase is .Ready) { fail .Changed }
-    let shown = w.show(scope, 0)
+    let shown = w.show(scope, .new(0))
     if shown.browsing() { fail .Changed }
     shown
 }

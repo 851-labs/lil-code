@@ -16,7 +16,7 @@ pub struct Thread {
     pub access: str
     pub turn_id: chat.ids.TurnId
     pub status: str
-    pub updated_at: u64
+    pub updated_at: core.UnixMillis
     pub pinned: bool = false
     pub archived: bool = false
     /// The checkout, only while the server considers it active.
@@ -39,7 +39,7 @@ pub struct Approval {
     @std.Json(raw: true) pub action: str
     pub scope: str
     pub choices: Vec<str>
-    pub expires_at: u64
+    pub expires_at: core.UnixMillis
 }
 
 /// What the agent wants to know. Only the device that runs the turn has it.
@@ -50,7 +50,7 @@ pub struct Question {
     pub turn_id: chat.ids.TurnId
     pub question_id: chat.ids.QuestionId
     pub fields: Vec<QuestionField>
-    pub expires_at: u64
+    pub expires_at: core.UnixMillis
 }
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")

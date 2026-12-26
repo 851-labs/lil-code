@@ -14,8 +14,8 @@ pub struct ApprovalReview {
 
 priv fn refuse(reason: str) -> ApprovalReview { ApprovalReview { details: reason.clone(), refusal: reason.clone() } }
 
-/// `now` is in Unix milliseconds, like the server's expiry.
-pub fn History.review(t: History, subscription: bool, now: u64) -> ApprovalReview {
+/// What the person can decide at `now`.
+pub fn History.review(t: History, subscription: bool, now: core.UnixMillis) -> ApprovalReview {
     if t.pending.len() != 1 { return refuse("Refresh the conversation to check which action is still pending.") }
     let item = t.pending[0]
     let thread = t.thread
@@ -31,7 +31,7 @@ pub fn History.review(t: History, subscription: bool, now: u64) -> ApprovalRevie
         && item.thread_id == thread.thread_id && item.turn_id == thread.turn_id && item.agent == thread.agent
         && thread.path == .Some(item.cwd.clone()) && is_id(item.approval_id.text)
     if !current || !matches { return refuse("This action does not match the current conversation and waiting turn.") }
-    if item.expires_at <= now { return refuse("This approval has expired.") }
+    if item.expires_at.is_past(now) { return refuse("This approval has expired.") }
     let once = item.choices.len() == 2 && item.offers(true) && item.offers(false)
     let shown: Option<Preview> = if once { preview(item, subscription) } else { .None }
     let .Some(p) = shown else {
@@ -43,8 +43,8 @@ pub fn History.review(t: History, subscription: bool, now: u64) -> ApprovalRevie
 }
 
 /// Whether the person's answer is still about what they saw.
-pub fn ApprovalReview.still_shows(r: ApprovalReview, details: str, now: u64) -> bool {
-    r.approval is .Some(a) && a.expires_at > now && r.details == details
+pub fn ApprovalReview.still_shows(r: ApprovalReview, details: str, now: core.UnixMillis) -> bool {
+    r.approval is .Some(a) && !a.expires_at.is_past(now) && r.details == details
 }
 
 priv struct Preview { summary: str, target: str, explanation: str = "" }
@@ -121,14 +121,15 @@ priv fn Preview.details(
         "Thread  ${quoted(item.thread_id.text)}", "Turn  ${quoted(item.turn_id.text)}"
         "Approval  ${quoted(item.approval_id.text)}"
         "Scope  once", "Choices  ${std.text.join(item.choices, ", ")}"
-        "Expires  ${date(item.expires_at)} (${item.expires_at} ms since Unix epoch)\n"
+        "Expires  ${date(item.expires_at)} (${item.expires_at.ms} ms since Unix epoch)\n"
         "Complete action", visible(item.action)
     ]
     std.text.join(lines, "\n")
 }
 
 /// The clock counts nanoseconds, which end in 2262. Any later time is as good as never.
-priv fn date(ms: u64) -> str {
+priv fn date(t: core.UnixMillis) -> str {
+    let ms = t.ms
     if ms > 9_000_000_000_000 {
         "Never"
     } else {
