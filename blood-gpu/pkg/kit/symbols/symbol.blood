@@ -19,7 +19,7 @@ namespace kit
     InfoCircleFill, Italic, Key, Keyboard, Laptopcomputer
     Link, ListBullet, ListBulletIndent, ListBulletRectangle
     ListTriangle, Lock, LockOpen, Macmini, Magnifyingglass
-    MenubarRectangle, MinusCircle, MinusCircleFill, MinusMagnifyingglass, NoteText, OneMagnifyingglass
+    MenubarRectangle, Minus, MinusCircle, MinusCircleFill, MinusMagnifyingglass, NoteText, OneMagnifyingglass
     Paintpalette, Paperclip, Pencil, PersonBubble, PersonCropCircle, PersonCropCircleFill, PersonFill, Photo
     PhotoOnRectangle, Pin, PinFill, PinSlash, Play, PlayFill, PlayRectangle, Plus, PlusForwardslashMinus
     PlusMagnifyingglass, Plusminus, PlusSquareOnSquare, PointTopleftDownToPointBottomrightCurvepath
@@ -113,6 +113,7 @@ priv fn Symbol.info(s: Symbol) -> (view str, f32) from { s } {
         .Macmini => ("macmini", 20.0)
         .Magnifyingglass => ("magnifyingglass", 16.0)
         .MenubarRectangle => ("menubar.rectangle", 18.0)
+        .Minus => ("minus", 14.0)
         .MinusCircle => ("minus.circle", 15.0)
         .MinusCircleFill => ("minus.circle.fill", 15.0)
         .MinusMagnifyingglass => ("minus.magnifyingglass", 16.0)

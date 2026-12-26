@@ -34,10 +34,7 @@ pub fn descriptions<Msg>(
         v.describe_role(.List)
         v.describe_name(label)
         for i in 0..facts.len() {
-            if d.lines && i > 0 {
-                v.rect("line $i", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.separator) }) })
-                v.decorative()
-            }
+            if d.lines && i > 0 { divider(mut v, "line $i", p) }
             fact(mut v, i, facts, column, d, p)
         }
     }
