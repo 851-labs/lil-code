@@ -12,6 +12,9 @@ __attribute__((used)) static const char ui_third_party_notices[] = {
 
 #define QUAD_LIQUID 6u
 
+// Watched pieces have the numbers below this one (MAX_WATCHES in motion/book.blood).
+#define GLASS_SEEN 64u
+
 // How far the shadow of raised glass goes.
 #define GLASS_SHADOW 40.0f
 
@@ -80,19 +83,13 @@ static void glass_add(GlassSum *s, const void *bytes, size_t len) {
     s->hash = h ^ (h >> 32);
 }
 
-// What the clip in `ix` cuts, not where it lies: its number changes with what comes before it.
-static void glass_add_clip(GlassSum *s, const ClipRect *clips, uint32_t count, uint32_t ix) {
-    if (ix < count) glass_add(s, &clips[ix], sizeof(clips[ix]));
-    else glass_add(s, &ix, sizeof(ix));
-}
-
-static void glass_add_glyphs(GlassSum *s, const GlyphInst *g, uint32_t n, const ClipRect *clips, uint32_t clip_n) {
-    for (uint32_t i = 0; i < n; i++) {
-        GlyphInst one = g[i];
-        one.clip_ix = 0u;
-        glass_add(s, &one, sizeof(one));
-        glass_add_clip(s, clips, clip_n, g[i].clip_ix);
-    }
+// What the clip in `ix` cuts, not where it lies: its number changes with what comes before it. Letters and symbols
+// have their soft edge and their kind of ink above the number.
+static void glass_add_clip(GlassSum *s, const InstanceBuffer *clips, uint32_t ix) {
+    uint32_t at = ix & 0xFFFFu, marks = ix & ~0xFFFFu;
+    if (at >= clips->capacity) { glass_add(s, &ix, sizeof(ix)); return; }
+    glass_add(s, &((const ClipRect *)clips->items)[at], sizeof(ClipRect));
+    glass_add(s, &marks, sizeof(marks));
 }
 
 // Boxes here are x0, y0, x1, y1.
@@ -108,12 +105,15 @@ static inline simd_float4 quad_box(const QuadInst *q) {
 }
 
 static void glass_add_marks(GlassSum *s, const GlyphInst *g, const uint16_t *tex, uint32_t n, simd_float4 place, float scale,
-    const ClipRect *clips) {
+    const InstanceBuffer *clips) {
     simd_float4 px = place * scale;
     for (uint32_t i = 0; i < n; i++) {
         simd_float4 box = { g[i].pos[0], g[i].pos[1], g[i].pos[0] + (float)g[i].size[0] + 1.0f, g[i].pos[1] + (float)g[i].size[1] + 1.0f };
         if (!boxes_meet(box, px)) continue;
-        glass_add_glyphs(s, &g[i], 1u, clips, MAX_CLIPS);
+        GlyphInst one = g[i];
+        one.clip_ix = 0u;
+        glass_add(s, &one, sizeof(one));
+        glass_add_clip(s, clips, g[i].clip_ix);
         if (tex) glass_add(s, &tex[i], sizeof(tex[i]));
     }
 }
@@ -122,7 +122,7 @@ static void glass_add_marks(GlassSum *s, const GlyphInst *g, const uint16_t *tex
 static uint64_t glass_key(UiMetal *m, const GlassPass *p, GlassUnder n, simd_float4 place) {
     if (m->materials.any || m->icon_atlas_prev || m->atlas_needs_clear || m->color_atlas_needs_clear) return 0u;
     const InstanceSlot *slot = &m->slots[p->f->ri];
-    const ClipRect *clips = slot->clips.items;
+    const InstanceBuffer *clips = &slot->clips;
     GlassSum s = { 1u };
     glass_add(&s, &m->shader_reload_gen, sizeof(m->shader_reload_gen));
     glass_add(&s, &p->f->uniforms, offsetof(FrameUniforms, frame_ix));
@@ -146,7 +146,7 @@ static uint64_t glass_key(UiMetal *m, const GlassPass *p, GlassUnder n, simd_flo
         if (q.kind == QUAD_LIQUID) around = GLASS_SHADOW;
         if (!boxes_meet(box_grow(quad_box(&q), around), place)) continue;
         if (q.flags & UI_FLAG_CLIP_INDEX) {
-            glass_add_clip(&s, clips, MAX_CLIPS, q.flags >> 16u);
+            glass_add_clip(&s, clips, q.flags >> 16u);
             q.flags &= 0xFFFFu;
         }
         q.flags &= ~UI_FLAG_DRAW_BAND_MASK;
@@ -160,7 +160,7 @@ static uint64_t glass_key(UiMetal *m, const GlassPass *p, GlassUnder n, simd_flo
             fmaxf(t.a[0], fmaxf(t.b[0], t.c[0])) + 1.0f, fmaxf(t.a[1], fmaxf(t.b[1], t.c[1])) + 1.0f,
         };
         if (!boxes_meet(box, place)) continue;
-        glass_add_clip(&s, clips, MAX_CLIPS, t.meta[0]);
+        glass_add_clip(&s, clips, t.meta[0]);
         t.meta[0] = 0u;
         glass_add(&s, &t, sizeof(t));
     }
@@ -174,7 +174,7 @@ static uint64_t glass_key(UiMetal *m, const GlassPass *p, GlassUnder n, simd_flo
             fmaxf(t.ctrl[0], fmaxf(t.ctrl[2], t.end_w[0])) + w, fmaxf(t.ctrl[1], fmaxf(t.ctrl[3], t.end_w[1])) + w,
         };
         if ((t.meta[3] & 3u) != 2u && !boxes_meet(box, place)) continue;
-        glass_add_clip(&s, clips, MAX_CLIPS, t.meta[0]);
+        glass_add_clip(&s, clips, t.meta[0]);
         t.meta[0] = 0u;
         glass_add(&s, &t, sizeof(t));
     }
@@ -243,7 +243,7 @@ static void glass_watches(const QuadInst *quads, const uint32_t *ix, uint32_t fr
     for (uint32_t i = from; i < to; i++) {
         const QuadInst *q = &quads[ix[i]];
         uint32_t slot = q->kind == QUAD_LIQUID ? (uint32_t)(float)q->shadow[1] >> 5u : 0u;
-        if (!slot) continue;
+        if (!slot || slot >= GLASS_SEEN) continue;
         w->box[w->n] = quad_box(q);
         w->slot[w->n] = slot;
         w->known[w->n] = (uint32_t)(float)q->shadow[0] >> 8u;
@@ -289,7 +289,7 @@ static bool glass_blur(UiMetal *m, const GlassPass *p, const GlassCut *cut, cons
     float scale = p->f->uniforms.scale;
     NSUInteger levels = cut->tex.mipmapLevelCount;
     __strong id<MTLBuffer> *seen = &m->glass_seen[p->f->ri];
-    if (w->n && !*seen) *seen = [m->device newBufferWithLength:64u * sizeof(float) options:MTLResourceStorageModeShared];
+    if (w->n && !*seen) *seen = [m->device newBufferWithLength:GLASS_SEEN * sizeof(float) options:MTLResourceStorageModeShared];
     for (NSUInteger i = 0; i < levels; i++) {
         MTLRenderPassDescriptor *bp = [MTLRenderPassDescriptor renderPassDescriptor];
         bp.colorAttachments[0].texture = cut->level[i];

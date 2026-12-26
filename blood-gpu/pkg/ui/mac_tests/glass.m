@@ -1,5 +1,6 @@
 // Glass blurs what is under it only when that changed.
 #include "harness.h"
+#include "ui_clips.h"
 
 uint32_t ui_metal_test_glass_blurs(const UiMetal *m);
 
@@ -53,6 +54,20 @@ static const uint8_t *pixel(UiMetal *m, uint32_t x, uint32_t y) {
     return px + (y * W + x) * 4u;
 }
 
+// Light words on a dark page, cut at `wide` and drawn under the glass.
+static uint32_t draw_words(UiMetal *m, float wide) {
+    static const char words[] = "MMMMMM";
+    QuadInst quads[2] = { rect(0, 0, W, H, 0, 0, 0), glass(20, 20, 60, 60, 1u) };
+    ClipRect clip = { .rect = { 0, 0, wide, H } };
+    TextRun run = { .rect = { 22, 40, 60, 20 }, .byte_len = sizeof(words) - 1u, .size_milli = 13u * 16u,
+                    .align = UI_RUN_CLIP_INDEX | UI_RUN_ON_DARK, .rgba = { 255, 255, 255, 255 } };
+    uint32_t first = 0u;
+    memcpy(&run.clip, &first, sizeof(first));
+    CHECK(ui_metal_render_frame(m, quads, 2u, NULL, 0u, NULL, 0u, &run, 1u, (const uint8_t *)words, sizeof(words) - 1u,
+                                NULL, 0u, NULL, 0u, &clip, 1u, 0u) != 0u);
+    return ui_metal_test_glass_blurs(m);
+}
+
 // What the last frame told about the glass in slot 5, and that in 6: 0 nothing, 1 bright, 2 dark.
 static _Atomic uint32_t told, neighbor;
 static void on_turned(uint64_t host, uint32_t slot, bool dark) {
@@ -89,6 +104,12 @@ int main(void) {
         uint32_t blurs = draw_over_bar(m, 150.0f);
         CHECK(draw_over_bar(m, 150.0f) == blurs);
         CHECK(draw_over_bar(m, 170.0f) == blurs + 2u, "the glass kept a blur of the old bar");
+        // A word that is cut at another place looks different, although it lies where it did.
+        blurs = draw_words(m, 50.0f);
+        CHECK(draw_words(m, 50.0f) <= blurs + 1u);
+        blurs = ui_metal_test_glass_blurs(m);
+        CHECK(draw_words(m, 50.0f) == blurs, "words at rest blurred again");
+        CHECK(draw_words(m, 35.0f) == blurs + 1u, "the glass kept a blur of the longer word");
         // An app hears once what its glass lies over, and again only when that has clearly changed.
         ui_metal_set_glass_cb(m, on_turned, 7u);
         CHECK(look(m, 0.05f, 0u) == 2u && look(m, 0.9f, 0u) == 1u);
@@ -99,6 +120,12 @@ int main(void) {
         CHECK(look(m, half, 1u) == 0u && look(m, half, 2u) == 0u, "it turns in the dead band");
         blurs = ui_metal_test_glass_blurs(m);
         CHECK(look(m, half, 2u) == 0u && ui_metal_test_glass_blurs(m) == blurs, "a frame at rest looked again");
+        // A number that the buffer has no place for is no watched piece.
+        QuadInst past[2] = { rect(0, 0, W, H, 1, 1, 1), glass(20, 20, 60, 60, 1u) };
+        past[1].shadow[1] = (_Float16)(64u << 5u);
+        show(m, past, 2u);
+        (void)pixel(m, 0, 0);
+        usleep(20000);
         // Pieces of one group turn together: one is over white here and the other over dark gray, and white wins.
         QuadInst both[4] = { rect(0, 0, W, H, 0.1f, 0.1f, 0.1f), rect(0, 0, 200, H, 1, 1, 1),
                              glass(20, 20, 60, 60, 1u), glass(300, 20, 60, 60, 1u) };
