@@ -24,6 +24,15 @@ test "any patch can be read, and each of its lines is in one file" {
         for f in read_patch(patch) {
             for b in f.breaks { if b.at > f.lines.len() { return false } }
             let _ = (f.counts(), f.folds(), f.partners())
+            let picked = [i for i in 0..f.lines.len() if t.bool()]
+            for way in [Way.Apply, Way.Reverse] {
+                let again = read_patch(f.patch(picked, way))
+                let some = picked.any({ i => !(f.lines[i].change is .Same) })
+                if again.len() > 1 || again.is_empty() == (some && f.status != .Binary && !f.path.is_empty()) {
+                    t.show("again", again.len())
+                    return false
+                }
+            }
         }
         true
     }
