@@ -869,10 +869,23 @@ pub fn sync_field_clipboard_in<Msg>(mut w: ui.Scene<Msg>, host: u64, ev: ui.engi
 /// clipboard change counter, so retrying later could overwrite newer clipboard data or keep allocating.
 pub fn sync_field_clipboard_out<Msg>(mut w: ui.Scene<Msg>, host: u64) needs { ui.WindowHost } {
     w.host_clip = .Local
-    if !w.clipboard_dirty { return }
-    w.clipboard_dirty = false
-    let taken = host == 0u64 || w.clipboard.len == 0u64 || host_clipboard_write(host, w.clipboard)
-    settle_cut(mut w, taken)
+    if w.clipboard_dirty {
+        w.clipboard_dirty = false
+        let taken = host == 0u64 || w.clipboard.len == 0u64 || host_clipboard_write(host, w.clipboard)
+        settle_cut(mut w, taken)
+    }
+    if !w.wants_clipboard.is_empty() {
+        settle_read(mut w, if host == 0u64 { w.clipboard.clone() } else { host_clipboard_read(host) ?? "" })
+    }
+}
+/// Sends the messages of `Cmds.read_clipboard`, before the next input.
+fn settle_read<Msg>(mut w: ui.Scene<Msg>, move text: str) {
+    w.read = move text
+    w.wants_clipboard.reverse()
+    loop {
+        let msg = try { w.wants_clipboard.pop()? } catch { NotFound {} => { return } }
+        w.later.push(ui.engine.Later<Msg> { due_ns: w.now_ns, msg: move msg })
+    }
 }
 /// Sends the message of `Cmds.cut_text`, before the next input, or drops it if the clipboard didn't take the text.
 fn settle_cut<Msg>(mut w: ui.Scene<Msg>, taken: bool) {

@@ -190,6 +190,9 @@ pub struct Scene<Msg> {
     clipboard_dirty: bool = false
     /// What `Cmds.cut_text` sends when the clipboard has taken `clipboard`.
     cut: Vec<Msg> = []
+    /// What `Cmds.read_clipboard` sends once the clipboard was read, and what was in it.
+    wants_clipboard: Vec<Msg> = []
+    read: str = ""
     host_clip: HostClip = .Local
     /// True iff the most recent painted step changed any `View.surface` placement; cleared on `Idle`.
     surfaces_dirty: bool = false
@@ -1053,6 +1056,7 @@ const STEP_FLAG_NEED_DRAW: u8 = 4u8
 fn step_begin<Msg, S: ui.engine.Backend>(mut w: ui.Scene<Msg>, mut shell: S) -> StepCtx {
     // A host has answered by now. Without one the scene's own clipboard is all there is.
     ui.engine.settle_cut(mut w, true)
+    if !w.wants_clipboard.is_empty() { ui.engine.settle_read(mut w, w.clipboard.clone()) }
     if !w.routing.preserve_pointer {
         w.routing.pointer_frozen = false
         w.routing.pointer_frame.block = .None
@@ -1697,6 +1701,7 @@ fn dispatch_prepare<Msg>(mut w: ui.Scene<Msg>) -> ui.Cmds<Msg> {
     w.cmd_buf = ui.Cmds.new<Msg>()
     sink.answers = std.mem.replace(mut w.menus.answers, [])
     sink.now_ns = w.now_ns
+    sink.pasted = std.mem.replace(mut w.read, "")
     sink
 }
 
@@ -1709,6 +1714,12 @@ fn dispatch_commit<Msg>(mut w: ui.Scene<Msg>, move sink: ui.Cmds<Msg>) {
         w.clipboard_dirty = true
         w.cut = move sink.taken
         sink.taken = []
+    }
+    // Until the message that asked for it has come.
+    w.read = std.mem.replace(mut sink.pasted, "")
+    if !sink.wanted.is_empty() {
+        w.wants_clipboard.append_move(move sink.wanted)
+        sink.wanted = []
     }
     drain_sink(mut sink, mut w.cmd_pending)
     w.cmd_buf = move sink

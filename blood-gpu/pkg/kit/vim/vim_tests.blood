@@ -2,7 +2,11 @@
 /// selected.
 namespace kit.vim
 
-struct Bench { e: kit.editor.State, v: Session, m: Memory, cmds: ui.Cmds<kit.editor.Msg> }
+struct Bench {
+    e: kit.editor.State, v: Session, m: Memory, cmds: ui.Cmds<kit.editor.Msg>
+    /// What another app put on the clipboard.
+    board: Option<str> = .None
+}
 
 fn Bench.of(words: str) -> Bench {
     let at = words.find("|") ?? 0
@@ -21,6 +25,10 @@ fn Bench.keys(mut b: Bench, words: str) {
             _ => match editor_key(k) { .Some(key) => .Key(key, ui.Mods {}), .None => continue }
         }
         let _ = b.v.on(mut b.e, mut b.m, move msg, mut b.cmds)
+        while !b.v.waits.is_empty() {
+            let own = if b.m.get('+') is .Some(r) { r.text() } else { "" }
+            let _ = b.v.hear_clipboard(mut b.e, mut b.m, b.board ?? own, mut b.cmds)
+        }
     }
 }
 fn Bench.shown(b: Bench) -> str {
@@ -308,4 +316,24 @@ test "a match that is asked about is lit, with the question at the bottom" {
     assert b.e.buffer.to_str() == "bb x a" && b.v.s.in_doubt() is .Some(_)
     b.keys("y")
     assert b.v.expected is .None && b.v.said == "2 replaced on 1 line"
+}
+test "+ and * have what another app copied" {
+    for (board, keys, want) in [
+        ("x", "\"+p", "a|xb"), ("x", "\"*P", "|xab"), ("x\n", "\"+p", "ab\n|x"), ("x", "3\"+p", "axx|xb"), ("x", "i<C-r>+<Esc>", "|xab")
+        ("x", "\"+p.", "ax|xb"), ("x", "\"+gp", "ax|b"), ("x", "v\"+p", "|xb"), ("b", "/<C-r>+<CR>", "a|b"), ("x", "\"+pu", "|ab")
+        ("x", "qq\"+pq2@q", "axx|xb"), ("ix\u{1b}", "@+", "|xab"), ("", "\"+p", "|ab"), ("x\n", "\"+yl\"+P", "|x\nab")
+    ] {
+        let b = Bench { board: .Some(board.clone()), ..Bench.of("|ab") }
+        b.keys(keys)
+        let got = b.shown().replace("\u{1b}", "^")
+        if got != want { dbg("$keys\n  want ${plain(want)}\n  got  ${plain(got)}") }
+        assert got == want
+    }
+}
+test "keys that come before the clipboard was read wait for it" {
+    let b = Bench.of("|ab")
+    for c in ["\"", "+", "p", "x", "i", "y"] { let _ = b.v.on(mut b.e, mut b.m, .Text(c.clone()), mut b.cmds) }
+    assert b.shown() == "|ab" && b.v.waits.len() == 4
+    let _ = b.v.hear_clipboard(mut b.e, mut b.m, "123", mut b.cmds)
+    assert b.shown() == "a12y|b" && b.v.waits.is_empty()
 }

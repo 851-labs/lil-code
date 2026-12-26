@@ -25,7 +25,7 @@ pub struct Memory {
     priv played: u32 = 0
     /// What was typed last, for Control-A.
     priv typed: Vec<Key> = []
-    /// What is on the Mac's clipboard, as far as it is known.
+    /// What was on the Mac's clipboard when it was last read or written.
     priv clipboard: Option<Register> = .None
     priv look: Option<Look> = .None
     /// What was typed after `/` and `?`, and after `:`, the newest last.
@@ -119,9 +119,11 @@ fn Memory.keep_deleted(mut m: Memory, name: u32, move r: Register, large: bool) 
     if small && name == 0 { m.set('-', r.clone()) }
     if name >= 'A' && name <= 'Z' { if m.get(name) is .Some(all) { m.set('"', move all) } } else { m.set('"', move r) }
 }
-/// The other apps put this on the clipboard.
-pub fn Memory.heard_clipboard(mut m: Memory, words: str) {
+/// This is on the clipboard now.
+fn Memory.heard_clipboard(mut m: Memory, words: str) {
+    // What Vim put there itself still knows whether it was lines or a block.
     if m.clipboard is .Some(r) && r.text() == words { return }
+    if words.is_empty() { return m.clipboard = .None }
     let shape: Shape = if words.ends_with("\n") { .Lines } else { .Letters }
     m.clipboard = .Some(Register { parts: [words.clone()], shape })
 }

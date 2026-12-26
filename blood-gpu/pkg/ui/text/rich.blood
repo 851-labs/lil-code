@@ -286,6 +286,11 @@ pub fn Cmds.cut_text<Msg>(mut c: ui.Cmds<Msg>, move text: str, move taken: Msg) 
     c.taken.clear()
     c.taken.push(move taken)
 }
+/// Reads the text on the clipboard, and then sends `ready`, before the next input. `Cmds.clipboard_text` has the text
+/// while that message is handled. Only for what a person asks for: macOS tells them when an app reads by itself.
+pub fn Cmds.read_clipboard<Msg>(mut c: ui.Cmds<Msg>, move ready: Msg) { c.wanted.push(move ready) }
+/// The text that `Cmds.read_clipboard` asked for, once. "" if the clipboard has none.
+pub fn Cmds.clipboard_text<Msg>(mut c: ui.Cmds<Msg>) -> str { std.mem.replace(mut c.pasted, "") }
 
 /// The scene's clock when this message arrived, the one `draw` reads as `now_ns`.
 @budget(max_heap_allocs: 0)

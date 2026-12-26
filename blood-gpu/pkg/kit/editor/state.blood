@@ -148,6 +148,8 @@ pub enum Msg {
     Text(str), Paste(str)
     /// The clipboard has what was cut, so it can go.
     CutTaken
+    /// The clipboard was read, for a machine that takes keys first.
+    Clipboard
     Compose { words: str, from: u64, to: u64 }
     /// An assistive app selects.
     Select { lo: u64, hi: u64 }

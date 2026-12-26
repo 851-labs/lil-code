@@ -2,7 +2,7 @@
 namespace ui.drop_host_tests
 
 @derive(Eq, Show)
-priv enum Msg { Got(str), Pasted(str), Lend, Copy(bool), Taken }
+priv enum Msg { Got(str), Pasted(str), Lend, Copy(bool), Taken, Read, Heard }
 
 priv struct State {
     log: Vec<str> = [], takes: bool = true
@@ -52,7 +52,7 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
         .PasteItems { items } => .Send(.Pasted(told(items.view_of())))
         .Paste { text } => .Send(.Pasted(text.clone()))
         .Down { .. } => .Take
-        .Key { key: .Char { ch }, .. } => if s.own.is_empty() { .Pass } else { .Send(.Copy(ch == 'x')) }
+        .Key { key: .Char { ch }, .. } => if s.own.is_empty() { .Pass } else { .Send(if ch == 'r' { .Read } else { .Copy(ch == 'x') }) }
         _ => .Pass
     } }
     v.text_input(ui.Rect.zero(), 0u32, 0u32, std.bytes.of_str("").view_of(), 0u32)
@@ -90,6 +90,8 @@ priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
             s.log.push(if cuts { "cuts" } else { "copies" })
         }
         .Taken => s.log.push("taken")
+        .Read => cmds.read_clipboard(.Heard)
+        .Heard => s.log.push("read ${cmds.clipboard_text()}")
         .Lend => if s.lends is .Some(p) {
             if p.kind is .Words { cmds.drag_text(p.source, tile(), [ui.Rect.new(0.0, 0.0, 9.0, 9.0)]) }
             else { cmds.drag_out(p, tile(), 0.0) }
@@ -227,6 +229,23 @@ test "an editor that copies by itself gets Copy and Cut as keys, and its text is
         d.command('x', 7)
         for _ in 0..3u64 { d.turn() }
         assert d.s.log == ["cuts"]
+    }
+}
+
+test "an app reads the clipboard when it asks, before the next input" {
+    provide { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
+        defer put_away()
+        let d = Desk.open_with(State { own: "a line" })
+        defer d.windows.close()
+        for words in ["from elsewhere", "später"] {
+            put(TEXT_TYPE, words, false)
+            d.command('r', 15)
+        }
+        // Without a board this window has no clipboard.
+        put_away()
+        d.command('r', 15)
+        d.command('r', 15)
+        assert d.s.log == ["read from elsewhere", "read später", "read "]
     }
 }
 

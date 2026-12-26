@@ -16,6 +16,9 @@ pub struct Session {
     priv expected: Option<text.Match> = .None
     priv lit: Option<Lit> = .None
     priv orders: Vec<Order> = []
+    /// The first of these keys needs the clipboard, which is being read. The others came after it.
+    priv waits: Vec<Key> = []
+    priv heard: bool = false
 }
 /// For which lines the matches of which words are lit.
 priv struct Lit { words: str, ignores_case: bool, first: u64, last: u64 }
@@ -40,6 +43,7 @@ pub fn Session.on(
     mut v: Session, mut e: kit.editor.State, mut m: Memory, move msg: kit.editor.Msg, mut cmds: ui.Cmds<kit.editor.Msg>
 ) -> kit.editor.Out {
     v.follow(mut e, m)
+    if msg is .Clipboard { return v.hear_clipboard(mut e, mut m, cmds.clipboard_text(), mut cmds) }
     if msg is .Paste(words) && v.s.has_line() {
         v.s.paste_line(words)
         v.look_ahead(mut e, m, cmds.now())
@@ -61,11 +65,30 @@ pub fn Session.on(
     }
     // What the input method had is typed now, or was given up.
     e.unmark()
+    v.take(mut e, mut m, keys, mut cmds)
+}
+/// The clipboard was read, so the keys that waited for it go on.
+fn Session.hear_clipboard(
+    mut v: Session, mut e: kit.editor.State, mut m: Memory, words: str, mut cmds: ui.Cmds<kit.editor.Msg>
+) -> kit.editor.Out {
+    m.heard_clipboard(words)
+    let keys = std.mem.take(mut v.waits)
+    if keys.is_empty() { return .Nothing }
+    v.heard = true
+    let out = v.take(mut e, mut m, keys, mut cmds)
+    v.heard = false
+    out
+}
+priv fn Session.take(
+    mut v: Session, mut e: kit.editor.State, mut m: Memory, keys: Vec<Key>, mut cmds: ui.Cmds<kit.editor.Msg>
+) -> kit.editor.Out {
     let _ = v.hear(mut e)
     v.edited = false
     v.said = ""
     let was = v.s.mode
-    for k in keys { v.press(mut e, mut m, k, mut cmds) }
+    for k in keys {
+        if v.waits.is_empty() { v.press(mut e, mut m, k, mut cmds) } else { v.waits.push(k) }
+    }
     v.look_ahead(mut e, m, cmds.now())
     if v.s.mode != was { cmds.announce(v.s.mode.spoken()) }
     if !v.said.is_empty() { cmds.announce(v.said) }
@@ -82,6 +105,7 @@ pub fn Session.follow(mut v: Session, mut e: kit.editor.State, m: Memory) {
         v.replaces = v.s.mode.types()
         v.came_from = .None
         v.expected = .None
+        v.waits.clear()
         v.show(mut e)
     }
     v.light(mut e, m)
@@ -191,6 +215,10 @@ priv fn Session.press(
             v.said = "Stopped after $KEYS keys"
         }
         e.begin_group()
+        if !std.mem.replace(mut v.heard, false) && v.s.needs_clipboard(k) {
+            v.waits.push(k)
+            return cmds.read_clipboard(.Clipboard)
+        }
         let here = [c.at for c in v.s.cursors]
         let step = v.s.press(e.buffer, sight_of(e), mut m, k)
         let Step { edits, acts, from, .. } = move step

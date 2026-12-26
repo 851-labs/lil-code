@@ -160,6 +160,16 @@ pub fn State.next(mut s: State) -> Option<Key> {
 }
 /// Nothing is under way, so what comes next is undone apart.
 pub fn State.is_done(s: State) -> bool { s.queue.is_empty() && !s.mode.types() && !s.once && s.doubts is .None }
+/// Whether this key takes what is on the clipboard, so that it has to be read before.
+fn State.needs_clipboard(s: State, key: Key) -> bool {
+    let .Char(c) = key else { return false }
+    let names = c == '+' || c == '*'
+    if s.line is .Some(l) { return names && l.waits_register }
+    if s.mode.types() { return names && s.waits_register }
+    if s.pending.wait == .Play { return names }
+    let puts = s.pending.wait == .None || s.pending.wait is .G | .Bracket { .. }
+    puts && (c == 'p' || c == 'P') && s.pending.op == .None && (s.pending.register == '+' || s.pending.register == '*')
+}
 /// The keys of a command that isn't whole yet, for the status bar.
 pub fn State.pending(s: State) -> str { s.pending.shown.clone() }
 /// Whether an operator or a letter is still to come.

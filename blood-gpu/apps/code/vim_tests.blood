@@ -102,3 +102,11 @@ test "wq closes once the file is on disk" {
     pause(mut d)
     assert d.page.inner.project.at("README.md") is .None && d.page.inner.leaving is .None
 }
+test "+ puts what is on the clipboard" {
+    let d = vim()
+    let before = words(d)
+    d.scene.clipboard = "elsewhere"
+    d.kind("\"+P")
+    d.frames(4)
+    assert words(d) == "elsewhere$before"
+}

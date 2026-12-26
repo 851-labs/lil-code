@@ -345,6 +345,7 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             out = .Edited
         }
         .CutTaken => return s.finish_cut()
+        .Clipboard => return .Nothing
         .Paste(words) => {
             if locked { return .Nothing }
             s.unmark()
