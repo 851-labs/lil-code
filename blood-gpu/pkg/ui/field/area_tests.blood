@@ -843,6 +843,25 @@ test "every letter in sight tells the system where it is" {
     assert shown.spots_to.to_u64() == r.w.slab.v.decl.text_spots.len()
 }
 
+test "the letters of marked text have places too, from the start of its clause and over wrapped lines" {
+    let r = rig("hello big")
+    r.at(9, 9)
+    r.input(.Preedit { text: "日本 word", cursor_start: 11, cursor_end: 11 })
+    let shown = r.w.slab.shown
+    let spots = r.w.slab.v.decl.text_spots.view_of()
+    assert shown.spots_to.to_u64() == spots.len && spots.len > 16
+    // Counted in letters, with the marked text among them.
+    assert spots[spots.len - 1].at == 16u32
+    // The caret of the input method is the zero of all places.
+    let at = r.w.slab.shown.ime_cursor
+    let first = spots[0]
+    let box = r.w.rect_of(ui.Id.root().child("t")) ?? ui.Rect.zero()
+    assert near(at.x + first.x, box.x) && near(at.y + first.y, box.y)
+    let lines: u64 = 1
+    for i in 1..spots.len { if spots[i].y > spots[i - 1].y { lines += 1 } }
+    assert lines == 2
+}
+
 test "a focused field at rest asks for no frames and no clock" {
     let r = rig("a")
     let t: u64 = 1000000000u64

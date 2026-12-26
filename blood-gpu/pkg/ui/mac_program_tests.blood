@@ -144,3 +144,10 @@ test "The pointer hides while a person types into an editor" {
         assert passes("pointer_hides")?
     }
 }
+
+test "An input method learns where every letter is, also of the text it is composing" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        assert passes("letter_places")?
+    }
+}

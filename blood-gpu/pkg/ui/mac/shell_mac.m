@@ -2021,7 +2021,8 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
     BORROW_SHELL(s, self.shellHandle);
     if (!s) return NSZeroRect;
     NSRect found;
-    if (![self hasMarkedText] && [self screenRect:&found ofText:range lines:1u]) return found;
+    if ([self screenRect:&found ofText:range lines:1u seen:actualRange]) return found;
+    // Not in the picture yet: the caret is the nearest place there is.
     pthread_mutex_lock(&s->mu);
     UiImeCursor c = s->ime_cursor;
     float ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
@@ -2055,32 +2056,39 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
     return best;
 }
 
-// The rectangle on the screen around the letters of `range` on their first `most` lines. Fails when
-// none of them is in sight.
 - (BOOL)screenRect:(NSRect *)out ofText:(NSRange)range lines:(uint32_t)most {
+    return [self screenRect:out ofText:range lines:most seen:NULL];
+}
+
+// The rectangle on the screen around the letters of `range` on their first `most` lines, and which letters those
+// are. Marked text counts as a part of the text. Fails when none of them is in sight.
+- (BOOL)screenRect:(NSRect *)out ofText:(NSRange)range lines:(uint32_t)most seen:(nullable NSRangePointer)seen {
     BORROW_SHELL(s, self.shellHandle);
     if (!s || range.location == NSNotFound) return NO;
+    NSUInteger end = NSMaxRange(range);
     pthread_mutex_lock(&s->mu);
     UiImeCursor c = s->ime_cursor;
     float sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
-    float x0 = 0, x1 = 0, y0 = 0, y1 = 0;
-    uint32_t lines = 0u;
-    for (uint32_t i = 0u; i < s->text_spot_n; i++) {
-        UiTextSpot p = s->text_spots[i];
-        if (p.at < range.location || p.at > NSMaxRange(range)) continue;
+    const UiTextSpot *spots = s->text_spots;
+    uint32_t n = s->text_spot_n, first = 0u;
+    // Where a line wraps, one place is the end of a line and the start of the next. The range starts on that one.
+    while (first + 1u < n && spots[first + 1u].at <= range.location) first++;
+    bool found = c.active != 0u && n > 0u && spots[first].at <= end && spots[n - 1u].at >= range.location;
+    UiTextSpot from = found ? spots[first] : (UiTextSpot){ 0 }, to = from;
+    float x0 = from.x, x1 = from.x;
+    uint32_t lines = 1u;
+    for (uint32_t i = first + 1u; found && i < n && to.at < end; i++) {
+        UiTextSpot p = spots[i];
         // The start of the next line is not a part of what ends on this one.
-        if (lines > 0u && p.y != y1) {
-            if (p.at == NSMaxRange(range) || lines == most) break;
-            lines++;
-        }
-        if (lines == 0u) { x0 = x1 = p.x; y0 = p.y; lines = 1u; }
+        if (p.y != to.y && (p.at >= end || lines++ == most)) break;
         x0 = fminf(x0, p.x);
         x1 = fmaxf(x1, p.x);
-        y1 = p.y;
+        to = p;
     }
     pthread_mutex_unlock(&s->mu);
-    if (lines == 0u || c.active == 0u) return NO;
-    NSRect r = NSMakeRect((c.x + x0) * sc, (c.y + y0) * sc, fmaxf(x1 - x0, 1.0f) * sc, (y1 - y0 + c.h) * sc);
+    if (!found) return NO;
+    if (seen) *seen = NSMakeRange(from.at, to.at - from.at);
+    NSRect r = NSMakeRect((c.x + x0) * sc, (c.y + from.y) * sc, fmaxf(x1 - x0, 1.0f) * sc, (to.y - from.y + c.h) * sc);
     *out = self.window ? [self.window convertRectToScreen:[self convertRect:r toView:nil]] : r;
     return YES;
 }

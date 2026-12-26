@@ -972,7 +972,7 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
     let (ix, iy) = if a.composing() { flow.caret(FlowSpot { at: a.head + std.num.min<u64>(a.mark_lo, a.mark_hi) }) } else { (cx, cy) }
     v.text_input(ui.Rect.new(ix, iy - scroll, 1.0, flow.line_h), u_lo, u_hi, chosen, a.epoch)
     if look.read_only { v.text_read_only() } else { v.text_history(!a.past.is_empty(), !a.ahead.is_empty()) }
-    if a.focused && !a.composing() {
+    if a.focused {
         let first = std.num.min<u64>((scroll / flow.line_h).to_u64(), flow.lines.len() - 1u64)
         let units = ui.edit_utf16(b, 0u64, flow.lines[first].start, flow.lines[first].start)
         let from = flow.lines[first].start
