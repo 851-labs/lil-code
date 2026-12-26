@@ -12,7 +12,7 @@ pub fn copies<Msg>(mut v: ui.View<Msg>, move msg: Msg) { v.on_key(.Char { ch: 'c
 
 /// For the `View.on_drag` of a picture. The engine leaves the click of such a control to it, so `Press`
 /// stands for that.
-pub fn lend_of(e: ui.DragEvent) -> Option<Lend> {
+fn lend_of(e: ui.DragEvent) -> Option<Lend> {
     if e.strayed >= LEND_FROM { return if e.kind is .Move { .Some(.Drag) } else { .None } }
     let across = e.x >= e.rect.x && e.x <= e.rect.right()
     let inside = across && e.y >= e.rect.y && e.y <= e.rect.bottom()
@@ -20,7 +20,7 @@ pub fn lend_of(e: ui.DragEvent) -> Option<Lend> {
 }
 
 /// The image for the clipboard or a drag.
-pub fn Image.parcel(i: Image) -> ui.Parcel {
+priv fn Image.parcel(i: Image) -> ui.Parcel {
     ui.Parcel {
         kind: .Image
         source: i.source.clone()

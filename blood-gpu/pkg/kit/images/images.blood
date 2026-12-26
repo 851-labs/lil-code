@@ -99,7 +99,7 @@ fn thumbnail_with<Msg>(
         more(mut v)
     }
 }
-pub const THUMB_RADIUS: f32 = 10.5
+const THUMB_RADIUS: f32 = 10.5
 
 test "The samples match the ones in Swift" {
     let lakes = sample_landscapes()

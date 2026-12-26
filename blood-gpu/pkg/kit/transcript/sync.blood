@@ -60,7 +60,7 @@ pub fn State.show_row(mut s: State, id: u64, below: f32) {
         s.prepare_near()
     }
 }
-pub fn State.row_of(s: State, id: u64) -> Option<u64> {
+priv fn State.row_of(s: State, id: u64) -> Option<u64> {
     let i = s.rows.len()
     while i > 0 {
         i -= 1
