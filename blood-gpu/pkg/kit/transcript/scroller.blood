@@ -22,7 +22,7 @@ fn Plan.thumb(plan: Plan, s: State, now: u64, always: bool) -> Option<Thumb> {
     let before = if plan.down < 0.5 {
         all - h
     } else {
-        s.above[first.row] + guess * std.num.clamp((0.0 - first.y) / std.f32.max(1.0, first.h), 0.0, 1.0)
+        s.above[first.row] + guess * std.num.clamp((0.0 - first.y) / std.num.max(1.0, first.h), 0.0, 1.0)
     }
     let clear = if s.bottom > 0.0 { 0.0 } else { ui.engine.CORNER_CLEAR }
     let zone = ui.Rect.new(plan.f.w - ui.engine.BAR_ZONE, s.top, ui.engine.BAR_ZONE, h - clear)
@@ -30,7 +30,7 @@ fn Plan.thumb(plan: Plan, s: State, now: u64, always: bool) -> Option<Thumb> {
     let at = if s.grab is .Some((_, held)) { held * (all - h) } else { before - plan.band }
     let knob = kit.scroll.Knob.of(s.bar, zone, kit.scroll.Along { view: h, all, at }, now, always) ?? return .None
     .Some(Thumb {
-        knob, way: std.f32.max(1.0, knob.track.h - knob.long), share: std.num.clamp(at / (all - h), 0.0, 1.0)
+        knob, way: std.num.max(1.0, knob.track.h - knob.long), share: std.num.clamp(at / (all - h), 0.0, 1.0)
     })
 }
 fn draw_thumb(mut v: ui.View<Msg>, g: Ground) {

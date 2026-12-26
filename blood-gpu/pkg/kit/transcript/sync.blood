@@ -4,18 +4,20 @@ namespace kit.transcript
 
 /// Names a row, or a step in one, for good. Its number changes when rows come before it, so whatever can wait,
 /// such as a message in an open menu, names the row by this and looks it up when it is time.
-@derive(Copy, Eq, Hash, Show) pub struct RowId { raw: u64 = 0 }
+@derive(Copy, Eq, Hash, Show) pub struct RowId { priv raw: u64 = 0 }
 /// Set in every id that comes from the owner, so that none meets one made here.
 priv const LASTING: u64 = 0x8000_0000_0000_0000
 /// An id for something the owner knows as `key`.
 pub fn RowId.lasting(key: u64) -> RowId { RowId { raw: std.hash.mix64(key) | LASTING } }
+/// The key of the row's node.
+pub fn RowId.node(id: RowId) -> str { "row${id.raw}" }
 /// The strip of images that belongs to the step with this id.
 fn RowId.strip(step: RowId) -> RowId { RowId { raw: mix(step.raw, 0x5749) | LASTING } }
 
 /// Names a line of work: its row, and what `Line.key` says.
-@derive(Copy, Eq, Show) pub struct LineId { row: RowId, key: u64 }
+@derive(Copy, Eq, Show) pub struct LineId { priv row: RowId, priv key: u64 }
 /// A place to hold on to while rows change size: `within` points below the top of `row`.
-@derive(Copy, Eq, Show) pub struct Hold { row: RowId, within: f32 }
+@derive(Copy, Eq, Show) pub struct Hold { priv row: RowId, priv within: f32 }
 
 pub enum Next {
     /// The row with this id, as it is.
@@ -36,10 +38,22 @@ pub fn Row.writing(move row: Row) -> Row {
 
 /// What a reader did with one conversation, for when it comes back.
 pub struct Memory {
-    at: Option<Hold> = .None
-    opened: Map<RowId, bool> = Map.new()
-    wrapped: Set<u64> = Set.new()
-    slid: Map<u64, f32> = Map.new()
+    priv at: Option<Hold> = .None
+    priv opened: Map<RowId, bool> = Map.new()
+    priv wrapped: Set<u64> = Set.new()
+    priv slid: Map<u64, f32> = Map.new()
+}
+pub fn Memory.new() -> Memory { Memory {} }
+/// The conversation comes back at its end.
+pub fn Memory.forget_place(mut m: Memory) { m.at = .None }
+/// Takes every row away for another conversation, and keeps how the page is set up. An answer that is read aloud
+/// goes on until the page shows.
+pub fn State.clear(mut s: State) {
+    let old = std.mem.replace(mut s, State {})
+    s = State {
+        top: old.top, bottom: old.bottom, speaks: old.speaks, page: old.page, embedded: old.embedded, rest: old.rest
+        assets: old.assets.clone(), speaking: if old.is_speaking() { .Elsewhere } else { .Nothing }
+    }
 }
 pub fn State.memory(s: State) -> Memory {
     let at: Option<Hold> = match s.at {

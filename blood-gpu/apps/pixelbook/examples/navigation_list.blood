@@ -13,7 +13,7 @@ pub fn story() -> pixelbook.Story {
 pub enum Msg { List(kit.navigation.Msg) }
 
 pub struct State {
-    list: kit.navigation.State = kit.navigation.State { name: "Folders" }, expanded: bool = true
+    list: kit.navigation.State = kit.navigation.State.new("Folders", top: 0.0), expanded: bool = true
     selected: str = "Notes"
 }
 

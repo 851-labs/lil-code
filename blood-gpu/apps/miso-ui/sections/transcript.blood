@@ -35,7 +35,8 @@ priv fn approval() -> kit.transcript.Row {
 }
 
 pub fn start() -> State {
-    let talk = kit.transcript.State { embedded: true }
+    let talk = kit.transcript.State.new()
+    talk.embedded = true
     for row in [
         kit.transcript.Row.prompt("The text jumps when the sidebar opens. Can you find out why?"), work(),
         kit.transcript.Row.reply(REPLY), kit.transcript.Row.actions(REPLY)

@@ -80,7 +80,7 @@ test "code keeps its whitespace and info string" {
     assert d.blocks[0].kind == BlockKind.Code { language: "swift", info: "swift title=\"🐣\"" }
     assert d.blocks[1].kind == BlockKind.Code { language: "python", info: "python" }
     assert d.blocks[2].kind == BlockKind.Code { language: "", info: "" }
-    assert d.inlines.len() == 0
+    assert d.inlines.is_empty()
     assert MarkdownDocument.parse("```sh\tlogin\nls").blocks[0].kind == BlockKind.Code {
         language: "sh", info: "sh\tlogin"
     }
@@ -104,7 +104,7 @@ test "an unfinished reply" {
 test "HTML stays text, images show their description and entities are decoded" {
     let d = MarkdownDocument.parse("<b>raw</b> ![alt](https://example.org/a) &lt; &#x1F680; &amp; &unknown; a\0b")
     assert d.text == "<b>raw</b> alt < 🚀 & &unknown; a\u{fffd}b"
-    assert d.inlines.len() == 0
+    assert d.inlines.is_empty()
     assert d.blocks[0].range.length == utf16_length(d.text)
     assert lines(
         MarkdownDocument.parse("<em>Plain text</em>\nnext\n\n<div>\nblock")

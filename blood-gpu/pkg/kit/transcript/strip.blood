@@ -11,9 +11,9 @@ fn draw_strip(mut v: ui.View<Msg>, g: Ground, r: RowArt, index: u64, y: f32) {
     let h = kit.images.STRIP_HEIGHT
     let room = g.plan.f.column - STRIP_X
     let all = kit.images.strip_width(line.pictures)
-    let most = std.f32.max(0.0, all - room)
+    let most = std.num.max(0.0, all - room)
     let key = line.key(r.row.id, index)
-    let goal = std.f32.min(most, g.s.slid.lookup(key) ?? 0.0)
+    let goal = std.num.min(most, g.s.slid.lookup(key) ?? 0.0)
     // Under fingers it follows at once. Only the arrow keys make it glide.
     let held: Option<f32> = if g.s.walking == .Some(key) { .None } else { .Some(goal) }
     let slide = v.spring_held("slide$key", goal, held, ui.motion.REFLOW)

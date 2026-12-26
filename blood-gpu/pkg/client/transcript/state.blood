@@ -12,7 +12,7 @@ namespace client.transcript
 
 pub struct State {
     /// The rows. Set `top` and `bottom` to what bars and the composer cover.
-    pub view: kit.transcript.State = kit.transcript.State { rest: 25.0 }
+    pub view: kit.transcript.State = new_page()
     /// Who works, as in "Codex is working…".
     pub agent: str = "Mock agent"
     /// Whether the account is connected. Without it nothing can be allowed or retried.
@@ -65,9 +65,9 @@ priv fn State.show(mut s: State, c: model.conversation.Conversation, keeps: bool
     let rows = s.rows_for(next, c, same && keeps)
     if same { s.view.sync(move rows, now) } else {
         s.leave()
-        let memory = s.kept.remove(c.id) ?? kit.transcript.Memory {}
+        let memory = s.kept.remove(c.id) ?? kit.transcript.Memory.new()
         // A request is never left out of sight.
-        if c.phase.needs_person() { memory.at = .None }
+        if c.phase.needs_person() { memory.forget_place() }
         s.view.recall_place(move memory, move rows, now)
         if s.thread is .Some(_) { s.view.fade_in(now) }
     }
@@ -127,14 +127,15 @@ priv fn State.rows_for(
     out
 }
 
+priv fn new_page() -> kit.transcript.State {
+    let page = kit.transcript.State.new()
+    page.rest = 25.0
+    move page
+}
 /// Remembers how the conversation was left, and clears the page.
 priv fn State.leave(mut s: State) {
     if s.thread is .Some(id) { s.kept.insert(id.clone(), s.view.memory()) }
-    let old = std.mem.replace(mut s.view, kit.transcript.State {})
-    s.view = kit.transcript.State {
-        top: old.top, bottom: old.bottom, speaks: old.speaks, rest: old.rest, embedded: old.embedded, page: old.page
-        assets: old.assets.clone(), speaking: if old.is_speaking() { .Elsewhere } else { .Nothing }
-    }
+    s.view.clear()
 }
 
 /// Grants the files and images that this conversation may open, also ones that arrive while it shows. Its links and

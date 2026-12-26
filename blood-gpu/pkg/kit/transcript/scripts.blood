@@ -30,7 +30,7 @@ priv fn borrowed(c: u32) -> Option<Metrics> {
 
 /// Notes in `t` where each line starts and has its baseline, when they aren't all alike.
 fn even_out(mut t: ui.RichText, value: str, spans: [ui.RichSpan]) {
-    if spans.len == 0 || spans[0].font.face == ui.FACE_MONO { return }
+    if spans.is_empty() || spans[0].font.face == ui.FACE_MONO { return }
     // Latin, Greek and Cyrillic are in the font itself, and start with smaller bytes.
     if !has_byte(value, 0xD6) { return }
     let size = spans[0].font.size_pt
@@ -48,13 +48,13 @@ fn even_out(mut t: ui.RichText, value: str, spans: [ui.RichSpan]) {
             if other is .Some(_) { lent = true }
             let m = other ?? PLAIN
             if first is .None { first = .Some(m) }
-            ascent = std.f32.max(ascent, std.f32.round(m.ascent * size))
-            descent = std.f32.max(descent, std.f32.round(m.descent * size))
+            ascent = std.num.max(ascent, std.f32.round(m.ascent * size))
+            descent = std.num.max(descent, std.f32.round(m.descent * size))
         }
         let m = first.unwrap_or(PLAIN)
         let own = (m.ascent + m.descent) * size + LEADING
         // The space between lines counts towards a line that another follows.
-        let tall = if lent && l + 1 < n { std.f32.max(own, ascent + descent + LEADING) } else { own }
+        let tall = if lent && l + 1 < n { std.num.max(own, ascent + descent + LEADING) } else { own }
         if lent { plain = false }
         t.extra.push(top)
         t.extra.push(tall / 2.0 + m.mark * size)

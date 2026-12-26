@@ -62,8 +62,8 @@ fn State.drag_to(mut s: State, id: str, by: Pull, now: u64, mut cmds: ui.Cmds<Ms
     d.dy = by.dy
     d.out = by.out || d.y() < s.top || d.y() > s.held.view
     let still = d.pull == 0.0
-    let above = std.f32.max(0.0, EDGE - (d.y() - s.top))
-    let below = std.f32.max(0.0, EDGE - (s.held.view - d.y()))
+    let above = std.num.max(0.0, EDGE - (d.y() - s.top))
+    let below = std.num.max(0.0, EDGE - (s.held.view - d.y()))
     d.pull = if d.out { 0.0 } else { below - above }
     if d.pull == 0.0 && !still { d.turn += 1 }
     let begins = still && d.pull != 0.0
@@ -162,7 +162,7 @@ pub fn State.draw_carried(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let x = d.x + d.dx
     let y = d.y() - d.grab
     if d.home is .Some(since) && s.rect(d.id, now) is .Some(home) {
-        let t = if now > since { std.f32.min(1.0, (now - since).to_f32() / FOLD_NS.to_f32()) } else { 0.0 }
+        let t = if now > since { std.num.min(1.0, (now - since).to_f32() / FOLD_NS.to_f32()) } else { 0.0 }
         if t >= 1.0 { return }
         let left = (1.0 - t) * (1.0 - t) * (1.0 - t)
         x = d.x + d.dx * left

@@ -136,7 +136,7 @@ fn farthest(steps: Vec<f32>, rest: u64) -> f32 {
     let far = 0.0 - top(r)
     for _ in 0..40 {
         r.tick(4 * MS)
-        far = std.f32.max(far, 0.0 - top(r))
+        far = std.num.max(far, 0.0 - top(r))
     }
     far
 }
@@ -205,7 +205,7 @@ test "momentum runs into the top and bounces" {
             first = false
             v = v * 0.97
         }
-        low = std.f32.min(low, top(r))
+        low = std.num.min(low, top(r))
     }
     // AppKit went 8.5 points past the top with this momentum.
     assert low < 0.0 - 5.0 && low > 0.0 - 12.0

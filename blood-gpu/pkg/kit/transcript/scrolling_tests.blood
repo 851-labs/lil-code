@@ -30,7 +30,7 @@ test "momentum that reaches the end bounces" {
     let far: f32 = 0.0
     for _ in 0..120 {
         d.frames(1)
-        far = std.f32.min(far, d.page.view.drift(d.scene.now_ns).x)
+        far = std.num.min(far, d.page.view.drift(d.scene.now_ns).x)
     }
     assert far < -4.0 && far > -40.0
     assert !d.page.view.drifts(d.scene.now_ns)
@@ -56,7 +56,7 @@ test "both ends give as far as NSScrollView and come back" {
         let far: f32 = 0.0
         for _ in 0..60 {
             d.frames(1)
-            far = std.f32.max(far, 0.0 - sign * d.page.view.drift(d.scene.now_ns).x)
+            far = std.num.max(far, 0.0 - sign * d.page.view.drift(d.scene.now_ns).x)
         }
         // The engine's scroll views peak at v * PUSH / (RATE * e), 8.8 points here. A frame can miss the peak.
         assert far > 7.0 && far < 9.5

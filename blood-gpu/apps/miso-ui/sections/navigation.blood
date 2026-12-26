@@ -12,7 +12,7 @@ const H: f32 = 300.0
 
 pub fn start() -> State {
     let s = State {
-        list: kit.navigation.State { name: "Threads", top: 8.0, drags: true }
+        list: kit.navigation.State.new("Threads", top: 8.0, drags: true)
         folders: [
             Folder {
                 id: "garden", title: "Garden"

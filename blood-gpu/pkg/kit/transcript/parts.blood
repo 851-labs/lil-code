@@ -28,11 +28,11 @@ fn draw_panel(mut v: ui.View<Msg>, g: Ground, r: RowArt, panel: Panel) {
     let b: view Body = r.shown.bodies[panel.body]
     let (x, y) = (r.x + b.x, r.y + b.y)
     let at = kit.open_at(mut v, "at", x, y)
-    let size = ui.Box { w: .Fixed(b.w), h: .Fixed(std.f32.max(0.0, panel.h - 50.0)) }
+    let size = ui.Box { w: .Fixed(b.w), h: .Fixed(std.num.max(0.0, panel.h - 50.0)) }
     let code = v.open_stack("code", ui.Box { style: v.style(ui.Style { clip_children: true }), ..size })
     paint_body(mut v, g, r.inside(0.0, y, 1.0e9), b, 0.0 - b.slide, 0.0)
     let most = if panel.wrapped { 0.0 } else { panel.most }
-    SideThumb { of: panel.key, view: b.w, most, at: b.slide }.draw(mut v, g, std.f32.max(0.0, panel.h - 54.0))
+    SideThumb { of: panel.key, view: b.w, most, at: b.slide }.draw(mut v, g, std.num.max(0.0, panel.h - 54.0))
     v.end(move code)
     v.end(move at)
     v.end(move group)

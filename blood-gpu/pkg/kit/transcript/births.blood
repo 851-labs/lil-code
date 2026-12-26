@@ -20,7 +20,7 @@ fn carry(births: Vec<Birth>, a: str, b: str) -> (Vec<Birth>, u64) {
     let last: u32 = 0
     let i: u64 = 0
     let j: u64 = 0
-    while i < x.len && j < y.len {
+    while i < x.len() && j < y.len() {
         if x[i] == y[j] {
             i += 1
             j += 1
@@ -55,7 +55,7 @@ priv fn meets(x: [u8], y: [u8], i: u64, j: u64) -> Option<(u64, u64)> {
     .None
 }
 priv fn alike(x: [u8], y: [u8], i: u64, j: u64) -> bool {
-    if i + 16 > x.len || j + 16 > y.len { return false }
+    if i + 16 > x.len() || j + 16 > y.len() { return false }
     for k in 0u64..16u64 { if x[i + k] != y[j + k] { return false } }
     true
 }
@@ -77,7 +77,7 @@ fn add_births(mut births: Vec<Birth>, value: str, kept: u64, now: u64) {
     }
     let b: [u8] = value
     let ends: Vec<u64> = []
-    for i in kept..b.len { if b[i] == 32 || b[i] == 10 || i + 1 == b.len { ends.push(i + 1) } }
+    for i in kept..b.len() { if b[i] == 32 || b[i] == 10 || i + 1 == b.len() { ends.push(i + 1) } }
     if ends.is_empty() { return }
     // Text before the new words is already there.
     if births.is_empty() && kept > 0 { births.push(Birth { end: kept.to_u32(), at: 0 }) }

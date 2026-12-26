@@ -23,14 +23,14 @@ fn StripMsg.index(m: StripMsg) -> u64 {
 /// As wide as the image's shape makes a tile, square when nobody knows it.
 priv fn Image.tile_width(i: Image) -> f32 {
     if i.width == 0 || i.height == 0 { return TILE }
-    std.num.max<f32>(1.0, std.f32.round(TILE * i.width.to_f32() / i.height.to_f32()))
+    std.num.max(1.0, std.f32.round(TILE * i.width.to_f32() / i.height.to_f32()))
 }
 
 /// How long the tiles are together.
 fn strip_width(images: [Image]) -> f32 {
     let all: f32 = 0.0
     for i in images { all += i.tile_width() + TILE_GAP }
-    std.num.max<f32>(all - TILE_GAP, 0.0)
+    std.num.max(all - TILE_GAP, 0.0)
 }
 /// Where tile `index` starts and ends.
 fn tile_span(images: [Image], index: u64) -> (f32, f32) {
@@ -84,7 +84,7 @@ priv fn tile<Msg>(mut v: ui.View<Msg>, here: ui.Id, images: [Image], i: u64, p: 
     let last = images.len() - 1
     let spoken = "${image.name}, ${i + 1} of ${images.len()}${image.look.excuse()}"
     let keys = [
-        (ui.KeyIn.Left, i.saturating_sub(1)), (ui.KeyIn.Right, std.num.min<u64>(i + 1, last)), (ui.KeyIn.Home, 0u64)
+        (ui.KeyIn.Left, i.saturating_sub(1)), (ui.KeyIn.Right, std.num.min(i + 1, last)), (ui.KeyIn.Home, 0u64)
         (ui.KeyIn.End, last)
     ]
     let look = Thumbnail { image, size: ui.Size { w: image.tile_width(), h: TILE }, spoken }

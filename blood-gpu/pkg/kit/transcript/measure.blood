@@ -5,7 +5,7 @@ namespace kit.transcript
 /// How far down the page is, and how far it can go, in a window `h` tall. Both come from the heights the
 /// scroller goes by, so rows that were never laid out are guessed.
 pub fn State.travel(s: State, h: f32) -> (f32, f32) {
-    let range = std.f32.max(0.0, s.guessed(h) - s.room(h))
+    let range = std.num.max(0.0, s.guessed(h) - s.room(h))
     let at = match s.at {
         .End => range
         .Row { row, within } => std.num.clamp(s.above[std.num.min(row, s.rows.len())] + within, 0.0, range)
@@ -41,12 +41,12 @@ pub fn State.sight<Msg>(s: State, w: ui.Scene<Msg>, at: ui.Id) -> Sight {
     if n == 0 { return seen }
     let from = match s.at { .End => n - 1, .Row { row, .. } => std.num.min(row, n - 1) }
     // A fast move down leaves the row it is counted from above the window, where nothing draws it.
-    while from + 1 < n && w.rect_of(page.child("rows").child("row${s.rows[from].id.raw}")) is .None { from += 1 }
+    while from + 1 < n && w.rect_of(page.child("rows").child(s.rows[from].id.node())) is .None { from += 1 }
     let covered = false
     // Rows near the window are drawn too. The first one that isn't ends the search.
     let i = from
     loop {
-        let .Some(r) = w.rect_of(page.child("rows").child("row${s.rows[i].id.raw}")) else { break }
+        let .Some(r) = w.rect_of(page.child("rows").child(s.rows[i].id.node())) else { break }
         seen.rows += 1
         if r.bottom() > top && r.y < end {
             seen.first = .Some(i)
@@ -64,7 +64,7 @@ pub fn State.sight<Msg>(s: State, w: ui.Scene<Msg>, at: ui.Id) -> Sight {
     }
     i = from + 1
     while i < n {
-        let .Some(r) = w.rect_of(page.child("rows").child("row${s.rows[i].id.raw}")) else { break }
+        let .Some(r) = w.rect_of(page.child("rows").child(s.rows[i].id.node())) else { break }
         seen.rows += 1
         if r.bottom() > top && r.y < end {
             if seen.first is .None { seen.first = .Some(i) }

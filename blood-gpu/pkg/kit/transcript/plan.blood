@@ -78,12 +78,12 @@ fn Plan.new<Msg>(mut v: ui.View<Msg>, s: State, w: f32, h: f32, cover: f32) -> P
         plan.fill_down(mut v, s, high)
     }
     if plan.rows[0].row == 0 {
-        plan.rest_up = std.f32.max(0.0, 0.0 - plan.rows[0].y)
-        plan.up = std.f32.max(0.0, plan.rest_up - plan.shift)
+        plan.rest_up = std.num.max(0.0, 0.0 - plan.rows[0].y)
+        plan.up = std.num.max(0.0, plan.rest_up - plan.shift)
     }
     if plan.end_y(n) is .Some(end) {
-        plan.rest_down = std.f32.max(0.0, end - floor)
-        plan.down = std.f32.max(0.0, plan.rest_down + plan.shift)
+        plan.rest_down = std.num.max(0.0, end - floor)
+        plan.down = std.num.max(0.0, plan.rest_down + plan.shift)
     }
     plan.slide(offset)
     plan.drop_hidden(mut v, h)

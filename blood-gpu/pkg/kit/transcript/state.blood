@@ -19,67 +19,69 @@ pub struct State {
     pub assets: Assets = Assets {}
     /// What opened the last file or image. It gets the keyboard back.
     pub opener: ui.Id = ui.Id.none()
-    speaking: Speaking = .Nothing
+    priv speaking: Speaking = .Nothing
     /// The keys that turn pages are its own wherever the keyboard is in the window, as in a preview.
     pub pages: bool = false
     /// When another conversation, or a row by itself, came up. It fades in.
-    came: u64 = 0
+    priv came: u64 = 0
     /// Steps the reader opened or closed, by their own ids.
-    opened: Map<RowId, bool> = Map.new()
+    priv opened: Map<RowId, bool> = Map.new()
     /// The strip of images that arrow keys move.
-    walking: Option<u64> = .None
+    priv walking: Option<u64> = .None
     /// The image of it that gets the keyboard once it shows: its number, and what takes its clicks. What is out of
     /// sight cannot have the keyboard.
-    seeking: Option<(u64, ui.Id)> = .None
+    priv seeking: Option<(u64, ui.Id)> = .None
     /// Ids never repeat.
-    next_id: u64 = 1
+    priv next_id: u64 = 1
     /// The guessed height above each row.
-    above: Vec<f32> = [0.0]
-    at: Anchor = .End
+    priv above: Vec<f32> = [0.0]
+    priv at: Anchor = .End
     /// Moves what is drawn away from `at`, and dies out.
-    shift: ui.motion.Track = ui.motion.Track.rest(0.0)
+    priv shift: ui.motion.Track = ui.motion.Track.rest(0.0)
     /// The bounce at an end, with the numbers of the engine's scroll views. It adds to `shift`.
-    roll: ui.engine.Roll = .Rest { at: 0.0 }
+    priv roll: ui.engine.Roll = .Rest { at: 0.0 }
     /// Pulled past an end, before the rubber band.
-    over: f32 = 0.0
+    priv over: f32 = 0.0
     /// The window's height, for the rubber band.
-    band: f32 = 600.0
+    priv band: f32 = 600.0
     /// Tells a drag's timer whether it is still wanted.
-    turn: u64 = 0
+    priv turn: u64 = 0
     /// The scroller while it shows, and the trackpad gesture that moves the page.
-    bar: Option<ui.engine.Bar> = .None
-    swipe: ui.engine.Swipe = ui.engine.Swipe {}
+    priv bar: Option<ui.engine.Bar> = .None
+    priv swipe: ui.engine.Swipe = ui.engine.Swipe {}
     /// The scroller of the code or images that moved sideways last.
-    side_bar: Option<(u64, ui.engine.Bar)> = .None
-    selection: Option<Selection> = .None
+    priv side_bar: Option<(u64, ui.engine.Bar)> = .None
+    priv selection: Option<Selection> = .None
     /// The pointer while it drags out a selection.
-    drag: Option<(f32, f32)> = .None
-    moved: bool = false
-    pressed: Option<(f32, f32)> = .None
+    priv drag: Option<(f32, f32)> = .None
+    priv moved: bool = false
+    priv pressed: Option<(f32, f32)> = .None
     /// How far past an edge the drag is.
-    pull: f32 = 0.0
-    hover: Hover = .Nothing
-    focused: bool = false
-    wrapped: Set<u64> = Set.new()
-    slid: Map<u64, f32> = Map.new()
+    priv pull: f32 = 0.0
+    priv hover: Hover = .Nothing
+    priv focused: bool = false
+    priv wrapped: Set<u64> = Set.new()
+    priv slid: Map<u64, f32> = Map.new()
     /// The button that just copied something.
-    copied: Option<Copied> = .None
+    priv copied: Option<Copied> = .None
     /// Folds and wraps at once, on a page that has no motion of its own.
-    still: bool = false
+    priv still: bool = false
     /// One row on a page that scrolls by itself.
-    alone: bool = false
-    tips: kit.Tips = kit.Tips {}
+    priv alone: bool = false
+    priv tips: kit.Tips = kit.Tips {}
     /// Where the pointer took the scroll thumb, from its top, and where it has pulled it, 0 to 1.
-    grab: Option<(f32, f32)> = .None
-    nothing: Doc = Doc {}
+    priv grab: Option<(f32, f32)> = .None
+    priv nothing: Doc = Doc {}
     /// Messages between the composer and their bubble.
-    flights: Vec<Flight> = []
+    priv flights: Vec<Flight> = []
 }
 
 /// Rows this near the window have their documents ready.
 const NEAR: u64 = 14
 /// How often a drag past an edge moves the page.
 priv const DRAG_STEP: std.time.Duration = std.time.millis(16)
+
+pub fn State.new() -> State { State {} }
 
 pub fn State.push(mut s: State, move row: Row) {
     row.id = RowId { raw: s.next_id }

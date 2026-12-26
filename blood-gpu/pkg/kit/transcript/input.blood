@@ -95,7 +95,7 @@ fn scroll(at: Place, by: f32, quick: bool) -> Msg {
     .Go { to, travel: at.offset + step, quick }
 }
 /// From far away, only the last stretch is animated.
-fn to_end(down: f32, h: f32) -> Msg { .Go { to: .End, travel: std.f32.min(down, h * 1.5), quick: false } }
+fn to_end(down: f32, h: f32) -> Msg { .Go { to: .End, travel: std.num.min(down, h * 1.5), quick: false } }
 priv fn to_start(up: f32, h: f32) -> Msg {
-    .Go { to: .Row { row: 0, within: 0.0 }, travel: 0.0 - std.f32.min(up, h * 1.5), quick: false }
+    .Go { to: .Row { row: 0, within: 0.0 }, travel: 0.0 - std.num.min(up, h * 1.5), quick: false }
 }

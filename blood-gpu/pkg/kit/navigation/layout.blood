@@ -12,7 +12,7 @@ namespace kit.navigation
 fn Metrics.of(item: Item) -> Metrics {
     Metrics {
         height: item.height, content_height: item.height, opacity: 1.0, indent: item.indentation
-        subtitle: if item.subtitle.len() == 0 { 0.0 } else { 1.0 }
+        subtitle: if item.subtitle.is_empty() { 0.0 } else { 1.0 }
         disclosure: if item.expanded ?? false { 1.0 } else { 0.0 }
     }
 }
@@ -56,7 +56,7 @@ struct Layout {
     index: Map<str, u64> = Map.new()
     serial: u64 = 0
 }
-fn Layout.height(l: Layout) -> f32 { if l.slots.len() == 0 { 0.0 } else { l.slots[l.slots.len() - 1].bottom() } }
+fn Layout.height(l: Layout) -> f32 { if l.slots.is_empty() { 0.0 } else { l.slots[l.slots.len() - 1].bottom() } }
 
 /// `top` and `height` are the visible part, which gets most of a long fold's time.
 fn Layout.set(mut l: Layout, items: Vec<Item>, animated: bool, top: f32, height: f32) {
@@ -115,7 +115,7 @@ priv fn Layout.retained_slots(l: Layout, items: Vec<Item>) -> Vec<u64> {
             tails[at] = Tail { row, slot: i }
         }
     }
-    let i = if tails.len() == 0 { NOWHERE } else { tails[tails.len() - 1].slot }
+    let i = if tails.is_empty() { NOWHERE } else { tails[tails.len() - 1].slot }
     while i != NOWHERE {
         if destination.lookup(l.slots[i].item.id) is .Some(row) { matches[row] = i }
         i = previous[i]

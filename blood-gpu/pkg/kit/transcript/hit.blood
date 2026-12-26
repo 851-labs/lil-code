@@ -8,15 +8,15 @@ priv fn Plan.nearest(plan: Plan, x: f32, y: f32) -> Option<(u64, u64, u64)> {
     for r in 0..plan.rows.len() {
         let shown = plan.rows[r]
         // Rows far from the pointer cannot win.
-        let away = std.f32.max(0.0, std.f32.max(shown.y - y, y - shown.y - shown.h))
+        let away = std.num.max(0.0, std.num.max(shown.y - y, y - shown.y - shown.h))
         if away >= score { continue }
         for i in 0..shown.bodies.len() {
             let b = shown.bodies[i]
             let top = shown.y + shown.gap + b.y
             let left = plan.f.x + b.x
             if b.lines == 0 || b.y > b.until { continue }
-            let dy = std.f32.max(0.0, std.f32.max(top - y, y - top - b.height()))
-            let dx = std.f32.max(0.0, std.f32.max(left - x, x - left - b.w))
+            let dy = std.num.max(0.0, std.num.max(top - y, y - top - b.height()))
+            let dx = std.num.max(0.0, std.num.max(left - x, x - left - b.w))
             let d = dy * 1000.0 + dx
             if d < score {
                 score = d

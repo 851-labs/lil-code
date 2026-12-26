@@ -59,7 +59,7 @@ priv const MAXIMUM_MARKDOWN_BYTES: u64 = 16 * 1024 * 1024
 /// Parses a snapshot of one reply, including an unfinished last block. While a reply streams, call
 /// it again with all the text so far.
 pub fn MarkdownDocument.parse(source: str) -> MarkdownDocument {
-    if source.len() == 0 { return MarkdownDocument { text: "", blocks: [], inlines: [] } }
+    if source.is_empty() { return MarkdownDocument { text: "", blocks: [], inlines: [] } }
     if source.len() > MAXIMUM_MARKDOWN_BYTES { return plain(source) }
     build_document(source)
 }

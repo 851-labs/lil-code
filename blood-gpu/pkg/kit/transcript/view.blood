@@ -98,7 +98,7 @@ priv fn draw_rows(mut v: ui.View<Msg>, g: Ground) {
     let rows = g.plan.rows.view_of()
     let first = rows[0].row
     let shown = ui.ListAt {
-        first, end: first + rows.len, anchor: first, top: rows[0].y, sticky: .None, count: g.s.rows.len()
+        first, end: first + rows.len(), anchor: first, top: rows[0].y, sticky: .None, count: g.s.rows.len()
     }
     v.list("rows", ui.Box { w: .Fill, h: .Fill }, shown) { mut v => for shown in rows { draw_row(mut v, g, shown) } }
     v.describe_name("Messages")
@@ -115,7 +115,7 @@ fn draw_row(mut v: ui.View<Msg>, g: Ground, shown: Shown) {
     // What of the row is in the window, from its own top.
     let low = 0.0 - shown.y
     let r = RowArt { row, shown, doc: shown.doc(g.s), x: g.plan.f.x, y: shown.gap, low, high: low + g.plan.f.h }
-    let group = v.open_stack("row${row.id.raw}", ui.Box { w: .Fill, h: .Fixed(shown.h), style })
+    let group = v.open_stack(row.id.node(), ui.Box { w: .Fill, h: .Fixed(shown.h), style })
     v.describe_name(row.shape.name())
     if row.shape is .Prompt | .Reply { v.describe_stop() }
     v.describe(if row.shape is .Actions { 0 } else { ui.READ_ONLY }, spoken(row, r.doc))
@@ -137,7 +137,7 @@ priv fn draw_text(mut v: ui.View<Msg>, g: Ground, r: RowArt) {
     let shown = r.shown
     if r.row.shape is .Prompt {
         let b = shown.bubble
-        fill(mut v, ui.Rect.new(r.x + b.x, r.y, b.w, b.h), g.p.ink(FILL), std.f32.min(kit.RADIUS_BUBBLE, b.h / 2.0))
+        fill(mut v, ui.Rect.new(r.x + b.x, r.y, b.w, b.h), g.p.ink(FILL), std.num.min(kit.RADIUS_BUBBLE, b.h / 2.0))
     }
     for m in shown.marks {
         // Mixed only for a row that has one: that takes longer than drawing a line of text.

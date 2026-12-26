@@ -38,7 +38,7 @@ pub fn paint<Msg>(mut v: ui.View<Msg>, source: str, w: f32, h: f32) {
 pub fn Image.fit(i: Image, room: ui.Size) -> ui.Size {
     if i.width == 0 || i.height == 0 { return room }
     let (w, h) = (i.width.to_f32(), i.height.to_f32())
-    let scale = std.num.min<f32>(room.w / w, room.h / h)
+    let scale = std.num.min(room.w / w, room.h / h)
     ui.Size { w: std.f32.round(w * scale), h: std.f32.round(h * scale) }
 }
 

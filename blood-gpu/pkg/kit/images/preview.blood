@@ -46,7 +46,7 @@ pub fn preview<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, p: kit.Palette
 fn detail(i: Image, fit: ui.Size) -> ui.Size {
     let step: f32 = 128.0
     let h = std.f32.ceil(fit.h / step) * step
-    ui.Size { w: std.f32.round(h * fit.w / std.num.max<f32>(fit.h, 1.0)), h }
+    ui.Size { w: std.f32.round(h * fit.w / std.num.max(fit.h, 1.0)), h }
 }
 
 /// The panel over everything in the open container, which fills the window. Escape, Return and "Done" send `done`.

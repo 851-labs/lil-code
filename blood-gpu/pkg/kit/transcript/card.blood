@@ -31,9 +31,9 @@ priv const CARD_BUTTON_MIN: f32 = 80.0
 @derive(Copy, Eq) priv enum Footer { Beside { accept: f32, decline: f32 }, Stacked }
 priv fn Card.footer<Msg>(c: Card, mut v: ui.View<Msg>, w: f32) -> Footer {
     let look = kit.Button { size: .Large }
-    let accept = std.f32.max(CARD_BUTTON_MIN, kit.button_width(mut v, c.accept, look))
+    let accept = std.num.max(CARD_BUTTON_MIN, kit.button_width(mut v, c.accept, look))
     if c.decline.is_empty() { return .Beside { accept, decline: 0.0 } }
-    let decline = std.f32.max(CARD_BUTTON_MIN, kit.button_width(mut v, c.decline, look))
+    let decline = std.num.max(CARD_BUTTON_MIN, kit.button_width(mut v, c.decline, look))
     if accept + decline + kit.SPACE_S + CARD_EDGE * 2.0 > w { .Stacked } else { .Beside { accept, decline } }
 }
 
@@ -93,7 +93,7 @@ priv fn draw_choices(mut v: ui.View<Msg>, g: Ground, c: Card, accept: f32, decli
 }
 /// Says why a button is off, or more than its title does.
 priv fn choice_tip(mut v: ui.View<Msg>, g: Ground, key: str, help: str) {
-    if help != "" { kit.tip(mut v, key, g.s.tips, help) { move m => .Tip(move m) } }
+    if !help.is_empty() { kit.tip(mut v, key, g.s.tips, help) { move m => .Tip(move m) } }
 }
 
 /// How a line of the card is set, and where one that is too long loses some.
@@ -128,6 +128,6 @@ pub fn State.card_focus(s: State, at: ui.Id) -> Option<ui.Id> { s.rows[0].first_
 priv fn Row.first_button(r: Row, rows: ui.Id) -> Option<ui.Id> {
     let .Some(card) = r.card else { return .None }
     let which = if card.decline.is_empty() || !card.declines { "accept" } else { "decline" }
-    let all = rows.child("row${r.id.raw}").child("card").child("all")
+    let all = rows.child(r.id.node()).child("card").child("all")
     .Some(kit.touch_id(all.child("buttons").child(which)))
 }

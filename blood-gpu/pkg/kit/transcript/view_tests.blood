@@ -189,8 +189,8 @@ test "nothing of a growing answer reaches the row below it" {
     let cut = false
     let whole: [u8] = SAMPLE
     let at: u64 = 0
-    while at < whole.len {
-        let end = std.num.min(at + 5, whole.len)
+    while at < whole.len() {
+        let end = std.num.min(at + 5, whole.len())
         d.page.view.write(row, SAMPLE[at..end], d.scene.now_ns)
         at = end
         d.scene.invalidate()
@@ -201,7 +201,7 @@ test "nothing of a growing answer reaches the row below it" {
                 if shown.row != row { continue }
                 let inside = shown.h - shown.gap
                 let tall: f32 = 0.0
-                for b in shown.bodies { tall = std.f32.max(tall, b.y + b.height()) }
+                for b in shown.bodies { tall = std.num.max(tall, b.y + b.height()) }
                 // Text past the edge is clipped, and a panel ends at the edge.
                 if tall > inside + 0.5 {
                     assert shown.cut

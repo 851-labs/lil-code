@@ -26,13 +26,13 @@ pub fn language_for_filename(path: str) -> Option<str> {
     if name == ".zshrc" || name == ".zprofile" { return .Some("zsh") }
     let words = name.split(".")
     // A leading dot hides a file; it doesn't name a language.
-    if words.len() < 2 || (words.len() == 2 && words[0].len() == 0) { return .None }
+    if words.len() < 2 || (words.len() == 2 && words[0].is_empty()) { return .None }
     let tag = words[words.len() - 1].clone()
     if highlights_language(tag) { .Some(tag) } else { .None }
 }
 priv fn first_word(language: str) -> str {
     let words = std.text.split_whitespace(language)
-    if words.len() > 0 { std.text.lower(words[0]) } else { "" }
+    if !words.is_empty() { std.text.lower(words[0]) } else { "" }
 }
 
 /// Turns lexed bytes, in order, into UTF-16 ranges. One range never crosses a line.
@@ -147,7 +147,7 @@ struct CommandFinder {
     expected: bool = true
 }
 priv fn CommandFinder.role(mut f: CommandFinder, word: [u8], tone: HighlightRole, next: u8) -> HighlightRole {
-    if word.len() == 0 || is_blank(word[0]) { return tone }
+    if word.is_empty() || is_blank(word[0]) { return tone }
     if word[0] == '-' && tone == .Keyword { return .Plain }
     // The lexer counts echo as a keyword, unlike every other command.
     let role = if tone == .Keyword && std.bytes.eq(word, "echo") { HighlightRole.Plain } else { tone }

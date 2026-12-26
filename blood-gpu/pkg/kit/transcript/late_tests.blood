@@ -39,7 +39,7 @@ test "a choice about an answer that is gone does nothing" {
     ] {
         assert s.on(m.clone(), mut sink) is .None
     }
-    assert sink.copied == "" && s.copied is .None && !s.is_speaking()
+    assert sink.copied.is_empty() && s.copied is .None && !s.is_speaking()
 }
 
 fn work(titles: [str]) -> Next {

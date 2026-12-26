@@ -7,7 +7,9 @@ namespace kit.transcript
 
 /// Where a message was typed: the top left corner of its first line, from the column's left edge and the
 /// transcript's top, and how it was wrapped, scrolled and cut off there.
-@derive(Copy, Eq) pub struct Launch { x: f32, y: f32, w: f32, line_h: f32 = 16.0, scroll: f32 = 0.0, room: f32 = 1.0e6 }
+@derive(Copy, Eq) pub struct Launch {
+    pub x: f32, pub y: f32, pub w: f32, pub line_h: f32 = 16.0, pub scroll: f32 = 0.0, pub room: f32 = 1.0e6
+}
 
 /// Up and across. Across is softer, so the message leaves the composer before it swings to its side.
 priv const RISE: ui.motion.Spring = ui.motion.Spring { duration: 0.42, bounce: 0.12 }
@@ -39,7 +41,7 @@ pub fn State.fly(mut s: State, typed: str, from: Launch, now: u64) {
     if i == 0 || s.rows[i - 1].source != std.text.trim(typed) { return }
     let b: [u8] = typed
     let skip: u64 = 0
-    while skip < b.len && (b[skip] == 32 || b[skip] == 10 || b[skip] == 9) { skip += 1 }
+    while skip < b.len() && (b[skip] == 32 || b[skip] == 10 || b[skip] == 9) { skip += 1 }
     s.follow(now)
     // A conversation that begins with it doesn't fade in around it.
     s.came = 0
@@ -81,7 +83,7 @@ fn draw_flights(mut v: ui.View<Msg>, g: Ground) {
         if g.full && (f.moves(g.now) || opens) { v.keep_moving() } else { v.tell(.Landed(f.row)) }
     }
     if !g.full { return }
-    let deep = std.f32.max(g.plan.f.h, v.vh)
+    let deep = std.num.max(g.plan.f.h, v.vh)
     let over = v.style(ui.Style { overlay: true, blocks_input: false })
     let sky = v.open_stack("flights", ui.Box { w: .Fill, h: .Fixed(deep), pad: ui.Insets { top: s.top }, style: over })
     v.decorative()
@@ -106,8 +108,8 @@ priv fn draw_flight(mut v: ui.View<Msg>, g: Ground, shown: Shown, f: Flight) {
     let left = g.plan.f.x + f.from.x
     let top = f.from.y - g.s.top
     let wide: f32 = 0.0
-    for line in flow.lines { wide = std.f32.max(wide, line.x + line.w) }
-    let tall = std.f32.min(flow.height(), f.from.room)
+    for line in flow.lines { wide = std.num.max(wide, line.x + line.w) }
+    let tall = std.num.min(flow.height(), f.from.room)
     let row_y = shown.y + shown.gap - g.s.top
     let to = ui.Rect.new(g.plan.f.x + shown.whole.x, row_y, shown.whole.w, shown.whole.h)
     let from = ui.Rect.new(left - 16.0, top - 6.0, wide + 32.0, tall + 13.0)
@@ -117,7 +119,7 @@ priv fn draw_flight(mut v: ui.View<Msg>, g: Ground, shown: Shown, f: Flight) {
     let near = ui.clamp01(y)
     let air = 4.0 * near * (1.0 - near)
     let bubble = ui.Style {
-        radius: std.f32.min(kit.RADIUS_BUBBLE, r.h / 2.0), bg: .Some(g.p.tone(FILL)), opacity: ui.clamp01(y * 3.0)
+        radius: std.num.min(kit.RADIUS_BUBBLE, r.h / 2.0), bg: .Some(g.p.tone(FILL)), opacity: ui.clamp01(y * 3.0)
         shadow_blur: 24.0 * air, shadow_dy: 8.0 * air, shadow_alpha: 0.22 * air
     }
     kit.place_at(mut v, "bubble at", r.x, r.y) { mut v =>

@@ -62,7 +62,7 @@ priv fn paint_selection<Msg>(mut v: ui.View<Msg>, g: Ground, t: LineArt, edge: f
     // A selection that goes on reaches the edge, as it does in a text view.
     let goes_on = end > line.end && (t.l + 1 < b.lines || end > t.piece.end - t.piece.start) && b.align == 0.0
     let to = if goes_on {
-        std.f32.max(edge + b.w, t.left + line.w)
+        std.num.max(edge + b.w, t.left + line.w)
     } else if end >= line.end {
         t.left + line.w
     } else {
@@ -124,6 +124,6 @@ fn Row.shade_at(row: Row, at: u32, now: u64) -> f32 {
 /// How visible text that appeared at `at` is by `now`.
 fn fade(at: u64, now: u64) -> f32 {
     if now <= at { return 0.0 }
-    let t = std.f32.min(1.0, (now - at).to_f32() / FADE.to_f32())
+    let t = std.num.min(1.0, (now - at).to_f32() / FADE.to_f32())
     1.0 - (1.0 - t) * (1.0 - t)
 }

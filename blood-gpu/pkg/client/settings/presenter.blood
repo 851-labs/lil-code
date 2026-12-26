@@ -48,7 +48,7 @@ pub fn Presenter.draw(s: Presenter, work: client.workspace.Workspace, mut v: ui.
 /// controls are there.
 pub fn Presenter.next(s: Presenter) -> Option<Msg> {
     // The list learns where it is from its first frame.
-    if s.fresh && !s.settings.list.box.is_none() { .Some(.Opened(s.keys)) } else { .None }
+    if s.fresh && s.settings.list.is_shown() { .Some(.Opened(s.keys)) } else { .None }
 }
 
 /// Answers what the owner has to do.

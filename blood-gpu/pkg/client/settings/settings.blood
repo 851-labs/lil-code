@@ -78,7 +78,7 @@ pub struct Settings {
 pub fn Settings.new(report: model.server.ServerReport, glass: u32) -> Settings {
     let s = Settings {
         glass, trail: [Section.General]
-        list: kit.navigation.State { name: "Settings sections", top: BAR + 6.0 }
+        list: kit.navigation.State.new("Settings sections", top: BAR + 6.0)
         accounts: client.accounts.Accounts.new(report)
     }
     s.list.apply_now(sections(), .Some(Section.General.name()), .None, 0)

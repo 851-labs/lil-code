@@ -12,19 +12,19 @@ priv fn measure_columns<Msg>(mut v: ui.View<Msg>, doc: Doc, b: Block, n: u64) ->
         let line = v.wrap_rich(value, piece.spans, 1.0e8)
         if !line.exact { kept.exact = false }
         let wide = std.f32.ceil(line.width) + 1.0
-        kept.extra[c * 2 + 1] = std.f32.max(kept.extra[c * 2 + 1], std.f32.min(COLUMN, wide))
+        kept.extra[c * 2 + 1] = std.num.max(kept.extra[c * 2 + 1], std.num.min(COLUMN, wide))
         let short = wide
         if p >= b.first + n && value.contains(" ") {
             // The longest word has to fit.
             let words = v.wrap_rich(value, piece.spans, 1.0)
             let longest: f32 = 0.0
             for word in std.text.split_whitespace(value) {
-                longest = std.f32.max(longest, v.measure_text(word, piece.spans[0].font))
+                longest = std.num.max(longest, v.measure_text(word, piece.spans[0].font))
             }
             if !words.exact { kept.exact = false }
             short = std.f32.ceil(longest) + 2.0
         }
-        kept.extra[c * 2] = std.f32.max(kept.extra[c * 2], std.f32.min(128.0, short))
+        kept.extra[c * 2] = std.num.max(kept.extra[c * 2], std.num.min(128.0, short))
     }
     move kept
 }
@@ -32,10 +32,10 @@ priv fn measure_columns<Msg>(mut v: ui.View<Msg>, doc: Doc, b: Block, n: u64) ->
 /// Shares `width` between columns: everyone gets its narrowest width first, and what is left goes where
 /// it saves lines. Answers a width and the gap after it, in pairs.
 fn fit_columns(sizes: [f32], width: f32) -> Vec<f32> {
-    let n = sizes.len / 2
+    let n = sizes.len() / 2
     let spaces = (n - 1).to_f32()
-    let gaps = std.f32.min(22.0 * spaces, std.f32.floor(width * std.f32.min(0.03 * spaces, 0.18)))
-    let room = std.f32.max(1.0, std.f32.floor(width) - gaps)
+    let gaps = std.num.min(22.0 * spaces, std.f32.floor(width * std.num.min(0.03 * spaces, 0.18)))
+    let room = std.num.max(1.0, std.f32.floor(width) - gaps)
     let least: f32 = 0.0
     let best: f32 = 0.0
     for c in 0..n {
@@ -60,7 +60,7 @@ fn fit_columns(sizes: [f32], width: f32) -> Vec<f32> {
         } else {
             low + (high - low) * (room - least) / (best - least)
         }
-        let given = std.f32.max(1.0, std.f32.floor(size))
+        let given = std.num.max(1.0, std.f32.floor(size))
         out.push(given)
         out.push(gap)
         gaps -= gap
@@ -75,7 +75,7 @@ fn lay_table<Msg>(
     mut v: ui.View<Msg>, mut shown: Shown, c: Column, i: u64, key: u64, columns: [text.CellAlignment], y: f32,
 ) -> f32 {
     let b = c.doc.blocks[i]
-    let n = columns.len
+    let n = columns.len()
     if n == 0 { return y }
     let hash = key
     for p in b.first..b.last { hash = mix(hash, c.doc.pieces[p].hash) }
@@ -103,7 +103,7 @@ fn lay_table<Msg>(
                 tall: taller_lines(t, c.doc.pieces[piece], lines, weight), more: rounded_more(kit.BODY)
                 lines, text: move t
             }
-            tall = std.f32.max(tall, body.height())
+            tall = std.num.max(tall, body.height())
             shown.bodies.push(move body)
             left += w + fit[k * 2 + 1]
         }

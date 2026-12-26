@@ -5,13 +5,13 @@
 namespace kit.scroll
 
 pub struct Held {
-    roll: ui.engine.Roll = .Rest { at: 0.0 }
+    priv roll: ui.engine.Roll = .Rest { at: 0.0 }
     /// Where the fingers have pulled the content, before the rubber band.
-    raw: f32 = 0.0
-    swipe: ui.engine.Swipe = ui.engine.Swipe {}
-    bar: Option<ui.engine.Bar> = .None
+    priv raw: f32 = 0.0
+    priv swipe: ui.engine.Swipe = ui.engine.Swipe {}
+    priv bar: Option<ui.engine.Bar> = .None
     /// The knob is under the hand, held this far below its top.
-    grab: Option<f32> = .None
+    priv grab: Option<f32> = .None
     /// The window's height, and the content's.
     pub view: f32 = 0.0
     pub all: f32 = 0.0
@@ -30,7 +30,10 @@ pub struct Held {
     Sized { view: f32, all: f32 }
 }
 
-pub fn Held.most(h: Held) -> f32 { std.f32.max(0.0, h.all - h.view) }
+pub fn Held.new() -> Held { Held {} }
+/// Stays at `y`, also past an end, until something moves it.
+pub fn Held.stay(mut h: Held, y: f32) { h.roll = .Rest { at: y } }
+pub fn Held.most(h: Held) -> f32 { std.num.max(0.0, h.all - h.view) }
 pub fn Held.at(h: Held, now: u64) -> f32 { h.roll.at(now).x }
 pub fn Held.target(h: Held) -> f32 { std.num.clamp(h.roll.target(), 0.0, h.most()) }
 pub fn Held.busy(h: Held, now: u64) -> bool {
@@ -47,7 +50,7 @@ pub fn Held.glide(mut h: Held, y: f32, now: u64) {
 /// Eases just far enough that `top..bottom` shows.
 pub fn Held.reveal(mut h: Held, top: f32, bottom: f32, now: u64) {
     let from = h.target()
-    let to = std.f32.min(top, std.f32.max(from, bottom - h.view))
+    let to = std.num.min(top, std.num.max(from, bottom - h.view))
     if to != from { h.glide(to, now) }
 }
 
@@ -153,7 +156,15 @@ fn bar_pointed(bar: Option<ui.engine.Bar>, on: bool, now: u64) -> Option<ui.engi
 priv fn Held.over_bar(h: Held) -> bool { match h.bar { .Some(b) => b.over, .None => false } }
 
 /// The scroller as it is drawn: the strip that takes the pointer, its track, and the knob from `y`, `long`.
-@derive(Copy) pub struct Knob { zone: ui.Rect, track: ui.Rect, y: f32, long: f32, least: f32, alpha: f32, wide: f32 }
+@derive(Copy) pub struct Knob {
+    priv zone: ui.Rect
+    priv track: ui.Rect
+    priv y: f32
+    priv long: f32
+    priv least: f32
+    priv alpha: f32
+    priv wide: f32
+}
 
 /// The scroller at the right edge of `zone`, if it shows. `all` is the content's height in this draw.
 pub fn Held.knob(h: Held, zone: ui.Rect, all: f32, at: f32, now: u64, always: bool) -> Option<Knob> {
@@ -217,7 +228,7 @@ priv fn Held.handle(h: Held, e: ui.InputEvent, k: Knob) -> ui.Reply<HeldMsg> {
         _ => h.input(e) ?? .Pass
     }
 }
-fn page(h: Held) -> f32 { std.f32.max(h.view - ui.engine.PAGE_KEEP, h.view / 2.0) }
+fn page(h: Held) -> f32 { std.num.max(h.view - ui.engine.PAGE_KEEP, h.view / 2.0) }
 
 /// Draws the scroller over what the open stack holds, and takes the pointer there.
 fn Held.draw_knob<Msg>(h: Held, mut v: ui.View<Msg>, k: Knob, p: kit.Palette, send: |HeldMsg| -> Msg) {

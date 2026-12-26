@@ -91,7 +91,7 @@ test "regrouping keeps slots in order and finishes cleanly" {
     }
     l.set([], true, 0.0, 0.0)
     l.advance(1.0)
-    assert l.slots.len() == 0 && l.index.len() == 0
+    assert l.slots.is_empty() && l.index.is_empty()
 }
 
 test "only the longest ordered run keeps its rows" {

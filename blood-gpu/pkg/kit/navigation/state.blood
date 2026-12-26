@@ -2,7 +2,7 @@
 /// order and keeps what is folded; the list keeps the selection, the scroll position and the motion.
 ///
 /// ```blood
-/// s.list = kit.navigation.State { name: "Chats" }
+/// s.list = kit.navigation.State.new("Chats", top: 52.0)
 /// s.list.apply(rows, .Some("chat-1"), .None, cmds.now())          // from `on`, whenever the rows change
 /// v.scope("chats", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw(p, mut v, 255.0, h) }
 /// // At the end of the window's root, if rows can be dragged:
@@ -35,29 +35,34 @@ pub struct State {
     pub still: bool = false
     /// The corner of the panel under a `Menu` list, for the highlight of its last row.
     pub corner: f32 = 0.0
-    items: Vec<Item> = []
-    layout: Layout = Layout {}
-    selection: Option<str> = .None
+    priv items: Vec<Item> = []
+    priv layout: Layout = Layout {}
+    priv selection: Option<str> = .None
     /// A folder that has the keyboard while another row is selected.
-    focus_group: Option<str> = .None
-    start: Option<u64> = .None
+    priv focus_group: Option<str> = .None
+    priv start: Option<u64> = .None
     /// The scroll that goes with the fold.
-    slide: Option<(f32, f32)> = .None
-    held: kit.scroll.Held = kit.scroll.Held {}
+    priv slide: Option<(f32, f32)> = .None
+    priv held: kit.scroll.Held = kit.scroll.Held.new()
     /// A row to show once the list knows its size.
-    pending: Option<str> = .None
-    typed: str = ""
-    typed_at: u64 = 0
+    priv pending: Option<str> = .None
+    priv typed: str = ""
+    priv typed_at: u64 = 0
     /// The old content of rows that changed, until the new one has faded in.
-    mixes: Vec<Item> = []
-    mixed_at: u64 = 0
-    drag: Option<Drag> = .None
+    priv mixes: Vec<Item> = []
+    priv mixed_at: u64 = 0
+    priv drag: Option<Drag> = .None
     /// Escape ended a drag, and the button is still down.
-    let_go: bool = false
-    rename: Option<Rename> = .None
+    priv let_go: bool = false
+    priv rename: Option<Rename> = .None
     /// The node around everything.
-    box: ui.Id = ui.Id.none()
-    calm: bool = false
+    priv box: ui.Id = ui.Id.none()
+    priv calm: bool = false
+}
+/// What a list starts with. See the fields of `State`.
+@derive(Copy) pub struct Options { pub top: f32 = 0.0, pub drags: bool = false, pub visits_headings: bool = false }
+pub fn State.new(name: str, options: Options = Options {}) -> State {
+    State { name: name.clone(), top: options.top, drags: options.drags, visits_headings: options.visits_headings }
 }
 /// A title being edited in its row.
 struct Rename { id: str, text: str, seen: bool = false }
@@ -102,7 +107,7 @@ fn State.extent(s: State, now: u64) -> f32 {
 }
 /// How far the rows are scrolled up in a window `h` tall.
 fn State.offset_in(s: State, now: u64, h: f32) -> f32 {
-    let most = std.f32.max(0.0, s.extent(now) - h)
+    let most = std.num.max(0.0, s.extent(now) - h)
     if s.slide is .Some((from, to)) && s.start.is_some() {
         return std.num.clamp(mix(from, to, s.progress(now)), 0.0, most)
     }
@@ -160,7 +165,7 @@ priv fn State.change(
     if s.selection != selected { s.focus_group = .None }
     if items != s.items {
         let at = s.offset(now)
-        let view = std.f32.max(0.0, s.held.view - s.top)
+        let view = std.num.max(0.0, s.held.view - s.top)
         s.layout.advance(s.progress(now))
         let anchor = s.anchor(at, view)
         if animated { s.keep_old(items, now) } else { s.mixes = [] }
@@ -177,7 +182,7 @@ priv fn State.change(
             && s.layout.index.lookup(id) is .Some(next) && s.layout.slots[next].key == key {
             let by = s.layout.target_origin(next) - origin
             if by != 0.0 {
-                s.held.roll = .Rest { at }
+                s.held.stay(at)
                 s.slide = .Some((at, at + by))
             }
         }
@@ -264,9 +269,11 @@ pub fn State.reveal(mut s: State, id: str, now: u64) {
 fn State.shown_at(s: State, i: u64, from: f32, h: f32) -> f32 {
     let top = s.layout.target_origin(i)
     let bottom = top + s.layout.slots[i].target.height + s.pad()
-    std.num.max(0.0, std.f32.min(top, std.f32.max(from, bottom - (h - s.top))))
+    std.num.max(0.0, std.num.min(top, std.num.max(from, bottom - (h - s.top))))
 }
 
+/// Whether it was drawn, so that it can have the keyboard.
+pub fn State.is_shown(s: State) -> bool { !s.box.is_none() }
 /// The node that has the keyboard, for `Cmds.focus`. Known after the first draw.
 pub fn State.focus_id(s: State) -> ui.Id { s.box.child("rows") }
 /// A row's node, or the whole list when it isn't in it.

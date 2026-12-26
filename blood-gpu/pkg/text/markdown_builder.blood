@@ -74,7 +74,7 @@ priv fn ordered_delimiter(source: str, start: u64) -> str {
 }
 
 priv fn Builder.begin(mut b: Builder) {
-    if b.blocks.len() > 0 { b.append("\n") }
+    if !b.blocks.is_empty() { b.append("\n") }
     b.block_start = b.offset
 }
 priv fn Builder.end(mut b: Builder, move kind: BlockKind) {
@@ -103,26 +103,26 @@ priv fn Builder.paragraph(mut b: Builder, text: [u8], mut inlines: md.Inlines) {
 priv fn Builder.code(mut b: Builder, info: [u8], text: [u8]) {
     b.begin()
     // The parser ends every code line with a newline, even at an open fence.
-    let end = if text.len() > 0 && text[text.len() - 1] == '\n' { text.len() - 1 } else { text.len() }
+    let end = if !text.is_empty() && text[text.len() - 1] == '\n' { text.len() - 1 } else { text.len() }
     b.append_bytes(text[0..end])
     let all = std.text.from_utf8_lossy(info).trim()
     let words = std.text.split_whitespace(all)
-    b.end(.Code { language: if words.len() > 0 { words[0].clone() } else { "" }, info: move all })
+    b.end(.Code { language: if !words.is_empty() { words[0].clone() } else { "" }, info: move all })
 }
 /// Replies never run HTML. Show it as the text it is, one paragraph per run of lines.
 priv fn Builder.literal_html(mut b: Builder, text: [u8], mut inlines: md.Inlines) {
     let run: str = ""
     for line in std.text.from_utf8_lossy(text).lines() {
         let words = line.trim()
-        if words.len() > 0 {
-            if run.len() > 0 { run.push("\n") }
+        if !words.is_empty() {
+            if !run.is_empty() { run.push("\n") }
             run.push(words)
-        } else if run.len() > 0 {
+        } else if !run.is_empty() {
             b.paragraph(run, mut inlines)
             run = ""
         }
     }
-    if run.len() > 0 { b.paragraph(run, mut inlines) }
+    if !run.is_empty() { b.paragraph(run, mut inlines) }
 }
 
 priv fn Builder.table(mut b: Builder, batch: md.Batch, table: [u8], layout: md.TableLayout, mut inlines: md.Inlines) {

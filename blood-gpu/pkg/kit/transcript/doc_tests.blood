@@ -27,7 +27,7 @@ test "spans cover each piece and keep to character edges" {
 
 test "a cut off reply still reads" {
     let whole: [u8] = SAMPLE
-    for n in 0..whole.len {
+    for n in 0..whole.len() {
         let part = SAMPLE[0..SAMPLE.floor_char_boundary(n)].clone()
         assert Doc.markdown(part).text.len() <= n
     }
@@ -122,8 +122,8 @@ test "the times of words cover the text in order" {
     s.push(Row.reply(""))
     let now = SECOND
     let at: u64 = 0
-    while at < part.len {
-        let end = std.num.min(at + 4, part.len)
+    while at < part.len() {
+        let end = std.num.min(at + 4, part.len())
         s.write(0, SAMPLE[at..end], now)
         let .Some(d) = s.rows[0].doc else {
             assert false

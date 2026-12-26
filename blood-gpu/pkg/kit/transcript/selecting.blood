@@ -9,7 +9,7 @@ fn Pos.before(a: Pos, b: Pos) -> bool { a.row < b.row || a.row == b.row && a.at 
 /// A press takes `from..to`, which is one place, a word or a paragraph. A drag moves `head` and leaves those
 /// two alone, so it always keeps all of what was pressed, whichever way it goes. `ends` puts them in order.
 /// A row and a byte of its text name a place, so it stays when rows come and go below it or fold.
-@derive(Copy, Eq) pub struct Selection { from: Pos, to: Pos, head: Pos, unit: Unit = .Char }
+@derive(Copy, Eq) pub struct Selection { priv from: Pos, priv to: Pos, priv head: Pos, priv unit: Unit = .Char }
 
 /// Where the selection starts and ends, in reading order.
 pub fn Selection.ends(s: Selection) -> (Pos, Pos) {

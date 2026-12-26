@@ -17,8 +17,8 @@ pub struct State {
     notice: str = ""
     /// The file picked in each thread, by its id.
     picked: Map<model.ThreadId, str> = Map.new()
-    list: kit.navigation.State = kit.navigation.State { name: "Changed files", top: 56.0 }
-    patch: kit.transcript.State = kit.transcript.State {}
+    list: kit.navigation.State = kit.navigation.State.new("Changed files", top: 56.0)
+    patch: kit.transcript.State = kit.transcript.State.new()
     /// Which file `patch` shows.
     reads: str = ""
     tips: kit.Tips = kit.Tips {}

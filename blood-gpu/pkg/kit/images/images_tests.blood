@@ -65,7 +65,7 @@ test "Keys walk a strip, open the preview and come back to the same tile" {
 /// How far the strip is scrolled.
 priv fn strip_at(d: kit.testing.Desk<App, Msg>) -> f32 {
     let far: f32 = 0.0
-    for s in d.scene.eph.scroll { far = std.f32.max(far, d.scene.eph.roll_of(s.id, .X).target()) }
+    for s in d.scene.eph.scroll { far = std.num.max(far, d.scene.eph.roll_of(s.id, .X).target()) }
     far
 }
 

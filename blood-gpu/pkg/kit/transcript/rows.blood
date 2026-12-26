@@ -23,22 +23,22 @@ pub struct Row {
     /// Markdown for a reply, plain text for a prompt, what the buttons under an answer copy.
     pub source: str = ""
     /// The name of a file.
-    title: str = ""
-    card: Option<Card> = .None
+    priv title: str = ""
+    priv card: Option<Card> = .None
     /// Whether an answer offers to be read aloud, if the transcript does.
     pub speaks: bool = true
     /// Made when the row comes near the window.
-    doc: Option<Doc> = .None
-    lines: Vec<Line> = []
+    priv doc: Option<Doc> = .None
+    priv lines: Vec<Line> = []
     /// Still being written.
-    live: bool = false
-    births: Vec<Birth> = []
+    priv live: bool = false
+    priv births: Vec<Birth> = []
     /// Set while a new row opens up.
-    grow: Option<ui.motion.Track> = .None
+    priv grow: Option<ui.motion.Track> = .None
     /// When a line or card under the turn came up. It fades in.
-    came: u64 = 0
+    priv came: u64 = 0
     /// The height it grows from, when it takes the place of another row.
-    grow_from: f32 = 0.0
+    priv grow_from: f32 = 0.0
 }
 
 pub fn Row.prompt(value: str) -> Row { Row { shape: .Prompt, source: value.clone() } }

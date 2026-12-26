@@ -30,7 +30,7 @@ struct State {
     side_width: f32 = SIDE_WIDTH
     slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: SIDE_WIDTH })
     grip: kit.panes.Divider = kit.panes.Divider {}
-    list: kit.navigation.State = kit.navigation.State { name: "Sections" }
+    list: kit.navigation.State = kit.navigation.State.new("Sections", top: 0.0)
     query: str = ""
     page: Page = Page {}
     live: Live = Live {}

@@ -5,18 +5,18 @@ namespace kit.transcript
 fn State.place_at(s: State, share: f32) -> Anchor {
     let n = s.rows.len()
     if n == 0 || share >= 1.0 { return .End }
-    let y = std.f32.max(0.0, share) * (s.guessed(s.band) - s.room(s.band))
+    let y = std.num.max(0.0, share) * (s.guessed(s.band) - s.room(s.band))
     let low: u64 = 0
     let high = n - 1
     while low < high {
         let middle = (low + high + 1) / 2
         if s.above[middle] <= y { low = middle } else { high = middle - 1 }
     }
-    .Row { row: low, within: std.f32.min(y - s.above[low], s.above[low + 1] - s.above[low]) }
+    .Row { row: low, within: std.num.min(y - s.above[low], s.above[low + 1] - s.above[low]) }
 }
 /// The window without its bars, and everything in the conversation. Rows out of sight are guessed.
-fn State.room(s: State, h: f32) -> f32 { std.f32.max(1.0, h - s.top - s.bottom) }
-fn State.guessed(s: State, h: f32) -> f32 { std.f32.max(s.room(h) + 1.0, s.above[s.rows.len()] + s.page.top + s.rest) }
+fn State.room(s: State, h: f32) -> f32 { std.num.max(1.0, h - s.top - s.bottom) }
+fn State.guessed(s: State, h: f32) -> f32 { std.num.max(s.room(h) + 1.0, s.above[s.rows.len()] + s.page.top + s.rest) }
 
 /// One event of a trackpad gesture or of the momentum after it, over a window `height` tall that is at `from`
 /// and can still go `up` and `down`. `at_ns` is when the fingers moved, not when the frame is shown.

@@ -8,7 +8,7 @@ struct Navigator {
     /// What is folded, and what is folded among the results of a search.
     folded: Set<str> = Set.new()
     folded_found: Set<str> = Set.new()
-    list: kit.navigation.State = kit.navigation.State { name: "Components", top: LIST_TOP }
+    list: kit.navigation.State = kit.navigation.State.new("Components", top: LIST_TOP)
 }
 
 /// The field sits this far under the toolbar, and the list this far under the field.

@@ -128,8 +128,8 @@ priv fn lay_code<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, c: Column
     let room = c.w - 40.0
     let (k, t) = text_for(mut v, c.doc, key, piece, if wrapped { room } else { 1.0e8 })
     let lines = written(t, c.doc.pieces[piece].start, c.limit)
-    let most = std.f32.max(0.0, t.width - room)
-    let slide = std.f32.min(most, s.slid.lookup(key) ?? 0.0)
+    let most = std.num.max(0.0, t.width - room)
+    let slide = std.num.min(most, s.slid.lookup(key) ?? 0.0)
     let body = Body {
         block: i, piece, key: k, x: c.x + 20.0, y: y + PANEL_BAR, w: room, slide, clip: true
         pitch: CODE_LINE, baseline: code_baseline(), lines, text: move t

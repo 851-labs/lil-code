@@ -4,14 +4,14 @@ namespace kit.transcript
 /// The part of `value` a double or triple click at `at` takes.
 fn unit_range(value: str, at: u32, unit: Unit) -> (u32, u32) {
     let b: [u8] = value
-    let i = std.num.min(at.to_u64(), b.len)
-    if unit is .Char || b.len == 0 { return (at, at) }
-    if i == b.len { i = scalar_before(b, i) }
+    let i = std.num.min(at.to_u64(), b.len())
+    if unit is .Char || b.is_empty() { return (at, at) }
+    if i == b.len() { i = scalar_before(b, i) }
     let start = i
     let end = i
     if unit is .Paragraph {
         while start > 0 && b[start - 1] != '\n' { start -= 1 }
-        while end < b.len && b[end] != '\n' { end += 1 }
+        while end < b.len() && b[end] != '\n' { end += 1 }
         return (start.to_u32(), end.to_u32())
     }
     let kind = class_at(value, i)
@@ -20,7 +20,7 @@ fn unit_range(value: str, at: u32, unit: Unit) -> (u32, u32) {
         if class_at(value, before) != kind { break }
         start = before
     }
-    while end < b.len && class_at(value, end) == kind { end += std.text.scalar_len(b[end]) }
+    while end < b.len() && class_at(value, end) == kind { end += std.text.scalar_len(b[end]) }
     (start.to_u32(), end.to_u32())
 }
 priv fn scalar_before(b: [u8], at: u64) -> u64 {
@@ -39,7 +39,7 @@ priv fn class_at(value: str, i: u64) -> Class {
     if c != 0x27 && c != 0x2019 { return class_of(c) }
     let b: [u8] = value
     let next = i + std.text.scalar_len(b[i])
-    if i == 0 || next >= b.len { return .Sign }
+    if i == 0 || next >= b.len() { return .Sign }
     let before = class_of(std.text.scalar_at(value, scalar_before(b, i)))
     let after = class_of(std.text.scalar_at(value, next))
     if before is .Letter && after is .Letter { .Letter } else { .Sign }

@@ -39,7 +39,7 @@ priv fn is_web(link: str) -> bool {
     let low = std.text.lower(link)
     let from: u64 = if low.starts_with("https://") { 8 } else if low.starts_with("http://") { 7 } else { return false }
     let end = from
-    while end < b.len && b[end] != '/' && b[end] != '?' && b[end] != '#' {
+    while end < b.len() && b[end] != '/' && b[end] != '?' && b[end] != '#' {
         if b[end] == '@' { return false }
         end += 1
     }

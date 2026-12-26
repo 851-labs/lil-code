@@ -14,12 +14,12 @@ fn guess_answer(source: str) -> f32 {
     let last: Part = .Nothing
     let (code, apart): (bool, bool) = (false, true)
     let i: u64 = 0
-    while i < b.len {
+    while i < b.len() {
         // Quotes and lists begin a little further in.
-        while i < b.len && (b[i] == 32 || b[i] == 62 || b[i] == 9) { i += 1 }
+        while i < b.len() && (b[i] == 32 || b[i] == 62 || b[i] == 9) { i += 1 }
         let start = i
         let letters: u64 = 0
-        while i < b.len && b[i] != 10 {
+        while i < b.len() && b[i] != 10 {
             if (b[i] & 0xC0) != 0x80 { letters += 1 }
             i += 1
         }
@@ -72,7 +72,7 @@ fn guess_answer(source: str) -> f32 {
         last = part
         apart = false
     }
-    std.f32.max(TEXT_LINE, y + lines_of(run))
+    std.num.max(TEXT_LINE, y + lines_of(run))
 }
 priv fn space_between(above: Part, part: Part) -> f32 {
     if above is .Nothing { return 0.0 }

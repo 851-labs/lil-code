@@ -44,7 +44,7 @@ fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: 
     let start = s.title_x(item, k)
     if !item.detail.is_empty() && !l.acting {
         let full = std.f32.ceil(v.measure_text(item.detail, small)) + kit.CELL * 4.0
-        let wide = if menu { std.f32.min(full, std.f32.max(0.0, (end - start) * 0.55)) } else { full }
+        let wide = if menu { std.num.min(full, std.num.max(0.0, (end - start) * 0.55)) } else { full }
         // A symbol at the end says enough when the title needs the room.
         let fits = !trails || v.measure_text(item.title, font) + kit.CELL * 2.0 <= end - start - wide - 7.0
         if fits {
@@ -129,7 +129,7 @@ priv fn chevron(mut v: ui.View<Msg>, turn: f32, ink: ui.Color) {
 @derive(Copy) priv struct Mark { x: f32, mid: f32, box: f32, pt: f32, ink: ui.Color, room: f32 = 2.0 }
 priv fn Mark.draw(m: Mark, mut v: ui.View<Msg>, key: str, symbol: kit.Symbol) {
     // The host keeps a margin of 4 % on every side of a symbol, which must not make it smaller.
-    let side = std.f32.min(m.box + m.room, m.mid * 2.0)
+    let side = std.num.min(m.box + m.room, m.mid * 2.0)
     let r = ui.Rect.new(m.x + (m.box - side) / 2.0, m.mid - side / 2.0, side, side)
     kit.ornament(mut v, key, r, ui.Style {}) { mut v =>
         v.system_symbol("image", symbol.name(), side, m.pt, 0u8, .Color { color: m.ink })

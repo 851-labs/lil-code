@@ -154,9 +154,9 @@ priv fn State.draw_buttons(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Loo
 /// The button over a chevron.
 priv fn draw_toggle(mut v: ui.View<Msg>, label: str, r: ui.Rect, open: bool, move msg: Msg) {
     let hold = v.open_stack(
-        "disclosure", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.f32.max(0.0, r.x), top: r.y } },
+        "disclosure", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.num.max(0.0, r.x), top: r.y } },
     )
-    let area = v.open_stack("button", ui.Box { w: .Fixed(r.w + std.f32.min(0.0, r.x)), h: .Fixed(r.h) })
+    let area = v.open_stack("button", ui.Box { w: .Fixed(r.w + std.num.min(0.0, r.x)), h: .Fixed(r.h) })
     v.end(move area)
     v.describe_role(.Disclosure)
     v.describe_name(label)

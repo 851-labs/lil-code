@@ -41,7 +41,7 @@ struct State {
     dragged: f32 = 0.0
     all: Vec<CatalogItem>
     nav: Navigator
-    toc: kit.navigation.State = kit.navigation.State { name: "Table of Contents", top: CONTENTS_TOP }
+    toc: kit.navigation.State = kit.navigation.State.new("Table of Contents", top: CONTENTS_TOP)
     palette: kit.CommandPalette = kit.CommandPalette {}
     actions: Vec<kit.PaletteAction> = []
     tips: kit.Tips = kit.Tips {}

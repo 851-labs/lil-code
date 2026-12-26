@@ -20,7 +20,7 @@ struct RowArt { row: view Row, shown: view Shown, doc: view Doc, x: f32, y: f32,
 /// The same row from inside a container whose top is at `y`, and which ends `h` below.
 fn RowArt.inside(r: RowArt, x: f32, y: f32, h: f32) -> RowArt {
     RowArt {
-        row: r.row, shown: r.shown, doc: r.doc, x, y: 0.0, low: r.low - y, high: std.f32.min(r.high - y, h)
+        row: r.row, shown: r.shown, doc: r.doc, x, y: 0.0, low: r.low - y, high: std.num.min(r.high - y, h)
     }
 }
 fn RowArt.sees(r: RowArt, top: f32, h: f32) -> bool { top < r.high && top + h > r.low }

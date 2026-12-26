@@ -13,19 +13,19 @@ namespace kit.scroll
 
 @derive(Copy)
 pub struct Spec {
-    axes: Axes = .Down
+    pub axes: Axes = .Down
     /// Space around the content inside the view.
-    pad: ui.Insets = ui.Insets.zero()
-    gap: f32 = 0.0
+    pub pad: ui.Insets = ui.Insets.zero()
+    pub gap: f32 = 0.0
     /// Bars that float over the top and the bottom of the content. The content starts and ends
     /// clear of them, scrolls under them, and the scroller stays between them.
-    over_top: f32 = 0.0
-    over_bottom: f32 = 0.0
+    pub over_top: f32 = 0.0
+    pub over_bottom: f32 = 0.0
     /// Blurs and dims the content under those bars, and ends in a hairline. What is on such a bar has
     /// to be on the overlay (`Style.overlay`), or it is blurred too.
-    edge: Edge = .None
+    pub edge: Edge = .None
     /// The width over which content that goes on past the right side fades into the page.
-    fade_right: f32 = 0.0
+    pub fade_right: f32 = 0.0
 }
 
 /// What a scroll edge mixes into the content it blurs, as AppKit's does on macOS 27. The renderer
@@ -88,11 +88,11 @@ fn parts<Msg>(mut v: ui.View<Msg>, p: kit.Palette, spec: Spec, right: f32, under
     // Two scrollers leave each other the corner.
     let both: f32 = if spec.axes is .Both { ui.engine.BAR_ZONE } else { 0.0 }
     if !(spec.axes is .Across) {
-        let bottom = spec.over_bottom + std.f32.max(under, both)
+        let bottom = spec.over_bottom + std.num.max(under, both)
         scroller(mut v, p, true, ui.Insets { top: spec.over_top, bottom })
     }
     if !(spec.axes is .Down) {
-        scroller(mut v, p, false, ui.Insets { right: std.f32.max(right, both), bottom: spec.over_bottom })
+        scroller(mut v, p, false, ui.Insets { right: std.num.max(right, both), bottom: spec.over_bottom })
     }
 }
 
