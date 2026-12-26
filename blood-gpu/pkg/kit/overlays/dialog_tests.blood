@@ -2,7 +2,13 @@
 namespace kit.dialog_tests
 
 priv enum Msg { Ask(kit.DialogMsg), Open, Name(str), Under }
-priv struct Page { ask: kit.Modal = kit.Modal.new(), look: kit.Dialog, name: str = "", under: u64 = 0, log: Vec<kit.Answer> = [] }
+priv struct Page {
+    ask: kit.Modal = kit.Modal.new()
+    look: kit.Dialog
+    name: str = ""
+    under: u64 = 0
+    log: Vec<kit.Answer> = []
+}
 
 impl ui.App<Msg> for Page {
     fn draw(s: Page, mut v: ui.View<Msg>) {

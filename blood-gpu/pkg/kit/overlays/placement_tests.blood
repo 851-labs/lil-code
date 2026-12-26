@@ -58,3 +58,18 @@ test "nothing without an anchor in sight or without room" {
     assert at(kit.Placement {}, ANCHOR, ui.Rect.new(0.0, 0.0, 16.0, 400.0), false, 204.0, 120.0) is .None
     assert at(kit.Placement {}, ANCHOR, WINDOW, false, 0.0, 120.0) is .None
 }
+
+test "beside a control, on the side with room, and the other way around from right to left" {
+    let p = kit.Placement { side: .After, gap: 6.0 }
+    assert at(p, ANCHOR, WINDOW, false, 100.0, 60.0) == .Some(ui.Rect.new(356.0, 274.0, 100.0, 60.0))
+    assert at(p, ANCHOR, WINDOW, true, 100.0, 60.0) == .Some(ui.Rect.new(154.0, 274.0, 100.0, 60.0))
+    // Too wide for the right side, so it goes to the left.
+    let near = ui.Rect.new(560.0, 274.0, 60.0, 26.0)
+    assert at(p, near, WINDOW, false, 200.0, 60.0) == .Some(ui.Rect.new(354.0, 274.0, 200.0, 60.0))
+    // The bottoms line up, and it stays in the window.
+    let low = kit.Placement { side: .Before, along: .Trailing }
+    assert at(low, ANCHOR, WINDOW, false, 100.0, 60.0) == .Some(ui.Rect.new(156.0, 240.0, 100.0, 60.0))
+    assert at(p, ui.Rect.new(260.0, 470.0, 90.0, 20.0), WINDOW, false, 100.0, 60.0) == .Some(
+        ui.Rect.new(356.0, 432.0, 100.0, 60.0)
+    )
+}

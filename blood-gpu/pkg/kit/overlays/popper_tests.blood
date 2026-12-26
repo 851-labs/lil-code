@@ -441,3 +441,41 @@ test "a control that is off has its tip, and nothing else" {
     d.frames(2)
     assert !d.page.tips.due
 }
+
+priv struct Fitted { pop: kit.Pop = .Closed, lines: u64 = 2 }
+impl ui.App<kit.PopMsg> for Fitted {
+    fn draw(s: Fitted, mut v: ui.View<kit.PopMsg>) {
+        let p = kit.palette(false)
+        v.stack("root", ui.Box { h: .Fill }) { mut v =>
+            v.row("line", ui.Box { h: .Fixed(80.0), align: .End }) { mut v =>
+                let at = kit.anchor(v, "open")
+                kit.button(mut v, "open", "Open", kit.Button {}, p, .Toggle(at))
+            }
+            let size = ui.Size { w: 160.0, h: 0.0 }
+            kit.popper(
+                mut v, "note", s.pop, size, kit.Popper { glass: 1 }, p, |m: kit.PopMsg| -> kit.PopMsg { m }
+            ) { mut v, w, _h =>
+                for i in 0..s.lines { v.text_box("$i", "Line $i", .Fixed(w), .Fixed(20.0), ui.StyleId.none()) }
+                v.button_box("last", "Last", .Fixed(w), .Fixed(20.0), ui.StyleId.none(), .Dismiss { restore: true })
+            }
+        }
+    }
+    fn on(mut s: Fitted, msg: kit.PopMsg, mut cmds: ui.Cmds<kit.PopMsg>) { s.pop.on(msg, mut cmds) }
+}
+
+test "A panel without a height is as tall as what is in it, and scrolls when that is too much" {
+    let d = kit.testing.Desk.open(400.0, 300.0, Fitted {})
+    d.click("Open")
+    d.wait(300)
+    let last = d.place("Last")
+    // Under the button, two lines down.
+    assert last.y == 84.0 + 40.0 && last.h == 20.0
+    let id = ui.key("root").child("note").child("side").child("panel")
+    let panel = d.scene.rect_of(id) ?? ui.Rect.zero()
+    assert panel.h == 60.0
+    d.page.lines = 30
+    d.redraw()
+    d.wait(300)
+    panel = d.scene.rect_of(id) ?? ui.Rect.zero()
+    assert panel.h > 100.0 && panel.y + panel.h <= 300.0
+}

@@ -1,16 +1,17 @@
-/// Panels of glass beside a control, on either side of it and along each edge.
+/// Panels of glass beside a control, on any side of it and along each edge.
 namespace miso_ui.popovers
 
 pub enum Msg { Pop(u64, kit.PopMsg), Loud(bool), Level(f32) }
 
 pub struct State {
-    pops: Vec<kit.Pop> = [.Closed, .Closed, .Closed, .Closed], loud: bool = true, level: f32 = 0.5
+    pops: Vec<kit.Pop> = [.Closed, .Closed, .Closed, .Closed, .Closed, .Closed], loud: bool = true, level: f32 = 0.5
 }
 
-const NAMES: [str; 4] = ["Below", "Centered", "At the End", "Above"]
-priv const PLACES: [kit.Placement; 4] = [
+const NAMES: [str; 6] = ["Below", "Centered", "At the End", "Above", "Before", "After"]
+priv const PLACES: [kit.Placement; 6] = [
     kit.Placement {}, kit.Placement { along: .Center, gap: 8.0 }, kit.Placement { along: .Trailing }
-    kit.Placement { side: .Above }
+    kit.Placement { side: .Above }, kit.Placement { side: .Before, along: .Center, gap: 8.0 }
+    kit.Placement { side: .After, along: .Center, gap: 8.0 }
 ]
 const PANES: u32 = miso_ui.NATIVE + 900
 
@@ -18,7 +19,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
     miso_ui.shelf(mut v, "Places", 28.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 28.0, gap: 12.0 }
-        for i in 0..4 {
+        for i in 0..NAMES.len() {
             let b = kit.Button { size: .Large, w: 104.0 }
             f.slot(mut v, 104.0) { mut v =>
                 let at = kit.anchor(v, "open")
@@ -28,15 +29,16 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
     miso_ui.shelf(mut v, "Closing", 17.0, w, p) { mut v =>
         miso_ui.say(
-            mut v, "help", "Escape, a press elsewhere or the button closes it.", 0.0, kit.Text.Body.font(), p.secondary
+            mut v, "help", "Escape, a press elsewhere or the button closes it. A panel is as tall as what is in it.",
+            0.0, kit.Text.Body.font(), p.secondary
         )
     }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    for i in 0..4 {
+    for i in 0..NAMES.len() {
         kit.popper(
-            mut v, "panel $i", s.pops[i], ui.Size { w: 240.0, h: 96.0 },
+            mut v, "panel $i", s.pops[i], ui.Size { w: 240.0, h: 0.0 },
             kit.Popper { at: PLACES[i], glass: PANES + i.to_u32() }, p, |m: kit.PopMsg| -> Msg { .Pop(i, m) }
         ) { mut v, _w, _h =>
             let ink = p.on_glass()
@@ -50,10 +52,10 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
                         |on| -> Msg { .Loud(on) }
                     )
                 }
-                kit.slider(
-                    mut v, "level", "Level", s.level, kit.Slider { w: 208.0, use: kit.Use { enabled: s.loud } }, p,
-                    |x| -> Msg { .Level(x) }
-                )
+                if s.loud {
+                    let look = kit.Slider { w: 208.0 }
+                    kit.slider(mut v, "level", "Level", s.level, look, p, |x| -> Msg { .Level(x) })
+                }
             }
         }
     }

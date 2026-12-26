@@ -120,7 +120,7 @@ priv const DIALOG_SCROLL: kit.scroll.Spec = kit.scroll.Spec {
 }
 
 /// Everything over the body, and the open column for it.
-fn dialog_open<Msg>(mut v: ui.View<Msg>, key: str, o: Dialog, p: Palette) -> DialogOpen {
+priv fn dialog_open<Msg>(mut v: ui.View<Msg>, key: str, o: Dialog, p: Palette) -> DialogOpen {
     let at = dialog_frame(v, o)
     let veil = dialog_veil(mut v, key, o, at, p)
     let face = v.open_col("panel", ui.Box { w: .Fixed(at.w), h: .Hug, style: v.style(dialog_face(o, p)) })
@@ -139,7 +139,7 @@ fn dialog_open<Msg>(mut v: ui.View<Msg>, key: str, o: Dialog, p: Palette) -> Dia
 }
 
 /// `says` are the messages of the buttons: confirm, other, cancel.
-fn dialog_close<Msg: std.Clone>(
+priv fn dialog_close<Msg: std.Clone>(
     mut v: ui.View<Msg>, move g: DialogOpen, o: Dialog, p: Palette, says: [Msg]
 ) {
     let DialogOpen { veil, face, area, body, .. } = move g
@@ -151,7 +151,7 @@ fn dialog_close<Msg: std.Clone>(
 }
 
 /// What takes the keyboard when the dialog with this `panel` opens.
-fn dialog_focus(panel: ui.Id, o: Dialog) -> ui.Id {
+priv fn dialog_focus(panel: ui.Id, o: Dialog) -> ui.Id {
     if o.focus.is_empty() {
         let safe = (o.danger || !o.ready) && !o.cancel.is_empty()
         return touch_id(panel.child("buttons").child(if safe { "cancel" } else { "confirm" }))

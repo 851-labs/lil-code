@@ -78,19 +78,47 @@ priv const POPPERS: u8 = 1
 @derive(Copy) struct PopAt { at: Option<ui.Rect> = .None, place: Option<ui.Place> = .None }
 struct PopGroups { holder: ui.Group, inner: Option<(ui.Group, ui.Group, ui.Group)> }
 
-/// Draws a panel of `size`, or smaller where there is less room. `body` draws what is on it.
+/// Draws a panel of `size`, or smaller where there is less room. `body` draws what is on it and gets its size. A
+/// height of 0 is as tall as what `body` draws; that gets a column of its own, and what is taller than the room
+/// scrolls.
 @inline
 pub fn popper<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, s: Pop, size: ui.Size, o: Popper, p: Palette, send: |PopMsg| -> Msg,
     body: |mut ui.View<Msg>, f32, f32| -> ()
 ) {
-    let a = pop_at(mut v, s, o) { _ => size }
     let id = popper_id(v, key)
+    let tall: Option<f32> = if size.h > 0.0 || !s.is_open() { .Some(size.h) } else { fitted(mut v, id) }
+    let a = pop_at(mut v, s, o) { _ => ui.Size { w: size.w, h: tall ?? 0.0 } }
+    // One that hasn't been measured is laid out unseen, as one whose control isn't known.
+    if tall is .None { a = PopAt { at: .Some(ui.Rect.new(0.0, o.top, size.w, UNMEASURED)) } }
     let g = pop_open(mut v, key, s, a, o, p)
-    if a.at is .Some(r) { body(mut v, r.w, r.h) }
+    if a.at is .Some(r) {
+        let fits: Option<Fit> = if size.h > 0.0 { .None } else { .Some(fit_open(mut v, r)) }
+        body(mut v, r.w, r.h)
+        if move fits is .Some(f) { fit_close(mut v, move f, p) }
+    }
     let says: Vec<Msg> = []
     for m in pop_says(mut v, id, s, a, o, p) { says.push(send(m)) }
     pop_close(mut v, s, a, move g, says)
+}
+
+/// The height to lay out a panel in that hasn't been measured.
+priv const UNMEASURED: f32 = 100.0
+
+/// How tall the content of the panel at `id` came out, or `.None` in the draws before anyone knows.
+priv fn fitted<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> Option<f32> {
+    if v.place_of(kit.scroll.content(id.child("fit")).child("all")) is .Some(at) { .Some(at.rect.h) } else { .None }
+}
+priv struct Fit { area: kit.scroll.OpenArea, all: ui.Group }
+priv fn fit_open<Msg>(mut v: ui.View<Msg>, r: ui.Rect) -> Fit {
+    let size = ui.Box { w: .Fixed(r.w), h: .Fixed(r.h) }
+    let area = kit.scroll.open_area(mut v, "fit", size, kit.scroll.Spec {})
+    Fit { area: move area, all: v.open_col("all", ui.Box { h: .Hug }) }
+}
+priv fn fit_close<Msg>(mut v: ui.View<Msg>, move f: Fit, p: Palette) {
+    let Fit { area, all } = move f
+    v.end(move all)
+    kit.scroll.close_area(mut v, move area, p, kit.scroll.Spec {})
 }
 
 /// `fit` measures the panel for the room there is.
