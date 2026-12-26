@@ -120,11 +120,12 @@ priv fn rule(mut v: ui.View<Msg>, key: str, w: f32, h: f32, p: kit.Palette) {
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Width(x) => s.share = x
-        .Tool(id) => s.press(id)
+        // From a menu, so there is no button to open another one under.
+        .Tool(id) => if id == "scheme" { cmds.context_menu(schemes()) } else { s.press(id) }
         .Step(id) => s.said = "Step $id"
-        .View(id) => s.view = move id
+        .View(id) => s.choose(id)
         .Tools(m) => match kit.bars.answer(move m, mut cmds) {
-            .Some(.Item(id)) => if id == "scheme" { schemes(mut cmds) } else { s.press(id) }
+            .Some(.Item(id)) => if id == "scheme" { cmds.pull_down(schemes()) } else { s.press(id) }
             .Some(.More(hidden)) => cmds.pull_down(kit.bars.more_tools(s.tools, hidden) { move id => .Tool(move id) })
             .None => {}
         }
@@ -134,14 +135,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             .None => {}
         }
         .Rail(m) => match kit.bars.answer(move m, mut cmds) {
-            .Some(.Item(id)) => {
-                if s.views.any({ i => i.id == id && i.foot }) {
-                    s.said = "Opened $id"
-                } else {
-                    // The chosen one closes the side bar.
-                    s.view = if s.view == id { "" } else { move id }
-                }
-            }
+            .Some(.Item(id)) => s.choose(id)
             .Some(.More(hidden)) => cmds.pull_down(kit.bars.more_items(s.views, hidden) { move id => .View(move id) })
             .None => {}
         }
@@ -149,11 +143,21 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     }
 }
 
-priv fn schemes(mut cmds: ui.Cmds<Msg>) {
+/// Something in the rail, pressed there or in its menu.
+priv fn State.choose(mut s: State, id: str) {
+    if s.views.any({ i => i.id == id && i.foot }) {
+        s.said = "Opened $id"
+        return
+    }
+    // The chosen one closes the side bar.
+    s.view = if s.view == id { "" } else { id.clone() }
+}
+
+priv fn schemes() -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     m.item("Debug", .Tool("Debug"))
     m.item("Release", .Tool("Release"))
-    cmds.pull_down(move m)
+    m
 }
 
 priv fn State.press(mut s: State, id: str) {

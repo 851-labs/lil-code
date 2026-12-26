@@ -104,7 +104,8 @@ priv fn tool_width<Msg>(mut v: ui.View<Msg>, t: Tool, font: ui.Font) -> f32 {
     }
 }
 
-/// The menu of the tools that don't fit, with the same checks. A tool with a menu of its own opens it from there.
+/// The menu of the tools that don't fit, with the same checks. For a tool with a menu
+/// of its own, answer with `cmds.context_menu`: the row has no place for it.
 pub fn more_tools<Msg>(tools: [Tool], hidden: Vec<str>, send: |move str| -> Msg) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     let line = false
