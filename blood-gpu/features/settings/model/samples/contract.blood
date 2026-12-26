@@ -1,0 +1,33 @@
+/// What every working layer of the settings service has to do. The mock and the live layer both run it.
+namespace model.settings.samples
+
+/// Waits for the answer to `ticket`. Only that one may come. `rest` lets the layer work.
+priv fn answer_to(ticket: core.Ticket, rest: || -> () from { rest }) -> str needs { model.settings.Service } {
+    for _ in 0..400 {
+        for heard in model.settings.Service.take() {
+            return if heard.ticket == ticket { "${heard.event}" } else { "the answer to something else" }
+        }
+        rest()
+    }
+    "no answer"
+}
+
+/// The first start of an app, two changes and the next start. Compare what it returns with `SETTINGS_STORY`.
+pub fn settings_story(rest: || -> () from { rest }) -> Vec<str> needs { model.settings.Service } {
+    let told = [answer_to(model.settings.Service.load()) { => rest() }]
+    told.push(answer_to(model.settings.Service.save(model.settings.Preferences { animations: false })) { => rest() })
+    told.push(answer_to(model.settings.Service.save(model.settings.Preferences { timestamps: false })) { => rest() })
+    told.push(answer_to(model.settings.Service.load()) { => rest() })
+    told
+}
+pub const SETTINGS_STORY: [str; 4] = [
+    "Event.Loaded { 0: Preferences { animations: true, timestamps: true } }", "Event.Saved", "Event.Saved"
+    "Event.Loaded { 0: Preferences { animations: true, timestamps: false } }"
+]
+
+test "the mock of settings keeps the contract" {
+    let held = std.sync.Mutex.new(SettingsWorld.new())
+    let told = provide { SettingsMock(held) } { settings_story() { => () } }
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert told == [s.clone() for s in SETTINGS_STORY]
+}

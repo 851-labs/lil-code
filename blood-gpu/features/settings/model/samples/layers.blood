@@ -1,0 +1,49 @@
+/// The preferences without a file. The caller keeps what was saved, as with `model.server.samples.ServerMock`, and can
+/// have every save refused.
+namespace model.settings.samples
+
+pub struct SettingsWorld {
+    pub saved: model.settings.Preferences = model.settings.Preferences {}
+    pub refuses: bool = false
+    priv made: u64 = 0
+    priv coming: Vec<model.settings.Heard> = []
+}
+pub fn SettingsWorld.new() -> SettingsWorld { SettingsWorld {} }
+priv fn SettingsWorld.answer(mut w: SettingsWorld, event: model.settings.Event) -> core.Ticket {
+    w.made += 1
+    let ticket = core.Ticket.new(w.made)
+    w.coming.push(model.settings.Heard { ticket, event })
+    ticket
+}
+
+pub layer SettingsMock(held: view Mutex<SettingsWorld>): model.settings.Service {
+    fn load() -> core.Ticket { held.with { mut w => w.answer(.Loaded(w.saved)) } }
+    fn save(to: model.settings.Preferences) -> core.Ticket {
+        held.with { mut w =>
+            if w.refuses { return w.answer(.NotSaved) }
+            w.saved = to
+            w.answer(.Saved)
+        }
+    }
+    fn take() -> Vec<model.settings.Heard> { held.with { mut w => std.mem.replace(mut w.coming, []) } }
+}
+
+/// An owner of preferences for a gallery or a test, with the mock behind it.
+pub struct Keeper { pub kept: model.settings.Kept, pub world: SettingsWorld }
+pub fn Keeper.new() -> Keeper {
+    let held = std.sync.Mutex.new(SettingsWorld.new())
+    let kept = provide { SettingsMock(held) } {
+        let kept = model.settings.Kept.load()
+        for heard in model.settings.Service.take() { let _ = kept.hear(heard) }
+        kept
+    }
+    Keeper { kept, world: std.sync.Mutex.into_inner(move held) }
+}
+pub fn Keeper.save(mut k: Keeper, to: model.settings.Preferences) {
+    let held = std.sync.Mutex.new(std.mem.replace(mut k.world, .new()))
+    provide { SettingsMock(held) } {
+        k.kept.save(to)
+        for heard in model.settings.Service.take() { let _ = k.kept.hear(heard) }
+    }
+    k.world = std.sync.Mutex.into_inner(move held)
+}

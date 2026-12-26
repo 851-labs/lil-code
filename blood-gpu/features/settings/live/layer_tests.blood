@@ -1,0 +1,40 @@
+namespace live.settings
+
+/// What the story of the contract comes to with a file in `folder`.
+priv fn story(folder: str) -> Vec<str> needs {
+    std.sys.Fs, std.tasks.Tasks, connection.link.Wake, connection.link.Bell
+} {
+    let (line, way) = line()
+    let held = std.sync.Mutex.new(SettingsLink.new(line))
+    let told = scope {
+        let work = fork { serve(way, folder) }
+        defer std.tasks.Task.cancel(move work)
+        provide { Settings(held) } { model.settings.samples.settings_story() { => connection.link.Bell.wait() } }
+    }
+    line.close(move way)
+    let _ = std.sync.Mutex.into_inner(move held)
+    told
+}
+
+test "the live layer of settings keeps the contract, and a file it can’t use is replaced by a change" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell } {
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let own = "${std.sys.Fs.resolve(folder.path())?}/app"
+        let usual = [s.clone() for s in model.settings.samples.SETTINGS_STORY]
+        assert story(own) == usual
+        connection.service.write_private(own, NAME, "{\"timestamps\":")?
+        let told = story(own)
+        assert told[0] == "Event.Unreadable" && told.slice(1, 4) == usual.slice(1, 4)
+        // A preference that the file doesn't name has its usual value.
+        connection.service.write_private(own, NAME, "{\"animations\":false,\"later\":1}")?
+        assert story(own)[0] == "Event.Loaded { 0: Preferences { animations: false, timestamps: true } }"
+    }
+}
+
+test "a change that has nowhere to go says so" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell } {
+        let told = story("/nowhere/app")
+        assert told[1] == "Event.NotSaved" && told[2] == "Event.NotSaved"
+    }
+}

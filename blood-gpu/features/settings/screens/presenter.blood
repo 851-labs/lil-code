@@ -1,7 +1,7 @@
 /// Settings in a window of its own. Each owner has one, and keeps it while the window is closed, with its history:
 ///
 ///     sh.window(.Settings, "Settings", client.settings.window(look), .Settings(.Close))
-///     sh.shows(desk.revision(work))
+///     sh.shows(desk.revision(changes))
 ///     sh.on_open(.Settings(.Starts))
 ///     // It draws with `desk.draw`, and answers its messages with `desk.on`.
 namespace client.settings
@@ -34,14 +34,17 @@ pub fn Presenter.open(host: model.accounts.Host) -> Presenter needs { model.serv
 }
 
 /// Changes with everything that the window shows and that its own messages don't change.
-pub fn Presenter.revision(s: Presenter, work: client.workspace.Workspace) -> u64 { work.changes + s.told }
+/// `changes` counts those of the app and the preferences.
+pub fn Presenter.revision(s: Presenter, changes: u64) -> u64 { changes + s.told }
 
-pub fn Presenter.draw(s: Presenter, work: client.workspace.Workspace, mut v: ui.View<Msg>) {
+pub fn Presenter.draw(
+    s: Presenter, app: model.window.App, chosen: model.settings.Preferences, problem: str, mut v: ui.View<Msg>
+) {
     s.settings.bind_keys(mut v)
     let p = kit.palette_of(v.look())
-    let (w, h) = (v.width(), v.height())
+    let size = ui.Size { w: v.width(), h: v.height() }
     v.stack("window", ui.Box { h: .Fill }) { mut v =>
-        s.settings.draw(work, p, w, h, mut v)
+        s.settings.draw(app, chosen, problem, p, size, mut v)
         s.settings.draw_over(p, mut v)
     }
 }
@@ -55,11 +58,11 @@ pub fn Presenter.next(s: Presenter) -> Option<Msg> {
 
 /// Answers what the owner has to do.
 pub fn Presenter.on(
-    mut s: Presenter, move msg: Msg, work: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+    mut s: Presenter, move msg: Msg, app: model.window.App, chosen: model.settings.Preferences, mut cmds: ui.Cmds<Msg>
 ) -> Out needs { model.server.Service } {
     if msg is .Opened(_) { s.fresh = false }
     if msg is .Starts { s.fresh = true }
-    s.settings.on(move msg, work, mut cmds)
+    s.settings.on(move msg, app, chosen, mut cmds)
 }
 
 pub fn Presenter.hear(mut s: Presenter, move heard: model.server.Heard) {
@@ -77,7 +80,7 @@ fn act(s: client.shortcuts.Shortcut) -> Option<Msg> {
     match s {
         .Back => .Some(.Go(-1)), .Forward => .Some(.Go(1))
         .General => .Some(.Show(.General)), .Accounts => .Some(.Show(.Accounts)), .Shortcuts => .Some(.Show(.Shortcuts))
-        .NextSection => .Some(.Beside(.Next)), .PreviousSection => .Some(.Beside(.Previous))
+        .NextSection => .Some(.Beside(1)), .PreviousSection => .Some(.Beside(-1))
         .Previous | .Next | .Nth | .New | .Send | .Newline | .Review | .Stop => .None
         .Palette | .Sidebar | .Inspector | .Settings => .None
         .Find | .PreviousExample | .NextExample | .Reset | .Close | .Minimize | .Hide | .Quit => .None

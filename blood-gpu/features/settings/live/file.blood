@@ -1,0 +1,46 @@
+/// The file, and the one task that reads and writes it.
+namespace live.settings
+
+const NAME: str = "Settings.json"
+priv const LIMIT: u64 = 65_536
+
+/// A file from before a preference existed has no word about it.
+@derive(std.Json)
+priv struct Saved {
+    @std.Json(omit_empty: true) animations: Option<bool> = .None
+    @std.Json(omit_empty: true) timestamps: Option<bool> = .None
+}
+
+/// Does jobs in their order until the line is closed. `folder` is the app's own.
+pub fn serve(
+    way: std.sync.Channel<connection.link.Far<Asked, model.settings.Heard>>
+    folder: str
+) needs { std.sys.Fs, connection.link.Wake } {
+    let far = way.recv() ?? return
+    while far.next() is .Some(asked) {
+        let event: model.settings.Event = match asked.job {
+            .Load => load(folder)
+            .Save(to) => save(folder, to)
+            .Settle { round } => {
+                far.settle(round)
+                continue
+            }
+        }
+        far.post(model.settings.Heard { ticket: asked.ticket, event })
+    }
+    connection.link.Far.hang_up<Asked, model.settings.Heard>(move far)
+}
+priv fn load(folder: str) -> model.settings.Event needs { std.sys.Fs } {
+    let usual = model.settings.Preferences {}
+    let found = connection.service.read_private(std.path.join(folder, NAME), LIMIT) ?? return .Unreadable
+    let .Some(text) = found else { return .Loaded(usual) }
+    let saved = std.json.decode<Saved>(text) ?? return .Unreadable
+    .Loaded(model.settings.Preferences {
+        animations: saved.animations ?? usual.animations, timestamps: saved.timestamps ?? usual.timestamps
+    })
+}
+priv fn save(folder: str, to: model.settings.Preferences) -> model.settings.Event needs { std.sys.Fs } {
+    let text = std.json.encode(Saved { animations: .Some(to.animations), timestamps: .Some(to.timestamps) })
+    connection.service.write_private(folder, NAME, text) ?? return .NotSaved
+    .Saved
+}

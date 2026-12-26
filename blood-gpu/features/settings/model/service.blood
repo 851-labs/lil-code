@@ -1,0 +1,15 @@
+/// Keeping the preferences. Whoever runs the app provides a layer: `live.settings.Settings` for a file,
+/// `model.settings.samples.SettingsMock` for the galleries and tests.
+namespace model.settings
+
+/// Whatever gives a ticket gets one answer for it. Nothing here waits.
+pub service Service {
+    /// What was saved, or the defaults before the first time.
+    fn load() -> core.Ticket
+    /// Saves happen in the order of the calls.
+    fn save(to: Preferences) -> core.Ticket
+    /// The answers since the last call.
+    fn take() -> Vec<Heard>
+}
+pub struct Heard { pub ticket: core.Ticket, pub event: Event }
+@derive(Copy, Eq, Show) pub enum Event { Loaded(Preferences), Saved, Unreadable, NotSaved }

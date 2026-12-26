@@ -14,7 +14,7 @@ namespace client.shortcuts
     Undo, Redo, Cut, Copy, Paste, SelectAll
 }
 
-@derive(Copy, Eq, Show, std.Variants) enum Group {
+@derive(Copy, Eq, Show, std.Variants) pub enum Group {
     Navigation, Threads, Window, Settings, Pixelbook, Application, Editing
 }
 

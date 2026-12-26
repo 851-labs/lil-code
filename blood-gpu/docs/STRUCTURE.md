@@ -6,9 +6,10 @@ Each package uses only those below it. `./b style` compares both tables here wit
 
 | Package | What it is | Uses |
 |---|---|---|
-| `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `brand`, `model`, `core`, `model.accounts`, `model.server`, `client.chrome`, `client.accounts`, `client.server`, `text`, `ui` |
+| `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `brand`, `model`, `core`, `model.accounts`, `model.server`, `client.chrome`, `client.accounts`, `client.server`, `model.settings`, `client.settings`, `client.shortcuts`, `text`, `ui` |
 | `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `text`, `ui` |
-| `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `core`, `model.accounts`, `model.server`, `client.chrome`, `client.accounts`, `client.server`, `ui` |
+| `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `core`, `model.accounts`, `client.chrome`, `model.settings`, `client.settings`, `client.shortcuts`, `client.server`, `ui` |
+| `pkg/shortcuts` | Every shortcut of the app, and the lists that show them | `kit`, `ui` |
 | `pkg/chrome` | What the screens draw alike, and the symbols for what the model names | `kit`, `brand`, `model`, `model.accounts`, `ui` |
 | `pkg/replay` | The frame HUD, replays, captures, the picture check and the bench report | `kit`, `ui` |
 | `pkg/brand` | The marks of companies and tools | `kit`, `ui` |
@@ -30,7 +31,7 @@ A folder groups files, and a namespace can span folders. Inside a package a fold
 |---|---|
 | `apps/pixelbook` | files, `gallery`, `catalog`, `examples`, `benchmarks`, `stress`, `samples`, `story` |
 | `apps/miso-ui` | files, `window`, `page`, `sections`, `parts` |
-| `pkg/client` | `demo`, `window`, `samples`, `settings`, `sidebar`, `composer`, `changes`, `transcript`, `setup`, `workspace`, `shortcuts` |
+| `pkg/client` | `demo`, `window`, `samples`, `sidebar`, `composer`, `changes`, `transcript`, `setup`, `workspace` |
 | `pkg/kit` | `testing` |
 | `pkg/kit` | `composer` |
 | `pkg/kit` | `dock` |
@@ -99,7 +100,7 @@ The owner joins a part with `v.scope(key, OwnerMsg.Part)` for drawing and `cmds.
 ## Where new code goes
 
 - A control or a token that two screens need: `pkg/kit`, with a section in Miso UI.
-- What belongs to one feature: `features/NAME`, with its rules in `model`, its screens in `screens` and the server's side in `live`. Accounts and server access are there. Their packages are called `model.accounts`, `client.accounts` and `live.accounts`.
+- What belongs to one feature: `features/NAME`, with its rules in `model`, its screens in `screens` and the server's side in `live`. Accounts, server access and settings are there. Their packages are called `model.accounts`, `client.accounts` and `live.accounts`.
 - A screen or a part of the app that isn't there yet: `pkg/client`, with a story in Pixelbook.
 - State and rules without drawing: `pkg/model`.
 - A call into AppKit: a small `.m` file in the package that needs it, behind an `extern service`.
@@ -110,8 +111,8 @@ In `client` a part's state is `State`, or has a name of its own where the window
 
 ### A setting
 
-1. Add a field to `Preferences` in `client/workspace/workspace.blood`.
-2. Give it a row in `client/settings/pages.blood` and a `Msg` in `settings.blood` that returns `Out.Prefer`.
+1. Add a field to `Preferences` in `features/settings/model/preferences.blood`, and to `Saved` in `live/file.blood` there.
+2. Give it a row in `pages.blood` in its `screens`, and a `Msg` in `settings.blood` that returns `Out.Prefer`.
 3. Apply it in `Window.heed_settings` in `client/window/window.blood`, which runs whenever the workspace changed. The test "the window heeds every preference" fails until it knows the new one: check there that the window follows it.
 
 ### A transcript row

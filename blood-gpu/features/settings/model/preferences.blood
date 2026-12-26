@@ -1,0 +1,40 @@
+/// What a person chose in Settings, for every window of the app.
+///
+/// The app has one `Kept`. Whoever changes a preference tells the app, which shows it in every window at once and
+/// has it saved:
+///
+///     let kept = model.settings.Kept.load()
+///     kept.save(to)                                       // a switch was pressed
+///     for heard in Service.take() {
+///         if kept.hear(heard) is .Some(to) { .. }          // show these from now on
+///     }
+namespace model.settings
+
+@derive(Copy, Eq, Show) pub struct Preferences {
+    /// Whether panes slide and rows fold.
+    pub animations: bool = true
+    pub timestamps: bool = true
+}
+
+pub struct Kept {
+    /// What the last answer is for. Older ones don't count any more.
+    priv asked: core.Ticket
+    /// Why the preferences won't be there the next time, or nothing. A person reads it.
+    pub problem: str = ""
+}
+/// Asks for what was saved. Until it comes, the defaults hold.
+pub fn Kept.load() -> Kept needs { Service } { Kept { asked: Service.load() } }
+pub fn Kept.save(mut k: Kept, to: Preferences) needs { Service } { k.asked = Service.save(to) }
+
+/// Returns what was saved, once, if the person hasn't chosen anything since.
+pub fn Kept.hear(mut k: Kept, heard: Heard) -> Option<Preferences> {
+    if heard.ticket != k.asked { return .None }
+    k.problem = ""
+    match heard.event {
+        .Loaded(saved) => return .Some(saved)
+        .Saved => ()
+        .Unreadable => { k.problem = "Couldn’t read the saved settings. Your next change replaces them." }
+        .NotSaved => { k.problem = "Couldn’t save this change. It lasts until you quit Miso." }
+    }
+    .None
+}

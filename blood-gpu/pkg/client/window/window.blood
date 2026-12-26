@@ -40,6 +40,8 @@ pub enum Msg {
     Settings(client.settings.Section)
     /// Open a web page.
     Open(str)
+    /// The person chose this here. The window has it already. Tell the others, and have it saved.
+    Prefer(model.settings.Preferences)
     /// Read this aloud and call `hush` at the end, or stop reading.
     Speak(str), Quiet
 }
@@ -310,8 +312,10 @@ priv fn Window.on_side(mut w: Window, move m: client.sidebar.Msg, mut cmds: ui.C
         }
         .Compose => w.leave_keyboard(.Composer, mut cmds)
         .Timestamps(on) => {
-            w.work.prefer(client.workspace.Preferences { timestamps: on, ..w.work.preferences })
+            let to = model.settings.Preferences { timestamps: on, ..w.work.preferences }
+            w.work.prefer(to)
             w.sync(mut cmds)
+            return .Prefer(to)
         }
         .Nothing => w.sidebar.sync(w.work.app, cmds.now())
     }

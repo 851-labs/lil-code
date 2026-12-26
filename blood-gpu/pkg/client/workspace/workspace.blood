@@ -13,17 +13,10 @@ namespace client.workspace
 /// An approval that a person has to confirm in a sheet first.
 pub struct Review { pub ticket: model.window.Ticket, pub approval: model.conversation.Approval, pub allow: bool }
 
-/// What a person chose in Settings, for every view of the workspace.
-@derive(Copy, Eq, Show) pub struct Preferences {
-    /// Whether panes slide and rows fold.
-    pub animations: bool = true
-    pub timestamps: bool = true
-}
-
 pub struct Workspace {
     pub app: model.window.App
     /// `prefer` changes them.
-    pub preferences: Preferences = Preferences {}
+    pub preferences: model.settings.Preferences = model.settings.Preferences {}
     /// Back and Forward.
     pub history: model.window.NavigationHistory
     pub review: Option<Review> = .None
@@ -69,7 +62,7 @@ pub fn Workspace.refresh(mut w: Workspace) {
 }
 
 /// Takes on other preferences.
-pub fn Workspace.prefer(mut w: Workspace, to: Preferences) {
+pub fn Workspace.prefer(mut w: Workspace, to: model.settings.Preferences) {
     if to == w.preferences { return }
     w.preferences = to
     w.refresh()

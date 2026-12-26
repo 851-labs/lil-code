@@ -211,7 +211,7 @@ test "panes slide, or are there at once when Settings has motion off" {
     assert d.scene.rect_of(main) is .Some(r) && r.w > W - 254.0 && r.w < W
     d.frames(80)
     assert d.scene.rect_of(main) is .Some(r) && r.w == W
-    d.page.one.window.work.prefer(client.workspace.Preferences { animations: false })
+    d.page.one.window.work.prefer(model.settings.Preferences { animations: false })
     d.say(.One(.Window(.Toggle(.Side))))
     d.frames(2)
     assert d.scene.rect_of(main) is .Some(r) && r.w == W - 254.0
@@ -219,10 +219,10 @@ test "panes slide, or are there at once when Settings has motion off" {
 
 test "the window heeds every preference" {
     // A new one: apply it in `Window.heed_settings`, and check below that the window follows it.
-    assert "${client.workspace.Preferences {}}" == "Preferences { animations: true, timestamps: true }"
+    assert "${model.settings.Preferences {}}" == "Preferences { animations: true, timestamps: true }"
     let d = desk()
     for on in [false, true] {
-        d.page.one.window.work.prefer(client.workspace.Preferences { animations: on, timestamps: on })
+        d.page.one.window.work.prefer(model.settings.Preferences { animations: on, timestamps: on })
         d.say(.One(.Window(.Select(.new("sidebar-shortcuts")))))
         let w = d.page.one.window
         assert w.sidebar.list.still == !on && w.slots.files.list.still == !on

@@ -20,6 +20,7 @@ pub struct State {
     work: client.workspace.Workspace
     settings: client.settings.Settings
     servers: model.server.samples.ServerWorld
+    keeper: model.settings.samples.Keeper
 }
 
 pub fn start(variant: u64) -> State {
@@ -28,13 +29,15 @@ pub fn start(variant: u64) -> State {
     let held = std.sync.Mutex.new(model.server.samples.ServerWorld.both_macs())
     let settings = provide { model.server.samples.ServerMock(held) } {
         let settings = client.settings.Settings.open(work.app.draft().identity.host, glass)
-        settings.select(client.settings.Section.values()[variant], work, 0)
+        settings.select(client.settings.Section.values()[variant], work.app, work.preferences, 0)
         for heard in move model.server.Service.take() { settings.hear(move heard) }
         settings
     }
     settings.lights = true
     settings.corners = 12.0
-    State { work: move work, settings: move settings, servers: std.sync.Mutex.into_inner(move held) }
+    State {
+        work: move work, settings: move settings, servers: std.sync.Mutex.into_inner(move held), keeper: .new()
+    }
 }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
@@ -43,7 +46,7 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     v.scope("settings", |move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut v =>
-        s.settings.draw(s.work, p, area.w, area.h, mut v)
+        s.settings.draw(s.work.app, s.work.preferences, s.keeper.kept.problem, p, area, mut v)
     }
 }
 
@@ -59,12 +62,13 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
     provide { model.server.samples.ServerMock(held) } {
         if move m is .Settings(m) {
             let out = c.scope(|move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut c =>
-                s.settings.on(move m, s.work, mut c)
+                s.settings.on(move m, s.work.app, s.work.preferences, mut c)
             }
             match move out {
                 .Do(action) => s.work.perform(move action, c.now())
                 .Prefer(to) => {
                     s.work.prefer(to)
+                    s.keeper.save(to)
                     host.report("Example preferences changed")
                 }
                 .Close | .Nothing => ()

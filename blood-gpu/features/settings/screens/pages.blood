@@ -12,20 +12,21 @@ priv fn page(w: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>, f32| -> ()) {
 }
 
 fn Settings.general(
-    s: Settings, work: client.workspace.Workspace, p: kit.Palette, w: f32, mut v: ui.View<Msg>
+    s: Settings, app: model.window.App, chosen: model.settings.Preferences, problem: str, p: kit.Palette, w: f32
+    mut v: ui.View<Msg>
 ) {
-    let app = work.app
     let identity = app.draft().identity
     let account = match app.account() { .Some(a) => a.name.clone(), .None => "Unavailable" }
+    let note = if problem.is_empty() { "Animations also follow the Reduce Motion setting in macOS." } else { problem.clone() }
     page(w, mut v) { mut v, w =>
         kit.form_group(
-            mut v, "appearance", "Appearance", "Animations also follow the Reduce Motion setting in macOS.", w, p,
+            mut v, "appearance", "Appearance", note, w, p,
         ) { mut v =>
             kit.form_row(mut v, "animations", kit.FormRow { title: ANIMATE.clone(), first: true, w }, p) { mut v =>
-                s.toggle(ANIMATE, work.preferences.animations, p, mut v) { on => .Animations(on) }
+                s.toggle(ANIMATE, chosen.animations, p, mut v) { on => .Animations(on) }
             }
             kit.form_row(mut v, "timestamps", kit.FormRow { title: STAMP.clone(), w }, p) { mut v =>
-                s.toggle(STAMP, work.preferences.timestamps, p, mut v) { on => .Timestamps(on) }
+                s.toggle(STAMP, chosen.timestamps, p, mut v) { on => .Timestamps(on) }
             }
         }
         kit.form_group(

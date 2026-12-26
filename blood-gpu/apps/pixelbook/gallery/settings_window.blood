@@ -13,12 +13,15 @@ struct SettingsDesk {
     asked: u64 = 0
     presenter: client.settings.Presenter
     servers: model.server.samples.ServerWorld
+    keeper: model.settings.samples.Keeper
 }
 
 fn SettingsDesk.new(key: SettingsKey) -> SettingsDesk {
     let held = std.sync.Mutex.new(model.server.samples.ServerWorld.both_macs())
     let presenter = provide { model.server.samples.ServerMock(held) } { client.settings.Presenter.open(.Mac) }
-    let k = SettingsDesk { key, presenter: move presenter, servers: std.sync.Mutex.into_inner(move held) }
+    let k = SettingsDesk {
+        key, presenter: move presenter, servers: std.sync.Mutex.into_inner(move held), keeper: .new()
+    }
     let _ = k.hear(0)
     k
 }
@@ -95,13 +98,18 @@ fn SettingsDesk.run(
     let now = cmds.now()
     k.servers.at(now)
     let held = std.sync.Mutex.new(std.mem.replace(mut k.servers, model.server.samples.ServerWorld.both_macs()))
-    let out = provide { model.server.samples.ServerMock(held) } { k.presenter.on(move msg, work, mut cmds) }
+    let out = provide { model.server.samples.ServerMock(held) } {
+        k.presenter.on(move msg, work.app, work.preferences, mut cmds)
+    }
     k.servers = std.sync.Mutex.into_inner(move held)
     let _ = k.hear(now)
     for words in move k.presenter.take_words() { cmds.announce(words) }
     match move out {
         .Do(action) => work.perform(move action, now)
-        .Prefer(to) => work.prefer(to)
+        .Prefer(to) => {
+            work.prefer(to)
+            k.keeper.save(to)
+        }
         .Close => k.open = false
         .Nothing => ()
     }
@@ -138,11 +146,15 @@ fn State.draw_settings(s: State, key: SettingsKey, mut v: ui.View<Msg>) {
     let .Some(i) = s.desks.all.find_index({ k => k.key == key }) else { return }
     if !s.has_example(key) { return }
     let p = s.desks.all[i].presenter
+    let problem = s.desks.all[i].keeper.kept.problem
     v.scope("settings", |move m: client.settings.Msg| -> Msg { .Settings(key, move m) }) { mut v =>
         match s.page.sections[key.section].live {
-            .Panels(s) => p.draw(s.demo.window.work, mut v)
-            .Composer(s) => p.draw(s.session.data.work, mut v)
-            .TranscriptStress(s) => p.draw(s.scene.writer.data.work, mut v)
+            .Panels(s) => p.draw(s.demo.window.work.app, s.demo.window.work.preferences, problem, mut v)
+            .Composer(s) => p.draw(s.session.data.work.app, s.session.data.work.preferences, problem, mut v)
+            .TranscriptStress(s) => {
+                let work = s.scene.writer.data.work
+                p.draw(work.app, work.preferences, problem, mut v)
+            }
             _ => {}
         }
     }
@@ -151,9 +163,9 @@ fn State.draw_settings(s: State, key: SettingsKey, mut v: ui.View<Msg>) {
 /// What a settings window shows of its example's workspace, which changes there too.
 fn State.settings_revision(s: State, k: SettingsDesk) -> u64 {
     match s.page.sections[k.key.section].live {
-        .Panels(s) => k.presenter.revision(s.demo.window.work)
-        .Composer(s) => k.presenter.revision(s.session.data.work)
-        .TranscriptStress(s) => k.presenter.revision(s.scene.writer.data.work)
+        .Panels(s) => k.presenter.revision(s.demo.window.work.changes)
+        .Composer(s) => k.presenter.revision(s.session.data.work.changes)
+        .TranscriptStress(s) => k.presenter.revision(s.scene.writer.data.work.changes)
         _ => 0
     }
 }

@@ -1,0 +1,41 @@
+/// The settings service with a file behind it. Provide it on the thread that has the windows:
+///
+///     let (line, way) = live.settings.line()
+///     let held = std.sync.Mutex.new(live.settings.SettingsLink.new(line))
+///     provide { live.settings.Settings(held) } { .. }
+///
+/// `live.settings.serve(way, files.folder)` runs in the background meanwhile. `line.close(move way)` ends it.
+namespace live.settings
+
+pub enum Job {
+    Load, Save(model.settings.Preferences)
+    /// The app quits: says when everything before this is done.
+    Settle { round: u64 }
+}
+pub struct Asked { priv ticket: core.Ticket, priv job: Job }
+
+pub fn line() -> (
+    connection.link.Line<Asked, model.settings.Heard>
+    std.sync.Channel<connection.link.Far<Asked, model.settings.Heard>>
+) { connection.link.line<Asked, model.settings.Heard>() }
+
+pub struct SettingsLink { priv line: connection.link.Line<Asked, model.settings.Heard>, priv made: u64 = 0 }
+pub fn SettingsLink.new(line: connection.link.Line<Asked, model.settings.Heard>) -> SettingsLink {
+    SettingsLink { line: line.clone() }
+}
+priv fn SettingsLink.ask(mut a: SettingsLink, move job: Job) -> core.Ticket {
+    a.made += 1
+    let ticket = core.Ticket.new(a.made)
+    a.line.send(Asked { ticket, job: move job })
+    ticket
+}
+/// Waits until every change so far is saved, but not after `until`, in the clock's milliseconds.
+pub fn SettingsLink.settle(a: SettingsLink, until: u64) -> bool needs { std.sys.Clock } {
+    a.line.settle(until, { round => Asked { ticket: .new(0), job: .Settle { round } } })
+}
+
+pub layer Settings(held: view Mutex<SettingsLink>): model.settings.Service {
+    fn load() -> core.Ticket { held.with { mut a => a.ask(.Load) } }
+    fn save(to: model.settings.Preferences) -> core.Ticket { held.with { mut a => a.ask(.Save(to)) } }
+    fn take() -> Vec<model.settings.Heard> { held.with { mut a => a.line.take() } }
+}

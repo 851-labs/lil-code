@@ -61,7 +61,8 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
                 }
                 .Quiet => host.hush()
                 .Settings(section) => host.show_settings(section)
-                .Nothing => {}
+                // The window has the preference already, and nobody saves it here.
+                .Prefer(_) | .Nothing => {}
             }
         }
         .Listen => if s.demo.window.is_speaking() {

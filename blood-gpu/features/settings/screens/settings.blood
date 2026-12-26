@@ -1,11 +1,11 @@
 /// What the settings window shows: its sections in a sidebar, with a history, and the page of the one in front.
-/// The workspace lives with the owner, who also changes it.
+/// The owner has the app and the preferences that it shows, and changes both.
 ///
 ///     let s = Settings.open(.Mac, glass)
 ///     s.lights = true
-///     let out = s.on(msg, work, mut cmds)
+///     let out = s.on(msg, app, chosen, mut cmds)
 ///     for heard in model.server.Service.take() { s.hear(move heard) }
-///     s.draw(work, kit.palette(false), 900.0, 612.0, mut v)
+///     s.draw(app, chosen, kept.problem, p, ui.Size { w: 900.0, h: 612.0 }, mut v)
 ///     s.draw_over(p, mut v)
 namespace client.settings
 
@@ -35,7 +35,7 @@ pub enum Msg {
     Keyboard(Side)
     Tip(kit.TipMsg)
     /// Keys of its own window: a section, the one after or before, and closing it.
-    Key(kit.commands.StrokeMsg), Show(Section), Beside(client.sidebar.Neighbor), Close
+    Key(kit.commands.StrokeMsg), Show(Section), Beside(i32), Close
     /// A window opens. The owner sends it before the first frame.
     Starts
     /// The window opened, and its keyboard belongs there, or in the sidebar.
@@ -45,9 +45,10 @@ pub enum Msg {
 /// What the owner has to do about a message.
 pub enum Out {
     Nothing
-    /// Carry this out on the workspace.
+    /// Carry this out on the app.
     Do(model.window.Action)
-    Prefer(client.workspace.Preferences)
+    /// Show these everywhere, and have `model.settings.Kept` save them.
+    Prefer(model.settings.Preferences)
     /// Close the window.
     Close
 }
@@ -96,37 +97,37 @@ fn Settings.can_go(s: Settings, by: i32) -> bool { if by < 0 { s.at > 0 } else {
 
 /// Brings a section to the front, as a new place in the history.
 pub fn Settings.select(
-    mut s: Settings, to: Section, work: client.workspace.Workspace, now: u64
+    mut s: Settings, to: Section, app: model.window.App, chosen: model.settings.Preferences, now: u64
 ) needs { model.server.Service } {
     if to != s.section() {
         s.trail.truncate(s.at + 1)
         s.trail.push(to)
         s.at += 1
     }
-    s.follow(work, now)
+    s.follow(app, chosen, now)
 }
 /// Goes back with -1 and forward with 1.
 priv fn Settings.navigate(
-    mut s: Settings, by: i32, work: client.workspace.Workspace, now: u64
+    mut s: Settings, by: i32, app: model.window.App, chosen: model.settings.Preferences, now: u64
 ) needs { model.server.Service } {
     if !s.can_go(by) { return }
     s.at = if by < 0 { s.at - 1 } else { s.at + 1 }
-    s.follow(work, now)
+    s.follow(app, chosen, now)
 }
 priv fn Settings.follow(
-    mut s: Settings, work: client.workspace.Workspace, now: u64
+    mut s: Settings, app: model.window.App, chosen: model.settings.Preferences, now: u64
 ) needs { model.server.Service } {
     let section = s.section()
-    s.list.still = !work.preferences.animations
+    s.list.still = !chosen.animations
     s.list.apply(sections(), .Some(section.name()), .None, now)
-    if section is .Accounts { s.accounts.show(work.app.draft().identity.host) }
+    if section is .Accounts { s.accounts.show(app.draft().identity.host) }
 }
 
 pub fn Settings.on(
-    mut s: Settings, move msg: Msg, work: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+    mut s: Settings, move msg: Msg, app: model.window.App, chosen: model.settings.Preferences, mut cmds: ui.Cmds<Msg>
 ) -> Out needs { model.server.Service } {
     let was = s.section()
-    let out = s.handle(move msg, work, mut cmds)
+    let out = s.handle(move msg, app, chosen, mut cmds)
     // The control with the keyboard went away with its page.
     if s.section() != was && s.inside {
         s.inside = false
@@ -135,7 +136,7 @@ pub fn Settings.on(
     out
 }
 priv fn Settings.handle(
-    mut s: Settings, move msg: Msg, work: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+    mut s: Settings, move msg: Msg, app: model.window.App, chosen: model.settings.Preferences, mut cmds: ui.Cmds<Msg>
 ) -> Out needs { model.server.Service } {
     let now = cmds.now()
     match move msg {
@@ -145,18 +146,18 @@ priv fn Settings.handle(
             }
             let .Some(.Selected { id, .. }) = event else { return .Nothing }
             let to = Section.values().find({ to => to.name() == id }) ?? return .Nothing
-            s.select(to, work, now)
+            s.select(to, app, chosen, now)
         }
         .Key(m) => {
             let run = s.keys.on(m, PLACES, mut cmds) { move m => .Key(m) }
             if run is .Some((one, _)) && act(one) is .Some(msg) {
-                return s.handle(move msg, work, mut cmds)
+                return s.handle(move msg, app, chosen, mut cmds)
             }
         }
-        .Go(by) => s.navigate(by, work, now)
-        .Manage => s.select(.Accounts, work, now)
-        .Animations(on) => return .Prefer(client.workspace.Preferences { animations: on, ..work.preferences })
-        .Timestamps(on) => return .Prefer(client.workspace.Preferences { timestamps: on, ..work.preferences })
+        .Go(by) => s.navigate(by, app, chosen, now)
+        .Manage => s.select(.Accounts, app, chosen, now)
+        .Animations(on) => return .Prefer(model.settings.Preferences { animations: on, ..chosen })
+        .Timestamps(on) => return .Prefer(model.settings.Preferences { timestamps: on, ..chosen })
         .Accounts(m) => {
             let out = cmds.scope(|move m: client.accounts.Msg| -> Msg { .Accounts(move m) }) { mut c =>
                 s.accounts.on(move m, mut c)
@@ -168,12 +169,12 @@ priv fn Settings.handle(
         }
         .Keyboard(at) => s.inside = at == .Page
         .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
-        .Show(to) => s.select(to, work, now)
+        .Show(to) => s.select(to, app, chosen, now)
         .Beside(to) => {
             let all = Section.values()
             let i = all.find_index({ to => to == s.section() }) ?? 0
-            let step = match to { .Next => 1, .Previous => all.len() - 1 }
-            s.select(all[(i + step) % all.len()], work, now)
+            let step = if to > 0 { 1 } else { all.len() - 1 }
+            s.select(all[(i + step) % all.len()], app, chosen, now)
         }
         .Close => return .Close
         .Starts => ()

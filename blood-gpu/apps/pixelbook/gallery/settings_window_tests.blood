@@ -18,7 +18,7 @@ test "a window takes over what was changed in Settings" {
     let .Panels(s) = Live.start("panels", 0) else { assert false; return }
     let s = move s
     assert s.demo.window.sidebar.layout.shows(.Timestamp)
-    s.demo.window.work.prefer(client.workspace.Preferences { timestamps: false })
+    s.demo.window.work.prefer(model.settings.Preferences { timestamps: false })
     let (live, _) = tell(.Panels(move s), .Panels(.Settled))
     let .Panels(s) = move live else { assert false; return }
     assert !s.demo.window.sidebar.layout.shows(.Timestamp)
