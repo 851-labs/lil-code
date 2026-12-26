@@ -51,12 +51,19 @@
     // Names with changes, and whether to read everything again.
     NSMutableSet<NSString *> *changed;
     bool lost, moved;
+    // Under load the system leaves out changes without a word. So the kernel says too when names come and go, and after
+    // much, or something that nobody named, the folder is read again: `heard` has the names since the last time.
+    dispatch_source_t names;
+    NSMutableSet<NSString *> *heard;
+    bool felt, busy, waits;
 }
 @end
 @implementation MisoLook
 @end
 // More of them at once are read with their folder.
 enum { MANY = 300 };
+// With more than this in a second, some can be missing.
+enum { FEW = 8 };
 
 static void failed(MisoFiles *f, uint64_t ticket, int why) {
     MisoNews *n = [MisoNews kind:NEWS_FAILED ticket:ticket];
@@ -71,10 +78,12 @@ static NSString *real_path(NSString *path) {
     return s;
 }
 
-// Reads all folders of a look. 0, or why the first of them can't be read.
+// Reads all folders of a look, so nothing before is in doubt any more. 0, or why the first of them can't be read.
 static int read_all(MisoFiles *f, MisoLook *l, bool again) {
     __block MisoNews *held = nil;
     int first = 0;
+    [l->heard removeAllObjects];
+    l->felt = false;
     for (NSUInteger i = 0; i < l->folders.count; i++) {
         int why = items_read(f, l->ticket, l->folders[i].UTF8String, ^bool(MisoNews *piece) {
             // The last one has to say so, so each waits for the next.
@@ -161,6 +170,7 @@ static void tell_changes(MisoFiles *f, MisoLook *l) {
         if (l->folders.count == 1) follow(f, l);
         if (!l->stream) return;
     }
+    if (l->changed.count > MANY) l->busy = true;
     if (l->lost || l->changed.count > MANY) {
         l->lost = false;
         [l->changed removeAllObjects];
@@ -189,6 +199,38 @@ static void tell_changes(MisoFiles *f, MisoLook *l) {
     [l->changed removeAllObjects];
     [f post:n];
 }
+// Looks a second later whether all that changed was told.
+static void doubt(MisoLook *l) {
+    if (l->waits) return;
+    l->waits = true;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), l->queue, ^{
+        l->waits = false;
+        MisoFiles *f = l->files;
+        if (!f || !l->stream || [f isStopped:l->ticket]) return;
+        // Once more after the last of much, as its end can be missing too.
+        bool was = l->busy;
+        l->busy = l->heard.count > FEW || (l->felt && l->heard.count == 0);
+        if (was || l->busy) l->lost = true;
+        [l->heard removeAllObjects];
+        l->felt = false;
+        @autoreleasepool { tell_changes(f, l); }
+        if (l->busy) doubt(l);
+    });
+}
+static void feel(MisoLook *l) {
+    l->names = dispatch_source_create(DISPATCH_SOURCE_TYPE_VNODE, (uintptr_t)l->own, DISPATCH_VNODE_WRITE, l->queue);
+    if (!l->names) return;
+    __weak MisoLook *look = l;
+    dispatch_source_set_event_handler(l->names, ^{
+        MisoLook *one = look;
+        if (!one) return;
+        one->felt = true;
+        doubt(one);
+    });
+    int own = l->own;
+    dispatch_source_set_cancel_handler(l->names, ^{ close(own); });
+    dispatch_resume(l->names);
+}
 static void on_events(ConstFSEventStreamRef stream, void *info, size_t count, void *paths,
                       const FSEventStreamEventFlags flags[], const FSEventStreamEventId ids[]) {
     (void)stream;
@@ -207,13 +249,25 @@ static void on_events(ConstFSEventStreamRef stream, void *info, size_t count, vo
             if (![all[i] hasPrefix:start] || all[i].length == start.length) continue;
             // Something deeper down changes the date of the folder that it is in, and that can be one of ours.
             NSArray<NSString *> *parts = [[all[i] substringFromIndex:start.length] componentsSeparatedByString:@"/"];
-            if (parts.count > 2 || item_is_ours(parts[0].UTF8String)) continue;
+            if (parts.count > 2) continue;
+            [l->heard addObject:all[i]];
+            if (item_is_ours(parts[0].UTF8String)) continue;
             [l->changed addObject:[start stringByAppendingString:parts[0]]];
         }
     }
+    if (l->heard.count > 0) doubt(l);
     @autoreleasepool { tell_changes(f, l); }
 }
 
+// For tests: the system says nothing about this look any more.
+void files_deafen(uint64_t handle, uint64_t ticket) {
+    @autoreleasepool {
+        MisoFiles *f = files_of(handle);
+        MisoLook *l;
+        @synchronized(f->looks) { l = f->looks[@(ticket)]; }
+        if (l) dispatch_sync(l->queue, ^{ FSEventStreamStop(l->stream); });
+    }
+}
 // For tests: what the system would say about one path in a look's folder. It loses changes only under load.
 void files_told(uint64_t handle, uint64_t ticket, const uint8_t *path, size_t length, uint32_t flags) {
     @autoreleasepool {
@@ -259,6 +313,7 @@ void files_look(uint64_t handle, uint64_t ticket, const uint8_t *paths, size_t l
         l->queue = dispatch_queue_create("miso.files.look", DISPATCH_QUEUE_SERIAL);
         l->folders = [NSMutableArray new];
         l->changed = [NSMutableSet new];
+        l->heard = [NSMutableSet new];
         NSMutableArray<NSString *> *asked = [[text_of(paths, length) componentsSeparatedByString:@"\0"] mutableCopy];
         [asked removeObject:@""];
         @synchronized(f->looks) { f->looks[@(ticket)] = l; }
@@ -279,6 +334,7 @@ void files_look(uint64_t handle, uint64_t ticket, const uint8_t *paths, size_t l
                 watch(l);
                 if (l->folders.count == 1) {
                     l->own = open(l->folders[0].UTF8String, O_EVTONLY | O_CLOEXEC);
+                    if (l->own >= 0) feel(l);
                     if (![l->folders[0] isEqualToString:asked[0]]) {
                         MisoNews *n = [MisoNews kind:NEWS_WENT ticket:ticket];
                         [n chars:l->folders[0].UTF8String];
@@ -299,7 +355,9 @@ void files_look(uint64_t handle, uint64_t ticket, const uint8_t *paths, size_t l
 static void end_look(MisoLook *l) {
     dispatch_async(l->queue, ^{
         unwatch(l);
-        if (l->own >= 0) close(l->own);
+        if (l->names) dispatch_source_cancel(l->names);
+        else if (l->own >= 0) close(l->own);
+        l->names = nil;
         l->own = -1;
     });
 }

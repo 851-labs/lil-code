@@ -76,6 +76,7 @@ test "a big folder is listed whole, and follows what other programs do" {
 /// The system's side of a look.
 priv shareable extern service System {
     fn told(files: u64, ticket: u64, path: [u8], flags: u32) = "files_told"
+    fn deafen(files: u64, ticket: u64) = "files_deafen"
 }
 /// Whether the folder was read again, whole, before anything else came.
 priv fn is_read_again(files: u64) -> bool needs { Mac } {
@@ -103,6 +104,28 @@ test "after changes that got lost a folder is read again" {
         Mac.stop(files)
         Mac.free(files)
         assert first is .Some(n) && n.kind is .Listed && again == [true, true, true]
+    }
+}
+
+test "a folder is read again when the system forgets to say what changed" {
+    provide { std.sys.Host, Mac, System } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let files = camp.fence().files()
+        Mac.look(files, 1, "${camp.home}\0")
+        let first = next_news(files)
+        System.deafen(files, 1)
+        std.sys.Fs.write("${camp.home}/new", [])?
+        // And once more, as the end of much can be missing too.
+        let named = is_read_again(files) && is_read_again(files)
+        // Of many it names some, and then all can have changed. The first ones are told one by one.
+        for i in 0..9 { System.told(files, 1, "${camp.home}/f$i", 0) }
+        let much = false
+        for _ in 0..12 { if !much { much = is_read_again(files) } }
+        Mac.stop(files)
+        Mac.free(files)
+        assert first is .Some(n) && n.kind is .Listed && named && much
     }
 }
 
