@@ -54,20 +54,20 @@ impl ui.App<Msg> for State {
                     mut v, "new", "New", .Plus, kit.IconButton { use: kit.Use { enabled: s.enabled } }, p, .Other
                 )
                 kit.tip(mut v, "new", s.tips, kit.tip_text("New", "⌘N")) { move m => .Tip(move m) }
-                kit.toolbar_button(mut v, "side", "Sidebar", .SidebarLeft, kit.ToolbarButton { id: 4 }, p, .Other)
+                kit.toolbar_button(mut v, "side", "Sidebar", .SidebarLeft, kit.Use {}, p, .Other)
                 kit.tip(mut v, "side", s.tips, "Sidebar") { move m => .Tip(move m) }
-                kit.toolbar_history(mut v, "history", "History", kit.History { id: 5, can_back: true }, p) { _ => .Other }
+                kit.toolbar_history(mut v, "history", "History", kit.History { can_back: true }, p) { _ => .Other }
                 kit.group_tips(mut v, "history", s.tips, ["Back", "Forward"]) { move m => .Tip(move m) }
             }
             v.spacer("below", .Fill, .Fixed(900.0))
             v.end(move page)
-            kit.combo_menu(mut v, "menu", s.box, menu(s), kit.Combo { glass: 1, prompt: "Search…" }, p) { move m =>
+            kit.combo_menu(mut v, "menu", s.box, menu(s), kit.Combo { prompt: "Search…" }, p) { move m =>
                 .Box(move m)
             }
-            let (look, room) = (kit.PaletteLook { glass: 2 }, ui.Size { w: 600.0, h: 500.0 })
+            let (look, room) = (kit.PaletteLook {}, ui.Size { w: 600.0, h: 500.0 })
             kit.command_palette(mut v, "palette", s.palette, actions(s), look, room, p) { move m => .Palette(move m) }
             kit.popper(
-                mut v, "note", s.note, ui.Size { w: 100.0, h: 40.0 }, kit.Popper { glass: 3 }, p,
+                mut v, "note", s.note, ui.Size { w: 100.0, h: 40.0 }, kit.Popper {}, p,
                 |m: kit.PopMsg| -> Msg { .Note(m) }
             ) { mut _v, _, _ => }
             kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
@@ -453,7 +453,7 @@ impl ui.App<kit.PopMsg> for Fitted {
             }
             let size = ui.Size { w: 160.0, h: 0.0 }
             kit.popper(
-                mut v, "note", s.pop, size, kit.Popper { glass: 1 }, p, |m: kit.PopMsg| -> kit.PopMsg { m }
+                mut v, "note", s.pop, size, kit.Popper {}, p, |m: kit.PopMsg| -> kit.PopMsg { m }
             ) { mut v, w, _h =>
                 for i in 0..s.lines { v.text_box("$i", "Line $i", .Fixed(w), .Fixed(20.0), ui.StyleId.none()) }
                 v.button_box("last", "Last", .Fixed(w), .Fixed(20.0), ui.StyleId.none(), .Dismiss { restore: true })

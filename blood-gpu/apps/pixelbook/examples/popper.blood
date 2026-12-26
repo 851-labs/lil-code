@@ -57,7 +57,7 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let at = kit.Placement { side: if s.variant == 0 { .Below } else { .Above }, along: .Center, gap: 6.0 }
     kit.combo_menu(
         mut v, "panel", s.menu, s.labels(),
-        kit.Combo { glass: pixelbook.NATIVE + s.variant.to_u32(), prompt: "Search labels…", at, shadow: false }, p
+        kit.Combo { prompt: "Search labels…", at, shadow: false }, p
     ) { move m =>
         .Menu(move m)
     }

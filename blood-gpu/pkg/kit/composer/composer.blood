@@ -204,8 +204,6 @@ pub fn launch_from(setup: Setup, at: ui.Rect, scroll: f32, m: kit.Metrics) -> ki
 
 @derive(Copy) pub struct Panel {
     pub w: f32
-    /// The id of its glass, unique in the window.
-    pub glass: u32
     /// The height now, from an owner that moves it. Otherwise the panel does.
     pub h: Option<f32> = .None
 }
@@ -227,7 +225,7 @@ pub fn draw(mut v: ui.View<Msg>, key: str, s: State, setup: Setup, o: Panel, p: 
     let empty = s.editor.shown().len() == 0u64
     let hint = ui.clamp01(v.spring("${key} hint", if empty { 1.0 } else { 0.0 }, p.moves(ui.motion.SETTLE)))
     let fit = fit(mut v, setup, w, p.m)
-    v.glass_panel(key, o.glass, ui.Box { w: .Fixed(w), h: .Fixed(h) }, p.corner(kit.RADIUS_COMPOSER)) { mut v =>
+    v.glass_panel(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }, p.corner(kit.RADIUS_COMPOSER)) { mut v =>
         v.stack("edit", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             draw_drop_light(mut v, v.scope_id(), w, h, p)
             // The hint goes at once, as text takes its place, and fades back in.

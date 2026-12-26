@@ -16,7 +16,7 @@ pub fn State.of(
 ) -> State {
     State {
         data: move data, sidebar: move sidebar
-        pane: pixelbook.examples.pane.State { edge: .Leading, native: pixelbook.NATIVE + variant.to_u32() * 2 }
+        pane: pixelbook.examples.pane.State { edge: .Leading }
         note: note.clone()
     }
 }

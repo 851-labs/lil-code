@@ -60,7 +60,7 @@ fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
         }
         v.row("buttons", buttons) { mut v =>
             let side = Round {
-                pane: .Side, id: s.glass + 1, name: client.shortcuts.Shortcut.Sidebar.tip("Toggle sidebar")
+                pane: .Side, name: client.shortcuts.Shortcut.Sidebar.tip("Toggle sidebar")
                 symbol: .SidebarLeft
             }
             s.round("sidebar", side, p, mut v)
@@ -77,7 +77,7 @@ fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
         let end = ui.Box { h: .Fixed(BAR), align: .Center, justify: .End, pad: ui.Insets { right: kit.SPACE_M } }
         v.row("trailing", end) { mut v =>
             let info = Round {
-                pane: .Info, id: s.glass + 3, name: client.shortcuts.Shortcut.Inspector.tip("Toggle inspector")
+                pane: .Info, name: client.shortcuts.Shortcut.Inspector.tip("Toggle inspector")
                 symbol: .SidebarRight
             }
             s.round("inspector", info, p, mut v)
@@ -96,16 +96,16 @@ priv fn Window.actions(s: Window, p: kit.Palette, mut v: ui.View<Msg>) {
         kit.ToolbarAction { symbol: .SquareAndPencil, name: names[1].clone() }
     ]
     kit.toolbar_group(
-        mut v, "actions", "Thread actions", both, kit.ToolbarGroup { id: s.glass + 2, w: kit.ACTIONS_WIDTH }, p,
+        mut v, "actions", "Thread actions", both, kit.ToolbarGroup { w: kit.ACTIONS_WIDTH }, p,
     ) { i =>
         if i == 0 { .Commands } else { .New }
     }
     kit.group_tips(mut v, "actions", s.tips, names) { move m => .Tip(move m) }
 }
-/// The round button that opens and closes a pane. `id` numbers its glass.
-priv struct Round { pane: Pane, id: u32, name: str, symbol: kit.Symbol }
+/// The round button that opens and closes a pane.
+priv struct Round { pane: Pane, name: str, symbol: kit.Symbol }
 priv fn Window.round(s: Window, key: str, b: Round, p: kit.Palette, mut v: ui.View<Msg>) {
-    kit.toolbar_button(mut v, key, b.name, b.symbol, kit.ToolbarButton { id: b.id }, p, .Toggle(b.pane))
+    kit.toolbar_button(mut v, key, b.name, b.symbol, kit.Use {}, p, .Toggle(b.pane))
     kit.tip(mut v, key, s.tips, b.name) { move m => .Tip(move m) }
 }
 

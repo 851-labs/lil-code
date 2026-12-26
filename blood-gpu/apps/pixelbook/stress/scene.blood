@@ -38,9 +38,8 @@ pub struct Scene {
 priv const PREPARING: str = "Preparing transcript…"
 priv const IMAGE_MS: i64 = 400
 
-/// `glass` numbers the composer's panes, unique in the window.
-pub fn Scene.new(count: u64, glass: u32) -> Scene {
-    Scene { count, list: List.sample(), source: Source.of(count), writer: Writer.new(glass) }
+pub fn Scene.new(count: u64) -> Scene {
+    Scene { count, list: List.sample(), source: Source.of(count), writer: Writer.new() }
 }
 
 /// Starts the test over. What is typed stays.

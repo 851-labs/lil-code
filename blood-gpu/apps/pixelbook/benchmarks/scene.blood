@@ -125,7 +125,7 @@ fn Stage.of(input: Input, selected: bool) -> Stage {
     if selected { let _ = app.perform(.Choose(.Select(thread.clone()))) }
     let data = client.samples.Sample.of(move app)
     data.driver = client.samples.Driver.fed()
-    let demo = client.demo.Demo.of(move data, 1)
+    let demo = client.demo.Demo.of(move data)
     Stage {
         demo: move demo, thread, other: .new(SPARE)
         middle: if input.turns.len() > 1 { "entry-${input.turns.len() / 2 * 2}" } else { "" }

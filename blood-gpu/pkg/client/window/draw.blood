@@ -96,7 +96,7 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
         // A closed palette says nothing of its commands, and there are many.
         let actions: Vec<kit.PaletteAction> = if s.palette.is_open() { s.palette_actions() } else { [] }
         kit.command_palette(
-            mut v, "palette", s.palette, actions, kit.PaletteLook { glass: s.glass + 6 }, ui.Size { w, h }, p,
+            mut v, "palette", s.palette, actions, kit.PaletteLook {}, ui.Size { w, h }, p,
         ) { move m =>
             .Palette(move m)
         }
@@ -150,7 +150,7 @@ pub fn Window.draw_over(s: Window, p: kit.Palette, mut v: ui.View<Msg>) {
         s.sidebar.draw_carried(p, mut v)
     }
     v.scope("composer over", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v =>
-        s.composer.draw_over(s.work.app, p, s.glass + 8, mut v)
+        s.composer.draw_over(s.work.app, p, mut v)
     }
     v.scope("sheet", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v => s.slots.draw_over(p, mut v) }
     kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
@@ -194,7 +194,7 @@ priv fn Window.conversation(s: Window, setup: kit.composer.Setup, p: kit.Palette
         v.on_input(|move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } })
         v.skip_tab()
         v.scope("live", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v =>
-            let _ = s.composer.draw(setup, p, s.glass, a.column, mut v, .Some(a.tall))
+            let _ = s.composer.draw(setup, p, a.column, mut v, .Some(a.tall))
         }
     }
 }

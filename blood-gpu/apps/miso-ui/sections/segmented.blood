@@ -15,7 +15,6 @@ pub struct State {
 
 priv const DAYS: [str; 3] = ["Day", "Week", "Month"]
 priv const TABS: [str; 3] = ["Chat", "Files", "Terminal"]
-const PANES: u32 = miso_ui.NATIVE + 100
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
@@ -137,7 +136,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "On glass", 32.0, w, p) { mut v =>
         let k = kit.Tabs { on_glass: true }
         let gw = kit.tabs_width(mut v, tabs, k, p.m)
-        v.glass_panel("glass", PANES + 1, ui.Box { w: .Fixed(gw), h: .Fixed(28.0) }, 14.0) { mut v =>
+        v.glass_panel("glass", ui.Box { w: .Fixed(gw), h: .Fixed(28.0) }, 14.0) { mut v =>
             kit.tabs(mut v, "tabs", "Tab on glass", tabs, s.tab, k, p, |i| -> Msg { .Tab(i) })
         }
     }

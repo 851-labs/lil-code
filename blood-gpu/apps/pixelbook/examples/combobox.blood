@@ -132,7 +132,7 @@ fn State.title(s: State, i: u64) -> str {
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     if s.variant > 1 {
         let look = kit.ComboPanel {
-            glass: pixelbook.NATIVE + s.variant.to_u32() * 10, prompt: s.prompt(0)
+            prompt: s.prompt(0)
             max_w: if s.variant == 3 { 420.0 } else { 300.0 }
         }
         kit.combo_panel(mut v, "panel", s.panel, s.menu(0), look, area, p) { move m => .Panel(move m) }
@@ -179,7 +179,7 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     for i in 0..s.choices.len() {
         let along = if s.variant == 1 { ALONG[i] } else if i == 0 { kit.Along.Leading } else { kit.Along.Trailing }
         let look = kit.Combo {
-            glass: pixelbook.NATIVE + (s.variant * 10 + i).to_u32(), prompt: s.prompt(i), at: kit.Placement { along }
+            prompt: s.prompt(i), at: kit.Placement { along }
         }
         kit.combo_menu(mut v, "menu $i", s.choices[i].box, s.menu(i), look, p) { move m => .Pick(i, move m) }
     }

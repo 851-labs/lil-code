@@ -1,7 +1,7 @@
 /// What the settings window shows: its sections in a sidebar, with a history, and the page of the one in front.
 /// The owner has the app and the preferences that it shows, and changes both.
 ///
-///     let s = Settings.open(.Mac, glass)
+///     let s = Settings.open(.Mac)
 ///     s.lights = true
 ///     let out = s.on(msg, app, chosen, mut cmds)
 ///     for heard in model.server.Service.take() { s.hear(move heard) }
@@ -53,15 +53,11 @@ pub enum Out {
     Close
 }
 
-/// So many numbers of glass and materials one uses, from `glass`.
-pub const PANES: u32 = 2
-
 pub struct Settings {
     /// Draws gray window buttons, for one that isn't in a window of its own.
     pub lights: bool = false
     /// The corners of the frame around such a one.
     pub corners: f32 = 0.0
-    priv glass: u32
     /// The sections that were in front, and which of them is now.
     priv trail: Vec<Section>
     priv at: u64 = 0
@@ -73,9 +69,9 @@ pub struct Settings {
 }
 
 /// Accounts shows the server of `host` first.
-pub fn Settings.open(host: model.accounts.Host, glass: u32) -> Settings needs { model.server.Service } {
+pub fn Settings.open(host: model.accounts.Host) -> Settings needs { model.server.Service } {
     let s = Settings {
-        glass, trail: [Section.General]
+        trail: [Section.General]
         list: kit.navigation.State.new("Settings sections", top: BAR + 6.0)
         accounts: client.accounts.Accounts.open(host)
     }

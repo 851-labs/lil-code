@@ -6,7 +6,7 @@
 /// ```blood
 /// let look = kit.ComboButton { label: "Branch" }
 /// kit.combo_button(mut v, "branch", s.branch, list, look, p) { move m => .Branch(move m) }
-/// let menu = kit.Combo { glass: 71, prompt: "Search branches…" }
+/// let menu = kit.Combo { prompt: "Search branches…" }
 /// kit.combo_menu(mut v, "branch menu", s.branch, list, menu, p) { move m => .Branch(move m) }
 /// // and in `on`, where `list` is the same `ComboMenu`:
 /// .Branch(m) => if s.branch.on(move m, list, mut cmds) is .Some(pick) { s.current = pick.id }
@@ -17,8 +17,6 @@ pub struct ComboBox { priv list: ComboState = ComboState {}, priv pop: Pop = .Cl
 pub fn ComboBox.new() -> ComboBox { ComboBox {} }
 
 pub struct Combo {
-    /// The id of the menu's Liquid Glass, unique in the window.
-    pub glass: u32
     pub prompt: str
     pub at: Placement = Placement {}
     /// The widest the menu gets.
@@ -180,7 +178,7 @@ pub fn combo_opens<Msg>(mut v: ui.View<Msg>, s: ComboBox, says: ComboVoice, send
 pub fn combo_menu<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, s: ComboBox, menu: ComboMenu, o: Combo, p: Palette, send: |move ComboMsg| -> Msg
 ) {
-    let look = ComboPanel { glass: o.glass, prompt: o.prompt.clone(), max_w: o.max_w }
+    let look = ComboPanel { prompt: o.prompt.clone(), max_w: o.max_w }
     let size = if s.pop.is_open() {
         combo_size(mut v, menu.shown(s.list.page), look, p.m)
     } else {
@@ -190,7 +188,7 @@ pub fn combo_menu<Msg: std.Clone>(
     let on = id.child("menu")
     let list = kit.scroll.content(on.child("list place").child("list"))
     let pop = Popper {
-        at: o.at, glass: o.glass, radius: p.menu_radius(), shadow: o.shadow, top: o.top, focus: field_id(on.child("head"))
+        at: o.at, radius: p.menu_radius(), shadow: o.shadow, top: o.top, focus: field_id(on.child("head"))
     }
     let a = pop_at(mut v, s.pop, pop) { room => combo_fit(size, room) }
     let g = pop_open(mut v, key, s.pop, a, pop, p)

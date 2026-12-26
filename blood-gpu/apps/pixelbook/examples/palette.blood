@@ -22,8 +22,7 @@ pub struct State {
 const QUERIES: [str; 3] = ["", "miso", "no-matches"]
 
 pub fn start(variant: u64) -> State {
-    // Its glass is never drawn.
-    let demo = client.demo.Demo.of(client.samples.mock(), pixelbook.NATIVE)
+    let demo = client.demo.Demo.of(client.samples.mock())
     // Without any width there is no room for its panes.
     let nothing = ui.Cmds.new<client.demo.Msg>()
     let _ = demo.on(.Window(.Here { id: ui.Id.none(), w: 0.0 }), mut nothing)
@@ -48,7 +47,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         kit.tip(mut v, "open", s.tips, "Open this example") { move m => .Tip(move m) }
     }
     kit.command_palette(
-        mut v, "palette", s.palette, s.actions(), kit.PaletteLook { glass: pixelbook.NATIVE + s.variant.to_u32() },
+        mut v, "palette", s.palette, s.actions(), kit.PaletteLook {},
         area, p
     ) { move m =>
         .Palette(move m)

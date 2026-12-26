@@ -6,7 +6,6 @@ pub enum Msg { Press(str), Step(i32), Ask, Model(u64) }
 pub struct State { said: str = "", at: i32 = 1, model: u64 = 0 }
 
 const MODELS: [str; 3] = ["Quick", "Everyday", "Most Capable"]
-const PANES: u32 = miso_ui.NATIVE + 1200
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
@@ -14,28 +13,23 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let pages: [str; 4] = ["Inbox", "Today", "Drafts", "Archive"]
     miso_ui.shelf(mut v, "Buttons", 36.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 36.0, gap: 10.0 }
-        for (i, name, symbol) in [
-            (0u32, "Toggle Sidebar", kit.Symbol.SidebarLeft), (1u32, "New Thread", kit.Symbol.SquareAndPencil)
-            (2u32, "Toggle Inspector", kit.Symbol.SidebarRight)
+        for (name, symbol) in [
+            ("Toggle Sidebar", kit.Symbol.SidebarLeft), ("New Thread", kit.Symbol.SquareAndPencil)
+            ("Toggle Inspector", kit.Symbol.SidebarRight)
         ] {
             f.slot(mut v, 36.0) { mut v =>
-                kit.toolbar_button(
-                    mut v, "button", name, symbol, kit.ToolbarButton { id: PANES + i }, p, .Press(name.clone())
-                )
+                kit.toolbar_button(mut v, "button", name, symbol, kit.Use {}, p, .Press(name.clone()))
             }
         }
         f.slot(mut v, 36.0) { mut v =>
-            kit.toolbar_button(
-                mut v, "button", "Share, off", .SquareAndArrowUp, kit.ToolbarButton { id: PANES + 3, use: off }, p,
-                .Press("Share")
-            )
+            kit.toolbar_button(mut v, "button", "Share, off", .SquareAndArrowUp, off, p, .Press("Share"))
         }
     }
     miso_ui.shelf(mut v, "Groups", 36.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 36.0, gap: 10.0 }
         f.slot(mut v, kit.HISTORY_WIDTH) { mut v =>
             kit.toolbar_history(
-                mut v, "history", "History", kit.History { id: PANES + 4, can_back: s.at > 0, can_forward: s.at < 3 },
+                mut v, "history", "History", kit.History { can_back: s.at > 0, can_forward: s.at < 3 },
                 p, |by| -> Msg { .Step(by) }
             )
         }
@@ -45,7 +39,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         ]
         f.slot(mut v, kit.ACTIONS_WIDTH) { mut v =>
             kit.toolbar_group(
-                mut v, "actions", "Threads", pair, kit.ToolbarGroup { id: PANES + 5, w: kit.ACTIONS_WIDTH }, p,
+                mut v, "actions", "Threads", pair, kit.ToolbarGroup { w: kit.ACTIONS_WIDTH }, p,
                 |i| -> Msg { .Press(if i == 0 { "Search" } else { "New Thread" }) }
             )
         }
@@ -58,12 +52,12 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         let wide = kit.toolbar_picker_width(mut v, MODELS[2], p.m)
         f.slot(mut v, wide) { mut v =>
             kit.toolbar_picker(
-                mut v, "model", "Model", MODELS[s.model], kit.ToolbarPicker { id: PANES + 6, w: wide }, p, .Ask
+                mut v, "model", "Model", MODELS[s.model], kit.ToolbarPicker { w: wide }, p, .Ask
             )
         }
         f.slot(mut v, wide) { mut v =>
             kit.toolbar_picker(
-                mut v, "off", "Model, off", MODELS[s.model], kit.ToolbarPicker { id: PANES + 7, w: wide, use: off }, p,
+                mut v, "off", "Model, off", MODELS[s.model], kit.ToolbarPicker { w: wide, use: off }, p,
                 .Ask
             )
         }

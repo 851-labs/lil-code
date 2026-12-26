@@ -66,9 +66,7 @@ fn with_files() -> client.samples.Sample {
 pub fn start(variant: u64) -> State {
     State {
         variant
-        session: pixelbook.examples.session.start(
-            workspace(variant), variant != 3, pixelbook.NATIVE + variant.to_u32() * pixelbook.examples.session.PANES
-        )
+        session: pixelbook.examples.session.start(workspace(variant), variant != 3)
     }
 }
 

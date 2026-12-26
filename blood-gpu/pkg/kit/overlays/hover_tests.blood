@@ -21,7 +21,7 @@ impl ui.App<Msg> for Page {
             }
             let size = ui.Size { w: 160.0, h: 60.0 }
             kit.hover_card(
-                mut v, "card", s.card, size, kit.Popper { glass: 1 }, p, |m: kit.HoverMsg| -> Msg { .Card(m) }
+                mut v, "card", s.card, size, kit.Popper {}, p, |m: kit.HoverMsg| -> Msg { .Card(m) }
             ) { mut v, w, _h => v.button_box("in", "Inside", .Fixed(w), .Fixed(60.0), ui.StyleId.none(), .In) }
             kit.toast_layer(mut v, "toasts", s.toasts, p) { m => .Toast(m) }
         }

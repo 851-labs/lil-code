@@ -17,7 +17,7 @@ pub enum Msg { Scene(pixelbook.stress.Msg) }
 
 pub struct State { scene: pixelbook.stress.Scene }
 
-pub fn start(variant: u64) -> State { State { scene: pixelbook.stress.Scene.new(COUNTS[variant], pixelbook.NATIVE) } }
+pub fn start(variant: u64) -> State { State { scene: pixelbook.stress.Scene.new(COUNTS[variant]) } }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
     pixelbook.Example {

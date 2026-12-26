@@ -56,7 +56,7 @@ priv const FADE_AT: [f32; 7] = [0.0, 0.4, 0.54, 0.69, 0.82, 0.93, 0.98]
 priv const FADE_BY: [f32; 7] = [0.0, 0.0, 0.03, 0.27, 0.64, 0.93, 1.0]
 
 /// Draws the code `w` wide in the open column. `reset` is the button that belongs to the example above.
-fn Code.draw(c: Code, title: str, w: f32, glass: u32, p: kit.Palette, mut v: ui.View<SectionMsg>, resettable: bool) {
+fn Code.draw(c: Code, title: str, w: f32, p: kit.Palette, mut v: ui.View<SectionMsg>, resettable: bool) {
     let inset: f32 = if w < 500.0 { 12.0 } else { 18.0 }
     let line = v.style(ui.Style { bg: .Some(p.separator) })
     v.rect("top", ui.Box { h: .Fixed(1.0), style: line })
@@ -112,7 +112,7 @@ fn Code.draw(c: Code, title: str, w: f32, glass: u32, p: kit.Palette, mut v: ui.
             kit.place(mut v, "fold", ui.Rect.new(((w - bw) / 2.0).floor(), tall - 42.0, bw, 28.0)) { mut v =>
                 kit.glass_button(
                     mut v, "button", words,
-                    kit.GlassButton { id: glass, w: bw, h: 28.0, use: kit.Use { expanded: c.open } }, p, .Code(.Toggle)
+                    kit.GlassButton { w: bw, h: 28.0, use: kit.Use { expanded: c.open } }, p, .Code(.Toggle)
                 )
             }
         }

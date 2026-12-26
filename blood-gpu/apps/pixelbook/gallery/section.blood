@@ -53,12 +53,10 @@ struct Room {
     available: f32
     /// Leaves out the title and the reset button, for a page that has them elsewhere.
     bare: bool = false
-    /// The number of the glass under the button at the code.
-    glass: u32
 }
 /// Draws the section in the open column.
 fn Section.draw(s: Section, name: str, room: Room, p: kit.Palette, mut v: ui.View<SectionMsg>) {
-    let Room { style, w, available, bare, glass } = room
+    let Room { style, w, available, bare } = room
     let e = s.live.example()
     let title = if bare || name == "Default" { "" } else { name.clone() }
     let own = e.resettable && s.code is .None && title != ""
@@ -115,7 +113,7 @@ fn Section.draw(s: Section, name: str, room: Room, p: kit.Palette, mut v: ui.Vie
     }
     if s.code is .Some(c) {
         v.col("code", ui.Box { pad: ui.Insets { left: 1.0, right: 1.0, bottom: 1.0 } }) { mut v =>
-            c.draw(title, w - 2.0, glass, p, mut v, e.resettable)
+            c.draw(title, w - 2.0, p, mut v, e.resettable)
         }
     }
     v.end(move parts)

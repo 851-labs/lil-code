@@ -12,7 +12,7 @@ pub fn story() -> pixelbook.Story {
 
 pub enum Msg { Bar(client.composer.Msg), Driver(client.samples.Msg) }
 
-pub struct State { data: client.samples.Sample, bar: client.composer.Composer, glass: u32 }
+pub struct State { data: client.samples.Sample, bar: client.composer.Composer }
 
 pub fn start(variant: u64) -> State {
     let data = if variant == 3 {
@@ -25,10 +25,7 @@ pub fn start(variant: u64) -> State {
             input: model.conversation.Input { worktree: variant == 2, access: .Ask }
         })
     }
-    State {
-        bar: client.composer.Composer.new(data.work.app), data: move data
-        glass: pixelbook.NATIVE + variant.to_u32() * client.composer.MENUS
-    }
+    State { bar: client.composer.Composer.new(data.work.app), data: move data }
 }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
@@ -43,7 +40,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     v.scope("bar", |move m: client.composer.Msg| -> Msg { .Bar(move m) }) { mut v =>
-        s.bar.draw_over(s.data.work.app, p, s.glass, mut v)
+        s.bar.draw_over(s.data.work.app, p, mut v)
     }
 }
 

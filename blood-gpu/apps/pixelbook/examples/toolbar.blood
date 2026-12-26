@@ -50,9 +50,8 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    let glass = pixelbook.NATIVE + s.variant.to_u32() * 3
     if s.variant == 2 {
-        let can = kit.History { id: glass, can_back: s.page > 0, can_forward: s.page + 1 < PAGES.len() }
+        let can = kit.History { can_back: s.page > 0, can_forward: s.page + 1 < PAGES.len() }
         kit.toolbar_history(mut v, "history", "Navigation", can, p) { by => .Step(by) }
         group_tips(s, "history", ["Back", "Forward"], mut v)
         return
@@ -63,7 +62,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     let w = kit.ACTIONS_WIDTH
     kit.place(mut v, "middle", ui.Rect.new(std.f32.min(SIDEBAR, area.w - 48.0) - 8.0 - w, top, w, side)) { mut v =>
         let all = [kit.ToolbarAction { symbol: symbol.clone(), name: name.clone() } for (symbol, name) in ACTIONS]
-        kit.toolbar_group(mut v, "actions", "Thread actions", all, kit.ToolbarGroup { id: glass, w, use }, p) { i =>
+        kit.toolbar_group(mut v, "actions", "Thread actions", all, kit.ToolbarGroup { w, use }, p) { i =>
             .Action(i)
         }
         group_tips(s, "actions", [ACTIONS[0].1, ACTIONS[1].1], mut v)
@@ -72,8 +71,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         let (symbol, name) = PANELS[i]
         let x = if i == 0 { 12.0 } else { area.w - 48.0 }
         kit.place(mut v, symbol.name(), ui.Rect.new(x, top, side, side)) { mut v =>
-            let look = kit.ToolbarButton { id: glass + 1 + i.to_u32(), use }
-            kit.toolbar_button(mut v, "button", name, symbol, look, p, .Panel(i))
+            kit.toolbar_button(mut v, "button", name, symbol, use, p, .Panel(i))
             kit.tip(mut v, "button", s.tips, name) { move m => .Tip(move m) }
         }
     }

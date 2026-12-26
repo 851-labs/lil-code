@@ -18,7 +18,6 @@ pub struct State {
     files: Vec<ui.Parcel>
 }
 
-const PANES: u32 = miso_ui.NATIVE + 2000
 const LONG: str = "Review the latest draft.\n\n• Keep the cursor where it was\n• Keep the active project visible\n• Check undo after switching tabs"
 const ACCESS: [(str, str, kit.Symbol); 3] = [
     ("Read Only", "Read", kit.Symbol.Eye), ("Ask Before Edits", "Ask", kit.Symbol.HandRaised)
@@ -78,7 +77,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         v.col("live", ui.Box { gap: 10.0 }) { mut v =>
             v.scope("composer", |move m: kit.composer.Msg| -> Msg { .Write(move m) }) { mut v =>
                 let _ = kit.composer.draw(
-                    mut v, "one", s.text, s.live(), kit.composer.Panel { w: room, glass: PANES }, p
+                    mut v, "one", s.text, s.live(), kit.composer.Panel { w: room }, p
                 )
             }
             miso_ui.say(
@@ -109,7 +108,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             v.scope("composer", |move _m: kit.composer.Msg| -> Msg { .Still }) { mut v =>
                 let _ = kit.composer.draw(
                     mut v, "one", if id == 1 { s.long } else { s.empty }, setup,
-                    kit.composer.Panel { w: room, glass: PANES + id }, p
+                    kit.composer.Panel { w: room }, p
                 )
             }
         }
@@ -119,7 +118,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 /// The open menu of a picker, and the tips.
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     v.scope("composer", |move m: kit.composer.Msg| -> Msg { .Write(move m) }) { mut v =>
-        kit.composer.draw_over(mut v, s.text, s.setup(), PANES + 10, p)
+        kit.composer.draw_over(mut v, s.text, s.setup(), p)
     }
 }
 

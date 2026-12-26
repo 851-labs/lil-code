@@ -16,8 +16,8 @@ priv fn used() -> kit.ColorPicker {
     }
 }
 
-priv const LOOK: kit.ColorWell = kit.ColorWell { glass: miso_ui.NATIVE + 960 }
-priv const SOLID: kit.ColorWell = kit.ColorWell { glass: miso_ui.NATIVE + 961 }
+priv const LOOK: kit.ColorWell = kit.ColorWell {}
+priv const SOLID: kit.ColorWell = kit.ColorWell {}
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Wells", 24.0, w, p) { mut v =>

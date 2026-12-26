@@ -82,7 +82,7 @@ priv fn Settings.toolbar(s: Settings, p: kit.Palette, mut v: ui.View<Msg>) {
         kit.toolbar_history(
             mut v, "history", "Settings history",
             kit.History {
-                id: s.glass + 1, back: names[0].clone(), forward: names[1].clone(), can_back: s.can_go(-1)
+                back: names[0].clone(), forward: names[1].clone(), can_back: s.can_go(-1)
                 can_forward: s.can_go(1)
             },
             p,

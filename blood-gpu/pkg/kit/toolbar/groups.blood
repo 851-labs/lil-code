@@ -4,8 +4,6 @@ namespace kit
 pub struct ToolbarAction { pub symbol: Symbol, pub name: str, pub enabled: bool = true }
 
 pub struct ToolbarGroup {
-    /// The id of the glass, unique in the window.
-    pub id: u32
     pub w: f32
     /// A line in the middle that goes while the pointer is on an action.
     pub divider: bool = false
@@ -47,7 +45,7 @@ pub fn toolbar_group<Msg>(
     let busy = held || feels.any({ f => f.hover })
     v.stack(key, ui.Box { w: .Fixed(g.w), h: .Fixed(TOOLBAR_CONTROL) }) { mut v =>
         v.describe_name(label)
-        glass_capsule(mut v, g.id, g.w, TOOLBAR_CONTROL, held, p) { mut v =>
+        glass_capsule(mut v, g.w, TOOLBAR_CONTROL, held, p) { mut v =>
             let glow = ui.clamp01(v.spring("glow", flag(held), p.moves(PRESS)))
             if glow > 0.0 {
                 let whole = ui.Rect.new(0.0, 0.0, g.w, TOOLBAR_CONTROL)
@@ -79,7 +77,7 @@ pub fn toolbar_group<Msg>(
 }
 
 pub struct History {
-    pub id: u32, pub back: str = "Back", pub forward: str = "Forward", pub can_back: bool = false, pub can_forward: bool = false
+    pub back: str = "Back", pub forward: str = "Forward", pub can_back: bool = false, pub can_forward: bool = false
 }
 
 /// Back and forward. `send` gets -1 or 1.
@@ -88,7 +86,7 @@ pub fn toolbar_history<Msg>(mut v: ui.View<Msg>, key: str, label: str, h: Histor
         ToolbarAction { symbol: .ChevronBackward, name: h.back.clone(), enabled: h.can_back }
         ToolbarAction { symbol: .ChevronForward, name: h.forward.clone(), enabled: h.can_forward }
     ]
-    toolbar_group(mut v, key, label, actions, ToolbarGroup { id: h.id, w: HISTORY_WIDTH, divider: true }, p) { i =>
+    toolbar_group(mut v, key, label, actions, ToolbarGroup { w: HISTORY_WIDTH, divider: true }, p) { i =>
         send(if i == 0 { -1 } else { 1 })
     }
 }

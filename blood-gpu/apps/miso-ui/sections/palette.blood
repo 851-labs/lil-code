@@ -5,7 +5,6 @@ pub enum Msg { Palette(kit.PaletteMsg) }
 
 pub struct State { palette: kit.CommandPalette = kit.CommandPalette.new(), ran: str = "" }
 
-const PANES: u32 = miso_ui.NATIVE + 1100
 
 const ACTIONS: [(str, kit.Symbol, str); 12] = [
     ("New Thread", .SquareAndPencil, "⌘N")
@@ -45,7 +44,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = ui.Size { w: v.vw, h: v.vh }
     kit.command_palette(
-        mut v, "palette", s.palette, actions(), kit.PaletteLook { glass: PANES + 1, prompt: "Search commands" }, room,
+        mut v, "palette", s.palette, actions(), kit.PaletteLook { prompt: "Search commands" }, room,
         p
     ) { move m =>
         .Palette(move m)

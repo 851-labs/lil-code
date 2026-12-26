@@ -25,7 +25,7 @@ pub fn start(variant: u64) -> State {
     files.show(c)
     State {
         files: move files
-        pane: pixelbook.examples.pane.State { edge: .Trailing, native: pixelbook.NATIVE + variant.to_u32() * 2 }
+        pane: pixelbook.examples.pane.State { edge: .Trailing }
     }
 }
 

@@ -8,9 +8,6 @@ fn face_w<Msg>(mut v: ui.View<Msg>, title: str, symbol: kit.Symbol, m: kit.Metri
     kit.QuietLabel { trail: 12.5, ..label_of(symbol, m) }.width(mut v, title)
 }
 
-/// So many panes of glass `draw_over` numbers, from the one it is given.
-pub const MENUS: u32 = 3
-
 fn Picker.key(p: Picker) -> str { match p { .Access => "access", .Harness => "harness", .Model => "model" } }
 fn Picker.name(p: Picker) -> str { match p { .Access => "Access", .Harness => "Choose Harness", .Model => "Model" } }
 fn State.box(s: State, p: Picker) -> view kit.ComboBox from { s } {
@@ -65,14 +62,14 @@ pub fn State.settle(mut s: State, setup: Setup, mut cmds: ui.Cmds<Msg>) {
 }
 
 /// Draws the open menu and the tip that is due. It goes at the end of the window's root, in every draw, in
-/// a scope of its own for the composer's messages. `glass` is the first of `MENUS` numbers.
-pub fn draw_over(mut v: ui.View<Msg>, s: State, setup: Setup, glass: u32, p: kit.Palette) {
+/// a scope of its own for the composer's messages.
+pub fn draw_over(mut v: ui.View<Msg>, s: State, setup: Setup, p: kit.Palette) {
     let up = kit.Placement { side: .Above }
     let end = kit.Placement { along: .Trailing, ..up }
     let all: [(Picker, kit.Combo); 3] = [
-        (Picker.Access, kit.Combo { glass, prompt: "Search access levels…", at: up })
-        (Picker.Harness, kit.Combo { glass: glass + 1, prompt: "Search harnesses…", at: end, max_w: 440.0 })
-        (Picker.Model, kit.Combo { glass: glass + 2, prompt: "Search models…", at: end })
+        (Picker.Access, kit.Combo { prompt: "Search access levels…", at: up })
+        (Picker.Harness, kit.Combo { prompt: "Search harnesses…", at: end, max_w: 440.0 })
+        (Picker.Model, kit.Combo { prompt: "Search models…", at: end })
     ]
     let none = kit.ComboMenu { options: [] }
     for (which, look) in all {

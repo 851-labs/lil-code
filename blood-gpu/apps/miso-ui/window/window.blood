@@ -1,9 +1,6 @@
 /// The window: the sidebar and the page, under one toolbar.
 namespace miso_ui
 
-/// The numbers of the window's own glass, below those of the sections.
-const GLASS: u32 = 400
-
 priv const SIDE_LEAST: f32 = 200.0
 priv const SIDE_MOST: f32 = 344.0
 
@@ -60,7 +57,7 @@ priv fn toolbar(s: State, left: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>
     let x = std.f32.max(140.0, left + 16.0)
     kit.place(mut v, "side", ui.Rect.new(90.0, y, 36.0, 36.0)) { mut v =>
         kit.toolbar_button(
-            mut v, "button", "Toggle Sidebar", .SidebarLeft, kit.ToolbarButton { id: GLASS + 1 }, p, .ToggleSide
+            mut v, "button", "Toggle Sidebar", .SidebarLeft, kit.Use {}, p, .ToggleSide
         )
     }
     let c = catalog()[s.page.sync.current].clone()
@@ -71,13 +68,13 @@ priv fn toolbar(s: State, left: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>
         say(mut v, "title", c.title, 0.0, p.weight(.Large, ui.FACE_SEMIBOLD), p.label)
     }
     kit.place(mut v, "theme", ui.Rect.new(w - 56.0 - THEME_W, y, THEME_W, 36.0)) { mut v =>
-        let look = kit.ToolbarPicker { id: GLASS + 3, w: THEME_W }
+        let look = kit.ToolbarPicker { w: THEME_W }
         kit.toolbar_picker(mut v, "button", "Theme", kit.THEMES[s.tools.theme].name, look, p, .PickTheme)
     }
     kit.place(mut v, "look", ui.Rect.new(w - 48.0, y, 36.0, 36.0)) { mut v =>
         kit.toolbar_button(
             mut v, "button", if p.dark { "Use Light Appearance" } else { "Use Dark Appearance" },
-            .CircleLefthalfFilled, kit.ToolbarButton { id: GLASS + 2 }, p, .Turn
+            .CircleLefthalfFilled, kit.Use {}, p, .Turn
         )
     }
 }

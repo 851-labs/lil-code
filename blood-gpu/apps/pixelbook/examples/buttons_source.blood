@@ -51,7 +51,7 @@ clear.invoke = { [weak pin] in
 }
 """
 
-const GLASS: str = """
+priv const GLASS: str = """
 if #available(macOS 26, *) {
     let follow = ActionButton("", "Follow")
     follow.controlSize = .large

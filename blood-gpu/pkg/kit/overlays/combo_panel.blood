@@ -3,7 +3,7 @@
 /// be part of a page.
 ///
 /// ```blood
-/// let look = kit.ComboPanel { glass: 70, prompt: "Search branches…" }
+/// let look = kit.ComboPanel { prompt: "Search branches…" }
 /// kit.combo_panel(mut v, "branches", s.panel, list, look, size, p) { move m => .Panel(move m) }
 /// // and in `on`, where `list` is the same `ComboMenu`:
 /// .Panel(m) => if s.panel.on(move m, list, mut cmds) is .Some(pick) { s.branch = pick.id }
@@ -49,7 +49,7 @@ pub fn ComboState.new() -> ComboState { ComboState {} }
 /// One with a search already in its field.
 pub fn ComboState.searching(query: str) -> ComboState { ComboState { query: query.clone() } }
 
-pub struct ComboPanel { pub glass: u32, pub prompt: str, pub max_w: f32 = 300.0 }
+pub struct ComboPanel { pub prompt: str, pub max_w: f32 = 300.0 }
 
 priv const COMBO_ROWS: u64 = 10
 
@@ -213,7 +213,7 @@ pub fn combo_panel<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, s: ComboState, menu: ComboMenu, o: ComboPanel, size: ui.Size, p: Palette,
     send: |move ComboPanelMsg| -> Msg
 ) {
-    v.glass_panel(key, o.glass, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }, p.menu_radius()) { mut v =>
+    v.glass_panel(key, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }, p.menu_radius()) { mut v =>
         combo_contents(mut v, s, menu, o, size.w, size.h, p, send)
     }
 }
@@ -263,7 +263,7 @@ fn combo_contents<Msg: std.Clone>(
 priv fn combo_head<Msg: std.Clone>(
     mut v: ui.View<Msg>, query: str, o: ComboPanel, w: f32, list: ui.Id, p: Palette, send: |move ComboPanelMsg| -> Msg
 ) {
-    let spec = menu_field(mut v, query, w, o.glass, p)
+    let spec = menu_field(mut v, query, w, p)
     v.field("field", o.prompt, query, spec) { move text => send(.Query { text: move text, list }) }
     menu_keys(mut v, o.prompt, send(.Move { by: -1, list }), send(.Move { by: 1, list }), send(.Choose), send(.Leave))
     if !query.is_empty() { menu_clear(mut v, p, send(.Query { text: "", list })) }

@@ -51,7 +51,7 @@ fn carry_out(mut work: Owned, move out: Out) {
 }
 fn desk() -> kit.testing.Desk<Page, Msg> {
     let held = std.sync.Mutex.new(model.server.samples.ServerWorld.both_macs())
-    let s = provide { model.server.samples.ServerMock(held) } { Settings.open(.Mac, 1) }
+    let s = provide { model.server.samples.ServerMock(held) } { Settings.open(.Mac) }
     let servers = std.sync.Mutex.into_inner(move held)
     kit.testing.Desk.open(820.0, 540.0, Page { work: work(), s: move s, servers: move servers })
 }

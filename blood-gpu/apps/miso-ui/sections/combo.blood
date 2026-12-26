@@ -15,7 +15,6 @@ pub struct State {
 }
 
 const ACCESS: [str; 3] = ["Read Only", "Ask Before Edits", "Full Access"]
-const PANES: u32 = miso_ui.NATIVE + 700
 
 priv fn branches(s: State) -> kit.ComboMenu {
     let o: Vec<kit.ComboOption> = [
@@ -115,16 +114,16 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     kit.combo_menu(
-        mut v, "branch menu", s.branch, branches(s), kit.Combo { glass: PANES + 1, prompt: "Search branches…" }, p
+        mut v, "branch menu", s.branch, branches(s), kit.Combo { prompt: "Search branches…" }, p
     ) { move m =>
         .Branch(move m)
     }
     kit.combo_menu(
-        mut v, "sort menu", s.bare, sorts(s), kit.Combo { glass: PANES + 2, prompt: "Search options…" }, p
+        mut v, "sort menu", s.bare, sorts(s), kit.Combo { prompt: "Search options…" }, p
     ) { move m =>
         .Bare(move m)
     }
-    let look = kit.Combo { glass: PANES + 3, prompt: "Search labels…" }
+    let look = kit.Combo { prompt: "Search labels…" }
     kit.chips_menu(mut v, "labels menu", s.labels, labels(s), look, p) { move m => .Labels(move m) }
 }
 

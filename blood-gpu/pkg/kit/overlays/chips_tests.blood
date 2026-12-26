@@ -22,7 +22,7 @@ impl ui.App<Msg> for Page {
                 let look = kit.ChipsField { label: "Labels", prompt: "Nothing", w: 220.0 }
                 kit.chips_field(mut v, "labels", s.box, list(s), look, p) { move m => .Labels(move m) }
             }
-            let look = kit.Combo { glass: 1, prompt: "Search" }
+            let look = kit.Combo { prompt: "Search" }
             kit.chips_menu(mut v, "menu", s.box, list(s), look, p) { move m => .Labels(move m) }
         }
     }

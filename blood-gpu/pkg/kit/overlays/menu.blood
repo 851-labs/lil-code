@@ -13,11 +13,11 @@ fn Palette.menu_radius(p: Palette) -> f32 {
 }
 
 /// Draws the search field `w` wide and says how to declare it: `v.field("field", …)`, then `menu_keys`.
-/// As AppKit does on glass, the field is a piece of glass itself. Its id comes from the panel's, `glass`.
-fn menu_field<Msg>(mut v: ui.View<Msg>, query: str, w: f32, glass: u32, p: Palette) -> ui.FieldSpec {
+/// As AppKit does on glass, the field is a piece of glass itself.
+fn menu_field<Msg>(mut v: ui.View<Msg>, query: str, w: f32, p: Palette) -> ui.FieldSpec {
     let r = ui.Rect.new(MENU_INSET, MENU_INSET, w - 2.0 * MENU_INSET, MENU_FIELD)
     let hold = v.open_col("well", ui.Box { h: .Fill, pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } })
-    v.glass("glass", p.glass(glass + 0x8000, p.pill(MENU_FIELD)), .Fixed(r.w), .Fixed(r.h))
+    v.glass("glass", p.glass(p.pill(MENU_FIELD)), .Fixed(r.w), .Fixed(r.h))
     v.end(move hold)
     ornament(
         mut v, "fill", r, ui.Style { radius: p.pill(MENU_FIELD), bg: .Some(p.ink(if p.dark { 0.112 } else { 0.031 })) }

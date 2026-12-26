@@ -3,7 +3,7 @@ namespace kit.color_picker_tests
 
 priv enum Msg { Tint(kit.ColorMsg), Other }
 priv struct Page { tint: kit.ColorPicker = kit.ColorPicker.of(0x3478F6) }
-priv const LOOK: kit.ColorWell = kit.ColorWell { glass: 1 }
+priv const LOOK: kit.ColorWell = kit.ColorWell {}
 
 impl ui.App<Msg> for Page {
     fn draw(s: Page, mut v: ui.View<Msg>) {

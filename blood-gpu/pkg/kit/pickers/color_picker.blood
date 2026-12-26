@@ -92,8 +92,6 @@ priv fn ColorPicker.remember(mut s: ColorPicker) {
 
 @derive(Copy) pub struct ColorWell {
     pub w: f32 = 44.0
-    /// The id of the panel's Liquid Glass, unique in the window.
-    pub glass: u32 = 0
     pub use: Use = Use {}
 }
 
@@ -132,7 +130,7 @@ pub fn color_popover<Msg: std.Clone>(
     let size = ui.Size { w: AREA_W + PANEL_GAP * 2.0, h: color_panel_height(s, p) + PANEL_GAP * 2.0 }
     let area = popper_id(v, key).child("in").child("panel").child("area")
     popper(
-        mut v, key, s.pop, size, Popper { glass: o.glass, focus: touch_id(area) }, p,
+        mut v, key, s.pop, size, Popper { focus: touch_id(area) }, p,
         |m: PopMsg| -> Msg { send(.Pop(m)) }
     ) { mut v, _w, _h =>
         v.col("in", ui.Box { pad: ui.Insets.all(PANEL_GAP) }) { mut v =>

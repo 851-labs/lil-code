@@ -37,7 +37,6 @@ pub fn View.material<Msg>(mut v: ui.View<Msg>, key: str, m: ui.Material, radii: 
 /// The look of a piece of glass. Its opacity is the opacity of the node it is on.
 @derive(Copy, Eq)
 pub struct GlassLook {
-    id: u32
     radius: f32 = 0.0
     /// 0 blurs what is under the glass and 1 leaves it sharp.
     clear: f32 = 0.0
@@ -81,9 +80,9 @@ pub fn View.glass_box<Msg>(mut v: ui.View<Msg>, key: str, look: ui.GlassLook, b:
 
 /// `glass_box` with the regular look, floating a little over what is under it.
 @inline
-pub fn View.glass_panel<Msg>(mut v: ui.View<Msg>, key: str, id: u32, b: ui.Box, radius: f32, body: |mut ui.View<Msg>| -> ()) {
+pub fn View.glass_panel<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, radius: f32, body: |mut ui.View<Msg>| -> ()) {
     let g = v.open_stack(key, b)
-    v.glass("glass", ui.GlassLook { id, radius, lift: 0.5 }, .Fill, .Fill)
+    v.glass("glass", ui.GlassLook { radius, lift: 0.5 }, .Fill, .Fill)
     let on = v.open_col("on", ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) })
     body(mut v)
     v.end(move on)

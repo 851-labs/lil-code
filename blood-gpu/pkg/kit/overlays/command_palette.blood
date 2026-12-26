@@ -5,7 +5,7 @@
 /// Draw it at the end of the window's root, in every draw, open or not:
 ///
 /// ```blood
-/// let look = kit.PaletteLook { glass: 72 }
+/// let look = kit.PaletteLook {}
 /// kit.command_palette(mut v, "palette", s.palette, actions, look, size, p) { move m => .Palette(move m) }
 /// // and in `on`, where `actions` are the same:
 /// let ran = s.palette.on(move m, actions, mut cmds) { move m => .Palette(move m) }
@@ -57,8 +57,6 @@ priv const RECENT_COMMANDS: u64 = 20
 pub fn CommandPalette.typed(s: CommandPalette) -> str { s.query.clone() }
 
 pub struct PaletteLook {
-    /// The id of its Liquid Glass, unique in the window.
-    pub glass: u32
     pub prompt: str = "Search commands and projects"
     /// The list's name for VoiceOver.
     pub label: str = "Commands"
@@ -218,7 +216,7 @@ pub fn command_palette<Msg: std.Clone>(
         }
     )
     let panel = v.open_stack("panel", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h) })
-    v.glass("glass", ui.GlassLook { lift: 1.0, ..p.glass(o.glass, p.menu_radius()) }, .Fill, .Fill)
+    v.glass("glass", ui.GlassLook { lift: 1.0, ..p.glass(p.menu_radius()) }, .Fill, .Fill)
     let on = v.open_stack("on", ui.Box { h: .Fill })
     let list = kit.scroll.content(v.scope_id().child("list place").child("list"))
     let field = field_id(v.scope_id().child("head"))
@@ -250,7 +248,7 @@ pub fn command_palette<Msg: std.Clone>(
 priv fn palette_head<Msg: std.Clone>(
     mut v: ui.View<Msg>, query: str, o: PaletteLook, w: f32, list: ui.Id, p: Palette, send: |move PaletteMsg| -> Msg
 ) {
-    let spec = menu_field(mut v, query, w, o.glass, p)
+    let spec = menu_field(mut v, query, w, p)
     v.field("field", o.prompt, query, spec) { move text => send(.Query { text: move text, list }) }
     menu_keys(
         mut v, "Search ${std.text.lower(o.label)}", send(.Move { by: -1, list }), send(.Move { by: 1, list }),

@@ -14,16 +14,12 @@ pub struct State {
     data: client.samples.Sample
     composer: client.composer.Composer
     bar: bool
-    glass: u32
     foot: Option<Foot> = .None
 }
 
-/// So many panes of glass one uses, from `glass`.
-pub const PANES: u32 = client.composer.MENUS + 1
-
 /// `bar` shows where a new conversation will run.
-pub fn start(move data: client.samples.Sample, bar: bool, glass: u32) -> State {
-    State { composer: client.composer.Composer.new(data.work.app), data: move data, bar, glass }
+pub fn start(move data: client.samples.Sample, bar: bool) -> State {
+    State { composer: client.composer.Composer.new(data.work.app), data: move data, bar }
 }
 
 pub fn example<M>(s: State) -> pixelbook.Example<M> {
@@ -43,7 +39,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
                 s.composer.draw_context(s.data.work.app, p, area.w, mut v)
                 v.spacer("under bar", .Fill, .Fixed(36.0 - client.composer.BAR))
             }
-            let _ = s.composer.draw(s.composer.setup(s.data.work.app), p, s.glass, area.w, mut v)
+            let _ = s.composer.draw(s.composer.setup(s.data.work.app), p, area.w, mut v)
         }
     }
 }
@@ -55,7 +51,7 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         }
     }
     v.scope("composer", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v =>
-        s.composer.draw_over(s.data.work.app, p, s.glass + 1, mut v)
+        s.composer.draw_over(s.data.work.app, p, mut v)
     }
 }
 

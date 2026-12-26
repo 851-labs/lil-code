@@ -42,8 +42,8 @@ impl ui.App<PageMsg> for Page {
 }
 
 fn desk() -> kit.testing.Desk<Page, PageMsg> {
-    let one = client.demo.Demo.of(client.samples.mock(), 100)
-    let two = client.demo.Demo.of(client.samples.mock(), 120)
+    let one = client.demo.Demo.of(client.samples.mock())
+    let two = client.demo.Demo.of(client.samples.mock())
     two.window.frame.shortcuts = false
     kit.testing.Desk.open(W, H * 2.0, Page { one: move one, two: move two })
 }
@@ -272,7 +272,7 @@ test "a sample that starts again hears no timer of the one before" {
     d.frames(2)
     d.kind("One")
     d.key(.Enter)
-    let next = client.demo.Demo.of(client.samples.mock(), 100)
+    let next = client.demo.Demo.of(client.samples.mock())
     next.replaces(d.page.one)
     d.page.one = move next
     d.say(.One(.Window(.New)))
@@ -320,7 +320,7 @@ impl ui.App<client.demo.Msg> for Alone {
 
 /// The allocations of a frame that draws everything again and shows nothing new.
 fn redraw_allocs(move sample: client.samples.Sample) -> u64 {
-    let d = kit.testing.Desk.open(W, H, Alone { demo: client.demo.Demo.of(move sample, 100) })
+    let d = kit.testing.Desk.open(W, H, Alone { demo: client.demo.Demo.of(move sample) })
     d.frames(60)
     let before = std.perf.heap_allocs()
     for _ in 0..10 {
@@ -335,7 +335,7 @@ test "long names keep clear of the toolbar's buttons in a narrow window" {
     let id = sample.work.app.threads[0].id.clone()
     let _ = sample.work.app.perform(.Choose(.Select(id)))
     sample.work.app.threads[0].title = title.clone()
-    let d = kit.testing.Desk.open(560.0, H, Alone { demo: client.demo.Demo.of(move sample, 100) })
+    let d = kit.testing.Desk.open(560.0, H, Alone { demo: client.demo.Demo.of(move sample) })
     let (actions, words, inspector) = (d.place("New thread"), d.place(title), d.place("Toggle inspector"))
     assert actions.right() < words.x && words.right() < inspector.x
 }
@@ -401,7 +401,7 @@ impl ui.App<client.demo.Msg> for Whole {
 test "behind the preview of a file or an image nothing scrolls, searches or answers a shortcut" {
     let image = model.conversation.ViewedImage { id: "i", name: "Study", width: 600, height: 400 }
     for picture in [false, true] {
-        let d = kit.testing.Desk.open(W, H, Whole { one: client.demo.Demo.of(client.samples.mock(), 100) })
+        let d = kit.testing.Desk.open(W, H, Whole { one: client.demo.Demo.of(client.samples.mock()) })
         for i in 0..d.page.one.window.work.app.threads.len() {
             if d.page.one.window.work.app.threads[i].id.text != "sidebar-shortcuts" { continue }
             for n in 0..12 { let _ = d.page.one.window.work.app.threads[i].add(.Prompt("Message $n")) }

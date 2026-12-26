@@ -69,11 +69,10 @@ priv fn Face.help(f: Face) -> str { if f.tip != "" { f.tip.clone() } else { f.ti
 priv fn button(s: State, i: u64, f: Face, p: kit.Palette, mut v: ui.View<Msg>, move msg: Msg) {
     let use = kit.Use { enabled: s.variant != 6 }
     let name = if f.name != "" { f.name.clone() } else { f.help() }
-    let id = pixelbook.NATIVE + i.to_u32()
     if f.glass && f.title != "" {
-        kit.glass_button(mut v, "button", f.title, kit.GlassButton { id, w: f.w, use }, p, move msg)
+        kit.glass_button(mut v, "button", f.title, kit.GlassButton { w: f.w, use }, p, move msg)
     }
-    else if f.glass { kit.glass_icon_button(mut v, "button", name, f.symbol, kit.GlassIcon { id, use }, p, move msg) }
+    else if f.glass { kit.glass_icon_button(mut v, "button", name, f.symbol, kit.GlassIcon { use }, p, move msg) }
     else if f.title == "" {
         kit.icon_button(mut v, "button", name, f.symbol, kit.IconButton { role: f.role, side: f.w, use }, p, move msg)
     }

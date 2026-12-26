@@ -37,9 +37,7 @@ pub fn start(variant: u64) -> State {
         for heard in move model.server.Service.take() { accounts.hear(move heard) }
         accounts
     }
-    let session = pixelbook.examples.session.start(
-        client.samples.example(client.samples.Start {}), true, pixelbook.NATIVE
-    )
+    let session = pixelbook.examples.session.start(client.samples.example(client.samples.Start {}), true)
     State {
         shows: match variant { 0 => .Saved, 3 => .Setup, _ => .Linked }
         session: move session, app: move app, accounts: move accounts

@@ -8,9 +8,9 @@ struct Page {
 
 impl ui.App<kit.composer.Msg> for Page {
     fn draw(s: Page, mut v: ui.View<kit.composer.Msg>) {
-        let _ = kit.composer.draw(mut v, "c", s.c, s.set, kit.composer.Panel { w: s.w, glass: 1 }, kit.palette(true))
+        let _ = kit.composer.draw(mut v, "c", s.c, s.set, kit.composer.Panel { w: s.w }, kit.palette(true))
         v.stack("over", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-            kit.composer.draw_over(mut v, s.c, s.set, 2, kit.palette(true))
+            kit.composer.draw_over(mut v, s.c, s.set, kit.palette(true))
         }
     }
     fn on(mut s: Page, m: kit.composer.Msg, mut c: ui.Cmds<kit.composer.Msg>) {

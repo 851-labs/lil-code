@@ -14,18 +14,18 @@ fn Palette.glass_ink(p: Palette, enabled: bool) -> ui.Color {
 /// How far a capsule reaches past its edges when it is held all the way.
 fn glass_swell(w: f32, h: f32) -> f32 { std.num.min(w, h * 2.0) * GLASS_LIFT / 2.0 }
 
-/// A capsule of glass, `id` unique in the window, that swells about its middle while `held`.
+/// A capsule of glass that swells about its middle while `held`.
 /// `body` draws on it, in a box of `w` by `h`.
 @inline
 fn glass_capsule<Msg>(
-    mut v: ui.View<Msg>, id: u32, w: f32, h: f32, held: bool, p: Palette, body: |mut ui.View<Msg>| -> ()
+    mut v: ui.View<Msg>, w: f32, h: f32, held: bool, p: Palette, body: |mut ui.View<Msg>| -> ()
 ) {
     let lift = v.spring("lift", flag(held), p.moves(PRESS))
     let by = glass_swell(w, h) * lift
     // What is wider than its room and centered sticks out on both sides.
     let room = v.open_col("glass room", ui.Box { h: .Fill, align: .Center, justify: .Center })
     let round = p.pill(h) + if p.pill(h) < h / 2.0 { 0.0 } else { by }
-    let look = ui.GlassLook { press: ui.clamp01(lift), ..p.glass(id, round) }
+    let look = ui.GlassLook { press: ui.clamp01(lift), ..p.glass(round) }
     v.glass("glass", look, .Fixed(w + by * 2.0), .Fixed(h + by * 2.0))
     v.end(move room)
     let on = v.open_stack("on", ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) })
@@ -34,8 +34,6 @@ fn glass_capsule<Msg>(
 }
 
 pub struct GlassButton {
-    /// Unique in the window among glass panes.
-    pub id: u32
     pub w: f32 = 112.0
     pub h: f32 = 34.0
     pub use: Use = Use {}
@@ -48,7 +46,7 @@ pub fn glass_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: GlassButt
     v.stack(
         key, ui.Box { w: .Fixed(b.w), h: .Fixed(b.h), style: v.style(ui.Style { radius: p.pill(b.h), focus_for: id }) }
     ) { mut v =>
-        glass_capsule(mut v, b.id, b.w, b.h, f.press, p) { mut v =>
+        glass_capsule(mut v, b.w, b.h, f.press, p) { mut v =>
             let r = ui.Rect.new(0.0, 0.0, b.w, b.h)
             glass_shine(mut v, r, true, f, p)
             pinned_ring(mut v, f, r, p.pill(r.h), p)
@@ -85,7 +83,6 @@ fn glass_shine<Msg>(mut v: ui.View<Msg>, r: ui.Rect, whole: bool, f: Feel, p: Pa
 }
 
 pub struct GlassIcon {
-    pub id: u32
     pub side: f32 = 34.0
     pub size: f32 = 13.0
     /// The symbol's weight, one of the `ui.SYMBOL_*`.
@@ -105,7 +102,7 @@ pub fn glass_icon_button<Msg>(
             w: .Fixed(b.side), h: .Fixed(b.side), style: v.style(ui.Style { radius: p.pill(b.side), focus_for: id })
         }
     ) { mut v =>
-        glass_capsule(mut v, b.id, b.side, b.side, f.press, p) { mut v =>
+        glass_capsule(mut v, b.side, b.side, f.press, p) { mut v =>
             let r = ui.Rect.new(0.0, 0.0, b.side, b.side)
             glass_shine(mut v, r, true, f, p)
             pinned_ring(mut v, f, r, p.pill(r.h), p)
@@ -115,16 +112,12 @@ pub fn glass_icon_button<Msg>(
     }
 }
 
-/// `id` is the glass, unique in the window.
-@derive(Copy) pub struct ToolbarButton { pub id: u32, pub use: Use = Use {} }
-
 /// A toolbar's round button, 36 wide: `ToolbarPanelButton` in the Swift app.
 pub fn toolbar_button<Msg>(
-    mut v: ui.View<Msg>, key: str, label: str, symbol: Symbol, b: ToolbarButton, p: Palette, move msg: Msg
+    mut v: ui.View<Msg>, key: str, label: str, symbol: Symbol, use: Use, p: Palette, move msg: Msg
 ) {
-    let look = GlassIcon {
-        id: b.id, side: TOOLBAR_CONTROL, size: TOOLBAR_SYMBOL, weight: ui.SYMBOL_MEDIUM | ui.SYMBOL_LARGE, use: b.use
-    }
+    let weight = ui.SYMBOL_MEDIUM | ui.SYMBOL_LARGE
+    let look = GlassIcon { side: TOOLBAR_CONTROL, size: TOOLBAR_SYMBOL, weight, use }
     glass_icon_button(mut v, key, label, symbol, look, p, move msg)
 }
 const TOOLBAR_SYMBOL: f32 = 13.0

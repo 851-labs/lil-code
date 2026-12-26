@@ -1,6 +1,6 @@
 /// The whole window on sample data, for the galleries.
 ///
-///     let s = Demo.of(client.samples.mock(), 100)
+///     let s = Demo.of(client.samples.mock())
 ///     match s.on(msg, mut cmds) { .Settings(section) => .., _ => () }
 ///     s.draw(p, 1100.0, 700.0, mut v)
 namespace client.demo
@@ -9,10 +9,9 @@ pub enum Msg { Window(client.window.Msg), Driver(client.samples.Msg) }
 
 pub struct Demo { pub window: client.window.Window, pub driver: client.samples.Driver }
 
-/// `glass` numbers the window's glass, as in `Window.new`.
-pub fn Demo.of(move sample: client.samples.Sample, glass: u32) -> Demo {
+pub fn Demo.of(move sample: client.samples.Sample) -> Demo {
     let client.samples.Sample { work, driver } = move sample
-    Demo { window: client.window.Window.new(move work, glass), driver: move driver }
+    Demo { window: client.window.Window.new(move work), driver: move driver }
 }
 
 /// Starts a sample again: this one is `old` with other data, and drops what was still on its way there.

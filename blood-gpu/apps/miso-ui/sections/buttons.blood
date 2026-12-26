@@ -18,7 +18,6 @@ const ICONS: [(str, kit.Symbol); 6] = [
     ("Compose", .SquareAndPencil), ("Search", .Magnifyingglass), ("Share", .SquareAndArrowUp)
     ("Copy", .DocOnDoc), ("Delete", .Trash), ("More", .Ellipsis)
 ]
-const PANES: u32 = miso_ui.NATIVE
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
@@ -115,22 +114,22 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Liquid Glass", 34.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 34.0, gap: 12.0 }
         f.slot(mut v, 112.0) { mut v =>
-            kit.glass_button(mut v, "continue", "Continue", kit.GlassButton { id: PANES + 1 }, p, .Press("Continue"))
+            kit.glass_button(mut v, "continue", "Continue", kit.GlassButton {}, p, .Press("Continue"))
         }
         f.slot(mut v, 96.0) { mut v =>
             kit.glass_button(
-                mut v, "off", "Continue", kit.GlassButton { id: PANES + 2, w: 96.0, use: off }, p, .Press("Continue")
+                mut v, "off", "Continue", kit.GlassButton { w: 96.0, use: off }, p, .Press("Continue")
             )
         }
         f.slot(mut v, 34.0) { mut v =>
             kit.glass_icon_button(
-                mut v, "down", "Scroll to the End", .ArrowDown, kit.GlassIcon { id: PANES + 3 }, p,
+                mut v, "down", "Scroll to the End", .ArrowDown, kit.GlassIcon {}, p,
                 .Press("Scroll to the End")
             )
         }
         f.slot(mut v, 34.0) { mut v =>
             kit.glass_icon_button(
-                mut v, "up off", "Scroll to the Start", .ArrowUp, kit.GlassIcon { id: PANES + 4, use: off }, p,
+                mut v, "up off", "Scroll to the Start", .ArrowUp, kit.GlassIcon { use: off }, p,
                 .Press("Scroll to the Start")
             )
         }

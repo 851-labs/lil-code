@@ -5,7 +5,7 @@
 /// window's root, where nothing cuts it off, in every draw, open or not:
 ///
 /// ```blood
-/// let (size, look) = (ui.Size { w: 200.0, h: 90.0 }, kit.Popper { glass: 60 })
+/// let (size, look) = (ui.Size { w: 200.0, h: 90.0 }, kit.Popper {})
 /// kit.popper(mut v, "tags", s.tags, size, look, p, |m: kit.PopMsg| -> Msg { .Tags(m) }) { mut v, w, h => … }
 /// // and in `on`:
 /// .Tags(m) => s.tags.on(m, mut cmds)
@@ -35,8 +35,6 @@ fn Pop.anchor(s: Pop) -> Option<ui.Id> {
 @derive(Copy)
 pub struct Popper {
     pub at: Placement = Placement {}
-    /// The id of its Liquid Glass, unique in the window.
-    pub glass: u32
     /// 0 is the corner of the theme's panels.
     pub radius: f32 = 0.0
     /// A second shadow around the glass, as the menu of a combo box has.
@@ -185,7 +183,7 @@ fn pop_open<Msg>(mut v: ui.View<Msg>, key: str, s: Pop, a: PopAt, o: Popper, p: 
             }
         )
     }
-    v.glass("glass", ui.GlassLook { lift: 0.5, ..p.glass(o.glass, radius) }, .Fill, .Fill)
+    v.glass("glass", ui.GlassLook { lift: 0.5, ..p.glass(radius) }, .Fill, .Fill)
     let on = v.open_col("on", ui.Box { h: .Fill })
     PopGroups { holder: move holder, inner: .Some((move side, move panel, move on)) }
 }

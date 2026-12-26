@@ -13,7 +13,6 @@ priv const PLACES: [kit.Placement; 6] = [
     kit.Placement { side: .Above }, kit.Placement { side: .Before, along: .Center, gap: 8.0 }
     kit.Placement { side: .After, along: .Center, gap: 8.0 }
 ]
-const PANES: u32 = miso_ui.NATIVE + 900
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
@@ -39,7 +38,7 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     for i in 0..NAMES.len() {
         kit.popper(
             mut v, "panel $i", s.pops[i], ui.Size { w: 240.0, h: 0.0 },
-            kit.Popper { at: PLACES[i], glass: PANES + i.to_u32() }, p, |m: kit.PopMsg| -> Msg { .Pop(i, m) }
+            kit.Popper { at: PLACES[i] }, p, |m: kit.PopMsg| -> Msg { .Pop(i, m) }
         ) { mut v, _w, _h =>
             let ink = p.on_glass()
             v.col(

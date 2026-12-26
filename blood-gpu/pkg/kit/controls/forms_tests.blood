@@ -64,18 +64,18 @@ impl ui.App<Msg> for Page {
                     kit.ToolbarAction { symbol: .SquareAndPencil, name: "New thread", enabled: false }
                 ]
                 kit.toolbar_group(
-                    mut v, "tools", "Thread actions", two, kit.ToolbarGroup { id: 1, w: kit.ACTIONS_WIDTH, use }, p
+                    mut v, "tools", "Thread actions", two, kit.ToolbarGroup { w: kit.ACTIONS_WIDTH, use }, p
                 ) { i =>
                     .Tool(i)
                 }
             }
             v.row("6", ui.Box { h: .Fixed(40.0) }) { mut v =>
-                kit.toolbar_history(mut v, "history", "Navigation", kit.History { id: 2, can_back: s.enabled }, p) { by =>
+                kit.toolbar_history(mut v, "history", "Navigation", kit.History { can_back: s.enabled }, p) { by =>
                     .Move(by)
                 }
             }
             v.row("7", ui.Box { h: .Fixed(40.0) }) { mut v =>
-                kit.toolbar_picker(mut v, "scene", "Scene", "Mixed", kit.ToolbarPicker { id: 3, use }, p, .Menu)
+                kit.toolbar_picker(mut v, "scene", "Scene", "Mixed", kit.ToolbarPicker { use }, p, .Menu)
             }
             kit.form_group(mut v, "form", "New thread", "", 300.0, p) { mut v =>
                 kit.form_value(mut v, "host", kit.FormRow { title: "Host", first: true, w: 300.0 }, "This Mac", p)

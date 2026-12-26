@@ -2,7 +2,7 @@
 namespace pixelbook
 
 fn Desk.stress(d: Desk) -> pixelbook.stress.Scene {
-    match d.s.page.sections[0].live { .TranscriptStress(s) => s.scene.clone(), _ => pixelbook.stress.Scene.new(0, 0) }
+    match d.s.page.sections[0].live { .TranscriptStress(s) => s.scene.clone(), _ => pixelbook.stress.Scene.new(0) }
 }
 priv fn Desk.picked(d: Desk) -> (pixelbook.stress.Pos, pixelbook.stress.Pos) {
     d.stress().list.selection ?? (pixelbook.stress.Pos { row: 0, byte: 0 }, pixelbook.stress.Pos { row: 0, byte: 0 })

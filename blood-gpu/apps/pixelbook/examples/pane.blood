@@ -12,8 +12,6 @@ pub enum Msg {
 pub struct State {
     /// A sidebar slides out to the left, an inspector to the right.
     edge: kit.panes.Edge
-    /// The first of two numbers for the button's glass and the material.
-    native: u32
     open: bool = true
     wide: f32 = 0.0
     slide: kit.panes.Slide = kit.panes.Slide.new()
@@ -68,7 +66,7 @@ pub fn close<M>(s: State, move o: Open, p: kit.Palette, area: ui.Size, mut v: ui
     ) { mut v =>
         kit.toolbar_button(
             mut v, "button", s.name(), if leading { .SidebarLeft } else { .SidebarRight },
-            kit.ToolbarButton { id: s.native }, p,
+            kit.Use {}, p,
             send(.Toggle)
         )
         kit.tip(mut v, "button", s.tips, s.name()) { move m => send(.Tip(move m)) }

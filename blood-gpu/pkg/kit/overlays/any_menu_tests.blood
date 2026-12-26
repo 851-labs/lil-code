@@ -44,7 +44,7 @@ impl ui.App<Msg> for Page {
             v.col("page", ui.Box { h: .Fill, pad: ui.Insets.all(60.0) }) { mut v =>
                 kit.button(mut v, "open", "Open", kit.Button { w: 80.0 }, p, .Menu(.Toggle(kit.anchor(v, "open"))))
             }
-            kit.drawn_menu(mut v, "menu", s.menu, list.nodes(), kit.DrawnMenu { glass: 1 }, p) { m => .Menu(m) }
+            kit.drawn_menu(mut v, "menu", s.menu, list.nodes(), kit.DrawnMenu {}, p) { m => .Menu(m) }
         }
     }
     fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) { answer(mut s, msg.clone(), mut cmds) }

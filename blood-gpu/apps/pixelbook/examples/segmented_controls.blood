@@ -23,7 +23,7 @@ struct Line {
 
 pub struct State { variant: u64, lines: Vec<Line> = [], zoom: i64 = 100, tips: kit.Tips = kit.Tips.new() }
 
-const PANES: [str; 2] = ["Comfortable", "Compact"]
+priv const PANES: [str; 2] = ["Comfortable", "Compact"]
 
 fn panes() -> Vec<kit.Segment> {
     [

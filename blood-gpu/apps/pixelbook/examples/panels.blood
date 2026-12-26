@@ -26,7 +26,7 @@ pub fn start(variant: u64) -> State {
     let _ = app.perform(.Choose(.Select(first)))
     let data = client.samples.Sample.of(move app)
     data.work.preferences.animations = variant != 2
-    let demo = client.demo.Demo.of(move data, pixelbook.NATIVE + variant.to_u32() * 16)
+    let demo = client.demo.Demo.of(move data)
     demo.window.frame = client.window.Frame.on_page()
     if variant == 1 { demo.window.show_changes() }
     State { demo: move demo }

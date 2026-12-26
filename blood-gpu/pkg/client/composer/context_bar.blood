@@ -134,15 +134,15 @@ pub fn Composer.settled<M>(
     kit.composer.settled(mut v, c.field, setup, w, p)
 }
 
-/// Draws the panel for `setup`, which comes from `c.setup(app)`: once in a draw is enough. `pane` numbers its
-/// glass, unique in the Mac's window. Returns its height in this frame, or `tall` if the owner moves that itself.
+/// Draws the panel for `setup`, which comes from `c.setup(app)`: once in a draw is enough. Returns its height in
+/// this frame, or `tall` if the owner moves that itself.
 pub fn Composer.draw(
-    c: Composer, setup: kit.composer.Setup, p: kit.Palette, pane: u32, w: f32, mut v: ui.View<Msg>
+    c: Composer, setup: kit.composer.Setup, p: kit.Palette, w: f32, mut v: ui.View<Msg>
     tall: Option<f32> = .None
 ) -> f32 {
     let h: f32 = 0.0
     v.scope("box", |move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut v =>
-        h = kit.composer.draw(mut v, "panel", c.field, setup, kit.composer.Panel { w, glass: pane, h: tall }, p)
+        h = kit.composer.draw(mut v, "panel", c.field, setup, kit.composer.Panel { w, h: tall }, p)
     }
     let at = kit.composer.focus_id(v.scope_id().child("box"), "panel")
     if c.at != at { v.tell(.At(at)) }

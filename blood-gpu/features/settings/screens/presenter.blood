@@ -28,9 +28,8 @@ pub struct Presenter {
     priv told: u64 = 0
 }
 
-/// Its window has no glass of others, so the numbers start at 1.
 pub fn Presenter.open(host: model.accounts.Host) -> Presenter needs { model.server.Service } {
-    Presenter { settings: Settings.open(host, 1) }
+    Presenter { settings: Settings.open(host) }
 }
 
 /// Changes with everything that the window shows and that its own messages don't change.

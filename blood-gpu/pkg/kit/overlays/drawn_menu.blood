@@ -3,7 +3,7 @@
 ///
 /// ```blood
 /// // at the end of the window's root, in every draw
-/// kit.drawn_menu(mut v, "actions", s.menu, actions(s).nodes(), kit.DrawnMenu { glass: 80 }, p) { m => .Menu(m) }
+/// kit.drawn_menu(mut v, "actions", s.menu, actions(s).nodes(), kit.DrawnMenu {}, p) { m => .Menu(m) }
 /// // and in `on`
 /// .Menu(m) => {
 ///     let menu = actions(s)
@@ -64,8 +64,6 @@ pub fn MenuState.new() -> MenuState { MenuState {} }
 pub fn MenuState.is_open(s: MenuState) -> bool { !(s.place is .Closed) }
 
 pub struct DrawnMenu {
-    /// The id of its Liquid Glass. Submenus take the eight after it.
-    pub glass: u32
     /// What VoiceOver calls it.
     pub name: str = "Menu"
     pub at: Placement = Placement {}
@@ -469,7 +467,7 @@ pub fn drawn_menu<Msg: std.Clone>(
             menu_input(mut v, s, nodes, o, send)
             for level in 0u64..panels.len() {
                 let next: Option<ui.Rect> = if level + 1 < panels.len() { .Some(panels[level + 1].at) } else { .None }
-                draw_panel(mut v, s, nodes, panels[level], MenuSpot { level, next, glass: o.glass }, p, send)
+                draw_panel(mut v, s, nodes, panels[level], MenuSpot { level, next }, p, send)
             }
         }
         let away = send(.Dismiss)
@@ -522,8 +520,8 @@ priv fn menu_input<Msg: std.Clone>(
     })
 }
 
-/// Which panel it is, what is open beside it, and the glass of the first one.
-@derive(Copy) priv struct MenuSpot { level: u64, next: Option<ui.Rect>, glass: u32 }
+/// Which panel it is, and what is open beside it.
+@derive(Copy) priv struct MenuSpot { level: u64, next: Option<ui.Rect> }
 
 priv fn draw_panel<Msg: std.Clone>(
     mut v: ui.View<Msg>, s: MenuState, nodes: [ui.MenuNode], m: MenuPanel, at: MenuSpot, p: Palette,
@@ -531,9 +529,7 @@ priv fn draw_panel<Msg: std.Clone>(
 ) {
     let box = v.style(ui.Style { overlay: true, radius: p.corner(DRAWN_RADIUS), squircle: true })
     let g = open_place(mut v, "panel ${at.level}", m.at, box)
-    v.glass(
-        "glass", ui.GlassLook { lift: 0.5, ..p.glass(at.glass + at.level.to_u32(), p.corner(DRAWN_RADIUS)) }, .Fill, .Fill
-    )
+    v.glass("glass", ui.GlassLook { lift: 0.5, ..p.glass(p.corner(DRAWN_RADIUS)) }, .Fill, .Fill)
     let pad = ui.Insets { left: 0.0, top: MENU_INSET, right: 0.0, bottom: MENU_INSET }
     kit.scroll.area(
         mut v, "list", p, ui.Box { w: .Fixed(m.at.w), h: .Fixed(m.at.h) }, kit.scroll.Spec { pad }

@@ -104,8 +104,6 @@ priv fn DatePicker.took(mut s: DatePicker, d: Date) -> bool {
 @derive(Copy) pub struct DateField {
     pub w: f32 = 130.0
     pub limits: DateLimits = DateLimits {}
-    /// The id of the popover's Liquid Glass, unique in the window.
-    pub glass: u32 = 0
     pub use: Use = Use {}
 }
 
@@ -155,7 +153,7 @@ pub fn date_popover<Msg: std.Clone>(
 ) {
     let size = ui.Size { w: MONTH_W + SPACE_M * 2.0, h: MONTH_H + SPACE_M * 2.0 }
     let grid = popper_id(v, key).child("in").child("month").child("days")
-    let look = Popper { glass: o.glass, focus: day_id(grid, s.shown(c, o.limits)) }
+    let look = Popper { focus: day_id(grid, s.shown(c, o.limits)) }
     popper(mut v, key, s.pop, size, look, p, |m: PopMsg| -> Msg { send(.Pop(m)) }) { mut v, _w, _h =>
         v.col("in", ui.Box { pad: ui.Insets.all(SPACE_M) }) { mut v =>
             month(mut v, "month", label, s, c, o.limits, p.on_glass(), send)

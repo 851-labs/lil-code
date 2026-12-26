@@ -4,8 +4,6 @@ namespace kit
 priv const PICKER_PAD: f32 = SPACE_M
 
 @derive(Copy) pub struct ToolbarPicker {
-    /// The glass, unique in the window.
-    pub id: u32
     /// 0 fits the value.
     pub w: f32 = 0.0
     pub use: Use = Use {}
@@ -29,7 +27,7 @@ pub fn toolbar_picker<Msg: std.Clone>(
         key, ui.Box { w: .Fixed(wide), h: .Fixed(h), style: v.style(ui.Style { radius: p.pill(h), focus_for: who }) }
     ) { mut v =>
         let open = v.menu_open(who)
-        glass_capsule(mut v, t.id, wide, h, f.press || open, p) { mut v =>
+        glass_capsule(mut v, wide, h, f.press || open, p) { mut v =>
             let ink = p.glass_ink(use.enabled)
             glass_shine(mut v, ui.Rect.new(0.0, 0.0, wide, h), true, Feel { press: f.press || open, ..f }, p)
             pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, wide, h), p.pill(h), p)

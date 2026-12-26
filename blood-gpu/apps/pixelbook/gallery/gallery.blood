@@ -1,8 +1,6 @@
 /// Pixelbook's window: the tree of stories, the page, and the table of contents, under one toolbar.
 namespace pixelbook
 
-const GLASS: u32 = 400
-
 /// Where the parts of the window are in this frame.
 @derive(Copy) struct Spots { w: f32, h: f32, left: f32, right: f32 }
 
@@ -54,7 +52,7 @@ fn gallery(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     if s.palette.is_open() {
         kit.place(mut v, "palette", ui.Rect.new(0.0, kit.TOOLBAR_HEIGHT, w, h - kit.TOOLBAR_HEIGHT)) { mut v =>
             let look = kit.PaletteLook {
-                glass: GLASS + 100, prompt: "Search Pixelbook", label: "Pages", empty: "No matching pages"
+                prompt: "Search Pixelbook", label: "Pages", empty: "No matching pages"
                 scrim: 0.2
             }
             kit.command_palette(
@@ -122,23 +120,23 @@ priv fn toolbar(s: State, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     if a.right > 76.0 {
         label(mut v, "contents", "Table of Contents", split + 18.0, mid - 10.5, a.right - 78.0, font, p.label)
     }
-    let side = Round { key: "sidebar", id: GLASS + 1, name: sidebar_tip(), symbol: .SidebarLeft, x: 90.0 }
+    let side = Round { key: "sidebar", name: sidebar_tip(), symbol: .SidebarLeft, x: 90.0 }
     round(side, p, mut v, .Toggle(.Side))
     if story.has_contents() {
         let contents = Round {
-            key: "inspector", id: GLASS + 2, name: s.contents_action().clone(), symbol: .SidebarRight, x: a.w - 48.0
+            key: "inspector", name: s.contents_action().clone(), symbol: .SidebarRight, x: a.w - 48.0
             use: kit.Use { expanded: s.panes.inspector }
         }
         round(contents, p, mut v, .Toggle(.Info))
     }
 }
 
-/// A round glass button of the toolbar. `id` numbers its glass.
-priv struct Round { key: str, id: u32, name: str, symbol: kit.Symbol, x: f32, use: kit.Use = kit.Use {} }
+/// A round glass button of the toolbar.
+priv struct Round { key: str, name: str, symbol: kit.Symbol, x: f32, use: kit.Use = kit.Use {} }
 priv fn round(b: Round, p: kit.Palette, mut v: ui.View<Msg>, move msg: Msg) {
     kit.place(mut v, b.key, ui.Rect.new(b.x, kit.TOOLBAR_HEIGHT / 2.0 - 18.0, 36.0, 36.0)) { mut v =>
         kit.toolbar_button(
-            mut v, "button", b.name, b.symbol, kit.ToolbarButton { id: b.id, use: b.use }, p, move msg,
+            mut v, "button", b.name, b.symbol, b.use, p, move msg,
         )
     }
 }

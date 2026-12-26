@@ -9,7 +9,6 @@ priv const NAMES: [(str, str, str); 2] = [
     ("measure_text", "fn measure_text(text: str, font: Font) -> f32", "How wide a line of text is, in points.")
     ("wrap_rich", "fn wrap_rich(text: str, width: f32) -> RichText", "Breaks a text with styles in it into lines.")
 ]
-priv const CARD: u32 = miso_ui.NATIVE + 950
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
@@ -53,7 +52,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    let (size, look) = (ui.Size { w: 340.0, h: 0.0 }, kit.Popper { glass: CARD })
+    let (size, look) = (ui.Size { w: 340.0, h: 0.0 }, kit.Popper {})
     kit.hover_card(mut v, "card", s.card, size, look, p, |m: kit.HoverMsg| -> Msg { .Card(m) }) { mut v, w, _h =>
         let (_, code, about) = NAMES[s.card.about()]
         v.col("words", ui.Box { w: .Fixed(w), gap: kit.SPACE_S, pad: ui.Insets.all(kit.SPACE_M) }) { mut v =>

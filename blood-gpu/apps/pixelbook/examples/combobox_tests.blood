@@ -5,7 +5,7 @@ priv fn said(d: Desk, i: u64) -> str { d.s.page.sections[i].said.clone() }
 
 priv fn measures(variant: u64, mut v: ui.View<pixelbook.examples.combobox.Msg>) {
     let look = kit.ComboPanel {
-        glass: 1, prompt: ["Search branches…", "Search projects…", "Search hosts…"][variant - 2].clone()
+        prompt: ["Search branches…", "Search projects…", "Search hosts…"][variant - 2].clone()
     }
     let size = kit.combo_size(mut v, pixelbook.examples.combobox.start(variant).menu(0).options, look, kit.Metrics {})
     // Widths depend on the Mac's fonts, which tests don't use.

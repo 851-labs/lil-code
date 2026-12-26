@@ -25,10 +25,9 @@ pub struct State {
 
 pub fn start(variant: u64) -> State {
     let work = client.workspace.Workspace.of(model.window.App.sample(model.samples.MockClient {}))
-    let glass = pixelbook.NATIVE + variant.to_u32() * client.settings.PANES
     let held = std.sync.Mutex.new(model.server.samples.ServerWorld.both_macs())
     let settings = provide { model.server.samples.ServerMock(held) } {
-        let settings = client.settings.Settings.open(work.app.draft().identity.host, glass)
+        let settings = client.settings.Settings.open(work.app.draft().identity.host)
         settings.select(client.settings.Section.values()[variant], work.app, work.preferences, 0)
         for heard in move model.server.Service.take() { settings.hear(move heard) }
         settings

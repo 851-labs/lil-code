@@ -27,7 +27,6 @@ pub struct State {
 }
 
 priv const PLACES: [str; 2] = ["editor", "terminal"]
-priv const GLASS: u32 = miso_ui.NATIVE + 1300
 priv const ROW: f32 = 24.0
 priv const NAME_W: f32 = 120.0
 
@@ -114,7 +113,7 @@ priv fn row(s: State, i: u64, c: kit.commands.Command, p: kit.Palette, mut v: ui
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     s.strokes.hint(mut v, "hint", s.map, PLACES[s.place..s.place + 1], p)
-    let look = kit.PaletteLook { glass: GLASS, prompt: "Search commands", label: "Commands of the example" }
+    let look = kit.PaletteLook { prompt: "Search commands", label: "Commands of the example" }
     let actions = kit.commands.palette_actions(all(s.wraps), s.map)
     kit.command_palette(mut v, "palette", s.palette, actions, look, ui.Size { w: v.vw, h: v.vh }, p) { move m =>
         .Palette(move m)

@@ -1,7 +1,7 @@
 /// Miso's window on live data: the sidebar, the conversation, the composer and the inspector, with
 /// the Morph page's geometry and motion. A page can hold several, each with a workspace of its own:
 ///
-///     let one = Window.new(client.workspace.Workspace.of(app), 100)
+///     let one = Window.new(client.workspace.Workspace.of(app))
 ///     match one.on(msg, mut cmds) { .Settings(section) => .., _ => () }
 ///     for effect in move one.work.take_effects() { .. }     // then `one.sync(mut cmds)`
 ///     v.scope("one", |move m: client.window.Msg| -> Msg { .One(move m) }) { mut v =>
@@ -65,8 +65,6 @@ pub struct Window {
     pub composer: client.composer.Composer
     pub slots: Slots = Slots.new()
     priv panes: Panes = Panes {}
-    /// Numbers the glass and the materials, which are unique in the Mac's window. A window uses sixteen.
-    priv glass: u32
     priv wide: f32 = 1200.0
     priv node: ui.Id = ui.Id.none()
     priv typed: Option<kit.transcript.Launch> = .None
@@ -89,11 +87,11 @@ pub struct Window {
     priv words: Vec<str> = []
 }
 
-pub fn Window.new(move work: client.workspace.Workspace, glass: u32) -> Window {
+pub fn Window.new(move work: client.workspace.Workspace) -> Window {
     let sidebar = client.sidebar.Sidebar.new(work.app)
     let composer = client.composer.Composer.new(work.app)
     let shown = work.app.draft_key()
-    let w = Window { work: move work, sidebar, composer, glass, shown }
+    let w = Window { work: move work, sidebar, composer, shown }
     w.heed_settings()
     w.slots.follow(w.work.app, 0)
     w

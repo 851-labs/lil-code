@@ -5,7 +5,7 @@ priv enum Msg { Due(kit.DateMsg) }
 priv struct Page {
     picker: kit.DatePicker = kit.DatePicker { date: .Some(kit.Date { year: 2026, month: 12, day: 31 }) }
     calendar: kit.Calendar = kit.Calendar { today: kit.Date { year: 2026, month: 12, day: 25 } }
-    look: kit.DateField = kit.DateField { glass: 1 }
+    look: kit.DateField = kit.DateField {}
 }
 
 impl ui.App<Msg> for Page {
@@ -50,7 +50,7 @@ test "a typed date counts on Return, and Escape brings the old one back" {
 
 test "the arrows count from what is typed, and an empty field can mean no date" {
     let limits = kit.DateLimits { optional: true }
-    let d = kit.testing.Desk.open(500.0, 500.0, Page { look: kit.DateField { glass: 1, limits } })
+    let d = kit.testing.Desk.open(500.0, 500.0, Page { look: kit.DateField { limits } })
     assert d.tab_to("Due")
     d.kind("2/28/2027")
     d.key(.Up)
@@ -94,7 +94,7 @@ test "a click chooses a day and the arrows over the month choose none" {
 test "days outside the limits can't be chosen in any way" {
     let most = kit.Date { year: 2026, month: 12, day: 31 }
     let limits = kit.DateLimits { least: most.add_days(-21), most }
-    let d = open(Page { look: kit.DateField { glass: 1, limits } })
+    let d = open(Page { look: kit.DateField { limits } })
     d.key(.Right)
     assert d.focus().starts_with("Thursday, December 31")
     d.click("Next Month")

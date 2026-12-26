@@ -12,7 +12,7 @@ priv fn bands(s: Page, mut v: ui.View<bool>) {
         for i in 0..UNDER.len() {
             let bg = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(UNDER[i], 1.0)) })
             v.stack("band $i", ui.Box { h: .Fixed(BAND), pad: ui.Insets.all(20.0), style: bg }) { mut v =>
-                v.glass("glass", s.p.glass(i.to_u32() + 1, 12.0), .Fill, .Fill)
+                v.glass("glass", s.p.glass(12.0), .Fill, .Fill)
             }
         }
     }

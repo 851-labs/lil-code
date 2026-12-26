@@ -76,12 +76,9 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 /// Over the window, at the end of its root.
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let menu = many(s)
-    let look = kit.DrawnMenu { glass: DRAWN, name: "Actions" }
+    let look = kit.DrawnMenu { name: "Actions" }
     kit.drawn_menu(mut v, "drawn menu", s.menu, menu.nodes(), look, p) { m => .Drawn(m) }
 }
-/// The glass of the menu that the kit draws, and of its submenus.
-priv const DRAWN: u32 = miso_ui.NATIVE + 800
-
 /// The menu that the kit draws, with a bit of everything.
 priv fn many(s: State) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
