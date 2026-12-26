@@ -80,7 +80,9 @@ pub layer BoxPerson(place: str, trash: str): Person needs { Mac } {
         match at {
             .Tag(name) => Mac.find(files, ticket, place, FIND_TAG, name)
             .Search(q) => Mac.find(files, ticket, q.within ?? place.clone(), FIND_NAME, q.words)
-            .Folder(_) | .Recents | .Shared | .Trash | .Computer => Mac.find(files, ticket, place, FIND_OPENED, "")
+            .Folder(_) | .Recents | .Shared | .AirDrop | .Trash | .Computer => {
+                Mac.find(files, ticket, place, FIND_OPENED, "")
+            }
         }
     }
     fn open(_files: u64, _ticket: u64, _paths: str, _app: str) -> bool { false }

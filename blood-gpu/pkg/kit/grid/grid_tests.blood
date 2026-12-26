@@ -1,9 +1,9 @@
 /// Where cells are, and the grid as a person uses it.
 namespace kit.grid
 
-/// Four columns of cells, 109 points from one to the next, as in the Finder.
-priv const W: f32 = 452.0
-priv const H: f32 = 400.0
+/// Four columns of cells, 121 points from one to the next, as in the Finder.
+priv const W: f32 = 500.0
+priv const H: f32 = 444.0
 
 priv fn laid(w: f32, counts: [u64], look: Look = Look {}) -> Layout {
     let title = if counts.len() > 1 { "Group" } else { "" }
@@ -12,9 +12,9 @@ priv fn laid(w: f32, counts: [u64], look: Look = Look {}) -> Layout {
     move l
 }
 
-test "cells of 64 points stand as in the Finder, 109 by 117" {
-    let l = laid(669.0, [10])
-    assert l.columns == 6 && (l.step.w - 109.0).abs() <= 0.2 && (l.step.h - 117.0).abs() <= 1.0
+test "cells of 64 points stand as in the Finder, 121 by 130" {
+    let l = laid(743.0, [10])
+    assert l.columns == 6 && (l.step.w - 121.0).abs() <= 0.2 && (l.step.h - 130.0).abs() <= 1.0
     let r = l.room(7)
     assert r.x == SIDE + l.step.w && r.y == TOP + l.step.h
     // However narrow it is, there is a column.
@@ -328,7 +328,7 @@ test "the heading of a group stays while its cells pass, and a screen reader hea
     let d = page(60, Options {}, [Group { title: "Today", count: 40 }, Group { title: "Earlier", count: 20 }])
     d.send(.Wheel { x: 50.0, y: 90.0, dy: 500.0, precise: true })
     d.frames(3)
-    assert d.place("Today").y < HEADING && d.shows("Cell 20.txt")
+    assert d.place("Today").y < HEADING && d.shows("Cell 20.txt") && ui.access_faults(d.scene).is_empty()
     d.send(.Wheel { x: 50.0, y: 90.0, dy: 3000.0, precise: true })
     d.frames(3)
     assert d.place("Earlier").y < H && d.shows("Cell 59.txt")

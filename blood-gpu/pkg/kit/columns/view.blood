@@ -153,7 +153,7 @@ priv fn State.draw_row<M: std.Clone>(
     let item = about(col.id, r.row)
     let id: view str = col.ids[r.row]
     let open = item.opens && s.columns.any({ c => c.id == id })
-    r.say(mut v, item.name, if !item.opens { 0u8 } else if open { ui.EXPANDED } else { ui.COLLAPSED })
+    r.say(mut v, item.name, if !item.opens { 0u8 } else if open { ui.EXPANDED } else { ui.COLLAPSED }, item.marks.words)
     r.fill(mut v, p, kit.SPACE_XS)
     let pale = item.faint || f.lifted && s.hand.ids.contains(id)
     let fade: f32 = if pale { FAINT } else { 1.0 }
@@ -168,7 +168,14 @@ priv fn State.draw_row<M: std.Clone>(
     }
     let font = p.font(.Body)
     let line = p.line(.Body)
-    let room = std.num.max(r.w - NAME - if item.opens { ARROW } else { PAD }, 0.0)
+    let end = r.w - if item.opens { ARROW } else { PAD }
+    let dots = item.marks.width()
+    if dots > 0.0 {
+        let under = if r.chosen { p.selection(r.front).fill } else { p.content }
+        item.marks.draw(mut v, end - dots, r.h / 2.0, under, fade)
+        end -= dots + kit.SPACE_XS
+    }
+    let room = std.num.max(end - NAME, 0.0)
     let short = kit.shorten(mut v, item.name, font, room, .Middle)
     let ink = r.ink(p, p.label).scale_alpha(fade)
     kit.place_named_text(mut v, "name", short, ui.Rect.new(NAME, (r.h - line) / 2.0, room, line), font, ink)

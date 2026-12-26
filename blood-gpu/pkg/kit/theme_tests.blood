@@ -136,6 +136,14 @@ test "Increase Contrast and the person's accent reach every theme" {
     }
 }
 
+test "places in the side bar are in the system's blue on a dark Mac, and in the accent that a person chose" {
+    let plain = ui.Look.standard(true)
+    let green = ui.Color.from_rgb(0x30D158, 1.0)
+    let chosen = ui.Look { colors: ui.SystemColors { accent: green, ..plain.colors }, ..plain }
+    assert kit.MAC.palette(plain).place == plain.colors.blue && kit.MAC.palette(chosen).place == green
+    let light = kit.MAC.palette(ui.Look.standard(false))
+    assert light.place == light.accent
+}
 test "A theme's own accent colors what the system would color" {
     let t = kit.Theme { name: "Own", light: kit.Colors { accent: .Some(0x7A3FF2) } }
     let p = t.palette(ui.Look.standard(false))

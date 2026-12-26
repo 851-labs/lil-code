@@ -58,7 +58,7 @@ fn Looks.look(
             []
         }
         // Nobody shares anything with it yet.
-        .Shared => {
+        .Shared | .AirDrop => {
             let i = l.all.len() - 1
             l.all[i].take([], true) ?? []
         }
@@ -231,6 +231,18 @@ fn Looks.places(l: Looks, files: u64) -> model.browser.Heard needs { Mac, Person
             spot: .Folder(path.clone()), title, section: .Favorites, look: look_of(path, home)
         })
     }
+    let homes = homes(home)
+    let found: [u64; 2] = [0u64; 2]
+    // Only whether it is there: reading what is in it could bring files from iCloud.
+    if Mac.allows(files, homes.cloud) != 1 && Mac.id(files, homes.cloud, mut found) == 0 {
+        all.push(model.browser.Place {
+            spot: .Folder(homes.cloud.clone()), title: "iCloud Drive", section: .Locations, look: .Cloud
+        })
+    }
+    all.push(model.browser.Place {
+        spot: .Folder(home.clone()), title: model.browser.typed(model.browser.name_of(home)), section: .Locations
+        look: .Home
+    })
     if l.volumes is .Some(volumes) {
         for v in volumes {
             all.push(model.browser.Place {
@@ -239,13 +251,14 @@ fn Looks.places(l: Looks, files: u64) -> model.browser.Heard needs { Mac, Person
             })
         }
     }
+    all.push(model.browser.Place { spot: .AirDrop, title: "AirDrop", section: .Locations, look: .AirDrop })
     all.push(model.browser.Place { spot: .Trash, title: "Trash", section: .Locations, look: .Trash })
     for (name, color) in TAGS {
         all.push(model.browser.Place {
             spot: .Tag(name.clone()), title: name.clone(), section: .Tags, look: .Tag(color)
         })
     }
-    model.browser.Heard { event: .Places { places: move all, homes: homes(home) } }
+    model.browser.Heard { event: .Places { places: move all, homes } }
 }
 priv const TAGS: [(str, model.browser.TagColor); 7] = [
     ("Red", .Red), ("Orange", .Orange), ("Yellow", .Yellow), ("Green", .Green), ("Blue", .Blue), ("Purple", .Purple)

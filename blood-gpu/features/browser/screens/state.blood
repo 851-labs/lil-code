@@ -151,13 +151,13 @@ pub struct State {
 
 priv fn new_grid() -> kit.grid.State { kit.grid.State.new("Files", kit.grid.Look {}, kit.grid.Options { empty: "" }) }
 priv fn new_side() -> kit.navigation.State {
-    let side = kit.navigation.State.new("Sidebar", top: block.BAR)
+    let side = kit.navigation.State.new("Sidebar", top: block.BAR + 1.0)
     side.snug = true
     side
 }
 /// As wide as the Finder's.
-const SIDE_WIDTH: f32 = 151.0
-const SIDE_LEAST: f32 = 120.0
+const SIDE_WIDTH: f32 = 168.0
+const SIDE_LEAST: f32 = 132.0
 const SIDE_MOST: f32 = 320.0
 /// What the files keep beside the side bar.
 const FILES_LEAST: f32 = 240.0

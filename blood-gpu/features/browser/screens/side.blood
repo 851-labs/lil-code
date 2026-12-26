@@ -5,7 +5,7 @@ namespace client.browser
 priv fn place_id(p: model.browser.Place) -> str { "${heading(p.section)} ${spot_id(p.spot)}" }
 priv fn spot_id(s: model.browser.Spot) -> str {
     match s {
-        .Folder(path) => "folder $path", .Recents => "recents", .Shared => "shared", .Trash => "trash"
+        .Folder(path) => "folder $path", .Recents => "recents", .Shared => "shared", .AirDrop => "airdrop", .Trash => "trash"
         .Computer => "computer", .Tag(name) => "tag $name", .Search(_) => "search"
     }
 }
@@ -18,6 +18,7 @@ priv fn symbol_of(l: model.browser.PlaceLook) -> kit.Symbol {
         .Downloads => .Custom { name: "arrow.down.circle", width: 15.0 }
         .Movies => .Custom { name: "film", width: 18.0 }, .Music => .Custom { name: "music.note", width: 11.0 }
         .Pictures => .Photo, .Cloud => .Custom { name: "icloud", width: 18.0 }, .Computer => .Laptopcomputer
+        .AirDrop => .Custom { name: interface_icons.AIRDROP.clone(), width: 18.0 }
         .Disk => .Custom { name: "internaldrive", width: 18.0 }
         .External => .Custom { name: "externaldrive", width: 18.0 }
         .Image => .Custom { name: "externaldrive", width: 18.0 }
@@ -51,7 +52,7 @@ priv fn State.side_rows(s: State) -> Vec<kit.navigation.Item> {
         i.height = SIDE_ROW
         i.symbol_ink = ink_of(at)
         // As in the Finder a symbol is a little larger than the words.
-        i.symbol_size = if at.look is .Tag(_) { 11.0 } else { 14.0 }
+        i.symbol_size = if at.look is .Tag(_) { 12.0 } else { 17.0 }
         if at.ejects {
             i.actions = [kit.navigation.Action { symbol: .Custom { name: "eject.fill", width: 16.0 }, label: "Eject" }]
         }
@@ -59,7 +60,7 @@ priv fn State.side_rows(s: State) -> Vec<kit.navigation.Item> {
     }
     out
 }
-priv const SIDE_ROW: f32 = 29.0
+priv const SIDE_ROW: f32 = 32.0
 
 fn State.show_side(mut s: State, now: u64) {
     let here: Option<str> = .None

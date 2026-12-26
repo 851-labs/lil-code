@@ -19,7 +19,7 @@ namespace model.views
     /// The side of a picture, in points.
     pub size: f32 = 64.0
     /// Between two lines of them.
-    pub gap: f32 = 15.0
+    pub gap: f32 = 23.0
     /// The size of the names.
     pub text: f32 = 12.0
     /// Names are at the right of the pictures and not under them.

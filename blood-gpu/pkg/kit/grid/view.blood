@@ -10,6 +10,8 @@ priv const SPRING_NS: u64 = 700_000_000
 priv const SLOW_NS: u64 = 600_000_000
 /// Left and right of the words, for the fill of a name that is chosen.
 priv const WORD_SIDE: f32 = 4.0
+/// Between the dots and the name.
+priv const DOTS_APART: f32 = 4.0
 /// How much of something faint shows, and of what is in the hand.
 priv const FAINT: f32 = 0.5
 
@@ -147,7 +149,10 @@ priv fn State.draw_lines<M: std.Clone>(
     }
     if kept is .Some(k) {
         let own = v.open_stack("pinned", ui.Box { w: .Fixed(l.w), h: .Fixed(HEADING) })
-        draw_heading(mut v, f.p, l.groups[l.row(k.row).span].title, l.w, .Stays)
+        // The list makes a heading of the whole row.
+        let title = l.groups[l.row(k.row).span].title.clone()
+        v.describe_name(title)
+        draw_heading(mut v, f.p, title, l.w, .Stays)
         v.end(move own)
     }
     v.end(move list)
@@ -171,7 +176,9 @@ priv fn draw_heading<M>(mut v: ui.View<M>, p: kit.Palette, title: str, w: f32, h
     let room = std.num.max(w - x * 2.0, 0.0)
     let font = p.font(.Headline)
     let short = kit.shorten(mut v, title, font, room, .End)
-    kit.place_text(mut v, "title", short, ui.Rect.new(x, (HEADING - line) / 2.0, room, line), font, p.label, 2)
+    let at = ui.Rect.new(x, (HEADING - line) / 2.0, room, line)
+    if how is .Stays { return kit.place_named_text(mut v, "title", short, at, font, p.label) }
+    kit.place_text(mut v, "title", short, at, font, p.label, 2)
 }
 
 priv fn State.draw_cell<M: std.Clone>(
@@ -186,7 +193,8 @@ priv fn State.draw_cell<M: std.Clone>(
     let style = if pale { v.style(ui.Style { opacity: FAINT }) } else { ui.StyleId.none() }
     let own = v.open_stack_at("cell", s.ids[i].hash(), ui.Box { w: .Fixed(l.step.w), h: .Fixed(l.step.h), style })
     v.describe_name(item.name)
-    v.describe(if chosen { ui.SELECTED } else { 0u8 }, item.note)
+    let more = if item.note.is_empty() || item.marks.words.is_empty() { "" } else { ", " }
+    v.describe(if chosen { ui.SELECTED } else { 0u8 }, "${item.note}$more${item.marks.words}")
     let plate = l.plate()
     if chosen || aimed {
         let _ = v.paint_rect(ui.PaintRect { at: plate, fill: p.selection(false).fill, radius: p.corner(PLATE_RADIUS) })
@@ -213,9 +221,11 @@ priv fn draw_words<M>(mut v: ui.View<M>, l: Layout, f: Frame, item: Item, stand:
     let k = l.look
     let r = l.words()
     let room = r.w - WORD_SIDE * 2.0
-    let (first, second) = lines_of(mut v, item.name, f.font, room)
+    let dots = item.marks.width()
+    let before = if dots > 0.0 { dots + DOTS_APART } else { 0.0 }
+    let (first, second) = lines_of(mut v, item.name, f.font, room, before)
     let line = k.line()
-    let wide = std.f32.ceil(std.num.max(v.measure_text(first, f.font), v.measure_text(second, f.font)))
+    let wide = std.f32.ceil(std.num.max(before + v.measure_text(first, f.font), v.measure_text(second, f.font)))
     let tall = if second.is_empty() { line } else { line * 2.0 }
     let all = tall + if item.note.is_empty() { 0.0 } else { k.note_line() }
     // Beside its picture a name is as far from the top as from the bottom.
@@ -227,26 +237,34 @@ priv fn draw_words<M>(mut v: ui.View<M>, l: Layout, f: Frame, item: Item, stand:
         let _ = v.paint_rect(ui.PaintRect { at, fill: look.fill, radius: p.corner(WORD_SIDE) })
     }
     let ink = if stand is .Plain { p.label } else { look.label }
-    say_line(mut v, l, first, f.font, top, ink)
-    if !second.is_empty() { say_line(mut v, l, second, f.font, top + line, ink) }
+    let x = say_line(mut v, l, first, f.font, top, ink, before)
+    if dots > 0.0 {
+        let under = if stand is .Plain { p.content } else { look.fill }
+        item.marks.draw(mut v, x - before, top + line / 2.0, under)
+    }
+    if !second.is_empty() { let _ = say_line(mut v, l, second, f.font, top + line, ink) }
     if k.notes && !item.note.is_empty() {
         let short = kit.shorten(mut v, item.note, f.note, room, .End)
-        say_line(mut v, l, short, f.note, top + tall, p.secondary)
+        let _ = say_line(mut v, l, short, f.note, top + tall, p.secondary)
     }
 }
-priv fn say_line<M>(mut v: ui.View<M>, l: Layout, words: str, font: ui.Font, y: f32, color: ui.Color) {
+/// `before` is the room for something in front of the words. Says where the words begin.
+priv fn say_line<M>(
+    mut v: ui.View<M>, l: Layout, words: str, font: ui.Font, y: f32, color: ui.Color, before: f32 = 0.0
+) -> f32 {
     let r = l.words()
     let wide = std.f32.ceil(v.measure_text(words, font))
-    let x = if l.look.names is .Beside { r.x + WORD_SIDE } else { r.x + (r.w - wide) / 2.0 }
+    let x = before + if l.look.names is .Beside { r.x + WORD_SIDE } else { r.x + (r.w - wide - before) / 2.0 }
     let _ = v.paint_text(words, ui.PaintText { at: ui.Rect.new(x, y, wide + 1.0, l.look.line()), color, font })
+    x
 }
 
 /// A name on two lines, the second "" if it fits on one. It breaks after a space or a mark, and what is left over
-/// is cut in its middle, so that its ending shows.
-fn lines_of<M>(mut v: ui.View<M>, name: str, font: ui.Font, room: f32) -> (str, str) {
-    if v.measure_text(name, font) <= room { return (name.clone(), "") }
+/// is cut in its middle, so that its ending shows. The first line has `before` less room.
+fn lines_of<M>(mut v: ui.View<M>, name: str, font: ui.Font, room: f32, before: f32 = 0.0) -> (str, str) {
+    if v.measure_text(name, font) <= room - before { return (name.clone(), "") }
     let (at, good): (u64, u64) = (0, 0)
-    let left = room
+    let left = room - before
     while at < name.len() {
         let next = std.text.next_grapheme(name, at)
         left -= v.measure_text(name[at..next], font)

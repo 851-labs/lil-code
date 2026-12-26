@@ -168,7 +168,11 @@ test "the Trash and the tags of the side bar take files, and Recents and heading
 test "a step of the path takes files, but not the folder that they are in" {
     let d = opened(.Icons)
     run(mut d, 0, "documents")
-    let (x, y) = middle(d, "sam")
+    // It has the home folder too.
+    run(mut d, 0, "side-bar")
+    d.wait(900)
+    let step = d.place("sam")
+    let (x, y) = (step.x + step.w / 2.0, step.y + step.h / 2.0)
     drop(mut d, ["$DOCS/Lease.pdf"], 0u32, x, y)
     assert has(d, "$HOME/Lease.pdf") && !has(d, "$DOCS/Lease.pdf")
     run(mut d, 0, "undo")

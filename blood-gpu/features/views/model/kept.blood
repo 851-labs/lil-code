@@ -15,7 +15,7 @@ pub const MOST: u64 = 2000
 pub fn key_of(at: model.browser.Spot) -> Option<str> {
     match at {
         .Folder(path) => .Some(path.clone()), .Recents => .Some("recents"), .Shared => .Some("shared")
-        .Trash => .Some("trash"), .Computer => .Some("computer"), .Tag(name) => .Some("tag $name"), .Search(_) => .None
+        .Trash => .Some("trash"), .AirDrop => .None, .Computer => .Some("computer"), .Tag(name) => .Some("tag $name"), .Search(_) => .None
     }
 }
 pub fn Kept.of(k: Kept, at: model.browser.Spot) -> Option<View> {

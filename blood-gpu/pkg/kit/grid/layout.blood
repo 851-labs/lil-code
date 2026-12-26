@@ -9,7 +9,7 @@ namespace kit.grid
     /// The side of the square that a picture gets, from 16 to 512.
     pub icon: f32 = 64.0
     /// Between two lines. Names are closer to each other than that, a third of it.
-    pub gap: f32 = 15.0
+    pub gap: f32 = 23.0
     pub names: Names = .Below
     /// The size of the names.
     pub text: f32 = 12.0
@@ -25,17 +25,19 @@ const PLATE: f32 = 4.0
 priv const NAME: f32 = 104.0
 /// A name beside its picture.
 priv const NAME_BESIDE: f32 = 128.0
-/// From a picture to the name beside it.
+/// From a picture to the name beside it, and from its plate to the name below.
 const APART: f32 = 4.0
+const UNDER: f32 = 3.0
 /// Left and right of all cells. Six of them fit into a window of the Finder's usual size.
-const SIDE: f32 = 7.0
+const SIDE: f32 = 8.0
 /// Over the first line and under the last.
-const TOP: f32 = 16.0
+const TOP: f32 = 20.0
 const HEADING: f32 = 32.0
 /// The note is this much smaller than the name.
 const NOTE_LESS: f32 = 1.0
 
-fn Look.line(k: Look) -> f32 { kit.line_of(k.text) }
+/// The two lines of a name are a point further apart than those of a text.
+fn Look.line(k: Look) -> f32 { kit.line_of(k.text) + 1.0 }
 fn Look.note_line(k: Look) -> f32 { if k.notes { kit.line_of(k.text - NOTE_LESS) } else { 0.0 } }
 /// Two lines of the name, and the note.
 priv fn Look.words_h(k: Look) -> f32 { k.line() * 2.0 + k.note_line() }
@@ -49,7 +51,7 @@ priv fn Look.words_w(k: Look) -> f32 {
 fn Look.cell(k: Look) -> ui.Size {
     let plate = k.icon + PLATE * 2.0
     match k.names {
-        .Below => ui.Size { w: k.words_w(), h: plate + k.words_h() }
+        .Below => ui.Size { w: k.words_w(), h: plate + UNDER + k.words_h() }
         .Beside => ui.Size { w: plate + APART + k.words_w(), h: std.num.max(plate, k.words_h()) }
     }
 }
@@ -198,7 +200,7 @@ fn Layout.words(s: Layout) -> ui.Rect {
     let k = s.look
     let plate = s.plate()
     match k.names {
-        .Below => ui.Rect.new((s.step.w - k.words_w()) / 2.0, plate.bottom(), k.words_w(), k.words_h())
+        .Below => ui.Rect.new((s.step.w - k.words_w()) / 2.0, plate.bottom() + UNDER, k.words_w(), k.words_h())
         .Beside => {
             ui.Rect.new(plate.right() + APART, (k.cell().h - k.words_h()) / 2.0, k.words_w(), k.words_h())
         }

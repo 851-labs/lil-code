@@ -88,8 +88,9 @@ fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: 
         }.draw(mut v, "indicator", item.indicator.symbol())
     }
     if !item.symbol.is_none() && !(opens && item.role is .Group) {
-        let ink = chosen ?? item.symbol_color ?? item.symbol_ink.color(p)
-        let room: f32 = if item.symbol_size == kit.BODY { 2.0 } else { 8.0 }
+        let own = if item.symbol_ink is .Accent { p.place } else { item.symbol_ink.color(p) }
+        let ink = chosen ?? item.symbol_color ?? own
+        let room: f32 = if item.symbol_size == kit.BODY { 2.0 } else { 12.0 }
         Mark { x: k.x, mid: k.mid, box: 18.0, pt: item.symbol_size, ink, room }.draw(mut v, "icon", item.symbol)
     }
     if opens {
@@ -101,8 +102,8 @@ fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: 
 }
 /// Where the title starts.
 fn State.title_x(s: State, item: Item, k: Marks) -> f32 {
-    if item.role is .Heading { return s.pad() + if s.snug { 2.0 } else { 12.0 } }
-    k.x + if item.symbol.is_none() { 0.0 } else if s.snug { 23.0 } else { 25.0 }
+    if item.role is .Heading { return s.pad() + if s.snug { 3.5 } else { 12.0 } }
+    k.x + if item.symbol.is_none() { 0.0 } else { 25.0 }
 }
 /// The old content of a row while it is mixed out.
 priv fn State.old_of(s: State, id: str, now: u64) -> Option<u64> {

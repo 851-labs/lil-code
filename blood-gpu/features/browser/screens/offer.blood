@@ -14,13 +14,15 @@ fn State.title(s: State) -> str {
     for p in s.places { if p.spot == spot { return p.title.clone() } }
     match spot {
         .Folder(path) => if path == "/" { "Macintosh HD" } else { model.browser.typed(model.browser.name_of(path)) }
-        .Recents => "Recents", .Shared => "Shared", .Trash => "Trash", .Computer => "Computer"
+        .Recents => "Recents", .Shared => "Shared", .AirDrop => "AirDrop", .Trash => "Trash", .Computer => "Computer"
         .Tag(name) => name.clone(), .Search(q) => "Searching “${s.scope_title(q.within)}”"
     }
 }
 priv fn State.symbol(s: State) -> kit.Symbol {
     match s.spot {
-        .Folder(_) => .Folder, .Recents => .Clock, .Shared => .Folder, .Trash => .Trash, .Computer => .Laptopcomputer
+        .Folder(_) | .Shared => .Folder, .Recents => .Clock
+        .AirDrop => .Custom { name: interface_icons.AIRDROP.clone(), width: 18.0 }
+        .Trash => .Trash, .Computer => .Laptopcomputer
         .Tag(_) => .Tag, .Search(_) => .Magnifyingglass
     }
 }
@@ -185,17 +187,17 @@ fn State.bar(s: State) -> block.Bar {
     let more = s.button(.Actions, .Ellipsis, "More")
     more.opens = false
     block.Bar {
-        lead: [block.Group { id: "history", label: "History", each: 33.5, lines: true, buttons: [
+        lead: [block.Group { id: "history", label: "History", each: 36.0, lines: true, buttons: [
             s.button(.Back, .ChevronBackward, "Back"), s.button(.Forward, .ChevronForward, "Forward")
         ] }]
         trail: [
-            block.Group { id: "views", label: "View", each: 36.0, lines: true, buttons: [
+            block.Group { id: "views", label: "View", each: 40.0, lines: true, buttons: [
                 s.button(.AsIcons, .SquareGrid2x2, "Icons"), s.button(.AsList, .ListBullet, "List")
                 s.button(.AsColumns, .RectangleSplit3x1, "Columns")
                 s.button(.AsGallery, .Custom { name: "squares.below.rectangle", width: 18.0 }, "Gallery")
             ] }
-            block.Group { id: "groups", label: "Group", each: 43.0, buttons: [move groups] }
-            block.Group { id: "actions", label: "Actions", each: 33.0, buttons: [
+            block.Group { id: "groups", label: "Group", each: 48.0, buttons: [move groups] }
+            block.Group { id: "actions", label: "Actions", each: 37.0, buttons: [
                 s.button(.Share, .SquareAndArrowUp, "Share")
                 s.button(.Tags, .Tag, "Edit Tags")
                 move more

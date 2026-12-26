@@ -9,9 +9,11 @@ pub extern service Shapes { fn add() = "interface_icons_add" }
 /// Call it before the first window opens.
 pub fn use_everywhere() needs { Shapes } { Shapes.add() }
 
-/// Our own symbol of the folder with the apps, an A of three sticks, for `kit.Symbol.Custom`. It has the weights of an
-/// SF Symbol, and needs no call. To change it or add one, see scripts/own_icons.py.
+/// Our own symbols for `kit.Symbol.Custom`: the folder with the apps, an A of three sticks, and AirDrop, whose symbol
+/// macOS keeps to itself. They have the weights of an SF Symbol, and need no call. To change one or add another, see
+/// scripts/own_icons.py.
 pub const APPLICATIONS: str = "miso.applications"
+pub const AIRDROP: str = "miso.airdrop"
 
 /// Whether an icon stands in for the SF Symbol with this name. Any other is still Apple's.
 pub fn covers(symbol: str) -> bool {

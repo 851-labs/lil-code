@@ -2,7 +2,7 @@
 namespace client.browser
 
 /// The path and the status at the bottom.
-const FOOT: f32 = 25.0
+const FOOT: f32 = 28.0
 
 /// Draws it, as large as `f` says, in the open container.
 pub fn State.draw(s: State, f: block.Frame, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -109,23 +109,23 @@ priv fn State.draw_page(s: State, f: block.Frame, left: f32, p: kit.Palette, mut
 }
 
 /// Between the title and the buttons on both sides of it.
-priv const TITLE_GAP: f32 = 11.0
+priv const TITLE_GAP: f32 = 12.0
 priv const TITLE_LEAST: f32 = 60.0
 priv const SEARCH_WIDE: f32 = 200.0
 /// The round button for the search.
-priv const SEARCH: f32 = 33.0
+priv const SEARCH: f32 = 36.0
 
 /// `skip` is what the window's buttons take of it.
 priv fn State.draw_bar(s: State, w: f32, skip: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let bar = s.bar()
-    let x = std.num.max(skip, 7.0)
-    let end = w - 7.0
+    let x = std.num.max(skip, 8.0)
+    let end = w - 8.0
     let lead = block.groups_width(bar.lead)
     let most = end - x - lead - TITLE_GAP * 2.0 - TITLE_LEAST
     let search = if s.seeking { std.num.min(SEARCH_WIDE, std.num.max(SEARCH, most)) } else { SEARCH }
-    let trail = bar.trail[0..block.fitting(bar.trail, most - search - 7.0)]
+    let trail = bar.trail[0..block.fitting(bar.trail, most - search - 8.0)]
     let trails = block.groups_width(trail)
-    let from = end - search - if trails > 0.0 { trails + 7.0 } else { 0.0 }
+    let from = end - search - if trails > 0.0 { trails + 8.0 } else { 0.0 }
     v.scope("lead", |move m: block.Press| -> Msg { .Bar(move m) }) { mut v =>
         block.draw_groups(mut v, bar.lead, x, p)
     }
@@ -141,10 +141,10 @@ priv fn State.draw_bar(s: State, w: f32, skip: f32, p: kit.Palette, mut v: ui.Vi
         let x = from + trails - g.each * g.buttons.len().to_f32()
         (x, x + g.each)
     } else { (end - SEARCH, end - SEARCH) }
-    draw_tags_place(ui.Rect.new(tags_x, 7.0, SEARCH, 32.0), mut v)
+    draw_tags_place(ui.Rect.new(tags_x, 8.0, 37.0, 36.0), mut v)
     if s.shares && v.place_of(s.box) is .Some(at) {
         let left = at.rect.x + s.wide - w
-        v.tell(.ShareFrom(model.outside.Frame { x: left + share_x, y: at.rect.y + 7.0, w: SEARCH, h: 32.0 }))
+        v.tell(.ShareFrom(model.outside.Frame { x: left + share_x, y: at.rect.y + 8.0, w: 37.0, h: 36.0 }))
     }
     v.scope("trail", |move m: block.Press| -> Msg { .Bar(move m) }) { mut v =>
         block.draw_groups(mut v, trail, from, p)
@@ -167,7 +167,7 @@ priv fn State.draw_bar(s: State, w: f32, skip: f32, p: kit.Palette, mut v: ui.Vi
 }
 
 /// Where a search looks, under the toolbar.
-priv const SCOPE: f32 = 33.0
+priv const SCOPE: f32 = 36.0
 fn State.scope_title(s: State, within: Option<str>) -> str {
     let .Some(path) = within else { return "This Mac" }
     for p in s.places { if p.spot is .Folder(at) && at == path { return p.title.clone() } }

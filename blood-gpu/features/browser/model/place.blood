@@ -6,6 +6,8 @@ namespace model.browser
     /// What was opened last, on any disk.
     Recents
     Shared
+    /// Nothing is ever in it: macOS puts what arrives into Downloads.
+    AirDrop
     /// The Trash of every volume in one.
     Trash
     /// The disks and servers.
@@ -35,7 +37,7 @@ pub fn Spot.takes(s: Spot) -> bool { s is .Folder(_) }
 /// Which symbol it has.
 @derive(Copy, Eq, Show) pub enum PlaceLook {
     Folder, Recents, Shared, Home, Applications, Desktop, Documents, Downloads, Movies, Music, Pictures, Cloud
-    Computer, Disk, External, Image, Server, Trash
+    AirDrop, Computer, Disk, External, Image, Server, Trash
     Tag(TagColor)
 }
 /// Where the commands of the Go menu lead, whatever the side bar shows. Empty when there is none.

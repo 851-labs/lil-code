@@ -44,6 +44,14 @@ fn cell_words(l: Option<model.browser.Listing>, clock: model.browser.Clock, row:
     }
 }
 
+/// A tag without a color has no dot, as in the Finder, and is said all the same.
+fn marks_of(i: model.browser.Item, p: kit.Palette) -> kit.Marks {
+    kit.Marks {
+        colors: [tag_color(t.color, p) for t in i.tags if !(t.color is .None)]
+        words: std.text.join([t.name.clone() for t in i.tags], ", ")
+    }
+}
+
 /// The file that is shown at this place, from the top.
 fn State.at(s: State, row: u64) -> Option<model.browser.Item> {
     let l: view model.browser.Listing = s.listing?
@@ -87,7 +95,11 @@ fn State.draw_files(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg
     }
     let size = ui.Size { w, h }
     if s.look is .Icons {
-        s.grid.draw(s.carry, p, mut v, size, { move m => .Grid(move m) }, { i => cell_of(s.listing, i) }) {
+        s.grid.draw(s.carry, p, mut v, size, { move m => .Grid(move m) }, { i =>
+            let cell = cell_of(s.listing, i)
+            if s.at(i) is .Some(file) { cell.marks = marks_of(file, p) }
+            cell
+        }) {
             mut v, move c =>
             let look: file_pictures.Look = if s.viewing.contents { .Thumbnail } else { .Icon }
             if s.at(c.at) is .Some(i) { s.draw_picture(mut v, i, c.side, look) }
@@ -96,7 +108,11 @@ fn State.draw_files(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg
     }
     if s.look is .Gallery { return s.draw_gallery(size, p, mut v) }
     if s.look is .Columns {
-        s.columns.draw(s.carry, p, mut v, size, { move m => .Columns(move m) }, { c, i => s.column_item(c, i) }) {
+        s.columns.draw(s.carry, p, mut v, size, { move m => .Columns(move m) }, { c, i =>
+            let row = s.column_item(c, i)
+            if s.in_column(c, i) is .Some(file) { row.marks = marks_of(file, p) }
+            row
+        }) {
             mut v, move part =>
             match move part {
                 .Icon { column, at, side, .. } => if s.in_column(column, at) is .Some(i) {
@@ -110,8 +126,8 @@ fn State.draw_files(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg
     s.list.draw(s.carry, p, mut v, size, { move m => .List(move m) }, { r, c =>
         cell_words(s.listing, s.clock, r, c)
     }) { mut v, move c =>
-        if c.column == NAME { s.draw_icon(mut v, c) }
-        if c.column == NAME || c.chosen { false } else {
+        if c.column == NAME { return s.draw_name(mut v, c, p) }
+        if c.chosen { false } else {
             // Only names are in full ink.
             let align: kit.table.Align = if c.column == SIZE { .End } else { .Start }
             c.words(mut v, "words", cell_words(s.listing, s.clock, c.row, c.column), align, c.quiet)
@@ -119,18 +135,35 @@ fn State.draw_files(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg
         }
     }
 }
-priv fn State.draw_icon(s: State, mut v: ui.View<Msg>, c: kit.table.Cell) {
-    let .Some(i) = s.at(c.row) else { return }
+/// The icon, and the name if its tags take some of its room. Otherwise the table writes it.
+priv fn State.draw_name(s: State, mut v: ui.View<Msg>, c: kit.table.Cell, p: kit.Palette) -> bool {
+    let .Some(i) = s.at(c.row) else { return false }
     kit.place(mut v, "picture", ui.Rect.new(8.0, (c.h - LIST_ICON) / 2.0, LIST_ICON, LIST_ICON)) { mut v =>
         s.draw_picture(mut v, i, LIST_ICON, .Icon)
     }
+    let marks = marks_of(i, p)
+    let dots = marks.width()
+    if dots <= 0.0 || c.edited { return false }
+    marks.draw(mut v, c.w - 8.0 - dots, c.h / 2.0, c.under)
+    let narrow = c
+    narrow.w = c.w - dots - kit.SPACE_XS
+    narrow.words(mut v, "words", i.title, .Start, c.ink)
+    true
 }
 /// Why the list is empty, or nothing if it isn't.
+priv fn empty_words(at: model.browser.Spot) -> str {
+    match at {
+        .Search(_) => "No Results", .Computer => "No disks can be shown here."
+        .Shared => "Files that others share can’t be shown yet."
+        .AirDrop => "To send files with AirDrop, choose them and click Share. What you get is in Downloads."
+        .Folder(_) | .Recents | .Trash | .Tag(_) => ""
+    }
+}
 priv fn State.nothing(s: State) -> str {
     let .Some(l) = s.listing else { return "" }
     match l.stage {
         .Failed(why) => unseen_words(why, "“${s.title()}”")
-        .Whole => if l.rows.order.is_empty() && s.spot is .Search(_) { "No Results" } else { "" }
+        .Whole => if l.rows.order.is_empty() { empty_words(s.spot) } else { "" }
         .Coming => ""
     }
 }

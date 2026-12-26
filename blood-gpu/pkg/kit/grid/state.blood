@@ -29,6 +29,8 @@ pub struct Item {
     pub whole: bool = false
     /// It is there and yet not: hidden, or cut.
     pub faint: bool = false
+    /// Dots before the name.
+    pub marks: kit.Marks = kit.Marks {}
 }
 /// What is asked for a picture.
 @derive(Copy) pub struct Cell {

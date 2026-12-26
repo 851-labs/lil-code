@@ -122,7 +122,7 @@ fn State.goes_to(s: State, c: Coming, to: model.browser.Spot) -> Option<Goes> {
             let known = !c.paths.is_empty() && c.paths.all({ path => s.item(path) is .Some(_) })
             if known { .Some(.Tagged(name.clone())) } else { .None }
         }
-        .Recents | .Shared | .Computer | .Search(_) => .None
+        .Recents | .Shared | .AirDrop | .Computer | .Search(_) => .None
     }
 }
 /// As in the Finder: with Option a copy, with Command a move, with both an alias, and else a move on the same disk

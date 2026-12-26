@@ -212,7 +212,7 @@ fn BrowserWorld.shown_at(w: BrowserWorld, at: model.browser.Spot) -> Vec<model.b
                 !trash.is_empty() && model.browser.folder_of(i.path) == trash
             }
             .Recents => !is_away && i.kind is .File && i.times.opened.is_known()
-            .Shared => false
+            .Shared | .AirDrop => false
             .Computer => i.kind is .Volume
             .Tag(name) => !is_away && i.tags.any({ t => t.name == name })
             .Search(q) => !is_away && w.matches(t, q)
@@ -305,7 +305,8 @@ fn BrowserWorld.homes(w: BrowserWorld) -> model.browser.Homes {
     let home = w.home.clone()
     model.browser.Homes {
         desktop: "$home/Desktop", documents: "$home/Documents", downloads: "$home/Downloads"
-        applications: "/Applications", utilities: "/Applications/Utilities", home: move home
+        applications: "/Applications", utilities: "/Applications/Utilities"
+        cloud: "$home/Library/Mobile Documents/com~apple~CloudDocs", home: move home
     }
 }
 fn BrowserWorld.tell_places(mut w: BrowserWorld) {
@@ -319,6 +320,16 @@ fn BrowserWorld.tell_places(mut w: BrowserWorld) {
             look: look_of(path, w.home)
         })
     }
+    let homes = w.homes()
+    if w.has(homes.cloud) {
+        all.push(model.browser.Place {
+            spot: .Folder(homes.cloud.clone()), title: "iCloud Drive", section: .Locations, look: .Cloud
+        })
+    }
+    all.push(model.browser.Place {
+        spot: .Folder(w.home.clone()), title: model.browser.typed(model.browser.name_of(w.home)), section: .Locations
+        look: .Home
+    })
     for t in w.things {
         if !(t.item.kind is .Volume) { continue }
         let outside = t.item.path != "/"
@@ -327,6 +338,7 @@ fn BrowserWorld.tell_places(mut w: BrowserWorld) {
             look: if outside { .External } else { .Disk }, ejects: outside
         })
     }
+    all.push(model.browser.Place { spot: .AirDrop, title: "AirDrop", section: .Locations, look: .AirDrop })
     all.push(model.browser.Place { spot: .Trash, title: "Trash", section: .Locations, look: .Trash })
     for t in w.tags {
         all.push(model.browser.Place {

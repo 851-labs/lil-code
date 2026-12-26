@@ -33,9 +33,9 @@ priv fn inked(name: str) -> u64 needs { ui.WindowHost } {
     for i in 0..size { if px.get(i) != px.get(i % 4) { n += 1 } }
     n
 }
-test "our own symbol is drawn, unlike one that nobody has" {
+test "our own symbols are drawn, unlike one that nobody has" {
     provide { ui.WindowHost } {
         assert inked("miso.nothing") == 0
-        assert inked(interface_icons.APPLICATIONS) > 100
+        for name in [interface_icons.APPLICATIONS, interface_icons.AIRDROP] { assert inked(name) > 100 }
     }
 }

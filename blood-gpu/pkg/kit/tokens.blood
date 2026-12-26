@@ -44,6 +44,9 @@ pub struct Palette {
     /// The face of a standard control (controlColor).
     pub control: ui.Color
     pub accent: ui.Color
+    /// The symbols of the places in a side bar. AppKit draws them in the accent, but in dark the Mac's own blue is the
+    /// brighter `systemBlue` there.
+    pub place: ui.Color
     pub on_accent: ui.Color
     /// A selected row in the list that has the keyboard, and in one that doesn't. See `Palette.selection`.
     pub selected: ui.Color

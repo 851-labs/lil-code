@@ -15,7 +15,7 @@ pub struct Group {
     pub label: str
     pub buttons: Vec<Button>
     /// How wide each of them is.
-    pub each: f32 = 36.0
+    pub each: f32 = 40.0
     /// Lines between them.
     pub lines: bool = false
 }
@@ -34,11 +34,11 @@ pub fn Button.of(c: kit.commands.Command, move symbol: kit.Symbol) -> Button {
 }
 
 /// The height of a toolbar like the Finder's, and of what is in it.
-pub const BAR: f32 = 46.0
-const CONTROL: f32 = 32.0
+pub const BAR: f32 = 52.0
+const CONTROL: f32 = 36.0
 /// Between two capsules, and between the last one and the edge.
-const GAP: f32 = 7.0
-const EDGE: f32 = 7.0
+const GAP: f32 = 8.0
+const EDGE: f32 = 8.0
 
 fn Group.width(g: Group) -> f32 { g.each * g.buttons.len().to_f32() }
 /// In a theme with other sizes the capsules grow or shrink along.

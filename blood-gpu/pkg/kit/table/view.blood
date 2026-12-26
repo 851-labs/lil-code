@@ -24,6 +24,10 @@ priv const NUDGE: f32 = 10.0
     pub ink: ui.Color
     pub quiet: ui.Color
     pub chosen: bool
+    /// What it lies on, for something that needs a ring of that color around it.
+    pub under: ui.Color
+    /// A field with its words lies over it, so only what is before them is drawn.
+    pub edited: bool = false
     /// How the theme writes a cell.
     priv font: ui.Font
     priv line: f32
@@ -167,6 +171,7 @@ priv fn State.draw_row<M>(
         if left + q.w <= 0.0 || left >= r.w { continue }
         let one = Cell {
             row: r.row, column: q.at, w: q.w, h: r.h, chosen: r.chosen && !cells
+            under: if r.chosen && !cells { p.selection(r.front).fill } else { p.content }
             ink: if cells { p.label } else { r.ink(p, p.label) }
             quiet: if cells { p.secondary } else { r.ink(p, p.secondary) }
             font: p.font(.Body), line: p.line(.Body), lead: s.columns.all[q.at].lead
@@ -179,7 +184,7 @@ priv fn State.draw_row<M>(
         })
         let whole = v.open_stack("whole", ui.Box { w: .Fixed(q.w), h: .Fixed(r.h) })
         if s.edit is .Some(e) && e.at == q.at && e.row == s.ids[r.row] {
-            if one.lead > 0.0 { let _ = cell(mut v, one) }
+            if one.lead > 0.0 { let _ = cell(mut v, Cell { edited: true, ..one }) }
             s.draw_field(mut v, p, e, one, send)
             edits = true
         } else {

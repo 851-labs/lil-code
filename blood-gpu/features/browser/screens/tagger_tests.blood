@@ -77,3 +77,20 @@ test "a list that closes as it was does nothing" {
     run(mut d, 1, "tags")
     assert !d.page.disks[0].blocks[1].tagger.is_open()
 }
+test "tags show as dots beside names, and a screen reader says them" {
+    for look in [model.views.Look.Icons, .Columns] {
+        let d = opened(look)
+        d.page.disks[0].world.change("$HOME/Movies") { mut t =>
+            t.item.tags = [model.browser.Tag { name: "Red", color: .Red }, model.browser.Tag { name: "Plain" }]
+        }
+        run(mut d, 0, "documents")
+        run(mut d, 0, "back")
+        d.frames(6)
+        let b: view State = d.page.disks[0].blocks[0]
+        let id = if look is .Icons { b.grid.cell_id("$HOME/Movies") } else { b.columns.row_id("$HOME/Movies") }
+        assert d.scene.a11y.speak(id ?? ui.Id.none()).contains("Red, Plain")
+        // Only the one with a color has a dot.
+        let .Some(i) = b.item("$HOME/Movies") else { assert false }
+        assert marks_of(i, kit.palette(true)).colors.len() == 1
+    }
+}

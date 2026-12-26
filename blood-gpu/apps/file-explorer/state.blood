@@ -86,8 +86,8 @@ fn State.new(clock: model.browser.Clock) -> State {
 }
 fn State.at(s: State, id: u64) -> Option<u64> { s.tabs.find_index({ t => t.id == id }) }
 /// How large the Finder opens its windows.
-const WIDE: f32 = 820.0
-const HIGH: f32 = 540.0
+const WIDE: f32 = 912.0
+const HIGH: f32 = 600.0
 /// Only minutes are ever shown.
 fn State.set_clock(mut s: State, clock: model.browser.Clock) {
     if clock.ahead == s.clock.ahead && clock.now.seconds / 60 == s.clock.now.seconds / 60 { return }

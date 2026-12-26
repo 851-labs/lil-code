@@ -46,7 +46,7 @@ priv fn index_query(at: model.browser.Spot) -> str {
             }
             std.text.join(parts, " && ")
         }
-        .Folder(_) | .Shared | .Trash | .Computer => ""
+        .Folder(_) | .Shared | .AirDrop | .Trash | .Computer => ""
     }
 }
 priv const NO_APPS: str = " && kMDItemContentType != \"com.apple.application-bundle\""
