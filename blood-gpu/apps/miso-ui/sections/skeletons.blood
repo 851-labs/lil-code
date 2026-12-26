@@ -1,0 +1,62 @@
+/// What stands in for content while it loads.
+namespace miso_ui.skeletons
+
+pub enum Msg { Loading(bool) }
+
+pub struct State { loading: bool = true }
+
+priv const PEOPLE: [(str, str); 3] = [
+    ("Ada", "The build is green again."), ("Grace", "I left two notes on the plan.")
+    ("Edsger", "Shorter would be better.")
+]
+const TEXT: str = "The page keeps its shape while it loads, so nothing jumps when the words arrive. The shapes are about as long as the words they stand for."
+priv const WIDE: f32 = 280.0
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    miso_ui.shelf(mut v, "Loading", 24.0, w, p) { mut v =>
+        kit.switch(mut v, "switch", "Loading", s.loading, kit.Switch {}, p, |on| -> Msg { .Loading(on) })
+    }
+    miso_ui.shelf(mut v, "A paragraph", 16.0, w, p) { mut v =>
+        if s.loading {
+            kit.skeletons(mut v, "loading", "Loading the text") { mut v =>
+                kit.skeleton_lines(mut v, "text", 4, WIDE, p)
+            }
+        } else {
+            let look = v.style(ui.Style { font: kit.Text.Body.font(), color: .Some(p.label) })
+            v.text_box("text", TEXT, .Fixed(WIDE), .Hug, look)
+        }
+    }
+    miso_ui.shelf(mut v, "Rows", 32.0, w, p) { mut v =>
+        if s.loading {
+            kit.skeletons(mut v, "loading", "Loading people") { mut v =>
+                for i in 0..PEOPLE.len() { kit.skeleton_row(mut v, "row $i", WIDE, p) }
+            }
+        } else {
+            v.col("people", ui.Box { gap: 12.0 }) { mut v =>
+                for (name, said) in PEOPLE { person(name, said, p, mut v) }
+            }
+        }
+    }
+    miso_ui.shelf(mut v, "Shapes", 60.0, w, p) { mut v =>
+        kit.skeletons(mut v, "loading", "Loading shapes") { mut v =>
+            v.row("shapes", ui.Box { w: .Hug, gap: 16.0, align: .Center }) { mut v =>
+                kit.skeleton(mut v, "circle", ui.Size { w: 40.0, h: 40.0 }, 20.0, p)
+                kit.skeleton(mut v, "card", ui.Size { w: 100.0, h: 60.0 }, kit.RADIUS_GROUP, p)
+                kit.skeleton(mut v, "button", ui.Size { w: 90.0, h: 24.0 }, 12.0, p)
+            }
+        }
+    }
+}
+
+priv fn person(name: str, said: str, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.row(name, ui.Box { gap: 12.0, align: .Center }) { mut v =>
+        let round = v.style(ui.Style { corners: .Circle, bg: .Some(p.fill_strong) })
+        v.rect("image", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style: round })
+        v.col("words", ui.Box { w: .Hug }) { mut v =>
+            miso_ui.say(mut v, "name", name, 0.0, kit.Text.Body.weight(ui.FACE_MEDIUM), p.label)
+            miso_ui.say(mut v, "said", said, 0.0, kit.Text.Body.font(), p.secondary)
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) { match msg { .Loading(on) => s.loading = on } }

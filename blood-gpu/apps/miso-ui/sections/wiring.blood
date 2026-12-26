@@ -221,6 +221,14 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            group: "Content", id: "skeletons", title: "Skeletons", symbol: .RectangleStack
+            note: "Shapes that hold the place of content while it loads."
+            words: "loading placeholder shimmer"
+            draw: { l, w, p, mut v =>
+                v.scope("skeletons", LiveMsg.Skeletons) { mut v => skeletons.draw(l.skeletons, w, p, mut v) }
+            }
+        }
+        Section {
             group: "Content", id: "markdown", title: "Markdown", symbol: .TextAlignleft
             note: "A formatted text. Everything in it can be selected and copied."
             words: "document text headings lists tables links"
@@ -330,6 +338,7 @@ struct Live {
     lists: lists.State = lists.start()
     symbols: symbols.State = symbols.State {}
     images: images.State = images.State {}
+    skeletons: skeletons.State = skeletons.State {}
     markdown: markdown.State = markdown.start()
     composer: composer.State = composer.start()
     transcript: transcript.State = transcript.start()
@@ -368,6 +377,7 @@ enum LiveMsg {
     Lists(lists.Msg)
     Symbols(symbols.Msg)
     Images(images.Msg)
+    Skeletons(skeletons.Msg)
     Markdown(markdown.Msg)
     Composer(composer.Msg)
     Transcript(transcript.Msg)
@@ -422,6 +432,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Lists(m) => cmds.scope(LiveMsg.Lists) { mut c => lists.on(mut l.lists, move m, mut c) }
         .Symbols(m) => cmds.scope(LiveMsg.Symbols) { mut c => symbols.on(mut l.symbols, move m, mut c) }
         .Images(m) => cmds.scope(LiveMsg.Images) { mut c => images.on(mut l.images, move m, mut c) }
+        .Skeletons(m) => cmds.scope(LiveMsg.Skeletons) { mut c => skeletons.on(mut l.skeletons, move m, mut c) }
         .Markdown(m) => cmds.scope(LiveMsg.Markdown) { mut c => markdown.on(mut l.markdown, move m, mut c) }
         .Composer(m) => cmds.scope(LiveMsg.Composer) { mut c => composer.on(mut l.composer, move m, mut c) }
         .Transcript(m) => cmds.scope(LiveMsg.Transcript) { mut c => transcript.on(mut l.transcript, move m, mut c) }

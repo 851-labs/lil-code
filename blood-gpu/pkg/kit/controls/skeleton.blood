@@ -1,0 +1,59 @@
+/// Gray shapes that stand where content will be while it loads. The renderer lets them breathe, so `draw` doesn't
+/// run for it. With Reduce Motion they stay still.
+///
+/// ```blood
+/// kit.skeletons(mut v, "loading", "Loading messages", p) { mut v => kit.skeleton_lines(mut v, "text", 3, 320.0, p) }
+/// ```
+namespace kit
+
+/// What is loading, for VoiceOver, around shapes that it doesn't hear of. They stand under each other.
+@inline
+pub fn skeletons<Msg>(mut v: ui.View<Msg>, key: str, label: str, body: |mut ui.View<Msg>| -> ()) {
+    let g = v.open_col(key, ui.Box { w: .Hug, h: .Hug, gap: SPACE_M })
+    v.describe_role(.Progress)
+    v.describe_name(label)
+    body(mut v)
+    v.end(move g)
+}
+
+/// One shape. A radius of half the height or more makes it a capsule.
+pub fn skeleton<Msg>(mut v: ui.View<Msg>, key: str, size: ui.Size, radius: f32, p: Palette) {
+    let hold = v.style(ui.Style {
+        radius: std.num.min(radius, std.num.min(size.w, size.h) / 2.0), squircle: true, clip_children: true
+    })
+    v.stack(key, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: hold }) { mut v =>
+        v.canvas("shape", size) { mut c, _ =>
+            let breath = ui.canvas.Drift.Breathe { period_ns: BREATH, low: 0.45 }
+            let drift = if p.reduce_motion { ui.canvas.Drift.Still } else { breath }
+            // The box that holds it rounds its corners.
+            let st = ui.canvas.StrokeStyle { width: size.h, ink: p.shade(WELL), drift }
+            c.line(ui.canvas.Pt.new(0.0, size.h / 2.0), ui.canvas.Pt.new(size.w, size.h / 2.0), st)
+        }
+    }
+    v.decorative()
+}
+
+/// How high the letters of a line of text look, and the lengths the lines of a paragraph take in turn.
+priv const SKELETON_TEXT: f32 = 9.0
+priv const SKELETON_LENGTHS: [f32; 4] = [1.0, 0.93, 0.97, 0.88]
+priv const SKELETON_LAST: f32 = 0.6
+
+/// A paragraph of `n` lines, `w` wide. The last one is shorter.
+pub fn skeleton_lines<Msg>(mut v: ui.View<Msg>, key: str, n: u64, w: f32, p: Palette) {
+    v.col(key, ui.Box { w: .Fixed(w), h: .Hug, gap: p.line(.Body) - SKELETON_TEXT }) { mut v =>
+        for i in 0..n {
+            let share = if n > 1 && i + 1 == n { SKELETON_LAST } else { SKELETON_LENGTHS[i % 4] }
+            skeleton(mut v, "line $i", ui.Size { w: std.f32.round(w * share), h: SKELETON_TEXT }, SKELETON_TEXT, p)
+        }
+    }
+    v.decorative()
+}
+
+/// A row of a list: a round image and two lines beside it.
+pub fn skeleton_row<Msg>(mut v: ui.View<Msg>, key: str, w: f32, p: Palette) {
+    v.row(key, ui.Box { w: .Fixed(w), h: .Hug, gap: SPACE_M, align: .Center }) { mut v =>
+        skeleton(mut v, "image", ui.Size { w: 32.0, h: 32.0 }, 16.0, p)
+        skeleton_lines(mut v, "words", 2, std.num.max(w - 32.0 - SPACE_M, 1.0), p)
+    }
+    v.decorative()
+}
