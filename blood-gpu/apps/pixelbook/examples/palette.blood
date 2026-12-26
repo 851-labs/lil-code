@@ -65,14 +65,16 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
         .Window(m) => s.follow(move m, mut c)
         .Palette(m) => {
             let actions = s.actions()
-            let .Some(title) = s.palette.on(
+            let .Some(id) = s.palette.on(
                 move m, actions, mut c, |move m: kit.PaletteMsg| -> Msg { .Palette(move m) }
             ) else {
                 return
             }
             let commands = s.demo.window.commands()
-            if commands.find({ one => one.title == title }) is .Some(one) { s.follow(.Window(one.msg.clone()), mut c) }
-            host.report(title)
+            if commands.find({ one => one.id == id }) is .Some(one) {
+                s.follow(.Window(one.msg.clone()), mut c)
+                host.report(one.title)
+            }
         }
     }
 }
