@@ -28,6 +28,7 @@ priv const LIMIT: u64 = 8_388_608
     /// One for each of `columns`, and 0 for the usual one.
     @std.Json(omit_empty: true) widths: Option<Vec<f64>> = .None
     @std.Json(omit_empty: true) relative: Option<bool> = .None
+    @std.Json(omit_empty: true) sizes: Option<bool> = .None
     @std.Json(omit_empty: true) panel: Option<bool> = .None
 }
 
@@ -57,7 +58,8 @@ priv fn record(key: str, v: file_explorer.views.View) -> Record {
         group: .Some(if o.group is .Some(b) { by_word(b) } else { "" }), size: .Some(i.size.to_f64())
         gap: .Some(i.gap.to_f64()), text: .Some(i.text.to_f64()), beside: .Some(i.beside), notes: .Some(i.notes)
         contents: .Some(i.contents), columns: .Some([by_word(c.by) for c in v.list.columns])
-        widths: .Some([c.w.to_f64() for c in v.list.columns]), relative: .Some(v.list.relative), panel: .Some(v.panel)
+        widths: .Some([c.w.to_f64() for c in v.list.columns]), relative: .Some(v.list.relative)
+        sizes: .Some(v.list.sizes), panel: .Some(v.panel)
     }
 }
 priv fn number(n: Option<f64>, usual: f32) -> f32 { if n is .Some(n) { n.to_f32() } else { usual } }
@@ -87,7 +89,9 @@ priv fn view_of(r: Record) -> file_explorer.views.View {
             text: number(r.text, usual.icons.text), beside: r.beside ?? usual.icons.beside
             notes: r.notes ?? usual.icons.notes, contents: r.contents ?? usual.icons.contents
         }
-        list: file_explorer.views.List { columns: move columns, relative: r.relative ?? usual.list.relative }
+        list: file_explorer.views.List {
+            columns: move columns, relative: r.relative ?? usual.list.relative, sizes: r.sizes ?? usual.list.sizes
+        }
         panel: r.panel ?? usual.panel
     }
 }

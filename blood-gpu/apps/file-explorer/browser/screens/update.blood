@@ -21,6 +21,7 @@ pub fn State.close(mut s: State) needs {
     if s.listing is .Some(l) { file_explorer.browser.Folders.leave(l.ticket) }
     s.listing = .None
     s.drop_deep()
+    s.stop_weighing()
     for j in s.jobs { file_explorer.browser.Jobs.stop(j.ticket) }
     s.jobs = []
 }
@@ -80,6 +81,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
     let asks = s.handle(move msg, mut cmds)
     s.prune()
     s.settle_view(cmds.now())
+    s.weigh()
     s.follow_choice()
     s.follow_apps(mut cmds)
     asks
@@ -181,6 +183,8 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
             s.arrange()
         }
         .Unfold(paths) => s.fold(paths, true, true)
+        // `on` asks for the next folder after every message.
+        .Weigh => {}
         .Column { id, on } => s.list.set_shown(id, on)
         .Seek(words) => if s.search is .Some(was) {
             s.search = .Some(Search { words: move words, from: was.from.clone() })
@@ -260,7 +264,8 @@ fn State.on_list(mut s: State, move m: kit.table.Msg, mut cmds: ui.Cmds<Msg>) ->
     let (listing, deep, lines): (
         view Option<file_explorer.browser.Listing>, view Vec<Deep>, view Vec<Line>
     ) = (s.listing, s.deep, s.lines)
-    let out = s.list.on(move m, mut cmds, { r, c => line_words(listing, deep, lines, days, r, c) })
+    let weights: view Weights = s.weights
+    let out = s.list.on(move m, mut cmds, { r, c => line_words(listing, deep, lines, days, weights, r, c) })
     if move out is .Some(o) { s.heed(move o, mut cmds) } else { [] }
 }
 fn State.on_grid(mut s: State, move m: kit.grid.Msg, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
@@ -394,6 +399,7 @@ pub fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
     let asks = s.perform(command, mut cmds)
     s.prune()
     s.settle_view(cmds.now())
+    s.weigh()
     s.follow_choice()
     s.follow_apps(mut cmds)
     asks

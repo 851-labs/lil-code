@@ -76,13 +76,13 @@ priv fn Days.words(d: Days, t: file_explorer.browser.Time) -> str {
 fn State.days(s: State) -> Days { Days { clock: s.clock, relative: s.viewing.relative } }
 
 /// The words of a cell. The table may ask for a row that isn't there any more.
-fn cell_words(file: Option<view file_explorer.browser.Item>, days: Days, column: u64) -> str {
+fn cell_words(file: Option<view file_explorer.browser.Item>, days: Days, weights: Weights, column: u64) -> str {
     let .Some(i) = file else { return "" }
     match column {
         NAME => i.title.clone(), MODIFIED => days.words(i.times.modified)
         CREATED => days.words(i.times.created), OPENED => days.words(i.times.opened)
         ADDED => days.words(i.times.added)
-        SIZE => if i.size is .Some(n) { wording.size_words(n) } else { "--" }
+        SIZE => if weights.of(i) is .Some(n) { wording.size_words(n) } else { "--" }
         KIND => i.class.words.clone()
         TAGS => std.text.join([t.name.clone() for t in i.tags], ", ")
         _ => ""
@@ -170,13 +170,13 @@ fn State.draw_files(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg
         return
     }
     s.list.draw(s.carry, p, mut v, size, { move m => .List(move m) }, { r, c =>
-        line_words(s.listing, s.deep, s.lines, s.days(), r, c)
+        line_words(s.listing, s.deep, s.lines, s.days(), s.weights, r, c)
     }) { mut v, move c =>
         if c.column == NAME { return s.draw_name(mut v, c, p) }
         if c.chosen { false } else {
             // Only names are in full ink.
             let align: kit.table.Align = if c.column == SIZE { .End } else { .Start }
-            c.words(mut v, "words", cell_words(s.line(c.row), s.days(), c.column), align, c.quiet)
+            c.words(mut v, "words", cell_words(s.line(c.row), s.days(), s.weights, c.column), align, c.quiet)
             true
         }
     }

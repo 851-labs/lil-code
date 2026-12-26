@@ -39,6 +39,8 @@ namespace file_explorer.views
     ]
     /// Says Today and Yesterday instead of the date.
     pub relative: bool = true
+    /// Counts what is in folders.
+    pub sizes: bool = false
 }
 /// A column of the list. A width of 0 is the usual one.
 @derive(Copy, Eq) pub struct Column { pub by: file_explorer.browser.By, pub w: f32 = 0.0 }

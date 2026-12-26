@@ -255,7 +255,7 @@ pub fn State.hear(mut s: State, h: file_explorer.browser.Heard, mut cmds: ui.Cmd
         return []
     }
     if s.hear_trace(h, mut cmds) is .Some(asks) { return asks }
-    if s.hear_apps(h, mut cmds) || s.hear_going(h, mut cmds) { return [] }
+    if s.hear_weight(h, mut cmds) || s.hear_apps(h, mut cmds) || s.hear_going(h, mut cmds) { return [] }
     let heard = false
     if std.mem.replace(mut s.listing, .None) is .Some(l) {
         let mine = move l

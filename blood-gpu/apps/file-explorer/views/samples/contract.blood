@@ -12,7 +12,7 @@ priv fn list() -> file_explorer.views.View {
                 file_explorer.views.Column { by: .Tags }, file_explorer.views.Column { by: .Name, w: 210.0 }
                 file_explorer.views.Column { by: .Created }
             ]
-            relative: false
+            relative: false, sizes: true
         }
         order: file_explorer.browser.Order { by: .Size, reversed: true, folders_first: true, group: .Some(.Kind) }
         icons: file_explorer.views.Icons {

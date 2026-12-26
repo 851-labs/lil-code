@@ -1,0 +1,78 @@
+/// How large the folders in the list are, which takes a while to count.
+namespace file_explorer.browser.screens
+
+/// So many folders are counted at once.
+priv const WEIGHED_AT_ONCE: u64 = 3
+
+/// `size` is nothing for a folder that can't be read.
+priv struct KnownSize { stamp: u64, size: Option<u64> }
+priv struct Weighing { ticket: core.Ticket, path: str, stamp: u64 }
+struct Weights {
+    on: bool = false
+    priv known: std.Map<str, KnownSize> = std.Map.new<str, KnownSize>()
+    priv asked: Vec<Weighing> = []
+    /// The rows before this one need nothing.
+    priv next: u64 = 0
+}
+/// The size to show for a file. Folders have one once they are counted.
+fn Weights.of(w: Weights, i: file_explorer.browser.Item) -> Option<u64> {
+    if i.size is .Some(n) { return .Some(n) }
+    if !w.on { return .None }
+    if (try w.known.get(i.path)) is .Ok(known) { known.size } else { .None }
+}
+/// The rows are other ones now.
+fn Weights.look_again(mut w: Weights) { w.next = 0 }
+
+/// Disks are left out: everything on them would have to be read.
+priv fn is_weighed(i: file_explorer.browser.Item) -> bool { i.size is .None && i.kind is .Folder | .Package }
+
+/// Asks for the next folders of the list, from the top.
+fn State.weigh(mut s: State) needs { file_explorer.browser.Folders } {
+    if !s.weights.on || !(s.look is .List) { return s.stop_weighing() }
+    while s.weights.asked.len() < WEIGHED_AT_ONCE && s.weights.next < s.count_lines() {
+        let row = s.weights.next
+        s.weights.next += 1
+        let .Some(i) = s.line(row) else { continue }
+        if !is_weighed(i) { continue }
+        let (path, stamp) = (i.path.clone(), i.stamp)
+        if (try s.weights.known.get(path)) is .Ok(known) && known.stamp == stamp { continue }
+        if s.weights.asked.any({ a => a.path == path }) { continue }
+        s.weights.asked.push(Weighing { ticket: file_explorer.browser.Folders.measure(path), path, stamp })
+    }
+}
+/// Ends what is being counted. What is known stays.
+fn State.stop_weighing(mut s: State) needs { file_explorer.browser.Folders } {
+    for a in s.weights.asked { file_explorer.browser.Folders.leave(a.ticket) }
+    s.weights.asked = []
+    s.weights.next = 0
+}
+/// Whether this was the answer about a folder. The next one is up to a message, because this can't ask.
+fn State.hear_weight(mut s: State, h: file_explorer.browser.Heard, mut cmds: ui.Cmds<Msg>) -> bool {
+    let .Some(at) = s.weights.asked.find_index({ a => h.ticket == .Some(a.ticket) }) else { return false }
+    let .Some(a) = s.weights.asked.try_remove(at) else { return false }
+    let size: Option<u64> = if h.event is .Measured { size, .. } { .Some(size) } else { .None }
+    s.weights.known.insert(a.path.clone(), KnownSize { stamp: a.stamp, size })
+    cmds.send(.Weigh)
+    true
+}
+fn State.is_weighing(s: State) -> bool { !s.weights.asked.is_empty() }
+
+/// What browser 1 says in the column Size.
+priv fn size_cell(d: kit.testing.Desk<Page, Told>, path: str) -> str {
+    let b: view State = d.page.disks[0].blocks[1]
+    for row in 0..b.count_lines() {
+        if b.line(row) is .Some(i) && i.path == path { return cell_words(b.line(row), b.days(), b.weights, 5) }
+    }
+    ""
+}
+test "the list counts its folders when asked, and stops with it" {
+    let d = opened(.List)
+    let folder = "/Home/sam/Documents/Travel"
+    assert size_cell(d, folder) == "--"
+    d.say(Told { at: 1, msg: .Option(.Sizes(true)) })
+    d.frames(12)
+    let words = size_cell(d, folder)
+    assert words != "--" && !words.is_empty() && !d.page.disks[0].blocks[1].is_weighing()
+    d.say(Told { at: 1, msg: .Option(.Sizes(false)) })
+    assert size_cell(d, folder) == "--"
+}

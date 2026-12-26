@@ -40,6 +40,8 @@ pub enum Msg {
     Column { id: str, on: bool }
     /// Open these folders in the list, with everything in them.
     Unfold(Vec<str>)
+    /// A folder was counted, so the next one can be.
+    Weigh
     /// The words in the search field.
     Seek(str)
     /// Nothing was typed for a while since the turn with this number.
@@ -131,6 +133,7 @@ pub struct State {
     /// Where the pictures of the files come from.
     priv pictures: file_explorer.pictures.Source = file_explorer.pictures.Source.none()
     priv viewing: Viewing = Viewing {}
+    priv weights: Weights = Weights {}
     priv tagger: Tagger = Tagger.new()
     priv renamer: Renamer = Renamer.new()
     priv going: Going = Going.new()
@@ -215,7 +218,7 @@ pub fn State.like(s: State, at: file_explorer.browser.Spot) -> State {
     new
 }
 /// Something was asked for that isn't there yet.
-pub fn State.is_waiting(s: State) -> bool { s.listing is .Some(l) && l.stage is .Coming }
+pub fn State.is_waiting(s: State) -> bool { s.listing is .Some(l) && l.stage is .Coming || s.is_weighing() }
 /// Its files get the keyboard.
 pub fn State.take_keyboard(mut s: State) { s.wants = .Some(.Files) }
 pub fn State.spot(s: State) -> file_explorer.browser.Spot { s.spot.clone() }
