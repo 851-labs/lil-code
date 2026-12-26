@@ -108,3 +108,10 @@ test "a growing reply changes only the last row" {
     assert plan.nodes[1].body == NodeBody.Message(.Reply("One two"))
     assert !plan.update_tail(Entry { id: "other", block: .Reply("New") })
 }
+
+test "a failed turn that says why doesn't say so twice, and listed folders are counted" {
+    let why = Entry { id: "why", block: .Status("The turn took too long.") }
+    let list = [call("a", .List(.Some("src"))), call("b", .List(.Some("")))]
+    let failed = nodes(chat([asked(.Failed, .None), list[0].clone(), list[1].clone(), why], .Idle))
+    assert titles(failed) == "Listed 2 folders" && failed[2].body == NodeBody.Message(.Status("The turn took too long."))
+}

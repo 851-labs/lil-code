@@ -47,7 +47,7 @@ NAMES_EVERY_CASE = ("pkg/model/", "pkg/live/", "pkg/client/", "features/")
 TOPS = [top for top in ("apps", "pkg", "features") if (ROOT / top).is_dir()]
 # What a package is. A part of a feature is what its folder is called: features/NAME/{model,screens,live}.
 KINDS = {
-    "pkg/core": "model", "pkg/model": "model", "pkg/text": "model", "pkg/terminal": "model",
+    "pkg/core": "model", "pkg/model": "model", "pkg/protocol": "model", "pkg/text": "model", "pkg/terminal": "model",
     "pkg/client": "screens", "pkg/chrome": "screens", "pkg/kit": "screens", "pkg/brand": "screens", "pkg/ui": "screens", "pkg/live": "live",
 }
 MAY_USE = {"model": {"model"}, "screens": {"model", "screens"}, "live": {"model", "live"}}

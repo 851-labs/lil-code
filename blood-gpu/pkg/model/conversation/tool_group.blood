@@ -45,6 +45,7 @@ priv fn ToolGroup.phrases(g: ToolGroup) -> Vec<ToolSummary> {
     let edits: Set<str> = Set.new()
     let web: u64 = 0
     let searches: u64 = 0
+    let folders: u64 = 0
     let commands: u64 = 0
     let other: u64 = 0
     let phrases: Vec<ToolSummary> = []
@@ -54,6 +55,7 @@ priv fn ToolGroup.phrases(g: ToolGroup) -> Vec<ToolSummary> {
             .SearchFiles(_) => searches += 1
             .Read(file) => { let _ = reads.insert(file.clone()) }
             .Edit(file) => { let _ = edits.insert(file.clone()) }
+            .List(_) => folders += 1
             .Command(_) => commands += 1
             .Other(_) => other += 1
             .Images(_) => {}
@@ -72,7 +74,7 @@ priv fn ToolGroup.phrases(g: ToolGroup) -> Vec<ToolSummary> {
     if searches > 0 { phrases.push(ToolSummary { title: "Searched files", kind: .Search }) }
     for (n, verb, what, kind) in [
         (reads.len(), "Read", "file", LineKind.Read), (edits.len(), "Edited", "file", LineKind.Edit)
-        (commands, "Ran", "command", LineKind.Command)
+        (folders, "Listed", "folder", LineKind.List), (commands, "Ran", "command", LineKind.Command)
     ] {
         if n > 0 { phrases.push(ToolSummary { title: "$verb ${model.words.counted(n, what)}", kind }) }
     }

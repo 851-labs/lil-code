@@ -26,6 +26,8 @@ pub fn Compaction.label(c: Compaction) -> str {
     SearchWeb(str)
     SearchFiles(str)
     Read(str)
+    /// Empty is the top folder of the project, and nothing is a folder without a name.
+    List(Option<str>)
     Command(str)
     Images(Vec<ViewedImage>)
     Edit(str)
@@ -36,13 +38,14 @@ pub fn Compaction.label(c: Compaction) -> str {
 
 /// What a line of a transcript is about, for the symbol before it. `Plain` has none.
 @derive(Copy, Eq, Show) pub enum LineKind {
-    Plain, Search, Read, Command, Images, Edit, Computer, Integration, Tool, Compaction, Failure
+    Plain, Search, Read, List, Command, Images, Edit, Computer, Integration, Tool, Compaction, Failure
 }
 
 fn ToolKind.line(kind: ToolKind) -> LineKind {
     match kind {
         .SearchWeb(_) | .SearchFiles(_) => .Search
         .Read(_) => .Read
+        .List(_) => .List
         .Command(_) => .Command
         .Images(_) => .Images
         .Edit(_) => .Edit
@@ -52,23 +55,51 @@ fn ToolKind.line(kind: ToolKind) -> LineKind {
     }
 }
 
-pub fn ToolKind.label(kind: ToolKind) -> str {
-    match kind {
-        .SearchWeb(query) => "Searched the web for $query"
-        .SearchFiles(query) => if query.is_empty() { "Searched files" } else { "Searched files for $query" }
-        .Read(path) => "Read ${model.words.file_name(path)}"
-        .Command(command) => "Ran $command"
-        .Images(images) => "Viewed ${model.words.counted(images.len(), "image")}"
-        .Edit(path) => "Edited ${model.words.file_name(path)}"
-        .Computer(name) => if name.is_empty() { "Used computer" } else { "Used $name" }
-        .Integration(name) => if name.is_empty() { "Used integration" } else { "Used $name integration" }
-        .Other(title) => if title.is_empty() { "Used tool" } else { title.clone() }
+/// What to call a tool's work before and after it is done: "Read", "Read", "a file".
+priv struct ToolWords { verb: str, past: str, object: str }
+
+priv fn ToolKind.words(kind: ToolKind) -> ToolWords {
+    let (verb, past, object) = match kind {
+        .SearchWeb(query) => ("Search", "Searched", if query.is_empty() { "the web" } else { "the web for $query" })
+        .SearchFiles(query) => ("Search", "Searched", if query.is_empty() { "files" } else { "files for $query" })
+        .Read(path) => ("Read", "Read", file_or(path, "a file"))
+        .List(.Some(path)) => ("List", "Listed", file_or(path, "project files"))
+        .List(.None) => ("List", "Listed", "a folder")
+        .Command(command) => ("Run", "Ran", if command.is_empty() { "a command" } else { command.clone() })
+        .Images(images) => ("View", "Viewed", model.words.counted(images.len(), "image"))
+        .Edit(path) => ("Edit", "Edited", file_or(path, "a file"))
+        .Computer(name) => ("Use", "Used", if name.is_empty() { "computer" } else { name.clone() })
+        .Integration(name) => ("Use", "Used", if name.is_empty() { "integration" } else { "$name integration" })
+        .Other(_) => ("Use", "Used", "a tool")
     }
+    ToolWords { verb, past, object }
+}
+priv fn file_or(path: str, fallback: str) -> str {
+    if path.is_empty() { fallback.clone() } else { model.words.file_name(path) }
+}
+
+pub fn ToolKind.label(kind: ToolKind) -> str {
+    if kind is .Other(title) && !title.is_empty() { return title.clone() }
+    let words = kind.words()
+    "${words.past} ${words.object}"
+}
+
+/// How far a call got. One that a later server describes in its own words is `Unknown`.
+@derive(Copy, Eq) pub enum ToolState { Running, Completed, Failed, Declined, Interrupted, Unknown }
+
+/// What became of an edited file. The counts are lines.
+@derive(Copy, Eq) pub struct EditResult {
+    pub created: bool = false
+    pub added: Option<u64> = .None
+    pub removed: Option<u64> = .None
 }
 
 /// One tool call. Empty text means the provider gave none.
 @derive(Eq) pub struct ToolCall {
     pub kind: ToolKind
+    pub state: ToolState = ToolState.Completed
+    /// Only for an edit.
+    pub edit: EditResult = EditResult {}
     pub title: str = ""
     pub detail: str = ""
     pub group: str = ""
@@ -76,7 +107,29 @@ pub fn ToolKind.label(kind: ToolKind) -> str {
 }
 
 pub fn ToolCall.label(call: ToolCall) -> str {
-    if call.title.is_empty() { call.kind.label() } else { call.title.clone() }
+    let title = if !call.title.is_empty() { call.title.clone() }
+        else if call.kind is .Other(name) && !name.is_empty() { name.clone() }
+        else { call.sentence() }
+    match call.state {
+        .Completed | .Unknown => title
+        .Running => "$title · Running"
+        .Failed => "$title · Failed"
+        .Declined => "$title · Declined"
+        .Interrupted => "$title · Interrupted"
+    }
+}
+/// "Edited main.rs +3 −1". Only a call that is known to be done is in the past.
+priv fn ToolCall.sentence(call: ToolCall) -> str {
+    let words = call.kind.words()
+    let created = call.edit.created && call.kind is .Edit(_)
+    let done = call.state is .Completed
+    let verb = if created { if done { "Created" } else { "Create" } } else if done { words.past } else { words.verb }
+    let lines = if call.edit.added is .Some(added) && call.edit.removed is .Some(removed) {
+        " +$added −$removed"
+    } else {
+        ""
+    }
+    "$verb ${words.object}$lines"
 }
 
 @derive(Eq) pub enum Outcome {

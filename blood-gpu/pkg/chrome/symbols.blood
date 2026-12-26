@@ -50,6 +50,7 @@ pub fn mark_of(k: model.conversation.LineKind) -> kit.Symbol {
         .Plain => .None
         .Search => .Magnifyingglass
         .Read => .Book
+        .List => .Folder
         .Command => .Terminal
         .Images => .PhotoOnRectangle
         .Edit => .Pencil

@@ -1,0 +1,96 @@
+/// Turns, and the transcript that they and their entries make.
+namespace protocol
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Turn {
+    pub thread_id: core.ThreadId
+    pub owner_id: str
+    pub turn_id: core.TurnId
+    pub number: u64
+    /// In Unix milliseconds on the device that ran it, like `finished_at`.
+    pub started_at: u64
+    /// Nothing while it runs.
+    pub finished_at: Option<u64>
+    pub access: str
+    pub status: str
+    /// A code for what went wrong, never a provider's own words.
+    pub error: Option<str>
+}
+
+/// Whole seconds from start to end. Nothing while it runs.
+fn Turn.seconds(t: Turn) -> Option<u64> {
+    let end = t.finished_at ?? return .None
+    .Some(if end > t.started_at { (end - t.started_at) / 1000 } else { 0 })
+}
+
+/// How the turn ended, for the transcript. Nothing when it runs or ended well.
+fn Turn.notice(t: Turn) -> Option<str> {
+    match t.status {
+        "running" | "waiting" | "stopping" | "completed" => .None
+        "cancelled" => .Some("Stopped")
+        "interrupted" => .Some("Interrupted")
+        "failed" => .Some(failure(t.error.clone() ?? ""))
+        _ => .Some("Unknown turn status")
+    }
+}
+priv fn failure(code: str) -> str {
+    match code {
+        "rate_limited" => "The provider is limiting requests. Wait a while, then send a follow-up."
+        "usage_limit" => "This account reached its usage limit. Send a follow-up once the limit resets."
+        "reauth_required" => "This account needs to sign in again before the agent can continue."
+        "timeout" => "The turn took too long. Check what it changed, then send a follow-up."
+        "model_unavailable" => "This model isn’t available. Choose another one in a new conversation."
+        "resume_unavailable" => "The agent can’t continue this conversation. Start a new one."
+        "sandbox_unavailable" => "The agent’s sandbox isn’t available on this device."
+        _ => "The turn failed. Send a follow-up to continue."
+    }
+}
+
+priv fn Turn.outcome(t: Turn, notice: str) -> model.conversation.Outcome {
+    match t.status {
+        "completed" => .Completed
+        "cancelled" => .Stopped { notice: notice.clone() }
+        "failed" | "interrupted" => .Failed
+        // A status this build doesn't know never counts as finished.
+        _ => .Running
+    }
+}
+
+/// The transcript of `turns`, oldest first. The entries of each turn are in their order already.
+pub fn transcript(turns: Vec<Turn>, entries: Vec<Entry>) -> Vec<model.conversation.Entry> {
+    let of_turn: Map<core.TurnId, Vec<u64>> = Map.new()
+    for i in 0..entries.len() {
+        let list = of_turn.remove(entries[i].turn_id) ?? []
+        list.push(i)
+        of_turn.insert(entries[i].turn_id.clone(), list)
+    }
+    let out: Vec<model.conversation.Entry> = []
+    for t in turns { t.add_rows([entries[i].clone() for i in of_turn.remove(t.turn_id) ?? []], mut out) }
+    out
+}
+
+priv fn Turn.add_rows(t: Turn, entries: Vec<Entry>, mut out: Vec<model.conversation.Entry>) {
+    let notice = "status/${t.turn_id.text}"
+    let first = out.len()
+    // A message sent during the turn opens a part of its own. The last part says how the turn ended.
+    let opener = first
+    for e in entries {
+        let row = model.conversation.Entry { id: "entry/${e.entry_id}", block: e.block.clone() }
+        // Nothing is being shortened any more once the turn has ended.
+        if row.block is .Work(.Compaction(.Running)) && t.finished_at is .Some(_) {
+            row.block = .Work(.Compaction(.Dismissed))
+        }
+        if row.block is .Prompt(_) && out.len() > first {
+            out[opener].turn = .Some(model.conversation.TurnRecord { outcome: .Completed })
+            opener = out.len()
+        }
+        out.push(row)
+    }
+    if out.len() > first {
+        out[opener].turn = .Some(model.conversation.TurnRecord { outcome: t.outcome(notice), elapsed: t.seconds() })
+    }
+    if t.notice() is .Some(text) {
+        out.push(model.conversation.Entry { id: notice, block: .Status(text.clone()) })
+    }
+}

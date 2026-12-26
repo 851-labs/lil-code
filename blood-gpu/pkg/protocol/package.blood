@@ -1,0 +1,2 @@
+/// A conversation's history as the server writes it, and how it reads in a transcript. It has no connection.
+Package { name: "protocol", deps: [Dep { name: "core" }, Dep { name: "model" }] }

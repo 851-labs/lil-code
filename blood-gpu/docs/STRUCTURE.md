@@ -14,6 +14,7 @@ Each package uses only those below it. `./b style` compares both tables here wit
 | `pkg/brand` | The marks of companies and tools | `kit`, `ui` |
 | `pkg/kit` | Our tokens and controls | `terminal`, `text`, `ui`, and `appkit` in tests |
 | `pkg/live` | The server connection. No app uses it yet | `model`, `core`, `model.accounts`, `model.server` |
+| `pkg/protocol` | A conversation's history as the server writes it, and its transcript. No app uses it yet | `model`, `core` |
 | `pkg/model` | State and rules, without drawing | `core`, `model.accounts` |
 | `pkg/core` | The names that every feature shares: the server's IDs, and tickets for answers | nothing |
 | `pkg/text` | Markdown and source highlighting, without drawing | nothing |
