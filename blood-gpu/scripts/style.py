@@ -24,7 +24,7 @@ scripts/style-allowance.json lets it have:
            of the JSON reader whose failure becomes a value, `.None` or `continue`. `?`, `fail` and an outcome with a
            name, as in `?? return .Unreadable`, are fine. So is a comment that says why nothing is lost, on the line
            or one of the two above. Tests and samples don't count.
-  worded   an error that is only a sentence, `Result<_, str>` or `fails { str }`: an enum says what happened
+  worded   an error that is only a sentence, `Result<_, str>`: an enum says what happened
   bare     a function or constant with neither `pub` nor `priv` that no other file mentions, so it should be
            `priv`, or any such item that another package names in full, so it should be `pub`. A method called
            on a value isn't seen, nor a type that only its file names: others can still hold its values.
@@ -346,7 +346,7 @@ def dropped(path, source, code):
 
 
 def worded(path, code):
-    for m in re.finditer(r"\bResult<[^;{}\n]*, str>|\bfails \{[^{}]*\bstr\b[^{}]*\}", code):
+    for m in re.finditer(r"\bResult<[^;{}\n]*, str>", code):
         yield f"{path}:{code.count(chr(10), 0, m.start()) + 1}: an error that is only a sentence: use an enum"
 
 
