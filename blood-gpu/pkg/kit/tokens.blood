@@ -218,6 +218,7 @@ pub enum Text {
 pub fn Text.size(t: Text) -> f32 { (Type {}).size(t) }
 /// The height of one line, which is what the engine lays it out with.
 pub fn Text.line(t: Text) -> f32 { line_of(t.size()) }
+/// The weight that belongs to the style, for `Text.weight` and its kind.
 pub fn Text.face(t: Text) -> u8 {
     match t {
         .Headline => ui.FACE_BOLD, .CaptionStrong => ui.FACE_MEDIUM, .Mono | .MonoSmall => ui.FACE_MONO
@@ -225,6 +226,7 @@ pub fn Text.face(t: Text) -> u8 {
         | .Caption => ui.FACE_REGULAR
     }
 }
+/// For what is drawn without a palette. Otherwise use `p.font(t)`, which follows the theme.
 pub fn Text.font(t: Text) -> ui.Font { ui.Font.sized(t.size(), t.face()) }
 /// The same size in another weight: `kit.Text.Body.weight(ui.FACE_MEDIUM)`.
 pub fn Text.weight(t: Text, face: u8) -> ui.Font { ui.Font.sized(t.size(), face) }

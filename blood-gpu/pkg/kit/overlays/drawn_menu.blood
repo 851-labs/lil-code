@@ -60,7 +60,9 @@ pub struct MenuState {
     /// The first letters of a row, as far as they are typed.
     priv typed: str = ""
 }
+/// A closed one. One is enough for all menus that are never open together.
 pub fn MenuState.new() -> MenuState { MenuState {} }
+/// Whether it is on screen, to keep the look of a pressed button under it.
 pub fn MenuState.is_open(s: MenuState) -> bool { !(s.place is .Closed) }
 
 pub struct DrawnMenu {
@@ -445,6 +447,7 @@ priv fn menu_row_id(layer: ui.Id, level: u64, node: u64) -> ui.Id {
     kit.scroll.content(layer.child("panel $level").child("at").child("list")).child("rows").child("$node")
 }
 
+/// For menus that have to look like the app. Most should be the Mac's own, from `cmds.context_menu`.
 pub fn drawn_menu<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, state: MenuState, nodes: [ui.MenuNode], o: DrawnMenu, p: Palette,
     send: |MenuMsg| -> Msg

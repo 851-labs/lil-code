@@ -32,6 +32,7 @@ namespace kit
 
 fn Recorder.is_listening(s: Recorder) -> bool { !s.at.is_none() }
 
+/// Says what the person wants, for the recorder whose message it was.
 pub fn Recorder.on<Msg>(mut s: Recorder, m: RecorderMsg, mut cmds: ui.Cmds<Msg>) -> Recorded {
     match m {
         .Listen(id) => {

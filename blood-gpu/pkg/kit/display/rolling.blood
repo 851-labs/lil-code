@@ -11,6 +11,7 @@ namespace kit
     priv last: i64 = 0
 }
 
+/// To start with a whole number. It stands there at once, and rolls from the next `count` on.
 pub fn Rolling.of(n: i64) -> Rolling {
     let r = Rolling {}
     r.count(n)
@@ -31,6 +32,7 @@ pub fn Rolling.count(mut r: Rolling, n: i64) {
     r.set(thousands(n), up)
 }
 
+/// The last whole number it was given with `count`, to count on from.
 pub fn Rolling.value(r: Rolling) -> i64 { r.last }
 
 /// Any text with digits in it. They roll upwards, or downwards when the number fell. Places count from the right,

@@ -29,7 +29,9 @@ pub enum DialogMsg {
 /// Whether a dialog is open, and who had the keyboard before.
 @derive(Copy, Eq) pub struct Modal { priv stage: DialogStage = .Closed }
 pub fn Modal.new() -> Modal { Modal {} }
+/// Whether the window waits for an answer. Its commands should do nothing then.
 pub fn Modal.is_open(s: Modal) -> bool { !(s.stage is .Closed) }
+/// Shows it from the next draw on. The keyboard goes to it by itself.
 pub fn Modal.open(mut s: Modal) { if !s.is_open() { s.stage = .Opening } }
 
 /// Closes it and gives the keyboard back.

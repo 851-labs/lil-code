@@ -18,8 +18,11 @@ pub struct Number {
     /// Counts the presses of the arrows.
     priv turn: u64 = 0
 }
+/// Starts with this number, also if it is outside the limits of the field.
 pub fn Number.of(value: f64) -> Number { Number { value } }
+/// The number as it is now, also while a new one is typed or dragged.
 pub fn Number.value(s: Number) -> f64 { s.value }
+/// For a number that changed elsewhere, such as in saved settings. It drops what is being typed.
 pub fn Number.set(mut s: Number, value: f64) { s = Number { value, turn: s.turn + 1 } }
 
 pub struct NumberField {
@@ -99,6 +102,7 @@ priv fn has_thousands(text: str, decimals: u32) -> bool {
     whole && parts.len() > 1 && parts[1..parts.len()].all { x => (x.split(".")[0]).len == 3 }
 }
 
+/// Says whether the number changed. Pass the look that the field is drawn with, which has the limits.
 pub fn Number.on<Msg>(
     mut s: Number, move m: NumberMsg, o: NumberField, mut c: ui.Cmds<Msg>, send: |move NumberMsg| -> Msg
 ) -> bool {
@@ -140,6 +144,7 @@ priv fn Number.nudge(mut s: Number, by: f64, o: NumberField) {
     s.value = o.fit(s.value + by * o.step)
 }
 
+/// For a number that people type or nudge. Where only the rough place in a range counts, use a slider.
 pub fn number_field<Msg>(
     mut v: ui.View<Msg>, key: str, label: str, s: Number, o: NumberField, p: Palette, send: |move NumberMsg| -> Msg
 ) {

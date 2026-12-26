@@ -50,6 +50,7 @@ pub struct Toasts {
     priv last: u64 = 0
     priv held: bool = false
 }
+/// One for each window, drawn by `toast_layer`.
 pub fn Toasts.new() -> Toasts { Toasts {} }
 
 /// How many show at once.
@@ -65,6 +66,7 @@ priv const TOAST_SYMBOL: f32 = 18.0
 /// The button that closes it.
 priv const TOAST_CLOSE: f32 = 20.0
 
+/// For news about something that is done. What needs an answer is a `dialog`.
 pub fn Toasts.show<Msg>(mut s: Toasts, move t: Toast, mut c: ui.Cmds<Msg>, send: |ToastMsg| -> Msg) {
     c.announce(if t.detail.is_empty() { t.text.clone() } else { "${t.text}. ${t.detail}" })
     s.last += 1
@@ -86,6 +88,7 @@ pub fn Toasts.clear<Msg>(mut s: Toasts, id: str, mut c: ui.Cmds<Msg>, send: |Toa
     s.wind(mut c, send)
 }
 
+/// Gives the `id` of a toast whose button was pressed. The toast is gone by then.
 pub fn Toasts.on<Msg>(mut s: Toasts, m: ToastMsg, mut c: ui.Cmds<Msg>, send: |ToastMsg| -> Msg) -> Option<str> {
     let pressed: Option<str> = .None
     match m {
@@ -128,6 +131,7 @@ priv fn Toasts.wind<Msg>(mut s: Toasts, mut c: ui.Cmds<Msg>, send: |ToastMsg| ->
     }
 }
 
+/// Goes at the end of the window's root, in every draw. Presses beside the toasts go through it.
 pub fn toast_layer<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: Toasts, p: Palette, send: |ToastMsg| -> Msg) {
     let through = ui.Style { overlay: true, blocks_input: false }
     let layer = v.open_col(

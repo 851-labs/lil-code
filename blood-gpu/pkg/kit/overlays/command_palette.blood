@@ -46,6 +46,7 @@ pub struct CommandPalette {
     /// The ids of the commands it ran, the last one first.
     priv recent: Vec<str> = []
 }
+/// A closed one. Keep it for as long as the window, since it remembers what was run.
 pub fn CommandPalette.new() -> CommandPalette { CommandPalette {} }
 /// The ids of the commands it ran, the last one first, for an app that keeps them.
 pub fn CommandPalette.recent(s: CommandPalette) -> [str] { s.recent.view_of() }
@@ -77,6 +78,7 @@ fn CommandPalette.embedded(query: str) -> CommandPalette {
     CommandPalette { stage: .Shown { back: ui.Id.none() }, query: query.clone(), embedded: true }
 }
 
+/// Whether it is on screen, to build its commands only then.
 pub fn CommandPalette.is_open(s: CommandPalette) -> bool { !(s.stage is .Closed) }
 
 /// Opens it with a search in its field, and takes the keyboard. `.Open` does the same as a message.

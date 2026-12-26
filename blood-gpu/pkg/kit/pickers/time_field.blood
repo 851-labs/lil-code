@@ -24,6 +24,7 @@ namespace kit
     Rest(TimePart)
 }
 
+/// The new time is in `time` afterwards, also while it is typed.
 pub fn TimePicker.on<Msg>(mut s: TimePicker, m: TimeMsg, mut cmds: ui.Cmds<Msg>) {
     let before = std.mem.replace(mut s.typed, .None)
     match m {

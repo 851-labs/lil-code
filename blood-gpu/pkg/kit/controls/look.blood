@@ -24,6 +24,7 @@ pub fn Steps.of(s: Steps, size: Size) -> f32 {
         .Mini => s.mini, .Small => s.small, .Regular => s.regular, .Large => s.large, .ExtraLarge => s.extra_large
     }
 }
+/// For what stands beside a control and should be as tall.
 pub fn Palette.height(p: Palette, s: Size) -> f32 { p.m.heights.of(s) }
 /// The type of a push button. Pop-up buttons and segments are 13 points in every size.
 fn Metrics.title_size(m: Metrics, s: Size) -> f32 {
@@ -74,6 +75,7 @@ fn Palette.tinted(p: Palette, c: ui.Color) -> ui.Color {
     ui.Color { a: c.alpha(), ..ui.Color.over_srgb(c, p.ink(1.0), p.amount(TINT)) }
 }
 
+/// The color of a control's words, for a control of your own.
 pub fn Palette.words(p: Palette, enabled: bool) -> ui.Color { if enabled { p.label } else { p.shade(DIM) } }
 /// A colored fill under the pointer: darker on light, lighter on dark.
 fn Palette.pushed(p: Palette, c: ui.Color, press: f32) -> ui.Color {

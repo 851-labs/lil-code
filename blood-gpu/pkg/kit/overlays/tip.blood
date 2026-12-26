@@ -32,6 +32,7 @@ pub struct Tips {
     priv at: Option<(f32, f32)> = .None
     priv hushed: bool = false
 }
+/// One is enough for all tips of a window.
 pub fn Tips.new() -> Tips { Tips {} }
 /// The control under the pointer.
 pub fn Tips.owner(s: Tips) -> ui.Id { s.over }
@@ -47,6 +48,7 @@ priv const TIP_DROP: f32 = 18.0
 priv const TIP_W: f32 = 300.0
 priv const TIP_LINE: f32 = 14.0
 
+/// Waits until the pointer has rested, then shows the tip in `tip_layer`.
 pub fn Tips.on<Msg>(mut s: Tips, move m: TipMsg, mut c: ui.Cmds<Msg>, send: |move TipMsg| -> Msg) {
     match move m {
         .Enter { id, text } => {

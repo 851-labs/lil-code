@@ -107,8 +107,11 @@ pub struct Folds<Key> {
     priv open: Vec<Key> = []
 }
 
+/// With `single`, opening a part closes the others. `open` are those that are open from the start.
 pub fn Folds.new<Key>(single: bool, move open: Vec<Key>) -> Folds<Key> { Folds { single, open: move open } }
+/// Whether a part is open, for the `open` of its `Collapsible`.
 pub fn Folds.has<Key: std.Eq>(f: Folds<Key>, key: Key) -> bool { f.open.contains(key) }
+/// For the message of a part's title.
 pub fn Folds.toggle<Key: std.Eq>(mut f: Folds<Key>, move key: Key) {
     if f.open.contains(key) {
         f.open.retain { k => k != key }
@@ -129,6 +132,7 @@ pub fn accordion<Msg>(
     body(mut v)
     v.end(move g)
 }
+/// Goes before every part of an `accordion` but the first.
 pub fn accordion_line<Msg>(mut v: ui.View<Msg>, key: str, p: Palette) {
     v.col(key, ui.Box { pad: ui.Insets.xy(SPACE_S, 1.5) }) { mut v => divider(mut v, "ink", p) }
 }

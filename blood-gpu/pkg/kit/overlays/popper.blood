@@ -26,6 +26,7 @@ pub enum PopMsg {
 @derive(Copy, Eq)
 pub enum Pop { Closed, Opening { anchor: ui.Id }, Shown { anchor: ui.Id, back: ui.Id } }
 
+/// Whether it is open, for the look of its control and to work out what is in it only then.
 pub fn Pop.is_open(s: Pop) -> bool { !(s is .Closed) }
 /// What it is open beside.
 fn Pop.anchor(s: Pop) -> Option<ui.Id> {
@@ -52,6 +53,7 @@ fn popper_id<Msg>(v: ui.View<Msg>, key: str) -> ui.Id {
     v.scope_id().child(key).child("side").child("panel").child("on")
 }
 
+/// Opens and closes it. Closing gives the keyboard back only where the message asks for it.
 pub fn Pop.on<Msg>(mut s: Pop, m: PopMsg, mut c: ui.Cmds<Msg>) {
     match m {
         .Toggle(id) => { if s.is_open() { s.dismiss(mut c) } else { s = .Opening { anchor: id } } }

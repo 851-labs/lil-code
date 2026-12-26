@@ -14,6 +14,7 @@
 namespace kit
 
 pub struct ComboBox { priv list: ComboState = ComboState {}, priv pop: Pop = .Closed }
+/// A closed one. What is selected is in the owner's `ComboMenu`, not here.
 pub fn ComboBox.new() -> ComboBox { ComboBox {} }
 
 pub struct Combo {
@@ -47,6 +48,7 @@ priv fn combo_height(b: ComboButton, m: Metrics) -> f32 { if b.bare { COMBO_H } 
 
 /// What is in its search.
 pub fn ComboBox.typed(s: ComboBox) -> str { s.list.query.clone() }
+/// Whether the menu is open, to fill it only when somebody looks.
 pub fn ComboBox.is_open(s: ComboBox) -> bool { s.pop.is_open() }
 
 /// Closes the menu and gives the keyboard back.
@@ -112,6 +114,7 @@ priv fn combo_width<Msg>(mut v: ui.View<Msg>, menu: ComboMenu, b: ComboButton, m
     if b.bare { face_width(mut v, face, m) } else { popup_width(mut v, face.title, face.popup(0.0, b.use), m) }
 }
 
+/// For one of many values, which a search finds. For a few that everybody knows use a pop-up button.
 pub fn combo_button<Msg>(
     mut v: ui.View<Msg>, key: str, s: ComboBox, menu: ComboMenu, b: ComboButton, p: Palette,
     send: |move ComboMsg| -> Msg

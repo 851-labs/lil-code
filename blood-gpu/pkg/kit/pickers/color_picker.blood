@@ -41,6 +41,7 @@ pub enum ColorMsg {
 
 priv const RECENT: u64 = 8
 
+/// Says whether the color changed, also while it is dragged.
 pub fn ColorPicker.on<Msg>(mut s: ColorPicker, move m: ColorMsg, mut cmds: ui.Cmds<Msg>) -> bool {
     let was = s.color
     match move m {
@@ -124,6 +125,7 @@ priv const AREA_H: f32 = 140.0
 priv const PANEL_GAP: f32 = SPACE_M
 priv const RECENT_DOT: f32 = 20.0
 
+/// The panel of a `color_well`. Goes at the end of the window's root, in every draw, open or not.
 pub fn color_popover<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, label: str, s: ColorPicker, o: ColorWell, p: Palette, send: |move ColorMsg| -> Msg
 ) {

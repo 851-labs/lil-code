@@ -35,6 +35,7 @@ pub struct Hovers {
     priv stage: HoverStage = .Away
     priv turn: u64 = 0
 }
+/// One is enough for all controls of a window that open the same kind of panel.
 pub fn Hovers.new() -> Hovers { Hovers {} }
 /// What the panel is about: the number that `hover_for` or `open` got.
 pub fn Hovers.about(s: Hovers) -> u64 { s.about }
@@ -49,6 +50,7 @@ priv const HOVER_AFTER_MS: i64 = 500
 /// The time to get from the control to the panel.
 priv const HOVER_GRACE_MS: i64 = 250
 
+/// Waits before it opens, and before it closes, so that the pointer can get to the panel.
 pub fn Hovers.on<Msg>(mut s: Hovers, m: HoverMsg, mut c: ui.Cmds<Msg>, send: |HoverMsg| -> Msg) {
     match m {
         .Enter { id, about } => {

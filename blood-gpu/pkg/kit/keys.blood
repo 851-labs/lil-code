@@ -118,7 +118,9 @@ pub fn Chord.parse(text: str) -> Option<Chord> {
 /// One chord, or several to press one after the other.
 @derive(Eq, Show) pub struct Keys { priv all: Vec<Chord> }
 pub fn Keys.of(all: [Chord]) -> Keys { Keys { all: [Chord.of(c.key, c.mods) for c in all] } }
+/// One after the other, for a control that draws each in a box of its own.
 pub fn Keys.chords(k: Keys) -> [Chord] { k.all.view_of() }
+/// Whether there is more than one to press. A menu of macOS can't show those.
 pub fn Keys.is_sequence(k: Keys) -> bool { k.all.len() > 1 }
 /// Whether they are `typed`, or go on from there.
 fn Keys.begins_with(k: Keys, typed: [Chord]) -> bool {

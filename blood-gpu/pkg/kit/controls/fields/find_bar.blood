@@ -31,7 +31,9 @@ pub struct Finder {
     priv how: Matching = Matching {}
     priv replacing: bool = false
 }
+/// An empty one. Keep it while the bar is closed, so that it opens with what was looked for last.
 pub fn Finder.new() -> Finder { Finder {} }
+/// What to look for now. Ask after `.Search`, and when the text under the bar changed.
 pub fn Finder.wanted(s: Finder) -> Wanted { Wanted { text: s.query.value.clone(), how: s.how } }
 /// What goes in the place of what was found.
 pub fn Finder.replacement(s: Finder) -> str { s.with.value.clone() }
@@ -49,6 +51,7 @@ pub enum FindMsg {
 /// What the owner has to do. `Search` is a new text or another switch.
 @derive(Copy, Eq, Show) pub enum FindAct { Nothing, Search, Next, Back, Replace, ReplaceAll, Close }
 
+/// The bar only keeps its fields: the owner does what this says.
 pub fn Finder.on(mut s: Finder, move m: FindMsg) -> FindAct {
     match move m {
         .Query(c) => if s.query.apply_change(c) is .Changed { .Search } else { .Nothing }

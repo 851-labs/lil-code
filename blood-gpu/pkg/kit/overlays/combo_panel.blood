@@ -45,6 +45,7 @@ pub struct ComboState {
     priv at: Option<str> = .None
     priv stamp: u64 = 0
 }
+/// For a panel in a page. A `ComboBox` has one already.
 pub fn ComboState.new() -> ComboState { ComboState {} }
 /// One with a search already in its field.
 pub fn ComboState.searching(query: str) -> ComboState { ComboState { query: query.clone() } }

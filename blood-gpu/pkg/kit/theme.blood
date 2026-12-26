@@ -196,6 +196,7 @@ fn line_of(size: f32) -> f32 { std.f32.round(size * 0.966_796_88) + std.f32.roun
 fn Palette.size(p: Palette, t: Text) -> f32 { p.m.type.size(t) }
 /// The height of one line.
 pub fn Palette.line(p: Palette, t: Text) -> f32 { line_of(p.size(t)) }
+/// The font for most text. The theme decides its size.
 pub fn Palette.font(p: Palette, t: Text) -> ui.Font { p.weight(t, t.face()) }
 /// The same size in another weight: `p.weight(.Body, ui.FACE_MEDIUM)`.
 pub fn Palette.weight(p: Palette, t: Text, face: u8) -> ui.Font { p.m.font(t, face) }
@@ -277,6 +278,7 @@ fn Metrics.moves(m: Metrics, t: ui.motion.Token) -> ui.motion.Token {
     if m.pace == 1.0 && m.bounce == 1.0 { return t }
     ui.motion.Token { enter: m.spring(t.enter), exit: m.spring(t.exit) }
 }
+/// One of the kit's springs at the theme's pace, for a motion of your own.
 pub fn Metrics.spring(m: Metrics, s: ui.motion.Spring) -> ui.motion.Spring { paced(s, m.pace, m.bounce) }
 fn paced(s: ui.motion.Spring, pace: f32, bounce: f32) -> ui.motion.Spring {
     ui.motion.Spring { duration: s.duration * pace, bounce: std.num.min(s.bounce * bounce, 0.6) }
@@ -314,6 +316,7 @@ fn contrast(a: ui.Color, b: ui.Color) -> f32 {
 /// How light an opaque color is, from 0 to 1, as WCAG counts it.
 fn luminance(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
 
+/// The colors and sizes for one window. Make it once in each draw, since the look can change.
 pub fn Theme.palette(t: Theme, look: ui.Look) -> Palette {
     let dark = look.dark
     let own = if dark { t.dark } else { t.light }

@@ -88,6 +88,7 @@ pub fn CardHead.label(h: CardHead) -> str {
     if h.detail.is_empty() { h.title.clone() } else { "${h.title}, ${h.detail}" }
 }
 
+/// The first thing in a card, so that all cards begin alike.
 pub fn card_head<Msg>(mut v: ui.View<Msg>, key: str, h: CardHead, p: Palette) {
     v.row(key, ui.Box { gap: SPACE_S, align: .Center }) { mut v =>
         if !h.symbol.is_none() {
