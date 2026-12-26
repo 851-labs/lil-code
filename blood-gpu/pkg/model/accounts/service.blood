@@ -9,29 +9,29 @@ namespace model.accounts
 /// Whatever gives a ticket gets one answer for it. Nothing here waits.
 pub service Service {
     /// What this Mac has, for a form that opens: `Event.Surveyed`.
-    fn survey() -> model.Ticket
+    fn survey() -> core.Ticket
     /// Looks for a provider's tool again: `Event.Found`.
-    fn find_tool(provider: LocalProvider) -> model.Ticket
+    fn find_tool(provider: LocalProvider) -> core.Ticket
     /// Opens the provider's own sign-in in the browser. Only a button may lead here: `Event.SignInEnded`.
-    fn sign_in(choice: AccountChoice) -> model.Ticket
+    fn sign_in(choice: AccountChoice) -> core.Ticket
     /// The answer to the sign-in still comes.
-    fn cancel_sign_in(ticket: model.Ticket)
+    fn cancel_sign_in(ticket: core.Ticket)
     /// The accounts that a key pays for: `Event.Keys`.
-    fn load_keys(provider: LocalProvider, tools: Vec<ToolPath>) -> model.Ticket
+    fn load_keys(provider: LocalProvider, tools: Vec<ToolPath>) -> core.Ticket
     /// Names the account of a new key, so that nobody types something private into a name: `Event.KeyNamed`.
-    fn name_key(provider: LocalProvider, tools: Vec<ToolPath>) -> model.Ticket
+    fn name_key(provider: LocalProvider, tools: Vec<ToolPath>) -> core.Ticket
     /// Saves the key and loads the accounts again: `Event.Keys`.
-    fn save_key(provider: LocalProvider, tools: Vec<ToolPath>, name: str, key: str) -> model.Ticket
+    fn save_key(provider: LocalProvider, tools: Vec<ToolPath>, name: str, key: str) -> core.Ticket
     /// Connects the account and checks that its tool can use it: `Event.Connected` or `Event.SignInRequired`.
-    fn connect(choice: AccountChoice) -> model.Ticket
+    fn connect(choice: AccountChoice) -> core.Ticket
     /// Stops the server that a failure said was in the way. The next one starts with these tools: `Event.Stopped`.
-    fn stop_server(tools: Vec<ToolPath>) -> model.Ticket
+    fn stop_server(tools: Vec<ToolPath>) -> core.Ticket
     /// The answers since the last call.
     fn take() -> Vec<Heard>
 }
 
 /// An answer, and what it is for.
-pub struct Heard { pub ticket: model.Ticket, pub event: Event }
+pub struct Heard { pub ticket: core.Ticket, pub event: Event }
 
 pub enum Event {
     Surveyed(Survey)
@@ -41,7 +41,7 @@ pub enum Event {
     KeyNamed(str)
     SignInRequired
     SignInEnded(SignInResult)
-    Connected(model.AccountId)
+    Connected(core.AccountId)
     Stopped
     /// Also in place of any other answer.
     Failed(SetupError)
@@ -63,7 +63,7 @@ pub struct Survey {
 @derive(Copy, Eq) pub enum Remedy { Retry, StopServer, ChooseTool, SignIn }
 
 /// A form that is about to open. It waits for what this Mac has.
-pub struct Opening { priv provider: Option<LocalProvider>, priv api: bool, priv waits: model.Ticket }
+pub struct Opening { priv provider: Option<LocalProvider>, priv api: bool, priv waits: core.Ticket }
 
 /// `provider` is the one that needs attention, with an API account if `api`.
 pub fn Opening.start(provider: Option<LocalProvider>, api: bool) -> Opening needs { Service } {

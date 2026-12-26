@@ -58,7 +58,7 @@ test "a retry keeps the original turn and a conflict needs new consent" {
     let .Some(original) = d.begin_submission(.Some(.new("t")), "ignored", .Some(.new("a"))) else { fail NotFound {} }
     let .Some(retry) = d.begin_submission(.Some(.new("t")), "ignored", .Some(.new("b"))) else { fail NotFound {} }
     assert original == retry
-    assert retry.request is .Some(r) && r.head_turn_id == Option.Some(model.TurnId.new("a")) && r.model == ""
+    assert retry.request is .Some(r) && r.head_turn_id == Option.Some(core.TurnId.new("a")) && r.model == ""
     assert d.reject_stale(original, .Some(.new("t")))
     let review = d.input(.Some(.new("t")))
     assert review == model.workspace.SavedDraft { text: "Review" }
@@ -131,10 +131,10 @@ test "any order of edits, sends and answers loses no text and reuses no request"
     let r = std.rand.seeded(seed)
     let d = editor(model.workspace.SavedWindow {})
     let all = model.conversation.Grant { project: true, approvals: true }
-    let sent: Vec<(Option<model.ThreadId>, model.workspace.SavedDraft)> = []
+    let sent: Vec<(Option<core.ThreadId>, model.workspace.SavedDraft)> = []
     let used: Set<str> = Set.new()
     for step in 0..200 {
-        let id = model.ThreadId.new(["", "a", "b"][r.below(3)]).known()
+        let id = core.ThreadId.new(["", "a", "b"][r.below(3)]).known()
         let (before, revision) = (kept(d.value), d.revision)
         let old = d.input(id)
         let turn = r.below(6)

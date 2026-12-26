@@ -1,7 +1,7 @@
 /// The rules of a sample workspace: one page of conversations per account and project.
 namespace client.samples
 
-@derive(Eq, Hash) priv struct SampleScope { account: Option<model.AccountId>, project: Option<model.ProjectId> }
+@derive(Eq, Hash) priv struct SampleScope { account: Option<core.AccountId>, project: Option<core.ProjectId> }
 /// An account's conversations while another one is on screen.
 priv struct SamplePage { state: model.workspace.ConnectedState, window: model.workspace.SavedWindow }
 
@@ -17,7 +17,7 @@ priv enum SampleAnswer {
     Said(str)
     Show { state: model.workspace.ConnectedState, message: str }
     /// Opens a conversation of this page, or a new one.
-    Open { state: model.workspace.ConnectedState, thread: Option<model.ThreadId> }
+    Open { state: model.workspace.ConnectedState, thread: Option<core.ThreadId> }
     /// Shows another account or project, with the drafts kept there.
     Move { state: model.workspace.ConnectedState, window: model.workspace.SavedWindow }
 }
@@ -135,7 +135,7 @@ fn SampleWorkspace.receive(
     }
 }
 priv fn SampleWorkspace.select(
-    mut w: SampleWorkspace, id: Option<model.ThreadId>, state: model.workspace.ConnectedState
+    mut w: SampleWorkspace, id: Option<core.ThreadId>, state: model.workspace.ConnectedState
     window: model.workspace.SavedWindow
 ) -> SampleAnswer {
     if id is .None && state.project_id is .Some(_) {
@@ -175,7 +175,7 @@ priv fn SampleWorkspace.reopen(
 
 /// Where a window goes next.
 priv struct SampleVisit {
-    account: Option<model.AccountId>, project: Option<model.ProjectId>, thread: Option<model.ThreadId> = .None
+    account: Option<core.AccountId>, project: Option<core.ProjectId>, thread: Option<core.ThreadId> = .None
     new_thread: bool = false
 }
 

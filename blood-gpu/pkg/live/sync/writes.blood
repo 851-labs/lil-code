@@ -4,16 +4,16 @@ namespace live.sync
 /// One turn: the one a command started, or the one it is about.
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
-pub struct Receipt { pub thread_id: model.ThreadId, pub turn_id: model.TurnId }
+pub struct Receipt { pub thread_id: core.ThreadId, pub turn_id: core.TurnId }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-struct NewSection { section_id: model.SectionId }
+struct NewSection { section_id: core.SectionId }
 
 /// What a new conversation runs with. Without a name the server picks the agent or the model.
 pub struct ThreadStart {
-    pub project: Option<model.ProjectId> = .None
+    pub project: Option<core.ProjectId> = .None
     pub agent: str = ""
-    pub account: Option<model.AccountId> = .None
+    pub account: Option<core.AccountId> = .None
     pub model: str = ""
     /// The commit or branch a new worktree starts from. Without one it works in the
     /// project's own folder.
@@ -26,11 +26,11 @@ pub struct ThreadStart {
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 priv struct StartBody {
-    request_id: model.RequestId
-    @std.Json(omit_empty: true) project_id: Option<model.ProjectId> = .None
+    request_id: core.RequestId
+    @std.Json(omit_empty: true) project_id: Option<core.ProjectId> = .None
     location: ThreadLocation
     @std.Json(omit_empty: true) agent: str = ""
-    @std.Json(omit_empty: true) account_id: Option<model.AccountId> = .None
+    @std.Json(omit_empty: true) account_id: Option<core.AccountId> = .None
     @std.Json(omit_empty: true) model: str = ""
     access: str
     prompt: str
@@ -38,71 +38,71 @@ priv struct StartBody {
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 priv struct ReplyBody {
-    request_id: model.RequestId
-    thread_id: model.ThreadId
+    request_id: core.RequestId
+    thread_id: core.ThreadId
     access: str
-    expected_head_turn_id: model.TurnId
+    expected_head_turn_id: core.TurnId
     prompt: str
 }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct SteerBody { request_id: model.RequestId, thread_id: model.ThreadId, turn_id: model.TurnId, prompt: str }
+priv struct SteerBody { request_id: core.RequestId, thread_id: core.ThreadId, turn_id: core.TurnId, prompt: str }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct StopBody { request_id: model.RequestId, thread_id: model.ThreadId, turn_id: model.TurnId }
+priv struct StopBody { request_id: core.RequestId, thread_id: core.ThreadId, turn_id: core.TurnId }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 priv struct DecideBody {
-    request_id: model.RequestId
-    thread_id: model.ThreadId
-    turn_id: model.TurnId
-    approval_id: model.ApprovalId
+    request_id: core.RequestId
+    thread_id: core.ThreadId
+    turn_id: core.TurnId
+    approval_id: core.ApprovalId
     decision: str
 }
 
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct GroupBody { request_id: model.RequestId, group_by: str }
+priv struct GroupBody { request_id: core.RequestId, group_by: str }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct CreateBody { request_id: model.RequestId, name: str }
+priv struct CreateBody { request_id: core.RequestId, name: str }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct RenameBody { request_id: model.RequestId, section_id: model.SectionId, name: str }
+priv struct RenameBody { request_id: core.RequestId, section_id: core.SectionId, name: str }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 priv struct MoveBody {
-    request_id: model.RequestId
-    section_id: model.SectionId
-    @std.Json(omit_empty: true) before_section_id: Option<model.SectionId> = .None
+    request_id: core.RequestId
+    section_id: core.SectionId
+    @std.Json(omit_empty: true) before_section_id: Option<core.SectionId> = .None
 }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct RemoveBody { request_id: model.RequestId, section_id: model.SectionId }
+priv struct RemoveBody { request_id: core.RequestId, section_id: core.SectionId }
 // `thread.update` changes one thing at a time here.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct TitleBody { request_id: model.RequestId, thread_id: model.ThreadId, title: str }
+priv struct TitleBody { request_id: core.RequestId, thread_id: core.ThreadId, title: str }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct PinBody { request_id: model.RequestId, thread_id: model.ThreadId, pinned: bool }
+priv struct PinBody { request_id: core.RequestId, thread_id: core.ThreadId, pinned: bool }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct ArchiveBody { request_id: model.RequestId, thread_id: model.ThreadId, archived: bool }
+priv struct ArchiveBody { request_id: core.RequestId, thread_id: core.ThreadId, archived: bool }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct PlaceBody { request_id: model.RequestId, thread_id: model.ThreadId, placement: Placement }
+priv struct PlaceBody { request_id: core.RequestId, thread_id: core.ThreadId, placement: Placement }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 priv struct Placement {
     kind: str
-    @std.Json(omit_empty: true) section_id: Option<model.SectionId> = .None
-    @std.Json(omit_empty: true) before_thread_id: Option<model.ThreadId> = .None
+    @std.Json(omit_empty: true) section_id: Option<core.SectionId> = .None
+    @std.Json(omit_empty: true) before_thread_id: Option<core.ThreadId> = .None
 }
 
 fn Api.start_thread(
     a: Api
-    id: model.RequestId
+    id: core.RequestId
     start: ThreadStart
     access: model.conversation.Access
     prompt: str
@@ -123,9 +123,9 @@ fn Api.start_thread(
 /// once another turn has started.
 fn Api.reply(
     a: Api
-    id: model.RequestId
-    thread: model.ThreadId
-    head: model.TurnId
+    id: core.RequestId
+    thread: core.ThreadId
+    head: core.TurnId
     access: model.conversation.Access
     prompt: str
 ) -> Prepared fails { live.service.Failure } {
@@ -136,13 +136,13 @@ fn Api.reply(
     a.prepare(Command.StartTurn.method(), id, std.json.encode(body), "Send message")?
 }
 /// Adds to the turn that is running.
-fn Api.steer(a: Api, id: model.RequestId, turn: Receipt, prompt: str) -> Prepared fails { live.service.Failure } {
+fn Api.steer(a: Api, id: core.RequestId, turn: Receipt, prompt: str) -> Prepared fails { live.service.Failure } {
     let body = SteerBody {
         request_id: id.clone(), thread_id: turn.thread_id.clone(), turn_id: turn.turn_id.clone(), prompt: prompt.clone()
     }
     a.prepare(Command.Steer.method(), id, std.json.encode(body), "Steer")?
 }
-fn Api.stop_turn(a: Api, id: model.RequestId, turn: Receipt) -> Prepared fails { live.service.Failure } {
+fn Api.stop_turn(a: Api, id: core.RequestId, turn: Receipt) -> Prepared fails { live.service.Failure } {
     let body = StopBody { request_id: id.clone(), thread_id: turn.thread_id.clone(), turn_id: turn.turn_id.clone() }
     a.prepare(Command.Stop.method(), id, std.json.encode(body), "Stop")?
 }
@@ -151,7 +151,7 @@ fn ApprovalRecord.offers(a: ApprovalRecord, allow: bool) -> bool {
     if allow { a.scope == "once" && a.choices.contains("allowOnce") } else { a.choices.contains("deny") }
 }
 /// The body of an answer to one approval.
-fn decision(id: model.RequestId, shown: ApprovalRecord, allow: bool) -> str fails { live.service.Failure } {
+fn decision(id: core.RequestId, shown: ApprovalRecord, allow: bool) -> str fails { live.service.Failure } {
     if !shown.offers(allow) { fail .Invalid("This action can’t be answered here.") }
     std.json.encode(DecideBody {
         request_id: id.clone(), thread_id: shown.thread_id.clone(), turn_id: shown.turn_id.clone()
@@ -161,7 +161,7 @@ fn decision(id: model.RequestId, shown: ApprovalRecord, allow: bool) -> str fail
 /// Answers one approval, once. There is no lasting permission.
 fn Api.decide(
     a: Api
-    id: model.RequestId
+    id: core.RequestId
     shown: ApprovalRecord
     allow: bool
 ) -> Prepared fails { live.service.Failure } {
@@ -172,10 +172,10 @@ fn Api.decide(
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 priv struct AnswerBody {
-    request_id: model.RequestId
-    thread_id: model.ThreadId
-    turn_id: model.TurnId
-    question_id: model.QuestionId
+    request_id: core.RequestId
+    thread_id: core.ThreadId
+    turn_id: core.TurnId
+    question_id: core.QuestionId
     answers: Vec<FieldAnswer>
 }
 @derive(std.Json)
@@ -184,13 +184,13 @@ priv struct FieldAnswer { field_id: str, value: str }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 priv struct SkipBody {
-    request_id: model.RequestId, thread_id: model.ThreadId, turn_id: model.TurnId, question_id: model.QuestionId
+    request_id: core.RequestId, thread_id: core.ThreadId, turn_id: core.TurnId, question_id: core.QuestionId
 }
 
 /// Answers every field of a question, or lets the turn go on without an answer.
 fn Api.respond(
     a: Api
-    id: model.RequestId
+    id: core.RequestId
     asked: QuestionRecord
     answers: Vec<str>
 ) -> Prepared fails { live.service.Failure } {
@@ -214,13 +214,13 @@ fn Api.respond(
     )?
 }
 
-priv fn before(spot: model.workspace.Spot) -> Option<model.ThreadId> {
+priv fn before(spot: model.workspace.Spot) -> Option<core.ThreadId> {
     if spot is .Before(next) { .Some(next.clone()) } else { .None }
 }
 
 /// One change to the sidebar. `thread.update` takes a placement only on its own.
 fn Api.arrange(
-    a: Api, id: model.RequestId, edit: model.workspace.SidebarEdit
+    a: Api, id: core.RequestId, edit: model.workspace.SidebarEdit
 ) -> Prepared fails { live.service.Failure } {
     let request_id = id.clone()
     let (command, body): (Command, str) = match edit {

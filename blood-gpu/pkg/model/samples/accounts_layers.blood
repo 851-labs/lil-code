@@ -21,11 +21,11 @@ pub fn AccountsWorld.has_news(w: AccountsWorld) -> bool { !w.replies.coming.is_e
 
 /// The answers of a layer that has them at once. They wait for `take` all the same.
 priv struct Replies { made: u64 = 0, coming: Vec<model.accounts.Heard> = [] }
-priv fn Replies.ticket(mut r: Replies) -> model.Ticket {
+priv fn Replies.ticket(mut r: Replies) -> core.Ticket {
     r.made += 1
-    model.Ticket.new(r.made)
+    core.Ticket.new(r.made)
 }
-priv fn Replies.answer(mut r: Replies, move event: model.accounts.Event) -> model.Ticket {
+priv fn Replies.answer(mut r: Replies, move event: model.accounts.Event) -> core.Ticket {
     let ticket = r.ticket()
     r.coming.push(model.accounts.Heard { ticket, event: move event })
     ticket
@@ -45,23 +45,23 @@ priv fn AccountsWorld.keys(w: AccountsWorld, provider: model.accounts.LocalProvi
 
 /// Claude Code is missing until someone looks for it, and a subscription wants a sign-in first.
 pub layer AccountsMock(held: view Mutex<AccountsWorld>): model.accounts.Service {
-    fn survey() -> model.Ticket {
+    fn survey() -> core.Ticket {
         let tools: Vec<model.accounts.ToolPath> = []
         for provider in [model.accounts.LocalProvider.Codex, model.accounts.LocalProvider.OpenCode] {
             tools.push(model.accounts.ToolPath { provider, path: sample_tool(provider) })
         }
         held.with { mut w => w.replies.answer(.Surveyed(model.accounts.Survey { tools })) }
     }
-    fn find_tool(provider: model.accounts.LocalProvider) -> model.Ticket {
+    fn find_tool(provider: model.accounts.LocalProvider) -> core.Ticket {
         held.with { mut w => w.replies.answer(.Found(sample_tool(provider))) }
     }
-    fn sign_in(choice: model.accounts.AccountChoice) -> model.Ticket {
+    fn sign_in(choice: model.accounts.AccountChoice) -> core.Ticket {
         held.with { mut w =>
             w.signed_in.push(choice.provider)
             w.replies.answer(.SignInEnded(.SignedIn))
         }
     }
-    fn cancel_sign_in(ticket: model.Ticket) {
+    fn cancel_sign_in(ticket: core.Ticket) {
         held.with { mut w =>
             // Too late if the answer was taken.
             if w.replies.coming.find_index({ h => h.ticket == ticket }) is .Some(i) {
@@ -70,32 +70,32 @@ pub layer AccountsMock(held: view Mutex<AccountsWorld>): model.accounts.Service 
             }
         }
     }
-    fn load_keys(provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>) -> model.Ticket {
+    fn load_keys(provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>) -> core.Ticket {
         held.with { mut w =>
             let keys = w.keys(provider)
             w.replies.answer(move keys)
         }
     }
-    fn name_key(provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>) -> model.Ticket {
+    fn name_key(provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>) -> core.Ticket {
         held.with { mut w => w.replies.answer(.KeyNamed("${provider.title()} API 2")) }
     }
     fn save_key(
         provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>, name: str, key: str
-    ) -> model.Ticket {
+    ) -> core.Ticket {
         held.with { mut w =>
             if !w.added.contains(provider) { w.added.push(provider) }
             let keys = w.keys(provider)
             w.replies.answer(move keys)
         }
     }
-    fn connect(choice: model.accounts.AccountChoice) -> model.Ticket {
+    fn connect(choice: model.accounts.AccountChoice) -> core.Ticket {
         held.with { mut w =>
             let known = !choice.is_subscription() || w.signed_in.contains(choice.provider)
-            let account = choice.key_account_id.clone() ?? model.AccountId.new(choice.provider.id())
+            let account = choice.key_account_id.clone() ?? core.AccountId.new(choice.provider.id())
             w.replies.answer(if known { .Connected(account) } else { .SignInRequired })
         }
     }
-    fn stop_server(tools: Vec<model.accounts.ToolPath>) -> model.Ticket {
+    fn stop_server(tools: Vec<model.accounts.ToolPath>) -> core.Ticket {
         held.with { mut w => w.replies.answer(.Stopped) }
     }
     fn take() -> Vec<model.accounts.Heard> { held.with { mut w => std.mem.replace(mut w.replies.coming, []) } }
@@ -125,35 +125,35 @@ pub fn AccountsScript.last_call(s: AccountsScript) -> Option<AccountsCall> {
 pub fn AccountsScript.answer(mut s: AccountsScript, move event: model.accounts.Event) {
     s.replies.coming.push(model.accounts.Heard { ticket: .new(s.replies.made), event: move event })
 }
-priv fn AccountsScript.note(mut s: AccountsScript, move call: AccountsCall) -> model.Ticket {
+priv fn AccountsScript.note(mut s: AccountsScript, move call: AccountsCall) -> core.Ticket {
     s.calls.push(move call)
     s.replies.ticket()
 }
 
 pub layer AccountsTest(held: view Mutex<AccountsScript>): model.accounts.Service {
-    fn survey() -> model.Ticket { held.with { mut s => s.note(.Survey) } }
-    fn find_tool(provider: model.accounts.LocalProvider) -> model.Ticket {
+    fn survey() -> core.Ticket { held.with { mut s => s.note(.Survey) } }
+    fn find_tool(provider: model.accounts.LocalProvider) -> core.Ticket {
         held.with { mut s => s.note(.FindTool(provider)) }
     }
-    fn sign_in(choice: model.accounts.AccountChoice) -> model.Ticket {
+    fn sign_in(choice: model.accounts.AccountChoice) -> core.Ticket {
         held.with { mut s => s.note(.SignIn(choice.clone())) }
     }
-    fn cancel_sign_in(ticket: model.Ticket) { held.with { mut s => s.calls.push(.CancelSignIn) } }
-    fn load_keys(provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>) -> model.Ticket {
+    fn cancel_sign_in(ticket: core.Ticket) { held.with { mut s => s.calls.push(.CancelSignIn) } }
+    fn load_keys(provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>) -> core.Ticket {
         held.with { mut s => s.note(.LoadKeys(provider)) }
     }
-    fn name_key(provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>) -> model.Ticket {
+    fn name_key(provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>) -> core.Ticket {
         held.with { mut s => s.note(.NameKey(provider)) }
     }
     fn save_key(
         provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>, name: str, key: str
-    ) -> model.Ticket {
+    ) -> core.Ticket {
         held.with { mut s => s.note(.SaveKey { name: name.clone(), key: key.clone() }) }
     }
-    fn connect(choice: model.accounts.AccountChoice) -> model.Ticket {
+    fn connect(choice: model.accounts.AccountChoice) -> core.Ticket {
         held.with { mut s => s.note(.Connect(choice.clone())) }
     }
-    fn stop_server(tools: Vec<model.accounts.ToolPath>) -> model.Ticket {
+    fn stop_server(tools: Vec<model.accounts.ToolPath>) -> core.Ticket {
         held.with { mut s => s.note(.StopServer(tools.clone())) }
     }
     fn take() -> Vec<model.accounts.Heard> { held.with { mut s => std.mem.replace(mut s.replies.coming, []) } }

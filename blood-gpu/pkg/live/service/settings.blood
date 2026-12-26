@@ -16,13 +16,13 @@ struct LocalSettings {
 }
 /// Where a window is.
 @derive(std.Json, Eq) pub struct Place {
-    pub project: Option<model.ProjectId> = .None
-    pub account: Option<model.AccountId> = .None
+    pub project: Option<core.ProjectId> = .None
+    pub account: Option<core.AccountId> = .None
 }
-@derive(std.Json, Eq) struct SavedProject { id: model.ProjectId, folder: ProjectFolder }
+@derive(std.Json, Eq) struct SavedProject { id: core.ProjectId, folder: ProjectFolder }
 
 @derive(std.Json, Eq) pub struct SavedAccount {
-    pub id: model.AccountId
+    pub id: core.AccountId
     pub provider: str
     pub key: bool
     pub model: str = ""
@@ -71,7 +71,7 @@ fn LocalFiles.save(f: LocalFiles, settings: LocalSettings) needs { std.sys.Fs } 
 }
 
 priv fn LocalSettings.is_valid(s: LocalSettings) -> bool {
-    let ids: Vec<model.ProjectId> = []
+    let ids: Vec<core.ProjectId> = []
     let paths: Vec<str> = []
     for p in s.projects {
         if p.id.is_empty() || ids.contains(p.id) || paths.contains(p.folder.path) { return false }
@@ -90,7 +90,7 @@ priv fn LocalSettings.is_valid(s: LocalSettings) -> bool {
     !s.device.is_empty()
 }
 
-fn LocalSettings.project(s: LocalSettings, id: model.ProjectId) -> Option<SavedProject> {
+fn LocalSettings.project(s: LocalSettings, id: core.ProjectId) -> Option<SavedProject> {
     s.projects.find({ p => p.id == id })
 }
 /// The newest choice wins over an older record of the same project or the same path.
@@ -102,7 +102,7 @@ fn LocalSettings.remember_project(mut s: LocalSettings, project: SavedProject) {
 /// Records a connection that the server confirmed, and makes it the newest.
 fn LocalSettings.remember_account(
     mut s: LocalSettings
-    id: model.AccountId
+    id: core.AccountId
     choice: model.accounts.AccountChoice
 ) fails { Failure } {
     let next = SavedAccount {
@@ -150,7 +150,7 @@ fn LocalFiles.launch(f: LocalFiles) -> Launch needs { std.sys.Fs } {
 }
 
 /// What became of a project's folder since it was added.
-pub struct KnownFolder { pub project: model.ProjectId, pub binding: str, pub is_current: bool }
+pub struct KnownFolder { pub project: core.ProjectId, pub binding: str, pub is_current: bool }
 /// What a snapshot takes from the settings.
 pub struct Known {
     pub folders: Vec<KnownFolder> = []
@@ -163,7 +163,7 @@ pub struct Known {
 fn LocalFiles.verify_project(
     f: LocalFiles
     device: str
-    project: model.ProjectId
+    project: core.ProjectId
 ) needs { std.sys.Fs } fails { Failure } {
     if f.settings_for(device)?.project(project) is .Some(p) { p.folder.verify(f.home)? }
 }

@@ -60,7 +60,7 @@ priv fn live.link.Snapshot.submission(
     let (id, access, prompt) = (request.id.clone(), draft.access, draft.text.clone())
     if scope.selected is .Some(thread) {
         let .Some(head) = request.head_turn_id.clone() else { fail .Changed }
-        let project: Option<model.ProjectId> = if w.thread(thread) is .Some(t) { t.project_id.clone() } else { .None }
+        let project: Option<core.ProjectId> = if w.thread(thread) is .Some(t) { t.project_id.clone() } else { .None }
         return .Reply {
             ticket, id, project, thread: thread.clone(), head, access, prompt
         }

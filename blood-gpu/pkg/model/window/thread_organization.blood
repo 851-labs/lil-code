@@ -2,15 +2,15 @@
 namespace model.window
 
 @derive(Eq) pub enum ThreadOrganization {
-    Create { section: model.workspace.ThreadSection, moving: Option<model.ThreadId> }
-    Rename { section: model.SectionId, name: str }
+    Create { section: model.workspace.ThreadSection, moving: Option<core.ThreadId> }
+    Rename { section: core.SectionId, name: str }
     /// Up is false.
-    Reorder { section: model.SectionId, down: bool }
-    Remove(model.SectionId)
-    Title { thread: model.ThreadId, title: str }
-    Move { thread: model.ThreadId, destination: model.workspace.Destination }
-    Pin { thread: model.ThreadId, pinned: bool }
-    Archive { thread: model.ThreadId, archived: bool }
+    Reorder { section: core.SectionId, down: bool }
+    Remove(core.SectionId)
+    Title { thread: core.ThreadId, title: str }
+    Move { thread: core.ThreadId, destination: model.workspace.Destination }
+    Pin { thread: core.ThreadId, pinned: bool }
+    Archive { thread: core.ThreadId, archived: bool }
 }
 
 /// Applies a change to a sample's conversations. False means it was refused and nothing changed.
@@ -94,16 +94,16 @@ fn App.organize(mut app: App, change: ThreadOrganization) -> bool {
     }
 }
 
-pub fn App.section_index(app: App, id: model.SectionId) -> Option<u64> { app.sections.find_index { s => s.id == id } }
+pub fn App.section_index(app: App, id: core.SectionId) -> Option<u64> { app.sections.find_index { s => s.id == id } }
 /// A conversation that can still move.
-priv fn App.active(app: App, id: model.ThreadId) -> Option<u64> {
+priv fn App.active(app: App, id: core.ThreadId) -> Option<u64> {
     app.threads.find_index { t => t.id == id && !t.archived }
 }
 
 /// Puts a conversation in a section, or without one among the pinned. Archived members
 /// keep their place in the order but are never a drop target.
 priv fn App.place(
-    mut app: App, source: u64, section: Option<model.SectionId>, spot: model.workspace.Spot
+    mut app: App, source: u64, section: Option<core.SectionId>, spot: model.workspace.Spot
 ) -> bool {
     let pinned = section is .None
     let order: Vec<u64> = []

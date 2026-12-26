@@ -17,22 +17,22 @@ test "commands carry only what they mean" {
     provide { std.sys.Host, live.service.Secrets.Memory } {
         let a = offering()?
         assert a.start_thread(
-            model.RequestId.new("r"), ThreadStart { agent: "codex", account: .Some(.new("a")) }, .None, "hi"
+            core.RequestId.new("r"), ThreadStart { agent: "codex", account: .Some(.new("a")) }, .None, "hi"
         )?.body
             == r#"{"requestId":"r","location":{"kind":"local"},"agent":"codex","accountId":"a","access":"none","prompt":"hi"}"#
         assert a.start_thread(
-            model.RequestId.new("r"), ThreadStart { project: .Some(.new("p")), worktree: .Some("main") }, .Ask, "hi"
+            core.RequestId.new("r"), ThreadStart { project: .Some(.new("p")), worktree: .Some("main") }, .Ask, "hi"
         )?.body
             == r#"{"requestId":"r","projectId":"p","location":{"kind":"newWorktree","base":"main"},"access":"edit","prompt":"hi"}"#
-        let reply = a.reply(model.RequestId.new("r"), model.ThreadId.new("t"), model.TurnId.new("u"), .ReadOnly, "more")?
+        let reply = a.reply(core.RequestId.new("r"), core.ThreadId.new("t"), core.TurnId.new("u"), .ReadOnly, "more")?
         assert reply.body == r#"{"requestId":"r","threadId":"t","access":"read","expectedHeadTurnId":"u","prompt":"more"}"#
         assert reply.authority == .Owner
         // The end of the list has no `before`.
         assert a.arrange(
-            model.RequestId.new("r"), .Reorder { id: .new("s"), before: .None }
+            core.RequestId.new("r"), .Reorder { id: .new("s"), before: .None }
         )?.body == r#"{"requestId":"r","sectionId":"s"}"#
         let place = a.arrange(
-            model.RequestId.new("r")
+            core.RequestId.new("r")
             .Place { thread: .new("t"), destination: .Section { id: .new("s"), spot: .Before(.new("b")) } }
         )?
         assert place.body == r#"{"requestId":"r","threadId":"t","placement":{"kind":"section","sectionId":"s","beforeThreadId":"b"}}"#
@@ -43,8 +43,8 @@ test "commands carry only what they mean" {
 test "each command names exactly its own fields" {
     provide { std.sys.Host, live.service.Secrets.Memory } {
         let a = offering()?
-        let id = model.RequestId.new("r")
-        let turn = Receipt { thread_id: model.ThreadId.new("t"), turn_id: model.TurnId.new("u") }
+        let id = core.RequestId.new("r")
+        let turn = Receipt { thread_id: core.ThreadId.new("t"), turn_id: core.TurnId.new("u") }
         assert a.steer(id, turn, "faster")?.body
             == r#"{"requestId":"r","threadId":"t","turnId":"u","prompt":"faster"}"#
         assert a.stop_turn(id, turn)?.body == r#"{"requestId":"r","threadId":"t","turnId":"u"}"#
@@ -69,18 +69,18 @@ test "only a one-time approval can be allowed" {
     provide { std.sys.Host, live.service.Secrets.Memory } {
         let a = offering()?
         let shown = ApprovalRecord {
-            thread_id: model.ThreadId.new("t"), turn_id: model.TurnId.new("u"), approval_id: .new("a"), agent: "codex"
+            thread_id: core.ThreadId.new("t"), turn_id: core.TurnId.new("u"), approval_id: .new("a"), agent: "codex"
             cwd: "/", action: "{}", scope: "once", choices: ["allowOnce", "deny"], expires_at: 0
         }
-        assert a.decide(model.RequestId.new("r"), shown, true)?.body.contains(r#""decision":"allowOnce""#)
+        assert a.decide(core.RequestId.new("r"), shown, true)?.body.contains(r#""decision":"allowOnce""#)
         let lasting = ApprovalRecord { scope: "session", ..shown }
-        assert (try a.decide(model.RequestId.new("r"), lasting, true)) is .Err(_)
-        assert a.decide(model.RequestId.new("r"), lasting, false)?.body.contains(r#""decision":"deny""#)
+        assert (try a.decide(core.RequestId.new("r"), lasting, true)) is .Err(_)
+        assert a.decide(core.RequestId.new("r"), lasting, false)?.body.contains(r#""decision":"deny""#)
     }
 }
 
 /// Reads until the conversation's latest turn is in `state`.
-fn Api.wait(a: Api, thread: model.ThreadId, state: Status) -> Transcript needs { Host } fails { live.service.Failure } {
+fn Api.wait(a: Api, thread: core.ThreadId, state: Status) -> Transcript needs { Host } fails { live.service.Failure } {
     for _ in 0..2000 {
         let page = a.transcript(thread, .None)?
         if page.thread.state() == state { return page }

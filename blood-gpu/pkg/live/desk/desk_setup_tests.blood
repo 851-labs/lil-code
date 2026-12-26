@@ -22,7 +22,7 @@ test "choosing a provider that is ready connects it in the window, which then go
     assert asked.errands.len() == 1 && asked.errands[0] is .Arrange { job: .ConnectTool(.Codex), .. }
     d.play(window, mut p, [])
     assert p.app.state.mode == .Connecting(.Codex) && p.app.state.accepts_draft_edits() && !p.app.state.can_send()
-    let _ = d.hear(.Setup { ticket: ticket_in(asked.errands), answer: .Connected(model.AccountId.new("home")) })
+    let _ = d.hear(.Setup { ticket: ticket_in(asked.errands), answer: .Connected(core.AccountId.new("home")) })
     d.play(window, mut p, [])
     assert p.app.state.account_id == .Some(.new("home")) && !p.app.state.connecting()
         && p.app.drafts.input(.None).text == "unsent"
@@ -41,7 +41,7 @@ test "a provider that isn’t installed opens the accounts panel" {
 test "an account that lost its key is billed again only after a review" {
     let (d, window, p) = seated([])?
     let lost = live.sync.AccountRecord {
-        account_id: model.AccountId.new("k"), name: "Codex API 1", agent: "codex", provider: "openai", auth: "apiKey"
+        account_id: core.AccountId.new("k"), name: "Codex API 1", agent: "codex", provider: "openai", auth: "apiKey"
         credential_status: "reauthenticationRequired"
     }
     let _ = d.hear(.Snapshot(live.link.Snapshot { agents: [CODEX], accounts: [lost], ..snapshot()? }))

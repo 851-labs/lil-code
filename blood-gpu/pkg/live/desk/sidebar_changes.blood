@@ -43,7 +43,7 @@ priv fn Desk.send_edit(mut d: Desk) -> Vec<Errand> {
 
 /// An accepted edit stays until a read that began afterwards. An older view can still come once more.
 fn Desk.accepted(
-    mut d: Desk, ticket: live.Ticket, section: Option<model.SectionId>, begun: u64
+    mut d: Desk, ticket: live.Ticket, section: Option<core.SectionId>, begun: u64
 ) -> (Vec<Delivery>, Vec<Errand>) {
     let i = d.edits.find_index({ e => e.ticket == ticket }) ?? return ([], [])
     d.edits[i].accepted = .Some(begun)

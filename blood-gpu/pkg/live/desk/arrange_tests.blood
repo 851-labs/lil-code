@@ -65,7 +65,7 @@ priv fn replace_a_folder(
     let replaced = l.until() { w => w.known.folders.len() == 1 && !w.known.folders[0].is_current }?
     assert replaced.show(WindowScope {}, 0).projects.is_empty()
     l.send(.Start {
-        ticket: .new(4), id: model.RequestId.new("blood-1")
+        ticket: .new(4), id: core.RequestId.new("blood-1")
         start: live.sync.ThreadStart { agent: "fake", project: .Some(id.clone()) }, access: .None, prompt: "hello"
     })
     assert l.answer()? is .Conversation { result: .Err(.TrustRequired), .. }
@@ -150,7 +150,7 @@ priv fn change_a_file(l: live.link.Link, home: str) needs {
     assert there.show(WindowScope { project: .Some(id.clone()) }, 0).branches == ["HEAD", "main", "topic"]
 
     l.send(.Start {
-        ticket: .new(2), id: model.RequestId.new("blood-1")
+        ticket: .new(2), id: core.RequestId.new("blood-1")
         start: live.sync.ThreadStart { agent: "fake", project: .Some(id.clone()) }, access: .ReadOnly, prompt: "wait"
     })
     let .Conversation { result: .Ok(receipt), .. } = l.answer()? else { fail .Unreadable }
@@ -158,7 +158,7 @@ priv fn change_a_file(l: live.link.Link, home: str) needs {
     l.open(live.link.Shown { threads: [thread.clone()], projects: [id.clone()] })
     let running = l.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.items.len() > 1 }?
     live.service.write_private(code, "notes", "two\n") ?? fail .Offline
-    let turn = if running.thread(thread) is .Some(t) { t.turn_id.clone() } else { model.TurnId {} }
+    let turn = if running.thread(thread) is .Some(t) { t.turn_id.clone() } else { core.TurnId {} }
     l.send(.Stop { ticket: .new(3), turn: live.sync.Receipt { thread_id: thread.clone(), turn_id: turn } })
     assert l.answer()? is .Conversation { result: .Ok(_), .. }
     let done = l.until() { w => w.changes.contains(thread) }?

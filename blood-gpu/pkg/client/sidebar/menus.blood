@@ -65,7 +65,7 @@ priv fn Sidebar.view_items(s: Sidebar, app: model.window.App, mut m: ui.Menu<Msg
     }
 }
 
-priv fn section_items(app: model.window.App, id: model.SectionId, mut m: ui.Menu<Msg>) {
+priv fn section_items(app: model.window.App, id: core.SectionId, mut m: ui.Menu<Msg>) {
     let .Some(i) = app.section_index(id) else { return }
     m.item("Rename Section…", .RenameSection(id.clone()))
     kit.menu_symbol(mut m, .Pencil)
@@ -81,7 +81,7 @@ priv fn section_items(app: model.window.App, id: model.SectionId, mut m: ui.Menu
     m.line()
 }
 
-priv fn Sidebar.thread_items(s: Sidebar, app: model.window.App, id: model.ThreadId, mut m: ui.Menu<Msg>) {
+priv fn Sidebar.thread_items(s: Sidebar, app: model.window.App, id: core.ThreadId, mut m: ui.Menu<Msg>) {
     let .Some(t) = app.thread(id) else { return }
     m.item("Rename…", .NameThread(id.clone()))
     kit.menu_symbol(mut m, .Pencil)
@@ -124,7 +124,7 @@ priv fn Sidebar.thread_items(s: Sidebar, app: model.window.App, id: model.Thread
 priv fn Sidebar.order_items(s: Sidebar, t: model.conversation.Conversation, mut m: ui.Menu<Msg>) {
     let group = s.layout.parent(t)
     if !group.keeps_member_order() { return }
-    let order: Vec<model.ThreadId> = []
+    let order: Vec<core.ThreadId> = []
     let inside = false
     for r in s.rows {
         match r { .Group(g) => { inside = g.group == group }, .Thread(t) => if inside { order.push(t.id.clone()) } }

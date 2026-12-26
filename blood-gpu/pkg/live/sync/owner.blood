@@ -6,12 +6,12 @@ struct Owner { profile: live.service.Profile, endpoint: live.service.Endpoint }
 
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct ProjectReceipt { project_id: model.ProjectId }
+priv struct ProjectReceipt { project_id: core.ProjectId }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 struct Trust {
-    request_id: model.RequestId
-    @std.Json(omit_empty: true) project_id: Option<model.ProjectId>
+    request_id: core.RequestId
+    @std.Json(omit_empty: true) project_id: Option<core.ProjectId>
     path: str
     trusted: bool
 }
@@ -28,7 +28,7 @@ fn Owner.check(o: Owner) needs { Host } fails { live.service.Failure } {
 }
 
 /// The server's ID for the folder at `path`, if it knows that.
-fn Owner.project(o: Owner, path: str) -> Option<model.ProjectId> needs { Host } fails { live.service.Failure } {
+fn Owner.project(o: Owner, path: str) -> Option<core.ProjectId> needs { Host } fails { live.service.Failure } {
     let list = o.call<Projects>("project.list", "{}")?.projects
     let found = [p.clone() for p in list if p.path == .Some(path.clone())]
     if found.len() > 1 { fail live.service.setup(.TrustRequired) }
@@ -40,8 +40,8 @@ fn Owner.project(o: Owner, path: str) -> Option<model.ProjectId> needs { Host } 
 fn Owner.trust(
     o: Owner
     path: str
-    known: Option<model.ProjectId>
-) -> model.ProjectId needs { Host } fails { live.service.Failure } {
+    known: Option<core.ProjectId>
+) -> core.ProjectId needs { Host } fails { live.service.Failure } {
     let body = Trust { request_id: fresh_request()?, project_id: known.clone(), path: path.clone(), trusted: true }
     let made = o.call<ProjectReceipt>(
         if known is .None { "project.register" } else { "project.bind" }, std.json.encode(body)

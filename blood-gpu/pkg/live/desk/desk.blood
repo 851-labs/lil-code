@@ -6,7 +6,7 @@ namespace live.desk
 /// Something the link has to do.
 pub enum Errand {
     Open(live.link.Shown)
-    Older(model.ThreadId)
+    Older(core.ThreadId)
     /// Connects, or reads everything again if there is a connection.
     Connect
     Refresh
@@ -271,8 +271,8 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.window.App, intent: mode
 
 /// Where a conversation belongs. A new one, or one that isn't in the list yet, stays here.
 priv fn Desk.home(
-    d: Desk, seat: Seat, thread: Option<model.ThreadId>
-) -> (Option<model.ProjectId>, Option<model.AccountId>) {
+    d: Desk, seat: Seat, thread: Option<core.ThreadId>
+) -> (Option<core.ProjectId>, Option<core.AccountId>) {
     if thread is .Some(id) && d.view.thread(id) is .Some(t) {
         (t.project_id.clone(), t.account_id.clone())
     } else {

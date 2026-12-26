@@ -47,13 +47,13 @@ pub fn ServerWorld.wait(w: ServerWorld) -> Option<std.time.Duration> {
     .Some(std.time.millis((due.saturating_sub(w.now_ns) / 1_000_000 + 1).to_i64()))
 }
 
-priv fn ServerWorld.answer(mut w: ServerWorld, after_ns: u64, move event: model.server.Event) -> model.Ticket {
+priv fn ServerWorld.answer(mut w: ServerWorld, after_ns: u64, move event: model.server.Event) -> core.Ticket {
     w.made += 1
-    let ticket = model.Ticket.new(w.made)
+    let ticket = core.Ticket.new(w.made)
     w.coming.push(Coming { due: w.now_ns + after_ns, heard: model.server.Heard { ticket, event: move event } })
     ticket
 }
-priv fn ServerWorld.review(mut w: ServerWorld, host: model.accounts.Host) -> model.Ticket {
+priv fn ServerWorld.review(mut w: ServerWorld, host: model.accounts.Host) -> core.Ticket {
     let first = w.shown != .Some(host)
     w.shown = .Some(host)
     let report = model.server.ServerReport { origin: .Sample, ..model.server.ServerReport.offline(host) }
@@ -68,7 +68,7 @@ priv fn ServerWorld.review(mut w: ServerWorld, host: model.accounts.Host) -> mod
 /// Does something with the server that is shown.
 priv fn ServerWorld.run(
     mut w: ServerWorld, act: |mut MockHelper| -> Option<model.server.Refusal>
-) -> model.Ticket {
+) -> core.Ticket {
     let host = w.shown ?? .Mac
     let .Some(i) = w.servers.find_index({ s => s.told.host == host }) else {
         return w.answer(ANSWER_NS, .Refused { why: .Unresolved, report: model.server.ServerReport.offline(host) })
@@ -91,14 +91,14 @@ priv fn ServerWorld.take(mut w: ServerWorld) -> Vec<model.server.Heard> {
 }
 
 pub layer ServerMock(held: view Mutex<ServerWorld>): model.server.Service {
-    fn review(host: model.accounts.Host) -> model.Ticket { held.with { mut w => w.review(host) } }
-    fn update(instance: str) -> model.Ticket {
+    fn review(host: model.accounts.Host) -> core.Ticket { held.with { mut w => w.review(host) } }
+    fn update(instance: str) -> core.Ticket {
         held.with { mut w => w.run() { mut h => refusal(try h.update(instance)) } }
     }
-    fn decide(approval: model.conversation.Approval, allow: bool) -> model.Ticket {
+    fn decide(approval: model.conversation.Approval, allow: bool) -> core.Ticket {
         held.with { mut w => w.run() { mut h => refusal(try h.answer(approval.id)) } }
     }
-    fn stop(instance: str) -> model.Ticket {
+    fn stop(instance: str) -> core.Ticket {
         held.with { mut w => w.run() { mut h => refusal(try h.stop(instance)) } }
     }
     fn take() -> Vec<model.server.Heard> { held.with { mut w => w.take() } }
@@ -120,17 +120,17 @@ pub fn ServerScript.new() -> ServerScript { ServerScript {} }
 pub fn ServerScript.answer(mut s: ServerScript, call: u64, move event: model.server.Event) {
     s.coming.push(model.server.Heard { ticket: .new(call), event: move event })
 }
-priv fn ServerScript.note(mut s: ServerScript, move call: ServerCall) -> model.Ticket {
+priv fn ServerScript.note(mut s: ServerScript, move call: ServerCall) -> core.Ticket {
     s.calls.push(move call)
-    model.Ticket.new(s.calls.len())
+    core.Ticket.new(s.calls.len())
 }
 
 pub layer ServerTest(held: view Mutex<ServerScript>): model.server.Service {
-    fn review(host: model.accounts.Host) -> model.Ticket { held.with { mut s => s.note(.Review(host)) } }
-    fn update(instance: str) -> model.Ticket { held.with { mut s => s.note(.Update(instance.clone())) } }
-    fn decide(approval: model.conversation.Approval, allow: bool) -> model.Ticket {
+    fn review(host: model.accounts.Host) -> core.Ticket { held.with { mut s => s.note(.Review(host)) } }
+    fn update(instance: str) -> core.Ticket { held.with { mut s => s.note(.Update(instance.clone())) } }
+    fn decide(approval: model.conversation.Approval, allow: bool) -> core.Ticket {
         held.with { mut s => s.note(.Decide { approval: approval.clone(), allow }) }
     }
-    fn stop(instance: str) -> model.Ticket { held.with { mut s => s.note(.Stop(instance.clone())) } }
+    fn stop(instance: str) -> core.Ticket { held.with { mut s => s.note(.Stop(instance.clone())) } }
     fn take() -> Vec<model.server.Heard> { held.with { mut s => std.mem.replace(mut s.coming, []) } }
 }

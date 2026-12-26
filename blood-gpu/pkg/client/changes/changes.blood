@@ -12,11 +12,11 @@ namespace client.changes
 pub struct State {
     /// Whether the button that closes it is drawn here. A window with a toolbar has its own.
     pub closes: bool = true
-    priv thread: Option<model.ThreadId> = .None
+    priv thread: Option<core.ThreadId> = .None
     priv files: Vec<model.conversation.FileChange> = []
     priv notice: str = ""
     /// The file picked in each thread, by its id.
-    priv picked: Map<model.ThreadId, str> = Map.new()
+    priv picked: Map<core.ThreadId, str> = Map.new()
     pub list: kit.navigation.State = kit.navigation.State.new("Changed files", top: 56.0)
     priv patch: kit.transcript.State = kit.transcript.State.new()
     /// Which file `patch` shows.
@@ -89,7 +89,7 @@ priv fn State.read(mut s: State) {
         s.reads = ""
         return
     }
-    let thread = s.thread.clone() ?? model.ThreadId {}
+    let thread = s.thread.clone() ?? core.ThreadId {}
     let key = "${thread.text}\n${s.files[i].id()}\n${s.files[i].patch}"
     if s.reads == key { return }
     s.patch = kit.transcript.State.patch(s.files[i].patch, -2.0)

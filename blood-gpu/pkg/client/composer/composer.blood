@@ -47,7 +47,7 @@ pub struct Composer {
     /// The accounts and tools that the harness picker offers.
     priv offered: Vec<Choice> = []
     /// Projects that the picker leaves out.
-    pub hidden: Vec<model.ProjectId> = []
+    pub hidden: Vec<core.ProjectId> = []
     /// The draft that was sent and what was typed, until the model has taken its text or refused it.
     priv sending: Option<Sending> = .None
     /// Why something wasn't attached, until the person goes on.

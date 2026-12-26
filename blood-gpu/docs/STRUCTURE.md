@@ -6,14 +6,15 @@ Each package uses only those below it. `./b style` compares both tables here wit
 
 | Package | What it is | Uses |
 |---|---|---|
-| `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `brand`, `model`, `text`, `ui` |
+| `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `brand`, `model`, `core`, `text`, `ui` |
 | `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `ui` |
-| `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `ui` |
+| `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `core`, `ui` |
 | `pkg/replay` | The frame HUD, replays, captures, the picture check and the bench report | `kit`, `ui` |
 | `pkg/brand` | The marks of companies and tools | `kit`, `ui` |
 | `pkg/kit` | Our tokens and controls | `terminal`, `text`, `ui`, and `appkit` in tests |
-| `pkg/live` | The server connection. No app uses it yet | `model` |
-| `pkg/model` | State and rules, without drawing | nothing |
+| `pkg/live` | The server connection. No app uses it yet | `model`, `core` |
+| `pkg/model` | State and rules, without drawing | `core` |
+| `pkg/core` | The names that every feature shares: the server's IDs, and tickets for answers | nothing |
 | `pkg/text` | Markdown and source highlighting, without drawing | nothing |
 | `pkg/terminal` | What command-line programs write, and the screen of a terminal, without drawing | nothing |
 | `pkg/appkit` | AppKit's own colors and fonts, to hold the tokens against | nothing |
@@ -50,13 +51,12 @@ A folder groups files, and a namespace can span folders. Inside a package a fold
 | `pkg/kit` | `reorder` |
 | `pkg/kit` | files |
 | `pkg/live` | `layers`, `desk`, `link`, `accounts`, `server`, `sync`, `service`, files |
-| `pkg/model` | `samples`, `window`, `workspace`, `server`, `conversation`, `accounts`, `words`, files |
+| `pkg/model` | `samples`, `window`, `workspace`, `server`, `conversation`, `accounts`, `words` |
 
 In the model each folder is also a namespace, such as `model.conversation` or `model.window`, so a name says which part it comes from:
 
 | Namespace | Holds |
 |---|---|
-| `model` | The server's IDs, which every part may use |
 | `model.window` | `App`, what a window shows and what can be done in it |
 | `model.workspace` | The directory of conversations, the sidebar's order and what the server last said |
 | `model.server` | What a server allows, and the requests to it |

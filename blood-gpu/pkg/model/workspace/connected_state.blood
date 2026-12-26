@@ -2,14 +2,14 @@
 /// credentials and the network never enter it.
 namespace model.workspace
 
-@derive(Eq) pub struct Project { pub id: model.ProjectId, pub name: str, pub path: str }
+@derive(Eq) pub struct Project { pub id: core.ProjectId, pub name: str, pub path: str }
 
 /// A supported tool can be chosen before it has an account on this Mac.
 @derive(Copy, Eq) pub struct Harness { pub tool: model.accounts.LocalProvider, pub setup: HarnessSetup }
 @derive(Copy, Eq) pub enum HarnessSetup { Subscription, Key, Install }
 
 @derive(Eq) pub struct ConnectedAccount {
-    pub id: model.AccountId = model.AccountId {}
+    pub id: core.AccountId = core.AccountId {}
     pub name: str = ""
     pub provider: model.accounts.Provider = model.accounts.Provider.Other("")
     pub subscription: bool = false
@@ -19,7 +19,7 @@ namespace model.workspace
 pub enum RowStatus {
     Idle
     Working
-    Approval { id: Option<model.ApprovalId>, summary: str, folder: str, details: str }
+    Approval { id: Option<core.ApprovalId>, summary: str, folder: str, details: str }
     Question(model.conversation.Question)
 }
 
@@ -34,13 +34,13 @@ pub struct RowFile { pub path: str, pub patch: str, pub before: bool = false }
 
 /// One conversation as the server describes it.
 pub struct ConversationRow {
-    pub id: model.ThreadId
+    pub id: core.ThreadId
     pub title: str
     pub model: str
     pub pinned: bool = false
     pub age: str = ""
     pub updated_at: u64 = 0
-    pub head_turn_id: Option<model.TurnId> = .None
+    pub head_turn_id: Option<core.TurnId> = .None
     /// Set for a conversation that belongs to another account.
     pub owner: Option<ConnectedAccount> = .None
     pub needs_review: bool = false
@@ -79,10 +79,10 @@ pub struct ConversationRow {
 pub struct ConnectedState {
     pub project: str = ""
     pub provider: model.accounts.Provider = model.accounts.Provider.Other("")
-    pub account_id: Option<model.AccountId> = .None
+    pub account_id: Option<core.AccountId> = .None
     pub account_name: str = ""
     pub subscription: bool = true
-    pub project_id: Option<model.ProjectId> = .None
+    pub project_id: Option<core.ProjectId> = .None
     pub project_path: str = ""
     pub projects: Vec<Project> = []
     pub accounts: Vec<ConnectedAccount> = []
@@ -96,7 +96,7 @@ pub struct ConnectedState {
     pub authorization_id: str = ""
     pub can_request_approval: bool = false
     pub threads: Vec<ConversationRow> = []
-    pub selected: Option<model.ThreadId> = .None
+    pub selected: Option<core.ThreadId> = .None
     pub fresh: model.conversation.Input = model.conversation.Input {}
     /// Shared only across an explicit move of the same unsent draft.
     pub fresh_identity: str = ""
@@ -134,8 +134,8 @@ pub fn ConnectedState.show_archived_conversation(mut s: ConnectedState) {
 /// Whose unsent text the editor holds. A new grant starts a new editor.
 @derive(Eq, Hash) pub struct EditorScope {
     pub authorization_id: str = ""
-    pub account_id: Option<model.AccountId> = .None
-    pub project_id: Option<model.ProjectId> = .None
+    pub account_id: Option<core.AccountId> = .None
+    pub project_id: Option<core.ProjectId> = .None
     pub project_binding: str = ""
 }
 fn ConnectedState.editor_scope(s: ConnectedState) -> EditorScope {
@@ -150,13 +150,13 @@ fn ConnectedState.editor_scope(s: ConnectedState) -> EditorScope {
 /// What a window asks of its workspace. The answer is a new snapshot.
 @derive(Eq) pub enum WindowIntent {
     Organize(SidebarEdit)
-    ChooseProject(Option<model.ProjectId>)
+    ChooseProject(Option<core.ProjectId>)
     AddProject
-    ChooseAccount(model.AccountId)
+    ChooseAccount(core.AccountId)
     ChooseHarness(model.accounts.LocalProvider)
     AddAccount
-    Select(Option<model.ThreadId>)
-    LoadOlder(model.ThreadId)
+    Select(Option<core.ThreadId>)
+    LoadOlder(core.ThreadId)
     Recover(Recovery)
     NewWindow
     ReopenDraft

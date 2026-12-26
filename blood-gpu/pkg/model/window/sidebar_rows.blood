@@ -15,11 +15,11 @@ pub fn SidebarProperty.name(p: SidebarProperty) -> str {
 
 @derive(Eq, Hash) pub enum SidebarGroup {
     Pinned
-    Custom(model.SectionId)
+    Custom(core.SectionId)
     Main
     Archived
     /// The conversations of a project, or those without one.
-    Project(Option<model.ProjectId>)
+    Project(Option<core.ProjectId>)
     Host(str)
 }
 /// Pinned conversations and sections keep the order they were given.
@@ -32,7 +32,7 @@ pub fn SidebarGroup.is_section(g: SidebarGroup) -> bool {
     }
 }
 
-@derive(Eq, Hash) pub enum SidebarItem { Group(SidebarGroup), Thread(model.ThreadId) }
+@derive(Eq, Hash) pub enum SidebarItem { Group(SidebarGroup), Thread(core.ThreadId) }
 
 @derive(Copy, Eq) pub enum RowState { Normal, Streaming, Approval, Question, Failure, Draft, Unread }
 pub fn RowState.name(s: RowState) -> str {
@@ -52,7 +52,7 @@ pub fn RowState.name(s: RowState) -> str {
 @derive(Eq) pub enum SidebarRow { Group(GroupRow), Thread(ThreadRow) }
 @derive(Eq) pub struct GroupRow { pub group: SidebarGroup, pub title: str, pub expanded: bool }
 @derive(Eq) pub struct ThreadRow {
-    pub id: model.ThreadId
+    pub id: core.ThreadId
     pub title: str
     pub harness: model.accounts.Provider
     pub status: RowState

@@ -1,5 +1,5 @@
-/// State and rules, without drawing. Every part of the model may use what is here.
-namespace model
+/// The names that every feature shares.
+namespace core
 
 /// The server's IDs. Each kind is a type of its own, so that a turn can't go where a conversation
 /// belongs. They are plain strings in JSON, and an empty one means none. None has `Show`, so

@@ -74,30 +74,30 @@ test "real server: a message that was saved but never sent goes out later as it 
             defer { p.stop(e) ?? () }
             let before = Api.connect(p, e, 0, live.service.LocalFiles { folder: folder.path() })?
             let start = ThreadStart { agent: "fake" }
-            let kept = before.start_thread(model.RequestId.new("kept-request-1"), start, .None, "first")?
+            let kept = before.start_thread(core.RequestId.new("kept-request-1"), start, .None, "first")?
             before.outbox.save(kept)?
 
             // A new launch. Even different input can't change what this ID means.
             let after = Api.connect(p, e, 0, live.service.LocalFiles { folder: folder.path() })?
             assert after.current()?.client_id == before.current()?.client_id
-            assert after.outbox.find(model.RequestId.new("kept-request-1")) is .Some(found) && found.body == kept.body
+            assert after.outbox.find(core.RequestId.new("kept-request-1")) is .Some(found) && found.body == kept.body
             let first = after.perform(.Start {
-                ticket: .new(1), id: model.RequestId.new("kept-request-1"), start: start.clone(), access: .None
+                ticket: .new(1), id: core.RequestId.new("kept-request-1"), start: start.clone(), access: .None
                 prompt: "changed"
             })
             let thread = if first is .Conversation { result: .Ok(receipt), .. } {
                 receipt.thread.clone()
             } else {
-                model.ThreadId {}
+                core.ThreadId {}
             }
-            assert !thread.is_empty() && !after.outbox.holds(model.RequestId.new("kept-request-1"))
+            assert !thread.is_empty() && !after.outbox.holds(core.RequestId.new("kept-request-1"))
             let page = after.wait(thread, .Completed)?
             assert page.turns.len() == 1 && page.items[0].text == "first"
 
             // The same bytes once more are the same message, not a second one.
             after.outbox.save(kept)?
             let again = after.perform(.Start {
-                ticket: .new(2), id: model.RequestId.new("kept-request-1"), start, access: .None, prompt: "changed"
+                ticket: .new(2), id: core.RequestId.new("kept-request-1"), start, access: .None, prompt: "changed"
             })
             assert again is .Conversation { result: .Ok(receipt), .. } && receipt.thread == thread
             assert after.threads()?.len() == 1 && after.transcript(thread, .None)?.turns.len() == 1

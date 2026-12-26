@@ -20,7 +20,7 @@ fn is_opencode_model(model: str) -> bool {
 }
 
 /// Only what the account's owner made public. Never a key or its fingerprint.
-@derive(Eq) pub struct LocalKeyAccount { pub id: model.AccountId, pub name: str }
+@derive(Eq) pub struct LocalKeyAccount { pub id: core.AccountId, pub name: str }
 
 /// Where each installed tool is.
 @derive(Eq) pub struct ToolPath { pub provider: LocalProvider, pub path: str }
@@ -42,7 +42,7 @@ fn set_tool(mut tools: Vec<ToolPath>, provider: LocalProvider, path: str) {
     pub executable: str
     pub tools: Vec<ToolPath> = []
     /// The API account to bill, unless a subscription pays.
-    pub key_account_id: Option<model.AccountId> = .None
+    pub key_account_id: Option<core.AccountId> = .None
     pub model: str = ""
 }
 /// Whether the parts belong together. A lost API account must never turn into a subscription.

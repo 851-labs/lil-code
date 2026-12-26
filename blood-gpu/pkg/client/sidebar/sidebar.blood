@@ -20,13 +20,13 @@ pub enum Msg {
     Pick(str), Enter(str)
     /// The context menu of the list itself.
     Menu
-    Organize { change: model.window.ThreadOrganization, reveal: Option<model.ThreadId> }
+    Organize { change: model.window.ThreadOrganization, reveal: Option<core.ThreadId> }
     Fold(str)
     Group(model.workspace.SidebarGrouping), Show(model.window.SidebarProperty)
     /// Asks for the name of a new section, for a conversation if there is one, or for a new name.
-    NameSection(Option<model.ThreadId>)
-    RenameSection(model.SectionId)
-    NameThread(model.ThreadId)
+    NameSection(Option<core.ThreadId>)
+    RenameSection(core.SectionId)
+    NameThread(core.ThreadId)
     Name(NameMsg)
     Quiet(u64)
 }
@@ -40,7 +40,7 @@ pub enum Out {
     /// the arrow keys came by.
     Do { action: model.window.Action, keyboard: Keyboard }
     /// Makes a section of this name, with the conversation `moving` in it, if there is one.
-    CreateSection { name: str, moving: Option<model.ThreadId>, keyboard: Keyboard }
+    CreateSection { name: str, moving: Option<core.ThreadId>, keyboard: Keyboard }
     /// The person shows or hides timestamps, which is a setting.
     Timestamps(bool)
 }
@@ -64,7 +64,7 @@ pub struct Sidebar {
     priv notice: str = ""
     priv notices: u64 = 0
     /// The conversation to scroll to once the change that was asked for shows.
-    priv reveal: Option<model.ThreadId> = .None
+    priv reveal: Option<core.ThreadId> = .None
 }
 
 pub fn Sidebar.new(app: model.window.App) -> Sidebar {
@@ -92,7 +92,7 @@ priv fn can_organize(app: model.window.App) -> bool {
     !app.connected || (!app.state.locked() && app.state.directory is .Some(_))
 }
 priv fn locked(app: model.window.App) -> bool { app.connected && app.state.locked() }
-fn thread_key(id: model.ThreadId) -> str { model.window.SidebarItem.Thread(id.clone()).key() }
+fn thread_key(id: core.ThreadId) -> str { model.window.SidebarItem.Thread(id.clone()).key() }
 
 /// Works the rows out again and shows them. Scrolls to the conversation that was moved, or to the one that
 /// came to the front or into another group.
@@ -145,8 +145,8 @@ pub fn Sidebar.take_keyboard(s: Sidebar, mut cmds: ui.Cmds<Msg>) { cmds.focus(s.
 priv fn Sidebar.index(s: Sidebar, key: str) -> Option<u64> { s.rows.find_index { r => r.item().key() == key } }
 
 /// The conversations that the sidebar shows, in its order.
-pub fn Sidebar.threads(s: Sidebar) -> Vec<model.ThreadId> {
-    let ids: Vec<model.ThreadId> = []
+pub fn Sidebar.threads(s: Sidebar) -> Vec<core.ThreadId> {
+    let ids: Vec<core.ThreadId> = []
     for r in s.rows { if r is .Thread(t) { ids.push(t.id.clone()) } }
     ids
 }
@@ -154,7 +154,7 @@ pub fn Sidebar.threads(s: Sidebar) -> Vec<model.ThreadId> {
 /// Which way from a row of a list.
 @derive(Copy, Eq, Show) pub enum Neighbor { Previous, Next }
 /// The conversation of the list beside the selected one. It goes round at the ends.
-pub fn Sidebar.beside(s: Sidebar, to: Neighbor, app: model.window.App) -> Option<model.ThreadId> {
+pub fn Sidebar.beside(s: Sidebar, to: Neighbor, app: model.window.App) -> Option<core.ThreadId> {
     let ids = s.threads()
     let n = ids.len()
     if n == 0 { return .None }
@@ -176,7 +176,7 @@ pub fn Sidebar.say(mut s: Sidebar, words: str, mut cmds: ui.Cmds<Msg>) {
 
 /// Asks for a change, and scrolls to the conversation `reveal` once it shows.
 fn Sidebar.organize(
-    mut s: Sidebar, move change: model.window.ThreadOrganization, reveal: Option<model.ThreadId>, app: model.window.App
+    mut s: Sidebar, move change: model.window.ThreadOrganization, reveal: Option<core.ThreadId>, app: model.window.App
     keyboard: Keyboard = .List
 ) -> Out {
     if !can_organize(app) { return .Nothing }

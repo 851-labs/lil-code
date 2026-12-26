@@ -19,46 +19,46 @@ priv fn AccountsLink.ticket(mut a: AccountsLink) -> live.Ticket {
     a.made += 1
     live.Ticket { number: a.made, asker: .Accounts }
 }
-priv fn AccountsLink.arrange(mut a: AccountsLink, move job: live.accounts.SetupJob) -> model.Ticket {
+priv fn AccountsLink.arrange(mut a: AccountsLink, move job: live.accounts.SetupJob) -> core.Ticket {
     let ticket = a.ticket()
     a.stop = .None
     a.link.arrange(ticket, move job)
-    model.Ticket.new(ticket.number)
+    core.Ticket.new(ticket.number)
 }
 
 pub layer Accounts(held: view Mutex<AccountsLink>): model.accounts.Service {
-    fn survey() -> model.Ticket { held.with { mut a => a.arrange(.Survey) } }
-    fn find_tool(provider: model.accounts.LocalProvider) -> model.Ticket {
+    fn survey() -> core.Ticket { held.with { mut a => a.arrange(.Survey) } }
+    fn find_tool(provider: model.accounts.LocalProvider) -> core.Ticket {
         held.with { mut a => a.arrange(.Detect(provider)) }
     }
-    fn sign_in(choice: model.accounts.AccountChoice) -> model.Ticket {
+    fn sign_in(choice: model.accounts.AccountChoice) -> core.Ticket {
         held.with { mut a =>
             let ticket = a.ticket()
             a.signing_in = choice.provider
             a.link.sign_in(ticket, choice.provider, .Some(choice.executable.clone()))
-            model.Ticket.new(ticket.number)
+            core.Ticket.new(ticket.number)
         }
     }
-    fn cancel_sign_in(ticket: model.Ticket) {
+    fn cancel_sign_in(ticket: core.Ticket) {
         held.with { mut a => a.link.cancel_sign_in(live.Ticket { number: ticket.number, asker: .Accounts }) }
     }
-    fn load_keys(provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>) -> model.Ticket {
+    fn load_keys(provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>) -> core.Ticket {
         held.with { mut a => a.arrange(.LoadKeys { provider, tools: tools.clone() }) }
     }
-    fn name_key(provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>) -> model.Ticket {
+    fn name_key(provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>) -> core.Ticket {
         held.with { mut a => a.arrange(.NameKey { provider, tools: tools.clone() }) }
     }
     fn save_key(
         provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>, name: str, key: str
-    ) -> model.Ticket {
+    ) -> core.Ticket {
         held.with { mut a =>
             a.arrange(.SaveKey { provider, tools: tools.clone(), name: name.clone(), key: key.clone() })
         }
     }
-    fn connect(choice: model.accounts.AccountChoice) -> model.Ticket {
+    fn connect(choice: model.accounts.AccountChoice) -> core.Ticket {
         held.with { mut a => a.arrange(.Connect(choice.clone())) }
     }
-    fn stop_server(tools: Vec<model.accounts.ToolPath>) -> model.Ticket {
+    fn stop_server(tools: Vec<model.accounts.ToolPath>) -> core.Ticket {
         held.with { mut a =>
             // Without an instance that may be stopped, the server finds that it isn't this one.
             let instance = a.stop.clone() ?? ""

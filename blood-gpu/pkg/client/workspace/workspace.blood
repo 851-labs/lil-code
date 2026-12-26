@@ -82,8 +82,8 @@ pub fn Workspace.confirm(mut w: Workspace, accepted: bool, now_ns: u64) {
 }
 
 /// Makes a section, for the conversation `moving` if there is one.
-pub fn Workspace.create_section(mut w: Workspace, name: str, moving: Option<model.ThreadId>, now_ns: u64) {
-    let section = model.workspace.ThreadSection { id: model.SectionId { text: w.app.make_id("section") }, name: name.clone() }
+pub fn Workspace.create_section(mut w: Workspace, name: str, moving: Option<core.ThreadId>, now_ns: u64) {
+    let section = model.workspace.ThreadSection { id: core.SectionId { text: w.app.make_id("section") }, name: name.clone() }
     w.perform(.Choose(.Organize(.Create { section, moving: moving.clone() })), now_ns)
 }
 

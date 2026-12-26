@@ -6,15 +6,15 @@ const ASKED: str = r#"{"pending":{"threadId":"t","turnId":"u2","questionId":"q",
 priv fn asking() -> live.link.Snapshot fails { std.json.Bad } {
     let p = live.sync.page(1, 2, .Some(1), "a")?
     p.thread.status = "waiting"
-    p.thread.turn_id = model.TurnId.new("u2")
+    p.thread.turn_id = core.TurnId.new("u2")
     p.turns[1].status = "waiting"
     let w = live.link.Snapshot {
         phase: .Ready, device_id: "d", commands: offering([.Stop, .Answer, .Skip])
         threads: [p.thread.clone()]
     }
-    w.transcripts.insert(model.ThreadId.new("t"), move p)
+    w.transcripts.insert(core.ThreadId.new("t"), move p)
     if std.json.decode<live.sync.Interaction>(ASKED)?.pending is .Some(q) {
-        w.questions.insert(model.ThreadId.new("t"), q)
+        w.questions.insert(core.ThreadId.new("t"), q)
     }
     w
 }
@@ -38,9 +38,9 @@ test "a question can be answered without any access, until it expires" {
 
 test "a question this build doesn’t understand can only be stopped or left alone" {
     let w = asking()?
-    let q = w.questions.get_cloned(model.ThreadId.new("t")) ?? return
+    let q = w.questions.get_cloned(core.ThreadId.new("t")) ?? return
     q.fields[0].options = []
-    w.questions.insert(model.ThreadId.new("t"), q)
+    w.questions.insert(core.ThreadId.new("t"), q)
     let s = w.show(WindowScope { selected: .Some(.new("t")) }, 0)
     assert !s.can_decide() && s.can_stop() && s.notice.starts_with("This version can’t answer")
 }
@@ -50,7 +50,7 @@ priv fn be_asked(
     l: live.link.Link, id: str, answers: Vec<str>
 ) -> str needs { live.link.Bell } fails { live.service.Failure } {
     l.send(.Start {
-        ticket: .new(1), id: model.RequestId.new(id), start: live.sync.ThreadStart { agent: "fake" }, access: .None
+        ticket: .new(1), id: core.RequestId.new(id), start: live.sync.ThreadStart { agent: "fake" }, access: .None
         prompt: "question"
     })
     let .Conversation { result: .Ok(receipt), .. } = l.answer()? else { fail .Unreadable }
@@ -58,7 +58,7 @@ priv fn be_asked(
     l.open(live.link.Shown { threads: [thread.clone()] })
     let w = l.until() { w => w.questions.contains(thread) && w.thread(thread) is .Some(t) && t.state() is .Waiting }?
     let scope = WindowScope { selected: .Some(thread.clone()) }
-    let question = if w.questions.get_cloned(thread) is .Some(q) { q.question_id.clone() } else { model.QuestionId {} }
+    let question = if w.questions.get_cloned(thread) is .Some(q) { q.question_id.clone() } else { core.QuestionId {} }
     let job = try w.job(
         .new(2)
         model.workspace.ConversationRequest {

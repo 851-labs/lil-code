@@ -10,7 +10,7 @@ namespace client.composer
 @derive(Eq) struct HarnessFace {
     is_sample: bool
     /// The account in use.
-    selected: Option<model.AccountId>
+    selected: Option<core.AccountId>
     /// A conversation keeps the harness it was started with.
     pinned: bool
     enabled: bool

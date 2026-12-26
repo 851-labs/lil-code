@@ -32,19 +32,19 @@ test "another folder at the same path isn’t the project any more" {
 
         let folder = project_folder("$real/code", real)?
         let settings = files.settings_for("d")?
-        settings.remember_project(SavedProject { id: model.ProjectId.new("old"), folder: folder.clone() })
-        settings.remember_project(SavedProject { id: model.ProjectId.new("p"), folder: folder.clone() })
+        settings.remember_project(SavedProject { id: core.ProjectId.new("old"), folder: folder.clone() })
+        settings.remember_project(SavedProject { id: core.ProjectId.new("p"), folder: folder.clone() })
         files.save(settings)?
-        assert files.settings()? is .Some(s) && s.projects.len() == 1 && s.project(model.ProjectId.new("p")) is .Some(_)
-        files.verify_project("d", model.ProjectId.new("p"))?
+        assert files.settings()? is .Some(s) && s.projects.len() == 1 && s.project(core.ProjectId.new("p")) is .Some(_)
+        files.verify_project("d", core.ProjectId.new("p"))?
         assert files.known("d")?.folders[0].binding == folder.identity.text()
 
         std.sys.Fs.rename("$real/code", "$real/moved")?
         std.sys.Fs.make_dir_all("$real/code")?
-        assert problem_of(try files.verify_project("d", model.ProjectId.new("p"))) == .Some(.TrustRequired)
+        assert problem_of(try files.verify_project("d", core.ProjectId.new("p"))) == .Some(.TrustRequired)
         assert !files.known("d")?.folders[0].is_current
         // The server knows projects that this app didn't add. Those stay its business.
-        files.verify_project("d", model.ProjectId.new("other"))?
+        files.verify_project("d", core.ProjectId.new("other"))?
         assert (try files.settings_for("another")) is .Err(f) && f == problem(.Changed)
     }
 }
@@ -58,7 +58,7 @@ test "a new person is one who never set anything up" {
         files.save(LocalSettings { device: "d" })?
         assert files.is_new()
         files.save(LocalSettings {
-            device: "d", accounts: [SavedAccount { id: model.AccountId.new("a"), provider: "codex", key: false }]
+            device: "d", accounts: [SavedAccount { id: core.AccountId.new("a"), provider: "codex", key: false }]
         })?
         assert !files.is_new()
         // Whoever has settings that can't be read has been here before.

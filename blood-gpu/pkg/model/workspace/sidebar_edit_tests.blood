@@ -80,8 +80,8 @@ test "a move goes to the server only when the directory shown allows it" {
 }
 
 priv fn random_edit(mut r: std.rand.Rng, step: u64) -> SidebarEdit {
-    let thread = model.ThreadId.new("t${r.below(10)}")
-    let section = model.SectionId.new(["a", "b", "new", "missing"][r.below(4)])
+    let thread = core.ThreadId.new("t${r.below(10)}")
+    let section = core.SectionId.new(["a", "b", "new", "missing"][r.below(4)])
     let spot: Spot = if r.below(2) == 0 { .End } else { .Before(.new("t${r.below(10)}")) }
     let loose = r.below(4) == 0
     match r.below(8) {
@@ -101,8 +101,8 @@ priv fn random_edit(mut r: std.rand.Rng, step: u64) -> SidebarEdit {
     }
 }
 /// The conversations under each heading, as "heading: t1 t2".
-priv fn placed_threads(rows: Vec<model.window.SidebarRow>) -> Map<model.window.SidebarGroup, Vec<model.ThreadId>> {
-    let found: Map<model.window.SidebarGroup, Vec<model.ThreadId>> = Map.new()
+priv fn placed_threads(rows: Vec<model.window.SidebarRow>) -> Map<model.window.SidebarGroup, Vec<core.ThreadId>> {
+    let found: Map<model.window.SidebarGroup, Vec<core.ThreadId>> = Map.new()
     let group = model.window.SidebarGroup.Main
     for row in rows {
         match row {
@@ -141,7 +141,7 @@ test "after any edits each conversation has one place, in the order the director
         let archived = [e.id.clone() for e in d.entries if e.archived]
         let pinned = [id.clone() for id in d.pinned if !archived.contains(id)]
         assert (places.lookup(.Pinned) ?? []) == pinned && (places.lookup(.Archived) ?? []) == archived
-        let filed: Vec<model.ThreadId> = []
+        let filed: Vec<core.ThreadId> = []
         for section in d.sections {
             let members = [id.clone() for id in section.members if !archived.contains(id) && !pinned.contains(id)]
             assert (places.lookup(.Custom(section.id.clone())) ?? []) == members

@@ -14,7 +14,7 @@ namespace client.composer
 }
 
 /// Nothing when the open conversation has its place already.
-priv fn context_choices(app: model.window.App, hidden: Vec<model.ProjectId>) -> Option<ContextChoices> {
+priv fn context_choices(app: model.window.App, hidden: Vec<core.ProjectId>) -> Option<ContextChoices> {
     if app.selected is .Some(_) || app.browsing() { return .None }
     let draft = app.draft()
     .Some(ContextChoices {
@@ -55,7 +55,7 @@ priv fn branch_choices(names: Vec<str>) -> Vec<Choice> {
 
 /// What choosing a row of the project picker asks for, or nothing if the menu no longer matches the draft.
 priv fn project_action(
-    app: model.window.App, act: Act, shown: ContextChoices, hidden: Vec<model.ProjectId>
+    app: model.window.App, act: Act, shown: ContextChoices, hidden: Vec<core.ProjectId>
 ) -> Option<model.window.Action> {
     if shown.locked || !(context_choices(app, hidden) is .Some(now) && now == shown) { return .None }
     let sample = shown.project.is_sample()
@@ -71,8 +71,8 @@ priv fn project_action(
 }
 /// The hidden projects after a click on "Hide …" or "Show …".
 priv fn toggled_projects(
-    app: model.window.App, project: model.ProjectId, shown: ContextChoices, hidden: Vec<model.ProjectId>
-) -> Vec<model.ProjectId> {
+    app: model.window.App, project: core.ProjectId, shown: ContextChoices, hidden: Vec<core.ProjectId>
+) -> Vec<core.ProjectId> {
     if shown.locked || !(context_choices(app, hidden) is .Some(now) && now == shown) { return hidden.clone() }
     if app.state.projects.find_index({ p => p.id == project }) is .None { return hidden.clone() }
     let next = hidden.clone()

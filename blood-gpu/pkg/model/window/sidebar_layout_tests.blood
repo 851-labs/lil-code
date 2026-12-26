@@ -88,8 +88,8 @@ test "pinned and archived conversations keep their place in a section" {
     assert section_order(l, app) == [ids[2].clone(), ids[0].clone(), ids[1].clone()]
 }
 /// The conversations shown under the section called "a".
-fn section_order(l: SidebarLayout, app: App) -> Vec<model.ThreadId> {
-    let ids: Vec<model.ThreadId> = []
+fn section_order(l: SidebarLayout, app: App) -> Vec<core.ThreadId> {
+    let ids: Vec<core.ThreadId> = []
     let inside = false
     for row in l.rows(app, false) {
         match row {
@@ -112,7 +112,7 @@ test "folders with the same name show where they are" {
 fn entry_in(id: str, project: str) -> model.conversation.Conversation {
     let name = if project.is_empty() { "No Project" } else { "Notes" }
     let entry = model.conversation.DirectoryEntry {
-        id: .new(id), owner_id: "mac", host: "This Mac", project_id: model.ProjectId.new(project).known(), project: name.clone()
+        id: .new(id), owner_id: "mac", host: "This Mac", project_id: core.ProjectId.new(project).known(), project: name.clone()
         provider: .Tool(.Codex), title: id.clone()
     }
     model.conversation.Conversation { id: .new(id), project: name, title: id.clone(), directory_entry: .Some(entry) }

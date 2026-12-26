@@ -9,19 +9,19 @@ namespace model.server
 /// Whatever gives a ticket gets one answer for it, with the server as it is after that. Nothing here waits.
 pub service Service {
     /// Looks at the server of a Mac. It never starts one.
-    fn review(host: model.accounts.Host) -> model.Ticket
+    fn review(host: model.accounts.Host) -> core.Ticket
     /// Replaces this instance with the version that came with the app.
-    fn update(instance: str) -> model.Ticket
+    fn update(instance: str) -> core.Ticket
     /// Answers a request, once. It has to be exactly what the person saw.
-    fn decide(approval: model.conversation.Approval, allow: bool) -> model.Ticket
+    fn decide(approval: model.conversation.Approval, allow: bool) -> core.Ticket
     /// Stops this instance if it is idle.
-    fn stop(instance: str) -> model.Ticket
+    fn stop(instance: str) -> core.Ticket
     /// The answers since the last call.
     fn take() -> Vec<Heard>
 }
 
 /// An answer, and what it is for.
-pub struct Heard { pub ticket: model.Ticket, pub event: Event }
+pub struct Heard { pub ticket: core.Ticket, pub event: Event }
 
 pub enum Event {
     Reported(ServerReport)

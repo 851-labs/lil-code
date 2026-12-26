@@ -5,12 +5,12 @@ namespace client.composer
 @derive(Eq) pub enum Act {
     Host(model.accounts.Host), Location(model.conversation.Location), Branch(str)
     /// `.None` works without a project.
-    Project(Option<model.ProjectId>)
+    Project(Option<core.ProjectId>)
     /// Keeps a project out of the picker, or brings it back.
-    ShowOrHide(model.ProjectId)
+    ShowOrHide(core.ProjectId)
     AddProject, ManageProjects
     Access(model.conversation.Access), Model(str)
-    Account(model.AccountId), Harness(model.accounts.LocalProvider), ManageAccounts
+    Account(core.AccountId), Harness(model.accounts.LocalProvider), ManageAccounts
 }
 /// Its id in the menu.
 fn Act.key(a: Act) -> str {

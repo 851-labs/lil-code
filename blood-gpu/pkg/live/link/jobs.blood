@@ -6,24 +6,24 @@ namespace live.link
 pub enum Job {
     Start {
         ticket: live.Ticket
-        id: model.RequestId
+        id: core.RequestId
         start: live.sync.ThreadStart
         access: model.conversation.Access
         prompt: str
     }
     Reply {
         ticket: live.Ticket
-        id: model.RequestId
-        project: Option<model.ProjectId>
-        thread: model.ThreadId
-        head: model.TurnId
+        id: core.RequestId
+        project: Option<core.ProjectId>
+        thread: core.ThreadId
+        head: core.TurnId
         access: model.conversation.Access
         prompt: str
     }
     Stop { ticket: live.Ticket, turn: live.sync.Receipt }
-    Decide { ticket: live.Ticket, thread: model.ThreadId, details: str, allow: bool, subscription: bool }
+    Decide { ticket: live.Ticket, thread: core.ThreadId, details: str, allow: bool, subscription: bool }
     /// Without answers the question is skipped.
-    Answer { ticket: live.Ticket, thread: model.ThreadId, question: model.QuestionId, answers: Vec<str> }
+    Answer { ticket: live.Ticket, thread: core.ThreadId, question: core.QuestionId, answers: Vec<str> }
     Arrange { ticket: live.Ticket, edit: model.workspace.SidebarEdit }
 }
 
@@ -34,7 +34,7 @@ pub enum Answer {
     /// `section` is the server's ID for a section this edit made.
     Sidebar {
         ticket: live.Ticket
-        section: Option<model.SectionId> = .None
+        section: Option<core.SectionId> = .None
         /// How many reads had begun by then. Only a later one is sure to have the edit.
         begun: u64 = 0
         failure: Option<live.service.Failure> = .None
@@ -93,8 +93,8 @@ priv fn answer(ticket: live.Ticket, result: Result<live.sync.Receipt, live.servi
 /// encoded a second time under the same ID. A new one checks the project's folder first.
 priv fn live.sync.Api.deliver(
     a: live.sync.Api
-    id: model.RequestId
-    project: Option<model.ProjectId>
+    id: core.RequestId
+    project: Option<core.ProjectId>
     fresh: Result<live.sync.Prepared, live.service.Failure>
 ) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
     let saved = a.outbox.find(id)
@@ -123,7 +123,7 @@ priv fn live.sync.Api.stop_now(
 /// Reads the action once more, and answers only if it is still exactly what the person saw.
 priv fn live.sync.Api.decide_now(
     a: live.sync.Api
-    thread: model.ThreadId
+    thread: core.ThreadId
     details: str
     allow: bool
     subscription: bool
@@ -140,8 +140,8 @@ priv fn live.sync.Api.decide_now(
 /// Reads the question once more, and answers only if the turn still waits for exactly that one.
 priv fn live.sync.Api.answer_now(
     a: live.sync.Api
-    thread: model.ThreadId
-    question: model.QuestionId
+    thread: core.ThreadId
+    question: core.QuestionId
     answers: Vec<str>
 ) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
     let page = a.transcript(thread, .None)?
@@ -157,7 +157,7 @@ priv fn live.sync.Api.answer_now(
 priv fn live.sync.Api.arrange_now(
     a: live.sync.Api
     edit: model.workspace.SidebarEdit
-) -> Option<model.SectionId> needs { live.sync.Host } fails { live.service.Failure } {
+) -> Option<core.SectionId> needs { live.sync.Host } fails { live.service.Failure } {
     let p = a.arrange(live.sync.fresh_request()?, edit)?
     let first = try a.send(p)
     let text = if first is .Err(f) && f.uncertain() { a.settle(p)? } else { first? }

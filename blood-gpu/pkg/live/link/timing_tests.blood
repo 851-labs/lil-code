@@ -28,13 +28,13 @@ priv fn Ends.soon(
 }
 /// A connected link that shows the conversation as it is now.
 priv fn Ends.begin(l: Ends) needs { std.tasks.Tasks, Play } fails { live.service.Failure } {
-    tell(l.notes, Note.Opened { shown: Shown { threads: [model.ThreadId.new("t")] } })
+    tell(l.notes, Note.Opened { shown: Shown { threads: [core.ThreadId.new("t")] } })
     tell(l.notes, Note.Connect)
     let _ = l.soon() { w => shows(w, Play.look().revision) }?
 }
 /// The lists and the open conversation, both as of `revision`.
 priv fn shows(w: Snapshot, revision: u64) -> bool {
-    let page = w.transcripts.get_view(model.ThreadId.new("t"))
+    let page = w.transcripts.get_view(core.ThreadId.new("t"))
     w.phase is .Ready && w.threads.len() == 1 && w.threads[0].title == "$revision"
         && page is .Some(t) && t.thread.title == "$revision"
 }
@@ -92,8 +92,8 @@ priv fn storm(
         let (luck, wait) = (rng.below(6), rng.below(60))
         Play.change() { w => {
             w.revision += 1
-            let here: live.sync.Pulse = .Changed(.Some(model.ProjectId.new("p")))
-            let there: live.sync.Pulse = .Changed(.Some(model.ProjectId.new("elsewhere")))
+            let here: live.sync.Pulse = .Changed(.Some(core.ProjectId.new("p")))
+            let there: live.sync.Pulse = .Changed(.Some(core.ProjectId.new("elsewhere")))
             match luck {
                 0 => ()
                 1 => { w.hints.append_move([here.clone(), here.clone(), here]) }

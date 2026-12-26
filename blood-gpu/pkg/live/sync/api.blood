@@ -32,17 +32,17 @@ fn Hello.is_old(h: Hello) -> bool { !h.capabilities.contains("conversationAccess
 @std.Json(rename_all: "camelCase")
 priv struct GrantBody {
     scopes: Vec<str>
-    project_id: Option<model.ProjectId>
-    account_id: Option<model.AccountId>
+    project_id: Option<core.ProjectId>
+    account_id: Option<core.AccountId>
     allow_host_shell: bool
 }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 priv struct GrantRequest {
-    request_id: model.RequestId
+    request_id: core.RequestId
     scopes: Vec<str>
-    project_id: Option<model.ProjectId>
-    account_id: Option<model.AccountId>
+    project_id: Option<core.ProjectId>
+    account_id: Option<core.AccountId>
     allow_host_shell: bool
 }
 
@@ -55,7 +55,7 @@ fn grant_request(device: str, generation: u64) -> str {
     })
     let id = live.service.sha256_hex("$device/$generation/$body")
     std.json.encode(GrantRequest {
-        request_id: model.RequestId.new("blood-grant-v1-$id"), scopes, project_id: .None, account_id: .None
+        request_id: core.RequestId.new("blood-grant-v1-$id"), scopes, project_id: .None, account_id: .None
         allow_host_shell: false
     })
 }
@@ -114,7 +114,7 @@ fn Api.read<T: std.Json>(a: Api, m: Method, body: str) -> T needs { Host } fails
 fn Api.prepare(
     a: Api
     m: Method
-    request_id: model.RequestId
+    request_id: core.RequestId
     body: str
     label: str
 ) -> Prepared fails { live.service.Failure } {

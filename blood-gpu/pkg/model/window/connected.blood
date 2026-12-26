@@ -25,7 +25,7 @@ pub fn App.bind(mut app: App, move drafts: WindowDrafts) {
     app.drafts = move drafts
 }
 
-fn App.row(app: App, id: model.ThreadId) -> Option<view model.workspace.ConversationRow> {
+fn App.row(app: App, id: core.ThreadId) -> Option<view model.workspace.ConversationRow> {
     if app.state.threads.find_index({ r => r.id == id }) is .Some(i) { app.state.threads.get_view(i) } else { .None }
 }
 fn App.replace_row(mut app: App, row: model.workspace.ConversationRow) {
@@ -51,7 +51,7 @@ fn App.project_window(mut app: App) {
     app.projects = if state.project_id is .None { [] } else { [state.project.clone()] }
     // Without an account there is still a provider with its models to show.
     app.accounts = [model.accounts.Account {
-        id: state.account_id.clone() ?? model.AccountId {}, name: state.account_name.clone()
+        id: state.account_id.clone() ?? core.AccountId {}, name: state.account_name.clone()
         provider: state.provider.clone(), models
         connected: if state.has_account() { [.Mac] } else { [] }
     }]
@@ -83,11 +83,11 @@ priv fn model.workspace.ConnectedState.shown_draft(
     }
 }
 
-struct Placement { pinned: bool = false, section: Option<model.SectionId> = .None, position: Option<u64> = .None }
+struct Placement { pinned: bool = false, section: Option<core.SectionId> = .None, position: Option<u64> = .None }
 
 /// A pinned conversation shows only there, whichever section it's in.
 priv fn model.workspace.ConversationDirectory.placement(
-    d: model.workspace.ConversationDirectory, id: model.ThreadId
+    d: model.workspace.ConversationDirectory, id: core.ThreadId
 ) -> Placement {
     if d.pinned.find_index({ p => p == id }) is .Some(i) { return Placement { pinned: true, position: .Some(i) } }
     for section in d.sections {

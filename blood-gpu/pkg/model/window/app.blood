@@ -33,7 +33,7 @@ pub struct App {
     pub projects: Vec<str> = []
     pub project: str = ""
     /// The open conversation, unless that is a new one.
-    pub selected: Option<model.ThreadId> = .None
+    pub selected: Option<core.ThreadId> = .None
     /// Whether the conversations come from a workspace. `state` is its last snapshot.
     pub connected: bool = false
     pub state: model.workspace.ConnectedState = model.workspace.ConnectedState {}
@@ -61,7 +61,7 @@ priv struct SampleState {
     /// The messages for new conversations in the projects not shown.
     inactive: Map<str, model.conversation.Draft> = Map.new()
     /// The run that may still change each conversation.
-    runs: Map<model.ThreadId, model.conversation.RunId> = Map.new()
+    runs: Map<core.ThreadId, model.conversation.RunId> = Map.new()
 }
 /// A project of a window without a workspace.
 pub struct ProjectBranches { pub project: str, pub branches: Vec<str> }
@@ -87,14 +87,14 @@ pub enum Action {
     /// Sends the unconfirmed message again, exactly as it was.
     RetryPending
     /// Runs a failed turn again.
-    Retry(model.ThreadId)
-    Respond { thread: model.ThreadId, approval: model.conversation.Approval, allow: bool }
+    Retry(core.ThreadId)
+    Respond { thread: core.ThreadId, approval: model.conversation.Approval, allow: bool }
     /// One answer for each field, or none to let the turn go on without them.
-    Answer { thread: model.ThreadId, question: model.conversation.Question, answers: Vec<str> }
+    Answer { thread: core.ThreadId, question: model.conversation.Question, answers: Vec<str> }
     RetrySave
 
     /// Answers `Run`, once for each event.
-    Receive { thread: model.ThreadId, run: model.conversation.RunId, event: model.conversation.Event }
+    Receive { thread: core.ThreadId, run: model.conversation.RunId, event: model.conversation.Event }
     /// Answers `Confirm`.
     Confirmed { ticket: Ticket, accepted: bool }
     /// Answers `Request`.
@@ -110,19 +110,19 @@ pub enum Choice {
     NewThread
     /// A new conversation in this project.
     New(str)
-    Select(model.ThreadId)
+    Select(core.ThreadId)
     AddProject
     /// Without one a message has no files. A sample knows its projects by name.
-    Project(Option<model.ProjectId>)
+    Project(Option<core.ProjectId>)
     AddAccount
     Organize(ThreadOrganization)
     /// How every window of this workspace groups its sidebar. A sample's sidebar decides alone.
     GroupBy(model.workspace.SidebarGrouping)
     Host(model.accounts.Host)
-    Account(model.AccountId)
+    Account(core.AccountId)
     Model(str)
     /// Connects or disconnects a sample account on a host.
-    Connection { account: model.AccountId, host: model.accounts.Host, enabled: bool }
+    Connection { account: core.AccountId, host: model.accounts.Host, enabled: bool }
 }
 
 /// What the window has to do now.
@@ -130,7 +130,7 @@ pub enum Effect {
     /// Draw everything again.
     Changed
     /// Only the end of this transcript changed.
-    Output { thread: model.ThreadId }
+    Output { thread: core.ThreadId }
     /// Play the turn and report each event with `Receive`. Stop when `app.is_running(thread, run)` says no.
     Run(model.conversation.Turn)
     /// Ask the workspace for another snapshot.
@@ -154,8 +154,8 @@ pub fn App.alone(
     App { project: names[0].clone(), projects: names, sample: SampleState { branches: projects }, accounts, threads }
 }
 
-pub fn App.index(app: App, id: model.ThreadId) -> Option<u64> { app.threads.find_index { t => t.id == id } }
-pub fn App.thread(app: App, id: model.ThreadId) -> Option<view model.conversation.Conversation> {
+pub fn App.index(app: App, id: core.ThreadId) -> Option<u64> { app.threads.find_index { t => t.id == id } }
+pub fn App.thread(app: App, id: core.ThreadId) -> Option<view model.conversation.Conversation> {
     if app.index(id) is .Some(i) { app.threads.get_view(i) } else { .None }
 }
 /// Where the open conversation is in `threads`.
@@ -171,7 +171,7 @@ pub fn App.draft(app: App) -> view model.conversation.Draft {
 }
 
 pub fn App.account(app: App) -> Option<model.accounts.Account> {
-    let id = app.draft().identity.account_id.clone() ?? model.AccountId {}
+    let id = app.draft().identity.account_id.clone() ?? core.AccountId {}
     app.accounts.find({ a => a.id == id })
 }
 /// The project's path, or its name when it has none.
@@ -257,7 +257,7 @@ fn App.can_answer(app: App) -> bool {
     app.connected && !app.browsing() && !app.busy() && app.phase() is .Asking(_) && app.state.can_decide()
 }
 /// Whether events of this run still count.
-pub fn App.is_running(app: App, thread: model.ThreadId, run: model.conversation.RunId) -> bool {
+pub fn App.is_running(app: App, thread: core.ThreadId, run: model.conversation.RunId) -> bool {
     app.sample.runs.get_view(thread) is .Some(latest) && latest == run
 }
 

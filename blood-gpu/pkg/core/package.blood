@@ -1,0 +1,2 @@
+/// The names that every feature shares: the server's IDs, and tickets for answers.
+Package { name: "core" }

@@ -5,7 +5,7 @@ namespace live.sync
 @derive(std.Json, Eq)
 struct Prepared {
     method: Method
-    request_id: model.RequestId
+    request_id: core.RequestId
     /// What the person asked for, in their words. Never holds a secret.
     label: str
     authority: Authority
@@ -21,8 +21,8 @@ fn fresh_id() -> str needs { std.sys.Random } fails { live.service.Failure } {
 }
 
 /// The same, as the ID of a command.
-fn fresh_request() -> model.RequestId needs { std.sys.Random } fails { live.service.Failure } {
-    model.RequestId { text: fresh_id()? }
+fn fresh_request() -> core.RequestId needs { std.sys.Random } fails { live.service.Failure } {
+    core.RequestId { text: fresh_id()? }
 }
 
 /// More than any server accepts in one request.
@@ -45,17 +45,17 @@ fn Outbox.save(o: Outbox, p: Prepared) needs { std.sys.Fs } fails { live.service
     ) ?? fail .Invalid("Can’t save this action, so it wasn’t sent.")
 }
 
-fn Outbox.holds(o: Outbox, request_id: model.RequestId) -> bool needs { std.sys.Fs } {
+fn Outbox.holds(o: Outbox, request_id: core.RequestId) -> bool needs { std.sys.Fs } {
     std.sys.Fs.exists(o.path(request_id)) ?? false
 }
 
-fn Outbox.find(o: Outbox, request_id: model.RequestId) -> Option<Prepared> needs { std.sys.Fs } {
+fn Outbox.find(o: Outbox, request_id: core.RequestId) -> Option<Prepared> needs { std.sys.Fs } {
     read_saved(o.path(request_id))
 }
 
 /// The outcome is known, or the person chose to stop tracking it. A file that can't be removed is offered again
 /// later, and the server knows its request ID.
-fn Outbox.resolve(o: Outbox, request_id: model.RequestId) needs { std.sys.Fs } {
+fn Outbox.resolve(o: Outbox, request_id: core.RequestId) needs { std.sys.Fs } {
     std.sys.Fs.remove(o.path(request_id)) ?? ()
 }
 
@@ -78,6 +78,6 @@ priv fn read_saved(path: str) -> Option<Prepared> needs { std.sys.Fs } {
     let text = (live.service.read_private(path, COMMAND_LIMIT) ?? return .None) ?? return .None
     try std.json.decode<Prepared>(text)
 }
-priv fn Outbox.path(o: Outbox, request_id: model.RequestId) -> str {
+priv fn Outbox.path(o: Outbox, request_id: core.RequestId) -> str {
     std.path.join(o.folder, live.service.sha256_hex(request_id.text))
 }

@@ -10,10 +10,10 @@ struct Seat {
     /// Its name in the saved drafts, once it has some.
     saved: Option<str> = .None
     /// The destination of a new conversation.
-    project: Option<model.ProjectId> = .None
-    account: Option<model.AccountId> = .None
+    project: Option<core.ProjectId> = .None
+    account: Option<core.AccountId> = .None
     /// The open conversation, as last shown.
-    selected: Option<model.ThreadId> = .None
+    selected: Option<core.ThreadId> = .None
     /// Whose drafts the editor holds now.
     bound: Option<live.sync.DraftScope> = .None
     moving: Option<Move> = .None
@@ -31,7 +31,7 @@ struct Seat {
 /// A window on its way to other drafts. Until they are read it can't be edited.
 struct Move {
     /// The conversation to open there.
-    thread: Option<model.ThreadId>
+    thread: Option<core.ThreadId>
     /// `Seat.leave` finds it in the editor. Whoever makes a move has to say when there is none.
     carried: Option<Carried>
     asked: Option<live.sync.DraftScope> = .None
@@ -41,7 +41,7 @@ struct Carried { draft: model.workspace.SavedDraft, from: live.sync.DraftScope, 
 
 fn Seat.is_moving(s: Seat) -> bool { s.moving is .Some(_) || s.bound is .None }
 fn Seat.is_waiting(s: Seat) -> bool { s.choosing || s.connecting is .Some(_) }
-fn Seat.goes_to(s: Seat, project: Option<model.ProjectId>, account: Option<model.AccountId>) -> bool {
+fn Seat.goes_to(s: Seat, project: Option<core.ProjectId>, account: Option<core.AccountId>) -> bool {
     s.project == project && s.account == account
 }
 fn Seat.scope(s: Seat, app: model.window.App) -> WindowScope {
@@ -55,8 +55,8 @@ fn Seat.scope(s: Seat, app: model.window.App) -> WindowScope {
 /// Sends the window elsewhere. An unsent new message comes along, but not the access it was
 /// given, and not one that the server may already have.
 fn Seat.leave(
-    mut s: Seat, app: model.window.App, project: Option<model.ProjectId>, account: Option<model.AccountId>
-    thread: Option<model.ThreadId>
+    mut s: Seat, app: model.window.App, project: Option<core.ProjectId>, account: Option<core.AccountId>
+    thread: Option<core.ThreadId>
 ) {
     let window = app.drafts.value.clone()
     let unsent = window.selected is .None && window.fresh.request is .None
@@ -152,8 +152,8 @@ priv fn Desk.settle_in(mut d: Desk, i: u64, app: model.window.App) -> Vec<Errand
 }
 
 /// The account used last, then the newest connection, then any that works.
-priv fn live.link.Snapshot.first_account(w: live.link.Snapshot) -> Option<model.AccountId> {
-    let wanted: Vec<model.AccountId> = if w.known.last.account is .Some(id) { [id.clone()] } else { [] }
+priv fn live.link.Snapshot.first_account(w: live.link.Snapshot) -> Option<core.AccountId> {
+    let wanted: Vec<core.AccountId> = if w.known.last.account is .Some(id) { [id.clone()] } else { [] }
     for a in w.known.accounts { wanted.push(a.id.clone()) }
     for a in w.accounts { wanted.push(a.account_id.clone()) }
     for id in move wanted {

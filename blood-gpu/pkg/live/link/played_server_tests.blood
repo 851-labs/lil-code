@@ -100,7 +100,7 @@ priv fn World.answer(mut w: World, method: str) -> Result<str, live.service.Fail
             group_by: "none", pinned_thread_ids: []
             sections: [
                 live.sync.SectionRecord {
-                    section_id: model.SectionId.new("s${n + 1}"), name: "Work", thread_ids: []
+                    section_id: core.SectionId.new("s${n + 1}"), name: "Work", thread_ids: []
                 } for n in 0..w.made
             ]
         }))
@@ -121,7 +121,7 @@ priv fn World.page(w: World) -> live.sync.Transcript fails { std.json.Bad } {
     let page = live.sync.page(1, 1, .None, "")?
     page.sequence = w.revision.to_i64()
     page.thread.title = "${w.revision}"
-    page.thread.project_id = .Some(model.ProjectId.new("p"))
+    page.thread.project_id = .Some(core.ProjectId.new("p"))
     page
 }
 

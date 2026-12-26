@@ -37,7 +37,7 @@ pub fn WindowDrafts.lasting(move value: model.workspace.SavedWindow, move sessio
     WindowDrafts { value: move value, persistent: true, session: move session }
 }
 
-pub fn WindowDrafts.select(mut d: WindowDrafts, id: Option<model.ThreadId>) {
+pub fn WindowDrafts.select(mut d: WindowDrafts, id: Option<core.ThreadId>) {
     if d.value.selected == id { return }
     d.value = d.value.for_recovery()
     d.value.selected = id.clone()
@@ -45,7 +45,7 @@ pub fn WindowDrafts.select(mut d: WindowDrafts, id: Option<model.ThreadId>) {
 }
 
 /// The draft for a conversation, or the one for a new conversation.
-pub fn WindowDrafts.input(d: WindowDrafts, id: Option<model.ThreadId>) -> model.workspace.SavedDraft {
+pub fn WindowDrafts.input(d: WindowDrafts, id: Option<core.ThreadId>) -> model.workspace.SavedDraft {
     let .Some(thread) = id else { return d.value.fresh.clone() }
     d.value.threads.get_cloned(thread.text) ?? model.workspace.SavedDraft {}
 }
@@ -60,7 +60,7 @@ pub fn WindowDrafts.input(d: WindowDrafts, id: Option<model.ThreadId>) -> model.
 
 /// Changing anything that is sent, access included, starts a new request.
 pub fn WindowDrafts.edit(
-    mut d: WindowDrafts, input: model.conversation.Input, id: Option<model.ThreadId>, grant: model.conversation.Grant
+    mut d: WindowDrafts, input: model.conversation.Input, id: Option<core.ThreadId>, grant: model.conversation.Grant
 ) -> Edited {
     if !input.is_allowed(id is .Some(_), grant) {
         d.write(input.text, id)
@@ -78,7 +78,7 @@ pub fn WindowDrafts.edit(
 }
 
 /// Changes only the text. That is all that can change while an account or folder is being checked.
-fn WindowDrafts.write(mut d: WindowDrafts, text: str, id: Option<model.ThreadId>) {
+fn WindowDrafts.write(mut d: WindowDrafts, text: str, id: Option<core.ThreadId>) {
     let previous = d.input(id)
     if previous.text == text { return }
     d.replace(model.workspace.SavedDraft { text: text.clone(), request: .None, ..previous }, id)
@@ -86,7 +86,7 @@ fn WindowDrafts.write(mut d: WindowDrafts, text: str, id: Option<model.ThreadId>
 
 /// Gives the draft a request ID. A retry keeps its first ID, model and prior turn.
 pub fn WindowDrafts.begin_submission(
-    mut d: WindowDrafts, id: Option<model.ThreadId>, initial_model: str, head: Option<model.TurnId>
+    mut d: WindowDrafts, id: Option<core.ThreadId>, initial_model: str, head: Option<core.TurnId>
 ) -> Option<model.workspace.SavedDraft> {
     let draft = d.input(id)
     if d.value.selected != id || !model.words.has_message(draft.text) { return .None }
@@ -102,7 +102,7 @@ pub fn WindowDrafts.begin_submission(
 
 /// The thread moved on. Keeps the text, and asks for access again.
 fn WindowDrafts.reject_stale(
-    mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: Option<model.ThreadId>
+    mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: Option<core.ThreadId>
 ) -> bool {
     if submitted.request.is_none() || d.input(id) != submitted { return false }
     d.replace(model.workspace.SavedDraft { request: .None, access: .None, ..submitted.clone() }, id)
@@ -110,21 +110,21 @@ fn WindowDrafts.reject_stale(
 }
 
 /// The client refused the message before sending it. Nothing is pending.
-fn WindowDrafts.withdraw(mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: Option<model.ThreadId>) {
+fn WindowDrafts.withdraw(mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: Option<core.ThreadId>) {
     if d.input(id) == submitted { d.replace(model.workspace.SavedDraft { request: .None, ..submitted.clone() }, id) }
 }
 
 /// Clears only the submitted copy. A late receipt can't consume a new edit or
 /// a different request, even when the selection has changed since.
 fn WindowDrafts.acknowledge(
-    mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: Option<model.ThreadId>
+    mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: Option<core.ThreadId>
 ) -> bool {
     if submitted.request.is_none() || d.input(id) != submitted { return false }
     d.replace(model.workspace.SavedDraft {}, id)
     true
 }
 
-priv fn WindowDrafts.replace(mut d: WindowDrafts, move draft: model.workspace.SavedDraft, id: Option<model.ThreadId>) {
+priv fn WindowDrafts.replace(mut d: WindowDrafts, move draft: model.workspace.SavedDraft, id: Option<core.ThreadId>) {
     if draft == d.input(id) { return }
     match id {
         .None => { d.value.fresh = move draft }

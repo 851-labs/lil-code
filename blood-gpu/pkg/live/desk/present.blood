@@ -5,10 +5,10 @@ namespace live.desk
 @derive(Eq)
 pub struct WindowScope {
     /// The project and account of a new conversation.
-    pub project: Option<model.ProjectId> = .None
-    pub account: Option<model.AccountId> = .None
+    pub project: Option<core.ProjectId> = .None
+    pub account: Option<core.AccountId> = .None
     /// The open conversation, which brings its own project and account.
-    pub selected: Option<model.ThreadId> = .None
+    pub selected: Option<core.ThreadId> = .None
     /// The open draft was sent and never confirmed.
     pub unconfirmed: bool = false
 }
@@ -65,7 +65,7 @@ pub fn live.link.Snapshot.show(w: live.link.Snapshot, scope: WindowScope, now: u
 }
 
 /// `HEAD` is whatever the project's folder has checked out.
-priv fn live.link.Snapshot.branch_choices(w: live.link.Snapshot, project: Option<model.ProjectId>) -> Vec<str> {
+priv fn live.link.Snapshot.branch_choices(w: live.link.Snapshot, project: Option<core.ProjectId>) -> Vec<str> {
     let .Some(id) = project else { return [] }
     let out: Vec<str> = ["HEAD"]
     if w.branches.get_view(id) is .Some(names) { out.append_move(names.to_owned()) }
@@ -80,7 +80,7 @@ priv fn live.link.Snapshot.add_elsewhere(w: live.link.Snapshot, mut s: model.wor
         if s.threads.find_index({ r => r.id == t.thread_id }) is .Some(_) { continue }
         let owner = if t.account_id is .Some(id) && w.account(id) is .Some(a) { w.connected(a) } else {
             model.workspace.ConnectedAccount {
-                id: t.account_id.clone() ?? model.AccountId {}, name: "Unavailable account"
+                id: t.account_id.clone() ?? core.AccountId {}, name: "Unavailable account"
                 provider: model.accounts.Provider.from_agent(t.agent)
             }
         }
@@ -98,7 +98,7 @@ priv fn live.link.Snapshot.add_elsewhere(w: live.link.Snapshot, mut s: model.wor
     }
 }
 
-fn live.link.Snapshot.project_name(w: live.link.Snapshot, project: Option<model.ProjectId>) -> str {
+fn live.link.Snapshot.project_name(w: live.link.Snapshot, project: Option<core.ProjectId>) -> str {
     let .Some(id) = project else { return "No project" }
     if w.project(id) is .Some(p) { p.name.clone() } else { "Unavailable Project" }
 }
@@ -120,7 +120,7 @@ fn live.link.Snapshot.harnesses(w: live.link.Snapshot) -> Vec<model.workspace.Ha
     out
 }
 /// Whether the account is there and can answer.
-fn live.link.Snapshot.has_connected(w: live.link.Snapshot, account: model.AccountId) -> bool {
+fn live.link.Snapshot.has_connected(w: live.link.Snapshot, account: core.AccountId) -> bool {
     w.account(account) is .Some(a) && !w.connected(a).needs_connection
 }
 fn live.link.Snapshot.connected(w: live.link.Snapshot, a: live.sync.AccountRecord) -> model.workspace.ConnectedAccount {
@@ -136,7 +136,7 @@ fn live.link.Snapshot.connected(w: live.link.Snapshot, a: live.sync.AccountRecor
 priv fn live.link.Snapshot.row(
     w: live.link.Snapshot
     t: live.sync.ThreadRecord
-    selected: Option<model.ThreadId>
+    selected: Option<core.ThreadId>
     subscription: bool
     now: u64
 ) -> model.workspace.ConversationRow {
@@ -161,7 +161,7 @@ priv fn live.link.Snapshot.row(
             let (id, folder) = if move approval is .Some(a) {
                 (Option.Some(a.approval_id), a.cwd)
             } else {
-                (Option<model.ApprovalId>.None, details.clone())
+                (Option<core.ApprovalId>.None, details.clone())
             }
             row.status = .Approval { id, summary, folder, details }
         }
@@ -235,7 +235,7 @@ priv fn live.link.Snapshot.permit(
 priv fn live.link.Snapshot.permit_open(
     w: live.link.Snapshot
     mut s: model.workspace.ConnectedState
-    id: model.ThreadId
+    id: core.ThreadId
     now: u64
 ) -> (str, Option<model.workspace.Recovery>) {
     let .Some(t) = w.thread(id) else { return ("Conversation unavailable · Refresh", .Some(.Refresh)) }

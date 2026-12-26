@@ -32,7 +32,7 @@ pub fn Access.name(a: Access) -> str {
     pub action: str
     pub folder: str
     /// The server's own ID for the request. A simulated one has none.
-    pub server_id: Option<model.ApprovalId> = .None
+    pub server_id: Option<core.ApprovalId> = .None
     pub details: str = ""
 }
 
@@ -66,12 +66,12 @@ pub fn Phase.can_send(p: Phase) -> bool { p is .Idle || p is .Failed(_) }
 
 /// The server's summary of a conversation, for the list of all of them.
 @derive(Eq) pub struct DirectoryEntry {
-    pub id: model.ThreadId
+    pub id: core.ThreadId
     pub owner_id: str
     pub host: str
-    pub project_id: Option<model.ProjectId> = .None
+    pub project_id: Option<core.ProjectId> = .None
     pub project: str
-    pub account_id: Option<model.AccountId> = .None
+    pub account_id: Option<core.AccountId> = .None
     pub provider: model.accounts.Provider
     /// Whether this app can go on with it: it's from this Mac, in a trusted folder and nothing about it is unknown.
     /// Only tests read this until the app connects to the server. Then opening one that can't be resumed doesn't
@@ -86,12 +86,12 @@ pub fn Phase.can_send(p: Phase) -> bool { p is .Idle || p is .Failed(_) }
 }
 
 pub struct Conversation {
-    pub id: model.ThreadId
+    pub id: core.ThreadId
     pub project: str
     pub title: str
     pub age: str = "now"
     pub pinned: bool = false
-    pub section_id: Option<model.SectionId> = .None
+    pub section_id: Option<core.SectionId> = .None
     pub archived: bool = false
     /// The server's summary, when there is one.
     pub directory_entry: Option<DirectoryEntry> = .None
@@ -139,7 +139,7 @@ pub fn entries(move blocks: Vec<Block>) -> Vec<Entry> {
 /// Everything a client needs to run a turn.
 pub struct Turn {
     pub run: RunId = RunId {}
-    pub thread: model.ThreadId
+    pub thread: core.ThreadId
     pub project: str
     pub input: Draft
     /// Set when the turn continues after an approval.

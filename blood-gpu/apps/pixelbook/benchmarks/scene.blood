@@ -66,8 +66,8 @@ enum SceneMsg { Window(client.demo.Msg), Do(Deed), Append(str) }
 
 struct Stage {
     demo: client.demo.Demo
-    thread: model.ThreadId
-    other: model.ThreadId
+    thread: core.ThreadId
+    other: core.ThreadId
     /// The entry that opens the middle turn, or empty.
     middle: str
     /// Every refresh draws a frame, whether anything changed or not.

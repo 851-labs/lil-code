@@ -5,9 +5,9 @@ priv enum NameMsg { Edit(ui.FieldChange), Commit, Cancel, At { field: ui.Id, lis
 
 @derive(Eq) priv enum Named {
     /// A new section, and the conversation that goes into it.
-    NewSection(Option<model.ThreadId>)
-    Section(model.SectionId)
-    Thread(model.ThreadId)
+    NewSection(Option<core.ThreadId>)
+    Section(core.SectionId)
+    Thread(core.ThreadId)
 }
 
 struct NameEditor {
@@ -57,12 +57,12 @@ fn NameEditor.hint(e: NameEditor, app: model.window.App) -> str {
 }
 
 /// Names a new section, for the conversation `moving` if there is one.
-fn Sidebar.name_section(mut s: Sidebar, moving: Option<model.ThreadId>, app: model.window.App, now: u64) {
+fn Sidebar.name_section(mut s: Sidebar, moving: Option<core.ThreadId>, app: model.window.App, now: u64) {
     let row = if moving is .Some(id) { thread_key(id) } else { "" }
     let what: Named = .NewSection(moving.clone())
     s.edit_name(Naming { what, title: "New Section", label: "Section name", current: "", row }, app, now)
 }
-fn Sidebar.rename_section(mut s: Sidebar, id: model.SectionId, app: model.window.App, now: u64) {
+fn Sidebar.rename_section(mut s: Sidebar, id: core.SectionId, app: model.window.App, now: u64) {
     let .Some(i) = app.section_index(id) else { return }
     let n = Naming {
         what: .Section(id.clone()), title: "Rename Section", label: "Section name"
@@ -70,7 +70,7 @@ fn Sidebar.rename_section(mut s: Sidebar, id: model.SectionId, app: model.window
     }
     s.edit_name(move n, app, now)
 }
-fn Sidebar.name_thread(mut s: Sidebar, id: model.ThreadId, app: model.window.App, now: u64) {
+fn Sidebar.name_thread(mut s: Sidebar, id: core.ThreadId, app: model.window.App, now: u64) {
     let title = if app.thread(id) is .Some(t) { t.title.clone() } else { return }
     let n = Naming {
         what: .Thread(id.clone()), title: "Rename Thread", label: "Thread name", current: title, row: thread_key(id)

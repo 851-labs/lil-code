@@ -5,7 +5,7 @@ namespace model.samples
 priv const SERVER_LOOKS: u64 = 400
 
 /// Waits for the answer to `ticket`. Only that one may come. `rest` lets the layer work.
-priv fn answer_to(ticket: model.Ticket, rest: || -> () from { rest }) -> (str, model.server.ServerReport)
+priv fn answer_to(ticket: core.Ticket, rest: || -> () from { rest }) -> (str, model.server.ServerReport)
     needs { model.server.Service } {
     for _ in 0..SERVER_LOOKS {
         for heard in move model.server.Service.take() {
@@ -20,7 +20,7 @@ priv fn answer_to(ticket: model.Ticket, rest: || -> () from { rest }) -> (str, m
     ("no answer", model.server.ServerReport {})
 }
 
-priv fn words_of(ticket: model.Ticket, rest: || -> () from { rest }) -> str needs { model.server.Service } {
+priv fn words_of(ticket: core.Ticket, rest: || -> () from { rest }) -> str needs { model.server.Service } {
     let (words, _) = answer_to(ticket) { => rest() }
     words
 }

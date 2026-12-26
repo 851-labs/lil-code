@@ -32,7 +32,7 @@ fn Transcript.before_history(move page: Transcript, history: Transcript) -> Tran
 fn Transcript.last_turn(t: Transcript) -> Option<view TurnRecord> {
     if t.turns.is_empty() { .None } else { t.turns.get_view(t.turns.len() - 1) }
 }
-priv fn Transcript.turn_index(t: Transcript, id: model.TurnId) -> Option<u64> {
+priv fn Transcript.turn_index(t: Transcript, id: core.TurnId) -> Option<u64> {
     t.turns.find_index { x => x.turn_id == id }
 }
 priv fn Transcript.has_item(t: Transcript, id: str) -> bool { t.items.find_index({ x => x.item_id == id }) is .Some(_) }

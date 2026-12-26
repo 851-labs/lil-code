@@ -199,7 +199,7 @@ priv fn App.choose_in_sample(mut app: App, move choice: Choice) -> Vec<Effect> {
 }
 
 /// Shows a conversation, or a new one, and swaps the project's fresh draft.
-priv fn App.open(mut app: App, id: Option<model.ThreadId>, project: str) {
+priv fn App.open(mut app: App, id: Option<core.ThreadId>, project: str) {
     if app.selected == id && app.project == project { return }
     // A choice made before typing doesn't outlive the visit.
     if !model.words.has_message(app.draft().text) {

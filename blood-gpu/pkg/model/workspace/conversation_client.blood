@@ -4,21 +4,21 @@ namespace model.workspace
 
 pub struct ConversationRequest {
     /// Without one it starts a new conversation.
-    pub thread: Option<model.ThreadId>
+    pub thread: Option<core.ThreadId>
     pub action: RequestAction
 }
 pub enum RequestAction {
     Submit(SavedDraft)
     Stop
     /// The details are the exact bytes that were shown.
-    Decide { approval: model.ApprovalId, details: str, allow: bool }
+    Decide { approval: core.ApprovalId, details: str, allow: bool }
     /// Without answers the question is skipped.
-    Answer { question: model.QuestionId, answers: Vec<str> }
+    Answer { question: core.QuestionId, answers: Vec<str> }
 }
 
 /// The server took the request. The row, when there is one, is already up to
 /// date. Otherwise the next snapshot brings it.
-pub struct ConversationReceipt { pub thread: model.ThreadId, pub row: Option<ConversationRow> = .None }
+pub struct ConversationReceipt { pub thread: core.ThreadId, pub row: Option<ConversationRow> = .None }
 
 @derive(Copy, Eq) pub enum ConversationFailure {
     /// Refused before sending.

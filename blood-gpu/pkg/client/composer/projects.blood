@@ -2,18 +2,18 @@
 namespace client.composer
 
 @derive(Eq) priv enum ProjectCatalog {
-    Workspace { folders: Vec<model.workspace.Project>, hidden: Vec<model.ProjectId> }
+    Workspace { folders: Vec<model.workspace.Project>, hidden: Vec<core.ProjectId> }
     Samples(Vec<str>)
 }
 @derive(Eq) struct ProjectMenu {
     catalog: ProjectCatalog
     name: str
     /// The chosen project. A sample knows it by name.
-    id: Option<model.ProjectId>
+    id: Option<core.ProjectId>
     path: str
 }
 
-priv fn project_menu(app: model.window.App, hidden: Vec<model.ProjectId>) -> ProjectMenu {
+priv fn project_menu(app: model.window.App, hidden: Vec<core.ProjectId>) -> ProjectMenu {
     if app.connected {
         return ProjectMenu {
             catalog: .Workspace { folders: app.state.projects.clone(), hidden: hidden.clone() }

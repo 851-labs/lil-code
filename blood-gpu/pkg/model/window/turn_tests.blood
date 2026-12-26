@@ -155,7 +155,7 @@ fn workflow(approve: bool) -> App {
         assert approval.folder == "~/Worktrees/miso-demo"
         let _ = app.perform(.Write("next"))
         let answered = app.perform(.Respond {
-            thread: app.selected.clone() ?? model.ThreadId {}, approval: approval.clone(), allow: approve
+            thread: app.selected.clone() ?? core.ThreadId {}, approval: approval.clone(), allow: approve
         })
         play(mut app, move answered)
     }

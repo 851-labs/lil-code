@@ -16,7 +16,7 @@ pub enum SetupAction {
     /// The answer to `SetupOut.AskForKey`. An empty one cancels.
     Key(str)
     /// Without one the choice is cleared.
-    Account(Option<model.AccountId>)
+    Account(Option<core.AccountId>)
     Model(str)
     Allow(bool)
     Connect
@@ -38,7 +38,7 @@ pub enum SetupAction {
     /// Ask whether to stop the local server, and perform `StopServer`.
     ConfirmStop
     /// Close the form and use this account.
-    Connected(model.AccountId)
+    Connected(core.AccountId)
 }
 
 /// What the form waits for. It does one thing at a time.
@@ -59,7 +59,7 @@ pub enum SetupAction {
 pub enum Billing { Subscription, Api(ApiBilling) }
 pub struct ApiBilling {
     pub accounts: Vec<LocalKeyAccount> = []
-    pub account_id: Option<model.AccountId> = .None
+    pub account_id: Option<core.AccountId> = .None
     /// Consent to this account and this model.
     pub allowed: bool = false
 }
@@ -79,7 +79,7 @@ pub struct AccountSetup {
     pub report: SetupReport = SetupReport.Nothing
     pub work: Work = Work.Idle
     /// The answer that counts. Any other is about something the person left.
-    priv waits: Option<model.Ticket> = .None
+    priv waits: Option<core.Ticket> = .None
     /// What the key that the person is asked for will be called.
     priv key_name: str = ""
     /// What was found on this Mac, and what will be used.
@@ -111,7 +111,7 @@ pub fn AccountSetup.api(s: AccountSetup) -> Option<view ApiBilling> {
 }
 pub fn AccountSetup.uses_api(s: AccountSetup) -> bool { s.billing is .Api(_) }
 /// The API account that would pay.
-pub fn AccountSetup.account_id(s: AccountSetup) -> Option<model.AccountId> {
+pub fn AccountSetup.account_id(s: AccountSetup) -> Option<core.AccountId> {
     if s.billing is .Api(api) { api.account_id.clone() } else { .None }
 }
 pub fn AccountSetup.executable(s: AccountSetup) -> str { tool_path(s.choices, s.provider) }
@@ -211,7 +211,7 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Se
         }
         .Account(id) => {
             let .Api(api) = s.billing else { return .Nothing }
-            let account_id: Option<model.AccountId> = if api.accounts.any({ a => id == .Some(a.id.clone()) }) {
+            let account_id: Option<core.AccountId> = if api.accounts.any({ a => id == .Some(a.id.clone()) }) {
                 id
             } else {
                 .None
@@ -271,7 +271,7 @@ pub fn AccountSetup.hear(mut s: AccountSetup, move heard: Heard) -> SetupOut nee
     .Nothing
 }
 
-priv fn AccountSetup.wait(mut s: AccountSetup, work: Work, ticket: model.Ticket) {
+priv fn AccountSetup.wait(mut s: AccountSetup, work: Work, ticket: core.Ticket) {
     s.work = work
     s.report = .Nothing
     s.waits = .Some(ticket)

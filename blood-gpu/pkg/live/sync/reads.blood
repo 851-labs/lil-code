@@ -8,7 +8,7 @@ namespace live.sync
 
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-struct TranscriptQuery { thread_id: model.ThreadId, @std.Json(omit_empty: true) before: Option<u64> }
+struct TranscriptQuery { thread_id: core.ThreadId, @std.Json(omit_empty: true) before: Option<u64> }
 
 /// Who this app is to the server, which may have narrowed or withdrawn its access.
 fn Api.current(a: Api) -> ClientRecord needs { Host } fails { live.service.Failure } {
@@ -36,8 +36,8 @@ fn Api.sidebar(a: Api) -> SidebarRecord needs { Host } fails { live.service.Fail
 /// What the turn asks, or nothing.
 fn Api.question(
     a: Api
-    thread: model.ThreadId
-    turn: model.TurnId
+    thread: core.ThreadId
+    turn: core.TurnId
 ) -> Option<QuestionRecord> needs { Host } fails { live.service.Failure } {
     let m = read("interaction.read")
     if !a.permits(m) { return .None }
@@ -48,10 +48,10 @@ fn Api.question(
 @derive(std.Json) struct BranchRecord { name: str }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-struct BranchQuery { project_id: model.ProjectId }
+struct BranchQuery { project_id: core.ProjectId }
 /// The local branches of a project, or none when its folder has no repository. That must not hide
 /// the conversations, so nothing here counts as a failure.
-fn Api.branches(a: Api, project: model.ProjectId) -> Vec<str> needs { Host } {
+fn Api.branches(a: Api, project: core.ProjectId) -> Vec<str> needs { Host } {
     let found = try a.read<Branches>(
         Method { name: "git.branch.list", grant: "git", mutation: false }
         std.json.encode(BranchQuery { project_id: project.clone() })
@@ -61,7 +61,7 @@ fn Api.branches(a: Api, project: model.ProjectId) -> Vec<str> needs { Host } {
 
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-struct TurnQuery { thread_id: model.ThreadId, turn_id: model.TurnId }
+struct TurnQuery { thread_id: core.ThreadId, turn_id: core.TurnId }
 /// The files a finished turn changed, or nothing when the server can't say.
 fn Api.changes(a: Api, thread: ThreadRecord) -> Option<PatchRecord> needs { Host } {
     let found = try a.read<PatchRecord>(
@@ -76,7 +76,7 @@ fn Api.changes(a: Api, thread: ThreadRecord) -> Option<PatchRecord> needs { Host
 /// The newest page of a conversation, or the one that ends at `before`.
 fn Api.transcript(
     a: Api
-    thread: model.ThreadId
+    thread: core.ThreadId
     before: Option<u64>
 ) -> Transcript needs { Host } fails { live.service.Failure } {
     let page = a.read<Transcript>(

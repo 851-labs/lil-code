@@ -23,7 +23,7 @@ fn workspace_state() -> model.workspace.ConnectedState {
         ]
     }
 }
-priv fn no_projects() -> Vec<model.ProjectId> { [] }
+priv fn no_projects() -> Vec<core.ProjectId> { [] }
 
 test "Only visible billing sources can be chosen, and stale choices are ignored" {
     let app = workspace()

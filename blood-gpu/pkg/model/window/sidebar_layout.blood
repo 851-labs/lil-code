@@ -98,8 +98,8 @@ priv fn RowList.add(mut list: RowList, l: SidebarLayout, app: App, group: Sideba
 /// The IDs of the shown projects that share a name.
 priv fn RowList.namesakes(
     list: RowList, app: App, subgroups: Vec<SidebarGroup>, name: str
-) -> Vec<Option<model.ProjectId>> {
-    let ids: Vec<Option<model.ProjectId>> = []
+) -> Vec<Option<core.ProjectId>> {
+    let ids: Vec<Option<core.ProjectId>> = []
     for group in subgroups {
         if group is .Project(id) && list.groups.get_view(group) is .Some(members)
             && app.threads[members[0]].project == name {
@@ -110,7 +110,7 @@ priv fn RowList.namesakes(
 }
 /// A project's name, with enough of its path to tell it from its namesakes.
 priv fn App.folder_title(
-    app: App, id: Option<model.ProjectId>, name: str, namesakes: Vec<Option<model.ProjectId>>
+    app: App, id: Option<core.ProjectId>, name: str, namesakes: Vec<Option<core.ProjectId>>
 ) -> str {
     if namesakes.len() < 2 { return name.clone() }
     let paths = [p.path.clone() for p in app.state.projects if namesakes.contains(.Some(p.id.clone()))]
@@ -203,9 +203,9 @@ pub fn SidebarItem.from_key(key: str) -> Option<SidebarItem> {
     let slash = key.find("/") catch { NotFound {} => return .None }
     let id = key[slash + 1..].clone()
     match key[..slash] {
-        "thread" => .Some(.Thread(model.ThreadId { text: id }))
-        "section" => .Some(.Group(.Custom(model.SectionId.new(id))))
-        "project" => .Some(.Group(.Project(model.ProjectId { text: id }.known())))
+        "thread" => .Some(.Thread(core.ThreadId { text: id }))
+        "section" => .Some(.Group(.Custom(core.SectionId.new(id))))
+        "project" => .Some(.Group(.Project(core.ProjectId { text: id }.known())))
         "host" => .Some(.Group(.Host(id)))
         _ => .None
     }

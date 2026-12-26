@@ -104,7 +104,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
 
 /// Presses a button of the card.
 priv fn State.answer(mut s: State, yes: bool, now: u64) {
-    let thread = s.data.work.app.selected.clone() ?? model.ThreadId {}
+    let thread = s.data.work.app.selected.clone() ?? core.ThreadId {}
     let action: model.window.Action = match s.data.work.app.phase() {
         .Waiting(request) => .Respond { thread, approval: request.clone(), allow: yes }
         .Failed(_) => .Retry(thread)

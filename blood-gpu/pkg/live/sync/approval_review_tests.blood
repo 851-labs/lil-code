@@ -4,12 +4,12 @@ namespace live.sync
 fn waiting(action: str) -> live.sync.Transcript fails { std.json.Bad } {
     let t = live.sync.page(1, 1, .None, "")?
     t.thread = live.sync.ThreadRecord {
-        project_id: .Some(model.ProjectId.new("p")), agent: "codex", access: "edit", status: "waiting"
-        turn_id: model.TurnId.new("u1"), path: .Some("/code"), ..t.thread.clone()
+        project_id: .Some(core.ProjectId.new("p")), agent: "codex", access: "edit", status: "waiting"
+        turn_id: core.TurnId.new("u1"), path: .Some("/code"), ..t.thread.clone()
     }
     t.turns[0] = live.sync.TurnRecord { access: "edit", status: "waiting", ..t.turns[0].clone() }
     t.pending = [live.sync.ApprovalRecord {
-        thread_id: model.ThreadId.new("t"), turn_id: model.TurnId.new("u1"), approval_id: .new("a"), agent: "codex"
+        thread_id: core.ThreadId.new("t"), turn_id: core.TurnId.new("u1"), approval_id: .new("a"), agent: "codex"
         cwd: "/code", action: action.clone(), scope: "once", choices: ["allowOnce", "deny"], expires_at: 2000
     }]
     t
@@ -34,7 +34,7 @@ test "anything unverified is refused" {
     assert waiting("{\"kind\":\"demo\"}")?.review(true, 1000).approval.is_none()
     assert waiting(command("make", ""))?.review(true, 2000).refusal == "This approval has expired."
     let older = waiting(command("make", ""))?
-    older.pending[0].turn_id = model.TurnId.new("u0")
+    older.pending[0].turn_id = core.TurnId.new("u0")
     assert older.review(true, 1000).approval.is_none()
     let read_only = waiting(command("make", ""))?
     read_only.thread.access = "read"
@@ -56,10 +56,10 @@ test "an answer is bound to the account, project and owner it was shown with" {
     let details = before.review(true, 1000).details
     assert before.review(true, 1000).still_shows(details, 1000)
     let moved = waiting(command("make test", ""))?
-    moved.thread.account_id = .Some(model.AccountId.new("another"))
+    moved.thread.account_id = .Some(core.AccountId.new("another"))
     assert moved.review(true, 1000).approval.is_some() && !moved.review(true, 1000).still_shows(details, 1000)
     let foreign = waiting(command("make test", ""))?
-    foreign.turns[0].thread_id = model.ThreadId.new("elsewhere")
+    foreign.turns[0].thread_id = core.ThreadId.new("elsewhere")
     assert foreign.review(true, 1000).approval.is_none()
 }
 
@@ -85,7 +85,7 @@ priv fn allow(details: str) -> Vec<str> needs { live.sync.Host, live.accounts.St
     a.hello.max_request_bytes = 1000
     a.methods = [live.sync.read("thread.read"), live.sync.Command.Approve.method()]
     let _ = a.perform(.Decide {
-        ticket: .new(1), thread: model.ThreadId.new("t"), details: details.clone(), allow: true, subscription: true
+        ticket: .new(1), thread: core.ThreadId.new("t"), details: details.clone(), allow: true, subscription: true
     })
     live.accounts.Stage.look().methods()
 }

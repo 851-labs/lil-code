@@ -1,6 +1,6 @@
 namespace model.window
 
-priv fn key(thread: str) -> DraftKey { DraftKey { project: "miso", thread: model.ThreadId.new(thread).known() } }
+priv fn key(thread: str) -> DraftKey { DraftKey { project: "miso", thread: core.ThreadId.new(thread).known() } }
 
 test "going somewhere new forgets the way forward" {
     let h = NavigationHistory.new(key(""))

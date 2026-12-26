@@ -13,9 +13,9 @@ namespace model.workspace
 
 /// What a retry must repeat, even if another window has moved the thread forward.
 @derive(Eq, std.Json) pub struct SavedRequest {
-    pub id: model.RequestId
+    pub id: core.RequestId
     /// The turn this message replies to, unless it starts a conversation.
-    pub head_turn_id: Option<model.TurnId> = .None
+    pub head_turn_id: Option<core.TurnId> = .None
     /// The model a new conversation starts with. Empty for a reply.
     pub model: str = ""
 }
@@ -51,7 +51,7 @@ priv fn SavedDraft.for_recovery(d: SavedDraft) -> SavedDraft {
 @derive(std.Json) pub struct SavedWindow {
     pub id: str = ""
     /// The open conversation, unless that is a new one.
-    pub selected: Option<model.ThreadId> = .None
+    pub selected: Option<core.ThreadId> = .None
     pub fresh: SavedDraft = SavedDraft {}
     /// By the ID of the conversation. JSON has only text for keys.
     pub threads: Map<str, SavedDraft> = Map.new()
@@ -59,7 +59,7 @@ priv fn SavedDraft.for_recovery(d: SavedDraft) -> SavedDraft {
 
 /// The thread owns its checkout. The window supplies only unsent text and
 /// this message's access, even after returning to a worktree.
-pub fn SavedWindow.reply(w: SavedWindow, id: model.ThreadId, worktree: bool, base: str) -> model.conversation.Input {
+pub fn SavedWindow.reply(w: SavedWindow, id: core.ThreadId, worktree: bool, base: str) -> model.conversation.Input {
     let draft = w.threads.get_cloned(id.text) ?? SavedDraft {}
     model.conversation.Input { text: draft.text.clone(), worktree, base: base.clone(), access: draft.access }
 }

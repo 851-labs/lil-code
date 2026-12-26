@@ -21,7 +21,7 @@ namespace model.server
     pub receipt: str = ""
     priv waits: Option<Waiting> = .None
 }
-@derive(Eq) priv struct Waiting { ticket: model.Ticket, request: AccessRequest }
+@derive(Eq) priv struct Waiting { ticket: core.Ticket, request: AccessRequest }
 
 pub fn AccessState.open(host: model.accounts.Host) -> AccessState needs { Service } {
     let s = AccessState { report: ServerReport.unseen(host) }

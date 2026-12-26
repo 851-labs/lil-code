@@ -46,7 +46,7 @@ test "real server: a narrow token reads and organizes, and never runs a turn" {
             assert turn is .Err(f) && f.recovery() == .Access
 
             let m = live.sync.Method { name: "section.create", grant: "organize", mutation: true }
-            let made = a.prepare(m, model.RequestId.new("s1"), "{\"requestId\":\"s1\",\"name\":\"Work\"}", "Create section")?
+            let made = a.prepare(m, core.RequestId.new("s1"), "{\"requestId\":\"s1\",\"name\":\"Work\"}", "Create section")?
             // Sending the frozen command twice makes one section.
             assert a.send(made)? == a.send(made)?
             // A stopped server is only a lost connection, and its token is not sent there again.
@@ -71,12 +71,12 @@ test "real server: a conversation is started, listed and read" {
             assert a.current()?.scopes == ["organize", "read"]
             assert a.projects()?.is_empty() && a.accounts()?.is_empty() && a.sidebar()?.group_by == "none"
             let body = "{\"requestId\":\"r1\",\"location\":{\"kind\":\"local\"},\"agent\":\"fake\",\"access\":\"none\",\"prompt\":\"hello\"}"
-            let _ = a.send(a.prepare(live.sync.Command.StartThread.method(), model.RequestId.new("r1"), body, "Start")?)?
+            let _ = a.send(a.prepare(live.sync.Command.StartThread.method(), core.RequestId.new("r1"), body, "Start")?)?
             let threads = a.threads()?
             assert threads.len() == 1 && threads[0].title == "hello"
             let page = a.transcript(threads[0].thread_id, .None)?
             assert page.turns.len() == 1 && page.items[0].text == "hello" && page.before.is_none()
-            assert (try a.transcript(model.ThreadId.new("missing"), .None)) is .Err(f) && f.recovery() == .Refresh
+            assert (try a.transcript(core.ThreadId.new("missing"), .None)) is .Err(f) && f.recovery() == .Refresh
             // An idle server stops. A turn in progress would keep it running.
             while a.threads()?[0].state() is .Running {}
         }
@@ -100,7 +100,7 @@ test "real server: the stream says when to read again and when the server is gon
                 let feed = fork { a.follow() { pulse => { let _ = heard.try_send(pulse.clone()) } } }
                 defer std.tasks.Task.cancel(move feed)
                 assert heard.recv()? == .Ready
-                let _ = a.send(a.prepare(live.sync.Command.CreateSection.method(), model.RequestId.new("s1"), "{\"requestId\":\"s1\",\"name\":\"Work\"}", "")?)?
+                let _ = a.send(a.prepare(live.sync.Command.CreateSection.method(), core.RequestId.new("s1"), "{\"requestId\":\"s1\",\"name\":\"Work\"}", "")?)?
                 assert heard.recv()? == .Changed(.None)
                 p.stop(e)?
                 assert heard.recv()? == .Lost(.Offline)

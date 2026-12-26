@@ -21,12 +21,12 @@ pub struct State {
     /// What covers the window: a file, an image, a question or a request.
     pub sheet: Sheet = .None
     priv stage: Stage = .Opening
-    priv thread: Option<model.ThreadId> = .None
+    priv thread: Option<core.ThreadId> = .None
     priv phase: model.conversation.Phase = model.conversation.Phase.Idle
     priv plan: Option<model.conversation.TranscriptPlan> = .None
     priv entries: u64 = 0
     priv revision: u64 = 0
-    priv kept: Map<model.ThreadId, kit.transcript.Memory> = Map.new()
+    priv kept: Map<core.ThreadId, kit.transcript.Memory> = Map.new()
 }
 pub fn State.new() -> State { State {} }
 
@@ -53,7 +53,7 @@ pub fn State.of(c: model.conversation.Conversation, agent: str, now: u64) -> Sta
 }
 
 /// The conversation on screen.
-pub fn State.shown(s: State) -> Option<model.ThreadId> { s.thread.clone() }
+pub fn State.shown(s: State) -> Option<core.ThreadId> { s.thread.clone() }
 
 /// Shows `c` as it is now. Only what changed is read again; another conversation comes up as it was left.
 pub fn State.update(mut s: State, c: model.conversation.Conversation, now: u64) {
@@ -215,7 +215,7 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
 
 /// Only the card of a request or a question, in a conversation called `thread`. Its buttons open the same sheets and
 /// answer the same. Draw it with `draw_card`, as wide as it should be, and `draw_over` last.
-pub fn State.card(phase: model.conversation.Phase, thread: model.ThreadId, agent: str) -> State {
+pub fn State.card(phase: model.conversation.Phase, thread: core.ThreadId, agent: str) -> State {
     State {
         view: footer(phase, agent, true), agent: agent.clone(), thread: .Some(thread.clone()), phase: phase.clone()
     }

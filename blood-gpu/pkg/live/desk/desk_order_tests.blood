@@ -70,7 +70,7 @@ priv fn Floor.draw(mut f: Floor) {
         f.check(s.locked() || s.selected is .Some(_) || own, "a window shows drafts of another account")
         if s.directory is .Some(shown) && f.has_seen_threads() {
             let asked = if f.pins.is_empty() { false } else { f.pins[f.pins.len() - 1].1 }
-            f.check(shown.pinned.contains(model.ThreadId.new("t")) == asked, "a change of the sidebar was undone")
+            f.check(shown.pinned.contains(core.ThreadId.new("t")) == asked, "a change of the sidebar was undone")
         }
     }
 }
@@ -187,7 +187,7 @@ priv fn Floor.turn_server(mut f: Floor) fails { std.json.Bad } {
         f.check(!again, "a message arrived twice")
         f.taken.insert(id.clone(), prompt.clone())
     }
-    let thread = if job is .Reply { thread: open, .. } { open.clone() } else { model.ThreadId.new("n-$id") }
+    let thread = if job is .Reply { thread: open, .. } { open.clone() } else { core.ThreadId.new("n-$id") }
     if job is .Start { start, .. } && known is .None {
         let first = snapshot()?.threads[0].clone()
         let location = if start.worktree is .Some(_) {
@@ -238,7 +238,7 @@ priv fn Floor.read(mut f: Floor) fails { std.json.Bad } {
         w.transcripts = Map.new()
     }
     if f.pinned { w.sidebar.pinned_thread_ids = [.new("t")] }
-    let page = with_project()?.transcripts.get_cloned(model.ThreadId.new("t")) ?? return
+    let page = with_project()?.transcripts.get_cloned(core.ThreadId.new("t")) ?? return
     for t in f.threads {
         w.threads.push(t.clone())
         w.transcripts.insert(t.thread_id.clone(), live.sync.Transcript { thread: t.clone(), ..page.clone() })
@@ -388,7 +388,7 @@ priv fn Floor.find_again(mut f: Floor) -> Vec<str> fails { std.json.Bad } {
     while !f.windows.is_empty() { f.close(0) }
     f.rest()?
     let found: Vec<str> = []
-    let projects: Vec<Option<model.ProjectId>> = [.None, .Some(.new("p"))]
+    let projects: Vec<Option<core.ProjectId>> = [.None, .Some(.new("p"))]
     for project in projects {
         for account in ["work", "home"] {
             f.open()

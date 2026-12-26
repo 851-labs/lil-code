@@ -15,7 +15,7 @@ fn SampleWorkspace.snapshot(
     state.recovery = if can_reopen { .Some(.ReopenDraft) } else { .None }
     for row in mut state.threads { row.head_turn_id = .Some(.new("${row.updated_at}")) }
 
-    let sources: Map<model.ThreadId, SampleScope> = Map.new()
+    let sources: Map<core.ThreadId, SampleScope> = Map.new()
     for row in state.threads { sources.insert(row.id.clone(), scope.clone()) }
     for other in w.saved.keys() {
         if other == scope { continue }
@@ -59,7 +59,7 @@ priv fn title_row(
 }
 /// Keeps the sections, names and archive that people changed in the last one.
 priv fn SampleWorkspace.directory(
-    w: SampleWorkspace, state: model.workspace.ConnectedState, sources: Map<model.ThreadId, SampleScope>
+    w: SampleWorkspace, state: model.workspace.ConnectedState, sources: Map<core.ThreadId, SampleScope>
 ) -> model.workspace.ConversationDirectory {
     let entries: Vec<model.conversation.DirectoryEntry> = []
     for row in state.threads {
@@ -124,14 +124,14 @@ priv fn SampleWorkspace.submit(
     mut w: SampleWorkspace, draft: model.workspace.SavedDraft, existing: Option<model.workspace.ConversationRow>,
     state: model.workspace.ConnectedState
 ) -> Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure> {
-    let head: Option<model.TurnId> = if draft.request is .Some(r) { r.head_turn_id.clone() } else { .None }
+    let head: Option<core.TurnId> = if draft.request is .Some(r) { r.head_turn_id.clone() } else { .None }
     let row = if existing is .Some(open) {
         if open.head_turn_id != head { return .Err(.StaleTurn) }
         open.clone()
     } else {
         if state.selected is .Some(_) { return .Err(.StaleTurn) }
         model.workspace.ConversationRow {
-            id: model.ThreadId { text: w.next_id("thread") }, title: model.words.prefix(draft.text, 56)
+            id: core.ThreadId { text: w.next_id("thread") }, title: model.words.prefix(draft.text, 56)
             model: "Default", input: draft.input()
         }
     }

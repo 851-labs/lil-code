@@ -71,7 +71,7 @@ test "a stale reply keeps its text and asks for access again" {
     window.threads.insert("one", model.workspace.SavedDraft { text: "Go on", access: .Ask })
     let app = App.connect(state, WindowDrafts.new(window, false))
     let (ticket, draft) = sent(app.perform(.Send))
-    assert draft.request is .Some(r) && r.head_turn_id == Option.Some(model.TurnId.new("7")) && r.model == ""
+    assert draft.request is .Some(r) && r.head_turn_id == Option.Some(core.TurnId.new("7")) && r.model == ""
     let _ = app.perform(.Reply { ticket, result: .Err(.StaleTurn) })
     assert app.draft().text == "Go on" && app.draft().access == model.conversation.Access.None
         && app.drafts.input(.Some(.new("one"))).request.is_none()

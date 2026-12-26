@@ -5,7 +5,7 @@ namespace model.window
 /// What the editor shows. It also keys undo history and open draft menus.
 @derive(Eq, Hash) pub struct DraftKey {
     pub project: str
-    pub thread: Option<model.ThreadId> = .None
+    pub thread: Option<core.ThreadId> = .None
     pub scope: model.workspace.EditorScope = model.workspace.EditorScope {}
 }
 

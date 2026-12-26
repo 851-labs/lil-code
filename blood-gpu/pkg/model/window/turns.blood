@@ -7,7 +7,7 @@ enum TurnIntent {
     RetryFailed
     Stop
     Respond { approval: model.conversation.Approval, allow: bool }
-    Answer { question: model.QuestionId, answers: Vec<str> }
+    Answer { question: core.QuestionId, answers: Vec<str> }
 }
 
 fn App.start(mut app: App, move intent: TurnIntent, move input: model.conversation.Draft) -> Vec<Effect> {
@@ -50,7 +50,7 @@ priv fn App.start_sample(mut app: App, move intent: TurnIntent, move input: mode
 
 priv fn App.new_conversation(mut app: App, input: model.conversation.Draft) -> model.conversation.Conversation {
     model.conversation.Conversation {
-        id: model.ThreadId { text: app.make_id("thread") }, project: app.project.clone()
+        id: core.ThreadId { text: app.make_id("thread") }, project: app.project.clone()
         title: model.words.prefix(model.words.trimmed(input.text), 72).replace("\n", " "), draft: input.clone()
     }
 }
@@ -96,7 +96,7 @@ priv fn model.conversation.Conversation.begin(
 
 /// An event from a run. One that was stopped or replaced has nothing more to say.
 fn App.hear(
-    mut app: App, thread: model.ThreadId, run: model.conversation.RunId, move event: model.conversation.Event
+    mut app: App, thread: core.ThreadId, run: model.conversation.RunId, move event: model.conversation.Event
 ) -> Vec<Effect> {
     if !app.is_running(thread, run) { return [] }
     let .Some(i) = app.index(thread) else { return [] }
