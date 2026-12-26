@@ -84,7 +84,7 @@ priv fn State.held_beyond(s: State, rows: [Placed], now: u64) -> Option<Placed> 
 }
 
 /// The row under `y` of the list's box that isn't on its way out.
-fn State.row_at(s: State, y: f32, now: u64) -> Option<str> {
+pub fn State.row_at(s: State, y: f32, now: u64) -> Option<str> {
     if y < s.top { return .None }
     let to = y - s.top + s.offset(now)
     let rows = if s.start.is_some() {

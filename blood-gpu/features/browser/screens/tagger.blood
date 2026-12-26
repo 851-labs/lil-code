@@ -101,6 +101,25 @@ fn State.answer_tagger(mut s: State, move msg: kit.ComboMsg, mut cmds: ui.Cmds<M
     s.begin(.Tag(move work), title, .Nothing)
 }
 
+/// Files were dropped on a tag of the side bar.
+fn State.add_tag(mut s: State, name: str, paths: Vec<str>) needs { model.browser.Jobs } {
+    let tag = model.browser.Tag { name: name.clone() }
+    for at in s.places {
+        if at.look is .Tag(color) && at.spot == .Tag(name.clone()) { tag.color = color }
+    }
+    let work: Vec<(str, Vec<model.browser.Tag>)> = []
+    for path in paths {
+        let i = s.item(path) ?? continue
+        if i.tags.any({ t => t.name == name }) { continue }
+        let tags = i.tags.clone()
+        tags.push(tag.clone())
+        work.push((path.clone(), move tags))
+    }
+    if work.is_empty() { return }
+    let title = "Tags of ${named([w.0.clone() for w in work])}"
+    s.begin(.Tag(move work), title, .Nothing)
+}
+
 /// What the list opens beside. It is there also without the toolbar.
 priv fn State.tags_id(s: State) -> ui.Id { s.box.child("files").child("at").child("tags place").child("at") }
 fn draw_tags_place(at: ui.Rect, mut v: ui.View<Msg>) { kit.place(mut v, "tags place", at) { mut _v => } }

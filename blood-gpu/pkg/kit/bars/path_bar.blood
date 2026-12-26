@@ -10,7 +10,15 @@ priv const PATH_MORE: f32 = 26.0
 pub struct Step { pub id: str, pub title: str, pub symbol: kit.Symbol = .None }
 
 /// The last step is where the person is.
-pub struct Path { pub label: view str, pub steps: view Vec<Step>, pub w: f32 }
+pub struct Path {
+    pub label: view str
+    pub steps: view Vec<Step>
+    pub w: f32
+    /// Something held over this step would land on it. Empty for none.
+    pub aimed: str = ""
+}
+/// The box of a step in the bar `bar`, for `kit.reorder.Carry.over`. One behind the "…" has none.
+pub fn step_box(bar: ui.Id, id: str) -> ui.Id { bar.child(item_key(id)) }
 
 pub fn path_bar<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, b: Path, p: kit.Palette, send: |move BarMsg| -> Msg
@@ -49,7 +57,7 @@ pub fn path_bar<Msg: std.Clone>(
         let f = Face {
             name: step.title, help: "", symbol: step.symbol, words: step.title, font, size: font.size_pt
             w: std.num.max(std.num.min(wants[i], most), PATH_FACE), h: PATH_FACE, stop: own == stop
-            ink: if i == last { p.label } else { p.secondary }
+            ink: if i == last { p.label } else { p.secondary }, on: !step.id.is_empty() && step.id == b.aimed
         }
         face(mut v, bar, own, f, p, .Item(step.id.clone()), send)
     }

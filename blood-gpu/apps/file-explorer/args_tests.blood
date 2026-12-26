@@ -55,6 +55,13 @@ test "the folder of the Trash is as strict, and apart from the home" {
     assert why_data("/Volumes/a", true).contains("temporary files") && why_data("", true).contains("that is there")
     for near in [BOX.clone(), "$BOX/data", "/scratch/a"] { assert why_data(near, true).contains("apart") }
 }
+test "a disk has to be mounted in the home" {
+    let box = Files.Box { home: BOX.clone(), data: KEPT.clone() }
+    assert with_disk(box, false, "") == box
+    assert with_disk(box, true, "$BOX/Stick") is .Box { disks, .. } && disks == ["$BOX/Stick"]
+    for other in ["", "/Volumes/Stick", BOX.clone(), "/", KEPT.clone()] { assert with_disk(box, true, other) is .Wrong(_) }
+    assert with_disk(.Samples, true, "$BOX/Stick") is .Samples
+}
 test "a marker counts only in the folder that it names" {
     provide { std.sys.Host } {
         let dir = std.r#test.TempDir.with_prefix("miso-box")?

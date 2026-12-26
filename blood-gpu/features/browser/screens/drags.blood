@@ -10,10 +10,12 @@ pub struct Lent { priv ticket: core.Ticket, priv id: str, priv paths: Vec<str> }
 /// Files over the browser, or dropped there.
 pub struct Coming {
     priv paths: Vec<str>
-    /// They come from this window.
     /// Another app wrote them for this.
     priv promised: bool = false
+    /// They come from this window.
     priv own: bool = false
+    /// They are over the side bar or the path, and not over the files.
+    priv around: bool = false
     priv keys: ui.Mods = ui.Mods {}
     priv may_move: bool = true
     priv may_link: bool = true
@@ -27,7 +29,7 @@ priv const CELL_ICON: f32 = 64.0
 priv const FOREIGN: str = "files from elsewhere"
 
 /// The view that has them.
-priv fn State.dragged(s: State) -> Vec<str> {
+fn State.dragged(s: State) -> Vec<str> {
     let all = match s.look {
         .Icons => s.grid.dragged(), .List => s.list.dragged(), .Columns => s.columns.dragged()
         .Gallery => s.gallery.dragged()
@@ -43,6 +45,7 @@ fn State.hold(mut s: State, move m: kit.reorder.CarryMsg, mut cmds: ui.Cmds<Msg>
             s.lent = .Some(Lent { ticket, id: id.clone(), paths: move paths })
             return
         }
+        s.lifted = move paths
     }
     if m is .Cancel { s.over = .None }
     s.carry.on(move m, mut cmds)
@@ -72,7 +75,7 @@ fn State.hear_lent(mut s: State, d: model.outside.Dropped) needs { model.browser
 }
 
 /// What a drop does.
-enum Goes { Into(str, ui.DropHow), ToTrash }
+enum Goes { Into(str, ui.DropHow), ToTrash, Tagged(str) }
 
 /// The folder that a drop goes to now: a row under the hand that opens, or the one that is shown there. What lit up in
 /// the last draw is what gets it. Files from many folders are in none.
@@ -94,14 +97,31 @@ fn State.is_folder(s: State, column: str) -> Option<str> {
 }
 /// What would become of files that are over the browser, or nothing if they can't go there.
 priv fn State.goes(s: State, c: Coming) -> Option<Goes> {
-    if s.under_hand() is .Some(into) {
-        let how = s.way(c, into)
-        if c.paths.is_empty() { return if c.promised { .Some(.Into(into, how)) } else { .None } }
-        return if arriving(c.paths, into, how).is_empty() { .None } else { .Some(.Into(into, how)) }
+    if c.around { return if s.aim is .Some(a) { s.goes_to(c, a.spot) } else { .None } }
+    if s.under_hand() is .Some(into) { return s.goes_to(c, .Folder(into)) }
+    if s.spot is .Trash { s.goes_to(c, .Trash) } else { .None }
+}
+/// The same for one place.
+fn State.goes_to(s: State, c: Coming, to: model.browser.Spot) -> Option<Goes> {
+    match to {
+        .Folder(folder) => {
+            let into = folder.clone()
+            let how = s.way(c, into)
+            if c.paths.is_empty() { return if c.promised { .Some(.Into(into, how)) } else { .None } }
+            if arriving(c.paths, into, how).is_empty() { .None } else { .Some(.Into(into, how)) }
+        }
+        // What is in the Trash already stays as it is.
+        .Trash => {
+            let new = !(s.spot is .Trash) || c.paths.any({ path => s.item(path) is .None })
+            if c.may_move && new && !c.paths.is_empty() { .Some(.ToTrash) } else { .None }
+        }
+        // The other tags of a file have to be known, or they would be lost.
+        .Tag(name) => {
+            let known = !c.paths.is_empty() && c.paths.all({ path => s.item(path) is .Some(_) })
+            if known { .Some(.Tagged(name.clone())) } else { .None }
+        }
+        .Recents | .Shared | .Computer | .Search(_) => .None
     }
-    // What is in the Trash already stays as it is.
-    let new = c.paths.any({ path => s.item(path) is .None })
-    if s.spot is .Trash && c.may_move && new { .Some(.ToTrash) } else { .None }
 }
 /// As in the Finder: with Option a copy, with Command a move, with both an alias, and else a move on the same disk
 /// and a copy from another one.
@@ -146,6 +166,7 @@ fn State.hear_drop(mut s: State, move c: Coming, mut cmds: ui.Cmds<Msg>) {
     s.over = .Some(move c)
 }
 fn State.end_drop(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.set_aim(.None)
     if std.mem.replace(mut s.over, .None) is .Some(_) { s.carry.on(.Cancel, mut cmds) }
 }
 fn State.land_files(mut s: State, move c: Coming, mut cmds: ui.Cmds<Msg>) needs { model.browser.Jobs } {
@@ -156,14 +177,14 @@ fn State.land_files(mut s: State, move c: Coming, mut cmds: ui.Cmds<Msg>) needs 
 /// The same for files that never left the window. `row` is a folder that they were dropped on.
 fn State.land(mut s: State, move row: Option<str>) needs { model.browser.Jobs } {
     if s.carry.take() is .None { return }
-    let c = Coming { paths: s.dragged(), own: true }
+    let c = Coming { paths: std.mem.take(mut s.lifted), own: true }
     let to: Option<str> = if row is .Some(_) { move row } else { s.is_folder(s.root()) }
     if move to is .Some(into) {
         let how = s.way(c, into)
         s.put_down(c, .Some(.Into(move into, how)))
     }
 }
-priv fn State.put_down(mut s: State, c: Coming, move goes: Option<Goes>) needs { model.browser.Jobs } {
+fn State.put_down(mut s: State, c: Coming, move goes: Option<Goes>) needs { model.browser.Jobs } {
     match move goes {
         .Some(.Into(into, how)) => {
             let items = arriving(c.paths, into, how)
@@ -176,22 +197,24 @@ priv fn State.put_down(mut s: State, c: Coming, move goes: Option<Goes>) needs {
             }
         }
         .Some(.ToTrash) => s.trash(c.paths)
+        .Some(.Tagged(name)) => s.add_tag(name, c.paths)
         .None => {}
     }
 }
 
-/// Lets files be dropped on the node just closed, which has the files.
-fn State.take_drops(s: State, mut v: ui.View<Msg>) {
+/// Lets files be dropped on the node just closed, which has the files or is `around` them.
+fn State.take_drops(s: State, around: bool, mut v: ui.View<Msg>) {
     v.on_file_drop { move e =>
         let c = Coming {
             paths: e.paths.clone(), promised: e.promised, own: e.own, keys: e.keys, may_move: e.may_move
-            may_link: e.may_link, x: e.rect.x + e.x, y: e.rect.y + e.y
+            may_link: e.may_link, around, x: e.rect.x + e.x, y: e.rect.y + e.y
         }
         // Where nothing would happen the pointer shows a move, which has no sign. It has to stay with us, as a folder
         // may be next.
         let how: ui.DropHow = match s.goes(c) {
             .Some(.Into(_, how)) => how
             .Some(.ToTrash) => .Move
+            .Some(.Tagged(_)) => .Link
             .None => if c.may_move { .Move } else { .Copy }
         }
         match e.phase {

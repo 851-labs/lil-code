@@ -5,7 +5,7 @@ namespace file_explorer
 @derive(Eq, Show) enum Files {
     Samples
     /// Real ones, in a folder that stands in for a home. What the app keeps is in `data`, with a Trash.
-    Box { home: str, data: str }
+    Box { home: str, data: str, disks: Vec<str> = [] }
     Wrong(str)
 }
 
@@ -13,7 +13,7 @@ namespace file_explorer
 fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
     let read = try replay.options.read(mut s.tools, args) { option, _value =>
         match option {
-            "--home" | "--data" => .Value
+            "--home" | "--data" | "--disk" => .Value
             _ => .Unknown
         }
     }
@@ -107,4 +107,11 @@ fn files_of(home: Place, data: Place, l: Limits, unseen: bool) -> Files {
         return .Wrong("--home and --data have to be apart")
     }
     .Box { home: home.path.clone(), data: data.path.clone() }
+}
+/// With the disk of `--disk`, which has to be mounted inside the home. `disk` is its real path.
+fn with_disk(files: Files, asked: bool, disk: str) -> Files {
+    let .Box { home, data, .. } = files else { return files.clone() }
+    if !asked { return files.clone() }
+    if disk == home || !model.browser.is_in(disk, home) { return .Wrong("--disk needs a disk that is mounted in --home") }
+    .Box { home: home.clone(), data: data.clone(), disks: [disk.clone()] }
 }

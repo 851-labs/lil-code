@@ -36,6 +36,8 @@ pub struct State {
     pub snug: bool = false
     /// Changes show at once.
     pub still: bool = false
+    /// Something held over this row would land on it. Empty for none.
+    pub aimed: str = ""
     /// The corner of the panel under a `Menu` list, for the highlight of its last row.
     pub corner: f32 = 0.0
     priv items: Vec<Item> = []

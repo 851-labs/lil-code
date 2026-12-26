@@ -94,6 +94,87 @@ test "files that leave a view belong to the Mac until they land, and the Dock's 
     run(mut d, 0, "undo")
     assert has(d, "$HOME/Public")
 }
+/// The middle of a row of the side bar in the first browser.
+priv fn in_side(d: kit.testing.Desk<Page, Told>, id: str) -> (f32, f32) {
+    let r = d.page.disks[0].blocks[0].side.rect(id, d.scene.now_ns)
+    assert r is .Some(_)
+    if r is .Some(r) { (80.0, r.y + r.h / 2.0) } else { (0.0, 0.0) }
+}
+priv fn aimed(d: kit.testing.Desk<Page, Told>) -> str { d.page.disks[0].blocks[0].side.aimed.clone() }
+test "the side bar takes files, by the Mac's hand and by ours" {
+    for released in [false, true] {
+        let d = opened(.Icons)
+        d.page.disks[0].drags.released = released
+        let to = in_side(d, "Favorites folder $DOCS")
+        if released { pull(mut d, middle(d, "Movies"), to) } else {
+            drag(mut d, ["$HOME/Movies"], ui.engine.DROP_OVER, to.0, to.1)
+        }
+        assert aimed(d) == "Favorites folder $DOCS" && has(d, "$HOME/Movies")
+        if released { d.send(.Up { x: to.0, y: to.1 }) } else {
+            drag(mut d, ["$HOME/Movies"], ui.engine.DROP_LAND, to.0, to.1)
+        }
+        d.frames(6)
+        assert has(d, "$DOCS/Movies") && !has(d, "$HOME/Movies") && aimed(d) == ""
+        assert d.page.disks[0].blocks[0].carry.held() is .None
+        run(mut d, 0, "undo")
+        assert has(d, "$HOME/Movies")
+    }
+}
+test "a place in the side bar opens under files that stay there" {
+    let d = opened(.Icons)
+    let to = in_side(d, "Favorites folder $DOCS")
+    drag(mut d, ["$HOME/Movies"], ui.engine.DROP_OVER, to.0, to.1)
+    d.wait(900)
+    assert d.page.disks[0].blocks[0].folder() == .Some("$DOCS") && has(d, "$HOME/Movies")
+    drag(mut d, [], ui.engine.DROP_LEAVE, to.0, to.1)
+    assert aimed(d) == "" && has(d, "$HOME/Movies")
+}
+test "files dragged inside the window stay in the hand while places open under them" {
+    for lands_on_files in [false, true] {
+        let d = opened(.Icons)
+        d.page.disks[0].drags.released = true
+        let to = in_side(d, "Favorites folder $DOCS")
+        pull(mut d, middle(d, "Movies"), to)
+        d.wait(900)
+        assert d.page.disks[0].blocks[0].folder() == .Some("$DOCS") && aimed(d) == "Favorites folder $DOCS"
+        let end: (f32, f32) = if lands_on_files { (640.0, 440.0) } else { to }
+        d.send(.Move { x: end.0, y: end.1 })
+        d.frames(3)
+        d.send(.Up { x: end.0, y: end.1 })
+        d.frames(6)
+        assert has(d, "$DOCS/Movies") && !has(d, "$HOME/Movies")
+    }
+}
+test "the Trash and the tags of the side bar take files, and Recents and headings leave them" {
+    let d = opened(.Icons)
+    let trash = in_side(d, "Locations trash")
+    drop(mut d, ["$HOME/Movies"], 0u32, trash.0, trash.1)
+    assert !has(d, "$HOME/Movies")
+    run(mut d, 0, "undo")
+    assert has(d, "$HOME/Movies")
+    let red = in_side(d, "Tags tag Red")
+    drop(mut d, ["$HOME/Movies"], 0u32, red.0, red.1)
+    let one = d.page.disks[0].blocks[0].item("$HOME/Movies")
+    assert one is .Some(i) && i.tags.any({ t => t.name == "Red" })
+    // Files that aren't shown here have other tags, which nobody knows.
+    d.page.disks[0].blocks[0].past = model.browser.Past.new()
+    drop(mut d, ["$DOCS/Lease.pdf"], 0u32, red.0, red.1)
+    let recents = in_side(d, " recents")
+    drop(mut d, ["$DOCS/Lease.pdf"], 0u32, recents.0, recents.1)
+    let title = in_side(d, "Favorites")
+    drop(mut d, ["$DOCS/Lease.pdf"], 0u32, title.0, title.1)
+    assert has(d, "$DOCS/Lease.pdf") && !d.page.disks[0].blocks[0].can(.Undo)
+}
+test "a step of the path takes files, but not the folder that they are in" {
+    let d = opened(.Icons)
+    run(mut d, 0, "documents")
+    let (x, y) = middle(d, "sam")
+    drop(mut d, ["$DOCS/Lease.pdf"], 0u32, x, y)
+    assert has(d, "$HOME/Lease.pdf") && !has(d, "$DOCS/Lease.pdf")
+    run(mut d, 0, "undo")
+    drop(mut d, ["$HOME/Movies"], 0u32, x, y)
+    assert has(d, "$HOME/Movies") && has(d, "$DOCS/Lease.pdf") && !has(d, "$DOCS/Movies")
+}
 test "without a Mac files are dragged inside the window" {
     for look in [model.views.Look.Icons, .List, .Columns] {
         let d = opened(look)

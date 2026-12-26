@@ -18,6 +18,7 @@ pub enum Msg {
     Looked(model.outside.Looked)
     /// Files are held over the browser, or were dropped there.
     DropOver(Coming), DropLand(Coming), DropLeft
+    Aim(AimMsg)
     /// How a drag out of this browser or another ended.
     Lent(model.outside.Dropped)
     /// Where the button for sharing is in the window.
@@ -98,6 +99,10 @@ pub struct State {
     /// Files of this browser that macOS drags, and files that are over it.
     pub lent: Option<Lent> = .None
     pub over: Option<Coming> = .None
+    /// Files that are dragged inside the window. Their folder may be out of sight by now.
+    pub lifted: Vec<str> = []
+    /// The place of the side bar or the path that they are over.
+    pub aim: Option<Aim> = .None
     pub path_bar: bool = true
     pub status_bar: bool = false
 

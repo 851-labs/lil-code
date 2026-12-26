@@ -104,7 +104,9 @@ priv fn dragged(id: str, e: ui.DragEvent, stale: bool) -> Option<Msg> {
 /// Selection and hover follow the input at once, also while rows move.
 fn State.draw_fill(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look) {
     let menu = s.style is .Menu
-    let fill = if menu {
+    let fill = if l.item.id == s.aimed {
+        p.accent
+    } else if menu {
         if !l.selected { return }
         p.accent
     } else if l.selected {

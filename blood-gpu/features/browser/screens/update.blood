@@ -126,6 +126,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
         .DropOver(c) => s.hear_drop(move c, mut cmds)
         .DropLand(c) => s.land_files(move c, mut cmds)
         .DropLeft => s.end_drop(mut cmds)
+        .Aim(m) => s.on_aim(m, mut cmds)
         .Lent(d) => s.hear_lent(d)
         .MenuNow(n) => if n == s.menu { s.show_menu(mut cmds) }
         .Path(m) => match kit.bars.answer(move m, mut cmds) {
