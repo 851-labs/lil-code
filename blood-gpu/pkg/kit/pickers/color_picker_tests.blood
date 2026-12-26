@@ -1,0 +1,83 @@
+/// The color picker as a person uses it.
+namespace kit.color_picker_tests
+
+priv enum Msg { Tint(kit.ColorMsg), Other }
+priv struct Page { tint: kit.ColorPicker = kit.ColorPicker.of(0x3478F6) }
+priv const LOOK: kit.ColorWell = kit.ColorWell { glass: 1 }
+
+impl ui.App<Msg> for Page {
+    fn draw(s: Page, mut v: ui.View<Msg>) {
+        let p = kit.palette(false)
+        v.stack("page", ui.Box { h: .Fill }) { mut v =>
+            v.col("wells", ui.Box { pad: ui.Insets.all(50.0), gap: 10.0 }) { mut v =>
+                kit.color_well(mut v, "tint", "Tint", s.tint, LOOK, p) { move m => .Tint(move m) }
+            }
+            kit.color_popover(mut v, "panel", "Tint", s.tint, LOOK, p) { move m => .Tint(move m) }
+        }
+    }
+    fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        match msg { .Tint(m) => { let _ = s.tint.on(m.clone(), mut cmds) }, .Other => () }
+    }
+}
+priv fn open() -> kit.testing.Desk<Page, Msg> {
+    let d = kit.testing.Desk.open(500.0, 500.0, Page {})
+    d.click("Tint")
+    d.wait(400)
+    move d
+}
+
+test "the well opens the panel, with the keyboard in the area" {
+    let d = open()
+    assert d.focus() == "Tint, saturation and brightness, slider, 79% saturation, 96% brightness"
+    assert kit.testing.ring_fault(d.scene) is .None
+    d.key(.Right)
+    d.key(.Down, ui.Mods { shift: true })
+    assert d.focus() == "Tint, saturation and brightness, slider, 81% saturation, 86% brightness"
+}
+
+test "a press in the area goes there, and a drag stops at its edges" {
+    let d = open()
+    let r = d.place("Tint, saturation and brightness")
+    d.click_at(r.x + r.w / 2.0, r.y + r.h / 4.0)
+    let c = d.page.tint.color
+    assert (c.saturation - 0.5).abs() < 0.01 && (c.brightness - 0.75).abs() < 0.01
+    d.send(.Down { x: r.x + 20.0, y: r.y + 20.0 })
+    d.send(.Move { x: r.x + 900.0, y: r.y + 900.0 })
+    d.send(.Up { x: r.x + 900.0, y: r.y + 900.0 })
+    assert d.page.tint.color.saturation == 1.0 && d.page.tint.color.brightness == 0.0
+    // Black still knows its hue.
+    assert d.page.tint.color.hue == c.hue
+}
+
+test "hue and opacity are sliders, and hex can be typed" {
+    let d = open()
+    assert d.tab_to("Tint, hue")
+    d.key(.Home)
+    assert d.page.tint.color.hue == 0.0 && kit.testing.ring_fault(d.scene) is .None
+    assert d.tab_to("Tint, opacity")
+    d.key(.PageDown)
+    assert d.focus() == "Tint, opacity, slider, 92%"
+    assert d.tab_to("Tint, hex")
+    d.kind("#0f0")
+    d.key(.Enter)
+    assert d.page.tint.color.rgb() == 0x00FF00 && !d.page.tint.wrong
+    d.key(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    d.kind("green")
+    d.key(.Enter)
+    assert d.page.tint.wrong && d.page.tint.color.rgb() == 0x00FF00
+}
+
+test "a color that was chosen is there the next time, once" {
+    let d = open()
+    d.key(.Right)
+    let chosen = d.page.tint.color
+    d.key(.Escape)
+    assert !d.page.tint.pop.is_open() && d.page.tint.recent.len() == 1
+    d.click("Tint")
+    d.wait(400)
+    d.key(.Left)
+    d.click("Recent color ${chosen.hex()}")
+    assert d.page.tint.color == chosen
+    d.key(.Escape)
+    assert d.page.tint.recent.len() == 1
+}

@@ -1,0 +1,53 @@
+/// Choosing a color.
+namespace miso_ui.tints
+
+pub enum Msg { Tint(kit.ColorMsg), Ink(kit.ColorMsg), Pinned }
+
+pub struct State {
+    tint: kit.ColorPicker = used()
+    ink: kit.ColorPicker = kit.ColorPicker.of(0xFF9500)
+}
+/// One with colors that were chosen before.
+priv fn used() -> kit.ColorPicker {
+    kit.ColorPicker {
+        color: kit.Hsv.from_rgb(0x3478F6, 0.8)
+        recent: [kit.Hsv.from_rgb(rgb, 1.0) for rgb in [0xFF9500u32, 0x34C759, 0xAF52DE, 0xFFFFFF, 0x1E1E1E]]
+    }
+}
+
+priv const LOOK: kit.ColorWell = kit.ColorWell { glass: miso_ui.NATIVE + 960 }
+priv const SOLID: kit.ColorWell = kit.ColorWell { glass: miso_ui.NATIVE + 961, opacity: false }
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    miso_ui.shelf(mut v, "Wells", 24.0, w, p) { mut v =>
+        v.row("wells", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_M, align: .Center }) { mut v =>
+            kit.color_well(mut v, "tint", "Tint", s.tint, LOOK, p) { move m => .Tint(move m) }
+            miso_ui.say(mut v, "tint-hex", s.tint.color.hex(), 90.0, kit.Text.Body.font(), p.secondary)
+            kit.color_well(mut v, "ink", "Ink, always opaque", s.ink, SOLID, p) { move m => .Ink(move m) }
+            miso_ui.say(mut v, "ink-hex", s.ink.color.hex(), 90.0, kit.Text.Body.font(), p.secondary)
+        }
+    }
+    miso_ui.shelf(mut v, "Panel", 24.0, w, p) { mut v =>
+        kit.color_panel(mut v, "panel", "Tint", s.tint, LOOK, p) { move m => .Tint(move m) }
+    }
+    miso_ui.shelf(mut v, "States", 24.0, w, p) { mut v =>
+        v.row("states", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_M }) { mut v =>
+            for (name, use) in [("Off", kit.Use { enabled: false }), ("Focused", kit.Use { pose: .Focused })] {
+                kit.color_well(mut v, name, name, s.tint, kit.ColorWell { use, ..LOOK }, p) { move _m => .Pinned }
+            }
+        }
+    }
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    kit.color_popover(mut v, "tint", "Tint", s.tint, LOOK, p) { move m => .Tint(move m) }
+    kit.color_popover(mut v, "ink", "Ink", s.ink, SOLID, p) { move m => .Ink(move m) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Tint(m) => { let _ = s.tint.on(move m, mut cmds) }
+        .Ink(m) => { let _ = s.ink.on(move m, mut cmds) }
+        .Pinned => ()
+    }
+}

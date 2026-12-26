@@ -1,0 +1,341 @@
+/// Choosing a color: a well that opens a panel with an area for saturation and brightness, a strip for the hue, one
+/// for the opacity, the color in hex, and the ones chosen before.
+///
+/// ```blood
+/// kit.color_well(mut v, "tint", "Tint", s.tint, look, p) { m => .Tint(m) }
+/// // at the end of the window's root:
+/// kit.color_popover(mut v, "tint-panel", "Tint", s.tint, look, p) { m => .Tint(m) }
+/// // and in `on`. It says whether the color changed:
+/// .Tint(m) => { if s.tint.on(m, mut cmds) { … s.tint.color.rgb() … } }
+/// ```
+namespace kit
+
+/// The color, and what the picker remembers between draws.
+pub struct ColorPicker {
+    pub color: Hsv = Hsv {}
+    /// The last ones chosen, the newest first. The owner can save them.
+    pub recent: Vec<Hsv> = []
+    pub pop: Pop = .Closed
+    /// What it was when the panel opened.
+    pub before: Hsv = Hsv {}
+    pub typed: Option<str> = .None
+    pub wrong: bool = false
+}
+
+/// One that starts at 0xRRGGBB, opaque.
+pub fn ColorPicker.of(rgb: u32) -> ColorPicker { ColorPicker { color: Hsv.from_rgb(rgb, 1.0) } }
+
+pub enum ColorMsg {
+    Shade { saturation: f32, brightness: f32 }
+    Hue(f32)
+    Alpha(f32)
+    /// One of the recent ones.
+    Take(Hsv)
+    Type(str)
+    Commit
+    Revert
+    Pop(PopMsg)
+}
+
+priv const RECENT: u64 = 8
+
+pub fn ColorPicker.on<Msg>(mut s: ColorPicker, move m: ColorMsg, mut cmds: ui.Cmds<Msg>) -> bool {
+    let was = s.color
+    match move m {
+        .Shade { saturation, brightness } => s.color = Hsv { saturation, brightness, ..was }
+        .Hue(hue) => s.color = Hsv { hue, ..was }
+        .Alpha(alpha) => s.color = Hsv { alpha, ..was }
+        .Take(c) => s.color = c
+        .Type(text) => {
+            s.typed = .Some(move text)
+            s.wrong = false
+            return false
+        }
+        .Commit => {
+            let .Some(text) = s.typed.clone() else { return false }
+            let .Some(c) = Hsv.read(text, was) else {
+                s.wrong = true
+                return false
+            }
+            s.color = c
+        }
+        .Revert => ()
+        .Pop(pop) => {
+            let open = s.pop.is_open()
+            s.pop.on(pop, mut cmds)
+            if !open { s.before = was } else if !s.pop.is_open() && !was.looks_like(s.before) { s.remember() }
+        }
+    }
+    s.typed = .None
+    s.wrong = false
+    s.color != was
+}
+
+/// Puts the color first among the recent ones, where it stands once.
+priv fn ColorPicker.remember(mut s: ColorPicker) {
+    let now = s.color
+    let all: Vec<Hsv> = [now]
+    for c in s.recent { if all.len() < RECENT && !c.looks_like(now) { all.push(c) } }
+    s.recent = all
+}
+
+@derive(Copy) pub struct ColorWell {
+    pub w: f32 = 44.0
+    /// Without it every color is opaque.
+    pub opacity: bool = true
+    /// The id of the panel's Liquid Glass, unique in the window.
+    pub glass: u32 = 0
+    pub use: Use = Use {}
+}
+
+/// A button that shows the color and opens the panel.
+pub fn color_well<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, s: ColorPicker, o: ColorWell, p: Palette, send: |move ColorMsg| -> Msg
+) {
+    let anchor = v.scope_id().child(key)
+    let id = touch_id(anchor)
+    let h = p.height(.Regular)
+    let u = Use { expanded: s.pop.is_open(), ..o.use }
+    let box = v.style(ui.Style { radius: p.m.radii.control, focus_for: id })
+    v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(h), style: box }) { mut v =>
+        let f = feel(mut v, id, u, p)
+        let r = ui.Rect.new(0.0, 0.0, o.w, h)
+        let press = ui.clamp01(v.spring("press", flag(f.press), PRESS))
+        let fill = if u.enabled { p.between(CONTROL, CONTROL_PRESSED, press) } else { p.shade(CONTROL_OFF) }
+        plate(mut v, r, p.m.radii.control, fill)
+        pinned_ring(mut v, f, r, p.m.radii.control, p)
+        let c = s.color.color()
+        swatch(mut v, "color", r.inset(3.0), p.m.radii.small, if u.enabled { c } else { c.scale_alpha(0.4) }, p)
+        touch(mut v, label, u, send(.Pop(.Toggle(anchor))))
+        v.describe(if u.enabled { 0u8 } else { ui.DISABLED }, s.color.hex())
+    }
+}
+
+priv const AREA_W: f32 = 224.0
+priv const AREA_H: f32 = 140.0
+/// Between the rows of the panel.
+priv const PANEL_GAP: f32 = SPACE_M
+priv const RECENT_DOT: f32 = 20.0
+
+pub fn color_popover<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, label: str, s: ColorPicker, o: ColorWell, p: Palette, send: |move ColorMsg| -> Msg
+) {
+    let size = ui.Size { w: AREA_W + PANEL_GAP * 2.0, h: color_panel_height(s, o, p) + PANEL_GAP * 2.0 }
+    let area = popper_id(v, key).child("in").child("panel").child("area")
+    popper(
+        mut v, key, s.pop, size, Popper { glass: o.glass, focus: touch_id(area) }, p,
+        |m: PopMsg| -> Msg { send(.Pop(m)) }
+    ) { mut v, _w, _h =>
+        v.col("in", ui.Box { pad: ui.Insets.all(PANEL_GAP) }) { mut v =>
+            color_panel(mut v, "panel", label, s, o, p.on_glass(), send)
+        }
+    }
+}
+
+priv fn color_panel_height(s: ColorPicker, o: ColorWell, p: Palette) -> f32 {
+    let strips: f32 = if o.opacity { 2.0 } else { 1.0 }
+    let recent = if s.recent.is_empty() { 0.0 } else { RECENT_DOT + PANEL_GAP }
+    AREA_H + (SLIDER_H + PANEL_GAP) * strips + PANEL_GAP + p.height(.Regular) + recent
+}
+
+/// What the well opens, for a place where it always shows.
+pub fn color_panel<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, s: ColorPicker, o: ColorWell, p: Palette, send: |move ColorMsg| -> Msg
+) {
+    let c = s.color
+    let u = o.use
+    v.col(key, ui.Box { w: .Fixed(AREA_W), h: .Fixed(color_panel_height(s, o, p)), gap: PANEL_GAP }) { mut v =>
+        color_area(mut v, "$label, saturation and brightness", c, u, p, send)
+        let hue = Strip { value: c.hue, says: "${std.f32.round(c.hue * 360.0).to_u64()} degrees", use: u }
+        let pure = Hsv { hue: c.hue, saturation: 1.0, brightness: 1.0 }
+        color_strip(mut v, "hue", "$label, hue", hue, pure.color(), p) { x => send(.Hue(x)) }
+        if o.opacity {
+            let alpha = Strip { value: c.alpha, says: "${percent(c.alpha)}%", ramp: true, use: u }
+            color_strip(mut v, "opacity", "$label, opacity", alpha, c.color(), p) { x => send(.Alpha(x)) }
+        }
+        let h = p.height(.Regular)
+        v.row("hex", ui.Box { h: .Fixed(h), gap: SPACE_S }) { mut v =>
+            v.stack("now", ui.Box { w: .Fixed(h), h: .Fixed(h) }) { mut v =>
+                swatch(mut v, "color", ui.Rect.new(0.0, 0.0, h, h), p.m.radii.control, c.color(), p)
+            }
+            let id = field_id(v.scope_id().child("entry"))
+            let box = v.style(ui.Style { radius: p.m.radii.field, focus_for: id })
+            v.stack("entry", ui.Box { w: .Fixed(96.0), h: .Fixed(h), style: box }) { mut v =>
+                let look = Draft {
+                    w: 96.0, typing: s.typed is .Some(_), use: u, problem: if s.wrong { "Not a color" } else { "" }
+                }
+                let text = s.typed.clone() ?? c.hex()
+                draft_field(
+                    mut v, "$label, hex", text, look, p, { move t => send(.Type(move t)) }, send(.Commit), send(.Revert)
+                )
+            }
+        }
+        if !s.recent.is_empty() {
+            v.row("recent", ui.Box { h: .Fixed(RECENT_DOT), gap: (AREA_W - RECENT_DOT * 8.0) / 7.0 }) { mut v =>
+                for i in 0..std.num.min(s.recent.len(), RECENT) {
+                    let one = s.recent[i]
+                    color_dot(mut v, "recent $i", "Recent color ${one.hex()}", one, u, p, send(.Take(one)))
+                }
+            }
+        }
+    }
+}
+
+/// A round button that is a color.
+priv fn color_dot<Msg>(mut v: ui.View<Msg>, key: str, label: str, c: Hsv, u: Use, p: Palette, move msg: Msg) {
+    let id = touch_id(v.scope_id().child(key))
+    let box = v.style(ui.Style { corners: .Circle, focus_for: id })
+    v.stack(key, ui.Box { w: .Fixed(RECENT_DOT), h: .Fixed(RECENT_DOT), style: box }) { mut v =>
+        let press = ui.clamp01(v.spring("press", flag(feel(mut v, id, u, p).press), PRESS))
+        swatch(mut v, "color", ui.Rect.new(0.0, 0.0, RECENT_DOT, RECENT_DOT).inset(press * 1.5), RECENT_DOT, c.color(), p)
+        touch(mut v, label, u, move msg)
+    }
+}
+
+/// A color on `r`, over a chessboard where it lets something through.
+fn swatch<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, radius: f32, c: ui.Color, p: Palette) {
+    let round = std.num.min(radius, r.h / 2.0)
+    ornament(mut v, key, r, ui.Style { radius: round, clip_children: true }) { mut v =>
+        let all = ui.Rect.new(0.0, 0.0, r.w, r.h)
+        if c.a < 1.0 { chessboard(mut v, all) }
+        ornament(mut v, "fill", all, ui.Style { bg: .Some(c) }) { mut _v => }
+        // So that white shows on white.
+        let edge = ui.Style { radius: round, border_w: 1.0, border: .Some(p.ink(if p.contrast { 0.5 } else { 0.14 })) }
+        ornament(mut v, "edge", all, edge) { mut _v => }
+    }
+}
+
+priv const SQUARE: f32 = 5.0
+priv fn chessboard<Msg>(mut v: ui.View<Msg>, r: ui.Rect) {
+    ornament(mut v, "board", r, ui.Style { bg: .Some(white(1.0)) }) { mut v =>
+        let gray = ui.Color.from_rgb(0xC8C8C8, 1.0)
+        let (across, down) = (std.f32.ceil(r.w / SQUARE).to_u64(), std.f32.ceil(r.h / SQUARE).to_u64())
+        for y in 0..down {
+            for x in 0..across {
+                if (x + y) % 2 == 0 { continue }
+                let (left, top) = (x.to_f32() * SQUARE, y.to_f32() * SQUARE)
+                let (w, h) = (std.num.min(SQUARE, r.w - left), std.num.min(SQUARE, r.h - top))
+                plate(mut v, ui.Rect.new(left, top, w, h), 0.0, gray)
+            }
+        }
+    }
+}
+
+/// How far an arrow key goes in the area and on the strips, and with Shift.
+priv const COLOR_STEP: f32 = 0.02
+priv const COLOR_LEAP: f32 = 0.1
+
+/// Saturation goes to the right and brightness up.
+priv fn color_area<Msg>(
+    mut v: ui.View<Msg>, label: str, c: Hsv, u: Use, p: Palette, send: |move ColorMsg| -> Msg
+) {
+    let id = touch_id(v.scope_id().child("area"))
+    let round = p.m.radii.control
+    let box = v.style(ui.Style { radius: round, focus_for: id, opacity: if u.enabled { 1.0 } else { 0.4 } })
+    v.stack("area", ui.Box { w: .Fixed(AREA_W), h: .Fixed(AREA_H), style: box }) { mut v =>
+        let r = ui.Rect.new(0.0, 0.0, AREA_W, AREA_H)
+        let f = feel(mut v, id, u, p)
+        // White fades out over the hue, and black comes in over both.
+        let hue = Hsv { hue: c.hue, saturation: 1.0, brightness: 1.0 }
+        let white_out = ui.Gradient { from: white(1.0), to: white(0.0) }
+        let black = ui.Color.from_rgb(0, 1.0)
+        let black_in = ui.Gradient { from: black.with_alpha(0.0), to: black, vertical: true }
+        ornament(mut v, "shades", r, ui.Style { radius: round, clip_children: true }) { mut v =>
+            ornament(mut v, "hue", r, ui.Style { bg: .Some(hue.color()) }) { mut _v => }
+            ornament(mut v, "white", r, ui.Style { gradient: .Some(white_out) }) { mut _v => }
+            ornament(mut v, "black", r, ui.Style { gradient: .Some(black_in) }) { mut _v => }
+        }
+        touch(mut v, label, u, send(.Shade { saturation: c.saturation, brightness: c.brightness }))
+        v.describe_role(.Slider)
+        let says = "${percent(c.saturation)}% saturation, ${percent(c.brightness)}% brightness"
+        v.describe(if u.enabled { 0u8 } else { ui.DISABLED }, says)
+        if u.enabled {
+            for (key, x, y) in [
+                (ui.KeyIn.Left, -1.0f32, 0.0f32), (.Right, 1.0, 0.0), (.Up, 0.0, 1.0), (.Down, 0.0, -1.0)
+            ] {
+                for (shift, by) in [(false, COLOR_STEP), (true, COLOR_LEAP)] {
+                    let saturation = ui.clamp01(c.saturation + x * by)
+                    let brightness = ui.clamp01(c.brightness + y * by)
+                    v.on_key(key, ui.Mods { shift }, send(.Shade { saturation, brightness }))
+                }
+            }
+            v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+                if !is_moving(ev.kind) { return .None }
+                let saturation = ui.clamp01((ev.x - ev.rect.x) / AREA_W)
+                .Some(send(.Shade { saturation, brightness: 1.0 - ui.clamp01((ev.y - ev.rect.y) / AREA_H) }))
+            })
+        }
+        let held = v.spring("held", flag(f.held), PRESS)
+        let side = 14.0 + held * 4.0
+        // It stays whole at the edges.
+        let x = std.num.clamp(c.saturation * AREA_W, side / 2.0, AREA_W - side / 2.0)
+        let y = std.num.clamp((1.0 - c.brightness) * AREA_H, side / 2.0, AREA_H - side / 2.0)
+        let look = ui.Style {
+            corners: .Circle, bg: .Some(ui.Color.from_rgb(c.rgb(), 1.0)), border_w: 2.0, border: .Some(white(1.0))
+            shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.4
+        }
+        ornament(mut v, "thumb", ui.Rect.new(x - side / 2.0, y - side / 2.0, side, side), look) { mut _v => }
+        pinned_ring(mut v, f, r, round, p)
+    }
+}
+
+/// A slider whose track is what it chooses: every hue, or with `ramp` the color from clear to opaque.
+priv struct Strip { value: f32, says: str, ramp: bool = false, use: Use }
+priv const STRIP_H: f32 = 12.0
+
+/// `at` is the color where the thumb is.
+priv fn color_strip<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, s: Strip, at: ui.Color, p: Palette, send: |f32| -> Msg
+) {
+    let id = touch_id(v.scope_id().child(key))
+    let u = s.use
+    let look = v.style(ui.Style { opacity: if u.enabled { 1.0 } else { 0.4 } })
+    v.stack(key, ui.Box { w: .Fixed(AREA_W), h: .Fixed(SLIDER_H), style: look }) { mut v =>
+        let f = feel(mut v, id, u, p)
+        let r = ui.Rect.new(0.0, (SLIDER_H - STRIP_H) / 2.0, AREA_W, STRIP_H)
+        ornament(mut v, "track", r, ui.Style { corners: .Capsule, clip_children: true }) { mut v =>
+            if s.ramp { alpha_track(mut v, at) } else { hue_track(mut v) }
+        }
+        touch(mut v, label, u, send(s.value))
+        v.describe_role(.Slider)
+        v.describe(if u.enabled { 0u8 } else { ui.DISABLED }, s.says)
+        if u.enabled {
+            for (k, to) in slider_keys(s.value, COLOR_STEP) { v.on_key(k, ui.Mods {}, send(to)) }
+            v.drag_from(s.value)
+            v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+                if is_moving(ev.kind) { .Some(send(slider_drag(ev, ev.rect.x, AREA_W))) } else { .None }
+            })
+        }
+        let held = v.spring("held", flag(f.held), PRESS)
+        let x = slider_middle(s.value, AREA_W) - SLIDER_KNOB / 2.0
+        slider_thumb(mut v, x, held, id, f, u, p)
+        let inside = ui.Rect.new(x, 0.0, SLIDER_KNOB, SLIDER_H).inset(3.0)
+        ornament(mut v, "color", inside, ui.Style { corners: .Capsule, bg: .Some(at.with_alpha(1.0)) }) { mut _v => }
+    }
+}
+
+/// The ends of a track reach past the thumb's middle, and show the first and the last color there.
+priv const TRACK_END: f32 = SLIDER_KNOB / 2.0
+
+priv fn hue_track<Msg>(mut v: ui.View<Msg>) {
+    let each = (AREA_W - TRACK_END * 2.0) / 6.0
+    let hues = [
+        Hsv { hue: i.to_f32() / 6.0, saturation: 1.0, brightness: 1.0 }.color() for i in 0..7
+    ]
+    ornament(mut v, "ends", ui.Rect.new(0.0, 0.0, AREA_W, STRIP_H), ui.Style { bg: .Some(hues[0]) }) { mut _v => }
+    for i in 0..6 {
+        let r = ui.Rect.new(TRACK_END + each * i.to_f32(), 0.0, each, STRIP_H)
+        let look = ui.Style { gradient: .Some(ui.Gradient { from: hues[i], to: hues[i + 1] }) }
+        ornament(mut v, "hue $i", r, look) { mut _v => }
+    }
+}
+priv fn alpha_track<Msg>(mut v: ui.View<Msg>, c: ui.Color) {
+    let all = ui.Rect.new(0.0, 0.0, AREA_W, STRIP_H)
+    chessboard(mut v, all)
+    let ramp = ui.Gradient { from: c.with_alpha(0.0), to: c.with_alpha(1.0) }
+    ornament(mut v, "ramp", ui.Rect.new(TRACK_END, 0.0, AREA_W - TRACK_END * 2.0, STRIP_H), ui.Style {
+        gradient: .Some(ramp)
+    }) { mut _v => }
+    let end = ui.Rect.new(AREA_W - TRACK_END, 0.0, TRACK_END, STRIP_H)
+    ornament(mut v, "end", end, ui.Style { bg: .Some(c.with_alpha(1.0)) }) { mut _v => }
+}

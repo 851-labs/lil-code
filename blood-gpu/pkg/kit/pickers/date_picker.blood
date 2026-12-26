@@ -118,46 +118,24 @@ pub fn date_field<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, label: str, s: DatePicker, c: Calendar, o: DateField,
     p: Palette, send: |move DateMsg| -> Msg
 ) {
-    let id = field_id(v.scope_id().child(key))
-    let f = feel(mut v, id, o.use, p)
-    let h: f32 = 24.0
     let anchor = v.scope_id().child(key)
-    let box = v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id })
+    let h = p.height(.Regular)
+    let box = v.style(ui.Style { radius: p.m.radii.field, focus_for: field_id(anchor) })
     let written = match s.date { .Some(d) => c.write(d, c.short), .None => "" }
     v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(h), style: box }) { mut v =>
-        field_face(mut v, f, o.w, h, p)
-        if s.wrong { stroke(mut v, ui.Rect.new(0.0, 0.0, o.w, h), RADIUS_FIELD, 1.0, p.red) }
-        let text = s.typed.clone() ?? written
         // The prompt shows how a date is written here.
-        let prompt = c.write(c.today, c.short)
-        let top = (h - 16.0) / 2.0
-        let pad = ui.Insets { left: 6.0, top, right: MONTH_BUTTON, bottom: top }
-        let ink = if !o.use.enabled { p.shade(DIM) } else if text.is_empty() { p.secondary } else { p.label }
+        let look = Draft {
+            w: o.w, right: MONTH_BUTTON, prompt: c.write(c.today, c.short), typing: s.typed is .Some(_), use: o.use
+            problem: if s.wrong { "Not a date that can be chosen" } else { "" }
+        }
+        let text = s.typed.clone() ?? written
+        draft_field(mut v, label, text, look, p, { move t => send(.Type(move t)) }, send(.Commit), send(.Revert))
         if o.use.enabled {
-            let look = bare_field(mut v, ink, pad, p)
-            v.field("field", prompt, text, ui.FieldSpec { w: .Fill, h: .Fill, style: look }) { move t =>
-                send(.Type(move t))
-            }
             v.on_key(.Up, ui.Mods {}, send(.Step(1)))
             v.on_key(.Down, ui.Mods {}, send(.Step(-1)))
             v.on_key(.Down, ui.Mods { opt: true }, send(.Pop(.Toggle(anchor))))
-            // Without a change they are for the dialog around it.
-            if s.typed is .Some(_) {
-                v.on_key(.Enter, ui.Mods {}, send(.Commit))
-                v.on_key(.Escape, ui.Mods {}, send(.Revert))
-            }
-            let name = field_name(label, prompt)
-            if s.wrong { v.describe_help(name, "Not a date that can be chosen") } else { v.describe_name(name) }
-            if s.typed is .Some(_) && !s.wrong && v.focused_id() != id { v.tell(send(.Commit)) }
-        } else {
-            v.stack("field", ui.Box { h: .Fill }) { mut v =>
-                v.describe_role(.TextField)
-                v.describe_name(label)
-                v.describe(ui.DISABLED, text)
-                line(mut v, text, 6.0, o.w - MONTH_BUTTON, p.font(.Body), ink)
-            }
         }
-        place(mut v, "open", ui.Rect.new(o.w - MONTH_BUTTON, 2.0, 20.0, 20.0)) { mut v =>
+        place(mut v, "open", ui.Rect.new(o.w - MONTH_BUTTON, (h - 20.0) / 2.0, 20.0, 20.0)) { mut v =>
             let look = IconButton {
                 role: .Ghost, side: 20.0, size: 12.0, tab: false,
                 use: Use { enabled: o.use.enabled, expanded: s.pop.is_open() }

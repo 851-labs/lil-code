@@ -1,0 +1,36 @@
+/// A field whose text only counts when it is finished, for the pickers.
+namespace kit
+
+/// `typing` while the text is the person's own, and `problem` when it was finished and couldn't be read.
+struct Draft { w: f32, right: f32 = 6.0, prompt: str = "", typing: bool, problem: str = "", use: Use }
+
+/// The field "field" on its face, on an open stack. Return and leaving it `commit` the text, and Escape is `revert`.
+/// The caller can add keys to it.
+fn draft_field<Msg>(
+    mut v: ui.View<Msg>, label: str, text: str, o: Draft, p: Palette, edit: |move str| -> Msg, move commit: Msg,
+    move revert: Msg
+) {
+    let id = field_id(v.scope_id())
+    let h = p.height(.Regular)
+    field_face(mut v, feel(mut v, id, o.use, p), o.w, h, p)
+    field_problem(mut v, o.problem, o.w, h, p)
+    let ink = if text.is_empty() && o.use.enabled { p.secondary } else { p.words(o.use.enabled) }
+    let pad = ui.Insets { right: o.right, ..p.field_pad(h) }
+    if !o.use.enabled {
+        v.stack("field", ui.Box { h: .Fill }) { mut v =>
+            v.describe_role(.TextField)
+            v.describe_name(label)
+            v.describe(ui.DISABLED, text)
+            line(mut v, text, pad.left, o.w - pad.left - pad.right, p.font(.Body), ink)
+        }
+        return
+    }
+    let look = bare_field(mut v, ink, pad, p)
+    v.field("field", o.prompt, text, ui.FieldSpec { w: .Fill, h: .Fill, style: look }, edit)
+    v.describe_help(field_name(label, o.prompt), o.problem)
+    if !o.typing { return }
+    let left = o.problem.is_empty() && !v.is_focused(id)
+    // Without a change these keys are for the dialog around it.
+    v.on_key(.Escape, ui.Mods {}, move revert)
+    if left { v.tell(move commit) } else { v.on_key(.Enter, ui.Mods {}, move commit) }
+}
