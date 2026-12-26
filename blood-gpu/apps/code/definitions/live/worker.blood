@@ -3,9 +3,6 @@
 /// names, which nobody holds for longer than one file takes.
 namespace code.definitions.live
 
-/// What there is to read: the whole project, or what changed in these folders.
-struct Task { turn: u64, news: Option<disk.Moved> = .None }
-
 /// Answers until the line is closed.
 pub fn serve(
     way: std.sync.Channel<worker.Far<Asked, code.definitions.Heard>>
@@ -13,14 +10,17 @@ pub fn serve(
     let far = way.recv() ?? return
     let watch = disk.Watch.new()
     let room: std.sync.Mutex<Room> = std.sync.Mutex.new(Room.new("", 0))
-    let voices = std.sync.Channel.unbounded<worker.Voice<code.definitions.Heard>>()
+    // One for each of the two that answer beside this task.
+    let voices = std.sync.Channel.new<worker.Voice<code.definitions.Heard>>(2)
     for _ in 0..2 {
         if move voices.try_send(far.voice()) is .Err(.Full { item } | .Closed { item }) {
             worker.Voice.end<code.definitions.Heard>(move item)
         }
     }
-    let tasks = std.sync.Channel.unbounded<Task>()
-    let searches = std.sync.Channel.unbounded<Asked>()
+    // What there is to do is in the room, where the newest takes the place of what waits or is added to it. These only
+    // say that there is something, so one is enough and a full one means that it has been said.
+    let tasks = std.sync.Channel.new<()>(1)
+    let searches = std.sync.Channel.new<()>(1)
     scope {
         let watching = fork { tell_changes(watch, room, tasks) }
         let reading = fork { read_files(room, tasks, voices) }
@@ -32,14 +32,12 @@ pub fn serve(
                     // which opens the same folder.
                     let real = if root.is_empty() { "" } else { std.sys.Fs.resolve(root) ?? "" }
                     watch.close()
-                    let turn = room.with { mut r =>
-                        r = Room.new(real, r.turn + 1)
-                        r.turn
-                    }
+                    room.with { mut r => r = Room.new(real, r.turn + 1) }
                     if real.is_empty() { continue }
                     // Before anything is read, so that no change is missed. Without it the names are those of now.
                     let _ = watch.open([real])
-                    let _ = tasks.try_send(Task { turn })
+                    room.with { mut r => r.plan(.None) }
+                    let _ = tasks.try_send(())
                 }
                 .Keep { path, version, words } => room.with { mut r => r.shelf.keep(path, version, words) }
                 .LetGo(path) => let_go(room, path) { root, name => file_at(root, name) }
@@ -49,8 +47,11 @@ pub fn serve(
                     far.post(code.definitions.Heard { ticket: asked.ticket, event: move event })
                 }
                 .Uses { .. } => {
-                    room.with { mut r => r.uses = asked.ticket }
-                    let _ = searches.try_send(asked.clone())
+                    room.with { mut r =>
+                        r.uses = asked.ticket
+                        r.search = .Some(asked.clone())
+                    }
+                    let _ = searches.try_send(())
                 }
             }
         }
@@ -70,19 +71,24 @@ pub fn serve(
     worker.Far.hang_up<Asked, code.definitions.Heard>(move far)
 }
 priv fn tell_changes(
-    watch: disk.Watch, room: std.sync.Mutex<Room>, tasks: std.sync.Channel<Task>
+    watch: disk.Watch, room: std.sync.Mutex<Room>, tasks: std.sync.Channel<()>
 ) needs { disk.Calls } {
     while watch.next() is .Some(moved) {
-        let turn = room.with { mut r => if moved is .Folders(all) && !r.minds(all) { 0 } else { r.turn } }
-        if turn > 0 { let _ = tasks.try_send(Task { turn, news: .Some(move moved) }) }
+        let is_news = room.with { mut r =>
+            if r.root.is_empty() || moved is .Folders(all) && !r.minds(all) { return false }
+            r.plan(.Some(moved))
+            true
+        }
+        if is_news { let _ = tasks.try_send(()) }
     }
 }
 priv fn read_files(
-    room: std.sync.Mutex<Room>, tasks: std.sync.Channel<Task>
+    room: std.sync.Mutex<Room>, tasks: std.sync.Channel<()>
     voices: std.sync.Channel<worker.Voice<code.definitions.Heard>>
 ) needs { std.sys.Fs, std.sys.Process, worker.Wake } {
     let voice = voices.recv() ?? return
-    while (try tasks.recv()) is .Ok(task) {
+    while (try tasks.recv()) is .Ok(_) {
+        let task = room.with({ mut r => std.mem.replace(mut r.due, .None) }) ?? continue
         read_all(room, task)
         for asked in room.with({ mut r => r.catch_up(task.turn) }) {
             let event = answer(room, asked, task.turn, { root, path => text_at(root, path) }) ?? continue
@@ -167,11 +173,12 @@ fn Room.skip(mut r: Room, task: Task, ignored: [str]) -> bool {
 }
 
 priv fn find_uses(
-    room: std.sync.Mutex<Room>, searches: std.sync.Channel<Asked>
+    room: std.sync.Mutex<Room>, searches: std.sync.Channel<()>
     voices: std.sync.Channel<worker.Voice<code.definitions.Heard>>
 ) needs { std.sys.Fs, worker.Wake } {
     let voice = voices.recv() ?? return
-    while (try searches.recv()) is .Ok(asked) {
+    while (try searches.recv()) is .Ok(_) {
+        let asked = room.with({ mut r => std.mem.replace(mut r.search, .None) }) ?? continue
         let event = uses_of(room, asked) ?? continue
         voice.post(code.definitions.Heard { ticket: asked.ticket, event: move event })
     }

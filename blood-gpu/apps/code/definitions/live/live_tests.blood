@@ -149,3 +149,14 @@ test "nobody holds the names while a file is read, and a change that comes meanw
     assert room.with({ r => r.files.lookup("main.blood") }) == .Some(newer)
     let _ = std.sync.Mutex.into_inner(move room)
 }
+test "news that nobody has read yet become one task, however many there are" {
+    let r = Room.new("/p", 3)
+    r.plan(.Some(.Folders(["/p/a"])))
+    r.plan(.Some(.Folders(["/p/b", "/p/a"])))
+    assert r.due is .Some(task) && task.turn == 3 && task.news is .Some(.Folders(all)) && all == ["/p/a", "/p/b"]
+    for i in 0..MOST_FOLDERS { r.plan(.Some(.Folders(["/p/$i"]))) }
+    assert r.due is .Some(task) && task.news is .None
+    // The whole project has every folder in it.
+    r.plan(.Some(.Folders(["/p/a"])))
+    assert r.due is .Some(task) && task.news is .None
+}

@@ -16,9 +16,16 @@ struct Room {
     skipped: std.Set<str>
     /// Questions that a name of a file not read yet could answer.
     waiting: Vec<Asked> = []
-    /// The last question for uses.
+    /// What to read next. Nobody has begun with it.
+    due: Option<Task> = .None
+    /// The last question for uses, and the question itself until somebody begins with it.
     uses: core.Ticket = core.Ticket.new(0)
+    search: Option<Asked> = .None
 }
+/// What there is to read: the whole project, or what changed in these folders.
+struct Task { turn: u64, news: Option<disk.Moved> = .None }
+/// News of more folders than this are news of the whole project.
+const MOST_FOLDERS: u64 = 1000
 /// Enough to see that a file has changed.
 @derive(Copy, Eq) struct Look { inode: u64, size: u64, modified: i64 }
 
@@ -42,6 +49,23 @@ fn file_at(root: str, path: str) -> Option<(Look, str)> needs { std.sys.Fs } {
     if look.size > code.definitions.LARGEST { return .None }
     let words = std.sys.Fs.read_text(at) ?? return .None
     .Some((look, move words))
+}
+
+/// Adds news to those that wait. Without any, the whole project is to be read.
+fn Room.plan(mut r: Room, move news: Option<disk.Moved>) {
+    if r.due is .Some(before) {
+        if before.news is .Some(.Folders(old)) && news is .Some(.Folders(new)) {
+            let all = old.clone()
+            for folder in new { if all.len() <= MOST_FOLDERS && !all.contains(folder) { all.push(folder.clone()) } }
+            if all.len() <= MOST_FOLDERS {
+                r.due = .Some(Task { turn: r.turn, news: .Some(.Folders(move all)) })
+                return
+            }
+        }
+        r.due = .Some(Task { turn: r.turn })
+        return
+    }
+    r.due = .Some(Task { turn: r.turn, news })
 }
 
 /// The answer to a question, unless it has to wait for the rest of the project, or another one is followed by now.
