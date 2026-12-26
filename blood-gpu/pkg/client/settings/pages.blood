@@ -58,10 +58,10 @@ priv fn Settings.toggle(s: Settings, title: str, on: bool, p: kit.Palette, mut v
 /// Every shortcut of the app.
 priv fn shortcut_list(p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
     page(w, mut v) { mut v, w =>
-        for g in client.shortcuts.GROUPS {
+        for g in client.shortcuts.Group.values() {
             kit.form_group(mut v, g.name(), g.name(), "", w, p) { mut v =>
                 let first = true
-                for one in client.shortcuts.ALL {
+                for one in client.shortcuts.Shortcut.values() {
                     if one.group() != g { continue }
                     let title = one.title()
                     kit.form_value(mut v, title, kit.FormRow { title: title.clone(), first, w }, one.keys(), p)

@@ -3,9 +3,9 @@ namespace client.shortcuts
 
 test "the shortcuts are those of the Mac app" {
     let all = ""
-    for g in GROUPS {
+    for g in Group.values() {
         all.push("${g.name()}:")
-        for s in ALL { if s.group() == g { all.push(" ${s.title()} ${s.keys()},") } }
+        for s in Shortcut.values() { if s.group() == g { all.push(" ${s.title()} ${s.keys()},") } }
         all.push("\n")
     }
     assert all == """
@@ -30,7 +30,7 @@ impl ui.App<Heard> for Page {
 
 test "the keys that a label shows are those that a window answers to" {
     let d = kit.testing.Desk.open(200.0, 100.0, Page {})
-    for s in ALL {
+    for s in Shortcut.values() {
         let chords = s.chords()
         for i in 0..chords.len() {
             d.page.heard.clear()

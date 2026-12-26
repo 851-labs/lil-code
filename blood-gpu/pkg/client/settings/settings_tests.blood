@@ -103,7 +103,7 @@ test "the keyboard goes to the sidebar when its control leaves with the page" {
 test "the list names every shortcut of the app" {
     let d = desk()
     d.click("Shortcuts")
-    for s in client.shortcuts.ALL { assert d.scene.place_named(s.title()) is .Some(_) }
+    for s in client.shortcuts.Shortcut.values() { assert d.scene.place_named(s.title()) is .Some(_) }
 }
 
 /// An owner with the window open.

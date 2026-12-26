@@ -30,7 +30,8 @@ priv fn key_name(key: ui.KeyIn) -> str {
     }
 }
 
-@derive(Copy, Eq, Show) pub enum Shortcut {
+/// In the order of the list in Settings, which `Shortcut.values()` gives.
+@derive(Copy, Eq, Show, std.Variants) pub enum Shortcut {
     Back, Forward, Previous, Next, Nth
     New, Send, Newline, Review, Stop
     Palette, Sidebar, Inspector, Settings
@@ -40,15 +41,9 @@ priv fn key_name(key: ui.KeyIn) -> str {
     Undo, Redo, Cut, Copy, Paste, SelectAll
 }
 
-/// In the order of the list in Settings.
-pub const ALL: [Shortcut; 33] = [
-    .Back, .Forward, .Previous, .Next, .Nth, .New, .Send, .Newline, .Review, .Stop, .Palette, .Sidebar, .Inspector,
-    .Settings, .General, .Accounts, .Shortcuts, .NextSection, .PreviousSection, .Find, .PreviousExample, .NextExample,
-    .Reset, .Close, .Minimize, .Hide, .Quit, .Undo, .Redo, .Cut, .Copy, .Paste, .SelectAll,
-]
-
-@derive(Copy, Eq, Show) enum Group { Navigation, Threads, Window, Settings, Pixelbook, Application, Editing }
-const GROUPS: [Group; 7] = [.Navigation, .Threads, .Window, .Settings, .Pixelbook, .Application, .Editing]
+@derive(Copy, Eq, Show, std.Variants) enum Group {
+    Navigation, Threads, Window, Settings, Pixelbook, Application, Editing
+}
 
 fn Group.name(g: Group) -> str {
     match g {
@@ -142,7 +137,9 @@ pub fn Shortcut.tip(s: Shortcut, name: str) -> str { kit.tip_text(name, s.hint()
 /// Binds the keys of every shortcut that `act` has a message for. It also gets the number of the key, for `Nth`.
 /// A key without ⌘ or ⌃, such as Return, belongs to the text that has the keyboard.
 pub fn bind<Msg>(mut v: ui.View<Msg>, act: |Shortcut, u64| -> Option<Msg>) {
-    for s in ALL {
+    // Every frame binds them, so this makes no list.
+    for k in 0..Shortcut.count() {
+        let .Some(s) = Shortcut.at(k) else { break }
         if act(s, 0) is .None { continue }
         let i: u64 = 0
         while s.chord(i) is .Some(c) {

@@ -83,7 +83,7 @@ fn act(s: client.shortcuts.Shortcut) -> Option<Msg> {
 /// Those of its keys that a menu can have.
 priv fn own_keys() -> Vec<ui.KeyChord> {
     let out: Vec<ui.KeyChord> = []
-    for s in client.shortcuts.ALL {
+    for s in client.shortcuts.Shortcut.values() {
         if act(s) is .None { continue }
         for c in s.chords() { if c.mods.cmd { out.push(c.menu()) } }
     }
