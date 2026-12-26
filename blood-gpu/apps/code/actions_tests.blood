@@ -179,6 +179,12 @@ test "a name can be typed right away from the palette, with a closed sidebar and
     d.frames(4)
     assert d.page.world.has("src/late") && d.page.inner.side
 }
+test "a command that is about no path works from a row too" {
+    let d = opened()
+    assert d.page.inner.side
+    d.say(.On(.Sidebar, "README.md"))
+    assert !d.page.inner.side
+}
 test "the menus have the same commands, off when nothing fits, and the keys only where they count" {
     let d = opened()
     assert menu_titles(d, "src") == [

@@ -33,6 +33,7 @@ fn State.handle(
         s.project.after.push(move msg)
         return
     }
+    if msg.needs_project() && !s.has_project() { return }
     match move msg {
         .Start => {
             s.settings.follow("")
@@ -108,63 +109,13 @@ fn State.handle(
         .Show(path) => s.show(path, true, mut cmds)
         .Edit(path, m) => s.edit(path, move m, mut cmds)
         .Find(path, m) => s.find(path, move m, mut cmds)
-        other => s.in_project(move other, mut cmds)
-    }
-}
-
-/// What only means something while a project is open.
-priv fn State.in_project(
-    mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>
-) needs { model.project.Service, model.settings.Service } {
-    if !s.has_project() { return }
-    match move msg {
-        .Tree(m) => {
-            let out = cmds.scope(|move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut c =>
-                s.project.explorer.tree.on(move m, mut c)
-            }
-            match move out {
-                .Some(.Opened { id, keep }) => s.show(id, keep, mut cmds)
-                .Some(.Load(folder)) => s.project.explorer.list(folder)
-                .Some(.Menu(id)) => {
-                    // The keys go on from the row that the menu is about.
-                    s.wants = .Some(s.project.explorer.tree.focus_id())
-                    cmds.context_menu(s.row_menu(id ?? ""))
-                }
-                .Some(.Renamed { id, name }) => {
-                    let to = model.project.join(model.project.folder_of(id), name)
-                    s.handle(.Rename { from: move id, to }, mut cmds)
-                }
-                .Some(.Made { parent, name, folder }) => s.handle(
-                    .Make { path: model.project.join(parent ?? "", name), what: if folder { .Folder } else { .File } }
-                    mut cmds
-                )
-                .Some(.Remove) => s.handle(.Do(.Delete), mut cmds)
-                _ => {}
-            }
-        }
+        .Tree(m) => s.on_tree(move m, mut cmds)
         .Front(on) => s.project.explorer.front = on
         .On(act, path) => s.act_on(act, path, mut cmds)
         .Rename { from, to } => s.rename(from, to, mut cmds)
         .Make { path, what } => s.make(path, what)
         .Trash { path, undoes } => if !s.is_moving() { s.leave(.Trash { path: move path, undoes }, mut cmds) }
-        .Strip(m) => match move s.project.strip.on(mut s.project.carry, move m, mut cmds) {
-            .Some(.Select(id)) => {
-                // A second click keeps the file, as on its row.
-                let now = cmds.now()
-                let twice = s.pressed is .Some((was, at)) && was == id && now - at <= ui.DOUBLE_CLICK_NS
-                if twice && s.project.at(id) is .Some(i) { s.project.files[i].preview = false }
-                s.pressed = .Some((id.clone(), now))
-                s.show(id, false, mut cmds)
-            }
-            .Some(.Close(id)) => s.handle(.Close(move id), mut cmds)
-            .Some(.Menu(id)) => cmds.context_menu(s.project.tab_menu(id))
-            .Some(.Place { id, to }) => if s.project.at(id) is .Some(i) {
-                s.project.files[i].preview = false
-                kit.reorder.move_item(mut s.project.files, i, to)
-                s.show(id, true, mut cmds)
-            }
-            .None => {}
-        }
+        .Strip(m) => s.on_strip(move m, mut cmds)
         .Carry(m) => s.project.carry.on(move m, mut cmds)
         .Nowhere => { let _ = s.project.carry.take() }
         .Path(m) => match move kit.bars.answer(move m, mut cmds) {
@@ -176,16 +127,7 @@ priv fn State.in_project(
         }
         .Reveal(path) => s.step_to(path, mut cmds)
         .Keep(path) => if s.project.at(path) is .Some(i) { s.project.files[i].preview = false }
-        .CloseOthers(path) => {
-            for i in 0..s.project.files.len() {
-                let f: view File = s.project.files[i]
-                if f.path == path || f.is_changed() { continue }
-                model.project.Service.let_go(f.path)
-                s.project.closed.push((f.path.clone(), i))
-            }
-            s.project.files.retain({ f => f.path == path || f.is_changed() })
-            s.show(path, true, mut cmds)
-        }
+        .CloseOthers(path) => s.close_others(path, mut cmds)
         .Zoom(path, m) => if s.project.at(path) is .Some(i) && s.project.files[i].body is .Picture(was) {
             let now = was
             now.zoom.on(m, cmds.now())
@@ -204,8 +146,78 @@ priv fn State.in_project(
         }
         .SaveCopy(path) => if !s.is_moving() && s.project.at(path) is .Some(i) { s.save_copy(i, 1) }
         .Retry(path) => if s.project.at(path) is .Some(i) { s.project.files[i].ask() }
-        _ => {}
     }
+}
+
+/// Whether it only means something while a project is open.
+priv fn Msg.needs_project(m: Msg) -> bool {
+    match m {
+        .Tree(_) | .Front(_) | .On(_, _) | .Rename { .. } | .Make { .. } | .Trash { .. } | .Strip(_) | .Carry(_)
+        | .Nowhere | .Path(_) | .Reveal(_) | .Keep(_) | .CloseOthers(_) | .Zoom(_, _) | .KeepMine(_)
+        | .ReadAgain(_) | .SaveAnew(_) | .SaveCopy(_) | .Retry(_) => true
+        .Start | .Size(_) | .Settings(_) | .Desk(_) | .InFront(_) | .SaveSoon(_) | .Awake(_) | .Heard(_) | .Do(_)
+        | .Key(_) | .Take | .Slow(_) | .Recents(_) | .Picked | .OpenFolder(_) | .Forget(_) | .Grip(_) | .Quick(_)
+        | .Show(_) | .Close(_) | .Copy(_) | .Edit(_, _) | .Find(_, _) | .Answer(_) | .Look(_) | .ToggleHud => false
+    }
+}
+priv fn State.on_tree(
+    mut s: State, move m: kit.tree.Msg, mut cmds: ui.Cmds<Msg>
+) needs { model.project.Service, model.settings.Service } {
+    let out = cmds.scope(|move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut c =>
+        s.project.explorer.tree.on(move m, mut c)
+    }
+    match move out {
+        .Some(.Opened { id, keep }) => s.show(id, keep, mut cmds)
+        .Some(.Load(folder)) => s.project.explorer.list(folder)
+        .Some(.Menu(id)) => {
+            // The keys go on from the row that the menu is about.
+            s.wants = .Some(s.project.explorer.tree.focus_id())
+            cmds.context_menu(s.row_menu(id ?? ""))
+        }
+        .Some(.Renamed { id, name }) => {
+            let to = model.project.join(model.project.folder_of(id), name)
+            s.handle(.Rename { from: move id, to }, mut cmds)
+        }
+        .Some(.Made { parent, name, folder }) => s.handle(
+            .Make { path: model.project.join(parent ?? "", name), what: if folder { .Folder } else { .File } }
+            mut cmds
+        )
+        .Some(.Remove) => s.handle(.Do(.Delete), mut cmds)
+        // Nothing can be dragged in this tree.
+        .Some(.Chose | .Carry(_) | .Dropped { .. }) | .None => {}
+    }
+}
+priv fn State.on_strip(
+    mut s: State, move m: kit.strip.TabMsg, mut cmds: ui.Cmds<Msg>
+) needs { model.project.Service, model.settings.Service } {
+    match move s.project.strip.on(mut s.project.carry, move m, mut cmds) {
+        .Some(.Select(id)) => {
+            // A second click keeps the file, as on its row.
+            let now = cmds.now()
+            let twice = s.pressed is .Some((was, at)) && was == id && now - at <= ui.DOUBLE_CLICK_NS
+            if twice && s.project.at(id) is .Some(i) { s.project.files[i].preview = false }
+            s.pressed = .Some((id.clone(), now))
+            s.show(id, false, mut cmds)
+        }
+        .Some(.Close(id)) => s.handle(.Close(move id), mut cmds)
+        .Some(.Menu(id)) => cmds.context_menu(s.project.tab_menu(id))
+        .Some(.Place { id, to }) => if s.project.at(id) is .Some(i) {
+            s.project.files[i].preview = false
+            kit.reorder.move_item(mut s.project.files, i, to)
+            s.show(id, true, mut cmds)
+        }
+        .None => {}
+    }
+}
+priv fn State.close_others(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+    for i in 0..s.project.files.len() {
+        let f: view File = s.project.files[i]
+        if f.path == path || f.is_changed() { continue }
+        model.project.Service.let_go(f.path)
+        s.project.closed.push((f.path.clone(), i))
+    }
+    s.project.files.retain({ f => f.path == path || f.is_changed() })
+    s.show(path, true, mut cmds)
 }
 
 fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs { model.project.Service, model.settings.Service } {
@@ -450,7 +462,8 @@ priv fn State.hear(mut s: State, move heard: model.project.Heard, mut cmds: ui.C
         match event {
             .Listed { folder, entries } => s.project.explorer.fill(folder, entries, now)
             .Failed { path, .. } => s.project.explorer.lose(path)
-            _ => {}
+            .Opened(_) | .Read { .. } | .Picture { .. } | .Saved { .. } | .Moved { .. } | .Made { .. }
+            | .Trashed { .. } | .Restored { .. } | .Names { .. } | .Recents(_) | .Changed { .. } => {}
         }
         return
     }
@@ -483,7 +496,8 @@ priv fn State.hear(mut s: State, move heard: model.project.Heard, mut cmds: ui.C
             if news { s.project.files[i].ask() } else { cmds.alert(refusal(path, why)) }
             s.show(path, true, mut cmds)
         }
-        _ => {}
+        .Opened(_) | .Listed { .. } | .Moved { .. } | .Made { .. } | .Trashed { .. } | .Restored { .. }
+        | .Names { .. } | .Recents(_) | .Changed { .. } => {}
     }
 }
 /// Writes the text of a file that can't be saved any more to a new one beside it.
@@ -547,7 +561,8 @@ priv fn State.hear_folder(
             } else { s.problem = .Some(Problem { root: move path, why }) }
             let _ = model.project.Service.recents()
         }
-        _ => {}
+        .Listed { .. } | .Read { .. } | .Picture { .. } | .Saved { .. } | .Moved { .. } | .Made { .. }
+        | .Trashed { .. } | .Restored { .. } | .Names { .. } | .Changed { .. } => {}
     }
 }
 /// The project is open anew, and nobody told what changed meanwhile.

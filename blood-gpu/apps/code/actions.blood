@@ -42,16 +42,21 @@ fn State.closes(s: State, path: str) -> bool {
     s.leaving is .Some(l) && l.what is .Trash { path: top, .. } && model.project.is_in(path, top)
         && s.project.after.any({ m => m is .Answer(.Drop) })
 }
-/// Whether it has to wait while something is on its way.
+/// Whether it has to wait while something is on its way. One that waits and has a path is in `follow` too.
 fn Msg.waits(m: Msg) -> bool {
     match m {
         .Do(act) | .On(act, _) => match act {
             .Save | .CloseTab | .CloseFolder | .CloseWindow | .Quit | .Delete | .TakeBack | .ReopenTab => true
-            _ => false
+            .OpenFolder | .Search | .GoToFile | .Commands | .Find | .Replace | .FindNext | .FindPrevious | .Sidebar
+            | .Explorer | .NextTab | .PreviousTab | .NewFile | .NewFolder | .Rename | .CopyPath | .CopyRelativePath
+            | .Reveal | .Settings | .Shortcuts | .SettingsFile | .ShortcutsFile => false
         }
         .Rename { .. } | .Make { .. } | .Trash { .. } | .Answer(_) | .OpenFolder(_) | .Close(_) | .CloseOthers(_)
         | .SaveAnew(_) | .SaveCopy(_) | .KeepMine(_) | .ReadAgain(_) => true
-        _ => false
+        .Start | .Size(_) | .Settings(_) | .Desk(_) | .InFront(_) | .SaveSoon(_) | .Awake(_) | .Heard(_) | .Key(_)
+        | .Take | .Slow(_) | .Recents(_) | .Picked | .Forget(_) | .Tree(_) | .Front(_) | .Grip(_) | .Strip(_)
+        | .Carry(_) | .Nowhere | .Path(_) | .Reveal(_) | .Quick(_) | .Show(_) | .Keep(_) | .Copy(_) | .Edit(_, _)
+        | .Find(_, _) | .Zoom(_, _) | .Retry(_) | .Look(_) | .ToggleHud => false
     }
 }
 /// Where a path is after `from` became `to`.
@@ -119,7 +124,10 @@ fn State.act_on(
         .CopyPath => cmds.copy_text(if path.is_empty() { s.project.root.clone() } else { "${s.project.root}/$path" })
         .CopyRelativePath => cmds.copy_text(path.clone())
         .Reveal => model.project.Service.reveal(s.project.root, path)
-        _ => {}
+        // Those are about no path.
+        .OpenFolder | .CloseFolder | .Search | .GoToFile | .Commands | .Save | .CloseTab | .ReopenTab | .CloseWindow
+        | .Quit | .Find | .Replace | .FindNext | .FindPrevious | .Sidebar | .Explorer | .NextTab | .PreviousTab
+        | .TakeBack | .Settings | .Shortcuts | .SettingsFile | .ShortcutsFile => s.act(act, mut cmds)
     }
 }
 /// Something new goes into a folder, or beside a file. The top level has no name.
@@ -235,7 +243,8 @@ fn State.finish(
             for f in mut s.project.files { if model.project.is_in(f.path, path) { f.ask() } }
         }
         .Failed { why, .. } => s.fail(d.deed, why, mut cmds)
-        _ => {}
+        .Opened(_) | .Listed { .. } | .Read { .. } | .Picture { .. } | .Saved { .. } | .Names { .. } | .Recents(_)
+        | .Changed { .. } => {}
     }
     for folder in d.folders {
         let folder = now_at(folder, old, new)
