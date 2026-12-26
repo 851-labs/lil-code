@@ -1,0 +1,197 @@
+/// What holds for a tree whatever a person does to it.
+namespace kit.dock
+
+priv const GAP: f32 = 1.0
+priv const SIDES: [Side; 4] = [.Left, .Right, .Top, .Bottom]
+priv fn room(w: f32, h: f32) -> Room { Room { area: ui.Rect.new(10.0, 20.0, w, h), gap: GAP } }
+priv fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.05 }
+
+/// The promises at the top of tree.blood.
+priv fn is_sound(n: Node) -> bool {
+    if n.is_pane() { return true }
+    if n.parts.len() < 2 { return false }
+    let (all, shares): (f32, u64) = (0.0, 0)
+    for part in n.parts {
+        if !is_sound(part) || !part.is_pane() && part.axis == n.axis { return false }
+        if part.size is .Share(s) { all += s; shares += 1 }
+    }
+    shares == 0 || (all - 1.0).abs() < 0.001
+}
+/// The panes and gaps fill the room without overlap, and no pane has less than its least if all of them fit.
+priv fn fills(t: Tree, r: Room) -> bool {
+    let f = t.frames(r)
+    let all: f32 = 0.0
+    for p in f.panes {
+        all += p.rect.w * p.rect.h
+        if p.rect.x < r.area.x - 0.05 || p.rect.right() > r.area.right() + 0.05 { return false }
+        if p.rect.y < r.area.y - 0.05 || p.rect.bottom() > r.area.bottom() + 0.05 { return false }
+    }
+    for g in f.grips { all += g.rect.w * g.rect.h }
+    let whole = r.area.w * r.area.h
+    if (all - whole).abs() > whole * 0.001 + 0.5 { return false }
+    let needs = t.needs(r.gap)
+    if needs.w > r.area.w || needs.h > r.area.h { return true }
+    for p in f.panes {
+        let least = t.least_of(p.pane) ?? ui.Size { w: 0.0, h: 0.0 }
+        if p.rect.w < least.w - 0.05 || p.rect.h < least.h - 0.05 { return false }
+    }
+    true
+}
+
+priv fn any_pane(mut t: std.Tape, tree: Tree) -> PaneId {
+    let all = tree.panes()
+    all[t.pick(all.len())]
+}
+priv fn any_place(mut t: std.Tape, tree: Tree) -> Place {
+    let side = SIDES[t.pick(4)]
+    if t.pick(3) == 0 { .Edge(side) } else { .Beside(any_pane(mut t, tree), side) }
+}
+priv fn any_fresh(mut t: std.Tape) -> Fresh {
+    let least = ui.Size { w: t.pick(5).to_f32() * 30.0, h: t.pick(4).to_f32() * 20.0 }
+    let size: Option<Size> = match t.pick(3) {
+        0 => .None
+        1 => .Some(Size.points(40.0 + t.pick(200).to_f32()))
+        _ => .Some(.Share(0.1 + t.pick(8).to_f32() / 10.0))
+    }
+    Fresh { least, size }
+}
+
+test "no operation loses a pane, breaks a least that fits, or leaves an empty split" {
+    verify.property(seed: 860, trials: 1500) { mut t =>
+        let tree = Tree.new(LEAST)
+        let open: Set<PaneId> = Set.new()
+        let _ = open.insert(tree.focused())
+        let r = room(200.0 + t.pick(1400).to_f32(), 150.0 + t.pick(900).to_f32())
+        for _ in 0..t.pick(24) {
+            let one = any_pane(mut t, tree)
+            match t.pick(9) {
+                0 | 1 => if tree.split(one, SIDES[t.pick(4)]) is .Some(id) { if !open.insert(id) { return false } }
+                2 => {
+                    let at = any_place(mut t, tree)
+                    if tree.open(at, any_fresh(mut t)) is .Some(id) { if !open.insert(id) { return false } }
+                }
+                3 => if tree.close(one) { let _ = open.remove(one) } else if open.len() != 1 { return false }
+                4 => { let _ = tree.move_to(one, any_place(mut t, tree)) }
+                5 => { let _ = tree.swap(one, any_pane(mut t, tree)) }
+                6 => {
+                    let grips = tree.frames(r).grips
+                    if !grips.is_empty() {
+                        let _ = tree.resize(grips[t.pick(grips.len())].grip, t.pick(900).to_f32(), r)
+                    }
+                }
+                7 => if t.bool() { tree.equalize() } else { tree.toggle_zoom(one) }
+                _ => { let _ = tree.focus_toward(SIDES[t.pick(4)], r) }
+            }
+            let now = tree.panes()
+            if now.len() != open.len() || now.any({ p => !open.contains(p) }) { return false }
+            if !is_sound(tree.root) || !fills(tree, r) || !open.contains(tree.focused()) { return false }
+            if tree.zoomed() is .Some(z) && z != tree.focused() { return false }
+        }
+        true
+    }
+}
+
+test "a saved tree comes back with the same panes in the same places" {
+    verify.property(seed: 861, trials: 500) { mut t =>
+        let tree = Tree.new(LEAST)
+        for _ in 0..t.pick(10) { let _ = tree.open(any_place(mut t, tree), any_fresh(mut t)) }
+        if t.bool() { tree.toggle_zoom(any_pane(mut t, tree)) }
+        let back = Tree.restore(tree.save()) catch { BadLayout { .. } => return false }
+        let r = room(900.0, 700.0)
+        let (a, b) = (tree.frames(r), back.frames(r))
+        if a.panes.len() != b.panes.len() || back.focused() != tree.focused() { return false }
+        if back.zoomed() != tree.zoomed() { return false }
+        for i in 0..a.panes.len() {
+            let (p, q) = (a.panes[i], b.panes[i])
+            if p.pane != q.pane || !near(p.rect.x, q.rect.x) || !near(p.rect.y, q.rect.y) || !near(p.rect.w, q.rect.w) {
+                return false
+            }
+        }
+        // What opens next has an ID of its own.
+        let .Some(new) = back.split(back.focused(), .Right) else { return false }
+        !tree.has(new)
+    }
+}
+
+test "a text that is no layout is refused" {
+    for text in [
+        "", "{}", "[1]", "{\"root\":{\"axis\":\"row\"},\"focus\":1}"
+        "{\"root\":{\"axis\":\"row\",\"parts\":[{\"pane\":1,\"share\":1},{\"pane\":1,\"share\":1}]},\"focus\":1}"
+        "{\"root\":{\"pane\":1,\"share\":-4},\"focus\":1}"
+        "{\"root\":{\"axis\":\"up\",\"parts\":[{\"pane\":1},{\"pane\":2}]},\"focus\":1}"
+    ] {
+        let refused = false
+        let _ = Tree.restore(text) catch { BadLayout { .. } => { refused = true; Tree.new(LEAST) } }
+        assert refused
+    }
+}
+
+test "the neighbor takes the space of a closed pane, and the others stay" {
+    let t = Tree.new(LEAST)
+    let a = t.focused()
+    let b = t.split(a, .Right) ?? a
+    let c = t.split(b, .Right) ?? a
+    let r = room(803.0, 400.0)
+    let was = t.frames(r)
+    assert t.close(c) && t.focused() == b
+    let now = t.frames(r)
+    assert near((now.of(a) ?? ui.Rect.zero()).w, (was.of(a) ?? ui.Rect.zero()).w)
+    assert near((now.of(b) ?? ui.Rect.zero()).right(), r.area.right())
+    assert t.close(a) && !t.close(b) && t.panes().len() == 1
+}
+
+test "a drag moves only the two panes beside the divider, and stops at their leasts" {
+    let t = Tree.new(LEAST)
+    let a = t.focused()
+    let b = t.split(a, .Right) ?? a
+    let c = t.split(b, .Right) ?? a
+    let r = room(1002.0, 400.0)
+    let last = t.frames(r).of(c) ?? ui.Rect.zero()
+    let g = t.frames(r).grips[0].grip
+    assert t.resize(g, 300.0, r)
+    assert near((t.frames(r).of(a) ?? ui.Rect.zero()).w, 300.0) && near((t.frames(r).of(c) ?? ui.Rect.zero()).x, last.x)
+    assert t.resize(g, 5000.0, r) && near((t.frames(r).of(b) ?? ui.Rect.zero()).w, LEAST.w)
+    assert t.resize(g, 0.0, r) && near((t.frames(r).of(a) ?? ui.Rect.zero()).w, LEAST.w)
+    assert t.reset(g)
+    let f = t.frames(r)
+    assert near((f.of(a) ?? ui.Rect.zero()).w, (f.of(b) ?? ui.Rect.zero()).w)
+}
+
+priv fn wide(t: Tree, id: PaneId, w: f32) -> f32 { (t.frames(room(w, 400.0)).of(id) ?? ui.Rect.zero()).w }
+
+test "a side panel keeps its width while the window grows, and gives way before the rest gets too little" {
+    let t = Tree.new(ui.Size { w: 300.0, h: 60.0 })
+    let main = t.focused()
+    let side = t.open(.Edge(.Left), Fresh { size: .Some(Size.points(240.0)) }) ?? main
+    assert near(wide(t, side, 900.0), 240.0) && near(wide(t, side, 1600.0), 240.0)
+    assert near(wide(t, side, 501.0), 200.0) && near(wide(t, side, 421.0), 120.0)
+    // It stays as wide at the other edge.
+    assert t.move_to(side, .Edge(.Right)) && near(wide(t, side, 900.0), 240.0)
+    assert (t.frames(room(900.0, 400.0)).of(side) ?? ui.Rect.zero()).x > 600.0
+}
+
+test "focus goes to the pane that is really there" {
+    // a over c on the left, b on the right, with d under b's lower half.
+    let t = Tree.new(ui.Size { w: 0.0, h: 0.0 })
+    let a = t.focused()
+    let b = t.split(a, .Right) ?? a
+    let c = t.split(a, .Bottom) ?? a
+    let d = t.split(b, .Bottom) ?? a
+    let r = room(800.0, 600.0)
+    // b becomes low, so most of a's border is with d.
+    for g in t.frames(r).grips { if g.axis is .Column && g.rect.x > 300.0 { assert t.resize(g.grip, 60.0, r) } }
+    let f = t.frames(r)
+    assert f.toward(a, .Right) == .Some(d) && f.toward(c, .Right) == .Some(d) && f.toward(b, .Left) == .Some(a)
+    assert f.toward(a, .Bottom) == .Some(c) && f.toward(a, .Left) is .None && f.toward(b, .Top) is .None
+    t.toggle_zoom(a)
+    assert t.focus_toward(.Right, r) && t.focused() == d && t.zoomed() is .None
+}
+
+test "a pane that is dropped where it is stays there" {
+    let t = Tree.new(LEAST)
+    let a = t.focused()
+    let b = t.split(a, .Right) ?? a
+    assert !t.move_to(b, .Beside(a, .Right)) && !t.move_to(a, .Edge(.Left)) && !t.move_to(a, .Beside(a, .Top))
+    assert t.move_to(b, .Beside(a, .Left)) && t.panes() == [b, a]
+    assert t.move_to(b, .Beside(a, .Bottom)) && t.panes() == [a, b]
+}

@@ -1,0 +1,105 @@
+/// How the parts of a split share its room.
+namespace kit.dock
+
+/// How much of its split a part takes. Parts in points are for side panels: they keep their size when the window
+/// grows, and the others share what is left.
+@derive(Copy, Eq, Show) pub enum Size {
+    /// A part of what the parts in points leave. The shares of a split add up to 1.
+    Share(f32)
+    /// `usual` is what a double-click on its divider brings back.
+    Points { now: f32, usual: f32 }
+}
+/// A side panel, `w` points wide or high.
+pub fn Size.points(w: f32) -> Size { .Points { now: w, usual: w } }
+
+/// A share never gets to 0, or its part couldn't come back when the others close.
+const LEAST_SHARE: f32 = 0.0001
+
+fn Size.share(s: Size) -> f32 { if s is .Share(n) { std.num.max(n, LEAST_SHARE) } else { 0.0 } }
+fn Size.is_share(s: Size) -> bool { s is .Share(_) }
+/// This much of it, in the same unit.
+fn Size.scaled(s: Size, by: f32) -> Size {
+    match s {
+        .Share(n) => .Share(n * by)
+        .Points { now, usual } => .Points { now: now * by, usual: usual * by }
+    }
+}
+
+/// What a part asks for: its size, and the least it can do with.
+@derive(Copy) struct Ask { size: Size, least: f32 }
+
+/// The length of every part of a split that is `whole` long with its gaps. The parts and gaps always fill it. No part
+/// gets less than its least, unless all of them together ask for more than there is. Then each gives up the same
+/// portion.
+fn solve(asks: [Ask], whole: f32, gap: f32) -> Vec<f32> {
+    let room = std.num.max(whole - gap * (asks.len() - 1).to_f32(), 0.0)
+    let least = sum_of(asks) { a => a.least }
+    if least >= room {
+        if least <= 0.0 { return [room / asks.len().to_f32() for _ in asks] }
+        return [room * a.least / least for a in asks]
+    }
+    // Every part counts the gap after it. So when one is split or closed, the ones beside it stay where they are.
+    let wide = [Ask { size: a.size.longer(gap), least: a.least + gap } for a in asks]
+    [std.num.max(w - gap, 0.0) for w in shared_out(wide, room + gap * asks.len().to_f32())]
+}
+
+priv fn Size.longer(s: Size, by: f32) -> Size {
+    if s is .Points { now, usual } { .Points { now: now + by, usual } } else { s }
+}
+
+/// `solve` without gaps, for parts whose leasts fit.
+priv fn shared_out(asks: [Ask], room: f32) -> Vec<f32> {
+    let least = sum_of(asks) { a => a.least }
+    if !asks.any({ a => a.size.is_share() }) {
+        // Only parts in points. They fill the split in proportion.
+        return poured([a.least for a in asks], [points_of(a) for a in asks], room)
+    }
+    let shares_least = sum_of(asks) { a => if a.size.is_share() { a.least } else { 0.0 } }
+    let fixed = sum_of(asks) { a => if a.size.is_share() { 0.0 } else { points_of(a) } }
+    let fixed_least = least - shares_least
+    // Side panels give way before the rest gets less than it needs.
+    let give = if fixed > fixed_least {
+        ui.clamp01((room - shares_least - fixed_least) / (fixed - fixed_least))
+    } else { 1.0 }
+    let out: Vec<f32> = [if a.size.is_share() { 0.0 } else { a.least + (points_of(a) - a.least) * give } for a in asks]
+    let left = room
+    for w in out { left -= w }
+    let rest = poured(
+        [if a.size.is_share() { a.least } else { 0.0 } for a in asks], [a.size.share() for a in asks], left
+    )
+    for i in 0..out.len() { if asks[i].size.is_share() { out[i] = rest[i] } }
+    move out
+}
+
+priv fn points_of(a: Ask) -> f32 { if a.size is .Points { now, .. } { std.num.max(now, a.least) } else { 0.0 } }
+
+@inline
+priv fn sum_of(asks: [Ask], of: |Ask| -> f32) -> f32 {
+    let all: f32 = 0.0
+    for a in asks { all += of(a) }
+    all
+}
+
+/// `room` in proportion to the weights. A part that would get less than its least gets that, and the others share
+/// what is left. Parts without a weight get nothing.
+priv fn poured(least: [f32], weights: [f32], room: f32) -> Vec<f32> {
+    let n = weights.len()
+    let pinned: Vec<bool> = [w <= 0.0 for w in weights]
+    let out: Vec<f32> = [least[i] for i in 0..n]
+    // Every round pins one part or more, or is the last.
+    for _ in 0..n + 1 {
+        let (left, all): (f32, f32) = (room, 0.0)
+        for i in 0..n { if pinned[i] { left -= out[i] } else { all += weights[i] } }
+        if all <= 0.0 { break }
+        let more = false
+        for i in 0..n {
+            if pinned[i] || left * weights[i] / all >= least[i] { continue }
+            pinned[i] = true
+            more = true
+        }
+        if more { continue }
+        for i in 0..n { if !pinned[i] { out[i] = left * weights[i] / all } }
+        break
+    }
+    move out
+}

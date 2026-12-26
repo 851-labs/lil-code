@@ -1,0 +1,95 @@
+/// A tree as text, for the next launch.
+namespace kit.dock
+
+/// The text isn't a layout.
+@derive(Eq, Show) pub struct BadLayout { pub why: str }
+
+/// A pane has an ID and a least size. A split has parts instead, and an axis.
+@derive(std.Json) struct SavedNode {
+    @std.Json(omit_empty) pane: Option<u64> = .None
+    @std.Json(omit_empty) axis: str = ""
+    @std.Json(omit_empty) share: Option<f32> = .None
+    /// The size of a side panel, and its usual one.
+    @std.Json(omit_empty) points: Vec<f32> = []
+    @std.Json(omit_empty) least: Vec<f32> = []
+    @std.Json(omit_empty) parts: Vec<SavedNode> = []
+}
+@derive(std.Json) struct SavedTree { root: SavedNode, focus: u64, @std.Json(omit_empty) zoom: Option<u64> = .None }
+
+/// More splits in splits than anyone makes. A text with more is broken.
+priv const DEEPEST: u64 = 64
+/// Larger than any screen, and exact as an `f32`.
+priv const FAR: f32 = 100_000.0
+
+pub fn Tree.save(t: Tree) -> str { std.json.encode(t.saved()) }
+/// The tree that `save` wrote.
+pub fn Tree.restore(text: str) -> Tree fails { BadLayout } {
+    let saved = std.json.decode<SavedTree>(text) catch { std.json.Bad { at, .. } => fail BadLayout { why: "not JSON at $at" } }
+    Tree.of_saved(saved)?
+}
+
+fn Tree.saved(t: Tree) -> SavedTree {
+    SavedTree { root: t.root.saved(), focus: t.focus.n, zoom: if t.zoom is .Some(z) { .Some(z.n) } else { .None } }
+}
+priv fn Node.saved(n: Node) -> SavedNode {
+    let out = SavedNode {}
+    match n.size {
+        .Share(s) => out.share = .Some(s)
+        .Points { now, usual } => out.points = [now, usual]
+    }
+    if n.is_pane() {
+        out.pane = .Some(n.id)
+        out.least = [n.least.w, n.least.h]
+    } else {
+        out.axis = if n.axis is .Row { "row" } else { "column" }
+        out.parts = [part.saved() for part in n.parts]
+    }
+    move out
+}
+
+/// Takes only what makes a sound tree. Focus on a pane that isn't there goes to the first.
+priv fn Tree.of_saved(s: SavedTree) -> Tree fails { BadLayout } {
+    let seen: Set<u64> = Set.new()
+    let highest: u64 = 0
+    check(s.root, 0, mut seen, mut highest)?
+    let next = highest + 1
+    let root = node_of(s.root, mut next)
+    let t = Tree { root: move root, next, focus: PaneId { n: s.focus } }
+    t.settle()
+    if !t.has(t.focus) { t.focus = t.panes()[0] }
+    if s.zoom is .Some(z) { t.toggle_zoom(PaneId { n: z }) }
+    move t
+}
+priv fn check(s: SavedNode, depth: u64, mut seen: Set<u64>, mut highest: u64) fails { BadLayout } {
+    if depth > DEEPEST { fail BadLayout { why: "too many splits in splits" } }
+    if !(s.points.is_empty() && fits(s.share ?? 1.0) || s.points.len() == 2 && s.points.all({ x => fits(x) })) {
+        fail BadLayout { why: "a size that can't be" }
+    }
+    if s.pane is .Some(id) {
+        if s.least.len() != 2 || !s.least.all({ x => fits(x) }) { fail BadLayout { why: "a least size that can't be" } }
+        if !s.parts.is_empty() { fail BadLayout { why: "pane $id has parts" } }
+        // IDs go on from the highest, so there has to be room above it.
+        if id > std.u32.MAX.to_u64() { fail BadLayout { why: "an ID that is too large" } }
+        if !seen.insert(id) { fail BadLayout { why: "pane $id is there twice" } }
+        highest = std.num.max(highest, id)
+        return
+    }
+    if s.parts.is_empty() { fail BadLayout { why: "a split without parts" } }
+    if s.axis != "row" && s.axis != "column" { fail BadLayout { why: "a split that is no row and no column" } }
+    for part in s.parts { check(part, depth + 1, mut seen, mut highest)? }
+}
+priv fn fits(x: f32) -> bool { x >= 0.0 && x <= FAR }
+
+priv fn node_of(s: SavedNode, mut next: u64) -> Node {
+    let id = s.pane ?? next
+    if s.pane is .None { next += 1 }
+    Node {
+        id
+        size: if s.points.len() == 2 {
+            .Points { now: s.points[0], usual: s.points[1] }
+        } else { .Share(s.share ?? 1.0) }
+        least: if s.least.len() == 2 { ui.Size { w: s.least[0], h: s.least[1] } } else { LEAST }
+        axis: if s.axis == "column" { .Column } else { .Row }
+        parts: [node_of(part, mut next) for part in s.parts]
+    }
+}
