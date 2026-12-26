@@ -1,1 +1,41 @@
-{}
+{
+  "apps/chat/conversation/screens": {
+    "cases": 2
+  },
+  "apps/chat/desk": {
+    "cases": 2
+  },
+  "apps/chat/protocol": {
+    "cases": 1
+  },
+  "apps/chat/window": {
+    "cases": 1
+  },
+  "apps/code": {
+    "cases": 1
+  },
+  "apps/git/repository": {
+    "cases": 3
+  },
+  "apps/git/repository/screens": {
+    "cases": 5
+  },
+  "apps/miso-ui": {
+    "cases": 2
+  },
+  "apps/pixelbook": {
+    "cases": 27
+  },
+  "pkg/kit": {
+    "cases": 31
+  },
+  "pkg/replay": {
+    "cases": 1
+  },
+  "pkg/terminal": {
+    "cases": 2
+  },
+  "pkg/text": {
+    "cases": 1
+  }
+}
