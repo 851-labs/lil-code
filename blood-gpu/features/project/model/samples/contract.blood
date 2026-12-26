@@ -82,6 +82,12 @@ priv fn saving(rest: || -> () from { rest }) -> Vec<str> needs { model.project.S
     if why(ask(model.project.Service.save("none", contents, stamp), rest)) != .Some(.Missing) {
         wrong.push("save nothing")
     }
+    if why(ask(model.project.Service.create(path, contents), rest)) != .Some(.Changed) { wrong.push("create over") }
+    if why(ask(model.project.Service.create("no/new.txt", contents), rest)) != .Some(.Missing) {
+        wrong.push("create in no folder")
+    }
+    if !(ask(model.project.Service.create("src/new.txt", contents), rest) is .Some(.Saved { stamp: t, .. }) && t == stamp)
+    { wrong.push("create") }
     move wrong
 }
 

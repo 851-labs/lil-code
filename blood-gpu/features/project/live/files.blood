@@ -101,25 +101,43 @@ fn save_file(
     let bytes = bytes_of(contents)
     let mine = stamp_of(bytes)
     if mine == stamp { return mine }
-    let part = match move (try write_part(real, bytes)) {
+    let refused = Disk.can_write(real)
+    if refused != 0 && is_still(real, stamp) { fail fault_of_code(refused) }
+    let part = match move (try write_part(std.path.parent(real) ?? "/", .Some(real.clone()), bytes)) {
         .Ok(part) => move part
         // The file can be replaced while its permissions are copied. That is the better answer then.
         .Err(why) => fail if is_still(real, stamp) { why } else { model.project.Fault.Changed }
     }
     swap(part, real, stamp, mine)?
 }
+/// Writes a file where nothing is. A file that turns up meanwhile stays as it is.
+fn create_file(
+    root: str, path: str, contents: model.project.Contents
+) -> model.project.Stamp needs { std.sys.Fs, Disk } fails { model.project.Fault } {
+    if path.is_empty() || !model.project.is_inside(path) { fail model.project.Fault.Outside }
+    let folder = locate(root, model.project.folder_of(path))?
+    let real = std.path.join(folder, model.project.name_of(path))
+    let bytes = bytes_of(contents)
+    let part = write_part(folder, .None, bytes)?
+    // Unlike a rename, a second name for the file is refused when something has that name.
+    let linked = try std.sys.Fs.link_os(std.path.OsPath.from_str(part), std.path.OsPath.from_str(real))
+    drop_part(part)
+    if linked is .Err(e) { fail if e.kind == .Exists { model.project.Fault.Changed } else { fault_of(e.kind) } }
+    stamp_of(bytes)
+}
 priv fn is_still(real: str, stamp: model.project.Stamp) -> bool needs { std.sys.Fs } {
     match move (try bytes_at(real)) { .Ok(bytes) => stamp_of(bytes) == stamp, .Err(_) => false }
 }
-/// Writes the new version beside `real`, and returns where.
-priv fn write_part(real: str, bytes: [u8]) -> str needs { std.sys.Fs, Disk } fails { model.project.Fault } {
-    let refused = Disk.can_write(real)
-    if refused != 0 { fail fault_of_code(refused) }
-    let folder = std.path.parent(real) ?? "/"
+/// Writes a new version in `folder`, with the permissions of `old`, and returns where.
+priv fn write_part(
+    folder: str, old: Option<str>, bytes: [u8]
+) -> str needs { std.sys.Fs, Disk } fails { model.project.Fault } {
+    // What the user's mask leaves of these is what a new file has. An old one can be private until its own are copied.
+    let mode: u32 = if old is .None { 0x1b6 } else { 0x180 }
     // One that is there already is left from a crash, and can hold the only copy of something.
     for n in 0..100 {
         let part = std.path.join(folder, ".miso-save-$n")
-        let fd = match move (try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(part), .CreateNew, 0x180)) {
+        let fd = match move (try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(part), .CreateNew, mode)) {
             .Ok(fd) => move fd
             .Err(e) => {
                 if e.kind == .Exists { continue }
@@ -128,8 +146,10 @@ priv fn write_part(real: str, bytes: [u8]) -> str needs { std.sys.Fs, Disk } fai
         }
         let written = try {
             std.sys.Fs.write_all(fd, bytes)?
-            let code = Disk.copy_facts(real, part)
-            if code != 0 { fail std.sys.io(.Other { code }, part) }
+            if old is .Some(real) {
+                let code = Disk.copy_facts(real, part)
+                if code != 0 { fail std.sys.io(.Other { code }, part) }
+            }
             std.sys.Fs.sync(fd, .Stable)?
         }
         let closed = try std.sys.Fs.close(move fd)

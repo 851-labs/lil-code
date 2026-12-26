@@ -68,7 +68,7 @@ priv fn do_job(
             forget(folder, root)
             .Some(.Recents(recents(folder)))
         }
-        .List(path) | .Read(path) | .Save { path, .. } => .Some(project.with { mut p =>
+        .List(path) | .Read(path) | .Save { path, .. } | .Create { path, .. } => .Some(project.with { mut p =>
             match move (try in_project(mut p, job)) {
                 .Ok(event) => move event
                 .Err(why) => .Failed { path: path.clone(), why }
@@ -115,6 +115,11 @@ priv fn in_project(
         .Save { path, contents, stamp } => {
             let saved = save_file(o.root()?, path, contents, stamp)?
             if o.holds(path) { o.hold(path, saved) }
+            .Saved { path: path.clone(), stamp: saved }
+        }
+        .Create { path, contents } => {
+            let saved = create_file(o.root()?, path, contents)?
+            o.hold(path, saved)
             .Saved { path: path.clone(), stamp: saved }
         }
         .Open(_) | .Close | .LetGo(_) | .Recents | .Forget(_) | .Settle { .. } => fail model.project.Fault.Other

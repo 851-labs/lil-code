@@ -11,6 +11,7 @@ namespace live.project
 enum Job {
     Open(str), Close, List(str), Read(str), LetGo(str)
     Save { path: str, contents: model.project.Contents, stamp: model.project.Stamp }
+    Create { path: str, contents: model.project.Contents }
     Recents, Forget(str)
     /// The app quits: says when everything before this is done.
     Settle { round: u64 }
@@ -45,6 +46,9 @@ pub layer Files(held: view Mutex<ProjectLink>): model.project.Service {
     fn let_go(path: str) { let _ = held.with { mut a => a.ask(.LetGo(path.clone())) } }
     fn save(path: str, contents: model.project.Contents, stamp: model.project.Stamp) -> core.Ticket {
         held.with { mut a => a.ask(.Save { path: path.clone(), contents: contents.clone(), stamp }) }
+    }
+    fn create(path: str, contents: model.project.Contents) -> core.Ticket {
+        held.with { mut a => a.ask(.Create { path: path.clone(), contents: contents.clone() }) }
     }
     fn recents() -> core.Ticket { held.with { mut a => a.ask(.Recents) } }
     fn forget(root: str) -> core.Ticket { held.with { mut a => a.ask(.Forget(root.clone())) } }

@@ -26,9 +26,9 @@ pub struct ProjectWorld {
 pub fn ProjectWorld.new(root: str, move items: Vec<(str, Item)>) -> ProjectWorld {
     ProjectWorld { roots: [root.clone()], items: move items }
 }
-/// A small project at `/Users/ada/Code/lamp` with one of everything, and a recent folder that is gone.
+/// A small project at `/Projects/lamp` with one of everything, and a recent folder that is gone.
 pub fn ProjectWorld.sample() -> ProjectWorld {
-    let w = ProjectWorld.new("/Users/ada/Code/lamp", [
+    let w = ProjectWorld.new("/Projects/lamp", [
         ("README.md", .Text("# Lamp\n\nTurns the light on and off.\n")), (".gitignore", .Text("build\n"))
         ("src/main.rs", .Text("mod lamp;\n\nfn main() {\n    lamp::toggle();\n}\n"))
         ("src/lamp/mod.rs", .Text("pub fn toggle() {\n    println!(\"on\");\n}\n"))
@@ -37,7 +37,7 @@ pub fn ProjectWorld.sample() -> ProjectWorld {
         ("assets/log.txt", .Broken(.TooLarge)), ("assets/secret.txt", .Broken(.NoPermission))
         ("shared", .Link(.Outside))
     ])
-    w.remember(["/Users/ada/Code/lamp", "/Users/ada/Code/gone"])
+    w.remember(["/Projects/lamp", "/Projects/gone"])
     move w
 }
 /// As if the person had opened these before.
@@ -196,6 +196,18 @@ pub layer ProjectMock(held: view Mutex<ProjectWorld>): model.project.Service {
             }
         }
     }
+    fn create(path: str, contents: model.project.Contents) -> core.Ticket {
+        held.with { mut w =>
+            let why: Option<model.project.Fault> = if w.fault(path) is .Some(why) { .Some(why) }
+                else if w.find(path) is .Some(_) || w.is_folder(path) { .Some(.Changed) }
+                else if !w.is_folder(model.project.folder_of(path)) { .Some(.Missing) }
+                else { w.refuses }
+            if why is .Some(why) { return w.answer(.Failed { path: path.clone(), why }) }
+            w.put(path, .Text(contents.text.clone()))
+            if !w.held.contains(path) { w.held.push(path.clone()) }
+            w.answer(.Saved { path: path.clone(), stamp: stamp_of(contents.text) })
+        }
+    }
     fn recents() -> core.Ticket { held.with { mut w => w.answer(w.recent()) } }
     fn forget(root: str) -> core.Ticket {
         held.with { mut w =>
@@ -210,6 +222,7 @@ pub layer ProjectMock(held: view Mutex<ProjectWorld>): model.project.Service {
 @derive(Eq) pub enum Call {
     Open(str), Close, List(str), Read(str), LetGo(str)
     Save { path: str, text: str, stamp: model.project.Stamp }
+    Create { path: str, text: str }
     Recents, Forget(str)
 }
 pub struct ProjectNotes {
@@ -233,6 +246,9 @@ pub layer ProjectTest(held: view Mutex<ProjectNotes>): model.project.Service {
     fn let_go(path: str) { held.with { mut n => n.calls.push(.LetGo(path.clone())) } }
     fn save(path: str, contents: model.project.Contents, stamp: model.project.Stamp) -> core.Ticket {
         held.with { mut n => n.note(.Save { path: path.clone(), text: contents.text.clone(), stamp }) }
+    }
+    fn create(path: str, contents: model.project.Contents) -> core.Ticket {
+        held.with { mut n => n.note(.Create { path: path.clone(), text: contents.text.clone() }) }
     }
     fn recents() -> core.Ticket { held.with { mut n => n.note(.Recents) } }
     fn forget(root: str) -> core.Ticket { held.with { mut n => n.note(.Forget(root.clone())) } }

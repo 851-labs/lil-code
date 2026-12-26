@@ -20,6 +20,9 @@ pub service Service {
     /// Writes a file that was read. `stamp` is from the last `Read` or `Saved` of it: with another version on disk
     /// the answer is `Changed`, and nothing is written.
     fn save(path: str, contents: Contents, stamp: Stamp) -> core.Ticket
+    /// Writes a file that isn't there, for a text whose file another program deleted. The answer is `Saved`, and
+    /// changes are told as after `read`. With anything at `path` it is `Changed`, and nothing is written.
+    fn create(path: str, contents: Contents) -> core.Ticket
     /// The folders that were opened last, the newest first.
     fn recents() -> core.Ticket
     /// Takes a folder off that list. The answer is the new list.
@@ -81,7 +84,7 @@ pub fn Stamp.new(size: u64, high: u64, low: u64) -> Stamp { Stamp { size, high, 
     /// By its name.
     Image
     Binary, NotUtf8, TooLarge
-    /// Another program has written the file since it was read.
+    /// Another program has written the file since it was read, or made one where `create` should.
     Changed
     /// The disk is full, or it is a volume that can't be written.
     NoRoom
