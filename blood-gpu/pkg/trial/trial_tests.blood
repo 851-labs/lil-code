@@ -1,0 +1,24 @@
+/// What the guard knows and believes.
+namespace trial
+
+test "a marker counts only in the folder that it names" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-box")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$root/one")?
+        std.sys.Fs.make_dir_all("$root/two")?
+        assert !place_of(["--home", "$root/one"], "--home").marked
+        std.sys.write_text("$root/one/$MARKER", "$root/one")?
+        std.sys.write_text("$root/two/$MARKER", "$root/one")?
+        assert place_of(["--home", "$root/one"], "--home").marked && !place_of(["--home", "$root/two"], "--home").marked
+        assert !place_of(["--home", "$root/none"], "--home").marked && place_of(["--home"], "--home").path == ""
+    }
+}
+test "the system knows the home and the folders for temporary files" {
+    provide { std.sys.Host, Users } {
+        let l = limits()
+        assert !l.homes.is_empty() && std.sys.Fs.exists(l.homes[0])? && l.roots.len() == 2
+        for root in l.roots { assert root.starts_with("/") && root.len() > 1 && std.sys.Fs.exists(root)? }
+    }
+}

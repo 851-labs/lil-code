@@ -1,0 +1,71 @@
+/// The guard before an app that is tried out gets to real files.
+namespace trial
+
+priv fn value_of(args: [str], option: str) -> str {
+    for i in 0..args.len() { if args[i] == option && i + 1 < args.len() { return args[i + 1].clone() } }
+    ""
+}
+/// The real path of the folder that follows this option. Without one, or if it isn't there, it is empty.
+pub fn folder_of(args: [str], option: str) -> str needs { std.sys.Fs } {
+    let path = value_of(args, option)
+    if path.is_empty() { path } else { std.sys.Fs.resolve(path) ?? "" }
+}
+pub extern service Users {
+    fn home(mut out: [u8]) -> u64 = "trial_home"
+    fn temporary(mut out: [u8]) -> u64 = "trial_temporary"
+}
+priv const LONGEST: u64 = 4096
+priv fn real_path(bytes: buf<u8>, len: u64) -> Option<str> needs { std.sys.Fs } {
+    if len == 0 || len > LONGEST { return .None }
+    let path = std.text.from_utf8_lossy(std.buf.slice<u8>(bytes, 0, len))
+    .Some(std.sys.Fs.resolve(path) ?? path)
+}
+/// What trials stay away from, and where they have to be, all by real paths.
+pub struct Limits {
+    /// Empty if the user database doesn't answer.
+    pub homes: Vec<str> = []
+    /// The system's folders for temporary files.
+    pub roots: Vec<str> = []
+}
+pub fn limits() -> Limits needs { std.sys.Fs, std.sys.Env, Users } {
+    let l = Limits {}
+    let bytes: buf<u8> = std.buf.filled<u8>(LONGEST, 0u8)
+    let len = Users.home(mut std.buf.slice_mut<u8>(mut bytes, 0, LONGEST))
+    let .Some(home) = real_path(bytes, len) else { return l }
+    l.homes.push(home)
+    if std.sys.Env.var("HOME") is .Some(other) && !other.is_empty() {
+        l.homes.push(std.sys.Fs.resolve(other) ?? other.clone())
+    }
+    l.roots.push(std.sys.Fs.resolve("/tmp") ?? "/tmp")
+    let len = Users.temporary(mut std.buf.slice_mut<u8>(mut bytes, 0, LONGEST))
+    if real_path(bytes, len) is .Some(root) { l.roots.push(root.clone()) }
+    l
+}
+
+/// `./b drive box` and tests put it into the folders that they make. It holds the path of its folder, so that a copy
+/// of it means nothing.
+pub const MARKER: str = ".miso-throwaway"
+/// A folder for a trial, by its real path.
+pub struct Place { pub path: str, pub marked: bool }
+pub fn place_of(args: [str], option: str) -> Place needs { std.sys.Fs } {
+    let path = folder_of(args, option)
+    let marked = !path.is_empty() && (std.sys.Fs.read_text("$path/$MARKER") ?? "") == path
+    Place { path: move path, marked }
+}
+
+/// Why this folder is none for a trial, or an empty text.
+pub fn refusal(option: str, at: Place, l: Limits) -> str {
+    if at.path.is_empty() { return "$option needs a folder that is there" }
+    if l.homes.is_empty() { return "nobody knows where your own home is, so $option is not safe" }
+    for home in l.homes {
+        if at.path == home { return "$option is a real home" }
+        if is_in(home, at.path) { return "$option contains a real home" }
+        if is_in(at.path, home) { return "$option is in a real home" }
+    }
+    let is_temporary = false
+    for root in l.roots { if at.path != root && is_in(at.path, root) { is_temporary = true } }
+    if !is_temporary { return "$option has to be in a folder for temporary files" }
+    if !at.marked { return "$option was not made by ./b drive box" }
+    ""
+}
+priv fn is_in(path: str, folder: str) -> bool { folder == "/" || path == folder || path.starts_with("$folder/") }

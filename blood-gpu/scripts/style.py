@@ -53,6 +53,7 @@ ALONE = {
     "pkg/file_icons": "a set of icons for any app, which Miso UI shows",
     "pkg/settings/files": "the chat keeps its preferences with it once it has a main",
     "pkg/shell": "no app uses it yet",
+    "pkg/trial": "Miso Git opens real repositories with it next",
 }
 # What a package is, where its folder doesn't say it. In an app, `screens` and `live` do, and any other is a model.
 KINDS = {

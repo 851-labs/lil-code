@@ -1,5 +1,4 @@
-/// The File Explorer: windows of the file browser, with tabs. `ffi` wakes them from the tasks that work on the disk,
-/// and asks the user database for the home that trials stay away from.
+/// The File Explorer: windows of the file browser, with tabs. `ffi` wakes them from the tasks that work on the disk.
 Package {
     name: "file_explorer"
     entry: "file_explorer.main"
@@ -12,11 +11,11 @@ Package {
         Dep { name: "file_explorer.browser.live", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler] }
         Dep { name: "file_explorer.outside.live", allow_ffi: true }, Dep { name: "file_explorer.drags", allow_ffi: true }
         Dep { name: "file_explorer.views.live", caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler] }
-        Dep { name: "worker", caps: [.Clock] }
+        Dep { name: "worker", caps: [.Clock] }, Dep { name: "trial", allow_ffi: true, caps: [.Env, .Fs] }
     ]
     ffi: Ffi {
         symbols: ["file_explorer_*"]
-        macos: Link { c_sources: ["bell.m", "person.c"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit"] }
+        macos: Link { c_sources: ["bell.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit"] }
     }
     test_deps: [Dep { name: "core" }, Dep { name: "verify", source: .Blood }]
 }

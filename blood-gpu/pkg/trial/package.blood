@@ -1,0 +1,7 @@
+/// Which folders an app may use while someone tries it out without a window: throwaway ones, and never a real home.
+/// `ffi` asks the user database for the home that trials stay away from.
+Package {
+    name: "trial"
+    caps: [.Env, .Fs]
+    ffi: Ffi { symbols: ["trial_*"], macos: Link { c_sources: ["person.c"], c_flags: ["-std=c23"] } }
+}

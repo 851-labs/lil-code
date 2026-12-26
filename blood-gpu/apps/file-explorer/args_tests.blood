@@ -4,19 +4,19 @@ namespace file_explorer
 const BOX: str = "/scratch/a/home"
 const KEPT: str = "/own/T/x/data"
 
-priv fn limits_of(homes: [str]) -> Limits {
-    Limits { homes: [h.clone() for h in homes], roots: ["/scratch", "/own/T"] }
+priv fn limits_of(homes: [str]) -> trial.Limits {
+    trial.Limits { homes: [h.clone() for h in homes], roots: ["/scratch", "/own/T"] }
 }
 priv fn why(home: str, marked: bool, homes: [str], unseen: bool) -> str {
-    let data = Place { path: KEPT.clone(), marked: true }
-    match files_of(Place { path: home.clone(), marked }, data, limits_of(homes), unseen) {
+    let data = trial.Place { path: KEPT.clone(), marked: true }
+    match files_of(trial.Place { path: home.clone(), marked }, data, limits_of(homes), unseen) {
         .Wrong(why) => why
         .Samples | .Box { .. } => ""
     }
 }
 priv fn why_data(path: str, marked: bool) -> str {
-    let home = Place { path: BOX.clone(), marked: true }
-    match files_of(home, Place { path: path.clone(), marked }, limits_of(["/Home/sam"]), true) {
+    let home = trial.Place { path: BOX.clone(), marked: true }
+    match files_of(home, trial.Place { path: path.clone(), marked }, limits_of(["/Home/sam"]), true) {
         .Wrong(why) => why
         .Samples | .Box { .. } => ""
     }
@@ -61,25 +61,4 @@ test "a disk has to be mounted in the home" {
     assert with_disk(box, true, "$BOX/Stick") is .Box { disks, .. } && disks == ["$BOX/Stick"]
     for other in ["", "/Volumes/Stick", BOX.clone(), "/", KEPT.clone()] { assert with_disk(box, true, other) is .Wrong(_) }
     assert with_disk(.Samples, true, "$BOX/Stick") is .Samples
-}
-test "a marker counts only in the folder that it names" {
-    provide { std.sys.Host } {
-        let dir = std.r#test.TempDir.with_prefix("miso-box")?
-        defer std.r#test.TempDir.close_quiet(move dir)
-        let root = std.sys.Fs.resolve(dir.path())?
-        std.sys.Fs.make_dir_all("$root/one")?
-        std.sys.Fs.make_dir_all("$root/two")?
-        assert !place_of(["--home", "$root/one"], "--home").marked
-        std.sys.write_text("$root/one/$MARKER", "$root/one")?
-        std.sys.write_text("$root/two/$MARKER", "$root/one")?
-        assert place_of(["--home", "$root/one"], "--home").marked && !place_of(["--home", "$root/two"], "--home").marked
-        assert !place_of(["--home", "$root/none"], "--home").marked && place_of(["--home"], "--home").path == ""
-    }
-}
-test "the system knows the home and the folders for temporary files" {
-    provide { std.sys.Host, Users } {
-        let l = limits()
-        assert !l.homes.is_empty() && std.sys.Fs.exists(l.homes[0])? && l.roots.len() == 2
-        for root in l.roots { assert root.starts_with("/") && root.len() > 1 && std.sys.Fs.exists(root)? }
-    }
 }

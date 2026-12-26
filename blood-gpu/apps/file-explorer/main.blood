@@ -42,10 +42,10 @@ pub fn main() -> u8 {
         }
         defer replay.tools.close_unseen()
         let files = if std.os.args().contains("--home") {
-            let limits = provide { Users } { limits() }
+            let limits = provide { trial.Users } { trial.limits() }
             with_disk(
-                files_of(place_of(args, "--home"), place_of(args, "--data"), limits, s.tools.unseen.on)
-                std.os.args().contains("--disk"), folder_of(args, "--disk")
+                files_of(trial.place_of(args, "--home"), trial.place_of(args, "--data"), limits, s.tools.unseen.on)
+                std.os.args().contains("--disk"), trial.folder_of(args, "--disk")
             )
         } else { Files.Samples }
         if files is .Wrong(why) {

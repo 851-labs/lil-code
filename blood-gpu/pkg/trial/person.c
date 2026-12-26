@@ -5,7 +5,7 @@
 #include <unistd.h>
 
 // Copies the path if it fits. Returns its length, or 0 when nobody knows.
-uint64_t file_explorer_home(uint8_t *out, uint64_t cap) {
+uint64_t trial_home(uint8_t *out, uint64_t cap) {
     char room[4096];
     struct passwd entry, *found = NULL;
     if (getpwuid_r(getuid(), &entry, room, sizeof room, &found) != 0 || !found || !found->pw_dir) return 0;
@@ -15,7 +15,7 @@ uint64_t file_explorer_home(uint8_t *out, uint64_t cap) {
 }
 
 // The folder for temporary files that macOS gives this person. $TMPDIR can say anything. Works as the one above.
-uint64_t file_explorer_temporary(uint8_t *out, uint64_t cap) {
+uint64_t trial_temporary(uint8_t *out, uint64_t cap) {
     char path[1024];
     uint64_t len = confstr(_CS_DARWIN_USER_TEMP_DIR, path, sizeof path);
     if (len < 2 || len > sizeof path) return 0;
