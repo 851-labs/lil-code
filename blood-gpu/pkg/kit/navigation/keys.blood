@@ -11,7 +11,7 @@ pub enum Msg {
     Toggle(str)
     Act { id: str, action: u64 }
     Point(str)
-    Menu { id: str, keys: bool }
+    Menu { id: Option<str>, keys: bool }
     Key(ui.KeyIn)
     Type(str)
     Blur
@@ -38,11 +38,9 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<E
             s.held.view = h
             s.held.all = s.end()
             if was != h { s.finish() }
-            if !s.pending.is_empty() {
-                let id = s.pending.clone()
+            if s.pending.clone() is .Some(id) {
                 s.reveal(id, now)
-            } else if s.style is .Menu && was != h && !s.selected().is_empty() {
-                let id = s.selection.clone()
+            } else if s.style is .Menu && was != h && s.selection.clone() is .Some(id) && s.layout.index.contains(id) {
                 s.reveal(id, now)
             } else if s.held.roll is .Rest { at } { s.held.put(at) }
         }
@@ -63,17 +61,17 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<E
         .Act { id, action } => if s.row_actions && s.layout.index.contains(id) {
             return .Some(.Acted { id: move id, action })
         }
-        .Point(id) => if s.selection != id && s.layout.index.contains(id) {
-            s.selection = id.clone()
+        .Point(id) => if s.selection != .Some(id.clone()) && s.layout.index.contains(id) {
+            s.selection = .Some(id.clone())
             return .Some(.Highlighted(move id))
         }
         .Menu { id, keys } => {
-            if keys && !id.is_empty() { s.reveal(id, now) }
+            if keys && id is .Some(row) { s.reveal(row, now) }
             return .Some(.Menu(move id))
         }
         .Key(key) => return s.key(key, now, mut cmds)
         .Type(text) => return s.type_ahead(text, now, mut cmds)
-        .Blur => s.focus_group = ""
+        .Blur => s.focus_group = .None
         .Drag { id, pull } => if !s.let_go { s.drag_to(id, pull, now, mut cmds) }
         .Turn(turn) => s.scroll_on(turn, now, mut cmds)
         .Drop => return s.drop_it(now)
@@ -93,13 +91,13 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<E
     .None
 }
 
-/// Chooses a row, as a click or Return does. A folder folds instead.
+/// Chooses a row, as a click or Return does. A folder folds instead, and the keyboard stays where it is.
 pub fn State.activate(mut s: State, id: str, keys: bool, now: u64, mut cmds: ui.Cmds<Msg>) -> Option<Event> {
     let .Some(i) = s.layout.index.lookup(id) else { return .None }
     if !(s.layout.slots[i].item.role is .Item) { return s.toggle(id) }
     if s.style is .Sidebar { cmds.focus(s.focus_id()) }
-    s.focus_group = ""
-    s.selection = id.clone()
+    s.focus_group = .None
+    s.selection = .Some(id.clone())
     if keys { s.reveal(id, now) }
     .Some(.Selected { id: id.clone(), keys })
 }
@@ -113,19 +111,15 @@ priv fn State.toggle(s: State, id: str) -> Option<Event> {
 priv fn State.move_to(mut s: State, i: u64, now: u64, mut cmds: ui.Cmds<Msg>) -> Option<Event> {
     let id = s.items[i].id.clone()
     if s.items[i].role is .Item { return s.activate(id, true, now, mut cmds) }
-    s.focus_group = id.clone()
+    s.focus_group = .Some(id.clone())
     s.reveal(id, now)
     .None
 }
-priv fn State.position(s: State, id: str) -> Option<u64> {
-    if id.is_empty() { return .None }
-    for i in 0..s.items.len() { if s.items[i].id == id { return .Some(i) } }
-    .None
-}
+priv fn State.position(s: State, id: str) -> Option<u64> { s.items.find_index({ i => i.id == id }) }
 
 /// What a key does. `None` is also the answer for keys that only move the list.
 pub fn State.key(mut s: State, key: ui.KeyIn, now: u64, mut cmds: ui.Cmds<Msg>) -> Option<Event> {
-    let current = s.position(s.active())
+    let current: Option<u64> = match s.active() { .Some(id) => s.position(id), .None => .None }
     match key {
         .Down | .Up | .Home | .End | .PageUp | .PageDown => if s.next(key, current) is .Some(to) {
             return s.move_to(to, now, mut cmds)
@@ -136,11 +130,12 @@ pub fn State.key(mut s: State, key: ui.KeyIn, now: u64, mut cmds: ui.Cmds<Msg>) 
             let right = key is .Right
             if s.items[at].expanded == .Some(!right) { return .Some(.Toggled(move id)) }
             if right {
-                for i in 0..s.items.len() { if s.items[i].parent == id { return s.move_to(i, now, mut cmds) } }
-            } else if !s.items[at].parent.is_empty() && s.layout.index.contains(s.items[at].parent) {
-                s.focus_group = s.items[at].parent.clone()
-                let to = s.focus_group.clone()
+                if s.items.find_index({ i => i.parent == .Some(id.clone()) }) is .Some(child) {
+                    return s.move_to(child, now, mut cmds)
+                }
+            } else if s.items[at].parent.clone() is .Some(to) && s.layout.index.contains(to) {
                 s.reveal(to, now)
+                s.focus_group = .Some(move to)
             }
         }
         .Enter | .Space => if current is .Some(at) {

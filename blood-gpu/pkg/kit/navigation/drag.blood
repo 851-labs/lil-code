@@ -18,7 +18,7 @@ priv const TURN_MS: i64 = 16
 }
 
 /// Where a drop would go, and where the line that says so is, in the list's own box.
-@derive(Eq) struct Landing { group: str, before: str, line: f32 }
+@derive(Eq) struct Landing { group: Option<str>, before: Option<str>, line: f32 }
 struct Drag {
     id: str
     /// The list in the window: its left edge, its top and its width.
@@ -44,8 +44,10 @@ fn Drag.y(d: Drag) -> f32 { d.from_y + d.dy }
 /// A row is under the hand.
 fn State.carries(s: State) -> bool { match s.drag { .Some(d) => d.home is .None, .None => false } }
 
-/// The row under the hand, or "".
-pub fn State.carried(s: State) -> str { if s.carries() && s.drag is .Some(d) { d.id.clone() } else { "" } }
+/// The row under the hand.
+pub fn State.carried(s: State) -> Option<str> {
+    if s.carries() && s.drag is .Some(d) { .Some(d.id.clone()) } else { .None }
+}
 
 fn State.drag_to(mut s: State, id: str, by: Pull, now: u64, mut cmds: ui.Cmds<Msg>) {
     if !s.drags { return }
@@ -98,22 +100,21 @@ priv fn State.landing(s: State, now: u64) -> Option<Landing> {
     let middle = (slot.origin + slot.bottom()) / 2.0
     let heads = !(slot.item.role is .Item)
     if !heads && slot.item.id == d.id { return .None }
-    let group = if heads { slot.item.id.clone() } else { slot.item.parent.clone() }
+    let group: Option<str> = if heads { .Some(slot.item.id.clone()) } else { slot.item.parent.clone() }
     let after = heads || y >= middle
     let line = std.num.clamp((if after { slot.bottom() } else { slot.origin }) + shift - 1.0, s.top, s.held.view - 2.0)
-    let drops = if group.is_empty() {
-        Drops.Among
-    } else {
-        match s.item(group) { .Some(item) => item.drops, .None => Drops.Nowhere }
+    let drops = match group {
+        .Some(id) => match s.item(id) { .Some(item) => item.drops, .None => Drops.Nowhere }
+        .None => Drops.Among
     }
     if drops is .Nowhere { return .None }
-    let before = ""
+    let before: Option<str> = .None
     if drops is .Among {
         for i in r.start + (if after { 1 } else { 0 })..s.layout.slots.len() {
             let next = s.layout.slots[i].item
             if next.parent != group || !(next.role is .Item) { break }
             if next.id != d.id {
-                before = next.id.clone()
+                before = .Some(next.id.clone())
                 break
             }
         }
@@ -169,7 +170,7 @@ pub fn State.draw_carried(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     }
     let item: view Item = s.layout.slots[i].item
     let m = s.layout.slots[i].target
-    let l = Look { item, m, w: d.w, selected: item.id == s.active() }
+    let l = Look { item, m, w: d.w, selected: s.is_active(item) }
     let sky = v.open_stack(
         "sky", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) },
     )

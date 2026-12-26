@@ -130,7 +130,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Seen(seen) => {
             if seen.current != s.seen.current {
                 let id = "${seen.current}"
-                s.toc.apply_now(contents(s.page.story), id, id, cmds.now())
+                s.toc.apply_now(contents(s.page.story), .Some(id.clone()), .Some(id), cmds.now())
             }
             s.seen = seen
         }
@@ -195,16 +195,16 @@ priv fn State.resize(mut s: State, pane: Pane, to: f32) {
 priv fn State.show_rows(mut s: State, change: RowChange, now: u64) {
     let id = s.page.story.id.clone()
     match change {
-        .Replaced => s.nav.list.apply_now(s.nav.rows(), id, "", now)
-        .Moved => s.nav.list.apply(s.nav.rows(), id, "", now)
-        .Revealed => s.nav.list.apply(s.nav.rows(), id, id, now)
+        .Replaced => s.nav.list.apply_now(s.nav.rows(), .Some(id), .None, now)
+        .Moved => s.nav.list.apply(s.nav.rows(), .Some(id), .None, now)
+        .Revealed => s.nav.list.apply(s.nav.rows(), .Some(id.clone()), .Some(id), now)
     }
 }
 /// The same for the table of contents. Those of another story start at the top.
 priv fn State.show_contents(mut s: State, now: u64) {
     let id = "${s.seen.current}"
     s.toc.scroll_to_top()
-    s.toc.apply_now(contents(s.page.story), id, id, now)
+    s.toc.apply_now(contents(s.page.story), .Some(id.clone()), .Some(id), now)
 }
 
 /// Opens a story at one of its sections. The story that is open already only scrolls there.

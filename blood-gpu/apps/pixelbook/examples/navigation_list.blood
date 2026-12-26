@@ -19,7 +19,7 @@ pub struct State {
 
 pub fn start(variant: u64) -> State {
     let s = State {}
-    s.list.apply_now(s.rows(), s.selected, "", 0)
+    s.list.apply_now(s.rows(), .Some(s.selected.clone()), .None, 0)
     s
 }
 
@@ -33,7 +33,7 @@ priv fn State.rows(s: State) -> Vec<kit.navigation.Item> {
     if s.expanded {
         for name in ["Notes", "Calendar"] {
             rows.push(kit.navigation.Item {
-                parent: "projects", indentation: 18.0, ..kit.navigation.Item.new(name, name, .Doc)
+                parent: .Some("projects"), indentation: 18.0, ..kit.navigation.Item.new(name, name, .Doc)
             })
         }
     }
@@ -66,7 +66,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
         .Some(.Toggled(_)) => s.expanded = !s.expanded
         _ => return
     }
-    s.list.apply(s.rows(), s.selected, "", now)
+    s.list.apply(s.rows(), .Some(s.selected.clone()), .None, now)
 }
 
 const SOURCE: str = """

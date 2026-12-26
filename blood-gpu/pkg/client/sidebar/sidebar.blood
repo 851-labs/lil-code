@@ -53,10 +53,10 @@ pub struct Sidebar {
     pub layout: model.window.SidebarLayout = model.window.SidebarLayout {}
     pub rows: Vec<model.window.SidebarRow> = []
     /// The conversation in front, by its key.
-    pub selected: str = ""
+    pub selected: Option<str> = .None
     pub list: kit.navigation.State = kit.navigation.State { name: "Threads", top: 92.0, visits_headings: true }
     /// The conversation that is dragged, by its key.
-    carried: str = ""
+    carried: Option<str> = .None
     group: Option<model.window.SidebarGroup> = .None
     profile: str = ""
     /// Whether the rows have buttons.
@@ -108,7 +108,7 @@ priv fn Sidebar.refresh(mut s: Sidebar, app: model.window.App, now: u64) {
     }
     if !can_organize(app) { s.name = .None }
     if app.state.directory is .Some(d) { s.layout.grouping = d.grouping }
-    let selected = if app.selected is .Some(id) { thread_key(id) } else { "" }
+    let selected: Option<str> = if app.selected is .Some(id) { .Some(thread_key(id)) } else { .None }
     // Replying from Archived can move a conversation without changing its ID.
     let group: Option<model.window.SidebarGroup> = if app.current() is .Some(c) {
         .Some(s.layout.parent(c))
@@ -120,21 +120,21 @@ priv fn Sidebar.refresh(mut s: Sidebar, app: model.window.App, now: u64) {
     s.selected = selected
     s.group = group
     let edits = can_organize(app)
-    let rows = s.layout.rows(app, !s.carried.is_empty())
-    let to = if switched { s.selected.clone() } else { "" }
+    let rows = s.layout.rows(app, s.carried is .Some(_))
+    let to: Option<str> = if switched { s.selected.clone() } else { .None }
     // A connected workspace answers later. Until then the rows are the old ones.
     if s.reveal.clone() is .Some(moved) && rows != s.rows {
-        to = thread_key(moved)
+        to = .Some(thread_key(moved))
         if app.thread(moved) is .Some(t) {
             s.layout.reveal(t)
-            rows = s.layout.rows(app, !s.carried.is_empty())
+            rows = s.layout.rows(app, s.carried is .Some(_))
         }
         s.reveal = .None
     }
-    if rows == s.rows && edits == s.edits && !switched && to.is_empty() { return }
+    if rows == s.rows && edits == s.edits && !switched && to is .None { return }
     s.rows = move rows
     s.edits = edits
-    s.show_rows(app, to, now)
+    s.show_rows(app, move to, now)
 }
 
 /// Follows the workspace. Scrolls to the conversation that came to the front.
@@ -191,7 +191,7 @@ fn Sidebar.open(mut s: Sidebar, key: str, keyboard: Keyboard, app: model.window.
         .Some(.Thread(id)) => {
             if locked(app) {
                 // The list has moved its selection already.
-                s.show_rows(app, "", cmds.now())
+                s.show_rows(app, .None, cmds.now())
                 return .Nothing
             }
             if keyboard is .List { s.take_keyboard(mut cmds) }
@@ -214,7 +214,7 @@ pub fn Sidebar.on(mut s: Sidebar, move msg: Msg, app: model.window.App, mut cmds
         .Fold(key) => if model.window.SidebarItem.from_key(key) is .Some(.Group(_)) {
             return s.open(key, .Composer, app, mut cmds)
         }
-        .Menu => cmds.context_menu(s.menu("", app))
+        .Menu => cmds.context_menu(s.menu(.None, app))
         .Organize { change, reveal } => return s.organize(move change, reveal, app)
         .Group(mode) => if can_organize(app) && s.layout.grouping != mode {
             s.layout.grouping = mode

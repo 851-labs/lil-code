@@ -56,7 +56,7 @@ fn pull(mut d: kit.testing.Desk<Page, Msg>, key: str, to: f32) {
 test "a click opens a conversation, and the keyboard goes to the composer" {
     let d = desk(client.samples.mock())
     click(mut d, "thread/split-panes")
-    assert d.page.data.work.app.selected == .Some(.new("split-panes")) && d.page.s.selected == "thread/split-panes"
+    assert d.page.data.work.app.selected == .Some(.new("split-panes")) && d.page.s.selected == .Some("thread/split-panes")
     d.say(.Pick("thread/sidebar-shortcuts"))
     assert d.page.out is .Do { keyboard: .Composer, .. }
 }
@@ -82,7 +82,7 @@ test "arrow keys walk the list, fold it and open what they reach" {
     d.key(.Down)
     assert d.page.data.work.app.selected == .Some(.new("split-panes"))
     d.key(.Down)
-    assert d.page.s.list.active() == "main" && d.page.data.work.app.selected == .Some(.new("split-panes"))
+    assert d.page.s.list.active() == .Some("main") && d.page.data.work.app.selected == .Some(.new("split-panes"))
     d.key(.Left)
     assert d.page.s.layout.is_collapsed(.Main)
     d.key(.Right)
@@ -90,11 +90,11 @@ test "arrow keys walk the list, fold it and open what they reach" {
     d.key(.Right)
     assert d.page.data.work.app.selected == .Some(.new("sidebar-shortcuts"))
     d.key(.Left)
-    assert d.page.s.list.active() == "main"
+    assert d.page.s.list.active() == .Some("main")
     d.key(.Home)
-    assert d.page.s.list.active() == "pinned"
+    assert d.page.s.list.active() == .Some("pinned")
     d.key(.End)
-    assert d.page.s.list.active() == "archived"
+    assert d.page.s.list.active() == .Some("archived")
     d.frames(3)
     assert d.scene.eph.focus == d.page.s.list.focus_id()
     d.kind("ter")
@@ -106,11 +106,11 @@ test "a drag pins a conversation where it is dropped" {
     let d = desk(client.samples.mock())
     let from = middle(d, "thread/composer")
     pull(mut d, "thread/composer", middle(d, "thread/split-panes") - 8.0)
-    assert d.page.s.carried == "thread/composer"
+    assert d.page.s.carried == .Some("thread/composer")
     d.send(.Up { x: ACROSS, y: middle(d, "thread/split-panes") - 8.0 })
     let ids = d.page.s.threads()
     assert ids[0].text == "pinned-threads" && ids[1].text == "composer" && ids[2].text == "split-panes" && from > 0.0
-    assert d.page.s.carried.is_empty() && d.page.data.work.app.selected is .None
+    assert d.page.s.carried is .None && d.page.data.work.app.selected is .None
     // Back to the threads that keep no order.
     d.frames(30)
     pull(mut d, "thread/composer", middle(d, "main"))
@@ -200,10 +200,10 @@ test "a heading is marked only while it has the keyboard" {
     d.frames(2)
     d.key(.Up)
     d.frames(2)
-    assert d.page.s.list.active() == "pinned"
+    assert d.page.s.list.active() == .Some("pinned")
     d.say(.NameThread(.new("composer")))
     d.frames(3)
-    assert d.page.s.list.active() == "thread/pinned-threads"
+    assert d.page.s.list.active() == .Some("thread/pinned-threads")
 }
 
 test "only a letter or a number starts to find a title" {
@@ -220,13 +220,13 @@ test "Escape lets go of a conversation until the button comes up" {
     let d = desk(client.samples.mock())
     pull(mut d, "thread/pinned-threads", middle(d, "main"))
     d.key(.Escape)
-    assert d.page.s.carried.is_empty()
+    assert d.page.s.carried is .None
     d.send(.Move { x: ACROSS, y: 300.0 })
-    assert d.page.s.carried.is_empty()
+    assert d.page.s.carried is .None
     d.send(.Up { x: ACROSS, y: middle(d, "main") })
     assert d.page.data.work.app.thread(.new("pinned-threads")) is .Some(t) && t.pinned
     pull(mut d, "thread/pinned-threads", middle(d, "main"))
-    assert !d.page.s.carried.is_empty()
+    assert d.page.s.carried is .Some(_)
     d.send(.Up { x: ACROSS, y: middle(d, "main") })
     assert d.page.data.work.app.thread(.new("pinned-threads")) is .Some(t) && !t.pinned
 }

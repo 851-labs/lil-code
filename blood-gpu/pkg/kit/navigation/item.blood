@@ -41,7 +41,8 @@ fn Ink.color(k: Ink, p: kit.Palette) -> ui.Color {
     /// Spoken name. Falls back to `title`.
     pub accessibility_label: str = ""
     pub expanded: Option<bool> = .None
-    pub parent: str = ""
+    /// The group or folder it is in. `.None` is the top of the list.
+    pub parent: Option<str> = .None
     pub indentation: f32 = 0.0
     pub secondary: bool = false
     pub truncates_middle: bool = false

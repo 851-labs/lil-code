@@ -61,7 +61,7 @@ test "a message is sent and answered, and the other window hears nothing of it" 
     assert d.page.one.window.work.app.current() is .Some(c) && c.entries.len() > 1
     assert d.page.two.window.work.app.selected is .None
         && d.page.two.window.work.app.threads.len() + 1 == d.page.one.window.work.app.threads.len()
-    assert d.page.one.window.sidebar.selected == "thread/${id.text}"
+    assert d.page.one.window.sidebar.selected == .Some("thread/${id.text}")
 }
 
 test "a sent message flies from the composer to its row, and with Reduce Motion it is there at once" {

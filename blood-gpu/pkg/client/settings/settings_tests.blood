@@ -40,7 +40,7 @@ test "the sidebar changes the section, and the history goes back and forward" {
     d.click("Shortcuts")
     assert d.page.s.section() == Section.Shortcuts
     d.click(BACK)
-    assert d.page.s.section() == Section.Accounts && d.page.s.list.selected() == "Accounts"
+    assert d.page.s.section() == Section.Accounts && d.page.s.list.selected() == .Some("Accounts")
     d.click(BACK)
     d.click(FORWARD)
     assert d.page.s.section() == Section.Accounts

@@ -125,8 +125,8 @@ priv fn State.list_files(mut s: State, now: u64) {
             ..kit.navigation.Item.new(f.id(), f.path, .DocText)
         })
     }
-    let current = if s.current() is .Some(i) { s.files[i].id() } else { "" }
-    s.list.apply(move rows, current, current, now)
+    let current: Option<str> = if s.current() is .Some(i) { .Some(s.files[i].id()) } else { .None }
+    s.list.apply(move rows, current.clone(), current, now)
 }
 
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {

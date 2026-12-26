@@ -84,7 +84,7 @@ test "the arrow keys walk the components and fold them" {
     assert d.id() == "prompt"
     // Left goes to the parent first, and then folds it.
     d.press(.Left)
-    assert d.id() == "prompt" && d.s.nav.list.active() == "transcript"
+    assert d.id() == "prompt" && d.s.nav.list.active() == .Some("transcript")
     d.press(.Left)
     assert d.s.nav.is_folded("transcript")
     d.press(.Down)
@@ -169,7 +169,8 @@ test "scrolling the page moves the selection of the contents and leaves the keyb
     d.send(.Wheel { x: 700.0, y: 500.0, dy: 3000.0, precise: true })
     d.wait(4)
     assert d.s.seen.current > 0
-    assert d.s.toc.selected() == "${d.s.seen.current}"
+    let current = "${d.s.seen.current}"
+    assert d.s.toc.selected() == .Some(current)
     assert d.scene.focused() == keys && d.id() == "markdown"
 }
 test "a search shows its results from the top, and a folded result stays folded until the next search" {
@@ -177,9 +178,9 @@ test "a search shows its results from the top, and a folded result stays folded 
     d.say(.Filter("transcript"))
     assert d.s.nav.list.above(d.scene.now_ns) == 0.0
     d.say(.Components(.Toggle("transcript")))
-    assert !d.s.nav.list.items().any({ i => i.parent == "transcript" })
+    assert !d.s.nav.list.items().any({ i => i.parent == .Some("transcript") })
     d.say(.Filter("transcrip"))
-    assert d.s.nav.list.items().any { i => i.parent == "transcript" }
+    assert d.s.nav.list.items().any { i => i.parent == .Some("transcript") }
     // Nothing that is folded among the results is folded in the tree.
     d.say(.Filter(""))
     assert !d.s.nav.is_folded("transcript") && d.id() == "divider"

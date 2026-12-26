@@ -81,7 +81,7 @@ pub fn Settings.new(report: model.server.ServerReport, glass: u32) -> Settings {
         list: kit.navigation.State { name: "Settings sections", top: BAR + 6.0 }
         accounts: client.accounts.Accounts.new(report)
     }
-    s.list.apply_now(sections(), Section.General.name(), "", 0)
+    s.list.apply_now(sections(), .Some(Section.General.name()), .None, 0)
     s
 }
 priv fn sections() -> Vec<kit.navigation.Item> {
@@ -111,7 +111,7 @@ priv fn Settings.navigate(mut s: Settings, by: i32, work: client.workspace.Works
 priv fn Settings.follow(mut s: Settings, work: client.workspace.Workspace, now: u64) -> Out {
     let section = s.section()
     s.list.still = !work.preferences.animations
-    s.list.apply(sections(), section.name(), "", now)
+    s.list.apply(sections(), .Some(section.name()), .None, now)
     if !(section is .Accounts) { return .Nothing }
     if s.accounts.show(work.app.draft().identity.host) is .Host(host) { .Host(host) } else { .Nothing }
 }

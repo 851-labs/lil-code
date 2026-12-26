@@ -3,7 +3,7 @@
 ///
 /// ```blood
 /// s.list = kit.navigation.State { name: "Chats" }
-/// s.list.apply(rows, "chat-1", "", cmds.now())          // from `on`, whenever the rows change
+/// s.list.apply(rows, .Some("chat-1"), .None, cmds.now())          // from `on`, whenever the rows change
 /// v.scope("chats", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw(p, mut v, 255.0, h) }
 /// // At the end of the window's root, if rows can be dragged:
 /// v.scope("carried", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw_carried(p, mut v) }
@@ -37,15 +37,15 @@ pub struct State {
     pub corner: f32 = 0.0
     items: Vec<Item> = []
     layout: Layout = Layout {}
-    selection: str = ""
+    selection: Option<str> = .None
     /// A folder that has the keyboard while another row is selected.
-    focus_group: str = ""
+    focus_group: Option<str> = .None
     start: Option<u64> = .None
     /// The scroll that goes with the fold.
     slide: Option<(f32, f32)> = .None
     held: kit.scroll.Held = kit.scroll.Held {}
     /// A row to show once the list knows its size.
-    pending: str = ""
+    pending: Option<str> = .None
     typed: str = ""
     typed_at: u64 = 0
     /// The old content of rows that changed, until the new one has faded in.
@@ -72,11 +72,11 @@ struct Rename { id: str, text: str, seen: bool = false }
     Toggled(str)
     /// The button `action` of a row.
     Acted { id: str, action: u64 }
-    /// A right click on a row, or beside all of them for "". Answer with
-    /// `Cmds.context_menu_at` and `State.row_id`: a menu from the keyboard opens at the row.
-    Menu(str)
-    /// A row was dropped in `group`, in front of `before`, or at the group's end for "".
-    Dropped { id: str, group: str, before: str }
+    /// A right click on a row, or beside all of them. Answer with
+    /// `Cmds.context_menu_at` and `State.menu_id`: a menu from the keyboard opens at the row.
+    Menu(Option<str>)
+    /// A row was dropped in `group`, or at the top of the list, in front of `before`, or at the end.
+    Dropped { id: str, group: Option<str>, before: Option<str> }
     Renamed { id: str, title: str }
 }
 
@@ -113,10 +113,16 @@ fn State.offset_in(s: State, now: u64, h: f32) -> f32 {
 fn State.offset(s: State, now: u64) -> f32 { s.offset_in(now, s.held.view) }
 
 pub fn State.items(s: State) -> [Item] { s.items.view_of() }
-/// The selected row, or "" while it is folded away.
-pub fn State.selected(s: State) -> view str { if s.layout.index.contains(s.selection) { s.selection[0..] } else { "" } }
+/// The selected row, unless it is folded away.
+pub fn State.selected(s: State) -> Option<view str> {
+    let .Some(id) = s.selection else { return .None }
+    if s.layout.index.contains(id) { .Some(id[0..]) } else { .None }
+}
 /// The row the keyboard is on.
-pub fn State.active(s: State) -> view str { if s.focus_group.is_empty() { s.selected() } else { s.focus_group[0..] } }
+pub fn State.active(s: State) -> Option<view str> {
+    match s.focus_group { .Some(id) => .Some(id[0..]), .None => s.selected() }
+}
+fn State.is_active(s: State, item: Item) -> bool { match s.active() { .Some(id) => id == item.id, .None => false } }
 fn State.item(s: State, id: str) -> Option<view Item> {
     let .Some(i) = s.layout.index.lookup(id) else { return .None }
     .Some(s.layout.slots[i].item)
@@ -130,22 +136,28 @@ pub fn State.rect(s: State, id: str, now: u64) -> Option<ui.Rect> {
     .Some(ui.Rect.new(0.0, y + s.top - s.offset(now), 0.0, s.layout.slots[i].at(p).height))
 }
 
-/// Shows `items`, with `selected` chosen and `reveal` scrolled into view. "" is no row. Rows fold, move
-/// and grow to their new places from wherever they are.
-pub fn State.apply(mut s: State, move items: Vec<Item>, selected: str, reveal: str, now: u64) {
-    s.change(move items, selected, reveal, now, if s.still { .AtOnce } else { .Moving })
+/// Shows `items`, with `selected` chosen and `reveal` scrolled into view. Rows fold, move and
+/// grow to their new places from wherever they are.
+pub fn State.apply(
+    mut s: State, move items: Vec<Item>, move selected: Option<str>, move reveal: Option<str>, now: u64,
+) {
+    s.change(move items, move selected, move reveal, now, if s.still { .AtOnce } else { .Moving })
 }
 /// The same at once.
-pub fn State.apply_now(mut s: State, move items: Vec<Item>, selected: str, reveal: str, now: u64) {
-    s.change(move items, selected, reveal, now, .AtOnce)
+pub fn State.apply_now(
+    mut s: State, move items: Vec<Item>, move selected: Option<str>, move reveal: Option<str>, now: u64,
+) {
+    s.change(move items, move selected, move reveal, now, .AtOnce)
 }
 
 /// How rows get to their new places.
 @derive(Copy) priv enum Pace { Moving, AtOnce }
-priv fn State.change(mut s: State, move items: Vec<Item>, selected: str, reveal: str, now: u64, pace: Pace) {
+priv fn State.change(
+    mut s: State, move items: Vec<Item>, move selected: Option<str>, move reveal: Option<str>, now: u64, pace: Pace,
+) {
     s.settle(now)
     let animated = pace is .Moving && !s.items.is_empty() && !items.is_empty() && s.held.view > 0.0
-    if s.selection != selected { s.focus_group = "" }
+    if s.selection != selected { s.focus_group = .None }
     if items != s.items {
         let at = s.offset(now)
         let view = std.f32.max(0.0, s.held.view - s.top)
@@ -173,9 +185,9 @@ priv fn State.change(mut s: State, move items: Vec<Item>, selected: str, reveal:
         if s.drag is .Some(d) && !s.layout.index.contains(d.id) { s.drag = .None }
         if s.rename is .Some(r) && !s.layout.index.contains(r.id) { s.rename = .None }
     } else if pace is .AtOnce { s.finish() }
-    s.selection = selected.clone()
-    if !s.layout.index.contains(s.focus_group) { s.focus_group = "" }
-    if !reveal.is_empty() { s.reveal(reveal, now) }
+    s.selection = move selected
+    if s.focus_group is .Some(id) && !s.layout.index.contains(id) { s.focus_group = .None }
+    if reveal is .Some(id) { s.reveal(id, now) }
 }
 /// The first row in sight that stays: its id, slot and place.
 priv fn State.anchor(s: State, top: f32, view: f32) -> Option<(str, u64, f32)> {
@@ -233,10 +245,10 @@ pub fn State.scroll_to_top(mut s: State) {
 pub fn State.reveal(mut s: State, id: str, now: u64) {
     let .Some(i) = s.layout.index.lookup(id) else { return }
     if s.held.view <= s.top {
-        s.pending = id.clone()
+        s.pending = .Some(id.clone())
         return
     }
-    s.pending = ""
+    s.pending = .None
     let from = s.offset(now)
     let desired = if s.slide is .Some((_, to)) { to } else { from }
     let to = s.shown_at(i, desired, s.held.view)
@@ -257,12 +269,16 @@ fn State.shown_at(s: State, i: u64, from: f32, h: f32) -> f32 {
 
 /// The node that has the keyboard, for `Cmds.focus`. Known after the first draw.
 pub fn State.focus_id(s: State) -> ui.Id { s.box.child("rows") }
-/// A row's node, or the whole list for "".
+/// A row's node, or the whole list when it isn't in it.
 pub fn State.row_id(s: State, id: str) -> ui.Id {
     match s.layout.index.lookup(id) {
         .Some(i) => s.focus_id().child("row${s.layout.slots[i].key}")
         .None => s.focus_id()
     }
+}
+/// Where the menu for `Event.Menu` opens.
+pub fn State.menu_id(s: State, row: Option<str>) -> ui.Id {
+    match row { .Some(id) => s.row_id(id), .None => s.focus_id() }
 }
 /// The rows in sight that have a tooltip, and what it says. The owner shows them.
 pub fn State.tips(s: State, now: u64) -> Vec<(ui.Id, str)> {

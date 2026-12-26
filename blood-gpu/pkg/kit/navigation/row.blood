@@ -42,7 +42,7 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, p: kit.Palette, row: Placed, f:
     let alpha = if f.calm && s.start.is_some() && slot.from.opacity < 1.0 { s.clock(f.now) } else { row.m.opacity }
     let editing = match s.rename { .Some(r) => r.id == item.id, .None => false }
     let l = Look {
-        item, m: row.m, w: f.w, selected: live && item.id == s.active(), hovered
+        item, m: row.m, w: f.w, selected: live && s.is_active(item), hovered
         acting: hovered && !editing && s.row_actions && !item.actions.is_empty()
         last: row.slot + 1 == s.layout.slots.len()
     }

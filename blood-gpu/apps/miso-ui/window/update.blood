@@ -105,7 +105,8 @@ priv fn State.jump(s: State, i: u64, glides: bool, mut cmds: ui.Cmds<Msg>) {
 priv fn State.show_rows(mut s: State, now: u64) {
     let i = s.page.sync.current
     let id = catalog()[i].id.clone()
-    s.list.apply(rows(s.query), id, if i == 0 && s.query == "" { "group ${catalog()[0].group}" } else { id }, now)
+    let top = if i == 0 && s.query.is_empty() { "group ${catalog()[0].group}" } else { id.clone() }
+    s.list.apply(rows(s.query), .Some(id.clone()), .Some(top), now)
 }
 
 priv fn State.toggle_side(mut s: State, now: u64) {

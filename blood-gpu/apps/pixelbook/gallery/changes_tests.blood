@@ -18,9 +18,9 @@ test "a file that was clicked takes the keyboard" {
     d.click("README.md, 1 additions, 0 removals")
     let .Changes(s) = d.s.page.sections[0].live else { return }
     assert d.scene.focused() == s.files.list.focus_id()
-        && s.files.list.selected() == model.samples.existing_change().id()
+        && s.files.list.selected() == .Some(model.samples.existing_change().id())
     d.press(.Up)
     assert d.s.page.story.id == "changes"
     let .Changes(s) = d.s.page.sections[0].live else { return }
-    assert s.files.list.selected() == model.samples.pinned_patch().id()
+    assert s.files.list.selected() == .Some(model.samples.pinned_patch().id())
 }

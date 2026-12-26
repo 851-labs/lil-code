@@ -15,15 +15,19 @@ priv fn property_symbol(p: model.window.SidebarProperty) -> kit.Symbol {
     }
 }
 
-/// The menu of the row `key`, or of the list when it is empty.
-fn Sidebar.menu(s: Sidebar, key: str, app: model.window.App) -> ui.Menu<Msg> {
+/// The menu of a row, or of the list.
+fn Sidebar.menu(s: Sidebar, row: Option<str>, app: model.window.App) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     let edits = can_organize(app)
-    match model.window.SidebarItem.from_key(key) {
+    let item: Option<model.window.SidebarItem> = match row {
+        .Some(key) => model.window.SidebarItem.from_key(key)
+        .None => .None
+    }
+    match item {
         .Some(.Group(group)) => {
             if edits && group is .Custom(id) { section_items(app, id, mut m) }
             let shut = s.layout.is_collapsed(group)
-            m.item(if shut { "Expand" } else { "Collapse" }, .Fold(key.clone()))
+            m.item(if shut { "Expand" } else { "Collapse" }, .Fold(model.window.SidebarItem.Group(group.clone()).key()))
             kit.menu_symbol(mut m, if shut { .ChevronRight } else { .ChevronDown })
             m.line()
         }

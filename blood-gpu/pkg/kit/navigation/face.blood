@@ -104,7 +104,7 @@ fn State.title_x(s: State, item: Item, k: Marks) -> f32 {
 }
 /// The old content of a row while it is mixed out.
 priv fn State.old_of(s: State, id: str, now: u64) -> Option<u64> {
-    if now >= s.mixed_at + MIX_NS || id.is_empty() { return .None }
+    if now >= s.mixed_at + MIX_NS { return .None }
     for i in 0..s.mixes.len() { if s.mixes[i].id == id { return .Some(i) } }
     .None
 }

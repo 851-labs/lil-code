@@ -28,7 +28,7 @@ pub fn start() -> State {
         ]
     }
     let rows = s.rows()
-    s.list.apply_now(move rows, "water", "", 0)
+    s.list.apply_now(move rows, .Some("water"), .None, 0)
     s
 }
 
@@ -46,7 +46,7 @@ priv fn State.rows(s: State) -> Vec<kit.navigation.Item> {
         if !f.open { continue }
         for (id, title) in f.chats {
             out.push(kit.navigation.Item {
-                parent: f.id.clone(), indentation: 18.0, secondary: true
+                parent: .Some(f.id.clone()), indentation: 18.0, secondary: true
                 detail: if id == "menu" { "3 min" } else { "" }
                 actions: [kit.navigation.Action { symbol: .Archivebox, label: "Archive" }]
                 ..kit.navigation.Item.new(id, title, .None)
@@ -120,10 +120,11 @@ fn State.answer(mut s: State, move e: kit.navigation.Event, mut cmds: ui.Cmds<Ms
         .Highlighted(_) => {}
         .Toggled(id) => {
             for i in 0..s.folders.len() { if s.folders[i].id == id { s.folders[i].open = !s.folders[i].open } }
-            s.show("", cmds.now())
+            s.show(.None, cmds.now())
         }
         .Acted { id, .. } => s.archive(id, cmds.now())
-        .Menu(id) => if s.folder_of(id) is .Some(_) {
+        .Menu(.None) => {}
+        .Menu(.Some(id)) => if s.folder_of(id) is .Some(_) {
             let m = ui.Menu.new<Msg>()
             m.item("Rename…", .Rename(id.clone()))
             kit.menu_symbol(mut m, .Pencil)
@@ -134,10 +135,10 @@ fn State.answer(mut s: State, move e: kit.navigation.Event, mut cmds: ui.Cmds<Ms
         .Dropped { id, group, before } => {
             let chat = (id.clone(), s.title_of(id))
             s.remove(id)
-            for i in 0..s.folders.len() { if s.folders[i].id == group {
+            for i in 0..s.folders.len() { if group == .Some(s.folders[i].id.clone()) {
                 let chats: Vec<(str, str)> = []
                 for c in s.folders[i].chats {
-                    if c.0 == before { chats.push(chat.clone()) }
+                    if before == .Some(c.0.clone()) { chats.push(chat.clone()) }
                     chats.push(c.clone())
                 }
                 // Without one to go before, it goes last.
@@ -145,7 +146,7 @@ fn State.answer(mut s: State, move e: kit.navigation.Event, mut cmds: ui.Cmds<Ms
                 s.folders[i].chats = move chats
                 s.folders[i].open = true
             } }
-            s.show(id, cmds.now())
+            s.show(.Some(id.clone()), cmds.now())
         }
         .Renamed { id, title } => {
             for i in 0..s.folders.len() {
@@ -153,15 +154,15 @@ fn State.answer(mut s: State, move e: kit.navigation.Event, mut cmds: ui.Cmds<Ms
                     if s.folders[i].chats[k].0 == id { s.folders[i].chats[k] = (id.clone(), title.clone()) }
                 }
             }
-            s.said = s.title_of("${s.list.selected()}")
-            s.show("", cmds.now())
+            s.said = match s.list.selected() { .Some(chosen) => s.title_of(chosen), .None => "" }
+            s.show(.None, cmds.now())
         }
     }
 }
-priv fn State.show(mut s: State, reveal: str, now: u64) {
-    let chosen = "${s.list.selected()}"
+priv fn State.show(mut s: State, move reveal: Option<str>, now: u64) {
+    let chosen = s.list.selected().map({ move id => id.to_owned() })
     let rows = s.rows()
-    s.list.apply(move rows, chosen, reveal, now)
+    s.list.apply(move rows, move chosen, move reveal, now)
 }
 priv fn State.folder_of(s: State, id: str) -> Option<u64> {
     s.folders.find_index({ f => f.chats.find_index({ c => c.0 == id }) is .Some(_) })
@@ -180,6 +181,6 @@ priv fn State.archive(mut s: State, id: str, now: u64) {
     if s.folder_of(id) is .Some(i) && i < last {
         s.remove(id)
         s.folders[last].chats.push(move chat)
-        s.show("", now)
+        s.show(.None, now)
     }
 }

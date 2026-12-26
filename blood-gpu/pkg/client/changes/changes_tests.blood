@@ -54,11 +54,11 @@ fn desk(files: Vec<model.conversation.FileChange>) -> kit.testing.Desk<State, Ms
 
 test "the list is one stop for Tab, and arrows walk it past the headings" {
     let d = desk([model.samples.existing_change(), model.samples.pinned_patch()])
-    assert d.page.list.selected() == model.samples.existing_change().id()
+    assert d.page.list.selected() == .Some(model.samples.existing_change().id())
     d.key(.Tab)
     assert d.scene.focused() == d.page.list.focus_id()
     d.key(.Up)
-    assert d.page.current() == .Some(1) && d.page.list.selected() == model.samples.pinned_patch().id()
+    assert d.page.current() == .Some(1) && d.page.list.selected() == .Some(model.samples.pinned_patch().id())
     d.key(.Down)
     assert d.page.current() == .Some(0)
 }

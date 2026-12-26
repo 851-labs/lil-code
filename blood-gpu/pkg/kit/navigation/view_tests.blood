@@ -17,7 +17,7 @@ impl ui.App<Msg> for Model {
         if m.list.on(msg.clone(), mut c) is .Some(e) {
             if m.folds && e is .Toggled(_) {
                 m.folder = !m.folder
-                m.list.apply(folders(m.folder), m.list.selection.clone(), "", c.now())
+                m.list.apply(folders(m.folder), m.list.selection.clone(), .None, c.now())
             }
             m.events.push(move e)
         }
@@ -28,7 +28,7 @@ fn desk(move list: State) -> kit.testing.Desk<Model, Msg> {
 }
 /// New rows, as a message of the app would bring them.
 fn give(mut d: kit.testing.Desk<Model, Msg>, move items: Vec<Item>, selected: str) {
-    d.page.list.apply(move items, selected, "", d.scene.now_ns)
+    d.page.list.apply(move items, chosen(selected), .None, d.scene.now_ns)
     d.redraw()
 }
 fn show(mut d: kit.testing.Desk<Model, Msg>, id: str) {
@@ -68,9 +68,11 @@ fn rows_of(n: u64, height: f32) -> Vec<Item> {
     for i in 0..n { out.push(Item { height, ..Item.new("$i", "Row $i", .None) }) }
     out
 }
+/// "" is no row, to keep the tests short.
+priv fn chosen(id: str) -> Option<str> { if id.is_empty() { .None } else { .Some(id.clone()) } }
 fn listed(move items: Vec<Item>, selected: str) -> State {
     let s = State { name: "Entries" }
-    s.apply(move items, selected, "", 0)
+    s.apply(move items, chosen(selected), .None, 0)
     s
 }
 fn folders(open: bool) -> Vec<Item> {
@@ -80,7 +82,7 @@ fn folders(open: bool) -> Vec<Item> {
     ]
     if open {
         for t in ["Notes", "Calendar"] {
-            out.push(Item { parent: "projects", ..Item.new(std.text.lower(t), t, .Doc) })
+            out.push(Item { parent: .Some("projects"), ..Item.new(std.text.lower(t), t, .Doc) })
         }
     }
     out.push(Item.new("archive", "Archive", .Archivebox))
@@ -89,14 +91,14 @@ fn folders(open: bool) -> Vec<Item> {
 
 test "gutters scroll with the rows and paging accounts for the toolbar" {
     let s = State { name: "Entries", top: 60.0 }
-    s.apply(rows_of(100, 30.0), "0", "", 0)
+    s.apply(rows_of(100, 30.0), .Some("0"), .None, 0)
     let d = desk(move s)
     assert top_of(d, "0") == 60.0
     d.click_at(100.0, 70.0)
     d.key(.PageDown)
-    assert d.page.list.selected() == "9"
+    assert d.page.list.selected() == .Some("9")
     d.key(.End)
-    assert d.page.list.selected() == "99"
+    assert d.page.list.selected() == .Some("99")
     assert top_of(d, "99") + 30.0 == H - 10.0
     show(mut d, "11")
     assert top_of(d, "11") == 60.0
@@ -163,25 +165,25 @@ test "arrows visit folders without opening them or changing the selected child" 
     d.page.folds = true
     d.send(.Focus { id: list_id(d) })
     d.key(.Up)
-    assert d.page.list.active() == "notes"
+    assert d.page.list.active() == .Some("notes")
     d.key(.Up)
-    assert d.page.list.active() == "projects"
+    assert d.page.list.active() == .Some("projects")
     d.key(.Up)
-    assert d.page.list.active() == "projects" && d.page.list.selected() == "notes" && d.page.folder
+    assert d.page.list.active() == .Some("projects") && d.page.list.selected() == .Some("notes") && d.page.folder
     d.key(.Left)
-    assert !d.page.folder && d.page.list.active() == "projects"
+    assert !d.page.folder && d.page.list.active() == .Some("projects")
     d.key(.Right)
     assert d.page.folder
     d.key(.Down)
-    assert d.page.list.active() == "notes"
+    assert d.page.list.active() == .Some("notes")
     d.key(.Left)
-    assert d.page.list.active() == "projects"
+    assert d.page.list.active() == .Some("projects")
     d.key(.Enter)
     assert !d.page.folder
     d.key(.Down)
-    assert d.page.list.active() == "archive"
+    assert d.page.list.active() == .Some("archive")
     d.key(.Up)
-    assert d.page.list.active() == "projects"
+    assert d.page.list.active() == .Some("projects")
 }
 
 test "typing goes to the first title that starts so" {
@@ -189,10 +191,10 @@ test "typing goes to the first title that starts so" {
     d.send(.Focus { id: list_id(d) })
     d.send(.Commit { text: "c" })
     d.send(.Commit { text: "a" })
-    assert d.page.list.selected() == "calendar"
+    assert d.page.list.selected() == .Some("calendar")
     d.frames(100)
     d.send(.Commit { text: "n" })
-    assert d.page.list.selected() == "notes"
+    assert d.page.list.selected() == .Some("notes")
 }
 
 test "folding, choosing and a row's buttons are apart" {
@@ -200,7 +202,7 @@ test "folding, choosing and a row's buttons are apart" {
         expanded: .Some(true), indentation: 14.0, actions: [Action { symbol: .Pin, label: "Pin" }]
         ..Item.new("0", "Thread", .Folder)
     }
-    let d = desk(listed([thread.clone(), Item { parent: "0", ..Item.new("1", "Here", .None) }], ""))
+    let d = desk(listed([thread.clone(), Item { parent: .Some("0"), ..Item.new("1", "Here", .None) }], ""))
     d.click_at(21.0, 13.0)
     d.click_at(112.0, 13.0)
     d.click_at(224.0, 13.0)
@@ -213,7 +215,7 @@ test "folding, choosing and a row's buttons are apart" {
     d.click_at(224.0, 13.0)
     assert d.page.events.len() == 4 && d.page.events[3] == .Selected { id: "0", keys: false }
     d.key(.Down)
-    assert d.page.list.selected() == "1"
+    assert d.page.list.selected() == .Some("1")
 }
 
 test "a short slip still clicks, a drag doesn't choose, and a release outside does nothing" {
@@ -229,7 +231,7 @@ test "a short slip still clicks, a drag doesn't choose, and a release outside do
     d.send(.Move { x: 122.0, y: 77.0 })
     assert d.page.list.drag is .Some(_)
     d.send(.Up { x: 122.0, y: 77.0 })
-    assert d.page.events.len() == 2 && d.page.events[1] == .Dropped { id: "a", group: "", before: "" }
+    assert d.page.events.len() == 2 && d.page.events[1] == .Dropped { id: "a", group: .None, before: .None }
     d.page.list.drags = false
     d.send(.Down { x: 120.0, y: 40.0 })
     d.send(.Up { x: 120.0, y: 300.0 })
@@ -244,11 +246,11 @@ test "a row dropped on a folder goes to its start, and beside another row to tha
     d.send(.Down { x: 120.0, y: 27.0 * 4.0 + 12.0 })
     d.send(.Move { x: 120.0, y: 27.0 + 12.0 })
     d.send(.Up { x: 120.0, y: 27.0 + 12.0 })
-    assert d.page.events == [.Dropped { id: "archive", group: "projects", before: "notes" }]
+    assert d.page.events == [.Dropped { id: "archive", group: .Some("projects"), before: .Some("notes") }]
     d.send(.Down { x: 120.0, y: 27.0 * 4.0 + 12.0 })
     d.send(.Move { x: 120.0, y: 27.0 * 3.0 + 4.0 })
     d.send(.Up { x: 120.0, y: 27.0 * 3.0 + 4.0 })
-    assert d.page.events[1] == .Dropped { id: "archive", group: "projects", before: "calendar" }
+    assert d.page.events[1] == .Dropped { id: "archive", group: .Some("projects"), before: .Some("calendar") }
     // Beside the list it goes nowhere.
     d.send(.Down { x: 120.0, y: 27.0 * 4.0 + 12.0 })
     d.send(.Move { x: 400.0, y: 40.0 })
@@ -270,7 +272,7 @@ test "renaming keeps the new title on Return and the old one on Escape" {
 
 test "a menu list follows the pointer and leaves the keyboard alone" {
     let s = State { name: "Results", style: .Menu }
-    s.apply(rows_of(5, 28.0), "0", "", 0)
+    s.apply(rows_of(5, 28.0), .Some("0"), .None, 0)
     let d = desk(move s)
     d.send(.Move { x: 100.0, y: 60.0 })
     assert d.page.events == [.Highlighted("2")]
@@ -297,7 +299,7 @@ test "a screen reader hears a list, headings, what is open and which row it is" 
 
 test "a row under the toolbar can't be pressed there" {
     let s = State { name: "Entries", top: 60.0 }
-    s.apply(rows_of(100, 30.0), "", "", 0)
+    s.apply(rows_of(100, 30.0), .None, .None, 0)
     let d = desk(move s)
     show(mut d, "20")
     d.frames(1)
@@ -325,18 +327,18 @@ test "Escape ends a drag for as long as the button is down, and the row flies ba
     d.send(.Down { x: 120.0, y: 12.0 })
     d.send(.Move { x: 120.0, y: 77.0 })
     d.send(.Up { x: 120.0, y: 77.0 })
-    assert d.page.events[1] == .Dropped { id: "a", group: "", before: "" }
+    assert d.page.events[1] == .Dropped { id: "a", group: .None, before: .None }
 }
 
 test "a right click leaves the list where it is, and a menu from the keyboard shows its row" {
     let d = desk(listed(rows_of(100, 27.0), "0"))
     d.right_click_at(100.0, H - 2.0)
     d.frames(1)
-    assert d.page.events == [.Menu("12")] && d.page.list.offset(d.scene.now_ns) == 0.0
+    assert d.page.events == [.Menu(.Some("12"))] && d.page.list.offset(d.scene.now_ns) == 0.0
     d.send(.Wheel { x: 100.0, y: 50.0, dy: 900.0, precise: true })
     d.send(.Focus { id: list_id(d) })
     d.send(.Key { key: .F { n: 10 }, mods: ui.Mods { shift: true } })
-    assert d.page.events[1] == .Menu("0") && d.page.list.offset(d.scene.now_ns) == 0.0
+    assert d.page.events[1] == .Menu(.Some("0")) && d.page.list.offset(d.scene.now_ns) == 0.0
 }
 
 test "only rows in sight offer tooltips" {
@@ -346,4 +348,14 @@ test "only rows in sight offer tooltips" {
     let d = desk(listed(move items, ""))
     let tips = d.page.list.tips(d.scene.now_ns)
     assert tips.len() == 1 && tips[0].0 == row_id(d, "1") && tips[0].1 == "Second"
+}
+
+test "a click on a folder leaves the keyboard where it is, as in Swift" {
+    let d = desk(listed(folders(true), "archive"))
+    d.click_at(100.0, top_of(d, "projects") + 10.0)
+    assert d.page.events == [.Toggled("projects")]
+    assert d.scene.eph.focus != list_id(d) && d.page.list.active() == .Some("archive")
+    // A row takes it.
+    d.click_at(100.0, top_of(d, "notes") + 10.0)
+    assert d.scene.eph.focus == list_id(d) && d.page.list.active() == .Some("notes")
 }
