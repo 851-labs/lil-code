@@ -31,7 +31,7 @@ pub fn quiet<Msg>(mut v: ui.View<Msg>, key: str, w: f32, h: f32, q: Quiet, body:
         inherit_hover: true
     })
     let look = v.style(ui.Style {
-        corners: .Capsule, clip_children: true, animate: false, bg: .Some(q.fill)
+        corners: .Capsule, clip_children: true, animate: false, bg: .Some(q.fill), focus_for: v.scope_id().child(key)
         hover_bg: if q.on { .Some(q.hover) } else { .None }, pressed_bg: if q.on { .Some(q.down) } else { .None }
     })
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: look }) { mut v => body(mut v, words) }

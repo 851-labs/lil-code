@@ -163,7 +163,8 @@ fn draw_table(
                 words.push(if i == 0 { cells[i].text.clone() } else { "${columns[i].title} ${cells[i].text}" })
             }
         }
-        let row = v.open_stack("row $k", ui.Box { w: .Fixed(w), h: .Fixed(ROW) })
+        let ring = v.style(ui.Style { focus_for: v.scope_id().child("row $k") })
+        let row = v.open_stack("row $k", ui.Box { w: .Fixed(w), h: .Fixed(ROW), style: ring })
         let look = p.selection(strong)
         if chosen { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, ROW), fill: look.fill }) }
         let at: f32 = 0.0

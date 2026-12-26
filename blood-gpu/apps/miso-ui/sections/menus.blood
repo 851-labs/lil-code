@@ -37,6 +37,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             "area", "Area with a menu", .Fixed(wide), .Fixed(72.0),
             v.style(ui.Style {
                 bg: .Some(p.fill_weak), color: .Some(ui.Color.clear()), radius: kit.RADIUS_PANEL, squircle: true
+                focus_for: v.scope_id().child("area")
             }),
             .Context
         )

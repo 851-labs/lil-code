@@ -12,3 +12,29 @@ test "every section says what its controls are" {
     for f in faults { dbg("$f") }
     assert faults.is_empty()
 }
+
+test "whatever Tab reaches has a focus ring" {
+    let d = Desk.make()
+    let faults: Vec<str> = []
+    let seen: Vec<ui.Id> = []
+    // A section is there when the page has come to it, so the walk starts again from each. It also goes
+    // backward: Tab in a large text field writes a tab.
+    for i in 0..catalog_size() {
+        for back in [false, true] {
+            d.say(.Go(i))
+            d.wait(30)
+            for _ in 0..TAB_STOPS {
+                d.press(.Tab, ui.Mods { shift: back })
+                d.wait(1)
+                // The page may still be on its way to it.
+                if kit.testing.ring_fault(d.scene) is .Some(_) { d.wait(60) }
+                let at = d.scene.focused()
+                if !seen.contains(at) { seen.push(at) }
+                if kit.testing.ring_fault(d.scene) is .Some(f) { if !faults.contains(f) { faults.push(f.clone()) } }
+            }
+        }
+    }
+    for f in faults { dbg("$f") }
+    assert seen.len() > 150 && faults.is_empty()
+}
+priv const TAB_STOPS: u64 = 40

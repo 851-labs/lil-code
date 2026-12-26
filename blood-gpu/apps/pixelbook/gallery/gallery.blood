@@ -74,7 +74,8 @@ priv fn divider(key: str, name: str, pane: Pane, x: f32, width: f32, h: f32, p: 
     let dir: f32 = if pane is .Side { 1.0 } else { -1.0 }
     // One pixel of the display, as macOS draws it between panes.
     kit.place_styled(
-        mut v, "$key line", ui.Rect.new(x - 0.5, 0.0, 0.5, h), ui.Style { bg: .Some(p.separator) }
+        mut v, "$key line", ui.Rect.new(x - 0.5, 0.0, 0.5, h),
+        ui.Style { bg: .Some(p.separator), focus_for: v.scope_id().child(key).child("at").child("grip") }
     ) { mut _v => }
     kit.place(mut v, key, ui.Rect.new(x - 4.0, 0.0, 8.0, h)) { mut v =>
         let grip = v.scope_id().child("grip")

@@ -15,3 +15,35 @@ test "every story says what its controls are" {
     for f in faults { dbg("$f") }
     assert faults.is_empty()
 }
+
+test "whatever Tab reaches in a story has a focus ring" {
+    let d = Desk.make("transcript")
+    let faults: Vec<str> = []
+    let stops = 0
+    for s in leaves(d.s.all) {
+        d.say(.Open(s.id.clone()))
+        d.wait(3)
+        // Also backward: Tab in a large text field writes a tab.
+        for back in [false, true] {
+            let seen: Vec<ui.Id> = []
+            for _ in 0..TAB_STOPS {
+                d.press(.Tab, ui.Mods { shift: back })
+                let at = d.scene.focused()
+                if seen.contains(at) { break }
+                seen.push(at)
+                if kit.testing.ring_fault(d.scene) is .Some(f) {
+                    let line = "${s.id}: $f"
+                    if !faults.contains(line) && !RINGLESS.any({ r => f.starts_with(r) }) { faults.push(line) }
+                }
+            }
+            stops += seen.len()
+        }
+    }
+    for f in faults { dbg("$f") }
+    assert stops > 500 && faults.is_empty()
+}
+/// More than any story has.
+priv const TAB_STOPS: u64 = 80
+/// The search at the top of a menu has only its caret, as in AppKit. An open activity shows the keyboard
+/// with its arrow.
+priv const RINGLESS: [str; 3] = ["Search commands, search", "Search branches", "Worked for "]

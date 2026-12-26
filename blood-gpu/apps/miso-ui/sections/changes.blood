@@ -106,7 +106,7 @@ priv fn thread(t: Thread, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
     v.col_ix(t.id.to_u64(), ui.Box { style: v.style(air) }) { mut v =>
         let line = ui.Style {
             radius: 6.0, squircle: true, pad: ui.Insets.xy(8.0, 0.0), hover_bg: .Some(p.fill)
-            bg: .Some(ui.Color.clear())
+            bg: .Some(ui.Color.clear()), focus_for: v.scope_id().child("line")
         }
         v.row("line", ui.Box { h: .Fixed(27.0), gap: 7.0, align: .Center, style: v.style(line) }) { mut v =>
             v.on_click(.Expand(t.id))
@@ -196,7 +196,7 @@ priv fn card(i: u64, size: Size, p: kit.Palette, m: kit.Motion, mut v: ui.View<M
     let look = m.shared(ui.Style {
         radius: if size is .Big { 14.0 } else { 9.0 }, squircle: true, bg: .Some(p.under_page), border_w: 1.0
         border: .Some(p.separator), clip_children: true, lift: kit.LIFT_SHADOW,
-        lift_bg: .Some(kit.raised(p, p.under_page))
+        lift_bg: .Some(kit.raised(p, p.under_page)), focus_for: v.scope_id().child("card")
     })
     v.stack("card", ui.Box { h: .Fill, style: v.style(look) }) { mut v =>
         v.on_click(if size is .Big { .Card(.None) } else { .Card(.Some(i)) })

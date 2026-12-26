@@ -36,7 +36,8 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     }
     pixelbook.label(mut v, "rest", "${(area.w - w).to_i64()} pt", w, area.h / 2.0 - 9.0, area.w - w, font, p.secondary)
     kit.place_styled(
-        mut v, "line", ui.Rect.new(w - 0.5, 0.0, 0.5, area.h), ui.Style { bg: .Some(p.separator) }
+        mut v, "line", ui.Rect.new(w - 0.5, 0.0, 0.5, area.h),
+        ui.Style { bg: .Some(p.separator), focus_for: v.scope_id().child("divider").child("at").child("grip") }
     ) { mut _v => }
     kit.place(mut v, "divider", ui.Rect.new(w - 4.0, 0.0, 8.0, area.h)) { mut v =>
         let grip = v.scope_id().child("grip")

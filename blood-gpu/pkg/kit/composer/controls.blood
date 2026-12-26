@@ -233,7 +233,7 @@ pub fn primary(
     let fill = ui.Color.mix_srgb(t.plate_off, t.plate, lit)
     let mark = ui.Color.mix_srgb(t.off, t.full, lit)
     let look = v.style(ui.Style {
-        corners: .Circle, clip_children: true, bg: .Some(fill)
+        corners: .Circle, clip_children: true, bg: .Some(fill), focus_for: v.scope_id().child("send")
         hover_bg: .Some(if on { ui.Color.mix_srgb(fill, t.down, 0.45) } else { fill })
         pressed_bg: .Some(if on { t.down } else { fill })
     })
