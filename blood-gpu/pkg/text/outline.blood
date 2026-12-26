@@ -166,9 +166,9 @@ priv fn keyword_declares(language: Language, s: [u8], spans: [LineSpan]) -> Opti
         if kind == .Module && !has_modules { continue }
         let start = skip_blank(s, span.end)
         // `impl<T> Name` and Go's `func (s *Server) Name`.
-        if byte_at(s, start) == '<' { start = skip_blank(s, std.bytes.find_byte(s, start, s.len(), '>') + 1) }
+        if byte_at(s, start) == '<' { start = after_byte(s, start, '>') }
         if language == .Go && kind == .Function && byte_at(s, start) == '(' {
-            start = skip_blank(s, std.bytes.find_byte(s, start, s.len(), ')') + 1)
+            start = after_byte(s, start, ')')
         }
         if kind == .Test && byte_at(s, start) == '"' {
             let end = end_of_quote(s, start) - 1
@@ -177,7 +177,8 @@ priv fn keyword_declares(language: Language, s: [u8], spans: [LineSpan]) -> Opti
         let end = name_end(s, start)
         if kind == .Extension {
             // `impl Show for Name`
-            let brace = std.bytes.find_byte(s, start, code_end(s, spans), '{')
+            let last = code_end(s, spans)
+            let brace = if start < last { std.bytes.find_byte(s, start, last, '{') } else { start }
             while brace > start && is_blank(s[brace - 1]) { brace -= 1 }
             end = std.num.max(end, brace)
         }
@@ -204,6 +205,10 @@ priv fn keyword_declares(language: Language, s: [u8], spans: [LineSpan]) -> Opti
         .C | .Cpp | .CSharp | .Dart | .Java | .ObjectiveC => typed_function(language, s, spans)
         _ => .None
     }
+}
+/// The first character that isn't blank after the next `byte`, or the end of the line without one.
+priv fn after_byte(s: [u8], from: u64, byte: u8) -> u64 {
+    skip_blank(s, std.num.min(std.bytes.find_byte(s, from, s.len(), byte) + 1, s.len()))
 }
 priv fn next_is_keyword(spans: [LineSpan], at: u64) -> bool {
     spans.any({ s => s.start == at && s.role == .Keyword })

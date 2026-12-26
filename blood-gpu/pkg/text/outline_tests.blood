@@ -37,6 +37,11 @@ extension A.C: Show { }
         "0 Struct A", "0 Function A.f", "0 Test it works",
     ]
 }
+test "a declaration that stops in the middle of its line" {
+    assert symbols("rust", "impl<\n    T: Show,\n> A for B<T> {\n").is_empty()
+    assert symbols("rust", "impl // x\n").is_empty() && symbols("rust", "impl<T> // x").is_empty()
+    assert symbols("go", "func (\nfunc (s *A\nfunc (s A) // x").is_empty()
+}
 test "functions without a keyword, but not calls" {
     assert symbols("java", "class A {\n  public static void main(String[] args) {\n    run(a);\n    if (b(c)) {\n  A(int b) {") == [
         "0 Class A", "1 Function main", "1 Function A",
@@ -67,7 +72,7 @@ test "headings, rules, targets and tables" {
 test "an outline of anything names text that is there" {
     let languages = Language.values()
     verify.property(seed: 856, trials: 1500) { mut t =>
-        let words = ["class ", "fn ", "impl", "<", "(", ")", "func (", "test \"", "{", "[", "# ", "create table ", "FROM "]
+        let words = ["class ", "fn ", "impl", "impl<", " // x\n", "\n", "<", "(", ")", "func (", "test \"", "{", "[", "# ", "create table ", "FROM "]
         let source = ""
         for _ in 0..t.pick(12) {
             if t.pick(3) == 0 { source.push(code_jumble(mut t)) } else { source.push(words[t.pick(words.len())]) }
