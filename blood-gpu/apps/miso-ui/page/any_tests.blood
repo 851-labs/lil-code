@@ -7,8 +7,11 @@ priv struct Single { at: u64, live: Live = Live {} }
 impl ui.App<LiveMsg> for Single {
     fn draw(s: Single, mut v: ui.View<LiveMsg>) {
         let p = kit.palette_of(v.look())
-        let draw = catalog()[s.at].draw
-        v.col("section", ui.Box { w: .Fixed(COLUMN) }) { mut v => draw(s.live, COLUMN, p, mut v) }
+        let all = catalog()
+    let c: view Section = all[s.at]
+        let draw = c.draw
+        let r = c.room(COLUMN, s.live)
+        v.col("section", ui.Box { w: .Fixed(COLUMN) }) { mut v => draw(s.live, r, p, mut v) }
         s.live.draw_over(p, mut v)
     }
     fn on(mut s: Single, msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) { s.live.on(msg.clone(), mut cmds) }

@@ -1,4 +1,4 @@
-/// What the sections lay their controls out with.
+/// What the sections write with.
 namespace miso_ui
 
 /// One line of text as wide as `w`, or as it needs for 0.
@@ -8,60 +8,4 @@ fn say<Msg>(mut v: ui.View<Msg>, key: str, text: str, w: f32, font: ui.Font, col
         key, text, .Fixed(wide), .Fixed(std.f32.ceil(font.size_pt * 1.25)),
         v.style(ui.Style { color: .Some(color), font })
     )
-}
-
-/// The room for the name of a shelf, beside it in a wide column and over it in a narrow one.
-const NAMES: f32 = 116.0
-fn shelf_width(w: f32) -> f32 { if w < 700.0 { w } else { w - NAMES } }
-
-/// A named row of a section whose first line is `h` tall. `body` gets the open stack that belongs to it,
-/// `shelf_width(w)` wide.
-@inline
-fn shelf<Msg>(mut v: ui.View<Msg>, name: str, h: f32, w: f32, p: kit.Palette, body: |mut ui.View<Msg>| -> ()) {
-    let narrow = w < 700.0
-    let outer = if narrow {
-        v.open_col(name, ui.Box { gap: 8.0, pad: ui.Insets { bottom: 18.0 } })
-    } else {
-        v.open_row(name, ui.Box { pad: ui.Insets { bottom: 18.0 } })
-    }
-    let ink = v.style(ui.Style {
-        color: .Some(p.secondary), font: p.weight(.Subheadline, ui.FACE_MEDIUM)
-        pad: ui.Insets {
-            top: if narrow { 0.0 } else { std.f32.max(0.0, ((h - 14.0) / 2.0).floor()) }, left: 0.0, right: 8.0
-            bottom: 0.0
-        }
-    })
-    v.text_box("name", name, .Fixed(if narrow { w } else { NAMES }), .Hug, ink)
-    let inner = v.open_stack("shelf", ui.Box { w: .Fixed(shelf_width(w)) })
-    body(mut v)
-    v.end(move inner)
-    v.end(move outer)
-}
-
-/// How wide a cell is where as many as fit share a line of `w`, none narrower than `least`.
-fn column_width(w: f32, least: f32, gap: f32) -> f32 {
-    let n = std.f32.max(1.0, std.f32.floor((w + gap) / (least + gap)))
-    std.f32.floor((w + gap) / n) - gap
-}
-
-/// Places controls in lines that break where the next one doesn't fit. It belongs to an open stack, `w` wide.
-struct Flow { w: f32, h: f32, gap: f32 = 8.0, x: f32 = 0.0, y: f32 = 0.0, n: u64 = 0 }
-
-/// Goes on with a new line of controls, `h` tall.
-fn Flow.line(mut f: Flow, h: f32) {
-    if f.n > 0 { f.y += f.h + f.gap }
-    f.x = 0.0
-    f.h = h
-}
-/// Draws `body` in the next place, `w` wide and in the middle of the line.
-@inline
-fn Flow.slot<Msg>(mut f: Flow, mut v: ui.View<Msg>, w: f32, body: |mut ui.View<Msg>| -> ()) {
-    if f.x > 0.0 && f.x + w > f.w { f.line(f.h) }
-    let g = v.open_stack("slot ${f.n}", ui.Box { w: .Hug, pad: ui.Insets { left: f.x, top: f.y } })
-    let line = v.open_col("line", ui.Box { w: .Fixed(w), h: .Fixed(f.h), justify: .Center })
-    body(mut v)
-    v.end(move line)
-    v.end(move g)
-    f.x += w + f.gap
-    f.n += 1
 }

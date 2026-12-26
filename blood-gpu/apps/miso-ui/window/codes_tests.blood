@@ -1,0 +1,50 @@
+/// The code under the groups: every group has its own, and it is what the section's file says now.
+namespace miso_ui
+
+priv const SHOW: str = "Show the code of "
+
+test "every group of every section has its code" {
+    let d = Desk.make()
+    d.s.live.codes.files = provide { Sources } { read_sources() }
+    let all = catalog()
+    let faults: Vec<str> = []
+    for i in 0..catalog_size() {
+        d.say(.Go(i))
+        d.wait(40)
+        let id = Desk.id(i)
+        let groups: u64 = 0
+        for c in d.controls(i) {
+            if !c.name.starts_with(SHOW) { continue }
+            groups += 1
+            let name = c.name[SHOW.len()..].clone()
+            let of = "${all[i].file_name()}/$name"
+            if d.s.live.codes.source(of).len() < 30 { faults.push(move of) }
+        }
+        if groups == 0 { faults.push("$id has no groups") }
+    }
+    for f in faults { dbg("$f") }
+    assert faults.is_empty()
+}
+test "the code is what the files say now" {
+    provide { Sources, std.sys.Host } {
+        let all = read_sources()
+        assert all.len() > 50
+        for name in ["buttons", "sliders", "tree_marks", "console"] {
+            let path = match name { "tree_marks" => "tree_icons", _ => name }
+            assert file_of(all, name) == .Some(std.sys.Fs.read_text("apps/miso-ui/sections/$path.blood") ?? "")
+        }
+    }
+}
+test "the code opens and closes under its group" {
+    let d = Desk.make()
+    d.s.live.codes.files = provide { Sources } { read_sources() }
+    d.wait(60)
+    let was = d.s.page.heights[0]
+    d.say(.Live(.Source(.Toggle("buttons/Symbols"))))
+    d.wait(90)
+    assert d.s.page.heights[0] > was + 80.0
+    assert d.s.live.codes.opened[0].source.contains("kit.icon_button(")
+    d.say(.Live(.Source(.Toggle("buttons/Symbols"))))
+    d.wait(90)
+    assert d.s.page.heights[0] == was
+}

@@ -15,17 +15,17 @@ pub fn start() -> State {
     }
 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = std.f32.min(miso_ui.shelf_width(w), 720.0)
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.wide()
     let well = v.style(ui.Style {
         bg: .Some(p.fill_weak), radius: p.m.radii.panel, squircle: true, clip_children: true
     })
-    miso_ui.shelf(mut v, "Block", 24.0, w, p) { mut v =>
+    miso_ui.large(mut v, "Block", "", r, p) { mut v =>
         v.scope("block", |move m: kit.markdown.Msg| -> Msg { .Block(move m) }) { mut v =>
             let _ = s.block.draw(p, mut v, "Code", room)
         }
     }
-    miso_ui.shelf(mut v, "File", 24.0, w, p) { mut v =>
+    miso_ui.large(mut v, "File", "", r, p) { mut v =>
         v.stack("well", ui.Box { w: .Fixed(room), h: .Fixed(240.0), style: well }) { mut v =>
             v.scope("file", |move m: kit.transcript.Msg| -> Msg { .File(move m) }) { mut v =>
                 s.file.draw(p, mut v, room, 240.0)

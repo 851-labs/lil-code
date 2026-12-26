@@ -25,18 +25,13 @@ priv fn actions() -> Vec<kit.PaletteAction> {
     [kit.PaletteAction { id: a.0.clone(), title: a.0.clone(), symbol: a.1.clone(), hint: a.2.clone() } for a in ACTIONS]
 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    miso_ui.shelf(mut v, "Open it", 28.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: miso_ui.shelf_width(w), h: 28.0, gap: 12.0 }
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let said = if s.ran == "" { "Return runs a row" } else { "Ran ${s.ran}" }
+    miso_ui.group(mut v, "Open it", said, 28.0, r, p) { mut v =>
+        let f = miso_ui.Flow { w: r.shelf(), h: 28.0, gap: 12.0 }
         let b = kit.Button { size: .Large, symbol: .Command }
         f.slot(mut v, kit.button_width(mut v, "Command Palette", b, p.m)) { mut v =>
             kit.button(mut v, "open", "Command Palette", b, p, .Palette(.Open { query: "" }))
-        }
-        f.slot(mut v, 240.0) { mut v =>
-            miso_ui.say(
-                mut v, "ran", if s.ran == "" { "Return runs what is highlighted." } else { "Ran ${s.ran}." }, 0.0,
-                p.font(.Body), p.secondary
-            )
         }
     }
 }

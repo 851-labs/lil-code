@@ -2,10 +2,10 @@
 namespace miso_ui
 
 /// A control as a screen reader and a pointer find it, in the window's own points.
-priv struct Control { role: u8, name: str, at: ui.Rect }
+struct Control { role: u8, name: str, at: ui.Rect }
 
 /// What assistive technology finds inside section `i`.
-priv fn Desk.controls(d: Desk, i: u64) -> Vec<Control> {
+fn Desk.controls(d: Desk, i: u64) -> Vec<Control> {
     let nodes: Vec<ui.engine.A11yNode> = []
     let gone: Vec<u64> = []
     let bytes: Vec<u8> = []
@@ -31,7 +31,7 @@ priv fn Desk.controls(d: Desk, i: u64) -> Vec<Control> {
     out
 }
 /// Whether a person can press what has this role.
-priv fn pressable(role: u8) -> bool {
+fn pressable(role: u8) -> bool {
     let roles: [ui.engine.Role; 9] = [
         .Button, .Link, .Switch, .CheckBox, .Radio, .Slider, .PopUp, .Disclosure, .TextField
     ]

@@ -1,0 +1,87 @@
+/// The code under a group: what draws it, cut from the section's own file.
+namespace miso_ui
+
+/// What a section says: something of its own, or something about its code.
+enum Part<M> { Own(M), Code(CodeMsg) }
+enum CodeMsg {
+    Toggle(str), Copy(str), Copied(u64)
+    Text { of: str, does: kit.markdown.Msg }
+}
+
+/// A group whose code has been looked at. `of` is the section and the group.
+struct Opened { of: str, open: bool = true, source: str, text: kit.markdown.State }
+
+struct Codes {
+    files: Vec<str> = []
+    opened: Vec<Opened> = []
+    copied: str = ""
+    copies: u64 = 0
+}
+
+fn Codes.source(c: Codes, of: str) -> str {
+    let at = std.text.find(of, "/") ?? return ""
+    cut(file_of(c.files, of[0..at]) ?? return "", of[at + 1..]) ?? ""
+}
+priv fn Codes.at(c: Codes, of: str) -> Option<u64> { c.opened.find_index({ o => o.of == of }) }
+
+fn Codes.on(mut c: Codes, move m: CodeMsg, mut cmds: ui.Cmds<CodeMsg>) {
+    match move m {
+        .Toggle(of) => {
+            if c.at(of) is .Some(i) {
+                c.opened[i].open = !c.opened[i].open
+                return
+            }
+            let source = c.source(of)
+            c.opened.push(Opened { of: move of, text: kit.markdown.State.code(source, "blood"), source: source.clone() })
+        }
+        .Copy(of) => {
+            cmds.copy_text(c.source(of))
+            c.copied = move of
+            c.copies += 1
+            cmds.after(std.time.millis(1300), .Copied(c.copies))
+        }
+        .Copied(n) => if n == c.copies { c.copied = "" }
+        .Text { of, does } => if c.at(of) is .Some(i) {
+            cmds.scope(|move does: kit.markdown.Msg| -> CodeMsg {
+                .Text { of: of.clone(), does: move does }
+            }) { mut c2 =>
+                let _ = c.opened[i].text.on(move does, mut c2)
+            }
+        }
+    }
+}
+
+fn code_button(mut v: ui.View<CodeMsg>, r: Room, name: str, p: kit.Palette) {
+    let of = "${r.id}/$name"
+    let open = r.codes.at(of) is .Some(i) && r.codes.opened[i].open
+    let look = kit.IconButton { role: .Ghost, side: 24.0, size: 11.0, on: open, use: kit.Use { expanded: open } }
+    let what = if open { "Hide the code of $name" } else { "Show the code of $name" }
+    kit.icon_button(mut v, "toggle", what, .ChevronLeftForwardslashChevronRight, look, p, .Toggle(of))
+}
+
+/// The code as wide as the card, while it is open or on its way.
+fn code_text(mut v: ui.View<CodeMsg>, r: Room, name: str, p: kit.Palette) {
+    let of = "${r.id}/$name"
+    let i = r.codes.at(of) ?? return
+    let o = r.codes.opened[i]
+    let shown = ui.clamp01(v.spring("shown", if o.open { 1.0 } else { 0.0 }, p.moves(ui.motion.REFLOW)))
+    if shown <= 0.0 { return }
+    let wide = r.wide() - 28.0
+    let full: f32 = 0.0
+    v.scope("text", |move m: kit.markdown.Msg| -> CodeMsg { .Text { of: of.clone(), does: move m } }) { mut v =>
+        full = o.text.height(mut v, wide, p.m)
+    }
+    let look = v.style(ui.Style { bg: .Some(p.ink(if p.dark { 0.05 } else { 0.03 })), clip_children: true })
+    v.stack("well", ui.Box { h: .Fixed(((full + 28.0) * shown).round()), style: look }) { mut v =>
+        v.scope("text", |move m: kit.markdown.Msg| -> CodeMsg { .Text { of: of.clone(), does: move m } }) { mut v =>
+            kit.place(mut v, "in", ui.Rect.new(24.0, 14.0, wide, full)) { mut v =>
+                let _ = o.text.draw(p, mut v, "Code of $name", wide)
+            }
+        }
+        kit.place(mut v, "copy", ui.Rect.new(r.w - 34.0, 10.0, 24.0, 24.0)) { mut v =>
+            let symbol: kit.Symbol = if r.codes.copied == of { .Checkmark } else { .DocOnDoc }
+            let look = kit.IconButton { role: .Ghost, side: 24.0, size: 11.0 }
+            kit.icon_button(mut v, "copy", "Copy the code of $name", symbol, look, p, .Copy(of.clone()))
+        }
+    }
+}

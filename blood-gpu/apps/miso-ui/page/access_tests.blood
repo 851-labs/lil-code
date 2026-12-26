@@ -18,8 +18,11 @@ test "every section says what its controls are" {
 priv struct Alone { at: u64, live: Live = Live {} }
 priv fn alone(a: Alone, mut v: ui.View<LiveMsg>) {
     let p = kit.palette_of(v.look())
-    let draw = catalog()[a.at].draw
-    v.col("section", ui.Box { w: .Fixed(COLUMN) }) { mut v => draw(a.live, COLUMN, p, mut v) }
+    let all = catalog()
+    let c: view Section = all[a.at]
+    let draw = c.draw
+    let r = c.room(COLUMN, a.live)
+    v.col("section", ui.Box { w: .Fixed(COLUMN) }) { mut v => draw(a.live, r, p, mut v) }
     a.live.draw_over(p, mut v)
 }
 priv fn alone_on(mut a: Alone, move msg: LiveMsg, move cmds: ui.Cmds<LiveMsg>) -> ui.Cmds<LiveMsg> {

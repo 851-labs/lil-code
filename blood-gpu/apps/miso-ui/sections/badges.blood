@@ -5,22 +5,32 @@ pub enum Msg { More, None }
 
 pub struct State { count: u64 = 8 }
 
-priv const TONES: [(str, kit.Tone); 5] = [
-    ("Draft", .Quiet), ("New", .Accent), ("Passed", .Good), ("Slow", .Warning), ("Failed", .Alert)
+priv const TONES: [(str, str, kit.Tone); 5] = [
+    ("Quiet", "Draft", .Quiet), ("Accent", "New", .Accent), ("Good", "Passed", .Good), ("Warning", "Slow", .Warning)
+    ("Alert", "Failed", .Alert)
 ]
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
-    let looks: [(str, kit.BadgeLook); 3] = [("Solid", .Solid), ("Soft", .Soft), ("Outline", .Outline)]
-    for (name, look) in looks {
-        miso_ui.shelf(mut v, name, 16.0, w, p) { mut v =>
-            let f = miso_ui.Flow { w: room, h: 16.0, gap: kit.SPACE_M }
-            for (words, tone) in TONES { show(mut f, words, kit.Badge { tone, look }, p, mut v) }
-            show(mut f, "Pinned", kit.Badge { look, symbol: .PinFill }, p, mut v)
-            show(mut f, "Off", kit.Badge { tone: .Accent, look, use: kit.Use { enabled: false } }, p, mut v)
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    miso_ui.group(mut v, "Looks", "", miso_ui.HEADS, r, p) { mut v =>
+        let looks: [(str, kit.BadgeLook); 3] = [("Solid", .Solid), ("Soft", .Soft), ("Outline", .Outline)]
+        let m = miso_ui.Matrix {
+            rows: [(look.0.clone(), 16.0) for look in looks], cols: [(tone.0.clone(), 76.0) for tone in TONES]
+        }
+        m.draw(mut v, r.shelf(), p) { mut v, y, x =>
+            let (_, words, tone) = TONES[x]
+            kit.badge(mut v, "badge", words, kit.Badge { tone, look: looks[y].1 }, p)
         }
     }
-    miso_ui.shelf(mut v, "Counts", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Others", "", 16.0, r, p) { mut v =>
+        let c = miso_ui.Cells.of(r.shelf(), 2, 90.0, 110.0, 16.0)
+        c.cell(mut v, "With a symbol", p) { mut v, _ =>
+            kit.badge(mut v, "badge", "Pinned", kit.Badge { symbol: .PinFill }, p)
+        }
+        c.cell(mut v, "Disabled", p) { mut v, _ =>
+            kit.badge(mut v, "badge", "Off", kit.Badge { tone: .Accent, use: kit.Use { enabled: false } }, p)
+        }
+    }
+    miso_ui.group(mut v, "Counts", "", 24.0, r, p) { mut v =>
         v.row("counts", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_M, align: .Center }) { mut v =>
             kit.button(mut v, "more", "One More", kit.Button {}, p, .More)
             kit.button(mut v, "none", "None", kit.Button {}, p, .None)
@@ -29,7 +39,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
     }
-    miso_ui.shelf(mut v, "Dots", 16.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Dots", "", 16.0, r, p) { mut v =>
         v.row("dots", ui.Box { h: .Fixed(16.0), gap: kit.SPACE_L, align: .Center }) { mut v =>
             for (name, tone) in [("Works", kit.Tone.Good), ("Waits", .Warning), ("Failed", .Alert), ("Off", .Quiet)] {
                 v.row(name, ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
@@ -40,10 +50,6 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
     }
-}
-
-priv fn show(mut f: miso_ui.Flow, words: str, b: kit.Badge, p: kit.Palette, mut v: ui.View<Msg>) {
-    f.slot(mut v, kit.badge_width(mut v, words, b, p.m)) { mut v => kit.badge(mut v, "badge", words, b, p) }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {

@@ -13,35 +13,28 @@ priv const STYLES: [(kit.Text, str); 12] = [
     ), (.Mono, "Mono"), (.MonoSmall, "Mono Small")
 ]
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
-    for (style, name) in STYLES {
-        miso_ui.shelf(mut v, name, style.line(), w, p) { mut v =>
-            v.row("line", ui.Box { gap: 16.0, align: .Center }) { mut v =>
-                v.col(
-                    "sample",
-                    ui.Box {
-                        w: .Fixed(std.f32.min(room - 90.0, 470.0)), style: v.style(ui.Style { clip_children: true })
-                    }
-                ) { mut v =>
-                    miso_ui.say(
-                        mut v, "text",
-                        if style.face() == ui.FACE_MONO {
-                            "let answer = 42 // 0O1lI"
-                        } else {
-                            "Quick foxes jump over 13 lazy dogs"
-                        },
-                        0.0, style.font(), p.label
-                    )
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.shelf()
+    miso_ui.group(mut v, "Styles", "", miso_ui.HEADS, r, p) { mut v =>
+        let m = miso_ui.Matrix {
+            rows: [(name.clone(), style.line()) for (style, name) in STYLES]
+            cols: [("Sample", std.f32.min(room - 162.0, 470.0)), ("Size / line", 70.0)], first: 92.0
+        }
+        m.draw(mut v, room, p) { mut v, y, x =>
+            let style = STYLES[y].0
+            if x == 1 {
+                let size = "${style.size().to_u64()} / ${style.line().to_u64()}"
+                miso_ui.say(mut v, "size", size, 0.0, p.font(.Subheadline), p.tertiary)
+            } else {
+                v.col("sample", ui.Box { style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                    let mono = style.face() == ui.FACE_MONO
+                    let words = if mono { "let answer = 42 // 0O1lI" } else { "Five wizards jump in 1984" }
+                    miso_ui.say(mut v, "text", words, 0.0, style.font(), p.label)
                 }
-                miso_ui.say(
-                    mut v, "size", "${style.size().to_u64()} / ${style.line().to_u64()}", 0.0,
-                    p.font(.Subheadline), p.tertiary
-                )
             }
         }
     }
-    miso_ui.shelf(mut v, "Weights", 18.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Weights", "", 18.0, r, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 20.0, gap: 20.0 }
         for (name, face) in [
             ("Regular", ui.FACE_REGULAR), ("Medium", ui.FACE_MEDIUM), ("Semibold", ui.FACE_SEMIBOLD)
@@ -53,13 +46,13 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
     }
-    miso_ui.shelf(mut v, "Scripts", 18.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Scripts", "", 18.0, r, p) { mut v =>
         miso_ui.say(
             mut v, "text", "Grüße · Привет · γειά · שלום · مرحبا · 你好 · こんにちは · 안녕 · 👋🏽", 0.0, p.font(.Title3),
             p.label
         )
     }
-    miso_ui.shelf(mut v, "Wrapping", 16.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Wrapping", "", 16.0, r, p) { mut v =>
         v.text_box(
             "text",
             "Text wraps at the width of what holds it. San Francisco picks its optical size and spacing from the point size, so a style needs nothing but its font.",

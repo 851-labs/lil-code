@@ -18,152 +18,107 @@ const ICONS: [(str, kit.Symbol); 6] = [
     ("Compose", .SquareAndPencil), ("Search", .Magnifyingglass), ("Share", .SquareAndArrowUp)
     ("Copy", .DocOnDoc), ("Delete", .Trash), ("More", .Ellipsis)
 ]
+priv const ROLES: [(kit.Role, str, str); 4] = [
+    (.Primary, "Primary", "Save"), (.Plain, "Plain", "Cancel"), (.Destructive, "Destructive", "Delete")
+    (.Ghost, "Ghost", "More")
+]
+/// What a hand and the keyboard do to a button, held still. The last one is in a window behind others.
+const STATES: [str; 6] = ["At rest", "Hovered", "Pressed", "Focused", "Disabled", "Behind"]
+priv const POSES: [kit.Pose; 6] = [.Live, .Hovered, .Pressed, .Focused, .Live, .Behind]
+const MARKS: [(str, kit.Symbol); 3] = [("Bold", .Bold), ("Italic", .Italic), ("Underline", .Underline)]
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
-    for (size, name) in SIZES {
-        miso_ui.shelf(mut v, name, p.height(size), w, p) { mut v =>
-            let f = miso_ui.Flow { w: room, h: p.height(size) }
-            one(mut v, mut f, "primary", "Save", kit.Button { role: .Primary, size }, p)
-            one(mut v, mut f, "plain", "Cancel", kit.Button { size }, p)
-            one(mut v, mut f, "destructive", "Delete", kit.Button { role: .Destructive, size }, p)
-            one(mut v, mut f, "ghost", "More", kit.Button { role: .Ghost, size }, p)
-            one(mut v, mut f, "symbol", "Add Files", kit.Button { size, symbol: .Plus }, p)
-            one(
-                mut v, mut f, "after", "Open",
-                kit.Button { role: .Primary, size, symbol: .ChevronDown, symbol_after: true }, p
-            )
-            one(
-                mut v, mut f, "icon", "",
-                kit.Button { size, symbol: .Gearshape, w: p.height(size) * 1.5, name: "Settings" }, p
-            )
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    miso_ui.group(mut v, "Roles", s.said(), miso_ui.HEADS, r, p) { mut v =>
+        let m = miso_ui.Matrix {
+            rows: [(role.1.clone(), p.height(.Regular)) for role in ROLES]
+            cols: [(name.clone(), 92.0) for name in STATES]
+        }
+        m.draw(mut v, r.shelf(), p) { mut v, y, x =>
+            let (role, _, title) = ROLES[y]
+            let use = if x == 4 { kit.Use { enabled: false } } else { kit.Use { pose: POSES[x], tab: x == 0 } }
+            kit.button(mut v, "button", title, kit.Button { role, use }, p, .Press(title.clone()))
         }
     }
-    let off = kit.Use { enabled: false }
-    miso_ui.shelf(mut v, "Disabled", 24.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 24.0 }
-        one(mut v, mut f, "primary", "Save", kit.Button { role: .Primary, use: off }, p)
-        one(mut v, mut f, "plain", "Cancel", kit.Button { use: off }, p)
-        one(mut v, mut f, "destructive", "Delete", kit.Button { role: .Destructive, use: off }, p)
-        one(mut v, mut f, "ghost", "More", kit.Button { role: .Ghost, use: off }, p)
-        one(mut v, mut f, "symbol", "Add Files", kit.Button { symbol: .Plus, use: off }, p)
+    miso_ui.group(mut v, "Sizes", "", miso_ui.HEADS, r, p) { mut v =>
+        let m = miso_ui.Matrix {
+            rows: [(size.1.clone(), p.height(size.0)) for size in SIZES]
+            cols: [
+                ("Primary", 84.0), ("Plain", 98.0), ("With a symbol", 130.0), ("Opens more", 108.0), ("Symbol only", 78.0)
+            ]
+        }
+        m.draw(mut v, r.shelf(), p) { mut v, y, x =>
+            let size = SIZES[y].0
+            let (title, look) = match x {
+                0 => ("Save", kit.Button { role: .Primary, size })
+                1 => ("Cancel", kit.Button { size })
+                2 => ("Add Files", kit.Button { size, symbol: .Plus })
+                3 => ("Open", kit.Button { size, symbol: .ChevronDown, symbol_after: true })
+                _ => ("", kit.Button { size, symbol: .Gearshape, w: p.height(size) * 1.5, name: "Settings" })
+            }
+            kit.button(mut v, "button", title, look, p, .Press(if x == 4 { "Settings" } else { title.clone() }))
+        }
     }
-    // What a hand and the keyboard do to them, held still.
-    let poses: [(kit.Pose, str); 5] = [
-        (.Rest, "At rest"), (.Hovered, "Hovered"), (.Pressed, "Pressed"), (.Focused, "Focused"), (.Behind, "Behind")
-    ]
-    for (role, name) in [
-        (kit.Role.Primary, "Primary states"), (.Plain, "Plain states"), (.Destructive, "Destructive states")
-        (.Ghost, "Ghost states")
-    ] {
-        miso_ui.shelf(mut v, name, 24.0, w, p) { mut v =>
-            let f = miso_ui.Flow { w: room, h: 24.0 }
-            for (pose, title) in poses {
-                one(mut v, mut f, title, title, kit.Button { role, use: kit.Use { pose, tab: false } }, p)
+    miso_ui.group(mut v, "Symbols", "", 28.0, r, p) { mut v =>
+        let f = miso_ui.Flow { w: r.shelf(), h: 28.0 }
+        for role in [kit.Role.Plain, .Ghost] {
+            for (name, symbol) in ICONS {
+                f.slot(mut v, 28.0) { mut v =>
+                    kit.icon_button(mut v, name, name, symbol, kit.IconButton { role }, p, .Press(name.clone()))
+                }
+            }
+            f.line(28.0)
+        }
+    }
+    miso_ui.group(mut v, "Larger", "Round or square", 34.0, r, p) { mut v =>
+        let f = miso_ui.Flow { w: r.shelf(), h: 34.0 }
+        let off = kit.Use { enabled: false }
+        for (key, name, symbol, look) in [
+            ("send", "Send", kit.Symbol.ArrowUp, kit.IconButton { role: .Primary, side: 34.0, size: 15.0 })
+            ("off", "Send", .ArrowUp, kit.IconButton { role: .Primary, side: 34.0, size: 15.0, use: off })
+            ("stop", "Stop", .StopFill, kit.IconButton { role: .Destructive, side: 34.0 })
+            ("attach", "Attach", .Paperclip, kit.IconButton { side: 34.0, corner: 8.0 })
+        ] {
+            f.slot(mut v, 34.0) { mut v => kit.icon_button(mut v, key, name, symbol, look, p, .Press(name.clone())) }
+        }
+    }
+    miso_ui.group(mut v, "Toggled", "", 28.0, r, p) { mut v =>
+        let f = miso_ui.Flow { w: r.shelf(), h: 28.0 }
+        for i in 0..MARKS.len {
+            let (name, symbol) = MARKS[i]
+            f.slot(mut v, 28.0) { mut v =>
+                let look = kit.IconButton { role: .Ghost, corner: 7.0, on: s.on[i] }
+                kit.icon_button(mut v, name, name, symbol, look, p, .Toggle(i))
             }
         }
     }
-    miso_ui.shelf(mut v, "Icons", 28.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 28.0 }
-        for (name, symbol) in ICONS {
-            f.slot(mut v, 28.0) { mut v =>
-                kit.icon_button(mut v, name, name, symbol, kit.IconButton {}, p, .Press(name.clone()))
+    miso_ui.group(mut v, "Liquid Glass", "", 40.0, r, p) { mut v =>
+        let f = miso_ui.Flow { w: r.shelf(), h: 40.0, gap: 12.0 }
+        for (key, use) in [("on", kit.Use {}), ("off", kit.Use { enabled: false })] {
+            f.slot(mut v, 96.0) { mut v =>
+                kit.glass_button(mut v, key, "Continue", kit.GlassButton { w: 96.0, use }, p, .Press("Continue"))
             }
-        }
-        for (name, symbol) in ICONS {
-            f.slot(mut v, 28.0) { mut v =>
-                kit.icon_button(
-                    mut v, "ghost $name", name, symbol, kit.IconButton { role: .Ghost }, p, .Press(name.clone())
-                )
-            }
-        }
-        f.line(34.0)
-        f.slot(mut v, 34.0) { mut v =>
-            kit.icon_button(
-                mut v, "send", "Send", .ArrowUp, kit.IconButton { role: .Primary, side: 34.0, size: 15.0 }, p,
-                .Press("Send")
-            )
-        }
-        f.slot(mut v, 34.0) { mut v =>
-            kit.icon_button(
-                mut v, "stop", "Stop", .StopFill, kit.IconButton { role: .Destructive, side: 34.0, size: 13.0 }, p,
-                .Press("Stop")
-            )
-        }
-        f.slot(mut v, 34.0) { mut v =>
-            kit.icon_button(
-                mut v, "square", "Attach", .Paperclip, kit.IconButton { side: 34.0, corner: 8.0 }, p, .Press("Attach")
-            )
-        }
-        f.slot(mut v, 34.0) { mut v =>
-            kit.icon_button(
-                mut v, "off", "Send", .ArrowUp, kit.IconButton { role: .Primary, side: 34.0, size: 15.0, use: off },
-                p, .Press("Send")
-            )
-        }
-        let marks: [(str, kit.Symbol); 3] = [("Bold", .Bold), ("Italic", .Italic), ("Underline", .Underline)]
-        for i in 0..3 {
-            f.slot(mut v, 28.0) { mut v =>
-                kit.icon_button(
-                    mut v, marks[i].0, marks[i].0, marks[i].1,
-                    kit.IconButton { role: .Ghost, corner: 7.0, on: s.on[i] }, p, .Toggle(i)
+            f.slot(mut v, 34.0) { mut v =>
+                kit.glass_icon_button(
+                    mut v, key, "To the End", .ArrowDown, kit.GlassIcon { use }, p, .Press("To the End")
                 )
             }
         }
     }
-    miso_ui.shelf(mut v, "Liquid Glass", 34.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 34.0, gap: 12.0 }
-        f.slot(mut v, 112.0) { mut v =>
-            kit.glass_button(mut v, "continue", "Continue", kit.GlassButton {}, p, .Press("Continue"))
-        }
-        f.slot(mut v, 96.0) { mut v =>
-            kit.glass_button(
-                mut v, "off", "Continue", kit.GlassButton { w: 96.0, use: off }, p, .Press("Continue")
-            )
-        }
-        f.slot(mut v, 34.0) { mut v =>
-            kit.glass_icon_button(
-                mut v, "down", "Scroll to the End", .ArrowDown, kit.GlassIcon {}, p,
-                .Press("Scroll to the End")
-            )
-        }
-        f.slot(mut v, 34.0) { mut v =>
-            kit.glass_icon_button(
-                mut v, "up off", "Scroll to the Start", .ArrowUp, kit.GlassIcon { use: off }, p,
-                .Press("Scroll to the Start")
-            )
-        }
+    miso_ui.group(mut v, "Any size", "", 40.0, r, p) { mut v =>
+        let font = p.weight(.Title3, ui.FACE_MEDIUM)
+        let look = kit.Button { role: .Primary, w: 160.0, h: 40.0, font: .Some(font) }
+        kit.button(mut v, "start", "Get Started", look, p, .Press("Get Started"))
     }
-    miso_ui.shelf(mut v, "Sized and links", 40.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 40.0, gap: 16.0 }
-        f.slot(mut v, 180.0) { mut v =>
-            let look = kit.Button {
-                role: .Primary, w: 180.0, h: 40.0, font: .Some(p.weight(.Title3, ui.FACE_MEDIUM))
-            }
-            kit.button(mut v, "start", "Get Started", look, p, .Press("Get Started"))
+    miso_ui.group(mut v, "Links", "", 16.0, r, p) { mut v =>
+        let f = miso_ui.Flow { w: r.shelf(), h: 16.0, gap: 20.0 }
+        for (key, use) in [("on", kit.Use {}), ("off", kit.Use { enabled: false })] {
+            f.slot(mut v, 90.0) { mut v => kit.link(mut v, key, "Release notes", use, p, .Press("Release notes")) }
         }
-        f.slot(mut v, 84.0) { mut v =>
-            kit.link(mut v, "link", "Release notes", kit.Use {}, p, .Press("Release notes"))
-        }
-        f.slot(mut v, 84.0) { mut v => kit.link(mut v, "link off", "Release notes", off, p, .Press("Release notes")) }
-    }
-    let words = if s.count == 0 {
-        "Press any of them."
-    } else if s.count == 1 {
-        "Pressed ${s.last}."
-    } else {
-        "Pressed ${s.last} ${s.count} times."
-    }
-    miso_ui.shelf(mut v, "Last", 17.0, w, p) { mut v =>
-        miso_ui.say(mut v, "said", words, 0.0, p.font(.Body), p.secondary)
     }
 }
 
-priv fn one(mut v: ui.View<Msg>, mut f: miso_ui.Flow, key: str, label: str, b: kit.Button, p: kit.Palette) {
-    let name = if label == "" { b.name.clone() } else { label.clone() }
-    f.slot(mut v, kit.button_width(mut v, label, b, p.m)) { mut v =>
-        kit.button(mut v, key, label, b, p, .Press(name.clone()))
-    }
+priv fn State.said(s: State) -> str {
+    match s.count { 0 => "Press any of them", 1 => "Pressed ${s.last}", _ => "Pressed ${s.last} ${s.count} times" }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {

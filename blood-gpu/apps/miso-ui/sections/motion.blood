@@ -9,15 +9,15 @@ priv const TOKENS: [(str, ui.motion.Token); 8] = [
     ("Highlight", kit.HIGHLIGHT), ("Grow", kit.GROW), ("Swap", kit.SWAP), ("Turn", kit.TURN)
 ]
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
-    let wide = std.f32.min(room, 460.0)
-    miso_ui.shelf(mut v, "Springs", 24.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    miso_ui.group(mut v, "Springs", "", 24.0, r, p) { mut v => v.col("in", ui.Box { gap: 18.0 }) { mut v =>
         kit.button(mut v, "go", if s.there { "Back" } else { "Go" }, kit.Button { role: .Primary, w: 72.0 }, p, .Go)
-    }
-    for (name, token) in TOKENS {
-        miso_ui.shelf(mut v, name, 20.0, w, p) { mut v =>
-            let x = v.spring("x", if s.there { wide - 24.0 } else { 0.0 }, token)
+        let wide = r.shelf() - 92.0
+        let m = miso_ui.Matrix {
+            rows: [(name.clone(), 20.0) for (name, _) in TOKENS], cols: [("", wide)], heads: false
+        }
+        m.draw(mut v, r.shelf(), p) { mut v, y, _ =>
+            let x = v.spring("x", if s.there { wide - 24.0 } else { 0.0 }, TOKENS[y].1)
             v.stack("track", ui.Box { w: .Fixed(wide), h: .Fixed(20.0) }) { mut v =>
                 kit.place_styled(
                     mut v, "line", ui.Rect.new(0.0, 9.0, wide, 2.0), ui.Style { bg: .Some(p.fill), radius: 1.0 }
@@ -28,7 +28,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 ) { mut _v => }
             }
         }
-    }
+    } }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) { s.there = !s.there }

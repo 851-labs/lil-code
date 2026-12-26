@@ -9,37 +9,38 @@ priv const SAMPLES: [str; 12] = [
     "tree.blood", "shaders.metal", "package.json", "list.test.ts", "list.ts", "README.md", "AGENTS.md", "Cargo.lock"
     "LICENSE", ".gitignore", "gradlew", "unknown.xyz"
 ]
+priv const SIZES: [(str, f32); 4] = [("13", 13.0), ("19.5", 19.5), ("26", 26.0), ("39", 39.0)]
 priv const LEAST: f32 = 118.0
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.shelf()
     let wide = miso_ui.column_width(room, LEAST, 8.0)
-    miso_ui.shelf(mut v, "All", 26.0, w, p) { mut v =>
+    miso_ui.group(mut v, "All", "", 26.0, r, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 26.0, gap: 8.0 }
         for icon in tree_icons.Icon.values() {
             f.slot(mut v, wide) { mut v => cell(mut v, icon, wide, p) }
         }
     }
-    miso_ui.shelf(mut v, "By name", 26.0, w, p) { mut v =>
+    miso_ui.group(mut v, "By name", "", 26.0, r, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 26.0, gap: 8.0 }
         for name in SAMPLES { f.slot(mut v, wide) { mut v => row(mut v, name, false, wide, p) } }
     }
     // The color of the words, or some of them would be lost on the blue.
-    miso_ui.shelf(mut v, "Selected", 26.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Selected", "", 26.0, r, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 26.0, gap: 8.0 }
         for name in SAMPLES { f.slot(mut v, wide) { mut v => row(mut v, name, true, wide, p) } }
     }
-    miso_ui.shelf(mut v, "Sizes", 60.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 60.0, gap: 10.0 }
-        for pt in [13.0f32, 19.5, 26.0, 39.0] {
-            for icon in [tree_icons.Icon.Blood, .Metal, .Python, .Folder] {
-                let side = pt * 16.0 / 13.0
-                f.slot(mut v, side) { mut v =>
-                    // Larger than the kit draws it beside words.
-                    let name = icon.symbol(.Plain).name().clone()
-                    v.system_symbol("icon", name, side, pt, ui.SYMBOL_REGULAR, .Color { color: p.label })
-                }
-            }
+    miso_ui.group(mut v, "Sizes", "", miso_ui.HEADS, r, p) { mut v =>
+        let marks = [tree_icons.Icon.Blood, .Metal, .Python, .Folder]
+        let m = miso_ui.Matrix {
+            rows: [("$name pt", pt * 16.0 / 13.0) for (name, pt) in SIZES]
+            cols: [(mark.name().clone(), 76.0) for mark in marks]
+        }
+        m.draw(mut v, r.shelf(), p) { mut v, y, x =>
+            // Larger than the kit draws it beside words.
+            let name = marks[x].symbol(.Plain).name().clone()
+            let side = SIZES[y].1 * 16.0 / 13.0
+            v.system_symbol("icon", name, side, SIZES[y].1, ui.SYMBOL_REGULAR, .Color { color: p.label })
         }
     }
 }

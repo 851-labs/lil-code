@@ -21,20 +21,20 @@ priv fn stops() -> Vec<Stop> {
 priv const MAP: ui.Size = ui.Size { w: 1000.0, h: 520.0 }
 priv const TILE: f32 = 104.0
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = ui.Size { w: std.f32.min(miso_ui.shelf_width(w), 640.0), h: 340.0 }
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = ui.Size { w: r.wide(), h: 340.0 }
     let well = v.style(ui.Style {
         bg: .Some(p.fill_weak), radius: kit.RADIUS_PANEL, squircle: true, border: .Some(p.separator), border_w: 1.0
         clip_children: true
     })
     let box = ui.Box { w: .Fixed(room.w), h: .Fixed(room.h), style: well }
-    miso_ui.shelf(mut v, "Image", 24.0, w, p) { mut v =>
+    miso_ui.large(mut v, "Image", "Drag, pinch or double-click", r, p) { mut v =>
         v.stack("image", box) { mut v =>
             let i = kit.images.sample_landscapes()[1].clone()
             kit.viewer.image(mut v, "view", s.picture, i, room, p, |m| -> Msg { .Picture(m) })
         }
     }
-    miso_ui.shelf(mut v, "Anything", 24.0, w, p) { mut v =>
+    miso_ui.large(mut v, "Anything", "", r, p) { mut v =>
         v.stack("map", box) { mut v =>
             let spot = kit.viewer.Spot { name: "Map", room, content: MAP }
             kit.viewer.zoomed(mut v, "view", s.map, spot, p) { mut v => map(s, p, mut v) }

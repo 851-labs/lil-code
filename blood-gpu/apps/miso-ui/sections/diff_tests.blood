@@ -1,15 +1,21 @@
 /// Comments in the diff, written as a hand and a keyboard do.
 namespace miso_ui.diff
 
-struct Page { inner: State }
-impl ui.App<Msg> for Page {
-    fn draw(s: Page, mut v: ui.View<Msg>) {
-        v.col("page", ui.Box {}) { mut v => draw(s.inner, v.vw, kit.palette_of(v.look()), mut v) }
+struct Page { inner: State, codes: miso_ui.Codes = miso_ui.Codes {} }
+impl ui.App<miso_ui.Part<Msg>> for Page {
+    fn draw(s: Page, mut v: ui.View<miso_ui.Part<Msg>>) {
+        let p = kit.palette_of(v.look())
+        let r = miso_ui.Room { w: v.vw, id: "", codes: s.codes }
+        v.col("page", ui.Box {}) { mut v => draw(s.inner, r, p, mut v) }
     }
-    fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) { on(mut s.inner, msg.clone(), mut cmds) }
+    fn on(mut s: Page, msg: miso_ui.Part<Msg>, mut cmds: ui.Cmds<miso_ui.Part<Msg>>) {
+        cmds.scope(|move m: Msg| -> miso_ui.Part<Msg> { .Own(move m) }) { mut c =>
+            if msg is .Own(m) { on(mut s.inner, m.clone(), mut c) }
+        }
+    }
 }
 /// The comment that isn't posted yet.
-priv fn written(d: kit.testing.Desk<Page, Msg>) -> str {
+priv fn written(d: kit.testing.Desk<Page, miso_ui.Part<Msg>>) -> str {
     for c in d.page.inner.comments { if c.state is .Writing { return c.text.text.clone() } }
     "none"
 }

@@ -2,7 +2,7 @@
 namespace miso_ui
 
 /// As narrow as the window gets, and tall enough for the longest section.
-const PICTURE: ui.Size = ui.Size { w: 820.0, h: 2400.0 }
+const PICTURE: ui.Size = ui.Size { w: 820.0, h: 4400.0 }
 
 /// Plans the sections called `names`, or all.
 fn State.pose(mut s: State, names: Vec<str>, approve: bool) {

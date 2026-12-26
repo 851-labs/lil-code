@@ -30,22 +30,22 @@ priv fn parts() -> Vec<Part> {
 }
 priv const WIDE: f32 = 480.0
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = std.f32.min(miso_ui.shelf_width(w), WIDE)
-    miso_ui.shelf(mut v, "Collapsible", 32.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = std.f32.min(r.shelf(), WIDE)
+    miso_ui.group(mut v, "Collapsible", "", 32.0, r, p) { mut v =>
         v.col("alone", ui.Box { w: .Fixed(room) }) { mut v =>
             kit.collapsible(mut v, "one", "Advanced", kit.Collapsible { open: s.alone }, p, .Alone) { mut v =>
                 words(mut v, "Press the title again while this is still on its way, and it turns around.", p)
             }
         }
     }
-    miso_ui.shelf(mut v, "Accordion", 40.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Accordion", "", 40.0, r, p) { mut v =>
         accordion("Settings", s.any, room, p, mut v) { i => .Any(i) }
     }
-    miso_ui.shelf(mut v, "One at a time", 40.0, w, p) { mut v =>
+    miso_ui.group(mut v, "One at a time", "", 40.0, r, p) { mut v =>
         accordion("Settings, one at a time", s.one, room, p, mut v) { i => .One(i) }
     }
-    miso_ui.shelf(mut v, "Chevron", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Chevron", "", 24.0, r, p) { mut v =>
         v.row("head", ui.Box { gap: 6.0, h: .Fixed(24.0), align: .Center }) { mut v =>
             kit.disclosure(mut v, "arrow", "Details", s.arrow, kit.Use {}, p, .Arrow)
             miso_ui.say(mut v, "name", "Details", 0.0, p.weight(.Body, ui.FACE_MEDIUM), p.label)

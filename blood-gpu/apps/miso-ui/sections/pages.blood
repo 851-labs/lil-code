@@ -25,8 +25,8 @@ priv const H: f32 = 210.0
 priv const W: f32 = 280.0
 priv const ROW: f32 = 28.0
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    miso_ui.shelf(mut v, "Stack", 24.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    miso_ui.group(mut v, "Stack", "", 24.0, r, p) { mut v =>
         framed(mut v, W, p) { mut v =>
             let before = match s.pages.before() { .Some(i) => NAMES[i].clone(), .None => "" }
             let b = kit.pages.Shown { label: "Settings", title: NAMES[s.pages.top()], before, w: W, h: H }
@@ -36,12 +36,12 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
     }
-    let wide = std.f32.min(miso_ui.shelf_width(w), 640.0)
+    let wide = std.f32.min(r.shelf(), 640.0)
     let room = if s.narrow { W } else { wide }
-    miso_ui.shelf(mut v, "Width", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Width", "", 16.0, r, p) { mut v =>
         kit.checkbox(mut v, "narrow", "Narrow", if s.narrow { .On } else { .Off }, kit.Labeled {}, p, .Narrow)
     }
-    miso_ui.shelf(mut v, "List and detail", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "List and detail", "", 24.0, r, p) { mut v =>
         framed(mut v, room, p) { mut v =>
             let m = kit.pages.MasterDetail {
                 label: "Mail", list: "Inbox", title: MAIL[s.last], open: s.picked is .Some(_), w: room, h: H

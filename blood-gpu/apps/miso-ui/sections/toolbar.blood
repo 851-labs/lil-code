@@ -7,11 +7,12 @@ pub struct State { said: str = "", at: i32 = 1, model: u64 = 0 }
 
 const MODELS: [str; 3] = ["Quick", "Everyday", "Most Capable"]
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.shelf()
     let off = kit.Use { enabled: false }
     let pages: [str; 4] = ["Inbox", "Today", "Drafts", "Archive"]
-    miso_ui.shelf(mut v, "Buttons", 36.0, w, p) { mut v =>
+    let said = if s.said == "" { "" } else { "Pressed ${s.said}" }
+    miso_ui.group(mut v, "Buttons", said, 36.0, r, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 36.0, gap: 10.0 }
         for (name, symbol) in [
             ("Toggle Sidebar", kit.Symbol.SidebarLeft), ("New Thread", kit.Symbol.SquareAndPencil)
@@ -25,7 +26,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.toolbar_button(mut v, "button", "Share, off", .SquareAndArrowUp, off, p, .Press("Share"))
         }
     }
-    miso_ui.shelf(mut v, "Groups", 36.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Groups", "", 36.0, r, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 36.0, gap: 10.0 }
         f.slot(mut v, kit.HISTORY_WIDTH) { mut v =>
             kit.toolbar_history(
@@ -47,7 +48,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             miso_ui.say(mut v, "page", pages[s.at.to_u64()], 0.0, p.weight(.Large, ui.FACE_SEMIBOLD), p.label)
         }
     }
-    miso_ui.shelf(mut v, "Picker", 36.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Picker", "", 36.0, r, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 36.0, gap: 10.0 }
         let wide = kit.toolbar_picker_width(mut v, MODELS[2], p.m)
         f.slot(mut v, wide) { mut v =>
@@ -61,12 +62,6 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 .Ask
             )
         }
-    }
-    miso_ui.shelf(mut v, "Last", 17.0, w, p) { mut v =>
-        miso_ui.say(
-            mut v, "said", if s.said == "" { "Press any of them." } else { "Pressed ${s.said}." }, 0.0,
-            p.font(.Body), p.secondary
-        )
     }
 }
 

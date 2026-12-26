@@ -72,19 +72,18 @@ pub fn start() -> State {
 priv const H: f32 = 330.0
 priv const LEAST: f32 = 200.0
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = std.f32.min(miso_ui.shelf_width(w), 720.0)
-    miso_ui.shelf(mut v, "Width", 24.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.shelf()
+    miso_ui.group(mut v, "Width", "", 16.0, r, p) { mut v =>
         kit.slider(
             mut v, "width", "Width", s.share, kit.Slider { w: 220.0 }, p, |x| -> Msg { .Width(x) }
         )
     }
-    miso_ui.shelf(mut v, "Editor", 24.0, w, p) { mut v =>
-        window(s, std.f32.round(LEAST + (std.f32.max(room, LEAST) - LEAST) * s.share), p, mut v)
-    }
-    miso_ui.shelf(mut v, "Last", 17.0, w, p) { mut v =>
-        let said = if s.said.is_empty() { "Press something, or walk along with the arrow keys." } else { s.said }
-        miso_ui.say(mut v, "said", said, 0.0, p.font(.Body), p.secondary)
+    miso_ui.group(mut v, "Editor", "", 32.0, r, p) { mut v =>
+        v.col("in", ui.Box { gap: 10.0 }) { mut v =>
+            window(s, std.f32.round(LEAST + (std.f32.max(room, LEAST) - LEAST) * s.share), p, mut v)
+            miso_ui.words(mut v, "said", if s.said.is_empty() { "Press something in it" } else { s.said }, p)
+        }
     }
 }
 

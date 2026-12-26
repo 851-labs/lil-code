@@ -1,89 +1,60 @@
 /// Fields for one line of text, for a search and for a secret.
 namespace miso_ui.fields
 
-pub enum Msg { Name(str), Find(str), Secret(kit.SecretMsg), Save }
+pub enum Msg { Name(str), Needed(str), Find(str), Secret(kit.SecretMsg), Save }
 
 pub struct State {
     name: str = "Autumn release"
+    needed: str = ""
     find: str = ""
     secret: kit.Secret = kit.Secret.new()
     /// How long the last secret was. The secret itself is forgotten.
     saved: Option<u64> = .None
 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
     let off = kit.Use { enabled: false }
-    let still = kit.Use { pose: .Focused, tab: false }
-    miso_ui.shelf(mut v, "Text", 24.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 24.0, gap: 12.0 }
-        f.slot(mut v, 220.0) { mut v =>
-            kit.text_field(
-                mut v, "field", "Name", s.name, kit.Field { w: 220.0, prompt: "Name" }, p,
-                |move t| -> Msg { .Name(move t) }
-            )
-        }
-        f.slot(mut v, 160.0) { mut v =>
-            kit.text_field(
-                mut v, "off", "Name, off", s.name, kit.Field { w: 160.0, use: off }, p,
-                |move t| -> Msg { .Name(move t) }
-            )
-        }
-        f.slot(mut v, 160.0) { mut v =>
-            kit.text_field(
-                mut v, "empty off", "Name, empty", "", kit.Field { w: 160.0, prompt: "Prompt", use: off }, p,
-                |move t| -> Msg { .Name(move t) }
-            )
-        }
-        f.slot(mut v, 160.0) { mut v =>
-            kit.text_field(
-                mut v, "focused", "Name, focused", s.name, kit.Field { w: 160.0, use: still }, p,
-                |move t| -> Msg { .Name(move t) }
-            )
-        }
-    }
-    miso_ui.shelf(mut v, "With a note", 24.0, w, p) { mut v =>
-        v.col("noted", ui.Box { gap: 4.0 }) { mut v =>
-            kit.text_field(
-                mut v, "field", "Name with a note", s.name, kit.Field { w: 220.0, prompt: "Required" }, p,
-                |move t| -> Msg { .Name(move t) }
-            )
-            kit.field_note(mut v, "note", if s.name == "" { "Give it a name." } else { "" }, 220.0, p)
-        }
-    }
-    miso_ui.shelf(mut v, "Search", 28.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 28.0, gap: 12.0 }
-        for (size, name) in [(kit.Size.Regular, "regular"), (.Large, "large")] {
-            f.slot(mut v, 200.0) { mut v =>
-                kit.search(
-                    mut v, "field", s.find, kit.Search { size, name: "Search, $name" }, p,
-                    |move t| -> Msg { .Find(move t) }
-                )
+    let focused = kit.Use { pose: .Focused, tab: false }
+    miso_ui.group(mut v, "Text", "", 24.0, r, p) { mut v =>
+        let c = miso_ui.Cells.of(r.shelf(), 4, 140.0, 190.0, 24.0)
+        for (state, text, use) in [
+            ("At rest", s.name.clone(), kit.Use {}), ("Focused", s.name.clone(), focused), ("Empty", "", kit.Use { tab: false })
+            ("Disabled", s.name.clone(), off)
+        ] {
+            c.cell(mut v, state, p) { mut v, w =>
+                let look = kit.Field { w, prompt: "Name", use }
+                kit.text_field(mut v, "field", "Name, $state", text, look, p, |move t| -> Msg { .Name(move t) })
             }
         }
-        f.slot(mut v, 200.0) { mut v =>
-            kit.search(
-                mut v, "field", "", kit.Search { name: "Search, off", use: off }, p, |move t| -> Msg { .Find(move t) }
-            )
+    }
+    miso_ui.group(mut v, "Search", "", 28.0, r, p) { mut v =>
+        let c = miso_ui.Cells.of(r.shelf(), 4, 140.0, 190.0, 28.0)
+        for (state, size, use) in [
+            ("Regular", kit.Size.Regular, kit.Use {}), ("Large", .Large, kit.Use {}), ("Focused", .Regular, focused)
+            ("Disabled", .Regular, off)
+        ] {
+            c.cell(mut v, state, p) { mut v, w =>
+                let look = kit.Search { w, size, name: "Search, $state", use }
+                kit.search(mut v, "field", s.find, look, p, |move t| -> Msg { .Find(move t) })
+            }
         }
     }
-    miso_ui.shelf(mut v, "Secret", 24.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 24.0, gap: 12.0 }
-        f.slot(mut v, 220.0) { mut v =>
+    let took = match s.saved { .Some(n) => "Took $n characters", .None => "VoiceOver says dots" }
+    miso_ui.group(mut v, "Secret", took, 24.0, r, p) { mut v =>
+        v.row("line", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
             v.scope("secret", |move m: kit.SecretMsg| -> Msg { .Secret(move m) }) { mut v =>
-                kit.secure_field(
-                    mut v, "field", "Access key", s.secret, kit.Field { w: 220.0, prompt: "Access key" }, p
-                )
+                let look = kit.Field { w: 190.0, prompt: "Access key" }
+                kit.secure_field(mut v, "field", "Access key", s.secret, look, p)
             }
+            let look = kit.Button { use: kit.Use { enabled: !s.secret.is_empty() } }
+            kit.button(mut v, "save", "Save", look, p, .Save)
         }
-        let b = kit.Button { use: kit.Use { enabled: !s.secret.is_empty() } }
-        f.slot(mut v, kit.button_width(mut v, "Save", b, p.m)) { mut v => kit.button(mut v, "save", "Save", b, p, .Save) }
-        let words = match s.saved {
-            .Some(n) => "Took $n characters and forgot them."
-            .None => "Dots only, also for VoiceOver."
-        }
-        f.slot(mut v, 230.0) { mut v =>
-            miso_ui.say(mut v, "words", words, 0.0, p.font(.Subheadline), p.secondary)
+    }
+    miso_ui.group(mut v, "With a problem", "", 24.0, r, p) { mut v =>
+        v.col("noted", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+            let look = kit.Field { w: 190.0, prompt: "Required" }
+            kit.text_field(mut v, "field", "Required name", s.needed, look, p, |move t| -> Msg { .Needed(move t) })
+            kit.field_note(mut v, "note", if s.needed == "" { "Give it a name." } else { "" }, 190.0, p)
         }
     }
 }
@@ -91,6 +62,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Name(t) => s.name = move t
+        .Needed(t) => s.needed = move t
         .Find(t) => s.find = move t
         .Secret(m) => {
             if s.secret.on(move m) is .Submit { s.save() }

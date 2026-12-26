@@ -64,65 +64,52 @@ priv fn labels(s: State) -> kit.ComboMenu {
     }
 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
     let off = kit.Use { enabled: false }
-    let now = ACCESS[s.access]
-    miso_ui.shelf(mut v, "Pop-up", 24.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 24.0, gap: 12.0 }
-        // A steady width: that of the longest choice.
-        let wide = kit.popup_width(mut v, ACCESS[1], kit.Popup {}, p.m)
-        f.slot(mut v, wide) { mut v => kit.popup(mut v, "access", "Access", now, kit.Popup { w: wide }, p, .Ask(0)) }
-        f.slot(mut v, wide) { mut v =>
-            kit.popup(mut v, "off", "Access, off", now, kit.Popup { w: wide, use: off }, p, .Ask(0))
-        }
-        f.slot(mut v, wide) { mut v =>
-            kit.popup(
-                mut v, "focused", "Access, focused", now,
-                kit.Popup { w: wide, use: kit.Use { pose: .Focused, tab: false } }, p, .Ask(0)
-            )
+    let focused = kit.Use { pose: .Focused, tab: false }
+    let states: [(str, kit.Use); 3] = [("At rest", kit.Use {}), ("Focused", focused), ("Disabled", off)]
+    miso_ui.group(mut v, "Pop-up", "A menu of macOS", 24.0, r, p) { mut v =>
+        let c = miso_ui.Cells.of(r.shelf(), 3, 146.0, 190.0, 24.0)
+        for (state, use) in states {
+            c.cell(mut v, state, p) { mut v, w =>
+                kit.popup(mut v, "popup", called("Access", state), ACCESS[s.access], kit.Popup { w, use }, p, .Ask(0))
+            }
         }
     }
     let list = branches(s)
-    miso_ui.shelf(mut v, "Combo box", 24.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 24.0, gap: 12.0 }
-        let wide = kit.popup_width(mut v, ACCESS[1], kit.Popup {}, p.m)
-        let focused = kit.Use { pose: .Focused, tab: false }
-        for (key, label, use) in [
-            ("branch", "Branch", kit.Use {}), ("branch off", "Branch, off", off)
-            ("branch focused", "Branch, focused", focused)
-        ] {
-            f.slot(mut v, wide) { mut v =>
-                let b = kit.ComboButton { label: label.clone(), w: wide, use }
-                kit.combo_button(mut v, key, s.branch, list, b, p) { move m => .Branch(move m) }
+    miso_ui.group(mut v, "Combo box", "Type to filter", 24.0, r, p) { mut v =>
+        let c = miso_ui.Cells.of(r.shelf(), 3, 146.0, 190.0, 24.0)
+        for (state, use) in states {
+            c.cell(mut v, state, p) { mut v, w =>
+                let look = kit.ComboButton { label: called("Branch", state), w, use }
+                kit.combo_button(mut v, "combo", s.branch, list, look, p) { move m => .Branch(move m) }
             }
         }
-        f.slot(mut v, 220.0) { mut v =>
-            miso_ui.say(
-                mut v, "help", "Type to filter. “cafe” finds “café”.", 0.0, p.font(.Subheadline), p.secondary
-            )
-        }
-    }
-    miso_ui.shelf(mut v, "Bare, for a bar", kit.COMBO_H, w, p) { mut v =>
-        let b = kit.ComboButton { label: "Branch, bare", bare: true }
-        kit.combo_button(mut v, "branch bare", s.branch, list, b, p) { move m => .Branch(move m) }
     }
     let order = sorts(s)
-    miso_ui.shelf(mut v, "With pages", 24.0, w, p) { mut v =>
-        let b = kit.ComboButton { label: "Sort", title: "Sort by" }
-        kit.combo_button(mut v, "sort", s.bare, order, b, p) { move m => .Bare(move m) }
+    miso_ui.group(mut v, "With pages", "", 24.0, r, p) { mut v =>
+        let look = kit.ComboButton { label: "Sort", title: "Sort by" }
+        kit.combo_button(mut v, "sort", s.bare, order, look, p) { move m => .Bare(move m) }
+    }
+    miso_ui.group(mut v, "Bare", "For a bar", kit.COMBO_H, r, p) { mut v =>
+        let look = kit.ComboButton { label: "Branch, bare", bare: true }
+        kit.combo_button(mut v, "bare", s.branch, list, look, p) { move m => .Branch(move m) }
     }
     let marks = labels(s)
-    miso_ui.shelf(mut v, "Several choices", 28.0, w, p) { mut v =>
-        v.row("chips", ui.Box { gap: 12.0 }) { mut v =>
-            let look = kit.ChipsField { label: "Labels", prompt: "No labels", w: 230.0 }
-            kit.chips_field(mut v, "labels", s.labels, marks, look, p) { move m => .Labels(move m) }
-            let look = kit.ChipsField { label: "Labels, off", w: 230.0, use: off }
-            kit.chips_field(mut v, "labels off", s.labels, marks, look, p) { move m => .Labels(move m) }
+    miso_ui.group(mut v, "Several choices", "", 28.0, r, p) { mut v =>
+        let c = miso_ui.Cells.of(r.shelf(), 2, 229.0, 260.0, 28.0)
+        for (state, use) in [("At rest", kit.Use {}), ("Disabled", off)] {
+            c.cell(mut v, state, p) { mut v, w =>
+                let look = kit.ChipsField { label: called("Labels", state), prompt: "No labels", w, use }
+                kit.chips_field(mut v, "chips", s.labels, marks, look, p) { move m => .Labels(move m) }
+            }
         }
     }
-    miso_ui.shelf(mut v, "Always open", 24.0, w, p) { mut v => panels(s, room, p, mut v) }
+    miso_ui.group(mut v, "Always open", "“cafe” finds “café”", 24.0, r, p) { mut v => panels(s, r.shelf(), p, mut v) }
 }
+
+/// The one at rest has the plain name.
+priv fn called(name: str, state: str) -> str { if state == "At rest" { name.clone() } else { "$name, $state" } }
 
 /// The list without its button. It keeps its size while the search leaves fewer.
 priv fn panels(s: State, room: f32, p: kit.Palette, mut v: ui.View<Msg>) {

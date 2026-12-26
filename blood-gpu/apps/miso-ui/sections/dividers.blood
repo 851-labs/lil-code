@@ -10,20 +10,20 @@ priv const LABELS: [str; 3] = [
 ]
 priv const WIDE: f32 = 420.0
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = std.f32.min(miso_ui.shelf_width(w), WIDE)
-    miso_ui.shelf(mut v, "Plain", 16.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = std.f32.min(r.shelf(), WIDE)
+    miso_ui.group(mut v, "Plain", "", 16.0, r, p) { mut v =>
         v.row("plain", ui.Box { w: .Fixed(room), h: .Fixed(16.0), align: .Center }) { mut v =>
             kit.divider(mut v, "line", p)
         }
     }
-    miso_ui.shelf(mut v, "Words", 16.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Words", "", 16.0, r, p) { mut v =>
         v.col("words", ui.Box { gap: kit.SPACE_L }) { mut v =>
             kit.labelled_divider(mut v, "or", "or", room, .Middle, p)
             kit.labelled_divider(mut v, "today", "Today", room, .Start, p)
         }
     }
-    miso_ui.shelf(mut v, "Any words", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Any words", "", 24.0, r, p) { mut v =>
         v.col("any", ui.Box { gap: kit.SPACE_M }) { mut v =>
             kit.button(mut v, "next", "Other Words", kit.Button {}, p, .Next)
             kit.labelled_divider(mut v, "line", LABELS[s.at], room, .Middle, p)

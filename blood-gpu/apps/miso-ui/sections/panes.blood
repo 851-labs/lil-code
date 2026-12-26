@@ -23,9 +23,9 @@ const LEAST: f32 = 90.0
 const MOST: f32 = 220.0
 const H: f32 = 220.0
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
-    miso_ui.shelf(mut v, "Panes", 24.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.shelf()
+    miso_ui.group(mut v, "Panes", "", 24.0, r, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 10.0 }
         for (name, side, on) in [("Sidebar", true, s.shows.0), ("Inspector", false, s.shows.1)] {
             f.slot(mut v, 92.0) { mut v =>
@@ -33,7 +33,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
     }
-    miso_ui.shelf(mut v, "Split view", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Split view", "Drag a divider", 24.0, r, p) { mut v =>
         let wide = std.f32.min(room, 720.0)
         let now = s.slide.widths(mut v, p)
         let line = v.style(ui.Style {

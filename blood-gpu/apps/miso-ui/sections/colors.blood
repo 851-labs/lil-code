@@ -4,18 +4,18 @@ namespace miso_ui.colors
 pub enum Msg { Nothing }
 pub struct State {}
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
     swatches(
         mut v, "Text",
         [
             ("Label", p.label), ("Secondary", p.secondary), ("Tertiary", p.tertiary), ("Quaternary", p.quaternary)
             ("Placeholder", p.placeholder), ("Disabled", p.disabled), ("Link", p.link)
         ],
-        w, p
+        r, p
     )
     swatches(
         mut v, "Backgrounds",
-        [("Content", p.content), ("Window", p.window), ("Under page", p.under_page), ("Control", p.control)], w, p
+        [("Content", p.content), ("Window", p.window), ("Under page", p.under_page), ("Control", p.control)], r, p
     )
     swatches(
         mut v, "Fills",
@@ -23,7 +23,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             ("Strong", p.fill_strong), ("Fill", p.fill), ("Weak", p.fill_weak), ("Hover", p.hover), ("Press", p.press)
             ("Separator", p.separator)
         ],
-        w, p
+        r, p
     )
     swatches(
         mut v, "Accent",
@@ -31,7 +31,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             ("Accent", p.accent), ("On accent", p.on_accent), ("Selected", p.selected)
             ("Not in front", p.selected_quiet), ("Text", p.text_selection), ("Focus", p.focus), ("Find", p.find)
         ],
-        w, p
+        r, p
     )
     swatches(
         mut v, "System",
@@ -39,7 +39,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             ("Red", p.red), ("Orange", p.orange), ("Yellow", p.yellow), ("Green", p.green), ("Cyan", p.cyan)
             ("Blue", p.blue), ("Purple", p.purple), ("Pink", p.pink)
         ],
-        w, p
+        r, p
     )
     let k = p.code
     swatches(
@@ -48,13 +48,13 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             ("Keyword", k.keyword), ("String", k.string), ("Number", k.number), ("Type", k.kind), ("Call", k.call)
             ("Comment", k.comment)
         ],
-        w, p
+        r, p
     )
     let names = ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White"]
     let plain: Vec<(str, ui.Color)> = [(names[i].clone(), p.ansi_color(i)) for i in 0..8]
-    swatches(mut v, "Terminal", plain, w, p)
+    swatches(mut v, "Terminal", plain, r, p)
     let bright: Vec<(str, ui.Color)> = [(names[i].clone(), p.ansi_color(i + 8)) for i in 0..8]
-    swatches(mut v, "Terminal, bright", bright, w, p)
+    swatches(mut v, "Terminal, bright", bright, r, p)
     let glass = p.on_glass()
     let material = p.on_material()
     swatches(
@@ -63,7 +63,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             ("Label", glass.label), ("Secondary", glass.secondary), ("Tertiary", glass.tertiary)
             ("Quaternary", glass.quaternary)
         ],
-        w, p
+        r, p
     )
     swatches(
         mut v, "On materials",
@@ -71,15 +71,17 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             ("Label", material.label), ("Secondary", material.secondary), ("Tertiary", material.tertiary)
             ("Quaternary", material.quaternary)
         ],
-        w, p
+        r, p
     )
 }
 
-const TILE: f32 = 84.0
+const TILE: f32 = 74.0
 
-priv fn swatches(mut v: ui.View<Msg>, name: str, inks: [(str, ui.Color)], w: f32, p: kit.Palette) {
-    miso_ui.shelf(mut v, name, 40.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: miso_ui.shelf_width(w), h: 58.0, gap: 12.0 }
+priv fn swatches(
+    mut v: ui.View<miso_ui.Part<Msg>>, name: str, inks: [(str, ui.Color)], r: miso_ui.Room, p: kit.Palette
+) {
+    miso_ui.group(mut v, name, "", 40.0, r, p) { mut v =>
+        let f = miso_ui.Flow.even(r.shelf(), inks.len(), TILE, 12.0, 58.0)
         for (title, ink) in inks {
             f.slot(mut v, TILE) { mut v => v.col("swatch", ui.Box { gap: 5.0 }) { mut v =>
                 v.rect(

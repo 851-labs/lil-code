@@ -16,30 +16,33 @@ priv fn State.limits(s: State) -> kit.DateLimits {
 }
 priv const LOOK: kit.DateField = kit.DateField { limits: kit.DateLimits { optional: true } }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
     let c: view kit.Calendar = s.calendar
-    miso_ui.shelf(mut v, "Field", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Field", "", 24.0, r, p) { mut v =>
         v.row("field", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_M, align: .Center }) { mut v =>
             kit.date_field(mut v, "due", "Due date", s.due, c, LOOK, p) { move m => .Due(move m) }
-            let says = match s.due.date { .Some(d) => c.write(d, c.long), .None => "Type a date or open the month." }
+            let says = match s.due.date { .Some(d) => c.write(d, c.long), .None => "" }
             miso_ui.say(mut v, "says", says, 0.0, p.font(.Body), p.secondary)
         }
     }
-    miso_ui.shelf(mut v, "Next 30 days", 28.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Month", "The next 30 days", 28.0, r, p) { mut v =>
         kit.month(mut v, "trip", "Trip", s.trip, c, s.limits(), p) { move m => .Trip(move m) }
     }
-    miso_ui.shelf(mut v, "States", 24.0, w, p) { mut v =>
-        v.row("states", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_M }) { mut v =>
-            let wrong = kit.DatePicker { date: .Some(c.today), typed: .Some("30 February"), wrong: true }
-            let calm = kit.DatePicker { date: .Some(c.today) }
-            let states: [(str, bool, kit.Use); 3] = [
-                ("Wrong", true, kit.Use { tab: false }), ("Off", false, kit.Use { enabled: false })
-                ("Focused", false, kit.Use { pose: .Focused })
-            ]
-            for (name, is_wrong, use) in states {
-                let look = kit.DateField { use, ..LOOK }
-                let state: view kit.DatePicker = if is_wrong { wrong } else { calm }
-                kit.date_field(mut v, name, name, state, c, look, p) { move _m => .Pinned }
+    miso_ui.group(mut v, "States", "", 24.0, r, p) { mut v =>
+        let c = miso_ui.Cells.of(r.shelf(), 3, 130.0, 160.0, 24.0)
+        let now = s.calendar.today
+        let wrong = kit.DatePicker { date: .Some(now), typed: .Some("30 February"), wrong: true }
+        let calm = kit.DatePicker { date: .Some(now) }
+        let states: [(str, bool, kit.Use); 3] = [
+            ("Wrong", true, kit.Use { tab: false }), ("Focused", false, kit.Use { pose: .Focused })
+            ("Disabled", false, kit.Use { enabled: false })
+        ]
+        for (name, is_wrong, use) in states {
+            let state: view kit.DatePicker = if is_wrong { wrong } else { calm }
+            c.cell(mut v, name, p) { mut v, _ =>
+                kit.date_field(mut v, "date", name, state, s.calendar, kit.DateField { use, ..LOOK }, p) { move _m =>
+                    .Pinned
+                }
             }
         }
     }

@@ -14,25 +14,17 @@ pub struct State { said: str = "", mode: u64 = 0, wraps: bool = true, menu: kit.
 
 const MODES: [str; 3] = ["Fast", "Balanced", "Thorough"]
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
-    miso_ui.shelf(mut v, "Pull-down", 28.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 28.0, gap: 12.0 }
-        f.slot(mut v, 28.0) { mut v =>
-            kit.icon_button(mut v, "actions", "Actions", .Ellipsis, kit.IconButton { menu: true }, p, .Actions)
-        }
-        f.slot(mut v, 300.0) { mut v =>
-            miso_ui.say(
-                mut v, "help", "Opens as the mouse goes down, with symbols and a submenu.", 0.0,
-                p.font(.Subheadline), p.secondary
-            )
-        }
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.shelf()
+    let said = if s.said == "" { "Opens on the press" } else { "Chose ${s.said}" }
+    miso_ui.group(mut v, "Pull-down", said, 28.0, r, p) { mut v =>
+        kit.icon_button(mut v, "actions", "Actions", .Ellipsis, kit.IconButton { menu: true }, p, .Actions)
     }
-    miso_ui.shelf(mut v, "Pop-up", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Pop-up", "", 24.0, r, p) { mut v =>
         let wide = kit.popup_width(mut v, MODES[2], kit.Popup {}, p.m)
         kit.popup(mut v, "mode", "Mode", MODES[s.mode], kit.Popup { w: wide }, p, .Mode)
     }
-    miso_ui.shelf(mut v, "Context", 72.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Context menu", "", 72.0, r, p) { mut v =>
         let wide = std.f32.min(room, 420.0)
         v.button_box(
             "area", "Area with a menu", .Fixed(wide), .Fixed(72.0),
@@ -53,23 +45,17 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             )
         }
     }
-    miso_ui.shelf(mut v, "Drawn by the kit", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Drawn by the kit", "", 24.0, r, p) { mut v =>
         let use = kit.Use { expanded: s.menu.is_open() }
         let look = kit.Button { symbol: .ChevronDown, symbol_after: true, use }
         kit.button(mut v, "drawn", "Show Menu", look, p, .Drawn(.Toggle(kit.anchor(v, "drawn"))))
     }
-    miso_ui.shelf(mut v, "Dialogs", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Dialogs", "", 24.0, r, p) { mut v =>
         v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
             kit.button(mut v, "discard", "Discard Draft…", kit.Button {}, p, .Discard)
             kit.button(mut v, "open", "Choose Folder…", kit.Button {}, p, .Open)
             kit.button(mut v, "save", "Save As…", kit.Button {}, p, .Save)
         }
-    }
-    miso_ui.shelf(mut v, "Last", 17.0, w, p) { mut v =>
-        miso_ui.say(
-            mut v, "said", if s.said == "" { "Choose something." } else { "Chose ${s.said}." }, 0.0,
-            p.font(.Body), p.secondary
-        )
     }
 }
 

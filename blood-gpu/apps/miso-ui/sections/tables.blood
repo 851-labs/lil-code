@@ -73,10 +73,10 @@ priv fn bed_text(all: [Bed], row: u64, column: u64) -> str {
     if column == 0 { all[row].name.clone() } else { all[row].cells[column - 1].clone() }
 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    miso_ui.shelf(mut v, "Table", 26.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    miso_ui.large(mut v, "Table", "", r, p) { mut v =>
         v.col("table", ui.Box { gap: 10.0 }) { mut v =>
-            let wide = std.num.min(W, miso_ui.shelf_width(w))
+            let wide = r.wide()
             well(mut v, wide, H, p) { mut v =>
                 let size = ui.Size { w: wide, h: H }
                 s.table.draw(s.carry, p, mut v, size, { move m => .Table(move m) }, { r, c =>
@@ -86,11 +86,11 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                     c.column == STATE
                 }
             }
-            miso_ui.say(mut v, "said", s.said, wide, p.font(.Headline), p.label)
+            miso_ui.words(mut v, "said", s.said, p)
         }
     }
-    miso_ui.shelf(mut v, "Grid", 26.0, w, p) { mut v =>
-        let wide = std.num.min(W, miso_ui.shelf_width(w))
+    miso_ui.large(mut v, "Grid", "", r, p) { mut v =>
+        let wide = r.wide()
         well(mut v, wide, GRID_H, p) { mut v =>
             let size = ui.Size { w: wide, h: GRID_H }
             s.grid.draw(s.carry, p, mut v, size, { move m => .Grid(move m) }, { r, c => bed_text(s.beds, r, c) }) {

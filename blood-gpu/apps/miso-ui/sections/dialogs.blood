@@ -17,19 +17,19 @@ pub struct State {
     said: str = "Escape cancels and Return confirms. Tab stays inside."
 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
-    miso_ui.shelf(mut v, "Dialogs", 28.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 28.0, gap: 12.0 }
-        for kind in Kind.values() {
-            let b = kit.Button { size: .Large }
-            let bw = kit.button_width(mut v, kind.title(), b, p.m)
-            f.slot(mut v, bw) { mut v => kit.button(mut v, "open", kind.title(), b, p, .Open(kind)) }
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    miso_ui.group(mut v, "Dialogs", "", 28.0, r, p) { mut v => v.col("in", ui.Box { gap: 12.0 }) { mut v =>
+        v.stack("buttons", ui.Box {}) { mut v =>
+            let f = miso_ui.Flow { w: r.shelf(), h: 28.0, gap: 10.0 }
+            for kind in Kind.values() {
+                let b = kit.Button { size: .Large }
+                f.slot(mut v, kit.button_width(mut v, kind.title(), b, p.m)) { mut v =>
+                    kit.button(mut v, "open", kind.title(), b, p, .Open(kind))
+                }
+            }
         }
-    }
-    miso_ui.shelf(mut v, "Answer", 17.0, w, p) { mut v =>
-        miso_ui.say(mut v, "said", s.said, room, p.font(.Body), p.secondary)
-    }
+        miso_ui.words(mut v, "said", s.said, p)
+    } }
 }
 
 priv fn State.look(s: State) -> kit.Dialog {

@@ -7,5 +7,8 @@ Package {
         Dep { name: "brand", allow_ffi: true }, Dep { name: "replay", allow_ffi: true }, Dep { name: "terminal" }
         Dep { name: "text" }, Dep { name: "tree_icons", allow_ffi: true }, Dep { name: "file_icons", allow_ffi: true }
     ]
-    ffi: Ffi { symbols: ["miso_ui_hot"] }
+    ffi: Ffi {
+        symbols: ["miso_ui_hot", "miso_ui_sources"]
+        macos: Link { c_sources: ["parts/sources.c"], c_flags: ["-std=c23"] }
+    }
 }

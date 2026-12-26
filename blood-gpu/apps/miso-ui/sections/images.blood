@@ -15,20 +15,20 @@ priv fn landscapes() -> Vec<kit.images.Image> {
     [all[i].clone() for i in 0..16]
 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
-    miso_ui.shelf(mut v, "Strip", 82.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.shelf()
+    miso_ui.group(mut v, "Strip", "", 82.0, r, p) { mut v =>
         kit.images.strip(mut v, "land", landscapes(), room, p, |m| -> Msg { .Land(m) })
     }
-    miso_ui.shelf(mut v, "Screens", 82.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Screens", "", 82.0, r, p) { mut v =>
         kit.images.strip(mut v, "screens", kit.images.sample_windows(), room, p, |m| -> Msg { .Screens(m) })
     }
-    miso_ui.shelf(mut v, "States", 82.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 82.0, gap: 12.0 }
+    miso_ui.group(mut v, "States", "", 82.0, r, p) { mut v =>
+        let c = miso_ui.Cells.of(room, 3, 82.0, 90.0, 82.0)
         let one = kit.images.sample_landscapes()[4].clone()
         for (name, look) in [("Ready", kit.images.Look.Ready), ("Loading", .Loading), ("Missing", .Missing)] {
             let i = kit.images.Image { look, ..one.clone() }
-            f.slot(mut v, 82.0) { mut v =>
+            c.cell(mut v, name, p) { mut v, _ =>
                 kit.images.thumbnail(mut v, "tile", i, ui.Size { w: 82.0, h: 82.0 }, p, .Show(i.clone()))
             }
         }

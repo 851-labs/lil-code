@@ -1,18 +1,23 @@
 /// The pop-ups, the combo boxes and the lists of the page, driven with the events a person makes.
 namespace miso_ui.combo
 
-struct Page { inner: State = State {} }
-impl ui.App<Msg> for Page {
-    fn draw(s: Page, mut v: ui.View<Msg>) {
+struct Page { inner: State = State {}, codes: miso_ui.Codes = miso_ui.Codes {} }
+impl ui.App<miso_ui.Part<Msg>> for Page {
+    fn draw(s: Page, mut v: ui.View<miso_ui.Part<Msg>>) {
         let p = kit.palette_of(v.look())
-        v.col("page", ui.Box {}) { mut v => draw(s.inner, v.vw, p, mut v) }
-        draw_over(s.inner, p, mut v)
+        let r = miso_ui.Room { w: v.vw, id: "", codes: s.codes }
+        v.col("page", ui.Box {}) { mut v => draw(s.inner, r, p, mut v) }
+        v.scope("own", |move m: Msg| -> miso_ui.Part<Msg> { .Own(move m) }) { mut v => draw_over(s.inner, p, mut v) }
     }
-    fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) { on(mut s.inner, msg.clone(), mut cmds) }
+    fn on(mut s: Page, msg: miso_ui.Part<Msg>, mut cmds: ui.Cmds<miso_ui.Part<Msg>>) {
+        cmds.scope(|move m: Msg| -> miso_ui.Part<Msg> { .Own(move m) }) { mut c =>
+            if msg is .Own(m) { on(mut s.inner, m.clone(), mut c) }
+        }
+    }
 }
-priv fn rig() -> kit.testing.Desk<Page, Msg> { kit.testing.Desk.open(900.0, 900.0, Page {}) }
+priv fn rig() -> kit.testing.Desk<Page, miso_ui.Part<Msg>> { kit.testing.Desk.open(900.0, 900.0, Page {}) }
 /// Chooses the item with this number, from 1, in the native menu that is open. 0 closes it.
-priv fn choose_item(mut d: kit.testing.Desk<Page, Msg>, item: i32) {
+priv fn choose_item(mut d: kit.testing.Desk<Page, miso_ui.Part<Msg>>, item: i32) {
     d.host(ui.engine.HostEvent {
         kind: ui.engine.EV_MENU, mods: ui.engine.ANSWER_POPUP, a: item, b: d.scene.menus.popup_token.to_i32(), t_ns: 0
     })

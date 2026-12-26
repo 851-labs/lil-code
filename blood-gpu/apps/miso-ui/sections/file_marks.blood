@@ -14,11 +14,11 @@ priv const FOLDERS: [str; 8] = ["src", ".github", "node_modules", "__tests__", "
 priv const LEAST: f32 = 150.0
 priv const LINE: f32 = 26.0
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.wide()
     let wide = miso_ui.column_width(room, LEAST, 8.0)
     for (title, folders) in [("Files", false), ("Folders", true)] {
-        miso_ui.shelf(mut v, title, LINE, w, p) { mut v =>
+        miso_ui.large(mut v, title, "", r, p) { mut v =>
             let f = miso_ui.Flow { w: room, h: LINE, gap: 8.0 }
             for icon in file_icons.Icon.values() {
                 if icon.is_folder() != folders { continue }
@@ -27,7 +27,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
     }
-    miso_ui.shelf(mut v, "By name", LINE, w, p) { mut v =>
+    miso_ui.large(mut v, "By name", "", r, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: LINE, gap: 8.0 }
         for name in FILES {
             f.slot(mut v, wide) { mut v => cell(mut v, name, file_icons.symbol(name, .File), wide, p) }

@@ -9,9 +9,14 @@ pub struct State { sound: bool = true, badge: bool = false, theme: u64 = 0, name
 priv const ADDRESS: str = "studio-mac-in-the-room-on-the-second-floor.example.com"
 const THEMES: [str; 3] = ["Automatic", "Light", "Dark"]
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let two = w >= 760.0
-    let gw = if two { ((w - 28.0) / 2.0).floor() } else { std.f32.min(w, 480.0) }
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    miso_ui.large(mut v, "A page of settings", "", r, p) { mut v => page(s, r.wide(), p, mut v) }
+}
+
+/// Two columns, or one in a narrow card.
+priv fn page(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let two = w >= 700.0
+    let gw = if two { ((w - 28.0) / 2.0).floor() } else { w }
     let g = if two {
         v.open_row("forms", ui.Box { gap: 28.0 })
     } else {

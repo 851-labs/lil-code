@@ -54,9 +54,9 @@ pub fn start() -> State {
 
 const PARTS: [str; 5] = ["Message", "Working", "Note", "Activity", "Approval"]
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
-    miso_ui.shelf(mut v, "Conversation", 28.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.shelf()
+    miso_ui.group(mut v, "Conversation", "", 28.0, r, p) { mut v =>
         v.col("talk", ui.Box { gap: 10.0 }) { mut v =>
             v.row("top", ui.Box { gap: 12.0, align: .Center }) { mut v =>
                 kit.button(
@@ -64,7 +64,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                     kit.Button { role: .Primary, size: .Large, w: 120.0, use: kit.Use { enabled: !s.writing } }, p,
                     .Write
                 )
-                miso_ui.say(mut v, "said", s.said, 300.0, p.font(.Subheadline), p.secondary)
+                miso_ui.words(mut v, "said", s.said, p)
             }
             v.stack(
                 "well",
@@ -83,8 +83,8 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         }
     }
     for i in 0..PARTS.len() {
-        miso_ui.shelf(mut v, PARTS[i], 24.0, w, p) { mut v =>
-            let wide = std.f32.min(room, 640.0)
+        miso_ui.group(mut v, PARTS[i], "", 36.0, r, p) { mut v =>
+            let wide = r.shelf()
             v.scope("part", |move m: kit.transcript.Msg| -> Msg { .Part(i, move m) }) { mut v =>
                 let _ = s.parts[i].draw_alone(p, mut v, PARTS[i], wide)
             }

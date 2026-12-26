@@ -55,42 +55,25 @@ priv fn State.rows(s: State) -> Vec<kit.navigation.Item> {
     }
     out
 }
+priv const HELP: str = "Drag a thread to another project. Right-click one to rename it. Left and Right fold and unfold"
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
-    miso_ui.shelf(mut v, "Sidebar", 26.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: H, gap: 24.0 }
-        f.slot(mut v, W) { mut v =>
-            v.stack(
-                "well",
-                ui.Box {
-                    w: .Fixed(W), h: .Fixed(H)
-                    style: v.style(ui.Style {
-                        bg: .Some(p.fill_weak), radius: p.m.radii.panel, squircle: true
-                        clip_children: true
-                    })
-                }
-            ) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    miso_ui.group(mut v, "Sidebar", "", 26.0, r, p) { mut v =>
+        v.row("in", ui.Box { w: .Hug, gap: 24.0 }) { mut v =>
+            let look = v.style(ui.Style {
+                bg: .Some(p.fill_weak), radius: p.m.radii.panel, squircle: true, clip_children: true
+            })
+            v.stack("well", ui.Box { w: .Fixed(W), h: .Fixed(H), style: look }) { mut v =>
                 v.scope("list", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v =>
                     s.list.draw(p, mut v, W, H)
                 }
             }
-        }
-        // Beside the list, or right under it when there is no room.
-        if f.x + 300.0 > f.w { f.line(124.0) }
-        f.slot(mut v, 300.0) { mut v => v.col("help", ui.Box { gap: 6.0 }) { mut v =>
-            for (key, words) in [
-                ("one", "Drag a thread to another project."), ("two", "Right-click one to rename it.")
-                ("three", "Type the start of a name to go there."), ("four", "Left and Right fold and unfold.")
-            ] {
-                miso_ui.say(mut v, key, words, 0.0, p.font(.Body), p.secondary)
+            v.col("beside", ui.Box { w: .Fixed(180.0), gap: 10.0 }) { mut v =>
+                let said = if s.said == "" { "Water on a schedule" } else { s.said }
+                miso_ui.say(mut v, "said", said, 180.0, p.font(.Headline), p.label)
+                miso_ui.words(mut v, "help", HELP, p)
             }
-            v.spacer("gap", .Fixed(1.0), .Fixed(8.0))
-            miso_ui.say(
-                mut v, "said", if s.said == "" { "Water on a schedule" } else { s.said }, 296.0,
-                p.font(.Headline), p.label
-            )
-        } }
+        }
     }
 }
 

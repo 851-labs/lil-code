@@ -5,9 +5,9 @@ pub enum Msg { Start, Tick(u64), Back, Next }
 
 pub struct State { done: f32 = 0.65, turn: u64 = 0, step: u64 = 1 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
-    miso_ui.shelf(mut v, "Progress", 24.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.shelf()
+    miso_ui.group(mut v, "Progress", "", 24.0, r, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 16.0 }
         f.slot(mut v, 220.0) { mut v =>
             kit.progress(mut v, "bar", "Copying", .Some(s.done), kit.Progress { w: 220.0 }, p)
@@ -19,15 +19,15 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.button(mut v, "again", "Start Over", kit.Button {}, p, .Start)
         }
     }
-    miso_ui.shelf(mut v, "No telling", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "No telling", "", 24.0, r, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 16.0 }
         f.slot(mut v, 220.0) { mut v => kit.progress(mut v, "bar", "Searching", .None, kit.Progress { w: 220.0 }, p) }
         for side in [12.0f32, 16.0, 24.0] {
             f.slot(mut v, side) { mut v => kit.spinner(mut v, "spinner", "Loading", side, p) }
         }
     }
-    rings(s, w, p, mut v)
-    miso_ui.shelf(mut v, "Connected or not", 24.0, w, p) { mut v =>
+    rings(s, r, p, mut v)
+    miso_ui.group(mut v, "Connected or not", "", 24.0, r, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 16.0 }
         f.slot(mut v, 110.0) { mut v => kit.status_line(mut v, "on", .CheckmarkCircleFill, "Connected", p.green, p) }
         f.slot(mut v, 120.0) { mut v =>
@@ -38,26 +38,21 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 
 const STEPS: [str; 4] = ["Account", "Tools", "Projects", "Done"]
 
-priv fn rings(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
-    miso_ui.shelf(mut v, "Rings", 48.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 48.0, gap: 16.0 }
-        for side in [16.0f32, 24.0, 48.0] {
-            f.slot(mut v, side) { mut v =>
-                kit.progress_ring(mut v, "ring", "Copying", .Some(s.done), kit.ProgressRing { side, says: true }, p)
-            }
+priv fn rings(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    miso_ui.group(mut v, "Rings", "", miso_ui.HEADS, r, p) { mut v =>
+        let m = miso_ui.Matrix {
+            rows: [("Known", 48.0), ("No telling", 48.0)]
+            cols: [("16 pt", 60.0), ("24 pt", 68.0), ("48 pt", 92.0), ("Disabled", 60.0)]
         }
-        for side in [16.0f32, 24.0, 48.0] {
-            f.slot(mut v, side) { mut v =>
-                kit.progress_ring(mut v, "ring", "Searching", .None, kit.ProgressRing { side }, p)
-            }
-        }
-        f.slot(mut v, 48.0) { mut v =>
-            let look = kit.ProgressRing { side: 48.0, says: true, use: kit.Use { enabled: false } }
-            kit.progress_ring(mut v, "off", "Copying, off", .Some(s.done), look, p)
+        m.draw(mut v, r.shelf(), p) { mut v, y, x =>
+            let side: f32 = match x { 0 => 16.0, 1 => 24.0, _ => 48.0 }
+            let (name, done) = if y == 0 { ("Copying", Option.Some(s.done)) } else { ("Searching", Option<f32>.None) }
+            let look = kit.ProgressRing { side, says: y == 0, use: kit.Use { enabled: x < 3 } }
+            let name = if x < 3 { name.clone() } else { "$name, off" }
+            kit.progress_ring(mut v, "ring", name, done, look, p)
         }
     }
-    miso_ui.shelf(mut v, "Steps", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Steps", "", 24.0, r, p) { mut v =>
         v.col("setup", ui.Box { w: .Hug, gap: 12.0 }) { mut v =>
             kit.step_progress(mut v, "steps", "Setup", STEPS, s.step, kit.StepProgress { w: 400.0 }, p)
             v.row("buttons", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>

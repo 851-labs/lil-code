@@ -1,0 +1,64 @@
+/// The files of the sections, as they were when the app was built, and the part of one that draws a group.
+namespace miso_ui
+
+extern service Sources {
+    fn copy(mut out: [u8]) -> u64 = "miso_ui_sources"
+}
+/// Reads all of them, once, when the app starts.
+fn read_sources() -> Vec<str> needs { Sources } {
+    let none: [u8; 1] = [0]
+    let n = Sources.copy(mut none[0..0])
+    let bytes = std.Vec.filled<u8>(n, 0u8)
+    let _ = Sources.copy(mut bytes[0..n])
+    let all = std.text.from_utf8_lossy(bytes.view_of())
+    [one.clone() for one in all.split("\0") if one != ""]
+}
+/// The file whose namespace is `miso_ui.` and `name`.
+fn file_of(files: [str], name: str) -> Option<str> {
+    for f in files { if f.contains("\nnamespace miso_ui.$name\n") { return .Some(f.clone()) } }
+    .None
+}
+
+/// Whether a line opens a group, with its name written there or, for `any`, with any other.
+fn opens(line: str, name: str, any: bool) -> bool {
+    let l = line.trim_start()
+    if !(l.starts_with("miso_ui.group(mut v, ") || l.starts_with("miso_ui.large(mut v, ")) { return false }
+    if any { !l["miso_ui.group(mut v, ".len()..].starts_with("\"") } else { l.contains("(mut v, \"$name\"") }
+}
+/// What the group called `name` in `source` draws: the lines between the braces after its name. Of a group whose
+/// name is counted out in a loop it is the whole loop's. A body that is only one call is that function.
+fn cut(source: str, name: str) -> Option<str> {
+    let lines = source.split("\n")
+    let start = lines.find_index({ l => opens(l, name, false) }) ?? lines.find_index({ l => opens(l, name, true) })?
+    if lines[start].ends_with(" }") {
+        let from = std.text.find(lines[start], "=> ") ?? return .None
+        let body = lines[start][from + 3..lines[start].len() - 2].clone()
+        return .Some(called(lines, body) ?? move body)
+    }
+    // The end is the brace as far in as the call.
+    let first = start + 1
+    while first < lines.len() && !lines[first - 1].ends_with("=>") { first += 1 }
+    let body = block(lines, first, "${lead(lines[start])}}")
+    if body.len() == 1 { return .Some(called(lines, body[0]) ?? body[0].clone()) }
+    .Some(std.text.join(body, "\n"))
+}
+/// The function that `line` calls, if it is one of the same file.
+priv fn called(lines: [str], line: str) -> Option<str> {
+    let end = std.text.find(line, "(") ?? return .None
+    let i = lines.find_index({ l => l.starts_with("priv fn ${line[0..end]}(") })?
+    if lines[i].ends_with("}") { return .Some(lines[i].clone()) }
+    let last = i
+    while last < lines.len() && lines[last] != "}" { last += 1 }
+    .Some(std.text.join(lines[i..std.num.min(last + 1, lines.len())].to_vec(), "\n"))
+}
+priv fn lead(line: str) -> str { line[0..line.len() - line.trim_start().len()].clone() }
+/// The lines from `first` to the one that starts with `end`, moved to the left as far as they go.
+priv fn block(lines: [str], first: u64, end: str) -> Vec<str> {
+    let last = first
+    let least: u64 = 1000
+    while last < lines.len() && !lines[last].starts_with(end) {
+        if lines[last] != "" { least = std.num.min(least, lead(lines[last]).len()) }
+        last += 1
+    }
+    [if l.len() >= least { l[least..].clone() } else { "" } for l in lines[first..last]]
+}

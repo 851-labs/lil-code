@@ -28,26 +28,26 @@ priv fn name_problem(name: str) -> str {
     if name.contains(" ") { "A branch can't have spaces." } else { "" }
 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.shelf()
     let off = kit.Use { enabled: false }
-    miso_ui.shelf(mut v, "Numbers", 24.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 24.0, gap: 12.0 }
-        f.slot(mut v, 96.0) { mut v =>
+    miso_ui.group(mut v, "Numbers", "", 24.0, r, p) { mut v =>
+        let c = miso_ui.Cells.of(room, 4, 100.0, 120.0, 24.0)
+        c.cell(mut v, "With a unit", p) { mut v, _ =>
             kit.number_field(mut v, "size", "Font size", s.size, size_look(), p) { move m => .Size(move m) }
         }
-        f.slot(mut v, 96.0) { mut v =>
+        c.cell(mut v, "With a fraction", p) { mut v, _ =>
             kit.number_field(mut v, "scale", "Line height", s.scale, scale_look(), p) { move m => .Scale(move m) }
         }
-        f.slot(mut v, 96.0) { mut v =>
+        c.cell(mut v, "With a name", p) { mut v, _ =>
             kit.number_field(mut v, "width", "Width", s.width, width_look(), p) { move m => .Width(move m) }
         }
-        f.slot(mut v, 96.0) { mut v =>
+        c.cell(mut v, "Disabled", p) { mut v, _ =>
             let look = kit.NumberField { use: off, ..size_look() }
             kit.number_field(mut v, "off", "Font size, off", s.size, look, p) { move m => .Size(move m) }
         }
     }
-    miso_ui.shelf(mut v, "With a problem", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "With a problem", "", 24.0, r, p) { mut v =>
         let problem = name_problem(s.name)
         v.col("noted", ui.Box { gap: 4.0 }) { mut v =>
             let look = kit.Field { w: 220.0, prompt: "Branch", problem: problem.clone() }
@@ -55,8 +55,8 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.field_note(mut v, "note", problem, 220.0, p)
         }
     }
-    miso_ui.shelf(mut v, "Several lines", 72.0, w, p) { mut v =>
-        let wide = std.num.min(room, 360.0)
+    miso_ui.group(mut v, "Several lines", "Grows with the text", 24.0, r, p) { mut v =>
+        let wide = std.num.min(room, 380.0)
         v.col("areas", ui.Box { gap: 12.0 }) { mut v =>
             v.scope("notes", Msg.Notes) { mut v =>
                 let look = kit.Area { w: wide, most: 160.0, prompt: "What changed?" }
@@ -66,7 +66,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
     }
-    miso_ui.shelf(mut v, "Copy", 28.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Copy", "", 28.0, r, p) { mut v =>
         v.row("copy", ui.Box { gap: 8.0, align: .Center }) { mut v =>
             let font = p.font(.Mono)
             miso_ui.say(mut v, "command", COMMAND, 0.0, font, p.label)
@@ -75,7 +75,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             ) { move m => .Copy(move m) }
         }
     }
-    miso_ui.shelf(mut v, "Links", 16.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Links", "", 16.0, r, p) { mut v =>
         v.row("links", ui.Box { gap: 20.0 }) { mut v =>
             kit.link(mut v, "here", "All releases", kit.Use {}, p, .Open)
             kit.web_link(mut v, "out", "Release notes", "example.com/releases", kit.Use {}, p, .Open)

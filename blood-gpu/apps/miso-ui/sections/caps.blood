@@ -7,17 +7,20 @@ pub struct State { at: u64 = 0 }
 
 priv const KEYS: [str; 5] = ["⇧⌘N", "⌘Space", "⌃⌥↑", "⌘K ⌘S", "Esc"]
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let sizes: [(str, kit.Size); 3] = [("Small", .Small), ("Regular", .Regular), ("Large", .Large)]
-    for (name, size) in sizes {
-        let h = p.height(size)
-        miso_ui.shelf(mut v, name, h, w, p) { mut v =>
-            v.row("keys", ui.Box { h: .Fixed(h), gap: kit.SPACE_L, align: .Center }) { mut v =>
-                for one in KEYS { kit.key_caps(mut v, one, one, kit.KeyCaps { size }, p) }
-            }
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    miso_ui.group(mut v, "Sizes", "", p.height(.Small), r, p) { mut v =>
+        let sizes: [(str, kit.Size); 3] = [("Small", .Small), ("Regular", .Regular), ("Large", .Large)]
+        let largest = kit.KeyCaps { size: .Large }
+        let m = miso_ui.Matrix {
+            rows: [(size.0.clone(), p.height(size.1)) for size in sizes]
+            cols: [(keys.clone(), kit.key_caps_width(mut v, keys, largest, p) + 18.0) for keys in KEYS]
+            first: 72.0, heads: false
+        }
+        m.draw(mut v, r.shelf(), p) { mut v, y, x =>
+            kit.key_caps(mut v, "keys", KEYS[x], kit.KeyCaps { size: sizes[y].1 }, p)
         }
     }
-    miso_ui.shelf(mut v, "In words", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "In words", "", 24.0, r, p) { mut v =>
         v.row("words", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_S, align: .Center }) { mut v =>
             miso_ui.say(mut v, "press", "Press", 0.0, p.font(.Body), p.label)
             kit.key_caps(mut v, "keys", "⌘W or Esc", kit.KeyCaps { clear: true }, p)
@@ -26,7 +29,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             miso_ui.say(mut v, "tab", "for a tab.", 0.0, p.font(.Body), p.label)
         }
     }
-    miso_ui.shelf(mut v, "Any shortcut", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Any shortcut", "", 24.0, r, p) { mut v =>
         v.row("any", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_S, align: .Center }) { mut v =>
             kit.button(mut v, "next", "Another", kit.Button {}, p, .Next)
             kit.key_caps(mut v, "keys", KEYS[s.at], kit.KeyCaps {}, p)

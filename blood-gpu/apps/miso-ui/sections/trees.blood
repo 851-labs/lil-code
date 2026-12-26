@@ -52,10 +52,9 @@ pub fn start() -> State {
     s
 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    miso_ui.shelf(mut v, "Project", 26.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: miso_ui.shelf_width(w), h: H, gap: 24.0 }
-        f.slot(mut v, W) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    miso_ui.group(mut v, "Project", "50,000 pictures", 26.0, r, p) { mut v =>
+        v.row("in", ui.Box { w: .Hug, gap: 24.0 }) { mut v =>
             let look = v.style(ui.Style {
                 bg: .Some(p.content), radius: p.m.radii.row, clip_children: true, border_w: 1.0
                 border: .Some(p.separator)
@@ -65,23 +64,13 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                     s.tree.draw(s.carry, p, mut v, W, H)
                 }
             }
-        }
-        if f.x + W > f.w { f.line(230.0) }
-        f.slot(mut v, W) { mut v => v.col("help", ui.Box { gap: 6.0 }) { mut v =>
-            for (key, words) in [
-                ("one", "Right and Left open and close a folder."), ("two", "With Option, everything in it too.")
-                ("three", "Hold a file over a folder to open it."), ("four", "The pictures are 50,000 files.")
-            ] {
-                miso_ui.say(mut v, key, words, 0.0, p.font(.Body), p.secondary)
-            }
-            v.spacer("gap", .Fixed(1.0), .Fixed(8.0))
-            miso_ui.say(mut v, "said", s.said, W, p.font(.Headline), p.label)
-            v.row("new", ui.Box { gap: 8.0 }) { mut v =>
+            v.col("acts", ui.Box { w: .Fixed(170.0), gap: 8.0 }) { mut v =>
                 kit.button(mut v, "file", "New File", kit.Button {}, p, .New { folder: false })
                 kit.button(mut v, "folder", "New Folder", kit.Button {}, p, .New { folder: true })
+                kit.button(mut v, "close", "Close All Folders", kit.Button {}, p, .CloseAll)
+                miso_ui.say(mut v, "said", s.said, 170.0, p.font(.Subheadline), p.secondary)
             }
-            kit.button(mut v, "close", "Close All Folders", kit.Button {}, p, .CloseAll)
-        } }
+        }
     }
 }
 

@@ -98,7 +98,7 @@ priv const PANELS: [(str, kit.Symbol); 5] = [
 ]
 priv const OPEN: [str; 2] = ["Sidebar.swift", "README.md"]
 priv const LEFT: f32 = 190.0
-priv const RIGHT: f32 = 130.0
+priv const RIGHT: f32 = 104.0
 priv const BELOW: f32 = 130.0
 
 priv fn panel(points: f32) -> kit.dock.Fresh {
@@ -135,25 +135,26 @@ priv const ACTS: [(str, kit.dock.Act); 5] = [
     ("Split Right", .Split(.Right)), ("Split Down", .Split(.Bottom)), ("Zoom", .Zoom), ("Equalize", .Equalize)
     ("Close", .Close)
 ]
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = std.f32.min(miso_ui.shelf_width(w), WIDEST)
-    miso_ui.shelf(mut v, "Editor", 24.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = std.f32.min(r.wide(), WIDEST)
+    miso_ui.large(mut v, "Editor", "", r, p) { mut v =>
         v.col("editor", ui.Box { w: .Fixed(room), gap: 10.0 }) { mut v =>
             v.row("acts", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                 kit.button(mut v, "reset", "Reset Layout", kit.Button {}, p, .Reset)
-                let hint = "Drag a tab, a file, or a pane by the free part of its tabs."
-                miso_ui.say(mut v, "hint", hint, 0.0, p.font(.Body), p.secondary)
+                let hint = "Drag a tab, a file, or a pane by the free part of its tabs"
+                miso_ui.words(mut v, "hint", hint, p)
             }
-            editor_panes(s, kit.dock.Look { w: room, h: EDITOR, keys: true }, p, mut v)
+            editor_panes(s, room, p, mut v)
         }
     }
-    miso_ui.shelf(mut v, "Terminals", 24.0, w, p) { mut v =>
+    miso_ui.large(mut v, "Terminals", "", r, p) { mut v =>
         v.col("terminals", ui.Box { w: .Fixed(room), gap: 10.0 }) { mut v =>
             v.row("acts", ui.Box { gap: 8.0 }) { mut v =>
                 for (name, act) in ACTS { kit.button(mut v, name, name, kit.Button {}, p, .Grid(.Do(act))) }
             }
-            let look = kit.dock.Look { w: room, h: GRID }
-            v.stack("grid", ui.Box { w: .Fixed(room), h: .Fixed(GRID) }) { mut v =>
+            let look = kit.dock.Look { w: room - 2.0, h: GRID }
+            let edge = v.style(ui.Style { border: .Some(p.separator), border_w: 1.0, pad: ui.Insets.all(1.0) })
+            v.stack("grid", ui.Box { w: .Fixed(room), h: .Fixed(GRID + 2.0), style: edge }) { mut v =>
                 s.grid.bind_keys(mut v) { act => .Grid(.Do(act)) }
                 kit.dock.panes(mut v, "panes", s.grid, look, p, |move m| -> Msg { .Grid(m) }, |id| -> str { name_of(id) }) {
                     mut v, move one => terminal(s, mut v, one, p)
@@ -164,11 +165,13 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn editor_panes(s: State, look: kit.dock.Look, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn editor_panes(s: State, room: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     // A folder has no tab, so the dock doesn't hear of one.
     let nothing = kit.reorder.Carry.new()
     let hand = if s.holds_folder() { nothing } else { s.carry }
-    v.stack("dock", ui.Box { w: .Fixed(look.w), h: .Fixed(look.h) }) { mut v =>
+    let look = kit.dock.Look { w: room - 2.0, h: EDITOR, keys: true }
+    let edge = v.style(ui.Style { border: .Some(p.separator), border_w: 1.0, pad: ui.Insets.all(1.0) })
+    v.stack("dock", ui.Box { w: .Fixed(room), h: .Fixed(EDITOR + 2.0), style: edge }) { mut v =>
         s.editor.panes.bind_keys(mut v) { act => .Editor(.Panes(.Do(act))) }
         kit.dock.panes(
             mut v, "panes", s.editor.panes, look, p, |move m| -> Msg { .Editor(.Panes(m)) }

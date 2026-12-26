@@ -37,7 +37,6 @@ priv const BEADS: [Beads; 2] = [.Together, .Apart]
 
 /// The glass of one group runs together where it comes close.
 priv const GROUP: u32 = 1
-const WIDE: f32 = 640.0
 const TALL: f32 = 420.0
 /// The room the panel leaves at the edges of its stage.
 const MARGIN: f32 = 16.0
@@ -63,21 +62,30 @@ fn Tint.color(t: Tint, p: kit.Palette) -> Option<ui.Color> {
     }
 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = std.f32.min(miso_ui.shelf_width(w), WIDE)
-    miso_ui.shelf(mut v, "Panel", 24.0, w, p) { mut v =>
-        choose(mut v, "Panel", ["Chip", "Composer", "Palette"], place_of(SHAPES, s.shape), p) { i => .Turn(SHAPES[i]) }
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    miso_ui.large(mut v, "Panel and buttons", "", r, p) { mut v =>
+        let w = r.wide()
+        v.col("in", ui.Box { w: .Hug, gap: 20.0 }) { mut v =>
+            stage(s, ui.Size { w, h: TALL }, p, mut v)
+            v.stack("choices", ui.Box { w: .Fixed(w) }) { mut v =>
+                let c = miso_ui.Cells.of(w, 2, 230.0, 320.0, 24.0)
+                c.cell(mut v, "Panel", p) { mut v, _ =>
+                    let at = place_of(SHAPES, s.shape)
+                    choose(mut v, "Panel", ["Chip", "Composer", "Palette"], at, p) { i => .Turn(SHAPES[i]) }
+                }
+                c.cell(mut v, "Tint", p) { mut v, _ =>
+                    choose(mut v, "Tint", ["None", "Accent", "Rose"], place_of(TINTS, s.tint), p) { i => .Dye(TINTS[i]) }
+                }
+                c.cell(mut v, "Buttons", p) { mut v, _ =>
+                    let at = place_of(BEADS, s.beads)
+                    choose(mut v, "Buttons", ["Together", "Apart"], at, p) { i => .Spread(BEADS[i]) }
+                }
+                c.cell(mut v, "Glass", p) { mut v, _ =>
+                    choose(mut v, "Glass", ["Regular", "Clear"], place_of(KINDS, s.kind), p) { i => .Make(KINDS[i]) }
+                }
+            }
+        }
     }
-    miso_ui.shelf(mut v, "Buttons", 24.0, w, p) { mut v =>
-        choose(mut v, "Buttons", ["Together", "Apart"], place_of(BEADS, s.beads), p) { i => .Spread(BEADS[i]) }
-    }
-    miso_ui.shelf(mut v, "Glass", 24.0, w, p) { mut v =>
-        choose(mut v, "Glass", ["Regular", "Clear"], place_of(KINDS, s.kind), p) { i => .Make(KINDS[i]) }
-    }
-    miso_ui.shelf(mut v, "Tint", 24.0, w, p) { mut v =>
-        choose(mut v, "Tint", ["None", "Accent", "Rose"], place_of(TINTS, s.tint), p) { i => .Dye(TINTS[i]) }
-    }
-    miso_ui.shelf(mut v, "Stage", 24.0, w, p) { mut v => stage(s, ui.Size { w: room, h: TALL }, p, mut v) }
 }
 
 priv fn place_of<T: std.Eq>(all: [T], one: T) -> u64 {

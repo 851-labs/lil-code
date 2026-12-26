@@ -37,13 +37,13 @@ pub fn start() -> State {
 /// The answers to what a recording asks go nowhere.
 priv fn State.play(mut s: State, bytes: str, now: u64) { let _ = s.term.feed(bytes, now) }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = std.f32.min(miso_ui.shelf_width(w), 720.0)
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.wide()
     let well = v.style(ui.Style {
         bg: .Some(p.content), radius: p.m.radii.group, squircle: true, border: .Some(p.separator), border_w: 1.0
         clip_children: true
     })
-    miso_ui.shelf(mut v, "Screen", 24.0, w, p) { mut v => v.col("parts", ui.Box { gap: 10.0 }) { mut v =>
+    miso_ui.large(mut v, "Screen", "", r, p) { mut v => v.col("parts", ui.Box { gap: 10.0 }) { mut v =>
         v.stack("well", ui.Box { w: .Fixed(room), h: .Fixed(TALL), style: well }) { mut v =>
             v.scope("term", |move m: kit.terminal.Msg| -> Msg { .Term(move m) }) { mut v =>
                 s.term.draw(p, mut v, "Terminal", room, TALL)
@@ -58,7 +58,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         }
         let size = "${s.term.screen().cols()} × ${s.term.screen().rows()}"
         let words = if s.words.is_empty() { size } else { "$size · ${s.words}" }
-        miso_ui.say(mut v, "words", words, 0.0, p.font(.Subheadline), p.secondary)
+        miso_ui.words(mut v, "words", words, p)
     } }
 }
 

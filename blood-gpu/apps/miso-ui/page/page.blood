@@ -22,7 +22,8 @@ const INSET: f32 = 24.0
 /// Sections are ready this far beyond the edges, and kept until they are twice as far.
 const BEYOND: f32 = 900.0
 const COLUMN: f32 = 980.0
-const GAP: f32 = 40.0
+/// Between a card and the next title, clearly more than from there to its own card.
+const GAP: f32 = 52.0
 
 fn page_view() -> ui.Id { kit.scroll.content(ui.key("window").child("miso").child("stage").child("page")) }
 fn section_id(i: u64) -> ui.Id { page_view().child("column").child("section $i") }
@@ -55,10 +56,12 @@ fn draw_page(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 if g.draws(i) {
                     let draw = all[i].draw
                     v.col("section $i", ui.Box { min_h: least }) { mut v =>
-                        heading(all[i], column, p, mut v)
+                        heading(all[i], p, mut v)
+                        let around = card(mut v, column, p)
                         v.scope("own", |move m: LiveMsg| -> Msg { .Live(move m) }) { mut v =>
-                            draw(s.live, column, p, mut v)
+                            draw(s.live, all[i].room(column, s.live), p, mut v)
                         }
+                        v.end(move around)
                     }
                     v.describe_role(.Group)
                     v.describe_name(all[i].title)
@@ -68,16 +71,14 @@ fn draw_page(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn heading(c: Section, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.col("heading", ui.Box { gap: 4.0, pad: ui.Insets { bottom: 20.0 } }) { mut v =>
+/// Stands over the card, in line with the text in it.
+priv fn heading(c: Section, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.col("heading", ui.Box { pad: ui.Insets { left: 24.0, right: 24.0, bottom: 12.0 } }) { mut v =>
         v.text_box(
             "title", c.title, .Fill, .Fixed(26.0),
             v.style(ui.Style { color: .Some(p.label), font: p.weight(.Title, ui.FACE_BOLD) })
         )
         v.describe_heading(1)
-        v.text_box(
-            "note", c.note, .Fill, .Hug, v.style(ui.Style { color: .Some(p.secondary), font: p.font(.Body) })
-        )
     }
 }
 

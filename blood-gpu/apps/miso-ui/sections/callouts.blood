@@ -7,9 +7,9 @@ pub struct State { fixed: bool = false, closed: bool = false }
 
 priv const WIDE: f32 = 560.0
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = std.f32.min(miso_ui.shelf_width(w), WIDE)
-    miso_ui.shelf(mut v, "Kinds", 24.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = std.f32.min(r.shelf(), WIDE)
+    miso_ui.group(mut v, "Kinds", "", 24.0, r, p) { mut v =>
         v.col("kinds", ui.Box { w: .Fixed(room), gap: kit.SPACE_S }) { mut v =>
             let note = "Changes apply the next time a conversation starts."
             kit.callout(mut v, "note", kit.Callout { text: note }, p, .None, .None)
@@ -25,7 +25,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.callout(mut v, "bad", bad, p, .Some(.Act), .None)
         }
     }
-    miso_ui.shelf(mut v, "To dismiss", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "To dismiss", "", 24.0, r, p) { mut v =>
         v.col("closes", ui.Box { w: .Fixed(room) }) { mut v =>
             if s.closed { kit.button(mut v, "back", "Bring It Back", kit.Button {}, p, .Back) } else {
                 let title = if s.fixed { "You pressed a button above" } else { "A new version is ready" }

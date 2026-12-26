@@ -16,6 +16,7 @@ pub struct State {
 
 const W: f32 = 270.0
 const H: f32 = 264.0
+priv const HELP: str = "Drag what is chosen to another place. Right-click a row for its menu"
 priv const MANY: u64 = 50_000
 
 pub fn start() -> State {
@@ -43,45 +44,36 @@ pub fn start() -> State {
     s
 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    miso_ui.shelf(mut v, "Groups", 26.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: miso_ui.shelf_width(w), h: H, gap: 24.0 }
-        f.slot(mut v, W) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    miso_ui.group(mut v, "Groups", "", 26.0, r, p) { mut v =>
+        v.row("in", ui.Box { w: .Hug, gap: 24.0 }) { mut v =>
             well(mut v, p, H) { mut v =>
                 v.scope("list", |move m: kit.list.Msg| -> Msg { .Plants(move m) }) { mut v =>
                     s.plants.draw(p, mut v, W, H)
                     s.plants.draw_drops(s.carry, p, mut v, W)
                 }
             }
-        }
-        if f.x + W > f.w { f.line(150.0) }
-        f.slot(mut v, W) { mut v => v.col("help", ui.Box { gap: 6.0 }) { mut v =>
-            for (key, words) in [
-                ("one", "Shift chooses a range, Command one more."), ("two", "Drag what is chosen to another place.")
-                ("three", "Type the start of a name to go there."), ("four", "Right-click a row for its menu.")
-            ] {
-                miso_ui.say(mut v, key, words, 0.0, p.font(.Body), p.secondary)
+            v.col("beside", ui.Box { w: .Fixed(180.0), gap: 10.0 }) { mut v =>
+                miso_ui.say(mut v, "said", s.said, 180.0, p.font(.Headline), p.label)
+                let off = kit.Use { enabled: !s.plants.chosen().is_empty() }
+                kit.button(mut v, "remove", "Remove", kit.Button { use: off }, p, .Remove)
+                miso_ui.words(mut v, "help", HELP, p)
             }
-            v.spacer("gap", .Fixed(1.0), .Fixed(8.0))
-            miso_ui.say(mut v, "said", s.said, W, p.font(.Headline), p.label)
-            let off = kit.Use { enabled: !s.plants.chosen().is_empty() }
-            kit.button(mut v, "remove", "Remove", kit.Button { use: off }, p, .Remove)
-        } }
+        }
     }
-    miso_ui.shelf(mut v, "50,000 rows", 26.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: miso_ui.shelf_width(w), h: 200.0, gap: 24.0 }
-        f.slot(mut v, W) { mut v =>
+    miso_ui.group(mut v, "50,000 rows", "", 26.0, r, p) { mut v =>
+        v.row("in", ui.Box { w: .Hug, gap: 24.0 }) { mut v =>
             well(mut v, p, 200.0) { mut v =>
                 v.scope("list", |move m: kit.list.Msg| -> Msg { .Long(move m) }) { mut v =>
                     s.long.draw(p, mut v, W, 200.0)
                 }
             }
-        }
-        f.slot(mut v, 160.0) { mut v =>
-            kit.button(mut v, "middle", "Go to Entry 25,000", kit.Button {}, p, .Middle)
+            v.col("beside", ui.Box { w: .Fixed(180.0) }) { mut v =>
+                kit.button(mut v, "middle", "Go to Entry 25,000", kit.Button {}, p, .Middle)
+            }
         }
     }
-    miso_ui.shelf(mut v, "Empty", 26.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Empty", "", 26.0, r, p) { mut v =>
         well(mut v, p, 90.0) { mut v =>
             v.scope("list", |move m: kit.list.Msg| -> Msg { .None(move m) }) { mut v => s.none.draw(p, mut v, W, 90.0) }
         }

@@ -13,37 +13,38 @@ const NAMES: [str; 4] = ["Mini", "Small", "Regular", "Large"]
 const SIZES: [kit.Size; 4] = [.Mini, .Small, .Regular, .Large]
 const PARTS: [str; 3] = ["Messages", "Attachments", "Settings"]
 priv const TIMES: [str; 3] = ["Every hour", "Every day", "Never"]
+/// Held still, for the pictures of each.
+priv const STATES: [(str, kit.Use); 4] = [
+    ("Pressed", kit.Use { pose: .Pressed, tab: false }), ("Focused", kit.Use { pose: .Focused, tab: false })
+    ("Behind", kit.Use { pose: .Behind, tab: false }), ("Disabled", kit.Use { enabled: false })
+]
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.shelf()
     let off = kit.Use { enabled: false }
-    let font = p.font(.Body)
-    miso_ui.shelf(mut v, "Switches", 28.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 28.0, gap: 16.0 }
+    miso_ui.group(mut v, "Switches", "", 28.0, r, p) { mut v =>
+        let c = miso_ui.Cells.of(room, 4, 76.0, 90.0, 28.0)
         for i in 0..4 {
-            f.slot(mut v, 122.0) { mut v => v.row("named", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            c.cell(mut v, NAMES[i], p) { mut v, _ =>
                 kit.switch(
                     mut v, "switch", NAMES[i], s.switches[i], kit.Switch { size: SIZES[i] }, p,
                     |on| -> Msg { .Switch(i, on) }
                 )
-                miso_ui.say(mut v, "name", NAMES[i], 0.0, font, p.label)
-            } }
-        }
-    }
-    miso_ui.shelf(mut v, "Switch states", 24.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 24.0, gap: 16.0 }
-        for (key, on, use) in [
-            ("off", false, off), ("on, off", true, off), ("pressed", true, kit.Use { pose: .Pressed, tab: false })
-            ("focused", true, kit.Use { pose: .Focused, tab: false })
-            ("focused off", false, kit.Use { pose: .Focused, tab: false })
-            ("behind", true, kit.Use { pose: .Behind, tab: false })
-        ] {
-            f.slot(mut v, 54.0 * p.height(.Regular) / 24.0) { mut v =>
-                kit.switch(mut v, "switch", "Switch, $key", on, kit.Switch { use }, p, |on| -> Msg { .Switch(0, on) })
             }
         }
     }
-    miso_ui.shelf(mut v, "Checkboxes", 16.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Switch states", "", miso_ui.HEADS, r, p) { mut v =>
+        let m = miso_ui.Matrix {
+            rows: [("On", p.height(.Regular)), ("Off", p.height(.Regular))]
+            cols: [(name.clone(), 84.0) for (name, _) in STATES]
+        }
+        m.draw(mut v, room, p) { mut v, y, x =>
+            let (name, use) = STATES[x]
+            let label = "Switch, ${if y == 0 { "on" } else { "off" }}, $name"
+            kit.switch(mut v, "switch", label, y == 0, kit.Switch { use }, p, |on| -> Msg { .Switch(0, on) })
+        }
+    }
+    miso_ui.group(mut v, "Checkboxes", "", 16.0, r, p) { mut v =>
         let n: u64 = 0
         for on in s.checks { if on { n += 1 } }
         v.col("backup", ui.Box { gap: 8.0 }) { mut v =>
@@ -60,31 +61,32 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
     }
-    miso_ui.shelf(mut v, "Checkbox states", 16.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 16.0, gap: 18.0 }
-        let each = std.num.max(74.0, p.m.check_box * 2.0 + p.size(.Body) * 4.0 - 10.0)
-        for (name, state, use) in [
-            ("Off", kit.Check.Off, off), ("On", .On, off), ("Mixed", .Mixed, off)
-            ("Pressed", .On, kit.Use { pose: .Pressed, tab: false })
-            ("Focused", .On, kit.Use { pose: .Focused, tab: false })
-            ("Behind", .On, kit.Use { pose: .Behind, tab: false })
-        ] {
-            f.slot(mut v, each) { mut v => kit.checkbox(mut v, "box", name, state, kit.Labeled { use }, p, .All) }
+    miso_ui.group(mut v, "Checkbox states", "", miso_ui.HEADS, r, p) { mut v =>
+        let kinds: [(str, kit.Check); 3] = [("On", .On), ("Off", .Off), ("Mixed", .Mixed)]
+        let m = miso_ui.Matrix {
+            rows: [(kind.0.clone(), 16.0) for kind in kinds], cols: [(name.clone(), 84.0) for (name, _) in STATES]
+        }
+        m.draw(mut v, room, p) { mut v, y, x =>
+            kit.checkbox(mut v, "box", "Files", kinds[y].1, kit.Labeled { use: STATES[x].1 }, p, .All)
         }
     }
-    miso_ui.shelf(mut v, "Radio buttons", 16.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Radio buttons", "", 16.0, r, p) { mut v =>
         v.row("groups", ui.Box { gap: 40.0 }) { mut v =>
-            kit.radios(mut v, "times", "Check for updates", TIMES, s.pick, kit.Labeled {}, p, |i| -> Msg { .Pick(i) })
-            kit.radios(mut v, "times off", "Check for updates, off", TIMES, s.pick, kit.Labeled { use: off }, p, |i| -> Msg { .Pick(i) })
-            v.col("poses", ui.Box { gap: 6.0, w: .Hug }) { mut v =>
-                for (name, pose) in [("Pressed", kit.Pose.Pressed), ("Focused", .Focused), ("Behind", .Behind)] {
-                    let look = kit.Labeled { use: kit.Use { pose, tab: false } }
-                    kit.radio(mut v, name, name, true, look, p, .Pick(s.pick))
-                }
+            for (key, use) in [("times", kit.Use {}), ("times off", off)] {
+                let label = if use.enabled { "Check for updates" } else { "Check for updates, off" }
+                kit.radios(mut v, key, label, TIMES, s.pick, kit.Labeled { use }, p, |i| -> Msg { .Pick(i) })
             }
         }
     }
-    miso_ui.shelf(mut v, "Long titles", 16.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Radio states", "", miso_ui.HEADS, r, p) { mut v =>
+        let m = miso_ui.Matrix {
+            rows: [("On", 16.0), ("Off", 16.0)], cols: [(name.clone(), 84.0) for (name, _) in STATES]
+        }
+        m.draw(mut v, room, p) { mut v, y, x =>
+            kit.radio(mut v, "one", "Files", y == 0, kit.Labeled { use: STATES[x].1 }, p, .Pick(s.pick))
+        }
+    }
+    miso_ui.group(mut v, "Long titles", "", 16.0, r, p) { mut v =>
         let c = kit.Labeled { max_w: std.f32.min(room, 260.0) }
         v.col("long", ui.Box { gap: 8.0 }) { mut v =>
             kit.checkbox(mut v, "all", LONG, if s.checks.contains(false) { .Off } else { .On }, c, p, .All)

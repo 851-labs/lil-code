@@ -100,10 +100,10 @@ pub fn start() -> State {
     move s
 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = std.f32.min(miso_ui.shelf_width(w), 880.0)
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.wide()
     let o: view kit.diff.Options = s.view.options
-    miso_ui.shelf(mut v, "Changes", 24.0, w, p) { mut v =>
+    miso_ui.large(mut v, "Changes", "", r, p) { mut v =>
         v.col("changes", ui.Box { w: .Fixed(room), gap: 12.0 }) { mut v =>
             v.row("options", ui.Box { gap: 16.0, align: .Center }) { mut v =>
                 let kinds = [kit.Segment { title: "Unified" }, kit.Segment { title: "Side by Side" }]
@@ -128,7 +128,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                     s.view.close_slot(mut v, move slot, i) { move m => .View(move m) }
                 }
             }
-            miso_ui.say(mut v, "said", s.said, room, p.font(.Subheadline), p.secondary)
+            miso_ui.words(mut v, "said", s.said, p)
         }
     }
 }

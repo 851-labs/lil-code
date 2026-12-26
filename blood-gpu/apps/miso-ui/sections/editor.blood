@@ -68,9 +68,9 @@ priv fn open_file(n: u64, wrap: bool) -> kit.editor.State {
     move s
 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
-    miso_ui.shelf(mut v, "File", 24.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.shelf()
+    miso_ui.group(mut v, "File", "", 24.0, r, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 12.0 }
         let files = [kit.Segment { title: name.clone() } for name in FILES]
         let look = kit.Segmented {}
@@ -78,7 +78,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.segmented(mut v, "files", "File", files, [s.open], look, p) { i => .Open(i) }
         }
     }
-    miso_ui.shelf(mut v, "Long lines", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Long lines", "", 16.0, r, p) { mut v =>
         kit.checkbox(mut v, "wrap", "Wrap", if s.wrap { .On } else { .Off }, kit.Labeled {}, p, .Wrap(!s.wrap))
     }
     let (at, of) = s.editor.matches()
@@ -87,17 +87,17 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         w: std.num.min(room, 460.0)
         found: if some { .Places { at: if at is .Some(i) { i + 1 } else { 0 }, of } } else { .Nothing }
     }
-    miso_ui.shelf(mut v, "Find", kit.find_bar_height(s.find, bar), w, p) { mut v =>
+    miso_ui.group(mut v, "Find", "", kit.find_bar_height(s.find, bar), r, p) { mut v =>
         v.scope("find", Msg.Find) { mut v => kit.find_bar(mut v, "bar", s.find, bar, p) }
     }
-    miso_ui.shelf(mut v, "Editor", 24.0, w, p) { mut v =>
+    miso_ui.large(mut v, "Editor", "Option-click adds a caret", r, p) { mut v =>
         let well = v.style(ui.Style {
             bg: .Some(p.content), radius: p.m.radii.panel, squircle: true, border: .Some(p.separator), border_w: 1.0
             clip_children: true
         })
-        v.stack("well", ui.Box { w: .Fixed(room), h: .Fixed(HIGH), style: well }) { mut v =>
+        v.stack("well", ui.Box { w: .Fixed(r.wide()), h: .Fixed(HIGH), style: well }) { mut v =>
             v.scope("editor", |move m: kit.editor.Msg| -> Msg { .Editor(move m) }) { mut v =>
-                s.editor.draw(p, mut v, room, HIGH)
+                s.editor.draw(p, mut v, r.wide(), HIGH)
             }
         }
     }

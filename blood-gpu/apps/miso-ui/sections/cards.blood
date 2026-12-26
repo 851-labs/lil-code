@@ -12,9 +12,9 @@ priv const PLANS: [(str, str, kit.Symbol); 3] = [
 /// What a page of cards is comfortable to read in.
 priv const WIDE: f32 = 640.0
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = std.f32.min(miso_ui.shelf_width(w), WIDE)
-    miso_ui.shelf(mut v, "Cards", 24.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = std.f32.min(r.shelf(), WIDE)
+    miso_ui.group(mut v, "Looks", "", 24.0, r, p) { mut v =>
         v.row("cards", ui.Box { w: .Fixed(room), gap: kit.SPACE_M }) { mut v =>
             let looks: [(str, kit.CardLook); 3] = [("Raised", .Raised), ("Outlined", .Outlined), ("Filled", .Filled)]
             for (name, look) in looks {
@@ -24,7 +24,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
     }
-    miso_ui.shelf(mut v, "To press", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "To press", "Each is one button", 24.0, r, p) { mut v =>
         v.row("plans", ui.Box { w: .Fixed(room), gap: kit.SPACE_M }) { mut v =>
             for i in 0..PLANS.len {
                 let (title, detail, symbol) = PLANS[i]
@@ -38,7 +38,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
     }
-    miso_ui.shelf(mut v, "Grouped box", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Grouped box", "", 24.0, r, p) { mut v =>
         let box = ui.Box { w: .Fixed(room), gap: kit.SPACE_S, pad: ui.Insets.all(kit.SPACE_L) }
         kit.group(mut v, "group", "Notes", "Only this Mac has them.", box, p) { mut v =>
             let words = "${s.added} notes"

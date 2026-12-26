@@ -40,7 +40,7 @@ pub fn main() -> u8 {
         defer replay.tools.close_unseen()
         let wanted = s.tools.unseen.size ?? ui.Size { w: s.wide, h: HIGH }
         let .Some((sh, size)) = (if s.tools.album.on {
-            replay.window.unseen("Miso UI", PICTURE, .Light, .Scale1x)
+            replay.window.unseen("Miso UI", s.tools.unseen.size ?? PICTURE, .Light, .Scale1x)
         } else if s.tools.unseen.on {
             replay.window.unseen("Miso UI", wanted, s.look, s.tools.unseen.scale)
         } else {
@@ -49,6 +49,7 @@ pub fn main() -> u8 {
         s.wide = size.w
         for f in kit.theme_faces() { let _ = sh.font(f.face, f.spec, f.weight) }
         s.look_set = s.look
+        s.live.codes.files = provide { Sources } { read_sources() }
         // Pictures have the same day and the same country everywhere.
         if !s.tools.album.on {
             let calendar = provide { kit.MacCalendar } { kit.mac_calendar() }

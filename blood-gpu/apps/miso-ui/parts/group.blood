@@ -1,0 +1,106 @@
+/// The groups of a section. Each is a part of the section's card: its name, an example and the code that draws it.
+namespace miso_ui
+
+/// Where a section draws: how wide its card is, the name of its file in `Codes`, and the code that is open.
+struct Room { w: f32, id: str, codes: view Codes }
+
+priv const PAD: f32 = 24.0
+/// The column of the names, and the room for the code button at the end of a group.
+priv const NAMES: f32 = 132.0
+priv const END: f32 = 36.0
+/// A narrower card has the names over the examples.
+priv const NARROW: f32 = 640.0
+/// The title of a group is as tall as its button.
+priv const TITLE: f32 = 24.0
+
+/// The room for an example beside its name.
+fn Room.shelf(r: Room) -> f32 { if r.w < NARROW { r.wide() } else { r.w - PAD * 2.0 - NAMES - END } }
+/// The room for one under its name.
+fn Room.wide(r: Room) -> f32 { r.w - PAD * 2.0 }
+
+/// `note` is a few words under the name. `h` is how tall the example's first line is, for the name to stand in
+/// its middle. `under` puts the example under the name, as wide as the card.
+struct Shown { name: str, note: str, h: f32, under: bool }
+
+/// A group with its example beside the name, `r.shelf()` wide.
+@inline
+fn group<Msg>(
+    mut v: ui.View<Part<Msg>>, name: str, note: str, h: f32, r: Room, p: kit.Palette
+    body: |mut ui.View<Msg>| -> ()
+) {
+    let o = Shown { name: name.clone(), note: note.clone(), h, under: r.w < NARROW }
+    let open = enter(mut v, o, r, p)
+    v.scope("own", |move m: Msg| -> Part<Msg> { .Own(move m) }) { mut v => body(mut v) }
+    finish(mut v, o, r, p, move open)
+}
+/// A group with a large example under the name, `r.wide()` wide.
+@inline
+fn large<Msg>(
+    mut v: ui.View<Part<Msg>>, name: str, note: str, r: Room, p: kit.Palette, body: |mut ui.View<Msg>| -> ()
+) {
+    let o = Shown { name: name.clone(), note: note.clone(), h: TITLE, under: true }
+    let open = enter(mut v, o, r, p)
+    v.scope("own", |move m: Msg| -> Part<Msg> { .Own(move m) }) { mut v => body(mut v) }
+    finish(mut v, o, r, p, move open)
+}
+
+/// The containers around an example, the outermost first.
+priv struct Around { group: ui.Group, row: ui.Group, shelf: ui.Group }
+
+priv fn enter<Msg>(mut v: ui.View<Part<Msg>>, o: Shown, r: Room, p: kit.Palette) -> Around {
+    let ground = v.style(ui.Style { bg: .Some(p.ground ?? p.content) })
+    let group = v.open_col(o.name, ui.Box { w: .Fixed(r.w), style: ground })
+    let inside = ui.Insets { left: PAD, right: if o.under { PAD } else { 10.0 }, top: 20.0, bottom: 22.0 }
+    // An example that is lower than the button stands in the middle of it.
+    let lift = std.f32.max(0.0, ((TITLE - o.h) / 2.0).floor())
+    if o.under {
+        let row = v.open_col("row", ui.Box { pad: inside, gap: 12.0 })
+        v.row("top", ui.Box { justify: .SpaceBetween }) { mut v =>
+            head(mut v, o, r.wide() - END, TITLE, p)
+            v.scope("code button", |move m: CodeMsg| -> Part<Msg> { .Code(move m) }) { mut v =>
+                code_button(mut v, r, o.name, p)
+            }
+        }
+        return Around { group: move group, row: move row, shelf: v.open_stack("shelf", ui.Box {}) }
+    }
+    let row = v.open_row("row", ui.Box { pad: inside })
+    head(mut v, o, NAMES, std.f32.max(o.h, TITLE), p)
+    let shelf = ui.Box { w: .Fixed(r.shelf()), pad: ui.Insets { top: lift } }
+    Around { group: move group, row: move row, shelf: v.open_stack("shelf", shelf) }
+}
+priv fn finish<Msg>(mut v: ui.View<Part<Msg>>, o: Shown, r: Room, p: kit.Palette, move a: Around) {
+    let Around { group, row, shelf } = move a
+    v.end(move shelf)
+    if !o.under {
+        let top = std.f32.max(0.0, ((o.h - TITLE) / 2.0).floor())
+        v.col("end", ui.Box { w: .Hug, pad: ui.Insets { left: END - TITLE, top } }) { mut v =>
+            v.scope("code button", |move m: CodeMsg| -> Part<Msg> { .Code(move m) }) { mut v =>
+                code_button(mut v, r, o.name, p)
+            }
+        }
+    }
+    v.end(move row)
+    v.scope("code", |move m: CodeMsg| -> Part<Msg> { .Code(move m) }) { mut v => code_text(mut v, r, o.name, p) }
+    v.end(move group)
+}
+priv fn head<Msg>(mut v: ui.View<Msg>, o: Shown, w: f32, h: f32, p: kit.Palette) {
+    let top = std.f32.max(0.0, ((h - 16.0) / 2.0).floor())
+    v.col("head", ui.Box { w: .Fixed(w), gap: 3.0, pad: ui.Insets { top, right: 16.0 } }) { mut v =>
+        let font = p.weight(.Body, ui.FACE_SEMIBOLD)
+        v.text_box("name", o.name, .Fill, .Hug, v.style(ui.Style { color: .Some(p.label), font }))
+        v.describe_heading(2)
+        if !o.note.is_empty() { words(mut v, "note", o.note, p) }
+    }
+}
+/// Small gray text of any length.
+fn words<Msg>(mut v: ui.View<Msg>, key: str, text: str, p: kit.Palette) {
+    v.text_box(key, text, .Fill, .Hug, v.style(ui.Style { color: .Some(p.secondary), font: p.font(.Subheadline) }))
+}
+
+/// The card of a section. Its lines are its own color between the groups, which cover the rest of it.
+fn card<Msg>(mut v: ui.View<Msg>, w: f32, p: kit.Palette) -> ui.Group {
+    let edge = v.style(ui.Style {
+        radius: 12.0, border_w: 1.0, border: .Some(p.separator), bg: .Some(p.separator), clip_children: true
+    })
+    v.open_col("card", ui.Box { w: .Fixed(w), gap: 1.0, style: edge })
+}

@@ -19,10 +19,10 @@ priv fn started() -> kit.Finder {
     move f
 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let wide = std.num.min(miso_ui.shelf_width(w), 460.0)
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let wide = std.num.min(r.shelf(), 460.0)
     let places = s.places()
-    miso_ui.shelf(mut v, "With replace", 64.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Bar", "", 32.0, r, p) { mut v =>
         if s.closed {
             kit.button(mut v, "open", "Find…", kit.Button {}, p, .Open)
             return
@@ -32,7 +32,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.find_bar(mut v, "bar", s.find, look, p)
         }
     }
-    miso_ui.shelf(mut v, "Text", 80.0, w, p) { mut v => page(s, places, wide, p, mut v) }
+    miso_ui.group(mut v, "Found", "", 20.0, r, p) { mut v => page(s, places, wide, p, mut v) }
 }
 
 priv fn State.places(s: State) -> Vec<text.Match> {

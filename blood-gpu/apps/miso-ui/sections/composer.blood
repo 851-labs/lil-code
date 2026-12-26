@@ -71,26 +71,23 @@ priv fn State.live(s: State) -> kit.composer.Setup {
     kit.composer.Setup { files: s.files.clone(), takes_files: true, ..s.setup() }
 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = std.f32.min(miso_ui.shelf_width(w), 680.0)
-    miso_ui.shelf(mut v, "Live", 28.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.wide()
+    miso_ui.large(mut v, "Live", "", r, p) { mut v =>
         v.col("live", ui.Box { gap: 10.0 }) { mut v =>
             v.scope("composer", |move m: kit.composer.Msg| -> Msg { .Write(move m) }) { mut v =>
                 let _ = kit.composer.draw(
                     mut v, "one", s.text, s.live(), kit.composer.Panel { w: room }, p
                 )
             }
-            miso_ui.say(
-                mut v, "sent",
-                if s.working {
-                    "Working. The button stops it."
-                } else if s.sent != "" {
-                    "Sent “${s.sent}”."
-                } else {
-                    "Return sends, Shift-Return adds a line."
-                },
-                0.0, p.font(.Subheadline), p.secondary
-            )
+            let words = if s.working {
+                "Working. The button stops it."
+            } else if s.sent != "" {
+                "Sent “${s.sent}”."
+            } else {
+                "Return sends, Shift-Return adds a line."
+            }
+            miso_ui.words(mut v, "sent", words, p)
         }
     }
     for (name, setup, id) in [
@@ -104,7 +101,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             2u32
         )
     ] {
-        miso_ui.shelf(mut v, name, 28.0, w, p) { mut v =>
+        miso_ui.large(mut v, name, "", r, p) { mut v =>
             v.scope("composer", |move _m: kit.composer.Msg| -> Msg { .Still }) { mut v =>
                 let _ = kit.composer.draw(
                     mut v, "one", if id == 1 { s.long } else { s.empty }, setup,

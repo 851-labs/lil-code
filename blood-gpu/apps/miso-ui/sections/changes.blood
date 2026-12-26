@@ -35,7 +35,6 @@ priv const RESULTS: [str; 6] = [
     "Wrote a test that fails", "Moved the rounding to the last step", "All 214 tests pass"
 ]
 
-const WIDE: f32 = 640.0
 /// The page keeps its height while things come and go.
 priv const LIST: f32 = 300.0
 const SMALL: f32 = 92.0
@@ -45,10 +44,10 @@ priv const RESULT: f32 = 28.0
 fn Thread.title(t: Thread) -> str { TITLES[t.id.to_u64() % TITLES.len].clone() }
 fn State.all_open(s: State) -> bool { s.threads.find_index({ t => !t.open }) is .None }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = std.f32.min(miso_ui.shelf_width(w), WIDE)
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.wide()
     let m = p.motion()
-    miso_ui.shelf(mut v, "Rows", 24.0, w, p) { mut v =>
+    miso_ui.large(mut v, "Rows", "", r, p) { mut v =>
         v.col("rows", ui.Box { w: .Fixed(room), gap: 10.0 }) { mut v =>
             v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
                 kit.button(mut v, "add", "Add", kit.Button {}, p, .Add)
@@ -64,12 +63,12 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
     }
-    miso_ui.shelf(mut v, "Cards", 24.0, w, p) { mut v =>
+    miso_ui.large(mut v, "Cards", "", r, p) { mut v =>
         v.col("cards", ui.Box { w: .Fixed(room), h: .Fixed(SMALL + 8.0 + BIG), gap: 8.0 }) { mut v =>
             cards(s, p, m, mut v)
         }
     }
-    miso_ui.shelf(mut v, "Results", 24.0, w, p) { mut v =>
+    miso_ui.large(mut v, "Results", "", r, p) { mut v =>
         v.col(
             "results", ui.Box { w: .Fixed(room), h: .Fixed(32.0 + RESULT * RESULTS.len.to_f32()), gap: 8.0 }
         ) { mut v =>
@@ -185,7 +184,14 @@ priv fn cards(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
             }
         }
     }
-    if s.card is .Some(i) { v.stack("open", ui.Box { h: .Fixed(BIG) }) { mut v => card(i, .Big, p, m, mut v) } }
+    if s.card is .Some(i) {
+        v.stack("open", ui.Box { h: .Fixed(BIG) }) { mut v => card(i, .Big, p, m, mut v) }
+        return
+    }
+    let place = v.style(ui.Style { radius: 14.0, squircle: true, border_w: 1.0, border: .Some(p.separator) })
+    v.col("empty", ui.Box { h: .Fixed(BIG), align: .Center, justify: .Center, style: place }) { mut v =>
+        miso_ui.say(mut v, "hint", "Press a card to open it here", 0.0, p.font(.Body), p.tertiary)
+    }
 }
 
 @derive(Copy, Eq) enum Size { Small, Big }

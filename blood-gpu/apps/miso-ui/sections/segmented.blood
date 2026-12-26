@@ -13,25 +13,55 @@ pub struct State {
     picture: u64 = 1
 }
 
+priv const SIZES: [(kit.Size, str); 5] = [
+    (.Mini, "Mini"), (.Small, "Small"), (.Regular, "Regular"), (.Large, "Large"), (.ExtraLarge, "Extra large")
+]
 priv const DAYS: [str; 3] = ["Day", "Week", "Month"]
 priv const TABS: [str; 3] = ["Chat", "Files", "Terminal"]
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.shelf()
     let days = kit.titled(DAYS)
-    miso_ui.shelf(mut v, "Sizes", 36.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 36.0, gap: 14.0 }
-        for (size, name) in [
-            (kit.Size.Mini, "mini"), (.Small, "small"), (.Regular, "regular"), (.Large, "large")
-            (.ExtraLarge, "extra large")
-        ] {
-            let k = kit.Segmented { size }
-            f.slot(mut v, kit.segmented_width(mut v, days, k, p.m)) { mut v =>
-                kit.segmented(mut v, name, "Range, $name", days, [s.size], k, p, |i| -> Msg { .Size(i) })
+    let views: Vec<kit.Segment> = [
+        kit.Segment { symbol: .ListBullet, name: "List" }, kit.Segment { symbol: .SquareGrid2x2, name: "Grid" }
+        kit.Segment { symbol: .RectangleSplit3x1, name: "Columns" }
+    ]
+    miso_ui.group(mut v, "Sizes", "", miso_ui.HEADS, r, p) { mut v =>
+        // As wide as the largest in each, which differs between the themes.
+        let largest = kit.Segmented { size: SIZES[SIZES.len - 1].0 }
+        let wide = kit.segmented_width(mut v, days, largest, p.m) + 14.0
+        let last = kit.segmented_width(mut v, views, largest, p.m)
+        let m = miso_ui.Matrix {
+            rows: [(size.1.clone(), p.height(size.0)) for size in SIZES]
+            cols: [("Rounded", wide), ("Capsule", wide), ("Symbols", last)]
+        }
+        m.draw(mut v, room, p) { mut v, y, x =>
+            let (size, name) = SIZES[y]
+            if x == 2 {
+                let k = kit.Segmented { size }
+                kit.segmented(mut v, "views", "View, $name", views, [s.picture], k, p, |i| -> Msg { .Picture(i) })
+            } else {
+                let k = kit.Segmented { size, corners: if x == 0 { .Rounded } else { .Capsule } }
+                let label = "Range, $name, ${if x == 0 { "rounded" } else { "capsule" }}"
+                kit.segmented(mut v, "range", label, days, [s.size], k, p, |i| -> Msg { .Size(i) })
             }
         }
     }
-    miso_ui.shelf(mut v, "Any number", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "States", "", 24.0, r, p) { mut v =>
+        let wide = kit.segmented_width(mut v, days, kit.Segmented {}, p.m)
+        let c = miso_ui.Cells.of(room, 3, wide, std.f32.max(wide, 190.0), 24.0)
+        for (name, use) in [
+            ("Disabled", kit.Use { enabled: false }), ("Focused", kit.Use { pose: .Focused, tab: false })
+            ("Behind", kit.Use { pose: .Behind, tab: false })
+        ] {
+            c.cell(mut v, name, p) { mut v, _ =>
+                kit.segmented(
+                    mut v, "range", "Range, $name", days, [s.size], kit.Segmented { use }, p, |i| -> Msg { .Size(i) }
+                )
+            }
+        }
+    }
+    miso_ui.group(mut v, "Any number", "", 24.0, r, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 14.0 }
         let marks: Vec<kit.Segment> = [
             kit.Segment { symbol: .Bold, name: "Bold" }, kit.Segment { symbol: .Italic, name: "Italic" }
@@ -47,93 +77,48 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.segmented(mut v, "names", "Text style by name", names, s.any, k, p, |i| -> Msg { .Any(i) })
         }
     }
-    miso_ui.shelf(mut v, "Momentary", 24.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 24.0, gap: 14.0 }
+    miso_ui.group(mut v, "Momentary", "Paste needs a copy", 24.0, r, p) { mut v =>
         let steps: Vec<kit.Segment> = [
             kit.Segment { title: "Cut ${s.count[0]}" }, kit.Segment { title: "Copy ${s.count[1]}" }
             kit.Segment { title: "Paste ${s.count[2]}", enabled: s.count[1] > 0 }
         ]
         let k = kit.Segmented { choosing: .Momentary, equal: true }
-        f.slot(mut v, kit.segmented_width(mut v, steps, k, p.m)) { mut v =>
-            kit.segmented(mut v, "steps", "Clipboard", steps, [], k, p, |i| -> Msg { .Now(i) })
-        }
-        f.slot(mut v, 220.0) { mut v =>
-            miso_ui.say(
-                mut v, "help", "Paste works once something is copied.", 0.0, p.font(.Subheadline), p.secondary
-            )
-        }
+        kit.segmented(mut v, "steps", "Clipboard", steps, [], k, p, |i| -> Msg { .Now(i) })
     }
-    miso_ui.shelf(mut v, "Symbols", 28.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 28.0, gap: 14.0 }
-        let views: Vec<kit.Segment> = [
-            kit.Segment { symbol: .ListBullet, name: "List" }
-            kit.Segment { symbol: .SquareGrid2x2, name: "Grid" }
-            kit.Segment { symbol: .RectangleSplit3x1, name: "Columns" }
-        ]
-        let k = kit.Segmented { size: .Large }
-        f.slot(mut v, kit.segmented_width(mut v, views, k, p.m)) { mut v =>
-            kit.segmented(mut v, "views", "View", views, [s.picture], k, p, |i| -> Msg { .Picture(i) })
-        }
+    miso_ui.group(mut v, "With symbols", "", 28.0, r, p) { mut v =>
         let both: Vec<kit.Segment> = [
             kit.Segment { title: "List", symbol: .ListBullet }
             kit.Segment { title: "Grid", symbol: .SquareGrid2x2 }
             kit.Segment { title: "Columns", symbol: .RectangleSplit3x1 }
         ]
-        f.slot(mut v, kit.segmented_width(mut v, both, k, p.m)) { mut v =>
-            kit.segmented(mut v, "both", "View by name", both, [s.picture], k, p, |i| -> Msg { .Picture(i) })
-        }
+        let k = kit.Segmented { size: .Large }
+        kit.segmented(mut v, "both", "View by name", both, [s.picture], k, p, |i| -> Msg { .Picture(i) })
     }
-    miso_ui.shelf(mut v, "Corners", 24.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 24.0, gap: 14.0 }
-        for (corners, name) in [(kit.Corners.Rounded, "rounded"), (.Capsule, "capsule")] {
-            let k = kit.Segmented { corners }
-            f.slot(mut v, kit.segmented_width(mut v, days, k, p.m)) { mut v =>
-                kit.segmented(mut v, name, "Range, $name", days, [s.size], k, p, |i| -> Msg { .Size(i) })
-            }
-        }
-        let k = kit.Segmented { w: 260.0 }
-        f.slot(mut v, 260.0) { mut v =>
-            kit.segmented(mut v, "wide", "Range, wide", days, [s.size], k, p, |i| -> Msg { .Size(i) })
-        }
-    }
-    miso_ui.shelf(mut v, "States", 24.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 24.0, gap: 14.0 }
-        for (use, name) in [
-            (kit.Use { enabled: false }, "off"), (kit.Use { pose: .Focused, tab: false }, "focused")
-            (kit.Use { pose: .Behind, tab: false }, "behind")
-        ] {
-            let k = kit.Segmented { use }
-            f.slot(mut v, kit.segmented_width(mut v, days, k, p.m)) { mut v =>
-                kit.segmented(mut v, name, "Range, $name", days, [s.size], k, p, |i| -> Msg { .Size(i) })
-            }
-        }
+    miso_ui.group(mut v, "Any width", "", 24.0, r, p) { mut v =>
+        let k = kit.Segmented { w: 320.0 }
+        kit.segmented(mut v, "wide", "Range, wide", days, [s.size], k, p, |i| -> Msg { .Size(i) })
     }
     let tabs = kit.titled(TABS)
-    let marked = [
-        kit.Segment { title: TABS[0], symbol: .BubbleLeft }, kit.Segment { title: TABS[1], symbol: .Folder }
-        kit.Segment { title: TABS[2], symbol: .Terminal }
-    ]
-    miso_ui.shelf(mut v, "Sliding thumb", 28.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 28.0, gap: 14.0 }
-        let k = kit.Tabs {}
-        f.slot(mut v, kit.tabs_width(mut v, tabs, k, p.m)) { mut v =>
-            kit.tabs(mut v, "tabs", "Tab", tabs, s.tab, k, p, |i| -> Msg { .Tab(i) })
-        }
-        f.slot(mut v, kit.tabs_width(mut v, tabs, k, p.m) + 60.0) { mut v =>
-            kit.tabs(
-                mut v, "symbols", "Tab with symbols", marked, s.tab, k, p, |i| -> Msg { .Tab(i) }
-            )
-        }
-        let small = kit.Tabs { size: .Regular }
-        f.slot(mut v, kit.tabs_width(mut v, tabs, small, p.m)) { mut v =>
-            kit.tabs(mut v, "small", "Tab, small", tabs, s.tab, small, p, |i| -> Msg { .Tab(i) })
-        }
-        let off = kit.Tabs { use: kit.Use { enabled: false } }
-        f.slot(mut v, kit.tabs_width(mut v, tabs, off, p.m)) { mut v =>
-            kit.tabs(mut v, "off", "Tab, off", tabs, s.tab, off, p, |i| -> Msg { .Tab(i) })
+    miso_ui.group(mut v, "Sliding thumb", "", 28.0, r, p) { mut v =>
+        let wide = kit.tabs_width(mut v, tabs, kit.Tabs {}, p.m)
+        let c = miso_ui.Cells.of(room, 3, wide, std.f32.max(wide, 220.0), 28.0)
+        for (name, look) in [
+            ("Large", kit.Tabs {}), ("Regular", kit.Tabs { size: .Regular })
+            ("Disabled", kit.Tabs { use: kit.Use { enabled: false } })
+        ] {
+            c.cell(mut v, name, p) { mut v, _ =>
+                kit.tabs(mut v, "tabs", "Tab, $name", tabs, s.tab, look, p, |i| -> Msg { .Tab(i) })
+            }
         }
     }
-    miso_ui.shelf(mut v, "On glass", 32.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Thumb and symbols", "", 28.0, r, p) { mut v =>
+        let marked = [
+            kit.Segment { title: TABS[0], symbol: .BubbleLeft }, kit.Segment { title: TABS[1], symbol: .Folder }
+            kit.Segment { title: TABS[2], symbol: .Terminal }
+        ]
+        kit.tabs(mut v, "symbols", "Tab with symbols", marked, s.tab, kit.Tabs {}, p, |i| -> Msg { .Tab(i) })
+    }
+    miso_ui.group(mut v, "On glass", "", 28.0, r, p) { mut v =>
         let k = kit.Tabs { on_glass: true }
         let gw = kit.tabs_width(mut v, tabs, k, p.m)
         v.glass_panel("glass", ui.Box { w: .Fixed(gw), h: .Fixed(28.0) }, 14.0) { mut v =>

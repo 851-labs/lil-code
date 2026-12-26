@@ -120,33 +120,34 @@ pub fn start() -> State {
     }
 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = std.f32.min(miso_ui.shelf_width(w), 640.0)
-    miso_ui.shelf(mut v, "Document", 24.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = std.f32.min(r.shelf(), 720.0)
+    let beside = r.shelf()
+    miso_ui.group(mut v, "Document", "", 30.0, r, p) { mut v =>
         v.col("document", ui.Box { gap: 10.0 }) { mut v =>
             v.stack("text", ui.Box { w: .Fixed(room), h: .Hug }) { mut v =>
                 v.scope("notes", |move m: kit.markdown.Msg| -> Msg { .Notes(move m) }) { mut v =>
                     let _ = s.notes.draw(p, mut v, "Field notes", room)
                 }
             }
-            miso_ui.say(mut v, "said", s.said, room, p.font(.Subheadline), p.secondary)
+            if s.said != "" { miso_ui.words(mut v, "said", s.said, p) }
         }
     }
-    miso_ui.shelf(mut v, "Plain Text", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Plain Text", "", 22.0, r, p) { mut v =>
         v.scope("words", |move m: kit.markdown.Msg| -> Msg { .Words(move m) }) { mut v =>
-            let _ = s.words.draw(p, mut v, "Plain text", room)
+            let _ = s.words.draw(p, mut v, "Plain text", beside)
         }
     }
-    miso_ui.shelf(mut v, "Code", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Code", "", 20.0, r, p) { mut v =>
         v.scope("source", |move m: kit.markdown.Msg| -> Msg { .Source(move m) }) { mut v =>
-            let _ = s.source.draw(p, mut v, "Code", room)
+            let _ = s.source.draw(p, mut v, "Code", beside)
         }
     }
     for i in 0..SAMPLES.len {
         let name = SAMPLES[i].0
-        miso_ui.shelf(mut v, name, 24.0, w, p) { mut v =>
+        miso_ui.group(mut v, name, "", 22.0, r, p) { mut v =>
             v.scope("sample", |move m: kit.markdown.Msg| -> Msg { .Sample(i, move m) }) { mut v =>
-                let _ = s.samples[i].draw(p, mut v, name, room)
+                let _ = s.samples[i].draw(p, mut v, name, beside)
             }
         }
     }

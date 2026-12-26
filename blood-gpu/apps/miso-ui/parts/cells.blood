@@ -1,0 +1,143 @@
+/// Examples in lines and columns, each with a caption.
+namespace miso_ui
+
+priv const CELL_GAP: f32 = 16.0
+priv const CAPTION: f32 = 20.0
+
+/// Columns of one width, each with what it is under it.
+struct Cells { each: f32, across: u64, h: f32, n: u64 = 0 }
+/// Room for `n` of them, `h` tall, `least` to `most` wide. Lines that break are as long as each other.
+fn Cells.of(w: f32, n: u64, least: f32, most: f32, h: f32) -> Cells {
+    let across = Cells.across(w, n, least, CELL_GAP)
+    let each = ((w + CELL_GAP) / across.to_f32() - CELL_GAP).floor()
+    Cells { each: std.f32.min(each, most), across, h }
+}
+priv fn Cells.across(w: f32, n: u64, least: f32, gap: f32) -> u64 {
+    let fit = std.num.clamp(((w + gap) / (least + gap)).floor().to_u64(), 1, n)
+    let lines = (n + fit - 1) / fit
+    (n + lines - 1) / lines
+}
+/// Draws `body` in the next one, which is as wide as it is told.
+@inline
+fn Cells.cell<Msg>(
+    mut c: Cells, mut v: ui.View<Msg>, name: str, p: kit.Palette, body: |mut ui.View<Msg>, f32| -> ()
+) {
+    let x = (c.n % c.across).to_f32() * (c.each + CELL_GAP)
+    let y = (c.n / c.across).to_f32() * (c.h + CAPTION + 14.0)
+    let g = v.open_stack("cell $name", ui.Box { w: .Hug, pad: ui.Insets { left: x, top: y } })
+    let col = v.open_col("in", ui.Box { w: .Fixed(c.each) })
+    let slot = v.open_col("slot", ui.Box { h: .Fixed(c.h), justify: .Center })
+    body(mut v, c.each)
+    v.end(move slot)
+    v.col("caption", ui.Box { h: .Fixed(CAPTION), justify: .End }) { mut v => caption(mut v, name, p) }
+    v.end(move col)
+    v.end(move g)
+    c.n += 1
+}
+/// One line of small gray text.
+priv fn caption<Msg>(mut v: ui.View<Msg>, text: str, p: kit.Palette) {
+    v.text_box(
+        "small", text, .Fill, .Fixed(14.0), v.style(ui.Style { color: .Some(p.secondary), font: p.font(.Subheadline) })
+    )
+}
+
+/// Every kind in every state. The states are named once, over their columns.
+struct Matrix {
+    /// The name and the height of each row, and the name and the width of each column.
+    rows: Vec<(str, f32)>
+    cols: Vec<(str, f32)>
+    /// The names of the rows. 0 leaves them out.
+    first: f32 = 92.0
+    /// Whether the columns say their names.
+    heads: bool = true
+}
+/// Between the rows. The names of the columns are as tall.
+const ROWS: f32 = 14.0
+/// How tall the first line of a matrix is.
+const HEADS: f32 = 14.0
+
+/// Draws the matrix in `w`. `body` draws the control of a row and a column. Columns that don't fit go on below,
+/// under their own names.
+@inline
+fn Matrix.draw<Msg>(m: Matrix, mut v: ui.View<Msg>, w: f32, p: kit.Palette, body: |mut ui.View<Msg>, u64, u64| -> ()) {
+    let parts = m.parts(w)
+    let all = v.open_col("matrix", ui.Box { w: .Hug, gap: 22.0 })
+    for k in 0..parts.len() {
+        let (from, to) = parts[k]
+        let part = v.open_col_ix(k, ui.Box { w: .Hug, gap: ROWS })
+        if m.heads { m.head(mut v, from, to, p) }
+        for r in 0..m.rows.len() {
+            let line = v.open_row_ix(r, ui.Box { w: .Hug, align: .Center })
+            if m.first > 0.0 { v.col("of", ui.Box { w: .Fixed(m.first) }) { mut v => caption(mut v, m.rows[r].0, p) } }
+            for c in from..to {
+                let box = ui.Box { w: .Fixed(m.cols[c].1), h: .Fixed(m.rows[r].1), justify: .Center }
+                let place = v.open_col_ix(c, box)
+                body(mut v, r, c)
+                v.end(move place)
+            }
+            v.end(move line)
+        }
+        v.end(move part)
+    }
+    v.end(move all)
+}
+/// The columns that stand beside each other in `w`, in parts that are about as long as each other.
+priv fn Matrix.parts(m: Matrix, w: f32) -> Vec<(u64, u64)> {
+    let n = m.cols.len()
+    for count in 1..n + 1 {
+        let each = (n + count - 1) / count
+        let out: Vec<(u64, u64)> = []
+        let fits = true
+        let from: u64 = 0
+        while from < n {
+            let to = std.num.min(n, from + each)
+            let wide = m.first
+            for c in from..to { wide += m.cols[c].1 }
+            if wide > w { fits = false }
+            out.push((from, to))
+            from = to
+        }
+        if fits || each == 1 { return out }
+    }
+    [(0u64, n)]
+}
+priv fn Matrix.head<Msg>(m: Matrix, mut v: ui.View<Msg>, from: u64, to: u64, p: kit.Palette) {
+    v.row("heads", ui.Box { w: .Hug, pad: ui.Insets { left: m.first } }) { mut v =>
+        for c in from..to {
+            v.col_ix(c, ui.Box { w: .Fixed(m.cols[c].1) }) { mut v => caption(mut v, m.cols[c].0, p) }
+        }
+    }
+}
+
+/// How wide a cell is where as many as fit share a line of `w`, none narrower than `least`.
+fn column_width(w: f32, least: f32, gap: f32) -> f32 {
+    let n = std.f32.max(1.0, std.f32.floor((w + gap) / (least + gap)))
+    std.f32.floor((w + gap) / n) - gap
+}
+
+/// Places controls in lines that break where the next one doesn't fit. It belongs to an open stack, `w` wide.
+struct Flow { w: f32, h: f32, gap: f32 = 8.0, x: f32 = 0.0, y: f32 = 0.0, n: u64 = 0 }
+
+/// A flow for `n` controls, each `each` wide, whose lines are about as long as each other when they break.
+fn Flow.even(w: f32, n: u64, each: f32, gap: f32, h: f32) -> Flow {
+    let across = Cells.across(w, n, each, gap)
+    Flow { w: across.to_f32() * (each + gap) - gap, h, gap }
+}
+/// Goes on with a new line of controls, `h` tall.
+fn Flow.line(mut f: Flow, h: f32) {
+    if f.n > 0 { f.y += f.h + f.gap }
+    f.x = 0.0
+    f.h = h
+}
+/// Draws `body` in the next place, `w` wide and in the middle of the line.
+@inline
+fn Flow.slot<Msg>(mut f: Flow, mut v: ui.View<Msg>, w: f32, body: |mut ui.View<Msg>| -> ()) {
+    if f.x > 0.0 && f.x + w > f.w { f.line(f.h) }
+    let g = v.open_stack("slot ${f.n}", ui.Box { w: .Hug, pad: ui.Insets { left: f.x, top: f.y } })
+    let line = v.open_col("line", ui.Box { w: .Fixed(w), h: .Fixed(f.h), justify: .Center })
+    body(mut v)
+    v.end(move line)
+    v.end(move g)
+    f.x += w + f.gap
+    f.n += 1
+}

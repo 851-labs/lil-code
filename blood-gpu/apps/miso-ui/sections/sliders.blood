@@ -8,10 +8,14 @@ pub struct State {
     mix: Vec<f32> = [0.2f32, 0.45, 0.9]
     size: kit.Range = kit.Range { low: 0.2, high: 0.7 }
 }
+priv const STATES: [(str, kit.Use); 4] = [
+    ("Pressed", kit.Use { pose: .Pressed, tab: false }), ("Focused", kit.Use { pose: .Focused, tab: false })
+    ("Behind", kit.Use { pose: .Behind, tab: false }), ("Disabled", kit.Use { enabled: false })
+]
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
-    miso_ui.shelf(mut v, "Live", 24.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = r.shelf()
+    miso_ui.group(mut v, "Volume", "", 24.0, r, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 16.0 }
         f.slot(mut v, 330.0) { mut v => v.row("volume", ui.Box { gap: 10.0, align: .Center }) { mut v =>
             v.system_symbol("quiet", kit.Symbol.SpeakerFill.name(), 18.0, 13.0, 0u8, .Color { color: p.secondary })
@@ -23,7 +27,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.progress(mut v, "bar", "Volume", .Some(s.volume), kit.Progress { w: 180.0 }, p)
         }
     }
-    miso_ui.shelf(mut v, "Color", 48.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Color", "", 48.0, r, p) { mut v =>
         v.row("mixer", ui.Box { gap: 16.0, align: .Center }) { mut v =>
             v.rect(
                 "swatch",
@@ -48,8 +52,16 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
     }
-    ranges(s, w, p, mut v)
-    miso_ui.shelf(mut v, "Widths", 16.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Range", "", 24.0, r, p) { mut v =>
+        v.row("size", ui.Box { h: .Fixed(24.0), gap: 16.0, align: .Center }) { mut v =>
+            let look = kit.RangeSlider { w: 220.0, gap: 0.1 }
+            kit.range_slider(mut v, "slider", "Size", s.size, look, p, |r| -> Msg { .Size(r) })
+            let (low, high) = ((s.size.low * SIZE_MOST).round(), (s.size.high * SIZE_MOST).round())
+            let words = "${low.to_u64()} to ${high.to_u64()} GB"
+            miso_ui.say(mut v, "value", words, 120.0, p.font(.Body), p.label)
+        }
+    }
+    miso_ui.group(mut v, "Widths", "", 16.0, r, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 16.0, gap: 16.0 }
         for wide in [60.0f32, 120.0, 240.0] {
             f.slot(mut v, wide) { mut v =>
@@ -60,16 +72,18 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
     }
-    miso_ui.shelf(mut v, "States", 16.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 16.0, gap: 16.0 }
-        for (name, use) in [
-            ("off", kit.Use { enabled: false }), ("held", kit.Use { pose: .Pressed, tab: false })
-            ("focused", kit.Use { pose: .Focused, tab: false }), ("behind", kit.Use { pose: .Behind, tab: false })
-        ] {
-            f.slot(mut v, 120.0) { mut v =>
-                kit.slider(
-                    mut v, "slider", "Volume, $name", 0.6, kit.Slider { w: 120.0, use }, p, |x| -> Msg { .Volume(x) }
-                )
+    miso_ui.group(mut v, "States", "", miso_ui.HEADS, r, p) { mut v =>
+        let m = miso_ui.Matrix {
+            rows: [("Value", 16.0), ("Range", 16.0)], cols: [(name.clone(), 138.0) for (name, _) in STATES]
+        }
+        m.draw(mut v, room, p) { mut v, y, x =>
+            let (name, use) = STATES[x]
+            if y == 0 {
+                let look = kit.Slider { w: 120.0, use }
+                kit.slider(mut v, "slider", "Volume, $name", 0.6, look, p, |x| -> Msg { .Volume(x) })
+            } else {
+                let look = kit.RangeSlider { w: 120.0, use }
+                kit.range_slider(mut v, "range", "Size, $name", s.size, look, p, |r| -> Msg { .Size(r) })
             }
         }
     }
@@ -77,31 +91,6 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 
 /// The most the sample size goes to.
 priv const SIZE_MOST: f32 = 500.0
-
-priv fn ranges(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
-    miso_ui.shelf(mut v, "Range", 24.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 24.0, gap: 16.0 }
-        f.slot(mut v, 220.0) { mut v =>
-            let look = kit.RangeSlider { w: 220.0, gap: 0.1 }
-            kit.range_slider(mut v, "size", "Size", s.size, look, p, |r| -> Msg { .Size(r) })
-        }
-        f.slot(mut v, 100.0) { mut v =>
-            let (low, high) = ((s.size.low * SIZE_MOST).round(), (s.size.high * SIZE_MOST).round())
-            let words = "${low.to_u64()} to ${high.to_u64()} GB"
-            miso_ui.say(mut v, "value", words, 100.0, p.font(.Body), p.label)
-        }
-        for (name, use) in [
-            ("off", kit.Use { enabled: false }), ("held", kit.Use { pose: .Pressed, tab: false })
-            ("focused", kit.Use { pose: .Focused, tab: false }), ("behind", kit.Use { pose: .Behind, tab: false })
-        ] {
-            f.slot(mut v, 120.0) { mut v =>
-                let look = kit.RangeSlider { w: 120.0, use }
-                kit.range_slider(mut v, name, "Size, $name", s.size, look, p, |r| -> Msg { .Size(r) })
-            }
-        }
-    }
-}
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match msg { .Volume(x) => s.volume = x, .Mix(i, x) => s.mix[i] = x, .Size(r) => s.size = r }

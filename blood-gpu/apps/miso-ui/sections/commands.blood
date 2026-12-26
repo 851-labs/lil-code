@@ -46,16 +46,16 @@ priv fn all(wraps: bool) -> Vec<kit.commands.Command> {
     [split, next, find, wrap, keys, close]
 }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = std.f32.min(miso_ui.shelf_width(w), 460.0)
-    miso_ui.shelf(mut v, "Place", ROW, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    let room = std.f32.min(r.shelf(), 460.0)
+    miso_ui.group(mut v, "Place", "", ROW, r, p) { mut v =>
         kit.segmented(
             mut v, "place", "Place", kit.titled(["Editor", "Terminal"]).view_of(), [s.place], kit.Segmented {}, p
         ) { i => .Place(i) }
     }
-    miso_ui.shelf(mut v, "Press keys", 72.0, w, p) { mut v => area(s, room, p, mut v) }
+    miso_ui.group(mut v, "Press keys", "", 72.0, r, p) { mut v => area(s, room, p, mut v) }
     let commands = all(s.wraps)
-    miso_ui.shelf(mut v, "Change them", ROW, w, p) { mut v =>
+    miso_ui.group(mut v, "Change them", "", ROW, r, p) { mut v =>
         v.col("rows", ui.Box { gap: kit.SPACE_S }) { mut v =>
             for i in 0..commands.len() { row(s, i, commands[i], p, mut v) }
             let changed = commands.any { c => s.map.is_changed(c.id) }
@@ -63,7 +63,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.button(mut v, "reset", "Reset All", look, p, .Reset)
         }
     }
-    miso_ui.shelf(mut v, "Elsewhere", ROW, w, p) { mut v =>
+    miso_ui.group(mut v, "Elsewhere", "", ROW, r, p) { mut v =>
         v.row("buttons", ui.Box { gap: kit.SPACE_S }) { mut v =>
             kit.button(mut v, "menu", "Menu", kit.Button { symbol: .ChevronDown, symbol_after: true }, p, .Menu)
             kit.button(mut v, "palette", "Palette", kit.Button {}, p, .Palette(.Open { query: "" }))
@@ -71,7 +71,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.tip(mut v, "tip", s.tips, s.map.tip("split", "Split Pane")) { move m => .Tip(move m) }
         }
     }
-    miso_ui.shelf(mut v, "Saved", 17.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Saved", "", 17.0, r, p) { mut v =>
         let saved = s.map.save()
         let words = if saved.is_empty() { "Nothing is changed." } else { saved.trim().clone() }
         let look = v.style(ui.Style { font: p.font(.MonoSmall), color: .Some(p.secondary) })

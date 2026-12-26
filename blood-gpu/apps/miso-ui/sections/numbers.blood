@@ -11,8 +11,8 @@ pub fn start() -> State {
 }
 priv fn percent(tenths: i64) -> str { "${tenths / 10}.${tenths % 10} %" }
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    miso_ui.shelf(mut v, "Whole numbers", 32.0, w, p) { mut v =>
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    miso_ui.group(mut v, "Whole numbers", "", 32.0, r, p) { mut v =>
         v.row("count", ui.Box { h: .Fixed(32.0), gap: kit.SPACE_S, align: .Center }) { mut v =>
             for (name, by) in [("−100", -100i64), ("−1", -1), ("+1", 1), ("+100", 100), ("+12,345", 12345)] {
                 kit.button(mut v, name, name, kit.Button {}, p, .Add(by))
@@ -20,7 +20,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.rolling(mut v, "n", s.count, kit.RollingLook {}, p)
         }
     }
-    miso_ui.shelf(mut v, "Other texts", 24.0, w, p) { mut v =>
+    miso_ui.group(mut v, "Other texts", "", 24.0, r, p) { mut v =>
         v.row("share", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_S, align: .Center }) { mut v =>
             kit.button(mut v, "less", "Less", kit.Button { use: kit.Use { enabled: s.tenths >= 37 } }, p, .Raise(false))
             kit.button(mut v, "more", "More", kit.Button { use: kit.Use { enabled: s.tenths <= 963 } }, p, .Raise(true))

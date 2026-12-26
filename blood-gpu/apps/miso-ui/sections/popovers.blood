@@ -14,10 +14,9 @@ priv const PLACES: [kit.Placement; 6] = [
     kit.Placement { side: .After, along: .Center, gap: 8.0 }
 ]
 
-pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = miso_ui.shelf_width(w)
-    miso_ui.shelf(mut v, "Places", 28.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 28.0, gap: 12.0 }
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    miso_ui.group(mut v, "Places", "", 28.0, r, p) { mut v =>
+        let f = miso_ui.Flow.even(r.shelf(), NAMES.len(), 104.0, 12.0, 28.0)
         for i in 0..NAMES.len() {
             let b = kit.Button { size: .Large, w: 104.0 }
             f.slot(mut v, 104.0) { mut v =>
@@ -25,12 +24,6 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 kit.button(mut v, "open", NAMES[i], b, p, .Pop(i, .Toggle(at)))
             }
         }
-    }
-    miso_ui.shelf(mut v, "Closing", 17.0, w, p) { mut v =>
-        miso_ui.say(
-            mut v, "help", "Escape, a press elsewhere or the button closes it. A panel is as tall as what is in it.",
-            0.0, p.font(.Body), p.secondary
-        )
     }
 }
 
