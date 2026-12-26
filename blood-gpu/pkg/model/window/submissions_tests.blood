@@ -49,12 +49,12 @@ test "a refused message comes back without a request" {
 test "a stale reply keeps its text and asks for access again" {
     let state = page("")
     state.can_request_approval = true
-    state.threads = [model.workspace.ConversationRow { id: "one", title: "One", model: "Test", head_turn_id: "7" }]
+    state.threads = [model.workspace.ConversationRow { id: "one", title: "One", model: "Test", head_turn_id: .Some(.new("7")) }]
     let window = model.workspace.SavedWindow { selected: "one" }
     window.threads.insert("one", model.workspace.SavedDraft { text: "Go on", access: .Ask })
     let app = App.connect(state, WindowDrafts.new(window, false))
     let (ticket, draft) = sent(app.perform(.Send))
-    assert draft.request is .Some(r) && r.head_turn_id == "7" && r.model == ""
+    assert draft.request is .Some(r) && r.head_turn_id == Option.Some(model.TurnId.new("7")) && r.model == ""
     let _ = app.perform(.Reply { ticket, result: .Err(.StaleTurn) })
     assert app.draft().text == "Go on" && app.draft().access == model.conversation.Access.None
         && app.drafts.input("one").request.is_none()
@@ -99,7 +99,7 @@ test "a failed save sends nothing, and saving again doesn't retry" {
     assert app.perform(.Send).is_empty()
     assert writes(app.perform(.Saved { ok: false })) == ""
     let first = app.drafts.value.fresh.clone()
-    assert !app.busy() && app.drafts.problem && first.request is .Some(r) && r.id == "a1-request-1" && r.model == "Original"
+    assert !app.busy() && app.drafts.problem && first.request is .Some(r) && r.id.text == "a1-request-1" && r.model == "Original"
     assert writes(app.perform(.RetrySave)) == "pending flush"
     assert writes(app.perform(.Saved { ok: true })) == "" && !app.drafts.problem
 

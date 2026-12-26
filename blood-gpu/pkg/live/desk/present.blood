@@ -144,7 +144,7 @@ priv fn live.link.Snapshot.row(
     let row = model.workspace.ConversationRow {
         id: t.thread_id.text.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned
         age: age(t.updated_at, now)
-        updated_at: t.updated_at, head_turn_id: t.turn_id.text.clone()
+        updated_at: t.updated_at, head_turn_id: .Some(t.turn_id.clone())
         input: model.conversation.Input {
             worktree: t.location.checkout() is .NewWorktree, base: t.location.base.clone() ?? "HEAD"
         }

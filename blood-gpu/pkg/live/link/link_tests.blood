@@ -103,7 +103,9 @@ priv fn use_link(l: Link) needs { Bell } fails { live.service.Failure } {
     assert shown.can_send && shown.threads[0].messages.len() >= 2
     let draft = model.workspace.SavedDraft {
         text: "again"
-        request: .Some(model.workspace.SavedRequest { id: "blood-2", head_turn_id: shown.threads[0].head_turn_id.clone() })
+        request: .Some(model.workspace.SavedRequest {
+            id: .new("blood-2"), head_turn_id: shown.threads[0].head_turn_id.clone()
+        })
     }
     let job = try done.job(
         .new(2), model.workspace.ConversationRequest { thread: thread.text.clone(), action: .Submit(draft) }, scope, 0
@@ -170,7 +172,8 @@ test "a link connects only when asked, and says why it can’t" {
                 near.refresh()
                 near.connect()
                 let why = try near.until() { w => w.phase is .Failed { .. } }
-                assert why is .Ok(w) && w.phase == .Failed { failure: live.service.problem(.Helper) } && w.generation == 2
+                assert why is .Ok(w) && w.phase == .Failed { failure: live.service.problem(.Helper) }
+                    && w.generation == 2
                 // Neither this nor the message waits for a later connection.
                 near.refresh()
                 near.send(.Arrange { ticket: .new(9), edit: .Create { id: .new("temporary"), name: "Work" } })

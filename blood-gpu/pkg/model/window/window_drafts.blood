@@ -65,14 +65,14 @@ fn WindowDrafts.edit_while_connecting(mut d: WindowDrafts, text: str) {
 
 /// Gives the draft a request ID. A retry keeps its first ID, model and prior turn.
 pub fn WindowDrafts.begin_submission(
-    mut d: WindowDrafts, id: str, initial_model: str, head_turn_id: str
+    mut d: WindowDrafts, id: str, initial_model: str, head: Option<model.TurnId>
 ) -> Option<model.workspace.SavedDraft> {
     let draft = d.input(id)
     if d.value.selected != id || !model.words.has_message(draft.text) { return .None }
     if draft.request.is_none() {
         d.requests += 1
-        let request = model.workspace.SavedRequest { id: "${d.session}request-${d.requests}" }
-        if id.is_empty() { request.model = initial_model.clone() } else { request.head_turn_id = head_turn_id.clone() }
+        let request = model.workspace.SavedRequest { id: .new("${d.session}request-${d.requests}") }
+        if id.is_empty() { request.model = initial_model.clone() } else { request.head_turn_id = head.clone() }
         draft.request = .Some(move request)
     }
     d.replace(draft.clone(), id)

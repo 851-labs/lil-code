@@ -40,7 +40,7 @@ pub struct ConversationRow {
     pub pinned: bool = false
     pub age: str = ""
     pub updated_at: u64 = 0
-    pub head_turn_id: str = ""
+    pub head_turn_id: Option<model.TurnId> = .None
     /// Set for a conversation that belongs to another account.
     pub owner: Option<ConnectedAccount> = .None
     pub needs_review: bool = false

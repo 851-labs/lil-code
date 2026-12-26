@@ -19,7 +19,8 @@ priv fn open() -> WindowScope { WindowScope { selected: model.ThreadId.new("t") 
 test "a finished conversation can be continued, a running one stopped" {
     let done = in_state("completed")?.show(open(), 65_000)
     assert done.can_send && !done.can_stop && done.has_older && done.notice.is_empty()
-    assert done.threads[0].messages.len() == 2 && done.threads[0].head_turn_id == "u2" && done.threads[0].age == "1m"
+    assert done.threads[0].messages.len() == 2 && done.threads[0].head_turn_id == Option.Some(model.TurnId.new("u2"))
+        && done.threads[0].age == "1m"
     let running = in_state("running")?.show(open(), 0)
     assert !running.can_send && running.can_stop && running.threads[0].status is .Working
     let failed = in_state("failed")?.show(open(), 0)

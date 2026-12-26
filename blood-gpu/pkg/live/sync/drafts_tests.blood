@@ -8,7 +8,7 @@ const HERE: DraftScope = DraftScope {
 /// What a window saves right before it sends "hello".
 priv fn submitted(loaded: LoadedDrafts) -> model.window.WindowDrafts {
     let d = loaded.editor(model.workspace.SavedWindow { id: "w", fresh: model.workspace.SavedDraft { text: "hello" } })
-    let _ = d.begin_submission("", "gpt", "")
+    let _ = d.begin_submission("", "gpt", .None)
     d
 }
 
@@ -20,7 +20,7 @@ test "every window and every launch starts its request IDs with something new" {
         assert first.session != second.session && first.session.len() > 32
         let (one, other) = (submitted(first), submitted(second))
         assert one.value.fresh.request is .Some(a) && other.value.fresh.request is .Some(b) && a.id != b.id
-            && a.id.starts_with(first.session)
+            && a.id.text.starts_with(first.session)
     }
 }
 
@@ -34,7 +34,7 @@ test "an unconfirmed message comes back after a restart with its first request I
         let loaded = load_drafts(folder.path(), HERE)?
         let after = loaded.editor(loaded.windows[0].clone())
         assert after.value.fresh == before.value.fresh
-        assert after.begin_submission("", "another model", "") == .Some(before.value.fresh.clone())
+        assert after.begin_submission("", "another model", .None) == .Some(before.value.fresh.clone())
         assert load_drafts(
             folder.path(), DraftScope { account: model.AccountId.new("b"), ..HERE.clone() }
         )?.windows.is_empty()

@@ -116,7 +116,7 @@ priv fn Floor.turn_disk(mut f: Floor) {
     match errand {
         .Save { ticket, scope, window } => {
             f.disk.retain { d => d.0 != scope || d.1.id != window.id }
-            if window.fresh.request is .Some(r) { f.kept.insert(r.id.clone(), window.fresh.text.clone()) }
+            if window.fresh.request is .Some(r) { f.kept.insert(r.id.text.clone(), window.fresh.text.clone()) }
             f.disk.push((scope.clone(), window.for_recovery()))
             f.news.push(.Saved { ticket, ok: true })
         }

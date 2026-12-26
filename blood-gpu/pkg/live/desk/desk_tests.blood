@@ -125,7 +125,7 @@ test "a message is saved before it is sent, and no two windows share a request I
 
 test "a message the last launch couldn’t confirm is offered again under its old ID" {
     let draft = model.workspace.SavedDraft {
-        text: "hello", request: .Some(model.workspace.SavedRequest { id: "old-1", model: "gpt" })
+        text: "hello", request: .Some(model.workspace.SavedRequest { id: .new("old-1"), model: "gpt" })
     }
     let (d, window, p) = seated([model.workspace.SavedWindow { id: "w", fresh: draft }])?
     assert p.app.state.recovery == .Some(.Retry) && !p.app.can_send("hello")

@@ -13,9 +13,9 @@ namespace model.workspace
 
 /// What a retry must repeat, even if another window has moved the thread forward.
 @derive(Eq, std.Json) pub struct SavedRequest {
-    pub id: str
-    /// The turn this message replies to. Empty for a new conversation.
-    pub head_turn_id: str = ""
+    pub id: model.RequestId
+    /// The turn this message replies to, unless it starts a conversation.
+    pub head_turn_id: Option<model.TurnId> = .None
     /// The model a new conversation starts with. Empty for a reply.
     pub model: str = ""
 }

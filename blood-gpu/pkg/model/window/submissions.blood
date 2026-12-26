@@ -70,7 +70,7 @@ priv fn App.message(
     if !kept.matches_input(model.workspace.SavedDraft.from_input(input.input())) || kept.request.is_some() != retries {
         return .None
     }
-    let head = if app.row(thread) is .Some(row) { row.head_turn_id.clone() } else { "" }
+    let head: Option<model.TurnId> = if app.row(thread) is .Some(row) { row.head_turn_id.clone() } else { .None }
     app.drafts.begin_submission(thread, app.state.initial_model, head)
 }
 

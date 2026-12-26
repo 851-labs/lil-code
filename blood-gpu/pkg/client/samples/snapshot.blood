@@ -13,7 +13,7 @@ fn SampleWorkspace.snapshot(
     let can_reopen = w.displaced.get_view(scope) is .Some(waiting) && !waiting.is_empty()
     state.notice = if can_reopen { "Reopen Saved Draft" } else { "" }
     state.recovery = if can_reopen { .Some(.ReopenDraft) } else { .None }
-    for row in mut state.threads { row.head_turn_id = "${row.updated_at}" }
+    for row in mut state.threads { row.head_turn_id = .Some(.new("${row.updated_at}")) }
 
     let sources: Map<str, SampleScope> = Map.new()
     for row in state.threads { sources.insert(row.id.clone(), scope.clone()) }
@@ -118,7 +118,7 @@ priv fn SampleWorkspace.submit(
     mut w: SampleWorkspace, draft: model.workspace.SavedDraft, existing: Option<model.workspace.ConversationRow>,
     state: model.workspace.ConnectedState
 ) -> Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure> {
-    let head = if draft.request is .Some(r) { r.head_turn_id.clone() } else { "" }
+    let head: Option<model.TurnId> = if draft.request is .Some(r) { r.head_turn_id.clone() } else { .None }
     let row = if existing is .Some(open) {
         if open.head_turn_id != head { return .Err(.StaleTurn) }
         open.clone()

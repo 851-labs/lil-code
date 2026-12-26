@@ -37,9 +37,9 @@ test "permissions and selection are checked before the editor changes" {
 
 test "a retry and a late receipt touch only the draft they belong to" {
     let d = editor(model.workspace.SavedWindow { fresh: model.workspace.SavedDraft { text: "café", access: .ReadOnly } })
-    let .Some(first) = d.begin_submission("", "old", "") else { fail NotFound {} }
+    let .Some(first) = d.begin_submission("", "old", .None) else { fail NotFound {} }
     d.edit_while_connecting("Must not replace a pending request")
-    let .Some(retry) = d.begin_submission("", "new", "") else { fail NotFound {} }
+    let .Some(retry) = d.begin_submission("", "new", .None) else { fail NotFound {} }
     assert retry == first
     assert first.request is .Some(r) && r.model == "old"
     // The same letters in other bytes are another message.
@@ -55,14 +55,14 @@ test "a retry keeps the original turn and a conflict needs new consent" {
     let threads: Map<str, model.workspace.SavedDraft> = Map.new()
     threads.insert("t", model.workspace.SavedDraft { text: "Review", access: .Ask })
     let d = editor(model.workspace.SavedWindow { selected: "t", threads: move threads })
-    let .Some(original) = d.begin_submission("t", "ignored", "a") else { fail NotFound {} }
-    let .Some(retry) = d.begin_submission("t", "ignored", "b") else { fail NotFound {} }
+    let .Some(original) = d.begin_submission("t", "ignored", .Some(.new("a"))) else { fail NotFound {} }
+    let .Some(retry) = d.begin_submission("t", "ignored", .Some(.new("b"))) else { fail NotFound {} }
     assert original == retry
-    assert retry.request is .Some(r) && r.head_turn_id == "a" && r.model == ""
+    assert retry.request is .Some(r) && r.head_turn_id == Option.Some(model.TurnId.new("a")) && r.model == ""
     assert d.reject_stale(original, "t")
     let review = d.input("t")
     assert review == model.workspace.SavedDraft { text: "Review" }
-    let .Some(replacement) = d.begin_submission("t", "ignored", "b") else { fail NotFound {} }
+    let .Some(replacement) = d.begin_submission("t", "ignored", .Some(.new("b"))) else { fail NotFound {} }
     assert replacement.request != original.request
     d.select("")
     d.edit_while_connecting("Keep this")
@@ -148,9 +148,9 @@ test "any order of edits, sends and answers loses no text and reuses no request"
             2 => {
                 let open = d.value.selected.clone()
                 let first = d.input(open).request.is_none()
-                if d.begin_submission(open, "m", "u$step") is .Some(draft) {
+                if d.begin_submission(open, "m", .Some(.new("u$step"))) is .Some(draft) {
                     let request = draft.request.clone() ?? fail NotFound {}
-                    assert used.insert(request.id.clone()) == first
+                    assert used.insert(request.id.text.clone()) == first
                     sent.push((open, draft))
                 }
             }
