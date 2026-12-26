@@ -1,0 +1,13 @@
+/// The composer: the text, what goes with it, and where it goes.
+Package {
+    name: "client.composer"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }, Dep { name: "core" }
+        Dep { name: "model" }, Dep { name: "model.accounts" }, Dep { name: "model.drafts" }
+        Dep { name: "client.chrome", allow_ffi: true }, Dep { name: "client.shortcuts", allow_ffi: true }
+    ]
+    test_deps: [
+        Dep { name: "client.samples", allow_ffi: true }, Dep { name: "client.workspace" }
+        Dep { name: "brand", allow_ffi: true }
+    ]
+}
