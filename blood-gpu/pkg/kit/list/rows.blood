@@ -122,6 +122,9 @@ pub fn Rows.focus_id(r: Rows) -> ui.Id { r.box.child("rows") }
 pub fn Rows.row_id(r: Rows, key: u64) -> ui.Id { r.focus_id().child("row").index(key) }
 pub fn Rows.count(r: Rows) -> u64 { r.heights.count() }
 
+/// Whether `lay` will ask where any row went: one is chosen, held or about to come into sight.
+pub fn Rows.follows(r: Rows) -> bool { !r.picks.is_new() || r.pending is .Some(_) || r.grab is .Some(_) }
+
 /// Other rows, or other heights. `to` says which number an old row has now, or that it is gone: what is chosen
 /// and what is dragged go along.
 pub fn Rows.lay(mut r: Rows, move heights: Heights, to: |u64| -> Option<u64>) {

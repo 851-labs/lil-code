@@ -19,6 +19,8 @@ pub struct Picks {
 
 pub fn Picks.new(many: bool) -> Picks { Picks { many } }
 pub fn Picks.has(s: Picks, row: u64) -> bool { s.runs.any({ r => row >= r.from && row < r.to }) }
+/// Nothing is chosen, and the keyboard is on no row.
+fn Picks.is_new(s: Picks) -> bool { s.runs.is_empty() && s.anchor is .None && s.cursor is .None }
 /// How many rows are chosen. Headers in the middle of a run count too.
 pub fn Picks.count(s: Picks) -> u64 {
     let n: u64 = 0

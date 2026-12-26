@@ -106,8 +106,8 @@ pub fn State.new(name: str, move columns: Vec<Column>, move o: Options = Options
 
 /// The rows from top to bottom. What was chosen and still is there stays chosen.
 pub fn State.show(mut s: State, move ids: Vec<str>) {
-    let places = std.Map.with_capacity<str, u64>(ids.len())
-    for i in 0..ids.len() { places.insert(ids[i].clone(), i) }
+    let places = std.Map.new<str, u64>()
+    if s.rows.follows() { for i in 0..ids.len() { places.insert(ids[i].clone(), i) } }
     let old = std.mem.replace(mut s.ids, move ids)
     if old != s.ids { s.corner = .None }
     s.rows.lay(.Same { h: s.o.row, count: s.ids.len() }, { i => places.lookup(old[i]) })

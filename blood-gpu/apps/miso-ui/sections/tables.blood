@@ -162,11 +162,16 @@ priv fn State.heed(mut s: State, move out: kit.table.Out, mut cmds: ui.Cmds<Msg>
     }
 }
 priv fn State.sort(mut s: State, o: kit.table.Sort) {
-    let by: view str = o.by
+    // Names are compared once, and then the rows only by numbers.
+    let names: [u64; 7] = [0, 1, 2, 3, 4, 5, 6]
+    names.sort_by({ a, b => PLANTS[a].cmp(PLANTS[b]) })
+    let place: [u64; 7] = [0; 7]
+    for i in 0..names.len { place[names[i]] = i }
+    let column = match o.by { "plant" => PLANT, "weight" => WEIGHT, "state" => STATE, _ => NUMBER }
     s.harvests.sort_by({ a, b =>
-        let up = match by {
-            "plant" => PLANTS[a.plant].cmp(PLANTS[b.plant]), "weight" => a.grams.cmp(b.grams)
-            "state" => a.state.cmp(b.state), _ => a.id.cmp(b.id)
+        let up = match column {
+            PLANT => place[a.plant].cmp(place[b.plant]), WEIGHT => a.grams.cmp(b.grams)
+            STATE => a.state.cmp(b.state), _ => a.id.cmp(b.id)
         }
         // What is equal stays in the order of its numbers.
         let up = if up == .Equal { a.id.cmp(b.id) } else { up }
