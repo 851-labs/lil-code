@@ -95,5 +95,8 @@ impl Db {
 #[test]
 fn summaries_search_the_thread_range_and_join_each_setting_by_key() {
     let key = "sqlite_autoindex_record_1";
-    crate::assert_plan(SUMMARIES, &[key, key, key, key, "thread_binding"]);
+    crate::assert_plan(
+        SUMMARIES,
+        &[key, key, key, key, "SEARCH c USING PRIMARY KEY"],
+    );
 }
