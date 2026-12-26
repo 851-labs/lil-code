@@ -289,7 +289,8 @@ priv fn Nodes.end_of_chain(s: Nodes, top: u64) -> u64 {
     let i = top
     if !s.joins { return i }
     // The row for something new comes right below its folder, so that one ends the chain.
-    while s.draft != .Some(i) && s.all[i].node.folder && s.all[i].kids.len() == 1 && s.all[s.all[i].kids[0]].node.folder {
+    while s.draft != .Some(i) && s.all[i].node.folder && s.all[i].kids.len() == 1
+        && s.all[s.all[i].kids[0]].node.folder {
         i = s.all[i].kids[0]
     }
     i

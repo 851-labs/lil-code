@@ -401,7 +401,10 @@ priv fn State.heed(mut s: State, move e: kit.list.Event, mut cmds: ui.Cmds<Msg>)
             s.open_row(row, how is .Pointer, mut cmds)
         }
         .Menu(row) => .Some(.Menu(match row { .Some(i) => s.id_of(s.nodes.lines[i].node), .None => .None }))
-        .Lifted { row, how } => if s.nodes.lines[row].node == DRAFT { .None } else { .Some(.Carry(how.carry(s.nodes.all[s.nodes.lines[row].node].node.id))) }
+        .Lifted { row, how } => {
+            let id = s.id_of(s.nodes.lines[row].node)?
+            .Some(.Carry(how.carry(id)))
+        }
         .Carried(m) => .Some(.Carry(move m))
         .Key { .. } => .None
     }
@@ -438,7 +441,10 @@ priv fn State.key(mut s: State, key: ui.KeyIn, mods: ui.Mods, mut cmds: ui.Cmds<
             s.begin_rename(id, mut cmds)
             .Mine(.None)
         }
-        .Backspace => if !mods.cmd { .Other } else { .Mine(if s.rows.picks.count() > 0 { .Some(.Remove) } else { .None }) }
+        .Backspace => {
+            if !mods.cmd { return .Other }
+            .Mine(if s.rows.picks.count() > 0 { .Some(.Remove) } else { .None })
+        }
         _ => .Other
     }
 }
