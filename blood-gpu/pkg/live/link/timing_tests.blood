@@ -157,7 +157,7 @@ priv fn quit_at_work(l: Ends) -> (bool, Vec<Update>) needs { std.tasks.Tasks, Pl
     Play.change() { w => w.delay_ms = 60_000 }
     tell(l.sign_ins, live.accounts.SignInNote.Start { ticket: 1, provider: .Claude, program: "/claude" })
     for i in 0..3 {
-        tell(l.jobs, Job.Arrange { ticket: 10 + i, edit: .Create { id: "temporary", name: "Work" } })
+        tell(l.jobs, Job.Arrange { ticket: 10 + i, edit: .Create { id: .new("temporary"), name: "Work" } })
     }
     after(200)
     for i in 0..5 {
