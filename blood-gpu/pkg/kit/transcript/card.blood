@@ -49,7 +49,7 @@ fn draw_card(mut v: ui.View<Msg>, g: Ground, r: RowArt, c: Card) {
     let at = kit.open_at(mut v, "card", r.x, r.y)
     let size = ui.Box { w: .Fixed(w), h: .Fixed(h), justify: .SpaceBetween }
     let card = v.open_col(
-        "all", ui.Box { style: v.style(ui.Style { bg: .Some(g.p.ink(0.031)), radius: 12.0 }), ..size },
+        "all", ui.Box { style: v.style(ui.Style { bg: .Some(g.p.ink(0.031)), radius: g.p.corner(12.0) }), ..size },
     )
     let pad = ui.Insets { left: CARD_PAD, top: CARD_TOP, right: CARD_PAD }
     let ink = g.p.label

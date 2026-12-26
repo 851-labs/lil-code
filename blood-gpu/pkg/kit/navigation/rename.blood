@@ -34,7 +34,7 @@ fn State.draw_editor(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32, now:
     let style = v.style(ui.Style {
         bg: .Some(p.content), hover_bg: .Some(p.content), pressed_bg: .Some(p.content)
         color: .Some(p.label), caret_ink: .Some(p.accent), font: p.font(.Body)
-        radius: 5.0, border_w: 1.0, border: .Some(p.accent)
+        radius: p.m.radii.field, border_w: 1.0, border: .Some(p.accent)
         pad: ui.Insets { left: 5.0, top: 2.0, right: 5.0, bottom: 2.0 }
     })
     let id = kit.field_id(v.scope_id())

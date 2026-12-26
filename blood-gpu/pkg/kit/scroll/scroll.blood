@@ -148,8 +148,8 @@ pub fn knob_ink(p: kit.Palette) -> ui.Color { p.ink(if p.dark { 0.549 } else { 0
 priv fn scroller<Msg>(mut v: ui.View<Msg>, p: kit.Palette, spec: Spec, down: bool, clear: ui.Insets) {
     // The engine scrolls a view sideways only if it has a scroller for that. A bare one has no size.
     let (track, knob) = if spec.bare { (ui.Color.clear(), ui.Color.clear()) } else { (track_ink(p), knob_ink(p)) }
-    let track = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(track) })
-    let knob = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(knob) })
+    let track = v.style(ui.Style { radius: p.corner(5.5), opacity: 0.0, bg: .Some(track) })
+    let knob = v.style(ui.Style { radius: p.corner(5.5), opacity: 0.0, bg: .Some(knob) })
     let z = if spec.bare { 0.0 } else { ui.engine.BAR_ZONE }
     let bar = if down {
         v.open_row(ui.engine.BAR_Y_KEY, ui.Box { h: .Fill, justify: .End, pad: clear })

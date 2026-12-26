@@ -529,10 +529,10 @@ priv fn draw_panel<Msg: std.Clone>(
     mut v: ui.View<Msg>, s: MenuState, nodes: [ui.MenuNode], m: MenuPanel, at: MenuSpot, p: Palette,
     send: |MenuMsg| -> Msg
 ) {
-    let box = v.style(ui.Style { overlay: true, radius: DRAWN_RADIUS, squircle: true })
+    let box = v.style(ui.Style { overlay: true, radius: p.corner(DRAWN_RADIUS), squircle: true })
     let g = open_place(mut v, "panel ${at.level}", m.at, box)
     v.glass(
-        "glass", ui.GlassLook { id: at.glass + at.level.to_u32(), radius: DRAWN_RADIUS, lift: 0.5 }, .Fill, .Fill
+        "glass", ui.GlassLook { lift: 0.5, ..p.glass(at.glass + at.level.to_u32(), p.corner(DRAWN_RADIUS)) }, .Fill, .Fill
     )
     let pad = ui.Insets { left: 0.0, top: MENU_INSET, right: 0.0, bottom: MENU_INSET }
     kit.scroll.area(

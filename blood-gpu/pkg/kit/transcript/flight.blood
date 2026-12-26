@@ -119,7 +119,7 @@ priv fn draw_flight(mut v: ui.View<Msg>, g: Ground, shown: Shown, f: Flight) {
     let near = ui.clamp01(y)
     let air = 4.0 * near * (1.0 - near)
     let bubble = ui.Style {
-        radius: std.num.min(kit.RADIUS_BUBBLE, r.h / 2.0), bg: .Some(g.p.tone(kit.markdown.FILL))
+        radius: g.p.corner(std.num.min(kit.RADIUS_BUBBLE, r.h / 2.0)), bg: .Some(g.p.tone(kit.markdown.FILL))
         opacity: ui.clamp01(y * 3.0)
         shadow_blur: 24.0 * air, shadow_dy: 8.0 * air, shadow_alpha: g.p.shadow(0.22 * air)
     }

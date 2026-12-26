@@ -184,7 +184,7 @@ priv fn dialog_veil<Msg>(mut v: ui.View<Msg>, key: str, o: Dialog, at: ui.Rect, 
 priv fn dialog_face(o: Dialog, p: Palette) -> ui.Style {
     let edge = p.dark || p.contrast
     ui.Style {
-        radius: DIALOG_RADIUS, squircle: true, bg: .Some(raised(p, p.window)), clip_children: true
+        radius: p.corner(DIALOG_RADIUS), squircle: true, bg: .Some(raised(p, p.window)), clip_children: true
         border: if edge { .Some(p.separator) } else { .None }, border_w: if edge { 0.5 } else { 0.0 }
         shadow_blur: 34.0, shadow_dy: 12.0, shadow_alpha: p.shadow(0.3)
         enter_dy: if p.reduce_motion { 0.0 } else if o.place is .Top { -16.0 } else { 10.0 }, transition: .Curve(FADE)

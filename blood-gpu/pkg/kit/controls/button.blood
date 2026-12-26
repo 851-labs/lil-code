@@ -155,7 +155,7 @@ pub fn link<Msg>(mut v: ui.View<Msg>, key: str, label: str, u: Use, p: Palette, 
     let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)
     v.stack(
-        key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: 3.0, focus_for: id }) }
+        key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: p.corner(3.0), focus_for: id }) }
     ) { mut v =>
         let under = ui.clamp01(v.spring("under", flag(f.hover), ui.motion.SNAP))
         let press = ui.clamp01(v.spring("press", flag(f.press), p.moves(PRESS)))

@@ -5,7 +5,7 @@ priv fn patch_ink(line: str) -> kit.markdown.Ink {
     if line.starts_with("+") {
         .Added
     } else if line.starts_with("-") {
-        .String
+        .Removed
     } else if line.starts_with("@") {
         .Number
     } else {
@@ -46,7 +46,7 @@ test "a patch has a line for each of its lines, in their colors" {
     }
     assert doc.blocks.len() == 5
     let inks = [kit.markdown.ink_of(p.spans[0].mark) for p in doc.pieces]
-    assert inks == [.Number, .Context, .Context, .String, .Added]
+    assert inks == [.Number, .Context, .Context, .Removed, .Added]
     assert doc.piece_text(doc.pieces[2]).is_empty() && doc.piece_text(doc.pieces[4]) == "+three"
 }
 

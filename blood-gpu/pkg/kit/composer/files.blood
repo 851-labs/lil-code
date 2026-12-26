@@ -69,11 +69,11 @@ priv fn draw_file(mut v: ui.View<Msg>, setup: Setup, i: u64, row: ui.Id, most: f
     let picture = file.kind is .Image
     let w = std.num.min(most, if picture { picture_w(file) } else { CHIP_W })
     let look = v.style(ui.Style {
-        radius: FILE_RADIUS, clip_children: true, bg: .Some(p.quaternary), fade_enter: true, focus_for: me
+        radius: p.corner(FILE_RADIUS), clip_children: true, bg: .Some(p.quaternary), fade_enter: true, focus_for: me
     })
     v.stack("file $i", ui.Box { w: .Fixed(w), h: .Fixed(FILE_H), style: look }) { mut v =>
         if picture { draw_picture(mut v, file, w) } else { draw_name(mut v, file, w, p) }
-        let edge = v.style(ui.Style { radius: FILE_RADIUS, border: .Some(p.separator), border_w: 1.0 })
+        let edge = v.style(ui.Style { radius: p.corner(FILE_RADIUS), border: .Some(p.separator), border_w: 1.0 })
         v.rect("edge", ui.Box { w: .Fill, h: .Fill, style: edge })
         if !setup.read_only { draw_cross(mut v, file, w, p) }
     }
@@ -154,7 +154,7 @@ fn draw_drop_light(mut v: ui.View<Msg>, me: ui.Id, w: f32, h: f32, p: kit.Palett
     let lit = ui.clamp01(v.spring("drop light", if over { 1.0 } else { 0.0 }, ui.motion.SNAP))
     if lit <= 0.0 { return }
     let _ = v.paint_rect(ui.PaintRect {
-        at: ui.Rect.new(0.0, 0.0, w, h), radius: kit.RADIUS_COMPOSER, fill: p.accent.scale_alpha(0.10 * lit)
+        at: ui.Rect.new(0.0, 0.0, w, h), radius: p.corner(kit.RADIUS_COMPOSER), fill: p.accent.scale_alpha(0.10 * lit)
         border_w: 2.0, border_color: p.accent.scale_alpha(lit)
     })
 }

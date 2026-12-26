@@ -138,7 +138,7 @@ priv fn draw_text(mut v: ui.View<Msg>, g: Ground, r: RowArt) {
     let shown = r.shown
     if r.row.shape is .Prompt {
         let b = shown.bubble
-        let round = std.num.min(kit.RADIUS_BUBBLE, b.h / 2.0)
+        let round = g.p.corner(std.num.min(kit.RADIUS_BUBBLE, b.h / 2.0))
         kit.fill(mut v, ui.Rect.new(r.x + b.x, r.y, b.w, b.h), g.p.ink(kit.markdown.FILL), round)
     }
     let a = g.art(r)

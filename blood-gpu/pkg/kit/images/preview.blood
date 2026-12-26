@@ -35,7 +35,7 @@ pub fn preview<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, p: kit.Palette
                 )
             } else {
                 v.stack("image", ui.Box { w: .Fixed(room.w), h: .Fixed(room.h) }) { mut v =>
-                    face(mut v, i, room, THUMB_RADIUS, 1.0, p)
+                    face(mut v, i, room, p.corner(THUMB_RADIUS), 1.0, p)
                 }
             }
             v.describe_role(.Image)
@@ -65,7 +65,7 @@ pub fn preview_sheet<Msg: std.Clone>(
         v.describe_name(i.name)
         v.key(.Escape, ui.Mods {}, done.clone())
         let face = v.style(ui.Style {
-            radius: SHEET_RADIUS, bg: .Some(p.window), clip_children: true
+            radius: p.corner(SHEET_RADIUS), bg: .Some(p.window), clip_children: true
             border: if p.dark { .Some(p.separator) } else { .None }, border_w: if p.dark { 0.5 } else { 0.0 }
             shadow_blur: 34.0, shadow_dy: 12.0, shadow_alpha: p.shadow(0.3)
             enter_dy: if p.reduce_motion { 0.0 } else { 10.0 }, transition: .Curve(kit.FADE)

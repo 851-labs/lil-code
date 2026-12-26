@@ -182,7 +182,9 @@ pub fn Metrics.font(m: Metrics, t: Text, face: u8 = ui.FACE_REGULAR) -> ui.Font 
 }
 
 /// The corner of what is a capsule on the Mac, `h` tall.
-pub fn Palette.pill(p: Palette, h: f32) -> f32 { std.num.min(p.m.radii.pill, h / 2.0) }
+pub fn Palette.pill(p: Palette, h: f32) -> f32 { p.corner(h / 2.0) }
+/// A corner of its own size, `r` on the Mac: no rounder than the theme lets a capsule be.
+pub fn Palette.corner(p: Palette, r: f32) -> f32 { std.num.min(r, p.m.radii.pill) }
 
 /// A shadow's strength in this theme: `shadow_alpha: p.shadow(0.2)`.
 pub fn Palette.shadow(p: Palette, alpha: f32) -> f32 { ui.clamp01(alpha * p.m.shadow) }

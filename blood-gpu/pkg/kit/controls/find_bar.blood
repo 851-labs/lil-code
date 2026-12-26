@@ -186,7 +186,7 @@ priv fn Matching.has(m: Matching, which: FindSwitch) -> bool {
 priv fn find_switch(mut v: ui.View<FindMsg>, name: str, sign: str, on: bool, p: Palette, move msg: FindMsg) {
     let id = touch_id(v.scope_id().child("switch"))
     let f = feel(mut v, id, Use {}, p)
-    let box = v.style(ui.Style { radius: 4.0, focus_for: id })
+    let box = v.style(ui.Style { radius: p.corner(4.0), focus_for: id })
     v.stack("switch", ui.Box { w: .Fixed(FIND_SWITCH), h: .Fixed(FIND_SWITCH), style: box }) { mut v =>
         let r = ui.Rect.new(0.0, 0.0, FIND_SWITCH, FIND_SWITCH).inset(1.0)
         if on {
