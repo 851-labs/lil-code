@@ -45,8 +45,6 @@ struct State {
     /// What the window looks like now.
     dark: bool = false
     look_set: ui.Appearance = .System
-    /// `--probe`: only moving glass between marks.
-    probe: bool = false
     /// `--pictures`: the sections left to draw, each in one look.
     poses: Vec<(u64, ui.Appearance)> = []
     tools: replay.tools.Tools = replay.tools.Tools.new()

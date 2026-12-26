@@ -586,7 +586,6 @@ priv fn exercise_audit_zero_alloc(
         expected_rect, viewport, ui.engine.QUAD_RECT, 0, 0.0, 0.0, clear, clear, 10.0, 2.0, 0.5, 1.0
     )
     let glass_shadow = ui.engine.QuadInst { kind: ui.engine.QUAD_GLASS, ..shadow_quad }
-    let vibrancy_quad = ui.engine.QuadInst { kind: ui.engine.QUAD_VIBRANCY, ..filled_quad }
     let material_quad = ui.engine.QuadInst {
         kind: ui.engine.QUAD_MATERIAL_BASE + 1, ..hidden_quad
     }
@@ -600,7 +599,6 @@ priv fn exercise_audit_zero_alloc(
     assert !audit_quad_visible(unfrosted_quad)
     assert audit_quad_visible(shadow_quad)
     assert !audit_quad_visible(glass_shadow)
-    assert !audit_quad_visible(vibrancy_quad)
     assert audit_quad_visible(material_quad)
     assert !audit_quad_visible(invalid_material)
 

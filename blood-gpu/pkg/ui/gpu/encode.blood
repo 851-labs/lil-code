@@ -202,16 +202,14 @@ priv fn resolve_backdrop_lin_y(decl: ui.engine.Decl, shown: ui.engine.Shown, the
         let pk = shown.kind[p]
         if !(pk is ui.engine.Kind.Text | ui.engine.Kind.Spacer | ui.engine.Kind.Icon | ui.engine.Kind.Surface { slot: _ }) {
             let pa = shown.alpha[p]
-            if !shown.style[p].vibrancy {
-                if shown.style[p].gradient is .Some(g) {
-                    if 0.5 * (g.from.a + g.to.a) * pa >= 0.5 {
-                        break 0.5 * (lin_y(g.from) + lin_y(g.to))
-                    }
-                } else {
-                    let fill = resolve_quad_fill(shown.style[p], pk is ui.engine.Kind.Button, paint_state(shown.state[p], shown.focus_visible), theme)
-                    if fill.a * pa >= 0.5 {
-                        break lin_y(fill)
-                    }
+            if shown.style[p].gradient is .Some(g) {
+                if 0.5 * (g.from.a + g.to.a) * pa >= 0.5 {
+                    break 0.5 * (lin_y(g.from) + lin_y(g.to))
+                }
+            } else {
+                let fill = resolve_quad_fill(shown.style[p], pk is ui.engine.Kind.Button, paint_state(shown.state[p], shown.focus_visible), theme)
+                if fill.a * pa >= 0.5 {
+                    break lin_y(fill)
                 }
             }
         }
@@ -255,7 +253,7 @@ pub fn tint_alpha_u8(tint: ui.IconTint, alpha: f32) -> u8 {
     }
 }
 
-/// Returns the colored border overlay emitted for a non-vibrancy gradient node, if any.
+/// Returns the colored border overlay emitted for a gradient node, if any.
 /// `QuadInst` is a fixed 80-byte ABI with two color slots (`fill` and `second_ink`), both used by
 /// `QUAD_GRADIENT` for its two color stops across Metal, WGSL, HLSL, and Canvas 2D (which only
 /// render a white inner rim via `border.x` + `shadow.y`), so an explicit non-clear `border` is
@@ -264,7 +262,7 @@ pub fn tint_alpha_u8(tint: ui.IconTint, alpha: f32) -> u8 {
 @inline
 @budget(max_heap_allocs: 0)
 priv fn gradient_border(st: ui.Style, state: u8) -> Option<ui.Color> {
-    if st.vibrancy || !(st.gradient is .Some(_)) || !(ui.nonneg_f32(st.border_w) > 0.0) { return .None }
+    if !(st.gradient is .Some(_)) || !(ui.nonneg_f32(st.border_w) > 0.0) { return .None }
     match resolve_quad_border(st, state) {
         .Some(bc) => if bc.a > 0.0 { .Some(bc) } else { .None }
         .None => .None
@@ -284,7 +282,7 @@ priv fn border_visible(c: Option<ui.Color>) -> bool {
 @inline
 @budget(max_heap_allocs: 0)
 priv fn has_gradient_border(st: ui.Style) -> bool {
-    if st.vibrancy || !(st.gradient is .Some(_)) || !(ui.nonneg_f32(st.border_w) > 0.0) { return false }
+    if !(st.gradient is .Some(_)) || !(ui.nonneg_f32(st.border_w) > 0.0) { return false }
     border_visible(st.border) || border_visible(st.hover_border) || border_visible(st.pressed_border)
 }
 
@@ -307,7 +305,7 @@ priv fn has_visible_shadow(st: ui.Style, alpha: f32) -> bool {
 @inline
 @budget(max_heap_allocs: 0)
 priv fn has_gradient_shadow(st: ui.Style) -> bool {
-    !st.vibrancy && st.gradient is .Some(_) && has_visible_shadow(st, 1.0)
+    st.gradient is .Some(_) && has_visible_shadow(st, 1.0)
 }
 
 /// Size to the upper bounds before clipping. Scrolling more of the same
@@ -953,7 +951,7 @@ pub enum SurfaceBody { Absent, Present }
 pub fn surface_reach(st: ui.Style, at: ui.Rect, alpha: f32, focus: FocusRing, body: SurfaceBody) -> ui.Rect {
     let reach = if focus is .On { at.inset(-FOCUS_OUTSET) } else { at }
     let is_glass = is_glass_style(st)
-    if body is .Present && !st.vibrancy && (st.gradient is .Some(_) || !is_glass) {
+    if body is .Present && (st.gradient is .Some(_) || !is_glass) {
         if has_visible_shadow(st, alpha) {
             let sblur_raw = st.shadow_blur
             let sblur_q = sblur_raw.to_f16().to_f32()
@@ -994,7 +992,6 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
     let overlay = shown.style[i].overlay
     let frost: f32 = shown.style[i].frost * alpha
     let is_glass = is_glass_style(shown.style[i])
-    let vibrancy = shown.style[i].vibrancy
     let border_w = ui.nonneg_f32(shown.style[i].border_w)
     let shadow_alpha = ui.clamp01(ui.nonneg_f32(shown.style[i].shadow_alpha))
     let shadow_blur = shown.style[i].shadow_blur
@@ -1009,7 +1006,7 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
     let draw_focus = focus
     let has_body = true
     let fill = clear
-    if !vibrancy && shown.style[i].gradient is .None {
+    if shown.style[i].gradient is .None {
         fill = resolve_quad_fill(shown.style[i], is_btn, state, theme)
         if lift > 0.0 && shown.style[i].lift_bg is .Some(top) { fill = fill.mix_srgb(top, lift) }
         if !(frost > 0.0) && !keep_clear && !is_glass && !(fill.a > 0.0) && !(border_w > 0.0) && !(shadow_alpha > 0.0) {
@@ -1036,16 +1033,12 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
         fb.quads.push(apply_quad_clip(fq2, clip, clip_r, mut fb))
     }
     if !has_body { return false }
-    if !vibrancy && (frost > 0.0 || is_glass) {
+    if frost > 0.0 || is_glass {
         fb.glass_layers |= if overlay { 2u8 } else { 1u8 }
     }
     if shown.style[i].glass is .Liquid(g) {
         let tint = shown.style[i].bg ?? clear
         let q = ui.engine.liquid_quad(at, clip, flags, eff_radius, g, tint, bands.ink.glass_solid, bands.ink.glass_tone, alpha)
-        let q2 = if asym { q.with_radii(eff_radii[0u64], eff_radii[1u64], eff_radii[2u64], eff_radii[3u64]) } else { q }
-        fb.quads.push(apply_quad_clip(q2, clip, clip_r, mut fb))
-    } else if vibrancy {
-        let q = ui.engine.quad(at, clip, ui.engine.QUAD_VIBRANCY, flags, eff_radius, 0.0, clear, clear, 0.0, 0.0, 0.0, alpha)
         let q2 = if asym { q.with_radii(eff_radii[0u64], eff_radii[1u64], eff_radii[2u64], eff_radii[3u64]) } else { q }
         fb.quads.push(apply_quad_clip(q2, clip, clip_r, mut fb))
     } else if shown.style[i].gradient is .Some(g) {

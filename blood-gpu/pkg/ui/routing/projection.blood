@@ -130,7 +130,7 @@ pub fn clip_rounded_to(parent: ui.Rect, parent_radii: [f32; 4], area: ui.Rect, a
 /// Insets `rect` and `style`'s resolved corner radii strictly inward by `style.border_w`
 /// (matching the GPU shaders' inward `d + bw` border ring). This is a deliberate geometric
 /// width-reservation rule independent of paint eligibility (`border`, opacity fades,
-/// shader width/alpha thresholds, `gradient.rim_alpha`, `vibrancy`, `glass`, and non-surface
+/// shader width/alpha thresholds, `gradient.rim_alpha`, `glass`, and non-surface
 /// `Spacer`-backed `View.canvas` nodes), so clipping never jumps with paint state.
 /// Non-finite or non-positive widths leave `rect` unchanged; borders spanning the full width or
 /// height collapse to `empty_clip()` (never `ui.Rect.zero()`, which means unclipped). Outer radii
@@ -197,16 +197,14 @@ priv fn resolve_fade_backdrop(decl: ui.engine.Decl, shown: ui.engine.Shown, i: u
         if !(pk is ui.engine.Kind.Text | ui.engine.Kind.Spacer | ui.engine.Kind.Icon | ui.engine.Kind.Surface { slot: _ }) {
             let pa = shown.alpha[p]
             let st = shown.style[p]
-            if !st.vibrancy {
-                if st.gradient is .Some(g) {
-                    if 0.5 * (g.from.a + g.to.a) * pa >= 0.5 {
-                        break (true, 0.5 * (lin_y(g.from) + lin_y(g.to)))
-                    }
-                } else if st.bg is .Some(fc) {
-                    if fc.a * pa >= 0.5 { break (true, lin_y(fc)) }
-                } else if pk is ui.engine.Kind.Button && pa >= 0.5 {
-                    break (false, 0.0)
+            if st.gradient is .Some(g) {
+                if 0.5 * (g.from.a + g.to.a) * pa >= 0.5 {
+                    break (true, 0.5 * (lin_y(g.from) + lin_y(g.to)))
                 }
+            } else if st.bg is .Some(fc) {
+                if fc.a * pa >= 0.5 { break (true, lin_y(fc)) }
+            } else if pk is ui.engine.Kind.Button && pa >= 0.5 {
+                break (false, 0.0)
             }
         }
         continue(decl.parent[p], steps + 1u64)

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Captures a running window as the screen shows it, native panes included: scripts/shot.sh PID OUT.png
+# Captures a running window as the screen shows it: scripts/shot.sh PID OUT.png
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$root/build"

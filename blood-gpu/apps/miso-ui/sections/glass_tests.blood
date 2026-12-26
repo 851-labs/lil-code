@@ -8,7 +8,7 @@ struct Rig { w: ui.Scene<Msg>, sh: ui.Window, s: State = State {}, ms: u64 = 0 }
 
 priv fn show(s: State, mut v: ui.View<Msg>) { draw(s, v.vw, kit.palette_of(v.look()), mut v) }
 priv fn take(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    on(mut s, move msg, mut cmds)
+    on(mut s, move msg)
     move cmds
 }
 

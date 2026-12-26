@@ -104,7 +104,7 @@ What macOS does decides. We keep our side of a conflict in these places.
 - Glass and materials are ours (`glass.blood`, `mac/glass_mac.inc`). Glass shows what the same frame drew under it, blurred and bent at the rim. A blur is kept until something under it changes. The window has one Metal layer, and none of macOS's glass or vibrancy, so a see-through sidebar is a solid tone. Upstream's `set_glass`, `set_overlay_hits` and overlay layer are gone. A view that the app hosts (`View.surface`) can't have content drawn over it.
 - The caret of a window at rest blinks by drawing the last frame again with the caret lighter or darker (`mac/caret_mac.inc`, `QUAD_CARET`). Nothing is laid out for that. Upstream's `FieldBlink` and `FieldFocus` are gone.
 - A window that nobody can see draws nothing, and its motion ticks slowly until it shows again, once a second if it never ends (`mac/cover_mac.inc`). So does one whose display is gone, and each window draws once when displays wake or change. `MISO_BACKGROUND=1` turns that off for captures.
-- A window at rest gives the textures of its blurs back, unless a caret blinks in it.
+- After five seconds, a window at rest keeps only the picture it shows: not its other drawables, nor its blurs. A blinking caret needs them, so a window with one keeps them.
 
 **Input**
 - A press on an empty part of the window leaves the keyboard, and its ring, where they are. So does one on a control with `keep_focus`, also when its `on_input` takes the press.

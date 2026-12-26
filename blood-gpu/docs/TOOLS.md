@@ -37,7 +37,6 @@ A story or a section can follow without `--page`.
 | `--wide N` | Miso UI: how wide the window opens, 820 at least and 1240 without it |
 | `--benchmarks FOLDER` | Pixelbook: where the Benchmarks page keeps its reports |
 | `--transcript MODE` | Pixelbook: measure the frames of a transcript without the page. `MODE` is `quick`, `baseline`, `memory`, `verify` or `limits`. `--case`, `--repeat`, `--output`, `--revision` and `--against` can follow |
-| `--probe` | Miso UI: glass between marks, for `scripts/pane-motion.swift` |
 | `-AppleShowScrollBars Always` | scrollers that always show, as with a mouse |
 
 `--light` and `--dark` hold that look. Without them the gallery follows the Mac.
@@ -48,7 +47,7 @@ A story or a section can follow without `--page`.
 
 `./b pictures` draws every section of Miso UI and the main stories of Pixelbook, light and dark, and compares them with `pictures/`. It needs no window and no permission, and takes seconds. The clock moves by the same step in every frame, so the same code gives the same pixels. For what changed it writes the approved picture, the new one and the changed pixels in red side by side to `build/pictures/NAME.diff.png`, and fails. What has no approved picture yet is only listed, with its picture in `build/pictures`. Look at them, then run it with `--approve`. Names limit both to those sections and stories. A story outside the main ones, like `markdown`, is drawn when it is named.
 
-The accent color is always blue. What macOS draws isn't in them: native glass, materials, menus and the title bar. For those, use `./b review`.
+The accent color is always blue. What macOS draws isn't in them: menus and the title bar. For those, use `./b review`.
 
 ## HUD
 
@@ -66,7 +65,7 @@ One line is a time in seconds and an action. The start of `pkg/replay/script.blo
 
 ## Report
 
-Everything is in milliseconds. `frames.with_a_gap` says how many frames had one to follow. If it's 0, nothing moved and nothing was measured. `frames_with_too_much_work` counts frames whose CPU work alone took longer than a refresh. If gaps come without those, look at the GPU time or at what else the Mac is doing. `idle.frames` must be 0, also where a caret blinks: Core Animation fades it. Gaps count as over 8.3 or 16.7 ms when they are over by more than 1 ms. `gaps_timed_by` says how gaps were timed. `display` is when a frame was shown. macOS doesn't tell for a window that others cover, so `submission` is when the frame was handed over. That includes the app's own delays but not the window server's. A busy Mac causes gaps of its own: repeat a run before believing one.
+Everything is in milliseconds. `frames.with_a_gap` says how many frames had one to follow. If it's 0, nothing moved and nothing was measured. `frames_with_too_much_work` counts frames whose CPU work alone took longer than a refresh. If gaps come without those, look at the GPU time or at what else the Mac is doing. `idle.frames` must be 0, also where a caret blinks: that sends the last frame again and isn't counted. Gaps count as over 8.3 or 16.7 ms when they are over by more than 1 ms. `gaps_timed_by` says how gaps were timed. `display` is when a frame was shown. macOS doesn't tell for a window that others cover, so `submission` is when the frame was handed over. That includes the app's own delays but not the window server's. A busy Mac causes gaps of its own: repeat a run before believing one.
 
 ## Review
 

@@ -140,7 +140,7 @@ priv fn audit_quad_visible(q: ui.engine.QuadInst) -> bool {
     let sh = std.simd.f16x4.to_array(q.shadow)
     let shadow_vis = q.kind == ui.engine.QUAD_RECT && sh[0u64].to_f32() > SHADOW_BLUR_EPS && sh[3u64].to_f32() > SHADOW_ALPHA_EPS
     let mat_vis = ui.engine.is_material_kind(q.kind)
-    q.kind != ui.engine.QUAD_VIBRANCY && (fill_a > VISIBLE_ALPHA_EPS || rim_a > VISIBLE_ALPHA_EPS || ((q.flags & ui.engine.QUAD_FROST) != 0u32 && frost_a > VISIBLE_ALPHA_EPS) || shadow_vis || mat_vis)
+    fill_a > VISIBLE_ALPHA_EPS || rim_a > VISIBLE_ALPHA_EPS || ((q.flags & ui.engine.QUAD_FROST) != 0u32 && frost_a > VISIBLE_ALPHA_EPS) || shadow_vis || mat_vis
 }
 
 priv fn audit_stroke_finite(st: ui.engine.StrokeInst) -> bool {

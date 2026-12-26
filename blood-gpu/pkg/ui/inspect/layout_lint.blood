@@ -702,7 +702,7 @@ priv fn ll_check_focus_node_fade(d: ui.engine.Decl, s: ui.engine.Shown, id: ui.I
 }
 
 priv fn ll_has_complex_bg(st: ui.Style, alpha: f32) -> bool {
-    st.vibrancy || st.gradient is .Some(_) || ui.engine.is_glass_style(st) || st.frost * alpha > 0.0
+    st.gradient is .Some(_) || ui.engine.is_glass_style(st) || st.frost * alpha > 0.0
 }
 
 /// One resolved triangle with shifted vertices, clipped AABB, band, and vertex ink alphas.
@@ -1418,14 +1418,13 @@ priv fn ll_compute_bands(d: ui.engine.Decl, s: ui.engine.Shown, pal: ui.Theme, t
                 let keep_clear = live_ok && live_cur < d.live_boxes.len() && d.live_boxes[live_cur].node.to_u64() == i
                 let is_btn = k is ui.engine.Kind.Button
                 let is_glass = ui.engine.is_glass_style(st)
-                let vibrancy = st.vibrancy
                 let gradient_none = st.gradient is .None
                 let frost: f32 = st.frost * alpha
                 let border_w = ui.nonneg_f32(st.border_w)
                 let shadow_alpha = ui.clamp01(ui.nonneg_f32(st.shadow_alpha))
                 let has_body = true
                 let fill = ui.Color.clear()
-                if !vibrancy && gradient_none {
+                if gradient_none {
                     fill = ui.engine.resolve_quad_fill(st, is_btn, ui.engine.paint_state(s.state[i], s.focus_visible), theme)
                     if !(frost > 0.0) && !keep_clear && !is_glass && !(fill.a > 0.0)
                         && !(border_w > 0.0) && !(shadow_alpha > 0.0) {
@@ -1888,7 +1887,7 @@ priv fn ll_node_contrast(
 /// and tinted `IconKind.Symbol` icons in `w`. Skips empty clip intersections, zero/non-finite
 /// sizes, decorative nodes, `IconKind.Prewarm` / `File` / `Emoji`, `IconTint.Native`, base items
 /// occluded by a higher-layer overlay quad/backdrop, same-layer items occluded by a higher-band
-/// quad/sidecar (e.g. a later overlapping card), and complex (vibrancy/glass/gradient/image/
+/// quad/sidecar (e.g. a later overlapping card), and complex (glass/gradient/image/
 /// canvas/paint/tri/surface) backgrounds without pixels. Assumes `px_per_pt = 1.0`; use
 /// `lint_contrast_pixels` for HiDPI backing scales such as `2.0`.
 pub fn lint_contrast<Msg>(w: ui.Scene<Msg>, config: ui.ContrastConfig, mut out: Vec<ui.LayoutFinding>) {

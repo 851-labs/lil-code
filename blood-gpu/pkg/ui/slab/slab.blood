@@ -374,7 +374,7 @@ pub struct Style {
     /// When `clip_children` is set (or on `Scroll`/`List`), positive finite `border_w` deliberately
     /// reserves that inward strip regardless of whether a visible stroke paints (for example
     /// `.Some(Color.clear())`, sub-threshold widths/alphas, `gradient` without `rim_alpha`,
-    /// `vibrancy`, opacity fades, or `Spacer`-backed `View.canvas` nodes) so clipping and scroll
+    /// opacity fades, or `Spacer`-backed `View.canvas` nodes) so clipping and scroll
     /// bounds never jump with paint state.
     border_w: f32 = 0.0
     /// Optional direct fill color (e.g. translucent Liquid Glass tint); `.None` leaves containers clear and uses `ui.Theme` steps on buttons.
@@ -467,7 +467,6 @@ pub struct Style {
     lift: f32 = 0.0
     /// Its fill at the top of its flight. Without one it keeps its own.
     lift_bg: Option<ui.Color> = .None
-    vibrancy: bool = false
     /// Clips descendants, local group marks, canvas strokes, and attached triangles to the
     /// presented bounds inset inward by `nonneg_f32(border_w)` with concentric radii.
     clip_children: bool = false

@@ -4955,8 +4955,8 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, char *diag, siz
     bool upload = pass == PIPE_UPLOAD_MASK || pass == PIPE_UPLOAD;
     color.pixelFormat = pass == PIPE_UPLOAD_MASK ? MTLPixelFormatR8Unorm : upload ? MTLPixelFormatBGRA8Unorm : UI_TARGET_FORMAT;
     if (pass != PIPE_BLUR && !upload) {
-        // Premultiplied source-over except for the dual-source mask of vibrancy
-        // quads (punch a hole) and of glass, which keeps a part of what is under it.
+        // Premultiplied source-over with the dual-source mask of QuadFOut: glass keeps a
+        // part of what is under it.
         bool dual = pass == PIPE_QUAD || pass == PIPE_GLASS;
         MTLBlendFactor dst = dual ? MTLBlendFactorOneMinusSource1Alpha : MTLBlendFactorOneMinusSourceAlpha;
         color.blendingEnabled = YES;
@@ -5083,7 +5083,13 @@ uint32_t ui_metal_frame(const UiMetal *m) { return m ? m->frame_ix : 0u; }
 
 void ui_metal_rest(UiMetal *m) {
     // A blinking caret redraws the frame, glass and all. A command buffer keeps what it still reads.
-    if (m && !m->caret.timer) glass_release(m);
+    if (!m || m->caret.timer) return;
+    glass_release(m);
+    if (!m->layer) return;
+    // The layer lets go of the drawables it doesn't show when their size changes, if only for a moment.
+    CGSize size = m->layer.drawableSize;
+    m->layer.drawableSize = CGSizeMake(1.0, 1.0);
+    m->layer.drawableSize = size;
 }
 
 bool ui_metal_register_material(

@@ -443,10 +443,6 @@ priv fn exercise_live_box_zero_alloc(
     decl.kind[3] = saved_kind
     shown.kind[3] = saved_kind
 
-    shown.style[3].vibrancy = true
-    assert !live_bindings_ok(decl, shown)
-    shown.style[3].vibrancy = false
-
     shown.style[3].gradient = .Some(ui.Gradient { from: tinted, to: solid })
     assert !live_bindings_ok(decl, shown)
     shown.style[3].gradient = .None

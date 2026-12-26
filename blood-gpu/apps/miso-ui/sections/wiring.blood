@@ -666,7 +666,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Pages(m) => cmds.scope(LiveMsg.Pages) { mut c => pages.on(mut l.pages, move m, mut c) }
         .Scrolling(m) => cmds.scope(LiveMsg.Scrolling) { mut c => scrolling.on(mut l.scrolling, move m, mut c) }
         .Materials(m) => cmds.scope(LiveMsg.Materials) { mut c => materials.on(mut l.materials, move m, mut c) }
-        .Glass(m) => cmds.scope(LiveMsg.Glass) { mut c => glass.on(mut l.glass, move m, mut c) }
+        .Glass(m) => glass.on(mut l.glass, move m)
         .Lists(m) => cmds.scope(LiveMsg.Lists) { mut c => lists.on(mut l.lists, move m, mut c) }
         .Trees(m) => cmds.scope(LiveMsg.Trees) { mut c => trees.on(mut l.trees, move m, mut c) }
         .Symbols(m) => cmds.scope(LiveMsg.Symbols) { mut c => symbols.on(mut l.symbols, move m, mut c) }

@@ -2862,7 +2862,6 @@ priv fn exercise_layout_lint_scene_zero_alloc(
     assert !ll_is_rounded(ui.Style { radii: .Some(ui.CornerRadii {}) })
 
     assert !ll_has_complex_bg(ui.Style {}, 1.0)
-    assert ll_has_complex_bg(ui.Style { vibrancy: true }, 1.0)
     assert ll_has_complex_bg(ui.Style { gradient: .Some(gradient) }, 1.0)
     assert ll_has_complex_bg(ui.Style { glass: .Surface }, 1.0)
     assert ll_has_complex_bg(ui.Style { overlay: true, frost: 0.5 }, 1.0)

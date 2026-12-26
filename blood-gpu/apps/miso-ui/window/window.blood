@@ -83,16 +83,7 @@ priv fn toolbar(s: State, left: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>
 }
 
 fn draw(s: State, mut v: ui.View<Msg>) {
-    let p = s.tools.palette(v.look())
-    if s.probe { probe(s, p, mut v) } else { window(s, p, mut v) }
-}
-
-/// Nothing but the glass of its section, on the tour that scripts/pane-motion.swift measures.
-priv fn probe(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    let size = ui.Size { w: v.vw, h: v.vh }
-    v.scope("probe", |move m: glass.Msg| -> Msg { .Live(.Glass(move m)) }) { mut v =>
-        glass.stage(s.live.glass, .Probe, size, p, mut v)
-    }
+    window(s, s.tools.palette(v.look()), mut v)
 }
 
 /// The window with the frame HUD over it.

@@ -536,13 +536,11 @@ priv fn theme_caret_app_draw(s: ThemeCaretApp, mut v: ui.View<Msg>) {
         let id = v.scope_id().child("f")
         let f_st = if s.mode == 0u8 {
             v.style(ui.Style { radius: 6.0, focus_for: id })
-        } else if s.mode == 1u8 {
+        } else {
             v.style(ui.Style {
                 gradient: .Some(ui.Gradient { from: ui.Color.srgb(245, 248, 255, 1.0), to: ui.Color.srgb(230, 236, 245, 1.0) })
                 focus_for: id
             })
-        } else {
-            v.style(ui.Style { vibrancy: true, focus_for: id })
         }
         v.text_field("f", "URL", s.field, ui.FieldSpec { style: f_st }, ignore_field)
     })
@@ -582,51 +580,15 @@ priv fn encoded_caret_red(mode: u8, theme: ui.tokens.Theme) -> (f32, ui.Rect) {
     (caret_r, ring_clip)
 }
 
-test "encode_gpu resolves semantic caret ink on light tones, gradients, and vibrancy and leaves focus ring unclipped" {
+test "encode_gpu resolves semantic caret ink on light tones and gradients and leaves focus ring unclipped" {
     let (light_tone, ring_clip) = encoded_caret_red(0u8, .Light)
     let (dark_tone, _) = encoded_caret_red(0u8, .Dark)
     let (light_grad, _) = encoded_caret_red(1u8, .Dark)
-    let (light_vib, _) = encoded_caret_red(2u8, .Light)
     assert light_tone >= 0.0 && light_tone < 0.05
     assert dark_tone > 0.70
     assert light_grad >= 0.0 && light_grad < 0.05
-    assert light_vib >= 0.0 && light_vib < 0.05
     // Focus ring keeps the unclipped ancestor rect (0,0,0,0), not the tight field box.
     assert ring_clip == ui.Rect.zero()
-}
-
-@derive(Copy)
-priv struct VibrancyGlassApp { vibrancy: bool, overlay: bool }
-
-priv fn vibrancy_glass_app_draw(s: VibrancyGlassApp, mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style {
-        vibrancy: s.vibrancy
-        overlay: s.overlay
-        frost: 0.5
-        glass: ui.Glass.Surface
-        bg: .Some(ui.Color.srgb(20u8, 30u8, 40u8, 0.4))
-    })
-    v.col("box", ui.Box { style: st, w: .Fixed(80.0), h: .Fixed(40.0) }, |mut _v| {})
-}
-
-test "encode_gpu does not arm glass_layers when vibrancy takes precedence" {
-    let text = ui.OutlineText {}
-    for overlay in [false, true] {
-        let w_vib = ui.Scene.open<Msg>(8, 120.0, 80.0)
-        w_vib.prefer(.Instant)
-        let sh_vib = ui.Window.headless(.Dark)
-        let _ = w_vib.step_with(VibrancyGlassApp { vibrancy: true, overlay }, mut sh_vib, text, vibrancy_glass_app_draw)
-        assert sh_vib.core.fb.quads.len() == 1u64
-        assert sh_vib.core.fb.quads[0u64].kind == ui.engine.QUAD_VIBRANCY
-        assert (sh_vib.core.fb.quads[0u64].flags & ui.engine.QUAD_FROST) == 0u32
-        assert sh_vib.core.fb.glass_layers == 0u8
-
-        let w_gl = ui.Scene.open<Msg>(8, 120.0, 80.0)
-        w_gl.prefer(.Instant)
-        let sh_gl = ui.Window.headless(.Dark)
-        let _ = w_gl.step_with(VibrancyGlassApp { vibrancy: false, overlay }, mut sh_gl, text, vibrancy_glass_app_draw)
-        assert sh_gl.core.fb.glass_layers == (if overlay { 2u8 } else { 1u8 })
-    }
 }
 
 struct MlClipApp { text: str = "hello" }

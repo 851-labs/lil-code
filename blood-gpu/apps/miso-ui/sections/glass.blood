@@ -12,8 +12,6 @@ pub enum Msg {
     Turn(Shape), Dye(Tint), Make(Kind), Spread(Beads)
     /// Taken hold of where its springs have it.
     Grab(f32, f32), Drag(f32, f32), Drop
-    /// The next stop of the tour.
-    Step
 }
 
 /// How far the panel is from the place it rests at.
@@ -27,13 +25,7 @@ pub struct State {
     /// How far the panel is from its place, and how far it was when the hand took it.
     away: Away = Away {}
     from: Option<Away> = .None
-    /// The next stop of the tour that `--probe` takes.
-    step: u32 = 0
 }
-
-/// What is around the panel: colors for the glass to bend, or black with a red mark outside each of its
-/// edges, for scripts/pane-motion.swift.
-@derive(Copy, Eq) pub enum Ground { Picture, Probe }
 
 const SHAPES: [Shape; 3] = [.Chip, .Composer, .Palette]
 priv const TINTS: [Tint; 3] = [.None, .Accent, .Rose]
@@ -52,7 +44,6 @@ priv const BEAD: ui.Size = ui.Size { w: 44.0, h: 40.0 }
 /// How far apart the three buttons stand. Together, they overlap a little.
 priv const SPREAD: f32 = 34.0
 priv const OVERLAP: f32 = 2.0
-priv const EVERY: std.time.Duration = std.time.millis(420)
 
 /// Its size and the radius of its corners.
 fn Shape.size(s: Shape) -> (f32, f32, f32) {
@@ -85,7 +76,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Tint", 24.0, w, p) { mut v =>
         choose(mut v, "Tint", ["None", "Accent", "Rose"], place_of(TINTS, s.tint), p) { i => .Dye(TINTS[i]) }
     }
-    miso_ui.shelf(mut v, "Stage", 24.0, w, p) { mut v => stage(s, .Picture, ui.Size { w: room, h: TALL }, p, mut v) }
+    miso_ui.shelf(mut v, "Stage", 24.0, w, p) { mut v => stage(s, ui.Size { w: room, h: TALL }, p, mut v) }
 }
 
 priv fn place_of<T: std.Eq>(all: [T], one: T) -> u64 {
@@ -98,19 +89,13 @@ priv fn choose(mut v: ui.View<Msg>, name: str, names: [str], picked: u64, p: kit
 }
 
 /// The panel at the bottom of a box of this size, with the three buttons over it.
-pub fn stage(s: State, ground: Ground, size: ui.Size, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn stage(s: State, size: ui.Size, p: kit.Palette, mut v: ui.View<Msg>) {
     let clear = v.spring("clear", if s.kind is .Clear { 1.0 } else { 0.0 }, ui.motion.SETTLE)
     let look = v.style(ui.Style { radius: 18.0, squircle: true, clip_children: true })
     v.stack("stage", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: look }) { mut v =>
-        match ground {
-            .Picture => {
-                picture(size, p, mut v)
-                beads(s, size, clear, p, mut v)
-            }
-            .Probe =>
-                v.rect("black", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, 1.0)) }) })
-        }
-        panel(s, ground, size, clear, p, mut v)
+        picture(size, p, mut v)
+        beads(s, size, clear, p, mut v)
+        panel(s, size, clear, p, mut v)
     }
 }
 
@@ -166,7 +151,7 @@ priv fn kept(away: Away, size: ui.Size, w: f32, h: f32) -> Away {
     Away { x: std.num.clamp(away.x, -side, side), y: std.num.clamp(away.y, -up, MARGIN) }
 }
 
-priv fn panel(s: State, ground: Ground, size: ui.Size, clear: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn panel(s: State, size: ui.Size, clear: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let (to_w, to_h, to_r) = s.shape.size()
     let w = v.spring("w", std.f32.min(to_w, size.w - MARGIN * 2.0), kit.TURN)
     let h = v.spring("h", to_h, kit.TURN)
@@ -188,29 +173,12 @@ priv fn panel(s: State, ground: Ground, size: ui.Size, clear: f32, p: kit.Palett
         }
         v.describe_role(.Group)
         v.describe_name("Glass panel")
-        if ground is .Probe { marks(w, h, mut v) }
-        let tint: Option<ui.Color> = if ground is .Probe {
-            .Some(ui.Color.from_rgb(0x00FF00, 1.0))
-        } else {
-            s.tint.color(p)
-        }
         let shape = v.style(ui.Style { clip_children: true, radius: r, squircle: true })
         v.glass_box(
-            "glass", ui.GlassLook { id: PANEL, radius: r, clear, tint }, ui.Box { h: .Fill, style: shape }
+            "glass", ui.GlassLook { id: PANEL, radius: r, clear, tint: s.tint.color(p) }, ui.Box { h: .Fill, style: shape }
         ) { mut v =>
-            if ground is .Picture { bodies(s, p.on_glass(), mut v) }
+            bodies(s, p.on_glass(), mut v)
         }
-    }
-}
-
-/// A red mark 6 points outside the middle of each edge.
-priv fn marks(w: f32, h: f32, mut v: ui.View<Msg>) {
-    v.stack("marks", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-        let fill = ui.Color.from_rgb(0xFF0000, 1.0)
-        for at in [
-            ui.Rect.new(-14.0, h * 0.5 - 8.0, 8.0, 16.0), ui.Rect.new(w + 6.0, h * 0.5 - 8.0, 8.0, 16.0)
-            ui.Rect.new(w * 0.5 - 8.0, -14.0, 16.0, 8.0), ui.Rect.new(w * 0.5 - 8.0, h + 6.0, 16.0, 8.0)
-        ] { let _ = v.paint_rect(ui.PaintRect { at, fill }) }
     }
 }
 
@@ -256,23 +224,7 @@ priv fn body(mut v: ui.View<Msg>, key: str, on: bool, inside: |mut ui.View<Msg>|
     v.end(move g)
 }
 
-/// One stop of the tour. Stops come faster than the springs settle, so each one interrupts.
-priv fn State.tour(mut s: State) {
-    s.step += 1
-    let at = s.step % 8
-    s.shape = match at % 4 { 0 => .Chip, 2 => .Composer, _ => .Palette }
-    s.away = match at {
-        1 => Away { x: -90.0 }
-        2 => Away { y: -160.0 }
-        3 => Away { x: 120.0 }
-        4 => Away { y: -300.0 }
-        5 => Away { x: 60.0 }
-        6 => Away { y: -80.0 }
-        _ => Away {}
-    }
-}
-
-pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+pub fn on(mut s: State, move msg: Msg) {
     match msg {
         .Turn(shape) => s.shape = shape
         .Dye(tint) => s.tint = tint
@@ -286,10 +238,6 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Drop => {
             s.from = .None
             s.away = Away {}
-        }
-        .Step => {
-            s.tour()
-            cmds.after(EVERY, .Step)
         }
     }
 }

@@ -25,10 +25,8 @@ struct QuadVOut {
     uint   iid       [[flat]];
 };
 
-// Dual-source output for quad_fs: index(0) is premultiplied color, index(1).a is the
-// destination attenuation factor (out = color + dst * (1 - mask.a)). Regular quads set
-// mask.a = color.a (standard premul source-over); QUAD_VIBRANCY sets mask.a = fill_cov
-// so it punches a true anti-aliased alpha hole even over opaque background quads.
+// index(0) is premultiplied color and index(1).a how much of the target it hides, which is the color's own
+// alpha for all but glass (fs_glass).
 struct QuadFOut {
     float4 color [[color(0), index(0)]];
     float4 mask  [[color(0), index(1)]];
@@ -284,14 +282,6 @@ fragment QuadFOut quad_fs(
         ? ((pt.x >= q.rect.x && pt.x < q.rect.x + q.rect.z &&
             pt.y >= q.rect.y && pt.y < q.rect.y + q.rect.w) ? 1.0f : 0.0f)
         : clamp(0.5f - d / (2.0f * aa), 0.0f, 1.0f);
-
-    // Vibrancy hole: punch alpha (or replace with optional translucent tint) via dual-source
-    // mask = fill_cov so NSVisualEffectView shines through even over earlier opaque quads.
-    if (q.kind == 1u) {
-        float vc = fill_cov * clip_cov;
-        if (vc <= 0.0005f) discard_fragment();
-        return QuadFOut { fill * vc, float4(0.0f, 0.0f, 0.0f, vc) };
-    }
 
     // Radial Gaussian glow (kind 4): rect = center/half-extents, fill = peak color, shadow.x = sigma.
     if (q.kind == 4u) {
@@ -1158,8 +1148,7 @@ fragment QuadFOut fs_glass(
         float2 uv = (pt - a.out * bend) / max(u.viewport_pt, float2(1.0f));
         constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
         float3 near = close.sample(s, uv).rgb;
-        // The rim is thin, and blurs less.
-        float sharp = saturate(max(clear * 2.0f, smoothstep(0.1f, 0.7f, rim) * 0.8f));
+        float sharp = saturate(clear * 2.0f);
         float3 under = sharp < 1.0f ? mix(wide.sample(s, uv).rgb, near, sharp) : near;
         // Clear glass leaves what is under its flat part alone instead of drawing it again.
         keep = saturate(clear * 2.0f - 1.0f) * (1.0f - smoothstep(0.0f, 0.3f, rim));

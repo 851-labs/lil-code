@@ -172,7 +172,7 @@ pub struct QuadInst {
     rect: simd<f32, 4>
     /// The clip rect in points: all-zero leaves the quad unclipped, one with no area hides it.
     clip: simd<f32, 4>
-    /// `QUAD_RECT`, `QUAD_VIBRANCY`, `QUAD_GLASS`, `QUAD_GLASS_PILL` or `QUAD_GLOW`.
+    /// `QUAD_RECT`, `QUAD_GLASS`, `QUAD_GLASS_PILL` or `QUAD_GLOW`.
     kind: u32
     /// `QUAD_SQUIRCLE`, `QUAD_OVERLAY` and `QUAD_FROST` bits.
     flags: u32
@@ -190,12 +190,11 @@ pub struct QuadInst {
     shadow: simd<f16, 4>
 }
 
-/// `QuadInst.kind`: a rect, a vibrancy hole, a glass surface, a glass pill, or a radial Gaussian
+/// `QuadInst.kind`: a rect, a glass surface, a glass pill, or a radial Gaussian
 /// glow (`QUAD_GLOW`: `rect` is the bounding box centered at the glow with half-extents `(rx, ry)`,
 /// `fill` is the peak linear-premultiplied sRGB color, and `shadow.x` is normalized sigma in radius
 /// units, defaulting to `0.45` when `<= 0.01`).
 pub const QUAD_RECT: u32 = 0u32
-pub const QUAD_VIBRANCY: u32 = 1u32
 pub const QUAD_GLASS: u32 = 2u32
 pub const QUAD_GLASS_SURFACE: u32 = 2u32
 pub const QUAD_GLASS_PILL: u32 = 3u32

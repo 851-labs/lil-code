@@ -5,10 +5,6 @@ namespace miso_ui
 fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
     let read = try replay.options.read(mut s.tools, args) { option, value =>
         match option {
-            "--probe" => {
-                s.probe = true
-                .Flag
-            }
             "--wide" => {
                 s.wide = std.f32.max(820.0, (std.num.parse_u64(value) ?? 1240).to_f32())
                 .Value

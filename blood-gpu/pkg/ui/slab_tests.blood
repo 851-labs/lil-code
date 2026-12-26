@@ -1005,7 +1005,6 @@ test "Decl.push_style_of matches Decl.style_of bit-for-bit across plain, rich, a
         fade_exit: true
         snap_children: false
         enter_dy: -6.0
-        vibrancy: true
         clip_children: false
         overlay: true
         blocks_input: false
@@ -1425,7 +1424,7 @@ test "Style.with_* chains preserve base immutability, Insets.unset, literal equa
     let san_nan = v.lookup_style(v.style(ui.Style { hover_opacity: .Some(nan_bits), pressed_opacity: .Some(nan_bits) }))
     assert san_nan.hover_opacity == .Some(0.0) && san_nan.pressed_opacity == .Some(0.0)
     assert v.style(ui.Style {}).is_none()
-    assert std.mem.size_of<ui.Style>() == 480u64 && std.mem.size_of<ui.StyleId>() == 4u64
+    assert std.mem.size_of<ui.Style>() == 512u64 && std.mem.size_of<ui.StyleId>() == 4u64
 }
 
 test "OpacityWindow maps presence opacity, guards degenerate bounds, and interns distinct StyleIds" {
