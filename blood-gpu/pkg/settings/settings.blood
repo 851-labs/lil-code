@@ -10,7 +10,7 @@
 namespace settings
 
 pub struct Settings {
-    pub entries: Vec<Entry>
+    priv entries: Vec<Entry>
     pub person: File = File.new(.Person)
     pub project: Option<File> = .None
 }
@@ -26,6 +26,8 @@ pub fn Settings.new(move entries: Vec<Entry>) -> Settings {
     }
     Settings { entries: move entries }
 }
+/// All of them in their order, for a page that shows them.
+pub fn Settings.entries(s: Settings) -> [Entry] { s.entries.view_of() }
 /// Hears from the files of the person, and of the project with this root.
 pub fn Settings.follow(mut s: Settings, project: Option<str>) needs { Service } {
     s.project = match project { .Some(root) => .Some(File.new(.Project(root.clone()))), .None => .None }

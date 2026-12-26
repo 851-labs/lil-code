@@ -99,7 +99,7 @@ fn connect(
     if choice.executable.is_empty() { fail chat.connection.service.setup(.MissingTool(choice.provider)) }
     if !choice.is_valid() { fail chat.connection.service.setup(.KeyAccount) }
     let o = s.owner_with(choice.provider, choice.tools)?
-    let device = o.endpoint.device_id.clone()
+    let device = o.endpoint.device_id()
     let known = s.files.settings_for(device)?.accounts.find({ a => a.provider == choice.provider.id() && !a.key })
     let account = bind(o, choice, if known is .Some(a) { .Some(a.id) } else { .None })?
     inspect(o, choice.provider, account, !choice.is_subscription())?
@@ -118,7 +118,7 @@ fn stoppable(
     let found = try {
         let p = chat.connection.service.Profile.new(s.profile)?
         let running: Option<str> = if p.discover()? is .Ready(e) && p.owns(e)? {
-            .Some(e.instance_id.clone())
+            .Some(e.instance_id())
         } else {
             .None
         }
@@ -133,12 +133,12 @@ fn stop_server(
 ) needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
     let p = chat.connection.service.Profile.new(s.profile)?
     let .Ready(e) = p.discover()? else { fail chat.connection.service.problem(.Changed) }
-    if e.instance_id != instance { fail chat.connection.service.problem(.Changed) }
-    let before = s.files.settings_for(e.device_id)?.tools
+    if e.instance_id() != instance { fail chat.connection.service.problem(.Changed) }
+    let before = s.files.settings_for(e.device_id())?.tools
     s.door.with_permit(1) { =>
-        s.edit_settings(e.device_id) { mut settings => .Ok(settings.use_tools(tools)) }?
+        s.edit_settings(e.device_id()) { mut settings => .Ok(settings.use_tools(tools)) }?
         if (try p.stop(e)) is .Err(f) {
-            s.edit_settings(e.device_id) { mut settings => .Ok(settings.tools = before.clone()) }?
+            s.edit_settings(e.device_id()) { mut settings => .Ok(settings.tools = before.clone()) }?
             fail f.clone()
         }
     }

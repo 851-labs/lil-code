@@ -7,9 +7,10 @@ pub fn FileIdentity.of(s: std.sys.Stat) -> FileIdentity { FileIdentity { device:
 /// Tells one folder from another in a draft's scope.
 fn FileIdentity.text(i: FileIdentity) -> str { "${i.device}:${i.inode}" }
 
-/// A folder someone chose, under the name that the server uses for it.
+/// A folder someone chose, under the name that the server uses for it. Only `project_folder` makes one, after its
+/// checks.
 @derive(std.Json, Eq)
-struct ProjectFolder { path: str, identity: FileIdentity }
+struct ProjectFolder { priv path: str, priv identity: FileIdentity }
 
 /// Nothing in these folders is ever a project. The server refuses them too.
 priv fn protected() -> Vec<str> {
@@ -37,6 +38,7 @@ priv fn is_protected(path: str) -> bool {
     for part in path.split("/") { if names.contains(std.text.ascii_lower_str(part)) { return true } }
     false
 }
+pub fn ProjectFolder.path(f: ProjectFolder) -> str { f.path.clone() }
 /// Fails once another folder, or none, is at this path.
 pub fn ProjectFolder.verify(f: ProjectFolder, home: str) needs { std.sys.Fs } fails { Failure } {
     let now = project_folder(f.path, home) ?? fail setup(.TrustRequired)

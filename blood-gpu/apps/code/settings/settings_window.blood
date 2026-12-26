@@ -71,14 +71,14 @@ fn State.open_settings(mut s: State, sheet: Sheet, mut cmds: ui.Cmds<Msg>) {
 
 /// The settings that the page shows, by group. A project has no say in one that could run something.
 fn State.found(s: State, group: str) -> Vec<u64> {
-    let all = s.settings.entries
+    let all = s.settings.entries()
     [
         i for i in 0..all.len()
         if all[i].group == group && all[i].matches(s.desk.query) && !(s.desk.scope == .Project && all[i].runs)
     ]
 }
 fn State.found_groups(s: State) -> Vec<str> {
-    [g.clone() for g in settings.groups(s.settings.entries) if !s.found(g).is_empty()]
+    [g.clone() for g in settings.groups(s.settings.entries()) if !s.found(g).is_empty()]
 }
 /// The commands that the page shows.
 fn State.found_commands(s: State) -> Vec<kit.commands.Command> {
@@ -95,7 +95,7 @@ fn State.found_commands(s: State) -> Vec<kit.commands.Command> {
 fn State.fill_desk(mut s: State, now: u64) {
     if s.desk.scope == .Project && !s.settings.has_project() { s.desk.scope = .Person }
     // A search for keys says nothing about the settings.
-    let groups = if s.desk.sheet is .Keys { settings.groups(s.settings.entries) } else { s.found_groups() }
+    let groups = if s.desk.sheet is .Keys { settings.groups(s.settings.entries()) } else { s.found_groups() }
     let rows = [kit.navigation.Item.new(g, g, symbol_of(g)) for g in groups]
     let count = rows.len()
     rows.push(kit.navigation.Item.new(KEYS_ROW, "Keyboard Shortcuts", .Keyboard))
@@ -104,7 +104,7 @@ fn State.fill_desk(mut s: State, now: u64) {
         .Settings => if s.desk.sync.current < count { .Some(rows[s.desk.sync.current].id.clone()) } else { .None }
     }
     s.desk.list.apply(move rows, move chosen, .None, now)
-    for e in s.settings.entries {
+    for e in s.settings.entries() {
         let .Number(x) = s.settings.at(s.desk.scope, e.id) else { continue }
         match s.desk.numbers.find_index({ n => n.0 == e.id }) {
             // A text being typed stays while it means the same.

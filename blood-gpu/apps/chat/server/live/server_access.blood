@@ -81,7 +81,7 @@ priv fn report(
         work: work_of(threads)
         approval: if waiting(o, threads)? is .Some(w) { .Some(w.approval()) } else { .None }
         update_available: owned && hello.is_old()
-        managed_instance: if owned { o.endpoint.instance_id.clone() } else { "" }
+        managed_instance: if owned { o.endpoint.instance_id() } else { "" }
         ..chat.server.ServerReport {}
     }
 }
@@ -90,7 +90,7 @@ priv fn hello(
 ) -> chat.connection.sync.Hello needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
     let hello = o.call<chat.connection.sync.Hello>("server.hello", "{}")?
     if hello.version != 1 { fail .Unsupported(hello.version) }
-    if hello.device_id != o.endpoint.device_id { fail chat.connection.service.problem(.Changed) }
+    if hello.device_id != o.endpoint.device_id() { fail chat.connection.service.problem(.Changed) }
     hello
 }
 priv fn is_as_expected(m: chat.connection.sync.Listed) -> bool {
@@ -157,7 +157,7 @@ priv fn running_as(
     instance: str
 ) -> chat.connection.sync.Owner needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
     let o = running(s)?
-    if o.endpoint.instance_id != instance { fail chat.connection.service.problem(.Changed) }
+    if o.endpoint.instance_id() != instance { fail chat.connection.service.problem(.Changed) }
     o
 }
 

@@ -58,12 +58,12 @@ priv fn add_project(
 ) -> chat.ids.ProjectId needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
     let o = s.owner()?
     let folder = chat.connection.service.project_folder(path, s.files.home)?
-    let known = o.project(folder.path)?
+    let known = o.project(folder.path())?
     folder.verify(s.files.home)?
-    let id = o.trust(folder.path, known)?
-    if o.project(folder.path)? != Option.Some(id.clone()) { fail chat.connection.service.setup(.TrustRequired) }
+    let id = o.trust(folder.path(), known)?
+    if o.project(folder.path())? != Option.Some(id.clone()) { fail chat.connection.service.setup(.TrustRequired) }
     folder.verify(s.files.home)?
-    s.edit_settings(o.endpoint.device_id) { mut settings =>
+    s.edit_settings(o.endpoint.device_id()) { mut settings =>
         .Ok(settings.remember_project(chat.connection.service.SavedProject { id: id.clone(), folder: folder.clone() }))
     }?
     id

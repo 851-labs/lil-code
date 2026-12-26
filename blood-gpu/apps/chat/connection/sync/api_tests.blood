@@ -21,11 +21,11 @@ fn connected(folder: str) -> Api needs {
     std.sys.Fs, chat.connection.service.Secrets
 } fails { chat.connection.service.Failure } {
     let p = chat.connection.service.Profile.new("/profiles/a")?
-    chat.connection.service.Secrets.save(chat.connection.service.sha256_hex(p.path), "{\"controlKey\":\"k\"}")?
+    chat.connection.service.Secrets.save(chat.connection.service.sha256_hex(p.path()), "{\"controlKey\":\"k\"}")?
     Api {
         files: chat.connection.service.LocalFiles { folder: "/" }
         profile: move p
-        endpoint: chat.connection.service.Endpoint { url: "http://127.0.0.1:1", device_id: "d", instance_id: "i" }
+        endpoint: chat.connection.service.Endpoint.new("http://127.0.0.1:1", "0".repeat(64), "i")?
         generation: 0
         reader: Client.new("http://127.0.0.1:1", "t")?
         hello: Hello { version: 1, device_id: "d", capabilities: [], max_request_bytes: 100 }

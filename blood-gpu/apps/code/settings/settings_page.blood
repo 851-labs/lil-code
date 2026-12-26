@@ -95,7 +95,7 @@ priv fn State.draw_sheet(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) 
                     kit.form_group(mut v, "group", g, "", w, p) { mut v =>
                         let first = true
                         for i in s.found(g) {
-                            s.draw_entry(s.settings.entries[i], first, w, p, mut v)
+                            s.draw_entry(s.settings.entries()[i], first, w, p, mut v)
                             first = false
                         }
                     }

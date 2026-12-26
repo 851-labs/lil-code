@@ -27,9 +27,20 @@ fn Launch.arguments(l: Launch) -> Vec<str> fails { Failure } {
     flags
 }
 
-/// One running server.
+/// One running server on this Mac. Its fields are closed, because access goes to whatever is at `url`.
 @derive(Eq, Show)
-struct Endpoint { url: str, device_id: str, instance_id: str, started: bool = false }
+pub struct Endpoint { priv url: str, priv device_id: str, priv instance_id: str, priv started: bool = false }
+/// Fails for an address elsewhere and for what can't be an ID.
+pub fn Endpoint.new(url: str, device_id: str, instance_id: str) -> Endpoint fails { Failure } {
+    let _ = loopback_port(url)?
+    if device_id.len() != 64 || !chat.protocol.is_id(device_id) || !chat.protocol.is_id(instance_id) {
+        fail .Unreadable
+    }
+    Endpoint { url: url.clone(), device_id: device_id.clone(), instance_id: instance_id.clone() }
+}
+fn Endpoint.url(e: Endpoint) -> str { e.url.clone() }
+pub fn Endpoint.device_id(e: Endpoint) -> str { e.device_id.clone() }
+pub fn Endpoint.instance_id(e: Endpoint) -> str { e.instance_id.clone() }
 
 @derive(Eq, Show)
 enum State { Vacant, Stale, Starting, Occupied, Ready { endpoint: Endpoint } }
@@ -50,21 +61,17 @@ fn Report.read(text: str) -> Report fails { Failure } { std.json.decode<Report>(
 fn Report.endpoint(r: Report) -> Endpoint fails { Failure } {
     let version = r.version ?? fail .Unreadable
     if version != 1 { fail .Unsupported(version) }
-    let e = Endpoint {
-        url: r.url.clone() ?? fail .Unreadable
-        device_id: r.device_id.clone() ?? fail .Unreadable
-        instance_id: r.instance_id.clone() ?? fail .Unreadable
-        started: r.started ?? false
-    }
-    let _ = loopback_port(e.url)?
-    if e.device_id.len() != 64 || !chat.protocol.is_id(e.device_id) || !chat.protocol.is_id(e.instance_id) {
-        fail .Unreadable
-    }
+    let e = Endpoint.new(
+        r.url.clone() ?? fail .Unreadable
+        r.device_id.clone() ?? fail .Unreadable
+        r.instance_id.clone() ?? fail .Unreadable
+    )?
+    e.started = r.started ?? false
     e
 }
 
-/// One private server profile. Its credentials live in `Secrets`.
-pub struct Profile { pub path: str }
+/// One private server profile. Its credentials live in `Secrets`, by its path, so only `Profile.new` makes one.
+pub struct Profile { priv path: str }
 
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
@@ -81,6 +88,8 @@ pub fn Profile.new(path: str) -> Profile fails { Failure } {
     }
     Profile { path: path.clone() }
 }
+/// The folder it is in.
+fn Profile.path(p: Profile) -> str { p.path.clone() }
 priv fn Profile.key(p: Profile) -> str { sha256_hex(p.path) }
 priv fn Profile.device_key(p: Profile) -> str { "device-${p.key()}" }
 

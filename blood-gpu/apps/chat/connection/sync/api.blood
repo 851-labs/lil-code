@@ -70,20 +70,20 @@ fn Api.connect(
     generation: u64
     move files: chat.connection.service.LocalFiles
 ) -> Api needs { Host } fails { chat.connection.service.Failure } {
-    let issued = decode<Issued>(profile.call(endpoint, "client.issue", grant_request(endpoint.device_id, generation))?)?
-    let reader = Client.new(endpoint.url, issued.token)?
+    let issued = decode<Issued>(profile.call(endpoint, "client.issue", grant_request(endpoint.device_id(), generation))?)?
+    let reader = Client.new(endpoint.url(), issued.token)?
     let hello = decode<Hello>(Transport.call(reader, "server.hello", "{}")?)?
     if hello.version != 1 { fail .Unsupported(hello.version) }
-    if hello.device_id != endpoint.device_id { fail chat.connection.service.problem(.Changed) }
+    if hello.device_id != endpoint.device_id() { fail chat.connection.service.problem(.Changed) }
     let catalog = decode<Catalog>(Transport.call(reader, "api.list", "{}")?)?
     Api {
-        profile: chat.connection.service.Profile { path: profile.path.clone() }
+        profile: profile.clone()
         endpoint: endpoint.clone()
         generation
         reader: move reader
         hello: move hello
         methods: catalog.methods.clone()
-        outbox: Outbox.open(files.folder, "${endpoint.device_id}/managed")?
+        outbox: Outbox.open(files.folder, "${endpoint.device_id()}/managed")?
         doubted: std.sync.Atomic.new(false)
         files: move files
     }

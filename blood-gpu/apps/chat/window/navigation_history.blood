@@ -23,7 +23,7 @@ pub fn DraftKey.continues_draft(key: DraftKey, previous: DraftKey) -> bool {
         && (previous.scope.account_id != key.scope.account_id || previous.scope.project_id != key.scope.project_id)
 }
 
-pub struct NavigationHistory { pub entries: Vec<DraftKey>, pub index: u64 = 0 }
+pub struct NavigationHistory { priv entries: Vec<DraftKey>, priv index: u64 = 0 }
 
 pub fn NavigationHistory.new(start: DraftKey) -> NavigationHistory { NavigationHistory { entries: [start.clone()] } }
 fn NavigationHistory.current(h: NavigationHistory) -> DraftKey { h.entries[h.index].clone() }
