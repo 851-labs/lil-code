@@ -5,7 +5,7 @@ namespace text
 @derive(Copy, Eq, Show) pub enum HighlightRole { Plain, Keyword, String, Number, Type, Call, Comment }
 @derive(Copy, Eq, Show) pub struct Highlight { pub range: Range, pub role: HighlightRole }
 
-pub const MAXIMUM_SOURCE_BYTES: u64 = 1024 * 1024
+const MAXIMUM_SOURCE_BYTES: u64 = 1024 * 1024
 
 /// Colors a whole snippet, also one that is still being written. A language we don't know, or
 /// source over the limit, gets no colors. Plain stretches are left out.
@@ -14,7 +14,7 @@ pub fn highlight(source: str, language: str) -> Vec<Highlight> {
     if source.len() <= MAXIMUM_SOURCE_BYTES { painter.paint(source, first_word(language)) }
     move painter.spans
 }
-pub fn highlights_language(language: str) -> bool {
+priv fn highlights_language(language: str) -> bool {
     language == "swift" || !(syntax.lang_from_name(language) is .Plain)
 }
 

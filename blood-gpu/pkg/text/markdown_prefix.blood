@@ -28,7 +28,7 @@ priv fn spans_before(inlines: Vec<MarkdownInline>, from: u64, limit: u64) -> u64
 }
 /// The UTF-16 length of what two texts start with. The first different byte can sit inside a
 /// character, so this backs up to where that starts.
-pub fn shared_length(text: str, previous: str) -> u64 {
+priv fn shared_length(text: str, previous: str) -> u64 {
     let a: [u8] = text
     let b: [u8] = previous
     let end = std.num.min(a.len(), b.len())

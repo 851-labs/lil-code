@@ -67,19 +67,3 @@ priv fn plain(source: str) -> MarkdownDocument {
     let paragraph = MarkdownBlock { kind: .Paragraph, range: Range { start: 0, length: utf16_length(source) } }
     MarkdownDocument { text: source.clone(), blocks: [paragraph], inlines: [] }
 }
-/// The text of a range. For tests and short lookups: it walks from the start.
-pub fn MarkdownDocument.substring(d: MarkdownDocument, range: Range) -> str {
-    let bytes: [u8] = d.text
-    let start = utf8_offset(bytes, range.start)
-    d.text[start..start + utf8_offset(bytes[start..], range.length)].clone()
-}
-/// The byte that starts UTF-16 unit `unit`.
-priv fn utf8_offset(bytes: [u8], unit: u64) -> u64 {
-    let units: u64 = 0
-    for i in 0..bytes.len() {
-        if bytes[i] & 0xc0 == 0x80 { continue }
-        if units >= unit { return i }
-        units += if bytes[i] >= 0xf0 { 2 } else { 1 }
-    }
-    bytes.len()
-}
