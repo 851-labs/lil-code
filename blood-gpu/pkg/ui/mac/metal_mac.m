@@ -306,6 +306,7 @@ typedef struct {
     uint32_t       places;
     simd_float4    place[GLASS_PLACES];
     uint64_t       key[GLASS_PLACES];
+    uint64_t       watched;
 } GlassCut;
 
 typedef struct {
@@ -344,7 +345,7 @@ typedef struct {
 } UiLastFrame;
 
 typedef enum {
-    PIPE_QUAD, PIPE_TRI, PIPE_GLYPH, PIPE_GLYPH_COLOR, PIPE_ICON, PIPE_GLYPH_LESS, PIPE_ICON_LESS, PIPE_STROKE, PIPE_IMAGE, PIPE_BLUR_FIRST, PIPE_BLUR, PIPE_GLASS,
+    PIPE_QUAD, PIPE_TRI, PIPE_GLYPH, PIPE_GLYPH_COLOR, PIPE_ICON, PIPE_GLYPH_LESS, PIPE_ICON_LESS, PIPE_STROKE, PIPE_IMAGE, PIPE_BLUR_FIRST, PIPE_BLUR, PIPE_LOOK, PIPE_GLASS,
     PIPE_EDGE, PIPE_UPLOAD_MASK, PIPE_UPLOAD, PIPE_COUNT
 } UiPipeline;
 
@@ -450,6 +451,10 @@ struct UiMetal {
     UiMetalPipelines           pipelines;
     UiMaterialPipelines        materials;
     GlassCut                   glass[GLASS_CUTS];
+    // How bright it is under each watched piece, written by the GPU.
+    id<MTLBuffer>              glass_seen[RING_COUNT];
+    void                     (*glass_turned)(uint64_t, uint32_t, bool);
+    uint64_t                   glass_host;
     uint32_t                   glass_idle_frames;
     CAMetalLayer              *layer;
     // What the window shows where nothing is drawn. Glass sees it too.
@@ -4358,6 +4363,11 @@ uint64_t ui_metal_evict_icon(UiMetal *m, const uint8_t *key, uint64_t key_len) {
     return evicted;
 }
 
+void ui_metal_set_glass_cb(UiMetal *m, void (*turned)(uint64_t, uint32_t, bool), uint64_t host) {
+    m->glass_turned = turned;
+    m->glass_host = host;
+}
+
 void ui_metal_set_icon_ready_cb(UiMetal *m, void (*cb)(void *), void *ctx) {
     if (!m || !m->icon_mu_init) return;
     dispatch_source_t cancel_t = nil;
@@ -4961,6 +4971,7 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, char *diag, siz
         [PIPE_IMAGE]       = { @"image_vs", @"image_fs" },
         [PIPE_BLUR_FIRST]  = { @"vs_fullscreen", @"fs_blur_first" },
         [PIPE_BLUR]        = { @"vs_fullscreen", @"fs_blur" },
+        [PIPE_LOOK]        = { @"vs_fullscreen", @"fs_look" },
         [PIPE_GLASS]       = { @"vs_glass", @"fs_glass" },
         [PIPE_EDGE]        = { @"vs_glass", @"fs_edge" },
         [PIPE_UPLOAD_MASK] = { @"upload_vs", @"upload_mask_fs" },
@@ -4978,7 +4989,7 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, char *diag, siz
     MTLRenderPipelineColorAttachmentDescriptor *color = pd.colorAttachments[0];
     bool upload = pass == PIPE_UPLOAD_MASK || pass == PIPE_UPLOAD;
     color.pixelFormat = pass == PIPE_UPLOAD_MASK ? MTLPixelFormatR8Unorm : upload ? MTLPixelFormatBGRA8Unorm : UI_TARGET_FORMAT;
-    bool blur = pass == PIPE_BLUR_FIRST || pass == PIPE_BLUR;
+    bool blur = pass == PIPE_BLUR_FIRST || pass == PIPE_BLUR || pass == PIPE_LOOK;
     if (blur) color.pixelFormat = MTLPixelFormatRGB10A2Unorm;
     if (!blur && !upload) {
         // Premultiplied source-over with the dual-source mask of QuadFOut: glass keeps a
@@ -4995,6 +5006,7 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, char *diag, siz
         color.rgbBlendOperation = MTLBlendOperationReverseSubtract;
         color.destinationRGBBlendFactor = MTLBlendFactorOne;
     }
+    if (pass == PIPE_LOOK) color.writeMask = MTLColorWriteMaskNone;
     NSError *err = nil;
     p->state[pass] = [p->library.device newRenderPipelineStateWithDescriptor:pd error:&err];
     if (!p->state[pass]) copy_shader_diag(err.localizedDescription.UTF8String, diag, cap);
@@ -5052,6 +5064,7 @@ static bool frame_pipelines(UiMetal *m, const UiLastFrame *f, UiMetalPipelines *
         [PIPE_IMAGE] = f->base_i_count || f->ov_i_count,
         [PIPE_BLUR_FIRST] = f->glass_n,
         [PIPE_BLUR] = f->glass_n,
+        [PIPE_LOOK] = f->glass_n,
         [PIPE_EDGE] = f->glass_n,
         [PIPE_GLASS] = f->glass_n,
     };

@@ -992,6 +992,29 @@ fragment float4 fs_blur(FullscreenVOut in [[stage_in]], texture2d<float> src [[t
     return src.sample(s, in.uv) * 0.105497f + cross * 0.090186f + corners * 0.077098f + far * 0.056341f;
 }
 
+// How bright it is under each watched piece of glass, 0..1 as sRGB has it: what glass_tell reads. It draws nothing.
+fragment float4 fs_look(
+    FullscreenVOut in            [[stage_in]],
+    texture2d<float> src         [[texture(0)]],
+    constant float4 *box         [[buffer(0)]],
+    constant uint *slot          [[buffer(1)]],
+    constant uint &count         [[buffer(2)]],
+    constant float2 &size        [[buffer(3)]],
+    device float *seen           [[buffer(4)]]
+) {
+    constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
+    for (uint i = 0u; i < count; i++) {
+        float light = 0.0f;
+        for (uint k = 0u; k < 32u; k++) {
+            float2 at = (float2(float(k % 8u), float(k / 8u)) + 0.5f) / float2(8.0f, 4.0f);
+            float3 c = src.sample(s, mix(box[i].xy, box[i].zw, at) / size).rgb;
+            light += dot(c * c, float3(0.2126f, 0.7152f, 0.0722f));
+        }
+        seen[slot[i]] = sqrt(light / 32.0f);
+    }
+    return float4(0.0f);
+}
+
 // Glass and blurs. Both cover a box that glass_mac.inc measured and read their quads by number.
 struct GlassVOut {
     float4 pos [[position]];
@@ -1100,6 +1123,8 @@ struct GlassAt {
     float half_min, card, bar;
     float clip;
     float2 slope;
+    // From the light look at 0 to the dark one at 1.
+    float night;
 };
 
 static inline GlassAt glass_piece(float2 pt, device const QuadInst &q, device const ClipRect *clips, float aa) {
@@ -1114,7 +1139,8 @@ static inline GlassAt glass_piece(float2 pt, device const QuadInst &q, device co
     if (oval_len > 1e-4f) e.out = mix(e.out, oval / oval_len, 0.5f * float(q.border.x) * max(card, bar * 0.25f));
     return GlassAt {
         e.d, e.out, float4(q.border), to_target(float4(q.fill)), to_target(float4(q.second_ink)), half_min, card, bar,
-        glass_clip(q, clips, pt, aa), float2(0.0f)
+        glass_clip(q, clips, pt, aa), float2(0.0f),
+        (uint(q.shadow.y) & 2u) != 0u ? float(uint(q.shadow.y) & 1u) : float(q.second_ink.w)
     };
 }
 
@@ -1133,6 +1159,7 @@ static inline GlassAt glass_at(float2 pt, device const QuadInst *quads, constant
         a.card = mix(a.card, b.card, t);
         a.bar = mix(a.bar, b.bar, t);
         a.clip = mix(a.clip, b.clip, t);
+        a.night = mix(a.night, b.night, t);
     }
     a.out /= max(length(a.out), 1e-3f);
     return a;
@@ -1181,14 +1208,31 @@ static inline float3 glass_grade(float3 c, float white, float black, float color
     return black + (white - black) * luma + color * (c - luma);
 }
 
+// Keeps dark glass dark enough for words over anything bright. Apple's doesn't: this is ours, so that a white label
+// has a contrast of 4.5 on it. Nothing changes over what is dark already. Strong colors need more of it, and so
+// does less frosted glass, since themes with a tinted ink have that.
+static inline float3 glass_dim(float3 c, float frost) {
+    c = saturate(c);
+    float light = glass_luma(c * c), knee = 0.07f;
+    if (light <= knee) return c;
+    float strong = 1.0f - min3(c.r, c.g, c.b) / max3(c.r, c.g, c.b);
+    float most = mix(0.178f, 0.11f, saturate(max(strong, (1.0f - frost) / 0.3f)));
+    float kept = knee + (most - knee) * (1.0f - exp((knee - light) / (most - knee)));
+    return c * sqrt(kept / light);
+}
+
 // The tone of glass over `c`. `press` is how much of bright things it takes away where it is dark. Without frost
 // it is the same in light and dark: a veil of light, measured on macOS 27.2.
 static inline float3 glass_tone(float3 c, float frost, float press, bool dark) {
     float3 veil = glass_grade(c, 1.081f, 0.125f, 0.956f);
     if (frost <= 0.0f) return veil;
-    float3 full = dark ? glass_grade(glass_press_bright(c, press), 1.125f, 0.125f, 1.3f)
+    float3 full = dark ? glass_dim(glass_grade(glass_press_bright(c, press), 1.125f, 0.125f, 1.3f), frost)
         : glass_grade(glass_press_bright(c, 0.06f), 1.03f, 0.4f, 1.2f) * 0.8f + 0.2f;
-    return mix(veil, full, frost);
+    float3 out = mix(veil, full, frost);
+    if (dark) return out;
+    // Less frosted, light glass over something dark needs some more light for dark words. The Mac's has it already.
+    float light = sqrt(glass_luma(out * out));
+    return mix(out, float3(1.0f), max(mix(0.55f, 0.51f, saturate((frost - 0.7f) / 0.3f)) - light, 0.0f) / (1.0f - light) * smoothstep(0.3f, 0.7f, frost));
 }
 
 // The color that light along the rim has over `c`.
@@ -1261,10 +1305,10 @@ static inline float3 glass_body(float2 pt, GlassAt a, float frost, bool dark, fl
 // Glass: see glass_body. Light runs along its rim, and a thin dark line and a soft shadow lie around it.
 // `under` is what the pixel shows without the glass, when the GPU can read it.
 static inline QuadFOut glass_draw(
-    float4 pos, float2 pt, float3 under, GlassAt a, float2 shadows, float4 lanes, constant FrameUniforms &u, texture2d<float> blur
+    bool dark, float4 pos, float2 pt, float3 under, GlassAt a, float2 shadows, float4 lanes, constant FrameUniforms &u, texture2d<float> blur
 ) {
     uint tone = uint(lanes.y);
-    bool dark = (tone & 1u) != 0u, solid = (tone & 2u) != 0u, contrast = (tone & 4u) != 0u;
+    bool solid = (tone & 2u) != 0u, contrast = (tone & 4u) != 0u;
     float px = 1.0f / max(u.scale, 1.0f), aa = 0.5f * px;
     float frost = a.look.x, press = a.look.y, lift = a.look.z, shade = lanes.z, shine = lanes.w;
     float cov = saturate(0.5f - a.d / px), depth = -a.d;
@@ -1331,7 +1375,7 @@ static inline QuadFOut glass_lens(
     float4 pos, float2 pt, float3 under, GlassAt a, float shadow_d, float4 lanes, constant FrameUniforms &u, texture2d<float> blur
 ) {
     uint tone = uint(lanes.y);
-    bool dark = (tone & 1u) != 0u, contrast = (tone & 4u) != 0u;
+    bool dark = a.night > 0.5f, contrast = (tone & 4u) != 0u;
     float px = 1.0f / max(u.scale, 1.0f), depth = max(-a.d, 0.0f), shine = min(float(lanes.w), 1.0f);
     float cov = saturate(0.5f - a.d / px);
     float3 c = under;
@@ -1400,7 +1444,11 @@ static inline QuadFOut glass_pixel(
     float4 lanes = float4(quads[ix[0]].shadow);
     if ((uint(lanes.y) & 8u) != 0u) return glass_lens(pos, pt, under, a, shadows.x, lanes, u, blur);
     if (a.d < 1.0f) shadows.y = glass_at(pt - float2(0.0f, 8.0f), quads, ix, count, clips, aa).d;
-    return glass_draw(pos, pt, under, a, shadows, lanes, u, blur);
+    if (a.night <= 0.0f || a.night >= 1.0f) return glass_draw(a.night > 0.5f, pos, pt, under, a, shadows, lanes, u, blur);
+    // On its way from one look to the other.
+    QuadFOut day = glass_draw(false, pos, pt, under, a, shadows, lanes, u, blur);
+    QuadFOut night = glass_draw(true, pos, pt, under, a, shadows, lanes, u, blur);
+    return QuadFOut { mix(day.color, night.color, a.night), mix(day.mask, night.mask, a.night) };
 }
 
 fragment QuadFOut fs_glass(GLASS_ARGS, float4 under [[color(0)]]) {

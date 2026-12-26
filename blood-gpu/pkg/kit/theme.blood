@@ -112,6 +112,9 @@ pub struct Metrics {
     pub shadow: f32 = 1.0
     /// How frosted glass is: 1 as the Mac's regular glass, 0 as its clear one.
     pub frost: f32 = 1.0
+    /// Whether small pieces of glass, such as the buttons of a toolbar, take the light or the dark look by what lies
+    /// under them. This is our choice: Apple's keep the look of the window, and words on them can be hard to read.
+    pub glass_turns: bool = true
     /// The light along the edge of glass, 1 as on the Mac.
     pub rim: f32 = 1.0
     /// The least contrast of words on a colored control that is off, 3 for one that can still be read. The Mac asks
@@ -309,6 +312,7 @@ fn luminance(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
 pub fn Theme.palette(t: Theme, look: ui.Look) -> Palette {
     let dark = look.dark
     let own = if dark { t.dark } else { t.light }
+    let other = if dark { t.light } else { t.dark }
     let c = look.colors
     let full = color(own.ink, ui.Color.from_rgb(if dark { 0xFFFFFF } else { 0x000000 }, 1.0))
     let content = color(own.content, c.text_background)
@@ -368,6 +372,10 @@ pub fn Theme.palette(t: Theme, look: ui.Look) -> Palette {
         idle: grayed(base, ui.Color.from_rgb(0xAAAAAA, 1.0), 0.35)
         hues: own.hues ?? if dark { HUES_DARK } else { HUES_LIGHT }
         glass_tint: solid(own.glass)
+        other: OtherLook {
+            ink: color(other.ink, ui.Color.from_rgb(if dark { 0x000000 } else { 0xFFFFFF }, 1.0))
+            glass_tint: solid(other.glass)
+        }
         code: match own.code {
             .Some(k) => CodeInks {
                 keyword: ui.Color.from_rgb(k.keyword, 1.0), string: ui.Color.from_rgb(k.string, 1.0)

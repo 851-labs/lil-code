@@ -27,7 +27,8 @@ pub fn toolbar_picker<Msg: std.Clone>(
         key, ui.Box { w: .Fixed(wide), h: .Fixed(h), style: v.style(ui.Style { radius: p.pill(h), focus_for: who }) }
     ) { mut v =>
         let open = v.menu_open(who)
-        glass_capsule(mut v, wide, h, f.press || open, p) { mut v =>
+        let (turn, p) = glass_turn(mut v, p)
+        glass_capsule(mut v, wide, h, f.press || open, turn, p) { mut v =>
             let ink = p.glass_ink(use.enabled)
             glass_shine(mut v, ui.Rect.new(0.0, 0.0, wide, h), true, Feel { press: f.press || open, ..f }, p)
             pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, wide, h), p.pill(h), p)

@@ -128,6 +128,9 @@ bool     ui_metal_upload_external(UiMetal *m, uint32_t slot, const uint8_t *px, 
 bool     ui_metal_clear_external(UiMetal *m, uint32_t slot);
 uint64_t ui_metal_evict_icon(UiMetal *m, const uint8_t *key, uint64_t key_len);
 void     ui_metal_set_icon_ready_cb(UiMetal *m, void (*cb)(void *), void *ctx);
+// Calls `turned` from any thread, with `host`, when the watched glass in `slot` lies over dark or bright things
+// and its quad said otherwise.
+void     ui_metal_set_glass_cb(UiMetal *m, void (*turned)(uint64_t host, uint32_t slot, bool dark), uint64_t host);
 void     ui_metal_set_shader_ready_cb(UiMetal *m, void (*cb)(void *), void *ctx);
 void     ui_metal_set_post_pass(UiMetal *m, UiMetalPostPassFn fn, void *ctx);
 // The opaque color, in sRGB, that every frame starts from. Without it they start transparent.

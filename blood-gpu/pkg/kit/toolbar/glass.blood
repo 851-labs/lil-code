@@ -12,21 +12,60 @@ fn Palette.glass_ink(p: Palette, enabled: bool) -> ui.Color {
 /// How far a capsule reaches past its edges when it is held all the way.
 fn glass_swell(w: f32, h: f32) -> f32 { std.num.min(w, h * 2.0) * GLASS_LIFT / 2.0 }
 
+/// The look that a small piece of glass has now, on its way from light to dark or back.
+@derive(Copy)
+pub struct GlassTurn {
+    /// 0 is the light look and 1 the dark one.
+    pub night: f32
+    pub watch: ui.GlassWatch
+    /// How strong everything on it is. It gives way a little in the middle, where the ink changes from black to white.
+    pub shown: f32
+}
+
+/// Glass takes less time to turn than it takes to notice.
+priv const GLASS_TURN: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.18, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.18, bounce: 0.0 }
+}
+
+/// Turns the one small piece of glass of this scope to the look that can be read over what lies under it. That is
+/// ours, not the Mac's: see `Metrics.glass_turns`. Gives the palette for what is on it too, so both turn at once.
+pub fn glass_turn<Msg>(mut v: ui.View<Msg>, p: Palette) -> (GlassTurn, Palette) {
+    let still = GlassTurn { night: flag(p.dark), watch: ui.GlassWatch {}, shown: 1.0 }
+    if !p.m.glass_turns || p.reduce_transparency { return (still, p) }
+    let watch = v.glass_watch(v.scope_id().child("glass turn"))
+    let night = match watch.over_dark {
+        .None => still.night
+        // The first look counts at once: the spring starts there.
+        .Some(dark) => {
+            let to = v.spring("glass night", flag(dark), GLASS_TURN)
+            if p.reduce_motion { flag(dark) } else { ui.clamp01(to) }
+        }
+    }
+    let shown = 0.35 + 0.65 * (night * 2.0 - 1.0).abs()
+    (GlassTurn { night, watch, shown }, if (night > 0.5) == p.dark { p } else { p.turned() })
+}
+
+/// `look` as far as it has turned.
+pub fn GlassTurn.of(t: GlassTurn, look: ui.GlassLook) -> ui.GlassLook {
+    ui.GlassLook { night: .Some(t.night), watch: t.watch, ..look }
+}
+
 /// A capsule of glass that swells about its middle while `held`.
-/// `body` draws on it, in a box of `w` by `h`.
+/// `turn` and `p` are from `glass_turn`. `body` draws on it, in a box of `w` by `h`.
 @inline
 fn glass_capsule<Msg>(
-    mut v: ui.View<Msg>, w: f32, h: f32, held: bool, p: Palette, body: |mut ui.View<Msg>| -> ()
+    mut v: ui.View<Msg>, w: f32, h: f32, held: bool, turn: GlassTurn, p: Palette, body: |mut ui.View<Msg>| -> ()
 ) {
     let lift = v.spring("lift", flag(held), p.moves(PRESS))
     let by = glass_swell(w, h) * lift
     // What is wider than its room and centered sticks out on both sides.
     let room = v.open_col("glass room", ui.Box { h: .Fill, align: .Center, justify: .Center })
     let round = p.pill(h) + if p.pill(h) < h / 2.0 { 0.0 } else { by }
-    let look = ui.GlassLook { press: ui.clamp01(lift), ..p.glass(round) }
+    let look = turn.of(ui.GlassLook { press: ui.clamp01(lift), ..p.glass(round) })
     v.glass("glass", look, .Fixed(w + by * 2.0), .Fixed(h + by * 2.0))
     v.end(move room)
-    let on = v.open_stack("on", ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) })
+    let style = v.style(ui.Style { blocks_input: false, opacity: turn.shown })
+    let on = v.open_stack("on", ui.Box { h: .Fill, style })
     body(mut v)
     v.end(move on)
 }
@@ -44,7 +83,8 @@ pub fn glass_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: GlassButt
     v.stack(
         key, ui.Box { w: .Fixed(b.w), h: .Fixed(b.h), style: v.style(ui.Style { radius: p.pill(b.h), focus_for: id }) }
     ) { mut v =>
-        glass_capsule(mut v, b.w, b.h, f.press, p) { mut v =>
+        let (turn, p) = glass_turn(mut v, p)
+        glass_capsule(mut v, b.w, b.h, f.press, turn, p) { mut v =>
             let r = ui.Rect.new(0.0, 0.0, b.w, b.h)
             glass_shine(mut v, r, true, f, p)
             pinned_ring(mut v, f, r, p.pill(r.h), p)
@@ -100,7 +140,8 @@ pub fn glass_icon_button<Msg>(
             w: .Fixed(b.side), h: .Fixed(b.side), style: v.style(ui.Style { radius: p.pill(b.side), focus_for: id })
         }
     ) { mut v =>
-        glass_capsule(mut v, b.side, b.side, f.press, p) { mut v =>
+        let (turn, p) = glass_turn(mut v, p)
+        glass_capsule(mut v, b.side, b.side, f.press, turn, p) { mut v =>
             let r = ui.Rect.new(0.0, 0.0, b.side, b.side)
             glass_shine(mut v, r, true, f, p)
             pinned_ring(mut v, f, r, p.pill(r.h), p)

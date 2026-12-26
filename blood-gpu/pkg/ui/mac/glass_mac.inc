@@ -45,10 +45,10 @@ static void glass_flatten(QuadInst *q) {
     if (q->kind != QUAD_LIQUID) return;
     q->kind = 0u;
     uint32_t tone = (uint32_t)(float)q->shadow[1];
-    float gray = tone & 1u ? 0.03f : 0.9f;
+    float gray = 0.9f - 0.87f * (float)q->second_ink[3];
     q->fill = q->second_ink;
-    // Where a ripple is, there is no color. A lens lies over words, which a plain one would hide.
-    if (tone & 16u) q->fill = (blood_f16x4){ (_Float16)gray, (_Float16)gray, (_Float16)gray, 1 };
+    // Only solid glass has a color of its own. A lens lies over words, which a plain one would hide.
+    if (!(tone & 2u)) q->fill = (blood_f16x4){ (_Float16)gray, (_Float16)gray, (_Float16)gray, 1 };
     if (tone & 8u) q->fill = (blood_f16x4){ 0 };
     q->border = q->shadow = (blood_f16x4){ 0 };
 }
@@ -228,9 +228,69 @@ static uint32_t glass_places(const UiMetal *m, const GlassPass *p, uint32_t from
     return n;
 }
 
+// The pieces that want to know what they lie over, as the quads have it: which slot, and what the app holds for true.
+typedef struct {
+    uint32_t    n;
+    simd_float4 box[MAX_GLASS];   // By number, for the shader.
+    uint32_t    slot[MAX_GLASS];
+    uint32_t    known[MAX_GLASS]; // 0 not yet, 1 bright, 2 dark
+    bool        dark[MAX_GLASS];  // The look it has now.
+    uint32_t    group[MAX_GLASS]; // Pieces that flow together turn together. 0 is on its own.
+} GlassWatches;
+
+static void glass_watches(const QuadInst *quads, const uint32_t *ix, uint32_t from, uint32_t to, GlassWatches *w) {
+    w->n = 0u;
+    for (uint32_t i = from; i < to; i++) {
+        const QuadInst *q = &quads[ix[i]];
+        uint32_t slot = q->kind == QUAD_LIQUID ? (uint32_t)(float)q->shadow[1] >> 5u : 0u;
+        if (!slot) continue;
+        w->box[w->n] = quad_box(q);
+        w->slot[w->n] = slot;
+        w->known[w->n] = (uint32_t)(float)q->shadow[0] >> 8u;
+        w->dark[w->n] = w->known[w->n] ? w->known[w->n] == 2u : (float)q->second_ink[3] > 0.5f;
+        w->group[w->n] = (uint32_t)(float)q->shadow[0] & 255u;
+        w->n++;
+    }
+}
+
+// How bright, from 0 to 1, a place has to be for its glass to turn to the light look, and how dark to turn back.
+// Between them the glass stays as it is, so it doesn't flicker while a page scrolls under it.
+#define GLASS_BRIGHT 0.5f
+#define GLASS_DIM    0.4f
+
+// Reads what the GPU measured once the frame is done. Nobody waits for it: the answer changes a later frame.
+static void glass_tell(UiMetal *m, const GlassPass *p, const GlassWatches *w) {
+    void (*turned)(uint64_t, uint32_t, bool) = m->glass_turned;
+    if (!turned) return;
+    uint64_t host = m->glass_host;
+    id<MTLBuffer> seen = m->glass_seen[p->f->ri];
+    GlassWatches all = *w;
+    [p->cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
+        if (done.status != MTLCommandBufferStatusCompleted) return;
+        const float *bright = seen.contents;
+        for (uint32_t i = 0; i < all.n; i++) {
+            float b = 0.0f, n = 0.0f;
+            uint32_t first = i;
+            for (uint32_t k = 0; k < all.n; k++) {
+                if (k != i && (!all.group[i] || all.group[k] != all.group[i])) continue;
+                first = MIN(first, k);
+                b += bright[all.slot[k]];
+                n += 1.0f;
+            }
+            b /= n;
+            bool dark = b < (all.dark[first] ? GLASS_BRIGHT : GLASS_DIM);
+            if (all.known[i] != (dark ? 2u : 1u)) turned(host, all.slot[i], dark);
+        }
+    }];
+}
+
 // Every level is drawn whole, so that none has a texel that was never set.
-static bool glass_blur(const GlassPass *p, const GlassCut *cut, float scale) {
-    for (NSUInteger i = 0; i < cut->tex.mipmapLevelCount; i++) {
+static bool glass_blur(UiMetal *m, const GlassPass *p, const GlassCut *cut, const GlassWatches *w) {
+    float scale = p->f->uniforms.scale;
+    NSUInteger levels = cut->tex.mipmapLevelCount;
+    __strong id<MTLBuffer> *seen = &m->glass_seen[p->f->ri];
+    if (w->n && !*seen) *seen = [m->device newBufferWithLength:64u * sizeof(float) options:MTLResourceStorageModeShared];
+    for (NSUInteger i = 0; i < levels; i++) {
         MTLRenderPassDescriptor *bp = [MTLRenderPassDescriptor renderPassDescriptor];
         bp.colorAttachments[0].texture = cut->level[i];
         bp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
@@ -242,6 +302,19 @@ static bool glass_blur(const GlassPass *p, const GlassCut *cut, float scale) {
         float half_pt[2] = { 0.5f * scale / (float)p->target.width, 0.5f * scale / (float)p->target.height };
         if (i == 0u) [be setFragmentBytes:half_pt length:sizeof(half_pt) atIndex:0];
         [be drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3]; ui_probe_draw();
+        // One pixel in the pass of the last level looks at the ones before it.
+        if (w->n && *seen && i > 0u && i + 1u == levels) {
+            float size[2] = { (float)m->width_pt, (float)m->height_pt };
+            [be setRenderPipelineState:p->psos->state[PIPE_LOOK]];
+            [be setScissorRect:(MTLScissorRect){ 0u, 0u, 1u, 1u }];
+            [be setFragmentTexture:cut->level[MIN(i - 1u, 2u)] atIndex:0];
+            [be setFragmentBytes:w->box length:w->n * sizeof(w->box[0]) atIndex:0];
+            [be setFragmentBytes:w->slot length:w->n * sizeof(w->slot[0]) atIndex:1];
+            [be setFragmentBytes:&w->n length:sizeof(w->n) atIndex:2];
+            [be setFragmentBytes:size length:sizeof(size) atIndex:3];
+            [be setFragmentBuffer:*seen offset:0 atIndex:4];
+            [be drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3]; ui_probe_draw();
+        }
         [be endEncoding];
     }
     return true;
@@ -263,7 +336,14 @@ static id<MTLRenderCommandEncoder> glass_look(UiMetal *m, id<MTLRenderCommandEnc
         }
         same &= kept;
     }
-    if (same) return enc;
+    GlassWatches w;
+    glass_watches(m->slots[p->f->ri].quads.items, p->f->glass_ix, from, to, &w);
+    GlassSum sum = { 1u };
+    glass_add(&sum, w.slot, w.n * sizeof(w.slot[0]));
+    glass_add(&sum, w.known, w.n * sizeof(w.known[0]));
+    glass_add(&sum, w.box, w.n * sizeof(w.box[0]));
+    if (same && cut->watched == sum.hash) return enc;
+    cut->watched = sum.hash;
     memcpy(cut->place, place, n * sizeof(place[0]));
     memcpy(cut->key, key, n * sizeof(key[0]));
     cut->places = n;
@@ -271,7 +351,8 @@ static id<MTLRenderCommandEncoder> glass_look(UiMetal *m, id<MTLRenderCommandEnc
     m->test_glass_blurs++;
 #endif
     [enc endEncoding];
-    if (!glass_blur(p, cut, p->f->uniforms.scale)) return nil;
+    if (!glass_blur(m, p, cut, &w)) return nil;
+    if (w.n && m->glass_seen[p->f->ri] && cut->tex.mipmapLevelCount > 1u) glass_tell(m, p, &w);
     MTLRenderPassDescriptor *op = [MTLRenderPassDescriptor renderPassDescriptor];
     op.colorAttachments[0].texture = p->target;
     op.colorAttachments[0].loadAction = MTLLoadActionLoad;
@@ -283,11 +364,11 @@ static id<MTLRenderCommandEncoder> glass_look(UiMetal *m, id<MTLRenderCommandEnc
 
 // The pieces that flow together with the one at `at`, itself first. The others are marked as drawn.
 static uint32_t glass_group(const QuadInst *quads, const uint32_t *ix, uint32_t at, uint32_t to, uint64_t *drawn, uint32_t out[16]) {
-    uint32_t n = 0u, group = (uint32_t)(float)quads[ix[at]].shadow[0];
+    uint32_t n = 0u, group = (uint32_t)(float)quads[ix[at]].shadow[0] & 255u;
     out[n++] = ix[at];
     for (uint32_t i = at + 1u; group && i < to && n < 16u; i++) {
         const QuadInst *q = &quads[ix[i]];
-        if (q->kind != QUAD_LIQUID || (uint32_t)(float)q->shadow[0] != group || (*drawn & (1uLL << i))) continue;
+        if (q->kind != QUAD_LIQUID || ((uint32_t)(float)q->shadow[0] & 255u) != group || (*drawn & (1uLL << i))) continue;
         *drawn |= 1uLL << i;
         out[n++] = ix[i];
     }

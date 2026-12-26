@@ -53,14 +53,25 @@ pub struct GlassLook {
     /// Makes it a lens: clear glass that pulls what is under it towards its edge. It has no tint and no frost.
     lens: bool = false
     ripple: Option<ui.Ripple> = .None
+    /// The look of the glass itself, from light at 0 to dark at 1, if it isn't the window's.
+    night: Option<f32> = .None
+    /// See `View.glass_watch`.
+    watch: ui.GlassWatch = ui.GlassWatch {}
 }
 
 @budget(max_heap_allocs: 0)
 priv fn GlassLook.style(g: ui.GlassLook) -> ui.Style {
     ui.Style {
         radius: g.radius, squircle: true, bg: g.tint
-        glass: .Liquid(ui.Liquid { frost: g.frost, press: g.press, lift: g.lift, shadow: g.shadow, rim: g.rim, group: g.group, lens: g.lens, ripple: g.ripple })
+        glass: .Liquid(ui.Liquid { frost: g.frost, press: g.press, lift: g.lift, shadow: g.shadow, rim: g.rim, group: g.group, lens: g.lens, ripple: g.ripple, night: g.night, watch: g.watch })
     }
+}
+
+/// What lies under the glass `id`, for `GlassLook.watch`: the renderer looks at it each time it blurs it, and `draw`
+/// runs again when it turned from dark to bright or back. In between the two, it stays what it was.
+pub fn View.glass_watch<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> ui.GlassWatch {
+    v.stop_memo()
+    v.springs.watch(id)
 }
 
 /// A leaf of glass.
@@ -90,4 +101,13 @@ pub fn View.glass_panel<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, radius: f
     body(mut v)
     v.end(move on)
     v.end(move g)
+}
+
+/// The renderer saw what lies under the watched glass in `slot`. The run loop calls it on `EV_GLASS`.
+pub fn Scene.glass_seen<Msg>(mut w: ui.Scene<Msg>, slot: u32, over_dark: bool) {
+    let i = slot.to_u64()
+    if i == 0 || i > w.slab.v.springs.watches.len() { return }
+    if w.slab.v.springs.watches[i - 1].over_dark == .Some(over_dark) { return }
+    w.slab.v.springs.watches[i - 1].over_dark = .Some(over_dark)
+    w.invalidate()
 }

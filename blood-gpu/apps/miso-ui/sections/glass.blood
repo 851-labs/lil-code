@@ -133,12 +133,14 @@ priv fn beads(s: State, size: ui.Size, frost: f32, p: kit.Palette, mut v: ui.Vie
     for i in 0..3u64 {
         let at = ui.Rect.new(first + apart * i.to_f32(), 20.0, BEAD.w, BEAD.h)
         kit.place(mut v, "bead $i", at) { mut v =>
-            let look = ui.GlassLook {
+            let (turn, p) = kit.glass_turn(mut v, p)
+            let look = turn.of(ui.GlassLook {
                 radius: BEAD.h / 2.0, group: GROUP, frost, tint: s.tint.color(p)
-            }
+            })
             v.glass_box("glass", look, ui.Box { w: .Fixed(BEAD.w), h: .Fixed(BEAD.h) }) { mut v =>
                 v.col("knob", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                    v.system_symbol("icon", symbols[i].name(), 20.0, 15.0, 1, .Color { color: p.label })
+                    let ink = ui.IconTint.Color { color: p.label.scale_alpha(turn.shown) }
+                    v.system_symbol("icon", symbols[i].name(), 20.0, 15.0, 1, ink)
                 }
             }
         }

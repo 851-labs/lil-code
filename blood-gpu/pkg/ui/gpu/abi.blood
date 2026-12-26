@@ -299,6 +299,18 @@ pub struct Liquid {
     /// A lens instead of a pane: clear, and it pulls what is under it towards its edge.
     lens: bool = false
     ripple: Option<ui.Ripple> = .None
+    /// How dark the glass itself is, from the light look at 0 to the dark one at 1. `.None` is the window's look.
+    night: Option<f32> = .None
+    watch: ui.GlassWatch = ui.GlassWatch {}
+}
+
+/// A piece of glass that is told whether it lies over something dark or bright: `View.glass_watch`.
+@derive(Eq, Show, Hash, Copy)
+pub struct GlassWatch {
+    /// 1 to 63, or 0 when nobody asks.
+    slot: u32 = 0u32
+    /// `.None` until the renderer has looked.
+    pub over_dark: Option<bool> = .None
 }
 
 /// A wave that runs out from a point of the glass and sways the light at its rim.
@@ -956,7 +968,8 @@ pub fn glow_quad(cx: f32, cy: f32, rx: f32, ry: f32, clip: ui.Rect, flags: u32, 
     ui.engine.quad(ui.Rect.new(cx - rx, cy - ry, rx * 2.0, ry * 2.0), clip, ui.engine.QUAD_GLOW, flags, 0.0, 0.0, fill, ui.Color.clear(), sigma, 0.0, 0.0, alpha_mul)
 }
 
-/// What the renderer has to know about the window's look to draw glass, in `QuadInst.shadow.y`.
+/// What the renderer has to know about the window's look to draw glass, in `QuadInst.shadow.y`. The number of a
+/// watched piece (`Liquid.watch`) lies above these bits, and what the scene holds for its ground above the group.
 pub const LIQUID_DARK: u32 = 1u32
 /// Reduce Transparency: glass is `second_ink` all over.
 pub const LIQUID_SOLID: u32 = 2u32
@@ -969,9 +982,13 @@ pub const LIQUID_RIPPLE: u32 = 16u32
 /// `LIQUID_SOLID`, and `tone` holds the `LIQUID_*` bits.
 @budget(max_heap_allocs: 0)
 pub fn liquid_quad(rect: ui.Rect, clip: ui.Rect, flags: u32, radius: f32, g: ui.Liquid, tint: ui.Color, solid: ui.Color, tone: u32, alpha_mul: f32) -> ui.engine.QuadInst {
-    // Solid glass has no ripple, so the ripple can lie where its color would be.
+    // Solid glass has no ripple and only one look, so these can lie where its color would be.
     let waves = if (tone & ui.engine.LIQUID_SOLID) == 0u32 { g.ripple } else { Option<ui.Ripple>.None }
-    let kinds = (if g.lens { ui.engine.LIQUID_LENS } else { 0u32 }) | (if waves is .Some(_) { ui.engine.LIQUID_RIPPLE } else { 0u32 })
+    let solid_glass = (tone & ui.engine.LIQUID_SOLID) != 0u32
+    let night = g.night ?? (if (tone & ui.engine.LIQUID_DARK) != 0u32 { 1.0 } else { 0.0 })
+    let slot = if solid_glass { 0u32 } else { g.watch.slot & 63u32 }
+    let known = match g.watch.over_dark { .None => 0u32, .Some(false) => 1u32, .Some(true) => 2u32 }
+    let kinds = (slot << 5u32) | (if g.lens { ui.engine.LIQUID_LENS } else { 0u32 }) | (if waves is .Some(_) { ui.engine.LIQUID_RIPPLE } else { 0u32 })
     ui.engine.QuadInst {
         rect: rect4(rect)
         clip: rect4(clip)
@@ -980,8 +997,10 @@ pub fn liquid_quad(rect: ui.Rect, clip: ui.Rect, flags: u32, radius: f32, g: ui.
         radii: half4(radius, radius, radius, radius)
         border: half4(ui.clamp01(g.frost), ui.clamp01(g.press), ui.clamp01(g.lift), ui.clamp01(alpha_mul))
         fill: premul(tint, 1.0)
-        second_ink: if waves is .Some(r) { half4(r.x, r.y, r.age, 0.0) } else { premul(solid, 1.0) }
-        shadow: half4((g.group & 0xFFu32).to_f32(), (tone | kinds).to_f32(), ui.nonneg_f32(g.shadow), ui.nonneg_f32(g.rim))
+        second_ink: if solid_glass { premul(solid, 1.0) } else if waves is .Some(r) {
+            half4(r.x, r.y, r.age, ui.clamp01(night))
+        } else { half4(0.0, 0.0, 0.0, ui.clamp01(night)) }
+        shadow: half4(((g.group & 0xFFu32) | (known << 8u32)).to_f32(), (tone | kinds).to_f32(), ui.nonneg_f32(g.shadow), ui.nonneg_f32(g.rim))
     }
 }
 

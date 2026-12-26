@@ -4,6 +4,13 @@
 /// is undone when the next draw takes the book.
 namespace ui.engine
 
+/// Event from the renderer: the watched glass in slot `a` lies over something dark if `b` is 1 (`UI_EV_GLASS`).
+pub const EV_GLASS: u32 = 24u32
+priv const MAX_WATCHES: u64 = 63
+
+/// A watched piece of glass. Its place in the list, from 1, is its slot.
+struct Watch { id: ui.Id, over_dark: Option<bool> = .None, seen: u64 = 0 }
+
 struct NamedSpring {
     id: ui.Id
     track: ui.motion.Track
@@ -52,6 +59,7 @@ struct SpringRollback {
 
 pub struct SpringBook {
     items: Vec<ui.engine.NamedSpring> = []
+    watches: Vec<ui.engine.Watch> = []
     pref: ui.MotionPref = ui.MotionPref.Full
     /// This draw only looks for who answers an input: it retargets nothing, and nothing it adds stays.
     probing: bool = false
@@ -82,6 +90,30 @@ priv fn SpringBook.find(b: ui.engine.SpringBook, id: ui.Id) -> Option<u64> {
     if b.next < b.items.len() && b.items[b.next].id == id { return .Some(b.next) }
     for i in 0..b.items.len() { if b.items[i].id == id { return .Some(i) } }
     .None
+}
+
+/// The slot of the glass `id`. The piece that has been away the longest makes room for a new one.
+fn SpringBook.watch(mut b: ui.engine.SpringBook, id: ui.Id) -> ui.GlassWatch {
+    let at: Option<u64> = .None
+    let oldest: u64 = 0
+    for i in 0..b.watches.len() {
+        if b.watches[i].id == id { at = .Some(i); break }
+        if b.watches[i].seen < b.watches[oldest].seen { oldest = i }
+    }
+    let i = match at {
+        .Some(i) => i
+        .None => if b.probing { return ui.GlassWatch {} } else if b.watches.len() < MAX_WATCHES {
+            b.watches.push(ui.engine.Watch { id })
+            b.watches.len() - 1
+        } else {
+            // All of them are in this window at once.
+            if b.watches[oldest].seen == b.draw { return ui.GlassWatch {} }
+            b.watches[oldest] = ui.engine.Watch { id }
+            oldest
+        }
+    }
+    if !b.probing { b.watches[i].seen = b.draw }
+    ui.GlassWatch { slot: (i + 1).to_u32(), over_dark: b.watches[i].over_dark }
 }
 
 /// The spring `id` at `now_ns`, on its way to `target`. A new one starts there. The first ask of

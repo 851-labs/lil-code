@@ -52,6 +52,43 @@ test "glass over glass starts a band of its own, unless both flow together" {
     assert std.simd.f16x4.to_array(one[1].shadow)[0].to_f32() == 3.0
 }
 
+fn draw_watched(n: u32, mut v: ui.View<Msg>) {
+    v.row("row", ui.Box { h: .Fill }) { mut v =>
+        for i in 0..n {
+            let watch = v.glass_watch(v.scope_id().child("glass $i"))
+            v.glass("glass $i", ui.GlassLook { night: .Some(0.25), watch }, .Fixed(10.0), .Fixed(40.0))
+        }
+    }
+}
+
+/// The slot of each watched piece and what the app holds for true of its ground, as the renderer reads them.
+fn watches(sh: ui.Window) -> Vec<(u32, u32)> {
+    let out: Vec<(u32, u32)> = []
+    for q in sh.core.fb.quads {
+        let lanes = std.simd.f16x4.to_array(q.shadow)
+        if q.kind == ui.engine.QUAD_LIQUID { out.push((lanes[1].to_f32().to_u32() >> 5, lanes[0].to_f32().to_u32() >> 8)) }
+    }
+    out
+}
+
+test "Watched glass keeps its slot, and draws again when what it lies over has turned" {
+    let sh = ui.Window.headless(.Light)
+    let w = ui.Scene.open<Msg>(64, 400.0, 100.0)
+    let _ = w.step_with(2u32, mut sh, ui.OutlineText {}, draw_watched)
+    assert watches(sh) == [(1, 0), (2, 0)]
+    assert std.simd.f16x4.to_array(sh.core.fb.quads[0].second_ink)[3].to_f32() == 0.25
+    w.glass_seen(2, true)
+    let _ = w.step_with(2u32, mut sh, ui.OutlineText {}, draw_watched)
+    assert watches(sh) == [(1, 0), (2, 2)]
+    w.glass_seen(2, false)
+    w.glass_seen(1, true)
+    // Nobody has these.
+    w.glass_seen(0, true)
+    w.glass_seen(40, true)
+    let _ = w.step_with(2u32, mut sh, ui.OutlineText {}, draw_watched)
+    assert watches(sh) == [(1, 2), (2, 1)]
+}
+
 test "the renderer is told about dark, Reduce Transparency and Increase Contrast" {
     let look = ui.Look { reduce_transparency: true, contrast: true, ..ui.Look.standard(true) }
     let got = glass_of(App { look })

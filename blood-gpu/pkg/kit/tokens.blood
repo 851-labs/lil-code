@@ -2,6 +2,10 @@
 /// The constants are the Mac's values. A control takes what its theme says from the palette instead: see theme.blood.
 namespace kit
 
+/// What the theme's other look, dark for light and light for dark, has on glass.
+@derive(Copy)
+pub struct OtherLook { pub ink: ui.Color, pub glass_tint: Option<ui.Color> }
+
 /// The colors of one frame. `kit.palette_of(v.look())` follows the Mac: its appearance, accent and
 /// contrast. The names say what a color is for; the comments name the system color behind it.
 @derive(Copy)
@@ -77,6 +81,8 @@ pub struct Palette {
     pub hues: [u32; 8]
     /// Mixed into glass, if the theme has a color for that.
     pub glass_tint: Option<ui.Color>
+    /// For glass that turned away from the window's look: `Palette.turned`.
+    pub other: OtherLook
     pub code: CodeInks
     /// The terminal's colors as 0xRRGGBB. See `Palette.ansi_color`.
     pub ansi: [u32; 16]
@@ -140,9 +146,19 @@ pub fn Palette.on_glass(p: Palette) -> Palette {
         }
     } else {
         Palette {
-            label: full.with_alpha(0.7), secondary, tertiary: full.with_alpha(0.29)
+            label: full.with_alpha(0.7 / (1.0 - ink)), secondary, tertiary: full.with_alpha(0.29)
             quaternary: full.with_alpha(0.22), ..p
         }
+    }
+}
+/// For what is on a small piece of glass that has the other look than the window: `glass_turn`.
+fn Palette.turned(p: Palette) -> Palette {
+    let ink = p.other.ink
+    let (second, third): (f32, f32) = if p.dark { (0.5, 0.26) } else { (0.55, 0.25) }
+    Palette {
+        dark: !p.dark, full: ink, label: ink.with_alpha(0.85), secondary: ink.with_alpha(second)
+        tertiary: ink.with_alpha(third), quaternary: ink.with_alpha(0.1), glass_tint: p.other.glass_tint
+        other: OtherLook { ink: p.full, glass_tint: p.glass_tint }, ..p
     }
 }
 /// For visual effect materials.
