@@ -132,6 +132,18 @@ static void refresh_look_input(MacShell *s) {
     inbox_push(s, (HostEvent){ .kind = UI_EV_LOOK, .t_ns = shell_now_ns(s) });
 }
 
+// Blue, as on a new Mac, whatever this one is set to. For this process alone, and before AppKit reads its colors.
+static void look_pin_accent(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        NSMutableDictionary *own = [[defaults volatileDomainForName:NSArgumentDomain] mutableCopy] ?: [NSMutableDictionary new];
+        own[@"AppleAccentColor"] = @4;
+        own[@"AppleHighlightColor"] = @"0.698039 0.843137 1.000000 Blue";
+        [defaults setVolatileDomain:own forName:NSArgumentDomain];
+    });
+}
+
 // Writes LOOK_COLORS colors as linear sRGB r, g, b, a with straight alpha and returns the flags,
 // or 0 when there is no such window. The upper half has the double-click time in milliseconds.
 uint64_t blood_ui_look(uint64_t host, float *out, uint64_t count) {
@@ -140,6 +152,7 @@ uint64_t blood_ui_look(uint64_t host, float *out, uint64_t count) {
     uint32_t flags = LOOK_READ;
     @autoreleasepool {
         NSWindow *win = s->headless ? nil : s->window;
+        if (s->headless) look_pin_accent();
         NSAppearance *look = win ? win.effectiveAppearance
             : [NSAppearance appearanceNamed:s->theme_light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
         NSAppearanceName name = [look bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];

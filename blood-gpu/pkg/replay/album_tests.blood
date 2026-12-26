@@ -54,6 +54,14 @@ test "what shows through is the background behind the window" {
     assert over(0x8040_4040, 0xFF_FFFF) == 0xBF_BFBF
 }
 
+test "a page that draws nothing fails, also when pictures are approved" {
+    provide { std.sys.MemFs, std.sys.SystemStdio, ui.WindowHost, ui.ProbeHost } {
+        let a = Album.of("x", false, true)
+        a.take(ui.Window.headless(.Dark), .None, "one-dark", true)
+        assert a.finish(["one"]) == 1
+    }
+}
+
 test "a change fails until it is approved, and a new picture is only listed" {
     provide { std.sys.MemFs, std.sys.SystemStdio } {
         let approve = Album.of("x", true, true)

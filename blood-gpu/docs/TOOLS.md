@@ -48,7 +48,7 @@ A story or a section can follow without `--page`.
 
 `./b pictures` draws every section of Miso UI and the main stories of Pixelbook, light and dark, and compares them with `pictures/`. It needs no window and no permission, and takes seconds. The clock moves by the same step in every frame, so the same code gives the same pixels. For what changed it writes the approved picture, the new one and the changed pixels in red side by side to `build/pictures/NAME.diff.png`, and fails. What has no approved picture yet is only listed, with its picture in `build/pictures`. Look at them, then run it with `--approve`. Names limit both to those sections and stories. A story outside the main ones, like `markdown`, is drawn when it is named.
 
-They have the accent color of the Mac that draws them. What macOS draws isn't in them: native glass, materials, menus and the title bar. For those, use `./b review`.
+The accent color is always blue. What macOS draws isn't in them: native glass, materials, menus and the title bar. For those, use `./b review`.
 
 ## HUD
 

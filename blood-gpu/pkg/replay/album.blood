@@ -33,6 +33,8 @@ pub struct Album {
     priv same: u64 = 0
     priv fresh: Vec<str> = []
     priv changed: u64 = 0
+    /// Pages that drew nothing, which nobody can approve.
+    priv failed: u64 = 0
 }
 
 pub fn Album.none() -> Album { Album {} }
@@ -177,7 +179,7 @@ fn Album.take(mut a: Album, sh: ui.Window, part: Option<ui.Rect>, name: str, dar
     needs { ui.WindowHost, ui.ProbeHost, std.sys.Fs, std.sys.Stdio } {
     let new = if part is .Some(r) { read(sh, r, if dark { BEHIND.1 } else { BEHIND.0 }) } else { replay.png.Picture {} }
     if new.px.is_empty() {
-        a.changed += 1
+        a.failed += 1
         replay.tools.print("FAILED   ${a.app}/$name: nothing was drawn\n")
     } else { a.judge(name, new) }
     // The next one starts like the first.
@@ -215,7 +217,7 @@ fn Album.judge(mut a: Album, name: str, new: replay.png.Picture) needs { std.sys
 
 /// Prints what is left to say, `known` being the pages that there are. Gives the exit code of the app.
 pub fn Album.finish(a: Album, known: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    let bad = if a.approve { 0 } else { a.changed }
+    let bad = a.failed + if a.approve { 0 } else { a.changed }
     if !a.fresh.is_empty() {
         let names = std.text.join(a.fresh, " ")
         let what = if a.approve { "approved, new" } else { "not approved yet, see $OUT/${a.app}" }
