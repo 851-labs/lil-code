@@ -400,9 +400,9 @@ priv fn Shop.bring(s: Shop, m: Common, mut j: Job, b: Bring) needs {
             if step is .Bring(o) { if is_there(o.to) && s.meeting(o.from, o.to) == .Some(meeting) { more += 1 } }
         }
     }
-    j.asks = .Some(Clash { bring: b.clone(), coming: coming.id, there: there.id, meeting })
-    // Whoever takes the job up again tells it.
-    j.question = .Some(file_explorer.browser.Conflict { coming, there, merges: meeting is .Folders, more })
+    let clash = Clash { bring: b.clone(), coming: coming.id, there: there.id, meeting }
+    let question = file_explorer.browser.Conflict { coming, there, merges: meeting is .Folders, more }
+    j.stage = .Asks { clash: move clash, question: move question }
 }
 priv fn Shop.meeting(s: Shop, from: str, to: str) -> Option<file_explorer.browser.Meeting> needs { Mac } {
     let both = try { (item_at(s.files, from)?, item_at(s.files, to)?) }

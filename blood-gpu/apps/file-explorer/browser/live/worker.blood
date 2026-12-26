@@ -232,9 +232,10 @@ priv fn Shop.take_up(
     jobs: std.sync.Channel<Job>
 ) {
     let j = s.unpark(m, job) ?? return
-    if answer is .Some((choice, all)) {
-        j.answer = .Some(choice)
-        if all { if j.asks is .Some(c) { j.always.keep(c.meeting, choice) } }
+    if answer is .Some((choice, all)) && j.stage is .Waits(c) {
+        let clash = c.clone()
+        if all { j.always.keep(clash.meeting, choice) }
+        j.stage = .Answered { clash: move clash, choice }
     }
     let_run(jobs, move j)
 }

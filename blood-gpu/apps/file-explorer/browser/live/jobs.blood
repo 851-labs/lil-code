@@ -51,16 +51,10 @@ struct Bring {
 }
 struct Job {
     ticket: core.Ticket
-    /// What it does, until its steps are known.
-    plan: Option<Plan>
+    stage: Stage
     /// The next one is the last.
     steps: Vec<Step> = []
     always: file_explorer.browser.Always = file_explorer.browser.Always {}
-    /// What it asked about, and the answer.
-    asks: Option<Clash> = .None
-    answer: Option<file_explorer.browser.Choice> = .None
-    /// Not told yet.
-    question: Option<file_explorer.browser.Conflict> = .None
     out: file_explorer.browser.Outcome = file_explorer.browser.Outcome {}
     backs: Vec<Back> = []
     /// What it takes back.
@@ -69,8 +63,18 @@ struct Job {
     batches: Vec<str> = []
     tally: Tally
 }
+enum Stage {
+    /// Its steps aren't known yet.
+    Planned(Plan)
+    Working
+    /// The person doesn't know of the question yet.
+    Asks { clash: Clash, question: file_explorer.browser.Conflict }
+    /// For the answer.
+    Waits(Clash)
+    Answered { clash: Clash, choice: file_explorer.browser.Choice }
+}
 enum Plan { Work(file_explorer.browser.Work), EmptyTrash, Erase(file_explorer.browser.Doomed) }
-fn Job.new(ticket: core.Ticket, move plan: Plan) -> Job { Job { ticket, plan: .Some(move plan), tally: Tally {} } }
+fn Job.new(ticket: core.Ticket, move plan: Plan) -> Job { Job { ticket, stage: .Planned(move plan), tally: Tally {} } }
 /// What the person was asked about.
 struct Clash {
     bring: Bring, coming: file_explorer.browser.Id, there: file_explorer.browser.Id
@@ -126,43 +130,46 @@ fn run(
 } {
     let j = move j
     let ticket = j.ticket
-    if move std.mem.replace(mut j.plan, .None) is .Some(plan) {
-        j.tell(s, m, voice, true)
-        j.steps = s.steps_of(m, mut j, plan)
-        j.steps.reverse()
-        s.count(mut j)
-        j.tell(s, m, voice, true)
-    }
-    while !Mac.is_stopped(s.files, ticket.number) {
-        // An answer can lead to another question, as a step can.
-        if j.asks is .Some(c) && j.answer is .Some(choice) {
-            let b = c.bring.clone()
-            let ids = (c.coming, c.there)
-            j.asks = .None
-            j.answer = .None
-            let done = try s.answer(m, mut j, b, ids, choice)
-            s.settle_step(mut j, b.from, done)
-        } else {
-            let step = j.steps.pop() catch { std.NotFound {} => break }
-            let path = step.path()
-            j.tally.at = file_explorer.browser.typed(file_explorer.browser.name_of(path))
-            j.tell(s, m, voice, false)
-            let done = try s.step(m, mut j, step)
-            s.settle_step(mut j, path, done)
-        }
-        if j.asks is .Some(_) && !Mac.is_stopped(s.files, ticket.number) {
-            s.save_origins(m, mut j)
-            // It has to be put aside before anyone can answer.
-            let question = std.mem.replace(mut j.question, .None)
-            m.memory.with { mut a =>
-                a.works.tallies.retain({ t => t.0 != ticket })
-                a.works.parked.push(move j)
+    loop {
+        match move std.mem.replace(mut j.stage, .Working) {
+            .Planned(plan) => {
+                j.tell(s, m, voice, true)
+                j.steps = s.steps_of(m, mut j, plan)
+                j.steps.reverse()
+                s.count(mut j)
+                j.tell(s, m, voice, true)
             }
-            if move question is .Some(c) { voice.post(heard(ticket, .Asks(move c))) }
-            if !Mac.is_stopped(s.files, ticket.number) { return }
-            // The stop can have come just before that, and found nothing to take up.
-            j = s.unpark(m, ticket) ?? return
-            break
+            .Working => {
+                if Mac.is_stopped(s.files, ticket.number) { break }
+                let step = j.steps.pop() catch { std.NotFound {} => break }
+                let path = step.path()
+                j.tally.at = file_explorer.browser.typed(file_explorer.browser.name_of(path))
+                j.tell(s, m, voice, false)
+                let done = try s.step(m, mut j, step)
+                s.settle_step(mut j, path, done)
+            }
+            .Asks { clash, question } => {
+                if Mac.is_stopped(s.files, ticket.number) { break }
+                s.save_origins(m, mut j)
+                j.stage = .Waits(move clash)
+                // It has to be put aside before anyone can answer.
+                m.memory.with { mut a =>
+                    a.works.tallies.retain({ t => t.0 != ticket })
+                    a.works.parked.push(move j)
+                }
+                voice.post(heard(ticket, .Asks(move question)))
+                if !Mac.is_stopped(s.files, ticket.number) { return }
+                // The stop can have come just before that, and found nothing to take up.
+                j = s.unpark(m, ticket) ?? return
+            }
+            // Only a stop takes it up without an answer.
+            .Waits(_) => break
+            // This can lead to another question, as a step can.
+            .Answered { clash, choice } => {
+                if Mac.is_stopped(s.files, ticket.number) { break }
+                let done = try s.answer(m, mut j, clash.bring, (clash.coming, clash.there), choice)
+                s.settle_step(mut j, clash.bring.from, done)
+            }
         }
     }
     if Mac.is_stopped(s.files, ticket.number) { j.out.stopped = true }
