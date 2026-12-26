@@ -14,10 +14,9 @@ priv const USUAL: f32 = 254.0
 /// Neither side gets narrower than this.
 const LEAST: f32 = 84.0
 
-/// Widths come with the width of the example, so that both sides stay wide enough.
-pub enum Msg { Drag(ui.DragEvent, f32), To(f32, f32) }
+pub enum Msg { Grip(kit.panes.DividerMsg) }
 
-pub struct State { split: f32 = USUAL, taken: f32 = 0.0 }
+pub struct State { split: f32 = USUAL, grip: kit.panes.Divider = kit.panes.Divider {} }
 
 pub fn start(variant: u64) -> State { State {} }
 
@@ -35,38 +34,20 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         pixelbook.label(mut v, "width", "${w.to_i64()} pt", 0.0, area.h / 2.0 - 9.0, w, font, p.secondary)
     }
     pixelbook.label(mut v, "rest", "${(area.w - w).to_i64()} pt", w, area.h / 2.0 - 9.0, area.w - w, font, p.secondary)
-    kit.place_styled(
-        mut v, "line", ui.Rect.new(w - 0.5, 0.0, 0.5, area.h),
-        ui.Style { bg: .Some(p.separator), focus_for: v.scope_id().child("divider").child("at").child("grip") }
-    ) { mut _v => }
-    kit.place(mut v, "divider", ui.Rect.new(w - 4.0, 0.0, 8.0, area.h)) { mut v =>
-        let grip = v.scope_id().child("grip")
-        if v.is_hovered(grip) || v.is_held(grip) { v.pointer(.ResizeEW) }
-        let clear = v.style(ui.Style { color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()) })
-        v.button_box("grip", "Resize sidebar", .Fill, .Fill, clear, .To(w, area.w))
-        v.describe_role(.Splitter)
-        v.describe_u64(0u8, w.to_u64())
-        v.on_drag(|e| -> Option<Msg> { .Some(.Drag(e, area.w)) })
-        v.on_input(|move e| -> ui.Reply<Msg> {
-            if e.kind is .Down { clicks: 2, .. } { .Send(.To(USUAL, area.w)) } else { .Pass }
-        })
-        v.on_key(.Left, ui.Mods {}, .To(w - 10.0, area.w))
-        v.on_key(.Right, ui.Mods {}, .To(w + 10.0, area.w))
-        v.on_key(.Up, ui.Mods {}, .To(w + 10.0, area.w))
-        v.on_key(.Down, ui.Mods {}, .To(w - 10.0, area.w))
+    // The grip lies over the pane's edge, half of it on either side.
+    kit.place(mut v, "divider", ui.Rect.new(w - kit.panes.GRIP / 2.0, 0.0, kit.panes.GRIP, area.h)) { mut v =>
+        let span = kit.panes.Span { edge: .Leading, w, min: LEAST, max: area.w - LEAST }
+        kit.panes.divider(mut v, "grip", s.grip, span, p) { m => .Grip(m) }
     }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
-    let (to, room) = match move m {
-        .To(to, room) => (to, room)
-        .Drag(e, room) => {
-            if e.kind is .Start { s.taken = std.f32.min(s.split, room - LEAST) }
-            if !(e.kind is .Move) { return }
-            (s.taken + e.dx, room)
-        }
+    let .Grip(m) = m
+    match s.grip.on(m) {
+        .Some(.To(w)) => s.split = w
+        .Some(.Reset) => s.split = USUAL
+        .None => return
     }
-    s.split = std.f32.min(room - LEAST, std.f32.max(LEAST, to.round()))
     host.report("Left pane ${s.split.to_i64()} pt")
 }
 

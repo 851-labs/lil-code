@@ -3,7 +3,7 @@ namespace pixelbook
 
 const NAVIGATOR_WIDTH: f32 = 255.0
 const CONTENTS_WIDTH: f32 = 260.0
-priv const NARROWEST_PANE: f32 = 210.0
+const NARROWEST_PANE: f32 = 210.0
 
 /// What the user chose. A pane that doesn't fit keeps its width for when space becomes available.
 @derive(Copy, Eq) struct PanePreferences {
@@ -16,6 +16,14 @@ priv const NARROWEST_PANE: f32 = 210.0
 
 /// Leaves the page 542 points in a window of this width.
 priv fn available_for_panes(window: f32) -> f32 { (window - 542.0).max(NARROWEST_PANE) }
+
+/// How wide a divider can make each pane beside the other one.
+fn PaneWidths.sidebar_most(now: PaneWidths, window: f32) -> f32 {
+    std.num.clamp(available_for_panes(window) - now.right, NARROWEST_PANE, 344.0)
+}
+fn PaneWidths.inspector_most(now: PaneWidths, window: f32) -> f32 {
+    std.num.clamp(available_for_panes(window) - now.left, NARROWEST_PANE, 360.0)
+}
 
 /// In compact windows the inspector temporarily takes the sidebar's place.
 fn PanePreferences.widths(p: PanePreferences, window: f32, has_contents: bool) -> PaneWidths {
@@ -32,12 +40,12 @@ fn PanePreferences.toggling_sidebar(p: PanePreferences, window: f32, has_content
 }
 fn PanePreferences.with_sidebar(p: PanePreferences, requested: f32, now: PaneWidths, window: f32) -> PanePreferences {
     PanePreferences {
-        sidebar_width: requested.max(NARROWEST_PANE).min(available_for_panes(window) - now.right).min(344.0), ..p
+        sidebar_width: std.num.clamp(requested, NARROWEST_PANE, now.sidebar_most(window)), ..p
     }
 }
 fn PanePreferences.with_inspector(p: PanePreferences, requested: f32, now: PaneWidths, window: f32) -> PanePreferences {
     PanePreferences {
-        inspector_width: requested.max(NARROWEST_PANE).min(available_for_panes(window) - now.left).min(360.0), ..p
+        inspector_width: std.num.clamp(requested, NARROWEST_PANE, now.inspector_most(window)), ..p
     }
 }
 

@@ -91,15 +91,13 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
                 s.give_keys(list_keys(), mut cmds)
             }
         }
-        .Drag(pane, e) => {
-            let now = s.widths()
-            if e.kind is .Start { s.dragged = if pane is .Side { now.left } else { now.right } }
-            if e.kind is .Move { s.resize(pane, s.dragged + if pane is .Side { e.dx } else { -e.dx }) }
-        }
-        .Usual(pane) => s.resize(pane, if pane is .Side { NAVIGATOR_WIDTH } else { CONTENTS_WIDTH })
-        .Nudge(pane, by) => if by != 0.0 {
-            let now = s.widths()
-            s.resize(pane, by + if pane is .Side { now.left } else { now.right })
+        .Grip(pane, m) => {
+            let did = if pane is .Side { s.side_grip.on(m) } else { s.info_grip.on(m) }
+            match did {
+                .Some(.To(w)) => s.resize(pane, w)
+                .Some(.Reset) => s.resize(pane, if pane is .Side { NAVIGATOR_WIDTH } else { CONTENTS_WIDTH })
+                .None => {}
+            }
         }
         .ShowPalette => if s.palette.is_open() { s.palette.dismiss(mut cmds) } else {
             if s.actions.is_empty() { s.actions = pages(s.all) }

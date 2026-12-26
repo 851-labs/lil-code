@@ -129,37 +129,21 @@ pub fn Page.draw(s: Page, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
     }
 }
 
-/// A small button that is only words until the pointer comes.
+/// The kit's quiet button, in the smaller type of a caption.
 priv fn more(mut v: ui.View<Msg>, title: str, p: kit.Palette) {
-    let id = v.scope_id().child("button").child("touch")
-    let over = v.is_hovered(id)
-    v.stack(
-        "button",
-        ui.Box {
-            w: .Fixed(100.0), h: .Fixed(20.0)
-            style: v.style(ui.Style {
-                corners: .Capsule, focus_for: id
-                bg: .Some(if over { p.fill } else { ui.Color.clear() })
-            })
-        }
-    ) { mut v =>
+    let look = kit.Quiet { rest: p.tertiary, full: p.secondary, off: p.tertiary, hover: p.fill, down: p.fill }
+    kit.quiet(mut v, "button", 100.0, 20.0, look) { mut v, _words =>
         v.text_box(
             "title", title, .Fill, .Fill,
             v.style(ui.Style {
-                color: .Some(if over { p.secondary } else { p.tertiary })
+                color: .Some(look.rest), hover_color: .Some(look.full), inherit_hover: true
                 font: kit.Text.Subheadline.centered(ui.FACE_SEMIBOLD), pad: ui.Insets { top: 3.0 }
             })
         )
-        v.button_box(
-            "touch", title, .Fill, .Fill,
-            v.style(ui.Style {
-                bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, ui.FACE_REGULAR)
-                pad: ui.Insets.zero()
-            }),
-            .More
-        )
-        v.keep_focus()
+        v.decorative()
     }
+    kit.quiet_press(mut v, title, true, .More)
+    v.keep_focus()
 }
 
 pub fn Page.draw_over(s: Page, p: kit.Palette, mut v: ui.View<Msg>) {

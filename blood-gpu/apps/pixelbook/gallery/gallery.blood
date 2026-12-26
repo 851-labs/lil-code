@@ -45,8 +45,8 @@ fn gallery(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         }
         v.describe_name("Inspector")
     }
-    divider("side edge", "Resize sidebar", .Side, left, left, h, p, mut v)
-    divider("info edge", "Resize inspector", .Info, w - right, right, h, p, mut v)
+    grip(s, .Side, left, left, h, p, mut v)
+    grip(s, .Info, w - right, right, h, p, mut v)
     v.stack("bar", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
         toolbar(s, p, a, mut v)
     }
@@ -68,33 +68,17 @@ fn gallery(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
 }
 
-/// The hairline of a pane, with room around it to take hold of. The arrow keys move it too.
-priv fn divider(key: str, name: str, pane: Pane, x: f32, width: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+/// The grip over the edge of a pane, which is at `x`.
+priv fn grip(s: State, pane: Pane, x: f32, width: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     if width < 0.5 { return }
-    let dir: f32 = if pane is .Side { 1.0 } else { -1.0 }
-    // One pixel of the display, as macOS draws it between panes.
-    kit.place_styled(
-        mut v, "$key line", ui.Rect.new(x - 0.5, 0.0, 0.5, h),
-        ui.Style { bg: .Some(p.separator), focus_for: v.scope_id().child(key).child("at").child("grip") }
-    ) { mut _v => }
-    kit.place(mut v, key, ui.Rect.new(x - 4.0, 0.0, 8.0, h)) { mut v =>
-        let grip = v.scope_id().child("grip")
-        if v.is_hovered(grip) || v.is_held(grip) { v.pointer(.ResizeEW) }
-        v.button_box(
-            "grip", name, .Fill, .Fill,
-            v.style(ui.Style { color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()) }), .Nudge(pane, 0.0)
-        )
-        v.keep_focus()
-        v.describe_role(.Splitter)
-        v.describe_u64(0u8, width.to_u64())
-        v.on_drag(|e| -> Option<Msg> { .Some(.Drag(pane, e)) })
-        v.on_input(|move e| -> ui.Reply<Msg> {
-            if e.kind is .Down { clicks: 2, .. } { .Send(.Usual(pane)) } else { .Pass }
-        })
-        v.on_key(.Left, ui.Mods {}, .Nudge(pane, -10.0 * dir))
-        v.on_key(.Right, ui.Mods {}, .Nudge(pane, 10.0 * dir))
-        v.on_key(.Up, ui.Mods {}, .Nudge(pane, 10.0))
-        v.on_key(.Down, ui.Mods {}, .Nudge(pane, -10.0))
+    let now = s.widths()
+    let (key, grip, edge, max) = match pane {
+        .Side => ("side edge", s.side_grip, kit.panes.Edge.Leading, now.sidebar_most(s.wide))
+        .Info => ("info edge", s.info_grip, kit.panes.Edge.Trailing, now.inspector_most(s.wide))
+    }
+    let span = kit.panes.Span { edge, w: width, min: NARROWEST_PANE, max }
+    kit.place(mut v, key, ui.Rect.new(x - kit.panes.GRIP / 2.0, 0.0, kit.panes.GRIP, h)) { mut v =>
+        kit.panes.divider(mut v, "grip", grip, span, p) { m => .Grip(pane, m) }
     }
 }
 

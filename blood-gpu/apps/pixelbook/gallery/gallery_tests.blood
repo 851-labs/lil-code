@@ -210,17 +210,17 @@ test "the section being read stays where it is when a pane goes" {
 }
 test "reset gives an example a new start and nothing of the old one arrives" {
     let d = Desk.make("divider")
-    d.say(.Section(1, 0, .Live(0, .Divider(.To(300.0, 820.0)))))
+    d.say(.Section(1, 0, .Live(0, .Divider(.Grip(.Set(300.0))))))
     d.wait(2)
     assert d.s.page.sections[0].said == "Left pane 300 pt"
     assert d.scene.place_named("300 pt") is .Some(_)
     d.press(.Char { ch: 'r' }, COMMAND)
     assert d.scene.place_named("254 pt") is .Some(_)
-    d.say(.Section(1, 0, .Live(0, .Divider(.To(400.0, 820.0)))))
+    d.say(.Section(1, 0, .Live(0, .Divider(.Grip(.Set(400.0))))))
     d.wait(2)
     assert d.scene.place_named("254 pt") is .Some(_)
     // The line beside the title goes away by itself.
-    d.say(.Section(1, 0, .Live(1, .Divider(.To(300.0, 820.0)))))
+    d.say(.Section(1, 0, .Live(1, .Divider(.Grip(.Set(300.0))))))
     d.wait(170)
     assert d.s.page.sections[0].said == ""
 }
@@ -386,4 +386,15 @@ test "dragging a pane's edge leaves the keyboard with the field that has it" {
     d.send(.Move { x: x - 20.0, y })
     d.send(.Up { x: x - 20.0, y })
     assert d.scene.focused() == search_id()
+}
+test "Home, End and Return on a pane's edge go to its limits and back to its usual width" {
+    let d = Desk.make("transcript")
+    let window = ui.key("window")
+    d.send(.Focus { id: window.child("side edge").child("at").child("grip") })
+    d.press(.Home)
+    assert d.s.widths().left == NARROWEST_PANE
+    d.press(.End)
+    assert d.s.widths().left == 344.0
+    d.press(.Enter)
+    assert d.s.widths() == PaneWidths { left: NAVIGATOR_WIDTH, right: CONTENTS_WIDTH }
 }

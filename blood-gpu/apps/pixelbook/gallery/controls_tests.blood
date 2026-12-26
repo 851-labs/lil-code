@@ -176,3 +176,25 @@ test "More opens a menu when the click ends" {
     d.click_part(5, ["0", "at", "button", "touch"])
     assert d.said(5) == "Running" && d.scene.place_named("Stop") is .Some(_)
 }
+
+test "Split Divider follows the hand and the keys, stops 84 points from either side, and resets" {
+    let d = Desk.make("divider")
+    let grip: [str; 3] = ["divider", "at", "grip"]
+    let r = d.part(0, grip)
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    d.send(.Move { x, y })
+    d.send(.Down { x, y })
+    d.send(.Move { x: x + 30.0, y })
+    d.send(.Up { x: x + 30.0, y })
+    assert d.said(0) == "Left pane 284 pt"
+    d.tab_to(0, grip)
+    d.press(.Left)
+    assert d.said(0) == "Left pane 274 pt"
+    d.press(.Home)
+    assert d.said(0) == "Left pane 84 pt"
+    d.press(.End)
+    d.wait(2)
+    assert d.scene.place_named("84 pt") is .Some(_)
+    d.press(.Enter)
+    assert d.said(0) == "Left pane 254 pt"
+}
