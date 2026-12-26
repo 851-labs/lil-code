@@ -1,0 +1,22 @@
+/// How tabs share the room, and where they may go.
+namespace kit.strip
+
+priv fn some(pinned: [bool]) -> Vec<Tab> { [Tab { id: "$i", title: "$i", pinned: pinned[i] } for i in 0..pinned.len()] }
+
+test "tabs are as wide as they want while there is room, then the wide ones shrink alike" {
+    let tabs = some([false, false, false])
+    let wants: [f32; 3] = [90.0, 150.0, 400.0]
+    assert widths(tabs, wants, 600.0) == [90.0f32, 150.0, MOST_W]
+    // The narrow one keeps what it wants, and the two others share the rest.
+    assert widths(tabs, wants, 374.0) == [90.0f32, 140.0, 140.0]
+    assert widths(tabs, wants, 100.0) == [LEAST_W, LEAST_W, LEAST_W]
+    assert widths(some([true, false]), [300.0, 100.0], 600.0) == [PINNED_W, 100.0]
+    assert widths([], [], 100.0).is_empty()
+}
+
+test "pinned tabs stay before the others" {
+    let tabs = some([true, true, false, false])
+    assert allowed(tabs, .Some(0), 3) == 1 && allowed(tabs, .Some(1), 0) == 0
+    assert allowed(tabs, .Some(3), 0) == 2 && allowed(tabs, .Some(2), 3) == 3
+    assert allowed(tabs, .None, 0) == 2 && allowed(tabs, .None, 4) == 4
+}

@@ -1,0 +1,160 @@
+/// The tabs of an editor, in two panes. Tabs can be dragged from one to the other.
+namespace miso_ui.strips
+
+pub enum Msg {
+    Strip { pane: u64, m: kit.strip.TabMsg }
+    Carry(kit.reorder.CarryMsg)
+    /// A tab was dropped on neither strip.
+    Nowhere
+    Close { pane: u64, id: str }
+    CloseOthers { pane: u64, id: str }
+    Pin { pane: u64, id: str }
+    Add(u64)
+}
+
+pub struct Pane { strip: kit.strip.Strip, tabs: Vec<kit.strip.Tab>, selected: str }
+pub struct State {
+    panes: Vec<Pane>
+    carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    /// How many tabs were added.
+    added: u64 = 0
+    said: str = ""
+}
+
+priv const FILES: [str; 5] = ["window.blood", "sidebar_layout_tests.blood", "README.md", "tokens.blood", "divider.blood"]
+
+pub fn start() -> State {
+    let first: Vec<kit.strip.Tab> = [
+        kit.strip.Tab { id: "home", title: "Overview", symbol: .SquareGrid2x2, pinned: true }
+    ]
+    for i in 0..FILES.len {
+        first.push(kit.strip.Tab {
+            id: FILES[i].clone(), title: FILES[i].clone(), symbol: .DocText, help: "In Sources"
+            mark: if i == 1 { .Unsaved } else { .None }
+        })
+    }
+    let second: Vec<kit.strip.Tab> = [
+        kit.strip.Tab { id: "zsh", title: "zsh", symbol: .Terminal }
+        kit.strip.Tab { id: "build", title: "build", symbol: .Terminal, mark: .Busy }
+        kit.strip.Tab { id: "tests", title: "tests", symbol: .Terminal, mark: .Failed }
+    ]
+    State {
+        panes: [
+            Pane { strip: kit.strip.Strip.new(), tabs: move first, selected: "window.blood" }
+            Pane { strip: kit.strip.Strip.new(), tabs: move second, selected: "zsh" }
+        ]
+    }
+}
+
+const NAMES: [str; 2] = ["Editors", "Terminals"]
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = std.f32.min(miso_ui.shelf_width(w), 680.0)
+    for i in 0..s.panes.len() {
+        miso_ui.shelf(mut v, NAMES[i], kit.strip.HEIGHT, w, p) { mut v => pane(s, i, room, p, mut v) }
+    }
+    miso_ui.shelf(mut v, "Last", 17.0, w, p) { mut v =>
+        let said = if s.said == "" { "Drag a tab, right-click it, or walk along with the arrow keys." } else { s.said }
+        miso_ui.say(mut v, "said", said, 0.0, kit.Text.Body.font(), p.secondary)
+    }
+}
+
+priv fn pane(s: State, i: u64, room: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let one: view Pane = s.panes[i]
+    let look = v.style(ui.Style {
+        bg: .Some(p.content), border: .Some(p.separator), border_w: 1.0, radius: kit.RADIUS_PANEL, squircle: true
+    })
+    v.col("pane", ui.Box { w: .Fixed(room), style: look }) { mut v =>
+        v.row("bar", ui.Box { pad: ui.Insets { left: 4.0, right: 6.0 }, align: .Center, gap: 4.0 }) { mut v =>
+            let bar = kit.strip.Bar { label: NAMES[i], tabs: one.tabs, selected: one.selected, w: room - 42.0 }
+            kit.strip.draw(mut v, "tabs", one.strip, s.carry, bar, p) { move m => .Strip { pane: i, m: move m } }
+            kit.icon_button(
+                mut v, "add", "New Tab in ${NAMES[i]}", .Plus, kit.IconButton { role: .Ghost }, p, .Add(i)
+            )
+        }
+        v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.separator) }) })
+        v.col("body", ui.Box { h: .Fixed(72.0), align: .Center, justify: .Center }) { mut v =>
+            let shown = match one.tabs.find_index({ t => t.id == one.selected }) {
+                .Some(k) => one.tabs[k].title.clone(), .None => "No tabs"
+            }
+            miso_ui.say(mut v, "shown", shown, 0.0, kit.Text.Body.font(), p.secondary)
+        }
+    }
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    for one in s.panes { one.strip.draw_carried(mut v, s.carry, one.tabs, p) }
+    s.carry.finish(mut v, .Nowhere) { move m => .Carry(move m) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Carry(m) => s.carry.on(move m, mut cmds)
+        .Nowhere => if s.carry.take() is .Some(h) { s.said = "${h.id} was dropped on neither strip." }
+        .Strip { pane, m } => if s.panes[pane].strip.on(mut s.carry, move m, mut cmds) is .Some(e) {
+            s.wants(pane, move e, mut cmds)
+        }
+        .Close { pane, id } => s.close(pane, id)
+        .CloseOthers { pane, id } => {
+            s.panes[pane].tabs.retain({ t => t.id == id || t.pinned })
+            s.panes[pane].selected = move id
+        }
+        .Pin { pane, id } => pin(mut s.panes[pane].tabs, id)
+        .Add(pane) => {
+            s.added += 1
+            let id = "untitled-${s.added}"
+            s.panes[pane].tabs.push(kit.strip.Tab { id: id.clone(), title: "Untitled ${s.added}", symbol: .Doc })
+            s.panes[pane].selected = move id
+        }
+    }
+}
+
+priv fn State.wants(mut s: State, pane: u64, move e: kit.strip.Event, mut cmds: ui.Cmds<Msg>) {
+    match move e {
+        .Select(id) => s.panes[pane].selected = move id
+        .Close(id) => s.close(pane, id)
+        .Menu(id) => {
+            let pinned = s.panes[pane].tabs.any({ t => t.id == id && t.pinned })
+            let m = ui.Menu.new<Msg>()
+            m.item("Close", .Close { pane, id: id.clone() })
+            m.item("Close Others", .CloseOthers { pane, id: id.clone() })
+            m.line()
+            m.item(if pinned { "Unpin" } else { "Pin" }, .Pin { pane, id: move id })
+            cmds.context_menu(move m)
+        }
+        .Place { id, to } => {
+            for k in 0..s.panes.len() {
+                let .Some(i) = s.panes[k].tabs.find_index({ t => t.id == id }) else { continue }
+                if k == pane {
+                    kit.reorder.move_item(mut s.panes[k].tabs, i, to)
+                } else {
+                    let tab = s.panes[k].tabs[i].clone()
+                    tab.pinned = false
+                    s.close(k, id)
+                    kit.reorder.put_item(mut s.panes[pane].tabs, to, move tab)
+                }
+                s.panes[pane].selected = move id
+                return
+            }
+        }
+    }
+}
+
+/// The tab after a closed one is selected, or the last.
+priv fn State.close(mut s: State, pane: u64, id: str) {
+    let .Some(i) = s.panes[pane].tabs.find_index({ t => t.id == id }) else { return }
+    s.panes[pane].tabs.retain({ t => t.id != id })
+    if s.panes[pane].selected != id { return }
+    let n = s.panes[pane].tabs.len()
+    s.panes[pane].selected = if n == 0 { "" } else { s.panes[pane].tabs[std.num.min(i, n - 1)].id.clone() }
+}
+
+/// Pinned tabs come first, so one that changes goes to where the two kinds meet.
+priv fn pin(mut tabs: Vec<kit.strip.Tab>, id: str) {
+    let .Some(i) = tabs.find_index({ t => t.id == id }) else { return }
+    tabs[i].pinned = !tabs[i].pinned
+    let pins: u64 = 0
+    for t in tabs { if t.pinned { pins += 1 } }
+    let to = if tabs[i].pinned { pins - 1 } else { pins }
+    kit.reorder.move_item(mut tabs, i, to)
+}

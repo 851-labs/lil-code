@@ -1,0 +1,375 @@
+/// The tabs of an editor or a terminal: they close, scroll, can be pinned and dragged to another place, into
+/// another strip, or anywhere else that takes them. The arrow keys go from tab to tab.
+///
+/// A strip shows the app's own tabs and says what the person wants done with them. What is dragged is in a
+/// `kit.reorder.Carry` that all strips of a window share, so a dock can take a tab as well: its panes ask the same
+/// `Carry` whether something is over them.
+///
+/// ```blood
+/// let bar = kit.strip.Bar { label: "Editors", tabs: s.tabs, selected: s.selected, w }
+/// kit.strip.draw(mut v, "tabs", s.strip, s.carry, bar, p) { move m => .Strip(move m) }
+/// // over the whole window, at the end of its root:
+/// s.strip.draw_carried(mut v, s.carry, tabs, p)
+/// s.carry.finish(mut v, .Nowhere) { move m => .Carry(move m) }
+/// // in `on`:
+/// match s.strip.on(mut s.carry, move m, mut cmds) {
+///     .Some(.Select(id)) => …
+///     .Some(.Place { id, to }) => …  // here, from wherever it is now
+/// }
+/// ```
+namespace kit.strip
+
+/// How tall a strip is, and a tab in it.
+pub const HEIGHT: f32 = 36.0
+priv const TAB_H: f32 = 28.0
+priv const TOP: f32 = (HEIGHT - TAB_H) / 2.0
+priv const PAD: f32 = 10.0
+priv const ICON: f32 = 16.0
+priv const CLOSE: f32 = 18.0
+/// From the close button to the end of the tab.
+priv const CLOSE_PAD: f32 = 5.0
+/// Over which tabs that go on past an end fade out.
+priv const FADE: f32 = 24.0
+
+/// What one strip remembers.
+@derive(Eq) pub struct Strip {
+    /// The tab that was last brought into sight, and in how much room.
+    priv shown: Option<(str, f32)> = .None
+    /// The strip in the window, from the last press on one of its tabs.
+    priv home: ui.Id = ui.NO_KEY
+}
+pub fn Strip.new() -> Strip { Strip {} }
+
+@derive(Eq) pub enum TabMsg {
+    Press { id: str, strip: ui.Id }
+    /// The keyboard goes along to `at`.
+    Walk { id: str, at: ui.Id }
+    /// Closed with the keyboard, which goes on to `next`.
+    Close { id: str, next: ui.Id }
+    Menu(str)
+    /// Moved with the keyboard, which stays on it.
+    Shift { id: str, to: u64 }
+    Drag(kit.reorder.CarryMsg)
+    Land { to: u64 }
+    Show { id: str, at: ui.Id, w: f32 }
+}
+
+/// What the person wants.
+@derive(Eq) pub enum Event {
+    Select(str)
+    Close(str)
+    /// Answer with `cmds.context_menu`.
+    Menu(str)
+    /// Put it at `to` among the others of this strip. It may come from another one.
+    Place { id: str, to: u64 }
+}
+
+pub fn Strip.on<Msg>(
+    mut s: Strip, mut carry: kit.reorder.Carry, move m: TabMsg, mut cmds: ui.Cmds<Msg>
+) -> Option<Event> {
+    match move m {
+        .Press { id, strip } => {
+            s.home = strip
+            .Some(.Select(move id))
+        }
+        .Walk { id, at } => {
+            cmds.focus(at)
+            .Some(.Select(move id))
+        }
+        .Close { id, next } => {
+            if next != ui.NO_KEY { cmds.focus(next) }
+            .Some(.Close(move id))
+        }
+        .Menu(id) => .Some(.Menu(move id))
+        .Shift { id, to } => .Some(.Place { id: move id, to })
+        .Drag(m) => {
+            carry.on(move m, mut cmds)
+            .None
+        }
+        .Land { to } => match carry.take() {
+            .Some(h) => .Some(.Place { id: h.id.clone(), to })
+            .None => .None
+        }
+        .Show { id, at, w } => {
+            // The first time it is simply there.
+            cmds.scroll(at, .Reveal, s.shown is .Some(_))
+            s.shown = .Some((move id, w))
+            .None
+        }
+    }
+}
+
+/// What a strip shows, `w` points wide. `label` is what VoiceOver calls all of it.
+pub struct Bar {
+    pub label: str
+    pub tabs: view Vec<Tab>
+    pub selected: view str
+    pub w: f32
+    /// What the strip is on. Tabs fade into it at the ends.
+    pub under: Option<ui.Color> = .None
+}
+
+/// Where a tab is now, of `n`. `sent` is what the arrow keys go to.
+@derive(Copy) priv struct Spot { i: u64, n: u64, x: f32, w: f32, selected: bool, stop: bool, away: bool, lifted: bool }
+
+/// The scroll view of a strip, and the row of tabs in it.
+priv fn view_id(strip: ui.Id) -> ui.Id { kit.scroll.content(strip.child("scroll")) }
+priv fn row_id(strip: ui.Id) -> ui.Id { view_id(strip).child("row") }
+priv fn face_id(row: ui.Id, id: str) -> ui.Id { row.child(id).child("face") }
+/// What has the keyboard in tab `id` of the strip `strip`, for `cmds.focus`.
+pub fn tab_id(strip: ui.Id, id: str) -> ui.Id { focus_id(row_id(strip), id) }
+priv fn focus_id(row: ui.Id, id: str) -> ui.Id { kit.touch_id(face_id(row, id)) }
+
+pub fn draw<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, s: Strip, carry: kit.reorder.Carry, b: Bar, p: kit.Palette,
+    send: |move TabMsg| -> Msg
+) {
+    let id = v.scope_id().child(key)
+    let tabs = b.tabs.view_of()
+    let row = row_id(id)
+    let wants = [want(mut v, t) for t in tabs]
+    let wide = widths(tabs, wants, b.w)
+    let slots = slots(wide)
+    let all = if slots.is_empty() { 0.0 } else { slots[slots.len() - 1].end() }
+    let at = b.selected
+    let selected = tabs.find_index({ t => t.id == at })
+    if selected is .Some(i) && !shows(s, tabs[i].id, b.w) {
+        v.tell(send(.Show { id: tabs[i].id.clone(), at: focus_id(row, tabs[i].id), w: b.w }))
+    }
+    let held: Option<u64> = match carry.held() { .Some(h) => tabs.find_index({ t => t.id == h.id }), .None => .None }
+    let drop = aim(mut v, b, carry, id, row, slots, held)
+    if drop is .Some(d) { take(mut v, carry, id, d.to, send) }
+    // One stop for Tab: where the keyboard is, or the selected one.
+    let stop = tabs.find_index({ t => v.is_focused(focus_id(row, t.id)) }) ?? selected ?? 0
+    let outer = v.open_stack(key, ui.Box { w: .Fixed(b.w), h: .Fixed(HEIGHT) })
+    let spec = kit.scroll.Spec { axes: .Across, bare: true }
+    let scroll = kit.scroll.open_area(mut v, "scroll", ui.Box { w: .Fixed(b.w), h: .Fixed(HEIGHT) }, spec)
+    let extra = if drop is .Some(d) && held is .None { d.w + GAP } else { 0.0 }
+    let line = v.open_stack("row", ui.Box { w: .Fixed(std.num.max(all + extra, b.w)), h: .Fixed(HEIGHT) })
+    let token = kit.Motion { calm: p.reduce_motion }.token()
+    for pass in [false, true] {
+        for i in 0..tabs.len() {
+            let own = held == .Some(i)
+            // What is dragged is drawn last, over the others.
+            if own != pass { continue }
+            let aside = match drop {
+                .Some(d) => kit.reorder.shift(i, held, d.to, d.w + GAP)
+                // Dragged away, it leaves no gap.
+                .None => match held {
+                    .Some(h) => kit.reorder.shift(i, held, tabs.len() - 1, wide[h] + GAP)
+                    .None => 0.0
+                }
+            }
+            let under: Option<f32> = match drop { .Some(d) => if own { .Some(d.x) } else { .None }, .None => .None }
+            let home = if own { slots[i].start } else { slots[i].start + aside }
+            let x = v.spring_held("x-${tabs[i].id}", home, under, token)
+            let spot = Spot {
+                i, n: tabs.len(), x, w: wide[i], selected: selected == .Some(i), stop: i == stop
+                away: own && drop is .None, lifted: own
+            }
+            tab(mut v, b, carry, row, id, spot, p, send)
+        }
+    }
+    v.end(move line)
+    kit.scroll.close_area(mut v, move scroll, p, spec)
+    fades(mut v, id, b, p)
+    v.end(move outer)
+    v.describe_role(.RadioGroup)
+    v.describe_name(b.label)
+}
+
+priv fn shows(s: Strip, id: str, w: f32) -> bool {
+    match s.shown { .Some((was, room)) => was == id && room == w, .None => false }
+}
+
+priv fn want<Msg>(mut v: ui.View<Msg>, t: Tab) -> f32 {
+    let icon = if t.symbol.is_none() { 0.0 } else { ICON + 4.0 }
+    std.f32.ceil(PAD + icon + v.measure_text(t.title, kit.Text.Body.font()) + 6.0 + CLOSE + CLOSE_PAD)
+}
+
+/// Where what is held over this strip would land, how much room it takes, and where it is in the row now.
+@derive(Copy) priv struct Drop { to: u64, w: f32, x: f32 }
+
+priv fn aim<Msg>(
+    mut v: ui.View<Msg>, b: Bar, carry: kit.reorder.Carry, strip: ui.Id, row: ui.Id, slots: [kit.reorder.Slot],
+    held: Option<u64>
+) -> Option<Drop> {
+    if carry.over(mut v, strip) is .None { return .None }
+    let .Some(h) = carry.held() else { return .None }
+    let .Some(place) = v.place_of(row) else { return .None }
+    let w = match held { .Some(i) => slots[i].len, .None => std.num.min(h.from.w, MOST_W) }
+    let end = if slots.is_empty() { 0.0 } else { slots[slots.len() - 1].end() }
+    // Its own tab can't leave the row at the ends.
+    let last = if held is .Some(_) { end - w } else { end + GAP }
+    let x = std.num.max(0.0, std.num.min(h.rect().x - place.rect.x, last))
+    let to = allowed(b.tabs.view_of(), held, kit.reorder.landing(slots, held, x, x + w))
+    .Some(Drop { to, w, x })
+}
+
+priv fn take<Msg>(
+    mut v: ui.View<Msg>, carry: kit.reorder.Carry, strip: ui.Id, to: u64, send: |move TabMsg| -> Msg
+) {
+    carry.land(mut v, send(.Land { to }))
+    carry.creep(mut v, view_id(strip), row_id(strip), .Across) { move m => send(.Drag(move m)) }
+}
+
+/// The ends where tabs go on.
+priv fn fades<Msg>(mut v: ui.View<Msg>, id: ui.Id, b: Bar, p: kit.Palette) {
+    let .Some(view) = v.place_of(view_id(id)) else { return }
+    let .Some(row) = v.place_of(row_id(id)) else { return }
+    let under = b.under ?? p.content
+    let clear = under.with_alpha(0.0)
+    let through = ui.Style { blocks_input: false }
+    if row.rect.x < view.rect.x - 0.5 {
+        let look = ui.Style { gradient: .Some(ui.Gradient { from: under, to: clear }), ..through }
+        kit.ornament(mut v, "before", ui.Rect.new(0.0, 0.0, FADE, HEIGHT), look) { mut _v => }
+    }
+    if row.rect.right() > view.rect.right() + 0.5 {
+        let look = ui.Style { gradient: .Some(ui.Gradient { from: clear, to: under }), ..through }
+        kit.ornament(mut v, "after", ui.Rect.new(b.w - FADE, 0.0, FADE, HEIGHT), look) { mut _v => }
+    }
+}
+
+priv fn tab<Msg: std.Clone>(
+    mut v: ui.View<Msg>, b: Bar, carry: kit.reorder.Carry, row: ui.Id, strip: ui.Id, s: Spot, p: kit.Palette,
+    send: |move TabMsg| -> Msg
+) {
+    let t: view Tab = b.tabs[s.i]
+    let face = face_id(row, t.id)
+    let over = v.hover_within(face) && carry.held() is .None
+    let hold = kit.open_at(mut v, t.id, s.x, TOP)
+    let look = v.style(ui.Style {
+        radius: kit.RADIUS_CONTROL, focus_for: kit.touch_id(face), opacity: if s.away { 0.0 } else { 1.0 }
+    })
+    let box = v.open_stack("face", ui.Box { w: .Fixed(s.w), h: .Fixed(TAB_H), style: look })
+    let r = ui.Rect.new(0.0, 0.0, s.w, TAB_H)
+    if s.lifted { kit.plate(mut v, r, kit.RADIUS_CONTROL, kit.raised(p, p.content)) }
+    if s.selected || s.lifted {
+        kit.plate(mut v, r, kit.RADIUS_CONTROL, p.fill_strong)
+    } else if over {
+        kit.plate(mut v, r, kit.RADIUS_CONTROL, p.hover)
+    }
+    paint(mut v, t, s, p, over)
+    kit.touch(mut v, t.spoken(), kit.Use { tab: s.stop }, send(.Press { id: t.id.clone(), strip }))
+    if !t.help.is_empty() { v.describe_help(t.spoken(), t.help) }
+    v.describe_role(.Radio)
+    if s.selected { v.describe(ui.CHECKED, "") }
+    v.describe_place(s.i + 1, s.n)
+    answers(mut v, b.tabs.view_of(), carry, row, strip, s, send)
+    ornaments(mut v, t, s, p, over)
+    if t.closes && !t.pinned && (over || s.selected && t.mark is .None) {
+        kit.place(mut v, "close", ui.Rect.new(s.w - CLOSE_PAD - CLOSE, (TAB_H - CLOSE) / 2.0, CLOSE, CLOSE)) { mut v =>
+            kit.icon_button(
+                mut v, "button", "Close ${t.title}", .Xmark,
+                kit.IconButton { role: .Ghost, side: CLOSE, size: 9.0, corner: kit.RADIUS_SMALL, tab: false }, p,
+                send(.Close { id: t.id.clone(), next: ui.NO_KEY })
+            )
+        }
+    }
+    v.end(move box)
+    v.end(move hold)
+}
+
+/// What the tab just declared does with the pointer and with keys.
+priv fn answers<Msg: std.Clone>(
+    mut v: ui.View<Msg>, tabs: [Tab], carry: kit.reorder.Carry, row: ui.Id, strip: ui.Id, s: Spot,
+    send: |move TabMsg| -> Msg
+) {
+    let t: view Tab = tabs[s.i]
+    let node = focus_id(row, t.id)
+    kit.reorder.grab(mut v, node, carry, t.id, .Press(send(.Press { id: t.id.clone(), strip }))) { move m =>
+        send(.Drag(move m))
+    }
+    let last = s.n - 1
+    let (before, after) = (if s.i == 0 { last } else { s.i - 1 }, if s.i == last { 0 } else { s.i + 1 })
+    for (key, to) in [(ui.KeyIn.Left, before), (ui.KeyIn.Right, after), (ui.KeyIn.Home, 0u64), (ui.KeyIn.End, last)] {
+        let id = tabs[to].id
+        v.on_key(key, ui.Mods {}, send(.Walk { id: id.clone(), at: focus_id(row, id) }))
+    }
+    for (key, to) in [(ui.KeyIn.Left, s.i.saturating_sub(1)), (ui.KeyIn.Right, std.num.min(s.i + 1, last))] {
+        let to = allowed(tabs, .Some(s.i), to)
+        if to != s.i { v.on_key(key, ui.Mods { opt: true }, send(.Shift { id: t.id.clone(), to })) }
+    }
+    if t.closes {
+        let beside = if s.i == last { s.i.saturating_sub(1) } else { s.i + 1 }
+        let next = if s.n == 1 { ui.NO_KEY } else { focus_id(row, tabs[beside].id) }
+        for key in [ui.KeyIn.Delete, ui.KeyIn.Backspace] {
+            v.on_key(key, ui.Mods {}, send(.Close { id: t.id.clone(), next }))
+        }
+    }
+    v.on_input { move e =>
+        if ui.engine.asks_for_menu(e, false) { return .Menu(send(.Menu(t.id.clone()))) }
+        match e.kind {
+            .Down { button: .Middle, .. } => .Take
+            // Like a click, it counts where the button goes up.
+            .Up { button: .Middle } => if t.closes && e.x >= 0.0 && e.x <= e.rect.w && e.y >= 0.0 && e.y <= e.rect.h {
+                .Send(send(.Close { id: t.id.clone(), next: ui.NO_KEY }))
+            } else { .Take }
+            _ => .Pass
+        }
+    }
+    // The first handler answers. This one tells VoiceOver that there is a menu.
+    v.on_menu(send(.Menu(t.id.clone())))
+}
+
+priv fn Spot.ink(s: Spot, p: kit.Palette) -> ui.Color { if s.selected { p.label } else { p.secondary } }
+
+/// Where the mark goes, if it shows. The close button takes its place under the pointer.
+priv fn mark_at(t: Tab, s: Spot, over: bool) -> Option<ui.Rect> {
+    if t.mark is .None || over && t.closes && !t.pinned { return .None }
+    if t.pinned { return .Some(ui.Rect.new(s.w - 11.0, 5.0, 6.0, 6.0)) }
+    let side: f32 = if t.mark is .Busy { 12.0 } else { 7.0 }
+    .Some(ui.Rect.new(s.w - CLOSE_PAD - (CLOSE + side) / 2.0, (TAB_H - side) / 2.0, side, side))
+}
+
+/// The title and the dot, on the tab itself: before anything lies on it.
+priv fn paint<Msg>(mut v: ui.View<Msg>, t: Tab, s: Spot, p: kit.Palette, over: bool) {
+    if mark_at(t, s, over) is .Some(r) && !(t.mark is .Busy) {
+        kit.plate(mut v, r, r.w, match t.mark { .Attention => p.accent, .Failed => p.red, _ => p.secondary })
+    }
+    if t.pinned { return }
+    let x = PAD + if t.symbol.is_none() { 0.0 } else { ICON + 4.0 }
+    // Without a button or a mark the title has all the room.
+    let slot = t.closes && (over || s.selected) || !(t.mark is .None)
+    let room = s.w - x - if slot { CLOSE + CLOSE_PAD + 4.0 } else { PAD }
+    let font = kit.Text.Body.font()
+    let title = kit.shorten(mut v, t.title, font, room, .Middle)
+    kit.line(mut v, title, x, room + 2.0, font, s.ink(p))
+}
+
+/// The symbol, and the spinner of a busy tab.
+priv fn ornaments<Msg>(mut v: ui.View<Msg>, t: Tab, s: Spot, p: kit.Palette, over: bool) {
+    if !t.symbol.is_none() {
+        let mid = if t.pinned { s.w / 2.0 } else { PAD + ICON / 2.0 }
+        kit.symbol_at(mut v, "symbol", t.symbol, mid, 12.0, 0u8, s.ink(p))
+    }
+    if t.mark is .Busy && mark_at(t, s, over) is .Some(r) {
+        kit.place(mut v, "mark", r) { mut v => kit.spinner(mut v, "spinner", "Busy", r.w, p) }
+        v.decorative()
+    }
+}
+
+/// The tab under the hand while it is over something other than its own strip. Draw it over the whole window, for
+/// every strip. `tabs` are those of the strip.
+pub fn Strip.draw_carried<Msg>(
+    s: Strip, mut v: ui.View<Msg>, carry: kit.reorder.Carry, tabs: [Tab], p: kit.Palette
+) {
+    let .Some(h) = carry.held() else { return }
+    let .Some(i) = tabs.find_index({ t => t.id == h.id }) else { return }
+    if carry.over(mut v, s.home) is .Some(_) { return }
+    let r = h.rect()
+    let sky = v.open_stack(
+        "carried ${h.id}", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }
+    )
+    let look = ui.Style {
+        bg: .Some(kit.raised(p, p.content)), radius: kit.RADIUS_CONTROL, opacity: 0.92, shadow_blur: 12.0
+        shadow_dy: 4.0, shadow_alpha: kit.LIFT_SHADOW, border: .Some(p.separator), border_w: 0.5
+    }
+    kit.ornament(mut v, "tab", ui.Rect.new(r.x, r.y, r.w, TAB_H), look) { mut v =>
+        let spot = Spot { i, n: tabs.len(), x: 0.0, w: r.w, selected: true, stop: false, away: false, lifted: true }
+        paint(mut v, tabs[i], spot, p, false)
+        ornaments(mut v, tabs[i], spot, p, false)
+    }
+    v.end(move sky)
+    v.decorative()
+}

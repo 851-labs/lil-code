@@ -222,24 +222,32 @@ pub enum Tap<Msg> { Press(Msg), Click(Msg), Nothing }
 pub fn grab<Msg: std.Clone>(
     mut v: ui.View<Msg>, node: ui.Id, c: Carry, id: str, tap: Tap<Msg>, send: |move CarryMsg| -> Msg
 ) {
-    let lifted = c.holds(id)
-    let spent = match c.spent { .Some(s) => s == id, .None => false }
     v.on_drag(|e: ui.DragEvent| -> Option<Msg> {
-        if spent && !(e.kind is .Start) {
-            return if e.kind is .Move { .None } else { .Some(send(.Cancel)) }
+        if c.hears(node, id, e) is .Some(m) { return .Some(send(move m)) }
+        let taps = match tap {
+            .Press(_) => e.kind is .Start
+            .Click(_) => e.kind is .End && !c.holds(id) && !c.spent_on(id) && e.rect.contains(e.x, e.y)
+            .Nothing => false
         }
-        match e.kind {
-            .Start => if tap is .Press(m) { .Some(m.clone()) } else { .None }
-            .Move => if lifted {
-                .Some(send(.Move { x: e.x, y: e.y }))
-            } else if e.strayed >= SLOP {
-                let (start_x, start_y) = (e.start_x, e.start_y)
-                .Some(send(.Lift { id: id.clone(), node, from: e.rect, start_x, start_y, x: e.x, y: e.y }))
-            } else { .None }
-            .End => if lifted {
-                .Some(send(.Drop { x: e.x, y: e.y }))
-            } else if tap is .Click(m) && e.rect.contains(e.x, e.y) { .Some(m.clone()) } else { .None }
-            .Cancel => if lifted { .Some(send(.Cancel)) } else { .None }
-        }
+        if !taps { return .None }
+        match tap { .Press(m) | .Click(m) => .Some(m.clone()), .Nothing => .None }
     })
+}
+
+priv fn Carry.spent_on(c: Carry, id: str) -> bool { match c.spent { .Some(s) => s == id, .None => false } }
+/// What a move of the pointer means for the drag of `id`.
+priv fn Carry.hears(c: Carry, node: ui.Id, id: str, e: ui.DragEvent) -> Option<CarryMsg> {
+    let lifted = c.holds(id)
+    let spent = c.spent_on(id)
+    match e.kind {
+        .Start => .None
+        .Move => if lifted {
+            .Some(.Move { x: e.x, y: e.y })
+        } else if e.strayed >= SLOP && !spent {
+            let (start_x, start_y) = (e.start_x, e.start_y)
+            .Some(.Lift { id: id.clone(), node, from: e.rect, start_x, start_y, x: e.x, y: e.y })
+        } else { .None }
+        .End => if lifted { .Some(.Drop { x: e.x, y: e.y }) } else if spent { .Some(.Cancel) } else { .None }
+        .Cancel => if lifted || spent { .Some(.Cancel) } else { .None }
+    }
 }

@@ -165,6 +165,14 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            group: "Window", id: "strips", title: "Tab Strips", symbol: .RectangleOnRectangle
+            note: "Tabs that close, scroll, can be pinned, and be dragged into another strip."
+            words: "tabs editor terminal pin close reorder"
+            draw: { l, w, p, mut v =>
+                v.scope("strips", LiveMsg.Strips) { mut v => strips.draw(l.strips, w, p, mut v) }
+            }
+        }
+        Section {
             group: "Window", id: "panes", title: "Dividers and Panes", symbol: .RectangleSplit2x1
             note: "Drag a divider or double-click it. The arrow keys move it too."
             words: "split resize inspector"
@@ -332,6 +340,7 @@ struct Live {
     toolbar: toolbar.State = toolbar.State {}
     navigation: navigation.State = navigation.start()
     panes: panes.State = panes.start()
+    strips: strips.State = strips.start()
     scrolling: scrolling.State = scrolling.State {}
     materials: materials.State = materials.State {}
     glass: glass.State = glass.State {}
@@ -371,6 +380,7 @@ enum LiveMsg {
     Toolbar(toolbar.Msg)
     Navigation(navigation.Msg)
     Panes(panes.Msg)
+    Strips(strips.Msg)
     Scrolling(scrolling.Msg)
     Materials(materials.Msg)
     Glass(glass.Msg)
@@ -399,6 +409,7 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
     v.scope("toasts", LiveMsg.Toasts) { mut v => toasts.draw_over(l.toasts, p, mut v) }
     v.scope("navigation", LiveMsg.Navigation) { mut v => navigation.draw_over(l.navigation, p, mut v) }
     v.scope("lists", LiveMsg.Lists) { mut v => lists.draw_over(l.lists, p, mut v) }
+    v.scope("strips", LiveMsg.Strips) { mut v => strips.draw_over(l.strips, p, mut v) }
     v.scope("images", LiveMsg.Images) { mut v => images.draw_over(l.images, p, mut v) }
     v.scope("markdown", LiveMsg.Markdown) { mut v => markdown.draw_over(l.markdown, p, mut v) }
     v.scope("composer", LiveMsg.Composer) { mut v => composer.draw_over(l.composer, p, mut v) }
@@ -426,6 +437,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Toolbar(m) => cmds.scope(LiveMsg.Toolbar) { mut c => toolbar.on(mut l.toolbar, move m, mut c) }
         .Navigation(m) => cmds.scope(LiveMsg.Navigation) { mut c => navigation.on(mut l.navigation, move m, mut c) }
         .Panes(m) => cmds.scope(LiveMsg.Panes) { mut c => panes.on(mut l.panes, move m, mut c) }
+        .Strips(m) => cmds.scope(LiveMsg.Strips) { mut c => strips.on(mut l.strips, move m, mut c) }
         .Scrolling(m) => cmds.scope(LiveMsg.Scrolling) { mut c => scrolling.on(mut l.scrolling, move m, mut c) }
         .Materials(m) => cmds.scope(LiveMsg.Materials) { mut c => materials.on(mut l.materials, move m, mut c) }
         .Glass(m) => cmds.scope(LiveMsg.Glass) { mut c => glass.on(mut l.glass, move m, mut c) }

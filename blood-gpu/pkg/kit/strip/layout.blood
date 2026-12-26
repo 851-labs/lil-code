@@ -1,0 +1,76 @@
+/// Where the tabs of a strip are, without drawing.
+namespace kit.strip
+
+/// What a tab says where its close button comes: nothing, a dot, or a spinner.
+@derive(Copy, Eq) pub enum Mark { None, Unsaved, Busy, Attention, Failed }
+priv fn Mark.words(m: Mark) -> str {
+    match m {
+        .None => "", .Unsaved => "unsaved", .Busy => "busy", .Attention => "needs attention", .Failed => "failed"
+    }
+}
+
+/// `id` is the app's own name for it, unique among all strips that a tab can be dragged between.
+pub struct Tab {
+    pub id: str
+    pub title: str
+    pub symbol: kit.Symbol = .None
+    pub mark: Mark = .None
+    /// Only its symbol, before the others and always there. Give it one.
+    pub pinned: bool = false
+    pub closes: bool = true
+    /// What VoiceOver adds, such as the whole path.
+    pub help: str = ""
+}
+/// What VoiceOver calls it.
+fn Tab.spoken(t: Tab) -> str {
+    let more = if t.pinned { ", pinned" } else { "" }
+    if t.mark is .None { "${t.title}$more" } else { "${t.title}$more, ${t.mark.words()}" }
+}
+
+const PINNED_W: f32 = 36.0
+/// A tab gets narrower down to this. With less room the strip scrolls.
+const LEAST_W: f32 = 84.0
+const MOST_W: f32 = 220.0
+const GAP: f32 = 2.0
+
+/// How wide each tab is in `room` points: as wide as it wants, or all of the wide ones equally narrower.
+fn widths(tabs: [Tab], wants: [f32], room: f32) -> Vec<f32> {
+    let out: Vec<f32> = [
+        if tabs[i].pinned { PINNED_W } else { std.num.clamp(wants[i], LEAST_W, MOST_W) } for i in 0..tabs.len()
+    ]
+    // Those that want less than an equal share leave the rest more, which lets more of them in.
+    let cap: f32 = 0.0
+    loop {
+        let left = room - GAP * tabs.len().saturating_sub(1).to_f32()
+        let wide: f32 = 0.0
+        for i in 0..tabs.len() { if tabs[i].pinned || out[i] <= cap { left -= out[i] } else { wide += 1.0 } }
+        if wide == 0.0 { return out }
+        let share = std.f32.floor(left / wide)
+        if share <= cap { break }
+        cap = share
+    }
+    cap = std.num.max(cap, LEAST_W)
+    for i in 0..tabs.len() { if !tabs[i].pinned { out[i] = std.num.min(out[i], cap) } }
+    out
+}
+
+fn slots(widths: [f32]) -> Vec<kit.reorder.Slot> {
+    let out: Vec<kit.reorder.Slot> = []
+    let start: f32 = 0.0
+    for len in widths {
+        out.push(kit.reorder.Slot { start, len })
+        start += len + GAP
+    }
+    out
+}
+
+/// Pinned tabs stay before the others: the nearest place to `to` where tab `from` may go, or a tab from another
+/// strip, which comes in unpinned.
+fn allowed(tabs: [Tab], from: Option<u64>, to: u64) -> u64 {
+    let pins: u64 = 0
+    for t in tabs { if t.pinned { pins += 1 } }
+    match from {
+        .Some(i) => if tabs[i].pinned { std.num.min(to, pins - 1) } else { std.num.max(to, pins) }
+        .None => std.num.max(to, pins)
+    }
+}

@@ -26,6 +26,8 @@ pub struct Spec {
     pub edge: Edge = .None
     /// The width over which content that goes on past the right side fades into the page.
     pub fade_right: f32 = 0.0
+    /// No scrollers, also when the Mac always shows them: for a row of tabs, which has no room for one.
+    pub bare: bool = false
 }
 
 /// What a scroll edge mixes into the content it blurs, as AppKit's does on macOS 27. The renderer
@@ -61,7 +63,7 @@ struct OpenArea { outer: ui.Group, view: ui.Group, inner: ui.Group, right: f32, 
 
 fn open_area<Msg>(mut v: ui.View<Msg>, key: str, size: ui.Box, spec: Spec) -> OpenArea {
     let outer = v.open_stack(key, size)
-    let room: f32 = if v.scrollers_take_room { ui.engine.BAR_ZONE } else { 0.0 }
+    let room: f32 = if v.scrollers_take_room && !spec.bare { ui.engine.BAR_ZONE } else { 0.0 }
     let right: f32 = if spec.axes is .Across { 0.0 } else { room }
     let under: f32 = if spec.axes is .Down { 0.0 } else { room }
     let pad = ui.Insets {
@@ -102,10 +104,10 @@ fn parts<Msg>(mut v: ui.View<Msg>, p: kit.Palette, spec: Spec, right: f32, under
     let both: f32 = if spec.axes is .Both { ui.engine.BAR_ZONE } else { 0.0 }
     if !(spec.axes is .Across) {
         let bottom = spec.over_bottom + std.num.max(under, both)
-        scroller(mut v, p, true, ui.Insets { top: spec.over_top, bottom })
+        scroller(mut v, p, spec, true, ui.Insets { top: spec.over_top, bottom })
     }
     if !(spec.axes is .Down) {
-        scroller(mut v, p, false, ui.Insets { right: std.num.max(right, both), bottom: spec.over_bottom })
+        scroller(mut v, p, spec, false, ui.Insets { right: std.num.max(right, both), bottom: spec.over_bottom })
     }
 }
 
@@ -145,10 +147,12 @@ pub fn track_ink(p: kit.Palette) -> ui.Color { p.ink(0.047) }
 pub fn knob_ink(p: kit.Palette) -> ui.Color { p.ink(if p.dark { 0.549 } else { 0.498 }) }
 
 /// The strip along an edge with a track and a knob. The engine places both and shows them.
-priv fn scroller<Msg>(mut v: ui.View<Msg>, p: kit.Palette, down: bool, clear: ui.Insets) {
-    let track = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(track_ink(p)) })
-    let knob = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(knob_ink(p)) })
-    let z = ui.engine.BAR_ZONE
+priv fn scroller<Msg>(mut v: ui.View<Msg>, p: kit.Palette, spec: Spec, down: bool, clear: ui.Insets) {
+    // The engine scrolls a view sideways only if it has a scroller for that. A bare one has no size.
+    let (track, knob) = if spec.bare { (ui.Color.clear(), ui.Color.clear()) } else { (track_ink(p), knob_ink(p)) }
+    let track = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(track) })
+    let knob = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(knob) })
+    let z = if spec.bare { 0.0 } else { ui.engine.BAR_ZONE }
     let bar = if down {
         v.open_row(ui.engine.BAR_Y_KEY, ui.Box { h: .Fill, justify: .End, pad: clear })
     } else {

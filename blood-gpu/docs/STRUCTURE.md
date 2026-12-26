@@ -26,7 +26,7 @@ A folder groups files, and a namespace can span folders. Inside a package a fold
 | `apps/pixelbook` | files, `gallery`, `catalog`, `examples`, `benchmarks`, `stress`, `samples`, `story` |
 | `apps/miso-ui` | files, `window`, `page`, `sections`, `parts` |
 | `pkg/client` | `demo`, `window`, `samples`, `settings`, `accounts`, `access`, `sidebar`, `composer`, `changes`, `transcript`, `setup`, `workspace`, `shortcuts`, `symbols`, `chrome` |
-| `pkg/kit` | `testing`, `composer`, `dock`, `panes`, `transcript`, `markdown`, `navigation`, `toolbar`, `overlays`, `images`, `list`, `display`, `controls`, `symbols`, `scroll`, `reorder`, files |
+| `pkg/kit` | `testing`, `composer`, `dock`, `panes`, `transcript`, `markdown`, `navigation`, `strip`, `toolbar`, `overlays`, `images`, `list`, `display`, `controls`, `symbols`, `scroll`, `reorder`, files |
 | `pkg/live` | `desk`, `link`, `accounts`, `sync`, `service`, files |
 | `pkg/model` | `samples`, `window`, `workspace`, `server`, `conversation`, `accounts`, `words`, files |
 
@@ -43,7 +43,7 @@ In the model each folder is also a namespace, such as `model.conversation` or `m
 | `model.words` | Text helpers |
 | `model.samples` | Data for the stories and tests |
 
-In the kit these folders are namespaces: `kit.composer`, `kit.dock`, `kit.images`, `kit.list`, `kit.markdown`, `kit.navigation`, `kit.panes`, `kit.reorder`, `kit.scroll`, `kit.testing` and `kit.transcript`. What is in `controls`, `display`, `overlays`, `symbols`, `toolbar` and beside `package.blood` is in `kit` itself.
+In the kit these folders are namespaces: `kit.composer`, `kit.dock`, `kit.images`, `kit.list`, `kit.markdown`, `kit.navigation`, `kit.panes`, `kit.reorder`, `kit.scroll`, `kit.strip`, `kit.testing` and `kit.transcript`. What is in `controls`, `display`, `overlays`, `symbols`, `toolbar` and beside `package.blood` is in `kit` itself.
 
 ## Who may use a name
 

@@ -1,0 +1,98 @@
+/// What a mouse and the keyboard do with tabs.
+namespace miso_ui.strips
+
+priv struct Page { inner: State }
+impl ui.App<Msg> for Page {
+    fn draw(s: Page, mut v: ui.View<Msg>) {
+        let p = kit.palette_of(v.look())
+        v.col("page", ui.Box {}) { mut v => draw(s.inner, v.vw, p, mut v) }
+        draw_over(s.inner, p, mut v)
+    }
+    fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) { on(mut s.inner, msg.clone(), mut cmds) }
+}
+priv fn rig() -> kit.testing.Desk<Page, Msg> { kit.testing.Desk.open(900.0, 500.0, Page { inner: start() }) }
+priv fn ids(d: kit.testing.Desk<Page, Msg>, pane: u64) -> Vec<str> {
+    [t.id.clone() for t in d.page.inner.panes[pane].tabs]
+}
+priv fn middle(d: kit.testing.Desk<Page, Msg>, name: str) -> (f32, f32) {
+    let r = d.place(name)
+    (r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+priv fn drag(mut d: kit.testing.Desk<Page, Msg>, name: str, to: (f32, f32)) {
+    let (x, y) = middle(d, name)
+    d.send(.Down { x, y })
+    d.send(.Move { x: x + 8.0, y })
+    d.frames(2)
+    d.send(.Move { x: to.0, y: to.1 })
+    d.frames(2)
+    d.send(.Up { x: to.0, y: to.1 })
+    d.frames(3)
+}
+
+test "a tab is dragged to another place in its strip" {
+    let d = rig()
+    let (x, y) = middle(d, "tests, failed")
+    drag(mut d, "zsh", (x + 30.0, y))
+    assert ids(d, 1) == ["build", "tests", "zsh"]
+    // An unpinned tab can't go before a pinned one.
+    let (x, y) = middle(d, "Overview, pinned")
+    drag(mut d, "README.md", (x, y))
+    assert ids(d, 0)[0] == "home" && ids(d, 0)[1] == "README.md"
+}
+
+test "a tab goes into the other strip, and nowhere when it is dropped beside them" {
+    let d = rig()
+    let (x, y) = middle(d, "build, busy")
+    drag(mut d, "README.md", (x + 1.0, y))
+    assert ids(d, 1).contains("README.md") && !ids(d, 0).contains("README.md")
+    assert d.page.inner.panes[1].selected == "README.md" && ids(d, 1).len() == 4
+    drag(mut d, "zsh", (600.0, 480.0))
+    assert ids(d, 1).contains("zsh") && d.page.inner.said == "zsh was dropped on neither strip."
+}
+
+test "the wheel's button and the close button close a tab" {
+    let d = rig()
+    let (x, y) = middle(d, "build, busy")
+    for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] {
+        d.host(ui.engine.HostEvent {
+            kind, mods: 2u32 << ui.engine.BUTTON_SHIFT, t_ns: d.scene.now_ns
+            a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32()
+        })
+    }
+    assert ids(d, 1) == ["zsh", "tests"]
+    d.click("Close zsh")
+    assert ids(d, 1) == ["tests"] && d.page.inner.panes[1].selected == "tests"
+}
+
+test "the keyboard walks, moves and closes tabs" {
+    let d = rig()
+    assert d.tab_to("window.blood")
+    d.key(.Right)
+    assert d.page.inner.panes[0].selected == "sidebar_layout_tests.blood"
+    assert d.focus().starts_with("sidebar_layout_tests.blood, unsaved")
+    assert kit.testing.ring_fault(d.scene) is .None
+    d.key(.Right, ui.Mods { opt: true })
+    assert ids(d, 0)[3] == "sidebar_layout_tests.blood"
+    assert d.focus().starts_with("sidebar_layout_tests.blood")
+    d.key(.Delete)
+    assert !ids(d, 0).contains("sidebar_layout_tests.blood") && d.focus().starts_with("tokens.blood")
+    d.key(.Home)
+    assert d.page.inner.panes[0].selected == "home"
+}
+
+test "a right click opens the menu of a tab" {
+    let d = rig()
+    let (x, y) = middle(d, "zsh")
+    d.right_click_at(x, y)
+    assert d.scene.menus.popup is .Some(_)
+}
+
+test "a new tab is brought into sight" {
+    let d = rig()
+    for _ in 0..6 { d.click("New Tab in Terminals") }
+    d.frames(60)
+    let bar = ui.key("page").child("Terminals").child("shelf").child("pane").child("bar").child("tabs")
+    let r = d.scene.rect_of(kit.strip.tab_id(bar, "untitled-6")) ?? ui.Rect.zero()
+    let add = d.place("New Tab in Terminals")
+    assert r.right() <= add.x && r.w > 0.0
+}
