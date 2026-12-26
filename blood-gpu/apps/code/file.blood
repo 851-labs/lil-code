@@ -224,12 +224,15 @@ fn excuse(why: code.project.Fault) -> (kit.Symbol, str, str) {
         .Binary => (.Cpu, "Binary File", "It has no text to show.")
         .NotUtf8 => (.Textformat, "Unknown Encoding", "Only text in UTF-8 can be shown.")
         .TooLarge => (.DocText, "The File Is Too Large", "Files of more than 20 MB aren’t opened.")
-        .Changed | .NoRoom | .Exists | .BadName | .NoTrash | .Other => (.ExclamationmarkTriangle, "The File Can’t Be Read", "")
+        .Changed | .Aside(_) | .NoRoom | .Exists | .BadName | .NoTrash | .Other => {
+            (.ExclamationmarkTriangle, "The File Can’t Be Read", "")
+        }
     }
 }
 /// Whether another try could go better.
 fn may_retry(why: code.project.Fault) -> bool {
-    why is .Missing | .NoPermission | .WrongKind | .Changed | .NoRoom | .Exists | .BadName | .NoTrash | .Other
+    why is .Missing | .NoPermission | .WrongKind | .Changed | .Aside(_) | .NoRoom | .Exists | .BadName
+        | .NoTrash | .Other
 }
 
 fn File.edit(

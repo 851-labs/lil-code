@@ -541,7 +541,11 @@ priv fn State.become_copy(mut s: State, i: u64, path: str) needs { code.project.
 /// Nobody has as many of one file.
 priv const COPIES: u64 = 50
 fn refusal(path: str, why: code.project.Fault) -> ui.Alert<Msg> {
+    let name = code.project.name_of(path)
+    let title = if why is .Aside(_) { "“$name” replaced what another app saved" } else { "“$name” couldn’t be saved" }
     let text = match why {
+        .Aside(n) => "The other version couldn’t be put back. It is in the same folder, in the hidden file “${
+            code.project.aside_name(n)}”."
         .Missing => "The folder it was in is gone."
         .NoPermission => "You don’t have permission to change it."
         .NoRoom => "The disk is full, or it can’t be written."
@@ -549,7 +553,7 @@ fn refusal(path: str, why: code.project.Fault) -> ui.Alert<Msg> {
             "Your changes are still in the editor."
         }
     }
-    let a = ui.Alert.new<Msg>("“${code.project.name_of(path)}” couldn’t be saved", text)
+    let a = ui.Alert.new<Msg>(title, text)
     a.cancel("OK")
     a
 }

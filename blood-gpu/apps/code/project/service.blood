@@ -125,6 +125,8 @@ pub fn Contents.ending(c: Contents) -> Ending {
 @derive(Copy, Eq) pub struct Stamp { priv size: u64, priv high: u64, priv low: u64 }
 pub fn Stamp.new(size: u64, high: u64, low: u64) -> Stamp { Stamp { size, high, low } }
 
+/// A version of a file that is not in its place, in the same folder. The first letter hides it.
+pub fn aside_name(n: u8) -> str { ".miso-save-$n" }
 @derive(Copy, Eq, Show) pub enum Fault {
     Missing, NoPermission, Outside
     /// A folder where a file should be, or the other way around.
@@ -132,6 +134,9 @@ pub fn Stamp.new(size: u64, high: u64, low: u64) -> Stamp { Stamp { size, high, 
     Binary, NotUtf8, TooLarge
     /// Another program has written the file since it was read, or made one where `create` should.
     Changed
+    /// Another program wrote the file at the same moment as `save`, and its text can't be put back. The file has ours
+    /// or is gone, and the other text is beside it under `aside_name` of this number.
+    Aside(u8)
     /// The disk is full, or it is a volume that can't be written.
     NoRoom
     /// Something has that name already.

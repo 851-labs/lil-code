@@ -283,7 +283,7 @@ test "recent projects are the last ten, and one that is gone stays until it is f
 }
 
 test "what another program wrote just before the swap goes back" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, disk.Calls } {
         let dir = std.r#test.TempDir.with_prefix("miso-project")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = std.sys.Fs.resolve(dir.path())?
@@ -363,5 +363,59 @@ test "without a window, deleted files of one name go to a folder of the app one 
         }
         assert std.sys.Fs.read_text(places[0])? == "one" && std.sys.Fs.read_text(places[1])? == "two"
         assert places[1].starts_with(std.sys.Fs.resolve(place)?)
+    }
+}
+
+/// What another program does while the second of two files is put back.
+@derive(Copy, Eq) priv enum Trouble { Refuses, Replaces }
+/// A disk where the first exchange goes well. Before the second there is trouble.
+layer Troubled(trouble: Trouble, newest: str): std.sys.Fs needs { std.sys.Fs } {
+    let calls: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64)
+    fn exchange(a: str, b: str) fails { std.sys.IoError } {
+        let n = calls.with { mut c =>
+            c += 1
+            c
+        }
+        if n == 2 {
+            match trouble {
+                .Refuses => fail std.sys.io(.Denied, a)
+                .Replaces => {
+                    // The file was gone for a moment, and another one is there right after.
+                    std.sys.Fs.write(b, std.bytes.of_str(newest))?
+                    fail std.sys.io(.NotFound, b)
+                }
+            }
+        }
+        std.sys.Fs.exchange(a, b)?
+    }
+    fn rename(from: str, to: str) fails { std.sys.IoError } {
+        if trouble is .Refuses { fail std.sys.io(.Denied, from) }
+        std.sys.Fs.rename(from, to)?
+    }
+    ..
+}
+/// The answer to a save that meets this trouble after another program wrote "theirs", what the file has then, and what
+/// is in our own hidden file.
+priv fn save_in(trouble: Trouble) -> (Result<code.project.Stamp, code.project.Fault>, str, str) needs {
+    std.sys.Fs, std.sys.Env, disk.Calls
+} fails { std.sys.IoError } {
+    let dir = std.r#test.TempDir.with_prefix("miso-project")?
+    defer std.r#test.TempDir.close_quiet(move dir)
+    let root = std.sys.Fs.resolve(dir.path())?
+    let (real, part) = ("$root/notes", "$root/.miso-save-0")
+    std.sys.Fs.write(real, b"theirs".to_vec())?
+    std.sys.Fs.write(part, b"ours".to_vec())?
+    let answer = provide { Troubled(trouble, "newest") } { try swap(part, real, stamp_of(b"old"), stamp_of(b"ours")) }
+    (answer, std.sys.Fs.read_text(real) ?? "nothing", std.sys.Fs.read_text(part) ?? "nothing")
+}
+test "a newer file that turns up while another program's text goes back is not replaced" {
+    provide { std.sys.Host, disk.Calls } {
+        assert save_in(.Replaces)? == (.Err(.Changed), "newest", "nothing")
+    }
+}
+test "the person hears where another program's text is when it can't go back" {
+    provide { std.sys.Host, disk.Calls } {
+        let (answer, file, aside) = save_in(.Refuses)?
+        assert (file, aside) == ("ours", "theirs") && answer == .Err(.Aside(0))
     }
 }

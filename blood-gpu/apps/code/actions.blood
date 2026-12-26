@@ -325,7 +325,8 @@ priv fn State.fail(mut s: State, deed: Deed, why: code.project.Fault, mut cmds: 
         .BadName => "The disk can’t have such a name. It may be too long."
         .NoTrash => "This disk has no Trash, and Miso Code doesn’t delete files for good."
         .WrongKind => "There is a file where a folder should be."
-        .Binary | .NotUtf8 | .TooLarge | .Changed | .Other => "The disk refused it."
+        .Changed => "Another app has just replaced it."
+        .Binary | .NotUtf8 | .TooLarge | .Aside(_) | .Other => "The disk refused it."
     }
     cmds.alert(sorry("“${code.project.name_of(path)}” $what", text))
 }

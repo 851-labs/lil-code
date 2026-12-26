@@ -316,7 +316,7 @@ layer Noted: std.sys.Fs needs { std.sys.Fs, Notes } {
     ..
 }
 test "a text is on the disk before it gets its name" {
-    provide { std.sys.Host, Disk, Notebook } {
+    provide { std.sys.Host, Disk, disk.Calls, Notebook } {
         let dir = std.r#test.TempDir.with_prefix("miso-project")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = std.sys.Fs.resolve(dir.path())?

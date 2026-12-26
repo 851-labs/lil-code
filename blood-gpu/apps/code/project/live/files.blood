@@ -115,7 +115,7 @@ priv fn bytes_of(c: code.project.Contents) -> Vec<u8> {
 /// it takes its place, so that a crash leaves one or the other.
 fn save_file(
     root: str, path: str, contents: code.project.Contents, stamp: code.project.Stamp
-) -> code.project.Stamp needs { std.sys.Fs, Disk } fails { code.project.Fault } {
+) -> code.project.Stamp needs { std.sys.Fs, Disk, disk.Calls } fails { code.project.Fault } {
     let real = locate(root, path)?
     if stamp_of(bytes_at(real)?) != stamp { fail code.project.Fault.Changed }
     let bytes = bytes_of(contents)
@@ -164,8 +164,8 @@ priv fn write_part(
     // What the user's mask leaves of these is what a new file has. An old one can be private until its own are copied.
     let mode: u32 = if old is .None { 0x1b6 } else { 0x180 }
     // One that is there already is left from a crash, and can hold the only copy of something.
-    for n in 0..100 {
-        let part = std.path.join(folder, ".miso-save-$n")
+    for n in 0u8..100u8 {
+        let part = std.path.join(folder, code.project.aside_name(n))
         let fd = match move (try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(part), .CreateNew, mode)) {
             .Ok(fd) => move fd
             .Err(e) => {
@@ -201,15 +201,15 @@ priv fn drop_part(part: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.remov
 /// goes back.
 priv fn swap(
     part: str, real: str, stamp: code.project.Stamp, mine: code.project.Stamp
-) -> code.project.Stamp needs { std.sys.Fs } fails { code.project.Fault } {
+) -> code.project.Stamp needs { std.sys.Fs, disk.Calls } fails { code.project.Fault } {
     let expected: Option<code.project.Stamp> = .Some(stamp)
     let placed: Option<code.project.Stamp> = .Some(mine)
     loop {
         if (try std.sys.Fs.exchange(part, real)) is .Err(e) {
             if placed != .Some(mine) {
-                // The file is gone, and `part` is what the other program wrote.
-                let _ = try std.sys.Fs.rename(part, real)
-                fail code.project.Fault.Changed
+                // `part` is what the other program wrote.
+                if put_back(part, real, mine, e.kind) { continue }
+                fail if is_gone(part) { code.project.Fault.Changed } else { aside(part) }
             }
             if e.kind == .NotFound {
                 drop_part(part)
@@ -230,6 +230,26 @@ priv fn swap(
         expected = placed
         placed = out
     }
+}
+/// Gives another program's text its place again, after an exchange didn't. True if a newer file is there by now, which
+/// is for another exchange.
+priv fn put_back(
+    part: str, real: str, mine: code.project.Stamp, why: std.sys.IoKind
+) -> bool needs { std.sys.Fs, disk.Calls } {
+    if why == .NotFound { return disk.rename(part, real) == disk.TAKEN }
+    // Ours may go: the person still has it in the editor. Whoever calls this looks whether it went well.
+    if is_still(real, mine) { let _ = try std.sys.Fs.rename(part, real) }
+    false
+}
+priv fn is_gone(path: str) -> bool needs { std.sys.Fs } {
+    match move (try std.sys.Fs.stat(path)) { .Ok(_) => false, .Err(e) => e.kind == .NotFound }
+}
+/// Says which of our names has another program's text.
+priv fn aside(part: str) -> code.project.Fault {
+    for n in 0u8..100u8 {
+        if part.ends_with("/${code.project.aside_name(n)}") { return code.project.Fault.Aside(n) }
+    }
+    .Other
 }
 /// For a volume that can't exchange two files.
 priv fn replace(

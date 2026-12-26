@@ -408,3 +408,9 @@ test "a text whose file can't be read any more is saved to a copy" {
     assert l.s.project.files[i].path == "in/a copy 2.txt" && !l.s.project.files[i].is_changed()
     assert copy_path(".env", 1) == ".env copy" && copy_path("Makefile", 1) == "Makefile copy"
 }
+
+test "an alert names the hidden file with what another app wrote" {
+    let a = refusal("src/notes.txt", .Aside(3))
+    assert a.title.contains("notes.txt") && a.text.contains(code.project.aside_name(3))
+    assert code.project.aside_name(3) == ".miso-save-3"
+}
