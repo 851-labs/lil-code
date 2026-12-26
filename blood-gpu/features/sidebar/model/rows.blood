@@ -1,8 +1,8 @@
 /// The sidebar's list: how conversations are grouped and what each row says.
-namespace model.window
+namespace model.sidebar
 
-@derive(Copy, Eq, std.Variants) pub enum SidebarProperty { Host, Timestamp, Status, Project, Branch, Worktree }
-pub fn SidebarProperty.name(p: SidebarProperty) -> str {
+@derive(Copy, Eq, std.Variants) pub enum Property { Host, Timestamp, Status, Project, Branch, Worktree }
+pub fn Property.name(p: Property) -> str {
     match p {
         .Host => "Host"
         .Timestamp => "Timestamp"
@@ -13,7 +13,7 @@ pub fn SidebarProperty.name(p: SidebarProperty) -> str {
     }
 }
 
-@derive(Eq, Hash) pub enum SidebarGroup {
+@derive(Eq, Hash) pub enum Group {
     Pinned
     Custom(core.SectionId)
     Main
@@ -23,16 +23,16 @@ pub fn SidebarProperty.name(p: SidebarProperty) -> str {
     Host(str)
 }
 /// Pinned conversations and sections keep the order they were given.
-pub fn SidebarGroup.keeps_member_order(g: SidebarGroup) -> bool { g is .Pinned || g is .Custom(_) }
+pub fn Group.keeps_member_order(g: Group) -> bool { g is .Pinned || g is .Custom(_) }
 /// Projects and hosts are folders inside the main section.
-pub fn SidebarGroup.is_section(g: SidebarGroup) -> bool {
+pub fn Group.is_section(g: Group) -> bool {
     match g {
         .Pinned | .Custom(_) | .Main | .Archived => true
         .Project(_) | .Host(_) => false
     }
 }
 
-@derive(Eq, Hash) pub enum SidebarItem { Group(SidebarGroup), Thread(core.ThreadId) }
+@derive(Eq, Hash) pub enum Item { Group(Group), Thread(core.ThreadId) }
 
 @derive(Copy, Eq) pub enum RowState { Normal, Streaming, Approval, Question, Failure, Draft, Unread }
 pub fn RowState.name(s: RowState) -> str {
@@ -49,8 +49,8 @@ pub fn RowState.name(s: RowState) -> str {
 
 /// Everything needed to draw a row. Streamed text doesn't change the list
 /// unless a visible property, the position or the selection changes.
-@derive(Eq) pub enum SidebarRow { Group(GroupRow), Thread(ThreadRow) }
-@derive(Eq) pub struct GroupRow { pub group: SidebarGroup, pub title: str, pub expanded: bool }
+@derive(Eq) pub enum Row { Group(GroupRow), Thread(ThreadRow) }
+@derive(Eq) pub struct GroupRow { pub group: Group, pub title: str, pub expanded: bool }
 @derive(Eq) pub struct ThreadRow {
     pub id: core.ThreadId
     pub title: str
@@ -67,14 +67,14 @@ pub fn RowState.name(s: RowState) -> str {
     pub can_archive: bool
 }
 
-pub fn SidebarRow.item(r: SidebarRow) -> SidebarItem {
+pub fn Row.item(r: Row) -> Item {
     match r { .Group(g) => .Group(g.group.clone()), .Thread(t) => .Thread(t.id.clone()) }
 }
-pub fn SidebarRow.title(r: SidebarRow) -> str {
+pub fn Row.title(r: Row) -> str {
     match r { .Group(g) => g.title.clone(), .Thread(t) => t.title.clone() }
 }
 /// The spoken description and tooltip.
-pub fn SidebarRow.help(r: SidebarRow) -> str { match r { .Group(g) => g.help(), .Thread(t) => t.help() } }
+pub fn Row.help(r: Row) -> str { match r { .Group(g) => g.help(), .Thread(t) => t.help() } }
 
 pub fn GroupRow.height(r: GroupRow) -> f64 { if r.group.is_section() { 32.0 } else { 27.0 } }
 pub fn GroupRow.help(r: GroupRow) -> str { if r.expanded { "Collapse ${r.title}" } else { "Expand ${r.title}" } }
@@ -91,8 +91,8 @@ pub fn ThreadRow.help(r: ThreadRow) -> str {
 }
 
 /// How this window's sidebar is arranged.
-pub struct SidebarLayout {
-    pub grouping: model.sidebar.Grouping = model.sidebar.Grouping.None
-    pub properties: Vec<SidebarProperty> = [.Host, .Timestamp, .Status, .Project, .Worktree]
-    pub collapsed: Vec<SidebarGroup> = [.Archived]
+pub struct Layout {
+    pub grouping: Grouping = Grouping.None
+    pub properties: Vec<Property> = [.Host, .Timestamp, .Status, .Project, .Worktree]
+    pub collapsed: Vec<Group> = [.Archived]
 }

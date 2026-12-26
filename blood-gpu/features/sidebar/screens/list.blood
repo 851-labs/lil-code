@@ -1,22 +1,22 @@
 /// The rows as `kit`'s navigation list shows them, and what the sidebar does when it asks for something.
 namespace client.sidebar
 
-priv fn group_item(r: model.window.GroupRow) -> kit.navigation.Item {
+priv fn group_item(r: model.sidebar.GroupRow) -> kit.navigation.Item {
     let look = kit.navigation.Item {
         height: r.height().to_f32(), accessibility_label: r.help()
-        ..kit.navigation.Item.new(model.window.SidebarItem.Group(r.group.clone()).key(), r.title, .None)
+        ..kit.navigation.Item.new(model.sidebar.Item.Group(r.group.clone()).key(), r.title, .None)
     }
     look.symbol = client.chrome.group(r.group)
     look.role = if r.group.is_section() { .Heading } else { .Group }
     look.expanded = .Some(r.expanded)
     // A conversation is dropped among those that keep an order. No drop changes its project or host.
     look.drops = if r.group.keeps_member_order() { .Among } else if r.group is .Main { .Into } else { .Nowhere }
-    if !r.group.is_section() { look.parent = .Some(model.window.SidebarItem.Group(.Main).key()) }
+    if !r.group.is_section() { look.parent = .Some(model.sidebar.Item.Group(.Main).key()) }
     look
 }
 
 /// A conversation in the group `parent`. `edits` is whether it can be moved and archived.
-priv fn thread_item(r: model.window.ThreadRow, parent: Option<str>, edits: bool) -> kit.navigation.Item {
+priv fn thread_item(r: model.sidebar.ThreadRow, parent: Option<str>, edits: bool) -> kit.navigation.Item {
     let look = kit.navigation.Item {
         height: r.height().to_f32(), accessibility_label: r.help()
         ..kit.navigation.Item.new(thread_key(r.id), r.title, .None)
@@ -51,11 +51,11 @@ priv fn thread_item(r: model.window.ThreadRow, parent: Option<str>, edits: bool)
 }
 /// What the buttons of a conversation do.
 @derive(Copy) enum RowAct { Pin(bool), Archive(bool) }
-fn row_acts(r: model.window.ThreadRow) -> Vec<RowAct> {
+fn row_acts(r: model.sidebar.ThreadRow) -> Vec<RowAct> {
     if r.archived { return [.Archive(false)] }
     if r.can_archive { [.Pin(!r.pinned), .Archive(true)] } else { [.Pin(!r.pinned)] }
 }
-fn RowAct.button(act: RowAct, r: model.window.ThreadRow) -> kit.navigation.Action {
+fn RowAct.button(act: RowAct, r: model.sidebar.ThreadRow) -> kit.navigation.Action {
     let (symbol, verb) = match act {
         .Pin(true) => (kit.Symbol.Pin, "Pin")
         .Pin(false) => (kit.Symbol.PinSlash, "Unpin")
@@ -109,11 +109,11 @@ fn Sidebar.on_list(mut s: Sidebar, move m: kit.navigation.Msg, app: model.window
 priv fn Sidebar.drop(
     mut s: Sidebar, id: str, group: Option<str>, before: Option<str>, app: model.window.App,
 ) -> Out {
-    let .Some(.Thread(thread)) = model.window.SidebarItem.from_key(id) else { return .Nothing }
+    let .Some(.Thread(thread)) = model.sidebar.Item.from_key(id) else { return .Nothing }
     let .Some(key) = group else { return .Nothing }
-    let .Some(.Group(group)) = model.window.SidebarItem.from_key(key) else { return .Nothing }
+    let .Some(.Group(group)) = model.sidebar.Item.from_key(key) else { return .Nothing }
     let spot = model.sidebar.Spot.End
-    if before is .Some(key) && model.window.SidebarItem.from_key(key) is .Some(.Thread(next)) {
+    if before is .Some(key) && model.sidebar.Item.from_key(key) is .Some(.Thread(next)) {
         spot = .Before(next.clone())
     }
     let destination: model.sidebar.Destination = match group {

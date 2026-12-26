@@ -20,9 +20,9 @@ pub enum Msg {
     Pick(str), Enter(str)
     /// The context menu of the list itself.
     Menu
-    Organize { change: model.window.ThreadOrganization, reveal: Option<core.ThreadId> }
+    Organize { change: model.sidebar.Change, reveal: Option<core.ThreadId> }
     Fold(str)
-    Group(model.sidebar.Grouping), Show(model.window.SidebarProperty)
+    Group(model.sidebar.Grouping), Show(model.sidebar.Property)
     /// Asks for the name of a new section, for a conversation if there is one, or for a new name.
     NameSection(Option<core.ThreadId>)
     RenameSection(core.SectionId)
@@ -49,14 +49,14 @@ pub enum Out {
 @derive(Copy, Eq, Show) pub enum Keyboard { Composer, List }
 
 pub struct Sidebar {
-    pub layout: model.window.SidebarLayout = model.window.SidebarLayout {}
-    pub rows: Vec<model.window.SidebarRow> = []
+    pub layout: model.sidebar.Layout = model.sidebar.Layout {}
+    pub rows: Vec<model.sidebar.Row> = []
     /// The conversation in front, by its key.
     pub selected: Option<str> = .None
     pub list: kit.navigation.State = kit.navigation.State.new("Threads", top: 92.0, visits_headings: true)
     /// The conversation that is dragged, by its key.
     priv carried: Option<str> = .None
-    priv group: Option<model.window.SidebarGroup> = .None
+    priv group: Option<model.sidebar.Group> = .None
     priv profile: str = ""
     /// Whether the rows have buttons.
     priv edits: bool = false
@@ -69,12 +69,12 @@ pub struct Sidebar {
 
 pub fn Sidebar.new(app: model.window.App) -> Sidebar {
     Sidebar.arranged(
-        app, if app.connected { model.window.SidebarLayout.connected() } else { model.window.SidebarLayout {} }
+        app, if app.connected { model.sidebar.Layout.connected() } else { model.sidebar.Layout {} }
     )
 }
 
 /// A sidebar that starts with a grouping or with groups folded. The conversation in front still shows.
-pub fn Sidebar.arranged(app: model.window.App, layout: model.window.SidebarLayout) -> Sidebar {
+pub fn Sidebar.arranged(app: model.window.App, layout: model.sidebar.Layout) -> Sidebar {
     let s = Sidebar { layout: layout.clone(), profile: profile_of(app) }
     s.refresh(app, 0)
     s
@@ -92,7 +92,7 @@ priv fn can_organize(app: model.window.App) -> bool {
     !app.connected || (!app.state.locked() && app.state.directory is .Some(_))
 }
 priv fn locked(app: model.window.App) -> bool { app.connected && app.state.locked() }
-fn thread_key(id: core.ThreadId) -> str { model.window.SidebarItem.Thread(id.clone()).key() }
+fn thread_key(id: core.ThreadId) -> str { model.sidebar.Item.Thread(id.clone()).key() }
 
 /// Works the rows out again and shows them. Scrolls to the conversation that was moved, or to the one that
 /// came to the front or into another group.
@@ -109,24 +109,24 @@ priv fn Sidebar.refresh(mut s: Sidebar, app: model.window.App, now: u64) {
     if app.state.directory is .Some(d) { s.layout.grouping = d.grouping }
     let selected: Option<str> = if app.selected is .Some(id) { .Some(thread_key(id)) } else { .None }
     // Replying from Archived can move a conversation without changing its ID.
-    let group: Option<model.window.SidebarGroup> = if app.current() is .Some(c) {
-        .Some(s.layout.parent(c))
+    let group: Option<model.sidebar.Group> = if app.current() is .Some(c) {
+        .Some(s.layout.parent(app.listed(c)))
     } else {
         .None
     }
     let switched = selected != s.selected || group != s.group
-    if switched && app.current() is .Some(c) { s.layout.reveal(c) }
+    if switched && app.current() is .Some(c) { s.layout.reveal(app.listed(c)) }
     s.selected = selected
     s.group = group
     let edits = can_organize(app)
-    let rows = s.layout.rows(app, s.carried is .Some(_))
+    let rows = s.layout.rows(app.listing(), s.carried is .Some(_))
     let to: Option<str> = if switched { s.selected.clone() } else { .None }
     // A connected workspace answers later. Until then the rows are the old ones.
     if s.reveal.clone() is .Some(moved) && rows != s.rows {
         to = .Some(thread_key(moved))
         if app.thread(moved) is .Some(t) {
-            s.layout.reveal(t)
-            rows = s.layout.rows(app, s.carried is .Some(_))
+            s.layout.reveal(app.listed(t))
+            rows = s.layout.rows(app.listing(), s.carried is .Some(_))
         }
         s.reveal = .None
     }
@@ -176,7 +176,7 @@ pub fn Sidebar.say(mut s: Sidebar, words: str, mut cmds: ui.Cmds<Msg>) {
 
 /// Asks for a change, and scrolls to the conversation `reveal` once it shows.
 fn Sidebar.organize(
-    mut s: Sidebar, move change: model.window.ThreadOrganization, reveal: Option<core.ThreadId>, app: model.window.App
+    mut s: Sidebar, move change: model.sidebar.Change, reveal: Option<core.ThreadId>, app: model.window.App
     keyboard: Keyboard = .List
 ) -> Out {
     if !can_organize(app) { return .Nothing }
@@ -186,7 +186,7 @@ fn Sidebar.organize(
 
 /// Opens the row `key`: a conversation comes to the front, a group folds.
 fn Sidebar.open(mut s: Sidebar, key: str, keyboard: Keyboard, app: model.window.App, mut cmds: ui.Cmds<Msg>) -> Out {
-    match model.window.SidebarItem.from_key(key) {
+    match model.sidebar.Item.from_key(key) {
         .Some(.Thread(id)) => {
             if locked(app) {
                 // The list has moved its selection already.
@@ -210,7 +210,7 @@ pub fn Sidebar.on(mut s: Sidebar, move msg: Msg, app: model.window.App, mut cmds
         .New => if !locked(app) { return .Do { action: .Choose(.NewThread), keyboard: .Composer } }
         .Pick(key) => return s.open(key, .Composer, app, mut cmds)
         .Enter(key) => return s.open(key, .List, app, mut cmds)
-        .Fold(key) => if model.window.SidebarItem.from_key(key) is .Some(.Group(_)) {
+        .Fold(key) => if model.sidebar.Item.from_key(key) is .Some(.Group(_)) {
             return s.open(key, .Composer, app, mut cmds)
         }
         .Menu => cmds.context_menu(s.menu(.None, app))
@@ -218,12 +218,12 @@ pub fn Sidebar.on(mut s: Sidebar, move msg: Msg, app: model.window.App, mut cmds
         .Group(mode) => if can_organize(app) && s.layout.grouping != mode {
             s.layout.grouping = mode
             s.layout.expand(.Main)
-            if app.current() is .Some(c) { s.layout.reveal(c) }
+            if app.current() is .Some(c) { s.layout.reveal(app.listed(c)) }
             return .Do { action: .Choose(.GroupBy(mode)), keyboard: .List }
         }
         .Show(property) => {
             s.layout.toggle_property(property)
-            if property == model.window.SidebarProperty.Timestamp { return .Timestamps(s.layout.shows(property)) }
+            if property == model.sidebar.Property.Timestamp { return .Timestamps(s.layout.shows(property)) }
         }
         .NameSection(moving) => s.name_section(moving, app, cmds.now())
         .RenameSection(id) => s.rename_section(id, app, cmds.now())

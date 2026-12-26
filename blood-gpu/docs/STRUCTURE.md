@@ -108,7 +108,7 @@ A package uses only those below it, and a folder in a package only those after i
 | `pkg/samples` | Windows on sample data, for the galleries and for tests | `client.workspace`, `model`, `model.conversation`, `core`, `model.accounts`, `model.decisions`, `model.drafts`, `model.sending`, `model.sidebar`, `model.words`, `ui` |
 | `pkg/workspace` | The state behind one window, and what it still wants done | `model`, `core`, `model.sidebar`, `model.settings` |
 | `pkg/shortcuts` | Every shortcut of the app, and the lists that show them | `kit`, `ui` |
-| `pkg/chrome` | What the screens draw alike, and the symbols for what the model names | `kit`, `brand`, `model`, `model.conversation`, `model.accounts`, `ui` |
+| `pkg/chrome` | What the screens draw alike, and the symbols for what the model names | `kit`, `brand`, `model.conversation`, `model.accounts`, `model.sidebar`, `ui` |
 | `pkg/replay` | The frame HUD, replays, captures, the picture check and the bench report | `kit`, `ui` |
 | `pkg/brand` | The marks of companies and tools | `kit`, `ui` |
 | `pkg/kit` | Our tokens and controls | `terminal`, `text`, `ui`, and `appkit` in tests |

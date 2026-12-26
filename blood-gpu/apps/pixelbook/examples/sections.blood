@@ -11,7 +11,7 @@ pub fn story() -> pixelbook.Story {
 
 pub fn start(variant: u64) -> pixelbook.examples.side_pane.State {
     let app = model.window.App.sample(model.samples.MockClient {})
-    let layout = model.window.SidebarLayout {}
+    let layout = model.sidebar.Layout {}
     let front = app.threads[if variant == 0 { 3 } else { 6 }].id.clone()
     match variant {
         0 => {

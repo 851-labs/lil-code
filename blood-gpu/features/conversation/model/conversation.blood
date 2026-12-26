@@ -78,7 +78,7 @@ pub struct Conversation {
 pub fn Conversation.can_archive(c: Conversation) -> bool {
     c.phase.can_send() && !c.needs_review && !(c.directory_entry is .Some(e) && e.busy)
 }
-fn Conversation.sidebar_position(c: Conversation) -> u64 {
+pub fn Conversation.sidebar_position(c: Conversation) -> u64 {
     (if c.pinned { c.pinned_position } else { c.section_position }) ?? std.u64.MAX
 }
 

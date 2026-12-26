@@ -34,16 +34,16 @@ fn directory_state(grouping: model.sidebar.Grouping) -> ConnectedState {
 }
 test "grouping keeps the server's order and tells projects and hosts apart" {
     let app = model.window.App.connect(directory_state(.Project), model.drafts.WindowDrafts.empty())
-    let layout = model.window.SidebarLayout { grouping: .Project }
+    let layout = model.sidebar.Layout { grouping: .Project }
     let titles = std.text.join(model.window.row_titles(layout, app), ", ")
     assert titles.starts_with("Pinned, Thread 4, Thread 1, Side Projects, Thread 3, Thread 2, Icebox, Projects, ")
     assert titles.contains("Notes · Personal/Clients, ") && titles.contains("Notes · Work/Clients, ") && titles.contains("No Project, Thread 6")
     assert titles.ends_with(", Archived")
     layout.toggle_group(.Archived)
     layout.grouping = .Host
-    let rows = layout.rows(app, false)
+    let rows = layout.rows(app.listing(), false)
     assert rows[rows.len() - 1] is .Thread(last) && last.title == "Thread 0" && last.archived
-    assert rows.find_index({ r => r.item() == model.window.SidebarItem.Group(.Host("remote-id")) && r.title() == "Host 1" }).is_some()
+    assert rows.find_index({ r => r.item() == model.sidebar.Item.Group(.Host("remote-id")) && r.title() == "Host 1" }).is_some()
     assert rows.find_index({ r => r.help().contains("remote-id") }).is_none()
     assert rows[1] is .Thread(first) && first.harness == .Tool(.Claude)
 }
@@ -101,9 +101,9 @@ priv fn random_edit(mut r: std.rand.Rng, step: u64) -> model.sidebar.Edit {
     }
 }
 /// The conversations under each heading, as "heading: t1 t2".
-priv fn placed_threads(rows: Vec<model.window.SidebarRow>) -> Map<model.window.SidebarGroup, Vec<core.ThreadId>> {
-    let found: Map<model.window.SidebarGroup, Vec<core.ThreadId>> = Map.new()
-    let group = model.window.SidebarGroup.Main
+priv fn placed_threads(rows: Vec<model.sidebar.Row>) -> Map<model.sidebar.Group, Vec<core.ThreadId>> {
+    let found: Map<model.sidebar.Group, Vec<core.ThreadId>> = Map.new()
+    let group = model.sidebar.Group.Main
     for row in rows {
         match row {
             .Group(next) => group = next.group.clone()
@@ -132,8 +132,8 @@ test "after any edits each conversation has one place, in the order the director
             ConnectedState { directory: .Some(d.clone()), ..state.clone() }
             model.drafts.WindowDrafts.empty()
         )
-        let layout = model.window.SidebarLayout { collapsed: [] }
-        let rows = layout.rows(app, false)
+        let layout = model.sidebar.Layout { collapsed: [] }
+        let rows = layout.rows(app.listing(), false)
         let shown = [t.id.text.clone() for row in rows if row is .Thread(t)]
         shown.sort()
         assert shown == ["t$i" for i in 0..9]
@@ -149,6 +149,6 @@ test "after any edits each conversation has one place, in the order the director
         }
         let rest = [e.id.clone() for e in d.entries if !e.archived && !pinned.contains(e.id) && !filed.contains(e.id)]
         assert (places.lookup(.Main) ?? []) == rest
-        for row in rows { assert model.window.SidebarItem.from_key(row.item().key()) == .Some(row.item()) }
+        for row in rows { assert model.sidebar.Item.from_key(row.item().key()) == .Some(row.item()) }
     }
 }

@@ -17,6 +17,6 @@ test "an approved edit appears in Changes, and a declined one doesn't" {
 
 test "folders with the same name show as much of their path as it takes" {
     let paths: Vec<str> = ["/Personal/Clients/Notes", "/Work/Clients/Notes", "/Work/Ideas/Notes"]
-    assert [model.workspace.Project.parent(p, paths) for p in paths] == ["Personal/Clients", "Work/Clients", "Ideas"]
-    assert model.workspace.Project.parent("/Work/Notes", ["/Work/Notes"]) == "Work"
+    assert [model.words.parent_folder(p, paths) for p in paths] == ["Personal/Clients", "Work/Clients", "Ideas"]
+    assert model.words.parent_folder("/Work/Notes", ["/Work/Notes"]) == "Work"
 }

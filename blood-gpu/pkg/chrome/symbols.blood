@@ -23,7 +23,7 @@ pub fn host_named(name: str) -> kit.Symbol {
 }
 
 /// What a conversation in the sidebar waits for or does.
-pub fn row_state(s: model.window.RowState) -> kit.Symbol {
+pub fn row_state(s: model.sidebar.RowState) -> kit.Symbol {
     match s {
         .Normal => .None
         .Streaming => .Waveform
@@ -36,7 +36,7 @@ pub fn row_state(s: model.window.RowState) -> kit.Symbol {
 }
 
 /// A project or a host in the sidebar. The sections have none.
-pub fn group(g: model.window.SidebarGroup) -> kit.Symbol {
+pub fn group(g: model.sidebar.Group) -> kit.Symbol {
     match g {
         .Project(_) => .Folder
         .Host(name) => host_named(name)

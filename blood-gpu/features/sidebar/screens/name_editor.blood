@@ -66,7 +66,7 @@ fn Sidebar.rename_section(mut s: Sidebar, id: core.SectionId, app: model.window.
     let .Some(i) = app.section_index(id) else { return }
     let n = Naming {
         what: .Section(id.clone()), title: "Rename Section", label: "Section name"
-        current: app.sections[i].name.clone(), row: model.window.SidebarItem.Group(.Custom(id.clone())).key()
+        current: app.sections[i].name.clone(), row: model.sidebar.Item.Group(.Custom(id.clone())).key()
     }
     s.edit_name(move n, app, now)
 }

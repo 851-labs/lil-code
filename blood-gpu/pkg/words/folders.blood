@@ -1,0 +1,15 @@
+namespace model.words
+
+/// Enough of the parent path to tell apart folders with the same name.
+pub fn parent_folder(path: str, among: Vec<str>) -> str {
+    let parent = folder(path)
+    let others = [folder(p) for p in among if p != path]
+    let parts = [part.clone() for part in parent.split("/") if !part.is_empty()]
+    for depth in 1..=parts.len() {
+        let suffix = std.text.join(parts.slice(parts.len() - depth, parts.len()), "/")
+        let ending = "/$suffix"
+        if !others.view_of().any({ other => other.ends_with(ending) }) { return suffix }
+    }
+    parent
+}
+priv fn folder(path: str) -> str { std.path.parent_in(.Posix, path) ?? "" }

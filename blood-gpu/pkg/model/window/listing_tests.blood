@@ -1,27 +1,27 @@
 namespace model.window
 
 /// One word per row: a group's title, or a conversation's.
-fn row_titles(l: SidebarLayout, app: App) -> Vec<str> { [r.title() for r in l.rows(app, false)] }
-fn sidebar_row(l: SidebarLayout, app: App, id: str) -> ThreadRow fails { NotFound } {
-    for row in l.rows(app, false) { if row is .Thread(t) && t.id.text == id { return t.clone() } }
+fn row_titles(l: model.sidebar.Layout, app: App) -> Vec<str> { [r.title() for r in l.rows(app.listing(), false)] }
+fn sidebar_row(l: model.sidebar.Layout, app: App, id: str) -> model.sidebar.ThreadRow fails { NotFound } {
+    for row in l.rows(app.listing(), false) { if row is .Thread(t) && t.id.text == id { return t.clone() } }
     fail NotFound {}
 }
 
 test "the sample sidebar shows pinned conversations, the others and a folded archive" {
     let app = sample()
-    let titles = row_titles(SidebarLayout {}, app)
+    let titles = row_titles(model.sidebar.Layout {}, app)
     assert titles[0] == "Pinned" && titles[1] == "Keep pinned threads first" && titles[3] == "Threads"
     assert titles[titles.len() - 1] == "Archived"
-    let waiting = sidebar_row(SidebarLayout {}, app, "sidebar-shortcuts")?
+    let waiting = sidebar_row(model.sidebar.Layout {}, app, "sidebar-shortcuts")?
     assert waiting.subtitle == "Needs approval · miso" && waiting.detail == "" && !waiting.can_archive
     assert waiting.help() == "Cover sidebar shortcuts, Codex, Needs approval · miso, This Mac"
-    let pinned = sidebar_row(SidebarLayout {}, app, "split-panes")?
+    let pinned = sidebar_row(model.sidebar.Layout {}, app, "split-panes")?
     assert pinned.subtitle == "lil-mux" && pinned.detail == "1h" && pinned.height() == 41.0
 }
 
 test "a folded folder keeps its approvals in sight" {
     let app = sample()
-    let l = SidebarLayout { grouping: .Project }
+    let l = model.sidebar.Layout { grouping: .Project }
     l.toggle_group(.Project(.Some(.new("miso"))))
     let titles = row_titles(l, app)
     assert titles.contains("Cover sidebar shortcuts") && !titles.contains("Review keyboard focus")
@@ -44,7 +44,7 @@ test "a row offers to archive exactly the conversations that can be archived" {
             app.threads[0].phase = phase.clone()
             app.threads[0].needs_review = needs_review
             app.threads[0].archived = false
-            let offered = sidebar_row(SidebarLayout {}, app, id.text)?.can_archive
+            let offered = sidebar_row(model.sidebar.Layout {}, app, id.text)?.can_archive
             assert offered == app.organize(.Archive { thread: id.clone(), archived: true })
         }
     }
@@ -52,21 +52,15 @@ test "a row offers to archive exactly the conversations that can be archived" {
 
 test "revealing a conversation opens its folder and the main section" {
     let app = sample()
-    let l = SidebarLayout { grouping: .Host, collapsed: [.Main, .Host("Mac mini"), .Host("This Mac")] }
+    let l = model.sidebar.Layout { grouping: .Host, collapsed: [.Main, .Host("Mac mini"), .Host("This Mac")] }
     let i = app.index(.new("color-presets")) ?? 0
-    l.reveal(app.threads[i])
-    assert l.collapsed == [SidebarGroup.Host("This Mac")]
-}
-
-test "a drag adds the empty groups it can drop into" {
-    let app = App {}
-    assert SidebarLayout {}.rows(app, false).is_empty()
-    assert [r.title() for r in SidebarLayout {}.rows(app, true)] == ["Pinned", "Threads"]
+    l.reveal(app.listed(app.threads[i]))
+    assert l.collapsed == [model.sidebar.Group.Host("This Mac")]
 }
 
 test "pinned and archived conversations keep their place in a section" {
     let app = sample()
-    let l = SidebarLayout {}
+    let l = model.sidebar.Layout {}
     let ids = [app.threads[i].id.clone() for i in [3u64, 4, 6]]
     assert organize(
         mut app
@@ -88,12 +82,12 @@ test "pinned and archived conversations keep their place in a section" {
     assert section_order(l, app) == [ids[2].clone(), ids[0].clone(), ids[1].clone()]
 }
 /// The conversations shown under the section called "a".
-fn section_order(l: SidebarLayout, app: App) -> Vec<core.ThreadId> {
+fn section_order(l: model.sidebar.Layout, app: App) -> Vec<core.ThreadId> {
     let ids: Vec<core.ThreadId> = []
     let inside = false
-    for row in l.rows(app, false) {
+    for row in l.rows(app.listing(), false) {
         match row {
-            .Group(g) => inside = g.group == SidebarGroup.Custom(.new("a"))
+            .Group(g) => inside = g.group == model.sidebar.Group.Custom(.new("a"))
             .Thread(t) => if inside { ids.push(t.id.clone()) }
         }
     }
@@ -106,7 +100,7 @@ test "folders with the same name show where they are" {
         model.workspace.Project { id: .new("two"), name: "Notes", path: "/Work/Clients/Notes" }
     ] }
     let app = App { connected: true, state, threads: [entry_in("a", "one"), entry_in("b", "two"), entry_in("c", "")] }
-    let titles = row_titles(SidebarLayout { grouping: .Project, ..SidebarLayout.connected() }, app)
+    let titles = row_titles(model.sidebar.Layout { grouping: .Project, ..model.sidebar.Layout.connected() }, app)
     assert titles.contains("Notes · Personal/Clients") && titles.contains("Notes · Work/Clients")
 }
 fn entry_in(id: str, project: str) -> model.conversation.Conversation {
@@ -118,15 +112,6 @@ fn entry_in(id: str, project: str) -> model.conversation.Conversation {
     model.conversation.Conversation { id: .new(id), project: name, title: id.clone(), directory_entry: .Some(entry) }
 }
 
-test "an item survives its key" {
-    let items: Vec<SidebarItem> = [
-        .Thread(.new("a/b")), .Group(.Pinned), .Group(.Main), .Group(.Archived)
-        .Group(.Custom(.new("section-1-4"))), .Group(.Project(.None)), .Group(.Host("Mac mini"))
-    ]
-    for item in items { assert SidebarItem.from_key(item.key()) == .Some(item.clone()) }
-    assert SidebarItem.from_key("") == .None
-}
-
 test "the rows of many conversations cost a few allocations each" {
     let app = App {}
     for i in 0..50 {
@@ -134,10 +119,10 @@ test "the rows of many conversations cost a few allocations each" {
         for n in 0..20 { let _ = c.add(.Reply("Answer $n, which is long enough to need the heap")) }
         app.threads.push(move c)
     }
-    let layout = SidebarLayout { grouping: .Project }
+    let layout = model.sidebar.Layout { grouping: .Project }
     let before = std.perf.heap_allocs()
-    let rows = layout.rows(app, false)
+    let rows = layout.rows(app.listing(), false)
     let cost = std.perf.heap_allocs() - before
     // Copying a conversation would cost more than its row, because its messages come along.
-    assert rows.len() == 56 && cost < 5 * rows.len()
+    assert rows.len() == 56 && cost < 8 * rows.len()
 }

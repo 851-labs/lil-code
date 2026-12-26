@@ -1,6 +1,6 @@
 namespace model.window
 
-fn organize(mut app: App, move change: ThreadOrganization) -> bool {
+fn organize(mut app: App, move change: model.sidebar.Change) -> bool {
     !app.perform(.Choose(.Organize(move change))).is_empty()
 }
 fn section_names(app: App) -> str { std.text.join([s.name.clone() for s in app.sections], ", ") }

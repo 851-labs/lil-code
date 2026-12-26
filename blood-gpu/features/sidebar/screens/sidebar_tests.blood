@@ -216,7 +216,7 @@ test "a workspace's sidebar groups through the workspace, and its buttons pin an
     d.say(.List(.Act { id: "thread/keys", action: "Pin Map shortcuts" }))
     // A click on the button that was there before does nothing.
     d.say(.List(.Act { id: "thread/keys", action: "Pin Map shortcuts" }))
-    assert d.page.s.threads()[0].text == "keys" && d.page.s.rows[0].item() == model.window.SidebarItem.Group(.Pinned)
+    assert d.page.s.threads()[0].text == "keys" && d.page.s.rows[0].item() == model.sidebar.Item.Group(.Pinned)
     d.say(.List(.Act { id: "thread/map", action: "Archive Plan a trail map" }))
     assert d.page.app.thread(.new("map")) is .Some(t) && t.archived
 }

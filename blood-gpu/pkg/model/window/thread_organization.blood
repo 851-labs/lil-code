@@ -1,20 +1,8 @@
 /// Arranging the sidebar: sections, pins, titles and the archive.
 namespace model.window
 
-@derive(Eq) pub enum ThreadOrganization {
-    Create { section: model.sidebar.SectionName, moving: Option<core.ThreadId> }
-    Rename { section: core.SectionId, name: str }
-    /// Up is false.
-    Reorder { section: core.SectionId, down: bool }
-    Remove(core.SectionId)
-    Title { thread: core.ThreadId, title: str }
-    Move { thread: core.ThreadId, destination: model.sidebar.Destination }
-    Pin { thread: core.ThreadId, pinned: bool }
-    Archive { thread: core.ThreadId, archived: bool }
-}
-
 /// Applies a change to a sample's conversations. False means it was refused and nothing changed.
-fn App.organize(mut app: App, change: ThreadOrganization) -> bool {
+fn App.organize(mut app: App, change: model.sidebar.Change) -> bool {
     match change {
         .Create { section, moving } => {
             let taken = app.section_index(section.id) is .Some(_)
@@ -142,50 +130,11 @@ priv fn App.rank(app: App, i: u64, pinned: bool) -> u64 {
 }
 
 /// Asks the workspace for a change, once every step of it fits the directory shown.
-fn App.organize_directory(app: App, change: ThreadOrganization) -> Vec<Effect> {
+fn App.organize_directory(app: App, change: model.sidebar.Change) -> Vec<Effect> {
     let directory = app.state.directory.clone()
     let .Some(d) = directory else { return [] }
     let shown = d.clone()
-    let edits = app.edits(change)
+    let edits = change.edits(app.sections)
     for edit in edits { if !shown.apply(edit) { return [] } }
     [Effect.Send(.Organize(edit.clone())) for edit in edits]
-}
-
-/// The server's words for a change. Nothing when the names or IDs are no good.
-priv fn App.edits(app: App, change: ThreadOrganization) -> Vec<model.sidebar.Edit> {
-    match change {
-        .Create { section, moving } => {
-            let .Some(name) = model.sidebar.valid_section_name(section.name, app.sections, .None) else { return [] }
-            let edits: Vec<model.sidebar.Edit> = [.Create { id: section.id.clone(), name }]
-            if moving is .Some(thread) {
-                edits.push(.Place {
-                    thread: thread.clone(), destination: .Section { id: section.id.clone(), spot: .End }
-                })
-            }
-            edits
-        }
-        .Rename { section, name } => {
-            let .Some(name) = model.sidebar.valid_section_name(name, app.sections, .Some(section.clone())) else {
-                return []
-            }
-            [.Rename { id: section.clone(), name }]
-        }
-        .Reorder { section, down } => {
-            let .Some(i) = app.section_index(section) else { return [] }
-            if (if down { i + 1 == app.sections.len() } else { i == 0 }) { return [] }
-            let next = if down { i + 2 } else { i - 1 }
-            [.Reorder {
-                id: section.clone()
-                before: if next == app.sections.len() { .None } else { .Some(app.sections[next].id.clone()) }
-            }]
-        }
-        .Remove(section) => [.Remove(section.clone())]
-        .Title { thread, title } => {
-            let .Some(title) = model.words.cleaned(title, 200) else { return [] }
-            [.Title { thread: thread.clone(), title }]
-        }
-        .Move { thread, destination } => [.Place { thread: thread.clone(), destination: destination.clone() }]
-        .Pin { thread, pinned } => [.Pin { thread: thread.clone(), pinned }]
-        .Archive { thread, archived } => [.Archive { thread: thread.clone(), archived }]
-    }
 }

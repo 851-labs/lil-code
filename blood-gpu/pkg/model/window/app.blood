@@ -113,7 +113,7 @@ pub enum Choice {
     /// Without one a message has no files. A sample knows its projects by name.
     Project(Option<core.ProjectId>)
     AddAccount
-    Organize(ThreadOrganization)
+    Organize(model.sidebar.Change)
     /// How every window of this workspace groups its sidebar. A sample's sidebar decides alone.
     GroupBy(model.sidebar.Grouping)
     Host(model.accounts.Host)

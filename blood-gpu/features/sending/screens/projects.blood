@@ -80,7 +80,7 @@ priv fn ProjectMenu.with_chosen(m: ProjectMenu, folders: Vec<model.workspace.Pro
 priv fn project_row(folder: model.workspace.Project, known: Vec<model.workspace.Project>) -> Choice {
     let name = std.text.lower(folder.name)
     let peers = [f.path.clone() for f in known if std.text.lower(f.name) == name]
-    let detail = if peers.len() > 1 { model.workspace.Project.parent(folder.path, peers) } else { "" }
+    let detail = if peers.len() > 1 { model.words.parent_folder(folder.path, peers) } else { "" }
     let act = Act.Project(.Some(folder.id.clone()))
     Choice { detail, keywords: folder.path.clone(), ..Choice.new(move act, folder.name, .Folder) }
 }

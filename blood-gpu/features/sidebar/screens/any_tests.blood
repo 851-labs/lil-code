@@ -81,7 +81,7 @@ test "whatever is dragged, named, folded and pressed, each change fits and each 
                     let ids = d.page.s.threads()
                     if !ids.is_empty() {
                         let id = ids[t.pick(ids.len())].clone()
-                        let change: model.window.ThreadOrganization = match t.pick(2) {
+                        let change: model.sidebar.Change = match t.pick(2) {
                             0 => .Pin { thread: id.clone(), pinned: t.bool() }
                             _ => .Archive { thread: id.clone(), archived: t.bool() }
                         }
