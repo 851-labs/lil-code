@@ -19,6 +19,15 @@ TABLES = ("shapes.c", "own.c", "marks.c", "sources.c")
 # A block that goes to dispatch_apply or to Metal is copied on the way, where tsan sees no order between that copy and
 # the thread that runs it. Only the copy itself is left out, and not what the block does.
 QUIET = "race:__copy_helper_block_\n"
+# The engine's tests build small Mac programs with `xcrun clang`. This stands in for xcrun and has them checked too.
+XCRUN = """#!/bin/sh
+case "$*" in
+*-fsyntax-only*) ;;
+*clang*pkg/ui/mac*) exec /usr/bin/xcrun "$@" -g -fno-sanitize-recover=all -fsanitize="$MISO_SANITIZER" ;;
+esac
+exec /usr/bin/xcrun "$@"
+"""
+CLANG = {"asan": "address", "ubsan": "undefined", "tsan": "thread"}
 
 
 def folders():
@@ -41,7 +50,12 @@ def main():
     quiet = ROOT / "build/tsan-quiet.txt"
     quiet.parent.mkdir(exist_ok=True)
     quiet.write_text(QUIET)
-    env = {**os.environ, "MISO_BACKGROUND": "1", "TSAN_OPTIONS": f"suppressions={quiet}"}
+    xcrun = ROOT / "build/sanitized/xcrun"
+    xcrun.parent.mkdir(exist_ok=True)
+    xcrun.write_text(XCRUN)
+    xcrun.chmod(0o755)
+    env = {**os.environ, "MISO_BACKGROUND": "1", "TSAN_OPTIONS": f"suppressions={quiet}",
+           "PATH": f"{xcrun.parent}:{os.environ['PATH']}"}
     failed = False
     for tool in tools:
         for where in chosen:
@@ -49,7 +63,7 @@ def main():
             # Everything takes many times as long, tsan most of all.
             run = subprocess.run(
                 [blood, "test", where, f"--{tool}", "--timeout", "180", "--skip-tag", "real-server"],
-                cwd=ROOT, capture_output=True, text=True, env=env)
+                cwd=ROOT, capture_output=True, text=True, env={**env, "MISO_SANITIZER": CLANG[tool]})
             text = run.stdout + run.stderr
             found = re.findall(r"\b(picked|passed|failed|refused)=(\d+)", text.split("listed=")[-1])
             count = {word: int(n) for word, n in found}
