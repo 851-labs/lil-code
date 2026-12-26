@@ -239,6 +239,19 @@ fn File.edit(
     f.vim = .Some(move vim)
     out
 }
+fn File.vim_orders(mut f: File) -> Vec<kit.vim.Order> {
+    let .Some(vim) = std.mem.take(mut f.vim) else { return [] }
+    let vim = move vim
+    let all = vim.take_orders()
+    f.vim = .Some(move vim)
+    move all
+}
+fn File.say_by_vim(mut f: File, words: str) {
+    let .Some(vim) = std.mem.take(mut f.vim) else { return }
+    let vim = move vim
+    vim.say(words)
+    f.vim = .Some(move vim)
+}
 /// The menus, the bar to find something and other programs move the carets too.
 fn File.follow_vim(mut f: File, m: kit.vim.Memory) {
     if f.text.is_composing() { return }

@@ -15,11 +15,16 @@ pub struct Session {
     priv came_from: Option<f32> = .None
     priv expected: Option<text.Match> = .None
     priv lit: Option<Lit> = .None
+    priv orders: Vec<Order> = []
 }
 /// For which lines the matches of which words are lit.
 priv struct Lit { words: str, ignores_case: bool, first: u64, last: u64 }
 pub fn Session.new() -> Session { Session {} }
 pub fn Session.mode(v: Session) -> Mode { v.s.mode }
+/// The app's answer to an order, in the status row.
+pub fn Session.say(mut v: Session, words: str) { v.said = words.clone() }
+/// What the last keys want from the app, once.
+pub fn Session.take_orders(mut v: Session) -> Vec<Order> { std.mem.take(mut v.orders) }
 /// Leaves the editor to itself.
 pub fn Session.let_go(v: Session, mut e: kit.editor.State) {
     e.led_by(.None)
@@ -169,7 +174,7 @@ priv fn sight_of(e: kit.editor.State) -> Sight {
     let (top, bottom, rows) = e.in_sight()
     Sight {
         top, bottom, rows, folds: e.folded(), tab: e.options.tab, step: e.unit(), comment: e.comment_marks()
-        locked: e.options.read_only
+        locked: e.options.read_only, numbers: e.options.numbers, wraps: e.options.wrap == .On
     }
 }
 
@@ -239,6 +244,7 @@ priv fn Session.act(mut v: Session, mut e: kit.editor.State, move act: Act, mut 
         }
         .Part => e.end_group()
         .Say(words) => v.said = move words
+        .Ask(order) => v.orders.push(move order)
     }
 }
 priv fn Session.step_back(mut v: Session, mut e: kit.editor.State, again: bool) {
@@ -316,6 +322,9 @@ pub fn Session.status(v: Session, m: Memory, e: kit.editor.State) -> Vec<kit.bar
     if v.s.line is .Some(l) {
         let name = "${if l.is_search() { "Search" } else { "Command" }}: ${l.words}"
         return [kit.bars.StatusItem { id: "line", text: l.shown(), acts: false, tone: .Accent, name }]
+    }
+    if v.s.doubts is .Some(_) {
+        return [kit.bars.StatusItem { id: "line", text: v.s.question(), acts: false, tone: .Accent }]
     }
     let out: Vec<kit.bars.StatusItem> = [kit.bars.StatusItem {
         id: "mode", text: name, name: v.s.mode.spoken(), acts: false, keep: 3

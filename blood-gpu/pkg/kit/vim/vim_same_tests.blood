@@ -124,9 +124,13 @@ priv fn random(seed: u64, n: u64, steps: u64) -> Vec<Case> {
     Emptied
     /// A place in a match that would be before the first letter or after the last one. Vim goes on from another.
     Outside
+    /// Here a letter and its accent are never taken apart.
+    Whole
 }
 /// All the random commands that are known to differ. Any other is a mistake.
-priv const KNOWN: [(str, Why); 11] = [
+priv const KNOWN: [(str, Why); 13] = [
+    ("majj:'a,.s#[^a-z]#/#gc<CR>a", .Whole)
+    (":.,$$s#[^a-z]#&!#<CR>gg@:", .Whole)
     ("/\\v<(o|t)\\w+/b-1<CR>N/<CR>", .Outside)
     ("?[^\\t ]\\+$$?e+1<CR>NN", .Outside)
     ("3/\\a\\{-1,}/e+1<CR>n", .Outside)
@@ -183,6 +187,39 @@ priv fn search(mut rng: std.rand.Rng) -> str {
         _ => "/${pick(mut rng, SOLID)}<CR>${pick(mut rng, ["dgn", "cgnx<Esc>", "gnd", "dgN", "gNd", "wdgn", "bbdgN"])}"
     }
 }
+priv const WITHS: [str; 20] = [
+    "x", "", "&&", "[&]", "\\0-", "\\1", "\\2\\1", "\\u&", "\\U&\\E!", "\\l&x", "a\\rb", "\\r", "\\&", "\\\\", "é", "\\t", "x\\r", "\\L&", "<\\u\\L&>", "/"
+]
+priv const RANGES: [str; 20] = [
+    "", "", "%", "%", "1,3", "2", "$$", ".", ".,$$", "1,.", "2;+1", ".+1", "$$-1,$$", "3,1", ",2", "1,", "-1", "/e/", "?e?,.", "'a,."
+]
+/// `:s` and lines to go to.
+priv fn command(mut rng: std.rand.Rng) -> str {
+    let range = pick(mut rng, RANGES)
+    let start = if range.contains("'a") { "majj" } else { "" }
+    if rng.below(12) == 0 { return ":${pick(mut rng, ["1", "2", "$$", "$$-1", "/e", "0"])}<CR>" }
+    let p = if rng.below(3) == 0 { "\\(\\w\\)\\(\\w\\)" } else { pick(mut rng, PATTERNS) }
+    let with = pick(mut rng, WITHS)
+    let has_groups = p.contains("\\w\\)\\(")
+    if !has_groups && (with.contains("1") || with.contains("2")) { with = "&!" }
+    let flags = pick(mut rng, ["", "", "g", "g", "gi", "i", "gI"])
+    let sign = if p.contains("/") || with.contains("/") || rng.below(6) == 0 { "#" } else { "/" }
+    let all = "$start:${range}s$sign$p$sign$with$sign$flags<CR>"
+    match rng.below(8) {
+        0 => "${all}u"
+        // After a range that isn't there, Vim would go on with the case before.
+        1 => ":%s$sign$p$sign$with$sign$flags<CR>k&"
+        2 => ":s$sign$p$sign$with$sign$flags<CR>:%&&<CR>"
+        3 => "${all}gg@:"
+        4 => "V:s$sign$p$sign$with$sign$flags<CR>"
+        5 => "$start:${range}s$sign$p$sign$with$sign${flags}c<CR>a"
+        _ => move all
+    }
+}
+priv fn commands(seed: u64, n: u64) -> Vec<Case> {
+    let rng = std.rand.seeded(seed)
+    [Case { keys: command(mut rng), strict: false, ..c } for c in searches(seed + 1, n)]
+}
 priv fn searches(seed: u64, n: u64) -> Vec<Case> {
     let rng = std.rand.seeded(seed)
     let out: Vec<Case> = []
@@ -216,5 +253,10 @@ test "commands after each other do what Vim does" (seed: u64) {
 test "random searches do what Vim does" {
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         check(searches(31, 1500))?
+    }
+}
+test "random commands do what Vim does" {
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        check(commands(77, 1500))?
     }
 }

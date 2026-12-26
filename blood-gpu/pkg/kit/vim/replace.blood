@@ -1,0 +1,275 @@
+/// `:s`: something else in place of what a pattern matches.
+namespace kit.vim
+
+/// The last `:s`, for `&` and a `:s` without words.
+struct Change { words: str, with: str, flags: str }
+/// Matches that wait for an answer, each with its line, the next one last. `moved` is how much longer the text before
+/// them is by now.
+struct Doubts {
+    left: Vec<(text.Edit, u64)>, moved: i64 = 0i64
+    done: u64 = 0, lines: u64 = 0, last: Option<u64> = .None
+}
+
+/// `more` is what comes after `:s`.
+fn State.substitute(
+    mut s: State, b: text.Buffer, see: Sight, mut m: Memory, r: Range, more: str, mut step: Step
+) {
+    let sign = if more.is_empty() { 0u8 } else { more.byte(0) }
+    let is_new = sign != 0u8 && !(sign >= 'a' && sign <= 'z') && !(sign >= '0' && sign <= '9') && sign < 0x80
+        && !(sign >= 'A' && sign <= 'Z') && sign != ' ' && sign != '&' && sign != '"' && sign != '\\' && sign != '|'
+    if is_new {
+        let (words, rest) = split_at_sign(more[1..more.len()].clone(), sign.to_u32())
+        let (with, flags) = split_plain(rest ?? "", sign)
+        if words.is_empty() {
+            let .Some(k) = m.look else {
+                step.failed = true
+                return step.acts.push(.Say("Nothing was searched yet"))
+            }
+            words = k.words.clone()
+        }
+        m.change = .Some(Change { words: move words, with: move with, flags: flags.trim().clone() })
+    } else {
+        let .Some(old) = m.change else {
+            step.failed = true
+            return step.acts.push(.Say("Nothing was replaced yet"))
+        }
+        let flags = more.trim().clone()
+        // `&` keeps the letters of the last time.
+        if flags.starts_with("&") { flags = "${old.flags}${flags[1..flags.len()]}" }
+        m.change = .Some(Change { flags: move flags, ..old.clone() })
+    }
+    let .Some(c) = m.change.clone() else { return }
+    let cased = !m.ignores_case
+    let (all, asks, counts, quiet) = (false, false, false, false)
+    for f in c.flags.chars() {
+        match f {
+            'g' => all = true
+            'c' => asks = true
+            'n' => counts = true
+            'e' => quiet = true
+            'i' => cased = false
+            'I' => cased = true
+            _ => {
+                step.failed = true
+                return step.acts.push(.Say("${std.text.from_scalar(f)} after :s isn't there"))
+            }
+        }
+    }
+    if see.locked && !counts {
+        step.failed = true
+        return step.acts.push(.Say("This file can't be edited"))
+    }
+    let p = try { Pattern.read(c.words, cased)? } catch {
+        BadPattern { why } => {
+            step.failed = true
+            return step.acts.push(.Say(why))
+        }
+    }
+    m.look = .Some(Look { words: c.words.clone(), forward: true, spot: .Start(0i64) })
+    m.hides = false
+    // Nobody waits for a key here, so it may take longer than a search.
+    let work = Work { left: 200_000_000 }
+    let edits: Vec<text.Edit> = []
+    let lines: u64 = 0
+    let end: u64 = 0
+    // Up to here everything was looked at.
+    let past: u64 = 0
+    let rest = Work { left: work.left }
+    let _ = p.first(b, r.from, r.to, mut work, { f =>
+        if lines > 0 && (f.lo <= past || f.lo < end) { return false }
+        lines += 1
+        let found: Vec<Found> = [f.clone()]
+        loop {
+            for g in found {
+                // An empty one right after another is none.
+                if !edits.is_empty() && (g.lo < end || g.lo == end && g.hi == end) { continue }
+                edits.push(text.Edit { lo: g.lo, hi: g.hi, with: filled(b, c.with, g.groups) })
+                end = g.hi
+            }
+            let line = b.line_of(end)
+            let own = b.line_of(found[found.len() - 1].lo)
+            past = b.line_end(if all { line } else { own })
+            // One that went on in the next line makes one line of both, so that one is looked at from there on.
+            if line > r.to || !all && line == own { break }
+            found = p.on_rest(b, line, end - b.line_start(line), mut rest)
+            found.retain({ g => g.lo > end || g.hi > end })
+            if found.is_empty() {
+                past = b.line_end(line)
+                break
+            }
+            if !all {
+                found.truncate(1)
+                lines += 1
+            }
+        }
+        false
+    })
+    if rest.is_over() { work.left = 0 }
+    if work.is_over() {
+        step.failed = true
+        return step.acts.push(.Say("This pattern takes too long"))
+    }
+    if edits.is_empty() {
+        step.failed = !quiet
+        if !quiet { step.acts.push(.Say("Nothing matches ${c.words}")) }
+        if quiet { s.done(mut m, false) }
+        return
+    }
+    if counts {
+        step.acts.push(.Say(told(edits.len(), lines, "match", "matches")))
+        return s.done(mut m, false)
+    }
+    s.add_jump(b, s.cursors[s.main].at)
+    s.main = 0
+    if asks {
+        s.cursors = [Cursor.new(edits[0].lo)]
+        let left = [(e.clone(), b.line_of(e.lo)) for e in edits]
+        left.reverse()
+        s.doubts = .Some(Doubts { left: move left })
+        return
+    }
+    s.cursors = [Cursor { land: .Code, ..Cursor.new(end_of(edits)) }]
+    step.acts.push(.Say(told(edits.len(), lines, "replaced", "replaced")))
+    // Undoing goes to the first line that changes.
+    step.from = [b.line_start(b.line_of(edits[0].lo))]
+    step.edits = move edits
+    s.done(mut m, false)
+}
+/// Where the last of the edits ends in the new text.
+priv fn end_of(edits: Vec<text.Edit>) -> u64 {
+    let at: u64 = 0
+    let gone: u64 = 0
+    for e in edits {
+        at += e.with.len()
+        gone += e.hi - e.lo
+    }
+    edits[edits.len() - 1].hi + at - gone
+}
+priv fn told(n: u64, lines: u64, one: str, many: str) -> str {
+    let on = if lines == 1 { "1 line" } else { "$lines lines" }
+    "$n ${if n == 1 { one } else { many }} on $on"
+}
+/// The words up to a sign that has no backslash, without the backslashes before the others.
+priv fn split_plain(words: str, sign: u8) -> (str, str) {
+    let out = ""
+    let i: u64 = 0
+    while i < words.len() {
+        let c = words.byte(i)
+        if c == '\\' && i + 1 < words.len() {
+            let d = std.text.decode_char(words, i + 1)
+            if d.c == sign.to_u32() { out.push(std.text.from_scalar(d.c)) } else { out.push(words[i..i + 1 + d.len]) }
+            i += 1 + d.len
+            continue
+        }
+        if c == sign { return (move out, words[i + 1..words.len()].clone()) }
+        let d = std.text.decode_char(words, i)
+        out.push(std.text.from_scalar(d.c))
+        i += d.len
+    }
+    (move out, "")
+}
+
+/// What `\u`, `\L` and the like do to letters that come after them.
+@derive(Copy, Eq) priv enum Letters { Same, Upper, Lower }
+priv fn Letters.of(c: Letters, words: str) -> str {
+    match c { .Same => words.clone(), .Upper => std.text.upper(words), .Lower => std.text.lower(words) }
+}
+priv struct Filled { out: str = "", all: Letters = .Same, next: Letters = .Same }
+priv fn Filled.put(mut f: Filled, words: str) {
+    if words.is_empty() { return }
+    // A line break has no large form, so the letter after it gets it.
+    if words.starts_with("\n") {
+        f.out.push("\n")
+        return f.put(words[1..words.len()].clone())
+    }
+    let first = after(words, 0)
+    let once = std.mem.replace(mut f.next, .Same)
+    f.out.push((if once == .Same { f.all } else { once }).of(words[0..first].clone()))
+    f.out.push(f.all.of(words[first..words.len()].clone()))
+}
+/// The text for one match: `&` and `\0` are all of it, `\1` to `\9` its groups, and `\r` and `\n` a line break.
+priv fn filled(b: text.Buffer, with: str, groups: Vec<Option<(u64, u64)>>) -> str {
+    let f = Filled {}
+    let i: u64 = 0
+    while i < with.len() {
+        let d = std.text.decode_char(with, i)
+        i += d.len
+        if d.c == '&' {
+            if groups[0] is .Some((lo, hi)) { f.put(b.slice(lo, hi)) }
+            continue
+        }
+        if d.c != '\\' || i >= with.len() {
+            f.put(std.text.from_scalar(d.c))
+            continue
+        }
+        let e = std.text.decode_char(with, i)
+        i += e.len
+        match e.c {
+            'r' | 'n' => f.put("\n")
+            't' => f.put("\t")
+            'u' => f.next = .Upper
+            'l' => f.next = .Lower
+            'U' => f.all = .Upper
+            'L' => f.all = .Lower
+            'e' | 'E' => {
+                f.all = .Same
+                f.next = .Same
+            }
+            _ => if e.c >= '0' && e.c <= '9' {
+                if groups[(e.c - 48u32).to_u64()] is .Some((lo, hi)) { f.put(b.slice(lo, hi)) }
+            } else { f.put(std.text.from_scalar(e.c)) }
+        }
+    }
+    f.out
+}
+
+/// The match that waits for an answer.
+fn State.in_doubt(s: State) -> Option<text.Match> {
+    let .Some(d) = s.doubts else { return .None }
+    if d.left.is_empty() { return .None }
+    let e: view text.Edit = d.left[d.left.len() - 1].0
+    .Some(text.Match { lo: (e.lo.to_i64() + d.moved).to_u64(), hi: (e.hi.to_i64() + d.moved).to_u64() })
+}
+/// What it asks.
+fn State.question(s: State) -> str {
+    let .Some(d) = s.doubts else { return "" }
+    if d.left.is_empty() { return "" }
+    let with = d.left[d.left.len() - 1].0.with.replace("\n", "↩")
+    let to = with.floor_char_boundary(std.num.min(with.len(), 40))
+    "Replace with “${with[0..to]}${if to < with.len() { "…" } else { "" }}”?  y yes, n no, a all, l last, q stop"
+}
+fn State.press_doubt(mut s: State, b: text.Buffer, mut m: Memory, key: Key, mut step: Step) {
+    let .Some(d) = std.mem.take(mut s.doubts) else { return }
+    let ends = key is .Char('q') | .Char('l') | .Char('a') | .Escape || key == .Ctrl('c') || key == .Ctrl('[')
+    let takes: u64 = match key {
+        .Char('y') | .Char('l') => 1
+        .Char('a') => d.left.len()
+        _ => 0
+    }
+    if !ends && takes == 0 && key != .Char('n') {
+        s.doubts = .Some(move d)
+        return
+    }
+    if key == .Char('n') { let _ = d.left.try_pop() }
+    let came = d.moved
+    for _ in 0..takes {
+        let .Some((e, line)) = d.left.try_pop() else { break }
+        let (lo, hi) = ((e.lo.to_i64() + d.moved).to_u64(), (e.hi.to_i64() + d.moved).to_u64())
+        if d.last != .Some(line) { d.lines += 1 }
+        d.last = .Some(line)
+        d.done += 1
+        came += e.with.len().to_i64() - (hi - lo).to_i64()
+        step.edits.push(text.Edit { lo, hi, with: e.with.clone() })
+    }
+    let at = s.cursors[s.main].at
+    if !step.edits.is_empty() { at = end_of(step.edits) }
+    d.moved = came
+    if ends || d.left.is_empty() {
+        s.cursors = [Cursor { land: .Code, ..Cursor.new(at) }]
+        if d.done > 0 { step.acts.push(.Say(told(d.done, d.lines, "replaced", "replaced"))) }
+        return s.done(mut m, false)
+    }
+    let next = d.left[d.left.len() - 1].0.lo.to_i64() + d.moved
+    s.cursors = [Cursor.new(next.to_u64())]
+    s.doubts = .Some(move d)
+}

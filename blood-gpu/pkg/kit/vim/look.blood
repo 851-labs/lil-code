@@ -7,7 +7,7 @@ namespace kit.vim
 struct Look { words: str, forward: bool, spot: Spot }
 
 /// The pattern of a search and what comes after its sign, as in `/word/e`.
-priv fn split_at_sign(words: str, sign: u32) -> (str, Option<str>) {
+fn split_at_sign(words: str, sign: u32) -> (str, Option<str>) {
     let words = words.clone()
     let i: u64 = 0
     let in_set = false
@@ -62,7 +62,7 @@ priv fn place_in(b: text.Buffer, f: Found, at_end: bool) -> u64 {
     if at_end && f.hi > f.lo { last_before(b, f.hi) } else { f.lo }
 }
 /// The match after or before `from`, going around at the ends of the text. The answer says whether it did.
-priv fn next_match(
+fn next_match(
     p: Pattern, b: text.Buffer, from: u64, forward: bool, at_end: bool, mut work: Work
 ) -> Option<(Found, bool)> {
     let here = b.line_of(from)
@@ -308,8 +308,9 @@ fn State.look_whole(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, for
     s.done(mut m, false)
 }
 
-/// The match that Enter would go to while a search is typed.
+/// The match that Enter would go to while a search is typed, or the one that `:s` asks about.
 fn State.expects(s: State, b: text.Buffer, m: Memory) -> Option<text.Match> {
+    if s.in_doubt() is .Some(x) { return .Some(x) }
     let .Some(l) = s.line else { return .None }
     if !l.is_search() { return .None }
     let (words, _) = split_at_sign(l.words, l.kind)

@@ -1,0 +1,47 @@
+/// What the command line of Vim asks of the app: files, tabs and how texts look.
+namespace code
+
+/// Does what the last keys in this file want.
+fn State.obey_vim(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs {
+        code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, settings.Service
+    } {
+    let .Some(i) = s.project.at(path) else { return }
+    for order in s.project.files[i].vim_orders() {
+        match order {
+            .Save => if !s.is_moving() && s.project.at(path) is .Some(i) { s.project.files[i].save(s.project.root) }
+            .SaveAll => s.save_all()
+            .Close { save, force } => s.leave_by_vim(.Tab(path.clone()), save, force, mut cmds)
+            .Quit { save, force } => s.leave_by_vim(.App, save, force, mut cmds)
+            .Open(name) => s.open_by_vim(path, name, mut cmds)
+            .Dress => for i in 0..s.project.files.len() { s.dress(i) }
+        }
+    }
+}
+/// Without `force` or `save` the app asks about edits, as it does everywhere.
+priv fn State.leave_by_vim(mut s: State, move what: Leaving, save: bool, force: bool, mut cmds: ui.Cmds<Msg>) needs {
+        code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, settings.Service
+    } {
+    // What waits for the disk goes on first.
+    let saves = match s.leaving { .Some(l) => l.saving, .None => false }
+    if saves { return }
+    if !save && !force || s.is_moving() {
+        s.leave(move what, mut cmds)
+        return
+    }
+    s.rounds += 1
+    s.leaving = .Some(Leave { what: move what, round: s.rounds })
+    s.answer(if save { .Save } else { .Drop }, mut cmds)
+}
+/// Paths start at the folder of the project.
+priv fn State.open_by_vim(
+    mut s: State, from: str, name: str, mut cmds: ui.Cmds<Msg>
+) needs { code.project.Look } {
+    let root = "${s.project.root}/"
+    let own = if name.starts_with(root) { name[root.len()..name.len()].clone() } else { name.clone() }
+    let path = std.path.normalize(own)
+    if path.starts_with("/") || path == ".." || path.starts_with("../") {
+        if s.project.at(from) is .Some(i) { s.project.files[i].say_by_vim("$name is not in this folder") }
+        return
+    }
+    s.show(path, true, mut cmds)
+}

@@ -34,6 +34,9 @@ pub struct Sight {
     /// A new line starts with the indentation of the one beside it.
     pub indents: bool = true
     pub locked: bool = false
+    /// For `:set`, which can ask for them and turn them.
+    pub numbers: bool = true
+    pub wraps: bool = false
 }
 
 @derive(Copy, Eq, Show) pub enum ScrollTo { Top, Middle, Bottom }
@@ -53,7 +56,7 @@ pub struct Sight {
     /// What is typed from here on is undone apart from what was typed before.
     Part
     /// What the person should know, such as that a command isn't there.
-    Say(str)
+    Say(str), Ask(Order)
 }
 pub struct Step {
     pub edits: Vec<text.Edit> = []
@@ -73,6 +76,8 @@ fn Step.refuse(mut s: Step, keys: str) {
     None, Register, G, Z, Find { forward: bool, till: bool }, Letter, Mark, Jump { exact: bool }
     Object { around: bool }
     Record, Play, Bracket { forward: bool }, Typed
+    /// `ZZ` and `ZQ`.
+    Leave
 }
 @derive(Copy, Eq, Show) enum Op { None, Delete, Change, Yank, Right, Left, Align, Upper, Lower, Toggle, Comment }
 /// The keys of a command that isn't whole yet.
@@ -142,6 +147,8 @@ pub struct State {
     priv last: Option<(Mode, Cursor)> = .None
     /// What `/`, `?` or `:` opened.
     priv line: Option<Line> = .None
+    /// `:s` with a `c` asks about each match.
+    priv doubts: Option<Doubts> = .None
 }
 pub fn State.new() -> State { State {} }
 
@@ -152,7 +159,7 @@ pub fn State.next(mut s: State) -> Option<Key> {
     .Some(key)
 }
 /// Nothing is under way, so what comes next is undone apart.
-pub fn State.is_done(s: State) -> bool { s.queue.is_empty() && !s.mode.types() && !s.once }
+pub fn State.is_done(s: State) -> bool { s.queue.is_empty() && !s.mode.types() && !s.once && s.doubts is .None }
 /// The keys of a command that isn't whole yet, for the status bar.
 pub fn State.pending(s: State) -> str { s.pending.shown.clone() }
 /// Whether an operator or a letter is still to come.
@@ -235,6 +242,7 @@ fn State.fit(s: State, b: text.Buffer, at: u64) -> u64 {
 pub fn State.moved(mut s: State, b: text.Buffer, carets: Vec<text.Caret>, main: u64) {
     let selects = carets.any({ c => !c.is_empty() })
     s.line = .None
+    s.doubts = .None
     if !s.mode.types() {
         s.pending = Pending {}
         s.tape.clear()

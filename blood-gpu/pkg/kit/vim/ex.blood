@@ -1,0 +1,216 @@
+/// The commands after `:`.
+namespace kit.vim
+
+/// What only the app around the text can do.
+@derive(Eq, Show) pub enum Order {
+    Save, SaveAll
+    /// Closes this file, or everything. With `force` edits are lost, and nobody is asked.
+    Close { save: bool, force: bool }, Quit { save: bool, force: bool }
+    Open(str)
+    /// `Memory.looks` has changed.
+    Dress
+}
+/// What `:set` says about how texts look, for as long as the app runs. `.None` is what the settings have.
+@derive(Copy, Eq) pub struct Looks {
+    pub numbers: Option<bool> = .None
+    pub wraps: Option<bool> = .None
+    pub tab: Option<u64> = .None
+}
+
+/// The lines a command is for, counted from 0, and how many were named. `last` is what was named last.
+@derive(Copy) struct Range { from: u64, to: u64, last: u64, named: u64 }
+
+/// Between two lines counted from 1.
+fn Range.of(a: u64, z: u64, named: u64) -> Range {
+    let (a, z) = (std.num.max(a, 1) - 1, std.num.max(z, 1) - 1)
+    Range { from: std.num.min(a, z), to: std.num.max(a, z), last: z, named }
+}
+
+priv struct Words { all: str, at: u64 = 0 }
+priv fn Words.byte(w: Words) -> u8 { if w.at < w.all.len() { w.all.byte(w.at) } else { 0 } }
+priv fn Words.takes(mut w: Words, c: u8) -> bool {
+    if w.byte() != c { return false }
+    w.at += 1
+    true
+}
+priv fn Words.skip_blanks(mut w: Words) { while w.byte() == ' ' || w.byte() == '\t' { w.at += 1 } }
+priv fn Words.rest(w: Words) -> str { w.all[w.at..w.all.len()].clone() }
+priv fn Words.number(mut w: Words) -> Option<u64> {
+    let out: Option<u64> = .None
+    while w.byte() >= '0' && w.byte() <= '9' {
+        out = .Some(std.num.min((out ?? 0) * 10 + (w.byte() - '0').to_u64(), 1_000_000_000))
+        w.at += 1
+    }
+    out
+}
+
+struct BadCommand { why: str }
+
+/// One line of a range, counted from 1 so that 0 is before the first. `.None` if there is none.
+priv fn State.line_named(
+    s: State, b: text.Buffer, m: Memory, mut w: Words, here: u64
+) -> Option<u64> fails { BadCommand } {
+    w.skip_blanks()
+    let c = w.byte()
+    let line: Option<i64> = .None
+    if w.number() is .Some(n) { line = .Some(n.to_i64()) } else if w.takes('.') {
+        line = .Some(here.to_i64())
+    } else if w.takes('$') {
+        line = .Some(b.line_count().to_i64())
+    } else if w.takes('\'') {
+        let name = w.byte().to_u32()
+        w.at += 1
+        let .Some(at) = s.mark(name) else { fail BadCommand { why: "There is no mark ${std.text.from_scalar(name)}" } }
+        line = .Some(b.line_of(std.num.min(at, b.len())).to_i64() + 1i64)
+    } else if w.takes('/') || w.takes('?') {
+        let (words, more) = split_at_sign(w.rest(), c.to_u32())
+        w.at = w.all.len() - (more ?? "").len()
+        if words.is_empty() && m.look is .Some(k) { words = k.words.clone() }
+        let p = try { Pattern.read(words, !m.ignores_case)? } catch { BadPattern { why } => fail BadCommand { why } }
+        let from = b.line_start(here - 1)
+        // The line itself doesn't count.
+        let start = if c == '/' { b.line_end(here - 1) } else { from }
+        let work = Work {}
+        let .Some((f, _)) = next_match(p, b, start, c == '/', false, mut work) else {
+            fail BadCommand { why: "Nothing matches $words" }
+        }
+        line = .Some(b.line_of(f.lo).to_i64() + 1i64)
+    }
+    loop {
+        w.skip_blanks()
+        let up = w.byte() == '-'
+        if !up && w.byte() != '+' { break }
+        w.at += 1
+        let by = (w.number() ?? 1).to_i64()
+        line = .Some((line ?? here.to_i64()) + (if up { 0i64 - by } else { by }))
+    }
+    let .Some(n) = line else { return .None }
+    .Some(std.num.max(n, 0i64).to_u64())
+}
+priv fn State.range(s: State, b: text.Buffer, m: Memory, mut w: Words) -> Range fails { BadCommand } {
+    let here = b.line_of(s.cursors[s.main].at) + 1
+    w.skip_blanks()
+    if w.takes('%') { return Range.of(1, b.line_count(), 2) }
+    let first = s.line_named(b, m, mut w, here)?
+    w.skip_blanks()
+    if first is .None && w.byte() != ',' && w.byte() != ';' { return Range.of(here, here, 0) }
+    let to = first ?? here
+    let from = to
+    let named: u64 = 1
+    // Of more than two the last ones count, and a side without a line is this one.
+    while w.byte() == ',' || w.byte() == ';' {
+        if w.takes(';') { here = std.num.clamp(to, 1, b.line_count()) } else { w.at += 1 }
+        from = to
+        to = s.line_named(b, m, mut w, here)? ?? here
+        named = 2
+        w.skip_blanks()
+    }
+    Range.of(from, to, named)
+}
+
+/// Enter after `:`.
+fn State.command(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, words: str, mut step: Step) {
+    let w = Words { all: words.clone() }
+    while w.takes(':') || w.takes(' ') {}
+    let r = try { s.range(b, m, mut w)? } catch {
+        BadCommand { why } => {
+            step.failed = true
+            return step.acts.push(.Say(why))
+        }
+    }
+    w.skip_blanks()
+    let from = w.at
+    while w.byte() >= 'a' && w.byte() <= 'z' || w.byte() >= 'A' && w.byte() <= 'Z' {
+        // `:s` takes its sign right after it, and `:sno` is another command.
+        w.at += 1
+    }
+    let name = w.all[from..w.at].clone()
+    let force = w.takes('!')
+    let more = w.rest()
+    let given = more.trim().clone()
+    let bare = given.is_empty() && r.named == 0
+    if r.to >= b.line_count() && !name.is_empty() {
+        step.failed = true
+        return step.acts.push(.Say("There is no line ${r.to + 1}"))
+    }
+    match name {
+        "" if given.is_empty() => {
+            if r.named == 0 { return s.done(mut m, false) }
+            let line = std.num.min(r.last, b.line_count() - 1)
+            s.pending = Pending {}
+            return s.travel(b, see, mut m, mut step) { _, _, _ => to_line(b, line) }
+        }
+        "w" | "write" | "up" | "update" if bare => step.acts.push(.Ask(.Save))
+        "wa" | "wall" if bare => step.acts.push(.Ask(.SaveAll))
+        "q" | "quit" | "clo" | "close" | "bd" | "bdelete" if bare => step.acts.push(.Ask(.Close { save: false, force }))
+        "wq" | "x" | "xit" | "exit" if bare => step.acts.push(.Ask(.Close { save: true, force }))
+        "qa" | "qall" | "quita" | "quitall" if bare => step.acts.push(.Ask(.Quit { save: false, force }))
+        "wqa" | "wqall" | "xa" | "xall" if bare => step.acts.push(.Ask(.Quit { save: true, force }))
+        "e" | "edit" if r.named == 0 && !given.is_empty() => step.acts.push(.Ask(.Open(given)))
+        "noh" | "nohl" | "nohls" | "nohlsearch" if bare => m.hides = true
+        "se" | "set" if r.named == 0 => for word in given.split(" ") {
+            if word.is_empty() { continue }
+            if !m.set_option(see, word, mut step) { return }
+        }
+        "s" | "substitute" => return s.substitute(b, see, mut m, r, more, mut step)
+        // The last one again, and with the second sign its letters too.
+        "" if more == "&&" || more == "&" => return s.substitute(b, see, mut m, r, more[1..more.len()], mut step)
+        _ => return step.refuse(":${words.trim()}")
+    }
+    s.done(mut m, false)
+}
+
+/// `number`, `nonumber`, `number!`, `number?` and `tabstop=4`. False if it can't be done, and then it says why.
+priv fn Memory.set_option(mut m: Memory, see: Sight, word: str, mut step: Step) -> bool {
+    let asks = word.ends_with("?")
+    let turns = word.ends_with("!") || word.starts_with("inv")
+    let name = word.replace("?", "").replace("!", "")
+    let on = true
+    if name.starts_with("inv") { name = name[3..name.len()].clone() } else if name.starts_with("no") {
+        name = name[2..name.len()].clone()
+        on = false
+    }
+    let value = ""
+    let sign = name.find("=") ?? name.len()
+    if sign < name.len() {
+        value = name[sign + 1..name.len()].clone()
+        name = name[0..sign].clone()
+    }
+    if name == "tabstop" || name == "ts" {
+        if value.is_empty() {
+            step.acts.push(.Say("tabstop=${see.tab}"))
+            return on
+        }
+        let n = try { std.num.parse_u64(value)? } catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
+        if n == 0 || n > 16 {
+            step.failed = true
+            step.acts.push(.Say("A tab takes 1 to 16 columns"))
+            return false
+        }
+        m.looks.tab = .Some(n)
+        step.acts.push(.Ask(.Dress))
+        return true
+    }
+    let (full, now) = match name {
+        "number" | "nu" => ("number", see.numbers)
+        "wrap" => ("wrap", see.wraps)
+        "ignorecase" | "ic" => ("ignorecase", m.ignores_case)
+        _ => {
+            step.failed = true
+            step.acts.push(.Say(":set $word isn't there"))
+            return false
+        }
+    }
+    if asks {
+        step.acts.push(.Say(if now { full } else { "no$full" }))
+        return true
+    }
+    let next = if turns { !now } else { on }
+    if full == "ignorecase" {
+        m.ignores_case = next
+        return true
+    }
+    if full == "number" { m.looks.numbers = .Some(next) } else { m.looks.wraps = .Some(next) }
+    step.acts.push(.Ask(.Dress))
+    true
+}

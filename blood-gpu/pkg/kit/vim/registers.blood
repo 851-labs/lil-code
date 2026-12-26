@@ -34,6 +34,9 @@ pub struct Memory {
     /// The matches don't show until the next search.
     priv hides: bool = false
     priv ignores_case: bool = false
+    priv change: Option<Change> = .None
+    /// What `:set` said. The owner of the texts reads it after `Order.Dress`.
+    pub looks: Looks = Looks {}
 }
 pub fn Memory.new() -> Memory { Memory {} }
 

@@ -636,6 +636,10 @@ priv fn skip(bytes: [u8], from: u64, end: u64, starts: [bool]) -> u64 {
 
 /// The matches that start on a line, one after the other: each starts where the one before ended.
 fn Pattern.on_line(p: Pattern, b: text.Buffer, line: u64, mut work: Work) -> Vec<Found> {
+    p.on_rest(b, line, 0, mut work)
+}
+/// Those that start at byte `from` of a line or after it.
+fn Pattern.on_rest(p: Pattern, b: text.Buffer, line: u64, from: u64, mut work: Work) -> Vec<Found> {
     let room = Room { slots: Vec.filled<u64>(p.slots, NOWHERE) }
     let start = b.line_start(line)
     let words = b.line(line)
@@ -643,24 +647,24 @@ fn Pattern.on_line(p: Pattern, b: text.Buffer, line: u64, mut work: Work) -> Vec
     let last = b.line_count() - 1
     if !p.crosses {
         let w = Window { whole: true, is_first: line == 0 }
-        return p.in_words(words, size, start, w, mut room, mut work).0
+        return p.in_words(words, from, size, start, w, mut room, mut work).0
     }
     // As many lines more as it asks for.
     let more: u64 = 0
     loop {
         let to = std.num.min(line + more, last)
         let w = Window { whole: to == last, is_first: line == 0 }
-        let (out, short) = p.in_words(b.slice(start, b.line_end(to)), size, start, w, mut room, mut work)
+        let (out, short) = p.in_words(b.slice(start, b.line_end(to)), from, size, start, w, mut room, mut work)
         if !short { return move out }
         more = more * 4 + 1
     }
 }
-/// The matches that start in the first `size` bytes of `words`, or right after them. True if it needs more lines.
+/// The matches that start from byte `from` of `words` up to byte `size`. True if it needs more lines.
 priv fn Pattern.in_words(
-    p: Pattern, words: view str, size: u64, start: u64, w: Window, mut room: Room, mut work: Work
+    p: Pattern, words: view str, from: u64, size: u64, start: u64, w: Window, mut room: Room, mut work: Work
 ) -> (Vec<Found>, bool) {
     let out: Vec<Found> = []
-    let at: u64 = 0
+    let at = from
     loop {
         // Straight to the next place where one can start. A place in a letter is none, and none fits there.
         at = skip(words, at, size, p.starts)
@@ -673,9 +677,9 @@ priv fn Pattern.in_words(
                 let hi = std.num.max(slots[1], lo)
                 let groups: Vec<Option<(u64, u64)>> = []
                 for i in 0..GROUPS {
-                    let (from, to) = (slots[i * 2], slots[i * 2 + 1])
-                    let is_set = from != NOWHERE && to != NOWHERE && from <= to
-                    groups.push(if is_set { .Some((start + from, start + to)) } else { .None })
+                    let (a, z) = (slots[i * 2], slots[i * 2 + 1])
+                    let is_set = a != NOWHERE && z != NOWHERE && a <= z
+                    groups.push(if is_set { .Some((start + a, start + z)) } else { .None })
                 }
                 groups[0] = .Some((start + lo, start + hi))
                 out.push(Found { lo: start + lo, hi: start + hi, groups: move groups })
@@ -726,7 +730,7 @@ fn Pattern.first(
         let found = if p.crosses {
             p.on_line(b, line, mut work)
         } else {
-            p.in_words(words, size, start, Window { whole: true, is_first: line == 0 }, mut room, mut work).0
+            p.in_words(words, 0, size, start, Window { whole: true, is_first: line == 0 }, mut room, mut work).0
         }
         start += size + 1
         for f in found { if out is .None && takes(f) { out = .Some(f.clone()) } }

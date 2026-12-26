@@ -255,3 +255,57 @@ test "a pattern that would never end stops" {
     assert b.v.said == "This pattern takes too long" || b.v.said.starts_with("Nothing matches")
     assert b.e.here() == 0
 }
+test "the command line goes to lines and replaces" {
+    hold([
+        ("|a\n  b\nc", ":2<CR>", "a\n  |b\nc"), ("|a\nb\nc", ":$$<CR>", "a\nb\n|c"), ("|a\nb\nc", ":3<CR>``", "|a\nb\nc"), ("|a\nb\nc", ":+1<CR>", "a\n|b\nc")
+        ("|a a\na", ":s/a/b/<CR>", "|b a\na"), ("|a a\na", ":%s/a/b/g<CR>", "b b\n|b"), ("|a a\na a", ":%s/a/b/g<CR>u", "|a a\na a")
+        ("|a\na\na", ":2,3s/a/b/<CR>", "a\nb\n|b"), ("|a\na\na", "Vj:s/a/b/<CR>", "b\n|b\na"), ("|a\na\na", "2:s/a/b/<CR>", "b\n|b\na")
+        ("|A a", ":s/a/b/i<CR>", "|b a"), ("|a b", ":s/\\(a\\) \\(b\\)/\\2 \\1/<CR>", "|b a"), ("|a/b", ":s#/#-#<CR>", "|a-b"), ("|a b", ":s/ /\\r/<CR>", "a\n|b")
+        ("|a b", ":s/\\w/\\u&/g<CR>", "|A B"), ("|a\na", ":s/a/b/<CR>j&", "b\n|b"), ("|a a\na a", ":s/a/b/g<CR>j:&&<CR>", "b b\n|b b")
+        ("|a\na", ":s/a/b/<CR>j@:", "b\n|b"), ("|a a a", ":s/a/b/gc<CR>yny", "|b a b"), ("|a a a", ":s/a/b/gc<CR>nyq", "|a b a"), ("|a a a", ":s/a/b/gc<CR>na", "|a b b")
+        ("|a a a", ":s/a/b/gc<CR>l", "|b a a"), ("|a a a", ":s/a/bb/gc<CR>yyyu", "|a a a"), ("|a a a", ":s/a/b/gc<CR>y<Esc>x", "| a a")
+        ("|a", ":s/a/b/<Esc>x", "|"), ("|a", ":s/z/b/<CR>", "|a"), ("|a b", ":s/b//<CR>", "|a "), ("|A a", ":set ic<CR>:s/a/x/g<CR>", "|x x")
+        ("|a b", "/b<CR>:s//c/<CR>", "|a c")
+    ])
+}
+test "the command line says what it did and what it can't do" {
+    let b = Bench.of("|a a\na\nb")
+    for (keys, said) in [
+        (":%s/a/c/gn<CR>", "3 matches on 2 lines"), (":%s/a/c/g<CR>", "3 replaced on 2 lines"), ("u:s/z/c/<CR>", "Nothing matches z")
+        (":9s/a/b/<CR>", "There is no line 9"), (":'zd<CR>", "There is no mark z"), (":norm x<CR>", ":norm x does nothing here"), (":s/a/b/q<CR>", "q after :s isn't there")
+        (":set number?<CR>", "number"), (":set nonu<CR>", ""), (":set foo<CR>", ":set foo isn't there"), (":set ts=0<CR>", "A tab takes 1 to 16 columns")
+        (":set ts=3<CR>", ""), (":noh<CR>", "")
+    ] {
+        b.keys(keys)
+        if b.v.said != said { dbg("$keys said ${b.v.said}") }
+        assert b.v.said == said
+    }
+    assert b.e.buffer.to_str() == "a a\na\nb"
+    assert b.m.looks.numbers == .Some(false) && b.m.looks.tab == .Some(3)
+}
+test "the app gets what only it can do, once" {
+    let b = Bench.of("|a")
+    for (keys, want) in [
+        (":w<CR>", Order.Save), (":wa<CR>", .SaveAll), (":q<CR>", .Close { save: false, force: false })
+        (":q!<CR>", .Close { save: false, force: true })
+        (":wq<CR>", .Close { save: true, force: false }), (":x<CR>", .Close { save: true, force: false })
+        ("ZQ", .Close { save: false, force: true })
+        ("ZZ", .Close { save: true, force: false }), (":qa!<CR>", .Quit { save: false, force: true }), (":e b c.rs<CR>", .Open("b c.rs"))
+        (":set wrap<CR>", .Dress)
+    ] {
+        b.keys(keys)
+        let got = b.v.take_orders()
+        assert got.len() == 1 && got[0] == want
+        assert b.v.take_orders().is_empty()
+    }
+}
+test "a match that is asked about is lit, with the question at the bottom" {
+    let b = Bench.of("|a x a")
+    b.keys(":s/a/bb/gc<CR>y")
+    assert b.v.expected == .Some(text.Match { lo: 5, hi: 6 })
+    assert b.v.status(b.m, b.e)[0].text.starts_with("Replace with “bb”?")
+    b.keys("z")
+    assert b.e.buffer.to_str() == "bb x a" && b.v.s.in_doubt() is .Some(_)
+    b.keys("y")
+    assert b.v.expected is .None && b.v.said == "2 replaced on 1 line"
+}

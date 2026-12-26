@@ -68,3 +68,37 @@ test "fields keep their own keys" {
     d.frames(30)
     assert !d.page.inner.project.files[0].finding
 }
+priv fn line(mut d: kit.testing.Desk<Page, Msg>, words: str) {
+    d.kind(words)
+    d.key(.Enter)
+    d.frames(4)
+}
+test "the command line saves, opens, closes and turns numbers" {
+    let d = vim()
+    d.kind("x")
+    line(mut d, ":w")
+    assert !d.page.inner.project.files[0].is_changed()
+    line(mut d, ":set nonumber")
+    assert !d.page.inner.project.files[0].text.options.numbers
+    line(mut d, ":set number")
+    assert d.page.inner.project.files[0].text.options.numbers
+    line(mut d, ":e ../x")
+    assert d.shows("../x is not in this folder")
+    line(mut d, ":e src/main.rs")
+    pause(mut d)
+    assert d.page.inner.project.at("src/main.rs") is .Some(_)
+    d.kind("x")
+    // The app asks first, and with the sign it doesn't.
+    line(mut d, ":q")
+    assert d.page.inner.leaving is .Some(_) && d.page.inner.project.at("src/main.rs") is .Some(_)
+    d.say(.Answer(.Stay, d.page.inner.rounds))
+    line(mut d, ":q!")
+    assert d.page.inner.leaving is .None && d.page.inner.project.at("src/main.rs") is .None
+}
+test "wq closes once the file is on disk" {
+    let d = vim()
+    d.kind("x:wq")
+    d.key(.Enter)
+    pause(mut d)
+    assert d.page.inner.project.at("README.md") is .None && d.page.inner.leaving is .None
+}

@@ -19,6 +19,7 @@ fn State.press_first(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, ke
         .Char('a') if waits || visual => .Some(.Object { around: true })
         .Char('r') if !waits => .Some(.Letter)
         .Char('m') if !waits => .Some(.Mark)
+        .Char('Z') if !waits && !visual => .Some(.Leave)
         .Char('@') if !waits => .Some(.Play)
         .Char('q') if !waits && m.recording is .None => .Some(.Record)
         _ => .None
@@ -62,6 +63,17 @@ fn State.press_first(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, ke
         return s.travel(b, see, mut m, mut step) { s, c, a => s.motion(b, see, c, key, a) ?? Move.none(c.at) }
     }
     if waits { return step.failed = true }
+    if key == .Char(':') {
+        // A count is that many lines from here, and a selection its lines.
+        let lines = if visual { "'<,'>" } else if p.count > 1 { ".,.+${p.count - 1}" } else if p.count == 1 { "." } else { "" }
+        if visual { s.leave_visual(b) }
+        s.pending = Pending {}
+        return s.open_line(':', lines)
+    }
+    if key == .Char('&') && !visual {
+        let line = b.line_of(s.cursors[s.main].at)
+        return s.substitute(b, see, mut m, Range.of(line + 1, line + 1, 1), "", mut step)
+    }
     if op_of(key) is .Some(op) {
         if visual { return s.operate_selected(b, see, mut m, op, false, mut step) }
         s.pending.op = op

@@ -89,11 +89,14 @@ fn entries() -> Vec<settings.Entry> {
 /// What the text of every file has.
 fn State.options(s: State) -> kit.editor.Options {
     let size = s.settings.number("editor.fontSize").to_f32()
-    let tab = s.settings.number("editor.tabSize").to_u64()
+    // `:set` in Vim mode goes before the settings, until the app quits.
+    let own = if s.settings.is_on("editor.vimMode") { s.vim.looks } else { kit.vim.Looks {} }
+    let tab = own.tab ?? s.settings.number("editor.tabSize").to_u64()
     kit.editor.Options {
         size, line: std.f32.round(size * s.settings.number("editor.lineHeight").to_f32()), tab
         indent: match s.indentation() { .Auto => .None, .Spaces => .Some(.Spaces(tab)), .Tabs => .Some(.Tab) }
-        wrap: if s.settings.is_on("editor.wordWrap") { .On } else { .Off }, numbers: s.settings.is_on("editor.lineNumbers")
+        wrap: if own.wraps ?? s.settings.is_on("editor.wordWrap") { .On } else { .Off }
+        numbers: own.numbers ?? s.settings.is_on("editor.lineNumbers")
         folding: s.settings.is_on("editor.folding"), current_line: s.settings.is_on("editor.highlightLine"), pairs: s.settings.is_on("editor.matchBrackets")
         sticky: s.settings.is_on("editor.stickyHeaders")
     }

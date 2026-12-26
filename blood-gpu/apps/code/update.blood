@@ -386,7 +386,9 @@ fn State.drop_file(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs { code
     s.wants = .Some(code_id(next))
 }
 
-priv fn State.edit(mut s: State, path: str, move m: kit.editor.Msg, mut cmds: ui.Cmds<Msg>) {
+priv fn State.edit(mut s: State, path: str, move m: kit.editor.Msg, mut cmds: ui.Cmds<Msg>) needs {
+        code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, settings.Service
+    } {
     let .Some(i) = s.project.at(path) else { return }
     let out = cmds.scope(|move m: kit.editor.Msg| -> Msg { Msg.at(path, .Edit(move m)) }) { mut c =>
         s.project.files[i].edit(mut s.vim, move m, mut c)
@@ -396,6 +398,7 @@ priv fn State.edit(mut s: State, path: str, move m: kit.editor.Msg, mut cmds: ui
         s.project.files[i].preview = false
         s.plan_save(mut cmds)
     }
+    s.obey_vim(path, mut cmds)
 }
 
 priv fn State.open_finder(mut s: State, replacing: bool, mut cmds: ui.Cmds<Msg>) {

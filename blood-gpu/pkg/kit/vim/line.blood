@@ -57,7 +57,8 @@ fn State.press_line(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, key
     match key {
         .Enter | .Ctrl('m') | .Ctrl('j') => {
             m.keep_line(l)
-            return if l.is_search() { s.look_for(b, see, mut m, l, mut step) } else { step.refuse(":${l.words}") }
+            if l.is_search() { return s.look_for(b, see, mut m, l, mut step) }
+            return s.command(b, see, mut m, l.words, mut step)
         }
         .Escape | .Ctrl('c') | .Ctrl('[') => return s.close_line()
         .Backspace | .Ctrl('h') => {
