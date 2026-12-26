@@ -1,0 +1,9 @@
+/// The open panel of macOS, and links that open in the app the Mac has for them.
+Package {
+    name: "live.files"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "core" }, Dep { name: "model.files" }
+    ]
+}

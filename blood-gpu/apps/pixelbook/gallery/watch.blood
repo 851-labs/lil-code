@@ -66,11 +66,10 @@ priv fn State.fold_place(s: State, w: ui.Scene<Msg>, i: u64) -> Option<f32> {
     if (to - now).abs() < 0.5 { .None } else { .Some(to) }
 }
 
-/// Links open in the app the Mac has for them. Anything but a web page or an address stays closed.
+/// Links open in the app the Mac has for them. A page waits for that, and needs no `live.files` with a worker.
 priv fn open_url(url: str) needs { std.sys.Process, std.sys.Stdio } {
-    let lower = std.text.lower(url)
-    if !(lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:")) { return }
+    let link = model.files.Link.of(url) ?? return
     let c = std.sys.command("/usr/bin/open")
-    c.args = [url.clone()]
+    c.args = [link.text()]
     try { let _ = std.sys.Process.run(c)? } catch { _ => std.sys.Stdio.eprintln("pixelbook: could not open $url") }
 }

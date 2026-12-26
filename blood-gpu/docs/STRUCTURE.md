@@ -6,7 +6,7 @@ Each package uses only those below it. `./b style` compares both tables here wit
 
 | Package | What it is | Uses |
 |---|---|---|
-| `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `brand`, `model`, `core`, `model.accounts`, `model.server`, `client.chrome`, `client.accounts`, `client.server`, `model.settings`, `client.settings`, `client.shortcuts`, `text`, `ui` |
+| `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `brand`, `model`, `core`, `model.accounts`, `model.server`, `client.chrome`, `client.accounts`, `client.server`, `model.settings`, `model.files`, `client.settings`, `client.shortcuts`, `text`, `ui` |
 | `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `text`, `ui` |
 | `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `core`, `model.accounts`, `client.chrome`, `model.settings`, `client.settings`, `client.shortcuts`, `client.server`, `ui` |
 | `pkg/shortcuts` | Every shortcut of the app, and the lists that show them | `kit`, `ui` |
@@ -100,7 +100,7 @@ The owner joins a part with `v.scope(key, OwnerMsg.Part)` for drawing and `cmds.
 ## Where new code goes
 
 - A control or a token that two screens need: `pkg/kit`, with a section in Miso UI.
-- What belongs to one feature: `features/NAME`, with its rules in `model`, its screens in `screens` and the server's side in `live`. Accounts, server access and settings are there. Their packages are called `model.accounts`, `client.accounts` and `live.accounts`.
+- What belongs to one feature: `features/NAME`, with its rules in `model`, its screens in `screens` and the server's side in `live`. Accounts, server access, settings and files are there. Their packages are called `model.accounts`, `client.accounts` and `live.accounts`.
 - A screen or a part of the app that isn't there yet: `pkg/client`, with a story in Pixelbook.
 - State and rules without drawing: `pkg/model`.
 - A call into AppKit: a small `.m` file in the package that needs it, behind an `extern service`.

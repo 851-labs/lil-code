@@ -1,0 +1,30 @@
+/// What every working layer of the files service has to do. The mock and the live layer both run it.
+namespace model.files.samples
+
+/// Asks for a folder, for files and for a web page, for a person who picks `/code` and `/notes`. Returns the answers in
+/// the order of the questions, whichever came first. `rest` lets the layer work.
+pub fn files_story(rest: || -> () from { rest }) -> Vec<Option<model.files.Event>> needs { model.files.Service } {
+    let .Some(link) = model.files.Link.of("https://example.com") else { return [] }
+    let asked = [
+        model.files.Service.choose(.Folder), model.files.Service.choose(.Files), model.files.Service.open(link)
+    ]
+    let told: Vec<model.files.Heard> = []
+    for _ in 0..400 {
+        for heard in move model.files.Service.take() { told.push(move heard) }
+        if told.len() >= asked.len() { break }
+        rest()
+    }
+    // One answer to each question, and none to anything else.
+    if told.len() != asked.len() { return [] }
+    [told.find({ h => h.ticket == t }).map({ move h => h.event.clone() }) for t in asked]
+}
+pub fn files_expected() -> Vec<Option<model.files.Event>> {
+    [.Some(.Chosen(["/code"])), .Some(.Chosen(["/code", "/notes"])), .Some(.Opened)]
+}
+
+test "the mock of files keeps the contract" {
+    let held = std.sync.Mutex.new(FilesWorld { picks: ["/code", "/notes"], ..FilesWorld.new() })
+    let told = provide { FilesMock(held) } { files_story() { => () } }
+    let w = std.sync.Mutex.into_inner(move held)
+    assert told == files_expected() && w.opened.len() == 1
+}

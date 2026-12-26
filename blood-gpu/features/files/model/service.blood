@@ -1,0 +1,20 @@
+/// What Miso asks of the Mac about files and links. Whoever runs the app provides a layer: `live.files.Files` on a Mac,
+/// `model.files.samples.FilesMock` for the galleries and tests.
+namespace model.files
+
+/// Whatever gives a ticket gets one answer for it. Nothing here waits.
+pub service Service {
+    /// Shows the open panel on the window in front.
+    fn choose(wanted: Wanted) -> core.Ticket
+    fn open(link: Link) -> core.Ticket
+    /// The answers since the last call.
+    fn take() -> Vec<Heard>
+}
+@derive(Copy, Eq, Show) pub enum Wanted { Folder, Files }
+
+pub struct Heard { pub ticket: core.Ticket, pub event: Event }
+@derive(Eq, Show) pub enum Event {
+    /// The full paths. None when the person cancelled.
+    Chosen(Vec<str>)
+    Opened, NotOpened
+}

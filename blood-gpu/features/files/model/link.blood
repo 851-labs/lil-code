@@ -1,0 +1,20 @@
+/// A link that Miso may hand to another app.
+namespace model.files
+
+/// Agents write links too, so only a web page or a mail address becomes one. Never a file, an app or a setting.
+@derive(Eq, Show) pub struct Link { priv url: str }
+pub fn Link.of(url: str) -> Option<Link> {
+    let lower = std.text.lower(url)
+    if ["https://", "http://", "mailto:"].any({ s => lower.starts_with(s) }) { .Some(Link { url: url.clone() }) }
+    else { .None }
+}
+pub fn Link.text(l: Link) -> str { l.url.clone() }
+
+test "only web pages and mail addresses can be opened" {
+    for url in ["https://example.com/a", "HTTP://example.com", "mailto:someone@example.com"] {
+        assert Link.of(url) is .Some(l) && l.text() == url
+    }
+    for url in ["file:///etc/hosts", "/System/Applications/Mail.app", "x-apple.systempreferences:", " https://a.b", "-a", ""] {
+        assert Link.of(url) is .None
+    }
+}
