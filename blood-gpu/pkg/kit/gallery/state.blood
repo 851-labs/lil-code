@@ -216,6 +216,11 @@ pub fn State.begin_rename<M>(mut s: State, id: str, item: Item, mut cmds: ui.Cmd
     s.edit = .Some(Edit { id: id.clone(), name: kit.Renaming.of(item.name, item.whole) })
     cmds.focus(s.focus_id())
 }
+/// What is under what the hand holds, if that can be dropped on it.
+pub fn State.aimed(s: State) -> Option<str> {
+    let a = s.aim?
+    if a.cell < s.ids.len() { .Some(s.ids[a.cell].clone()) } else { .None }
+}
 /// A name is being typed.
 pub fn State.is_editing(s: State) -> bool { s.edit is .Some(_) }
 /// What is wrong with the name that is typed, or "".

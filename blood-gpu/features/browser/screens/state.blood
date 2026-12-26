@@ -16,6 +16,10 @@ pub enum Msg {
     OpenWith(str)
     /// News of Quick Look, of this browser or another.
     Looked(model.outside.Looked)
+    /// Files are held over the browser, or were dropped there.
+    DropOver(Coming), DropLand(Coming), DropLeft
+    /// How a drag out of this browser or another ended.
+    Lent(model.outside.Dropped)
     /// Where the button for sharing is in the window.
     ShareFrom(model.outside.Frame)
     /// The menu with this number has waited long enough for the names of the apps.
@@ -80,6 +84,9 @@ pub struct State {
     pub deep: Vec<Deep> = []
     pub gallery: kit.gallery.State = kit.gallery.State.new("Files", kit.gallery.Options { empty: "" })
     pub carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    /// Files of this browser that macOS drags, and files that are over it.
+    pub lent: Option<Lent> = .None
+    pub over: Option<Coming> = .None
     pub path_bar: bool = true
     pub status_bar: bool = false
 

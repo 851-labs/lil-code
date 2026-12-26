@@ -10,11 +10,13 @@ impl ui.App<Msg> for Page {
         let looks = std.sync.Mutex.new(model.outside.samples.LookWorld.new())
         let board = std.sync.Mutex.new(model.outside.samples.ClipboardWorld.new())
         let sharing = std.sync.Mutex.new(model.outside.samples.SharingWorld.new())
+        let drags = std.sync.Mutex.new(model.outside.samples.DragsWorld.new())
         provide {
             model.browser.samples.MockFolders(held), model.browser.samples.MockJobs(held)
             model.browser.samples.MockErase(held), model.browser.samples.MockOpener(held)
             model.browser.samples.MockNews(held), file_pictures.Samples, model.outside.samples.QuickLookMock(looks)
             model.outside.samples.ClipboardMock(board), model.outside.samples.SharingMock(sharing)
+            model.outside.samples.DragsMock(drags)
         } {
             let done = on(mut s.inner, msg.clone(), std.mem.replace(mut cmds, ui.Cmds.new<Msg>()))
             cmds = move done
@@ -23,6 +25,7 @@ impl ui.App<Msg> for Page {
         let _ = std.sync.Mutex.into_inner(move looks)
         let _ = std.sync.Mutex.into_inner(move board)
         let _ = std.sync.Mutex.into_inner(move sharing)
+        let _ = std.sync.Mutex.into_inner(move drags)
     }
 }
 fn opened() -> kit.testing.Desk<Page, Msg> {

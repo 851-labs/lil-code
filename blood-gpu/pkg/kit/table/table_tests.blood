@@ -78,6 +78,10 @@ impl ui.App<PageMsg> for Page {
                     .Some(.Edited(all)) => s.said.push(std.text.join([
                         "${e.column} of ${e.row} is ${e.text}" for e in all
                     ], ", "))
+                    .Some(.Dropped(row)) => if s.carry.take() is .Some(_) {
+                        s.said.push("${std.text.join([i.clone() for i in s.table.dragged()], " ")} on ${row ?? "all"}")
+                    }
+                    .Some(.Sprung(row)) => s.said.push("sprung $row")
                     .Some(.Key { .. }) => s.said.push("key")
                     .Some(.HeadMenu(at)) => s.said.push("menu ${at ?? "none"}")
                     _ => {}
@@ -221,4 +225,38 @@ test "an owner that asks for the keys gets them, and names a row without its end
     d.kind("Rent")
     d.key(.Enter)
     assert d.page.said[1] == "name of 0 is Rent.pdf"
+}
+
+priv fn row(i: u64) -> f32 { HEAD + kit.list.ROW * (i.to_f32() + 0.5) }
+test "rows are dragged onto a row that takes them, which opens when they stay there" {
+    let d = page(columns(), Options { drags: true, many: true }, 5)
+    d.page.table.set_targets([i == 3 for i in 0..5])
+    d.redraw()
+    d.send(.Down { x: 100.0, y: row(0) })
+    for i in 1..4 {
+        d.send(.Move { x: 110.0, y: row(i) })
+        d.frames(3)
+        assert d.page.table.aimed() == if i == 3 { .Some("3") } else { .None }
+    }
+    d.wait(900)
+    assert d.page.said == ["sprung 3"]
+    d.send(.Up { x: 110.0, y: row(3) })
+    d.frames(3)
+    assert d.page.said == ["sprung 3", "0 on 3"] && d.page.carry.held() is .None
+    // Its own rows stay where they are.
+    d.send(.Down { x: 100.0, y: row(0) })
+    d.send(.Move { x: 110.0, y: row(2) })
+    d.send(.Up { x: 110.0, y: row(2) })
+    d.frames(3)
+    assert d.page.said.len() == 2 && d.page.carry.held() is .None && d.page.table.aimed() is .None
+    // What comes from elsewhere may land among them.
+    for m in [
+        kit.reorder.CarryMsg.Lift {
+            id: "guest", node: ui.NO_KEY, from: ui.Rect.new(0.0, 0.0, 9.0, 9.0), start_x: 0.0, start_y: 0.0
+            x: 100.0, y: row(1)
+        }
+        .Drop { x: 100.0, y: row(1) }
+    ] { d.say(.Carry(m.clone())) }
+    d.frames(3)
+    assert d.page.said[2] == "0 on all"
 }

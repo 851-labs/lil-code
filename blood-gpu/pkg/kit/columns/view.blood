@@ -306,9 +306,7 @@ priv fn State.follow_hand<M>(
             v.keep_moving()
         }
     }
-    let over: Option<str> = match to { .Some(.On(id)) => .Some(id.clone()), _ => .None }
-    let was: Option<str> = match s.aim { .Some(a) => .Some(a.id.clone()), .None => .None }
-    if over != was { v.tell(send(.Aim(move over))) } else if s.aim is .Some(a) && !a.done {
+    if to != s.aimed() { v.tell(send(.Aim(to.clone()))) } else if s.aim is .Some(a) && !a.done {
         if v.now_ns >= a.since + SPRING_NS { v.tell(send(.Spring)) } else { v.keep_moving() }
     }
     if move to is .Some(place) { c.land(mut v, send(.Land(move place))) }

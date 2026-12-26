@@ -66,6 +66,8 @@ pub struct State {
     /// What was taken from here last.
     priv hand: Hand = Hand {}
     priv aim: Option<Aim> = .None
+    /// The column under what the hand holds, if that is over none of its rows that take it.
+    priv under: Option<str> = .None
     /// The press was on what was chosen alone already, and what comes of it unless it is the first of two.
     priv again: bool = false
     priv slow: Option<Slow> = .None
@@ -94,7 +96,7 @@ pub enum Msg {
     Fit(u64)
     /// The hand is near the left or right end.
     Creep { pull: f32, now: u64 }
-    Aim(Option<str>)
+    Aim(Option<Place>)
     Spring
     Slow
     Land(Place)
@@ -285,6 +287,11 @@ pub fn State.begin_rename<M>(mut s: State, id: str, item: Item, mut cmds: ui.Cmd
     s.edit = .Some(Edit { key: s.columns[k].key(), id: id.clone(), name: kit.Renaming.of(item.name, item.whole) })
     cmds.focus(s.focus_id())
 }
+/// Where what the hand holds would go.
+pub fn State.aimed(s: State) -> Option<Place> {
+    if s.aim is .Some(a) { return .Some(.On(a.id.clone())) }
+    match s.under { .Some(column) => .Some(.In(column.clone())), .None => .None }
+}
 /// A name is being typed.
 pub fn State.is_editing(s: State) -> bool { s.edit is .Some(_) }
 /// What is wrong with the name that is typed, or "".
@@ -350,7 +357,15 @@ pub fn State.on<M>(
             // The first frame near an end only starts the clock.
             if since < CREEP_PAUSE { s.slide.put(s.slide.at(now) + pull * since.to_f32() / 1.0e9) }
         }
-        .Aim(id) => s.aim = match move id { .Some(id) => .Some(Aim { id: move id, since: now }), .None => .None }
+        .Aim(to) => {
+            s.aim = .None
+            s.under = .None
+            match move to {
+                .Some(.On(id)) => s.aim = .Some(Aim { id: move id, since: now })
+                .Some(.In(column)) => s.under = .Some(move column)
+                .None => {}
+            }
+        }
         .Spring => if std.mem.replace(mut s.aim, .None) is .Some(a) {
             let id = a.id.clone()
             s.aim = .Some(Aim { done: true, id: a.id.clone(), since: a.since })
@@ -363,6 +378,7 @@ pub fn State.on<M>(
         }
         .Land(to) => {
             s.aim = .None
+            s.under = .None
             return .Some(.Dropped(move to))
         }
         .Field(.Edit(change)) => {

@@ -11,8 +11,8 @@ priv const SIZE: u64 = 5
 priv const KIND: u64 = 6
 priv const TAGS: u64 = 7
 /// Between the edge of a name's cell and its words: the icon.
-priv const ICON: f32 = 22.0
-priv const LIST_ICON: f32 = 16.0
+const ICON: f32 = 22.0
+const LIST_ICON: f32 = 16.0
 
 priv fn date(id: str, title: str, hidden: bool) -> kit.table.Column {
     kit.table.Column { hidden, ..kit.table.Column.new(id, title, 170.0) }
@@ -25,7 +25,7 @@ fn new_list() -> kit.table.State {
         kit.table.Column { align: .End, ..kit.table.Column.new("size", "Size", 80.0) }
         kit.table.Column.new("kind", "Kind", 120.0)
         kit.table.Column { hidden: true, ..kit.table.Column.new("tags", "Tags", 100.0) }
-    ], kit.table.Options { stripes: true, asks_keys: true, empty: "" })
+    ], kit.table.Options { stripes: true, asks_keys: true, drags: true, empty: "" })
 }
 
 /// The words of a cell. The table may ask for a row that isn't there any more.
@@ -61,11 +61,13 @@ fn grid_item(i: model.browser.Item) -> kit.grid.Item {
 fn State.draw_picture(
     s: State, mut v: ui.View<Msg>, i: model.browser.Item, side: f32, look: file_pictures.Look
 ) {
+    file_pictures.draw(mut v, "icon", side, s.pictures, picture_of(i), look)
+}
+fn picture_of(i: model.browser.Item) -> file_pictures.File {
     let kind: file_pictures.Kind = match i.kind {
         .Folder | .Volume => .Folder, .Package => .Package, .File | .Link(_) | .Alias => .File
     }
-    let f = file_pictures.File { path: i.path.clone(), kind, stamp: i.stamp }
-    file_pictures.draw(mut v, "icon", side, s.pictures, f, look)
+    file_pictures.File { path: i.path.clone(), kind, stamp: i.stamp }
 }
 
 fn State.draw_files(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {

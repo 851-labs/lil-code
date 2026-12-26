@@ -19,6 +19,9 @@ pub struct Options {
     /// Return, Space, and the up and down arrows and Backspace with Command go to the owner, as `Out.Key`. For rows
     /// that are files, where Return renames.
     pub asks_keys: bool = false
+    /// Rows can be dragged, with what is chosen. Dropped here is only what the window's `Carry` holds: on a row of
+    /// `State.set_targets`, or among all of them.
+    pub drags: bool = false
 }
 
 pub struct State {
@@ -39,7 +42,15 @@ pub struct State {
     /// The other corner of the block that is chosen, if that is more than the cell of the keyboard.
     priv corner: Option<Corner> = .None
     priv edit: Option<Edit> = .None
+    /// Which rows something can be dropped on, in their order.
+    priv targets: Vec<bool> = []
+    /// What was dragged from here last.
+    priv hand: Hand = Hand {}
+    priv aim: Option<Aim> = .None
 }
+struct Hand { id: str = "", name: str = "", ids: Vec<str> = [] }
+/// The row under what the hand holds, and since when.
+@derive(Copy) struct Aim { row: u64, since: u64, done: bool = false }
 @derive(Copy) struct Edge { at: u64, w: f32, x: f32 }
 /// A cell by the numbers of its row and column.
 @derive(Copy, Eq) struct Corner { row: u64, column: u64 }
@@ -66,6 +77,10 @@ pub enum Msg {
     Step { at: u64, right: bool }
     Carry(kit.reorder.CarryMsg)
     Land { at: u64, to: u64 }
+    Aim(Option<u64>)
+    Spring
+    /// On this row, or among them all.
+    LandRow(Option<u64>)
     Field(kit.FieldEvent)
     FieldTab { back: bool }
     /// The field is there, and wants the keyboard.
@@ -97,12 +112,17 @@ pub enum Out {
     HeadMenu(Option<str>)
     /// For the window's `kit.reorder.Carry`.
     Carry(kit.reorder.CarryMsg)
+    /// Dropped on this row, or among them all. `Carry.take` says what it was, and if it came from here,
+    /// `State.dragged` has all of it.
+    Dropped(Option<str>)
+    /// Something is held over this row: open it.
+    Sprung(str)
     /// See `Options.asks_keys`.
     Key { key: ui.KeyIn, mods: ui.Mods }
 }
 
 pub fn State.new(name: str, move columns: Vec<Column>, move o: Options = Options {}) -> State {
-    let habits = kit.list.Habits { many: o.many && o.picks is .Rows }
+    let habits = kit.list.Habits { many: o.many && o.picks is .Rows, drags: o.drags }
     let cell = columns.find_index({ c => !c.hidden }) ?? 0
     State {
         rows: kit.list.Rows.new(habits), columns: Columns.new(move columns), name: name.clone(), o: move o, cell
@@ -114,8 +134,20 @@ pub fn State.show(mut s: State, move ids: Vec<str>) {
     let places = std.Map.new<str, u64>()
     if s.rows.follows() { for i in 0..ids.len() { places.insert(ids[i].clone(), i) } }
     let old = std.mem.replace(mut s.ids, move ids)
-    if old != s.ids { s.corner = .None }
+    if old != s.ids {
+        s.corner = .None
+        s.targets = []
+        s.aim = .None
+    }
     s.rows.lay(.Same { h: s.o.row, count: s.ids.len() }, { i => places.lookup(old[i]) })
+}
+/// Says for each row, in the order of `show`, whether something can be dropped on it. Call it after `show`.
+pub fn State.set_targets(mut s: State, move all: Vec<bool>) { s.targets = move all }
+pub fn State.dragged(s: State) -> [str] { s.hand.ids.view_of() }
+/// The row under what the hand holds, if that can be dropped on it.
+pub fn State.aimed(s: State) -> Option<str> {
+    let a = s.aim?
+    if a.row < s.ids.len() { .Some(s.ids[a.row].clone()) } else { .None }
 }
 /// Shows by the arrow in the header how the rows are sorted.
 pub fn State.set_sort(mut s: State, move sort: Option<Sort>) { s.sort = move sort }
@@ -229,6 +261,18 @@ pub fn State.on<M>(
             s.corner = .None
             return .Some(.Arranged { moved: true })
         }
+        .Aim(row) => s.aim = match row { .Some(row) => .Some(Aim { row, since: now }), .None => .None }
+        .Spring => if s.aim is .Some(a) && !a.done && a.row < s.ids.len() {
+            s.aim = .Some(Aim { done: true, ..a })
+            return .Some(.Sprung(s.ids[a.row].clone()))
+        }
+        .LandRow(row) => {
+            s.aim = .None
+            return .Some(.Dropped(match row {
+                .Some(i) => if i < s.ids.len() { .Some(s.ids[i].clone()) } else { .None }
+                .None => .None
+            }))
+        }
         .Field(.Edit(change)) => if s.edit is .Some(e) {
             let field = e.field.clone()
             let _ = field.apply_change(change)
@@ -300,7 +344,14 @@ fn State.on_rows<M>(
             .Some(.Opened(s.ids[row].clone()))
         }
         .Menu(row) => .Some(.Menu(match row { .Some(i) => .Some(s.ids[i].clone()), .None => .None }))
-        .Lifted { .. } | .Carried(_) | .Key { .. } => .None
+        .Lifted { row, how } => {
+            let one = s.ids[row].clone()
+            let name = match first { .Some(c) => text(row, c), .None => one.clone() }
+            s.hand = Hand { id: one.clone(), name: move name, ids: s.chosen() }
+            .Some(.Carry(how.carry(one)))
+        }
+        .Carried(m) => .Some(.Carry(move m))
+        .Key { .. } => .None
     }
 }
 /// How far an arrow scrolls sideways when rows are chosen.

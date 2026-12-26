@@ -31,7 +31,7 @@ fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
         .Duplicate => s.begin(.Duplicate(chosen.clone()), "Duplicate of ${named(chosen)}", .Choose)
         .Alias => s.begin(.Alias { items: chosen.clone(), into: s.folder_for(chosen) }, "Alias of ${named(chosen)}", .Rename)
         .Compress => s.begin(.Compress(chosen.clone()), "Compress ${named(chosen)}", .Choose)
-        .Trash => s.begin(.Trash(chosen.clone()), "Move of ${named(chosen)} to Trash", .Nothing)
+        .Trash => s.trash(chosen)
         .PutBack => s.begin(.PutBack(chosen.clone()), "Put Back of ${named(chosen)}", .Nothing)
         .Erase => {
             let what = if chosen.len() == 1 { named(chosen) } else { "these ${chosen.len()} items" }
@@ -141,6 +141,10 @@ fn State.begin(mut s: State, move work: model.browser.Work, title: str, then: Th
     s.jobs.push(Job { ticket: model.browser.Jobs.begin(work), title: title.clone(), then })
 }
 
+fn State.trash(mut s: State, paths: Vec<str>) needs { model.browser.Jobs } {
+    s.begin(.Trash(paths.clone()), "Move of ${named(paths)} to Trash", .Nothing)
+}
+
 /// Puts the field for a name over the one that is there.
 fn State.begin_rename(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) {
     let .Some(i) = s.item(path) else { return }
@@ -226,7 +230,10 @@ fn State.show_files(mut s: State, now: u64) {
     let .Some(l) = s.listing else { return }
     let ids = [l.items[i].path.clone() for i in l.rows.order]
     if s.look is .Gallery { return s.gallery.show(move ids) }
-    if !(s.look is .Icons) { return s.list.show(move ids) }
+    if !(s.look is .Icons) {
+        s.list.show(move ids)
+        return s.list.set_targets([l.items[i].kind.opens() for i in l.rows.order])
+    }
     let groups: Vec<kit.grid.Group> = []
     for i in 0..l.rows.groups.len() {
         let end = if i + 1 < l.rows.groups.len() { l.rows.groups[i + 1].from } else { ids.len() }

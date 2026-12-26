@@ -56,9 +56,16 @@ pub fn State.draw<M: std.Clone>(
     let g = v.open_stack(
         "table", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) },
     )
+    let to = if s.o.drags { s.target(mut v, c, send) } else { Option<Target>.None }
     let body = kit.open_at(mut v, "body", 0.0, HEAD)
-    s.draw_body(mut v, p, ui.Rect.new(x, HEAD, w, h - HEAD), places, send, text, cell)
+    let lifted = !s.hand.id.is_empty() && c.holds(s.hand.id)
+    s.draw_body(mut v, Hands { p, to, lifted }, ui.Rect.new(x, HEAD, w, h - HEAD), places, send, text, cell)
     v.end(move body)
+    if to is .Some(.Inside) {
+        let ring = ui.Style { border_w: 2.0, border: .Some(p.accent), blocks_input: false }
+        kit.ornament(mut v, "target", ui.Rect.new(0.0, HEAD, w, h - HEAD), ring) { mut _v => }
+    }
+    s.follow_hand(mut v, c, to, send)
     s.draw_head(mut v, c, p, ui.Rect.new(x, 0.0, w, HEAD), places, send)
     if s.fit is .Some(at) { s.measure(mut v, p, at, h, send, text) }
     if s.ids.is_empty() {
@@ -78,9 +85,10 @@ pub fn State.draw<M: std.Clone>(
 
 /// The rows. `at` is their box, whose `x` is how far they are scrolled sideways.
 priv fn State.draw_body<M>(
-    s: State, mut v: ui.View<M>, p: kit.Palette, at: ui.Rect, places: [Place], send: |move Msg| -> M from {},
+    s: State, mut v: ui.View<M>, hands: Hands, at: ui.Rect, places: [Place], send: |move Msg| -> M from {},
     text: |u64, u64| -> str, cell: |mut ui.View<M>, move Cell| -> bool,
 ) {
+    let p = hands.p
     let front = v.is_focused(s.rows.focus_id()) && p.key
     let cells: Option<kit.list.Cells> = if s.o.picks is .Cells { .Some(s.told(places, text)) } else { .None }
     let space = kit.list.Space {
@@ -88,12 +96,13 @@ priv fn State.draw_body<M>(
         typing: s.edit is .Some(_)
     }
     let block: Option<Block> = if s.o.picks is .Cells { s.block(places) } else { .None }
-    let f = Frame { p, x: at.x, front, block }
+    let f = Frame { p, x: at.x, front, block, lifted: hands.lifted }
     let edits = false
     let o = s.rows.open(mut v, p, space) { move a => send(.Rows(move a)) }
     for i in o.first..o.end {
         let (r, own) = s.rows.open_row(mut v, o, space, i, { i => s.about(i) })
-        if s.draw_row(mut v, f, r, places, send, text, cell) { edits = true }
+        let shown = if hands.to == .Some(.On(i)) { kit.list.Shown { chosen: true, front: true, ..r } } else { r }
+        if s.draw_row(mut v, f, shown, places, send, text, cell) { edits = true }
         s.rows.close_row(mut v, move own, r, space, s.about(i)) { move a => send(.Rows(move a)) }
     }
     s.rows.close(mut v, move o, p, space) { move a => send(.Rows(move a)) }
@@ -102,7 +111,40 @@ priv fn State.draw_body<M>(
 }
 /// What all rows of a frame share: how far they are scrolled sideways, whether they have the keyboard, and which cells
 /// are chosen.
-@derive(Copy) priv struct Frame { p: kit.Palette, x: f32, front: bool, block: Option<Block> }
+@derive(Copy) priv struct Frame { p: kit.Palette, x: f32, front: bool, block: Option<Block>, lifted: bool }
+/// Where what the hand holds would go, and whether it came from here.
+@derive(Copy) priv struct Hands { p: kit.Palette, to: Option<Target>, lifted: bool }
+@derive(Copy, Eq) priv enum Target { On(u64), Inside }
+priv const SPRING_NS: u64 = 700_000_000
+/// How much of a row shows while it is in the hand.
+priv const FAINT: f32 = 0.5
+
+priv fn State.target<M>(
+    s: State, mut v: ui.View<M>, c: kit.reorder.Carry, send: |move Msg| -> M from {},
+) -> Option<Target> {
+    let held = match c.held() { .Some(h) => h.id.clone(), .None => return .None }
+    // A title of this table or another one.
+    if held.starts_with("column ") { return .None }
+    let y = s.rows.hand(mut v, c) { move a => send(.Rows(move a)) }
+    let .Some(y) = y else { return .None }
+    let own = held == s.hand.id
+    if s.rows.under(y, v.now_ns) is .Some(i) && i < s.targets.len() && s.targets[i]
+        && !(own && s.hand.ids.contains(s.ids[i])) {
+        return .Some(.On(i))
+    }
+    // What is here already doesn't move.
+    if own && s.ids.contains(held) { .None } else { .Some(.Inside) }
+}
+priv fn State.follow_hand<M>(
+    s: State, mut v: ui.View<M>, c: kit.reorder.Carry, to: Option<Target>, send: |move Msg| -> M from {},
+) {
+    let over: Option<u64> = if to is .Some(.On(i)) { .Some(i) } else { .None }
+    let was: Option<u64> = match s.aim { .Some(a) => .Some(a.row), .None => .None }
+    if over != was { v.tell(send(.Aim(over))) } else if s.aim is .Some(a) && !a.done {
+        if v.now_ns >= a.since + SPRING_NS { v.tell(send(.Spring)) } else { v.keep_moving() }
+    }
+    if to is .Some(_) { c.land(mut v, send(.LandRow(over))) }
+}
 
 /// Draws a row, and says whether the field is in it.
 priv fn State.draw_row<M>(
@@ -118,6 +160,7 @@ priv fn State.draw_row<M>(
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, r.w, r.h), fill: p.fill_weak })
     }
     if !cells { r.fill(mut v, p, 0.0) }
+    let pale = f.lifted && s.hand.ids.contains(s.ids[r.row])
     for i in 0..places.len() {
         let q = places[i]
         let left = q.x - f.x
@@ -132,7 +175,7 @@ priv fn State.draw_row<M>(
         let hold = kit.open_at(mut v, s.columns.all[q.at].id, left, 0.0)
         let g = v.open_row("cell", ui.Box {
             w: .Fixed(std.num.min(q.w, left + q.w)), h: .Fixed(r.h), justify: .End
-            style: v.style(ui.Style { clip_children: true })
+            style: v.style(ui.Style { clip_children: true, opacity: if pale { FAINT } else { 1.0 } })
         })
         let whole = v.open_stack("whole", ui.Box { w: .Fixed(q.w), h: .Fixed(r.h) })
         if s.edit is .Some(e) && e.at == q.at && e.row == s.ids[r.row] {
@@ -391,6 +434,9 @@ priv fn State.draw_landing<M>(
 /// The title under the hand, over everything in the window.
 pub fn State.draw_carried<M>(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>) {
     let .Some(h) = c.held() else { return }
+    if !s.hand.id.is_empty() && h.id == s.hand.id {
+        return kit.list.draw_hand(mut v, p, c, s.hand.name, .None, s.hand.ids.len())
+    }
     let .Some(at) = s.columns.order.find({ i => s.carried(i) == h.id }) else { return }
     kit.list.draw_hand(mut v, p, c, s.columns.all[at].title, .None, 1)
 }

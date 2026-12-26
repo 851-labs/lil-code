@@ -43,12 +43,16 @@ pub fn main() -> u8 {
         let looks = std.sync.Mutex.new(model.outside.samples.LookWorld.new())
         let board = std.sync.Mutex.new(model.outside.samples.ClipboardWorld.new())
         let sharing = std.sync.Mutex.new(model.outside.samples.SharingWorld.new())
+        // Files that are on no disk can't leave the window, so the pointer never gets them.
+        let drags = model.outside.samples.DragsWorld.new()
+        drags.released = true
+        let hands = std.sync.Mutex.new(move drags)
         provide {
             model.browser.samples.MockFolders(held), model.browser.samples.MockJobs(held)
             model.browser.samples.MockErase(held), model.browser.samples.MockOpener(held)
             model.browser.samples.MockNews(held), model.outside.samples.QuickLookMock(looks)
             model.outside.samples.ClipboardMock(board), model.outside.samples.SharingMock(sharing)
-            file_pictures.Samples
+            model.outside.samples.DragsMock(hands), file_pictures.Samples
         } {
             while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (bool, u64) {
                 turn(mut s, id, mut sh, mut w, t)
@@ -59,13 +63,15 @@ pub fn main() -> u8 {
         let _ = std.sync.Mutex.into_inner(move looks)
         let _ = std.sync.Mutex.into_inner(move board)
         let _ = std.sync.Mutex.into_inner(move sharing)
+        let _ = std.sync.Mutex.into_inner(move hands)
         0
     }
 }
 priv fn turn(mut s: State, id: WinId, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
     needs {
         model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.Opener, model.browser.News
-        model.outside.QuickLook, model.outside.Clipboard, model.outside.Sharing, file_pictures.Service
+        model.outside.QuickLook, model.outside.Clipboard, model.outside.Sharing, model.outside.Drags
+        file_pictures.Service
         ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock
         std.sys.Fs, std.sys.Stdio
     } {
@@ -81,6 +87,11 @@ priv fn turn(mut s: State, id: WinId, mut sh: ui.Window, mut w: ui.Scene<Msg>, t
     let looks = model.outside.QuickLook.take()
     if !looks.is_empty() {
         ui.dispatch_with(mut w, mut s, .Looked(move looks), framed, on)
+        return (false, 0)
+    }
+    let ends = model.outside.Drags.take()
+    if !ends.is_empty() {
+        ui.dispatch_with(mut w, mut s, .Lent(move ends), framed, on)
         return (false, 0)
     }
     // How sharing ends is nobody's business here.

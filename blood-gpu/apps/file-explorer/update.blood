@@ -5,7 +5,8 @@ namespace file_explorer
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
     needs {
         model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.Opener, model.browser.News
-        model.outside.QuickLook, model.outside.Clipboard, model.outside.Sharing, file_pictures.Service
+        model.outside.QuickLook, model.outside.Clipboard, model.outside.Sharing, model.outside.Drags
+        file_pictures.Service
     } {
     s.handle(move msg, mut cmds)
     loop {
@@ -20,7 +21,8 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
 priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
     needs {
         model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.Opener
-        model.outside.QuickLook, model.outside.Clipboard, model.outside.Sharing, file_pictures.Service
+        model.outside.QuickLook, model.outside.Clipboard, model.outside.Sharing, model.outside.Drags
+        file_pictures.Service
     } {
     match move msg {
         .Start => {
@@ -37,6 +39,9 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
         .Heard(news) => s.hear(news, mut cmds)
         .Looked(news) => for l in news {
             for id in [t.id for t in s.tabs] { s.handle(.In(id, .Looked(l)), mut cmds) }
+        }
+        .Lent(ends) => for d in ends {
+            for id in [t.id for t in s.tabs] { s.handle(.In(id, .Lent(d)), mut cmds) }
         }
         .Run(command) => s.run(command, mut cmds)
         .Key(m) => {

@@ -3,7 +3,7 @@ namespace client.browser
 
 priv const W: f32 = 700.0
 priv const H: f32 = 500.0
-priv const HOME: str = "/Home/sam"
+const HOME: str = "/Home/sam"
 
 /// One of the two browsers, by its number, and what happened in it.
 struct Told { at: u64, msg: Msg }
@@ -14,6 +14,7 @@ struct Disk {
     looks: model.outside.samples.LookWorld = model.outside.samples.LookWorld.new()
     board: model.outside.samples.ClipboardWorld = model.outside.samples.ClipboardWorld.new()
     sharing: model.outside.samples.SharingWorld = model.outside.samples.SharingWorld.new()
+    drags: model.outside.samples.DragsWorld = model.outside.samples.DragsWorld.new()
 }
 /// Browsers 0 and 1 are on the first disk, and 2 is on the other.
 struct Page { disks: Vec<Disk>, asks: Vec<block.Ask> = [] }
@@ -46,11 +47,13 @@ priv fn Disk.on(mut d: Disk, msg: Told, first: u64, mut cmds: ui.Cmds<Told>) -> 
     let looks = std.sync.Mutex.new(std.mem.replace(mut d.looks, model.outside.samples.LookWorld.new()))
     let board = std.sync.Mutex.new(std.mem.replace(mut d.board, model.outside.samples.ClipboardWorld.new()))
     let sharing = std.sync.Mutex.new(std.mem.replace(mut d.sharing, model.outside.samples.SharingWorld.new()))
+    let drags = std.sync.Mutex.new(std.mem.replace(mut d.drags, model.outside.samples.DragsWorld.new()))
     provide {
         model.browser.samples.MockFolders(held), model.browser.samples.MockJobs(held)
         model.browser.samples.MockErase(held), model.browser.samples.MockOpener(held)
         model.browser.samples.MockNews(held), model.outside.samples.QuickLookMock(looks)
         model.outside.samples.ClipboardMock(board), model.outside.samples.SharingMock(sharing)
+        model.outside.samples.DragsMock(drags)
     } {
         let at = msg.at
         asks = cmds.scope(|move msg: Msg| -> Told { Told { at, msg: move msg } }) { mut c =>
@@ -60,6 +63,13 @@ priv fn Disk.on(mut d: Disk, msg: Told, first: u64, mut cmds: ui.Cmds<Told>) -> 
             for i in 0..d.blocks.len() {
                 let _ = cmds.scope(|move msg: Msg| -> Told { Told { at: first + i, msg: move msg } }) { mut c =>
                     d.blocks[i].on(.Looked(l), mut c)
+                }
+            }
+        }
+        for one in model.outside.Drags.take() {
+            for i in 0..d.blocks.len() {
+                let _ = cmds.scope(|move msg: Msg| -> Told { Told { at: first + i, msg: move msg } }) { mut c =>
+                    d.blocks[i].on(.Lent(one), mut c)
                 }
             }
         }
@@ -79,6 +89,7 @@ priv fn Disk.on(mut d: Disk, msg: Told, first: u64, mut cmds: ui.Cmds<Told>) -> 
     d.looks = std.sync.Mutex.into_inner(move looks)
     d.board = std.sync.Mutex.into_inner(move board)
     d.sharing = std.sync.Mutex.into_inner(move sharing)
+    d.drags = std.sync.Mutex.into_inner(move drags)
     asks
 }
 priv fn disk(look: Look, folders: [str]) -> Disk {

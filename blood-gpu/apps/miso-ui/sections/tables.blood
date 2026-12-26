@@ -158,7 +158,7 @@ priv fn State.heed(mut s: State, move out: kit.table.Out, mut cmds: ui.Cmds<Msg>
             cmds.context_menu(move m)
         }
         .Chose => s.said = "${s.table.chosen().len()} chosen."
-        .Edited { .. } | .Menu(_) | .Key { .. } => {}
+        .Edited { .. } | .Dropped(_) | .Sprung(_) | .Menu(_) | .Key { .. } => {}
     }
 }
 priv fn State.sort(mut s: State, o: kit.table.Sort) {

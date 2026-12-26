@@ -34,10 +34,11 @@ pub fn State.draw(s: State, f: block.Frame, p: kit.Palette, mut v: ui.View<Msg>)
 fn side_most(wide: f32) -> f32 { std.num.max(SIDE_LEAST, std.num.min(SIDE_MOST, wide - FILES_LEAST)) }
 /// What is carried, over everything in the window. Draw it at the end of the window's root.
 pub fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    match s.look {
+    // macOS draws what comes from outside.
+    if s.over is .None { match s.look {
         .Icons => s.grid.draw_carried(s.carry, p, mut v), .Columns => s.columns.draw_carried(s.carry, p, mut v)
         .List => s.list.draw_carried(s.carry, p, mut v), .Gallery => s.gallery.draw_carried(s.carry, p, mut v)
-    }
+    } }
     s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
     s.renamer.draw(p, mut v)
 }
@@ -77,6 +78,7 @@ priv fn State.draw_page(s: State, f: block.Frame, left: f32, p: kit.Palette, mut
     let from = top + f.shelf
     let room = std.num.max(1.0, f.h - from - feet)
     kit.place(mut v, "items", ui.Rect.new(0.0, from, w, room)) { mut v => s.draw_files(w, room, p, mut v) }
+    s.take_drops(mut v)
     let y = from + room
     if s.path_bar {
         kit.place(mut v, "path", ui.Rect.new(0.0, y, w, FOOT)) { mut v => s.draw_path(w, p, mut v) }

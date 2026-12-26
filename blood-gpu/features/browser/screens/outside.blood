@@ -26,7 +26,7 @@ fn State.follow_choice(mut s: State) needs { model.outside.QuickLook } {
     s.looked = move paths
 }
 fn State.hear_look(mut s: State, l: model.outside.Looked, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
-    needs { model.browser.Folders, model.browser.Jobs } {
+    needs { model.browser.Folders, model.browser.Jobs, model.outside.Drags } {
     if s.looks != .Some(l.ticket) { return [] }
     match l.event {
         .Turned(_) => {}
@@ -40,7 +40,7 @@ fn State.hear_look(mut s: State, l: model.outside.Looked, mut cmds: ui.Cmds<Msg>
 }
 /// As if the files had the keyboard.
 priv fn State.press(mut s: State, key: ui.KeyIn, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
-    needs { model.browser.Folders, model.browser.Jobs } {
+    needs { model.browser.Folders, model.browser.Jobs, model.outside.Drags } {
     let mods = ui.Mods {}
     match s.look {
         .Icons => s.on_grid(.Key { key, mods }, mut cmds)
