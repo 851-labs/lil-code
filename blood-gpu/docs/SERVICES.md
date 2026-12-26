@@ -2,7 +2,7 @@
 
 A screen asks for things in the words of the app: find this tool, sign in, connect. A **service** lists what can be asked and what can come back. A **layer** does it. The compiler knows which services a function uses, because its `needs` row names them, and refuses a call that nobody provided a layer for.
 
-Accounts and sign-in, and server access, are built this way. The others still use the older paths below.
+Accounts, server access, settings and files are built this way. Conversations, the sidebar and sending still use the older paths below.
 
 ## The shape
 
@@ -12,7 +12,7 @@ The loop of a part stays as [STRUCTURE.md](STRUCTURE.md) has it: `State`, `Msg`,
 2. The owner of the part calls `Service.take()` when there may be news, and gives each answer to the part's `hear`.
 3. `hear` drops an answer whose ticket the state no longer waits for.
 4. An owner that lets a part go calls its `close`, which ends what must not run on, and keeps calling `take()`. Answers that nobody takes stay where they are.
-5. `Out` is only for what the owner alone can do, such as closing the form or showing a file panel.
+5. `Out` is only for what the owner alone can do, such as closing the form.
 
 `draw` has no `needs`, so it can't call a service. That is checked, not agreed.
 
@@ -30,25 +30,15 @@ Each layer borrows its data from whoever provides it, inside a `Mutex`. So every
 
 Live and Mock run the same contract, such as `accounts/model/samples/contract.blood`. A gallery can't show a flow that the live layer doesn't have.
 
-## Folders
-
-A feature has one folder, with a small package for each thing that may do something else:
-
-- `features/accounts/model`: state, rules, the service, and its mock, test layer and contract
-- `features/accounts/screens`: the screens
-- `features/accounts/live`: the server's side, with the live layer
-
-That the model doesn't draw and doesn't use what is above it is checked by `./b style`, from each `package.blood` and the tables in STRUCTURE.md. The compiler alone lets most of it pass. Files, processes and the network show in a function's `needs` row, wherever it is.
-
 ## The services
 
-Accounts and server access exist. The others are a plan. A service of a list gives the whole state once, and then typed changes. If a server only hints that something changed, its live layer reads again and works out the change.
+Those with a full name exist. The others are a plan. A service of a list gives the whole state once, and then typed changes. If a server only hints that something changed, its live layer reads again and works out the change.
 
 | Service | Asks | Hears |
 |---|---|---|
 | `model.accounts.Service` | find a tool, sign in, cancel, load, name and save keys, connect, stop a server | found, keys, sign-in needed or ended, connected, failed |
-| Settings | read and save preferences | the preferences, saved or not |
-| Files | choose a folder or files, open a link | what was chosen |
+| `model.settings.Service` | read and save preferences | the preferences, saved or not |
+| `model.files.Service` | choose a folder or files, open a link | what was chosen |
 | `model.server.Service` | review, update or stop a server, answer its request | the report, or why not and the report |
 | Workspace | list, select, pin, rename and order conversations, add a project | the lists once, then each change |
 | Conversations | open, older, close | the conversation once, then new text and activity in order |
@@ -58,11 +48,9 @@ Accounts and server access exist. The others are a plan. A service of a list giv
 
 ## Order
 
-1. **Settings and files.** Small, and they show the same pattern without a server.
-2. **Server access.** Done.
-3. **Decisions and changes.** They read one conversation, and each has a screen of its own.
-4. **Workspace.** Sidebar edits leave `live/desk`.
-5. **Conversations and sending, together.** The largest step. `model.window.Effect`, `client/samples/driver.blood` and most of `live/desk` go. Do it after the server's new protocol is settled.
+1. **Workspace.** Sidebar edits leave `pkg/desk`.
+2. **Decisions and changes.** They read one conversation, and each has a screen of its own.
+3. **Conversations and sending, together.** The largest step. `model.window.Effect`, `client/samples/driver.blood` and most of `pkg/desk` go.
 
 When it is done, `pkg/connection` holds only what several features need, and an app chooses between live and mock where it starts.
 
