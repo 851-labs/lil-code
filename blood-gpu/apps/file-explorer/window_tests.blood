@@ -77,3 +77,28 @@ test "a folder that opens in a tab stays behind, and files go to their apps" {
     press(mut d, .Char { ch: 'o' })
     assert d.page.world.opened.len() == 1 && d.page.inner.tabs.len() == 2
 }
+test "Get Info opens a window for each file, once, and it follows the file" {
+    let d = opened()
+    d.click("Lease.pdf")
+    press(mut d, .Char { ch: 'i' })
+    press(mut d, .Char { ch: 'i' })
+    assert d.page.inner.infos.len() == 1 && d.page.inner.infos[0].asked == 1
+    let id = d.page.inner.infos[0].id
+    assert d.page.inner.infos[0].info.title() == "Lease.pdf Info" && !d.page.inner.infos[0].info.is_waiting()
+    // Nothing in the menu bar is about the files behind it while it has the keyboard.
+    d.say(.Front(.Info(id)))
+    assert d.page.inner.bar.contains("Move to Trash false") && !d.page.inner.bar.contains("Move to Trash true")
+    d.say(.Front(.Main))
+    assert d.page.inner.bar.contains("Move to Trash true")
+    press(mut d, .Enter, ui.Mods {})
+    d.kind("Flat")
+    press(mut d, .Enter, ui.Mods {})
+    assert d.page.inner.infos[0].info.path() == "$HOME/Documents/Flat.pdf"
+    d.say(.CloseInfo(id))
+    assert d.page.inner.infos.is_empty() && d.page.inner.tabs.len() == 1
+}
+test "Get Info without a chosen file is about the folder" {
+    let d = opened()
+    press(mut d, .Char { ch: 'i' })
+    assert d.page.inner.infos.len() == 1 && d.page.inner.infos[0].info.path() == "$HOME/Documents"
+}

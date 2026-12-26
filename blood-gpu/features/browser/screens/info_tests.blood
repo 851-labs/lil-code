@@ -1,0 +1,106 @@
+/// Get Info on files that are on no disk.
+namespace client.browser
+
+priv const INFO_HOME: str = "/Home/sam"
+
+struct InfoPage { info: Info, world: model.browser.samples.BrowserWorld }
+impl ui.App<InfoMsg> for InfoPage {
+    fn draw(s: InfoPage, mut v: ui.View<InfoMsg>) {
+        let f = block.Frame { w: INFO_SIZE.w, h: INFO_SIZE.h, buttons: 78.0 }
+        s.info.draw(f, kit.palette_of(v.look()), mut v)
+    }
+    fn on(mut s: InfoPage, msg: InfoMsg, mut _cmds: ui.Cmds<InfoMsg>) { s.info.on(msg) }
+}
+/// Begins `work` if there is some, and lets the pane hear everything.
+priv fn InfoPage.settle(mut s: InfoPage, begins: bool, work: Option<model.browser.Work>) {
+    let held = std.sync.Mutex.new(std.mem.replace(mut s.world, model.browser.samples.BrowserWorld.new("/")))
+    provide {
+        model.browser.samples.MockFolders(held), model.browser.samples.MockJobs(held)
+        model.browser.samples.MockNews(held), file_pictures.Samples
+    } {
+        if begins { s.info.start() }
+        if work is .Some(w) { let _ = model.browser.Jobs.begin(w.clone()) }
+        loop {
+            let news = model.browser.News.take()
+            if news.is_empty() { break }
+            for h in news { s.info.hear(h) }
+        }
+    }
+    s.world = std.sync.Mutex.into_inner(move held)
+}
+fn info_of(path: str) -> InfoPage {
+    let clock = model.browser.Clock { now: model.browser.Time.at(1_798_286_400) }
+    let world = model.browser.samples.BrowserWorld.sample()
+    let page = InfoPage { info: Info.new("$INFO_HOME/$path", clock), world: move world }
+    page.settle(true, .None)
+    page
+}
+priv fn says(i: Info, part: InfoPart, term: str) -> str {
+    for f in i.facts(part) { if f.term == term { return f.value.clone() } }
+    ""
+}
+
+test "a file says what it is, how large, where, and who may do what" {
+    let i = info_of("Pictures/Cat.jpg").info
+    assert i.title() == "Cat.jpg Info" && i.size_line() == "3.8 MB" && !i.is_waiting()
+    assert says(i, .General, "Size") == "3,840,000 bytes (3.8 MB on disk)"
+    assert says(i, .General, "Where") == "Macintosh HD ▸ Home ▸ sam ▸ Pictures" && says(i, .General, "Locked") == "No"
+    assert says(i, .Rights, "sam") == "Read & Write" && says(i, .Rights, "everyone") == "Read only"
+    assert says(i, .Apps, "Usual app") == "TextEdit" && says(i, .Apps, "Others") == "Preview"
+    assert says(info_of("Documents/Taxes/2024.pdf").info, .General, "Locked") == "Yes"
+    assert where_words("/Volumes/Backup/Old/a.zip") == "Backup ▸ Old"
+    assert right_words(0) == "No Access" && right_words(2) == "Write only (Drop Box)"
+}
+test "a folder is counted, and no app opens it" {
+    let i = info_of("Documents/Taxes").info
+    assert i.size_line() == "8.5 MB" && says(i, .General, "Size").ends_with("for 2 items")
+    assert i.facts(.Apps).is_empty()
+}
+test "it follows its file through a new name, and says so when the file is gone" {
+    let page = info_of("Pictures/Cat.jpg")
+    page.settle(false, .Some(.Rename([("$INFO_HOME/Pictures/Cat.jpg", "Dog.jpg")])))
+    assert page.info.path() == "$INFO_HOME/Pictures/Dog.jpg" && page.info.title() == "Dog.jpg Info"
+    // The folder around it moves too.
+    page.settle(false, .Some(.Rename([("$INFO_HOME/Pictures", "Photos")])))
+    assert page.info.path() == "$INFO_HOME/Photos/Dog.jpg" && page.info.trouble is .None
+    let lost = info_of("Pictures/Nothing.jpg").info
+    assert lost.trouble == .Some(.Missing) && lost.title() == "Nothing.jpg Info" && !lost.is_waiting()
+}
+test "a folder's count changes with what is in it" {
+    let page = info_of("Documents/Taxes")
+    page.settle(false, .Some(.Trash(["$INFO_HOME/Documents/Taxes/2025.pdf"])))
+    assert page.info.size_line() == "4.1 MB"
+}
+test "asking again ends the count that isn't done, and other tickets are nothing to it" {
+    let held = std.sync.Mutex.new(model.browser.samples.BrowserNotes.new())
+    provide { model.browser.samples.TestFolders(held), file_pictures.Samples } {
+        let i = Info.new("/a", model.browser.Clock { now: model.browser.Time.at(0) })
+        i.start()
+        let asked = i.asked.details
+        let folder = model.browser.Item { path: "/a", title: "a", kind: .Folder }
+        let answer: model.browser.Event = .Details(model.browser.Details { item: move folder })
+        i.hear(model.browser.Heard { ticket: .Some(core.Ticket.new(99)), event: answer.clone() })
+        assert i.details is .None && i.size_line() == ""
+        i.hear(model.browser.Heard { ticket: asked, event: move answer })
+        assert i.size_line() == "Calculating…"
+        let count = i.asked.measure
+        assert count is .Some(_)
+        i.refresh()
+        let left = held.with { mut n => n.calls.any({ c => c is .Leave(t) && count is .Some(n) && t == n }) }
+        assert left && i.asked.measure is .None
+        // It keeps what it had until the answer comes.
+        assert i.details is .Some(_)
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}
+test "its parts open and close" {
+    let d = kit.testing.Desk.open(INFO_SIZE.w, INFO_SIZE.h, info_of("Pictures/Cat.jpg"))
+    d.frames(3)
+    assert d.shows("Kind: JPEG image") && d.shows("Green") && !d.shows("Usual app: TextEdit")
+    d.click("Open with")
+    d.wait(600)
+    assert d.shows("Usual app: TextEdit")
+    d.click("General")
+    d.wait(600)
+    assert !d.shows("Kind: JPEG image")
+}

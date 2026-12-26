@@ -280,7 +280,7 @@ fn State.file_menu(s: State) -> ui.Menu<Msg> {
     if s.can(.OpenInTab) { m.item("Open in New Tab", .Run(Act.OpenInTab.id())) }
     s.with_apps(mut m)
     s.add_to(mut m, [Act.PutBack, Act.Trash, Act.Erase])
-    s.add_to(mut m, [Act.Rename, Act.Compress, Act.Duplicate, Act.Alias, Act.QuickLook])
+    s.add_to(mut m, [Act.GetInfo, Act.Rename, Act.Compress, Act.Duplicate, Act.Alias, Act.QuickLook])
     s.add_to(mut m, [Act.Copy, Act.Share])
     s.add_to(mut m, [Act.NewFolderWith])
     m
@@ -288,7 +288,7 @@ fn State.file_menu(s: State) -> ui.Menu<Msg> {
 /// The menu for the folder.
 fn State.folder_menu(s: State) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
-    s.add_to(mut m, [Act.NewFolder, Act.Paste])
+    s.add_to(mut m, [Act.NewFolder, Act.GetInfo, Act.Paste])
     s.add_to(mut m, [Act.PathBar, Act.StatusBar, Act.Hidden])
     m
 }

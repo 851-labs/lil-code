@@ -59,6 +59,8 @@ fn State.can(s: State, a: Act) -> bool {
         .Trash => n > 0 && !trash, .PutBack => n > 0 && trash, .Erase => n > 0
         .EmptyTrash => !trash || s.count() > 0
         .Eject => s.volume() is .Some(_)
+        // Without files it is about the folder. More windows at once would bury the screen.
+        .GetInfo => if n == 0 { lies_in } else { n <= INFO_MOST }
         .Undo => !s.past.is_going() && s.past.undo() is .Some(_)
         .Redo => !s.past.is_going() && s.past.redo() is .Some(_)
         .AsIcons | .AsList | .AsColumns | .AsGallery => true
@@ -107,7 +109,8 @@ priv fn State.titled(s: State, a: Act) -> str {
     if a is .QuickLook | .Copy && all > 0 {
         return if all == 1 { "$title ${named(s.chosen())}" } else { "$title $all Items" }
     }
-    if all > 1 && a is .Trash | .Duplicate | .Alias | .Compress | .Open { "$title ($all items)" } else { title }
+    let counts = a is .Trash | .Duplicate | .Alias | .Compress | .Open | .GetInfo
+    if all > 1 && counts { "$title ($all items)" } else { title }
 }
 
 fn State.command(s: State, a: Act) -> kit.commands.Command {
@@ -146,7 +149,7 @@ priv fn menus() -> Vec<block.Menu> {
     [
         block.Menu { title: "File", entries: [
             does(.NewFolder), does(.NewFolderWith), does(.Open), does(.OpenInTab), .Line
-            does(.QuickLook), does(.Share), .Line
+            does(.GetInfo), does(.QuickLook), does(.Share), .Line
             does(.Rename), does(.Duplicate), does(.Alias), does(.Compress), .Line
             does(.Trash), does(.PutBack), does(.Erase), does(.EmptyTrash), does(.Eject), .Line, does(.Find)
         ] }

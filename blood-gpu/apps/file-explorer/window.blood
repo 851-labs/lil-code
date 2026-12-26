@@ -9,7 +9,9 @@ priv const SHELF: f32 = kit.strip.HEIGHT + 6.0
 fn framed(s: State, mut v: ui.View<Msg>) {
     s.tools.frame(Msg.ToggleHud, mut v) { mut v => s.draw(s.tools.palette(v.look()), mut v) }
 }
-fn draw_window(_id: WinId, s: State, mut v: ui.View<Msg>) { framed(s, mut v) }
+fn draw_window(id: WinId, s: State, mut v: ui.View<Msg>) {
+    match id { .Main => framed(s, mut v), .Info(n) => s.draw_info(n, mut v) }
+}
 fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
     let title = if s.at(s.shown) is .Some(i) { s.tabs[i].browser.offer().about.title } else { "File Explorer" }
     let spec = replay.window.spec("File Explorer", s.tools.unseen.size ?? ui.Size { w: WIDE, h: HIGH }, s.look)
@@ -18,6 +20,29 @@ fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
     sh.window(.Main, title, move spec, .Run(Act.CloseWindow.command().id))
     sh.on_open(.Start)
     sh.on_quit(.Run(Act.Quit.command().id), s.tabs.any({ t => !(t.browser.offer().leave is .Free) }))
+    sh.on_key(.Front(.Main))
+    for i in s.infos {
+        let small = replay.window.spec("Get Info", client.browser.INFO_SIZE, s.look)
+        small.least = client.browser.INFO_LEAST
+        small.auxiliary = true
+        small.faces = kit.theme_faces()
+        // In the menu bar this key closes a tab.
+        small.own_keys = [ui.keys(CLOSE_KEY, CLOSE_MODS)]
+        sh.window(.Info(i.id), i.info.title(), move small, .CloseInfo(i.id))
+        sh.on_key(.Front(.Info(i.id)))
+        sh.raised(i.asked)
+    }
+}
+priv const CLOSE_KEY: ui.KeyIn = .Char { ch: 'w' }
+priv const CLOSE_MODS: ui.Mods = ui.Mods { cmd: true }
+
+priv fn State.draw_info(s: State, id: u64, mut v: ui.View<Msg>) {
+    let .Some(n) = s.infos.find_index({ i => i.id == id }) else { return }
+    v.key(CLOSE_KEY, CLOSE_MODS, .CloseInfo(id))
+    let f = block.Frame { w: v.vw, h: v.vh, buttons: BUTTONS }
+    v.scope("info $id", |move m: client.browser.InfoMsg| -> Msg { .Info(id, move m) }) { mut v =>
+        s.infos[n].info.draw(f, s.tools.palette(v.look()), mut v)
+    }
 }
 
 fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {

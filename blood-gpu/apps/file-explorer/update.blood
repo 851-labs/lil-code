@@ -69,6 +69,34 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
         .Close(ids) => s.drop(ids, mut cmds)
         .Look(look) => s.look = look
         .ToggleHud => s.tools.toggle_hud()
+        .Front(id) => {
+            s.front = id
+            let .Info(n) = id else { return }
+            // Another program may have changed the file. What was just asked for is on its way.
+            for i in 0..s.infos.len() {
+                if s.infos[i].id == n && !s.infos[i].info.is_waiting() { s.infos[i].info.refresh() }
+            }
+        }
+        .Info(id, m) => for i in 0..s.infos.len() { if s.infos[i].id == id { s.infos[i].info.on(m) } }
+        .CloseInfo(id) => {
+            let .Some(i) = s.infos.find_index({ i => i.id == id }) else { return }
+            s.infos[i].info.close()
+            let _ = s.infos.try_remove(i)
+            if s.front == .Info(id) { s.front = .Main }
+        }
+    }
+}
+/// Get Info in a window for each. One that is open already comes to the front.
+priv fn State.inform(mut s: State, paths: Vec<str>) needs { model.browser.Folders, file_pictures.Service } {
+    for path in paths {
+        if s.infos.find_index({ i => i.info.path() == path }) is .Some(i) {
+            s.infos[i].asked += 1
+            continue
+        }
+        let info = client.browser.Info.new(path, s.clock)
+        info.start()
+        s.infos.push(InfoWindow { id: s.next, info: move info })
+        s.next += 1
     }
 }
 
@@ -145,8 +173,10 @@ priv fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>)
     s.answer(id, move asks, mut cmds)
 }
 
-priv fn State.hear(mut s: State, news: Vec<model.browser.Heard>, mut cmds: ui.Cmds<Msg>) {
+priv fn State.hear(mut s: State, news: Vec<model.browser.Heard>, mut cmds: ui.Cmds<Msg>)
+    needs { model.browser.Folders } {
     for h in news {
+        for i in 0..s.infos.len() { s.infos[i].info.hear(h) }
         for i in 0..s.tabs.len() {
             let id = s.tabs[i].id
             cmds.scope(|move m: client.browser.Msg| -> Msg { .In(id, move m) }) { mut c =>
@@ -166,6 +196,7 @@ priv fn State.answer(mut s: State, id: u64, move asks: Vec<block.Ask>, mut cmds:
             .Open(paths) => { let _ = model.browser.Opener.open(paths, .None) }
             .Another { at, front } => s.add(.Folder(move at), front)
             .Reveal(path) => s.add(.Folder(model.browser.folder_of(path)), true)
+            .Info(paths) => s.inform(paths)
             .Close => s.close([id], mut cmds)
         }
     }

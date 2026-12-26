@@ -1,8 +1,8 @@
 /// The window: a browser in each tab, and the commands of the one that shows.
 namespace file_explorer
 
-/// There is one window.
-@derive(Copy, Eq) enum WinId { Main }
+/// The browser's window, and one for each file with Get Info.
+@derive(Copy, Eq) enum WinId { Main, Info(u64) }
 
 /// What the window does itself. The rest is up to the browser that shows.
 @derive(Copy, Eq, std.Variants) enum Act { NewTab, CloseTab, NextTab, PreviousTab, CloseWindow, Quit }
@@ -37,9 +37,15 @@ pub enum Msg {
     /// The answer to whether these tabs may close although something is unfinished.
     Close(Vec<u64>)
     Look(ui.Appearance), ToggleHud
+    /// This window has the keyboard now.
+    Front(WinId)
+    Info(u64, client.browser.InfoMsg), CloseInfo(u64)
 }
 
 pub struct Tab { id: u64, browser: client.browser.State }
+
+/// `asked` counts how often it was asked for, and each time it comes to the front.
+struct InfoWindow { id: u64, info: client.browser.Info, asked: u64 = 0 }
 
 pub struct State {
     /// Follows the Mac unless told otherwise.
@@ -50,7 +56,9 @@ pub struct State {
     clock: model.browser.Clock
     tabs: Vec<Tab> = []
     shown: u64 = 0
-    /// The number that the next tab gets.
+    infos: Vec<InfoWindow> = []
+    front: WinId = .Main
+    /// The number that the next tab or window gets.
     next: u64 = 1
     strip: kit.strip.Strip = kit.strip.Strip.new()
     carry: kit.reorder.Carry = kit.reorder.Carry.new()

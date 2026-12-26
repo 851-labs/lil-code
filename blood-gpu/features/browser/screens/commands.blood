@@ -2,7 +2,7 @@
 namespace client.browser
 
 @derive(Copy, Eq, std.Variants) enum Act {
-    Open, OpenInTab, QuickLook, Copy, Paste, MoveHere, SelectAll, Share
+    Open, OpenInTab, QuickLook, GetInfo, Copy, Paste, MoveHere, SelectAll, Share
     NewFolder, NewFolderWith, Rename, Duplicate, Alias, Compress, Trash, PutBack, Erase, EmptyTrash
     Eject, Find, Undo, Redo
     AsIcons, AsList, AsColumns, AsGallery, SideBar, PathBar, StatusBar, Hidden
@@ -25,7 +25,7 @@ fn Act.facts(a: Act) -> (view str, view str, view str) {
         .Trash => ("trash", "Move to Trash", "cmd+backspace"), .PutBack => ("put-back", "Put Back", "")
         .Erase => ("erase", "Delete Immediately…", "opt+cmd+backspace")
         .EmptyTrash => ("empty-trash", "Empty Trash…", "shift+cmd+backspace"), .Eject => ("eject", "Eject", "cmd+e")
-        .Find => ("find", "Find", "cmd+f")
+        .GetInfo => ("get-info", "Get Info", "cmd+i"), .Find => ("find", "Find", "cmd+f")
         .Undo => ("undo", "Undo", "cmd+z"), .Redo => ("redo", "Redo", "shift+cmd+z")
         .AsIcons => ("as-icons", "as Icons", "cmd+1"), .AsList => ("as-list", "as List", "cmd+2")
         .AsColumns => ("as-columns", "as Columns", "cmd+3"), .AsGallery => ("as-gallery", "as Gallery", "cmd+4")

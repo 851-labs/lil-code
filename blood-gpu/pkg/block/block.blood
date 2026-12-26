@@ -32,6 +32,8 @@ namespace block
     Another { at: str, front: bool }
     /// Show it where files are browsed.
     Reveal(str)
+    /// Show what is known of each of these files, outside of the block.
+    Info(Vec<str>)
     /// The block is done, and nothing of it would be lost.
     Close
 }

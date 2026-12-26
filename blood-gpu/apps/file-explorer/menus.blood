@@ -5,6 +5,11 @@ namespace file_explorer
 fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let .Some(i) = s.at(s.shown) else { return }
     let o = s.tabs[i].browser.offer()
+    if !(s.front is .Main) {
+        // They would be about files in the window behind.
+        for c in mut o.commands { c.available = false }
+        o.places = []
+    }
     let now = "${std.text.join(o.places, " ")} ${s.tabs.len()} ${s.look == .System} ${s.look == .Dark}"
     for c in o.commands { now.push("\n${c.title} ${c.available} ${c.checked}") }
     if now == s.bar { return }
