@@ -100,9 +100,10 @@ test "the keyboard goes to the sidebar when its control leaves with the page" {
     assert d.scene.focused() == list && !d.page.s.inside
 }
 
-test "every section names its shortcuts" {
-    assert GROUPS.len == 7
-    for g in 0..7u64 { assert !shortcuts(g).is_empty() }
+test "the list names every shortcut of the app" {
+    let d = desk()
+    d.click("Shortcuts")
+    for s in client.shortcuts.ALL { assert d.scene.place_named(s.title()) is .Some(_) }
 }
 
 /// An owner with the window open.

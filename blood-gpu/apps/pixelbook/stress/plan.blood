@@ -107,7 +107,7 @@ priv fn lay<Msg>(mut v: ui.View<Msg>, s: List, i: u64, w: f32) -> Shown {
     one.h += (one.text.lines.len() - 1).to_f32() * r.shape.line()
     one
 }
-const KEYS: u64 = 0x57_52_45_53_53
+priv const KEYS: u64 = 0x57_52_45_53_53
 
 /// Gives the laid out lines back to the view.
 fn Plan.keep<Msg>(mut p: Plan, mut v: ui.View<Msg>, s: List) {

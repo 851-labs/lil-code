@@ -223,6 +223,26 @@ test "the commands come in the order of the Mac app's palette" {
     assert titles(d.page.one.window).ends_with("|Back|Previous sidebar item|Next sidebar item")
 }
 
+test "a shortcut is the same in the keys, the palette and the tooltip" {
+    let d = desk()
+    d.say(.One(.Window(.Select(.new("sidebar-shortcuts")))))
+    d.frames(80)
+    for (s, tip, command) in [
+        (client.shortcuts.Shortcut.Sidebar, "Toggle sidebar", "Hide sidebar"), (.Inspector, "Toggle inspector", "Show inspector")
+    ] {
+        assert d.page.one.window.commands().any { c => c.title == command && c.hint == s.hint() }
+        // VoiceOver hears the shortcut as the help of the button.
+        assert std.text.from_utf8_lossy(d.scene.a11y.curr.name_bytes()).contains("$tip\u{1F}${s.hint()}")
+        let was = d.page.one.window.panes.sizes(W)
+        let key = s.chords()[0]
+        d.key(key.key, key.mods)
+        d.frames(80)
+        let now = d.page.one.window.panes.sizes(W)
+        assert if s == .Sidebar { now.left != was.left } else { now.right != was.right }
+    }
+    assert client.composer.shortcuts().stop == client.shortcuts.Shortcut.Stop.hint()
+}
+
 test "a sample that starts again hears no timer of the one before" {
     let d = desk()
     d.say(.One(.Window(.New)))

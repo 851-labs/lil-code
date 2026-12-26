@@ -55,47 +55,19 @@ priv fn Settings.toggle(s: Settings, title: str, on: bool, p: kit.Palette, mut v
     kit.tip(mut v, "switch", s.tips, title) { move m => .Tip(move m) }
 }
 
-/// Every shortcut of the app. This page only describes them.
+/// Every shortcut of the app.
 priv fn shortcut_list(p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
     page(w, mut v) { mut v, w =>
-        for g in 0..GROUPS.len {
-            let rows = shortcuts(g)
-            kit.form_group(mut v, GROUPS[g], GROUPS[g], "", w, p) { mut v =>
-                for i in 0..rows.len() {
-                    let row = kit.FormRow { title: rows[i].0.clone(), first: i == 0, w }
-                    kit.form_value(mut v, rows[i].0, row, rows[i].1, p)
+        for g in client.shortcuts.GROUPS {
+            kit.form_group(mut v, g.name(), g.name(), "", w, p) { mut v =>
+                let first = true
+                for one in client.shortcuts.ALL {
+                    if one.group() != g { continue }
+                    let title = one.title()
+                    kit.form_value(mut v, title, kit.FormRow { title: title.clone(), first, w }, one.keys(), p)
+                    first = false
                 }
             }
         }
-    }
-}
-
-priv const GROUPS: [str; 7] = [
-    "Navigation", "Threads", "Window", "In Settings", "In Pixelbook", "Application", "Editing",
-]
-priv fn shortcuts(group: u64) -> Vec<(str, str)> {
-    match group {
-        0 => [
-            ("Back", "⌘["), ("Forward", "⌘]"), ("Previous Sidebar Item", "⇧⌘[   or   ⌥⌘↑"),
-            ("Next Sidebar Item", "⇧⌘]   or   ⌥⌘↓"), ("Select Visible Thread", "⌘1–⌘9"),
-        ]
-        1 => [
-            ("New Thread", "⌘N"), ("Send", "⌘↩   or   ↩"), ("Insert a New Line", "⇧↩"), ("Review Request", "⇧⌘R"),
-            ("Stop", "⌃⌘."),
-        ]
-        2 => [
-            ("Command Palette…", "⌘K"), ("Toggle Sidebar", "⌃⌘S"), ("Toggle Inspector", "⇧⌘D"),
-            ("Settings…", "⌘.   or   ⌘,"),
-        ]
-        3 => [
-            ("General", "⌘1"), ("Accounts", "⌘2"), ("Shortcuts", "⌘3"), ("Next Section", "⌃Tab"),
-            ("Previous Section", "⌃⇧Tab"),
-        ]
-        4 => [
-            ("Find Component…", "⌘F"), ("Previous Component", "⌘["), ("Next Component", "⌘]"),
-            ("Reset Example", "⌘R"),
-        ]
-        5 => [("Close Window", "⌘W"), ("Minimize", "⌘M"), ("Hide Application", "⌘H"), ("Quit Application", "⌘Q")]
-        _ => [("Undo", "⌘Z"), ("Redo", "⇧⌘Z"), ("Cut", "⌘X"), ("Copy", "⌘C"), ("Paste", "⌘V"), ("Select All", "⌘A")]
     }
 }

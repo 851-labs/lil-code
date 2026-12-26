@@ -63,7 +63,7 @@ priv fn State.setup(s: State) -> kit.composer.Setup {
         model: .Some(kit.composer.Pick {
             title: MODELS[s.model].clone(), menu: menu([(MODELS[i], kit.Symbol.None) for i in 0u64..3], s.model)
         })
-        primary: if s.working { .Stop } else { .Send }
+        primary: if s.working { .Stop } else { .Send }, keys: kit.composer.Keys { send: "↩" }
     }
 }
 

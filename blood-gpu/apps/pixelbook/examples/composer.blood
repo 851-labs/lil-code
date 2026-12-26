@@ -106,8 +106,9 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         let x = w * i.to_f32()
         let stops = does is .Stop
         kit.place(mut v, "button $i", ui.Rect.new(x + (w - 30.0) / 2.0, 2.0, 30.0, 30.0)) { mut v =>
+            let keys = client.composer.shortcuts()
             v.scope("press", |move m: kit.composer.Msg| -> Msg { .Press(stops, move m) }) { mut v =>
-                kit.composer.primary(mut v, does, on, s.tips, p, .Page)
+                kit.composer.primary(mut v, does, keys, on, s.tips, p, .Page)
             }
         }
         pixelbook.label(

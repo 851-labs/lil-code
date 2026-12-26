@@ -13,7 +13,7 @@ pub fn window(look: ui.Appearance) -> ui.app.WindowSpec {
     ui.app.WindowSpec {
         size: SIZE, least: LEAST, look, kind: "Settings", auxiliary: true
         // The menu bar has the same keys for the app's pages.
-        own_keys: [ui.cmd(k) for k in KEYS]
+        own_keys: own_keys()
         faces: kit.code_faces()
     }
 }
@@ -67,13 +67,30 @@ pub fn Presenter.tell(mut s: Presenter, move action: model.server.AccessAction) 
     s.told += 1
 }
 
-priv const KEYS: [str; 5] = ["[", "]", "1", "2", "3"]
-fn Settings.keys(s: Settings, mut v: ui.View<Msg>) {
-    let cmd = ui.Mods { cmd: true }
-    v.key(.Char { ch: '[' }, cmd, .Go(-1))
-    v.key(.Char { ch: ']' }, cmd, .Go(1))
-    for i in 0..SECTIONS.len { v.key(.Char { ch: '1' + i.to_u32() }, cmd, .Show(SECTIONS[i])) }
-    v.key(.Tab, ui.Mods { ctrl: true }, .Beside(.Next))
-    v.key(.Tab, ui.Mods { ctrl: true, shift: true }, .Beside(.Previous))
+/// What a shortcut does in this window.
+fn act(s: client.shortcuts.Shortcut) -> Option<Msg> {
+    match s {
+        .Back => .Some(.Go(-1)), .Forward => .Some(.Go(1))
+        .General => .Some(.Show(.General)), .Accounts => .Some(.Show(.Accounts)), .Shortcuts => .Some(.Show(.Shortcuts))
+        .NextSection => .Some(.Beside(.Next)), .PreviousSection => .Some(.Beside(.Previous))
+        .Previous | .Next | .Nth | .New | .Send | .Newline | .Review | .Stop => .None
+        .Palette | .Sidebar | .Inspector | .Settings => .None
+        .Find | .PreviousExample | .NextExample | .Reset | .Close | .Minimize | .Hide | .Quit => .None
+        .Undo | .Redo | .Cut | .Copy | .Paste | .SelectAll => .None
+    }
+}
+
+/// Those of its keys that a menu can have.
+priv fn own_keys() -> Vec<ui.KeyChord> {
+    let out: Vec<ui.KeyChord> = []
+    for s in client.shortcuts.ALL {
+        if act(s) is .None { continue }
+        for c in s.chords() { if c.mods.cmd { out.push(c.menu()) } }
+    }
+    out
+}
+
+fn Settings.keys(_s: Settings, mut v: ui.View<Msg>) {
+    client.shortcuts.bind(mut v) { s, _nth => act(s) }
     v.key(.Escape, ui.Mods {}, .Close)
 }

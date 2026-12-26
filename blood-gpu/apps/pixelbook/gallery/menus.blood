@@ -1,16 +1,27 @@
 /// The menu bar with its shortcuts.
 namespace pixelbook
 
+/// What a shortcut does in this window.
+priv fn act(s: client.shortcuts.Shortcut) -> Option<Msg> {
+    match s {
+        .Find => .Some(.Find), .Palette => .Some(.ShowPalette), .Reset => .Some(.ResetExample)
+        .PreviousExample => .Some(.Step(-1)), .NextExample => .Some(.Step(1))
+        .Sidebar => .Some(.Toggle(.Side)), .Inspector => .Some(.Toggle(.Info)), .Settings => .Some(.ShowSettings)
+        .Back | .Forward | .Previous | .Next | .Nth | .New | .Send | .Newline | .Review | .Stop => .None
+        .General | .Accounts | .Shortcuts | .NextSection | .PreviousSection => .None
+        .Close | .Minimize | .Hide | .Quit | .Undo | .Redo | .Cut | .Copy | .Paste | .SelectAll => .None
+    }
+}
+
 /// The same shortcuts for a window whose menu bar is not in front.
-fn keys(s: State, mut v: ui.View<Msg>) {
-    v.key(.Char { ch: 'f' }, ui.Mods { cmd: true }, .Find)
-    v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .ShowPalette)
-    v.key(.Char { ch: '[' }, ui.Mods { cmd: true }, .Step(-1))
-    v.key(.Char { ch: ']' }, ui.Mods { cmd: true }, .Step(1))
-    v.key(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }, .Toggle(.Side))
-    v.key(.Char { ch: 'r' }, ui.Mods { cmd: true }, .ResetExample)
-    v.key(.Char { ch: 'd' }, ui.Mods { cmd: true, shift: true }, .Toggle(.Info))
-    v.key(.Char { ch: ',' }, ui.Mods { cmd: true }, .ShowSettings)
+fn keys(_s: State, mut v: ui.View<Msg>) { client.shortcuts.bind(mut v) { s, _nth => act(s) } }
+
+/// An item of the menu bar with a shortcut.
+priv fn item(mut m: ui.Menu<Msg>, title: str, s: client.shortcuts.Shortcut, on: bool) {
+    let .Some(msg) = act(s) else { return }
+    m.item(title, msg)
+    m.key(s.chords()[0].menu())
+    m.enabled(on)
 }
 
 fn State.contents_action(s: State) -> str {
@@ -43,9 +54,7 @@ fn Bar.menus(b: Bar) -> ui.Menu<Msg> {
     m.menu("Pixelbook") { mut a =>
         a.standard(.About)
         a.line()
-        a.item("Settings…", .ShowSettings)
-        a.key(ui.cmd(","))
-        a.enabled(b.settings)
+        item(mut a, "Settings…", .Settings, b.settings)
         a.line()
         a.standard(.Hide)
         a.standard(.HideOthers)
@@ -63,28 +72,14 @@ fn Bar.menus(b: Bar) -> ui.Menu<Msg> {
         e.standard(.SelectAll)
     }
     m.menu("View") { mut w =>
-        w.item("Find Component…", .Find)
-        w.key(ui.cmd("f"))
-        w.enabled(b.page)
-        w.item("Command Palette…", .ShowPalette)
-        w.key(ui.cmd("k"))
-        w.enabled(b.page)
-        w.item("Previous Component", .Step(-1))
-        w.key(ui.cmd("["))
-        w.enabled(b.page)
-        w.item("Next Component", .Step(1))
-        w.key(ui.cmd("]"))
-        w.enabled(b.page)
+        item(mut w, "Find Component…", .Find, b.page)
+        item(mut w, "Command Palette…", .Palette, b.page)
+        item(mut w, "Previous Component", .PreviousExample, b.page)
+        item(mut w, "Next Component", .NextExample, b.page)
         w.line()
-        w.item("Reset Example", .ResetExample)
-        w.key(ui.cmd("r"))
-        w.enabled(b.reset)
-        w.item("Toggle Sidebar", .Toggle(.Side))
-        w.key(ui.keys(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }))
-        w.enabled(b.page)
-        w.item(b.inspector, .Toggle(.Info))
-        w.key(ui.cmd_shift("d"))
-        w.enabled(b.contents)
+        item(mut w, "Reset Example", .Reset, b.reset)
+        item(mut w, "Toggle Sidebar", .Sidebar, b.page)
+        item(mut w, b.inspector, .Inspector, b.contents)
         w.line()
         w.standard(.FullScreen)
     }

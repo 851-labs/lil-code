@@ -59,7 +59,10 @@ fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
             w: .Fixed(lead), h: .Hug, justify: .SpaceBetween, pad: ui.Insets { left: 96.0 }
         }
         v.row("buttons", buttons) { mut v =>
-            let side = Round { pane: .Side, id: s.glass + 1, name: "Toggle sidebar  ⌃⌘S", symbol: .SidebarLeft }
+            let side = Round {
+                pane: .Side, id: s.glass + 1, name: client.shortcuts.Shortcut.Sidebar.tip("Toggle sidebar")
+                symbol: .SidebarLeft
+            }
             s.round("sidebar", side, p, mut v)
             s.actions(p, mut v)
         }
@@ -73,7 +76,10 @@ fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     if !s.is_fresh() {
         let end = ui.Box { h: .Fixed(BAR), align: .Center, justify: .End, pad: ui.Insets { right: kit.SPACE_M } }
         v.row("trailing", end) { mut v =>
-            let info = Round { pane: .Info, id: s.glass + 3, name: "Toggle inspector  ⇧⌘D", symbol: .SidebarRight }
+            let info = Round {
+                pane: .Info, id: s.glass + 3, name: client.shortcuts.Shortcut.Inspector.tip("Toggle inspector")
+                symbol: .SidebarRight
+            }
             s.round("inspector", info, p, mut v)
         }
     }
@@ -82,7 +88,9 @@ fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
 priv const EDGE: f32 = 14.0
 
 priv fn Window.actions(s: Window, p: kit.Palette, mut v: ui.View<Msg>) {
-    let names: [str; 2] = ["Open command palette  ⌘K", "New thread  ⌘N"]
+    let names: [str; 2] = [
+        client.shortcuts.Shortcut.Palette.tip("Open command palette"), client.shortcuts.Shortcut.New.tip("New thread")
+    ]
     let both: [kit.ToolbarAction; 2] = [
         kit.ToolbarAction { symbol: .Magnifyingglass, name: names[0].clone() }
         kit.ToolbarAction { symbol: .SquareAndPencil, name: names[1].clone() }

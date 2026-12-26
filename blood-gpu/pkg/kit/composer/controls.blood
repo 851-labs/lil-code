@@ -124,7 +124,7 @@ fn Desk.draw(d: Desk, mut v: ui.View<Msg>, w: f32, h: f32) {
                 let mw = v.spring("model w", d.fit.row.model, ui.motion.SETTLE)
                 d.face(mut v, .Model, m, d.fit.model, mw)
             }
-            primary(mut v, d.setup.primary, ready(d.s, d.setup), d.s.tips, d.p, .Panel)
+            primary(mut v, d.setup.primary, d.setup.keys, ready(d.s, d.setup), d.s.tips, d.p, .Panel)
         }
     }
     v.col("leading", foot) { mut v =>
@@ -224,7 +224,9 @@ fn Desk.notice(d: Desk, mut v: ui.View<Msg>, n: Notice, most: f32) {
 
 /// The round button that sends or stops, `ROUND` points wide. `on` lets it do its work. The arrow leaves
 /// upward as the square grows in its place, and comes back as it shrinks.
-pub fn primary(mut v: ui.View<Msg>, does: Primary, on: bool, tips: kit.Tips, p: kit.Palette, ground: Ground) {
+pub fn primary(
+    mut v: ui.View<Msg>, does: Primary, keys: Keys, on: bool, tips: kit.Tips, p: kit.Palette, ground: Ground
+) {
     let t = if ground is .Panel { tones(p) } else { page_tones(p) }
     let stop = v.spring("stop", if does is .Stop { 1.0 } else { 0.0 }, kit.SWAP)
     let lit = ui.clamp01(v.spring("lit", if on { 1.0 } else { 0.0 }, ui.motion.SNAP))
@@ -237,12 +239,13 @@ pub fn primary(mut v: ui.View<Msg>, does: Primary, on: bool, tips: kit.Tips, p: 
     })
     v.stack("send", ui.Box { w: .Fixed(ROUND), h: .Fixed(ROUND), style: look }) { mut v =>
         let tip = match does {
-            .Send => "Send  ⌘↩   or   ↩", .Stop => "Stop  ⌃⌘.", .Waiting => "Respond to the pending request first"
+            .Send => kit.tip_text("Send", keys.send), .Stop => kit.tip_text("Stop", keys.stop)
+            .Waiting => "Respond to the pending request first"
         }
         if on { v.on_click(.Press) }
         v.describe_role(.Button)
-        let keys = kit.tip_parts(tip).1
-        v.describe_help(if does is .Stop { "Stop" } else { "Send" }, if keys == "" { tip } else { keys })
+        let said = kit.tip_parts(tip).1
+        v.describe_help(if does is .Stop { "Stop" } else { "Send" }, if said == "" { tip } else { said })
         v.describe(if on { 0u8 } else { ui.DISABLED }, "")
         let me = v.scope_id()
         kit.tip_for(mut v, me, tips, tip) { move m => .Tip(move m) }

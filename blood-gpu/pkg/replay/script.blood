@@ -54,7 +54,7 @@ priv fn fixed(points: f64) -> i32 { (points * 16.0).round().to_i32() }
 priv fn pointer(kind: u32, x: f64, y: f64) -> Act { .Event { kind, mods: 0, a: fixed(x), b: fixed(y) } }
 
 /// The host's code for a key's name.
-fn key_code(name: str) -> i32 fails { std.Malformed } {
+priv fn key_code(name: str) -> i32 fails { std.Malformed } {
     match name {
         "tab" => 9, "enter" => 13, "escape" => 27, "space" => 32, "backspace" => 127
         "up" => 0xF700, "down" => 0xF701, "left" => 0xF702, "right" => 0xF703

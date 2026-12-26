@@ -137,7 +137,7 @@ priv fn toolbar(s: State, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     if a.right > 76.0 {
         label(mut v, "contents", "Table of Contents", split + 18.0, mid - 10.5, a.right - 78.0, font, p.label)
     }
-    let side = Round { key: "sidebar", id: GLASS + 1, name: SIDEBAR_TIP, symbol: .SidebarLeft, x: 90.0 }
+    let side = Round { key: "sidebar", id: GLASS + 1, name: sidebar_tip(), symbol: .SidebarLeft, x: 90.0 }
     round(side, p, mut v, .Toggle(.Side))
     if story.has_contents() {
         let contents = Round {

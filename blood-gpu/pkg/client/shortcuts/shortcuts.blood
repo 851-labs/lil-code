@@ -1,0 +1,153 @@
+/// Every shortcut of the app. A window binds its keys from here, and the hints in the command palette and in tooltips,
+/// what VoiceOver says of them and the list in Settings are made from the same keys. What a shortcut does is up to
+/// the window: each has a function `act`.
+namespace client.shortcuts
+
+/// A key with its modifiers.
+@derive(Copy, Eq) pub struct Chord { key: ui.KeyIn, mods: ui.Mods }
+
+/// As macOS writes it, such as "⇧⌘D".
+pub fn Chord.label(c: Chord) -> str {
+    let out = ""
+    if c.mods.ctrl { out.push("⌃") }
+    if c.mods.opt { out.push("⌥") }
+    if c.mods.shift { out.push("⇧") }
+    if c.mods.cmd { out.push("⌘") }
+    out.push(key_name(c.key))
+    out
+}
+
+/// For a menu.
+pub fn Chord.menu(c: Chord) -> ui.KeyChord { ui.keys(c.key, c.mods) }
+
+priv fn key_name(key: ui.KeyIn) -> str {
+    match key {
+        .Char { ch } => std.text.from_scalar(if ch >= 'a' && ch <= 'z' { ch - 32 } else { ch })
+        .Enter => "↩", .Tab => "Tab", .Escape => "Esc", .Space => "Space", .Backspace => "⌫", .Delete => "⌦"
+        .Up => "↑", .Down => "↓", .Left => "←", .Right => "→"
+        .Home => "↖", .End => "↘", .PageUp => "⇞", .PageDown => "⇟", .Insert => "Insert"
+        .F { n } => "F$n", .Hotkey { .. } => ""
+    }
+}
+
+@derive(Copy, Eq, Show) pub enum Shortcut {
+    Back, Forward, Previous, Next, Nth
+    New, Send, Newline, Review, Stop
+    Palette, Sidebar, Inspector, Settings
+    General, Accounts, Shortcuts, NextSection, PreviousSection
+    Find, PreviousExample, NextExample, Reset
+    Close, Minimize, Hide, Quit
+    Undo, Redo, Cut, Copy, Paste, SelectAll
+}
+
+/// In the order of the list in Settings.
+pub const ALL: [Shortcut; 33] = [
+    .Back, .Forward, .Previous, .Next, .Nth, .New, .Send, .Newline, .Review, .Stop, .Palette, .Sidebar, .Inspector,
+    .Settings, .General, .Accounts, .Shortcuts, .NextSection, .PreviousSection, .Find, .PreviousExample, .NextExample,
+    .Reset, .Close, .Minimize, .Hide, .Quit, .Undo, .Redo, .Cut, .Copy, .Paste, .SelectAll,
+]
+
+@derive(Copy, Eq, Show) enum Group { Navigation, Threads, Window, Settings, Pixelbook, Application, Editing }
+const GROUPS: [Group; 7] = [.Navigation, .Threads, .Window, .Settings, .Pixelbook, .Application, .Editing]
+
+fn Group.name(g: Group) -> str {
+    match g {
+        .Navigation => "Navigation", .Threads => "Threads", .Window => "Window", .Settings => "In Settings"
+        .Pixelbook => "In Pixelbook", .Application => "Application", .Editing => "Editing"
+    }
+}
+
+/// Where it is listed, what it is called there, and its keys. A hint shows the first.
+priv struct Row { group: Group, title: str, key: Chord, other: Option<Chord> = .None }
+priv fn row(group: Group, move title: str, key: ui.KeyIn, mods: ui.Mods) -> Row {
+    Row { group, title, key: Chord { key, mods } }
+}
+
+priv fn Shortcut.row(s: Shortcut) -> Row {
+    let cmd = ui.Mods { cmd: true }
+    let shift = ui.Mods { cmd: true, shift: true }
+    let opt = ui.Mods { cmd: true, opt: true }
+    let ctrl = ui.Mods { cmd: true, ctrl: true }
+    match s {
+        .Back => row(.Navigation, "Back", .Char { ch: '[' }, cmd)
+        .Forward => row(.Navigation, "Forward", .Char { ch: ']' }, cmd)
+        .Previous => row(.Navigation, "Previous Sidebar Item", .Char { ch: '[' }, shift).or(.Up, opt)
+        .Next => row(.Navigation, "Next Sidebar Item", .Char { ch: ']' }, shift).or(.Down, opt)
+        // The first of nine, see `chord`.
+        .Nth => row(.Navigation, "Select Visible Thread", .Char { ch: '1' }, cmd)
+        .New => row(.Threads, "New Thread", .Char { ch: 'n' }, cmd)
+        .Send => row(.Threads, "Send", .Enter, cmd).or(.Enter, ui.Mods {})
+        .Newline => row(.Threads, "Insert a New Line", .Enter, ui.Mods { shift: true })
+        .Review => row(.Threads, "Review Request", .Char { ch: 'r' }, shift)
+        .Stop => row(.Threads, "Stop", .Char { ch: '.' }, ctrl)
+        .Palette => row(.Window, "Command Palette…", .Char { ch: 'k' }, cmd)
+        .Sidebar => row(.Window, "Toggle Sidebar", .Char { ch: 's' }, ctrl)
+        .Inspector => row(.Window, "Toggle Inspector", .Char { ch: 'd' }, shift)
+        .Settings => row(.Window, "Settings…", .Char { ch: '.' }, cmd).or(.Char { ch: ',' }, cmd)
+        .General => row(.Settings, "General", .Char { ch: '1' }, cmd)
+        .Accounts => row(.Settings, "Accounts", .Char { ch: '2' }, cmd)
+        .Shortcuts => row(.Settings, "Shortcuts", .Char { ch: '3' }, cmd)
+        .NextSection => row(.Settings, "Next Section", .Tab, ui.Mods { ctrl: true })
+        .PreviousSection => row(.Settings, "Previous Section", .Tab, ui.Mods { ctrl: true, shift: true })
+        .Find => row(.Pixelbook, "Find Component…", .Char { ch: 'f' }, cmd)
+        .PreviousExample => row(.Pixelbook, "Previous Component", .Char { ch: '[' }, cmd)
+        .NextExample => row(.Pixelbook, "Next Component", .Char { ch: ']' }, cmd)
+        .Reset => row(.Pixelbook, "Reset Example", .Char { ch: 'r' }, cmd)
+        .Close => row(.Application, "Close Window", .Char { ch: 'w' }, cmd)
+        .Minimize => row(.Application, "Minimize", .Char { ch: 'm' }, cmd)
+        .Hide => row(.Application, "Hide Application", .Char { ch: 'h' }, cmd)
+        .Quit => row(.Application, "Quit Application", .Char { ch: 'q' }, cmd)
+        .Undo => row(.Editing, "Undo", .Char { ch: 'z' }, cmd)
+        .Redo => row(.Editing, "Redo", .Char { ch: 'z' }, shift)
+        .Cut => row(.Editing, "Cut", .Char { ch: 'x' }, cmd)
+        .Copy => row(.Editing, "Copy", .Char { ch: 'c' }, cmd)
+        .Paste => row(.Editing, "Paste", .Char { ch: 'v' }, cmd)
+        .SelectAll => row(.Editing, "Select All", .Char { ch: 'a' }, cmd)
+    }
+}
+/// With another key for the same.
+priv fn Row.or(move r: Row, key: ui.KeyIn, mods: ui.Mods) -> Row {
+    r.other = .Some(Chord { key, mods })
+    r
+}
+
+fn Shortcut.group(s: Shortcut) -> Group { s.row().group }
+fn Shortcut.title(s: Shortcut) -> str { s.row().title }
+/// One of its keys, counted from 0.
+priv fn Shortcut.chord(s: Shortcut, i: u64) -> Option<Chord> {
+    let r = s.row()
+    if s is .Nth {
+        return if i < 9 { .Some(Chord { key: .Char { ch: '1' + i.to_u32() }, mods: r.key.mods }) } else { .None }
+    }
+    match i { 0 => .Some(r.key), 1 => r.other, _ => .None }
+}
+pub fn Shortcut.chords(s: Shortcut) -> Vec<Chord> {
+    let out: Vec<Chord> = []
+    while s.chord(out.len()) is .Some(c) { out.push(c) }
+    out
+}
+
+/// Its first key, for a hint.
+pub fn Shortcut.hint(s: Shortcut) -> str { s.row().key.label() }
+
+/// All its keys.
+pub fn Shortcut.keys(s: Shortcut) -> str {
+    let all = [c.label() for c in s.chords()]
+    if s is .Nth { "${all[0]}–${all[all.len() - 1]}" } else { std.text.join(all, "   or   ") }
+}
+
+/// A tooltip: the control's name with the hint.
+pub fn Shortcut.tip(s: Shortcut, name: str) -> str { kit.tip_text(name, s.hint()) }
+
+/// Binds the keys of every shortcut that `act` has a message for. It also gets the number of the key, for `Nth`.
+/// A key without ⌘ or ⌃, such as Return, belongs to the text that has the keyboard.
+pub fn bind<Msg>(mut v: ui.View<Msg>, act: |Shortcut, u64| -> Option<Msg>) {
+    for s in ALL {
+        if act(s, 0) is .None { continue }
+        let i: u64 = 0
+        while s.chord(i) is .Some(c) {
+            if c.mods.cmd || c.mods.ctrl { if act(s, i) is .Some(msg) { v.key(c.key, c.mods, msg) } }
+            i += 1
+        }
+    }
+}

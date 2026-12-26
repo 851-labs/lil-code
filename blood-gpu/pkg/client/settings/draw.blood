@@ -78,7 +78,9 @@ priv fn Settings.toolbar(s: Settings, p: kit.Palette, mut v: ui.View<Msg>) {
     v.row("line", ui.Box {
         h: .Fixed(BAR), gap: 10.0 + kit.CELL, align: .Center, pad: ui.Insets { left: SIDE + kit.SPACE_S, right: 20.0 }
     }) { mut v =>
-        let names: [str; 2] = [kit.tip_text("Back", "⌘["), kit.tip_text("Forward", "⌘]")]
+        let names: [str; 2] = [
+            client.shortcuts.Shortcut.Back.tip("Back"), client.shortcuts.Shortcut.Forward.tip("Forward")
+        ]
         kit.toolbar_history(
             mut v, "history", "Settings history",
             kit.History {

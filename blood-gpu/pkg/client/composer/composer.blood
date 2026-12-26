@@ -152,6 +152,11 @@ priv fn Composer.settle(mut c: Composer, app: model.window.App, mut cmds: ui.Cmd
     if !(context_choices(app, c.hidden) is .Some(shown) && !shown.locked) { c.bar.dismiss(mut cmds) }
 }
 
+/// The shortcuts that the round button names.
+pub fn shortcuts() -> kit.composer.Keys {
+    kit.composer.Keys { send: client.shortcuts.Shortcut.Send.keys(), stop: client.shortcuts.Shortcut.Stop.keys() }
+}
+
 /// What the panel shows for `app`. Its menus are left out: they cost a list each, and `with_menu` adds the
 /// one that is open.
 pub fn Composer.setup(c: Composer, app: model.window.App) -> kit.composer.Setup {
@@ -169,6 +174,7 @@ pub fn Composer.setup(c: Composer, app: model.window.App) -> kit.composer.Setup 
         connecting: if harness.connecting_to is .Some(tool) { tool.title() } else { "" }
         notice: c.notice(app)
         primary, allowed, read_only: !editable(app), attach: false
+        keys: shortcuts()
         files: [parcel_of(f) for f in app.draft().files], takes_files: app.takes_files()
     }
 }

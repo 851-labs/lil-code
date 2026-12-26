@@ -31,6 +31,9 @@ pub struct Notice { title: str, inline: bool = false, action: bool = false }
 
 @derive(Copy, Eq, Show) pub enum Primary { Send, Stop, Waiting }
 
+/// The shortcuts of the round button, for its tip and VoiceOver. The owner binds the keys, so it says which.
+pub struct Keys { send: str = "", stop: str = "" }
+
 /// What the app knows and the composer shows.
 pub struct Setup {
     prompt: str = "Ask anything…"
@@ -42,6 +45,7 @@ pub struct Setup {
     connecting: str = ""
     notice: Option<Notice> = .None
     primary: Primary = .Send
+    keys: Keys = Keys {}
     /// Whether the app lets the round button do its work now.
     allowed: bool = true
     /// The text shows and can be copied, but not changed.

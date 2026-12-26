@@ -2,29 +2,25 @@
 namespace client.window
 
 /// `hint` is the shortcut, or what the command belongs to. `keywords` are found by a search too.
-pub struct Command {
-    title: str, symbol: kit.Symbol, msg: Msg, hint: str = "", keywords: str = "", key: Option<ui.KeyChord> = .None
+pub struct Command { title: str, symbol: kit.Symbol, msg: Msg, hint: str = "", keywords: str = "" }
+
+/// The command of a shortcut.
+priv fn add(mut out: Vec<Command>, s: client.shortcuts.Shortcut, title: str, symbol: kit.Symbol, keywords: str) {
+    let .Some(msg) = act(s, 0) else { return }
+    out.push(Command { title: title.clone(), symbol: symbol.clone(), msg, hint: s.hint(), keywords: keywords.clone() })
 }
 
 /// The commands that work now, the usual ones first.
 pub fn Window.commands(w: Window) -> Vec<Command> {
-    let out = [Command {
-        title: "New thread", symbol: .SquareAndPencil, hint: "⌘N", key: .Some(ui.cmd("n"))
-        keywords: "create conversation", msg: .New
-    }]
+    let out: Vec<Command> = []
+    add(mut out, .New, "New thread", .SquareAndPencil, "create conversation")
     if !w.is_fresh() { w.add_turn_commands(mut out) }
     w.add_app_commands(mut out)
     w.add_draft_commands(mut out)
     w.add_history_commands(mut out)
     if !w.sidebar.threads().is_empty() {
-        out.push(Command {
-            title: "Previous sidebar item", symbol: .ArrowUp, hint: "⇧⌘[", key: .Some(ui.cmd_shift("["))
-            keywords: "thread", msg: .Beside(.Previous)
-        })
-        out.push(Command {
-            title: "Next sidebar item", symbol: .ArrowDown, hint: "⇧⌘]", key: .Some(ui.cmd_shift("]"))
-            keywords: "thread", msg: .Beside(.Next)
-        })
+        add(mut out, .Previous, "Previous sidebar item", .ArrowUp, "thread")
+        add(mut out, .Next, "Next sidebar item", .ArrowDown, "thread")
     }
     out
 }
@@ -32,41 +28,22 @@ pub fn Window.commands(w: Window) -> Vec<Command> {
 /// What can be done with the conversation and its turn.
 priv fn Window.add_turn_commands(w: Window, mut out: Vec<Command>) {
     let app = w.work.app
-    if app.can_stop() {
-        out.push(Command {
-            title: "Stop current turn", symbol: .StopCircle, hint: "⌃⌘."
-            key: .Some(chord('.', ui.Mods { cmd: true, ctrl: true })), msg: .Stop
-        })
-    }
+    if app.can_stop() { add(mut out, .Stop, "Stop current turn", .StopCircle, "") }
     if app.can_retry() { out.push(Command { title: "Retry failed turn", symbol: .ArrowClockwise, msg: .Retry }) }
-    if app.phase() is .Waiting(_) {
-        out.push(Command {
-            title: "Review approval", symbol: .CheckmarkShield, hint: "⇧⌘R", key: .Some(ui.cmd_shift("r"))
-            msg: .Review
-        })
-    }
+    if app.phase() is .Waiting(_) { add(mut out, .Review, "Review approval", .CheckmarkShield, "") }
     let shown = w.panes.sizes(w.wide).right > 0.0
-    out.push(Command {
-        title: if shown { "Hide inspector" } else { "Show inspector" }, symbol: .SidebarRight
-        hint: "⇧⌘D", key: .Some(ui.cmd_shift("d")), keywords: "review changes diff files patch"
-        msg: .Toggle(.Info)
-    })
+    let title = if shown { "Hide inspector" } else { "Show inspector" }
+    add(mut out, .Inspector, title, .SidebarRight, "review changes diff files patch")
 }
 
 priv fn Window.add_app_commands(w: Window, mut out: Vec<Command>) {
-    out.push(Command {
-        title: "Settings…", symbol: .Gearshape, hint: "⌘.", key: .Some(ui.cmd("."))
-        keywords: "preferences general shortcuts", msg: .Settings(.General)
-    })
+    add(mut out, .Settings, "Settings…", .Gearshape, "preferences general shortcuts")
     out.push(Command {
         title: "Manage accounts", symbol: .PersonCropCircle, keywords: "host connections provider"
         msg: .Settings(.Accounts)
     })
     let shown = w.panes.sizes(w.wide).left > 0.0
-    out.push(Command {
-        title: if shown { "Hide sidebar" } else { "Show sidebar" }, symbol: .SidebarLeft, hint: "⌃⌘S"
-        key: .Some(chord('s', ui.Mods { cmd: true, ctrl: true })), msg: .Toggle(.Side)
-    })
+    add(mut out, .Sidebar, if shown { "Hide sidebar" } else { "Show sidebar" }, .SidebarLeft, "")
 }
 
 /// The newest message, or where a new conversation works, and what it may do.
@@ -93,20 +70,9 @@ priv fn Window.add_draft_commands(w: Window, mut out: Vec<Command>) {
 }
 
 priv fn Window.add_history_commands(w: Window, mut out: Vec<Command>) {
-    if w.work.can_go(.Back) {
-        out.push(Command {
-            title: "Back", symbol: .ChevronBackward, hint: "⌘[", key: .Some(ui.cmd("["))
-            keywords: "history previous", msg: .Go(.Back)
-        })
-    }
-    if w.work.can_go(.Forward) {
-        out.push(Command {
-            title: "Forward", symbol: .ChevronForward, hint: "⌘]", key: .Some(ui.cmd("]")), keywords: "history next"
-            msg: .Go(.Forward)
-        })
-    }
+    if w.work.can_go(.Back) { add(mut out, .Back, "Back", .ChevronBackward, "history previous") }
+    if w.work.can_go(.Forward) { add(mut out, .Forward, "Forward", .ChevronForward, "history next") }
 }
-priv fn chord(ch: u32, mods: ui.Mods) -> ui.KeyChord { ui.KeyChord { key_code: ch, mods: ui.mods_to_bits(mods) } }
 
 /// The same for the palette.
 fn Window.palette_actions(w: Window) -> Vec<kit.PaletteAction> {
@@ -115,28 +81,23 @@ fn Window.palette_actions(w: Window) -> Vec<kit.PaletteAction> {
     } for c in w.commands()]
 }
 
+/// What a shortcut does in this window. The others belong to Settings, Pixelbook, the menu bar or the text.
+fn act(s: client.shortcuts.Shortcut, nth: u64) -> Option<Msg> {
+    match s {
+        .Back => .Some(.Go(.Back)), .Forward => .Some(.Go(.Forward))
+        .Previous => .Some(.Beside(.Previous)), .Next => .Some(.Beside(.Next)), .Nth => .Some(.Nth(nth))
+        .New => .Some(.New), .Send => .Some(.Send), .Review => .Some(.Review), .Stop => .Some(.Stop)
+        .Palette => .Some(.Commands), .Sidebar => .Some(.Toggle(.Side)), .Inspector => .Some(.Toggle(.Info))
+        .Settings => .Some(.Settings(.General))
+        .Newline | .General | .Accounts | .Shortcuts | .NextSection | .PreviousSection => .None
+        .Find | .PreviousExample | .NextExample | .Reset | .Close | .Minimize | .Hide | .Quit => .None
+        .Undo | .Redo | .Cut | .Copy | .Paste | .SelectAll => .None
+    }
+}
+
 fn Window.keys(w: Window, mut v: ui.View<Msg>) {
     if !w.frame.shortcuts { return }
-    v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .Commands)
     // The palette has the keyboard while it is open.
-    if w.palette.open { return }
-    let cmd = ui.Mods { cmd: true }
-    let shift = ui.Mods { cmd: true, shift: true }
-    let ctrl = ui.Mods { cmd: true, ctrl: true }
-    v.key(.Char { ch: 'n' }, cmd, .New)
-    v.key(.Enter, cmd, .Send)
-    v.key(.Char { ch: 'r' }, shift, .Review)
-    v.key(.Char { ch: '.' }, ctrl, .Stop)
-    v.key(.Char { ch: 's' }, ctrl, .Toggle(.Side))
-    v.key(.Char { ch: 'd' }, shift, .Toggle(.Info))
-    v.key(.Char { ch: ',' }, cmd, .Settings(.General))
-    v.key(.Char { ch: '.' }, cmd, .Settings(.General))
-    v.key(.Char { ch: '[' }, cmd, .Go(.Back))
-    v.key(.Char { ch: ']' }, cmd, .Go(.Forward))
-    let beside = ui.Mods { cmd: true, opt: true }
-    v.key(.Char { ch: '[' }, shift, .Beside(.Previous))
-    v.key(.Char { ch: ']' }, shift, .Beside(.Next))
-    v.key(.Up, beside, .Beside(.Previous))
-    v.key(.Down, beside, .Beside(.Next))
-    for i in 0..9u64 { v.key(.Char { ch: '1' + i.to_u32() }, cmd, .Nth(i)) }
+    let open = w.palette.open
+    client.shortcuts.bind(mut v) { s, nth => if open && s != .Palette { .None } else { act(s, nth) } }
 }

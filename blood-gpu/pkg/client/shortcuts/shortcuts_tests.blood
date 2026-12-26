@@ -1,0 +1,48 @@
+/// The table of shortcuts.
+namespace client.shortcuts
+
+test "the shortcuts are those of the Mac app" {
+    let all = ""
+    for g in GROUPS {
+        all.push("${g.name()}:")
+        for s in ALL { if s.group() == g { all.push(" ${s.title()} ${s.keys()},") } }
+        all.push("\n")
+    }
+    assert all == """
+        Navigation: Back ⌘[, Forward ⌘], Previous Sidebar Item ⇧⌘[   or   ⌥⌘↑, Next Sidebar Item ⇧⌘]   or   ⌥⌘↓, Select Visible Thread ⌘1–⌘9,
+        Threads: New Thread ⌘N, Send ⌘↩   or   ↩, Insert a New Line ⇧↩, Review Request ⇧⌘R, Stop ⌃⌘.,
+        Window: Command Palette… ⌘K, Toggle Sidebar ⌃⌘S, Toggle Inspector ⇧⌘D, Settings… ⌘.   or   ⌘,,
+        In Settings: General ⌘1, Accounts ⌘2, Shortcuts ⌘3, Next Section ⌃Tab, Previous Section ⌃⇧Tab,
+        In Pixelbook: Find Component… ⌘F, Previous Component ⌘[, Next Component ⌘], Reset Example ⌘R,
+        Application: Close Window ⌘W, Minimize ⌘M, Hide Application ⌘H, Quit Application ⌘Q,
+        Editing: Undo ⌘Z, Redo ⇧⌘Z, Cut ⌘X, Copy ⌘C, Paste ⌘V, Select All ⌘A,
+
+        """
+}
+
+/// A page that answers every shortcut and notes which it was.
+struct Page { heard: Vec<(Shortcut, u64)> = [] }
+@derive(Copy) struct Heard { which: Shortcut, nth: u64 }
+impl ui.App<Heard> for Page {
+    fn draw(_s: Page, mut v: ui.View<Heard>) { bind(mut v) { s, nth => .Some(Heard { which: s, nth }) } }
+    fn on(mut s: Page, msg: Heard, mut _cmds: ui.Cmds<Heard>) { s.heard.push((msg.which, msg.nth)) }
+}
+
+test "the keys that a label shows are those that a window answers to" {
+    let d = kit.testing.Desk.open(200.0, 100.0, Page {})
+    for s in ALL {
+        let chords = s.chords()
+        for i in 0..chords.len() {
+            d.page.heard.clear()
+            d.key(chords[i].key, chords[i].mods)
+            if !chords[i].mods.cmd && !chords[i].mods.ctrl {
+                assert d.page.heard.is_empty()
+                continue
+            }
+            // Some windows give the same keys something else to do.
+            assert d.page.heard.len() == 1
+            let (which, nth) = d.page.heard[0]
+            assert which.chords()[nth] == chords[i]
+        }
+    }
+}
