@@ -80,10 +80,17 @@ pub fn State.take_events(mut s: State) -> Vec<terminal.Event> { s.screen.take_ev
 
 /// Takes what the program wrote next. Answers what it has to get back.
 pub fn State.feed(mut s: State, bytes: [u8], now: u64) -> str {
-    let (first, was) = (s.screen.first(), s.screen.is_alternate())
+    let (first, switches) = (s.screen.first(), s.screen.switches())
     s.screen.feed(bytes)
-    let gone = if was == s.screen.is_alternate() { s.screen.first() - first } else { 0 }
-    s.settle(gone, now)
+    if switches == s.screen.switches() {
+        s.settle(s.screen.first() - first, now)
+    } else {
+        // Places on one screen mean nothing on the other.
+        s.hand = Hand {}
+        s.hover = .None
+        s.follow = true
+        s.settle(0, now)
+    }
     s.beat += 1
     std.text.from_utf8_lossy(s.screen.take_replies().view_of())
 }

@@ -120,6 +120,18 @@ test "on the alternate screen the wheel sends arrow keys" {
     assert heard(mut d) == "\u{1b}[A\u{1b}[A\u{1b}[A"
 }
 
+test "another screen starts without a selection, whatever happened to the one before" {
+    let d = room_with(b"")
+    for _ in 0..60 { write(mut d, "a line that takes two rows of the terminal ".repeat(3)) }
+    write(mut d, b"\x1b[?1049h")
+    d.say(.SelectAll)
+    assert d.page.term.hand.selection is .Some(_)
+    d.say(.Sized { cols: 200, rows: 13, h: TERM_H })
+    d.say(.SelectAll)
+    write(mut d, b"\x1b[?1049l\x1b[?1049hnew")
+    assert d.page.term.hand.selection is .None && d.page.term.screen().is_alternate()
+}
+
 /// The Command key, as the host reports it.
 priv const COMMAND: u32 = 1
 

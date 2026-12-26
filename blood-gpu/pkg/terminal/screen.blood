@@ -76,6 +76,8 @@ struct Parked { grid: Grid, cursor: Point, saved: Saved }
 struct Screen {
     grid: Grid
     parked: Option<Parked> = .None
+    /// How often it went to the alternate screen or back.
+    switches: u64 = 0
     pool: Pool = Pool.new()
     cols: u64
     x: u64 = 0
@@ -416,8 +418,9 @@ fn Screen.reset(mut s: Screen) {
 fn Screen.enter_alternate(mut s: Screen) {
     if s.parked is .Some(_) { return }
     let blank = Grid.new(s.height(), 0)
-    blank.clock = s.grid.clock
-    // Rows of the two never share a number, or a view would take one for the other.
+    s.switches += 1
+    // Rows of the two can share a number, but never with the same revision.
+    blank.clock = s.grid.clock + 1
     blank.dropped = s.grid.dropped + s.grid.len()
     for y in 0..blank.height { blank.clear(y, Cell {}, s.cols) }
     let main = std.mem.replace(mut s.grid, move blank)
@@ -428,7 +431,8 @@ fn Screen.enter_alternate(mut s: Screen) {
 fn Screen.leave_alternate(mut s: Screen) {
     let was: Option<Parked> = std.mem.replace(mut s.parked, .None)
     let .Some(main) = was else { return }
-    let clock = s.grid.clock
+    s.switches += 1
+    let clock = s.grid.clock + 1
     let Parked { grid, cursor, saved } = move main
     s.grid = move grid
     s.grid.clock = clock

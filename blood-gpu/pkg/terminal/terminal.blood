@@ -77,6 +77,8 @@ pub fn Terminal.take_events(mut t: Terminal) -> Vec<Event> { std.mem.replace(mut
 
 /// The colors to name when the program asks.
 pub fn Terminal.set_colors(mut t: Terminal, colors: Colors) { t.screen.colors = colors }
+/// How often it went to the alternate screen or back. Rows have other numbers after that.
+pub fn Terminal.switches(t: Terminal) -> u64 { t.screen.switches }
 pub fn Terminal.colors(t: Terminal) -> Colors { t.screen.colors }
 
 pub fn Terminal.cols(t: Terminal) -> u64 { t.screen.cols }
