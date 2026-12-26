@@ -93,7 +93,11 @@ priv fn Profile.credentials(
     p: Profile
     vacant: bool
 ) -> Credentials needs { Secrets, std.sys.Fs, std.sys.Random } fails { Failure } {
-    let populated = (std.sys.Fs.list(p.path) ?? []).len() > 0
+    let populated = match try std.sys.Fs.list(p.path) {
+        .Ok(found) => !found.is_empty()
+        // Only a folder that isn't there is empty. Any other failure says nothing about what is in it.
+        .Err(e) => if e.kind == .NotFound { false } else { fail problem(.Credentials) }
+    }
     let known = p.registration()?.is_some()
     if vacant && known && !populated { fail problem(.Changed) }
     if Secrets.load(p.key())? is .Some(text) { return std.json.decode<Credentials>(text) ?? fail problem(.Credentials) }

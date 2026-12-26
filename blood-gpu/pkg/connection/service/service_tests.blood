@@ -62,6 +62,21 @@ test "a profile starts once, is remembered and stops only the instance it starte
     }
 }
 
+test "a profile folder that can’t be read is not a new profile" {
+    provide { std.sys.Host, Helper.Fake, Secrets.Memory } {
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let place = std.path.join(folder.path(), "profile")
+        std.sys.Fs.create_dir(place)?
+        std.sys.Fs.create_dir(std.path.join(place, "data"))?
+        restrict("0000", place)?
+        defer { restrict("0700", place) ?? () }
+        let p = Profile.new(place)?
+        assert (try p.ensure(Launch {})) is .Err(f) && f == problem(.Credentials)
+        assert Secrets.load(sha256_hex(place))? is .None
+    }
+}
+
 test "a profile needs a plain full path" {
     assert (try Profile.new("relative")).is_err()
     assert (try Profile.new("/a/../b")).is_err()
