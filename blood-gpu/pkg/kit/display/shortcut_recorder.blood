@@ -10,41 +10,6 @@
 /// ```
 namespace kit
 
-/// A key with its modifiers.
-@derive(Copy, Eq) pub struct Chord { pub key: ui.KeyIn, pub mods: ui.Mods = ui.Mods {} }
-
-/// As macOS writes it, such as "⇧⌘D".
-pub fn Chord.label(c: Chord) -> str { "${mods_label(c.mods)}${key_label(c.key)}" }
-/// For a menu.
-pub fn Chord.menu(c: Chord) -> ui.KeyChord { ui.keys(c.key, c.mods) }
-/// Whether an app can have it: with ⌘ or ⌃, or a function key. The rest is for typing and moving around.
-pub fn Chord.is_shortcut(c: Chord) -> bool {
-    match c.key {
-        .Hotkey { .. } | .Command { .. } => false
-        .F { .. } => true
-        _ => c.mods.cmd || c.mods.ctrl
-    }
-}
-
-/// In Apple's order: "⌃⌥⇧⌘".
-priv fn mods_label(m: ui.Mods) -> str {
-    let out = ""
-    if m.ctrl { out.push("⌃") }
-    if m.opt { out.push("⌥") }
-    if m.shift { out.push("⇧") }
-    if m.cmd { out.push("⌘") }
-    out
-}
-priv fn key_label(key: ui.KeyIn) -> str {
-    match key {
-        .Char { ch } => std.text.from_scalar(if ch >= 'a' && ch <= 'z' { ch - 32 } else { ch })
-        .Enter => "↩", .Tab => "Tab", .Escape => "Esc", .Space => "Space", .Backspace => "⌫", .Delete => "⌦"
-        .Up => "↑", .Down => "↓", .Left => "←", .Right => "→"
-        .Home => "↖", .End => "↘", .PageUp => "⇞", .PageDown => "⇟", .Insert => "Insert"
-        .F { n } => "F$n", .Hotkey { .. } | .Command { .. } => ""
-    }
-}
-
 /// Which recorder listens, and what is held down there.
 @derive(Copy) pub struct Recorder {
     pub at: ui.Id = ui.Id.none()
