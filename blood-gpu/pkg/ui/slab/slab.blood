@@ -1429,6 +1429,8 @@ pub struct Shown {
     /// True when any live node in this committed frame declares `hover_opacity`, `pressed_opacity`, or `inherit_hover`.
     has_hover_effects: bool = false
     cancel_ime: bool = false
+    /// Every key comes to a `View.any_key` or `View.hold_keys` that no dialog covers.
+    holds_keys: bool = false
     moving: bool = false
     /// A sprung scroll is still settling, whatever any other track is doing.
     scrolling: bool = false
@@ -1524,6 +1526,7 @@ pub fn Shown.clear(mut s: ui.engine.Shown) {
     s.focus_visible = false
     s.has_hover_effects = false
     s.cancel_ime = false
+    s.holds_keys = false
     s.moving = false
     s.scrolling = false
     s.bounds_settled = false

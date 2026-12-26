@@ -1558,6 +1558,7 @@ priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem
             w.last_projects_paint = projects_paint
         }
         w.slab.ran.push(ui.engine.Phase.Paint)
+        w.slab.shown.holds_keys = w.routing.staged.holds_keys(w.slab.v.decl)
         ui.engine.Backend.present(mut shell, w.slab.v.decl, w.slab.shown, w.slab.out, kind)
         w.eph.cancel_ime = false
         if w.auto_confirm {
@@ -4014,7 +4015,7 @@ priv fn bound_scope_key_slot<Msg>(
 }
 
 /// Reports whether a displayed node layer sits behind an active full-viewport modal backdrop.
-priv fn is_behind_modal(top_modal: Option<u32>, layer: ui.engine.DisplayedKey) -> bool {
+fn is_behind_modal(top_modal: Option<u32>, layer: ui.engine.DisplayedKey) -> bool {
     match top_modal {
         .None => false
         .Some(modal_node) => {

@@ -4,9 +4,15 @@ namespace ui.key_first_tests
 @derive(Eq, Show) priv enum Msg { Text(str), Prefix, Split, Dropped, Late }
 
 /// A field, or a terminal that takes every key, under a window whose Ctrl-B waits for another key.
-priv struct Page { terminal: bool = false, waits: bool = false, text: str = "", said: Vec<Msg> = [] }
+priv struct Page { terminal: bool = false, waits: bool = false, sheet: bool = false, records: bool = false, text: str = "", said: Vec<Msg> = [] }
 
 priv fn draw(s: Page, mut v: ui.View<Msg>) {
+    if s.sheet {
+        v.col("sheet", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+            v.col("row", ui.Box { h: .Fixed(20.0) }) { mut v => if s.records { v.hold_keys() } }
+        }
+        v.on_click(.Late)
+    }
     if s.waits {
         v.any_key(.Dropped)
         v.key_first(.Char { ch: '%' }, ui.Mods {}, .Split)
@@ -76,4 +82,20 @@ test "while the window waits every key is its own, and afterwards none is" {
         send(mut w, mut s, .Key { key: .Char { ch: 'x' }, mods: ui.Mods {} })
         assert s.said.len() == 3 && s.said[2] is .Text(_)
     }
+}
+
+test "under a dialog the window waits for no key" {
+    let s = Page {}
+    let w = scene(mut s)
+    send(mut w, mut s, .Key { key: .Char { ch: 'b' }, mods: ui.Mods { ctrl: true } })
+    assert holds(w)
+    s.sheet = true
+    w.invalidate()
+    let _ = w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, draw)
+    assert !holds(w)
+    // A shortcut recorder in the dialog does.
+    s.records = true
+    w.invalidate()
+    let _ = w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, draw)
+    assert holds(w)
 }

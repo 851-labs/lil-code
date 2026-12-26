@@ -601,6 +601,17 @@ fn Routing.prepare_at(mut r: Routing, mut latch: ui.authority.DisplayedLatch, m:
     hover
 }
 
+/// Whether a `View.any_key` or `View.hold_keys` of `d`, whose layers these are, counts: no dialog is over it.
+@budget(max_heap_allocs: 0)
+fn FrameData.holds_keys(f: FrameData, d: Decl) -> bool {
+    if f.keys.len() != d.keys.len() { return false }
+    for i in 0..d.keys.len() {
+        if !(d.keys[i].turn is .Any | .Hold) || f.keys[i].occluded { continue }
+        if !ui.is_behind_modal(f.top_modal, f.keys[i]) { return true }
+    }
+    false
+}
+
 @budget(max_heap_allocs: 0)
 pub fn Routing.submit(mut r: Routing, mut latch: ui.authority.DisplayedLatch, receipt: ui.authority.Submission) -> bool {
     if r.prepared != .Some(receipt.stamp) || !latch.submit(receipt) { return false }
