@@ -62,11 +62,9 @@ fn face<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, radius: f32, dim: f32
             }
             .Loading => v.col("middle", middle) { mut v => kit.spinner(mut v, "spinner", "Loading", 16.0, p) }
             .Missing => v.col("middle", middle) { mut v =>
-                // Black in dark mode too, as in Swift.
-                let black = kit.black(1.0)
-                v.system_symbol(
-                    "photo", kit.Symbol.Photo.name(), 26.0, 14.5, ui.SYMBOL_REGULAR, .Color { color: black }
-                )
+                // Swift leaves it black in dark mode too, where nobody sees it.
+                let ink = ui.IconTint.Color { color: p.secondary }
+                v.system_symbol("photo", kit.Symbol.Photo.name(), 26.0, 14.5, ui.SYMBOL_REGULAR, ink)
             }
         }
         // As in Swift the image starts half a point in, and the edge lies half on the page.

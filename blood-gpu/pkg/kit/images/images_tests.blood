@@ -85,3 +85,8 @@ test "a press opens an image, a pointer that moves drags it out, and Command-C c
     act(mut d, .Key { key: .Char { ch: 'c' }, mods: ui.Mods { cmd: true } })
     assert d.page.lent.len() == 2
 }
+
+test "the symbol for a missing image is in a label's color, which follows dark mode" {
+    let icons = desk().scene.slab.v.decl.icons.clone()
+    assert icons.find_index({ i => i.spec.tint is .Color { color } && color == kit.palette(false).secondary }) is .Some(_)
+}
