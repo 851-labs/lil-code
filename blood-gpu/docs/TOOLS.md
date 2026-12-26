@@ -13,12 +13,15 @@
 ./b hot [miso-ui] [flags]     # open Pixelbook or Miso UI and load every saved change into it
 python3 scripts/measure.py   # time clean and incremental builds, about a minute
 ./b headers                  # write the headers that the engine's C and Metal share with its Blood
+./b sanitize [asan|ubsan|tsan] [folder ...]  # memory errors, undefined behavior and data races in our C
 ./b style                    # line lengths, parameter counts, lint warnings and the order of packages
 ```
 
 `scripts/test-live.sh ../server/target/debug/miso` runs the tests that need a server, on disposable profiles. They have the tag `real-server`, and `./b test` leaves them out. Build the server first, in `../server`.
 
 `./b test pkg/disk` tests a package, a folder or a file by its path. A bare word such as `disk` would mean any function with that name, so `./b test` refuses one that is a package’s folder.
+
+`./b sanitize` runs the tests of each folder with C in it under each sanitizer, one after the other. Run it with the folder after a change to its C, and as a whole before a release. A failure leaves its whole output in `build`. Tests on virtual time can’t run this way, and it says how many.
 
 `./b style` fails when a package has more long lines, functions with over 8 parameters or lint warnings than `scripts/style-allowance.json` lets it have. After a cleanup, `./b style --shrink` lowers the allowance. Never raise it by hand. It also fails when a package’s name isn’t its path, when one is in the folder of an app and something else uses it, when a package in `pkg` is for a single app, when a package or a folder uses one that [STRUCTURE.md](STRUCTURE.md) puts above it, or when a package names one it doesn't use, and when the tables of our own files in [ENGINE.md](ENGINE.md) are out of date. Of `pkg/ui` and `pkg/abi` it checks only that; they and generated bindings are left out of the rest, and so are lines that only a string makes long.
 

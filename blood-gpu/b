@@ -3,8 +3,8 @@
 # editor, ./b file-explorer [FOLDER] shows files, ./b git a repository, ./b pixelbook and ./b miso-ui are the
 # galleries, with ./b review [section of Miso UI ...] and ./b hot [miso-ui]. ./b pictures compares all three with
 # approved pictures. ./b style checks line lengths, parameter counts, lint warnings and what each package and folder
-# uses. ./b drive runs an app without a window for an agent, see ./b drive help.
-# ./b crash-trials ends file jobs in the middle and looks for losses. ./b headers writes the headers
+# uses. ./b drive runs an app without a window for an agent, see ./b drive help. ./b sanitize looks for memory errors
+# and data races. ./b crash-trials ends file jobs in the middle and looks for losses. ./b headers writes the headers
 # that the engine's C and Metal share with its Blood.
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
@@ -81,6 +81,10 @@ test)
     # Those with this tag need a server: scripts/test-live.sh runs them.
     case " $* " in *" --tag "* | *" --tag="*) ;; *) set -- "$@" --skip-tag real-server ;; esac
     exec "$blood" test "$@"
+    ;;
+sanitize)
+    shift
+    exec python3 "$root/scripts/sanitize.py" "$blood" "$@"
     ;;
 style)
     shift
