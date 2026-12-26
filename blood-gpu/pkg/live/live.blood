@@ -5,13 +5,15 @@
 /// - `live.accounts` sets up accounts and projects as the server's owner.
 /// - `live.link` runs all of that in the background and hands over one snapshot at a time.
 /// - `live.desk` turns snapshots into what each window shows, and what a person does into jobs.
+/// - `live.layers` answers the services of the model with the link, one layer for each feature.
 namespace live
 
 /// One of the app's windows at the desk. The desk gives them out.
 @derive(Copy, Eq) pub struct WindowId { pub number: u64 }
 pub fn WindowId.new(number: u64) -> WindowId { WindowId { number } }
 
-/// Brings an answer of the link back to what asked for it. A window's model and the accounts form
-/// count their own requests, as plain numbers.
-@derive(Copy, Eq) pub struct Ticket { pub number: u64 }
+/// Who asked the link for something.
+@derive(Copy, Eq) pub enum Asker { Desk, Accounts }
+/// Brings an answer of the link back to what asked for it. Everyone counts their own.
+@derive(Copy, Eq) pub struct Ticket { pub number: u64, pub asker: Asker = Asker.Desk }
 pub fn Ticket.new(number: u64) -> Ticket { Ticket { number } }

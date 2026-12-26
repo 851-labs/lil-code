@@ -11,7 +11,7 @@ priv fn failed(r: Result<model.AccountId, live.service.Failure>) -> Option<live.
 }
 
 /// A setup in `folder` whose Codex and Claude Code programs do nothing.
-priv fn new_setup(folder: str) -> live.sync.LinkConfig needs { std.sys.Fs } fails { std.sys.IoError } {
+fn new_setup(folder: str) -> live.sync.LinkConfig needs { std.sys.Fs } fails { std.sys.IoError } {
     let root = std.sys.Fs.resolve(folder)?
     install("$root/usr/local/bin/codex")?
     install("$root/usr/local/bin/claude")?

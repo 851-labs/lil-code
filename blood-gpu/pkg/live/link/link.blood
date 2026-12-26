@@ -194,9 +194,26 @@ fn Ends.settle(mut ends: Ends) -> bool needs { std.sys.Clock } {
     }
     true
 }
-/// Everything that happened since the last call.
-pub fn Link.take(l: Link) -> Vec<Update> { std.hot.with_box_mut<Ends, Vec<Update>>(l.ends) { ends => ends.take() } }
-fn Ends.take(ends: Ends) -> Vec<Update> { ends.inbox.with_mutex() { q => std.mem.take(mut q) } }
+/// Everything that happened since the last call, for the desk.
+pub fn Link.take(l: Link) -> Vec<Update> { l.take_for(.Desk) }
+/// The same for one of those who ask. The others' answers stay.
+pub fn Link.take_for(l: Link, asker: live.Asker) -> Vec<Update> {
+    std.hot.with_box_mut<Ends, Vec<Update>>(l.ends) { ends => ends.take_for(asker) }
+}
+fn Ends.take(ends: Ends) -> Vec<Update> { ends.take_for(.Desk) }
+fn Ends.take_for(ends: Ends, asker: live.Asker) -> Vec<Update> {
+    ends.inbox.with_mutex() { q =>
+        let own: Vec<Update> = []
+        for u in move std.mem.take(mut q) { if u.asker() == asker { own.push(move u) } else { q.push(move u) } }
+        own
+    }
+}
+priv fn Update.asker(u: Update) -> live.Asker {
+    match u {
+        .Setup { ticket, .. } | .SignIn { ticket, .. } => ticket.asker
+        .Snapshot(_) | .Answer(_) | .Drafts { .. } | .Saved { .. } => .Desk
+    }
+}
 
 /// Nobody is told when the other end is gone: then the app is quitting.
 fn tell<T>(line: std.sync.Sink<T>, move note: T) { let _ = line.try_send(move note) }

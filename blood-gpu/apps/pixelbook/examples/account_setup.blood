@@ -1,30 +1,27 @@
-/// The account setup over sample tools: finding them, the browser's sign-in and billing are played.
+/// The account setup on `model.samples.AccountsMock`, which plays the tools, the browser's sign-in and billing.
 namespace pixelbook.examples.account_setup
 
 pub enum Msg {
     Form(client.accounts.SetupMsg)
-    /// The search for a tool, or the sign-in, comes back.
-    Found(model.accounts.LocalProvider)
-    SignedIn(model.accounts.AccountChoice)
+    /// The mock has answers.
+    News
 }
 
 pub struct State {
     setup: client.accounts.Setup
-    signed_in: bool = false
-    /// Providers with a second API account.
-    added: Vec<model.accounts.LocalProvider> = []
+    world: model.samples.AccountsWorld
     /// How it ended. It takes the place of the form.
     result: str = ""
 }
 
-fn tool(provider: model.accounts.LocalProvider) -> str { "/Sample/bin/${provider.id()}" }
-
 pub fn start() -> State {
-    let tools: Vec<model.accounts.ToolPath> = []
-    for p in [model.accounts.LocalProvider.Codex, model.accounts.LocalProvider.OpenCode] {
-        tools.push(model.accounts.ToolPath { provider: p, path: tool(p) })
+    let held = std.sync.Mutex.new(model.samples.AccountsWorld.new())
+    let setup = model.accounts.AccountSetup.new([], .None)
+    provide { model.samples.AccountsMock(held) } {
+        let opening = model.accounts.Opening.start(.None, false)
+        for heard in model.accounts.Service.take() { if move opening.hear(heard) is .Some(ready) { setup = ready } }
     }
-    State { setup: client.accounts.Setup.new(model.accounts.AccountSetup.new(tools, .None)) }
+    State { setup: client.accounts.Setup.new(move setup), world: std.sync.Mutex.into_inner(move held) }
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
@@ -52,64 +49,52 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     if !s.result.is_empty() { return }
-    let out = match move m {
-        .Form(m) => c.scope(|move m: client.accounts.SetupMsg| -> Msg { .Form(move m) }) { mut c =>
-            s.setup.on(move m, mut c)
+    let held = std.sync.Mutex.new(std.mem.replace(mut s.world, model.samples.AccountsWorld.new()))
+    provide { model.samples.AccountsMock(held) } { s.handle(move m, mut c, mut host) }
+    s.world = std.sync.Mutex.into_inner(move held)
+    if s.world.has_news() { c.after(std.time.millis(1), .News) }
+}
+priv fn State.handle(
+    mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host
+) needs { model.accounts.Service } {
+    match move m {
+        .Form(m) => {
+            let out = c.scope(|move m: client.accounts.SetupMsg| -> Msg { .Form(move m) }) { mut c =>
+                s.setup.on(move m, mut c)
+            }
+            s.answer(move out, mut host)
         }
-        .Found(provider) => s.setup.perform(.Found { provider, path: tool(provider) })
-        .SignedIn(choice) => {
-            // Cancelling was quicker.
-            let cancelled = !s.setup.state.can_cancel_sign_in()
-            if !cancelled { s.signed_in = true }
-            s.setup.finish_sign_in(
-                if cancelled { .Cancelled { draft_preserved: false } } else { .SignedIn }, move choice
-            )
+        .News => for heard in move model.accounts.Service.take() {
+            let out = s.setup.hear(move heard)
+            s.answer(move out, mut host)
         }
     }
-    s.answer(move out, mut c, mut host)
 }
 
-/// Plays the part of the Mac.
-priv fn State.answer(mut s: State, move out: client.accounts.SetupOut, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+/// Does what only the form's owner can.
+priv fn State.answer(
+    mut s: State, move out: model.accounts.SetupOut, mut host: pixelbook.Host
+) needs { model.accounts.Service } {
     for words in move s.setup.take_words() { host.announce(words) }
-    let next: client.accounts.SetupOut = match move out {
-        .Nothing | .Stop => return
-        .Pick(provider) => s.setup.perform(.Executable { provider, path: tool(provider) })
-        .Do(effect) => s.play(move effect, mut c, mut host)
-    }
-    s.answer(move next, mut c, mut host)
-}
-/// What the form does with the sample's answer, if that comes at once.
-priv fn State.play(
-    mut s: State, move effect: model.accounts.SetupEffect, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host
-) -> client.accounts.SetupOut {
-    match move effect {
-        .Detect(provider) => c.after(std.time.millis(1), .Found(provider))
-        .InstallGuide(_) => host.report("Sample guide · Choose Check Again to find the tool")
-        .SignIn(choice) => c.after(std.time.millis(1), .SignedIn(move choice))
-        .CancelSignIn => ()
-        .LoadAccounts { provider, .. } => return s.load(provider)
-        .AddAccount { provider, .. } => {
-            if !s.added.contains(provider) { s.added.push(provider) }
-            return s.load(provider)
+    let next: model.accounts.SetupOut = match move out {
+        .Nothing | .ConfirmStop => return
+        .Pick(provider) => s.setup.perform(.Executable { provider, path: model.samples.sample_tool(provider) })
+        .AskForKey(_) => s.setup.perform(.Key("sample-key"))
+        .Guide(_) => {
+            host.report("Sample guide · Choose Check Again to find the tool")
+            return
         }
-        .Connect(choice) => {
-            if choice.is_subscription() && !s.signed_in { return s.setup.perform(.SignInRequired(choice.provider)) }
-            let account = if choice.is_subscription() { "subscription" } else { "API account" }
-            s.finish("Connected to the sample ${choice.provider.title()} $account", mut host)
+        .Connected(_) => {
+            let account = if s.setup.state.uses_api() { "API account" } else { "subscription" }
+            s.finish("Connected to the sample ${s.setup.state.provider.title()} $account", mut host)
+            return
         }
-        .Dismiss => s.finish("Setup dismissed", mut host)
+        .Dismiss => {
+            s.finish("Setup dismissed", mut host)
+            return
+        }
     }
-    .Nothing
-}
-priv fn State.load(mut s: State, provider: model.accounts.LocalProvider) -> client.accounts.SetupOut {
-    let list: Vec<model.accounts.LocalKeyAccount> = [model.accounts.LocalKeyAccount {
-        id: .new("personal"), name: "${provider.title()} API 1"
-    }]
-    if s.added.contains(provider) {
-        list.push(model.accounts.LocalKeyAccount { id: .new("team"), name: "${provider.title()} API 2" })
-    }
-    s.setup.perform(.Accounts(move list))
+    s.answer(move next, mut host)
 }
 priv fn State.finish(mut s: State, message: str, mut host: pixelbook.Host) {
     s.result = message.clone()

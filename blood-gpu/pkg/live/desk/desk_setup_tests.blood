@@ -1,4 +1,4 @@
-/// Connecting a provider from a window, and what the accounts panel is told.
+/// Connecting a provider from a window.
 namespace live.desk
 
 const CODEX: live.sync.AgentRecord = live.sync.AgentRecord { agent: "codex", available: true, requires_account: true }
@@ -77,69 +77,9 @@ test "a window offers the sign-in, and only a button starts, cancels or repeats 
     assert p.app.state.notice == "Reconnect Codex in Accounts" && p.app.state.recovery == .Some(.Setup)
 }
 
-/// A panel on the first window, with its survey answered.
-priv fn with_panel() -> (Desk, live.WindowId) fails { std.json.Bad } {
-    let (d, window, _) = seated([])?
-    let ticket = ticket_in(d.open_accounts(window, .None, false))
-    let tools: Vec<model.accounts.ToolPath> = [model.accounts.ToolPath { provider: .Codex, path: "/codex" }]
-    let (told, _) = d.hear(.Setup { ticket, answer: .Survey { tools, choice: .None, readable: true } })
-    assert told[0] is .Panel(.Open { setup: form, error: .None }) && form.executable() == "/codex"
-    (d, window)
-}
-
-test "a new key is named by the app, saved once and never shown again" {
-    let (d, _) = with_panel()?
-    let (_, asked) = d.panel_work(.new(1), .AddAccount { provider: .Codex, tools: [] })
-    let (named, _) = d.hear(.Setup { ticket: ticket_in(asked), answer: .KeyName("Codex API 1") })
-    assert named[1] is .Panel(.AskForKey { name: "Codex API 1" })
-    let (_, saving) = d.panel_key("inert-test-value")
-    assert saving[0] is .Arrange { job: .SaveKey { name: "Codex API 1", key: "inert-test-value", .. }, .. }
-    let (unsure, _) = d.hear(.Setup {
-        ticket: ticket_in(saving), answer: .Failed { failure: live.service.setup(.KeyNotSaved), stop: .None }
-    })
-    assert unsure[0] is .Panel(.Error(e)) && e.message.starts_with("Couldn’t confirm the save")
-    // Cancelling the sheet only shows the accounts again.
-    assert d.panel_key("").1[0] is .Arrange { job: .LoadKeys { .. }, .. }
-}
-
-test "the panel offers to stop a server only when that is possible" {
-    let (d, _) = with_panel()?
-    let choice = model.accounts.AccountChoice {
-        provider: .Codex, executable: "/codex", tools: [model.accounts.ToolPath { provider: .Codex, path: "/codex" }]
-    }
-    let (_, first) = d.panel_work(.new(1), .Connect(choice.clone()))
-    let (foreign, _) = d.hear(.Setup {
-        ticket: ticket_in(first), answer: .Failed { failure: live.service.problem(.Configuration), stop: .None }
-    })
-    assert foreign[0] is .Panel(.Error(e)) && e.message.contains("Ask its owner") && d.panel_stop().is_empty()
-    let (_, second) = d.panel_work(.new(1), .Connect(choice))
-    let (own, _) = d.hear(.Setup {
-        ticket: ticket_in(second), answer: .Failed { failure: live.service.problem(.Configuration), stop: .Some("one") }
-    })
-    assert own[0] is .Panel(.OfferStop(_))
-    // The first answer is stale by now.
-    assert d.hear(.Setup { ticket: ticket_in(first), answer: .Connected(model.AccountId.new("x")) }).0.is_empty()
-    let stop = d.panel_stop()
-    assert stop[0] is .Arrange { job: .StopServer { instance: "one", tools }, .. } && tools.len() == 1
-    assert d.hear(.Setup { ticket: ticket_in(stop), answer: .Stopped }).0[0] is .Panel(.Stopped)
-}
-
-test "a panel that closes ends its sign-in, and leaves windows with an account alone" {
-    let (d, window) = with_panel()?
-    let choice = model.accounts.AccountChoice {
-        provider: .Codex, executable: "/codex", tools: [model.accounts.ToolPath { provider: .Codex, path: "/codex" }]
-    }
-    let (_, signing) = d.panel_work(.new(7), .SignIn(choice.clone()))
-    assert signing[0] is .SignIn { program: .Some("/codex"), .. }
-    let ended = d.hear(.SignIn { ticket: ticket_in(signing), end: .Cancelled }).0
-    assert ended[0] is .Panel(.SignedIn { ticket, result: .Cancelled(_) }) && ticket == .new(7)
-    let _ = d.panel_work(.new(8), .SignIn(choice.clone()))
-    assert d.close_accounts()[0] is .CancelSignIn(_) && d.accounts_window() is .None
-
-    let _ = d.open_accounts(window, .None, false)
-    let (_, asked) = d.panel_work(.new(1), .Connect(choice))
-    let _ = d.hear(.Setup { ticket: ticket_in(asked), answer: .Connected(model.AccountId.new("home")) })
-    let p = Played { app: new_app() }
+test "an account from the form goes to a window that needs one, and leaves others alone" {
+    let (d, window, p) = seated([])?
+    d.use_account(window, .new("home"))
     d.play(window, mut p, [])
     assert p.app.state.account_id == .Some(.new("work"))
 }

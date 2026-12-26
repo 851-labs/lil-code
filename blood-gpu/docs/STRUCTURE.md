@@ -27,7 +27,7 @@ A folder groups files, and a namespace can span folders. Inside a package a fold
 | `apps/miso-ui` | files, `window`, `page`, `sections`, `parts` |
 | `pkg/client` | `demo`, `window`, `samples`, `settings`, `accounts`, `access`, `sidebar`, `composer`, `changes`, `transcript`, `setup`, `workspace`, `shortcuts`, `symbols`, `chrome` |
 | `pkg/kit` | `testing`, `composer`, `dock`, `panes`, `transcript`, `markdown`, `navigation`, `strip`, `toolbar`, `overlays`, `images`, `list`, `display`, `controls`, `symbols`, `scroll`, `reorder`, files |
-| `pkg/live` | `desk`, `link`, `accounts`, `sync`, `service`, files |
+| `pkg/live` | `layers`, `desk`, `link`, `accounts`, `sync`, `service`, files |
 | `pkg/model` | `samples`, `window`, `workspace`, `server`, `conversation`, `accounts`, `words`, files |
 
 In the model each folder is also a namespace, such as `model.conversation` or `model.window`, so a name says which part it comes from:
@@ -87,6 +87,12 @@ In `client` a part's state is `State`, or has a name of its own where the window
 1. What the server or a sample says is a `Block` in `model/conversation/conversation.blood`. `transcript_plan.blood` beside it decides where the block goes in its turn.
 2. `row_of` in `client/transcript/rows.blood` turns it into a `kit.transcript.Row`. Use one of the shapes there are, if one fits.
 3. A new look is a `Shape` with a constructor in `kit/transcript/rows.blood`. The compiler then asks for its height in `layout.blood` and its drawing in `view.blood`. `Row.read` has a `_`, so give the row its text there yourself.
+
+### A service
+
+1. Write what can be asked and what comes back in `service.blood` in the feature's folder of `pkg/model`.
+2. Add its mock and its test layer to `model/samples`, and its live layer to `live/layers`.
+3. Run one contract on the live layer and on the mock. [SERVICES.md](SERVICES.md) says why, and which feature is next.
 
 ### A server command
 

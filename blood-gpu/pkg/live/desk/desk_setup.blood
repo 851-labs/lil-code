@@ -69,7 +69,7 @@ fn Desk.repair(mut d: Desk, i: u64, account: model.AccountId) -> Handled {
     Handled { deliveries: [.Accounts { window: d.windows[i].id, provider, api: true }] }
 }
 
-/// Only here, and in the accounts panel, does a person start a provider's sign-in.
+/// Only here, and in the accounts form, does a person start a provider's sign-in.
 fn Desk.start_sign_in(mut d: Desk, i: u64) -> Handled {
     let .Some(.SignedOut(provider) | .Cancelled(provider)) = d.windows[i].trouble else { return Handled {} }
     let window = d.windows[i].id
@@ -88,7 +88,6 @@ priv fn Desk.seat_of(d: Desk, w: Waiting) -> Option<u64> { if w.window is .Some(
 /// A sign-in grants nothing by itself. The account is connected and checked like any other.
 fn Desk.signed_in(mut d: Desk, ticket: live.Ticket, end: live.accounts.SignInEnd) -> (Vec<Delivery>, Vec<Errand>) {
     let .Some(w) = d.answered(ticket) else { return ([], []) }
-    if w.purpose is .Panel { return ([.Panel(o.clone()) for o in d.panel_signed_in(ticket, end)], []) }
     let .Some(i) = d.seat_of(w) else { return ([], []) }
     let .Some(.SigningIn { provider, ticket: running }) = d.windows[i].trouble else { return ([], []) }
     if running != ticket { return ([], []) }
@@ -99,11 +98,6 @@ fn Desk.signed_in(mut d: Desk, ticket: live.Ticket, end: live.accounts.SignInEnd
 
 fn Desk.arranged_setup(mut d: Desk, ticket: live.Ticket, answer: live.accounts.SetupAnswer) -> Vec<Delivery> {
     let .Some(w) = d.answered(ticket) else { return [] }
-    if w.purpose is .Panel {
-        let told: Vec<Delivery> = [.Panel(o.clone()) for o in d.panel_answer(ticket, answer)]
-        told.push(.Everyone)
-        return told
-    }
     let .Some(i) = d.seat_of(w) else { return [] }
     match answer {
         .Project(id) => d.windows[i].arriving = .Some(.Project(id.clone()))
@@ -118,7 +112,7 @@ fn Desk.arranged_setup(mut d: Desk, ticket: live.Ticket, answer: live.accounts.S
             let signed_out = failure == live.service.setup(.SignInRequired(p))
             d.windows[i].trouble = .Some(if signed_out { .SignedOut(p) } else { .Broken(p) })
         }
-        // Only the panel asks for these.
+        // Only the accounts service asks for these.
         .Survey { .. } | .Found { .. } | .Keys(_) | .KeyName(_) | .Stopped | .Remembered => ()
     }
     [.Everyone]
@@ -144,6 +138,17 @@ fn Desk.arrive(mut d: Desk, i: u64, app: model.window.App) -> Vec<Errand> {
     if !listed || d.windows[i].goes_to(project, account) { return [] }
     d.windows[i].leave(app, project, account, .None)
     d.save_before_leaving(seat.id, app)
+}
+
+/// The accounts form connected an account. A window that has no working account takes it. Any other stays with its own.
+pub fn Desk.use_account(mut d: Desk, window: live.WindowId, account: model.AccountId) {
+    let .Some(i) = d.index(window) else { return }
+    d.windows[i].trouble = .None
+    let current = d.windows[i].account.clone()
+    let idle = d.windows[i].selected is .None && !d.windows[i].is_waiting()
+    if idle && (current is .None || current is .Some(id) && d.needs_repair(id)) {
+        d.windows[i].arriving = .Some(.Account(account.clone()))
+    }
 }
 
 /// Setting up shows only what the person can act on.

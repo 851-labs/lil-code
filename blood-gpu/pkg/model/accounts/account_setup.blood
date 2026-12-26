@@ -1,6 +1,7 @@
 /// Settings, Accounts. Nothing is submitted until a person chooses Connect.
 namespace model.accounts
 
+/// What the person does in the form.
 pub enum SetupAction {
     Back
     Provider(LocalProvider)
@@ -9,45 +10,35 @@ pub enum SetupAction {
     CheckAgain
     InstallGuide
     SignIn
-    SignInRequired(LocalProvider)
     CancelSignIn
-    FinishedSignIn(AccountChoice)
-    /// The search ended. An empty path means that the tool isn't there.
-    Found { provider: LocalProvider, path: str }
     LoadAccounts
     AddAccount
-    Accounts(Vec<LocalKeyAccount>)
+    /// The answer to `SetupOut.AskForKey`. An empty one cancels.
+    Key(str)
     /// Without one the choice is cleared.
     Account(Option<model.AccountId>)
     Model(str)
     Allow(bool)
     Connect
-    /// How far adding or loading accounts got.
-    Loading(AccountsStep)
-    Error(SetupError)
-    Stopped
+    /// The person confirmed `SetupOut.ConfirmStop`.
+    StopServer
 }
 
-@derive(Eq) pub struct SetupError {
-    pub message: str
-    /// The server can be stopped from here.
-    pub can_stop: bool = false
-    pub missing_tool: Option<LocalProvider> = .None
-    /// Whose sign-in to offer again.
-    pub sign_in: Option<LocalProvider> = .None
-}
-
-/// What the workspace does for Settings.
-@derive(Eq) pub enum SetupEffect {
-    Detect(LocalProvider)
-    InstallGuide(LocalProvider)
-    SignIn(AccountChoice)
-    CancelSignIn
-    LoadAccounts { provider: LocalProvider, tools: Vec<ToolPath> }
-    AddAccount { provider: LocalProvider, tools: Vec<ToolPath> }
-    Connect(AccountChoice)
-    /// Back, with nothing to leave: close the panel.
+/// What only the owner of the form can do.
+@derive(Eq) pub enum SetupOut {
+    Nothing
+    /// Close the form: there is nothing to go back to.
     Dismiss
+    /// Open the provider's installation guide.
+    Guide(LocalProvider)
+    /// Ask for a tool by its file, and perform `Executable`.
+    Pick(LocalProvider)
+    /// Ask for the key of a new account with this name, and perform `Key`.
+    AskForKey(str)
+    /// Ask whether to stop the local server, and perform `StopServer`.
+    ConfirmStop
+    /// Close the form and use this account.
+    Connected(model.AccountId)
 }
 
 /// What the form waits for. It does one thing at a time.
@@ -62,14 +53,6 @@ pub enum SetupAction {
 @derive(Copy, Eq) pub enum AccountsStep { Loading, CheckingServer, NamingKey, SavingKey }
 /// `Offered` waits for the person, the others for the browser or the server.
 @derive(Copy, Eq) pub enum SignInStep { Offered, Waiting, Cancelling, Connecting }
-
-/// How the browser sign-in ended.
-@derive(Eq) pub enum SignInResult {
-    SignedIn
-    Cancelled { draft_preserved: bool }
-    MissingTool(str)
-    Failed
-}
 
 /// Who pays. Only API billing names an account, and asks for consent.
 pub enum Billing { Subscription, Api(ApiBilling) }
@@ -94,6 +77,10 @@ pub struct AccountSetup {
     pub model: str = ""
     pub report: SetupReport = SetupReport.Nothing
     pub work: Work = Work.Idle
+    /// The answer that counts. Any other is about something the person left.
+    priv waits: Option<model.Ticket> = .None
+    /// What the key that the person is asked for will be called.
+    priv key_name: str = ""
     /// What was found on this Mac, and what will be used.
     priv detected: Vec<ToolPath> = []
     priv choices: Vec<ToolPath> = []
@@ -165,124 +152,64 @@ pub fn AccountSetup.selection(s: AccountSetup) -> Option<AccountChoice> {
     })
 }
 
-/// Whether an action counts now. Reports, and what stops or replaces the work, check that themselves.
+/// Whether an action counts now. What stops or replaces the work checks that itself.
 priv fn AccountSetup.takes(s: AccountSetup, action: SetupAction) -> bool {
     match action {
-        .Loading(_) | .Found { .. } | .Accounts(_) | .SignInRequired(_) | .FinishedSignIn(_) | .Error(_) | .Stopped
-        | .Provider(_) | .ApiBilling | .CancelSignIn => true
+        .Provider(_) | .ApiBilling | .CancelSignIn => true
         .Back | .Connect | .SignIn => s.is_ready()
+        .StopServer => s.is_ready() && s.can_stop()
+        .Key(_) => s.work is .LoadingAccounts(.NamingKey)
         // The form is out of sight while a sign-in is offered.
         .Executable { .. } | .InstallGuide | .CheckAgain | .LoadAccounts | .AddAccount | .Account(_) | .Model(_)
         | .Allow(_) => s.work is .Idle
     }
 }
 
-pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Option<SetupEffect> {
-    if !s.takes(action) { return .None }
+/// Does what the person asked for. The service answers later, with `hear`.
+pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> SetupOut needs { Service } {
+    if !s.takes(action) { return .Nothing }
     match move action {
-        // Reports from the workspace.
-        .Loading(step) => {
-            if s.work is .LoadingAccounts(_) {
-                s.work = .LoadingAccounts(step)
-                s.report = .Nothing
-            }
-            .None
-        }
-        .Found { provider, path } => {
-            s.found(provider, path)
-            .None
-        }
-        .Accounts(accounts) => {
-            s.loaded(accounts)
-            .None
-        }
-        .SignInRequired(provider) => {
-            if provider != s.provider || s.uses_api() || !s.has_tool() || s.signing_in() { return .None }
-            s.work = .SignIn(.Offered)
-            s.report = .Nothing
-            .None
-        }
-        .FinishedSignIn(choice) => {
-            if !s.can_cancel_sign_in() || choice.provider != s.provider || !choice.is_subscription()
-                || choice.tools != s.choices {
-                return .None
-            }
-            s.work = .SignIn(.Connecting)
-            .Some(.Connect(choice))
-        }
-        .Error(error) => {
-            s.fail(error)
-            .None
-        }
-        .Stopped => {
-            s.stopped()
-            .None
-        }
         // Switching providers may replace a search. Account changes and a
         // browser sign-in have to finish or be cancelled first.
-        .Provider(next) => {
-            if s.can_choose_provider() && (s.provider != next || (s.uses_api() && next.supports_subscription())) {
-                s.choose(next, false)
-            }
-            .None
-        }
-        .ApiBilling => {
-            let chosen = s.uses_api() && s.provider == LocalProvider.Codex
-            if s.can_choose_provider() && !chosen { s.choose(.Codex, true) }
-            .None
-        }
-        .CancelSignIn => {
-            if !s.can_cancel_sign_in() { return .None }
+        .Provider(next) => s.switch_to(next, false)
+        .ApiBilling => s.switch_to(.Codex, true)
+        .CancelSignIn => if s.can_cancel_sign_in() && s.waits is .Some(ticket) {
             s.work = .SignIn(.Cancelling)
-            .Some(.CancelSignIn)
+            Service.cancel_sign_in(ticket)
         }
         // The buttons.
         .Back => {
-            if !s.needs_sign_in() { return .Some(.Dismiss) }
+            if !s.needs_sign_in() { return .Dismiss }
             let provider = s.provider
             s.choose(provider, false)
-            .None
         }
-        .Connect => {
-            let .Some(choice) = s.selection() else { return .None }
-            s.work = if s.needs_sign_in() { .SignIn(.Connecting) } else { .Connecting }
-            s.report = .Nothing
-            .Some(.Connect(choice))
-        }
+        .Connect => s.connect(if s.needs_sign_in() { .SignIn(.Connecting) } else { .Connecting })
         .SignIn => {
-            let .Some(choice) = s.selection() else { return .None }
-            if !s.needs_sign_in() || !choice.is_subscription() { return .None }
-            s.work = .SignIn(.Waiting)
-            s.report = .Nothing
-            .Some(.SignIn(choice))
+            let .Some(choice) = s.selection() else { return .Nothing }
+            if !s.needs_sign_in() || !choice.is_subscription() { return .Nothing }
+            s.wait(.SignIn(.Waiting), Service.sign_in(choice))
         }
+        .StopServer => s.waits = .Some(Service.stop_server(s.choices))
         // The form.
-        .Executable { provider, path } => {
-            if s.provider != provider { return .None }
+        .Executable { provider, path } => if s.provider == provider {
             set_tool(mut s.choices, provider, path)
             s.clear_accounts()
-            .None
         }
-        .InstallGuide => if s.has_tool() { .None } else { .Some(.InstallGuide(s.provider)) }
+        .InstallGuide => if !s.has_tool() { return .Guide(s.provider) }
         .CheckAgain => {
             s.clear_accounts()
-            s.work = .Searching
-            .Some(.Detect(s.provider))
+            s.wait(.Searching, Service.find_tool(s.provider))
         }
-        .LoadAccounts => {
-            if !s.can_load_accounts() { return .None }
+        .LoadAccounts => if s.can_load_accounts() { s.load_accounts() }
+        .AddAccount => if s.can_load_accounts() {
             s.clear_accounts()
-            s.work = .LoadingAccounts(.Loading)
-            .Some(.LoadAccounts { provider: s.provider, tools: s.choices.clone() })
+            s.wait(.LoadingAccounts(.CheckingServer), Service.name_key(s.provider, s.choices))
         }
-        .AddAccount => {
-            if !s.can_load_accounts() { return .None }
-            s.clear_accounts()
-            s.work = .LoadingAccounts(.CheckingServer)
-            .Some(.AddAccount { provider: s.provider, tools: s.choices.clone() })
+        .Key(key) => if key.is_empty() { s.load_accounts() } else {
+            s.wait(.LoadingAccounts(.SavingKey), Service.save_key(s.provider, s.choices, s.key_name, key))
         }
         .Account(id) => {
-            let .Api(api) = s.billing else { return .None }
+            let .Api(api) = s.billing else { return .Nothing }
             let account_id: Option<model.AccountId> = if api.accounts.any({ a => id == .Some(a.id.clone()) }) {
                 id
             } else {
@@ -290,38 +217,79 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Op
             }
             s.billing = .Api(ApiBilling { accounts: api.accounts.clone(), account_id })
             s.report = .Nothing
-            .None
         }
-        .Model(value) => {
-            if s.provider != LocalProvider.OpenCode || value == s.model { return .None }
+        .Model(value) => if s.provider == LocalProvider.OpenCode && value != s.model {
             s.model = value
             s.allow(false)
-            .None
         }
         .Allow(consent) => {
             let allowed = consent && s.can_allow_billing()
             s.allow(allowed)
-            .None
         }
     }
+    .Nothing
 }
 
-priv fn AccountSetup.found(mut s: AccountSetup, provider: LocalProvider, path: str) {
-    if !(s.work is .Searching) || s.provider != provider { return }
+/// Takes in an answer of the service, unless the person has left what it is about.
+pub fn AccountSetup.hear(mut s: AccountSetup, move heard: Heard) -> SetupOut needs { Service } {
+    if s.waits != .Some(heard.ticket) { return .Nothing }
+    s.waits = .None
+    match move heard.event {
+        .Found(path) => s.found(path)
+        .Keys(accounts) => s.loaded(accounts)
+        .KeyNamed(name) => {
+            s.work = .LoadingAccounts(.NamingKey)
+            s.report = .Nothing
+            s.key_name = name.clone()
+            return .AskForKey(name)
+        }
+        .SignInRequired => {
+            // Never a subscription in place of the API account that was chosen.
+            if s.uses_api() { s.fail(SetupError { message: "Couldn’t use this API account. Choose another one." }) } else {
+                s.work = .SignIn(.Offered)
+                s.report = .Nothing
+            }
+        }
+        .SignInEnded(result) => s.signed_in(result)
+        .Connected(account) => {
+            s.work = .Idle
+            return .Connected(account)
+        }
+        .Stopped => s.stopped()
+        .Failed(error) => s.fail(error)
+        // For a form that opens.
+        .Surveyed(_) => ()
+    }
+    .Nothing
+}
+
+priv fn AccountSetup.wait(mut s: AccountSetup, work: Work, ticket: model.Ticket) {
+    s.work = work
+    s.report = .Nothing
+    s.waits = .Some(ticket)
+}
+priv fn AccountSetup.connect(mut s: AccountSetup, work: Work) needs { Service } {
+    if s.selection() is .Some(choice) { s.wait(work, Service.connect(choice)) }
+}
+priv fn AccountSetup.load_accounts(mut s: AccountSetup) needs { Service } {
+    s.clear_accounts()
+    s.wait(.LoadingAccounts(.Loading), Service.load_keys(s.provider, s.choices))
+}
+
+priv fn AccountSetup.found(mut s: AccountSetup, path: str) {
     s.work = .Idle
-    let title = provider.title()
+    let title = s.provider.title()
     if path.is_empty() {
         let message = "Couldn’t find $title. Install it or choose its native executable."
         s.report = .Failed { message, can_stop: false }
     } else {
-        set_tool(mut s.detected, provider, path)
-        set_tool(mut s.choices, provider, path)
+        set_tool(mut s.detected, s.provider, path)
+        set_tool(mut s.choices, s.provider, path)
         s.report = .Done("Found $title on this Mac.")
     }
 }
 
 priv fn AccountSetup.loaded(mut s: AccountSetup, move accounts: Vec<LocalKeyAccount>) {
-    if !(s.work is .LoadingAccounts(_)) { return }
     s.work = .Idle
     if accounts.is_empty() {
         s.report = .Done("No ${s.provider.title()} API accounts found. Choose Add Account to save a key.")
@@ -333,13 +301,13 @@ priv fn AccountSetup.allow(mut s: AccountSetup, allowed: bool) {
 }
 
 priv fn AccountSetup.fail(mut s: AccountSetup, error: SetupError) {
-    if error.missing_tool == Option.Some(s.provider) {
+    if error.remedy is .ChooseTool {
         set_tool(mut s.choices, s.provider, "")
         s.clear_accounts()
     }
     s.allow(false)
-    s.report = .Failed { message: error.message.clone(), can_stop: error.can_stop }
-    let offers_sign_in = error.sign_in == Option.Some(s.provider) && !s.uses_api() && s.has_tool()
+    s.report = .Failed { message: error.message.clone(), can_stop: error.remedy is .StopServer }
+    let offers_sign_in = error.remedy is .SignIn && !s.uses_api() && s.has_tool()
     s.work = if offers_sign_in { .SignIn(.Offered) } else { .Idle }
 }
 
@@ -353,8 +321,14 @@ priv fn AccountSetup.stopped(mut s: AccountSetup) {
     })
 }
 
+/// Changes who answers and who pays, if the person may do that now.
+fn AccountSetup.switch_to(mut s: AccountSetup, next: LocalProvider, api: bool) {
+    let same = s.provider == next && s.uses_api() == (api || !next.supports_subscription())
+    if s.can_choose_provider() && !same { s.choose(next, api) }
+}
 priv fn AccountSetup.choose(mut s: AccountSetup, next: LocalProvider, api: bool) {
     s.work = .Idle
+    s.waits = .None
     s.provider = next
     s.billing = if api || !next.supports_subscription() { .Api(ApiBilling {}) } else { .Subscription }
     s.model = ""
@@ -367,20 +341,18 @@ priv fn AccountSetup.clear_accounts(mut s: AccountSetup) {
 
 /// The browser sign-in ended. Signing in grants nothing by itself: the same
 /// selection is checked again before it connects.
-pub fn AccountSetup.finish_sign_in(
-    mut s: AccountSetup, move result: SignInResult, move choice: AccountChoice
-) -> Option<SetupEffect> {
-    if !s.signing_in() || s.provider != choice.provider { return .None }
-    let provider = choice.provider
-    let again = SetupError { message: "Sign-in canceled.", sign_in: .Some(provider) }
-    if !(result is .Cancelled(_)) && !s.can_cancel_sign_in() { return s.perform(.Error(again)) }
-    match move result {
-        .Cancelled(preserved) => {
-            if preserved { again.message = "Sign-in canceled. Your draft is still here." }
-            s.perform(.Error(again))
+priv fn AccountSetup.signed_in(mut s: AccountSetup, result: SignInResult) needs { Service } {
+    // Whatever the browser did after the person cancelled, it counts as cancelled.
+    let end = if s.can_cancel_sign_in() { result.clone() } else { SignInResult.Cancelled }
+    match end {
+        .SignedIn => {
+            s.work = .SignIn(.Offered)
+            s.connect(.SignIn(.Connecting))
         }
-        .SignedIn => s.perform(.FinishedSignIn(choice))
-        .MissingTool(message) => s.perform(.Error(SetupError { message, missing_tool: .Some(provider) }))
-        .Failed => s.perform(.Error(SetupError { message: "Couldn’t finish sign-in. Try again or use the command in Terminal.", sign_in: .Some(provider) }))
+        .Cancelled => s.fail(SetupError { message: "Sign-in canceled.", remedy: .SignIn })
+        .MissingTool(message) => s.fail(SetupError { message, remedy: .ChooseTool })
+        .Failed => s.fail(SetupError {
+            message: "Couldn’t finish sign-in. Try again or use the command in Terminal.", remedy: .SignIn
+        })
     }
 }

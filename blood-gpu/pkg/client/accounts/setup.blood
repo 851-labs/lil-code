@@ -1,8 +1,9 @@
 /// Settings, Accounts: how to connect a subscription or a separately billed API account.
-/// The form only asks. Whoever holds it runs the tools and answers with `Setup.perform`.
+/// It works with whatever layer of `model.accounts.Service` its owner provides.
 ///
 ///     let s = Setup.new(model.accounts.AccountSetup.new(tools, .None))
-///     match s.on(msg, mut cmds) { .Do(effect) => .., .Pick(provider) => .., .Stop => .., .Nothing => () }
+///     match s.on(msg, mut cmds) { .Connected(account) => .., .Pick(provider) => .., .. }
+///     for heard in model.accounts.Service.take() { let out = s.hear(move heard) }   // when there is news
 ///     for words in move s.take_words() { .. }      // for VoiceOver
 ///     s.draw(kit.palette(false), SETUP, mut v)
 namespace client.accounts
@@ -23,15 +24,6 @@ pub enum SetupMsg {
     Command(ui.FieldChange)
     Tip(kit.TipMsg)
     Nothing
-}
-
-/// What the owner has to do about a message.
-pub enum SetupOut {
-    Nothing
-    Do(model.accounts.SetupEffect)
-    Pick(model.accounts.LocalProvider)
-    /// Ask whether to stop the local server.
-    Stop
 }
 
 pub struct Setup {
@@ -58,20 +50,25 @@ priv fn Setup.follow(mut s: Setup) {
 }
 
 /// Changes the state, for the form or for its owner.
-pub fn Setup.perform(mut s: Setup, move action: model.accounts.SetupAction) -> SetupOut {
-    let offered = if s.state.needs_sign_in() { s.state.login_command() } else { "" }
-    let effect = s.state.perform(move action)
+pub fn Setup.perform(
+    mut s: Setup, move action: model.accounts.SetupAction
+) -> model.accounts.SetupOut needs { model.accounts.Service } {
+    let offered = s.offered()
+    let out = s.state.perform(move action)
     s.changed(offered)
-    if move effect is .Some(effect) { .Do(move effect) } else { .Nothing }
+    out
 }
-/// The browser's sign-in ended.
-pub fn Setup.finish_sign_in(
-    mut s: Setup, move result: model.accounts.SignInResult, move choice: model.accounts.AccountChoice
-) -> SetupOut {
-    let effect = s.state.finish_sign_in(move result, move choice)
-    s.changed(s.state.login_command())
-    if move effect is .Some(effect) { .Do(move effect) } else { .Nothing }
+/// Takes in an answer of the service.
+pub fn Setup.hear(
+    mut s: Setup, move heard: model.accounts.Heard
+) -> model.accounts.SetupOut needs { model.accounts.Service } {
+    let offered = s.offered()
+    let out = s.state.hear(move heard)
+    s.changed(offered)
+    out
 }
+/// The command of the sign-in that is offered, if one is.
+priv fn Setup.offered(s: Setup) -> str { if s.state.needs_sign_in() { s.state.login_command() } else { "" } }
 /// What VoiceOver should say now.
 pub fn Setup.take_words(mut s: Setup) -> Vec<str> { std.mem.replace(mut s.words, []) }
 
@@ -85,7 +82,9 @@ priv fn Setup.changed(mut s: Setup, offered: str) {
     if !status.is_empty() { s.words.push(move status) }
 }
 
-pub fn Setup.on(mut s: Setup, move msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>) -> SetupOut {
+pub fn Setup.on(
+    mut s: Setup, move msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>
+) -> model.accounts.SetupOut needs { model.accounts.Service } {
     match move msg {
         .Do(action) => return s.perform(move action)
         .Method(i) => {
@@ -93,7 +92,7 @@ pub fn Setup.on(mut s: Setup, move msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>) -
             if i < all.len() { return s.perform(all[i].action()) }
         }
         .Pick => return .Pick(s.state.provider)
-        .Stop => return .Stop
+        .Stop => return .ConfirmStop
         .OpenAccounts => cmds.pop_up(s.account_menu())
         .CopyCommand => {
             cmds.copy_text(s.state.login_command())

@@ -1,0 +1,124 @@
+/// The accounts service with a server behind it. It turns calls into jobs of the link, and what comes of those into
+/// the app's own events. Provide it on the thread that has the link:
+///
+///     let held = std.sync.Mutex.new(live.layers.AccountsLink.new(link))
+///     provide { live.layers.Accounts(held) } { .. }
+namespace live.layers
+
+pub struct AccountsLink {
+    priv link: live.link.Link
+    priv made: u64 = 0
+    /// The server's instance that the last failure let the person stop.
+    priv stop: Option<str> = .None
+    /// Whose tool the running sign-in is.
+    priv signing_in: model.accounts.LocalProvider = model.accounts.LocalProvider.Codex
+}
+pub fn AccountsLink.new(link: live.link.Link) -> AccountsLink { AccountsLink { link } }
+
+priv fn AccountsLink.ticket(mut a: AccountsLink) -> live.Ticket {
+    a.made += 1
+    live.Ticket { number: a.made, asker: .Accounts }
+}
+priv fn AccountsLink.arrange(mut a: AccountsLink, move job: live.accounts.SetupJob) -> model.Ticket {
+    let ticket = a.ticket()
+    a.stop = .None
+    a.link.arrange(ticket, move job)
+    model.Ticket.new(ticket.number)
+}
+
+pub layer Accounts(held: view Mutex<AccountsLink>): model.accounts.Service {
+    fn survey() -> model.Ticket { held.with { mut a => a.arrange(.Survey) } }
+    fn find_tool(provider: model.accounts.LocalProvider) -> model.Ticket {
+        held.with { mut a => a.arrange(.Detect(provider)) }
+    }
+    fn sign_in(choice: model.accounts.AccountChoice) -> model.Ticket {
+        held.with { mut a =>
+            let ticket = a.ticket()
+            a.signing_in = choice.provider
+            a.link.sign_in(ticket, choice.provider, .Some(choice.executable.clone()))
+            model.Ticket.new(ticket.number)
+        }
+    }
+    fn cancel_sign_in(ticket: model.Ticket) {
+        held.with { mut a => a.link.cancel_sign_in(live.Ticket { number: ticket.number, asker: .Accounts }) }
+    }
+    fn load_keys(provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>) -> model.Ticket {
+        held.with { mut a => a.arrange(.LoadKeys { provider, tools: tools.clone() }) }
+    }
+    fn name_key(provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>) -> model.Ticket {
+        held.with { mut a => a.arrange(.NameKey { provider, tools: tools.clone() }) }
+    }
+    fn save_key(
+        provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>, name: str, key: str
+    ) -> model.Ticket {
+        held.with { mut a =>
+            a.arrange(.SaveKey { provider, tools: tools.clone(), name: name.clone(), key: key.clone() })
+        }
+    }
+    fn connect(choice: model.accounts.AccountChoice) -> model.Ticket {
+        held.with { mut a => a.arrange(.Connect(choice.clone())) }
+    }
+    fn stop_server(tools: Vec<model.accounts.ToolPath>) -> model.Ticket {
+        held.with { mut a =>
+            // Without an instance that may be stopped, the server finds that it isn't this one.
+            let instance = a.stop.clone() ?? ""
+            a.arrange(.StopServer { instance, tools: tools.clone() })
+        }
+    }
+    fn take() -> Vec<model.accounts.Heard> { held.with { mut a => a.take() } }
+}
+
+priv fn AccountsLink.take(mut a: AccountsLink) -> Vec<model.accounts.Heard> {
+    let out: Vec<model.accounts.Heard> = []
+    for update in move a.link.take_for(.Accounts) {
+        let (number, event): (u64, Option<model.accounts.Event>) = match move update {
+            .Setup { ticket, answer } => (ticket.number, a.event(move answer))
+            .SignIn { ticket, end } => (ticket.number, .Some(.SignInEnded(sign_in_result(end, a.signing_in))))
+            .Snapshot(_) | .Answer(_) | .Drafts { .. } | .Saved { .. } => (0, .None)
+        }
+        if move event is .Some(event) { out.push(model.accounts.Heard { ticket: .new(number), event: move event }) }
+    }
+    out
+}
+fn AccountsLink.event(mut a: AccountsLink, move answer: live.accounts.SetupAnswer) -> Option<model.accounts.Event> {
+    match move answer {
+        .Survey { tools, choice, readable } => .Some(.Surveyed(model.accounts.Survey { tools, choice, readable }))
+        .Found { path, .. } => .Some(.Found(path))
+        .Keys(accounts) => .Some(.Keys(accounts))
+        .KeyName(name) => .Some(.KeyNamed(name))
+        .Connected(account) => .Some(.Connected(account))
+        .Stopped => .Some(.Stopped)
+        .Failed { failure, stop } => {
+            a.stop = stop
+            .Some(failed(failure, a.stop is .Some(_)))
+        }
+        // The service never asks for these.
+        .Project(_) | .Remembered => .None
+    }
+}
+priv fn sign_in_result(
+    end: live.accounts.SignInEnd, provider: model.accounts.LocalProvider
+) -> model.accounts.SignInResult {
+    match end {
+        .SignedIn => .SignedIn
+        .Cancelled => .Cancelled
+        .MissingTool => .MissingTool(live.service.setup(.MissingTool(provider)).message())
+        .Failed => .Failed
+    }
+}
+/// What went wrong, in words for the form, and what can be done about it there.
+priv fn failed(f: live.service.Failure, can_stop: bool) -> model.accounts.Event {
+    if can_stop {
+        return .Failed(model.accounts.SetupError { message: f.setup_message(), remedy: .StopServer })
+    }
+    match f {
+        .Setup(.SignInRequired(_)) => .SignInRequired
+        .Setup(.MissingTool(_)) => .Failed(model.accounts.SetupError { message: f.message(), remedy: .ChooseTool })
+        .Setup(.OldServer) | .Service(.Configuration) => .Failed(model.accounts.SetupError {
+            message: "Miso can’t verify this server for an idle stop. Ask its owner to stop it, then retry."
+        })
+        .Rejected { .. } | .Offline | .Unconfirmed | .Unreadable | .Unsupported { .. } | .NotPermitted { .. }
+        | .Missing { .. } | .Superseded | .Setup(_) | .Service(_) | .Invalid(_) =>
+            .Failed(model.accounts.SetupError { message: f.setup_message() })
+    }
+}

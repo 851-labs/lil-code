@@ -47,9 +47,8 @@ pub enum Delivery {
     Act { window: live.WindowId, action: model.window.Action }
     /// A few words at the bottom of the sidebar.
     Notice { window: live.WindowId, text: str }
-    /// The accounts panel, for the provider that needs attention.
+    /// The accounts form, for the provider that needs attention: `model.accounts.Opening`.
     Accounts { window: live.WindowId, provider: Option<model.accounts.LocalProvider>, api: bool }
-    Panel(PanelOrder)
     /// The window's new drafts are here. Call `bind`.
     Drafts { window: live.WindowId, drafts: live.sync.LoadedDrafts }
 }
@@ -60,8 +59,6 @@ pub struct Desk {
     priv waiting: Vec<Waiting> = []
     priv edits: Vec<PendingEdit> = []
     priv order: live.sync.DraftOrder = live.sync.DraftOrder.new()
-    /// What the accounts panel is doing, while it is open.
-    priv accounts: Option<AccountsFlow> = .None
     priv opened: live.link.Shown = live.link.Shown {}
     /// Where a window went last, as it is saved.
     priv last: Option<live.service.Place> = .None
@@ -69,10 +66,9 @@ pub struct Desk {
     priv made: u64 = 0
 }
 pub fn Desk.new() -> Desk { Desk {} }
-/// The accounts panel's errands belong to no window.
 @derive(Copy) struct Waiting { ticket: live.Ticket, window: Option<live.WindowId>, purpose: Purpose }
 /// A request carries the number that the window's model gave it.
-@derive(Copy, Eq) enum Purpose { Request(model.window.Ticket), Save, Load, Project, Account, SignIn, Panel }
+@derive(Copy, Eq) enum Purpose { Request(model.window.Ticket), Save, Load, Project, Account, SignIn }
 
 priv fn Desk.next(mut d: Desk) -> u64 {
     d.made += 1
@@ -82,11 +78,6 @@ fn Desk.ticket(mut d: Desk) -> live.Ticket { live.Ticket.new(d.next()) }
 fn Desk.wait(mut d: Desk, window: live.WindowId, purpose: Purpose) -> live.Ticket {
     let ticket = d.ticket()
     d.waiting.push(Waiting { ticket, window: .Some(window), purpose })
-    ticket
-}
-fn Desk.wait_for_panel(mut d: Desk) -> live.Ticket {
-    let ticket = d.ticket()
-    d.waiting.push(Waiting { ticket, window: .None, purpose: .Panel })
     ticket
 }
 /// Which window asked, and for what. Every answer counts once.
