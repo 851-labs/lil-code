@@ -1,0 +1,220 @@
+/// How the window with the settings looks: the search over a page of rows, and the groups to its left. Every row comes
+/// from its entry.
+namespace code
+
+priv const SIDE: f32 = 206.0
+priv const BESIDE: f32 = 20.0
+/// Where a section comes to stand, under the top of the page.
+const PAGE_TOP: f32 = kit.TOOLBAR_HEIGHT + 12.0
+
+priv fn page_stage() -> ui.Id { ui.key("window").child("settings").child("stage") }
+fn page_view() -> ui.Id { kit.scroll.content(page_stage().child("page")) }
+fn section_id(group: str) -> ui.Id { page_view().child("column").child("section $group") }
+fn search_id() -> ui.Id { page_stage().child("bar").child("find").child("field") }
+
+fn State.draw_settings(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let (w, h) = (v.vw, v.vh)
+    let d: view Desk = s.desk
+    s.strokes.bind(mut v, s.map, []) { m => .Key(m) }
+    v.key(.Escape, ui.Mods {}, .Desk(.Escape))
+    if d.wants is .Some(id) && v.place_of(id) is .Some(_) { v.tell(.Desk(.Take)) }
+    v.row("settings", ui.Box { h: .Fill }) { mut v =>
+        v.stack("side", ui.Box { w: .Fixed(SIDE), h: .Fill }) { mut v =>
+            v.material("material", .Sidebar, ui.CornerRadii {})
+            let room = std.num.max(1.0, h - kit.TOOLBAR_HEIGHT)
+            let clip = ui.Style { clip_children: true }
+            kit.place_styled(mut v, "groups", ui.Rect.new(0.0, kit.TOOLBAR_HEIGHT, SIDE, room), clip) { mut v =>
+                v.scope("list", |move m: kit.navigation.Msg| -> Msg { .Desk(.List(move m)) }) { mut v =>
+                    d.list.draw(p.on_pane(), mut v, SIDE, room)
+                }
+            }
+        }
+        let wide = std.num.max(1.0, w - SIDE)
+        let page = v.style(ui.Style { clip_children: true, bg: .Some(p.content) })
+        v.stack("stage", ui.Box { w: .Fixed(wide), h: .Fill, style: page }) { mut v =>
+            let pad = ui.Insets { left: BESIDE, top: PAGE_TOP - kit.TOOLBAR_HEIGHT, right: BESIDE, bottom: 28.0 }
+            let spec = kit.scroll.Spec { over_top: kit.TOOLBAR_HEIGHT, edge: .Opaque, pad }
+            kit.scroll.area(mut v, "page", p, ui.Box { h: .Fill }, spec) { mut v =>
+                v.col("column", ui.Box { gap: kit.FORM_GAP }) { mut v => s.draw_sheet(wide - BESIDE * 2.0, p, mut v) }
+            }
+            s.draw_nothing(p, mut v)
+            s.draw_bar(wide, p, mut v)
+        }
+    }
+    if v.is_focused(search_id()) {
+        v.key(.Down, ui.Mods {}, .Desk(.ToList))
+        v.key(.Enter, ui.Mods {}, .Desk(.ToList))
+    }
+}
+
+/// The search, whose settings these are, and the way to their file.
+priv fn State.draw_bar(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let look = ui.Style { overlay: true, blocks_input: false, pad: ui.Insets.xy(BESIDE, 0.0) }
+    let bar = ui.Box { h: .Fixed(kit.TOOLBAR_HEIGHT), gap: 10.0, align: .Center, style: v.style(look) }
+    let scopes = s.desk.sheet == .Settings && s.settings.has_project()
+    let sides = [kit.Segment { title: "User" }, kit.Segment { title: "Project" }]
+    let button = p.m.toolbar_control
+    let room = w - BESIDE * 2.0 - button - 10.0
+    if scopes { room -= kit.segmented_width(mut v, sides, kit.Segmented {}, p.m) + 10.0 }
+    v.row("bar", bar) { mut v =>
+        let name = if s.desk.sheet is .Keys { "Search Keyboard Shortcuts" } else { "Search Settings" }
+        let search = kit.Search { w: std.num.max(80.0, room), prompt: name, escape: false }
+        kit.search(mut v, "find", s.desk.query, search, p) { move q => .Desk(.Search(move q)) }
+        if scopes {
+            let chosen: u64 = if s.desk.scope == .Project { 1 } else { 0 }
+            kit.segmented(mut v, "scope", "Whose Settings", sides, [chosen], kit.Segmented {}, p) { i =>
+                .Desk(.Look(if i == 1 { .Project } else { .Person }))
+            }
+        }
+        let title = if s.desk.sheet is .Keys { "Open Keyboard Shortcuts File" } else { "Open Settings File" }
+        kit.toolbar_button(mut v, "file", title, .DocText, kit.Use {}, p, .Desk(.OpenFile))
+    }
+}
+priv fn State.draw_nothing(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let (none, title): (bool, str) = match s.desk.sheet {
+        .Keys => (s.found_commands().is_empty(), "No Matching Commands")
+        .Settings => (s.found_groups().is_empty(), "No Matching Settings")
+    }
+    if none { kit.empty_state(mut v, "none", kit.EmptyState { symbol: .Magnifyingglass, title }, p, .None, .None) }
+}
+
+priv fn State.draw_sheet(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    match s.desk.sheet {
+        .Keys => {
+            draw_trouble(s.keys, [], p, mut v)
+            s.draw_commands(w, p, mut v)
+        }
+        .Settings => {
+            draw_trouble(s.settings.file(s.desk.scope), s.settings.ignored(s.desk.scope), p, mut v)
+            for g in s.found_groups() {
+                v.col("section $g", ui.Box {}) { mut v =>
+                    kit.form_group(mut v, "group", g, "", w, p) { mut v =>
+                        let first = true
+                        for i in s.found(g) {
+                            s.draw_entry(s.settings.entries[i], first, w, p, mut v)
+                            first = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+/// What is wrong with a file, over everything that comes from it.
+priv fn draw_trouble(f: model.settings.File, ignored: Vec<str>, p: kit.Palette, mut v: ui.View<Msg>) {
+    let fault = f.fault()
+    if !fault.is_empty() {
+        let c = kit.Callout {
+            kind: .Error, title: "${f.place.name()} has an error"
+            text: "$fault. Until it is repaired, the last settings hold and nothing here can be changed."
+            action: "Open File"
+        }
+        kit.callout(mut v, "fault", c, p, .Some(.Desk(.OpenFile)), .None)
+    } else if !f.problem.is_empty() {
+        kit.callout(mut v, "problem", kit.Callout { kind: .Warning, text: f.problem.clone() }, p, .None, .None)
+    }
+    if !ignored.is_empty() {
+        let c = kit.Callout {
+            kind: .Warning, title: "Some lines don’t count", text: std.text.join(ignored, "\n"), action: "Open File"
+        }
+        kit.callout(mut v, "ignored", c, p, .Some(.Desk(.OpenFile)), .None)
+    }
+}
+
+/// Beside a row whose value isn't the usual one.
+priv fn mark(changed: bool, p: kit.Palette, mut v: ui.View<Msg>) {
+    if !changed { return }
+    let look = ui.Style { bg: .Some(p.accent), radius: 1.5, blocks_input: false }
+    kit.ornament(mut v, "changed", ui.Rect.new(3.0, 10.0, 3.0, p.m.form_row - 20.0), look) { mut _v => }
+}
+priv fn State.draw_entry(
+    s: State, e: model.settings.Entry, first: bool, w: f32, p: kit.Palette, mut v: ui.View<Msg>
+) {
+    let scope = s.desk.scope
+    let id = e.id.clone()
+    let value = s.settings.at(scope, id)
+    let changed = s.settings.chosen(scope, id) is .Some(_)
+    let enabled = s.settings.file(scope).broken is .None
+    let detail = e.words.clone()
+    if scope == .Person && s.settings.chosen(.Project, id) is .Some(own) {
+        detail = "$detail This project has its own: ${e.shown(own)}."
+    }
+    v.stack(id, ui.Box { h: .Hug }) { mut v =>
+        kit.form_row(mut v, "row", kit.FormRow { title: e.title.clone(), detail, first, w }, p) { mut v =>
+            v.row("end", ui.Box { w: .Hug, gap: kit.SPACE_S, align: .Center }) { mut v =>
+                if changed { reset(mut v, e.title, enabled, p, .Desk(.Reset(id.clone()))) }
+                match e.kind {
+                    .Switch => {
+                        let look = kit.Switch { size: .Small, use: kit.Use { enabled } }
+                        kit.switch(mut v, "control", e.title, value == .On(true), look, p) { on =>
+                            .Desk(.Switch(id.clone(), on))
+                        }
+                    }
+                    .Number(limits) => if s.desk.numbers.find_index({ n => n.0 == id }) is .Some(i) {
+                        let look = number_look(limits, enabled)
+                        kit.number_field(mut v, "control", e.title, s.desk.numbers[i].1, look, p) { move m =>
+                            .Desk(.Number(id.clone(), move m))
+                        }
+                    }
+                    .Choice(picks) => {
+                        let wide: f32 = 0.0
+                        for one in picks {
+                            wide = std.num.max(wide, kit.popup_width(mut v, one.title, kit.Popup {}, p.m))
+                        }
+                        let look = kit.Popup { w: wide, use: kit.Use { enabled } }
+                        kit.popup(mut v, "control", e.title, e.shown(value), look, p, .Desk(.Ask(id.clone())))
+                    }
+                }
+            }
+        }
+        mark(changed, p, mut v)
+    }
+}
+priv fn reset(mut v: ui.View<Msg>, title: str, enabled: bool, p: kit.Palette, move msg: Msg) {
+    let look = kit.Button { size: .Small, name: "Reset $title", use: kit.Use { enabled } }
+    kit.button(mut v, "reset", "Reset", look, p, move msg)
+}
+
+priv fn State.draw_commands(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let all = s.found_commands()
+    if all.is_empty() { return }
+    let enabled = s.keys.broken is .None
+    let note = "Click the keys of a command, then press others. Delete takes them away."
+    kit.form_group(mut v, "commands", "Keyboard Shortcuts", note, w, p) { mut v =>
+        for i in 0..all.len() {
+            let c: view kit.commands.Command = all[i]
+            let id = c.id.clone()
+            let changed = s.map.is_changed(id)
+            let keys = s.map.keys_of(id)
+            let problem = s.clash(id)
+            // The numbers are all of a kind, and have no recorder.
+            let numbers = id == TAB_BY_NUMBER
+            let detail = if !problem.is_empty() { problem.clone() } else if keys.len() > 1 && !numbers {
+                "Also ${std.text.join([k.label() for k in keys[1..keys.len()]], " and ")}"
+            } else { "" }
+            v.stack(id, ui.Box { h: .Hug }) { mut v =>
+                let row = kit.FormRow { title: c.title.clone(), detail, first: i == 0, w }
+                kit.form_row(mut v, "row", row, p) { mut v =>
+                    v.row("end", ui.Box { w: .Hug, gap: kit.SPACE_S, align: .Center }) { mut v =>
+                        if changed { reset(mut v, "Keys for ${c.title}", enabled, p, .Desk(.ResetKeys(id.clone()))) }
+                        if numbers {
+                            let ink = ui.Style { font: p.font(.Body), color: .Some(p.secondary) }
+                            v.text("keys", number_keys(keys), v.style(ink))
+                            return
+                        }
+                        let look = kit.ShortcutRecorder { problem, use: kit.Use { enabled } }
+                        kit.shortcut_recorder(
+                            mut v, "keys", "Keys for ${c.title}", s.map.first(id), s.desk.recorder, look, p
+                        ) { m => .Desk(.Record(id.clone(), m)) }
+                    }
+                }
+                mark(changed, p, mut v)
+            }
+        }
+    }
+}
+priv fn number_keys(keys: Vec<kit.Keys>) -> str {
+    if keys.is_empty() { return "None" }
+    if keys.len() == 1 { return keys[0].label() }
+    "${keys[0].label()} to ${keys[keys.len() - 1].label()}"
+}

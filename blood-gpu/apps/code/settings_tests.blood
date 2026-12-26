@@ -24,6 +24,13 @@ test "every setting does something, and has what it needs" {
     for e in entries() { assert !e.title.is_empty() && e.words.ends_with(".") && e.words.len() < 90 }
 }
 
+test "the list of all settings is a settings file with the usual values" {
+    let d = started()
+    by_hand(mut d, .Person, model.settings.listing(entries()))
+    assert d.page.inner.settings.person.broken is .None && d.page.inner.settings.ignored(.Person).is_empty()
+    for e in entries() { assert d.page.inner.settings.chosen(.Person, e.id) == .Some(e.usual.clone()) }
+}
+
 test "a settings file changes every open tab at once, and those opened later" {
     let d = editing("README.md")
     d.say(.Show("src/main.rs"))

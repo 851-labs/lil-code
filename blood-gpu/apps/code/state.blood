@@ -1,13 +1,16 @@
 /// What the window remembers and what can happen to it.
 namespace code
 
-/// There is one window.
-@derive(Copy, Eq) enum WinId { Main }
+/// The project's window, and the one with the settings.
+@derive(Copy, Eq) enum WinId { Main, Settings }
 
 pub enum Msg {
     Start, Size(f32)
     /// What the files with settings have.
     Settings(Vec<model.settings.Heard>)
+    Desk(DeskMsg)
+    /// This window has the keyboard now.
+    InFront(WinId)
     /// Auto Save, if nothing was typed since that edit.
     SaveSoon(u64)
     /// The window got the keyboard, or lost it.
@@ -50,6 +53,14 @@ priv const SLOW_MS: i64 = 400
 pub struct State {
     settings: model.settings.Settings = model.settings.Settings.new(entries())
     keys: model.settings.File = model.settings.File.new(.Keys)
+    desk: Desk = Desk {}
+    /// The window that the commands are for.
+    front: WinId = .Main
+    /// Counts how often the project's window was called to the front.
+    raised: u64 = 0
+    /// The folder with the settings, or "" where there is no disk.
+    data: str = ""
+    awaited: Option<Awaited> = .None
     fixed: Fixed = Fixed {}
     /// How many edits there were.
     edits: u64 = 0

@@ -19,6 +19,8 @@ struct File {
     tidy: kit.editor.Tidy = kit.editor.Tidy {}
     asked: Option<core.Ticket> = .None
     saving: Option<Saving> = .None
+    /// Set for a file with the person's settings, which isn't in the project.
+    own: Option<Own> = .None
     /// The bar to find something, and whether it is open.
     finder: kit.Finder = kit.Finder.new()
     finding: bool = false
@@ -41,7 +43,7 @@ struct Saving {
 }
 
 fn File.new(path: str, preview: bool) -> File {
-    File { path: path.clone(), name: model.project.name_of(path), preview }
+    File { path: path.clone(), name: model.project.name_of(path), preview, own: own_at(path) }
 }
 fn File.is_changed(f: File) -> bool { f.body is .Code && (f.kept || f.text.is_changed()) }
 /// All of its text is on its way to the disk.
@@ -53,7 +55,10 @@ fn File.mark(f: File) -> kit.strip.Mark {
     if f.is_changed() { .Unsaved } else if f.disk is .Same { .None } else { .Attention }
 }
 
-fn File.ask(mut f: File) needs { model.project.Service } { f.asked = .Some(model.project.Service.read(f.path)) }
+/// Reads it. A file with the person's settings gets its text from `feed_own`.
+fn File.ask(mut f: File) needs { model.project.Service } {
+    if f.own is .None { f.asked = .Some(model.project.Service.read(f.path)) }
+}
 
 /// Takes the answer to `ask`. Edits of the person's own stay until they decide.
 fn File.read(mut f: File, move contents: model.project.Contents, stamp: model.project.Stamp) {
@@ -133,7 +138,7 @@ fn File.may_save(f: File) -> bool {
     match f.disk { .Same => f.is_changed(), .Lost(why) => why is .Missing, .Other { .. } => false }
 }
 /// `root` is the project it belongs to. With `auto` nobody asked for it, and lines being worked on stay as they are.
-fn File.save(mut f: File, root: str, auto: bool = false) needs { model.project.Service } {
+fn File.save(mut f: File, root: str, auto: bool = false) needs { model.project.Service, model.settings.Service } {
     if !f.may_save() || f.is_saving() { return }
     if std.mem.replace(mut f.saving, .None) is .Some(s) {
         f.saving = .Some(Saving { again: true, auto, ..s })
@@ -143,7 +148,9 @@ fn File.save(mut f: File, root: str, auto: bool = false) needs { model.project.S
     if f.tidy.blanks || f.tidy.last_break { f.text.tidy(kit.editor.Tidy { around: auto, ..f.tidy }) }
     let (text, version) = f.text.to_save()
     let contents = model.project.Contents { text: text.clone(), encoding: f.encoding }
-    let ticket = if f.disk is .Same {
+    let ticket = if f.own is .Some(o) {
+        model.settings.Service.write(o.place, text, o.was)
+    } else if f.disk is .Same {
         model.project.Service.save(root, f.path, contents, stamp)
     } else { model.project.Service.create(root, f.path, contents) }
     f.saving = .Some(Saving { ticket, text: move text, version })
@@ -164,7 +171,9 @@ fn copy_path(path: str, number: u64) -> str {
     let mark = if number == 1 { "copy" } else { "copy $number" }
     model.project.join(model.project.folder_of(path), "${name[0..end]} $mark${name[end..name.len()]}")
 }
-fn File.saved(mut f: File, root: str, stamp: model.project.Stamp) needs { model.project.Service } {
+fn File.saved(
+    mut f: File, root: str, stamp: model.project.Stamp
+) needs { model.project.Service, model.settings.Service } {
     let .Some(s) = std.mem.replace(mut f.saving, .None) else { return }
     f.stamp = .Some(stamp)
     f.disk = .Same

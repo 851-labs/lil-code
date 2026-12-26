@@ -1,0 +1,215 @@
+/// The window with the settings, as a person uses it.
+namespace code
+
+/// The sample is open behind it, with this file on screen.
+fn customizing(act: Act) -> kit.testing.Desk<Page, Msg> {
+    let d = editing("README.md")
+    d.say(.Do(act))
+    d.say(.InFront(.Settings))
+    d.page.window = .Settings
+    d.redraw()
+    d.frames(30)
+    d
+}
+fn look(mut d: kit.testing.Desk<Page, Msg>) {
+    for _ in 0..40 {
+        if d.page.inner.seen(d.scene) is .Some(m) { d.say(m) }
+        d.frames(1)
+    }
+}
+fn written(d: kit.testing.Desk<Page, Msg>, place: model.settings.Place) -> str { d.page.kept.text(place) }
+fn hand(d: kit.testing.Desk<Page, Msg>) -> kit.editor.Options { d.page.inner.project.files[0].text.options.clone() }
+
+test "every setting has a row with its control, and a click changes the open file at once" {
+    let d = customizing(.Settings)
+    for e in entries() { assert d.shows(e.title) }
+    assert d.focus().starts_with("Search Settings")
+    d.kind("wrap")
+    assert d.shows("Wrap Lines") && !d.shows("Font Size") && !d.shows("Reset Wrap Lines")
+    d.press("Wrap Lines")
+    assert hand(d).wrap == .On && d.shows("Reset Wrap Lines")
+    assert written(d, .Person) == "{\n    \"editor.wordWrap\": true\n}\n"
+    d.click("Reset Wrap Lines")
+    assert hand(d).wrap == .Off && !d.shows("Reset Wrap Lines") && written(d, .Person) == "{\n}\n"
+    d.key(.Escape)
+    assert d.page.inner.desk.query.is_empty() && d.page.inner.desk.open
+    d.say(.Do(.Find))
+    d.kind("nothing like it")
+    assert d.shows("No Matching Settings")
+    d.key(.Escape)
+    d.key(.Escape)
+    assert !d.page.inner.desk.open
+}
+
+test "a number is typed or stepped, and a choice comes from a menu" {
+    let d = customizing(.Settings)
+    d.say(.Desk(.Number("editor.fontSize", .Nudge(1.0))))
+    assert hand(d).size == 14.0 && written(d, .Person).contains("\"editor.fontSize\": 14")
+    d.say(.Desk(.Number("editor.fontSize", .Edit("2"))))
+    assert hand(d).size == 14.0
+    d.say(.Desk(.Number("editor.fontSize", .Edit("22"))))
+    assert hand(d).size == 22.0
+    d.say(.Desk(.Number("editor.fontSize", .Commit)))
+    d.say(.Desk(.Pick("window.theme", "clay")))
+    assert kit.THEMES[d.page.inner.tools.theme].name == "Clay"
+    // A change by hand reaches the field.
+    by_hand(mut d, .Person, "{ \"editor.fontSize\": 9 }")
+    assert d.page.inner.desk.numbers.any({ n => n.0 == "editor.fontSize" && n.1.value() == 9.0 })
+}
+
+test "the groups follow the page, and lead to their rows" {
+    let d = customizing(.Settings)
+    look(mut d)
+    assert d.page.inner.desk.list.selected() == .Some("Appearance")
+    d.click("Files")
+    look(mut d)
+    assert d.page.inner.desk.list.selected() == .Some("Files")
+    d.click("Editor")
+    look(mut d)
+    assert d.page.inner.desk.list.selected() == .Some("Editor")
+    let r = d.scene.rect_of(section_id("Editor")) ?? ui.Rect.zero()
+    assert std.f32.abs(r.y - PAGE_TOP) < 1.0
+    d.click("Keyboard Shortcuts")
+    look(mut d)
+    assert d.page.inner.desk.sheet == .Keys && d.shows("Toggle Sidebar")
+    d.click("Appearance")
+    look(mut d)
+    assert d.page.inner.desk.sheet == .Settings && d.page.inner.desk.list.selected() == .Some("Appearance")
+}
+
+test "a project has choices of its own, and the person's page says so" {
+    let d = customizing(.Settings)
+    let project = model.settings.Place.Project(SAMPLE.clone())
+    d.click("Project")
+    d.say(.Desk(.Switch("editor.lineNumbers", false)))
+    assert written(d, project).contains("\"editor.lineNumbers\": false") && written(d, .Person).is_empty()
+    assert !hand(d).numbers && d.shows("Reset Line Numbers")
+    d.click("User")
+    assert !d.shows("Reset Line Numbers")
+    assert d.shows("Shows the numbers beside the lines. This project has its own: Off.")
+    d.say(.Desk(.Look(.Project)))
+    d.say(.Do(.Settings))
+    d.click("Reset Line Numbers")
+    assert hand(d).numbers
+}
+
+test "a broken file says where, and nothing changes it" {
+    let d = customizing(.Settings)
+    let text = "{\n    \"editor.fontSize\": 20,\n    \"editor.tabSize\" 2\n}\n"
+    by_hand(mut d, .Person, text)
+    assert d.shows("settings.json has an error") && d.page.inner.settings.person.fault().contains("line 3")
+    d.say(.Desk(.Switch("editor.wordWrap", true)))
+    assert written(d, .Person) == text && hand(d).wrap == .Off
+    by_hand(mut d, .Person, "{ \"editor.fontSize\": 200, \"mine\": 1 }")
+    assert d.shows("Some lines don’t count") && hand(d).size == 13.0
+    // The lines are those of the text before, which was longer.
+    by_hand(mut d, .Person, "{ x")
+    assert !d.shows("Some lines don’t count") && d.shows("settings.json has an error")
+    by_hand(mut d, .Person, "{ \"editor.fontSize\": 200, \"mine\": 1 }")
+    d.say(.Desk(.Switch("editor.wordWrap", true)))
+    assert written(d, .Person).contains("\"mine\": 1") && hand(d).wrap == .On
+}
+
+test "a command gets other keys, says whose they are, and gets its own back" {
+    let d = customizing(.Shortcuts)
+    d.kind("sidebar")
+    assert d.shows("Toggle Sidebar") && !d.shows("Save")
+    d.click("Keys for Toggle Sidebar")
+    d.key(.Char { ch: 's' }, ui.Mods { cmd: true })
+    d.frames(4)
+    assert written(d, .Keys) == "{\n    \"sidebar\": [\"cmd+s\"]\n}\n"
+    assert d.page.inner.map.label("sidebar") == "⌘S" && d.page.inner.clash("sidebar") == "“Save” has ⌘S too."
+    d.click("Reset Keys for Toggle Sidebar")
+    assert d.page.inner.map.label("sidebar") == "⌘B" && d.page.inner.clash("sidebar").is_empty()
+    d.click("Keys for Toggle Sidebar")
+    d.key(.Backspace)
+    assert d.page.inner.map.label("sidebar").is_empty()
+}
+test "no command has the keys of another one from the start" {
+    let s = State {}
+    for c in commands() { assert s.clash(c.id).is_empty() }
+}
+
+test "the file opens in a tab, and a save there changes the app" {
+    let d = customizing(.Settings)
+    by_hand(mut d, .Person, "{}")
+    d.say(.Desk(.OpenFile))
+    d.say(.InFront(.Main))
+    d.page.window = .Main
+    d.redraw()
+    pause(mut d)
+    assert shown(d) == "/settings.json" && d.page.inner.raised == 1
+    d.say(.Edit("/settings.json", .Text("{ \"editor.tabSize\": 3 } //")))
+    assert d.page.inner.project.files[1].is_changed()
+    d.say(.Do(.Save))
+    d.frames(4)
+    assert written(d, .Person).starts_with("{ \"editor.tabSize\": 3 } //") && hand(d).tab == 3
+    assert !d.page.inner.project.files[1].is_changed()
+    // The window writes to the same file, and the tab shows it.
+    d.say(.Look(.Dark))
+    assert d.page.inner.project.files[1].text.buffer.saved().contains("window.appearance")
+    assert !d.page.inner.project.files[1].is_changed()
+    // Edits of both sides are for the person to decide.
+    d.say(.Edit("/settings.json", .Text(" ")))
+    by_hand(mut d, .Person, "{}")
+    assert d.page.inner.project.files[1].disk is .Other { .. }
+    d.say(.KeepMine("/settings.json"))
+    d.say(.Do(.Save))
+    d.frames(4)
+    assert written(d, .Person).contains("editor.tabSize") && !d.page.inner.project.files[1].is_changed()
+}
+test "the project's file is one of the project's" {
+    let d = customizing(.Settings)
+    d.page.inner.desk.scope = .Project
+    d.say(.Desk(.OpenFile))
+    assert shown(d) == ".miso/settings.json"
+    assert written(d, .Project(SAMPLE.clone())) == "{\n}\n"
+    d.say(.Do(.ShortcutsFile))
+    assert shown(d) == "/keys.json" && written(d, .Keys) == "{\n}\n"
+}
+
+priv fn after(id: WinId, mut s: State, mut w: ui.Scene<Msg>) -> (bool, u64) needs {
+    ui.WindowHost, ui.ProbeHost, model.project.Service, model.settings.Service
+} {
+    if id is .Settings && s.seen(w) is .Some(m) {
+        ui.dispatch_with(mut w, mut s, move m, |s, mut v| draw_window(id, s, mut v), on)
+    }
+    (false, 0)
+}
+priv fn chord(r: ui.app.Runner<WinId, Msg>, id: WinId, code: i64) needs { ui.WindowHost } {
+    assert ui.WindowHost.post_event(r.host(id), ui.engine.EV_KEY.to_u64(), 1, code, 0) != 0
+}
+test "Command-comma opens one window beside the project's, and Command-W closes only that" {
+    let held = std.sync.Mutex.new(model.project.samples.ProjectWorld.sample())
+    let kept = std.sync.Mutex.new(model.settings.samples.SettingsWorld.new())
+    provide {
+        ui.WindowHost, ui.ProbeHost, model.project.samples.ProjectMock(held), model.settings.samples.SettingsMock(kept)
+    } {
+        let s = State { first: SAMPLE.clone() }
+        let r = ui.app.Runner.headless<WinId, Msg>()
+        let step: u64 = 0
+        while r.next(mut s, windows, draw_window, on, |mut s, id, mut _sh, mut w, move _t| -> (bool, u64) {
+            after(id, mut s, mut w)
+        }) {
+            step += 1
+            if step == 8 {
+                assert r.count() == 1 && s.has_project()
+                chord(r, .Main, 44)
+            }
+            if step == 14 {
+                assert r.count() == 2 && s.desk.raised == 1
+                chord(r, .Main, 44)
+            }
+            if step == 20 {
+                assert r.count() == 2 && s.desk.raised == 2
+                s.front = .Settings
+                chord(r, .Settings, 119)
+            }
+            if step == 26 { break }
+        }
+        assert r.count() == 1 && s.has_project() && s.front is .Main
+        r.close()
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    let _ = std.sync.Mutex.into_inner(move kept)
+}

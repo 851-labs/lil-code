@@ -1,0 +1,104 @@
+/// Editing settings.json and keys.json by hand in Miso Code itself. They are the person's and not in the project, so
+/// their tabs have paths that begin with "/" and the service for settings reads and writes them.
+namespace code
+
+/// Whose file a tab has. `was` is the newest text that the service told, and `turn` counts those texts.
+struct Own { place: model.settings.Place, was: str = "", turn: u64 = 0 }
+
+/// What the tab of a file with settings is called.
+priv fn own_path(place: model.settings.Place) -> str {
+    match place {
+        .Person | .Keys => "/${place.name()}"
+        .Project(_) => place.name()
+    }
+}
+fn own_at(path: str) -> Option<Own> {
+    for place in [model.settings.Place.Person, .Keys] {
+        if own_path(place) == path { return .Some(Own { place: place.clone() }) }
+    }
+    .None
+}
+
+/// A file with settings on its way to a tab: first it has to be there, then a folder has to be open.
+struct Awaited { place: model.settings.Place, ticket: Option<core.Ticket> = .None }
+
+/// Opens the file in a tab. One that isn't there yet is made first.
+fn State.open_file(
+    mut s: State, place: model.settings.Place, mut cmds: ui.Cmds<Msg>
+) needs { model.project.Service, model.settings.Service } {
+    if s.is_moving() { return }
+    if s.text_of(place).is_empty() {
+        let ticket = model.settings.Service.write(place, "{\n}\n", "")
+        s.awaited = .Some(Awaited { place: place.clone(), ticket: .Some(ticket) })
+        return
+    }
+    s.awaited = .Some(Awaited { place: place.clone() })
+    s.go_to_file(mut cmds)
+}
+/// Without a project the folder with the settings becomes one.
+fn State.go_to_file(mut s: State, mut cmds: ui.Cmds<Msg>) needs { model.project.Service, model.settings.Service } {
+    let .Some(a) = s.awaited else { return }
+    if a.ticket is .Some(_) { return }
+    if !s.has_project() {
+        if !s.is_moving() && !s.data.is_empty() { s.open(s.data.clone(), mut cmds) }
+        return
+    }
+    let path = if s.project.root == s.data { a.place.name() } else { own_path(a.place) }
+    s.awaited = .None
+    s.raised += 1
+    s.show(path, true, mut cmds)
+}
+priv fn State.text_of(s: State, place: model.settings.Place) -> str {
+    match place {
+        .Person => s.settings.person.text.clone()
+        .Keys => s.keys.text.clone()
+        .Project(_) => s.settings.project.text.clone()
+    }
+}
+
+/// An answer about a file that is being saved from its tab, or made for one.
+fn State.hear_own(
+    mut s: State, heard: model.settings.Heard, mut cmds: ui.Cmds<Msg>
+) needs { model.project.Service, model.settings.Service } {
+    let t = heard.ticket ?? return
+    if s.awaited is .Some(a) && a.ticket == .Some(t) {
+        s.awaited = if heard.event is .Text(_) { .Some(Awaited { place: heard.place.clone() }) } else { .None }
+        s.go_to_file(mut cmds)
+    }
+    let i = s.project.files.find_index({ f =>
+        f.own is .Some(_) && match f.saving { .Some(w) => w.ticket == t, .None => false }
+    }) ?? return
+    match heard.event {
+        .Text(text) => {
+            let turn = s.project.files[i].told(text)
+            s.project.files[i].saved(s.project.root, model.project.Stamp.new(turn, 0, 0))
+            s.go_on(mut cmds)
+        }
+        .Failed(why) => {
+            s.project.files[i].saving = .None
+            s.leaving = .None
+            let path = s.project.files[i].path.clone()
+            // With another text on disk the bar over the tab asks what to do.
+            if !(why is .Changed) { cmds.alert(refusal(path, .Other)) }
+            s.show(path, true, mut cmds)
+        }
+    }
+}
+/// Notes the newest text of the file, and which of them it is.
+priv fn File.told(mut f: File, text: str) -> u64 {
+    let .Some(o) = std.mem.replace(mut f.own, .None) else { return 0 }
+    let turn = o.turn + 1
+    f.own = .Some(Own { was: text.clone(), turn, ..o })
+    turn
+}
+/// Gives the open tabs the newest text of their files.
+fn State.feed_own(mut s: State) {
+    for i in 0..s.project.files.len() {
+        let .Some(o) = s.project.files[i].own else { continue }
+        let text = s.text_of(o.place)
+        if s.project.files[i].body is .Code && o.was == text { continue }
+        let turn = s.project.files[i].told(text)
+        s.project.files[i].read(model.project.Contents { text }, model.project.Stamp.new(turn, 0, 0))
+        s.dress(i)
+    }
+}

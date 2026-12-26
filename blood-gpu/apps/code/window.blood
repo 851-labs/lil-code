@@ -28,7 +28,12 @@ fn find_id(path: str) -> ui.Id { kit.find_field_id(stage_id().child("find $path"
 fn framed(s: State, mut v: ui.View<Msg>) {
     s.tools.frame(Msg.ToggleHud, mut v) { mut v => s.draw(s.tools.palette(v.look()), mut v) }
 }
-fn draw_window(_id: WinId, s: State, mut v: ui.View<Msg>) { framed(s, mut v) }
+fn draw_window(id: WinId, s: State, mut v: ui.View<Msg>) {
+    match id {
+        .Main => framed(s, mut v)
+        .Settings => v.stack("window", ui.Box { h: .Fill }) { mut v => s.draw_settings(s.tools.palette(v.look()), mut v) }
+    }
+}
 fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
     let pr: view Project = s.project
     let title = if !s.has_project() { "Miso Code" } else if pr.shown.is_empty() { pr.name.clone() } else {
@@ -38,7 +43,15 @@ fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
     spec.faces = kit.theme_faces()
     sh.window(.Main, title, move spec, .Do(.CloseWindow))
     sh.on_open(.Start)
+    sh.on_key(.InFront(.Main))
+    sh.raised(s.raised)
     sh.on_quit(.Do(.Quit), s.leaving is .Some(l) && l.what is .App)
+    if s.desk.open {
+        sh.window(.Settings, "Settings", s.settings_spec(), .Desk(.Close))
+        sh.on_open(.Desk(.Opened))
+        sh.on_key(.InFront(.Settings))
+        sh.raised(s.desk.raised)
+    }
 }
 
 fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -174,6 +187,9 @@ fn Project.tabs(pr: Project) -> Vec<kit.strip.Tab> {
 fn Project.steps(pr: Project) -> Vec<kit.bars.Step> {
     let out: Vec<kit.bars.Step> = [kit.bars.Step { id: "", title: pr.name.clone() }]
     if pr.shown.is_empty() { return move out }
+    if own_at(pr.shown) is .Some(o) {
+        return [kit.bars.Step { id: pr.shown.clone(), title: o.place.name(), symbol: icon_of(o.place.name()) }]
+    }
     let path = ""
     for part in pr.shown.split("/") {
         path = model.project.join(path, part)
@@ -188,6 +204,7 @@ fn Project.tab_menu(pr: Project, path: str) -> ui.Menu<Msg> {
     m.item("Close Others", .CloseOthers(path.clone()))
     m.enabled(pr.files.len() > 1)
     if pr.at(path) is .Some(i) && pr.files[i].preview { m.item("Keep Open", .Keep(path.clone())) }
+    if own_at(path) is .Some(_) { return move m }
     m.line()
     m.item("Copy Path", .Copy("${pr.root}/$path"))
     m.item("Copy Relative Path", .Copy(path.clone()))

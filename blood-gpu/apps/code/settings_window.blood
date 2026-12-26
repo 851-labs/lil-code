@@ -1,0 +1,248 @@
+/// The window with the settings and the keys: what it remembers, and what happens to it. `draw_settings` draws it.
+namespace code
+
+/// Its two pages.
+@derive(Copy, Eq) enum Sheet { Settings, Keys }
+
+enum DeskMsg {
+    /// It is on screen for the first time.
+    Opened
+    /// What waited for the keyboard is on screen.
+    Take
+    Close
+    /// Clears the search, and closes the window if there is none.
+    Escape
+    List(kit.navigation.Msg)
+    /// From the search field to what it found.
+    ToList
+    Search(str), Look(model.settings.Scope)
+    /// Another section is at the top of the page.
+    Saw(kit.scroll.Sync)
+    /// For the setting with this id.
+    Switch(str, bool), Number(str, kit.NumberMsg), Ask(str), Pick(str, str), Reset(str)
+    /// For the command with this id.
+    Record(str, kit.RecorderMsg), ResetKeys(str)
+    OpenFile
+}
+
+struct Desk {
+    open: bool = false
+    /// Counts how often somebody asked for it.
+    raised: u64 = 0
+    sheet: Sheet = .Settings
+    scope: model.settings.Scope = .Person
+    query: str = ""
+    /// The groups, and the keys under them.
+    list: kit.navigation.State = kit.navigation.State.new("Settings", kit.navigation.Options {})
+    sync: kit.scroll.Sync = kit.scroll.Sync {}
+    numbers: Vec<(str, kit.Number)> = []
+    recorder: kit.Recorder = kit.Recorder {}
+    /// Gets the keyboard once it is on screen.
+    wants: Option<ui.Id> = .None
+}
+
+priv const KEYS_ROW: str = "keyboard shortcuts"
+priv const SIZE: ui.Size = ui.Size { w: 860.0, h: 640.0 }
+priv const LEAST: ui.Size = ui.Size { w: 660.0, h: 420.0 }
+
+fn State.settings_spec(s: State) -> ui.app.WindowSpec {
+    ui.app.WindowSpec {
+        size: SIZE, least: LEAST, look: s.look, kind: "Settings", auxiliary: true, faces: kit.theme_faces()
+    }
+}
+/// Opens it, or brings it to the front.
+fn State.open_settings(mut s: State, sheet: Sheet, mut cmds: ui.Cmds<Msg>) {
+    if !s.desk.open {
+        s.desk = Desk { raised: s.desk.raised }
+        s.desk.open = true
+    }
+    s.desk.raised += 1
+    if s.desk.sheet != sheet {
+        s.desk.sheet = sheet
+        s.desk.query = ""
+    }
+    s.desk.wants = .Some(search_id())
+    s.fill_desk(cmds.now())
+}
+
+/// The settings that the page shows, by group. A project has no say in one that could run something.
+fn State.found(s: State, group: str) -> Vec<u64> {
+    let all = s.settings.entries
+    [
+        i for i in 0..all.len()
+        if all[i].group == group && all[i].matches(s.desk.query) && !(s.desk.scope == .Project && all[i].runs)
+    ]
+}
+fn State.found_groups(s: State) -> Vec<str> {
+    [g.clone() for g in model.settings.groups(s.settings.entries) if !s.found(g).is_empty()]
+}
+/// The commands that the page shows.
+fn State.found_commands(s: State) -> Vec<kit.commands.Command> {
+    let words = std.text.split_whitespace(std.text.lower(s.desk.query))
+    let all = commands()
+    all.retain({ c =>
+        let text = std.text.lower("${c.title} ${c.id} ${s.map.label(c.id)}")
+        words.all({ word => text.contains(word) })
+    })
+    all
+}
+
+/// The rows of the list, and the numbers as they are now.
+fn State.fill_desk(mut s: State, now: u64) {
+    if s.desk.scope == .Project && !s.settings.has_project() { s.desk.scope = .Person }
+    let rows = [kit.navigation.Item.new(g, g, symbol_of(g)) for g in s.found_groups()]
+    let count = rows.len()
+    rows.push(kit.navigation.Item.new(KEYS_ROW, "Keyboard Shortcuts", .Keyboard))
+    let chosen: Option<str> = match s.desk.sheet {
+        .Keys => .Some(KEYS_ROW.clone())
+        .Settings => if s.desk.sync.current < count { .Some(rows[s.desk.sync.current].id.clone()) } else { .None }
+    }
+    s.desk.list.apply(move rows, move chosen, .None, now)
+    for e in s.settings.entries {
+        let .Number(x) = s.settings.at(s.desk.scope, e.id) else { continue }
+        match s.desk.numbers.find_index({ n => n.0 == e.id }) {
+            // A text being typed stays while it means the same.
+            .Some(i) => if s.desk.numbers[i].1.value() != x { s.desk.numbers[i].1.set(x) }
+            .None => s.desk.numbers.push((e.id.clone(), kit.Number.of(x)))
+        }
+    }
+}
+priv fn symbol_of(group: str) -> kit.Symbol {
+    match group {
+        "Appearance" => .Paintpalette
+        "Editor" => .Textformat
+        "Files" => .Doc
+        _ => .Gearshape
+    }
+}
+fn number_look(limits: model.settings.Limits, enabled: bool) -> kit.NumberField {
+    kit.NumberField {
+        min: limits.least, max: limits.most, step: limits.step, decimals: if limits.step < 1.0 { 1 } else { 0 }
+        unit: limits.unit.clone(), use: kit.Use { enabled }
+    }
+}
+
+fn State.on_desk(
+    mut s: State, move msg: DeskMsg, mut cmds: ui.Cmds<Msg>
+) needs { model.project.Service, model.settings.Service } {
+    let scope = s.desk.scope
+    match move msg {
+        .Opened => s.fill_desk(cmds.now())
+        .Take => if std.mem.replace(mut s.desk.wants, .None) is .Some(id) { cmds.focus(id) }
+        .Close => s.desk.open = false
+        .Escape => if s.desk.query.is_empty() { s.desk.open = false } else { s.look_for("", mut cmds) }
+        .List(m) => {
+            let out = cmds.scope(|move m: kit.navigation.Msg| -> Msg { .Desk(.List(move m)) }) { mut c =>
+                s.desk.list.on(move m, mut c)
+            }
+            if out is .Some(.Selected { id, .. }) { s.go_to_section(id, mut cmds) }
+        }
+        .ToList => cmds.focus(s.desk.list.focus_id())
+        .Search(query) => s.look_for(query, mut cmds)
+        .Look(scope) => {
+            s.desk.scope = scope
+            s.desk.numbers = []
+            s.look_for(s.desk.query.clone(), mut cmds)
+        }
+        .Saw(sync) => s.desk.sync = sync
+        .Switch(id, on) => s.choose(scope, id, .Some(.On(on)))
+        .Pick(id, word) => s.choose(scope, id, .Some(.Word(move word)))
+        .Reset(id) => s.choose(scope, id, .None)
+        .Number(id, m) => s.count(id, move m, mut cmds)
+        .Ask(id) => if s.settings.entry(id) is .Some(e) && e.kind is .Choice(picks) {
+            let now = s.settings.at(scope, id)
+            let m = ui.Menu.new<Msg>()
+            for p in picks {
+                m.item(p.title, .Desk(.Pick(id.clone(), p.id.clone())))
+                m.checked(now == .Word(p.id.clone()))
+            }
+            cmds.pop_up(move m)
+        }
+        .Record(id, m) => match s.desk.recorder.on(m, mut cmds) {
+            .Set(keys) => s.choose_keys(id, .Some([keys.text()]))
+            .Clear => s.choose_keys(id, .Some([]))
+            .Nothing => {}
+        }
+        .ResetKeys(id) => s.choose_keys(id, .None)
+        .OpenFile => s.open_file(match s.desk.sheet {
+            .Keys => .Keys
+            .Settings => s.settings.file(scope).place.clone()
+        }, mut cmds)
+    }
+    s.fill_desk(cmds.now())
+}
+
+priv fn State.look_for(mut s: State, query: str, mut cmds: ui.Cmds<Msg>) {
+    s.desk.query = query.clone()
+    s.desk.sync = kit.scroll.Sync {}
+    cmds.scroll(page_view(), .Start, false)
+}
+priv fn State.go_to_section(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
+    if id == KEYS_ROW {
+        if s.desk.sheet != .Keys { s.turn_to(.Keys, mut cmds) }
+        return
+    }
+    let came = s.desk.sheet != .Settings
+    if came { s.turn_to(.Settings, mut cmds) }
+    let i = s.found_groups().find_index({ g => g == id }) ?? return
+    s.desk.sync.go(i)
+    let to: ui.ScrollGoal = if i == 0 { .Start } else { .Node { node: section_id(id), below: PAGE_TOP } }
+    cmds.scroll(page_view(), to, !came)
+}
+/// What was searched for on one page says nothing on the other.
+priv fn State.turn_to(mut s: State, sheet: Sheet, mut cmds: ui.Cmds<Msg>) {
+    s.desk.sheet = sheet
+    s.desk.recorder = kit.Recorder {}
+    s.look_for("", mut cmds)
+}
+priv fn State.count(
+    mut s: State, id: str, move m: kit.NumberMsg, mut cmds: ui.Cmds<Msg>
+) needs { model.project.Service, model.settings.Service } {
+    let e = s.settings.entry(id) ?? return
+    let .Number(limits) = e.kind else { return }
+    let look = number_look(limits, true)
+    let i = s.desk.numbers.find_index({ n => n.0 == id }) ?? return
+    let changed = s.desk.numbers[i].1.on(move m, look, mut cmds) { move m => .Desk(.Number(id.clone(), move m)) }
+    if changed { s.choose(s.desk.scope, id, .Some(.Number(s.desk.numbers[i].1.value()))) }
+}
+/// Without `keys` the command has its usual ones again.
+priv fn State.choose_keys(mut s: State, id: str, move keys: Option<Vec<str>>) needs { model.settings.Service } {
+    let to: Option<model.settings.Value> = if keys is .Some(all) { .Some(.Words(all.clone())) } else { .None }
+    s.keys.change([model.settings.Change { key: id.clone(), to: move to }])
+    s.use_keys()
+}
+/// How the keys of a command get in the way of others, or nothing.
+fn State.clash(s: State, command: str) -> str {
+    for keys in s.map.keys_of(command) {
+        for c in s.map.conflicts(command, keys) {
+            return match c.clash {
+                .Same => "“${c.title}” has ${keys.label()} too."
+                .Begins => "Waits for the next key, as “${c.title}” is ${c.keys.label()}."
+                .Follows => "Can’t be reached, as “${c.title}” is ${c.keys.label()}."
+            }
+        }
+    }
+    ""
+}
+
+/// After every frame of the window: what changed by scrolling.
+fn State.seen(s: State, w: ui.Scene<Msg>) -> Option<Msg> {
+    if s.desk.sheet != .Settings { return .None }
+    let view = w.rect_of(page_view()) ?? return .None
+    let tops: Vec<f32> = []
+    let end: f32 = 0.0
+    for g in s.found_groups() {
+        let r = w.rect_of(section_id(g)) ?? return .None
+        tops.push(r.y)
+        end = r.y + r.h
+    }
+    if tops.is_empty() { return .None }
+    let rest = w.scroll_of(page_view())
+    let moving = (w.eph.scroll_at(page_view(), w.now_ns).x - rest).abs() > 0.5
+    // The last sections may be too short to get to the top.
+    let bottom = end <= view.y + view.h + 0.5
+    if bottom && rest < 0.5 { return .None }
+    let section = if bottom { tops.len() - 1 } else { kit.scroll.section_at(tops, view.y + PAGE_TOP) }
+    let now = s.desk.sync.saw(kit.scroll.Reading { section, rest, moving })
+    if now == s.desk.sync { .None } else { .Some(.Desk(.Saw(now))) }
+}

@@ -153,11 +153,14 @@ fn State.choose(
     s.use_settings()
 }
 /// What the files with settings say. The keys of a command that nobody knows are left alone.
-fn State.hear_settings(mut s: State, heard: model.settings.Heard) needs { model.project.Service } {
+fn State.hear_settings(
+    mut s: State, heard: model.settings.Heard, mut cmds: ui.Cmds<Msg>
+) needs { model.project.Service, model.settings.Service } {
     if s.settings.hear(heard) { s.use_settings() }
     if s.keys.hear(heard) { s.use_keys() }
+    s.hear_own(heard, mut cmds)
 }
-priv fn State.use_keys(mut s: State) {
+fn State.use_keys(mut s: State) {
     s.map.reset_all()
     for m in s.keys.members {
         let .Words(all) = m.value else { continue }
@@ -168,7 +171,7 @@ priv fn State.use_keys(mut s: State) {
 }
 
 /// Saves what Auto Save may: not a file that another program changed or deleted.
-fn State.save_all(mut s: State) needs { model.project.Service } {
+fn State.save_all(mut s: State) needs { model.project.Service, model.settings.Service } {
     if s.is_moving() { return }
     for i in 0..s.project.files.len() {
         let f: view File = s.project.files[i]

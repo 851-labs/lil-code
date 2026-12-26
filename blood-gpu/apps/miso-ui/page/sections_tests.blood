@@ -1,0 +1,11 @@
+/// What is drawn of the page, by itself.
+namespace miso_ui
+
+test "only sections near what shows are drawn" {
+    let tops: Vec<f32> = [0.0, 500.0, 900.0, 1500.0]
+    assert sections_in(tops, 2000.0, 510.0, 890.0) == Range { first: 1, end: 2 }
+    assert sections_in(tops, 2000.0, 400.0, 901.0) == Range { first: 0, end: 3 }
+    assert sections_in(tops, 2000.0, 1600.0, 9000.0) == Range { first: 3, end: 4 }
+    assert Range { first: 0, end: 3 }.covers(Range { first: 1, end: 3 })
+    assert !(Range { first: 0, end: 3 }.covers(Range { first: 1, end: 4 }))
+}

@@ -6,6 +6,7 @@ namespace code
     Find, Replace, FindNext, FindPrevious
     Sidebar, Explorer, NextTab, PreviousTab
     NewFile, NewFolder, Rename, Delete, TakeBack, CopyPath, CopyRelativePath, Reveal
+    Settings, Shortcuts, SettingsFile, ShortcutsFile
 }
 /// Its name, its title in the menus, and its keys. The menus show the first of them.
 fn Act.facts(a: Act) -> (view str, view str, view str) {
@@ -28,6 +29,10 @@ fn Act.facts(a: Act) -> (view str, view str, view str) {
         .CopyPath => ("copy-path", "Copy Path", "")
         .CopyRelativePath => ("copy-relative-path", "Copy Relative Path", "")
         .Reveal => ("reveal", "Reveal in Finder", "")
+        .Settings => ("settings", "Settings…", "cmd+,")
+        .Shortcuts => ("shortcuts", "Keyboard Shortcuts…", "")
+        .SettingsFile => ("settings-file", "Open Settings File", "")
+        .ShortcutsFile => ("shortcuts-file", "Open Keyboard Shortcuts File", "")
     }
 }
 /// Where the explorer has the keyboard. Elsewhere these keys are for the text.
@@ -64,6 +69,7 @@ priv fn Act.symbol(a: Act) -> kit.Symbol {
         .NextTab => .ChevronForward, .PreviousTab => .ChevronBackward
         .NewFile => .Doc, .NewFolder | .Reveal => .Folder, .Rename => .Pencil, .Delete => .Trash
         .TakeBack => .ArrowUturnBackward, .CopyPath | .CopyRelativePath => .DocOnDoc
+        .Settings => .Gearshape, .Shortcuts => .Keyboard, .SettingsFile | .ShortcutsFile => .DocText
     }
 }
 /// What can be done now, for the palette. Not the commands that open it.
@@ -84,7 +90,12 @@ fn act_called(id: str) -> Option<Act> {
 
 /// Whether it can be done now.
 fn State.can(s: State, a: Act) -> bool {
+    // The project's window is behind the one with the settings then.
+    if s.front is .Settings {
+        return a is .Settings | .Shortcuts | .SettingsFile | .ShortcutsFile | .Find | .CloseTab | .CloseWindow | .Quit
+    }
     match a {
+        .Settings | .Shortcuts | .SettingsFile | .ShortcutsFile => true
         .OpenFolder | .Search | .Commands | .CloseWindow | .Quit => true
         .CloseTab => true
         .ReopenTab => s.project.closed.any({ c => s.project.at(c.0) is .None })
@@ -130,6 +141,8 @@ fn Bar.menus(b: Bar, map: kit.commands.Keymap) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     m.menu("Miso Code") { mut a =>
         a.standard(.About)
+        a.line()
+        for one in [Act.Settings, Act.Shortcuts] { b.item(mut a, map, one) }
         a.line()
         a.standard(.Hide)
         a.standard(.HideOthers)

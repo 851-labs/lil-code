@@ -7,11 +7,13 @@ pub fn on(
 ) -> ui.Cmds<Msg> needs { model.project.Service, model.settings.Service } {
     s.handle(move msg, mut cmds)
     loop {
-        for heard in model.settings.Service.take() { s.hear_settings(heard) }
+        for heard in model.settings.Service.take() { s.hear_settings(heard, mut cmds) }
         let news = model.project.Service.take()
         if news.is_empty() { break }
         for heard in move news { s.hear(move heard, mut cmds) }
     }
+    s.feed_own()
+    if s.desk.open { s.fill_desk(cmds.now()) } else { s.front = .Main }
     let locked = s.is_moving()
     for i in 0..s.project.files.len() {
         let closes = s.closes(s.project.files[i].path)
@@ -43,7 +45,9 @@ fn State.handle(
             s.slide.put(s.side_widths())
         }
         .Heard(all) => for heard in move all { s.hear(move heard, mut cmds) }
-        .Settings(all) => for heard in all { s.hear_settings(heard) }
+        .Settings(all) => for heard in all { s.hear_settings(heard, mut cmds) }
+        .Desk(m) => s.on_desk(move m, mut cmds)
+        .InFront(id) => s.front = id
         .SaveSoon(edit) => if edit == s.edits { s.save_all() }
         .Awake(on) => {
             s.awake = on
@@ -205,7 +209,16 @@ priv fn State.in_project(
 
 fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs { model.project.Service, model.settings.Service } {
     if !s.can(act) { return }
+    if s.front is .Settings {
+        if act is .Find { cmds.focus(search_id()) }
+        if act is .CloseTab | .CloseWindow { s.desk.open = false }
+        if act is .Find | .CloseTab | .CloseWindow { return }
+    }
     match act {
+        .Settings => s.open_settings(.Settings, mut cmds)
+        .Shortcuts => s.open_settings(.Keys, mut cmds)
+        .SettingsFile => s.open_file(.Person, mut cmds)
+        .ShortcutsFile => s.open_file(.Keys, mut cmds)
         .OpenFolder => cmds.open_files(
             ui.FilePanel { message: "Choose a folder to work in", prompt: "Open", files: false, folders: true }, .Picked
         )
@@ -248,9 +261,9 @@ priv fn State.look_up(mut s: State, what: Scope, mut cmds: ui.Cmds<Msg>) needs {
     let open = [f.path.clone() for f in s.project.files]
     let recent = [path.clone() for path in s.project.visited]
     // Return goes back to the file before this one.
-    recent.retain({ path => path != s.project.shown && open.contains(path) })
-    if s.shown() is .Some(f) { recent.push(f.path.clone()) }
-    for path in s.project.visited { if !open.contains(path) { recent.push(path.clone()) } }
+    recent.retain({ path => path != s.project.shown && open.contains(path) && own_at(path) is .None })
+    if s.shown() is .Some(f) && f.own is .None { recent.push(f.path.clone()) }
+    for path in s.project.visited { if !open.contains(path) && own_at(path) is .None { recent.push(path.clone()) } }
     s.quick.open(what, s.project.root, move recent, s.offers(), mut cmds)
 }
 fn State.toggle_side(mut s: State, mut cmds: ui.Cmds<Msg>) {
@@ -313,7 +326,7 @@ fn State.show(mut s: State, path: str, keep: bool, mut cmds: ui.Cmds<Msg>) needs
     s.project.shown = path.clone()
     s.project.visited.retain({ one => one != path })
     kit.reorder.put_item(mut s.project.visited, 0, path.clone())
-    s.project.explorer.reveal(path, cmds.now())
+    if own_at(path) is .None { s.project.explorer.reveal(path, cmds.now()) }
     if keep { s.wants = .Some(code_id(path)) }
 }
 /// A folder on the path is chosen in the tree, a file gets the keyboard.
@@ -441,7 +454,7 @@ priv fn State.hear(mut s: State, move heard: model.project.Heard, mut cmds: ui.C
         return
     }
     let .Some(i) = s.project.files.find_index({ f =>
-        f.asked == .Some(t) || match f.saving { .Some(w) => w.ticket == t, .None => false }
+        f.own is .None && (f.asked == .Some(t) || match f.saving { .Some(w) => w.ticket == t, .None => false })
     }) else { return }
     let path = s.project.files[i].path.clone()
     match move event {
@@ -493,7 +506,7 @@ priv fn State.become_copy(mut s: State, i: u64, path: str) needs { model.project
 }
 /// Nobody has as many of one file.
 priv const COPIES: u64 = 50
-priv fn refusal(path: str, why: model.project.Fault) -> ui.Alert<Msg> {
+fn refusal(path: str, why: model.project.Fault) -> ui.Alert<Msg> {
     let text = match why {
         .Missing => "The folder it was in is gone."
         .NoPermission => "You don’t have permission to change it."
@@ -518,10 +531,12 @@ priv fn State.hear_folder(
             s.opening = .None
             s.problem = .None
             if p.root == s.project.root { s.look_again() } else { s.enter(move p) }
+            s.go_to_file(mut cmds)
             let _ = model.project.Service.recents()
         }
         .Failed { path, why } => {
             s.opening = .None
+            s.awaited = .None
             if s.has_project() {
                 let a = ui.Alert.new<Msg>("“${model.project.name_of(path)}” couldn’t be opened", folder_words(why))
                 a.cancel("OK")

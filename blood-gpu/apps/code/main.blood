@@ -5,10 +5,12 @@ namespace code
 const USAGE: str = """
 Usage: code [FOLDER]
        code --list
+       code --settings
 
 A small code editor. Without a folder it asks for one.
 --data FOLDER keeps the settings and the list of recent projects in another place.
 --list shows the names for --pictures.
+--settings prints all settings with what they can be, as a settings.json.
 --light, --dark, --theme, --hud, --shot and --script are explained in docs/TOOLS.md.
 """
 
@@ -29,6 +31,10 @@ pub fn main() -> u8 {
             for p in Pose.values() { replay.tools.print("${p.name()}\n") }
             return 0
         }
+        if args.contains("--settings") {
+            replay.tools.print(model.settings.listing(entries()))
+            return 0
+        }
         provide { interface_icons.Shapes } { interface_icons.use_everywhere() }
         let home = std.sys.Env.var("HOME") ?? ""
         let s = State { home: home.clone() }
@@ -44,8 +50,8 @@ pub fn main() -> u8 {
             let kept = std.sync.Mutex.new(model.settings.samples.SettingsWorld.new())
             let r = ui.app.Runner.headless<WinId, Msg>(.Scale1x)
             provide { model.project.samples.ProjectMock(held), model.settings.samples.SettingsMock(kept) } {
-                while r.next(mut s, windows, draw_window, on, |mut s, _id, mut sh, mut w, move t| -> (bool, u64) {
-                    turn(mut s, mut sh, mut w, t)
+                while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (bool, u64) {
+                    turn(id, mut s, mut sh, mut w, t)
                 }) {}
                 r.close()
             }
@@ -59,6 +65,7 @@ pub fn main() -> u8 {
         }
         defer replay.tools.close_unseen()
         let data = data_folder(args, home)
+        s.data = std.sys.Fs.resolve(data) ?? data.clone()
         let (line, way) = live.project.line()
         let held = std.sync.Mutex.new(live.project.ProjectLink.new(line))
         let (kept_line, kept_way) = live.settings.line()
@@ -77,9 +84,9 @@ pub fn main() -> u8 {
                 let keeping = fork { live.settings.serve(kept_way, data) }
                 defer std.tasks.Task.cancel(move keeping)
                 provide { live.project.Files(held), live.settings.Settings(kept) } {
-                    while r.next(mut s, windows, draw_window, on, |mut s, _id, mut sh, mut w, move t| -> (bool, u64) {
+                    while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (bool, u64) {
                         s.tools.awaits = held.with { mut a => a.awaits() }
-                        turn(mut s, mut sh, mut w, t)
+                        turn(id, mut s, mut sh, mut w, t)
                     }) {}
                     r.close()
                 }
@@ -95,21 +102,33 @@ pub fn main() -> u8 {
         0
     }
 }
-priv fn turn(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
+priv fn turn(id: WinId, mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
     needs {
         model.project.Service, model.settings.Service, ui.WindowHost, ui.ProbeHost, replay.drive.Socket
         std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } {
     let news = model.project.Service.take()
     if !news.is_empty() {
-        ui.dispatch_with(mut w, mut s, .Heard(move news), framed, on)
+        ui.dispatch_with(mut w, mut s, .Heard(move news), |s, mut v| draw_window(id, s, mut v), on)
         return (false, 0)
     }
     let chosen = model.settings.Service.take()
     if !chosen.is_empty() {
-        ui.dispatch_with(mut w, mut s, .Settings(move chosen), framed, on)
+        ui.dispatch_with(mut w, mut s, .Settings(move chosen), |s, mut v| draw_window(id, s, mut v), on)
         return (false, 0)
     }
+    if id is .Settings {
+        if s.seen(w) is .Some(m) {
+            ui.dispatch_with(mut w, mut s, move m, |s, mut v| draw_window(id, s, mut v), on)
+            return (false, 0)
+        }
+        w.set_dress(kit.THEMES[s.tools.theme].dress())
+        s.tools.beside(sh, mut w)
+        return (false, 1000)
+    }
     if s.tools.album.on { s.next_picture(mut sh, mut w) }
-    replay.tools.turn(mut s.tools, mut sh, mut w, t)
+    let did = replay.tools.turn(mut s.tools, mut sh, mut w, t)
+    // The window beside this one tells again in its own turn.
+    s.tools.other = .None
+    did
 }

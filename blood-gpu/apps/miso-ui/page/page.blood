@@ -3,7 +3,7 @@
 namespace miso_ui
 
 struct Page {
-    sync: Sync = Sync {}
+    sync: kit.scroll.Sync = kit.scroll.Sync {}
     /// The sections that are drawn, besides the one a glide goes to and the one with the keyboard.
     drawn: Range = Range {}
     focus: Option<u64> = .None
@@ -83,7 +83,7 @@ priv fn heading(c: Section, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 /// What a frame showed, for the state to follow.
-@derive(Copy, Eq) struct Sight { sync: Sync, drawn: Range, focus: Option<u64> }
+@derive(Copy, Eq) struct Sight { sync: kit.scroll.Sync, drawn: Range, focus: Option<u64> }
 
 /// Looks at the frame on screen. Answers only when something has to change.
 fn Page.look(g: Page, w: ui.Scene<Msg>, still: bool) -> Option<Msg> {
@@ -102,7 +102,8 @@ fn Page.look(g: Page, w: ui.Scene<Msg>, still: bool) -> Option<Msg> {
     let bottom = view.y + view.h
     let pose = w.eph.scroll_at(page_view(), w.now_ns)
     let rest = w.scroll_of(page_view())
-    let sync = g.sync.saw(Reading { section: section_at(tops, top + INSET), rest, moving: (pose.x - rest).abs() > 0.5 })
+    let section = kit.scroll.section_at(tops, top + INSET)
+    let sync = g.sync.saw(kit.scroll.Reading { section, rest, moving: (pose.x - rest).abs() > 0.5 })
     // A glide passes hundreds of points in a frame, so what comes next has to be there already.
     let ahead = pose.v * 0.03
     let end = tops[tops.len() - 1] + heights[heights.len() - 1]

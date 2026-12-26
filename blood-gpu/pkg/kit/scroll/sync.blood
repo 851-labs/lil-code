@@ -1,0 +1,33 @@
+/// Which section of a page is the selected one in a list beside it while the page scrolls.
+///
+///     sync.go(3)                                                      // chosen in the list, then `Cmds.scroll` there
+///     let now = sync.saw(Reading { section: section_at(tops, line), rest, moving })      // after every frame
+namespace kit.scroll
+
+/// A glide to a section, and the offset it will rest at once the engine has worked that out.
+@derive(Copy, Eq) pub struct Glide { pub to: u64, priv rest: Option<f32> = .None }
+
+/// The selection. It follows the page, except on the way to a section that was asked for: then that one
+/// is selected from the start, and those the page passes are not.
+@derive(Copy, Eq) pub struct Sync { pub current: u64 = 0, pub glide: Option<Glide> = .None }
+
+/// How the page scrolls in this frame: the section at its top, where the scroll will come to rest, and
+/// whether it is still on its way.
+@derive(Copy, Eq) pub struct Reading { pub section: u64, pub rest: f32, pub moving: bool }
+
+pub fn Sync.go(mut s: Sync, to: u64) { s = Sync { current: to, glide: .Some(Glide { to }) } }
+
+/// The selection after a frame. Another resting place than the glide's means that a hand has taken over.
+pub fn Sync.saw(s: Sync, r: Reading) -> Sync {
+    let .Some(g) = s.glide else { return Sync { current: r.section } }
+    let taken = g.rest is .Some(y) && (y - r.rest).abs() > 0.5
+    if taken || !r.moving { return Sync { current: r.section } }
+    Sync { current: g.to, glide: .Some(Glide { to: g.to, rest: .Some(r.rest) }) }
+}
+
+/// The last of the sections whose top has reached the line at `line`.
+pub fn section_at(tops: [f32], line: f32) -> u64 {
+    let at: u64 = 0
+    for i in 0..tops.len() { if tops[i] <= line + 0.5 { at = i } }
+    at
+}

@@ -106,6 +106,8 @@ pub fn Settings.choose(mut s: Settings, scope: Scope, id: str, move to: Option<V
 pub fn Settings.ignored(s: Settings, scope: Scope) -> Vec<str> {
     let out: Vec<str> = []
     let f = s.file(scope)
+    // The entries are from before then, and not in the text.
+    if f.broken is .Some(_) { return move out }
     for m in f.members {
         let e = s.entry(m.key) ?? continue
         let why = if scope == .Project && e.runs { "only counts in your own settings" } else { e.refuses(m.value) ?? continue }

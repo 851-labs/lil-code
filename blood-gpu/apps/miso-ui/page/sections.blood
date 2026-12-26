@@ -1,0 +1,21 @@
+/// Which sections are near enough to be drawn.
+namespace miso_ui
+
+/// The sections that show between `from` and `to`, as the first and the one after the last.
+fn sections_in(tops: [f32], end: f32, from: f32, to: f32) -> Range {
+    let first = tops.len()
+    let last: u64 = 0
+    for i in 0..tops.len() {
+        let bottom = if i + 1 < tops.len() { tops[i + 1] } else { end }
+        if tops[i] < to && bottom > from {
+            first = std.num.min<u64>(first, i)
+            last = i + 1
+        }
+    }
+    Range { first: std.num.min<u64>(first, last), end: last }
+}
+
+/// Sections in a row, from `first` up to `end`.
+@derive(Copy, Eq, Show) struct Range { first: u64 = 0, end: u64 = 0 }
+fn Range.has(r: Range, i: u64) -> bool { i >= r.first && i < r.end }
+fn Range.covers(r: Range, o: Range) -> bool { o.first >= o.end || o.first >= r.first && o.end <= r.end }

@@ -50,10 +50,12 @@ The owner joins a part with `v.scope(key, OwnerMsg.Part)` for drawing and `cmds.
 
 ### A setting
 
-In `features/settings`:
+In Miso Code: an entry in `entries()` in `apps/code/settings.blood`, and the line that reads it with `s.settings.is_on`, `number` or `word`. The Settings window, its search, the settings file and its checks come from the entry, and `code --settings` prints all of them. A setting that could make something run gets `runs: true`, so that a project can't choose it. A new command gets its row on the page with the keyboard shortcuts by itself.
 
-1. Add a field to `Preferences` in `model/preferences.blood`, and to `Saved` in `live/file.blood`.
-2. Give it a row in `screens/pages.blood`, and a `Msg` in `screens/settings.blood` that returns `Out.Prefer`.
+In the chat, with the same `model.settings.Settings` below:
+
+1. Add a field to `Preferences` in `features/settings/model/preferences.blood`, with its entry there.
+2. Give it a row in `features/settings/screens/pages.blood`, and a `Msg` in `settings.blood` beside it that returns `Out.Prefer`.
 3. Apply it in `Window.heed_settings` in `client/window/window.blood`. The test "the window heeds every preference" fails until it knows the new one.
 
 ### A service
