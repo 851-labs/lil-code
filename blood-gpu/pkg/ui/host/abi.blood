@@ -216,6 +216,8 @@ pub const IME_CAN_UNDO: u32 = 2u32
 pub const IME_CAN_REDO: u32 = 4u32
 /// Its text can be selected and copied, and not changed.
 pub const IME_READ_ONLY: u32 = 8u32
+/// With or without an editor: every key comes to the app as it is, past input methods and the menu bar.
+pub const IME_HOLDS_KEYS: u32 = 16u32
 
 /// `ImeCursor.active` for an editor with these steps to take back and to repeat.
 @budget(max_heap_allocs: 0)

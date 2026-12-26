@@ -62,6 +62,22 @@ int main(void) {
         }
         CHECK(g_menu == 2);
 
+        // While the app waits for the next key of a sequence, all of them are its own, with an editor or without.
+        for (uint32_t editor = 0u; editor < 2u; editor++) {
+            UiImeCursor cursor = { .w = 1.0f, .h = 10.0f, .active = editor | 16u };
+            CHECK(blood_ui_set_ime_cursor(g_host, &cursor, 1u) == 1u);
+            press(@"j", kVK_ANSI_J, CTRL);
+            CHECK(g_menu == 2 && g_count == 1u && g_got[0].a == 'j');
+            [NSApp postEvent:key_event(NSEventTypeKeyDown, @"%", kVK_ANSI_5, SHIFT) atStart:NO];
+            take(GOT_TEXT);
+            CHECK(g_count == 1u && g_got[0].b == '%');
+            cursor.active = editor;
+            CHECK(blood_ui_set_ime_cursor(g_host, &cursor, 1u) == 1u);
+            press(@"j", kVK_ANSI_J, CTRL);
+            CHECK(g_menu == 3 && g_count == 0u);
+            g_menu = 2;
+        }
+
         // NSApplication itself moves to the next window for Cmd+`, once it gets to see the key. It doesn't do so in
         // an app that isn't in front, so this only checks that it sees it.
         Method send = class_getInstanceMethod(NSApplication.class, @selector(sendEvent:));

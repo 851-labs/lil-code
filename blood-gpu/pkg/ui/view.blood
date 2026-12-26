@@ -3054,14 +3054,31 @@ pub fn View.system_symbol_styled<Msg>(mut v: ui.View<Msg>, key: str, symbol: str
 /// backdrop, while window-wide modal key isolation (including enclosing ancestor
 /// scopes and unscoped `View.key` bindings) requires a full-viewport modal backdrop.
 pub fn View.key<Msg>(mut v: ui.View<Msg>, key: ui.KeyIn, mods: ui.Mods, move msg: Msg) {
+    bind_key(mut v, "key", key, mods, .Normal, move msg)
+}
+
+/// Like `View.key`, but what has the keyboard, a field or a terminal, doesn't get to see the key.
+pub fn View.key_first<Msg>(mut v: ui.View<Msg>, key: ui.KeyIn, mods: ui.Mods, move msg: Msg) {
+    bind_key(mut v, "key first", key, mods, .First, move msg)
+}
+
+/// Sends `msg` for every key that no `View.key_first` has, before anything else hears it: the window waits for the
+/// next key of a sequence. Input methods and the menu bar don't get to see one either.
+pub fn View.any_key<Msg>(mut v: ui.View<Msg>, move msg: Msg) {
+    bind_key(mut v, "any key", .Insert, ui.Mods {}, .Any, move msg)
+}
+
+priv fn bind_key<Msg>(
+    mut v: ui.View<Msg>, name: str, key: ui.KeyIn, mods: ui.Mods, turn: ui.engine.KeyTurn, move msg: Msg
+) {
     let at = v.msgs.len().to_u32()
     v.msgs.push(move msg)
     v.decl.has_routes = true
     let depth = v.open.len()
     let scope = if depth == 0 { ui.Id.none() } else { v.decl.id[v.open[depth - 1].to_u64()] }
     let id_base = if depth == 0 && v.scopes.len() == 0 { ui.Id.none() } else { scope_id(v) }
-    let id = id_base.child("key").index(key.hash()).index(mods.hash())
-    v.decl.keys.push(ui.engine.KeyBind { key, mods, msg: at, id, scope })
+    let id = id_base.child(name).index(key.hash()).index(mods.hash())
+    v.decl.keys.push(ui.engine.KeyBind { key, mods, msg: at, id, scope, turn })
     v.edit_gen = v.edit_gen.wrapping_add(1u64)
 }
 

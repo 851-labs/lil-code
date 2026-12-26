@@ -109,6 +109,7 @@ typedef struct MacShell {
     // Cmd chords that go to the app and not to the menu bar: a key in the low 24 bits, its modifiers above.
     uint32_t           own_keys[OWN_KEYS_MAX];
     uint32_t           own_key_n;
+    bool               holds_keys;       // The app waits for the next key of a sequence.
     // It shows a sheet that Metal draws.
     bool               draws_sheet;
     bool               unified_toolbar;
@@ -341,8 +342,9 @@ static inline void shell_borrow_cleanup(MacShell **sp) {
 
 // `ui.SECRET_INPUT`: the editor with the keyboard holds a secret.
 #define UI_IME_SECRET 0xFFFFFFFFu
-// ui.IME_CAN_UNDO, ui.IME_CAN_REDO and ui.IME_READ_ONLY, in UiImeCursor.active.
+// ui.IME_CAN_UNDO, ui.IME_CAN_REDO, ui.IME_READ_ONLY and ui.IME_HOLDS_KEYS, in UiImeCursor.active.
 #define UI_IME_CAN_UNDO 2u
+#define UI_IME_HOLDS_KEYS 16u
 #define UI_IME_CAN_REDO 4u
 #define UI_IME_READ_ONLY 8u
 
@@ -3623,7 +3625,8 @@ static uint64_t blood_ui_poll_impl(
                         // nowhere else; Edit chords stay with Blood fields when no hosted sibling owns focus.
                         // Release borrow before menu dispatch and re-borrow afterward in case the window closed.
                         bool by_menu = false;
-                        if (may_be_shortcut(e) && !owns_key(dst, e, mods)) {
+                        bool waits = dst->holds_keys;
+                        if (!waits && may_be_shortcut(e) && !owns_key(dst, e, mods)) {
                             bool pass_close = dst->tabbed;
                             bool is_key = (e.window == [NSApp keyWindow]);
                             end_shell_borrow(dst);
@@ -3642,7 +3645,7 @@ static uint64_t blood_ui_poll_impl(
                             // it leaves alone comes back through doCommandBySelector:. Then the app gets it as is.
                             bool composing = dst->ime_preedit_len > 0u;
                             bool offered = (mods & 1u) == 0 && (composing || !quotes_next_key(e));
-                            bool ime_on = dst->ime_cursor.active != 0u && (bound || offered);
+                            bool ime_on = dst->ime_cursor.active != 0u && !waits && (bound || offered);
                             // Default to true so candidate-panel navigation keys consumed silently by
                             // the IME without calling insertText:/setMarkedText:/doCommandBySelector:
                             // never leak through to the app; doCommandBySelector: clears it to false.
@@ -4895,6 +4898,8 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
     BORROW_SHELL(s, host);
     if (!s || !cursor || count == 0u) return 0u;
     UiImeCursor next = cursor[0];
+    bool holds_keys = (next.active & UI_IME_HOLDS_KEYS) != 0u;
+    next.active &= ~UI_IME_HOLDS_KEYS;
     bool deactivated = false;
     pthread_mutex_lock(&s->mu);
     // A new `pad` means the app took the marked text itself, so the input method starts afresh.
@@ -4904,6 +4909,7 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
     UiImeCursor last = s->ime_cursor;
     bool elsewhere = next.x != last.x || next.y != last.y || next.w != last.w || next.h != last.h;
     s->ime_cursor = next;
+    s->holds_keys = holds_keys;
     if (next.active == 0u || taken) {
         s->ime_preedit_len = 0u;
         s->ime_preedit_sel_start = 0u;

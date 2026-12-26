@@ -64,7 +64,15 @@ namespace ui.engine
 /// A binding declared by `View.key` (window/scope shortcut, `owner == Id.none()`) or
 /// `View.on_key` (focus-owned control key, `owner` = attached node's id).
 @derive(Eq, Show, Copy)
-pub struct KeyBind { key: ui.KeyIn, mods: ui.Mods, msg: u32, id: ui.Id, scope: ui.Id, owner: ui.Id = ui.Id.none() }
+pub struct KeyBind {
+    key: ui.KeyIn, mods: ui.Mods, msg: u32, id: ui.Id, scope: ui.Id, owner: ui.Id = ui.Id.none()
+    turn: KeyTurn = .Normal
+}
+
+/// When a binding hears a key: after what has the keyboard, before it (`View.key_first`), or before it and
+/// whatever the key is (`View.any_key`).
+@derive(Eq, Show, Copy)
+pub enum KeyTurn { Normal, First, Any }
 
 namespace ui
 
@@ -2138,6 +2146,16 @@ priv fn make_focus_ev(move kind: ui.InputKind, rect: ui.Rect, mods: ui.Mods, tim
     ui.InputEvent { kind: move kind, x: 0.0, y: 0.0, rect, mods, time_ns }
 }
 
+/// The key that types `text`, if it is a single letter.
+priv fn one_key(text: str) -> Option<ui.KeyIn> {
+    let found: Option<ui.KeyIn> = .None
+    for ch in text.chars() {
+        if found is .Some(_) { return .None }
+        found = .Some(if ch == ' ' { ui.KeyIn.Space } else { ui.KeyIn.Char { ch } })
+    }
+    found
+}
+
 priv fn focused_input_target<Msg>(w: ui.Scene<Msg>) -> Option<(InputTarget, ui.Rect)> {
     let id = w.eph.focus
     if id.is_none() || w.routing.displayed.is_occluded(id) { return .None }
@@ -2663,7 +2681,8 @@ fn route_input_after_prefix<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<
             apply_input_plan(mut d, mut w, move plan)
         }
         ui.Input.Key { key, mods } => {
-            if !(key is ui.KeyIn.Hotkey { .. }) && ui.bound_owned_key_slot(w, key, mods) is .None {
+            let taken = ui.bound_early_key_slot(w, key, mods) is .Some(_) || ui.bound_owned_key_slot(w, key, mods) is .Some(_)
+            if !(key is ui.KeyIn.Hotkey { .. }) && !taken {
                 if focused_input_target(w) is .Some((tgt, rect)) {
                     let meta = d.input_meta
                     let kind: ui.InputKind = if meta.from_text && meta.text_scalar != 0u32 {
@@ -2809,6 +2828,11 @@ fn InputDriver.begin_input<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, s
 }
 
 fn InputDriver.begin_input_with_meta<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, serial: u64, meta: InputMeta) -> (InputDriver, Pump<Msg>) {
+    // A letter that an editor's input method let through, although the window waits for a key.
+    if ev is ui.Input.Commit { text, composed: false } && one_key(text) is .Some(key)
+        && ui.bound_early_key_slot(w, key, ui.Mods {}) is .Some(_) {
+        return InputDriver.start_input(mut w, .Key { key, mods: ui.Mods {} }, serial, meta)
+    }
     match finish_marked(mut w, ev, serial, meta) {
         .Some(begun) => move begun
         .None => InputDriver.start_input(mut w, ev, serial, meta)
@@ -3937,8 +3961,17 @@ fn bound_owned_key_slot<Msg>(w: Scene<Msg>, key: KeyIn, mods: Mods) -> Option<(u
     .None
 }
 
+/// The binding that hears the key before what has the keyboard does: one for this key, then one for any.
 @budget(max_heap_allocs: 0)
-priv fn bound_scope_key_slot<Msg>(w: Scene<Msg>, key: KeyIn, mods: Mods) -> Option<(u64, u32)> {
+fn bound_early_key_slot<Msg>(w: Scene<Msg>, key: KeyIn, mods: Mods) -> Option<(u64, u32)> {
+    if bound_scope_key_slot(w, key, mods, .First) is .Some(slot) { return .Some(slot) }
+    bound_scope_key_slot(w, key, mods, .Any)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn bound_scope_key_slot<Msg>(
+    w: Scene<Msg>, key: KeyIn, mods: Mods, turn: ui.engine.KeyTurn
+) -> Option<(u64, u32)> {
     let .Some(b) = w.routing.displayed.block else { return .None }
     let top_modal = w.routing.displayed.top_modal
     let layers = w.routing.displayed.keys
@@ -3949,7 +3982,8 @@ priv fn bound_scope_key_slot<Msg>(w: Scene<Msg>, key: KeyIn, mods: Mods) -> Opti
     let best_base: Option<u32> = .None
     for i in 0..entries.len() {
         let k = entries[i]
-        if k.binding.key != key || k.binding.mods != mods { continue }
+        if k.binding.turn != turn { continue }
+        if !(turn is .Any) && (k.binding.key != key || k.binding.mods != mods) { continue }
         // A disabled or later duplicate-id binding never shadows another binding or the default.
         let .Some(target) = k.target else { continue }
         let layer = layers[i]
@@ -4029,8 +4063,9 @@ priv fn focused_field_claims_key<Msg>(scene: ui.Scene<Msg>, key: ui.KeyIn, mods:
 namespace ui
 
 fn bound_key_slot<Msg>(w: Scene<Msg>, key: KeyIn, mods: Mods) -> Option<(u64, u32)> {
+    if bound_early_key_slot(w, key, mods) is .Some(slot) { return .Some(slot) }
     if bound_owned_key_slot(w, key, mods) is .Some(slot) { return .Some(slot) }
-    let slot = bound_scope_key_slot(w, key, mods)?
+    let slot = bound_scope_key_slot(w, key, mods, .Normal)?
     if ui.engine.focused_field_claims_key(w, key, mods) { return .None }
     .Some(slot)
 }
