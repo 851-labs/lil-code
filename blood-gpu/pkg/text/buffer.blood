@@ -1,0 +1,262 @@
+/// The text of a file that is open for editing.
+///
+/// It is kept in pieces of a few thousand bytes that know how many lines and UTF-16 units they hold. An edit
+/// copies one piece, and a line is found by adding up the pieces, so both take microseconds in a file of
+/// 100,000 lines. Offsets are bytes, and lines count from 0.
+namespace text
+
+/// Pieces are about this long, and never longer than `PIECE_MOST`.
+priv const PIECE: u64 = 4096
+priv const PIECE_MOST: u64 = 8192
+
+/// How the lines of the file end on disk. In the buffer every line ends with "\n".
+@derive(Copy, Eq, Show) pub enum LineEnding { Lf, Crlf }
+
+priv struct Piece { text: str, breaks: u64, units: u64 }
+priv fn Piece.of(move text: str) -> Piece {
+    Piece { breaks: std.bytes.count_byte(text, '\n'), units: utf16_length(text), text: move text }
+}
+
+pub struct Buffer {
+    priv pieces: Vec<Piece> = []
+    priv bytes: u64 = 0
+    priv breaks: u64 = 0
+    priv units: u64 = 0
+    pub ending: LineEnding = .Lf
+}
+
+/// What an edit did to the lines: from `line` on, `gone` line breaks went and `came` new ones took their place.
+@derive(Copy, Eq, Show) pub struct LineEdit { pub line: u64, pub gone: u64, pub came: u64 }
+
+pub fn Buffer.of(source: str) -> Buffer {
+    let b = Buffer {}
+    if source.contains("\r\n") { b.ending = .Crlf }
+    if source.contains("\r") {
+        let _ = b.edit(0, 0, one_ending(source))
+    } else {
+        let _ = b.edit(0, 0, source)
+    }
+    move b
+}
+/// `value` with "\n" at the end of every line, however they ended.
+pub fn one_ending(value: str) -> str { value.replace("\r\n", "\n").replace("\r", "\n") }
+
+pub fn Buffer.len(b: Buffer) -> u64 { b.bytes }
+/// The length in UTF-16 units.
+pub fn Buffer.units(b: Buffer) -> u64 { b.units }
+/// An empty file has one line, and so has what follows the last line break.
+pub fn Buffer.line_count(b: Buffer) -> u64 { b.breaks + 1 }
+
+/// The whole text, with "\n" at the end of every line.
+pub fn Buffer.to_str(b: Buffer) -> str { b.slice(0, b.bytes) }
+/// The text as the file has it.
+pub fn Buffer.saved(b: Buffer) -> str {
+    match b.ending { .Lf => b.to_str(), .Crlf => b.to_str().replace("\n", "\r\n") }
+}
+
+/// The piece that `at` is in and where that piece starts. Between two pieces it's the first.
+priv fn Buffer.place(b: Buffer, at: u64) -> (u64, u64) {
+    let base: u64 = 0
+    for i in 0..b.pieces.len() {
+        let end = base + b.pieces[i].text.len()
+        if at <= end { return (i, base) }
+        base = end
+    }
+    (b.pieces.len(), base)
+}
+
+/// What is between two bytes, both at the edge of a character.
+pub fn Buffer.slice(b: Buffer, lo: u64, hi: u64) -> str {
+    let out = ""
+    let (i, base) = b.place(lo)
+    while i < b.pieces.len() && base < hi {
+        let piece = b.pieces[i].text.len()
+        let from = std.num.max(lo, base) - base
+        let to = std.num.min(hi, base + piece) - base
+        if from < to { out.push(b.pieces[i].text[from..to]) }
+        base += piece
+        i += 1
+    }
+    move out
+}
+
+/// Where line `line` starts. Past the last one it's the end of the text.
+pub fn Buffer.line_start(b: Buffer, line: u64) -> u64 {
+    if line == 0 { return 0 }
+    if line > b.breaks { return b.bytes }
+    let left = line
+    let base: u64 = 0
+    for p in b.pieces {
+        if left > p.breaks {
+            left -= p.breaks
+            base += p.text.len()
+            continue
+        }
+        let bytes: [u8] = p.text
+        let at: u64 = 0
+        while left > 0 {
+            at = std.bytes.find_byte(bytes, at, bytes.len(), '\n') + 1
+            left -= 1
+        }
+        return base + at
+    }
+    b.bytes
+}
+/// Where line `line` ends, before its line break.
+pub fn Buffer.line_end(b: Buffer, line: u64) -> u64 {
+    if line >= b.breaks { b.bytes } else { b.line_start(line + 1) - 1 }
+}
+/// Line `line` without its line break.
+pub fn Buffer.line(b: Buffer, line: u64) -> str { b.slice(b.line_start(line), b.line_end(line)) }
+pub fn Buffer.line_of(b: Buffer, at: u64) -> u64 {
+    let (i, base) = b.place(at)
+    let line: u64 = 0
+    for k in 0..i { line += b.pieces[k].breaks }
+    if i < b.pieces.len() {
+        let bytes: [u8] = b.pieces[i].text
+        line += std.bytes.count_byte(bytes[0..std.num.min(at - base, bytes.len())], '\n')
+    }
+    line
+}
+
+/// How many UTF-16 units come before byte `at`.
+pub fn Buffer.units_at(b: Buffer, at: u64) -> u64 {
+    let (i, base) = b.place(at)
+    let units: u64 = 0
+    for k in 0..i { units += b.pieces[k].units }
+    if i < b.pieces.len() {
+        let bytes: [u8] = b.pieces[i].text
+        units += utf16_length(bytes[0..std.num.min(at - base, bytes.len())])
+    }
+    units
+}
+/// The byte that `units` UTF-16 units come before.
+pub fn Buffer.byte_at_units(b: Buffer, units: u64) -> u64 {
+    let left = units
+    let base: u64 = 0
+    for p in b.pieces {
+        if left > p.units {
+            left -= p.units
+            base += p.text.len()
+            continue
+        }
+        let bytes: [u8] = p.text
+        let at: u64 = 0
+        while left > 0 && at < bytes.len() {
+            left -= std.num.min(left, if bytes[at] >= 0xf0 { 2 } else { 1 })
+            at += 1
+            while at < bytes.len() && bytes[at] & 0xc0 == 0x80 { at += 1 }
+        }
+        return base + at
+    }
+    b.bytes
+}
+
+/// Visits the lines from `from` on, without their line breaks, until `visit` answers false.
+pub fn Buffer.each_line(b: Buffer, from: u64, visit: |u64, view str| -> bool from {}) {
+    if from > b.breaks { return }
+    let line = from
+    let start = b.line_start(from)
+    let (i, base) = b.place(start)
+    // The start of a line that goes on in the next piece.
+    let open = ""
+    while i < b.pieces.len() {
+        let part = b.pieces[i].text
+        let at = start - std.num.min(start, base)
+        base += part.len()
+        i += 1
+        loop {
+            let end = std.bytes.find_byte(part, at, part.len(), '\n')
+            if end >= part.len() { break }
+            let more = if open.is_empty() {
+                visit(line, part[at..end])
+            } else {
+                open.push(part[at..end])
+                visit(line, open)
+            }
+            if !more { return }
+            open = ""
+            line += 1
+            at = end + 1
+        }
+        open.push(part[at..part.len()])
+    }
+    let _ = visit(line, open)
+}
+
+/// Puts `with` in place of `lo..hi`. Every line of `with` ends with "\n".
+pub fn Buffer.edit(mut b: Buffer, lo: u64, hi: u64, with: str) -> LineEdit {
+    let line = b.line_of(lo)
+    let (first, base) = b.place(lo)
+    let (last, last_base) = b.place(hi)
+    let merged = ""
+    let end = first
+    if first < b.pieces.len() {
+        merged.push(b.pieces[first].text[0..lo - base])
+        merged.push(with)
+        merged.push(b.pieces[last].text[hi - last_base..b.pieces[last].text.len()])
+        end = last + 1
+    } else {
+        merged.push(with)
+    }
+    // A piece that got short takes in the next, so the text never falls apart into crumbs.
+    if merged.len() < PIECE / 2 && end < b.pieces.len() {
+        merged.push(b.pieces[end].text)
+        end += 1
+    }
+    let gone: u64 = 0
+    for k in first..end {
+        gone += b.pieces[k].breaks
+        b.units -= b.pieces[k].units
+    }
+    let fresh = cut(move merged)
+    let came: u64 = 0
+    for p in fresh {
+        came += p.breaks
+        b.units += p.units
+    }
+    b.bytes = b.bytes - (hi - lo) + with.len()
+    let before = b.breaks
+    b.breaks = b.breaks - gone + came
+    splice(mut b.pieces, first, end, move fresh)
+    let added = std.bytes.count_byte(with, '\n')
+    LineEdit { line, gone: before + added - b.breaks, came: added }
+}
+priv fn cut(move value: str) -> Vec<Piece> {
+    if value.is_empty() { return [] }
+    if value.len() <= PIECE_MOST { return [Piece.of(move value)] }
+    let out: Vec<Piece> = []
+    let bytes: [u8] = value
+    let at: u64 = 0
+    while bytes.len() - at > PIECE_MOST {
+        // Most lines are in one piece, so reading them copies nothing.
+        let half = at + PIECE / 2
+        let end = match std.bytes.rfind_byte(bytes[half..at + PIECE], '\n') {
+            .Some(i) => half + i + 1
+            .None => value.floor_char_boundary(at + PIECE)
+        }
+        out.push(Piece.of(value[at..end].clone()))
+        at = end
+    }
+    out.push(Piece.of(value[at..value.len()].clone()))
+    move out
+}
+/// Puts `with` in place of `lo..hi` of a list.
+priv fn splice<T: std.Storable>(mut items: Vec<T>, lo: u64, hi: u64, move with: Vec<T>) {
+    if with.len() == hi - lo {
+        let at = lo
+        for x in move with {
+            items[at] = move x
+            at += 1
+        }
+        return
+    }
+    let old = std.mem.replace(mut items, Vec.with_capacity<T>(items.len() + with.len()))
+    let i: u64 = 0
+    for x in move old {
+        if i == lo { for w in move std.mem.replace(mut with, []) { items.push(move w) } }
+        if i < lo || i >= hi { items.push(move x) }
+        i += 1
+    }
+    for w in move with { items.push(move w) }
+}

@@ -1,0 +1,174 @@
+/// Edits at several places at once, and taking them back.
+namespace text
+
+/// A caret, or a selection from `anchor` to where the caret is.
+@derive(Copy, Eq, Show) pub struct Caret { pub anchor: u64, pub head: u64 }
+pub fn Caret.at(at: u64) -> Caret { Caret { anchor: at, head: at } }
+pub fn Caret.lo(c: Caret) -> u64 { std.num.min(c.anchor, c.head) }
+pub fn Caret.hi(c: Caret) -> u64 { std.num.max(c.anchor, c.head) }
+pub fn Caret.is_empty(c: Caret) -> bool { c.anchor == c.head }
+
+/// `with` in place of `lo..hi`.
+pub struct Edit { pub lo: u64, pub hi: u64, pub with: str }
+
+/// Edits of one kind that follow each other undo together. What stands `Alone` never joins another.
+@derive(Copy, Eq, Show) pub enum Run { Alone, Typing, Erasing }
+
+/// One thing a person did. The edits are in order, don't overlap, and count from the text before the first of
+/// them. `before` and `after` are the carets.
+pub struct Step { pub edits: Vec<Edit>, pub before: Vec<Caret>, pub after: Vec<Caret>, pub run: Run = .Alone }
+
+/// What one edit replaced, at the place it had after the edits before it.
+priv struct Change { at: u64, gone: str, came: str }
+priv struct Past { changes: Vec<Change>, before: Vec<Caret>, after: Vec<Caret>, run: Run, id: u64 }
+
+pub struct History {
+    priv past: Vec<Past> = []
+    priv ahead: Vec<Past> = []
+    /// The bytes `past` holds.
+    priv weight: u64 = 0
+    priv next: u64 = 1
+    /// The step the file on disk has, and 0 for the text as it was opened. `.None` if that can't come back.
+    priv kept: Option<u64> = .Some(0)
+}
+
+/// How many steps can be undone, and how many bytes they may hold. The last one always can.
+priv const STEPS: u64 = 2000
+priv const WEIGHT: u64 = 64 * 1024 * 1024
+
+pub fn History.can_undo(h: History) -> bool { !h.past.is_empty() }
+pub fn History.can_redo(h: History) -> bool { !h.ahead.is_empty() }
+priv fn History.top(h: History) -> u64 { if h.past.is_empty() { 0 } else { h.past[h.past.len() - 1].id } }
+/// The file on disk has the text as it is now.
+pub fn History.saved(mut h: History) {
+    h.kept = .Some(h.top())
+    h.part()
+}
+pub fn History.is_changed(h: History) -> bool { !(h.kept is .Some(id) && id == h.top()) }
+/// The next edit starts a step of its own, as after the caret moved.
+pub fn History.part(mut h: History) { if !h.past.is_empty() { h.past[h.past.len() - 1].run = .Alone } }
+
+/// Does `step` to `b`. The answer says what happened to the lines, in order, each after those before it.
+pub fn History.apply(mut h: History, mut b: Buffer, move step: Step) -> Vec<LineEdit> {
+    let Step { edits, before, after, run } = move step
+    let changes: Vec<Change> = []
+    let lines: Vec<LineEdit> = []
+    let came: u64 = 0
+    let gone: u64 = 0
+    for e in move edits {
+        let Edit { lo, hi, with } = move e
+        let at = lo + came - gone
+        let old = b.slice(at, at + (hi - lo))
+        lines.push(b.edit(at, at + (hi - lo), with))
+        came += with.len()
+        gone += hi - lo
+        changes.push(Change { at, gone: move old, came: move with })
+    }
+    if changes.is_empty() { return move lines }
+    for p in h.ahead { if h.kept is .Some(id) && id == p.id { h.kept = .None } }
+    h.ahead.clear()
+    h.weight += came + gone
+    let last = h.past.len()
+    let joins = last > 0 && run != .Alone && h.past[last - 1].run == run && h.past[last - 1].after == before
+        && !(h.kept is .Some(id) && id == h.past[last - 1].id) && joins_all(h.past[last - 1].changes, changes)
+    if joins {
+        let i: u64 = 0
+        // What the edits of this step before it took away.
+        let shift: u64 = 0
+        for c in move changes {
+            let gone = c.gone.len()
+            join_change(mut h.past[last - 1].changes[i], move c, shift)
+            shift += gone
+            i += 1
+        }
+        h.past[last - 1].after = move after
+        return move lines
+    }
+    h.past.push(Past { changes: move changes, before: move before, after: move after, run, id: h.next })
+    h.next += 1
+    h.trim()
+    move lines
+}
+priv fn weight_of(changes: Vec<Change>) -> u64 {
+    let sum: u64 = 0
+    for c in changes { sum += c.gone.len() + c.came.len() }
+    sum
+}
+priv fn History.trim(mut h: History) {
+    let drop: u64 = 0
+    while h.past.len() - drop > 1 && (h.past.len() - drop > STEPS || h.weight > WEIGHT) {
+        h.weight -= weight_of(h.past[drop].changes)
+        // The text before the first step that is left is no longer the one that was opened.
+        let id = if drop == 0 { 0 } else { h.past[drop - 1].id }
+        if h.kept is .Some(kept) && kept <= id { h.kept = .None }
+        drop += 1
+    }
+    if drop > 0 { h.past.drop_front(drop) }
+}
+
+/// Whether every edit goes on where the same one of the step before stopped.
+priv fn joins_all(old: Vec<Change>, new: Vec<Change>) -> bool {
+    if old.len() != new.len() { return false }
+    // The places in `new` count the edits before them, and those in `old` don't.
+    let came: u64 = 0
+    let gone: u64 = 0
+    for i in 0..old.len() {
+        let a = old[i]
+        let b = new[i]
+        let at = b.at + gone - came
+        let follows = if b.gone.is_empty() {
+            at == a.at + a.came.len() && !b.came.contains("\n")
+        } else {
+            b.came.is_empty() && a.came.is_empty() && (at == a.at || at + b.gone.len() == a.at)
+        }
+        if !follows { return false }
+        came += b.came.len()
+        gone += b.gone.len()
+    }
+    true
+}
+priv fn join_change(mut a: Change, move b: Change, shift: u64) {
+    if b.gone.is_empty() {
+        a.at = b.at - a.came.len()
+        a.came.push(b.came)
+        return
+    }
+    // Backspace takes what was before, and Delete what came after.
+    if a.at == b.at + shift + b.gone.len() {
+        let gone = move b.gone
+        gone.push(a.gone)
+        a.gone = move gone
+    } else {
+        a.gone.push(b.gone)
+    }
+    a.at = b.at
+}
+
+/// What to show after a step was taken back or done again.
+pub struct Travel { pub lines: Vec<LineEdit>, pub carets: Vec<Caret> }
+
+pub fn History.undo(mut h: History, mut b: Buffer) -> Option<Travel> {
+    let .Some(p) = h.past.try_pop() else { return .None }
+    let lines: Vec<LineEdit> = []
+    // Backwards, so every place is the one the edit had.
+    let i = p.changes.len()
+    while i > 0 {
+        i -= 1
+        let c = p.changes[i]
+        lines.push(b.edit(c.at, c.at + c.came.len(), c.gone))
+    }
+    h.weight -= weight_of(p.changes)
+    let carets = p.before.clone()
+    p.run = .Alone
+    h.ahead.push(move p)
+    h.part()
+    .Some(Travel { lines: move lines, carets: move carets })
+}
+pub fn History.redo(mut h: History, mut b: Buffer) -> Option<Travel> {
+    let .Some(p) = h.ahead.try_pop() else { return .None }
+    let lines = [b.edit(c.at, c.at + c.gone.len(), c.came) for c in p.changes]
+    h.weight += weight_of(p.changes)
+    let carets = p.after.clone()
+    h.past.push(move p)
+    .Some(Travel { lines: move lines, carets: move carets })
+}
