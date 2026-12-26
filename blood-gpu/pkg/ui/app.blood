@@ -16,6 +16,8 @@ pub enum Effect<Msg> {
     After { delay_ns: u64, msg: Msg },
     /// Move keyboard focus to `key` (`NO_KEY` clears focus).
     Focus { key: ui.Id },
+    /// Gives the keyboard back to `key`, which had it before.
+    FocusBack { key: ui.Id },
     Animate { key: ui.Id, prop: ui.Prop, to: f32, token: ui.motion.Token },
     /// Move a scroll view, or the ones around a node, as `to` says.
     Scroll { key: ui.Id, to: ui.ScrollGoal, animated: bool },
@@ -47,6 +49,7 @@ pub fn Effect.map<Msg, Out>(move e: ui.Effect<Msg>, wrap: |move Msg| -> Out) -> 
         .Send { msg } => (false, 0u64, move msg)
         .After { delay_ns, msg } => (true, delay_ns, move msg)
         .Focus { key } => return .Focus { key }
+        .FocusBack { key } => return .FocusBack { key }
         .Animate { key, prop, to, token } => return .Animate { key, prop, to, token }
         .Scroll { key, to, animated } => return .Scroll { key, to, animated }
         .Quit => return .Quit
@@ -126,9 +129,15 @@ pub fn Cmds.after<Msg>(mut c: ui.Cmds<Msg>, delay: std.time.Duration, move msg: 
     c.items.push(ui.Effect<Msg>.After { delay_ns, msg: move msg })
 }
 
-/// Move keyboard focus to `key` (`ui.Id.none()` clears focus).
+/// Move keyboard focus to `key` (`ui.Id.none()` clears focus). The text of a one-line field is selected, unless the
+/// app gives it a selection of its own.
 pub fn Cmds.focus<Msg>(mut c: ui.Cmds<Msg>, key: ui.Id) {
     c.items.push(ui.Effect<Msg>.Focus { key })
+}
+
+/// Give the keyboard back to `key` when what took it closes. A one-line field has the selection it had.
+pub fn Cmds.focus_back<Msg>(mut c: ui.Cmds<Msg>, key: ui.Id) {
+    c.items.push(ui.Effect<Msg>.FocusBack { key })
 }
 
 /// Send the animated property `prop` of `key` to `to` using `token`.
@@ -181,6 +190,7 @@ pub fn Cmds.scope<Msg, Child, R>(mut c: ui.Cmds<Msg>, wrap: |move Child| -> Msg,
                 .Send { msg } => (false, 0u64, move msg)
                 .After { delay_ns, msg } => (true, delay_ns, move msg)
                 .Focus { key } => { c.items.push(.Focus { key }); continue }
+                .FocusBack { key } => { c.items.push(.FocusBack { key }); continue }
                 .Animate { key, prop, to, token } => { c.items.push(.Animate { key, prop, to, token }); continue }
                 .Quit => { c.items.push(.Quit); continue }
                 .Fullscreen => { c.items.push(.Fullscreen); continue }

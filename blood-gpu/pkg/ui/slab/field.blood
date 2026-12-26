@@ -565,7 +565,7 @@ fn reconcile_field_selection<Msg>(mut w: ui.Scene<Msg>) -> bool {
     match w.eph.declared_selection {
         .None => {
             if !(w.eph.caret is .Some(c) && c.field == id) {
-                place_field_focus(mut w, id)
+                place_field_focus(mut w, id, .Pressed)
             } else {
                 w.eph.declared_selection = .Some(next)
                 false
@@ -962,14 +962,14 @@ fn field_commit<Msg>(mut w: ui.Scene<Msg>, text: str, composed: bool) -> CommitP
 }
 
 @budget(max_heap_allocs: 0)
-fn place_field_focus<Msg>(mut w: ui.Scene<Msg>, id: ui.Id) -> bool {
+fn place_field_focus<Msg>(mut w: ui.Scene<Msg>, id: ui.Id, entry: FieldEntry) -> bool {
     let .Some(f) = current_field(w, id) else { return false }
     if !(f.kind is .SingleLine) || f.read_only { return false }
     let owner = field_owner(w, id)
     w.eph.focus_owner = .Some(owner)
     ack_declared_selection(mut w, owner, f)
     w.eph.deferred_selection = .None
-    sync_field_eph(mut w, id, clamp_field_selection(w, id, f.selection))
+    sync_field_eph(mut w, id, clamp_field_selection(w, id, entry_selection(w, f, entry)))
 }
 
 /// Advances `cursor` through `shown.field_slides` (emitted in ascending node order by

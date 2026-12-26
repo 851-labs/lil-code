@@ -1047,8 +1047,9 @@ test "Round 21: Effect.Focus on View.field places caret and selection, paints ch
     // Focusing an existing View.field via Effect.Focus places its caret and paints field chrome.
     ui.dispatch_with(mut w, mut app, FieldFocusMsg.Cmd(.FocusField), field_focus_app_draw, field_focus_app_on)
     assert w.eph.focus == main_id
-    assert w.eph.caret == .Some(ui.engine.Caret { field: main_id, at: 2u32 })
-    assert w.eph.selection is .None
+    assert w.eph.selection == .Some(ui.engine.Selection { field: main_id, anchor: 0u32, head: 2u32 })
+    w.input_with(mut app, ui.Input.Key { key: ui.KeyIn.End }, field_focus_app_draw, field_focus_app_on)
+    assert w.eph.caret == .Some(ui.engine.Caret { field: main_id, at: 2u32 }) && w.eph.selection is .None
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, field_focus_app_draw)
     assert w.slab.shown.field_paints.len() == 1u64
 
@@ -1120,6 +1121,7 @@ test "Round 21: Shift+Space inserts space in focused single-line View.field whil
 
     let shift = ui.Mods { shift: true }
     ui.dispatch_with(mut w, mut app, FieldFocusMsg.Cmd(.FocusField), field_focus_app_draw, field_focus_app_on)
+    w.input_with(mut app, ui.Input.Key { key: ui.KeyIn.End }, field_focus_app_draw, field_focus_app_on)
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, field_focus_app_draw)
 
     // Shift+Space inserts " " into a focused single-line field and never triggers a button press.

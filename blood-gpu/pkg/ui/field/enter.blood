@@ -1,0 +1,74 @@
+/// What a field of one line selects when it gets the keyboard, as fields of the Mac do.
+namespace ui.engine
+
+@derive(Copy, Eq)
+enum FieldEntry {
+    /// With Tab or an assistive app, which select all of it.
+    All
+    /// The app asked for it. That selects all too, unless the app says what else.
+    Asked
+    /// What had taken the keyboard closed. The field has the selection from before.
+    Back
+    /// With the pointer, which then places the caret itself.
+    Pressed
+}
+
+@budget(max_heap_allocs: 0)
+fn entry_selection<Msg>(w: ui.Scene<Msg>, f: FieldBinding, entry: FieldEntry) -> ui.FieldSelection {
+    let all = ui.FieldSelection { anchor: 0, caret: f.value_len.to_u64() }
+    match entry {
+        .All => all
+        .Asked => if f.selection.empty() { all } else { f.selection }
+        .Pressed => f.selection
+        .Back => {
+            for old in w.eph.left {
+                if old is .Some(s) && s.field == f.id {
+                    return ui.FieldSelection { anchor: s.anchor.to_u64(), caret: s.head.to_u64() }
+                }
+            }
+            all
+        }
+    }
+}
+
+/// Remembers the selection of the field that `next` takes the keyboard from.
+@budget(max_heap_allocs: 0)
+fn Ephemera.keep_left(mut e: Ephemera, next: ui.Id) {
+    let .Some(c) = e.caret else { return }
+    if c.field == next { return }
+    let now = if e.selection is .Some(s) && s.field == c.field { s } else { Selection { field: c.field, anchor: c.at, head: c.at } }
+    let moved = Option<Selection>.Some(now)
+    for i in 0u64..4u64 {
+        let old = e.left[i]
+        e.left[i] = moved
+        if old is .None || (old is .Some(s) && s.field == c.field) { return }
+        moved = old
+    }
+}
+
+/// Moves the keyboard to `key` for the app, or once `key` can be seen.
+fn ask_focus<Msg>(mut w: ui.Scene<Msg>, key: ui.Id, entry: FieldEntry) {
+    if focus_waits(mut w, key, entry) { return }
+    ui.clear_pending_focus(mut w)
+    if key.is_none() {
+        if ui.focus_button(mut w.eph, key) { w.pending = w.pending.join(.Paint) }
+        return
+    }
+    if w.control(key) is .Some(pick) {
+        // Selecting would end what is being composed there.
+        if w.eph.preedit is .Some(p) && p.field == key { return }
+        let moved = ui.focus_button(mut w.eph, key)
+        w.eph.focus_owner = .Some(pick.target.owner)
+        let placed = place_field_focus(mut w, key, entry)
+        if moved || placed { w.pending = w.pending.join(.Paint) }
+        return
+    }
+    let moved = ui.focus_button(mut w.eph, ui.Id.none())
+    if w.authority.right(key.bits) is .Some(r) && r.enabled && r.target.window == w.routing.window
+        && (r.target.action == Action.Press.to_u32() || r.target.action == Action.Field.to_u32()) {
+        w.pending_focus = .Some(r.target)
+        w.focus_entry = entry
+        moved = true
+    }
+    if moved { w.pending = w.pending.join(.Paint) }
+}

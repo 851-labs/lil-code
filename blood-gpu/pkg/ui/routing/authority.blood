@@ -584,6 +584,7 @@ pub fn node_occluded_by(d: Decl, s: Shown, i: u64, backdrops: [u32]) -> bool {
 /// Clears focus, caret, selection, and focus owner on `eph`.
 @budget(max_heap_allocs: 0)
 fn clear_focus_state(mut eph: Ephemera) {
+    eph.keep_left(ui.Id.none())
     let _ = eph.focus_to(ui.Id.none())
     eph.caret = .None
     eph.selection = .None

@@ -238,6 +238,7 @@ priv fn run_single_cluster_edit_checks(cluster: str) {
     let sh1 = ui.Window.headless(.Dark)
     let _ = w1.step_with(app1, mut sh1, ui.OutlineText {}, indic_field_app_draw)
     w1.input_with(mut app1, ui.Input.Focus { id: field }, indic_field_app_draw, indic_field_app_on)
+    w1.input_with(mut app1, ui.Input.Key { key: ui.KeyIn.Home }, indic_field_app_draw, indic_field_app_on)
     assert (w1.eph.caret ?? ui.engine.Caret { field, at: 999u32 }).at == 0u32
     w1.input_with(mut app1, ui.Input.Key { key: ui.KeyIn.Right }, indic_field_app_draw, indic_field_app_on)
     assert (w1.eph.caret ?? ui.engine.Caret { field, at: 999u32 }).at == end_u32
@@ -253,6 +254,7 @@ priv fn run_single_cluster_edit_checks(cluster: str) {
     let sh2 = ui.Window.headless(.Dark)
     let _ = w2.step_with(app2, mut sh2, ui.OutlineText {}, indic_field_app_draw)
     w2.input_with(mut app2, ui.Input.Focus { id: field }, indic_field_app_draw, indic_field_app_on)
+    w2.input_with(mut app2, ui.Input.Key { key: ui.KeyIn.End }, indic_field_app_draw, indic_field_app_on)
     assert (w2.eph.caret ?? ui.engine.Caret { field, at: 999u32 }).at == end_u32
     w2.input_with(mut app2, ui.Input.Key { key: ui.KeyIn.Left }, indic_field_app_draw, indic_field_app_on)
     assert (w2.eph.caret ?? ui.engine.Caret { field, at: 999u32 }).at == 0u32
@@ -268,6 +270,7 @@ priv fn run_single_cluster_edit_checks(cluster: str) {
     let sh3 = ui.Window.headless(.Dark)
     let _ = w3.step_with(app3, mut sh3, ui.OutlineText {}, indic_field_app_draw)
     w3.input_with(mut app3, ui.Input.Focus { id: field }, indic_field_app_draw, indic_field_app_on)
+    w3.input_with(mut app3, ui.Input.Key { key: ui.KeyIn.End }, indic_field_app_draw, indic_field_app_on)
     w3.input_with(mut app3, ui.Input.Key { key: ui.KeyIn.Left, mods: ui.Mods { shift: true } }, indic_field_app_draw, indic_field_app_on)
     assert w3.eph.selection == Option<ui.engine.Selection>.Some {
         value: ui.engine.Selection { field, anchor: end_u32, head: 0u32 }
@@ -293,6 +296,7 @@ test "View.field Backspace, Delete, Left, Right, and Shift+Left treat Devanagari
     let sh = ui.Window.headless(.Dark)
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, indic_field_app_draw)
     w.input_with(mut app, ui.Input.Focus { id: field }, indic_field_app_draw, indic_field_app_on)
+    w.input_with(mut app, ui.Input.Key { key: ui.KeyIn.End }, indic_field_app_draw, indic_field_app_on)
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, indic_field_app_draw)
 
     let left_stops: [u32; 5] = [30u32, 21u32, 15u32, 6u32, 0u32]

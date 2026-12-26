@@ -185,6 +185,8 @@ pub struct Scene<Msg> {
     scroll_moved: bool = false
     /// At most one deferred `Effect.Focus` request waiting for a newly mounted route in this update.
     pending_focus: Option<ui.authority.Target> = .None
+    /// What a field selects when that request comes true.
+    focus_entry: ui.engine.FieldEntry = .Asked
     /// Fingerprint of `members` after the latest live `Membership.sync`.
     live_routes_hash: u64 = 0
     /// Tracked reserved capacities for lazily-allocated `Decl` and rotating `Shown` sidecars.
@@ -541,7 +543,7 @@ fn activate_confirmed_focus<Msg>(mut w: Scene<Msg>, target: ui.authority.Target)
     if !w.eph.focus.is_none() && w.eph.focus != id { return false }
     let moved = focus_button(mut w.eph, id)
     w.eph.focus_owner = .Some(target.owner)
-    let field_moved = ui.engine.place_field_focus(mut w, id)
+    let field_moved = ui.engine.place_field_focus(mut w, id, w.focus_entry)
     moved || field_moved
 }
 
@@ -560,7 +562,7 @@ priv fn resolve_pending_focus<Msg>(mut w: Scene<Msg>) -> Option<ui.authority.Tar
             if !w.eph.focus.is_none() && w.eph.focus != id { return .None }
             let _ = focus_button(mut w.eph, id)
             w.eph.focus_owner = .Some(target.owner)
-            let _ = ui.engine.place_field_focus(mut w, id)
+            let _ = ui.engine.place_field_focus(mut w, id, w.focus_entry)
             ui.engine.sync_focus_shown(w.slab.v.decl, w.eph, mut w.slab.shown)
             return .None
         }
@@ -1650,27 +1652,8 @@ priv fn run_effect<Msg>(mut w: ui.Scene<Msg>, move effect: ui.Effect<Msg>) {
             let due_ns: u64 = sat_add_u64(w.now_ns, delay_ns)
             w.later.push(ui.engine.Later<Msg> { due_ns, msg: move msg })
         }
-        ui.Effect.Focus { key } => {
-            clear_pending_focus(mut w)
-            if key.is_none() {
-                if focus_button(mut w.eph, ui.Id.none()) { w.pending = w.pending.join(.Paint) }
-            } else if w.control(key) is .Some(pick) {
-                let moved = focus_button(mut w.eph, key)
-                w.eph.focus_owner = .Some(pick.target.owner)
-                let field_moved = ui.engine.place_field_focus(mut w, key)
-                if moved || field_moved { w.pending = w.pending.join(.Paint) }
-            } else {
-                let moved = focus_button(mut w.eph, ui.Id.none())
-                if w.authority.right(key.bits) is .Some(r) && r.enabled
-                    && r.target.window == w.routing.window
-                    && (r.target.action == ui.engine.Action.Press.to_u32() || r.target.action == ui.engine.Action.Field.to_u32()) {
-                    w.pending_focus = .Some(r.target)
-                    w.pending = w.pending.join(.Paint)
-                } else if moved {
-                    w.pending = w.pending.join(.Paint)
-                }
-            }
-        }
+        ui.Effect.Focus { key } => ui.engine.ask_focus(mut w, key, .Asked)
+        ui.Effect.FocusBack { key } => ui.engine.ask_focus(mut w, key, .Back)
         ui.Effect.Animate { key, prop, to, token } => {
             let from = if w.motion.has_track(key, prop) { w.motion.at(key, prop, w.now_ns) }
                 else { shown_prop_pose(w.slab.shown, key, prop) }
@@ -2764,7 +2747,7 @@ priv fn accept_input_down<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, grip: I
         w.eph.focus_owner = .Some(grip.owner)
         let was_ptr = w.eph.pointer_focus
         w.eph.pointer_focus = true
-        let fm = ui.engine.place_field_focus(mut w, gid)
+        let fm = ui.engine.place_field_focus(mut w, gid, .Pressed)
         d.need = d.need.join(ui.paint_if(rel || foc || !was_ptr || fm))
     }
     let prev_x = w.eph.pointer_x
@@ -3729,6 +3712,7 @@ pub fn dispatch<A: ui.App<Msg>, Msg: std.Clone>(mut w: ui.Scene<Msg>, mut app: A
 fn focus_button(mut eph: ui.engine.Ephemera, id: ui.Id) -> bool {
     let editing = eph.caret is Option.Some || eph.selection is Option.Some
     if editing {
+        eph.keep_left(id)
         eph.caret = .None
         eph.selection = .None
     }
@@ -4111,7 +4095,7 @@ priv fn own_key<Msg: std.Clone>(mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mo
             let target = tab_focus(w, mods.shift)
             if target.is_none() { return (.Idle, .Done) }
             let moved = focus_button(mut w.eph, target)
-            let field_moved = ui.engine.place_field_focus(mut w, target)
+            let field_moved = ui.engine.place_field_focus(mut w, target, .All)
             let revealed = moved && ui.engine.scroll_to(mut w, target, .Reveal, true)
             (paint_if(moved || field_moved || revealed), .Done)
         }
@@ -4477,10 +4461,15 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
                 (paint_if(focus_button(mut w.eph, ui.Id.none())), .Done)
             } else if w.control(id) is .Some(pick) {
                 clear_pending_focus(mut w)
-                let moved = focus_button(mut w.eph, id)
-                w.eph.focus_owner = .Some(pick.target.owner)
-                let field_moved = ui.engine.place_field_focus(mut w, id)
-                (paint_if(moved || field_moved), .Done)
+                // Assistive apps ask again for what has the keyboard, and that changes nothing.
+                if w.eph.focus == id && ui.engine.focused_single_field(w) is .Some(_) {
+                    (ui.engine.FrameKind.Idle, .Done)
+                } else {
+                    let moved = focus_button(mut w.eph, id)
+                    w.eph.focus_owner = .Some(pick.target.owner)
+                    let field_moved = ui.engine.place_field_focus(mut w, id, .All)
+                    (paint_if(moved || field_moved), .Done)
+                }
             } else { (ui.engine.FrameKind.Idle, .Done) }
         }
         ui.Input.Select { .. } => (ui.engine.FrameKind.Idle, .Done)

@@ -67,7 +67,7 @@ pub fn Pop.on<Msg>(mut s: Pop, m: PopMsg, mut c: ui.Cmds<Msg>) {
 
 /// Closes it and gives the keyboard back to who had it.
 pub fn Pop.dismiss<Msg>(mut s: Pop, mut c: ui.Cmds<Msg>) {
-    if s is .Shown { back, .. } { c.focus(back) }
+    if s is .Shown { back, .. } { c.focus_back(back) }
     s = .Closed
 }
 

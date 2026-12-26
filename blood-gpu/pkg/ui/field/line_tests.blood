@@ -30,6 +30,7 @@ priv fn rig(move page: Page) -> Rig needs { ui.WindowHost } {
     let r = Rig { page: move page, scene: move scene, window: move window }
     r.step()
     r.send(.Focus { id: field() })
+    r.send(.Key { key: .End })
     r
 }
 

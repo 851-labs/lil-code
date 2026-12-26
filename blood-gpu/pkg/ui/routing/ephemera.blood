@@ -175,6 +175,8 @@ pub struct Ephemera {
     /// Bound at composition start; later frames can clip the pane out.
     preedit_document: Option<ui.authority.Owner> = .None
     cancel_ime: bool = false
+    /// The selections of the last fields that lost the keyboard, the newest first.
+    left: [Option<Selection>; 4] = [.None, .None, .None, .None]
     /// A press on text that no frame has shown as the field's own yet.
     aimed: Option<ui.engine.AimedSpot> = .None
     scroll: Vec<ui.engine.ScrollAt>

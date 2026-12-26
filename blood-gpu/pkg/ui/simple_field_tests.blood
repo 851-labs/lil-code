@@ -1008,6 +1008,7 @@ test "P1-4: direct edit_field .Select mirrors into ephemera after local Left whi
 
     let _ = w.step_with(app, mut sh, text, simple_app_draw)
     w.input_with(mut app, .Focus { id }, simple_app_draw, simple_app_on)
+    w.input_with(mut app, ui.Input.Key { key: ui.KeyIn.End }, simple_app_draw, simple_app_on)
     let _ = w.step_with(app, mut sh, text, simple_app_draw)
 
     // Move local caret left from 5 to 4.
@@ -1124,6 +1125,7 @@ test "P1-2b: ancestor role swap col->scroll rebinds owner_gen instead of purging
     assert r1.target.owner.gen != gen0 && live_simple_count(w) == 1u64
 
     w.input_with(mut app, .Focus { id }, swap_app_draw, swap_app_on)
+    w.input_with(mut app, ui.Input.Key { key: ui.KeyIn.End }, swap_app_draw, swap_app_on)
     let _ = w.step_with(app, mut sh, text, swap_app_draw)
     w.input_with(mut app, .Key { key: .Char { ch: 99u32 } }, swap_app_draw, swap_app_on)
     let _ = w.step_with(app, mut sh, text, swap_app_draw)
@@ -1689,6 +1691,7 @@ test "a single-line field's caret blinks by itself, starts over with every chang
     assert blinking_beat(sh) is .None
 
     w.input_with(mut app, .Focus { id: ui.key("root").child("bare") }, simple_app_draw, simple_app_on)
+    w.input_with(mut app, ui.Input.Key { key: ui.KeyIn.End }, simple_app_draw, simple_app_on)
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, simple_app_draw)
     let .Some(shown) = blinking_beat(sh) else { assert false; return }
 

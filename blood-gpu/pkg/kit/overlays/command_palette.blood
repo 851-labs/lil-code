@@ -79,7 +79,7 @@ pub fn CommandPalette.present(mut s: CommandPalette, query: str) {
 
 /// Closes it and gives the keyboard back.
 pub fn CommandPalette.dismiss<Msg>(mut s: CommandPalette, mut c: ui.Cmds<Msg>) {
-    if s.stage is .Shown { back } { c.focus(back) }
+    if s.stage is .Shown { back } { c.focus_back(back) }
     s = CommandPalette { turn: s.turn, embedded: s.embedded }
 }
 

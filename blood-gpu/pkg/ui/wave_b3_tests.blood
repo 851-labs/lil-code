@@ -562,6 +562,7 @@ priv fn encoded_caret_red(mode: u8, theme: ui.tokens.Theme) -> (f32, ui.Rect) {
     let _ = w.step_with(app, mut sh, text, theme_caret_app_draw)
     let fid = ui.key("root").child("f")
     w.input_with(mut app, .Focus { id: fid }, theme_caret_app_draw, theme_caret_app_on)
+    w.input_with(mut app, ui.Input.Key { key: ui.KeyIn.End }, theme_caret_app_draw, theme_caret_app_on)
     let _ = w.step_with(app, mut sh, text, theme_caret_app_draw)
     let fix = w.slab.shown.find(fid) ?? 0u64
     let at = w.slab.shown.presented[fix]

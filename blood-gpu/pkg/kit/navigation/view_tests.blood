@@ -4,7 +4,8 @@ namespace kit.navigation
 const W: f32 = 254.0
 const H: f32 = 330.0
 
-struct Model { list: State, events: Vec<Event> = [], folder: bool = true, folds: bool = false }
+/// `renames`: a row that is chosen is renamed at once.
+struct Model { list: State, events: Vec<Event> = [], folder: bool = true, folds: bool = false, renames: bool = false }
 
 impl ui.App<Msg> for Model {
     fn draw(m: Model, mut v: ui.View<Msg>) {
@@ -19,6 +20,7 @@ impl ui.App<Msg> for Model {
                 m.folder = !m.folder
                 m.list.apply(folders(m.folder), m.list.selection.clone(), .None, c.now())
             }
+            if m.renames && e is .Selected { id, .. } { m.list.begin_rename(id, mut c) }
             m.events.push(move e)
         }
     }
@@ -268,6 +270,19 @@ test "renaming keeps the new title on Return and the old one on Escape" {
     rename(mut d, "a", "Other")
     d.key(.Escape)
     assert d.page.events.len() == 1 && d.page.list.rename is .None
+}
+
+test "renaming a row in place starts with the whole title selected, so typing replaces it" {
+    let d = desk(listed([Item.new("a", "Old", .Folder), Item.new("b", "Longer", .Folder)], "a"))
+    d.page.renames = true
+    for (row, y) in [("a", 13.0f32), ("b", 40.0)] {
+        d.click_at(100.0, y)
+        d.frames(3)
+        assert d.page.list.rename is .Some(r) && r.id == row
+        d.send(.Commit { text: "New" })
+        d.key(.Enter)
+        assert d.page.events[d.page.events.len() - 1] == .Renamed { id: row.clone(), title: "New" }
+    }
 }
 
 test "a menu list follows the pointer and leaves the keyboard alone" {

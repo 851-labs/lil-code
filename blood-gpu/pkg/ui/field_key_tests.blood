@@ -595,6 +595,7 @@ test "a focused field carries out the text commands of a person's own key bindin
     let field = simple_field_id()
     let plain = ui.Mods {}
     focus_node(mut scene, mut state, mut shell, field)
+    send_key(mut scene, mut state, mut shell, .End, ui.Mods {})
     send_key(mut scene, mut state, mut shell, .Command { does: .SelectWord }, plain)
     assert selection_range(scene, field) == .Some((4u32, 8u32))
     send_key(mut scene, mut state, mut shell, .Command { does: .Uppercase }, plain)
@@ -617,6 +618,7 @@ test "a focused field claims copy and cut only with a non-empty selection and al
     let command = ui.Mods { cmd: true }
 
     focus_node(mut scene, mut state, mut shell, field)
+    send_key(mut scene, mut state, mut shell, .End, ui.Mods {})
 
     // Empty selection: copy and cut fall through; paste stays with the field even when empty.
     assert ui.bound_key_slot(scene, .Char { ch: 'c' }, command) is .Some
@@ -794,6 +796,7 @@ test "focus-owned View.on_key and View.on_input still beat a focused field and V
     scene.clipboard = "clip"
 
     focus_node(mut scene, mut state, mut shell, text_field_id())
+    send_key(mut scene, mut state, mut shell, .End, ui.Mods {})
     send_key(mut scene, mut state, mut shell, .Space, plain)
     send_key(mut scene, mut state, mut shell, .Backspace, plain)
     send_key(mut scene, mut state, mut shell, .Char { ch: 'v' }, command)
@@ -935,6 +938,7 @@ test "a focused field scrolled offscreen still keeps typing and erase keys ahead
     let plain = ui.Mods {}
 
     scene.input_with(mut state, .Focus { id: top_field }, draw_scroll_harness, update_harness)
+    scene.input_with(mut state, .Key { key: .End }, draw_scroll_harness, update_harness)
     let _ = scene.step_with(state, mut shell, ui.OutlineText {}, draw_scroll_harness)
     let wheel = ui.Input.Wheel { x: 20.0, y: 20.0, dy: 120.0 }
     scene.input_with(mut state, wheel, draw_scroll_harness, update_harness)
@@ -969,6 +973,7 @@ test "bound_key_slot allocates zero heap memory when checking a focused field" {
     let plain = ui.Mods {}
     let command = ui.Mods { cmd: true }
     focus_node(mut scene, mut state, mut shell, field)
+    send_key(mut scene, mut state, mut shell, .End, ui.Mods {})
 
     let before = std.perf.heap_allocs()
     assert probe_bound_key_slot(scene, .Char { ch: 'a' }, plain) is .None
@@ -1073,6 +1078,7 @@ test "an overflowing base field behind a full-viewport modal yields to modal Vie
     modal_scene.input_with(
         mut modal_state, .Focus { id: top_field }, draw_modal_scroll_harness, update_harness,
     )
+    modal_scene.input_with(mut modal_state, .Key { key: .End }, draw_modal_scroll_harness, update_harness)
     let _ = modal_scene.step_with(
         modal_state, mut modal_shell, ui.OutlineText {}, draw_modal_scroll_harness,
     )
