@@ -9,7 +9,6 @@ pub struct Receipt { pub thread_id: model.ThreadId, pub turn_id: model.TurnId }
 @std.Json(rename_all: "camelCase")
 struct NewSection { section_id: model.SectionId }
 
-
 /// What a new conversation runs with. An empty ID or name means none.
 pub struct ThreadStart {
     pub project: model.ProjectId = model.ProjectId {}
@@ -20,43 +19,84 @@ pub struct ThreadStart {
     pub worktree: str = ""
 }
 
-/// Every field a command here can carry. The server refuses ones it doesn't expect, so an empty
-/// field is left out.
+// One struct for each command. The server refuses fields it doesn't expect, so what can be missing is
+// left out when it is empty.
+
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct Body {
-    request_id: str
-    @std.Json(omit_empty: true) thread_id: str = ""
-    @std.Json(omit_empty: true) turn_id: str = ""
-    @std.Json(omit_empty: true) approval_id: str = ""
-    @std.Json(omit_empty: true) decision: str = ""
+priv struct StartBody {
+    request_id: model.RequestId
     @std.Json(omit_empty: true) project_id: str = ""
-    @std.Json(omit_empty: true) location: Option<ThreadLocation> = .None
+    location: ThreadLocation
     @std.Json(omit_empty: true) agent: str = ""
     @std.Json(omit_empty: true) account_id: str = ""
     @std.Json(omit_empty: true) model: str = ""
-    @std.Json(omit_empty: true) access: str = ""
-    @std.Json(omit_empty: true) expected_head_turn_id: str = ""
-    @std.Json(omit_empty: true) prompt: str = ""
-    @std.Json(omit_empty: true) group_by: str = ""
-    @std.Json(omit_empty: true) section_id: Option<model.SectionId> = .None
-    @std.Json(omit_empty: true) before_section_id: Option<model.SectionId> = .None
-    @std.Json(omit_empty: true) name: str = ""
-    @std.Json(omit_empty: true) title: str = ""
-    @std.Json(omit_empty: true) pinned: Option<bool> = .None
-    @std.Json(omit_empty: true) archived: Option<bool> = .None
-    @std.Json(omit_empty: true) placement: Option<PlacementBody> = .None
+    access: str
+    prompt: str
 }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct PlacementBody {
+priv struct ReplyBody {
+    request_id: model.RequestId
+    thread_id: model.ThreadId
+    access: str
+    expected_head_turn_id: model.TurnId
+    prompt: str
+}
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct SteerBody { request_id: model.RequestId, thread_id: model.ThreadId, turn_id: model.TurnId, prompt: str }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct StopBody { request_id: model.RequestId, thread_id: model.ThreadId, turn_id: model.TurnId }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct DecideBody {
+    request_id: model.RequestId
+    thread_id: model.ThreadId
+    turn_id: model.TurnId
+    approval_id: str
+    decision: str
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct GroupBody { request_id: model.RequestId, group_by: str }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct CreateBody { request_id: model.RequestId, name: str }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct RenameBody { request_id: model.RequestId, section_id: model.SectionId, name: str }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct MoveBody {
+    request_id: model.RequestId
+    section_id: model.SectionId
+    @std.Json(omit_empty: true) before_section_id: Option<model.SectionId> = .None
+}
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct RemoveBody { request_id: model.RequestId, section_id: model.SectionId }
+// `thread.update` changes one thing at a time here.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct TitleBody { request_id: model.RequestId, thread_id: str, title: str }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct PinBody { request_id: model.RequestId, thread_id: str, pinned: bool }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct ArchiveBody { request_id: model.RequestId, thread_id: str, archived: bool }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct PlaceBody { request_id: model.RequestId, thread_id: str, placement: Placement }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Placement {
     kind: str
     @std.Json(omit_empty: true) section_id: Option<model.SectionId> = .None
     @std.Json(omit_empty: true) before_thread_id: str = ""
-}
-
-priv fn Api.freeze(a: Api, m: Method, body: Body, label: str) -> Prepared fails { live.service.Failure } {
-    a.prepare(m, model.RequestId.new(body.request_id), std.json.encode(body), label)?
 }
 
 fn Api.start_thread(
@@ -71,11 +111,12 @@ fn Api.start_thread(
     } else {
         ThreadLocation.new_worktree(start.worktree)
     }
-    a.freeze(run_turns("thread.start"), Body {
-        request_id: id.text.clone(), project_id: start.project.text.clone(), location: .Some(location)
-        agent: start.agent.clone(), account_id: start.account.text.clone()
-        model: start.model.clone(), access: access_name(access), prompt: prompt.clone()
-    }, "Start conversation")?
+    let body = StartBody {
+        request_id: id.clone(), project_id: start.project.text.clone(), location, agent: start.agent.clone()
+        account_id: start.account.text.clone(), model: start.model.clone(), access: access_name(access)
+        prompt: prompt.clone()
+    }
+    a.prepare(run_turns("thread.start"), id, std.json.encode(body), "Start conversation")?
 }
 /// Continues after `head`, the last turn the person saw. The server refuses it as `stale_turn`
 /// once another turn has started.
@@ -87,28 +128,22 @@ fn Api.reply(
     access: model.conversation.Access
     prompt: str
 ) -> Prepared fails { live.service.Failure } {
-    a.freeze(run_turns("turn.start"), Body {
-        request_id: id.text.clone(), thread_id: thread.text.clone(), expected_head_turn_id: head.text.clone()
-        access: access_name(access), prompt: prompt.clone()
-    }, "Send message")?
+    let body = ReplyBody {
+        request_id: id.clone(), thread_id: thread.clone(), access: access_name(access)
+        expected_head_turn_id: head.clone(), prompt: prompt.clone()
+    }
+    a.prepare(run_turns("turn.start"), id, std.json.encode(body), "Send message")?
 }
 /// Adds to the turn that is running.
 fn Api.steer(a: Api, id: model.RequestId, turn: Receipt, prompt: str) -> Prepared fails { live.service.Failure } {
-    a.freeze(
-        run_turns("turn.steer")
-        Body {
-            request_id: id.text.clone(), thread_id: turn.thread_id.text.clone(), turn_id: turn.turn_id.text.clone()
-            prompt: prompt.clone()
-        }
-        "Steer"
-    )?
+    let body = SteerBody {
+        request_id: id.clone(), thread_id: turn.thread_id.clone(), turn_id: turn.turn_id.clone(), prompt: prompt.clone()
+    }
+    a.prepare(run_turns("turn.steer"), id, std.json.encode(body), "Steer")?
 }
 fn Api.stop_turn(a: Api, id: model.RequestId, turn: Receipt) -> Prepared fails { live.service.Failure } {
-    a.freeze(
-        run_turns("turn.cancel")
-        Body { request_id: id.text.clone(), thread_id: turn.thread_id.text.clone(), turn_id: turn.turn_id.text.clone() }
-        "Stop"
-    )?
+    let body = StopBody { request_id: id.clone(), thread_id: turn.thread_id.clone(), turn_id: turn.turn_id.clone() }
+    a.prepare(run_turns("turn.cancel"), id, std.json.encode(body), "Stop")?
 }
 /// Whether the server offers this answer for this one action. Any wider scope is refused.
 fn ApprovalRecord.offers(a: ApprovalRecord, allow: bool) -> bool {
@@ -122,10 +157,12 @@ fn Api.decide(
     allow: bool
 ) -> Prepared fails { live.service.Failure } {
     if !shown.offers(allow) { fail .Invalid("This action can’t be answered here.") }
-    a.freeze(Method { grant: "approve", ..run_turns("approval.respond") }, Body {
-        request_id: id.text.clone(), thread_id: shown.thread_id.text.clone(), turn_id: shown.turn_id.text.clone()
+    let body = DecideBody {
+        request_id: id.clone(), thread_id: shown.thread_id.clone(), turn_id: shown.turn_id.clone()
         approval_id: shown.approval_id.clone(), decision: if allow { "allowOnce" } else { "deny" }
-    }, if allow { "Allow once" } else { "Decline" })?
+    }
+    let method = Method { grant: "approve", ..run_turns("approval.respond") }
+    a.prepare(method, id, std.json.encode(body), if allow { "Allow once" } else { "Decline" })?
 }
 
 @derive(std.Json)
@@ -176,56 +213,44 @@ priv fn before(spot: model.workspace.Spot) -> str { if spot is .Before(next) { n
 fn Api.arrange(
     a: Api, id: model.RequestId, edit: model.workspace.SidebarEdit
 ) -> Prepared fails { live.service.Failure } {
-    let body = Body { request_id: id.text.clone() }
-    let method = match edit {
+    let request_id = id.clone()
+    let (method, body) = match edit {
         .Group(by) => {
-            body.group_by = match by { .None => "none", .Project => "project", .Host => "host" }
-            "sidebar.group"
+            let group_by = match by { .None => "none", .Project => "project", .Host => "host" }
+            ("sidebar.group", std.json.encode(GroupBody { request_id, group_by }))
         }
-        .Create { name, .. } => {
-            body.name = name.clone()
-            "section.create"
-        }
-        .Rename { id: section, name } => {
-            body.section_id = .Some(section.clone())
-            body.name = name.clone()
-            "section.rename"
-        }
-        .Reorder { id: section, before } => {
-            body.section_id = .Some(section.clone())
-            body.before_section_id = before.clone()
-            "section.move"
-        }
-        .Remove(section) => {
-            body.section_id = .Some(section.clone())
-            "section.delete"
-        }
-        .Title { thread, title } => {
-            body.thread_id = thread.clone()
-            body.title = title.clone()
-            "thread.update"
-        }
-        .Pin { thread, pinned } => {
-            body.thread_id = thread.clone()
-            body.pinned = .Some(pinned)
-            "thread.update"
-        }
-        .Archive { thread, archived } => {
-            body.thread_id = thread.clone()
-            body.archived = .Some(archived)
-            "thread.update"
-        }
+        .Create { name, .. } => ("section.create", std.json.encode(CreateBody { request_id, name: name.clone() }))
+        .Rename { id: section, name } => (
+            "section.rename",
+            std.json.encode(RenameBody { request_id, section_id: section.clone(), name: name.clone() })
+        )
+        .Reorder { id: section, before } => (
+            "section.move",
+            std.json.encode(MoveBody { request_id, section_id: section.clone(), before_section_id: before.clone() })
+        )
+        .Remove(section) => (
+            "section.delete", std.json.encode(RemoveBody { request_id, section_id: section.clone() })
+        )
+        .Title { thread, title } => (
+            "thread.update",
+            std.json.encode(TitleBody { request_id, thread_id: thread.clone(), title: title.clone() })
+        )
+        .Pin { thread, pinned } => (
+            "thread.update", std.json.encode(PinBody { request_id, thread_id: thread.clone(), pinned })
+        )
+        .Archive { thread, archived } => (
+            "thread.update", std.json.encode(ArchiveBody { request_id, thread_id: thread.clone(), archived })
+        )
         .Place { thread, destination } => {
-            body.thread_id = thread.clone()
-            body.placement = .Some(match destination {
-                .Pinned(spot) => PlacementBody { kind: "pinned", before_thread_id: before(spot) }
-                .Section { id: section, spot } => PlacementBody {
+            let placement = match destination {
+                .Pinned(spot) => Placement { kind: "pinned", before_thread_id: before(spot) }
+                .Section { id: section, spot } => Placement {
                     kind: "section", section_id: .Some(section.clone()), before_thread_id: before(spot)
                 }
-                .Ungrouped => PlacementBody { kind: "default" }
-            })
-            "thread.update"
+                .Ungrouped => Placement { kind: "default" }
+            }
+            ("thread.update", std.json.encode(PlaceBody { request_id, thread_id: thread.clone(), placement }))
         }
     }
-    a.freeze(organize(method), body, "Arrange the sidebar")?
+    a.prepare(organize(method), id, body, "Arrange the sidebar")?
 }

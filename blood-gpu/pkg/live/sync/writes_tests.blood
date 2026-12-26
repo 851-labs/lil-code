@@ -9,7 +9,10 @@ priv fn offering() -> Api needs {
     defer std.r#test.TempDir.close_quiet(move folder)
     let a = connected(folder.path())?
     a.hello.max_request_bytes = 1000
-    a.methods = [run_turns("thread.start"), run_turns("turn.start"), organize("thread.update"), organize("section.move"), Method { grant: "approve", ..run_turns("approval.respond") }]
+    a.methods = [run_turns(name) for name in ["thread.start", "turn.start", "turn.steer", "turn.cancel"]]
+    a.methods.push(Method { grant: "approve", ..run_turns("approval.respond") })
+    let edits = ["sidebar.group", "section.create", "section.rename", "section.move", "section.delete", "thread.update"]
+    for name in edits { a.methods.push(organize(name)) }
     a
 }
 
@@ -36,6 +39,31 @@ test "commands carry only what they mean" {
         )?
         assert place.body == r#"{"requestId":"r","threadId":"t","placement":{"kind":"section","sectionId":"s","beforeThreadId":"b"}}"#
         assert place.authority == .Reader
+    }
+}
+
+test "each command names exactly its own fields" {
+    provide { std.sys.Host, live.service.Secrets.Memory } {
+        let a = offering()?
+        let id = model.RequestId.new("r")
+        let turn = Receipt { thread_id: model.ThreadId.new("t"), turn_id: model.TurnId.new("u") }
+        assert a.steer(id, turn, "faster")?.body
+            == r#"{"requestId":"r","threadId":"t","turnId":"u","prompt":"faster"}"#
+        assert a.stop_turn(id, turn)?.body == r#"{"requestId":"r","threadId":"t","turnId":"u"}"#
+        let edits: Vec<(model.workspace.SidebarEdit, str)> = [
+            (.Group(.Host), r#""groupBy":"host""#)
+            (.Create { id: .new("temporary"), name: "Work" }, r#""name":"Work""#)
+            (.Rename { id: .new("s"), name: "Later" }, r#""sectionId":"s","name":"Later""#)
+            (.Reorder { id: .new("s"), before: .Some(.new("b")) }, r#""sectionId":"s","beforeSectionId":"b""#)
+            (.Remove(.new("s")), r#""sectionId":"s""#)
+            (.Title { thread: "t", title: "Greeting" }, r#""threadId":"t","title":"Greeting""#)
+            // False is a value here, not a missing one.
+            (.Pin { thread: "t", pinned: false }, r#""threadId":"t","pinned":false"#)
+            (.Archive { thread: "t", archived: false }, r#""threadId":"t","archived":false"#)
+            (.Place { thread: "t", destination: .Pinned(.End) }, r#""threadId":"t","placement":{"kind":"pinned"}"#)
+            (.Place { thread: "t", destination: .Ungrouped }, r#""threadId":"t","placement":{"kind":"default"}"#)
+        ]
+        for (edit, fields) in edits { assert a.arrange(id, edit)?.body == "{\"requestId\":\"r\",$fields}" }
     }
 }
 
