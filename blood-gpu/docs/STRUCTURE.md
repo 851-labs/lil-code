@@ -73,4 +73,34 @@ The owner joins a part with `v.scope(key, OwnerMsg.Part)` for drawing and `cmds.
 - A flag, a replay step or a number in the report: `pkg/replay`.
 - Layout, text, input or rendering that every app needs: `pkg/ui`. It follows upstream, so keep changes there small.
 
+In `client` a part's state is `State`, or has a name of its own where the window or another package holds it: `Accounts`, `Composer`, `Presenter` (the Settings window), `Settings`, `Sidebar` and `Window`. The shape is the same.
+
+### A setting
+
+1. Add a field to `Preferences` in `client/workspace/workspace.blood`.
+2. Give it a row in `client/settings/pages.blood` and a `Msg` in `settings.blood` that returns `Out.Prefer`.
+3. Apply it in `Window.heed_settings` in `client/window/window.blood`, which runs whenever the workspace changed. The test "the window heeds every preference" fails until it knows the new one: check there that the window follows it.
+
+### A transcript row
+
+1. What the server or a sample says is a `Block` in `model/conversation/conversation.blood`. `transcript_plan.blood` beside it decides where the block goes in its turn.
+2. `row_of` in `client/transcript/rows.blood` turns it into a `kit.transcript.Row`. Use one of the shapes there are, if one fits.
+3. A new look is a `Shape` with a constructor in `kit/transcript/rows.blood`. The compiler then asks for its height in `layout.blood` and its drawing in `view.blood`. `Row.read` has a `_`, so give the row its text there yourself.
+
+### A server command
+
+1. Add it to `Command` in `live/sync/method.blood`, with the server's method and grant.
+2. Build its body in `live/sync/writes.blood`, with `Api.prepare`, and test the bytes in `writes_tests.blood`.
+3. What a person asks for is a `RequestAction` or a `SidebarEdit` in `model/workspace`. `live/desk/requests.blood` checks a `RequestAction` against what that person saw and makes a `Job` of it, which `live/link/jobs.blood` runs.
+
+### A host function
+
+1. Declare it in `WindowHost` in `ui/host/abi.blood`, with its C name, and write it in `ui/mac/shell_mac.m` or an `.inc` beside it.
+2. Run `./b headers`, and add the C name to `all_blood_ui_syms` in `ui/window_host_tests.blood`, in the order of `WindowHost`.
+3. What only one package needs is no host function: that package has a `.m` file and an `extern service` of its own.
+
+### A symbol
+
+Add it to `Symbol` and `Symbol.info` in `kit/symbols/symbol.blood`. `swift scripts/symbol-width.swift chevron.up` prints the width that `info` wants.
+
 Tests sit beside the code as `*_tests.blood`. A few short ones stand at the end of the file they test instead. They are in the namespace of the code they test. In `kit` itself, whose folders share one namespace, a test file has its own, named after the file: `kit.forms_tests`. They run a real `ui.Scene` and find things by key or by accessible name. `kit.testing.Desk` opens a page in a window that nobody sees, and clicks, types and waits in it.

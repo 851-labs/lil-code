@@ -3,7 +3,7 @@
 namespace kit
 
 /// An SF Symbol by its name in CamelCase, a symbol of your own, or none. Add what you need here and to
-/// `info`, with the width of `NSImage` at 13 points Regular.
+/// `info`, with the width that `swift scripts/symbol-width.swift chevron.up` prints.
 @derive(Eq, Show) pub enum Symbol {
     None
     Archivebox, ArrowClockwise, ArrowCounterclockwise, ArrowDown, ArrowDownToLine, ArrowTriangleBranch
