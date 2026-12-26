@@ -35,7 +35,7 @@ pub struct Snapshot {
     }
     /// The conversations that are open in a window.
     pub transcripts: Map<core.ThreadId, protocol.History> = Map.new()
-    /// The changed files of those that have a review.
+    /// The changed files of those that `Link.review` named and that have a review.
     pub changes: Map<core.ThreadId, connection.sync.PatchRecord> = Map.new()
     /// The branches of each project that a window shows.
     pub branches: Map<core.ProjectId, Vec<str>> = Map.new()

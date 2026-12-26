@@ -174,17 +174,16 @@ priv fn change_a_file(l: Lines, home: str) needs {
     let .Conversation { result: .Ok(taken), .. } = l.link.answer()? else { fail .Unreadable }
     let thread = taken.clone()
     l.link.open(connection.link.Shown { threads: [thread.clone()], projects: [id.clone()] })
+    l.link.review([thread.clone()])
     let running = l.link.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.turns[0].entries.len() > 1 }?
     connection.service.write_private(code, "notes", "two\n") ?? fail .Offline
     let turn = if running.thread(thread) is .Some(t) { t.turn_id.clone() } else { core.TurnId {} }
     l.link.send(.Stop { ticket: .new(3), turn: connection.sync.Receipt { thread_id: thread.clone(), turn_id: turn } })
     assert l.link.answer()? is .Conversation { result: .Ok(_), .. }
     let done = l.link.until() { w => w.changes.contains(thread) }?
-    let row = done.show(
-        connection.view.WindowScope { project: .Some(id.clone()), selected: .Some(thread.clone()) }, 0
-    ).threads[0].clone()
-    assert row.files.len() == 1 && row.files[0].path == "notes" && row.files[0].patch.contains("+two")
-        && row.review_notice.is_empty()
+    let patch = done.changes.get_cloned(thread) ?? fail .Unreadable
+    assert patch.files.len() == 1 && patch.files[0].path == "notes" && patch.files[0].patch.contains("+two")
+        && patch.available && !patch.omitted
 }
 test "real server: branches are listed, and the files of a turn are kept for review" {
     provide {

@@ -1,0 +1,83 @@
+/// What every working layer of the changes service has to do. The mock and the live layer both run it.
+namespace model.changes.samples
+
+/// What the server does during the story.
+@derive(Copy, Eq) pub enum Step {
+    /// Nothing but what is under way.
+    Rest
+    /// A turn of the conversation "a" ends, which changed one more file.
+    ChangeA
+    ChangeB
+}
+
+/// Follows "a", then only "b", then both, while turns in both end. It starts without any change. Compare what it
+/// returns with `REVIEW_STORY`.
+pub fn review_story(play: |Step| -> () from { play }) -> Vec<str> needs { model.changes.Service } {
+    let (a, b) = (core.ThreadId.new("a"), core.ThreadId.new("b"))
+    let r = model.changes.Reviews.new()
+    let told: Vec<str> = []
+    r.follow([a.clone()])
+    told.push(heard(mut r) { step => play(step) })
+    play(.ChangeA)
+    told.push(heard(mut r) { step => play(step) })
+    // Nobody follows this one yet.
+    play(.ChangeB)
+    told.push(heard(mut r) { step => play(step) })
+    r.follow([b.clone()])
+    told.push(heard(mut r) { step => play(step) })
+    play(.ChangeA)
+    told.push(heard(mut r) { step => play(step) })
+    r.follow([a.clone(), b.clone()])
+    told.push(heard(mut r) { step => play(step) })
+    // The same again changes nothing.
+    r.follow([a.clone(), b.clone()])
+    told.push(heard(mut r) { step => play(step) })
+    told
+}
+/// Lets the layer work for a while, and says what the followed conversations changed by then.
+priv fn heard(
+    mut r: model.changes.Reviews, play: |Step| -> () from { play }
+) -> str needs { model.changes.Service } {
+    let count: u64 = 0
+    for _ in 0..20 {
+        for h in move model.changes.Service.take() {
+            count += 1
+            r.hear(move h)
+        }
+        play(.Rest)
+    }
+    let parts: Vec<str> = ["$count"]
+    for id in ["a", "b"] {
+        let changes = r.of(core.ThreadId.new(id))
+        let paths = std.text.join([f.path.clone() for f in changes.files], " ")
+        parts.push("$id: ${if changes.notice.is_empty() { paths } else { changes.notice }}")
+    }
+    std.text.join(parts, ", ")
+}
+pub const REVIEW_STORY: [str; 7] = [
+    "0, a: Review unavailable, b: Review unavailable", "1, a: a1, b: Review unavailable"
+    "0, a: a1, b: Review unavailable", "1, a: Review unavailable, b: b1", "0, a: Review unavailable, b: b1"
+    "1, a: a1 a2, b: b1", "0, a: a1 a2, b: b1"
+]
+
+test "the mock of changes keeps the contract" {
+    let held = std.sync.Mutex.new(ChangesWorld.new())
+    let (a, b) = (model.changes.Changes {}, model.changes.Changes {})
+    let told = provide { ChangesMock(held) } {
+        review_story() { step =>
+            match step {
+                .Rest => ()
+                .ChangeA => {
+                    a.files.push(model.changes.FileChange { path: "a${a.files.len() + 1}", patch: "+x" })
+                    held.with { mut w => w.change(.new("a"), a) }
+                }
+                .ChangeB => {
+                    b.files.push(model.changes.FileChange { path: "b${b.files.len() + 1}", patch: "+x" })
+                    held.with { mut w => w.change(.new("b"), b) }
+                }
+            }
+        }
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert told == [s.clone() for s in REVIEW_STORY]
+}

@@ -74,7 +74,7 @@ priv fn pinned_threads() -> model.conversation.Conversation {
             .Code { file: "ThreadList.swift", source: SNIPPET }
             .Reply("For example, pinning the second and fourth threads puts them at the top in that order. Unpin both and the sidebar returns to its original order.")
         ])
-        changes: [pinned_patch(), existing_change()]
+        changes: model.changes.Changes { files: [pinned_patch(), existing_change()] }
     }
     c.entries[0].turn = .Some(model.conversation.TurnRecord { outcome: .Completed, elapsed: .Some(12) })
     c
@@ -89,13 +89,13 @@ priv fn sidebar_shortcuts() -> model.conversation.Conversation {
             .Work(.Progress("The existing tests cover switching between threads. I’ll add a case that presses ⌘N and checks that the previous draft survives."))
         ])
         phase: .Waiting(sample_review())
-        changes: [existing_change()]
+        changes: model.changes.Changes { files: [existing_change()] }
     }
 }
 
 /// A change that was there before the conversation.
-pub fn existing_change() -> model.conversation.FileChange {
-    model.conversation.FileChange { path: "README.md", preexisting: true, patch: """
+pub fn existing_change() -> model.changes.FileChange {
+    model.changes.FileChange { path: "README.md", preexisting: true, patch: """
     @@ -4,2 +4,3 @@
      ## Getting started
     +Requires macOS 15 or later.
@@ -103,8 +103,8 @@ pub fn existing_change() -> model.conversation.FileChange {
     """ }
 }
 
-pub fn pinned_patch() -> model.conversation.FileChange {
-    model.conversation.FileChange { path: "Sources/ThreadList.swift", patch: """
+pub fn pinned_patch() -> model.changes.FileChange {
+    model.changes.FileChange { path: "Sources/ThreadList.swift", patch: """
     @@ -18,4 +18,8 @@
      struct ThreadList {
          let threads: [Thread]
@@ -119,8 +119,8 @@ pub fn pinned_patch() -> model.conversation.FileChange {
 }
 
 /// What allowing a simulated approval writes.
-pub fn approved_patch(approval: model.decisions.Approval) -> model.conversation.FileChange {
-    if approval.id == sample_review().id { return model.conversation.FileChange { path: "Tests/SidebarTests.swift", patch: """
+pub fn approved_patch(approval: model.decisions.Approval) -> model.changes.FileChange {
+    if approval.id == sample_review().id { return model.changes.FileChange { path: "Tests/SidebarTests.swift", patch: """
         @@ -12,2 +12,9 @@
          final class SidebarTests {
         +    func testNewThreadKeepsDraft() {
@@ -132,7 +132,7 @@ pub fn approved_patch(approval: model.decisions.Approval) -> model.conversation.
         +    }
          }
         """ } }
-    model.conversation.FileChange { path: "Tests/ExampleTests.swift", patch: """
+    model.changes.FileChange { path: "Tests/ExampleTests.swift", patch: """
         @@ -4,2 +4,6 @@
          final class ExampleTests {
         +    func testExample() {

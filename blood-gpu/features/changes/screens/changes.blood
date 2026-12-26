@@ -2,7 +2,7 @@
 ///
 /// ```blood
 /// let s = client.changes.State.new()
-/// s.show(conversation)              // after every change in the model
+/// s.show(thread, changes)          // after every change in the model
 /// s.draw(p, mut v, w, h)            // over a `v.pane(…, .Inspector, …)`, at the end of the window
 /// s.draw_over(p, mut v)             // at the end of the window's root: the tooltip that is due
 /// match s.on(msg, mut cmds) { … }  // whether the reader closed it
@@ -13,7 +13,7 @@ pub struct State {
     /// Whether the button that closes it is drawn here. A window with a toolbar has its own.
     pub closes: bool = true
     priv thread: Option<core.ThreadId> = .None
-    priv files: Vec<model.conversation.FileChange> = []
+    priv files: Vec<model.changes.FileChange> = []
     priv notice: str = ""
     /// The file picked in each thread, by its id.
     priv picked: Map<core.ThreadId, str> = Map.new()
@@ -53,21 +53,21 @@ priv const EMPTY: str = "No changes to review"
 /// Whether rows of the list slide when the files change, as Settings has it.
 pub fn State.animates(mut s: State, on: bool) { s.list.still = !on }
 
-/// Shows what `c` changed, at `now` if the list may show how it gets there. What was picked stays, unless
+/// Shows what a conversation changed, at `now` if the list may show how it gets there. What was picked stays, unless
 /// the reader looks at an old change and the thread just made a new one.
-pub fn State.show(mut s: State, c: model.conversation.Conversation, now: u64 = 0) {
-    s.notice = c.review_notice.clone()
-    if s.thread == .Some(c.id.clone()) && c.changes == s.files { return }
-    if s.thread == .Some(c.id.clone()) && s.current() is .Some(k) && s.files[k].preexisting {
-        for f in c.changes {
+pub fn State.show(mut s: State, thread: core.ThreadId, changes: model.changes.Changes, now: u64 = 0) {
+    s.notice = changes.notice.clone()
+    if s.thread == .Some(thread.clone()) && changes.files == s.files { return }
+    if s.thread == .Some(thread.clone()) && s.current() is .Some(k) && s.files[k].preexisting {
+        for f in changes.files {
             if !f.preexisting && !s.files.contains(f) {
-                s.picked.insert(c.id.clone(), f.id())
+                s.picked.insert(thread.clone(), f.id())
                 break
             }
         }
     }
-    s.thread = .Some(c.id.clone())
-    s.files = c.changes.clone()
+    s.thread = .Some(thread.clone())
+    s.files = changes.files.clone()
     s.read()
     s.list_files(now)
 }

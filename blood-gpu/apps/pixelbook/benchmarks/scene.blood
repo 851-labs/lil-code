@@ -95,7 +95,7 @@ priv fn tool_threads() -> Vec<model.conversation.Conversation> {
     ])
     let review = sample_thread("review", "Review the change", work.clone())
     review.phase = .Waiting(model.samples.sample_review())
-    review.changes = [patch.clone()]
+    review.changes.files = [patch.clone()]
     let failed = sample_thread("failed", "Interrupted run", move work)
     failed.phase = .Failed("The run was interrupted.")
     [pixelbook.samples.studies(), pixelbook.samples.live(), move review, move failed]

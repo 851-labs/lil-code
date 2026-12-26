@@ -1,5 +1,5 @@
 Workspace {
-    members: ["apps/*", "pkg/*", "pkg/ui/*", "features/accounts/*", "features/server/*", "features/settings/*", "features/files/*", "features/project/*", "features/sidebar/*", "features/decisions/*", "features/drafts/*", "features/sending/*"]
+    members: ["apps/*", "pkg/*", "pkg/ui/*", "features/accounts/*", "features/server/*", "features/settings/*", "features/files/*", "features/project/*", "features/sidebar/*", "features/decisions/*", "features/drafts/*", "features/sending/*", "features/changes/*"]
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }
         Grant { via: ["http", "tls"], caps: [.Fs] }

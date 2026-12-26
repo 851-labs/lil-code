@@ -9,6 +9,8 @@ enum Note {
     Brought { extra: Extra, found: Found }
     /// The windows show other conversations or projects now.
     Opened { shown: Shown }
+    /// The windows show the files of these conversations.
+    Reviewed { threads: Vec<core.ThreadId> }
     /// Someone scrolled to the beginning of what is loaded.
     Older { thread: core.ThreadId }
     /// Read everything again now.
@@ -41,6 +43,8 @@ struct Reader {
     view: Snapshot = Snapshot {}
     mirror: protocol.Mirror = protocol.Mirror.new()
     shown: Shown = Shown {}
+    /// Whose changed files are wanted.
+    reviewed: Vec<core.ThreadId> = []
     need: Need = Need {}
     extras: Extras = Extras {}
     feed: Feed = Feed.Unplaced
@@ -55,8 +59,10 @@ struct Reader {
 /// Starts over for a new connection. What was read stays on screen until it is read again.
 fn Reader.restart(mut r: Reader) {
     let old = std.mem.replace(mut r, Reader {})
-    let Reader { view, mirror, shown, .. } = move old
-    r = Reader { view: Snapshot { phase: .Connecting, ..view }, mirror, shown, need: Need { everything: true } }
+    let Reader { view, mirror, shown, reviewed, .. } = move old
+    r = Reader {
+        view: Snapshot { phase: .Connecting, ..view }, mirror, shown, reviewed, need: Need { everything: true }
+    }
 }
 
 /// Takes what was asked for before a connection began. What the last connection heard says nothing
@@ -78,7 +84,7 @@ fn Reader.wants(r: Reader) -> bool { (r.feed == .Unplaced || r.feed == .Open) &&
 fn Reader.take(mut r: Reader, move note: Note, now: u64) -> Option<Ending> {
     if r.feed is .Placed && note is .Heard(pulse) && pulse != .Started { return .None }
     // A person is waiting for the others. After a failed read, what is heard doesn't shorten the wait.
-    let asked = note is .Opened { .. } | .Older { .. } | .Refresh | .Connect
+    let asked = note is .Opened { .. } | .Reviewed { .. } | .Older { .. } | .Refresh | .Connect
     if asked || r.need.is_empty() { r.due = now }
     match move note {
         .Heard(.Started) => { r.feed = .Open }
@@ -109,6 +115,7 @@ fn Reader.take(mut r: Reader, move note: Note, now: u64) -> Option<Ending> {
         }
         .Brought { extra, found } => r.bring(extra, move found, now)
         .Opened(shown) => r.open(shown)
+        .Reviewed(threads) => r.review(threads)
         .Older(id) => want(mut r.need.older, id)
         .Connect if r.feed != .Open && r.view.phase is .Retrying { .. } => return .Some(.Moved)
         .Refresh | .Connect => { r.need.everything = true }
@@ -152,6 +159,12 @@ priv fn Reader.open(mut r: Reader, move shown: Shown) {
     for id in shown.threads { if r.mirror.history(id) is .None { want(mut r.need.threads, id) } }
     for id in shown.projects { if !r.shown.projects.contains(id) { want(mut r.extras.wanted, .Branches(id.clone())) } }
     r.shown = shown
+}
+
+priv fn Reader.review(mut r: Reader, move threads: Vec<core.ThreadId>) {
+    for id in threads { if !r.reviewed.contains(id) { want(mut r.extras.wanted, .Review(id.clone())) } }
+    r.view.changes.retain { id, _ => threads.contains(id) }
+    r.reviewed = threads
 }
 
 /// Shows what is there, marked as out of date.

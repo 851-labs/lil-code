@@ -1,0 +1,65 @@
+/// The changes service with a server that a test plays.
+namespace live.changes
+
+struct Server {
+    /// How many files each conversation changed so far.
+    a: u64 = 0
+    b: u64 = 0
+    /// Whose files the connection reads.
+    reviewed: Vec<core.ThreadId> = []
+}
+priv fn record(thread: str, count: u64) -> connection.sync.PatchRecord {
+    connection.sync.PatchRecord {
+        thread_id: .new(thread), turn_id: .new("$count"), owner_id: "d", preexisting: [], available: true
+        files: [
+            connection.sync.FilePatch { path: "$thread${n + 1}", status: "added", patch: "+x", truncated: false }
+            for n in 0..count
+        ]
+    }
+}
+fn Server.look(s: Server) -> connection.link.Update {
+    let w = connection.link.Snapshot { phase: .Ready }
+    for (thread, count) in [("a", s.a), ("b", s.b)] {
+        let id = core.ThreadId.new(thread)
+        if count > 0 && s.reviewed.contains(id) { w.changes.insert(id, record(thread, count)) }
+    }
+    .Snapshot(w)
+}
+
+test "the live layer of changes keeps the contract" {
+    let held = std.sync.Mutex.new(ChangesLink.new())
+    let s = Server {}
+    let told = provide { ChangesLayer(held) } {
+        model.changes.samples.review_story() { step =>
+            for errand in move held.with({ mut c => c.errands() }) {
+                if errand is .Review(threads) { s.reviewed = threads.clone() }
+            }
+            match step {
+                .Rest => ()
+                .ChangeA => { s.a += 1 }
+                .ChangeB => { s.b += 1 }
+            }
+            let update = s.look()
+            held.with { mut c => c.hear(update) }
+        }
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert told == [t.clone() for t in model.changes.samples.REVIEW_STORY]
+}
+
+test "changed files come with what is known about them" {
+    let patch = connection.sync.PatchRecord {
+        thread_id: .new("t"), turn_id: .new("u2"), owner_id: "d", preexisting: ["c", "c"], omitted: true
+        available: true
+        files: [
+            connection.sync.FilePatch { path: "a", status: "modified", patch: "+x", truncated: true }
+            connection.sync.FilePatch { path: "b", status: "deleted", patch: "", truncated: false }
+            connection.sync.FilePatch { path: "a", status: "", patch: "", truncated: false }
+        ]
+    }
+    let shown = changes_of(.Some(patch))
+    assert shown.notice == "Some changes omitted" && shown.files.len() == 3 && shown.files[2].preexisting
+    assert shown.files[0].patch == "+x\n[Patch truncated]" && shown.files[1].patch == "No patch · deleted"
+    let none = connection.sync.PatchRecord { available: false, ..patch }
+    assert changes_of(.Some(none)) == model.changes.Changes.unavailable()
+}

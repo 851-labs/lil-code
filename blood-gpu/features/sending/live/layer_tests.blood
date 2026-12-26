@@ -65,6 +65,7 @@ test "the live layer of sending keeps the contract" {
                         }
                     }
                     .Refresh => { refreshes += 1 }
+                    .Review(_) => ()
                 }
             }
         }

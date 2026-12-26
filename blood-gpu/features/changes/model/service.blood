@@ -1,0 +1,14 @@
+/// The files that conversations changed. Whoever runs the app provides a layer: `live.changes.ChangesLayer` for a
+/// server, `model.changes.samples.ChangesMock` for the galleries and tests.
+namespace model.changes
+
+/// Nothing here waits.
+pub service Service {
+    /// The conversations whose files a window may show, all of them. Each call takes the place of the last.
+    fn follow(threads: Vec<core.ThreadId>)
+    /// What happened since the last call.
+    fn take() -> Vec<Heard>
+}
+/// What a followed conversation changed, whenever that isn't what was heard last. Until the first one there is nothing
+/// to review.
+pub struct Heard { pub thread: core.ThreadId, pub changes: Changes }

@@ -2,7 +2,7 @@
 
 A screen asks for things in the words of the app: find this tool, sign in, connect. A **service** lists what can be asked and what can come back. A **layer** does it. The compiler knows which services a function uses, because its `needs` row names them, and refuses a call that nobody provided a layer for.
 
-Accounts, server access, settings, files, the edits of the sidebar, answers to approvals and questions, and sending are built this way. Conversations still use an older path.
+Accounts, server access, settings, files, the edits of the sidebar, answers to approvals and questions, changed files, and sending are built this way. Conversations still use an older path.
 
 ## The shape
 
@@ -32,7 +32,7 @@ Live and Mock run the same contract, such as `accounts/model/samples/contract.bl
 
 ## The services
 
-Those with a full name exist. The others are a plan. A service of a list gives the whole state once, and then typed changes. The connection reads the workspace once and follows the server's stream of changes for every feature, so the live layers of the sidebar, of decisions and of sending have no worker of their own. Drafts have a worker, `live.drafts`, but no service: only the desk asks for them, and a gallery has no disk.
+Those with a full name exist. The others are a plan. A service of a list gives the whole state once, and then typed changes. The connection reads the workspace once and follows the server's stream of changes for every feature, so the live layers of the sidebar, of decisions, of changes and of sending have no worker of their own. Drafts have a worker, `live.drafts`, but no service: only the desk asks for them, and a gallery has no disk.
 
 | Service | Asks | Hears |
 |---|---|---|
@@ -45,12 +45,11 @@ Those with a full name exist. The others are a plan. A service of a list gives t
 | Conversations | open, older, close | the conversation once, then new text and activity in order |
 | `model.sending.Service` | send a message, stop a turn | accepted with its conversation, or refused with a reason |
 | `model.decisions.Service` | answer an approval or a question | settled, or why not. What waits comes with its conversation |
-| Changes | open a conversation's changes | files and their lines |
+| `model.changes.Service` | follow the conversations that windows show | the files each one changed, whenever that is news |
 
 ## Order
 
-1. **Changes.** They read one conversation, and have a screen of their own.
-2. **Conversations.** The largest step.
+Conversations are left, the largest step.
 
 When it is done, `pkg/connection` holds only what several features need, and an app chooses between live and mock where it starts.
 

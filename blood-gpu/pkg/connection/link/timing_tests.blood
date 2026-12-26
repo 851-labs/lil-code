@@ -258,6 +258,7 @@ priv fn end_a_turn(l: Ends) -> Snapshot needs { std.tasks.Tasks, Play } fails { 
         w.silent = 2
     } }
     tell(l.notes, Note.Opened { shown: Shown { threads: [thread.clone()], projects: [project.clone()] } })
+    tell(l.notes, Note.Reviewed { threads: [thread.clone()] })
     tell(l.notes, Note.Connect)
     // The conversation is there before anybody answered about its project.
     let first = l.soon() { w => shows(w, 1) }?
@@ -289,6 +290,7 @@ priv fn work_on_beside_git(
 ) -> Vec<u64> needs { std.tasks.Tasks, std.sys.Clock, Play } fails { connection.service.Failure } {
     let (thread, project) = (core.ThreadId.new("t"), core.ProjectId.new("p"))
     l.begin()?
+    tell(l.notes, Note.Reviewed { threads: [thread.clone()] })
     Play.change() { w => {
         w.diff_ms = 30_000
         w.finish("topic")

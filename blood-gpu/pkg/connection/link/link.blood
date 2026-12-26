@@ -97,6 +97,8 @@ fn close(move ends: Ends, move line: std.sync.Channel<FarEnds>) {
 }
 /// What the app's windows show. It is read now and kept up to date.
 pub fn Link.open(l: Link, shown: Shown) { l.note(.Opened(shown.clone())) }
+/// Whose changed files are wanted, of the open conversations. They come with the snapshots.
+pub fn Link.review(l: Link, threads: Vec<core.ThreadId>) { l.note(.Reviewed(threads.clone())) }
 /// Loads the page before what is shown of an open conversation.
 pub fn Link.older(l: Link, thread: core.ThreadId) { l.note(.Older(thread.clone())) }
 /// Connects. Nothing starts before the first call. With a connection it reads everything again.
@@ -153,7 +155,7 @@ priv fn keep(
 ) needs { connection.sync.Host, Wake, std.tasks.Tasks } {
     let r = Reader {}
     let begun = std.sync.Atomic.new<u64>(0)
-    while asked_to_connect(notes, mut r.shown) {
+    while asked_to_connect(notes, mut r) {
         // What was asked for without a connection isn't sent later, when nobody expects it.
         turn_away(jobs, inbox)
         let ending = Ending.Moved
@@ -250,10 +252,14 @@ priv fn turn_away(jobs: std.sync.Channel<Job>, inbox: Shared<Mutex<Vec<Update>>>
 }
 
 /// Waits for the person. Windows may still open conversations meanwhile.
-priv fn asked_to_connect(notes: std.sync.Channel<Note>, mut shown: Shown) -> bool {
+priv fn asked_to_connect(notes: std.sync.Channel<Note>, mut r: Reader) -> bool {
     while (try notes.recv()) is .Ok(note) {
         if note is .Connect { return true }
-        if move note is .Opened(now) { shown = now }
+        match move note {
+            .Opened(shown) => { r.shown = shown }
+            .Reviewed(threads) => { r.reviewed = threads }
+            .Heard(_) | .Brought { .. } | .Older(_) | .Refresh | .Connect => ()
+        }
     }
     false
 }

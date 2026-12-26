@@ -40,8 +40,8 @@ pub fn Conversation.receive(mut c: Conversation, move event: Event, now: u64) ->
         }
         .Change(change) => {
             let id = change.id()
-            c.changes.retain { old => old.id() != id }
-            c.changes.push(move change)
+            c.changes.files.retain { old => old.id() != id }
+            c.changes.files.push(move change)
             .Refresh
         }
         .Failed(reason) => {

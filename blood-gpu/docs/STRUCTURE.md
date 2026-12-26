@@ -4,7 +4,7 @@
 
 | You look for | It is in |
 |---|---|
-| One feature: accounts, server access, settings, files, the sidebar | `features/NAME` |
+| One feature: accounts, server access, settings, files, the sidebar, decisions, changes | `features/NAME` |
 | Messages that aren’t sent yet | `features/drafts` |
 | The composer, sending a message, stopping a turn | `features/sending` |
 | What the galleries show instead of a server | `pkg/samples`, and `samples` in each feature’s `model` |
@@ -102,9 +102,9 @@ A package uses only those below it, and a folder in a package only those after i
 
 | Package | What it is | Uses |
 |---|---|---|
-| `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `brand`, `model`, `core`, `model.decisions`, `model.drafts`, `model.sidebar`, `model.accounts`, `model.server`, `client.chrome`, `client.accounts`, `client.server`, `model.settings`, `model.files`, `client.settings`, `client.sidebar`, `client.composer`, `client.samples`, `client.workspace`, `client.shortcuts`, `text`, `ui` |
+| `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `brand`, `model`, `core`, `model.decisions`, `model.drafts`, `model.sidebar`, `model.accounts`, `model.server`, `client.chrome`, `client.changes`, `client.accounts`, `client.server`, `model.settings`, `model.files`, `client.settings`, `client.sidebar`, `client.composer`, `client.samples`, `client.workspace`, `client.shortcuts`, `text`, `ui` |
 | `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `text`, `ui` |
-| `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `core`, `model.decisions`, `model.drafts`, `model.words`, `model.accounts`, `client.chrome`, `model.settings`, `client.settings`, `client.sidebar`, `client.composer`, `client.samples`, `client.workspace`, `client.shortcuts`, `client.server`, `ui` |
+| `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `core`, `model.decisions`, `model.drafts`, `model.words`, `model.accounts`, `client.chrome`, `client.changes`, `model.settings`, `client.settings`, `client.sidebar`, `client.composer`, `client.samples`, `client.workspace`, `client.shortcuts`, `client.server`, `ui` |
 | `pkg/samples` | Windows on sample data, for the galleries and for tests | `client.workspace`, `model`, `core`, `model.accounts`, `model.decisions`, `model.drafts`, `model.sending`, `model.sidebar`, `model.words`, `ui` |
 | `pkg/workspace` | The state behind one window, and what it still wants done | `model`, `core`, `model.sidebar`, `model.settings` |
 | `pkg/shortcuts` | Every shortcut of the app, and the lists that show them | `kit`, `ui` |
@@ -115,7 +115,7 @@ A package uses only those below it, and a folder in a package only those after i
 | `pkg/desk` | All windows on one server: what each shows, and where each goes. No app uses it yet | `connection`, `live.accounts`, `live.drafts`, `protocol`, `model`, `core`, `model.drafts`, `model.sidebar`, `model.words`, `model.accounts`, and `live.sending` and `model.sending` in tests |
 | `pkg/connection` | The connection to the server, and a queue with a worker for each feature | `protocol`, `model`, `core`, `model.decisions`, `model.drafts`, `model.sidebar`, `model.words`, `model.accounts` |
 | `pkg/protocol` | The server's records, its stream of changes, and the transcript they make | `model`, `core`, `model.decisions`, `model.drafts`, `model.words`, `model.accounts` |
-| `pkg/model` | State and rules, without drawing | `core`, `model.decisions`, `model.drafts`, `model.sending`, `model.sidebar`, `model.words`, `model.accounts` |
+| `pkg/model` | State and rules, without drawing | `core`, `model.changes`, `model.decisions`, `model.drafts`, `model.sending`, `model.sidebar`, `model.words`, `model.accounts` |
 | `pkg/words` | Small text rules that several models share | nothing |
 | `pkg/core` | The names that every feature shares: the server's IDs, and tickets for answers | nothing |
 | `pkg/text` | Markdown and source highlighting, without drawing | nothing |
@@ -128,7 +128,7 @@ A package uses only those below it, and a folder in a package only those after i
 |---|---|
 | `apps/pixelbook` | files, `gallery`, `catalog`, `examples`, `benchmarks`, `stress`, `samples`, `story` |
 | `apps/miso-ui` | files, `window`, `page`, `sections`, `parts` |
-| `pkg/client` | `demo`, `window`, `changes`, `transcript`, `setup` |
+| `pkg/client` | `demo`, `window`, `transcript`, `setup` |
 | `pkg/kit` | `testing` |
 | `pkg/kit` | `composer` |
 | `pkg/kit` | `dock` |

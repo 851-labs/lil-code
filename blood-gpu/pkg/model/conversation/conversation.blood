@@ -70,8 +70,7 @@ pub struct Conversation {
     pub unread: bool = false
     /// What the running or failed turn was started with.
     pub submitted: Option<Draft> = .None
-    pub changes: Vec<FileChange> = []
-    pub review_notice: str = ""
+    pub changes: model.changes.Changes = model.changes.Changes {}
     pub needs_review: bool = false
 }
 
@@ -117,7 +116,7 @@ pub struct Turn {
     Work { id: str, work: CodexWork }
     Delta(str)
     Request(model.decisions.Approval)
-    Change(FileChange)
+    Change(model.changes.FileChange)
     Failed(str)
     Finished
 }

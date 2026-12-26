@@ -170,7 +170,7 @@ test "the scripted turn asks, answers and then reads only" {
     let app = workflow(true)
     assert app.phase() == model.conversation.Phase.Idle && app.draft().text == "next"
     assert last_reply(app) == "The approved edit is ready to review in Changes. No files were written."
-    assert app.current() is .Some(c) && c.changes.len() == 1
+    assert app.current() is .Some(c) && c.changes.files.len() == 1
     let _ = app.perform(.Access(.ReadOnly))
     let sent = app.perform(.Send)
     play(mut app, move sent)

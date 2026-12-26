@@ -45,7 +45,7 @@ fn Slots.follow(mut s: Slots, app: model.window.App, now: u64) {
     s.talk.agent = agent_of(app)
     s.talk.available = answerable(app)
     s.talk.update(c, now)
-    s.files.show(c, now)
+    s.files.show(c.id, c.changes, now)
 }
 /// The same when what was `typed` has just been sent. It flies from the composer.
 fn Slots.send(mut s: Slots, app: model.window.App, typed: str, from: kit.transcript.Launch, now: u64) {

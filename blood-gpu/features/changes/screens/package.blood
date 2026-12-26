@@ -1,0 +1,9 @@
+/// The inspector of the files that a conversation changed.
+Package {
+    name: "client.changes"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }, Dep { name: "core" }
+        Dep { name: "model.changes" }, Dep { name: "client.chrome", allow_ffi: true }
+    ]
+    test_deps: [Dep { name: "model" }]
+}

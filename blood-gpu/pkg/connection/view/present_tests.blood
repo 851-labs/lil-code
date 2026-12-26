@@ -82,26 +82,6 @@ test "conversations of other devices are readable only" {
     assert w.directory().entries[0].host == "Host 1" && !w.directory().entries[0].can_resume
 }
 
-test "changed files come with what is known about them" {
-    let w = in_state("completed")?
-    let patch = connection.sync.PatchRecord {
-        thread_id: core.ThreadId.new("t"), turn_id: core.TurnId.new("u2"), owner_id: "d", preexisting: ["c", "c"]
-        omitted: true, available: true
-        files: [
-            connection.sync.FilePatch { path: "a", status: "modified", patch: "+x", truncated: true }
-            connection.sync.FilePatch { path: "b", status: "deleted", patch: "", truncated: false }
-            connection.sync.FilePatch { path: "a", status: "", patch: "", truncated: false }
-        ]
-    }
-    assert w.show(open(), 0).threads[0].review_notice == "Review unavailable"
-    w.changes.insert(core.ThreadId.new("t"), patch.clone())
-    let row = w.show(open(), 0).threads[0].clone()
-    assert row.review_notice == "Some changes omitted" && row.files.len() == 3 && row.files[2].before
-    assert row.files[0].patch == "+x\n[Patch truncated]" && row.files[1].patch == "No patch · deleted"
-    w.changes.insert(core.ThreadId.new("t"), connection.sync.PatchRecord { available: false, ..patch })
-    assert w.show(open(), 0).threads[0].files.is_empty()
-}
-
 test "a new conversation starts with the branches of its project and the model of its account" {
     let w = in_state("completed")?
     w.branches.insert(core.ProjectId.new("p"), ["main"])

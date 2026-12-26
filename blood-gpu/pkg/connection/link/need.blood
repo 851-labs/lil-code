@@ -86,7 +86,7 @@ fn Reader.bring(mut r: Reader, extra: Extra, move found: Found, now: u64) {
     let retry = r.extras.retry
     r.extras.retry = FIRST_RETRY_MS
     match move found {
-        .Files(.Some(patch)) => if extra is .Review(id) && r.mirror.history(id) is .Some(_) {
+        .Files(.Some(patch)) => if extra is .Review(id) && r.reviewed.contains(id) {
             r.view.changes.insert(id.clone(), patch)
             r.unseen = true
         }
@@ -156,9 +156,9 @@ fn can_have_review(h: protocol.History) -> bool {
     t.project_id is .Some(_) && !t.is_active() && t.granted() is .Some(.ReadOnly | .Ask)
         && last.turn_id == t.turn_id && last.access == t.access
 }
-/// A saved review never changes, so one is enough.
+/// Whether someone wants its files. A saved review never changes, so one is enough.
 priv fn Reader.lacks_review(r: Reader, h: protocol.History) -> bool {
-    can_have_review(h) && !(
+    r.reviewed.contains(h.thread.thread_id) && can_have_review(h) && !(
         r.view.changes.get_view(h.thread.thread_id) is .Some(p) && p.turn_id == h.thread.turn_id && p.available
     )
 }

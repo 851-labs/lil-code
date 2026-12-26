@@ -40,7 +40,7 @@ test "A turn plays to its end, and an approval goes on with it" {
     b.perform(.Respond { thread, approval, allow: true })
     b.finish()
     assert b.s.work.app.phase() == model.conversation.Phase.Idle && !b.s.is_playing() && b.s.driver.playing.is_empty()
-    assert b.s.work.app.current() is .Some(c) && !c.changes.is_empty()
+    assert b.s.work.app.current() is .Some(c) && !c.changes.files.is_empty()
 }
 
 test "Stopping ends a playback, and the next one is its own" {

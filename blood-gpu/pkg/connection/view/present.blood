@@ -177,33 +177,7 @@ priv fn connection.link.Snapshot.row(
     }
     if t.state() is .Waiting && w.question(t.thread_id) is .Some(q) { row.status = .Question(q.shown()) }
     if selected == .Some(t.thread_id.clone()) && page is .Some(p) { row.entries = protocol.transcript(p.turns) }
-    row.show_changes(w.changes.get_view(t.thread_id))
     row
-}
-
-priv fn model.workspace.ConversationRow.show_changes(
-    mut row: model.workspace.ConversationRow, patch: Option<view connection.sync.PatchRecord>
-) {
-    row.review_notice = "Review unavailable"
-    let .Some(p) = patch else { return }
-    if !p.available { return }
-    row.review_notice = if p.omitted { "Some changes omitted" } else { "" }
-    let paths: Vec<str> = []
-    for f in p.files {
-        if paths.contains(f.path) { continue }
-        paths.push(f.path.clone())
-        let shown = if f.patch.is_empty() { "No patch · ${f.status}" } else { f.patch.clone() }
-        if f.truncated { shown.push("\n[Patch truncated]") }
-        row.files.push(model.workspace.RowFile { path: f.path.clone(), patch: shown })
-    }
-    paths = []
-    for path in p.preexisting {
-        if paths.contains(path) { continue }
-        paths.push(path.clone())
-        row.files.push(model.workspace.RowFile {
-            path: path.clone(), patch: "Present before this turn. No patch was saved.", before: true
-        })
-    }
 }
 
 /// What the window may do now, and the notice that explains why not.

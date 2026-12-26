@@ -93,12 +93,8 @@ priv fn model.workspace.ConnectedState.conversation(
         id: row.id.clone(), project: s.project.clone(), title: row.title.clone(), age: row.age.clone()
         pinned: row.pinned
         draft: s.shown_draft(row.input, row.model, row.owner), entries: row.entries.clone()
-        phase: row.status.phase(), review_notice: row.review_notice.clone(), needs_review: row.needs_review
-        changes: [
-            model.conversation.FileChange {
-                path: f.path.clone(), patch: f.patch.clone(), preexisting: f.before
-            } for f in row.files
-        ]
+        phase: row.status.phase(), needs_review: row.needs_review
+        changes: if s.selected == .Some(row.id.clone()) { s.changes.clone() } else { model.changes.Changes {} }
         section_id: place.section.clone()
     }
     if summary is .Some(entry) {

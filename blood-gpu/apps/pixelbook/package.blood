@@ -6,7 +6,7 @@ Package {
         Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }
         Dep { name: "brand", allow_ffi: true }
         Dep { name: "replay", allow_ffi: true }, Dep { name: "client", allow_ffi: true }, Dep { name: "core" }
-        Dep { name: "model" }, Dep { name: "model.decisions" }, Dep { name: "model.drafts" }
+        Dep { name: "model" }, Dep { name: "model.decisions" }, Dep { name: "model.drafts" }, Dep { name: "client.changes", allow_ffi: true }
         Dep { name: "model.accounts" }, Dep { name: "model.server" }, Dep { name: "client.chrome", allow_ffi: true }
         Dep { name: "client.accounts", allow_ffi: true }, Dep { name: "client.server", allow_ffi: true }
         Dep { name: "model.settings" }, Dep { name: "model.files" }, Dep { name: "model.sidebar" }, Dep { name: "client.settings", allow_ffi: true }

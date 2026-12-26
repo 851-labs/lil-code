@@ -17,12 +17,12 @@ pub fn start(variant: u64) -> State {
     let c = model.samples.sample_history()[0].clone()
     // The second file was there before the thread, and the first is what it did once it was allowed to.
     if variant == 1 {
-        c.changes = [model.samples.approved_patch(model.samples.sample_review()), model.samples.existing_change()]
+        c.changes.files = [model.samples.approved_patch(model.samples.sample_review()), model.samples.existing_change()]
     }
-    if variant == 2 { c.changes = [] }
+    if variant == 2 { c.changes.files = [] }
     let files = client.changes.State.new()
     files.closes = false
-    files.show(c)
+    files.show(c.id, c.changes)
     State {
         files: move files
         pane: pixelbook.examples.pane.State { edge: .Trailing }

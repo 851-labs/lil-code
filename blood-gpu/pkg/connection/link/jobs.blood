@@ -41,9 +41,13 @@ pub enum Answer {
 }
 
 /// Something for the connection to do, from the live layer of a feature.
-pub enum Errand { Send(Job), Refresh }
+pub enum Errand { Send(Job), Refresh, Review(Vec<core.ThreadId>) }
 pub fn Errand.run(e: Errand, link: Link) {
-    match e { .Send(job) => link.send(job.clone()), .Refresh => link.refresh() }
+    match e {
+        .Send(job) => link.send(job.clone())
+        .Refresh => link.refresh()
+        .Review(threads) => link.review(threads)
+    }
 }
 
 /// Runs one job to its end.

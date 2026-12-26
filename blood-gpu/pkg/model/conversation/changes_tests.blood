@@ -9,15 +9,10 @@ test "an approved edit appears in Changes, and a declined one doesn't" {
         let answered = app.perform(.Respond { thread: .new("sidebar-shortcuts"), approval: approval.clone(), allow })
         model.window.play(mut app, move answered)
         let .Some(c) = app.current() else { fail NotFound {} }
-        assert c.phase == Phase.Idle && c.changes.len() == if allow { 2 } else { 1 }
-        assert c.changes[0] == model.samples.existing_change()
-        if allow { assert c.changes[1] == model.samples.approved_patch(approval) }
+        assert c.phase == Phase.Idle && c.changes.files.len() == if allow { 2 } else { 1 }
+        assert c.changes.files[0] == model.samples.existing_change()
+        if allow { assert c.changes.files[1] == model.samples.approved_patch(approval) }
     }
-}
-
-test "a patch counts its lines, but not its headers" {
-    let change = FileChange { path: "a.txt", patch: "--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n-old\n+new\n+more\n same\n" }
-    assert change.added() == 2 && change.removed() == 1
 }
 
 test "folders with the same name show as much of their path as it takes" {

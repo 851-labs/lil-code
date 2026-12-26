@@ -1,44 +1,42 @@
 namespace client.changes
 
-fn with_changes(files: Vec<model.conversation.FileChange>) -> model.conversation.Conversation {
-    let c = model.samples.sample_history()[0].clone()
-    c.changes = files.clone()
-    move c
+fn with_changes(files: Vec<model.changes.FileChange>) -> model.changes.Changes {
+    model.changes.Changes { files: files.clone() }
 }
+/// Shows them in one conversation.
+fn State.review(mut s: State, files: Vec<model.changes.FileChange>) { s.show(.new("one"), with_changes(files)) }
 
 test "the thread's own files come first, and the first one of the model shows" {
     let s = State {}
-    s.show(with_changes([model.samples.existing_change(), model.samples.pinned_patch()]))
+    s.review([model.samples.existing_change(), model.samples.pinned_patch()])
     assert s.order() == [1, 0] && s.current() == .Some(0)
 }
 
 test "a new change takes the place of an old one, not of a new one" {
     let s = State {}
-    s.show(with_changes([model.samples.existing_change()]))
+    s.review([model.samples.existing_change()])
     assert s.current() == .Some(0)
-    s.show(with_changes([model.samples.existing_change(), model.samples.pinned_patch()]))
+    s.review([model.samples.existing_change(), model.samples.pinned_patch()])
     assert s.current() == .Some(1)
-    let other = model.conversation.FileChange { path: "Other.swift", patch: "+one" }
-    s.show(with_changes([model.samples.existing_change(), model.samples.pinned_patch(), other]))
+    let other = model.changes.FileChange { path: "Other.swift", patch: "+one" }
+    s.review([model.samples.existing_change(), model.samples.pinned_patch(), other])
     assert s.current() == .Some(1)
 }
 
 test "each thread keeps the file that was picked in it" {
     let one = with_changes([model.samples.existing_change(), model.samples.pinned_patch()])
-    let two = one.clone()
-    two.id = .new("two")
     let s = State {}
-    s.show(one)
+    s.show(.new("one"), one)
     s.pick(model.samples.pinned_patch().id())
-    s.show(two)
+    s.show(.new("two"), one)
     assert s.current() == .Some(0)
-    s.show(one)
+    s.show(.new("one"), one)
     assert s.current() == .Some(1)
 }
 
 test "an empty thread has nothing to pick" {
     let s = State {}
-    s.show(with_changes([]))
+    s.review([])
     assert s.current() is .None && s.order().is_empty()
 }
 
@@ -46,9 +44,9 @@ impl ui.App<Msg> for State {
     fn draw(s: State, mut v: ui.View<Msg>) { s.draw(kit.palette(false), mut v, v.vw, v.vh) }
     fn on(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) { let _ = s.on(msg.clone(), mut cmds) }
 }
-fn desk(files: Vec<model.conversation.FileChange>) -> kit.testing.Desk<State, Msg> {
+fn desk(files: Vec<model.changes.FileChange>) -> kit.testing.Desk<State, Msg> {
     let s = State {}
-    s.show(with_changes(files))
+    s.review(files)
     kit.testing.Desk.open(340.0, 700.0, move s)
 }
 
@@ -84,17 +82,17 @@ test "a file, a heading and the name of the open file say more after a while" {
 test "a long path and a long notice stay inside a narrow inspector" {
     let path = "Sources/Features/Conversation/Transcript/Rendering/TranscriptRowMeasurementsAndPlacement.swift"
     let notice = "Only the first files of this thread are listed, because it changed too many of them"
-    let c = with_changes([model.conversation.FileChange { path: path.clone(), patch: "+one" }])
-    c.review_notice = notice.clone()
+    let c = with_changes([model.changes.FileChange { path: path.clone(), patch: "+one" }])
+    c.notice = notice.clone()
     let s = State {}
-    s.show(c)
+    s.show(.new("one"), c)
     let d = kit.testing.Desk.open(260.0, 500.0, move s)
     let (name, title, close) = (d.place(path), d.place(notice), d.place("Toggle inspector"))
     assert name.x == EDGE && name.right() <= 260.0 - EDGE && title.right() < close.x && close.right() <= 260.0
     // Without files the notice takes the middle.
-    c.changes = []
+    c.files = []
     let s = State { closes: false }
-    s.show(c)
+    s.show(.new("one"), c)
     let d = kit.testing.Desk.open(260.0, 500.0, move s)
     let words = d.place(notice)
     assert words.x >= 14.0 && words.right() <= 246.0 && words.y > 200.0
