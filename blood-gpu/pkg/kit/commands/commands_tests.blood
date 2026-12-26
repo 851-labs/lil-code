@@ -43,6 +43,16 @@ priv fn found(m: Keymap, command: str, text: str) -> str {
     std.text.join(["${c.title} ${c.clash}" for c in m.conflicts(command, keys(text))], ", ")
 }
 
+test "chosen keys hold everywhere the usual ones did, and get in the way there" {
+    let all = sample()
+    all.push(Command.new("both", "Both").keys_in("terminal", "ctrl+b x").keys_in("editor", "cmd+d"))
+    let m = Keymap.new(all)
+    m.set("both", [keys("cmd+e")])
+    assert meant(m, "cmd+e", ["terminal"]) == "both" && meant(m, "cmd+e", ["editor"]) == "both"
+    assert meant(m, "cmd+e", []) == "" && m.keys_of("both") == [keys("cmd+e")]
+    assert found(m, "both", "ctrl+b d") == "Detach Clash.Same" && found(m, "both", "cmd+f").contains("Find Clash.Same")
+}
+
 test "a person hears what their keys get in the way of" {
     let m = Keymap.new(sample())
     assert found(m, "fold", "cmd+s") == "Save Clash.Same"

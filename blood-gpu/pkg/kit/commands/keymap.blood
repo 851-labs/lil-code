@@ -2,7 +2,7 @@
 namespace kit.commands
 
 /// Where a rule holds, see `Binding.place`.
-struct Place { all: Vec<str> = [], none: Vec<str> = [] }
+@derive(Eq) struct Place { all: Vec<str> = [], none: Vec<str> = [] }
 fn Place.of(text: str) -> Place {
     let p = Place {}
     for word in std.text.split_whitespace(text) {
@@ -73,19 +73,28 @@ priv fn Keymap.build(mut m: Keymap) {
     m.rules.clear()
     for (id, title) in m.names {
         if m.chosen.find({ c => c.command == id }) is .Some(choice) {
-            // They hold where the usual ones did.
-            let place = if m.usual.find({ r => r.command == id }) is .Some(r) { r.place.clone() } else { Place {} }
+            let places = m.places(id)
             for i in 0..choice.keys.len() {
-                let keys = choice.keys[i].clone()
-                m.rules.push(Rule {
-                    command: id.clone(), title: title.clone(), label: keys.label(), keys: move keys
-                    place: place.clone(), nth: i, own: true
-                })
+                for place in places {
+                    let keys = choice.keys[i].clone()
+                    m.rules.push(Rule {
+                        command: id.clone(), title: title.clone(), label: keys.label(), keys: move keys
+                        place: place.clone(), nth: i, own: true
+                    })
+                }
             }
         } else {
             for r in m.usual { if r.command == id { m.rules.push(r.clone()) } }
         }
     }
+}
+
+/// Everywhere the usual keys of a command hold, which is where chosen ones do. Without any that is the whole app.
+priv fn Keymap.places(m: Keymap, command: str) -> Vec<Place> {
+    let out: Vec<Place> = []
+    for r in m.usual { if r.command == command && !out.any({ p => p == r.place }) { out.push(r.place.clone()) } }
+    if out.is_empty() { out.push(Place {}) }
+    out
 }
 
 /// Gives a command these keys and no others.
@@ -107,7 +116,9 @@ pub fn Keymap.is_changed(m: Keymap, command: str) -> bool { m.chosen.any({ c => 
 
 /// All its keys.
 pub fn Keymap.keys_of(m: Keymap, command: str) -> Vec<kit.Keys> {
-    [r.keys.clone() for r in m.rules if r.command == command]
+    let out: Vec<kit.Keys> = []
+    for r in m.rules { if r.command == command && !out.any({ k => k == r.keys }) { out.push(r.keys.clone()) } }
+    out
 }
 /// The keys to show for it.
 pub fn Keymap.first(m: Keymap, command: str) -> Option<kit.Keys> {
@@ -136,16 +147,11 @@ pub struct Conflict { pub command: str, pub title: str, pub keys: kit.Keys, pub 
 /// What else `keys` run, if `command` gets them. Commands for places that have nothing to do with each other can
 /// share keys.
 pub fn Keymap.conflicts(m: Keymap, command: str, keys: kit.Keys) -> Vec<Conflict> {
-    let place = Place {}
-    for r in m.usual {
-        if r.command == command {
-            place = r.place.clone()
-            break
-        }
-    }
+    let places = m.places(command)
     let out: Vec<Conflict> = []
     for r in m.rules {
-        if r.command == command || !(r.place.covers(place) || place.covers(r.place)) { continue }
+        if r.command == command || !places.any({ p => p.covers(r.place) || r.place.covers(p) }) { continue }
+        if out.any({ c => c.command == r.command && c.keys == r.keys }) { continue }
         let clash = if r.keys == keys { Clash.Same } else if r.keys.begins_with(keys.chords()) { Clash.Begins } else if
             keys.begins_with(r.keys.chords()) { Clash.Follows } else { continue }
         out.push(Conflict { command: r.command.clone(), title: r.title.clone(), keys: r.keys.clone(), clash })

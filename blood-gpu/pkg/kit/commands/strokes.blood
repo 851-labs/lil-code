@@ -93,6 +93,7 @@ pub fn Strokes.next(s: Strokes, map: Keymap, now: [str]) -> Vec<NextKeys> {
         // Another rule may have the same keys and count more.
         if map.meant(r.keys.chords(), now) is .Some(i) && map.all()[i].command != r.command { continue }
         let keys = kit.Keys.of(r.keys.chords()[typed.len..]).label()
+        if out.any({ n => n.keys == keys }) { continue }
         out.push(NextKeys { keys, title: r.title.clone() })
     }
     out
