@@ -3,11 +3,15 @@ namespace client.browser
 
 pub fn State.offer(s: State) -> block.Offer {
     block.Offer {
-        about: block.About { title: s.title(), symbol: s.symbol(), path: s.folder() ?? "" }
+        about: s.about()
         commands: s.commands(), places: s.keyboard(), menus: menus(), bar: s.bar(), leave: s.leave()
     }
 }
 
+/// The part of the offer that a tab and a window title need.
+pub fn State.about(s: State) -> block.About {
+    block.About { title: s.title(), symbol: s.symbol(), path: s.folder() ?? "" }
+}
 /// Among columns it is the title of the one with the keyboard.
 fn State.title(s: State) -> str {
     let spot = if s.folder() is .Some(path) { model.browser.Spot.Folder(path) } else { s.spot.clone() }
@@ -27,7 +31,7 @@ priv fn State.symbol(s: State) -> kit.Symbol {
     }
 }
 /// The files have the keys unless a text is being written.
-priv fn State.keyboard(s: State) -> Vec<str> {
+pub fn State.keyboard(s: State) -> Vec<str> {
     if s.is_writing() || s.is_asking() { ["text"] } else { [IN_FILES.clone()] }
 }
 priv fn State.is_writing(s: State) -> bool {
@@ -38,7 +42,8 @@ priv fn State.is_writing(s: State) -> bool {
     names || s.seeking || s.tagger.is_open()
 }
 
-priv fn State.leave(s: State) -> block.Leave {
+/// What closing it asks first. The offer has it too, and costs more.
+pub fn State.leave(s: State) -> block.Leave {
     if s.jobs.is_empty() { return .Free }
     .Asks {
         title: "“${s.jobs[0].title}” isn’t finished.", text: "Closing stops it. What is done already stays."

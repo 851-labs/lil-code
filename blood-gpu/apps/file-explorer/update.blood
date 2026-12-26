@@ -46,7 +46,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
         .Run(command) => s.run(command, mut cmds)
         .Key(m) => {
             let .Some(i) = s.at(s.shown) else { return }
-            let places = s.tabs[i].browser.offer().places
+            let places = s.tabs[i].browser.keyboard()
             let run = s.strokes.on(m, s.map, places, mut cmds) { move m => .Key(m) }
             if run is .Some(r) { s.run(r.command, mut cmds) }
         }
@@ -168,7 +168,7 @@ priv fn State.close(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
     needs { model.browser.Folders, model.browser.Jobs, model.outside.QuickLook } {
     for t in s.tabs {
         if !ids.contains(t.id) { continue }
-        if t.browser.offer().leave is .Asks { title, text, go, stay } {
+        if t.browser.leave() is .Asks { title, text, go, stay } {
             let ask = ui.Alert.new<Msg>(title, text)
             ask.button(go, .Destructive, .Close(ids.clone()))
             ask.cancel(stay)

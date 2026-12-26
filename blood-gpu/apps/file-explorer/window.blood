@@ -16,13 +16,13 @@ fn draw_window(id: WinId, s: State, mut v: ui.View<Msg>) {
     }
 }
 fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
-    let title = if s.at(s.shown) is .Some(i) { s.tabs[i].browser.offer().about.title } else { "File Explorer" }
+    let title = if s.at(s.shown) is .Some(i) { s.tabs[i].browser.about().title } else { "File Explorer" }
     let spec = replay.window.spec("File Explorer", s.tools.unseen.size ?? ui.Size { w: WIDE, h: HIGH }, s.look)
     spec.least = ui.Size { w: 480.0, h: 260.0 }
     spec.faces = kit.theme_faces()
     sh.window(.Main, title, move spec, .Run(Act.CloseWindow.command().id))
     sh.on_open(.Start)
-    sh.on_quit(.Run(Act.Quit.command().id), s.tabs.any({ t => !(t.browser.offer().leave is .Free) }))
+    sh.on_quit(.Run(Act.Quit.command().id), s.tabs.any({ t => !(t.browser.leave() is .Free) }))
     sh.on_key(.Front(.Main))
     for i in s.infos {
         let small = s.small("Get Info", client.browser.INFO_SIZE)
@@ -85,7 +85,7 @@ fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     v.stack("explorer", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         let .Some(i) = s.at(s.shown) else { return }
         let b: view client.browser.State = s.tabs[i].browser
-        s.strokes.bind(mut v, s.map, b.offer().places) { m => .Key(m) }
+        s.strokes.bind(mut v, s.map, b.keyboard()) { m => .Key(m) }
         let several = s.tabs.len() > 1
         let buttons = if v.look().full_screen { 0.0 } else { BUTTONS }
         let f = block.Frame { w, h, buttons, shelf: if several { SHELF } else { 0.0 } }
@@ -103,7 +103,7 @@ fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 priv fn State.names(s: State) -> Vec<kit.strip.Tab> {
     let out: Vec<kit.strip.Tab> = []
     for t in s.tabs {
-        let about = t.browser.offer().about
+        let about = t.browser.about()
         out.push(kit.strip.Tab { id: "${t.id}", title: about.title, symbol: about.symbol, help: about.path })
     }
     out
