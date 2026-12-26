@@ -12,9 +12,9 @@ namespace kit.images
     pub source: str, pub name: str, pub width: u64, pub height: u64, pub look: Look = .Ready
 }
 
-const LAKE_WIDTHS: [u64; 8] = [560, 890, 420, 610, 270, 540, 680, 430]
-const WINDOW_WIDTHS: [u64; 7] = [580, 580, 650, 490, 570, 520, 640]
-const STUDY_HEIGHT: u64 = 420
+priv const LAKE_WIDTHS: [u64; 8] = [560, 890, 420, 610, 270, 540, 680, 430]
+priv const WINDOW_WIDTHS: [u64; 7] = [580, 580, 650, 490, 570, 520, 640]
+priv const STUDY_HEIGHT: u64 = 420
 
 /// 48 landscapes, "ridge-0" and on.
 pub fn sample_landscapes() -> Vec<Image> {

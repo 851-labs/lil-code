@@ -4,7 +4,7 @@ namespace kit
 /// What `shorten` leaves out. Both ends of a path say more than its start.
 @derive(Copy, Eq, Show) pub enum Cut { End, Middle }
 
-const ELLIPSIS: str = "…"
+priv const ELLIPSIS: str = "…"
 
 /// `text`, or as many of its whole letters as fit in `w` points with an ellipsis.
 pub fn shorten<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32, cut: Cut) -> str {

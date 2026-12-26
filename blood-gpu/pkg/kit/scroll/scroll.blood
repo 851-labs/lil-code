@@ -30,7 +30,7 @@ pub struct Spec {
 
 /// What a scroll edge mixes into the content it blurs, as AppKit's does on macOS 27. The renderer
 /// keeps the other 39% of the content (`EDGE_LEFT` in `shaders.metal.inc`).
-fn edge_tint(p: kit.Palette) -> ui.Color { ui.Color.from_rgb(if p.dark { 0x313131 } else { 0xFFFFFF }, 0.61) }
+priv fn edge_tint(p: kit.Palette) -> ui.Color { ui.Color.from_rgb(if p.dark { 0x313131 } else { 0xFFFFFF }, 0.61) }
 
 /// What lies under a bar: the blur of the content, or with Reduce Transparency the color `solid` of what the
 /// content is on.
@@ -132,7 +132,7 @@ pub fn track_ink(p: kit.Palette) -> ui.Color { p.ink(0.047) }
 pub fn knob_ink(p: kit.Palette) -> ui.Color { p.ink(if p.dark { 0.549 } else { 0.498 }) }
 
 /// The strip along an edge with a track and a knob. The engine places both and shows them.
-fn scroller<Msg>(mut v: ui.View<Msg>, p: kit.Palette, down: bool, clear: ui.Insets) {
+priv fn scroller<Msg>(mut v: ui.View<Msg>, p: kit.Palette, down: bool, clear: ui.Insets) {
     let track = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(track_ink(p)) })
     let knob = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(knob_ink(p)) })
     let z = ui.engine.BAR_ZONE

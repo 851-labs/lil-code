@@ -143,7 +143,7 @@ priv fn SourceView.head_for(s: SourceView, c: Chosen, at: u32) -> u32 {
     if at < c.from { a } else { z }
 }
 /// The byte at a point of the box. `cell` is 0 while the lines aren't on the screen: then the line decides.
-fn SourceView.byte_near(s: SourceView, x: f32, y: f32, cell: f32, now: u64) -> Option<u32> {
+priv fn SourceView.byte_near(s: SourceView, x: f32, y: f32, cell: f32, now: u64) -> Option<u32> {
     if s.lines.is_empty() { return .None }
     let down = y - s.pad.top + if s.scrolls { s.held.at(now) } else { 0.0 }
     if down < 0.0 { return .Some(0) }

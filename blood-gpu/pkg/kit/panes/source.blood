@@ -7,7 +7,7 @@ namespace kit.panes
 /// The text up to byte `end` in one color.
 @derive(Copy, Eq) struct Stretch { end: u64, ink: Ink }
 
-const SOURCE_LINE: f32 = 20.0
+priv const SOURCE_LINE: f32 = 20.0
 
 pub struct Source {
     pub text: str = ""
@@ -66,7 +66,7 @@ pub fn Source.patch(patch: str) -> Source {
     }
     Source { text: patch.clone(), stretches: move out, hang: 24.0, baseline: 13.0, tail: 4.0 }
 }
-fn line_end(b: [u8], from: u64) -> u64 { let i = from; while i < b.len && b[i] != '\n' { i += 1 }; i }
+priv fn line_end(b: [u8], from: u64) -> u64 { let i = from; while i < b.len && b[i] != '\n' { i += 1 }; i }
 
 /// The colors of a code well are mixed with the label's, so that small letters stay legible.
 fn Ink.color(i: Ink, p: kit.Palette) -> ui.Color {

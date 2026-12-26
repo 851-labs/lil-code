@@ -4,7 +4,7 @@ namespace kit
 /// The height of what is in a toolbar.
 pub const TOOLBAR_CONTROL: f32 = 36.0
 /// How much glass grows while it is held.
-const GLASS_LIFT: f32 = 0.03
+priv const GLASS_LIFT: f32 = 0.03
 
 /// What is on glass has the full ink, unless it is off.
 fn Palette.glass_ink(p: Palette, enabled: bool) -> ui.Color {

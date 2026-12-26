@@ -17,7 +17,7 @@ fn Metrics.of(item: Item) -> Metrics {
     }
 }
 fn Metrics.collapsed(m: Metrics) -> Metrics { Metrics { height: 0.0, opacity: 0.0, ..m } }
-fn Metrics.toward(m: Metrics, end: Metrics, progress: f32) -> Metrics {
+priv fn Metrics.toward(m: Metrics, end: Metrics, progress: f32) -> Metrics {
     if progress >= 1.0 { return end }
     if progress <= 0.0 || m == end { return m }
     Metrics {

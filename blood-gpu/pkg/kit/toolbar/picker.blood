@@ -1,7 +1,7 @@
 /// One choice of several in a toolbar: a glass capsule that opens a native menu.
 namespace kit
 
-const PICKER_PAD: f32 = SPACE_M
+priv const PICKER_PAD: f32 = SPACE_M
 
 @derive(Copy) pub struct ToolbarPicker {
     /// The glass, unique in the window.

@@ -5,7 +5,7 @@ namespace kit.images
 @derive(Copy, Eq, Show) pub enum Lend { Press, Drag }
 
 /// A pointer that moves this far on a picture drags it.
-const LEND_FROM: f32 = 4.0
+priv const LEND_FROM: f32 = 4.0
 
 /// Command-C on the picture that has the keyboard.
 pub fn copies<Msg>(mut v: ui.View<Msg>, move msg: Msg) { v.on_key(.Char { ch: 'c' }, ui.Mods { cmd: true }, move msg) }

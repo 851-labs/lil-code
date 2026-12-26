@@ -55,13 +55,13 @@ pub const TURN: ui.motion.Token = ui.motion.Token {
     enter: ui.motion.Spring { duration: 0.5, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.5, bounce: 0.18 }
 }
 /// The wait between two neighbors of a staggered reveal, and how many wait at most.
-const STAGGER: f32 = 0.03
-const STAGGER_ROWS: u64 = 8u64
+priv const STAGGER: f32 = 0.03
+priv const STAGGER_ROWS: u64 = 8u64
 /// The shadow of what flies over its neighbors: a row that jumps past others, a card on its way.
 pub const LIFT_SHADOW: f32 = 0.35
 /// How many times longer everything takes in slow motion. A spring has to rest within
 /// `ui.motion.MAX_SETTLE`, or the engine gives long ones a quicker spring and rows drift apart.
-const SLOW: f32 = 4.0
+priv const SLOW: f32 = 4.0
 
 /// The motion of one view. With `calm`, for Reduce Motion, nothing travels: things fade where they are.
 @derive(Copy, Eq)

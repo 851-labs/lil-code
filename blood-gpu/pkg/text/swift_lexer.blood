@@ -1,7 +1,7 @@
 /// A small Swift lexer. It knows enough grammar to color code, not to parse it.
 namespace text
 
-const SWIFT_KEYWORDS: [str; 84] = [
+priv const SWIFT_KEYWORDS: [str; 84] = [
     "actor", "any", "as", "associatedtype", "async", "await", "borrowing", "break", "case", "catch", "class",
     "consuming", "continue", "convenience", "default", "defer", "deinit", "didSet", "distributed", "do",
     "dynamic", "else", "enum", "extension", "fallthrough", "false", "fileprivate", "final", "for", "func",

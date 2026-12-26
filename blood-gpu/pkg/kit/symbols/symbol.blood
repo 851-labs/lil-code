@@ -34,7 +34,7 @@ namespace kit
 /// Between a symbol and the title beside it.
 const SYMBOL_GAP: f32 = 2.0
 /// A symbol is drawn in a wider square, so that none is scaled down to fit.
-const SYMBOL_ROOM: f32 = 28.0
+priv const SYMBOL_ROOM: f32 = 28.0
 
 /// The name for the engine, and the width of the image at 13 points.
 priv fn Symbol.info(s: Symbol) -> (view str, f32) from { s } {
@@ -207,7 +207,7 @@ pub fn Symbol.tight(s: Symbol) -> f32 {
 fn Symbol.fill(s: Symbol) -> f32 { if s is .Magnifyingglass { 0.9 } else { 1.0 } }
 
 /// How far from the middle of its image AppKit draws a symbol, measured at the sizes the controls use.
-fn Symbol.nudge(s: Symbol, pt: f32, weight: u8) -> (f32, f32) {
+priv fn Symbol.nudge(s: Symbol, pt: f32, weight: u8) -> (f32, f32) {
     let large = pt > 14.0 || weight >= ui.SYMBOL_LARGE
     match s {
         .SquareAndPencil => (0.5, if large { -1.5 } else { -1.0 })

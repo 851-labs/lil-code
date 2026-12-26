@@ -4,7 +4,7 @@ namespace kit.navigation
 
 /// The room of one button of a row, and the button in it.
 const ACTION_STEP: f32 = 24.0
-const ACTION: f32 = 22.0
+priv const ACTION: f32 = 22.0
 
 /// How a row is drawn. A row in the air keeps its selection.
 struct Look {

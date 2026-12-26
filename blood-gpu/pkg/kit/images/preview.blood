@@ -74,7 +74,7 @@ pub fn preview_sheet<Msg: std.Clone>(
     }
 }
 // The dimming, the corners and the shadow are measured from a sheet of AppKit's on macOS 27.
-const SHEET_RADIUS: f32 = 16.0
+priv const SHEET_RADIUS: f32 = 16.0
 
 /// The "Done" button of the `preview_sheet` called `key` in the container `parent`.
 pub fn preview_done(parent: ui.Id, key: str) -> ui.Id {

@@ -2,7 +2,7 @@
 namespace kit.images
 
 const TILE: f32 = 82.0
-const TILE_GAP: f32 = 4.0
+priv const TILE_GAP: f32 = 4.0
 /// The strip leaves room for the focus ring under its tiles.
 const STRIP_HEIGHT: f32 = 86.0
 /// The width over which the last images fade into the page.
