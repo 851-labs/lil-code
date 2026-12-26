@@ -84,7 +84,7 @@ fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
             s.jobs.push(Job { ticket: job, title: "$word ${deed.title}" })
         }
         .Find => {
-            if s.search is .None { s.search = .Some(Search {}) }
+            s.open_search()
             s.wants = .Some(.Search)
         }
         .AsIcons => s.show_as(.Icons, cmds.now())
@@ -217,8 +217,14 @@ fn State.rename(mut s: State, path: str, typed: str, mut cmds: ui.Cmds<Msg>) nee
             return
         }
     }
+    if s.asks_about(i, name, mut cmds) { return }
+    s.name_it(path, name)
+}
+fn State.name_it(mut s: State, path: str, name: str) needs { file_explorer.browser.Jobs } {
+    let old = file_explorer.browser.name_of(path)
     if name == old { return }
-    s.begin(.Rename([(path.clone(), move name)]), "Rename of “${i.title}”", .Choose)
+    let title = if s.item(path) is .Some(i) { i.title.clone() } else { "$old" }
+    s.begin(.Rename([(path.clone(), name.clone())]), "Rename of “$title”", .Choose)
 }
 fn say(text: str, mut cmds: ui.Cmds<Msg>) {
     let a = ui.Alert.new<Msg>(text, "")

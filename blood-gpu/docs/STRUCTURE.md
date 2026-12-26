@@ -22,7 +22,7 @@ A package in the folder of an app is for that app alone. When a second one needs
 | You look for | It is in |
 |---|---|
 | One feature of the chat: accounts, server access, settings, files, the sidebar, places, decisions, changes | `apps/chat/NAME` |
-| What every app does with settings | `pkg/settings`, and `pkg/settings/files` for the disk |
+| What every app does with settings | `pkg/settings`, `pkg/settings/files` for the disk, and `pkg/settings/rows` for the rows of their window |
 | The files of a project, for Miso Code | `apps/code/project` |
 | Messages that aren’t sent yet | `apps/chat/drafts` |
 | The composer, sending a message, stopping a turn | `apps/chat/sending` |
@@ -76,7 +76,7 @@ The owner joins a part with `v.scope(key, OwnerMsg.Part)` for drawing and `cmds.
 
 ### A setting
 
-In Miso Code: an entry in `entries()` in `apps/code/settings/settings.blood`, and the line that reads it with `s.settings.is_on`, `number` or `word`. The Settings window, its search, the settings file and its checks come from the entry, and `code --settings` prints all of them. A setting that could make something run gets `runs: true`, so that a project can't choose it. A new command gets its row on the page with the keyboard shortcuts by itself.
+In the File Explorer: an entry in `entries()` in `apps/file-explorer/settings.blood`, and the line that reads it. In Miso Code: an entry in `entries()` in `apps/code/settings/settings.blood`, and the line that reads it with `s.settings.is_on`, `number` or `word`. The Settings window, its search, the settings file and its checks come from the entry, and `code --settings` prints all of them. A setting that could make something run gets `runs: true`, so that a project can't choose it. A new command gets its row on the page with the keyboard shortcuts by itself.
 
 In the chat, with the same `settings.Settings` below:
 
@@ -136,10 +136,10 @@ A package uses only those below it, and a folder in a package only those after i
 
 | Package | What it is | Uses |
 |---|---|---|
-| `apps/file-explorer` | The File Explorer: a window with a file browser in each tab | `core`, `file_explorer.browser.screens`, `block`, `replay`, `kit`, `file_explorer.pictures`, `file_explorer.browser.live`, `file_explorer.outside.live`, `file_explorer.drags`, `file_explorer.views.live`, `file_explorer.browser`, `file_explorer.outside`, `file_explorer.views`, `disk`, `trial`, `worker`, `bell`, `wording`, `ui` |
+| `apps/file-explorer` | The File Explorer: a window with a file browser in each tab | `core`, `file_explorer.browser.screens`, `block`, `replay`, `kit`, `file_explorer.pictures`, `file_explorer.browser.live`, `file_explorer.outside.live`, `file_explorer.drags`, `file_explorer.views.live`, `file_explorer.browser`, `file_explorer.outside`, `file_explorer.views`, `settings.rows`, `settings.files`, `settings`, `disk`, `trial`, `worker`, `bell`, `wording`, `ui` |
 | `apps/file-trial` | Does a list of jobs with the files of a throwaway folder, for `./b crash-trials` | `file_explorer.browser.live`, `file_explorer.browser`, `disk`, `worker`, `core` |
 | `apps/pixelbook` | Every part of the app on a page of its own | `chat.window.screens`, `replay`, `kit`, `chat.window`, `chat.conversation`, `chat.ids`, `chat.decisions`, `chat.drafts`, `chat.sidebar`, `chat.accounts`, `chat.server`, `chat.chrome`, `chat.changes.screens`, `chat.conversation.screens`, `chat.accounts.screens`, `chat.server.screens`, `chat.settings`, `chat.files`, `chat.settings.screens`, `chat.sidebar.screens`, `chat.sending.screens`, `chat.samples`, `chat.shortcuts`, `text`, `ui` |
-| `apps/code` | Miso Code, an editor for the files of one folder | `replay`, `kit`, `code.project.live`, `code.definitions.live`, `settings.files`, `code.project`, `code.definitions`, `settings`, `disk`, `worker`, `bell`, `text`, `core`, `ui`, `tree_icons`, `interface_icons` |
+| `apps/code` | Miso Code, an editor for the files of one folder | `replay`, `kit`, `code.project.live`, `code.definitions.live`, `settings.rows`, `settings.files`, `code.project`, `code.definitions`, `settings`, `disk`, `worker`, `bell`, `text`, `core`, `ui`, `tree_icons`, `interface_icons` |
 | `apps/git` | Miso Git, a window on a git repository with Lazygit's panels and keys | `git.repository.live`, `git.repository.screens`, `block`, `disk`, `replay`, `trial`, `worker`, `bell`, `kit`, `git.repository`, `ui` |
 | `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `tree_icons`, `file_icons`, `text`, `ui` |
 | `pkg/replay` | The frame HUD, replays, captures, the picture check and the bench report | `kit`, `ui` |
@@ -149,6 +149,7 @@ A package uses only those below it, and a folder in a package only those after i
 | `pkg/interface_icons` | Pierre's icons in place of SF Symbols, for an app that asks for them, and a few symbols of our own | `kit` and `ui` in tests |
 | `pkg/block` | What a tool that fills a pane says to the app around it: its name, commands, toolbar and wishes | `kit`, `ui` |
 | `pkg/kit` | Our tokens and controls | `terminal`, `text`, `ui`, and `appkit` in tests |
+| `pkg/settings/rows` | A row with a control for each setting, and what is wrong with their file | `kit`, `settings`, `ui` |
 | `pkg/settings/files` | The files with settings on this Mac's disk | `worker`, `private_files`, `core`, `disk`, `settings` |
 | `pkg/settings` | The settings of an app: what can be set, what holds, and the service that keeps the files | `core` |
 | `pkg/disk` | Moving files without taking the place of others, and the Trash | nothing |

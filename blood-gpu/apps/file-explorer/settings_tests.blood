@@ -1,0 +1,74 @@
+/// The window with the settings, and what they change in the windows with files.
+namespace file_explorer
+
+priv fn row(mut d: kit.testing.Desk<Page, Msg>, m: settings.rows.Msg) {
+    d.say(.Desk(.Row(m.clone())))
+    d.frames(6)
+}
+priv fn text_of(d: kit.testing.Desk<Page, Msg>) -> str { d.page.settings.text(.Person) }
+priv fn front(d: kit.testing.Desk<Page, Msg>) -> file_explorer.browser.Spot {
+    let .Some((w, i)) = d.page.inner.front_tab() else { return .Shared }
+    d.page.inner.wins[w].tabs[i].browser.spot()
+}
+
+test "Command-comma opens the settings once, and a choice goes to their file" {
+    let d = opened()
+    press(mut d, .Char { ch: ',' })
+    press(mut d, .Char { ch: ',' })
+    assert d.page.inner.desk.open && d.page.inner.desk.raised == 2
+    row(mut d, .Switch("files.foldersFirst", true))
+    assert text_of(d).contains("\"files.foldersFirst\": true")
+    assert d.page.inner.habits().folders_first
+    row(mut d, .Reset("files.foldersFirst"))
+    assert !text_of(d).contains("foldersFirst")
+    d.say(.Desk(.Close))
+    assert !d.page.inner.desk.open && d.page.inner.front == .Main(1)
+}
+test "new windows and tabs show what the settings say" {
+    let d = opened()
+    row(mut d, .Pick("window.opensWith", "computer"))
+    press(mut d, .Char { ch: 't' })
+    assert front(d) == .Computer
+    row(mut d, .Pick("window.opensWith", "desktop"))
+    press(mut d, .Char { ch: 'n' })
+    assert d.page.inner.wins.len() == 2 && front(d) == .Folder("$HOME/Desktop")
+}
+test "a folder opens in a window of its own if tabs aren't wanted" {
+    let d = opened()
+    row(mut d, .Switch("window.foldersInTabs", false))
+    d.click("Travel")
+    press(mut d, .Char { ch: 'o' }, ui.Mods { cmd: true, ctrl: true })
+    assert d.page.inner.wins.len() == 2 && d.page.inner.wins[0].tabs.len() == 1
+    assert front(d) == .Folder("$HOME/Documents/Travel")
+}
+test "the look of the command line holds until another is chosen" {
+    let d = opened()
+    d.page.inner.told = .Dark
+    d.page.settings.edit(.Person, "{ \"window.appearance\": \"light\" }")
+    d.say(.Run("nothing"))
+    assert d.page.inner.look == .Dark
+    d.say(.Look(.System))
+    assert d.page.inner.look == .System
+    d.say(.Look(.Light))
+    assert d.page.inner.look == .Light && text_of(d).contains("light")
+}
+test "a file with a mistake keeps the last settings, and says so" {
+    let d = opened()
+    row(mut d, .Switch("sidebar.tags", false))
+    d.page.settings.edit(.Person, "{ \"sidebar.tags\": ")
+    d.say(.Run("nothing"))
+    assert !d.page.inner.desk.all.is_on("sidebar.tags") && !d.page.inner.desk.all.person.fault().is_empty()
+}
+priv struct Sheet { inner: State }
+impl ui.App<Msg> for Sheet {
+    fn draw(s: Sheet, mut v: ui.View<Msg>) { s.inner.draw_settings(mut v) }
+    fn on(mut s: Sheet, _msg: Msg, mut _cmds: ui.Cmds<Msg>) {}
+}
+test "every setting has its row, with a name for its control" {
+    let s = State.new(file_explorer.browser.Clock { now: file_explorer.browser.Time.at(1_798_286_400) })
+    s.open_settings()
+    let d = kit.testing.Desk.open(SETTINGS_SIZE.w, 1200.0, Sheet { inner: move s })
+    d.frames(3)
+    for e in d.page.inner.desk.all.entries() { assert d.shows(e.title) }
+    assert ui.access_faults(d.scene).is_empty()
+}

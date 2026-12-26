@@ -70,6 +70,8 @@ pub enum Msg {
     Tagger(kit.ComboMsg)
     Option(OptionMsg)
     EmptyTrash
+    /// The answer of the alert about another ending: the file gets this name.
+    Named { path: str, name: str }
 }
 
 /// A place in the history, and what was chosen there.
@@ -127,6 +129,7 @@ pub struct State {
     priv lifted: Vec<str> = []
     /// The place of the side bar or the path that they are over.
     priv aim: Option<Aim> = .None
+    priv habits: Habits = Habits {}
     priv path_bar: bool = true
     priv status_bar: bool = false
     priv aside: Aside = Aside {}
@@ -211,6 +214,8 @@ pub fn State.like(s: State, at: file_explorer.browser.Spot) -> State {
     new.viewing = s.viewing.like()
     new.grid.set_look(s.grid.look())
     new.order = s.order
+    new.habits = s.habits.clone()
+    new.everywhere = s.everywhere
     new.side_on = s.side_on
     new.side_width = s.side_width
     new.slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: if s.side_on { s.side_width } else { 0.0 } })

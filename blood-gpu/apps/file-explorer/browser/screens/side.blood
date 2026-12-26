@@ -39,10 +39,11 @@ fn heading(s: file_explorer.browser.Section) -> view str {
     match s { .Top => "", .Favorites => "Favorites", .Locations => "Locations", .Tags => "Tags" }
 }
 
-priv fn State.side_rows(s: State) -> Vec<kit.navigation.Item> {
+fn State.side_rows(s: State) -> Vec<kit.navigation.Item> {
     let out: Vec<kit.navigation.Item> = []
     let shown: file_explorer.browser.Section = .Top
     for at in s.places {
+        if !s.habits.shows(at) { continue }
         if at.section != shown {
             shown = at.section
             let title = heading(shown)

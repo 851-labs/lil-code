@@ -71,7 +71,7 @@ fn State.step_menu(s: State, path: str) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     let is_file = s.item(path) is .Some(i) && !i.kind.opens()
     adds(mut m, "Open", path, .Open)
-    if !is_file { adds(mut m, "Open in New Tab", path, .OpenInTab) }
+    if !is_file { adds(mut m, s.beside_title(), path, .OpenInTab) }
     if path != "/" { adds(mut m, "Show in Enclosing Folder", path, .Enclosing) }
     m.line()
     adds(mut m, "Get Info", path, .Info)
@@ -86,7 +86,7 @@ fn State.side_menu(s: State, row: Option<str>) -> ui.Menu<Msg> {
     let .Some(p) = at else { return m }
     match p.spot {
         .Folder(path) => {
-            adds(mut m, "Open in New Tab", path, .OpenInTab)
+            adds(mut m, s.beside_title(), path, .OpenInTab)
             if path != "/" { adds(mut m, "Show in Enclosing Folder", path, .Enclosing) }
             adds(mut m, "Get Info", path, .Info)
             if p.section is .Favorites || p.ejects { m.line() }

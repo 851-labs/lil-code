@@ -11,6 +11,8 @@ Package {
         Dep { name: "file_explorer.browser.live", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler] }
         Dep { name: "file_explorer.outside.live", allow_ffi: true }, Dep { name: "file_explorer.drags", allow_ffi: true }
         Dep { name: "file_explorer.views.live", caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler] }
+        Dep { name: "settings" }, Dep { name: "settings.rows", allow_ffi: true }
+        Dep { name: "settings.files", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler] }
         Dep { name: "worker", caps: [.Clock] }, Dep { name: "wording" }
         Dep { name: "bell", allow_ffi: true, caps: [.Clock] }, Dep { name: "trial", allow_ffi: true, caps: [.Env, .Fs] }
     ]

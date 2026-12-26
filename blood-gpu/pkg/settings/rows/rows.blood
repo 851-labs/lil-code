@@ -1,0 +1,183 @@
+/// The rows of a window with settings. Every row comes from its entry, and the app only says what a change does.
+///
+///     v.scope("rows", ..) { mut v => s.rows.draw_group(s.settings, "Files", w, p, mut v) }
+///     let change = cmds.scope(..) { mut c => s.rows.on(s.settings, move m, mut c) }
+///     if change is .Some(c) { s.settings.choose(s.rows.scope, c.key, c.to) }
+namespace settings.rows
+
+pub enum Msg {
+    /// For the setting with this id.
+    Switch(str, bool), Number(str, kit.NumberMsg), Ask(str), Pick(str, str), Reset(str)
+    /// The control with this id is there, whose Reset had the keyboard.
+    Back(ui.Id)
+}
+
+pub struct Rows {
+    /// Whose settings these are.
+    pub scope: settings.Scope = .Person
+    /// The numbers with the text that is being typed.
+    priv numbers: Vec<(str, kit.Number)> = []
+    /// The setting that was reset. Its control gets the keyboard, as the button is gone.
+    priv back: str = ""
+}
+pub fn Rows.new() -> Rows { Rows {} }
+/// The numbers as they are now. Call it before the first draw and after every change.
+pub fn Rows.fill(mut r: Rows, all: settings.Settings) {
+    for e in all.entries() {
+        let .Number(x) = all.at(r.scope, e.id) else { continue }
+        match r.numbers.find_index({ n => n.0 == e.id }) {
+            // A text being typed stays while it means the same.
+            .Some(i) => if r.numbers[i].1.value() != x { r.numbers[i].1.set(x) }
+            .None => r.numbers.push((e.id.clone(), kit.Number.of(x)))
+        }
+    }
+}
+/// What the field of a setting has, or nothing for one without a number.
+pub fn Rows.number(r: Rows, id: str) -> Option<f64> {
+    .Some(r.numbers[r.numbers.find_index({ n => n.0 == id })?].1.value())
+}
+/// Shows those of the person or of the project.
+pub fn Rows.look_at(mut r: Rows, scope: settings.Scope) {
+    r.scope = scope
+    r.numbers = []
+}
+/// Gives what the person chose, for `Settings.choose`.
+pub fn Rows.on(
+    mut r: Rows, all: settings.Settings, move msg: Msg, mut cmds: ui.Cmds<Msg>
+) -> Option<settings.Change> {
+    match move msg {
+        .Switch(id, on) => return .Some(settings.Change { key: move id, to: .Some(.On(on)) })
+        .Pick(id, word) => return .Some(settings.Change { key: move id, to: .Some(.Word(move word)) })
+        .Reset(id) => {
+            r.back = id.clone()
+            return .Some(settings.Change { key: move id, to: .None })
+        }
+        .Back(id) => {
+            r.back = ""
+            cmds.focus(id)
+        }
+        .Number(id, m) => return r.count(all, id, move m, mut cmds)
+        .Ask(id) => if all.entry(id) is .Some(e) && e.kind is .Choice(picks) {
+            let now = all.at(r.scope, id)
+            let m = ui.Menu.new<Msg>()
+            for p in picks {
+                m.item(p.title, .Pick(id.clone(), p.id.clone()))
+                m.checked(now == .Word(p.id.clone()))
+            }
+            cmds.pop_up(move m)
+        }
+    }
+    .None
+}
+priv fn Rows.count(
+    mut r: Rows, all: settings.Settings, id: str, move m: kit.NumberMsg, mut cmds: ui.Cmds<Msg>
+) -> Option<settings.Change> {
+    let e = all.entry(id)?
+    let .Number(limits) = e.kind else { return .None }
+    let look = number_look(limits, true)
+    let i = r.numbers.find_index({ n => n.0 == id })?
+    let changed = r.numbers[i].1.on(move m, look, mut cmds) { move m => .Number(id.clone(), move m) }
+    if !changed { return .None }
+    .Some(settings.Change { key: id.clone(), to: .Some(.Number(r.numbers[i].1.value())) })
+}
+priv fn number_look(limits: settings.Limits, enabled: bool) -> kit.NumberField {
+    kit.NumberField {
+        min: limits.least, max: limits.most, step: limits.step, decimals: if limits.step < 1.0 { 1 } else { 0 }
+        unit: limits.unit.clone(), use: kit.Use { enabled }
+    }
+}
+
+/// The settings `shown` of a group under their title. `shown` are numbers of `all.entries()`.
+pub fn Rows.draw_group(
+    r: Rows, all: settings.Settings, group: str, shown: Vec<u64>, w: f32, p: kit.Palette, mut v: ui.View<Msg>
+) {
+    kit.form_group(mut v, "group", group, "", w, p) { mut v =>
+        let first = true
+        for i in shown {
+            r.draw_entry(all, all.entries()[i], first, w, p, mut v)
+            first = false
+        }
+    }
+}
+priv fn Rows.draw_entry(
+    r: Rows, all: settings.Settings, e: settings.Entry, first: bool, w: f32, p: kit.Palette, mut v: ui.View<Msg>
+) {
+    let id = e.id.clone()
+    let value = all.at(r.scope, id)
+    let changed = all.chosen(r.scope, id) is .Some(_)
+    let enabled = all.file(r.scope) is .Some(f) && f.broken is .None
+    let detail = e.words.clone()
+    if r.scope == .Person && all.chosen(.Project, id) is .Some(own) {
+        detail = "$detail This project has its own: ${e.shown(own)}."
+    }
+    v.stack(id, ui.Box { h: .Hug }) { mut v =>
+        kit.form_row(mut v, "row", kit.FormRow { title: e.title.clone(), detail, first, w }, p) { mut v =>
+            v.row("end", ui.Box { w: .Hug, gap: kit.SPACE_S, align: .Center }) { mut v =>
+                if changed { reset(mut v, e.title, enabled, p, .Reset(id.clone())) }
+                r.draw_control(e, value, enabled, p, mut v)
+                if r.back == id {
+                    let at = v.scope_id().child("control")
+                    v.tell(.Back(if e.kind is .Number(_) { kit.field_id(at) } else { kit.touch_id(at) }))
+                }
+            }
+        }
+        if changed { mark(mut v, p) }
+    }
+}
+priv fn Rows.draw_control(
+    r: Rows, e: settings.Entry, value: settings.Value, enabled: bool, p: kit.Palette, mut v: ui.View<Msg>
+) {
+    let id = e.id.clone()
+    match e.kind {
+        .Switch => {
+            let look = kit.Switch { size: .Small, use: kit.Use { enabled } }
+            kit.switch(mut v, "control", e.title, value == .On(true), look, p) { on => .Switch(id.clone(), on) }
+        }
+        .Number(limits) => if r.numbers.find_index({ n => n.0 == id }) is .Some(i) {
+            let look = number_look(limits, enabled)
+            kit.number_field(mut v, "control", e.title, r.numbers[i].1, look, p) { move m =>
+                .Number(id.clone(), move m)
+            }
+        }
+        .Choice(picks) => {
+            let wide: f32 = 0.0
+            for one in picks { wide = std.num.max(wide, kit.popup_width(mut v, one.title, kit.Popup {}, p.m)) }
+            let look = kit.Popup { w: wide, use: kit.Use { enabled } }
+            kit.popup(mut v, "control", e.title, e.shown(value), look, p, .Ask(id.clone()))
+        }
+    }
+}
+
+/// Beside a row whose value isn't the usual one.
+pub fn mark<M>(mut v: ui.View<M>, p: kit.Palette) {
+    let look = ui.Style { bg: .Some(p.accent), radius: 1.5, blocks_input: false }
+    kit.ornament(mut v, "changed", ui.Rect.new(3.0, 10.0, 3.0, p.m.form_row - 20.0), look) { mut _v => }
+}
+/// The button that gives the row `title` its usual value again.
+pub fn reset<M>(mut v: ui.View<M>, title: str, enabled: bool, p: kit.Palette, move msg: M) {
+    let look = kit.Button { size: .Small, name: "Reset $title", use: kit.Use { enabled } }
+    kit.button(mut v, "reset", "Reset", look, p, move msg)
+}
+/// What is wrong with a file, over everything that comes from it. `open` shows the file, in an app that can.
+pub fn draw_trouble<M: std.Clone>(
+    mut v: ui.View<M>, f: settings.File, ignored: Vec<str>, p: kit.Palette, move open: Option<M>
+) {
+    let fault = f.fault()
+    let action = if open is .Some(_) { "Open File" } else { "" }
+    if !fault.is_empty() {
+        let c = kit.Callout {
+            kind: .Error, title: "${f.place.name()} has an error"
+            text: "$fault. Until it is repaired, the last settings hold and nothing here can be changed."
+            action: action.clone()
+        }
+        kit.callout(mut v, "fault", c, p, open.clone(), .None)
+    } else if !f.problem.is_empty() {
+        kit.callout(mut v, "problem", kit.Callout { kind: .Warning, text: f.problem.clone() }, p, .None, .None)
+    }
+    if !ignored.is_empty() {
+        let c = kit.Callout {
+            kind: .Warning, title: "Some lines don’t count", text: std.text.join(ignored, "\n"), action
+        }
+        kit.callout(mut v, "ignored", c, p, move open, .None)
+    }
+}

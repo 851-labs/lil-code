@@ -1,0 +1,8 @@
+/// How settings look in a window: a row for each, with the control that changes it.
+Package {
+    name: "settings.rows"
+    caps: []
+    deps: [
+        Dep { name: "settings" }, Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }
+    ]
+}

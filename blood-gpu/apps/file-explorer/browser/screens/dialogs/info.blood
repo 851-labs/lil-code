@@ -263,7 +263,7 @@ pub const INFO_SIZE: ui.Size = ui.Size { w: 300.0, h: 640.0 }
 /// How small its window gets.
 pub const INFO_LEAST: ui.Size = ui.Size { w: 240.0, h: 200.0 }
 /// The bar of a small window.
-const INFO_BAR: f32 = 30.0
+pub const INFO_BAR: f32 = 30.0
 priv const INFO_ICON: f32 = 40.0
 priv const INFO_PICTURE: f32 = 220.0
 priv const TAG_DOT: f32 = 9.0
@@ -293,7 +293,7 @@ fn draw_info_page<M>(
     v.describe_name(title)
 }
 /// The title of a small window, in the middle of its bar.
-fn draw_window_title<M>(mut v: ui.View<M>, title: str, f: block.Frame, p: kit.Palette) {
+pub fn draw_window_title<M>(mut v: ui.View<M>, title: str, f: block.Frame, p: kit.Palette) {
     kit.place(mut v, "bar", ui.Rect.new(0.0, 0.0, f.w, INFO_BAR)) { mut v =>
         let font = p.weight(.Body, ui.FACE_BOLD)
         // As far from the right edge as from the window's buttons, so it is in the middle.

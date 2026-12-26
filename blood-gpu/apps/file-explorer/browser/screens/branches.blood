@@ -146,7 +146,7 @@ priv fn State.unfold(mut s: State, path: str, all: bool) needs { file_explorer.b
         s.deep[at].all = true
         return for one in folders_of(s.deep[at].listing) { s.unfold(one, true) }
     }
-    let ticket = file_explorer.browser.Folders.look(.Folder(path.clone()), s.order)
+    let ticket = file_explorer.browser.Folders.look(.Folder(path.clone()), s.sorting())
     s.deep.push(Deep { path: path.clone(), listing: file_explorer.browser.Listing.new(ticket), all })
 }
 priv fn folders_of(l: file_explorer.browser.Listing) -> Vec<str> { [i.path.clone() for i in l.items if unfolds(i)] }

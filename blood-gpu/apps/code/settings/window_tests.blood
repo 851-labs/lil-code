@@ -45,18 +45,18 @@ test "every setting has a row with its control, and a click changes the open fil
 
 test "a number is typed or stepped, and a choice comes from a menu" {
     let d = customizing(.Settings)
-    d.say(.Desk(.Number("editor.fontSize", .Nudge(1.0))))
+    d.say(.Desk(.Row(.Number("editor.fontSize", .Nudge(1.0)))))
     assert hand(d).size == 14.0 && written(d, .Person).contains("\"editor.fontSize\": 14")
-    d.say(.Desk(.Number("editor.fontSize", .Edit("2"))))
+    d.say(.Desk(.Row(.Number("editor.fontSize", .Edit("2")))))
     assert hand(d).size == 14.0
-    d.say(.Desk(.Number("editor.fontSize", .Edit("22"))))
+    d.say(.Desk(.Row(.Number("editor.fontSize", .Edit("22")))))
     assert hand(d).size == 22.0
-    d.say(.Desk(.Number("editor.fontSize", .Commit)))
-    d.say(.Desk(.Pick("window.theme", "clay")))
+    d.say(.Desk(.Row(.Number("editor.fontSize", .Commit))))
+    d.say(.Desk(.Row(.Pick("window.theme", "clay"))))
     assert kit.THEMES[d.page.inner.tools.theme].name == "Clay"
     // A change by hand reaches the field.
     by_hand(mut d, .Person, "{ \"editor.fontSize\": 9 }")
-    assert d.page.inner.desk.numbers.any({ n => n.0 == "editor.fontSize" && n.1.value() == 9.0 })
+    assert d.page.inner.desk.rows.number("editor.fontSize") == .Some(9.0)
 }
 
 test "the groups follow the page, and lead to their rows" {
@@ -83,7 +83,7 @@ test "a project has choices of its own, and the person's page says so" {
     let d = customizing(.Settings)
     let project = settings.Place.Project(SAMPLE.clone())
     d.click("Project")
-    d.say(.Desk(.Switch("editor.lineNumbers", false)))
+    d.say(.Desk(.Row(.Switch("editor.lineNumbers", false))))
     assert written(d, project).contains("\"editor.lineNumbers\": false") && written(d, .Person).is_empty()
     assert !hand(d).numbers && d.shows("Reset Line Numbers")
     d.click("User")
@@ -100,7 +100,7 @@ test "a broken file says where, and nothing changes it" {
     let text = "{\n    \"editor.fontSize\": 20,\n    \"editor.tabSize\" 2\n}\n"
     by_hand(mut d, .Person, text)
     assert d.shows("settings.json has an error") && d.page.inner.settings.person.fault().contains("line 3")
-    d.say(.Desk(.Switch("editor.wordWrap", true)))
+    d.say(.Desk(.Row(.Switch("editor.wordWrap", true))))
     assert written(d, .Person) == text && hand(d).wrap == .Off
     by_hand(mut d, .Person, "{ \"editor.fontSize\": 200, \"mine\": 1 }")
     assert d.shows("Some lines don’t count") && hand(d).size == 13.0
@@ -108,7 +108,7 @@ test "a broken file says where, and nothing changes it" {
     by_hand(mut d, .Person, "{ x")
     assert !d.shows("Some lines don’t count") && d.shows("settings.json has an error")
     by_hand(mut d, .Person, "{ \"editor.fontSize\": 200, \"mine\": 1 }")
-    d.say(.Desk(.Switch("editor.wordWrap", true)))
+    d.say(.Desk(.Row(.Switch("editor.wordWrap", true))))
     assert written(d, .Person).contains("\"mine\": 1") && hand(d).wrap == .On
 }
 
@@ -164,7 +164,7 @@ test "the file opens in a tab, and a save there changes the app" {
 }
 test "the project's file is one of the project's" {
     let d = customizing(.Settings)
-    d.page.inner.desk.scope = .Project
+    d.page.inner.desk.rows.scope = .Project
     d.say(.Desk(.OpenFile))
     assert shown(d) == ".miso/settings.json"
     assert written(d, .Project(SAMPLE.clone())) == "{\n}\n"

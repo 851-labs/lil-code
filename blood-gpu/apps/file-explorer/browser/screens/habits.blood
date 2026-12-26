@@ -1,0 +1,79 @@
+/// How the person wants all browsers to behave. The host keeps it, as it keeps the other settings of its app.
+namespace file_explorer.browser.screens
+
+@derive(Eq) pub struct Habits {
+    /// Folders come first when files are sorted by name, also where a folder's own view doesn't say so.
+    pub folders_first: bool = false
+    /// Asks before a file gets another ending.
+    pub asks_about_endings: bool = true
+    pub search: SearchIn = .Mac
+    /// What the side bar leaves out.
+    pub hides: Vec<SideKind> = []
+    /// Where folders open that are asked for beside this one.
+    pub beside: Beside = .Tab
+}
+/// Where a new search looks. `Last` is where the one before it did.
+@derive(Copy, Eq, std.Variants) pub enum SearchIn { Mac, Folder, Last }
+@derive(Copy, Eq) pub enum Beside { Tab, Window }
+/// The rows of the side bar that can be left out. The favorites are the person's own, and the Trash stays.
+@derive(Copy, Eq, std.Variants) pub enum SideKind { Recents, Shared, AirDrop, Home, Computer, Disks, Tags }
+
+/// Gives it the habits at the start, and when they change.
+pub fn State.follow(mut s: State, h: Habits, now: u64) needs { file_explorer.browser.Folders } {
+    if h == s.habits { return }
+    let (before, hid) = (s.sorting(), s.habits.hides.clone())
+    s.habits = h.clone()
+    if s.sorting() != before { s.arrange() }
+    if hid != h.hides { s.show_side(now) }
+}
+/// The order that the service is asked for.
+fn State.sorting(s: State) -> file_explorer.browser.Order {
+    let first = s.order.folders_first || s.habits.folders_first && s.order.by is .Name
+    file_explorer.browser.Order { folders_first: first, ..s.order }
+}
+fn Habits.shows(h: Habits, p: file_explorer.browser.Place) -> bool {
+    if p.section is .Favorites { return true }
+    let kind: SideKind = match p.spot {
+        .Recents => .Recents, .Shared => .Shared, .AirDrop => .AirDrop, .Computer => .Computer, .Tag(_) => .Tags
+        .Folder(_) => if p.look is .Home { .Home } else { .Disks }
+        .Trash | .Search(_) => return true
+    }
+    !h.hides.contains(kind)
+}
+/// A new search begins.
+fn State.open_search(mut s: State) {
+    if s.search is .Some(_) { return }
+    s.search = .Some(Search {})
+    match s.habits.search { .Mac => s.everywhere = true, .Folder => s.everywhere = false, .Last => {} }
+}
+fn State.beside_title(s: State) -> str {
+    match s.habits.beside { .Tab => "Open in New Tab", .Window => "Open in New Window" }
+}
+/// Where the folders of the person are, once the service has said so.
+pub fn State.homes(s: State) -> file_explorer.browser.Homes { s.homes.clone() }
+/// Begins at another place than it was made with. There is no way back from it.
+pub fn State.begin_at(mut s: State, spot: file_explorer.browser.Spot, mut cmds: ui.Cmds<Msg>)
+    needs { file_explorer.browser.Folders } {
+    if s.back.is_empty() && spot != s.spot { s.move_to(Visit { spot: spot.clone(), chosen: [] }, mut cmds) }
+}
+
+/// Asks whether the file may get another ending. The answers carry the path and the whole name that they are about.
+/// Returns whether it asked.
+fn State.asks_about(s: State, i: file_explorer.browser.Item, name: str, mut cmds: ui.Cmds<Msg>) -> bool {
+    if !s.habits.asks_about_endings || i.kind.opens() || i.flags.short { return false }
+    let old = file_explorer.browser.split_name(file_explorer.browser.name_of(i.path)).1
+    let (stem, new) = file_explorer.browser.split_name(name)
+    if new == old { return false }
+    let (question, stay, go) = if old.is_empty() {
+        ("Are you sure you want to add the extension “$new” to the end of the name?", "Don’t Add", "Add")
+    } else if new.is_empty() {
+        ("Are you sure you want to remove the extension “$old”?", "Keep $old", "Remove")
+    } else {
+        ("Are you sure you want to change the extension from “$old” to “$new”?", "Keep $old", "Use $new")
+    }
+    let a = ui.Alert.new<Msg>(question, "If you make this change, your document may open in a different app.")
+    a.button(stay, .Cancel, .Named { path: i.path.clone(), name: "$stem$old" })
+    a.button(go, .Normal, .Named { path: i.path.clone(), name: name.clone() })
+    cmds.alert(move a)
+    true
+}

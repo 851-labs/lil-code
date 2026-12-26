@@ -30,7 +30,7 @@ pub fn State.tick(mut s: State, clock: file_explorer.browser.Clock) { s.clock = 
 
 fn State.look_there(mut s: State) needs { file_explorer.browser.Folders } {
     if s.listing is .Some(l) { file_explorer.browser.Folders.leave(l.ticket) }
-    s.listing = .Some(file_explorer.browser.Listing.new(file_explorer.browser.Folders.look(s.spot, s.order)))
+    s.listing = .Some(file_explorer.browser.Listing.new(file_explorer.browser.Folders.look(s.spot, s.sorting())))
     s.list.show([])
     s.grid.show([])
     s.gallery.show([])
@@ -206,6 +206,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
             if s.spot is .Search(_) { s.look_for(mut cmds) }
         }
         .Erase(doomed) => s.erase(doomed)
+        .Named { path, name } => s.name_it(path, name)
         .Tagger(m) => s.answer_tagger(move m, mut cmds)
         .Renamer(m) => s.answer_renamer(move m, mut cmds)
         .EmptyTrash => s.jobs.push(Job { ticket: file_explorer.browser.Erase.empty_trash(), title: "Empty Trash" })
@@ -255,8 +256,8 @@ fn State.show_order(mut s: State) {
     s.list.set_sort(.Some(kit.table.Sort { by: "${by_id(s.order.by)}", down: falls != s.order.reversed }))
 }
 fn State.arrange(mut s: State) needs { file_explorer.browser.Folders } {
-    if s.listing is .Some(l) { file_explorer.browser.Folders.arrange(l.ticket, s.order) }
-    for d in s.deep { file_explorer.browser.Folders.arrange(d.listing.ticket, s.order) }
+    if s.listing is .Some(l) { file_explorer.browser.Folders.arrange(l.ticket, s.sorting()) }
+    for d in s.deep { file_explorer.browser.Folders.arrange(d.listing.ticket, s.sorting()) }
 }
 
 /// What happened in one of the views.
@@ -366,7 +367,7 @@ priv fn State.heed_grid(mut s: State, move out: kit.grid.Out, mut cmds: ui.Cmds<
 fn State.file_menu(s: State) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     if s.can(.Open) { m.item("Open", .Run(Act.Open.id())) }
-    if s.can(.OpenInTab) { m.item("Open in New Tab", .Run(Act.OpenInTab.id())) }
+    if s.can(.OpenInTab) { m.item(s.beside_title(), .Run(Act.OpenInTab.id())) }
     s.with_apps(mut m)
     s.add_to(mut m, [Act.PutBack, Act.Trash, Act.Erase])
     s.add_to(mut m, [Act.GetInfo, Act.Rename, Act.Compress, Act.Duplicate, Act.Alias, Act.Original, Act.QuickLook])

@@ -128,6 +128,7 @@ priv fn State.titled(s: State, a: Act) -> str {
     if on || a is .Hidden && s.order.hidden { return title.replace("Show", "Hide") }
     if a is .Undo && s.past.undo() is .Some(d) { return "Undo ${d.title}" }
     if a is .Redo && s.past.redo() is .Some(d) { return "Redo ${d.title}" }
+    if a is .OpenInTab { return s.beside_title() }
     if a is .Original && s.original() is .Some(.Beside(_)) { return "Show in Enclosing Folder" }
     let all = s.count_chosen()
     if a is .QuickLook | .Copy && all > 0 {

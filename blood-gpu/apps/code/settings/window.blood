@@ -18,12 +18,11 @@ enum DeskMsg {
     Search(str), Look(settings.Scope)
     /// Another section is at the top of the page.
     Saw(kit.scroll.Sync)
-    /// For the setting with this id.
-    Switch(str, bool), Number(str, kit.NumberMsg), Ask(str), Pick(str, str), Reset(str)
-    /// The control with this id is there, whose Reset had the keyboard.
-    Back(ui.Id)
+    Row(settings.rows.Msg)
     /// For the command with this id.
     Record(str, kit.RecorderMsg), ResetKeys(str)
+    /// The recorder with this id is there, whose Reset had the keyboard.
+    Back(ui.Id)
     OpenFile
 }
 
@@ -32,14 +31,13 @@ struct Desk {
     /// Counts how often somebody asked for it.
     raised: u64 = 0
     sheet: Sheet = .Settings
-    scope: settings.Scope = .Person
+    rows: settings.rows.Rows = settings.rows.Rows.new()
     query: str = ""
     /// The groups, and the keys under them.
     list: kit.navigation.State = kit.navigation.State.new("Settings", kit.navigation.Options {})
     sync: kit.scroll.Sync = kit.scroll.Sync {}
-    numbers: Vec<(str, kit.Number)> = []
     recorder: kit.Recorder = kit.Recorder {}
-    /// The setting or command that was reset. Its control gets the keyboard, as the button is gone.
+    /// The command that was reset. Its recorder gets the keyboard, as the button is gone.
     back: str = ""
     /// Gets the keyboard once it is on screen.
     wants: Option<ui.Id> = .None
@@ -74,7 +72,7 @@ fn State.found(s: State, group: str) -> Vec<u64> {
     let all = s.settings.entries()
     [
         i for i in 0..all.len()
-        if all[i].group == group && all[i].matches(s.desk.query) && !(s.desk.scope == .Project && all[i].runs)
+        if all[i].group == group && all[i].matches(s.desk.query) && !(s.desk.rows.scope == .Project && all[i].runs)
     ]
 }
 fn State.found_groups(s: State) -> Vec<str> {
@@ -93,7 +91,7 @@ fn State.found_commands(s: State) -> Vec<kit.commands.Command> {
 
 /// The rows of the list, and the numbers as they are now.
 fn State.fill_desk(mut s: State, now: u64) {
-    if s.desk.scope == .Project && !s.settings.has_project() { s.desk.scope = .Person }
+    if s.desk.rows.scope == .Project && !s.settings.has_project() { s.desk.rows.look_at(.Person) }
     // A search for keys says nothing about the settings.
     let groups = if s.desk.sheet is .Keys { settings.groups(s.settings.entries()) } else { s.found_groups() }
     let rows = [kit.navigation.Item.new(g, g, symbol_of(g)) for g in groups]
@@ -104,14 +102,7 @@ fn State.fill_desk(mut s: State, now: u64) {
         .Settings => if s.desk.sync.current < count { .Some(rows[s.desk.sync.current].id.clone()) } else { .None }
     }
     s.desk.list.apply(move rows, move chosen, .None, now)
-    for e in s.settings.entries() {
-        let .Number(x) = s.settings.at(s.desk.scope, e.id) else { continue }
-        match s.desk.numbers.find_index({ n => n.0 == e.id }) {
-            // A text being typed stays while it means the same.
-            .Some(i) => if s.desk.numbers[i].1.value() != x { s.desk.numbers[i].1.set(x) }
-            .None => s.desk.numbers.push((e.id.clone(), kit.Number.of(x)))
-        }
-    }
+    s.desk.rows.fill(s.settings)
 }
 priv fn symbol_of(group: str) -> kit.Symbol {
     match group {
@@ -121,17 +112,9 @@ priv fn symbol_of(group: str) -> kit.Symbol {
         _ => .Gearshape
     }
 }
-fn number_look(limits: settings.Limits, enabled: bool) -> kit.NumberField {
-    kit.NumberField {
-        min: limits.least, max: limits.most, step: limits.step, decimals: if limits.step < 1.0 { 1 } else { 0 }
-        unit: limits.unit.clone(), use: kit.Use { enabled }
-    }
-}
-
 fn State.on_desk(
     mut s: State, move msg: DeskMsg, mut cmds: ui.Cmds<Msg>
 ) needs { code.project.Look, settings.Service } {
-    let scope = s.desk.scope
     match move msg {
         .Opened => s.fill_desk(cmds.now())
         .Take => if std.mem.replace(mut s.desk.wants, .None) is .Some(id) { cmds.focus(id) }
@@ -146,30 +129,22 @@ fn State.on_desk(
         .ToList => cmds.focus(s.desk.list.focus_id())
         .Search(query) => s.look_for(query, mut cmds)
         .Look(scope) => {
-            s.desk.scope = scope
-            s.desk.numbers = []
+            s.desk.rows.look_at(scope)
             s.look_for(s.desk.query.clone(), mut cmds)
         }
         .Saw(sync) => s.desk.sync = sync
-        .Switch(id, on) => s.choose(scope, id, .Some(.On(on)))
-        .Pick(id, word) => s.choose(scope, id, .Some(.Word(move word)))
-        .Reset(id) => {
-            s.choose(scope, id, .None)
-            s.desk.back = move id
+        .Row(m) => {
+            let change = cmds.scope(|move m: settings.rows.Msg| -> Msg { .Desk(.Row(move m)) }) { mut c =>
+                s.desk.rows.on(s.settings, move m, mut c)
+            }
+            if move change is .Some(c) {
+                let settings.Change { key, to } = move c
+                s.choose(s.desk.rows.scope, key, move to)
+            }
         }
         .Back(id) => {
             s.desk.back = ""
             cmds.focus(id)
-        }
-        .Number(id, m) => s.count(id, move m, mut cmds)
-        .Ask(id) => if s.settings.entry(id) is .Some(e) && e.kind is .Choice(picks) {
-            let now = s.settings.at(scope, id)
-            let m = ui.Menu.new<Msg>()
-            for p in picks {
-                m.item(p.title, .Desk(.Pick(id.clone(), p.id.clone())))
-                m.checked(now == .Word(p.id.clone()))
-            }
-            cmds.pop_up(move m)
         }
         .Record(id, m) => match s.desk.recorder.on(m, mut cmds) {
             .Set(keys) => s.choose_keys(id, .Some([keys.text()]))
@@ -182,7 +157,7 @@ fn State.on_desk(
         }
         .OpenFile => s.open_file(match s.desk.sheet {
             .Keys => .Keys
-            .Settings => match s.settings.file(scope) { .Some(f) => f.place.clone(), .None => .Person }
+            .Settings => match s.settings.file(s.desk.rows.scope) { .Some(f) => f.place.clone(), .None => .Person }
         }, mut cmds)
     }
     s.fill_desk(cmds.now())
@@ -210,16 +185,6 @@ priv fn State.turn_to(mut s: State, sheet: Sheet, mut cmds: ui.Cmds<Msg>) {
     s.desk.sheet = sheet
     s.desk.recorder = kit.Recorder {}
     s.look_for("", mut cmds)
-}
-priv fn State.count(
-    mut s: State, id: str, move m: kit.NumberMsg, mut cmds: ui.Cmds<Msg>
-) needs { code.project.Look, settings.Service } {
-    let e = s.settings.entry(id) ?? return
-    let .Number(limits) = e.kind else { return }
-    let look = number_look(limits, true)
-    let i = s.desk.numbers.find_index({ n => n.0 == id }) ?? return
-    let changed = s.desk.numbers[i].1.on(move m, look, mut cmds) { move m => .Desk(.Number(id.clone(), move m)) }
-    if changed { s.choose(s.desk.scope, id, .Some(.Number(s.desk.numbers[i].1.value()))) }
 }
 /// Without `keys` the command has its usual ones again.
 priv fn State.choose_keys(mut s: State, id: str, move keys: Option<Vec<str>>) needs { settings.Service } {

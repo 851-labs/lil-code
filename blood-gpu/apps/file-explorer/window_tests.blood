@@ -5,12 +5,14 @@ struct Page {
     inner: State
     world: file_explorer.browser.samples.BrowserWorld
     views: file_explorer.views.samples.ViewsWorld = file_explorer.views.samples.ViewsWorld.new()
+    settings: settings.samples.SettingsWorld = settings.samples.SettingsWorld.new()
 }
 impl ui.App<Msg> for Page {
     fn draw(s: Page, mut v: ui.View<Msg>) { framed(1, s.inner, mut v) }
     fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) {
         let held = std.sync.Mutex.new(std.mem.replace(mut s.world, file_explorer.browser.samples.BrowserWorld.new("/")))
         let views = std.sync.Mutex.new(std.mem.replace(mut s.views, file_explorer.views.samples.ViewsWorld.new()))
+        let kept = std.sync.Mutex.new(std.mem.replace(mut s.settings, settings.samples.SettingsWorld.new()))
         // No test here looks at what is outside.
         let looks = std.sync.Mutex.new(file_explorer.outside.samples.LookWorld.new())
         let board = std.sync.Mutex.new(file_explorer.outside.samples.ClipboardWorld.new())
@@ -23,12 +25,14 @@ impl ui.App<Msg> for Page {
             file_explorer.outside.samples.QuickLookMock(looks)
             file_explorer.outside.samples.ClipboardMock(board), file_explorer.outside.samples.SharingMock(sharing)
             file_explorer.outside.samples.DragsMock(drags), file_explorer.views.samples.ViewsMock(views)
+            settings.samples.SettingsMock(kept)
         } {
             let done = on(mut s.inner, msg.clone(), std.mem.replace(mut cmds, ui.Cmds.new<Msg>()))
             cmds = move done
         }
         s.world = std.sync.Mutex.into_inner(move held)
         s.views = std.sync.Mutex.into_inner(move views)
+        s.settings = std.sync.Mutex.into_inner(move kept)
         let _ = std.sync.Mutex.into_inner(move looks)
         let _ = std.sync.Mutex.into_inner(move board)
         let _ = std.sync.Mutex.into_inner(move sharing)
@@ -39,7 +43,10 @@ fn opened(move world: file_explorer.browser.samples.BrowserWorld = file_explorer
     -> kit.testing.Desk<Page, Msg> {
     let s = State.new(file_explorer.browser.Clock { now: file_explorer.browser.Time.at(1_798_286_400) })
     s.first = "$HOME/Documents"
-    let d = kit.testing.Desk.open(WIDE, HIGH, Page { inner: s, world: move world })
+    let page = Page { inner: s, world: move world }
+    // New tabs begin where the first one does.
+    page.settings.edit(.Person, "{ \"window.opensWith\": \"documents\" }")
+    let d = kit.testing.Desk.open(WIDE, HIGH, move page)
     d.say(.Start)
     d.frames(10)
     d

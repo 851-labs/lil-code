@@ -1,0 +1,206 @@
+/// The settings of the File Explorer, what each of them does, and their window. A new one is an entry here and the line
+/// that uses it.
+namespace file_explorer
+
+priv const GENERAL: str = "General"
+priv const SIDEBAR: str = "Sidebar"
+priv const FILES: str = "Files"
+
+/// What a new window or tab shows.
+@derive(Copy, Eq, std.Variants) priv enum Opening { Recents, Home, Desktop, Documents, Downloads, Computer }
+priv fn Opening.pick(o: Opening) -> (str, str) {
+    match o {
+        .Recents => ("recents", "Recents"), .Home => ("home", "Home"), .Desktop => ("desktop", "Desktop")
+        .Documents => ("documents", "Documents"), .Downloads => ("downloads", "Downloads")
+        .Computer => ("computer", "Computer")
+    }
+}
+priv fn search_pick(at: file_explorer.browser.screens.SearchIn) -> (str, str) {
+    match at {
+        .Mac => ("mac", "This Mac"), .Folder => ("folder", "The Current Folder")
+        .Last => ("last", "Where the Last Search Did")
+    }
+}
+priv fn side_facts(k: file_explorer.browser.screens.SideKind) -> (str, str) {
+    match k {
+        .Recents => ("sidebar.recents", "Recents"), .Shared => ("sidebar.shared", "Shared")
+        .AirDrop => ("sidebar.airDrop", "AirDrop"), .Home => ("sidebar.home", "Home")
+        .Computer => ("sidebar.computer", "Computer"), .Disks => ("sidebar.disks", "Disks and Servers")
+        .Tags => ("sidebar.tags", "Tags")
+    }
+}
+priv fn look_picks() -> Vec<(str, str)> { [("system", "Like the Mac"), ("light", "Light"), ("dark", "Dark")] }
+fn look_word(look: ui.Appearance) -> str { match look { .System => "system", .Light => "light", .Dark => "dark" } }
+
+priv fn switch_of(id: str, group: str, title: str, words: str, usual: bool) -> settings.Entry {
+    settings.Entry {
+        id: id.clone(), group: group.clone(), title: title.clone(), words: words.clone(), kind: .Switch
+        usual: .On(usual)
+    }
+}
+/// The first of the choices is the usual one.
+priv fn choice_of(id: str, group: str, title: str, words: str, picks: Vec<(str, str)>) -> settings.Entry {
+    settings.Entry {
+        id: id.clone(), group: group.clone(), title: title.clone(), words: words.clone()
+        kind: .Choice([settings.Pick.of(p.0, p.1) for p in picks]), usual: .Word(picks[0].0.clone())
+    }
+}
+priv fn entries() -> Vec<settings.Entry> {
+    let out: Vec<settings.Entry> = [
+        choice_of("window.appearance", GENERAL, "Appearance", "Light, dark, or whichever the Mac has.", look_picks())
+        choice_of(
+            "window.opensWith", GENERAL, "New Windows Show", "Also what a new tab shows."
+            [o.pick() for o in Opening.values()]
+        )
+        switch_of(
+            "window.foldersInTabs", GENERAL, "Open Folders in Tabs"
+            "A folder that opens beside this one gets a tab, and otherwise a window.", true
+        )
+    ]
+    for k in file_explorer.browser.screens.SideKind.values() {
+        let (id, title) = side_facts(k)
+        out.push(switch_of(id, SIDEBAR, title, "", true))
+    }
+    out.push(switch_of(
+        "files.foldersFirst", FILES, "Keep Folders on Top", "When files are sorted by name, in every folder.", false
+    ))
+    out.push(switch_of(
+        "files.askAboutExtensions", FILES, "Warn Before Changing an Extension"
+        "With another extension a file may open in a different app.", true
+    ))
+    out.push(choice_of(
+        "files.searchIn", FILES, "Searches Look In", "Each search can still be told otherwise."
+        [search_pick(at) for at in file_explorer.browser.screens.SearchIn.values()]
+    ))
+    out
+}
+
+/// The window with them, and what the settings file has.
+struct Desk {
+    open: bool = false
+    /// Counts how often somebody asked for it.
+    raised: u64 = 0
+    all: settings.Settings = settings.Settings.new(entries())
+    rows: settings.rows.Rows = settings.rows.Rows.new()
+    /// It hears of changes in the file.
+    follows: bool = false
+}
+enum DeskMsg { Row(settings.rows.Msg), Heard(Vec<settings.Heard>), Close }
+
+/// What the file had before the app had a window.
+fn State.hear_first(mut s: State, heard: settings.Heard) {
+    let _ = s.desk.all.hear(heard)
+    s.look = s.chosen_look()
+}
+priv fn State.chosen_look(s: State) -> ui.Appearance {
+    // The command line counts more, until somebody chooses.
+    if s.told != .System { return s.told }
+    let word = s.desk.all.word("window.appearance")
+    for look in [ui.Appearance.Light, .Dark] { if look_word(look) == word { return look } }
+    .System
+}
+fn State.habits(s: State) -> file_explorer.browser.screens.Habits {
+    let all: view settings.Settings = s.desk.all
+    let search: file_explorer.browser.screens.SearchIn = .Mac
+    let word = all.word("files.searchIn")
+    for at in file_explorer.browser.screens.SearchIn.values() { if search_pick(at).0 == word { search = at } }
+    file_explorer.browser.screens.Habits {
+        folders_first: all.is_on("files.foldersFirst"), asks_about_endings: all.is_on("files.askAboutExtensions")
+        search, beside: if all.is_on("window.foldersInTabs") { .Tab } else { .Window }
+        hides: [k for k in file_explorer.browser.screens.SideKind.values() if !all.is_on(side_facts(k).0)]
+    }
+}
+/// Shows what is chosen now, everywhere.
+fn State.use_settings(mut s: State, now: u64) needs { file_explorer.browser.Folders } {
+    s.look = s.chosen_look()
+    s.desk.rows.fill(s.desk.all)
+    let habits = s.habits()
+    for w in mut s.wins { for t in mut w.tabs { t.browser.follow(habits, now) } }
+}
+fn State.choose(mut s: State, id: str, move to: Option<settings.Value>, now: u64)
+    needs { file_explorer.browser.Folders, settings.Service } {
+    if id == "window.appearance" { s.told = .System }
+    s.desk.all.choose(.Person, id, move to)
+    s.use_settings(now)
+}
+fn State.on_desk(mut s: State, move m: DeskMsg, mut cmds: ui.Cmds<Msg>)
+    needs { file_explorer.browser.Folders, settings.Service } {
+    match move m {
+        .Row(m) => {
+            let change = cmds.scope(|move m: settings.rows.Msg| -> Msg { .Desk(.Row(move m)) }) { mut c =>
+                s.desk.rows.on(s.desk.all, move m, mut c)
+            }
+            if move change is .Some(c) {
+                let settings.Change { key, to } = move c
+                s.choose(key, move to, cmds.now())
+            }
+        }
+        .Heard(news) => {
+            let changed = false
+            for h in news { if s.desk.all.hear(h) { changed = true } }
+            if changed { s.use_settings(cmds.now()) }
+        }
+        .Close => {
+            s.desk.open = false
+            s.step_back(.Settings)
+        }
+    }
+}
+/// Opens it, or brings it to the front.
+fn State.open_settings(mut s: State) {
+    s.desk.open = true
+    s.desk.raised += 1
+    s.desk.rows.fill(s.desk.all)
+}
+
+/// Where a new tab begins. Until the service has said where the person's folders are, that is Recents.
+fn State.start_spot(s: State) -> file_explorer.browser.Spot {
+    let word = s.desk.all.word("window.opensWith")
+    let homes = file_explorer.browser.Homes {}
+    if s.front_tab() is .Some((w, i)) { homes = s.wins[w].tabs[i].browser.homes() }
+    for o in Opening.values() {
+        if o.pick().0 != word { continue }
+        let path = match o {
+            .Recents => return .Recents
+            .Computer => return .Computer
+            .Home => homes.home.clone(), .Desktop => homes.desktop.clone(), .Documents => homes.documents.clone()
+            .Downloads => homes.downloads.clone()
+        }
+        if !path.is_empty() { return .Folder(path) }
+    }
+    .Recents
+}
+
+const SETTINGS_SIZE: ui.Size = ui.Size { w: 560.0, h: 620.0 }
+priv const BESIDE: f32 = 20.0
+
+fn State.draw_settings(s: State, mut v: ui.View<Msg>) {
+    let p = s.tools.palette(v.look())
+    let f = block.Frame { w: v.vw, h: v.vh, buttons: BUTTONS }
+    v.key(CLOSE_KEY, CLOSE_MODS, .Desk(.Close))
+    v.key(.Escape, ui.Mods {}, .Desk(.Close))
+    let look = v.style(ui.Style { clip_children: true, bg: .Some(p.content) })
+    v.stack("settings", ui.Box { w: .Fixed(f.w), h: .Fixed(f.h), style: look }) { mut v =>
+        let bar = file_explorer.browser.screens.INFO_BAR
+        let pad = ui.Insets { left: BESIDE, top: 12.0, right: BESIDE, bottom: 28.0 }
+        kit.scroll.area(
+            mut v, "page", p, ui.Box { h: .Fill }, kit.scroll.Spec { over_top: bar, edge: .Opaque, pad }
+        ) { mut v =>
+            let w = f.w - BESIDE * 2.0 - if v.scrollers_take_room { ui.engine.BAR_ZONE } else { 0.0 }
+            v.col("column", ui.Box { gap: kit.FORM_GAP }) { mut v => s.draw_groups(w, p, mut v) }
+        }
+        file_explorer.browser.screens.draw_window_title(mut v, "Settings", f, p)
+    }
+}
+priv fn State.draw_groups(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let all: view settings.Settings = s.desk.all
+    if all.file(.Person) is .Some(f) {
+        settings.rows.draw_trouble(mut v, f, all.ignored(.Person), p, Option<Msg>.None)
+    }
+    for g in settings.groups(all.entries()) {
+        let shown = [i for i in 0..all.entries().len() if all.entries()[i].group == g]
+        v.scope("group $g", |move m: settings.rows.Msg| -> Msg { .Desk(.Row(move m)) }) { mut v =>
+            s.desk.rows.draw_group(all, g, shown, w, p, mut v)
+        }
+    }
+}

@@ -21,6 +21,7 @@ fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
         .Ok(o) => o
         .Err(problem) => return problem.line()
     }
+    s.told = o.look
     s.look = o.look
     if o.pictures { return "it has no approved pictures" }
     if o.names.len() > 1 { return "one folder at a time" }

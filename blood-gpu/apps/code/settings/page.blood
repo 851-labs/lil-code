@@ -65,7 +65,7 @@ priv fn State.draw_bar(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         let search = kit.Search { w: std.num.max(80.0, room), prompt: name, escape: false }
         kit.search(mut v, "find", s.desk.query, search, p) { move q => .Desk(.Search(move q)) }
         if scopes {
-            let chosen: u64 = if s.desk.scope == .Project { 1 } else { 0 }
+            let chosen: u64 = if s.desk.rows.scope == .Project { 1 } else { 0 }
             kit.segmented(mut v, "scope", "Whose Settings", sides, [chosen], kit.Segmented {}, p) { i =>
                 .Desk(.Look(if i == 1 { .Project } else { .Person }))
             }
@@ -85,104 +85,24 @@ priv fn State.draw_nothing(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 priv fn State.draw_sheet(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     match s.desk.sheet {
         .Keys => {
-            draw_trouble(s.keys, [], p, mut v)
+            settings.rows.draw_trouble(mut v, s.keys, [], p, .Some(.Desk(.OpenFile)))
             s.draw_commands(w, p, mut v)
         }
         .Settings => {
-            if s.settings.file(s.desk.scope) is .Some(f) { draw_trouble(f, s.settings.ignored(s.desk.scope), p, mut v) }
+            let scope = s.desk.rows.scope
+            if s.settings.file(scope) is .Some(f) {
+                settings.rows.draw_trouble(mut v, f, s.settings.ignored(scope), p, .Some(.Desk(.OpenFile)))
+            }
             for g in s.found_groups() {
                 v.col("section $g", ui.Box {}) { mut v =>
-                    kit.form_group(mut v, "group", g, "", w, p) { mut v =>
-                        let first = true
-                        for i in s.found(g) {
-                            s.draw_entry(s.settings.entries()[i], first, w, p, mut v)
-                            first = false
-                        }
+                    v.scope("rows", |move m: settings.rows.Msg| -> Msg { .Desk(.Row(move m)) }) { mut v =>
+                        s.desk.rows.draw_group(s.settings, g, s.found(g), w, p, mut v)
                     }
                 }
             }
         }
     }
 }
-/// What is wrong with a file, over everything that comes from it.
-priv fn draw_trouble(f: settings.File, ignored: Vec<str>, p: kit.Palette, mut v: ui.View<Msg>) {
-    let fault = f.fault()
-    if !fault.is_empty() {
-        let c = kit.Callout {
-            kind: .Error, title: "${f.place.name()} has an error"
-            text: "$fault. Until it is repaired, the last settings hold and nothing here can be changed."
-            action: "Open File"
-        }
-        kit.callout(mut v, "fault", c, p, .Some(.Desk(.OpenFile)), .None)
-    } else if !f.problem.is_empty() {
-        kit.callout(mut v, "problem", kit.Callout { kind: .Warning, text: f.problem.clone() }, p, .None, .None)
-    }
-    if !ignored.is_empty() {
-        let c = kit.Callout {
-            kind: .Warning, title: "Some lines don’t count", text: std.text.join(ignored, "\n"), action: "Open File"
-        }
-        kit.callout(mut v, "ignored", c, p, .Some(.Desk(.OpenFile)), .None)
-    }
-}
-
-/// Beside a row whose value isn't the usual one.
-priv fn mark(changed: bool, p: kit.Palette, mut v: ui.View<Msg>) {
-    if !changed { return }
-    let look = ui.Style { bg: .Some(p.accent), radius: 1.5, blocks_input: false }
-    kit.ornament(mut v, "changed", ui.Rect.new(3.0, 10.0, 3.0, p.m.form_row - 20.0), look) { mut _v => }
-}
-priv fn State.draw_entry(
-    s: State, e: settings.Entry, first: bool, w: f32, p: kit.Palette, mut v: ui.View<Msg>
-) {
-    let scope = s.desk.scope
-    let id = e.id.clone()
-    let value = s.settings.at(scope, id)
-    let changed = s.settings.chosen(scope, id) is .Some(_)
-    let enabled = s.settings.file(scope) is .Some(f) && f.broken is .None
-    let detail = e.words.clone()
-    if scope == .Person && s.settings.chosen(.Project, id) is .Some(own) {
-        detail = "$detail This project has its own: ${e.shown(own)}."
-    }
-    v.stack(id, ui.Box { h: .Hug }) { mut v =>
-        kit.form_row(mut v, "row", kit.FormRow { title: e.title.clone(), detail, first, w }, p) { mut v =>
-            v.row("end", ui.Box { w: .Hug, gap: kit.SPACE_S, align: .Center }) { mut v =>
-                if changed { reset(mut v, e.title, enabled, p, .Desk(.Reset(id.clone()))) }
-                match e.kind {
-                    .Switch => {
-                        let look = kit.Switch { size: .Small, use: kit.Use { enabled } }
-                        kit.switch(mut v, "control", e.title, value == .On(true), look, p) { on =>
-                            .Desk(.Switch(id.clone(), on))
-                        }
-                    }
-                    .Number(limits) => if s.desk.numbers.find_index({ n => n.0 == id }) is .Some(i) {
-                        let look = number_look(limits, enabled)
-                        kit.number_field(mut v, "control", e.title, s.desk.numbers[i].1, look, p) { move m =>
-                            .Desk(.Number(id.clone(), move m))
-                        }
-                    }
-                    .Choice(picks) => {
-                        let wide: f32 = 0.0
-                        for one in picks {
-                            wide = std.num.max(wide, kit.popup_width(mut v, one.title, kit.Popup {}, p.m))
-                        }
-                        let look = kit.Popup { w: wide, use: kit.Use { enabled } }
-                        kit.popup(mut v, "control", e.title, e.shown(value), look, p, .Desk(.Ask(id.clone())))
-                    }
-                }
-                if s.desk.back == id {
-                    let at = v.scope_id().child("control")
-                    v.tell(.Desk(.Back(if e.kind is .Number(_) { kit.field_id(at) } else { kit.touch_id(at) })))
-                }
-            }
-        }
-        mark(changed, p, mut v)
-    }
-}
-priv fn reset(mut v: ui.View<Msg>, title: str, enabled: bool, p: kit.Palette, move msg: Msg) {
-    let look = kit.Button { size: .Small, name: "Reset $title", use: kit.Use { enabled } }
-    kit.button(mut v, "reset", "Reset", look, p, move msg)
-}
-
 priv fn State.draw_commands(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let all = s.found_commands()
     if all.is_empty() { return }
@@ -204,7 +124,9 @@ priv fn State.draw_commands(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg
                 let row = kit.FormRow { title: c.title.clone(), detail, first: i == 0, w }
                 kit.form_row(mut v, "row", row, p) { mut v =>
                     v.row("end", ui.Box { w: .Hug, gap: kit.SPACE_S, align: .Center }) { mut v =>
-                        if changed { reset(mut v, "Keys for ${c.title}", enabled, p, .Desk(.ResetKeys(id.clone()))) }
+                        if changed {
+                            settings.rows.reset(mut v, "Keys for ${c.title}", enabled, p, .Desk(.ResetKeys(id.clone())))
+                        }
                         if numbers {
                             let ink = ui.Style { font: p.font(.Body), color: .Some(p.secondary) }
                             v.text("keys", number_keys(keys), v.style(ink))
@@ -217,7 +139,7 @@ priv fn State.draw_commands(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg
                         if s.desk.back == id { v.tell(.Desk(.Back(kit.touch_id(v.scope_id().child("keys"))))) }
                     }
                 }
-                mark(changed, p, mut v)
+                if changed { settings.rows.mark(mut v, p) }
             }
         }
     }

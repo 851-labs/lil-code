@@ -1,0 +1,93 @@
+/// What the settings of the app change in every browser.
+namespace file_explorer.browser.screens
+
+/// Gives browser 1 these habits, as the host does.
+priv fn adopt(mut d: kit.testing.Desk<Page, Told>, h: Habits) {
+    let world = std.mem.replace(mut d.page.disks[0].world, file_explorer.browser.samples.BrowserWorld.new("/"))
+    let held = std.sync.Mutex.new(move world)
+    provide { file_explorer.browser.samples.MockFolders(held) } {
+        d.page.disks[0].blocks[1].follow(h, d.scene.now_ns)
+    }
+    d.page.disks[0].world = std.sync.Mutex.into_inner(move held)
+    // Anything makes the page take the answer.
+    run(mut d, 1, "nothing")
+}
+priv fn renamed(mut d: kit.testing.Desk<Page, Told>, to: str) {
+    choose(mut d, 1, "$HOME/Documents/Lease.pdf")
+    run(mut d, 1, "rename")
+    d.frames(10)
+    key(mut d, .Char { ch: 'a' }, ui.Mods { cmd: true })
+    d.kind(to)
+    key(mut d, .Enter)
+}
+priv fn rows(d: kit.testing.Desk<Page, Told>) -> Vec<str> {
+    [i.title.clone() for i in d.page.disks[0].blocks[1].side_rows()]
+}
+
+test "folders come first by name, and by nothing else" {
+    let d = opened(.List)
+    let usual = names(d, 1)
+    adopt(mut d, Habits { folders_first: true })
+    let first = names(d, 1)
+    assert first != usual && first[0] == "Recipes" && first[3] == "Budget 2026.numbers"
+    // The folder's own view stays as it was.
+    assert !d.page.disks[0].blocks[1].order.folders_first
+    run(mut d, 1, "sort-size")
+    let by_size = names(d, 1)
+    adopt(mut d, Habits {})
+    assert names(d, 1) == by_size
+    run(mut d, 1, "sort-name")
+    assert names(d, 1) == usual
+}
+test "the side bar leaves out what isn't wanted, and keeps the favorites and the Trash" {
+    let d = opened(.List)
+    let all = rows(d)
+    for word in ["Recents", "AirDrop", "Tags", "Red", "Macintosh HD", "Locations"] { assert all.contains(word) }
+    adopt(mut d, Habits { hides: [k for k in SideKind.values()] })
+    let few = rows(d)
+    for word in ["Recents", "AirDrop", "Tags", "Red", "Macintosh HD", "sam"] { assert !few.contains(word) }
+    assert few.contains("Documents") && few.contains("Trash")
+}
+test "a new search looks where the settings say" {
+    let d = opened(.List)
+    adopt(mut d, Habits { search: .Folder })
+    run(mut d, 1, "find")
+    assert !d.page.disks[0].blocks[1].everywhere
+    run(mut d, 1, "find-end")
+    adopt(mut d, Habits { search: .Last })
+    d.say(Told { at: 1, msg: .Everywhere(true) })
+    run(mut d, 1, "find")
+    assert d.page.disks[0].blocks[1].everywhere
+    run(mut d, 1, "find-end")
+    adopt(mut d, Habits { search: .Folder })
+    // Asking for the field again changes nothing in a search that is open.
+    run(mut d, 1, "find")
+    d.say(Told { at: 1, msg: .Everywhere(true) })
+    run(mut d, 1, "find")
+    assert d.page.disks[0].blocks[1].everywhere
+}
+test "a file gets another ending only after a question, unless the settings say otherwise" {
+    let path = "$HOME/Documents/Lease.pdf"
+    for to in ["Lease.txt", "Lease", "Lease.pdf.txt"] {
+        let d = opened(.List)
+        renamed(mut d, to)
+        assert d.scene.menus.dialogs.len() == 1 && has(d, path) && !has(d, "$HOME/Documents/$to")
+        d.say(Told { at: 1, msg: .Named { path: path.clone(), name: to.clone() } })
+        assert has(d, "$HOME/Documents/$to") && !has(d, path)
+    }
+    let d = opened(.List)
+    renamed(mut d, "Flat.pdf")
+    assert d.scene.menus.dialogs.is_empty() && has(d, "$HOME/Documents/Flat.pdf")
+    let d = opened(.List)
+    adopt(mut d, Habits { asks_about_endings: false })
+    renamed(mut d, "Lease.txt")
+    assert d.scene.menus.dialogs.is_empty() && has(d, "$HOME/Documents/Lease.txt")
+    // A folder has no ending, whatever dots are in its name.
+    let d = opened(.List)
+    choose(mut d, 1, "$HOME/Documents/Travel")
+    run(mut d, 1, "rename")
+    d.frames(10)
+    d.kind("Travel.old")
+    key(mut d, .Enter)
+    assert d.scene.menus.dialogs.is_empty() && has(d, "$HOME/Documents/Travel.old")
+}

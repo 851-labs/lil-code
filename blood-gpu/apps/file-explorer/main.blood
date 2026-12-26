@@ -67,6 +67,8 @@ pub fn main() -> u8 {
             if s.first.is_empty() { s.first = home.clone() }
             let (line, way) = file_explorer.browser.live.line()
             let (views_line, views_way) = file_explorer.views.live.line()
+            let (kept_line, kept_way) = settings.files.line()
+            for heard in settings.files.read_now(data) { s.hear_first(heard) }
             provide {
                 std.tasks.PoolTasks, bell.Mac, bell.Ringing, file_explorer.browser.live.Mac,
                 file_explorer.browser.live.Hands, file_explorer.browser.live.Shovel
@@ -78,9 +80,12 @@ pub fn main() -> u8 {
                     defer std.tasks.Task.cancel(move work)
                     let keeping = fork { file_explorer.views.live.serve(views_way, data) }
                     defer std.tasks.Task.cancel(move keeping)
+                    let minding = fork { settings.files.serve(kept_way, data) }
+                    defer std.tasks.Task.cancel(move minding)
                     provide {
                         file_explorer.browser.live.Files(file_explorer.browser.live.FilesLink.new(line))
                         file_explorer.views.live.Views(file_explorer.views.live.ViewsLink.new(views_line))
+                        settings.files.Settings(settings.files.SettingsLink.new(kept_line))
                         file_explorer.pictures.Mac
                     } {
                         provide { file_explorer.browser.live.NotedOpener(notes) } {
@@ -117,20 +122,25 @@ pub fn main() -> u8 {
                         if !file_explorer.views.live.Works.settle(until) {
                             std.sys.Stdio.eprintln("file-explorer: the last changes of the views weren't saved")
                         }
+                        if !settings.files.Works.settle(until) {
+                            std.sys.Stdio.eprintln("file-explorer: the last changes of the settings weren't saved")
+                        }
                     }
                 }
             }
             line.close(move way)
             views_line.close(move views_way)
+            kept_line.close(move kept_way)
             for one in std.sync.Mutex.into_inner(move notes) { std.sys.Stdio.eprintln("file-explorer: would $one") }
         } else {
             let held = std.sync.Mutex.new(file_explorer.browser.samples.BrowserWorld.sample())
             let views = std.sync.Mutex.new(file_explorer.views.samples.ViewsWorld.new())
+            let kept = std.sync.Mutex.new(settings.samples.SettingsWorld.new())
             provide {
                 file_explorer.browser.samples.MockFolders(held), file_explorer.browser.samples.MockJobs(held)
                 file_explorer.browser.samples.MockErase(held), file_explorer.browser.samples.MockOpener(held)
                 file_explorer.browser.samples.MockNews(held), file_explorer.views.samples.ViewsMock(views),
-                file_explorer.pictures.Samples
+                file_explorer.pictures.Samples, settings.samples.SettingsMock(kept)
                 file_explorer.outside.samples.QuickLookMock(looks), file_explorer.outside.samples.ClipboardMock(board)
                 file_explorer.outside.samples.SharingMock(sharing), file_explorer.outside.samples.DragsMock(hands)
             } {
@@ -141,6 +151,7 @@ pub fn main() -> u8 {
             }
             let _ = std.sync.Mutex.into_inner(move held)
             let _ = std.sync.Mutex.into_inner(move views)
+            let _ = std.sync.Mutex.into_inner(move kept)
         }
         let _ = std.sync.Mutex.into_inner(move looks)
         let _ = std.sync.Mutex.into_inner(move board)
@@ -159,7 +170,7 @@ priv fn turn_on_disk(
         file_explorer.browser.Opener, file_explorer.browser.News
         file_explorer.outside.QuickLook, file_explorer.outside.Clipboard, file_explorer.outside.Sharing,
         file_explorer.outside.Drags
-        file_explorer.pictures.Service, file_explorer.views.Service
+        file_explorer.pictures.Service, file_explorer.views.Service, settings.Service
         ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock
         std.sys.Fs, std.sys.Stdio
     } {
@@ -173,13 +184,18 @@ priv fn turn(mut s: State, id: WinId, mut sh: ui.Window, mut w: ui.Scene<Msg>, t
         file_explorer.browser.Opener, file_explorer.browser.News
         file_explorer.outside.QuickLook, file_explorer.outside.Clipboard, file_explorer.outside.Sharing,
         file_explorer.outside.Drags
-        file_explorer.pictures.Service, file_explorer.views.Service
+        file_explorer.pictures.Service, file_explorer.views.Service, settings.Service
         ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock
         std.sys.Fs, std.sys.Stdio
     } {
     let news = file_explorer.browser.News.take()
     if !news.is_empty() {
         ui.dispatch_with(mut w, mut s, .Heard(move news), |s, mut v| draw_window(id, s, mut v), on)
+        return (false, 0)
+    }
+    let chosen = settings.Service.take()
+    if !chosen.is_empty() {
+        ui.dispatch_with(mut w, mut s, .Desk(.Heard(move chosen)), |s, mut v| draw_window(id, s, mut v), on)
         return (false, 0)
     }
     let views = file_explorer.views.Service.take()

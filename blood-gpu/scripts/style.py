@@ -68,7 +68,6 @@ GALLERIES = {"pixelbook": "chat", "file-trial": "file-explorer"}
 ALONE = {
     "pkg/appkit": "only the kit's tests use it",
     "pkg/file_icons": "a set of icons for any app, which Miso UI shows",
-    "pkg/settings/files": "the chat keeps its preferences with it once it has a main",
     "pkg/shell": "no app uses it yet",
 }
 # Enums of which a place picks a few, like numbers or words: a new one changes nothing for the others.

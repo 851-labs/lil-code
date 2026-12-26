@@ -8,13 +8,18 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         file_explorer.browser.Opener, file_explorer.browser.News
         file_explorer.outside.QuickLook, file_explorer.outside.Clipboard, file_explorer.outside.Sharing,
         file_explorer.outside.Drags
-        file_explorer.pictures.Service, file_explorer.views.Service
+        file_explorer.pictures.Service, file_explorer.views.Service, settings.Service
     } {
     s.handle(move msg, mut cmds)
     loop {
         let news = file_explorer.browser.News.take()
         if news.is_empty() { break }
         s.hear(news, mut cmds)
+    }
+    loop {
+        let heard = settings.Service.take()
+        if heard.is_empty() { break }
+        s.on_desk(.Heard(move heard), mut cmds)
     }
     s.is_unsaved = !(file_explorer.views.Service.saving() is .Done)
     s.show_bar(mut cmds)
@@ -27,10 +32,21 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
         file_explorer.browser.Opener
         file_explorer.outside.QuickLook, file_explorer.outside.Clipboard, file_explorer.outside.Sharing,
         file_explorer.outside.Drags
-        file_explorer.pictures.Service, file_explorer.views.Service
+        file_explorer.pictures.Service, file_explorer.views.Service, settings.Service
     } {
     match move msg {
-        .Start => for id in [w.id for w in s.wins if w.tabs.is_empty()] { s.add(id, s.start_spot(), true) }
+        .Start => {
+            if !s.desk.follows {
+                s.desk.follows = true
+                s.desk.all.follow(.None)
+            }
+            for id in [w.id for w in s.wins if w.tabs.is_empty()] {
+                let first = std.mem.take(mut s.first)
+                let begins = first.is_empty()
+                s.add(id, if begins { s.start_spot() } else { .Folder(move first) }, true)
+                if begins && s.front_tab() is .Some((w, i)) { s.waits = .Some(s.wins[w].tabs[i].id) }
+            }
+        }
         .In(id, m) => {
             let .Some((w, i)) = s.at(id) else { return }
             let asks = cmds.scope(|move m: file_explorer.browser.screens.Msg| -> Msg { .In(id, move m) }) { mut c =>
@@ -49,7 +65,8 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
         .At(id, m) => s.on_win(id, move m, mut cmds)
         .Close { tabs, stops } => s.close(tabs, stops, mut cmds)
         .Detach(tab) => s.detach(tab)
-        .Look(look) => s.look = look
+        .Look(look) => s.choose("window.appearance", .Some(.Word(look_word(look))), cmds.now())
+        .Desk(m) => s.on_desk(move m, mut cmds)
         .ToggleHud => s.tools.toggle_hud()
         .Front(id) => {
             s.front = id
@@ -182,9 +199,6 @@ priv fn State.inform(mut s: State, paths: Vec<str>) needs {
     }
 }
 
-priv fn State.start_spot(s: State) -> file_explorer.browser.Spot {
-    if s.first.is_empty() { .Recents } else { .Folder(s.first.clone()) }
-}
 /// Another tab after the one that shows in the window `win`. A program has to say `front` to come before the person.
 priv fn State.add(mut s: State, win: u64, move at: file_explorer.browser.Spot, front: bool)
     needs { file_explorer.browser.Folders, file_explorer.pictures.Service, file_explorer.views.Service } {
@@ -192,7 +206,9 @@ priv fn State.add(mut s: State, win: u64, move at: file_explorer.browser.Spot, f
     // A new window looks like the one in front.
     let b = if s.at(s.wins[w].shown) is .Some((_, i)) { s.wins[w].tabs[i].browser.like(at) } else {
         if s.front_tab() is .Some((l, i)) { s.wins[l].tabs[i].browser.like(at) } else {
-            file_explorer.browser.screens.State.new(at, s.clock)
+            let b = file_explorer.browser.screens.State.new(at, s.clock)
+            b.follow(s.habits(), 0)
+            move b
         }
     }
     b.start()
@@ -325,12 +341,13 @@ priv fn State.run(mut s: State, win: u64, command: str, mut cmds: ui.Cmds<Msg>)
                 let _ = s.open_window()
                 s.put(s.wins.len() - 1, Tab { id: s.number(), browser: move look }, true)
             }
-            .NewTab => s.add(win, s.wins[w].tabs[i].browser.spot(), true)
+            .NewTab => s.add(win, s.start_spot(), true)
             .CloseTab => s.close([shown], [], mut cmds)
             .NextTab => s.wins[w].show(s.wins[w].tabs[(i + 1) % n].id)
             .PreviousTab => s.wins[w].show(s.wins[w].tabs[(i + n - 1) % n].id)
             .Detach => s.detach(shown)
             .Merge => s.merge(win)
+            .Settings => s.open_settings()
             .CloseWindow if s.wins.len() > 1 => s.close([t.id for t in s.wins[w].tabs], [], mut cmds)
             .CloseWindow | .Quit => {
                 let writes = false
@@ -377,6 +394,13 @@ priv fn State.hear(mut s: State, news: Vec<file_explorer.browser.Heard>, mut cmd
             }
             s.answer(id, move asks, mut cmds)
         }
+        // Now it is known where the first tab was meant to begin.
+        if h.event is .Places { .. } && std.mem.replace(mut s.waits, .None) is .Some(id) && s.at(id) is .Some((w, i)) {
+            let spot = s.start_spot()
+            cmds.scope(|move m: file_explorer.browser.screens.Msg| -> Msg { .In(id, move m) }) { mut c =>
+                s.wins[w].tabs[i].browser.begin_at(spot, mut c)
+            }
+        }
     }
 }
 /// What only the window can do for the browser with this number.
@@ -394,7 +418,12 @@ priv fn State.answer(mut s: State, id: u64, move asks: Vec<block.Ask>, mut cmds:
                 let ticket = file_explorer.browser.Opener.open(paths, .None)
                 s.wins[w].tabs[i].browser.expect(ticket)
             }
-            .Another { at, front } => s.add(win, .Folder(move at), front)
+            .Another { at, front } => if s.desk.all.is_on("window.foldersInTabs") { s.add(win, .Folder(move at), front) } else {
+                let b = s.wins[w].tabs[i].browser.like(.Folder(move at))
+                b.start()
+                let _ = s.open_window()
+                s.put(s.wins.len() - 1, Tab { id: s.number(), browser: move b }, true)
+            }
             .Reveal(path) => s.add(win, .Folder(file_explorer.browser.folder_of(path)), true)
             .Info(paths) => if paths.len() > file_explorer.browser.screens.INFO_MOST { s.sum_up(id, paths) } else {
                 s.inform(paths)

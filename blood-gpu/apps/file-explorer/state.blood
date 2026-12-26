@@ -2,11 +2,11 @@
 namespace file_explorer
 
 /// A window with browsers, Get Info of one file and of many together, and the view options of the tab in front.
-@derive(Copy, Eq) enum WinId { Main(u64), Info(u64), Summary(u64), Options }
+@derive(Copy, Eq) enum WinId { Main(u64), Info(u64), Summary(u64), Options, Settings }
 
 /// What a window does itself. The rest is up to the browser that shows.
 @derive(Copy, Eq, std.Variants) enum Act {
-    NewWindow, NewTab, CloseTab, NextTab, PreviousTab, Detach, Merge, CloseWindow, Quit
+    NewWindow, NewTab, CloseTab, NextTab, PreviousTab, Detach, Merge, CloseWindow, Settings, Quit
 }
 fn Act.command(a: Act) -> kit.commands.Command {
     let (id, title, keys) = match a {
@@ -16,6 +16,7 @@ fn Act.command(a: Act) -> kit.commands.Command {
         .PreviousTab => ("window-previous-tab", "Show Previous Tab", "ctrl+shift+tab, shift+cmd+[")
         .Detach => ("window-detach", "Move Tab to New Window", ""), .Merge => ("window-merge", "Merge All Windows", "")
         .CloseWindow => ("window-close", "Close Window", "shift+cmd+w")
+        .Settings => ("window-settings", "Settings…", "cmd+,")
         .Quit => ("window-quit", "Quit File Explorer", "cmd+q")
     }
     let c = kit.commands.Command.new(id, title)
@@ -49,6 +50,8 @@ pub enum Msg {
     Info(u64, file_explorer.browser.screens.InfoMsg), CloseInfo(u64)
     Summary(u64, file_explorer.browser.screens.SummaryMsg), CloseSummary(u64)
     CloseOptions
+    /// About the settings and their window.
+    Desk(DeskMsg)
     /// About quitting while views are saved.
     End(EndMsg)
     /// News of the views that were kept.
@@ -95,11 +98,16 @@ struct SummaryWindow { id: u64, summary: file_explorer.browser.screens.Summary }
 pub struct State {
     /// Follows the Mac unless told otherwise.
     look: ui.Appearance = .System
+    /// The look that the command line asked for.
+    told: ui.Appearance = .System
+    desk: Desk = Desk {}
     tools: replay.tools.Tools = replay.tools.Tools.new()
     /// An answer of the disk is still to come.
     is_busy: bool = false
-    /// The folder of the command line.
+    /// The folder of the command line, for the first tab.
     first: str = ""
+    /// The first tab, which began before anybody knew where the person's folders are.
+    waits: Option<u64> = .None
     clock: file_explorer.browser.Clock
     /// The first one opens without tabs, and `Start` gives it one.
     wins: Vec<Win> = [Win { id: 1 }]

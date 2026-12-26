@@ -5,7 +5,7 @@ namespace file_explorer
 fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let .Some((w, i)) = s.front_tab() else { return }
     let o = s.wins[w].tabs[i].browser.offer()
-    if s.front is .Info(_) | .Summary(_) {
+    if s.front is .Info(_) | .Summary(_) | .Settings {
         // They would be about files in the window behind. Undo says what it takes back, and a text has its own.
         for c in mut o.commands { if c.id != "undo" && c.id != "redo" { c.available = false } }
         let writes = s.infos.any({ i => s.front == .Info(i.id) && i.info.is_writing() })
@@ -36,6 +36,8 @@ priv fn State.menus(s: State, o: block.Offer) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     m.menu("File Explorer") { mut a =>
         a.standard(.About)
+        a.line()
+        s.item(mut a, .Settings)
         a.line()
         a.standard(.Hide)
         a.standard(.HideOthers)

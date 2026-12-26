@@ -78,7 +78,7 @@ fn State.chose_in_column(mut s: State, now: u64) needs { file_explorer.browser.F
 priv fn State.open_column(mut s: State, path: str, now: u64) needs { file_explorer.browser.Folders } {
     if s.deep_at(path) is .Some(_) { return }
     if !s.columns.open(path, [], now) { return }
-    let ticket = file_explorer.browser.Folders.look(.Folder(path.clone()), s.order)
+    let ticket = file_explorer.browser.Folders.look(.Folder(path.clone()), s.sorting())
     s.deep.push(Deep { path: path.clone(), listing: file_explorer.browser.Listing.new(ticket) })
 }
 /// Whether it was for one of the columns behind the first, or for a folder that is open in the list.
