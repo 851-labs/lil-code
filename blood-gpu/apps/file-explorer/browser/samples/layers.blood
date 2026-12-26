@@ -133,16 +133,11 @@ fn BrowserWorld.resolved(w: BrowserWorld, path: str, from: str) -> str {
 @derive(Eq) pub enum Call {
     Look { at: file_explorer.browser.Spot, order: file_explorer.browser.Order }
     Arrange { ticket: core.Ticket, order: file_explorer.browser.Order }
-    Leave(core.Ticket), Begin(file_explorer.browser.Work)
-    Settle { job: core.Ticket, choice: file_explorer.browser.Choice, all: bool }
-    Stop(core.Ticket), EmptyTrash, Erase(Vec<str>), Resolve { path: str, from: str }, Details(str), Measure(str)
-    Open { paths: Vec<str>, app: Option<str> }
-    Apps(str), Eject(str), Places, Favor(Vec<str>)
+    Leave(core.Ticket), Resolve { path: str, from: str }, Details(str), Measure(str), Apps(str), Places
 }
+/// The calls that `TestFolders` noted.
 pub struct BrowserNotes {
     pub calls: Vec<Call> = []
-    /// What `take` gives next.
-    pub coming: Vec<file_explorer.browser.Heard> = []
     priv made: u64 = 0
 }
 pub fn BrowserNotes.new() -> BrowserNotes { BrowserNotes {} }
@@ -152,8 +147,7 @@ priv fn BrowserNotes.note(mut n: BrowserNotes, move call: Call) -> core.Ticket {
     core.Ticket.new(n.made)
 }
 
-// These note each call and answer what the test puts in `coming`. The first ticket is 1.
-
+/// Notes each call of a view that only reads. The first ticket is 1.
 pub layer TestFolders(held: view Mutex<BrowserNotes>): file_explorer.browser.Folders {
     fn look(at: file_explorer.browser.Spot, order: file_explorer.browser.Order) -> core.Ticket {
         held.with { mut n => n.note(.Look { at: at.clone(), order }) }
@@ -169,27 +163,4 @@ pub layer TestFolders(held: view Mutex<BrowserNotes>): file_explorer.browser.Fol
     fn measure(path: str) -> core.Ticket { held.with { mut n => n.note(.Measure(path.clone())) } }
     fn apps(path: str) -> core.Ticket { held.with { mut n => n.note(.Apps(path.clone())) } }
     fn places() { held.with { mut n => n.calls.push(.Places) } }
-}
-pub layer TestJobs(held: view Mutex<BrowserNotes>): file_explorer.browser.Jobs {
-    fn begin(work: file_explorer.browser.Work) -> core.Ticket { held.with { mut n => n.note(.Begin(work.clone())) } }
-    fn settle(job: core.Ticket, choice: file_explorer.browser.Choice, all: bool) {
-        held.with { mut n => n.calls.push(.Settle { job, choice, all }) }
-    }
-    fn stop(job: core.Ticket) { held.with { mut n => n.calls.push(.Stop(job)) } }
-}
-pub layer TestErase(held: view Mutex<BrowserNotes>): file_explorer.browser.Erase {
-    fn empty_trash() -> core.Ticket { held.with { mut n => n.note(.EmptyTrash) } }
-    fn erase(doomed: file_explorer.browser.Doomed) -> core.Ticket {
-        held.with { mut n => n.note(.Erase(doomed.paths())) }
-    }
-}
-pub layer TestOpener(held: view Mutex<BrowserNotes>): file_explorer.browser.Opener {
-    fn open(paths: Vec<str>, app: Option<str>) -> core.Ticket {
-        held.with { mut n => n.note(.Open { paths: paths.clone(), app: app.clone() }) }
-    }
-    fn eject(path: str) -> core.Ticket { held.with { mut n => n.note(.Eject(path.clone())) } }
-    fn favor(folders: Vec<str>) { held.with { mut n => n.calls.push(.Favor(folders.clone())) } }
-}
-pub layer TestNews(held: view Mutex<BrowserNotes>): file_explorer.browser.News {
-    fn take() -> Vec<file_explorer.browser.Heard> { held.with { mut n => std.mem.replace(mut n.coming, []) } }
 }

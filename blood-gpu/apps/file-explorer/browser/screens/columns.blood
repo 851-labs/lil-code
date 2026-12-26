@@ -2,7 +2,7 @@
 namespace file_explorer.browser.screens
 
 /// The folder of a column behind the first.
-pub struct Deep { pub path: str, pub listing: file_explorer.browser.Listing }
+struct Deep { path: str, listing: file_explorer.browser.Listing }
 
 /// The first column is of the place that is shown, which needn't be a folder.
 fn State.root(s: State) -> str { if s.spot is .Folder(path) { path.clone() } else { "place" } }
@@ -95,8 +95,7 @@ fn State.heed_columns(mut s: State, move out: kit.columns.Out, mut cmds: ui.Cmds
     needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.Drags } {
     match move out {
         .Chose => {
-            s.coming = []
-            s.renames_coming = false
+            s.next = .Nothing
             s.chose_in_column(cmds.now())
         }
         // A folder is open already.

@@ -2,6 +2,7 @@
 /// folder, history, choice, undo and keyboard, and hears only the answers with a ticket of its own.
 namespace file_explorer.browser.screens
 
+/// What happens in a browser. The host sends it back to the one it came from.
 pub enum Msg {
     Side(kit.navigation.Msg)
     Grip(kit.panes.DividerMsg)
@@ -65,89 +66,95 @@ struct Job {
     title: str
     then: Then = .Choose
     progress: file_explorer.browser.Progress = file_explorer.browser.Progress {}
-    /// When it was seen first, and whether it takes long enough to be shown.
-    since: Option<u64> = .None
-    late: bool = false
+    seen: Seen = .Not
 }
+/// `Since` the first frame after it began, and `Late` once it takes long enough to be shown.
+@derive(Copy, Eq) enum Seen { Not, Since(u64), Late }
 /// What happens to the new files when it is done.
 @derive(Copy, Eq) enum Then { Nothing, Choose, Rename }
 
+/// One browser.
 pub struct State {
-    pub spot: file_explorer.browser.Spot
-    pub look: file_explorer.views.Look = .Icons
-    pub order: file_explorer.browser.Order = file_explorer.browser.Order { group: .None }
+    priv spot: file_explorer.browser.Spot
+    priv look: file_explorer.views.Look = .Icons
+    priv order: file_explorer.browser.Order = file_explorer.browser.Order { group: .None }
     /// What is there, once something was asked for.
-    pub listing: Option<file_explorer.browser.Listing> = .None
-    pub back: Vec<Visit> = []
-    pub ahead: Vec<Visit> = []
+    priv listing: Option<file_explorer.browser.Listing> = .None
+    priv back: Vec<Visit> = []
+    priv ahead: Vec<Visit> = []
 
-    pub places: Vec<file_explorer.browser.Place> = []
-    pub homes: file_explorer.browser.Homes = file_explorer.browser.Homes {}
-    pub side: kit.navigation.State = new_side()
-    pub side_on: bool = true
-    pub side_width: f32 = SIDE_WIDTH
-    pub slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: SIDE_WIDTH })
-    pub grip: kit.panes.Divider = kit.panes.Divider.new()
+    priv places: Vec<file_explorer.browser.Place> = []
+    priv homes: file_explorer.browser.Homes = file_explorer.browser.Homes {}
+    priv side: kit.navigation.State = new_side()
+    priv side_on: bool = true
+    priv side_width: f32 = SIDE_WIDTH
+    priv slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: SIDE_WIDTH })
+    priv grip: kit.panes.Divider = kit.panes.Divider.new()
 
-    pub list: kit.table.State = new_list()
-    pub grid: kit.grid.State = new_grid()
-    pub columns: kit.columns.State = kit.columns.State.new("Files", kit.columns.Options {})
+    priv list: kit.table.State = new_list()
+    priv grid: kit.grid.State = new_grid()
+    priv columns: kit.columns.State = kit.columns.State.new("Files", kit.columns.Options {})
     /// The folders of the columns after the first.
-    pub deep: Vec<Deep> = []
-    pub gallery: kit.gallery.State = kit.gallery.State.new("Files", kit.gallery.Options { empty: "" })
-    pub carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    priv deep: Vec<Deep> = []
+    priv gallery: kit.gallery.State = kit.gallery.State.new("Files", kit.gallery.Options { empty: "" })
+    priv carry: kit.reorder.Carry = kit.reorder.Carry.new()
     /// Files of this browser that macOS drags, and files that are over it.
-    pub lent: Option<Lent> = .None
-    pub over: Option<Coming> = .None
+    priv lent: Option<Lent> = .None
+    priv over: Option<Coming> = .None
     /// Files that are dragged inside the window. Their folder may be out of sight by now.
-    pub lifted: Vec<str> = []
+    priv lifted: Vec<str> = []
     /// The place of the side bar or the path that they are over.
-    pub aim: Option<Aim> = .None
-    pub path_bar: bool = true
-    pub status_bar: bool = false
+    priv aim: Option<Aim> = .None
+    priv path_bar: bool = true
+    priv status_bar: bool = false
 
-    pub past: file_explorer.browser.Past = file_explorer.browser.Past.new()
+    priv past: file_explorer.browser.Past = file_explorer.browser.Past.new()
     /// Where the pictures of the files come from.
-    pub pictures: file_explorer.pictures.Source = file_explorer.pictures.Source.none()
-    pub viewing: Viewing = Viewing {}
-    pub tagger: Tagger = Tagger.new()
-    pub renamer: Renamer = Renamer.new()
-    pub going: Going = Going.new()
-    pub questions: Questions = Questions.new()
+    priv pictures: file_explorer.pictures.Source = file_explorer.pictures.Source.none()
+    priv viewing: Viewing = Viewing {}
+    priv tagger: Tagger = Tagger.new()
+    priv renamer: Renamer = Renamer.new()
+    priv going: Going = Going.new()
+    priv questions: Questions = Questions.new()
     /// What else was asked for, to say why when it fails.
-    pub asked: Vec<core.Ticket> = []
-    pub jobs: Vec<Job> = []
+    priv asked: Vec<core.Ticket> = []
+    priv jobs: Vec<Job> = []
     /// Quick Look is open for this browser, with these files.
-    pub looks: Option<core.Ticket> = .None
-    pub looked: Vec<str> = []
-    pub shares: bool = false
-    /// The file whose apps were asked for last, and what they are.
-    pub apps_of: str = ""
-    pub apps_asked: Option<core.Ticket> = .None
-    pub apps: Vec<file_explorer.browser.App> = []
-    /// The number of the last menu for files, and whether it still waits for the apps.
-    pub menu: u64 = 0
-    pub menu_waits: bool = false
-    /// These are chosen as soon as they are listed. The only one can get a new name then.
-    pub coming: Vec<str> = []
-    pub renames_coming: bool = false
+    priv look_open: Option<OpenLook> = .None
+    priv shares: bool = false
+    priv apps: Apps = .Unasked
+    /// How many menus were opened, which numbers them.
+    priv menus: u64 = 0
+    priv next: Next = .Nothing
 
-    /// The search field is open, with these words in it.
-    pub seeking: bool = false
-    pub words: str = ""
-    pub turn: u64 = 0
-    /// It looks on the whole Mac.
-    pub everywhere: bool = true
-    /// Where Escape goes back to.
-    pub sought_from: Option<file_explorer.browser.Spot> = .None
+    /// The search field, while it is open.
+    priv search: Option<Search> = .None
+    /// How often its words changed. It goes on over the next search, so that no timer of the last one counts for it.
+    priv turn: u64 = 0
+    /// Searches look on the whole Mac.
+    priv everywhere: bool = true
     /// Gets the keyboard once it is on screen.
-    pub wants: Option<Wants> = .None
+    priv wants: Option<Wants> = .None
     /// What it was drawn in last, for the keyboard, and how wide that was.
-    pub box: ui.Id = ui.Id.none()
-    pub wide: f32 = 0.0
-    pub clock: file_explorer.browser.Clock = file_explorer.browser.Clock { now: file_explorer.browser.Time {} }
+    priv box: ui.Id = ui.Id.none()
+    priv wide: f32 = 0.0
+    priv clock: file_explorer.browser.Clock = file_explorer.browser.Clock { now: file_explorer.browser.Time {} }
 }
 @derive(Copy, Eq) enum Wants { Files, Search }
+/// `from`: where Escape goes back to, once something was searched for.
+struct Search { words: str = "", from: Option<file_explorer.browser.Spot> = .None }
+/// What happens to these files as soon as they are listed. If only one of them is there, it can get a new name.
+enum Next { Nothing, Choose(Vec<str>), Rename(Vec<str>) }
+fn Next.paths(n: Next) -> Vec<str> {
+    match n { .Nothing => [], .Choose(paths) | .Rename(paths) => paths.clone() }
+}
+struct OpenLook { ticket: core.Ticket, paths: Vec<str> }
+/// The apps for one kind of files, asked for with the file `of`. The menu with the number `menu` waits for them.
+enum Apps {
+    Unasked
+    Asked { of: str, ticket: core.Ticket, menu: Option<u64> }
+    Known { of: str, all: Vec<file_explorer.browser.App> }
+}
 
 priv fn new_grid() -> kit.grid.State { kit.grid.State.new("Files", kit.grid.Look {}, kit.grid.Options { empty: "" }) }
 priv fn new_side() -> kit.navigation.State {
@@ -248,7 +255,7 @@ fn State.show_as(mut s: State, look: file_explorer.views.Look, now: u64) needs {
             s.spot = .Folder(path)
             s.look_there()
             s.show_side(now)
-            s.coming = move chosen
+            s.next = .Choose(move chosen)
             s.wants = .Some(.Files)
             return
         }

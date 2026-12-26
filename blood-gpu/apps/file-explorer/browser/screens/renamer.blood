@@ -9,6 +9,7 @@ fn RenameHow.title(h: RenameHow) -> str {
 @derive(Copy, Eq, std.Variants) enum Numbering { Index, Counter, Date }
 priv const COUNTER_DIGITS: u64 = 5
 
+/// What happens in the form that renames many.
 pub enum RenamerMsg {
     How(RenameHow), Find(str), With(str), Add(str), Base(str)
     /// Whether the text, or the number, goes before the name.
@@ -21,28 +22,28 @@ pub enum RenamerMsg {
 struct Renamed { path: str, name: str, is_folder: bool, made: str = "" }
 
 /// What was typed stays for the next time.
-pub struct Renamer {
-    priv modal: kit.Modal = kit.Modal.new()
-    priv how: RenameHow = .Replace
-    priv find: str = ""
-    priv with: str = ""
-    priv add: str = ""
-    priv base: str = "File"
-    priv before: bool = false
-    priv numbered: Numbering = .Index
-    priv from: kit.Number = kit.Number.of(1.0)
+struct Renamer {
+    modal: kit.Modal = kit.Modal.new()
+    how: RenameHow = .Replace
+    find: str = ""
+    with: str = ""
+    add: str = ""
+    base: str = "File"
+    before: bool = false
+    numbered: Numbering = .Index
+    from: kit.Number = kit.Number.of(1.0)
 
-    priv files: Vec<Renamed> = []
+    files: Vec<Renamed> = []
     /// The paths of everything beside them, in small letters, because the disk doesn't tell capitals apart.
-    priv taken: std.Set<str> = std.Set.new<str>()
+    taken: std.Set<str> = std.Set.new<str>()
     /// The files that get another name, with that name as the disk has it.
-    priv plan: Vec<(str, str)> = []
+    plan: Vec<(str, str)> = []
     /// What the first of them is called then.
-    priv example: str = ""
-    priv problem: str = ""
+    example: str = ""
+    problem: str = ""
 }
-pub fn Renamer.new() -> Renamer { Renamer {} }
-pub fn Renamer.is_open(r: Renamer) -> bool { r.modal.is_open() }
+fn Renamer.new() -> Renamer { Renamer {} }
+fn Renamer.is_open(r: Renamer) -> bool { r.modal.is_open() }
 priv fn numbers() -> kit.NumberField { kit.NumberField { min: 0.0, max: 99_999_999.0 } }
 
 priv fn Renamer.work(r: Renamer) -> file_explorer.browser.Renaming {

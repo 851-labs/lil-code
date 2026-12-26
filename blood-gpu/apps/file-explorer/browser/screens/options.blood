@@ -5,20 +5,20 @@
 namespace file_explorer.browser.screens
 
 /// What a view has beyond the look, the order, the grid's sizes and the list's columns.
-pub struct Viewing {
+struct Viewing {
     /// The place whose view is on.
-    pub at: Option<file_explorer.browser.Spot> = .None
+    at: Option<file_explorer.browser.Spot> = .None
     /// The look that this place always opens with.
-    priv always: Option<file_explorer.views.Look> = .None
-    pub contents: bool = true
-    pub panel: bool = true
+    always: Option<file_explorer.views.Look> = .None
+    contents: bool = true
+    panel: bool = true
     /// The look comes from another browser or was chosen here, so only a place that always has one changes it.
-    priv has_look: bool = false
+    has_look: bool = false
     /// The view as it was when it was put on or kept last.
-    priv kept: Option<file_explorer.views.View> = .None
-    priv changed: bool = false
+    kept: Option<file_explorer.views.View> = .None
+    changed: bool = false
     /// The place has a view of its own, and not the usual one.
-    priv own: bool = false
+    own: bool = false
 }
 /// The same folder has another path. Its own view is kept again there, also if another program moved it.
 fn Viewing.went(mut v: Viewing, to: file_explorer.browser.Spot) {
@@ -27,6 +27,7 @@ fn Viewing.went(mut v: Viewing, to: file_explorer.browser.Spot) {
 }
 fn Viewing.like(v: Viewing) -> Viewing { Viewing { contents: v.contents, panel: v.panel, has_look: true } }
 
+/// What is changed in the view options.
 pub enum OptionMsg {
     Always(bool), FoldersFirst(bool), Beside(bool), Notes(bool), Contents(bool), Panel(bool)
     Size(f32), Gap(f32), Text(f32)

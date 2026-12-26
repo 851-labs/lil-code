@@ -6,7 +6,7 @@
 namespace file_explorer.browser.screens
 
 /// Files of this browser that the Mac has in its hand.
-pub struct Lent { priv ticket: core.Ticket, priv id: str, priv paths: Vec<str> }
+struct Lent { ticket: core.Ticket, id: str, paths: Vec<str> }
 /// Files over the browser, or dropped there.
 pub struct Coming {
     priv paths: Vec<str>

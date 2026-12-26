@@ -1,19 +1,20 @@
 /// What the person has to decide while files are copied and moved, and how far that is.
 namespace file_explorer.browser.screens
 
+/// The answer when something is in the way.
 pub enum QuestionMsg { Choose(file_explorer.browser.Choice), All(bool), Dialog(kit.DialogMsg) }
 
 /// Something is in the way of a job, which waits.
 struct Question { job: core.Ticket, about: file_explorer.browser.Conflict }
 /// One question at a time. The rest wait behind it.
-pub struct Questions {
-    priv modal: kit.Modal = kit.Modal.new()
-    priv waiting: Vec<Question> = []
+struct Questions {
+    modal: kit.Modal = kit.Modal.new()
+    waiting: Vec<Question> = []
     /// Until something else is chosen nothing goes away.
-    priv choice: file_explorer.browser.Choice = .KeepBoth
-    priv all: bool = false
+    choice: file_explorer.browser.Choice = .KeepBoth
+    all: bool = false
 }
-pub fn Questions.new() -> Questions { Questions {} }
+fn Questions.new() -> Questions { Questions {} }
 fn Questions.is_open(q: Questions) -> bool { q.modal.is_open() }
 fn Questions.ask(mut q: Questions, job: core.Ticket, about: file_explorer.browser.Conflict) {
     q.waiting.push(Question { job, about: about.clone() })
@@ -128,24 +129,25 @@ priv const JOBS_MOST: u64 = 3
 
 /// Every job is seen by the first draw after it began.
 fn State.see_jobs(s: State, mut v: ui.View<Msg>) {
-    if s.jobs.any({ j => j.since is .None }) { v.tell(.JobsSeen) }
+    if s.jobs.any({ j => j.seen is .Not }) { v.tell(.JobsSeen) }
 }
 fn State.time_jobs(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let new = false
     for i in 0..s.jobs.len() {
-        if s.jobs[i].since is .Some(_) { continue }
-        s.jobs[i].since = .Some(cmds.now())
+        if !(s.jobs[i].seen is .Not) { continue }
+        s.jobs[i].seen = .Since(cmds.now())
         new = true
     }
     if new { cmds.after(std.time.millis(LATE_MS), .JobsLate) }
 }
 fn State.show_late(mut s: State, now: u64) {
     for i in 0..s.jobs.len() {
-        if s.jobs[i].since is .Some(t) && now + 50_000_000 >= t + LATE_MS.to_u64() * 1_000_000 { s.jobs[i].late = true }
+        let .Since(t) = s.jobs[i].seen else { continue }
+        if now + 50_000_000 >= t + LATE_MS.to_u64() * 1_000_000 { s.jobs[i].seen = .Late }
     }
 }
 fn State.jobs_height(s: State) -> f32 {
-    std.num.min(s.jobs.filter({ j => j.late }).len(), JOBS_MOST).to_f32() * JOB
+    std.num.min(s.jobs.filter({ j => j.seen is .Late }).len(), JOBS_MOST).to_f32() * JOB
 }
 /// "3 of 12, 1.2 MB of 5 MB".
 fn Job.words(j: Job) -> str {
@@ -159,7 +161,7 @@ fn State.draw_jobs(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let y: f32 = 0.0
     for i in 0..s.jobs.len() {
         let j: view Job = s.jobs[i]
-        if !j.late || y >= JOB * JOBS_MOST.to_f32() { continue }
+        if !(j.seen is .Late) || y >= JOB * JOBS_MOST.to_f32() { continue }
         kit.place(mut v, "job $i", ui.Rect.new(0.0, y, w, JOB)) { mut v => draw_job(j, w, p, mut v) }
         y += JOB
     }

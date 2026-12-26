@@ -5,36 +5,35 @@ namespace file_explorer.browser.screens
 
 /// Opens it, or closes the one that is open.
 fn State.toggle_look(mut s: State) needs { file_explorer.outside.QuickLook } {
-    if s.looks is .Some(_) { return s.end_look() }
+    if s.look_open is .Some(_) { return s.end_look() }
     let paths = s.lookable()
     if paths.is_empty() { return }
-    s.looks = .Some(file_explorer.outside.QuickLook.show(shown(paths), 0))
-    s.looked = move paths
+    let ticket = file_explorer.outside.QuickLook.show(shown(paths), 0)
+    s.look_open = .Some(OpenLook { ticket, paths: move paths })
 }
 /// The chosen files that may show what is in them.
 priv fn State.lookable(s: State) -> Vec<str> {
     [path.clone() for path in s.chosen() if s.item(path) is .Some(i) && look_at(i, .Preview) is .Preview]
 }
 fn State.end_look(mut s: State) needs { file_explorer.outside.QuickLook } {
-    if std.mem.replace(mut s.looks, .None) is .Some(ticket) { file_explorer.outside.QuickLook.close(ticket) }
+    if std.mem.replace(mut s.look_open, .None) is .Some(l) { file_explorer.outside.QuickLook.close(l.ticket) }
 }
 priv fn shown(paths: Vec<str>) -> Vec<file_explorer.outside.Shown> {
     [file_explorer.outside.Shown { path: path.clone() } for path in paths]
 }
 /// Something else may be chosen now. An open Quick Look shows that, and keeps what it has if there is nothing.
 fn State.follow_choice(mut s: State) needs { file_explorer.outside.QuickLook } {
-    let .Some(ticket) = s.looks else { return }
     let paths = s.lookable()
-    if paths.is_empty() || paths == s.looked { return }
+    let ticket = if s.look_open is .Some(l) && !paths.is_empty() && paths != l.paths { l.ticket } else { return }
     file_explorer.outside.QuickLook.turn(ticket, shown(paths), 0)
-    s.looked = move paths
+    s.look_open = .Some(OpenLook { ticket, paths: move paths })
 }
 fn State.hear_look(mut s: State, l: file_explorer.outside.Looked, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
     needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.Drags } {
-    if s.looks != .Some(l.ticket) { return [] }
+    if !(s.look_open is .Some(mine) && mine.ticket == l.ticket) { return [] }
     match l.event {
         .Turned(_) => {}
-        .Ended => s.looks = .None
+        .Ended => s.look_open = .None
         .Pressed(arrow) => {
             let key: ui.KeyIn = match arrow { .Left => .Left, .Right => .Right, .Up => .Up, .Down => .Down }
             return s.press(key, mut cmds)
@@ -74,15 +73,22 @@ priv const MENU_MS: i64 = 150
 
 /// The menu for the chosen files, once it is known which apps can open them, or for the folder.
 fn State.open_menu(mut s: State, files: bool, mut cmds: ui.Cmds<Msg>) needs { file_explorer.browser.Folders } {
-    s.menu += 1
-    s.menu_waits = false
+    s.menus += 1
+    s.await_apps(.None)
     if !files { return cmds.context_menu(s.folder_menu()) }
     if s.ask_apps() { return cmds.context_menu(s.file_menu()) }
-    s.menu_waits = true
-    cmds.after(std.time.millis(MENU_MS), .MenuNow(s.menu))
+    s.await_apps(.Some(s.menus))
+    cmds.after(std.time.millis(MENU_MS), .MenuNow(s.menus))
 }
-fn State.show_menu(mut s: State, mut cmds: ui.Cmds<Msg>) {
-    if std.mem.replace(mut s.menu_waits, false) { cmds.context_menu(s.file_menu()) }
+/// This menu waits for the apps now, and no other.
+priv fn State.await_apps(mut s: State, menu: Option<u64>) {
+    if s.apps is .Asked { of, ticket, .. } { s.apps = .Asked { of: of.clone(), ticket, menu } }
+}
+/// The menu with this number doesn't wait any longer, if it still did.
+fn State.show_menu(mut s: State, number: u64, mut cmds: ui.Cmds<Msg>) {
+    if !(s.apps is .Asked { menu: .Some(n), .. } && n == number) { return }
+    s.await_apps(.None)
+    cmds.context_menu(s.file_menu())
 }
 /// Asks which apps open the chosen files, if they are all of one kind. Says whether that is known already.
 priv fn State.ask_apps(mut s: State) -> bool needs { file_explorer.browser.Folders } {
@@ -91,34 +97,38 @@ priv fn State.ask_apps(mut s: State) -> bool needs { file_explorer.browser.Folde
     let alike = if s.item(first) is .Some(one) {
         !one.kind.opens() && paths.all({ path => s.item(path) is .Some(i) && i.class == one.class })
     } else { false }
-    if alike {
-        if s.apps_of == first { return s.apps_asked is .None }
-        s.apps_asked = .Some(file_explorer.browser.Folders.apps(first))
-        s.apps_of = move first
-        s.apps = []
-        return false
+    if !alike {
+        s.apps = .Unasked
+        return true
     }
-    s.apps_asked = .None
-    s.apps_of = ""
-    s.apps = []
-    true
+    match s.apps {
+        .Unasked => {}
+        .Asked { of, .. } => if of == first { return false }
+        .Known { of, .. } => if of == first { return true }
+    }
+    let ticket = file_explorer.browser.Folders.apps(first)
+    s.apps = .Asked { of: move first, ticket, menu: .None }
+    false
 }
 /// Whether it was the answer to that.
 fn State.hear_apps(mut s: State, h: file_explorer.browser.Heard, mut cmds: ui.Cmds<Msg>) -> bool {
-    if h.ticket is .None || h.ticket != s.apps_asked { return false }
-    s.apps_asked = .None
-    if h.event is .Apps(all) { s.apps = all.clone() }
-    s.show_menu(mut cmds)
+    let (of, waits) = if s.apps is .Asked { of, ticket, menu } && h.ticket == .Some(ticket) {
+        (of.clone(), menu is .Some(_))
+    } else { return false }
+    let all: Vec<file_explorer.browser.App> = if h.event is .Apps(all) { all.clone() } else { [] }
+    s.apps = .Known { of: move of, all: move all }
+    if waits { cmds.context_menu(s.file_menu()) }
     true
 }
 /// The usual app first.
 fn State.with_apps(s: State, mut m: ui.Menu<Msg>) {
-    if s.apps.is_empty() { return }
+    let .Known { all, .. } = s.apps else { return }
+    if all.is_empty() { return }
     m.menu("Open With") { mut m =>
-        for a in s.apps {
+        for a in all {
             m.item(if a.usual { "${a.title} (default)" } else { a.title.clone() }, .OpenWith(a.path.clone()))
             m.icon_of(a.path)
-            if a.usual && s.apps.len() > 1 { m.line() }
+            if a.usual && all.len() > 1 { m.line() }
         }
     }
 }

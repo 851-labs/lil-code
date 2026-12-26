@@ -3,6 +3,7 @@ namespace file_explorer.views
 
 @derive(Copy, Eq, Show, std.Variants) pub enum Look { Icons, List, Columns, Gallery }
 
+/// How one place is shown.
 @derive(Eq) pub struct View {
     pub look: Look = .Icons
     /// The place opens with this look. Otherwise it takes the one that the window has.
@@ -15,6 +16,7 @@ namespace file_explorer.views
     /// Columns and the gallery show a panel about the chosen file.
     pub panel: bool = true
 }
+/// How icons are laid out.
 @derive(Copy, Eq) pub struct Icons {
     /// The side of a picture, in points.
     pub size: f32 = 64.0
@@ -49,6 +51,7 @@ pub service Service {
     /// Tries once more what couldn't be saved.
     fn save_again()
 }
+/// `Failed`: the last try didn't work, and nothing tries again by itself before the next change.
 @derive(Copy, Eq, Show) pub enum Saving { Done, Waits, Failed }
 @derive(Copy, Eq, Show) pub enum News {
     /// What was kept before is known now, so every open place may have another view.

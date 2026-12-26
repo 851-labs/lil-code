@@ -7,11 +7,13 @@
 /// `file_explorer.views.live.serve(way, folder)` runs in the background meanwhile. `line.close(move way)` ends it.
 namespace file_explorer.views.live
 
+/// What the task with the file is told.
 pub enum Job {
     Load, Save(file_explorer.views.Kept)
     /// The app quits: says when everything before this is done.
     Settle { round: u64 }
 }
+/// What it says to that.
 pub enum Answer {
     Loaded(file_explorer.views.Kept)
     /// There was nothing to read, or nothing that can be read. The next change replaces it.
@@ -19,6 +21,7 @@ pub enum Answer {
     Saved, NotSaved
 }
 
+/// The two ends: one for `ViewsLink.new`, the other for `serve`.
 pub fn line() -> (worker.Line<Job, Answer>, std.sync.Channel<worker.Far<Job, Answer>>) {
     worker.line<Job, Answer>()
 }

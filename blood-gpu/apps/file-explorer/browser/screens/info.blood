@@ -17,6 +17,7 @@ fn InfoPart.title(p: InfoPart) -> str {
     }
 }
 
+/// What happens in it.
 pub enum InfoMsg {
     Fold(InfoPart), Lock(bool), HideEnding(bool), Comment(ui.AreaMsg)
     /// Whether the comment has the keyboard.
@@ -33,18 +34,17 @@ struct InfoAsked {
     measure: Option<core.Ticket> = .None
     apps: Option<core.Ticket> = .None
 }
-/// What is in a folder.
-@derive(Copy, Eq) struct Inside { size: u64, on_disk: u64, items: u64 }
+/// What is in a folder. What was counted shows until the next count is done.
+@derive(Copy, Eq) enum Inside { Unknown, Counted { size: u64, on_disk: u64, items: u64 }, Failed }
 
+/// Get Info of one file, for a window of its own.
 pub struct Info {
     priv path: str
     priv clock: file_explorer.browser.Clock
     priv pictures: file_explorer.pictures.Source = file_explorer.pictures.Source.none()
     priv asked: InfoAsked = InfoAsked {}
     priv details: Option<file_explorer.browser.Details> = .None
-    priv inside: Option<Inside> = .None
-    /// The folder can't be counted.
-    priv uncounted: bool = false
+    priv inside: Inside = .Unknown
     priv apps: Vec<file_explorer.browser.App> = []
     priv comment: ui.TextArea = ui.TextArea.of("")
     priv writing: bool = false
@@ -61,10 +61,12 @@ pub fn Info.path(i: Info) -> str { i.path.clone() }
 /// The comment has the keyboard, so that Copy and Undo are its own.
 pub fn Info.is_writing(i: Info) -> bool { i.writing }
 pub fn Info.title(i: Info) -> str { "${i.name()} Info" }
+/// An answer about it is still to come.
 pub fn Info.is_waiting(i: Info) -> bool {
     i.asked.details is .Some(_) || i.asked.measure is .Some(_) || i.asked.apps is .Some(_)
 }
 
+/// Asks for all that it shows. Call it once.
 pub fn Info.start(mut i: Info) needs { file_explorer.browser.Folders, file_explorer.pictures.Service } {
     i.pictures = file_explorer.pictures.Service.source()
     i.refresh()
@@ -81,6 +83,7 @@ pub fn Info.close(mut i: Info) needs { file_explorer.browser.Folders } {
     i.asked = InfoAsked {}
 }
 
+/// Handles what happens in it. A wish is for the host, who has it done by a browser.
 pub fn Info.on(mut i: Info, move msg: InfoMsg, mut cmds: ui.Cmds<InfoMsg>) -> Option<InfoWish> {
     match move msg {
         .Fold(part) => i.folds.toggle(part)
@@ -120,8 +123,8 @@ pub fn Info.hear(mut i: Info, h: file_explorer.browser.Heard) needs { file_explo
     if h.ticket == i.asked.measure {
         i.asked.measure = .None
         if h.event is .Measured { size, on_disk, items, .. } {
-            i.inside = .Some(Inside { size, on_disk, items })
-        } else { i.uncounted = true }
+            i.inside = .Counted { size, on_disk, items }
+        } else { i.inside = .Failed }
         return
     }
     if h.ticket == i.asked.apps {
@@ -151,10 +154,10 @@ priv fn Info.hear_details(mut i: Info, e: file_explorer.browser.Event) needs { f
     }
     let .Details(d) = e else { return }
     i.trouble = .None
-    i.uncounted = false
+    if i.inside is .Failed { i.inside = .Unknown }
     if d.item.size is .None && d.item.kind is .Folder | .Package {
         i.asked.measure = .Some(file_explorer.browser.Folders.measure(i.path))
-    } else { i.inside = .None }
+    } else { i.inside = .Unknown }
     if d.item.kind is .File { i.asked.apps = .Some(file_explorer.browser.Folders.apps(i.path)) }
     i.details = .Some(d.clone())
     // What is being written stands.
@@ -171,17 +174,17 @@ priv fn Info.name(i: Info) -> str {
 fn Info.size_line(i: Info) -> str {
     let .Some(d) = i.details else { return "" }
     if d.item.size is .Some(n) { return size_words(n) }
-    if i.inside is .Some(all) { return size_words(all.size) }
+    if i.inside is .Counted { size, .. } { return size_words(size) }
     if i.asked.measure is .Some(_) { "Calculating…" } else { "--" }
 }
 /// "1,840,000 bytes (1.8 MB on disk) for 3 items".
 priv fn Info.size_facts(i: Info) -> str {
     let .Some(d) = i.details else { return "" }
-    if i.inside is .Some(all) {
-        return "${exact(all.size)} (${size_words(all.on_disk)} on disk) for ${items_words(all.items)}"
+    if i.inside is .Counted { size, on_disk, items } {
+        return "${exact(size)} (${size_words(on_disk)} on disk) for ${items_words(items)}"
     }
     let .Some(n) = d.item.size else {
-        return if i.uncounted { "Can’t be calculated" } else { i.size_line() }
+        return if i.inside is .Failed { "Can’t be calculated" } else { i.size_line() }
     }
     if d.item.on_disk is .Some(m) { "${exact(n)} (${size_words(m)} on disk)" } else { exact(n) }
 }
@@ -257,6 +260,7 @@ fn Info.facts(i: Info, part: InfoPart) -> Vec<kit.Fact> {
 pub const INFO_MOST: u64 = 10
 /// How large the window opens, and the least that it needs.
 pub const INFO_SIZE: ui.Size = ui.Size { w: 300.0, h: 640.0 }
+/// How small its window gets.
 pub const INFO_LEAST: ui.Size = ui.Size { w: 240.0, h: 200.0 }
 /// The bar of a small window.
 const INFO_BAR: f32 = 30.0

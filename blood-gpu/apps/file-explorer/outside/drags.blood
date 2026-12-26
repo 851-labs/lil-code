@@ -11,6 +11,7 @@ pub service Drags {
     fn take() -> Vec<Dropped>
 }
 
+/// A file that is dragged out.
 @derive(Eq, Show) pub struct Lifted {
     pub path: str
     /// Where its picture is.
@@ -22,6 +23,7 @@ pub service Drags {
 /// `CopyOnly`: they must stay where they are, as on a disk that can't be written.
 @derive(Copy, Eq, Show) pub enum May { Anything, CopyOnly }
 
+/// The drag with this ticket is over.
 @derive(Copy, Eq) pub struct Dropped { pub ticket: core.Ticket, pub end: DragEnd }
 /// Whoever took the files has done the work, or does it: another app, or the place in this window that they landed on.
 @derive(Copy, Eq, Show) pub enum DragEnd {

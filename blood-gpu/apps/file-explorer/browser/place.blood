@@ -1,6 +1,7 @@
 /// Where a browser can look, and the side bar.
 namespace file_explorer.browser
 
+/// Where a browser is.
 @derive(Eq) pub enum Spot {
     Folder(str)
     /// What was opened last, on any disk.
@@ -15,6 +16,7 @@ namespace file_explorer.browser
     Tag(str)
     Search(Query)
 }
+/// What is searched for.
 @derive(Eq) pub struct Query {
     pub words: str
     /// In this folder and everything below it, or on the whole Mac.
@@ -25,6 +27,7 @@ namespace file_explorer.browser
 /// Whether something can be put there.
 pub fn Spot.takes(s: Spot) -> bool { s is .Folder(_) }
 
+/// The parts of the side bar, from the top.
 @derive(Copy, Eq, Show) pub enum Section { Top, Favorites, Locations, Tags }
 /// A row of the side bar.
 @derive(Eq) pub struct Place {

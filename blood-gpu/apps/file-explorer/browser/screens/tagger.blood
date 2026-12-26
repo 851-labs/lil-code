@@ -4,12 +4,12 @@ namespace file_explorer.browser.screens
 
 priv struct Tagged { path: str, old: Vec<file_explorer.browser.Tag>, now: Vec<file_explorer.browser.Tag> }
 
-pub struct Tagger {
-    priv box: kit.ComboBox = kit.ComboBox.new()
-    priv files: Vec<Tagged> = []
-    priv known: Vec<file_explorer.browser.Tag> = []
+struct Tagger {
+    box: kit.ComboBox = kit.ComboBox.new()
+    files: Vec<Tagged> = []
+    known: Vec<file_explorer.browser.Tag> = []
 }
-pub fn Tagger.new() -> Tagger { Tagger {} }
+fn Tagger.new() -> Tagger { Tagger {} }
 fn Tagger.is_open(t: Tagger) -> bool { t.box.is_open() }
 
 /// The option for a tag with the name that was typed. Those of tags have a letter before their name.

@@ -122,7 +122,7 @@ priv fn State.draw_bar(s: State, w: f32, skip: f32, p: kit.Palette, mut v: ui.Vi
     let end = w - 8.0
     let lead = block.groups_width(bar.lead)
     let most = end - x - lead - TITLE_GAP * 2.0 - TITLE_LEAST
-    let search = if s.seeking { std.num.min(SEARCH_WIDE, std.num.max(SEARCH, most)) } else { SEARCH }
+    let search = if s.search is .Some(_) { std.num.min(SEARCH_WIDE, std.num.max(SEARCH, most)) } else { SEARCH }
     let trail = bar.trail[0..block.fitting(bar.trail, most - search - 8.0)]
     let trails = block.groups_width(trail)
     let from = end - search - if trails > 0.0 { trails + 8.0 } else { 0.0 }
@@ -149,11 +149,11 @@ priv fn State.draw_bar(s: State, w: f32, skip: f32, p: kit.Palette, mut v: ui.Vi
     v.scope("trail", |move m: block.Press| -> Msg { .Bar(move m) }) { mut v =>
         block.draw_groups(mut v, trail, from, p)
     }
-    if s.seeking {
+    if s.search is .Some(q) {
         let h = p.height(.Large)
         kit.place(mut v, "search", ui.Rect.new(end - search, (block.BAR - h) / 2.0, search, h)) { mut v =>
             let look = kit.Search { w: search, name: "Search", escape: false }
-            kit.search(mut v, "field", s.words, look, p) { move words => .Seek(move words) }
+            kit.search(mut v, "field", q.words, look, p) { move words => .Seek(move words) }
             v.on_key(.Escape, ui.Mods {}, .Run("find-end"))
         }
         return
@@ -180,7 +180,7 @@ priv fn State.draw_scope(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) 
     let at = ui.Rect.new(12.0, (SCOPE - line) / 2.0, wide, line)
     kit.place_text(mut v, "words", words, at, p.font(.Body), p.secondary)
     let titles: Vec<str> = ["This Mac"]
-    if s.sought_from is .Some(.Folder(path)) { titles.push("“${s.scope_title(.Some(path.clone()))}”") }
+    if s.search is .Some(q) && q.from is .Some(.Folder(path)) { titles.push("“${s.scope_title(.Some(path.clone()))}”") }
     let on: u64 = if s.everywhere || titles.len() == 1 { 0 } else { 1 }
     let h = p.height(.Small)
     kit.place(mut v, "where", ui.Rect.new(wide + 20.0, (SCOPE - h) / 2.0, std.num.max(1.0, w - wide - 32.0), h)) { mut v =>

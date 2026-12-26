@@ -380,10 +380,11 @@ priv fn BrowserWorld.place(mut w: BrowserWorld, mut j: Job, from: str, to: str, 
         return
     }
     if copies {
+        let by = file_explorer.browser.Change { from: from.clone(), to: to.clone() }
         let all = [t.clone() for t in w.things if file_explorer.browser.is_in(t.item.path, from)]
         for t in move all {
             let t = move t
-            t.item.path = file_explorer.browser.moved(t.item.path, from, to) ?? t.item.path.clone()
+            t.item.path = by.moved(t.item.path) ?? t.item.path.clone()
             t.item.title = file_explorer.browser.typed(file_explorer.browser.name_of(t.item.path))
             t.item.origin = .None
             t.item.times.added = w.clock.now
@@ -403,7 +404,6 @@ priv fn BrowserWorld.trash(mut w: BrowserWorld, mut j: Job, path: str) -> bool {
         .None => .Some(.Missing)
         .Some(i) => if i.kind is .Volume || file_explorer.browser.is_in(trash, path) { .Some(.NoPermission) }
             else if i.flags.locked { .Some(.Locked) }
-            else if w.trashless.contains(w.volume_of(path)) { .Some(.NoTrash) }
             else { .None }
     }
     if why is .Some(why) {

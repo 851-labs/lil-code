@@ -1,6 +1,7 @@
 /// What the browser tells its host: its title, its commands, its menus and its buttons.
 namespace file_explorer.browser.screens
 
+/// All that a host shows of it outside its rectangle. `about`, `keyboard`, `leave` and `bar` are parts that cost less.
 pub fn State.offer(s: State) -> block.Offer {
     block.Offer {
         about: s.about()
@@ -39,7 +40,7 @@ priv fn State.is_writing(s: State) -> bool {
         .Icons => s.grid.is_editing(), .List => s.list.is_editing()
         .Columns => s.columns.is_editing(), .Gallery => s.gallery.is_editing()
     }
-    names || s.seeking || s.tagger.is_open()
+    names || s.search is .Some(_) || s.tagger.is_open()
 }
 
 /// What closing it asks first. The offer has it too, and costs more.

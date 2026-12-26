@@ -22,6 +22,7 @@ pub service QuickLook {
 /// In points, from the top left of the window.
 @derive(Copy, Eq, Show) pub struct Frame { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
 
+/// News of the Quick Look with this ticket.
 @derive(Copy, Eq) pub struct Looked { pub ticket: core.Ticket, pub event: LookEvent }
 @derive(Copy, Eq, Show) pub enum LookEvent {
     /// The person went to another one of several files.

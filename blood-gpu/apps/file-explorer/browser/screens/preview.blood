@@ -78,8 +78,7 @@ fn State.heed_gallery(mut s: State, move out: kit.gallery.Out, mut cmds: ui.Cmds
     needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.Drags } {
     match move out {
         .Chose => {
-            s.coming = []
-            s.renames_coming = false
+            s.next = .Nothing
         }
         .Opened(path) => return s.open([move path], mut cmds)
         .Menu(one) => s.open_menu(one is .Some(_), mut cmds)

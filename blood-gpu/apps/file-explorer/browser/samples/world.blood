@@ -15,6 +15,7 @@ const SAMPLE_ROOM: file_explorer.browser.Room = file_explorer.browser.Room {
     free: 218_000_000_000, total: 494_000_000_000
 }
 
+/// A disk in memory. The mocks lend it, and a test looks into it.
 pub struct BrowserWorld {
     priv things: Vec<Thing> = []
     pub home: str
@@ -24,8 +25,6 @@ pub struct BrowserWorld {
     pub is_slow: bool = false
     /// Eject says that the volume is in use.
     pub is_busy: bool = false
-    /// Volumes without a Trash.
-    pub trashless: Vec<str> = []
     /// What was opened, and with which app.
     pub opened: Vec<(str, Option<str>)> = []
     priv favorites: Vec<str> = []
@@ -44,6 +43,7 @@ struct Look {
     listing: file_explorer.browser.Listing, at: file_explorer.browser.Spot, order: file_explorer.browser.Order
 }
 
+/// Nothing but an empty home.
 pub fn BrowserWorld.new(home: str) -> BrowserWorld {
     let clock = file_explorer.browser.Clock { now: file_explorer.browser.Time.at(1_798_286_400) }
     let w = BrowserWorld { home: home.clone(), clock }
@@ -57,7 +57,7 @@ fn BrowserWorld.trash_of(w: BrowserWorld, path: str) -> str {
     let volume = w.volume_of(path)
     if volume == "/" { "${w.home}/.Trash" } else { "$volume/.Trashes" }
 }
-fn BrowserWorld.volume_of(w: BrowserWorld, path: str) -> str {
+priv fn BrowserWorld.volume_of(w: BrowserWorld, path: str) -> str {
     let best = "/"
     for t in w.things {
         if t.item.kind is .Volume && file_explorer.browser.is_in(path, t.item.path) && t.item.path.len() > best.len() {
@@ -87,6 +87,7 @@ pub fn BrowserWorld.remove(mut w: BrowserWorld, path: str) {
     let _ = w.lift(path)
     w.tell()
 }
+/// Moves it, unless something is there.
 pub fn BrowserWorld.carry(mut w: BrowserWorld, from: str, to: str) {
     if !w.has(from) || w.has(to) { return }
     w.shift(from, to)
@@ -100,6 +101,7 @@ pub fn BrowserWorld.change(mut w: BrowserWorld, path: str, how: |mut Thing| -> (
     w.tell()
 }
 pub fn BrowserWorld.has(w: BrowserWorld, path: str) -> bool { w.find(path) is .Some(_) }
+/// What is written in the file.
 pub fn BrowserWorld.words(w: BrowserWorld, path: str) -> Option<str> {
     match w.find(path) { .Some(i) => .Some(w.things[i].words.clone()), .None => .None }
 }
@@ -154,11 +156,12 @@ fn BrowserWorld.lift(mut w: BrowserWorld, path: str) -> Vec<Thing> {
 }
 /// Gives it another path. It stays the same file.
 fn BrowserWorld.shift(mut w: BrowserWorld, from: str, to: str) {
+    let by = file_explorer.browser.Change { from: from.clone(), to: to.clone() }
     let trash = w.trash_around(to)
     let into_trash = !trash.is_empty() && w.trash_around(from).is_empty()
     for t in move w.lift(from) {
         let t = move t
-        let path = file_explorer.browser.moved(t.item.path, from, to) ?? t.item.path.clone()
+        let path = by.moved(t.item.path) ?? t.item.path.clone()
         if t.item.path == from {
             t.item.origin = if into_trash { .Some(from.clone()) } else { .None }
             t.item.title = file_explorer.browser.typed(file_explorer.browser.name_of(to))
@@ -173,7 +176,7 @@ fn BrowserWorld.shift(mut w: BrowserWorld, from: str, to: str) {
         w.things.push(move t)
     }
     for l in mut w.looks {
-        if l.at is .Folder(at) && file_explorer.browser.moved(at, from, to) is .Some(now) {
+        if l.at is .Folder(at) && by.moved(at) is .Some(now) {
             l.at = .Folder(now.clone())
             // On the way to a new name: nobody hears of that.
             let ticket = l.listing.ticket
@@ -238,14 +241,7 @@ priv fn BrowserWorld.why_not(w: BrowserWorld, at: file_explorer.browser.Spot) ->
     let .Folder(path) = at else { return .None }
     let .Some(i) = w.find(path) else { return .Some(.Missing) }
     if !w.things[i].item.kind.opens() && !(w.things[i].item.kind is .Package) { return .Some(.WrongKind) }
-    // Its words say that nobody may look.
-    if w.things[i].words == NOBODY { .Some(.NoPermission) } else { .None }
-}
-priv const NOBODY: str = "nobody"
-/// A folder that can't be opened.
-pub fn BrowserWorld.close_off(mut w: BrowserWorld, path: str) {
-    w.put_folder(path)
-    if w.find(path) is .Some(i) { w.things[i].words = NOBODY.clone() }
+    .None
 }
 /// Every browser hears what is different for it.
 fn BrowserWorld.tell(mut w: BrowserWorld) {

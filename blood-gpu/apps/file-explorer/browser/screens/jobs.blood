@@ -70,7 +70,7 @@ fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
             s.jobs.push(Job { ticket: job, title: "$word ${deed.title}" })
         }
         .Find => {
-            s.seeking = true
+            if s.search is .None { s.search = .Some(Search {}) }
             s.wants = .Some(.Search)
         }
         .AsIcons => s.show_as(.Icons, cmds.now())
@@ -103,7 +103,7 @@ fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
             }
             s.go(.Folder(file_explorer.browser.folder_of(path)), mut cmds)
             // The folder that it came from is chosen.
-            s.coming = [move path]
+            s.next = .Choose([move path])
         }
         .Recents | .Documents | .Desktop | .Downloads | .Home | .Computer | .Applications | .Utilities => {
             if s.home_of(a) is .Some(spot) { s.go(move spot, mut cmds) }
@@ -254,13 +254,15 @@ fn State.show_files(mut s: State, now: u64) {
     s.grid.show(move ids, move groups)
 }
 priv fn State.choose_coming(mut s: State, mut cmds: ui.Cmds<Msg>) {
-    if s.coming.is_empty() { return }
-    let there = [path.clone() for path in s.coming if s.item(path) is .Some(_)]
+    let coming = s.next.paths()
+    if coming.is_empty() { return }
+    let there = [path.clone() for path in coming if s.item(path) is .Some(_)]
     // Some may still come, but not once all is listed and a job isn't running.
-    if there.is_empty() || there.len() < s.coming.len() && s.is_waiting() { return }
-    s.coming = []
+    if there.is_empty() || there.len() < coming.len() && s.is_waiting() { return }
+    let renames = s.next is .Rename(_)
+    s.next = .Nothing
     s.choose_files(there, cmds.now())
-    if std.mem.replace(mut s.renames_coming, false) && there.len() == 1 { s.begin_rename(there[0], mut cmds) }
+    if renames && there.len() == 1 { s.begin_rename(there[0], mut cmds) }
 }
 
 priv fn State.hear_job(mut s: State, at: u64, e: file_explorer.browser.Event, mut cmds: ui.Cmds<Msg>) {
@@ -274,8 +276,8 @@ priv fn State.hear_job(mut s: State, at: u64, e: file_explorer.browser.Event, mu
     follow(mut s.back, o)
     follow(mut s.ahead, o)
     if !(job.then is .Nothing) {
-        s.coming = [c.to.clone() for c in o.changes if !c.to.is_empty()]
-        s.renames_coming = job.then is .Rename
+        let new = [c.to.clone() for c in o.changes if !c.to.is_empty()]
+        s.next = if job.then is .Rename { .Rename(move new) } else { .Choose(move new) }
         s.choose_coming(mut cmds)
     }
     if !o.troubles.is_empty() {

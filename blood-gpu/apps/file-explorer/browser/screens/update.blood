@@ -57,18 +57,16 @@ fn State.move_to(mut s: State, move to: Visit, mut cmds: ui.Cmds<Msg>) needs { f
     let Visit { spot, chosen } = move to
     if !(spot is .Search(_)) { s.end_search() }
     s.spot = move spot
-    s.coming = move chosen
-    s.renames_coming = false
+    s.next = .Choose(move chosen)
     s.look_there()
     s.show_side(cmds.now())
 }
 priv fn State.end_search(mut s: State) {
-    s.seeking = false
-    s.words = ""
+    s.search = .None
     s.turn += 1
-    s.sought_from = .None
 }
 
+/// Handles what happens in it. What it asks for is up to the host.
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
     needs {
         file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.Erase,
@@ -136,7 +134,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
         .DropLeft => s.end_drop(mut cmds)
         .Aim(m) => s.on_aim(m, mut cmds)
         .Lent(d) => s.hear_lent(d)
-        .MenuNow(n) => if n == s.menu { s.show_menu(mut cmds) }
+        .MenuNow(n) => s.show_menu(n, mut cmds)
         .Path(m) => match kit.bars.answer(move m, mut cmds) {
             .Some(.Item(path)) => if !path.is_empty() && !(s.item(path) is .Some(i) && !i.kind.opens()) {
                 s.go(.Folder(move path), mut cmds)
@@ -153,12 +151,12 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
             s.arrange()
         }
         .Column { id, on } => s.list.set_shown(id, on)
-        .Seek(words) => {
-            s.words = move words
+        .Seek(words) => if s.search is .Some(was) {
+            s.search = .Some(Search { words: move words, from: was.from.clone() })
             s.turn += 1
             cmds.after(std.time.millis(SEEK_MS), .Sought(s.turn))
         }
-        .Sought(turn) => if turn == s.turn && s.seeking { s.search(mut cmds) }
+        .Sought(turn) => if turn == s.turn { s.look_for(mut cmds) }
         .Question(m) => s.answer_question(m, mut cmds)
         .Going(m) => s.answer_going(move m, mut cmds)
         .Arrive(i) => s.arrive(i, mut cmds)
@@ -167,7 +165,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
         .StopJob(job) => file_explorer.browser.Jobs.stop(job)
         .Everywhere(all) => {
             s.everywhere = all
-            if s.spot is .Search(_) { s.search(mut cmds) }
+            if s.spot is .Search(_) { s.look_for(mut cmds) }
         }
         .Erase(doomed) => s.erase(doomed)
         .Tagger(m) => s.answer_tagger(move m, mut cmds)
@@ -184,9 +182,10 @@ priv fn State.erase(mut s: State, doomed: file_explorer.browser.Doomed) needs { 
 /// The person types on for less than this between two letters.
 priv const SEEK_MS: i64 = 250
 
-priv fn State.search(mut s: State, mut cmds: ui.Cmds<Msg>) needs { file_explorer.browser.Folders } {
-    let from = s.sought_from.clone() ?? s.spot.clone()
-    if s.words.is_empty() {
+priv fn State.look_for(mut s: State, mut cmds: ui.Cmds<Msg>) needs { file_explorer.browser.Folders } {
+    let (words, before) = if s.search is .Some(q) { (q.words.clone(), q.from.clone()) } else { return }
+    let from = before.clone() ?? s.spot.clone()
+    if words.is_empty() {
         if s.spot is .Search(_) {
             s.spot = move from
             s.look_there()
@@ -194,13 +193,13 @@ priv fn State.search(mut s: State, mut cmds: ui.Cmds<Msg>) needs { file_explorer
         }
         return
     }
-    if s.sought_from is .None {
+    if before is .None {
         s.back.push(s.here())
         s.ahead = []
-        s.sought_from = .Some(from.clone())
+        s.search = .Some(Search { words: words.clone(), from: .Some(from.clone()) })
     }
     let within: Option<str> = if !s.everywhere && from is .Folder(path) { .Some(path.clone()) } else { .None }
-    s.spot = .Search(file_explorer.browser.Query { words: s.words.clone(), within: move within })
+    s.spot = .Search(file_explorer.browser.Query { words: move words, within: move within })
     s.look_there()
     s.show_side(cmds.now())
 }
@@ -261,8 +260,7 @@ priv fn State.heed(mut s: State, move out: kit.table.Out, mut cmds: ui.Cmds<Msg>
     match move out {
         .Chose => {
             // The person chose something else meanwhile.
-            s.coming = []
-            s.renames_coming = false
+            s.next = .Nothing
         }
         .Opened(path) => return s.open([move path], mut cmds)
         .Sorted(o) => if by_called(o.by) is .Some(by) { s.sort(by) }
@@ -295,8 +293,7 @@ priv fn State.heed_grid(mut s: State, move out: kit.grid.Out, mut cmds: ui.Cmds<
     needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.Drags } {
     match move out {
         .Chose => {
-            s.coming = []
-            s.renames_coming = false
+            s.next = .Nothing
         }
         .Opened(path) => return s.open([move path], mut cmds)
         .Menu(cell) => s.open_menu(cell is .Some(_), mut cmds)
@@ -360,7 +357,7 @@ priv fn State.perform(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec
         file_explorer.outside.Clipboard
     } {
     if command == "find-end" {
-        let last: Option<Visit> = if s.sought_from is .Some(_) { s.back.try_pop() } else { .None }
+        let last: Option<Visit> = if s.search is .Some(q) && q.from is .Some(_) { s.back.try_pop() } else { .None }
         if move last is .Some(to) { s.move_to(move to, mut cmds) } else { s.end_search() }
         s.wants = .Some(.Files)
         return []

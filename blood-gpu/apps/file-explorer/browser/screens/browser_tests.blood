@@ -320,7 +320,7 @@ test "Space looks into what is chosen, and arrows there choose the next one" {
     assert looks(d) == ["$HOME/Documents/Letter to Ana.pages"]
     assert d.page.disks[0].blocks[1].chosen() == ["$HOME/Documents/Letter to Ana.pages"]
     // The other browser has nothing to do with it.
-    assert d.page.disks[0].blocks[0].chosen().is_empty() && d.page.disks[0].blocks[0].looks is .None
+    assert d.page.disks[0].blocks[0].chosen().is_empty() && d.page.disks[0].blocks[0].look_open is .None
     for look in ["as-icons", "as-columns", "as-gallery"] {
         run(mut d, 1, look)
         key(mut d, .Space)
@@ -354,8 +354,8 @@ test "sharing offers what is chosen, and Open With has the apps for it" {
     d.say(Told { at: 1, msg: .Grid(.Menu { cell: .Some(1), keys: false }) })
     d.frames(6)
     let s: view State = d.page.disks[0].blocks[1]
-    assert !s.apps.is_empty() && !s.menu_waits
-    let app = s.apps[s.apps.len() - 1].path.clone()
+    let .Known { all, .. } = s.apps else { assert false }
+    let app = all[all.len() - 1].path.clone()
     d.say(Told { at: 1, msg: .OpenWith(app.clone()) })
     assert d.page.disks[0].world.opened == [("$HOME/Documents/Lease.pdf", .Some(app))]
 }

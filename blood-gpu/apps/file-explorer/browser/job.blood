@@ -2,6 +2,7 @@
 /// `Finished`. Nothing in here can overwrite: what is in the way is asked about.
 namespace file_explorer.browser
 
+/// What a job does.
 @derive(Eq) pub enum Work {
     /// Into the folder `into`. In the folder where they are already, copies get names of their own.
     Copy { items: Vec<str>, into: str }
@@ -30,6 +31,7 @@ namespace file_explorer.browser
 /// What is at one of these paths by the time of the yes, and wasn't when the alert came, stays.
 @derive(Eq) pub struct Doomed { priv all: Vec<(str, Id)> }
 pub fn Doomed.of(items: Vec<Item>) -> Doomed { Doomed { all: [(i.path.clone(), i.id) for i in items] } }
+/// With what was at each path when the alert came.
 pub fn Doomed.named(d: Doomed) -> Vec<(str, Id)> { d.all.clone() }
 pub fn Doomed.paths(d: Doomed) -> Vec<str> { [path.clone() for (path, _) in d.all] }
 
@@ -51,6 +53,7 @@ pub fn Meeting.between(coming: Item, there: Item) -> Meeting {
 }
 /// What "Do the same" was said to in a job. An answer about files says nothing about folders.
 pub struct Always { pub files: Option<Choice> = .None, pub folders: Option<Choice> = .None }
+/// The answer that was given for all of these. A file and a folder in each other's way are always asked about.
 pub fn Always.about(a: Always, m: Meeting) -> Option<Choice> {
     match m { .Files => a.files, .Folders => a.folders, .Mixed => .None }
 }
@@ -61,6 +64,7 @@ pub fn Always.keep(mut a: Always, m: Meeting, choice: Choice) {
         .Mixed => ()
     }
 }
+/// The answer to a `Conflict`.
 @derive(Copy, Eq, Show) pub enum Choice {
     /// What is there goes to the Trash, so that Undo brings it back.
     Replace
@@ -84,7 +88,9 @@ pub fn Always.keep(mut a: Always, m: Meeting, choice: Choice) {
 /// What became of one thing. `from` is empty for something new, `to` for what is gone for good. In the Trash it has a
 /// path there. Both are the same for a file that is where it was, with other tags for example.
 @derive(Eq) pub struct Change { pub from: str, pub to: str }
+/// Something that stayed as it was, and why.
 @derive(Eq) pub struct Trouble { pub path: str, pub why: Fault }
+/// How a job ended.
 @derive(Eq) pub struct Outcome {
     pub changes: Vec<Change> = []
     /// What stayed as it was. The others are done.
@@ -97,11 +103,12 @@ pub fn Always.keep(mut a: Always, m: Meeting, choice: Choice) {
 pub fn Outcome.follow(o: Outcome, path: str) -> Option<str> {
     for c in o.changes {
         if c.from.is_empty() || !is_in(path, c.from) { continue }
-        return if c.to.is_empty() { .None } else { moved(path, c.from, c.to) }
+        return if c.to.is_empty() { .None } else { c.moved(path) }
     }
     .Some(path.clone())
 }
 
+/// Why something can't be done or shown.
 @derive(Copy, Eq, Show) pub enum Fault {
     Missing, NoPermission, WrongKind
     /// The disk is full.
@@ -140,6 +147,7 @@ pub fn Outcome.follow(o: Outcome, path: str) -> Option<str> {
 priv const DEEP: u64 = 100
 
 pub fn Past.new() -> Past { Past {} }
+/// What Undo takes back next, for the menu.
 pub fn Past.undo(p: Past) -> Option<Deed> { last(p.done) }
 pub fn Past.redo(p: Past) -> Option<Deed> { last(p.undone) }
 priv fn last(all: Vec<Deed>) -> Option<Deed> { if all.is_empty() { .None } else { .Some(all[all.len() - 1].clone()) } }
@@ -156,6 +164,7 @@ pub fn Past.start(mut p: Past, job: core.Ticket, back: bool) {
     let next = if back { p.undo() } else { p.redo() }
     if p.going is .None && next is .Some(d) { p.going = .Some(Going { job, title: d.title.clone(), back }) }
 }
+/// Something is being taken back or done again, so the menu offers neither.
 pub fn Past.is_going(p: Past) -> bool { p.going is .Some(_) }
 /// Whether that was the job it waited for. One that did nothing is forgotten if what it was about is gone. Otherwise it
 /// can be tried again.

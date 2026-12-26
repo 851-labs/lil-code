@@ -24,6 +24,7 @@ pub layer Samples: Service { fn source() -> Source { Source { maker: .Samples } 
 /// at. Where there is none, both are the icon.
 @derive(Copy, Eq, Show) pub enum Look { Icon, Thumbnail, Preview }
 
+/// A file as its picture sees it.
 pub struct File {
     pub path: str
     pub kind: Kind

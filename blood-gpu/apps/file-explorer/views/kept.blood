@@ -4,11 +4,13 @@ namespace file_explorer.views
 /// Beyond so many places the ones that were changed longest ago are forgotten.
 pub const MOST: u64 = 2000
 
+/// The views of places, and that of all others.
 @derive(Eq) pub struct Kept {
     pub usual: View = View {}
     /// By `key_of`, the last changed at the end.
     pub places: Vec<Place> = []
 }
+/// `key` is from `key_of`.
 @derive(Eq) pub struct Place { pub key: str, pub view: View }
 
 /// What a place is called here. The paths of folders are the only ones with a slash at the start.
@@ -23,6 +25,7 @@ pub fn Kept.of(k: Kept, at: file_explorer.browser.Spot) -> Option<View> {
     let i = k.places.find_index({ p => p.key == key })?
     .Some(k.places[i].view.clone())
 }
+/// A search keeps nothing.
 pub fn Kept.keep(mut k: Kept, at: file_explorer.browser.Spot, view: View) {
     let .Some(key) = key_of(at) else { return }
     k.put(key, view)
@@ -48,7 +51,8 @@ pub fn Kept.moved(mut k: Kept, by: file_explorer.browser.Outcome) {
         loop {
             if (try to.get(at)) is .Ok(there) {
                 gone.push(p.key.clone())
-                if file_explorer.browser.moved(p.key, at, there) is .Some(key) && !there.is_empty() {
+                let by = file_explorer.browser.Change { from: at.clone(), to: there.clone() }
+                if by.moved(p.key) is .Some(key) && !there.is_empty() {
                     new.push(Place { key: move key, view: p.view.clone() })
                 }
                 break

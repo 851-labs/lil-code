@@ -17,6 +17,7 @@ namespace file_explorer.browser
 /// A heading, and the first of `Rows.order` under it.
 @derive(Eq) pub struct Group { pub title: str, pub from: u64 }
 
+/// The rows for these items. `clock` says which dates are "Today".
 pub fn Order.arrange(o: Order, items: Vec<Item>, clock: Clock) -> Rows {
     let order: Vec<u64> = [i for i in 0..items.len() if o.hidden || !items[i].flags.hidden]
     let low = [o.lowered(i) for i in items]

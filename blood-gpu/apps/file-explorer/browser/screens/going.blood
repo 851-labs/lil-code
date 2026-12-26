@@ -1,17 +1,18 @@
 /// Go to Folder: a path is typed, and the browser goes there.
 namespace file_explorer.browser.screens
 
+/// What happens in Go to Folder.
 pub enum GoingMsg { Path(str), Dialog(kit.DialogMsg) }
 
 /// What was typed stays for the next time, as in the Finder.
-pub struct Going {
-    priv modal: kit.Modal = kit.Modal.new()
-    priv path: str = ""
-    priv problem: str = ""
+struct Going {
+    modal: kit.Modal = kit.Modal.new()
+    path: str = ""
+    problem: str = ""
     /// The path was asked for.
-    priv asked: Option<core.Ticket> = .None
+    asked: Option<core.Ticket> = .None
 }
-pub fn Going.new() -> Going { Going {} }
+fn Going.new() -> Going { Going {} }
 fn Going.is_open(g: Going) -> bool { g.modal.is_open() }
 fn Going.open(mut g: Going) {
     g.problem = ""
@@ -50,7 +51,7 @@ fn State.arrive(
     if i.kind.opens() { return s.go(.Folder(i.path.clone()), mut cmds) }
     if s.item(i.path) is .Some(_) { return s.choose_files([i.path.clone()], cmds.now()) }
     s.go(.Folder(file_explorer.browser.folder_of(i.path)), mut cmds)
-    s.coming = [i.path.clone()]
+    s.next = .Choose([i.path.clone()])
 }
 
 fn Going.draw(g: Going, p: kit.Palette, mut v: ui.View<Msg>) {

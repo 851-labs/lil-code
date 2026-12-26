@@ -26,6 +26,7 @@ priv fn Sort.words(s: Sort, n: u64) -> str {
 @derive(Copy, Eq) enum Weight { Known { size: u64, on_disk: u64 }, Asked, Unknown }
 struct Counted { path: str, sort: Sort, weight: Weight }
 
+/// The only thing to do in it is to fold it.
 pub enum SummaryMsg { Fold }
 
 /// All of them together, so that a frame doesn't go through a hundred thousand files.
@@ -38,6 +39,7 @@ struct Totals {
     /// The folder that all of them lie in, or nothing.
     folder: str = ""
 }
+/// Get Info of many files in one window.
 pub struct Summary {
     priv files: Vec<Counted>
     /// Folders that are being counted, and those whose turn comes later, by their place in `files`.
@@ -116,6 +118,7 @@ pub fn Summary.paths(s: Summary) -> Vec<str> { [f.path.clone() for f in s.files]
 pub fn Summary.title(_s: Summary) -> str { "Multiple Item Info" }
 pub fn Summary.is_waiting(s: Summary) -> bool { !s.asked.is_empty() }
 
+/// Asks how large the folders are. Call it once.
 pub fn Summary.start(mut s: Summary) needs { file_explorer.browser.Folders } {
     s.later = [i for i in 0..s.files.len() if s.files[i].weight is .Asked]
     s.ask()
@@ -174,7 +177,8 @@ priv fn Summary.follow(mut s: Summary, o: file_explorer.browser.Outcome) needs {
         let at = f.path.clone()
         while at != "/" && !at.is_empty() {
             if (try moves.get(at)) is .Ok(to) {
-                path = if to.is_empty() { "" } else { file_explorer.browser.moved(f.path, at, to) ?? f.path.clone() }
+                let by = file_explorer.browser.Change { from: at.clone(), to: to.clone() }
+                path = if to.is_empty() { "" } else { by.moved(f.path) ?? f.path.clone() }
                 break
             }
             at = file_explorer.browser.folder_of(at)

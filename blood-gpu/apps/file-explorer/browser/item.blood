@@ -34,6 +34,7 @@ namespace file_explorer.browser
     /// The Finder's own link, which finds a file that was moved. What it leads to is known once it is opened.
     Alias
 }
+/// What a symbolic link leads to. `Nothing`: it is broken.
 @derive(Copy, Eq, Show) pub enum Leads { Folder, File, Nothing }
 /// Whether a browser goes into it. An alias has to be asked: `Folders.resolve`.
 pub fn Kind.opens(k: Kind) -> bool { k is .Folder | .Volume | .Link(.Folder) }

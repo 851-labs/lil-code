@@ -61,6 +61,7 @@ pub service News {
 /// At most so many items come first. Each later piece is at most as large as all before it.
 pub const PIECE: u64 = 1000
 
+/// An answer to the call that gave the ticket, or news for everybody without one.
 @derive(Eq) pub struct Heard { pub ticket: Option<core.Ticket> = .None, pub event: Event }
 @derive(Eq) pub enum Event {
     /// `rows` are always those of everything so far.

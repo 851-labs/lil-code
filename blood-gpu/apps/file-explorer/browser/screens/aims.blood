@@ -3,7 +3,8 @@
 namespace file_explorer.browser.screens
 
 /// The place under the hand.
-pub struct Aim { priv spot: file_explorer.browser.Spot, priv id: str, priv since: u64, priv opened: bool = false }
+struct Aim { spot: file_explorer.browser.Spot, id: str, since: u64, opened: bool = false }
+/// Files are held over a place of the side bar or the path.
 pub enum AimMsg {
     /// Another place, or none, is under the hand.
     Over(Option<(file_explorer.browser.Spot, str)>)
