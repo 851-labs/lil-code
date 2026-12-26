@@ -19,6 +19,8 @@ priv fn Piece.of(move text: str) -> Piece {
 
 pub struct Buffer {
     priv pieces: Vec<Piece> = []
+    /// The bytes and the line breaks before each piece.
+    priv before: Vec<(u64, u64)> = []
     priv bytes: u64 = 0
     priv breaks: u64 = 0
     priv units: u64 = 0
@@ -71,13 +73,29 @@ pub fn Buffer.saved(b: Buffer) -> str {
 
 /// The piece that `at` is in and where that piece starts. Between two pieces it's the first.
 fn Buffer.place(b: Buffer, at: u64) -> (u64, u64) {
-    let base: u64 = 0
-    for i in 0..b.pieces.len() {
-        let end = base + b.pieces[i].text.len()
-        if at <= end { return (i, base) }
-        base = end
+    if at > b.bytes || b.pieces.is_empty() { return (b.pieces.len(), b.bytes) }
+    let lo: u64 = 0
+    let hi = b.pieces.len()
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2
+        if b.before[mid].0 < at { lo = mid } else { hi = mid }
     }
-    (b.pieces.len(), base)
+    (lo, b.before[lo].0)
+}
+/// Adds up what comes before the pieces from `from` on.
+priv fn Buffer.add_up(mut b: Buffer, from: u64) {
+    b.before.truncate(std.num.min(from, b.before.len()))
+    let (bytes, breaks): (u64, u64) = (0, 0)
+    if from > 0 {
+        let p: view Piece = b.pieces[from - 1]
+        bytes = b.before[from - 1].0 + p.text.len()
+        breaks = b.before[from - 1].1 + p.breaks
+    }
+    for i in from..b.pieces.len() {
+        b.before.push((bytes, breaks))
+        bytes += b.pieces[i].text.len()
+        breaks += b.pieces[i].breaks
+    }
 }
 
 /// What is between two bytes, both at the edge of a character.
@@ -99,23 +117,17 @@ pub fn Buffer.slice(b: Buffer, lo: u64, hi: u64) -> str {
 pub fn Buffer.line_start(b: Buffer, line: u64) -> u64 {
     if line == 0 { return 0 }
     if line > b.breaks { return b.bytes }
-    let left = line
-    let base: u64 = 0
-    for p in b.pieces {
-        if left > p.breaks {
-            left -= p.breaks
-            base += p.text.len()
-            continue
-        }
-        let bytes: [u8] = p.text
-        let at: u64 = 0
-        while left > 0 {
-            at = std.bytes.find_byte(bytes, at, bytes.len(), '\n') + 1
-            left -= 1
-        }
-        return base + at
+    // The last piece with fewer line breaks before it has the one that ends the line above.
+    let lo: u64 = 0
+    let hi = b.pieces.len()
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2
+        if b.before[mid].1 < line { lo = mid } else { hi = mid }
     }
-    b.bytes
+    let bytes: [u8] = b.pieces[lo].text
+    let at: u64 = 0
+    for _ in b.before[lo].1..line { at = std.bytes.find_byte(bytes, at, bytes.len(), '\n') + 1 }
+    b.before[lo].0 + at
 }
 /// Where line `line` ends, before its line break.
 pub fn Buffer.line_end(b: Buffer, line: u64) -> u64 {
@@ -125,11 +137,10 @@ pub fn Buffer.line_end(b: Buffer, line: u64) -> u64 {
 pub fn Buffer.line(b: Buffer, line: u64) -> str { b.slice(b.line_start(line), b.line_end(line)) }
 pub fn Buffer.line_of(b: Buffer, at: u64) -> u64 {
     let (i, base) = b.place(at)
-    let line: u64 = 0
-    for k in 0..i { line += b.pieces[k].breaks }
+    let line = b.breaks
     if i < b.pieces.len() {
         let bytes: [u8] = b.pieces[i].text
-        line += std.bytes.count_byte(bytes[0..std.num.min(at - base, bytes.len())], '\n')
+        line = b.before[i].1 + std.bytes.count_byte(bytes[0..std.num.min(at - base, bytes.len())], '\n')
     }
     line
 }
@@ -234,6 +245,7 @@ pub fn Buffer.edit(mut b: Buffer, lo: u64, hi: u64, with: str) -> LineEdit {
     let before = b.breaks
     b.breaks = b.breaks - gone + came
     splice(mut b.pieces, first, end, move fresh)
+    b.add_up(first)
     let added = std.bytes.count_byte(with, '\n')
     LineEdit { line, gone: before + added - b.breaks, came: added, at: lo, cut: hi - lo, put: with.len() }
 }
@@ -256,6 +268,155 @@ priv fn cut(move value: str) -> Vec<Piece> {
     out.push(Piece.of(value[at..value.len()].clone()))
     move out
 }
+/// Goes through a buffer once from its start and builds the text with many edits, so that each of them costs no more
+/// than its own bytes. `Buffer.edit` looks for its place every time.
+struct Rewrite {
+    priv old: Vec<Piece>
+    /// Where it is: in piece `i`, after `within` of its bytes.
+    priv i: u64 = 0
+    priv within: u64 = 0
+    priv out: Vec<Piece> = []
+    /// What comes after `out`.
+    priv open: str = ""
+    /// Where it is in the old text and in the new one, and the line there.
+    priv from: u64 = 0
+    priv at: u64 = 0
+    priv line: u64 = 0
+}
+fn Buffer.rewrite(mut b: Buffer) -> Rewrite { Rewrite { old: std.mem.replace(mut b.pieces, []) } }
+/// Keeps all up to byte `at` of the old text.
+priv fn Rewrite.keep(mut r: Rewrite, at: u64) {
+    while r.from < at {
+        let size = r.old[r.i].text.len()
+        let left = size - r.within
+        if r.within == 0 && at - r.from >= size && (r.open.is_empty() || r.open.len() >= PIECE / 2) {
+            r.close()
+            let p = std.mem.replace(mut r.old[r.i], Piece { text: "", breaks: 0, units: 0 })
+            r.line += p.breaks
+            r.out.push(move p)
+        } else {
+            let end = r.within + std.num.min(left, at - r.from)
+            r.line += std.bytes.count_byte(r.old[r.i].text[r.within..end], '\n')
+            r.open.push(r.old[r.i].text[r.within..end])
+            left = end - r.within
+            r.trim()
+        }
+        r.go(left)
+    }
+}
+priv fn Rewrite.go(mut r: Rewrite, by: u64) {
+    r.from += by
+    r.at += by
+    r.within += by
+    if r.i < r.old.len() && r.within >= r.old[r.i].text.len() {
+        r.i += 1
+        r.within = 0
+    }
+}
+/// Makes pieces of what is open, once it is long enough.
+priv fn Rewrite.trim(mut r: Rewrite) {
+    if r.open.len() <= PIECE_MOST { return }
+    let parts = cut(std.mem.replace(mut r.open, ""))
+    if parts.try_pop() is .Some(last) { r.open = last.text.clone() }
+    r.out.append_move(move parts)
+}
+priv fn Rewrite.close(mut r: Rewrite) {
+    for p in cut(std.mem.replace(mut r.open, "")) { r.out.push(Piece { text: p.text.clone(), ..p }) }
+}
+/// Puts `with` in place of `lo..hi` of the old text, which is past the edits before it. The answer has what was there.
+fn Rewrite.edit(mut r: Rewrite, lo: u64, hi: u64, with: str) -> (LineEdit, str) {
+    r.keep(lo)
+    let at = r.at
+    let old = ""
+    while r.from < hi {
+        let end = r.within + std.num.min(r.old[r.i].text.len() - r.within, hi - r.from)
+        old.push(r.old[r.i].text[r.within..end])
+        r.go(end - r.within)
+    }
+    r.open.push(with)
+    r.trim()
+    r.at = at + with.len()
+    let came = std.bytes.count_byte(with, '\n')
+    let gone = std.bytes.count_byte(old, '\n')
+    let e = LineEdit { line: r.line, gone, came, at, cut: hi - lo, put: with.len() }
+    r.line += came
+    (e, move old)
+}
+fn Buffer.rewritten(mut b: Buffer, move r: Rewrite) {
+    let r = move r
+    r.keep(b.bytes)
+    r.close()
+    b.pieces = move r.out
+    b.bytes = 0
+    b.breaks = 0
+    b.units = 0
+    for p in b.pieces {
+        b.bytes += p.text.len()
+        b.breaks += p.breaks
+        b.units += p.units
+    }
+    b.add_up(0)
+}
+
+/// Two edits, the second after the first, as one that spans both.
+priv fn LineEdit.then(a: LineEdit, b: LineEdit) -> LineEdit {
+    let line = std.num.min(a.line, b.line)
+    let lines = std.num.max(a.line + a.came, b.line + b.gone) - line
+    let at = std.num.min(a.at, b.at)
+    let bytes = std.num.max(a.at + a.put, b.at + b.cut) - at
+    LineEdit {
+        line, gone: lines - a.came + a.gone, came: lines - b.gone + b.came
+        at, cut: bytes - a.put + a.cut, put: bytes - b.cut + b.put
+    }
+}
+/// Edits that follow each other as one that spans them all, for what would take too long with each.
+pub fn spanned(lines: Vec<LineEdit>) -> LineEdit {
+    let all = lines[0]
+    for i in 1..lines.len() { all = all.then(lines[i]) }
+    all
+}
+/// Where the edits of one step moved the places in a text. Looking one up is quick after any number of edits.
+pub struct Shift {
+    /// The edits in the order of the text, each with its place before all of them. An edit before the one ahead of
+    /// it starts another list.
+    priv runs: Vec<Vec<(u64, LineEdit)>> = []
+}
+pub fn Shift.of(lines: Vec<LineEdit>) -> Shift {
+    let s = Shift {}
+    let end: u64 = 0
+    let came: u64 = 0
+    let gone: u64 = 0
+    for e in lines {
+        if s.runs.is_empty() || e.at < end {
+            s.runs.push([])
+            came = 0
+            gone = 0
+        }
+        s.runs[s.runs.len() - 1].push((e.at + gone - came, e))
+        came += e.put
+        gone += e.cut
+        end = e.at + e.put
+    }
+    move s
+}
+/// Where `at` is now. A place in what went is as far into what came, or at its end.
+pub fn Shift.place(s: Shift, at: u64) -> u64 {
+    let at = at
+    for run in s.runs {
+        let lo: u64 = 0
+        let hi = run.len()
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if run[mid].0 <= at { lo = mid + 1 } else { hi = mid }
+        }
+        if lo == 0 { continue }
+        let (was, e) = run[lo - 1]
+        let into = at - was
+        at = if into < e.cut { e.at + std.num.min(e.put, into) } else { e.at + into - e.cut + e.put }
+    }
+    at
+}
+
 /// Puts `with` in place of `lo..hi` of a list.
 priv fn splice<T: std.Storable>(mut items: Vec<T>, lo: u64, hi: u64, move with: Vec<T>) {
     if with.len() == hi - lo {

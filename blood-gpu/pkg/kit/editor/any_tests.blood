@@ -193,3 +193,62 @@ test "carets, rows, folds, marks and matches fit the text whatever is done, and 
         s.buffer.to_str() == last
     }
 }
+
+test "many edits at once leave the folds, marks, changes and pins that they leave one after another" {
+    verify.property(seed: 872, trials: 200) { mut t =>
+        let source = std.text.join([LINES[t.pick(LINES.len())].clone() for _ in 0..240], "\n")
+        let count = std.bytes.count_byte(source, '\n') + 1
+        let marks: Vec<Mark> = []
+        for _ in 0..5 {
+            let lo = source.floor_char_boundary(t.pick(source.len()))
+            marks.push(Mark { lo, hi: source.floor_char_boundary(std.num.min(source.len(), lo + t.pick(30))) })
+        }
+        let changes: Vec<Change> = []
+        for line in 0..count {
+            if t.pick(6) == 0 { changes.push(Change { line, mark: if t.bool() { .Added } else { .Changed } }) }
+        }
+        let pins = [t.pick(source.len()) for _ in 0..5]
+        let folds = [t.pick(count) for _ in 0..6]
+        let cmds = ui.Cmds.new<Msg>()
+        let both: Vec<State> = []
+        for _ in 0..2 {
+            let s = State.open(source, Options { language: "swift" })
+            // Else the marks come back by themselves whenever the text is as it was.
+            s.edit_from([text.Edit { lo: source.len(), hi: source.len(), with: "~" }], [0])
+            s.set_marks(marks.clone())
+            s.set_changes(changes.clone())
+            s.set_pins(pins.clone())
+            for line in folds { let _ = s.on(.Fold(line), mut cmds) }
+            both.push(move s)
+        }
+        let edits: Vec<text.Edit> = []
+        let end: u64 = 0
+        for _ in 0..33 + t.pick(30) {
+            // Edits that touch leave more than one good place for a pin between them.
+            if end + 48 > source.len() { break }
+            let lo = source.floor_char_boundary(end + 7 + t.pick(20))
+            let hi = std.num.max(lo, source.floor_char_boundary(std.num.min(source.len(), lo + t.pick(9))))
+            edits.push(text.Edit { lo, hi, with: WORDS[t.pick(WORDS.len() - 2)].clone() })
+            end = hi
+        }
+        let (came, gone): (u64, u64) = (0, 0)
+        for e in edits {
+            let (lo, hi) = (e.lo + came - gone, e.hi + came - gone)
+            let step = text.Step { edits: [text.Edit { lo, hi, with: e.with.clone() }], before: [], after: [] }
+            let line = both[1].history.apply(mut both[1].buffer, move step)
+            both[1].edited(line)
+            came += e.with.len()
+            gone += e.hi - e.lo
+        }
+        let step = text.Step { edits: move edits, before: [], after: [] }
+        let lines = both[0].history.apply(mut both[0].buffer, move step)
+        both[0].edited(lines)
+        for s in mut both { s.set_points([Point.at(0)], 0) }
+        if !sound(mut t, both[0], "at once") || !sound(mut t, both[1], "one by one") { return false }
+        let (a, b): (view State, view State) = (both[0], both[1])
+        let wrong = if a.buffer.to_str() != b.buffer.to_str() { "text" } else if a.folds != b.folds { "folds" }
+            else if a.changes != b.changes { "changes" } else if a.pins != b.pins { "pins" } else { "" }
+        t.show("differs", wrong)
+        wrong.is_empty() && [(m.lo, m.hi) for m in a.marks] == [(m.lo, m.hi) for m in b.marks]
+    }
+}

@@ -72,12 +72,15 @@ fn State.substitute(
     let edits: Vec<text.Edit> = []
     let lines: u64 = 0
     let end: u64 = 0
-    // Up to here everything was looked at.
+    // Up to here everything was looked at. `own` is the end of the line that was counted last.
     let past: u64 = 0
+    let own: u64 = 0
     let rest = Work { left: work.left }
     let _ = p.first(b, r.from, r.to, mut work, { f =>
         if lines > 0 && (f.lo <= past || f.lo < end) { return false }
-        lines += 1
+        if lines == 0 || f.end != own { lines += 1 }
+        own = f.end
+        let joined = false
         let found: Vec<Found> = [f.clone()]
         loop {
             for g in found {
@@ -86,11 +89,17 @@ fn State.substitute(
                 edits.push(text.Edit { lo: g.lo, hi: g.hi, with: filled(b, c.with, g.groups) })
                 end = g.hi
             }
-            let line = b.line_of(end)
-            let own = b.line_of(found[found.len() - 1].lo)
-            past = b.line_end(if all { line } else { own })
+            let close = found[found.len() - 1].end
+            if end <= close {
+                // The others on a line come by themselves, but not after a line that was joined to it.
+                if !all || joined { past = close }
+                break
+            }
+            joined = true
             // One that went on in the next line makes one line of both, so that one is looked at from there on.
-            if line > r.to || !all && line == own { break }
+            let line = b.line_of(end)
+            past = if all { b.line_end(line) } else { close }
+            if line > r.to { break }
             found = p.on_rest(b, line, end - b.line_start(line), mut rest)
             found.retain({ g => g.lo > end || g.hi > end })
             if found.is_empty() {

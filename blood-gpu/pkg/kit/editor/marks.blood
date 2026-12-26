@@ -39,12 +39,13 @@ pub fn State.set_pins(mut s: State, move pins: Vec<u64>) {
 pub fn State.moved_pins(mut s: State) -> Option<Vec<u64>> {
     if std.mem.replace(mut s.pins_moved, false) { .Some(s.pins.clone()) } else { .None }
 }
-fn State.pins_edited(mut s: State, e: text.LineEdit) {
+fn State.pins_edited(mut s: State, lines: Vec<text.LineEdit>) {
+    if s.pins.is_empty() { return }
+    let shift = text.Shift.of(lines)
     for p in mut s.pins {
-        let at = p
-        if at < e.at { continue }
-        p = if at < e.at + e.cut { e.at + std.num.min(e.put, at - e.at) } else { at - e.cut + e.put }
-        if p != at { s.pins_moved = true }
+        let at = shift.place(p)
+        if at != p { s.pins_moved = true }
+        p = at
     }
 }
 
@@ -76,15 +77,42 @@ fn State.marks_edited(mut s: State, e: text.LineEdit) {
         if lo < hi { kept.push(Mark { lo, hi, kind, words: move words }) }
     }
     s.marks = move kept
+}
+/// Marks the lines of the edits as changed, and moves the marks after them along.
+fn State.changes_edited(mut s: State, lines: Vec<text.LineEdit>) {
     if !s.tracks { return }
-    let old = s.change_of(e.line)
-    let next: Vec<Change> = [c for c in s.changes if c.line < e.line]
-    next.push(Change { line: e.line, mark: if old is .Added { .Added } else { .Changed } })
-    for i in 0..e.came { next.push(Change { line: e.line + 1 + i, mark: if i < e.gone { .Changed } else { .Added } }) }
-    for c in s.changes {
-        if c.line > e.line + e.gone { next.push(Change { line: c.line - e.gone + e.came, mark: c.mark }) }
+    let i: u64 = 0
+    while i < lines.len() {
+        // Edits in the order of the text go through the marks once.
+        let old = std.mem.replace(mut s.changes, [])
+        let next: Vec<Change> = []
+        let at: u64 = 0
+        let (came, gone): (u64, u64) = (0, 0)
+        let first = i
+        while i < lines.len() && (i == first || lines[i].at >= lines[i - 1].at + lines[i - 1].put) {
+            let e = lines[i]
+            // The line of the edit before the ones that this goes through.
+            let line = e.line + gone - came
+            while at < old.len() && old[at].line < line {
+                next.push(Change { line: old[at].line + came - gone, mark: old[at].mark })
+                at += 1
+            }
+            let was = if next.len() > 0 && next[next.len() - 1].line == e.line {
+                next[next.len() - 1].mark
+            } else if at < old.len() && old[at].line == line { old[at].mark } else { kit.GutterMark.None }
+            if next.len() > 0 && next[next.len() - 1].line == e.line { let _ = next.try_pop() }
+            next.push(Change { line: e.line, mark: if was is .Added { .Added } else { .Changed } })
+            for k in 0..e.came {
+                next.push(Change { line: e.line + 1 + k, mark: if k < e.gone { .Changed } else { .Added } })
+            }
+            while at < old.len() && old[at].line <= line + e.gone { at += 1 }
+            came += e.came
+            gone += e.gone
+            i += 1
+        }
+        for k in at..old.len() { next.push(Change { line: old[k].line + came - gone, mark: old[k].mark }) }
+        s.changes = move next
     }
-    s.changes = move next
 }
 /// The text is as it was when the changes were given.
 fn State.changes_undone(mut s: State) {

@@ -38,6 +38,9 @@ pub struct History {
 
 pub fn History.new() -> History { History {} }
 
+/// From so many edits on it is quicker to go through the whole text once.
+priv const MANY: u64 = 16
+
 /// How many steps can be undone, and how many bytes they may hold. The last one always can.
 priv const STEPS: u64 = 2000
 priv const WEIGHT: u64 = 64 * 1024 * 1024
@@ -78,14 +81,27 @@ pub fn History.apply(mut h: History, mut b: Buffer, move step: Step) -> Vec<Line
     let lines: Vec<LineEdit> = []
     let came: u64 = 0
     let gone: u64 = 0
-    for e in move edits {
-        let Edit { lo, hi, with } = move e
-        let at = lo + came - gone
-        let old = b.slice(at, at + (hi - lo))
-        lines.push(b.edit(at, at + (hi - lo), with))
-        came += with.len()
-        gone += hi - lo
-        changes.push(Change { at, gone: move old, came: move with })
+    if edits.len() >= MANY {
+        let r = b.rewrite()
+        for e in move edits {
+            let Edit { lo, hi, with } = move e
+            let (line, old) = r.edit(lo, hi, with)
+            came += with.len()
+            gone += hi - lo
+            changes.push(Change { at: line.at, gone: move old, came: move with })
+            lines.push(line)
+        }
+        b.rewritten(move r)
+    } else {
+        for e in move edits {
+            let Edit { lo, hi, with } = move e
+            let at = lo + came - gone
+            let old = b.slice(at, at + (hi - lo))
+            lines.push(b.edit(at, at + (hi - lo), with))
+            came += with.len()
+            gone += hi - lo
+            changes.push(Change { at, gone: move old, came: move with })
+        }
     }
     if changes.is_empty() { return move lines }
     for p in h.ahead { if h.kept is .Some(id) && id == p.id { h.kept = .None } }
@@ -184,19 +200,73 @@ pub fn History.undo(mut h: History, mut b: Buffer) -> Option<Travel> {
     if lines.is_empty() { .None } else { .Some(Travel { lines: move lines, carets: move carets }) }
 }
 priv fn History.undo_step(mut h: History, mut b: Buffer, move p: Past, mut lines: Vec<LineEdit>) -> Vec<Caret> {
-    // Backwards, so every place is the one the edit had.
-    let i = p.changes.len()
-    while i > 0 {
-        i -= 1
-        let c = p.changes[i]
-        lines.push(b.edit(c.at, c.at + c.came.len(), c.gone))
-    }
+    change_back(mut b, p.changes, mut lines)
     h.weight -= weight_of(p.changes)
     let carets = p.before.clone()
     p.run = .Alone
     h.ahead.push(move p)
     h.part()
     move carets
+}
+/// Steps that joined another put their changes after its own, so only a stretch of them is in the order of the text.
+/// The answer is where the stretch that begins at `from` ends.
+priv fn in_order(changes: Vec<Change>, from: u64) -> u64 {
+    let i = from + 1
+    while i < changes.len() && changes[i].at >= changes[i - 1].at + changes[i - 1].came.len() { i += 1 }
+    i
+}
+/// Undoes the changes. The last ones go first, so that every place is the one the change had.
+priv fn change_back(mut b: Buffer, changes: Vec<Change>, mut lines: Vec<LineEdit>) {
+    let starts: Vec<u64> = []
+    let i: u64 = 0
+    while i < changes.len() {
+        starts.push(i)
+        i = in_order(changes, i)
+    }
+    let end = changes.len()
+    while starts.try_pop() is .Some(from) {
+        if end - from >= MANY {
+            // All of these are still there, so their places are those in the text as it is.
+            let r = b.rewrite()
+            for k in from..end {
+                let c: view Change = changes[k]
+                lines.push(r.edit(c.at, c.at + c.came.len(), c.gone).0)
+            }
+            b.rewritten(move r)
+        } else {
+            let k = end
+            while k > from {
+                k -= 1
+                lines.push(b.edit(changes[k].at, changes[k].at + changes[k].came.len(), changes[k].gone))
+            }
+        }
+        end = from
+    }
+}
+priv fn change_again(mut b: Buffer, changes: Vec<Change>, mut lines: Vec<LineEdit>) {
+    let from: u64 = 0
+    while from < changes.len() {
+        let end = in_order(changes, from)
+        if end - from >= MANY {
+            let r = b.rewrite()
+            let came: u64 = 0
+            let gone: u64 = 0
+            for k in from..end {
+                let c: view Change = changes[k]
+                let lo = c.at + gone - came
+                lines.push(r.edit(lo, lo + c.gone.len(), c.came).0)
+                came += c.came.len()
+                gone += c.gone.len()
+            }
+            b.rewritten(move r)
+        } else {
+            for k in from..end {
+                let c: view Change = changes[k]
+                lines.push(b.edit(c.at, c.at + c.gone.len(), c.came))
+            }
+        }
+        from = end
+    }
 }
 /// The carets before the step that would be done again.
 pub fn History.next_carets(h: History) -> Option<Vec<Caret>> {
@@ -208,7 +278,7 @@ pub fn History.redo(mut h: History, mut b: Buffer) -> Option<Travel> {
     let carets: Vec<Caret> = []
     while !h.ahead.is_empty() && (lines.is_empty() || h.ahead[h.ahead.len() - 1].follows) {
         let .Some(p) = h.ahead.try_pop() else { break }
-        for c in p.changes { lines.push(b.edit(c.at, c.at + c.gone.len(), c.came)) }
+        change_again(mut b, p.changes, mut lines)
         h.weight += weight_of(p.changes)
         carets = p.after.clone()
         h.past.push(move p)

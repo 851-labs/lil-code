@@ -84,16 +84,20 @@ fn shift(b: text.Buffer, see: Sight, a: Area, times: u64, right: bool) -> Part {
     let edits: Vec<text.Edit> = []
     let tabs = see.step == "\t"
     let step = if tabs { see.tab } else { see.step.len() } * times
-    for line in a.first(b)..a.last(b) + 1 {
-        let words = b.line(line)
-        if words.is_empty() { continue }
-        let start = b.line_start(line)
-        let old = kit.cells.indent_bytes(words)
-        let col = kit.cells.column_of(words, old, see.tab)
-        let to = if right { col + step } else { col - std.num.min(col, step) }
-        push_change(mut edits, start, words[0..old], blanks(to, see))
+    let (first, last) = (a.first(b), a.last(b))
+    let start = b.line_start(first)
+    let at = start
+    b.each_line(first) { line, words =>
+        if !words.is_empty() {
+            let old = kit.cells.indent_bytes(words)
+            let col = kit.cells.column_of(words, old, see.tab)
+            let to = if right { col + step } else { col - std.num.min(col, step) }
+            push_change(mut edits, start, words[0..old], blanks(to, see))
+        }
+        start += words.len() + 1
+        line < last
     }
-    Part { edits: move edits, at: b.line_start(a.first(b)), land: .Code }
+    Part { edits: move edits, at, land: .Code }
 }
 /// Moves what is right of the start of a block, on every line that goes so far.
 fn shift_block(b: text.Buffer, see: Sight, areas: Vec<Area>, times: u64, right: bool) -> Part {

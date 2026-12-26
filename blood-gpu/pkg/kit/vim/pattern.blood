@@ -44,8 +44,8 @@ pub struct Pattern {
     /// It can go on in the next line.
     priv crosses: bool = false
 }
-/// A match, and what the groups took.
-struct Found { lo: u64, hi: u64, groups: Vec<Option<(u64, u64)>> }
+/// A match, what the groups took, and where the line it starts on ends.
+struct Found { lo: u64, hi: u64, end: u64, groups: Vec<Option<(u64, u64)>> }
 /// How many steps are left for one key.
 struct Work { left: u64 = 10_000_000 }
 fn Work.is_over(w: Work) -> bool { w.left == 0 }
@@ -156,14 +156,15 @@ priv fn Pattern.find_starts(mut p: Pattern) {
                 for i in 0..256 { if i >= 0x80 || p.sets[n].has(i.to_u32(), p.cased) { p.starts[i] = true } }
                 if p.sets[n].breaks { p.at_ends = true }
             }
-            .Break => p.at_ends = true
+            // Nothing of the line comes after these.
+            .Break | .LineEnd | .FileEnd => p.at_ends = true
             .Split(a, b) => {
                 ways.push((pc.to_i64() + a).to_u64())
                 ways.push((pc.to_i64() + b).to_u64())
             }
             .Jump(by) => ways.push((pc.to_i64() + by).to_u64())
             // These take nothing. A group before it is set takes nothing either.
-            .LineStart | .LineEnd | .WordStart | .WordEnd | .FileStart | .FileEnd => ways.push(pc + 1)
+            .LineStart | .WordStart | .WordEnd | .FileStart => ways.push(pc + 1)
             .Again(_) | .Save(_) | .Moved(_) => ways.push(pc + 1)
         }
     }
@@ -654,7 +655,8 @@ fn Pattern.on_rest(p: Pattern, b: text.Buffer, line: u64, from: u64, mut work: W
     loop {
         let to = std.num.min(line + more, last)
         let w = Window { whole: to == last, is_first: line == 0 }
-        let (out, short) = p.in_words(b.slice(start, b.line_end(to)), from, size, start, w, mut room, mut work)
+        let all = if more == 0 { "" } else { b.slice(start, b.line_end(to)) }
+        let (out, short) = p.in_words(if more == 0 { words } else { all }, from, size, start, w, mut room, mut work)
         if !short { return move out }
         more = more * 4 + 1
     }
@@ -682,7 +684,7 @@ priv fn Pattern.in_words(
                     groups.push(if is_set { .Some((start + a, start + z)) } else { .None })
                 }
                 groups[0] = .Some((start + lo, start + hi))
-                out.push(Found { lo: start + lo, hi: start + hi, groups: move groups })
+                out.push(Found { lo: start + lo, hi: start + hi, end: start + size, groups: move groups })
                 // What goes on in the next line was the last one here.
                 if hi > size { break }
                 let next = if hi > lo { hi } else if hi < size { letter_end(words, hi) } else { size }
@@ -698,17 +700,22 @@ priv fn Pattern.in_words(
     (move out, false)
 }
 
+/// So many lines are looked up one by one.
+priv const FEW: u64 = 64
 /// The first match that `takes` wants, on the lines from `from` to `to`, both included.
 fn Pattern.first(
     p: Pattern, b: text.Buffer, from: u64, to: u64, mut work: Work, takes: |Found| -> bool
 ) -> Option<Found> {
     let out: Option<Found> = .None
+    let from = from
     if !p.must.is_empty() {
         // Only the lines that have these words can have a match.
         let q = text.Query { words: p.must.clone(), cased: p.cased }
         let at = b.line_start(from)
         let end = b.line_end(to)
-        while at <= end {
+        let tried: u64 = 0
+        while at <= end && tried < FEW {
+            tried += 1
             let hits = b.find_in(q, at, end, 1)
             if hits.is_empty() { return .None }
             let line = b.line_of(hits[0].lo)
@@ -716,7 +723,9 @@ fn Pattern.first(
             if work.is_over() || line >= to { return .None }
             at = b.line_start(line + 1)
         }
-        return .None
+        if at > end { return .None }
+        // They are on so many lines that it is quicker to go through all.
+        from = b.line_of(at)
     }
     let room = Room { slots: Vec.filled<u64>(p.slots, NOWHERE) }
     let start = b.line_start(from)

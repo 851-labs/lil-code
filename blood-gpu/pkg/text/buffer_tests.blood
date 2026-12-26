@@ -107,6 +107,87 @@ test "any edits leave what the same edits leave of a string, and undo takes them
         assert i == versions.len() && agrees(b, last)
     }
 }
+/// Every place of a text by the slow way, against what the buffer looks up.
+priv fn finds_all(b: Buffer) -> bool {
+    let at: u64 = 0
+    let line: u64 = 0
+    let good = true
+    b.each_line(0) { _, words =>
+        good = good && b.line_start(line) == at && b.line_of(at) == line && b.line_of(at + words.len()) == line
+        line += 1
+        at += words.len() + 1
+        good
+    }
+    good
+}
+test "many edits at once leave what they leave one after another" {
+    verify.property(seed: 853, trials: 150) { mut t =>
+        let source = long_text(t.pick(900))
+        // Edits that touch leave more than one good place for what was between them.
+        let apart = t.bool()
+        let words: [str; 7] = ["x", "", "\n", "é", "one\ntwo\nthree", "🎉", "\n\n"]
+        let long = long_text(300)
+        let b = Buffer.of(source)
+        let h = History {}
+        let one = Buffer.of(source)
+        let plain = source.clone()
+        for round in 0..3u64 {
+            let before = plain.clone()
+            let edits: Vec<Edit> = []
+            let next = ""
+            let end: u64 = 0
+            let step = plain.len() / 20 + 2
+            let slow: Vec<LineEdit> = []
+            for _ in 0..16 + t.pick(60) {
+                let lo = std.num.max(end, plain.floor_char_boundary(std.num.min(plain.len(), end + t.pick(step))))
+                if apart && !edits.is_empty() && lo < end + 4 {
+                    if plain.len() < end + 8 { break }
+                    lo = plain.floor_char_boundary(end + 7)
+                }
+                let far = lo + t.pick(if t.pick(20) == 0 { 12000 } else { 9 })
+                let hi = std.num.max(lo, plain.floor_char_boundary(std.num.min(plain.len(), far)))
+                let with = if t.pick(40) == 0 { long.clone() } else { words[t.pick(7)].clone() }
+                next.push(plain[end..lo])
+                slow.push(one.edit(next.len(), next.len() + hi - lo, with))
+                next.push(with)
+                end = hi
+                edits.push(Edit { lo, hi, with: move with })
+            }
+            next.push(plain[end..plain.len()])
+            plain = move next
+            let lines = h.apply(mut b, Step { edits: move edits, before: [Caret.at(0)], after: [Caret.at(0)] })
+            if lines != slow || !agrees(b, plain) || !finds_all(b) {
+                t.show("wrong", "edits")
+                return false
+            }
+            // Together they span all that changed.
+            let all = spanned(lines)
+            if before[0..all.at] != plain[0..all.at] { return false }
+            if before[all.at + all.cut..before.len()] != plain[all.at + all.put..plain.len()] { return false }
+            if b.line_of(all.at) != all.line { return false }
+            if std.bytes.count_byte(plain[all.at..all.at + all.put], '\n') > all.came { return false }
+            // A place moves as it does with one edit after another.
+            if !apart { continue }
+            let shift = Shift.of(lines)
+            for _ in 0..20 {
+                let from = t.pick(before.len() + 1)
+                let at = from
+                for e in lines {
+                    if at < e.at { continue }
+                    at = if at < e.at + e.cut { e.at + std.num.min(e.put, at - e.at) } else { at - e.cut + e.put }
+                }
+                if shift.place(from) != at {
+                    t.show("place", "$from")
+                    return false
+                }
+            }
+        }
+        while h.undo(mut b) is .Some(_) { if !finds_all(b) { return false } }
+        if !agrees(b, source) { return false }
+        while h.redo(mut b) is .Some(_) { if !finds_all(b) { return false } }
+        agrees(b, plain)
+    }
+}
 
 /// Types `with` at every caret, as one step.
 priv fn type_at(mut h: History, mut b: Buffer, carets: Vec<Caret>, with: str) -> Vec<Caret> {
@@ -146,6 +227,17 @@ test "typing at several carets undoes as one step until the caret moves or a lin
     let _ = type_at(mut h, mut b, again.carets, "x")
     let _ = h.undo(mut b)
     assert b.to_str() == "oneabé\ntwoabé\n"
+}
+test "typing at many carets undoes as one step and comes again" {
+    let source = long_text(60)
+    let b = Buffer.of(source)
+    let h = History {}
+    let carets = [Caret.at(b.line_start(line)) for line in 0..60u64]
+    for words in ["a", "é", "c"] { carets = type_at(mut h, mut b, carets, words) }
+    let typed = b.to_str()
+    assert h.undo(mut b) is .Some(_) && agrees(b, source) && !h.can_undo()
+    assert h.redo(mut b) is .Some(_) && agrees(b, typed)
+    assert b.line(59).starts_with("aéclet")
 }
 test "erasing both ways joins, and typing after it doesn't" {
     let b = Buffer.of("abcdef\nabcdef")

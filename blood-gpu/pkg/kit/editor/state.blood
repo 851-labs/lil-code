@@ -344,17 +344,31 @@ priv fn columns(line: [u8], known: u64, tab: u64) -> u64 {
     if line.len() + std.bytes.count_byte(line, '\t') * (tab - 1) <= known { return known }
     kit.cells.column_of(line, line.len(), tab)
 }
+/// More edits than this are taken as one where that makes no difference to the person, and so are those of a step if
+/// going through each of them for every fold or mark would be felt.
+priv const MANY: u64 = 32
+priv const WORTH: u64 = 1_000_000
 /// Lays out the lines that were edited.
 fn State.edited(mut s: State, lines: Vec<text.LineEdit>) {
-    for e in lines {
-        if s.lead is .Some(_) { s.news.push(e) }
+    if lines.is_empty() { return }
+    if s.lead is .Some(_) { s.news.append_copy(lines) }
+    // Each of these takes a while in a long file, so many edits are one to them.
+    let many = lines.len() > MANY
+    let whole: Vec<text.LineEdit> = if many { [text.spanned(lines)] } else { lines.clone() }
+    for e in whole {
         s.rows.edited(e)
         s.colors.edited(e)
         s.blocks.edited(e)
-        s.fold_edited(e)
-        s.marks_edited(e)
-        s.pins_edited(e)
+        if !many { s.fold_edited(e) }
     }
+    if many && !s.folds.is_empty() {
+        for e in if lines.len() * s.folds.len() > WORTH { whole } else { lines } { s.fold_edited(e) }
+        // The folds that opened counted from the lines as they were in between.
+        s.rows.open(0, s.buffer.line_count())
+    }
+    for e in if lines.len() * s.marks.len() > WORTH { whole } else { lines } { s.marks_edited(e) }
+    s.changes_edited(lines)
+    s.pins_edited(lines)
     s.compare()
     s.changes_undone()
     s.settle()
@@ -367,11 +381,24 @@ fn State.settle(mut s: State) {
     let (cols, tab) = (s.cols(), s.options.tab)
     let widest = s.widest
     let rows = std.mem.replace(mut s.rows, Rows.of(1))
-    rows.settle { line =>
-        let words = s.buffer.line(line)
-        widest = std.num.max(widest, columns(words, widest, tab))
-        kit.cells.wrap(words, cols, tab).starts.len()
+    let next = rows.next_open(0)
+    while next is .Some(from) {
+        // On through the lines after it, until there were many that needn't be measured.
+        let end = from
+        let still: u64 = 0
+        s.buffer.each_line(from) { line, words =>
+            end = line + 1
+            still += 1
+            if rows.is_open(line) {
+                still = 0
+                widest = std.num.max(widest, columns(words, widest, tab))
+                rows.put(line, if cols is .Some(_) { kit.cells.wrap(words, cols, tab).starts.len() } else { 1 })
+            }
+            still < 64
+        }
+        next = rows.next_open(end)
     }
+    rows.add_up()
     s.rows = move rows
     s.widest = widest
     s.hide()

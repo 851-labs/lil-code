@@ -204,14 +204,15 @@ pub fn State.heard(mut s: State, b: text.Buffer, lines: Vec<text.LineEdit>) {
         if s.mode.types() {
             s.typed_at = .Some(if s.typed_at is .Some(x) { std.num.min(shifted(e, x), e.at) } else { e.at })
         }
-        for x in mut s.marks { x.1 = shifted(e, x.1) }
-        for x in mut s.jumps { x = shifted(e, x) }
-        for x in mut s.changes { x = shifted(e, x) }
-        if s.last is .Some((mode, c)) {
-            s.last = .Some((mode, Cursor { at: shifted(e, c.at), anchor: shifted(e, c.anchor), ..c }))
-        }
     }
     if lines.is_empty() { return }
+    let shift = text.Shift.of(lines)
+    for x in mut s.marks { x.1 = shift.place(x.1) }
+    for x in mut s.jumps { x = shift.place(x) }
+    for x in mut s.changes { x = shift.place(x) }
+    if s.last is .Some((mode, c)) {
+        s.last = .Some((mode, Cursor { at: shift.place(c.at), anchor: shift.place(c.anchor), ..c }))
+    }
     s.set_mark('.', at)
     // Around what came. What is typed letter by letter is one text.
     let from = if s.mode.types() { s.typed_at ?? at } else { at }
