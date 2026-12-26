@@ -102,7 +102,7 @@ pub fn Tools.beside<Msg>(mut k: Tools, sh: ui.Window, mut w: ui.Scene<Msg>) need
     if k.unseen.on {
         w.keep_natives()
         k.unseen.tick_beside(host, w)
-        if k.job is .Some(.Tree { json, full }) { k.describe("beside", w, json, full) }
+        if k.job is .Some(.Tree(form)) { k.describe("beside", w, form) }
     }
     if k.other is .Some(_) { return }
     if move std.mem.replace(mut k.handed, .None) is .Some((choice, paths)) { w.answer_native(host, choice, move paths) }
@@ -446,7 +446,11 @@ priv fn measure_idle(mut k: Tools, sh: ui.Window) -> u64 needs { ui.WindowHost, 
         ms: IDLE / MS, frames: ui.ProbeHost.count() - k.idle_seq, turns: k.idle_turns, settled: k.settled
     }
     let json = replay.report.json(
-        k.bench, k.log, k.refresh_hz(sh), k.ran_ns, k.cut_short, idle, k.unseen.on
+        replay.report.Run {
+            page: k.bench, refresh_hz: k.refresh_hz(sh), ran_ns: k.ran_ns, cut_short: k.cut_short
+            headless: k.unseen.on
+        }
+        k.log, idle
     )
     print(json)
     let _ = sh.post_event(ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)
@@ -481,17 +485,17 @@ pub fn close_unseen() needs { ui.PrivateBoard, replay.drive.Socket } {
 }
 
 /// Adds the tree of one window to the answer.
-priv fn Tools.describe<Msg>(mut k: Tools, name: str, w: ui.Scene<Msg>, json: bool, full: bool) {
+priv fn Tools.describe<Msg>(mut k: Tools, name: str, w: ui.Scene<Msg>, form: replay.drive.TreeForm) {
     let all = w.outline()
     let waits = if w.native() is .Some(n) { replay.tree.native(n) } else { "" }
     let (wide, high) = (w.slab.v.vw.to_u64(), w.slab.v.vh.to_u64())
     let moving = w.wants_frame_now() || k.awaits
-    k.trees.push(if json {
+    k.trees.push(if form is .Json {
         let head = "\"window\": \"$name\", \"size\": [$wide, $high], \"moving\": $moving"
         let elements = replay.tree.json(all, mut k.numbers)
         "{$head, \"waiting\": ${std.json.encode<str>(waits)}, \"elements\": $elements}"
     } else {
-        "window $name ${wide}x$high${if moving { ", still moving" } else { "" }}\n$waits${replay.tree.text(all, mut k.numbers, full)}"
+        "window $name ${wide}x$high${if moving { ", still moving" } else { "" }}\n$waits${replay.tree.text(all, mut k.numbers, form is .Whole)}"
     })
 }
 
@@ -506,8 +510,8 @@ priv fn Tools.serve<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>)
         std.sys.Process.exit(0)
     }
     if k.job is .Some(job) {
-        if job is .Tree { json, .. } {
-            if json { replay.drive.answer("", ", \"windows\": [${std.text.join(k.trees, ", ")}]") }
+        if job is .Tree(form) {
+            if form is .Json { replay.drive.answer("", ", \"windows\": [${std.text.join(k.trees, ", ")}]") }
             else { replay.drive.answer(std.text.join(k.trees, "\n")) }
         } else {
             if !k.photographed() { return }
@@ -529,9 +533,9 @@ priv fn Tools.serve<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>)
     let steps: Vec<replay.script.Step> = []
     match asked {
         .Wait => {}
-        .Tree { json, full } => {
+        .Tree(form) => {
             k.trees.clear()
-            k.describe("main", w, json, full)
+            k.describe("main", w, form)
             k.job = .Some(move asked)
             return
         }
@@ -579,7 +583,7 @@ pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Tu
     w.keep_natives()
     k.serve(mut sh, w)
     let (timed, wait) = steer(mut k, mut sh, mut w, t)
-    let answers = k.job is .Some(.Tree { .. }) || k.job is .Some(_) && k.photographed()
+    let answers = k.job is .Some(.Tree(_)) || k.job is .Some(_) && k.photographed()
     let moves = k.other is .Some(o) && o.moving
     k.unseen.rest(sh.host_handle(), w, if answers { 0 } else { wait }, moves, k.awaits)
     (timed, 0)

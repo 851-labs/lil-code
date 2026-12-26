@@ -26,7 +26,7 @@ fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
         s.review = Review { on: true, poses: picture_poses(o.names) }
         s.look = .Light
         s.panes.sidebar = false
-        s.tools.album = replay.album.Album.of("pixelbook", o.names.is_empty(), o.approve)
+        s.tools.album = replay.album.Album.of("pixelbook", if o.names.is_empty() { .Every } else { .Named }, o.approve)
         return ""
     }
     if s.review.on {

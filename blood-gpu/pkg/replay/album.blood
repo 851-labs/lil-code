@@ -39,8 +39,13 @@ pub struct Album {
     priv failed: u64 = 0
 }
 
+/// Which pages a run goes through.
+@derive(Copy, Eq) pub enum Pages { Every, Named }
+
 pub fn Album.none() -> Album { Album {} }
-pub fn Album.of(app: str, whole: bool, approve: bool) -> Album { Album { on: true, app: app.clone(), whole, approve } }
+pub fn Album.of(app: str, pages: Pages, approve: bool) -> Album {
+    Album { on: true, app: app.clone(), whole: pages is .Every, approve }
+}
 
 /// Stops the clock where the first picture starts. Before the window opens.
 pub fn Album.begin(a: Album) needs { ui.ProbeHost } { ui.ProbeHost.stop_clock(a.now) }

@@ -56,7 +56,7 @@ test "what shows through is the background behind the window" {
 
 test "a page that draws nothing fails, also when pictures are approved" {
     provide { std.sys.MemFs, std.sys.SystemStdio, ui.WindowHost, ui.ProbeHost } {
-        let a = Album.of("x", false, true)
+        let a = Album.of("x", .Named, true)
         a.take(ui.Window.headless(.Dark), .None, "one-dark", true)
         assert a.finish(["one"]) == 1
     }
@@ -64,27 +64,27 @@ test "a page that draws nothing fails, also when pictures are approved" {
 
 test "a change fails until it is approved, and a new picture is only listed" {
     provide { std.sys.MemFs, std.sys.SystemStdio } {
-        let approve = Album.of("x", true, true)
+        let approve = Album.of("x", .Every, true)
         approve.judge("one-light", flat(9, 9, 0))
         assert approve.finish(["one"]) == 0
 
-        let again = Album.of("x", true, false)
+        let again = Album.of("x", .Every, false)
         again.judge("one-light", flat(9, 9, 0))
         again.judge("two-light", flat(9, 9, 0))
         assert again.finish(["one", "two"]) == 0
         assert !std.sys.Fs.exists("build/pictures/x/one-light.png")?
         assert std.sys.Fs.exists("build/pictures/x/two-light.png")?
 
-        let changed = Album.of("x", true, false)
+        let changed = Album.of("x", .Every, false)
         changed.judge("one-light", flat(9, 9, 0xFF_FFFF))
         assert changed.finish(["one"]) == 1
         assert replay.png.decode(std.sys.Fs.read("pictures/x/one-light.png")?)? == flat(9, 9, 0)
         assert std.sys.Fs.exists("build/pictures/x/one-light.diff.png")?
 
         // The page is gone, and its picture with the next approval.
-        let gone = Album.of("x", true, false)
+        let gone = Album.of("x", .Every, false)
         assert gone.finish(["two"]) == 1
-        let removed = Album.of("x", true, true)
+        let removed = Album.of("x", .Every, true)
         assert removed.finish(["two"]) == 0
         assert !std.sys.Fs.exists("pictures/x/one-light.png")?
     }
@@ -94,7 +94,7 @@ test "a picture that can’t be saved is no approved one" {
     provide { std.sys.MemFs, std.sys.SystemStdio } {
         // Nothing can be in a folder that is a file.
         std.sys.Fs.write("pictures", [1u8])?
-        let a = Album.of("x", false, true)
+        let a = Album.of("x", .Named, true)
         a.judge("one-light", flat(9, 9, 0))
         assert a.finish(["one"]) == 1
     }

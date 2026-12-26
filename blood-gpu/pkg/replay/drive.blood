@@ -48,7 +48,9 @@ fn listen(name: str, parent: str) -> Option<str> needs { Socket } {
     }
 }
 
-@derive(Eq) enum Request { Wait, Tree { json: bool, full: bool }, Do(str), Shot(str), Stop }
+/// How the tree of a window is written: as lines, as lines with whole texts, or as JSON, which always has them whole.
+@derive(Copy, Eq) enum TreeForm { Lines, Whole, Json }
+@derive(Eq) enum Request { Wait, Tree(TreeForm), Do(str), Shot(str), Stop }
 
 priv fn read_request(line: str) -> Result<Request, str> {
     let line = line.trim()
@@ -60,7 +62,7 @@ priv fn read_request(line: str) -> Result<Request, str> {
         "stop" if rest.is_empty() => .Ok(.Stop)
         "tree" => {
             for w in words { if !(w is "" | "json" | "full") { return .Err("a tree is json or full, not $w") } }
-            .Ok(.Tree { json: words.contains("json"), full: words.contains("full") })
+            .Ok(.Tree(if words.contains("json") { .Json } else if words.contains("full") { .Whole } else { .Lines }))
         }
         "do" if !rest.is_empty() => .Ok(.Do(rest.clone()))
         "shot" if rest.starts_with("/") => .Ok(.Shot(rest.clone()))

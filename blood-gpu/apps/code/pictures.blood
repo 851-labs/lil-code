@@ -20,7 +20,7 @@ fn State.pose(mut s: State, names: Vec<str>, approve: bool) {
     for look in [ui.Appearance.Light, ui.Appearance.Dark] {
         for p in Pose.values() { if names.is_empty() || names.contains(p.name().clone()) { s.poses.push((p, look)) } }
     }
-    s.tools.album = replay.album.Album.of("code", names.is_empty(), approve)
+    s.tools.album = replay.album.Album.of("code", if names.is_empty() { .Every } else { .Named }, approve)
 }
 priv fn posed(s: State, mut v: ui.View<Msg>) { draw_window(.Main, s, mut v) }
 /// Goes on to the next picture when the last one is there, and quits after the last.

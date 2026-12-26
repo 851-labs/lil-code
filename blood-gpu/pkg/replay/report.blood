@@ -11,6 +11,16 @@ namespace replay.report
     pub settled: bool
 }
 
+struct Run {
+    page: str
+    refresh_hz: u64
+    ran_ns: u64
+    /// It ended before its time.
+    cut_short: bool
+    /// There was no window at all.
+    headless: bool
+}
+
 priv fn num(x: f64) -> str { std.text.fmt_f64_fixed(x, 3) }
 
 /// A line of the report, without its indentation.
@@ -29,10 +39,7 @@ priv fn spread(name: str, values: Vec<f64>) -> str {
 /// Everything in milliseconds. A gap counts as over a limit when it is over by more than 1 ms, so that
 /// frames right on time at 120 or 60 Hz don't count.
 /// macOS gives no display time for a window that others cover. Such frames are timed when they are submitted.
-/// `headless` says that there was no window at all.
-fn json(
-    page: str, log: replay.hud.FrameLog, refresh_hz: u64, ran_ns: u64, cut_short: bool, idle: Idle, headless: bool
-) -> str {
+fn json(run: Run, log: replay.hud.FrameLog, idle: Idle) -> str {
     let input: Vec<f64> = []
     let draw: Vec<f64> = []
     let layout: Vec<f64> = []
@@ -64,15 +71,15 @@ fn json(
         ],
         ",\n    "
     )
-    let left_out = if headless {
+    let left_out = if run.headless {
         "\n  \"headless\": \"no display and no window server: `present` includes the wait for the GPU, gaps come from a timer, and wakeups are the app looking for news\","
     } else { "" }
     """
     {$left_out
-      "page": "$page",
-      "seconds": ${num(ran_ns.to_f64() / 1000000000.0)},
-      "cut_short": $cut_short,
-      "refresh_hz": $refresh_hz,
+      "page": "${run.page}",
+      "seconds": ${num(run.ran_ns.to_f64() / 1000000000.0)},
+      "cut_short": ${run.cut_short},
+      "refresh_hz": ${run.refresh_hz},
       "frames": {"presented": ${log.samples.len()}, "with_a_gap": ${gaps.len()}, "confirmed_by_display": $shown, "dropped": $dropped},
       "gaps_timed_by": "${if shown == log.samples.len() { "display" } else if shown == 0 { "submission" } else { "both" }}",
       "gaps_over_8_3_ms": $over8,
