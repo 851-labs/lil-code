@@ -121,6 +121,7 @@ typedef struct MacShell {
     bool               pointer_on_sibling;
     // Left-button drag owner latched at LeftMouseDown (main thread only): 0 none, 1 Blood, 2 hosted sibling.
     uint8_t            left_drag_owner;
+    NSEvent           *title_press;     // The last press on the title bar, until the app says that it is free or it ends.
     NSView            *left_drag_sibling;
     bool               theme_light;
     uint64_t           look_input;  // As the app last read it (look_mac.inc).
@@ -1217,6 +1218,14 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
     if (wake) post_wakeup_event();
 }
 
+// A press where the window's title would be, which AppKit lets a person drag the window by.
+static bool is_title_press(NSEvent *e) {
+    NSWindow *win = e.window;
+    if (!win || !(win.styleMask & NSWindowStyleMaskTitled) || (win.styleMask & NSWindowStyleMaskFullScreen)) return false;
+    if (e.modifierFlags & NSEventModifierFlagControl) return false;
+    return e.locationInWindow.y >= NSMaxY(win.contentLayoutRect);
+}
+
 @implementation UiMetalView
 - (CALayer *)makeBackingLayer { return [CAMetalLayer layer]; }
 - (BOOL)isFlipped { return YES; }
@@ -1224,6 +1233,8 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
 - (BOOL)acceptsFirstResponder { return YES; }
 // A key that AppKit passed on: menu_takes_key gives it to the app.
 - (void)keyDown:(NSEvent *)e { (void)e; g_key_passed_on = true; }
+// The app says which presses move the window (blood_ui_move_window). macOS must not begin on its own.
+- (BOOL)mouseDownCanMoveWindow { return NO; }
 // Only the app knows what is under the pointer, so it hears of the press and that it was the first.
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; g_first_press = true; return YES; }
 #ifdef UI_METAL_TEST
@@ -1246,11 +1257,13 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
 
 - (void)mouseDown:(NSEvent *)e {
     bool first = g_first_press;
+    bool on_title = is_title_press(e);
     g_first_press = false;
     {
         BORROW_SHELL(s, self.shellHandle);
         if (s && !s->is_panel) {
             s->pointer_on_sibling = false;
+            s->title_press = on_title ? e : nil;
             refresh_look_input(s);
             double inv_ui = (s->ui_scale > 0.0f) ? (1.0 / (double)s->ui_scale) : 1.0;
             NSPoint pt = [self convertPoint:e.locationInWindow fromView:nil];
@@ -1263,7 +1276,8 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
             });
         }
     }
-    [super mouseDown:e];
+    // AppKit would move the window from a press on the title bar, also when it is on a tab or a button there.
+    if (!on_title) [super mouseDown:e];
 }
 
 - (void)rightMouseDown:(NSEvent *)e { push_button(self.shellHandle, self, e, 4u); }
@@ -2188,6 +2202,7 @@ static void detach_appkit(MacShell *s) {
     s->display_link = nil;
     s->delegate = nil;
     s->window = nil;
+    s->title_press = nil;
     s->left_drag_sibling = nil;
     s->pointer_on_sibling = false;
     s->metal_view = nil;
@@ -3123,6 +3138,8 @@ static uint64_t blood_ui_poll_impl(
                         uint8_t drag_owner = dst->left_drag_owner;
                         dst->left_drag_owner = 0u;
                         dst->left_drag_sibling = nil;
+                        // A second click still zooms when the app hears of it only after the release.
+                        if (dst->title_press.clickCount < 2) dst->title_press = nil;
                         if (drag_owner == 2u) {
                             // Always finish a hosted-sibling drag in AppKit so the sibling never stays stuck pressed.
                             end_shell_borrow(dst);
@@ -3545,6 +3562,34 @@ uint64_t blood_ui_toggle_fullscreen(uint64_t host) {
     if (!s || s->headless || !s->window || s->is_panel) return 0;
     @autoreleasepool {
         [s->window toggleFullScreen:nil];
+    }
+    return 1;
+}
+
+// Does what a person chose for a double click on a title bar, as AppKit does.
+static void double_click_title(NSWindow *win) {
+    NSString *action = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
+    if ([action isEqualToString:@"None"]) return;
+    if ([action isEqualToString:@"Minimize"]) [win performMiniaturize:nil];
+    else [win performZoom:nil];
+}
+
+uint64_t blood_ui_move_window(uint64_t host) {
+    NSWindow *win = nil;
+    NSEvent *press = nil;
+    {
+        BORROW_SHELL(s, host);
+        if (!s || s->headless || !s->window || s->is_panel) return 0;
+        win = s->window;
+        press = s->title_press;
+        s->title_press = nil;
+        // The release goes to macOS, which moves the window until then.
+        if (press) s->left_drag_owner = 0u;
+    }
+    if (!press) return 0;
+    @autoreleasepool {
+        if (press.clickCount >= 2) double_click_title(win);
+        else [win performWindowDragWithEvent:press];
     }
     return 1;
 }
@@ -3995,9 +4040,6 @@ static void apply_cursor_invalidation(uint64_t host) {
         win = s->window;
         mv = s->metal_view;
         wake = !s->headless && win != nil;
-        // A press on a divider that crosses the title bar must resize the pane. WindowServer can begin
-        // to move the window before the press gets here, so the window stays put under that cursor.
-        if (!s->is_panel) win.movable = kind != UI_CURSOR_RESIZE_EW;
     }
     if (win && mv) [win invalidateCursorRectsForView:mv];
     if (wake) post_wakeup_event();

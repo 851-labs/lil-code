@@ -75,6 +75,13 @@ test "A press on a window behind says that it was the first" {
     }
 }
 
+test "A press on the title bar moves the window only once the app says that nothing is there" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        assert passes("title_press")?
+    }
+}
+
 test "An editor follows the key bindings a person made for text" {
     if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {

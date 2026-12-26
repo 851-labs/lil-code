@@ -108,6 +108,7 @@ What macOS does decides. We keep our side of a conflict in these places.
 - After five seconds, a window at rest keeps only the picture it shows: not its other drawables, nor its blurs. A blinking caret needs them, so a window with one keeps them.
 
 **Input**
+- A press on the title bar moves the window only where nothing takes the mouse (`press_is_free`, then `WindowHost.move_window`). A control that is off takes it too. `View.moves_window` is for what covers content that scrolled under the bar.
 - A press on an empty part of the window leaves the keyboard, and its ring, where they are. So does one on a control with `keep_focus`, also when its `on_input` takes the press.
 - The click that brings a window forward presses nothing, except a scroller or the edge of a pane (`routing/first_press.blood`). With Command held it leaves the window behind, on glass too.
 - Keys go through the person's own key bindings, and an input method is offered every key without Command while an editor has the caret, and hears the modifier keys (`mac/keys_mac.inc`). The menu bar is offered shortcuts without Command too, and Cmd+` stays with macOS. The shell tells an input method when the caret moved, and where each letter is, marked ones too (`View.text_spot`), so its candidates stay beside them.

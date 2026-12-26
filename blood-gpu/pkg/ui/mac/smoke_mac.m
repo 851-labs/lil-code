@@ -3622,7 +3622,6 @@ static bool verify_scroll_phase_encoding(void) {
 @interface SmokeFakeCursorWindow : NSObject
 @property (nonatomic, assign) uint32_t invalidations;
 @property (nonatomic, unsafe_unretained) id lastView;
-@property (nonatomic, getter=isMovable) BOOL movable;
 - (void)invalidateCursorRectsForView:(NSView *)view;
 @end
 

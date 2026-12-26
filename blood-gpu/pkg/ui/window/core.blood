@@ -760,6 +760,7 @@ priv fn route_start_dispatch<Msg: std.Clone>(move d: RouteDriver, sh: ui.Window,
             }
         }
     }
+    if d.ev.kind == EV_DOWN && press_is_free(w, d.ev) { let _ = ui.WindowHost.move_window(sh.core.host_handle()) }
     let (dispatched, idrv, pump) = begin_host_dispatch(mut w, d.ev, decoded)
     if dispatched {
         d.input = move idrv

@@ -440,6 +440,9 @@ pub extern service WindowHost {
     fn set_min_size(host: u64, min_w_pt: f32, min_h_pt: f32) -> u64 = "blood_ui_set_min_size"
     fn set_cursor(host: u64, kind: u32) -> u64 = "blood_ui_set_cursor"
     fn toggle_fullscreen(host: u64) -> u64 = "blood_ui_toggle_fullscreen"
+    /// The press that `poll` just gave is on nothing. On the title bar it moves the window, or zooms it with a double
+    /// click. Elsewhere it does nothing and answers `0`.
+    fn move_window(host: u64) -> u64 = "blood_ui_move_window"
     fn post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event"
     /// Without room in `ev` it only lets the system go on, until something happens in any window.
     fn poll(host: u64, wait_ms: u64, mut ev: [ui.engine.HostEvent]) -> u64 = "blood_ui_poll"

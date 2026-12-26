@@ -2,7 +2,7 @@
 /// C ABI layout, multi-window isolation, HUD panel flags & stacking levels, display queries,
 /// capability-gated short-circuiting, live cross-platform FFI dispatch, synchronous live-resize
 /// callbacks + re-entrancy guard, SurfaceMode min_w_pt/min_h_pt/scale_1x, zero-PNG BGRA8
-/// read_pixels + HostText, and 59-symbol parity
+/// read_pixels + HostText, and 60-symbol parity
 /// across `ui.WindowHost`, derived `pkg/ui/ui_host_abi_gen.h`, `pkg/ui/ui_host_abi.h`, and the native OS hosts.
 namespace ui.window_host_tests
 
@@ -181,6 +181,7 @@ priv fn all_blood_ui_syms() -> Vec<str> {
         "blood_ui_set_min_size",
         "blood_ui_set_cursor",
         "blood_ui_toggle_fullscreen",
+        "blood_ui_move_window",
         "blood_ui_post_event",
         "blood_ui_poll",
         "blood_ui_drain",
@@ -385,6 +386,7 @@ priv fn host_abi_probe_c() -> str {
     uint64_t (*f56)(uint64_t, uint64_t) = blood_ui_set_theme;
     uint64_t (*f58)(uint64_t, uint64_t, const uint8_t *, uint64_t) = blood_ui_font_features;
     void (*f59)(uint64_t) = blood_ui_wait;
+    uint64_t (*f60)(uint64_t) = blood_ui_move_window;
     (void)f01; (void)f02; (void)f03; (void)f04; (void)f05; (void)f06; (void)f07; (void)f08;
     (void)f09; (void)f10; (void)f11; (void)f12; (void)f13; (void)f14; (void)f15; (void)f16;
     (void)f17; (void)f18; (void)f19; (void)f20; (void)f21; (void)f22; (void)f23; (void)f24;
@@ -392,7 +394,7 @@ priv fn host_abi_probe_c() -> str {
     (void)f33; (void)f34; (void)f35; (void)f36; (void)f37; (void)f38; (void)f39; (void)f40;
     (void)f41; (void)f42; (void)f43; (void)f44; (void)f45; (void)f46; (void)f47; (void)f48;
     (void)f49; (void)f51; (void)f52; (void)f53; (void)f54; (void)f55; (void)f56;
-    (void)f57; (void)f58; (void)f59;
+    (void)f57; (void)f58; (void)f59; (void)f60;
 }
 "#)
     s

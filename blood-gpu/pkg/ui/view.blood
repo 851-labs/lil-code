@@ -3143,6 +3143,7 @@ pub struct Mark {
     skips_tab: bool = false
     always_tab: bool = false
     keeps_focus: bool = false
+    moves_window: bool = false
     /// The row it is in, from `View.walk_in`.
     walks: Option<ui.Id> = Option.None
     drag_from: Option<f32> = Option.None
@@ -3246,6 +3247,14 @@ pub fn View.always_tab<Msg>(mut v: ui.View<Msg>) {
 pub fn View.keep_focus<Msg>(mut v: ui.View<Msg>) {
     let .Some(node) = last_scoped_node(v) else { return }
     ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node, keeps_focus: true, flags: 0u8, value_at: 0u32, value_len: 0u32 })
+    v.memo_edit(node.to_u64())
+}
+
+/// A press on the target control on the title bar moves the window, as beside every control there. For what covers
+/// content that has scrolled under the bar.
+pub fn View.moves_window<Msg>(mut v: ui.View<Msg>) {
+    let .Some(node) = last_scoped_node(v) else { return }
+    ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node, moves_window: true, flags: 0u8, value_at: 0u32, value_len: 0u32 })
     v.memo_edit(node.to_u64())
 }
 

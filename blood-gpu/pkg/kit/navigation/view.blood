@@ -61,6 +61,7 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
         let cover = v.open_stack("cover", ui.Box { w: .Fill, h: .Fixed(s.top) })
         v.end(move cover)
         v.on_input { move _e => .Take }
+        v.moves_window()
         v.skip_tab()
         v.keep_focus()
         v.decorative()
