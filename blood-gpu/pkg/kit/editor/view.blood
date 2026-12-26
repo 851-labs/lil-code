@@ -90,19 +90,17 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
     let down = ui.engine.on_pixels(s.held.at(now))
     let across = ui.engine.on_pixels(s.slide.at(now))
     let rows = s.look(mut v, down, across)
+    let heads = s.heads(down)
+    let top = if heads.is_empty() { 0.0 } else { heads[heads.len() - 1].y + s.line() }
     let gutter = s.gutter()
     let clip = v.style(ui.Style { clip_children: true })
     let g = v.open_stack("editor", ui.Box { w: .Fixed(w), h: .Fixed(h), style: clip })
     let code = v.open_stack("code", ui.Box { w: .Fill, h: .Fill })
-    s.paint_gutter(mut v, p, rows)
-    let inset = v.open_stack("inset", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: gutter } })
-    let view = v.open_stack("text", ui.Box { w: .Fill, h: .Fill, style: clip })
-    s.paint_text(mut v, p, rows, across)
-    v.end(move view)
-    v.end(move inset)
+    s.paint_rows(mut v, p, Band { key: "rows", top, h: h - top }, mut rows, across)
+    if !heads.is_empty() { s.paint_heads(mut v, p, heads, across) }
     v.end(move code)
     v.pointer(.Text)
-    v.on_input { move e => s.reply(move e, rows, gutter, across) }
+    v.on_input { move e => s.reply(move e, rows, heads, across) }
     v.always_tab()
     s.describe(mut v, rows, across)
     let zone = ui.Rect.new(0.0, 0.0, w, h)
@@ -114,6 +112,45 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
         s.slide.draw_knob(mut v, k, p, |m: kit.scroll.HeldMsg| -> Msg { .Slide(m) })
     }
     v.end(move g)
+}
+
+/// A part of the box from `top` on. What sticks out of it doesn't show.
+priv struct Band { key: str, top: f32, h: f32 }
+priv fn State.paint_rows(s: State, mut v: ui.View<Msg>, p: kit.Palette, b: Band, mut rows: Vec<Seen>, across: f32) {
+    let clip = v.style(ui.Style { clip_children: true })
+    for i in 0..rows.len() { rows[i].y -= b.top }
+    let at = v.open_stack(b.key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: b.top } })
+    let part = v.open_stack("part", ui.Box { w: .Fill, h: .Fixed(b.h), style: clip })
+    s.paint_gutter(mut v, p, rows)
+    let inset = v.open_stack("inset", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: s.gutter() } })
+    let view = v.open_stack("text", ui.Box { w: .Fill, h: .Fill, style: clip })
+    s.paint_text(mut v, p, rows, across)
+    if b.key == "rows" { s.paint_carets(mut v, p, rows, across) }
+    v.end(move view)
+    v.end(move inset)
+    v.end(move part)
+    v.end(move at)
+    for i in 0..rows.len() { rows[i].y += b.top }
+}
+/// How far the shadow of the lines that stay reaches.
+priv const SHADE: f32 = 6.0
+/// The lines that stay at the top, over nothing, so they look right on any ground.
+priv fn State.paint_heads(s: State, mut v: ui.View<Msg>, p: kit.Palette, heads: Vec<Head>, across: f32) {
+    let n = heads.len() - 1
+    let end = heads[n].y + s.line()
+    // The last one goes behind those above it when the next block pushes it up.
+    let above = n.to_f32() * s.line()
+    let last = s.look_at_heads(mut v, heads[n..], across)
+    if n > 0 {
+        let rows = s.look_at_heads(mut v, heads[0..n], across)
+        s.paint_rows(mut v, p, Band { key: "heads", top: 0.0, h: above }, mut rows, across)
+    }
+    s.paint_rows(mut v, p, Band { key: "head", top: above, h: end - above }, mut last, across)
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, end, s.frame.w, 1.0), fill: p.separator })
+    let black = ui.Color.from_rgb(0, if p.dark { 0.3 } else { 0.07 })
+    let shade = ui.Gradient { from: black, to: black.with_alpha(0.0), vertical: true }
+    let look = ui.Style { gradient: .Some(shade), blocks_input: false }
+    kit.ornament(mut v, "shade", ui.Rect.new(0.0, end, s.frame.w, SHADE), look) { mut _v => }
 }
 
 priv fn State.paint_gutter(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Vec<Seen>) {
@@ -190,6 +227,8 @@ priv fn State.paint_text(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Ve
         let words = ui.Rect.new(at.x + s.frame.letter * 0.5, r.y, at.w, s.line())
         let _ = v.paint_text("…", ui.PaintText { at: words, color: p.secondary, font: s.font() })
     }
+}
+priv fn State.paint_carets(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Vec<Seen>, across: f32) {
     if !s.focused || !p.key { return }
     for q in s.points {
         if !q.caret.is_empty() { continue }
@@ -255,11 +294,13 @@ priv fn State.paint_pair(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Ve
     }
 }
 
-priv fn State.reply(s: State, move e: ui.InputEvent, rows: Vec<Seen>, gutter: f32, across: f32) -> ui.Reply<Msg> {
+priv fn State.reply(s: State, move e: ui.InputEvent, rows: Vec<Seen>, heads: Vec<Head>, across: f32) -> ui.Reply<Msg> {
     let composing = s.marked is .Some(_)
+    let gutter = s.gutter()
+    let head = head_at(heads, e.y, s.line())
     let x = e.x - gutter + across
     if ui.engine.asks_for_menu(e, false) && !(composing && e.kind is .Key { .. }) {
-        if e.kind is .Key { .. } { return .Menu(.Menu { at: .None }) }
+        if e.kind is .Key { .. } || head is .Some(_) { return .Menu(.Menu { at: .None }) }
         // A press outside the selections selects the word it is on, as the Mac's text views do.
         let at = under(rows, x, e.y)
         if s.points.any({ q => at >= q.caret.lo() && at < q.caret.hi() }) { return .Menu(.Menu { at: .None }) }
@@ -269,6 +310,10 @@ priv fn State.reply(s: State, move e: ui.InputEvent, rows: Vec<Seen>, gutter: f3
     match move e.kind {
         .Down { button, clicks } => {
             if !(button is .Left) { return .Pass }
+            if head is .Some(line) {
+                let folds = e.x >= gutter - AFTER && e.x < gutter && s.folds_at(line)
+                return .Send(if folds { .FoldHead(line) } else { .Head(line) })
+            }
             let r = rows[row_at(rows, e.y)]
             if e.x >= gutter - AFTER && e.x < gutter && r.first && (s.is_folded(r.line) || s.folds_at(r.line)) {
                 return .Send(.Fold(r.line))

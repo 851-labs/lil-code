@@ -62,6 +62,10 @@ fn entries() -> Vec<model.settings.Entry> {
             "editor.matchBrackets", EDITOR, "Highlight Bracket Pairs", "Frames the bracket at the caret and its other one."
             true
         )
+        switch_of(
+            "editor.stickyHeaders", EDITOR, "Sticky Headers", "Keeps the first lines of the blocks around the top in sight."
+            true
+        )
         choice_of(
             "files.autoSave", FILES, "Auto Save", "Saves edits without Command-S."
             [("off", "Off"), ("afterDelay", "After a Delay"), ("onFocusChange", "When the Window Loses Focus")]
@@ -98,6 +102,7 @@ fn State.options(s: State) -> kit.editor.Options {
         }
         wrap: if s.settings.is_on("editor.wordWrap") { .On } else { .Off }, numbers: s.settings.is_on("editor.lineNumbers")
         folding: s.settings.is_on("editor.folding"), current_line: s.settings.is_on("editor.highlightLine"), pairs: s.settings.is_on("editor.matchBrackets")
+        sticky: s.settings.is_on("editor.stickyHeaders")
     }
 }
 fn State.dress(mut s: State, i: u64) {

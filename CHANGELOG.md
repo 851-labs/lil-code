@@ -58,6 +58,7 @@
 - Make, rename and delete files and folders in the explorer of Miso Code, with a right click or the keyboard, and undo it with Command-Z. Deleted ones go to the Trash.
 - Fill the corners of rounded boxes up to their border, so no dark sliver shows beside a blurred bar, in the Metal prototype.
 - Customize Miso Code in `settings.json`, for every project or in a project’s own `.miso/settings.json`: its look, the editor, Auto Save and what a save tidies. Other keys go into `keys.json`. Changes to the files show at once, in the Metal prototype.
+- Keep the first lines of the functions, types and blocks around the top in sight while scrolling in Miso Code, in the Metal prototype.
 
 ## 0.2.0 · 2026-12-24
 

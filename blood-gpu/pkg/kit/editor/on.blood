@@ -222,6 +222,7 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             if s.sway == .Free && precise && (dx != 0.0 || dy != 0.0) {
                 if dy.abs() > 2.0 * dx.abs() { s.sway = .Down } else if dx.abs() > 2.0 * dy.abs() { s.sway = .Across }
             }
+            s.follows = false
             if s.sway != .Across { s.held.on(.Wheel { by: dy, precise, phase, momentum, at_ns }, now) }
             if s.sway != .Down { s.slide.on(.Wheel { by: dx, precise, phase, momentum, at_ns }, now) }
             if phase is .None && momentum is .None || momentum is .Ended | .Cancelled { s.sway = .Free }
@@ -229,6 +230,7 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             return .Nothing
         }
         .Roll(m) => {
+            s.follows = false
             s.held.on(m, now)
             s.read()
             return .Nothing
@@ -239,6 +241,7 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
         }
         .Read => {
             s.read()
+            if s.follows && !s.reading { s.uncover() }
             return .Nothing
         }
         .Down(hit) => {
@@ -258,6 +261,7 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             let .Some(press) = s.press else { return .Nothing }
             let (x, y) = s.pull_of(press)
             if x == 0.0 && y == 0.0 { return .Nothing }
+            s.follows = false
             s.held.put(s.held.at(now) + y)
             s.slide.put(s.slide.at(now) + x)
             let p = s.near(press.x, press.y, now)
@@ -269,6 +273,14 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
         .Fold(line) => {
             s.toggle_fold(line)
             s.read()
+            return .Nothing
+        }
+        .Head(line) => {
+            s.go_to_head(line)
+            return .Nothing
+        }
+        .FoldHead(line) => {
+            s.fold_head(line)
             return .Nothing
         }
         .AtGutter(on) => {

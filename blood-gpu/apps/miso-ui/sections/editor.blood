@@ -1,9 +1,15 @@
 /// An editor of code, with a small file and one of 100,000 lines.
 namespace miso_ui.editor
 
-pub enum Msg { Editor(kit.editor.Msg), Wrap(bool), Open(u64), Find(kit.FindMsg) }
+pub enum Msg { Editor(kit.editor.Msg), Wrap(bool), Sticky(bool), Open(u64), Find(kit.FindMsg) }
 
-pub struct State { editor: kit.editor.State, open: u64 = 0, wrap: bool = false, find: kit.Finder = kit.Finder.new() }
+pub struct State {
+    editor: kit.editor.State
+    open: u64 = 0
+    wrap: bool = false
+    sticky: bool = true
+    find: kit.Finder = kit.Finder.new()
+}
 
 const SAMPLE: str = """
 import SwiftUI
@@ -53,7 +59,18 @@ pub fn start() -> State { State { editor: open_file(0, false) } }
 
 priv fn open_file(n: u64, wrap: bool) -> kit.editor.State {
     let source = if n == 0 { SAMPLE.trim() } else { "" }
-    for i in 0..LINES[n] { source.push("let value$i = measure(\"row $i\", height: ${i % 90}) // in points\n") }
+    // A type for each hundred lines, with functions of ten.
+    for i in 0..LINES[n] {
+        source.push(match (i % 100, i % 10) {
+            (0, _) => "struct Rows${i / 100} {\n"
+            (99, _) => "}\n"
+            (98, _) => "    }\n"
+            (_, 1) => "    func measure$i(width: CGFloat) -> CGFloat {\n"
+            (_, 9) => "    }\n"
+            (_, 0) => "\n"
+            _ => "        let value$i = measure(\"row $i\", height: ${i % 90}) // in points\n"
+        })
+    }
     let s = kit.editor.State.open(source, kit.editor.Options {
         language: "swift", wrap: if wrap { .On } else { .Off }, name: FILES[n].clone()
     })
@@ -77,6 +94,10 @@ pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Pa
         f.slot(mut v, kit.segmented_width(mut v, files, look, p.m)) { mut v =>
             kit.segmented(mut v, "files", "File", files, [s.open], look, p) { i => .Open(i) }
         }
+    }
+    miso_ui.group(mut v, "Headers", "", 16.0, r, p) { mut v =>
+        let on: kit.Check = if s.sticky { .On } else { .Off }
+        kit.checkbox(mut v, "sticky", "Stay in sight", on, kit.Labeled {}, p, .Sticky(!s.sticky))
     }
     miso_ui.group(mut v, "Long lines", "", 16.0, r, p) { mut v =>
         kit.checkbox(mut v, "wrap", "Wrap", if s.wrap { .On } else { .Off }, kit.Labeled {}, p, .Wrap(!s.wrap))
@@ -128,10 +149,15 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.wrap = on
             s.editor.set_wrap(if on { .On } else { .Off })
         }
+        .Sticky(on) => {
+            s.sticky = on
+            s.editor.choose(kit.editor.Options { sticky: on, ..s.editor.options.clone() })
+        }
         .Open(n) => {
             if n == s.open { return }
             s.open = n
             s.editor = open_file(n, s.wrap)
+            s.editor.choose(kit.editor.Options { sticky: s.sticky, ..s.editor.options.clone() })
             s.look()
         }
     }

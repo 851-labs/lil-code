@@ -12,6 +12,9 @@ priv fn from_the_start(b: Buffer, language: str) -> Vec<Vec<LineSpan>> {
     }
     move out
 }
+priv fn LineColors.goes_on(mut c: LineColors, b: Buffer, to: u64, budget: u64) -> bool {
+    c.read(b, to, budget) { _, _, _ => }
+}
 priv fn right(c: LineColors, b: Buffer, language: str, from: u64) -> bool {
     let all = from_the_start(b, language)
     let good = true
@@ -34,22 +37,22 @@ test "lines keep a comment or a long string that an earlier line opened" {
         let open = if language == "py" { "\"\"\"" } else { "/*" }
         let b = Buffer.of(code(700))
         let c = LineColors.start(language)
-        assert c.read(b, 699, 10_000) && right(c, b, language, 650)
+        assert c.goes_on(b, 699, 10_000) && right(c, b, language, 650)
         c.edited(b.edit(0, 0, "$open\n"))
-        assert c.read(b, 700, 10_000) && right(c, b, language, 650) && right(c, b, language, 0)
+        assert c.goes_on(b, 700, 10_000) && right(c, b, language, 650) && right(c, b, language, 0)
         c.edited(b.edit(0, 1, ""))
-        assert c.read(b, 700, 10_000) && right(c, b, language, 650)
+        assert c.goes_on(b, 700, 10_000) && right(c, b, language, 650)
     }
 }
 test "an edit that changes only its line is read only up to the next stop" {
     let b = Buffer.of(code(5000))
     let c = LineColors.start("swift")
-    while !c.read(b, 4999, 300) { }
+    while !c.goes_on(b, 4999, 300) { }
     assert c.sound == c.stops.len() && c.sound > 70
     c.edited(b.edit(b.line_start(1000), b.line_start(1000), "let more = 1\nlet x\n"))
     assert c.sound < 20
     // From the stop before the edit to the one after it, and not to the end.
-    assert c.read(b, 5001, 200) && c.sound == c.stops.len()
+    assert c.goes_on(b, 5001, 200) && c.sound == c.stops.len()
     assert right(c, b, "swift", 4900) && right(c, b, "swift", 980)
 }
 test "any edits, read at any time, end with the right colors" {
@@ -62,9 +65,9 @@ test "any edits, read at any time, end with the right colors" {
         let lo = b.line_start(t % b.line_count())
         let hi = if round % 5 == 0 { b.line_start(b.line_of(lo) + (t >> 30) % 200) } else { lo }
         c.edited(b.edit(lo, hi, words[(t >> 13) % 6]))
-        if round % 3 == 0 { let _ = c.read(b, (t >> 5) % b.line_count(), 100) }
+        if round % 3 == 0 { let _ = c.goes_on(b, (t >> 5) % b.line_count(), 100) }
         if round % 10 == 0 {
-            while !c.read(b, b.line_count() - 1, 400) { }
+            while !c.goes_on(b, b.line_count() - 1, 400) { }
             for from in [0u64, b.line_count() / 2, b.line_count() - 1] { assert right(c, b, "swift", from) }
         }
     }
@@ -81,9 +84,9 @@ test "any edit in any language leaves the colors of a file read from the start" 
             let lo = b.to_str().floor_char_boundary(t.pick(b.len() + 1))
             let hi = b.to_str().floor_char_boundary(t.uint_span(lo, b.len()))
             c.edited(b.edit(lo, hi, "${one_ending(code_jumble(mut t))}$filler"))
-            if t.pick(2) == 0 { let _ = c.read(b, t.pick(b.line_count()), 100) }
+            if t.pick(2) == 0 { let _ = c.goes_on(b, t.pick(b.line_count()), 100) }
         }
-        while !c.read(b, b.line_count() - 1, 400) { }
+        while !c.goes_on(b, b.line_count() - 1, 400) { }
         right(c, b, language, 0) && right(c, b, language, t.pick(b.line_count()))
     }
 }

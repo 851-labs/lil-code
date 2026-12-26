@@ -1,0 +1,120 @@
+/// The first lines of the blocks around the top stay in sight while their code scrolls by, one below the other.
+///
+/// `text.Blocks` knows the blocks and is kept up to date by edits. Where the lines are follows from how far the text
+/// is scrolled, so nothing here has to be remembered or moved.
+namespace kit.editor
+
+/// No more lines stay than this, and never more than a third of the view.
+priv const HEADS: u64 = 5
+priv const SHARE: f32 = 3.0
+
+/// A line that stays, and the top of its row in the box. The next block can have pushed the last one up.
+@derive(Copy, Eq, Show) struct Head { line: u64, y: f32 }
+
+fn State.most_heads(s: State) -> u64 { std.num.min(HEADS, (s.frame.h / SHARE / s.line()).to_u64()) }
+/// Where the first row of a line is with the text scrolled by `down`.
+fn State.y_of(s: State, line: u64, down: f32) -> f32 { PAD_Y + s.rows.first(line).to_f32() * s.line() - down }
+/// The blocks around a line whose first lines aren't folded away.
+priv fn State.blocks_at(s: State, line: u64) -> Vec<text.Block> {
+    [x for x in s.blocks.around(line) if s.rows.of_line(x.head) > 0]
+}
+
+/// The lines that stay with the text scrolled by `down`, from the top.
+fn State.heads(s: State, down: f32) -> Vec<Head> {
+    let out: Vec<Head> = []
+    if !s.options.sticky { return move out }
+    for i in 0..s.most_heads() {
+        // The line behind the place of the next one says which it is.
+        let place = i.to_f32() * s.line()
+        let row = (down + place - PAD_Y) / s.line()
+        if row < 0.0 || row.to_u64() >= s.rows.total { break }
+        let (line, _) = s.rows.at(row.to_u64())
+        if !s.colors.has_read(line) { break }
+        let around = s.blocks_at(line)
+        if i >= around.len() { break }
+        let block = around[i]
+        // It's still below its place, or in another block than the one above it.
+        if s.y_of(block.head, down) >= place || i > 0 && around[i - 1].head != out[i - 1].line { break }
+        let (last, _) = s.rows.at(row.to_u64() + 2)
+        let end = match s.blocks.end_of(block, last) {
+            .Some(end) if end < s.buffer.line_count() => s.y_of(end, down) - s.line()
+            _ => place
+        }
+        out.push(Head { line: block.head, y: std.num.min(place, end) })
+        if end < place { break }
+    }
+    move out
+}
+/// How much of the top is behind the lines that stay, with the text scrolled by `down`.
+fn State.covered(s: State, down: f32) -> f32 {
+    let heads = s.heads(down)
+    if heads.is_empty() { 0.0 } else { heads[heads.len() - 1].y + s.line() }
+}
+/// How far to scroll so that `row` is the first one below the lines that stay.
+priv fn State.top_for(s: State, row: u64) -> f32 {
+    let top = PAD_Y + row.to_f32() * s.line()
+    if !s.options.sticky { return top }
+    let (line, i) = s.rows.at(row)
+    let around = s.blocks_at(line).filter({ x => x.head < line || i > 0 }).len()
+    std.num.max(top - std.num.min(around, s.most_heads()).to_f32() * s.line(), 0.0)
+}
+/// Scrolls back if the row of the main caret is behind the lines that stay.
+fn State.uncover(mut s: State) {
+    if !s.options.sticky { return }
+    s.read()
+    // Lines that weren't read yet can bring more of them.
+    s.follows = s.reading
+    let p = s.points[s.main]
+    let (row, _) = s.spot(p.caret.head, p.up)
+    let top = PAD_Y + row.to_f32() * s.line()
+    let was = s.held.target()
+    let to = was
+    for _ in 0..HEADS {
+        let covered = s.covered(to)
+        if top - to >= covered { break }
+        to = top - covered
+    }
+    if top - to < s.covered(to) { to = s.top_for(row) }
+    if to != was {
+        s.held.put(std.num.max(to, 0.0))
+        s.read()
+    }
+}
+/// Goes to a line that stays. It comes to lie where it was seen.
+fn State.go_to_head(mut s: State, line: u64) {
+    s.keep_marked()
+    let at = s.buffer.line_start(line) + kit.cells.indent_bytes(s.buffer.line(line))
+    s.set_points([Point.at(at)], 0)
+    s.held.put(s.top_for(s.rows.first(line)))
+    s.read()
+}
+fn State.fold_head(mut s: State, line: u64) {
+    s.held.put(s.top_for(s.rows.first(line)))
+    s.toggle_fold(line)
+    s.read()
+}
+/// The line that stays at `y`, if one does.
+fn head_at(heads: Vec<Head>, y: f32, line: f32) -> Option<u64> {
+    let i = heads.len()
+    if i == 0 || y >= heads[i - 1].y + line { return .None }
+    // One that is pushed up goes behind the one above it.
+    .Some(heads[std.num.min((std.num.max(y, 0.0) / line).to_u64(), i - 1)].line)
+}
+
+/// Lays out the first row of each.
+fn State.look_at_heads(s: State, mut v: ui.View<Msg>, heads: [Head], across: f32) -> Vec<Seen> {
+    let out: Vec<Seen> = []
+    let tab = s.options.tab
+    let seen = kit.cells.Window { across, w: s.frame.w, letter: s.frame.letter, tab, face: s.face() }
+    for head in heads {
+        let start = s.buffer.line_start(head.line)
+        s.colors.each(s.buffer, head.line) { line, words, spans =>
+            let w = kit.cells.wrap(words, s.cols(), tab)
+            let run = kit.cells.Run.lay(mut v, words, w, 0, spans, seen)
+            let last = w.starts.len() == 1
+            out.push(Seen { line, start, len: words.len(), first: true, last, y: head.y, run: move run })
+            false
+        }
+    }
+    move out
+}

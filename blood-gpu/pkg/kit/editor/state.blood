@@ -62,6 +62,7 @@ pub struct State {
     priv print: Print
     priv is_same: bool = false
     priv colors: text.LineColors
+    priv blocks: text.Blocks
     priv language: text.Language
     priv indent: Indent
     /// In order, and none touches another. `main` is the one last made, which the view follows.
@@ -83,6 +84,8 @@ pub struct State {
     priv press: Option<Press> = .None
     /// The colors are being read a part at a time.
     priv reading: bool = false
+    /// Once they are, the caret may have to come out from behind the lines that stay at the top.
+    priv follows: bool = false
     priv search: Option<Search> = .None
     priv folds: Vec<Fold> = []
     /// The pointer is on the gutter, which shows what can be folded.
@@ -141,6 +144,8 @@ pub enum Msg {
     Read
     Menu { at: Option<(u64, u64)> }
     Fold(u64)
+    /// A press on a line that stays at the top, or on its arrow.
+    Head(u64), FoldHead(u64)
     AtGutter(bool)
 }
 /// A press on the text.
@@ -160,7 +165,8 @@ pub fn State.open(source: str, move options: Options) -> State {
     let lines = buffer.line_count()
     let s = State {
         language: text.Language.named(options.language)
-        colors: text.LineColors.start(options.language), rows: Rows.of(lines)
+        colors: text.LineColors.start(options.language), blocks: text.Blocks.start(options.language, lines)
+        rows: Rows.of(lines)
         indent: options.indent ?? indent_of(buffer, options.tab), print: Print.of(buffer)
         buffer: move buffer, options: move options
     }
@@ -177,6 +183,7 @@ pub fn State.renamed(mut s: State, name: str, language: str) {
     s.options.language = language.clone()
     s.language = text.Language.named(language)
     s.colors = text.LineColors.start(language)
+    s.blocks = text.Blocks.start(language, s.buffer.line_count())
     s.read()
     s.find_pair()
 }
@@ -315,6 +322,7 @@ fn State.edited(mut s: State, lines: Vec<text.LineEdit>) {
     for e in lines {
         s.rows.edited(e)
         s.colors.edited(e)
+        s.blocks.edited(e)
         s.fold_edited(e)
         s.marks_edited(e)
     }
@@ -357,7 +365,8 @@ fn State.read(mut s: State) {
     let bottom = s.top_row(0) + (s.frame.h / s.line()).to_u64() + 2
     let (line, _) = s.rows.at(bottom)
     let was = s.reading
-    s.reading = !s.colors.read(s.buffer, line, READ)
+    // A block can open some lines after the one that it starts with.
+    s.reading = !s.blocks.read(mut s.colors, s.buffer, line + text.STATEMENT, READ)
     // A comment above decides which brackets count.
     if was && !s.reading { s.find_pair() }
 }
@@ -373,6 +382,7 @@ fn State.reveal(mut s: State, now: u64) {
     if row == 0 { to = 0.0 }
     if row + 1 == s.rows.total { to = std.num.max(to, s.held.most()) }
     if to != at || s.held.busy(now) { s.held.put(to) }
+    s.uncover()
     if s.options.wrap == .Off {
         let from = s.slide.target()
         let left = x.to_f32() * s.frame.letter

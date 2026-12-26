@@ -184,8 +184,11 @@ fn paint(mut out: Vec<LineSpan>, start: u64, end: u64, role: HighlightRole) {
 
 /// The brackets of a line with these colors.
 pub fn brackets_of(line: str, spans: [LineSpan]) -> Vec<Bracket> {
-    let bytes: [u8] = line
     let out: Vec<Bracket> = []
+    each_bracket(line, spans) { at, mark => out.push(Bracket { at, mark }) }
+    move out
+}
+fn each_bracket(bytes: [u8], spans: [LineSpan], visit: |u64, u8|) {
     let next: u64 = 0
     for i in 0..bytes.len() {
         match bytes[i] {
@@ -194,9 +197,8 @@ pub fn brackets_of(line: str, spans: [LineSpan]) -> Vec<Bracket> {
         }
         while next < spans.len() && spans[next].end <= i { next += 1 }
         if next < spans.len() && spans[next].start <= i && !spans[next].role.is_code() { continue }
-        out.push(Bracket { at: i, mark: bytes[i] })
+        visit(i, bytes[i])
     }
-    move out
 }
 /// Whether what stands there is code, not text that the code holds.
 pub fn HighlightRole.is_code(r: HighlightRole) -> bool {

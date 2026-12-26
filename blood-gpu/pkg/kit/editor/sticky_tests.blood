@@ -1,0 +1,180 @@
+/// The lines that stay at the top of the editor while their blocks scroll by.
+namespace kit.editor
+
+priv const CODE: str = """
+struct Row {
+    func one() {
+        if a {
+            b
+            c
+        } else {
+            d
+        }
+    }
+
+    func two(
+        e: Int,
+        f: Int
+    ) {
+        g
+        h
+    }
+}
+
+let i = 1
+"""
+/// The code some times over, scrolled to `rows` rows from the start of the second time.
+priv fn at_row(rows: f32, move options: Options) -> kit.testing.Desk<Page, Msg> {
+    let d = desk(std.text.join([CODE.trim() for _ in 0..6], "\n"), move options)
+    d.page.s.held.put(PAD_Y + (20.0 + rows) * LINE)
+    d.redraw()
+    d.frames(2)
+    move d
+}
+priv fn language() -> Options { Options { language: "swift" } }
+/// The lines that stay, counted from the start of the second time, and where they are.
+priv fn shown(d: kit.testing.Desk<Page, Msg>) -> Vec<(u64, f32)> {
+    let s: view State = d.page.s
+    [(h.line - 20, h.y) for h in s.heads(s.held.at(d.scene.now_ns))]
+}
+
+test "the lines of the blocks around the top stay, and the end of a block pushes its own away" {
+    assert shown(at_row(0.0, language())).is_empty()
+    assert shown(at_row(0.5, language())) == [(0, 0.0), (1, LINE), (2, 2.0 * LINE)]
+    assert shown(at_row(1.0, language())) == [(0, 0.0), (1, LINE), (2, 2.0 * LINE)]
+    // What is behind the third place is `} else {`, a quarter of a row above its end.
+    assert shown(at_row(3.25, language())) == [(0, 0.0), (1, LINE)]
+    assert shown(at_row(2.25, language())) == [(0, 0.0), (1, LINE), (2, 1.75 * LINE)]
+    // The parameters of a function belong to it.
+    assert shown(at_row(11.0, language())) == [(0, 0.0), (10, LINE)]
+    assert shown(at_row(14.25, language())) == [(0, 0.0), (10, 0.75 * LINE)]
+    assert shown(at_row(16.5, language())) == [(0, -0.5 * LINE)]
+    assert shown(at_row(18.0, language())).is_empty()
+    assert shown(at_row(2.0, Options { sticky: false, ..language() })).is_empty()
+}
+test "no more than five stay, and no more than a third of the view" {
+    let deep = std.text.join(["${std.text.repeat("  ", i)}a$i {" for i in 0..40], "\n")
+    let d = desk(deep, language())
+    d.page.s.held.put(300.0)
+    assert d.page.s.heads(300.0).len() == 5
+    d.page.s.frame.h = 3.5 * 3.0 * LINE
+    assert d.page.s.heads(300.0).len() == 3
+    d.page.s.frame.h = 2.0 * LINE
+    assert d.page.s.heads(300.0).is_empty()
+}
+test "a press goes to the line, which stays where it was seen, and the arrow folds it" {
+    let d = at_row(3.0, language())
+    let x = place(d.page.s, 0, 10).0
+    d.click_at(x, 1.5 * LINE)
+    d.frames(2)
+    assert carets(d) == "21:4"
+    let s: view State = d.page.s
+    assert s.held.at(d.scene.now_ns) == PAD_Y + 20.0 * LINE
+    let e = at_row(3.0, language())
+    e.click_at(e.page.s.gutter() - AFTER / 2.0, 1.5 * LINE)
+    e.frames(2)
+    assert e.page.s.is_folded(21) && e.page.s.held.target() == PAD_Y + 20.0 * LINE
+    // Nothing is selected by a press that moves on from there.
+    let f = at_row(3.0, language())
+    f.send(.Down { x, y: 0.5 * LINE })
+    f.send(.Move { x: x + 50.0, y: 200.0 })
+    f.send(.Up { x: x + 50.0, y: 200.0 })
+    assert carets(f) == "20:0"
+}
+test "a selection that is dragged to the top edge goes on scrolling" {
+    let d = at_row(12.0, language())
+    let x = place(d.page.s, 0, 10).0
+    let from = d.page.s.held.target()
+    d.send(.Down { x, y: 200.0 })
+    d.send(.Move { x, y: -30.0 })
+    d.wait(300)
+    d.send(.Up { x, y: -30.0 })
+    assert d.page.s.held.target() < from - LINE
+}
+test "assistive apps get the text once" {
+    let (with, without) = (at_row(3.0, language()), at_row(3.0, Options { sticky: false, ..language() }))
+    assert shown(with).len() == 2 && shown(without).is_empty()
+    assert std.bytes.eq(with.scene.a11y.curr.name_bytes(), without.scene.a11y.curr.name_bytes())
+}
+
+/// The same lines by looking at every line in sight.
+priv fn slowly(s: State, down: f32) -> Vec<Head> {
+    let out: Vec<Head> = []
+    for i in 0..s.most_heads() {
+        let place = i.to_f32() * LINE
+        let found: Vec<(u64, f32)> = []
+        for line in 0..s.buffer.line_count() {
+            if s.rows.of_line(line) == 0 || s.y_of(line, down) >= place { continue }
+            // The first line in sight that this one isn't over any more.
+            let end = line
+            while end < s.buffer.line_count() && s.blocks.around(end).any({ x => x.head == line }) { end += 1 }
+            let y = if end == s.buffer.line_count() { place } else { std.num.min(place, s.y_of(end, down) - LINE) }
+            if end > line && y > place - LINE { found.push((line, y)) }
+        }
+        if i >= found.len() || i > 0 && found[i - 1].0 != out[i - 1].line { break }
+        out.push(Head { line: found[i].0, y: found[i].1 })
+        if found[i].1 < place { break }
+    }
+    move out
+}
+priv const PARTS: [str; 14] = [
+    "a {", "  b {", "    c", "  }", "}", "", "  d(", "    e", "  ) {", "} else {", "// {", "    f { g }", "    h {", "    }"
+]
+priv const JUMPS: [ui.KeyIn; 9] = [.Up, .Down, .PageUp, .PageDown, .Home, .Left, .Enter, .Backspace, .Right]
+
+test "after any edits, folds and jumps the lines that stay are the right ones, move point by point and hide no caret" {
+    verify.property(seed: 913, trials: 150) { mut t =>
+        let lines = [PARTS[t.pick(PARTS.len())].clone() for _ in 0..t.uint_span(20, 60)]
+        let wrap: Wrap = if t.pick(3) == 0 { .On } else { .Off }
+        let source = std.text.join(lines, if wrap == .On { " aaa bbb ccc ddd eee fff\n" } else { "\n" })
+        let s = State.open(source, Options { wrap, language: if t.bool() { "swift" } else { "" } })
+        let cmds = ui.Cmds.new<Msg>()
+        let _ = s.on(.Shaped(Frame { w: 260.0, h: 220.0 }), mut cmds)
+        t.show("text", source)
+        for _ in 0..t.pick(12) {
+            match t.pick(6) {
+                0 => { let _ = s.on(.Fold(t.pick(s.buffer.line_count())), mut cmds) }
+                1 => s.held.put(t.pick((s.held.most() + 1.0).to_u64()).to_f32())
+                2 => {
+                    let at = t.pick(s.buffer.len() + 1)
+                    s.set_points([Point.at(at)], 0)
+                    let _ = s.on(.Text(["x", "{", "}", "\n"][t.pick(4)].clone()), mut cmds)
+                }
+                3 => {
+                    s.find(.Some(text.Query { words: "e" }))
+                    let _ = s.run(if t.bool() { .FindNext } else { .FindPrevious }, mut cmds)
+                }
+                _ => { let _ = s.on(.Key(JUMPS[t.pick(JUMPS.len())], ui.Mods { cmd: t.pick(4) == 0 }), mut cmds) }
+            }
+            let down = s.held.target()
+            // After a fold or a scroll the caret can be anywhere.
+            let _ = s.on(.Key(.Left, ui.Mods {}), mut cmds)
+            let p = s.points[s.main]
+            let y = PAD_Y + s.spot(p.caret.head, p.up).0.to_f32() * LINE - s.held.target()
+            if y < s.covered(s.held.target()) - 0.01 {
+                t.show("hidden", (s.buffer.line_of(p.caret.head), y, down))
+                return false
+            }
+            let at = t.pick((s.held.most() + 1.0).to_u64()).to_f32()
+            let (now, right) = (s.heads(at), slowly(s, at))
+            if now != right {
+                t.show("scrolled by", at)
+                t.show("lines", now)
+                t.show("right", right)
+                return false
+            }
+            let next = s.heads(at + 1.0)
+            for h in now {
+                let moved = next.find({ n => n.line == h.line })
+                if moved is .Some(n) && (n.y - h.y).abs() > 1.01 { return false }
+                // It left because it was nearly gone, or nearly back at its own place.
+                let gone = (h.y + LINE - s.covered(at + 1.0)).abs() <= 1.01 || s.y_of(h.line, at) >= h.y - 1.01
+                if moved is .None && !gone {
+                    t.show("jumped away", (h, at))
+                    return false
+                }
+            }
+        }
+        true
+    }
+}
