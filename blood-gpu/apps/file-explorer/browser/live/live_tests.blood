@@ -43,11 +43,14 @@ fn until_asked(job: core.Ticket) -> Option<file_explorer.browser.Outcome> needs 
     for _ in 0..2000 {
         let news = file_explorer.browser.News.take()
         if news.is_empty() { worker.Bell.wait() }
+        let is_asked = false
         for h in news {
             if h.ticket != .Some(job) { continue }
+            // A job that was stopped can end right after its question.
             if h.event is .Finished(o) { return .Some(o.clone()) }
-            if h.event is .Asks(_) { return .None }
+            if h.event is .Asks(_) { is_asked = true }
         }
+        if is_asked { return .None }
     }
     .Some(file_explorer.browser.Outcome { troubles: [file_explorer.browser.Trouble { path: "no answer", why: .Other }] })
 }
