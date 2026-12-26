@@ -54,6 +54,7 @@ crash-trials)
     shift
     mkdir -p build
     "$blood" build file_trial.main -o build/file_trial ${BLOOD_FLAGS:-} >&2
+    python3 "$root/scripts/leftover_disks.py"
     exec python3 "$root/scripts/crash_trials.py" build/file_trial "$@"
     ;;
 hot)
@@ -73,6 +74,7 @@ check)
 test)
     # Some tests start small Mac programs. They stay behind every window too.
     export MISO_BACKGROUND=1
+    case "$(mount)" in *miso-files*) python3 "$root/scripts/leftover_disks.py" ;; esac
     exec "$blood" "$@"
     ;;
 style)

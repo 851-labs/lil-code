@@ -54,8 +54,8 @@ class Place:
         self.home, self.data = top / "home", top / "data"
         self.disk, self.list, self.steps = self.home / "far", top / "list", top / "steps"
         self.disk.mkdir(parents=True)
-        self.image = top / "disk.dmg"
-        subprocess.run(["hdiutil", "create", "-quiet", "-size", "60m", "-fs", kind, "-volname", "FAR", self.image], check=True)
+        self.image = top / "disk.sparseimage"
+        subprocess.run(["hdiutil", "create", "-quiet", "-type", "SPARSE", "-size", "60m", "-fs", kind, "-volname", "FAR", self.image], check=True)
         subprocess.run(["hdiutil", "attach", "-quiet", "-nobrowse", "-noautoopen", "-mountpoint", self.disk, self.image], check=True)
 
     def close(self):
@@ -159,7 +159,7 @@ def any_list(rng, place):
 
 def try_kind(kind, program, steps, lists, seed, every):
     """How many starts there were, and what was wrong."""
-    top = pathlib.Path(os.path.realpath(tempfile.mkdtemp(prefix="miso-files-")))
+    top = pathlib.Path(os.path.realpath(tempfile.mkdtemp(prefix=f"miso-files-{os.getpid()}-")))
     rng, runs, wrong = random.Random(f"{seed} {kind}"), 0, []
     place = None
     try:
