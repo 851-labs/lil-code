@@ -155,15 +155,29 @@ pub const DROP_LAND: u32 = 3u32
 /// It landed, but its files are still being written. `a` is their number, and `DROP_ARRIVE` brings them.
 pub const DROP_AWAIT: u32 = 4u32
 pub const DROP_ARRIVE: u32 = 5u32
+/// A drag of files out of this window began.
+pub const DROP_LENT: u32 = 6u32
 /// Added when the drag began in the same window.
 pub const DROP_OWN: u32 = 8u32
 /// Added when it can only be copied, as with Option.
 pub const DROP_COPY: u32 = 16u32
+/// Added for the keys that are held.
+pub const DROP_OPT: u32 = 32u32
+pub const DROP_CMD: u32 = 64u32
+pub const DROP_CTRL: u32 = 128u32
+/// Added when files come that the other app has yet to write, and when an alias can be made.
+pub const DROP_PROMISED: u32 = 256u32
+pub const DROP_LINKS: u32 = 512u32
 
 /// How `WindowHost.answer_drop` takes a drag.
 const TAKES_NOT: u64 = 0u64
-const TAKES_COPY: u64 = 1u64
-const TAKES_MOVE: u64 = 2u64
+pub const TAKES_COPY: u64 = 1u64
+pub const TAKES_MOVE: u64 = 2u64
+pub const TAKES_LINK: u64 = 3u64
+/// Added when it wants every path, and no file read.
+const TAKES_PATHS: u64 = 16u64
+/// Only of a drag that ended: the Trash in the Dock took the files, and leaves the work to the app.
+pub const LENT_DELETE: u64 = 4u64
 
 /// Where `WindowHost.parcels` reads.
 const PARCELS_CLIPBOARD: u64 = 1u64
@@ -267,7 +281,7 @@ fn fetch_drop<Msg>(mut w: ui.Scene<Msg>, host: u64, ev: HostEvent) needs { ui.Wi
 fn answer_drop<Msg>(mut w: ui.Scene<Msg>, host: u64) needs { ui.WindowHost } {
     if !w.drops.asked { return }
     w.drops.asked = false
-    let takes = if w.drops.over.is_none() { TAKES_NOT } else if text_moves(w, w.drops.over) { TAKES_MOVE } else { TAKES_COPY }
+    let takes = if w.drops.over.is_none() { TAKES_NOT } else if text_moves(w, w.drops.over) { TAKES_MOVE } else { w.drops.takes }
     let _ = ui.WindowHost.answer_drop(host, takes)
 }
 
@@ -283,13 +297,22 @@ struct DropDesk {
     own: bool = false
     /// It can only be copied.
     copies: bool = false
-    /// The nodes that wait for promised files, by the number of their arrival.
-    awaits: Vec<(i32, ui.Id)> = []
+    way: DropWay = DropWay {}
+    /// How `over` takes it.
+    takes: u64 = TAKES_COPY
+    /// Where the drag was last.
+    x: f32 = 0.0
+    y: f32 = 0.0
+    /// What waits for promised files.
+    awaits: Vec<Awaited> = []
     /// The host waits to hear whether something takes it.
     asked: bool = false
     /// What Command-V brings to an editor when it isn't text.
     pasted: Vec<ui.Parcel> = []
 }
+
+/// The node that waits for an arrival by its number, and where in it they were dropped.
+@derive(Copy) struct Awaited { number: i32, id: ui.Id, x: f32, y: f32 }
 
 /// A node that the drag is offered to. Those above it passed.
 @derive(Copy, Eq)
@@ -312,7 +335,7 @@ fn take_drop_event<Msg>(mut v: ui.View<Msg>) -> Option<ui.DropEvent> {
     v.request_consumed = true
     let ui.InputEvent { kind, x, y, rect, .. } = taken.event
     match move kind {
-        .Drop { phase, items, moves } => .Some(ui.DropEvent { phase, items: move items, moves, x, y, rect })
+        .Drop { phase, items, moves, .. } => .Some(ui.DropEvent { phase, items: move items, moves, x, y, rect })
         _ => .None
     }
 }
@@ -359,7 +382,7 @@ priv fn offer_drop<Msg>(
     let rect = w.rect_of(at.id) ?? ui.Rect.zero()
     let items = w.drops.items.clone()
     let event = ui.InputEvent {
-        kind: .Drop { phase, items: move items, moves: text_moves(w, at.id) }
+        kind: .Drop { phase, items: move items, moves: text_moves(w, at.id), way: w.drops.way }
         x: at.x - rect.x
         y: at.y - rect.y
         rect
@@ -448,12 +471,13 @@ fn next_drop_leave<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>) -> Option<Pump
 
 /// Hands files that were promised to the node they were dropped on, or forgets them if it is gone.
 priv fn arrive<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, number: i32) -> Option<Pump<Msg>> {
-    let to = ui.Id.none()
-    let rest: Vec<(i32, ui.Id)> = []
-    for (n, id) in w.drops.awaits { if n == number { to = id } else { rest.push((n, id)) } }
+    let to: Option<Awaited> = .None
+    let rest: Vec<Awaited> = []
+    for a in w.drops.awaits { if a.number == number { to = .Some(a) } else { rest.push(a) } }
     w.drops.awaits = move rest
-    if !to.is_none() && w.rect_of(to) is .Some(r) {
-        return .Some(offer_drop(mut d, mut w, DropOffer { id: to, node: 0u32, x: r.x, y: r.y }, .Land, .NotifyOnly))
+    if to is .Some(a) && w.rect_of(a.id) is .Some(r) {
+        let at = DropOffer { id: a.id, node: 0u32, x: r.x + a.x, y: r.y + a.y }
+        return .Some(offer_drop(mut d, mut w, at, .Land, .NotifyOnly))
     }
     for i in w.drops.items {
         if held_id(i.source) is .Some(parcel) { w.menus.errands.push(.Release { parcel }) }
@@ -467,6 +491,11 @@ fn InputDriver.begin_drop<Msg>(mut w: ui.Scene<Msg>, ev: HostEvent, time_ns: u64
     let y = ev.b.to_f32() / 16.0
     w.drops.own = (ev.mods & DROP_OWN) != 0u32
     w.drops.copies = (ev.mods & DROP_COPY) != 0u32
+    if drop_phase(ev) is DROP_OVER | DROP_LAND {
+        w.drops.way = DropWay.read(ev.mods)
+        w.drops.x = x
+        w.drops.y = y
+    }
     let pump: Option<Pump<Msg>> = match drop_phase(ev) {
         DROP_OVER => next_drop_offer(mut d, mut w, x, y, std.u32.MAX)
         DROP_LAND => {
@@ -484,13 +513,21 @@ fn InputDriver.begin_drop<Msg>(mut w: ui.Scene<Msg>, ev: HostEvent, time_ns: u64
             } else if id.is_none() { .None } else { .Some(offer_drop(mut d, mut w, at, .Land, .NotifyOnly)) }
         }
         DROP_AWAIT => {
-            w.drops.awaits.push((ev.a, w.drops.over))
+            let r = w.rect_of(w.drops.over) ?? ui.Rect.zero()
+            let at = Awaited { number: ev.a, id: w.drops.over, x: w.drops.x - r.x, y: w.drops.y - r.y }
+            w.drops.awaits.push(at)
             w.drops.over = ui.Id.none()
             w.eph.drop = .None
             w.invalidate()
             .None
         }
         DROP_ARRIVE => arrive(mut d, mut w, ev.a)
+        DROP_LENT => {
+            // Any place in the window can take them, also the one they came from.
+            w.drops.lent = ui.Id.none()
+            end_press(mut w)
+            .None
+        }
         _ => {
             drop_goes_to(mut w, ui.Id.none())
             .None

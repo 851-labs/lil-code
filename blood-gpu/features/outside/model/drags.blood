@@ -1,0 +1,32 @@
+/// Drags of files out of a window. `file_drags.Mac` is for a window of the Mac, and
+/// `model.outside.samples.DragsMock` for everything else. What is dragged into a window comes from its view:
+/// `ui.View.on_file_drop`.
+namespace model.outside
+
+pub service Drags {
+    /// Lifts files off the window, while the button is still down. From then on the pointer belongs to the drag, and
+    /// they can be dropped in any app and in this window too. None when the button is up already.
+    fn lift(files: Vec<Lifted>, may: May) -> Option<core.Ticket>
+    /// The drags that ended since the last call.
+    fn take() -> Vec<Dropped>
+}
+
+@derive(Eq, Show) pub struct Lifted {
+    pub path: str
+    /// Where its picture is.
+    pub at: Frame
+    /// The picture that the pointer takes along: `file_pictures.number`. With 0 it is what the window shows there.
+    pub picture: u32 = 0
+}
+/// `CopyOnly`: they must stay where they are, as on a disk that can't be written.
+@derive(Copy, Eq, Show) pub enum May { Anything, CopyOnly }
+
+@derive(Copy, Eq) pub struct Dropped { pub ticket: core.Ticket, pub end: DragEnd }
+/// Whoever took the files has done the work, or does it: another app, or the place in this window that they landed on.
+@derive(Copy, Eq, Show) pub enum DragEnd {
+    /// Nothing took them.
+    Back
+    Copied, Moved, Linked
+    /// They were dropped on the Trash in the Dock. It leaves it to this app to move them there.
+    Trash
+}

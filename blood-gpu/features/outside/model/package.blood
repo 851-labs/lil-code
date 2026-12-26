@@ -1,4 +1,4 @@
-/// What a browser of files asks of the Mac around it: Quick Look, and files on the clipboard.
+/// What a browser of files asks of the Mac around it: Quick Look, files on the clipboard, and drags.
 Package {
     name: "model.outside"
     deps: [Dep { name: "core" }]

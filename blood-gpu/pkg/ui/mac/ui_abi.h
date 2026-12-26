@@ -152,6 +152,8 @@ void     ui_metal_trace_sync_tx(UiMetal *m, uint32_t reason_mask, bool flushed, 
 bool     ui_metal_save_png(UiMetal *m, const char *path);
 bool     ui_metal_screenshot(UiMetal *m, const char *path);
 uint64_t ui_metal_read_pixels(UiMetal *m, uint8_t *dst, uint64_t dst_cap);
+// The pixels of a picture of View.picture by its number, as far as it is there.
+struct CGImage *ui_metal_picture_image(UiMetal *m, uint32_t number) __attribute__((cf_returns_retained));
 void     ui_metal_destroy(UiMetal *m);
 
 #ifdef __cplusplus

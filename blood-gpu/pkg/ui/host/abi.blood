@@ -504,11 +504,16 @@ pub extern service WindowHost {
     /// Copies what is on the clipboard or was dropped (`ui.engine.PARCELS_*`). An empty `out` only returns
     /// its size, and reads the clipboard.
     fn parcels(host: u64, from: u64, mut out: [u8]) -> u64 = "blood_ui_parcels"
-    /// Says how the app takes the drag where `EV_DROP` said it was: not at all, as a copy, or moved.
+    /// Says how the app takes the drag where `EV_DROP` said it was: `ui.engine.TAKES_*`.
     fn answer_drop(host: u64, takes: u64) -> u64 = "blood_ui_answer_drop"
     /// Copies the file, picture or text in `parcel`, or drags it out of the window from the rect if `radius`, the
     /// corners of its picture, isn't negative. `0` if that can't be done.
     fn send_parcel(host: u64, x: f32, y: f32, w: f32, h: f32, radius: f32, parcel: [u8]) -> u64 = "blood_ui_send_parcel"
+    /// Drags files out of the window (`file_drop.blood`). Returns the number of the drag, or 0.
+    fn lend_files(host: u64, movable: u64, files: [u8]) -> u64 = "blood_ui_lend_files"
+    /// How the oldest drag of files ended that began in this window, and that nobody heard of: its number times 256 and
+    /// `ui.engine.TAKES_*`, or 0.
+    fn lent(host: u64) -> u64 = "blood_ui_lent"
     /// Forgets a picture that has no file.
     fn release_parcel(id: u64) -> u64 = "blood_ui_release_parcel"
     /// The app goes on although macOS asked it to quit: the Dock hears no, and logging out stops. Gives how many

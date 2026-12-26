@@ -37,6 +37,12 @@ fn picture_pixels(s: ui.Size) -> (u32, u32) {
     (std.num.max<f32>(std.f32.round(w * fit), 1.0).to_u32(), std.num.max<f32>(std.f32.round(h * fit), 1.0).to_u32())
 }
 
+/// The number under which the renderer keeps what `View.picture` shows at this size, unless it is `own`. For drags.
+pub fn Picture.number(p: ui.Picture, size: ui.Size) -> u32 {
+    let (w, h) = picture_pixels(p.detail ?? size)
+    picture_id("", w, h, p.name)
+}
+
 /// The number of a picture for the renderer, or 0 without a name. `whose` is empty for one that boxes share.
 priv fn picture_id(whose: str, w: u32, h: u32, name: str) -> u32 {
     if name.is_empty() { return 0 }

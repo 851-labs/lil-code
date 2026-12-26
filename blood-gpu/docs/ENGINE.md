@@ -36,6 +36,7 @@ Blood, in `pkg/ui`:
 | --- | --- |
 | `anchor.blood` | keeps a panel beside a control while that moves, and tells it of a press elsewhere |
 | `drop.blood` | files and pictures that are dropped on a node, pasted, or dragged out |
+| `file_drop.blood` | files that a browser of files takes by their paths, and lends |
 | `glass.blood` | glass and materials, declared as views |
 | `look.blood` | how the Mac looks now: appearance, accent, accessibility options, system colors |
 | `menu_host.blood` | the menu bar, context menus, alerts and file panels as data |
@@ -74,6 +75,7 @@ C, in `pkg/ui/mac`. An `.inc` is a part of `shell_mac.m`, `metal_mac.m`, `a11y_m
 | `caret_mac.inc` | blinks the caret of a window at rest |
 | `cover_mac.inc` | leaves out the frames of a window that nobody can see |
 | `drag_mac.inc` | the clipboard and drags, for `drop.blood` |
+| `file_drags_mac.inc` | drags of files by their paths, for `file_drop.blood` |
 | `glass_mac.inc` | splits a frame where glass needs what is under it, and keeps the blurs |
 | `keys_mac.inc` | what a key press means: a shortcut, text, or a command of the person's own key bindings |
 | `look_mac.inc` | reads the system for `look.blood` |

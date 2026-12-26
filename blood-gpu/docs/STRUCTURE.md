@@ -8,7 +8,7 @@
 | Messages that aren’t sent yet | `features/drafts` |
 | The composer, sending a message, stopping a turn | `features/sending` |
 | What the galleries show instead of a server | `pkg/samples`, and `samples` in each feature’s `model` |
-| The files of the whole Mac, for the File Explorer | `features/browser`, and `features/outside` for Quick Look and the clipboard |
+| The files of the whole Mac, for the File Explorer | `features/browser`, and `features/outside` for Quick Look, the clipboard and drags out, which `pkg/file_drags` does on the Mac |
 | Conversations | `features/conversation`. The window around them is in `pkg/client`, and its state in `pkg/model` |
 | A control, a color, a font size | `pkg/kit` |
 | What several screens draw alike | `pkg/chrome` |
@@ -118,6 +118,7 @@ A package uses only those below it, and a folder in a package only those after i
 | `pkg/file_icons` | An icon in many colors for each kind of file and folder, from Material Icon Theme | `kit` |
 | `pkg/interface_icons` | Pierre's icons in place of SF Symbols, for an app that asks for them | `kit` in tests |
 | `pkg/file_pictures` | The icon and the thumbnail of a file, from macOS or as samples | `ui` |
+| `pkg/file_drags` | Drags of files out of a window of the Mac | `core`, `model.outside`, `ui` |
 | `pkg/block` | What a tool that fills a pane says to the app around it: its name, commands, toolbar and wishes | `kit`, `ui` |
 | `pkg/kit` | Our tokens and controls | `terminal`, `text`, `ui`, and `appkit` in tests |
 | `pkg/desk` | All windows on one server: what each shows, and where each goes. No app uses it yet | `connection`, `live.accounts`, `live.drafts`, `live.places`, `protocol`, `model`, `core`, `model.drafts`, `model.places`, `model.sidebar`, `model.words`, `model.accounts`, and `live.sending` and `model.sending` in tests |

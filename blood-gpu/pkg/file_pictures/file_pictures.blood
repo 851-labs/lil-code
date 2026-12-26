@@ -35,21 +35,26 @@ pub struct File {
 /// once it is the icon that all files of the kind share, or what the file looked like before its last change.
 pub fn draw<Msg>(mut v: ui.View<Msg>, key: str, side: f32, source: Source, f: File, look: Look) {
     let size = ui.Size { w: side, h: side }
-    let maker = match source.maker {
-        .Mac => "mac"
-        .Samples => "samples"
-        .Nobody => return v.stack(key, ui.Box { w: .Fixed(side), h: .Fixed(side) }) { mut _ => () }
+    match picture(source, f, look) {
+        .Some(p) => v.picture(key, size, p, ui.StyleId.none())
+        .None => v.stack(key, ui.Box { w: .Fixed(side), h: .Fixed(side) }) { mut _ => () }
     }
+}
+/// The number of what `draw` shows, for `model.outside.Lifted`, or 0.
+pub fn number(side: f32, source: Source, f: File, look: Look) -> u32 {
+    match picture(source, f, look) { .Some(p) => p.number(ui.Size { w: side, h: side }), .None => 0 }
+}
+priv fn picture(source: Source, f: File, look: Look) -> Option<ui.Picture> {
+    let maker = match source.maker { .Mac => "mac", .Samples => "samples", .Nobody => return .None }
     let what = match look { .Icon => "icon", .Thumbnail => "thumbnail", .Preview => "preview" }
     let kind = match f.kind { .File => "file", .Folder => "folder", .Package => "package" }
     let ending = if f.kind is .Folder { "" } else { ending_of(f.path) }
-    v.picture(key, size, ui.Picture {
+    .Some(ui.Picture {
         name: "file-$maker:one:$what:$kind:${f.stamp}:${f.path}"
         until: "file-$maker:any:icon:$kind:0:x.$ending"
         same: "$maker:$what:${f.path}"
-    }, ui.StyleId.none())
+    })
 }
-
 /// In lowercase, and empty without one. A name that starts with its only dot has none.
 fn ending_of(path: str) -> str {
     let at = path.len()

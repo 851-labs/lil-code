@@ -214,6 +214,21 @@ static void picture_compile(UiMetal *m, int shader) {
     else @synchronized(m->pictures) { m->pictures->pipelines[@(shader)] = state; }
 }
 
+struct CGImage *ui_metal_picture_image(UiMetal *m, uint32_t number) {
+    if (!m || !m->pictures) return NULL;
+    id<MTLTexture> from = nil;
+    @synchronized(m->pictures) {
+        UiPicture *p = m->pictures->all[@(number)];
+        from = p && p->pixels ? p->pixels->texture : nil;
+    }
+    CGContextRef c = from ? ui_picture_context((uint32_t)from.width, (uint32_t)from.height) : NULL;
+    if (!c) return NULL;
+    [from getBytes:CGBitmapContextGetData(c) bytesPerRow:CGBitmapContextGetBytesPerRow(c) fromRegion:MTLRegionMake2D(0, 0, from.width, from.height) mipmapLevel:0];
+    CGImageRef image = CGBitmapContextCreateImage(c);
+    CGContextRelease(c);
+    return image;
+}
+
 /// Drops what the last frame didn't show, the oldest first, once all of it takes too much memory. It goes on to a bit
 /// less than the limit, so that a long scroll doesn't sort them for every new one.
 static void pictures_trim(UiPictures *all) {

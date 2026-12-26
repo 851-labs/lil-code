@@ -12,8 +12,10 @@ enum { UI_PARCEL_LISTED = 0u, UI_PARCEL_READY = 1u, UI_PARCEL_TOO_LARGE = 2u, UI
 enum { UI_PARCELS_CLIPBOARD = 1u, UI_PARCELS_OVER = 2u, UI_PARCELS_LANDED = 3u, UI_PARCELS_ARRIVED = 4u };
 // UI_DROP_OWN is added when the drag began in the same window, and UI_DROP_COPY when it can only copy, as with Option.
 enum { UI_DROP_OVER = 1u, UI_DROP_LEAVE = 2u, UI_DROP_LAND = 3u, UI_DROP_AWAIT = 4u, UI_DROP_ARRIVE = 5u, UI_DROP_OWN = 8u, UI_DROP_COPY = 16u };
-// How the app takes a drag.
-enum { UI_TAKES_NOT = 0u, UI_TAKES_COPY = 1u, UI_TAKES_MOVE = 2u };
+// The keys that are held, and what else is known of the drag. A drag of files out of this window began with UI_DROP_LENT.
+enum { UI_DROP_LENT = 6u, UI_DROP_OPT = 32u, UI_DROP_CMD = 64u, UI_DROP_CTRL = 128u, UI_DROP_PROMISED = 256u, UI_DROP_LINKS = 512u };
+// How the app takes a drag. UI_TAKES_PATHS is added when it wants every path and reads no file.
+enum { UI_TAKES_NOT = 0u, UI_TAKES_COPY = 1u, UI_TAKES_MOVE = 2u, UI_TAKES_LINK = 3u, UI_TAKES_PATHS = 16u };
 
 #define PARCELS_MAX 64u
 #define PARCEL_IMAGE_BYTES (64uLL * 1024 * 1024)
@@ -313,10 +315,14 @@ uint64_t blood_ui_parcels(uint64_t host, uint64_t from, uint8_t *out, uint64_t c
 static UiDragSource *drag_source(void);
 static NSData *parcels_dragged(id source, NSPasteboard *board, bool read);
 static uint32_t drag_origin(id source, uint64_t host);
+static NSArray<NSString *> *lent_files(id source);
+static NSData *paths_on(id source, NSPasteboard *board);
+static NSArray<NSFilePromiseReceiver *> *all_promises_on(NSPasteboard *board);
+static bool await_files(uint64_t host, NSArray<NSFilePromiseReceiver *> *promises);
 
 // One pointer, so one drag. `takes` is what the app said about the place the pointer was at last, a UI_TAKES,
 // and `how` has UI_DROP_OWN and UI_DROP_COPY.
-static struct { uint64_t host; NSInteger number; int32_t x, y; uint32_t how, takes; bool over; } g_drop;
+static struct { uint64_t host; NSInteger number; int32_t x, y; uint32_t how, takes; bool over, promised; } g_drop;
 
 static void push_drop(uint64_t host, uint32_t phase) {
     {
@@ -327,9 +333,19 @@ static void push_drop(uint64_t host, uint32_t phase) {
     post_wakeup_event();
 }
 
+// How the app takes the drag, or UI_TAKES_NOT when it wants what whoever drags the files doesn't allow. They then don't
+// land either: files must never move where the pointer promised a copy.
+static uint32_t drop_takes(void) {
+    uint32_t takes = g_drop.takes & ~UI_TAKES_PATHS;
+    if ((g_drop.takes & UI_TAKES_PATHS) == 0) return takes;
+    if (takes == UI_TAKES_MOVE && (g_drop.how & UI_DROP_COPY)) return UI_TAKES_NOT;
+    if (takes == UI_TAKES_LINK && !(g_drop.how & UI_DROP_LINKS)) return UI_TAKES_NOT;
+    return takes;
+}
+
 // The drag is at `at`, in points from the top left of the window. Returns how the app takes it there. The
 // app answers after this, so AppKit hears of it when it asks again, a few times a second even at rest.
-static uint32_t drop_over(uint64_t host, NSPasteboard *board, id source, bool copies, NSInteger number, NSPoint at) {
+static uint32_t drop_over(uint64_t host, NSPasteboard *board, id source, uint32_t how, NSInteger number, NSPoint at) {
     double scale = 1.0;
     {
         BORROW_SHELL(s, host);
@@ -338,20 +354,22 @@ static uint32_t drop_over(uint64_t host, NSPasteboard *board, id source, bool co
     }
     int32_t x = (int32_t)lround(at.x * scale * 16.0), y = (int32_t)lround(at.y * scale * 16.0);
     bool same = g_drop.over && g_drop.host == host && g_drop.number == number;
-    uint32_t how = drag_origin(source, host) | (copies ? UI_DROP_COPY : 0u);
-    if (same && g_drop.x == x && g_drop.y == y && g_drop.how == how) return g_drop.takes;
+    how |= drag_origin(source, host) | (same && g_drop.promised ? UI_DROP_PROMISED : 0u);
+    if (same && g_drop.x == x && g_drop.y == y && g_drop.how == how) return drop_takes();
     if (!same) {
         g_drop.host = host;
         g_drop.number = number;
         g_drop.over = true;
         g_drop.takes = UI_TAKES_NOT;
         g_over = parcels_dragged(source, board, false);
+        g_drop.promised = !lent_files(source) && all_promises_on(board).count > 0;
+        if (g_drop.promised) how |= UI_DROP_PROMISED;
     }
     g_drop.how = how;
     g_drop.x = x;
     g_drop.y = y;
     push_drop(host, UI_DROP_OVER);
-    return g_drop.takes;
+    return drop_takes();
 }
 
 static void drop_left(uint64_t host) {
@@ -374,6 +392,8 @@ static void drop_left(uint64_t host) {
 @property NSUInteger expected;
 @property uint32_t kind;
 @property bool over;
+// The files are the app's now, by their paths.
+@property bool stays;
 @end
 @implementation UiArrival
 @end
@@ -427,10 +447,12 @@ static void end_arrival(uint32_t number) {
     UiArrival *arrival = g_arrivals[@(number)];
     if (!arrival || arrival.over) return;
     arrival.over = true;
-    while (arrival.parcels.count < arrival.expected) [arrival.parcels addObject:received_parcel(nil, arrival.kind, false)];
-    [NSFileManager.defaultManager removeItemAtURL:arrival.folder error:NULL];
+    while (!arrival.stays && arrival.parcels.count < arrival.expected) [arrival.parcels addObject:received_parcel(nil, arrival.kind, false)];
+    // rmdir only takes an empty folder: nothing came.
+    if (arrival.stays) rmdir(arrival.folder.fileSystemRepresentation);
+    else [NSFileManager.defaultManager removeItemAtURL:arrival.folder error:NULL];
     bool busy = false;
-    for (UiArrival *other in g_arrivals.allValues) busy = busy || !other.over;
+    for (UiArrival *other in g_arrivals.allValues) busy = busy || (!other.over && !other.stays);
     if (!busy) forget_arrival_root();
     push_arrival(arrival.host, UI_DROP_ARRIVE, number);
     post_wakeup_event();
@@ -447,6 +469,7 @@ static NSData *arrived_parcels(uint32_t number, bool take) {
 
 typedef void (^UiPromiseReader)(NSURL *url, NSError *error);
 static bool write_private_promise(NSURL *folder, NSOperationQueue *queue, UiPromiseReader reader);
+static void end_lent(uint32_t takes);
 
 // Asks for the files. The window goes on meanwhile, and hears of them with UI_DROP_ARRIVE.
 static bool await_promises(uint64_t host, NSArray<NSFilePromiseReceiver *> *promises) {
@@ -488,35 +511,42 @@ static bool await_promises(uint64_t host, NSArray<NSFilePromiseReceiver *> *prom
     return true;
 }
 
+// Whether files that stay are still being written.
+static bool files_to_come(void) {
+    for (UiArrival *arrival in g_arrivals.allValues) if (arrival.stays && !arrival.over) return true;
+    return false;
+}
+
 // For tests: lets promised files arrive for up to `wait_ms`. Returns whether the folder for them is gone.
 uint64_t blood_ui_arrive_private(uint64_t wait_ms) {
     NSString *root = g_arrival_root.path;
     NSDate *until = [NSDate dateWithTimeIntervalSinceNow:(double)wait_ms / 1000.0];
-    while (g_arrival_root && until.timeIntervalSinceNow > 0) {
+    while ((g_arrival_root || files_to_come()) && until.timeIntervalSinceNow > 0) {
         @autoreleasepool { [NSRunLoop.mainRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]]; }
     }
     return root && ![NSFileManager.defaultManager fileExistsAtPath:root];
 }
 
 static bool drop_lands(uint64_t host, NSPasteboard *board, id source) {
-    if (!g_drop.over || g_drop.host != host || !g_drop.takes) { drop_left(host); return false; }
+    if (!g_drop.over || g_drop.host != host || !drop_takes()) { drop_left(host); return false; }
+    bool paths = (g_drop.takes & UI_TAKES_PATHS) != 0;
     g_drop.over = false;
     g_drop.takes = UI_TAKES_NOT;
-    NSArray<NSFilePromiseReceiver *> *promises = source == drag_source() ? @[] : promises_on(board);
+    NSArray<NSFilePromiseReceiver *> *promises = source == drag_source() ? @[] : paths ? all_promises_on(board) : promises_on(board);
     if (promises.count > 0) {
-        if (await_promises(host, promises)) return true;
+        if (paths ? await_files(host, promises) : await_promises(host, promises)) return true;
         push_drop(host, UI_DROP_LEAVE);
         return false;
     }
     // The board is only ours until this returns.
-    g_landed = parcels_dragged(source, board, true);
+    g_landed = paths ? paths_on(source, board) : parcels_dragged(source, board, true);
     push_drop(host, UI_DROP_LAND);
     return true;
 }
 
 uint64_t blood_ui_answer_drop(uint64_t host, uint64_t takes) {
     if (!g_drop.over || g_drop.host != host) return 0;
-    g_drop.takes = takes <= UI_TAKES_MOVE ? (uint32_t)takes : UI_TAKES_NOT;
+    g_drop.takes = (takes & ~(uint64_t)UI_TAKES_PATHS) <= UI_TAKES_LINK ? (uint32_t)takes : UI_TAKES_NOT;
     return 1;
 }
 
@@ -525,11 +555,14 @@ uint64_t blood_ui_answer_drop(uint64_t host, uint64_t takes) {
 uint64_t blood_ui_drag_private(uint64_t host, uint64_t phase, float x, float y) {
     if (!g_private_board) return 0;
     id source = (phase & UI_DROP_OWN) ? drag_source() : nil;
-    bool copies = (phase & UI_DROP_COPY) != 0;
-    phase &= ~(uint64_t)(UI_DROP_OWN | UI_DROP_COPY);
-    if (phase == UI_DROP_OVER) return drop_over(host, g_private_board, source, copies, g_private_board.changeCount, NSMakePoint(x, y));
-    if (phase == UI_DROP_LAND) return drop_lands(host, g_private_board, source);
-    drop_left(host);
+    uint32_t how = (uint32_t)phase & (UI_DROP_COPY | UI_DROP_OPT | UI_DROP_CMD | UI_DROP_CTRL | UI_DROP_LINKS);
+    phase &= 7u;
+    if (phase == UI_DROP_OVER) return drop_over(host, g_private_board, source, how, g_private_board.changeCount, NSMakePoint(x, y));
+    uint32_t takes = drop_takes();
+    bool landed = phase == UI_DROP_LAND && drop_lands(host, g_private_board, source);
+    if (!landed) drop_left(host);
+    if (source) end_lent(landed ? takes : UI_TAKES_NOT);
+    if (landed) return 1;
     return 0;
 }
 
@@ -537,10 +570,17 @@ static NSDragOperation drop_operation(NSView *view, uint64_t host, id<NSDragging
     NSPoint at = [view convertPoint:drag.draggingLocation fromView:nil];
     // The keys that are held narrow this down: with Option it is only a copy.
     NSDragOperation offered = drag.draggingSourceOperationMask;
-    bool copies = (offered & NSDragOperationMove) == 0;
-    uint32_t takes = drop_over(host, drag.draggingPasteboard, drag.draggingSource, copies, drag.draggingSequenceNumber, at);
+    NSEventModifierFlags keys = NSEvent.modifierFlags;
+    // With Command alone macOS offers a move as "generic".
+    bool generic = (keys & NSEventModifierFlagCommand) && (offered & NSDragOperationGeneric);
+    bool copies = (offered & NSDragOperationMove) == 0 && !generic;
+    uint32_t how = (copies ? UI_DROP_COPY : 0u) | ((offered & NSDragOperationLink) ? UI_DROP_LINKS : 0u) | ((keys & NSEventModifierFlagOption) ? UI_DROP_OPT : 0u)
+        | ((keys & NSEventModifierFlagCommand) ? UI_DROP_CMD : 0u) | ((keys & NSEventModifierFlagControl) ? UI_DROP_CTRL : 0u);
+    uint32_t takes = drop_over(host, drag.draggingPasteboard, drag.draggingSource, how, drag.draggingSequenceNumber, at);
     if (takes == UI_TAKES_NOT) return NSDragOperationNone;
-    if (takes == UI_TAKES_MOVE && !copies) return NSDragOperationMove;
+    if (takes == UI_TAKES_MOVE && !copies) return (offered & NSDragOperationMove) ? NSDragOperationMove : NSDragOperationGeneric;
+    if (takes == UI_TAKES_LINK) return NSDragOperationLink;
+    if (g_drop.takes & UI_TAKES_PATHS) return offered & NSDragOperationCopy;
     return (offered & NSDragOperationCopy) ? NSDragOperationCopy : offered & NSDragOperationGeneric;
 }
 
@@ -733,14 +773,22 @@ static bool copy_carried(NSPasteboard *board, UiCarried *what) {
     return [board writeObjects:@[ item ]];
 }
 
+// The files were dragged to the Trash in the Dock, which leaves it to their app to move them there.
+#define UI_LENT_DELETE 4u
+
 // The source outlives the window that the drag began in, and so gives the run loop back in any case.
 @interface UiDragSource : NSObject <NSDraggingSource>
 @property uint64_t host;
 @property UiCarried *carried;
+// Or files, by their paths, with the number of the drag. `movable` when they may leave their folder.
+@property NSArray<NSString *> *files;
+@property uint64_t number;
+@property bool movable;
 @end
 @implementation UiDragSource
 - (NSDragOperation)draggingSession:(NSDraggingSession *)session sourceOperationMaskForDraggingContext:(NSDraggingContext)context {
     (void)session;
+    if (self.files) return NSDragOperationCopy | NSDragOperationLink | (self.movable ? NSDragOperationGeneric | NSDragOperationMove | NSDragOperationDelete : 0);
     // Text moves within its editor.
     bool moves = self.carried.words && context == NSDraggingContextWithinApplication;
     return moves ? NSDragOperationCopy | NSDragOperationMove : NSDragOperationCopy;
@@ -753,7 +801,8 @@ static bool copy_carried(NSPasteboard *board, UiCarried *what) {
 - (void)draggingSession:(NSDraggingSession *)session endedAtPoint:(NSPoint)at operation:(NSDragOperation)operation {
     (void)session;
     (void)at;
-    (void)operation;
+    end_lent((operation & NSDragOperationDelete) ? UI_LENT_DELETE : (operation & (NSDragOperationMove | NSDragOperationGeneric)) ? UI_TAKES_MOVE
+        : (operation & NSDragOperationLink) ? UI_TAKES_LINK : (operation & NSDragOperationCopy) ? UI_TAKES_COPY : UI_TAKES_NOT);
     unshare_loop();
     push_pointer(self.host);
     // A promise may still be written: its provider holds what it needs.
@@ -773,6 +822,8 @@ static uint32_t drag_origin(id source, uint64_t host) {
 
 // A picture that a window of this app lent out arrives as it is there. The board only has a PNG of it.
 static NSData *parcels_dragged(id source, NSPasteboard *board, bool read) {
+    // Their names say enough until somebody takes them.
+    if (lent_files(source) && !read) return paths_on(source, board);
     UiCarried *what = source == drag_source() ? drag_source().carried : nil;
     if (!what || what.file || what.width == 0) return parcels_on(board, read, false);
     Parcel p = { .kind = UI_PARCEL_IMAGE, .state = read ? UI_PARCEL_READY : UI_PARCEL_LISTED, .width = what.width, .height = what.height, .bytes = what.data.length };
@@ -788,19 +839,26 @@ static NSData *parcels_dragged(id source, NSPasteboard *board, bool read) {
     return out;
 }
 
-// What Metal shows at `at`, a rect of the view, inside `shape`, a path from its corner.
-static NSImage *picture_of(MacShell *s, NSRect at, NSBezierPath *shape) {
+// What Metal shows, with `scale` pixels to a point of the view.
+static CGImageRef new_shown(MacShell *s, CGFloat *scale) CF_RETURNS_RETAINED {
     uint64_t size = ui_metal_read_pixels(s->metal, NULL, 0);
     size_t w = (size_t)(size >> 32), h = (size_t)(size & UINT32_MAX);
-    CGFloat scale = NSWidth(s->metal_view.bounds) > 0 ? w / NSWidth(s->metal_view.bounds) : 0;
-    NSMutableData *pixels = w > 0 && h > 0 && scale > 0 ? [NSMutableData dataWithLength:w * h * 4] : nil;
-    if (!pixels || ui_metal_read_pixels(s->metal, pixels.mutableBytes, pixels.length) == 0uLL) return nil;
+    *scale = NSWidth(s->metal_view.bounds) > 0 ? w / NSWidth(s->metal_view.bounds) : 0;
+    NSMutableData *pixels = w > 0 && h > 0 && *scale > 0 ? [NSMutableData dataWithLength:w * h * 4] : nil;
+    if (!pixels || ui_metal_read_pixels(s->metal, pixels.mutableBytes, pixels.length) == 0uLL) return NULL;
     CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)pixels);
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGImageRef all = CGImageCreate(w, h, 8, 32, w * 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | (CGBitmapInfo)kCGBitmapByteOrder32Little,
         provider, NULL, false, kCGRenderingIntentDefault);
     CGColorSpaceRelease(space);
     CGDataProviderRelease(provider);
+    return all;
+}
+
+// What Metal shows at `at`, a rect of the view, inside `shape`, a path from its corner.
+static NSImage *picture_of(MacShell *s, NSRect at, NSBezierPath *shape) {
+    CGFloat scale = 0;
+    CGImageRef all = new_shown(s, &scale);
     CGRect crop = CGRectMake(at.origin.x * scale, at.origin.y * scale, at.size.width * scale, at.size.height * scale);
     CGImageRef part = all ? CGImageCreateWithImageInRect(all, crop) : NULL;
     CGImageRelease(all);
@@ -826,6 +884,7 @@ static bool lend_privately(uint64_t host, UiCarried *what) {
     if (!writer) return false;
     drag_source().host = host;
     drag_source().carried = what;
+    drag_source().files = nil;
     [g_private_board clearContents];
     return [g_private_board writeObjects:@[ writer ]];
 }
@@ -857,6 +916,7 @@ static bool drag_carried(uint64_t host, UiCarried *what, NSRect at, CGFloat radi
     UiDragSource *source = drag_source();
     source.host = host;
     source.carried = what;
+    source.files = nil;
     NSDraggingSession *session = [view beginDraggingSessionWithItems:@[ item ] event:press source:source];
     session.animatesToStartingPositionsOnCancelOrFail = YES;
     return session != nil;
@@ -877,3 +937,5 @@ uint64_t blood_ui_send_parcel(uint64_t host, float x, float y, float w, float h,
         return copied;
     }
 }
+
+#include "file_drags_mac.inc"
