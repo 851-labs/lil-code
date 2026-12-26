@@ -37,6 +37,8 @@ fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: 
 
     let font = if heading {
         p.weight(.Subheadline, ui.FACE_SEMIBOLD)
+    } else if s.strong && l.selected {
+        p.weight(.Body, ui.FACE_SEMIBOLD)
     } else {
         p.font(.Body)
     }
@@ -86,7 +88,7 @@ fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: 
         }.draw(mut v, "indicator", item.indicator.symbol())
     }
     if !item.symbol.is_none() && !(opens && item.role is .Group) {
-        let ink = chosen ?? item.symbol_color ?? p.secondary
+        let ink = chosen ?? item.symbol_color ?? item.symbol_ink.color(p)
         let room: f32 = if item.symbol_size == kit.BODY { 2.0 } else { 8.0 }
         Mark { x: k.x, mid: k.mid, box: 18.0, pt: item.symbol_size, ink, room }.draw(mut v, "icon", item.symbol)
     }

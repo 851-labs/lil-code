@@ -78,6 +78,7 @@ impl ui.App<PageMsg> for Page {
                     .Some(.Edited(all)) => s.said.push(std.text.join([
                         "${e.column} of ${e.row} is ${e.text}" for e in all
                     ], ", "))
+                    .Some(.Key { .. }) => s.said.push("key")
                     .Some(.HeadMenu(at)) => s.said.push("menu ${at ?? "none"}")
                     _ => {}
                 }
@@ -207,4 +208,17 @@ test "a grid without columns takes keys and letters and does nothing" {
         for k in [ui.KeyIn.Enter, .Left, .Right, .Down] { d.key(k) }
         assert d.page.table.cell() is .None && d.page.table.edit is .None
     }
+}
+
+test "an owner that asks for the keys gets them, and names a row without its ending" {
+    let d = page(columns(), Options { asks_keys: true }, 3)
+    d.click_at(100.0, HEAD + 10.0)
+    d.key(.Enter)
+    assert d.page.said == ["key"] && !d.page.table.is_editing()
+    d.page.table.edit("0", "name", "Lease.pdf", 5, d.scene.now_ns)
+    d.redraw()
+    d.frames(4)
+    d.kind("Rent")
+    d.key(.Enter)
+    assert d.page.said[1] == "name of 0 is Rent.pdf"
 }

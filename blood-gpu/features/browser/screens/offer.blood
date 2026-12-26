@@ -1,0 +1,182 @@
+/// What the browser tells its host: its title, its commands, its menus and its buttons.
+namespace client.browser
+
+pub fn State.offer(s: State) -> block.Offer {
+    block.Offer {
+        about: block.About { title: s.title(), symbol: s.symbol(), path: s.folder() ?? "" }
+        commands: s.commands(), places: s.keyboard(), menus: menus(), bar: s.bar(), leave: s.leave()
+    }
+}
+
+fn State.title(s: State) -> str {
+    for p in s.places { if p.spot == s.spot { return p.title.clone() } }
+    match s.spot {
+        .Folder(path) => if path == "/" { "Macintosh HD" } else { model.browser.typed(model.browser.name_of(path)) }
+        .Recents => "Recents", .Shared => "Shared", .Trash => "Trash", .Computer => "Computer"
+        .Tag(name) => name.clone(), .Search(q) => "Searching “${q.words}”"
+    }
+}
+priv fn State.symbol(s: State) -> kit.Symbol {
+    match s.spot {
+        .Folder(_) => .Folder, .Recents => .Clock, .Shared => .Folder, .Trash => .Trash, .Computer => .Laptopcomputer
+        .Tag(_) => .Tag, .Search(_) => .Magnifyingglass
+    }
+}
+/// The files have the keys unless a text is being written.
+priv fn State.keyboard(s: State) -> Vec<str> {
+    if s.is_writing() { ["text"] } else { [IN_FILES.clone()] }
+}
+priv fn State.is_writing(s: State) -> bool { s.list.is_editing() || s.seeking }
+
+priv fn State.leave(s: State) -> block.Leave {
+    if s.jobs.is_empty() { return .Free }
+    .Asks {
+        title: "“${s.jobs[0].title}” isn’t finished.", text: "Closing stops it. What is done already stays."
+        go: "Stop and Close", stay: "Cancel"
+    }
+}
+
+/// Whether it can be done now.
+fn State.can(s: State, a: Act) -> bool {
+    let n = s.count_chosen()
+    let lies_in = s.spot is .Folder(_)
+    let trash = s.spot is .Trash
+    match a {
+        .Open => n > 0, .OpenInTab => n > 0 && s.chosen().any({ path => s.opens(path) })
+        .NewFolder => lies_in, .NewFolderWith => lies_in && n > 0
+        .Rename => n == 1 && !trash, .Duplicate | .Alias | .Compress => n > 0 && !trash
+        .Trash => n > 0 && !trash, .PutBack => n > 0 && trash, .Erase => n > 0
+        .EmptyTrash => !trash || s.count() > 0
+        .Eject => s.volume() is .Some(_)
+        .Undo => !s.past.is_going() && s.past.undo() is .Some(_)
+        .Redo => !s.past.is_going() && s.past.redo() is .Some(_)
+        // Waits for the parts that draw them.
+        .AsColumns | .AsGallery => false
+        .AsIcons | .AsList | .SideBar | .PathBar | .StatusBar | .Hidden | .Find | .Groups | .Actions => true
+        .Back => !s.back.is_empty(), .Forward => !s.ahead.is_empty()
+        .Enclosing => s.folder() is .Some(path) && path != "/"
+        .Recents | .Computer => true
+        .Documents | .Desktop | .Downloads | .Home | .Applications | .Utilities => s.home_of(a) is .Some(_)
+    }
+}
+/// The volume that Eject is about: the one that is shown.
+fn State.volume(s: State) -> Option<str> {
+    let here = s.folder()?
+    for p in s.places { if p.ejects && p.spot is .Folder(path) && path == here { return .Some(here) } }
+    .None
+}
+fn State.opens(s: State, path: str) -> bool { s.item(path) is .Some(i) && i.kind.opens() }
+/// Where a command of the Go menu leads.
+fn State.home_of(s: State, a: Act) -> Option<model.browser.Spot> {
+    if a is .Recents { return .Some(.Recents) }
+    if a is .Computer { return .Some(.Computer) }
+    let h: view model.browser.Homes = s.homes
+    let all: [(Act, str); 6] = [
+        (.Documents, h.documents.clone()), (.Desktop, h.desktop.clone()), (.Downloads, h.downloads.clone())
+        (.Home, h.home.clone()), (.Applications, h.applications.clone()), (.Utilities, h.utilities.clone())
+    ]
+    let path = ""
+    for (one, at) in all { if one == a { path = at.clone() } }
+    if path.is_empty() { .None } else { .Some(.Folder(path)) }
+}
+
+priv fn State.holds(s: State, a: Act) -> bool {
+    let shown: Act = match s.look {
+        .Icons => .AsIcons, .List => .AsList, .Columns => .AsColumns, .Gallery => .AsGallery
+    }
+    a == shown
+}
+/// The title as it is now: what shows can be hidden, and Undo says what.
+priv fn State.titled(s: State, a: Act) -> str {
+    let title = "${a.facts().1}"
+    let on = a is .SideBar && s.side_on || a is .PathBar && s.path_bar || a is .StatusBar && s.status_bar
+    if on || a is .Hidden && s.order.hidden { return title.replace("Show", "Hide") }
+    if a is .Undo && s.past.undo() is .Some(d) { return "Undo ${d.title}" }
+    if a is .Redo && s.past.redo() is .Some(d) { return "Redo ${d.title}" }
+    let all = s.count_chosen()
+    if all > 1 && a is .Trash | .Duplicate | .Alias | .Compress | .Open { "$title ($all items)" } else { title }
+}
+
+fn State.command(s: State, a: Act) -> kit.commands.Command {
+    let (id, _, keys) = a.facts()
+    let c = kit.commands.Command.new(id, s.titled(a))
+    c.group = "Files"
+    let place = if a.is_for_files() { IN_FILES } else { "" }
+    if !keys.is_empty() { for one in keys.split(", ") { c = c.keys_in(place, one) } }
+    c.available = s.can(a)
+    c.checked = s.holds(a)
+    c
+}
+priv fn State.commands(s: State) -> Vec<kit.commands.Command> {
+    let out = [s.command(a) for a in Act.values()]
+    for by in model.browser.By.values() {
+        let sort = kit.commands.Command.new("sort-${by_id(by)}", by_title(by))
+        sort.checked = s.order.by == by
+        out.push(move sort)
+        let group = kit.commands.Command.new("group-${by_id(by)}", by_title(by))
+        group.checked = s.order.group == .Some(by)
+        out.push(move group)
+    }
+    let none = kit.commands.Command.new("group-none", "None")
+    none.checked = s.order.group is .None
+    out.push(move none)
+    out
+}
+
+priv fn does(a: Act) -> block.Entry { .Does(a.id()) }
+priv fn menus() -> Vec<block.Menu> {
+    let sorts = ["sort-${by_id(b)}" for b in model.browser.By.values()]
+    let groups: Vec<str> = ["group-none", ""]
+    for b in model.browser.By.values() { groups.push("group-${by_id(b)}") }
+    [
+        block.Menu { title: "File", entries: [
+            does(.NewFolder), does(.NewFolderWith), does(.Open), does(.OpenInTab), .Line
+            does(.Rename), does(.Duplicate), does(.Alias), does(.Compress), .Line
+            does(.Trash), does(.PutBack), does(.Erase), does(.EmptyTrash), does(.Eject), .Line, does(.Find)
+        ] }
+        block.Menu { title: "Edit", entries: [
+            .Edits { command: "undo", text: .Undo }, .Edits { command: "redo", text: .Redo }
+        ] }
+        block.Menu { title: "View", entries: [
+            does(.AsIcons), does(.AsList), does(.AsColumns), does(.AsGallery), .Line
+            .Sub { title: "Group By", commands: move groups }, .Sub { title: "Sort By", commands: move sorts }, .Line
+            does(.SideBar), does(.PathBar), does(.StatusBar), does(.Hidden)
+        ] }
+        block.Menu { title: "Go", entries: [
+            does(.Back), does(.Forward), does(.Enclosing), .Line
+            does(.Recents), does(.Documents), does(.Desktop), does(.Downloads), does(.Home), does(.Computer)
+            does(.Applications), does(.Utilities)
+        ] }
+    ]
+}
+
+priv fn State.button(s: State, a: Act, move symbol: kit.Symbol, name: str) -> block.Button {
+    let b = block.Button.of(s.command(a), move symbol)
+    b.name = name.clone()
+    b
+}
+fn State.bar(s: State) -> block.Bar {
+    let groups = s.button(.Groups, .Custom { name: "square.grid.3x1.below.line.grid.1x2", width: 17.0 }, "Group")
+    groups.opens = true
+    let more = s.button(.Actions, .Ellipsis, "More")
+    more.opens = false
+    block.Bar {
+        lead: [block.Group { id: "history", label: "History", each: 33.5, lines: true, buttons: [
+            s.button(.Back, .ChevronBackward, "Back"), s.button(.Forward, .ChevronForward, "Forward")
+        ] }]
+        trail: [
+            block.Group { id: "views", label: "View", each: 36.0, lines: true, buttons: [
+                s.button(.AsIcons, .SquareGrid2x2, "Icons"), s.button(.AsList, .ListBullet, "List")
+                s.button(.AsColumns, .RectangleSplit3x1, "Columns")
+                s.button(.AsGallery, .Custom { name: "squares.below.rectangle", width: 18.0 }, "Gallery")
+            ] }
+            block.Group { id: "groups", label: "Group", each: 43.0, buttons: [move groups] }
+            block.Group { id: "actions", label: "Actions", each: 33.0, buttons: [
+                // Sharing and tags wait for the parts that do them.
+                block.Button { command: "share", name: "Share", symbol: .SquareAndArrowUp, enabled: false }
+                block.Button { command: "tags", name: "Edit Tags", symbol: .Tag, enabled: false }
+                move more
+            ] }
+        ]
+    }
+}

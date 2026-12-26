@@ -19,6 +19,8 @@ pub struct Column {
     /// Its cells can be edited, in a table with `Picks.Cells`.
     pub edits: bool = false
     pub hidden: bool = false
+    /// The words of its cells start so far in, after what the owner draws there, such as an icon.
+    pub lead: f32 = 0.0
 }
 pub fn Column.new(id: str, title: str, w: f32) -> Column { Column { id: id.clone(), title: title.clone(), w } }
 

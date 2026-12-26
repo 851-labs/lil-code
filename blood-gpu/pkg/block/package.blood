@@ -1,0 +1,6 @@
+/// What a block and its host say to each other. A block is a whole tool, such as the file browser, that a window, a
+/// tab or a pane can hold.
+Package {
+    name: "block"
+    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }]
+}

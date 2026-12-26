@@ -1,0 +1,114 @@
+/// A block is a tool that fills whatever rectangle it is given, such as the file browser. Its host is an app with one
+/// block in each tab, or one with many side by side.
+///
+/// A block has the shape of every part: `State`, `Msg`, `on` and `draw`. It knows no window, no other block and
+/// nothing that the process has only once. So any number of them can be in one window. What is more than that:
+///
+/// - `State.offer(s) -> Offer`: what it is called and what it can do now. The host asks after each message, and makes
+///   the title, the menu bar and the keys from it.
+/// - `State.run(mut s, command, mut cmds)`: does the command with this name, from a menu, a key or the palette.
+/// - `on` and `run` return `Vec<Ask>`: what only the host can do.
+/// - `draw` gets a `Frame`: how large it is, and what of the window lies in it.
+/// - `State.close(mut s)`: the host lets go of it, so what it has asked of services ends.
+/// - Answers of services come to the host. It gives each of them to all its blocks, and a block takes those with a
+///   ticket of its own.
+///
+/// The host draws a block in a scope with a key of its own, so nothing of two blocks has the same `ui.Id`.
+namespace block
+
+/// What a tab, a title bar or a list of blocks shows.
+@derive(Eq) pub struct About {
+    pub title: str
+    pub symbol: kit.Symbol = .None
+    /// The file or folder it is about, for a tooltip and for dragging the title. Empty without one.
+    pub path: str = ""
+}
+
+/// What the host does for a block.
+@derive(Eq, Show) pub enum Ask {
+    /// Open these files, in a block that can or in the app that macOS has for them.
+    Open(Vec<str>)
+    /// Another block like this one that starts at `at`.
+    Another { at: str, front: bool }
+    /// Show it where files are browsed.
+    Reveal(str)
+    /// The block is done, and nothing of it would be lost.
+    Close
+}
+
+/// Whether it can go now.
+@derive(Eq) pub enum Leave {
+    Free
+    /// Something would be lost or stopped. The host asks with these words, and `stay` keeps the block.
+    Asks { title: str, text: str, go: str, stay: str }
+}
+
+pub struct Offer {
+    pub about: About
+    /// All it can ever do, each with whether that is possible now.
+    pub commands: Vec<kit.commands.Command> = []
+    /// Where the keyboard is, in the words of the commands' keys.
+    pub places: Vec<str> = []
+    /// Its menus in the menu bar, from left to right. The host puts its own items around them.
+    pub menus: Vec<Menu> = []
+    pub bar: Bar = Bar {}
+    pub leave: Leave = .Free
+}
+pub fn Offer.command(o: Offer, id: str) -> Option<view kit.commands.Command> {
+    for i in 0..o.commands.len() { if o.commands[i].id == id { return .Some(o.commands[i]) } }
+    .None
+}
+
+/// A menu with the same title as one of the host's is joined to that one.
+pub struct Menu { pub title: str, pub entries: Vec<Entry> }
+pub enum Entry {
+    Line
+    /// The command with this name.
+    Does(str)
+    /// The command, or what macOS does for a text while one is being edited.
+    Edits { command: str, text: ui.MenuCommand }
+    /// Commands in a menu of their own. An empty name is a line.
+    Sub { title: str, commands: Vec<str> }
+}
+
+/// Where a block is drawn.
+@derive(Copy) pub struct Frame {
+    pub w: f32
+    pub h: f32
+    /// So wide are the window's buttons in its upper left corner. 0 if they are elsewhere.
+    pub buttons: f32 = 0.0
+    /// The host shows the block's `Bar` in one of its own, and the block leaves it out.
+    pub bar_elsewhere: bool = false
+    /// The block keeps so much free under its bar, for tabs. `State.shelf(s, frame)` says where that is.
+    pub shelf: f32 = 0.0
+    /// This block has the keyboard, or had it last.
+    pub front: bool = true
+}
+
+/// Puts the entries into a menu of macOS. `run` makes the message for a command.
+pub fn Offer.fill<Msg: std.Storable>(
+    o: Offer, entries: [Entry], mut m: ui.Menu<Msg>, map: kit.commands.Keymap, texts: bool, run: |move str| -> Msg
+) {
+    for i in 0..entries.len() {
+        match entries[i] {
+            .Line => m.line()
+            .Does(id) => o.item(id, mut m, map, run)
+            .Edits { command, text } => if texts { m.standard(text) } else { o.item(command, mut m, map, run) }
+            .Sub { title, commands } => {
+                // The messages are made first: a menu keeps nothing that is borrowed.
+                let ready: Vec<(str, Msg)> = [(id.clone(), run(id.clone())) for id in commands]
+                m.menu(title) { mut inner => o.fill_sub(std.mem.take(mut ready), mut inner, map) }
+            }
+        }
+    }
+}
+priv fn Offer.item<Msg>(o: Offer, id: str, mut m: ui.Menu<Msg>, map: kit.commands.Keymap, run: |move str| -> Msg) {
+    if o.command(id) is .Some(c) { c.item(mut m, map, run(id.clone())) }
+}
+priv fn Offer.fill_sub<Msg: std.Storable>(
+    o: Offer, move all: Vec<(str, Msg)>, mut m: ui.Menu<Msg>, map: kit.commands.Keymap
+) {
+    for (id, msg) in move all {
+        if id.is_empty() { m.line() } else if o.command(id) is .Some(c) { c.item(mut m, map, move msg) }
+    }
+}

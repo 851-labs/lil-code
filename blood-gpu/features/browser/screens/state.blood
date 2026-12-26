@@ -1,0 +1,156 @@
+/// A browser of files as a block. Any number of them share one `model.browser.Service`: each has its own folder,
+/// history, choice, undo and keyboard, and hears only the answers with a ticket of its own.
+namespace client.browser
+
+pub enum Msg {
+    Side(kit.navigation.Msg)
+    Grip(kit.panes.DividerMsg)
+    Bar(block.Press)
+    List(kit.table.Msg)
+    Grid(kit.grid.Msg)
+    Carry(kit.reorder.CarryMsg)
+    Path(kit.bars.BarMsg)
+    Run(str)
+    Go(model.browser.Spot)
+    Group(Option<model.browser.By>)
+    Sort(model.browser.By)
+    Column { id: str, on: bool }
+    /// The words in the search field.
+    Seek(str)
+    /// Nothing was typed for a while since the turn with this number.
+    Sought(u64)
+    /// It is drawn in another scope, or with another width.
+    Placed { box: ui.Id, w: f32 }
+    /// Something that `wants` waits for is on screen.
+    Take
+    /// The answer to a job that found something in the way.
+    Settle { job: core.Ticket, choice: model.browser.Choice }
+    /// The person agreed, in an alert that named all of it.
+    Erase(Vec<str>)
+    EmptyTrash
+}
+
+@derive(Copy, Eq, Show) pub enum Look { Icons, List, Columns, Gallery }
+
+/// A place in the history, and what was chosen there.
+struct Visit { spot: model.browser.Spot, chosen: Vec<str> }
+
+/// A job that runs for this browser.
+struct Job {
+    ticket: core.Ticket
+    /// What the menu says after "Undo".
+    title: str
+    then: Then = .Choose
+    progress: model.browser.Progress = model.browser.Progress {}
+}
+/// What happens to the new files when it is done.
+@derive(Copy, Eq) enum Then { Nothing, Choose, Rename }
+
+pub struct State {
+    pub spot: model.browser.Spot
+    pub look: Look = .Icons
+    pub order: model.browser.Order = model.browser.Order { group: .None }
+    /// What is there, once something was asked for.
+    pub listing: Option<model.browser.Listing> = .None
+    pub back: Vec<Visit> = []
+    pub ahead: Vec<Visit> = []
+
+    pub places: Vec<model.browser.Place> = []
+    pub homes: model.browser.Homes = model.browser.Homes {}
+    pub side: kit.navigation.State = new_side()
+    pub side_on: bool = true
+    pub side_width: f32 = SIDE_WIDTH
+    pub slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: SIDE_WIDTH })
+    pub grip: kit.panes.Divider = kit.panes.Divider.new()
+
+    pub list: kit.table.State = new_list()
+    pub grid: kit.grid.State = new_grid()
+    pub carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    pub path_bar: bool = true
+    pub status_bar: bool = true
+
+    pub past: model.browser.Past = model.browser.Past.new()
+    /// Where the pictures of the files come from.
+    pub pictures: file_pictures.Source = file_pictures.Source.none()
+    /// What else was asked for, to say why when it fails.
+    pub asked: Vec<core.Ticket> = []
+    pub jobs: Vec<Job> = []
+    /// These are chosen as soon as they are listed. The only one can get a new name then.
+    pub coming: Vec<str> = []
+    pub renames_coming: bool = false
+    /// Why something that the person asked for did not happen.
+    pub trouble: str = ""
+
+    /// The search field is open, with these words in it.
+    pub seeking: bool = false
+    pub words: str = ""
+    pub turn: u64 = 0
+    /// Where Escape goes back to.
+    pub sought_from: Option<model.browser.Spot> = .None
+    /// Gets the keyboard once it is on screen.
+    pub wants: Option<Wants> = .None
+    /// What it was drawn in last, for the keyboard, and how wide that was.
+    pub box: ui.Id = ui.Id.none()
+    pub wide: f32 = 0.0
+    pub clock: model.browser.Clock = model.browser.Clock { now: model.browser.Time {} }
+}
+@derive(Copy, Eq) enum Wants { Files, Search }
+
+priv fn new_grid() -> kit.grid.State { kit.grid.State.new("Files", kit.grid.Look {}, kit.grid.Options { empty: "" }) }
+priv fn new_side() -> kit.navigation.State {
+    let side = kit.navigation.State.new("Sidebar", top: block.BAR)
+    side.strong = true
+    side
+}
+/// As wide as the Finder's.
+const SIDE_WIDTH: f32 = 151.0
+const SIDE_LEAST: f32 = 120.0
+const SIDE_MOST: f32 = 320.0
+/// What the files keep beside the side bar.
+const FILES_LEAST: f32 = 240.0
+
+/// A browser that starts at `at`. Call `start` before it is drawn.
+pub fn State.new(at: model.browser.Spot, clock: model.browser.Clock) -> State {
+    State { spot: at.clone(), clock }
+}
+/// Another one that looks the same, for a new tab.
+pub fn State.like(s: State, at: model.browser.Spot) -> State {
+    let new = State.new(at, s.clock)
+    new.look = s.look
+    new.order = s.order
+    new.side_on = s.side_on
+    new.side_width = s.side_width
+    new.slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: if s.side_on { s.side_width } else { 0.0 } })
+    new.path_bar = s.path_bar
+    new.status_bar = s.status_bar
+    new
+}
+pub fn State.spot(s: State) -> model.browser.Spot { s.spot.clone() }
+
+/// The folder that new things go into. Nothing in a search or the Trash.
+fn State.folder(s: State) -> Option<str> { if s.spot is .Folder(path) { .Some(path.clone()) } else { .None } }
+fn State.chosen(s: State) -> Vec<str> { if s.look is .Icons { s.grid.chosen() } else { s.list.chosen() } }
+fn State.count_chosen(s: State) -> u64 { if s.look is .Icons { s.grid.count_chosen() } else { s.list.count() } }
+/// The file that is chosen, if it is the only one.
+fn State.chosen_one(s: State) -> Option<str> {
+    if s.count_chosen() != 1 { return .None }
+    .Some(s.chosen()[0].clone())
+}
+fn State.choose_files(mut s: State, paths: Vec<str>, now: u64) {
+    if s.look is .Icons { s.grid.choose_all(paths, now) } else { s.list.choose_all(paths, now) }
+}
+/// Another view of the same files, with the same ones chosen.
+fn State.show_as(mut s: State, look: Look, now: u64) {
+    if s.look == look { return }
+    let chosen = s.chosen()
+    s.look = look
+    s.show_files()
+    s.choose_files(chosen, now)
+    s.wants = .Some(.Files)
+}
+fn State.item(s: State, path: str) -> Option<model.browser.Item> {
+    let l: view model.browser.Listing = s.listing?
+    .Some(l.items[l.find(path)?].clone())
+}
+/// How many files are shown.
+fn State.count(s: State) -> u64 { if s.listing is .Some(l) { l.rows.order.len() } else { 0 } }

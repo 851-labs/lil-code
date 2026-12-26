@@ -1,0 +1,72 @@
+/// The side bar: places in sections.
+namespace client.browser
+
+/// The row of a place. Two places are never the same spot in the same section.
+priv fn place_id(p: model.browser.Place) -> str { "${heading(p.section)} ${spot_id(p.spot)}" }
+priv fn spot_id(s: model.browser.Spot) -> str {
+    match s {
+        .Folder(path) => "folder $path", .Recents => "recents", .Shared => "shared", .Trash => "trash"
+        .Computer => "computer", .Tag(name) => "tag $name", .Search(_) => "search"
+    }
+}
+priv fn symbol_of(l: model.browser.PlaceLook) -> kit.Symbol {
+    match l {
+        .Folder => .Folder, .Recents => .Clock, .Shared => .Custom { name: "person.2", width: 22.0 }
+        .Home => .Custom { name: "house", width: 19.0 }
+        .Applications => .Custom { name: "app.dashed", width: 15.0 }
+        .Desktop => .Custom { name: "menubar.dock.rectangle", width: 18.0 }, .Documents => .Doc
+        .Downloads => .Custom { name: "arrow.down.circle", width: 15.0 }
+        .Movies => .Custom { name: "film", width: 17.0 }, .Music => .Custom { name: "music.note", width: 12.0 }
+        .Pictures => .Photo, .Cloud => .Custom { name: "icloud", width: 18.0 }, .Computer => .Laptopcomputer
+        .Disk => .Custom { name: "internaldrive", width: 18.0 }
+        .External => .Custom { name: "externaldrive", width: 18.0 }
+        .Image => .Custom { name: "externaldrive", width: 18.0 }
+        .Server => .Custom { name: "network", width: 15.0 }, .Trash => .Trash
+        .Tag(color) => if color is .None { .Custom { name: "circle", width: 15.0 } } else { .CircleFill }
+    }
+}
+/// Our places are in the accent color, and what macOS adds is gray.
+priv fn ink_of(at: model.browser.Place) -> kit.navigation.Ink {
+    let .Tag(color) = at.look else { return if at.section is .Top | .Favorites { .Accent } else { .Quiet } }
+    match color {
+        .None | .Gray => .Quiet, .Green => .Green, .Purple => .Purple, .Blue => .Blue, .Yellow => .Yellow
+        .Red => .Red, .Orange => .Orange
+    }
+}
+/// The title over a section. The places at the top have none.
+priv fn heading(s: model.browser.Section) -> view str {
+    match s { .Top => "", .Favorites => "Favorites", .Locations => "Locations", .Tags => "Tags" }
+}
+
+priv fn State.side_rows(s: State) -> Vec<kit.navigation.Item> {
+    let out: Vec<kit.navigation.Item> = []
+    let shown: model.browser.Section = .Top
+    for at in s.places {
+        if at.section != shown {
+            shown = at.section
+            let title = heading(shown)
+            out.push(kit.navigation.Item { height: SIDE_ROW, ..kit.navigation.Item.heading(title, title) })
+        }
+        let i = kit.navigation.Item.new(place_id(at), at.title, symbol_of(at.look))
+        i.height = SIDE_ROW
+        i.symbol_ink = ink_of(at)
+        // As in the Finder a symbol is a little larger than the words.
+        i.symbol_size = if at.look is .Tag(_) { 11.0 } else { 14.0 }
+        if at.ejects {
+            i.actions = [kit.navigation.Action { symbol: .Custom { name: "eject.fill", width: 13.0 }, label: "Eject" }]
+        }
+        out.push(move i)
+    }
+    out
+}
+priv const SIDE_ROW: f32 = 29.0
+
+fn State.show_side(mut s: State, now: u64) {
+    let here: Option<str> = .None
+    for p in s.places { if here is .None && p.spot == s.spot { here = .Some(place_id(p)) } }
+    s.side.apply(s.side_rows(), move here, .None, now)
+}
+fn State.place_called(s: State, id: str) -> Option<model.browser.Place> {
+    for p in s.places { if place_id(p) == id { return .Some(p.clone()) } }
+    .None
+}

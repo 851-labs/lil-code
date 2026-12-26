@@ -16,6 +16,9 @@ pub struct Options {
     pub stripes: bool = false
     pub row: f32 = 24.0
     pub empty: str = "No Rows"
+    /// Return, Space, and the up and down arrows and Backspace with Command go to the owner, as `Out.Key`. For rows
+    /// that are files, where Return renames.
+    pub asks_keys: bool = false
 }
 
 pub struct State {
@@ -94,6 +97,8 @@ pub enum Out {
     HeadMenu(Option<str>)
     /// For the window's `kit.reorder.Carry`.
     Carry(kit.reorder.CarryMsg)
+    /// See `Options.asks_keys`.
+    Key { key: ui.KeyIn, mods: ui.Mods }
 }
 
 pub fn State.new(name: str, move columns: Vec<Column>, move o: Options = Options {}) -> State {
@@ -139,6 +144,24 @@ pub fn State.choose(mut s: State, id: str, now: u64) {
     s.rows.picks.only(i)
     s.rows.reveal(i, now)
 }
+/// Chooses these and nothing else, and brings the first of them into sight.
+pub fn State.choose_all(mut s: State, ids: Vec<str>, now: u64) {
+    let places = std.Map.new<str, u64>()
+    for i in 0..s.ids.len() { places.insert(s.ids[i].clone(), i) }
+    let rows: Vec<u64> = []
+    for id in ids { if places.lookup(id) is .Some(i) { rows.push(i) } }
+    rows.sort()
+    s.rows.picks.these(rows)
+    if !rows.is_empty() { s.rows.reveal(rows[0], now) }
+}
+/// The row that is chosen, if it is the only one.
+pub fn State.chosen_one(s: State) -> Option<str> {
+    if s.count() != 1 { return .None }
+    let all = s.chosen()
+    .Some(all[0].clone())
+}
+/// How many rows are chosen.
+pub fn State.count(s: State) -> u64 { s.rows.picks.count() }
 /// The row and the column that the keyboard is in.
 pub fn State.cell(s: State) -> Option<(str, str)> {
     let row = s.rows.picks.at()?
@@ -216,7 +239,7 @@ pub fn State.on<M>(
             let out = s.end_edit(true)
             // As in a spreadsheet, the next one is below.
             s.corner = .None
-            if s.rows.picks.at() is .Some(row) && row + 1 < s.ids.len() {
+            if s.o.picks is .Cells && s.rows.picks.at() is .Some(row) && row + 1 < s.ids.len() {
                 s.rows.picks.only(row + 1)
                 s.rows.reveal(row + 1, now)
             }
@@ -225,7 +248,7 @@ pub fn State.on<M>(
         .FieldTab { back } => {
             cmds.focus(s.rows.focus_id())
             let out = s.end_edit(true)
-            let _ = s.tab(back, now)
+            if s.o.picks is .Cells { let _ = s.tab(back, now) }
             return move out
         }
         .Field(.Escape) => {
@@ -251,7 +274,10 @@ fn State.on_rows<M>(
     let cells = s.o.picks is .Cells
     match act {
         .Side(m) => s.slide.on(m, cmds.now())
-        .Key { key, .. } => if !cells && key is .Left | .Right {
+        .Key { key, mods } => if s.o.asks_keys && (key is .Enter | .Backspace
+            || key is .Space && !s.rows.is_typing(cmds.now()) || mods.cmd && key is .Up | .Down) {
+            return .Some(.Key { key, mods })
+        } else if !cells && key is .Left | .Right {
             s.slide.glide(s.slide.target() + if key is .Right { STEP } else { -STEP }, cmds.now())
             return .None
         }
@@ -286,15 +312,27 @@ fn State.begin_edit<M>(
 ) {
     let .Some(at) = s.here() else { return }
     if !s.columns.all[at].edits { return }
+    s.put_field(row, at, words, match caret { .All => 0, .End => words.len() }, words.len(), cmds.now())
+}
+priv fn State.put_field(mut s: State, row: u64, at: u64, words: str, from: u64, to: u64, now: u64) {
     let field = ui.TextField {}
     field.set(words)
-    match caret { .All => field.select_all(), .End => field.select(words.len(), words.len()) }
-    let e = Edit { row: s.ids[row].clone(), at, field: move field }
-    s.rows.reveal(row, cmds.now())
-    s.edit = .Some(move e)
+    field.select(from, to)
+    s.rows.reveal(row, now)
+    s.edit = .Some(Edit { row: s.ids[row].clone(), at, field: move field })
 }
+/// Puts a field with `words` into a cell, also where rows are chosen. The first `chosen` bytes are selected, such as a
+/// name without its ending. The answer is `Out.Edited`, unless Escape ends it.
+pub fn State.edit(mut s: State, row: str, column: str, words: str, chosen: u64, now: u64) {
+    let .Some(i) = s.ids.find_index({ id => id == row }) else { return }
+    let .Some(at) = s.columns.find(column) else { return }
+    if s.columns.all[at].hidden { return }
+    s.rows.picks.only(i)
+    s.put_field(i, at, words, 0, std.num.min(chosen, words.len()), now)
+}
+pub fn State.is_editing(s: State) -> bool { s.edit is .Some(_) }
 priv fn State.field_id(s: State, e: Edit) -> ui.Id {
-    let cell = s.rows.row_id(e.row.hash()).child(s.columns.all[e.at].id).child("cell").child("whole")
+    let cell = s.rows.row_id(e.row.hash()).child(s.columns.all[e.at].id).child("cell").child("whole").child("lead")
     kit.field_id(cell.child("words"))
 }
 fn State.end_edit(mut s: State, keep: bool) -> Option<Out> {

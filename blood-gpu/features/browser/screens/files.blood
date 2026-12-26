@@ -1,0 +1,113 @@
+/// The files in a list.
+namespace client.browser
+
+// The numbers of the columns.
+priv const NAME: u64 = 0
+priv const MODIFIED: u64 = 1
+priv const CREATED: u64 = 2
+priv const OPENED: u64 = 3
+priv const ADDED: u64 = 4
+priv const SIZE: u64 = 5
+priv const KIND: u64 = 6
+priv const TAGS: u64 = 7
+/// Between the edge of a name's cell and its words: the icon.
+priv const ICON: f32 = 22.0
+priv const LIST_ICON: f32 = 16.0
+
+priv fn date(id: str, title: str, hidden: bool) -> kit.table.Column {
+    kit.table.Column { hidden, ..kit.table.Column.new(id, title, 170.0) }
+}
+fn new_list() -> kit.table.State {
+    kit.table.State.new("Files", [
+        kit.table.Column { grows: true, min: 120.0, lead: ICON, ..kit.table.Column.new("name", "Name", 220.0) }
+        date("modified", "Date Modified", false), date("created", "Date Created", true)
+        date("opened", "Date Last Opened", true), date("added", "Date Added", true)
+        kit.table.Column { align: .End, ..kit.table.Column.new("size", "Size", 80.0) }
+        kit.table.Column.new("kind", "Kind", 120.0)
+        kit.table.Column { hidden: true, ..kit.table.Column.new("tags", "Tags", 100.0) }
+    ], kit.table.Options { stripes: true, asks_keys: true, empty: "" })
+}
+
+/// The words of a cell. The table may ask for a row that isn't there any more.
+fn cell_words(l: Option<model.browser.Listing>, clock: model.browser.Clock, row: u64, column: u64) -> str {
+    let .Some(l) = l else { return "" }
+    if row >= l.rows.order.len() || l.rows.order[row] >= l.items.len() { return "" }
+    let i: view model.browser.Item = l.items[l.rows.order[row]]
+    match column {
+        NAME => i.title.clone(), MODIFIED => date_words(i.times.modified, clock)
+        CREATED => date_words(i.times.created, clock), OPENED => date_words(i.times.opened, clock)
+        ADDED => date_words(i.times.added, clock)
+        SIZE => if i.size is .Some(n) { size_words(n) } else { "--" }
+        KIND => i.class.words.clone()
+        TAGS => std.text.join([t.name.clone() for t in i.tags], ", ")
+        _ => ""
+    }
+}
+
+/// The file that is shown at this place, from the top.
+fn State.at(s: State, row: u64) -> Option<model.browser.Item> {
+    let l: view model.browser.Listing = s.listing?
+    if row >= l.rows.order.len() || l.rows.order[row] >= l.items.len() { return .None }
+    .Some(l.items[l.rows.order[row]].clone())
+}
+fn cell_of(l: Option<model.browser.Listing>, at: u64) -> kit.grid.Item {
+    let .Some(l) = l else { return kit.grid.Item { name: "" } }
+    if at >= l.rows.order.len() || l.rows.order[at] >= l.items.len() { return kit.grid.Item { name: "" } }
+    grid_item(l.items[l.rows.order[at]])
+}
+fn grid_item(i: model.browser.Item) -> kit.grid.Item {
+    let folder = i.kind.opens()
+    kit.grid.Item { name: i.title.clone(), takes: folder, whole: folder || i.flags.short, faint: i.flags.hidden }
+}
+priv fn State.draw_picture(
+    s: State, mut v: ui.View<Msg>, i: model.browser.Item, side: f32, look: file_pictures.Look
+) {
+    let kind: file_pictures.Kind = match i.kind {
+        .Folder | .Volume => .Folder, .Package => .Package, .File | .Link(_) | .Alias => .File
+    }
+    let f = file_pictures.File { path: i.path.clone(), kind, stamp: i.stamp }
+    file_pictures.draw(mut v, "icon", side, s.pictures, f, look)
+}
+
+fn State.draw_files(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let words = s.nothing()
+    if !words.is_empty() {
+        let line = p.line(.Body)
+        let at = ui.Rect.new(12.0, h / 2.0, std.num.max(1.0, w - 24.0), line)
+        kit.place_text(mut v, "nothing", words, at, p.centered(.Body), p.secondary)
+    }
+    let size = ui.Size { w, h }
+    if s.look is .Icons {
+        s.grid.draw(s.carry, p, mut v, size, { move m => .Grid(move m) }, { i => cell_of(s.listing, i) }) {
+            mut v, move c =>
+            if s.at(c.at) is .Some(i) { s.draw_picture(mut v, i, c.side, .Thumbnail) }
+        }
+        return
+    }
+    s.list.draw(s.carry, p, mut v, size, { move m => .List(move m) }, { r, c =>
+        cell_words(s.listing, s.clock, r, c)
+    }) { mut v, move c =>
+        if c.column == NAME { s.draw_icon(mut v, c) }
+        if c.column == NAME || c.chosen { false } else {
+            // Only names are in full ink.
+            let align: kit.table.Align = if c.column == SIZE { .End } else { .Start }
+            c.words(mut v, "words", cell_words(s.listing, s.clock, c.row, c.column), align, c.quiet)
+            true
+        }
+    }
+}
+priv fn State.draw_icon(s: State, mut v: ui.View<Msg>, c: kit.table.Cell) {
+    let .Some(i) = s.at(c.row) else { return }
+    kit.place(mut v, "picture", ui.Rect.new(8.0, (c.h - LIST_ICON) / 2.0, LIST_ICON, LIST_ICON)) { mut v =>
+        s.draw_picture(mut v, i, LIST_ICON, .Icon)
+    }
+}
+/// Why the list is empty, or nothing if it isn't.
+priv fn State.nothing(s: State) -> str {
+    let .Some(l) = s.listing else { return "" }
+    match l.stage {
+        .Failed(why) => fault_words(why, "“${s.title()}”")
+        .Whole => if l.rows.order.is_empty() && s.spot is .Search(_) { "No Results" } else { "" }
+        .Coming => ""
+    }
+}

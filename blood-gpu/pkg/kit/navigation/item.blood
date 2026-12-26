@@ -11,8 +11,8 @@ namespace kit.navigation
 /// Where a dragged row can land in a group: nowhere, at a place among its rows, or only somewhere in it.
 @derive(Copy, Eq) pub enum Drops { Nowhere, Among, Into }
 
-/// The color of an indicator, in whatever look the list is drawn.
-@derive(Copy, Eq) pub enum Ink { Quiet, Accent, Orange, Red }
+/// The color of a mark, in whatever look the list is drawn.
+@derive(Copy, Eq) pub enum Ink { Quiet, Accent, Orange, Red, Yellow, Green, Blue, Purple }
 
 /// What says at the end of a row how things stand: a small dot, or a symbol.
 @derive(Eq) pub enum Indicator { None, Dot(Ink), Symbol { symbol: kit.Symbol, ink: Ink } }
@@ -22,7 +22,10 @@ fn Indicator.symbol(i: Indicator) -> kit.Symbol {
     match i { .None => .None, .Dot(_) => .CircleFill, .Symbol { symbol, .. } => symbol.clone() }
 }
 fn Ink.color(k: Ink, p: kit.Palette) -> ui.Color {
-    match k { .Quiet => p.secondary, .Accent => p.accent, .Orange => p.orange, .Red => p.red }
+    match k {
+        .Quiet => p.secondary, .Accent => p.accent, .Orange => p.orange, .Red => p.red, .Yellow => p.yellow
+        .Green => p.green, .Blue => p.blue, .Purple => p.purple
+    }
 }
 
 /// Fields left out keep the plain look. An `expanded` of `.None` means the row can't be opened.
@@ -46,7 +49,8 @@ fn Ink.color(k: Ink, p: kit.Palette) -> ui.Color {
     pub indentation: f32 = 0.0
     pub secondary: bool = false
     pub truncates_middle: bool = false
-    /// `.None` is the secondary label color.
+    pub symbol_ink: Ink = .Quiet
+    /// A color that is the same in every look, instead of `symbol_ink`.
     pub symbol_color: Option<ui.Color> = .None
     pub symbol_size: f32 = kit.BODY
     pub actions: Vec<Action> = []

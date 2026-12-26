@@ -370,6 +370,9 @@ fn Rows.next(r: Rows, key: ui.KeyIn, about: |u64| -> Row) -> Option<u64> {
     .None
 }
 
+/// Whether the letters of a name are being typed, so that a space may be one of them.
+pub fn Rows.is_typing(r: Rows, now: u64) -> bool { r.typed.goes_on(now) }
+
 /// Letters go to the next row that starts with them.
 priv fn Rows.type_ahead(
     mut r: Rows, text: str, now: u64, about: |u64| -> Row, starts: |u64, str| -> bool,

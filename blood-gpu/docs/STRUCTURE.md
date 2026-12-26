@@ -117,6 +117,7 @@ A package uses only those below it, and a folder in a package only those after i
 | `pkg/file_icons` | An icon in many colors for each kind of file and folder, from Material Icon Theme | `kit` |
 | `pkg/interface_icons` | Pierre's icons in place of SF Symbols, for an app that asks for them | `kit` in tests |
 | `pkg/file_pictures` | The icon and the thumbnail of a file, from macOS or as samples | `ui` |
+| `pkg/block` | What a tool that fills a pane says to the app around it: its name, commands, toolbar and wishes | `kit`, `ui` |
 | `pkg/kit` | Our tokens and controls | `terminal`, `text`, `ui`, and `appkit` in tests |
 | `pkg/desk` | All windows on one server: what each shows, and where each goes. No app uses it yet | `connection`, `live.accounts`, `live.drafts`, `live.places`, `protocol`, `model`, `core`, `model.drafts`, `model.places`, `model.sidebar`, `model.words`, `model.accounts`, and `live.sending` and `model.sending` in tests |
 | `pkg/connection` | The connection to the server, and a queue with a worker for each feature | `protocol`, `model`, `core`, `model.decisions`, `model.drafts`, `model.sidebar`, `model.words`, `model.accounts` |

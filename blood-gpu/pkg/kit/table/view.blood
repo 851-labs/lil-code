@@ -25,6 +25,7 @@ priv const NUDGE: f32 = 10.0
     /// How the theme writes a cell.
     priv font: ui.Font
     priv line: f32
+    priv lead: f32
 }
 /// Words in a cell, as the table itself writes them.
 pub fn Cell.words<M>(c: Cell, mut v: ui.View<M>, key: str, text: str, align: Align, ink: ui.Color) {
@@ -32,9 +33,9 @@ pub fn Cell.words<M>(c: Cell, mut v: ui.View<M>, key: str, text: str, align: Ali
         .Start => c.font, .Middle => ui.Font { align: .Center, ..c.font }
         .End => ui.Font { align: .Right, tabular_digits: true, ..c.font }
     }
-    let room = std.num.max(c.w - PAD * 2.0, 0.0)
-    let short = kit.shorten(mut v, text, font, room, .End)
-    kit.place_named_text(mut v, key, short, ui.Rect.new(PAD, (c.h - c.line) / 2.0, room, c.line), font, ink)
+    let room = std.num.max(c.w - PAD * 2.0 - c.lead, 0.0)
+    let short = kit.shorten(mut v, text, font, room, if c.lead > 0.0 { .Middle } else { .End })
+    kit.place_named_text(mut v, key, short, ui.Rect.new(PAD + c.lead, (c.h - c.line) / 2.0, room, c.line), font, ink)
 }
 
 /// Draws the table, `w` by `h`, in the open stack. `text` gives the words of a cell by the numbers of its row and
@@ -123,7 +124,7 @@ priv fn State.draw_row<M>(
             row: r.row, column: q.at, w: q.w, h: r.h, chosen: r.chosen && !cells
             ink: if cells { p.label } else { r.ink(p, p.label) }
             quiet: if cells { p.secondary } else { r.ink(p, p.secondary) }
-            font: p.font(.Body), line: p.line(.Body)
+            font: p.font(.Body), line: p.line(.Body), lead: s.columns.all[q.at].lead
         }
         // What starts left of the table keeps its end where it is.
         let hold = kit.open_at(mut v, s.columns.all[q.at].id, left, 0.0)
@@ -133,6 +134,7 @@ priv fn State.draw_row<M>(
         })
         let whole = v.open_stack("whole", ui.Box { w: .Fixed(q.w), h: .Fixed(r.h) })
         if s.edit is .Some(e) && e.at == q.at && e.row == s.ids[r.row] {
+            if one.lead > 0.0 { let _ = cell(mut v, one) }
             s.draw_field(mut v, p, e, one, send)
             edits = true
         } else {
@@ -183,6 +185,7 @@ priv fn draw_edge<M>(mut v: ui.View<M>, p: kit.Palette, w: f32, h: f32, front: b
 priv fn State.draw_field<M>(
     s: State, mut v: ui.View<M>, p: kit.Palette, e: Edit, c: Cell, send: |move Msg| -> M,
 ) {
+    let lead = kit.open_at(mut v, "lead", c.lead, 0.0)
     let id = kit.field_id(v.scope_id().child("words"))
     let line = c.line
     let pad = ui.Insets { left: PAD, right: PAD, top: std.f32.floor((c.h - line) / 2.0) }
@@ -190,7 +193,7 @@ priv fn State.draw_field<M>(
     let look = v.style(ui.Style {
         bg: .Some(p.content), border_w: 2.0, border: .Some(p.accent), focus_for: id, clip_children: true
     })
-    let box = v.open_stack("words", ui.Box { w: .Fixed(c.w - 1.0), h: .Fixed(c.h - 1.0), style: look })
+    let box = v.open_stack("words", ui.Box { w: .Fixed(c.w - c.lead - 1.0), h: .Fixed(c.h - 1.0), style: look })
     let st = kit.bare_field(mut v, p.label, pad, p)
     v.text_field("field", "", e.field, ui.FieldSpec { w: .Fill, h: .Fill, style: st }) { move x =>
         send(.Field(.Edit(move x)))
@@ -201,6 +204,7 @@ priv fn State.draw_field<M>(
     v.on_key(.Tab, ui.Mods { shift: true }, send(.FieldTab { back: true }))
     v.describe_name(s.columns.all[e.at].title)
     v.end(move box)
+    v.end(move lead)
     let here = v.is_focused(id)
     // Until it stands still in sight the grid keeps the keyboard and hands on what is typed.
     if !here && !e.seen && s.rows.stands(c.row, v.now_ns) && !s.slide.busy(v.now_ns) {
@@ -222,7 +226,7 @@ priv fn State.measure<M>(
     let end = std.num.min(first + ((h - HEAD) / (s.o.row + s.rows.more())).to_u64() + 2, s.ids.len())
     let font = p.font(.Body)
     for row in first..end { most = std.num.max(most, v.measure_text(text(row, at), font)) }
-    v.tell(send(.SetWidth { at, w: std.f32.ceil(most) + PAD * 2.0 + 2.0 }))
+    v.tell(send(.SetWidth { at, w: std.f32.ceil(most) + s.columns.all[at].lead + PAD * 2.0 + 2.0 }))
 }
 
 priv fn State.draw_head<M: std.Clone>(

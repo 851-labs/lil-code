@@ -1,0 +1,83 @@
+/// The buttons of a block's toolbar as plain data, so that its host can put them in a title bar.
+namespace block
+
+/// The buttons after the title, in capsules of glass.
+pub struct Bar {
+    /// Before the title.
+    pub lead: Vec<Group> = []
+    /// At the end of the bar.
+    pub trail: Vec<Group> = []
+}
+
+/// Buttons in one capsule. `label` is what VoiceOver calls them together.
+pub struct Group {
+    pub id: str
+    pub label: str
+    pub buttons: Vec<Button>
+    /// How wide each of them is.
+    pub each: f32 = 36.0
+    /// Lines between them.
+    pub lines: bool = false
+}
+pub struct Button {
+    /// The command it runs. With `opens` the block shows a menu instead.
+    pub command: str
+    pub name: str
+    pub symbol: kit.Symbol
+    pub enabled: bool = true
+    pub chosen: bool = false
+    pub opens: bool = false
+}
+/// With the title of its command, and off when that is.
+pub fn Button.of(c: kit.commands.Command, move symbol: kit.Symbol) -> Button {
+    Button { command: c.id.clone(), name: c.title.clone(), symbol, enabled: c.available, chosen: c.checked }
+}
+
+/// The height of a toolbar like the Finder's, and of what is in it.
+pub const BAR: f32 = 46.0
+const CONTROL: f32 = 32.0
+/// Between two capsules, and between the last one and the edge.
+const GAP: f32 = 7.0
+const EDGE: f32 = 7.0
+
+fn Group.width(g: Group) -> f32 { g.each * g.buttons.len().to_f32() }
+/// In a theme with other sizes the capsules grow or shrink along.
+priv fn control(p: kit.Palette) -> f32 { std.f32.round(p.m.toolbar_control * CONTROL / kit.TOOLBAR_CONTROL) }
+
+/// How wide `groups` come out side by side.
+pub fn groups_width(groups: [Group]) -> f32 {
+    let w: f32 = 0.0
+    for g in groups { w += g.width() + GAP }
+    std.num.max(0.0, w - GAP)
+}
+/// How many of `groups` fit into `room`. The first ones go last.
+pub fn fitting(groups: [Group], room: f32) -> u64 {
+    let n = groups.len()
+    while n > 0 && groups_width(groups[0..n]) > room { n -= 1 }
+    n
+}
+
+/// The command of a button that was pressed.
+@derive(Eq) pub struct Press { pub command: str }
+
+/// Draws capsules side by side from `x` in a row `BAR` high.
+pub fn draw_groups(mut v: ui.View<Press>, groups: [Group], x: f32, p: kit.Palette) {
+    let h = control(p)
+    let left = x
+    for i in 0..groups.len() {
+        let g: view Group = groups[i]
+        let w = g.width()
+        let actions: Vec<kit.ToolbarAction> = [
+            kit.ToolbarAction {
+                symbol: b.symbol.clone(), name: b.name.clone(), enabled: b.enabled, chosen: b.chosen, opens: b.opens
+            } for b in g.buttons
+        ]
+        let look = kit.ToolbarGroup { w, h, divider: g.lines }
+        kit.place(mut v, g.id, ui.Rect.new(left, (BAR - h) / 2.0, w, h)) { mut v =>
+            kit.toolbar_group(mut v, "group", g.label, actions, look, p) { k =>
+                Press { command: g.buttons[k].command.clone() }
+            }
+        }
+        left += w + GAP
+    }
+}

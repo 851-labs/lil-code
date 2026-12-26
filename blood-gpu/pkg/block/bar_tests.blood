@@ -1,0 +1,12 @@
+/// Which groups of a toolbar show.
+namespace block
+
+priv fn one(n: u64) -> Group {
+    Group { id: "g", label: "g", buttons: [Button { command: "a", name: "A", symbol: .Folder } for _ in 0..n] }
+}
+test "the last groups go first when there is little room" {
+    let all = [one(4), one(1), one(3)]
+    let whole = groups_width(all)
+    assert whole == 8.0 * 36.0 + 2.0 * GAP
+    assert fitting(all, whole) == 3 && fitting(all, whole - 1.0) == 2 && fitting(all, 10.0) == 0
+}

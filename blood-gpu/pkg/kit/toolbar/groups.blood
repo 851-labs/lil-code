@@ -1,12 +1,22 @@
 /// Actions that share one capsule of glass: search and compose, back and forward.
 namespace kit
 
-pub struct ToolbarAction { pub symbol: Symbol, pub name: str, pub enabled: bool = true }
+pub struct ToolbarAction {
+    pub symbol: Symbol
+    pub name: str
+    pub enabled: bool = true
+    /// It is the choice that holds, such as the way a folder is shown.
+    pub chosen: bool = false
+    /// It opens a menu, and has a small arrow that says so.
+    pub opens: bool = false
+}
 
 pub struct ToolbarGroup {
     pub w: f32
-    /// A line in the middle that goes while the pointer is on an action.
+    /// Lines between the actions. One beside the chosen action or the one under the pointer goes.
     pub divider: bool = false
+    /// 0 is the height that the theme gives to what is in a toolbar.
+    pub h: f32 = 0.0
     pub use: Use = Use {}
 }
 
@@ -14,6 +24,13 @@ pub struct ToolbarGroup {
 pub const HISTORY_WIDTH: f32 = 73.0
 pub const ACTIONS_WIDTH: f32 = 66.0
 priv const SHINE_INSET: f32 = 4.0
+/// Between the chosen action's fill and the edge of the capsule.
+priv const CHOSEN_INSET: f32 = 3.5
+/// Above and below a line between two actions.
+priv const DIVIDER_INSET: f32 = 8.0
+/// What the arrow of an action with a menu takes beside its symbol, and how far it is from the symbol's middle.
+priv const ARROW_ROOM: f32 = 11.5
+priv const ARROW_AWAY: f32 = 17.0
 
 /// The light under the pointer. The outer ones keep 4 points from the ends of the capsule.
 priv fn shine_rect(i: u64, n: u64, w: f32, h: f32) -> ui.Rect {
@@ -30,7 +47,7 @@ pub fn toolbar_group<Msg>(
     mut v: ui.View<Msg>, key: str, label: str, actions: [ToolbarAction], g: ToolbarGroup, p: Palette, send: |u64| -> Msg
 ) {
     let n = actions.len()
-    let h = p.m.toolbar_control
+    let h = if g.h > 0.0 { g.h } else { p.m.toolbar_control }
     if n == 0 { return }
     let id = v.scope_id().child(key)
     let each = g.w / n.to_f32()
@@ -39,11 +56,11 @@ pub fn toolbar_group<Msg>(
     let ids: Vec<ui.Id> = [action_id(id, i) for i in 0..n]
     let live: Vec<bool> = [g.use.enabled && a.enabled for a in actions]
     let feels = track(mut v, ids, live, false, g.use, p)
-    let stop = track_stop(mut v, ids, live, .None)
+    let chosen = actions.find_index({ a => a.chosen })
+    let stop = track_stop(mut v, ids, live, chosen)
     let size = ui.Size { w: g.w, h }
     let all = Track { group: id, stop, xs, live, size, slides: false }
     let held = feels.any({ f => f.press })
-    let busy = held || feels.any({ f => f.hover })
     v.stack(key, ui.Box { w: .Fixed(g.w), h: .Fixed(h) }) { mut v =>
         v.describe_name(label)
         let (turn, p) = glass_turn(mut v, p)
@@ -54,8 +71,17 @@ pub fn toolbar_group<Msg>(
                 let swell = glass_swell(g.w, h) * glow
                 plate(mut v, whole.inset(-swell), glass_round(h, p), p.glass_glow(glow))
             }
-            if g.divider && !busy {
-                plate(mut v, ui.Rect.new(g.w / 2.0 - 0.5, 8.0, 1.0, h - 16.0), 0.0, p.shade(DIVIDER))
+            for i in 1..n {
+                let near = [i - 1, i].any({ j => feels[j].hover || feels[j].press || actions[j].chosen })
+                if !g.divider || near { continue }
+                let line = ui.Rect.new(xs[i] - 0.5, DIVIDER_INSET, 1.0, h - DIVIDER_INSET * 2.0)
+                plate(mut v, line, 0.0, p.shade(DIVIDER))
+            }
+            if chosen is .Some(i) {
+                let wide = std.num.max(0.0, each - CHOSEN_INSET - 1.5)
+                let x = std.num.min(std.num.max(CHOSEN_INSET, xs[i] + (each - wide) / 2.0), g.w - CHOSEN_INSET - wide)
+                let at = ui.Rect.new(x, CHOSEN_INSET, wide, h - CHOSEN_INSET * 2.0)
+                plate(mut v, at, glass_round(at.h, p), p.ink(if p.dark { 0.11 } else { 0.08 }))
             }
             v.row("actions", ui.Box { h: .Fill }) { mut v =>
                 for i in 0..n {
@@ -67,12 +93,25 @@ pub fn toolbar_group<Msg>(
                         glass_shine(mut v, shine, false, feels[i], p)
                         touch(mut v, actions[i].name, Use { enabled: live[i], ..g.use }, send(i))
                         track_keys(mut v, all, i, send)
-                        // The symbol sits in the middle of its light, and a chevron one point further out.
-                        let out: f32 = if !g.divider { 0.0 } else if i == 0 { -1.0 } else { 1.0 }
+                        if actions[i].chosen {
+                            v.describe(ui.SELECTED | if live[i] { 0u8 } else { ui.DISABLED }, "")
+                        }
+                        if actions[i].opens {
+                            v.describe_role(.PopUp)
+                            if live[i] { v.opens_menu(.PullDown, send(i)) }
+                        }
+                        // The symbol sits in the middle of its light, and one of two chevrons a point further out.
+                        let pair = g.divider && n == 2
+                        let out: f32 = if actions[i].opens { ARROW_ROOM / -2.0 } else if !pair { 0.0 } else if i == 0 {
+                            -1.0
+                        } else { 1.0 }
                         let ink = p.ink(if live[i] { 1.0 } else { 0.4 })
                         let weight = ui.SYMBOL_MEDIUM | ui.SYMBOL_LARGE
                         let mid = shine.x + shine.w / 2.0 + out
                         symbol_at(mut v, "symbol", actions[i].symbol, mid, TOOLBAR_SYMBOL, weight, ink)
+                        if actions[i].opens {
+                            symbol_at(mut v, "arrow", .ChevronDown, mid + ARROW_AWAY, 9.0, ui.SYMBOL_SEMIBOLD, ink)
+                        }
                     }
                 }
             }
