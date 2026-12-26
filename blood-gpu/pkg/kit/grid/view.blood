@@ -56,7 +56,7 @@ fn State.fit(s: State, w: f32, h: f32, now: u64) -> f32 {
 /// gets an empty one. `about` says what a cell is, and `picture` draws one into the open square. Both are asked
 /// only for cells in sight or close to it.
 pub fn State.draw<M: std.Clone>(
-    s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>, size: ui.Size, send: |move Msg| -> M,
+    s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>, size: ui.Size, send: |move Msg| -> M from {},
     about: |u64| -> Item, picture: |mut ui.View<M>, move Cell| -> (),
 ) {
     let now = v.now_ns
@@ -115,7 +115,7 @@ pub fn State.draw_carried<M>(s: State, c: kit.reorder.Carry, p: kit.Palette, mut
 }
 
 priv fn State.draw_lines<M: std.Clone>(
-    s: State, mut v: ui.View<M>, l: Layout, f: Frame, send: |move Msg| -> M,
+    s: State, mut v: ui.View<M>, l: Layout, f: Frame, send: |move Msg| -> M from {},
     about: |u64| -> Item, picture: |mut ui.View<M>, move Cell| -> (),
 ) {
     let (up, h) = (f.up, f.h)
@@ -175,7 +175,7 @@ priv fn draw_heading<M>(mut v: ui.View<M>, p: kit.Palette, title: str, w: f32, h
 }
 
 priv fn State.draw_cell<M: std.Clone>(
-    s: State, mut v: ui.View<M>, l: Layout, f: Frame, i: u64, send: |move Msg| -> M,
+    s: State, mut v: ui.View<M>, l: Layout, f: Frame, i: u64, send: |move Msg| -> M from {},
     about: |u64| -> Item, picture: |mut ui.View<M>, move Cell| -> (),
 ) {
     let item = about(i)
@@ -278,7 +278,9 @@ priv fn State.draw_layer<M>(s: State, mut v: ui.View<M>, l: Layout, p: kit.Palet
 }
 
 /// The field for a name. It lies over the layer, in a list of its own that is scrolled like the other.
-priv fn State.draw_field<M>(s: State, mut v: ui.View<M>, l: Layout, p: kit.Palette, up: f32, send: |move Msg| -> M) {
+priv fn State.draw_field<M>(
+    s: State, mut v: ui.View<M>, l: Layout, p: kit.Palette, up: f32, send: |move Msg| -> M from {},
+) {
     let .Some(e) = s.edit else { return }
     if e.cell >= l.count { return }
     let row = l.row_of(e.cell)
@@ -317,7 +319,7 @@ fn State.field_id(s: State) -> ui.Id {
 
 /// Where what the hand holds would go, if it is over the grid. Near an end the grid scrolls.
 priv fn State.hand<M>(
-    s: State, mut v: ui.View<M>, c: kit.reorder.Carry, up: f32, send: |move Msg| -> M, about: |u64| -> Item,
+    s: State, mut v: ui.View<M>, c: kit.reorder.Carry, up: f32, send: |move Msg| -> M from {}, about: |u64| -> Item,
 ) -> Option<Target> {
     let r = c.over(mut v, s.box)?
     let h = c.held()?
@@ -326,7 +328,7 @@ priv fn State.hand<M>(
     c.land(mut v, send(.Land(to)))
     .Some(to)
 }
-priv fn State.creep<M>(s: State, mut v: ui.View<M>, pull: f32, send: |move Msg| -> M) {
+priv fn State.creep<M>(s: State, mut v: ui.View<M>, pull: f32, send: |move Msg| -> M from {}) {
     let at = s.held.at(v.now_ns)
     if pull < 0.0 && at > 0.0 || pull > 0.0 && at < s.held.most() {
         v.tell(send(.Creep { pull, now: v.now_ns }))
@@ -334,7 +336,7 @@ priv fn State.creep<M>(s: State, mut v: ui.View<M>, pull: f32, send: |move Msg| 
     }
 }
 /// What happens when nothing does for a while.
-priv fn State.wait<M>(s: State, mut v: ui.View<M>, now: u64, to: Option<Target>, send: |move Msg| -> M) {
+priv fn State.wait<M>(s: State, mut v: ui.View<M>, now: u64, to: Option<Target>, send: |move Msg| -> M from {}) {
     if s.band is .Some(b) && b.moved {
         let pull = kit.reorder.pull(b.to.y, 0.0, s.held.view)
         s.creep(mut v, pull, send)
@@ -387,6 +389,6 @@ priv fn State.on_keys(s: State, move e: ui.InputEvent, now: u64) -> ui.Reply<Msg
     }
 }
 /// The reply with the owner's message.
-priv fn with_send<M>(move r: ui.Reply<Msg>, send: |move Msg| -> M) -> ui.Reply<M> {
+priv fn with_send<M>(move r: ui.Reply<Msg>, send: |move Msg| -> M from {}) -> ui.Reply<M> from {} {
     match move r { .Send(a) => .Send(send(move a)), .Menu(a) => .Menu(send(move a)), .Take => .Take, .Pass => .Pass }
 }

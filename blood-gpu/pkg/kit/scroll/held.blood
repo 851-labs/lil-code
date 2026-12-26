@@ -269,7 +269,7 @@ priv fn Held.handle(h: Held, e: ui.InputEvent, k: Knob) -> ui.Reply<HeldMsg> {
 fn page(h: Held) -> f32 { std.num.max(h.view - ui.engine.PAGE_KEEP, h.view / 2.0) }
 
 /// Draws the scroller over what the open stack holds, and takes the pointer there.
-fn Held.draw_knob<Msg>(h: Held, mut v: ui.View<Msg>, k: Knob, p: kit.Palette, send: |HeldMsg| -> Msg) {
+fn Held.draw_knob<Msg>(h: Held, mut v: ui.View<Msg>, k: Knob, p: kit.Palette, send: |HeldMsg| -> Msg from {}) {
     let zone = k.turned(k.zone)
     let key = if k.across { "scroller across" } else { "scroller" }
     let g = v.open_stack(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: zone.x, top: zone.y } })

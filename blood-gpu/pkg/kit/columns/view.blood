@@ -1,0 +1,305 @@
+/// Draws the columns in sight, their edges, and the preview.
+namespace kit.columns
+
+/// The strip over the line between two columns that takes the hand.
+priv const GRIP: f32 = 8.0
+/// How far the arrow keys of a screen reader move an edge.
+priv const NUDGE: f32 = 10.0
+priv const PAD: f32 = 10.0
+priv const ICON: f32 = 16.0
+/// From the edge to the name, and the room of the arrow at the end.
+priv const NAME: f32 = 32.0
+priv const ARROW: f32 = 18.0
+priv const FIELD: f32 = 20.0
+priv const FIELD_SIDE: f32 = 2.0
+/// As many of the longest names are measured to fit a column.
+priv const MEASURED: u64 = 200
+priv const SPRING_NS: u64 = 700_000_000
+priv const SLOW_NS: u64 = 600_000_000
+priv const FAINT: f32 = 0.5
+
+/// What the rows of a frame share.
+@derive(Copy) struct Frame { p: kit.Palette, h: f32, lifted: bool }
+
+/// Draws the columns in the open stack. `c` is what the window's hand holds. `about` says what a row is, by the id
+/// of its column and its number there, and `part` draws the icon of a row, or the preview. Both are asked only for
+/// what is in sight or close to it.
+pub fn State.draw<M: std.Clone>(
+    s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>, size: ui.Size, send: |move Msg| -> M from {},
+    about: |str, u64| -> Item, part: |mut ui.View<M>, move Part| -> (),
+) {
+    let now = v.now_ns
+    let (w, h) = (size.w, size.h)
+    let calm = p.reduce_motion || !(v.springs.pref is .Full)
+    if s.slide.view != w || s.calm != calm { v.tell(send(.Sized { w, calm })) }
+    if s.slide.busy(now) { v.keep_moving() }
+    let x = ui.engine.on_pixels(if s.slide.view == w { s.slide.at(now) } else { std.num.max(s.wide() - w, 0.0) })
+    s.wait(mut v, now, send)
+    let front = v.is_focused(s.focus_id()) && p.key
+    if front != s.front { v.tell(send(.Front(front))) }
+    let box = v.scope_id().child("box")
+    let f = Frame { p, h, lifted: !s.hand.id.is_empty() && c.holds(s.hand.id) }
+    let all = v.open_stack("box", ui.Box {
+        w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true })
+    })
+    let at = 0.0 - x
+    let target: Option<Place> = .None
+    for i in 0..s.columns.len() {
+        let one: view Column = s.columns[i]
+        // The one with the keyboard is drawn out of sight too, or it would lose it.
+        if at < w && at + one.w > 0.0 || i == s.active {
+            if s.wants && i == s.active {
+                if at < w && at + one.w > 0.0 { v.tell(send(.Focus)) } else { v.keep_moving() }
+            }
+            let hold = open_column(mut v, one, at, w, h)
+            let to = s.target(mut v, one, c, send, about)
+            s.draw_column(mut v, one, f, to, send, about, part)
+            if move to is .Some(place) { target = .Some(move place) }
+            v.end(move hold)
+        }
+        at += one.w
+    }
+    if s.previews && at < w {
+        let wide = std.num.max(w - std.num.max(at, w - PREVIEW), PREVIEW)
+        let hold = kit.open_at(mut v, "preview", std.num.max(at, 0.0), 0.0)
+        let g = v.open_stack("room", ui.Box { w: .Fixed(wide), h: .Fixed(h) })
+        part(mut v, .Preview { w: wide, h })
+        v.end(move g)
+        v.end(move hold)
+    }
+    for i in 0..s.away.len() {
+        let hold = open_column(mut v, s.away[i], w, w, h)
+        s.draw_column(mut v, s.away[i], f, .None, send, about, part)
+        v.end(move hold)
+    }
+    s.draw_edges(mut v, p, x, size, send)
+    if s.fit is .Some(key) { s.measure(mut v, p, key, send, about) }
+    if s.slide.knob_across(ui.Rect.new(0.0, 0.0, w, h), s.wide(), x, now, v.scrollers_take_room) is .Some(k) {
+        s.slide.draw_knob(mut v, k, p, |m: kit.scroll.HeldMsg| -> M { send(.Slide(m)) })
+    }
+    v.end(move all)
+    v.describe_name(s.name)
+    v.describe_role(.Group)
+    v.on_input { move e => match e.kind {
+        .Wheel { dx, dy, precise, phase, momentum } => if s.slide.most() > 0.0 && dx.abs() >= dy.abs() {
+            .Send(send(.Slide(.Wheel { by: dx, precise, phase, momentum, at_ns: e.time_ns })))
+        } else { .Pass }
+        _ => .Pass
+    } }
+    v.skip_tab()
+    v.keep_focus()
+    s.follow_hand(mut v, c, box, move target, send)
+}
+
+/// What the hand took from here, over everything in the window.
+pub fn State.draw_carried<M>(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>) {
+    if !s.hand.id.is_empty() && c.holds(s.hand.id) {
+        kit.list.draw_hand(mut v, p, c, s.hand.name, .None, s.hand.ids.len())
+    }
+}
+
+/// The room of a column from `at`, cut where the box ends. What starts left of the box keeps its end where it is.
+priv fn open_column<M>(mut v: ui.View<M>, c: Column, at: f32, w: f32, h: f32) -> ui.Group {
+    let shown = std.num.clamp(if at < 0.0 { at + c.w } else { w - at }, 0.0, c.w)
+    let pad = ui.Insets { left: std.num.clamp(at, 0.0, w), right: 0.0, top: 0.0, bottom: 0.0 }
+    v.open_row_at("column", c.key(), ui.Box {
+        w: .Fixed(pad.left + shown), h: .Fixed(h), pad, justify: if at < 0.0 { .End } else { .Start }
+        style: v.style(ui.Style { clip_children: true })
+    })
+}
+
+/// Draws a column. `to` is where in it something would land.
+priv fn State.draw_column<M: std.Clone>(
+    s: State, mut v: ui.View<M>, col: Column, f: Frame, to: Option<Place>, send: |move Msg| -> M from {},
+    about: |str, u64| -> Item, part: |mut ui.View<M>, move Part| -> (),
+) {
+    let p = f.p
+    let own = v.open_stack("whole", ui.Box { w: .Fixed(col.w), h: .Fixed(f.h) })
+    let editing = s.edit is .Some(e) && e.key == col.key()
+    let edited: Option<str> = match s.edit { .Some(e) => .Some(e.id.clone()), .None => .None }
+    if to is .Some(.In(_)) {
+        let look = ui.Style { border_w: 2.0, border: .Some(p.accent), blocks_input: false }
+        kit.ornament(mut v, "target", ui.Rect.new(0.0, 0.0, col.w - 1.0, f.h), look) { mut _v => }
+    }
+    let space = kit.list.Space {
+        w: col.w, h: f.h, name: s.name.clone(), keys: .Sides, wide: s.slide.most() > 0.0, typing: editing
+    }
+    let o = col.rows.open(mut v, p, space) { move act => send(.Rows { key: col.key(), act: move act }) }
+    for i in o.first..o.end {
+        let row = row_of(col.ids, i, edited)
+        let (r, whole) = col.rows.open_row(mut v, o, space, i, { k => row_of(col.ids, k, edited) })
+        let aimed = to is .Some(.On(id)) && id == col.ids[i]
+        let shown = if aimed { kit.list.Shown { chosen: true, front: true, ..r } } else { r }
+        s.draw_row(mut v, col, f, shown, send, about, part)
+        col.rows.close_row(mut v, move whole, r, space, row) { move act =>
+            send(.Rows { key: col.key(), act: move act })
+        }
+    }
+    col.rows.close(mut v, move o, p, space) { move act => send(.Rows { key: col.key(), act: move act }) }
+    if col.ids.is_empty() && !s.o.empty.is_empty() {
+        let line = p.line(.Body)
+        let at = ui.Rect.new(0.0, (f.h - line) / 2.0, col.w, line)
+        kit.place_text(mut v, "empty", s.o.empty, at, p.centered(.Body), p.secondary)
+    }
+    v.end(move own)
+}
+
+priv fn State.draw_row<M: std.Clone>(
+    s: State, mut v: ui.View<M>, col: Column, f: Frame, r: kit.list.Shown, send: |move Msg| -> M from {},
+    about: |str, u64| -> Item, part: |mut ui.View<M>, move Part| -> (),
+) {
+    let p = f.p
+    let item = about(col.id, r.row)
+    let id: view str = col.ids[r.row]
+    let open = item.opens && s.columns.any({ c => c.id == id })
+    r.say(mut v, item.name, if !item.opens { 0u8 } else if open { ui.EXPANDED } else { ui.COLLAPSED })
+    r.fill(mut v, p, kit.SPACE_XS)
+    let pale = item.faint || f.lifted && s.hand.ids.contains(id)
+    let fade: f32 = if pale { FAINT } else { 1.0 }
+    let icon = ui.Rect.new(PAD, (r.h - ICON) / 2.0, ICON, ICON)
+    kit.place_styled(mut v, "icon", icon, ui.Style { opacity: fade }) { mut v =>
+        part(mut v, .Icon { column: col.id.clone(), at: r.row, side: ICON, chosen: r.chosen, front: r.front })
+    }
+    v.decorative()
+    if s.edit is .Some(e) && e.key == col.key() && e.id == id {
+        s.draw_field(mut v, p, col.rows, e, r, send)
+        return
+    }
+    let font = p.font(.Body)
+    let line = p.line(.Body)
+    let room = std.num.max(r.w - NAME - if item.opens { ARROW } else { PAD }, 0.0)
+    let short = kit.shorten(mut v, item.name, font, room, .Middle)
+    let ink = r.ink(p, p.label).scale_alpha(fade)
+    kit.place_named_text(mut v, "name", short, ui.Rect.new(NAME, (r.h - line) / 2.0, room, line), font, ink)
+    if item.opens {
+        kit.place(mut v, "arrow", ui.Rect.new(r.w - ARROW, (r.h - 12.0) / 2.0, 12.0, 12.0)) { mut v =>
+            kit.chevron(mut v, 0.0, 12.0, r.ink(p, p.secondary).scale_alpha(fade))
+        }
+        v.decorative()
+    }
+}
+
+priv fn State.draw_field<M>(
+    s: State, mut v: ui.View<M>, p: kit.Palette, rows: kit.list.Rows, e: Edit, r: kit.list.Shown,
+    send: |move Msg| -> M from {},
+) {
+    // The words stay where the name was.
+    let left = NAME - FIELD_SIDE
+    let wide = std.num.max(r.w - left - PAD, 40.0)
+    kit.place(mut v, "edit", ui.Rect.new(left, (r.h - FIELD) / 2.0, wide, FIELD)) { mut v =>
+        let id = kit.field_id(v.scope_id().child("name"))
+        let look = kit.Field { w: wide, h: FIELD, side: FIELD_SIDE, problem: e.name.problem.clone() }
+        kit.owned_field(mut v, "name", "Name", e.name.field, look, p) { move c => send(.Field(move c)) }
+        let here = v.is_focused(id)
+        if !here && !e.name.seen && rows.stands(r.row, v.now_ns) {
+            // Somebody may have gone elsewhere in the meantime.
+            v.tell(send(if rows.may_take(mut v) { .FieldWaits } else { .FieldLeft }))
+        }
+        if here && !e.name.seen { v.tell(send(.FieldSeen)) }
+        if !here && e.name.seen { v.tell(send(.FieldLeft)) }
+    }
+}
+
+/// The lines between the columns. They lie over the rows, so that a hand near one gets it.
+priv fn State.draw_edges<M>(
+    s: State, mut v: ui.View<M>, p: kit.Palette, x: f32, size: ui.Size, send: |move Msg| -> M from {},
+) {
+    let at = 0.0 - x
+    for c in s.columns {
+        at += c.w
+        if at < GRIP || at > size.w + GRIP / 2.0 { continue }
+        let key = c.key()
+        let held = s.edge is .Some(e) && e.key == key
+        let hold = v.open_row_at("edge", key, ui.Box {
+            w: .Fill, h: .Fill, pad: ui.Insets { left: at - GRIP / 2.0, right: 0.0, top: 0.0, bottom: 0.0 }
+        })
+        let id = v.scope_id().child("grip")
+        let g = v.open_stack("grip", ui.Box { w: .Fixed(GRIP), h: .Fixed(size.h) })
+        let line = ui.Rect.new(GRIP / 2.0 - 1.0, 0.0, 1.0, size.h)
+        let _ = v.paint_rect(ui.PaintRect { at: line, fill: if held { p.accent } else { p.separator } })
+        v.end(move g)
+        v.describe_role(.Splitter)
+        v.describe_name("Resize column")
+        v.describe_u64(0u8, std.f32.round(c.w).to_u64())
+        if v.is_hovered(id) || held { v.pointer(.ResizeEW) }
+        let w = c.w
+        v.on_input { move e => match e.kind {
+            .Down { button, clicks } => if !(button is .Left) { .Pass } else if clicks == 2 {
+                .Send(send(.Fit(key)))
+            } else { .Send(send(.TakeEdge { key, w, x: e.rect.x + e.x })) }
+            .Move => if held { .Send(send(.PullEdge { x: e.rect.x + e.x, all: e.mods.opt })) } else { .Pass }
+            .Up { .. } | .Cancel => if held { .Send(send(.DropEdge)) } else { .Pass }
+            // VoiceOver's more and less.
+            .Key { key: .Up, .. } => .Send(send(.SetWidth { key, w: w + NUDGE }))
+            .Key { key: .Down, .. } => .Send(send(.SetWidth { key, w: w - NUDGE }))
+            _ => .Pass
+        } }
+        v.skip_tab()
+        v.keep_focus()
+        v.end(move hold)
+    }
+}
+
+/// How wide a column has to be for its names.
+priv fn State.measure<M>(
+    s: State, mut v: ui.View<M>, p: kit.Palette, key: u64, send: |move Msg| -> M from {}, about: |str, u64| -> Item,
+) {
+    let .Some(k) = s.find_key(key) else { return }
+    let c: view Column = s.columns[k]
+    let font = p.font(.Body)
+    // A long column has too many names to measure them all: those with the most letters are among the widest.
+    let long: Vec<(u64, u64)> = [(about(c.id, i).name.len(), i) for i in 0..c.ids.len()]
+    long.sort_by({ a, b => b.0.cmp(a.0) })
+    let wide: f32 = 0.0
+    for k in 0..std.num.min(long.len(), MEASURED) {
+        let item = about(c.id, long[k].1)
+        wide = std.num.max(wide, v.measure_text(item.name, font) + if item.opens { ARROW } else { PAD })
+    }
+    v.tell(send(.SetWidth { key, w: std.f32.ceil(wide) + NAME + 1.0 }))
+}
+
+// What the hand and the clock do
+
+/// Where in this column what the hand holds would go.
+priv fn State.target<M>(
+    s: State, mut v: ui.View<M>, col: Column, c: kit.reorder.Carry, send: |move Msg| -> M from {},
+    about: |str, u64| -> Item,
+) -> Option<Place> from {} {
+    let held = match c.held() { .Some(h) => h.id.clone(), .None => return .None }
+    let own = held == s.hand.id
+    if col.rows.held_over(mut v, c) is .Some((y, creep)) {
+        if creep is .Some(.Creep { pull, now }) {
+            v.tell(send(.Rows { key: col.key(), act: .Creep { pull, now } }))
+        }
+        let under = col.rows.under(y, v.now_ns)
+        if under is .Some(i) && about(col.id, i).takes && !(own && s.hand.ids.contains(col.ids[i])) {
+            return .Some(.On(col.ids[i].clone()))
+        }
+        // What is here already doesn't move, and nothing goes into itself.
+        if own && (col.find(held) is .Some(_) || s.hand.ids.contains(col.id)) { return .None }
+        return .Some(.In(col.id.clone()))
+    }
+    .None
+}
+priv fn State.follow_hand<M>(
+    s: State, mut v: ui.View<M>, c: kit.reorder.Carry, box: ui.Id, move to: Option<Place>,
+    send: |move Msg| -> M from {},
+) {
+    if c.held() is .Some(held) && c.over(mut v, box) is .Some(r) {
+        let pull = kit.reorder.pull(held.x, r.x, r.right())
+        let at = s.slide.at(v.now_ns)
+        if pull < 0.0 && at > 0.0 || pull > 0.0 && at < s.slide.most() {
+            v.tell(send(.Creep { pull, now: v.now_ns }))
+            v.keep_moving()
+        }
+    }
+    let over: Option<str> = match to { .Some(.On(id)) => .Some(id.clone()), _ => .None }
+    let was: Option<str> = match s.aim { .Some(a) => .Some(a.id.clone()), .None => .None }
+    if over != was { v.tell(send(.Aim(move over))) } else if s.aim is .Some(a) && !a.done {
+        if v.now_ns >= a.since + SPRING_NS { v.tell(send(.Spring)) } else { v.keep_moving() }
+    }
+    if move to is .Some(place) { c.land(mut v, send(.Land(move place))) }
+}
+priv fn State.wait<M>(s: State, mut v: ui.View<M>, now: u64, send: |move Msg| -> M from {}) {
+    if s.slow is .Some(w) { if now >= w.since + SLOW_NS { v.tell(send(.Slow)) } else { v.keep_moving() } }
+}

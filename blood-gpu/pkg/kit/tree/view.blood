@@ -88,7 +88,7 @@ pub fn State.draw_with(
         .None => .None
     }
     let held = c.held() is .Some(one) && s.nodes.find(one.id) is .Some(_)
-    let space = kit.list.Space { w, h, name: s.name.clone(), hovers: true, keys: true, typing: s.edit is .Some(_) }
+    let space = kit.list.Space { w, h, name: s.name.clone(), hovers: true, keys: .All, typing: s.edit is .Some(_) }
     let f = Frame { p, now: v.now_ns, within, lifted: held, kept: false, space: space.clone(), icons }
     let over = Frame { p, now: v.now_ns, within, lifted: held, kept: true, space: space.clone(), icons }
     s.rows.draw(mut v, p, space, { move a => .Rows(move a) }, { i => s.about(i) }) { mut v, move r =>
