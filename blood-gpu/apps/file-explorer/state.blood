@@ -1,8 +1,8 @@
 /// The window: a browser in each tab, and the commands of the one that shows.
 namespace file_explorer
 
-/// The browser's window, and one for each file with Get Info.
-@derive(Copy, Eq) enum WinId { Main, Info(u64) }
+/// The browser's window, one for each file with Get Info, and the view options of the tab that shows.
+@derive(Copy, Eq) enum WinId { Main, Info(u64), Options }
 
 /// What the window does itself. The rest is up to the browser that shows.
 @derive(Copy, Eq, std.Variants) enum Act { NewTab, CloseTab, NextTab, PreviousTab, CloseWindow, Quit }
@@ -41,6 +41,9 @@ pub enum Msg {
     /// This window has the keyboard now.
     Front(WinId)
     Info(u64, client.browser.InfoMsg), CloseInfo(u64)
+    CloseOptions
+    /// News of the views that were kept.
+    Viewed(Vec<model.views.News>)
 }
 
 pub struct Tab { id: u64, browser: client.browser.State }
@@ -58,6 +61,7 @@ pub struct State {
     tabs: Vec<Tab> = []
     shown: u64 = 0
     infos: Vec<InfoWindow> = []
+    options: bool = false
     front: WinId = .Main
     /// The number that the next tab or window gets.
     next: u64 = 1

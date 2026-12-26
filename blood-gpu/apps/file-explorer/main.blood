@@ -47,12 +47,14 @@ pub fn main() -> u8 {
         let drags = model.outside.samples.DragsWorld.new()
         drags.released = true
         let hands = std.sync.Mutex.new(move drags)
+        let views = std.sync.Mutex.new(model.views.samples.ViewsWorld.new())
         provide {
             model.browser.samples.MockFolders(held), model.browser.samples.MockJobs(held)
             model.browser.samples.MockErase(held), model.browser.samples.MockOpener(held)
             model.browser.samples.MockNews(held), model.outside.samples.QuickLookMock(looks)
             model.outside.samples.ClipboardMock(board), model.outside.samples.SharingMock(sharing)
             model.outside.samples.DragsMock(hands), file_pictures.Samples
+            model.views.samples.ViewsMock(views)
         } {
             while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (bool, u64) {
                 turn(mut s, id, mut sh, mut w, t)
@@ -64,6 +66,7 @@ pub fn main() -> u8 {
         let _ = std.sync.Mutex.into_inner(move board)
         let _ = std.sync.Mutex.into_inner(move sharing)
         let _ = std.sync.Mutex.into_inner(move hands)
+        let _ = std.sync.Mutex.into_inner(move views)
         0
     }
 }
@@ -71,13 +74,18 @@ priv fn turn(mut s: State, id: WinId, mut sh: ui.Window, mut w: ui.Scene<Msg>, t
     needs {
         model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.Opener, model.browser.News
         model.outside.QuickLook, model.outside.Clipboard, model.outside.Sharing, model.outside.Drags
-        file_pictures.Service
+        file_pictures.Service, model.views.Service
         ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock
         std.sys.Fs, std.sys.Stdio
     } {
     let news = model.browser.News.take()
     if !news.is_empty() {
         ui.dispatch_with(mut w, mut s, .Heard(move news), |s, mut v| draw_window(id, s, mut v), on)
+        return (false, 0)
+    }
+    let views = model.views.Service.take()
+    if !views.is_empty() {
+        ui.dispatch_with(mut w, mut s, .Viewed(move views), |s, mut v| draw_window(id, s, mut v), on)
         return (false, 0)
     }
     if !(id is .Main) {

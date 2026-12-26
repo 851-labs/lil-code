@@ -6,7 +6,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
     needs {
         model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.Opener, model.browser.News
         model.outside.QuickLook, model.outside.Clipboard, model.outside.Sharing, model.outside.Drags
-        file_pictures.Service
+        file_pictures.Service, model.views.Service
     } {
     s.handle(move msg, mut cmds)
     loop {
@@ -22,7 +22,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
     needs {
         model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.Opener
         model.outside.QuickLook, model.outside.Clipboard, model.outside.Sharing, model.outside.Drags
-        file_pictures.Service
+        file_pictures.Service, model.views.Service
     } {
     match move msg {
         .Start => {
@@ -89,6 +89,14 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             let _ = s.infos.try_remove(i)
             if s.front == .Info(id) { s.front = .Main }
         }
+        .CloseOptions => {
+            s.options = false
+            if s.front is .Options { s.front = .Main }
+        }
+        // The views go on in memory when they can't be saved, and nobody has to act on it.
+        .Viewed(news) => if news.contains(.Loaded) {
+            for i in 0..s.tabs.len() { s.tabs[i].browser.views_came(cmds.now()) }
+        }
     }
 }
 /// Get Info in a window for each. One that is open already comes to the front.
@@ -107,7 +115,7 @@ priv fn State.inform(mut s: State, paths: Vec<str>) needs { model.browser.Folder
 
 /// Another tab after the one that shows. A program has to say `front` to come before the person.
 priv fn State.add(mut s: State, move at: model.browser.Spot, front: bool)
-    needs { model.browser.Folders, file_pictures.Service } {
+    needs { model.browser.Folders, file_pictures.Service, model.views.Service } {
     let id = s.next
     s.next += 1
     let b = if s.at(s.shown) is .Some(i) { s.tabs[i].browser.like(at) } else { client.browser.State.new(at, s.clock) }
@@ -157,7 +165,7 @@ priv fn State.drop(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
 priv fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>)
     needs {
         model.browser.Folders, model.browser.Jobs, model.browser.Opener, model.outside.QuickLook
-        model.outside.Clipboard, file_pictures.Service
+        model.outside.Clipboard, file_pictures.Service, model.views.Service
     } {
     let .Some(i) = s.at(s.shown) else { return }
     if act_called(command) is .Some(a) {
@@ -179,8 +187,10 @@ priv fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>)
 }
 
 priv fn State.hear(mut s: State, news: Vec<model.browser.Heard>, mut cmds: ui.Cmds<Msg>)
-    needs { model.browser.Folders } {
+    needs { model.browser.Folders, model.views.Service } {
     for h in news {
+        // Once, and not in each browser, so that a folder keeps its view although nobody shows it.
+        if h.event is .Finished(o) { model.views.Service.moved(o) }
         for i in 0..s.infos.len() { s.infos[i].info.hear(h) }
         for i in 0..s.tabs.len() {
             let id = s.tabs[i].id
@@ -194,7 +204,7 @@ priv fn State.hear(mut s: State, news: Vec<model.browser.Heard>, mut cmds: ui.Cm
 priv fn State.answer(mut s: State, id: u64, move asks: Vec<block.Ask>, mut cmds: ui.Cmds<Msg>)
     needs {
         model.browser.Folders, model.browser.Jobs, model.browser.Opener, model.outside.QuickLook
-        model.outside.Clipboard, file_pictures.Service
+        model.outside.Clipboard, file_pictures.Service, model.views.Service
     } {
     for a in move asks {
         match move a {
@@ -202,6 +212,10 @@ priv fn State.answer(mut s: State, id: u64, move asks: Vec<block.Ask>, mut cmds:
             .Another { at, front } => s.add(.Folder(move at), front)
             .Reveal(path) => s.add(.Folder(model.browser.folder_of(path)), true)
             .Info(paths) => s.inform(paths)
+            .Options => {
+                s.options = !s.options
+                if s.front is .Options { s.front = .Main }
+            }
             .Close => s.close([id], mut cmds)
         }
     }

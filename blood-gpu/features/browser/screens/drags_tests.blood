@@ -32,7 +32,7 @@ priv fn pull(mut d: kit.testing.Desk<Page, Told>, from: (f32, f32), to: (f32, f3
 }
 
 test "files of another app land in the folder under them, by the keys that are held" {
-    for look in [Look.Icons, .List, .Columns, .Gallery] {
+    for look in [model.views.Look.Icons, .List, .Columns, .Gallery] {
         for (keys, there, stays) in [
             (0u32, "Lease.pdf", false), (ui.engine.DROP_OPT, "Lease.pdf", true)
             (ui.engine.DROP_COPY, "Lease.pdf", true)
@@ -49,7 +49,7 @@ test "files of another app land in the folder under them, by the keys that are h
     }
 }
 test "a folder under dragged files takes them, and opens when they stay there" {
-    for look in [Look.Icons, .List, .Columns] {
+    for look in [model.views.Look.Icons, .List, .Columns] {
         let d = opened(look)
         let (x, y) = middle(d, "Music")
         drag(mut d, ["$DOCS/Lease.pdf"], ui.engine.DROP_OVER, x, y)
@@ -95,7 +95,7 @@ test "files that leave a view belong to the Mac until they land, and the Dock's 
     assert has(d, "$HOME/Public")
 }
 test "without a Mac files are dragged inside the window" {
-    for look in [Look.Icons, .List, .Columns] {
+    for look in [model.views.Look.Icons, .List, .Columns] {
         let d = opened(look)
         d.page.disks[0].drags.released = true
         let from = middle(d, "Movies")

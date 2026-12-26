@@ -65,7 +65,7 @@ fn State.can(s: State, a: Act) -> bool {
         .Undo => !s.past.is_going() && s.past.undo() is .Some(_)
         .Redo => !s.past.is_going() && s.past.redo() is .Some(_)
         .AsIcons | .AsList | .AsColumns | .AsGallery => true
-        .SideBar | .PathBar | .StatusBar | .Hidden | .Find | .Groups | .Actions => true
+        .SideBar | .PathBar | .StatusBar | .Hidden | .ViewOptions | .Find | .Groups | .Actions => true
         .Back => !s.back.is_empty(), .Forward => !s.ahead.is_empty()
         .Enclosing => s.folder() is .Some(path) && path != "/"
         .Recents | .Computer | .GoTo => true
@@ -164,7 +164,7 @@ priv fn menus() -> Vec<block.Menu> {
         block.Menu { title: "View", entries: [
             does(.AsIcons), does(.AsList), does(.AsColumns), does(.AsGallery), .Line
             .Sub { title: "Group By", commands: move groups }, .Sub { title: "Sort By", commands: move sorts }, .Line
-            does(.SideBar), does(.PathBar), does(.StatusBar), does(.Hidden)
+            does(.SideBar), does(.PathBar), does(.StatusBar), does(.Hidden), .Line, does(.ViewOptions)
         ] }
         block.Menu { title: "Go", entries: [
             does(.Back), does(.Forward), does(.Enclosing), .Line

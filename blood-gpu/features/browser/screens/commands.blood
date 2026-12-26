@@ -5,7 +5,7 @@ namespace client.browser
     Open, OpenInTab, QuickLook, GetInfo, Copy, Paste, MoveHere, SelectAll, Share
     NewFolder, NewFolderWith, Rename, Duplicate, Alias, Compress, Trash, PutBack, Erase, EmptyTrash
     Eject, Find, Undo, Redo
-    AsIcons, AsList, AsColumns, AsGallery, SideBar, PathBar, StatusBar, Hidden
+    AsIcons, AsList, AsColumns, AsGallery, SideBar, PathBar, StatusBar, Hidden, ViewOptions
     Back, Forward, Enclosing
     Recents, Documents, Desktop, Downloads, Home, Computer, Applications, Utilities, GoTo
     // Buttons that open a menu.
@@ -32,6 +32,7 @@ fn Act.facts(a: Act) -> (view str, view str, view str) {
         .SideBar => ("side-bar", "Show Sidebar", "ctrl+cmd+s"), .PathBar => ("path-bar", "Show Path Bar", "opt+cmd+p")
         .StatusBar => ("status-bar", "Show Status Bar", "cmd+/")
         .Hidden => ("hidden", "Show Hidden Files", "shift+cmd+.")
+        .ViewOptions => ("view-options", "Show View Options", "cmd+j")
         .Back => ("back", "Back", "cmd+["), .Forward => ("forward", "Forward", "cmd+]")
         .Enclosing => ("enclosing", "Enclosing Folder", "cmd+up")
         .Recents => ("recents", "Recents", "shift+cmd+f"), .Documents => ("documents", "Documents", "shift+cmd+o")

@@ -49,10 +49,9 @@ pub enum Msg {
     /// The person agreed, in an alert that named all of it.
     Erase(Vec<str>)
     Renamer(RenamerMsg)
+    Option(OptionMsg)
     EmptyTrash
 }
-
-@derive(Copy, Eq, Show) pub enum Look { Icons, List, Columns, Gallery }
 
 /// A place in the history, and what was chosen there.
 struct Visit { spot: model.browser.Spot, chosen: Vec<str> }
@@ -73,7 +72,7 @@ struct Job {
 
 pub struct State {
     pub spot: model.browser.Spot
-    pub look: Look = .Icons
+    pub look: model.views.Look = .Icons
     pub order: model.browser.Order = model.browser.Order { group: .None }
     /// What is there, once something was asked for.
     pub listing: Option<model.browser.Listing> = .None
@@ -104,6 +103,7 @@ pub struct State {
     pub past: model.browser.Past = model.browser.Past.new()
     /// Where the pictures of the files come from.
     pub pictures: file_pictures.Source = file_pictures.Source.none()
+    pub viewing: Viewing = Viewing {}
     pub renamer: Renamer = Renamer.new()
     pub going: Going = Going.new()
     pub questions: Questions = Questions.new()
@@ -165,6 +165,8 @@ pub fn State.new(at: model.browser.Spot, clock: model.browser.Clock) -> State {
 pub fn State.like(s: State, at: model.browser.Spot) -> State {
     let new = State.new(at, s.clock)
     new.look = s.look
+    new.viewing = s.viewing.like()
+    new.grid.set_look(s.grid.look())
     new.order = s.order
     new.side_on = s.side_on
     new.side_width = s.side_width
@@ -211,7 +213,7 @@ fn State.choose_files(mut s: State, paths: Vec<str>, now: u64) {
     }
 }
 /// Another view of the same files, with the same ones chosen.
-fn State.show_as(mut s: State, look: Look, now: u64) needs { model.browser.Folders } {
+fn State.show_as(mut s: State, look: model.views.Look, now: u64) needs { model.browser.Folders } {
     if s.look == look { return }
     let chosen = s.chosen()
     if s.look is .Columns {

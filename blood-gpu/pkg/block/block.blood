@@ -34,6 +34,9 @@ namespace block
     Reveal(str)
     /// Show what is known of each of these files, outside of the block.
     Info(Vec<str>)
+    /// Show the controls for how the block shows things, or hide them. It draws them itself, in a rectangle of the
+    /// host's.
+    Options
     /// The block is done, and nothing of it would be lost.
     Close
 }

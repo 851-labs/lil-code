@@ -77,6 +77,7 @@ fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
         }
         .PathBar => s.path_bar = !s.path_bar
         .StatusBar => s.status_bar = !s.status_bar
+        .ViewOptions => return [.Options]
         .Hidden => {
             s.order.hidden = !s.order.hidden
             s.arrange()
@@ -102,17 +103,7 @@ fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
             if s.home_of(a) is .Some(spot) { s.go(move spot, mut cmds) }
         }
         .GoTo => s.going.open()
-        .Groups => {
-            let m = ui.Menu.new<Msg>()
-            m.item("None", .Group(.None))
-            m.checked(s.order.group is .None)
-            m.line()
-            for by in model.browser.By.values() {
-                m.item(by_title(by), .Group(.Some(by)))
-                m.checked(s.order.group == .Some(by))
-            }
-            cmds.pull_down(move m)
-        }
+        .Groups => cmds.pull_down(s.group_menu())
         .Actions => cmds.pull_down(if chosen.is_empty() { s.folder_menu() } else { s.file_menu() })
     }
     []
@@ -219,6 +210,7 @@ pub fn State.hear(mut s: State, h: model.browser.Heard, mut cmds: ui.Cmds<Msg>) 
     if h.event is .Room(_) { return [] }
     if h.event is .Went(to) {
         s.spot = .Folder(to.clone())
+        s.viewing.went(s.spot)
         s.show_side(cmds.now())
     }
     s.show_files(cmds.now())

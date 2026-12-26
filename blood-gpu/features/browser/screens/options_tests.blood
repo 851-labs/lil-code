@@ -1,0 +1,133 @@
+/// How places are shown, and that they remember it, on files that are on no disk.
+namespace client.browser
+
+priv const DOCUMENTS: str = "/Home/sam/Documents"
+
+priv fn choose_option(mut d: kit.testing.Desk<Page, Told>, move m: OptionMsg) {
+    d.say(Told { at: 1, msg: .Option(move m) })
+    d.frames(4)
+}
+priv fn kept(d: kit.testing.Desk<Page, Told>, path: str) -> Option<model.views.View> {
+    d.page.disks[0].views.kept.of(.Folder(path.clone()))
+}
+/// Goes into Travel, which is in the folder of browser 1.
+priv fn enter(mut d: kit.testing.Desk<Page, Told>) {
+    choose(mut d, 1, "$DOCUMENTS/Travel")
+    run(mut d, 1, "open")
+}
+
+test "a folder remembers its order and sizes, and its look only when asked" {
+    let d = opened(.Icons)
+    assert kept(d, DOCUMENTS) is .None
+    run(mut d, 1, "sort-size")
+    choose_option(mut d, .Size(1.0))
+    choose_option(mut d, .FoldersFirst(true))
+    run(mut d, 1, "as-list")
+    enter(mut d)
+    // The other folder has the usual order and sizes, and the look that the browser has.
+    assert d.page.disks[0].blocks[1].order.by is .Name && d.page.disks[0].blocks[1].look is .List
+    assert d.page.disks[0].blocks[1].grid.look().icon == 64.0 && kept(d, "$DOCUMENTS/Travel") is .None
+    run(mut d, 1, "as-gallery")
+    run(mut d, 1, "back")
+    let order = d.page.disks[0].blocks[1].order
+    assert order.by is .Size && order.folders_first && d.page.disks[0].blocks[1].grid.look().icon == 512.0
+    assert d.page.disks[0].blocks[1].look is .Gallery
+    choose_option(mut d, .Always(true))
+    enter(mut d)
+    run(mut d, 1, "as-icons")
+    run(mut d, 1, "back")
+    assert d.page.disks[0].blocks[1].look is .Gallery && d.page.disks[0].blocks[1].chosen() == ["$DOCUMENTS/Travel"]
+}
+test "hidden files are up to the browser, and a search changes no view" {
+    let d = opened(.List)
+    run(mut d, 1, "hidden")
+    assert d.page.disks[0].blocks[1].order.hidden
+    enter(mut d)
+    assert d.page.disks[0].blocks[1].order.hidden && kept(d, "$DOCUMENTS/Travel") is .None
+    run(mut d, 1, "back")
+    run(mut d, 1, "sort-size")
+    let before = kept(d, DOCUMENTS)
+    assert before is .Some(_)
+    run(mut d, 1, "find")
+    d.say(Told { at: 1, msg: .Seek("a") })
+    d.wait(600)
+    assert d.page.disks[0].blocks[1].spot is .Search(_) && d.page.disks[0].blocks[1].order.by is .Size
+    run(mut d, 1, "sort-kind")
+    assert kept(d, DOCUMENTS) == before
+    run(mut d, 1, "find-end")
+    assert d.page.disks[0].blocks[1].spot == .Folder(DOCUMENTS) && d.page.disks[0].blocks[1].order.by is .Size
+}
+test "the view goes with a folder that gets another name" {
+    let d = opened(.List)
+    enter(mut d)
+    choose_option(mut d, .Panel(false))
+    d.say(Told { at: 1, msg: .Column { id: "size", on: false } })
+    d.frames(2)
+    run(mut d, 1, "enclosing")
+    run(mut d, 1, "rename")
+    d.frames(10)
+    d.kind("Trips")
+    key(mut d, .Enter)
+    assert has(d, "$DOCUMENTS/Trips") && kept(d, "$DOCUMENTS/Travel") is .None
+    assert kept(d, "$DOCUMENTS/Trips") is .Some(v) && !v.panel && !v.columns.contains(.Size)
+    run(mut d, 1, "open")
+    assert !d.page.disks[0].blocks[1].viewing.panel
+    run(mut d, 1, "undo")
+    assert kept(d, "$DOCUMENTS/Travel") is .Some(v) && !v.panel
+}
+test "the defaults are for every place without a view of its own" {
+    let d = opened(.List)
+    run(mut d, 0, "sort-kind")
+    choose_option(mut d, .Text(15.0))
+    choose_option(mut d, .Notes(true))
+    choose_option(mut d, .Always(true))
+    choose_option(mut d, .Usual)
+    let usual = d.page.disks[0].views.kept.usual.clone()
+    assert usual.icons.text == 15.0 && usual.icons.notes && !usual.always
+    enter(mut d)
+    assert d.page.disks[0].blocks[1].grid.look().text == 15.0
+    // The other browser is in a place that has its own.
+    run(mut d, 0, "side-bar")
+    assert d.page.disks[0].blocks[0].order.by is .Kind && d.page.disks[0].blocks[0].grid.look().text == 12.0
+}
+/// A browser whose views are read after its start. The person can choose columns before that.
+priv fn read_late(look: model.views.Look, chooses: bool) -> State {
+    let clock = model.browser.Clock { now: model.browser.Time.at(1_798_286_400) }
+    let s = State.new(.Folder(DOCUMENTS), clock)
+    let held = std.sync.Mutex.new(model.browser.samples.BrowserWorld.sample())
+    let views = std.sync.Mutex.new(model.views.samples.ViewsWorld.new())
+    provide { model.browser.samples.MockFolders(held), model.views.samples.ViewsMock(views), file_pictures.Samples } {
+        s.start()
+        if chooses {
+            s.show_as(.Columns, 0)
+            s.settle_view(0)
+        }
+        let old = model.views.View { look, order: model.browser.Order { by: .Kind, group: .None } }
+        if !chooses { model.views.Service.keep(.Folder(DOCUMENTS), old) }
+        model.views.Service.set_usual(old)
+        s.views_came(0)
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    let _ = std.sync.Mutex.into_inner(move views)
+    s
+}
+test "views that are read after the start are put on, and what was chosen meanwhile stands" {
+    let s = read_late(.Gallery, false)
+    assert s.look is .Gallery && s.order.by is .Kind
+    assert read_late(.Gallery, true).look is .Columns
+}
+test "a service that knows nothing is asked once for each place" {
+    let clock = model.browser.Clock { now: model.browser.Time.at(1_798_286_400) }
+    let s = State.new(.Folder(DOCUMENTS), clock)
+    let held = std.sync.Mutex.new(model.browser.samples.BrowserWorld.sample())
+    let notes = std.sync.Mutex.new(model.views.samples.ViewsNotes.new())
+    provide { model.browser.samples.MockFolders(held), model.views.samples.ViewsTest(notes), file_pictures.Samples } {
+        s.start()
+        s.settle_view(0)
+        s.show_as(.List, 0)
+        s.settle_view(0)
+        s.settle_view(0)
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert std.sync.Mutex.into_inner(move notes).calls == [.Of(DOCUMENTS), .Usual, .Keep(DOCUMENTS)]
+}

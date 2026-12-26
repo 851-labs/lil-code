@@ -209,7 +209,8 @@ const INFO_MOST: u64 = 10
 /// How large the window opens, and the least that it needs.
 pub const INFO_SIZE: ui.Size = ui.Size { w: 300.0, h: 640.0 }
 pub const INFO_LEAST: ui.Size = ui.Size { w: 240.0, h: 200.0 }
-priv const INFO_BAR: f32 = 30.0
+/// The bar of a small window.
+const INFO_BAR: f32 = 30.0
 priv const INFO_ICON: f32 = 40.0
 priv const INFO_PICTURE: f32 = 220.0
 priv const TAG_DOT: f32 = 9.0
@@ -228,17 +229,18 @@ pub fn Info.draw(i: Info, f: block.Frame, p: kit.Palette, mut v: ui.View<InfoMsg
                 i.draw_parts(w - kit.SPACE_S * 2.0, p, mut v)
             }
         }
-        if top > 0.0 { i.draw_title(f, p, mut v) }
+        if top > 0.0 { draw_window_title(mut v, i.title(), f, p) }
     }
     v.describe_name(i.title())
 }
-priv fn Info.draw_title(i: Info, f: block.Frame, p: kit.Palette, mut v: ui.View<InfoMsg>) {
+/// The title of a small window, in the middle of its bar.
+fn draw_window_title<M>(mut v: ui.View<M>, title: str, f: block.Frame, p: kit.Palette) {
     kit.place(mut v, "bar", ui.Rect.new(0.0, 0.0, f.w, INFO_BAR)) { mut v =>
         let font = p.weight(.Body, ui.FACE_BOLD)
         // As far from the right edge as from the window's buttons, so it is in the middle.
         let side = std.num.max(f.buttons, kit.SPACE_S)
         let room = std.num.max(0.0, f.w - side * 2.0)
-        let words = kit.shorten(mut v, i.title(), font, room, .Middle)
+        let words = kit.shorten(mut v, title, font, room, .Middle)
         let line = p.line(.Body)
         let at = ui.Rect.new(side, (INFO_BAR - line) / 2.0, room, line)
         kit.place_text(mut v, "title", words, at, ui.Font { align: .Center, ..font }, p.label, 1)

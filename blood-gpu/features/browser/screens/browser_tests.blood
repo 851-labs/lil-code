@@ -15,6 +15,7 @@ struct Disk {
     board: model.outside.samples.ClipboardWorld = model.outside.samples.ClipboardWorld.new()
     sharing: model.outside.samples.SharingWorld = model.outside.samples.SharingWorld.new()
     drags: model.outside.samples.DragsWorld = model.outside.samples.DragsWorld.new()
+    views: model.views.samples.ViewsWorld = model.views.samples.ViewsWorld.new()
 }
 /// Browsers 0 and 1 are on the first disk, and 2 is on the other.
 struct Page { disks: Vec<Disk>, asks: Vec<block.Ask> = [] }
@@ -49,7 +50,9 @@ priv fn Disk.on(mut d: Disk, msg: Told, first: u64, mut cmds: ui.Cmds<Told>) -> 
     let board = std.sync.Mutex.new(std.mem.replace(mut d.board, model.outside.samples.ClipboardWorld.new()))
     let sharing = std.sync.Mutex.new(std.mem.replace(mut d.sharing, model.outside.samples.SharingWorld.new()))
     let drags = std.sync.Mutex.new(std.mem.replace(mut d.drags, model.outside.samples.DragsWorld.new()))
+    let views = std.sync.Mutex.new(std.mem.replace(mut d.views, model.views.samples.ViewsWorld.new()))
     provide {
+        model.views.samples.ViewsMock(views)
         model.browser.samples.MockFolders(held), model.browser.samples.MockJobs(held)
         model.browser.samples.MockErase(held), model.browser.samples.MockOpener(held)
         model.browser.samples.MockNews(held), model.outside.samples.QuickLookMock(looks)
@@ -78,6 +81,7 @@ priv fn Disk.on(mut d: Disk, msg: Told, first: u64, mut cmds: ui.Cmds<Told>) -> 
             let news = model.browser.News.take()
             if news.is_empty() { break }
             for h in news {
+                if h.event is .Finished(o) { model.views.Service.moved(o) }
                 for i in 0..d.blocks.len() {
                     let _ = cmds.scope(|move msg: Msg| -> Told { Told { at: first + i, msg: move msg } }) { mut c =>
                         d.blocks[i].hear(h, mut c)
@@ -87,25 +91,29 @@ priv fn Disk.on(mut d: Disk, msg: Told, first: u64, mut cmds: ui.Cmds<Told>) -> 
         }
     }
     d.world = std.sync.Mutex.into_inner(move held)
+    d.views = std.sync.Mutex.into_inner(move views)
     d.looks = std.sync.Mutex.into_inner(move looks)
     d.board = std.sync.Mutex.into_inner(move board)
     d.sharing = std.sync.Mutex.into_inner(move sharing)
     d.drags = std.sync.Mutex.into_inner(move drags)
     asks
 }
-priv fn disk(look: Look, folders: [str]) -> Disk {
+priv fn disk(look: model.views.Look, folders: [str]) -> Disk {
     let clock = model.browser.Clock { now: model.browser.Time.at(1_798_286_400) }
     let blocks = [State.new(.Folder(f.clone()), clock) for f in folders]
     let held = std.sync.Mutex.new(model.browser.samples.BrowserWorld.sample())
-    provide { model.browser.samples.MockFolders(held), file_pictures.Samples } {
+    let usual = model.views.samples.ViewsWorld.new()
+    usual.kept.usual.look = look
+    let views = std.sync.Mutex.new(move usual)
+    provide { model.browser.samples.MockFolders(held), model.views.samples.ViewsMock(views), file_pictures.Samples } {
         for i in 0..blocks.len() {
-            blocks[i].look = look
             blocks[i].start()
         }
     }
-    Disk { world: std.sync.Mutex.into_inner(move held), blocks: move blocks }
+    let views = std.sync.Mutex.into_inner(move views)
+    Disk { world: std.sync.Mutex.into_inner(move held), blocks: move blocks, views: move views }
 }
-fn opened(look: Look) -> kit.testing.Desk<Page, Told> {
+fn opened(look: model.views.Look) -> kit.testing.Desk<Page, Told> {
     let page = Page { disks: [disk(look, [HOME, "$HOME/Documents"]), disk(look, ["$HOME/Documents"])] }
     let d = kit.testing.Desk.open(W * 3.0, H, move page)
     // Anything makes the page take what the start brought.
@@ -169,7 +177,7 @@ test "two browsers on two layers never see each other's files or news" {
     assert has(d, "$HOME/Documents/Travel") && !has(d, "$HOME/Documents/Travel/untitled folder")
 }
 test "back, forward and the enclosing folder choose where they came from" {
-    for look in [Look.Icons, Look.List] {
+    for look in [model.views.Look.Icons, .List] {
         let d = opened(look)
         choose(mut d, 1, "$HOME/Documents/Recipes")
         run(mut d, 1, "open")
@@ -183,7 +191,7 @@ test "back, forward and the enclosing folder choose where they came from" {
     }
 }
 test "a new folder gets its name at once, and all of it is taken back" {
-    for look in [Look.Icons, Look.List] {
+    for look in [model.views.Look.Icons, .List] {
         let d = opened(look)
         run(mut d, 1, "new-folder")
         d.frames(10)
@@ -198,7 +206,7 @@ test "a new folder gets its name at once, and all of it is taken back" {
     }
 }
 test "renaming selects the name without its ending" {
-    for look in [Look.Icons, Look.List] {
+    for look in [model.views.Look.Icons, .List] {
         let d = opened(look)
         choose(mut d, 1, "$HOME/Documents/Lease.pdf")
         run(mut d, 1, "rename")

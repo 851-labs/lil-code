@@ -10,7 +10,7 @@ fn framed(s: State, mut v: ui.View<Msg>) {
     s.tools.frame(Msg.ToggleHud, mut v) { mut v => s.draw(s.tools.palette(v.look()), mut v) }
 }
 fn draw_window(id: WinId, s: State, mut v: ui.View<Msg>) {
-    match id { .Main => framed(s, mut v), .Info(n) => s.draw_info(n, mut v) }
+    match id { .Main => framed(s, mut v), .Info(n) => s.draw_info(n, mut v), .Options => s.draw_options(mut v) }
 }
 fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
     let title = if s.at(s.shown) is .Some(i) { s.tabs[i].browser.offer().about.title } else { "File Explorer" }
@@ -22,15 +22,33 @@ fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
     sh.on_quit(.Run(Act.Quit.command().id), s.tabs.any({ t => !(t.browser.offer().leave is .Free) }))
     sh.on_key(.Front(.Main))
     for i in s.infos {
-        let small = replay.window.spec("Get Info", client.browser.INFO_SIZE, s.look)
-        small.least = client.browser.INFO_LEAST
-        small.auxiliary = true
-        small.faces = kit.theme_faces()
-        // In the menu bar this key closes a tab.
-        small.own_keys = [ui.keys(CLOSE_KEY, CLOSE_MODS)]
+        let small = s.small("Get Info", client.browser.INFO_SIZE)
         sh.window(.Info(i.id), i.info.title(), move small, .CloseInfo(i.id))
         sh.on_key(.Front(.Info(i.id)))
         sh.raised(i.asked)
+    }
+    if s.options {
+        sh.window(.Options, "View Options", s.small("View Options", client.browser.OPTIONS_SIZE), .CloseOptions)
+        sh.on_key(.Front(.Options))
+    }
+}
+/// A window beside the browser's.
+priv fn State.small(s: State, kind: str, size: ui.Size) -> ui.app.WindowSpec {
+    let small = replay.window.spec(kind, size, s.look)
+    small.least = client.browser.INFO_LEAST
+    small.auxiliary = true
+    small.faces = kit.theme_faces()
+    // In the menu bar this key closes a tab.
+    small.own_keys = [ui.keys(CLOSE_KEY, CLOSE_MODS)]
+    small
+}
+priv fn State.draw_options(s: State, mut v: ui.View<Msg>) {
+    let .Some(i) = s.at(s.shown) else { return }
+    v.key(CLOSE_KEY, CLOSE_MODS, .CloseOptions)
+    let id = s.tabs[i].id
+    let f = block.Frame { w: v.vw, h: v.vh, buttons: BUTTONS }
+    v.scope("options $id", |move m: client.browser.Msg| -> Msg { .In(id, move m) }) { mut v =>
+        s.tabs[i].browser.draw_options(f, s.tools.palette(v.look()), mut v)
     }
 }
 priv const CLOSE_KEY: ui.KeyIn = .Char { ch: 'w' }
