@@ -29,11 +29,16 @@ pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Pa
     miso_ui.group(mut v, "Sizes", "", miso_ui.HEADS, r, p) { mut v =>
         // As wide as the largest in each, which differs between the themes.
         let largest = kit.Segmented { size: SIZES[SIZES.len - 1].0 }
-        let wide = kit.segmented_width(mut v, days, largest, p.m) + 14.0
+        let wide = kit.segmented_width(mut v, days, largest, p.m)
         let last = kit.segmented_width(mut v, views, largest, p.m)
+        // Where they are wide, the names and the gaps give way, so that the three stay beside each other.
+        let spare = room - wide * 2.0 - last
+        let first = std.num.clamp(spare - 28.0, 68.0, 92.0)
+        wide += std.num.clamp((spare - first) / 2.0, 8.0, 14.0)
         let m = miso_ui.Matrix {
             rows: [(size.1.clone(), p.height(size.0)) for size in SIZES]
             cols: [("Rounded", wide), ("Capsule", wide), ("Symbols", last)]
+            first
         }
         m.draw(mut v, room, p) { mut v, y, x =>
             let (size, name) = SIZES[y]

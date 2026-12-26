@@ -27,7 +27,7 @@ priv fn series(data: u64, count: u64) -> Vec<kit.charts.Series> {
         0 => (12, 46.0, 18.0), 1 => (12, 4.0, 22.0), 2 => (1000, 460.0, 180.0), _ => (0, 0.0, 0.0)
     }
     [kit.charts.Series {
-        name: names[k].clone(), values: wave(n, middle - k.to_f64() * height * 0.7, height, k + 1)
+        name: names[k].clone(), values: wave(n, middle - k.to_f64() * height * 0.5, height, k + 1)
     } for k in 0..count]
 }
 

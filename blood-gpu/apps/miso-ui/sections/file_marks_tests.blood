@@ -1,0 +1,8 @@
+/// How much of a long group shows.
+namespace miso_ui.file_marks
+
+test "six lines show at first, and all of a group that is shorter" {
+    // Two cells of 150 with a gap of 8, then three.
+    assert shown(200, false, 308.0, 150.0) == 12 && shown(200, false, 466.0, 150.0) == 18
+    assert shown(200, true, 308.0, 150.0) == 200 && shown(5, false, 308.0, 150.0) == 5
+}

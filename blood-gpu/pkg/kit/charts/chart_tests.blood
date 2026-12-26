@@ -109,3 +109,16 @@ test "a sparkline of equal values is in the middle, and its words say what it sh
     assert kit.charts.spark_words("Latency", [4.0, 9.0, 5.0], ms)
         == "Latency: from 4 ms to 5 ms, lowest 4 ms, highest 9 ms."
 }
+/// Where the axis of a chart with these series starts.
+priv fn start_of(kind: kit.charts.ChartKind, values: Vec<Vec<f64>>) -> f64 {
+    let c = kit.charts.Chart { kind, series: [kit.charts.Series { name: "A", values: one.clone() } for one in values] }
+    c.scale(180.0).low()
+}
+test "bars start at zero, stacked too, unless a value is below it" {
+    for kind in [kit.charts.ChartKind.Bar, .Stacked, .Area] {
+        assert start_of(kind, [[40.0, 0.0, 61.0], [0.1, 0.2, 98.0], [std.f64.NAN, 3.0, 7.0]]) == 0.0
+        assert start_of(kind, [[40.0, 0.0, 61.0], [0.1, -0.2, 98.0]]) < 0.0
+        // What is left when sums don't come out even is no value.
+        assert start_of(kind, [[40.0, 0.1 + 0.2 - 0.3, 61.0], [3.0, 0.3 - 0.1 - 0.2, 2.0]]) == 0.0
+    }
+}

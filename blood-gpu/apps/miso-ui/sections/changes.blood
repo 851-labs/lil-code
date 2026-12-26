@@ -36,7 +36,7 @@ priv const RESULTS: [str; 6] = [
 ]
 
 /// The page keeps its height while things come and go.
-priv const LIST: f32 = 300.0
+priv const LIST: f32 = 336.0
 const SMALL: f32 = 92.0
 priv const BIG: f32 = 204.0
 priv const RESULT: f32 = 28.0

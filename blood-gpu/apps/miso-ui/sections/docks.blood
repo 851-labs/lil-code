@@ -17,6 +17,8 @@ pub enum Msg {
     CloseTab(str)
     /// The editor as it was at the start.
     Reset
+    /// How much room there is for the editor.
+    Fit { narrow: bool }
 }
 
 struct File { id: str, code: kit.editor.State }
@@ -26,6 +28,8 @@ pub struct State {
     grid: kit.dock.State
     terms: Vec<Term>
     editor: kit.dock.Docks
+    /// There is no room for a pane on the right.
+    narrow: bool = false
     tree: kit.tree.State
     /// The files that have been open.
     files: Vec<File> = []
@@ -42,7 +46,7 @@ pub fn start() -> State {
     let _ = grid.split(left, .Right)
     let _ = grid.split(grid.focused(), .Bottom)
     let _ = grid.focus_on(left)
-    let editor = editor()
+    let editor = editor(false)
     let s = State {
         terms: [Term { pane, console: miso_ui.console.start() } for pane in grid.panes()]
         grid: kit.dock.State.new(move grid), middle: editor.panes.focused(), editor: move editor, tree: files()
@@ -104,18 +108,20 @@ priv const BELOW: f32 = 130.0
 priv fn panel(points: f32) -> kit.dock.Fresh {
     kit.dock.Fresh { size: .Some(.Points { now: points, usual: points }) }
 }
-priv fn editor() -> kit.dock.Docks {
+/// The layout at the start. A narrow one has nothing on the right.
+priv fn editor(narrow: bool) -> kit.dock.Docks {
     let tree = kit.dock.Tree.new(ui.Size { w: 160.0, h: 100.0 })
     let middle = tree.focused()
     let left = tree.open(.Edge(.Left), panel(LEFT)) ?? middle
-    let right = tree.open(.Edge(.Right), panel(RIGHT)) ?? middle
+    let right = if narrow { middle } else { tree.open(.Edge(.Right), panel(RIGHT)) ?? middle }
     let below = tree.open(.Beside(middle, .Bottom), panel(BELOW)) ?? middle
     let d = kit.dock.Docks.new(move tree)
     d.groups.keep(middle, true)
     for (tab, pane) in [
-        ("Files", left), ("Search", left), ("Outline", right), ("Terminal", below), ("Problems", below)
+        ("Files", left), ("Search", left), ("Terminal", below), ("Problems", below)
         (OPEN[0], middle), (OPEN[1], middle)
     ] { let _ = d.change(0) { mut g, mut t => g.open(mut t, tab, pane) } }
+    if !narrow { let _ = d.change(0) { mut g, mut t => g.open(mut t, "Outline", right) } }
     for tab in ["Files", "Terminal", OPEN[0]] { let _ = d.change(0) { mut g, mut t => g.select(mut t, tab) } }
     move d
 }
@@ -130,6 +136,8 @@ priv fn tab_of(move id: str) -> kit.strip.Tab {
 const GRID: f32 = 380.0
 priv const EDITOR: f32 = 440.0
 priv const WIDEST: f32 = 960.0
+/// The code would be cut on both sides in less.
+priv const NARROW: f32 = 680.0
 /// What a button does, and its keys.
 priv const ACTS: [(str, kit.dock.Act); 5] = [
     ("Split Right", .Split(.Right)), ("Split Down", .Split(.Bottom)), ("Zoom", .Zoom), ("Equalize", .Equalize)
@@ -170,6 +178,8 @@ priv fn editor_panes(s: State, room: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let nothing = kit.reorder.Carry.new()
     let hand = if s.holds_folder() { nothing } else { s.carry }
     let look = kit.dock.Look { w: room - 2.0, h: EDITOR, keys: true }
+    let narrow = room < NARROW
+    if narrow != s.narrow { v.tell(.Fit { narrow }) }
     let edge = v.style(ui.Style { border: .Some(p.separator), border_w: 1.0, pad: ui.Insets.all(1.0) })
     v.stack("dock", ui.Box { w: .Fixed(room), h: .Fixed(EDITOR + 2.0), style: edge }) { mut v =>
         s.editor.panes.bind_keys(mut v) { act => .Editor(.Panes(.Do(act))) }
@@ -312,7 +322,12 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Carry(m) => s.carry.on(move m, mut cmds)
         .Nowhere => { let _ = s.carry.take() }
         .CloseTab(tab) => s.close(tab, mut cmds)
-        .Reset => s.editor = editor()
+        .Reset => s.editor = editor(s.narrow)
+        .Fit { narrow } => {
+            // What somebody has arranged stays.
+            if s.editor.save() == editor(s.narrow).save() { s.editor = editor(narrow) }
+            s.narrow = narrow
+        }
         .Editor(m) => match s.editor.on(mut s.carry, move m, mut cmds) {
             .Some(.Selected(_)) => s.write_in(mut cmds)
             .Some(.Close(tab)) => s.close(tab, mut cmds)

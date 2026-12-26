@@ -100,7 +100,7 @@ test "a click on a tab or a header leads into what is there, and the arrow keys 
     d.kind("Hello")
     let .Some(i) = d.page.inner.files.find_index({ f => f.id == "README.md" }) else { assert false; return }
     assert d.page.inner.files[i].code.is_changed()
-    d.click("Close README.md")
+    d.say(.Own(.CloseTab("README.md")))
     d.frames(4)
     // The keyboard is in the file that comes next.
     d.kind("x")
@@ -131,4 +131,20 @@ test "Escape ends the drag of a tab while its terminal has the keyboard" {
     d.frames(4)
     let editor: view kit.dock.Docks = d.page.inner.editor
     assert editor.groups.pane_of("Terminal") == editor.groups.pane_of("Problems")
+}
+
+test "with little room nothing is on the right at the start, and what was arranged stays" {
+    let d = kit.testing.Desk.open(580.0, 1100.0, Page { inner: start() })
+    d.frames(5)
+    let groups: view kit.dock.Groups = d.page.inner.editor.groups
+    assert groups.pane_of("Outline") is .None && d.page.inner.editor.panes.tree.panes().len() == 3
+    let d = rig()
+    d.frames(5)
+    let groups: view kit.dock.Groups = d.page.inner.editor.groups
+    assert groups.pane_of("Outline") is .Some(_)
+    d.say(.Own(.CloseTab("README.md")))
+    d.frames(60)
+    d.say(.Own(.Fit { narrow: true }))
+    let groups: view kit.dock.Groups = d.page.inner.editor.groups
+    assert groups.pane_of("Outline") is .Some(_)
 }

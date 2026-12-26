@@ -1,8 +1,9 @@
 /// Every icon of the larger set, folders open and closed.
 namespace miso_ui.file_marks
 
-pub enum Msg { Nothing }
-pub struct State {}
+pub enum Msg { Files, Folders }
+/// Which of the two long groups show everything.
+pub struct State { files: bool = false, folders: bool = false }
 
 /// Names that say more than their ending does, and folders with a dot or underlines around their name.
 priv const FILES: [str; 12] = [
@@ -13,41 +14,75 @@ priv const FOLDERS: [str; 8] = ["src", ".github", "node_modules", "__tests__", "
 /// Room for the icon and most of the names.
 priv const LEAST: f32 = 150.0
 priv const LINE: f32 = 26.0
+/// So many lines of a long group show at first.
+priv const FEW: u64 = 6
 
 pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
     let room = r.wide()
     let wide = miso_ui.column_width(room, LEAST, 8.0)
-    for (title, folders) in [("Files", false), ("Folders", true)] {
-        miso_ui.large(mut v, title, "", r, p) { mut v =>
-            let f = miso_ui.Flow { w: room, h: LINE, gap: 8.0 }
-            for icon in file_icons.Icon.values() {
-                if icon.is_folder() != folders { continue }
-                f.slot(mut v, wide) { mut v => cell(mut v, icon.name(), icon.symbol(), wide, p) }
-                if folders { f.slot(mut v, wide) { mut v => cell(mut v, icon.name(true), icon.symbol(true), wide, p) } }
+    miso_ui.large(mut v, "Files", "", r, p) { mut v =>
+        let all = [icon for icon in file_icons.Icon.values() if !icon.is_folder()]
+        v.col("all", ui.Box { gap: kit.SPACE_M }) { mut v =>
+            v.stack("icons", ui.Box {}) { mut v =>
+                let f = miso_ui.Flow { w: room, h: LINE, gap: 8.0 }
+                for icon in all[0..shown(all.len(), s.files, room, wide)] {
+                    f.slot(mut v, wide) { mut v => cell(mut v, icon.name(), [icon.symbol()], wide, p) }
+                }
             }
+            more(mut v, "files", s.files, p, .Files)
+        }
+    }
+    miso_ui.large(mut v, "Folders", "Closed and open", r, p) { mut v =>
+        let all = [icon for icon in file_icons.Icon.values() if icon.is_folder()]
+        let pair = miso_ui.column_width(room, LEAST + NEXT, 8.0)
+        v.col("all", ui.Box { gap: kit.SPACE_M }) { mut v =>
+            v.stack("icons", ui.Box {}) { mut v =>
+                let f = miso_ui.Flow { w: room, h: LINE, gap: 8.0 }
+                for icon in all[0..shown(all.len(), s.folders, room, pair)] {
+                    let looks = [icon.symbol(), icon.symbol(true)]
+                    f.slot(mut v, pair) { mut v => cell(mut v, icon.name(), looks, pair, p) }
+                }
+            }
+            more(mut v, "folders", s.folders, p, .Folders)
         }
     }
     miso_ui.large(mut v, "By name", "", r, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: LINE, gap: 8.0 }
         for name in FILES {
-            f.slot(mut v, wide) { mut v => cell(mut v, name, file_icons.symbol(name, .File), wide, p) }
+            f.slot(mut v, wide) { mut v => cell(mut v, name, [file_icons.symbol(name, .File)], wide, p) }
         }
         for name in FOLDERS {
-            f.slot(mut v, wide) { mut v => cell(mut v, name, file_icons.symbol(name, .Folder), wide, p) }
+            f.slot(mut v, wide) { mut v => cell(mut v, name, [file_icons.symbol(name, .Folder)], wide, p) }
         }
     }
 }
-/// The icon and the name beside it, cut at the end if there is no room for all of it.
-priv fn cell(mut v: ui.View<Msg>, name: str, symbol: kit.Symbol, wide: f32, p: kit.Palette) {
+/// How many of `n` cells show: all, or those of the first lines.
+fn shown(n: u64, all: bool, room: f32, wide: f32) -> u64 {
+    let across = std.f32.floor((room + 8.0) / (wide + 8.0)).to_u64()
+    if all { n } else { std.num.min(n, across * FEW) }
+}
+priv fn more(mut v: ui.View<Msg>, what: str, all: bool, p: kit.Palette, move msg: Msg) {
+    let title = if all { "Show Less" } else { "Show All" }
+    kit.button(mut v, "more", title, kit.Button { name: "$title, $what" }, p, move msg)
+}
+/// From one icon to the next.
+priv const NEXT: f32 = 22.0
+/// The icons and the name beside them, cut at the end if there is no room for all of it.
+priv fn cell(mut v: ui.View<Msg>, name: str, symbols: [kit.Symbol], wide: f32, p: kit.Palette) {
     v.stack("cell", ui.Box { w: .Fixed(wide), h: .Fixed(LINE) }) { mut v =>
         v.describe_role(.Label)
         v.describe_name(name)
         let font = p.font(.Subheadline)
         let line = p.line(.Subheadline)
-        let at = ui.Rect.new(24.0, std.f32.floor((LINE - line) / 2.0), wide - 24.0, line)
+        let left = 2.0 + NEXT * symbols.len().to_f32()
+        let at = ui.Rect.new(left, std.f32.floor((LINE - line) / 2.0), wide - left, line)
         kit.place_text(mut v, "name", kit.shorten(mut v, name, font, at.w, .End), at, font, p.secondary)
-        kit.icon_at(mut v, "icon", symbol, kit.IconLook { x: 10.0, ink: p.secondary }, p)
+        for i in 0..symbols.len() {
+            kit.icon_at(mut v, "icon $i", symbols[i], kit.IconLook { x: 10.0 + NEXT * i.to_f32(), ink: p.secondary }, p)
+        }
     }
 }
 
-pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {}
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg { .Files => s.files = !s.files, .Folders => s.folders = !s.folders }
+}
