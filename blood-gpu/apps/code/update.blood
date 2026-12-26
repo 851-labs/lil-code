@@ -105,7 +105,7 @@ fn State.handle(
             }
             .None => {}
         }
-        .Answer(choice) => s.answer(choice, mut cmds)
+        .Answer(choice, round) => if s.leaving is .Some(l) && l.round == round { s.answer(choice, mut cmds) }
         .Copy(text) => cmds.copy_text(move text)
         .Look(look) => s.choose(.Person, "window.appearance", .Some(.Word(match look {
             .Light => "light"

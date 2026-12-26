@@ -267,7 +267,7 @@ priv fn taking_back() -> Life {
     l.settle()
     l.say(Msg.at("new.txt", .Edit(.Text("typed"))))
     l.say(.Do(.TakeBack))
-    l.say(.Answer(.Save))
+    l.say(.Answer(.Save, l.s.rounds))
     l
 }
 /// Which of the files are there.
@@ -352,7 +352,7 @@ test "whatever moves while files are saved, no text is lost, doubled or put into
                 13 | 14 => { l.say(.Do(.TakeBack)); "take back" }
                 15 => {
                     // A question has one answer, which may still wait.
-                    let answered = l.s.project.after.any({ m => m is .Answer(_) })
+                    let answered = l.s.project.after.any({ m => m is .Answer(_, _) })
                     if !answered && l.s.leaving is .Some(w) && !w.saving {
                         // Those that are given up are the ones whose tabs go.
                         if w.what is .Trash { path: top, .. } {
@@ -362,7 +362,7 @@ test "whatever moves while files are saved, no text is lost, doubled or put into
                                 for one in mut l.words { if text.contains(one.text) { one.over = true } }
                             }
                         }
-                        l.say(.Answer(.Drop))
+                        l.say(.Answer(.Drop, w.round))
                     }
                     "answer"
                 }

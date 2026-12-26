@@ -40,12 +40,12 @@ fn Doing.closes(d: Doing, path: str) -> bool {
 fn State.closes(s: State, path: str) -> bool {
     if s.project.doing is .Some(d) && d.closes(path) { return true }
     s.leaving is .Some(l) && l.what is .Trash { path: top, .. } && code.project.is_in(path, top)
-        && s.project.after.any({ m => m is .Answer(.Drop) })
+        && s.project.after.any({ m => m is .Answer(.Drop, _) })
 }
 /// Whether it has to wait while something is on its way.
 fn Msg.waits(m: Msg) -> bool {
     match m {
-        .Do(act) => act.waits(), .In(m) => m.waits(), .Answer(_) | .OpenFolder(_) => true
+        .Do(act) => act.waits(), .In(m) => m.waits(), .Answer(_, _) | .OpenFolder(_) => true
         .Start | .Size(_) | .Settings(_) | .Desk(_) | .InFront(_) | .SaveSoon(_) | .Awake(_) | .Heard(_) | .Key(_)
         | .Take | .Slow(_) | .Recents(_) | .Picked | .Forget(_) | .Grip(_) | .Quick(_) | .Copy(_) | .Look(_)
         | .ToggleHud | .End(_) | .Names(_) => false
@@ -286,7 +286,7 @@ priv fn State.follow(mut s: State, from: str, to: str) needs { code.project.Look
             .Open(root) => .Open(root.clone()), .Folder => .Folder, .App => .App
         }
         s.leaving = .Some(Leave {
-            what: move what, saving: l.saving, asked: [now_at(path, from, to) for path in l.asked]
+            what: move what, round: l.round, saving: l.saving, asked: [now_at(path, from, to) for path in l.asked]
         })
     }
     s.project.explorer.follow(from, to)
@@ -335,7 +335,7 @@ priv fn sorry(title: str, text: str) -> ui.Alert<Msg> {
     a
 }
 /// `names` are the files in it with edits.
-fn trash_question(path: str, names: Vec<str>) -> ui.Alert<Msg> {
+fn trash_question(path: str, names: Vec<str>, round: u64) -> ui.Alert<Msg> {
     let name = code.project.name_of(path)
     let own = names.len() == 1 && names[0] == name
     let text = if own { "It has changes that aren’t saved. They will be lost, also if you undo this." } else {
@@ -343,7 +343,7 @@ fn trash_question(path: str, names: Vec<str>) -> ui.Alert<Msg> {
             std.text.join(names, "\n")}"
     }
     let a = ui.Alert.new<Msg>("Do you want to move “$name” to the Trash?", text)
-    a.button("Move to Trash", .Destructive, .Answer(.Drop))
-    a.button("Cancel", .Cancel, .Answer(.Stay))
+    a.button("Move to Trash", .Destructive, .Answer(.Drop, round))
+    a.button("Cancel", .Cancel, .Answer(.Stay, round))
     a
 }

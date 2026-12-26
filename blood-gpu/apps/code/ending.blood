@@ -18,7 +18,9 @@ fn State.quit(mut s: State, mut cmds: ui.Cmds<Msg>) {
         cmds.quit()
         return
     }
-    if s.ending is .Some(_) { return }
+    // As in `leave`: an alert that closed without an answer is no reason to stay forever.
+    let waits = match s.ending { .Some(e) => !e.asked, .None => false }
+    if waits { return }
     s.rounds += 1
     s.ending = .Some(Ending { round: s.rounds })
     cmds.after(std.time.millis(worker.LAST_SAVES_MS.to_i64()), .End(.Late(s.rounds)))

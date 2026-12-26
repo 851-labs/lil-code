@@ -66,7 +66,8 @@ fn shown(d: kit.testing.Desk<Page, Msg>) -> str { d.page.inner.project.shown.clo
 /// Chooses a button of the question on screen.
 fn answer(mut d: kit.testing.Desk<Page, Msg>, choice: Choice) {
     assert d.page.inner.leaving is .Some(_)
-    d.say(.Answer(choice))
+    let round = d.page.inner.rounds
+    d.say(.Answer(choice, round))
     d.frames(4)
 }
 
@@ -147,6 +148,19 @@ test "closing a tab goes to its neighbour, and asks about edits first" {
     d.say(.Do(.CloseTab))
     d.frames(4)
     assert tabs(d).is_empty() && d.page.inner.leaving is .None
+}
+test "a question that closed without an answer is asked again, and only the last one counts" {
+    let d = opened()
+    d.say(Msg.at("README.md", .Show))
+    d.say(Msg.at("README.md", .Edit(.Text("new "))))
+    d.say(Msg.at("README.md", .Close))
+    let first = d.page.inner.rounds
+    d.say(.Do(.Quit))
+    assert d.page.inner.leaving is .Some(l) && l.what is .App
+    d.say(.Answer(.Drop, first))
+    assert tabs(d) == ["README.md"] && d.page.inner.leaving is .Some(_)
+    answer(mut d, .Stay)
+    assert tabs(d) == ["README.md"] && d.page.inner.leaving is .None
 }
 test "leaving the project saves every file first" {
     let d = opened()

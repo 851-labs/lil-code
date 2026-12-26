@@ -59,3 +59,13 @@ test "quitting asks when the disk takes too long, and goes on by itself once it 
     assert !s.told(mut w, .Do(.Quit), false) && !s.told(mut w, .End(.Late(s.rounds)), false)
     assert s.told(mut w, .End(.Anyway), false)
 }
+test "quitting starts over when the alert closed without an answer" {
+    let w = settings.samples.SettingsWorld.new()
+    let s = choosing(mut w)
+    assert !s.told(mut w, .Do(.Quit), false) && !s.told(mut w, .End(.Late(s.rounds)), false)
+    assert s.ending is .Some(e) && e.asked
+    assert !s.told(mut w, .Do(.Quit), false) && s.ending is .Some(e) && !e.asked
+    // It asks again if the disk still takes too long.
+    assert !s.told(mut w, .End(.Late(s.rounds)), false) && s.ending is .Some(e) && e.asked
+    assert s.told(mut w, .Settings([]), true)
+}

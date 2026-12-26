@@ -259,7 +259,7 @@ priv fn Life.answer(mut l: Life, choice: Choice) {
         let path = match l.s.leaving { .Some(w) => match w.what { .Tab(path) => path.clone(), _ => "" }, .None => "" }
         l.give_up(path)
     }
-    l.say(.Answer(choice))
+    l.say(.Answer(choice, l.s.rounds))
 }
 /// What is wrong, or "".
 priv fn Life.fault(l: Life) -> str {

@@ -7,8 +7,8 @@ namespace code
     Trash { path: str, undoes: Option<core.Ticket> }
 }
 /// `saving` is once the person chose Save. It goes on when everything is on disk.
-/// The question was about `asked`.
-struct Leave { what: Leaving, saving: bool = false, asked: Vec<str> = [] }
+/// The question was about `asked`, and `round` is its number.
+struct Leave { what: Leaving, round: u64, saving: bool = false, asked: Vec<str> = [] }
 
 /// The open files with edits that `what` would lose.
 priv fn State.at_stake(s: State, what: Leaving) -> Vec<str> {
@@ -26,8 +26,11 @@ priv fn State.at_stake(s: State, what: Leaving) -> Vec<str> {
 fn State.leave(
     mut s: State, move what: Leaving, mut cmds: ui.Cmds<Msg>
 ) needs { code.project.Look, code.project.Trash, code.project.Recents, settings.Service } {
-    // The question is on screen already.
-    if s.leaving is .Some(_) { return }
+    let saves = match s.leaving { .Some(l) => l.saving, .None => false }
+    if saves { return }
+    // An alert can close without an answer, and that is no reason to stay forever. Should it still be on screen, its
+    // answer doesn't count for the next question.
+    s.leaving = .None
     if what is .Open(root) && root == s.project.root && !s.is_moving() { return }
     let all = s.at_stake(what)
     if all.is_empty() {
@@ -36,11 +39,13 @@ fn State.leave(
     }
     let open = [path.clone() for path in all if !(s.project.at(path) is .Some(i) && s.project.files[i].is_saving())]
     let waits = open.is_empty()
-    s.leaving = .Some(Leave { what: move what, saving: waits, asked: open.clone() })
+    s.rounds += 1
+    let round = s.rounds
+    s.leaving = .Some(Leave { what: move what, round, saving: waits, asked: open.clone() })
     if waits { return }
     let names = [code.project.name_of(path) for path in open]
     if s.leaving is .Some(l) && l.what is .Trash { path, .. } {
-        cmds.alert(trash_question(path, names))
+        cmds.alert(trash_question(path, names, round))
         return
     }
     let title = if names.len() == 1 {
@@ -48,9 +53,9 @@ fn State.leave(
     } else { "Do you want to save the changes you made to ${names.len()} files?" }
     let lost = "Your changes will be lost if you don’t save them."
     let ask = ui.Alert.new<Msg>(title, if names.len() == 1 { lost } else { "${std.text.join(names, "\n")}\n\n$lost" })
-    ask.button(if names.len() == 1 { "Save" } else { "Save All" }, .Normal, .Answer(.Save))
-    ask.button("Don’t Save", .Destructive, .Answer(.Drop))
-    ask.button("Cancel", .Cancel, .Answer(.Stay))
+    ask.button(if names.len() == 1 { "Save" } else { "Save All" }, .Normal, .Answer(.Save, round))
+    ask.button("Don’t Save", .Destructive, .Answer(.Drop, round))
+    ask.button("Cancel", .Cancel, .Answer(.Stay, round))
     cmds.alert(move ask)
 }
 

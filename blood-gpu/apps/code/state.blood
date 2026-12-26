@@ -32,7 +32,8 @@ pub enum Msg {
     /// What only means something while a project is open. Without one nothing happens.
     In(ProjectMsg)
     /// The answer to the question whether to save.
-    Answer(Choice)
+    /// It counts only for the last question, the one with this number.
+    Answer(Choice, u64)
     Look(ui.Appearance), ToggleHud
     /// About quitting, while the last settings are being saved.
     End(EndMsg)
@@ -115,8 +116,9 @@ pub struct State {
     quick: Quick = Quick {}
     leaving: Option<Leave> = .None
     ending: Option<Ending> = .None
-    /// How often quitting has waited, and whether the person wants to quit without what isn't saved.
+    /// How often leaving has asked and quitting has waited.
     rounds: u64 = 0
+    /// The person wants to quit without what isn't saved.
     anyway: bool = false
     /// Gets the keyboard once it is on screen.
     wants: Option<ui.Id> = .None

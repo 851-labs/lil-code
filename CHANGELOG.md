@@ -57,6 +57,7 @@
 - Find commands by a few of their letters, with the ones you ran lately first, in the Metal prototype.
 - Show two sets of icons in Miso UI: calm ones for trees, in gray and in color, and over 300 colorful ones for files and folders.
 - Make, rename and delete files and folders in the explorer of Miso Code, with a right click or the keyboard, and undo it with Command-Z. Deleted ones go to the Trash.
+- Close, open and quit in Miso Code also after a question about unsaved changes closed without an answer. It asks again.
 - Undo the right step in the explorer of Miso Code when something else was renamed while a file was still being saved.
 - Ask before Miso Code quits when its last settings couldn’t be saved or take too long.
 - Fill the corners of rounded boxes up to their border, so no dark sliver shows beside a blurred bar, in the Metal prototype.
