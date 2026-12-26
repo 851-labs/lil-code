@@ -159,6 +159,7 @@ priv fn State.commands(s: State) -> Vec<kit.commands.Command> {
         out.push(kit.commands.Command.new("recent-$i", s.title_of(.Folder(s.recent[i].clone()))))
     }
     for c in s.app_commands() { out.push(c.clone()) }
+    for c in s.dot_commands() { out.push(c.clone()) }
     let clear = kit.commands.Command.new("recent-clear", "Clear Menu")
     clear.available = !s.recent.is_empty()
     out.push(move clear)
@@ -183,7 +184,7 @@ priv fn State.menus_of(s: State) -> Vec<block.Menu> {
         .Line
         does(.GetInfo), does(.QuickLook), does(.Share), .Line
         does(.Rename), does(.Duplicate), does(.Alias), does(.Original), does(.Compress)
-        does(.Tags), .Line
+        .Line, .Row { title: "Tags", commands: s.dot_entries() }, does(.Tags), .Line
         does(.Favor), .Line
         does(.Trash), does(.PutBack), does(.Erase), does(.EmptyTrash), does(.Eject), .Line, does(.Find)
     ]

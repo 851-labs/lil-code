@@ -8,9 +8,11 @@
 /// - Header: `[MENU_WIRE_VERSION: u8]`
 /// - `MENU_TAG_ITEM`: `[tag: u8][flags: u8][id: u32 LE][label_len: u16 LE][label UTF-8]`
 ///   followed by `[key_code: u32 LE][mods: u16 LE]` when `flags & MENU_FLAG_HAS_KEY != 0`.
-///   A symbol, `[len: u16 LE][name UTF-8]`, comes last when `flags & MENU_FLAG_HAS_SYMBOL != 0`.
+///   A symbol, `[len: u16 LE][name UTF-8]`, follows when `flags & MENU_FLAG_HAS_SYMBOL != 0`, and its color,
+///   `[r: u8][g: u8][b: u8]`, comes last when `flags & MENU_FLAG_TINTED != 0`.
 /// - `MENU_TAG_LINE`: `[tag: u8]`
 /// - `MENU_TAG_SUBMENU_START`: `[tag: u8][label_len: u16 LE][label UTF-8][symbol_len: u16 LE][symbol UTF-8]`
+/// - `MENU_TAG_ROW_START`: `[tag: u8][label_len: u16 LE][label UTF-8]`, closed as a submenu is
 /// - `MENU_TAG_SUBMENU_END`: `[tag: u8]`
 /// - `MENU_TAG_HEADER`: `[tag: u8][label_len: u16 LE][label UTF-8]`
 /// - `MENU_TAG_STANDARD`: `[tag: u8][command: u8]`
@@ -32,6 +34,8 @@ pub const MENU_TAG_SUBMENU_END: u8 = 4u8
 pub const MENU_TAG_HEADER: u8 = 5u8
 /// Wire tag for a command macOS carries out itself (`MenuNode.Standard`).
 pub const MENU_TAG_STANDARD: u8 = 6u8
+/// Wire tag opening a row of symbols (`MenuNode.SubmenuStart` with `row`).
+pub const MENU_TAG_ROW_START: u8 = 7u8
 
 /// Item flag indicating the item can be activated.
 pub const MENU_FLAG_ENABLED: u8 = 1u8
@@ -39,12 +43,14 @@ pub const MENU_FLAG_ENABLED: u8 = 1u8
 pub const MENU_FLAG_CHECKED: u8 = 2u8
 /// Item flag indicating a `[key_code: u32 LE][mods: u16 LE]` suffix follows the label bytes.
 pub const MENU_FLAG_HAS_KEY: u8 = 4u8
-/// Item flag indicating a symbol name ends the record.
+/// Item flag indicating a symbol name follows.
 pub const MENU_FLAG_HAS_SYMBOL: u8 = 8u8
 /// Item flag indicating the item destroys something and is drawn in red.
 pub const MENU_FLAG_DESTRUCTIVE: u8 = 16u8
 /// Item flag indicating the item works while the window has a sheet.
 pub const MENU_FLAG_APP_WIDE: u8 = 32u8
+/// Item flag indicating that the symbol has a color of its own.
+pub const MENU_FLAG_TINTED: u8 = 64u8
 
 /// Maximum allowed submenu nesting depth (root is depth `0`).
 pub const MAX_MENU_DEPTH: u8 = 8u8
@@ -55,14 +61,14 @@ pub const MAX_MENU_LABEL_BYTES: u64 = 256u64
 /// Maximum wire payload byte length accepted by `decode_menu`.
 ///
 /// Derived from 1 version byte plus `MAX_MENU_NODES` maximally sized keyed items
-/// (1 tag + 1 flags + 4 id + 2 label_len + 4 key_code + 2 mods + 2 symbol_len, and two texts).
-pub const MAX_MENU_WIRE_BYTES: u64 = 1u64 + MAX_MENU_NODES * (16u64 + 2u64 * MAX_MENU_LABEL_BYTES)
+/// (1 tag + 1 flags + 4 id + 2 label_len + 4 key_code + 2 mods + 2 symbol_len + 3 tint, and two texts).
+pub const MAX_MENU_WIRE_BYTES: u64 = 1u64 + MAX_MENU_NODES * (19u64 + 2u64 * MAX_MENU_LABEL_BYTES)
 
 priv const MENU_MODS_MASK: u16 = 0x000Fu16
 priv const MENU_INVALID_MODS_MASK: u16 = ~MENU_MODS_MASK
 priv const MENU_INVALID_FLAGS_MASK: u8 = ~(
     MENU_FLAG_ENABLED | MENU_FLAG_CHECKED | MENU_FLAG_HAS_KEY | MENU_FLAG_HAS_SYMBOL | MENU_FLAG_DESTRUCTIVE
-        | MENU_FLAG_APP_WIDE
+        | MENU_FLAG_APP_WIDE | MENU_FLAG_TINTED
 )
 
 // --- Scalar validation & shortcut helpers ---
@@ -191,6 +197,9 @@ priv fn menu_sanitize_label(label: str) -> str {
 
 // --- Declarative menu builder ---
 
+/// The color of a symbol in a menu, in sRGB.
+@derive(Copy, Eq, Show) pub struct MenuTint { pub r: u8, pub g: u8, pub b: u8 }
+
 /// One node in a linear pre-order menu stream emitted by `Menu` or returned by `decode_menu`.
 @derive(Eq, Show)
 pub enum MenuNode {
@@ -202,11 +211,14 @@ pub enum MenuNode {
         pub checked: bool
         /// The name of an SF Symbol, or empty.
         pub symbol: str = ""
+        /// The symbol's own color, or it has that of the text.
+        pub tint: Option<ui.MenuTint> = .None
         pub destructive: bool = false
         pub app_wide: bool = false
     }
     Line
-    SubmenuStart { pub label: str, pub symbol: str = "" }
+    /// With `row` its items are symbols side by side in the menu itself, and their titles are only spoken.
+    SubmenuStart { pub label: str, pub symbol: str = "", pub row: bool = false }
     SubmenuEnd
     Header { pub label: str }
     Standard { pub command: ui.MenuCommand }
@@ -237,6 +249,7 @@ priv struct ItemMarks {
     enabled: bool
     checked: bool
     symbol: str
+    tint: Option<ui.MenuTint>
     destructive: bool
     app_wide: bool
 }
@@ -374,8 +387,8 @@ priv fn Menu.edit_last<Msg>(mut m: ui.Menu<Msg>, edit: |mut ItemMarks| -> ()) {
         std.NotFound {} => return
     }
     let next: ui.MenuNode = match move prev {
-        ui.MenuNode.Item { id, label, chord, enabled, checked, symbol, destructive, app_wide } => {
-            let marks = ItemMarks { chord, enabled, checked, symbol: move symbol, destructive, app_wide }
+        ui.MenuNode.Item { id, label, chord, enabled, checked, symbol, tint, destructive, app_wide } => {
+            let marks = ItemMarks { chord, enabled, checked, symbol: move symbol, tint, destructive, app_wide }
             edit(mut marks)
             ui.MenuNode.Item {
                 id
@@ -384,6 +397,7 @@ priv fn Menu.edit_last<Msg>(mut m: ui.Menu<Msg>, edit: |mut ItemMarks| -> ()) {
                 enabled: marks.enabled
                 checked: marks.checked
                 symbol: marks.symbol.clone()
+                tint: marks.tint
                 destructive: marks.destructive
                 app_wide: marks.app_wide
             }
@@ -422,6 +436,15 @@ pub fn Menu.checked<Msg>(mut m: ui.Menu<Msg>, on: bool) {
 pub fn Menu.symbol<Msg>(mut m: ui.Menu<Msg>, name: str) {
     let clean = menu_sanitize_label(name)
     m.edit_last { mut marks => marks.symbol = clean.clone() }
+}
+
+/// Gives the symbol of the immediately preceding item this color, as the dots of tags have. A menu has no
+/// transparent symbols.
+pub fn Menu.tint<Msg>(mut m: ui.Menu<Msg>, color: ui.Color) {
+    let tint = ui.MenuTint {
+        r: ui.linear_to_srgb_u8(color.r), g: ui.linear_to_srgb_u8(color.g), b: ui.linear_to_srgb_u8(color.b)
+    }
+    m.edit_last { mut marks => marks.tint = .Some(tint) }
 }
 
 /// Draws the icon of the file or app at `path`, which begins with a slash, before the title of the immediately
@@ -477,13 +500,22 @@ pub fn Menu.menu<Msg>(mut m: ui.Menu<Msg>, label: str, body: |mut ui.Menu<Msg>| 
 
 /// Like `Menu.menu`, with the SF Symbol `symbol` before the title.
 pub fn Menu.menu_with<Msg>(mut m: ui.Menu<Msg>, label: str, symbol: str, body: |mut ui.Menu<Msg>| -> ()) {
+    m.nest(ui.MenuNode.SubmenuStart { label: menu_sanitize_label(label), symbol: menu_sanitize_label(symbol) }, body)
+}
+
+/// Appends a row of symbols, such as the colors to choose from. Each item in it needs a symbol. Its title is spoken
+/// and not shown. A menu that the app draws itself shows the row as a submenu.
+pub fn Menu.row<Msg>(mut m: ui.Menu<Msg>, label: str, body: |mut ui.Menu<Msg>| -> ()) {
+    m.nest(ui.MenuNode.SubmenuStart { label: menu_sanitize_label(label), row: true }, body)
+}
+
+priv fn Menu.nest<Msg>(mut m: ui.Menu<Msg>, move start: ui.MenuNode, body: |mut ui.Menu<Msg>| -> ()) {
     m.last_item = .None
     if m.depth >= ui.MAX_MENU_DEPTH || m.nodes.len() + m.reserved_ends + 2u64 > ui.MAX_MENU_NODES {
         m.overflowed = true
         return
     }
-    let clean: str = menu_sanitize_label(label)
-    m.nodes.push(ui.MenuNode.SubmenuStart { label: move clean, symbol: menu_sanitize_label(symbol) })
+    m.nodes.push(move start)
     m.depth += 1u8
     m.reserved_ends += 1u64
     body(mut m)
@@ -572,9 +604,10 @@ pub fn Menu.encode<Msg>(m: ui.Menu<Msg>, mut out: std.bytes.Bytes) {
     let i: u64 = 0u64
     while i < nodes.len() {
         match nodes[i] {
-            ui.MenuNode.Item { id, label, chord, enabled, checked, symbol, destructive, app_wide } => {
+            ui.MenuNode.Item { id, label, chord, enabled, checked, symbol, tint, destructive, app_wide } => {
                 let flags: u8 = 0u8
                 if !symbol.is_empty() { flags = flags | ui.MENU_FLAG_HAS_SYMBOL }
+                if tint is .Some(_) { flags = flags | ui.MENU_FLAG_TINTED }
                 if destructive { flags = flags | ui.MENU_FLAG_DESTRUCTIVE }
                 if app_wide { flags = flags | ui.MENU_FLAG_APP_WIDE }
                 if enabled { flags = flags | ui.MENU_FLAG_ENABLED }
@@ -595,14 +628,15 @@ pub fn Menu.encode<Msg>(m: ui.Menu<Msg>, mut out: std.bytes.Bytes) {
                     out.push_u16_le(c.mods & MENU_MODS_MASK)
                 }
                 if !symbol.is_empty() { menu_push_text(mut out, symbol) }
+                if tint is .Some(t) { for part in [t.r, t.g, t.b] { out.push_byte(part) } }
             }
             ui.MenuNode.Line => {
                 out.push_byte(ui.MENU_TAG_LINE)
             }
-            ui.MenuNode.SubmenuStart { label, symbol } => {
-                out.push_byte(ui.MENU_TAG_SUBMENU_START)
+            ui.MenuNode.SubmenuStart { label, symbol, row } => {
+                out.push_byte(if row { ui.MENU_TAG_ROW_START } else { ui.MENU_TAG_SUBMENU_START })
                 menu_push_text(mut out, label)
-                menu_push_text(mut out, symbol)
+                if !row { menu_push_text(mut out, symbol) }
             }
             ui.MenuNode.SubmenuEnd => {
                 out.push_byte(ui.MENU_TAG_SUBMENU_END)
@@ -758,20 +792,28 @@ pub fn decode_menu(bytes: [u8]) -> Vec<ui.MenuNode> fails { ui.MenuDecodeError }
                 .None
             }
             let symbol: str = if (flags & ui.MENU_FLAG_HAS_SYMBOL) != 0u8 { menu_take_text(bytes, mut pos)? } else { "" }
+            let tint: Option<ui.MenuTint> = if (flags & ui.MENU_FLAG_TINTED) != 0u8 {
+                if n - pos < 3u64 { fail .Truncated { at: pos } }
+                pos += 3u64
+                .Some(ui.MenuTint { r: bytes[pos - 3u64], g: bytes[pos - 2u64], b: bytes[pos - 1u64] })
+            } else {
+                .None
+            }
             seen_ids.push(id)
             nodes.push(ui.MenuNode.Item {
-                id, label: move label, chord, enabled, checked, symbol: move symbol
+                id, label: move label, chord, enabled, checked, symbol: move symbol, tint
                 destructive: (flags & ui.MENU_FLAG_DESTRUCTIVE) != 0u8
                 app_wide: (flags & ui.MENU_FLAG_APP_WIDE) != 0u8
             })
         } else if tag == ui.MENU_TAG_LINE {
             nodes.push(ui.MenuNode.Line)
-        } else if tag == ui.MENU_TAG_SUBMENU_START {
+        } else if tag == ui.MENU_TAG_SUBMENU_START || tag == ui.MENU_TAG_ROW_START {
             if depth >= ui.MAX_MENU_DEPTH { fail .TooDeep { max: ui.MAX_MENU_DEPTH } }
             let label: str = menu_take_text(bytes, mut pos)?
-            let symbol: str = menu_take_text(bytes, mut pos)?
+            let row: bool = tag == ui.MENU_TAG_ROW_START
+            let symbol: str = if row { "" } else { menu_take_text(bytes, mut pos)? }
             depth += 1u8
-            nodes.push(ui.MenuNode.SubmenuStart { label: move label, symbol: move symbol })
+            nodes.push(ui.MenuNode.SubmenuStart { label: move label, symbol: move symbol, row })
         } else if tag == ui.MENU_TAG_SUBMENU_END {
             if depth == 0u8 { fail .UnmatchedSubmenuEnd }
             depth -= 1u8

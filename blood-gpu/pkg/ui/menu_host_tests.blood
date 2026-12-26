@@ -324,6 +324,12 @@ test "everything a menu can hold survives the wire" {
     m.item("Rename…", 1u8)
     m.key(ui.cmd("r"))
     m.symbol("pencil")
+    m.row("Tags") { mut row =>
+        row.item("Red", 4u8)
+        row.symbol("circle.fill")
+        row.tint(ui.Color.srgb(255u8, 0u8, 128u8, 1.0))
+        row.checked(true)
+    }
     m.menu_with("Move", "folder") { mut sub => sub.item("None", 2u8); sub.checked(true) }
     m.line()
     m.standard(.Copy)
@@ -333,11 +339,13 @@ test "everything a menu can hold survives the wire" {
     m.enabled(false)
     let back = ui.decode_menu(m.encode_bytes().view_of())?
     assert back.view_of() == m.nodes()
+    assert back[2] is .SubmenuStart { row, .. } && row
+    assert back[3] is .Item { tint, .. } && tint == .Some(ui.MenuTint { r: 255, g: 0, b: 128 })
     let msgs: Vec<u8> = []
     let choices = m.into_choices(mut msgs)
     let offer = ui.engine.Offer<u8> { choices: move choices, msgs: move msgs }
-    assert offer.message(2u32) == .Some(2u8) && offer.message(2u32) == .Some(2u8)
-    assert offer.message(3u32) is .None && offer.message(4u32) is .None && offer.message(0u32) is .None
+    assert offer.message(3u32) == .Some(2u8) && offer.message(3u32) == .Some(2u8)
+    assert offer.message(2u32) == .Some(4u8) && offer.message(4u32) is .None && offer.message(5u32) is .None && offer.message(0u32) is .None
 }
 
 test "an item can carry the icon of an app by its path" {

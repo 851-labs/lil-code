@@ -74,6 +74,8 @@ pub enum Entry {
     Edits { command: str, text: ui.MenuCommand }
     /// Commands in a menu of their own. An empty name is a line.
     Sub { title: str, commands: Vec<str> }
+    /// Commands as symbols side by side, for colors. Each needs a symbol. Nothing without commands.
+    Row { title: str, commands: Vec<str> }
 }
 
 /// Where a block is drawn.
@@ -103,6 +105,10 @@ pub fn Offer.fill<Msg: std.Storable>(
                 // The messages are made first: a menu keeps nothing that is borrowed.
                 let ready: Vec<(str, Msg)> = [(id.clone(), run(id.clone())) for id in commands]
                 m.menu(title) { mut inner => o.fill_sub(std.mem.take(mut ready), mut inner, map) }
+            }
+            .Row { title, commands } => if !commands.is_empty() {
+                let ready: Vec<(str, Msg)> = [(id.clone(), run(id.clone())) for id in commands]
+                m.row(title) { mut inner => o.fill_sub(std.mem.take(mut ready), mut inner, map) }
             }
         }
     }

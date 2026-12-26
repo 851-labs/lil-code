@@ -94,3 +94,26 @@ test "tags show as dots beside names, and a screen reader says them" {
         assert marks_of(i, kit.palette(true)).colors.len() == 1
     }
 }
+
+test "the dots of a menu give a tag to all chosen files, and take it from them once all have it" {
+    for look in [file_explorer.views.Look.Icons, .List] {
+        let d = opened(look)
+        d.page.disks[0].blocks[1].choose_files(["$TAGGED_IN/Lease.pdf", "$TAGGED_IN/Taxes"], d.scene.now_ns)
+        run(mut d, 1, "nothing")
+        let find = d.page.disks[0].blocks[1].dot_commands()
+        let .Some(at) = find.find_index({ c => c.title == "Red" }) else { assert false }
+        let id = find[at].id.clone()
+        assert find[at].available && !find[at].checked && find[at].tint is .Some(_)
+        run(mut d, 1, id)
+        assert tags(d, "Lease.pdf") == ["Red"] && tags(d, "Taxes") == ["Red"]
+        assert d.page.disks[0].blocks[1].dot_commands()[at].checked
+        run(mut d, 1, id)
+        assert tags(d, "Lease.pdf").is_empty() && tags(d, "Taxes").is_empty()
+        run(mut d, 1, "undo")
+        assert tags(d, "Lease.pdf") == ["Red"] && tags(d, "Taxes") == ["Red"]
+        // Nothing is chosen, so nothing can get one.
+        run(mut d, 1, "deselect-all")
+        let none = d.page.disks[0].blocks[1].dot_commands()
+        assert !none[at].available && !none[at].checked
+    }
+}

@@ -261,6 +261,7 @@ static void push_answer(uint64_t host, uint32_t kind, uint32_t id, uint32_t toke
 @property uint32_t kind, token, number;
 @property bool enabled, destructive, app_wide;
 @property NSString *symbol;
+@property NSColor *tint;  // Of the symbol, on the selection too.
 @end
 @implementation UiMenuPick
 @end
@@ -341,7 +342,7 @@ static void paint_menu_item(NSMenuItem *item, UiMenuPick *pick, bool red) {
     red = red && pick.enabled;
     item.attributedTitle = red ? [[NSAttributedString alloc] initWithString:item.title attributes:@{
         NSForegroundColorAttributeName : NSColor.systemRedColor, NSFontAttributeName : [NSFont menuFontOfSize:0] }] : nil;
-    item.image = menu_symbol(pick.symbol, red ? NSColor.systemRedColor : nil);
+    item.image = menu_symbol(pick.symbol, pick.tint ?: (red ? NSColor.systemRedColor : nil));
 }
 
 // The keys of ui.tokens as AppKit writes them in a key equivalent.
@@ -416,6 +417,10 @@ static NSMenu *read_menu(Wire *w, NSString *title, uint64_t host, uint32_t kind,
                     | ((mods & 4) ? NSEventModifierFlagControl : 0) | ((mods & 8) ? NSEventModifierFlagCommand : 0);
             }
             if (flags & 8) pick.symbol = wire_text(w, 2);
+            if (flags & 64) {
+                uint32_t r = wire_number(w, 1), g = wire_number(w, 1), b = wire_number(w, 1);
+                pick.tint = [NSColor colorWithSRGBRed:r / 255.0 green:g / 255.0 blue:b / 255.0 alpha:1];
+            }
             item.representedObject = pick;
             paint_menu_item(item, pick, pick.destructive);
             [menu addItem:item];
@@ -427,6 +432,13 @@ static NSMenu *read_menu(Wire *w, NSString *title, uint64_t host, uint32_t kind,
             bool names_app = kind == UI_ANSWER_BAR && title.length == 0 && menu.numberOfItems == 0;
             if (names_app) g_declared_name = item.title;
             item.submenu = read_menu(w, item.title, host, kind, token);
+            [menu addItem:item];
+        } else if (tag == 7) {
+            NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:wire_text(w, 2) action:nil keyEquivalent:@""];
+            item.submenu = read_menu(w, item.title, host, kind, token);
+            item.submenu.presentationStyle = NSMenuPresentationStylePalette;
+            // The app says what is checked, and macOS would otherwise check only one.
+            item.submenu.selectionMode = NSMenuSelectionModeSelectAny;
             [menu addItem:item];
         } else if (tag == 5) {
             [menu addItem:[NSMenuItem sectionHeaderWithTitle:wire_text(w, 2)]];

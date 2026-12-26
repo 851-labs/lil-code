@@ -22,6 +22,8 @@ pub struct Command {
     pub title: str
     pub group: str = ""
     pub symbol: kit.Symbol = .None
+    /// The symbol's own color in a menu.
+    pub tint: Option<ui.Color> = .None
     /// The palette finds these too.
     pub keywords: str = ""
     pub usual: Vec<Binding> = []
@@ -61,6 +63,7 @@ pub fn Command.item<Msg>(c: Command, mut m: ui.Menu<Msg>, map: Keymap, move msg:
     m.item(if single { c.title.clone() } else { map.tip(c.id, c.title) }, move msg)
     if first is .Some(keys) && single { m.key(keys.chords()[0].menu()) }
     if !(c.symbol is .None) { kit.menu_symbol(mut m, c.symbol) }
+    if c.tint is .Some(color) { m.tint(color) }
     m.enabled(c.available)
     m.checked(c.checked)
 }

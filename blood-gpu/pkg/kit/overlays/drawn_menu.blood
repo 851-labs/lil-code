@@ -619,7 +619,8 @@ priv fn drawn_face<Msg>(mut v: ui.View<Msg>, node: ui.MenuNode, r: DrawnRow, h: 
     let symbol = symbol_of(node)
     if !symbol.is_empty() {
         let x = DRAWN_PAD + (if r.check { TICK_W } else { 0.0 }) + 8.0
-        menu_mark(mut v, "symbol", symbol, x, 13.0, h, if red && on { ink } else { quiet })
+        let own = if node is .Item { tint: .Some(t), .. } { ui.Color.srgb(t.r, t.g, t.b, 1.0) } else { quiet }
+        menu_mark(mut v, "symbol", symbol, x, 13.0, h, if red && on { ink } else { own })
     }
 }
 

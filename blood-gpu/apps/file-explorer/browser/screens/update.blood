@@ -355,7 +355,14 @@ fn State.file_menu(s: State) -> ui.Menu<Msg> {
     s.with_apps(mut m)
     s.add_to(mut m, [Act.PutBack, Act.Trash, Act.Erase])
     s.add_to(mut m, [Act.GetInfo, Act.Rename, Act.Compress, Act.Duplicate, Act.Alias, Act.Original, Act.QuickLook])
-    s.add_to(mut m, [Act.Tags])
+    let dots = s.dot_commands()
+    if s.can(.Tags) && !dots.is_empty() {
+        m.line()
+        m.row("Tags") { mut row =>
+            for c in dots { c.item(mut row, kit.commands.Keymap.new([]), .Run(c.id.clone())) }
+        }
+        m.item(s.command(Act.Tags).title, .Run(Act.Tags.id()))
+    } else { s.add_to(mut m, [Act.Tags]) }
     s.add_to(mut m, [Act.Copy, Act.CopyPath, Act.Share])
     s.add_to(mut m, [Act.NewFolderWith])
     m
@@ -410,6 +417,10 @@ priv fn State.perform(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec
     if command.starts_with("group-") {
         s.order.group = by_called(command[6..command.len()])
         s.arrange()
+        return []
+    }
+    if s.dot_called(command) is .Some(name) {
+        s.toggle_dot(name)
         return []
     }
     if s.app_called(command) is .Some(app) {

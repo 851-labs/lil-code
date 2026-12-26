@@ -98,6 +98,67 @@ fn State.answer_tagger(
     if !was_open || s.tagger.is_open() { return }
     let files = std.mem.take(mut s.tagger.files)
     let work = [(f.path.clone(), f.now.clone()) for f in files if f.now != f.old]
+    s.begin_tags(move work)
+}
+
+/// So many dots are in a menu, as in the Finder.
+priv const DOTS: u64 = 7
+/// The tags of the side bar that have a color, for the dots.
+priv fn State.dots(s: State) -> Vec<file_explorer.browser.Tag> {
+    let out: Vec<file_explorer.browser.Tag> = []
+    for at in s.places {
+        if out.len() < DOTS && at.look is .Tag(color) && !(color is .None) {
+            out.push(file_explorer.browser.Tag { name: at.title.clone(), color })
+        }
+    }
+    out
+}
+/// A command for each dot, checked if every chosen file has that tag. It copies no file, as it is asked for often.
+fn State.dot_commands(s: State) -> Vec<kit.commands.Command> {
+    let dots = s.dots()
+    let on = s.count_chosen() > 0 && !(s.spot is .Trash)
+    let all = [on for _ in dots]
+    if on {
+        let _ = s.any_chosen({ i =>
+            for n in 0..dots.len() { if !i.tags.any({ t => t.name == dots[n].name }) { all[n] = false } }
+            // Nothing is left to find out.
+            !all.any({ one => one })
+        })
+    }
+    // Colors in a menu are the same in light and dark.
+    let p = kit.palette(false)
+    let out: Vec<kit.commands.Command> = []
+    for n in 0..dots.len() {
+        let c = kit.commands.Command.new("dot-$n", dots[n].name)
+        c.symbol = .CircleFill
+        c.tint = .Some(tag_color(dots[n].color, p))
+        c.available = on
+        c.checked = all[n]
+        out.push(move c)
+    }
+    out
+}
+fn State.dot_entries(s: State) -> Vec<str> { ["dot-$n" for n in 0..s.dots().len()] }
+fn State.dot_called(s: State, command: str) -> Option<str> {
+    let dots = s.dots()
+    for n in 0..dots.len() { if command == "dot-$n" { return .Some(dots[n].name.clone()) } }
+    .None
+}
+/// Every chosen file gets the tag, or loses it if all have it.
+fn State.toggle_dot(mut s: State, name: str) needs { file_explorer.browser.Jobs } {
+    let chosen = s.chosen()
+    let all = chosen.all({ path => s.item(path) is .Some(i) && i.tags.any({ t => t.name == name }) })
+    if !all { return s.add_tag(name, chosen) }
+    let work: Vec<(str, Vec<file_explorer.browser.Tag>)> = []
+    for path in chosen {
+        let i = s.item(path) ?? continue
+        work.push((path.clone(), [t.clone() for t in i.tags if t.name != name]))
+    }
+    s.begin_tags(move work)
+}
+priv fn State.begin_tags(
+    mut s: State, move work: Vec<(str, Vec<file_explorer.browser.Tag>)>
+) needs { file_explorer.browser.Jobs } {
     if work.is_empty() { return }
     let title = "Tags of ${named([w.0.clone() for w in work])}"
     s.begin(.Tag(move work), title, .Nothing)
@@ -117,9 +178,7 @@ fn State.add_tag(mut s: State, name: str, paths: Vec<str>) needs { file_explorer
         tags.push(tag.clone())
         work.push((path.clone(), move tags))
     }
-    if work.is_empty() { return }
-    let title = "Tags of ${named([w.0.clone() for w in work])}"
-    s.begin(.Tag(move work), title, .Nothing)
+    s.begin_tags(move work)
 }
 
 /// What the list opens beside. It is there also without the toolbar.

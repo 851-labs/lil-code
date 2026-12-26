@@ -117,6 +117,13 @@ test "Hide and Quit name the app, not its first window" {
     }
 }
 
+test "A row in a menu has symbols side by side, each in its own color" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        assert passes("menu_rows")?
+    }
+}
+
 test "An input method hears when the caret moves on the screen" {
     if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
