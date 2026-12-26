@@ -227,10 +227,11 @@ fn Knob.paint<Msg>(k: Knob, mut v: ui.View<Msg>, x: f32, y: f32, p: kit.Palette)
 }
 
 /// What a wheel event of the box around the content does. Content that fits passes it on to what is
-/// around the box. `.None` is for events that aren't about scrolling.
+/// around the box, and so does content at its end (see `leaves`). `.None` is for events that aren't about scrolling.
 pub fn Held.input(h: Held, e: ui.InputEvent) -> Option<ui.Reply<HeldMsg>> {
     let ui.InputKind.Wheel { dx, dy, precise, phase, momentum } = e.kind else { return .None }
     if h.most() <= 0.0 && !(h.roll is .Held { .. }) || dx.abs() > dy.abs() { return .Some(.Pass) }
+    if h.leaves(dy, phase, momentum, e.time_ns) { return .Some(.Pass) }
     .Some(.Send(.Wheel { by: dy, precise, phase, momentum, at_ns: e.time_ns }))
 }
 

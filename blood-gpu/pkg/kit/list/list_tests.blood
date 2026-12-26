@@ -293,3 +293,20 @@ test "a theme's rows grow under a list that is scrolled, and shrink back" {
     assert r.held.all == 1200.0
     assert Heights.of([28.0, 24.0]).grown(4.0).top(2) == 60.0
 }
+
+test "a mouse wheel goes on with the page once the list has been at its end for a moment" {
+    let s = State.new("Numbers")
+    s.show([Item.new("$i", "Row $i") for i in 0..20])
+    let d = kit.testing.Desk.open(W, H, Tall { list: move s })
+    let page = ui.key("page")
+    d.send(.Move { x: 50.0, y: 40.0 })
+    d.send(.Wheel { x: 50.0, y: 40.0, dy: 2000.0 })
+    d.wait(200)
+    assert d.shows("Row 19") && d.scene.scroll_of(page) == 0.0
+    d.send(.Wheel { x: 50.0, y: 40.0, dy: 20.0 })
+    d.wait(300)
+    assert d.scene.scroll_of(page) == 0.0
+    d.send(.Wheel { x: 50.0, y: 40.0, dy: 20.0 })
+    d.wait(300)
+    assert d.scene.scroll_of(page) == 20.0
+}

@@ -251,8 +251,13 @@ priv fn State.draw_head<M: std.Clone>(
             _ => .Pass
         }
     }
+    // The titles have the keys.
+    v.skip_tab()
     v.keep_focus()
 }
+
+/// How far a focus ring reaches out of what it is around.
+priv const RING: f32 = 3.0
 
 priv fn State.draw_title<M: std.Clone>(
     s: State, mut v: ui.View<M>, c: kit.reorder.Carry, p: kit.Palette, q: Place, left: f32, send: |move Msg| -> M,
@@ -290,6 +295,10 @@ priv fn State.draw_title<M: std.Clone>(
         kit.chevron(mut v, if down { 1.0 } else { 3.0 }, ARROW, ink)
         v.end(move turned)
     }
+    // The titles touch, so the focus ring goes inside.
+    let ringed = ui.Style { radius: p.m.radii.row, focus_for: node }
+    let inner = ui.Rect.new(RING, RING, std.num.max(seen - RING * 2.0, 0.0), HEAD - RING * 2.0 - 1.0)
+    kit.ornament(mut v, "ring", inner, ringed) { mut _v => }
     v.end(move whole)
     v.end(move g)
     v.describe_role(.Button)
