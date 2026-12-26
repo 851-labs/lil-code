@@ -81,13 +81,9 @@ void files_resolve(uint64_t handle, uint64_t ticket, const uint8_t *path, size_t
 }
 
 static id property_of(int file, const char *name) {
-    ssize_t size = fgetxattr(file, name, NULL, 0, 0, 0);
-    if (size <= 0 || size > 1 << 20) return nil;
-    NSMutableData *data = [NSMutableData dataWithLength:(NSUInteger)size];
-    size = fgetxattr(file, name, data.mutableBytes, data.length, 0, 0);
-    if (size <= 0) return nil;
-    data.length = (NSUInteger)size;
-    return [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL];
+    int why;
+    NSData *data = extra_of(file, name, &why);
+    return data ? [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL] : nil;
 }
 static void add_text(MisoNews *n, NSString *text) {
     // A 0 ends each.
@@ -331,11 +327,9 @@ static bool fits_words(const Visit *v, uint64_t what, NSString *text, NSArray<NS
     if (file < 0) return false;
     bool fits = false;
     if (what == FIND_TAG) {
-        id tags = property_of(file, "com.apple.metadata:_kMDItemUserTags");
-        if ([tags isKindOfClass:NSArray.class])
-            for (id tag in tags)
-                fits = fits || ([tag isKindOfClass:NSString.class] &&
-                                [[tag componentsSeparatedByString:@"\n"][0] isEqualToString:text]);
+        bool whole;
+        for (NSString *tag in tags_of(file, &whole))
+            fits = fits || [[tag componentsSeparatedByString:@"\n"][0] isEqualToString:text];
     } else fits = fgetxattr(file, "com.apple.lastuseddate#PS", NULL, 0, 0, 0) > 0;
     close(file);
     return fits;

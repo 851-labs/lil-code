@@ -130,6 +130,10 @@ int item_read_at(MisoFiles *f, MisoNews *into, const Held *h, const char *path);
 int items_read(MisoFiles *f, uint64_t ticket, const char *folder, bool (^piece)(MisoNews *));
 // Free and all bytes of the volume around `path`.
 void add_room(MisoNews *into, NSString *path);
+// What an open file has under this name. Nil with 0 if it has none, or else nil and why it can't be read.
+NSData *extra_of(int file, const char *name, int *why);
+// The tags of an open file, each "Red\n6". `whole` says whether these are all: some can't be read or told.
+NSArray<NSString *> *tags_of(int file, bool *whole);
 // Whether what is there is one of ours, or nothing for a person.
 bool item_is_ours(const char *name);
 

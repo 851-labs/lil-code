@@ -55,6 +55,33 @@ test "an original that changed after its copy stays" {
         assert codes.0 != 0
     }
 }
+test "an original stays when a part of it can't be read any more, so that nobody knows whether it was copied" {
+    provide { std.sys.Host, Mac, Hands, Shovel } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        let files = camp.fence().files()
+        let said: Vec<str> = []
+        // One that can't be opened, one that opens and can't be listed, and one that is listed and tells nothing.
+        for mode in ["000", "444", "600"] {
+            let _ = sh(home, "mkdir -p f/in; echo old > f/in/a")
+            let copied: [u64; 2] = [0u64; 2]
+            assert Hands.copy(files, 1, "$home/f", "$home/g", mut copied) == 0
+            // The copy doesn't have it, and nobody can see that.
+            let _ = sh(home, "echo new > f/in/b; touch -r g/in f/in; chmod $mode f/in; true")
+            let code = provide { BoxPerson(home, "${camp.data}/trash") } {
+                remove(files, .new(1), .Moved { from: "$home/f", to: "$home/g", id: file_explorer.browser.Id {} })
+            }
+            if code == 0 || Hands.check(files, "$home/f", "$home/g") == 0 { said.push("$mode is no reason") }
+            if sh(home, "chmod 755 f/in; cat f/in/a f/in/b") != "old\nnew\n" { said.push("$mode lost something") }
+            let _ = sh(home, "rm -r f g")
+        }
+        Mac.stop(files)
+        Mac.free(files)
+        assert std.text.join(said, ", ") == ""
+    }
+}
 test "an original stays when its copy is gone or another by the time it would be deleted" {
     provide { std.sys.Host, Mac, Hands, Shovel } {
         let dir = std.r#test.TempDir.with_prefix("miso-files")?

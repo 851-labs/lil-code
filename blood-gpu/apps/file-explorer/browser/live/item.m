@@ -123,19 +123,52 @@ static void extras_of(int file, bool *tags, bool *used) {
         *used = *used || strcmp(names + i, USED) == 0;
     }
 }
-static NSData *extra_of(int file, const char *name) {
-    char some[4096];
-    ssize_t n = fgetxattr(file, name, some, sizeof some, 0, 0);
-    return n > 0 ? [NSData dataWithBytes:some length:(size_t)n] : nil;
+NSData *extra_of(int file, const char *name, int *why) {
+    *why = 0;
+    // It can grow between the two questions.
+    for (int i = 0; i < 10; i++) {
+        ssize_t size = fgetxattr(file, name, NULL, 0, 0, 0);
+        if (size == 0 || (size < 0 && errno == ENOATTR)) return nil;
+        if (size < 0 || size > 1 << 20) {
+            *why = size < 0 ? errno : EFBIG;
+            return nil;
+        }
+        NSMutableData *data = [NSMutableData dataWithLength:(NSUInteger)size];
+        size = fgetxattr(file, name, data.mutableBytes, data.length, 0, 0);
+        if (size > 0) {
+            data.length = (NSUInteger)size;
+            return data;
+        }
+        if (size < 0 && errno != ERANGE && errno != ENOATTR) break;
+    }
+    *why = errno ?: EIO;
+    return nil;
 }
-// "Red\n6" for each tag, with a 0 after it.
-static void add_tags(MisoNews *into, int file) {
-    NSData *data = extra_of(file, TAGS);
-    if (!data) return;
+NSArray<NSString *> *tags_of(int file, bool *whole) {
+    int why;
+    NSData *data = extra_of(file, TAGS, &why);
+    NSMutableArray<NSString *> *out = [NSMutableArray new];
+    *whole = !why;
+    if (!data) return out;
     NSArray *tags = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL];
-    if (![tags isKindOfClass:NSArray.class]) return;
+    if (![tags isKindOfClass:NSArray.class]) {
+        *whole = false;
+        return out;
+    }
     for (NSString *tag in tags) {
-        if (![tag isKindOfClass:NSString.class]) continue;
+        // Any program can write half a character, which has no UTF-8, or a 0, which ends a tag here.
+        const char *text = [tag isKindOfClass:NSString.class] ? tag.UTF8String : NULL;
+        bool told = text && strlen(text) == [tag lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+        if (told) [out addObject:tag];
+        // More than a name and a color is nothing that could be written again.
+        *whole = *whole && told && text[0] && [tag componentsSeparatedByString:@"\n"].count <= 2;
+    }
+    return out;
+}
+// Each tag with a 0 after it.
+static void add_tags(MisoNews *into, int file) {
+    bool whole;
+    for (NSString *tag in tags_of(file, &whole)) {
         const char *text = tag.UTF8String;
         [into->text appendBytes:text length:strlen(text) + 1];
     }
@@ -203,7 +236,9 @@ static void add_item(MisoFiles *f, MisoNews *into, int folder, const char *at, c
                    ? openat(folder, at, O_EVTONLY | O_SYMLINK | O_CLOEXEC | O_NONBLOCK) : -1;
     bool has_tags = false, was_used = false;
     if (file >= 0) extras_of(file, &has_tags, &was_used);
-    NSData *used = was_used ? extra_of(file, USED) : nil;
+    // Without it, nobody knows when that was.
+    int unread;
+    NSData *used = was_used ? extra_of(file, USED, &unread) : nil;
     if (used.length >= sizeof opened) memcpy(&opened, used.bytes, sizeof opened);
 
     uint64_t stamp = mix(mix(0, (uint64_t)it->modified.tv_sec), (uint64_t)it->modified.tv_nsec);
@@ -279,17 +314,19 @@ int item_read(MisoFiles *f, MisoNews *into, const char *path, bool gone) {
     return why;
 }
 
-// The same for `jobs.blood`, which can't wait for news. Fills in how long the text is.
+// The same for `jobs.blood`, which can't wait for news. Fills in how long the text is, also with E2BIG, when it needs
+// more room.
 int32_t files_item(uint64_t handle, const uint8_t *path, size_t length, uint64_t *numbers, size_t count, uint8_t *text,
                    size_t room, uint64_t *used, size_t one) {
     @autoreleasepool {
         MisoNews *n = [MisoNews kind:NEWS_FOUND ticket:0];
         int why = item_read(files_of(handle), n, text_of(path, length).UTF8String, false);
         if (why) return why;
-        if (count != ITEM_NUMBERS || one != 1 || n->text.length > room) return E2BIG;
+        if (count != ITEM_NUMBERS || one != 1) return EINVAL;
+        used[0] = n->text.length;
+        if (n->text.length > room) return E2BIG;
         memcpy(numbers, n->numbers.bytes, n->numbers.length);
         memcpy(text, n->text.bytes, n->text.length);
-        used[0] = n->text.length;
         return 0;
     }
 }

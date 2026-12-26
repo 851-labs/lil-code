@@ -106,12 +106,20 @@ fn tag_text(tags: Vec<file_explorer.browser.Tag>) -> str {
     out
 }
 
+/// `E2BIG` of `errno.h`.
+priv const NO_ROOM: i32 = 7
 /// What is at a path, or why nobody knows.
 fn item_at(files: u64, path: str) -> file_explorer.browser.Item needs { Mac } fails { file_explorer.browser.Fault } {
     let numbers: [u64; 17] = [0u64; 17]
     let text: Vec<u8> = Vec.filled(16_384, 0)
     let used: [u64; 1] = [0u64]
     let code = Mac.item(files, path, mut numbers, mut text, mut used)
+    // Many tags need more, and can have become more since.
+    for _ in 0..10 {
+        if code != NO_ROOM { break }
+        text = Vec.filled(used[0] * 2, 0)
+        code = Mac.item(files, path, mut numbers, mut text, mut used)
+    }
     if code != 0 { fail fault_of(code) }
     let (items, _, _) = items_of(numbers, text, 1)
     items[0].clone()

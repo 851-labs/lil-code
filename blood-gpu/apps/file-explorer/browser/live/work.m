@@ -620,8 +620,16 @@ int32_t files_tag(uint64_t handle, const uint8_t *path, size_t length, const uin
         if (file < 0) return EACCES;
         NSMutableArray<NSString *> *all = [[text_of(tags, tags_length) componentsSeparatedByString:@"\0"] mutableCopy];
         [all removeObject:@""];
+        // What can't be read would be lost, and nobody could take it back.
+        bool whole;
+        tags_of(file, &whole);
         uint8_t finder[32] = {0};
-        fgetxattr(file, XATTR_FINDERINFO_NAME, finder, sizeof finder, 0, 0);
+        if (!whole) why = EFTYPE;
+        else if (fgetxattr(file, XATTR_FINDERINFO_NAME, finder, sizeof finder, 0, 0) < 0 && errno != ENOATTR) why = errno;
+        if (why) {
+            close(file);
+            return why;
+        }
         int color = 0;
         for (NSString *tag in all) {
             int one = [tag componentsSeparatedByString:@"\n"].lastObject.intValue;
