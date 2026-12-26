@@ -135,7 +135,16 @@ priv fn State.draw_bar(s: State, w: f32, skip: f32, p: kit.Palette, mut v: ui.Vi
     let line = p.line(.Title3)
     let room = std.num.max(0.0, from - title_x - TITLE_GAP)
     let title = kit.shorten(mut v, s.title(), font, room, .Middle)
+    let title_w = std.num.min(room, v.measure_text(title, font) + 1.0)
     kit.place_text(mut v, "title", title, ui.Rect.new(title_x, (block.BAR - line) / 2.0, room, line), font, p.label, 1)
+    kit.place(mut v, "of title", ui.Rect.new(title_x, (block.BAR - line) / 2.0, title_w, line)) { mut v =>
+        v.stack("press", ui.Box { w: .Fixed(title_w), h: .Fixed(line), style: v.style(ui.Style {}) }) { mut _v => }
+        v.on_input() { move e =>
+            if e.kind is .Down { button, .. } && (button is .Right || button is .Left && (e.mods.cmd || e.mods.ctrl)) {
+                .Menu(.TitleMenu)
+            } else { .Pass }
+        }
+    }
     // Where its buttons are, or the end of the bar if that has no room for them.
     let (share_x, tags_x) = if trail.len() == bar.trail.len() {
         let g: view block.Group = trail[trail.len() - 1]
@@ -206,7 +215,9 @@ priv fn State.draw_path(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 /// The folders from the disk to what is chosen, or to the folder that is shown.
 fn State.steps(s: State) -> Vec<kit.bars.Step> {
     let one = s.chosen_one()
-    let at = match one { .Some(path) => path, .None => match s.folder() { .Some(path) => path, .None => "" } }
+    s.steps_to(match one { .Some(path) => path, .None => s.folder() ?? "" })
+}
+fn State.steps_to(s: State, at: str) -> Vec<kit.bars.Step> {
     if at.is_empty() { return [] }
     let out: Vec<kit.bars.Step> = [kit.bars.Step {
         id: "/", title: "Macintosh HD", symbol: .Custom { name: "internaldrive", width: 18.0 }

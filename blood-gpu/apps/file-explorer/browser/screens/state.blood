@@ -14,6 +14,10 @@ pub enum Msg {
     Carry(kit.reorder.CarryMsg)
     Path(kit.bars.BarMsg)
     Run(str)
+    /// So many steps back or ahead in the history.
+    Leap { back: bool, steps: u64 }
+    /// The menu of the title, with the folders that this one lies in.
+    TitleMenu
     OpenWith(str)
     /// News of Quick Look, of this browser or another.
     Looked(file_explorer.outside.Looked)
@@ -88,6 +92,8 @@ pub struct State {
     priv listing: Option<file_explorer.browser.Listing> = .None
     priv back: Vec<Visit> = []
     priv ahead: Vec<Visit> = []
+    /// The folders of Go > Recent Folders, the last one first.
+    priv recent: Vec<str> = []
 
     priv places: Vec<file_explorer.browser.Place> = []
     priv homes: file_explorer.browser.Homes = file_explorer.browser.Homes {}
@@ -187,6 +193,7 @@ pub fn State.new(at: file_explorer.browser.Spot, clock: file_explorer.browser.Cl
 pub fn State.like(s: State, at: file_explorer.browser.Spot) -> State {
     let new = State.new(at, s.clock)
     new.look = s.look
+    new.recent = s.recent.clone()
     new.viewing = s.viewing.like()
     new.grid.set_look(s.grid.look())
     new.order = s.order

@@ -135,6 +135,16 @@ fn State.resize(mut s: State, larger: bool) {
 
 fn State.group_menu(s: State) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
+    s.add_groups(mut m)
+    m
+}
+fn State.add_sorts(s: State, mut m: ui.Menu<Msg>) {
+    for by in file_explorer.browser.By.values() {
+        m.item(by_title(by), .Sort(by))
+        m.checked(s.order.by == by)
+    }
+}
+fn State.add_groups(s: State, mut m: ui.Menu<Msg>) {
     m.item("None", .Group(.None))
     m.checked(s.order.group is .None)
     m.line()
@@ -142,7 +152,6 @@ fn State.group_menu(s: State) -> ui.Menu<Msg> {
         m.item(by_title(by), .Group(.Some(by)))
         m.checked(s.order.group == .Some(by))
     }
-    m
 }
 fn State.set_option(mut s: State, m: OptionMsg, mut cmds: ui.Cmds<Msg>)
     needs { file_explorer.browser.Folders, file_explorer.views.Service } {
@@ -160,10 +169,7 @@ fn State.set_option(mut s: State, m: OptionMsg, mut cmds: ui.Cmds<Msg>)
         .Groups => cmds.pop_up(s.group_menu())
         .Sorts => {
             let menu = ui.Menu.new<Msg>()
-            for by in file_explorer.browser.By.values() {
-                menu.item(by_title(by), .Sort(by))
-                menu.checked(s.order.by == by)
-            }
+            s.add_sorts(mut menu)
             cmds.pop_up(move menu)
         }
         .Texts => {

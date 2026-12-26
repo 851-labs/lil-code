@@ -5,7 +5,7 @@ namespace file_explorer.browser.screens
 pub fn State.offer(s: State) -> block.Offer {
     block.Offer {
         about: s.about()
-        commands: s.commands(), places: s.keyboard(), menus: menus(), bar: s.bar(), leave: s.leave()
+        commands: s.commands(), places: s.keyboard(), menus: s.menus_of(), bar: s.bar(), leave: s.leave()
     }
 }
 
@@ -15,7 +15,9 @@ pub fn State.about(s: State) -> block.About {
 }
 /// Among columns it is the title of the one with the keyboard.
 fn State.title(s: State) -> str {
-    let spot = if s.folder() is .Some(path) { file_explorer.browser.Spot.Folder(path) } else { s.spot.clone() }
+    s.title_of(if s.folder() is .Some(path) { file_explorer.browser.Spot.Folder(path) } else { s.spot.clone() })
+}
+fn State.title_of(s: State, spot: file_explorer.browser.Spot) -> str {
     for p in s.places { if p.spot == spot { return p.title.clone() } }
     match spot {
         .Folder(path) => if path == "/" { "Macintosh HD" } else { file_explorer.browser.typed(file_explorer.browser.name_of(path)) }
@@ -152,6 +154,12 @@ priv fn State.commands(s: State) -> Vec<kit.commands.Command> {
         if by_key(by) is .Some(key) { group = group.keys("ctrl+cmd+$key") }
         out.push(move group)
     }
+    for i in 0..s.recent.len() {
+        out.push(kit.commands.Command.new("recent-$i", s.title_of(.Folder(s.recent[i].clone()))))
+    }
+    let clear = kit.commands.Command.new("recent-clear", "Clear Menu")
+    clear.available = !s.recent.is_empty()
+    out.push(move clear)
     let none = kit.commands.Command.new("group-none", "None").keys("ctrl+cmd+0")
     none.checked = s.order.group is .None
     out.push(move none)
@@ -159,7 +167,10 @@ priv fn State.commands(s: State) -> Vec<kit.commands.Command> {
 }
 
 priv fn does(a: Act) -> block.Entry { .Does(a.id()) }
-priv fn menus() -> Vec<block.Menu> {
+priv fn State.menus_of(s: State) -> Vec<block.Menu> {
+    let recent: Vec<str> = ["recent-$i" for i in 0..s.recent.len()]
+    if !recent.is_empty() { recent.push("") }
+    recent.push("recent-clear")
     let sorts = ["sort-${by_id(b)}" for b in file_explorer.browser.By.values()]
     let groups: Vec<str> = ["group-none", ""]
     for b in file_explorer.browser.By.values() { groups.push("group-${by_id(b)}") }
@@ -186,7 +197,8 @@ priv fn menus() -> Vec<block.Menu> {
         block.Menu { title: "Go", entries: [
             does(.Back), does(.Forward), does(.Enclosing), .Line
             does(.Recents), does(.Documents), does(.Desktop), does(.Downloads), does(.Home), does(.Computer)
-            does(.Applications), does(.Utilities), .Line, does(.GoTo)
+            does(.Applications), does(.Utilities), .Line
+            .Sub { title: "Recent Folders", commands: move recent }, .Line, does(.GoTo)
         ] }
     ]
 }
@@ -199,12 +211,15 @@ priv fn State.button(s: State, a: Act, move symbol: kit.Symbol, name: str) -> bl
 fn State.bar(s: State) -> block.Bar {
     let groups = s.button(.Groups, .Custom { name: "square.grid.3x1.below.line.grid.1x2", width: 17.0 }, "Group")
     groups.opens = true
+    let (back, forward) = (s.button(.Back, .ChevronBackward, "Back"), s.button(.Forward, .ChevronForward, "Forward"))
+    back.menu = true
+    forward.menu = true
     let more = s.button(.Actions, .Ellipsis, "More")
     more.opens = false
     block.Bar {
-        lead: [block.Group { id: "history", label: "History", each: 36.0, lines: true, buttons: [
-            s.button(.Back, .ChevronBackward, "Back"), s.button(.Forward, .ChevronForward, "Forward")
-        ] }]
+        lead: [block.Group {
+            id: "history", label: "History", each: 36.0, lines: true, buttons: [move back, move forward]
+        }]
         trail: [
             block.Group { id: "views", label: "View", each: 40.0, lines: true, buttons: [
                 s.button(.AsIcons, .SquareGrid2x2, "Icons"), s.button(.AsList, .ListBullet, "List")

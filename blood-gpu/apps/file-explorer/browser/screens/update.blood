@@ -6,6 +6,7 @@ pub fn State.start(mut s: State) needs {
     file_explorer.browser.Folders, file_explorer.views.Service, file_explorer.pictures.Service
 } {
     s.settle_view(0)
+    s.was_in(s.spot.clone())
     s.pictures = file_explorer.pictures.Service.source()
     file_explorer.browser.Folders.places()
     s.show_order()
@@ -57,6 +58,7 @@ fn State.move_to(mut s: State, move to: Visit, mut cmds: ui.Cmds<Msg>) needs { f
     let Visit { spot, chosen } = move to
     if !(spot is .Search(_)) { s.end_search() }
     s.spot = move spot
+    s.was_in(s.spot.clone())
     s.next = .Choose(move chosen)
     s.look_there()
     s.show_side(cmds.now())
@@ -123,7 +125,18 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
             }
             s.slide.put(kit.panes.Widths { left: s.side_width })
         }
-        .Bar(b) => return s.perform(b.command, mut cmds)
+        .Bar(b) => {
+            if b.menu {
+                cmds.context_menu(s.history_menu(b.command == Act.Back.id()))
+                return []
+            }
+            return s.perform(b.command, mut cmds)
+        }
+        .Leap { back, steps } => s.leap(back, steps, mut cmds)
+        .TitleMenu => {
+            let m = s.title_menu()
+            if !m.is_empty() { cmds.context_menu(move m) }
+        }
         .Run(command) => return s.perform(command, mut cmds)
         .Go(spot) => s.go(move spot, mut cmds)
         .Carry(m) => s.hold(move m, mut cmds)
@@ -343,6 +356,9 @@ fn State.file_menu(s: State) -> ui.Menu<Msg> {
 fn State.folder_menu(s: State) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     s.add_to(mut m, [Act.NewFolder, Act.GetInfo, Act.Paste])
+    if !m.is_empty() { m.line() }
+    m.menu("Group By") { mut m => s.add_groups(mut m) }
+    m.menu("Sort By") { mut m => s.add_sorts(mut m) }
     s.add_to(mut m, [Act.PathBar, Act.StatusBar, Act.Hidden, Act.ViewOptions])
     m
 }
@@ -384,6 +400,12 @@ priv fn State.perform(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec
     if command.starts_with("group-") {
         s.order.group = by_called(command[6..command.len()])
         s.arrange()
+        return []
+    }
+    if command.starts_with("recent-") {
+        if command == "recent-clear" { s.recent = [] } else if s.recent_called(command) is .Some(path) {
+            s.go(.Folder(path), mut cmds)
+        }
         return []
     }
     if act_called(command) is .Some(a) { s.act(a, mut cmds) } else { [] }

@@ -1,0 +1,56 @@
+/// Where a browser was: the menus of Back and Forward, the folders of the last while, and the way up from the title.
+namespace file_explorer.browser.screens
+
+/// As many as the Finder has.
+priv const RECENT_MOST: u64 = 10
+/// More than this makes no menu that anybody reads.
+priv const STEPS_MOST: u64 = 20
+
+/// A folder that was shown is the first of the recent ones.
+fn State.was_in(mut s: State, spot: file_explorer.browser.Spot) {
+    let .Folder(path) = spot else { return }
+    s.recent.retain { p => p != path }
+    kit.reorder.put_item(mut s.recent, 0, path.clone())
+    if s.recent.len() > RECENT_MOST { let _ = s.recent.try_pop() }
+}
+fn State.recent_called(s: State, command: str) -> Option<str> {
+    for i in 0..s.recent.len() { if command == "recent-$i" { return .Some(s.recent[i].clone()) } }
+    .None
+}
+
+/// The places that Back or Forward lead to, the next one first.
+fn State.history_menu(s: State, back: bool) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    let all: view Vec<Visit> = if back { s.back } else { s.ahead }
+    let n = all.len()
+    for i in 0..std.num.min(n, STEPS_MOST) {
+        m.item(s.title_of(all[n - 1 - i].spot), .Leap { back, steps: i + 1 })
+    }
+    m
+}
+/// The places on the way are passed as if each step had been taken by itself.
+fn State.leap(mut s: State, back: bool, steps: u64, mut cmds: ui.Cmds<Msg>) needs { file_explorer.browser.Folders } {
+    let from = s.here()
+    // The menu may be older than the history.
+    let steps = std.num.min(steps, if back { s.back.len() } else { s.ahead.len() })
+    for i in 0..steps {
+        let next = if back { s.back.try_pop() } else { s.ahead.try_pop() }
+        let .Some(to) = move next else { return }
+        let last = i + 1 == steps
+        let passed = std.mem.replace(mut from, Visit { spot: to.spot.clone(), chosen: to.chosen.clone() })
+        if back { s.ahead.push(move passed) } else { s.back.push(move passed) }
+        if last { return s.move_to(move to, mut cmds) }
+    }
+}
+
+/// The folder that is shown and those that it lies in, up to the disk.
+fn State.title_menu(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    let steps = s.steps_to(s.folder() ?? "")
+    for i in 0..steps.len() {
+        let step: view kit.bars.Step = steps[steps.len() - 1 - i]
+        m.item(step.title, .Go(.Folder(step.id.clone())))
+        m.symbol("${step.symbol.name()}")
+    }
+    m
+}

@@ -27,6 +27,8 @@ pub struct Button {
     pub enabled: bool = true
     pub chosen: bool = false
     pub opens: bool = false
+    /// A right click asks for a menu.
+    pub menu: bool = false
 }
 /// With the title of its command, and off when that is.
 pub fn Button.of(c: kit.commands.Command, move symbol: kit.Symbol) -> Button {
@@ -56,8 +58,8 @@ pub fn fitting(groups: [Group], room: f32) -> u64 {
     n
 }
 
-/// The command of a button that was pressed.
-@derive(Eq) pub struct Press { pub command: str }
+/// The command of a button that was pressed, or whose `menu` was asked for.
+@derive(Eq) pub struct Press { pub command: str, pub menu: bool = false }
 
 /// Draws capsules side by side from `x` in a row `BAR` high.
 pub fn draw_groups(mut v: ui.View<Press>, groups: [Group], x: f32, p: kit.Palette) {
@@ -73,8 +75,11 @@ pub fn draw_groups(mut v: ui.View<Press>, groups: [Group], x: f32, p: kit.Palett
         ]
         let look = kit.ToolbarGroup { w, h, divider: g.lines }
         kit.place(mut v, g.id, ui.Rect.new(left, (BAR - h) / 2.0, w, h)) { mut v =>
-            kit.toolbar_group(mut v, "group", g.label, actions, look, p) { k =>
-                Press { command: g.buttons[k].command.clone() }
+            kit.toolbar_group_menus(
+                mut v, "group", g.label, actions, look, p, { k => Press { command: g.buttons[k].command.clone() } }
+            ) { k =>
+                let b: view Button = g.buttons[k]
+                if b.menu { .Some(Press { command: b.command.clone(), menu: true }) } else { .None }
             }
         }
         left += w + GAP

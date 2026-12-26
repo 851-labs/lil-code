@@ -1,0 +1,58 @@
+/// The menus of Back and Forward, of the title, and Go > Recent Folders.
+namespace file_explorer.browser.screens
+
+priv fn labels(m: ui.Menu<Msg>) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in m.nodes() { if n is .Item { label, .. } { out.push(label.clone()) } }
+    out
+}
+priv fn recent_titles(s: State) -> Vec<str> {
+    [c.title.clone() for c in s.offer().commands if c.id.starts_with("recent-")]
+}
+
+test "the menus of Back and Forward go several steps at once, and the places between are passed" {
+    let d = opened(.Icons)
+    for name in ["Taxes", "Recipes", "Travel"] { d.say(Told { at: 1, msg: .Go(.Folder("$HOME/Documents/$name")) }) }
+    let s: view State = d.page.disks[0].blocks[1]
+    assert labels(s.history_menu(true)) == ["Recipes", "Taxes", "Documents"] && labels(s.history_menu(false)) == []
+    d.say(Told { at: 1, msg: .Leap { back: true, steps: 3 } })
+    let s: view State = d.page.disks[0].blocks[1]
+    assert s.spot == .Folder("$HOME/Documents") && labels(s.history_menu(false)) == ["Taxes", "Recipes", "Travel"]
+    d.say(Told { at: 1, msg: .Leap { back: false, steps: 2 } })
+    let s: view State = d.page.disks[0].blocks[1]
+    assert s.spot == .Folder("$HOME/Documents/Recipes") && labels(s.history_menu(true)) == ["Taxes", "Documents"]
+    // A menu that was open meanwhile may ask for more steps than there are.
+    d.say(Told { at: 1, msg: .Leap { back: false, steps: 9 } })
+    assert d.page.disks[0].blocks[1].spot == .Folder("$HOME/Documents/Travel")
+}
+
+test "a right click on Back and a Command-click on the title open their menus" {
+    let d = opened(.Icons)
+    d.say(Told { at: 0, msg: .Go(.Folder("$HOME/Documents/Taxes")) })
+    let r = d.place("Back")
+    d.right_click_at(r.x + r.w / 2.0, r.y + r.h / 2.0)
+    d.frames(2)
+    assert d.scene.menus.popup is .Some(_)
+
+    let d = opened(.Icons)
+    d.say(Told { at: 0, msg: .Go(.Folder("$HOME/Documents/Taxes")) })
+    // The title begins right after the buttons.
+    let r = d.place("Forward")
+    d.host(ui.engine.HostEvent {
+        kind: ui.engine.EV_DOWN, mods: ui.engine.mac_mod_bits(ui.Mods { cmd: true }), t_ns: d.scene.now_ns
+        a: ((r.x + r.w + 20.0) * 16.0).to_i32(), b: ((r.y + r.h / 2.0) * 16.0).to_i32()
+    })
+    d.frames(2)
+    assert d.scene.menus.popup is .Some(_)
+    assert labels(d.page.disks[0].blocks[0].title_menu()) == ["Taxes", "Documents", "sam", "Home", "Macintosh HD"]
+}
+
+test "the folders of the last while are in the Go menu, the last first, until it is cleared" {
+    let d = opened(.Icons)
+    for name in ["Taxes", "Recipes", "Taxes"] { d.say(Told { at: 1, msg: .Go(.Folder("$HOME/Documents/$name")) }) }
+    assert recent_titles(d.page.disks[0].blocks[1]) == ["Taxes", "Recipes", "Documents", "Clear Menu"]
+    run(mut d, 1, "recent-2")
+    assert d.page.disks[0].blocks[1].spot == .Folder("$HOME/Documents")
+    run(mut d, 1, "recent-clear")
+    assert recent_titles(d.page.disks[0].blocks[1]) == ["Clear Menu"]
+}
