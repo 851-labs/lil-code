@@ -70,7 +70,7 @@ pub fn SidebarLayout.rows(l: SidebarLayout, app: App, drop_targets: bool) -> Vec
                     let name = first.host_name()
                     list.add(l, app, group, name)
                 }
-                _ => ()
+                .Pinned | .Main | .Archived | .Custom(_) => ()
             }
         }
     }

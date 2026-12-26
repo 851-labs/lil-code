@@ -161,7 +161,7 @@ priv fn live.link.Snapshot.row(
             let (id, folder) = if move approval is .Some(a) { (a.approval_id, a.cwd) } else { ("", details.clone()) }
             row.status = .Approval { id, summary, folder, details }
         }
-        _ => ()
+        .Completed | .Failed | .Cancelled | .Interrupted | .Unknown => ()
     }
     if t.state() is .Waiting && w.questions.get_view(t.thread_id) is .Some(q) { row.status = .Question(q.shown()) }
     if selected == t.thread_id && page is .Some(p) { row.messages = p.messages() }
