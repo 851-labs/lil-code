@@ -113,12 +113,17 @@ priv fn App.set_draft(mut app: App, move draft: model.conversation.Draft) -> Vec
     let effects: Vec<Effect> = [.Changed]
     if app.connected {
         if app.state.locked() {
-            // While an account or folder is being checked, only the text of a new conversation can change.
-            if !app.state.accepts_draft_edits() || app.selected is .Some(_) { return [] }
-            draft = model.conversation.Draft { text: draft.text.clone(), ..app.fresh.clone() }
-            app.drafts.edit_while_connecting(draft.text)
+            // While an account or folder is being checked, only the text can change.
+            if !app.state.accepts_draft_edits() { return [] }
+            draft = model.conversation.Draft { text: draft.text.clone(), ..app.draft().to_owned() }
+            app.drafts.write(draft.text, app.selected)
         } else {
-            let _ = app.drafts.edit(draft.input(), app.selected, app.grant())
+            match app.drafts.edit(draft.input(), app.selected, app.grant()) {
+                .Whole => ()
+                .TextOnly => {
+                    draft = model.conversation.Draft { text: draft.text.clone(), ..app.draft().to_owned() }
+                }
+            }
         }
         effects.append_move(app.drafts.save_soon())
     }

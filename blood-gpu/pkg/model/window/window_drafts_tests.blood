@@ -13,22 +13,22 @@ priv fn saving(effects: Vec<Effect>) -> str {
     }
 }
 
-test "permissions and selection are checked before the editor changes" {
+test "an edit that isn't allowed keeps its text, and the access and place there were" {
     let d = editor(model.workspace.SavedWindow {})
     let worktree = model.conversation.Input { text: "Review", worktree: true, access: .Ask }
-    assert !d.edit(worktree, .None, model.conversation.Grant { approvals: true })
-    assert !d.edit(worktree, .None, model.conversation.Grant { project: true })
-    assert !d.edit(worktree, .Some(.new("other")), model.conversation.Grant { project: true, approvals: true })
-    assert !d.edit(
-        model.conversation.Input { worktree: true }, .None, model.conversation.Grant { project: true, approvals: true }
-    )
-    assert d.revision == 0
-    assert d.edit(worktree, .None, model.conversation.Grant { project: true, approvals: true })
+    let everything = model.conversation.Grant { project: true, approvals: true }
+    for (input, grant) in [
+        (worktree.clone(), model.conversation.Grant { approvals: true })
+        (worktree.clone(), model.conversation.Grant { project: true })
+        (model.conversation.Input { text: "No access", worktree: true }, everything)
+    ] {
+        assert d.edit(input, .None, grant) == Edited.TextOnly
+        assert d.input(.None) == (model.workspace.SavedDraft { text: input.text.clone() })
+    }
+    assert d.edit(worktree, .None, everything) == Edited.Whole
     d.select(.Some(.new("reply")))
-    assert d.edit(
-        model.conversation.Input { worktree: true, access: .Ask }, .Some(.new("reply"))
-        model.conversation.Grant { project: true, approvals: true }
-    )
+    let reply = model.conversation.Input { worktree: true, access: .Ask }
+    assert d.edit(reply, .Some(.new("reply")), everything) == Edited.Whole
     d.select(.None)
     // Access without text doesn't outlive its composer.
     assert d.input(.Some(.new("reply"))).access == model.conversation.Access.None
@@ -38,13 +38,13 @@ test "permissions and selection are checked before the editor changes" {
 test "a retry and a late receipt touch only the draft they belong to" {
     let d = editor(model.workspace.SavedWindow { fresh: model.workspace.SavedDraft { text: "café", access: .ReadOnly } })
     let .Some(first) = d.begin_submission(.None, "old", .None) else { fail NotFound {} }
-    d.edit_while_connecting("Must not replace a pending request")
+    d.write("café", .None)
     let .Some(retry) = d.begin_submission(.None, "new", .None) else { fail NotFound {} }
     assert retry == first
     assert first.request is .Some(r) && r.model == "old"
     // The same letters in other bytes are another message.
     let next = model.conversation.Input { text: "cafe\u{301}", ..first.input() }
-    assert d.edit(next, .None, model.conversation.Grant { project: true })
+    assert d.edit(next, .None, model.conversation.Grant { project: true }) == Edited.Whole
     assert d.value.fresh.request.is_none()
     assert !d.acknowledge(first, .None)
     assert !d.reject_stale(first, .None)
@@ -65,7 +65,7 @@ test "a retry keeps the original turn and a conflict needs new consent" {
     let .Some(replacement) = d.begin_submission(.Some(.new("t")), "ignored", .Some(.new("b"))) else { fail NotFound {} }
     assert replacement.request != original.request
     d.select(.None)
-    d.edit_while_connecting("Keep this")
+    d.write("Keep this", .None)
     assert d.acknowledge(replacement, .Some(.new("t")))
     assert !d.value.threads.contains("t")
     assert d.value.fresh.text == "Keep this"
@@ -73,10 +73,10 @@ test "a retry keeps the original turn and a conflict needs new consent" {
 
 test "a flush waits for the save before it" {
     let d = editor(model.workspace.SavedWindow {})
-    d.edit_while_connecting("first")
+    d.write("first", .None)
     assert saving(d.save_soon()) == "wait 1"
     assert saving(d.save_due(1)) == "save first"
-    d.edit_while_connecting("last")
+    d.write("last", .None)
     assert d.flush().is_empty()
     assert saving(d.saved(true)) == "flush last"
     assert d.saved(true).is_empty()
@@ -85,11 +85,11 @@ test "a flush waits for the save before it" {
 
 test "everything asked for during a save becomes one more save, which flushes if any of it did" {
     let d = editor(model.workspace.SavedWindow {})
-    d.edit_while_connecting("first")
+    d.write("first", .None)
     assert saving(d.save_due(1)) == "save first"
-    d.edit_while_connecting("second")
+    d.write("second", .None)
     assert d.flush().is_empty()
-    d.edit_while_connecting("third")
+    d.write("third", .None)
     assert d.save_due(3).is_empty() && d.save_due(3).is_empty()
     assert saving(d.saved(true)) == "flush third"
     assert d.saved(true).is_empty() && !d.busy()
@@ -97,22 +97,22 @@ test "everything asked for during a save becomes one more save, which flushes if
 
 test "an outdated wait saves nothing and samples never save" {
     let d = editor(model.workspace.SavedWindow {})
-    d.edit_while_connecting("a")
-    d.edit_while_connecting("ab")
+    d.write("a", .None)
+    d.write("ab", .None)
     assert d.save_due(1).is_empty()
     assert saving(d.save_due(2)) == "save ab"
     let sample = WindowDrafts {}
-    sample.edit_while_connecting("a")
+    sample.write("a", .None)
     assert sample.save_soon().is_empty() && sample.flush().is_empty()
 }
 
 test "the next save recovers from a failed one" {
     let d = editor(model.workspace.SavedWindow {})
-    d.edit_while_connecting("first")
+    d.write("first", .None)
     let _ = d.save_due(1)
     let _ = d.saved(false)
     assert d.problem
-    d.edit_while_connecting("second")
+    d.write("second", .None)
     let _ = d.save_due(2)
     let _ = d.saved(true)
     assert !d.problem
@@ -137,13 +137,16 @@ test "any order of edits, sends and answers loses no text and reuses no request"
         let id = model.ThreadId.new(["", "a", "b"][r.below(3)]).known()
         let (before, revision) = (kept(d.value), d.revision)
         let old = d.input(id)
-        match r.below(6) {
+        let turn = r.below(6)
+        match turn {
             0 => d.select(id)
             1 => {
                 let access = model.conversation.Access.all()[r.below(3)]
-                if d.edit(model.conversation.Input { text: "text $step", access }, id, all) {
-                    assert d.input(id).text == "text $step" && d.input(id).request.is_none()
-                }
+                let grant = model.conversation.Grant { approvals: r.below(2) == 0, ..all }
+                let edited = d.edit(model.conversation.Input { text: "text $step", access }, id, grant)
+                assert d.input(id).text == "text $step" && d.input(id).request.is_none()
+                let kept_access = if edited == Edited.Whole { access } else { old.access }
+                assert d.input(id).access == kept_access
             }
             2 => {
                 let open = d.value.selected.clone()
@@ -169,7 +172,7 @@ test "any order of edits, sends and answers loses no text and reuses no request"
             }
         }
         if kept(d.value) != before { assert d.revision > revision }
-        if d.value.selected != id && d.input(id) != old {
+        if turn != 1 && d.value.selected != id && d.input(id) != old {
             assert d.input(id).text == old.text || d.input(id).text.is_empty()
         }
     }
@@ -184,7 +187,7 @@ test "whenever the disk is slow, one save runs at a time and the last one has ev
     for step in 0..100 {
         let effects = match r.below(4) {
             0 => {
-                d.edit_while_connecting("text $step")
+                d.write("text $step", .None)
                 d.save_soon()
             }
             1 => d.save_due(d.revision)

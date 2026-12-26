@@ -184,6 +184,8 @@ priv fn Floor.read_again(mut f: Floor) fails { std.json.Bad } {
     let w = snapshot()?
     for t in f.threads { w.threads.push(t.clone()) }
     w.generation = f.next() + 1
+    // Another version of the server may not offer approvals.
+    if f.rng.below(3) == 0 { w.commands.retain { c => c != live.sync.APPROVE } }
     let _ = f.desk.hear(.Snapshot(move w))
 }
 
@@ -192,8 +194,9 @@ priv fn Floor.person(mut f: Floor) {
     if f.windows.is_empty() { return f.open() }
     let i = f.rng.below(f.windows.len())
     let window = f.windows[i].id
-    match f.rng.below(9) {
+    match f.rng.below(10) {
         0 | 1 | 2 => f.write(i)
+        9 => f.act(window, .Access(model.conversation.Access.all()[f.rng.below(3)]))
         3 | 4 => f.act(window, .Send)
         5 => f.act(window, .RetryPending)
         6 => f.act(window, .Choose(.Account(.new(if f.rng.below(2) == 0 { "work" } else { "home" }))))
@@ -214,11 +217,14 @@ priv fn Floor.write(mut f: Floor, i: u64) {
     let text = "text ${f.next()}"
     let selected = f.windows[i].app.drafts.value.selected.clone()
     let old = f.windows[i].app.drafts.input(selected).text
+    let app = f.windows[i].app
+    let takes_text = !app.browsing() && app.state.accepts_draft_edits()
     f.act(f.windows[i].id, .Write(text.clone()))
-    if f.windows[i].app.drafts.input(selected).text == text {
-        f.texts.retain { t => t != old }
-        f.texts.push(text)
-    }
+    if !takes_text { return }
+    f.check(f.windows[i].app.draft().text == text, "typed text doesn't show")
+    f.check(f.windows[i].app.drafts.input(selected).text == text, "typed text shows but isn't kept")
+    f.texts.retain { t => t != old }
+    f.texts.push(text)
 }
 priv fn Floor.open(mut f: Floor) {
     let id = if f.windows.is_empty() {

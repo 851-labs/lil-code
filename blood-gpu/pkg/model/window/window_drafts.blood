@@ -50,22 +50,34 @@ pub fn WindowDrafts.input(d: WindowDrafts, id: Option<model.ThreadId>) -> model.
     d.value.threads.get_cloned(thread.text) ?? model.workspace.SavedDraft {}
 }
 
+/// What an edit kept. Typed text always stays, or the next snapshot would take it out of the editor.
+@derive(Copy, Eq) pub enum Edited {
+    Whole
+    /// The access or the worktree isn't allowed now, so the draft has the ones it had. It can't be sent with
+    /// those either until the person picks others.
+    TextOnly
+}
+
 /// Changing anything that is sent, access included, starts a new request.
 pub fn WindowDrafts.edit(
     mut d: WindowDrafts, input: model.conversation.Input, id: Option<model.ThreadId>, grant: model.conversation.Grant
-) -> bool {
-    if d.value.selected != id || !input.is_allowed(id is .Some(_), grant) { return false }
+) -> Edited {
+    if !input.is_allowed(id is .Some(_), grant) {
+        d.write(input.text, id)
+        return .TextOnly
+    }
     let next = model.workspace.SavedDraft.from_input(input)
     let previous = d.input(id)
     if next.matches_input(previous) { next.request = previous.request.clone() }
     d.replace(move next, id)
-    true
+    .Whole
 }
 
-/// Only the text can change while an account or folder is being checked.
-fn WindowDrafts.edit_while_connecting(mut d: WindowDrafts, text: str) {
-    if d.value.fresh.request is .Some(_) { return }
-    d.replace(model.workspace.SavedDraft { text: text.clone(), ..d.value.fresh.clone() }, .None)
+/// Changes only the text. That is all that can change while an account or folder is being checked.
+fn WindowDrafts.write(mut d: WindowDrafts, text: str, id: Option<model.ThreadId>) {
+    let previous = d.input(id)
+    if previous.text == text { return }
+    d.replace(model.workspace.SavedDraft { text: text.clone(), request: .None, ..previous }, id)
 }
 
 /// Gives the draft a request ID. A retry keeps its first ID, model and prior turn.
