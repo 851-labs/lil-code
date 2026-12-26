@@ -13,7 +13,7 @@ namespace kit
 pub struct Number {
     priv value: f64
     priv draft: Option<str> = .None
-    /// What it was before the draft, for Escape.
+    /// What it was before the draft or the drag.
     priv before: f64 = 0.0
     /// Counts the presses of the arrows.
     priv turn: u64 = 0
@@ -42,7 +42,9 @@ pub enum NumberMsg {
     Edit(str)
     /// By so many steps.
     Nudge(f64)
-    Put(f64)
+    /// The handle was taken, or is so many steps from where it was.
+    Grab
+    Drag(f64)
     /// An arrow went down, is still held, or was let go.
     Press(f64)
     Again { by: f64, turn: u64 }
@@ -84,11 +86,17 @@ priv fn number_text(x: f64, decimals: u32) -> str {
     let sign = if x < 0.0 && all > 0 { "-" } else { "" }
     if end == cut { "$sign${digits[0..cut]}" } else { "$sign${digits[0..cut]}.${digits[cut..end]}" }
 }
-/// The number in `text`, with a point or a comma.
-priv fn number_in(text: str) -> Option<f64> {
-    let plain = text.trim().replace(",", ".")
+/// The number in `text`, with a point or a comma. A comma can also stand between thousands: "1,000" is one where
+/// there are no digits after the point.
+priv fn number_in(text: str, decimals: u32) -> Option<f64> {
+    let plain = text.trim().replace(",", if has_thousands(text.trim(), decimals) { "" } else { "." })
     let x = std.num.parse_f64(plain) catch { std.Malformed { .. } => return .None }
     if x.is_finite() { .Some(x) } else { .None }
+}
+priv fn has_thousands(text: str, decimals: u32) -> bool {
+    let parts = text.split(",")
+    let whole = text.contains(".") || parts.len() > 2 || decimals == 0
+    whole && parts.len() > 1 && parts[1..parts.len()].all { x => (x.split(".")[0]).len == 3 }
 }
 
 pub fn Number.on<Msg>(
@@ -99,11 +107,12 @@ pub fn Number.on<Msg>(
         .Edit(text) => {
             if s.draft is .None { s.before = s.value }
             // A number on its way, such as "1" of "12" where the least is 8, only counts at the end.
-            if number_in(text) is .Some(x) && x >= o.min && x <= o.max { s.value = o.fit(x) }
+            if number_in(text, o.decimals) is .Some(x) && x >= o.min && x <= o.max { s.value = o.fit(x) }
             s.draft = .Some(move text)
         }
         .Nudge(by) => s.nudge(by, o)
-        .Put(x) => { s.settle(o); s.value = o.fit(x) }
+        .Grab => { s.settle(o); s.before = s.value }
+        .Drag(steps) => s.value = o.fit(s.before + steps * o.step)
         .Press(by) => {
             s.nudge(by, o)
             s.turn += 1
@@ -120,9 +129,10 @@ pub fn Number.on<Msg>(
     }
     s.value != was
 }
-/// Takes the draft for the number, or the closest one that is allowed.
+/// Takes the draft for the number, or the closest one that is allowed. A draft without a number changes nothing.
 priv fn Number.settle(mut s: Number, o: NumberField) {
-    if s.draft is .Some(text) && number_in(text) is .Some(x) { s.value = o.fit(x) }
+    let .Some(text) = s.draft else { return }
+    s.value = if number_in(text, o.decimals) is .Some(x) { o.fit(x) } else { s.before }
     s.draft = .None
 }
 priv fn Number.nudge(mut s: Number, by: f64, o: NumberField) {
@@ -152,7 +162,7 @@ pub fn number_field<Msg>(
             let spec = ui.FieldSpec { w: .Fill, h: .Fill, style: bare_field(mut v, ink, pad, p) }
             v.field("field", label, words, spec) { move t => send(.Edit(move t)) }
             v.describe_help(name, if o.problem.is_empty() { "Up and Down change it." } else { o.problem })
-            number_keys(mut v, send)
+            number_keys(mut v, s.draft is .Some(_), send)
         } else {
             v.stack("field", ui.Box { h: .Fill }) { mut v =>
                 line(mut v, words, pad.left, o.w - pad.left - pad.right, small, ink)
@@ -165,25 +175,27 @@ pub fn number_field<Msg>(
             let at = ui.Rect.new(o.w - ARROWS_W - unit, (h - p.line(.Body)) / 2.0, unit, p.line(.Body))
             place_named_text(mut v, "unit", o.unit, at, small, if o.use.enabled { p.secondary } else { ink })
         }
-        if lead > 0.0 { number_handle(mut v, s.value, o, ui.Size { w: FIELD_TEXT.left + lead, h }, p, send) }
+        if lead > 0.0 { number_handle(mut v, o, ui.Size { w: FIELD_TEXT.left + lead, h }, p, send) }
         number_arrows(mut v, o, h, p, send)
     }
 }
 
-priv fn number_keys<Msg>(mut v: ui.View<Msg>, send: |move NumberMsg| -> Msg) {
+priv fn number_keys<Msg>(mut v: ui.View<Msg>, typing: bool, send: |move NumberMsg| -> Msg) {
     for (key, by) in [
         (ui.KeyIn.Up, 1.0f64), (.Down, -1.0), (.PageUp, NUMBER_PAGE), (.PageDown, -NUMBER_PAGE)
     ] {
         v.on_key(key, ui.Mods {}, send(.Nudge(by)))
         if by.abs() == 1.0 { v.on_key(key, ui.Mods { shift: true }, send(.Nudge(by * NUMBER_PAGE))) }
     }
+    // Otherwise they are the window's: they answer a dialog, for one.
+    if !typing { return }
     v.on_key(.Enter, ui.Mods {}, send(.Commit))
     v.on_key(.Escape, ui.Mods {}, send(.Escape))
 }
 
 /// The name in front of the number, which can be dragged.
 priv fn number_handle<Msg>(
-    mut v: ui.View<Msg>, value: f64, o: NumberField, size: ui.Size, p: Palette, send: |move NumberMsg| -> Msg
+    mut v: ui.View<Msg>, o: NumberField, size: ui.Size, p: Palette, send: |move NumberMsg| -> Msg
 ) {
     v.stack("handle", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
         line(
@@ -192,11 +204,12 @@ priv fn number_handle<Msg>(
         )
         if !o.use.enabled { return }
         v.pointer(.ResizeEW)
-        v.drag_from(value.to_f32())
         v.on_drag(|e: ui.DragEvent| -> Option<Msg> {
-            if !(e.kind is .Move) { return .None }
-            let steps = (e.dx / DRAG_STEP).round().to_f64()
-            .Some(send(.Put(e.from.to_f64() + steps * o.step)))
+            match e.kind {
+                .Start => .Some(send(.Grab))
+                .Move => .Some(send(.Drag((e.dx / DRAG_STEP).round().to_f64())))
+                _ => .None
+            }
         })
         v.keep_focus()
         v.skip_tab()

@@ -1,0 +1,285 @@
+/// A bar that finds text in the view it belongs to, and replaces it. The owner looks for the text: the kit knows
+/// what is asked for, and shows how many places there are.
+///
+/// ```blood
+/// v.scope("find", Msg.Find) { mut v => kit.find_bar(mut v, "bar", s.find, look, p) }
+/// // and in `on`
+/// .Find(m) => match s.find.on(move m) {
+///     .Search => s.found = kit.find_in(s.text, s.find.wanted())
+///     .Next => …
+/// }
+/// ```
+namespace kit
+
+/// What is looked for.
+pub struct Wanted { pub text: str, pub how: Matching = Matching {} }
+
+/// The switches in the field.
+@derive(Copy, Eq, Show) pub struct Matching { pub case: bool = false, pub word: bool = false, pub regex: bool = false }
+
+@derive(Copy, Eq, Show) pub enum FindSwitch { Case, Word, Regex }
+
+/// The state of a bar. It keeps what was typed while it is closed.
+pub struct Finder {
+    priv query: ui.TextField = ui.TextField {}
+    priv with: ui.TextField = ui.TextField {}
+    priv how: Matching = Matching {}
+    priv replacing: bool = false
+}
+pub fn Finder.new() -> Finder { Finder {} }
+pub fn Finder.wanted(s: Finder) -> Wanted { Wanted { text: s.query.value.clone(), how: s.how } }
+/// What goes in the place of what was found.
+pub fn Finder.replacement(s: Finder) -> str { s.with.value.clone() }
+pub fn Finder.replacing(s: Finder) -> bool { s.replacing }
+/// Opens it with `text`, such as the selection, or with what it had if that is empty.
+pub fn Finder.start(mut s: Finder, text: str, replacing: bool) {
+    s.replacing = replacing
+    if !text.is_empty() { s.query.set(text) }
+    s.query.select_all()
+}
+
+pub enum FindMsg {
+    Query(ui.FieldChange), With(ui.FieldChange), Switch(FindSwitch), Row, Next, Back, Replace, ReplaceAll, Close
+}
+
+/// What the owner has to do. `Search` is a new text or another switch.
+@derive(Copy, Eq, Show) pub enum FindAct { Nothing, Search, Next, Back, Replace, ReplaceAll, Close }
+
+pub fn Finder.on(mut s: Finder, move m: FindMsg) -> FindAct {
+    match move m {
+        .Query(c) => if s.query.apply_change(c) is .Changed { .Search } else { .Nothing }
+        .With(c) => { let _ = s.with.apply_change(c); .Nothing }
+        .Switch(which) => {
+            match which {
+                .Case => s.how.case = !s.how.case
+                .Word => s.how.word = !s.how.word
+                .Regex => s.how.regex = !s.how.regex
+            }
+            .Search
+        }
+        .Row => { s.replacing = !s.replacing; .Nothing }
+        .Next => .Next
+        .Back => .Back
+        .Replace => .Replace
+        .ReplaceAll => .ReplaceAll
+        .Close => .Close
+    }
+}
+
+/// What the owner found.
+pub enum Found {
+    Nothing
+    /// The one that is shown, from 1, of how many. 0 shows none of them.
+    Places { at: u64, of: u64 }
+    /// The expression can't be read.
+    Problem(str)
+}
+
+pub struct FindBar {
+    pub w: f32 = 420.0
+    pub found: Found = .Nothing
+    /// Whether the text can be changed. Without it there is no row to replace.
+    pub replace: bool = true
+    /// Whether the owner understands regular expressions.
+    pub regex: bool = false
+}
+
+priv const FIND_PAD: f32 = 6.0
+priv const FIND_ROW: f32 = 24.0
+priv const FIND_BUTTON: f32 = 22.0
+priv const FIND_SWITCH: f32 = 20.0
+/// The room for "1234 of 5678".
+priv const FIND_COUNT: f32 = 84.0
+
+/// How high it is, for the layout around it.
+pub fn find_bar_height(s: Finder, o: FindBar) -> f32 {
+    let rows: f32 = if o.replace && s.replacing { 2.0 } else { 1.0 }
+    FIND_PAD * (rows + 1.0) + FIND_ROW * rows
+}
+
+/// Where its first field takes the keyboard. `at` is the bar.
+pub fn find_field_id(at: ui.Id) -> ui.Id { at.child("rows").child("find").child("query").child("field") }
+
+/// Return goes to the next place, Shift Return to the one before, and Escape closes it. In the second field Return
+/// replaces, and Command Return replaces all.
+pub fn find_bar(mut v: ui.View<FindMsg>, key: str, s: Finder, o: FindBar, p: Palette) {
+    let h = find_bar_height(s, o)
+    let edge = p.field_edge(if p.dark { 0.09 } else { 0.1 })
+    let look = v.style(ui.Style {
+        bg: .Some(p.content), radius: RADIUS_CONTROL, border_w: 1.0, border: .Some(edge)
+        shadow_blur: 12.0, shadow_dy: 3.0, shadow_alpha: p.shadow(0.16)
+    })
+    v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(h), style: look }) { mut v =>
+        v.describe_role(.Group)
+        v.describe_name("Find")
+        v.key(.Escape, ui.Mods {}, FindMsg.Close)
+        let lead: f32 = if o.replace { FIND_SWITCH } else { 0.0 }
+        // The same width in both rows, with the count and three buttons after the first.
+        let field = std.num.max(o.w - FIND_PAD * 2.0 - lead - SPACE_S - FIND_COUNT - FIND_BUTTON * 3.0, 60.0)
+        let pad = ui.Insets { left: FIND_PAD, top: FIND_PAD, right: FIND_PAD, bottom: FIND_PAD }
+        v.col("rows", ui.Box { h: .Hug, gap: FIND_PAD, pad }) { mut v =>
+            v.row("find", ui.Box { h: .Fixed(FIND_ROW), align: .Center }) { mut v =>
+                if o.replace {
+                    let name = if s.replacing { "Hide Replace" } else { "Show Replace" }
+                    let mark: Symbol = if s.replacing { .ChevronDown } else { .ChevronForward }
+                    let small = IconButton { role: .Ghost, side: FIND_SWITCH, size: 9.0, corner: 4.0 }
+                    icon_button(mut v, "row", name, mark, small, p, FindMsg.Row)
+                }
+                find_query(mut v, s, o, field, p)
+                find_count(mut v, s, o, p)
+                let some = o.found is .Places { of, .. } && of > 0
+                let step = IconButton {
+                    role: .Ghost, side: FIND_BUTTON, size: 11.0, corner: 5.0, use: Use { enabled: some }
+                }
+                icon_button(mut v, "back", "Previous Match", .ArrowUp, step, p, FindMsg.Back)
+                icon_button(mut v, "next", "Next Match", .ArrowDown, step, p, FindMsg.Next)
+                icon_button(mut v, "close", "Close", .Xmark, IconButton { use: Use {}, ..step }, p, FindMsg.Close)
+            }
+            if o.replace && s.replacing { find_with(mut v, s, o, lead, field, p) }
+        }
+    }
+}
+
+priv fn find_query(mut v: ui.View<FindMsg>, s: Finder, o: FindBar, w: f32, p: Palette) {
+    let id = field_id(v.scope_id().child("query"))
+    let f = feel(mut v, id, Use {}, p)
+    let problem = if o.found is .Problem(why) { why.clone() } else { "" }
+    let marks: Vec<(FindSwitch, str, str)> = [
+        (.Case, "Match Case", "Aa"), (.Word, "Match Whole Word", "ab"), (.Regex, "Use Regular Expression", ".*")
+    ]
+    let count: f32 = if o.regex { 3.0 } else { 2.0 }
+    let box = v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id })
+    v.stack("query", ui.Box { w: .Fixed(w), h: .Fixed(FIND_ROW), style: box }) { mut v =>
+        field_face(mut v, f, w, FIND_ROW, p)
+        field_problem(mut v, problem, w, FIND_ROW, p)
+        let pad = ui.Insets { right: FIND_SWITCH * count + SPACE_XS, bottom: SPACE_XS, ..FIELD_TEXT }
+        let look = bare_field(mut v, if s.query.value.is_empty() { p.secondary } else { p.label }, pad, p)
+        v.text_field("field", "Find", s.query, ui.FieldSpec { w: .Fill, h: .Fill, style: look }) { move c =>
+            .Query(move c)
+        }
+        v.on_key(.Enter, ui.Mods {}, FindMsg.Next)
+        v.on_key(.Enter, ui.Mods { shift: true }, FindMsg.Back)
+        v.on_key(.Escape, ui.Mods {}, FindMsg.Close)
+        v.describe_role(.SearchField)
+        if !problem.is_empty() { v.describe_help("Find", problem) }
+        for i in 0u64..marks.len() {
+            let (which, name, sign) = marks[i]
+            if which is .Regex && !o.regex { continue }
+            let x = w - FIND_SWITCH * (count - i.to_f32()) - 2.0
+            place(mut v, name, ui.Rect.new(x, 2.0, FIND_SWITCH, FIND_SWITCH)) { mut v =>
+                find_switch(mut v, name, sign, s.how.has(which), p, .Switch(which))
+            }
+        }
+    }
+}
+priv fn Matching.has(m: Matching, which: FindSwitch) -> bool {
+    match which { .Case => m.case, .Word => m.word, .Regex => m.regex }
+}
+
+/// A small switch with a sign of letters.
+priv fn find_switch(mut v: ui.View<FindMsg>, name: str, sign: str, on: bool, p: Palette, move msg: FindMsg) {
+    let id = touch_id(v.scope_id().child("switch"))
+    let f = feel(mut v, id, Use {}, p)
+    let box = v.style(ui.Style { radius: 4.0, focus_for: id })
+    v.stack("switch", ui.Box { w: .Fixed(FIND_SWITCH), h: .Fixed(FIND_SWITCH), style: box }) { mut v =>
+        let r = ui.Rect.new(0.0, 0.0, FIND_SWITCH, FIND_SWITCH).inset(1.0)
+        if on {
+            plate(mut v, r, 4.0, p.accent.with_alpha(if f.press { 0.4 } else { 0.24 }))
+        } else if f.hover || f.press {
+            plate(mut v, r, 4.0, p.shade(if f.press { CONTROL_PRESSED } else { CONTROL }))
+        }
+        pinned_ring(mut v, f, r, 4.0, p)
+        let font = p.weight(.Subheadline, ui.FACE_MEDIUM)
+        let w = v.measure_text(sign, font)
+        let x = std.f32.round(FIND_SWITCH - w) / 2.0
+        line(mut v, sign, x, w + 4.0, font, if on { p.label } else { p.secondary })
+        // A line under both letters, as the whole of a word.
+        if name == "Match Whole Word" {
+            plate(mut v, ui.Rect.new(x, FIND_SWITCH - 4.5, w, 1.0), 0.5, if on { p.label } else { p.secondary })
+        }
+        touch(mut v, name, Use {}, move msg)
+        v.describe_switch(on)
+    }
+}
+
+priv fn find_count(mut v: ui.View<FindMsg>, s: Finder, o: FindBar, p: Palette) {
+    let (words, bad) = match o.found {
+        .Nothing => ("", false)
+        .Problem(_) => ("Not valid", true)
+        .Places { at, of } => {
+            if s.query.value.is_empty() { ("", false) }
+            else if of == 0 { ("No matches", true) }
+            else if at == 0 { (if of == 1 { "1 match" } else { "$of matches" }, false) }
+            else { ("$at of $of", false) }
+        }
+    }
+    v.stack("count", ui.Box { w: .Fixed(FIND_COUNT + SPACE_S), h: .Fill }) { mut v =>
+        if words.is_empty() { return }
+        line(mut v, words, SPACE_S, FIND_COUNT, p.font(.Callout), if bad { p.red } else { p.secondary })
+        v.describe_role(.Label)
+        v.describe_name(words)
+    }
+}
+
+priv fn find_with(mut v: ui.View<FindMsg>, s: Finder, o: FindBar, lead: f32, w: f32, p: Palette) {
+    let some = o.found is .Places { of, .. } && of > 0
+    v.row("replace", ui.Box { h: .Fixed(FIND_ROW), align: .Center }) { mut v =>
+        v.stack("lead", ui.Box { w: .Fixed(lead), h: .Fill }) { _ => }
+        let id = field_id(v.scope_id().child("with"))
+        let f = feel(mut v, id, Use {}, p)
+        let box = v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id })
+        v.stack("with", ui.Box { w: .Fixed(w), h: .Fixed(FIND_ROW), style: box }) { mut v =>
+            field_face(mut v, f, w, FIND_ROW, p)
+            let pad = ui.Insets { bottom: SPACE_XS, ..FIELD_TEXT }
+            let look = bare_field(mut v, if s.with.value.is_empty() { p.secondary } else { p.label }, pad, p)
+            v.text_field("field", "Replace", s.with, ui.FieldSpec { w: .Fill, h: .Fill, style: look }) { move c =>
+                .With(move c)
+            }
+            if some {
+                v.on_key(.Enter, ui.Mods {}, FindMsg.Replace)
+                v.on_key(.Enter, ui.Mods { cmd: true }, FindMsg.ReplaceAll)
+            }
+            v.on_key(.Escape, ui.Mods {}, FindMsg.Close)
+        }
+        v.stack("gap", ui.Box { w: .Fixed(SPACE_S), h: .Fill }) { _ => }
+        let b = Button { size: .Small, use: Use { enabled: some } }
+        v.row("buttons", ui.Box { h: .Hug, gap: SPACE_XS }) { mut v =>
+            button(mut v, "one", "Replace", b, p, FindMsg.Replace)
+            button(mut v, "all", "All", Button { name: "Replace All", ..b }, p, FindMsg.ReplaceAll)
+        }
+    }
+}
+
+/// Every place in `text` that is asked for, one after the other, as bytes from and to. An expression finds nothing:
+/// that is for an owner that understands them.
+pub fn find_in(text: str, want: Wanted) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    if want.text.is_empty() || want.how.regex { return out }
+    let a: [u8] = text
+    let b: [u8] = want.text
+    let at: u64 = 0
+    while at + b.len <= a.len {
+        let end = at + b.len
+        let whole = !want.how.word || !(in_word(a, at) || in_word(a, end))
+        if whole && same_text(a, at, b, want.how.case) {
+            out.push((at, end))
+            at = end
+        } else { at += 1 }
+    }
+    out
+}
+priv fn same_text(a: [u8], at: u64, b: [u8], case: bool) -> bool {
+    for i in 0u64..b.len {
+        let (x, y) = (a[at + i], b[i])
+        if x != y && (case || small(x) != small(y)) { return false }
+    }
+    true
+}
+/// Only the letters of ASCII have a small one here, so every place stays as long as what is looked for.
+priv fn small(b: u8) -> u8 { if b >= 65 && b <= 90 { b + 32 } else { b } }
+/// Whether `at` is between two characters of one word.
+priv fn in_word(a: [u8], at: u64) -> bool { at > 0 && at < a.len && word_byte(a[at - 1]) && word_byte(a[at]) }
+priv fn word_byte(b: u8) -> bool {
+    let c = small(b)
+    c >= 97 && c <= 122 || b >= 48 && b <= 57 || b == 95 || b >= 128
+}

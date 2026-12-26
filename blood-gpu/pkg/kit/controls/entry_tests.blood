@@ -1,13 +1,14 @@
 /// Numbers, texts of several lines and copies, through a real window.
 namespace kit.entry_tests
 
-priv enum Msg { Size(kit.NumberMsg), Notes(ui.AreaMsg), Copy(kit.CopyMsg), Away }
+priv enum Msg { Size(kit.NumberMsg), Notes(ui.AreaMsg), Copy(kit.CopyMsg), Away, Escape }
 
 priv struct Page {
     size: kit.Number = kit.Number.of(13.0)
     notes: ui.TextArea = ui.TextArea.of("One")
     copies: kit.Copies = kit.Copies.new()
     changes: u64 = 0
+    escaped: u64 = 0
 }
 
 priv fn look() -> kit.NumberField { kit.NumberField { min: 8.0, max: 32.0, step: 0.5, decimals: 1, handle: "S" } }
@@ -15,6 +16,7 @@ priv fn look() -> kit.NumberField { kit.NumberField { min: 8.0, max: 32.0, step:
 impl ui.App<Msg> for Page {
     fn draw(s: Page, mut v: ui.View<Msg>) {
         let p = kit.palette(false)
+        v.key(.Escape, ui.Mods {}, Msg.Escape)
         v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(20.0), gap: 20.0 }) { mut v =>
             kit.number_field(mut v, "size", "Size", s.size, look(), p) { move m => .Size(move m) }
             v.scope("notes", Msg.Notes) { mut v =>
@@ -32,6 +34,7 @@ priv fn answer(mut s: Page, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Notes(m) => { let _ = cmds.scope(Msg.Notes) { mut c => kit.area_on(mut s.notes, move m, mut c) } }
         .Copy(m) => s.copies.on(move m, mut cmds) { move m => .Copy(move m) }
         .Away => {}
+        .Escape => s.escaped += 1
     }
 }
 priv fn page() -> kit.testing.Desk<Page, Msg> { kit.testing.Desk.open(400.0, 400.0, Page {}) }
@@ -107,4 +110,30 @@ test "A copy button copies its text and rests again" {
     let on = d.page.copies.busy()
     d.wait(1600)
     assert on && !d.page.copies.busy()
+}
+
+test "A field that was emptied has the number it had, and commas can stand between thousands" {
+    let c = ui.Cmds.new<kit.NumberMsg>()
+    let o = kit.NumberField {}
+    let n = kit.Number.of(12.0)
+    for text in ["1", ""] { let _ = n.on(.Edit(text.clone()), o, mut c) { move m => m } }
+    let _ = n.on(.Commit, o, mut c) { move m => m }
+    assert n.value() == 12.0
+    for (text, value) in [("1,000", 1000.0f64), ("1,234,567", 1234567.0), ("4,2", 4.0)] {
+        let _ = n.on(.Edit(text.clone()), o, mut c) { move m => m }
+        let _ = n.on(.Commit, o, mut c) { move m => m }
+        assert n.value() == value
+    }
+}
+
+test "Escape and Return are the window's while nothing is typed" {
+    let d = page()
+    assert d.tab_to("Size")
+    d.key(.Escape)
+    assert d.page.escaped == 1
+    d.kind("9")
+    d.key(.Escape)
+    assert d.page.escaped == 1
+    d.key(.Escape)
+    assert d.page.escaped == 2
 }
