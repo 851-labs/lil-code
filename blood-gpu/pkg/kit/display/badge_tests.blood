@@ -1,0 +1,43 @@
+/// What badges say, and that their words can be read.
+namespace kit.badge_tests
+
+test "a count stops at its limit and says nothing for none" {
+    assert kit.count_text(0) == ""
+    assert kit.count_text(1) == "1"
+    assert kit.count_text(99) == "99"
+    assert kit.count_text(100) == "99+"
+    assert kit.count_text(10, 9) == "9+"
+}
+
+priv fn contrast(a: ui.Color, b: ui.Color) -> f32 {
+    let (x, y) = (kit.luminance(a), kit.luminance(b))
+    (std.num.max(x, y) + 0.05) / (std.num.min(x, y) + 0.05)
+}
+test "the words of a tone can be read on its wash in light and dark" {
+    for dark in [false, true] {
+        let p = kit.palette(dark)
+        for t in kit.Tone.values() {
+            if t is .Quiet { continue }
+            let wash = t.wash(p)
+            let ground = ui.Color.over_srgb(p.content, wash.with_alpha(1.0), wash.a)
+            if contrast(t.words(p), ground) < 4.5 { dbg("$t $dark ${contrast(t.words(p), ground)}") }
+            assert contrast(t.words(p), ground) >= 4.5
+            let solid = t.color(p)
+            let on = kit.words_on(solid)
+            assert contrast(ui.Color.over_srgb(solid, on.with_alpha(1.0), on.a), solid) >= 3.0
+        }
+    }
+}
+
+@derive(Copy) priv struct Page { n: u64 }
+priv fn draw(s: Page, mut v: ui.View<u8>) {
+    kit.count(mut v, "count", s.n, "unread", kit.Badge { tone: .Accent }, kit.palette(false))
+}
+test "VoiceOver hears all of a count, and nothing where there is none" {
+    let (w, shell) = (ui.Scene.new<u8>(200.0, 100.0), ui.FakeShell {})
+    let _ = w.step_with(Page { n: 250 }, mut shell, ui.OutlineText {}, draw)
+    assert w.place_named("250 unread") is .Some(_)
+    w.invalidate()
+    let _ = w.step_with(Page { n: 0 }, mut shell, ui.OutlineText {}, draw)
+    assert w.place_named("250 unread") is .None
+}

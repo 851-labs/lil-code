@@ -1,4 +1,4 @@
-/// Things that show how far along or how many: progress, spinner, badge, disclosure triangle.
+/// Things that show how far along something is: progress, spinner, disclosure triangle.
 namespace kit
 
 priv const BAR_H: f32 = 8.0
@@ -60,30 +60,6 @@ pub fn spinner<Msg>(mut v: ui.View<Msg>, key: str, label: str, side: f32, p: Pal
     v.describe_name(label)
 }
 
-@derive(Copy, Eq) pub enum Tone { Quiet, Accent, Alert }
-
-/// A count in a capsule. It widens with its digits.
-pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, text: str, tone: Tone, u: Use, p: Palette) {
-    let live = feel(mut v, ui.Id.none(), u, p).front && u.enabled
-    let font = Text.Subheadline.centered(ui.FACE_MEDIUM)
-    let want = std.num.max(16.0, std.f32.ceil(v.measure_text(text, font)) + 10.0)
-    let loud = !(tone is .Quiet) && live
-    v.stack(key, ui.Box { w: .Fixed(want), h: .Fixed(16.0) }) { mut v =>
-        let w = v.spring("w", want, ui.motion.POP)
-        plate(
-            mut v, ui.Rect.new((want - w) / 2.0, 0.0, w, 16.0), 8.0,
-            if !loud { p.ink(0.1) } else if tone is .Accent { p.accent } else { p.red }
-        )
-        v.text_box(
-            "text", text, .Fill, .Fill,
-            v.style(ui.Style {
-                font, color: .Some(if loud { white(1.0) } else if u.enabled { p.secondary } else { p.shade(DIM) }),
-                pad: ui.Insets { left: 0.0, top: 1.0, right: 0.0, bottom: 1.0 }
-            })
-        )
-    }
-}
-
 /// The chevron that opens a branch. It turns on a spring.
 pub fn disclosure<Msg>(mut v: ui.View<Msg>, key: str, label: str, open: bool, u: Use, p: Palette, move msg: Msg) {
     let id = touch_id(v.scope_id().child(key))
@@ -114,15 +90,6 @@ fn chevron<Msg>(mut v: ui.View<Msg>, turn: f32, side: f32, ink: ui.Color) {
         )
     }
     v.decorative()
-}
-
-/// How something is doing, as a dot with a name for VoiceOver.
-pub fn status_dot<Msg>(mut v: ui.View<Msg>, key: str, label: str, ink: ui.Color) {
-    v.col(
-        key, ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink) }) }
-    ) { mut v =>
-        v.describe_name(label)
-    }
 }
 
 /// "Connected" with its check, "Disconnected" with its dash: a symbol in a color and quiet words.

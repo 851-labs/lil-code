@@ -1,0 +1,54 @@
+/// Badges, counts and dots.
+namespace miso_ui.badges
+
+pub enum Msg { More, None }
+
+pub struct State { count: u64 = 8 }
+
+priv const TONES: [(str, kit.Tone); 5] = [
+    ("Draft", .Quiet), ("New", .Accent), ("Passed", .Good), ("Slow", .Warning), ("Failed", .Alert)
+]
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = miso_ui.shelf_width(w)
+    let looks: [(str, kit.BadgeLook); 3] = [("Solid", .Solid), ("Soft", .Soft), ("Outline", .Outline)]
+    for (name, look) in looks {
+        miso_ui.shelf(mut v, name, 16.0, w, p) { mut v =>
+            let f = miso_ui.Flow { w: room, h: 16.0, gap: kit.SPACE_M }
+            for (words, tone) in TONES { show(mut f, words, kit.Badge { tone, look }, p, mut v) }
+            show(mut f, "Pinned", kit.Badge { look, symbol: .PinFill }, p, mut v)
+            show(mut f, "Off", kit.Badge { tone: .Accent, look, use: kit.Use { enabled: false } }, p, mut v)
+        }
+    }
+    miso_ui.shelf(mut v, "Counts", 24.0, w, p) { mut v =>
+        v.row("counts", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_M, align: .Center }) { mut v =>
+            kit.button(mut v, "more", "One More", kit.Button {}, p, .More)
+            kit.button(mut v, "none", "None", kit.Button {}, p, .None)
+            for (key, tone) in [("quiet", kit.Tone.Quiet), ("accent", .Accent), ("alert", .Alert)] {
+                kit.count(mut v, key, s.count, "unread", kit.Badge { tone }, p)
+            }
+        }
+    }
+    miso_ui.shelf(mut v, "Dots", 16.0, w, p) { mut v =>
+        v.row("dots", ui.Box { h: .Fixed(16.0), gap: kit.SPACE_L, align: .Center }) { mut v =>
+            for (name, tone) in [("Works", kit.Tone.Good), ("Waits", .Warning), ("Failed", .Alert), ("Off", .Quiet)] {
+                v.row(name, ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    kit.status_dot(mut v, "dot", name, tone, p)
+                    miso_ui.say(mut v, "name", name, 0.0, kit.Text.Body.font(), p.label)
+                    v.decorative()
+                }
+            }
+        }
+    }
+}
+
+priv fn show(mut f: miso_ui.Flow, words: str, b: kit.Badge, p: kit.Palette, mut v: ui.View<Msg>) {
+    f.slot(mut v, kit.badge_width(mut v, words, b)) { mut v => kit.badge(mut v, "badge", words, b, p) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .More => s.count += if s.count < 12 { 1 } else { 87 }
+        .None => s.count = 0
+    }
+}

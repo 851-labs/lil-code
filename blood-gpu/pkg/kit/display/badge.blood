@@ -1,0 +1,89 @@
+/// Short words and counts in a capsule, and dots.
+namespace kit
+
+/// `Solid` calls for attention, `Soft` only colors, `Outline` stays in the background.
+@derive(Copy, Eq) pub enum BadgeLook { Solid, Soft, Outline }
+
+pub struct Badge {
+    pub tone: Tone = .Quiet
+    pub look: BadgeLook = .Solid
+    /// Before the words.
+    pub symbol: Symbol = .None
+    /// What VoiceOver says when the words alone aren't clear: "8 unread".
+    pub name: str = ""
+    pub use: Use = Use {}
+}
+
+priv const BADGE_H: f32 = 16.0
+/// At both ends of the words.
+priv const BADGE_PAD: f32 = 5.0
+priv const BADGE_SYMBOL: f32 = 9.0
+priv const BADGE_GAP: f32 = 3.0
+
+priv fn badge_font() -> ui.Font { Text.Subheadline.centered(ui.FACE_MEDIUM) }
+priv fn Badge.beside(b: Badge) -> f32 {
+    if b.symbol.is_none() { 0.0 } else { b.symbol.width(BADGE_SYMBOL) + BADGE_GAP }
+}
+
+/// How wide `badge` comes out. It is never narrower than a circle.
+pub fn badge_width<Msg>(mut v: ui.View<Msg>, text: str, b: Badge) -> f32 {
+    std.num.max(BADGE_H, std.f32.ceil(v.measure_text(text, badge_font()) + b.beside()) + BADGE_PAD * 2.0)
+}
+
+/// Words or a number in a capsule. It widens with them on a spring.
+pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, text: str, b: Badge, p: Palette) {
+    let u = b.use
+    // A window behind others shows no accent, and neither does what is off.
+    let live = feel(mut v, ui.Id.none(), u, p).front && u.enabled
+    let tone: Tone = if live { b.tone } else { .Quiet }
+    let want = badge_width(mut v, text, b)
+    let solid = b.look is .Solid && !(tone is .Quiet)
+    let ink = if !u.enabled { p.shade(DIM) } else if solid { words_on(tone.color(p)) } else { tone.words(p) }
+    v.stack(key, ui.Box { w: .Fixed(want), h: .Fixed(BADGE_H) }) { mut v =>
+        let w = v.spring("w", want, ui.motion.POP)
+        let at = ui.Rect.new((want - w) / 2.0, 0.0, w, BADGE_H)
+        match b.look {
+            .Outline => stroke(mut v, at, BADGE_H, 1.0, ink.scale_alpha(0.5))
+            _ => plate(mut v, at, BADGE_H, if solid { tone.color(p) } else { tone.wash(p) })
+        }
+        let beside = b.beside()
+        if beside > 0.0 {
+            let mid = BADGE_PAD + (beside - BADGE_GAP) / 2.0
+            symbol_at(mut v, "symbol", b.symbol, mid, BADGE_SYMBOL, ui.SYMBOL_SEMIBOLD, ink)
+        }
+        let pad = ui.Insets { left: beside, top: 1.0, right: 0.0, bottom: 1.0 }
+        v.text_box("text", text, .Fill, .Fill, v.style(ui.Style { font: badge_font(), color: .Some(ink), pad }))
+        if !b.name.is_empty() { v.describe_name(b.name) }
+    }
+}
+
+/// The highest number that a count shows in full.
+pub const COUNT_MOST: u64 = 99
+
+/// What a count of `n` says: nothing for none, and "99+" past `most`.
+pub fn count_text(n: u64, most: u64 = COUNT_MOST) -> str {
+    if n == 0 { "" } else if n > most { "$most+" } else { "$n" }
+}
+
+/// How many of `what` there are: "unread", "files changed". Nothing for none. VoiceOver hears the whole number.
+pub fn count<Msg>(mut v: ui.View<Msg>, key: str, n: u64, what: str, b: Badge, p: Palette) {
+    if n == 0 { return }
+    badge(mut v, key, count_text(n), Badge { name: "$n $what", symbol: .None, ..b }, p)
+}
+
+/// The side of a dot, and the size of the symbol that takes its place.
+priv const STATUS_DOT: f32 = 8.0
+priv const STATUS_SYMBOL: f32 = 9.0
+
+/// How something is doing, as a dot with a name for VoiceOver. With Differentiate Without Color it is a symbol.
+pub fn status_dot<Msg>(mut v: ui.View<Msg>, key: str, label: str, tone: Tone, p: Palette) {
+    let ink = if tone is .Quiet { p.tertiary } else { tone.color(p) }
+    let look = if p.differentiate { ui.Style {} } else { ui.Style { corners: .Circle, bg: .Some(ink) } }
+    v.stack(key, ui.Box { w: .Fixed(STATUS_DOT), h: .Fixed(STATUS_DOT), style: v.style(look) }) { mut v =>
+        v.describe_role(.Image)
+        v.describe_name(label)
+        if p.differentiate {
+            symbol_at(mut v, "symbol", tone.symbol(), STATUS_DOT / 2.0, STATUS_SYMBOL, ui.SYMBOL_REGULAR, ink)
+        }
+    }
+}

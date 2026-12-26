@@ -14,7 +14,8 @@ namespace kit
     Clock, Command, Cpu, Desktopcomputer, Display, Doc, DocOnDoc, DocText, Ellipsis, ExclamationmarkBubble
     ExclamationmarkCircle, ExclamationmarkTriangle, ExclamationmarkTriangleFill, Eye, EyeSlash
     FilemenuAndSelection, Folder, FolderBadgePlus, GaugeWithDotsNeedle50percent
-    GaugeWithDotsNeedle67percent, Gearshape, HandRaised, InfoCircle, Italic, Key, Keyboard, Laptopcomputer
+    GaugeWithDotsNeedle67percent, Gearshape, HandRaised, InfoCircle
+    InfoCircleFill, Italic, Key, Keyboard, Laptopcomputer
     Link, ListBullet, ListBulletIndent, ListBulletRectangle, Lock, LockOpen, Macmini, Magnifyingglass
     MenubarRectangle, MinusCircle, MinusCircleFill, MinusMagnifyingglass, NoteText, OneMagnifyingglass
     Paintpalette, Paperclip, Pencil, PersonBubble, PersonCropCircle, PersonCropCircleFill, Photo
@@ -93,6 +94,7 @@ priv fn Symbol.info(s: Symbol) -> (view str, f32) from { s } {
         .Gearshape => ("gearshape", 16.0)
         .HandRaised => ("hand.raised", 16.0)
         .InfoCircle => ("info.circle", 15.0)
+        .InfoCircleFill => ("info.circle.fill", 15.0)
         .Italic => ("italic", 10.0)
         .Key => ("key", 12.0)
         .Keyboard => ("keyboard", 19.0)

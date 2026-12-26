@@ -1,0 +1,38 @@
+/// What a color says about something. Badges, dots and callouts share these.
+namespace kit
+
+@derive(Copy, Eq, Show, std.Variants) pub enum Tone { Quiet, Accent, Good, Warning, Alert }
+
+/// The full color, for a fill, a dot or a symbol.
+pub fn Tone.color(t: Tone, p: Palette) -> ui.Color {
+    match t {
+        .Quiet => p.secondary, .Accent => p.accent, .Good => p.green, .Warning => p.orange, .Alert => p.red
+    }
+}
+/// A light veil of the color, for a surface with words on it.
+fn Tone.wash(t: Tone, p: Palette) -> ui.Color {
+    if t is .Quiet { p.ink(0.08) } else { t.color(p).with_alpha(if p.dark { 0.2 } else { 0.13 }) }
+}
+/// The color as words that can be read on its `wash`. The system's own colors are too light for that in light mode.
+fn Tone.words(t: Tone, p: Palette) -> ui.Color {
+    if t is .Quiet { return p.secondary }
+    let share: f32 = match t { .Good | .Warning => 0.55, _ => 0.35 }
+    ui.Color.mix_srgb(t.color(p), p.ink(1.0), if p.dark { 0.35 } else { share })
+}
+/// White or black, whichever reads better on the opaque color `c`.
+fn words_on(c: ui.Color) -> ui.Color {
+    let light = luminance(c)
+    if (light + 0.05) * (light + 0.05) < 0.05 * 1.05 * WHITE_FIRST { white(1.0) } else { black(0.85) }
+}
+/// The Mac writes white on its red and its blue, where black would read a little better.
+priv const WHITE_FIRST: f32 = 1.8
+/// How light an opaque color is, from 0 to 1, as WCAG counts it.
+fn luminance(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+
+/// Says the same with a shape, for people who don't tell the colors apart.
+pub fn Tone.symbol(t: Tone) -> Symbol {
+    match t {
+        .Quiet => .MinusCircleFill, .Accent => .InfoCircleFill, .Good => .CheckmarkCircleFill
+        .Warning => .ExclamationmarkTriangleFill, .Alert => .XmarkCircleFill
+    }
+}

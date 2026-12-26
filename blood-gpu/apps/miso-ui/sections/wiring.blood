@@ -69,6 +69,14 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            group: "Display", id: "badges", title: "Badges and Dots", symbol: .Tag
+            note: "Short words, how many there are, and how something is doing."
+            words: "count capsule status chip tag"
+            draw: { l, w, p, mut v =>
+                v.scope("badges", LiveMsg.Badges) { mut v => badges.draw(l.badges, w, p, mut v) }
+            }
+        }
+        Section {
             group: "Panels", id: "combo", title: "Pop-ups and Combo Boxes", symbol: .ChevronUpChevronDown
             note: "Native menus for short lists, a searchable one for long lists."
             words: "popup picker select dropdown"
@@ -208,8 +216,8 @@ fn catalog() -> Vec<Section> {
         Section {
             group: "Conversation", id: "status", title: "Progress and Status",
             symbol: .GaugeWithDotsNeedle50percent
-            note: "How far something is, how many there are, and whether it works."
-            words: "spinner badge dot progress"
+            note: "How far something is, and whether it works."
+            words: "spinner progress disclosure connected"
             draw: { l, w, p, mut v =>
                 v.scope("status", LiveMsg.Status) { mut v => status.draw(l.status, w, p, mut v) }
             }
@@ -263,6 +271,7 @@ struct Live {
     fields: fields.State = fields.State {}
     forms: forms.State = forms.State {}
     cards: cards.State = cards.State {}
+    badges: badges.State = badges.State {}
     combo: combo.State = combo.State {}
     menus: menus.State = menus.State {}
     popovers: popovers.State = popovers.State {}
@@ -295,6 +304,7 @@ enum LiveMsg {
     Fields(fields.Msg)
     Forms(forms.Msg)
     Cards(cards.Msg)
+    Badges(badges.Msg)
     Combo(combo.Msg)
     Menus(menus.Msg)
     Popovers(popovers.Msg)
@@ -340,6 +350,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Fields(m) => cmds.scope(LiveMsg.Fields) { mut c => fields.on(mut l.fields, move m, mut c) }
         .Forms(m) => cmds.scope(LiveMsg.Forms) { mut c => forms.on(mut l.forms, move m, mut c) }
         .Cards(m) => cmds.scope(LiveMsg.Cards) { mut c => cards.on(mut l.cards, move m, mut c) }
+        .Badges(m) => cmds.scope(LiveMsg.Badges) { mut c => badges.on(mut l.badges, move m, mut c) }
         .Combo(m) => cmds.scope(LiveMsg.Combo) { mut c => combo.on(mut l.combo, move m, mut c) }
         .Menus(m) => cmds.scope(LiveMsg.Menus) { mut c => menus.on(mut l.menus, move m, mut c) }
         .Popovers(m) => cmds.scope(LiveMsg.Popovers) { mut c => popovers.on(mut l.popovers, move m, mut c) }
