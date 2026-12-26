@@ -66,6 +66,7 @@ fn State.can(s: State, a: Act) -> bool {
         .NewFolder => lies_in, .NewFolderWith => lies_in && n > 0
         .Rename => n > 0 && !trash, .Duplicate | .Alias | .Compress | .Tags => n > 0 && !trash
         .Original => s.original() is .Some(_)
+        .Favor => !s.new_favorites().is_empty()
         .Larger => s.look is .Icons && s.grid.look().icon < LARGEST
         .Smaller => s.look is .Icons && s.grid.look().icon > SMALLEST
         .Trash => n > 0 && !trash, .PutBack => n > 0 && trash, .Erase => n > 0
@@ -168,6 +169,7 @@ priv fn menus() -> Vec<block.Menu> {
             does(.GetInfo), does(.QuickLook), does(.Share), .Line
             does(.Rename), does(.Duplicate), does(.Alias), does(.Original), does(.Compress)
             does(.Tags), .Line
+            does(.Favor), .Line
             does(.Trash), does(.PutBack), does(.Erase), does(.EmptyTrash), does(.Eject), .Line, does(.Find)
         ] }
         block.Menu { title: "Edit", entries: [

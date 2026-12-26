@@ -134,7 +134,7 @@ pub fn State.key(mut s: State, key: ui.KeyIn, now: u64, mut cmds: ui.Cmds<Msg>) 
                 if s.items.find_index({ i => i.parent == .Some(id.clone()) }) is .Some(child) {
                     return s.move_to(child, now, mut cmds)
                 }
-            } else if s.items[at].parent.clone() is .Some(to) && s.layout.index.contains(to) {
+            } else if s.items[at].parent.clone() is .Some(to) && s.position(to) is .Some(p) && !s.items[p].is_label() {
                 s.reveal(to, now)
                 s.focus_group = .Some(move to)
             }

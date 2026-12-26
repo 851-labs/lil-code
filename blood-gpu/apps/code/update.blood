@@ -128,7 +128,7 @@ priv fn State.in_project(
             .Some(.More(hidden)) => cmds.pull_down(
                 kit.bars.more_steps(s.project.steps(), hidden) { move path => Msg.at(path, .Reveal) }
             )
-            .None => {}
+            .Some(.Menu(_)) | .None => {}
         }
         .Rename { from, to } => s.rename(from, to, mut cmds)
         .At(path, m) => s.at(path, move m, mut cmds)

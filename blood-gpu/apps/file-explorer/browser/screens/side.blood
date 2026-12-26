@@ -46,11 +46,15 @@ priv fn State.side_rows(s: State) -> Vec<kit.navigation.Item> {
         if at.section != shown {
             shown = at.section
             let title = heading(shown)
-            out.push(kit.navigation.Item { height: SIDE_ROW, ..kit.navigation.Item.heading(title, title) })
+            // Only the favorites have an order of the person's own.
+            let drops: kit.navigation.Drops = if shown is .Favorites { .Among } else { .Nowhere }
+            out.push(kit.navigation.Item { height: SIDE_ROW, drops, ..kit.navigation.Item.heading(title, title) })
         }
         let i = kit.navigation.Item.new(place_id(at), at.title, symbol_of(at.look))
         i.height = SIDE_ROW
         i.symbol_ink = ink_of(at)
+        i.parent = .Some("${heading(at.section)}")
+        i.fixed = !(at.section is .Favorites)
         // As in the Finder a symbol is a little larger than the words.
         i.symbol_size = if at.look is .Tag(_) { 12.0 } else { 17.0 }
         if at.ejects {

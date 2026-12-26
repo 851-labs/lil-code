@@ -22,6 +22,8 @@ namespace kit.bars
     Item(str)
     /// The button for what doesn't fit. Answer with `cmds.pull_down` and a menu of these.
     More(Vec<str>)
+    /// A right click on an item of a bar that has menus, see `Path.menus`. Answer with `cmds.context_menu`.
+    Menu(str)
 }
 
 pub fn answer<Msg>(move m: BarMsg, mut cmds: ui.Cmds<Msg>) -> Option<Pick> {
@@ -71,6 +73,8 @@ struct Face {
     /// Where the up and down arrow keys go. The left and right ones go along any bar.
     above: ui.Id = ui.NO_KEY
     below: ui.Id = ui.NO_KEY
+    /// The item whose menu a right click asks for.
+    menu: Option<str> = .None
 }
 
 /// How wide a part with `symbol` and `words` comes out.
@@ -132,6 +136,7 @@ fn face<Msg: std.Clone>(
         .Menu => if f.enabled { v.opens_menu(.PullDown, move asks) }
         .Button | .Nothing => {}
     }
+    if f.menu is .Some(id) { v.on_menu(send(.Pick(.Menu(id.clone())))) }
     if f.enabled { v.walk_in(bar) }
     for (arrow, to) in [(ui.KeyIn.Up, f.above), (ui.KeyIn.Down, f.below)] {
         if to != ui.NO_KEY { v.on_key(arrow, ui.Mods {}, send(.Walk(to))) }

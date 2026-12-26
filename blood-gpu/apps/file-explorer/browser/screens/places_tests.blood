@@ -1,0 +1,79 @@
+/// The menus of the side bar and of the path, and the favorites.
+namespace file_explorer.browser.screens
+
+priv fn favored(d: kit.testing.Desk<Page, Told>) -> Vec<str> { d.page.disks[0].blocks[0].favorites() }
+priv fn titles(m: ui.Menu<Msg>) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in m.nodes() { if n is .Item { label, .. } { out.push(label.clone()) } }
+    out
+}
+priv fn row(path: str) -> str { "Favorites folder $path" }
+/// Drags one favorite of the first browser to the upper half of another.
+priv fn carry(mut d: kit.testing.Desk<Page, Told>, from: str, to: str) {
+    let side: view kit.navigation.State = d.page.disks[0].blocks[0].side
+    let (a, b) = (side.rect(row(from), d.scene.now_ns), side.rect(row(to), d.scene.now_ns))
+    assert a is .Some(_) && b is .Some(_)
+    let (from_y, to_y) = (a.map({ move r => r.y }) ?? 0.0, b.map({ move r => r.y }) ?? 0.0)
+    d.send(.Down { x: 80.0, y: from_y + 16.0 })
+    d.send(.Move { x: 80.0, y: from_y + 24.0 })
+    d.send(.Move { x: 80.0, y: to_y + 4.0 })
+    d.frames(3)
+    d.send(.Up { x: 80.0, y: to_y + 4.0 })
+    d.frames(30)
+}
+
+test "a folder is added to the side bar once, moves there, and is taken out" {
+    let d = opened(.Icons)
+    let before = favored(d)
+    choose(mut d, 0, "$HOME/Library")
+    run(mut d, 0, "favor")
+    let all = before.clone()
+    all.push("$HOME/Library")
+    assert favored(d) == all && !d.page.disks[0].blocks[0].can(.Favor)
+    // The other window has the same side bar.
+    assert d.page.disks[0].blocks[1].favorites() == all
+    carry(mut d, "$HOME/Library", before[1])
+    assert favored(d)[1] == "$HOME/Library" && favored(d).len() == all.len()
+    assert d.page.disks[0].blocks[0].spot == .Folder(HOME)
+    d.say(Told { at: 0, msg: .AtPlace { path: "$HOME/Library", act: .Unfavor } })
+    d.frames(4)
+    assert favored(d) == before && has(d, "$HOME/Library")
+}
+test "each place of the side bar has a menu of what can be done there" {
+    let d = opened(.Icons)
+    let s: view State = d.page.disks[0].blocks[0]
+    let folder = titles(s.side_menu(.Some(row("$HOME/Documents"))))
+    assert folder == ["Open in New Tab", "Show in Enclosing Folder", "Get Info", "Remove from Sidebar"]
+    assert titles(s.side_menu(.Some("Locations trash"))) == ["Empty Trash…"]
+    assert s.side_menu(.Some("Favorites")).is_empty() && s.side_menu(.None).is_empty()
+    let volumes: u64 = 0
+    for p in s.places {
+        if p.ejects && p.spot is .Folder(path) {
+            volumes += 1
+            assert titles(s.side_menu(.Some("Locations folder $path"))).contains("Eject “${p.title}”")
+        }
+    }
+    assert volumes > 0
+    let at = s.side.rect(row("$HOME/Documents"), d.scene.now_ns)
+    d.right_click_at(80.0, (at.map({ move r => r.y }) ?? 0.0) + 16.0)
+    assert d.scene.menus.popup is .Some(_)
+}
+test "a step of the path has a menu, and a file at its end has another" {
+    let d = opened(.Icons)
+    choose(mut d, 1, "$HOME/Documents/Lease.pdf")
+    let s: view State = d.page.disks[0].blocks[1]
+    assert titles(s.step_menu("$HOME/Documents/Lease.pdf")) == [
+        "Open", "Show in Enclosing Folder", "Get Info", "Copy as Pathname"
+    ]
+    assert titles(s.step_menu(HOME)).contains("Add to Sidebar")
+    assert !titles(s.step_menu("$HOME/Documents")).contains("Add to Sidebar")
+    assert !titles(s.step_menu("/")).contains("Show in Enclosing Folder")
+    // The step in the second browser's path.
+    let r = d.place("sam")
+    d.right_click_at(r.x + r.w / 2.0, r.y + r.h / 2.0)
+    assert d.scene.menus.popup is .Some(_)
+    d.say(Told { at: 1, msg: .AtPlace { path: "$HOME/Documents", act: .Enclosing } })
+    d.frames(6)
+    let s: view State = d.page.disks[0].blocks[1]
+    assert s.spot == .Folder(HOME) && s.chosen() == ["$HOME/Documents"]
+}

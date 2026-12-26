@@ -126,17 +126,17 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Tools(m) => match kit.bars.answer(move m, mut cmds) {
             .Some(.Item(id)) => if id == "scheme" { cmds.pull_down(schemes()) } else { s.press(id) }
             .Some(.More(hidden)) => cmds.pull_down(kit.bars.more_tools(s.tools, hidden) { move id => .Tool(move id) })
-            .None => {}
+            .Some(.Menu(_)) | .None => {}
         }
         .Path(m) => match kit.bars.answer(move m, mut cmds) {
             .Some(.Item(id)) => s.said = "Step $id"
             .Some(.More(hidden)) => cmds.pull_down(kit.bars.more_steps(s.steps, hidden) { move id => .Step(move id) })
-            .None => {}
+            .Some(.Menu(_)) | .None => {}
         }
         .Rail(m) => match kit.bars.answer(move m, mut cmds) {
             .Some(.Item(id)) => s.choose(id)
             .Some(.More(hidden)) => cmds.pull_down(kit.bars.more_items(s.views, hidden) { move id => .View(move id) })
-            .None => {}
+            .Some(.Menu(_)) | .None => {}
         }
         .Status(m) => if kit.bars.answer(move m, mut cmds) is .Some(.Item(id)) { s.said = "Status $id" }
     }

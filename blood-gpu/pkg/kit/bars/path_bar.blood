@@ -16,6 +16,8 @@ pub struct Path {
     pub w: f32
     /// Something held over this step would land on it. Empty for none.
     pub aimed: str = ""
+    /// Each step has a context menu.
+    pub menus: bool = false
 }
 /// The box of a step in the bar `bar`, for `kit.reorder.Carry.over`. One behind the "…" has none.
 pub fn step_box(bar: ui.Id, id: str) -> ui.Id { bar.child(item_key(id)) }
@@ -58,6 +60,7 @@ pub fn path_bar<Msg: std.Clone>(
             name: step.title, help: "", symbol: step.symbol, words: step.title, font, size: font.size_pt
             w: std.num.max(std.num.min(wants[i], most), PATH_FACE), h: PATH_FACE, stop: own == stop
             ink: if i == last { p.label } else { p.secondary }, on: !step.id.is_empty() && step.id == b.aimed
+            menu: if b.menus { .Some(step.id.clone()) } else { .None }
         }
         face(mut v, bar, own, f, p, .Item(step.id.clone()), send)
     }

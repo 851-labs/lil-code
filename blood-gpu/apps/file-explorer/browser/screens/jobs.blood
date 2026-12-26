@@ -30,6 +30,10 @@ fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
             }
         }
         .Original => s.show_original(mut cmds)
+        .Favor => {
+            let new = s.new_favorites()
+            s.favor(new)
+        }
         // The next draw knows where the button is.
         .Share => s.shares = true
         .NewFolder | .NewFolderWith => {

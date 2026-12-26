@@ -1,0 +1,97 @@
+/// What can be done with a place in the side bar or a step of the path, and which folders are favorites.
+namespace file_explorer.browser.screens
+
+@derive(Copy, Eq) pub enum PlaceAct { Open, OpenInTab, Enclosing, Info, CopyPath, Favor, Unfavor, Eject }
+
+/// The folders of the side bar that the person can move and take out, in their order.
+fn State.favorites(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in s.places { if p.section is .Favorites && p.spot is .Folder(path) { out.push(path.clone()) } }
+    out
+}
+priv fn State.is_favorite(s: State, path: str) -> bool {
+    s.places.any({ p => p.section is .Favorites && p.spot is .Folder(at) && at == path })
+}
+/// What Add to Sidebar would add: the folders that are chosen, or the one that is shown.
+fn State.new_favorites(s: State) -> Vec<str> {
+    // It is asked for each offer, and nobody adds many at once.
+    let n = s.count_chosen()
+    if n > FAVOR_MOST || s.places.is_empty() { return [] }
+    let all: Vec<str> = if n > 0 { s.chosen() } else if s.folder() is .Some(path) { [path] } else { [] }
+    [path.clone() for path in all if (n == 0 || s.opens(path)) && !s.is_favorite(path)]
+}
+priv const FAVOR_MOST: u64 = 20
+/// Puts them at the end.
+fn State.favor(s: State, new: Vec<str>) needs { file_explorer.browser.Opener } {
+    let all = s.favorites()
+    for path in new { if !all.contains(path) { all.push(path.clone()) } }
+    file_explorer.browser.Opener.favor(all)
+}
+/// The row `id` goes in front of the row `before`, or to the end.
+fn State.move_favorite(s: State, id: str, before: Option<str>) needs { file_explorer.browser.Opener } {
+    let .Some(path) = s.folder_called(id) else { return }
+    let next: Option<str> = if before is .Some(b) { s.folder_called(b) } else { .None }
+    let rest = [f.clone() for f in s.favorites() if f != path]
+    let at = if next is .Some(n) { rest.find_index({ f => f == n }) ?? rest.len() } else { rest.len() }
+    kit.reorder.put_item(mut rest, at, move path)
+    file_explorer.browser.Opener.favor(rest)
+}
+priv fn State.folder_called(s: State, id: str) -> Option<str> {
+    if s.place_called(id) is .Some(p) && p.spot is .Folder(path) { .Some(path.clone()) } else { .None }
+}
+
+fn State.at_place(mut s: State, path: str, act: PlaceAct, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
+    needs { file_explorer.browser.Folders, file_explorer.browser.Opener, file_explorer.outside.Clipboard } {
+    match act {
+        // The last step of the path can be a file.
+        .Open => if s.item(path) is .Some(i) && !i.kind.opens() { return s.open([path.clone()], mut cmds) } else {
+            s.go(.Folder(path.clone()), mut cmds)
+        }
+        .OpenInTab => return [.Another { at: path.clone(), front: true }]
+        .Enclosing => s.show_in(path, mut cmds)
+        .Info => return [.Info([path.clone()])]
+        .CopyPath => file_explorer.outside.Clipboard.put_text(path)
+        .Favor => s.favor([path.clone()])
+        .Unfavor => file_explorer.browser.Opener.favor([f.clone() for f in s.favorites() if f != path])
+        .Eject => s.asked.push(file_explorer.browser.Opener.eject(path))
+    }
+    []
+}
+priv fn adds(mut m: ui.Menu<Msg>, title: str, path: str, act: PlaceAct) {
+    m.item(title, .AtPlace { path: path.clone(), act })
+}
+/// The menu of a step of the path.
+fn State.step_menu(s: State, path: str) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    let is_file = s.item(path) is .Some(i) && !i.kind.opens()
+    adds(mut m, "Open", path, .Open)
+    if !is_file { adds(mut m, "Open in New Tab", path, .OpenInTab) }
+    if path != "/" { adds(mut m, "Show in Enclosing Folder", path, .Enclosing) }
+    m.line()
+    adds(mut m, "Get Info", path, .Info)
+    adds(mut m, "Copy as Pathname", path, .CopyPath)
+    if !is_file && !s.is_favorite(path) { adds(mut m, "Add to Sidebar", path, .Favor) }
+    m
+}
+/// The menu of a row of the side bar. Nothing can be done with a heading, or with a place that is no folder.
+fn State.side_menu(s: State, row: Option<str>) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    let at: Option<file_explorer.browser.Place> = if row is .Some(id) { s.place_called(id) } else { .None }
+    let .Some(p) = at else { return m }
+    match p.spot {
+        .Folder(path) => {
+            adds(mut m, "Open in New Tab", path, .OpenInTab)
+            if path != "/" { adds(mut m, "Show in Enclosing Folder", path, .Enclosing) }
+            adds(mut m, "Get Info", path, .Info)
+            if p.section is .Favorites || p.ejects { m.line() }
+            if p.section is .Favorites { adds(mut m, "Remove from Sidebar", path, .Unfavor) }
+            if p.ejects { adds(mut m, "Eject “${p.title}”", path, .Eject) }
+        }
+        .Trash => {
+            m.item("Empty Trash…", .Run(Act.EmptyTrash.id()))
+            m.enabled(s.can(.EmptyTrash))
+        }
+        .Recents | .Shared | .AirDrop | .Computer | .Tag(_) | .Search(_) => {}
+    }
+    m
+}

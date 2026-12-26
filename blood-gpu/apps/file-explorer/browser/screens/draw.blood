@@ -40,6 +40,7 @@ pub fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         .Icons => s.grid.draw_carried(s.carry, p, mut v), .Columns => s.columns.draw_carried(s.carry, p, mut v)
         .List => s.list.draw_carried(s.carry, p, mut v), .Gallery => s.gallery.draw_carried(s.carry, p, mut v)
     } }
+    v.scope("side", |move m: kit.navigation.Msg| -> Msg { .Side(move m) }) { mut v => s.side.draw_carried(p, mut v) }
     s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
     s.tagger.draw(p, mut v)
     s.renamer.draw(p, mut v)
@@ -198,7 +199,8 @@ priv fn State.draw_path(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     v.stack("rule", ui.Box { w: .Fixed(w), h: .Fixed(1.0) }) { mut v => rule(mut v, w, p) }
     let steps = s.steps()
     let aimed = if s.aim is .Some(a) && s.side.aimed.is_empty() { a.id.clone() } else { "" }
-    kit.bars.path_bar(mut v, "steps", kit.bars.Path { label: "Path", steps, w, aimed }, p) { move m => .Path(move m) }
+    let path = kit.bars.Path { label: "Path", steps, w, aimed, menus: true }
+    kit.bars.path_bar(mut v, "steps", path, p) { move m => .Path(move m) }
     s.take_drops(true, mut v)
 }
 /// The folders from the disk to what is chosen, or to the folder that is shown.

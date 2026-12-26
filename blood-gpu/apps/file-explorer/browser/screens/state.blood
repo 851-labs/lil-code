@@ -43,6 +43,8 @@ pub enum Msg {
     Going(GoingMsg)
     /// What the path of Go to Folder means.
     Arrive(file_explorer.browser.Item)
+    /// From the menu of a place in the side bar or in the path.
+    AtPlace { path: str, act: PlaceAct }
     /// Go to where this file lies, and choose it.
     ShowIn(str)
     /// Jobs began, and one may have taken long enough to be shown.
@@ -163,6 +165,7 @@ priv fn new_grid() -> kit.grid.State { kit.grid.State.new("Files", kit.grid.Look
 priv fn new_side() -> kit.navigation.State {
     let side = kit.navigation.State.new("Sidebar", top: block.BAR + 1.0)
     side.snug = true
+    side.drags = true
     side
 }
 /// As wide as the Finder's.

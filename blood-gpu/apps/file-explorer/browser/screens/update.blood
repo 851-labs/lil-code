@@ -104,6 +104,12 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
             }
             let .Some(o) = out else { return [] }
             if o is .Selected { id, .. } && s.place_called(id) is .Some(at) { s.go(at.spot.clone(), mut cmds) }
+            if o is .Menu(row) {
+                let m = s.side_menu(row)
+                if !m.is_empty() { cmds.context_menu_at(s.side.menu_id(row), move m) }
+                return []
+            }
+            if o is .Dropped { id, before, .. } { s.move_favorite(id, before) }
             if o is .Acted { id, .. } && s.place_called(id) is .Some(at) && at.spot is .Folder(path) {
                 s.asked.push(file_explorer.browser.Opener.eject(path))
             }
@@ -143,8 +149,10 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
                 let steps = s.steps()
                 cmds.pull_down(kit.bars.more_steps(steps, hidden) { move path => .Go(.Folder(move path)) })
             }
+            .Some(.Menu(path)) => cmds.context_menu(s.step_menu(path))
             .None => {}
         }
+        .AtPlace { path, act } => return s.at_place(path, act, mut cmds)
         .Sort(by) => s.sort(by)
         .Group(by) => {
             s.order.group = by
