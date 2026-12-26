@@ -96,3 +96,10 @@ test "a file has the colors of the language its name ends with, and a bare name 
     }
     assert code_language("swift") == "swift" && code_language("Map.swift") == "swift"
 }
+
+test "an address written like a link to a note leads to no other text's note" {
+    let d = Doc.markdown("One[^a].\n\n[^a]: First")
+    d.add(Doc.markdown("[x](note:18446744073709551615) and [y](note:1)"))
+    d.add(Doc.markdown("Two[^b].\n\n[^b]: Second"))
+    assert [d.note_at(l) for l in d.links] == [1, 0, 0, 2]
+}

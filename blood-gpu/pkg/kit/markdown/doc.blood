@@ -88,6 +88,13 @@ struct Reader {
 }
 
 fn Doc.markdown(source: str) -> Doc {
+    let d = with_notes(source)
+    // An address can be written like a link to a note. One without its note leads nowhere, also once
+    // other texts with notes are added.
+    for i in 0..d.links.len() { if note_of(d.links[i]) is .Some(n) && n > d.notes.len() { d.links[i] = "note:0" } }
+    move d
+}
+priv fn with_notes(source: str) -> Doc {
     let .Some(Noted { text, notes }) = part_notes(source) else { return read_markdown(source, .Label) }
     let d = read_markdown(text, .Label)
     d.blocks.push(Block { kind: .Rule, first: d.pieces.len(), last: d.pieces.len(), before: 14.0 })
@@ -166,6 +173,7 @@ priv fn Doc.append(mut d: Doc, move other: Doc, notes: u64) {
     let shift = d.text.len().to_u32()
     let first = d.pieces.len()
     let links = d.links.len().to_u32()
+    let own = other.notes.len()
     d.text.push(other.text)
     for piece in move other.pieces {
         let spans = [if s.mark >= MARK_LINK {
@@ -178,7 +186,8 @@ priv fn Doc.append(mut d: Doc, move other: Doc, notes: u64) {
         d.blocks.push(Block { first: block.first + first, last: block.last + first, note, ..block })
     }
     for link in move other.links {
-        d.links.push(if note_of(link) is .Some(n) { "note:${n + notes}" } else { link.clone() })
+        let n = note_of(link) ?? 0
+        d.links.push(if n > 0 && n <= own { "note:${n + notes}" } else { link.clone() })
     }
 }
 
