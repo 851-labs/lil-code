@@ -1,0 +1,187 @@
+/// The editor under anything a person can do, in any order: what holds after every step.
+namespace kit.editor
+
+priv const WORDS: [str; 26] = [
+    "a", "b", " ", "(", ")", "{", "}", "[", "\"", "'", "é", "👩🏾‍💻", "e\u{301}", "\t", "else", "a b", "日本", ":", "/*", "//"
+    "x\ny", "\n", "  z\n    y\n", "\r\n", "aa", ";"
+]
+priv const LINES: [str; 14] = [
+    "", "a", "a {", "  a", "  b {", "    a(b)", "    c", "  }", "}", "// a", "\tb", "é a é"
+    "  \"a\" + 'b'", "日本 a 👩🏾‍💻 a a a a a a a a a a a a"
+]
+priv const KEYS: [ui.KeyIn; 14] = [
+    .Left, .Right, .Up, .Down, .Home, .End, .PageUp, .PageDown, .Backspace, .Delete, .Enter, .Tab, .Escape, .Space
+]
+
+priv fn any_text(mut t: std.Tape) -> str {
+    std.text.join([LINES[t.pick(LINES.len())].clone() for _ in 0..t.pick(14)], "\n")
+}
+/// A place where a letter starts.
+priv fn any_place(mut t: std.Tape, s: State) -> u64 {
+    s.buffer.to_str().floor_char_boundary(t.pick(s.buffer.len() + 1))
+}
+
+/// What is wrong with it, or "".
+priv fn fault(s: State) -> str {
+    let whole = s.buffer.to_str()
+    if s.points.is_empty() || s.main >= s.points.len() { return "main" }
+    let end: u64 = 0
+    for i in 0..s.points.len() {
+        let c = s.points[i].caret
+        if c.hi() > whole.len() { return "caret" }
+        if !whole.is_char_boundary(c.lo()) || !whole.is_char_boundary(c.hi()) { return "caret in a letter" }
+        if i > 0 && c.lo() < end { return "order" }
+        end = c.hi()
+        // A selection can end in a fold, and a caret alone opens it.
+        if c.is_empty() && s.rows.of_line(s.buffer.line_of(c.head)) == 0 { return "hidden caret" }
+    }
+    let rows: u64 = 0
+    for line in 0..s.buffer.line_count() {
+        let folded = s.folds.any({ f => line > f.line && line <= f.last })
+        let n = if folded { 0 } else { s.wrapped(s.buffer.line(line)).starts.len() }
+        if s.rows.of_line(line) != n { return "rows of line $line" }
+        rows += n
+    }
+    if s.rows.total != rows { return "rows" }
+    for f in s.folds { if f.last <= f.line || f.last >= s.buffer.line_count() { return "fold" } }
+    for m in s.marks {
+        if m.lo > m.hi || m.hi > whole.len() || !whole.is_char_boundary(m.lo) || !whole.is_char_boundary(m.hi) {
+            return "mark"
+        }
+    }
+    for i in 0..s.changes.len() {
+        if s.changes[i].line >= s.buffer.line_count() || i > 0 && s.changes[i].line <= s.changes[i - 1].line {
+            return "change"
+        }
+    }
+    if s.search is .Some(found) && found.hits != s.buffer.find(found.query, 0, MATCHES) { return "hits" }
+    if s.chosen != s.to_copy() { return "chosen" }
+    ""
+}
+
+priv fn sound(mut t: std.Tape, s: State, when: str) -> bool {
+    let wrong = fault(s)
+    if !wrong.is_empty() { t.show(when, wrong) }
+    wrong.is_empty()
+}
+
+priv fn step(mut t: std.Tape, mut s: State, mut cmds: ui.Cmds<Msg>) -> str {
+    match t.pick(16) {
+        0 | 1 | 2 => {
+            let words = WORDS[t.pick(WORDS.len())].clone()
+            let said = "type $words"
+            let _ = s.on(.Text(move words), mut cmds)
+            said
+        }
+        3 | 4 | 5 => {
+            // The input method has them all.
+            if s.marked is .Some(_) { return "" }
+            let i = t.pick(KEYS.len())
+            let mods = ui.Mods { shift: t.pick(3) == 0, opt: t.pick(4) == 0, cmd: t.pick(5) == 0 }
+            let _ = s.on(.Key(KEYS[i], mods), mut cmds)
+            "key $i ${mods.shift} ${mods.opt} ${mods.cmd}"
+        }
+        6 | 7 | 8 => {
+            let all = std.Variants.values<Command>()
+            let i = t.pick(all.len())
+            let _ = s.run(all[i], mut cmds)
+            "run ${all[i]}"
+        }
+        9 | 10 | 11 => {
+            let mods = ui.Mods { opt: t.pick(3) > 0, shift: t.pick(4) == 0 }
+            let at = any_place(mut t, s)
+            let clicks = (t.pick(3) + 1).to_u32()
+            let _ = s.on(.Down(Hit { at, up: false, x: 80.0, y: 20.0, clicks, mods }), mut cmds)
+            if t.bool() {
+                let to = any_place(mut t, s)
+                let _ = s.on(.Drag { at: to, up: false, x: 80.0, y: 20.0 }, mut cmds)
+            }
+            let _ = s.on(.Up, mut cmds)
+            "press $at $clicks ${mods.opt} ${mods.shift}"
+        }
+        12 => {
+            let _ = s.on(.Fold(t.pick(s.buffer.line_count())), mut cmds)
+            "fold"
+        }
+        13 => {
+            let words = WORDS[t.pick(WORDS.len())].clone()
+            let len = words.len()
+            let _ = s.on(.Compose { words: move words, from: 0, to: len }, mut cmds)
+            "compose"
+        }
+        14 => match t.pick(4) {
+            0 => {
+                let words = WORDS[t.pick(6)].clone()
+                s.find(.Some(text.Query { words: move words }))
+                "find"
+            }
+            1 => {
+                let _ = s.replace_all(WORDS[t.pick(WORDS.len())])
+                "replace all"
+            }
+            2 => {
+                let _ = s.replace(WORDS[t.pick(WORDS.len())], mut cmds)
+                "replace"
+            }
+            _ => {
+                let _ = s.on(.Paste(any_text(mut t)), mut cmds)
+                "paste"
+            }
+        }
+        _ => match t.pick(5) {
+            0 => {
+                let (a, b) = (any_place(mut t, s), any_place(mut t, s))
+                s.set_marks([Mark { lo: std.num.min(a, b), hi: std.num.max(a, b) }])
+                "marks"
+            }
+            1 => {
+                s.keep_marked()
+                s.set_changes([Change { line: t.pick(s.buffer.line_count()), mark: .Added }])
+                "changes"
+            }
+            2 => {
+                s.set_wrap(if t.bool() { .On } else { .Off })
+                "wrap"
+            }
+            3 => {
+                s.saved()
+                "saved"
+            }
+            _ => {
+                let w = 200.0 + t.pick(3).to_f32() * 100.0
+                let _ = s.on(.Shaped(Frame { w, h: 100.0 }), mut cmds)
+                "shape"
+            }
+        }
+    }
+}
+
+test "carets, rows, folds, marks and matches fit the text whatever is done, and all of it can be undone" {
+    verify.property(seed: 871, trials: 1500) { mut t =>
+        let language = ["swift", "python", "css", ""][t.pick(4)].clone()
+        let s = State.open(any_text(mut t), Options { language: move language })
+        let first = s.buffer.to_str()
+        t.show("text", first)
+        let cmds = ui.Cmds.new<Msg>()
+        for _ in 0..t.pick(24) {
+            let did = step(mut t, mut s, mut cmds)
+            t.show("did", did)
+            if !sound(mut t, s, "wrong") { return false }
+        }
+        s.keep_marked()
+        let last = s.buffer.to_str()
+        let steps: u64 = 0
+        while s.history.can_undo() {
+            let _ = s.run(.Undo, mut cmds)
+            steps += 1
+            if !sound(mut t, s, "undo") { return false }
+        }
+        t.show("undone", s.buffer.to_str())
+        if s.buffer.to_str() != first { return false }
+        for _ in 0..steps {
+            let _ = s.run(.Redo, mut cmds)
+            if !sound(mut t, s, "redo") { return false }
+        }
+        s.buffer.to_str() == last
+    }
+}
