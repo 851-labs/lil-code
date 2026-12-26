@@ -350,13 +350,13 @@ def sample(client, backend, account, session, turn, previous, *, model=None, ver
         thread = view["thread"]
         assert thread["agent"] == agent and thread["accountId"] == account
         assert thread["projectId"] is thread["path"] is None and thread["access"] == "none"
-        text = "".join(i["text"] for i in view["items"] if i["role"] == "assistant")
+        text = "".join(i["text"] for i in view["entries"] if i.get("role") == "assistant")
         assert expected.startswith(text)
         if text and first is None:
             first = observed
         if thread["status"] != "running":
             assert thread["status"] == "completed", view["turns"][-1]["error"]
-            assert [(i["role"], i["text"]) for i in view["items"]] == [
+            assert [(i["role"], i["text"]) for i in view["entries"]] == [
                 ("user", prompt(session)), ("assistant", expected)]
             break
     assert first is not None

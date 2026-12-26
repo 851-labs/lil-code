@@ -177,14 +177,11 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
         write(methods::REMOTE_LOGIN_CANCEL, |ctx, input| {
             login::cancel(ctx.app, input)
         }),
-        read(methods::INTERACTION_READ, |ctx, input| {
-            ctx.scope().interactions(input)
-        }),
         write(methods::QUESTION_DISMISS, |ctx, input| {
-            ctx.scope().dismiss_question(input)
+            ctx.scope().dismiss_question(&ctx.app.live, input)
         }),
         write(methods::QUESTION_RESPOND, |ctx, input| {
-            ctx.scope().respond_question(input)
+            ctx.scope().respond_question(&ctx.app.live, input)
         }),
         read(methods::GIT_STATUS, |ctx, input| {
             ctx.checkout().git_status(input)

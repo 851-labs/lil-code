@@ -55,7 +55,8 @@ async fn observe(app: &Arc<App>, id: &Value, status: &str) -> Value {
             let snapshot = app
                 .execute(app.owner, "thread.read", json!({"threadId":id}))
                 .unwrap();
-            if snapshot["thread"]["status"] == status && snapshot["items"][1]["text"] == "waiting" {
+            if snapshot["thread"]["status"] == status && snapshot["entries"][1]["text"] == "waiting"
+            {
                 return snapshot;
             }
             assert_eq!(snapshot["thread"]["status"], "running");
@@ -93,7 +94,7 @@ async fn a_stalled_turn_keeps_its_partial_answer_and_pauses_queued_work() {
     time::advance(PROVIDER_TIMEOUT + Duration::from_millis(1)).await;
     time::resume();
     let failed = observe(&app, id, "failed").await;
-    assert_eq!(failed["items"], partial["items"]);
+    assert_eq!(failed["entries"], partial["entries"]);
     assert_eq!(failed["turns"][0]["error"], "timeout");
     control.shutdown().await;
     drop((runtime, app));
@@ -102,7 +103,7 @@ async fn a_stalled_turn_keeps_its_partial_answer_and_pauses_queued_work() {
     let call = |name, params| app.execute(app.owner, name, params).unwrap();
     let source = || call("thread.read", json!({"threadId":id}));
     let queue = || call("queue.list", json!({"threadId":id}));
-    assert_eq!(source()["items"], partial["items"]);
+    assert_eq!(source()["entries"], partial["entries"]);
     assert_eq!(queue()["pausedReason"], "failed");
     let request = json!({
         "requestId":"retry","threadId":id,"turnId":turn["turnId"],"expectedHeadTurnId":turn["turnId"]
@@ -118,7 +119,7 @@ async fn a_stalled_turn_keeps_its_partial_answer_and_pauses_queued_work() {
         }),
     );
     let completed = observe(&app, &retry["threadId"], "completed").await;
-    assert_eq!(completed["items"][3]["text"], "done");
+    assert_eq!(completed["entries"][3]["text"], "done");
     assert_eq!(source()["turns"], failed["turns"]);
     assert_eq!(queue()["items"][0]["queueId"], queued["queueId"]);
     control.shutdown().await;
@@ -136,6 +137,8 @@ async fn a_failed_review_write_does_not_hide_a_known_provider_failure() {
     }))
     .unwrap();
     let turn = Turn {
+        started_at: 1,
+        finished_at: None,
         access: thread.access,
         thread_id: thread.thread_id.clone(),
         turn_id: thread.turn_id.clone(),
@@ -177,8 +180,8 @@ async fn a_failed_review_write_does_not_hide_a_known_provider_failure() {
         .get(crate::db::fixtures::PATCH, "turn")
         .unwrap();
     let page = app.lock().unwrap().page(&sink.thread, None, 1).unwrap();
-    assert_eq!(page.items.len(), 1);
-    assert_eq!(page.items[0].text, "before failure");
+    assert_eq!(page.entries.len(), 1);
+    assert_eq!(page.entries[0].message().unwrap().text, "before failure");
     assert_eq!(patch["available"], false);
     assert_eq!(patch["ownerId"], turn.owner_id);
     control.shutdown().await;

@@ -1,21 +1,13 @@
-//! Native call IDs may contain private provider data. Only fresh local IDs,
-//! tool categories and coalesced progress states enter the activity log.
-
-use std::collections::BTreeMap;
-
-use anyhow::{Result, ensure};
-use miso_protocol::{InteractionEvent, ToolKind, ToolOutcome, ToolProgress};
-
+//! ACP titles, results and native IDs can contain private data. Only the
+//! category and state reach clients, under a fresh host ID.
 use crate::{Event, Runtime, uid};
-
-struct ActiveTool {
-    id: String,
-    progress: Option<ToolProgress>,
-}
+use anyhow::{Result, ensure};
+use miso_protocol::{EntryContent, ToolCall, ToolState};
+use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(crate) struct Tools {
-    active: BTreeMap<String, ActiveTool>,
+    active: BTreeMap<String, (String, ToolCall)>,
 }
 
 impl Tools {
@@ -23,56 +15,41 @@ impl Tools {
         &mut self,
         sink: &mut dyn Runtime,
         native_id: &str,
-        tool: ToolKind,
+        call: ToolCall,
     ) -> Result<()> {
         ensure!(
             !native_id.trim().is_empty() && native_id.len() <= 512 && !native_id.contains('\0'),
             "Invalid tool ID"
         );
-        self.end(sink, native_id, ToolOutcome::Interrupted)?;
-        let tool_id = uid();
-        self.active.insert(
-            native_id.to_owned(),
-            ActiveTool {
-                id: tool_id.clone(),
-                progress: None,
+        self.end(sink, native_id, ToolState::Interrupted)?;
+        let id = uid();
+        self.active
+            .insert(native_id.to_owned(), (id.clone(), call.clone()));
+        sink.emit(Event::Entry(
+            id,
+            EntryContent::Tool {
+                call,
+                state: ToolState::Running,
+                output: None,
             },
-        );
-        sink.emit(Event::Activity(InteractionEvent::ToolStarted {
-            tool_id,
-            tool,
-        }))
-    }
-
-    pub(crate) fn update(
-        &mut self,
-        sink: &mut dyn Runtime,
-        native_id: &str,
-        progress: ToolProgress,
-    ) -> Result<()> {
-        if let Some(tool) = self.active.get_mut(native_id)
-            && tool.progress != Some(progress)
-        {
-            tool.progress = Some(progress);
-            sink.emit(Event::Activity(InteractionEvent::ToolUpdated {
-                tool_id: tool.id.clone(),
-                progress,
-            }))?;
-        }
-        Ok(())
+        ))
     }
 
     pub(crate) fn end(
         &mut self,
         sink: &mut dyn Runtime,
         native_id: &str,
-        outcome: ToolOutcome,
+        state: ToolState,
     ) -> Result<()> {
-        if let Some(tool) = self.active.remove(native_id) {
-            sink.emit(Event::Activity(InteractionEvent::ToolEnded {
-                tool_id: tool.id,
-                outcome,
-            }))?;
+        if let Some((id, call)) = self.active.remove(native_id) {
+            sink.emit(Event::Entry(
+                id,
+                EntryContent::Tool {
+                    call,
+                    state,
+                    output: None,
+                },
+            ))?;
         }
         Ok(())
     }

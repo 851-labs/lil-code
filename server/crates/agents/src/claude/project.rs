@@ -11,7 +11,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use bridge::{Address, Bridge, Next, Request};
-use miso_protocol::{Access, ToolOutcome};
+use miso_protocol::{Access, ToolState};
 use serde_json::{Value, json};
 use std::{
     collections::{HashSet, VecDeque},
@@ -246,11 +246,11 @@ impl Connection {
                     result = &mut tool.work => {
                         let result = result?;
                         let (address, id, done) = active.take().context("Missing operation")?;
-                        done.finish(io, &result).await?;
+                        done.finish(io, &result)?;
                         tools.echoes.insert(id);
                         io.send(address.reply(json!({
                             "content":[{"type":"text","text":result.text}],
-                            "isError":result.outcome != ToolOutcome::Completed
+                            "isError":result.outcome != ToolState::Completed
                         }))).await?;
                         continue;
                     }

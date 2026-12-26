@@ -1,7 +1,7 @@
 //! Typed boundary between one adapter and its execution owner.
 use anyhow::Result;
 use futures_util::{future::BoxFuture, stream::BoxStream};
-use miso_protocol::{InteractionEvent, QuestionAnswer, QuestionField};
+use miso_protocol::{EntryContent, MessagePhase, QuestionAnswer, QuestionField};
 use serde_json::Value;
 
 /// One claimed steering instruction for the current turn only.
@@ -26,12 +26,13 @@ impl Delivery {
 pub enum Event {
     /// Incremental assistant text.
     Text(String),
-    /// A tool result, kept separate from adjacent assistant messages.
-    Tool(String),
+    /// Codex text with a turn-local message number and optional phase.
+    /// An empty fragment can supply a phase after the last text delta.
+    Codex(u64, Option<MessagePhase>, String),
     /// A private session handle for this device only.
     Session(String),
-    /// A plan or normalized tool update without native call IDs.
-    Activity(InteractionEvent),
+    /// A plan, tool or compaction with a host-generated entry ID.
+    Entry(String, EntryContent),
     /// An acknowledged or rejected instruction.
     Steered {
         /// ID of the instruction originally claimed by the runtime.
@@ -47,6 +48,11 @@ pub enum Event {
 pub trait Runtime: Send {
     /// Commit one event after rechecking ownership and turn identity.
     fn emit(&mut self, event: Event) -> Result<()>;
+
+    /// Check a path against the same checkout policy as the operation.
+    fn visible_path(&self, _path: &str, _directory: bool) -> bool {
+        false
+    }
 
     /// Request one host operation. Only an explicitly authorized project turn
     /// may implement this, and each write or command needs its own approval.

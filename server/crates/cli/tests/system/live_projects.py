@@ -80,17 +80,15 @@ def check_completed(turn, expected="completed"):
 
 
 def check_review(view, patch, original):
-    prefix = f"Test command\n{COMMAND}\n"
-    commands = [item["text"] for item in view["items"]
-                if item["role"] == "tool" and item["text"].startswith(prefix)]
+    commands = [e for e in view["entries"]
+                if e["kind"] == "tool" and e["call"]["type"] == "command"]
     require(len(commands) == 1, "expected one test command")
-    result = json.loads(commands[0][len(prefix):])
-    require(result["isolatedCopy"] is True and result["network"] is False
-            and result["writesPersist"] is False, "unexpected command isolation")
-    require(type(result["exitCode"]) is int and result["exitCode"] == 0
-            and "the approved change is visible" in result["stdout"]
-            and "test output stays in the scratch copy" in result["stdout"], "missing passing test result")
-    require(any(i["role"] == "assistant" and i["text"].strip() for i in view["items"]), "missing reply")
+    result = commands[0]
+    require(result["call"] == dict(type="command", command=COMMAND, exitCode=0)
+            and result["state"] == "completed"
+            and "the approved change is visible" in result["output"]
+            and "test output stays in the scratch copy" in result["output"], "missing passing test result")
+    require(any(i.get("role") == "assistant" and i["text"].strip() for i in view["entries"]), "missing reply")
     change, = patch["files"]
     require(patch["available"] and not patch["preexisting"] and not patch.get("omitted")
             and change["path"] == "demo.txt" and not change["truncated"]
@@ -206,13 +204,13 @@ class Project:
         access = "none" if folder is None else "read"
         require(thread["access"] == view["turns"][-1]["access"] == access and thread["path"] == folder,
                 "unexpected file access")
-        items = [i for i in view["items"] if i["turnId"] == receipt["turnId"]]
-        tools = [i["text"] for i in items if i["role"] == "tool"]
+        items = [i for i in view["entries"] if i["turnId"] == receipt["turnId"]]
+        tools = [i["output"] for i in items if i["kind"] == "tool"]
         if folder is None:
             require(not tools, "no-access turn used a tool")
         else:
             require(tools and all(t == "Read demo.txt" for t in tools), "unexpected read-only tools")
-        answer = "".join(i["text"] for i in items if i["role"] == "assistant")
+        answer = "".join(i["text"] for i in items if i.get("role") == "assistant")
         require(answer.strip() == expected, "unexpected reply to the permission check")
 
     def read(self, project, folder, original, request_id):
@@ -336,8 +334,8 @@ class Project:
             else:
                 raise Failure("withdrawn approval still accepted a decision")
         else:
-            require(any(i["turnId"] == receipt["turnId"] and i["role"] == "tool"
-                        and "Operation declined" in i["text"] for i in view["items"]), "missing denial")
+            require(any(i["turnId"] == receipt["turnId"] and i["kind"] == "tool"
+                        and i["state"] == "declined" for i in view["entries"]), "missing denial")
         require(not (self.folder / path).exists(), "unapproved file created")
         require(git(self.folder, "status", "--porcelain") == b" M demo.txt\n", "unexpected changes")
         print(self.agent, step, "left project unchanged", flush=True)

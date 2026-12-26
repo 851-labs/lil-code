@@ -1,4 +1,4 @@
-//! Pending prompts stay on the execution owner until they become user items.
+//! Pending prompts stay on the execution owner until they become user messages.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -110,7 +110,7 @@ pub struct SteerTurn {
 pub struct SteerReceipt {
     pub thread_id: String,
     pub turn_id: String,
-    /// Accepted for delivery. The corresponding user item appears only on acknowledgement.
+    /// Accepted for delivery. The corresponding user message appears only on acknowledgement.
     pub steer_id: String,
 }
 

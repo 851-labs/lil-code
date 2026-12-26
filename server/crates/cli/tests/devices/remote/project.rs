@@ -161,7 +161,7 @@ async fn exercise(agent: &str) {
         (3, "command", "allowOnce"),
     ] {
         let live = state(&host, &first, "waiting").await;
-        assert_eq!(live["items"][1]["text"], "Working ");
+        assert_eq!(live["entries"][1]["text"], "Working ");
         let action = &live["pending"][0];
         assert_eq!(action["action"]["kind"], kind);
         assert_eq!(action["scope"], "once");
@@ -181,12 +181,36 @@ async fn exercise(agent: &str) {
     assert_eq!(finished["thread"]["accountId"], *account_id);
     assert_eq!(finished["thread"]["access"], "edit");
     assert!(
-        finished["items"]
+        finished["entries"]
             .to_string()
             .contains("the approved change is visible")
     );
-    assert!(finished["items"].to_string().contains("FIXTURE_DONE"));
-    assert!(!finished["items"].to_string().contains("untrusted echo"));
+    assert!(finished["entries"].to_string().contains("FIXTURE_DONE"));
+    assert!(!finished["entries"].to_string().contains("untrusted echo"));
+    let tools: Vec<_> = finished["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "tool")
+        .collect();
+    assert!(tools.iter().any(|e|e["state"]=="declined" && e["call"]==json!({"type":"edit","created":true,"path":"denied.txt","added":null,"removed":null})));
+    assert!(tools.iter().any(|e| e["state"] == "completed"
+        && e["call"]
+            == json!({"type":"edit","created":false,"path":"demo.txt","added":1,"removed":1})));
+    let command = tools
+        .iter()
+        .find(|e| e["call"]["type"] == "command")
+        .unwrap();
+    assert_eq!(
+        command["call"],
+        json!({"type":"command","command":"node --test demo.test.mjs","exitCode":0})
+    );
+    assert!(
+        command["output"]
+            .as_str()
+            .unwrap()
+            .contains("the approved change is visible")
+    );
     let worktree = PathBuf::from(finished["thread"]["path"].as_str().unwrap());
     assert_eq!(
         fs::read_to_string(worktree.join("demo.txt")).unwrap(),
@@ -248,7 +272,7 @@ async fn exercise(agent: &str) {
     let resumed = state(&host, &next, "completed").await;
     assert_eq!(resumed["thread"]["accountId"], *account_id);
     assert_eq!(resumed["thread"]["access"], "edit");
-    assert!(resumed["items"].to_string().contains("FOLLOW_OK"));
+    assert!(resumed["entries"].to_string().contains("FOLLOW_OK"));
     assert_eq!(host.ok("changes.diff", first.clone()).await, patch);
 
     // The CLI fixtures validate both the tools advertised to the model and
@@ -263,7 +287,7 @@ async fn exercise(agent: &str) {
     assert_eq!(turns.last().unwrap()["access"], "read");
     assert_eq!(turns[turns.len() - 2]["access"], "edit");
     assert_eq!(done["pending"], json!([]));
-    assert!(done["items"].to_string().contains("FOLLOW_OK"));
+    assert!(done["entries"].to_string().contains("FOLLOW_OK"));
     assert_eq!(controller.ok(FOLLOW, read.clone()).await, narrower);
     let mut changed = read.clone();
     changed["access"] = json!("edit");
@@ -308,13 +332,13 @@ async fn exercise(agent: &str) {
     assert_eq!(done["thread"]["access"], "none");
     assert!(done["thread"]["path"].is_null());
     assert_eq!(done["thread"]["accountId"], *account_id);
-    assert!(done["items"].to_string().contains("TEXT_ONLY_OK"));
+    assert!(done["entries"].to_string().contains("TEXT_ONLY_OK"));
     assert!(
-        done["items"]
+        done["entries"]
             .as_array()
             .unwrap()
             .iter()
-            .all(|item| item["turnId"] != chat["turnId"] || item["role"] != "tool")
+            .all(|item| item["turnId"] != chat["turnId"] || item["kind"] != "tool")
     );
 
     // A local owner can continue the same thread. A paired caller can

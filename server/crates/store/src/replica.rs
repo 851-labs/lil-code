@@ -26,7 +26,7 @@ use std::collections::BTreeSet;
 
 pub use merge::apply;
 pub use retention::{freeze, prune};
-pub use validate::{InteractionLinks, Validators};
+pub use validate::Validators;
 pub use wire::Batch;
 use wire::{Record, valid_id};
 

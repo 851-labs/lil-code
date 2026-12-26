@@ -14,7 +14,7 @@ async fn wait_for(client: &Client, receipt: &Value, status: &str) -> Result<()> 
             let snapshot = client.call("thread.read", &query).await?;
             let thread = &snapshot["thread"];
             ensure!(thread["turnId"] == receipt["turnId"], "turn changed");
-            let waiting = snapshot["items"].as_array().is_some_and(|items| {
+            let waiting = snapshot["entries"].as_array().is_some_and(|items| {
                 items.iter().any(|item| {
                     item["turnId"] == receipt["turnId"]
                         && item["role"] == "assistant"

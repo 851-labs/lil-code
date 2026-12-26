@@ -10,7 +10,7 @@ mod tests;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use miso_protocol::{Access, Item, ReasoningEffort, Status, Turn};
+use miso_protocol::{Access, Entry, ReasoningEffort, Status, Turn};
 use serde_json::json;
 
 use super::{Event, Peer, Provider, Providers, Runtime, Task, peer::Pipes};
@@ -177,17 +177,16 @@ pub(super) async fn run(
 
 /// Package completed branch-local history in one bounded, text-only prompt.
 /// The caller must supply turns in ascending order and flag any older pages.
-pub fn with_history(prompt: &str, turns: &[Turn], items: &[Item], more: bool) -> Result<String> {
+pub fn with_history(prompt: &str, turns: &[Turn], entries: &[Entry], more: bool) -> Result<String> {
     let mut budget = MAX_HISTORY_BYTES;
     let mut history = Vec::new();
     let mut truncated = more;
     for turn in turns.iter().rev().filter(|t| t.status == Status::Completed) {
-        let messages: Vec<_> = items
+        let messages: Vec<_> = entries
             .iter()
-            .filter(|item| {
-                item.turn_id == turn.turn_id && matches!(item.role.as_str(), "user" | "assistant")
-            })
-            .map(|item| json!({"role":item.role,"text":item.text}))
+            .filter(|entry| entry.turn_id == turn.turn_id)
+            .filter_map(Entry::message)
+            .map(|m| json!({"role":m.role,"text":m.text}))
             .collect();
         let Some(left) = budget.checked_sub(serde_json::to_vec(&messages)?.len()) else {
             truncated = true;

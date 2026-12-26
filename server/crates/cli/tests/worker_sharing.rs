@@ -121,7 +121,7 @@ impl Server {
                         "misrouted or private provider output"
                     );
                 }
-                let items = view["items"].as_array().unwrap();
+                let items = view["entries"].as_array().unwrap();
                 assert_eq!(items[0]["text"], prompt);
                 let answer: String = items
                     .iter()
@@ -199,7 +199,7 @@ impl Server {
                 )
                 .await;
             let turns = view["turns"].as_array().unwrap();
-            let items = view["items"].as_array().unwrap();
+            let items = view["entries"].as_array().unwrap();
             assert_eq!(turns.len(), stages.len());
             assert_eq!(items.len(), 2 * stages.len());
             for (i, (phase, worker)) in stages.iter().enumerate() {

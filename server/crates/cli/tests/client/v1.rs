@@ -124,9 +124,9 @@ async fn from_discovery_through_approval_follow_up_and_stop() {
     let done = wait_for(&client, &mut events, id, Status::Completed).await;
     assert!(done.pending.is_empty());
     assert_eq!(
-        done.items
+        done.entries
             .iter()
-            .filter(|item| item.text == "denied")
+            .filter(|item| matches!(&item.kind,miso_protocol::EntryContent::Tool{output:Some(text),..} if text=="denied"))
             .count(),
         1
     );

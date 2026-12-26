@@ -68,8 +68,8 @@ def warm_up(client):
 
 
 def reply(view):
-    return b"".join(item["text"].encode() for item in view["items"]
-                    if item["role"] == "assistant")
+    return b"".join(item["text"].encode() for item in view["entries"]
+                    if item.get("role") == "assistant")
 
 
 def event(stream):
@@ -138,7 +138,7 @@ def measure(binary, live):
                 first, final, reads = follow(client, stream, receipt, live)
                 elapsed = time.monotonic() - start
                 used = cpu_ms(pid) - cpu
-    # Start saves thread, turn and user item. Finish saves patch, turn and thread.
+    # Start saves thread, turn and user entry. Finish saves patch, turn and thread.
     saves = final - baseline - 6
     if saves < 1:
         raise RuntimeError("Unexpected store revision change")

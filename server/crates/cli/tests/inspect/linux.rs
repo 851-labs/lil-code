@@ -95,7 +95,7 @@ async fn claude_replaces_its_own_login_without_making_it_a_checkout() {
     .unwrap();
     assert_eq!(transcript["thread"]["status"], "completed", "{transcript}");
     assert!(transcript["thread"]["path"].is_null());
-    assert_eq!(transcript["items"][1]["text"], "test-answer");
+    assert_eq!(transcript["entries"][1]["text"], "test-answer");
     assert_eq!(login.metadata().unwrap().mode() & 0o777, 0o600);
     fs::remove_file(login).unwrap();
     assert_eq!(

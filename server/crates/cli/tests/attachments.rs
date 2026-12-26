@@ -86,7 +86,7 @@ impl Server {
                     );
                     if *status == "completed"
                         && snapshot["turns"].as_array().unwrap().len() == turns
-                        && snapshot["items"][0]["attachments"].is_array()
+                        && snapshot["entries"][0]["attachments"].is_array()
                     {
                         return snapshot;
                     }
@@ -254,9 +254,9 @@ async fn scopes_receipts_and_turn_references_survive_restart_and_direct_replicat
     let receipt = a.expect(&runner, "thread.start", new.clone(), 200).await;
     let t = &receipt["threadId"];
     let first = a.completed(t, 1).await;
-    assert_eq!(first["items"][0]["text"], "read");
-    assert_eq!(first["items"][0]["attachments"], json!([meta]));
-    assert!(first["items"][1]["text"].as_str().unwrap().contains(data));
+    assert_eq!(first["entries"][0]["text"], "read");
+    assert_eq!(first["entries"][0]["attachments"], json!([meta]));
+    assert!(first["entries"][1]["text"].as_str().unwrap().contains(data));
     assert!(!first.to_string().contains("dataBase64"));
     let retry = json!({"requestId":"retry","threadId":t,"turnId":receipt["turnId"]});
     a.expect(&second_runner, "turn.retry", retry.clone(), 403)
@@ -264,8 +264,13 @@ async fn scopes_receipts_and_turn_references_survive_restart_and_direct_replicat
     let retried = a.expect(&runner, "turn.retry", retry.clone(), 200).await;
     assert_eq!(retried, a.expect(&runner, "turn.retry", retry, 200).await);
     let branch = a.completed(&retried["threadId"], 1).await;
-    assert_eq!(branch["items"][0]["attachments"], json!([meta]));
-    assert!(branch["items"][1]["text"].as_str().unwrap().contains(data));
+    assert_eq!(branch["entries"][0]["attachments"], json!([meta]));
+    assert!(
+        branch["entries"][1]["text"]
+            .as_str()
+            .unwrap()
+            .contains(data)
+    );
     let waiting = a
         .expect(
             &runner,
@@ -292,7 +297,7 @@ async fn scopes_receipts_and_turn_references_survive_restart_and_direct_replicat
                 && snapshot["thread"]["status"] == "completed"
             {
                 assert!(
-                    snapshot["items"]
+                    snapshot["entries"]
                         .as_array()
                         .unwrap()
                         .iter()
@@ -309,7 +314,7 @@ async fn scopes_receipts_and_turn_references_survive_restart_and_direct_replicat
     let next = json!({"requestId":"next","threadId":t,"prompt":"again","attachmentIds":[id]});
     let follow = a.expect(&runner, "turn.start", next.clone(), 200).await;
     let final_state = a.completed(t, 2).await;
-    assert_eq!(final_state["items"][2]["attachments"], json!([meta]));
+    assert_eq!(final_state["entries"][2]["attachments"], json!([meta]));
     a.stop().await;
     let a = Server::start(root.path(), "a").await;
     assert_eq!(
@@ -328,14 +333,14 @@ async fn scopes_receipts_and_turn_references_survive_restart_and_direct_replicat
     )
     .await;
     let replica = b.completed(t, 2).await;
-    assert_eq!(replica["items"], final_state["items"]);
+    assert_eq!(replica["entries"], final_state["entries"]);
     assert!(replica["thread"]["path"].is_null());
     a.stop().await;
     assert_eq!(bytes, b.ok("attachment.read", query.clone()).await);
     b.stop().await;
     let b = Server::start(root.path(), "b").await;
     assert_eq!(bytes, b.ok("attachment.read", query).await);
-    assert_eq!(b.completed(t, 2).await["items"], final_state["items"]);
+    assert_eq!(b.completed(t, 2).await["entries"], final_state["entries"]);
     b.stop().await;
 }
 
@@ -509,10 +514,13 @@ async fn scripted_codex_receives_inline_image_parts_without_file_paths() {
         "prompt":"inspect-inline","attachmentIds":ids})).await;
     let t = &start["threadId"];
     let snapshot = a.completed(t, 1).await;
-    assert_eq!(snapshot["items"][1]["text"], "received text, PNG and JPEG");
+    assert_eq!(
+        snapshot["entries"][1]["text"],
+        "received text, PNG and JPEG"
+    );
     assert!(!snapshot.to_string().contains("base64,"));
     assert_eq!(
-        snapshot["items"][0]["attachments"],
+        snapshot["entries"][0]["attachments"],
         json!([note, scan, photo])
     );
     a.ok(
@@ -521,7 +529,7 @@ async fn scripted_codex_receives_inline_image_parts_without_file_paths() {
     )
     .await;
     assert_eq!(
-        a.completed(t, 2).await["items"][3]["text"],
+        a.completed(t, 2).await["entries"][3]["text"],
         "received text, PNG and JPEG"
     );
     assert_eq!(fs::read_dir(root.path().join("demo")).unwrap().count(), 0);

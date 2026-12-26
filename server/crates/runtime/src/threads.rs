@@ -82,7 +82,8 @@ pub(crate) fn set_status(
         return Err(Error::conflict("stale_turn", "Turn is no longer current"));
     }
     if !status.active() {
-        interaction::finish(db, turn)?;
+        db.close_entries(turn)?;
+        turn.finished_at = Some(now());
     }
     turn.status = status;
     thread.status = status;

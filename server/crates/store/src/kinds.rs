@@ -2,7 +2,7 @@
 //! have their keys beside the type in the runtime and their names here.
 
 use miso_protocol::{
-    Approval, Attachment, Grouping, Item, Patch, Project, Question, QuestionAnswer, Thread, Turn,
+    Approval, Attachment, Entry, Grouping, Patch, Project, Question, QuestionAnswer, Thread, Turn,
 };
 use std::marker::PhantomData;
 
@@ -67,8 +67,6 @@ macro_rules! shared {
             pub const ACCOUNT: &str = "account";
             /// One Preference per setting (accounts/preferences).
             pub const PREFERENCE: &str = "preference";
-            /// History of tool, plan and question events by turn (threads/interaction).
-            pub const INTERACTION: &str = "interaction";
         }
     };
 }
@@ -80,8 +78,8 @@ shared! {
     THREAD: Thread = "thread";
     /// One numbered attempt in a thread.
     TURN: Turn = "turn";
-    /// A positioned transcript message.
-    ITEM: Item = "item";
+    /// One positioned entry in a turn.
+    ENTRY: Entry = "entry";
     /// File changes reviewed for a turn.
     PATCH: Patch = "patch";
     /// Immutable project upload with metadata and bytes.

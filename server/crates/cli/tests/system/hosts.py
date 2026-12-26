@@ -188,7 +188,7 @@ def scenario(owner, forwarder, replica, folder):
     forwarder.until("changes.diff", lambda x: x == patch, **query)
     forwarder.until(
         "thread.read",
-        lambda x: x["turns"] == completed["turns"] and x["items"] == completed["items"],
+        lambda x: x["turns"] == completed["turns"] and x["entries"] == completed["entries"],
         **query
     )
     print("Cross-host history, owner-only approval, credentials and saved patch verified")
@@ -199,7 +199,7 @@ def scenario(owner, forwarder, replica, folder):
     forwarder.start()
     replica.until("account.list", lambda x: account in x["accounts"])
     replica.until("changes.diff", lambda x: x == patch, **query)
-    replica.until("thread.read", lambda x: x["items"] == completed["items"], **query)
+    replica.until("thread.read", lambda x: x["entries"] == completed["entries"], **query)
     prefs = replica.until(
         "preferences.read", lambda x: x["theme"] == "dark" and x["shortcuts"].get("stop") == "esc"
     )

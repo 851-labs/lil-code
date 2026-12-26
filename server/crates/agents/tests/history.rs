@@ -1,6 +1,6 @@
 //! Public history helpers work without a running provider or a sandbox.
 use miso_agents::{Provider, claude_prompt};
-use miso_protocol::{FileChange, Item, Patch, Status, Turn};
+use miso_protocol::{Entry, FileChange, Patch, Status, Turn};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use zeroize::Zeroizing;
@@ -18,12 +18,14 @@ fn only_whole_completed_turns_are_replayed_in_order() {
         owner_id: "local".into(),
         turn_id: number.to_string(),
         number,
+        started_at: 1,
+        finished_at: Some(2),
         status,
         access: miso_protocol::Access::None,
         error: None,
     });
     let oversized = "a".repeat(192_000);
-    let items = [
+    let entries = [
         (1, 1, "user", oversized.as_str()),
         (2, 1, "user", "hello"),
         (2, 2, "assistant", "world"),
@@ -32,17 +34,59 @@ fn only_whole_completed_turns_are_replayed_in_order() {
         (4, 2, "user", "more"),
         (4, 3, "assistant", "answer"),
     ]
-    .map(|(turn, position, role, text)| Item {
+    .map(|(turn, position, role, text)| Entry {
         thread_id: "thread".into(),
         owner_id: "local".into(),
         turn_id: turn.to_string(),
-        item_id: format!("{turn}-{position}"),
+        entry_id: format!("{turn}-{position}"),
         position,
-        role: role.into(),
-        text: text.into(),
-        attachments: vec![],
+        kind: if role == "tool" {
+            miso_protocol::EntryContent::Tool {
+                state: miso_protocol::ToolState::Completed,
+                call: miso_protocol::ToolCall::Other,
+                output: Some(text.into()),
+            }
+        } else {
+            miso_protocol::EntryContent::Message(miso_protocol::Message {
+                role: if role == "user" {
+                    miso_protocol::Role::User
+                } else {
+                    miso_protocol::Role::Assistant
+                },
+                phase: None,
+                text: text.into(),
+                attachments: vec![],
+            })
+        },
     });
-    let body = claude_prompt("next", &turns, &items, false).unwrap();
+    let mut entries = entries.to_vec();
+    for kind in [
+        miso_protocol::EntryContent::Plan {
+            explanation: Some("private plan".into()),
+            steps: vec![],
+        },
+        miso_protocol::EntryContent::Compaction {
+            state: miso_protocol::CompactionState::Completed,
+        },
+        miso_protocol::EntryContent::Question {
+            state: miso_protocol::QuestionState::Dismissed,
+            fields: vec![miso_protocol::QuestionField {
+                field_id: "1".into(),
+                header: "header".into(),
+                question: "private question".into(),
+                options: vec![],
+                allow_text: true,
+            }],
+            answers: vec![],
+        },
+    ] {
+        let mut extra = entries.last().unwrap().clone();
+        extra.position += 1;
+        extra.entry_id = format!("4-{}", extra.position);
+        extra.kind = kind;
+        entries.push(extra);
+    }
+    let body = claude_prompt("next", &turns, &entries, false).unwrap();
     let history: Value = serde_json::from_str(body.lines().nth(1).unwrap()).unwrap();
     assert_eq!(
         history,

@@ -181,7 +181,8 @@ def seed(call, project, methods, fields, while_waiting=None):
     assert call("thread.start", **start) == first
     call("thread.start", **dict(start, prompt="changed"), reject="request_conflict")
     done = wait(call, first, "completed")
-    assert [item["text"] for item in done["items"]] == ["echo", "echo"]
+    messages = done["entries"] if "entries" in done else done["items"]
+    assert [item["text"] for item in messages] == ["echo", "echo"]
 
     second = call("thread.start", **ask)
     waiting = wait(call, second, "waiting")
@@ -198,7 +199,10 @@ def seed(call, project, methods, fields, while_waiting=None):
     assert reply["ok"] and call("approval.respond", **deny) == reply
     done = wait(call, second, "completed")
     assert not done["pending"]
-    assert [item["text"] for item in done["items"] if item["role"] == "tool"] == ["denied"]
+    if "entries" in done:
+        assert [e["output"] for e in done["entries"] if e["kind"] == "tool"] == ["denied"]
+    else:
+        assert [item["text"] for item in done["items"] if item["role"] == "tool"] == ["denied"]
 
     requests = [
         ("thread.start", start, first),

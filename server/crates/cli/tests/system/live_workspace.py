@@ -86,10 +86,10 @@ def submit(owner, read, event, agent, account, expected, *, project=None, previo
         if turn["status"] == "running":
             continue
         projects["check_completed"](turn)
-        items = snapshot["items"]
-        tools = [i["text"] for i in items if i["role"] == "tool"]
+        items = snapshot["entries"]
+        tools = [i["output"] for i in items if i["kind"] == "tool"]
         require(tools == (["Read demo.txt"] if project else []), "unexpected tool use")
-        answer = "".join(i["text"] for i in items if i["role"] == "assistant")
+        answer = "".join(i["text"] for i in items if i.get("role") == "assistant")
         require(answer.strip() == expected, "provider reply mismatch")
         print(agent, "follow-up" if previous else "project read" if project else "chat", "passed", flush=True)
         return receipt

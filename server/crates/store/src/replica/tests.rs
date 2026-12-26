@@ -12,8 +12,7 @@ use tempfile::TempDir;
 const RULES: Validators = Validators {
     settings: |_, _, _, _, _| Err(Error::forbidden()),
     attachment: |_, _, _| Err(Error::forbidden()),
-    item: |_| Err(Error::forbidden()),
-    interaction: |_| Err(Error::forbidden()),
+    entry: |_| Err(Error::forbidden()),
     safe_patch: |_, patch| {
         Ok(patch.preexisting.is_empty()
             && patch.files.iter().all(|file| file.path == "fixture.txt"))

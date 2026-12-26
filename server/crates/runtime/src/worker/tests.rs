@@ -176,7 +176,7 @@ async fn shutdown_before_preparation_interrupts_and_preserves_the_queue() {
     let snapshot = read("thread.read");
     assert_eq!(snapshot["turns"][0]["status"], "interrupted");
     assert!(snapshot["turns"][0]["error"].is_null());
-    assert_eq!(snapshot["items"].as_array().unwrap().len(), 1);
+    assert_eq!(snapshot["entries"].as_array().unwrap().len(), 1);
     let queue = read("queue.list");
     assert_eq!(queue["pausedReason"], "interrupted");
     assert_eq!(queue["items"][0]["queueId"], queued["queueId"]);

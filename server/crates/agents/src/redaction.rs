@@ -2,7 +2,7 @@
 //! Only a successful provider may flush unresolved prefixes as plain text.
 
 use super::Event;
-use miso_protocol::Patch;
+use miso_protocol::{MessagePhase, Patch};
 use serde_json::Value;
 use zeroize::Zeroizing;
 
@@ -42,24 +42,21 @@ fn prefix_len(key: &str, text: &str) -> usize {
 
 /// Provider text can contain a key split across events. Only keep the lengths
 /// of unresolved key prefixes, with the originating event for every byte.
-/// Assistant text can stream immediately. A tool result is one item and waits
-/// when its last bytes could still turn out to be part of a credential.
+/// A held fragment keeps its original Codex message and phase.
 #[derive(Default)]
 pub(super) struct Filter {
     pending: Vec<Fragment>,
 }
 
 struct Fragment {
-    tool: bool,
+    origin: Option<(u64, Option<MessagePhase>)>,
     bytes: usize,
-    clean: String,
 }
 
 impl Fragment {
-    fn take(&mut self) -> Event {
-        let text = std::mem::take(&mut self.clean);
-        if self.tool {
-            Event::Tool(text)
+    fn event(&self, text: String) -> Event {
+        if let Some((id, phase)) = self.origin {
+            Event::Codex(id, phase, text)
         } else {
             Event::Text(text)
         }
@@ -67,7 +64,12 @@ impl Fragment {
 }
 
 impl Filter {
-    pub(super) fn feed(&mut self, key: &str, tool: bool, chunk: &str) -> Vec<Event> {
+    pub(super) fn feed(
+        &mut self,
+        key: &str,
+        origin: Option<(u64, Option<MessagePhase>)>,
+        chunk: &str,
+    ) -> Vec<Event> {
         debug_assert!(key.is_ascii() && !key.is_empty());
         if chunk.is_empty() {
             return Vec::new();
@@ -76,9 +78,8 @@ impl Filter {
         let mut raw = Zeroizing::new(String::from(&key[..prefix]));
         raw.push_str(chunk);
         self.pending.push(Fragment {
-            tool,
+            origin,
             bytes: chunk.len(),
-            clean: String::new(),
         });
 
         let matches = raw.match_indices(key);
@@ -89,22 +90,24 @@ impl Filter {
         let mut out = Vec::new();
         let (mut cursor, mut end) = (0, 0);
         self.pending.retain_mut(|part| {
+            let mut clean = String::new();
             end += part.bytes;
             let limit = end.min(safe);
             // Put each replacement in the event where the match began.
             // The cursor can pass this event's end when a match spans events.
             while let Some((at, _)) = matches.next_if(|&(at, _)| at < limit) {
-                part.clean.push_str(&raw[cursor..at]);
-                part.clean.push_str("[redacted]");
+                clean.push_str(&raw[cursor..at]);
+                clean.push_str("[redacted]");
                 cursor = at + key.len();
             }
             if cursor < limit {
-                part.clean.push_str(&raw[cursor..limit]);
+                clean.push_str(&raw[cursor..limit]);
                 cursor = limit;
             }
             part.bytes = part.bytes.min(end - limit);
-            if (!part.tool || part.bytes == 0) && !part.clean.is_empty() {
-                out.push(part.take());
+            // Emit the safe part before a plan, tool or question can follow it.
+            if !clean.is_empty() {
+                out.push(part.event(clean));
             }
             part.bytes > 0
         });
@@ -113,10 +116,10 @@ impl Filter {
 
     pub(super) fn finish(self, key: &str) -> impl Iterator<Item = Event> {
         let mut start = 0;
-        self.pending.into_iter().map(move |mut part| {
-            part.clean.push_str(&key[start..start + part.bytes]);
+        self.pending.into_iter().map(move |part| {
+            let text = key[start..start + part.bytes].to_owned();
             start += part.bytes;
-            part.take()
+            part.event(text)
         })
     }
 }
@@ -153,8 +156,8 @@ impl MetadataGuard {
     }
 
     pub(super) fn output(&mut self, key: &str, text: &mut String) {
-        // Filter handles text-to-text and tool-to-text boundaries. Intercept
-        // only a match that began in a preceding plan or question.
+        // Filter handles consecutive text fragments. Intercept only a
+        // match that began in a preceding tool, plan or question.
         let mut mixed = Zeroizing::new(String::from(&key[..self.mixed]));
         mixed.push_str(text);
         if self.from_field

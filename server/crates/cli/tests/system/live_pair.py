@@ -55,7 +55,7 @@ def check(args, replica):
             live.wait_for_reply(call, event, receipt, marker)
             tid = receipt["threadId"]
             complete = call("thread.read", threadId=tid)
-            copy = replica.until("thread.read", lambda t: t["items"] == complete["items"]
+            copy = replica.until("thread.read", lambda t: t["entries"] == complete["entries"]
                                  and t["turns"] == complete["turns"], threadId=tid)
             assert copy["thread"]["ownerId"] == owner
             assert copy["thread"]["agent"] == args.agent and copy["thread"]["accountId"] == aid
@@ -76,7 +76,7 @@ def check(args, replica):
         replica.call("stop")
         replica.start()
         saved = replica.call("thread.read", threadId=tid)
-        assert saved["items"] == complete["items"] and saved["turns"] == complete["turns"]
+        assert saved["entries"] == complete["entries"] and saved["turns"] == complete["turns"]
         assert replica.call("attachment.read", attachmentId=file["attachmentId"]) == mirrored
         assert not any((path / "profile").rglob("auth.json"))
         print(args.agent, "paired start, attachment, history, disconnect and offline restart passed")

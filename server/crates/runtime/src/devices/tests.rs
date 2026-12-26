@@ -273,15 +273,15 @@ fn peer_history_and_preferences_refresh_clients_without_retiring_workers() {
         "u",
         json!({
             "threadId":"t", "turnId":"u", "ownerId":peer, "number":1,
-            "access":"none", "status":"completed"
+            "access":"none", "status":"completed","startedAt":1,"finishedAt":2
         }),
     );
     put(
-        fixtures::ITEM,
+        fixtures::ENTRY,
         "m",
         json!({
-            "threadId":"t", "turnId":"u", "ownerId":peer, "itemId":"m",
-            "position":1, "role":"tool", "text":"result"
+            "threadId":"t", "turnId":"u", "ownerId":peer, "entryId":"m","kind":"message",
+            "position":1, "role":"user", "text":"result"
         }),
     );
     receive(Impact::Refresh);

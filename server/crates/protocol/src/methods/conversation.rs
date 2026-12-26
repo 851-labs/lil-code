@@ -6,12 +6,11 @@ use super::{
 };
 use crate::{
     Ack, AnswerQuestion, Attachment, AttachmentRef, Cancel, CancelSubagent, DismissQuestion,
-    ForkThread, HistoryReceipt, ImportSession, InteractionQuery, InteractionSnapshot,
-    ListSubagents, PreviewSession, QueueAdd, QueueQuery, QueueReceipt, QueueRemove, QueueResume,
-    QueueUpdate, QueueView, ReadAttachment, Receipt, Respond, RetryTurn, RewindThread, Scope,
-    SessionImported, SessionPreview, Snapshot, StartSubagent, StartThread, StartTurn, SteerReceipt,
-    SteerTurn, Subagents, ThreadQuery, ThreadUpdate, Threads, ThreadsQuery, UploadAttachment,
-    WaitSubagents,
+    ForkThread, HistoryReceipt, ImportSession, ListSubagents, PreviewSession, QueueAdd, QueueQuery,
+    QueueReceipt, QueueRemove, QueueResume, QueueUpdate, QueueView, ReadAttachment, Receipt,
+    Respond, RetryTurn, RewindThread, Scope, SessionImported, SessionPreview, Snapshot,
+    StartSubagent, StartThread, StartTurn, SteerReceipt, SteerTurn, Subagents, ThreadQuery,
+    ThreadUpdate, Threads, ThreadsQuery, UploadAttachment, WaitSubagents,
 };
 use serde_json::json;
 
@@ -54,13 +53,6 @@ pub const ATTACHMENT_UPLOAD: Method<UploadAttachment, AttachmentRef> = Method::m
             "dataBase64": "SGVsbG8="
         })
     },
-);
-
-pub const INTERACTION_READ: Method<InteractionQuery, InteractionSnapshot> = Method::query(
-    "interaction.read",
-    Scoped(Scope::Read),
-    "Read a turn's plan, tool activity and current question",
-    || json!({"threadId": "t1"}),
 );
 
 pub const QUESTION_DISMISS: Method<DismissQuestion, Ack> = Method::mutation(
@@ -232,7 +224,7 @@ pub const THREAD_LIST: Method<ThreadsQuery, Threads> = Method::query(
 pub const THREAD_READ: Method<ThreadQuery, Snapshot> = Method::query(
     "thread.read",
     Scoped(Scope::Read),
-    "Read a page of turns with items and pending decisions",
+    "Read a page of turns with ordered entries, pending approvals and the current question",
     || json!({"threadId": "t1"}),
 );
 

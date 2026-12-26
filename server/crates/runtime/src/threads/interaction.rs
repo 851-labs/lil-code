@@ -4,7 +4,8 @@
 mod history;
 mod questions;
 
-pub(crate) use history::{History, INTERACTION, finish};
+pub(crate) use history::{append, save, save_entries, validate};
+pub(crate) use questions::pending;
 
 use crate::{
     Change, accounts,
@@ -13,8 +14,7 @@ use crate::{
     threads::{queue, require_owner, set_status},
 };
 use miso_protocol::{
-    Ack, AnswerQuestion, DismissQuestion, InteractionEvent, InteractionQuery, InteractionSnapshot,
-    QuestionAnswer, Status, Turn,
+    Ack, AnswerQuestion, DismissQuestion, EntryContent, QuestionAnswer, QuestionState, Status,
 };
 use miso_store::kinds;
 
@@ -31,41 +31,27 @@ fn valid_text(text: &str, max_bytes: usize) -> bool {
 }
 
 impl super::Scope<'_> {
-    pub(crate) fn interactions(&self, query: InteractionQuery) -> Result<InteractionSnapshot> {
-        let thread = self.thread(&query.thread_id)?;
-        let turn_id = query.turn_id.as_ref().unwrap_or(&thread.turn_id);
-        let turn: Turn = self.db.get(kinds::TURN, turn_id)?;
-        if turn.thread_id != thread.thread_id
-            || turn.owner_id != thread.owner_id
-            || turn.turn_id != *turn_id
-        {
-            return Err(Error::missing());
-        }
-
-        let pending = if thread.owner_id == self.db.id()
-            && thread.turn_id == turn.turn_id
-            && thread.status == Status::Waiting
-        {
-            questions::pending(self.db, &thread.thread_id, turn_id)?
-        } else {
-            None
-        };
-        Ok(InteractionSnapshot {
-            seq: self.db.revision()?,
-            events: History::load(self.db, &turn)?.events,
-            thread_id: turn.thread_id,
-            owner_id: turn.owner_id,
-            turn_id: turn.turn_id,
-            pending,
-        })
-    }
-
-    pub(crate) fn dismiss_question(&self, input: DismissQuestion) -> Result<Pending<Ack>> {
-        self.resolve_question(&input.thread_id, &input.turn_id, input.question_id, None)
-    }
-
-    pub(crate) fn respond_question(&self, input: AnswerQuestion) -> Result<Pending<Ack>> {
+    pub(crate) fn dismiss_question(
+        &self,
+        live: &crate::live::Registry,
+        input: DismissQuestion,
+    ) -> Result<Pending<Ack>> {
         self.resolve_question(
+            live,
+            &input.thread_id,
+            &input.turn_id,
+            input.question_id,
+            None,
+        )
+    }
+
+    pub(crate) fn respond_question(
+        &self,
+        live: &crate::live::Registry,
+        input: AnswerQuestion,
+    ) -> Result<Pending<Ack>> {
+        self.resolve_question(
+            live,
             &input.thread_id,
             &input.turn_id,
             input.question_id,
@@ -77,6 +63,7 @@ impl super::Scope<'_> {
     /// still has to pass the same field checks as any other response.
     fn resolve_question(
         &self,
+        live: &crate::live::Registry,
         thread_id: &str,
         turn_id: &str,
         question_id: String,
@@ -102,27 +89,41 @@ impl super::Scope<'_> {
             if !questions::valid_answers(&question.fields, answers) {
                 return Err(Error::invalid("Supply one valid answer for each field"));
             }
+            let text = questions::answer_text(answers);
+            if !live.accepts(&question_id, &text) {
+                return Err(invalid());
+            }
             if thread.agent != "fake" && !self.db.native_session(thread_id)?.unwrap_or(false) {
                 let account = thread.account_id.as_deref().ok_or_else(Error::forbidden)?;
                 let key = accounts::credential(self.db, account, &thread.agent)?;
-                if !key.is_empty() && questions::answer_text(answers).contains(key.as_str()) {
+                if !key.is_empty() && text.contains(key.as_str()) {
                     return Err(invalid());
                 }
             }
         }
 
         let mut turn = self.db.get(kinds::TURN, turn_id)?;
-        if answers.is_none() {
-            History::append(
-                self.db,
-                &turn,
-                InteractionEvent::QuestionDismissed {
-                    question_id: question_id.clone(),
-                },
-            )?;
-        }
-        questions::reply(self.db, turn_id, question_id, answers.unwrap_or_default())?;
+        let state = if answers.is_some() {
+            QuestionState::Answered
+        } else {
+            QuestionState::Dismissed
+        };
+        let answers = answers.unwrap_or_default();
+        live.save(self.db, turn_id)?;
+        append(
+            self.db,
+            &thread,
+            question_id.clone(),
+            EntryContent::Question {
+                state,
+                fields: question.fields,
+                answers: answers.clone(),
+            },
+        )?;
+        questions::reply(self.db, turn_id, question_id, answers)?;
         set_status(self.db, &mut thread, &mut turn, Status::Running)?;
-        Ok(Pending::new(Ack { ok: true }).notify(Change::thread(&thread)))
+        Ok(Pending::new(Ack { ok: true })
+            .defer(crate::commit::Effect::CloseMessage(turn_id.into()))
+            .notify(Change::thread(&thread)))
     }
 }

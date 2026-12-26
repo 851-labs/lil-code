@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 // Query fixtures include partial rows that must be filtered before decoding.
 const ACCOUNT: kinds::Shared<Value> = kinds::Shared::new(kinds::wire::ACCOUNT);
 const THREAD: kinds::Shared<Value> = kinds::Shared::new(kinds::wire::THREAD);
-const ITEM: kinds::Shared<Value> = kinds::Shared::new(kinds::wire::ITEM);
+const ENTRY: kinds::Shared<Value> = kinds::Shared::new(kinds::wire::ENTRY);
 const TURN: kinds::Shared<Value> = kinds::Shared::new(kinds::wire::TURN);
 
 #[test]
@@ -137,7 +137,7 @@ fn an_attachment_must_belong_to_a_visible_turn_with_matching_metadata() {
     }))
     .unwrap();
     db.put(
-        ITEM,
+        ENTRY,
         "i",
         &json!({"threadId":"t","turnId":"v","attachments":[meta]}),
     )
@@ -178,17 +178,17 @@ fn history_pages_filter_by_owner_and_status_before_counting_turns() {
             id,
             &json!({
                 "threadId":"t","turnId":id,"ownerId":db.id(),"number":number,"status":status,
-                "access":access,
+                "access":access,"startedAt":1,"finishedAt":2,
             }),
         )
         .unwrap();
     }
     db.put(
-        ITEM,
+        ENTRY,
         "m",
         &json!({
-            "threadId":"t","turnId":"three","ownerId":db.id(),"itemId":"m",
-            "position":1,"role":"assistant","text":"a\0é",
+            "threadId":"t","turnId":"three","ownerId":db.id(),"entryId":"m",
+            "kind":"message","position":1,"role":"assistant","text":"a\0é",
         }),
     )
     .unwrap();
@@ -196,7 +196,7 @@ fn history_pages_filter_by_owner_and_status_before_counting_turns() {
     assert_eq!(page.before, Some(2));
     assert_eq!(page.turns[0].turn_id, "two");
     assert_eq!(page.turns[0].access, Access::Edit);
-    assert_eq!(page.items[0].text, "a\0é");
+    assert_eq!(page.entries[0].message().unwrap().text, "a\0é");
     assert_eq!(db.assistant_text(&thread, 3).unwrap(), ("a\0".into(), true));
     let completed = db.completed_history(&thread, 0, 4, 2).unwrap();
     assert_eq!(completed.before, None);
@@ -224,6 +224,8 @@ fn turn(owner_id: String, number: u64, status: Status) -> Turn {
         owner_id,
         turn_id: number.to_string(),
         number,
+        started_at: 1,
+        finished_at: Some(2),
         access: Access::Read,
         status,
         error: None,

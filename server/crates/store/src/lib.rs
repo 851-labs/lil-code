@@ -16,6 +16,7 @@ mod checkouts;
 mod clients;
 mod conversations;
 mod delegation;
+mod entries;
 mod history;
 pub mod kinds;
 mod local;

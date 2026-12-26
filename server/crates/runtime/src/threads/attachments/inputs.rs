@@ -1,4 +1,4 @@
-//! Keep model input separate from the item saved to history. Only metadata
+//! Keep model input separate from the entry saved to history. Only metadata
 //! goes in the transcript. Expanded text and data URLs go to the worker.
 
 use super::invalid;

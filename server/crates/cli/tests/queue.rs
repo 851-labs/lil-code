@@ -88,7 +88,7 @@ impl Server {
             )
             .await;
         self.wait("thread.read", &thread, |s| {
-            s["items"][1]["text"] == "waiting"
+            s["entries"][1]["text"] == "waiting"
         })
         .await;
         thread
@@ -128,7 +128,7 @@ fn resume(r: &Value, q: &Value) -> Value {
 }
 
 fn users(s: &Value) -> Vec<&str> {
-    s["items"]
+    s["entries"]
         .as_array()
         .unwrap()
         .iter()
@@ -152,7 +152,7 @@ async fn folderless_steering_and_queue_keep_no_access_and_reject_project_clients
     let t = s
         .ok("thread.start", json!({"agent":"fake","prompt":"wait"}))
         .await;
-    s.wait("thread.read", &t, |v| v["items"][1]["text"] == "waiting")
+    s.wait("thread.read", &t, |v| v["entries"][1]["text"] == "waiting")
         .await;
     for method in ["queue.add", "turn.steer"] {
         s.call(token, method, message(&t, "wrong scope"), Some("forbidden"))
@@ -236,9 +236,9 @@ async fn durable_order_edit_move_remove_and_steer_without_a_second_live_turn() {
         users(&done),
         ["wait", "course correction", "first", "second"]
     );
-    assert_eq!(done["items"][2]["itemId"], accepted["steerId"]);
-    assert_eq!(done["items"][2]["turnId"], t["turnId"]);
-    assert_eq!(done["items"][3]["role"], "assistant");
+    assert_eq!(done["entries"][2]["entryId"], accepted["steerId"]);
+    assert_eq!(done["entries"][2]["turnId"], t["turnId"]);
+    assert_eq!(done["entries"][3]["role"], "assistant");
     assert_eq!(done["turns"][1]["turnId"], b["queueId"]);
     assert_eq!(done["turns"][2]["turnId"], a["queueId"]);
     let q = s.queue(&t).await;
@@ -278,7 +278,7 @@ async fn cancellation_and_process_loss_preserve_pending_work_without_replay() {
     let restarted = s.ok("queue.resume", request.clone()).await;
     assert_eq!(restarted["turnId"], head["queueId"]);
     s.wait("thread.read", &t, |v| {
-        v["items"]
+        v["entries"]
             .as_array()
             .unwrap()
             .last()
@@ -454,7 +454,7 @@ async fn owner_edits_cannot_attach_files_the_queued_author_cannot_use() {
         .await;
     assert_eq!(users(&done), ["ask", "updated"]);
     assert!(
-        done["items"]
+        done["entries"]
             .as_array()
             .unwrap()
             .iter()
@@ -622,9 +622,9 @@ async fn native_steering_requires_matching_request_and_turn_without_a_fallback()
         })
         .await;
     assert_eq!(users(&done), ["wait", "new direction", "resume-check"]);
-    assert_eq!(done["items"][2]["itemId"], steer["steerId"]);
-    assert_eq!(done["items"][3]["text"], "new direction");
-    assert_eq!(done["items"][5]["text"], "resumed");
+    assert_eq!(done["entries"][2]["entryId"], steer["steerId"]);
+    assert_eq!(done["entries"][3]["text"], "new direction");
+    assert_eq!(done["entries"][5]["text"], "resumed");
     assert_eq!(done["turns"][1]["turnId"], tail["queueId"]);
     for prompt in ["wrong-turn", "wrong-thread", "wrong-request"] {
         let t = provider(&s, &project, "codex").await;

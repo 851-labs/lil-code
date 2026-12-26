@@ -60,13 +60,13 @@ fn uncertain_steering_and_the_queue_checkpoint_commit_together() {
     assert_eq!(saved(QUEUE), queue);
     assert_eq!(saved(STEER), steer);
     assert_eq!(
-        steering::resolve(&db, &thread, "input", Some("late answer".into()), 2)
+        steering::resolve(&db, &thread, "input", Some("late answer".into()))
             .unwrap_err()
             .code,
         "stale_turn"
     );
     assert_eq!(
-        db.get(fixtures::ITEM, "input").unwrap_err().code,
+        db.get(fixtures::ENTRY, "input").unwrap_err().code,
         "not_found"
     );
 }

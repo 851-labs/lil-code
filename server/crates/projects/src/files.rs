@@ -22,6 +22,24 @@ fn limit(value: Option<usize>, default: usize, max: usize) -> Result<usize> {
 }
 
 impl Checkout {
+    /// Only report paths that pass the checkout's name and link checks.
+    /// A missing leaf can be the target of a creation.
+    pub fn visible_path(&self, path: &str, directory: bool) -> bool {
+        if directory && path.is_empty() {
+            return true;
+        }
+        let Ok(target) = access::Target::parse(path) else {
+            return false;
+        };
+        let Ok(parent) = self.directory(target.folder) else {
+            return false;
+        };
+        match access::entry(&parent, target.name) {
+            Ok(_) | Err(Error::Missing) => true,
+            Err(_) => false,
+        }
+    }
+
     /// List one visible directory. Only an omitted path selects the root.
     pub fn list_files(&self, path: Option<String>, count: Option<usize>) -> Result<FileList> {
         let path = directory_path(path)?;

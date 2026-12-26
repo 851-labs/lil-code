@@ -67,12 +67,26 @@ async fn only_declared_named_arguments_can_reach_an_explicit_executor() {
         calls.announce(name, name, &args).unwrap();
         assert!(calls.announce(name, name, &args).is_err());
         let active = calls
-            .start(&mut Unavailable, &Provider::CodexProject, name, name, &args)
+            .start(
+                &mut Unavailable,
+                &Provider::CodexProject,
+                &mut MetadataGuard::default(),
+                name,
+                name,
+                &args,
+            )
             .unwrap();
         assert!(active.work.await.is_err());
         assert!(
             calls
-                .start(&mut Unavailable, &Provider::CodexProject, name, name, &args)
+                .start(
+                    &mut Unavailable,
+                    &Provider::CodexProject,
+                    &mut MetadataGuard::default(),
+                    name,
+                    name,
+                    &args
+                )
                 .is_err()
         );
         assert!(parse(name, &json!(["args"])).is_err());
@@ -91,6 +105,7 @@ async fn only_declared_named_arguments_can_reach_an_explicit_executor() {
             .start(
                 &mut Unavailable,
                 &Provider::CodexProject,
+                &mut MetadataGuard::default(),
                 "new",
                 "read_file",
                 &json!({"path":"second"})

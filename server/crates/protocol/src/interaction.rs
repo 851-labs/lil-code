@@ -1,4 +1,4 @@
-//! A turn's ordered activity log. A pending question is a separate, local
+//! Ordered conversation entries. A pending question is a separate, local
 //! capability. Historical entries never authorize an answer or a tool.
 
 use schemars::JsonSchema;
@@ -23,35 +23,12 @@ pub struct PlanStep {
     pub status: PlanStatus,
 }
 
-/// Category of operation reported by an agent.
+/// Current state of a tool invocation.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(description = "")]
-pub enum ToolKind {
-    Command,
-    FileChange,
-    Read,
-    Search,
-    Mcp,
-    Dynamic,
-    Other,
-}
-
-/// An intermediate update to a running tool.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[schemars(description = "")]
-pub enum ToolProgress {
-    Working,
-    Output,
-    Changed,
-}
-
-/// Terminal state of a tool invocation.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[schemars(description = "")]
-pub enum ToolOutcome {
+pub enum ToolState {
+    Running,
     Completed,
     Failed,
     Declined,
@@ -130,66 +107,149 @@ pub struct AnswerQuestion {
     pub answers: Vec<QuestionAnswer>,
 }
 
-/// An ordered plan, tool or question update in a turn's history.
+/// A stable place in a turn. Replace by entryId when a message grows,
+/// a plan changes or a tool finishes. Skip unfamiliar kinds.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    /// Conversation containing this turn.
+    pub thread_id: String,
+    /// Device that signed the entry.
+    pub owner_id: String,
+    /// Sort first by this turn's number, then by position.
+    pub turn_id: String,
+    /// Unique across turns and stable across updates.
+    pub entry_id: String,
+    /// One-based within this turn. Gaps are allowed.
+    pub position: u64,
+    /// The kind and its fields appear alongside the identifiers.
+    #[serde(flatten)]
+    pub kind: EntryContent,
+}
+
+impl Entry {
+    /// Return only user and assistant messages for text-only consumers.
+    pub fn message(&self) -> Option<&Message> {
+        match &self.kind {
+            EntryContent::Message(message) => Some(message),
+            _ => None,
+        }
+    }
+}
+
+/// Who sent a message. Instructions sent during a turn are user messages.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum Role {
+    User,
+    Assistant,
+}
+
+/// A provider's distinction between a progress note and an answer.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum MessagePhase {
+    Progress,
+    Answer,
+}
+
+/// User input or a piece of assistant text of up to 32 KiB.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Message {
+    pub role: Role,
+    /// Omitted when the provider gives no phase.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<MessagePhase>,
+    pub text: String,
+    /// Initial user prompt only. Fetch bytes with attachment.read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 4))]
+    pub attachments: Vec<crate::AttachmentRef>,
+}
+
+/// Result of a question that no longer accepts answers.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum QuestionState {
+    Answered,
+    Dismissed,
+}
+
+/// Whether the agent has finished shortening its context.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum CompactionState {
+    Running,
+    Completed,
+}
+
+/// Where the host searched.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum SearchScope {
+    Files,
+}
+
+/// Tool details verified by the host. Null means unavailable or withheld.
+/// Treat an unfamiliar type as other.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(
     deny_unknown_fields,
-    tag = "kind",
+    tag = "type",
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[schemars(description = "")]
-pub enum InteractionEvent {
-    /// Replaces the previous checklist, including when steps is empty.
-    PlanUpdated {
+pub enum ToolCall {
+    /// A shell command. The exit code is null until the process exits.
+    Command {
+        command: Option<String>,
+        exit_code: Option<i32>,
+    },
+    /// A file relative to the checkout. Protected paths are withheld.
+    Read { path: Option<String> },
+    /// An empty path names the root of the checkout.
+    List { path: Option<String> },
+    /// A literal query and its search scope.
+    Search {
+        query: Option<String>,
+        scope: Option<SearchScope>,
+    },
+    /// Creation or replacement. Line counts are null until saved.
+    Edit {
+        path: Option<String>,
+        created: Option<bool>,
+        added: Option<u64>,
+        removed: Option<u64>,
+    },
+    /// No details are available.
+    Other,
+}
+
+/// Content of one entry, tagged by kind.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, tag = "kind", rename_all = "camelCase")]
+pub enum EntryContent {
+    /// User input or assistant output.
+    Message(Message),
+    /// One invocation, updated in place when it ends.
+    Tool {
+        state: ToolState,
+        call: ToolCall,
+        /// Plain text, null while unavailable. Commands show stdout then stderr.
+        output: Option<String>,
+    },
+    /// One checklist per turn. Empty steps clear it.
+    Plan {
         explanation: Option<String>,
         steps: Vec<PlanStep>,
     },
-    ToolStarted {
-        tool_id: String,
-        tool: ToolKind,
-    },
-    /// Coalesced progress. Read the transcript for the filtered tool result.
-    ToolUpdated {
-        tool_id: String,
-        progress: ToolProgress,
-    },
-    ToolEnded {
-        tool_id: String,
-        outcome: ToolOutcome,
-    },
-    /// The client chose to continue without supplying input.
-    QuestionDismissed {
-        question_id: String,
-    },
-    QuestionAnswered {
-        question_id: String,
+    /// History only. A dismissal has no answers.
+    Question {
+        state: QuestionState,
         fields: Vec<QuestionField>,
         answers: Vec<QuestionAnswer>,
     },
-}
-
-/// Select a thread and optional turn for an activity snapshot.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-#[schemars(description = "")]
-pub struct InteractionQuery {
-    pub thread_id: String,
-    /// Defaults to the thread's latest turn.
-    pub turn_id: Option<String>,
-}
-
-/// Ordered activity and any question still pending on the execution owner.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-#[schemars(description = "")]
-pub struct InteractionSnapshot {
-    pub seq: i64,
-    pub thread_id: String,
-    pub turn_id: String,
-    pub owner_id: String,
-    /// Ordered from oldest to newest. Replace on each refresh.
-    pub events: Vec<InteractionEvent>,
-    /// Only present on the executing device while an answer can be accepted.
-    pub pending: Option<Question>,
+    /// A context reduction by the provider.
+    Compaction { state: CompactionState },
 }

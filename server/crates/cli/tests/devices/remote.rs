@@ -374,11 +374,11 @@ async fn live_commands_deduplicate_under_device_identity_and_expire_on_cancel() 
         })
         .await;
     assert!(
-        done["items"]
+        done["entries"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|i| i["role"] == "tool" && i["text"] == "approved")
+            .any(|i| i["kind"] == "tool" && i["output"] == "approved")
     );
     assert_eq!(b.ok(ANSWER, answer.clone()).await["ok"], true);
     assert_eq!(b.ok(LIST, list.clone()).await["pending"], json!([]));
@@ -636,12 +636,12 @@ async fn remote_denial_does_not_grant_other_operations() {
             v["thread"]["status"] == "completed"
         })
         .await;
-    let tools: Vec<_> = done["items"]
+    let tools: Vec<_> = done["entries"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|i| i["role"] == "tool")
-        .map(|i| i["text"].as_str().unwrap())
+        .filter(|i| i["kind"] == "tool")
+        .map(|i| i["output"].as_str().unwrap())
         .collect();
     assert_eq!(tools, ["denied"]);
     b.stop().await;
@@ -736,7 +736,7 @@ async fn paired_turns_accept_synced_inputs_only_for_their_project() {
         })
         .await;
     assert_eq!(done["turns"].as_array().unwrap().len(), 2);
-    let items = done["items"].as_array().unwrap();
+    let items = done["entries"].as_array().unwrap();
     assert_eq!(items.len(), 4);
     for [user, reply] in items.as_chunks::<2>().0 {
         assert_eq!(user["attachments"], json!([file]));

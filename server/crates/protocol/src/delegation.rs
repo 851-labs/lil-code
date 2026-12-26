@@ -60,7 +60,7 @@ pub struct CancelSubagent {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 #[schemars(description = "")]
 pub struct SubagentOutcome {
-    /// Open thread.read with this ID to see all items and any pending approval.
+    /// Open thread.read with this ID to see all entries and any pending approval.
     pub thread_id: String,
     pub turn_id: String,
     pub status: Status,

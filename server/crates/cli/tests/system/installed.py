@@ -306,7 +306,7 @@ def check_recovery(backend, password, thread, failure, expected):
         assert retry["threadId"] != thread
         after = wait_for_turn(call, retry)
         assert after["thread"]["status"] == "completed"
-        assert after["items"][-1]["text"] == TEXT
+        assert after["entries"][-1]["text"] == TEXT
         assert call("thread.read", threadId=thread)["turns"] == before["turns"]
     assert len(backend.requests) == count + 1
     model, items = backend.requests[-1]
@@ -316,7 +316,8 @@ def check_recovery(backend, password, thread, failure, expected):
 
 def check_command(agent, results, output):
     if agent == "opencode":
-        assert sum(text.endswith("\nfixture_tool") for text in results) == 1
+        assert sum(tool["call"]["type"] == "command" for tool in results) == 1
+        assert all(tool["output"] is None for tool in results)
         assert output.strip().endswith("fixture_tool")
         return
 
@@ -326,11 +327,10 @@ def check_command(agent, results, output):
         item, = output
         assert item["type"] == "input_text"
         output = item["text"]
-    summary, = results
-    prefix = f"Tool\nTest command\n{COMMAND}\n"
-    assert summary.startswith(prefix)
-    result = json.loads(summary[len(prefix):])
-    assert json.loads(output) == result
+    tool, = results
+    result = json.loads(output)
+    assert tool["call"] == dict(type="command", command=COMMAND, exitCode=result["exitCode"])
+    assert tool["output"] == result["stdout"] + result["stderr"]
     assert result["isolatedCopy"] is True and result["network"] is False
     assert result["writesPersist"] is False and result["exitCode"] == 0
     assert result["stdout"] == "fixture_tool" and not result["stderr"]
@@ -346,8 +346,8 @@ def check_no_access(backend, password, account_id, model):
         assert thread["projectId"] is None and thread["path"] is None
         assert thread["access"] == view["turns"][-1]["access"] == "none"
         assert thread["status"] == "completed"
-        assert [i["text"] for i in view["items"] if i["role"] == "assistant"] == [TEXT]
-        assert not any(i["role"] == "tool" for i in view["items"])
+        assert [i["text"] for i in view["entries"] if i.get("role") == "assistant"] == [TEXT]
+        assert not any(i["kind"] == "tool" for i in view["entries"])
     assert len(backend.requests) == count + 1
     if backend.agent == "codex":
         assert backend.tools[-1].isdisjoint(EDIT_TOOLS | {"exec_command", "shell", "shell_command"})
@@ -383,11 +383,11 @@ def check(agent):
                 snapshot = wait_for_turn(call, receipt, command_agent=agent if n == 1 else None)
                 assert snapshot["thread"]["status"] == "completed", snapshot["turns"][-1]["error"]
                 assert snapshot["thread"]["access"] == snapshot["turns"][-1]["access"] == "edit"
-                assert [i["text"] for i in snapshot["items"] if i["role"] == "assistant"] == [TEXT] * n
+                assert [i["text"] for i in snapshot["entries"] if i.get("role") == "assistant"] == [TEXT] * n
                 if n == 1:
-                    results = [i["text"] for i in snapshot["items"] if i["role"] == "tool"]
+                    results = [i for i in snapshot["entries"] if i["kind"] == "tool"]
                 else:
-                    assert [i["text"] for i in snapshot["items"] if i["role"] == "tool"] == results
+                    assert [i for i in snapshot["entries"] if i["kind"] == "tool"] == results
         assert [m for m, _ in backend.requests] == [MODEL] * 3, "Unexpected model or extra request"
         if agent == "codex":
             assert all(names == EDIT_TOOLS for names in backend.tools)

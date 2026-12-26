@@ -1,6 +1,7 @@
 //! Resolve one project tool against the live owner. Provider processes
 //! never get a checkout path, the owner bearer, or a handle to this executor.
 mod command;
+mod lines;
 
 use super::Sink;
 use crate::{db::Db, projects::checkout};
@@ -8,7 +9,7 @@ use anyhow::{Result, ensure};
 use icu_properties::{CodePointMapData, props::GeneralCategory};
 use miso_agents::{Interrupted, ProjectResult, ProjectTool};
 use miso_projects::{Checkout, Error as FileError};
-use miso_protocol::{FileSaved, Status, ToolOutcome};
+use miso_protocol::{FileSaved, Status, ToolState};
 use serde::Serialize;
 use serde_json::json;
 use tokio::task::spawn_blocking;
@@ -34,16 +35,20 @@ fn reviewable(value: &str) -> bool {
 
 fn failure(message: &str) -> ProjectResult {
     ProjectResult {
-        outcome: ToolOutcome::Failed,
+        outcome: ToolState::Failed,
         text: message.into(),
+        exit_code: None,
+        lines: None,
         summary: message.into(),
     }
 }
 
 fn declined() -> ProjectResult {
     ProjectResult {
-        outcome: ToolOutcome::Declined,
+        outcome: ToolState::Declined,
         text: "Declined or expired. Do not retry this operation.".into(),
+        exit_code: None,
+        lines: None,
         summary: "Operation declined or expired".into(),
     }
 }
@@ -52,8 +57,10 @@ fn result<T: Serialize>(value: miso_projects::Result<T>, summary: String) -> Pro
     match value {
         Ok(value) => match serde_json::to_string(&value) {
             Ok(text) if text.len() <= MAX_REPLY => ProjectResult {
-                outcome: ToolOutcome::Completed,
+                outcome: ToolState::Completed,
                 text,
+                exit_code: None,
+                lines: None,
                 summary,
             },
             _ => failure("The result is too large. Narrow the request."),
@@ -84,7 +91,7 @@ impl Sink {
         checkout::bound(db, path, project, Some(&thread.thread_id))
     }
 
-    fn checkout(&self) -> Result<Checkout> {
+    pub(super) fn checkout(&self) -> Result<Checkout> {
         let db = self.app.lock().map_err(|_| Interrupted)?;
         self.authorized_checkout(&db)
             .map_err(|_| Interrupted.into())
@@ -164,7 +171,9 @@ impl Sink {
                         path: file.path,
                         version: file.version,
                     };
-                    return Ok(result(Ok(saved), format!("Unchanged {path}")));
+                    let mut reply = result(Ok(saved), format!("Unchanged {path}"));
+                    reply.lines = Some((0, 0));
+                    return Ok(reply);
                 }
                 Some(file.text)
             }
@@ -193,6 +202,7 @@ impl Sink {
         // Serialize the final identity check and bounded atomic save with
         // cancellation, disconnect and revocation. Never hold a lock at await.
         spawn_blocking(move || {
+            let counts = lines::changes(old.as_deref().unwrap_or_default(), &text);
             let db = sink.app.lock().map_err(|_| Interrupted)?;
             let root = sink.authorized_checkout(&db).map_err(|_| Interrupted)?;
             let saved = match version {
@@ -206,7 +216,11 @@ impl Sink {
                 ),
                 "Inspect the checkout before attempting another save"
             );
-            Ok(result(saved, format!("Saved {path}")))
+            let mut reply = result(saved, format!("Saved {path}"));
+            if reply.outcome == ToolState::Completed {
+                reply.lines = Some(counts);
+            }
+            Ok(reply)
         })
         .await?
     }

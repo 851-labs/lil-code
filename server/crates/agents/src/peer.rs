@@ -9,7 +9,7 @@ use super::{
 };
 use anyhow::{Context, Result, ensure};
 use futures_util::future::BoxFuture;
-use miso_protocol::{InteractionEvent, PlanStep};
+use miso_protocol::{EntryContent, PlanStep};
 use serde_json::Value;
 use std::io::{self, ErrorKind};
 use tokio::{
@@ -26,6 +26,7 @@ pub(super) struct Peer {
     pub(super) pipes: Pipes,
     pub(super) output: Box<dyn Runtime>,
     pub(super) visible: bool,
+    pub(super) plan_id: String,
 }
 
 /// Only retain the I/O between turns. Outputs and credential filters belong
@@ -63,6 +64,7 @@ impl Pipes {
             pipes: self,
             output,
             visible: false,
+            plan_id: crate::uid(),
         }
     }
 }
@@ -87,14 +89,13 @@ impl Peer {
 
     pub(super) fn plan(&mut self, explanation: Option<String>, steps: Vec<PlanStep>) -> Result<()> {
         let fields = explanation.iter().chain(steps.iter().map(|s| &s.step));
-        if !self.metadata.allows(self.provider.redaction_key(), fields) {
+        if !self.provider.native() && !self.metadata.allows(self.provider.redaction_key(), fields) {
             return Ok(());
         }
-        self.output
-            .emit(Event::Activity(InteractionEvent::PlanUpdated {
-                explanation,
-                steps,
-            }))
+        self.output.emit(Event::Entry(
+            self.plan_id.clone(),
+            EntryContent::Plan { explanation, steps },
+        ))
     }
 
     pub(super) async fn send(&mut self, value: Value) -> Result<()> {
@@ -155,34 +156,29 @@ impl Peer {
 
     pub(super) async fn event(&mut self, event: Event) -> Result<()> {
         if self.provider.native() {
-            ensure!(!matches!(event, Event::Tool(_)), "sandbox_unavailable");
             return self.emit(event);
         }
-        let tool = matches!(event, Event::Tool(_));
-        let (Event::Text(mut text) | Event::Tool(mut text)) = event else {
-            return self.emit(event);
+        let (origin, mut text) = match event {
+            Event::Text(text) => (None, text),
+            Event::Codex(id, phase, text) if !text.is_empty() => (Some((id, phase)), text),
+            other => return self.emit(other),
         };
         self.metadata
             .output(self.provider.redaction_key(), &mut text);
-        for value in self.filter.feed(self.provider.redaction_key(), tool, &text) {
-            self.emit_filtered(value)?;
+        for value in self
+            .filter
+            .feed(self.provider.redaction_key(), origin, &text)
+        {
+            self.emit(value)?;
         }
         Ok(())
     }
 
-    fn emit_filtered(&mut self, event: Event) -> Result<()> {
-        let event = match event {
-            Event::Tool(body) => Event::Tool(format!("Tool\n{body}")),
-            other => other,
-        };
-        self.emit(event)
-    }
-
     fn emit(&mut self, event: Event) -> Result<()> {
         let visible = match &event {
-            Event::Text(text) | Event::Tool(text) => !text.is_empty(),
+            Event::Text(text) | Event::Codex(_, _, text) => !text.is_empty(),
             Event::Steered { prompt, .. } => prompt.as_ref().is_some_and(|s| !s.is_empty()),
-            Event::Session(_) | Event::Activity(_) => false,
+            Event::Session(_) | Event::Entry(..) => false,
         };
         self.output.emit(event)?;
         self.visible |= visible;
@@ -203,7 +199,7 @@ impl Peer {
     pub(super) fn finish(&mut self) -> Result<()> {
         let provider = self.provider.clone();
         for event in std::mem::take(&mut self.filter).finish(provider.redaction_key()) {
-            self.emit_filtered(event)?;
+            self.emit(event)?;
         }
         Ok(())
     }

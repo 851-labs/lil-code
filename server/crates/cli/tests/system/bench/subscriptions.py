@@ -52,9 +52,9 @@ def chat(call, event, account, previous, marker, phase):
         check(thread["accountId"] == account and thread["projectId"] is None
               and thread["access"] == "none" and thread["turnId"] == receipt["turnId"],
               "unexpected authority or receipt")
-        check(not snapshot["pending"] and all(i["role"] != "tool" for i in snapshot["items"]),
+        check(not snapshot["pending"] and all(i["kind"] != "tool" for i in snapshot["entries"]),
               "unexpected tool activity")
-        text = "".join(i["text"] for i in snapshot["items"] if i["role"] == "assistant")
+        text = "".join(i["text"] for i in snapshot["entries"] if i.get("role") == "assistant")
         if text and first is None:
             first = now
         if thread["status"] == "running":

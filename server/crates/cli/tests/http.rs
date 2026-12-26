@@ -686,7 +686,7 @@ async fn only_text_subscribers_receive_message_text_in_place_of_hints() {
             "text" => {
                 assert_eq!(data["threadId"], receipt["threadId"]);
                 assert_eq!(data["turnId"], receipt["turnId"]);
-                assert!(data["itemId"].is_string());
+                assert!(data["entryId"].is_string());
                 assert!(data["position"].is_u64());
                 assert_eq!(data["offset"], message.len());
                 message.push_str(data["text"].as_str().unwrap());
@@ -857,7 +857,7 @@ async fn independent_clients_race_one_approval_and_follow_up() {
     let scoped = server
         .request(&reader, "thread.read", thread.clone(), StatusCode::OK)
         .await;
-    assert_eq!(scoped["items"], waiting["items"]);
+    assert_eq!(scoped["entries"], waiting["entries"]);
     assert_eq!(scoped["thread"]["threadId"], receipt["threadId"]);
     assert_eq!(waiting["turns"].as_array().unwrap().len(), 1);
     assert_eq!(waiting["pending"].as_array().unwrap().len(), 1);
@@ -917,12 +917,12 @@ async fn independent_clients_race_one_approval_and_follow_up() {
         .await;
     assert_eq!(resolved["thread"]["status"], "completed");
     assert_eq!(resolved["pending"], json!([]));
-    let tools = resolved["items"]
+    let tools = resolved["entries"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|item| item["role"] == "tool")
-        .map(|item| item["text"].as_str().unwrap())
+        .filter(|item| item["kind"] == "tool")
+        .map(|item| item["output"].as_str().unwrap())
         .collect::<Vec<_>>();
     assert_eq!(tools, [if allowed { "approved" } else { "denied" }]);
 
@@ -936,7 +936,7 @@ async fn independent_clients_race_one_approval_and_follow_up() {
         .await;
     assert!(done["seq"].as_i64().unwrap() > waiting["seq"].as_i64().unwrap());
     assert_eq!(done["turns"].as_array().unwrap().len(), 2);
-    let items = done["items"].as_array().unwrap();
+    let items = done["entries"].as_array().unwrap();
     let replies: Vec<_> = items
         .iter()
         .filter(|item| item["turnId"] == next["turnId"] && item["role"] == "assistant")
@@ -955,15 +955,15 @@ async fn independent_clients_race_one_approval_and_follow_up() {
     let older = server.ok("thread.read", page).await;
     assert_eq!(older["turns"][0]["turnId"], receipt["turnId"]);
     assert_eq!(older["before"], Value::Null);
-    let mut combined = older["items"].as_array().unwrap().clone();
-    combined.extend_from_slice(latest["items"].as_array().unwrap());
+    let mut combined = older["entries"].as_array().unwrap().clone();
+    combined.extend_from_slice(latest["entries"].as_array().unwrap());
     assert_eq!(&combined, items);
     server.process.kill().await.unwrap();
 }
 
 fn waiting_text(snapshot: &Value) -> bool {
     snapshot["thread"]["status"] == "running"
-        && snapshot["items"].as_array().unwrap().iter().any(|item| {
+        && snapshot["entries"].as_array().unwrap().iter().any(|item| {
             item["turnId"] == snapshot["thread"]["turnId"]
                 && item["role"] == "assistant"
                 && item["text"].as_str().is_some_and(|s| s.contains("waiting"))
@@ -1056,7 +1056,7 @@ async fn cancel_and_recover_interrupted_work_without_redispatch() {
     assert_eq!(after["thread"]["status"], "interrupted");
     assert_eq!(after["pending"], json!([]));
     assert_eq!(after["turns"].as_array().unwrap().len(), 2);
-    assert_eq!(after["items"], before["items"]);
+    assert_eq!(after["entries"], before["entries"]);
     let recovered = restarted.read(&pending).await;
     assert_eq!(recovered["thread"]["status"], "interrupted");
     assert_eq!(recovered["pending"], json!([]));
@@ -1165,7 +1165,7 @@ async fn cli_exits_python_reconnects_and_cli_reads_the_same_review() {
         .find(|item| item["type"] == "snapshot")
         .unwrap();
     assert_eq!(snapshot["data"]["thread"]["status"], "completed");
-    assert_eq!(snapshot["data"]["items"][1]["text"], "denied");
+    assert_eq!(snapshot["data"]["entries"][1]["output"], "denied");
     let params = json!({"threadId":thread_id}).to_string();
     let last = server.cli(&["call", "thread.read", &params], None).await;
     assert_eq!(snapshot["data"], last);

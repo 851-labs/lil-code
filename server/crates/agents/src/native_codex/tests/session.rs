@@ -159,6 +159,13 @@ pub(super) async fn exercise() {
             result.unwrap();
             continue;
         }
+        if matches!(case, "start" | "project") {
+            let updates = capture.compact.lock().unwrap();
+            assert_eq!(updates.len(), 2);
+            assert_eq!(updates[0].0, updates[1].0);
+            assert_eq!(updates[0].1, "running");
+            assert_eq!(updates[1].1, "completed");
+        }
         if case.starts_with("project") {
             let allowed = matches!(case, "project" | "project-follow-up" | "project-read");
             assert_eq!(result.is_ok(), allowed, "{case}: {result:?}");
@@ -189,6 +196,7 @@ pub(super) async fn exercise() {
 struct Capture {
     called: Arc<std::sync::atomic::AtomicBool>,
     text: Arc<Mutex<String>>,
+    compact: Arc<Mutex<Vec<(String, serde_json::Value)>>>,
     session: Arc<Mutex<Option<String>>>,
     visible: Arc<Notify>,
 }
@@ -197,9 +205,20 @@ impl Runtime for Capture {
     fn emit(&mut self, event: Event) -> anyhow::Result<()> {
         match event {
             Event::Session(id) => *self.session.lock().unwrap() = Some(id),
-            Event::Tool(summary) => assert_eq!(summary, "Read demo.txt"),
-            Event::Activity(_) => {}
-            Event::Text(text) => {
+            Event::Entry(
+                _,
+                miso_protocol::EntryContent::Tool {
+                    output: Some(summary),
+                    ..
+                },
+            ) => assert_eq!(summary, "Read demo.txt"),
+            Event::Entry(id, miso_protocol::EntryContent::Compaction { state }) => self
+                .compact
+                .lock()
+                .unwrap()
+                .push((id, serde_json::json!(state))),
+            Event::Entry(..) => {}
+            Event::Text(text) | Event::Codex(_, _, text) => {
                 self.text.lock().unwrap().push_str(&text);
                 self.visible.notify_one();
             }
@@ -217,7 +236,9 @@ impl Runtime for Capture {
         Box::pin(async {
             Ok(crate::ProjectResult {
                 text: "owner reply".into(),
-                outcome: miso_protocol::ToolOutcome::Completed,
+                outcome: miso_protocol::ToolState::Completed,
+                exit_code: None,
+                lines: None,
                 summary: "Read demo.txt".into(),
             })
         })
@@ -284,6 +305,7 @@ async fn start_peer(mut command: Command, case: &str, capture: Capture) -> (Chil
         },
         output: Box::new(capture),
         visible: false,
+        plan_id: crate::uid(),
     };
     (child, peer)
 }

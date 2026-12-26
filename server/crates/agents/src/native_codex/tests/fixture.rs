@@ -277,6 +277,16 @@ pub(super) fn run() {
                     p["sandboxPolicy"],
                     json!({"type":"readOnly","networkAccess":false})
                 );
+                if matches!(case.as_str(), "project" | "start") {
+                    for method in ["item/started", "item/completed"] {
+                        println!(
+                            "{}",
+                            json!({"method":method,"params":{
+                                "threadId":thread,"turnId":"t","item":{"type":"contextCompaction","id":"compact"}
+                            }})
+                        );
+                    }
+                }
                 if project {
                     let (tool, args) = if case == "project-read-forced-command" {
                         ("run_command", json!({"command":"test"}))
@@ -439,7 +449,7 @@ fn stream_turn(case: &str, thread: &str, reply: impl FnOnce(Value)) {
         json!({
             "threadId": thread,
             "turnId": "t",
-            "item": {"id": "msg", "type": "agentMessage", "text": "hello world"}
+            "item": {"id": "msg", "type": "agentMessage", "text": "hello world","phase":"final_answer"}
         }),
     );
     let status = if case == "interrupt" {

@@ -98,7 +98,7 @@ async fn a_turn_and_its_approval_survive_retries_and_a_profile_reopen() {
     assert_eq!(respond().await.unwrap(), result);
     let done = until(&runtime, &owner, &mut events, &receipt, "completed").await;
     assert_eq!(done["pending"], json!([]));
-    assert_eq!(done["items"][1]["text"], "denied");
+    assert_eq!(done["entries"][1]["output"], "denied");
     control.shutdown().await;
     drop(runtime);
 
@@ -128,7 +128,7 @@ async fn a_turn_and_its_approval_survive_retries_and_a_profile_reopen() {
         )
         .await
         .unwrap();
-    assert_eq!(history["items"], done["items"]);
+    assert_eq!(history["entries"], done["entries"]);
     assert_eq!(history["turns"], done["turns"]);
     control.shutdown().await;
 }

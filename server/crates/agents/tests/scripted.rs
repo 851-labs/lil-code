@@ -9,7 +9,7 @@ use miso_agents::{
     Delivery, Event, Interrupted, Outcome, ProjectResult, ProjectTool, Provider, Providers,
     Runtime, Task, run,
 };
-use miso_protocol::{Access, InteractionEvent, QuestionAnswer, QuestionField, ToolOutcome};
+use miso_protocol::{Access, EntryContent, QuestionAnswer, QuestionField, ToolState};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -31,7 +31,7 @@ struct Report {
     session: Option<String>,
     text: String,
     tools: Vec<String>,
-    activity: Vec<InteractionEvent>,
+    activity: Vec<EntryContent>,
     prompts: Vec<(String, Option<String>)>,
     approvals: Vec<Value>,
     questions: Vec<QuestionField>,
@@ -63,15 +63,22 @@ impl Runtime for Observer {
         let mut report = self.report.lock().unwrap();
         match event {
             Event::Session(id) => assert!(report.session.replace(id).is_none()),
-            Event::Text(_) if self.stale => return Err(Interrupted.into()),
-            Event::Text(chunk) => {
+            Event::Text(_) | Event::Codex(..) if self.stale => return Err(Interrupted.into()),
+            Event::Text(chunk) | Event::Codex(_, _, chunk) => {
                 if let Some(sender) = &report.late_decision {
                     assert!(sender.is_closed(), "Decision still live after withdrawal");
                 }
                 report.text.push_str(&chunk);
             }
-            Event::Tool(result) => report.tools.push(result),
-            Event::Activity(event) => report.activity.push(event),
+            Event::Entry(_, event) => {
+                if let EntryContent::Tool {
+                    output: Some(text), ..
+                } = &event
+                {
+                    report.tools.push(text.clone());
+                }
+                report.activity.push(event);
+            }
             Event::Steered { id, prompt } => report.prompts.push((id, prompt)),
         }
         Ok(())
@@ -90,7 +97,7 @@ impl Runtime for Observer {
     }
 
     fn project(&self, tool: ProjectTool) -> BoxFuture<'static, Result<ProjectResult>> {
-        let outcome = ToolOutcome::Completed;
+        let outcome = ToolState::Completed;
         match tool {
             ProjectTool::RunCommand { command } => {
                 let approval = self.approve(json!({"command":command,"scope":"once"}));
@@ -99,6 +106,8 @@ impl Runtime for Observer {
                     Ok(ProjectResult {
                         outcome,
                         text: "passed".into(),
+                        exit_code: None,
+                        lines: None,
                         summary: "Command".into(),
                     })
                 })
@@ -112,6 +121,8 @@ impl Runtime for Observer {
                 Ok(ProjectResult {
                     outcome,
                     text: reply.into(),
+                    exit_code: None,
+                    lines: None,
                     summary: reply.into(),
                 })
             }),
@@ -337,7 +348,7 @@ async fn codex_key_rejects_unauthorized_tools_and_credentials_before_dispatch() 
     request.access = Access::Read;
     let report = f.turn(request, Outcome::Completed).await;
     assert_eq!(report.text, "[redacted]");
-    assert_eq!(report.tools, ["Tool\n[redacted]"]);
+    assert_eq!(report.tools, ["[redacted]"]);
 }
 
 #[tokio::test]

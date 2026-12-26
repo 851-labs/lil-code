@@ -106,9 +106,10 @@ function request() {
   write({id:pending, method, params})
 }
 
+let projectCalls = 0
 function project(tool, args) {
-  pending = "provider-tool-" + turns
-  dynamic = {id:"a" + turns,type:"dynamicToolCall",tool,arguments:args,status:"inProgress"}
+  pending = "provider-tool-" + ++projectCalls
+  dynamic = {id:"a" + projectCalls,type:"dynamicToolCall",tool,arguments:args,status:"inProgress"}
   notify("item/started", {...context(),item:dynamic})
   write({id:pending,method:"item/tool/call",params:{...context(),callId:dynamic.id,tool,arguments:args}})
 }
@@ -407,6 +408,29 @@ for await (const line of createInterface({input:process.stdin})) {
       delta("test-")
       reply("before local-synthetic-test-key after")
     }
+    else if (prompt === "paired-command") project("run_command", {command:"printf 'sample tests passed'"})
+    else if (prompt === "paired-history") {
+      const previous = JSON.parse(params.input[0].text.split("\n")[1])
+      assert.deepEqual(previous.turns, [[{role:"user",text:"paired-command"}, {role:"assistant",text:"accept"}]])
+      reply("replayed")
+    }
+    else if (prompt === "paired-edit") project("read_file", {path:"fixture-lease"})
+    else if (prompt === "entry-phases") {
+      const note = {id:"m", type:"agentMessage", phase:"commentary"}
+      notify("item/started", {...context(), item:{...note,text:""}})
+      delta("Working")
+      notify("item/completed", {...context(), item:{...note,text:"Working."}})
+      const item = {id:"compact", type:"contextCompaction"}
+      notify("item/started", {...context(),item})
+      notify("item/completed", {...context(),item})
+      notify("thread/compacted", context())
+      notify("item/agentMessage/delta", {...context(), itemId:"reply",delta:"Done"})
+      notify("item/completed", {...context(), item:{id:"reply",type:"agentMessage",text:"Done",phase:"final_answer"}})
+      finish()
+    }
+    else if (prompt === "entry-private") project("read_file", {path:".env"})
+    else if (prompt === "entry-search") project("search_files", {query:"needle"})
+    else if (prompt === "entry-list") project("list_files", {path:""})
     else if (prompt === "suffix") { delta("part"); reply("partial") }
     else if (prompt === "error") finish("failed")
     else if (prompt === "interrupted") finish("interrupted")
@@ -465,6 +489,14 @@ for await (const line of createInterface({input:process.stdin})) {
       }
       notify("item/completed", {...context(),item:{...dynamic,status:"completed"}})
       pending = undefined
+      if (prompt === "paired-edit") {
+        assert.equal(result.success, true)
+        if (dynamic.tool === "read_file") {
+          const {path, version} = JSON.parse(text)
+          project("write_file", {path, version, text:""})
+        } else delta("waiting")
+        continue
+      }
       reply(dynamic.tool === "read_file" ? text : (result.success ? "accept" : "decline"))
       continue
     }

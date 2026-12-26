@@ -5,7 +5,7 @@
 use super::wire::{Ownership, Page, Record, valid_id};
 use crate::kinds::wire as names;
 use crate::{Db, Error, Result, SqlResult};
-use miso_protocol::{Access, Item, Location, Patch, Project, Thread, Turn, error::Kind};
+use miso_protocol::{Access, Entry, Location, Patch, Project, Thread, Turn, error::Kind};
 use rusqlite::OptionalExtension;
 
 /// Required application checks for record formats owned outside the store.
@@ -18,22 +18,10 @@ pub struct Validators {
         fn(db: &Db, kind: &str, id: &str, body: &str, profile: Option<&str>) -> Result<()>,
     /// Verify attachment metadata, content identity and media limits.
     pub attachment: fn(id: &str, writer: &str, body: &str) -> Result<()>,
-    /// Validate the attachment references on an item.
-    pub item: fn(&Item) -> Result<()>,
-    /// Validate interaction history and return its untrusted identifiers.
-    pub interaction: fn(body: &str) -> Result<InteractionLinks>,
+    /// Validate question fields, attachment references and other content.
+    pub entry: fn(&Entry) -> Result<()>,
     /// Check sensitive paths and local aliases before import and export.
     pub safe_patch: fn(&Db, &Patch) -> Result<bool>,
-}
-
-/// Identifiers extracted from an interaction after validating its event history.
-pub struct InteractionLinks {
-    /// Claimed writer, checked against the signing key.
-    pub owner_id: String,
-    /// Claimed parent thread.
-    pub thread_id: String,
-    /// Claimed parent turn and record ID.
-    pub turn_id: String,
 }
 
 fn invalid() -> Error {
@@ -113,16 +101,11 @@ impl Record {
                 self.check_identity(&turn.owner_id, &turn.turn_id)?;
                 self.check_parent(db, page, names::THREAD, &turn.thread_id)
             }
-            names::ITEM => {
-                let item: Item = self.parse()?;
-                (rules.item)(&item)?;
-                self.check_identity(&item.owner_id, &item.item_id)?;
-                self.check_parents(db, page, &item.thread_id, &item.turn_id)
-            }
-            names::INTERACTION => {
-                let history = (rules.interaction)(&self.body)?;
-                self.check_identity(&history.owner_id, &history.turn_id)?;
-                self.check_parents(db, page, &history.thread_id, &history.turn_id)
+            names::ENTRY => {
+                let entry: Entry = self.parse()?;
+                (rules.entry)(&entry)?;
+                self.check_identity(&entry.owner_id, &entry.entry_id)?;
+                self.check_parents(db, page, &entry.thread_id, &entry.turn_id)
             }
             names::PATCH => {
                 let patch: Patch = self.parse()?;
@@ -188,4 +171,107 @@ impl Record {
         }
         Ok(())
     }
+}
+
+/// Resolve winners before counting positions and open calls. Otherwise a
+/// completed call arriving after a new start could temporarily exceed a limit.
+pub(super) fn history(db: &Db, winners: &[&Record]) -> Result<()> {
+    use std::collections::BTreeMap;
+    let mut turns = BTreeMap::<String, (Turn, i64)>::new();
+    let mut changes = BTreeMap::<String, Vec<(Entry, i64)>>::new();
+    for record in winners {
+        match record.kind.as_str() {
+            names::THREAD => {
+                let thread: Thread = record.parse()?;
+                if let Some(old) = db.find(crate::kinds::THREAD, &record.id)?
+                    && thread.turn_id == old.turn_id
+                    && !old.status.active()
+                    && thread.status.active()
+                {
+                    return Err(invalid());
+                }
+                // Orphans on an earlier page must agree with a late parent.
+                let mismatch: bool = db
+                    .conn
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM entry WHERE thread_id=?1 AND writer!=?2)
+                         OR EXISTS(SELECT 1 FROM turn WHERE thread_id=?1 AND writer!=?2)",
+                        [&record.id, &record.writer],
+                        |r| r.get(0),
+                    )
+                    .safe()?;
+                if mismatch {
+                    return Err(Error::forbidden());
+                }
+            }
+            names::TURN => {
+                let turn: Turn = record.parse()?;
+                if turn.number == 0
+                    || turn.number > i64::MAX as u64
+                    || turn.status.active() == turn.finished_at.is_some()
+                {
+                    return Err(invalid());
+                }
+                if let Some(old) = db.find(crate::kinds::TURN, &record.id)?
+                    && (old.thread_id != turn.thread_id
+                        || old.number != turn.number
+                        || old.started_at != turn.started_at
+                        || old.access != turn.access
+                        || !old.status.active())
+                {
+                    return Err(invalid());
+                }
+                changes.entry(record.id.clone()).or_default();
+                turns.insert(record.id.clone(), (turn, record.stamp));
+            }
+            names::ENTRY => {
+                let entry: Entry = record.parse()?;
+                changes
+                    .entry(entry.turn_id.clone())
+                    .or_default()
+                    .push((entry, record.stamp));
+            }
+            _ => {}
+        }
+    }
+    for (id, updates) in changes {
+        let parent = match turns.remove(&id) {
+            Some(turn) => Some(turn),
+            None => db
+                .conn
+                .query_row(
+                    "SELECT body,stamp FROM record WHERE kind='turn' AND id=?",
+                    [&id],
+                    |r| Ok((crate::json_column::<Turn>(r, 0)?, r.get(1)?)),
+                )
+                .optional()
+                .safe()?,
+        };
+        if let Some((turn, stamp)) = &parent
+            && !turn.status.active()
+        {
+            let running: bool = db.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM record WHERE kind='entry' AND json_extract(body,'$.turnId')=?
+                    AND json_extract(body,'$.state')='running' AND stamp>=?)",
+                rusqlite::params![id, stamp], |r| r.get(0),
+            ).safe()?;
+            if running {
+                return Err(invalid());
+            }
+            for (entry, version) in &updates {
+                // Copies and imports can begin with a finished turn. Earlier
+                // versions can also arrive late, but the writer cannot keep
+                // revising entries once the turn is closed.
+                if version >= stamp
+                    && (crate::entries::running(entry)
+                        || db.find(crate::kinds::ENTRY, &entry.entry_id)?.is_some())
+                {
+                    return Err(invalid());
+                }
+            }
+        }
+        let entries: Vec<_> = updates.iter().map(|(entry, _)| entry).collect();
+        db.check_entries(&id, parent.as_ref().map(|(turn, _)| turn), &entries)?;
+    }
+    Ok(())
 }

@@ -6,7 +6,7 @@ use crate::{
 };
 use anyhow::Result;
 use futures_util::future::BoxFuture;
-use miso_protocol::{Access, ReasoningEffort, ToolOutcome};
+use miso_protocol::{Access, ReasoningEffort, ToolState};
 use serde_json::json;
 use std::{
     fs,
@@ -20,7 +20,7 @@ use tokio::{sync::Notify, time::timeout};
 #[derive(Clone, Default)]
 struct Output {
     events: Arc<Mutex<Vec<String>>>,
-    decision: Option<ToolOutcome>,
+    decision: Option<ToolState>,
     pending: Arc<Notify>,
 }
 
@@ -42,8 +42,14 @@ impl Output {
 impl Runtime for Output {
     fn emit(&mut self, event: Event) -> Result<()> {
         match event {
-            Event::Session(id) | Event::Text(id) | Event::Tool(id) => self.record(id),
-            Event::Activity(_) => {}
+            Event::Session(id) | Event::Text(id) | Event::Codex(_, _, id) => self.record(id),
+            Event::Entry(
+                _,
+                miso_protocol::EntryContent::Tool {
+                    output: Some(text), ..
+                },
+            ) => self.record(text),
+            Event::Entry(..) => {}
             Event::Steered { .. } => panic!("unexpected steering"),
         }
         Ok(())
@@ -53,7 +59,7 @@ impl Runtime for Output {
         let outcome = match tool {
             ProjectTool::ReadFile { path } if path == "note" => {
                 self.record("read".into());
-                ToolOutcome::Completed
+                ToolState::Completed
             }
             ProjectTool::CreateFile { path, text } if path == "note" && text == "draft" => {
                 let Some(decision) = self.decision else {
@@ -72,6 +78,8 @@ impl Runtime for Output {
             Ok(ProjectResult {
                 outcome,
                 text: "host reply".into(),
+                exit_code: None,
+                lines: None,
                 summary: "summary".into(),
             })
         })
@@ -282,8 +290,8 @@ async fn identical_warm_edits_need_independent_decisions() {
     let mut task = request(Access::Edit, "allow");
     let mut session = start(tmp.path(), &task).await;
     for (prompt, decision, answer) in [
-        ("allow", ToolOutcome::Completed, "1:allow"),
-        ("deny", ToolOutcome::Declined, "2:deny"),
+        ("allow", ToolState::Completed, "1:allow"),
+        ("deny", ToolState::Declined, "2:deny"),
     ] {
         let output = Output {
             decision: Some(decision),

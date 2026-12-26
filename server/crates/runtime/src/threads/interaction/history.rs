@@ -1,143 +1,107 @@
-//! One bounded, signed record per turn. Local writes, forks and replicated
-//! records replay the same validation rules before entering shared history.
-
-use std::collections::BTreeSet;
-
-use miso_protocol::{InteractionEvent, ToolOutcome, Turn};
-use miso_store::kinds;
-use serde::{Deserialize, Serialize};
-
+//! The same content checks apply to host writes, copied turns and peer records.
+//! The store checks immutable identity, state transitions and per-turn limits.
 use super::{invalid, questions, valid_text};
-use crate::{
-    db::Db,
-    error::{Error, Result},
-    worker::Sink,
-};
+use crate::{db::Db, error::Result, threads::attachments};
+use miso_protocol::{Entry, EntryContent, QuestionState, Role, Thread, ToolCall, ToolState};
+use miso_store::kinds;
 
-pub(crate) const INTERACTION: kinds::Shared<History> = kinds::Shared::new(kinds::wire::INTERACTION);
-
-const MAX_EVENTS: usize = 1024;
-const MAX_HISTORY_BYTES: usize = 512 * 1024;
-const MAX_OPEN_TOOLS: usize = 32;
-const TOOL_END_BYTES: usize = 512;
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub(crate) struct History {
-    pub thread_id: String,
-    pub turn_id: String,
-    pub owner_id: String,
-    pub(super) events: Vec<InteractionEvent>,
-}
-
-impl History {
-    pub(super) fn load(db: &Db, turn: &Turn) -> Result<Self> {
-        let history = match db.get(INTERACTION, &turn.turn_id) {
-            Ok(history) => history,
-            Err(error) if error.code == "not_found" => Self {
-                thread_id: turn.thread_id.clone(),
-                turn_id: turn.turn_id.clone(),
-                owner_id: turn.owner_id.clone(),
-                events: Vec::new(),
-            },
-            Err(error) => return Err(error),
-        };
-        if history.thread_id != turn.thread_id
-            || history.turn_id != turn.turn_id
-            || history.owner_id != turn.owner_id
-        {
-            return Err(Error::missing());
+pub(crate) fn validate(entry: &Entry) -> Result<()> {
+    attachments::validate_entry(entry)?;
+    let valid = match &entry.kind {
+        EntryContent::Message(m) => {
+            !m.text.is_empty()
+                && match m.role {
+                    Role::User => m.phase.is_none() && m.text.len() <= 128 * 1024,
+                    Role::Assistant => m.text.len() <= 32 * 1024,
+                }
         }
-        Ok(history)
-    }
-
-    pub(super) fn append(db: &Db, turn: &Turn, event: InteractionEvent) -> Result<()> {
-        let mut history = Self::load(db, turn)?;
-        history.events.push(event);
-        history.validate()?;
-        db.put(INTERACTION, &turn.turn_id, &history)
-    }
-
-    pub(crate) fn validate(&self) -> Result<()> {
-        if self.events.len() > MAX_EVENTS {
-            return Err(invalid());
+        EntryContent::Plan { explanation, steps } => {
+            explanation.as_ref().is_none_or(|s| s.len() <= 4096)
+                && steps.len() <= 128
+                && steps.iter().all(|step| valid_text(&step.step, 2048))
         }
-        // Reserve a final event for every running tool, even on worker loss.
-        let open = self.open_tools()?.len();
-        if self.events.len() + open > MAX_EVENTS
-            || serde_json::to_vec(self)?.len() + open * TOOL_END_BYTES > MAX_HISTORY_BYTES
-        {
-            return Err(invalid());
+        EntryContent::Question {
+            state,
+            fields,
+            answers,
+        } => {
+            questions::valid_fields(fields)
+                && serde_json::to_vec(fields)?.len() <= questions::MAX_FIELDS_BYTES
+                && match state {
+                    QuestionState::Dismissed => answers.is_empty(),
+                    QuestionState::Answered => questions::valid_answers(fields, answers),
+                }
         }
-        Ok(())
-    }
-
-    fn open_tools(&self) -> Result<BTreeSet<&str>> {
-        use InteractionEvent::*;
-
-        let mut open = BTreeSet::new();
-        // Tool and question IDs share one namespace within this turn.
-        let mut seen = BTreeSet::new();
-        for event in &self.events {
-            let valid = match event {
-                ToolStarted { tool_id, .. } => {
-                    open.len() < MAX_OPEN_TOOLS
-                        && valid_text(tool_id, 64)
-                        && seen.insert(tool_id)
-                        && open.insert(tool_id.as_str())
-                }
-                ToolUpdated { tool_id, .. } => open.contains(tool_id.as_str()),
-                ToolEnded { tool_id, .. } => open.remove(tool_id.as_str()),
-                PlanUpdated { explanation, steps } => {
-                    explanation.as_ref().is_none_or(|text| text.len() <= 4096)
-                        && steps.len() <= 128
-                        && steps.iter().all(|step| valid_text(&step.step, 2048))
-                }
-                QuestionDismissed { question_id } => {
-                    valid_text(question_id, 64) && seen.insert(question_id)
-                }
-                QuestionAnswered {
-                    question_id,
-                    fields,
-                    answers,
-                } => {
-                    valid_text(question_id, 64)
-                        && seen.insert(question_id)
-                        && questions::valid_fields(fields)
-                        && questions::valid_answers(fields, answers)
-                }
+        EntryContent::Compaction { .. } => true,
+        EntryContent::Tool {
+            call,
+            state,
+            output,
+        } => {
+            let path_ok = |path: &Option<String>| {
+                path.as_ref()
+                    .is_none_or(|p| p.len() <= 1024 && !p.contains('\0'))
             };
-            if !valid {
-                return Err(invalid());
-            }
+            let valid_call = match call {
+                ToolCall::Read { path } | ToolCall::List { path } => path_ok(path),
+                ToolCall::Edit {
+                    path,
+                    added,
+                    removed,
+                    ..
+                } => {
+                    path_ok(path)
+                        && added.is_some() == removed.is_some()
+                        && (added.is_none() || *state == ToolState::Completed)
+                        && added.is_none_or(|n| n <= 128 * 1024)
+                        && removed.is_none_or(|n| n <= 256 * 1024)
+                }
+                ToolCall::Search { query, .. } => query
+                    .as_ref()
+                    .is_none_or(|s| s.len() <= 256 && !s.contains(['\r', '\n', '\0'])),
+                ToolCall::Command { command, exit_code } => {
+                    command
+                        .as_ref()
+                        .is_none_or(|s| s.len() <= 4096 && !s.contains(['\r', '\n', '\0']))
+                        && (exit_code.is_none()
+                            || matches!(state, ToolState::Completed | ToolState::Failed))
+                }
+                ToolCall::Other => true,
+            };
+            valid_call && output.as_ref().is_none_or(|s| s.len() <= 256 * 1024)
         }
-        Ok(open)
+    };
+    if !valid_text(&entry.entry_id, 64) || !valid {
+        return Err(invalid());
     }
+    Ok(())
 }
 
-impl Sink {
-    pub(crate) fn activity(&self, event: InteractionEvent) -> anyhow::Result<()> {
-        self.change(|db, _, turn| History::append(db, turn, event))
-            .map_err(|_| anyhow::anyhow!("Could not record activity"))
-    }
+pub(crate) fn save(db: &Db, entry: &Entry) -> Result<()> {
+    save_entries(db, std::slice::from_ref(entry))
 }
 
-/// Called in the same transaction as terminal status, including crash recovery.
-pub(crate) fn finish(db: &Db, turn: &Turn) -> Result<()> {
-    let mut history = History::load(db, turn)?;
-    let open: Vec<_> = history
-        .open_tools()?
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
-    if open.is_empty() {
-        return Ok(());
+pub(crate) fn save_entries(db: &Db, entries: &[Entry]) -> Result<()> {
+    for entry in entries {
+        validate(entry)?;
     }
-    for tool_id in open {
-        history.events.push(InteractionEvent::ToolEnded {
-            tool_id,
-            outcome: ToolOutcome::Interrupted,
-        });
-    }
-    db.put(INTERACTION, &turn.turn_id, &history)
+    db.save_entries(entries)
+}
+
+pub(crate) fn append(db: &Db, thread: &Thread, entry_id: String, kind: EntryContent) -> Result<()> {
+    let position = match db.find(kinds::ENTRY, &entry_id)? {
+        Some(old) => old.position,
+        None => db.next_position(&thread.turn_id)?,
+    };
+    save(
+        db,
+        &Entry {
+            thread_id: thread.thread_id.clone(),
+            owner_id: thread.owner_id.clone(),
+            turn_id: thread.turn_id.clone(),
+            entry_id,
+            position,
+            kind,
+        },
+    )
 }

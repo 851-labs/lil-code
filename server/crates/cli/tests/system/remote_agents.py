@@ -84,9 +84,23 @@ def replicated(owner, controller, receipt, status):
     copy = remote.snapshot(controller, receipt, status)
     assert result["thread"]["ownerId"] == copy["thread"]["ownerId"] == owner.identity
     assert copy["thread"]["path"] is None
-    assert result["items"] == copy["items"] and result["turns"] == copy["turns"]
+    assert result["entries"] == copy["entries"] and result["turns"] == copy["turns"]
     assert "sample-codex-thread" not in json.dumps(copy)
     return result
+
+
+def approve(owner, controller, receipt, kind):
+    waiting = remote.snapshot(owner, receipt, "waiting")
+    query = dict(threadId=receipt["threadId"], ownerId=owner.identity)
+    pending, = remote.call(controller, remote.LIST, query)["pending"]
+    assert pending == waiting["pending"][0] and pending["action"]["kind"] == kind
+    if kind == "command":
+        assert pending["action"]["command"] == "printf 'sample tests passed'"
+    else:
+        change, = pending["action"]["changes"]
+        assert change["path"] == MARKER and change["oldText"] == BASELINE and not change["newText"]
+    assert controller.change(remote.ANSWER, **query, turnId=receipt["turnId"],
+                             approvalId=pending["approvalId"], decision="allowOnce")["ok"]
 
 
 def scenario(owner, controller):
@@ -109,32 +123,44 @@ def scenario(owner, controller):
     assert account["credentialStatus"] == "apiKey"
     owner.until("account.list", lambda result: all(a in result["accounts"] for a in (missing, account)))
     start = dict(ownerId=owner.identity, requestId="scripted", projectId=project_id,
-                 accountId=account["accountId"], access="edit", prompt="tools")
+                 accountId=account["accountId"], access="edit", prompt="paired-command")
     remote.rejected(controller, remote.START, dict(start, requestId="empty", accountId=missing["accountId"]),
                     "reauth_required")
     first = remote.call(controller, remote.START, start)
     assert first == remote.call(controller, remote.START, start)
+    approve(owner, controller, first, "command")
     done = replicated(owner, controller, first, "completed")
     assert done["thread"]["path"] == owner_path
     assert done["thread"]["accountId"] == account["accountId"]
     assert done["thread"]["agent"] == "codex"
-    assert any(item["role"] == "tool" and "sample tests passed" in item["text"] for item in done["items"])
+    command, = [item for item in done["entries"] if item["kind"] == "tool"]
+    assert command["call"] == dict(type="command", command="printf 'sample tests passed'", exitCode=0)
+    assert command["output"] == "sample tests passed" and command["state"] == "completed"
 
     # Only the owner has the provider session needed for resume, including
     # after it has thrown away the original API token and in-memory state.
+    chat = remote.call(controller, remote.START, dict(start, requestId="chat", access="none", prompt="hello"))
+    replicated(owner, controller, chat, "completed")
     owner.call("stop")
     owner.start()
-    query = dict(ownerId=owner.identity, threadId=first["threadId"])
+    query = dict(ownerId=owner.identity, threadId=chat["threadId"])
     resumed = controller.change(remote.FOLLOW, **query, prompt="resume-check")
     result = replicated(owner, controller, resumed, "completed")
-    assert any(item["turnId"] == resumed["turnId"] and item["text"] == "resumed"
-               for item in result["items"])
+    assert any(item["turnId"] == resumed["turnId"] and item.get("text") == "resumed"
+               for item in result["entries"])
+
+    # Project turns use bounded replay with no tool details.
+    query = dict(ownerId=owner.identity, threadId=first["threadId"])
+    replay = controller.change(remote.FOLLOW, **query, prompt="paired-history")
+    history = replicated(owner, controller, replay, "completed")
+    assert history["entries"][-1]["text"] == "replayed"
 
     # The fixture truncates the tracked marker on its owner and then waits.
     marker = dict(projectId=project_id, path=MARKER)
     assert owner.call("file.read", **marker)["text"] == BASELINE
     assert controller.call("file.read", **marker)["text"] == BASELINE
-    running = controller.change(remote.FOLLOW, **query, prompt="orphan")
+    running = controller.change(remote.FOLLOW, **query, prompt="paired-edit")
+    approve(owner, controller, running, "fileChange")
     owner.until("file.read", lambda f: f["text"] == "", **marker)
     assert controller.change(remote.STOP, ownerId=owner.identity, **running)["ok"]
     cancelled = replicated(owner, controller, running, "cancelled")

@@ -20,8 +20,7 @@ const UNKNOWN: kinds::Shared<String> = kinds::Shared::new("unknown");
 const RULES: Validators = Validators {
     settings: |_, _, _, _, _| Err(Error::invalid("Unsupported fixture setting")),
     attachment: |_, _, _| Err(Error::forbidden()),
-    item: |_| Err(Error::forbidden()),
-    interaction: |_| Err(Error::forbidden()),
+    entry: |_| Err(Error::forbidden()),
     safe_patch: |_, _| Ok(false),
 };
 

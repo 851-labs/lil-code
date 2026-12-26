@@ -152,15 +152,15 @@ async fn replay_after_lost_peer_replies_never_runs_or_applies_a_decision_twice()
     let replayed = snapshot(&host, &second, "cancelled").await;
     assert_eq!(replayed, done);
     assert_eq!(replayed["turns"].as_array().unwrap().len(), 2);
-    let tools = replayed["items"]
+    let tools = replayed["entries"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|item| item["role"] == "tool")
+        .filter(|item| item["kind"] == "tool")
         .collect::<Vec<_>>();
     assert_eq!(tools.len(), 1);
     assert_eq!(tools[0]["turnId"], first["turnId"]);
-    assert_eq!(tools[0]["text"], "approved");
+    assert_eq!(tools[0]["output"], "approved");
 
     call(
         &host,

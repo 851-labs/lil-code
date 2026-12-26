@@ -90,7 +90,7 @@ async fn failed_start_receipt_rolls_back_and_retry_launches_once() {
             let db = app.lock().unwrap();
             assert!(db.list(kinds::THREAD).unwrap().is_empty());
             assert!(db.list(kinds::TURN).unwrap().is_empty());
-            assert!(db.list(kinds::ITEM).unwrap().is_empty());
+            assert!(db.list(kinds::ENTRY).unwrap().is_empty());
         },
     );
     let threads = app.execute(app.owner, "thread.list", json!({})).unwrap();

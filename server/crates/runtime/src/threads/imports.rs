@@ -10,8 +10,8 @@ pub(crate) use source::{Draft, select};
 
 use crate::{Change, Error, Result, commit::Pending, db::Db, now, uid};
 use miso_protocol::{
-    Access, ImportOrigin, ImportSession, Item, Location, PreviewSession, SessionImported,
-    SessionMessage, SessionPreview, SessionSource, Status, Thread, Turn,
+    Access, Entry, EntryContent, ImportOrigin, ImportSession, Location, Message, PreviewSession,
+    Role, SessionImported, SessionMessage, SessionPreview, SessionSource, Status, Thread, Turn,
 };
 use miso_store::kinds;
 use zeroize::Zeroizing;
@@ -165,7 +165,10 @@ fn store_turn(
     number: u64,
     messages: &mut [SessionMessage],
 ) -> Result<Turn> {
+    let time = now();
     let turn = Turn {
+        started_at: time,
+        finished_at: Some(time),
         access: Access::None,
         thread_id: thread_id.into(),
         owner_id: owner_id.into(),
@@ -179,18 +182,36 @@ fn store_turn(
         error: None,
     };
     db.put(kinds::TURN, &turn.turn_id, &turn)?;
-    for (position, message) in (1..).zip(messages) {
-        let item = Item {
-            thread_id: thread_id.into(),
-            owner_id: owner_id.into(),
-            turn_id: turn.turn_id.clone(),
-            item_id: uid(),
-            role: std::mem::take(&mut message.role),
-            text: std::mem::take(&mut message.text),
-            position,
-            attachments: vec![],
+    for message in messages {
+        let role = if message.role == "user" {
+            Role::User
+        } else {
+            Role::Assistant
         };
-        db.put(kinds::ITEM, &item.item_id, &item)?;
+        let mut text = message.text.as_str();
+        let size = if role == Role::User {
+            128 * 1024
+        } else {
+            32 * 1024
+        };
+        while !text.is_empty() {
+            let (part, rest) = text.split_at(text.floor_char_boundary(size));
+            let entry = Entry {
+                thread_id: thread_id.into(),
+                owner_id: owner_id.into(),
+                turn_id: turn.turn_id.clone(),
+                entry_id: uid(),
+                position: db.next_position(&turn.turn_id)?,
+                kind: EntryContent::Message(Message {
+                    role,
+                    phase: None,
+                    text: part.into(),
+                    attachments: vec![],
+                }),
+            };
+            super::interaction::save(db, &entry)?;
+            text = rest;
+        }
     }
     Ok(turn)
 }

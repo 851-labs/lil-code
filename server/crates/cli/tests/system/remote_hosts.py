@@ -86,7 +86,7 @@ def finish_while_disconnected(controller, owner, create):
     tid = receipt["threadId"]
     partial = controller.until(
         "thread.read",
-        lambda s: [item["text"] for item in s["items"]] == ["wait", "waiting"],
+        lambda s: [item["text"] for item in s["entries"]] == ["wait", "waiting"],
         threadId=tid,
     )
     assert partial["thread"]["status"] == "running"
@@ -96,13 +96,13 @@ def finish_while_disconnected(controller, owner, create):
     # controller returns so it cannot have seen a live completion event.
     owner.change("turn.steer", threadId=tid, turnId=receipt["turnId"], prompt="finish")
     done = snapshot(owner, receipt, "completed")
-    assert [item["text"] for item in done["items"]] == ["wait", "waiting", "finish", "finish"]
+    assert [item["text"] for item in done["entries"]] == ["wait", "waiting", "finish", "finish"]
 
     controller.start()
     assert call(controller, START, request) == receipt
     copied = controller.until(
         "thread.read",
-        lambda s: s["turns"] == done["turns"] and s["items"] == done["items"],
+        lambda s: s["turns"] == done["turns"] and s["entries"] == done["entries"],
         threadId=tid,
     )
     assert copied["thread"]["status"] == "completed" and copied["thread"]["path"] is None
@@ -135,7 +135,7 @@ def scenario(controller, owner, decision):
     done = snapshot(owner, first, "completed")
     assert done["thread"]["path"] == folder
     expected = "approved" if decision == "allowOnce" else "denied"
-    assert [item["text"] for item in done["items"] if item["role"] == "tool"] == [expected]
+    assert [item["output"] for item in done["entries"] if item["kind"] == "tool"] == [expected]
     rejected(controller, ANSWER, dict(answer, requestId="consumed"), "stale_approval")
 
     follow = dict(query, requestId="follow", prompt="ask")
@@ -151,7 +151,7 @@ def scenario(controller, owner, decision):
                 approvalId=approval["approvalId"])
     rejected(controller, ANSWER, late, "stale_approval")
     replica = snapshot(controller, second, "cancelled")
-    assert replica["turns"] == cancelled["turns"] and replica["items"] == cancelled["items"]
+    assert replica["turns"] == cancelled["turns"] and replica["entries"] == cancelled["entries"]
 
     # Neither server can answer these retries from in-memory state.
     controller.call("stop")

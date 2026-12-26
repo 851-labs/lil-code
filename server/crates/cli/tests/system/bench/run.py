@@ -147,7 +147,7 @@ class Chat:
         for view, observed in client.snapshots(receipt, sequence):
             turn, = view["turns"]
             status, error = turn["status"], turn["error"]
-            text = "".join(i["text"] for i in view["items"] if i["role"] == "assistant")
+            text = "".join(i["text"] for i in view["entries"] if i.get("role") == "assistant")
             if not expected.startswith(text):
                 raise RuntimeError("Unexpected assistant text")
             if text:
@@ -186,7 +186,7 @@ class Chat:
         turns = [(t["turnId"], t["status"], t["error"]) for t in view["turns"]]
         if turns != [row[:3] for row in self.history]:
             raise RuntimeError("Turn history changed")
-        items = [(i["turnId"], i["role"], i["text"]) for i in view["items"]]
+        items = [(i["turnId"], i["role"], i["text"]) for i in view["entries"]]
         expected = [(tid, role, text) for tid, _, _, prompt, reply in self.history
                     for role, text in (("user", prompt), ("assistant", reply)) if text]
         if items != expected:

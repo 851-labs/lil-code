@@ -184,7 +184,7 @@ async fn live_text_decodes_across_http_chunks_inside_a_character() {
         let frames = concat!(
             "event: future\ndata: {}\n\n",
             "event: text\ndata: ",
-            r#"{"threadId":"t","turnId":"u","itemId":"i","position":4,"offset":2,"text":"🙂\n","extra":true}"#,
+            r#"{"threadId":"t","turnId":"u","entryId":"i","position":4,"offset":2,"text":"🙂\n","extra":true}"#,
             "\n\nevent: changed\ndata: {}\n\n",
         );
         let (first, second) = frames.as_bytes().split_at(frames.find('🙂').unwrap() + 1);
@@ -205,7 +205,7 @@ async fn live_text_decodes_across_http_chunks_inside_a_character() {
         TextDelta {
             thread_id: "t".into(),
             turn_id: "u".into(),
-            item_id: "i".into(),
+            entry_id: "i".into(),
             position: 4,
             offset: 2,
             text: "🙂\n".into(),
@@ -224,7 +224,7 @@ async fn live_text_limit_counts_the_entire_event() {
     const LIMIT: usize = 16 * 1024;
     let prefix = concat!(
         "event: text\ndata: ",
-        r#"{"threadId":"t","turnId":"u","itemId":"i","position":1,"offset":0,"text":""#,
+        r#"{"threadId":"t","turnId":"u","entryId":"i","position":1,"offset":0,"text":""#,
     );
     let suffix = "\"}\n\n";
     let text = "a".repeat(LIMIT - prefix.len() - suffix.len());

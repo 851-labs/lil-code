@@ -1,6 +1,6 @@
 //! Translate live ACP updates into visible text, plan steps and tool activity.
 use anyhow::{Context, Result, bail};
-use miso_protocol::{PlanStatus, PlanStep, ToolKind, ToolOutcome, ToolProgress};
+use miso_protocol::{PlanStatus, PlanStep, ToolCall, ToolState};
 use serde_json::Value;
 
 use crate::tools::Tools;
@@ -27,20 +27,6 @@ pub(super) fn event(update: &Value) -> Result<Option<Event>> {
                 .context("invalid_agent_text")?
                 .to_owned(),
         ))),
-        Some("tool_call" | "tool_call_update") => {
-            // Never interleave raw titles or IDs between text fragments.
-            // The credential filter must see uninterrupted output.
-            let mut text = String::new();
-            for part in content.as_array().into_iter().flatten() {
-                if part["type"] == "content"
-                    && part["content"]["type"] == "text"
-                    && let Some(body) = part["content"]["text"].as_str()
-                {
-                    text.push_str(body);
-                }
-            }
-            Ok((!text.is_empty()).then_some(Event::Tool(text)))
-        }
         // Thoughts, replay metadata and unadvertised content never become agent text.
         _ => Ok(None),
     }
@@ -71,22 +57,28 @@ fn tool_activity(io: &mut Peer, tools: &mut Tools, update: &Value) -> Result<()>
     let sink = io.output.as_mut();
     if update["sessionUpdate"] == "tool_call" {
         let tool = match update["kind"].as_str() {
-            Some("execute") => ToolKind::Command,
-            Some("read") => ToolKind::Read,
-            Some("edit" | "delete" | "move") => ToolKind::FileChange,
-            Some("search" | "fetch") => ToolKind::Search,
-            _ => ToolKind::Other,
+            Some("execute") => ToolCall::Command {
+                command: None,
+                exit_code: None,
+            },
+            Some("read") => ToolCall::Read { path: None },
+            Some("edit" | "delete" | "move") => ToolCall::Edit {
+                path: None,
+                created: None,
+                added: None,
+                removed: None,
+            },
+            Some("search" | "fetch") => ToolCall::Search {
+                query: None,
+                scope: None,
+            },
+            _ => ToolCall::Other,
         };
         tools.start(sink, id, tool)?;
     }
-    if update["content"].is_array() {
-        tools.update(sink, id, ToolProgress::Output)?;
-    } else if update["status"] == "in_progress" {
-        tools.update(sink, id, ToolProgress::Working)?;
-    }
     match update["status"].as_str() {
-        Some("completed") => tools.end(sink, id, ToolOutcome::Completed),
-        Some("failed") => tools.end(sink, id, ToolOutcome::Failed),
+        Some("completed") => tools.end(sink, id, ToolState::Completed),
+        Some("failed") => tools.end(sink, id, ToolState::Failed),
         _ => Ok(()),
     }
 }

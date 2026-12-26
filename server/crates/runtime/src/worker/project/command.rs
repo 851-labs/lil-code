@@ -5,7 +5,7 @@ use crate::worker::scratch;
 use anyhow::{Context, Result, ensure};
 use miso_agents::{Interrupted, ProjectResult};
 use miso_projects::{Checkout, CommandSources};
-use miso_protocol::ToolOutcome;
+use miso_protocol::ToolState;
 use miso_sandbox::{Launch, command};
 use serde_json::json;
 use std::{
@@ -129,11 +129,13 @@ impl Scratch {
         .to_string();
         Ok(ProjectResult {
             outcome: if status.success() {
-                ToolOutcome::Completed
+                ToolState::Completed
             } else {
-                ToolOutcome::Failed
+                ToolState::Failed
             },
-            summary: format!("Test command\n{script}\n{text}"),
+            exit_code: status.code(),
+            lines: None,
+            summary: out + &err,
             text,
         })
     }

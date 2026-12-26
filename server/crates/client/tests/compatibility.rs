@@ -267,9 +267,9 @@ async fn nested_additions_keep_history_and_the_entire_pending_action() {
             }
         },
         "turns":[{
-            "threadId":"t1","ownerId":"d1","turnId":"u1","number":1,"access":"read","status":"waiting","futureTurn":[2]
+            "threadId":"t1","ownerId":"d1","turnId":"u1","number":1,"startedAt":1,"finishedAt":null,"access":"read","status":"waiting","futureTurn":[2]
         }],
-        "items":[],
+        "question":null,"entries":[],
         "pending":[{
             "threadId":"t1","turnId":"u1","approvalId":"a1","agent":"fake","cwd":".",
             "action":action,"scope":"future","choices":["futureChoice"],"expiresAt":100,"futureApproval":true

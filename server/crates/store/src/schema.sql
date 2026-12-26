@@ -50,18 +50,25 @@ CREATE INDEX IF NOT EXISTS turn_page ON record(
     writer, json_extract(body,'$.threadId'), json_extract(body,'$.number')
 ) WHERE kind='turn';
 
-CREATE VIEW IF NOT EXISTS item AS
+CREATE VIEW IF NOT EXISTS entry AS
     SELECT id, writer, body, json_extract(body,'$.threadId') AS thread_id,
            json_extract(body,'$.turnId') AS turn_id, json_extract(body,'$.role') AS role,
            json_extract(body,'$.position') AS position
-    FROM record WHERE kind='item' AND body!='null';
-CREATE INDEX IF NOT EXISTS item_page ON record(
+    FROM record WHERE kind='entry' AND body!='null';
+CREATE INDEX IF NOT EXISTS entry_page ON record(
     writer, json_extract(body,'$.threadId'), json_extract(body,'$.turnId'), json_extract(body,'$.position')
-) WHERE kind='item';
-CREATE VIEW IF NOT EXISTS item_attachment AS
-    SELECT item.writer, item.thread_id, item.turn_id, file.value AS metadata,
+) WHERE kind='entry';
+CREATE INDEX IF NOT EXISTS entry_turn ON record(
+    json_extract(body,'$.turnId'), json_extract(body,'$.position')
+) WHERE kind='entry';
+CREATE INDEX IF NOT EXISTS turn_thread ON record(json_extract(body,'$.threadId'))
+    WHERE kind='turn';
+CREATE INDEX IF NOT EXISTS entry_thread ON record(json_extract(body,'$.threadId'))
+    WHERE kind='entry';
+CREATE VIEW IF NOT EXISTS entry_attachment AS
+    SELECT entry.writer, entry.thread_id, entry.turn_id, file.value AS metadata,
            json_extract(file.value,'$.attachmentId') AS attachment_id
-    FROM item CROSS JOIN json_each(item.body,'$.attachments') AS file;
+    FROM entry CROSS JOIN json_each(entry.body,'$.attachments') AS file;
 CREATE VIEW IF NOT EXISTS attachment AS
     SELECT id, writer, json_extract(body,'$.attachment') AS metadata
     FROM record WHERE kind='attachment';
@@ -164,4 +171,4 @@ CREATE VIEW IF NOT EXISTS task_history AS
     LEFT JOIN task_slot s USING(task_id,number)
     LEFT JOIN task_event e USING(task_id,number);
 
-PRAGMA user_version = 4;
+PRAGMA user_version = 5;

@@ -71,7 +71,7 @@ impl Server {
 
     // Reconnect for each check. Refresh from a snapshot on ready, then only
     // on changes. No polling, snapshot replay assumption or SSE payload data.
-    async fn wait(&self, turn: &Value, desired: &str) -> (Value, Value) {
+    async fn wait(&self, turn: &Value, desired: &str) -> Value {
         timeout(LIMIT, async {
             let stream = self
                 .http
@@ -113,10 +113,9 @@ impl Server {
                 assert_eq!(status, StatusCode::OK);
                 let state = snapshot["thread"]["status"].as_str().unwrap();
                 if state == desired {
-                    let interaction = self.ok("interaction.read", turn.clone()).await;
-                    let _: miso_protocol::InteractionSnapshot =
-                        serde_json::from_value(interaction.clone()).unwrap();
-                    return (snapshot, interaction);
+                    let _: miso_protocol::Snapshot =
+                        serde_json::from_value(snapshot.clone()).unwrap();
+                    return snapshot;
                 }
                 assert!(
                     matches!(state, "running" | "waiting" | "stopping"),
@@ -130,10 +129,10 @@ impl Server {
 }
 fn answers(turn: &Value, snapshot: &Value) -> Value {
     json!({"requestId":"answer","threadId":turn["threadId"],"turnId":turn["turnId"],
-        "questionId":snapshot["pending"]["questionId"],"answers":[{"fieldId":"1","value":"Brief"}]})
+        "questionId":snapshot["question"]["questionId"],"answers":[{"fieldId":"1","value":"Brief"}]})
 }
 fn kinds(snapshot: &Value) -> Vec<&str> {
-    snapshot["events"]
+    snapshot["entries"]
         .as_array()
         .unwrap()
         .iter()
@@ -157,25 +156,28 @@ async fn only_a_current_question_on_the_owner_accepts_an_exact_answer() {
     let turn = a
         .ok(
             "thread.start",
-            json!({"requestId":"start","agent":"fake","projectId":project,"prompt":"question"}),
+            json!({"requestId":"start","agent":"fake","projectId":project,"prompt":"entries"}),
         )
         .await;
-    let (thread, snapshot) = a.wait(&turn, "waiting").await;
-    assert_eq!(thread["pending"], json!([]));
+    let snapshot = a.wait(&turn, "waiting").await;
+    assert_eq!(snapshot["pending"], json!([]));
     assert_eq!(
         kinds(&snapshot),
-        ["planUpdated", "toolStarted", "toolUpdated"]
+        ["message", "plan", "message", "tool", "compaction"]
     );
     assert_eq!(
-        snapshot["pending"]["fields"][0]["options"][0]["label"],
+        snapshot["question"]["fields"][0]["options"][0]["label"],
         "Brief"
     );
-    assert_eq!(snapshot["pending"]["fields"][0]["allowText"], false);
+    assert_eq!(snapshot["question"]["fields"][0]["allowText"], false);
     let latest = json!({"threadId":turn["threadId"]});
-    assert_eq!(a.ok("interaction.read", latest.clone()).await, snapshot);
-    let (_, remote) = b.wait(&turn, "waiting").await;
-    assert!(remote["pending"].is_null());
-    assert_eq!(remote["events"], snapshot["events"]);
+    assert_eq!(
+        a.ok("thread.read", latest.clone()).await["entries"],
+        snapshot["entries"]
+    );
+    let remote = b.wait(&turn, "waiting").await;
+    assert!(remote["question"].is_null());
+    assert_eq!(remote["entries"], snapshot["entries"]);
     let answer = answers(&turn, &snapshot);
     b.reject(&b.owner, "question.respond", answer.clone(), "wrong_owner")
         .await;
@@ -239,22 +241,35 @@ async fn only_a_current_question_on_the_owner_accepts_an_exact_answer() {
             StatusCode::OK
         );
     }
-    let (_, done) = a.wait(&turn, "completed").await;
-    assert!(done["pending"].is_null());
+    let done = a.wait(&turn, "completed").await;
+    assert!(done["question"].is_null());
     assert_eq!(
         kinds(&done),
         [
-            "planUpdated",
-            "toolStarted",
-            "toolUpdated",
-            "questionAnswered",
-            "toolEnded",
-            "planUpdated"
+            "message",
+            "plan",
+            "message",
+            "tool",
+            "compaction",
+            "question",
+            "message"
         ]
     );
-    assert_eq!(done["events"][3]["answers"], answer["answers"]);
-    assert_eq!(done["events"][1]["toolId"], done["events"][4]["toolId"]);
-    assert_eq!(b.wait(&turn, "completed").await.1["events"], done["events"]);
+    for (index, entry) in done["entries"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(entry["position"], index + 1);
+        if let Some(previous) = snapshot["entries"].get(index) {
+            assert_eq!(entry["entryId"], previous["entryId"]);
+        }
+    }
+    assert_eq!(snapshot["entries"][1]["steps"][0]["status"], "inProgress");
+    assert_eq!(done["entries"][1]["steps"][0]["status"], "completed");
+    for i in [3, 4] {
+        assert_eq!(snapshot["entries"][i]["state"], "running");
+        assert_eq!(done["entries"][i]["state"], "completed");
+    }
+    assert_eq!(done["entries"][5]["answers"], answer["answers"]);
+    assert_eq!(done["entries"][5]["entryId"], answer["questionId"]);
+    assert_eq!(b.wait(&turn, "completed").await["entries"], done["entries"]);
     let fork = a
         .ok(
             "thread.fork",
@@ -262,10 +277,23 @@ async fn only_a_current_question_on_the_owner_accepts_an_exact_answer() {
         )
         .await;
     let history = a
-        .ok("interaction.read", json!({"threadId":fork["threadId"]}))
+        .ok("thread.read", json!({"threadId":fork["threadId"]}))
         .await;
-    assert_eq!(history["events"], done["events"]);
-    assert!(history["pending"].is_null());
+    assert_eq!(kinds(&history), kinds(&done));
+    for (old, new) in done["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(history["entries"].as_array().unwrap())
+    {
+        assert_ne!(old["entryId"], new["entryId"]);
+        let mut expected = old.clone();
+        expected["entryId"] = new["entryId"].clone();
+        expected["threadId"] = fork["threadId"].clone();
+        expected["turnId"] = fork["turnId"].clone();
+        assert_eq!(new, &expected);
+    }
+    assert!(history["question"].is_null());
     a.reject(
         &a.owner,
         "question.respond",
@@ -277,22 +305,28 @@ async fn only_a_current_question_on_the_owner_accepts_an_exact_answer() {
     let next = a
         .ok(
             "turn.start",
-            json!({"requestId":"next","threadId":turn["threadId"],"prompt":"question"}),
+            json!({"requestId":"next","threadId":turn["threadId"],"prompt":"entries"}),
         )
         .await;
-    let (_, pending) = a.wait(&next, "waiting").await;
+    let pending = a.wait(&next, "waiting").await;
     let mut stale = answer;
     stale["turnId"] = next["turnId"].clone();
     a.reject(&a.owner, "question.respond", stale, "stale_question")
         .await;
     a.child.kill().await.unwrap();
     let a = Server::start(&profile).await;
-    let (_, recovered) = a.wait(&next, "interrupted").await;
-    assert!(recovered["pending"].is_null());
-    assert_eq!(recovered["events"][3]["outcome"], "interrupted");
+    let recovered = a.wait(&next, "interrupted").await;
+    assert!(recovered["question"].is_null());
+    assert_eq!(recovered["entries"][4]["state"], "completed");
+    assert!(recovered["turns"][0]["finishedAt"].is_number());
+    assert_eq!(recovered["entries"][3]["state"], "interrupted");
     assert_eq!(
-        a.ok("interaction.read", turn.clone()).await["events"],
-        done["events"]
+        a.ok(
+            "thread.read",
+            json!({"threadId":turn["threadId"],"before":2})
+        )
+        .await["entries"],
+        done["entries"]
     );
     a.reject(
         &a.owner,
@@ -305,18 +339,20 @@ async fn only_a_current_question_on_the_owner_accepts_an_exact_answer() {
     let cancel = a
         .ok(
             "turn.start",
-            json!({"requestId":"cancel-test","threadId":turn["threadId"],"prompt":"question"}),
+            json!({"requestId":"cancel-test","threadId":turn["threadId"],"prompt":"entries"}),
         )
         .await;
-    let (_, pending) = a.wait(&cancel, "waiting").await;
+    let pending = a.wait(&cancel, "waiting").await;
     a.ok(
         "turn.cancel",
         json!({"requestId":"cancel","threadId":turn["threadId"],"turnId":cancel["turnId"]}),
     )
     .await;
-    let (_, cancelled) = a.wait(&cancel, "cancelled").await;
-    assert!(cancelled["pending"].is_null());
-    assert_eq!(cancelled["events"][3]["outcome"], "interrupted");
+    let cancelled = a.wait(&cancel, "cancelled").await;
+    assert!(cancelled["question"].is_null());
+    assert_eq!(cancelled["entries"][4]["state"], "completed");
+    assert!(cancelled["turns"][0]["finishedAt"].is_number());
+    assert_eq!(cancelled["entries"][3]["state"], "interrupted");
     a.reject(
         &a.owner,
         "question.respond",
@@ -345,8 +381,9 @@ async fn normalized_provider_activity_and_nonsecret_codex_questions() {
             "model":"openai/test","prompt":if agent == "codex" {"question"} else {"activity"}})).await;
         if agent == "codex" {
             codex = start.clone();
-            let (_, pending) = s.wait(&start, "waiting").await;
-            assert_eq!(kinds(&pending), ["planUpdated"]);
+            let pending = s.wait(&start, "waiting").await;
+            assert_eq!(kinds(&pending), ["message", "plan", "message"]);
+            assert_eq!(pending["entries"][1]["steps"][0]["status"], "inProgress");
             let mut response = answers(&start, &pending);
             response["answers"]
                 .as_array_mut()
@@ -377,49 +414,39 @@ async fn normalized_provider_activity_and_nonsecret_codex_questions() {
             }
             s.ok("question.respond", response).await;
         }
-        let (thread, activity) = s.wait(&start, "completed").await;
-        let text = thread["items"].to_string();
-        assert!(text.contains("[redacted]"));
+        let activity = s.wait(&start, "completed").await;
+        let text = activity["entries"].to_string();
         assert!(!text.contains("local-synthetic-"));
         assert!(!text.contains("test-key"));
-        assert_eq!(activity["events"][0]["steps"][0]["status"], "inProgress");
         if agent == "codex" {
-            assert_eq!(
-                kinds(&activity),
-                ["planUpdated", "questionAnswered", "planUpdated"]
-            );
-            assert!(
-                thread["items"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .all(|item| item["role"] != "tool")
-            );
+            assert!(text.contains("[redacted]"));
+            assert_eq!(kinds(&activity), ["message", "plan", "message", "question"]);
+            assert_eq!(activity["entries"][3]["state"], "answered");
         } else {
-            assert_eq!(activity["events"][1]["tool"], "command");
-            assert_eq!(activity["events"][2]["progress"], "output");
-            assert_eq!(activity["events"][3]["outcome"], "completed");
+            assert_eq!(kinds(&activity), ["message", "plan", "tool", "message"]);
+            let tool = &activity["entries"][2];
             assert_eq!(
-                activity["events"][1]["toolId"],
-                activity["events"][3]["toolId"]
+                tool["call"],
+                json!({"type":"command","command":null,"exitCode":null})
             );
+            assert_eq!(tool["state"], "completed");
+            assert!(tool["output"].is_null());
         }
-        assert_eq!(
-            activity["events"].as_array().unwrap().last().unwrap()["steps"][0]["status"],
-            "completed"
-        );
-        assert!(activity["pending"].is_null());
+        assert_eq!(activity["entries"][1]["steps"][0]["status"], "completed");
+        assert!(activity["question"].is_null());
     }
     let start=s.ok("turn.start",json!({"requestId":"ask-dismiss","prompt":"question-dismiss","threadId":codex["threadId"]})).await;
-    let (_, pending) = s.wait(&start, "waiting").await;
-    let mut decline = json!({"requestId":"dismiss","threadId":start["threadId"],"turnId":start["turnId"],"questionId":pending["pending"]["questionId"]});
+    let pending = s.wait(&start, "waiting").await;
+    let mut decline = json!({"requestId":"dismiss","threadId":start["threadId"],"turnId":start["turnId"],"questionId":pending["question"]["questionId"]});
     for _ in 0..2 {
         assert_eq!(s.ok("question.dismiss", decline.clone()).await["ok"], true);
     }
-    let (snapshot, activity) = s.wait(&start, "completed").await;
-    assert!(activity["pending"].is_null());
-    assert_eq!(kinds(&activity), ["questionDismissed"]);
-    assert!(snapshot["items"].to_string().contains("declined"));
+    let activity = s.wait(&start, "completed").await;
+    assert!(activity["question"].is_null());
+    assert_eq!(kinds(&activity), ["message", "question", "message"]);
+    assert_eq!(activity["entries"][1]["state"], "dismissed");
+    assert_eq!(activity["entries"][1]["answers"], json!([]));
+    assert!(activity["entries"].to_string().contains("declined"));
     decline["requestId"] = json!("late-dismiss");
     s.reject(&s.owner, "question.dismiss", decline, "stale_question")
         .await;
@@ -435,8 +462,65 @@ async fn normalized_provider_activity_and_nonsecret_codex_questions() {
         "withdrawn",
     ] {
         let start = s.ok("turn.start",json!({"requestId":case,"prompt":format!("question-{case}"),"threadId":codex["threadId"]})).await;
-        let (_, activity) = s.wait(&start, "completed").await;
-        assert!(activity["pending"].is_null());
-        assert!(kinds(&activity).is_empty());
+        let activity = s.wait(&start, "completed").await;
+        assert!(activity["question"].is_null());
+        assert!(kinds(&activity).iter().all(|kind| *kind == "message"));
+    }
+}
+
+#[tokio::test]
+async fn codex_phases_compaction_and_checkout_policy_are_visible_in_order() {
+    if !["/usr/bin/node", "/bin/node", "/opt/homebrew/bin/node"]
+        .iter()
+        .any(|p| Path::new(p).is_file())
+        || !["/usr/bin/sandbox-exec", "/bin/bwrap", "/usr/bin/bwrap"]
+            .iter()
+            .any(|p| Path::new(p).is_file())
+    {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let server = Server::start(&root.path().join("owner")).await;
+    let project = server.project(root.path()).await;
+    let account = server
+        .ok(
+            "account.save",
+            json!({"requestId":"account","agent":"codex","name":"Fixture","credential":SAMPLE}),
+        )
+        .await;
+    for (prompt, access) in [
+        ("entry-phases", "none"),
+        ("entry-phases", "read"),
+        ("entry-private", "read"),
+        ("entry-search", "read"),
+        ("entry-list", "read"),
+    ] {
+        let start=server.ok("thread.start",json!({"requestId":format!("{prompt}-{access}"),"projectId":project,
+            "agent":"codex","model":"openai/test","accountId":account["accountId"],"prompt":prompt,"access":access})).await;
+        let view = server.wait(&start, "completed").await;
+        let entries = &view["entries"];
+        match prompt {
+            "entry-phases" => {
+                assert_eq!(
+                    kinds(&view),
+                    ["message", "message", "compaction", "message"]
+                );
+                assert_eq!(entries[1]["phase"], "progress");
+                assert_eq!(entries[1]["text"], "Working.");
+                assert_eq!(entries[2]["state"], "completed");
+                assert_eq!(entries[3]["phase"], "answer");
+                assert_eq!(entries[3]["text"], "Done");
+            }
+            "entry-private" => {
+                assert_eq!(entries[1]["call"], json!({"type":"read","path":null}));
+                assert_eq!(entries[1]["state"], "failed");
+                assert!(!entries.to_string().contains(".env"));
+            }
+            "entry-search" => assert_eq!(
+                entries[1]["call"],
+                json!({"type":"search","query":"needle","scope":"files"})
+            ),
+            _ => assert_eq!(entries[1]["call"], json!({"type":"list","path":""})),
+        }
     }
 }

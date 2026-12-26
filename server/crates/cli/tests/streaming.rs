@@ -145,7 +145,7 @@ impl Events {
 }
 
 fn assistant(view: &Value) -> &Value {
-    let items = view["items"].as_array().unwrap();
+    let items = view["entries"].as_array().unwrap();
     assert_eq!(items.len(), 2);
     assert_eq!(items[1]["role"], "assistant");
     assert_eq!(items[1]["position"], 2);
@@ -164,10 +164,10 @@ impl Message {
         assert_eq!(receipt["threadId"], delta.thread_id);
         assert_eq!(receipt["turnId"], delta.turn_id);
         assert_eq!(delta.position, 2);
-        assert!(!delta.item_id.is_empty() && !delta.text.is_empty());
+        assert!(!delta.entry_id.is_empty() && !delta.text.is_empty());
         assert_eq!(
-            self.id.get_or_insert_with(|| delta.item_id.clone()),
-            &delta.item_id
+            self.id.get_or_insert_with(|| delta.entry_id.clone()),
+            &delta.entry_id
         );
         let offset = usize::try_from(delta.offset).unwrap();
         if let Some(next) = self.next_offset {
@@ -192,7 +192,7 @@ impl Message {
 
     fn check(&self, view: &Value) {
         let item = assistant(view);
-        assert_eq!(item["itemId"].as_str(), self.id.as_deref());
+        assert_eq!(item["entryId"].as_str(), self.id.as_deref());
         assert_eq!(item["text"], self.text);
     }
 
@@ -290,7 +290,7 @@ async fn resume(server: &Server, receipt: &Value, prefix: &str) -> (Events, Mess
     assert_eq!(view["thread"]["status"], "running");
     let item = assistant(&view);
     let mut message = Message {
-        id: Some(item["itemId"].as_str().unwrap().into()),
+        id: Some(item["entryId"].as_str().unwrap().into()),
         text: item["text"].as_str().unwrap().into(),
         next_offset: None,
     };
@@ -391,7 +391,7 @@ async fn restart_loses_at_most_about_a_second_and_interrupts_the_turn() {
     assert_eq!(view["thread"]["status"], "interrupted");
     assert_eq!(view["turns"][0]["error"], "worker_lost");
     let saved = assistant(&view);
-    assert_eq!(saved["itemId"].as_str(), seen.id.as_deref());
+    assert_eq!(saved["entryId"].as_str(), seen.id.as_deref());
     let prefix = saved["text"].as_str().unwrap();
     assert!(seen.text.starts_with(prefix));
     // Allow 200 ms for scheduling the one-second save on a busy host.

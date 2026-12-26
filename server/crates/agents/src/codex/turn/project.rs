@@ -4,7 +4,7 @@
 use super::{Peer, id, native_codex};
 use crate::{Interrupted, project::Calls};
 use anyhow::{Context, Result, ensure};
-use miso_protocol::{Access, ToolOutcome};
+use miso_protocol::{Access, ToolState};
 use serde_json::{Value, json};
 use std::collections::{HashSet, VecDeque};
 
@@ -94,10 +94,12 @@ impl Project {
         let mut active = self.calls.start(
             io.output.as_mut(),
             &io.provider,
+            &mut io.metadata,
             call,
             id(&p["tool"])?,
             &p["arguments"],
         )?;
+        io.visible = true;
         let mut budget = super::super::MAX_PENDING
             .checked_sub(serde_json::to_vec(queue)?.len())
             .context("Tool backlog")?;
@@ -125,10 +127,10 @@ impl Project {
             reply.text = "[redacted]".into();
             reply.summary = "[redacted]".into();
         }
-        active.finish(io, &reply).await?;
+        active.finish(io, &reply)?;
         io.send(json!({
             "id":request,
-            "result":{"success":reply.outcome == ToolOutcome::Completed,
+            "result":{"success":reply.outcome == ToolState::Completed,
                 "contentItems":[{"type":"inputText","text":reply.text}]}
         }))
         .await

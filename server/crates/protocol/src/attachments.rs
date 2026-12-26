@@ -41,7 +41,7 @@ pub struct ReadAttachment {
     pub attachment_id: String,
 }
 
-/// Attachment metadata embedded in a transcript item or upload receipt.
+/// Attachment metadata embedded in a message or upload receipt.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 #[schemars(description = "")]

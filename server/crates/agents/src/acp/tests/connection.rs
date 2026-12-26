@@ -64,6 +64,7 @@ pub(super) fn peer(task: &Task, frames: Vec<Value>) -> (Peer, PipeReader, mpsc::
         },
         output: Box::new(Observer(events)),
         visible: false,
+        plan_id: crate::uid(),
     };
     (io, requests, receiver)
 }

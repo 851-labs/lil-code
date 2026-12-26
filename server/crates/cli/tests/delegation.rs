@@ -57,7 +57,7 @@ impl Server {
                     .await;
                 assert!(matches!(code, StatusCode::OK | StatusCode::NOT_FOUND));
                 if body["thread"]["status"] == status
-                    && (status != "running" || body["items"][1]["text"] == "waiting")
+                    && (status != "running" || body["entries"][1]["text"] == "waiting")
                 {
                     return body;
                 }

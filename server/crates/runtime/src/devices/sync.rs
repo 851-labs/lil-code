@@ -103,8 +103,7 @@ pub(super) fn receive(
                 | wire::PIN_ORDER
                 | wire::THREAD
                 | wire::TURN
-                | wire::ITEM
-                | wire::INTERACTION
+                | wire::ENTRY
                 | wire::ATTACHMENT
                 | wire::PATCH
         )

@@ -6,9 +6,9 @@
 //! The profile lock serializes publication with cancellation, revocation and
 //! completion, including the gap between a commit and its notification.
 
+use crate::threads::interaction;
 use crate::{App, Change, Result, db::Db, uid};
-use miso_protocol::{Item, TextDelta, Thread};
-use miso_store::kinds;
+use miso_protocol::{Entry, EntryContent, MessagePhase, Role, TextDelta, Thread};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -34,23 +34,72 @@ impl Change {
 }
 
 #[derive(Default)]
-pub(crate) struct Registry(Mutex<HashMap<String, Message>>);
+pub(crate) struct Registry {
+    messages: Mutex<HashMap<String, Message>>,
+    // A key can rotate while a question is waiting. Check the original
+    // credential before committing an answer, even after such a rotation.
+    questions: Mutex<HashMap<String, miso_agents::Provider>>,
+}
+
+pub(crate) struct QuestionGuard<'a> {
+    registry: &'a Registry,
+    id: String,
+}
+
+impl Drop for QuestionGuard<'_> {
+    fn drop(&mut self) {
+        self.registry
+            .questions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.id);
+    }
+}
 
 struct Message {
-    item: Item,
+    entry: Entry,
     dirty: bool,
 }
 
 impl Registry {
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Message>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.messages.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn current(&self, thread: &Thread) -> Option<Item> {
+    pub(crate) fn guard_question(
+        &self,
+        id: &str,
+        provider: &miso_agents::Provider,
+    ) -> QuestionGuard<'_> {
+        self.questions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id.into(), provider.clone());
+        QuestionGuard {
+            registry: self,
+            id: id.into(),
+        }
+    }
+
+    pub(crate) fn accepts(&self, id: &str, text: &str) -> bool {
+        self.questions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .is_some_and(|provider| !provider.contains_credential(text))
+    }
+
+    pub(crate) fn current(&self, thread: &Thread) -> Option<Entry> {
         let messages = self.lock();
-        let item = &messages.get(&thread.turn_id)?.item;
-        (item.thread_id == thread.thread_id && item.owner_id == thread.owner_id)
-            .then(|| item.clone())
+        let entry = &messages.get(&thread.turn_id)?.entry;
+        (entry.thread_id == thread.thread_id && entry.owner_id == thread.owner_id)
+            .then(|| entry.clone())
+    }
+
+    pub(crate) fn tail(&self, id: &str) -> Option<(u64, usize)> {
+        let live = self.lock();
+        let entry = &live.get(id)?.entry;
+        Some((entry.position, entry.message()?.text.len()))
     }
 
     pub(crate) fn dirty(&self, id: &str) -> bool {
@@ -64,9 +113,9 @@ impl Registry {
             .lock()
             .get(id)
             .filter(|m| m.dirty)
-            .map(|m| m.item.clone());
-        if let Some(item) = pending {
-            db.put(kinds::ITEM, &item.item_id, &item)?;
+            .map(|m| m.entry.clone());
+        if let Some(entry) = pending {
+            interaction::save(db, &entry)?;
         }
         Ok(())
     }
@@ -84,43 +133,61 @@ impl Registry {
 
 impl App {
     /// Publish under the same lock as the append, in byte offset order.
-    pub(crate) fn append_text(&self, thread: &Thread, position: u64, mut text: &str) {
+    pub(crate) fn append_text(
+        &self,
+        thread: &Thread,
+        position: u64,
+        phase: Option<MessagePhase>,
+        mut text: &str,
+    ) -> Option<String> {
+        let mut created = None;
         let mut messages = self.live.lock();
         let message = messages
             .entry(thread.turn_id.clone())
             .or_insert_with(|| Message {
-                item: Item {
+                entry: Entry {
                     thread_id: thread.thread_id.clone(),
                     turn_id: thread.turn_id.clone(),
                     owner_id: thread.owner_id.clone(),
-                    item_id: uid(),
+                    entry_id: {
+                        let id = uid();
+                        created = Some(id.clone());
+                        id
+                    },
                     position,
-                    role: "assistant".into(),
-                    text: String::new(),
-                    attachments: vec![],
+                    kind: EntryContent::Message(miso_protocol::Message {
+                        role: Role::Assistant,
+                        phase,
+                        text: String::new(),
+                        attachments: vec![],
+                    }),
                 },
                 dirty: false,
             });
-        let item = &mut message.item;
+        let entry = &mut message.entry;
+        let EntryContent::Message(body) = &mut entry.kind else {
+            return None;
+        };
         while !text.is_empty() {
             let (part, rest) = text.split_at(text.floor_char_boundary(DELTA_BYTES));
-            let offset = item.text.len() as u64;
-            item.text.push_str(part);
+            let offset = body.text.len() as u64;
+            body.text.push_str(part);
             message.dirty = true;
             self.notify(Change::Thread {
                 project: thread.project_id.clone(),
                 account: thread.account_id.clone(),
                 text: Some(Arc::new(TextDelta {
-                    thread_id: item.thread_id.clone(),
-                    turn_id: item.turn_id.clone(),
-                    item_id: item.item_id.clone(),
-                    position: item.position,
+                    thread_id: entry.thread_id.clone(),
+                    turn_id: entry.turn_id.clone(),
+                    entry_id: entry.entry_id.clone(),
+                    position: entry.position,
                     offset,
                     text: part.into(),
                 })),
             });
             text = rest;
         }
+        created
     }
 }
 
@@ -141,7 +208,7 @@ mod tests {
         let text = thread(Some(Arc::new(TextDelta {
             thread_id: "thread".into(),
             turn_id: "turn".into(),
-            item_id: "item".into(),
+            entry_id: "entry".into(),
             position: 2,
             offset: 0,
             text: "hello".into(),

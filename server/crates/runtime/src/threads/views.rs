@@ -100,26 +100,33 @@ impl super::Scope<'_> {
         if thread.status.active()
             && thread.owner_id == self.db.id()
             && page.turns.iter().any(|turn| turn.turn_id == thread.turn_id)
-            && let Some(item) = live.current(&thread)
+            && let Some(entry) = live.current(&thread)
         {
             if let Some(saved) = page
-                .items
+                .entries
                 .iter_mut()
-                .find(|saved| saved.item_id == item.item_id)
+                .find(|saved| saved.entry_id == entry.entry_id)
             {
-                *saved = item;
+                *saved = entry;
             } else {
                 // The active turn is newest and its live message is always last.
-                page.items.push(item);
+                page.entries.push(entry);
             }
         }
-        super::attachments::resolve_history(self.db, &thread, &mut page.items)?;
+        super::attachments::resolve_history(self.db, &thread, &mut page.entries)?;
         let pending = pending(self.db, &thread)?.into_iter().collect();
+        let question =
+            if thread.owner_id == self.db.id() && thread.status == miso_protocol::Status::Waiting {
+                super::interaction::pending(self.db, &thread.thread_id, &thread.turn_id)?
+            } else {
+                None
+            };
         Ok(Snapshot {
+            question,
             seq: self.db.revision()?,
             thread,
             turns: page.turns,
-            items: page.items,
+            entries: page.entries,
             pending,
             before: page.before,
         })

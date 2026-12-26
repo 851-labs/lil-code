@@ -11,7 +11,10 @@ use crate::{
     uid,
 };
 use miso_agents::Delivery;
-use miso_protocol::{Access, Item, Status, SteerReceipt, SteerStatus, SteerTurn, Steering, Thread};
+use miso_protocol::{
+    Access, EntryContent, Message, Role, Status, SteerReceipt, SteerStatus, SteerTurn, Steering,
+    Thread,
+};
 use miso_store::kinds;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -191,13 +194,7 @@ impl Inbox {
     }
 }
 
-pub(crate) fn resolve(
-    db: &Db,
-    thread: &Thread,
-    id: &str,
-    prompt: Option<String>,
-    position: u64,
-) -> Result<()> {
+pub(crate) fn resolve(db: &Db, thread: &Thread, id: &str, prompt: Option<String>) -> Result<()> {
     let mut instruction = Instruction::load(db, &thread.thread_id)?.ok_or_else(stale_turn)?;
     if instruction.state.turn_id != thread.turn_id
         || instruction.access != thread.access
@@ -207,17 +204,17 @@ pub(crate) fn resolve(
         return Err(stale_turn());
     }
     let status = if let Some(prompt) = prompt {
-        let item = Item {
-            thread_id: thread.thread_id.clone(),
-            turn_id: thread.turn_id.clone(),
-            owner_id: thread.owner_id.clone(),
-            item_id: id.to_owned(),
-            position,
-            role: "user".into(),
-            text: prompt,
-            attachments: vec![],
-        };
-        db.put(kinds::ITEM, id, &item)?;
+        threads::interaction::append(
+            db,
+            thread,
+            id.into(),
+            EntryContent::Message(Message {
+                role: Role::User,
+                phase: None,
+                text: prompt,
+                attachments: vec![],
+            }),
+        )?;
         SteerStatus::Applied
     } else {
         SteerStatus::Rejected

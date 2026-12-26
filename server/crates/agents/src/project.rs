@@ -1,10 +1,10 @@
 //! The only operations that can cross from a signed-in CLI to a checkout.
 //! No operation accepts a checkout, account, environment or permission grant.
 
-use crate::{Event, Peer, Provider, Runtime, uid};
+use crate::{Event, Peer, Provider, Runtime, redaction::MetadataGuard, uid};
 use anyhow::{Context, Result, ensure};
 use futures_util::future::BoxFuture;
-use miso_protocol::{Access, InteractionEvent, ToolKind, ToolOutcome};
+use miso_protocol::{Access, EntryContent, SearchScope, ToolCall, ToolState};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -87,15 +87,19 @@ impl ProjectTool {
     }
 }
 
-/// The CLI receives bounded text. Only the owner-generated summary and
-/// outcome enter shared history. Never trust an echoed provider result.
+/// The CLI receives bounded text. Only host-generated details enter
+/// shared history. Never trust an echoed provider result.
 pub struct ProjectResult {
     /// Success, denial or failure of this one call.
-    pub outcome: ToolOutcome,
+    pub outcome: ToolState,
     /// Text sent back over the adapter's private channel.
     pub text: String,
     /// Safe description for the transcript, including bounded test output.
     pub summary: String,
+    /// Process exit code when a command ran to completion.
+    pub exit_code: Option<i32>,
+    /// Added and removed lines of an edit that was saved.
+    pub lines: Option<(u64, u64)>,
 }
 
 // Both provider protocols publish exactly the same JSON schemas. All fields
@@ -225,6 +229,7 @@ impl Calls {
         &mut self,
         output: &mut dyn Runtime,
         provider: &Provider,
+        metadata: &mut MetadataGuard,
         id: &str,
         name: &str,
         args: &Value,
@@ -234,6 +239,20 @@ impl Calls {
             !operation.contains_credential(provider),
             "sandbox_unavailable"
         );
+        if !provider.native() {
+            let field = match &operation {
+                ProjectTool::ListFiles { path }
+                | ProjectTool::ReadFile { path }
+                | ProjectTool::WriteFile { path, .. }
+                | ProjectTool::CreateFile { path, .. } => path,
+                ProjectTool::SearchFiles { query } => query,
+                ProjectTool::RunCommand { command } => command,
+            };
+            ensure!(
+                metadata.allows(provider.redaction_key(), [field]),
+                "sandbox_unavailable"
+            );
+        }
         Active::new(output, operation)
     }
 
@@ -247,39 +266,82 @@ impl Calls {
 /// withdrawing a call must drop any pending approval before it can be used.
 pub(crate) struct Active {
     tool_id: String,
+    call: ToolCall,
     pub(crate) work: BoxFuture<'static, Result<ProjectResult>>,
 }
 
 impl Active {
     pub(crate) fn new(output: &mut dyn Runtime, call: ProjectTool) -> Result<Self> {
-        let tool = match call {
-            ProjectTool::ListFiles { .. } | ProjectTool::ReadFile { .. } => ToolKind::Read,
-            ProjectTool::SearchFiles { .. } => ToolKind::Search,
-            ProjectTool::CreateFile { .. } | ProjectTool::WriteFile { .. } => ToolKind::FileChange,
-            ProjectTool::RunCommand { .. } => ToolKind::Command,
+        let path =
+            |name: &String, directory| output.visible_path(name, directory).then(|| name.clone());
+        let details = match &call {
+            ProjectTool::ListFiles { path: p } => ToolCall::List {
+                path: path(p, true),
+            },
+            ProjectTool::ReadFile { path: p } => ToolCall::Read {
+                path: path(p, false),
+            },
+            ProjectTool::SearchFiles { query } => ToolCall::Search {
+                query: (query.len() <= 256 && !query.contains(['\n', '\r', '\0']))
+                    .then(|| query.clone()),
+                scope: Some(SearchScope::Files),
+            },
+            ProjectTool::CreateFile { path: p, .. } | ProjectTool::WriteFile { path: p, .. } => {
+                ToolCall::Edit {
+                    path: path(p, false),
+                    created: Some(matches!(call, ProjectTool::CreateFile { .. })),
+                    added: None,
+                    removed: None,
+                }
+            }
+            ProjectTool::RunCommand { command } => ToolCall::Command {
+                command: (command.len() <= 4096 && !command.contains(['\n', '\r', '\0']))
+                    .then(|| command.clone()),
+                exit_code: None,
+            },
         };
         let tool_id = uid();
-        output.emit(Event::Activity(InteractionEvent::ToolStarted {
-            tool_id: tool_id.clone(),
-            tool,
-        }))?;
+        output.emit(Event::Entry(
+            tool_id.clone(),
+            EntryContent::Tool {
+                call: details.clone(),
+                state: ToolState::Running,
+                output: None,
+            },
+        ))?;
         Ok(Active {
             tool_id,
+            call: details,
             work: output.project(call),
         })
     }
 
-    pub(crate) async fn finish(self, io: &mut Peer, reply: &ProjectResult) -> Result<()> {
-        let event = Event::Tool(reply.summary.clone());
-        if io.provider.native() {
-            io.output.emit(event)?;
-        } else {
-            io.event(event).await?;
+    pub(crate) fn finish(mut self, io: &mut Peer, reply: &ProjectResult) -> Result<()> {
+        match &mut self.call {
+            ToolCall::Command { exit_code, .. } => *exit_code = reply.exit_code,
+            ToolCall::Edit { added, removed, .. } => {
+                if let Some((a, r)) = reply.lines {
+                    *added = Some(a);
+                    *removed = Some(r);
+                }
+            }
+            _ => {}
         }
-        io.output.emit(Event::Activity(InteractionEvent::ToolEnded {
-            tool_id: self.tool_id,
-            outcome: reply.outcome,
-        }))
+        if !io.provider.native() {
+            ensure!(
+                io.metadata
+                    .allows(io.provider.redaction_key(), [&reply.summary]),
+                "sandbox_unavailable"
+            );
+        }
+        io.output.emit(Event::Entry(
+            self.tool_id,
+            EntryContent::Tool {
+                state: reply.outcome,
+                call: self.call,
+                output: (!reply.summary.is_empty()).then(|| reply.summary.clone()),
+            },
+        ))
     }
 }
 

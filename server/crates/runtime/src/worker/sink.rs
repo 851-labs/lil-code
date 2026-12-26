@@ -81,30 +81,25 @@ impl Sink {
         Ok(())
     }
 
-    /// A periodic save keeps the message open. At the message size limit,
-    /// the next piece starts a fresh item. Neither save needs another hint.
-    pub(super) fn checkpoint(&self, end_message: bool) -> Result<()> {
+    /// Periodic saves keep the message open and need no additional hint.
+    pub(super) fn checkpoint(&self) -> Result<()> {
         let id = &self.thread.turn_id;
         let db = self.app.lock()?;
-        if !end_message && !self.app.live.dirty(id) {
+        if !self.app.live.dirty(id) {
             return Ok(());
         }
         let tx = db.transaction()?;
         self.output(&db)?;
         self.app.live.save(&db, id)?;
         tx.commit()?;
-        if end_message {
-            self.app.live.forget(id);
-        } else {
-            self.app.live.saved(id);
-        }
+        self.app.live.saved(id);
         Ok(())
     }
 
     pub(super) async fn save_while_running(&self) {
         loop {
             sleep(Duration::from_secs(1)).await;
-            if self.checkpoint(false).is_err() {
+            if self.checkpoint().is_err() {
                 return;
             }
         }

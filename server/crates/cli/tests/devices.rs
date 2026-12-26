@@ -415,11 +415,11 @@ async fn saved_turn(a: &Device, b: &Device, root: &Path) -> (Value, Value, Value
         })
         .await;
     assert!(
-        snapshot["items"]
+        snapshot["entries"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|v| v["role"] == "tool")
+            .any(|v| v["kind"] == "tool")
     );
     let patch = a.ok("changes.diff", query.clone()).await;
     assert!(!patch.to_string().contains("unrelated prior change"));
@@ -475,7 +475,7 @@ async fn durable_intermediate_forwards_accounts_history_and_offline_changes() {
     })
     .await;
     b.until("thread.read", query.clone(), |v| {
-        v["thread"]["pinned"] == true && v["items"] == snapshot["items"]
+        v["thread"]["pinned"] == true && v["entries"] == snapshot["entries"]
     })
     .await;
     b.until("changes.diff", query.clone(), |v| v == &patch)
@@ -513,7 +513,7 @@ async fn durable_intermediate_forwards_accounts_history_and_offline_changes() {
     let received = c
         .until("thread.read", query.clone(), |v| {
             v["thread"]["pinned"] == true
-                && v["items"] == snapshot["items"]
+                && v["entries"] == snapshot["entries"]
                 && v["turns"] == snapshot["turns"]
         })
         .await;

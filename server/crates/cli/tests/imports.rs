@@ -175,7 +175,7 @@ async fn confirm_exact_reviewed_history_once_and_sync_without_native_handles() {
     assert_eq!(snapshot["thread"]["path"], Value::Null);
     assert_eq!(snapshot["thread"]["accountId"], Value::Null);
     assert_eq!(snapshot["turns"].as_array().unwrap().len(), 2);
-    let items: Vec<_> = snapshot["items"]
+    let items: Vec<_> = snapshot["entries"]
         .as_array()
         .unwrap()
         .iter()
@@ -204,7 +204,7 @@ async fn confirm_exact_reviewed_history_once_and_sync_without_native_handles() {
     })
     .await
     .unwrap();
-    assert_eq!(remote["items"], snapshot["items"]);
+    assert_eq!(remote["entries"], snapshot["entries"]);
     assert_eq!(remote["thread"], snapshot["thread"]);
     other.reject("turn.start", start, "history_only").await;
     fs::remove_file(demo.file()).unwrap();
@@ -468,16 +468,16 @@ async fn full_history_precedes_thread_visibility_across_replication_pages() {
     })
     .await
     .unwrap();
-    assert_eq!(recent["items"].as_array().unwrap().len(), 200);
-    assert_eq!(recent["items"][199]["text"], "Answer 110");
+    assert_eq!(recent["entries"].as_array().unwrap().len(), 200);
+    assert_eq!(recent["entries"][199]["text"], "Answer 110");
     let first = peer
         .ok(
             "thread.read",
             json!({"threadId":receipt["threadId"],"before":recent["before"]}),
         )
         .await;
-    assert_eq!(first["items"].as_array().unwrap().len(), 20);
-    assert_eq!(first["items"][0]["text"], "Prompt 1");
+    assert_eq!(first["entries"].as_array().unwrap().len(), 20);
+    assert_eq!(first["entries"][0]["text"], "Prompt 1");
     peer.ok(
         "project.bind",
         json!({"requestId":"bind","projectId":d.id,"path":d.project,"trusted":true}),
@@ -520,7 +520,7 @@ async fn owner_sees_only_the_text_that_will_be_shared() {
         .await;
     safe(&snapshot, &d.home);
     assert_eq!(snapshot["turns"].as_array().unwrap().len(), 2);
-    let items = snapshot["items"].as_array().unwrap();
+    let items = snapshot["entries"].as_array().unwrap();
     for (message, item) in p["messages"].as_array().unwrap().iter().zip(items) {
         assert_eq!(message["text"], item["text"]);
     }

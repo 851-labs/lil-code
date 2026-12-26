@@ -197,7 +197,7 @@ async fn completed(server: &Server, receipt: &Value, expected: &str) {
                     "{:?}",
                     view["turns"][0]["error"]
                 );
-                let answer: String = view["items"]
+                let answer: String = view["entries"]
                     .as_array()
                     .unwrap()
                     .iter()

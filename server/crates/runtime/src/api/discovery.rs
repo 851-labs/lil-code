@@ -46,7 +46,7 @@ pub(super) fn hello(device_id: String, direct_sync: bool) -> Hello {
         "promptQueue".into(),
         "turnSteer".into(),
         "attachments".into(),
-        "interactions".into(),
+        "entries".into(),
         "localTasks".into(),
         "conversationAccess".into(),
     ];

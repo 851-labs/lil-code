@@ -126,7 +126,7 @@ impl Server {
                 let state = snapshot["thread"]["status"].as_str().unwrap();
                 // The fake agent emits this only after the checkout baseline is ready.
                 let ready = status != "running"
-                    || snapshot["items"].as_array().unwrap().iter().any(|item| {
+                    || snapshot["entries"].as_array().unwrap().iter().any(|item| {
                         item["turnId"] == receipt["turnId"]
                             && item["role"] == "assistant"
                             && item["text"] == "waiting"
@@ -441,7 +441,7 @@ async fn failed_worktree_setup_never_runs_the_agent_in_the_original_project() {
         assert!(snapshot["thread"]["baseCommit"].is_null());
         assert_ne!(snapshot["thread"]["path"], json!(root));
         assert!(
-            snapshot["items"]
+            snapshot["entries"]
                 .as_array()
                 .unwrap()
                 .iter()

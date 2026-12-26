@@ -72,7 +72,7 @@ fn v1_conversation_methods_retain_access_inputs_and_result_fields() {
             "thread.read",
             "read",
             "threadId",
-            "seq thread turns items pending",
+            "seq thread turns entries pending",
         ),
         ("thread.start", "run", "requestId prompt", "threadId turnId"),
         (

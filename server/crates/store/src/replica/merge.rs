@@ -104,6 +104,7 @@ impl<'a> Merge<'a> {
             }
             winners.push(record);
         }
+        super::validate::history(db, &winners)?;
         Ok(Self { winners, retired })
     }
 

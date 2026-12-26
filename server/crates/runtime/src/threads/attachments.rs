@@ -8,7 +8,7 @@ mod tests;
 mod validation;
 
 pub(crate) use inputs::Inputs;
-pub(crate) use validation::{validate_item, validate_record};
+pub(crate) use validation::{validate_entry, validate_record};
 
 use crate::{
     Change,
@@ -17,8 +17,8 @@ use crate::{
     error::{Error, Result},
 };
 use miso_protocol::{
-    Attachment, AttachmentMediaType as Media, AttachmentRef, Item, ReadAttachment, Thread,
-    UploadAttachment,
+    Attachment, AttachmentMediaType as Media, AttachmentRef, Entry, EntryContent, ReadAttachment,
+    Thread, UploadAttachment,
 };
 use miso_store::kinds;
 use zeroize::Zeroizing;
@@ -140,10 +140,13 @@ fn checked_bytes(
     Ok(bytes)
 }
 
-// Attachment and item rows may arrive on separate pages. Only display
+// Attachment and entry rows may arrive on separate pages. Only display
 // references whose metadata exactly matches the signed attachment record.
-pub(crate) fn resolve_history(db: &Db, thread: &Thread, items: &mut [Item]) -> Result<()> {
-    for item in items.iter_mut().filter(|item| !item.attachments.is_empty()) {
+pub(crate) fn resolve_history(db: &Db, thread: &Thread, entries: &mut [Entry]) -> Result<()> {
+    for entry in entries {
+        let EntryContent::Message(item) = &mut entry.kind else {
+            continue;
+        };
         let mut found = Vec::with_capacity(item.attachments.len());
         for meta in std::mem::take(&mut item.attachments) {
             if Some(&meta.project_id) == thread.project_id.as_ref()

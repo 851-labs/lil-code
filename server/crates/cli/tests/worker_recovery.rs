@@ -97,7 +97,7 @@ impl Server {
         }
         let thread = self.checked("thread.start", request).await;
         let state = self.state(&thread, "completed").await;
-        assert_eq!(state["items"][1]["text"], "ready");
+        assert_eq!(state["entries"][1]["text"], "ready");
         let access = if project.is_some() { "edit" } else { "none" };
         assert_eq!(state["thread"]["access"], access);
         let home = root
@@ -161,9 +161,9 @@ impl Server {
         assert_eq!(next, duplicate);
         let done = self.state(&next, "completed").await;
         assert_eq!(done["pending"], json!([]));
-        assert_eq!(done["items"].as_array().unwrap().len(), 2);
-        assert_eq!(done["items"][0]["text"], "recover-next");
-        assert_eq!(done["items"][1]["text"], "continued");
+        assert_eq!(done["entries"].as_array().unwrap().len(), 2);
+        assert_eq!(done["entries"][0]["text"], "recover-next");
+        assert_eq!(done["entries"][1]["text"], "continued");
         assert_eq!(self.checked("turn.start", request).await, next);
     }
 }
@@ -186,7 +186,7 @@ async fn an_unread_stream_cannot_block_followups_or_bypass_the_next_policy_check
     let mut reconnected = server.events().await;
     assert_eq!(server.checked("turn.start", request).await, burst);
     let view = server.state(&burst, "completed").await;
-    assert_eq!(view["items"][1]["text"], "x".repeat(320));
+    assert_eq!(view["entries"][1]["text"], "x".repeat(320));
     fs::write(home.join("missing-session"), "").unwrap();
     let rejected = server
         .checked(
@@ -234,7 +234,7 @@ async fn an_idle_worker_cannot_keep_using_a_replaced_key() {
     let attempt = server.checked("turn.start", request.clone()).await;
     let failed = server.state(&attempt, "failed").await;
     assert_eq!(failed["turns"][0]["error"], "reauth_required");
-    assert_eq!(failed["items"].as_array().unwrap().len(), 1);
+    assert_eq!(failed["entries"].as_array().unwrap().len(), 1);
     assert_eq!(server.checked("turn.start", request).await, attempt);
 
     let replacement = rotate("replacement", "changed-fixture-key");
@@ -247,7 +247,7 @@ async fn an_idle_worker_cannot_keep_using_a_replaced_key() {
     let redact = json!({"requestId":"redact","threadId":id,"prompt":"recover-redact"});
     let last = server.checked("turn.start", redact).await;
     let done = server.state(&last, "completed").await;
-    assert_eq!(done["items"][1]["text"], "before [redacted] after");
+    assert_eq!(done["entries"][1]["text"], "before [redacted] after");
     assert_eq!(
         fs::read_to_string(home.join("deliveries")).unwrap(),
         "1 seed\n0 rejected\n0 rotated\n1 next\n2 redact\n"
@@ -319,8 +319,8 @@ async fn an_idle_worker_exit_resumes_on_the_first_send() {
     .await
     .expect("the idle peer stayed alive");
     assert_eq!(
-        server.state(&idle, "completed").await["items"],
-        before["items"]
+        server.state(&idle, "completed").await["entries"],
+        before["entries"]
     );
     server.recover_once(&idle).await;
     assert_eq!(
@@ -368,7 +368,7 @@ async fn crash_during_tool(approved: bool) {
         fs::write(home.join("disconnect"), "").unwrap();
     }
     let lost = server.state(&turn, "interrupted").await;
-    assert_eq!(lost["items"][1]["text"], "before the crash");
+    assert_eq!(lost["entries"][1]["text"], "before the crash");
     assert_eq!(lost["pending"], json!([]));
     assert_eq!(server.checked("turn.start", request.clone()).await, turn);
     let file = project.join("recovery.txt");
@@ -384,8 +384,8 @@ async fn crash_during_tool(approved: bool) {
         );
         assert_eq!(server.checked("turn.start", request).await, turn);
         assert_eq!(
-            server.state(&turn, "interrupted").await["items"],
-            lost["items"]
+            server.state(&turn, "interrupted").await["entries"],
+            lost["entries"]
         );
     } else {
         server

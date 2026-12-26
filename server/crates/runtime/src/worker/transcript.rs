@@ -1,29 +1,38 @@
-//! Ordered transcript items. The initial user prompt has position
+//! Ordered conversation entries. The initial user prompt has position
 //! one. An accepted steering prompt starts a new assistant text boundary.
 
 use super::{Interrupted, Provider, Sink};
-use crate::{db::Db, threads::queue, uid};
+use crate::{
+    db::Db,
+    threads::{interaction, queue},
+};
 use anyhow::{Result, ensure};
 use futures_util::{
     future::BoxFuture,
     stream::{self, BoxStream},
 };
 use miso_agents::{Delivery, Event, ProjectResult, ProjectTool, Runtime};
-use miso_protocol::{Access, Item, QuestionAnswer, QuestionField};
+use miso_protocol::{Access, EntryContent, MessagePhase, QuestionAnswer, QuestionField};
 use miso_store::kinds;
 use serde_json::Value;
+use std::collections::HashMap;
 
 const TURN_BYTES: usize = 2 * 1024 * 1024;
-const MAX_POSITION: u64 = 4096;
 const EVENT_BYTES: usize = 256 * 1024;
 const MERGE_BYTES: usize = 32 * 1024;
 
 pub(super) struct Transcript {
     sink: Sink,
     authority: Option<u64>,
-    tail_bytes: usize,
-    position: u64,
+    source: Option<u64>,
+    codex: HashMap<u64, Parts>,
     bytes: usize,
+}
+
+#[derive(Default)]
+struct Parts {
+    phase: Option<MessagePhase>,
+    ids: Vec<String>,
 }
 
 impl Runtime for Transcript {
@@ -33,9 +42,26 @@ impl Runtime for Transcript {
                 .sink
                 .change(|db, thread, _| db.save_session(&thread.thread_id, &id))
                 .map_err(|_| Interrupted.into()),
-            Event::Text(text) => self.append(&text),
-            Event::Tool(text) => self.tool(text),
-            Event::Activity(event) => self.sink.activity(event),
+            Event::Text(text) => self.append(None, None, &text),
+            Event::Codex(id, phase, text) => self.codex(id, phase, &text),
+            Event::Entry(id, kind) => {
+                ensure!(
+                    !self
+                        .sink
+                        .provider
+                        .contains_credential_in(&serde_json::to_value(&kind)?),
+                    "Private activity"
+                );
+                if let EntryContent::Tool {
+                    output: Some(text), ..
+                } = &kind
+                {
+                    self.reserve(text.len())?;
+                }
+                self.sink
+                    .boundary(|db, thread| interaction::append(db, thread, id, kind))
+                    .map_err(|_| Interrupted.into())
+            }
             Event::Steered { id, prompt } => self.steered(&id, prompt),
         }
     }
@@ -50,6 +76,12 @@ impl Runtime for Transcript {
             return Box::pin(async { Ok(false) });
         }
         Box::pin(self.sink.clone().approve(action))
+    }
+
+    fn visible_path(&self, path: &str, directory: bool) -> bool {
+        self.sink
+            .checkout()
+            .is_ok_and(|checkout| checkout.visible_path(path, directory))
     }
 
     fn project(&self, tool: ProjectTool) -> BoxFuture<'static, Result<ProjectResult>> {
@@ -79,8 +111,8 @@ impl Transcript {
         Self {
             sink,
             authority: None,
-            tail_bytes: 0,
-            position: 1,
+            source: None,
+            codex: HashMap::new(),
             bytes: 0,
         }
     }
@@ -103,82 +135,91 @@ impl Transcript {
     }
 
     fn steered(&mut self, id: &str, prompt: Option<String>) -> Result<()> {
-        let position = self.position + 1;
         if let Some(prompt) = prompt {
-            self.reserve(prompt.len(), 1)?;
+            self.reserve(prompt.len())?;
             self.sink
-                .boundary(|db, thread| queue::resolve(db, thread, id, Some(prompt), position))
+                .boundary(|db, thread| queue::resolve(db, thread, id, Some(prompt)))
                 .map_err(|_| Interrupted)?;
-            self.position = position;
-            self.tail_bytes = 0;
         } else {
             self.sink
-                .change(|db, thread, _| queue::resolve(db, thread, id, None, position))
+                .change(|db, thread, _| queue::resolve(db, thread, id, None))
                 .map_err(|_| Interrupted)?;
         }
         Ok(())
     }
 
-    fn reserve(&mut self, bytes: usize, positions: u64) -> Result<()> {
+    fn reserve(&mut self, bytes: usize) -> Result<()> {
         ensure!(
-            bytes <= EVENT_BYTES
-                && self.bytes + bytes <= TURN_BYTES
-                && self.position < MAX_POSITION
-                && self.position + positions <= MAX_POSITION,
+            bytes <= EVENT_BYTES && self.bytes + bytes <= TURN_BYTES,
             "Turn output limit"
         );
         self.bytes += bytes;
         Ok(())
     }
 
-    fn tool(&mut self, text: String) -> Result<()> {
-        self.reserve(text.len(), 1)?;
-        let position = self.position + 1;
-        self.sink
-            .boundary(|db, thread| {
-                let item = Item {
-                    thread_id: thread.thread_id.clone(),
-                    owner_id: thread.owner_id.clone(),
-                    turn_id: thread.turn_id.clone(),
-                    item_id: uid(),
-                    position,
-                    role: "tool".into(),
-                    text,
-                    attachments: Vec::new(),
-                };
-                db.put(kinds::ITEM, &item.item_id, &item)
-            })
-            .map_err(|_| Interrupted)?;
-        self.position = position;
-        self.tail_bytes = 0;
+    fn codex(&mut self, id: u64, phase: Option<MessagePhase>, text: &str) -> Result<()> {
+        let parts = self.codex.entry(id).or_default();
+        let update = phase.is_some() && phase != parts.phase && !parts.ids.is_empty();
+        let phase = phase.or(parts.phase);
+        parts.phase = phase;
+        self.append(Some(id), phase, text)?;
+        if update && let Some(parts) = self.codex.get(&id) {
+            // Codex can supply the phase only at completion. Correct every
+            // split piece, even across intervening tool calls.
+            self.sink
+                .boundary(|db, _| {
+                    let mut entries = Vec::new();
+                    for key in &parts.ids {
+                        let mut entry = db.get(kinds::ENTRY, key)?;
+                        if let EntryContent::Message(message) = &mut entry.kind {
+                            message.phase = phase;
+                            entries.push(entry);
+                        }
+                    }
+                    interaction::save_entries(db, &entries)
+                })
+                .map_err(|_| Interrupted)?;
+        }
         Ok(())
     }
 
-    fn append(&mut self, text: &str) -> Result<()> {
-        ensure!(text.len() <= EVENT_BYTES, "Turn output limit");
-        let merge = self.tail_bytes != 0 && self.tail_bytes + text.len() <= MERGE_BYTES;
-        // Reserve all positions before accepting any part of a large event.
-        let positions = if merge {
-            0
-        } else {
-            messages(text).count() as u64
-        };
-        self.reserve(text.len(), positions)?;
+    fn append(
+        &mut self,
+        source: Option<u64>,
+        phase: Option<MessagePhase>,
+        text: &str,
+    ) -> Result<()> {
+        self.reserve(text.len())?;
         for part in messages(text) {
-            if !merge {
-                if self.tail_bytes != 0 {
-                    self.sink.checkpoint(true).map_err(|_| Interrupted)?;
-                }
-                self.position += 1;
-                self.tail_bytes = 0;
-            }
             let app = &self.sink.app;
-            // Use the profile mutex as a commit fence. Between authority
-            // changes no database query or transaction is needed.
+            let thread = &self.sink.thread;
+            // Answers and dismissals can close the live message while the
+            // adapter is waiting. Inspect the tail under the profile lock.
             let db = app.lock().map_err(|_| Interrupted)?;
             self.authority = Some(self.check(&db)?);
-            app.append_text(&self.sink.thread, self.position, part);
-            self.tail_bytes += part.len();
+            let tail = app.live.tail(&thread.turn_id);
+            let position = match tail {
+                Some((position, len))
+                    if self.source == source && len + part.len() <= MERGE_BYTES =>
+                {
+                    position
+                }
+                _ => {
+                    if tail.is_some() {
+                        let tx = db.transaction()?;
+                        app.live.save(&db, &thread.turn_id)?;
+                        tx.commit()?;
+                        app.live.forget(&thread.turn_id);
+                    }
+                    db.next_position(&thread.turn_id)?
+                }
+            };
+            if let Some(key) = app.append_text(thread, position, phase, part)
+                && let Some(id) = source
+            {
+                self.codex.entry(id).or_default().ids.push(key);
+            }
+            self.source = source;
         }
         Ok(())
     }

@@ -15,8 +15,7 @@ pub(crate) mod fixtures {
     pub(crate) const PROJECT: Shared<Value> = Shared::new(wire::PROJECT);
     pub(crate) const THREAD: Shared<Value> = Shared::new(wire::THREAD);
     pub(crate) const TURN: Shared<Value> = Shared::new(wire::TURN);
-    pub(crate) const ITEM: Shared<Value> = Shared::new(wire::ITEM);
-    pub(crate) const INTERACTION: Shared<Value> = Shared::new(wire::INTERACTION);
+    pub(crate) const ENTRY: Shared<Value> = Shared::new(wire::ENTRY);
     pub(crate) const PATCH: Shared<Value> = Shared::new(wire::PATCH);
     pub(crate) const ATTACHMENT: Shared<Value> = Shared::new(wire::ATTACHMENT);
 }

@@ -137,7 +137,7 @@ def finished(call, receipt, status="completed"):
 
     view = wait_for(call, "thread.read", ready, threadId=receipt["threadId"])
     assert view["turns"][-1]["status"] == status and view["thread"]["path"] is None
-    return "".join(i["text"] for i in view["items"] if i["turnId"] == receipt["turnId"])
+    return "".join(i.get("text") or i.get("output") or "" for i in view["entries"] if i["turnId"] == receipt["turnId"])
 
 
 def control(call, agent):
@@ -208,7 +208,7 @@ def control(call, agent):
     assert "TEXT_ONLY_OK" in finished(call, chat)
     view = call("thread.read", threadId=chat["threadId"])
     assert view["thread"]["access"] == "none" and view["thread"]["path"] is None
-    assert all(i["role"] != "tool" for i in view["items"] if i["turnId"] == chat["turnId"])
+    assert all(i["kind"] != "tool" for i in view["entries"] if i["turnId"] == chat["turnId"])
     last = call("remote.turn.start", **target, requestId="wait", prompt="pending",
                 expectedHeadTurnId=chat["turnId"], access="edit")
     pending(last)

@@ -215,12 +215,14 @@ fn replay_prompt(sink: &Sink, prompt: &str) -> Result<String, Outcome> {
     };
     // A newly selected key can occur in older messages. Check the
     // original strings before history is escaped for the provider.
-    if page.items.iter().any(|item| {
-        matches!(item.role.as_str(), "assistant" | "user")
-            && sink.provider.contains_credential(&item.text)
-    }) {
+    if page
+        .entries
+        .iter()
+        .filter_map(miso_protocol::Entry::message)
+        .any(|message| sink.provider.contains_credential(&message.text))
+    {
         return Err(Outcome::Failed("worker_failed"));
     }
-    miso_agents::claude_prompt(prompt, &page.turns, &page.items, page.before.is_some())
+    miso_agents::claude_prompt(prompt, &page.turns, &page.entries, page.before.is_some())
         .map_err(|_| Outcome::Failed("worker_failed"))
 }

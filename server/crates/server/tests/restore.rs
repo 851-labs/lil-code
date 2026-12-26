@@ -418,7 +418,7 @@ async fn cleanup_removes_only_clean_detached_owned_worktree_and_preserves_histor
     );
     let snapshot = api.until(&turn, "cancelled").await;
     assert!(snapshot["thread"]["path"].is_null());
-    assert!(!snapshot["items"].as_array().unwrap().is_empty());
+    assert!(!snapshot["entries"].as_array().unwrap().is_empty());
     api.stop().await;
 }
 
@@ -546,6 +546,6 @@ async fn a_shared_worktree_needs_a_fresh_preview_and_releases_every_alias() {
     for thread in [&branch, &turn] {
         let after = api.until(thread, "cancelled").await;
         assert!(after["thread"]["path"].is_null());
-        assert!(!after["items"].as_array().unwrap().is_empty());
+        assert!(!after["entries"].as_array().unwrap().is_empty());
     }
 }

@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use miso_protocol::{Item, Status, Turn};
+use miso_protocol::{Entry, Status, Turn};
 use serde_json::json;
 use tokio::time::timeout;
 
@@ -71,21 +71,30 @@ fn turn(number: u64, status: Status) -> Turn {
         owner_id: "local".into(),
         turn_id: number.to_string(),
         number,
+        started_at: 1,
+        finished_at: Some(2),
         status,
         access: miso_protocol::Access::None,
         error: None,
     }
 }
-fn message(turn: u64, role: &str, text: &str) -> Item {
-    Item {
+fn message(turn: u64, role: &str, text: &str) -> Entry {
+    Entry {
         thread_id: "thread".into(),
         owner_id: "local".into(),
         turn_id: turn.to_string(),
-        item_id: "item".into(),
+        entry_id: "item".into(),
         position: 1,
-        role: role.into(),
-        text: text.into(),
-        attachments: vec![],
+        kind: miso_protocol::EntryContent::Message(miso_protocol::Message {
+            role: if role == "user" {
+                miso_protocol::Role::User
+            } else {
+                miso_protocol::Role::Assistant
+            },
+            phase: None,
+            text: text.into(),
+            attachments: vec![],
+        }),
     }
 }
 

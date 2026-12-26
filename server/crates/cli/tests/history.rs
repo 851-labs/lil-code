@@ -81,11 +81,15 @@ fn point(source: &Value, request: &str) -> Value {
     json!({"requestId":request,"threadId":source["threadId"],"turnId":source["turnId"]})
 }
 fn contents(s: &Value) -> Vec<(&str, &str)> {
-    s["items"]
+    s["entries"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|i| (i["role"].as_str().unwrap(), i["text"].as_str().unwrap()))
+        .map(|i| match i["kind"].as_str().unwrap() {
+            "message" => (i["role"].as_str().unwrap(), i["text"].as_str().unwrap()),
+            "tool" => ("tool", i["output"].as_str().unwrap()),
+            _ => panic!("unexpected entry"),
+        })
         .collect()
 }
 
@@ -136,14 +140,14 @@ async fn branches_preserve_history_and_replicate_without_replaying_work() {
     assert_eq!(branch["thread"]["access"], "none");
     assert!(branch["thread"]["path"].is_null());
     assert_eq!(branch["turns"][1]["access"], "edit");
-    for item in branch["items"].as_array().unwrap() {
+    for item in branch["entries"].as_array().unwrap() {
         assert_eq!(item["threadId"], fork["threadId"]);
         assert!(
-            all["items"]
+            all["entries"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .all(|i| i["itemId"] != item["itemId"])
+                .all(|i| i["entryId"] != item["entryId"])
         );
     }
     let review = s
@@ -192,7 +196,7 @@ async fn branches_preserve_history_and_replicate_without_replaying_work() {
     let archived = s.status(&first, "completed").await;
     assert_eq!(archived["thread"]["archived"], true);
     assert_eq!(archived["turns"], all["turns"]);
-    assert_eq!(archived["items"], all["items"]);
+    assert_eq!(archived["entries"], all["entries"]);
     let listed = s.ok("thread.list", json!({})).await;
     assert_eq!(listed["threads"].as_array().unwrap().len(), 3);
 
@@ -205,7 +209,7 @@ async fn branches_preserve_history_and_replicate_without_replaying_work() {
         )
         .await;
     let remote = replica
-        .until(&fork, |r| r["items"] == branch["items"])
+        .until(&fork, |r| r["entries"] == branch["entries"])
         .await;
     assert_eq!(remote["thread"]["origin"], fork["origin"]);
     assert_eq!(remote["thread"]["access"], "none");
@@ -221,7 +225,7 @@ async fn branches_preserve_history_and_replicate_without_replaying_work() {
         .until(&last, |r| r["thread"]["archived"] == true)
         .await;
     replica
-        .until(&retry, |r| r["items"] == retried["items"])
+        .until(&retry, |r| r["entries"] == retried["entries"])
         .await;
     replica
         .until(&rewound, |r| r["thread"]["origin"] == rewound["origin"])
@@ -350,7 +354,7 @@ async fn project_turn_binding_and_writer_checks_apply_to_branches() {
     assert_eq!(status, StatusCode::OK);
     let active = s.next_with_access(&fork, "wait", "edit").await;
     s.until(&active, |v| {
-        v["items"]
+        v["entries"]
             .as_array()
             .unwrap()
             .iter()
@@ -416,13 +420,13 @@ async fn a_long_failed_history_can_branch_again_at_an_earlier_turn() {
     let fork = s.ok("thread.fork", point(&head, "fork")).await;
     let branch = s.status(&fork, "failed").await;
     assert_eq!(branch["turns"].as_array().unwrap().len(), 34);
-    assert_eq!(branch["items"].as_array().unwrap().len(), 34);
+    assert_eq!(branch["entries"].as_array().unwrap().len(), 34);
     for (index, turn) in branch["turns"].as_array().unwrap().iter().enumerate() {
         assert_eq!(turn["number"], index + 1);
         assert_eq!(turn["threadId"], fork["threadId"]);
         assert_eq!(turn["status"], "failed");
         assert_eq!(turn["error"], "worker_failed");
-        assert_eq!(turn["turnId"], branch["items"][index]["turnId"]);
+        assert_eq!(turn["turnId"], branch["entries"][index]["turnId"]);
     }
     let retry = s
         .ok("turn.retry", point(&branch["turns"][1], "retry"))

@@ -185,7 +185,7 @@ impl Server {
 }
 
 fn text(snapshot: &Value) -> String {
-    snapshot["items"]
+    snapshot["entries"]
         .as_array()
         .unwrap()
         .iter()
@@ -303,8 +303,11 @@ async fn exercise(agent: &str) {
         editable
     } else {
         let tools = server.reply(&receipt, "tools", "done").await;
-        assert!(tools["items"].as_array().unwrap().iter().any(|item| {
-            item["role"] == "tool" && item["text"].as_str().unwrap().contains("test output")
+        assert!(tools["entries"].as_array().unwrap().iter().any(|item| {
+            item["kind"] == "tool"
+                && item["call"] == json!({"type":"command","command":null,"exitCode":null})
+                && item["state"] == "completed"
+                && item["output"].is_null()
         }));
         receipt.clone()
     };

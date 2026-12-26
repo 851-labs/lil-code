@@ -56,7 +56,7 @@ pub struct TextDelta {
     /// Running turn that contains the message.
     pub turn_id: String,
     /// The message, as named in a conversation snapshot.
-    pub item_id: String,
+    pub entry_id: String,
     /// Order of the message within its turn.
     pub position: u64,
     /// UTF-8 byte offset of this text within the message.

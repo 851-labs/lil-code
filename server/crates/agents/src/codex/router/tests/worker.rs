@@ -7,7 +7,7 @@ use crate::{
     peer::Pipes,
 };
 use futures_util::future::BoxFuture;
-use miso_protocol::{Access, ToolOutcome};
+use miso_protocol::{Access, ToolState};
 use zeroize::Zeroizing;
 
 #[derive(Clone)]
@@ -17,9 +17,14 @@ impl Runtime for Capture {
     fn emit(&mut self, event: Event) -> Result<()> {
         match event {
             Event::Session(session) => assert_eq!(session, crate::codex::PROJECT_REPLAY),
-            Event::Text(text) => self.1.lock().unwrap().push_str(&text),
-            Event::Tool(text) => assert_eq!(text, format!("Tool\nRead {}", self.0)),
-            Event::Activity(_) => {}
+            Event::Text(text) | Event::Codex(_, _, text) => self.1.lock().unwrap().push_str(&text),
+            Event::Entry(
+                _,
+                miso_protocol::EntryContent::Tool {
+                    output: Some(text), ..
+                },
+            ) => assert_eq!(text, format!("Read {}", self.0)),
+            Event::Entry(..) => {}
             Event::Steered { .. } => panic!("unexpected steering"),
         }
         Ok(())
@@ -31,8 +36,10 @@ impl Runtime for Capture {
         Box::pin(async move {
             Ok(ProjectResult {
                 text: format!("contents of {name}"),
+                exit_code: None,
+                lines: None,
                 summary: format!("Read {name}"),
-                outcome: ToolOutcome::Completed,
+                outcome: ToolState::Completed,
             })
         })
     }

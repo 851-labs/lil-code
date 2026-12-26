@@ -34,13 +34,13 @@ fn redact_before_storage_across_every_chunk_boundary() {
             continue;
         }
         let mut f = Filter::default();
-        let mut events = f.feed(key, false, &message[..split]);
-        events.extend(f.feed(key, true, &message[split..]));
+        let mut events = f.feed(key, None, &message[..split]);
+        events.extend(f.feed(key, Some((1, None)), &message[split..]));
         events.extend(f.finish(key));
         let filtered: String = events
             .into_iter()
             .map(|event| match event {
-                Event::Text(s) | Event::Tool(s) => s,
+                Event::Text(s) | Event::Codex(_, _, s) => s,
                 _ => unreachable!(),
             })
             .collect();
@@ -50,17 +50,17 @@ fn redact_before_storage_across_every_chunk_boundary() {
     assert!(!contains_key(&json!({"safe":true}), key));
 }
 #[test]
-fn preserve_tool_boundaries_while_redacting_across_roles() {
+fn preserve_message_boundaries_while_redacting_across_phases() {
     let key = "local-key";
     type Parts<'a> = &'a [(bool, &'a str)];
     let cases: &[(Parts<'_>, Parts<'_>)] = &[
         (
             &[(true, "tool"), (false, "answer")],
-            &[(true, "tool"), (false, "answer")],
+            &[(true, "too"), (true, "l"), (false, "answer")],
         ),
         (
             &[(true, "tool"), (true, "other tool")],
-            &[(true, "tool"), (true, "other tool")],
+            &[(true, "too"), (true, "l"), (true, "other too"), (true, "l")],
         ),
         (
             &[
@@ -69,7 +69,7 @@ fn preserve_tool_boundaries_while_redacting_across_roles() {
                 (false, "al-"),
                 (true, "key done"),
             ],
-            &[(true, "too[redacted]"), (true, " done")],
+            &[(true, "too"), (true, "[redacted]"), (true, " done")],
         ),
         (
             &[(false, "l"), (true, "oc"), (false, "al")],
@@ -79,14 +79,14 @@ fn preserve_tool_boundaries_while_redacting_across_roles() {
     for (input, expected) in cases {
         let mut filter = Filter::default();
         let mut events = Vec::new();
-        for &(tool, text) in *input {
-            events.extend(filter.feed(key, tool, text));
+        for &(codex, text) in *input {
+            events.extend(filter.feed(key, codex.then_some((1, None)), text));
         }
         events.extend(filter.finish(key));
         let actual: Vec<_> = events
             .iter()
             .map(|v| match v {
-                Event::Tool(s) => (true, s.as_str()),
+                Event::Codex(_, _, s) => (true, s.as_str()),
                 Event::Text(s) => (false, s.as_str()),
                 _ => unreachable!(),
             })
@@ -105,14 +105,14 @@ fn repeated_key_prefixes_match_whole_string_redaction() {
         for first in 0..=text.len() {
             for second in first..=text.len() {
                 let mut f = Filter::default();
-                let mut events = f.feed(key, true, &text[..first]);
-                events.extend(f.feed(key, false, &text[first..second]));
-                events.extend(f.feed(key, true, &text[second..]));
+                let mut events = f.feed(key, Some((1, None)), &text[..first]);
+                events.extend(f.feed(key, None, &text[first..second]));
+                events.extend(f.feed(key, Some((1, None)), &text[second..]));
                 events.extend(f.finish(key));
                 let output: String = events
                     .into_iter()
                     .map(|e| match e {
-                        Event::Text(text) | Event::Tool(text) => text,
+                        Event::Text(text) | Event::Codex(_, _, text) => text,
                         _ => unreachable!(),
                     })
                     .collect();

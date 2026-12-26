@@ -143,12 +143,9 @@ pub(super) fn valid_id(id: &str) -> bool {
 impl Record {
     pub(super) fn ownership(&self) -> Ownership {
         match self.kind.as_str() {
-            names::ATTACHMENT
-            | names::THREAD
-            | names::TURN
-            | names::ITEM
-            | names::PATCH
-            | names::INTERACTION => Ownership::OriginalWriter,
+            names::ATTACHMENT | names::THREAD | names::TURN | names::ENTRY | names::PATCH => {
+                Ownership::OriginalWriter
+            }
             names::PROJECT
             | names::PREFERENCE
             | names::ACCOUNT

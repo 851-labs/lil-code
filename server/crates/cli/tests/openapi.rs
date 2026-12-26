@@ -155,7 +155,7 @@ fn every_registered_method_has_a_lossless_deterministic_operation() {
     assert_eq!(delta["additionalProperties"], false);
     let required = delta["required"].as_array().unwrap();
     assert_eq!(required.len(), 6);
-    for field in ["threadId", "turnId", "itemId", "text"] {
+    for field in ["threadId", "turnId", "entryId", "text"] {
         assert!(required.contains(&json!(field)));
         assert_eq!(delta["properties"][field]["type"], "string");
     }

@@ -2,12 +2,12 @@
 //! question and steering paths as the external adapters.
 
 use super::{Delivery, Event, Runtime};
-use crate::tools::Tools;
+use crate::uid;
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use miso_protocol::{
-    InteractionEvent, PlanStatus, PlanStep, QuestionField, QuestionOption, ToolKind, ToolOutcome,
-    ToolProgress,
+    CompactionState, EntryContent, PlanStatus, PlanStep, QuestionField, QuestionOption, ToolCall,
+    ToolState,
 };
 use serde_json::json;
 use std::time::Duration;
@@ -24,7 +24,7 @@ pub(super) async fn run(prompt: &str, output: &mut dyn Runtime) -> Result<()> {
                 .context("Steering unavailable")??;
             steer(output, delivery)
         }
-        "question" => question(output).await,
+        "question" | "entries" => question(output, prompt == "entries").await,
         "ask" => approval(output).await,
         "crash" => anyhow::bail!("simulated loss"),
         _ => match Reply::parse(prompt) {
@@ -140,31 +140,74 @@ async fn approval(output: &mut dyn Runtime) -> Result<()> {
     let action = json!({"kind":"demo","description":"Record a simulated tool result"});
     let allowed = output.approve(action).await?;
     let result = if allowed { "approved" } else { "denied" };
-    output.emit(Event::Tool(result.into()))?;
+    output.emit(Event::Entry(
+        uid(),
+        EntryContent::Tool {
+            state: if allowed {
+                ToolState::Completed
+            } else {
+                ToolState::Declined
+            },
+            call: ToolCall::Other,
+            output: Some(result.into()),
+        },
+    ))?;
     output.emit(Event::Text("Done.".into()))
 }
 
-async fn question(output: &mut dyn Runtime) -> Result<()> {
-    let plan = |status| InteractionEvent::PlanUpdated {
+async fn question(output: &mut dyn Runtime, all: bool) -> Result<()> {
+    let plan_id = uid();
+    let plan = |status| EntryContent::Plan {
         explanation: None,
         steps: vec![PlanStep {
             step: "Prepare a summary".into(),
             status,
         }],
     };
-    output.emit(Event::Activity(plan(PlanStatus::InProgress)))?;
-    let mut tools = Tools::default();
-    tools.start(output, "demo", ToolKind::Read)?;
-    tools.update(output, "demo", ToolProgress::Working)?;
+    output.emit(Event::Entry(plan_id.clone(), plan(PlanStatus::InProgress)))?;
+    if all {
+        output.emit(Event::Text("Checking.".into()))?;
+    }
+    let tool_id = uid();
+    let tool = |state, output| EntryContent::Tool {
+        state,
+        call: ToolCall::Read {
+            path: Some("sample".into()),
+        },
+        output,
+    };
+    output.emit(Event::Entry(
+        tool_id.clone(),
+        tool(ToolState::Running, None),
+    ))?;
+    let compact_id = uid();
+    if all {
+        output.emit(Event::Entry(
+            compact_id.clone(),
+            EntryContent::Compaction {
+                state: CompactionState::Running,
+            },
+        ))?;
+    }
     let answer = output.ask(vec![summary_format()], None).await?;
-    tools.end(output, "demo", ToolOutcome::Completed)?;
-    output.emit(Event::Activity(plan(PlanStatus::Completed)))?;
+    output.emit(Event::Entry(
+        tool_id,
+        tool(ToolState::Completed, Some("Read sample".into())),
+    ))?;
+    if all {
+        output.emit(Event::Entry(
+            compact_id,
+            EntryContent::Compaction {
+                state: CompactionState::Completed,
+            },
+        ))?;
+    }
+    output.emit(Event::Entry(plan_id, plan(PlanStatus::Completed)))?;
 
     let reply = match answer.as_deref().and_then(|answers| answers.first()) {
         Some(answer) => format!("{} summary.", answer.value),
         None => "No answer.".into(),
     };
-    output.emit(Event::Tool("Read sample".into()))?;
     output.emit(Event::Text(reply))
 }
 

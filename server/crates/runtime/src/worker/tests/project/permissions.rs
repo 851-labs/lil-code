@@ -7,7 +7,7 @@ use crate::{
     worker::{Review, Sink, Transcript, provider_task},
 };
 use miso_agents::{Event, Interrupted, Outcome, ProjectTool, Runtime};
-use miso_protocol::{Access, AccountAuth, ToolOutcome};
+use miso_protocol::{Access, AccountAuth, ToolState};
 use serde_json::{Value, json};
 use std::{fs, time::Duration};
 use tokio::time::timeout;
@@ -53,7 +53,7 @@ impl Fixture {
 
     async fn successful(&self, tool: ProjectTool) -> Value {
         let reply = self.tool(tool).await.unwrap().unwrap();
-        assert!(reply.outcome == ToolOutcome::Completed);
+        assert!(reply.outcome == ToolState::Completed);
         serde_json::from_str(&reply.text).unwrap()
     }
 
@@ -95,7 +95,14 @@ async fn lowering_access_replays_messages_without_the_previous_session_or_tools(
             .emit(Event::Session("old-tool-session".into()))
             .unwrap();
         previous
-            .emit(Event::Tool("private-tool-result".into()))
+            .emit(Event::Entry(
+                crate::uid(),
+                miso_protocol::EntryContent::Tool {
+                    call: miso_protocol::ToolCall::Other,
+                    state: miso_protocol::ToolState::Completed,
+                    output: Some("private-tool-result".into()),
+                },
+            ))
             .unwrap();
         previous
             .emit(Event::Text("previous answer".into()))
@@ -260,7 +267,7 @@ async fn revocation_fences_text_before_the_worker_polls_access_lost() {
             .emit(Event::Text("late".into()))
             .is_err_and(|e| e.is::<Interrupted>())
     );
-    assert!(sink.checkpoint(false).is_err());
+    assert!(sink.checkpoint().is_err());
     assert!(events.is_empty());
     sink.finish(Outcome::Interrupted, Review::unavailable(&sink.thread))
         .await;
@@ -270,6 +277,76 @@ async fn revocation_fences_text_before_the_worker_polls_access_lost() {
         .unwrap()
         .page(&sink.thread, None, 1)
         .unwrap();
-    assert_eq!(saved.items.len(), 2);
-    assert_eq!(saved.items[1].text, "allowed");
+    assert_eq!(saved.entries.len(), 2);
+    assert_eq!(saved.entries[1].message().unwrap().text, "allowed");
+}
+
+#[tokio::test]
+async fn tool_fields_cannot_publish_the_turn_credential() {
+    use miso_protocol::{EntryContent, SearchScope, ToolCall};
+    let tmp = tempfile::tempdir().unwrap();
+    let test = Fixture::with_policy(tmp.path(), "codex", AccountAuth::ApiKey, Access::Edit).await;
+    let mut transcript = Transcript::new(test.sink.clone());
+    let secret = || Some(TEST_KEY.to_owned());
+    for (call, output) in [
+        (
+            ToolCall::Command {
+                command: secret(),
+                exit_code: None,
+            },
+            None,
+        ),
+        (ToolCall::List { path: secret() }, None),
+        (ToolCall::Read { path: secret() }, None),
+        (
+            ToolCall::Edit {
+                path: secret(),
+                created: Some(false),
+                added: None,
+                removed: None,
+            },
+            None,
+        ),
+        (
+            ToolCall::Search {
+                query: secret(),
+                scope: Some(SearchScope::Files),
+            },
+            None,
+        ),
+        (
+            ToolCall::Command {
+                command: Some("echo".into()),
+                exit_code: Some(0),
+            },
+            secret(),
+        ),
+    ] {
+        let id = uid();
+        let state = if output.is_some() {
+            ToolState::Completed
+        } else {
+            ToolState::Running
+        };
+        assert!(
+            transcript
+                .emit(Event::Entry(
+                    id.clone(),
+                    EntryContent::Tool {
+                        call,
+                        state,
+                        output
+                    }
+                ))
+                .is_err()
+        );
+        assert!(
+            test.app()
+                .lock()
+                .unwrap()
+                .find(miso_store::kinds::ENTRY, &id)
+                .unwrap()
+                .is_none()
+        );
+    }
 }

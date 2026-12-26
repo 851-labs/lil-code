@@ -1,5 +1,5 @@
 //! Non-destructive history operations. The returned thread owns new turn and
-//! item IDs. Retained transcript items are for display, never provider input.
+//! entry IDs. Retained entries are for display, never provider input.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

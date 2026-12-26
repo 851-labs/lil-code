@@ -87,33 +87,45 @@ fn history_requires_matching_project_metadata_and_arrival_of_the_signed_file() {
         "ownerId":db.id(),"title":"Test","agent":"fake","location":{"kind":"local"},
         "status":"completed","updatedAt":1,"access":"read"}))
     .unwrap();
-    let mut item = Item {
+    let mut item = Entry {
         thread_id: t.thread_id.clone(),
         owner_id: db.id(),
         turn_id: t.turn_id.clone(),
-        item_id: uid(),
-        role: "user".into(),
+        entry_id: uid(),
         position: 1,
-        text: "review".into(),
-        attachments: vec![data.attachment.clone()],
+        kind: EntryContent::Message(miso_protocol::Message {
+            role: miso_protocol::Role::User,
+            phase: None,
+            text: "review".into(),
+            attachments: vec![data.attachment.clone()],
+        }),
     };
-    validate_item(&item).unwrap();
-    let visible = |item: &Item| {
+    validate_entry(&item).unwrap();
+    let visible = |item: &Entry| {
         let mut items = [item.clone()];
         resolve_history(&db, &t, &mut items).unwrap();
-        !items[0].attachments.is_empty()
+        !items[0].message().unwrap().attachments.is_empty()
     };
     assert!(!visible(&item));
     db.put(kinds::ATTACHMENT, &data.attachment.attachment_id, &data)
         .unwrap();
     assert!(visible(&item));
-    item.role = "tool".into();
-    assert!(validate_item(&item).is_err());
-    item.role = "user".into();
-    item.attachments.push(data.attachment.clone());
-    assert!(validate_item(&item).is_err());
-    item.attachments.truncate(1);
-    item.attachments[0].name = "forged.txt".into();
+    let EntryContent::Message(m) = &mut item.kind else {
+        unreachable!()
+    };
+    m.role = miso_protocol::Role::Assistant;
+    assert!(validate_entry(&item).is_err());
+    let EntryContent::Message(m) = &mut item.kind else {
+        unreachable!()
+    };
+    m.role = miso_protocol::Role::User;
+    m.attachments.push(data.attachment.clone());
+    assert!(validate_entry(&item).is_err());
+    let EntryContent::Message(m) = &mut item.kind else {
+        unreachable!()
+    };
+    m.attachments.truncate(1);
+    m.attachments[0].name = "forged.txt".into();
     assert!(!visible(&item));
     let different = file(db.id(), &uid(), b"private");
     db.put(
@@ -122,7 +134,10 @@ fn history_requires_matching_project_metadata_and_arrival_of_the_signed_file() {
         &different,
     )
     .unwrap();
-    item.attachments[0] = different.attachment;
+    let EntryContent::Message(m) = &mut item.kind else {
+        unreachable!()
+    };
+    m.attachments[0] = different.attachment;
     assert!(!visible(&item));
 }
 

@@ -1,6 +1,6 @@
 //! Thread creation, follow-up turns and paged conversation history.
 
-use crate::{Approval, AttachmentRef, HistoryOrigin, ImportOrigin, ListSubagents};
+use crate::{Approval, Entry, HistoryOrigin, ImportOrigin, ListSubagents, Question};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -247,6 +247,10 @@ pub struct Turn {
     pub owner_id: String,
     pub turn_id: String,
     pub number: u64,
+    /// Unix milliseconds on the execution owner. Imported turns use import time.
+    pub started_at: u64,
+    /// Unix milliseconds on the same device, null while active.
+    pub finished_at: Option<u64>,
     /// Effective permission for this turn, even if a later turn changes it.
     pub access: Access,
     pub status: Status,
@@ -257,24 +261,6 @@ pub struct Turn {
     /// turn, inspect the saved messages and changes before using turn.retry.
     /// An interrupted turn can have a partial reply and no error code.
     pub error: Option<String>,
-}
-
-/// A single ordered transcript entry.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-#[schemars(description = "")]
-pub struct Item {
-    pub thread_id: String,
-    pub owner_id: String,
-    pub turn_id: String,
-    pub item_id: String,
-    pub position: u64,
-    pub role: String,
-    pub text: String,
-    /// User input only. Fetch the bytes separately with attachment.read.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[schemars(length(max = 4))]
-    pub attachments: Vec<AttachmentRef>,
 }
 
 /// Conversation summaries matching a thread query.
@@ -294,7 +280,10 @@ pub struct Snapshot {
     pub seq: i64,
     pub thread: Thread,
     pub turns: Vec<Turn>,
-    pub items: Vec<Item>,
+    /// Ordered by turn number and then position.
+    pub entries: Vec<Entry>,
+    /// Current question on the executing device, or null.
+    pub question: Option<Question>,
     pub pending: Vec<Approval>,
     /// Exclusive turn number for the next page. Null ends pagination.
     pub before: Option<u64>,

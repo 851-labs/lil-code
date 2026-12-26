@@ -107,12 +107,12 @@ def verify_turn(call, receipt, owner, expected):
     view = wait_for(call, "thread.read", finished, threadId=receipt["threadId"])
     assert view["thread"]["ownerId"] == owner and view["thread"]["path"] is None
     assert view["thread"]["access"] == view["turns"][-1]["access"] == "none"
-    assert not view["pending"] and all(item["role"] != "tool" for item in view["items"])
+    assert not view["pending"] and all(item["kind"] != "tool" for item in view["entries"])
     turn = view["turns"][-1]
     assert turn["status"] == ("cancelled" if expected is None else "completed"), turn["error"]
     if expected is not None:
-        reply = "".join(i["text"] for i in view["items"]
-                        if i["turnId"] == receipt["turnId"] and i["role"] == "assistant")
+        reply = "".join(i["text"] for i in view["entries"]
+                        if i["turnId"] == receipt["turnId"] and i.get("role") == "assistant")
         assert reply.strip() == expected
 
 

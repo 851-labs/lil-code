@@ -16,8 +16,8 @@ use crate::{
     worker::Job,
 };
 use miso_protocol::{
-    Access, AccountAuth, Grant, Item, ListSubagents, Receipt, StartThread, StartTurn, Status,
-    Thread, Turn,
+    Access, AccountAuth, EntryContent, Grant, ListSubagents, Message, Receipt, Role, StartThread,
+    StartTurn, Status, Thread, Turn,
 };
 use miso_store::kinds;
 
@@ -222,6 +222,8 @@ impl Turns<'_> {
         };
 
         let mut turn = Turn {
+            started_at: now(),
+            finished_at: None,
             access: thread.access,
             thread_id: thread.thread_id.clone(),
             owner_id: thread.owner_id.clone(),
@@ -231,17 +233,17 @@ impl Turns<'_> {
             error: None,
         };
         set_status(self.scope.db, &mut thread, &mut turn, Status::Running)?;
-        let user = Item {
-            thread_id: thread.thread_id.clone(),
-            owner_id: thread.owner_id.clone(),
-            turn_id: thread.turn_id.clone(),
-            item_id: uid(),
-            role: "user".into(),
-            position: 1,
-            text: prompt,
-            attachments: inputs.refs,
-        };
-        self.scope.db.put(kinds::ITEM, &user.item_id, &user)?;
+        super::interaction::append(
+            self.scope.db,
+            &thread,
+            uid(),
+            EntryContent::Message(Message {
+                role: Role::User,
+                phase: None,
+                text: prompt,
+                attachments: inputs.refs,
+            }),
+        )?;
         let receipt = Receipt {
             thread_id: thread.thread_id.clone(),
             turn_id: thread.turn_id.clone(),

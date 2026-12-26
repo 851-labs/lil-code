@@ -138,9 +138,7 @@ fn separate_agent_text_from_thoughts_and_tool_output() {
     let tool = json!({"sessionUpdate":"tool_call_update","toolCallId":"run","status":"completed",
         "content":[{"type":"content","content":{"type":"text","text":"result"}}],
         "rawOutput":{"metadata":{"other":"unrelated"}}});
-    assert!(
-        matches!(event(&tool).unwrap(),Some(Event::Tool(t)) if t.ends_with("result") && !t.contains("unrelated"))
-    );
+    assert!(event(&tool).unwrap().is_none());
 }
 
 #[test]

@@ -100,7 +100,7 @@ impl Server {
                 );
                 assert_eq!(snapshot["thread"]["turnId"], receipt["turnId"]);
                 let status = &snapshot["thread"]["status"];
-                if status == expected && snapshot["items"][1]["role"] == "assistant" {
+                if status == expected && snapshot["entries"][1]["role"] == "assistant" {
                     return snapshot;
                 }
                 assert_eq!(
@@ -125,7 +125,7 @@ impl Server {
             .unwrap();
         assert_eq!(marker.as_deref(), Some("claude-replay-v1"));
         assert!(!snapshot.to_string().contains("private-ephemeral-session"));
-        let items = snapshot["items"].as_array().unwrap();
+        let items = snapshot["entries"].as_array().unwrap();
         assert_eq!(items.len(), 2);
         assert_eq!(items[0]["role"], "user");
         assert_eq!(items[0]["text"], prompt);
@@ -207,7 +207,7 @@ async fn fork_and_rewind_replay_only_branch_local_turns() {
         let branch = s.call(method, point.clone());
         assert_eq!(branch["origin"]["providerContext"], "fresh");
         let inherited = s.observe(&branch, "completed").await;
-        assert_eq!(inherited["items"][0]["text"], FIRST);
+        assert_eq!(inherited["entries"][0]["text"], FIRST);
         let local = s.next(&branch, method);
         let turn = s.check(&local, "completed", method, &[]).await;
         branches.push((branch, turn));
@@ -262,7 +262,7 @@ async fn failed_and_interrupted_replies_survive_a_fresh_retry() {
         assert_eq!(s.call("turn.retry", request), retry);
         // The local database sequence advances when the retry is recorded.
         let source = s.observe(&failed, status).await;
-        for key in ["thread", "turns", "items"] {
+        for key in ["thread", "turns", "entries"] {
             assert_eq!(source[key], original[key]);
         }
     }

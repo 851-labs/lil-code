@@ -11,8 +11,8 @@ use crate::{
     uid,
 };
 use miso_protocol::{
-    Access, BranchKind, ForkThread, HistoryOrigin, HistoryReceipt, Item, ProviderContext,
-    RetryTurn, RewindThread, Thread, Turn,
+    Access, BranchKind, ForkThread, HistoryOrigin, HistoryReceipt, Message, ProviderContext,
+    RetryTurn, RewindThread, Role, Thread, Turn,
 };
 use miso_store::kinds;
 use std::collections::HashMap;
@@ -159,12 +159,14 @@ fn incomplete() -> Error {
     Error::conflict("incomplete_history", "The selected history is incomplete")
 }
 
-fn original_prompt(db: &Db, source: &Thread, selected: &Turn) -> Result<Item> {
+fn original_prompt(db: &Db, source: &Thread, selected: &Turn) -> Result<Message> {
     db.page(source, Some(selected.number + 1), 1)?
-        .items
+        .entries
         .into_iter()
         .next()
-        .filter(|i| i.turn_id == selected.turn_id && i.role == "user" && i.position == 1)
+        .filter(|i| i.turn_id == selected.turn_id && i.position == 1)
+        .and_then(|entry| entry.message().cloned())
+        .filter(|message| message.role == Role::User)
         .ok_or_else(incomplete)
 }
 
@@ -194,22 +196,6 @@ fn copy_prefix(db: &Db, source: &Thread, branch: &Thread, origin: &HistoryOrigin
                 };
             turn.thread_id.clone_from(&branch.thread_id);
             db.put(kinds::TURN, &turn.turn_id, &turn)?;
-            match db.get(super::interaction::INTERACTION, &old) {
-                Ok(mut log) => {
-                    if log.thread_id != source.thread_id
-                        || log.turn_id != old
-                        || log.owner_id != source.owner_id
-                    {
-                        return Err(incomplete());
-                    }
-                    log.thread_id.clone_from(&branch.thread_id);
-                    log.turn_id.clone_from(&turn.turn_id);
-                    log.validate()?;
-                    db.put(super::interaction::INTERACTION, &turn.turn_id, &log)?;
-                }
-                Err(e) if e.code == "not_found" => {}
-                Err(e) => return Err(e),
-            }
             match db.get(kinds::PATCH, &old) {
                 Ok(mut patch) => {
                     if patch.thread_id != source.thread_id
@@ -229,11 +215,14 @@ fn copy_prefix(db: &Db, source: &Thread, branch: &Thread, origin: &HistoryOrigin
             ids.insert(old, turn.turn_id);
             remaining -= 1;
         }
-        for mut item in page.items {
-            item.thread_id.clone_from(&branch.thread_id);
-            item.turn_id = ids.get(&item.turn_id).ok_or_else(incomplete)?.clone();
-            item.item_id = uid();
-            db.put(kinds::ITEM, &item.item_id, &item)?;
+        let mut entries = page.entries;
+        for entry in &mut entries {
+            entry.thread_id.clone_from(&branch.thread_id);
+            entry.turn_id = ids.get(&entry.turn_id).ok_or_else(incomplete)?.clone();
+            entry.entry_id = uid();
+        }
+        for turn in entries.chunk_by(|a, b| a.turn_id == b.turn_id) {
+            super::interaction::save_entries(db, turn)?;
         }
     }
     Ok(())

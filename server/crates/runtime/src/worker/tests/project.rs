@@ -5,7 +5,7 @@ mod permissions;
 use super::{App, Providers, Sink, register};
 use crate::{api::owner_grant, threads::pending, uid, worker::Transcript};
 use miso_agents::{Interrupted, ProjectResult, ProjectTool, Provider, Runtime};
-use miso_protocol::{Access, AccountAuth, Approval, ToolOutcome};
+use miso_protocol::{Access, AccountAuth, Approval, ToolState};
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::symlink, path::Path, sync::Arc, time::Duration};
 use tokio::{task::JoinHandle, time::timeout};
@@ -187,7 +187,7 @@ async fn claude_project_runs_node_tests_without_a_network_or_login_grant() {
         .app()
         .execute(test.app().owner, "thread.read", json!({"threadId":id}))
         .unwrap();
-    let items = view["items"].to_string();
+    let items = view["entries"].to_string();
     assert!(items.contains("the approved change is visible"));
     assert!(items.contains("FIXTURE_DONE"));
     assert!(!items.contains("untrusted echo"));
@@ -208,7 +208,7 @@ async fn stale_file_and_client_grants_cannot_change_approved_data() {
     });
     assert!(chat.project(read()).await.is_err());
     let value = test.tool(read()).await.unwrap().unwrap();
-    assert!(value.outcome == ToolOutcome::Completed);
+    assert!(value.outcome == ToolState::Completed);
     let file: Value = serde_json::from_str(&value.text).unwrap();
     assert_eq!(file["text"], "initial");
     let write = || ProjectTool::WriteFile {
@@ -243,7 +243,7 @@ async fn stale_file_and_client_grants_cannot_change_approved_data() {
         .unwrap_err();
     assert_eq!(error.code, "forbidden");
     test.answer(&first, "deny");
-    assert!(change.await.unwrap().unwrap().outcome == ToolOutcome::Declined);
+    assert!(change.await.unwrap().unwrap().outcome == ToolState::Declined);
     assert_eq!(fs::read_to_string(&path).unwrap(), "initial");
 
     let change = test.tool(write());
@@ -262,7 +262,7 @@ async fn stale_file_and_client_grants_cannot_change_approved_data() {
     );
     fs::write(&path, "editor").unwrap();
     test.answer(&second, "allowOnce");
-    assert!(change.await.unwrap().unwrap().outcome == ToolOutcome::Failed);
+    assert!(change.await.unwrap().unwrap().outcome == ToolState::Failed);
     assert_eq!(fs::read_to_string(path).unwrap(), "editor");
 }
 
@@ -307,12 +307,15 @@ async fn commands_need_approval_and_only_see_a_private_source_copy() {
     fs::hard_link(&outside, root.join("hard")).unwrap();
     symlink(&outside, root.join("alias")).unwrap();
     for path in ["alias", "hard", ".env", "../login", "/etc/passwd"] {
+        let transcript = Transcript::new(test.sink.clone());
+        assert!(!transcript.visible_path(path, false));
+        assert!(!transcript.visible_path(path, true));
         let reply = test
             .tool(ProjectTool::ReadFile { path: path.into() })
             .await
             .unwrap()
             .unwrap();
-        assert!(reply.outcome == ToolOutcome::Failed);
+        assert!(reply.outcome == ToolState::Failed);
         assert!(!reply.text.contains("private input"));
     }
     let script = format!(
@@ -331,15 +334,26 @@ async fn commands_need_approval_and_only_see_a_private_source_copy() {
         })
     );
     test.answer(&first, "deny");
-    assert!(denied.await.unwrap().unwrap().outcome == ToolOutcome::Declined);
+    assert!(denied.await.unwrap().unwrap().outcome == ToolState::Declined);
     let allowed = test.tool(run());
     test.answer(&test.preview().await, "allowOnce");
     let reply = allowed.await.unwrap().unwrap();
-    assert!(reply.outcome == ToolOutcome::Completed, "{}", reply.text);
+    assert!(reply.outcome == ToolState::Completed, "{}", reply.text);
     assert!(!reply.text.contains("private input"));
     let result: Value = serde_json::from_str(&reply.text).unwrap();
+    assert_eq!(reply.exit_code, Some(0));
+    assert_eq!(
+        reply.summary,
+        format!(
+            "{}{}",
+            result["stdout"].as_str().unwrap(),
+            result["stderr"].as_str().unwrap()
+        )
+    );
     assert_eq!(result["stdout"], "TEST_OK\n");
     assert_eq!(result["exitCode"], 0);
+    assert_eq!(result["isolatedCopy"], true);
+    assert_eq!(result["network"], false);
     assert_eq!(result["writesPersist"], false);
     assert_eq!(result["timeoutMs"], 120_000);
     assert_eq!(result["sources"]["files"], 1);
@@ -389,7 +403,7 @@ async fn tests_use_snapshot_dependencies_and_never_connect_to_a_host_listener() 
     fs::write(modules.join("index.js"), "module.exports = 0").unwrap();
     test.answer(&preview, "allowOnce");
     let result = running.await.unwrap().unwrap();
-    assert!(result.outcome == ToolOutcome::Completed, "{}", result.text);
+    assert!(result.outcome == ToolState::Completed, "{}", result.text);
     assert!(result.text.contains("verified offline"));
     let summary: Value = serde_json::from_str(&result.text).unwrap();
     assert_eq!(summary["sources"]["dependencyFiles"], 1);
@@ -421,7 +435,7 @@ async fn invisible_controls_never_reach_command_or_file_approval() {
                 .expect("an unreadable preview was sent to the reviewer")
                 .unwrap()
                 .unwrap();
-            assert!(reply.outcome == ToolOutcome::Failed);
+            assert!(reply.outcome == ToolState::Failed);
         }
     }
 }
@@ -444,10 +458,7 @@ async fn unchanged_text_needs_a_current_version_and_never_prompts_or_replaces_th
         .unwrap();
     let file: Value = serde_json::from_str(&data.text).unwrap();
     let version = file["version"].as_str().unwrap();
-    for (revision, expected) in [
-        ("old", ToolOutcome::Failed),
-        (version, ToolOutcome::Completed),
-    ] {
+    for (revision, expected) in [("old", ToolState::Failed), (version, ToolState::Completed)] {
         let reply = timeout(
             Duration::from_secs(2),
             test.tool(ProjectTool::WriteFile {
@@ -461,7 +472,7 @@ async fn unchanged_text_needs_a_current_version_and_never_prompts_or_replaces_th
         .unwrap()
         .unwrap();
         assert!(reply.outcome == expected);
-        if expected == ToolOutcome::Completed {
+        if expected == ToolState::Completed {
             assert_eq!(
                 serde_json::from_str::<Value>(&reply.text).unwrap()["version"],
                 version

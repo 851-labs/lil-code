@@ -149,10 +149,10 @@ async fn codex_failures_retain_history_and_retry_only_on_explicit_request() {
             json!([first["turns"][0], last["turns"][0]])
         );
         assert_eq!(
-            &source["items"].as_array().unwrap()[..2],
-            first["items"].as_array().unwrap()
+            &source["entries"].as_array().unwrap()[..2],
+            first["entries"].as_array().unwrap()
         );
-        assert_eq!(source["items"][2]["text"], prompt);
+        assert_eq!(source["entries"][2]["text"], prompt);
 
         let request = json!({
             "requestId": format!("retry-{case}"),
@@ -170,7 +170,7 @@ async fn codex_failures_retain_history_and_retry_only_on_explicit_request() {
         assert_eq!(retry["origin"]["inheritedTurns"], 1);
         let recovered = server.until(&retry, "completed").await;
         assert_eq!(text(&recovered), "recovered");
-        assert_eq!(recovered["items"][0]["text"], prompt);
+        assert_eq!(recovered["entries"][0]["text"], prompt);
         assert_eq!(text(&history(&server, &retry).await), "seedrecovered");
         assert_eq!(attempts(&profile, &retry).await, "start\n");
         saved.push((request, retry, source));
@@ -188,7 +188,7 @@ async fn codex_failures_retain_history_and_retry_only_on_explicit_request() {
     for (request, retry, source) in saved {
         let original = history(&restarted, &request).await;
         assert_eq!(original["turns"], source["turns"]);
-        assert_eq!(original["items"], source["items"]);
+        assert_eq!(original["entries"], source["entries"]);
         assert_eq!(restarted.ok("turn.retry", request).await, retry);
         assert_eq!(attempts(&profile, &retry).await, "start\n");
     }
@@ -245,7 +245,7 @@ async fn losing_a_stream_keeps_complete_text_and_discards_the_partial_frame() {
 
     let mut server = Server::boot(&root.path().join("state")).await;
     let copy = server.until(&turn, "interrupted").await;
-    assert_eq!(copy["items"], partial["items"]);
+    assert_eq!(copy["entries"], partial["entries"]);
     server.reply(&turn, "resume-check", "resumed").await;
     server.child.kill().await.unwrap();
 }
@@ -296,8 +296,8 @@ async fn a_rejected_first_login_does_not_strand_the_queue_after_reauthentication
     assert_eq!(text(&server.until(&opened, "completed").await), "fresh");
     let source = history(&server, &opened).await;
     assert_eq!(source["turns"][0], failed["turns"][0]);
-    assert_eq!(source["items"].as_array().unwrap().len(), 3);
-    assert_eq!(source["items"][1]["text"], "resume-check");
+    assert_eq!(source["entries"].as_array().unwrap().len(), 3);
+    assert_eq!(source["entries"][1]["text"], "resume-check");
     assert_eq!(server.ok("queue.list", query).await["items"], json!([]));
     server.reply(&opened, "resume-check", "resumed").await;
     server.child.kill().await.unwrap();
@@ -328,7 +328,7 @@ async fn a_missing_codex_session_never_falls_back_or_replays_a_prompt() {
     assert_eq!(fs::read_to_string(trace).unwrap(), "thread/resume\n");
     let source = history(&server, &receipt).await;
     assert_eq!(source["turns"][0], first["turns"][0]);
-    assert_eq!(source["items"][2]["text"], "do not replay");
+    assert_eq!(source["entries"][2]["text"], "do not replay");
 
     fs::remove_file(missing).unwrap();
     server.reply(&receipt, "resume-check", "resumed").await;

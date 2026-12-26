@@ -4,7 +4,7 @@
 use super::{invalid, media};
 use crate::error::{Error, Result};
 use miso_protocol::{
-    Attachment, AttachmentMediaType as Media, AttachmentRef, Item, UploadAttachment,
+    Attachment, AttachmentMediaType as Media, AttachmentRef, Entry, Role, UploadAttachment,
 };
 use uuid::Uuid;
 
@@ -130,8 +130,11 @@ pub(super) fn check_refs(files: &[AttachmentRef]) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn validate_item(item: &Item) -> Result<()> {
-    if !item.attachments.is_empty() && (item.role != "user" || item.position != 1) {
+pub(crate) fn validate_entry(entry: &Entry) -> Result<()> {
+    let Some(item) = entry.message() else {
+        return Ok(());
+    };
+    if !item.attachments.is_empty() && (item.role != Role::User || entry.position != 1) {
         return Err(invalid());
     }
     check_refs(&item.attachments)

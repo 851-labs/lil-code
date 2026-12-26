@@ -110,6 +110,7 @@ pub(crate) enum Effect {
     Login(Box<login::Action>),
     Launch(Box<Job>),
     Cancel(Vec<String>),
+    CloseMessage(String),
     Scheduler(String),
     Terminal(Box<terminal::Effect>),
 }
@@ -133,6 +134,7 @@ impl Effect {
             Self::Launch(job) => app.launch(*job),
             Self::Terminal(effect) => effect.run(app),
             Self::Scheduler(generation) => app.start_scheduler(generation),
+            Self::CloseMessage(id) => app.live.forget(&id),
             Self::Cancel(ids) => {
                 for id in ids {
                     app.stop(&id)

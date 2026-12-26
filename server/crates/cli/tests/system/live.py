@@ -123,14 +123,14 @@ def wait_for_reply(call, event, receipt, expected):
         turn = result["turns"][-1]
         if turn["turnId"] != receipt["turnId"]:
             raise RuntimeError("unexpected concurrent turn")
-        if result["pending"] or any(i["role"] == "tool" for i in result["items"]):
+        if result["pending"] or any(i["kind"] == "tool" for i in result["entries"]):
             raise RuntimeError("text-only thread requested a tool")
         if expected is None and turn["status"] in ("stopping", "cancelled"):
             if turn["status"] == "cancelled":
                 return
             continue
         if turn["status"] == "completed":
-            actual = "".join(i["text"] for i in result["items"] if i["role"] == "assistant")
+            actual = "".join(i["text"] for i in result["entries"] if i.get("role") == "assistant")
             if actual.strip() != expected:
                 raise RuntimeError("reply did not match the generated text")
             return

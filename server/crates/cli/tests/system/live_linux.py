@@ -107,7 +107,7 @@ def verify_linux_owner(local, peer, result):
     thread = result["thread"]
     assert thread["ownerId"] == peer.identity
     assert local("agent.inspect", agent=thread["agent"])["status"] == "notConfigured"
-    copy = replicated(local, "thread.read", lambda r: r["items"] == result["items"]
+    copy = replicated(local, "thread.read", lambda r: r["entries"] == result["entries"]
                       and r["turns"] == result["turns"], threadId=thread["threadId"])
     assert copy["thread"]["path"] is None and not copy["pending"]
     assert len(copy["turns"]) == 1
@@ -173,11 +173,11 @@ def check(args, peer, path):
     peer.call("stop")
     peer.start()
     saved = remote.snapshot(peer, receipt, "completed")
-    assert saved["items"] == result["items"] and saved["turns"] == result["turns"]
+    assert saved["entries"] == result["entries"] and saved["turns"] == result["turns"]
     assert not saved["pending"]
     if not args.linux_executable:
         assert saved["thread"]["path"] is None
-    answer = "".join(i["text"] for i in saved["items"] if i["role"] == "assistant").strip()
+    answer = "".join(i["text"] for i in saved["entries"] if i.get("role") == "assistant").strip()
     if answer != FIX:
         raise RuntimeError("Refusing to compile an unreviewed response")
     repaired = source["text"].replace("return left - right;", answer)

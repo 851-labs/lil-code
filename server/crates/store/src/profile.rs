@@ -14,7 +14,7 @@ use std::{
 use zeroize::Zeroizing;
 
 // The schema also covers the typed records within the encrypted tables.
-const PROFILE_VERSION: i64 = 4;
+const PROFILE_VERSION: i64 = 5;
 
 // A concurrent process launch can retain a duplicate descriptor briefly
 // between fork and exec. Explicit unlocking after the connection closes keeps
@@ -184,7 +184,7 @@ mod tests {
 
     #[test]
     fn incompatible_profiles_are_left_intact() {
-        for version in [0, 1, 2, 3, PROFILE_VERSION + 1] {
+        for version in [0, 1, 2, 3, 4, PROFILE_VERSION + 1] {
             check_incompatible_profile(version);
         }
     }

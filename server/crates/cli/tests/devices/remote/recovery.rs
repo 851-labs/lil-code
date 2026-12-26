@@ -185,17 +185,17 @@ async fn lost_http_replies_survive_restart_without_answering_the_next_action() {
     assert_eq!(controller.ok(LIST, live).await["pending"], json!([]));
     let final_state = host.ok("thread.read", query).await;
     assert_eq!(cancelled["turns"], final_state["turns"]);
-    assert_eq!(cancelled["items"], final_state["items"]);
+    assert_eq!(cancelled["entries"], final_state["entries"]);
     assert_eq!(cancelled["turns"].as_array().unwrap().len(), 2);
-    let tools: Vec<_> = cancelled["items"]
+    let tools: Vec<_> = cancelled["entries"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|item| item["role"] == "tool")
+        .filter(|item| item["kind"] == "tool")
         .collect();
     assert_eq!(tools.len(), 1);
     assert_eq!(tools[0]["turnId"], first["turnId"]);
-    assert_eq!(tools[0]["text"], "approved");
+    assert_eq!(tools[0]["output"], "approved");
     assert_eq!(
         host.ok("thread.list", json!({})).await["threads"]
             .as_array()

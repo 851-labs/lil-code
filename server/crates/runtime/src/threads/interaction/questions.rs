@@ -1,15 +1,15 @@
 //! Questions and unconsumed answers live only on the executing device.
-//! A dismissal is recorded by the handler. A submitted answer enters shared
-//! history only when the worker rechecks it and consumes the local reply.
+//! The handler commits shared history before waking the worker. Only a live,
+//! matching request may consume the local reply.
 
 use std::{collections::BTreeSet, time::Duration};
 
-use miso_protocol::{InteractionEvent, Question, QuestionAnswer, QuestionField, Status};
+use miso_protocol::{Question, QuestionAnswer, QuestionField, Status};
 use miso_store::kinds;
 use tokio::{sync::broadcast, time::timeout};
 use zeroize::Zeroizing;
 
-use super::{History, stale_question, valid_text};
+use super::{stale_question, valid_text};
 use crate::{
     Change,
     db::Db,
@@ -21,7 +21,7 @@ use crate::{
 };
 
 const MAX_WAIT_MS: u64 = 300_000;
-const MAX_FIELDS_BYTES: usize = 64 * 1024;
+pub(super) const MAX_FIELDS_BYTES: usize = 64 * 1024;
 
 pub(super) fn valid_fields(fields: &[QuestionField]) -> bool {
     (1..=3).contains(&fields.len())
@@ -59,7 +59,7 @@ pub(super) fn answer_text(answers: &[QuestionAnswer]) -> Zeroizing<String> {
     Zeroizing::new(answers.iter().map(|answer| answer.value.as_str()).collect())
 }
 
-pub(super) fn pending(db: &Db, thread_id: &str, turn_id: &str) -> Result<Option<Question>> {
+pub(crate) fn pending(db: &Db, thread_id: &str, turn_id: &str) -> Result<Option<Question>> {
     Ok(db.local(kinds::QUESTION, turn_id)?.filter(|question| {
         question.thread_id == thread_id
             && question.turn_id == turn_id
@@ -92,6 +92,8 @@ impl Sink {
             return Ok(None);
         }
         let id = uid();
+        let app = self.app.clone();
+        let _guard = app.live.guard_question(&id, provider);
         let expires_at = now() + wait_ms;
         // Subscribe before publishing so an immediate answer cannot be lost.
         let events = self.app.bus.subscribe();
@@ -163,20 +165,7 @@ impl Pending {
                 return Ok(None);
             }
 
-            let tx = db.transaction()?;
             db.forget(kinds::ANSWER, &turn.turn_id)?;
-            History::append(
-                &db,
-                &turn,
-                InteractionEvent::QuestionAnswered {
-                    question_id: id,
-                    fields,
-                    answers: answers.clone(),
-                },
-            )
-            .map_err(|_| anyhow::anyhow!("Could not record answer"))?;
-            tx.commit()?;
-            self.sink.app.notify(Change::thread(&thread));
             return Ok(Some(answers));
         }
     }
