@@ -30,10 +30,10 @@ priv fn App.start_sample(mut app: App, move intent: TurnIntent, move input: mode
     let id = c.id.clone()
     let effects: Vec<Effect> = [.Changed]
     match c.begin(move intent, input, app.now) {
-        .Stopped => { let _ = app.runs.remove(id) }
+        .Stopped => { let _ = app.sample.runs.remove(id) }
         .Running(decision) => {
             let run = app.next()
-            app.runs.insert(id.clone(), run)
+            app.sample.runs.insert(id.clone(), run)
             effects.push(.Run(model.conversation.Turn {
                 run, thread: id.clone(), project: app.project.clone(), input: move input, decision
             }))
@@ -101,19 +101,20 @@ fn App.hear(mut app: App, thread: model.ThreadId, run: u64, move event: model.co
     let finished = event is .Finished
     let drawing = app.threads[i].receive(move event, app.now)
     if drawing == model.conversation.Drawing.Content { return [.Output { thread: thread.clone() }] }
-    if drawing == model.conversation.Drawing.Ended { let _ = app.runs.remove(thread) }
+    if drawing == model.conversation.Drawing.Ended { let _ = app.sample.runs.remove(thread) }
     if finished { app.threads[i].unread = app.selected != Option.Some(thread.clone()) }
     [.Changed]
 }
 
 /// The client went away. Whatever it was saying stays, marked as interrupted.
+/// Only tests call this until the app connects to the server.
 fn App.disconnect(mut app: App) -> Vec<Effect> {
     app.navigation += 1
     app.pending = .None
     app.notice = .None
     for c in mut app.threads {
-        if app.runs.contains(c.id) { let _ = c.receive(.Failed("Connection interrupted"), app.now) }
+        if app.sample.runs.contains(c.id) { let _ = c.receive(.Failed("Connection interrupted"), app.now) }
     }
-    app.runs = Map.new()
+    app.sample.runs = Map.new()
     [.Changed]
 }

@@ -50,6 +50,7 @@ fn LocalFiles.settings(f: LocalFiles) -> Option<LocalSettings> needs { std.sys.F
     .Some(settings)
 }
 /// Whether nothing was ever set up. Settings that can't be read once held something.
+/// Only tests call this until the app connects to the server.
 fn LocalFiles.is_new(f: LocalFiles) -> bool needs { std.sys.Fs } {
     match try f.settings() {
         .Ok(.Some(s)) => s.projects.is_empty() && s.accounts.is_empty()

@@ -205,7 +205,7 @@ priv fn App.open(mut app: App, id: Option<model.ThreadId>, project: str) {
     }
     app.selected = id.clone()
     if app.project == project { return }
-    let next = app.inactive.remove(project) ?? model.conversation.Draft {}
-    app.inactive.insert(app.project.clone(), std.mem.replace(mut app.fresh, move next))
+    let next = app.sample.inactive.remove(project) ?? model.conversation.Draft {}
+    app.sample.inactive.insert(app.project.clone(), std.mem.replace(mut app.fresh, move next))
     app.project = project.clone()
 }

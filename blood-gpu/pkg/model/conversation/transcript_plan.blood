@@ -4,7 +4,8 @@
 namespace model.conversation
 
 /// Names a row across every redraw: the same entry can be in two turns, and
-/// one entry can have several rows.
+/// one entry can have several rows. `turn` is the ID of the entry that starts the turn, not the server's
+/// `TurnId`: a turn has a row before the server names it.
 @derive(Eq, Hash) pub struct NodeId { pub turn: str, pub entry: str, pub part: NodePart = NodePart.Content }
 @derive(Copy, Eq, Hash) pub enum NodePart {
     Content

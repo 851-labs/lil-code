@@ -20,6 +20,8 @@
 ///
 namespace model.window
 
+/// `connected` tells a window with a workspace from one without. It isn't an enum that holds either's state,
+/// because Blood can't change what an enum holds in place: every edit would take it out and put it back.
 pub struct App {
     /// Tells this window's IDs from another window's.
     pub window: str = "1"
@@ -30,8 +32,6 @@ pub struct App {
     pub accounts: Vec<model.accounts.Account> = []
     pub projects: Vec<str> = []
     pub project: str = ""
-    /// A workspace sends the branches of its project in `state`.
-    priv project_branches: Vec<ProjectBranches> = []
     /// The open conversation, unless that is a new one.
     pub selected: Option<model.ThreadId> = .None
     /// Whether the conversations come from a workspace. `state` is its last snapshot.
@@ -44,11 +44,9 @@ pub struct App {
     /// Ask a person to confirm each approval in a sheet before it is sent.
     pub reviews_decisions: bool = false
     pub notice: Option<model.workspace.WindowNotice> = .None
-    /// The message for a new conversation, and those of the projects not shown.
+    /// The message for a new conversation.
     priv fresh: model.conversation.Draft = model.conversation.Draft {}
-    priv inactive: Map<str, model.conversation.Draft> = Map.new()
-    /// The run that may still change each conversation.
-    priv runs: Map<model.ThreadId, u64> = Map.new()
+    priv sample: SampleState = SampleState {}
     priv pending: Option<Pending> = .None
     /// Counts what this window made: conversations, runs and requests.
     priv made: u64 = 0
@@ -56,6 +54,15 @@ pub struct App {
     priv navigation: u64 = 0
 }
 
+/// What only a window without a workspace keeps. A workspace sends the branches in `state`, keeps the unsent
+/// text in `drafts` and runs the turns itself.
+priv struct SampleState {
+    branches: Vec<ProjectBranches> = []
+    /// The messages for new conversations in the projects not shown.
+    inactive: Map<str, model.conversation.Draft> = Map.new()
+    /// The run that may still change each conversation.
+    runs: Map<model.ThreadId, u64> = Map.new()
+}
 /// A project of a window without a workspace.
 pub struct ProjectBranches { pub project: str, pub branches: Vec<str> }
 
@@ -139,7 +146,7 @@ pub fn App.alone(
     move projects: Vec<ProjectBranches>
 ) -> App {
     let names = [p.project.clone() for p in projects]
-    App { project: names[0].clone(), projects: names, project_branches: projects, accounts, threads }
+    App { project: names[0].clone(), projects: names, sample: SampleState { branches: projects }, accounts, threads }
 }
 
 pub fn App.index(app: App, id: model.ThreadId) -> Option<u64> { app.threads.find_index { t => t.id == id } }
@@ -178,8 +185,8 @@ pub fn App.branches(app: App) -> Vec<str> {
     if app.connected { app.state.branches.clone() } else { app.sample_branches() }
 }
 priv fn App.sample_branches(app: App) -> Vec<str> {
-    let found = app.project_branches.find_index({ p => p.project == app.project })
-    if found is .Some(i) { app.project_branches[i].branches.clone() } else { [] }
+    let found = app.sample.branches.find_index({ p => p.project == app.project })
+    if found is .Some(i) { app.sample.branches[i].branches.clone() } else { [] }
 }
 
 /// A page that can be read but not answered.
@@ -237,7 +244,7 @@ fn App.can_answer(app: App) -> bool {
 }
 /// Whether events of this run still count.
 pub fn App.is_running(app: App, thread: model.ThreadId, run: u64) -> bool {
-    app.runs.get_view(thread) is .Some(latest) && latest == run
+    app.sample.runs.get_view(thread) is .Some(latest) && latest == run
 }
 
 pub fn App.permits(app: App, draft: model.conversation.Draft) -> bool {
@@ -253,7 +260,7 @@ pub fn App.takes_files(app: App) -> bool { !app.connected && !app.browsing() && 
 /// Whether an unsent message still needs what is at `source`.
 pub fn App.holds(app: App, source: str) -> bool {
     app.fresh.holds(source) || app.threads.any({ t => t.draft.holds(source) })
-        || app.inactive.values().any({ d => d.holds(source) })
+        || app.sample.inactive.values().any({ d => d.holds(source) })
 }
 /// A number no other thing in this window has.
 fn App.next(mut app: App) -> u64 {

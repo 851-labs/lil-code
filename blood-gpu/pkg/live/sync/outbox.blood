@@ -60,6 +60,7 @@ fn Outbox.resolve(o: Outbox, request_id: model.RequestId) needs { std.sys.Fs } {
 }
 
 /// Commands left by a lost reply or an earlier launch, oldest first.
+/// Only tests call this until the app connects to the server.
 fn Outbox.unresolved(o: Outbox) -> Vec<Prepared> needs { std.sys.Fs } {
     let found: Vec<(std.time.Timestamp, Prepared)> = []
     for entry in std.sys.Fs.list(o.folder) ?? [] {
