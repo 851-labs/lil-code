@@ -231,6 +231,11 @@ priv fn State.hear(mut s: State, news: Vec<model.browser.Heard>, mut cmds: ui.Cm
     for h in news {
         // Once, and not in each browser, so that a folder keeps its view although nobody shows it.
         if h.event is .Finished(o) { model.views.Service.moved(o) }
+        if client.browser.own_trouble(h) is .Some((title, text)) {
+            let a = ui.Alert.new<Msg>(title, text)
+            a.cancel("OK")
+            cmds.alert(move a)
+        }
         for i in 0..s.infos.len() { s.infos[i].info.hear(h) }
         for i in 0..s.summaries.len() { s.summaries[i].summary.hear(h) }
         for i in 0..s.tabs.len() {

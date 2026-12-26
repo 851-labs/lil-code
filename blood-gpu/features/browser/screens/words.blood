@@ -93,6 +93,14 @@ fn unseen_words(f: model.browser.Fault, what: str) -> str {
     if f is .NoPermission { return "$what can’t be opened because you don’t have permission to see it." }
     fault_words(f, what)
 }
+/// What to tell the person when the service can't read or write a file of its own, such as the one with the favorites.
+/// Nobody asked for that, so no browser answers for it: the host says it once for all of them.
+pub fn own_trouble(h: model.browser.Heard) -> Option<(str, str)> {
+    if h.ticket is .Some(_) { return .None }
+    let .Failed { path, why } = h.event else { return .None }
+    let what = named([path.clone()])
+    .Some(("Something that this app keeps for itself can’t be read or saved.", fault_words(why, what)))
+}
 /// What is wrong, as a sentence about `what`.
 fn fault_words(f: model.browser.Fault, what: str) -> str {
     match f {

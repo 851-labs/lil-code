@@ -204,3 +204,15 @@ test "Get Info for many files is one window about all of them" {
     d.say(.CloseSummary(id))
     assert d.page.inner.summaries.is_empty() && d.page.inner.front == .Main
 }
+test "trouble with a file of the app itself is told once, however many tabs there are" {
+    let d = opened()
+    press(mut d, .Char { ch: 't' })
+    let event = model.browser.Event.Failed { path: "/data/favorites", why: .NoRoom }
+    // What somebody asked for is answered where it was asked.
+    d.say(.Heard([model.browser.Heard { ticket: .Some(core.Ticket.new(900_000)), event }]))
+    d.frames(4)
+    assert d.scene.menus.dialogs.is_empty()
+    d.say(.Heard([model.browser.Heard { event: .Failed { path: "/data/favorites", why: .NoRoom } }]))
+    d.frames(4)
+    assert d.scene.menus.dialogs.len() == 1
+}
