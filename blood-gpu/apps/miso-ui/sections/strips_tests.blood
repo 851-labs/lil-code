@@ -96,3 +96,17 @@ test "a new tab is brought into sight" {
     let add = d.place("New Tab in Terminals")
     assert r.right() <= add.x && r.w > 0.0
 }
+
+test "a tab that the keyboard moves stays in sight" {
+    let d = rig()
+    for _ in 0..10 { d.click("New Tab in Terminals") }
+    d.frames(60)
+    assert d.tab_to("Untitled 10")
+    for _ in 0..12 { d.key(.Left, ui.Mods { opt: true }) }
+    d.frames(60)
+    assert ids(d, 1)[0] == "untitled-10"
+    let bar = ui.key("page").child("Terminals").child("shelf").child("pane").child("bar").child("tabs")
+    let r = d.scene.rect_of(kit.strip.tab_id(bar, "untitled-10")) ?? ui.Rect.zero()
+    let all = d.scene.rect_of(bar) ?? ui.Rect.zero()
+    assert r.w > 0.0 && r.x >= all.x && r.right() <= all.right()
+}

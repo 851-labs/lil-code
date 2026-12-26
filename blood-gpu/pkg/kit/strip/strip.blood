@@ -33,12 +33,15 @@ priv const FADE: f32 = 24.0
 
 /// What one strip remembers.
 @derive(Eq) pub struct Strip {
-    /// The tab that was last brought into sight, and in how much room.
-    priv shown: Option<(str, f32)> = .None
+    /// What was last brought into sight.
+    priv shown: Option<Shown> = .None
     /// The strip in the window, from the last press on one of its tabs.
     priv home: ui.Id = ui.NO_KEY
 }
 pub fn Strip.new() -> Strip { Strip {} }
+
+/// The selected tab, where it starts in the row, and how wide the strip was.
+@derive(Eq) pub struct Shown { priv id: str, priv start: f32, priv w: f32 }
 
 @derive(Eq) pub enum TabMsg {
     Press { id: str, strip: ui.Id }
@@ -51,7 +54,7 @@ pub fn Strip.new() -> Strip { Strip {} }
     Shift { id: str, to: u64 }
     Drag(kit.reorder.CarryMsg)
     Land { to: u64 }
-    Show { id: str, at: ui.Id, w: f32 }
+    Show { what: Shown, at: ui.Id }
 }
 
 /// What the person wants.
@@ -90,10 +93,10 @@ pub fn Strip.on<Msg>(
             .Some(h) => .Some(.Place { id: h.id.clone(), to })
             .None => .None
         }
-        .Show { id, at, w } => {
+        .Show { what, at } => {
             // The first time it is simply there.
             cmds.scroll(at, .Reveal, s.shown is .Some(_))
-            s.shown = .Some((move id, w))
+            s.shown = .Some(move what)
             .None
         }
     }
@@ -115,6 +118,7 @@ pub struct Bar {
 /// The scroll view of a strip, and the row of tabs in it.
 priv fn view_id(strip: ui.Id) -> ui.Id { kit.scroll.content(strip.child("scroll")) }
 priv fn row_id(strip: ui.Id) -> ui.Id { view_id(strip).child("row") }
+priv fn aim_id(row: ui.Id) -> ui.Id { row.child("aim").child("at") }
 priv fn face_id(row: ui.Id, id: str) -> ui.Id { row.child(id).child("face") }
 /// What has the keyboard in tab `id` of the strip `strip`, for `cmds.focus`.
 pub fn tab_id(strip: ui.Id, id: str) -> ui.Id { focus_id(row_id(strip), id) }
@@ -133,8 +137,11 @@ pub fn draw<Msg: std.Clone>(
     let all = if slots.is_empty() { 0.0 } else { slots[slots.len() - 1].end() }
     let at = b.selected
     let selected = tabs.find_index({ t => t.id == at })
-    if selected is .Some(i) && !shows(s, tabs[i].id, b.w) {
-        v.tell(send(.Show { id: tabs[i].id.clone(), at: focus_id(row, tabs[i].id), w: b.w }))
+    // Under a hand the strip only scrolls at its ends.
+    if selected is .Some(i) && carry.held() is .None {
+        let what = Shown { id: tabs[i].id.clone(), start: slots[i].start, w: b.w }
+        let same = match s.shown { .Some(was) => was == what, .None => false }
+        if !same { v.tell(send(.Show { what: move what, at: aim_id(row) })) }
     }
     let held: Option<u64> = match carry.held() { .Some(h) => tabs.find_index({ t => t.id == h.id }), .None => .None }
     let drop = aim(mut v, b, carry, id, row, slots, held)
@@ -146,6 +153,12 @@ pub fn draw<Msg: std.Clone>(
     let scroll = kit.scroll.open_area(mut v, "scroll", ui.Box { w: .Fixed(b.w), h: .Fixed(HEIGHT) }, spec)
     let extra = if drop is .Some(d) && held is .None { d.w + GAP } else { 0.0 }
     let line = v.open_stack("row", ui.Box { w: .Fixed(std.num.max(all + extra, b.w)), h: .Fixed(HEIGHT) })
+    // Where the selected tab will be. The tab itself may still be on its way.
+    if selected is .Some(i) {
+        kit.ornament(
+            mut v, "aim", ui.Rect.new(slots[i].start, TOP, slots[i].len, TAB_H), ui.Style { blocks_input: false }
+        ) { mut _v => }
+    }
     let token = kit.Motion { calm: p.reduce_motion }.token()
     for pass in [false, true] {
         for i in 0..tabs.len() {
@@ -176,10 +189,6 @@ pub fn draw<Msg: std.Clone>(
     v.end(move outer)
     v.describe_role(.RadioGroup)
     v.describe_name(b.label)
-}
-
-priv fn shows(s: Strip, id: str, w: f32) -> bool {
-    match s.shown { .Some((was, room)) => was == id && room == w, .None => false }
 }
 
 priv fn want<Msg>(mut v: ui.View<Msg>, t: Tab) -> f32 {
