@@ -1,7 +1,7 @@
 /// Finds stories by name, ID, variant or keyword.
 namespace pixelbook
 
-fn contains_all(text: str, terms: Vec<str>) -> bool {
+priv fn contains_all(text: str, terms: Vec<str>) -> bool {
     let lower = std.text.lower(text)
     !terms.any({ t => !lower.contains(t) })
 }
@@ -49,7 +49,7 @@ fn first_result(query: str, items: Vec<CatalogItem>) -> Option<Story> {
     choices.get_cloned(0)
 }
 /// The titles above and including a story, as one text.
-fn path_titles(id: str, items: Vec<CatalogItem>) -> str {
+priv fn path_titles(id: str, items: Vec<CatalogItem>) -> str {
     std.text.join([p.title.clone() for p in catalog_path(id, items)], " ")
 }
 /// The variant that a query names, such as "buttons ghost", or the first.

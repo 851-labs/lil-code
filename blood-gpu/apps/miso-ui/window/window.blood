@@ -4,11 +4,11 @@ namespace miso_ui
 /// The numbers of the window's own glass, below those of the sections.
 const GLASS: u32 = 400
 
-const SIDE_LEAST: f32 = 200.0
-const SIDE_MOST: f32 = 344.0
+priv const SIDE_LEAST: f32 = 200.0
+priv const SIDE_MOST: f32 = 344.0
 
 /// The widest the sidebar gets in this window. It leaves the page 542 points.
-fn side_most(wide: f32) -> f32 { std.f32.max(SIDE_LEAST, std.f32.min(SIDE_MOST, wide - 542.0)) }
+priv fn side_most(wide: f32) -> f32 { std.f32.max(SIDE_LEAST, std.f32.min(SIDE_MOST, wide - 542.0)) }
 fn State.side_target(s: State) -> f32 { if s.side { std.f32.min(s.side_width, side_most(s.wide)) } else { 0.0 } }
 
 fn window(s: State, p: kit.Palette, mut v: ui.View<Msg>) {

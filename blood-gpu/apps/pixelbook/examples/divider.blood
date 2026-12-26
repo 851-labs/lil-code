@@ -9,8 +9,8 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-const HEIGHT: f32 = 232.0
-const USUAL: f32 = 254.0
+priv const HEIGHT: f32 = 232.0
+priv const USUAL: f32 = 254.0
 /// Neither side gets narrower than this.
 const LEAST: f32 = 84.0
 

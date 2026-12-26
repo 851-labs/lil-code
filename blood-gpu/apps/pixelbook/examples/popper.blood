@@ -20,7 +20,7 @@ const NOTES: [str; 2] = [
     "The panel prefers the space below the button. Press Esc to dismiss it."
     "The panel opens above when there’s room. Click outside to dismiss it."
 ]
-const PROMPT: str = "Choose label"
+priv const PROMPT: str = "Choose label"
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
     let side = if s.variant == 0 { "below" } else { "above" }

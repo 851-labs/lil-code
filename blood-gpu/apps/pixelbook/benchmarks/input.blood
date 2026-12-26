@@ -10,7 +10,7 @@ namespace pixelbook.benchmarks
 }
 const PACKET: u64 = 64
 const PER_SECOND: u64 = 20
-const TICKS: str = "```"
+priv const TICKS: str = "```"
 
 fn Input.of(c: Case) -> Input {
     let live = Case.Live.seconds() * PER_SECOND
@@ -48,7 +48,7 @@ priv fn times(text: str, n: u64) -> str {
     out
 }
 priv fn swift(code: str) -> str { "${TICKS}swift\n$code\n$TICKS\n" }
-const PARA: str = "I fixed the bug that reset the scroll position after opening a saved reply. The original input and the tests still agree.\n\n"
+priv const PARA: str = "I fixed the bug that reset the scroll position after opening a saved reply. The original input and the tests still agree.\n\n"
 
 priv fn body(c: Case) -> str {
     match c {
@@ -151,7 +151,7 @@ priv fn varied() -> str {
     std.text.join(all, "\n")
 }
 
-const SAMPLER: str = """
+priv const SAMPLER: str = """
 # Release notes
 
 **Bold**, *italic*, ~~removed~~, escaped \\` and ``a ` b``. See [the guide][guide].

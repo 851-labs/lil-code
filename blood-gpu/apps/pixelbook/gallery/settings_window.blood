@@ -32,7 +32,7 @@ fn SettingsDesks.ask(mut d: SettingsDesks, key: SettingsKey) {
     d.all[i].asked += 1
 }
 
-fn State.has_example(s: State, key: SettingsKey) -> bool {
+priv fn State.has_example(s: State, key: SettingsKey) -> bool {
     key.page == s.page.id && key.section < s.page.sections.len() && s.page.sections[key.section].turn == key.turn
 }
 
@@ -46,7 +46,7 @@ fn State.settings_example(s: State) -> Option<SettingsKey> {
     let .Some(at) = first else { return .None }
     .Some(SettingsKey { page: s.page.id, section: at, turn: s.page.sections[at].turn })
 }
-fn Live.has_settings(l: Live) -> bool { l is .Panels(_) | .Composer(_) | .TranscriptStress(_) }
+priv fn Live.has_settings(l: Live) -> bool { l is .Panels(_) | .Composer(_) | .TranscriptStress(_) }
 
 /// Closes the windows of examples that are gone.
 fn State.sweep_settings(mut s: State) {

@@ -19,9 +19,9 @@ pub enum Msg { Session(pixelbook.examples.session.Msg), Press(bool, kit.composer
 pub struct State { variant: u64, session: pixelbook.examples.session.State, tips: kit.Tips = kit.Tips {} }
 const ALONE: u64 = 8
 /// Only the simulated client takes files.
-const WITH_FILES: u64 = 9
+priv const WITH_FILES: u64 = 9
 
-const MULTILINE: str = "Review the latest draft.\n\n• Preserve the cursor position\n• Keep the active project visible\n• Check undo after switching tabs"
+priv const MULTILINE: str = "Review the latest draft.\n\n• Preserve the cursor position\n• Keep the active project visible\n• Check undo after switching tabs"
 
 fn workspace(variant: u64) -> client.samples.Sample {
     let on_project = client.samples.Start { project: .Some(client.samples.fieldbook()) }

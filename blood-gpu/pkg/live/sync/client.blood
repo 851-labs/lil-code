@@ -34,9 +34,9 @@ pub layer Transport.Http: Transport needs {
 /// What it takes to reach the server.
 bundle Web = { http.Tls, std.sys.Net, std.sys.Poll, std.sys.Clock }
 
-const REPLY_LIMIT: u64 = 67_108_864
-const REJECTION_LIMIT: u64 = 8192
-const CONNECT_SECONDS: i64 = 3
+priv const REPLY_LIMIT: u64 = 67_108_864
+priv const REJECTION_LIMIT: u64 = 8192
+priv const CONNECT_SECONDS: i64 = 3
 
 fn Client.new(url: str, token: str) -> Client fails { live.service.Failure } {
     let port = live.service.loopback_port(url)?
@@ -57,7 +57,7 @@ fn Client.call(c: Client, method: str, body: str) -> str needs { Web } fails { l
 }
 
 /// Opens the stream of refresh hints. It lives until the server or this app ends it.
-fn Client.subscribe(c: Client) -> http.HttpStream from {} needs { Web } fails { live.service.Failure } {
+priv fn Client.subscribe(c: Client) -> http.HttpStream from {} needs { Web } fails { live.service.Failure } {
     let request = http.ClientRequest.get(c.url("events"))
         .with_timeout(http.ClientTimeout { headers_ms: 10_000, total_ms: 0, idle_ms: 0 })
     let reply = c.open(move request, "text/event-stream")?

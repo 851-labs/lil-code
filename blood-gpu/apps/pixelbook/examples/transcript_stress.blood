@@ -11,7 +11,7 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-const COUNTS: [u64; 3] = [500, 5, 1]
+priv const COUNTS: [u64; 3] = [500, 5, 1]
 
 pub enum Msg { Scene(pixelbook.stress.Msg) }
 

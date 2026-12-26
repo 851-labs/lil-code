@@ -8,6 +8,9 @@ scripts/style-allowance.json lets it have:
   lint     a warning of `blood lint`. Its advice doesn't count.
   uses     a package that uses another one without naming it in package.blood, or names one it doesn't
            use, or a folder that uses one above it. The order is in docs/STRUCTURE.md, and tests don't count.
+  bare     a function or constant with neither `pub` nor `priv` that no other file mentions, so it should be
+           `priv`, or any such item that another package names in full, so it should be `pub`. A method called
+           on a value isn't seen, nor a type that only its file names: others can still hold its values.
 
 ./b style --shrink lowers the allowance to what is left. Nothing raises it.
 """
@@ -121,6 +124,32 @@ def parameters(code):
         yield m[1], code.count("\n", 0, m.start()) + 1, count
 
 
+def bare_items(sources):
+    """The items with neither `pub` nor `priv` that should have one, by package. `sources` has the code by path."""
+    wrong = collections.defaultdict(list)
+    files, abroad = collections.Counter(), collections.defaultdict(set)
+    for path, code in sources.items():
+        files.update(set(re.findall(r"\w+", code)))
+        for name in re.findall(r"\w+(?:\.\w+)+", code):
+            parts = name.split(".")
+            for end in range(2, len(parts) + 1):
+                abroad[".".join(parts[:end])].add(package(path))
+    item = re.compile(r"^(?:@\w+(?:\([^)\n]*\))? )*(?:linear )?(?:fn|struct|enum|const|type|trait) ([\w.]+)", re.M)
+    for path, code in sources.items():
+        if path.endswith("_tests.blood"):
+            continue
+        namespace = re.search(r"^namespace ([\w.]+)", code, re.M)
+        for m in item.finditer(code):
+            where = f"{path}:{code.count(chr(10), 0, m.start()) + 1}: {m[1]}"
+            if m[1] == "main":
+                continue
+            if namespace and abroad[f"{namespace[1]}.{m[1]}"] - {package(path)}:
+                wrong[package(path)].append(f"{where} is used by another package: make it `pub`")
+            elif m[0].split()[-2] in ("fn", "const") and files[m[1].split(".")[-1]] == 1:
+                wrong[package(path)].append(f"{where} is used only in its file: make it `priv`")
+    return wrong
+
+
 def table(heading):
     """The rows of the table in docs/STRUCTURE.md whose second heading is `heading`, by package."""
     rows, reading = {}, False
@@ -191,7 +220,7 @@ def uses():
 
 
 def findings():
-    found = collections.defaultdict(list)
+    found, sources = collections.defaultdict(list), {}
     for top in ("apps", "pkg"):
         for file in sorted((ROOT / top).rglob("*.blood")):
             path = file.relative_to(ROOT).as_posix()
@@ -199,6 +228,7 @@ def findings():
                 continue
             source = file.read_text()
             code, prose = split(source)
+            sources[path] = code
             for n, (line, bare) in enumerate(zip(source.split("\n"), code.split("\n")), 1):
                 comment = line.lstrip().startswith("//")
                 if len(line) > WIDEST and n not in prose and (comment or len(bare) > WIDEST):
@@ -206,6 +236,8 @@ def findings():
             for name, n, count in parameters(code):
                 if count > MOST_PARAMS:
                     found[package(path), "params"].append(f"{path}:{n}: {name} takes {count} parameters")
+    for where, all_ in bare_items(sources).items():
+        found[where, "bare"] += all_
     lint = subprocess.run([ROOT / "b", "lint"], capture_output=True, text=True)
     text = lint.stdout + lint.stderr
     if "lint[" not in text and lint.returncode:

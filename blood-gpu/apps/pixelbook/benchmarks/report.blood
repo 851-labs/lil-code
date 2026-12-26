@@ -49,7 +49,7 @@ fn ordered(all: Vec<f64>) -> Vec<f64> {
     }
     s
 }
-fn at_most(all: Vec<f64>) -> f64 {
+priv fn at_most(all: Vec<f64>) -> f64 {
     let m = 0.0
     for x in all { m = std.num.max<f64>(m, x) }
     m

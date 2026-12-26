@@ -64,8 +64,8 @@ priv struct FileDiff {
     new_text: str
 }
 
-const LARGEST_ACTION: u64 = 131_072
-const LONGEST_COMMAND: u64 = 4096
+priv const LARGEST_ACTION: u64 = 131_072
+priv const LONGEST_COMMAND: u64 = 4096
 
 /// Only the exact shapes this build knows. An extra field could change what an action means.
 priv fn preview(item: live.sync.ApprovalRecord, subscription: bool) -> Option<Preview> {

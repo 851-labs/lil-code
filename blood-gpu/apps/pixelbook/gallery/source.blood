@@ -2,10 +2,10 @@
 namespace pixelbook
 
 /// The height of the bar with the language and the buttons.
-const CODE_BAR: f32 = 46.0
+priv const CODE_BAR: f32 = 46.0
 /// How much of a long excerpt shows while it is folded, and the room for the button when it isn't.
-const EXCERPT: f32 = 113.0
-const CODE_FOOT: f32 = 55.0
+priv const EXCERPT: f32 = 113.0
+priv const CODE_FOOT: f32 = 55.0
 
 struct Code {
     source: Source
@@ -47,8 +47,8 @@ priv fn closer(c: ui.Color, ink: ui.Color, dark: bool) -> ui.Color {
 
 /// How much of the text is hidden, from the top of the fade to its end. By the last few points even bright
 /// colors are gone.
-const FADE_AT: [f32; 7] = [0.0, 0.4, 0.54, 0.69, 0.82, 0.93, 0.98]
-const FADE_BY: [f32; 7] = [0.0, 0.0, 0.03, 0.27, 0.64, 0.93, 1.0]
+priv const FADE_AT: [f32; 7] = [0.0, 0.4, 0.54, 0.69, 0.82, 0.93, 0.98]
+priv const FADE_BY: [f32; 7] = [0.0, 0.0, 0.03, 0.27, 0.64, 0.93, 1.0]
 
 /// Draws the code `w` wide in the open column. `reset` is the button that belongs to the example above.
 fn Code.draw(c: Code, title: str, w: f32, glass: u32, p: kit.Palette, mut v: ui.View<SectionMsg>, resettable: bool) {
@@ -115,7 +115,7 @@ fn Code.draw(c: Code, title: str, w: f32, glass: u32, p: kit.Palette, mut v: ui.
 }
 
 /// The text starts this far under the bar.
-const TEXT_TOP: f32 = 13.0
+priv const TEXT_TOP: f32 = 13.0
 
 /// Hides the last lines behind the color of the well. The fade stays near the end of what shows, and
 /// leaves it as the last line comes in.

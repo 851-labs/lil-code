@@ -145,7 +145,7 @@ struct ClientRecord {
 @derive(Copy, Eq, Show)
 enum Status { Running, Waiting, Stopping, Completed, Failed, Cancelled, Interrupted, Unknown }
 
-fn status_of(name: str) -> Status {
+priv fn status_of(name: str) -> Status {
     match name {
         "running" => .Running
         "waiting" => .Waiting

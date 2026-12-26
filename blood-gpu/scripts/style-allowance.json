@@ -1,5 +1,9 @@
 {
   "pkg/kit": {
+    "bare": 170,
     "long": 1
+  },
+  "pkg/text": {
+    "bare": 2
   }
 }

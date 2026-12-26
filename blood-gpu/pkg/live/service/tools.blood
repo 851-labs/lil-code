@@ -55,8 +55,8 @@ fn is_native_tool(path: str) -> bool needs { std.sys.Fs } {
 }
 
 /// Room for a Mach-O header, or a universal one with every architecture there is.
-const HEADER_BYTES: u64 = 512
-const ARM64: u64 = 0x0100000c
+priv const HEADER_BYTES: u64 = 512
+priv const ARM64: u64 = 0x0100000c
 priv fn is_arm64(header: Vec<u8>) -> bool {
     if header.len() < 8 { return false }
     // Mach-O starts in the program's own byte order, a universal header always big-endian.

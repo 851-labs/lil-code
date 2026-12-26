@@ -15,8 +15,8 @@ pub struct DraftScope {
 
 @derive(std.Json)
 struct DraftArchive { version: u64, scope: DraftScope, windows: Vec<model.workspace.SavedWindow> }
-const DRAFT_VERSION: u64 = 1
-const DRAFTS_LIMIT: u64 = 67_108_864
+priv const DRAFT_VERSION: u64 = 1
+priv const DRAFTS_LIMIT: u64 = 67_108_864
 
 /// What the keeper of the drafts is asked for.
 enum DraftNote {

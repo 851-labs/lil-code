@@ -5,7 +5,7 @@ namespace pixelbook.benchmarks
 /// What the page or the command line asks for.
 @derive(Eq) struct Plan { mode: Mode, only: Option<Case> = .None, rounds: u64 = 1, against: str = "" }
 /// Another copy of Pixelbook, as the open panel or the command line names it.
-fn program_at(path: str) -> str {
+priv fn program_at(path: str) -> str {
     let inside = if path.ends_with(".app") { "$path/Contents/MacOS/pixelbook" } else { path.clone() }
     if inside.ends_with("/pixelbook") { inside } else { "" }
 }
@@ -30,7 +30,7 @@ struct Suite {
     line: str = ""
     problem: str = ""
 }
-const QUIET_S: f64 = 30.0
+priv const QUIET_S: f64 = 30.0
 
 fn Suite.folder(s: Suite) -> str { "${s.root}/${s.run.id}" }
 fn Suite.over(s: Suite) -> bool { s.worker is .None && (s.problem != "" || s.stopping || s.next >= s.jobs.len()) }
@@ -174,7 +174,7 @@ priv fn Suite.finish(mut s: Suite, w: Worker, status: i64) needs { Mac, std.sys.
     if !s.run.save(s.folder()) { s.problem = "Could not write the report." }
 }
 /// Ends the worker at once, when nobody will come back to it.
-fn Suite.drop_worker(mut s: Suite) needs { Mac } {
+priv fn Suite.drop_worker(mut s: Suite) needs { Mac } {
     if s.worker is .Some(w) { Mac.end(w.pid, true) }
     s.worker = .None
     s.stopping = true

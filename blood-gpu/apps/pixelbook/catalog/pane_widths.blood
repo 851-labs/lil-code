@@ -3,7 +3,7 @@ namespace pixelbook
 
 const NAVIGATOR_WIDTH: f32 = 255.0
 const CONTENTS_WIDTH: f32 = 260.0
-const NARROWEST_PANE: f32 = 210.0
+priv const NARROWEST_PANE: f32 = 210.0
 
 /// What the user chose. A pane that doesn't fit keeps its width for when space becomes available.
 @derive(Copy, Eq) struct PanePreferences {

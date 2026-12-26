@@ -38,8 +38,8 @@ pub struct LocalFiles {
     /// Where to look for programs. Nothing finds none.
     pub search: Option<ToolSearch> = .None
 }
-const SETTINGS_NAME: str = "Accounts.json"
-const SETTINGS_LIMIT: u64 = 65_536
+priv const SETTINGS_NAME: str = "Accounts.json"
+priv const SETTINGS_LIMIT: u64 = 65_536
 
 /// Nothing before the first save.
 fn LocalFiles.settings(f: LocalFiles) -> Option<LocalSettings> needs { std.sys.Fs } fails { Failure } {

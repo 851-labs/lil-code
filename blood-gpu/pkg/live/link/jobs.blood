@@ -180,4 +180,4 @@ pub fn live.service.Failure.conversation(f: live.service.Failure) -> model.works
     }
 }
 
-fn unix_millis() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
+priv fn unix_millis() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }

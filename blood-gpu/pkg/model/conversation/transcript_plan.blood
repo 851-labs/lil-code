@@ -15,7 +15,7 @@ namespace model.conversation
     Images
     Actions
 }
-fn node_id(turn: str, entry: str, part: NodePart) -> NodeId {
+priv fn node_id(turn: str, entry: str, part: NodePart) -> NodeId {
     NodeId { turn: turn.clone(), entry: entry.clone(), part }
 }
 

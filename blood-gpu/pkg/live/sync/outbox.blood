@@ -26,7 +26,7 @@ fn fresh_request() -> model.RequestId needs { std.sys.Random } fails { live.serv
 }
 
 /// More than any server accepts in one request.
-const COMMAND_LIMIT: u64 = 67_108_864
+priv const COMMAND_LIMIT: u64 = 67_108_864
 
 /// Unresolved commands for one server and one client identity.
 struct Outbox { priv folder: str }

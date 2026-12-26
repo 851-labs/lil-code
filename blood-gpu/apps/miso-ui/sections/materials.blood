@@ -7,8 +7,8 @@ pub struct State { at: f32 = 0.3 }
 
 const PANES: u32 = miso_ui.NATIVE + 1700
 const NAMES: [str; 3] = ["Sidebar", "Window", "Popover"]
-const BEHIND: [ui.Material; 3] = [.SidebarBehind, .WindowBehind, .PopoverBehind]
-const WITHIN: [ui.Material; 3] = [.SidebarWithin, .WindowWithin, .PopoverWithin]
+priv const BEHIND: [ui.Material; 3] = [.SidebarBehind, .WindowBehind, .PopoverBehind]
+priv const WITHIN: [ui.Material; 3] = [.SidebarWithin, .WindowWithin, .PopoverWithin]
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = std.f32.min(miso_ui.shelf_width(w), 640.0)

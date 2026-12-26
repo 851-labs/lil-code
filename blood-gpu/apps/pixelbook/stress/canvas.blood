@@ -28,11 +28,11 @@ struct Hand {
 
 /// A swing in 0.6 seconds, as far as the words that arrive stay in sight.
 const SWING: f32 = 174.0
-const PACE: f64 = 10.5
+priv const PACE: f64 = 10.5
 /// The window goes after the swing by this share of what is left, each second.
-const CHASE: f64 = 42.0
+priv const CHASE: f64 = 42.0
 /// New lines come in at this pace instead of jumping.
-const GLIDE: ui.motion.Token = ui.motion.Token {
+priv const GLIDE: ui.motion.Token = ui.motion.Token {
     enter: ui.motion.Spring { duration: 0.07, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.07, bounce: 0.0 }
 }
 

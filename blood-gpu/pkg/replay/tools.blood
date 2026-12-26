@@ -3,18 +3,18 @@ namespace replay.tools
 
 const MS: u64 = 1000000
 /// The window gets this long to appear before a script starts.
-const WARM_UP: u64 = 400 * MS
-const LONGEST_SETTLE: u64 = 3000 * MS
+priv const WARM_UP: u64 = 400 * MS
+priv const LONGEST_SETTLE: u64 = 3000 * MS
 /// A bench's script stops here, whatever it waits for. With the rest around it a bench stays under 20 s.
 pub const LONGEST_BENCH_MS: u64 = 14000
 /// How often the HUD draws itself while frames arrive.
-const HUD_EVERY: u64 = 200 * MS
+priv const HUD_EVERY: u64 = 200 * MS
 /// Where pictures go when nobody says.
-const SHOTS: str = "build/shots"
+priv const SHOTS: str = "build/shots"
 /// How long the bench watches an idle window.
-const IDLE: u64 = 1500 * MS
+priv const IDLE: u64 = 1500 * MS
 /// Long sleeps are fine: every event and every frame of a motion wakes the loop.
-const SLEEP_MS: u64 = 1000
+priv const SLEEP_MS: u64 = 1000
 
 pub struct Tools {
     /// Where `./b hot` puts newer images, the number of the next one, and whether it is there.

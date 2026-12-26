@@ -36,23 +36,23 @@ pub struct State {
 @derive(Copy, Eq) pub enum Ground { Picture, Probe }
 
 const SHAPES: [Shape; 3] = [.Chip, .Composer, .Palette]
-const TINTS: [Tint; 3] = [.None, .Accent, .Rose]
-const KINDS: [Kind; 2] = [.Regular, .Clear]
-const BEADS: [Beads; 2] = [.Together, .Apart]
+priv const TINTS: [Tint; 3] = [.None, .Accent, .Rose]
+priv const KINDS: [Kind; 2] = [.Regular, .Clear]
+priv const BEADS: [Beads; 2] = [.Together, .Apart]
 
 const PANEL: u32 = miso_ui.NATIVE + 1800
-const FIRST_BEAD: u32 = PANEL + 10
+priv const FIRST_BEAD: u32 = PANEL + 10
 /// The glass of one group runs together where it comes close.
-const GROUP: u32 = 1
+priv const GROUP: u32 = 1
 const WIDE: f32 = 640.0
 const TALL: f32 = 420.0
 /// The room the panel leaves at the edges of its stage.
 const MARGIN: f32 = 16.0
-const BEAD: ui.Size = ui.Size { w: 44.0, h: 40.0 }
+priv const BEAD: ui.Size = ui.Size { w: 44.0, h: 40.0 }
 /// How far apart the three buttons stand. Together, they overlap a little.
-const SPREAD: f32 = 34.0
-const OVERLAP: f32 = 2.0
-const EVERY: std.time.Duration = std.time.millis(420)
+priv const SPREAD: f32 = 34.0
+priv const OVERLAP: f32 = 2.0
+priv const EVERY: std.time.Duration = std.time.millis(420)
 
 /// Its size and the radius of its corners.
 fn Shape.size(s: Shape) -> (f32, f32, f32) {

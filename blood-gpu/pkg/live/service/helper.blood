@@ -6,7 +6,7 @@ pub shareable service Helper {
     fn invoke(args: Vec<str>, input: str) -> str fails { Failure }
 }
 
-const HELPER_DEADLINE_NS: u64 = 75_000_000_000
+priv const HELPER_DEADLINE_NS: u64 = 75_000_000_000
 
 /// The `miso` program that came with this app.
 pub layer Helper.Program(move path: str): Helper needs { std.sys.Fs, std.sys.Process } {

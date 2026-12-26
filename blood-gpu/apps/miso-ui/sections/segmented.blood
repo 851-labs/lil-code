@@ -13,8 +13,8 @@ pub struct State {
     picture: u64 = 1
 }
 
-const DAYS: [str; 3] = ["Day", "Week", "Month"]
-const TABS: [str; 3] = ["Chat", "Files", "Terminal"]
+priv const DAYS: [str; 3] = ["Day", "Week", "Month"]
+priv const TABS: [str; 3] = ["Chat", "Files", "Terminal"]
 const PANES: u32 = miso_ui.NATIVE + 100
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {

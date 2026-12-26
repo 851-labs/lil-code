@@ -23,8 +23,8 @@ fn section_id(page: u64, i: u64) -> ui.Id { page_view().child("page $page").chil
 /// A section comes to stand this far under the toolbar when somebody asks for it.
 const HEADING_INSET: f32 = 20.0
 
-fn page_margin(w: f32) -> f32 { std.f32.min(44.0, std.f32.max(22.0, (w * 0.045).floor())) }
-fn page_column(w: f32) -> f32 { std.f32.min(COLUMN, std.f32.max(1.0, (w - page_margin(w) * 2.0).floor())) }
+priv fn page_margin(w: f32) -> f32 { std.f32.min(44.0, std.f32.max(22.0, (w * 0.045).floor())) }
+priv fn page_column(w: f32) -> f32 { std.f32.min(COLUMN, std.f32.max(1.0, (w - page_margin(w) * 2.0).floor())) }
 
 fn Page.draw(g: Page, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let id = g.id

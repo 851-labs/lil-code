@@ -8,7 +8,7 @@ pub struct State {
 }
 
 const NAMES: [str; 4] = ["Below", "Centered", "At the End", "Above"]
-const PLACES: [kit.Placement; 4] = [
+priv const PLACES: [kit.Placement; 4] = [
     kit.Placement {}, kit.Placement { along: .Center, gap: 8.0 }, kit.Placement { along: .Trailing }
     kit.Placement { side: .Above }
 ]

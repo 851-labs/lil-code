@@ -41,11 +41,11 @@ pub struct Table {
     rows: ui.Id = ui.Id.none()
 }
 
-const TABLE_HEAD: f32 = 28.0
+priv const TABLE_HEAD: f32 = 28.0
 /// AppKit keeps this much room on either side of a label's words.
 const LABEL_PAD: f32 = 2.0
 /// Letters typed within this time make one prefix.
-const TABLE_TYPE_NS: u64 = 700_000_000
+priv const TABLE_TYPE_NS: u64 = 700_000_000
 
 /// How tall a table with `rows` rows is.
 pub fn TableLook.height(t: TableLook, rows: u64) -> f32 { TABLE_HEAD + t.row * rows.to_f32() }

@@ -26,11 +26,11 @@ struct Feed {
     /// Refreshes since the start.
     ticks: u64 = 0
 }
-const LETTERS: str = "Check the sidebar and keep typing. "
+priv const LETTERS: str = "Check the sidebar and keep typing. "
 const SECOND: f64 = 1.0e9
 
 /// The number at the end of the words on the page.
-fn revision_of(tail: str) -> u64 {
+priv fn revision_of(tail: str) -> u64 {
     let i = tail.len()
     while i > 0 {
         i -= 1

@@ -25,10 +25,10 @@ namespace model.conversation
 /// The files a message has after an offer, and why some of it was left out. Empty if nothing was.
 pub struct Accepted { pub files: Vec<Attachment>, pub problem: str }
 
-const MOST_ATTACHMENTS: u64 = 4
-const MOST_TEXT: u64 = 64 * 1024
-const MOST_TEXT_TOGETHER: u64 = 128 * 1024
-const MOST_NAME: u64 = 120
+priv const MOST_ATTACHMENTS: u64 = 4
+priv const MOST_TEXT: u64 = 64 * 1024
+priv const MOST_TEXT_TOGETHER: u64 = 128 * 1024
+priv const MOST_NAME: u64 = 120
 
 /// Adds what fits to `files`. Large images are fine: they get smaller when they are sent.
 pub fn accept(files: Vec<Attachment>, move offered: Vec<Offered>) -> Accepted {

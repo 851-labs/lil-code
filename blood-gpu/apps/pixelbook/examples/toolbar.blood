@@ -16,14 +16,14 @@ pub struct State { variant: u64, page: u64 = 1, tips: kit.Tips = kit.Tips {} }
 
 pub fn start(variant: u64) -> State { State { variant } }
 
-const PAGES: [str; 3] = ["General", "Accounts", "Shortcuts"]
-const PANELS: [(kit.Symbol, str); 2] = [
+priv const PAGES: [str; 3] = ["General", "Accounts", "Shortcuts"]
+priv const PANELS: [(kit.Symbol, str); 2] = [
     (kit.Symbol.SidebarLeft, "Toggle sidebar  ⌃⌘S"), (kit.Symbol.SidebarRight, "Toggle inspector  ⇧⌘D")
 ]
 const ACTIONS: [(kit.Symbol, str); 2] = [
     (kit.Symbol.Magnifyingglass, "Open command palette  ⌘K"), (kit.Symbol.SquareAndPencil, "New thread  ⌘N")
 ]
-const SIDEBAR: f32 = 254.0
+priv const SIDEBAR: f32 = 254.0
 /// The controls sit in the middle of a toolbar this tall.
 const BAR: f32 = 52.0
 

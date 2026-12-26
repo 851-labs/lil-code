@@ -5,11 +5,11 @@ namespace pixelbook.benchmarks
     Short, Chat, History, Mixed, Prose, Code, Markdown, Blocks, Tools, Live, Cancel
     Massive, Paragraph, Fences, Unicode, LongLine, Soak
 }
-const STANDARD: [Case; 11] = [
+priv const STANDARD: [Case; 11] = [
     .Short, .Chat, .History, .Mixed, .Prose, .Code, .Markdown, .Blocks, .Tools, .Live, .Cancel
 ]
-const LIMITS: [Case; 6] = [.Massive, .Paragraph, .Fences, .Unicode, .LongLine, .Soak]
-const QUICK: [Case; 5] = [.Chat, .History, .Mixed, .Code, .Live]
+priv const LIMITS: [Case; 6] = [.Massive, .Paragraph, .Fences, .Unicode, .LongLine, .Soak]
+priv const QUICK: [Case; 5] = [.Chat, .History, .Mixed, .Code, .Live]
 
 /// Its name in files and on the command line.
 fn Case.id(c: Case) -> str {
@@ -86,7 +86,7 @@ fn Case.note(c: Case) -> str {
 }
 fn Case.streams(c: Case) -> bool { c is .Live | .Cancel | .Soak }
 fn Case.moves(c: Case) -> bool { !c.streams() && !(c is .Short | .Tools | .LongLine) }
-fn Case.cycles(c: Case) -> bool { c is .History | .Mixed | .Code }
+priv fn Case.cycles(c: Case) -> bool { c is .History | .Mixed | .Code }
 fn Case.seconds(c: Case) -> u64 { if c is .Soak { 600 } else if c is .Cancel { 25 } else { 30 } }
 
 /// One worker's job.

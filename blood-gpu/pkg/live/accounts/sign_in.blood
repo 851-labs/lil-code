@@ -6,8 +6,8 @@ namespace live.accounts
 
 /// One program to run, and who has to have signed it.
 struct Login { program: str, arguments: Vec<str>, signature: str }
-const LOGIN_DEADLINE_MS: u64 = 300_000
-const LOGIN_STEP_MS: u64 = 100
+priv const LOGIN_DEADLINE_MS: u64 = 300_000
+priv const LOGIN_STEP_MS: u64 = 100
 
 /// Unlike the server's inspection, a sign-in runs outside a sandbox. So it takes the vendor's own
 /// signed program and nothing else.

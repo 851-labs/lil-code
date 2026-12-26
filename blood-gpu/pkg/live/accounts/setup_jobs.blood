@@ -124,7 +124,7 @@ fn live.sync.LinkConfig.owner_with(
 }
 
 /// The folder is looked at before the server is asked and again right before it is trusted.
-fn live.sync.LinkConfig.add_project(
+priv fn live.sync.LinkConfig.add_project(
     s: live.sync.LinkConfig
     o: live.sync.Owner
     path: str

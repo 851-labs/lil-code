@@ -3,7 +3,7 @@ namespace pixelbook.examples.segmented_source
 
 pub fn of(variant: u64) -> str { [PANE, SINGLE, MULTIPLE, ACTIONS, DISABLED, SIZES, STYLES, SHAPES][variant].clone() }
 
-const PANE: str = """
+priv const PANE: str = """
 let labels = ["Comfortable", "Compact"]
 let picker = SegmentPicker(labels, selected: 0, name: "Pane style")
 let icons = ["rectangle.grid.2x2", "rectangle.split.2x2"]
@@ -14,7 +14,7 @@ for (index, name) in icons.enumerated() {
 picker.onChange = { index in print(labels[index]) }
 """
 
-const SINGLE: str = """
+priv const SINGLE: str = """
 let control = NSSegmentedControl(
     labels: ["All", "Unread", "Archived"],
     trackingMode: .selectOne,
@@ -24,7 +24,7 @@ control.setAccessibilityLabel("Thread filter")
 control.selectedSegment = 0
 """
 
-const MULTIPLE: str = """
+priv const MULTIPLE: str = """
 let control = NSSegmentedControl()
 control.trackingMode = .selectAny
 control.setAccessibilityLabel("Text formatting")

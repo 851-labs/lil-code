@@ -1,7 +1,7 @@
 /// One window's place at the desk: its project, its account and the drafts it holds.
 namespace live.desk
 
-fn new_window_id(session: str) -> str { "window-$session" }
+priv fn new_window_id(session: str) -> str { "window-$session" }
 
 struct Seat {
     id: live.WindowId

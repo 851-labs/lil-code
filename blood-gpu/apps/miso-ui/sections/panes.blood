@@ -17,8 +17,8 @@ pub fn start() -> State {
     }
 }
 
-const LEFT: f32 = 160.0
-const RIGHT: f32 = 140.0
+priv const LEFT: f32 = 160.0
+priv const RIGHT: f32 = 140.0
 const LEAST: f32 = 90.0
 const MOST: f32 = 220.0
 const H: f32 = 220.0

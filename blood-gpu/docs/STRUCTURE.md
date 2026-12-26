@@ -42,6 +42,14 @@ In the model each folder is also a namespace, such as `model.conversation` or `m
 | `model.words` | Text helpers |
 | `model.samples` | Data for the stories and tests |
 
+## Who may use a name
+
+- `pub`: another package uses it.
+- `priv`: only its file uses it.
+- Neither: other files of the package use it. The compiler takes that for public today, so nothing but this rule keeps other packages away from it.
+
+`./b style` finds a function or constant without either that only its file mentions, and any name without either that another package names in full. It can't see a method called on a value.
+
 ## A part of the screen
 
 Every part that keeps state has the same shape, from a menu in the kit to the whole window.

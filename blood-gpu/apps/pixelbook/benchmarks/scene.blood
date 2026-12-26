@@ -75,7 +75,7 @@ struct Stage {
     /// How tall the transcript was in the last frame, bars included.
     page_h: f32 = 700.0
 }
-const SPARE: str = "spare"
+priv const SPARE: str = "spare"
 
 priv fn sample_thread(
     id: str, title: str, move entries: Vec<model.conversation.Entry>

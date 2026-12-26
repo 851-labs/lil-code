@@ -33,7 +33,7 @@ const QUERIES: [(str, str); 9] = [
     ("Alder Loop viewpoints morning light", "The east bank gets the earliest sun.")
 ]
 
-const ALDER: str = """
+priv const ALDER: str = """
 Alder Loop
 Distance     3.2 km
 Ascent       45 m
@@ -43,7 +43,7 @@ Stop         South Gate
 Follow the blue posts along the water. The first bench
 faces the lake just before the boathouse.
 """
-const ORCHARD: str = """
+priv const ORCHARD: str = """
 Orchard Path
 Distance     2.6 km
 Ascent       20 m

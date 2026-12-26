@@ -27,7 +27,7 @@ struct Desk {
     /// Its page is gone, so nobody wants to hear about it.
     left: bool = false
 }
-const LOOK_NS: u64 = 50_000_000
+priv const LOOK_NS: u64 = 50_000_000
 
 fn Desk.busy(d: Desk) -> bool { d.suite is .Some(_) || !d.asks.is_empty() }
 /// Ends the run, as another page opens.

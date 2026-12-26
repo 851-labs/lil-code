@@ -13,7 +13,7 @@ pub extern service Images {
     @indirect fn enter(fp: u64, kept: u64) -> u64
 }
 /// `RTLD_NOW`
-const NOW: i32 = 2
+priv const NOW: i32 = 2
 
 /// What one image leaves for the next. Its shape must not change while the app runs.
 struct Kept {

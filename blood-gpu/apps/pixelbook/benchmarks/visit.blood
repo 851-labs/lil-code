@@ -2,8 +2,8 @@
 /// a frame that macOS never reported as shown is missing, and is never made up.
 namespace pixelbook.benchmarks
 
-const NS: f64 = 1_000_000.0
-const GIVE_UP: u64 = 30_000_000_000
+priv const NS: f64 = 1_000_000.0
+priv const GIVE_UP: u64 = 30_000_000_000
 
 /// Frames, as the display saw them.
 @derive(Copy) struct Receipt { submitted: f64 = 0.0, shown: f64 = 0.0 }
@@ -55,7 +55,7 @@ fn tell(mut a: App, mut w: ui.Scene<SceneMsg>, deed: Deed) {
     ui.dispatch_with(mut w, mut a, .Do(deed), draw_app, on_app)
 }
 /// Where the pointer is for a wheel: over the text, clear of the panes.
-const POINTER: (f32, f32) = (720.0, 380.0)
+priv const POINTER: (f32, f32) = (720.0, 380.0)
 
 fn do_deed(mut a: App, mut w: ui.Scene<SceneMsg>, deed: Deed) {
     match deed {
@@ -139,7 +139,7 @@ priv fn Visit.present(mut v: Visit, now: u64) -> Option<f64> {
     .None
 }
 
-const GO_ON: (bool, u64) = (true, 0)
+priv const GO_ON: (bool, u64) = (true, 0)
 
 /// Runs after every turn of the window's loop.
 fn after_turn(mut a: App, mut sh: ui.Window, mut w: ui.Scene<SceneMsg>, t: ui.Turn) -> (bool, u64)
@@ -153,7 +153,7 @@ fn after_turn(mut a: App, mut sh: ui.Window, mut w: ui.Scene<SceneMsg>, t: ui.Tu
     }
     (keep, wait)
 }
-fn step_on(mut a: App, mut sh: ui.Window, mut w: ui.Scene<SceneMsg>, t: ui.Turn) -> (bool, u64)
+priv fn step_on(mut a: App, mut sh: ui.Window, mut w: ui.Scene<SceneMsg>, t: ui.Turn) -> (bool, u64)
     needs { Mac, ui.WindowHost, ui.ProbeHost, std.sys.Fs } {
     let now = ui.ProbeHost.clock()
     a.visit.collect()

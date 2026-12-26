@@ -17,7 +17,7 @@ let updated = visible.count + 1
 
 > Scroll up while output arrives, then return to the latest line.
 """
-const SENTENCES: [str; 4] = [
+priv const SENTENCES: [str; 4] = [
     "The next update keeps the same selection."
     "Only the current reply needs syntax highlighting."
     "A longer line wraps without replacing the editor."

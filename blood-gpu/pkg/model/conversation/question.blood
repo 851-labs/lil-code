@@ -17,7 +17,7 @@ namespace model.conversation
 @derive(Eq) pub struct QuestionOption { pub label: str, pub description: str = "" }
 
 /// In bytes. The server takes no more.
-const LONGEST_ANSWER: u64 = 4096
+priv const LONGEST_ANSWER: u64 = 4096
 
 /// One of the labels exactly, or any text that says something.
 pub fn QuestionField.accepts(f: QuestionField, answer: str) -> bool {

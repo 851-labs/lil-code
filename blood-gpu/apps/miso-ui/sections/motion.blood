@@ -4,7 +4,7 @@ namespace miso_ui.motion
 pub enum Msg { Go }
 pub struct State { there: bool = false }
 
-const TOKENS: [(str, ui.motion.Token); 8] = [
+priv const TOKENS: [(str, ui.motion.Token); 8] = [
     ("Press", kit.PRESS), ("Lift", kit.LIFT), ("Throw", kit.THROW), ("Follow", kit.FOLLOW)
     ("Highlight", kit.HIGHLIGHT), ("Grow", kit.GROW), ("Swap", kit.SWAP), ("Turn", kit.TURN)
 ]

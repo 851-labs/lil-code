@@ -91,7 +91,7 @@ fn Reader.take(mut r: Reader, move note: Note, now: u64) -> Option<Ending> {
 }
 
 /// Shows what was last read, marked as out of date.
-fn Reader.fell_behind(mut r: Reader, move f: live.service.Failure) {
+priv fn Reader.fell_behind(mut r: Reader, move f: live.service.Failure) {
     r.view.phase = .Retrying { failure: move f }
 }
 
@@ -99,7 +99,7 @@ fn Reader.fell_behind(mut r: Reader, move f: live.service.Failure) {
 fn Reader.deny(mut r: Reader) { r.view = Snapshot { generation: r.view.generation, phase: .Denied } }
 
 /// Reads once. A failed read stays wanted and is tried again later.
-fn Reader.pass(mut r: Reader, a: live.sync.Api) -> Option<Ending> needs { live.sync.Host } {
+priv fn Reader.pass(mut r: Reader, a: live.sync.Api) -> Option<Ending> needs { live.sync.Host } {
     match move (try r.view.read(a, r.shown, r.need)) {
         .Ok(next) => {
             r.view = next

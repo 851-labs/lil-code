@@ -25,7 +25,7 @@ pub fn AccountSetup.subscription_name(s: AccountSetup) -> str {
 }
 pub fn AccountSetup.login_command(s: AccountSetup) -> str { if s.provider == LocalProvider.Codex { "codex login" } else { "claude auth login --claudeai" } }
 pub fn AccountSetup.offers_installation_guide(s: AccountSetup) -> bool { !s.has_tool() && !s.can_stop }
-fn AccountSetup.shows_login_hint(s: AccountSetup) -> bool {
+priv fn AccountSetup.shows_login_hint(s: AccountSetup) -> bool {
     s.work is .SignIn(.Offered) && s.error.is_empty()
 }
 pub fn AccountSetup.connect_title(s: AccountSetup) -> str {

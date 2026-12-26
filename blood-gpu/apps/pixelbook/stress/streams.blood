@@ -3,7 +3,7 @@
 namespace pixelbook.stress
 
 const CHUNK: u64 = 64
-const RATE: u64 = 20
+priv const RATE: u64 = 20
 const BEAT_NS: u64 = 1_000_000_000 / RATE
 /// A run ends here, so that a gallery left open doesn't fill the memory.
 const LAST: u64 = 6000
@@ -12,10 +12,10 @@ const CATCH_UP: u64 = 8
 
 struct Stream { corpus: str, text: str = "" }
 
-const HEADINGS: [str; 4] = [
+priv const HEADINGS: [str; 4] = [
     "Index the visible rows", "Check the scroll position", "Group every update", "Restore the reading position"
 ]
-const LANGUAGES: [str; 4] = ["swift", "typescript", "rust", "python"]
+priv const LANGUAGES: [str; 4] = ["swift", "typescript", "rust", "python"]
 
 fn Stream.of(id: u64) -> Stream {
     let snippets: [str; 4] = [

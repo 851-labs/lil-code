@@ -36,15 +36,15 @@ pub fn start(variant: u64) -> State {
     State { names: move names }
 }
 
-const WEIGHTS: [str; 9] = ["Ultralight", "Thin", "Light", "Regular", "Medium", "Semibold", "Bold", "Heavy", "Black"]
-const CODES: [u8; 9] = [
+priv const WEIGHTS: [str; 9] = ["Ultralight", "Thin", "Light", "Regular", "Medium", "Semibold", "Bold", "Heavy", "Black"]
+priv const CODES: [u8; 9] = [
     ui.SYMBOL_ULTRALIGHT, ui.SYMBOL_THIN, ui.SYMBOL_LIGHT, ui.SYMBOL_REGULAR, ui.SYMBOL_MEDIUM, ui.SYMBOL_SEMIBOLD
     ui.SYMBOL_BOLD, ui.SYMBOL_HEAVY, ui.SYMBOL_BLACK
 ]
 const SIZES: [u64; 4] = [13, 20, 32, 48]
 const HEAD: f32 = 32.0
 const ROW: f32 = 78.0
-const NAME: f32 = 164.0
+priv const NAME: f32 = 164.0
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
     let options: Vec<str> = []

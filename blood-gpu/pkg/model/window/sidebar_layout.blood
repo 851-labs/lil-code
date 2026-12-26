@@ -120,10 +120,10 @@ priv fn App.folder_title(
     "$name · ${(namesakes.find_index({ n => n == id }) ?? 0) + 1}"
 }
 
-fn model.conversation.Conversation.host_name(c: model.conversation.Conversation) -> str {
+priv fn model.conversation.Conversation.host_name(c: model.conversation.Conversation) -> str {
     if c.directory_entry is .Some(e) { e.host.clone() } else { c.draft.identity.host.name() }
 }
-fn model.conversation.Conversation.needs_approval(c: model.conversation.Conversation) -> bool {
+priv fn model.conversation.Conversation.needs_approval(c: model.conversation.Conversation) -> bool {
     c.needs_review || c.phase.needs_person()
 }
 priv fn model.conversation.Conversation.row_state(c: model.conversation.Conversation) -> RowState {
@@ -145,7 +145,7 @@ priv fn model.conversation.Conversation.row_state(c: model.conversation.Conversa
 }
 
 /// When a conversation was last used, unless something more important is shown there.
-fn SidebarLayout.timestamp(l: SidebarLayout, thread: model.conversation.Conversation) -> str {
+priv fn SidebarLayout.timestamp(l: SidebarLayout, thread: model.conversation.Conversation) -> str {
     if !l.shows(.Timestamp) || !(thread.phase is .Idle) || thread.unread || !thread.draft.text.is_empty() { return "" }
     thread.age.clone()
 }

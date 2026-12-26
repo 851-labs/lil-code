@@ -138,7 +138,7 @@ fn List.write(mut s: List, source: [u8]) {
     s.keep_inside()
     s.color_near()
 }
-const SETTLED: u64 = 16
+priv const SETTLED: u64 = 16
 
 /// How many bytes and blocks come before the last heading, once they are worth leaving out. A `#` inside
 /// a code block is no heading, so what is before it has to read the same by itself.

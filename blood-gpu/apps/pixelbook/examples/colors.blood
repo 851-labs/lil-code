@@ -37,7 +37,7 @@ priv fn entries(c: ui.SystemColors) -> Vec<Entry> {
         entry("Red", "systemRed", c.red)
     ]
 }
-const COUNT: u64 = 13
+priv const COUNT: u64 = 13
 
 /// "#0064E1", with the alpha after it when there is some.
 fn hex(c: ui.Color) -> str {

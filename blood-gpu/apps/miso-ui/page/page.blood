@@ -26,7 +26,7 @@ const GAP: f32 = 40.0
 
 fn page_view() -> ui.Id { kit.scroll.content(ui.key("window").child("miso").child("stage").child("page")) }
 fn section_id(i: u64) -> ui.Id { page_view().child("column").child("section $i") }
-fn margin(w: f32) -> f32 { std.f32.min(56.0, std.f32.max(24.0, (w * 0.05).floor())) }
+priv fn margin(w: f32) -> f32 { std.f32.min(56.0, std.f32.max(24.0, (w * 0.05).floor())) }
 fn column_in(w: f32) -> f32 { std.f32.min(COLUMN, std.f32.max(1.0, (w - margin(w) * 2.0).floor())) }
 
 fn Page.draws(g: Page, i: u64) -> bool {

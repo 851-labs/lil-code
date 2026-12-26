@@ -13,8 +13,8 @@ enum Pulse {
     Moved
 }
 
-const FIRST_WAIT_MS: i64 = 250
-const LONGEST_WAIT_MS: i64 = 8000
+priv const FIRST_WAIT_MS: i64 = 250
+priv const LONGEST_WAIT_MS: i64 = 8000
 
 /// Subscribes again until the token is refused, the server moves or the task is cancelled.
 fn Api.follow(a: Api, tell: |Pulse| -> () from { tell }) needs { Host, std.tasks.Tasks } {

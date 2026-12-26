@@ -3,7 +3,7 @@ namespace pixelbook.examples.buttons_source
 
 pub fn of(variant: u64) -> str { [PRIMARY, DESTRUCTIVE, GHOST, GLASS, ACTIONS, ICONS, DISABLED][variant].clone() }
 
-const PRIMARY: str = """
+priv const PRIMARY: str = """
 let cancel = ActionButton("", "Cancel", size: .large)
 let save = ActionButton("", "Save", role: .primary, size: .large)
 save.invoke = { [weak save] in
@@ -16,7 +16,7 @@ cancel.invoke = { [weak save] in
 }
 """
 
-const DESTRUCTIVE: str = """
+priv const DESTRUCTIVE: str = """
 let cancel = ActionButton("", "Cancel", size: .large)
 let delete = ActionButton("", "Delete", role: .destructive, size: .large)
 let restore = { [weak delete] in
@@ -35,7 +35,7 @@ delete.invoke = { [weak delete] in
 }
 """
 
-const GHOST: str = """
+priv const GHOST: str = """
 let add = ActionButton.circular("plus", tip: "Add note", style: .ghost)
 let pin = ActionButton("pin", "Pin", style: .ghost, size: .large)
 let clear = ActionButton("", "Clear", style: .ghost, size: .large)

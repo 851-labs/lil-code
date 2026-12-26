@@ -31,7 +31,7 @@ namespace replay.script
 @derive(Eq) pub struct Step { at_ms: u64, act: Act, side: bool = false }
 
 /// Events for a movement come at this distance, twice for each frame of a 120 Hz display.
-const EVERY_MS: u64 = 4
+priv const EVERY_MS: u64 = 4
 
 /// A number that makes sense for a point, a distance or a time.
 priv fn number(word: str) -> f64 fails { std.Malformed } {

@@ -34,11 +34,11 @@ struct Row {
 }
 
 const BODY: f32 = 14.0
-const CODE: f32 = 12.5
+priv const CODE: f32 = 12.5
 const SMALL: f32 = 12.0
 /// Between the window's edge and the rows.
 const MARGIN: f32 = 18.0
-const INDENT: f32 = 15.0
+priv const INDENT: f32 = 15.0
 
 fn Shape.has_text(s: Shape) -> bool { s is .Text | .Heading | .Subhead | .Code }
 fn Shape.line(s: Shape) -> f32 {
@@ -71,12 +71,12 @@ fn Row.room(r: Row, w: f32) -> f32 {
 }
 
 // A color travels in `RichSpan.mark`, with a flag for a line through the text.
-const LABEL: u32 = 0
-const SECONDARY: u32 = 1
-const LINK: u32 = 2
+priv const LABEL: u32 = 0
+priv const SECONDARY: u32 = 1
+priv const LINK: u32 = 2
 const FIRST_ROLE: u32 = 3
 const STRIKE: u32 = 16
-fn role_mark(r: text.HighlightRole) -> u32 {
+priv fn role_mark(r: text.HighlightRole) -> u32 {
     match r { .Plain => LABEL, .Keyword => 3, .String => 4, .Number => 5, .Type => 6, .Call => 7, .Comment => 8 }
 }
 fn ink(mark: u32, p: kit.Palette) -> ui.Color {
@@ -98,7 +98,7 @@ fn tool(key: str, title: str, move inside: Vec<Row>, open: bool = false) -> Row 
 }
 
 /// Splits a text into its lines, and a line that never ends into parts at its spaces.
-fn parts_of(words: str) -> Vec<Part> {
+priv fn parts_of(words: str) -> Vec<Part> {
     let b: [u8] = words
     let out: Vec<Part> = []
     let start: u64 = 0
@@ -118,7 +118,7 @@ fn parts_of(words: str) -> Vec<Part> {
     }
     out
 }
-const LONGEST: u64 = 384
+priv const LONGEST: u64 = 384
 
 /// The rows of a parsed reply from block `block` on. Its inline styles before `span` belong to the ones
 /// left out. `before` counts the blocks that were read earlier.

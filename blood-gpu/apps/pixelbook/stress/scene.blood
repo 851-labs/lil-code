@@ -35,8 +35,8 @@ pub struct Scene {
     generation: u64 = 0
     writer: Writer
 }
-const PREPARING: str = "Preparing transcript…"
-const IMAGE_MS: i64 = 400
+priv const PREPARING: str = "Preparing transcript…"
+priv const IMAGE_MS: i64 = 400
 
 /// `glass` numbers the composer's panes, unique in the window.
 pub fn Scene.new(count: u64, glass: u32) -> Scene {

@@ -10,15 +10,15 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-const PICKERS_NOTE: str = "Host aligns to its leading edge and Branch to its trailing edge. Scroll the page with a menu open."
-const ALIGNMENT_NOTE: str = "Open each menu to compare its position. If there’s too little room below, the menu opens above."
-const PANEL_NOTES: [str; 3] = [
+priv const PICKERS_NOTE: str = "Host aligns to its leading edge and Branch to its trailing edge. Scroll the page with a menu open."
+priv const ALIGNMENT_NOTE: str = "Open each menu to compare its position. If there’s too little room below, the menu opens above."
+priv const PANEL_NOTES: [str; 3] = [
     "Move the highlight to another branch. The checkmark stays on the current branch until you choose a new one."
     "Clear the search to bring back every project. The field stays in place as the results change."
     "Search for a host or press Esc to clear the query. Return leaves the current choice alone."
 ]
 const TITLES: [str; 3] = ["Leading", "Center", "Trailing"]
-const ALONG: [kit.Along; 3] = [.Leading, .Center, .Trailing]
+priv const ALONG: [kit.Along; 3] = [.Leading, .Center, .Trailing]
 
 pub enum Msg {
     /// Picker `0` is the first from the left.
@@ -210,7 +210,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
     }
 }
 
-const PICKERS: str = """
+priv const PICKERS: str = """
 let branch = ComboBox("Branch", placeholder: "Search branches…")
 let host = ComboBox("Host", placeholder: "Search hosts…", placement: .init(alignment: .trailing))
 let branches = [
@@ -229,7 +229,7 @@ host.update(hosts, selected: "This Mac")
 branch.onSelect = { [weak branch] in branch?.update(branches, selected: $$0) }
 host.onSelect = { [weak host] in host?.update(hosts, selected: $$0) }
 """
-const ALIGNMENT: str = """
+priv const ALIGNMENT: str = """
 let alignments: [(String, Popper.Alignment)] = [
     ("Leading", .leading), ("Center", .center), ("Trailing", .trailing),
 ]
@@ -247,7 +247,7 @@ let pickers = alignments.map { title, alignment in
     return box
 }
 """
-const BRANCHES: str = """
+priv const BRANCHES: str = """
 let panel = ComboPanel(placeholder: "Search branches…")
 let branches = [
     "main", "release", "fix/keyboard-focus",
@@ -259,7 +259,7 @@ let branches = [
 panel.update(branches, selected: "main")
 panel.onSelect = { [weak panel] in panel?.update(branches, selected: $$0) }
 """
-const FILTERED: str = """
+priv const FILTERED: str = """
 let panel = ComboPanel(placeholder: "Search projects…")
 let projects = ["miso", "lil-mux", "atlas", "inkwell", "website"].map {
     ComboOption($$0, $$0, symbol: "folder", section: "Projects")
@@ -268,7 +268,7 @@ panel.update(projects, selected: "miso")
 panel.query = "m"
 panel.onSelect = { [weak panel] in panel?.update(projects, selected: $$0) }
 """
-const NO_RESULTS: str = """
+priv const NO_RESULTS: str = """
 let panel = ComboPanel(placeholder: "Search hosts…")
 let hosts = [
     ComboOption("This Mac", "This Mac", symbol: "laptopcomputer", section: "Hosts"),

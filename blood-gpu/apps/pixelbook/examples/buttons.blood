@@ -40,7 +40,7 @@ const NOTES: [str; 7] = [
     "The buttons keep their labels and spacing while their actions are unavailable."
 ]
 /// How wide the buttons of each variant are together.
-const WIDTHS: [f32; 7] = [204.0, 204.0, 202.0, 156.0, 212.0, 212.0, 212.0]
+priv const WIDTHS: [f32; 7] = [204.0, 204.0, 202.0, 156.0, 212.0, 212.0, 212.0]
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
     pixelbook.Example {

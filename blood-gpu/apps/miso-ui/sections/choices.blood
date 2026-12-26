@@ -12,7 +12,7 @@ pub struct State {
 const NAMES: [str; 4] = ["Mini", "Small", "Regular", "Large"]
 const SIZES: [kit.Size; 4] = [.Mini, .Small, .Regular, .Large]
 const PARTS: [str; 3] = ["Messages", "Attachments", "Settings"]
-const TIMES: [str; 3] = ["Every hour", "Every day", "Never"]
+priv const TIMES: [str; 3] = ["Every hour", "Every day", "Never"]
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
@@ -92,7 +92,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
 }
 const LONG: str = "Back up everything, also what was changed on the other Mac while this one slept"
-const LONG_TIMES: [str; 3] = [
+priv const LONG_TIMES: [str; 3] = [
     "Every hour, as long as the Mac is awake and has power", "Every day, the first time the Mac is opened", "Never"
 ]
 

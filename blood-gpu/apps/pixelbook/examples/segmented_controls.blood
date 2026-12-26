@@ -86,7 +86,7 @@ pub fn start(variant: u64) -> State {
 
 const GAP: f32 = 14.0
 /// The height of a caption.
-const CAPTION: f32 = 18.0
+priv const CAPTION: f32 = 18.0
 
 priv fn Line.height(l: Line) -> f32 { std.f32.max(CAPTION, l.look.size.height()) }
 priv fn State.height(s: State) -> f32 {
