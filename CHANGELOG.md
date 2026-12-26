@@ -11,6 +11,7 @@
 - Keep Page Up, Page Down, Home, End and the arrows from scrolling the page behind an open sheet in the Metal prototype.
 - Page through the preview of a file with the keyboard, and copy the answer a menu was opened on after older messages arrive, in the Metal prototype.
 - Extend a selection of text or code with Shift and the arrow keys in the Metal prototype.
+- Take emoji and Korean words as macOS does when selecting and moving by word, the same in messages as in the editors, in the Metal prototype.
 - Turn off the menu bar’s commands for a window while it shows a sheet in the Metal prototype.
 - Let input methods use Shift, the arrows, Return, Escape, Tab and Control keys as in other Mac apps in the Metal prototype.
 - Match how scrolling settles on a direction and lets go of a stretched page to macOS in the Metal prototype.

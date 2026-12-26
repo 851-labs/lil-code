@@ -140,3 +140,38 @@ test "code by itself extends too, and the end of a line that wraps is not the st
     d.send(.Key { key: .Left, mods: SHIFT })
     assert d.page.view.selected_text().len() == line * 2 - 1
 }
+
+test "Option with Up and Down goes by paragraph" {
+    let d = clicked(12, 1)
+    assert after(mut d, .Down, WORD) == "amma delta"
+    assert after(mut d, .Down, WORD) == "amma delta\nab"
+    assert after(mut d, .Up, WORD) == "amma delta\n"
+    assert after(mut d, .Up, WORD).starts_with("alpha")
+}
+
+test "a double click and the keys agree on what a word is" {
+    for (text, word) in [
+        ("main.rs x", "main.rs"), ("snake_case b", "snake_case"), ("don't, no", "don't"), ("foo-bar b", "foo")
+        ("https://a.b/c", "https"), ("path/to/file.txt", "path"), ("日本語の", "日本語"), ("한국어b", "한국어")
+    ] {
+        assert unit_range(text, 1, .Word) == (0, word.len().to_u32())
+        let d = desk_of(State.plain(text, 0.0, 20.0))
+        click(mut d, 0, 0, 1)
+        assert after(mut d, .Right, WORD) == word
+    }
+}
+
+test "Left goes to the next letter where text runs right to left, as in the composer" {
+    let d = desk_of(State.plain("אבג abc", 0.0, 20.0))
+    hold_at(mut d, 2)
+    assert after(mut d, .Left, SHIFT) == "ב"
+    assert after(mut d, .Right, SHIFT).is_empty()
+    hold_at(mut d, 7)
+    assert after(mut d, .Right, SHIFT) == "a"
+}
+/// Focuses the text, with the caret at byte `at`.
+priv fn hold_at(mut d: kit.testing.Desk<Talk, Msg>, at: u32) {
+    hold_focus(mut d)
+    d.page.view.press(Pos { row: 0, at }, 1, false)
+    d.redraw()
+}

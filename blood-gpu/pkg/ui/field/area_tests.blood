@@ -713,6 +713,14 @@ test "option arrows stop where the Mac's text view stops" {
     assert words("foo.") == ([3, 4], [0])
     assert words("日本語のテキストを編集する") == ([9, 12, 24, 27, 33, 39], [33, 27, 24, 12, 9, 0])
     assert words("a日本b") == ([1, 7, 8], [7, 1, 0])
+    assert words("a한b") == ([1, 4, 5], [4, 1, 0])
+    assert words("日한") == ([3, 6], [3, 0])
+    assert words("x → y") == ([1, 5, 7], [6, 2, 0])
+    assert words("x 👍🏽 y") == ([1, 10, 12], [11, 2, 0])
+    assert words("snake_case b") == ([10, 12], [11, 0])
+    assert words("foo-bar b") == ([3, 7, 9], [8, 4, 0])
+    assert words("https://a.b/c") == ([5, 11, 13], [12, 8, 0])
+    assert words("path/to/file.txt") == ([4, 7, 16], [8, 5, 0])
 }
 
 test "a double click takes one word, one sign or a run of spaces" {
@@ -720,6 +728,8 @@ test "a double click takes one word, one sign or a run of spaces" {
     assert ui.edit_run("a   b", 0u64, 5u64, 2u64) == (1, 4)
     assert ui.edit_run("x ... y", 0u64, 7u64, 3u64) == (3, 4)
     assert ui.edit_run("x += y", 0u64, 6u64, 2u64) == (2, 3)
+    assert ui.edit_run("👍👍", 0u64, 8u64, 0u64) == (0, 4)
+    assert ui.edit_run("ab한국어", 0u64, 11u64, 3u64) == (2, 11)
 }
 
 fn tabbed(text: str, width: f32) -> ui.TextFlow { let r = rig(text); r.s.a.flow(look(), width, mut r.w.slab.v) }

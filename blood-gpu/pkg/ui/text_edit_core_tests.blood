@@ -15,9 +15,11 @@ test "edit_step walks graphemes, words and line edges inside a span of a larger 
     assert ui.edit_step(b, base, len, 0, true, .Word) == 5u64
     assert ui.edit_step(b, base, len, 5, true, .Word) == 10u64
     assert ui.edit_step(b, base, len, 10, true, .Word) == 17u64
-    assert ui.edit_step(b, base, len, 17, true, .Word) == 36u64
+    assert ui.edit_step(b, base, len, 17, true, .Word) == 33u64
+    assert ui.edit_step(b, base, len, 33, true, .Word) == 36u64
     assert ui.edit_step(b, base, len, 36, false, .Word) == 34u64
-    assert ui.edit_step(b, base, len, 34, false, .Word) == 12u64
+    assert ui.edit_step(b, base, len, 34, false, .Word) == 18u64
+    assert ui.edit_step(b, base, len, 18, false, .Word) == 12u64
     assert ui.edit_step(b, base, len, 4, false, .Word) == 0u64
     assert ui.edit_step(b, base, len, 18, true, .Grapheme) == 33u64
     assert ui.edit_step(b, base, len, 33, false, .Grapheme) == 18u64

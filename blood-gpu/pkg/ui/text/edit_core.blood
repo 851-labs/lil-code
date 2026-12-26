@@ -71,9 +71,10 @@ pub fn edit_key_on(key: ui.KeyIn, mods: ui.Mods, mac: bool) -> ui.EditKey {
 }
 
 /// Kanji, the two kana and other letters each make words of their own, which comes close to the
-/// dictionary the Mac uses. A `Sign` such as `+` or `$` is a word by itself; a `Symbol` never is.
+/// dictionary the Mac uses. A `Sign` such as `+`, `$`, an arrow or an emoji is a word by itself; a `Symbol` never is.
+/// TextKit 1 is the measure, which the text views of the Mac app use. TextKit 2 moves by word a little differently.
 @derive(Eq, Copy)
-enum EditClass { Word, Han, Hiragana, Katakana, Space, Sign, Symbol }
+enum EditClass { Word, Han, Hiragana, Katakana, Hangul, Space, Sign, Symbol }
 
 @budget(max_heap_allocs: 0)
 fn edit_unit(bytes: [u8], at: u64, limit: u64) -> EditClass {
@@ -89,9 +90,13 @@ fn edit_unit(bytes: [u8], at: u64, limit: u64) -> EditClass {
     if (c >= 0x3041u32 && c <= 0x309Fu32) { return .Hiragana }
     if (c >= 0x30A1u32 && c <= 0x30FAu32) || (c >= 0x30FCu32 && c <= 0x30FFu32) || (c >= 0xFF66u32 && c <= 0xFF9Fu32) { return .Katakana }
     if c == 0x3005u32 || (c >= 0x3400u32 && c <= 0x9FFFu32) || (c >= 0xF900u32 && c <= 0xFAFFu32) || (c >= 0x20000u32 && c <= 0x3FFFDu32) { return .Han }
-    if (c >= 0x2000u32 && c <= 0x206fu32) || (c >= 0x2190u32 && c <= 0x2bffu32) || (c >= 0x3000u32 && c <= 0x303fu32)
+    if (c >= 0x1100u32 && c <= 0x11FFu32) || (c >= 0x3130u32 && c <= 0x318Fu32) || (c >= 0xA960u32 && c <= 0xA97Fu32) || (c >= 0xAC00u32 && c <= 0xD7FFu32) { return .Hangul }
+    // The brackets among the arrows, shapes and mathematical signs.
+    if (c >= 0x2308u32 && c <= 0x230Bu32) || c == 0x2329u32 || c == 0x232Au32 || (c >= 0x2768u32 && c <= 0x2793u32) || (c >= 0x2983u32 && c <= 0x2998u32) { return .Symbol }
+    if (c >= 0x2190u32 && c <= 0x2bffu32) || (c >= 0x1f000u32 && c <= 0x1faffu32) { return .Sign }
+    if (c >= 0x2000u32 && c <= 0x206fu32) || (c >= 0x3000u32 && c <= 0x303fu32)
         || c == 0x30FBu32 || (c >= 0xFF01u32 && c <= 0xFF0Fu32) || (c >= 0xFF1Au32 && c <= 0xFF20u32) || (c >= 0xFF3Bu32 && c <= 0xFF40u32)
-        || (c >= 0xFF5Bu32 && c <= 0xFF65u32) || (c >= 0x1f000u32 && c <= 0x1faffu32) { return .Symbol }
+        || (c >= 0xFF5Bu32 && c <= 0xFF65u32) { return .Symbol }
     .Word
 }
 

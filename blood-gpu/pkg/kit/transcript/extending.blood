@@ -3,7 +3,7 @@
 namespace kit.transcript
 
 /// How far a key takes the end of the selection.
-@derive(Copy, Eq) priv enum Reach { Step(ui.CaretUnit), Line, All }
+@derive(Copy, Eq) priv enum Reach { Step(ui.CaretUnit), Line, Paragraph, All }
 
 /// Where the moving end is.
 @derive(Copy) struct Caret {
@@ -20,7 +20,10 @@ priv fn reach_of(key: ui.KeyIn, mods: ui.Mods) -> Option<(Reach, bool)> {
     match key {
         .Home => .Some((.All, true))
         .End => .Some((.All, false))
-        .Up | .Down => if mods.ctrl { .None } else { .Some((if mods.cmd { .All } else { .Line }, key is .Up)) }
+        .Up | .Down => {
+            if mods.ctrl { return .None }
+            .Some((if mods.cmd { .All } else if mods.opt { .Paragraph } else { .Line }, key is .Up))
+        }
         _ => match ui.edit_key(key, mods) {
             .Move { unit, right, extend: true } => .Some((.Step(unit), !right))
             _ => .None
@@ -45,7 +48,12 @@ fn Plan.extended(plan: Plan, mut v: ui.View<Msg>, s: State) -> Option<Msg> {
         .All => Caret { pos: if back { Pos { row: 0, at: 0 } } else { s.last_pos() } }
         .Line => plan.next_line(mut v, s, old, back)
         .Step(.Line) => plan.line_edge(mut v, s, old, back)
-        .Step(unit) => Caret { pos: plan.stepped(mut v, s, from, unit, back) }
+        .Paragraph => Caret { pos: plan.stepped(mut v, s, from, reach, back) }
+        .Step(_) => {
+            // Left goes to the next letter where text runs right to left.
+            let on = if plan.runs_left(mut v, s, from) { !back } else { back }
+            Caret { pos: plan.stepped(mut v, s, from, reach, on) }
+        }
     }
     let selection = Selection { from: anchor, to: anchor, head: new.pos, up: new.up, goal: new.goal }
     let at = plan.place()
@@ -124,14 +132,60 @@ priv fn Plan.beyond<T>(
     .None
 }
 
-/// One letter or word on, and on into the next message.
-priv fn Plan.stepped(plan: Plan, mut v: ui.View<Msg>, s: State, from: Pos, unit: ui.CaretUnit, back: bool) -> Pos {
+/// One letter, word or paragraph on in `text`, by the rules of the engine's editor.
+priv fn jump(text: str, at: u64, by: Reach, back: bool) -> u64 {
+    let b: [u8] = text
+    match by {
+        .Step(unit) => ui.edit_step(b, 0, b.len(), at, !back, unit)
+        .Paragraph => {
+            let near = if back { at.saturating_sub(1) } else { std.num.min(at + 1, b.len()) }
+            let (start, end) = unit_range(text, near.to_u32(), .Paragraph)
+            if back { start.to_u64() } else { end.to_u64() }
+        }
+        .Line | .All => at
+    }
+}
+/// Whether text runs right to left at `pos`, as the engine's editor sees it.
+priv fn Plan.runs_left(plan: Plan, mut v: ui.View<Msg>, s: State, pos: Pos) -> bool {
+    let shown = lay_row(mut v, s, plan.f, pos.row)
+    let left = {
+        let text: view str = shown.doc(s).text
+        let at = std.num.min(pos.at.to_u64(), text.len())
+        let (start, end) = unit_range(text, at.to_u32(), .Paragraph)
+        let part = text[start.to_u64()..end.to_u64()]
+        // No letter before Hebrew does.
+        has_byte(part, 0xD6) && turns_left(part, at - start.to_u64())
+    }
+    shown.give_back(mut v)
+    left
+}
+/// From the engine's bidi levels, not from where letters are: those are a guess until the host has measured them.
+priv fn turns_left(text: str, at: u64) -> bool {
+    let b: [u8] = text
+    let levels: Vec<u8> = []
+    let here: u64 = 0
+    let base: Option<bool> = .None
+    let i: u64 = 0
+    while i < b.len() {
+        // At the end the last letter says.
+        if i <= at { here = levels.len() }
+        let class = ui.tokens.bidi_class(std.text.scalar_at(text, i))
+        let rtl = class == ui.tokens.BIDI_R || class == ui.tokens.BIDI_AL
+        if base is .None && (rtl || class == ui.tokens.BIDI_L) { base = .Some(rtl) }
+        levels.push(ui.tokens.bidi_pack_class(class, false))
+        i = ui.edit_step(b, 0, b.len(), i, true, .Grapheme)
+    }
+    ui.tokens.bidi_resolve_implicit_in_place(mut levels, base ?? false)
+    levels[here] & 1 == 1
+}
+
+/// One letter, word or paragraph on, and on into the next message.
+priv fn Plan.stepped(plan: Plan, mut v: ui.View<Msg>, s: State, from: Pos, by: Reach, back: bool) -> Pos {
     let shown = lay_row(mut v, s, plan.f, from.row)
     let here: Option<u32> = {
         let doc = shown.doc(s)
-        let b: [u8] = doc.text
-        let at = std.num.min(from.at.to_u64(), b.len())
-        let next = ui.edit_step(b, 0, b.len(), at, !back, unit)
+        let at = std.num.min(from.at.to_u64(), doc.text.len())
+        let next = jump(doc.text, at, by, back)
         if next == at { .None } else { shown.settled(doc, next.to_u32(), back) }
     }
     shown.give_back(mut v)
@@ -139,9 +193,8 @@ priv fn Plan.stepped(plan: Plan, mut v: ui.View<Msg>, s: State, from: Pos, unit:
     let next = plan.beyond(mut v, s, from.row, back) { mut _v, shown =>
         let doc = shown.doc(s)
         let edge = shown.edge(doc, back) ?? return .None
-        if unit is .Grapheme { return .Some(Pos { row: shown.row, at: edge }) }
-        let b: [u8] = doc.text
-        let at = ui.edit_step(b, 0, b.len(), edge.to_u64(), !back, unit).to_u32()
+        if by is .Step(.Grapheme) { return .Some(Pos { row: shown.row, at: edge }) }
+        let at = jump(doc.text, edge.to_u64(), by, back).to_u32()
         .Some(Pos { row: shown.row, at: shown.settled(doc, at, back) ?? edge })
     }
     next ?? from

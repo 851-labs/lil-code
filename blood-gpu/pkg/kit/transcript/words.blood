@@ -1,61 +1,19 @@
 /// Finds the word or paragraph around a byte.
 namespace kit.transcript
 
-/// The part of `value` a double or triple click at `at` takes.
+/// The part of `value` a double or triple click at `at` takes. A word is what the engine's editor says it is.
 fn unit_range(value: str, at: u32, unit: Unit) -> (u32, u32) {
     let b: [u8] = value
     let i = std.num.min(at.to_u64(), b.len())
-    if unit is .Char || b.is_empty() { return (at, at) }
-    if i == b.len() { i = scalar_before(b, i) }
+    if unit is .Char { return (at, at) }
     let start = i
     let end = i
-    if unit is .Paragraph {
-        while start > 0 && b[start - 1] != '\n' { start -= 1 }
-        while end < b.len() && b[end] != '\n' { end += 1 }
-        return (start.to_u32(), end.to_u32())
+    while start > 0 && b[start - 1] != '\n' { start -= 1 }
+    while end < b.len() && b[end] != '\n' { end += 1 }
+    if unit is .Word {
+        let (from, to) = ui.edit_run(b, start, end - start, i - start)
+        end = start + to
+        start += from
     }
-    let kind = class_at(value, i)
-    while start > 0 {
-        let before = scalar_before(b, start)
-        if class_at(value, before) != kind { break }
-        start = before
-    }
-    while end < b.len() && class_at(value, end) == kind { end += std.text.scalar_len(b[end]) }
     (start.to_u32(), end.to_u32())
-}
-priv fn scalar_before(b: [u8], at: u64) -> u64 {
-    let i = at
-    while i > 0 {
-        i -= 1
-        if b[i] & 0xc0 != 0x80 { break }
-    }
-    i
-}
-/// What a double click takes together.
-@derive(Copy, Eq) priv enum Class { Letter, Space, LineEnd, Sign }
-/// An apostrophe between letters belongs to its word.
-priv fn class_at(value: str, i: u64) -> Class {
-    let c = std.text.scalar_at(value, i)
-    if c != 0x27 && c != 0x2019 { return class_of(c) }
-    let b: [u8] = value
-    let next = i + std.text.scalar_len(b[i])
-    if i == 0 || next >= b.len() { return .Sign }
-    let before = class_of(std.text.scalar_at(value, scalar_before(b, i)))
-    let after = class_of(std.text.scalar_at(value, next))
-    if before is .Letter && after is .Letter { .Letter } else { .Sign }
-}
-priv fn class_of(c: u32) -> Class {
-    if c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c == '_' { return .Letter }
-    if c == '\n' { return .LineEnd }
-    if c == 32 || c == 9 || c == 0xA0 || c >= 0x2000 && c <= 0x200A || c == 0x202F || c == 0x3000 {
-        return .Space
-    }
-    if c < 0x80 { return .Sign }
-    // Signs of Latin 1, general punctuation without the joiners of emoji and scripts, arrows and
-    // boxes, and the marks of East Asian text.
-    if c < 0xC0 && c != 0xAA && c != 0xB5 && c != 0xBA || c == 0xD7 || c == 0xF7 { return .Sign }
-    if c >= 0x2010 && c <= 0x205E || c >= 0x2190 && c <= 0x25FF { return .Sign }
-    if c >= 0x3001 && c <= 0x3003 || c >= 0x3008 && c <= 0x3011 || c >= 0x3014 && c <= 0x301F { return .Sign }
-    if c >= 0xFF01 && c <= 0xFF0F || c >= 0xFF1A && c <= 0xFF20 { return .Sign }
-    .Letter
 }
