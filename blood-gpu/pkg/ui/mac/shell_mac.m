@@ -1225,6 +1225,19 @@ static void snapshot_ime_preedit(MacShell *s, ImePreeditSnap *out) {
     pthread_mutex_unlock(&s->mu);
 }
 
+// An input method shows its candidates beside the caret, and asks where that is only when told that it moved.
+static void caret_moved(uint64_t host) {
+    NSView *view = nil;
+    {
+        BORROW_SHELL(s, host);
+        if (!s || s->headless || !s->metal_view) return;
+        pthread_mutex_lock(&s->mu);
+        if (s->ime_cursor.active != 0u) view = s->metal_view;
+        pthread_mutex_unlock(&s->mu);
+    }
+    [view.inputContext invalidateCharacterCoordinates];
+}
+
 static NSString *plain_string_from_ime(id string) {
     if ([string isKindOfClass:[NSAttributedString class]]) {
         return [(NSAttributedString *)string string] ?: @"";
@@ -2328,6 +2341,8 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
         self.shellHandle, window, @UI_MAC_WINDOW_DID_FAIL_TO_EXIT_FULLSCREEN_NOTIFICATION
     );
 }
+- (void)windowDidMove:(NSNotification *)n { (void)n; caret_moved(self.shellHandle); }
+- (void)windowDidResize:(NSNotification *)n { (void)n; caret_moved(self.shellHandle); }
 - (void)windowDidChangeOcclusionState:(NSNotification *)n { (void)n; shell_sync_covered(self.shellHandle); }
 - (void)windowDidResignKey:(NSNotification *)n {
     (void)n;
@@ -4608,6 +4623,7 @@ uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli) {
                 [s->window invalidateCursorRectsForView:s->overlay_metal_view];
             }
             apply_glass(s);
+            caret_moved(host);
             return 1u;
         }
         if (s->min_w_pt > 0.0f || s->min_h_pt > 0.0f) {
@@ -4812,6 +4828,8 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
     bool taken = s->ime_cursor.active != 0u && next.active != 0u && next.pad != s->ime_cursor.pad;
     deactivated = (s->ime_cursor.active != 0u && next.active == 0u) || taken;
     bool moved = next.active != 0u && (next.sel_start != s->ime_cursor.sel_start || next.sel_end != s->ime_cursor.sel_end);
+    UiImeCursor last = s->ime_cursor;
+    bool elsewhere = next.x != last.x || next.y != last.y || next.w != last.w || next.h != last.h;
     s->ime_cursor = next;
     if (next.active == 0u || taken) {
         s->ime_preedit_len = 0u;
@@ -4828,6 +4846,7 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
             [s->metal_view.inputContext discardMarkedText];
         }
     }
+    if (elsewhere) caret_moved(host);
     if (moved && !s->headless && s->a11y) {
         id field = (__bridge id)ui_mac_a11y_focused_element(s->a11y);
         if (field) NSAccessibilityPostNotification(field, NSAccessibilitySelectedTextChangedNotification);
