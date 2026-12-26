@@ -11,6 +11,8 @@ pub struct Space {
     pub hovers: bool = false
     /// The owner has uses for Left, Right, F2, and Command with Delete, Up and Down.
     pub keys: bool = false
+    /// There is more to see at the sides, so fingers that go sideways are for the owner.
+    pub wide: bool = false
 }
 
 /// A row as it is drawn.
@@ -93,7 +95,7 @@ pub fn Rows.draw<M>(
         v.end(move own)
         if !row.picks || row.busy { continue }
         v.on_click(send(.Take(i)))
-        v.on_input { move e => with_send(r.row_reply(e, s), send) }
+        v.on_input { move e => with_send(r.row_reply(e, s, at), send) }
         v.skip_tab()
         v.keep_focus()
     }
@@ -187,7 +189,7 @@ priv const HAND_MOST: f32 = 220.0
 priv const HAND_HEIGHT: f32 = 26.0
 
 /// What the pointer does to a row.
-priv fn Rows.row_reply(r: Rows, e: ui.InputEvent, s: Shown) -> ui.Reply<Act> {
+priv fn Rows.row_reply(r: Rows, e: ui.InputEvent, s: Shown, at: Space) -> ui.Reply<Act> {
     let held = r.grab is .Some(g) && g.row == s.row && !g.gone
     match e.kind {
         .Down { button, clicks } => {
@@ -195,7 +197,7 @@ priv fn Rows.row_reply(r: Rows, e: ui.InputEvent, s: Shown) -> ui.Reply<Act> {
                 return .Menu(.Menu { row: .Some(s.row), how: .Pointer })
             }
             if !(button is .Left) { return .Pass }
-            .Send(.Press { row: s.row, clicks, mods: e.mods, x: e.rect.x + e.x, y: e.rect.y + e.y })
+            .Send(.Press { row: s.row, clicks, mods: e.mods, x: e.rect.x + e.x, y: e.rect.y + e.y, inside: e.x })
         }
         .Move => {
             if !held { return .Pass }
@@ -204,18 +206,24 @@ priv fn Rows.row_reply(r: Rows, e: ui.InputEvent, s: Shown) -> ui.Reply<Act> {
         .Up { .. } => if held { .Send(.Release { x: e.rect.x + e.x, y: e.rect.y + e.y }) } else { .Pass }
         .Cancel => if held { .Send(.LetGo) } else { .Pass }
         // The engine asks only what is in front, and that is the row.
-        .Wheel { .. } => match r.held.input(e) ?? .Pass {
-            .Send(m) => .Send(.Roll(m)), .Menu(m) => .Menu(.Roll(m)), .Take => .Take, .Pass => .Pass
-        }
+        .Wheel { .. } => r.wheel(e, at) ?? .Pass
         _ => .Pass
     }
 }
 
+priv fn Rows.wheel(r: Rows, e: ui.InputEvent, at: Space) -> Option<ui.Reply<Act>> {
+    if e.kind is .Wheel { dx, dy, precise, phase, momentum } && at.wide
+        && (dx.abs() > dy.abs() || ends(phase, momentum)) {
+        return .Some(.Send(.Side(.Wheel { by: dx, precise, phase, momentum, at_ns: e.time_ns })))
+    }
+    .Some(match r.held.input(e)? {
+        .Send(m) => .Send(.Roll(m)), .Menu(m) => .Menu(.Roll(m)), .Take => .Take, .Pass => .Pass
+    })
+}
+
 /// What everything else does, and the pointer beside the rows.
 priv fn Rows.reply(r: Rows, move e: ui.InputEvent, at: Space, now: u64) -> ui.Reply<Act> {
-    if r.held.input(e) is .Some(m) {
-        return match m { .Send(m) => .Send(.Roll(m)), .Menu(m) => .Menu(.Roll(m)), .Take => .Take, .Pass => .Pass }
-    }
+    if r.wheel(e, at) is .Some(reply) { return move reply }
     match e.kind {
         .Down { button, .. } => {
             if button is .Right || button is .Left && e.mods.ctrl {

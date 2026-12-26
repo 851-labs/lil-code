@@ -57,8 +57,11 @@ pub enum Act {
     /// Draw saw a new size or setting.
     Sized { box: ui.Id, h: f32, calm: bool }
     Roll(kit.scroll.HeldMsg)
-    /// The pointer is at `x` and `y` of the window.
-    Press { row: u64, clicks: u32, mods: ui.Mods, x: f32, y: f32 }
+    /// The pointer is at `x` and `y` of the window, and `inside` is how far into the row that is.
+    Press { row: u64, clicks: u32, mods: ui.Mods, x: f32, y: f32, inside: f32 }
+    /// Fingers went sideways, or are off. Only for `Space.wide`: its owner scrolls with it, and gives it to
+    /// `Rows.on` too.
+    Side(kit.scroll.HeldMsg)
     /// The pointer moves with the button down. `row` is where the pressed row is in the window, and `list` how
     /// far down the list the pointer is.
     Pull { x: f32, y: f32, row: ui.Rect, list: f32 }
@@ -177,7 +180,10 @@ pub fn Rows.on<M>(
             r.pending = .None
         }
         .Roll(m) => r.held.on(m, now)
-        .Press { row, clicks, mods, x, y } => {
+        .Side(m) => if m is .Wheel { phase, momentum, at_ns, .. } && ends(phase, momentum) {
+            r.held.on(.Wheel { by: 0.0, precise: true, phase, momentum, at_ns }, now)
+        }
+        .Press { row, clicks, mods, x, y, .. } => {
             cmds.focus(r.focus_id())
             r.typed = ""
             if row >= r.count() { return .None }
@@ -236,6 +242,11 @@ pub fn Rows.on<M>(
         .Type(text) => return r.type_ahead(text, now, about, starts)
     }
     .None
+}
+
+/// The fingers left the trackpad, or the content came to rest.
+fn ends(phase: ui.ScrollPhase, momentum: ui.ScrollPhase) -> bool {
+    match phase { .Ended | .Cancelled => true, _ => match momentum { .Ended | .Cancelled => true, _ => false } }
 }
 
 priv const CREEP_PAUSE: u64 = 100_000_000
