@@ -249,6 +249,8 @@ static UiHostTable     g_shells = UI_HOST_TABLE_INIT;
 static UiAppDelegate  *g_app_delegate = nil;
 static bool            g_key_passed_on = false;
 static bool            g_key_is_bound = false;  // The person's own key bindings say what the key being sent does.
+static NSEvent        *g_silent_key;            // The key being offered to an input method, if it types nothing by itself.
+static bool is_silent_key_text(NSString *text);
 static void push_command(struct MacShell *s, SEL selector);
 static bool is_pane_host(NSView *v);
 static bool            g_first_press = false;  // The press being sent finds a window without the keyboard.
@@ -1790,6 +1792,11 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
     pthread_mutex_lock(&s->mu);
     bool pushed = false;
     bool composed = s->ime_preedit_len > 0u || s->ime_had_preedit;
+    if (!composed && is_silent_key_text(str)) {
+        s->ime_handled_key = false;
+        pthread_mutex_unlock(&s->mu);
+        return;
+    }
     bool repeat = s->ime_in_key && s->ime_key_repeat && !composed;
     s->ime_had_preedit = false;
     s->ime_key_repeat = false;
@@ -3616,10 +3623,11 @@ static uint64_t blood_ui_poll_impl(
                         if (dst && !by_menu && dst->metal_view) {
                             pthread_mutex_lock(&dst->mu);
                             bool bound = dst->ime_cursor.active != 0u && is_bound(e);
-                            // While composing, Control picks another form of the text in many input methods.
+                            // As in NSTextView, an input method is offered every key without Command, and a key
+                            // it leaves alone comes back through doCommandBySelector:. Then the app gets it as is.
                             bool composing = dst->ime_preedit_len > 0u;
-                            bool types = (named == 0 || named == 32) && (mods & 8u) == 0;
-                            bool ime_on = dst->ime_cursor.active != 0u && (bound || ((mods & 1u) == 0 && (types || composing)));
+                            bool offered = (mods & 1u) == 0 && (composing || !quotes_next_key(e));
+                            bool ime_on = dst->ime_cursor.active != 0u && (bound || offered);
                             // Default to true so candidate-panel navigation keys consumed silently by
                             // the IME without calling insertText:/setMarkedText:/doCommandBySelector:
                             // never leak through to the app; doCommandBySelector: clears it to false.
@@ -3636,7 +3644,9 @@ static uint64_t blood_ui_poll_impl(
                                 dst = NULL;
                                 tl_live_poll.in_appkit_send = true;
                                 g_key_is_bound = bound;
+                                g_silent_key = !bound && ((mods & 8u) != 0 || (named != 0 && named != 32)) ? e : nil;
                                 [mv interpretKeyEvents:@[e]];
+                                g_silent_key = nil;
                                 g_key_is_bound = false;
                                 tl_live_poll.in_appkit_send = false;
                                 dst = borrow_shell(dst_handle);

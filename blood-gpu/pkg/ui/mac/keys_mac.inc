@@ -131,6 +131,19 @@ static bool is_bound(NSEvent *e) {
     return bound;
 }
 
+// Control-Q makes AppKit put the next key into the text as it is, Escape and Return too. The editors have no use
+// for that.
+static bool quotes_next_key(NSEvent *e) {
+    return (e.modifierFlags & NSEventModifierFlagControl) != 0 && chord_key(e) == 'q';
+}
+
+// Whether AppKit types the character of a key with Control, or of the Menu key, because no command belongs to it.
+// The app may have one.
+static bool is_silent_key_text(NSString *text) {
+    return g_silent_key && ([text isEqualToString:g_silent_key.characters]
+        || [text isEqualToString:g_silent_key.charactersIgnoringModifiers]);
+}
+
 static const struct { const char *command; uint32_t mods; int32_t key; } g_commands[] = {
     { "moveLeft:", 0u, 0xF702 }, { "moveRight:", 0u, 0xF703 }, { "moveUp:", 0u, 0xF700 }, { "moveDown:", 0u, 0xF701 },
     { "moveBackward:", 0u, 0xF702 }, { "moveForward:", 0u, 0xF703 },

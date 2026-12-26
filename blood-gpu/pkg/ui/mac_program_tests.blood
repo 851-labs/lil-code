@@ -130,3 +130,10 @@ test "A container of glass goes with its last pane" {
         assert passes("glass_groups")?
     }
 }
+
+test "An input method is offered every key without Command, and none acts twice" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        assert passes("offered_keys")?
+    }
+}

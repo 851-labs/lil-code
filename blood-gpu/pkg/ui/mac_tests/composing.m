@@ -26,8 +26,9 @@ int main(void) {
         UiImeCursor caret = { .w = 1.0f, .h = 16.0f, .active = 1u };
         CHECK(blood_ui_set_ime_cursor(g_host, &caret, 1u) == 1u);
 
-        press(@"k", kVK_ANSI_K, CTRL);
-        CHECK(g_asked == 0 && g_count == 1u && g_got[0].a == 'k' && g_got[0].mods == CTRL);
+        press(@"e", kVK_ANSI_E, CTRL);
+        CHECK(g_asked == 1 && g_count == 1u && g_got[0].a == 'e' && g_got[0].mods == CTRL);
+        g_asked = 0;
 
         [view setMarkedText:@"か" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
         take(GOT_KEY);

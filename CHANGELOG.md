@@ -12,6 +12,7 @@
 - Page through the preview of a file with the keyboard, and copy the answer a menu was opened on after older messages arrive, in the Metal prototype.
 - Extend a selection of text or code with Shift and the arrow keys in the Metal prototype.
 - Turn off the menu bar’s commands for a window while it shows a sheet in the Metal prototype.
+- Let input methods use Shift, the arrows, Return, Escape, Tab and Control keys as in other Mac apps in the Metal prototype.
 - Match how scrolling settles on a direction and lets go of a stretched page to macOS in the Metal prototype.
 - Let VoiceOver move between headings, and name every control, in the Metal prototype.
 - Follow Reduce Transparency, Differentiate Without Color and Increase Contrast in the Metal prototype, and show which button has the keyboard.
