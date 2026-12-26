@@ -20,3 +20,22 @@ test "a selection isn't copied before someone asks for it, however long it is" {
     // 700,000 bytes more are selected.
     assert large.frame <= small.frame + 50_000 && large.step <= small.step + 50_000
 }
+
+/// How much longer `act` takes with eight times the carets, each with a selection across a line break.
+priv fn growth_of(act: |mut State|) -> u64 {
+    kit.testing.growth(1_000) { n =>
+        let s = State.open(std.text.repeat("one \ntwo \nsix \n", n), Options {})
+        s.set_points([Point { caret: text.Caret { anchor: i * 15 + 1, head: i * 15 + 7 } } for i in 0..n], 0)
+        let from = std.perf.now_ns()
+        act(mut s)
+        std.perf.now_ns() - from
+    }
+}
+test "what is done at each caret takes as long as there are carets" {
+    let grew = [
+        growth_of { mut s => s.tab() }, growth_of { mut s => s.move_lines(true) }
+        growth_of { mut s => s.copy_lines_beside(true) }
+        growth_of { mut s => s.tidy(Tidy { blanks: true, around: true }) }
+    ]
+    assert grew.all({ g => g < kit.testing.MOST_GROWTH })
+}

@@ -413,8 +413,9 @@ fn State.combine(mut s: State, move parts: Vec<Part>, mut step: Step) {
         }
         if i == s.main { main = out.len() }
         out.push(Cursor { at: part.at + came - gone, anchor: part.at + came - gone, land: part.land })
+        let moves = kit.editor.Moves.of(part.edits)
         for x in part.more {
-            let at = kit.editor.moved(part.edits, x) + came - gone
+            let at = moves.place(part.edits, x) + came - gone
             // What a block put in at the very place comes after its caret.
             out.push(Cursor.new(at))
         }

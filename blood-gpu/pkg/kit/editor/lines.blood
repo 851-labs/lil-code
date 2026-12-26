@@ -31,11 +31,7 @@ priv fn State.blocks(s: State) -> Vec<(u64, u64)> {
 /// Does `edits`, in order, and moves the ends of the selections along with the text around them.
 fn State.amend(mut s: State, move edits: Vec<text.Edit>) {
     if edits.is_empty() { return }
-    let after: Vec<Point> = []
-    for p in s.points {
-        let c = p.caret
-        after.push(Point { caret: text.Caret { anchor: moved(edits, c.anchor), head: moved(edits, c.head) } })
-    }
+    let after = s.moved_by(edits)
     s.change(move edits, move after)
 }
 /// Does `edits`, in order, as one step, and puts the carets where `after` says.
@@ -53,18 +49,38 @@ priv fn State.change(mut s: State, move edits: Vec<text.Edit>, move after: Vec<P
     s.edited(lines)
     s.set_points(move after, main)
 }
-/// Where `at` is after the edits. What is put in at that very place comes before it.
-fn moved(edits: Vec<text.Edit>, at: u64) -> u64 {
-    let came: u64 = 0
-    let gone: u64 = 0
+/// Where edits, in order, move the places in a text. Looking one up is quick after any number of edits.
+struct Moves {
+    /// How many bytes came and went before each edit.
+    priv before: Vec<(u64, u64)>
+}
+fn Moves.of(edits: [text.Edit]) -> Moves {
+    let before = Vec.with_capacity<(u64, u64)>(edits.len())
+    let (came, gone): (u64, u64) = (0, 0)
     for e in edits {
-        if e.lo > at { break }
-        if e.hi > at { return e.lo + came - gone + e.with.floor_char_boundary(std.num.min(e.with.len(), at - e.lo)) }
+        before.push((came, gone))
         came += e.with.len()
         gone += e.hi - e.lo
     }
-    at + came - gone
+    Moves { before: move before }
 }
+/// Where `at` is after `edits`, the ones this was made of. What is put in at that very place comes before it.
+fn Moves.place(m: Moves, edits: [text.Edit], at: u64) -> u64 {
+    let n = std.slice.partition_point(edits, { e => e.lo <= at })
+    if n == 0 { return at }
+    let e: view text.Edit = edits[n - 1]
+    let (came, gone) = m.before[n - 1]
+    if at < e.hi { return e.lo + came - gone + e.with.floor_char_boundary(std.num.min(e.with.len(), at - e.lo)) }
+    at + came + e.with.len() - gone - (e.hi - e.lo)
+}
+/// The carets after `edits`.
+priv fn State.moved_by(s: State, edits: [text.Edit]) -> Vec<Point> {
+    let m = Moves.of(edits)
+    [Point { caret: text.Caret { anchor: m.place(edits, p.caret.anchor), head: m.place(edits, p.caret.head) } }
+        for p in s.points]
+}
+/// The same for a single place.
+fn moved(edits: [text.Edit], at: u64) -> u64 { Moves.of(edits).place(edits, at) }
 
 /// Moves the lines of the selections a step in, or out.
 fn State.shift_lines(mut s: State, right: bool) {
@@ -111,8 +127,7 @@ priv fn State.carried(s: State, spans: Vec<(u64, u64)>, by: Vec<i64>) -> Vec<Poi
     let out: Vec<Point> = []
     for p in s.points {
         let line = s.buffer.line_of(p.caret.lo())
-        let i: u64 = 0
-        while i + 1 < spans.len() && spans[i].1 < line { i += 1 }
+        let i = std.num.min(std.slice.partition_point(spans, { x => x.1 < line }), spans.len() - 1)
         let anchor = (p.caret.anchor.to_i64() + by[i]).to_u64()
         out.push(Point { caret: text.Caret { anchor, head: (p.caret.head.to_i64() + by[i]).to_u64() } })
     }
@@ -189,14 +204,17 @@ fn State.add_caret(mut s: State, down: bool) {
 /// Takes the blanks from the ends of the lines, and ends the last line. The carets stay where they are, and Undo
 /// takes it back.
 pub fn State.tidy(mut s: State, t: Tidy) {
-    let busy = if t.around { [s.buffer.line_of(p.caret.head) for p in s.points] } else { [] }
+    let busy: Vec<u64> = if t.around { [s.buffer.line_of(p.caret.head) for p in s.points] } else { [] }
+    // The carets are in order, so the next line with one is all there is to know.
+    let next: u64 = 0
     let edits: Vec<text.Edit> = []
     let last = s.buffer.line_count() - 1
     let ended = true
     s.buffer.each_line(0) { line, words =>
         let len = words.len()
         while len > 0 && (words.byte(len - 1) == ' ' || words.byte(len - 1) == '\t') { len -= 1 }
-        let trims = t.blanks && len < words.len() && !busy.contains(line)
+        while next < busy.len() && busy[next] < line { next += 1 }
+        let trims = t.blanks && len < words.len() && !(next < busy.len() && busy[next] == line)
         if trims {
             let lo = s.buffer.line_start(line)
             edits.push(text.Edit { lo: lo + len, hi: lo + words.len(), with: "" })
@@ -204,10 +222,7 @@ pub fn State.tidy(mut s: State, t: Tidy) {
         if line == last { ended = if trims { len == 0 } else { words.is_empty() } }
         true
     }
-    let after = [
-        Point { caret: text.Caret { anchor: moved(edits, p.caret.anchor), head: moved(edits, p.caret.head) } }
-        for p in s.points
-    ]
+    let after = s.moved_by(edits)
     let end = s.buffer.len()
     if t.last_break && !ended { edits.push(text.Edit { lo: end, hi: end, with: "\n" }) }
     if !edits.is_empty() { s.change(move edits, move after) }

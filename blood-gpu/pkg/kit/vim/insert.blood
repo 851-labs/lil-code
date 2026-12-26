@@ -129,8 +129,13 @@ priv fn State.insert(mut s: State, texts: Vec<str>, mut step: Step) {
     }
     step.edits = move edits
 }
+/// Moves the carets along with the text around them.
+priv fn State.follow(mut s: State, edits: Vec<text.Edit>) {
+    let moves = kit.editor.Moves.of(edits)
+    for c in mut s.cursors { c = Cursor.new(moves.place(edits, c.at)) }
+}
 priv fn State.apply_typed(mut s: State, move edits: Vec<text.Edit>, mut step: Step) {
-    for c in mut s.cursors { c = Cursor.new(kit.editor.moved(edits, c.at)) }
+    s.follow(edits)
     step.edits = move edits
 }
 
@@ -163,7 +168,7 @@ priv fn State.end_typing(mut s: State, b: text.Buffer, mut m: Memory, mut step: 
                 edits.push(text.Edit { lo: w.start, hi: w.start + w.words.len(), with: "" })
             }
         }
-        for c in mut s.cursors { c = Cursor.new(kit.editor.moved(edits, c.at)) }
+        s.follow(edits)
     }
     s.set_mark('^', s.cursors[s.main].at)
     if s.block is .Some(end) {

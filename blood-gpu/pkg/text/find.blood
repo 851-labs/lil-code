@@ -12,47 +12,66 @@ pub fn Buffer.find_in(b: Buffer, q: Query, from: u64, to: u64, limit: u64) -> Ve
     let out: Vec<Match> = []
     let needle: Vec<std.text.Char> = [c for c in folded(q.words, q.cased).chars()]
     if needle.is_empty() || limit == 0 { return move out }
-    // A match can go on in the next pieces. A letter in the other case can have more bytes than this one.
+    // A letter in the other case can have more bytes than this one. The one after a match counts too.
     let reach = needle.len() * 4 + 4
-    let next = from
     let (i, base) = b.place(from)
-    let before: std.text.Char = if from > 0 { b.scalar_before(from) } else { 0 }
-    while i < b.pieces.len() && base < to {
-        let size = b.pieces[i].text.len()
-        let window = b.pieces[i].text.clone()
-        let k = i + 1
-        while window.len() < size + reach && k < b.pieces.len() {
-            let more = b.pieces[k].text
-            window.push(more[0..more.floor_char_boundary(std.num.min(reach, more.len()))])
-            k += 1
-        }
-        let bytes: [u8] = window
-        let at = if next > base { next - base } else { 0 }
-        while at < size {
-            let start = candidate(bytes, at, size, needle[0], q.cased)
-            if start > at { before = last_scalar(window, start) }
-            at = start
-            if at >= size { break }
-            if base + at >= to { return move out }
-            let end = match_at(window, at, needle, q.cased)
-            if end is .Some(end) {
-                if !q.whole || !(joins(before) && joins(needle[0])) && ends_word(window, end) {
-                    out.push(Match { lo: base + at, hi: base + end })
-                    if out.len() == limit { return move out }
-                    before = last_scalar(window, end)
-                    at = end
-                    continue
-                }
-            }
-            let d = std.text.decode_char(window, at)
-            before = d.c
-            at += d.len
-        }
-        next = std.num.max(next, base + at)
-        base += size
+    let scan = Scan { q: q.clone(), needle: move needle, to, limit }
+    let look = Look { at: from, before: if from > 0 { b.scalar_before(from) } else { 0 }, out: move out }
+    while i < b.pieces.len() && base < to && !look.done {
+        let piece: view str = b.pieces[i].text
         i += 1
+        // A match that starts further on may need the pieces after this one.
+        let safe = if i < b.pieces.len() { piece.len().saturating_sub(reach) } else { piece.len() }
+        let solid = piece.floor_char_boundary(safe)
+        scan.go(piece, base, solid, mut look)
+        if solid < piece.len() && !look.done {
+            let seam = piece[solid..].clone()
+            let size = seam.len()
+            let k = i
+            while seam.len() < size + reach && k < b.pieces.len() {
+                let more: view str = b.pieces[k].text
+                seam.push(more[0..more.floor_char_boundary(std.num.min(reach, more.len()))])
+                k += 1
+            }
+            scan.go(seam, base + solid, size, mut look)
+        }
+        base += piece.len()
     }
-    move out
+    let Look { out: found, .. } = move look
+    move found
+}
+/// What `Buffer.find_in` looks for.
+priv struct Scan { q: Query, needle: Vec<std.text.Char>, to: u64, limit: u64 }
+/// How far it came: the next match starts at `at` or later, after `before`.
+priv struct Look { at: u64, before: std.text.Char, out: Vec<Match>, done: bool = false }
+/// Finds the matches that start in the first `size` bytes of `window`, which is at byte `base` of the buffer.
+priv fn Scan.go(s: Scan, window: str, base: u64, size: u64, mut l: Look) {
+    let bytes: [u8] = window
+    let at = l.at.saturating_sub(base)
+    while at < size {
+        let start = candidate(bytes, at, size, s.needle[0], s.q.cased)
+        if start > at { l.before = last_scalar(window, start) }
+        at = start
+        if at >= size { break }
+        if base + at >= s.to {
+            l.done = true
+            break
+        }
+        if match_at(window, at, s.needle, s.q.cased) is .Some(end) {
+            if !s.q.whole || !(joins(l.before) && joins(s.needle[0])) && ends_word(window, end) {
+                l.out.push(Match { lo: base + at, hi: base + end })
+                l.before = last_scalar(window, end)
+                at = end
+                if l.out.len() < s.limit { continue }
+                l.done = true
+                break
+            }
+        }
+        let d = std.text.decode_char(window, at)
+        l.before = d.c
+        at += d.len
+    }
+    l.at = std.num.max(l.at, base + at)
 }
 
 priv fn folded(value: str, cased: bool) -> str { if cased { value.clone() } else { std.text.lower(value) } }
