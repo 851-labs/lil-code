@@ -1,0 +1,157 @@
+/// The lines, areas and bars of a chart, and the dots on what is looked at.
+namespace kit.charts
+
+priv const LINE_W: f32 = 2.0
+/// How many segments go on one canvas, below what it can hold.
+priv const CANVAS_LINES: u64 = 240
+priv const DOT_SIDE: f32 = 8.0
+/// The ring in the color of the page that keeps a dot apart from lines under it.
+priv const DOT_RING: f32 = 2.0
+
+/// The points of one series that are drawn, in stretches without a missing value.
+fn runs(s: Series, f: Frame) -> Vec<Vec<ui.canvas.Pt>> {
+    let out: Vec<Vec<ui.canvas.Pt>> = []
+    let open = false
+    // More than one point on each point of the screen can't be told apart.
+    for i in thinned(s.values, f.at.w.to_u64()) {
+        if !std.f64.is_finite(s.values[i]) {
+            open = false
+            continue
+        }
+        if !open { out.push([]) }
+        open = true
+        out[out.len() - 1].push(ui.canvas.Pt { x: f.x(i), y: f.y(s.values[i]) })
+    }
+    out
+}
+
+fn lines<Msg>(mut v: ui.View<Msg>, c: Chart, f: Frame, filled: bool, p: kit.Palette) {
+    let whole = ui.Size { w: f.at.x + f.at.w, h: f.at.y + f.at.h + LINE_W }
+    for k in 0..c.series.len() {
+        // The first series is the one that matters most, so it is drawn last.
+        let nth = c.series.len() - 1 - k
+        let ink = series_ink(nth, p)
+        let all = runs(c.series[nth], f)
+        if filled { wash(mut v, "wash $nth", all, f.base(), ink.with_alpha(if p.dark { 0.2 } else { 0.12 })) }
+        let parts: Vec<(ui.canvas.Pt, ui.canvas.Pt)> = []
+        for run in all {
+            // A value alone between missing ones is a dot.
+            if run.len() == 1 { parts.push((run[0], run[0].translate(0.01, 0.0))) }
+            for i in 1..run.len() { parts.push((run[i - 1], run[i])) }
+        }
+        let from: u64 = 0
+        while from < parts.len() {
+            let to = std.num.min(from + CANVAS_LINES, parts.len())
+            v.canvas_static("line $nth $from", whole) { mut g =>
+                let look = ui.canvas.StrokeStyle { width: LINE_W, ink, caps: ui.CAP_ROUND }
+                for i in from..to { g.line(parts[i].0, parts[i].1, look) }
+            }
+            from = to
+        }
+    }
+}
+
+/// What is between a line and the base, as triangles. Their shared edges are sharp, or a seam would show through.
+priv fn wash<Msg>(mut v: ui.View<Msg>, key: str, all: Vec<Vec<ui.canvas.Pt>>, base: f32, ink: ui.Color) {
+    let sharp = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA
+    let out: Vec<ui.engine.TriInst> = []
+    for run in all {
+        for i in 1..run.len() {
+            for (a, b) in halves(run[i - 1], run[i], base) {
+                out.push(ui.engine.tri_solid(a.x, a.y, b.x, b.y, a.x, base, ink, 1.0, ui.engine.NO_CLIP, sharp))
+                out.push(ui.engine.tri_solid(b.x, b.y, b.x, base, a.x, base, ink, 1.0, ui.engine.NO_CLIP, sharp))
+            }
+        }
+    }
+    v.stack(key, ui.Box { h: .Fill }) { mut v => v.tris(out) }
+}
+/// A segment, in two where it crosses the base.
+fn halves(a: ui.canvas.Pt, b: ui.canvas.Pt, base: f32) -> Vec<(ui.canvas.Pt, ui.canvas.Pt)> {
+    if (a.y - base) * (b.y - base) >= 0.0 { return [(a, b)] }
+    let t = (base - a.y) / (b.y - a.y)
+    let mid = ui.canvas.Pt { x: a.x + (b.x - a.x) * t, y: base }
+    [(a, mid), (mid, b)]
+}
+
+/// Dots on the lines at the place `i`.
+fn markers<Msg>(mut v: ui.View<Msg>, c: Chart, f: Frame, i: u64, p: kit.Palette) {
+    let side = DOT_SIDE + DOT_RING * 2.0
+    // In the order of the lines, the first on top.
+    for back in 0..c.series.len() {
+        let k = c.series.len() - 1 - back
+        let x = c.series[k].value(i)
+        if !std.f64.is_finite(x) { continue }
+        let r = ui.Rect.new(f.x(i) - side / 2.0, f.y(x) - side / 2.0, side, side)
+        let look = ui.Style {
+            corners: .Circle, bg: .Some(series_ink(k, p)), border: .Some(p.content), border_w: DOT_RING
+        }
+        kit.place_styled(mut v, "dot $k", r, look) { mut _v => }
+    }
+}
+
+priv const BAR_MOST: f32 = 24.0
+/// Between bars that touch otherwise, and between the parts of a stacked one.
+priv const BAR_GAP: f32 = 2.0
+/// The part of a place that its bars take.
+priv const BAR_SHARE: f32 = 0.72
+priv const BAR_RADIUS: f32 = 4.0
+
+/// The left edge of the first of `n` bars around `x` in a place `slot` wide, and how wide each is and how far apart.
+fn bar_places(x: f32, slot: f32, n: u64) -> (f32, f32, f32) {
+    let many = std.num.max(n, 1).to_f32()
+    let room = slot * BAR_SHARE
+    // Where bars are only hairs, gaps would eat them.
+    let gap = if room / many >= BAR_GAP * 3.0 { BAR_GAP } else { 0.0 }
+    let w = std.num.min((room - gap * (many - 1.0)) / many, BAR_MOST)
+    (x - (w * many + gap * (many - 1.0)) / 2.0, w, gap)
+}
+
+/// On whole pixels of a Retina display. Between them, the two pieces of a bar would show a step where they meet.
+priv fn crisp(x: f32) -> f32 { std.f32.round(x * 2.0) / 2.0 }
+
+/// A bar from `base` to `end`, round at its end and flat where it stands.
+priv fn bar<Msg>(mut v: ui.View<Msg>, x: f32, w: f32, base: f32, end: f32, round: bool, ink: ui.Color) {
+    let x = crisp(x)
+    let w = std.num.max(crisp(w), 0.5)
+    // What is there but tiny still shows.
+    let h = std.num.max((end - base).abs(), 1.0)
+    let y = if end <= base { base - h } else { base }
+    if !round {
+        kit.plate(mut v, ui.Rect.new(x, y, w, h), 0.0, ink)
+        return
+    }
+    kit.plate(mut v, ui.Rect.new(x, y, w, h), BAR_RADIUS, ink)
+    kit.plate(mut v, ui.Rect.new(x, if end <= base { y + h / 2.0 } else { y }, w, h / 2.0), 0.0, ink)
+}
+
+fn bars_beside<Msg>(mut v: ui.View<Msg>, c: Chart, f: Frame, p: kit.Palette) {
+    for i in 0..f.n {
+        let (left, w, gap) = bar_places(f.x(i), f.slot(), c.series.len())
+        for k in 0..c.series.len() {
+            let x = c.series[k].value(i)
+            if !std.f64.is_finite(x) || x == 0.0 { continue }
+            bar(mut v, left + k.to_f32() * (w + gap), w, f.base(), f.y(x), true, series_ink(k, p))
+        }
+    }
+}
+
+fn bars_stacked<Msg>(mut v: ui.View<Msg>, c: Chart, f: Frame, p: kit.Palette) {
+    for i in 0..f.n {
+        let (left, w, _) = bar_places(f.x(i), f.slot(), 1)
+        let parts = stacked([s.value(i) for s in c.series])
+        let (low, high) = (0.0f64, 0.0f64)
+        for (_, to) in parts {
+            low = std.num.min(low, to)
+            high = std.num.max(high, to)
+        }
+        for k in 0..parts.len() {
+            let (from, to) = parts[k]
+            if from == to { continue }
+            let (a, b) = (f.y(from), f.y(to))
+            // The gap comes off the side that lies on the part before.
+            let room = std.num.max((b - a).abs() - 1.0, 0.0)
+            let cut = if from == 0.0 { 0.0 } else { std.num.min(BAR_GAP, room) }
+            bar(mut v, left, w, if b <= a { a - cut } else { a + cut }, b, to == low || to == high, series_ink(k, p))
+        }
+    }
+}

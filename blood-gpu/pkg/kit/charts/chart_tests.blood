@@ -1,0 +1,103 @@
+/// Charts under the pointer, the keyboard and VoiceOver.
+namespace kit.charts.chart_tests
+
+priv enum Msg { Look(Option<u64>) }
+priv struct Page { chart: kit.charts.Chart, at: Option<u64> = .None }
+
+impl ui.App<Msg> for Page {
+    fn draw(s: Page, mut v: ui.View<Msg>) {
+        v.row("page", ui.Box { h: .Fill }) { mut v =>
+            kit.charts.chart(mut v, "chart", "Builds", s.chart, 400.0, s.at, kit.palette(false)) { at => .Look(at) }
+        }
+    }
+    fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) { match msg { .Look(at) => s.at = at } }
+}
+priv fn week(kind: kit.charts.ChartKind) -> kit.charts.Chart {
+    kit.charts.Chart {
+        kind, labels: ["Mon", "Tue", "Wed", "Thu"], unit: kit.charts.Unit { after: " s" }
+        series: [
+            kit.charts.Series { name: "Debug", values: [4.0, 9.0, std.f64.NAN, 6.0] }
+            kit.charts.Series { name: "Release", values: [-2.0, 3.0, 5.0] }
+        ]
+    }
+}
+priv fn desk(move c: kit.charts.Chart) -> kit.testing.Desk<Page, Msg> {
+    kit.testing.Desk.open(500.0, 300.0, Page { chart: move c })
+}
+priv fn heard(d: kit.testing.Desk<Page, Msg>) -> str {
+    d.scene.a11y.speak(ui.key("page").child("chart").child("plot").child("touch"))
+}
+
+test "the pointer looks at the place under it, and at nothing outside" {
+    for kind in kit.charts.ChartKind.values() {
+        let d = desk(week(kind))
+        let plot = d.place("Builds")
+        d.send(.Move { x: plot.x + plot.w - 5.0, y: plot.y + 60.0 })
+        assert d.page.at == .Some(3)
+        d.send(.Move { x: plot.x + plot.w * 0.6, y: plot.y + 60.0 })
+        assert d.page.at == .Some(2)
+        d.send(.Move { x: plot.x + 1.0, y: plot.y + 60.0 })
+        assert d.page.at is .None
+        d.send(.Move { x: plot.x + plot.w - 5.0, y: plot.y + 60.0 })
+        d.send(.Move { x: 490.0, y: 290.0 })
+        assert d.page.at is .None
+    }
+}
+test "the arrow keys walk over the places and Escape lets go" {
+    let d = desk(week(.Line))
+    assert d.tab_to("Builds")
+    for (key, want) in [
+        (ui.KeyIn.Right, 0u64), (.Right, 1), (.End, 3), (.Right, 3), (.Left, 2), (.Home, 0), (.Left, 0)
+    ] {
+        d.key(key)
+        assert d.page.at == .Some(want)
+    }
+    d.key(.Escape)
+    assert d.page.at is .None
+    d.key(.Left)
+    assert d.page.at == .Some(3)
+}
+test "VoiceOver hears a summary, and the values of a place that is looked at" {
+    let c = week(.Bar)
+    let debug = "Debug: from 4 s at Mon to 6 s at Thu, lowest 4 s at Mon, highest 9 s at Tue."
+    let release = "Release: from −2 s at Mon to 5 s at Wed, lowest −2 s at Mon, highest 5 s at Wed."
+    assert c.summary() == "Bar chart. $debug $release"
+    let d = desk(move c)
+    assert heard(d).contains("lowest 4 s at Mon")
+    d.say(.Look(.Some(2)))
+    assert heard(d).contains("Wed: Debug no value, Release 5 s")
+}
+test "the summary of nothing, of one value and of equal ones is short" {
+    let said: [(Vec<f64>, str); 4] = [
+        ([], "Line chart. No data."), ([std.f64.NAN], "Line chart. No data."), ([7.0], "Line chart. A: 7.")
+        ([7.0, 7.0, 7.0], "Line chart. A: 7 throughout.")
+    ]
+    for (values, want) in said {
+        let c = kit.charts.Chart { series: [kit.charts.Series { name: "A", values: values.clone() }] }
+        assert c.summary() == want
+        let d = desk(move c)
+        d.frames(2)
+        assert heard(d).contains(want)
+    }
+}
+test "the values stay inside the chart" {
+    assert kit.charts.beside(100.0, 80.0, 400.0) == 110.0
+    assert kit.charts.beside(350.0, 80.0, 400.0) == 260.0
+    assert kit.charts.beside(40.0, 390.0, 400.0) == 0.0
+}
+test "bars fit their place, and gaps go before the bars do" {
+    for n in [1u64, 2, 5, 40] {
+        for slot in [3.0f32, 20.0, 90.0] {
+            let (left, w, gap) = kit.charts.bar_places(50.0, slot, n)
+            let all = w * n.to_f32() + gap * (n - 1).to_f32()
+            assert w > 0.0 && w <= 24.0 && all <= slot * 0.73
+            assert (left + all / 2.0 - 50.0).abs() < 0.01
+        }
+    }
+}
+test "an area splits where it crosses zero" {
+    let (a, b) = (ui.canvas.Pt { x: 0.0, y: 10.0 }, ui.canvas.Pt { x: 10.0, y: 30.0 })
+    assert kit.charts.halves(a, b, 5.0).len() == 1
+    let two = kit.charts.halves(a, b, 20.0)
+    assert two.len() == 2 && two[0].1 == ui.canvas.Pt { x: 5.0, y: 20.0 }
+}

@@ -1,0 +1,67 @@
+/// Charts of every kind.
+namespace miso_ui.plots
+
+pub enum Msg { Look(u64, Option<u64>), Data }
+
+/// Which chart is looked at, and where.
+pub struct State { chart: u64 = 0, at: Option<u64> = .None, data: u64 = 0 }
+
+priv const WIDE: f32 = 520.0
+priv const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+priv const DATA: [str; 4] = ["A Year", "Below Zero", "A Thousand Values", "Nothing"]
+
+/// Made up, and the same every time: a slow wave with some noise on it.
+priv fn wave(n: u64, middle: f64, height: f64, seed: u64) -> Vec<f64> {
+    let noise = seed * 7919 + 17
+    let out: Vec<f64> = []
+    for i in 0..n {
+        noise = (noise * 1103515245 + 12345) % 2147483648
+        let t = i.to_f64() / n.to_f64() * 6.283 + seed.to_f64() * 1.3
+        out.push(middle + height * std.f64.sin(t) + height * 0.5 * (noise.to_f64() / 2147483648.0 - 0.5))
+    }
+    out
+}
+priv fn series(data: u64, count: u64) -> Vec<kit.charts.Series> {
+    let names = ["Search", "Edits", "Commands"]
+    let (n, middle, height): (u64, f64, f64) = match data {
+        0 => (12, 46.0, 18.0), 1 => (12, 4.0, 22.0), 2 => (1000, 460.0, 180.0), _ => (0, 0.0, 0.0)
+    }
+    [kit.charts.Series {
+        name: names[k].clone(), values: wave(n, middle - k.to_f64() * height * 0.7, height, k + 1)
+    } for k in 0..count]
+}
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = std.f32.min(miso_ui.shelf_width(w), WIDE)
+    miso_ui.shelf(mut v, "Values", 24.0, w, p) { mut v =>
+        kit.button(mut v, "data", DATA[s.data], kit.Button {}, p, .Data)
+    }
+    let labels: Vec<str> = match s.data {
+        0 | 1 => [one.clone() for one in MONTHS]
+        2 => ["${i + 1}" for i in 0..1000]
+        _ => []
+    }
+    let kinds: [(str, kit.charts.ChartKind, u64); 4] = [
+        ("Lines", .Line, 3), ("Area", .Area, 1), ("Bars", .Bar, 2), ("Stacked bars", .Stacked, 3)
+    ]
+    for i in 0..kinds.len {
+        let (name, kind, count) = kinds[i]
+        miso_ui.shelf(mut v, name, 200.0, w, p) { mut v =>
+            let c = kit.charts.Chart {
+                kind, labels: labels.clone(), series: series(s.data, count), unit: kit.charts.Unit { after: " ms" }
+            }
+            let at = if s.chart == i { s.at } else { Option<u64>.None }
+            kit.charts.chart(mut v, "chart", name, c, room, at, p) { at => .Look(i, at) }
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Look(chart, at) => {
+            s.chart = chart
+            s.at = at
+        }
+        .Data => s = State { data: (s.data + 1) % DATA.len }
+    }
+}
