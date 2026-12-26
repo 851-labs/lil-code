@@ -1443,6 +1443,9 @@ pub struct Shown {
     ghost_cap: u64
 }
 
+/// Letters of a one-line field that get a place without allocating. Only the ones in sight do.
+const SPOT_FLOOR: u64 = 256u64
+
 pub fn Shown.new(cap: u64) -> ui.engine.Shown {
     let rows_cap: u64 = cap * 2u64
     ui.engine.Shown {
@@ -1473,6 +1476,7 @@ pub fn Shown.new(cap: u64) -> ui.engine.Shown {
         field_slides: Vec.with_capacity<ui.engine.TextSlide>(sub_cap(cap, 8u64, cap))
         field_paints: Vec.with_capacity<ui.engine.PaintAt>(sub_cap(cap, 16u64, cap * 2u64))
         field_text: Vec.with_capacity<u8>(sub_cap(cap, 512u64, cap * 16u64))
+        field_spots: Vec.with_capacity<ui.engine.TextSpot>(sub_cap(cap, SPOT_FLOOR, SPOT_FLOOR))
         exiting_from: 0u32
         ghost_cap: cap
     }

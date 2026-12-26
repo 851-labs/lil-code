@@ -181,6 +181,7 @@ pub fn reserve_shown(mut s: ui.engine.Shown, cap: u64) {
     grow_vec(mut s.field_slides, reserve_floor(cap, 8u64, cap))
     grow_vec(mut s.field_paints, reserve_floor(cap, 16u64, cap * 2u64))
     grow_vec(mut s.field_text, reserve_floor(cap, 512u64, cap * 16u64))
+    grow_vec(mut s.field_spots, reserve_floor(cap, SPOT_FLOOR, SPOT_FLOOR))
     s.ghost_cap = cap
 }
 
