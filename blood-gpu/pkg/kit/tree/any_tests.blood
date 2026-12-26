@@ -122,3 +122,68 @@ test "the tree fits together whatever is filled, moved, renamed and taken away, 
         true
     }
 }
+
+test "a drawn tree fits together while it is scrolled, dragged, renamed and filled" {
+    verify.property(seed: 874, trials: 200) { mut t =>
+        let d = project(Options { joins: t.pick(3) == 0 })
+        for id in ["a", "b", "c"] {
+            d.page.tree.fill(any_folder(mut t, d.page.tree), [
+                Node { folder: true, ..Node.file(id, id) }, Node.file("$id 1", "$id 1"), Node.file("$id 2", "$id 2")
+                Node.file("$id 3", "$id 3"), Node.file("$id 4", "$id 4"), Node.file("$id 5", "$id 5")
+            ])
+            d.page.tree.set_open(id, true)
+        }
+        d.redraw()
+        let down = false
+        for _ in 0..t.pick(30) {
+            let (x, y) = (t.pick(W.to_u64()).to_f32(), t.pick(H.to_u64()).to_f32())
+            let does = t.pick(12)
+            t.show("does", does)
+            match does {
+                0 => d.page.tree.fill(any_folder(mut t, d.page.tree), some(mut t))
+                1 => d.page.tree.remove([any_id(mut t)])
+                2 => d.page.tree.set_open(any_id(mut t), t.bool())
+                3 | 4 => d.send(.Wheel { x: 80.0, y, dy: t.pick(400).to_f32() - 150.0, precise: true })
+                5 => if !down {
+                    d.send(.Down { x, y })
+                    d.send(.Move { x: x + 9.0, y: y + 2.0 })
+                    down = true
+                }
+                6 => d.send(.Move { x, y })
+                7 => if down {
+                    d.send(.Up { x, y })
+                    down = false
+                }
+                8 => {
+                    let keys: [ui.KeyIn; 7] = [.Up, .Down, .Left, .Right, .Enter, .End, .Escape]
+                    d.key(keys[t.pick(7)])
+                }
+                9 => d.kind(any_id(mut t))
+                10 => if !down { d.click_at(x, y) }
+                _ => d.wait(t.pick(400))
+            }
+            if t.bool() { d.redraw() }
+            let s: view State = d.page.tree
+            let wrong = fault(s)
+            let last = -1.0f32
+            for k in s.kept(d.scene.now_ns) {
+                if k.row >= s.nodes.lines.len() || k.y <= last - ROW { wrong = "kept" }
+                last = k.y
+            }
+            if !wrong.is_empty() {
+                t.show("wrong", wrong)
+                return false
+            }
+        }
+        if down { d.send(.Up { x: 1.0, y: 1.0 }) }
+        d.key(.Escape)
+        d.wait(1500)
+        // Only a folder that waits for what it holds may turn its spinner.
+        let waits = d.page.tree.nodes.lines.any({ l =>
+            let e: view Entry = d.page.tree.nodes.all[l.node]
+            e.node.folder && e.open && e.stock is .Asked { .. }
+        })
+        t.show("wakes", if d.scene.wants_frame() { 1u64 } else { 0u64 })
+        d.page.carry.held() is .None && (waits || !d.scene.wants_frame())
+    }
+}
