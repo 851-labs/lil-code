@@ -38,6 +38,16 @@ Lock {
       deps: ["ansi", "html"]
     }
     LockedDep {
+      name: "pty"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.23"
+      commit: "f3fc22cb0beab5bef698feaf274a7d472deb61af"
+      hash: "blake3:83ecdd1ea3ff38fc2a168a293a41498b8dab920b250058bb2eb304ee48543430"
+      path: "pkg/pty"
+      allow_ffi: true
+    }
+    LockedDep {
       name: "schedule"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"

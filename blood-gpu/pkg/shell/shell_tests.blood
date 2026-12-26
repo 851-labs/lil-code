@@ -1,0 +1,98 @@
+/// The service with harmless programs of the system, and its test layer.
+namespace shell
+
+/// Takes events until the program ended. Answers what it wrote, and how it ended.
+priv fn finish(id: Id, wrote: str) -> (str, Option<Exit>) needs { Shell, std.tasks.Tasks } {
+    let out = wrote.clone()
+    // Ten seconds at most.
+    for _ in 0..1000 {
+        for heard in Shell.take() {
+            if heard.id != id { continue }
+            match heard.event {
+                .Output(bytes) => out.push(std.text.from_utf8_lossy(bytes))
+                .Ended(exit) => return (move out, .Some(exit))
+                .Failed(why) => return ("failed: $why", .None)
+            }
+        }
+        std.tasks.sleep(std.time.millis(10)) ?? ()
+    }
+    (move out, .None)
+}
+/// Takes output until `words` is in it.
+priv fn until(words: str) -> str needs { Shell, std.tasks.Tasks } {
+    let out = ""
+    for _ in 0..1000 {
+        for heard in Shell.take() { if heard.event is .Output(bytes) { out.push(std.text.from_utf8_lossy(bytes)) } }
+        if out.contains(words) { break }
+        std.tasks.sleep(std.time.millis(10)) ?? ()
+    }
+    out
+}
+priv fn command(program: str, args: Vec<str>) -> Command {
+    Command { program: program.clone(), args: args.clone(), folder: "/" }
+}
+priv const SMALL: Size = Size { cols: 40, rows: 10 }
+
+test "programs run on a terminal, hear what is typed and its size, and end" {
+    provide { std.tasks.PoolTasks, std.sys.Poll.Live, Bell.Silent, pty.PtySys, std.os.Libc } {
+        let hub = Hub.open()?
+        scope {
+            let work = fork { serve(hub) }
+            provide { Shell.Live(hub) } {
+                let echo = Shell.open(command("/bin/echo", ["hello", "there"]), SMALL)
+                assert finish(echo, "") == ("hello there\r\n", .Some(.Code(0)))
+
+                // `stty` can only tell the size of a terminal.
+                let size = Shell.open(command("/bin/stty", ["size"]), SMALL)
+                assert finish(size, "") == ("10 40\r\n", .Some(.Code(0)))
+
+                let cat = Shell.open(command("/bin/cat", []), SMALL)
+                Shell.write(cat, "a line\r")
+                let wrote = until("a line\r\na line\r\n")
+                Shell.resize(cat, Size { cols: 80, rows: 24 })
+                Shell.write(cat, "\u{4}")
+                assert finish(cat, wrote) .1 == .Some(.Code(0)) && wrote.contains("a line\r\na line\r\n")
+
+                let gone = Shell.open(command("/bin/cat", []), SMALL)
+                Shell.close(gone)
+                assert finish(gone, "").1 == .Some(.Signal(1))
+
+                let none = Shell.open(command("/nowhere/program", []), SMALL)
+                assert finish(none, "").0.starts_with("failed: ")
+
+                // More than fits between the two at once.
+                let many = Shell.open(command("/usr/bin/seq", ["1", "100000"]), SMALL)
+                let (numbers, end) = finish(many, "")
+                assert end == .Some(.Code(0))
+                // The system writes some returns twice when the terminal is full.
+                let lines = numbers.replace("\r", "").split("\n")
+                assert lines.len() == 100_001
+                for i in 0..100_000 { assert lines[i] == "${i + 1}" }
+
+                // One that still runs ends with the hub.
+                let _ = Shell.open(command("/bin/cat", []), SMALL)
+            }
+            hub.finish()
+            std.tasks.Task.join_ok(move work)
+        }
+        hub.close()
+    }
+}
+
+test "the test layer notes what is asked and answers what the test says" {
+    let board = std.sync.Mutex.new(Board.new())
+    provide { Shell.Test(board) } {
+        let run = Command { program: "/bin/sh" }
+        let id = Shell.open(run, SMALL)
+        Shell.write(id, "ls\r")
+        Shell.close(id)
+        assert board.with({ mut b => b.take_asked() })
+            == [.Open { id, command: run, size: SMALL }, .Write { id, text: "ls\r" }, .Close(id)]
+        let first = board.with { mut b => b.tell(id, .Output(b"hi".to_vec())) }
+        let second = board.with { mut b => b.tell(id, .Ended(.Code(0))) }
+        assert first && !second
+        let heard = Shell.take()
+        assert heard.len() == 2 && heard[1].event is .Ended(.Code(0)) && Shell.take().is_empty()
+    }
+    let _ = std.sync.Mutex.into_inner(move board)
+}

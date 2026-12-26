@@ -18,6 +18,7 @@ Each package uses only those below it. `./b style` compares both tables here wit
 | `pkg/core` | The names that every feature shares: the server's IDs, and tickets for answers | nothing |
 | `pkg/text` | Markdown and source highlighting, without drawing | nothing |
 | `pkg/terminal` | What command-line programs write, and the screen of a terminal, without drawing | nothing |
+| `pkg/shell` | Programs on a pseudo-terminal, as a service. No app uses it yet | nothing |
 | `pkg/appkit` | AppKit's own colors and fonts, to hold the tokens against | nothing |
 | `pkg/ui` | The engine: layout, text, input, motion, accessibility, the Metal renderer and the macOS host | `abi` |
 

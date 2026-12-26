@@ -1,0 +1,223 @@
+/// The programs themselves. One task has all of them, and waits until one writes or the app asks for something.
+namespace shell
+
+/// What the app and that task share.
+pub struct Hub {
+    priv board: Mutex<Board>
+    priv waker: std.sys.Waker
+    /// What `serve` waits with. It takes it from here, since a task can't be given it.
+    priv queue: Mutex<Option<std.sys.Poller>>
+}
+
+pub fn Hub.open() -> Hub needs { std.sys.Poll } fails { std.sys.IoError } {
+    let queue = std.sys.Poll.open()?
+    let waker = queue.waker(std.sys.Token { raw: 0 })?
+    Hub { board: std.sync.Mutex.new(Board.new()), waker: move waker, queue: std.sync.Mutex.new(.Some(move queue)) }
+}
+/// Closes every terminal. `serve` returns once the programs ended.
+pub fn Hub.finish(h: Hub) {
+    h.board.with { mut b => b.finished = true }
+    h.waker.wake()
+}
+/// After `serve` returned.
+pub fn Hub.close(move h: Hub) {
+    let Hub { board, waker, queue } = move h
+    let _ = std.sync.Mutex.into_inner(move queue)
+    let _ = std.sync.Mutex.into_inner(move board)
+    std.sys.Waker.release(move waker)
+}
+
+pub layer Shell.Live(hub: view Hub): Shell {
+    fn open(command: Command, size: Size) -> Id {
+        let id = hub.board.with { mut b => b.open(command, size) }
+        hub.waker.wake()
+        id
+    }
+    fn write(id: Id, text: str) { hub.ask(.Write { id, text: text.clone() }) }
+    fn resize(id: Id, size: Size) { hub.ask(.Resize { id, size }) }
+    fn close(id: Id) { hub.ask(.Close(id)) }
+    fn take() -> Vec<Heard> {
+        let (heard, held) = hub.board.with { mut b =>
+            let held = b.unread >= MOST_UNREAD
+            (b.take(), held)
+        }
+        if held { hub.waker.wake() }
+        move heard
+    }
+}
+priv fn Hub.ask(h: Hub, move asked: Asked) {
+    h.board.with { mut b => b.ask(move asked) }
+    h.waker.wake()
+}
+
+/// A program that writes faster than the app reads has to wait from here on.
+priv const MOST_UNREAD: u64 = 4_000_000
+/// How much one program may write before it is the next one's turn.
+priv const ONE_TURN: u64 = 256_000
+/// How long a program has to end after its terminal closed.
+priv const GRACE_NS: u64 = 2_000_000_000
+/// How often to look whether it did. Nothing tells the queue.
+priv const LOOK_NS: u64 = 10_000_000
+
+priv linear struct Running {
+    id: Id
+    pty: pty.Pty
+    fd: i32
+    /// Typed, and not read by the program yet.
+    typed: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// What the queue watches it for.
+    watched: std.sys.Interest = std.sys.Interest.empty()
+    /// The app closed it.
+    closed: bool = false
+    /// It has to end by then, since its terminal is closed on either side.
+    due: Option<u64> = .None
+}
+
+/// Runs what is asked for until `Hub.finish`. It needs a thread to itself.
+pub fn serve(hub: Hub) needs { std.sys.Poll, Bell, pty.PtySys, std.os.Libc } {
+    let .Some(queue) = hub.queue.with({ mut q => std.mem.replace(mut q, .None) }) else { return }
+    let all: Vec<Running> = []
+    let ready: Vec<std.sys.PollEvent> = []
+    loop {
+        let (asked, finished, held) = hub.board.with { mut b =>
+            (b.take_asked(), b.finished, b.unread >= MOST_UNREAD)
+        }
+        for one in move asked { hub.answer(mut all, move one) }
+        if finished { for i in 0..all.len() { all[i].hang_up() } }
+        let i: u64 = 0
+        while i < all.len() {
+            all[i].write_on()
+            // Someone who closed it reads nothing any more, so it has to go on for it to end.
+            if !held || all[i].closed { hub.read_on(mut all[i]) }
+            if all[i].exit() is .Some(exit) {
+                let gone = all.swap_remove(i) ?? break
+                hub.end(mut queue, move gone, exit)
+            } else {
+                all[i].watch(mut queue, held)
+                i += 1
+            }
+        }
+        if finished && all.is_empty() { break }
+        let ending = all.find_index({ r => r.due is .Some(_) }) is .Some(_)
+        // Without a queue there is no telling when to go on, so it looks now and then.
+        let _ = std.sys.Poll.wait(mut queue, mut ready, if ending { .Some(LOOK_NS) } else { .None }) ?? 0
+    }
+    for r in move all { hub.end(mut queue, move r, .Unknown) }
+    std.sys.Poll.close(mut queue) ?? ()
+}
+
+priv fn Hub.tell(h: Hub, id: Id, move event: Event) needs { Bell } {
+    if h.board.with({ mut b => b.tell(id, move event) }) { Bell.ring() }
+}
+
+priv fn Hub.answer(h: Hub, mut all: Vec<Running>, move asked: Asked) needs { Bell, pty.PtySys, std.os.Libc } {
+    match move asked {
+        .Open { id, command, size } => match try start(id, command, size) {
+            .Ok(r) => all.push(move r)
+            .Err(e) => h.tell(id, .Failed("$e"))
+        }
+        .Write { id, text } => if place(all, id) is .Some(i) { all[i].typed.push_str(text) }
+        .Resize { id, size } => if place(all, id) is .Some(i) { all[i].pty.resize(cells(size)) ?? () }
+        .Close(id) => if place(all, id) is .Some(i) { all[i].hang_up() }
+    }
+}
+priv fn place(all: Vec<Running>, id: Id) -> Option<u64> { all.find_index({ r => r.id == id }) }
+
+priv fn cells(size: Size) -> pty.WinSize {
+    pty.WinSize.new(within_u16(size.rows), within_u16(size.cols))
+}
+priv fn within_u16(n: u64) -> u16 { std.num.clamp(n, 1, 65_535).to_u16() }
+
+priv fn start(
+    id: Id, command: Command, size: Size,
+) -> Running needs { pty.PtySys, std.os.Libc } fails { std.sys.IoError } {
+    let set: Vec<(str, str)> = [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")]
+    for pair in command.set { set.push(pair.clone()) }
+    let options = pty.SpawnOptions {
+        cwd: command.folder.clone(), env: .Overlay { set, unset: [] }, size: cells(size)
+    }
+    let p = pty.Pty.spawn(command.program, command.args, options)?
+    let fd = match p.wait_handle() { .PosixFd(fd) => fd, .WindowsPipe(_) => -1 }
+    // A program that reads nothing must not hold up the others.
+    let own = std.os.from_raw(fd)
+    let set = try std.os.set_nonblocking(own)
+    let _ = std.os.into_raw(move own)
+    if set is .Err(e) {
+        let _ = pty.Pty.kill_and_close(move p)
+        fail std.sys.io_of(e.code, command.program)
+    }
+    Running { id, pty: move p, fd }
+}
+
+priv fn Running.hang_up(mut r: Running) needs { pty.PtySys } {
+    if r.closed { return }
+    r.closed = true
+    r.typed.clear()
+    r.due = .Some(std.perf.now_ns() + GRACE_NS)
+    // If it is gone already, `exit` finds out.
+    r.pty.signal(.Hangup) ?? ()
+}
+
+priv fn Running.write_on(mut r: Running) needs { pty.PtySys, std.os.Libc } {
+    while !r.typed.is_empty() {
+        match try r.pty.write_some(r.typed.view_of()) {
+            .Ok(n) => r.typed.consume(n)
+            .Err(e) => {
+                // Nobody will read it.
+                if !(e.kind is .WouldBlock) { r.typed.clear() }
+                return
+            }
+        }
+    }
+}
+
+priv fn Hub.read_on(h: Hub, mut r: Running) needs { Bell, pty.PtySys, std.os.Libc } {
+    let bytes = std.bytes.Bytes.new()
+    while !r.pty.is_eof() && bytes.len() < ONE_TURN {
+        if (try r.pty.read_some(mut bytes)) is .Err(e) {
+            // Any other failure is for good, as the end is.
+            if !(e.kind is .WouldBlock) && r.due is .None { r.due = .Some(std.perf.now_ns()) }
+            break
+        }
+    }
+    if r.pty.is_eof() && r.due is .None { r.due = .Some(std.perf.now_ns() + GRACE_NS) }
+    if !bytes.is_empty() && !r.closed { h.tell(r.id, .Output(bytes.view_of().to_vec())) }
+}
+
+/// How it ended, if it did.
+priv fn Running.exit(mut r: Running) -> Option<Exit> needs { pty.PtySys } {
+    let .Some(due) = r.due else { return .None }
+    if r.pty.try_wait() is .Some(status) { return .Some(exit_of(status)) }
+    if std.perf.now_ns() < due { .None } else { .Some(.Unknown) }
+}
+priv fn exit_of(status: pty.ExitStatus) -> Exit {
+    match status { .Exited(code) => .Code(code), .Signaled(signal) => .Signal(signal), .Unknown => .Unknown }
+}
+
+/// Lets go of a program that ended, or kills it.
+priv fn Hub.end(
+    h: Hub, mut queue: std.sys.Poller, move r: Running, exit: Exit,
+) needs { std.sys.Poll, Bell, pty.PtySys, std.os.Libc } {
+    let Running { id, pty: p, fd, watched, .. } = move r
+    if !watched.is_empty() { std.sys.Poll.deregister(mut queue, fd) ?? () }
+    let status = pty.Pty.kill_and_close(move p)
+    h.tell(id, .Ended(if exit is .Unknown { exit_of(status) } else { exit }))
+}
+
+priv fn Running.watch(mut r: Running, mut queue: std.sys.Poller, held: bool) needs { std.sys.Poll } {
+    let wanted = std.sys.Interest.empty()
+    if !r.pty.is_eof() && (!held || r.closed) { wanted = wanted.with(.Readable) }
+    if !r.typed.is_empty() { wanted = wanted.with(.Writable) }
+    if wanted == r.watched { return }
+    let token = std.sys.Token { raw: r.id.number }
+    let done = if wanted.is_empty() {
+        try std.sys.Poll.deregister(mut queue, r.fd)
+    } else if r.watched.is_empty() {
+        try std.sys.Poll.register(mut queue, r.fd, token, wanted)
+    } else {
+        try std.sys.Poll.modify(mut queue, r.fd, token, wanted)
+    }
+    // Unwatched it would never be heard of again.
+    if done is .Err(_) && r.due is .None { r.due = .Some(std.perf.now_ns()) }
+    r.watched = wanted
+}

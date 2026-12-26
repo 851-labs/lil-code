@@ -1,0 +1,8 @@
+/// Programs on a pseudo-terminal of this Mac.
+Package {
+    name: "shell"
+    caps: [.Clock, .Scheduler]
+    deps: [Dep { name: "pty", source: .Blood, allow_ffi: true }]
+    // For `std.os.Libc`. There is no C here.
+    ffi: Ffi {}
+}
