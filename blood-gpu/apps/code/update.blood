@@ -11,6 +11,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
     }
     let locked = s.is_moving()
     for f in mut s.project.files { f.text.options.read_only = locked }
+    s.project.explorer.tree.mark_current(s.project.shown)
     s.show_bar(mut cmds)
     move cmds
 }
@@ -24,7 +25,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs 
         }
         .Size(w) => {
             s.wide = w
-            s.slide.put(kit.panes.Widths { left: s.side_target() })
+            s.slide.put(kit.panes.Widths { right: s.side_target() })
         }
         .Heard(all) => for heard in move all { s.hear(move heard, mut cmds) }
         .Do(act) => s.act(act, mut cmds)
@@ -54,11 +55,11 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs 
         .Grip(m) => match s.grip.on(m) {
             .Some(.To(w)) => {
                 s.side_width = w
-                s.slide.put(kit.panes.Widths { left: s.side_target() })
+                s.slide.put(kit.panes.Widths { right: s.side_target() })
             }
             .Some(.Reset) => {
                 s.side_width = SIDE_WIDTH
-                s.slide.go(kit.panes.Widths { left: s.side_target() }, cmds.now())
+                s.slide.go(kit.panes.Widths { right: s.side_target() }, cmds.now())
             }
             .None => {}
         }
@@ -92,7 +93,14 @@ priv fn State.in_project(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) ne
         }
         .Quick(m) => if s.project.quick.on(move m, mut cmds) is .Some(path) { s.show(path, true, mut cmds) }
         .Strip(m) => match move s.project.strip.on(mut s.project.carry, move m, mut cmds) {
-            .Some(.Select(id)) => s.show(id, false, mut cmds)
+            .Some(.Select(id)) => {
+                // A second click keeps the file, as on its row.
+                let now = cmds.now()
+                let twice = s.pressed is .Some((was, at)) && was == id && now - at <= ui.DOUBLE_CLICK_NS
+                if twice && s.project.at(id) is .Some(i) { s.project.files[i].preview = false }
+                s.pressed = .Some((id.clone(), now))
+                s.show(id, false, mut cmds)
+            }
             .Some(.Close(id)) => s.leave(.Tab(move id), mut cmds)
             .Some(.Menu(id)) => cmds.context_menu(s.project.tab_menu(id))
             .Some(.Place { id, to }) => if s.project.at(id) is .Some(i) {
@@ -171,7 +179,7 @@ fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs { model.proje
 }
 priv fn State.toggle_side(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.side = !s.side
-    s.slide.go(kit.panes.Widths { left: s.side_target() }, cmds.now())
+    s.slide.go(kit.panes.Widths { right: s.side_target() }, cmds.now())
     if !s.side && s.shown() is .Some(f) && f.body is .Code { s.wants = .Some(code_id(f.path)) }
 }
 priv fn State.step_tab(mut s: State, ahead: bool, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {

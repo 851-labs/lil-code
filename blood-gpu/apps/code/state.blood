@@ -53,12 +53,14 @@ pub struct State {
 
     /// Without a root there is none, and the window shows the chooser.
     project: Project = Project {}
+    /// The tab that was pressed last, and when.
+    pressed: Option<(str, u64)> = .None
     /// The trees of projects that were open before, by folder.
     shelf: Vec<(str, Explorer)> = []
 
     side: bool = true
     side_width: f32 = SIDE_WIDTH
-    slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: SIDE_WIDTH })
+    slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { right: SIDE_WIDTH })
     grip: kit.panes.Divider = kit.panes.Divider.new()
 
     leaving: Option<Leave> = .None

@@ -43,14 +43,18 @@ pub fn Divider.on(mut d: Divider, m: DividerMsg) -> Option<Resize> {
 }
 
 /// The pane a grip resizes: which side it is on, how wide it is now, and how narrow and wide it gets.
-@derive(Copy) pub struct Span { pub edge: Edge, pub w: f32, pub min: f32, pub max: f32 }
+@derive(Copy) pub struct Span {
+    pub edge: Edge, pub w: f32, pub min: f32, pub max: f32
+    /// A sidebar is called so at either edge.
+    pub sidebar: bool = false
+}
 
 /// The grip, `GRIP` wide and as tall as the open container, with a hairline in its middle. A
 /// double-click brings the usual width back; so does Return.
 pub fn divider<Msg>(
     mut v: ui.View<Msg>, key: str, d: Divider, s: Span, p: kit.Palette, send: |DividerMsg| -> Msg
 ) {
-    let Span { edge, w, min, max } = s
+    let Span { edge, w, min, max, sidebar } = s
     let id = v.scope_id().child(key)
     let dir: f32 = if edge is .Leading { 1.0 } else { -1.0 }
     let g = v.open_stack(key, ui.Box { w: .Fixed(GRIP), h: .Fill })
@@ -63,7 +67,7 @@ pub fn divider<Msg>(
     v.decorative()
     v.end(move g)
     v.describe_role(.Splitter)
-    v.describe_name("Resize ${edge.pane()}")
+    v.describe_name("Resize ${if sidebar { "sidebar" } else { edge.pane() }}")
     v.describe_u64(0u8, std.f32.round(w).to_u64())
     if v.is_hovered(id) || d.is_held() { v.pointer(.ResizeEW) }
     v.on_input { move e =>

@@ -6,7 +6,7 @@
 enum {
     LOOK_DARK = 1u, LOOK_CONTRAST = 2u, LOOK_REDUCE_MOTION = 4u, LOOK_REDUCE_TRANSPARENCY = 8u,
     LOOK_OVERLAY_SCROLLERS = 16u, LOOK_SCROLLER_JUMPS = 32u, LOOK_KEY = 64u, LOOK_ACTIVE = 128u,
-    LOOK_KEYBOARD_NAVIGATION = 256u, LOOK_DIFFERENTIATE = 512u,
+    LOOK_KEYBOARD_NAVIGATION = 256u, LOOK_DIFFERENTIATE = 512u, LOOK_FULL_SCREEN = 1024u,
     LOOK_READ = 1u << 31,
 };
 enum { LOOK_COLORS = 32 };
@@ -63,7 +63,8 @@ static void *g_look_context = &g_look_context;
     NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
     SEL changed = @selector(changed:);
     for (NSNotificationName n in @[ NSWindowDidBecomeKeyNotification, NSWindowDidResignKeyNotification,
-                                    NSWindowDidBecomeMainNotification, NSWindowDidResignMainNotification ]) {
+                                    NSWindowDidBecomeMainNotification, NSWindowDidResignMainNotification,
+                                    NSWindowDidEnterFullScreenNotification, NSWindowDidExitFullScreenNotification ]) {
         [nc addObserver:self selector:changed name:n object:win];
     }
     for (NSNotificationName n in @[ NSSystemColorsDidChangeNotification, NSPreferredScrollerStyleDidChangeNotification,
@@ -103,7 +104,7 @@ static void *g_look_context = &g_look_context;
 static const char g_look_observer_key;
 
 // MISO_LOOK forces options for captures and tests, separated by commas: contrast, reduce-motion,
-// reduce-transparency, differentiate, legacy-scrollers, inactive. System colors keep their real values.
+// reduce-transparency, differentiate, legacy-scrollers, inactive, full-screen. System colors keep their real values.
 static bool look_forced(const char *word) {
     const char *all = getenv("MISO_LOOK");
     size_t n = strlen(word);
@@ -186,6 +187,8 @@ uint64_t blood_ui_look(uint64_t host, float *out, uint64_t count) {
             if (win.isKeyWindow || (win.isMainWindow && NSApp.isActive)) flags |= LOOK_ACTIVE;
         }
         if (front) flags |= LOOK_KEY | LOOK_ACTIVE;
+
+        if ((win.styleMask & NSWindowStyleMaskFullScreen) || look_forced("full-screen")) flags |= LOOK_FULL_SCREEN;
 
         // Without a screen every Mac looks the same.
         NSWorkspace *ws = s->headless ? nil : NSWorkspace.sharedWorkspace;

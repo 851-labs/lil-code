@@ -125,9 +125,15 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, f: Frame, r: kit.list.Shown) {
     let flags = if !n.folder { 0u8 } else if e.open { ui.EXPANDED } else { ui.COLLAPSED }
     let words = n.mark.words()
     let level = "level ${l.depth + 1}"
-    r.say(mut v, name, flags, if words.is_empty() { level } else { "$words, $level" })
+    let current = !r.chosen && !s.current.is_empty() && n.id == s.current
+    let said = if words.is_empty() { level } else { "$words, $level" }
+    r.say(mut v, name, flags, if current { "shown, $said" } else { said })
+    if current {
+        let look = ui.Style { bg: .Some(p.fill), radius: p.m.radii.control }
+        kit.ornament(mut v, "current", ui.Rect.new(kit.SPACE_XS, 0.0, r.w - kit.SPACE_XS * 2.0, r.h), look) { mut _v => }
+    }
     r.fill(mut v, p, kit.SPACE_XS)
-    if r.chosen || r.hovered || r.ringed {
+    if r.chosen || r.hovered || r.ringed || current {
         // They lie over the fill, which is a box of its own.
         let over = v.open_stack("guides", ui.Box { w: .Fill, h: .Fill })
         draw_guides(mut v, f, r, l.depth)

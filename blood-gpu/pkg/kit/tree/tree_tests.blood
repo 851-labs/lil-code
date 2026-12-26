@@ -312,3 +312,17 @@ test "a name being typed is judged again when a file with that name arrives" {
     d.key(.Enter)
     assert d.page.said == ["make new.ts in src/"]
 }
+
+test "the file on screen stays marked beside the chosen row, and VoiceOver says so" {
+    let d = project(Options {})
+    let rows = ui.key("page").child("tree").child("box").child("rows")
+    for path in ["notes.txt", "", "src/"] {
+        d.page.tree.mark_current(path)
+        d.click("src")
+        d.frames(4)
+        let said = [d.scene.a11y.speak(rows.child("row").index(id.hash())) for id in ["notes.txt", "src/"]]
+        assert said[0].contains("notes.txt") && said[0].contains("shown, ") == (path == "notes.txt")
+        // The chosen row looks chosen, and no more.
+        assert said[1].contains("selected") && !said[1].contains("shown, ")
+    }
+}

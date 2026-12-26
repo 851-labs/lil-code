@@ -101,6 +101,8 @@ pub struct Look {
     active: bool = true
     /// Keyboard Navigation: Tab goes through every control, and not only through text and lists.
     keyboard_navigation: bool = true
+    /// The window fills its screen, without the close, minimize and zoom buttons in its corner.
+    full_screen: bool = false
     /// How soon a second press has to come to make a double click.
     double_click_ns: u64 = ui.DOUBLE_CLICK_NS
     colors: ui.SystemColors
@@ -149,7 +151,7 @@ fn Look.from_host(flags: u64, c: [f32]) -> ui.Look {
     ui.Look {
         dark: (flags & 1) != 0, contrast: (flags & 2) != 0, reduce_motion: (flags & 4) != 0, reduce_transparency: (flags & 8) != 0
         overlay_scrollers: (flags & 16) != 0, scroller_jumps: (flags & 32) != 0, key: (flags & 64) != 0, active: (flags & 128) != 0
-        differentiate: (flags & 512) != 0, keyboard_navigation: (flags & 256) != 0, double_click_ns: (flags >> 32) * 1_000_000
+        differentiate: (flags & 512) != 0, keyboard_navigation: (flags & 256) != 0, full_screen: (flags & 1024) != 0, double_click_ns: (flags >> 32) * 1_000_000
         colors: ui.SystemColors {
             label: nth(c, 0), secondary_label: nth(c, 1), tertiary_label: nth(c, 2), quaternary_label: nth(c, 3), text: nth(c, 4), placeholder_text: nth(c, 5)
             disabled_control_text: nth(c, 6), link: nth(c, 7), separator: nth(c, 8), window_background: nth(c, 9), text_background: nth(c, 10)

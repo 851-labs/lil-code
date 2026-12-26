@@ -41,6 +41,8 @@ pub struct State {
     /// The closed folder under what the hand holds, and which wait for it is on.
     priv aim: Option<Ref> = .None
     priv wait: u64 = 0
+    /// The id of the file that the window shows.
+    priv current: str = ""
 }
 
 @derive(Copy, Eq) enum Naming { Old(u64), New { folder: bool } }
@@ -96,6 +98,9 @@ pub enum Out {
     /// `State.dragged` has all of it.
     Dropped { to: Option<str> }
 }
+
+/// Marks the row of the file that the window shows, softly, whatever row is chosen. "" marks none.
+pub fn State.mark_current(mut s: State, id: str) { if s.current != id { s.current = id.clone() } }
 
 pub fn State.new(name: str, move o: Options = Options {}) -> State {
     let habits = kit.list.Habits { many: o.many, drags: o.drags, pad: kit.SPACE_XS }
