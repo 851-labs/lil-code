@@ -73,8 +73,9 @@ priv fn test_list(s: TestPage, mut v: ui.View<TestMsg>, n: u64, items: [str]) {
     let id = v.scope_id().child(key)
     v.col(key, ui.Box { w: .Fixed(80.0), h: .Fixed(200.0) }) { mut v =>
         for i in items {
-            v.button_box(i, i, .Fill, .Fixed(ROW), .none(), .Open(i.clone()))
-            grab(mut v, s.carry, i, .Click(.Open(i.clone()))) { move m => .Carry(move m) }
+            v.row(i, ui.Box { h: .Fixed(ROW) }) { mut v => v.text("words", i, .none()) }
+            v.on_click(.Open(i.clone()))
+            grab(mut v, v.scope_id().child(i), s.carry, i, .Click(.Open(i.clone()))) { move m => .Carry(move m) }
         }
     }
     if s.carry.over(mut v, id) is .Some(at) && s.carry.held() is .Some(h) {
@@ -121,4 +122,29 @@ test "a click opens, Escape puts back, and a drop outside says so" {
     d.send(.Up { x: 120.0, y: 250.0 })
     d.frames(2)
     assert d.page.lost == "b" && d.page.lists.0 == ["a", "b", "c"]
+}
+
+test "after Escape the hand holds nothing until the next press" {
+    let d = page()
+    drag(mut d, (10.0, 10.0), (190.0, 5.0))
+    d.key(.Escape)
+    d.send(.Move { x: 192.0, y: 6.0 })
+    assert d.page.carry.held() is .None
+    d.send(.Move { x: 11.0, y: 11.0 })
+    d.send(.Up { x: 11.0, y: 11.0 })
+    d.frames(2)
+    assert d.page.lists.1 == ["d"] && d.page.opened == "" && d.page.lost == ""
+    drag(mut d, (10.0, 10.0), (190.0, 5.0))
+    assert d.page.carry.holds("a")
+}
+
+test "a drag ends when its item goes" {
+    let d = page()
+    drag(mut d, (10.0, 10.0), (190.0, 5.0))
+    d.page.lists.0.retain({ x => x != "a" })
+    d.redraw()
+    d.send(.Move { x: 192.0, y: 6.0 })
+    d.send(.Up { x: 192.0, y: 6.0 })
+    d.frames(3)
+    assert d.page.carry.held() is .None && d.page.lists.1 == ["d"]
 }

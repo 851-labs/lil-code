@@ -7,7 +7,7 @@
 ///
 /// ```blood
 /// // On an item, after its box is closed:
-/// kit.reorder.grab(mut v, s.carry, item.id, .Click(.Open(item.id.clone()))) { move m => .Carry(move m) }
+/// kit.reorder.grab(mut v, node, s.carry, item.id, .Click(.Open(item.id.clone()))) { move m => .Carry(move m) }
 /// // In each place that takes items, `id` being its own box:
 /// if s.carry.over(mut v, id) is .Some(at) {
 ///     let to = kit.reorder.landing(slots, from, at.lead(.Down), at.lead(.Down) + h)
@@ -103,23 +103,32 @@ pub fn Held.rect(h: Held) -> ui.Rect { ui.Rect.new(h.x - h.grab_x, h.y - h.grab_
     priv held: Option<Held> = .None
     /// The hand let go, and the next frame says over what.
     priv dropped: bool = false
+    /// Escape put this item back, and the button is still down.
+    priv spent: Option<str> = .None
+    /// The node with the press. Without it nobody would hear the button go up. `ui.NO_KEY` for a source that
+    /// watches over its press itself, as a list does.
+    priv node: ui.Id = ui.NO_KEY
     /// When a list last scrolled under it.
     priv crept: u64 = 0
 }
 pub fn Carry.new() -> Carry { Carry {} }
 
 @derive(Eq) pub enum CarryMsg {
-    Lift { id: str, from: ui.Rect, start_x: f32, start_y: f32, x: f32, y: f32 }
+    Lift { id: str, node: ui.Id, from: ui.Rect, start_x: f32, start_y: f32, x: f32, y: f32 }
     Move { x: f32, y: f32 }
     Drop { x: f32, y: f32 }
     Cancel
+    /// Escape: puts it back while the button is still down.
+    PutBack
     Creep { scroll: ui.Id, axis: Axis, offset: f32, pull: f32, now: u64 }
 }
 
 pub fn Carry.on<Msg>(mut c: Carry, move m: CarryMsg, mut cmds: ui.Cmds<Msg>) {
     match move m {
-        .Lift { id, from, start_x, start_y, x, y } => {
+        .Lift { id, node, from, start_x, start_y, x, y } => {
             c.dropped = false
+            c.spent = .None
+            c.node = node
             c.held = .Some(Held { id: move id, from, grab_x: start_x - from.x, grab_y: start_y - from.y, x, y })
         }
         .Move { x, y } => c.go(x, y)
@@ -127,7 +136,11 @@ pub fn Carry.on<Msg>(mut c: Carry, move m: CarryMsg, mut cmds: ui.Cmds<Msg>) {
             c.go(x, y)
             c.dropped = c.held is .Some(_)
         }
-        .Cancel => { let _ = c.take() }
+        .Cancel => {
+            c.spent = .None
+            let _ = c.take()
+        }
+        .PutBack => if c.take() is .Some(h) { c.spent = .Some(h.id.clone()) }
         .Creep { scroll, axis, offset, pull, now } => {
             let since = now.saturating_sub(c.crept)
             c.crept = now
@@ -168,10 +181,16 @@ pub fn Carry.over<Msg>(c: Carry, mut v: ui.View<Msg>, id: ui.Id) -> Option<ui.Re
 /// Sends `msg` if it was dropped. For the place that `over` said it is over.
 pub fn Carry.land<Msg>(c: Carry, mut v: ui.View<Msg>, move msg: Msg) { if c.dropped { v.tell(move msg) } }
 
-/// Sends `msg` if it was dropped in none of the places, and lets Escape put it back. Draw it after them all.
+/// Sends `nowhere` if it was dropped in none of the places, and lets Escape put it back. Draw it after them all.
+/// The item has to stay in the tree while it is held, also out of sight: when it goes, the drag ends.
 pub fn Carry.finish<Msg>(c: Carry, mut v: ui.View<Msg>, move nowhere: Msg, send: |move CarryMsg| -> Msg) {
-    if c.held is .None { return }
-    v.key(.Escape, ui.Mods {}, send(.Cancel))
+    if c.held is .None && c.spent is .None { return }
+    let gone = if c.node == ui.NO_KEY { c.held is .None } else { !v.is_held(c.node) }
+    if !c.dropped && gone {
+        v.tell(send(.Cancel))
+        return
+    }
+    if c.held is .Some(_) { v.key(.Escape, ui.Mods {}, send(.PutBack)) }
     c.land(mut v, move nowhere)
 }
 
@@ -199,19 +218,23 @@ pub fn Carry.creep<Msg>(
 /// it goes up and nothing was dragged.
 pub enum Tap<Msg> { Press(Msg), Click(Msg), Nothing }
 
-/// Lets the node just closed be dragged as `id`. Give it `on_click` too, for the keyboard and VoiceOver.
+/// Lets `node`, which was just closed, be dragged as `id`. Give it `on_click` too, for the keyboard and VoiceOver.
 pub fn grab<Msg: std.Clone>(
-    mut v: ui.View<Msg>, c: Carry, id: str, tap: Tap<Msg>, send: |move CarryMsg| -> Msg
+    mut v: ui.View<Msg>, node: ui.Id, c: Carry, id: str, tap: Tap<Msg>, send: |move CarryMsg| -> Msg
 ) {
     let lifted = c.holds(id)
+    let spent = match c.spent { .Some(s) => s == id, .None => false }
     v.on_drag(|e: ui.DragEvent| -> Option<Msg> {
+        if spent && !(e.kind is .Start) {
+            return if e.kind is .Move { .None } else { .Some(send(.Cancel)) }
+        }
         match e.kind {
             .Start => if tap is .Press(m) { .Some(m.clone()) } else { .None }
             .Move => if lifted {
                 .Some(send(.Move { x: e.x, y: e.y }))
             } else if e.strayed >= SLOP {
                 let (start_x, start_y) = (e.start_x, e.start_y)
-                .Some(send(.Lift { id: id.clone(), from: e.rect, start_x, start_y, x: e.x, y: e.y }))
+                .Some(send(.Lift { id: id.clone(), node, from: e.rect, start_x, start_y, x: e.x, y: e.y }))
             } else { .None }
             .End => if lifted {
                 .Some(send(.Drop { x: e.x, y: e.y }))

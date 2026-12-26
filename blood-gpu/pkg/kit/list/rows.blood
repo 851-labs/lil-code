@@ -107,7 +107,7 @@ pub enum Event {
 }
 /// The message for the window's `Carry`, in which the row is called `id`.
 pub fn Lift.carry(l: Lift, id: str) -> kit.reorder.CarryMsg {
-    .Lift { id: id.clone(), from: l.from, start_x: l.start_x, start_y: l.start_y, x: l.x, y: l.y }
+    .Lift { id: id.clone(), node: ui.NO_KEY, from: l.from, start_x: l.start_x, start_y: l.start_y, x: l.x, y: l.y }
 }
 
 pub fn Rows.new(h: Habits) -> Rows { Rows { picks: Picks.new(h.many), drags: h.drags, pad: h.pad } }

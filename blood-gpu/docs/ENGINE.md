@@ -116,6 +116,7 @@ What macOS does decides. We keep our side of a conflict in these places.
 - The menu bar comes from the app (`mac/menu_mac.inc`). Context menus carry symbols, headers, destructive items and standard commands (wire version 2). Undo and Redo are on only when they would do something, and Hide and Quit name the app. While the window has a sheet, one of macOS or one it draws (`has_sheet`), its items are off, except those marked `Menu.app_wide`, and so are Close and Full Screen.
 - Files and pictures come from the clipboard and from drags (`drop.blood`, `mac/drag_mac.inc`). Every text field takes dropped text and links, and selected text can be dragged to move or copy it.
 - Dividers show macOS 15's cursors for columns and rows.
+- The button under a mouse's wheel arrives as `Middle`. Further buttons do nothing.
 - One committed text can be long, for dictation (`ui_ime.h`). Clicks count up within half a second.
 - A gesture that ends over a view that takes the wheel still lets go of stretched content.
 - The owner doesn't want spelling, autocorrect, Writing Tools, Look Up or Services. Don't take upstream's work on them.
