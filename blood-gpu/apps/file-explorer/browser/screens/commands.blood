@@ -66,6 +66,31 @@ fn act_called(id: str) -> Option<Act> {
     .None
 }
 
+/// What the text of a command from a menu, a key or a button asks for. The numbers are places in the lists that the
+/// menus were made from.
+@derive(Eq) enum Command {
+    Do(Act), Sort(file_explorer.browser.By), Group(Option<file_explorer.browser.By>)
+    Dot(u64), App(u64), Recent(u64), ClearRecent, EndSearch
+}
+/// Nothing for a text that is no command.
+fn command_of(text: str) -> Option<Command> {
+    if text == "find-end" { return .Some(.EndSearch) }
+    if text == "recent-clear" { return .Some(.ClearRecent) }
+    if text == "group-none" { return .Some(.Group(.None)) }
+    if act_called(text) is .Some(a) { return .Some(.Do(a)) }
+    if (try text.strip_prefix("sort-")) is .Ok(by) { return .Some(.Sort(by_called(by)?)) }
+    if (try text.strip_prefix("group-")) is .Ok(by) { return .Some(.Group(.Some(by_called(by)?))) }
+    if number_after(text, "dot-") is .Some(n) { return .Some(.Dot(n)) }
+    if number_after(text, "open-with-") is .Some(n) { return .Some(.App(n)) }
+    if number_after(text, "recent-") is .Some(n) { return .Some(.Recent(n)) }
+    .None
+}
+priv fn number_after(text: str, start: str) -> Option<u64> {
+    try { .Some(std.num.parse_u64(text.strip_prefix(start)?)?) } catch {
+        std.NotFound { .. } | std.Overflow { .. } | std.Malformed { .. } => .None
+    }
+}
+
 fn by_title(b: file_explorer.browser.By) -> view str {
     match b {
         .Name => "Name", .Kind => "Kind", .Opened => "Date Last Opened", .Added => "Date Added"

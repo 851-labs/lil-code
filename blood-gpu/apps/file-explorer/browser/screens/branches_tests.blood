@@ -127,3 +127,17 @@ test "a group closes under its heading in the list and among icons, and opens ag
         assert rows_of(d) == 6
     }
 }
+test "a text that is no command changes nothing" {
+    let d = opened(.List)
+    run(mut d, 1, "group-kind")
+    run(mut d, 1, "sort-size")
+    let order = mine_of(d).order
+    let shown = names(d, 1)
+    for text in ["group-nonsense", "group-", "sort-nonsense", "recent-99", "recent-x", "dot-99", "open-with-99", "", "x"] {
+        run(mut d, 1, text)
+        assert mine_of(d).order == order && names(d, 1) == shown
+    }
+    assert command_of("group-none") == .Some(.Group(.None)) && command_of("group-nonsense") is .None
+    // Every command that the browser offers is one it knows.
+    for c in mine_of(d).offer().commands { assert command_of(c.id) is .Some(_) }
+}

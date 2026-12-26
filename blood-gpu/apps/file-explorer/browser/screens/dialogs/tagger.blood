@@ -139,10 +139,9 @@ fn State.dot_commands(s: State) -> Vec<kit.commands.Command> {
     out
 }
 fn State.dot_entries(s: State) -> Vec<str> { ["dot-$n" for n in 0..s.dots().len()] }
-fn State.dot_called(s: State, command: str) -> Option<str> {
+fn State.dot_at(s: State, n: u64) -> Option<str> {
     let dots = s.dots()
-    for n in 0..dots.len() { if command == "dot-$n" { return .Some(dots[n].name.clone()) } }
-    .None
+    if n < dots.len() { .Some(dots[n].name.clone()) } else { .None }
 }
 /// Every chosen file gets the tag, or loses it if all have it.
 fn State.toggle_dot(mut s: State, name: str) needs { file_explorer.browser.Jobs } {

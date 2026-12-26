@@ -420,34 +420,24 @@ priv fn State.perform(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec
         file_explorer.outside.QuickLook
         file_explorer.outside.Clipboard
     } {
-    if command == "find-end" {
-        let last: Option<Visit> = if s.search is .Some(q) && q.from is .Some(_) { s.back.try_pop() } else { .None }
-        if move last is .Some(to) { s.move_to(move to, mut cmds) } else { s.end_search() }
-        s.wants = .Some(.Files)
-        return []
-    }
-    if command.starts_with("sort-") && by_called(command[5..command.len()]) is .Some(by) {
-        s.sort(by)
-        return []
-    }
-    if command.starts_with("group-") {
-        s.order.group = by_called(command[6..command.len()])
-        s.arrange()
-        return []
-    }
-    if s.dot_called(command) is .Some(name) {
-        s.toggle_dot(name)
-        return []
-    }
-    if s.app_called(command) is .Some(app) {
-        s.asked.push(file_explorer.browser.Opener.open(s.chosen(), .Some(app)))
-        return []
-    }
-    if command.starts_with("recent-") {
-        if command == "recent-clear" { s.recent = [] } else if s.recent_called(command) is .Some(path) {
-            s.go(.Folder(path), mut cmds)
+    match command_of(command) ?? return [] {
+        .Do(a) => return s.act(a, mut cmds)
+        .Sort(by) => s.sort(by)
+        .Group(by) => {
+            s.order.group = by
+            s.arrange()
         }
-        return []
+        .Dot(n) => if s.dot_at(n) is .Some(name) { s.toggle_dot(name) }
+        .App(n) => if s.app_at(n) is .Some(app) {
+            s.asked.push(file_explorer.browser.Opener.open(s.chosen(), .Some(app)))
+        }
+        .Recent(n) => if n < s.recent.len() { s.go(.Folder(s.recent[n].clone()), mut cmds) }
+        .ClearRecent => s.recent = []
+        .EndSearch => {
+            let last: Option<Visit> = if s.search is .Some(q) && q.from is .Some(_) { s.back.try_pop() } else { .None }
+            if move last is .Some(to) { s.move_to(move to, mut cmds) } else { s.end_search() }
+            s.wants = .Some(.Files)
+        }
     }
-    if act_called(command) is .Some(a) { s.act(a, mut cmds) } else { [] }
+    []
 }

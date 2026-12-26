@@ -13,10 +13,6 @@ fn State.was_in(mut s: State, spot: file_explorer.browser.Spot) {
     kit.reorder.put_item(mut s.recent, 0, path.clone())
     if s.recent.len() > RECENT_MOST { let _ = s.recent.try_pop() }
 }
-fn State.recent_called(s: State, command: str) -> Option<str> {
-    for i in 0..s.recent.len() { if command == "recent-$i" { return .Some(s.recent[i].clone()) } }
-    .None
-}
 
 /// The places that Back or Forward lead to, the next one first.
 fn State.history_menu(s: State, back: bool) -> ui.Menu<Msg> {

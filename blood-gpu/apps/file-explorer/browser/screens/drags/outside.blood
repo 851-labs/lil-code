@@ -141,10 +141,9 @@ fn State.app_commands(s: State) -> Vec<kit.commands.Command> {
     }
     out
 }
-fn State.app_called(s: State, command: str) -> Option<str> {
+fn State.app_at(s: State, n: u64) -> Option<str> {
     let .Known { all, .. } = s.apps else { return .None }
-    for i in 0..all.len() { if command == "open-with-$i" { return .Some(all[i].path.clone()) } }
-    .None
+    if n < all.len() { .Some(all[n].path.clone()) } else { .None }
 }
 /// The names of these commands, with a line after the usual app.
 fn State.app_entries(s: State) -> Vec<str> {
