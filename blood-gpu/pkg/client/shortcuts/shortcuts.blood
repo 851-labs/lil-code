@@ -26,7 +26,7 @@ priv fn key_name(key: ui.KeyIn) -> str {
         .Enter => "↩", .Tab => "Tab", .Escape => "Esc", .Space => "Space", .Backspace => "⌫", .Delete => "⌦"
         .Up => "↑", .Down => "↓", .Left => "←", .Right => "→"
         .Home => "↖", .End => "↘", .PageUp => "⇞", .PageDown => "⇟", .Insert => "Insert"
-        .F { n } => "F$n", .Hotkey { .. } => ""
+        .F { n } => "F$n", .Hotkey { .. } | .Command { .. } => ""
     }
 }
 
