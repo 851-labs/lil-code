@@ -126,7 +126,9 @@ fn live.sync.LinkConfig.sign_in(
                 let path = program.clone() ?? model.accounts.tool_path(s.files.tools(), provider)
                 let end = if login_of(provider, path) is .Some(login) {
                     Browser.sign_in(login, s.files) { => {
-                        while asked.try_recv() is .Ok(later) { halt = heed(later, ticket, halt, mut next) }
+                        while asked.try_recv() is .Ok(later) {
+                            halt = heed(later, ticket, halt, mut next) { t => ended(t, .Cancelled) }
+                        }
                         halt != Halt.No
                     } }
                 } else { SignInEnd.Failed }
@@ -141,16 +143,26 @@ priv fn report(settled: std.sync.Sink<live.sync.Settled>, round: u64) {
     let _ = settled.try_send(live.sync.Settled { worker: .SignIns, round })
 }
 
-/// What a note means for the sign-in that runs now. Others wait for their turn.
-priv fn heed(note: SignInNote, ticket: live.Ticket, halt: Halt, mut next: Vec<SignInNote>) -> Halt {
+/// What a note means for the sign-in that runs now. Others wait for their turn. `dropped` hears of each one
+/// that won't get it.
+priv fn heed(
+    note: SignInNote
+    ticket: live.Ticket
+    halt: Halt
+    mut next: Vec<SignInNote>
+    dropped: |live.Ticket| -> ()
+) -> Halt {
     match note {
         .Settle { round } => {
+            for n in next { if n is .Start { ticket: t, .. } { dropped(t) } }
             next.clear()
             .All { round }
         }
         .Cancel { ticket: which } if which == ticket => if halt is .All { .. } { halt } else { .One }
         .Cancel { ticket: which } => {
+            let waiting = next.len()
             next.retain { n => !(n is .Start { ticket: t, .. } && t == which) }
+            if next.len() < waiting { dropped(which) }
             halt
         }
         .Start { .. } => {

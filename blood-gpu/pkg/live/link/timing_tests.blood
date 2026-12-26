@@ -56,6 +56,29 @@ priv fn rehearse<T: std.Portable>(
     played?
 }
 
+/// Cancels a sign-in that waits, then the one that runs. Returns the ones that ended, in that order.
+priv fn cancel_both(l: Ends) -> Vec<(u64, live.accounts.SignInEnd)> needs { std.tasks.Tasks, Play } {
+    tell(l.sign_ins, live.accounts.SignInNote.Start { ticket: .new(1), provider: .Claude, program: .Some("/claude") })
+    after(200)
+    tell(l.sign_ins, live.accounts.SignInNote.Start { ticket: .new(2), provider: .Codex, program: .Some("/codex") })
+    tell(l.sign_ins, live.accounts.SignInNote.Cancel { ticket: .new(2) })
+    after(500)
+    tell(l.sign_ins, live.accounts.SignInNote.Cancel { ticket: .new(1) })
+    after(5000)
+    let ended: Vec<(u64, live.accounts.SignInEnd)> = []
+    for u in l.take() { if u is .SignIn { ticket, end } { ended.push((ticket.number, end)) } }
+    ended
+}
+
+test "a cancelled sign-in answers once, whether it ran or waited" {
+    provide { Rehearsal } {
+        let ended = rehearse<Vec<(u64, live.accounts.SignInEnd)>>(1) { l => .Ok(cancel_both(l)) }?
+        assert ended.len() == 2
+        assert ended[0].0 == 2 && ended[0].1 is .Cancelled
+        assert ended[1].0 == 1 && ended[1].1 is .Cancelled
+    }
+}
+
 priv const CHANGES: u64 = 30
 
 /// Changes the server again and again, and tells the link about it badly.
