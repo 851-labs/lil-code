@@ -170,7 +170,7 @@ priv fn Feed.see(mut f: Feed, revision: u64, seq: u64) {
     f.shown = revision
 }
 
-/// When frame `seq` was seen. If the display skipped it, or it had no mark, the next one brought its words.
+/// When frame `seq` was seen. If the display skipped it, the next one brought its words.
 priv fn Visit.shown_from(v: Visit, seq: u64) -> Option<f64> {
     if seq == 0 { return .None }
     for i in seq..seq + 12 { if v.receipts.lookup(i) is .Some(r) && r.shown > 0.0 { return .Some(r.shown) } }

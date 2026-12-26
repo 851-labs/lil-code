@@ -10,8 +10,6 @@ extern service Mac {
     fn sample() = "pixelbook_bench_sample"
     fn samples(from: u64, mut out: [u64]) -> u64 = "pixelbook_bench_samples"
     fn stage(host: u64) = "pixelbook_bench_stage"
-    fn mark(host: u64, seq: u64) = "pixelbook_bench_mark"
-    fn shown(mut out: [u64]) -> u64 = "pixelbook_bench_shown"
     fn covered(host: u64) -> bool = "pixelbook_bench_covered"
     fn hot() -> bool = "pixelbook_bench_hot"
     fn machine(mut out: [u8]) -> u64 = "pixelbook_bench_machine"

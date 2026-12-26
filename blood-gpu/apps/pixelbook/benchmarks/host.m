@@ -2,8 +2,6 @@
 // facts about this Mac. Everything but the memory sampler runs on the main thread.
 #import <AppKit/AppKit.h>
 #import <CommonCrypto/CommonDigest.h>
-#import <Metal/Metal.h>
-#import <QuartzCore/QuartzCore.h>
 #import <IOKit/ps/IOPowerSources.h>
 #import <libproc.h>
 #include <mach-o/dyld.h>
@@ -105,61 +103,6 @@ void pixelbook_bench_stage(uint64_t host) {
     [window setFrameOrigin:NSMakePoint(round(NSMidX(room) - window.frame.size.width / 2), round(NSMidY(room) - window.frame.size.height / 2))];
     if (!getenv("PIXELBOOK_BENCH_FRONT")) [window setFrameOrigin:NSMakePoint(NSMaxX(fastest().frame) - 2, NSMinY(room))];
     [window orderFrontRegardless];
-}
-// The client's window has materials and glass, so its pixels are plain layer contents, and macOS says nothing
-// about when those are shown. It does for a drawable. So a mark of four points goes along with a frame: it waits
-// in the open transaction, which the client commits with its own pixels, and both are shown at once.
-static CAMetalLayer *g_mark;
-static id<MTLCommandQueue> g_queue;
-static uint64_t g_shown[2 * 1024], g_shown_count, g_shown_read;
-void pixelbook_bench_mark(uint64_t host, uint64_t seq) {
-    @autoreleasepool {
-        if (!g_mark) {
-            NSView *view = ((__bridge NSWindow *)blood_mac_nswindow(host)).contentView;
-            g_mark = [CAMetalLayer layer];
-            g_mark.device = MTLCreateSystemDefaultDevice();
-            g_mark.presentsWithTransaction = YES;
-            g_mark.contentsScale = view.window.backingScaleFactor;
-            g_mark.drawableSize = CGSizeMake(8, 8);
-            g_mark.frame = CGRectMake(0, 400, 4, 4);
-            g_mark.zPosition = 1000;
-            g_queue = [g_mark.device newCommandQueue];
-            [view.layer addSublayer:g_mark];
-        }
-        id<CAMetalDrawable> drawable = [g_mark nextDrawable];
-        id<MTLCommandBuffer> commands = [g_queue commandBuffer];
-        if (!drawable || !commands) return;
-        MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
-        pass.colorAttachments[0].texture = drawable.texture;
-        pass.colorAttachments[0].loadAction = MTLLoadActionClear;
-        pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-        double shade = seq % 2 ? 0.94 : 0.92;
-        pass.colorAttachments[0].clearColor = MTLClearColorMake(shade, shade, shade, 1);
-        [[commands renderCommandEncoderWithDescriptor:pass] endEncoding];
-        [drawable addPresentedHandler:^(id<MTLDrawable> d) {
-            double at = d.presentedTime;
-            os_unfair_lock_lock(&g_lock);
-            uint64_t i = g_shown_count++ % 1024;
-            g_shown[2 * i] = seq;
-            g_shown[2 * i + 1] = at > 0 ? (uint64_t)(at * 1e9) : 0;
-            os_unfair_lock_unlock(&g_lock);
-        }];
-        [commands commit];
-        [commands waitUntilScheduled];
-        [drawable present];
-    }
-}
-// The frames that macOS has reported since the last call, each with the time it was shown, or 0 if it never was.
-uint64_t pixelbook_bench_shown(uint64_t *out, uint64_t cap) {
-    uint64_t n = 0;
-    os_unfair_lock_lock(&g_lock);
-    if (g_shown_count - g_shown_read > 1024) g_shown_read = g_shown_count - 1024;
-    for (; n < cap / 2 && g_shown_read < g_shown_count; n++, g_shown_read++) {
-        out[2 * n] = g_shown[2 * (g_shown_read % 1024)];
-        out[2 * n + 1] = g_shown[2 * (g_shown_read % 1024) + 1];
-    }
-    os_unfair_lock_unlock(&g_lock);
-    return n;
 }
 bool pixelbook_bench_covered(uint64_t host) {
     NSWindow *window = (__bridge NSWindow *)blood_mac_nswindow(host);

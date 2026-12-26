@@ -99,14 +99,14 @@ fn Visit.next(mut v: Visit) {
     v.asked = 0
 }
 
-/// Takes what the display has reported since the last time.
-priv fn Visit.collect(mut v: Visit) needs { Mac } {
-    let b: [u64; 128] = [0u64; 128]
+/// Takes what the display has reported since the last time. A frame that never showed has the time 0.
+priv fn Visit.collect(mut v: Visit) needs { ui.ProbeHost } {
+    let b: [ui.FrameReceipt; 64] = [ui.FrameReceipt.empty(); 64]
     loop {
-        let n = Mac.shown(mut b)
-        for i in 0..n {
-            let was = v.receipts.lookup(b[2 * i]) ?? Receipt {}
-            v.receipts.insert(b[2 * i], Receipt { shown: ms(b[2 * i + 1]), ..was })
+        let n = ui.ProbeHost.read(mut b)
+        for r in b[0..n] {
+            let was = v.receipts.lookup(r.seq) ?? Receipt {}
+            v.receipts.insert(r.seq, Receipt { shown: ms(r.shown_ns), ..was })
         }
         if n < 64 { break }
     }
@@ -145,22 +145,20 @@ priv const GO_ON: (bool, u64) = (true, 0)
 fn after_turn(mut a: App, mut sh: ui.Window, mut w: ui.Scene<SceneMsg>, t: ui.Turn) -> (bool, u64)
     needs { Mac, ui.WindowHost, ui.ProbeHost, std.sys.Fs } {
     let (keep, wait) = step_on(mut a, mut sh, mut w, t)
-    // The mark goes out with the frame that comes next.
     if wait == 0 || a.visit.asks {
         a.visit.asks = false
         w.invalidate()
-        Mac.mark(sh.host_handle(), ui.ProbeHost.count() + 1)
     }
     (keep, wait)
 }
 priv fn step_on(mut a: App, mut sh: ui.Window, mut w: ui.Scene<SceneMsg>, t: ui.Turn) -> (bool, u64)
     needs { Mac, ui.WindowHost, ui.ProbeHost, std.sys.Fs } {
     let now = ui.ProbeHost.clock()
-    a.visit.collect()
     if t.seq > 0 {
         a.visit.seq = t.seq
         a.visit.receipts.insert(t.seq, Receipt { submitted: ms(now) })
     }
+    a.visit.collect()
     if w.rect_of(talk_id().child("transcript")) is .Some(r) { a.stage.page_h = r.h }
     if Mac.orphan() {
         let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)

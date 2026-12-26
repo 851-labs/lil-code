@@ -157,5 +157,5 @@ fn Outcome.motion(mut o: Outcome, p: Phase, hz: u64, still: bool = false) {
     if gaps.len() > 1 && at_most(gaps.slice(1, gaps.len())) > 25.0 || name == "first" && gaps[0] > 25.0 {
         o.warnings.push("$name paused for more than 25 ms")
     }
-    if missing > 0 { o.warnings.push("$name had $missing missing marker receipts") }
+    if missing > 0 { o.warnings.push("$name had $missing frames without a display time") }
 }

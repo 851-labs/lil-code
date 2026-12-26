@@ -4,7 +4,7 @@ namespace kit.navigation
 /// Rows are ready this far beyond the edges.
 const BEYOND: f32 = 60.0
 
-/// Draws the list, `w` by `h`, in the open container. Over a sidebar's material, give it `p.on_glass()`.
+/// Draws the list, `w` by `h`, in the open container. Over a sidebar's material, give it `p.on_pane()`.
 pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
     let now = v.now_ns
     let calm = p.reduce_motion || !(v.springs.pref is .Full)
