@@ -74,9 +74,9 @@ pub fn thousands(n: i64) -> str {
 
 /// VoiceOver says the number as it is now, and never the digits on their way.
 pub fn rolling<Msg>(mut v: ui.View<Msg>, key: str, r: Rolling, look: RollingLook, p: Palette) {
-    let font = look.text.weight(ui.FACE_TABULAR_MONO)
+    let font = p.weight(look.text, ui.FACE_TABULAR_MONO)
     let ink = v.style(ui.Style { font, color: .Some(look.color ?? p.label) })
-    let h = look.text.line()
+    let h = p.line(look.text)
     let wide = std.f32.ceil(v.measure_text("0", font))
     v.row(key, ui.Box { w: .Hug, h: .Fixed(h) }) { mut v =>
         v.describe_role(.Label)
