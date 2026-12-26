@@ -24,7 +24,8 @@ pub fn empty_state<Msg: std.Clone>(
 ) {
     let pad = ui.Insets { left: SPACE_L, right: SPACE_L, bottom: EMPTY_RISE }
     v.col(key, ui.Box { h: .Fill, align: .Center, justify: .Center, pad }) { mut v =>
-        v.describe_name(e.title)
+        // Around a title alone, the name would only be said twice.
+        if !e.text.is_empty() || act is .Some(_) || other is .Some(_) { v.describe_name(e.title) }
         v.col("all", ui.Box { w: .Hug, max_w: EMPTY_WIDE, gap: SPACE_XS, align: .Center }) { mut v =>
             if !e.symbol.is_none() {
                 let ink = ui.IconTint.Color { color: p.tertiary }

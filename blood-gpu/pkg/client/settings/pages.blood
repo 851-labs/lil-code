@@ -64,7 +64,9 @@ priv fn shortcut_list(p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
                 for one in client.shortcuts.Shortcut.values() {
                     if one.group() != g { continue }
                     let title = one.title()
-                    kit.form_value(mut v, title, kit.FormRow { title: title.clone(), first, w }, one.keys(), p)
+                    kit.form_row(mut v, title, kit.FormRow { title: title.clone(), first, w }, p) { mut v =>
+                        kit.key_caps(mut v, "keys", one.keys(), kit.KeyCaps { size: .Small }, p)
+                    }
                     first = false
                 }
             }

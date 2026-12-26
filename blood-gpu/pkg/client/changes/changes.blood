@@ -164,13 +164,8 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
 pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, seen: f32, on_button: bool) {
     v.stack("changes", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         if s.current() is .Some(now) { s.draw_files(now, p, mut v, w, h) } else {
-            // A little above the middle, where it looks centered.
-            let pad = ui.Insets { left: 14.0, right: 14.0, bottom: 7.0 }
-            v.row("empty", ui.Box { h: .Fill, align: .Center, justify: .Center, pad }) { mut v =>
-                let words = if s.notice.is_empty() { EMPTY.clone() } else { s.notice.clone() }
-                client.chrome.line(mut v, "text", words, client.chrome.Line { text: .Large, w: .Hug }, p.secondary)
-                s.tip("text", s.notice, mut v)
-            }
+            let title = if s.notice.is_empty() { EMPTY.clone() } else { s.notice.clone() }
+            kit.empty_state(mut v, "empty", kit.EmptyState { title }, p, .None, .None)
         }
         let above = if s.files.is_empty() { 0.0 } else { s.list.above(v.now_ns) }
         let on = v.hover_within(v.scope_id().child("bar")) || on_button
