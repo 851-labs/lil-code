@@ -214,6 +214,52 @@ def path(d: str) -> list[tuple[str, list[float]]]:
             x, y = p, q
 
 
+# In how many steps a gradient fades, each a layer. More can't be told apart at the size of an icon.
+FADE_STEPS = 16
+
+
+def faded(shape, gradient) -> list[tuple[list[tuple[str, list[float]]], int]]:
+    """The layers, each with how much it covers in percent, that make up a shape with a gradient. An outline has none.
+
+    Each layer reaches from the start of the fade to one step less far than the one before. They lie over one another
+    instead of side by side, which would show a seam at every step.
+    """
+    x1, y1, x2, y2 = (float(gradient.get(k)) for k in ("x1", "y1", "x2", "y2"))
+    stops = [(float(s.get("offset", 0)), s.get("stop-color"), float(s.get("stop-opacity", 1))) for s in gradient]
+    assert [s[::2] for s in stops] == [(0, 1), (1, 0)] and stops[0][1] == stops[1][1], stops
+    assert gradient.get("gradientUnits") == "userSpaceOnUse"
+    along = (x2 - x1) ** 2 + (y2 - y1) ** 2
+    corners = []
+    for command, p in shape:
+        if command == "C":
+            x, y = corners[-1]
+            for i in range(1, 9):
+                t, u = i / 8, 1 - i / 8
+                corners.append(tuple(u ** 3 * a + 3 * u * u * t * b + 3 * u * t * t * c + t ** 3 * d
+                                     for a, b, c, d in ((x, p[0], p[2], p[4]), (y, p[1], p[3], p[5]))))
+        elif command != "Z":
+            assert command == "L" or not corners, "one closed path"
+            corners.append(tuple(p))
+
+    def far(p) -> float:
+        return ((p[0] - x1) * (x2 - x1) + (p[1] - y1) * (y2 - y1)) / along
+
+    out, shows = [], 1.0
+    for step in range(FADE_STEPS, 0, -1):
+        end, cut = step / FADE_STEPS, []
+        for p, q in zip(corners, corners[1:] + corners[:1]):
+            a, b = far(p) - end, far(q) - end
+            if a <= 0:
+                cut.append(p)
+            if a * b < 0:
+                cut.append((p[0] + (q[0] - p[0]) * a / (a - b), p[1] + (q[1] - p[1]) * a / (a - b)))
+        # What is still missing in the middle of this step, after the layers that reach farther.
+        cover = round((1 - (end - 0.5 / FADE_STEPS) / shows) * 100)
+        shows *= 1 - cover / 100
+        out.append(([("M" if i == 0 else "L", list(p)) for i, p in enumerate(cut)] + [("Z", [])], cover))
+    return out
+
+
 def layers(svg: str):
     """The box of an icon, and of each layer: its path, how much it covers, its fill rule, its color and its class."""
     root = ET.fromstring(svg)
@@ -234,10 +280,12 @@ def layers(svg: str):
             d = node.get("d")
         if tag in ("path", "circle"):
             fill = node.get("fill")
-            # An outline has no gradients. Next.js fades from all to nothing, so it gets the middle.
             if fill.startswith("url("):
-                fill, cover = None, cover / 2
-            out.append([path(d), round(cover * 100), node.get("fill-rule") == "evenodd", fill, node.get("class")])
+                assert cover == 1
+                gradient = next(n for n in root.iter() if n.get("id") == fill[5:-1])
+                out.extend([shape, part, False, None, None] for shape, part in faded(path(d), gradient))
+            else:
+                out.append([path(d), round(cover * 100), node.get("fill-rule") == "evenodd", fill, node.get("class")])
         for child in node:
             walk(child, cover)
 

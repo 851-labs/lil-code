@@ -28,7 +28,7 @@ SOFTWARE.
 
 ## Pierre's file icons
 
-The icons for files and folders (`pkg/file_icons/shapes.c`), their colors and the list of the names they belong to (`pkg/file_icons/catalog.blood`) come from `@pierre/vscode-icons` 0.0.14, https://github.com/pierrecomputer/vscode-icons. `scripts/icons.py` converted the SVG files to outlines. The fading stroke of the Next.js icon has one tone here. The icons for Blood and Metal aren't Pierre's, and the one for lock files is from the set below.
+The icons for files and folders (`pkg/file_icons/shapes.c`), their colors and the list of the names they belong to (`pkg/file_icons/catalog.blood`) come from `@pierre/vscode-icons` 0.0.14, https://github.com/pierrecomputer/vscode-icons. `scripts/icons.py` converted the SVG files to outlines. The fading stroke of the Next.js icon fades in steps here. The icons for Blood and Metal aren't Pierre's, and the one for lock files is from the set below.
 
 MIT License
 
