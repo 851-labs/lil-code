@@ -1,0 +1,5 @@
+/// What a browser of files asks of the Mac around it: Quick Look.
+Package {
+    name: "model.outside"
+    deps: [Dep { name: "core" }]
+}

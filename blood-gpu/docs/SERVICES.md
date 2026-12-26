@@ -47,6 +47,8 @@ A service of a list gives the whole state once, and then typed changes. The conn
 | `model.browser.Erase` | empty the Trash, delete for good what an alert named | the same, without questions |
 | `model.browser.Opener` | open files, eject a disk, choose the favorites | opened, ejected, or why not |
 | `model.browser.News` | everything that the four above answer, once a turn | |
+| `model.outside.QuickLook` | show files, other files, close | an arrow pressed there, the file it went to, its end |
+| `file_pictures.Service` | where pictures of files come from | the source, which every picture names when it is drawn |
 | `model.server.Service` | review, update or stop a server, answer its request | the report, or why not and the report |
 | `model.sidebar.Service` | pin, rename, order and archive conversations, make sections | the lists whenever they change, and whether an edit was taken |
 | `model.conversation.Service` | follow the conversations that windows show, read older messages | each conversation once, then new text and activity in order |

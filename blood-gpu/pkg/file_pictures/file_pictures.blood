@@ -31,8 +31,8 @@ pub struct File {
     pub stamp: u64
 }
 
-/// The picture of `f` from `source` in a square with sides of `side` points, as large as fits and in the middle. At once
-/// it is the icon that all files of the kind share, or what the file looked like before its last change.
+/// The picture of `f` from `source` in a square with sides of `side` points, as large as fits and in the middle. At
+/// once it is the icon that all files of the kind share, or what the file looked like before its last change.
 pub fn draw<Msg>(mut v: ui.View<Msg>, key: str, side: f32, source: Source, f: File, look: Look) {
     let size = ui.Size { w: side, h: side }
     let maker = match source.maker {

@@ -8,7 +8,7 @@
 | Messages that aren’t sent yet | `features/drafts` |
 | The composer, sending a message, stopping a turn | `features/sending` |
 | What the galleries show instead of a server | `pkg/samples`, and `samples` in each feature’s `model` |
-| The files of the whole Mac, for Miso Files | `features/browser` |
+| The files of the whole Mac, for Miso Files | `features/browser`, and `features/outside` for Quick Look |
 | Conversations | `features/conversation`. The window around them is in `pkg/client`, and its state in `pkg/model` |
 | A control, a color, a font size | `pkg/kit` |
 | What several screens draw alike | `pkg/chrome` |

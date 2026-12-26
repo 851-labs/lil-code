@@ -1,0 +1,14 @@
+/// Quick Look of macOS. `ffi` has its panel, which is the Mac's own window.
+Package {
+    name: "live.outside"
+    deps: [Dep { name: "core" }, Dep { name: "model.outside" }]
+    test_deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }]
+    ffi: Ffi {
+        symbols: ["outside_*"]
+        macos: Link {
+            c_sources: ["quick_look.m"]
+            c_flags: ["-std=c23", "-fobjc-arc"]
+            frameworks: ["AppKit", "Quartz"]
+        }
+    }
+}
