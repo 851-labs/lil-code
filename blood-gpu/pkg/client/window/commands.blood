@@ -19,11 +19,11 @@ pub fn Window.commands(w: Window) -> Vec<Command> {
     if !w.sidebar.threads().is_empty() {
         out.push(Command {
             title: "Previous sidebar item", symbol: .ArrowUp, hint: "⇧⌘[", key: .Some(ui.cmd_shift("["))
-            keywords: "thread", msg: .Beside(false)
+            keywords: "thread", msg: .Beside(.Previous)
         })
         out.push(Command {
             title: "Next sidebar item", symbol: .ArrowDown, hint: "⇧⌘]", key: .Some(ui.cmd_shift("]"))
-            keywords: "thread", msg: .Beside(true)
+            keywords: "thread", msg: .Beside(.Next)
         })
     }
     out
@@ -56,11 +56,11 @@ priv fn Window.add_turn_commands(w: Window, mut out: Vec<Command>) {
 priv fn Window.add_app_commands(w: Window, mut out: Vec<Command>) {
     out.push(Command {
         title: "Settings…", symbol: .Gearshape, hint: "⌘.", key: .Some(ui.cmd("."))
-        keywords: "preferences general shortcuts", msg: .Settings(false)
+        keywords: "preferences general shortcuts", msg: .Settings(.General)
     })
     out.push(Command {
         title: "Manage accounts", symbol: .PersonCropCircle, keywords: "host connections provider"
-        msg: .Settings(true)
+        msg: .Settings(.Accounts)
     })
     let shown = w.panes.sizes(w.wide).left > 0.0
     out.push(Command {
@@ -93,16 +93,16 @@ priv fn Window.add_draft_commands(w: Window, mut out: Vec<Command>) {
 }
 
 priv fn Window.add_history_commands(w: Window, mut out: Vec<Command>) {
-    if w.work.can_go(false) {
+    if w.work.can_go(.Back) {
         out.push(Command {
             title: "Back", symbol: .ChevronBackward, hint: "⌘[", key: .Some(ui.cmd("["))
-            keywords: "history previous", msg: .Go(false)
+            keywords: "history previous", msg: .Go(.Back)
         })
     }
-    if w.work.can_go(true) {
+    if w.work.can_go(.Forward) {
         out.push(Command {
             title: "Forward", symbol: .ChevronForward, hint: "⌘]", key: .Some(ui.cmd("]")), keywords: "history next"
-            msg: .Go(true)
+            msg: .Go(.Forward)
         })
     }
 }
@@ -129,13 +129,14 @@ fn Window.keys(w: Window, mut v: ui.View<Msg>) {
     v.key(.Char { ch: '.' }, ctrl, .Stop)
     v.key(.Char { ch: 's' }, ctrl, .Toggle(.Side))
     v.key(.Char { ch: 'd' }, shift, .Toggle(.Info))
-    v.key(.Char { ch: ',' }, cmd, .Settings(false))
-    v.key(.Char { ch: '.' }, cmd, .Settings(false))
-    v.key(.Char { ch: '[' }, cmd, .Go(false))
-    v.key(.Char { ch: ']' }, cmd, .Go(true))
-    for down in [false, true] {
-        v.key(.Char { ch: if down { ']' } else { '[' } }, shift, .Beside(down))
-        v.key(if down { .Down } else { .Up }, ui.Mods { cmd: true, opt: true }, .Beside(down))
-    }
+    v.key(.Char { ch: ',' }, cmd, .Settings(.General))
+    v.key(.Char { ch: '.' }, cmd, .Settings(.General))
+    v.key(.Char { ch: '[' }, cmd, .Go(.Back))
+    v.key(.Char { ch: ']' }, cmd, .Go(.Forward))
+    let beside = ui.Mods { cmd: true, opt: true }
+    v.key(.Char { ch: '[' }, shift, .Beside(.Previous))
+    v.key(.Char { ch: ']' }, shift, .Beside(.Next))
+    v.key(.Up, beside, .Beside(.Previous))
+    v.key(.Down, beside, .Beside(.Next))
     for i in 0..9u64 { v.key(.Char { ch: '1' + i.to_u32() }, cmd, .Nth(i)) }
 }

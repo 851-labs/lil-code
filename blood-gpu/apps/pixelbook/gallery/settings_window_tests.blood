@@ -9,9 +9,9 @@ fn tell(move live: Live, move m: LiveMsg) -> (Live, Host) {
 }
 
 test "the palette's commands open Settings, at General or at Accounts" {
-    let (live, a) = tell(Live.start("panels", 0), .Panels(.Window(.Window(.Settings(false)))))
+    let (live, a) = tell(Live.start("panels", 0), .Panels(.Window(.Window(.Settings(.General)))))
     assert a.settings == .Some(client.settings.Section.General)
-    let (_, b) = tell(move live, .Panels(.Window(.Window(.Settings(true)))))
+    let (_, b) = tell(move live, .Panels(.Window(.Window(.Settings(.Accounts)))))
     assert b.settings == .Some(client.settings.Section.Accounts)
 }
 test "a window takes over what was changed in Settings" {

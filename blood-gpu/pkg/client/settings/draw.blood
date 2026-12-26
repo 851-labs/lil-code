@@ -50,7 +50,7 @@ pub fn Settings.draw(
             }
             v.describe_name(section.name())
             let inside = v.focus_within(id)
-            if inside != s.inside { v.tell(.Inside(inside)) }
+            if inside != s.inside { v.tell(.Keyboard(if inside { .Page } else { .Sections })) }
             backdrop(
                 p, history,
                 kit.scroll.content(id).child(if section is .Accounts { "accounts" } else { "page" }), mut v,

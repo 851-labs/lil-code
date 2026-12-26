@@ -73,7 +73,7 @@ fn Settings.keys(s: Settings, mut v: ui.View<Msg>) {
     v.key(.Char { ch: '[' }, cmd, .Go(-1))
     v.key(.Char { ch: ']' }, cmd, .Go(1))
     for i in 0..SECTIONS.len { v.key(.Char { ch: '1' + i.to_u32() }, cmd, .Show(SECTIONS[i])) }
-    v.key(.Tab, ui.Mods { ctrl: true }, .Beside(true))
-    v.key(.Tab, ui.Mods { ctrl: true, shift: true }, .Beside(false))
+    v.key(.Tab, ui.Mods { ctrl: true }, .Beside(.Next))
+    v.key(.Tab, ui.Mods { ctrl: true, shift: true }, .Beside(.Previous))
     v.key(.Escape, ui.Mods {}, .Close)
 }

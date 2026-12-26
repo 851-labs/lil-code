@@ -152,16 +152,20 @@ pub fn Sidebar.threads(s: Sidebar) -> Vec<str> {
     ids
 }
 
-/// The next or the previous conversation of the list. It goes round at the ends.
-pub fn Sidebar.beside(s: Sidebar, down: bool, app: model.window.App) -> Option<str> {
+/// Which way from a row of a list.
+@derive(Copy, Eq, Show) pub enum Neighbor { Previous, Next }
+/// The conversation of the list beside the selected one. It goes round at the ends.
+pub fn Sidebar.beside(s: Sidebar, to: Neighbor, app: model.window.App) -> Option<str> {
     let ids = s.threads()
     let n = ids.len()
     if n == 0 { return .None }
-    let to = match ids.find_index({ id => id == app.selected }) {
-        .Some(i) => if down { (i + 1) % n } else { (i + n - 1) % n }
-        .None => if down { 0 } else { n - 1 }
+    let at = match (ids.find_index({ id => id == app.selected }), to) {
+        (.Some(i), .Next) => (i + 1) % n
+        (.Some(i), .Previous) => (i + n - 1) % n
+        (.None, .Next) => 0
+        (.None, .Previous) => n - 1
     }
-    .Some(ids[to].clone())
+    .Some(ids[at].clone())
 }
 
 /// Says something at the end of the list for five seconds.

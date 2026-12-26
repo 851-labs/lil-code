@@ -60,7 +60,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
                     c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen)
                 }
                 .Quiet => host.hush()
-                .Settings { accounts } => host.show_settings(if accounts { .Accounts } else { .General })
+                .Settings(section) => host.show_settings(section)
                 .Nothing => {}
             }
         }

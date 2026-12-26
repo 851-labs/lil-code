@@ -2,7 +2,7 @@
 /// the Morph page's geometry and motion. A page can hold several, each with a workspace of its own:
 ///
 ///     let one = Window.new(client.workspace.Workspace.of(app), 100)
-///     match one.on(msg, mut cmds) { .Settings { accounts } => .., _ => () }
+///     match one.on(msg, mut cmds) { .Settings(section) => .., _ => () }
 ///     for effect in move one.work.take_effects() { .. }     // then `one.sync(mut cmds)`
 ///     v.scope("one", |move m: client.window.Msg| -> Msg { .One(move m) }) { mut v =>
 ///         one.draw(p, 1100.0, 700.0, mut v)
@@ -18,9 +18,11 @@ pub enum Msg {
     New, Select(str), Send, Stop, Retry, Review, Latest
     Toggle(Pane), Grip(Pane, kit.panes.DividerMsg)
     /// Back and Forward, the neighbor in the sidebar, and one by its place there.
-    Go(bool), Beside(bool), Nth(u64)
+    Go(client.workspace.Way), Beside(client.sidebar.Neighbor), Nth(u64)
     /// Opens the command palette, or closes it.
-    Commands, Palette(kit.PaletteMsg), Settings(bool), Confirm(bool)
+    Commands, Palette(kit.PaletteMsg), Settings(client.settings.Section)
+    /// What the person said to the alert that asks again.
+    Confirm(Reply)
     Tip(kit.TipMsg)
     /// How large the window is drawn, and in which node.
     Here { id: ui.Id, w: f32 }
@@ -28,11 +30,13 @@ pub enum Msg {
     Typed(kit.transcript.Launch)
 }
 
+@derive(Copy, Eq, Show) pub enum Reply { Yes, Cancel }
+
 /// What the owner has to do about a message.
 @derive(Eq, Show) pub enum Out {
     Nothing
-    /// Open Settings, at Accounts or at General.
-    Settings { accounts: bool }
+    /// Open Settings at this section.
+    Settings(client.settings.Section)
     /// Open a web page.
     Open(str)
     /// Read this aloud and call `hush` at the end, or stop reading.
@@ -194,8 +198,8 @@ priv fn Window.ask(mut w: Window, approval: model.conversation.Approval, allow: 
         approval.action,
         "${approval.folder}${if approval.details.is_empty() { "" } else { "\n\n${approval.details}" }}",
     )
-    a.button(if allow { "Allow" } else { "Deny" }, .Normal, .Confirm(true))
-    a.button("Cancel", .Cancel, .Confirm(false))
+    a.button(if allow { "Allow" } else { "Deny" }, .Normal, .Confirm(.Yes))
+    a.button("Cancel", .Cancel, .Confirm(.Cancel))
     cmds.alert(move a)
 }
 
@@ -236,13 +240,13 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             w.arrange(true, cmds)
         }
         .Grip(pane, m) => if w.panes.grip(pane, m) is .Some(slides) { w.arrange(slides, cmds) }
-        .Go(forward) => {
+        .Go(way) => {
             w.keyboard = .Composer
-            w.work.go(forward, cmds.now())
+            w.work.go(way, cmds.now())
             w.sync(mut cmds)
             w.focus(mut cmds)
         }
-        .Beside(down) => if w.sidebar.beside(down, w.work.app) is .Some(id) {
+        .Beside(to) => if w.sidebar.beside(to, w.work.app) is .Some(id) {
             w.perform(.Choose(.Select(id)), mut cmds)
         }
         .Nth(i) => {
@@ -255,10 +259,10 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             if all.try_remove(i) is .Some(c) { return w.on(move c.msg, mut cmds) }
         }
         .Tip(m) => w.tips.on(move m, mut cmds) { move m => .Tip(move m) }
-        .Settings(accounts) => return .Settings { accounts }
-        .Confirm(yes) => {
+        .Settings(section) => return .Settings(section)
+        .Confirm(reply) => {
             w.asking = false
-            w.work.confirm(yes, cmds.now())
+            w.work.confirm(reply == .Yes, cmds.now())
             w.sync(mut cmds)
         }
         .Typed(from) => { w.typed = .Some(from) }
@@ -320,7 +324,7 @@ priv fn Window.composed(mut w: Window, move out: client.composer.Out, mut cmds: 
             w.keyboard = .Composer
             w.work.ask(move intent)
         }
-        .Accounts => return .Settings { accounts: true }
+        .Accounts => return .Settings(.Accounts)
         .Nothing => w.sync(mut cmds)
     }
     .Nothing

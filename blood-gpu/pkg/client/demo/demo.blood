@@ -1,7 +1,7 @@
 /// The whole window on sample data, for the galleries.
 ///
 ///     let s = Demo.of(client.samples.mock(), 100)
-///     match s.on(msg, mut cmds) { .Settings { accounts } => .., _ => () }
+///     match s.on(msg, mut cmds) { .Settings(section) => .., _ => () }
 ///     s.draw(p, 1100.0, 700.0, mut v)
 namespace client.demo
 

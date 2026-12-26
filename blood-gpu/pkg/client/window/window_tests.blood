@@ -189,8 +189,8 @@ test "the command palette runs a command and gives the keyboard back" {
 
 test "a sample's account button asks for Settings" {
     let d = desk()
-    d.say(.One(.Window(.Settings(true))))
-    assert d.page.out == Out.Settings { accounts: true }
+    d.say(.One(.Window(.Settings(.Accounts))))
+    assert d.page.out == Out.Settings(.Accounts)
 }
 
 test "panes slide, or are there at once when Settings has motion off" {

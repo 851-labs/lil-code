@@ -20,6 +20,9 @@ fn Section.symbol(s: Section) -> kit.Symbol {
 /// AppKit shrinks the keyboard, which is 19 points wide, to the 18 of its image view.
 priv fn Section.symbol_size(s: Section) -> f32 { if s is .Shortcuts { kit.BODY * 18.0 / 19.0 } else { kit.BODY } }
 
+/// The two sides of the window.
+@derive(Copy, Eq) pub enum Side { Sections, Page }
+
 pub enum Msg {
     List(kit.navigation.Msg)
     Go(i32)
@@ -28,11 +31,11 @@ pub enum Msg {
     Animations(bool)
     Timestamps(bool)
     Accounts(client.accounts.Msg)
-    /// Whether the keyboard is somewhere on the page.
-    Inside(bool)
+    /// Where the keyboard went.
+    Keyboard(Side)
     Tip(kit.TipMsg)
     /// Keys of its own window: a section, the one after or before, and closing it.
-    Show(Section), Beside(bool), Close
+    Show(Section), Beside(client.sidebar.Neighbor), Close
     /// A window opens. The owner sends it before the first frame.
     Starts
     /// The window opened, and its keyboard belongs there, or in the sidebar.
@@ -153,12 +156,13 @@ priv fn Settings.handle(
                 .Nothing => .Nothing
             }
         }
-        .Inside(on) => s.inside = on
+        .Keyboard(at) => s.inside = at == .Page
         .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
         .Show(to) => return s.select(to, work, now)
-        .Beside(next) => {
+        .Beside(to) => {
             let i = SECTIONS.find_index({ to => to == s.section() }) ?? 0
-            return s.select(SECTIONS[(i + if next { 1 } else { SECTIONS.len - 1 }) % SECTIONS.len], work, now)
+            let step = match to { .Next => 1, .Previous => SECTIONS.len - 1 }
+            return s.select(SECTIONS[(i + step) % SECTIONS.len], work, now)
         }
         .Close => return .Close
         .Starts => ()

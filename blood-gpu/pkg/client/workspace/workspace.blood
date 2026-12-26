@@ -129,11 +129,13 @@ priv fn Workspace.follow(mut w: Workspace) {
     w.shown = key
     w.reader = reader
 }
-pub fn Workspace.can_go(w: Workspace, forward: bool) -> bool {
-    if forward { w.history.can_go_forward() } else { w.history.can_go_back() }
+/// Through what was shown before.
+@derive(Copy, Eq, Show) pub enum Way { Back, Forward }
+pub fn Workspace.can_go(w: Workspace, way: Way) -> bool {
+    match way { .Back => w.history.can_go_back(), .Forward => w.history.can_go_forward() }
 }
-pub fn Workspace.go(mut w: Workspace, forward: bool, now_ns: u64) {
-    let target = if forward { w.history.forward() } else { w.history.back() }
+pub fn Workspace.go(mut w: Workspace, way: Way, now_ns: u64) {
+    let target = match way { .Back => w.history.back(), .Forward => w.history.forward() }
     let .Some(key) = target else { return }
     w.perform(.Choose(if key.thread.is_empty() { .NewThread } else { .Select(key.thread.clone()) }), now_ns)
 }

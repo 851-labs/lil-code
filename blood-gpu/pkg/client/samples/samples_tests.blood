@@ -98,12 +98,12 @@ test "Drafts stay with their conversations, and Back finds the way" {
     b.perform(.Choose(.Select("pinned-threads")))
     b.perform(.Write("A reply"))
     b.perform(.Choose(.Select("split-panes")))
-    assert b.s.work.app.draft().text == "" && b.s.work.can_go(false) && !b.s.work.can_go(true)
-    b.s.work.go(false, 0)
-    assert b.s.work.app.selected == "pinned-threads" && b.s.work.app.draft().text == "A reply" && b.s.work.can_go(true)
-    b.s.work.go(false, 0)
+    assert b.s.work.app.draft().text == "" && b.s.work.can_go(.Back) && !b.s.work.can_go(.Forward)
+    b.s.work.go(.Back, 0)
+    assert b.s.work.app.selected == "pinned-threads" && b.s.work.app.draft().text == "A reply" && b.s.work.can_go(.Forward)
+    b.s.work.go(.Back, 0)
     assert b.s.work.app.selected == "" && b.s.work.app.draft().text == "New one"
-    b.s.work.go(true, 0)
+    b.s.work.go(.Forward, 0)
     assert b.s.work.app.selected == "pinned-threads"
 }
 
