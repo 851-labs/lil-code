@@ -26,7 +26,7 @@ priv fn context_choices(app: model.window.App, hidden: Vec<core.ProjectId>) -> O
 
 fn ContextChoices.hosts(c: ContextChoices) -> Vec<Choice> {
     let hosts: Vec<model.accounts.Host> = if c.project.is_sample() { model.accounts.Host.values() } else { [.Mac] }
-    [Choice.new(.Host(host), host.name(), client.symbols.host(host)) for host in hosts]
+    [Choice.new(.Host(host), host.name(), client.chrome.host(host)) for host in hosts]
 }
 fn ContextChoices.host_help(c: ContextChoices) -> str {
     if c.project.is_sample() { "Choose a sample host" } else { "New threads run on this Mac." }

@@ -40,8 +40,8 @@ test "the live layer keeps the contract, and leaves the desk's answers to the de
             // The same number as the first one of the service.
             link.arrange(.new(1), .Survey)
             provide { Accounts(held) } {
-                let shown = model.samples.first_connection() { => live.link.Bell.wait() }
-                let ends = model.samples.cancelled_sign_in(choice) { => live.link.Bell.wait() }
+                let shown = model.accounts.samples.first_connection() { => live.link.Bell.wait() }
+                let ends = model.accounts.samples.cancelled_sign_in(choice) { => live.link.Bell.wait() }
                 (shown, ends)
             }
         }

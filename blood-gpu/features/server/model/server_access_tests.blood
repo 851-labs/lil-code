@@ -1,7 +1,7 @@
 namespace model.server
 
 test "only known methods, fields and grants allow anything" {
-    let r = model.samples.AccessSample.Current.report()
+    let r = model.server.samples.AccessSample.Current.report()
     assert r.can_read() && r.can_send(true) && r.can_steer()
     r.capabilities.push("unknown")
     r.methods.push("unknown")
@@ -13,30 +13,30 @@ test "only known methods, fields and grants allow anything" {
     assert !r.can_send(false)
     r.methods.retain { m => m != "thread.list" }
     assert !r.compatible() && !r.can_read()
-    let older = model.samples.AccessSample.Older.report()
+    let older = model.server.samples.AccessSample.Older.report()
     assert older.can_send(false) && !older.can_send(true) && !older.can_steer()
 }
 test "an unknown grant or missing access never turns into permission" {
-    let missing = model.samples.AccessSample.MissingAccess.report()
+    let missing = model.server.samples.AccessSample.MissingAccess.report()
     assert missing.access().is_none() && missing.can_read()
     missing.verified_read = false
     assert !missing.can_read()
     for sample in [
-        model.samples.AccessSample.Newer, model.samples.AccessSample.UnfamiliarGrant
-        model.samples.AccessSample.MissingAccess, model.samples.AccessSample.Denied
-        model.samples.AccessSample.Offline, model.samples.AccessSample.Incompatible
+        model.server.samples.AccessSample.Newer, model.server.samples.AccessSample.UnfamiliarGrant
+        model.server.samples.AccessSample.MissingAccess, model.server.samples.AccessSample.Denied
+        model.server.samples.AccessSample.Offline, model.server.samples.AccessSample.Incompatible
     ] {
         let r = sample.report()
-        r.approval = model.samples.AccessSample.Approval.report().approval
+        r.approval = model.server.samples.AccessSample.Approval.report().approval
         assert !r.can_decide() && !r.can_steer() && !r.can_send(false)
         for allow in [true, false] { assert !is_sent(r, .Decide { approval: "sample-update", allow }) }
     }
-    assert model.samples.AccessSample.Newer.report().can_read()
+    assert model.server.samples.AccessSample.Newer.report().can_read()
 }
 /// Whether a screen that shows `report` lets the request out.
 priv fn is_sent(report: ServerReport, request: AccessRequest) -> bool {
-    let held = std.sync.Mutex.new(model.samples.ServerScript.new())
-    let sent = provide { model.samples.ServerTest(held) } {
+    let held = std.sync.Mutex.new(model.server.samples.ServerScript.new())
+    let sent = provide { model.server.samples.ServerTest(held) } {
         let s = opened(report)
         s.perform(request)
     }
@@ -50,10 +50,10 @@ priv fn opened(report: ServerReport) -> AccessState needs { Service } {
     s
 }
 test "a decision is exclusive, and a late answer can't undo a replacement" {
-    let current = model.samples.AccessSample.Current.report()
-    let held = std.sync.Mutex.new(model.samples.ServerScript.new())
-    provide { model.samples.ServerTest(held) } {
-        let s = opened(model.samples.AccessSample.Approval.report())
+    let current = model.server.samples.AccessSample.Current.report()
+    let held = std.sync.Mutex.new(model.server.samples.ServerScript.new())
+    provide { model.server.samples.ServerTest(held) } {
+        let s = opened(model.server.samples.AccessSample.Approval.report())
         assert !s.report.idle()
         assert !s.perform(.Decide { approval: "another", allow: true })
         assert s.perform(.Decide { approval: "sample-update", allow: false })
@@ -63,7 +63,7 @@ test "a decision is exclusive, and a late answer can't undo a replacement" {
         s.show(.Mini)
         s.hear(Heard { ticket: .new(2), event: .Reported(current.clone()) })
         assert s.report == ServerReport.unseen(.Mini) && s.pending() is .Some(.Look) && s.receipt == ""
-        s.hear(Heard { ticket: .new(3), event: .Reported(model.samples.AccessSample.Offline.report()) })
+        s.hear(Heard { ticket: .new(3), event: .Reported(model.server.samples.AccessSample.Offline.report()) })
         assert s.report.connection == ServerConnection.Offline && s.pending() is .None && s.receipt == ""
         s.hear(Heard { ticket: .new(3), event: .Reported(current) })
         assert s.report.connection == ServerConnection.Offline
@@ -72,7 +72,7 @@ test "a decision is exclusive, and a late answer can't undo a replacement" {
     assert calls.len() == 3 && calls[1] is .Decide { approval, allow } && approval.id == "sample-update" && !allow
 }
 test "a request with more to it than its title can't be allowed from its title" {
-    let r = model.samples.AccessSample.Approval.report()
+    let r = model.server.samples.AccessSample.Approval.report()
     let asked = r.approval.clone() ?? return
     r.approval = .Some(model.conversation.Approval { details: "Everything", ..asked })
     assert !is_sent(r, .Decide { approval: "sample-update", allow: true })
@@ -80,8 +80,8 @@ test "a request with more to it than its title can't be allowed from its title" 
 }
 test "the second window learns of a decision without claiming it" {
     for allow in [true, false] {
-        let held = std.sync.Mutex.new(model.samples.ServerWorld.of(.Approval))
-        provide { model.samples.ServerMock(held) } {
+        let held = std.sync.Mutex.new(model.server.samples.ServerWorld.of(.Approval))
+        provide { model.server.samples.ServerMock(held) } {
             let (first, second) = (AccessState.open(.Mac), AccessState.open(.Mac))
             held.with { mut w => w.at(LATER) }
             for heard in Service.take() { first.hear(heard.again()); second.hear(heard.again()) }
@@ -99,9 +99,9 @@ priv const LATER: u64 = 1_000_000_000
 priv fn Heard.again(h: Heard) -> Heard { Heard { ticket: h.ticket, event: h.event.clone() } }
 
 /// What a screen shows after it asked the mock.
-priv fn after(world: model.samples.ServerWorld, request: AccessRequest) -> AccessState {
+priv fn after(world: model.server.samples.ServerWorld, request: AccessRequest) -> AccessState {
     let held = std.sync.Mutex.new(world.clone())
-    let s = provide { model.samples.ServerMock(held) } {
+    let s = provide { model.server.samples.ServerMock(held) } {
         let s = AccessState.open(.Mac)
         for heard in move Service.take() { s.hear(move heard) }
         assert s.perform(request)
@@ -113,21 +113,21 @@ priv fn after(world: model.samples.ServerWorld, request: AccessRequest) -> Acces
     s
 }
 test "access that is lost during a decision doesn't look like success" {
-    let s = after(model.samples.ServerWorld.of(.Revoked), .Decide { approval: "sample-update", allow: true })
+    let s = after(model.server.samples.ServerWorld.of(.Revoked), .Decide { approval: "sample-update", allow: true })
     assert s.report.headline() == "Access denied" && s.receipt == "" && s.pending().is_none()
 }
 test "an update replaces the instance without adding permissions" {
-    let s = after(model.samples.ServerWorld.of(.Update), .Update("sample"))
+    let s = after(model.server.samples.ServerWorld.of(.Update), .Update("sample"))
     assert s.receipt == "Updated" && s.report.managed_instance != "sample" && s.report.available_update() == ""
-    let r = model.samples.AccessSample.Update.report()
+    let r = model.server.samples.AccessSample.Update.report()
     r.grants = .Some(["read", "unrecognized"])
-    let helper = model.samples.MockHelper.new(.Ready(r.clone()))
+    let helper = model.server.samples.MockHelper.new(.Ready(r.clone()))
     let now = helper.update("sample")?
     assert now.grants == r.grants && !now.can_send(false)
     assert (try helper.update("sample")) == .Err(Refusal.Changed)
 }
 test "stopping checks the owner and the work again" {
-    let observed = model.samples.AccessSample.Update.report()
+    let observed = model.server.samples.AccessSample.Update.report()
     let cases = [
         (ServerReport { managed_instance: "other", ..observed.clone() }, Refusal.Changed)
         (ServerReport { managed_instance: "", ..observed.clone() }, Refusal.Denied)
@@ -135,10 +135,10 @@ test "stopping checks the owner and the work again" {
         (ServerReport { host: .Mini, ..observed.clone() }, Refusal.Denied)
         (ServerReport { work: .Running, ..observed.clone() }, Refusal.Busy)
         (ServerReport { work: .Unknown("future"), ..observed.clone() }, Refusal.Busy)
-        (model.samples.AccessSample.Approval.report(), Refusal.Busy)
+        (model.server.samples.AccessSample.Approval.report(), Refusal.Busy)
     ]
     for c in cases {
-        let helper = model.samples.MockHelper.new(.Ready(c.0.clone()))
+        let helper = model.server.samples.MockHelper.new(.Ready(c.0.clone()))
         assert (try helper.stop("sample")) is .Err(why) && why == c.1
         assert helper.state == .Ready(c.0.clone())
         assert !is_sent(c.0, .Update("sample"))
@@ -146,24 +146,24 @@ test "stopping checks the owner and the work again" {
 }
 test "a failed discovery doesn't mean that the profile is vacant" {
     for state in [
-        model.samples.HelperDiscovery.Stale, model.samples.HelperDiscovery.Starting
-        model.samples.HelperDiscovery.Occupied, model.samples.HelperDiscovery.Unavailable
+        model.server.samples.HelperDiscovery.Stale, model.server.samples.HelperDiscovery.Starting
+        model.server.samples.HelperDiscovery.Occupied, model.server.samples.HelperDiscovery.Unavailable
     ] {
-        let helper = model.samples.MockHelper.new(state.clone())
+        let helper = model.server.samples.MockHelper.new(state.clone())
         assert (try helper.ensure()) == .Err(Refusal.Unresolved)
         assert (try helper.stop("sample")) is .Err(why) && why == Refusal.Unresolved
         assert helper.state == state
     }
-    let vacant = model.samples.MockHelper.new(.Vacant)
+    let vacant = model.server.samples.MockHelper.new(.Vacant)
     let first = vacant.ensure()?
     assert vacant.ensure()? == first
 }
 test "every sample explains itself" {
-    let headlines = [s.report().headline() for s in model.samples.AccessSample.values()]
+    let headlines = [s.report().headline() for s in model.server.samples.AccessSample.values()]
     assert headlines == [
         "Connected", "Limited features", "Read only", "Incompatible server", "Read only", "Read only"
         "Access denied", "Offline", "Update available", "Update waiting", "Approval needed", "Approval needed"
     ]
-    assert model.samples.AccessSample.Older.report().detail() == "You can send text. Update this server for attachments and steering."
-    assert model.samples.AccessSample.Busy.report().detail() == "The current turn can finish before the server is updated."
+    assert model.server.samples.AccessSample.Older.report().detail() == "You can send text. Update this server for attachments and steering."
+    assert model.server.samples.AccessSample.Busy.report().detail() == "The current turn can finish before the server is updated."
 }

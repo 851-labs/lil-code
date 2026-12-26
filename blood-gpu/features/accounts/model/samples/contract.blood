@@ -1,6 +1,6 @@
 /// What every working layer of the accounts service has to do. The mock and the live layer both run it, so a gallery
 /// can't show what the app wouldn't do.
-namespace model.samples
+namespace model.accounts.samples
 
 /// How often to look for an answer.
 priv const LOOKS: u64 = 400

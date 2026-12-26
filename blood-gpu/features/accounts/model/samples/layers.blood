@@ -4,9 +4,9 @@
 /// Both borrow their data from the caller, which keeps it between messages:
 ///
 ///     let held = std.sync.Mutex.new(std.mem.replace(mut s.world, .new()))
-///     provide { model.samples.AccountsMock(held) } { .. }
+///     provide { model.accounts.samples.AccountsMock(held) } { .. }
 ///     s.world = std.sync.Mutex.into_inner(move held)
-namespace model.samples
+namespace model.accounts.samples
 
 /// What `AccountsMock` knows. Every example has its own.
 pub struct AccountsWorld {

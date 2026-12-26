@@ -79,8 +79,3 @@ test "the sample question can be answered with what it offers" {
     for option in q.fields[0].options { assert q.accepts([option.label.clone(), "Everyone"]) }
     assert !q.accepts(["", "Everyone"]) && !q.accepts([q.fields[0].options[0].label.clone()])
 }
-
-test "every server sample has a name of its own" {
-    let names: Set<str> = Set.new()
-    for s in AccessSample.values() { assert names.insert(s.name()) }
-}

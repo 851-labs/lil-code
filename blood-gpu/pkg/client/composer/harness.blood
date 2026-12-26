@@ -53,7 +53,7 @@ priv fn harness_menu(app: model.window.App) -> HarnessMenu {
 
 priv fn billing(subscription: bool) -> str { if subscription { "Subscription" } else { "API billing" } }
 priv fn account_symbol(provider: model.accounts.Provider) -> kit.Symbol {
-    client.symbols.provider(provider, .PersonCropCircle)
+    client.chrome.provider(provider, .PersonCropCircle)
 }
 
 /// The button's title, or nothing to keep the picker's own.

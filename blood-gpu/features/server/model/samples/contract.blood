@@ -1,5 +1,5 @@
 /// What every working layer of the server access service has to do. The mock and the live layer both run it.
-namespace model.samples
+namespace model.server.samples
 
 /// How often to look for an answer.
 priv const SERVER_LOOKS: u64 = 400

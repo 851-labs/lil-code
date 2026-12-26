@@ -1,14 +1,19 @@
 /// The settings, driven with the clicks and keys a person makes.
 namespace client.settings
 
-struct Page { work: client.workspace.Workspace, s: Settings, servers: model.samples.ServerWorld, changes: u64 = 0 }
+struct Page {
+    work: client.workspace.Workspace
+    s: Settings
+    servers: model.server.samples.ServerWorld
+    changes: u64 = 0
+}
 impl ui.App<Msg> for Page {
     fn draw(s: Page, mut v: ui.View<Msg>) {
         v.stack("window", ui.Box { h: .Fill }) { mut v => s.s.draw(s.work, kit.palette(false), 820.0, 540.0, mut v) }
     }
     fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) {
         let held = std.sync.Mutex.new(std.mem.replace(mut s.servers, .both_macs()))
-        let out = provide { model.samples.ServerMock(held) } { s.s.on(msg.clone(), s.work, mut cmds) }
+        let out = provide { model.server.samples.ServerMock(held) } { s.s.on(msg.clone(), s.work, mut cmds) }
         s.servers = std.sync.Mutex.into_inner(move held)
         if out is .Prefer(_) { s.changes += 1 }
         carry_out(mut s.work, move out)
@@ -26,8 +31,8 @@ fn carry_out(mut work: client.workspace.Workspace, move out: Out) {
     }
 }
 fn desk() -> kit.testing.Desk<Page, Msg> {
-    let held = std.sync.Mutex.new(model.samples.ServerWorld.both_macs())
-    let s = provide { model.samples.ServerMock(held) } { Settings.open(.Mac, 1) }
+    let held = std.sync.Mutex.new(model.server.samples.ServerWorld.both_macs())
+    let s = provide { model.server.samples.ServerMock(held) } { Settings.open(.Mac, 1) }
     let servers = std.sync.Mutex.into_inner(move held)
     kit.testing.Desk.open(820.0, 540.0, Page { work: work(), s: move s, servers: move servers })
 }
@@ -112,17 +117,17 @@ test "the list names every shortcut of the app" {
 
 /// An owner with the window open.
 struct Owner {
-    desk: Presenter, work: client.workspace.Workspace, servers: model.samples.ServerWorld, outs: Vec<Out> = []
+    desk: Presenter, work: client.workspace.Workspace, servers: model.server.samples.ServerWorld, outs: Vec<Out> = []
 }
 fn Owner.new() -> Owner {
-    let held = std.sync.Mutex.new(model.samples.ServerWorld.both_macs())
-    let desk = provide { model.samples.ServerMock(held) } { Presenter.open(.Mac) }
+    let held = std.sync.Mutex.new(model.server.samples.ServerWorld.both_macs())
+    let desk = provide { model.server.samples.ServerMock(held) } { Presenter.open(.Mac) }
     Owner { desk: move desk, work: work(), servers: std.sync.Mutex.into_inner(move held) }
 }
 fn window_of(o: Owner, mut v: ui.View<Msg>) { o.desk.draw(o.work, mut v) }
 fn heard(mut o: Owner, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let held = std.sync.Mutex.new(std.mem.replace(mut o.servers, .both_macs()))
-    let out = provide { model.samples.ServerMock(held) } { o.desk.on(move m, o.work, mut c) }
+    let out = provide { model.server.samples.ServerMock(held) } { o.desk.on(move m, o.work, mut c) }
     o.servers = std.sync.Mutex.into_inner(move held)
     if !(out is .Nothing) { o.outs.push(move out) }
     move c

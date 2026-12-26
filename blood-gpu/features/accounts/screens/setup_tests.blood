@@ -4,15 +4,15 @@ namespace client.accounts
 struct SetupPage {
     s: Setup
     did: model.accounts.SetupOut = .Nothing
-    script: model.samples.AccountsScript = model.samples.AccountsScript.new()
+    script: model.accounts.samples.AccountsScript = model.accounts.samples.AccountsScript.new()
 }
 impl ui.App<SetupMsg> for SetupPage {
     fn draw(s: SetupPage, mut v: ui.View<SetupMsg>) {
         v.stack("page", ui.Box { h: .Fill }) { mut v => s.s.draw(kit.palette(false), SETUP, mut v) }
     }
     fn on(mut s: SetupPage, msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>) {
-        let held = std.sync.Mutex.new(std.mem.replace(mut s.script, model.samples.AccountsScript.new()))
-        let out = provide { model.samples.AccountsTest(held) } { s.s.on(msg.clone(), mut cmds) }
+        let held = std.sync.Mutex.new(std.mem.replace(mut s.script, model.accounts.samples.AccountsScript.new()))
+        let out = provide { model.accounts.samples.AccountsTest(held) } { s.s.on(msg.clone(), mut cmds) }
         s.script = std.sync.Mutex.into_inner(move held)
         // The pointer's own messages come after the click and ask for nothing.
         if !(out is .Nothing) { s.did = move out }
@@ -21,14 +21,14 @@ impl ui.App<SetupMsg> for SetupPage {
 /// The service answers the last call.
 fn answer(mut d: kit.testing.Desk<SetupPage, SetupMsg>, move event: model.accounts.Event) {
     d.page.script.answer(move event)
-    let held = std.sync.Mutex.new(std.mem.replace(mut d.page.script, model.samples.AccountsScript.new()))
-    provide { model.samples.AccountsTest(held) } {
+    let held = std.sync.Mutex.new(std.mem.replace(mut d.page.script, model.accounts.samples.AccountsScript.new()))
+    provide { model.accounts.samples.AccountsTest(held) } {
         for heard in move model.accounts.Service.take() { d.page.did = d.page.s.hear(move heard) }
     }
     d.page.script = std.sync.Mutex.into_inner(move held)
     d.redraw()
 }
-fn asked(d: kit.testing.Desk<SetupPage, SetupMsg>) -> model.samples.AccountsCall {
+fn asked(d: kit.testing.Desk<SetupPage, SetupMsg>) -> model.accounts.samples.AccountsCall {
     d.page.script.last_call() ?? .Survey
 }
 

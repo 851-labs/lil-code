@@ -12,12 +12,12 @@ struct SettingsDesk {
     /// How often the example asked for it.
     asked: u64 = 0
     presenter: client.settings.Presenter
-    servers: model.samples.ServerWorld
+    servers: model.server.samples.ServerWorld
 }
 
 fn SettingsDesk.new(key: SettingsKey) -> SettingsDesk {
-    let held = std.sync.Mutex.new(model.samples.ServerWorld.both_macs())
-    let presenter = provide { model.samples.ServerMock(held) } { client.settings.Presenter.open(.Mac) }
+    let held = std.sync.Mutex.new(model.server.samples.ServerWorld.both_macs())
+    let presenter = provide { model.server.samples.ServerMock(held) } { client.settings.Presenter.open(.Mac) }
     let k = SettingsDesk { key, presenter: move presenter, servers: std.sync.Mutex.into_inner(move held) }
     let _ = k.hear(0)
     k
@@ -75,8 +75,8 @@ fn State.settings(mut s: State, key: SettingsKey, move msg: client.settings.Msg,
 /// Gives the window the answers that are due. Returns whether there were any.
 fn SettingsDesk.hear(mut k: SettingsDesk, now: u64) -> bool {
     k.servers.at(now)
-    let held = std.sync.Mutex.new(std.mem.replace(mut k.servers, model.samples.ServerWorld.both_macs()))
-    let any = provide { model.samples.ServerMock(held) } {
+    let held = std.sync.Mutex.new(std.mem.replace(mut k.servers, model.server.samples.ServerWorld.both_macs()))
+    let any = provide { model.server.samples.ServerMock(held) } {
         let all = model.server.Service.take()
         let any = !all.is_empty()
         for heard in move all { k.presenter.hear(move heard) }
@@ -94,8 +94,8 @@ fn SettingsDesk.run(
     let before = work.changes
     let now = cmds.now()
     k.servers.at(now)
-    let held = std.sync.Mutex.new(std.mem.replace(mut k.servers, model.samples.ServerWorld.both_macs()))
-    let out = provide { model.samples.ServerMock(held) } { k.presenter.on(move msg, work, mut cmds) }
+    let held = std.sync.Mutex.new(std.mem.replace(mut k.servers, model.server.samples.ServerWorld.both_macs()))
+    let out = provide { model.server.samples.ServerMock(held) } { k.presenter.on(move msg, work, mut cmds) }
     k.servers = std.sync.Mutex.into_inner(move held)
     let _ = k.hear(now)
     match move out {

@@ -1,5 +1,5 @@
 /// One in-memory server profile, shared by its callers. No process, files or credentials.
-namespace model.samples
+namespace model.server.samples
 
 /// A profile can be occupied even when the app cannot identify a server.
 /// Only a confirmed vacancy permits a simulated start.

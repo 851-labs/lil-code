@@ -6,7 +6,7 @@ priv fn group_item(r: model.window.GroupRow) -> kit.navigation.Item {
         height: r.height().to_f32(), accessibility_label: r.help()
         ..kit.navigation.Item.new(model.window.SidebarItem.Group(r.group.clone()).key(), r.title, .None)
     }
-    look.symbol = client.symbols.group(r.group)
+    look.symbol = client.chrome.group(r.group)
     look.role = if r.group.is_section() { .Heading } else { .Group }
     look.expanded = .Some(r.expanded)
     // A conversation is dropped among those that keep an order. No drop changes its project or host.
@@ -21,7 +21,7 @@ priv fn thread_item(r: model.window.ThreadRow, parent: Option<str>, edits: bool)
         height: r.height().to_f32(), accessibility_label: r.help()
         ..kit.navigation.Item.new(thread_key(r.id), r.title, .None)
     }
-    look.symbol = client.symbols.provider(r.harness, .BubbleLeft)
+    look.symbol = client.chrome.provider(r.harness, .BubbleLeft)
     let ink: kit.navigation.Ink = match r.status {
         .Streaming | .Unread => .Accent
         .Approval | .Question => .Orange
@@ -32,7 +32,7 @@ priv fn thread_item(r: model.window.ThreadRow, parent: Option<str>, edits: bool)
         .Normal => .None
         .Unread => .Dot(ink)
         .Streaming | .Approval | .Question | .Failure | .Draft => .Symbol {
-            symbol: client.symbols.row_state(r.status), ink
+            symbol: client.chrome.row_state(r.status), ink
         }
     }
     if r.subtitle.is_empty() {
@@ -40,7 +40,7 @@ priv fn thread_item(r: model.window.ThreadRow, parent: Option<str>, edits: bool)
     } else {
         look.subtitle = if r.detail.is_empty() { r.subtitle.clone() } else { "${r.subtitle} · ${r.detail}" }
     }
-    if !r.host.is_empty() { look.trailing_symbol = client.symbols.host_named(r.host) }
+    if !r.host.is_empty() { look.trailing_symbol = client.chrome.host_named(r.host) }
     look.parent = parent.clone()
     look.indentation = if r.indented { kit.SPACE_S } else { 0.0 }
     look.secondary = r.archived

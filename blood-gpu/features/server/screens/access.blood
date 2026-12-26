@@ -4,8 +4,8 @@
 ///     let a = Access.open(.Mac)
 ///     a.on(msg, mut cmds)
 ///     for heard in model.server.Service.take() { a.hear(move heard) }
-///     v.scope("access", |move m: client.access.Msg| -> Msg { .Access(move m) }) { mut v => a.draw(p, 600.0, mut v) }
-namespace client.access
+///     v.scope("access", |move m: client.server.Msg| -> Msg { .Access(move m) }) { mut v => a.draw(p, 600.0, mut v) }
+namespace client.server
 
 /// How tall the view is, with a request to answer and without.
 pub const ASKS: f32 = 196.0

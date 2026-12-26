@@ -1,0 +1,8 @@
+/// What the screens draw alike: lines of text, rules, and the symbols for what the model names.
+Package {
+    name: "client.chrome"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }
+        Dep { name: "brand", allow_ffi: true }, Dep { name: "model" }, Dep { name: "model.accounts" }
+    ]
+}

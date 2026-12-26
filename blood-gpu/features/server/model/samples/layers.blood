@@ -6,10 +6,10 @@
 ///
 ///     s.world.at(cmds.now())
 ///     let held = std.sync.Mutex.new(std.mem.replace(mut s.world, .both_macs()))
-///     provide { model.samples.ServerMock(held) } { .. }
+///     provide { model.server.samples.ServerMock(held) } { .. }
 ///     s.world = std.sync.Mutex.into_inner(move held)
 ///     if s.world.wait() is .Some(rest) { cmds.after(rest, .News) }
-namespace model.samples
+namespace model.server.samples
 
 priv const ANSWER_NS: u64 = 250_000_000
 

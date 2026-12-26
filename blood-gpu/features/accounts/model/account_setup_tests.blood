@@ -2,12 +2,15 @@ namespace model.accounts
 
 priv fn tool(provider: LocalProvider) -> ToolPath { ToolPath { provider, path: "/Example/bin/${provider.id()}" } }
 /// A form with the service that a test plays.
-struct Played { s: AccountSetup, script: model.samples.AccountsScript = model.samples.AccountsScript.new() }
+struct Played {
+    s: AccountSetup
+    script: model.accounts.samples.AccountsScript = model.accounts.samples.AccountsScript.new()
+}
 priv fn played(move s: AccountSetup) -> Played { Played { s: move s } }
 priv fn ready(provider: LocalProvider) -> Played { played(AccountSetup.new([tool(provider)], .None)) }
 priv fn does(mut p: Played, move action: SetupAction) -> SetupOut {
-    let held = std.sync.Mutex.new(std.mem.replace(mut p.script, model.samples.AccountsScript.new()))
-    let out = provide { model.samples.AccountsTest(held) } { p.s.perform(move action) }
+    let held = std.sync.Mutex.new(std.mem.replace(mut p.script, model.accounts.samples.AccountsScript.new()))
+    let out = provide { model.accounts.samples.AccountsTest(held) } { p.s.perform(move action) }
     p.script = std.sync.Mutex.into_inner(move held)
     out
 }
@@ -18,14 +21,14 @@ priv fn answer(mut p: Played, move event: Event) -> SetupOut {
 }
 priv fn Played.hears(mut p: Played) -> SetupOut {
     let out = SetupOut.Nothing
-    let held = std.sync.Mutex.new(std.mem.replace(mut p.script, model.samples.AccountsScript.new()))
-    provide { model.samples.AccountsTest(held) } {
+    let held = std.sync.Mutex.new(std.mem.replace(mut p.script, model.accounts.samples.AccountsScript.new()))
+    provide { model.accounts.samples.AccountsTest(held) } {
         for heard in move Service.take() { out = p.s.hear(move heard) }
     }
     p.script = std.sync.Mutex.into_inner(move held)
     out
 }
-priv fn asked(p: Played) -> model.samples.AccountsCall { p.script.last_call() ?? .Survey }
+priv fn asked(p: Played) -> model.accounts.samples.AccountsCall { p.script.last_call() ?? .Survey }
 
 test "sign-in checks the same selection again before it connects" {
     let p = ready(.Codex)
@@ -129,8 +132,8 @@ test "a form that closes ends its sign-in, and hears nothing more" {
     let _ = does(mut p, .Connect)
     let _ = answer(mut p, .SignInRequired)
     let _ = does(mut p, .SignIn)
-    let held = std.sync.Mutex.new(std.mem.replace(mut p.script, model.samples.AccountsScript.new()))
-    provide { model.samples.AccountsTest(held) } { p.s.close() }
+    let held = std.sync.Mutex.new(std.mem.replace(mut p.script, model.accounts.samples.AccountsScript.new()))
+    provide { model.accounts.samples.AccountsTest(held) } { p.s.close() }
     p.script = std.sync.Mutex.into_inner(move held)
     assert asked(p) is .CancelSignIn
     let calls = p.script.calls.len()
@@ -148,8 +151,8 @@ test "cancelling a new key only loads the accounts again" {
 }
 
 test "a form opens for the provider that needs attention" {
-    let held = std.sync.Mutex.new(model.samples.AccountsWorld.new())
-    provide { model.samples.AccountsMock(held) } {
+    let held = std.sync.Mutex.new(model.accounts.samples.AccountsWorld.new())
+    provide { model.accounts.samples.AccountsMock(held) } {
         let opening = Opening.start(.Some(.Codex), true)
         for heard in move Service.take() {
             assert opening.hear(heard) is .Some(s) && s.uses_api() && s.is_detected()

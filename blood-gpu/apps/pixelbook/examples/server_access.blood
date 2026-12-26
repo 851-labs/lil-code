@@ -15,18 +15,22 @@ pub fn story() -> pixelbook.Story {
 }
 
 pub enum Msg {
-    Access(client.access.Msg)
+    Access(client.server.Msg)
     /// The mock has an answer.
     News
 }
 
-pub struct State { sample: model.samples.AccessSample, access: client.access.Access, world: model.samples.ServerWorld }
+pub struct State {
+    sample: model.server.samples.AccessSample
+    access: client.server.Access
+    world: model.server.samples.ServerWorld
+}
 
 pub fn start(variant: u64) -> State {
-    let sample = model.samples.AccessSample.values()[variant]
-    let held = std.sync.Mutex.new(model.samples.ServerWorld.of(sample))
-    let access = provide { model.samples.ServerMock(held) } {
-        let access = client.access.Access.open(sample.report().host)
+    let sample = model.server.samples.AccessSample.values()[variant]
+    let held = std.sync.Mutex.new(model.server.samples.ServerWorld.of(sample))
+    let access = provide { model.server.samples.ServerMock(held) } {
+        let access = client.server.Access.open(sample.report().host)
         for heard in move model.server.Service.take() { access.hear(move heard) }
         access
     }
@@ -41,26 +45,26 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
         _ => ""
     }
     // The room stays as it was at the start, also when the request is gone.
-    let tall = if s.sample is .Approval | .Revoked { client.access.ASKS } else { client.access.CALM }
+    let tall = if s.sample is .Approval | .Revoked { client.server.ASKS } else { client.server.CALM }
     pixelbook.Example { min_w: 456.0, max_w: 704.0, height: .Is(tall), resettable: true, note }
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("access", |move m: client.access.Msg| -> Msg { .Access(move m) }) { mut v =>
+    v.scope("access", |move m: client.server.Msg| -> Msg { .Access(move m) }) { mut v =>
         s.access.draw(p, area.w, mut v)
     }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.scope("access", |move m: client.access.Msg| -> Msg { .Access(move m) }) { mut v => s.access.draw_over(p, mut v) }
+    v.scope("access", |move m: client.server.Msg| -> Msg { .Access(move m) }) { mut v => s.access.draw_over(p, mut v) }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     s.world.at(c.now())
-    let held = std.sync.Mutex.new(std.mem.replace(mut s.world, model.samples.ServerWorld.both_macs()))
-    provide { model.samples.ServerMock(held) } {
+    let held = std.sync.Mutex.new(std.mem.replace(mut s.world, model.server.samples.ServerWorld.both_macs()))
+    provide { model.server.samples.ServerMock(held) } {
         if move m is .Access(m) {
-            c.scope(|move m: client.access.Msg| -> Msg { .Access(move m) }) { mut c => s.access.on(move m, mut c) }
+            c.scope(|move m: client.server.Msg| -> Msg { .Access(move m) }) { mut c => s.access.on(move m, mut c) }
         }
         for heard in move model.server.Service.take() { s.access.hear(move heard) }
     }

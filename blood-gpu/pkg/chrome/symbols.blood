@@ -1,5 +1,5 @@
 /// The kit's symbols for what the model names.
-namespace client.symbols
+namespace client.chrome
 
 pub fn host(h: model.accounts.Host) -> kit.Symbol {
     match h {
@@ -45,7 +45,7 @@ pub fn group(g: model.window.SidebarGroup) -> kit.Symbol {
 }
 
 /// A line of work in a transcript.
-pub fn line(k: model.conversation.LineKind) -> kit.Symbol {
+pub fn mark_of(k: model.conversation.LineKind) -> kit.Symbol {
     match k {
         .Plain => .None
         .Search => .Magnifyingglass

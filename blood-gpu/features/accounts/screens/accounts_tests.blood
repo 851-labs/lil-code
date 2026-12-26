@@ -1,14 +1,14 @@
 /// The accounts view, driven with the clicks a person makes.
 namespace client.accounts
 
-struct Page { app: model.window.App, a: Accounts, servers: model.samples.ServerWorld, changes: u64 = 0 }
+struct Page { app: model.window.App, a: Accounts, servers: model.server.samples.ServerWorld, changes: u64 = 0 }
 impl ui.App<Msg> for Page {
     fn draw(s: Page, mut v: ui.View<Msg>) {
         v.stack("page", ui.Box { h: .Fill }) { mut v => s.a.draw(s.app, kit.palette(false), v.vw, mut v) }
     }
     fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) {
         let held = std.sync.Mutex.new(std.mem.replace(mut s.servers, .both_macs()))
-        provide { model.samples.ServerMock(held) } {
+        provide { model.server.samples.ServerMock(held) } {
             if s.a.on(msg.clone(), mut cmds) is .Do(action) {
                 let _ = s.app.perform(action)
                 s.changes += 1
@@ -19,8 +19,8 @@ impl ui.App<Msg> for Page {
     }
 }
 fn page(app: model.window.App, host: model.accounts.Host) -> Page {
-    let held = std.sync.Mutex.new(model.samples.ServerWorld.both_macs())
-    let a = provide { model.samples.ServerMock(held) } {
+    let held = std.sync.Mutex.new(model.server.samples.ServerWorld.both_macs())
+    let a = provide { model.server.samples.ServerMock(held) } {
         let a = Accounts.open(host)
         for heard in move model.server.Service.take() { a.hear(move heard) }
         a
@@ -56,15 +56,15 @@ test "a button connects and disconnects its account on the chosen Mac" {
 
 test "each Mac shows its own server" {
     let d = desk()
-    assert d.page.a.access.state.report == model.samples.AccessSample.Current.report()
+    assert d.page.a.access.state.report == model.server.samples.AccessSample.Current.report()
     d.click(model.accounts.Host.Mini.name())
-    assert d.page.a.access.state.report == model.samples.AccessSample.Older.report()
+    assert d.page.a.access.state.report == model.server.samples.AccessSample.Older.report()
 }
 
 test "it opens with the server of its Mac" {
     let s = page(model.window.App.sample(model.samples.MockClient {}), .Mini)
     assert s.a.host == model.accounts.Host.Mini
-    assert s.a.access.state.report == model.samples.AccessSample.Older.report()
+    assert s.a.access.state.report == model.server.samples.AccessSample.Older.report()
 }
 
 test "a long name ends before its state in a narrow window" {

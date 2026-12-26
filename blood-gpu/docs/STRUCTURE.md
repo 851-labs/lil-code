@@ -6,14 +6,15 @@ Each package uses only those below it. `./b style` compares both tables here wit
 
 | Package | What it is | Uses |
 |---|---|---|
-| `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `brand`, `model`, `core`, `text`, `ui` |
+| `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `brand`, `model`, `core`, `model.accounts`, `model.server`, `client.chrome`, `client.accounts`, `client.server`, `text`, `ui` |
 | `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `ui` |
-| `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `core`, `ui` |
+| `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `core`, `model.accounts`, `model.server`, `client.chrome`, `client.accounts`, `client.server`, `ui` |
+| `pkg/chrome` | What the screens draw alike, and the symbols for what the model names | `kit`, `brand`, `model`, `model.accounts`, `ui` |
 | `pkg/replay` | The frame HUD, replays, captures, the picture check and the bench report | `kit`, `ui` |
 | `pkg/brand` | The marks of companies and tools | `kit`, `ui` |
 | `pkg/kit` | Our tokens and controls | `terminal`, `text`, `ui`, and `appkit` in tests |
-| `pkg/live` | The server connection. No app uses it yet | `model`, `core` |
-| `pkg/model` | State and rules, without drawing | `core` |
+| `pkg/live` | The server connection. No app uses it yet | `model`, `core`, `model.accounts`, `model.server` |
+| `pkg/model` | State and rules, without drawing | `core`, `model.accounts` |
 | `pkg/core` | The names that every feature shares: the server's IDs, and tickets for answers | nothing |
 | `pkg/text` | Markdown and source highlighting, without drawing | nothing |
 | `pkg/terminal` | What command-line programs write, and the screen of a terminal, without drawing | nothing |
@@ -26,7 +27,7 @@ A folder groups files, and a namespace can span folders. Inside a package a fold
 |---|---|
 | `apps/pixelbook` | files, `gallery`, `catalog`, `examples`, `benchmarks`, `stress`, `samples`, `story` |
 | `apps/miso-ui` | files, `window`, `page`, `sections`, `parts` |
-| `pkg/client` | `demo`, `window`, `samples`, `settings`, `accounts`, `access`, `sidebar`, `composer`, `changes`, `transcript`, `setup`, `workspace`, `shortcuts`, `symbols`, `chrome` |
+| `pkg/client` | `demo`, `window`, `samples`, `settings`, `sidebar`, `composer`, `changes`, `transcript`, `setup`, `workspace`, `shortcuts` |
 | `pkg/kit` | `testing` |
 | `pkg/kit` | `composer` |
 | `pkg/kit` | `dock` |
@@ -51,7 +52,7 @@ A folder groups files, and a namespace can span folders. Inside a package a fold
 | `pkg/kit` | `reorder` |
 | `pkg/kit` | files |
 | `pkg/live` | `layers`, `desk`, `link`, `accounts`, `server`, `sync`, `service`, files |
-| `pkg/model` | `samples`, `window`, `workspace`, `server`, `conversation`, `accounts`, `words` |
+| `pkg/model` | `samples`, `window`, `workspace`, `conversation`, `words` |
 
 In the model each folder is also a namespace, such as `model.conversation` or `model.window`, so a name says which part it comes from:
 
@@ -59,9 +60,7 @@ In the model each folder is also a namespace, such as `model.conversation` or `m
 |---|---|
 | `model.window` | `App`, what a window shows and what can be done in it |
 | `model.workspace` | The directory of conversations, the sidebar's order and what the server last said |
-| `model.server` | What a server allows, and the requests to it |
 | `model.conversation` | A conversation with its turns, draft, question and changes |
-| `model.accounts` | Accounts, their providers and tools |
 | `model.words` | Text helpers |
 | `model.samples` | Data for the stories and tests |
 
@@ -90,7 +89,8 @@ The owner joins a part with `v.scope(key, OwnerMsg.Part)` for drawing and `cmds.
 ## Where new code goes
 
 - A control or a token that two screens need: `pkg/kit`, with a section in Miso UI.
-- A screen or a part of the app: `pkg/client`, with a story in Pixelbook.
+- What belongs to one feature: `features/NAME`, with its rules in `model` and its screens in `screens`. Accounts and server access are there. `model.accounts` is the package of `features/accounts/model`, and `client.accounts` that of its `screens`.
+- A screen or a part of the app that isn't there yet: `pkg/client`, with a story in Pixelbook.
 - State and rules without drawing: `pkg/model`.
 - A call into AppKit: a small `.m` file in the package that needs it, behind an `extern service`.
 - A flag, a replay step or a number in the report: `pkg/replay`.
@@ -112,8 +112,8 @@ In `client` a part's state is `State`, or has a name of its own where the window
 
 ### A service
 
-1. Write what can be asked and what comes back in `service.blood` in the feature's folder of `pkg/model`.
-2. Add its mock and its test layer to `model/samples`, and its live layer to `live/layers`.
+1. Write what can be asked and what comes back in `service.blood` in the feature's `model`.
+2. Add its mock and its test layer to `samples` there, and its live layer to `live/layers`.
 3. Run one contract on the live layer and on the mock. [SERVICES.md](SERVICES.md) says why, and which feature is next.
 
 ### A server command

@@ -19,14 +19,14 @@ pub enum Msg {
 pub struct State {
     work: client.workspace.Workspace
     settings: client.settings.Settings
-    servers: model.samples.ServerWorld
+    servers: model.server.samples.ServerWorld
 }
 
 pub fn start(variant: u64) -> State {
     let work = client.workspace.Workspace.of(model.window.App.sample(model.samples.MockClient {}))
     let glass = pixelbook.NATIVE + variant.to_u32() * client.settings.PANES
-    let held = std.sync.Mutex.new(model.samples.ServerWorld.both_macs())
-    let settings = provide { model.samples.ServerMock(held) } {
+    let held = std.sync.Mutex.new(model.server.samples.ServerWorld.both_macs())
+    let settings = provide { model.server.samples.ServerMock(held) } {
         let settings = client.settings.Settings.open(work.app.draft().identity.host, glass)
         settings.select(client.settings.Section.values()[variant], work, 0)
         for heard in move model.server.Service.take() { settings.hear(move heard) }
@@ -55,8 +55,8 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     s.servers.at(c.now())
-    let held = std.sync.Mutex.new(std.mem.replace(mut s.servers, model.samples.ServerWorld.both_macs()))
-    provide { model.samples.ServerMock(held) } {
+    let held = std.sync.Mutex.new(std.mem.replace(mut s.servers, model.server.samples.ServerWorld.both_macs()))
+    provide { model.server.samples.ServerMock(held) } {
         if move m is .Settings(m) {
             let out = c.scope(|move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut c =>
                 s.settings.on(move m, s.work, mut c)

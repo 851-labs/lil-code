@@ -1,0 +1,10 @@
+/// The accounts in Settings, and the form that adds one.
+Package {
+    name: "client.accounts"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }
+        Dep { name: "brand", allow_ffi: true }, Dep { name: "core" }
+        Dep { name: "model" }, Dep { name: "model.accounts" }, Dep { name: "model.server" }
+        Dep { name: "client.chrome", allow_ffi: true }, Dep { name: "client.server", allow_ffi: true }
+    ]
+}

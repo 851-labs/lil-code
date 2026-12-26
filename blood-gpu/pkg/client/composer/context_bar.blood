@@ -18,7 +18,7 @@ priv fn faces(c: ContextChoices) -> Vec<Face> {
     }
     let out = [
         Face {
-            place: .Host, name: "Host", title: c.host.name(), symbol: client.symbols.host(c.host), value: c.host.name()
+            place: .Host, name: "Host", title: c.host.name(), symbol: client.chrome.host(c.host), value: c.host.name()
             tip: c.host_help(), on: !c.locked, turn: 3
         }
         Face {

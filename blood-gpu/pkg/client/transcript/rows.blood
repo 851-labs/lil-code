@@ -44,7 +44,7 @@ priv fn step_of(node: model.conversation.TranscriptNode, assets: kit.markdown.As
     match node.body {
         .Line(line) => {
             step.title = one_line(line.title)
-            step.symbol = client.symbols.line(line.kind)
+            step.symbol = client.chrome.mark_of(line.kind)
             if assets.files.contains(line.file) { step.file = line.file.clone() }
         }
         .Message(.Activity { summary, detail }) => {

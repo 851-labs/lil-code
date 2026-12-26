@@ -1,7 +1,7 @@
 /// The view of a server's access, driven with the clicks a person makes.
-namespace client.access
+namespace client.server
 
-struct Page { a: Access, world: model.samples.ServerWorld }
+struct Page { a: Access, world: model.server.samples.ServerWorld }
 enum PageMsg { Access(Msg), News }
 impl ui.App<PageMsg> for Page {
     fn draw(s: Page, mut v: ui.View<PageMsg>) {
@@ -20,7 +20,7 @@ impl ui.App<PageMsg> for Page {
 /// Does `act` and hears what is due.
 fn Page.turn(mut s: Page, act: PageMsg, mut cmds: ui.Cmds<PageMsg>) {
     let held = std.sync.Mutex.new(std.mem.replace(mut s.world, .both_macs()))
-    provide { model.samples.ServerMock(held) } {
+    provide { model.server.samples.ServerMock(held) } {
         if act.clone() is .Access(m) {
             cmds.scope(|move m: Msg| -> PageMsg { .Access(move m) }) { mut c => s.a.on(move m, mut c) }
         }
@@ -29,17 +29,17 @@ fn Page.turn(mut s: Page, act: PageMsg, mut cmds: ui.Cmds<PageMsg>) {
     s.world = std.sync.Mutex.into_inner(move held)
 }
 /// Opens on the server of `host`.
-fn page(world: model.samples.ServerWorld, host: model.accounts.Host) -> Page {
+fn page(world: model.server.samples.ServerWorld, host: model.accounts.Host) -> Page {
     let held = std.sync.Mutex.new(world.clone())
-    let a = provide { model.samples.ServerMock(held) } {
+    let a = provide { model.server.samples.ServerMock(held) } {
         let a = Access.open(host)
         for heard in move model.server.Service.take() { a.hear(move heard) }
         a
     }
     Page { a: move a, world: std.sync.Mutex.into_inner(move held) }
 }
-fn sample_page(sample: model.samples.AccessSample) -> Page { page(.of(sample), sample.report().host) }
-fn desk(sample: model.samples.AccessSample) -> kit.testing.Desk<Page, PageMsg> {
+fn sample_page(sample: model.server.samples.AccessSample) -> Page { page(.of(sample), sample.report().host) }
+fn desk(sample: model.server.samples.AccessSample) -> kit.testing.Desk<Page, PageMsg> {
     kit.testing.Desk.open(600.0, 200.0, sample_page(sample))
 }
 
@@ -81,10 +81,11 @@ test "an answer for a server that was replaced is dropped" {
     let d = kit.testing.Desk.open(600.0, 200.0, page(.both_macs(), .Mac))
     d.click("Check again")
     let held = std.sync.Mutex.new(std.mem.replace(mut d.page.world, .both_macs()))
-    provide { model.samples.ServerMock(held) } { d.page.a.show(.Mini) }
+    provide { model.server.samples.ServerMock(held) } { d.page.a.show(.Mini) }
     d.page.world = std.sync.Mutex.into_inner(move held)
     d.wait(300)
-    assert d.page.a.state.report == model.samples.AccessSample.Older.report() && d.page.a.state.receipt.is_empty()
+    assert d.page.a.state.report == model.server.samples.AccessSample.Older.report()
+    assert d.page.a.state.receipt.is_empty()
 }
 
 test "a long request ends before its buttons in a narrow window" {

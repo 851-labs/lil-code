@@ -7,7 +7,7 @@
 namespace client.accounts
 
 /// How tall the view is with `rows` accounts, down to the end of the server's panel.
-pub fn tall(rows: u64) -> f32 { FIRST + rows.to_f32() * ROW + GAP + client.access.CALM }
+pub fn tall(rows: u64) -> f32 { FIRST + rows.to_f32() * ROW + GAP + client.server.CALM }
 priv const FIRST: f32 = TOP + HEAD + GAP
 priv const TOP: f32 = 18.0
 /// The room beside the panels.
@@ -22,7 +22,7 @@ priv const STATE: f32 = 124.0
 pub enum Msg {
     Host(model.accounts.Host)
     Connect { account: core.AccountId, on: bool }
-    Access(client.access.Msg)
+    Access(client.server.Msg)
     Tip(kit.TipMsg)
 }
 /// What the owner has to do about a message.
@@ -34,12 +34,12 @@ pub enum Out {
 
 pub struct Accounts {
     pub host: model.accounts.Host
-    pub access: client.access.Access
+    pub access: client.server.Access
     priv tips: kit.Tips = kit.Tips.new()
 }
 /// Opens on a Mac.
 pub fn Accounts.open(host: model.accounts.Host) -> Accounts needs { model.server.Service } {
-    Accounts { host, access: client.access.Access.open(host) }
+    Accounts { host, access: client.server.Access.open(host) }
 }
 pub fn Accounts.hear(mut a: Accounts, move heard: model.server.Heard) { a.access.hear(move heard) }
 
@@ -54,7 +54,7 @@ pub fn Accounts.on(mut a: Accounts, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Ou
         .Host(host) => a.show(host)
         .Connect { account, on } => return .Do(.Choose(.Connection { account, host: a.host, enabled: on }))
         .Access(m) => {
-            cmds.scope(|move m: client.access.Msg| -> Msg { .Access(move m) }) { mut c => a.access.on(move m, mut c) }
+            cmds.scope(|move m: client.server.Msg| -> Msg { .Access(move m) }) { mut c => a.access.on(move m, mut c) }
         }
         .Tip(m) => a.tips.on(move m, mut cmds) { move m => .Tip(move m) }
     }
@@ -75,7 +75,7 @@ pub fn Accounts.draw(a: Accounts, app: model.window.App, p: kit.Palette, w: f32,
                 }
             }
         }
-        v.scope("server", |move m: client.access.Msg| -> Msg { .Access(move m) }) { mut v =>
+        v.scope("server", |move m: client.server.Msg| -> Msg { .Access(move m) }) { mut v =>
             a.access.draw(p, w - EDGE * 2.0, mut v)
         }
     }
@@ -124,7 +124,7 @@ priv fn Accounts.row(a: Accounts, account: model.accounts.Account, p: kit.Palett
 
 /// The tip that is due. Draw it at the end of the window's root.
 pub fn Accounts.draw_over(a: Accounts, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.scope("server tips", |move m: client.access.Msg| -> Msg { .Access(move m) }) { mut v =>
+    v.scope("server tips", |move m: client.server.Msg| -> Msg { .Access(move m) }) { mut v =>
         a.access.draw_over(p, mut v)
     }
     kit.tip_layer(mut v, a.tips, p) { move m => .Tip(move m) }

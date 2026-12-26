@@ -80,7 +80,7 @@ priv fn Setup.methods(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
     let all = model.accounts.SetupMethod.all()
     let items: Vec<kit.Segment> = []
     for m in all {
-        let symbol: kit.Symbol = if m.uses_api { .Key } else { client.symbols.provider(.Tool(m.provider), .Key) }
+        let symbol: kit.Symbol = if m.uses_api { .Key } else { client.chrome.provider(.Tool(m.provider), .Key) }
         items.push(kit.Segment { title: m.title(), symbol })
     }
     let chosen = [all.find_index({ m => m == s.state.method() }) ?? 0]

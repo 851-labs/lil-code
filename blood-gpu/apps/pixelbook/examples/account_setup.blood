@@ -1,4 +1,5 @@
-/// The account setup on `model.samples.AccountsMock`, which plays the tools, the browser's sign-in and billing.
+/// The account setup on `model.accounts.samples.AccountsMock`, which plays the tools, the browser's sign-in and
+/// billing.
 namespace pixelbook.examples.account_setup
 
 pub enum Msg {
@@ -9,15 +10,15 @@ pub enum Msg {
 
 pub struct State {
     setup: client.accounts.Setup
-    world: model.samples.AccountsWorld
+    world: model.accounts.samples.AccountsWorld
     /// How it ended. It takes the place of the form.
     result: str = ""
 }
 
 pub fn start() -> State {
-    let held = std.sync.Mutex.new(model.samples.AccountsWorld.new())
+    let held = std.sync.Mutex.new(model.accounts.samples.AccountsWorld.new())
     let setup = model.accounts.AccountSetup.new([], .None)
-    provide { model.samples.AccountsMock(held) } {
+    provide { model.accounts.samples.AccountsMock(held) } {
         let opening = model.accounts.Opening.start(.None, false)
         for heard in model.accounts.Service.take() { if move opening.hear(heard) is .Some(ready) { setup = ready } }
     }
@@ -49,8 +50,8 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     if !s.result.is_empty() { return }
-    let held = std.sync.Mutex.new(std.mem.replace(mut s.world, model.samples.AccountsWorld.new()))
-    provide { model.samples.AccountsMock(held) } { s.handle(move m, mut c, mut host) }
+    let held = std.sync.Mutex.new(std.mem.replace(mut s.world, model.accounts.samples.AccountsWorld.new()))
+    provide { model.accounts.samples.AccountsMock(held) } { s.handle(move m, mut c, mut host) }
     s.world = std.sync.Mutex.into_inner(move held)
     if s.world.has_news() { c.after(std.time.millis(1), .News) }
 }
@@ -78,7 +79,7 @@ priv fn State.answer(
     for words in move s.setup.take_words() { host.announce(words) }
     let next: model.accounts.SetupOut = match move out {
         .Nothing | .ConfirmStop => return
-        .Pick(provider) => s.setup.perform(.Executable { provider, path: model.samples.sample_tool(provider) })
+        .Pick(provider) => s.setup.perform(.Executable { provider, path: model.accounts.samples.sample_tool(provider) })
         .AskForKey(_) => s.setup.perform(.Key("sample-key"))
         .Guide(_) => {
             host.report("Sample guide · Choose Check Again to find the tool")

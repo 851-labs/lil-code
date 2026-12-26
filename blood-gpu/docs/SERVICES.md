@@ -8,7 +8,7 @@ Accounts and sign-in, and server access, are built this way. The others still us
 
 The loop of a part stays as [STRUCTURE.md](STRUCTURE.md) has it: `State`, `Msg`, `on`, `draw`, `Out`. There are no controllers. In the terms of MVVM, `State` with `on` is the view model, `draw` is the view, and the service is what the view model talks to.
 
-1. `on` calls the service. The call returns a `model.Ticket` at once, and never waits.
+1. `on` calls the service. The call returns a `core.Ticket` at once, and never waits.
 2. The owner of the part calls `Service.take()` when there may be news, and gives each answer to the part's `hear`.
 3. `hear` drops an answer whose ticket the state no longer waits for.
 4. An owner that lets a part go calls its `close`, which ends what must not run on, and keeps calling `take()`. Answers that nobody takes stay where they are.
@@ -16,27 +16,27 @@ The loop of a part stays as [STRUCTURE.md](STRUCTURE.md) has it: `State`, `Msg`,
 
 `draw` has no `needs`, so it can't call a service. That is checked, not agreed.
 
-To see one whole path, read these in order: `model/accounts/service.blood` (the contract), `AccountSetup.perform` and `hear` in `model/accounts/account_setup.blood`, and `on` in `pixelbook/examples/account_setup.blood`, which provides the mock around the same form that an app will show.
+To see one whole path, read these in order: `accounts/model/service.blood` (the contract), `AccountSetup.perform` and `hear` in `accounts/model/account_setup.blood`, and `on` in `pixelbook/examples/account_setup.blood`, which provides the mock around the same form that an app will show.
 
 ## Three layers
 
 | Layer | Where | What it does |
 |---|---|---|
 | Live | `pkg/live/layers`, one file per service | Turns calls into jobs of the link, and its answers into the app's events. Only `pkg/live` knows the server's protocol |
-| Mock | `pkg/model/samples` | A small believable world, for the galleries |
-| Test | `pkg/model/samples` | Notes each call, and answers what the test says |
+| Mock | `samples` in the feature's `model` | A small believable world, for the galleries |
+| Test | `samples` in the feature's `model` | Notes each call, and answers what the test says |
 
 Each layer borrows its data from whoever provides it, inside a `Mutex`. So every example in Pixelbook has a world of its own, and Reset starts it again. A mock whose answers take time leaves the clock to its owner: `ServerWorld.at` tells it the time, `take` gives what is due, and `wait` says when to come back with `cmds.after`.
 
-Live and Mock run the same contract, such as `model/samples/accounts_contract.blood` and `server_contract.blood`. A gallery can't show a flow that the live layer doesn't have.
+Live and Mock run the same contract, such as `accounts/model/samples/contract.blood`. A gallery can't show a flow that the live layer doesn't have.
 
 ## Folders
 
-Packages stay split by what they may do, and each has a folder with the feature's name. For accounts:
+A feature has one folder, with a small package for each thing that may do something else:
 
-- `model/accounts`: state, rules and the service
-- `client/accounts`: the screens
-- `live/accounts` and `live/layers`: the server's side
+- `features/accounts/model`: state, rules, the service, and its mock, test layer and contract
+- `features/accounts/screens`: the screens
+- `live/accounts` and `live/layers`: the server's side, which moves there too
 
 That the model doesn't draw and doesn't use what is above it is checked by `./b style`, from each `package.blood` and the tables in STRUCTURE.md. The compiler alone lets most of it pass. Files, processes and the network show in a function's `needs` row, wherever it is.
 

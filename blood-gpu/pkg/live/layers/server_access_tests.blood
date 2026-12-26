@@ -81,11 +81,11 @@ test "the live layer of server access keeps the contract" {
         let told = scope {
             let work = fork { live.link.serve(line, config) }
             defer std.tasks.Task.cancel(move work)
-            provide { ServerAccess(held) } { model.samples.server_story() { => live.link.Bell.wait() } }
+            provide { ServerAccess(held) } { model.server.samples.server_story() { => live.link.Bell.wait() } }
         }
         link.close(move line)
         let _ = std.sync.Mutex.into_inner(move held)
-        assert told == [s.clone() for s in model.samples.SERVER_STORY]
+        assert told == [s.clone() for s in model.server.samples.SERVER_STORY]
         let answered = OldServerStage.look().answered
         assert answered.len() == 1 && answered[0].contains("\"decision\":\"allowOnce\"")
     }

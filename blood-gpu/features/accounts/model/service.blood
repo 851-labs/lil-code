@@ -1,6 +1,6 @@
 /// Finding a provider's tool, signing in and connecting an account, in the words of the app. Screens and the model
 /// ask here, and whoever runs them provides a layer: `live.layers.Accounts` for a server,
-/// `model.samples.AccountsMock` for the galleries, `model.samples.AccountsTest` for tests.
+/// `model.accounts.samples.AccountsMock` for the galleries, `model.accounts.samples.AccountsTest` for tests.
 ///
 ///     let ticket = Service.connect(choice)                       // returns at once
 ///     for heard in Service.take() { let out = setup.hear(move heard) }    // later, with `heard.ticket == ticket`

@@ -1,6 +1,6 @@
 /// Looking at a server and what the owner of this Mac may do with it, in the words of the app. Whoever runs a screen
-/// provides a layer: `live.layers.ServerAccess` for a server, `model.samples.ServerMock` for the galleries,
-/// `model.samples.ServerTest` for tests.
+/// provides a layer: `live.layers.ServerAccess` for a server, `model.server.samples.ServerMock` for the galleries,
+/// `model.server.samples.ServerTest` for tests.
 ///
 ///     let ticket = Service.review(.Mac)                     // returns at once
 ///     for heard in Service.take() { state.hear(move heard) }     // later, with `heard.ticket == ticket`

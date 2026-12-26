@@ -31,7 +31,7 @@ priv fn access_symbol(access: model.conversation.Access) -> kit.Symbol {
 @derive(Eq) struct ModelMenu { provider: model.accounts.Provider, models: Vec<str>, selected: str, enabled: bool }
 
 fn ModelMenu.options(m: ModelMenu) -> Vec<Choice> {
-    let symbol = client.symbols.provider(m.provider, .Cpu)
+    let symbol = client.chrome.provider(m.provider, .Cpu)
     [Choice { section: m.provider.title(), ..Choice.new(.Model(name.clone()), name, symbol) } for name in m.models]
 }
 fn ModelMenu.help(m: ModelMenu) -> str { "Choose a ${m.provider.title()} model" }
@@ -61,7 +61,7 @@ priv fn model_menu(app: model.window.App) -> ModelMenu {
 priv fn model_pick(app: model.window.App) -> kit.composer.Pick {
     let e = model_menu(app)
     kit.composer.Pick {
-        title: e.title(false), short: e.title(true), symbol: client.symbols.provider(e.provider, .Cpu)
+        title: e.title(false), short: e.title(true), symbol: client.chrome.provider(e.provider, .Cpu)
         enabled: e.enabled, help: e.help(), value: e.selected.clone()
     }
 }
