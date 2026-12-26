@@ -1,4 +1,4 @@
-/// Sending. Whoever runs the app provides a layer: `chat.sending.live.Sending` for a server,
+/// Sending. Whoever runs the app provides a layer: `chat.desk.sending.Sending` for a server,
 /// `chat.sending.samples.SendingMock` for the galleries and tests.
 namespace chat.sending
 

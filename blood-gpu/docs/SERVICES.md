@@ -24,7 +24,7 @@ To see one whole path, read these in order: `accounts/service.blood` (the contra
 
 | Layer | Where | What it does |
 |---|---|---|
-| Live | `layer.blood` in the feature's `live` | Turns calls into jobs for a worker of its own, and the answers into the app's events. Only live packages know the server's protocol |
+| Live | `layer.blood` in the feature's `live`, or in `apps/chat/desk` if it only follows the connection | Turns calls into jobs for a worker of its own, and the answers into the app's events. Only live packages know the server's protocol |
 | Mock | `samples` in the feature | A small believable world, for the galleries |
 | Test | `samples` in the feature | Notes each call, and answers what the test says |
 
@@ -75,12 +75,12 @@ A service of a list gives the whole state once, and then typed changes. The conn
 No app does this yet. Galleries provide the mocks. An app that shows a real server provides the live layers where it starts:
 
 1. **Lines.** `chat.connection.link.pair()` and `chat.connection.link.serve` are the one connection. `chat.accounts.live`, `chat.drafts.live`, `chat.places.live`, `settings.files`, `chat.files.live`, `chat.server.live`, `code.project.live`, `code.definitions.live` and `file_explorer.browser.live` each have a `line()`, a `worker.Line`, and a `serve` that runs in the background. `worker.Wake.ring` comes from those threads, and tells the app's thread to look. `chat.desk.Lines` holds the four that the desk uses.
-2. **Links.** Make one of each `…Link`, in a `Mutex`, and lend it through its layer. The layers of accounts and places share their line with the desk.
+2. **Links.** `chat.desk.Links.new(lines)` holds what the services of changes, conversations, decisions, places, sending and the sidebar know. Lend each through its layer. Those of accounts, settings, files, server and project are made one by one, each in a `Mutex`.
 3. **State for all windows.** One `Desk`, one `chat.sidebar.Lists`, one `chat.conversation.Transcripts`, one `chat.changes.Reviews`.
 
 **When it wakes**
 
-1. Call `Lines.take()`. Pass the update in each `News.Link` to `hear` of the links of the sidebar, conversations, changes, decisions, sending and places, and then every `News` to `Desk.hear`. Run its errands with `Lines.run`, and carry out its deliveries.
+1. Call `Links.take`, which passes the updates of the connection on to all of them, and give every `News` to `Desk.hear`. Run its errands with `Lines.run`, and carry out its deliveries.
 2. Call `take()` of every service, and pass on what comes:
 
 | Heard from | Goes to |
@@ -90,7 +90,7 @@ No app does this yet. Galleries provide the mocks. An app that shows a real serv
 | The sidebar | `Lists.hear`. Show every window again. The ticket of a refused edit belongs to the window that asked |
 | Accounts, settings, files, server, project | The part that asked |
 
-3. Run the `errands()` of the links on the connection. Do that after every call of a service too. Show each of `FilesLink.panels()`, and give the paths to `FilesLink.chose`.
+3. Call `Links.run`, which has the connection do what the services asked for. Do that after every call of a service too. Show each of `FilesLink.panels()`, and give the paths to `FilesLink.chose`.
 
 **When a window is shown:** call `Desk.show`, run its errands, set `state.transcript` and `state.changes` of the selected conversation from `Transcripts.of` and `Reviews.of`, and then call `App.apply`. The desk leaves both empty. After each `show` and `close`, give `Desk.open_threads()` to `Transcripts.follow` and `Reviews.follow`. When a window comes to the front, run the errands of `Desk.front`, which ask for its branches again.
 

@@ -1,4 +1,4 @@
-/// The files that conversations changed. Whoever runs the app provides a layer: `chat.changes.live.ChangesLayer` for a
+/// The files that conversations changed. Whoever runs the app provides a layer: `chat.desk.changes.ChangesLayer` for a
 /// server, `chat.changes.samples.ChangesMock` for the galleries and tests.
 namespace chat.changes
 

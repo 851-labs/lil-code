@@ -1,5 +1,5 @@
 /// From what a person sends to a job, checked against the snapshot they saw.
-namespace chat.sending.live
+namespace chat.desk.sending
 
 fn message_job(
     w: chat.connection.link.Snapshot, ticket: core.Ticket, m: chat.sending.Message

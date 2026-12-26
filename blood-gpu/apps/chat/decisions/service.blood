@@ -1,5 +1,5 @@
 /// Answers to what a turn asks. What it asks comes with its conversation. Whoever runs the app provides a layer:
-/// `chat.decisions.live.Decisions` for a server, `chat.decisions.samples.DecisionsMock` for the galleries and tests.
+/// `chat.desk.decisions.Decisions` for a server, `chat.decisions.samples.DecisionsMock` for the galleries and tests.
 namespace chat.decisions
 
 /// Nothing here waits.

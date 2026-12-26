@@ -1,8 +1,10 @@
-/// All windows on one server: what each shows, and where each goes.
+/// All windows on one server: what each shows, where each goes, and the services that follow the connection.
 Package {
     name: "chat.desk"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
     deps: [
+        Dep { name: "chat.sending" }, Dep { name: "chat.changes" }, Dep { name: "chat.conversation" }
+        Dep { name: "chat.decisions" }
         Dep { name: "chat.connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "chat.accounts.live", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "chat.drafts.live", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
@@ -11,8 +13,5 @@ Package {
         Dep { name: "chat.accounts" }, Dep { name: "wording" }, Dep { name: "chat.sidebar" }
         Dep { name: "chat.places" }
     ]
-    test_deps: [
-        Dep { name: "worker", caps: [.Clock] }, Dep { name: "private_files", caps: [.Fs] }
-        Dep { name: "chat.sending.live", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }, Dep { name: "chat.sending" }
-    ]
+    test_deps: [Dep { name: "worker", caps: [.Clock] }, Dep { name: "private_files", caps: [.Fs] }]
 }

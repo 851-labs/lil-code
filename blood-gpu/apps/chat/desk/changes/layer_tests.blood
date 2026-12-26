@@ -1,5 +1,5 @@
 /// The changes service with a server that a test plays.
-namespace chat.changes.live
+namespace chat.desk.changes
 
 struct Server {
     /// How many files each conversation changed so far.

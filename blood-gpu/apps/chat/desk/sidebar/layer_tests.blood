@@ -1,5 +1,5 @@
 /// The sidebar with a server that a test plays, one step at a time.
-namespace chat.sidebar.live
+namespace chat.desk.sidebar
 
 struct Server {
     /// What every conversation is like.

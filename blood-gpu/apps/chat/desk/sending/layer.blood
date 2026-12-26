@@ -1,6 +1,5 @@
-/// The sending service on the app's connection. Use it like `chat.sidebar.live`: pass each update of the connection to
-/// `hear`, and run the `errands` after that and after a message was sent.
-namespace chat.sending.live
+/// The sending service on the app's connection. `chat.desk.Links` holds it.
+namespace chat.desk.sending
 
 pub struct SendingLink {
     /// What the windows were drawn from. A message has to fit it when it goes.
@@ -9,15 +8,15 @@ pub struct SendingLink {
     priv coming: Vec<chat.sending.Heard> = []
     priv made: u64 = 0
 }
-pub fn SendingLink.new() -> SendingLink { SendingLink {} }
+fn SendingLink.new() -> SendingLink { SendingLink {} }
 
 /// What the connection has to do since the last call.
-pub fn SendingLink.errands(mut s: SendingLink) -> Vec<chat.connection.link.Errand> {
+fn SendingLink.errands(mut s: SendingLink) -> Vec<chat.connection.link.Errand> {
     std.mem.replace(mut s.errands, [])
 }
 
 /// Takes in what the connection reported. Updates about other things change nothing here.
-pub fn SendingLink.hear(mut s: SendingLink, update: chat.connection.link.Update) {
+fn SendingLink.hear(mut s: SendingLink, update: chat.connection.link.Update) {
     match update {
         .Snapshot(w) => { s.view = w.clone() }
         .Answer(.Conversation { ticket, result }) => {

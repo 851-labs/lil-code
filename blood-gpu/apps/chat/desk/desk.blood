@@ -45,8 +45,9 @@ pub fn Lines.run(l: Lines, move errands: Vec<Errand>) {
         }
     }
 }
-/// Everything that reached the app since the last call, for `Desk.hear`.
-pub fn Lines.take(l: Lines) -> Vec<News> {
+/// Everything that reached the app since the last call. An app takes it with `Links.take`, so that the services hear
+/// it.
+fn Lines.take(l: Lines) -> Vec<News> {
     let out: Vec<News> = []
     for u in move l.link.take() { out.push(.Link(move u)) }
     for h in move l.accounts.take(.Window) { out.push(.Account(move h)) }

@@ -1,12 +1,6 @@
 /// The sidebar's service on the app's connection. The connection reads the lists for every feature, so this has no
-/// worker of its own. Whoever takes from the connection passes each update on, and runs what there is to do:
-///
-///     for update in move link.take() {
-///         held.with { mut s => s.hear(update) }
-///         ..
-///     }
-///     for errand in move held.with({ mut s => s.errands() }) { errand.run(link) }     // also after `arrange`
-namespace chat.sidebar.live
+/// worker of its own. `chat.desk.Links` holds it.
+namespace chat.desk.sidebar
 
 struct Asked { ticket: core.Ticket, edit: chat.sidebar.Edit, sent: bool = false }
 @derive(Copy) struct Accepted {
@@ -27,15 +21,15 @@ pub struct SidebarLink {
     priv sections: Vec<(chat.ids.SectionId, chat.ids.SectionId)> = []
     priv made: u64 = 0
 }
-pub fn SidebarLink.new() -> SidebarLink { SidebarLink {} }
+fn SidebarLink.new() -> SidebarLink { SidebarLink {} }
 
 /// What the connection has to do since the last call.
-pub fn SidebarLink.errands(mut s: SidebarLink) -> Vec<chat.connection.link.Errand> {
+fn SidebarLink.errands(mut s: SidebarLink) -> Vec<chat.connection.link.Errand> {
     std.mem.replace(mut s.errands, [])
 }
 
 /// Takes in what the connection reported. Updates about other things change nothing here.
-pub fn SidebarLink.hear(mut s: SidebarLink, update: chat.connection.link.Update) {
+fn SidebarLink.hear(mut s: SidebarLink, update: chat.connection.link.Update) {
     match update {
         .Snapshot(w) => {
             s.ready = w.phase is .Ready

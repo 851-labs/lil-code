@@ -48,6 +48,8 @@ A feature is one folder with up to three small packages:
 | `apps/chat/accounts/screens` | `chat.accounts.screens` | What is drawn |
 | `apps/chat/accounts/live` | `chat.accounts.live` | The layer that does the real work |
 
+A feature has a `live` only when that has a worker or system calls of its own. Five features of the chat only follow the connection to the server, so their layers are in `apps/chat/desk`, and `Links` there holds them.
+
 `./b style` checks that a model uses only models, that screens never use a live package, and that no packages go in a circle.
 
 **The name of a package is its path** without `apps` or `pkg`, with a dot for each `/` and `_` for `-`: `apps/file-explorer/browser/live` is `file_explorer.browser.live`, and `pkg/settings/files` is `settings.files`. So a name says where to look. `./b style` checks that too.
@@ -87,7 +89,7 @@ In the feature's folder:
 
 1. `service.blood`: what can be asked, and what comes back.
 2. `samples`: the mock, and one contract that every working layer has to keep.
-3. `live`: the layer, with a `worker.Line` for its jobs and a worker that does them. `apps/file-explorer/views/live` is the shortest one.
+3. `live`: the layer, if it has work of its own, with a `worker.Line` for its jobs and a worker that does them. `apps/file-explorer/views/live` is the shortest one.
 
 ### A transcript row
 
@@ -99,7 +101,7 @@ In the feature's folder:
 
 1. Add it to `Command` in `connection/sync/method.blood`, with the server's method and grant.
 2. Build its body in `connection/sync/writes.blood`, with `Api.prepare`, and test the bytes in `writes_tests.blood`.
-3. What a person asks for is a call of the feature’s service. Its live layer checks it against the last snapshot and makes a `Job` of it, which `connection/link/jobs.blood` runs. `apps/chat/sending/live` shows both.
+3. What a person asks for is a call of the feature’s service. Its live layer checks it against the last snapshot and makes a `Job` of it, which `connection/link/jobs.blood` runs. `apps/chat/desk/sending` shows both.
 
 ### A host function
 
@@ -148,7 +150,7 @@ A package uses only those below it, and a folder in a package only those after i
 | `apps/file-explorer/drags` | Drags of files out of a window of the Mac | `core`, `file_explorer.outside`, `ui` |
 | `pkg/block` | What a tool that fills a pane says to the app around it: its name, commands, toolbar and wishes | `kit`, `ui` |
 | `pkg/kit` | Our tokens and controls | `terminal`, `text`, `ui`, and `appkit` in tests |
-| `apps/chat/desk` | All windows on one server: what each shows, and where each goes. No app uses it yet | `chat.connection`, `worker`, `private_files`, `chat.accounts.live`, `chat.drafts.live`, `chat.places.live`, `chat.protocol`, `chat.window`, `core`, `chat.ids`, `chat.drafts`, `chat.places`, `chat.sidebar`, `wording`, `chat.accounts`, and `chat.sending.live` and `chat.sending` in tests |
+| `apps/chat/desk` | All windows on one server: what each shows, where each goes, and the services that follow the connection. No app uses it yet | `chat.decisions`, `chat.conversation`, `chat.changes`, `chat.connection`, `chat.accounts.live`, `chat.drafts.live`, `chat.places.live`, `chat.protocol`, `chat.window`, `core`, `chat.ids`, `chat.drafts`, `chat.places`, `chat.sidebar`, `wording`, `chat.accounts`, `chat.sending`, and `worker` and `private_files` in tests |
 | `apps/chat/connection` | The connection to the server | `worker`, `private_files`, `chat.protocol`, `chat.window`, `core`, `chat.ids`, `chat.decisions`, `chat.drafts`, `chat.sidebar`, `wording`, `chat.accounts` |
 | `apps/chat/protocol` | The server's records, its stream of changes, and the transcript they make | `chat.conversation`, `chat.ids`, `chat.decisions`, `chat.drafts`, `wording`, `chat.accounts` |
 | `apps/chat/window` | The state behind one window, its rules, and what it still wants done, without drawing | `chat.settings`, `chat.ids`, `chat.conversation`, `chat.changes`, `chat.decisions`, `chat.drafts`, `chat.sending`, `chat.places`, `chat.sidebar`, `wording`, `chat.accounts` |
@@ -212,6 +214,7 @@ A package uses only those below it, and a folder in a package only those after i
 | `pkg/kit` | `reorder` |
 | `pkg/kit` | `cells` |
 | `pkg/kit` | files |
+| `apps/chat/desk` | files, `changes`, `conversation`, `decisions`, `sending`, `sidebar` |
 | `apps/chat/connection` | `view`, `link`, `sync`, `service`, files |
 | `apps/chat/window` | `samples`, files, `workspace` |
 

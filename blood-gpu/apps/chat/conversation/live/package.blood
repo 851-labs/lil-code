@@ -1,9 +1,0 @@
-/// The open conversations, with a server behind them.
-Package {
-    name: "chat.conversation.live"
-    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
-    deps: [
-        Dep { name: "chat.connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
-        Dep { name: "chat.ids" }, Dep { name: "chat.protocol" }, Dep { name: "chat.conversation" }
-    ]
-}

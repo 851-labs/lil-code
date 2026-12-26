@@ -1,6 +1,5 @@
-/// The changes service on the app's connection. Use it like `chat.sidebar.live`: pass each update of the connection to
-/// `hear`, and run the `errands` after `follow`.
-namespace chat.changes.live
+/// The changes service on the app's connection. `chat.desk.Links` holds it.
+namespace chat.desk.changes
 
 /// The server saves the files of a turn once, so its ID says which they are.
 @derive(Eq) priv struct Saved { turn: chat.ids.TurnId, available: bool }
@@ -12,15 +11,15 @@ pub struct ChangesLink {
     priv errands: Vec<chat.connection.link.Errand> = []
     priv coming: Vec<chat.changes.Heard> = []
 }
-pub fn ChangesLink.new() -> ChangesLink { ChangesLink {} }
+fn ChangesLink.new() -> ChangesLink { ChangesLink {} }
 
 /// What the connection has to do since the last call.
-pub fn ChangesLink.errands(mut c: ChangesLink) -> Vec<chat.connection.link.Errand> {
+fn ChangesLink.errands(mut c: ChangesLink) -> Vec<chat.connection.link.Errand> {
     std.mem.replace(mut c.errands, [])
 }
 
 /// Takes in what the connection reported. Updates about other things change nothing here.
-pub fn ChangesLink.hear(mut c: ChangesLink, update: chat.connection.link.Update) {
+fn ChangesLink.hear(mut c: ChangesLink, update: chat.connection.link.Update) {
     let .Snapshot(w) = update else { return }
     for id in c.followed {
         let record = w.changes.get_view(id)

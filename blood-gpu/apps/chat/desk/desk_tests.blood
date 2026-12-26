@@ -128,10 +128,10 @@ fn seated(drafts: Vec<chat.drafts.SavedWindow>) -> (Desk, chat.connection.Window
 }
 /// The server takes the window's message, as part of the conversation `thread`.
 priv fn Desk.take_message(mut d: Desk, window: chat.connection.WindowId, mut p: Played, thread: str) {
-    let link = chat.sending.live.SendingLink.new()
+    let link = chat.desk.sending.SendingLink.new()
     link.hear(.Snapshot(d.view.clone()))
     let held = std.sync.Mutex.new(move link)
-    let heard = provide { chat.sending.live.Sending(held) } {
+    let heard = provide { chat.desk.sending.Sending(held) } {
         for (parcel, _) in p.parcels { p.app.sending.post(parcel) }
         held.with { mut l =>
             for errand in l.errands() {

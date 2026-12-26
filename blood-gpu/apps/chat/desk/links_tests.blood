@@ -1,0 +1,46 @@
+namespace chat.desk
+
+/// Calls `body` with the lines of an app whose background never starts.
+priv fn on_idle_lines(body: |Lines| -> () from { body }) needs { worker.Wake } {
+    let (link, far) = chat.connection.link.pair()
+    let (accounts, ways) = chat.accounts.live.line()
+    let (places, way) = chat.places.live.line()
+    let (drafts, unused) = chat.drafts.live.line()
+    body(Lines { link, accounts: accounts.clone(), places: places.clone(), drafts: drafts.clone() })
+    places.close(move way)
+    drafts.close(move unused)
+    accounts.close(move ways)
+    link.close(move far)
+}
+
+test "every service that follows the connection hears its updates, and all their errands come together" {
+    let (shown, thread) = (snapshot()?, chat.ids.ThreadId.new("t"))
+    provide { worker.Wake.Silent } {
+        on_idle_lines() { lines =>
+            let l = Links.new(lines)
+            provide {
+                chat.desk.changes.ChangesLayer(l.changes), chat.desk.conversation.ConversationLayer(l.conversation),
+                chat.desk.decisions.Decisions(l.decisions), chat.places.live.Places(l.places),
+                chat.desk.sending.Sending(l.sending), chat.desk.sidebar.Sidebar(l.sidebar)
+            } {
+                chat.conversation.Service.follow([thread.clone()])
+                chat.changes.Service.follow([thread.clone()])
+                assert l.errands().len() == 2
+                l.hear(.Snapshot(shown.clone()))
+                assert chat.conversation.Service.take().len() == 1 && chat.sidebar.Service.take().len() == 1
+                let _ = chat.places.Service.find(thread)
+                assert chat.places.Service.take()[0].news is .Found(_)
+                // Before the first snapshot these are refused as out of date.
+                let _ = chat.sending.Service.stop(thread)
+                assert chat.sending.Service.take()[0].outcome == .Refused(.Denied)
+                let _ = chat.decisions.Service.settle(thread, .Question { question: .new("q"), answers: [] })
+                assert chat.decisions.Service.take().is_empty()
+                let asked = l.errands()
+                assert asked.len() == 1 && asked[0] is .Send(.Settle { .. })
+                l.run(lines)
+                assert l.take(lines).is_empty()
+            }
+            l.close()
+        }
+    }
+}

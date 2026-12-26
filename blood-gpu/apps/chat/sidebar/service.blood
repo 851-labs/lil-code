@@ -1,4 +1,4 @@
-/// The lists of the sidebar and the edits to them. Whoever runs the app provides a layer: `chat.sidebar.live.Sidebar`
+/// The lists of the sidebar and the edits to them. Whoever runs the app provides a layer: `chat.desk.sidebar.Sidebar`
 /// for a server, `chat.sidebar.samples.SidebarMock` for the galleries and tests.
 namespace chat.sidebar
 

@@ -1,6 +1,5 @@
-/// The decisions service on the app's connection. Use it like `chat.sidebar.live`: pass each update of the connection
-/// to `hear`, and run the `errands` after that and after `settle`.
-namespace chat.decisions.live
+/// The decisions service on the app's connection. `chat.desk.Links` holds it.
+namespace chat.desk.decisions
 
 pub struct DecisionsLink {
     /// Whether the server can take answers now.
@@ -11,15 +10,15 @@ pub struct DecisionsLink {
     priv coming: Vec<chat.decisions.Heard> = []
     priv made: u64 = 0
 }
-pub fn DecisionsLink.new() -> DecisionsLink { DecisionsLink {} }
+fn DecisionsLink.new() -> DecisionsLink { DecisionsLink {} }
 
 /// What the connection has to do since the last call.
-pub fn DecisionsLink.errands(mut d: DecisionsLink) -> Vec<chat.connection.link.Errand> {
+fn DecisionsLink.errands(mut d: DecisionsLink) -> Vec<chat.connection.link.Errand> {
     std.mem.replace(mut d.errands, [])
 }
 
 /// Takes in what the connection reported. Updates about other things change nothing here.
-pub fn DecisionsLink.hear(mut d: DecisionsLink, update: chat.connection.link.Update) {
+fn DecisionsLink.hear(mut d: DecisionsLink, update: chat.connection.link.Update) {
     match update {
         .Snapshot(w) => {
             d.ready = w.phase is .Ready

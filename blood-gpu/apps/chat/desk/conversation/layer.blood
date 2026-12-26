@@ -1,6 +1,5 @@
-/// The conversation service on the app's connection. Use it like `chat.changes.live`: pass each update of the
-/// connection to `hear`, and run the `errands` after `follow` and `older`.
-namespace chat.conversation.live
+/// The conversation service on the app's connection. `chat.desk.Links` holds it.
+namespace chat.desk.conversation
 
 pub struct ConversationLink {
     priv followed: Vec<chat.ids.ThreadId> = []
@@ -9,15 +8,15 @@ pub struct ConversationLink {
     priv errands: Vec<chat.connection.link.Errand> = []
     priv coming: Vec<chat.conversation.Heard> = []
 }
-pub fn ConversationLink.new() -> ConversationLink { ConversationLink {} }
+fn ConversationLink.new() -> ConversationLink { ConversationLink {} }
 
 /// What the connection has to do since the last call.
-pub fn ConversationLink.errands(mut c: ConversationLink) -> Vec<chat.connection.link.Errand> {
+fn ConversationLink.errands(mut c: ConversationLink) -> Vec<chat.connection.link.Errand> {
     std.mem.replace(mut c.errands, [])
 }
 
 /// Takes in what the connection reported. Updates about other things change nothing here.
-pub fn ConversationLink.hear(mut c: ConversationLink, update: chat.connection.link.Update) {
+fn ConversationLink.hear(mut c: ConversationLink, update: chat.connection.link.Update) {
     let .Snapshot(w) = update else { return }
     for id in c.followed {
         let now: Option<chat.conversation.Transcript> = if w.transcripts.get_view(id) is .Some(h) {

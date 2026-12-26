@@ -1,5 +1,5 @@
 /// The conversation service with a server that a test plays.
-namespace chat.conversation.live
+namespace chat.desk.conversation
 
 struct Server {
     /// Which of `A_SAYS` the conversation "a" says. Nothing once it is deleted.

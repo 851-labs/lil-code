@@ -1,5 +1,5 @@
 /// The sending service with a server that a test plays.
-namespace chat.sending.live
+namespace chat.desk.sending
 
 /// A workspace with the account "work" and its conversation "t". Its last turn is "u2".
 priv fn workspace(running: bool) -> chat.connection.link.Snapshot fails { std.json.Bad } {

@@ -6,7 +6,7 @@ namespace chat.desk
 /// Everything around the desk: the windows, the disk, the server and what is under way between them.
 struct Floor {
     desk: Desk = Desk {}
-    link: chat.sending.live.SendingLink = chat.sending.live.SendingLink.new()
+    link: chat.desk.sending.SendingLink = chat.desk.sending.SendingLink.new()
     rng: std.rand.Rng
     windows: Vec<OpenWindow> = []
     /// What the disk was asked, in its order. It answers in this order too.
@@ -81,7 +81,7 @@ priv fn Floor.run(mut f: Floor, move errands: Vec<Errand>) {
 /// Hands a parcel to the live layer, or only listens to it, and tells every window what came back.
 priv fn Floor.post(mut f: Floor, parcel: Option<(u64, chat.sending.Parcel)>) {
     let held = std.sync.Mutex.new(std.mem.replace(mut f.link, .new()))
-    let heard = provide { chat.sending.live.Sending(held) } {
+    let heard = provide { chat.desk.sending.Sending(held) } {
         if parcel is .Some((i, p)) { f.windows[i].app.sending.post(p) }
         chat.sending.Service.take()
     }

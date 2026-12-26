@@ -1,0 +1,64 @@
+/// The services that follow the app's connection instead of having a worker of their own. All of them are in one
+/// place, so an app can't forget one, which would show old things without a word.
+///
+///     let links = Links.new(lines)
+///     provide { chat.desk.sidebar.Sidebar(links.sidebar), chat.desk.sending.Sending(links.sending), .. } { .. }
+///
+/// When the app wakes, `take` gives the news. After every call of a service, `run` does what it asked for.
+namespace chat.desk
+
+pub linear struct Links {
+    pub changes: Mutex<chat.desk.changes.ChangesLink>
+    pub conversation: Mutex<chat.desk.conversation.ConversationLink>
+    pub decisions: Mutex<chat.desk.decisions.DecisionsLink>
+    pub places: Mutex<chat.places.live.PlacesLink>
+    pub sending: Mutex<chat.desk.sending.SendingLink>
+    pub sidebar: Mutex<chat.desk.sidebar.SidebarLink>
+}
+pub fn Links.new(lines: Lines) -> Links {
+    Links {
+        changes: std.sync.Mutex.new(chat.desk.changes.ChangesLink.new())
+        conversation: std.sync.Mutex.new(chat.desk.conversation.ConversationLink.new())
+        decisions: std.sync.Mutex.new(chat.desk.decisions.DecisionsLink.new())
+        places: std.sync.Mutex.new(chat.places.live.PlacesLink.new(lines.places))
+        sending: std.sync.Mutex.new(chat.desk.sending.SendingLink.new())
+        sidebar: std.sync.Mutex.new(chat.desk.sidebar.SidebarLink.new())
+    }
+}
+/// Forgets everything that nobody took. The lines stay open.
+pub fn Links.close(move l: Links) {
+    let Links { changes, conversation, decisions, places, sending, sidebar } = move l
+    let _ = std.sync.Mutex.into_inner(move changes)
+    let _ = std.sync.Mutex.into_inner(move conversation)
+    let _ = std.sync.Mutex.into_inner(move decisions)
+    let _ = std.sync.Mutex.into_inner(move places)
+    let _ = std.sync.Mutex.into_inner(move sending)
+    let _ = std.sync.Mutex.into_inner(move sidebar)
+}
+
+/// Everything that reached the app since the last call, for `Desk.hear`. The services have heard it by then.
+pub fn Links.take(l: Links, lines: Lines) -> Vec<News> {
+    let news = lines.take()
+    for one in news { if one is .Link(update) { l.hear(update) } }
+    news
+}
+fn Links.hear(l: Links, update: chat.connection.link.Update) {
+    l.changes.with { mut s => s.hear(update) }
+    l.conversation.with { mut s => s.hear(update) }
+    l.decisions.with { mut s => s.hear(update) }
+    l.places.with { mut s => s.hear(update) }
+    l.sending.with { mut s => s.hear(update) }
+    l.sidebar.with { mut s => s.hear(update) }
+}
+
+/// Has the connection do what the services were asked for since the last call.
+pub fn Links.run(l: Links, lines: Lines) { for errand in l.errands() { errand.run(lines.link) } }
+fn Links.errands(l: Links) -> Vec<chat.connection.link.Errand> {
+    let all = l.changes.with { mut s => s.errands() }
+    all.append_move(l.conversation.with { mut s => s.errands() })
+    all.append_move(l.decisions.with { mut s => s.errands() })
+    all.append_move(l.places.with { mut s => s.errands() })
+    all.append_move(l.sending.with { mut s => s.errands() })
+    all.append_move(l.sidebar.with { mut s => s.errands() })
+    all
+}

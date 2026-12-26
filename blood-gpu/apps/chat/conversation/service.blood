@@ -1,4 +1,4 @@
-/// The conversations that are open. Whoever runs the app provides a layer: `chat.conversation.live.ConversationLayer`
+/// The conversations that are open. Whoever runs the app provides a layer: `chat.desk.conversation.ConversationLayer`
 /// for a server, `chat.conversation.samples.ConversationMock` for the galleries and tests.
 namespace chat.conversation
 

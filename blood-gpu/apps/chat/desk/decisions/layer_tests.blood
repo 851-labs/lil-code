@@ -1,5 +1,5 @@
 /// The decisions service with a server that a test plays.
-namespace chat.decisions.live
+namespace chat.desk.decisions
 
 /// Does a job as the connection would: it reads what waits once more. Returns what the app then hears.
 priv fn answered(
