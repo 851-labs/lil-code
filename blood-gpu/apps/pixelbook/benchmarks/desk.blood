@@ -80,7 +80,11 @@ fn Desk.runs(d: Desk, prefer: str, line: str) -> News needs { std.sys.Fs } {
         .Ok(pins) => (pins, "")
         .Err(problem) => (Map.new(), problem.line())
     }
-    .Runs { runs: recent(d.root), pins, prefer: prefer.clone(), line: if line == "" { problem } else { line.clone() } }
+    let runs = recent(d.root) ?? {
+        problem = "The saved runs can’t be read."
+        []
+    }
+    .Runs { runs, pins, prefer: prefer.clone(), line: if line == "" { problem } else { line.clone() } }
 }
 
 priv fn Desk.answer(mut d: Desk, move ask: Ask) -> Option<News>

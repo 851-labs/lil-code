@@ -40,7 +40,7 @@ test "runs survive the disk, the latest first" {
         }
         std.sys.Fs.make_dir_all("$root/broken")?
         std.sys.write_text("$root/broken/report.json", "{")?
-        let found = recent(root)
+        let found = recent(root)?
         assert found.len() == 2 && found[0].id == "2-B" && found[1].metric("scrubFPS", .Chat) == .Some(119.5)
         assert std.sys.Fs.read_text("$root/1-A/summary.csv")?.contains("chat,primary,Measured,,119.5000")
         let pins: Map<str, str> = Map.new()
@@ -72,6 +72,7 @@ test "a pin that can't be written is a problem" {
         let root = "${folder.path()}/runs"
         std.sys.write_text(root, "")?
         assert (try save_pins(root, Map.new())) is .Err(.Unsaved)
+        assert Desk { root }.runs("", "") is .Runs { line, .. } && line.contains("runs can’t be read")
     }
 }
 
