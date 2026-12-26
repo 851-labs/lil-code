@@ -78,8 +78,12 @@ fn Step.refuse(mut s: Step, keys: str) {
     Record, Play, Bracket { forward: bool }, Typed
     /// `ZZ` and `ZQ`.
     Leave
+    /// What `ds` and `cs` take away, and what comes around a text.
+    Unwrap { changes: bool }, Around
 }
-@derive(Copy, Eq, Show) enum Op { None, Delete, Change, Yank, Right, Left, Align, Upper, Lower, Toggle, Comment }
+@derive(Copy, Eq, Show) enum Op {
+    None, Delete, Change, Yank, Right, Left, Align, Upper, Lower, Toggle, Comment, Surround
+}
 /// The keys of a command that isn't whole yet.
 struct Pending {
     /// The number that is being typed, and the one before the operator.
@@ -90,6 +94,9 @@ struct Pending {
     /// `v`, `V` or Control-V between an operator and its motion.
     force: Option<Mode> = .None
     wait: Wait = .None
+    /// What `ys` and `cs` go around, and the tag that is being typed for it.
+    around: Vec<Around> = []
+    tag: Option<str> = .None
     shown: str = ""
 }
 fn Pending.times(p: Pending) -> Option<u64> {

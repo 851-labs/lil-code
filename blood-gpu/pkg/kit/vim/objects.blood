@@ -327,7 +327,7 @@ priv fn next_quote(bytes: [u8], from: u64, mark: u8) -> Option<u64> {
     }
     .None
 }
-priv fn quote_object(b: text.Buffer, at: u64, mark: u8, a: Asked) -> Option<Area> {
+fn quote_object(b: text.Buffer, at: u64, mark: u8, a: Asked) -> Option<Area> {
     let w = Walk.of(b, at)
     let bytes: [u8] = w.words
     let open: Option<u64> = .None

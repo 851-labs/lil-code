@@ -39,6 +39,17 @@ fn State.press_first(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, ke
             })
             return
         }
+        if key == .Char('s') && p.force is .None {
+            if p.op == .Surround { return s.surround_line(b) }
+            if p.op == .Yank {
+                s.pending.op = .Surround
+                return
+            }
+            if p.op == .Delete || p.op == .Change {
+                s.pending.wait = .Unwrap { changes: p.op == .Change }
+                return
+            }
+        }
         if key == .Char('_') || op_of(key) == .Some(p.op) || g_op_of(key) == .Some(p.op) {
             if p.force is .None { return s.operate_lines(b, see, mut m, mut step) }
             return s.travel(b, see, mut m, mut step) { s, c, a =>

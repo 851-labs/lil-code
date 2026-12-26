@@ -1,0 +1,148 @@
+/// `ys`, `cs` and `ds`: brackets, quotes and tags around a text, as Vim's best known plugin has them.
+namespace kit.vim
+
+/// What stands around a text: from `lo` to `inner.0`, and from `inner.1` to `hi`. Both are empty where nothing does.
+@derive(Copy) struct Around { lo: u64, inner: (u64, u64), hi: u64, lines: bool = false }
+
+/// An operator that waits for what to put around what it got.
+fn State.surround(mut s: State, b: text.Buffer, all: Vec<Vec<Area>>) {
+    s.pending.around = [around_area(b, areas[0]) for areas in all]
+    s.pending.wait = .Around
+}
+priv fn around_area(b: text.Buffer, a: Area) -> Around {
+    let (lo, hi) = if a.lines {
+        let line = a.first(b)
+        (b.line_start(line) + kit.cells.indent_bytes(b.line(line)), b.line_end(a.last(b)))
+    } else { (a.lo, a.hi) }
+    // The white space after a word stays outside.
+    let all = b.slice(lo, hi)
+    let end = lo + all.trim_end().len()
+    if end > lo && !a.lines { hi = end }
+    Around { lo, inner: (lo, hi), hi, lines: a.lines }
+}
+/// `yss`: the line without its indentation.
+fn State.surround_line(mut s: State, b: text.Buffer) {
+    let n = s.pending.n()
+    let all: Vec<Vec<Area>> = []
+    for c in s.cursors {
+        let line = b.line_of(c.at)
+        let last = std.num.min(line + n - 1, b.line_count() - 1)
+        let lo = b.line_start(line) + kit.cells.indent_bytes(b.line(line))
+        all.push([Area { lo, hi: b.line_end(last) }])
+    }
+    s.surround(b, all)
+}
+
+/// The key after `ds` and `cs`: what there is around the carets.
+fn State.press_unwrap(
+    mut s: State, b: text.Buffer, see: Sight, mut m: Memory, key: Key, changes: bool, mut step: Step
+) {
+    let .Char(c) = key else { return step.failed = true }
+    let n = s.pending.n()
+    let all: Vec<Around> = []
+    let kept: Vec<Cursor> = []
+    let main: u64 = 0
+    for i in 0..s.cursors.len() {
+        if i == s.main { main = all.len() }
+        if around_of(b, s.cursors[i].at, c, n) is .Some(a) {
+            all.push(a)
+            kept.push(s.cursors[i])
+        }
+    }
+    if all.is_empty() { return step.failed = true }
+    s.cursors = move kept
+    s.main = std.num.min(main, all.len() - 1)
+    s.pending.around = move all
+    if changes { s.pending.wait = .Around } else { s.put_around(b, see, mut m, "", "", mut step) }
+}
+priv fn around_of(b: text.Buffer, at: u64, c: u32, count: u64) -> Option<Around> {
+    let ask = Asked { count, around: true, anchor: at, visual: false }
+    let name: u32 = match c { 'b' => ')', 'B' => '}', 'r' => ']', 'a' => '>', _ => c }
+    if name == 't' {
+        let .Some(all) = object(b, at, name, ask) else { return .None }
+        let .Some(in_) = object(b, at, name, Asked { around: false, ..ask }) else { return .None }
+        return .Some(Around { lo: all.lo, inner: (in_.lo, in_.hi), hi: all.hi })
+    }
+    let opens = name == '(' || name == '[' || name == '{' || name == '<'
+    let is_block = opens || name == ')' || name == ']' || name == '}' || name == '>'
+    if !is_block {
+        // Any other sign stands on both sides, on one line.
+        if name <= ' ' || name >= 0x7f || is_letter(name) { return .None }
+        let .Some(a) = quote_object(b, at, name.to_u8(), Asked { count: 1, around: false, ..ask }) else { return .None }
+        return .Some(Around { lo: a.lo - 1, inner: (a.lo, a.hi), hi: a.hi + 1 })
+    }
+    let .Some(a) = object(b, at, name, ask) else { return .None }
+    let (lo, hi) = (a.lo + 1, a.hi - 1)
+    if opens {
+        // The bracket that opens takes the white space along.
+        let words = b.slice(lo, hi)
+        let start = words.len() - words.trim_start().len()
+        hi = lo + std.num.max(words.trim_end().len(), start)
+        lo += start
+    }
+    .Some(Around { lo: a.lo, inner: (lo, hi), hi: a.hi })
+}
+priv fn is_letter(c: u32) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' }
+
+/// The key that says what to put around the text.
+fn State.press_around(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, key: Key, mut step: Step) {
+    if s.pending.tag is .Some(old) {
+        let tag = old.clone()
+        match key {
+            .Backspace | .Ctrl('h') => if !tag.is_empty() { tag = tag[0..before(tag, tag.len())].clone() }
+            .Char(c) if c != '>' => tag.push(std.text.from_scalar(c))
+            .Char(_) | .Enter => {
+                let name = tag.trim()[0..tag.trim().find(" ") ?? tag.trim().len()].clone()
+                if name.is_empty() { return step.failed = true }
+                return s.put_around(b, see, mut m, "<${tag.trim()}>", "</$name>", mut step)
+            }
+            _ => return step.failed = true
+        }
+        s.pending.tag = .Some(move tag)
+        s.pending.wait = .Around
+        return
+    }
+    let .Char(c) = key else { return step.failed = true }
+    let (open, close) = match c {
+        't' | '<' => {
+            s.pending.tag = .Some("")
+            s.pending.wait = .Around
+            return
+        }
+        '(' => ("( ", " )"), ')' | 'b' => ("(", ")")
+        '[' => ("[ ", " ]"), ']' | 'r' => ("[", "]")
+        '{' => ("{ ", " }"), '}' | 'B' => ("{", "}")
+        '>' | 'a' => ("<", ">")
+        _ => {
+            if is_letter(c) { return step.refuse(s.pending.shown) }
+            (std.text.from_scalar(c), std.text.from_scalar(c))
+        }
+    }
+    s.put_around(b, see, mut m, open, close, mut step)
+}
+priv fn State.put_around(
+    mut s: State, b: text.Buffer, see: Sight, mut m: Memory, open: str, close: str, mut step: Step
+) {
+    if see.locked { return step.failed = true }
+    let parts: Vec<Part> = []
+    for a in s.pending.around {
+        let (open, close) = (open.clone(), close.clone())
+        let edits: Vec<text.Edit> = []
+        if a.lines {
+            // Whole lines go a step in, between two new ones.
+            let (first, last) = (b.line_of(a.lo), b.line_of(a.hi))
+            let start = b.line_start(first)
+            let indent = b.slice(start, a.lo)
+            let inner = shift(b, see, Area { lo: start, hi: b.line_start(last), lines: true }, 1, true)
+            edits.push(text.Edit { lo: start, hi: start, with: "$indent${open.trim()}\n" })
+            for e in inner.edits { edits.push(e.clone()) }
+            edits.push(text.Edit { lo: a.hi, hi: a.hi, with: "\n$indent${close.trim()}" })
+        } else {
+            edits.push(text.Edit { lo: a.lo, hi: a.inner.0, with: move open })
+            edits.push(text.Edit { lo: a.inner.1, hi: a.hi, with: move close })
+        }
+        parts.push(Part { edits: move edits, at: a.lo })
+    }
+    s.combine(move parts, mut step)
+    s.done(mut m, true)
+}

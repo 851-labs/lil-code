@@ -157,6 +157,8 @@ priv fn State.press_command(mut s: State, b: text.Buffer, see: Sight, mut m: Mem
             step.acts.push(.Ask(.Close { save: key == .Char('Z'), force: key == .Char('Q') }))
             s.done(mut m, false)
         }
+        .Unwrap { changes } => s.press_unwrap(b, see, mut m, key, changes, mut step)
+        .Around => s.press_around(b, see, mut m, key, mut step)
         .Register | .Typed => step.failed = true
     }
 }
@@ -432,6 +434,7 @@ fn State.operate(
         s.leave_visual(b)
     }
     if op != .Yank && see.locked { return step.failed = true }
+    if op == .Surround { return s.surround(b, all) }
     let first = all[0]
     if op == .Delete || op == .Change || op == .Yank {
         let shape: Shape = if first[0].lines {
@@ -459,7 +462,7 @@ fn State.operate(
         parts.push(match op {
             .Delete => delete(b, areas)
             .Change => clear(b, areas, see.indents)
-            .Yank | .None => Part { at: a.lo }
+            .Yank | .None | .Surround => Part { at: a.lo }
             .Right | .Left if !a.lines && s.was_block(visual) => shift_block(b, see, areas, times, op == .Right)
             .Right | .Left => shift(b, see, a, times, op == .Right)
             .Align => align(b, see, a)

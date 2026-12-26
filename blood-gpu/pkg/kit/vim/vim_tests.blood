@@ -337,3 +337,15 @@ test "keys that come before the clipboard was read wait for it" {
     let _ = b.v.hear_clipboard(mut b.e, mut b.m, "123", mut b.cmds)
     assert b.shown() == "a12y|b" && b.v.waits.is_empty()
 }
+test "putting something around a text, changing it and taking it away" {
+    hold([
+        ("|ab c", "ysiw)", "|(ab) c"), ("|ab c", "ysiw(", "|( ab ) c"), ("a|b c", "ysiwb", "|(ab) c"), ("|ab c", "ysw\"", "|\"ab\" c"), ("|ab c", "ys$$]", "|[ab c]")
+        ("  a|b c ", "yss}", "  |{ab c} "), ("a|b", "ysiw<em class=\"x\">", "|<em class=\"x\">ab</em>"), ("a|b", "ysiwtp<CR>", "|<p>ab</p>"), ("a|b", "ysiw>", "|<ab>")
+        ("a|b", "ysiwx", "a|b"), ("a|b", "ysiw<Esc>x", "|a"), ("a|b c", "ysiw'u", "a|b c"), ("|ab cd", "ysiw)f w.", "(ab) |(cd)")
+        ("f(|a)", "ds)", "f|a"), ("f( |a )", "ds(", "f|a"), ("f( |a )", "dsb", "f| a "), ("'a|b'", "ds'", "|ab"), ("*a|b*", "ds*", "|ab"), ("[(|a)]", "ds]", "|(a)")
+        ("<b>x|y</b>", "dst", "|xy"), ("((|a))", "2ds)", "|(a)"), ("a|b", "ds)", "a|b"), ("\"\"|", "ds\"", "|"), ("(  |)", "ds(", "|")
+        ("\"a|b\"", "cs\"'", "|'ab'"), ("(|a)", "cs)[", "|[ a ]"), ("( |a )", "cs({", "|{ a }"), ("( |a )", "cs(}", "|{a}"), ("<b>|x</b>", "cst\"", "|\"x\""), ("'|x'", "cs'<i>", "|<i>x</i>")
+        ("'|a' 'b'", "cs'\"f'.", "\"a\" |\"b\""), ("'|a' 'b'", "cs'\"f'.u", "\"a\" |'b'"), ("(\n  |a\n)", "ds)", "|\n  a\n"), ("'|é日'", "cs'(", "|( é日 )")
+        ("  |a\n  b\nc", "ysj}", "  |{\n      a\n      b\n  }\nc"), ("|a\n\nb", "ysip<div>", "|<div>\n    a\n</div>\n\nb"), ("|ab c", "ysiw)p", "|(ab) c")
+    ])
+}

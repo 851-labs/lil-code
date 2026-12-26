@@ -12,10 +12,10 @@ priv const PRESSED: [str; 96] = [
     "o", "O", "i", "a", "A", "I", "v", "V", "<C-v>", "<Esc>", "<Esc>", "u", "<C-r>", ".", "2", "3", "\"a", "\"_"
     "ma", "`a", "'a", "qq", "@q", "q", "<C-a>", "<C-x>", "<C-d>", "<C-u>", "<C-o>", "<Tab>", "gv", "zc", "zo"
 ]
-priv const RARER: [str; 40] = [
+priv const RARER: [str; 50] = [
     "zR", "zM", "zt", "zb", "zz", "gj", "gk", "gi", "g;", "``", "<CR>", "<BS>", "<C-w>", "xyz"
     "/a<CR>", "?b<CR>", "/\\s", "/é", "<CR>", "n", "N", "*", "#", "gn", "gN", "/a/e+2<CR>", "?\\n<CR>", "/<Up><CR>"
-    ":%s/a/bb/g<CR>", ":s/\\w/\\r&/g<CR>", ":%s/\\n//<CR>", ":%s/ /x/gc<CR>", ":s/a", ":2<CR>", ":$$<CR>", "&", "@:", ":%&&<CR>", ":,/a/s/$$/é/<CR>", "y"
+    ":%s/a/bb/g<CR>", ":s/\\w/\\r&/g<CR>", ":%s/\\n//<CR>", ":%s/ /x/gc<CR>", ":s/a", ":2<CR>", ":$$<CR>", "&", "@:", ":%&&<CR>", "ysiw)", "yss{", "ysj]", "ysip<a b>", "cs)\"", "cs\"t", "ds(", "dst", "ds\"", "cst<i>", ":,/a/s/$$/é/<CR>", "y"
 ]
 
 /// What is wrong with it, or "".
