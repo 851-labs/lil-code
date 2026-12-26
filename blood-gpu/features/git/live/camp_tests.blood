@@ -1,0 +1,86 @@
+/// Every test has a repository of its own in the temporary directory, and a home without a person's settings.
+namespace live.git
+
+struct Camp { top: str, home: str, repo: str }
+fn pitch(dir: str) -> Camp needs { std.sys.Fs } fails { std.sys.IoError } {
+    let top = std.sys.Fs.resolve(dir)?
+    let c = Camp { top: top.clone(), home: "$top/home", repo: "$top/repo" }
+    for folder in [c.home.clone(), c.repo.clone()] { std.sys.Fs.make_dir_all(folder)? }
+    c
+}
+priv const PERSON: [str; 6] = [
+    "GIT_AUTHOR_NAME=Sam Rivera", "GIT_AUTHOR_EMAIL=sam@example.com", "GIT_COMMITTER_NAME=Sam Rivera"
+    "GIT_COMMITTER_EMAIL=sam@example.com", "GIT_CONFIG_NOSYSTEM=1", "GIT_ALLOW_PROTOCOL=file"
+]
+fn Camp.setup(c: Camp) -> Setup { Setup { home: c.home.clone(), more: [one.clone() for one in PERSON] } }
+fn Camp.shop(c: Camp) -> Shop needs { std.sys.Fs } fails { Outside } {
+    Shop { setup: c.setup(), fence: Fence.around(c.top)? }
+}
+/// What a shell says to this in a folder, with a git that knows only the camp.
+fn Camp.sh(c: Camp, folder: str, script: str) -> str needs { std.sys.Process } {
+    let cmd = std.sys.command("/bin/sh")
+    cmd.args = ["-c", "set -e; $script"]
+    cmd.cwd = folder.clone()
+    cmd.env = .Some(["HOME=${c.home}", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL=C", "TOP=${c.top}"])
+    if cmd.env is .Some(env) {
+        let all = env.clone()
+        for one in PERSON { all.push(one.clone()) }
+        cmd.env = .Some(all)
+    }
+    let o = std.sys.Process.run_status(cmd) ?? return "it doesn't run"
+    if (o.status is .Code { code }) && code == 0 { o.stdout.trim().clone() } else { "failed: ${o.stderr}${o.stdout}" }
+}
+fn always() -> bool { true }
+
+/// Everything that can be asked about a repository, as one text. Trouble is in it too.
+fn Shop.everything(mut s: Shop, path: str) -> str needs { std.sys.Process, std.sys.Clock, std.sys.Fs } {
+    let out = ""
+    let r = try { s.open(path, { => true })? } catch {
+        model.git.Fault { kind, text } => return "open: $kind $text", Stopped {} => return "stopped"
+    }
+    let ask = Asked { ticket: .new(1), root: r.root.clone(), job: .Status }
+    let id = model.git.Oid { hex: "" }
+    let files: Vec<model.git.Change> = []
+    for job in [
+        Job.Status, Job.Refs, Job.Log { of: .Head, skip: 0 }, Job.Log { of: .All, skip: 0 }, Job.Steps, Job.Stashes
+    ] {
+        ask.job = job.clone()
+        let event = s.answer(ask, { => true }) ?? continue
+        match event {
+            .Status(st) => {
+                files = st.files.clone()
+                out.push("${st.head.title()} ${st.doing}\n")
+                for f in st.files { out.push("${f.path}: ${f.words()}\n") }
+            }
+            .Refs(refs) => {
+                for b in refs.branches { out.push("branch ${b.name} ${b.subject}\n") }
+                for m in refs.remotes { for b in m.branches { out.push("remote ${m.name} ${b.name}\n") } }
+                for t in refs.tags { out.push("tag ${t.name} ${t.subject}\n") }
+            }
+            .Log { commits, .. } => {
+                for c in commits { out.push("commit ${c.subject} ${c.names.len()} ${c.is_local}\n") }
+                if !commits.is_empty() { id = commits[0].id.clone() }
+            }
+            .Steps(all) => out.push("${all.len()} steps\n")
+            .Stashes(all) => for one in all {
+                out.push("stash ${one.branch}: ${one.title}\n${s.shown(ask, .Stash(one.id.clone()))}")
+            }
+            .Failed(f) => out.push("failed: ${f.kind} ${f.text}\n")
+            .Opened(_) | .Alone { .. } | .Patch { .. } | .Done { .. } | .Moved(_) | .Ran(_) => {}
+        }
+    }
+    for f in files {
+        if f.has_unstaged() { out.push(s.shown(ask, .Unstaged(f.path.clone()))) }
+        if f.has_staged() { out.push(s.shown(ask, .Staged(f.path.clone()))) }
+    }
+    out.push(s.shown(ask, .Commit(id)))
+    out
+}
+priv fn Shop.shown(mut s: Shop, ask: Asked, of: model.git.Sight) -> str
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } {
+    let a = Asked { ticket: ask.ticket, root: ask.root.clone(), job: .Patch { of: of.clone(), how: .{} } }
+    match s.answer(a, { => true }) {
+        .Some(.Patch { text, .. }) => text.clone(), .Some(.Failed(f)) => "no patch: ${f.kind} ${f.text}\n"
+        _ => "no patch\n"
+    }
+}
