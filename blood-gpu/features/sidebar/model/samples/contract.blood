@@ -1,0 +1,83 @@
+/// What every working layer of the sidebar's service has to do. The mock and the live layer both run it.
+namespace model.sidebar.samples
+
+/// Three conversations and no section.
+pub fn three_threads() -> model.sidebar.Directory {
+    model.sidebar.Directory {
+        device_id: "mac", reader_id: "reader"
+        entries: [
+            model.sidebar.Entry {
+                id: .new(id), owner_id: "mac", host: "This Mac", project: "Notes", provider: .Claude, title: "Thread $id"
+            } for id in ["a", "b", "c"]
+        ]
+    }
+}
+/// The lists in a few words, such as "pinned: a; Work: b c".
+pub fn in_words(d: model.sidebar.Directory) -> str {
+    let parts: Vec<str> = ["pinned: ${std.text.join([id.text.clone() for id in d.pinned], " ")}"]
+    for s in d.sections { parts.push("${s.name}: ${std.text.join([id.text.clone() for id in s.members], " ")}") }
+    std.text.join(parts, "; ")
+}
+
+/// Makes a section, fills it before its real ID is known, and pins a conversation. Returns what was shown after each
+/// step, and at last what the server has. It starts from `three_threads`. `rest` lets the layer work.
+pub fn arranging_story(rest: || -> () from { rest }) -> Vec<str> needs { model.sidebar.Service } {
+    let lists = model.sidebar.Lists.new()
+    for _ in 0..400 {
+        for heard in move model.sidebar.Service.take() { let _ = lists.hear(heard) }
+        if lists.shown() is .Some(_) { break }
+        rest()
+    }
+    let edits: Vec<model.sidebar.Edit> = [
+        .Create { id: .new("made-up"), name: "Work" }
+        .Place { thread: .new("b"), destination: .Section { id: .new("made-up"), spot: .End } }
+        .Pin { thread: .new("a"), pinned: true }
+    ]
+    let told: Vec<str> = []
+    for edit in edits {
+        if lists.arrange(edit) is .None { told.push("refused at once") }
+        told.push(in_words(lists.shown() ?? three_threads()))
+    }
+    for _ in 0..400 {
+        for heard in move model.sidebar.Service.take() {
+            if lists.hear(heard) is .Some(_) { told.push("refused") }
+            // Nothing that was asked for may go away in between.
+            if in_words(lists.shown() ?? three_threads()) != ARRANGING_STORY[2] { told.push("flickered") }
+        }
+        if lists.settled() { break }
+        rest()
+    }
+    let last = lists.shown() ?? three_threads()
+    told.push(in_words(last))
+    let real = !last.sections.view_of().any({ s => s.id.text == "made-up" })
+    told.push(if lists.settled() && real { "settled" } else { "open" })
+    told
+}
+pub const ARRANGING_STORY: [str; 5] = [
+    "pinned: ; Work: ", "pinned: ; Work: b", "pinned: a; Work: b", "pinned: a; Work: b", "settled"
+]
+
+test "the mock of the sidebar keeps the contract" {
+    let held = std.sync.Mutex.new(SidebarWorld.new(three_threads()))
+    let told = provide { SidebarMock(held) } { arranging_story() { => () } }
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert told == [s.clone() for s in ARRANGING_STORY]
+}
+
+test "a refused section takes along what was to go in it" {
+    let held = std.sync.Mutex.new(SidebarWorld.new(three_threads()))
+    provide { SidebarMock(held) } {
+        let lists = model.sidebar.Lists.new()
+        for heard in move model.sidebar.Service.take() { let _ = lists.hear(heard) }
+        held.with { mut w => w.refuses = true }
+        let first = lists.arrange(.Create { id: .new("made-up"), name: "Work" })
+        held.with { mut w => w.refuses = false }
+        let second = lists.arrange(
+            .Place { thread: .new("b"), destination: .Section { id: .new("made-up"), spot: .End } }
+        )
+        assert lists.arrange(.Pin { thread: .new("missing"), pinned: true }) is .None
+        assert [lists.hear(h) for h in model.sidebar.Service.take()] == [first, second]
+        assert lists.settled() && lists.shown() is .Some(d) && in_words(d) == "pinned: "
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}

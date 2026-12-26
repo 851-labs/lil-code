@@ -1,0 +1,125 @@
+/// The sidebar with a server that a test plays, one step at a time.
+namespace live.sidebar
+
+struct Server {
+    /// What every conversation is like.
+    thread: protocol.Thread
+    sidebar: protocol.Sidebar = protocol.Sidebar { group_by: "none", pinned_thread_ids: [], sections: [] }
+    jobs: Vec<connection.link.Job> = []
+    /// What the app hasn't heard yet.
+    news: Vec<connection.link.Update> = []
+    begun: u64 = 0
+    made: u64 = 0
+}
+fn Server.new() -> Server fails { std.json.Bad } {
+    Server { thread: protocol.page(1, 2, .Some(1), "a")?.thread.clone() }
+}
+fn Server.read(mut s: Server) {
+    s.begun += 1
+    s.news.push(.Snapshot(connection.link.Snapshot {
+        phase: .Ready, pass: s.begun, device_id: "mac", client_id: "reader", sidebar: s.sidebar.clone()
+        threads: [
+            protocol.Thread { thread_id: .new(id), title: "Thread $id", ..s.thread.clone() } for id in ["a", "b", "c"]
+        ]
+    }))
+}
+/// Carries out the oldest edit, or refuses it.
+fn Server.work(mut s: Server, refuses: bool) {
+    let .Some(.Arrange { ticket, edit }) = s.jobs.try_remove(0) else { return }
+    if refuses { return s.news.push(.Answer(.Sidebar { ticket, failure: .Some(.Offline) })) }
+    let section: Option<core.SectionId> = .None
+    match edit {
+        .Create { name, .. } => {
+            s.made += 1
+            section = .Some(.new("real-${s.made}"))
+            s.sidebar.sections.push(protocol.Section {
+                section_id: .new("real-${s.made}"), name: name.clone(), thread_ids: []
+            })
+        }
+        .Place { thread, destination: .Section { id, .. } } => {
+            for one in mut s.sidebar.sections { if one.section_id == id { one.thread_ids.push(thread.clone()) } }
+        }
+        .Pin { thread, pinned } => {
+            s.sidebar.pinned_thread_ids.retain { id => id != thread }
+            if pinned { s.sidebar.pinned_thread_ids.push(thread.clone()) }
+        }
+        _ => ()
+    }
+    s.news.push(.Answer(.Sidebar { ticket, section, begun: s.begun }))
+}
+fn pump(held: view Mutex<SidebarLink>, mut s: Server) {
+    for errand in move held.with({ mut l => l.errands() }) { if errand is .Send(job) { s.jobs.push(job.clone()) } }
+}
+fn tell(held: view Mutex<SidebarLink>, mut s: Server) {
+    if s.news.try_remove(0) is .Some(update) { held.with { mut l => l.hear(update) } }
+}
+
+test "the live layer of the sidebar keeps the contract" {
+    let played = Server.new()?
+    let held = std.sync.Mutex.new(SidebarLink.new())
+    let server = std.sync.Mutex.new(move played)
+    let told = provide { Sidebar(held) } {
+        model.sidebar.samples.arranging_story() { =>
+            server.with { mut s =>
+                pump(held, mut s)
+                s.work(false)
+                if s.news.is_empty() { s.read() }
+                tell(held, mut s)
+            }
+        }
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    let _ = std.sync.Mutex.into_inner(move server)
+    assert told == [t.clone() for t in model.sidebar.samples.ARRANGING_STORY]
+}
+
+test "nothing is asked of a server that isn’t there" {
+    let held = std.sync.Mutex.new(SidebarLink.new())
+    provide { Sidebar(held) } {
+        let ticket = model.sidebar.Service.arrange(.Pin { thread: .new("a"), pinned: true })
+        let heard = model.sidebar.Service.take()
+        assert heard.len() == 1 && heard[0] is .Refused { ticket: lost } && lost == ticket
+    }
+    let link = std.sync.Mutex.into_inner(move held)
+    assert link.errands().is_empty()
+}
+
+test "whatever order the answers and lists come in, no accepted change is undone" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let s = Server.new()?
+    let held = std.sync.Mutex.new(SidebarLink.new())
+    s.read()
+    tell(held, mut s)
+    provide { Sidebar(held) } {
+        let lists = model.sidebar.Lists.new()
+        // Each change of the pin that wasn't refused.
+        let pins: Vec<(core.Ticket, bool)> = []
+        for _ in 0..200 {
+            match r.below(5) {
+                0 => {
+                    let pinned = r.below(2) == 0
+                    if lists.arrange(.Pin { thread: .new("a"), pinned }) is .Some(ticket) { pins.push((ticket, pinned)) }
+                }
+                1 => s.work(r.below(4) == 0)
+                2 => s.read()
+                _ => tell(held, mut s)
+            }
+            pump(held, mut s)
+            for heard in move model.sidebar.Service.take() {
+                if lists.hear(heard) is .Some(lost) { pins.retain { p => p.0 != lost } }
+            }
+            let asked = !pins.is_empty() && pins[pins.len() - 1].1
+            assert lists.shown() is .Some(d) && d.pinned.contains(core.ThreadId.new("a")) == asked
+        }
+        // The person stops, and everything still under way comes to its end.
+        for _ in 0..300 {
+            s.work(false)
+            s.read()
+            while !s.news.is_empty() { tell(held, mut s) }
+            pump(held, mut s)
+            for heard in move model.sidebar.Service.take() { let _ = lists.hear(heard) }
+        }
+        assert s.jobs.is_empty() && lists.settled()
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}

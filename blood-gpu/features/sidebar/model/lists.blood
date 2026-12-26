@@ -1,0 +1,64 @@
+/// The lists as every window shows them: what the server has, with the edits on their way already in place.
+///
+/// The app has one `Lists`. A window's edit goes to `arrange`, and every answer to `hear`:
+///
+///     let lists = model.sidebar.Lists.new()
+///     if lists.arrange(edit) is .Some(ticket) { .. }          // remember which window asked
+///     for heard in move Service.take() {
+///         if lists.hear(heard) is .Some(ticket) { .. }        // tell that window `NOT_ARRANGED`
+///     }
+///     lists.shown()                                           // draw the windows with these
+namespace model.sidebar
+
+pub const NOT_ARRANGED: str = "Couldn’t apply this change. Check the sidebar and try again."
+
+pub struct Lists {
+    priv server: Option<Directory> = .None
+    /// In the order they were asked for.
+    priv edits: Vec<Pending> = []
+}
+priv struct Pending { ticket: core.Ticket, edit: Edit }
+
+pub fn Lists.new() -> Lists { Lists {} }
+
+/// Nothing before the server’s lists are there.
+pub fn Lists.shown(l: Lists) -> Option<Directory> {
+    let .Some(d) = l.server.clone() else { return .None }
+    for e in l.edits { let _ = d.apply(e.edit) }
+    .Some(move d)
+}
+/// Whether every edit is in the server's lists.
+pub fn Lists.settled(l: Lists) -> bool { l.edits.is_empty() }
+
+/// Nothing when the edit doesn't fit the lists as they are shown.
+pub fn Lists.arrange(mut l: Lists, edit: Edit) -> Option<core.Ticket> needs { Service } {
+    let .Some(d) = l.shown() else { return .None }
+    if !d.apply(edit) { return .None }
+    let ticket = Service.arrange(edit)
+    l.edits.push(Pending { ticket, edit: edit.clone() })
+    .Some(ticket)
+}
+
+/// Returns the edit that was refused, to tell the window that asked for it.
+pub fn Lists.hear(mut l: Lists, heard: Heard) -> Option<core.Ticket> {
+    match heard {
+        .Listed { directory, with } => {
+            l.server = .Some(directory.clone())
+            l.edits.retain { e => !with.contains(e.ticket) }
+            .None
+        }
+        .Arranged { ticket, section } => {
+            let i = l.edits.find_index({ e => e.ticket == ticket }) ?? return .None
+            if section is .Some(real) && l.edits[i].edit.clone() is .Create { id: made_up, name } {
+                l.edits[i].edit = .Create { id: real.clone(), name }
+                for later in mut l.edits { later.edit = later.edit.resolving(made_up, real) }
+            }
+            .None
+        }
+        .Refused { ticket } => {
+            let i = l.edits.find_index({ e => e.ticket == ticket }) ?? return .None
+            let _ = l.edits.try_remove(i)
+            .Some(ticket)
+        }
+    }
+}

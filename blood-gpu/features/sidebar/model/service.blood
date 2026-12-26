@@ -1,0 +1,19 @@
+/// The lists of the sidebar and the edits to them. Whoever runs the app provides a layer: `live.sidebar.Sidebar` for a
+/// server, `model.sidebar.samples.SidebarMock` for the galleries and tests.
+namespace model.sidebar
+
+/// Edits are carried out in the order of the calls. A new section has an ID that this app made up, and later edits may
+/// name it by that: the layer knows the real one. Nothing here waits.
+pub service Service {
+    fn arrange(edit: Edit) -> core.Ticket
+    /// What happened since the last call.
+    fn take() -> Vec<Heard>
+}
+pub enum Heard {
+    /// The lists as they are now, whenever they may have changed. `with` are the edits they have for the first time.
+    Listed { directory: Directory, with: Vec<core.Ticket> }
+    /// The edit was accepted, and a later `Listed` has it. `section` is the real ID of a section it made.
+    Arranged { ticket: core.Ticket, section: Option<core.SectionId> }
+    /// The edit won't happen. So won't later ones that need a section it was to make: each is refused too.
+    Refused { ticket: core.Ticket }
+}
