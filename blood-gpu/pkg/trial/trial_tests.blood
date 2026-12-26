@@ -22,3 +22,16 @@ test "the system knows the home and the folders for temporary files" {
         for root in l.roots { assert root.starts_with("/") && root.len() > 1 && std.sys.Fs.exists(root)? }
     }
 }
+test "a home whose real path nobody knows is no home to compare with, and allows no trial" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-box")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/loop"
+        std.sys.Fs.symlink(path, path)?
+        let words = std.bytes.of_str(path)
+        let bytes: buf<u8> = std.buf.filled<u8>(words.len(), 0u8)
+        for i in 0..words.len() { bytes[i] = words[i] }
+        assert real_path(bytes, words.len()) is .None
+        assert refusal("--home", Place { path: "/tmp/box", marked: true }, Limits {}).contains("nobody knows")
+    }
+}

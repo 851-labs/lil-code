@@ -24,7 +24,7 @@ pub fn project_folder(path: str, home: str) -> ProjectFolder needs { std.sys.Fs 
     if !path.starts_with("/") { fail setup(.InvalidProject) }
     let real = std.sys.Fs.resolve(path) ?? fail setup(.InvalidProject)
     let found = std.sys.Fs.stat(real) ?? fail setup(.InvalidProject)
-    let user = std.sys.Fs.resolve(home) ?? home.clone()
+    let user = std.sys.Fs.resolve(home) ?? fail setup(.InvalidProject)
     let own = real == "/" || real == user || user.starts_with("$real/")
     if own || !(found.kind is .Dir) || is_protected(real) { fail setup(.InvalidProject) }
     // Opening what is inside takes the right to read it and to go there.

@@ -18,6 +18,9 @@ test "a project is a folder of its own, under its real name" {
         for path in ["code", "/", "/nowhere", real.clone(), "$real/file", "$real/.ssh/keys", "$real/Keychains", std.path.parent(real)?] {
             assert problem_of(try project_folder(path, real)) == .Some(.InvalidProject)
         }
+        // Whether a folder is the home, or contains it, takes knowing where that really is.
+        std.sys.Fs.symlink("$real/loop", "$real/loop")?
+        assert problem_of(try project_folder("$real/code", "$real/loop")) == .Some(.InvalidProject)
     }
 }
 
