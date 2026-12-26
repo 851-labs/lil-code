@@ -44,6 +44,17 @@ pub fn Held.busy(h: Held, now: u64) -> bool {
 
 /// Puts the content at `y` at once.
 pub fn Held.put(mut h: Held, y: f32) { h.roll = .Rest { at: std.num.clamp(y, 0.0, h.most()) } }
+/// The content above grew by `by`: what is in sight stays there, and what moves goes on.
+pub fn Held.shift(mut h: Held, by: f32) {
+    h.roll = match h.roll {
+        .Rest { at } => .Rest { at: std.num.clamp(at + by, 0.0, h.most()) }
+        .Glide { from, v, to, start_ns, dur_ns } => {
+            .Glide { from: from + by, v, to: std.num.clamp(to + by, 0.0, h.most()), start_ns, dur_ns }
+        }
+        // Past an end nothing is above that could grow in sight.
+        .Held { .. } | .Bounce { .. } => h.roll
+    }
+}
 /// Eases to `y`, as a page or a reveal does.
 pub fn Held.glide(mut h: Held, y: f32, now: u64) {
     h.roll = h.roll.glide(std.num.clamp(y, 0.0, h.most()), now, ui.engine.GLIDE_NS)

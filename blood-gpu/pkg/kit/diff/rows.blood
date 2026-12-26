@@ -16,6 +16,8 @@ priv const APART: f32 = 12.0
     Break(u32), Fold(u32)
     /// One line, or the lines beside each other.
     Code { left: Option<u32>, right: Option<u32> }
+    /// The owner's room `i` under the line before.
+    Slot(u32)
     Space
 }
 @derive(Copy, Eq) struct Row { file: u32, kind: RowKind }
@@ -30,10 +32,14 @@ fn Row.line_on(r: Row, side: Side) -> Option<u64> {
 fn Row.line(r: Row) -> Option<u64> { r.line_on(if r.line_on(.Old) is .None { .New } else { .Old }) }
 
 /// Works out the rows again. What was at the top stays there.
-fn State.arrange(mut s: State) {
-    let top = s.held.target()
-    let first: Option<Row> = if s.rows.is_empty() { .None } else { .Some(s.rows[s.heights.at(top)]) }
-    let within = if s.rows.is_empty() { 0.0 } else { top - s.heights.top(s.heights.at(top)) }
+fn State.arrange(mut s: State) { s.arrange_at(s.held.target()) }
+/// The same with what is `top` down the content.
+fn State.arrange_at(mut s: State, top: f32) {
+    let first: Option<(Row, f32)> = if s.rows.is_empty() {
+        .None
+    } else {
+        .Some((s.rows[s.anchor(top)], s.heights.top(s.anchor(top))))
+    }
     s.rows = []
     for i in 0..s.files.len() {
         if s.options.headers is .Shown { s.push(i, .Head) }
@@ -42,8 +48,18 @@ fn State.arrange(mut s: State) {
     }
     s.hover = .None
     s.heights = kit.list.Heights.of([s.height_of(r) for r in s.rows])
-    s.measure()
-    if first is .Some(old) && s.row_like(old) is .Some(i) { s.held.put(s.heights.top(i) + within) }
+    s.measure_across()
+    s.held.view = s.frame.h
+    s.held.all = s.heights.all()
+    let by = if first is .Some((old, was)) && s.row_like(old) is .Some(i) { s.heights.top(i) - was } else { 0.0 }
+    s.held.shift(by)
+}
+/// The row at the top, or the first line in sight if that is a slot: one that grows doesn't move the lines.
+fn State.anchor(s: State, top: f32) -> u64 {
+    let first = s.heights.at(top)
+    if !(s.rows[first].kind is .Slot(_)) { return first }
+    for i in first + 1..s.in_sight(top).end { if s.rows[i].kind is .Code { .. } { return i } }
+    first
 }
 priv fn State.push(mut s: State, file: u64, kind: RowKind) { s.rows.push(Row { file: file.to_u32(), kind }) }
 
@@ -79,16 +95,24 @@ priv fn State.add_lines(mut s: State, file: u64) {
         let at = i.to_u32()
         let change = s.files[file].file.lines[i].change
         if s.options.layout is .Unified {
-            s.push(file, .Code { left: .Some(at), right: .None })
+            s.push_code(file, .Some(at), .None)
             i += 1
         } else if change is .Same {
-            s.push(file, .Code { left: .Some(at), right: .Some(at) })
+            s.push_code(file, .Some(at), .Some(at))
             i += 1
         } else {
             i = s.add_change(file, i)
         }
     }
     if n == 0 || !s.files[file].file.note.is_empty() { s.push(file, .Note) }
+}
+/// A row of code, and what the owner has under its lines.
+priv fn State.push_code(mut s: State, file: u64, left: Option<u32>, right: Option<u32>) {
+    s.push(file, .Code { left, right })
+    for i in 0..s.slots.len() {
+        let line: Option<u32> = .Some(s.slots[i].line.to_u32())
+        if s.slots[i].file == file && (left == line || right == line) { s.push(file, .Slot(i.to_u32())) }
+    }
 }
 /// Adds a run of changed lines side by side: what was removed, and beside it what came in its place.
 priv fn State.add_change(mut s: State, file: u64, from: u64) -> u64 {
@@ -100,7 +124,7 @@ priv fn State.add_change(mut s: State, file: u64, from: u64) -> u64 {
     for k in 0..std.num.max(olds, news) {
         let left: Option<u32> = if k < olds { .Some((from + k).to_u32()) } else { .None }
         let right: Option<u32> = if k < news { .Some((gone + k).to_u32()) } else { .None }
-        s.push(file, .Code { left, right })
+        s.push_code(file, left, right)
     }
     came
 }
@@ -114,6 +138,7 @@ priv fn State.height_of(s: State, r: Row) -> f32 {
         .Head => HEAD
         .Note => NOTE
         .Break(_) | .Fold(_) => FOLD
+        .Slot(i) => s.slot_height(i.to_u64())
         .Space => APART
         .Code { left, right } => {
             let cols = s.cols()
@@ -179,8 +204,11 @@ fn State.cols(s: State) -> Option<u64> {
 fn State.measure(mut s: State) {
     s.held.view = s.frame.h
     s.held.all = s.heights.all()
+    s.held.shift(0.0)
+    s.measure_across()
+}
+priv fn State.measure_across(mut s: State) {
     s.slide.view = s.code_width()
     s.slide.all = if s.options.wrap is .On { 0.0 } else { s.longest.to_f32() * s.frame.letter + PAD_END }
-    s.held.put(s.held.target())
     s.slide.put(s.slide.target())
 }

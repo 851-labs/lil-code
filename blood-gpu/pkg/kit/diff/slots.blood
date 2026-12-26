@@ -1,0 +1,110 @@
+/// Room under a line for something of the owner's, such as comments. Its height comes from what is drawn in it.
+namespace kit.diff
+
+/// A place under a line, over the whole width. `line` is an index of the file's `lines`, and `id` is the owner's.
+@derive(Eq) pub struct Slot { pub id: str, pub file: u64, pub line: u64 }
+
+/// The room of a slot until it was drawn once.
+priv const GUESS: f32 = 80.0
+/// The scroller on the right stays free.
+priv const FREE: f32 = 14.0
+
+/// Shows these slots and no others. The lines in sight stay where they are, and a line that was folded away shows
+/// with those around it. Other files take the slots away, since their lines are others.
+pub fn State.set_slots(mut s: State, move slots: Vec<Slot>, now: u64) {
+    let tall: Map<str, f32> = Map.new()
+    for q in slots { if s.tall.lookup(q.id) is .Some(h) { tall.insert(q.id.clone(), h) } }
+    s.tall = move tall
+    s.slots = [q.clone() for q in slots if q.file < s.files.len() && q.line < s.files[q.file].file.lines.len()]
+    for i in 0..s.slots.len() { s.uncover(s.slots[i].file, s.slots[i].line) }
+    s.arrange_at(s.held.at(now))
+}
+/// Takes a line and some around it out of its fold.
+priv fn State.uncover(mut s: State, file: u64, line: u64) {
+    let found = s.files[file].folds.find_index({ f => f.from <= line && line < f.to })
+    let .Some(i) = found else { return }
+    let f = s.files[file].folds[i]
+    let above = Fold { from: f.from, to: std.num.max(line.saturating_sub(CONTEXT), f.from) }
+    let below = Fold { from: std.num.min(line + CONTEXT + 1, f.to), to: f.to }
+    let folds: Vec<Fold> = []
+    for k in 0..s.files[file].folds.len() {
+        if k != i {
+            folds.push(s.files[file].folds[k])
+            continue
+        }
+        for part in [above, below] { if part.to - part.from >= LEAST { folds.push(part) } }
+    }
+    s.files[file].folds = move folds
+}
+
+fn State.slot_height(s: State, slot: u64) -> f32 { s.tall.lookup(s.slots[slot].id) ?? GUESS }
+/// A slot was laid out, and is `h` tall.
+fn State.fit_slot(mut s: State, id: str, h: f32, now: u64) {
+    if !s.slots.any({ q => q.id == id }) { return }
+    s.tall.insert(id.clone(), h)
+    let anchor = s.anchor(s.held.at(now))
+    let was = s.heights.top(anchor)
+    let rows: Vec<f32> = []
+    for i in 0..s.rows.len() {
+        rows.push(if s.rows[i].kind is .Slot(k) { s.slot_height(k.to_u64()) } else { s.heights.height(i) })
+    }
+    s.heights = kit.list.Heights.of(rows)
+    s.held.all = s.heights.all()
+    s.held.shift(s.heights.top(anchor) - was)
+}
+
+/// What a slot is drawn in.
+pub struct OpenSlot { priv box: ui.Group, priv list: ui.Group, priv all: ui.Group, priv id: ui.Id }
+
+/// The slots in sight, by their place among those that were set. Right after `draw`, in the same stack, open
+/// each one, draw what it has in a column as wide as the diff, and close it.
+pub fn State.slots_in_sight(s: State, now: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if s.slots.is_empty() { return move out }
+    for r in s.in_sight(ui.engine.on_pixels(s.held.at(now))) {
+        if s.rows[r].kind is .Slot(i) { out.push(i.to_u64()) }
+    }
+    move out
+}
+pub fn State.slot(s: State, i: u64) -> view Slot { s.slots[i] }
+pub fn State.open_slot<M>(s: State, mut v: ui.View<M>, i: u64) -> OpenSlot {
+    let down = ui.engine.on_pixels(s.held.at(v.now_ns))
+    let row = s.rows.find_index({ r => r.kind == .Slot(i.to_u32()) }) ?? 0
+    // The header that stays at the top is over it.
+    let top = match s.pinned(down) { .Some((_, y)) => y + HEAD, .None => 0.0 }
+    let from = s.heights.top(row) - down
+    let to = from + s.heights.height(row)
+    let edge = std.num.max(from, top)
+    let size = ui.Box {
+        w: .Fixed(s.frame.w), h: .Fill, pad: ui.Insets { top: edge, bottom: std.num.max(s.frame.h - to, 0.0) }
+    }
+    let box = v.open_stack("slot-${s.slots[i].id}", size)
+    // A list can start over its top, and gives what is in it all the height it wants.
+    let at = ui.ListAt { first: 0, end: 1, anchor: 0, top: from - edge, sticky: .None, count: 1 }
+    let clip = v.style(ui.Style { clip_children: true })
+    let list = v.open_list("room", ui.Box { w: .Fixed(s.frame.w - FREE), h: .Fill, style: clip }, at)
+    let id = v.scope_id().child("all")
+    let all = v.open_col("all", ui.Box { h: .Hug })
+    OpenSlot { box: move box, list: move list, all: move all, id }
+}
+/// `send` takes the messages of the diff.
+pub fn State.close_slot<M>(
+    s: State, mut v: ui.View<M>, move open: OpenSlot, i: u64, send: |move Msg| -> M,
+) {
+    let OpenSlot { box, list, all, id } = move open
+    v.end(move all)
+    v.end(move list)
+    v.describe_role(.Group)
+    // The wheel goes on over it, as it isn't in the box of the diff.
+    v.on_input { move e =>
+        if s.wheel(e) is .Some(m) { .Send(send(move m)) } else { .Pass }
+    }
+    v.skip_tab()
+    v.keep_focus()
+    v.end(move box)
+    let .Some(place) = v.place_of(id) else { return }
+    let h = place.rect.h
+    if h > 0.0 && (s.tall.lookup(s.slots[i].id) ?? 0.0) != h {
+        v.tell(send(.Slotted { id: s.slots[i].id.clone(), h }))
+    }
+}

@@ -7,6 +7,8 @@ pub enum Msg {
     Read
     Wheel { dx: f32, dy: f32, precise: bool, phase: ui.ScrollPhase, momentum: ui.ScrollPhase, at_ns: u64 }
     Roll(kit.scroll.HeldMsg), Slide(kit.scroll.HeldMsg)
+    /// What the owner drew in a slot is this tall.
+    Slotted { id: str, h: f32 }
     Toggle(u64)
     Unfold { file: u64, fold: u64, how: Unfold }
     Over(Option<Hover>)
@@ -45,6 +47,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
         }
         .Roll(m) => s.held.on(m, now)
         .Slide(m) => s.slide.on(m, now)
+        .Slotted { id, h } => s.fit_slot(id, h, now)
         .Toggle(file) => if file < s.files.len() { s.set_open(file, !s.files[file].open) }
         .Unfold { file, fold, how } => s.unfold(file, fold, how)
         .Over(at) => { s.hover = at }
@@ -324,6 +327,7 @@ priv fn State.step_change(mut s: State, on: bool, now: u64) {
     let found: Option<f32> = .None
     let before = false
     for i in 0..s.rows.len() {
+        if s.rows[i].kind is .Slot(_) { continue }
         let changed = s.rows[i].line() is .Some(l) && !(s.files[s.rows[i].file.to_u64()].file.lines[l].change is .Same)
         if changed && !before {
             let y = s.heights.top(i)
@@ -366,6 +370,22 @@ priv fn State.under(s: State, x: f32, y: f32, down: f32) -> Under {
     if x < pane.x + pane.code { .Numbers(at) } else { .Code(at) }
 }
 
+/// What a wheel does here, also over a slot.
+fn State.wheel(s: State, e: ui.InputEvent) -> Option<Msg> {
+    let .Wheel { dx, dy, precise, phase, momentum } = e.kind else { return .None }
+    let straight = dy.abs() >= dx.abs()
+    let room = if straight { s.held.most() } else { s.slide.most() }
+    let moves = if straight { s.held.busy(e.time_ns) } else { s.slide.busy(e.time_ns) }
+    if room <= 0.0 && !moves { return .None }
+    let leaves = if straight {
+        s.held.leaves(dy, phase, momentum, e.time_ns)
+    } else {
+        s.slide.leaves(dx, phase, momentum, e.time_ns)
+    }
+    if leaves { return .None }
+    .Some(.Wheel { dx, dy, precise, phase, momentum, at_ns: e.time_ns })
+}
+
 fn State.reply(s: State, move e: ui.InputEvent, seen: Vec<Seen>, down: f32, across: f32) -> ui.Reply<Msg> {
     let under = s.under(e.x, e.y, down)
     if ui.engine.asks_for_menu(e, false) {
@@ -383,6 +403,7 @@ fn State.reply(s: State, move e: ui.InputEvent, seen: Vec<Seen>, down: f32, acro
         let spot = Spot { file: at.file, line: at.line, at: byte }
         return .Menu(.Menu { on: if s.is_marked(spot, at) { .None } else { .Some((spot, at.side)) }, at: .Some(at) })
     }
+    if e.kind is .Wheel { .. } { return if s.wheel(e) is .Some(m) { .Send(move m) } else { .Pass } }
     match move e.kind {
         .Down { button, clicks } => {
             if !(button is .Left) { return .Pass }
@@ -420,19 +441,6 @@ fn State.reply(s: State, move e: ui.InputEvent, seen: Vec<Seen>, down: f32, acro
         }
         .Up { .. } | .Cancel => if s.press is .None { .Pass } else { .Send(.Up) }
         .Leave => if s.hover is .None { .Pass } else { .Send(.Over(.None)) }
-        .Wheel { dx, dy, precise, phase, momentum } => {
-            let straight = dy.abs() >= dx.abs()
-            let room = if straight { s.held.most() } else { s.slide.most() }
-            let moves = if straight { s.held.busy(e.time_ns) } else { s.slide.busy(e.time_ns) }
-            if room <= 0.0 && !moves { return .Pass }
-            let leaves = if straight {
-                s.held.leaves(dy, phase, momentum, e.time_ns)
-            } else {
-                s.slide.leaves(dx, phase, momentum, e.time_ns)
-            }
-            if leaves { return .Pass }
-            .Send(.Wheel { dx, dy, precise, phase, momentum, at_ns: e.time_ns })
-        }
         .Key { key, .. } => if s.takes(key, e.mods) { .Send(.Key(key, e.mods)) } else { .Pass }
         .Text { text } => {
             if text == "j" || text == "k" || text == "[" || text == "]" { .Send(.Type(move text)) } else { .Pass }

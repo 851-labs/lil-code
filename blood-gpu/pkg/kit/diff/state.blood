@@ -41,6 +41,9 @@ pub struct State {
     /// The widest line in columns, and the highest number.
     priv longest: u64 = 0
     priv highest: u64 = 0
+    priv slots: Vec<Slot> = []
+    /// How tall each slot is, by its `id`.
+    priv tall: Map<str, f32> = Map.new()
     priv held: kit.scroll.Held = kit.scroll.Held.new()
     priv slide: kit.scroll.Held = kit.scroll.Held.new()
     priv sway: Sway = .Free
@@ -110,6 +113,7 @@ pub fn State.set_files(mut s: State, move files: Vec<File>) {
         let paint = Paint.start(f.path)
         s.files.push(Shown { open, folds: f.folds(), partners: f.partners(), paint: move paint, file: move f })
     }
+    s.slots = []
     s.marked = .None
     s.picked = .None
     s.press = .None

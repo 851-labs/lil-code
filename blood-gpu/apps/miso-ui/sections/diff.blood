@@ -1,8 +1,13 @@
 /// What changed in some files, in one column or two.
 namespace miso_ui.diff
 
-pub enum Msg { View(kit.diff.Msg), Layout(u64), Wrap(bool) }
-pub struct State { view: kit.diff.State, said: str = "Point at a line, or press line numbers, to do something with them." }
+pub enum Msg { View(kit.diff.Msg), Layout(u64), Wrap(bool), Write { id: str, m: ui.AreaMsg }, Post(str), Drop(str) }
+pub struct State {
+    view: kit.diff.State
+    said: str = "Point at a line, or press line numbers, to do something with them."
+    comments: Vec<Comment> = []
+}
+priv struct Comment { at: kit.diff.Slot, text: ui.TextArea, posted: bool = false }
 
 priv const OLD: str = """
 import SwiftUI
@@ -80,9 +85,14 @@ pub fn start() -> State {
     for f in kit.diff.read_patch(PATCH) { files.push(f.clone()) }
     let actions: Vec<kit.diff.Action> = [
         kit.diff.Action { id: "Stage", label: "Stage", symbol: .Plus, on: .Changed }
+        kit.diff.Action { id: "Copy", label: "Copy Patch", symbol: .DocOnDoc, on: .Changed }
         kit.diff.Action { id: "Comment on", label: "Comment", symbol: .TextBubble }
     ]
-    State { view: kit.diff.State.new(move files, kit.diff.Options { actions: move actions }) }
+    let s = State { view: kit.diff.State.new(move files, kit.diff.Options { actions: move actions }) }
+    let at = kit.diff.Slot { id: "0-7", file: 0, line: 7 }
+    s.comments.push(Comment { at, text: ui.TextArea.of("A row can go away. Which one is the anchor then?"), posted: true })
+    s.place_comments(0)
+    move s
 }
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -107,19 +117,66 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 v.scope("view", |move m: kit.diff.Msg| -> Msg { .View(move m) }) { mut v =>
                     s.view.draw(p, mut v, room, 560.0)
                 }
+                for i in s.view.slots_in_sight(v.now_ns) {
+                    let slot = s.view.open_slot(mut v, i)
+                    for c in s.comments { if c.at == s.view.slot(i) { draw_comment(mut v, p, c, room - 40.0) } }
+                    s.view.close_slot(mut v, move slot, i) { move m => .View(move m) }
+                }
             }
             miso_ui.say(mut v, "said", s.said, room, p.font(.Subheadline), p.secondary)
         }
     }
 }
 
+priv fn draw_comment(mut v: ui.View<Msg>, p: kit.Palette, c: Comment, w: f32) {
+    let id = c.at.id
+    v.col("comment", ui.Box { pad: ui.Insets { left: 14.0, top: 10.0, right: 0.0, bottom: 10.0 }, gap: 8.0 }) { mut v =>
+        if c.posted {
+            let ink = v.style(ui.Style { font: p.font(.Body), color: .Some(p.label) })
+            v.text_box("words", c.text.text, .Fixed(w), .Hug, ink)
+        } else {
+            v.scope("text", |move m: ui.AreaMsg| -> Msg { .Write { id: id.clone(), m: move m } }) { mut v =>
+                kit.text_area(mut v, "field", "Comment", c.text, kit.Area { w, h: 48.0, most: 160.0 }, p)
+            }
+        }
+        v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
+            if !c.posted { kit.button(mut v, "post", "Comment", kit.Button { role: .Primary }, p, .Post(id.clone())) }
+            kit.button(mut v, "drop", if c.posted { "Delete" } else { "Cancel" }, kit.Button {}, p, .Drop(id.clone()))
+        }
+    }
+}
+
+priv fn State.place_comments(mut s: State, now: u64) { s.view.set_slots([c.at.clone() for c in s.comments], now) }
+
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Layout(i) => s.view.set_layout(if i == 1 { .Split } else { .Unified })
         .Wrap(on) => s.view.set_wrap(if on { .On } else { .Off })
+        .Write { id, m } => for c in mut s.comments {
+            if c.at.id == id {
+                let _ = cmds.scope(|move m: ui.AreaMsg| -> Msg { .Write { id: id.clone(), m: move m } }) { mut to =>
+                    kit.area_on(mut c.text, m.clone(), mut to)
+                }
+            }
+        }
+        .Post(id) => for c in mut s.comments { if c.at.id == id && !c.text.text.is_empty() { c.posted = true } }
+        .Drop(id) => {
+            s.comments.retain { c => c.at.id != id }
+            s.place_comments(cmds.now())
+        }
         .View(m) => {
             let out = cmds.scope(|move m: kit.diff.Msg| -> Msg { .View(move m) }) { mut c => s.view.on(move m, mut c) }
             if out is .Act { id, on } {
+                if id == "Copy" { cmds.copy_text(s.view.patch(on, .Apply)) }
+                if id == "Comment on" {
+                    // Under the last of the lines, once.
+                    let line = on.lines[on.lines.len() - 1]
+                    let at = kit.diff.Slot { id: "${on.file}-$line", file: on.file, line }
+                    if !s.comments.any({ c => c.at.id == at.id }) {
+                        s.comments.push(Comment { at, text: ui.TextArea.of("") })
+                    }
+                    s.place_comments(cmds.now())
+                }
                 let n = on.lines.len()
                 s.said = "$id $n line${if n == 1 { "" } else { "s" }} of ${s.view.file(on.file).path}"
             }

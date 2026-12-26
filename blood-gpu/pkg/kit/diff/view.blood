@@ -228,7 +228,7 @@ priv fn State.draw_rows(s: State, mut v: ui.View<Msg>, p: kit.Palette, down: f32
         match r.kind {
             .Head => if pinned is .Some((f, _)) && f == file { continue } else { s.draw_head(mut v, p, file, y) }
             .Fold(k) => s.draw_fold(mut v, p, file, k.to_u64(), y)
-            .Note | .Break(_) | .Code { .. } | .Space => {}
+            .Note | .Break(_) | .Code { .. } | .Slot(_) | .Space => {}
         }
     }
     if pinned is .Some((file, y)) { s.draw_head(mut v, p, file, y) }

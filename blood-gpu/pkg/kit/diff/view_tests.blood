@@ -246,3 +246,59 @@ test "whatever is pressed while files change, the view fits together and rests i
         !d.scene.wants_frame()
     }
 }
+
+/// A diff with a note under some lines, whose height the test sets.
+struct Noted { s: State, tall: f32 = 50.0 }
+impl ui.App<Msg> for Noted {
+    fn draw(a: Noted, mut v: ui.View<Msg>) {
+        v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            a.s.draw(kit.palette_of(v.look()), mut v, W, H)
+            for i in a.s.slots_in_sight(v.now_ns) {
+                let room = a.s.open_slot(mut v, i)
+                v.stack("note", ui.Box { w: .Fixed(200.0), h: .Fixed(a.tall) }) { mut _v => }
+                v.describe_role(.Group)
+                v.describe_name("note ${a.s.slot(i).id}")
+                a.s.close_slot(mut v, move room, i) { move m => move m }
+            }
+        }
+    }
+    fn on(mut a: Noted, m: Msg, mut cmds: ui.Cmds<Msg>) { let _ = a.s.on(m.clone(), mut cmds) }
+}
+/// Where a line of the first file is in the window.
+priv fn y_of(d: kit.testing.Desk<Noted, Msg>, line: u64) -> f32 {
+    let s: view State = d.page.s
+    s.heights.top(s.row_of(Place { file: 0, line, side: .Both }) ?? 0) - s.held.at(d.scene.now_ns)
+}
+priv fn close(a: f32, b: f32) -> bool { (a - b).abs() < 1.0 }
+
+test "a slot is as tall as what is in it, and the lines in sight stay while it grows" {
+    let s = State.new(long(), Options {})
+    s.set_slots([Slot { id: "a", file: 0, line: 10 }, Slot { id: "b", file: 0, line: 30 }], 0)
+    let d = kit.testing.Desk.open(W, H, Noted { s: move s }, kit.testing.QUICK_FRAME)
+    d.frames(4)
+    // The line was folded away. It shows with those around it, right over its slot.
+    assert y_of(d, 7) > 0.0 && close(d.place("note a").y, y_of(d, 10) + LINE)
+    assert close(y_of(d, 11) - y_of(d, 10), LINE + 50.0)
+    // Growing under the lines at the top, it pushes away what is below.
+    let above = y_of(d, 10)
+    d.page.tall = 120.0
+    d.redraw()
+    d.frames(4)
+    assert close(y_of(d, 10), above) && close(y_of(d, 11) - above, LINE + 120.0)
+    // With its start out of sight it grows upward, and the lines below stay, also while the view still glides.
+    d.page.s.held.put(d.page.s.held.at(0) + y_of(d, 11) - 40.0)
+    d.redraw()
+    d.frames(2)
+    let below = y_of(d, 11)
+    d.page.tall = 150.0
+    d.redraw()
+    d.frames(4)
+    assert close(y_of(d, 11), below) && close(d.place("note a").bottom(), below)
+    d.send(.Wheel { x: 100.0, y: 38.0, dy: 30.0 })
+    d.frames(1)
+    let to = d.page.s.held.target()
+    d.page.tall = 170.0
+    d.redraw()
+    d.frames(2)
+    assert d.page.s.held.busy(d.scene.now_ns) && close(d.page.s.held.target(), to + 20.0)
+}
