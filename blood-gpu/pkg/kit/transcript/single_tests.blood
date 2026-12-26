@@ -1,55 +1,69 @@
 namespace kit.transcript
 
+fn show_alone(s: State, mut v: ui.View<Msg>) {
+    let _ = s.draw_alone(kit.palette(false), mut v, "", 600.0)
+    s.draw_tips(kit.palette(false), mut v)
+}
 /// One row by itself in a window.
-struct Alone { view: State }
-impl ui.App<Msg> for Alone {
-    fn draw(a: Alone, mut v: ui.View<Msg>) {
-        let _ = a.view.draw_alone(kit.palette(false), mut v, "", 600.0)
-        a.view.draw_tips(kit.palette(false), mut v)
+struct Alone { scene: ui.Scene<Msg>, view: State, shell: ui.FakeShell = ui.FakeShell {} }
+fn Alone.of(move row: Row) -> Alone {
+    let d = Alone { scene: ui.Scene.new<Msg>(W, H), view: State.row_alone(move row) }
+    d.send(.Tick { now_ns: 16_000_000 })
+    move d
+}
+fn Alone.send(mut d: Alone, e: ui.Input) {
+    d.scene.input_with(mut d.view, e, show_alone, take)
+    let _ = d.scene.step_with(d.view, mut d.shell, ui.OutlineText {}, show_alone)
+}
+fn Alone.wait(mut d: Alone, frames: u64) {
+    for _ in 0..frames {
+        let now = d.scene.now_ns + 16_000_000
+        d.send(.Tick { now_ns: now })
     }
-    fn on(mut a: Alone, m: Msg, mut c: ui.Cmds<Msg>) { let _ = a.view.on(m.clone(), mut c) }
 }
-fn one_row(move row: Row) -> kit.testing.Desk<Alone, Msg> {
-    kit.testing.Desk.open(W, H, Alone { view: State.row_alone(move row) })
+fn Alone.click(mut d: Alone, x: f32, y: f32) {
+    d.send(.Move { x, y })
+    d.send(.Down { x, y })
+    d.send(.Up { x, y })
 }
-fn tall(mut d: kit.testing.Desk<Alone, Msg>) -> f32 { d.page.view.height_alone(mut d.scene.slab.v, 600.0) }
+fn Alone.tall(mut d: Alone) -> f32 { d.view.height_alone(mut d.scene.slab.v, 600.0) }
 
 test "activity opens at once on its own page" {
-    let d = one_row(Row.work(Step { title: "Read 3 files", detail: "a\nb\nc", leads: true }))
-    assert tall(mut d) == 26.0
-    d.click_at(20.0, 10.0)
-    assert tall(mut d) == 93.0
-    d.click_at(20.0, 10.0)
-    assert tall(mut d) == 26.0
+    let d = Alone.of(Row.work(Step { title: "Read 3 files", detail: "a\nb\nc", leads: true }))
+    assert d.tall() == 26.0
+    d.click(20.0, 10.0)
+    assert d.tall() == 93.0
+    d.click(20.0, 10.0)
+    assert d.tall() == 26.0
 }
 
 test "what is under a resting pointer says its name" {
-    let d = one_row(Row.work(Step { title: "Read 3 files", detail: "a", leads: true }))
+    let d = Alone.of(Row.work(Step { title: "Read 3 files", detail: "a", leads: true }))
     d.send(.Move { x: 20.0, y: 10.0 })
-    d.frames(120)
-    assert d.page.view.tips.text == "Show activity details" && d.page.view.tips.due
-    let file = one_row(Row.code("Build.sh", "swift build"))
+    d.wait(120)
+    assert d.view.tips.text == "Show activity details" && d.view.tips.due
+    let file = Alone.of(Row.code("Build.sh", "swift build"))
     file.send(.Move { x: 80.0, y: 24.0 })
-    file.frames(120)
-    assert file.page.view.tips.text == "Build.sh" && file.page.view.tips.due
+    file.wait(120)
+    assert file.view.tips.text == "Build.sh" && file.view.tips.due
     file.send(.Move { x: 575.0, y: 24.0 })
-    file.frames(2)
-    assert file.page.view.tips.text == "Copy code" && !file.page.view.tips.due
+    file.wait(2)
+    assert file.view.tips.text == "Copy code" && !file.view.tips.due
 }
 
 test "a plain text keeps its marks" {
-    let d = one_row(Row.reply(""))
-    d.page.view = State.plain_alone("Some **bold** text")
-    d.click_at(20.0, 10.0)
+    let d = Alone.of(Row.reply(""))
+    d.view = State.plain_alone("Some **bold** text")
+    d.click(20.0, 10.0)
     d.send(.Key { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } })
-    assert d.page.view.selected_text() == "Some **bold** text"
+    assert d.view.selected_text() == "Some **bold** text"
 }
 
 test "lines in other scripts are as tall as AppKit makes them" {
-    let d = one_row(
+    let d = Alone.of(
         Row.prompt("Can we test these labels?\n日本語 · 新しい会話\nالعربية · محادثة جديدة\nRomână · Conversație nouă")
     )
-    let row = lay_row(mut d.scene.slab.v, d.page.view, Frame { w: 600.0, h: H, x: 0.0, column: 600.0 }, 0)
+    let row = lay_row(mut d.scene.slab.v, d.view, Frame { w: 600.0, h: H, x: 0.0, column: 600.0 }, 0)
     let b = row.bodies[0]
     let tops: [f32; 5] = [0.0, 22.310_547, 45.310_547, 68.458_984, 90.769_53]
     for l in 0..5 { assert (b.line_top(l) - tops[l]).abs() < 0.001 }
@@ -64,14 +78,14 @@ test "a card says what its lines and buttons are, and fades in once" {
         symbol: .CheckmarkShield, title: "Codex requests approval", detail: "Update a file", folder: "~/Projects"
         accept: "Allow once", accepts: false, accept_tip: "Connect the account first", decline: "Decline"
     }
-    let d = one_row(Row.card(card))
+    let d = Alone.of(Row.card(card))
     for (x, y, words) in [
         (80.0f32, 24.0f32, "Codex requests approval"), (80.0, 52.0, "Update a file"), (80.0, 76.0, "~/Projects")
         (550.0, 115.0, "Connect the account first"), (460.0, 115.0, "Decline")
     ] {
         d.send(.Move { x, y })
-        d.frames(2)
-        assert d.page.view.tips.text == words
+        d.wait(2)
+        assert d.view.tips.text == words
     }
     let s = State {}
     s.sync([.Row(Row.prompt("Go").with_id(5)), .Row(Row.status("Working").with_id(6))], 1_000)

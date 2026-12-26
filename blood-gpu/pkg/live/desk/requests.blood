@@ -4,7 +4,7 @@ namespace live.desk
 /// Binds a request to the snapshot that offered it.
 pub fn live.link.Snapshot.job(
     w: live.link.Snapshot
-    ticket: u64
+    ticket: live.Ticket
     request: model.workspace.ConversationRequest
     scope: WindowScope
     now: u64
@@ -49,7 +49,7 @@ pub fn live.link.Snapshot.job(
 /// The request ID, the turn it replies to and the model were fixed when the person first sent it.
 priv fn live.link.Snapshot.submission(
     w: live.link.Snapshot
-    ticket: u64
+    ticket: live.Ticket
     thread: model.ThreadId
     draft: model.workspace.SavedDraft
     scope: WindowScope

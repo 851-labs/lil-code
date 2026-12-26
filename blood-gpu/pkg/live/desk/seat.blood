@@ -4,11 +4,11 @@ namespace live.desk
 fn new_window_id(session: str) -> str { "window-$session" }
 
 struct Seat {
-    id: u64
+    id: live.WindowId
     /// Restores what was unfinished when the app quit. Later windows start empty.
     first: bool = false
-    /// Its name in the saved drafts. Empty until it has drafts.
-    saved: str = ""
+    /// Its name in the saved drafts, once it has some.
+    saved: Option<str> = .None
     /// The destination of a new conversation.
     project: model.ProjectId = model.ProjectId {}
     account: model.AccountId = model.AccountId {}
@@ -79,7 +79,7 @@ pub fn changes_view(action: model.window.Action, had_problem: bool) -> bool {
 
 /// What the window shows of the workspace, and what the link has to do for it.
 pub fn Desk.show(
-    mut d: Desk, window: u64, app: model.window.App, now: u64
+    mut d: Desk, window: live.WindowId, app: model.window.App, now: u64
 ) -> (model.workspace.ConnectedState, Vec<Errand>) {
     let .Some(i) = d.index(window) else { return (model.workspace.ConnectedState { locked: true }, []) }
     let errands = d.arrive(i, app)
@@ -156,28 +156,30 @@ priv fn live.link.Snapshot.first_account(w: live.link.Snapshot) -> model.Account
 }
 
 /// Puts the window's drafts in its editor. Only drafts for where it goes now count.
-pub fn Desk.bind(mut d: Desk, window: u64, mut app: model.window.App, loaded: live.sync.LoadedDrafts) -> Vec<Errand> {
+pub fn Desk.bind(
+    mut d: Desk, window: live.WindowId, mut app: model.window.App, loaded: live.sync.LoadedDrafts
+) -> Vec<Errand> {
     let .Some(i) = d.index(window) else { return [] }
     let .Some(next) = d.windows[i].moving.clone() else { return [] }
     if next.asked != .Some(loaded.scope.clone()) { return [] }
     // A save that is still on its way belongs to the old drafts.
-    d.waiting.retain { w => w.window != window || !(w.purpose is .Save) }
+    d.waiting.retain { w => w.window != .Some(window) || !(w.purpose is .Save) }
 
-    let taken = [s.saved.clone() for s in d.windows if s.id != window && !s.saved.is_empty()]
-    let free = [w.clone() for w in loaded.windows if !taken.contains(w.id)]
+    let taken = [s.saved.clone() for s in d.windows if s.id != window]
+    let free = [w.clone() for w in loaded.windows if !taken.contains(.Some(w.id.clone()))]
     let value = d.windows[i].restore(free, loaded.session)
     let errands: Vec<Errand> = []
     if next.carried is .Some(draft) {
         let displaced = value.adopt(draft.clone())
-        errands.push(.Save { ticket: d.next(), scope: loaded.scope.clone(), window: value.clone() })
+        errands.push(.Save { ticket: d.ticket(), scope: loaded.scope.clone(), window: value.clone() })
         if displaced is .Some(old) {
             let kept = model.workspace.SavedWindow { id: "${new_window_id(loaded.session)}displaced", ..old.clone() }
             d.windows[i].others.push(kept.id.clone())
-            errands.push(.Save { ticket: d.next(), scope: loaded.scope.clone(), window: move kept })
+            errands.push(.Save { ticket: d.ticket(), scope: loaded.scope.clone(), window: move kept })
         }
         // Last, so that a crash leaves the message in both places and not in none.
         if next.from is .Some(left) {
-            errands.push(.Save { ticket: d.next(), scope: left.0.clone(), window: left.1.clone() })
+            errands.push(.Save { ticket: d.ticket(), scope: left.0.clone(), window: left.1.clone() })
         }
     } else if !next.thread.is_empty() || d.windows[i].bound is .Some(_) {
         value.selected = next.thread.text.clone()
@@ -198,7 +200,7 @@ priv fn Desk.remember(mut d: Desk, scope: live.sync.DraftScope) -> Vec<Errand> {
     let place = live.service.Place { project: scope.project.clone(), account: scope.account.clone() }
     if d.last == .Some(place.clone()) || d.last is .None && d.view.known.last == place { return [] }
     d.last = .Some(place.clone())
-    [.Arrange { ticket: d.next(), job: .Remember { device: scope.device.clone(), place } }]
+    [.Arrange { ticket: d.ticket(), job: .Remember { device: scope.device.clone(), place } }]
 }
 
 /// This window's own drafts if it has some. The first window takes what was unfinished.
@@ -207,12 +209,12 @@ priv fn Seat.restore(mut s: Seat, free: Vec<model.workspace.SavedWindow>, sessio
         w.clone()
         for w in [w.reopening_draft() ?? model.workspace.SavedWindow {} for w in free] if !w.id.is_empty()
     ]
-    let own = free.find({ w => w.id == s.saved })
+    let own = free.find({ w => s.saved == .Some(w.id.clone()) })
     let value = own.clone() ?? model.workspace.SavedWindow {}
     if s.bound is .None && value.reopening_draft() is .Some(open) { value = open.clone() }
-    if own is .None && s.first && s.saved.is_empty() && !unfinished.is_empty() { value = unfinished[0].clone() }
-    if value.id.is_empty() { value.id = if s.saved.is_empty() { new_window_id(session) } else { s.saved.clone() } }
-    s.saved = value.id.clone()
+    if own is .None && s.first && s.saved is .None && !unfinished.is_empty() { value = unfinished[0].clone() }
+    if value.id.is_empty() { value.id = s.saved.clone() ?? new_window_id(session) }
+    s.saved = .Some(value.id.clone())
     s.others = [w.id.clone() for w in unfinished if w.id != value.id]
     value
 }

@@ -3,9 +3,9 @@
 namespace live.desk
 
 pub enum PanelOrder {
-    Open { setup: model.accounts.AccountSetup, error: str }
+    Open { setup: model.accounts.AccountSetup, error: Option<str> }
     Act(model.accounts.SetupAction)
-    /// Answers the form's own search or sign-in, under the ticket the form gave it.
+    /// Answers the form's own search or sign-in, under the number the form gave it.
     Found { ticket: u64, provider: model.accounts.LocalProvider, path: str }
     SignedIn { ticket: u64, result: model.accounts.SignInResult }
     AskForKey { name: str }
@@ -19,25 +19,26 @@ pub enum PanelOrder {
 
 struct AccountsFlow {
     /// The window it belongs to, and what the person came for.
-    window: u64
+    window: live.WindowId
     provider: Option<model.accounts.LocalProvider>
     api: bool
     /// The errand whose answer counts. Older ones are stale.
-    ticket: u64 = 0
-    sign_in: u64 = 0
-    /// The form's ticket for a search or sign-in.
-    form: u64 = 0
+    ticket: Option<live.Ticket> = .None
+    sign_in: Option<live.Ticket> = .None
+    /// The form's own number for a search or sign-in.
+    form: Option<u64> = .None
     /// What the last request was about.
     tools: Vec<model.accounts.ToolPath> = []
     about: model.accounts.LocalProvider = model.accounts.LocalProvider.Codex
-    key_name: str = ""
+    /// What the key that the person is asked for will be called.
+    key_name: Option<str> = .None
     /// The server's instance that the person may stop.
-    stop: str = ""
+    stop: Option<str> = .None
 }
 
 /// Starts the panel, unless it is open already.
 pub fn Desk.open_accounts(
-    mut d: Desk, window: u64, provider: Option<model.accounts.LocalProvider>, api: bool
+    mut d: Desk, window: live.WindowId, provider: Option<model.accounts.LocalProvider>, api: bool
 ) -> Vec<Errand> {
     if d.accounts is .Some(_) { return [] }
     d.accounts = .Some(AccountsFlow { window, provider, api })
@@ -48,18 +49,25 @@ pub fn Desk.close_accounts(mut d: Desk) -> Vec<Errand> {
     let .Some(flow) = d.accounts.clone() else { return [] }
     d.accounts = .None
     d.waiting.retain { w => !(w.purpose is .Panel) }
-    if flow.sign_in == 0 { [] } else { [.CancelSignIn { ticket: flow.sign_in }] }
+    flow.end_sign_in()
 }
-/// The window that the panel belongs to. 0 is none.
-pub fn Desk.accounts_window(d: Desk) -> u64 { if d.accounts is .Some(flow) { flow.window } else { 0 } }
+priv fn AccountsFlow.end_sign_in(flow: AccountsFlow) -> Vec<Errand> {
+    if flow.sign_in is .Some(ticket) { [.CancelSignIn { ticket }] } else { [] }
+}
+/// The window that the panel belongs to, while it is open.
+pub fn Desk.accounts_window(d: Desk) -> Option<live.WindowId> {
+    if d.accounts is .Some(flow) { .Some(flow.window) } else { .None }
+}
 
 priv fn Desk.arrange_for_panel(mut d: Desk, move job: live.accounts.SetupJob) -> Errand {
-    let ticket = d.wait(0, .Panel)
-    if d.accounts is .Some(flow) { d.accounts = .Some(AccountsFlow { ticket, stop: "", ..flow.clone() }) }
+    let ticket = d.wait_for_panel()
+    if d.accounts is .Some(flow) {
+        d.accounts = .Some(AccountsFlow { ticket: .Some(ticket), stop: .None, ..flow.clone() })
+    }
     .Arrange { ticket, job: move job }
 }
 
-/// What the form asks for. `ticket` is the form's own.
+/// What the form asks for. `ticket` is the form's own number for it.
 pub fn Desk.panel_work(mut d: Desk, ticket: u64, effect: model.accounts.SetupEffect) -> (Vec<PanelOrder>, Vec<Errand>) {
     let .Some(flow) = d.accounts.clone() else { return ([], []) }
     match effect {
@@ -67,15 +75,17 @@ pub fn Desk.panel_work(mut d: Desk, ticket: u64, effect: model.accounts.SetupEff
         // The panel closes itself.
         .Dismiss => ([], [])
         .Detect(provider) => {
-            d.accounts = .Some(AccountsFlow { form: ticket, ..flow })
+            d.accounts = .Some(AccountsFlow { form: .Some(ticket), ..flow })
             ([], [d.arrange_for_panel(.Detect(provider))])
         }
         .SignIn(choice) => {
-            let own = d.wait(0, .Panel)
-            d.accounts = .Some(AccountsFlow { form: ticket, sign_in: own, about: choice.provider, ..flow })
-            ([], [.SignIn { ticket: own, provider: choice.provider, program: choice.executable.clone() }])
+            let own = d.wait_for_panel()
+            d.accounts = .Some(AccountsFlow {
+                form: .Some(ticket), sign_in: .Some(own), about: choice.provider, ..flow
+            })
+            ([], [.SignIn { ticket: own, provider: choice.provider, program: .Some(choice.executable.clone()) }])
         }
-        .CancelSignIn => ([], if flow.sign_in == 0 { [] } else { [.CancelSignIn { ticket: flow.sign_in }] })
+        .CancelSignIn => ([], flow.end_sign_in())
         .LoadAccounts { provider, tools } => {
             d.accounts = .Some(AccountsFlow { about: provider, tools: tools.clone(), ..flow })
             ([], [d.arrange_for_panel(.LoadKeys { provider, tools: tools.clone() })])
@@ -94,46 +104,53 @@ pub fn Desk.panel_work(mut d: Desk, ticket: u64, effect: model.accounts.SetupEff
 pub fn Desk.panel_key(mut d: Desk, move key: str) -> (Vec<PanelOrder>, Vec<Errand>) {
     let .Some(flow) = d.accounts.clone() else { return ([], []) }
     if key.is_empty() { return ([], [d.arrange_for_panel(.LoadKeys { provider: flow.about, tools: flow.tools })]) }
+    let .Some(name) = flow.key_name.clone() else { return ([], []) }
     let job = live.accounts.SetupJob.SaveKey {
-        provider: flow.about, tools: flow.tools, name: flow.key_name, key: move key
+        provider: flow.about, tools: flow.tools, name, key: move key
     }
     ([.Act(.Loading(.SavingKey))], [d.arrange_for_panel(move job)])
 }
 /// The person confirmed the offer. The next server starts with the programs in the form.
 pub fn Desk.panel_stop(mut d: Desk) -> Vec<Errand> {
     let .Some(flow) = d.accounts.clone() else { return [] }
-    if flow.stop.is_empty() { return [] }
-    [d.arrange_for_panel(.StopServer { instance: flow.stop, tools: flow.tools })]
+    let .Some(instance) = flow.stop.clone() else { return [] }
+    [d.arrange_for_panel(.StopServer { instance, tools: flow.tools })]
 }
 
-fn Desk.panel_signed_in(mut d: Desk, ticket: u64, end: live.accounts.SignInEnd) -> Vec<PanelOrder> {
+fn Desk.panel_signed_in(mut d: Desk, ticket: live.Ticket, end: live.accounts.SignInEnd) -> Vec<PanelOrder> {
     let .Some(flow) = d.accounts.clone() else { return [] }
-    if flow.sign_in != ticket { return [] }
-    d.accounts = .Some(AccountsFlow { sign_in: 0, ..flow })
+    if flow.sign_in != .Some(ticket) { return [] }
+    d.accounts = .Some(AccountsFlow { sign_in: .None, ..flow })
+    let .Some(form) = flow.form else { return [] }
     let result: model.accounts.SignInResult = match end {
         .SignedIn => .SignedIn
         .Cancelled => .Cancelled { draft_preserved: false }
         .MissingTool => .MissingTool(live.service.setup(.MissingTool(flow.about)).message())
         .Failed => .Failed
     }
-    [.SignedIn { ticket: flow.form, result }]
+    [.SignedIn { ticket: form, result }]
 }
 
-fn Desk.panel_answer(mut d: Desk, ticket: u64, answer: live.accounts.SetupAnswer) -> Vec<PanelOrder> {
+fn Desk.panel_answer(mut d: Desk, ticket: live.Ticket, answer: live.accounts.SetupAnswer) -> Vec<PanelOrder> {
     let .Some(flow) = d.accounts.clone() else { return [] }
-    if flow.ticket != ticket { return [] }
+    if flow.ticket != .Some(ticket) { return [] }
     match answer {
         .Survey { tools, choice, readable } => {
             let form = model.accounts.AccountSetup.new(tools, choice)
             if flow.provider is .Some(provider) {
                 let _ = form.perform(if flow.api && provider is .Codex { .ApiBilling } else { .Provider(provider) })
             }
-            [.Open { setup: form, error: if readable { "" } else { "Review the account before reconnecting." } }]
+            let error: Option<str> = if readable { .None } else { .Some("Review the account before reconnecting.") }
+            [.Open { setup: form, error }]
         }
-        .Found { provider, path } => [.Found { ticket: flow.form, provider, path: path.clone() }]
+        .Found { provider, path } => if flow.form is .Some(form) {
+            [.Found { ticket: form, provider, path: path.clone() }]
+        } else {
+            []
+        }
         .Keys(accounts) => [.Act(.Accounts(accounts.clone()))]
         .KeyName(name) => {
-            d.accounts = .Some(AccountsFlow { key_name: name.clone(), ..flow })
+            d.accounts = .Some(AccountsFlow { key_name: .Some(name.clone()), ..flow })
             [.Act(.Loading(.NamingKey)), .AskForKey { name: name.clone() }]
         }
         .Connected(account) => {
@@ -144,10 +161,10 @@ fn Desk.panel_answer(mut d: Desk, ticket: u64, answer: live.accounts.SetupAnswer
         .Failed { failure, stop } => {
             d.accounts = .Some(AccountsFlow { stop: stop.clone(), ..flow })
             [
-                if stop.is_empty() {
-                    panel_failure(failure)
-                } else {
+                if stop is .Some(_) {
                     PanelOrder.OfferStop { message: failure.setup_message() }
+                } else {
+                    panel_failure(failure)
                 }
             ]
         }
@@ -167,7 +184,7 @@ priv fn panel_failure(f: live.service.Failure) -> PanelOrder {
     }
 }
 /// A window that has no working account takes the new one. Any other stays with its own.
-priv fn Desk.use_in_panel_window(mut d: Desk, window: u64, account: model.AccountId) {
+priv fn Desk.use_in_panel_window(mut d: Desk, window: live.WindowId, account: model.AccountId) {
     let .Some(i) = d.index(window) else { return }
     d.windows[i].trouble = .None
     let current = d.windows[i].account.clone()

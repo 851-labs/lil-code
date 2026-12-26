@@ -86,7 +86,7 @@ priv fn allow(details: str) -> Vec<str> needs { live.sync.Host, live.accounts.St
     let approve = live.sync.Method { grant: "approve", ..live.sync.run_turns("approval.respond") }
     a.methods = [live.sync.read("thread.read"), approve]
     let _ = a.perform(.Decide {
-        ticket: 1, thread: model.ThreadId.new("t"), details: details.clone(), allow: true, subscription: true
+        ticket: .new(1), thread: model.ThreadId.new("t"), details: details.clone(), allow: true, subscription: true
     })
     live.accounts.Stage.look().methods()
 }

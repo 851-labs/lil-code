@@ -99,9 +99,9 @@ priv fn is_signed(program: str, signature: str) -> bool needs { std.sys.Process 
 }
 
 enum SignInNote {
-    /// An empty path means the program in use.
-    Start { ticket: u64, provider: model.accounts.LocalProvider, program: str }
-    Cancel { ticket: u64 }
+    /// Without a path it is the program in use.
+    Start { ticket: live.Ticket, provider: model.accounts.LocalProvider, program: Option<str> }
+    Cancel { ticket: live.Ticket }
     /// The app quits: ends everything and says so.
     Settle { round: u64 }
 }
@@ -112,7 +112,7 @@ fn live.sync.LinkConfig.sign_in(
     s: live.sync.LinkConfig
     asked: std.sync.Channel<SignInNote>
     settled: std.sync.Sink<live.sync.Settled>
-    ended: |u64, SignInEnd| -> () from { ended }
+    ended: |live.Ticket, SignInEnd| -> () from { ended }
 ) needs { live.sync.Host, Browser } {
     let next: Vec<SignInNote> = []
     loop {
@@ -123,11 +123,7 @@ fn live.sync.LinkConfig.sign_in(
             .Cancel(_) => ()
             .Start { ticket, provider, program } => {
                 let halt = Halt.No
-                let path = if program.is_empty() {
-                    model.accounts.tool_path(s.files.tools(), provider)
-                } else {
-                    program
-                }
+                let path = program.clone() ?? model.accounts.tool_path(s.files.tools(), provider)
                 let end = if login_of(provider, path) is .Some(login) {
                     Browser.sign_in(login, s.files) { => {
                         while asked.try_recv() is .Ok(later) { halt = heed(later, ticket, halt, mut next) }
@@ -146,7 +142,7 @@ priv fn report(settled: std.sync.Sink<live.sync.Settled>, round: u64) {
 }
 
 /// What a note means for the sign-in that runs now. Others wait for their turn.
-priv fn heed(note: SignInNote, ticket: u64, halt: Halt, mut next: Vec<SignInNote>) -> Halt {
+priv fn heed(note: SignInNote, ticket: live.Ticket, halt: Halt, mut next: Vec<SignInNote>) -> Halt {
     match note {
         .Settle { round } => {
             next.clear()

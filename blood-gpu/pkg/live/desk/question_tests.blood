@@ -28,8 +28,8 @@ test "a question can be answered without any access, until it expires" {
     let s = w.show(open, 99)
     assert s.can_decide && s.can_stop && !s.can_send && s.notice.is_empty() && s.threads[0].status is .Question(q)
         && q.id == "q"
-    assert (try w.job(1, answer_to("q"), open, 99)) is .Ok(.Answer { question: "q", .. })
-    assert (try w.job(1, answer_to("other"), open, 99)) is .Err(.Changed)
+    assert (try w.job(.new(1), answer_to("q"), open, 99)) is .Ok(.Answer { question: "q", .. })
+    assert (try w.job(.new(1), answer_to("other"), open, 99)) is .Err(.Changed)
     let late = w.show(open, 100)
     assert !late.can_decide && late.notice.starts_with("This question expired")
 }
@@ -48,7 +48,7 @@ priv fn be_asked(
     l: live.link.Link, id: str, answers: Vec<str>
 ) -> str needs { live.link.Bell } fails { live.service.Failure } {
     l.send(.Start {
-        ticket: 1, id: model.RequestId.new(id), start: live.sync.ThreadStart { agent: "fake" }, access: .None
+        ticket: .new(1), id: model.RequestId.new(id), start: live.sync.ThreadStart { agent: "fake" }, access: .None
         prompt: "question"
     })
     let .Conversation { result: .Ok(receipt), .. } = l.answer()? else { fail .Unreadable }
@@ -58,7 +58,7 @@ priv fn be_asked(
     let scope = WindowScope { selected: thread.clone() }
     let question = if w.questions.get_cloned(thread) is .Some(q) { q.question_id.clone() } else { "" }
     let job = try w.job(
-        2
+        .new(2)
         model.workspace.ConversationRequest {
             thread: thread.text.clone(), action: .Answer { question, answers: answers.clone() }
         }

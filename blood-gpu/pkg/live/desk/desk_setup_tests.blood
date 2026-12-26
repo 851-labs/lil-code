@@ -3,9 +3,10 @@ namespace live.desk
 
 const CODEX: live.sync.AgentRecord = live.sync.AgentRecord { agent: "codex", available: true, requires_account: true }
 
-priv fn ticket_in(errands: Vec<Errand>) -> u64 {
-    if errands.len() != 1 { return 0 }
-    match errands[0] { .Arrange { ticket, .. } | .SignIn { ticket, .. } => ticket, _ => 0 }
+/// The ticket of the only errand, or one that nobody has.
+priv fn ticket_in(errands: Vec<Errand>) -> live.Ticket {
+    if errands.len() != 1 { return .new(0) }
+    match errands[0] { .Arrange { ticket, .. } | .SignIn { ticket, .. } => ticket, _ => .new(0) }
 }
 priv fn show_agents(mut d: Desk, available: bool) fails { std.json.Bad } {
     let _ = d.hear(.Snapshot(live.link.Snapshot {
@@ -53,7 +54,7 @@ test "a window offers the sign-in, and only a button starts, cancels or repeats 
     let asked = d.handle(window, mut p.app, .Send(.ChooseHarness(.Codex)), 0)
     let _ = d.hear(.Setup {
         ticket: ticket_in(asked.errands)
-        answer: .Failed { failure: live.service.setup(.SignInRequired(.Codex)), stop: "" }
+        answer: .Failed { failure: live.service.setup(.SignInRequired(.Codex)), stop: .None }
     })
     d.play(window, mut p, [])
     assert p.app.state.notice == "Sign In to ChatGPT" && p.app.state.recovery == .Some(.SignIn) && !p.app.state.locked
@@ -70,18 +71,18 @@ test "a window offers the sign-in, and only a button starts, cancels or repeats 
     let (_, next) = d.hear(.SignIn { ticket: ticket_in(again.errands), end: .SignedIn })
     // Signing in proves nothing by itself.
     assert next.len() == 1 && next[0] is .Arrange { job: .ConnectTool(.Codex), .. }
-    let _ = d.hear(.Setup { ticket: ticket_in(next), answer: .Failed { failure: .Offline, stop: "" } })
+    let _ = d.hear(.Setup { ticket: ticket_in(next), answer: .Failed { failure: .Offline, stop: .None } })
     d.play(window, mut p, [])
     assert p.app.state.notice == "Reconnect Codex in Accounts" && p.app.state.recovery == .Some(.Setup)
 }
 
 /// A panel on the first window, with its survey answered.
-priv fn with_panel() -> (Desk, u64) fails { std.json.Bad } {
+priv fn with_panel() -> (Desk, live.WindowId) fails { std.json.Bad } {
     let (d, window, _) = seated([])?
     let ticket = ticket_in(d.open_accounts(window, .None, false))
     let tools: Vec<model.accounts.ToolPath> = [model.accounts.ToolPath { provider: .Codex, path: "/codex" }]
     let (told, _) = d.hear(.Setup { ticket, answer: .Survey { tools, choice: .None, readable: true } })
-    assert told[0] is .Panel(.Open { setup: form, error: "" }) && form.executable() == "/codex"
+    assert told[0] is .Panel(.Open { setup: form, error: .None }) && form.executable() == "/codex"
     (d, window)
 }
 
@@ -93,7 +94,7 @@ test "a new key is named by the app, saved once and never shown again" {
     let (_, saving) = d.panel_key("inert-test-value")
     assert saving[0] is .Arrange { job: .SaveKey { name: "Codex API 1", key: "inert-test-value", .. }, .. }
     let (unsure, _) = d.hear(.Setup {
-        ticket: ticket_in(saving), answer: .Failed { failure: live.service.setup(.KeyNotSaved), stop: "" }
+        ticket: ticket_in(saving), answer: .Failed { failure: live.service.setup(.KeyNotSaved), stop: .None }
     })
     assert unsure[0] is .Panel(.Error(e)) && e.message.starts_with("Couldn’t confirm the save")
     // Cancelling the sheet only shows the accounts again.
@@ -107,12 +108,12 @@ test "the panel offers to stop a server only when that is possible" {
     }
     let (_, first) = d.panel_work(1, .Connect(choice.clone()))
     let (foreign, _) = d.hear(.Setup {
-        ticket: ticket_in(first), answer: .Failed { failure: live.service.problem(.Configuration), stop: "" }
+        ticket: ticket_in(first), answer: .Failed { failure: live.service.problem(.Configuration), stop: .None }
     })
     assert foreign[0] is .Panel(.Error(e)) && e.message.contains("Ask its owner") && d.panel_stop().is_empty()
     let (_, second) = d.panel_work(1, .Connect(choice))
     let (own, _) = d.hear(.Setup {
-        ticket: ticket_in(second), answer: .Failed { failure: live.service.problem(.Configuration), stop: "one" }
+        ticket: ticket_in(second), answer: .Failed { failure: live.service.problem(.Configuration), stop: .Some("one") }
     })
     assert own[0] is .Panel(.OfferStop(_))
     // The first answer is stale by now.
@@ -128,11 +129,11 @@ test "a panel that closes ends its sign-in, and leaves windows with an account a
         provider: .Codex, executable: "/codex", tools: [model.accounts.ToolPath { provider: .Codex, path: "/codex" }]
     }
     let (_, signing) = d.panel_work(7, .SignIn(choice.clone()))
-    assert signing[0] is .SignIn { program: "/codex", .. }
+    assert signing[0] is .SignIn { program: .Some("/codex"), .. }
     let ended = d.hear(.SignIn { ticket: ticket_in(signing), end: .Cancelled }).0
     assert ended[0] is .Panel(.SignedIn { ticket: 7, result: .Cancelled(_) })
     let _ = d.panel_work(8, .SignIn(choice.clone()))
-    assert d.close_accounts()[0] is .CancelSignIn(_) && d.accounts_window() == 0
+    assert d.close_accounts()[0] is .CancelSignIn(_) && d.accounts_window() is .None
 
     let _ = d.open_accounts(window, .None, false)
     let (_, asked) = d.panel_work(1, .Connect(choice))

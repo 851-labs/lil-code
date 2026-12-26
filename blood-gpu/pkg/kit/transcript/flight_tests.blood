@@ -4,21 +4,26 @@ namespace kit.transcript
 const FROM: Launch = Launch { x: 16.0, y: 600.0, w: 700.0, line_h: 16.0, scroll: 0.0, room: 100.0 }
 
 /// A conversation whose last message has just left the composer.
-fn sent(text: str) -> kit.testing.Desk<Talk, Msg> {
-    let d = desk_of(talk(6))
+fn sent(text: str) -> Desk {
+    let d = Desk.of(talk(6))
     let now = d.scene.now_ns
-    launch(mut d, text)
-    d.page.view.push_live(Row.status("Working"), now)
+    d.launch(text)
+    d.view.push_live(Row.status("Working"), now)
     d.redraw()
     move d
 }
 /// Adds a message that was just typed.
-fn launch(mut d: kit.testing.Desk<Talk, Msg>, typed: str) {
+fn Desk.launch(mut d: Desk, typed: str) {
     let now = d.scene.now_ns
-    d.page.view.push_live(Row.prompt(std.text.trim(typed)), now)
-    d.page.view.fly(typed, FROM, now)
+    d.view.push_live(Row.prompt(std.text.trim(typed)), now)
+    d.view.fly(typed, FROM, now)
 }
-fn pick(d: kit.testing.Desk<Talk, Msg>) -> u64 { d.page.view.rows.len() - 2 }
+/// Draws what a test changed by hand.
+fn Desk.redraw(mut d: Desk) {
+    d.scene.invalidate()
+    d.step()
+}
+fn Desk.pick(d: Desk) -> u64 { d.view.rows.len() - 2 }
 
 test "the bubble starts around the text and ends as the row" {
     let from = ui.Rect.new(0.0, 594.0, 200.0, 29.0)
@@ -41,39 +46,39 @@ test "words that change lines are never at both places" {
 
 test "a message flies, then lands in its row" {
     let d = sent(" Hello there ")
-    let at = pick(d)
-    assert d.page.view.rows[at].source == "Hello there"
-    assert d.page.view.flights.len() == 1
-    d.frames(10)
-    assert d.page.view.flights.len() == 1
-    d.frames(120)
-    assert d.page.view.flights.is_empty()
-    assert d.page.view.rows[at].source == "Hello there"
+    let at = d.pick()
+    assert d.view.rows[at].source == "Hello there"
+    assert d.view.flights.len() == 1
+    d.wait(10)
+    assert d.view.flights.len() == 1
+    d.wait(120)
+    assert d.view.flights.is_empty()
+    assert d.view.rows[at].source == "Hello there"
 }
 
 test "two messages can be in the air, and scrolling leaves them be" {
     let d = sent("One")
-    d.frames(4)
-    launch(mut d, "Two")
+    d.wait(4)
+    d.launch("Two")
     d.redraw()
-    wheel(mut d, -80.0)
-    d.frames(3)
-    assert d.page.view.flights.len() == 2
-    d.frames(160)
-    assert d.page.view.flights.is_empty()
+    d.wheel(-80.0)
+    d.wait(3)
+    assert d.view.flights.len() == 2
+    d.wait(160)
+    assert d.view.flights.is_empty()
 }
 
 test "with Reduce Motion nothing flies" {
-    let d = desk_of(talk(6))
+    let d = Desk.of(talk(6))
     d.scene.prefer(.Reduced)
-    launch(mut d, "Hello")
+    d.launch("Hello")
     d.redraw()
-    d.frames(3)
-    assert d.page.view.flights.is_empty()
+    d.wait(3)
+    assert d.view.flights.is_empty()
 }
 
 test "only the message that was typed flies" {
-    let d = desk_of(talk(6))
-    d.page.view.fly("Something else", FROM, d.scene.now_ns)
-    assert d.page.view.flights.is_empty()
+    let d = Desk.of(talk(6))
+    d.view.fly("Something else", FROM, d.scene.now_ns)
+    assert d.view.flights.is_empty()
 }

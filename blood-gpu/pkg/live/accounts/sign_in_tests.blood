@@ -48,9 +48,10 @@ test "a sign-in ends when it is cancelled or takes too long" {
 
 test "a cancellation is for one sign-in, and the others keep their place" {
     let next: Vec<SignInNote> = []
-    assert heed(.Start { ticket: 2, provider: .Claude, program: "" }, 1, .No, mut next) is .No && next.len() == 1
-    assert heed(.Cancel { ticket: 1 }, 1, .No, mut next) is .One && next.len() == 1
-    assert heed(.Cancel { ticket: 2 }, 1, .No, mut next) is .No && next.is_empty()
-    let _ = heed(.Start { ticket: 3, provider: .Claude, program: "" }, 1, .No, mut next)
-    assert heed(.Settle { round: 3 }, 1, .One, mut next) == .All { round: 3 } && next.is_empty()
+    let second = SignInNote.Start { ticket: .new(2), provider: .Claude, program: .None }
+    assert heed(second, .new(1), .No, mut next) is .No && next.len() == 1
+    assert heed(.Cancel { ticket: .new(1) }, .new(1), .No, mut next) is .One && next.len() == 1
+    assert heed(.Cancel { ticket: .new(2) }, .new(1), .No, mut next) is .No && next.is_empty()
+    let _ = heed(.Start { ticket: .new(3), provider: .Claude, program: .None }, .new(1), .No, mut next)
+    assert heed(.Settle { round: 3 }, .new(1), .One, mut next) == .All { round: 3 } && next.is_empty()
 }

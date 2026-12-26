@@ -7,7 +7,7 @@ namespace live.desk
 @derive(Copy, Eq) enum Trouble {
     SignedOut(model.accounts.LocalProvider)
     /// The browser is open.
-    SigningIn { provider: model.accounts.LocalProvider, ticket: u64 }
+    SigningIn { provider: model.accounts.LocalProvider, ticket: live.Ticket }
     Cancelled(model.accounts.LocalProvider)
     /// The sign-in broke off.
     Failed(model.accounts.LocalProvider)
@@ -29,14 +29,15 @@ fn Seat.troubled(s: Seat) -> Option<model.accounts.LocalProvider> {
     if s.trouble is .Some(t) { .Some(t.provider()) } else { .None }
 }
 
-/// The folder picker closed. An empty path means that nothing was chosen.
-pub fn Desk.picked(mut d: Desk, window: u64, path: str) -> Vec<Errand> {
+/// The folder picker closed, with a folder or without one.
+pub fn Desk.picked(mut d: Desk, window: live.WindowId, path: Option<str>) -> Vec<Errand> {
     let .Some(i) = d.index(window) else { return [] }
-    if path.is_empty() || !d.windows[i].choosing {
+    let .Some(chosen) = path else {
         d.windows[i].choosing = false
         return []
     }
-    [.Arrange { ticket: d.wait(window, .Project), job: .AddProject(path.clone()) }]
+    if !d.windows[i].choosing { return [] }
+    [.Arrange { ticket: d.wait(window, .Project), job: .AddProject(chosen.clone()) }]
 }
 
 /// Connects the provider's own sign-in right here if its program is ready. Otherwise the accounts
@@ -74,7 +75,7 @@ fn Desk.start_sign_in(mut d: Desk, i: u64) -> Handled {
     let window = d.windows[i].id
     let ticket = d.wait(window, .SignIn)
     d.windows[i].trouble = .Some(.SigningIn { provider, ticket })
-    Handled { deliveries: [.Everyone], errands: [.SignIn { ticket, provider, program: "" }] }
+    Handled { deliveries: [.Everyone], errands: [.SignIn { ticket, provider, program: .None }] }
 }
 fn Desk.cancel_sign_in(d: Desk, i: u64) -> Handled {
     if d.windows[i].trouble is .Some(.SigningIn { ticket, .. }) {
@@ -83,11 +84,12 @@ fn Desk.cancel_sign_in(d: Desk, i: u64) -> Handled {
         Handled {}
     }
 }
+priv fn Desk.seat_of(d: Desk, w: Waiting) -> Option<u64> { if w.window is .Some(id) { d.index(id) } else { .None } }
 /// A sign-in grants nothing by itself. The account is connected and checked like any other.
-fn Desk.signed_in(mut d: Desk, ticket: u64, end: live.accounts.SignInEnd) -> (Vec<Delivery>, Vec<Errand>) {
+fn Desk.signed_in(mut d: Desk, ticket: live.Ticket, end: live.accounts.SignInEnd) -> (Vec<Delivery>, Vec<Errand>) {
     let .Some(w) = d.answered(ticket) else { return ([], []) }
     if w.purpose is .Panel { return ([.Panel(o.clone()) for o in d.panel_signed_in(ticket, end)], []) }
-    let .Some(i) = d.index(w.window) else { return ([], []) }
+    let .Some(i) = d.seat_of(w) else { return ([], []) }
     let .Some(.SigningIn { provider, ticket: running }) = d.windows[i].trouble else { return ([], []) }
     if running != ticket { return ([], []) }
     if end is .SignedIn { return ([.Everyone], d.connect(i, provider)) }
@@ -95,14 +97,14 @@ fn Desk.signed_in(mut d: Desk, ticket: u64, end: live.accounts.SignInEnd) -> (Ve
     ([.Everyone], [])
 }
 
-fn Desk.arranged_setup(mut d: Desk, ticket: u64, answer: live.accounts.SetupAnswer) -> Vec<Delivery> {
+fn Desk.arranged_setup(mut d: Desk, ticket: live.Ticket, answer: live.accounts.SetupAnswer) -> Vec<Delivery> {
     let .Some(w) = d.answered(ticket) else { return [] }
     if w.purpose is .Panel {
         let told: Vec<Delivery> = [.Panel(o.clone()) for o in d.panel_answer(ticket, answer)]
         told.push(.Everyone)
         return told
     }
-    let .Some(i) = d.index(w.window) else { return [] }
+    let .Some(i) = d.seat_of(w) else { return [] }
     match answer {
         .Project(id) => d.windows[i].arriving = .Some(.Project(id.clone()))
         .Connected(account) => d.windows[i].arriving = .Some(.Account(account.clone()))
@@ -111,7 +113,7 @@ fn Desk.arranged_setup(mut d: Desk, ticket: u64, answer: live.accounts.SetupAnsw
             d.windows[i].choosing = false
             d.windows[i].connecting = .None
             let .Some(p) = provider else {
-                return [.Everyone, .Notice { window: w.window, text: failure.setup_message() }]
+                return [.Everyone, .Notice { window: d.windows[i].id, text: failure.setup_message() }]
             }
             let signed_out = failure == live.service.setup(.SignInRequired(p))
             d.windows[i].trouble = .Some(if signed_out { .SignedOut(p) } else { .Broken(p) })

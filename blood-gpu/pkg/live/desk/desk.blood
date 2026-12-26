@@ -11,12 +11,12 @@ pub enum Errand {
     Connect
     Refresh
     Send(live.link.Job)
-    Load { ticket: u64, scope: live.sync.DraftScope }
-    Save { ticket: u64, scope: live.sync.DraftScope, window: model.workspace.SavedWindow }
-    Arrange { ticket: u64, job: live.accounts.SetupJob }
-    /// An empty path means the program in use.
-    SignIn { ticket: u64, provider: model.accounts.LocalProvider, program: str }
-    CancelSignIn { ticket: u64 }
+    Load { ticket: live.Ticket, scope: live.sync.DraftScope }
+    Save { ticket: live.Ticket, scope: live.sync.DraftScope, window: model.workspace.SavedWindow }
+    Arrange { ticket: live.Ticket, job: live.accounts.SetupJob }
+    /// Without a path it is the program in use.
+    SignIn { ticket: live.Ticket, provider: model.accounts.LocalProvider, program: Option<str> }
+    CancelSignIn { ticket: live.Ticket }
 }
 pub fn live.link.Link.run(l: live.link.Link, move errands: Vec<Errand>) {
     for errand in move errands {
@@ -39,14 +39,14 @@ pub fn live.link.Link.run(l: live.link.Link, move errands: Vec<Errand>) {
 pub enum Delivery {
     /// Every window shows the workspace again.
     Everyone
-    Act { window: u64, action: model.window.Action }
+    Act { window: live.WindowId, action: model.window.Action }
     /// A few words at the bottom of the sidebar.
-    Notice { window: u64, text: str }
+    Notice { window: live.WindowId, text: str }
     /// The accounts panel, for the provider that needs attention.
-    Accounts { window: u64, provider: Option<model.accounts.LocalProvider>, api: bool }
+    Accounts { window: live.WindowId, provider: Option<model.accounts.LocalProvider>, api: bool }
     Panel(PanelOrder)
     /// The window's new drafts are here. Call `bind`.
-    Drafts { window: u64, drafts: live.sync.LoadedDrafts }
+    Drafts { window: live.WindowId, drafts: live.sync.LoadedDrafts }
 }
 
 pub struct Desk {
@@ -59,22 +59,32 @@ pub struct Desk {
     priv opened: live.link.Shown = live.link.Shown {}
     /// Where a window went last, as it is saved.
     priv last: Option<live.service.Place> = .None
+    /// Numbers the windows and the tickets.
     priv made: u64 = 0
 }
 pub fn Desk.new() -> Desk { Desk {} }
-@derive(Copy) struct Waiting { ticket: u64, window: u64, purpose: Purpose }
+/// The accounts panel's errands belong to no window.
+@derive(Copy) struct Waiting { ticket: live.Ticket, window: Option<live.WindowId>, purpose: Purpose }
+/// A request carries the number that the window's model gave it.
 @derive(Copy, Eq) enum Purpose { Request(u64), Save, Load, Project, Account, SignIn, Panel }
 
-fn Desk.next(mut d: Desk) -> u64 {
+priv fn Desk.next(mut d: Desk) -> u64 {
     d.made += 1
     d.made
 }
-fn Desk.wait(mut d: Desk, window: u64, purpose: Purpose) -> u64 {
-    let ticket = d.next()
-    d.waiting.push(Waiting { ticket, window, purpose })
+fn Desk.ticket(mut d: Desk) -> live.Ticket { live.Ticket.new(d.next()) }
+fn Desk.wait(mut d: Desk, window: live.WindowId, purpose: Purpose) -> live.Ticket {
+    let ticket = d.ticket()
+    d.waiting.push(Waiting { ticket, window: .Some(window), purpose })
     ticket
 }
-fn Desk.answered(mut d: Desk, ticket: u64) -> Option<Waiting> {
+fn Desk.wait_for_panel(mut d: Desk) -> live.Ticket {
+    let ticket = d.ticket()
+    d.waiting.push(Waiting { ticket, window: .None, purpose: .Panel })
+    ticket
+}
+/// Which window asked, and for what. Every answer counts once.
+fn Desk.answered(mut d: Desk, ticket: live.Ticket) -> Option<Waiting> {
     let i = d.waiting.find_index({ w => w.ticket == ticket }) ?? return .None
     d.waiting.try_remove(i)
 }
@@ -90,10 +100,10 @@ pub fn new_app() -> model.window.App {
 }
 
 /// Adds a window for new conversations, like the window it was opened from.
-pub fn Desk.open(mut d: Desk, beside: u64) -> u64 {
-    let id = d.next()
+pub fn Desk.open(mut d: Desk, beside: Option<live.WindowId>) -> live.WindowId {
+    let id = live.WindowId.new(d.next())
     let seat = Seat { id, first: d.windows.is_empty() }
-    if d.index(beside) is .Some(i) {
+    if beside is .Some(like) && d.index(like) is .Some(i) {
         seat.project = d.windows[i].project.clone()
         seat.account = d.windows[i].account.clone()
     }
@@ -101,30 +111,34 @@ pub fn Desk.open(mut d: Desk, beside: u64) -> u64 {
     id
 }
 /// A window that continues an unfinished message of `beside`'s, or nothing when there is none.
-pub fn Desk.reopen(mut d: Desk, beside: u64) -> Option<u64> {
+pub fn Desk.reopen(mut d: Desk, beside: live.WindowId) -> Option<live.WindowId> {
     let i = d.index(beside) ?? return .None
     let saved = d.windows[i].others.pop() ?? return .None
     for seat in mut d.windows { seat.others.retain { other => other != saved } }
-    let id = d.open(beside)
+    let id = d.open(.Some(beside))
     let at = d.windows.len() - 1
-    d.windows[at].saved = saved
+    d.windows[at].saved = .Some(saved)
     .Some(id)
 }
-pub fn Desk.can_reopen(d: Desk, beside: u64) -> bool { d.index(beside) is .Some(i) && !d.windows[i].others.is_empty() }
+pub fn Desk.can_reopen(d: Desk, beside: live.WindowId) -> bool {
+    d.index(beside) is .Some(i) && !d.windows[i].others.is_empty()
+}
 /// Forgets a window. Another one with the same project and account can reopen its unsent text.
-pub fn Desk.close(mut d: Desk, window: u64, app: model.window.App) -> Vec<Errand> {
+pub fn Desk.close(mut d: Desk, window: live.WindowId, app: model.window.App) -> Vec<Errand> {
     let i = d.index(window) ?? return []
     let left = d.windows[i].clone()
     d.windows.retain { s => s.id != window }
-    d.waiting.retain { w => w.window != window }
+    d.waiting.retain { w => w.window != .Some(window) }
     if app.drafts.value.reopening_draft() is .Some(_) {
         for seat in mut d.windows {
-            if seat.bound == left.bound && !left.is_moving() { seat.others.push(left.saved.clone()) }
+            if seat.bound == left.bound && !left.is_moving() && left.saved is .Some(id) {
+                seat.others.push(id.clone())
+            }
         }
     }
     d.reopened()
 }
-fn Desk.index(d: Desk, window: u64) -> Option<u64> { d.windows.find_index { s => s.id == window } }
+fn Desk.index(d: Desk, window: live.WindowId) -> Option<u64> { d.windows.find_index { s => s.id == window } }
 
 /// What the reader has to follow, when that changed.
 fn Desk.reopened(mut d: Desk) -> Vec<Errand> {
@@ -147,17 +161,18 @@ pub fn Desk.hear(mut d: Desk, move update: live.link.Update) -> (Vec<Delivery>, 
             ([.Everyone], [])
         }
         .Saved { ticket, ok } => {
-            let .Some(w) = d.answered(ticket) else { return ([], []) }
-            ([.Act { window: w.window, action: .Saved { ok } }], [])
+            let .Some(Waiting { window: .Some(window), .. }) = d.answered(ticket) else { return ([], []) }
+            ([.Act { window, action: .Saved { ok } }], [])
         }
         .Drafts { ticket, drafts } => {
-            let .Some(w) = d.answered(ticket) else { return ([], []) }
-            ([.Drafts { window: w.window, drafts }], [])
+            let .Some(Waiting { window: .Some(window), .. }) = d.answered(ticket) else { return ([], []) }
+            ([.Drafts { window, drafts }], [])
         }
         .Answer(.Conversation { ticket, result }) => {
-            let .Some(w) = d.answered(ticket) else { return ([], []) }
-            let .Request(asked) = w.purpose else { return ([], []) }
-            ([.Act { window: w.window, action: .Reply { ticket: asked, result } }], [.Refresh])
+            let .Some(Waiting { window: .Some(window), purpose: .Request(asked), .. }) = d.answered(ticket) else {
+                return ([], [])
+            }
+            ([.Act { window, action: .Reply { ticket: asked, result } }], [.Refresh])
         }
         .Setup { ticket, answer } => (d.arranged_setup(ticket, answer), [])
         .SignIn { ticket, end } => d.signed_in(ticket, end)
@@ -168,7 +183,7 @@ pub fn Desk.hear(mut d: Desk, move update: live.link.Update) -> (Vec<Delivery>, 
 /// Carries out what a window's model asks of the workspace. Returns what the window has to do
 /// next, and hands back an effect that only the app can carry out, such as a sheet.
 pub fn Desk.handle(
-    mut d: Desk, window: u64, mut app: model.window.App, effect: model.window.Effect, now: u64
+    mut d: Desk, window: live.WindowId, mut app: model.window.App, effect: model.window.Effect, now: u64
 ) -> Handled {
     let .Some(i) = d.index(window) else { return Handled {} }
     match effect {
@@ -199,9 +214,11 @@ pub struct Handled {
     pub effects: Vec<model.window.Effect> = []
     pub rest: Option<model.window.Effect> = .None
 }
-priv fn Desk.refuse(mut d: Desk, own: u64, ticket: u64, failure: model.workspace.ConversationFailure) -> Handled {
-    let .Some(w) = d.answered(own) else { return Handled {} }
-    Handled { deliveries: [.Act { window: w.window, action: .Reply { ticket, result: .Err(failure) } }] }
+priv fn Desk.refuse(
+    mut d: Desk, own: live.Ticket, ticket: u64, failure: model.workspace.ConversationFailure
+) -> Handled {
+    let .Some(Waiting { window: .Some(window), .. }) = d.answered(own) else { return Handled {} }
+    Handled { deliveries: [.Act { window, action: .Reply { ticket, result: .Err(failure) } }] }
 }
 
 priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.window.App, intent: model.workspace.WindowIntent) -> Handled {
@@ -261,8 +278,8 @@ priv fn Desk.home(d: Desk, seat: Seat, thread: model.ThreadId) -> (model.Project
 }
 /// Saves a window's drafts at once, for when it leaves them. The model can't: it lets a running
 /// save finish first, and by then the window has other drafts, or is gone.
-pub fn Desk.save_before_leaving(mut d: Desk, window: u64, app: model.window.App) -> Vec<Errand> {
+pub fn Desk.save_before_leaving(mut d: Desk, window: live.WindowId, app: model.window.App) -> Vec<Errand> {
     let i = d.index(window) ?? return []
     let .Some(scope) = d.windows[i].bound.clone() else { return [] }
-    [.Save { ticket: d.next(), scope, window: app.drafts.value.clone() }]
+    [.Save { ticket: d.ticket(), scope, window: app.drafts.value.clone() }]
 }

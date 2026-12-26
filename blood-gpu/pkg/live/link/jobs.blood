@@ -5,10 +5,14 @@ namespace live.link
 /// `ticket` is the window's own number for the request. It comes back with the answer.
 pub enum Job {
     Start {
-        ticket: u64, id: model.RequestId, start: live.sync.ThreadStart, access: model.conversation.Access, prompt: str
+        ticket: live.Ticket
+        id: model.RequestId
+        start: live.sync.ThreadStart
+        access: model.conversation.Access
+        prompt: str
     }
     Reply {
-        ticket: u64
+        ticket: live.Ticket
         id: model.RequestId
         project: model.ProjectId
         thread: model.ThreadId
@@ -16,19 +20,23 @@ pub enum Job {
         access: model.conversation.Access
         prompt: str
     }
-    Stop { ticket: u64, turn: live.sync.Receipt }
-    Decide { ticket: u64, thread: model.ThreadId, details: str, allow: bool, subscription: bool }
+    Stop { ticket: live.Ticket, turn: live.sync.Receipt }
+    Decide { ticket: live.Ticket, thread: model.ThreadId, details: str, allow: bool, subscription: bool }
     /// Without answers the question is skipped.
-    Answer { ticket: u64, thread: model.ThreadId, question: str, answers: Vec<str> }
-    Arrange { ticket: u64, edit: model.workspace.SidebarEdit }
+    Answer { ticket: live.Ticket, thread: model.ThreadId, question: str, answers: Vec<str> }
+    Arrange { ticket: live.Ticket, edit: model.workspace.SidebarEdit }
 }
 
 pub enum Answer {
     Conversation {
-        ticket: u64, result: Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure>
+        ticket: live.Ticket, result: Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure>
     }
     /// `section` is the server's ID for a section this edit made.
-    Sidebar { ticket: u64, section: Option<model.SectionId> = .None, failure: Option<live.service.Failure> = .None }
+    Sidebar {
+        ticket: live.Ticket
+        section: Option<model.SectionId> = .None
+        failure: Option<live.service.Failure> = .None
+    }
 }
 
 /// Runs one job to its end.
@@ -64,7 +72,7 @@ fn Job.unsent(job: Job) -> Answer {
     }
 }
 
-priv fn answer(ticket: u64, result: Result<live.sync.Receipt, live.service.Failure>) -> Answer {
+priv fn answer(ticket: live.Ticket, result: Result<live.sync.Receipt, live.service.Failure>) -> Answer {
     .Conversation { ticket, result: match result {
         .Ok(r) => .Ok(model.workspace.ConversationReceipt { thread: r.thread_id.text.clone() })
         .Err(f) => .Err(f.conversation())

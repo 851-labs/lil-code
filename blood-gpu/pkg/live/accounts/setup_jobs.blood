@@ -32,16 +32,16 @@ pub enum SetupAnswer {
     Stopped
     Remembered
     /// `stop` is the instance in the way, if this app started it and may stop it.
-    Failed { failure: live.service.Failure, stop: str }
+    Failed { failure: live.service.Failure, stop: Option<str> }
 }
-struct SetupNote { ticket: u64, job: SetupJob }
+struct SetupNote { ticket: live.Ticket, job: SetupJob }
 
 /// Does jobs in their order until the link is closed. `done` gets each answer with its ticket.
 fn live.sync.LinkConfig.arrange(
     s: live.sync.LinkConfig
     jobs: std.sync.Channel<SetupNote>
     door: std.sync.Semaphore
-    done: |u64, SetupAnswer| -> () from { done }
+    done: |live.Ticket, SetupAnswer| -> () from { done }
 ) needs { live.sync.Host } {
     while (try jobs.recv()) is .Ok(note) {
         match try s.perform(note.job, door) {
@@ -171,13 +171,21 @@ fn live.sync.LinkConfig.connect(
 }
 
 /// Only an instance that this app started, that still runs and that stands in the way.
-fn live.sync.LinkConfig.stoppable(s: live.sync.LinkConfig, f: live.service.Failure) -> str needs { live.sync.Host } {
-    if f != live.service.problem(.Configuration) && f != live.service.setup(.OldServer) { return "" }
+fn live.sync.LinkConfig.stoppable(
+    s: live.sync.LinkConfig
+    f: live.service.Failure
+) -> Option<str> needs { live.sync.Host } {
+    if f != live.service.problem(.Configuration) && f != live.service.setup(.OldServer) { return .None }
     let found = try {
         let p = live.service.Profile.new(s.profile)?
-        if p.discover()? is .Ready(e) && p.owns(e)? { e.instance_id.clone() } else { "" }
+        let running: Option<str> = if p.discover()? is .Ready(e) && p.owns(e)? {
+            .Some(e.instance_id.clone())
+        } else {
+            .None
+        }
+        running
     }
-    if found is .Ok(id) { id } else { "" }
+    if found is .Ok(id) { id } else { .None }
 }
 fn live.sync.LinkConfig.stop_server(
     s: live.sync.LinkConfig

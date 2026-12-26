@@ -157,14 +157,14 @@ priv fn quit_at_work(
 ) -> (bool, Vec<Update>) needs { std.tasks.Tasks, std.sys.Clock, Play } fails { live.service.Failure } {
     l.begin()?
     Play.change() { w => w.delay_ms = 60_000 }
-    tell(l.sign_ins, live.accounts.SignInNote.Start { ticket: 1, provider: .Claude, program: "/claude" })
+    tell(l.sign_ins, live.accounts.SignInNote.Start { ticket: .new(1), provider: .Claude, program: .Some("/claude") })
     for i in 0..3 {
-        tell(l.jobs, Job.Arrange { ticket: 10 + i, edit: .Create { id: .new("temporary"), name: "Work" } })
+        tell(l.jobs, Job.Arrange { ticket: .new(10 + i), edit: .Create { id: .new("temporary"), name: "Work" } })
     }
     after(200)
     for i in 0..5 {
         let window = model.workspace.SavedWindow { id: "w", fresh: model.workspace.SavedDraft { text: "draft $i" } }
-        tell(l.drafts, live.sync.DraftNote.Save { ticket: 20 + i, scope: nowhere(), window })
+        tell(l.drafts, live.sync.DraftNote.Save { ticket: .new(20 + i), scope: nowhere(), window })
     }
     let settled = l.settle()
     (settled, l.take())
@@ -174,8 +174,10 @@ priv fn nowhere() -> live.sync.DraftScope { live.sync.DraftScope { device: "d", 
 test "quitting ends a sign-in, keeps every draft and starts no command that still waited" (seed: u64) {
     provide { Rehearsal } {
         let (settled, updates) = rehearse<(bool, Vec<Update>)>(seed) { l => try quit_at_work(mut l) }?
-        assert settled && updates.view_of().any({ u => u is .SignIn { ticket: 1, end: .Cancelled } })
-        for i in 0..5 { assert updates.view_of().any({ u => u is .Saved { ticket, ok: true } && ticket == 20 + i }) }
+        assert settled && updates.view_of().any({ u => u is .SignIn { end: .Cancelled, .. } })
+        for i in 0..5 {
+            assert updates.view_of().any({ u => u is .Saved { ticket, ok: true } && ticket == .new(20 + i) })
+        }
         assert live.sync.load_drafts("/app/drafts", nowhere())?.windows[0].fresh.text == "draft 4"
         // The one under way is asked for once more, as always when an answer is lost.
         assert Play.look().made == 2
@@ -186,11 +188,11 @@ test "quitting ends a sign-in, keeps every draft and starts no command that stil
 /// has ended when the second call comes.
 priv fn quit_twice(mut l: Ends) -> (bool, bool, u64) needs { std.tasks.Tasks, std.sys.Clock, Play } {
     Play.change() { w => w.parting_ms = 3000 }
-    tell(l.sign_ins, live.accounts.SignInNote.Start { ticket: 1, provider: .Claude, program: "/claude" })
+    tell(l.sign_ins, live.accounts.SignInNote.Start { ticket: .new(1), provider: .Claude, program: .Some("/claude") })
     after(200)
     let first = l.settle()
     after(2000)
-    tell(l.sign_ins, live.accounts.SignInNote.Start { ticket: 2, provider: .Claude, program: "/claude" })
+    tell(l.sign_ins, live.accounts.SignInNote.Start { ticket: .new(2), provider: .Claude, program: .Some("/claude") })
     after(200)
     let asked = clock_millis()
     let second = l.settle()

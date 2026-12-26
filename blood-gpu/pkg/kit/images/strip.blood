@@ -4,7 +4,7 @@ namespace kit.images
 const TILE: f32 = 82.0
 const TILE_GAP: f32 = 4.0
 /// The strip leaves room for the focus ring under its tiles.
-const STRIP_HEIGHT: f32 = 86.0
+pub const STRIP_HEIGHT: f32 = 86.0
 /// The width over which the last images fade into the page.
 const FADE: f32 = 20.0
 
@@ -18,13 +18,13 @@ const FADE: f32 = 20.0
 }
 
 /// As wide as the image's shape makes a tile, square when nobody knows it.
-priv fn Image.tile_width(i: Image) -> f32 {
+pub fn Image.tile_width(i: Image) -> f32 {
     if i.width == 0 || i.height == 0 { return TILE }
     std.num.max<f32>(1.0, std.f32.round(TILE * i.width.to_f32() / i.height.to_f32()))
 }
 
 /// How long the tiles are together.
-fn strip_width(images: [Image]) -> f32 {
+pub fn strip_width(images: [Image]) -> f32 {
     let all: f32 = 0.0
     for i in images { all += i.tile_width() + TILE_GAP }
     std.num.max<f32>(all - TILE_GAP, 0.0)

@@ -94,6 +94,21 @@ pub fn State.push_live(mut s: State, move row: Row, now: u64) {
     row.prepare(s.assets)
     s.push(move row)
 }
+/// Puts `row` where the line that says the agent is working was, without a jump in between.
+pub fn State.push_over(mut s: State, move row: Row, now: u64) {
+    let n = s.rows.len()
+    if n > 0 && s.rows[n - 1].shape is .Status {
+        row.grow_from = s.rows[n - 1].guess()
+        s.drop_last()
+    }
+    s.push_live(move row, now)
+}
+/// Takes the last row away. What is above it moves down smoothly when the end is in view.
+pub fn State.pop(mut s: State, now: u64) {
+    if s.rows.is_empty() { return }
+    if s.at is .End { s.push_away(0.0 - s.rows[s.rows.len() - 1].guess(), now) }
+    s.drop_last()
+}
 /// Starts what is drawn `by` further from its place, at the speed it has.
 fn State.push_away(mut s: State, by: f32, now: u64) {
     let pose = s.drift(now)
@@ -115,6 +130,10 @@ fn State.settle(mut s: State) {
 priv fn State.slide_from(mut s: State, from: ui.motion.Pose, spring: ui.motion.Spring, now: u64) {
     s.roll = .Rest { at: 0.0 }
     s.shift.start_from(from, 0.0, .Spring(spring), now)
+}
+priv fn State.drop_last(mut s: State) {
+    s.rows.truncate(s.rows.len() - 1)
+    s.above.truncate(s.above.len() - 1)
 }
 /// Call after filling a transcript, so that the first frame only has to lay out what it shows.
 pub fn State.ready(mut s: State) {

@@ -85,10 +85,12 @@ priv fn use_link(l: Link) needs { Bell } fails { live.service.Failure } {
     let first = l.until() { w => w.phase is .Ready }?
     assert first.threads.is_empty() && first.offers("thread.start")
     l.send(.Start {
-        ticket: 1, id: model.RequestId.new("blood-1"), start: live.sync.ThreadStart { agent: "fake" }, access: .None
+        ticket: .new(1), id: model.RequestId.new("blood-1"), start: live.sync.ThreadStart { agent: "fake" }
+        access: .None
         prompt: "hello"
     })
-    let .Conversation { ticket: 1, result: .Ok(receipt) } = l.answer()? else { fail .Unreadable }
+    let .Conversation { ticket, result: .Ok(receipt) } = l.answer()? else { fail .Unreadable }
+    assert ticket == .new(1)
     let thread = model.ThreadId.new(receipt.thread)
     l.open(Shown { threads: [thread.clone()] })
     let done = l.until() { w =>
@@ -104,7 +106,7 @@ priv fn use_link(l: Link) needs { Bell } fails { live.service.Failure } {
         request: .Some(model.workspace.SavedRequest { id: "blood-2", head_turn_id: shown.threads[0].head_turn_id.clone() })
     }
     let job = try done.job(
-        2, model.workspace.ConversationRequest { thread: thread.text.clone(), action: .Submit(draft) }, scope, 0
+        .new(2), model.workspace.ConversationRequest { thread: thread.text.clone(), action: .Submit(draft) }, scope, 0
     )
     let reply = if job is .Ok(j) { j.clone() } else { fail .Unreadable }
     l.send(reply.clone())
@@ -116,7 +118,7 @@ priv fn use_link(l: Link) needs { Bell } fails { live.service.Failure } {
     l.send(reply)
     assert l.answer()? is .Conversation { result: .Ok(_), .. }
 
-    l.send(.Arrange { ticket: 3, edit: .Create { id: .new("temporary"), name: "Work" } })
+    l.send(.Arrange { ticket: .new(3), edit: .Create { id: .new("temporary"), name: "Work" } })
     assert l.answer()? is .Sidebar { section, failure: .None, .. } && section is .Some(_)
     let last = l.until() { w => w.sidebar.sections.len() == 1 }?
     assert last.thread(thread) is .Some(_) && last.transcripts.get_cloned(thread) is .Some(t) && t.turns.len() == 2
@@ -171,9 +173,10 @@ test "a link connects only when asked, and says why it can’t" {
                 assert why is .Ok(w) && w.phase == .Failed { failure: live.service.problem(.Helper) } && w.generation == 2
                 // Neither this nor the message waits for a later connection.
                 near.refresh()
-                near.send(.Arrange { ticket: 9, edit: .Create { id: .new("temporary"), name: "Work" } })
+                near.send(.Arrange { ticket: .new(9), edit: .Create { id: .new("temporary"), name: "Work" } })
                 near.connect()
-                assert (try near.answer()) is .Ok(.Sidebar { ticket: 9, failure: .Some(.Offline), .. })
+                let answer = try near.answer()
+                assert answer is .Ok(.Sidebar { ticket, failure: .Some(.Offline), .. }) && ticket == .new(9)
                 near.connect()
                 let again = try near.until() { w => w.phase is .Failed { .. } && w.generation > 4 }
                 assert again is .Ok(_)

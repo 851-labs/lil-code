@@ -20,8 +20,8 @@ const DRAFTS_LIMIT: u64 = 67_108_864
 
 /// What the keeper of the drafts is asked for.
 enum DraftNote {
-    Load { ticket: u64, scope: DraftScope }
-    Save { ticket: u64, scope: DraftScope, window: model.workspace.SavedWindow }
+    Load { ticket: live.Ticket, scope: DraftScope }
+    Save { ticket: live.Ticket, scope: DraftScope, window: model.workspace.SavedWindow }
     Settle { round: u64 }
 }
 

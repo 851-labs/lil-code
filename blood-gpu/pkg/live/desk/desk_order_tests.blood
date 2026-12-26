@@ -17,7 +17,7 @@ struct Floor {
     /// Answers that wait to be heard, in any order.
     news: Vec<live.link.Update> = []
     /// Edits that wait for their time to be saved.
-    edits: Vec<(u64, u64)> = []
+    edits: Vec<(live.WindowId, u64)> = []
     /// What the server took, by request.
     taken: Map<str, str> = Map.new()
     /// The conversations that came from it, which the next snapshot lists.
@@ -28,7 +28,7 @@ struct Floor {
     /// What went wrong first.
     wrong: str = ""
 }
-struct OpenWindow { id: u64, app: model.window.App }
+struct OpenWindow { id: live.WindowId, app: model.window.App }
 
 priv fn Floor.check(mut f: Floor, holds: bool, what: str) {
     if !holds && f.wrong.is_empty() { f.wrong = what.clone() }
@@ -37,7 +37,7 @@ priv fn Floor.next(mut f: Floor) -> u64 {
     f.made += 1
     f.made
 }
-priv fn Floor.at(f: Floor, window: u64) -> Option<u64> { f.windows.find_index({ w => w.id == window }) }
+priv fn Floor.at(f: Floor, window: live.WindowId) -> Option<u64> { f.windows.find_index({ w => w.id == window }) }
 
 /// The app draws every window again, which is also when the desk asks for drafts.
 priv fn Floor.draw(mut f: Floor) {
@@ -48,7 +48,7 @@ priv fn Floor.draw(mut f: Floor) {
     }
     for a in f.desk.windows {
         for b in f.desk.windows {
-            let same = a.id != b.id && !a.saved.is_empty() && a.saved == b.saved
+            let same = a.id != b.id && a.saved is .Some(_) && a.saved == b.saved
             f.check(!same, "two windows write to one place on the disk")
         }
         let .Some(i) = f.at(a.id) else { continue }
@@ -90,7 +90,7 @@ priv fn Floor.deliver(mut f: Floor, move deliveries: Vec<Delivery>) {
     }
 }
 /// Does something in a window and carries out all that follows from it at once.
-priv fn Floor.act(mut f: Floor, window: u64, move action: model.window.Action) {
+priv fn Floor.act(mut f: Floor, window: live.WindowId, move action: model.window.Action) {
     let .Some(i) = f.at(window) else { return }
     let todo = f.windows[i].app.perform(move action)
     while !todo.is_empty() {
@@ -220,8 +220,11 @@ priv fn Floor.write(mut f: Floor, i: u64) {
     }
 }
 priv fn Floor.open(mut f: Floor) {
-    let beside = if f.windows.is_empty() { 0 } else { f.windows[0].id }
-    let id = f.desk.reopen(beside) ?? f.desk.open(beside)
+    let id = if f.windows.is_empty() {
+        f.desk.open(.None)
+    } else {
+        f.desk.reopen(f.windows[0].id) ?? f.desk.open(.Some(f.windows[0].id))
+    }
     f.windows.push(OpenWindow { id, app: new_app() })
 }
 priv fn Floor.close(mut f: Floor, i: u64) {

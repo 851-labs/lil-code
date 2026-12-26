@@ -82,7 +82,7 @@ test "real server: a message that was saved but never sent goes out later as it 
             assert after.current()?.client_id == before.current()?.client_id
             assert after.outbox.find(model.RequestId.new("kept-request-1")) is .Some(found) && found.body == kept.body
             let first = after.perform(.Start {
-                ticket: 1, id: model.RequestId.new("kept-request-1"), start: start.clone(), access: .None
+                ticket: .new(1), id: model.RequestId.new("kept-request-1"), start: start.clone(), access: .None
                 prompt: "changed"
             })
             let thread = if first is .Conversation { result: .Ok(receipt), .. } { receipt.thread.clone() } else { "" }
@@ -93,7 +93,7 @@ test "real server: a message that was saved but never sent goes out later as it 
             // The same bytes once more are the same message, not a second one.
             after.outbox.save(kept)?
             let again = after.perform(.Start {
-                ticket: 2, id: model.RequestId.new("kept-request-1"), start, access: .None, prompt: "changed"
+                ticket: .new(2), id: model.RequestId.new("kept-request-1"), start, access: .None, prompt: "changed"
             })
             assert again is .Conversation { result: .Ok(receipt), .. } && receipt.thread == thread
             assert after.threads()?.len() == 1 && after.transcript(model.ThreadId.new(thread), .None)?.turns.len() == 1

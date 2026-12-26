@@ -128,7 +128,8 @@ test "a server with other programs is stopped only when this app started it" {
             tools: [model.accounts.ToolPath { provider: .Codex, path: custom.clone() }]
         }
         let Result.Err(why) = try s.connect(choice, door) else { fail live.service.Failure.Unreadable }
-        assert why == live.service.problem(.Configuration) && s.stoppable(why) == "one" && s.stoppable(.Offline).is_empty()
+        assert why == live.service.problem(.Configuration) && s.stoppable(why) == .Some("one")
+            && s.stoppable(.Offline) is .None
         assert (try s.stop_server("two", choice.tools, door)).is_err() && Stage.look().running
         s.stop_server("one", choice.tools, door)?
         // The next server starts with the programs in the form.
@@ -136,7 +137,7 @@ test "a server with other programs is stopped only when this app started it" {
         assert Stage.look().flags.contains("--codex $custom") && s.connect(choice, door)? == model.AccountId.new("account-1")
 
         live.service.Secrets.save("device-${live.service.sha256_hex(s.profile)}", "{\"deviceId\":\"${live.service.DEVICE}\"}")?
-        assert s.stoppable(why).is_empty()
+        assert s.stoppable(why) is .None
     }
 }
 

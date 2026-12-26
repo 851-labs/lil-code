@@ -29,11 +29,11 @@ pub enum Update {
     Snapshot(Snapshot)
     Answer { answer: Answer }
     /// What `load_drafts` asked for.
-    Drafts { ticket: u64, drafts: live.sync.LoadedDrafts }
-    Saved { ticket: u64, ok: bool }
+    Drafts { ticket: live.Ticket, drafts: live.sync.LoadedDrafts }
+    Saved { ticket: live.Ticket, ok: bool }
     /// What an `arrange` came to.
-    Setup { ticket: u64, answer: live.accounts.SetupAnswer }
-    SignIn { ticket: u64, end: live.accounts.SignInEnd }
+    Setup { ticket: live.Ticket, answer: live.accounts.SetupAnswer }
+    SignIn { ticket: live.Ticket, end: live.accounts.SignInEnd }
 }
 
 /// How long an app that quits waits for the last saves.
@@ -152,23 +152,23 @@ pub fn Link.send(l: Link, move job: Job) {
     std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.jobs, move job) }
 }
 /// Sets something up. The answer comes back as an `Update` with this ticket.
-pub fn Link.arrange(l: Link, ticket: u64, move job: live.accounts.SetupJob) {
+pub fn Link.arrange(l: Link, ticket: live.Ticket, move job: live.accounts.SetupJob) {
     let note = live.accounts.SetupNote { ticket, job: move job }
     std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.setups, move note) }
 }
-/// Starts a provider's own sign-in, which opens the browser. It ends with an `Update`. An empty
-/// `program` means the one in use.
-pub fn Link.sign_in(l: Link, ticket: u64, provider: model.accounts.LocalProvider, program: str) {
+/// Starts a provider's own sign-in, which opens the browser. It ends with an `Update`. Without
+/// a `program` it is the one in use.
+pub fn Link.sign_in(l: Link, ticket: live.Ticket, provider: model.accounts.LocalProvider, program: Option<str>) {
     l.sign(.Start { ticket, provider, program: program.clone() })
 }
 /// Ends a sign-in. The answer still comes.
-pub fn Link.cancel_sign_in(l: Link, ticket: u64) { l.sign(.Cancel { ticket }) }
+pub fn Link.cancel_sign_in(l: Link, ticket: live.Ticket) { l.sign(.Cancel { ticket }) }
 /// Reads the drafts of a scope. They come back as an `Update` with this ticket.
-pub fn Link.load_drafts(l: Link, ticket: u64, scope: live.sync.DraftScope) {
+pub fn Link.load_drafts(l: Link, ticket: live.Ticket, scope: live.sync.DraftScope) {
     l.draft(.Load { ticket, scope: scope.clone() })
 }
 /// Saves one window's drafts. Saves happen in the order of the calls.
-pub fn Link.save_draft(l: Link, ticket: u64, scope: live.sync.DraftScope, window: model.workspace.SavedWindow) {
+pub fn Link.save_draft(l: Link, ticket: live.Ticket, scope: live.sync.DraftScope, window: model.workspace.SavedWindow) {
     l.draft(.Save { ticket, scope: scope.clone(), window: window.clone() })
 }
 /// Ends the sign-ins and waits until every save so far is on the disk, for an app that is about
