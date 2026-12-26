@@ -37,7 +37,7 @@ pub fn live.link.Snapshot.show(w: live.link.Snapshot, scope: WindowScope, now: u
         account_name: if record is .Some(a) { a.name.clone() } else { "" }
         projects: folders
         accounts: [w.connected(a) for a in w.accounts], harnesses: w.harnesses(), directory: .Some(w.directory())
-        selected: scope.selected.text.clone(), branches: w.branch_choices(project)
+        selected: scope.selected.known(), branches: w.branch_choices(project)
         initial_model: if saved is .Some(i) { w.known.accounts[i].model.clone() } else { "" }
         can_request_approval: !project.is_empty() && w.offers(live.sync.APPROVE), authorization_id: w.client_id.clone()
     }

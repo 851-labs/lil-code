@@ -54,14 +54,14 @@ test "a message is sent and answered, and the other window hears nothing of it" 
     d.frames(2)
     d.kind("Check the titles")
     d.key(.Enter)
-    let id = d.page.one.window.work.app.selected.clone()
-    assert !id.is_empty() && d.page.one.is_playing()
+    let id = d.page.one.window.work.app.selected.clone() ?? fail NotFound {}
+    assert d.page.one.is_playing()
     d.frames(1200)
     assert !d.page.one.is_playing()
     assert d.page.one.window.work.app.current() is .Some(c) && c.entries.len() > 1
-    assert d.page.two.window.work.app.selected.is_empty()
+    assert d.page.two.window.work.app.selected is .None
         && d.page.two.window.work.app.threads.len() + 1 == d.page.one.window.work.app.threads.len()
-    assert d.page.one.window.sidebar.selected == "thread/$id"
+    assert d.page.one.window.sidebar.selected == "thread/${id.text}"
 }
 
 test "a sent message flies from the composer to its row, and with Reduce Motion it is there at once" {
@@ -126,13 +126,13 @@ test "Back and Forward return, and the keyboard goes to the composer" {
     d.say(.One(.Window(.Select(.new("composer")))))
     d.say(.One(.Window(.Select(.new("split-panes")))))
     d.key(.Char { ch: '[' }, ui.Mods { cmd: true })
-    assert d.page.one.window.work.app.selected == "composer"
+    assert d.page.one.window.work.app.selected == .Some(.new("composer"))
     d.kind("here")
     assert d.page.one.window.composer.text() == "here"
     d.key(.Char { ch: ']' }, ui.Mods { cmd: true })
-    assert d.page.one.window.work.app.selected == "split-panes" && d.page.one.window.composer.text() == ""
+    assert d.page.one.window.work.app.selected == .Some(.new("split-panes")) && d.page.one.window.composer.text() == ""
     d.key(.Char { ch: ']' }, ui.Mods { cmd: true, shift: true })
-    assert d.page.one.window.work.app.selected == "sidebar-shortcuts"
+    assert d.page.one.window.work.app.selected == .Some(.new("sidebar-shortcuts"))
 }
 
 test "a new conversation closes the inspector" {
@@ -257,7 +257,7 @@ test "Tab stops at the list once, and the arrow keys walk it" {
     assert d.scene.eph.focus == row
     d.key(.Down)
     d.frames(2)
-    assert d.page.one.window.work.app.selected == "split-panes"
+    assert d.page.one.window.work.app.selected == .Some(.new("split-panes"))
 }
 
 /// One window and nothing else.

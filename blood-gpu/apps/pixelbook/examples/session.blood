@@ -104,7 +104,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
 
 /// Presses a button of the card.
 priv fn State.answer(mut s: State, yes: bool, now: u64) {
-    let thread = model.ThreadId.new(s.data.work.app.selected)
+    let thread = s.data.work.app.selected.clone() ?? model.ThreadId {}
     let action: model.window.Action = match s.data.work.app.phase() {
         .Waiting(request) => .Respond { thread, approval: request.clone(), allow: yes }
         .Failed(_) => .Retry(thread)
@@ -125,7 +125,7 @@ priv fn State.follow(mut s: State, now: u64, mut host: pixelbook.Host) {
         if !(s.foot is .Some(old) && old.phase == phase) { view.fade_in(now) }
         s.foot = .Some(Foot { phase: phase.clone(), available, view })
     }
-    if app.selected.is_empty() { return }
+    if app.selected is .None { return }
     host.report(match phase {
         .Streaming => "Sending…"
         .Waiting(_) | .Asking(_) => "Waiting for approval", .Failed(_) => "Failed", .Idle => "Turn ended"

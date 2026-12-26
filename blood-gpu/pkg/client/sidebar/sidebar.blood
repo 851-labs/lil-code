@@ -108,7 +108,7 @@ priv fn Sidebar.refresh(mut s: Sidebar, app: model.window.App, now: u64) {
     }
     if !can_organize(app) { s.name = .None }
     if app.state.directory is .Some(d) { s.layout.grouping = d.grouping }
-    let selected = if app.selected.is_empty() { "" } else { thread_key(.new(app.selected)) }
+    let selected = if app.selected is .Some(id) { thread_key(id) } else { "" }
     // Replying from Archived can move a conversation without changing its ID.
     let group: Option<model.window.SidebarGroup> = if app.current() is .Some(c) {
         .Some(s.layout.parent(c))
@@ -159,7 +159,7 @@ pub fn Sidebar.beside(s: Sidebar, to: Neighbor, app: model.window.App) -> Option
     let ids = s.threads()
     let n = ids.len()
     if n == 0 { return .None }
-    let at = match (ids.find_index({ id => id.text == app.selected }), to) {
+    let at = match (ids.find_index({ id => app.selected == .Some(id.clone()) }), to) {
         (.Some(i), .Next) => (i + 1) % n
         (.Some(i), .Previous) => (i + n - 1) % n
         (.None, .Next) => 0

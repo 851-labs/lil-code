@@ -16,57 +16,57 @@ priv fn saving(effects: Vec<Effect>) -> str {
 test "permissions and selection are checked before the editor changes" {
     let d = editor(model.workspace.SavedWindow {})
     let worktree = model.conversation.Input { text: "Review", worktree: true, access: .Ask }
-    assert !d.edit(worktree, "", model.conversation.Grant { approvals: true })
-    assert !d.edit(worktree, "", model.conversation.Grant { project: true })
-    assert !d.edit(worktree, "other", model.conversation.Grant { project: true, approvals: true })
+    assert !d.edit(worktree, .None, model.conversation.Grant { approvals: true })
+    assert !d.edit(worktree, .None, model.conversation.Grant { project: true })
+    assert !d.edit(worktree, .Some(.new("other")), model.conversation.Grant { project: true, approvals: true })
     assert !d.edit(
-        model.conversation.Input { worktree: true }, "", model.conversation.Grant { project: true, approvals: true }
+        model.conversation.Input { worktree: true }, .None, model.conversation.Grant { project: true, approvals: true }
     )
     assert d.revision == 0
-    assert d.edit(worktree, "", model.conversation.Grant { project: true, approvals: true })
-    d.select("reply")
+    assert d.edit(worktree, .None, model.conversation.Grant { project: true, approvals: true })
+    d.select(.Some(.new("reply")))
     assert d.edit(
-        model.conversation.Input { worktree: true, access: .Ask }, "reply"
+        model.conversation.Input { worktree: true, access: .Ask }, .Some(.new("reply"))
         model.conversation.Grant { project: true, approvals: true }
     )
-    d.select("")
+    d.select(.None)
     // Access without text doesn't outlive its composer.
-    assert d.input("reply").access == model.conversation.Access.None
-    assert d.input("").input() == worktree
+    assert d.input(.Some(.new("reply"))).access == model.conversation.Access.None
+    assert d.input(.None).input() == worktree
 }
 
 test "a retry and a late receipt touch only the draft they belong to" {
     let d = editor(model.workspace.SavedWindow { fresh: model.workspace.SavedDraft { text: "café", access: .ReadOnly } })
-    let .Some(first) = d.begin_submission("", "old", .None) else { fail NotFound {} }
+    let .Some(first) = d.begin_submission(.None, "old", .None) else { fail NotFound {} }
     d.edit_while_connecting("Must not replace a pending request")
-    let .Some(retry) = d.begin_submission("", "new", .None) else { fail NotFound {} }
+    let .Some(retry) = d.begin_submission(.None, "new", .None) else { fail NotFound {} }
     assert retry == first
     assert first.request is .Some(r) && r.model == "old"
     // The same letters in other bytes are another message.
     let next = model.conversation.Input { text: "cafe\u{301}", ..first.input() }
-    assert d.edit(next, "", model.conversation.Grant { project: true })
+    assert d.edit(next, .None, model.conversation.Grant { project: true })
     assert d.value.fresh.request.is_none()
-    assert !d.acknowledge(first, "")
-    assert !d.reject_stale(first, "")
+    assert !d.acknowledge(first, .None)
+    assert !d.reject_stale(first, .None)
     assert d.value.fresh.text == next.text
 }
 
 test "a retry keeps the original turn and a conflict needs new consent" {
     let threads: Map<str, model.workspace.SavedDraft> = Map.new()
     threads.insert("t", model.workspace.SavedDraft { text: "Review", access: .Ask })
-    let d = editor(model.workspace.SavedWindow { selected: "t", threads: move threads })
-    let .Some(original) = d.begin_submission("t", "ignored", .Some(.new("a"))) else { fail NotFound {} }
-    let .Some(retry) = d.begin_submission("t", "ignored", .Some(.new("b"))) else { fail NotFound {} }
+    let d = editor(model.workspace.SavedWindow { selected: .Some(.new("t")), threads: move threads })
+    let .Some(original) = d.begin_submission(.Some(.new("t")), "ignored", .Some(.new("a"))) else { fail NotFound {} }
+    let .Some(retry) = d.begin_submission(.Some(.new("t")), "ignored", .Some(.new("b"))) else { fail NotFound {} }
     assert original == retry
     assert retry.request is .Some(r) && r.head_turn_id == Option.Some(model.TurnId.new("a")) && r.model == ""
-    assert d.reject_stale(original, "t")
-    let review = d.input("t")
+    assert d.reject_stale(original, .Some(.new("t")))
+    let review = d.input(.Some(.new("t")))
     assert review == model.workspace.SavedDraft { text: "Review" }
-    let .Some(replacement) = d.begin_submission("t", "ignored", .Some(.new("b"))) else { fail NotFound {} }
+    let .Some(replacement) = d.begin_submission(.Some(.new("t")), "ignored", .Some(.new("b"))) else { fail NotFound {} }
     assert replacement.request != original.request
-    d.select("")
+    d.select(.None)
     d.edit_while_connecting("Keep this")
-    assert d.acknowledge(replacement, "t")
+    assert d.acknowledge(replacement, .Some(.new("t")))
     assert !d.value.threads.contains("t")
     assert d.value.fresh.text == "Keep this"
 }
@@ -131,10 +131,10 @@ test "any order of edits, sends and answers loses no text and reuses no request"
     let r = std.rand.seeded(seed)
     let d = editor(model.workspace.SavedWindow {})
     let all = model.conversation.Grant { project: true, approvals: true }
-    let sent: Vec<(str, model.workspace.SavedDraft)> = []
+    let sent: Vec<(Option<model.ThreadId>, model.workspace.SavedDraft)> = []
     let used: Set<str> = Set.new()
     for step in 0..200 {
-        let id = ["", "a", "b"][r.below(3)].clone()
+        let id = model.ThreadId.new(["", "a", "b"][r.below(3)]).known()
         let (before, revision) = (kept(d.value), d.revision)
         let old = d.input(id)
         match r.below(6) {

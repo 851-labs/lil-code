@@ -5,7 +5,7 @@ test "an account that isn't connected can't send or fall back" {
     let _ = app.perform(.Write("review"))
     let _ = app.perform(.Choose(.Host(.Mini)))
     assert !app.available() && app.perform(.Send).is_empty()
-    assert app.selected == "" && app.draft().text == "review"
+    assert app.selected is .None && app.draft().text == "review"
     assert app.account() is .Some(a) && a.name == "Work"
     let _ = app.perform(.Choose(.Account(.new("personal"))))
     assert app.available() && app.draft().identity.model == "Balanced"

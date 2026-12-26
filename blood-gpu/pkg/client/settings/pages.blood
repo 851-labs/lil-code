@@ -29,7 +29,7 @@ fn Settings.general(
             }
         }
         kit.form_group(
-            mut v, "thread", if app.selected.is_empty() { "New thread" } else { "Current thread" }, "", w, p,
+            mut v, "thread", if app.selected is .None { "New thread" } else { "Current thread" }, "", w, p,
         ) { mut v =>
             kit.form_value(mut v, "project", kit.FormRow { title: "Project", first: true, w }, app.project, p)
             kit.form_value(mut v, "host", kit.FormRow { title: "Host", w }, identity.host.name(), p)

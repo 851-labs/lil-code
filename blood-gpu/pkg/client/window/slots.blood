@@ -49,7 +49,7 @@ fn Slots.follow(mut s: Slots, app: model.window.App, now: u64) {
 /// The same when what was `typed` has just been sent. It flies from the composer.
 fn Slots.send(mut s: Slots, app: model.window.App, typed: str, from: kit.transcript.Launch, now: u64) {
     s.follow(app, now)
-    if !app.selected.is_empty() { s.talk.view.fly(typed, from, now) }
+    if app.selected is .Some(_) { s.talk.view.fly(typed, from, now) }
 }
 
 fn Slots.on(mut s: Slots, move msg: SlotMsg, mut cmds: ui.Cmds<SlotMsg>) -> client.transcript.Out {
@@ -71,7 +71,7 @@ fn Slots.on(mut s: Slots, move msg: SlotMsg, mut cmds: ui.Cmds<SlotMsg>) -> clie
 fn Slots.draw_conversation(
     s: Slots, app: model.window.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<SlotMsg>
 ) -> f32 {
-    if app.selected.is_empty() { return 0.0 }
+    if app.selected is .None { return 0.0 }
     let gone: f32 = 0.0
     v.scope("talk", |move m: client.transcript.Msg| -> SlotMsg { .Talk(move m) }) { mut v =>
         gone = s.talk.draw_under(p, mut v, w, h, 0.0)

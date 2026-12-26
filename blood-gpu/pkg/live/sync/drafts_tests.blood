@@ -8,7 +8,7 @@ const HERE: DraftScope = DraftScope {
 /// What a window saves right before it sends "hello".
 priv fn submitted(loaded: LoadedDrafts) -> model.window.WindowDrafts {
     let d = loaded.editor(model.workspace.SavedWindow { id: "w", fresh: model.workspace.SavedDraft { text: "hello" } })
-    let _ = d.begin_submission("", "gpt", .None)
+    let _ = d.begin_submission(.None, "gpt", .None)
     d
 }
 
@@ -34,7 +34,7 @@ test "an unconfirmed message comes back after a restart with its first request I
         let loaded = load_drafts(folder.path(), HERE)?
         let after = loaded.editor(loaded.windows[0].clone())
         assert after.value.fresh == before.value.fresh
-        assert after.begin_submission("", "another model", .None) == .Some(before.value.fresh.clone())
+        assert after.begin_submission(.None, "another model", .None) == .Some(before.value.fresh.clone())
         assert load_drafts(
             folder.path(), DraftScope { account: model.AccountId.new("b"), ..HERE.clone() }
         )?.windows.is_empty()

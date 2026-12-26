@@ -22,7 +22,7 @@ priv fn App.start_sample(mut app: App, move intent: TurnIntent, move input: mode
     app.notice = .None
     let sends = intent is .Send | .RetryPending
     let at = app.current_index() ?? 0
-    let c = if app.selected.is_empty() {
+    let c = if app.selected is .None {
         app.new_conversation(input)
     } else {
         app.threads.try_remove(at) ?? model.conversation.Conversation { id: .new(""), project: "", title: "" }
@@ -39,9 +39,9 @@ priv fn App.start_sample(mut app: App, move intent: TurnIntent, move input: mode
             }))
         }
     }
-    if app.selected.is_empty() {
+    if app.selected is .None {
         app.fresh = model.conversation.Draft {}
-        app.selected = id.text.clone()
+        app.selected = .Some(id.clone())
     }
     // A new message brings its conversation to the top. `at` is where it was taken out, so it still fits.
     app.threads.insert(if sends { 0 } else { at }, move c) ?? ()
@@ -102,7 +102,7 @@ fn App.hear(mut app: App, thread: model.ThreadId, run: u64, move event: model.co
     let drawing = app.threads[i].receive(move event, app.now)
     if drawing == model.conversation.Drawing.Content { return [.Output { thread: thread.clone() }] }
     if drawing == model.conversation.Drawing.Ended { let _ = app.runs.remove(thread) }
-    if finished { app.threads[i].unread = app.selected != thread.text }
+    if finished { app.threads[i].unread = app.selected != Option.Some(thread.clone()) }
     [.Changed]
 }
 

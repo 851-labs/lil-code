@@ -5,7 +5,7 @@ namespace model.window
 /// What the editor shows. It also keys undo history and open draft menus.
 @derive(Eq, Hash) pub struct DraftKey {
     pub project: str
-    pub thread: str = ""
+    pub thread: Option<model.ThreadId> = .None
     pub scope: model.workspace.EditorScope = model.workspace.EditorScope {}
 }
 
@@ -19,7 +19,7 @@ pub fn App.draft_key(app: App) -> DraftKey {
 /// Undo survives when the same unsent text moves to another account or
 /// folder. A replaced grant starts over.
 pub fn DraftKey.continues_draft(key: DraftKey, previous: DraftKey) -> bool {
-    previous.thread.is_empty() && key.thread.is_empty()
+    previous.thread is .None && key.thread is .None
         && (previous.scope.account_id != key.scope.account_id || previous.scope.project_id != key.scope.project_id)
 }
 
@@ -36,7 +36,7 @@ pub fn NavigationHistory.follow(mut h: NavigationHistory, key: DraftKey, previou
     // Going back moves the trail before the workspace answers. Until then the window still shows
     // the old place, which is no new visit.
     if key == previous { return }
-    if (same_reader || key.thread.is_empty()) && h.current().thread == key.thread {
+    if (same_reader || key.thread is .None) && h.current().thread == key.thread {
         h.entries[h.index] = key.clone()
     } else {
         h.visit(key)

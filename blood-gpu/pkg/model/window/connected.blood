@@ -41,7 +41,7 @@ fn App.project_window(mut app: App) {
     app.selected = window.selected.clone()
     app.state.selected = window.selected.clone()
     app.state.fresh = window.fresh.input()
-    for row in mut app.state.threads { row.input = window.reply(row.id.text, row.input.worktree, row.input.base) }
+    for row in mut app.state.threads { row.input = window.reply(row.id, row.input.worktree, row.input.base) }
 
     let state = app.state.clone()
     let models: Vec<str> = ["Default"]
@@ -156,13 +156,13 @@ priv fn model.workspace.RowStatus.phase(s: model.workspace.RowStatus) -> model.c
 /// Commands that the workspace carries out. Only what this snapshot offers can be asked for.
 fn App.ask(mut app: App, move choice: Choice) -> Vec<Effect> {
     let intent: model.workspace.WindowIntent = match move choice {
-        .NewThread => model.workspace.WindowIntent.Select("")
-        .New(name) => if name == app.project { .Select("") } else { return [] }
-        .Select(id) => if app.index(id) is .Some(_) { .Select(id.text.clone()) } else { return [] }
-        .AddProject => if app.selected.is_empty() { .AddProject } else { return [] }
+        .NewThread => model.workspace.WindowIntent.Select(.None)
+        .New(name) => if name == app.project { .Select(.None) } else { return [] }
+        .Select(id) => if app.index(id) is .Some(_) { .Select(.Some(id)) } else { return [] }
+        .AddProject => if app.selected is .None { .AddProject } else { return [] }
         .Project(id) => {
             let known = id is .None || app.state.projects.any({ p => id == .Some(p.id.clone()) })
-            if !app.selected.is_empty() || id == app.state.project_id || !known { return [] }
+            if app.selected is .Some(_) || id == app.state.project_id || !known { return [] }
             .ChooseProject(id)
         }
         .AddAccount => .AddAccount

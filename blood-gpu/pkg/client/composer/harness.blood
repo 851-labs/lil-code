@@ -26,7 +26,7 @@ priv struct HarnessItem { option: Choice, action: HarnessAction }
 @derive(Eq) struct HarnessMenu { face: HarnessFace, catalog: HarnessCatalog }
 
 priv fn harness_face(app: model.window.App) -> HarnessFace {
-    let pinned = !app.selected.is_empty()
+    let pinned = app.selected is .Some(_)
     if app.connected {
         let state: view model.workspace.ConnectedState = app.state
         return HarnessFace {

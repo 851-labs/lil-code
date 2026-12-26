@@ -100,10 +100,10 @@ priv fn Composer.has_left(mut c: Composer, app: model.window.App) -> Option<Send
     if app.busy() { return .None }
     let sent = std.mem.replace(mut c.sending, .None) ?? return .None
     let key: view model.window.DraftKey = sent.key
-    let left = if !key.thread.is_empty() { app.thread(.new(key.thread)) is .Some(t) && t.draft.text.is_empty() }
+    let left = if key.thread is .Some(id) { app.thread(id) is .Some(t) && t.draft.text.is_empty() }
         else if app.connected { app.drafts.value.fresh.text.is_empty() }
         // The simulated client opens the new conversation at once.
-        else { !app.selected.is_empty() || app.draft().text.is_empty() }
+        else { app.selected is .Some(_) || app.draft().text.is_empty() }
     if left { .Some(move sent) } else { .None }
 }
 priv fn Composer.show(mut c: Composer, app: model.window.App, mut cmds: ui.Cmds<Msg>) {
@@ -162,7 +162,7 @@ pub fn Composer.setup(c: Composer, app: model.window.App) -> kit.composer.Setup 
         .WaitingForApproval => (kit.composer.Primary.Waiting, false)
     }
     kit.composer.Setup {
-        prompt: if app.selected.is_empty() { "Ask anything…" } else { "Ask a follow-up…" }
+        prompt: if app.selected is .None { "Ask anything…" } else { "Ask a follow-up…" }
         access: if app.has_project() { .Some(access_pick(app)) } else { .None }
         harness: harness.pick()
         model: if app.connected { .None } else { .Some(model_pick(app)) }

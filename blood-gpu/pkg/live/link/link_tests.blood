@@ -108,7 +108,7 @@ priv fn use_link(l: Link) needs { Bell } fails { live.service.Failure } {
         })
     }
     let job = try done.job(
-        .new(2), model.workspace.ConversationRequest { thread: thread.text.clone(), action: .Submit(draft) }, scope, 0
+        .new(2), model.workspace.ConversationRequest { thread: .Some(thread.clone()), action: .Submit(draft) }, scope, 0
     )
     let reply = if job is .Ok(j) { j.clone() } else { fail .Unreadable }
     l.send(reply.clone())

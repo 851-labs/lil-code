@@ -71,7 +71,7 @@ test "typing reaches the draft, Return sends it and the turn plays" {
     assert d.page.s.work.app.draft().text == "Check the titles"
     d.send(.Key { key: .Enter })
     assert d.page.sent == 1 && d.page.c.text() == ""
-    assert !d.page.s.work.app.selected.is_empty() && d.page.s.work.app.phase() is .Streaming
+    assert d.page.s.work.app.selected is .Some(_) && d.page.s.work.app.phase() is .Streaming
     let setup = d.page.c.setup(d.page.s.work.app)
     assert setup.primary == kit.composer.Primary.Stop && setup.allowed && !d.page.c.has_context(d.page.s.work.app)
     d.say(.Compose(.Box(.Press)))

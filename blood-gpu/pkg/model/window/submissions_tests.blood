@@ -17,7 +17,9 @@ priv fn sent(effects: Vec<Effect>) -> (u64, model.workspace.SavedDraft) {
 }
 priv fn selections(effects: Vec<Effect>) -> Vec<str> {
     let ids: Vec<str> = []
-    for effect in effects { if effect is .Send(.Select(id)) { ids.push(id.clone()) } }
+    for effect in effects {
+        if effect is .Send(.Select(id)) { ids.push(if id is .Some(open) { open.text.clone() } else { "" }) }
+    }
     ids
 }
 priv fn confirmation(effects: Vec<Effect>) -> u64 {
@@ -42,7 +44,7 @@ test "a refused message comes back without a request" {
     assert draft.text == "Review" && app.busy() && !app.can_send("Review")
     assert app.perform(.Send).is_empty()
     let _ = app.perform(.Reply { ticket, result: .Err(.Invalid) })
-    assert !app.busy() && app.selected == "" && app.drafts.value.fresh == typed("Review").fresh
+    assert !app.busy() && app.selected is .None && app.drafts.value.fresh == typed("Review").fresh
     assert app.notice is .Some(n) && n.text.starts_with("Check the message length")
 }
 
@@ -52,21 +54,23 @@ test "a stale reply keeps its text and asks for access again" {
     state.threads = [model.workspace.ConversationRow {
         id: .new("one"), title: "One", model: "Test", head_turn_id: .Some(.new("7"))
     }]
-    let window = model.workspace.SavedWindow { selected: "one" }
+    let window = model.workspace.SavedWindow { selected: .Some(.new("one")) }
     window.threads.insert("one", model.workspace.SavedDraft { text: "Go on", access: .Ask })
     let app = App.connect(state, WindowDrafts.new(window, false))
     let (ticket, draft) = sent(app.perform(.Send))
     assert draft.request is .Some(r) && r.head_turn_id == Option.Some(model.TurnId.new("7")) && r.model == ""
     let _ = app.perform(.Reply { ticket, result: .Err(.StaleTurn) })
     assert app.draft().text == "Go on" && app.draft().access == model.conversation.Access.None
-        && app.drafts.input("one").request.is_none()
+        && app.drafts.input(.Some(.new("one"))).request.is_none()
 }
 
 test "a decision is confirmed once, for exactly the request shown" {
     let state = page("")
     state.threads = [waiting_row("echo café")]
     state.can_decide = true
-    let app = App.connect(state.clone(), WindowDrafts.new(model.workspace.SavedWindow { selected: "one" }, false))
+    let app = App.connect(
+        state.clone(), WindowDrafts.new(model.workspace.SavedWindow { selected: .Some(.new("one")) }, false)
+    )
     app.reviews_decisions = true
     let .Waiting(original) = app.phase() else { fail NotFound {} }
     let original = original.clone()
@@ -80,7 +84,7 @@ test "a decision is confirmed once, for exactly the request shown" {
     let current = current.clone()
     assert app.perform(.Respond { thread: .new("one"), approval: original, allow: true }).is_empty()
     let retired = confirmation(app.perform(.Respond { thread: .new("one"), approval: current.clone(), allow: true }))
-    app.bind(WindowDrafts.new(model.workspace.SavedWindow { selected: "one" }, false))
+    app.bind(WindowDrafts.new(model.workspace.SavedWindow { selected: .Some(.new("one")) }, false))
     assert app.perform(.Confirmed { ticket: retired, accepted: true }).is_empty() && !app.busy()
     let active = confirmation(app.perform(.Respond { thread: .new("one"), approval: current, allow: false }))
     assert app.perform(.Confirmed { ticket: previous, accepted: true }).is_empty()
@@ -195,13 +199,15 @@ test "an unconfirmed message keeps its request for a retry" {
 test "an answer goes only to the question on show" {
     let question = model.samples.sample_question()
     let asking = model.workspace.ConnectedState {
-        can_send: false, can_decide: true, selected: "t"
+        can_send: false, can_decide: true, selected: .Some(.new("t"))
         threads: [model.workspace.ConversationRow {
             id: .new("t"), title: "T", model: "", status: .Question(question.clone())
         }]
         ..page("")
     }
-    let app = App.connect(asking.clone(), WindowDrafts.new(model.workspace.SavedWindow { selected: "t" }, false))
+    let app = App.connect(
+        asking.clone(), WindowDrafts.new(model.workspace.SavedWindow { selected: .Some(.new("t")) }, false)
+    )
     assert app.can_answer() && !app.can_send("x") && !app.can_respond(true)
     assert app.perform(.Answer { thread: .new("t"), question: question.clone(), answers: ["Brief"] }).is_empty()
     let effects = app.perform(.Answer { thread: .new("t"), question: question.clone(), answers: ["Brief", "Me"] })
@@ -209,7 +215,7 @@ test "an answer goes only to the question on show" {
         e is .Request { request, .. } && request.action is .Answer { question: "sample", answers } && answers.len() == 2
     }) && app.busy()
 
-    let other = App.connect(asking, WindowDrafts.new(model.workspace.SavedWindow { selected: "t" }, false))
+    let other = App.connect(asking, WindowDrafts.new(model.workspace.SavedWindow { selected: .Some(.new("t")) }, false))
     let late = other.perform(.Answer {
         thread: .new("t"), question: model.conversation.Question { id: "earlier", ..question.clone() }, answers: []
     })

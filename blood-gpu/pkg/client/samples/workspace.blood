@@ -17,7 +17,7 @@ priv enum SampleAnswer {
     Said(str)
     Show { state: model.workspace.ConnectedState, message: str }
     /// Opens a conversation of this page, or a new one.
-    Open { state: model.workspace.ConnectedState, thread: str }
+    Open { state: model.workspace.ConnectedState, thread: Option<model.ThreadId> }
     /// Shows another account or project, with the drafts kept there.
     Move { state: model.workspace.ConnectedState, window: model.workspace.SavedWindow }
 }
@@ -64,7 +64,7 @@ fn SampleWorkspace.open(
         other.threads = [shortcuts_row()]
         w.saved.insert(scope_of(other), SamplePage { state: other, window: model.workspace.SavedWindow {} })
         state.threads = [trail_row()]
-        window.selected = "map"
+        window.selected = .Some(.new("map"))
     }
     state
 }
@@ -99,7 +99,7 @@ fn SampleWorkspace.receive(
             .Show { state: next, message: "" }
         }
         .AddProject => {
-            if !window.selected.is_empty() { return .Nothing }
+            if window.selected is .Some(_) { return .Nothing }
             let missing = [
                 f.clone() for f in sample_folders() if state.projects.find_index({ p => p.id == f.id }) is .None
             ]
@@ -107,7 +107,7 @@ fn SampleWorkspace.receive(
             next.projects.push(missing[0].clone())
             w.visit(next, window, SampleVisit { project: .Some(missing[0].id.clone()), ..same })
         }
-        .ChooseProject(id) => if window.selected.is_empty() {
+        .ChooseProject(id) => if window.selected is .None {
             w.visit(next, window, SampleVisit { project: id.clone(), ..same })
         } else {
             .Nothing
@@ -134,14 +134,15 @@ fn SampleWorkspace.receive(
     }
 }
 priv fn SampleWorkspace.select(
-    mut w: SampleWorkspace, id: str, state: model.workspace.ConnectedState, window: model.workspace.SavedWindow
+    mut w: SampleWorkspace, id: Option<model.ThreadId>, state: model.workspace.ConnectedState
+    window: model.workspace.SavedWindow
 ) -> SampleAnswer {
-    if id.is_empty() && state.project_id is .Some(_) {
+    if id is .None && state.project_id is .Some(_) {
         return w.visit(
             state, window, SampleVisit { account: state.account_id.clone(), project: .None, new_thread: true }
         )
     }
-    if !id.is_empty() && state.directory is .Some(d) && d.entry(.new(id)) is .Some(entry)
+    if id is .Some(open) && state.directory is .Some(d) && d.entry(open) is .Some(entry)
         && entry.account_id is .Some(_) {
         if entry.account_id != state.account_id || entry.project_id != state.project_id {
             return w.visit(
@@ -152,7 +153,7 @@ priv fn SampleWorkspace.select(
             )
         }
     }
-    if !id.is_empty() && state.threads.find_index({ t => t.id.text == id }) is .None { return .Nothing }
+    if id is .Some(open) && state.threads.find_index({ t => t.id == open }) is .None { return .Nothing }
     .Open { state: state.clone(), thread: id.clone() }
 }
 /// A gallery example has one editor. Swap its draft instead of creating a
@@ -171,9 +172,10 @@ priv fn SampleWorkspace.reopen(
     .Move { state: model.workspace.ConnectedState { fresh_identity: w.next_id("draft"), ..state.clone() }, window: next }
 }
 
-/// Where a window goes next. An empty thread means none.
+/// Where a window goes next.
 priv struct SampleVisit {
-    account: Option<model.AccountId>, project: Option<model.ProjectId>, thread: str = "", new_thread: bool = false
+    account: Option<model.AccountId>, project: Option<model.ProjectId>, thread: Option<model.ThreadId> = .None
+    new_thread: bool = false
 }
 
 /// Opens another account or project. An unsent new message moves along with its
@@ -195,13 +197,13 @@ priv fn SampleWorkspace.visit(
     }
     target.state.accounts = state.accounts.clone()
     target.state.projects = state.projects.clone()
-    if !to.thread.is_empty() {
-        if target.state.threads.find_index({ t => t.id.text == to.thread }) is .None { return .Nothing }
+    if to.thread is .Some(id) {
+        if target.state.threads.find_index({ t => t.id == id }) is .None { return .Nothing }
         target.window.selected = to.thread.clone()
     } else if to.new_thread || (to.project != state.project_id && window.fresh.text.is_empty()) {
-        target.window.selected = ""
+        target.window.selected = .None
     } else {
-        let moving = window.selected.is_empty()
+        let moving = window.selected is .None
         let input = if moving { window.fresh.clone() } else { model.workspace.SavedDraft {} }
         if input.request is .Some(_) { return .Nothing }
         if state.project_id != to.project { input = model.workspace.SavedDraft { text: input.text.clone() } }

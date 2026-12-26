@@ -42,16 +42,17 @@ priv fn SavedDraft.for_recovery(d: SavedDraft) -> SavedDraft {
 
 @derive(std.Json) pub struct SavedWindow {
     pub id: str = ""
-    /// The open conversation, or empty for a new one.
-    pub selected: str = ""
+    /// The open conversation, unless that is a new one.
+    pub selected: Option<model.ThreadId> = .None
     pub fresh: SavedDraft = SavedDraft {}
+    /// By the ID of the conversation. JSON has only text for keys.
     pub threads: Map<str, SavedDraft> = Map.new()
 }
 
 /// The thread owns its checkout. The window supplies only unsent text and
 /// this message's access, even after returning to a worktree.
-pub fn SavedWindow.reply(w: SavedWindow, id: str, worktree: bool, base: str) -> model.conversation.Input {
-    let draft = w.threads.get_cloned(id) ?? SavedDraft {}
+pub fn SavedWindow.reply(w: SavedWindow, id: model.ThreadId, worktree: bool, base: str) -> model.conversation.Input {
+    let draft = w.threads.get_cloned(id.text) ?? SavedDraft {}
     model.conversation.Input { text: draft.text.clone(), worktree, base: base.clone(), access: draft.access }
 }
 
@@ -66,20 +67,22 @@ pub fn SavedWindow.for_recovery(w: SavedWindow) -> SavedWindow {
 /// reopen separately.
 pub fn SavedWindow.adopt(mut w: SavedWindow, move incoming: SavedDraft) -> Option<SavedWindow> {
     let displaced = SavedWindow { fresh: std.mem.replace(mut w.fresh, move incoming) }
-    w.selected = ""
+    w.selected = .None
     displaced.reopening_draft()
 }
 
 /// The window opened at its unfinished draft: the selected reply first, then
 /// the fresh draft, then another reply. An access choice alone is not a draft.
 pub fn SavedWindow.reopening_draft(w: SavedWindow) -> Option<SavedWindow> {
-    if w.threads.get_view(w.selected) is .Some(draft) && draft.unfinished() { return .Some(w.clone()) }
-    if w.fresh.unfinished() { return .Some(SavedWindow { selected: "", ..w.clone() }) }
+    if w.selected is .Some(open) && w.threads.get_view(open.text) is .Some(draft) && draft.unfinished() {
+        return .Some(w.clone())
+    }
+    if w.fresh.unfinished() { return .Some(SavedWindow { selected: .None, ..w.clone() }) }
     let ids = w.threads.keys()
     ids.sort()
     for id in ids {
         if w.threads.get_view(id) is .Some(draft) && draft.unfinished() {
-            return .Some(SavedWindow { selected: id.clone(), ..w.clone() })
+            return .Some(SavedWindow { selected: .Some(.new(id)), ..w.clone() })
         }
     }
     .None

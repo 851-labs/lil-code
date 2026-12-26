@@ -18,7 +18,6 @@
 /// through `app.apply(state)`; the sample workspace and the live one are both
 /// clients of that kind.
 ///
-/// An empty ID means none: no thread selected, no project, no section.
 namespace model.window
 
 pub struct App {
@@ -33,8 +32,8 @@ pub struct App {
     pub project: str = ""
     /// A workspace sends the branches of its project in `state`.
     priv project_branches: Vec<ProjectBranches> = []
-    /// The open conversation, or empty for a new one.
-    pub selected: str = ""
+    /// The open conversation, unless that is a new one.
+    pub selected: Option<model.ThreadId> = .None
     /// Whether the conversations come from a workspace. `state` is its last snapshot.
     pub connected: bool = false
     pub state: model.workspace.ConnectedState = model.workspace.ConnectedState {}
@@ -148,7 +147,7 @@ pub fn App.thread(app: App, id: model.ThreadId) -> Option<view model.conversatio
     if app.index(id) is .Some(i) { app.threads.get_view(i) } else { .None }
 }
 /// Where the open conversation is in `threads`.
-fn App.current_index(app: App) -> Option<u64> { app.threads.find_index { t => t.id.text == app.selected } }
+fn App.current_index(app: App) -> Option<u64> { if app.selected is .Some(id) { app.index(id) } else { .None } }
 pub fn App.current(app: App) -> Option<view model.conversation.Conversation> {
     if app.current_index() is .Some(i) { app.threads.get_view(i) } else { .None }
 }
@@ -197,7 +196,7 @@ pub fn App.access_options(app: App) -> Vec<model.conversation.Access> {
 }
 pub fn App.can_choose_location(app: App) -> bool {
     // A sample can preview a branch without access to the project.
-    app.selected.is_empty() && app.can_choose_access() && (
+    app.selected is .None && app.can_choose_access() && (
         !app.connected || app.draft().access != model.conversation.Access.None
     )
 }
@@ -243,7 +242,7 @@ pub fn App.is_running(app: App, thread: model.ThreadId, run: u64) -> bool {
 }
 
 pub fn App.permits(app: App, draft: model.conversation.Draft) -> bool {
-    draft.input().is_allowed(!app.selected.is_empty(), app.grant())
+    draft.input().is_allowed(app.selected is .Some(_), app.grant())
 }
 fn App.grant(app: App) -> model.conversation.Grant {
     model.conversation.Grant { project: app.has_project(), approvals: !app.connected || app.state.can_request_approval }

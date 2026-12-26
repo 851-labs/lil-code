@@ -121,7 +121,8 @@ priv fn Window.info(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     let whole = std.num.max<f32>(a.right, s.panes.open.right)
     let still = v.style(ui.Style { transition: .Snap, snap_children: true })
     let box = ui.Box { w: .Fixed(whole), h: .Fill, style: still }
-    v.stack("content ${s.work.app.selected}", box) { mut v =>
+    let open = s.work.app.selected.clone() ?? model.ThreadId {}
+    v.stack("content ${open.text}", box) { mut v =>
         if a.right > 0.0 {
             let on = v.hover_within(s.info_button())
             v.scope("slot", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v =>

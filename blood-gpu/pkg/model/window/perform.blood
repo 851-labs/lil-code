@@ -37,7 +37,7 @@ pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
         .Access(value) => {
             if !app.can_choose_access() || !app.access_options().contains(value) { return [] }
             let next = model.conversation.Draft { access: value, ..app.draft().to_owned() }
-            if value == model.conversation.Access.None && app.selected.is_empty() {
+            if value == model.conversation.Access.None && app.selected is .None {
                 next.location = .Local
                 next.branch = if app.connected { "HEAD" } else { "main" }
             }
@@ -54,7 +54,7 @@ pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
             }
         }
         .Retry(id) => {
-            if app.selected != id.text || !app.can_retry() { return [] }
+            if app.selected != Option.Some(id.clone()) || !app.can_retry() { return [] }
             let input: Option<model.conversation.Draft> = if app.current() is .Some(c) {
                 c.submitted.clone()
             } else {
@@ -64,14 +64,14 @@ pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
         }
         .Respond { thread, approval, allow } => {
             // The person agreed to what they saw. Anything else on screen now is another request.
-            if app.selected != thread.text || !app.can_respond(allow)
+            if app.selected != Option.Some(thread.clone()) || !app.can_respond(allow)
                 || app.phase() != model.conversation.Phase.Waiting(approval.clone()) {
                 return []
             }
             app.start(.Respond { approval, allow }, app.decision_input())
         }
         .Answer { thread, question, answers } => {
-            if app.selected != thread.text { return [] }
+            if app.selected != Option.Some(thread.clone()) { return [] }
             // It may have expired, or been answered elsewhere, while the person was typing.
             if app.phase() != model.conversation.Phase.Asking(question.clone()) {
                 app.notice = .Some(model.workspace.WindowNotice { text: "That question already ended · Nothing was sent" })
@@ -114,7 +114,7 @@ priv fn App.set_draft(mut app: App, move draft: model.conversation.Draft) -> Vec
     if app.connected {
         if app.state.locked {
             // While an account or folder is being checked, only the text of a new conversation can change.
-            if !app.state.accepts_draft_edits() || !app.selected.is_empty() { return [] }
+            if !app.state.accepts_draft_edits() || app.selected is .Some(_) { return [] }
             draft = model.conversation.Draft { text: draft.text.clone(), ..app.fresh.clone() }
             app.drafts.edit_while_connecting(draft.text)
         } else {
@@ -129,14 +129,14 @@ priv fn App.set_draft(mut app: App, move draft: model.conversation.Draft) -> Vec
 /// Changes only this window's sample.
 priv fn App.choose_in_sample(mut app: App, move choice: Choice) -> Vec<Effect> {
     match move choice {
-        .NewThread => app.open("", NO_PROJECT)
+        .NewThread => app.open(.None, NO_PROJECT)
         .New(name) => {
             if !app.projects.contains(name) { return [] }
-            app.open("", name)
+            app.open(.None, name)
         }
         .Project(id) => {
             let name = if id is .Some(project) { project.text.clone() } else { NO_PROJECT }
-            if !app.selected.is_empty() || name == app.project || !(id is .None || app.projects.contains(name)) {
+            if app.selected is .Some(_) || name == app.project || !(id is .None || app.projects.contains(name)) {
                 return []
             }
             // The text moves along. Access and the checkout belong to the project it left.
@@ -145,7 +145,7 @@ priv fn App.choose_in_sample(mut app: App, move choice: Choice) -> Vec<Effect> {
             } else {
                 .Some(std.mem.replace(mut app.fresh, model.conversation.Draft {}))
             }
-            app.open("", name)
+            app.open(.None, name)
             if moving is .Some(draft) { 
                 // Files need a project.
                 let files: Vec<model.conversation.Attachment> = if id is .None { [] } else { draft.files.clone() }
@@ -156,7 +156,7 @@ priv fn App.choose_in_sample(mut app: App, move choice: Choice) -> Vec<Effect> {
         }
         .Select(id) => {
             let .Some(i) = app.index(id) else { return [] }
-            app.open(id.text, app.threads[i].project.clone())
+            app.open(.Some(id.clone()), app.threads[i].project.clone())
             app.threads[i].unread = false
         }
         .Organize(change) => if !app.organize(change) { return [] }
@@ -166,11 +166,11 @@ priv fn App.choose_in_sample(mut app: App, move choice: Choice) -> Vec<Effect> {
             if enabled { app.accounts[i].connected.push(host) }
         }
         .Host(host) => {
-            if !app.selected.is_empty() { return [] }
+            if app.selected is .Some(_) { return [] }
             app.fresh.identity.host = host
         }
         .Account(id) => {
-            if !app.selected.is_empty() || app.fresh.identity.account_id == .Some(id.clone()) { return [] }
+            if app.selected is .Some(_) || app.fresh.identity.account_id == .Some(id.clone()) { return [] }
             let .Some(i) = app.accounts.find_index { a => a.id == id } else { return [] }
             let account = app.accounts[i].clone()
             app.fresh.identity = model.accounts.Identity {
@@ -191,7 +191,7 @@ priv fn App.choose_in_sample(mut app: App, move choice: Choice) -> Vec<Effect> {
 }
 
 /// Shows a conversation, or a new one, and swaps the project's fresh draft.
-priv fn App.open(mut app: App, id: str, project: str) {
+priv fn App.open(mut app: App, id: Option<model.ThreadId>, project: str) {
     if app.selected == id && app.project == project { return }
     // A choice made before typing doesn't outlive the visit.
     if !model.words.has_message(app.draft().text) {

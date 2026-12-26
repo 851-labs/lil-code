@@ -32,12 +32,12 @@ fn SampleWorkspace.snapshot(
     let directory = w.directory(state, sources)
     w.organization = .Some(directory.clone())
     let waiting = state.threads.find_index({ t =>
-        t.id.text == state.selected && t.status is .Approval { .. }
+        state.selected == .Some(t.id.clone()) && t.status is .Approval { .. }
     }) is .Some(_)
     state.can_decide = waiting
     state.can_send = !waiting && state.has_account()
     state.browsing = false
-    let archived = directory.entry(.new(state.selected)) is .Some(entry) && entry.archived
+    let archived = state.selected is .Some(open) && directory.entry(open) is .Some(entry) && entry.archived
     state.directory = .Some(move directory)
     if archived { state.show_archived_conversation() }
     state
@@ -97,7 +97,7 @@ fn SampleWorkspace.reply(
     mut w: SampleWorkspace, request: model.workspace.ConversationRequest, state: model.workspace.ConnectedState
 ) -> Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure> {
     if state.selected != request.thread { return .Err(.Changed) }
-    let existing = state.threads.find { t => t.id.text == request.thread && t.owner is .None }
+    let existing = state.threads.find { t => request.thread == .Some(t.id.clone()) && t.owner is .None }
     match request.action {
         .Submit(draft) => w.submit(draft, existing, state)
         .Stop => if existing is .Some(row) { .Ok(w.settled(row, "Stopped")) } else { .Err(.Changed) }
@@ -125,7 +125,7 @@ priv fn SampleWorkspace.submit(
         if open.head_turn_id != head { return .Err(.StaleTurn) }
         open.clone()
     } else {
-        if !state.selected.is_empty() { return .Err(.StaleTurn) }
+        if state.selected is .Some(_) { return .Err(.StaleTurn) }
         model.workspace.ConversationRow {
             id: model.ThreadId { text: w.next_id("thread") }, title: model.words.prefix(draft.text, 56)
             model: "Default", input: draft.input()

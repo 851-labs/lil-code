@@ -46,7 +46,7 @@ fn Seat.goes_to(s: Seat, project: model.ProjectId, account: model.AccountId) -> 
 fn Seat.scope(s: Seat, app: model.window.App) -> WindowScope {
     let selected = app.drafts.value.selected
     WindowScope {
-        project: s.project.clone(), account: s.account.clone(), selected: model.ThreadId.new(selected)
+        project: s.project.clone(), account: s.account.clone(), selected: selected.clone() ?? model.ThreadId {}
         unconfirmed: app.drafts.input(selected).request is .Some(_)
     }
 }
@@ -58,7 +58,7 @@ fn Seat.leave(
 ) {
     let window = app.drafts.value.clone()
     let next = Move { thread: thread.clone() }
-    let unsent = window.selected.is_empty() && window.fresh.request is .None
+    let unsent = window.selected is .None && window.fresh.request is .None
         && model.words.has_message(window.fresh.text)
     if thread.is_empty() && unsent && s.bound is .Some(scope) {
         next.carried = .Some(model.workspace.SavedDraft { text: window.fresh.text.clone() })
@@ -182,10 +182,10 @@ pub fn Desk.bind(
             errands.push(.Save { ticket: d.ticket(), scope: left.0.clone(), window: left.1.clone() })
         }
     } else if !next.thread.is_empty() || d.windows[i].bound is .Some(_) {
-        value.selected = next.thread.text.clone()
+        value.selected = next.thread.known()
     }
     d.windows[i].bound = .Some(loaded.scope.clone())
-    d.windows[i].selected = model.ThreadId.new(value.selected)
+    d.windows[i].selected = value.selected.clone() ?? model.ThreadId {}
     d.windows[i].moving = .None
     errands.append_move(d.remember(loaded.scope))
     app.bind(loaded.editor(move value))

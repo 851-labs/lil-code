@@ -37,23 +37,24 @@ pub fn WindowDrafts.lasting(move value: model.workspace.SavedWindow, move sessio
     WindowDrafts { value: move value, persistent: true, session: move session }
 }
 
-pub fn WindowDrafts.select(mut d: WindowDrafts, id: str) {
+pub fn WindowDrafts.select(mut d: WindowDrafts, id: Option<model.ThreadId>) {
     if d.value.selected == id { return }
     d.value = d.value.for_recovery()
     d.value.selected = id.clone()
     d.revision += 1
 }
 
-/// The draft for a conversation, or the fresh one for an empty ID.
-pub fn WindowDrafts.input(d: WindowDrafts, id: str) -> model.workspace.SavedDraft {
-    if id.is_empty() { d.value.fresh.clone() } else { d.value.threads.get_cloned(id) ?? model.workspace.SavedDraft {} }
+/// The draft for a conversation, or the one for a new conversation.
+pub fn WindowDrafts.input(d: WindowDrafts, id: Option<model.ThreadId>) -> model.workspace.SavedDraft {
+    let .Some(thread) = id else { return d.value.fresh.clone() }
+    d.value.threads.get_cloned(thread.text) ?? model.workspace.SavedDraft {}
 }
 
 /// Changing anything that is sent, access included, starts a new request.
 pub fn WindowDrafts.edit(
-    mut d: WindowDrafts, input: model.conversation.Input, id: str, grant: model.conversation.Grant
+    mut d: WindowDrafts, input: model.conversation.Input, id: Option<model.ThreadId>, grant: model.conversation.Grant
 ) -> bool {
-    if d.value.selected != id || !input.is_allowed(!id.is_empty(), grant) { return false }
+    if d.value.selected != id || !input.is_allowed(id is .Some(_), grant) { return false }
     let next = model.workspace.SavedDraft.from_input(input)
     let previous = d.input(id)
     if next.matches_input(previous) { next.request = previous.request.clone() }
@@ -64,19 +65,19 @@ pub fn WindowDrafts.edit(
 /// Only the text can change while an account or folder is being checked.
 fn WindowDrafts.edit_while_connecting(mut d: WindowDrafts, text: str) {
     if d.value.fresh.request is .Some(_) { return }
-    d.replace(model.workspace.SavedDraft { text: text.clone(), ..d.value.fresh.clone() }, "")
+    d.replace(model.workspace.SavedDraft { text: text.clone(), ..d.value.fresh.clone() }, .None)
 }
 
 /// Gives the draft a request ID. A retry keeps its first ID, model and prior turn.
 pub fn WindowDrafts.begin_submission(
-    mut d: WindowDrafts, id: str, initial_model: str, head: Option<model.TurnId>
+    mut d: WindowDrafts, id: Option<model.ThreadId>, initial_model: str, head: Option<model.TurnId>
 ) -> Option<model.workspace.SavedDraft> {
     let draft = d.input(id)
     if d.value.selected != id || !model.words.has_message(draft.text) { return .None }
     if draft.request.is_none() {
         d.requests += 1
         let request = model.workspace.SavedRequest { id: .new("${d.session}request-${d.requests}") }
-        if id.is_empty() { request.model = initial_model.clone() } else { request.head_turn_id = head.clone() }
+        if id is .None { request.model = initial_model.clone() } else { request.head_turn_id = head.clone() }
         draft.request = .Some(move request)
     }
     d.replace(draft.clone(), id)
@@ -84,33 +85,38 @@ pub fn WindowDrafts.begin_submission(
 }
 
 /// The thread moved on. Keeps the text, and asks for access again.
-fn WindowDrafts.reject_stale(mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: str) -> bool {
+fn WindowDrafts.reject_stale(
+    mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: Option<model.ThreadId>
+) -> bool {
     if submitted.request.is_none() || d.input(id) != submitted { return false }
     d.replace(model.workspace.SavedDraft { request: .None, access: .None, ..submitted.clone() }, id)
     true
 }
 
 /// The client refused the message before sending it. Nothing is pending.
-fn WindowDrafts.withdraw(mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: str) {
+fn WindowDrafts.withdraw(mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: Option<model.ThreadId>) {
     if d.input(id) == submitted { d.replace(model.workspace.SavedDraft { request: .None, ..submitted.clone() }, id) }
 }
 
 /// Clears only the submitted copy. A late receipt can't consume a new edit or
 /// a different request, even when the selection has changed since.
-fn WindowDrafts.acknowledge(mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: str) -> bool {
+fn WindowDrafts.acknowledge(
+    mut d: WindowDrafts, submitted: model.workspace.SavedDraft, id: Option<model.ThreadId>
+) -> bool {
     if submitted.request.is_none() || d.input(id) != submitted { return false }
     d.replace(model.workspace.SavedDraft {}, id)
     true
 }
 
-priv fn WindowDrafts.replace(mut d: WindowDrafts, move draft: model.workspace.SavedDraft, id: str) {
+priv fn WindowDrafts.replace(mut d: WindowDrafts, move draft: model.workspace.SavedDraft, id: Option<model.ThreadId>) {
     if draft == d.input(id) { return }
-    if id.is_empty() {
-        d.value.fresh = move draft
-    } else if draft.unfinished() || draft.access != model.conversation.Access.None {
-        d.value.threads.insert(id.clone(), move draft)
-    } else {
-        let _ = d.value.threads.remove(id)
+    match id {
+        .None => { d.value.fresh = move draft }
+        .Some(thread) => if draft.unfinished() || draft.access != model.conversation.Access.None {
+            d.value.threads.insert(thread.text.clone(), move draft)
+        } else {
+            let _ = d.value.threads.remove(thread.text)
+        }
     }
     d.revision += 1
 }

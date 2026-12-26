@@ -9,7 +9,7 @@ pub fn live.link.Snapshot.job(
     scope: WindowScope
     now: u64
 ) -> live.link.Job fails { model.workspace.ConversationFailure } {
-    let thread = model.ThreadId.new(request.thread)
+    let thread = request.thread.clone() ?? model.ThreadId {}
     if thread != scope.selected || !(w.phase is .Ready) { fail .Changed }
     let shown = w.show(scope, now)
     if shown.browsing { fail .Changed }

@@ -19,7 +19,9 @@ priv fn asking() -> live.link.Snapshot fails { std.json.Bad } {
     w
 }
 priv fn answer_to(id: str) -> model.workspace.ConversationRequest {
-    model.workspace.ConversationRequest { thread: "t", action: .Answer { question: id.clone(), answers: ["Brief"] } }
+    model.workspace.ConversationRequest {
+        thread: .Some(.new("t")), action: .Answer { question: id.clone(), answers: ["Brief"] }
+    }
 }
 
 test "a question can be answered without any access, until it expires" {
@@ -60,7 +62,7 @@ priv fn be_asked(
     let job = try w.job(
         .new(2)
         model.workspace.ConversationRequest {
-            thread: thread.text.clone(), action: .Answer { question, answers: answers.clone() }
+            thread: .Some(thread.clone()), action: .Answer { question, answers: answers.clone() }
         }
         scope, 0
     )

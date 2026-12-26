@@ -1,6 +1,6 @@
 namespace model.window
 
-priv fn key(thread: str) -> DraftKey { DraftKey { project: "miso", thread: thread.clone() } }
+priv fn key(thread: str) -> DraftKey { DraftKey { project: "miso", thread: model.ThreadId.new(thread).known() } }
 
 test "going somewhere new forgets the way forward" {
     let h = NavigationHistory.new(key(""))
@@ -43,5 +43,5 @@ test "undo follows a draft to another account but not to a new grant" {
         project: "Notes", scope: model.workspace.EditorScope { account_id: .Some(.new("home")), authorization_id: "3" }
     }
     assert work.continues_draft(home) && !renewed.continues_draft(home)
-    assert !DraftKey { thread: "a", ..work.clone() }.continues_draft(home)
+    assert !DraftKey { thread: .Some(.new("a")), ..work.clone() }.continues_draft(home)
 }

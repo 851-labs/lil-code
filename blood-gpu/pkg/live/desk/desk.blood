@@ -243,14 +243,14 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.window.App, intent: mode
             return Handled { deliveries: [.Everyone], rest: .Some(.Send(.AddProject)) }
         }
         .Organize(edit) => return d.organize(d.windows[i].id, edit)
-        .LoadOlder(thread) => return Handled { errands: [.Older(model.ThreadId.new(thread))] }
+        .LoadOlder(thread) => return Handled { errands: [.Older(thread.clone())] }
         .Recover(.Refresh) if app.drafts.problem => return Handled { effects: app.perform(.RetrySave) }
         .Recover(.Refresh | .Reconnect) => {
             app.notice = .None
             return Handled { deliveries: [.Everyone], errands: [.Connect] }
         }
         .Select(thread) => {
-            let id = model.ThreadId.new(thread)
+            let id = thread.clone() ?? model.ThreadId {}
             let (project, account) = d.home(d.windows[i], id)
             let same = d.windows[i].goes_to(project, account)
             if same {

@@ -132,7 +132,7 @@ test "drafts that were read for another client are not shown" {
         let (state, _) = d.show(window, p.app, 0)
         let _ = p.app.apply(move state)
         assert p.app.state.locked == (scope.client == "c")
-        assert p.app.drafts.input("").text == (if scope.client == "c" { "" } else { "d" })
+        assert p.app.drafts.input(.None).text == (if scope.client == "c" { "" } else { "d" })
     }
 }
 
@@ -144,7 +144,7 @@ test "a message that waits for its save can't undo what was typed when the windo
     assert d.handle(window, mut p.app, running[0], 0).errands.len() == 1
     assert p.app.perform(.Send).len() == 1
     let _ = p.app.perform(.Write("Next"))
-    let left = d.handle(window, mut p.app, .Send(.Select("t")), 0)
+    let left = d.handle(window, mut p.app, .Send(.Select(.Some(.new("t")))), 0)
     assert left.errands.len() == 1 && left.errands[0] is .Save { window: w, .. } && w.fresh.text == "Next"
     for effect in p.app.perform(.Saved { ok: true }) {
         for errand in d.handle(window, mut p.app, effect, 0).errands {
@@ -189,7 +189,8 @@ test "opening another account’s conversation moves the window and leaves the d
         e is .Save { scope, window: w, .. } && scope == at("work") && w.fresh.text == "unsent"
     })
     d.play(window, mut p, [])
-    assert p.app.selected == "t" && p.app.state.account_id == .Some(.new("home")) && p.app.drafts.input("").text.is_empty()
+    assert p.app.selected == .Some(.new("t")) && p.app.state.account_id == .Some(.new("home"))
+        && p.app.drafts.input(.None).text.is_empty()
     assert p.errands.view_of().any({ e => e is .Open(shown) && shown.threads == [model.ThreadId.new("t")] })
 }
 
@@ -204,7 +205,7 @@ test "changing the account of a new conversation brings its text, without its ac
             id: p.app.drafts.value.id.clone(), fresh: model.workspace.SavedDraft { text: "older" }
         }]
     )
-    assert p.app.drafts.input("").text == "unsent" && p.app.state.account_id == .Some(.new("home"))
+    assert p.app.drafts.input(.None).text == "unsent" && p.app.state.account_id == .Some(.new("home"))
     // The text that was there is kept, and offered.
     assert p.errands.view_of().any({ e =>
         e is .Save { scope, window: w, .. } && scope == at("home") && w.fresh.text == "older"
@@ -225,7 +226,7 @@ test "answers find the window and the request that asked" {
     }))
     assert found.len() == 1 && found[0] is .Act { window: to, .. } && to == window
     for delivery in found { if delivery is .Act { action, .. } { let _ = p.app.perform(action.clone()) } }
-    assert !p.app.busy() && p.app.drafts.input("").text.is_empty()
+    assert !p.app.busy() && p.app.drafts.input(.None).text.is_empty()
     assert d.hear(.Answer(.Conversation { ticket, result: .Err(.Changed) })).0.is_empty()
 }
 
@@ -261,7 +262,7 @@ test "a closed window’s unsent text can be reopened once" {
     let third = d.reopen(first) ?? first
     let again = Played { app: new_app() }
     d.play(third, mut again, [left])
-    assert third != first && again.app.drafts.input("").text == "left behind" && !d.can_reopen(first)
+    assert third != first && again.app.drafts.input(.None).text == "left behind" && !d.can_reopen(first)
 }
 
 test "a window waits while a folder is added, then goes there with its text" {
@@ -296,7 +297,7 @@ test "a window waits while a folder is added, then goes there with its text" {
     d.play(window, mut p, [])
     assert p.app.state.project_id == .Some(.new("p")) && p.app.state.project_available
         && p.app.state.project_binding == "1:2"
-    assert !p.app.state.choosing_project && p.app.drafts.input("").text == "unsent"
+    assert !p.app.state.choosing_project && p.app.drafts.input(.None).text == "unsent"
 }
 
 test "a folder the server refuses leaves the window where it was, with the reason" {
@@ -357,11 +358,11 @@ test "a conversation without an account stays open" {
     let w = snapshot()?
     w.threads[0].account_id = .None
     let _ = d.hear(.Snapshot(w))
-    let _ = d.handle(window, mut p.app, .Send(.Select("t")), 0)
+    let _ = d.handle(window, mut p.app, .Send(.Select(.Some(.new("t")))), 0)
     // Its drafts arrive before the window is drawn again.
     d.play(window, mut p, [])
     let (state, _) = d.show(window, p.app, 0)
-    assert state.selected == "t" && state.account_id is .None
+    assert state.selected == .Some(.new("t")) && state.account_id is .None
 }
 
 test "a window that goes away saves its last letters, even while an older save is running" {
@@ -416,7 +417,7 @@ test "an answer goes to the server only for the exact request that was shown" {
     }
     let details = page.review(true, 1000).details
     let request = model.workspace.ConversationRequest {
-        thread: "t", action: .Decide { approval: "a", details: details.clone(), allow: true }
+        thread: .Some(.new("t")), action: .Decide { approval: "a", details: details.clone(), allow: true }
     }
     let job = try w.job(.new(1), request, scope, 1000)
     assert job is .Ok(.Decide { details: sent, allow: true, .. }) && sent == details

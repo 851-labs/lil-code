@@ -32,12 +32,14 @@ priv fn entry_of(s: model.workspace.ConnectedState, id: str) -> model.conversati
 test "a snapshot keeps the window's own text and selection" {
     let state = page("")
     state.threads = [model.workspace.ConversationRow { id: .new("one"), title: "One", model: "Fast" }]
-    let app = App.connect(state.clone(), WindowDrafts.new(model.workspace.SavedWindow { selected: "one" }, false))
+    let app = App.connect(
+        state.clone(), WindowDrafts.new(model.workspace.SavedWindow { selected: .Some(.new("one")) }, false)
+    )
     let _ = app.perform(.Write("Unsent"))
-    state.selected = ""
+    state.selected = .None
     state.threads[0].messages = [.Notice { id: "n", text: "Stopped" }]
     let _ = app.apply(state)
-    assert app.selected == "one" && app.draft().text == "Unsent" && app.draft().identity.model == "Fast"
+    assert app.selected == .Some(.new("one")) && app.draft().text == "Unsent" && app.draft().identity.model == "Fast"
     assert app.current() is .Some(c) && c.entries[0].id == "status/n"
     assert app.accounts[0].models == ["Default", "Fast"]
 }

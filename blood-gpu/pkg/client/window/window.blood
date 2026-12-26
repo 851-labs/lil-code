@@ -121,7 +121,7 @@ priv fn Window.heed_settings(mut w: Window) {
     w.sidebar.show_timestamps(to.timestamps, w.work.app)
 }
 /// Whether the window shows a new conversation.
-fn Window.is_fresh(w: Window) -> bool { w.work.app.selected.is_empty() }
+fn Window.is_fresh(w: Window) -> bool { w.work.app.selected is .None }
 /// What the Mac shows as the window's title.
 pub fn Window.title(w: Window) -> str {
     "${if w.project().is_empty() { "" } else { "${w.project()} / " }}${w.thread()} — Miso"
@@ -166,7 +166,7 @@ pub fn Window.sync(mut w: Window, mut cmds: ui.Cmds<Msg>) {
     }
     w.tell(switched)
     if sent is .Some(_) { w.latest(cmds) }
-    if switched && was.is_empty() != w.is_fresh() { w.turned = .Some(now) }
+    if switched && (was is .None) != w.is_fresh() { w.turned = .Some(now) }
     // A new conversation has no inspector.
     if w.is_fresh() && w.panes.info {
         w.panes.info = false
@@ -229,7 +229,7 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             w.latest(cmds)
         }
         .Stop => w.perform(.Stop, mut cmds)
-        .Retry => w.perform(.Retry(.new(w.work.app.selected)), mut cmds)
+        .Retry => if w.work.app.selected.clone() is .Some(id) { w.perform(.Retry(id), mut cmds) }
         .Latest => w.latest(cmds)
         .Review => {
             w.latest(cmds)

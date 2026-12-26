@@ -3,8 +3,8 @@
 namespace model.workspace
 
 pub struct ConversationRequest {
-    /// Empty for a new conversation.
-    pub thread: str
+    /// Without one it starts a new conversation.
+    pub thread: Option<model.ThreadId>
     pub action: RequestAction
 }
 pub enum RequestAction {

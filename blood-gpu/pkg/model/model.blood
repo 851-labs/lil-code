@@ -7,6 +7,8 @@ namespace model
 @derive(Eq, Hash, std.Json) @std.Json(transparent) pub struct ThreadId { pub text: str = "" }
 pub fn ThreadId.new(text: str) -> ThreadId { ThreadId { text: text.clone() } }
 pub fn ThreadId.is_empty(id: ThreadId) -> bool { id.text.is_empty() }
+/// Like `ProjectId.known`.
+pub fn ThreadId.known(id: ThreadId) -> Option<ThreadId> { if id.is_empty() { .None } else { .Some(id.clone()) } }
 
 /// One message and everything the agent did about it.
 @derive(Eq, Hash, std.Json) @std.Json(transparent) pub struct TurnId { pub text: str = "" }

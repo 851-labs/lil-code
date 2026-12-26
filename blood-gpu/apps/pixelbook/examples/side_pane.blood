@@ -78,7 +78,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
                 .Timestamps(_) | .Nothing => false
             }
             // There is no composer here to go on in.
-            if writes && !s.data.work.app.selected.is_empty() {
+            if writes && s.data.work.app.selected is .Some(_) {
                 c.scope(|move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut c =>
                     s.sidebar.take_keyboard(mut c)
                 }

@@ -54,7 +54,7 @@ test "a sample window can open every conversation, and offers the branches of it
     let app = model.window.App.sample(MockClient {})
     for id in [c.id.clone() for c in app.threads] {
         let _ = app.perform(.Choose(.Select(id.clone())))
-        assert app.selected == id.text && app.current().is_some()
+        assert app.selected == .Some(id.clone()) && app.current().is_some()
         if app.current() is .Some(c) { assert c.id == id && c.project == app.project }
     }
     for project in app.projects.clone() {

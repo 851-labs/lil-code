@@ -78,7 +78,7 @@ pub struct ConnectedState {
     /// A read-only page can still navigate, scroll, search and load earlier messages.
     pub browsing: bool = false
     pub threads: Vec<ConversationRow> = []
-    pub selected: str = ""
+    pub selected: Option<model.ThreadId> = .None
     pub fresh: model.conversation.Input = model.conversation.Input {}
     /// Shared only across an explicit move of the same unsent draft.
     pub fresh_identity: str = ""
@@ -143,8 +143,8 @@ fn ConnectedState.editor_scope(s: ConnectedState) -> EditorScope {
     ChooseAccount(model.AccountId)
     ChooseHarness(model.accounts.LocalProvider)
     AddAccount
-    Select(str)
-    LoadOlder(str)
+    Select(Option<model.ThreadId>)
+    LoadOlder(model.ThreadId)
     Recover(Recovery)
     NewWindow
     ReopenDraft

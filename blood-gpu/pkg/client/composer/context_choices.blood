@@ -15,7 +15,7 @@ namespace client.composer
 
 /// Nothing when the open conversation has its place already.
 priv fn context_choices(app: model.window.App, hidden: Vec<model.ProjectId>) -> Option<ContextChoices> {
-    if !app.selected.is_empty() || app.browsing() { return .None }
+    if app.selected is .Some(_) || app.browsing() { return .None }
     let draft = app.draft()
     .Some(ContextChoices {
         key: app.draft_key(), project: project_menu(app, hidden), locked: app.connected && app.state.locked
