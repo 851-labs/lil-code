@@ -103,10 +103,9 @@ fn Api.wait(
     fail .Unconfirmed
 }
 
-test "real server: turns are steered, stopped, approved and never doubled" {
+@tag("real-server") test "real server: turns are steered, stopped, approved and never doubled" {
     provide { std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http } {
         let program = chat.connection.service.server_program()
-        if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-connection")?
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { chat.connection.service.Helper.Program(program), chat.connection.service.Secrets.Memory } {
@@ -156,10 +155,9 @@ test "real server: turns are steered, stopped, approved and never doubled" {
     }
 }
 
-test "real server: the sidebar takes each kind of edit" {
+@tag("real-server") test "real server: the sidebar takes each kind of edit" {
     provide { std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http } {
         let program = chat.connection.service.server_program()
-        if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-connection")?
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { chat.connection.service.Helper.Program(program), chat.connection.service.Secrets.Memory } {

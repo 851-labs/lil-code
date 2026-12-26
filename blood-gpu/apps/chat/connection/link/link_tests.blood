@@ -145,10 +145,9 @@ priv fn use_link(l: Link) needs { worker.Bell } fails { chat.connection.service.
     assert last.thread(thread) is .Some(_) && last.transcripts.get_cloned(thread) is .Some(t) && t.turns.len() == 2
 }
 
-test "real server: a link connects, follows and commands without the UI thread waiting, and starts a stopped server again" {
+@tag("real-server") test "real server: a link connects, follows and commands without the UI thread waiting, and starts a stopped server again" {
     provide { std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http, worker.Doorbell } {
         let program = chat.connection.service.server_program()
-        if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-connection")?
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { chat.connection.service.Helper.Program(program), chat.connection.service.Secrets.Memory } {
@@ -295,12 +294,11 @@ priv fn reply_in_pieces(l: Link) needs { worker.Bell, Cutter } fails { chat.conn
     let read = l.until() { w => w.transcripts.contains(thread) }?.transcripts.get_cloned(thread) ?? fail .Unreadable
     assert followed == read
 }
-test "real server: a reply that is followed through broken streams ends like a fresh read" {
+@tag("real-server") test "real server: a reply that is followed through broken streams ends like a fresh read" {
     provide {
         std.sys.Host, std.tasks.PoolTasks, Cutting, worker.Doorbell, chat.connection.service.Secrets.Memory
     } {
         let program = chat.connection.service.server_program()
-        if program.is_empty() { return }
         provide { chat.connection.service.Helper.Program(program) } {
             on_new_server() { l => try reply_in_pieces(l) }?
         }

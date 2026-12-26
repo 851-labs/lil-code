@@ -1,10 +1,9 @@
 /// What a retry after a restart sends.
 namespace chat.connection.sync
 
-test "real server: a message that was saved but never sent goes out later as it was" {
+@tag("real-server") test "real server: a message that was saved but never sent goes out later as it was" {
     provide { std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http } {
         let program = chat.connection.service.server_program()
-        if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-connection")?
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { chat.connection.service.Helper.Program(program), chat.connection.service.Secrets.Memory } {

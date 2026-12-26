@@ -1,17 +1,20 @@
-/// Tests against a real server. `scripts/test-live.sh` names the program to run in `MISO_BIN`.
-/// Without it they pass without checking anything. Every profile is new and disposable.
+/// Tests against a real server, each on a new disposable profile. `scripts/test-live.sh` runs them, and names the
+/// program in `MISO_BIN`. `./b test` leaves out what has the tag "real-server".
 namespace chat.connection.service
 
-fn server_program() -> str needs { std.sys.Env } { std.sys.Env.var("MISO_BIN") ?? "" }
+fn server_program() -> str needs { std.sys.Env } {
+    let program: str = std.sys.Env.var("MISO_BIN") ?? ""
+    assert !program.is_empty()
+    program
+}
 
 fn new_profile(folder: std.r#test.TempDir) -> Profile needs { std.sys.Fs } fails { Failure } {
     Profile.new("${std.sys.Fs.resolve(folder.path()) ?? ""}/profile")?
 }
 
-test "real server: a private profile starts, answers its owner and stops" {
+@tag("real-server") test "real server: a private profile starts, answers its owner and stops" {
     provide { std.sys.Host } {
         let program = server_program()
-        if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-connection")?
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { Helper.Program(program), Secrets.Memory } {
@@ -27,10 +30,9 @@ test "real server: a private profile starts, answers its owner and stops" {
     }
 }
 
-test "real server: a narrow token reads and organizes, and never runs a turn" {
+@tag("real-server") test "real server: a narrow token reads and organizes, and never runs a turn" {
     provide { std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http } {
         let program = server_program()
-        if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-connection")?
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { Helper.Program(program), Secrets.Memory } {
@@ -59,10 +61,9 @@ test "real server: a narrow token reads and organizes, and never runs a turn" {
     }
 }
 
-test "real server: a conversation is started, listed and read" {
+@tag("real-server") test "real server: a conversation is started, listed and read" {
     provide { std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http } {
         let program = server_program()
-        if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-connection")?
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { Helper.Program(program), Secrets.Memory } {
@@ -89,10 +90,9 @@ test "real server: a conversation is started, listed and read" {
     }
 }
 
-test "real server: the stream goes on from a place, and says when it is lost or the server is gone" {
+@tag("real-server") test "real server: the stream goes on from a place, and says when it is lost or the server is gone" {
     provide { std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http } {
         let program = server_program()
-        if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-connection")?
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { Helper.Program(program), Secrets.Memory } {

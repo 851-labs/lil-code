@@ -68,13 +68,12 @@ priv fn answer_and_skip(l: chat.connection.link.Link) needs { worker.Bell } fail
     assert be_asked(l, "blood-1", ["Brief"])? == "Brief summary."
     assert be_asked(l, "blood-2", [])? == "No answer."
 }
-test "real server: a question is answered, and another one skipped" {
+@tag("real-server") test "real server: a question is answered, and another one skipped" {
     provide {
         std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http,
         worker.Doorbell, chat.connection.service.Secrets.Memory
     } {
         let program = chat.connection.service.server_program()
-        if program.is_empty() { return }
         provide { chat.connection.service.Helper.Program(program) } {
             chat.connection.link.on_new_server() { l => try answer_and_skip(l) }?
         }

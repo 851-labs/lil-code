@@ -42,7 +42,7 @@ A story's `symbol` is a `kit.Symbol`. One that isn't there yet goes into `pkg/ki
 
 ```sh
 ./b check
-./b test pixelbook
+./b test apps/pixelbook
 ./b pixelbook counter --light
 ./b hot pixelbook counter          # loads every saved change
 ./b pixelbook counter --shot counter

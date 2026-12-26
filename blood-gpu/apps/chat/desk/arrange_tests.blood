@@ -101,13 +101,12 @@ priv fn replace_a_folder(
     l.link.refresh()
     let _ = l.link.until() { w => w.known.folders.len() == 1 && w.known.folders[0].is_current }?
 }
-test "real server: a folder is added once, and noticed when it is replaced" {
+@tag("real-server") test "real server: a folder is added once, and noticed when it is replaced" {
     provide {
         std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http, chat.accounts.live.Browser.Program,
         worker.Doorbell, chat.connection.service.Secrets.Memory
     } {
         let program = chat.connection.service.server_program()
-        if program.is_empty() { return }
         provide { chat.connection.service.Helper.Program(program) } {
             on_new_server() { l, home => try replace_a_folder(l, home) }?
         }
@@ -142,13 +141,12 @@ priv fn add_a_key(l: Lines, home: str) needs { std.sys.Fs, worker.Bell } fails {
     assert state.accounts.find({ a => a.id == keys[0].id }) is .Some(a) && !a.subscription && !a.needs_connection
         && state.can_send()
 }
-test "real server: a key is saved after the server was started again with its program" {
+@tag("real-server") test "real server: a key is saved after the server was started again with its program" {
     provide {
         std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http, chat.accounts.live.Browser.Program,
         worker.Doorbell, chat.connection.service.Secrets.Memory
     } {
         let program = chat.connection.service.server_program()
-        if program.is_empty() { return }
         provide { chat.connection.service.Helper.Program(program) } {
             on_new_server() { l, home => try add_a_key(l, home) }?
         }
@@ -195,13 +193,12 @@ priv fn change_a_file(l: Lines, home: str) needs {
     assert patch.files.len() == 1 && patch.files[0].path == "notes" && patch.files[0].patch.contains("+two")
         && patch.available && !patch.omitted
 }
-test "real server: branches are listed, and the files of a turn are kept for review" {
+@tag("real-server") test "real server: branches are listed, and the files of a turn are kept for review" {
     provide {
         std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http, chat.accounts.live.Browser.Program,
         worker.Doorbell, chat.connection.service.Secrets.Memory
     } {
         let program = chat.connection.service.server_program()
-        if program.is_empty() { return }
         provide { chat.connection.service.Helper.Program(program) } {
             on_new_server() { l, home => try change_a_file(l, home) }?
         }

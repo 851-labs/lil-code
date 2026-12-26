@@ -1,10 +1,11 @@
 #!/bin/sh
-# Runs the pinned compiler in this workspace: ./b check, ./b test shell. And the apps: ./b code [FOLDER] is an
-# editor, ./b file-explorer [FOLDER] shows files, ./b git a repository, ./b pixelbook and ./b miso-ui are the galleries, with ./b review [section of Miso UI ...] and
-# ./b hot [miso-ui]. ./b pictures compares all three with approved pictures. ./b style checks line lengths,
-# parameter counts, lint warnings and what each package and folder uses. ./b drive runs an app without a window for an
-# agent, see ./b drive help. ./b crash-trials ends file jobs in the middle and
-# looks for losses. ./b headers writes the headers that the engine's C and Metal share with its Blood.
+# Runs the pinned compiler in this workspace: ./b check, ./b test pkg/shell. And the apps: ./b code [FOLDER] is an
+# editor, ./b file-explorer [FOLDER] shows files, ./b git a repository, ./b pixelbook and ./b miso-ui are the
+# galleries, with ./b review [section of Miso UI ...] and ./b hot [miso-ui]. ./b pictures compares all three with
+# approved pictures. ./b style checks line lengths, parameter counts, lint warnings and what each package and folder
+# uses. ./b drive runs an app without a window for an agent, see ./b drive help.
+# ./b crash-trials ends file jobs in the middle and looks for losses. ./b headers writes the headers
+# that the engine's C and Metal share with its Blood.
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
 # Only its start builds something. The rest answers at once, and paths are the caller's.
@@ -75,7 +76,11 @@ test)
     # Some tests start small Mac programs. They stay behind every window too.
     export MISO_BACKGROUND=1
     case "$(mount)" in *miso-files*) python3 "$root/scripts/leftover_disks.py" ;; esac
-    exec "$blood" "$@"
+    shift
+    sh "$root/scripts/test-names.sh" "$@"
+    # Those with this tag need a server: scripts/test-live.sh runs them.
+    case " $* " in *" --tag "* | *" --tag="*) ;; *) set -- "$@" --skip-tag real-server ;; esac
+    exec "$blood" test "$@"
     ;;
 style)
     shift
