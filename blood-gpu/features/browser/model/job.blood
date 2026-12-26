@@ -21,16 +21,13 @@ namespace model.browser
     Lock { items: Vec<str>, on: bool }
     /// Takes back a finished job. That is a job like any other, so taking it back in turn is Redo.
     Undo(core.Ticket)
-    /// Gone for good, all of it on every volume. Only after the person said so.
-    EmptyTrash
-    Erase(Doomed)
 }
 /// What the person agreed to lose, in an alert that named it. There is no other way to make one.
 @derive(Eq) pub struct Doomed { priv paths: Vec<str> }
 pub fn Doomed.named(paths: Vec<str>) -> Doomed { Doomed { paths: paths.clone() } }
 pub fn Doomed.paths(d: Doomed) -> Vec<str> { d.paths.clone() }
 
-/// Something is in the way. The job waits for `Service.settle`.
+/// Something is in the way. The job waits for `Jobs.settle`.
 @derive(Eq) pub struct Conflict {
     pub coming: Item
     pub there: Item

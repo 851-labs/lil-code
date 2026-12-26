@@ -12,7 +12,7 @@ namespace model.browser
     /// Another number whenever its picture may be another: its contents, its size, a tag or an icon of its own.
     pub stamp: u64 = 0
     pub class: Class = Class {}
-    /// What it holds and what it takes on the disk, in bytes. Folders say nothing: `Service.measure` counts them.
+    /// What it holds and what it takes on the disk, in bytes. Folders say nothing: `Folders.measure` counts them.
     pub size: Option<u64> = .None
     pub on_disk: Option<u64> = .None
     pub times: Times = Times {}
@@ -35,7 +35,7 @@ namespace model.browser
     Alias
 }
 @derive(Copy, Eq, Show) pub enum Leads { Folder, File, Nothing }
-/// Whether a browser goes into it. An alias has to be asked: `Service.resolve`.
+/// Whether a browser goes into it. An alias has to be asked: `Folders.resolve`.
 pub fn Kind.opens(k: Kind) -> bool { k is .Folder | .Volume | .Link(.Folder) }
 
 /// `uti` names the type for the system, "public.png", and `words` for people: "PNG image".

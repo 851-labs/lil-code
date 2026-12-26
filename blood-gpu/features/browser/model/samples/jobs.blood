@@ -37,14 +37,24 @@ struct Job {
 }
 
 fn BrowserWorld.begin(mut w: BrowserWorld, work: model.browser.Work) -> core.Ticket {
+    let out = model.browser.Outcome {}
+    let steps = w.steps_of(work, mut out)
+    w.start(move steps, move out)
+}
+/// The one way to the step that deletes for good.
+fn BrowserWorld.erase(mut w: BrowserWorld, paths: Vec<str>) -> core.Ticket {
+    w.start([.Erase(path.clone()) for path in paths], model.browser.Outcome {})
+}
+priv fn BrowserWorld.start(
+    mut w: BrowserWorld, move steps: Vec<Step>, move out: model.browser.Outcome
+) -> core.Ticket {
     let ticket = w.ticket()
-    let j = Job { ticket, steps: [], of: 0 }
+    let j = Job { ticket, steps: move steps, of: 0, out: move out }
     if w.holds is .Some(why) {
-        j.out.troubles.push(model.browser.Trouble { path: "", why })
+        j.out = model.browser.Outcome { troubles: [model.browser.Trouble { path: "", why }] }
         w.end(move j)
         return ticket
     }
-    j.steps = w.steps_of(work, mut j.out)
     j.steps.reverse()
     j.of = j.steps.len()
     w.say(ticket, .Progress(j.progress()))
@@ -122,8 +132,6 @@ priv fn BrowserWorld.steps_of(
         .PutBack(items) => for path in items { steps.push(.PutBack(path.clone())) }
         .Tag(all) => for (path, tags) in all { steps.push(.Tag { path: path.clone(), tags: tags.clone() }) }
         .Lock { items, on } => for path in items { steps.push(.Lock { path: path.clone(), on }) }
-        .EmptyTrash => for i in w.shown_at(.Trash) { steps.push(.Erase(i.path.clone())) }
-        .Erase(doomed) => for path in doomed.paths() { steps.push(.Erase(path.clone())) }
         .Undo(job) => {
             let .Some(at) = w.kept.find_index({ k => k.0 == job }) else {
                 trouble(mut out, "", .Missing)

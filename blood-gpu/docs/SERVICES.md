@@ -32,6 +32,8 @@ Live and Mock run the same contract, such as `accounts/model/samples/contract.bl
 
 ## The services
 
+A `needs` row says what a function can do, so what reads, what changes and what deletes for good are services of their own in `model.browser`. The five layers over one world share their tickets, and two worlds can run beside each other.
+
 A service of a list gives the whole state once, and then typed changes. The connection reads the workspace once and follows the server's stream of changes for every feature, so the live layers of the sidebar, of conversations, of decisions, of changes and of sending have no worker of their own. Drafts have a worker, `live.drafts`, but no service: only the desk asks for them, and a gallery has no disk.
 
 | Service | Asks | Hears |
@@ -40,7 +42,11 @@ A service of a list gives the whole state once, and then typed changes. The conn
 | `model.settings.Service` | read and save preferences | the preferences, saved or not |
 | `model.files.Service` | choose a folder or files, open a link | what was chosen |
 | `model.project.Service` | open a project folder, list, read, save, rename, make and delete in it, recent projects | entries, texts, and what other programs change |
-| `model.browser.Service` | look at any folder, the Trash or a search, copy, move, rename, trash, tag and undo, open files, eject, the side bar | items in pieces and in order, news of them, how far a job is, its questions and its end |
+| `model.browser.Folders` | look at any folder, the Trash or a search, find out about a file, the side bar. It only reads | items in pieces and in order, news of them, sizes, details, places |
+| `model.browser.Jobs` | copy, move, rename, trash, put back, tag, and take a job back | how far a job is, its questions and its end |
+| `model.browser.Erase` | empty the Trash, delete for good what an alert named | the same, without questions |
+| `model.browser.Opener` | open files, eject a disk, choose the favorites | opened, ejected, or why not |
+| `model.browser.News` | everything that the four above answer, once a turn | |
 | `model.server.Service` | review, update or stop a server, answer its request | the report, or why not and the report |
 | `model.sidebar.Service` | pin, rename, order and archive conversations, make sections | the lists whenever they change, and whether an edit was taken |
 | `model.conversation.Service` | follow the conversations that windows show, read older messages | each conversation once, then new text and activity in order |

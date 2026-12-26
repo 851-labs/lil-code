@@ -13,15 +13,15 @@ pub fn contract_files() -> Vec<(str, Option<str>)> {
 
 /// Waits for what is wanted under a ticket. `rest` lets the layer work.
 priv struct Wait { heard: Vec<model.browser.Heard> = [] }
-priv fn Wait.more(mut w: Wait, rest: || -> () from { rest }) needs { model.browser.Service } {
-    let news = model.browser.Service.take()
+priv fn Wait.more(mut w: Wait, rest: || -> () from { rest }) needs { model.browser.News } {
+    let news = model.browser.News.take()
     if news.is_empty() { rest() }
     w.heard.append_move(news)
 }
 /// The first answer of a ticket that `wants` takes.
 priv fn Wait.until(
     mut w: Wait, ticket: core.Ticket, rest: || -> () from { rest }, wants: |model.browser.Event| -> bool
-) -> Option<model.browser.Event> needs { model.browser.Service } {
+) -> Option<model.browser.Event> needs { model.browser.News } {
     for _ in 0..600 {
         for i in 0..w.heard.len() {
             if w.heard[i].ticket != .Some(ticket) || !wants(w.heard[i].event) { continue }
@@ -34,8 +34,8 @@ priv fn Wait.until(
 }
 priv fn Wait.outcome(
     mut w: Wait, work: model.browser.Work, rest: || -> () from { rest }
-) -> (core.Ticket, model.browser.Outcome) needs { model.browser.Service } {
-    let t = model.browser.Service.begin(work)
+) -> (core.Ticket, model.browser.Outcome) needs { model.browser.Jobs, model.browser.News } {
+    let t = model.browser.Jobs.begin(work)
     match w.until(t, rest, { e => e is .Finished(_) }) { .Some(.Finished(o)) => (t, o.clone()), _ => (t, lost()) }
 }
 /// What no job says.
@@ -45,22 +45,24 @@ priv fn lost() -> model.browser.Outcome {
 /// Names in the order of a folder, hidden ones too.
 priv fn Wait.names(
     mut w: Wait, folder: str, rest: || -> () from { rest }
-) -> Vec<str> needs { model.browser.Service } {
-    let t = model.browser.Service.look(.Folder(folder.clone()), model.browser.Order { hidden: true })
+) -> Vec<str> needs { model.browser.Folders, model.browser.News } {
+    let t = model.browser.Folders.look(.Folder(folder.clone()), model.browser.Order { hidden: true })
     let l = model.browser.Listing.new(t)
     while l.stage is .Coming {
         let next = w.until(t, rest, { e => e is .Listed { .. } | .Failed { .. } })
         let .Some(event) = next else { return ["no answer"] }
         let _ = l.hear(model.browser.Heard { ticket: .Some(t), event })
     }
-    model.browser.Service.leave(t)
+    model.browser.Folders.leave(t)
     [model.browser.name_of(l.items[i].path) for i in l.rows.order]
 }
 priv struct Report { wrong: Vec<str> = [] }
 priv fn Report.see(mut r: Report, step: str, is_right: bool) { if !is_right { r.wrong.push(step.clone()) } }
 
 /// Goes through a throwaway folder `home` that holds `contract_files`. Returns the steps that went wrong.
-pub fn browser_story(home: str, rest: || -> () from { rest }) -> Vec<str> needs { model.browser.Service } {
+pub fn browser_story(
+    home: str, rest: || -> () from { rest }
+) -> Vec<str> needs { model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.News } {
     let r = Report {}
     let w = Wait {}
     looking(mut r, mut w, home, rest)
@@ -68,18 +70,19 @@ pub fn browser_story(home: str, rest: || -> () from { rest }) -> Vec<str> needs 
     conflicts(mut r, mut w, home, rest)
     naming(mut r, mut w, home, rest)
     trashing(mut r, mut w, home, rest)
+    erasing(mut r, mut w, home, rest)
     r.wrong
 }
 priv fn looking(
     mut r: Report, mut w: Wait, home: str, rest: || -> () from { rest }
-) needs { model.browser.Service } {
+) needs { model.browser.Folders, model.browser.Jobs, model.browser.News } {
     r.see("list", w.names("$home/in", rest) == [".dot", "a.txt", "deep", "file 9.txt", "file 10.txt"])
-    let none = model.browser.Service.look(.Folder("$home/none"), model.browser.Order {})
+    let none = model.browser.Folders.look(.Folder("$home/none"), model.browser.Order {})
     r.see("list nothing", w.until(none, rest, { _ => true }) is .Some(.Failed { why: .Missing, .. }))
-    let file = model.browser.Service.look(.Folder("$home/in/a.txt"), model.browser.Order {})
+    let file = model.browser.Folders.look(.Folder("$home/in/a.txt"), model.browser.Order {})
     r.see("list a file", w.until(file, rest, { _ => true }) is .Some(.Failed { why: .WrongKind, .. }))
     // One browser hears what a job does, and what it is about.
-    let t = model.browser.Service.look(.Folder("$home/empty"), model.browser.Order {})
+    let t = model.browser.Folders.look(.Folder("$home/empty"), model.browser.Order {})
     r.see("list an empty folder", w.until(t, rest, { e => e is .Listed { whole: true, .. } }) is .Some(_))
     let (_, made) = w.outcome(.NewFolder { into: "$home/empty", name: "", holding: [] }, rest)
     r.see("new folder", made.changes == [model.browser.Change { from: "", to: "$home/empty/untitled folder" }])
@@ -89,18 +92,18 @@ priv fn looking(
     let _ = w.outcome(.Rename([("$home/empty", "full")]), rest)
     r.see("a folder that goes elsewhere", w.until(t, rest, { e => e is .Went(_) }) == .Some(.Went("$home/full")))
     let _ = w.outcome(.Rename([("$home/full", "empty")]), rest)
-    model.browser.Service.leave(t)
+    model.browser.Folders.leave(t)
     let _ = w.outcome(.Trash(["$home/empty/untitled folder"]), rest)
-    let found = model.browser.Service.resolve("../in/deep", "$home/out")
+    let found = model.browser.Folders.resolve("../in/deep", "$home/out")
     r.see("resolve", w.until(found, rest, { _ => true }) is .Some(.Found(i)) && i.path == "$home/in/deep")
-    let size = model.browser.Service.measure("$home/in")
+    let size = model.browser.Folders.measure("$home/in")
     r.see("measure", w.until(size, rest, { _ => true }) is .Some(.Measured { size: 17, items: 7, .. }))
-    let details = model.browser.Service.details("$home/in/a.txt")
+    let details = model.browser.Folders.details("$home/in/a.txt")
     r.see("details", w.until(details, rest, { _ => true }) is .Some(.Details(d)) && d.item.size == .Some(1))
 }
 priv fn copying(
     mut r: Report, mut w: Wait, home: str, rest: || -> () from { rest }
-) needs { model.browser.Service } {
+) needs { model.browser.Folders, model.browser.Jobs, model.browser.News } {
     let (t, o) = w.outcome(.Copy { items: ["$home/in/deep", "$home/in/file 9.txt"], into: "$home/empty" }, rest)
     r.see("copy", o.troubles.is_empty() && o.undoes && w.names("$home/empty/deep", rest) == ["one.txt", "two.txt"])
     let (back, _) = w.outcome(.Undo(t), rest)
@@ -130,45 +133,45 @@ priv fn copying(
 /// Moves both of `in` to `out`, where they are too, and gives the job with its first question.
 priv fn Wait.ask(
     mut w: Wait, work: model.browser.Work, rest: || -> () from { rest }
-) -> (core.Ticket, Option<model.browser.Conflict>) needs { model.browser.Service } {
-    let t = model.browser.Service.begin(work)
+) -> (core.Ticket, Option<model.browser.Conflict>) needs { model.browser.Jobs, model.browser.News } {
+    let t = model.browser.Jobs.begin(work)
     let first = w.until(t, rest, { e => e is .Asks(_) | .Finished(_) })
     if first is .Some(.Asks(c)) { (t, .Some(c.clone())) } else { (t, .None) }
 }
 priv fn Wait.finish(
     mut w: Wait, t: core.Ticket, rest: || -> () from { rest }
-) -> model.browser.Outcome needs { model.browser.Service } {
+) -> model.browser.Outcome needs { model.browser.News } {
     match w.until(t, rest, { e => e is .Finished(_) }) { .Some(.Finished(o)) => o.clone(), _ => lost() }
 }
 priv fn conflicts(
     mut r: Report, mut w: Wait, home: str, rest: || -> () from { rest }
-) needs { model.browser.Service } {
+) needs { model.browser.Folders, model.browser.Jobs, model.browser.News } {
     let both: Vec<str> = ["$home/in/a.txt", "$home/in/deep"]
     let copy: model.browser.Work = .Copy { items: both.clone(), into: "$home/out" }
     let (skip, asked) = w.ask(copy, rest)
     r.see("asks", asked is .Some(c) && c.coming.path == "$home/in/a.txt" && c.there.path == "$home/out/a.txt" && !c.merges
         && c.there.size == .Some(7) && c.more == 1)
-    model.browser.Service.settle(skip, .Skip, true)
+    model.browser.Jobs.settle(skip, .Skip, true)
     r.see("skip all", !w.finish(skip, rest).undoes && w.names("$home/out", rest) == ["a.txt", "deep"])
     let (keep, _) = w.ask(copy, rest)
-    model.browser.Service.settle(keep, .KeepBoth, true)
+    model.browser.Jobs.settle(keep, .KeepBoth, true)
     let _ = w.finish(keep, rest)
     r.see("keep both", w.names("$home/out", rest) == ["a 2.txt", "a.txt", "deep", "deep 2"])
     let (_, _) = w.outcome(.Undo(keep), rest)
     let (swap, _) = w.ask(copy, rest)
-    model.browser.Service.settle(swap, .Replace, false)
+    model.browser.Jobs.settle(swap, .Replace, false)
     let second = w.until(swap, rest, { e => e is .Asks(_) })
     r.see("asks about a folder", second is .Some(.Asks(c)) && c.merges)
-    model.browser.Service.settle(swap, .Stop, false)
+    model.browser.Jobs.settle(swap, .Stop, false)
     let stopped = w.finish(swap, rest)
     r.see("replace, then stop", stopped.stopped && stopped.undoes && w.size("$home/out/a.txt", rest) == 1)
     let (_, _) = w.outcome(.Undo(swap), rest)
     r.see("undo a replacement", w.size("$home/out/a.txt", rest) == 7 && w.names("$home/out", rest) == ["a.txt", "deep"])
     let (merge, _) = w.ask(.Move { items: ["$home/in/deep"], into: "$home/out" }, rest)
-    model.browser.Service.settle(merge, .Merge, false)
+    model.browser.Jobs.settle(merge, .Merge, false)
     let inside = w.until(merge, rest, { e => e is .Asks(_) })
     r.see("asks in a merge", inside is .Some(.Asks(c)) && c.there.path == "$home/out/deep/two.txt")
-    model.browser.Service.settle(merge, .Replace, false)
+    model.browser.Jobs.settle(merge, .Replace, false)
     let _ = w.finish(merge, rest)
     r.see("merge", w.names("$home/out/deep", rest) == ["one.txt", "two.txt"] && w.size("$home/out/deep/two.txt", rest) == 3)
     r.see("the merged folder goes", !w.names("$home/in", rest).contains("deep"))
@@ -176,18 +179,18 @@ priv fn conflicts(
     r.see("undo a merge", w.names("$home/in/deep", rest) == ["one.txt", "two.txt"]
         && w.names("$home/out/deep", rest) == ["two.txt"] && w.size("$home/out/deep/two.txt", rest) == 9)
     let (stop, _) = w.ask(copy, rest)
-    model.browser.Service.stop(stop)
+    model.browser.Jobs.stop(stop)
     r.see("cancel", w.finish(stop, rest).stopped && w.names("$home/out", rest) == ["a.txt", "deep"])
 }
 priv fn Wait.size(
     mut w: Wait, path: str, rest: || -> () from { rest }
-) -> u64 needs { model.browser.Service } {
-    let t = model.browser.Service.details(path)
+) -> u64 needs { model.browser.Folders, model.browser.News } {
+    let t = model.browser.Folders.details(path)
     match w.until(t, rest, { _ => true }) { .Some(.Details(d)) => d.item.size ?? 0, _ => 0 }
 }
 priv fn naming(
     mut r: Report, mut w: Wait, home: str, rest: || -> () from { rest }
-) needs { model.browser.Service } {
+) needs { model.browser.Folders, model.browser.Jobs, model.browser.News } {
     let (t, _) = w.outcome(.Rename([("$home/in/file 9.txt", "file 10.txt"), ("$home/in/file 10.txt", "file 9.txt")]), rest)
     r.see("two change places", w.size("$home/in/file 9.txt", rest) == 3 && w.size("$home/in/file 10.txt", rest) == 4)
     let (_, _) = w.outcome(.Undo(t), rest)
@@ -204,7 +207,7 @@ priv fn naming(
     let (_, _) = w.outcome(.Undo(tag), rest)
     r.see("undo a tag", w.tags("$home/in/a.txt", rest).is_empty())
     let (_, _) = w.outcome(.Alias { items: ["$home/in/deep"], into: "$home/in" }, rest)
-    let found = model.browser.Service.resolve("$home/in/deep alias", "")
+    let found = model.browser.Folders.resolve("$home/in/deep alias", "")
     r.see("an alias", w.until(found, rest, { _ => true }) is .Some(.Found(i)) && i.path == "$home/in/deep")
     let (_, _) = w.outcome(.Compress(["$home/in/deep"]), rest)
     r.see("compress", w.names("$home/in", rest).contains("deep.zip"))
@@ -212,21 +215,21 @@ priv fn naming(
 }
 priv fn Wait.tags(
     mut w: Wait, path: str, rest: || -> () from { rest }
-) -> Vec<model.browser.Tag> needs { model.browser.Service } {
-    let t = model.browser.Service.details(path)
+) -> Vec<model.browser.Tag> needs { model.browser.Folders, model.browser.News } {
+    let t = model.browser.Folders.details(path)
     match w.until(t, rest, { _ => true }) { .Some(.Details(d)) => d.item.tags.clone(), _ => [] }
 }
 priv fn trashing(
     mut r: Report, mut w: Wait, home: str, rest: || -> () from { rest }
-) needs { model.browser.Service } {
+) needs { model.browser.Folders, model.browser.Jobs, model.browser.News } {
     let (t, o) = w.outcome(.Trash(["$home/in/a.txt"]), rest)
     let there = if o.changes.len() == 1 { o.changes[0].to.clone() } else { "" }
     r.see("trash", !there.is_empty() && !w.names("$home/in", rest).contains("a.txt"))
-    let look = model.browser.Service.look(.Trash, model.browser.Order {})
+    let look = model.browser.Folders.look(.Trash, model.browser.Order {})
     let has = w.until(look, rest, { e => e is .Listed { whole: true, .. } })
     r.see("in the Trash", has is .Some(.Listed { items, .. })
         && items.any({ i => i.path == there && i.origin == .Some("$home/in/a.txt") }))
-    model.browser.Service.leave(look)
+    model.browser.Folders.leave(look)
     let (_, back) = w.outcome(.PutBack([there.clone()]), rest)
     r.see("put back", back.troubles.is_empty() && w.names("$home/in", rest).contains("a.txt"))
     let (_, gone) = w.outcome(.Undo(t), rest)
@@ -235,12 +238,17 @@ priv fn trashing(
     let (_, held) = w.outcome(.Trash(["$home/in/a.txt"]), rest)
     r.see("a locked file stays", held.troubles == [model.browser.Trouble { path: "$home/in/a.txt", why: .Locked }])
     let (_, _) = w.outcome(.Undo(lock), rest)
+}
+/// The only part that deletes for good.
+priv fn erasing(
+    mut r: Report, mut w: Wait, home: str, rest: || -> () from { rest }
+) needs { model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.News } {
     let (last, _) = w.outcome(.Trash(["$home/in/a.txt"]), rest)
-    let (_, empty) = w.outcome(.EmptyTrash, rest)
+    let empty = w.finish(model.browser.Erase.empty_trash(), rest)
     r.see("empty the Trash", !empty.undoes && empty.troubles.is_empty())
     let (_, never) = w.outcome(.Undo(last), rest)
     r.see("nothing comes back from an empty Trash", !never.undoes && !w.names("$home/in", rest).contains("a.txt"))
-    let (_, erased) = w.outcome(.Erase(model.browser.Doomed.named(["$home/in/file 9.txt"])), rest)
+    let erased = w.finish(model.browser.Erase.erase(model.browser.Doomed.named(["$home/in/file 9.txt"])), rest)
     r.see("erase", !erased.undoes && erased.changes == [model.browser.Change { from: "$home/in/file 9.txt", to: "" }]
         && !w.names("$home/in", rest).contains("file 9.txt"))
 }
@@ -254,43 +262,45 @@ test "the mock keeps the contract" {
         }
     }
     let held = std.sync.Mutex.new(move world)
-    let wrong = provide { BrowserMock(held) } { browser_story("/Home/kim") { => () } }
+    let wrong = provide { MockFolders(held), MockJobs(held), MockErase(held), MockNews(held) } {
+        browser_story("/Home/kim") { => () }
+    }
     let _ = std.sync.Mutex.into_inner(move held)
     assert wrong == []
 }
 
 /// What came under a ticket since the last call.
-priv fn heard(ticket: core.Ticket) -> Vec<model.browser.Event> needs { model.browser.Service } {
-    [h.event.clone() for h in model.browser.Service.take() if h.ticket == .Some(ticket)]
+priv fn heard(ticket: core.Ticket) -> Vec<model.browser.Event> needs { model.browser.News } {
+    [h.event.clone() for h in model.browser.News.take() if h.ticket == .Some(ticket)]
 }
 test "the sample home has places, tags, a disk to eject and something to put back" {
     let held = std.sync.Mutex.new(BrowserWorld.sample())
-    provide { BrowserMock(held) } {
-        model.browser.Service.places()
-        let news = model.browser.Service.take()
+    provide { MockFolders(held), MockOpener(held), MockNews(held) } {
+        model.browser.Folders.places()
+        let news = model.browser.News.take()
         let .Places { places, homes } = news[0].event else { assert false }
         assert places.any({ p => p.ejects && p.title == "Backup" }) && places.any({ p => p.section is .Tags })
         assert homes.home == "/Home/sam" && places.any({ p => p.spot == .Folder("/Home/sam/Downloads") })
-        let tag = heard(model.browser.Service.look(.Tag("Blue"), model.browser.Order {}))
+        let tag = heard(model.browser.Folders.look(.Tag("Blue"), model.browser.Order {}))
         assert tag[0] is .Listed { items, whole: true, .. } && items.len() == 1 && items[0].title == "Travel"
-        let trash = heard(model.browser.Service.look(.Trash, model.browser.Order {}))
+        let trash = heard(model.browser.Folders.look(.Trash, model.browser.Order {}))
         assert trash[0] is .Listed { items: old, .. } && old.len() == 1
             && old[0].origin == .Some("/Home/sam/Desktop/Old notes.txt")
         let query = model.browser.Query { words: "soup" }
-        let found = heard(model.browser.Service.look(.Search(query), model.browser.Order {}))
+        let found = heard(model.browser.Folders.look(.Search(query), model.browser.Order {}))
         assert found[0] is .Listed { items: soups, .. } && soups.len() == 1
-        assert heard(model.browser.Service.eject("/Volumes/Backup")) == [.Ejected]
-        assert heard(model.browser.Service.eject("/")) == [.Failed { path: "/", why: .WrongKind }]
+        assert heard(model.browser.Opener.eject("/Volumes/Backup")) == [.Ejected]
+        assert heard(model.browser.Opener.eject("/")) == [.Failed { path: "/", why: .WrongKind }]
     }
     let _ = std.sync.Mutex.into_inner(move held)
 }
 test "a slow job waits, and a browser hears what other programs do" {
     let held = std.sync.Mutex.new(BrowserWorld.sample())
-    provide { BrowserMock(held) } {
+    provide { MockFolders(held), MockJobs(held), MockNews(held) } {
         held.with { mut w => w.is_slow = true }
-        let look = model.browser.Service.look(.Folder("/Home/sam/Desktop"), model.browser.Order {})
-        let _ = model.browser.Service.take()
-        let job = model.browser.Service.begin(.Trash(["/Home/sam/Desktop/To do.txt"]))
+        let look = model.browser.Folders.look(.Folder("/Home/sam/Desktop"), model.browser.Order {})
+        let _ = model.browser.News.take()
+        let job = model.browser.Jobs.begin(.Trash(["/Home/sam/Desktop/To do.txt"]))
         let first = heard(job)
         assert first.len() == 1 && first[0] is .Progress(model.browser.Progress { items: 0, of_items: 1, .. })
         held.with { mut w => w.go_on() }
@@ -299,7 +309,7 @@ test "a slow job waits, and a browser hears what other programs do" {
         held.with { mut w => w.write("/Home/sam/Desktop/new.txt", "new") }
         let news = heard(look)
         assert news.len() == 1 && news[0] is .Changed { now, .. } && now[0].title == "new.txt"
-        model.browser.Service.leave(look)
+        model.browser.Folders.leave(look)
         held.with { mut w => w.remove("/Home/sam/Desktop/new.txt") }
         assert heard(look).is_empty()
     }
