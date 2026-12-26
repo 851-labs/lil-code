@@ -18,7 +18,9 @@ priv fn output(mut t: std.Tape) -> str {
 priv const KEYS: [ui.KeyIn; 8] = [.Up, .Down, .PageUp, .PageDown, .Home, .End, .Enter, .Escape]
 
 /// What a person does with the mouse and the keys. `held` says whether the button is down.
-priv fn act<S: ui.App<M>, M: std.Clone>(mut t: std.Tape, mut d: kit.testing.Desk<S, M>, w: f32, h: f32, mut held: bool) {
+priv fn act<S: ui.App<M>, M: std.Clone>(
+    mut t: std.Tape, mut d: kit.testing.Desk<S, M>, w: f32, h: f32, mut held: bool
+) {
     let (x, y) = (t.pick(w.to_u64()).to_f32(), t.pick(h.to_u64() + 80).to_f32() - 40.0)
     match t.pick(7) {
         0 => if !held {
