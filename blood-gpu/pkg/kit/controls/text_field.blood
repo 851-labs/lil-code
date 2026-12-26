@@ -9,6 +9,8 @@ pub struct Field {
     pub prompt: str = ""
     /// What is wrong with the text. It colors the edge, and VoiceOver says it. `field_note` shows the words.
     pub problem: str = ""
+    /// From the edge to the text.
+    pub side: f32 = FIELD_SIDE
     pub use: Use = Use {}
 }
 
@@ -61,13 +63,13 @@ pub fn text_field<Msg>(
         let ink = p.shade(DIM)
         let words = if value.is_empty() { o.prompt } else { value }
         if o.use.enabled {
-            let st = field_words(mut v, value.is_empty(), h, p)
+            let st = field_words(mut v, value.is_empty(), o.pad(p), p)
             v.field("field", o.prompt, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
             v.describe_name(field_name(label, o.prompt))
             if !o.problem.is_empty() { v.describe_help(field_name(label, o.prompt), o.problem) }
         } else {
             v.stack(
-                "field", ui.Box { h: .Fill, style: v.style(ui.Style { pad: p.field_pad(h), clip_children: true }) }
+                "field", ui.Box { h: .Fill, style: v.style(ui.Style { pad: o.pad(p), clip_children: true }) }
             ) { mut v =>
                 v.describe_role(.TextField)
                 v.describe_name(field_name(label, o.prompt))
@@ -95,7 +97,7 @@ pub fn owned_field<Msg>(
     v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(h), style: box }) { mut v =>
         field_face(mut v, f, o.w, h, p)
         field_problem(mut v, o.problem, o.w, h, p)
-        let st = field_words(mut v, field.value.is_empty(), h, p)
+        let st = field_words(mut v, field.value.is_empty(), o.pad(p), p)
         v.text_field("field", o.prompt, field, ui.FieldSpec { w: .Fill, h: .Fill, style: st }) { move c =>
             send(.Edit(move c))
         }
@@ -113,8 +115,11 @@ fn Palette.field_pad(p: Palette, h: f32) -> ui.Insets {
     ui.Insets { left: FIELD_SIDE, top, right: FIELD_SIDE, bottom: h - top - line }
 }
 
-priv fn field_words<Msg>(mut v: ui.View<Msg>, empty: bool, h: f32, p: Palette) -> ui.StyleId {
-    let pad = p.field_pad(h)
+priv fn Field.pad(o: Field, p: Palette) -> ui.Insets {
+    ui.Insets { left: o.side, right: o.side, ..p.field_pad(o.height(p)) }
+}
+
+priv fn field_words<Msg>(mut v: ui.View<Msg>, empty: bool, pad: ui.Insets, p: Palette) -> ui.StyleId {
     bare_field(mut v, if empty { p.secondary } else { p.label }, pad, p)
 }
 

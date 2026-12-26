@@ -95,7 +95,7 @@ impl ui.App<PageMsg> for Page {
             // Under the tree, where only the keyboard finds it.
             v.button_box("beside", "Beside", .Fixed(80.0), .Fixed(24.0), ui.StyleId.none(), .Beside)
             v.scope("tree", |move m: Msg| -> PageMsg { .Tree(move m) }) { mut v =>
-                s.tree.draw(s.carry, kit.palette(false), mut v, W, H)
+                s.tree.draw(s.carry, kit.palette(false), mut v, v.vp().w, v.vp().h)
             }
             s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
         }
@@ -366,4 +366,27 @@ test "a new name can have folders, an old one can't, and nothing isn't a name" {
     assert d.shows("A name can’t have a slash.")
     d.key(.Escape)
     assert d.page.said.len() == 2
+}
+/// A deep and long name in the least width that a side bar has, in the last row or in the first.
+priv fn wrong_name(at: str) -> kit.testing.Desk<Page, PageMsg> {
+    let s = State.new("Files", Options {})
+    let long = "a-name-that-no-narrow-side-bar-has-room-for"
+    s.fill(.None, files(["a", long.clone(), "z"]))
+    let d = kit.testing.Desk.open(170.0, 3.0 * 24.0, Page { tree: move s })
+    d.click(at)
+    d.key(.Enter)
+    d.key(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    d.kind(long)
+    d.key(.Enter)
+    d.frames(4)
+    move d
+}
+test "what is wrong with a long name stays in sight next to its row, in the first and in the last" {
+    for (at, below) in [("a", true), ("z", false)] {
+        let d = wrong_name(at)
+        let r = d.place("This name is already here.")
+        assert r.x >= 0.0 && r.x + r.w <= 170.0 && r.y >= 0.0 && r.y + r.h <= 72.0
+        // Its row isn't covered.
+        assert if below { r.y >= 24.0 } else { r.y + r.h <= 48.0 }
+    }
 }

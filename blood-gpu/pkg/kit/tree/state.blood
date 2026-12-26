@@ -302,13 +302,15 @@ priv fn State.judge(mut s: State) {
     let problem = s.fault(e)
     s.edit = .Some(Edit { what: e.what, field: e.field.clone(), seen: e.seen, problem: move problem })
 }
+/// A long name isn't said again, so that what is wrong with it stays short. It stands in the field.
+priv fn called(name: str) -> str { if name.len() > 20 { "This name" } else { "“$name”" } }
 priv fn State.fault(s: State, e: Edit) -> str {
     let name = e.field.value.trim()
-    if name == "." || name == ".." { return "“$name” can’t be a name." }
+    if name == "." || name == ".." { return "${called(name)} can’t be a name." }
     if name.contains("/") {
         if e.what is .Old(_) || !s.o.paths { return "A name can’t have a slash." }
         if name.split("/").any({ part => part.trim().is_empty() || part == "." || part == ".." }) {
-            return "“$name” can’t be a path."
+            return "${called(name)} can’t be a path."
         }
     }
     // Something new without a name is given up instead.
@@ -318,7 +320,7 @@ priv fn State.fault(s: State, e: Edit) -> str {
     }
     let small = std.text.lower(name)
     for k in s.nodes.all[folder].kids {
-        if k != own && std.text.lower(s.nodes.all[k].node.name) == small { return "“$name” is already here." }
+        if k != own && std.text.lower(s.nodes.all[k].node.name) == small { return "${called(name)} is already here." }
     }
     ""
 }
