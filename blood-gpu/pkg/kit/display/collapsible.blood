@@ -1,0 +1,139 @@
+/// A title that opens what is under it, alone or in an accordion with others.
+namespace kit
+
+pub struct Collapsible {
+    pub open: bool = false
+    /// Before the title.
+    pub symbol: Symbol = .None
+    /// Quiet words at the end of the line: how many there are, or what is chosen inside.
+    pub detail: str = ""
+    pub use: Use = Use {}
+}
+
+priv const FOLD_HEAD: f32 = 32.0
+priv const FOLD_CHEVRON: f32 = 16.0
+
+/// The title is one button over the whole line. The right arrow key opens and the left one closes, as in a Mac
+/// outline. `body` is drawn only while some of it shows; what is under it moves along as the page opens, and a press
+/// on the way turns it around with the speed it has.
+@inline
+pub fn collapsible<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, title: str, c: Collapsible, p: Palette, move msg: Msg,
+    body: |mut ui.View<Msg>| -> ()
+) {
+    let all = v.open_col(key, ui.Box {})
+    fold_head(mut v, title, c, p, move msg)
+    let shown = fold_shown(mut v, c.open)
+    if shown > 0.0 {
+        let g = open_fold(mut v, shown, c.open, p)
+        body(mut v)
+        close_fold(mut v, move g)
+    }
+    v.end(move all)
+}
+
+priv fn fold_head<Msg: std.Clone>(mut v: ui.View<Msg>, title: str, c: Collapsible, p: Palette, move msg: Msg) {
+    let id = touch_id(v.scope_id().child("head"))
+    let f = feel(mut v, id, c.use, p)
+    let look = ui.Style {
+        radius: RADIUS_CONTROL, squircle: true, focus_for: id
+        bg: .Some(if f.press { p.press } else if f.hover { p.hover } else { ui.Color.clear() })
+    }
+    v.stack("head", ui.Box { h: .Fixed(FOLD_HEAD), style: v.style(look) }) { mut v =>
+        let turn = v.spring("turn", flag(c.open), THROW)
+        let other = msg.clone()
+        touch(mut v, title, c.use, move msg)
+        v.describe_role(.Disclosure)
+        let state = if c.open { ui.EXPANDED } else { ui.COLLAPSED }
+        v.describe(state | (if c.use.enabled { 0u8 } else { ui.DISABLED }), c.detail)
+        if c.use.enabled { v.on_key(if c.open { .Left } else { .Right }, ui.Mods {}, move other) }
+        let pad = ui.Insets.xy(SPACE_S, 0.0)
+        v.row("line", ui.Box { h: .Fill, gap: 6.0, align: .Center, pad }) { mut v =>
+            v.stack("arrow", ui.Box { w: .Fixed(FOLD_CHEVRON), h: .Fixed(FOLD_CHEVRON) }) { mut v =>
+                chevron(mut v, turn, FOLD_CHEVRON, p.secondary)
+            }
+            if !c.symbol.is_none() {
+                v.stack("symbol", ui.Box { w: .Fixed(20.0), h: .Fill }) { mut v =>
+                    symbol_at(mut v, "s", c.symbol, 10.0, BODY, ui.SYMBOL_REGULAR, p.secondary)
+                }
+            }
+            let font = Text.Body.weight(ui.FACE_MEDIUM)
+            let words = v.style(ui.Style { font, color: .Some(p.words(c.use.enabled)) })
+            v.text_box("title", title, .Fill, .Fixed(Text.Body.line()), words)
+            if !c.detail.is_empty() {
+                let quiet = v.style(ui.Style { font: Text.Body.font(), color: .Some(p.secondary) })
+                v.text_box("detail", c.detail, .Hug, .Fixed(Text.Body.line()), quiet)
+            }
+        }
+        v.decorative()
+    }
+}
+
+/// How much of the body shows, from 0 to 1.
+priv fn fold_shown<Msg>(mut v: ui.View<Msg>, open: bool) -> f32 {
+    let spring = ui.motion.Token { enter: LAYOUT, exit: LAYOUT }
+    ui.clamp01(v.spring("shown", flag(open), spring))
+}
+
+priv struct Fold { hold: ui.Group, body: ui.Group }
+
+/// The body in a window that is as tall as what shows of it. At rest it is as tall as it wants to be, so it can grow
+/// and shrink by itself.
+priv fn open_fold<Msg>(mut v: ui.View<Msg>, shown: f32, open: bool, p: Palette) -> Fold {
+    let body = v.scope_id().child("fold").child("body")
+    let look = ui.Style { clip_children: shown < 1.0, opacity: shown }
+    let h: ui.Sizing = if shown >= 1.0 { .Hug } else {
+        // The first frame doesn't know yet how tall it is, and has nothing to show.
+        .Fixed(shown * if v.place_of(body) is .Some(at) { at.rect.h } else { 0.0 })
+    }
+    let fades = if p.reduce_motion { Motion { calm: true }.fade(look) } else { look }
+    // A column leaves the body its whole height, where a stack would cut it to what shows and measure that.
+    let hold = v.open_col("fold", ui.Box { h, style: v.style(fades) })
+    // On its way out it can't be read or reached any more.
+    if !open { v.decorative() }
+    Fold { hold: move hold, body: v.open_col("body", ui.Box { pad: ui.Insets {
+        left: SPACE_S + FOLD_CHEVRON + 6.0, top: SPACE_XXS, right: SPACE_S, bottom: SPACE_M
+    } }) }
+}
+
+priv fn close_fold<Msg>(mut v: ui.View<Msg>, move g: Fold) {
+    let Fold { hold, body } = move g
+    v.end(move body)
+    v.end(move hold)
+}
+
+/// Which parts of an accordion are open, by a key of the app's own.
+pub struct Folds<Key> {
+    /// Opening one closes the others.
+    pub single: bool = false
+    priv open: Vec<Key> = []
+}
+
+pub fn Folds.new<Key>(single: bool, move open: Vec<Key>) -> Folds<Key> { Folds { single, open: move open } }
+pub fn Folds.has<Key: std.Eq>(f: Folds<Key>, key: Key) -> bool { f.open.contains(key) }
+pub fn Folds.toggle<Key: std.Eq>(mut f: Folds<Key>, move key: Key) {
+    if f.open.contains(key) {
+        f.open.retain { k => k != key }
+        return
+    }
+    if f.single { f.open.clear() }
+    f.open.push(move key)
+}
+
+/// Collapsibles on the panel of a form, with a line between them. Start every one but the first with
+/// `accordion_line`.
+@inline
+pub fn accordion<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, b: ui.Box, p: Palette, body: |mut ui.View<Msg>| -> ()
+) {
+    let g = v.open_col(key, ui.Box { pad: ui.Insets.all(SPACE_XS), style: v.style(group_box(p)), ..b })
+    v.describe_name(label)
+    body(mut v)
+    v.end(move g)
+}
+pub fn accordion_line<Msg>(mut v: ui.View<Msg>, key: str, p: Palette) {
+    v.col(key, ui.Box { pad: ui.Insets.xy(SPACE_S, 1.5) }) { mut v =>
+        v.rect("ink", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.separator) }) })
+    }
+    v.decorative()
+}

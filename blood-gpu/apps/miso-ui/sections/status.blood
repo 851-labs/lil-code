@@ -1,9 +1,9 @@
 /// How far something is, and whether it works.
 namespace miso_ui.status
 
-pub enum Msg { Start, Tick(u64), Open, Back, Next }
+pub enum Msg { Start, Tick(u64), Back, Next }
 
-pub struct State { done: f32 = 0.65, turn: u64 = 0, open: bool = false, step: u64 = 1 }
+pub struct State { done: f32 = 0.65, turn: u64 = 0, step: u64 = 1 }
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
@@ -32,19 +32,6 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         f.slot(mut v, 110.0) { mut v => kit.status_line(mut v, "on", .CheckmarkCircleFill, "Connected", p.green, p) }
         f.slot(mut v, 120.0) { mut v =>
             kit.status_line(mut v, "off", .MinusCircleFill, "Disconnected", p.secondary, p)
-        }
-    }
-    miso_ui.shelf(mut v, "Disclosure", 24.0, w, p) { mut v =>
-        v.col("fold", ui.Box { gap: 6.0 }) { mut v =>
-            v.row("head", ui.Box { gap: 6.0, h: .Fixed(24.0), align: .Center }) { mut v =>
-                kit.disclosure(mut v, "arrow", "Details", s.open, kit.Use {}, p, .Open)
-                miso_ui.say(mut v, "name", "Details", 0.0, kit.Text.Body.weight(ui.FACE_MEDIUM), p.label)
-            }
-            if s.open {
-                miso_ui.say(
-                    mut v, "more", "Everything was copied in 12 seconds.", 0.0, kit.Text.Body.font(), p.secondary
-                )
-            }
         }
     }
 }
@@ -97,6 +84,5 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Back => s.step = s.step.saturating_sub(1)
         .Next => s.step = std.num.min(s.step + 1, STEPS.len())
-        .Open => s.open = !s.open
     }
 }

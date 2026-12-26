@@ -1,0 +1,83 @@
+/// Collapsibles, accordions and the small chevron by itself.
+namespace miso_ui.folding
+
+pub enum Msg { Alone, Any(u64), One(u64), Arrow }
+
+pub struct State {
+    alone: bool = true
+    any: kit.Folds<u64>
+    one: kit.Folds<u64>
+    arrow: bool = false
+}
+pub fn start() -> State { State { any: kit.Folds.new(false, [0u64]), one: kit.Folds.new(true, [1u64]) } }
+
+priv struct Part { title: str, symbol: kit.Symbol, detail: str, text: str }
+priv fn parts() -> Vec<Part> {
+    [
+        Part {
+            title: "Models", symbol: .Cpu, detail: "3"
+            text: "Every conversation starts with the model that was used last. Another one can be picked at any time."
+        }
+        Part {
+            title: "Access", symbol: .HandRaised, detail: "Ask first"
+            text: "Commands and edits outside the project always ask, whatever is chosen here."
+        }
+        Part {
+            title: "Storage", symbol: .Archivebox, detail: "1.2 GB"
+            text: "Conversations stay on this Mac until they are deleted. Archived ones take the same room.\n\nPictures are kept once, even if several conversations have them."
+        }
+    ]
+}
+priv const WIDE: f32 = 480.0
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = std.f32.min(miso_ui.shelf_width(w), WIDE)
+    miso_ui.shelf(mut v, "Collapsible", 32.0, w, p) { mut v =>
+        v.col("alone", ui.Box { w: .Fixed(room) }) { mut v =>
+            kit.collapsible(mut v, "one", "Advanced", kit.Collapsible { open: s.alone }, p, .Alone) { mut v =>
+                words(mut v, "Press the title again while this is still on its way, and it turns around.", p)
+            }
+        }
+    }
+    miso_ui.shelf(mut v, "Accordion", 40.0, w, p) { mut v =>
+        accordion("Settings", s.any, room, p, mut v) { i => .Any(i) }
+    }
+    miso_ui.shelf(mut v, "One at a time", 40.0, w, p) { mut v =>
+        accordion("Settings, one at a time", s.one, room, p, mut v) { i => .One(i) }
+    }
+    miso_ui.shelf(mut v, "Chevron", 24.0, w, p) { mut v =>
+        v.row("head", ui.Box { gap: 6.0, h: .Fixed(24.0), align: .Center }) { mut v =>
+            kit.disclosure(mut v, "arrow", "Details", s.arrow, kit.Use {}, p, .Arrow)
+            miso_ui.say(mut v, "name", "Details", 0.0, kit.Text.Body.weight(ui.FACE_MEDIUM), p.label)
+        }
+    }
+}
+
+priv fn accordion(
+    label: str, folds: kit.Folds<u64>, w: f32, p: kit.Palette, mut v: ui.View<Msg>, send: |u64| -> Msg
+) {
+    kit.accordion(mut v, "all", label, ui.Box { w: .Fixed(w) }, p) { mut v =>
+        let all = parts()
+        for i in 0..all.len() {
+            if i > 0 { kit.accordion_line(mut v, "line $i", p) }
+            let one = all[i]
+            let look = kit.Collapsible {
+                open: folds.has(i), symbol: one.symbol.clone(), detail: one.detail.clone()
+            }
+            kit.collapsible(mut v, one.title, one.title, look, p, send(i)) { mut v => words(mut v, one.text, p) }
+        }
+    }
+}
+priv fn words(mut v: ui.View<Msg>, text: str, p: kit.Palette) {
+    let look = ui.Style { font: kit.Text.Body.font(), color: .Some(p.secondary) }
+    v.text_box("words", text, .Fill, .Hug, v.style(look))
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Alone => s.alone = !s.alone
+        .Any(i) => s.any.toggle(i)
+        .One(i) => s.one.toggle(i)
+        .Arrow => s.arrow = !s.arrow
+    }
+}

@@ -16,7 +16,8 @@ namespace kit
     FilemenuAndSelection, Folder, FolderBadgePlus, GaugeWithDotsNeedle50percent
     GaugeWithDotsNeedle67percent, Gearshape, HandRaised, InfoCircle
     InfoCircleFill, Italic, Key, Keyboard, Laptopcomputer
-    Link, ListBullet, ListBulletIndent, ListBulletRectangle, Lock, LockOpen, Macmini, Magnifyingglass
+    Link, ListBullet, ListBulletIndent, ListBulletRectangle
+    ListTriangle, Lock, LockOpen, Macmini, Magnifyingglass
     MenubarRectangle, MinusCircle, MinusCircleFill, MinusMagnifyingglass, NoteText, OneMagnifyingglass
     Paintpalette, Paperclip, Pencil, PersonBubble, PersonCropCircle, PersonCropCircleFill, Photo
     PhotoOnRectangle, Pin, PinFill, PinSlash, Play, PlayFill, PlayRectangle, Plus, PlusForwardslashMinus
@@ -103,6 +104,7 @@ priv fn Symbol.info(s: Symbol) -> (view str, f32) from { s } {
         .ListBullet => ("list.bullet", 16.0)
         .ListBulletIndent => ("list.bullet.indent", 19.0)
         .ListBulletRectangle => ("list.bullet.rectangle", 18.0)
+        .ListTriangle => ("list.triangle", 16.0)
         .Lock => ("lock", 13.0)
         .LockOpen => ("lock.open", 17.0)
         .Macmini => ("macmini", 20.0)
