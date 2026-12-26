@@ -89,12 +89,16 @@ test "every section has controls, and all of them have names" {
     assert std.text.join(nameless, " ") == ""
     assert std.text.join(empty, " ") == ""
 }
-test "a click on a control changes something in every section" {
+/// The groups of the catalog. Each has a test of its own below, so that they run beside each other.
+priv const GROUPS: [str; 7] = ["Controls", "Display", "Panels", "Window", "Content", "Conversation", "Foundations"]
+
+/// The sections of a group where a click on a control changes nothing.
+priv fn dead_in(group: str) -> str {
     let dead: Vec<str> = []
-    for i in 0..catalog_size() {
-        let id = Desk.id(i)
+    let all = catalog()
+    for i in 0..all.len() {
         // Names that wait for a resting pointer have a test of their own.
-        if only_shows(id) || id == "tips" { continue }
+        if all[i].group != group || only_shows(all[i].id) || all[i].id == "tips" { continue }
         let d = Desk.make(i)
         let before = d.settled()
         let changed = false
@@ -109,10 +113,27 @@ test "a click on a control changes something in every section" {
             d.wait(4)
             changed = d.told() != before
         }
-        if !changed { dead.push(id.clone()) }
+        if !changed { dead.push(all[i].id.clone()) }
     }
-    assert std.text.join(dead, " ") == ""
+    std.text.join(dead, " ")
 }
+test "every section is in a group whose controls are clicked" {
+    let all = catalog()
+    let counted: u64 = 0
+    for g in GROUPS {
+        let own = all.count({ c => c.group == g })
+        assert own > 0
+        counted += own
+    }
+    assert counted == all.len()
+}
+test "a click on a control changes something in every section of Controls" { assert dead_in(GROUPS[0]) == "" }
+test "a click on a control changes something in every section of Display" { assert dead_in(GROUPS[1]) == "" }
+test "a click on a control changes something in every section of Panels" { assert dead_in(GROUPS[2]) == "" }
+test "a click on a control changes something in every section of Window" { assert dead_in(GROUPS[3]) == "" }
+test "a click on a control changes something in every section of Content" { assert dead_in(GROUPS[4]) == "" }
+test "a click on a control changes something in every section of Conversation" { assert dead_in(GROUPS[5]) == "" }
+test "a click on a control changes something in every section of Foundations" { assert dead_in(GROUPS[6]) == "" }
 test "a resting pointer brings up the name of a control" {
     let i = section_called("tips") ?? 0
     let d = Desk.make(i)
