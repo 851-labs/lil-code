@@ -1,0 +1,72 @@
+/// The search field.
+namespace kit
+
+pub struct Search {
+    w: f32 = 200.0
+    size: Size = .Large
+    prompt: str = "Search"
+    /// What VoiceOver calls it. The prompt, without one.
+    name: str = ""
+    /// Escape clears the text. Without this the owner handles it.
+    escape: bool = true
+    use: Use = Use {}
+}
+
+/// A search field. The engine edits the text; the clear button springs in with the first letter.
+/// Escape clears it too. The caret stays.
+pub fn search<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, value: str, o: Search, p: Palette, send: |move str| -> Msg
+) {
+    let h = o.size.height()
+    let w = o.w
+    let u = o.use
+    let id = field_id(v.scope_id().child(key))
+    let f = feel(mut v, id, u, p)
+    v.stack(
+        key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }
+    ) { mut v =>
+        let r = ui.Rect.new(0.0, 0.0, w, h)
+        stroke(mut v, r.inset(-1.0), h, 1.0, p.field_edge(if p.dark { 0.09 } else { 0.078 }))
+        plate(mut v, r, h, ui.Color.from_rgb(if p.dark { 0x171717 } else { 0xFFFFFF }, 0.976))
+        pinned_ring(mut v, f, r, h, p)
+        let lead: f32 = if o.size is .Large { 28.0 } else { 24.0 }
+        if u.enabled {
+            let pad = ui.Insets { left: lead, top: (h - 16.0) / 2.0, right: 24.0, bottom: (h - 16.0) / 2.0 }
+            let st = bare_field(mut v, if value == "" { p.secondary } else { p.label }, pad, p)
+            v.field("field", o.prompt, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
+            v.describe_role(.SearchField)
+            if o.name != "" { v.describe_name(o.name) }
+            if value != "" && o.escape { v.on_key(.Escape, ui.Mods {}, send("")) }
+        } else {
+            v.stack("field", ui.Box { h: .Fill }) { mut v =>
+                line(
+                    mut v, if value == "" { o.prompt } else { value }, lead, w - lead - 8.0, Text.Body.font(),
+                    p.shade(DIM)
+                )
+                v.describe_role(.SearchField)
+                v.describe_name(if o.name == "" { o.prompt } else { o.name })
+                v.describe(ui.DISABLED, value)
+            }
+        }
+        ornament(mut v, "glass", ui.Rect.new(lead - 18.0, (h - 16.0) / 2.0, 16.0, 16.0), ui.Style {}) { mut v =>
+            v.system_symbol(
+                "image", Symbol.Magnifyingglass.name(), 16.0, 13.0, 0u8,
+                .Color { color: if u.enabled { p.secondary } else { p.shade(DIM) } }
+            )
+        }
+        let shown = v.spring("clear", flag(value != "" && u.enabled), ui.motion.POP)
+        if value != "" && u.enabled || shown > 0.01 {
+            let hold = v.style(ui.Style {
+                pad: ui.Insets { left: w - 22.0 + 6.0 * (1.0 - shown), top: (h - 18.0) / 2.0, right: 0.0, bottom: 0.0 },
+                opacity: ui.clamp01(shown)
+            })
+            v.col("clear", ui.Box { w: .Hug, h: .Fill, style: hold }) { mut v =>
+                icon_button(
+                    mut v, "button", "Clear", .XmarkCircleFill,
+                    IconButton { role: .Ghost, side: 18.0, size: 12.0, tab: false },
+                    Palette { label: p.secondary, ..p }, send("")
+                )
+            }
+        }
+    }
+}
