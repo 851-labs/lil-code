@@ -166,9 +166,10 @@ pub fn State.sync(mut s: State, move next: Vec<Next>, now: u64) {
                 }
                 if move was is .Some(before) {
                     if before.shape == row.shape {
-                        s.rows.push(s.renewed(move before, move row, now))
+                        s.rows.push(s.renewed(last - 1, move before, move row, now))
                         continue
                     }
+                    s.forget_text(last - 1)
                     row.grow_from = before.guess()
                 } else if fresh {
                     s.rows.push(move row)
@@ -233,8 +234,8 @@ priv fn State.open_lines(s: State, mut row: Row) {
     }
 }
 
-/// The new version of a row, with what the old one had on screen.
-priv fn State.renewed(s: State, move before: Row, move row: Row, now: u64) -> Row {
+/// The new version of a row, with what the old one had on screen. `index` was its number.
+priv fn State.renewed(mut s: State, index: u64, move before: Row, move row: Row, now: u64) -> Row {
     if before.says(row) {
         before.live = row.live
         before.speaks = row.speaks
@@ -243,15 +244,14 @@ priv fn State.renewed(s: State, move before: Row, move row: Row, now: u64) -> Ro
     }
     row.grow = before.grow
     row.grow_from = before.grow_from
-    if row.shape is .Reply {
-        row.prepare(s.assets)
-        let live = row.live || before.live || !before.births.is_empty()
-        if live && before.doc is .Some(a) && row.doc is .Some(b) {
-            let (births, kept) = carry(before.births, a.text, b.text)
-            add_births(mut births, b.text, kept, now)
-            row.births = move births
-        }
-    }
+    if s.selection is .Some(chosen) && chosen.ends_in(index) { before.prepare(s.assets) }
+    let seen = before.doc is .Some(_)
+    if !seen && !(row.shape is .Reply) { return move row }
+    let next = row.doc.take() ?? row.read(s.assets)
+    let fades = seen && row.shape is .Reply && (row.live || before.live || !before.births.is_empty())
+    row.doc = before.doc.take()
+    if fades { row.births = std.mem.replace(mut before.births, []) }
+    s.give(index, mut row, move next, fades, now)
     move row
 }
 /// Whether both rows show the same thing.
@@ -269,24 +269,18 @@ priv fn Row.says(a: Row, b: Row) -> bool {
 pub fn State.rewrite(mut s: State, id: RowId, source: str, now: u64) -> bool {
     let .Some(i) = s.row_of(id) else { return false }
     if !(s.rows[i].shape is .Reply) { return false }
-    if s.rows[i].source != source {
-        s.rows[i].source = source.clone()
-        s.reread(i, now)
-    }
+    if s.rows[i].source != source { s.reread(i, source.clone(), now) }
     true
 }
-/// Reads a reply again after its source has changed.
-fn State.reread(mut s: State, index: u64, now: u64) {
-    s.rows[index].live = true
-    let next = Doc.reply(s.rows[index].source, s.assets)
-    let (births, kept): (Vec<Birth>, u64) = if s.rows[index].doc is .Some(d) {
-        carry(s.rows[index].births, d.text, next.text)
-    } else {
-        ([], 0)
-    }
-    add_births(mut births, next.text, kept, now)
-    s.rows[index].births = move births
-    s.rows[index].doc = .Some(move next)
+/// Reads a reply again from Markdown that has changed.
+fn State.reread(mut s: State, index: u64, move source: str, now: u64) {
+    let row = std.mem.replace(mut s.rows[index], Row { shape: .Reply })
+    row.prepare(s.assets)
+    row.source = move source
+    row.live = true
+    let next = Doc.reply(row.source, s.assets)
+    s.give(index, mut row, move next, true, now)
+    s.rows[index] = move row
 }
 
 /// Moves everything that points at a row by its number to where that row is now.

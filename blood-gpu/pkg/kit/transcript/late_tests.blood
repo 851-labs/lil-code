@@ -21,9 +21,10 @@ test "an open menu copies the answer it was opened on" {
     assert s.copied == .Some(.Answer(id(11))) && sink.copied.starts_with("Answer 11")
     let _ = s.on(.CopyPlain(id(10)), mut sink)
     assert sink.copied == "Answer 10, see"
-    let _ = s.on(.CopyLink { row: id(11), link: 0 }, mut sink)
+    let _ = s.on(.CopyLink { row: id(11), to: "https://example.com/11" }, mut sink)
     assert sink.copied == "https://example.com/11"
-    assert s.on(.Follow { row: id(10), link: 0, me: ui.Id.none() }, mut sink) == .Some(.Open("https://example.com/10"))
+    let ten = "https://example.com/10"
+    assert s.on(.Follow { row: id(10), to: ten.clone(), me: ui.Id.none() }, mut sink) == .Some(.Open(ten))
     assert s.on(.Speak(id(11)), mut sink) == .Some(.Speak("Answer 11, see"))
 }
 
@@ -32,9 +33,10 @@ test "a choice about an answer that is gone does nothing" {
     let s = older(mut sink)
     s.sync(answers([10]), 2)
     let gone = id(11)
+    let to = "https://example.com/11"
     for m in [
-        Msg.CopyAnswer(gone), .CopyPlain(gone), .CopyLink { row: gone, link: 0 }, .Speak(gone)
-        .Follow { row: gone, link: 0, me: ui.Id.none() }, .CopyCode { row: gone, block: 0, button: 1 }
+        Msg.CopyAnswer(gone), .CopyPlain(gone), .CopyLink { row: gone, to: to.clone() }, .Speak(gone)
+        .Follow { row: gone, to, me: ui.Id.none() }, .CopyCode { row: gone, block: 0, button: 1 }
         .CopyCode { row: id(10), block: 99, button: 1 }
     ] {
         assert s.on(m.clone(), mut sink) is .None

@@ -27,7 +27,7 @@ pub struct Row {
     priv card: Option<Card> = .None
     /// Whether an answer offers to be read aloud, if the transcript does.
     pub speaks: bool = true
-    /// Made when the row comes near the window.
+    /// Made when the row comes near the window. Only `State.give` puts another in its place.
     priv doc: Option<Doc> = .None
     priv lines: Vec<Line> = []
     /// Still being written.

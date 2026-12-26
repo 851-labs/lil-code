@@ -56,7 +56,7 @@ pub enum Msg {
     Toggle { line: LineId, from: Option<Hold> }
     Wrap { code: u64, from: Option<Hold> }
     /// `me` is the control that had the click, for the keyboard to come back to.
-    Follow { row: RowId, link: u32, me: ui.Id }
+    Follow { row: RowId, to: str, me: ui.Id }
     File { line: LineId, me: ui.Id }
     /// The strip of images that `line` is, which is `at` along and shows `room` points.
     Strip { line: LineId, what: kit.images.StripMsg, at: f32, room: f32 }
@@ -69,7 +69,7 @@ pub enum Msg {
     Decline
     /// A right click, on a link or beside one.
     Menu { pos: Pos, link: Option<(u64, u32)> }
-    CopyLink { row: RowId, link: u32 }
+    CopyLink { row: RowId, to: str }
     CopyCode { row: RowId, block: u64, button: u64 }
     /// An answer as Markdown, and without its markup.
     CopyAnswer(RowId)
