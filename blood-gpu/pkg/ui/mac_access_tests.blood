@@ -26,7 +26,7 @@ test "a row keeps its kind, and its place comes apart from it" {
         let td = std.r#test.TempDir.with_prefix("ui_mac_access")?
         defer std.r#test.TempDir.close_quiet(move td)
         let out = heard(td.join("probe")?, "-DUI_A11Y_TEST")?
-        assert out.contains("1: AXList kind=list label=Threads rows=10\n")
+        assert out.contains("1: AXList kind=list label=Threads rows=10 ")
         assert out.contains("2: AXRow sub=AXTableRow kind=table row label=Fix the map index=2 press\n")
         // A button has no index. Its value is free unless it is checked, then its help says the place.
         assert out.contains("4: AXButton kind=button title=Standard value=2 of 4 press\n")
@@ -86,6 +86,8 @@ test "each kind has only the actions and states that are its own" {
         assert out.contains("17: AXSplitter kind=splitter label=Resize sidebar value=254 step\n")
         assert out.contains("18: AXGroup sub=AXDialog kind=dialog label=Preview modal=1\n")
         assert out.contains("19: AXLink kind=link label=Notes press\n")
+        // It has its own words once, and the others.
+        assert out.contains("21: AXButton kind=button title=New Thread press holds=24\n")
         // A row that does nothing says so.
         assert out.contains("20: AXRow sub=AXTableRow kind=table row label=Answer value=Done. index=4\n")
     }

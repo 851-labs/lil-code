@@ -73,6 +73,8 @@ static void print_element(UiA11yElement *el) {
     if ([el isAccessibilitySelectorAllowed:@selector(accessibilityNumberOfCharacters)]) [line appendString:@" text"];
     if ([el isAccessibilitySelectorAllowed:@selector(accessibilityPerformPress)]) [line appendString:@" press"];
     if ([el isAccessibilitySelectorAllowed:@selector(accessibilityPerformIncrement)]) [line appendString:@" step"];
+    NSArray<UiA11yElement *> *children = el.accessibilityChildren;
+    if (children.count > 0) say(line, @"holds", [[children valueForKey:@"nodeId"] componentsJoinedByString:@","]);
     puts(line.UTF8String);
 }
 
@@ -97,6 +99,10 @@ int main(void) {
             pressed(node(16, 0, UI_A11Y_ROLE_SLIDER, "Volume", "60", 0)),
             node(17, 0, UI_A11Y_ROLE_SPLITTER, "Resize sidebar", "254", 0),
             placed(node(20, 1, UI_A11Y_ROLE_LIST_ITEM, "Answer", "Done.", UI_A11Y_FLAG_READ_ONLY), 5, 10),
+            pressed(node(21, 0, UI_A11Y_ROLE_BUTTON, "New Thread", "", 0)),
+            node(22, 21, UI_A11Y_ROLE_GROUP, "", "", 0),
+            node(23, 22, UI_A11Y_ROLE_LABEL, "New Thread", "", 0),
+            node(24, 22, UI_A11Y_ROLE_LABEL, "3 drafts", "", 0),
             node(18, 0, UI_A11Y_ROLE_DIALOG, "Preview", "", 0),
             pressed(node(19, 0, UI_A11Y_ROLE_LINK, "Notes", "", 0)),
         };

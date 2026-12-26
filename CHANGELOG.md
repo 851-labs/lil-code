@@ -17,7 +17,7 @@
 - Tell VoiceOver which rows and buttons are collapsed in the Metal prototype.
 - Tell search fields and secret fields apart from other text fields for VoiceOver in the Metal prototype.
 - Offer VoiceOver only the actions each control has, and let it resize panes, in the Metal prototype.
-- Let VoiceOver read each row of a menu once in the Metal prototype.
+- Let VoiceOver read each button and each row of a menu once in the Metal prototype.
 - Name buttons for VoiceOver by what they do, with their shortcut as help, in the Metal prototype.
 - Offer VoiceOver a press only on rows that do something in the Metal prototype.
 - Drop or paste images and text files into the composer of the Metal prototype, and drag or copy images out of it.

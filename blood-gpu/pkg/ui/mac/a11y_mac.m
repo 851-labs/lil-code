@@ -151,8 +151,29 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     return self;
 }
 
-// A box that only lays things out says nothing, nor does text without words. Its children count as its parent's.
+// Whether this is text that the control around it already says as its name or value.
+- (BOOL)repeatsControl {
+    if (self.roleRaw != UI_A11Y_ROLE_LABEL || self.valueText.length > 0) return NO;
+    UiA11yElement *el = self.store.byId[@(self.parentId)];
+    for (uint32_t depth = 0u; el && depth < A11Y_MAX_PARENT_DEPTH; depth++) {
+        switch (el.roleRaw) {
+            case UI_A11Y_ROLE_BUTTON:
+            case UI_A11Y_ROLE_POP_UP:
+            case UI_A11Y_ROLE_LINK:
+            case UI_A11Y_ROLE_DISCLOSURE:
+                return [el.labelText isEqualToString:self.labelText] || [el.valueText isEqualToString:self.labelText];
+            case UI_A11Y_ROLE_GROUP: break;
+            default:                 return NO;
+        }
+        el = el.parentId != 0uLL ? self.store.byId[@(el.parentId)] : nil;
+    }
+    return NO;
+}
+
+// A box that only lays things out says nothing, nor does text without words or with those of its control. Its
+// children count as its parent's.
 - (BOOL)isPlainGroup {
+    if (self.repeatsControl) return YES;
     return (self.roleRaw == UI_A11Y_ROLE_GROUP || self.roleRaw == UI_A11Y_ROLE_LABEL) && self.labelText.length == 0 && self.valueText.length == 0
         && (self.flagsRaw & (UI_A11Y_FLAG_HAS_MENU | UI_A11Y_FLAG_MENU_BUTTON)) == 0u && !self.isAccessibilityFocused;
 }
