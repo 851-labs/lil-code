@@ -51,6 +51,15 @@ pub fn content(area: ui.Id) -> ui.Id { area.child("view").child("content") }
 pub fn area<Msg>(
     mut v: ui.View<Msg>, key: str, p: kit.Palette, size: ui.Box, spec: Spec, body: |mut ui.View<Msg>| -> (),
 ) {
+    let g = open_area(mut v, key, size, spec)
+    body(mut v)
+    close_area(mut v, move g, p, spec)
+}
+
+/// What `open_area` opened. A helper that takes a body of its own needs the two halves.
+struct OpenArea { outer: ui.Group, view: ui.Group, inner: ui.Group, right: f32, under: f32 }
+
+fn open_area<Msg>(mut v: ui.View<Msg>, key: str, size: ui.Box, spec: Spec) -> OpenArea {
     let outer = v.open_stack(key, size)
     let room: f32 = if v.scrollers_take_room { ui.engine.BAR_ZONE } else { 0.0 }
     let right: f32 = if spec.axes is .Across { 0.0 } else { room }
@@ -62,7 +71,11 @@ pub fn area<Msg>(
     let h: ui.Sizing = if size.h is .Hug { .Hug } else { .Fill }
     let view = v.open_col("view", ui.Box { w: .Fill, h, pad: ui.Insets { right, bottom: under } })
     let inner = v.open_scroll("content", ui.Box { w: .Fill, h, max_h: size.max_h, gap: spec.gap, pad })
-    body(mut v)
+    OpenArea { outer: move outer, view: move view, inner: move inner, right, under }
+}
+
+fn close_area<Msg>(mut v: ui.View<Msg>, move g: OpenArea, p: kit.Palette, spec: Spec) {
+    let OpenArea { outer, view, inner, right, under } = move g
     v.end(move inner)
     v.end(move view)
     parts(mut v, p, spec, right, under)

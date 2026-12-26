@@ -1,0 +1,226 @@
+/// A question or a form over the window: a title, words, anything under them, and its buttons. While it is
+/// open, the window under it hears neither the pointer nor the keyboard, and Tab stays inside. Escape is the
+/// button that cancels and Return the one that confirms. The keyboard then goes back to who had it.
+///
+/// Draw it at the end of the window's root, in every draw, open or not:
+///
+/// ```blood
+/// let o = kit.Dialog { title: "Delete “main.rs”?", text: "You can't undo this.", confirm: "Delete", danger: true }
+/// kit.dialog(mut v, "delete", s.delete, o, p, |m: kit.DialogMsg| -> Msg { .Delete(m) }) { mut v, w => … }
+/// // to open it
+/// s.delete.open()
+/// // and in `on`:
+/// .Delete(m) => if s.delete.on(m, mut cmds) is .Some(.Confirm) { … }
+/// ```
+namespace kit
+
+/// The button that closed a dialog.
+@derive(Copy, Eq, Show) pub enum Answer { Confirm, Other, Cancel }
+
+@derive(Copy, Eq)
+pub enum DialogMsg {
+    /// It is on screen. `back` had the keyboard before.
+    Shown { back: ui.Id, focus: ui.Id }
+    Answer(Answer)
+}
+
+@derive(Copy, Eq) priv enum DialogStage { Closed, Opening, Shown { back: ui.Id } }
+
+/// Whether a dialog is open, and who had the keyboard before.
+@derive(Copy, Eq) pub struct Modal { priv stage: DialogStage = .Closed }
+pub fn Modal.new() -> Modal { Modal {} }
+pub fn Modal.is_open(s: Modal) -> bool { !(s.stage is .Closed) }
+pub fn Modal.open(mut s: Modal) { if !s.is_open() { s.stage = .Opening } }
+
+/// Closes it and gives the keyboard back.
+pub fn Modal.close<Msg>(mut s: Modal, mut c: ui.Cmds<Msg>) {
+    if s.stage is .Shown { back } && !back.is_none() { c.focus_back(back) }
+    s.stage = .Closed
+}
+
+/// The answer, once there is one. The dialog has closed by then.
+pub fn Modal.on<Msg>(mut s: Modal, m: DialogMsg, mut c: ui.Cmds<Msg>) -> Option<Answer> {
+    match m {
+        .Shown { back, focus } => {
+            if s.stage is .Opening {
+                s.stage = .Shown { back }
+                c.focus(focus)
+            }
+            .None
+        }
+        .Answer(answer) => {
+            if !s.is_open() { return .None }
+            s.close(mut c)
+            .Some(answer)
+        }
+    }
+}
+
+/// `Center` is for a question. `Top` hangs from the top of the window like a sheet, for a task with more in it.
+@derive(Copy, Eq) pub enum DialogPlace { Center, Top }
+
+pub struct Dialog {
+    pub title: str
+    /// Under the title. A long one scrolls together with the body.
+    pub text: str = ""
+    /// Beside the title, such as a warning sign.
+    pub symbol: Symbol = .None
+    pub confirm: str = "OK"
+    /// Empty leaves the button out, for something that only has to be read. Escape still answers `.Cancel`.
+    pub cancel: str = "Cancel"
+    /// A third choice at the leading edge, such as "Don't Save".
+    pub other: str = ""
+    /// Confirming loses something. The button is red, and Return doesn't press it unless it has the keyboard.
+    pub danger: bool = false
+    /// Whether it can be confirmed now, for a form that isn't complete.
+    pub ready: bool = true
+    pub place: DialogPlace = .Center
+    pub w: f32 = 420.0
+    /// What takes the keyboard first: a path of keys in the body, such as `["name", "field"]`. Without one it
+    /// is the safest button.
+    pub focus: Vec<str> = []
+}
+
+/// The room a dialog keeps to the edges of its window.
+priv const DIALOG_MARGIN: f32 = 24.0
+priv const DIALOG_PAD: f32 = 20.0
+priv const DIALOG_BUTTON: f32 = 84.0
+priv const DIALOG_SYMBOL: f32 = 20.0
+/// The body keeps this much in a window too low for it.
+priv const DIALOG_LEAST: f32 = 40.0
+priv const DIALOG_RADIUS: f32 = 16.0
+/// The buttons with the room over and under them.
+priv const DIALOG_FOOT: f32 = Size.Large.height() + DIALOG_PAD * 2.0
+
+/// `body` gets a column under the text and its width. Leave it empty for a question.
+@inline
+pub fn dialog<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, s: Modal, o: Dialog, p: Palette, send: |DialogMsg| -> Msg,
+    body: |mut ui.View<Msg>, f32| -> ()
+) {
+    if !s.is_open() { return }
+    let shown = DialogMsg.Shown {
+        back: v.focused_id(), focus: dialog_focus(v.scope_id().child(key).child("panel"), o)
+    }
+    let says: Vec<Msg> = []
+    for m in [DialogMsg.Answer(.Confirm), .Answer(.Other), .Answer(.Cancel), shown] { says.push(send(m)) }
+    let g = dialog_open(mut v, key, o, p)
+    body(mut v, g.w)
+    dialog_close(mut v, move g, o, p, says)
+    if s.stage is .Opening { v.tell(says[3].clone()) }
+}
+
+struct DialogOpen {
+    veil: ui.Group, face: ui.Group, area: kit.scroll.OpenArea, body: ui.Group
+    /// The width of the body.
+    w: f32
+}
+priv const DIALOG_SCROLL: kit.scroll.Spec = kit.scroll.Spec {
+    pad: ui.Insets { left: DIALOG_PAD, top: 0.0, right: DIALOG_PAD, bottom: 0.0 }
+}
+
+/// Everything over the body, and the open column for it.
+fn dialog_open<Msg>(mut v: ui.View<Msg>, key: str, o: Dialog, p: Palette) -> DialogOpen {
+    let at = dialog_frame(v, o)
+    let veil = dialog_veil(mut v, key, o, at, p)
+    let face = v.open_col("panel", ui.Box { w: .Fixed(at.w), h: .Hug, style: v.style(dialog_face(o, p)) })
+    let w = at.w - DIALOG_PAD * 2.0
+    let head = dialog_title(mut v, o, w, p)
+    let most = std.num.max(at.h - head - DIALOG_FOOT, DIALOG_LEAST)
+    let area = kit.scroll.open_area(mut v, "inside", ui.Box { h: .Hug, max_h: most }, DIALOG_SCROLL)
+    if !o.text.is_empty() {
+        let look = v.style(ui.Style { font: Text.Body.font(), color: .Some(p.secondary) })
+        v.text_box("text", o.text, .Fill, .Hug, look)
+    }
+    // The view cuts off a focus ring that has no room around it.
+    let top: f32 = if o.text.is_empty() { SPACE_XS } else { SPACE_M }
+    let body = v.open_col("body", ui.Box { h: .Hug, pad: ui.Insets { top, bottom: SPACE_XS } })
+    DialogOpen { veil: move veil, face: move face, area: move area, body: move body, w }
+}
+
+/// `says` are the messages of the buttons: confirm, other, cancel.
+fn dialog_close<Msg: std.Clone>(
+    mut v: ui.View<Msg>, move g: DialogOpen, o: Dialog, p: Palette, says: [Msg]
+) {
+    let DialogOpen { veil, face, area, body, .. } = move g
+    v.end(move body)
+    kit.scroll.close_area(mut v, move area, p, DIALOG_SCROLL)
+    dialog_buttons(mut v, o, p, says)
+    v.end(move face)
+    v.end(move veil)
+}
+
+/// What takes the keyboard when the dialog with this `panel` opens.
+fn dialog_focus(panel: ui.Id, o: Dialog) -> ui.Id {
+    if o.focus.is_empty() {
+        let safe = (o.danger || !o.ready) && !o.cancel.is_empty()
+        return touch_id(panel.child("buttons").child(if safe { "cancel" } else { "confirm" }))
+    }
+    let at = kit.scroll.content(panel.child("inside")).child("body")
+    for key in o.focus { at = at.child(key) }
+    at
+}
+
+/// How wide it is, how far from the top, and how tall it may get.
+priv fn dialog_frame<Msg>(v: ui.View<Msg>, o: Dialog) -> ui.Rect {
+    let y = if o.place is .Top { TOOLBAR_HEIGHT + SPACE_S } else { DIALOG_MARGIN }
+    let w = std.num.max(std.num.min(o.w, v.vp().w - DIALOG_MARGIN * 2.0), 1.0)
+    ui.Rect.new(0.0, y, w, v.vp().h - y - DIALOG_MARGIN)
+}
+
+/// Covers the window, which makes the dialog the only thing that hears anything.
+priv fn dialog_veil<Msg>(mut v: ui.View<Msg>, key: str, o: Dialog, at: ui.Rect, p: Palette) -> ui.Group {
+    let style = v.style(ui.Style {
+        bg: .Some(black(0.2)), overlay: true, fade_enter: true, fade_exit: !p.reduce_motion
+        pad: ui.Insets { left: 0.0, top: at.y, right: 0.0, bottom: DIALOG_MARGIN }
+    })
+    let justify: ui.Justify = if o.place is .Top { .Start } else { .Center }
+    let g = v.open_col(key, ui.Box { h: .Fill, align: .Center, justify, style })
+    v.describe_dialog()
+    v.describe_name(if o.text.is_empty() { o.title.clone() } else { "${o.title}\n${o.text}" })
+    move g
+}
+
+priv fn dialog_face(o: Dialog, p: Palette) -> ui.Style {
+    let edge = p.dark || p.contrast
+    ui.Style {
+        radius: DIALOG_RADIUS, squircle: true, bg: .Some(raised(p, p.window)), clip_children: true
+        border: if edge { .Some(p.separator) } else { .None }, border_w: if edge { 0.5 } else { 0.0 }
+        shadow_blur: 34.0, shadow_dy: 12.0, shadow_alpha: 0.3
+        enter_dy: if p.reduce_motion { 0.0 } else if o.place is .Top { -16.0 } else { 10.0 }, transition: .Curve(FADE)
+    }
+}
+
+/// The title with its symbol, in as many lines as it needs. Returns how tall that is.
+priv fn dialog_title<Msg>(mut v: ui.View<Msg>, o: Dialog, w: f32, p: Palette) -> f32 {
+    let font = Text.Large.weight(ui.FACE_SEMIBOLD)
+    let lead: f32 = if o.symbol.is_none() { 0.0 } else { DIALOG_SYMBOL + SPACE_S }
+    let lines = v.wrap_rich(o.title, [ui.RichSpan { end: o.title.len().to_u32(), font }], w - lead).lines.len()
+    let h = DIALOG_PAD + std.num.max(lines, 1).to_f32() * Text.Large.line() + SPACE_S
+    let pad = ui.Insets { left: DIALOG_PAD, top: DIALOG_PAD, right: DIALOG_PAD, bottom: 0.0 }
+    v.row("head", ui.Box { h: .Fixed(h), gap: SPACE_S, pad }) { mut v =>
+        if !o.symbol.is_none() {
+            let ink = if o.danger { p.red } else { p.accent }
+            v.system_symbol("symbol", o.symbol.name(), DIALOG_SYMBOL, 15.0, ui.SYMBOL_LARGE, .Color { color: ink })
+            v.decorative()
+        }
+        v.text_box("title", o.title, .Fixed(w - lead), .Hug, v.style(ui.Style { font, color: .Some(p.label) }))
+        v.describe_heading(1)
+    }
+    h
+}
+
+priv fn dialog_buttons<Msg: std.Clone>(
+    mut v: ui.View<Msg>, o: Dialog, p: Palette, says: [Msg]
+) {
+    let b = Button { size: .Large, min_w: DIALOG_BUTTON }
+    v.row("buttons", ui.Box { h: .Fixed(DIALOG_FOOT), gap: SPACE_S, pad: ui.Insets.all(DIALOG_PAD) }) { mut v =>
+        if !o.other.is_empty() { button(mut v, "other", o.other, b, p, says[1].clone()) }
+        v.space()
+        if !o.cancel.is_empty() { button(mut v, "cancel", o.cancel, b, p, says[2].clone()) }
+        let role: Role = if o.danger { .Destructive } else { .Primary }
+        button(mut v, "confirm", o.confirm, Button { role, use: Use { enabled: o.ready }, ..b }, p, says[0].clone())
+        v.key(.Escape, ui.Mods {}, says[2].clone())
+        if o.ready && !o.danger { v.key(.Enter, ui.Mods {}, says[0].clone()) }
+    }
+}

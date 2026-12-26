@@ -1,0 +1,83 @@
+/// Questions, forms and long texts over the window.
+namespace miso_ui.dialogs
+
+@derive(Copy, Eq, std.Variants) enum Kind { Question, Danger, Form, Long }
+priv fn Kind.title(k: Kind) -> str {
+    match k { .Question => "Unsaved Changes…", .Danger => "Delete…", .Form => "Clone…", .Long => "Licenses…" }
+}
+
+pub enum Msg { Open(Kind), Answer(Kind, kit.DialogMsg), Address(str), Shallow }
+
+pub struct State {
+    /// The last one asked for. It stays while it fades.
+    kind: Kind = .Question
+    dialog: kit.Modal = kit.Modal.new()
+    address: str = ""
+    shallow: kit.Check = .On
+    said: str = "Escape cancels and Return confirms. Tab stays inside."
+}
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = miso_ui.shelf_width(w)
+    miso_ui.shelf(mut v, "Dialogs", 28.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: room, h: 28.0, gap: 12.0 }
+        for kind in Kind.values() {
+            let b = kit.Button { size: .Large }
+            let bw = kit.button_width(mut v, kind.title(), b)
+            f.slot(mut v, bw) { mut v => kit.button(mut v, "open", kind.title(), b, p, .Open(kind)) }
+        }
+    }
+    miso_ui.shelf(mut v, "Answer", 17.0, w, p) { mut v =>
+        miso_ui.say(mut v, "said", s.said, room, kit.Text.Body.font(), p.secondary)
+    }
+}
+
+priv fn State.look(s: State) -> kit.Dialog {
+    match s.kind {
+        .Question => kit.Dialog {
+            title: "Save the changes to “main.rs”?", text: "They are lost if you close the file without saving."
+            confirm: "Save", other: "Don't Save"
+        }
+        .Danger => kit.Dialog {
+            title: "Delete the branch “gpu-client”?", text: "You can't undo this.", symbol: .ExclamationmarkTriangleFill
+            confirm: "Delete", danger: true
+        }
+        .Form => kit.Dialog {
+            title: "Clone a Repository", confirm: "Clone", ready: !s.address.is_empty(), place: .Top, w: 460.0
+            focus: ["address", "field"]
+        }
+        .Long => kit.Dialog { title: "Licenses", confirm: "Done", cancel: "", w: 480.0 }
+    }
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let kind = s.kind
+    kit.dialog(mut v, "dialog", s.dialog, s.look(), p, |m: kit.DialogMsg| -> Msg { .Answer(kind, m) }) { mut v, w =>
+        if kind is .Form {
+            let field = kit.Field { w, prompt: "https://example.com/project.git" }
+            kit.text_field(mut v, "address", "Address", s.address, field, p, |move t: str| -> Msg { .Address(move t) })
+            v.spacer("gap", .Fill, .Fixed(kit.SPACE_M))
+            kit.checkbox(mut v, "shallow", "Only the latest commit", s.shallow, kit.Labeled {}, p, .Shallow)
+        }
+        if kind is .Long {
+            let look = v.style(ui.Style { font: kit.Text.Body.font(), color: .Some(p.label) })
+            v.text_box("words", LICENSE.repeat(8), .Fill, .Hug, look)
+        }
+    }
+}
+priv const LICENSE: str = "Permission is granted, free of charge, to anyone who gets a copy of this sample, to use it without restriction. It comes without a warranty of any kind.\n\n"
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Open(kind) => { s.kind = kind; s.dialog.open() }
+        .Answer(kind, m) => {
+            let .Some(answer) = s.dialog.on(m, mut cmds) else { return }
+            let title = kind.title()
+            s.said = match answer {
+                .Confirm => "$title Confirmed.", .Other => "$title The third choice.", .Cancel => "$title Canceled."
+            }
+        }
+        .Address(text) => s.address = move text
+        .Shallow => s.shallow = if s.shallow is .On { .Off } else { .On }
+    }
+}
