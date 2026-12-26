@@ -100,7 +100,7 @@ fn Known.drop(mut o: Known, path: str) {
 }
 
 /// The listed folders and held files that aren't what the app knows, after something happened in `moved`.
-fn Known.news(mut o: Known, moved: Moved) -> (Vec<str>, Vec<str>) needs { std.sys.Fs } {
+fn Known.news(mut o: Known, moved: disk.Moved) -> (Vec<str>, Vec<str>) needs { std.sys.Fs } {
     let root = o.root() ?? return ([], [])
     let folders: Vec<str> = []
     let gone: Vec<str> = []

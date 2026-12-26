@@ -1,0 +1,61 @@
+/// Hearing about changes that other programs make in folders.
+///
+///     let watch = disk.Watch.new()
+///     let _ = watch.open(["/a/folder"])
+///     while watch.next() is .Some(moved) { .. }       // on a thread of its own, until `watch.stop()`
+///     watch.free()                                    // once that thread has ended
+namespace disk
+
+@derive(Copy) pub struct Watch { priv handle: u64 }
+/// Folders with changes, by their real paths, or any of them.
+pub enum Moved { Folders(Vec<str>), Anything }
+
+/// How long changes are gathered, in seconds.
+priv const GATHER: f64 = 0.1
+
+pub fn Watch.new() -> Watch needs { Calls } { Watch { handle: Calls.watch_new() } }
+/// Listens to these folders, by their real paths, and to everything in them, in place of those before. One that isn't
+/// there tells when it comes.
+pub fn Watch.open(w: Watch, roots: [str]) -> bool needs { Calls } {
+    let all = ""
+    for root in roots { all.push("$root\0") }
+    Calls.watch_open(w.handle, all, GATHER)
+}
+/// Ends what `open` began, and forgets what nobody took.
+pub fn Watch.close(w: Watch) needs { Calls } { Calls.watch_close(w.handle) }
+/// Ends the wait of `next`, now and from now on.
+pub fn Watch.stop(w: Watch) needs { Calls } { Calls.watch_stop(w.handle) }
+pub fn Watch.free(w: Watch) needs { Calls } { Calls.watch_free(w.handle) }
+
+/// Waits for changes. Nothing means that the watch was stopped.
+pub fn Watch.next(w: Watch) -> Option<Moved> needs { Calls } {
+    let out: Vec<u8> = Vec.filled(65_536, 0)
+    let n = Calls.watch_wait(w.handle, mut out)
+    if n == 0 { return .None }
+    let all = std.text.from_utf8_lossy(out[0..n])
+    if all == "*" { return .Some(.Anything) }
+    .Some(.Folders([folder_path(path) for path in all.split("\0") if !path.is_empty()]))
+}
+/// The system puts a slash at the end.
+priv fn folder_path(path: str) -> str {
+    if path.ends_with("/") { path[0..path.len() - 1].clone() } else { path.clone() }
+}
+
+test "a watch tells about each of its folders, also one that comes later" {
+    provide { std.sys.Host, Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-watch")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$top/a")?
+        let watch = Watch.new()
+        defer watch.free()
+        assert !watch.open([]) && watch.open(["$top/a", "$top/b"])
+        std.sys.Fs.write("$top/a/x", [])?
+        assert watch.next() is .Some(_)
+        std.sys.Fs.make_dir_all("$top/b")?
+        std.sys.Fs.write("$top/b/x", [])?
+        assert watch.next() is .Some(_)
+        watch.stop()
+        assert watch.next() is .None
+    }
+}

@@ -26,7 +26,7 @@ fn serve_with(
     std.sys.Fs, std.sys.Process, std.tasks.Tasks, connection.link.Wake, Disk, Finder, disk.Calls, disk.Trash
 } {
     let far = way.recv() ?? return
-    let watch = Disk.watch_new()
+    let watch = disk.Watch.new()
     let project: std.sync.Mutex<Known> = std.sync.Mutex.new(Known {})
     let voices = std.sync.Channel.unbounded<connection.link.Voice<model.project.Heard>>()
     for _ in 0..2 {
@@ -46,25 +46,25 @@ fn serve_with(
             let event = do_job(asked, watch, folder, project, far) ?? continue
             far.post(model.project.Heard { ticket: .Some(asked.ticket), event })
         }
-        Disk.watch_stop(watch)
+        watch.stop()
         std.sync.Channel.close(questions)
         std.tasks.Task.join_ok(move watching)
         std.tasks.Task.cancel(move naming)
     }
     std.sync.Channel.release(move questions)
     std.sync.Channel.close_drain(move voices) { move v => connection.link.Voice.end<model.project.Heard>(move v) }
-    Disk.watch_free(watch)
+    watch.free()
     let _ = std.sync.Mutex.into_inner(move project)
     connection.link.Far.hang_up<Asked, model.project.Heard>(move far)
 }
 
 priv fn tell_changes(
-    watch: u64
+    watch: disk.Watch
     project: std.sync.Mutex<Known>
     voices: std.sync.Channel<connection.link.Voice<model.project.Heard>>
-) needs { std.sys.Fs, Disk, connection.link.Wake } {
+) needs { std.sys.Fs, disk.Calls, connection.link.Wake } {
     let voice = voices.recv() ?? return
-    while next_moved(watch) is .Some(moved) {
+    while watch.next() is .Some(moved) {
         let (folders, files) = project.with { mut p => p.news(moved) }
         if folders.is_empty() && files.is_empty() { continue }
         voice.post(model.project.Heard { event: .Changed { folders, files } })
@@ -87,13 +87,13 @@ priv fn find_names(
 
 /// Nothing for a job without an answer.
 priv fn do_job(
-    asked: Asked, watch: u64, folder: str, project: std.sync.Mutex<Known>
+    asked: Asked, watch: disk.Watch, folder: str, project: std.sync.Mutex<Known>
     far: connection.link.Far<Asked, model.project.Heard>
 ) -> Option<model.project.Event> needs { std.sys.Fs, Disk, Finder, disk.Calls, disk.Trash } {
     match asked.job {
         .Open(root) => .Some(open(root, watch, folder, project))
         .Close => {
-            Disk.watch_close(watch)
+            watch.close()
             project.with { mut p => p = Known {} }
             .None
         }
@@ -131,14 +131,14 @@ priv fn Known.answer(
     }
 }
 priv fn open(
-    root: str, watch: u64, folder: str, project: std.sync.Mutex<Known>
-) -> model.project.Event needs { std.sys.Fs, Disk } {
+    root: str, watch: disk.Watch, folder: str, project: std.sync.Mutex<Known>
+) -> model.project.Event needs { std.sys.Fs, disk.Calls } {
     let real = match move (try folder_at(root)) {
         .Ok(real) => move real
         .Err(why) => return .Failed { path: root.clone(), why }
     }
     // Before anything is read, so that no change is missed.
-    if !Disk.watch_open(watch, real, GATHER) {
+    if !watch.open([real.clone()]) {
         // Nobody would hear about changes in the project before, whose watch has ended.
         project.with { mut p => p = Known {} }
         return .Failed { path: root.clone(), why: .Other }

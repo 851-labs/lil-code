@@ -1,10 +1,14 @@
-/// Moving files without ever taking the place of others, and the Trash, for every feature that changes files. `ffi`
-/// does what only the Mac's own calls can.
+/// Moving files without ever taking the place of others, the Trash, and hearing about changes, for every feature that
+/// works with files. `ffi` does what only the Mac's own calls can.
 Package {
     name: "disk"
     caps: [.Env, .Fs]
     ffi: Ffi {
         symbols: ["disk_*"]
-        macos: Link { c_sources: ["disk.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["Foundation"] }
+        macos: Link {
+            c_sources: ["disk.m", "watch.m"]
+            c_flags: ["-std=c23", "-fobjc-arc"]
+            frameworks: ["CoreServices", "Foundation"]
+        }
     }
 }

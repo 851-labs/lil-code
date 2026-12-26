@@ -5,6 +5,12 @@ namespace disk
 pub shareable extern service Calls {
     fn rename(from: [u8], to: [u8], id: [u64]) -> i32 = "disk_rename"
     fn trash(path: [u8], id: [u64], mut place: [u8], mut length: [u64]) -> i32 = "disk_trash"
+    fn watch_new() -> u64 = "disk_watch_new"
+    fn watch_open(watch: u64, roots: [u8], seconds: f64) -> bool = "disk_watch_open"
+    fn watch_close(watch: u64) = "disk_watch_close"
+    fn watch_wait(watch: u64, mut out: [u8]) -> u64 = "disk_watch_wait"
+    fn watch_stop(watch: u64) = "disk_watch_stop"
+    fn watch_free(watch: u64) = "disk_watch_free"
 }
 /// Gives something another path, both without links in them. A link itself is moved, and not what it leads to. Returns
 /// 0 or why not: `TAKEN` if something is there, also when another program made it a moment ago.

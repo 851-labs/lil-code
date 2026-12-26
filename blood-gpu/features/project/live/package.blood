@@ -1,5 +1,5 @@
-/// The files of a project on this Mac's disk. `ffi` watches the folder for changes by other programs, and keeps what
-/// belongs to a file when a new version takes its place.
+/// The files of a project on this Mac's disk. `ffi` keeps what belongs to a file when a new
+/// version takes its place.
 Package {
     name: "live.project"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
@@ -13,7 +13,7 @@ Package {
         macos: Link {
             c_sources: ["disk.m"]
             c_flags: ["-std=c23", "-fobjc-arc"]
-            frameworks: ["AppKit", "CoreGraphics", "CoreServices", "Foundation", "ImageIO"]
+            frameworks: ["AppKit", "CoreGraphics", "Foundation", "ImageIO"]
         }
     }
 }
