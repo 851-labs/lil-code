@@ -82,8 +82,20 @@ test "a change fails until it is approved, and a new picture is only listed" {
         assert std.sys.Fs.exists("build/pictures/x/one-light.diff.png")?
 
         // The page is gone, and its picture with the next approval.
-        assert Album.of("x", true, false).finish(["two"]) == 1
-        assert Album.of("x", true, true).finish(["two"]) == 0
+        let gone = Album.of("x", true, false)
+        assert gone.finish(["two"]) == 1
+        let removed = Album.of("x", true, true)
+        assert removed.finish(["two"]) == 0
         assert !std.sys.Fs.exists("pictures/x/one-light.png")?
+    }
+}
+
+test "a picture that can’t be saved is no approved one" {
+    provide { std.sys.MemFs, std.sys.SystemStdio } {
+        // Nothing can be in a folder that is a file.
+        std.sys.Fs.write("pictures", [1u8])?
+        let a = Album.of("x", false, true)
+        a.judge("one-light", flat(9, 9, 0))
+        assert a.finish(["one"]) == 1
     }
 }

@@ -33,7 +33,9 @@ pub struct Album {
     priv same: u64 = 0
     priv fresh: Vec<str> = []
     priv changed: u64 = 0
-    /// Pages that drew nothing, which nobody can approve.
+    /// Approved ones without a page.
+    priv gone: u64 = 0
+    /// Pages that drew nothing, which nobody can approve, and pictures that can't be read, saved or removed.
     priv failed: u64 = 0
 }
 
@@ -165,15 +167,21 @@ priv fn faded(c: u32) -> u32 {
     (170 + gray / 3) * 0x01_0101
 }
 
-priv fn save(path: str, p: replay.png.Picture) needs { std.sys.Fs, std.sys.Stdio } {
+priv fn Album.save(mut a: Album, path: str, p: replay.png.Picture) needs { std.sys.Fs, std.sys.Stdio } {
     let made = try {
         std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".")?
         std.sys.Fs.write(path, replay.png.encode(p))?
     }
-    if made is .Err(_) { std.sys.Stdio.eprintln("pictures: can't write $path") }
+    if made is .Err(_) { a.fail_at(path, "written") }
 }
-priv fn discard(path: str) needs { std.sys.Fs } {
-    if std.sys.Fs.exists(path) ?? false { std.sys.Fs.remove(path) ?? () }
+priv fn Album.discard(mut a: Album, path: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let gone = try { if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? } }
+    if gone is .Err(_) { a.fail_at(path, "removed") }
+}
+/// Without this the run would pass, and nobody would look.
+priv fn Album.fail_at(mut a: Album, path: str, what: str) needs { std.sys.Stdio } {
+    a.failed += 1
+    replay.tools.print("FAILED   $path can't be $what\n")
 }
 
 fn Album.is_time(a: Album) -> bool { a.now % SLOT >= TAKEN_AT }
@@ -197,11 +205,15 @@ fn Album.judge(mut a: Album, name: str, new: replay.png.Picture) needs { std.sys
     let approved = "$APPROVED/$id.png"
     let out = "$OUT/$id.png"
     let both = "$OUT/$id.diff.png"
-    discard(out)
-    discard(both)
-    if !(std.sys.Fs.exists(approved) ?? false) {
+    a.discard(out)
+    a.discard(both)
+    let is_there = std.sys.Fs.exists(approved) ?? {
+        a.fail_at(approved, "read")
+        return
+    }
+    if !is_there {
         a.fresh.push(name.clone())
-        save(if a.approve { approved } else { out }, new)
+        a.save(if a.approve { approved } else { out }, new)
         return
     }
     let old = try { replay.png.decode(std.sys.Fs.read(approved)?)? } catch {
@@ -211,32 +223,43 @@ fn Album.judge(mut a: Album, name: str, new: replay.png.Picture) needs { std.sys
     let .Some(what) = difference(old, new) else { a.same += 1; return }
     a.changed += 1
     if a.approve {
-        save(approved, new)
+        a.save(approved, new)
         replay.tools.print("approved $id: $what\n")
         return
     }
-    save(out, new)
-    save(both, side_by_side(old, new))
+    a.save(out, new)
+    a.save(both, side_by_side(old, new))
     replay.tools.print("CHANGED  $id: $what, see $both\n")
 }
 
 /// Prints what is left to say, `known` being the pages that there are. Gives the exit code of the app.
-pub fn Album.finish(a: Album, known: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    let bad = a.failed + if a.approve { 0 } else { a.changed }
+pub fn Album.finish(mut a: Album, known: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     if !a.fresh.is_empty() {
         let names = std.text.join(a.fresh, " ")
         let what = if a.approve { "approved, new" } else { "not approved yet, see $OUT/${a.app}" }
         replay.tools.print("${a.app}: ${a.fresh.len()} $what: $names\n")
     }
     if a.whole {
-        for entry in std.sys.Fs.list("$APPROVED/${a.app}") ?? [] {
-            let name = entry.name.strip_suffix(".png") catch { std.NotFound {} => continue }
+        for name in a.approved() {
             let page = name[0..std.text.rfind(name, "-") catch { std.NotFound {} => name.len }]
             if known.contains(page) { continue }
-            if a.approve { discard("$APPROVED/${a.app}/${entry.name}") } else { bad += 1 }
+            if a.approve { a.discard("$APPROVED/${a.app}/$name.png") } else { a.gone += 1 }
             replay.tools.print("${if a.approve { "removed " } else { "GONE    " }} ${a.app}/$name\n")
         }
     }
     replay.tools.print("${a.app}: ${a.same} the same, ${a.changed} changed, ${a.fresh.len()} new\n")
+    let bad = a.failed + a.gone + if a.approve { 0 } else { a.changed }
     if bad == 0 { 0 } else { 1 }
+}
+/// The names of the approved pictures.
+priv fn Album.approved(mut a: Album) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } {
+    let folder = "$APPROVED/${a.app}"
+    let found = try { if std.sys.Fs.exists(folder)? { std.sys.Fs.list(folder)? } else { [] } }
+    match found {
+        .Ok(all) => [e.name[0..e.name.len - 4].clone() for e in all if e.name.ends_with(".png")]
+        .Err(_) => {
+            a.fail_at(folder, "read")
+            []
+        }
+    }
 }
