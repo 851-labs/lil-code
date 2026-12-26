@@ -77,7 +77,8 @@ test "a file that can’t be read now is never replaced, and gets the changes on
             provide { Views(ViewsLink.new(line)) } {
                 file_explorer.views.Service.keep(.Folder("/b"), file_explorer.views.View { look: .List })
                 assert hear(.NotSaved)
-                let refused = file_explorer.views.Service.saving() is .Failed && !Works.settle(worker.clock_millis() + 5_000)
+                let failed = file_explorer.views.Service.saving() is .Failed
+                let refused = failed && !Works.settle(worker.clock_millis() + 5_000)
                 let same = std.sys.Fs.read_text(file) ?? ""
                 let mode = std.sys.Command { args: ["0600", file.clone()], ..std.sys.command("/bin/chmod") }
                 let mended: Option<std.sys.Output> = try std.sys.Process.run(mode)
