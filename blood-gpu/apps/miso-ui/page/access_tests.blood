@@ -51,7 +51,7 @@ priv fn ringless(at: u64, mut seen: Vec<ui.Id>) -> Vec<str> {
 priv const TAB_STOPS: u64 = 80
 
 /// The groups of the catalog, each with a test below. They run side by side.
-priv const PARTS: [str; 6] = ["Controls", "Panels", "Window", "Content", "Conversation", "Foundations"]
+priv const PARTS: [str; 7] = ["Controls", "Display", "Panels", "Window", "Content", "Conversation", "Foundations"]
 /// Whether Tab makes `least` stops or more in the sections of `group`, all with a ring.
 priv fn has_rings(group: str, least: u64) -> bool {
     let faults: Vec<str> = []
@@ -62,6 +62,7 @@ priv fn has_rings(group: str, least: u64) -> bool {
     seen.len() >= least && faults.is_empty()
 }
 test "whatever Tab reaches in Controls has a focus ring" { assert has_rings("Controls", 90) }
+test "whatever Tab reaches in Display has a focus ring" { assert has_rings("Display", 1) }
 test "whatever Tab reaches in Panels has a focus ring" { assert has_rings("Panels", 15) }
 test "whatever Tab reaches in Window has a focus ring" { assert has_rings("Window", 15) }
 test "whatever Tab reaches in Content has a focus ring" { assert has_rings("Content", 30) }

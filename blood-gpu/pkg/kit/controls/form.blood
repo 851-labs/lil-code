@@ -22,7 +22,26 @@ pub fn form<Msg>(mut v: ui.View<Msg>, key: str, w: f32, body: |mut ui.View<Msg>|
 pub fn form_group<Msg>(
     mut v: ui.View<Msg>, key: str, title: str, note: str, w: f32, p: Palette, body: |mut ui.View<Msg>| -> ()
 ) {
-    let g = v.open_col(key, ui.Box { w: .Fixed(w), h: .Hug })
+    let g = open_group(mut v, key, title, ui.Box { w: .Fixed(w) }, p)
+    body(mut v)
+    close_group(mut v, move g, note, p)
+}
+
+/// Anything that belongs together, on the panel of `form_group` with its title and note. `b` is the room it
+/// takes and how what is in it is laid out.
+@inline
+pub fn group<Msg>(
+    mut v: ui.View<Msg>, key: str, title: str, note: str, b: ui.Box, p: Palette, body: |mut ui.View<Msg>| -> ()
+) {
+    let g = open_group(mut v, key, title, b, p)
+    body(mut v)
+    close_group(mut v, move g, note, p)
+}
+
+priv struct Grouped { all: ui.Group, rows: ui.Group }
+
+priv fn open_group<Msg>(mut v: ui.View<Msg>, key: str, title: str, b: ui.Box, p: Palette) -> Grouped {
+    let all = v.open_col(key, ui.Box { w: b.w, max_w: b.max_w })
     if !title.is_empty() {
         v.describe_name(title)
         v.text_box(
@@ -34,8 +53,11 @@ pub fn form_group<Msg>(
         )
         v.describe_heading(2)
     }
-    let rows = v.open_col("rows", ui.Box { h: .Hug, style: v.style(group_box(p)) })
-    body(mut v)
+    Grouped { all: move all, rows: v.open_col("rows", ui.Box { w: .Fill, max_w: 0.0, style: v.style(group_box(p)), ..b }) }
+}
+
+priv fn close_group<Msg>(mut v: ui.View<Msg>, move g: Grouped, note: str, p: Palette) {
+    let Grouped { all, rows } = move g
     v.end(move rows)
     if !note.is_empty() {
         v.text_box(
@@ -46,7 +68,7 @@ pub fn form_group<Msg>(
             })
         )
     }
-    v.end(move g)
+    v.end(move all)
 }
 
 /// A setting's name with what stands at the trailing edge.

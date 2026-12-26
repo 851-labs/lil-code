@@ -1,0 +1,98 @@
+/// Cards: a surface for what belongs together. A quieter panel with a title over it is `group`.
+namespace kit
+
+/// `Raised` lies over the page with a shadow, `Outlined` is only its edge, and `Filled` is the panel of a form.
+@derive(Copy, Eq) pub enum CardLook { Raised, Outlined, Filled }
+
+pub struct Card {
+    pub look: CardLook = .Raised
+    /// The room it takes, and how what is in it is laid out. Without a `pad` it keeps `SPACE_L` all around.
+    pub box: ui.Box = ui.Box { gap: SPACE_S }
+    /// One of several, and the one that was picked. It has an edge in the accent.
+    pub chosen: bool = false
+    pub use: Use = Use {}
+}
+
+/// The edge of the card that was picked.
+priv const CHOSEN_EDGE: f32 = 2.0
+/// In light mode only: on dark, what is closer is lighter.
+priv const CARD_SHADOW: f32 = 0.1
+
+priv fn Card.style(c: Card, f: Feel, press: f32, p: Palette) -> ui.Style {
+    let hover: f32 = if f.hover { 0.03 } else { 0.0 }
+    let veil = hover + 0.05 * press
+    let fill = match c.look {
+        .Raised => ui.Color.over_srgb(raised(p, p.content), p.ink(1.0), veil)
+        .Outlined => p.ink(veil)
+        .Filled => p.ink(0.031 + veil)
+    }
+    let edge: Option<ui.Color> = if c.chosen { .Some(p.accent) }
+    else if c.look is .Filled { .None } else { .Some(p.separator) }
+    let lifts = c.look is .Raised && !p.dark
+    ui.Style {
+        bg: .Some(fill), border: edge
+        border_w: if c.chosen { CHOSEN_EDGE } else if edge is .None { 0.0 } else { 1.0 }
+        shadow_alpha: if lifts { CARD_SHADOW } else { 0.0 }, shadow_blur: if lifts { 6.0 } else { 0.0 }
+        shadow_dy: if lifts { 1.0 } else { 0.0 }, ..group_box(p)
+    }
+}
+
+priv fn Card.inner(c: Card) -> ui.Box {
+    ui.Box {
+        w: if c.box.w is .Hug { .Hug } else { .Fill }, h: if c.box.h is .Hug { .Hug } else { .Fill }
+        gap: c.box.gap, align: c.box.align, justify: c.box.justify
+        pad: if c.box.pad.specified { c.box.pad } else { ui.Insets.all(SPACE_L) }
+    }
+}
+
+/// A card that only holds things, as a column. Give `body` controls or text.
+@inline
+pub fn card<Msg>(mut v: ui.View<Msg>, key: str, c: Card, p: Palette, body: |mut ui.View<Msg>| -> ()) {
+    let still = Feel { hover: false, press: false, held: false, ring: false, front: true }
+    let look = v.style(c.style(still, 0.0, p))
+    let g = v.open_col(key, ui.Box { style: look, pad: c.inner().pad, ..c.box })
+    body(mut v)
+    v.end(move g)
+}
+
+/// A card that is one large button. `label` is what VoiceOver says; what `body` draws is for the eye. Controls in
+/// `body` still get their own clicks.
+@inline
+pub fn card_button<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, c: Card, p: Palette, move msg: Msg, body: |mut ui.View<Msg>| -> ()
+) {
+    let id = touch_id(v.scope_id().child(key))
+    let f = feel(mut v, id, c.use, p)
+    let press = ui.clamp01(v.spring("$key press", flag(f.press), PRESS))
+    let look = ui.Style { focus_for: id, opacity: if c.use.enabled { 1.0 } else { 0.5 }, ..c.style(f, press, p) }
+    let g = v.open_stack(key, ui.Box { style: v.style(look), pad: ui.Insets.zero(), ..c.box })
+    touch(mut v, label, c.use, move msg)
+    if c.chosen { v.describe(ui.SELECTED, "") }
+    let inner = v.open_col("in", c.inner())
+    body(mut v)
+    v.end(move inner)
+    v.end(move g)
+}
+
+/// What a card says first: a symbol in the accent, a title and a quieter line. Leave out what it doesn't have.
+pub struct CardHead { pub symbol: Symbol = .None, pub title: str = "", pub detail: str = "" }
+
+pub fn card_head<Msg>(mut v: ui.View<Msg>, key: str, h: CardHead, p: Palette) {
+    v.row(key, ui.Box { gap: SPACE_S, align: .Center }) { mut v =>
+        if !h.symbol.is_none() {
+            v.system_symbol("symbol", h.symbol.name(), 24.0, 17.0, ui.SYMBOL_MEDIUM, .Color { color: p.accent })
+            v.decorative()
+        }
+        v.col("words", ui.Box { gap: SPACE_XXS }) { mut v =>
+            if !h.title.is_empty() {
+                let look = ui.Style { font: Text.Body.weight(ui.FACE_SEMIBOLD), color: .Some(p.label) }
+                v.text_box("title", h.title, .Fill, .Hug, v.style(look))
+                v.describe_heading(3)
+            }
+            if !h.detail.is_empty() {
+                let look = ui.Style { font: Text.Subheadline.font(), color: .Some(p.secondary) }
+                v.text_box("detail", h.detail, .Fill, .Hug, v.style(look))
+            }
+        }
+    }
+}
