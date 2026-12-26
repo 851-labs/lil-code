@@ -2,7 +2,7 @@
 namespace file_explorer.views
 
 /// Beyond so many places the ones that were changed longest ago are forgotten.
-pub const MOST: u64 = 2000
+priv const MOST: u64 = 2000
 
 /// The views of places, and that of all others.
 @derive(Eq) pub struct Kept {
@@ -14,7 +14,7 @@ pub const MOST: u64 = 2000
 @derive(Eq) pub struct Place { pub key: str, pub view: View }
 
 /// What a place is called here. The paths of folders are the only ones with a slash at the start.
-pub fn key_of(at: file_explorer.browser.Spot) -> Option<str> {
+fn key_of(at: file_explorer.browser.Spot) -> Option<str> {
     match at {
         .Folder(path) => .Some(path.clone()), .Recents => .Some("recents"), .Shared => .Some("shared")
         .Trash => .Some("trash"), .AirDrop => .None, .Computer => .Some("computer"), .Tag(name) => .Some("tag $name"), .Search(_) => .None

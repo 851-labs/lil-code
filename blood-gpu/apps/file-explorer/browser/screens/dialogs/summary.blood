@@ -197,7 +197,7 @@ priv fn Summary.follow(mut s: Summary, o: file_explorer.browser.Outcome) needs {
 }
 
 /// The size for the header.
-fn Summary.size_line(s: Summary) -> str {
+priv fn Summary.size_line(s: Summary) -> str {
     if s.is_waiting() { "Calculating…" } else { wording.size_words(s.totals.size) }
 }
 fn Summary.facts(s: Summary) -> Vec<kit.Fact> {

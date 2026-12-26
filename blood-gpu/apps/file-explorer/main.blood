@@ -2,7 +2,7 @@
 /// See docs/TOOLS.md for --light, --dark, --shot and --script.
 namespace file_explorer
 
-const USAGE: str = """
+priv const USAGE: str = """
 Usage: file-explorer [FOLDER]
 
 Shows folders, and does with files what the Finder does. For now the files are made up and on no disk: a home at

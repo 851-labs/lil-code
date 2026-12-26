@@ -117,7 +117,7 @@ pub layer MockNews(held: view Mutex<BrowserWorld>): file_explorer.browser.News {
     fn take() -> Vec<file_explorer.browser.Heard> { held.with { mut w => std.mem.replace(mut w.coming, []) } }
 }
 /// Follows "~", ".." and links.
-fn BrowserWorld.resolved(w: BrowserWorld, path: str, from: str) -> str {
+priv fn BrowserWorld.resolved(w: BrowserWorld, path: str, from: str) -> str {
     let full = if path == "~" || path.starts_with("~/") { "${w.home}${path[1..path.len()]}" }
         else if path.starts_with("/") { path.clone() } else { "$from/$path" }
     let at = "/"

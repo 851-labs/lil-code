@@ -32,7 +32,7 @@ pub fn LookWorld.press(mut w: LookWorld, arrow: file_explorer.outside.Arrow) {
     w.tell(.Turned(to))
 }
 /// The person closes it.
-pub fn LookWorld.close(mut w: LookWorld) {
+priv fn LookWorld.close(mut w: LookWorld) {
     if w.shown.is_empty() { return }
     w.shown = []
     w.tell(.Ended)

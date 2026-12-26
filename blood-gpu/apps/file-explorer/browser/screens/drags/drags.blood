@@ -36,7 +36,7 @@ priv const CELL_ICON: f32 = 64.0
 priv const FOREIGN: str = "files from elsewhere"
 
 /// The view that has them.
-fn State.dragged(s: State) -> Vec<str> {
+priv fn State.dragged(s: State) -> Vec<str> {
     let all = match s.look {
         .Icons => s.grid.dragged(), .List => s.list.dragged(), .Columns => s.columns.dragged()
         .Gallery => s.gallery.dragged()

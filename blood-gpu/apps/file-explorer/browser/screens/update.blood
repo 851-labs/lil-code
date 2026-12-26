@@ -44,7 +44,7 @@ fn State.look_there(mut s: State) needs { file_explorer.browser.Folders } {
 }
 fn State.here(s: State) -> Visit { Visit { spot: s.spot.clone(), chosen: s.chosen() } }
 /// Goes there. The way back is remembered.
-pub fn State.go(mut s: State, move spot: file_explorer.browser.Spot, mut cmds: ui.Cmds<Msg>)
+fn State.go(mut s: State, move spot: file_explorer.browser.Spot, mut cmds: ui.Cmds<Msg>)
     needs { file_explorer.browser.Folders } {
     if spot == s.spot {
         // Its columns may be far from it.

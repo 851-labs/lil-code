@@ -88,7 +88,7 @@ priv fn numbered(stem: str) -> (str, u64) {
     Count { text: str, before: bool, from: u64, digits: u64 }
 }
 /// The new names, in the order of the old ones. Endings stay, except where `Replace` finds something in them.
-pub fn Renaming.names(r: Renaming, old: Vec<str>) -> Vec<str> { [r.name(old[i], i, false) for i in 0..old.len()] }
+priv fn Renaming.names(r: Renaming, old: Vec<str>) -> Vec<str> { [r.name(old[i], i, false) for i in 0..old.len()] }
 /// The new name of the one numbered `i`, counted from 0. A folder has no ending, whatever dots are in its name.
 pub fn Renaming.name(r: Renaming, old: str, i: u64, is_folder: bool) -> str {
     let (stem, ending) = if is_folder { (old.clone(), "") } else { split_name(old) }

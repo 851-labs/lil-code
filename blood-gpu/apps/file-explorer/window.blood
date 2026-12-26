@@ -84,7 +84,7 @@ priv fn State.draw_summary(s: State, id: u64, mut v: ui.View<Msg>) {
     }
 }
 
-fn State.draw(s: State, id: u64, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn State.draw(s: State, id: u64, p: kit.Palette, mut v: ui.View<Msg>) {
     let .Some(n) = s.win(id) else { return }
     let win: view Win = s.wins[n]
     let (w, h) = (v.vw, v.vh)

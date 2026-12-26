@@ -24,8 +24,6 @@ namespace file_explorer.browser
     /// Only names, and not what is written in the files.
     pub names_only: bool = false
 }
-/// Whether something can be put there.
-pub fn Spot.takes(s: Spot) -> bool { s is .Folder(_) }
 
 /// The parts of the side bar, from the top.
 @derive(Copy, Eq, Show) pub enum Section { Top, Favorites, Locations, Tags }

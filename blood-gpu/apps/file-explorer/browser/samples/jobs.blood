@@ -71,7 +71,7 @@ priv fn Job.progress(j: Job) -> file_explorer.browser.Progress {
     file_explorer.browser.Progress { items: n, of_items: j.of, bytes: n * 1_000_000, of_bytes: j.of * 1_000_000 }
 }
 /// Lets the slow jobs that aren't asking go to their end.
-pub fn BrowserWorld.go_on(mut w: BrowserWorld) {
+fn BrowserWorld.go_on(mut w: BrowserWorld) {
     let jobs = std.mem.replace(mut w.jobs, [])
     for j in move jobs { if j.asks is .Some(_) { w.jobs.push(move j) } else { w.run(move j) } }
 }
@@ -193,7 +193,7 @@ priv fn BrowserWorld.making(w: BrowserWorld, path: str, kind: file_explorer.brow
     .Make { path: path.clone(), thing }
 }
 
-fn BrowserWorld.run(mut w: BrowserWorld, move j: Job) {
+priv fn BrowserWorld.run(mut w: BrowserWorld, move j: Job) {
     let j = move j
     loop {
         let step = j.steps.pop() catch { std.NotFound {} => break }

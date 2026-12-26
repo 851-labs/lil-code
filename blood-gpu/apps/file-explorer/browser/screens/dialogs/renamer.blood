@@ -2,7 +2,7 @@
 namespace file_explorer.browser.screens
 
 @derive(Copy, Eq, std.Variants) enum RenameHow { Replace, Add, Format }
-fn RenameHow.title(h: RenameHow) -> str {
+priv fn RenameHow.title(h: RenameHow) -> str {
     match h { .Replace => "Replace Text", .Add => "Add Text", .Format => "Format" }
 }
 /// "Photo 1", "Photo 00001" or "Photo 2026-12-24 at 9.05".

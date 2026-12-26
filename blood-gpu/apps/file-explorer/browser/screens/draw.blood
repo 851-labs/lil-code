@@ -2,7 +2,7 @@
 namespace file_explorer.browser.screens
 
 /// The path and the status at the bottom.
-const FOOT: f32 = 28.0
+priv const FOOT: f32 = 28.0
 
 /// Draws it, as large as `f` says, in the open container.
 pub fn State.draw(s: State, f: block.Frame, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -32,7 +32,7 @@ pub fn State.draw(s: State, f: block.Frame, p: kit.Palette, mut v: ui.View<Msg>)
     v.describe_name(s.title())
     s.follow_aim(mut v)
 }
-fn side_most(wide: f32) -> f32 { std.num.max(SIDE_LEAST, std.num.min(SIDE_MOST, wide - FILES_LEAST)) }
+priv fn side_most(wide: f32) -> f32 { std.num.max(SIDE_LEAST, std.num.min(SIDE_MOST, wide - FILES_LEAST)) }
 /// What is carried, over everything in the window. Draw it at the end of the window's root.
 pub fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     // macOS draws what comes from outside.
@@ -260,7 +260,7 @@ priv fn State.draw_status(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>)
     kit.place_text(mut v, "words", s.status(), at, p.centered(.Subheadline), p.secondary)
 }
 /// "2 of 14 items selected, 12.3 GB available".
-fn State.status(s: State) -> str {
+priv fn State.status(s: State) -> str {
     if !s.jobs.is_empty() {
         let j: view Job = s.jobs[0]
         let of = if j.progress.of_items > 1 { " (${j.progress.items} of ${grouped(j.progress.of_items)})" } else { "" }

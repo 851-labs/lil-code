@@ -87,12 +87,6 @@ pub fn BrowserWorld.remove(mut w: BrowserWorld, path: str) {
     let _ = w.lift(path)
     w.tell()
 }
-/// Moves it, unless something is there.
-pub fn BrowserWorld.carry(mut w: BrowserWorld, from: str, to: str) {
-    if !w.has(from) || w.has(to) { return }
-    w.shift(from, to)
-    w.tell()
-}
 /// Something else about it. The path has to stay.
 pub fn BrowserWorld.change(mut w: BrowserWorld, path: str, how: |mut Thing| -> ()) {
     let .Some(i) = w.find(path) else { return }
@@ -101,22 +95,12 @@ pub fn BrowserWorld.change(mut w: BrowserWorld, path: str, how: |mut Thing| -> (
     w.tell()
 }
 pub fn BrowserWorld.has(w: BrowserWorld, path: str) -> bool { w.find(path) is .Some(_) }
-/// What is written in the file.
-pub fn BrowserWorld.words(w: BrowserWorld, path: str) -> Option<str> {
-    match w.find(path) { .Some(i) => .Some(w.things[i].words.clone()), .None => .None }
-}
-/// Everything on the disk with what is in it, to compare two moments.
-pub fn BrowserWorld.all(w: BrowserWorld) -> Vec<(str, str)> {
-    let out = [(t.item.path.clone(), t.words.clone()) for t in w.things]
-    out.sort_by { a, b => std.Ord.cmp(a.0, b.0) }
-    out
-}
 
 fn BrowserWorld.find(w: BrowserWorld, path: str) -> Option<u64> {
     let low = std.text.lower(path)
     w.things.find_index({ t => std.text.lower(t.item.path) == low })
 }
-fn BrowserWorld.item(w: BrowserWorld, path: str) -> Option<file_explorer.browser.Item> {
+pub fn BrowserWorld.item(w: BrowserWorld, path: str) -> Option<file_explorer.browser.Item> {
     match w.find(path) { .Some(i) => .Some(w.things[i].item.clone()), .None => .None }
 }
 fn BrowserWorld.put(mut w: BrowserWorld, move t: Thing) {
@@ -305,7 +289,7 @@ fn BrowserWorld.leave(mut w: BrowserWorld, ticket: core.Ticket) {
     w.coming.retain({ h => h.ticket != .Some(ticket) })
 }
 
-fn BrowserWorld.homes(w: BrowserWorld) -> file_explorer.browser.Homes {
+priv fn BrowserWorld.homes(w: BrowserWorld) -> file_explorer.browser.Homes {
     let home = w.home.clone()
     file_explorer.browser.Homes {
         desktop: "$home/Desktop", documents: "$home/Documents", downloads: "$home/Downloads"

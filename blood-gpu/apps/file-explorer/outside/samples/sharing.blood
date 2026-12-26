@@ -10,7 +10,7 @@ pub struct SharingWorld {
 }
 pub fn SharingWorld.new() -> SharingWorld { SharingWorld {} }
 /// The person picks a way to share, or clicks elsewhere.
-pub fn SharingWorld.finish(mut w: SharingWorld, end: file_explorer.outside.OfferEnd) {
+priv fn SharingWorld.finish(mut w: SharingWorld, end: file_explorer.outside.OfferEnd) {
     if w.offered.is_empty() { return }
     w.offered = []
     w.coming.push(file_explorer.outside.Offered { ticket: core.Ticket.new(w.made), end })

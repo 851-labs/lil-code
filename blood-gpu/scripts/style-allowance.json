@@ -9,29 +9,20 @@
     "cases": 1
   },
   "apps/code/definitions/live": {
-    "dropped": 2
+    "dropped": 1
   },
   "apps/code/project/live": {
-    "dropped": 7
-  },
-  "apps/file-explorer": {
-    "reach": 2
+    "dropped": 5
   },
   "apps/file-explorer/browser": {
-    "reach": 10
+    "reach": 1
   },
   "apps/file-explorer/browser/live": {
     "dropped": 10,
     "reach": 2
   },
   "apps/file-explorer/browser/screens": {
-    "reach": 11
-  },
-  "apps/file-explorer/outside": {
-    "reach": 2
-  },
-  "apps/file-explorer/views": {
-    "reach": 2
+    "reach": 1
   },
   "apps/pixelbook": {
     "cases": 1
