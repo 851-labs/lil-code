@@ -13,7 +13,7 @@ fn Desk.make(id: str, w: f32 = 1420.0) -> Desk {
 /// A frame, with what the window does after it.
 fn Desk.step(mut d: Desk) {
     let _ = d.scene.step_with(d.s, mut d.shell, ui.OutlineText {}, framed)
-    if !d.s.palette.open { d.s.focus = d.scene.focused() }
+    if !d.s.palette.is_open() { d.s.focus = d.scene.focused() }
     if d.s.notice(mut d.scene) is .Some(m) { ui.dispatch_with(mut d.scene, mut d.s, move m, framed, on) }
 }
 fn Desk.send(mut d: Desk, e: ui.Input) {
@@ -122,14 +122,14 @@ test "search filters, Return opens the first result and Escape ends it" {
 test "the palette runs the page it names and gives the keyboard back" {
     let d = Desk.make("transcript")
     d.press(.Char { ch: 'k' }, COMMAND)
-    assert d.s.palette.open
+    assert d.s.palette.is_open()
     d.kind("divider")
     d.press(.Enter)
-    assert !d.s.palette.open
+    assert !d.s.palette.is_open()
     assert d.id() == "divider"
     d.press(.Char { ch: 'k' }, COMMAND)
     d.press(.Escape)
-    assert !d.s.palette.open
+    assert !d.s.palette.is_open()
     assert d.scene.focused() == list_keys()
 }
 test "the palette opens the section that its search names, and a press beside it closes it" {
@@ -142,7 +142,7 @@ test "the palette opens the section that its search names, and a press beside it
     d.send(.Down { x: 300.0, y: 800.0 })
     d.send(.Up { x: 300.0, y: 800.0 })
     d.wait(3)
-    assert !d.s.palette.open && d.scene.focused() == list_keys() && d.id() == "buttons"
+    assert !d.s.palette.is_open() && d.scene.focused() == list_keys() && d.id() == "buttons"
 }
 test "previous and next go round, and only through what a search left" {
     let d = Desk.make("transcript")

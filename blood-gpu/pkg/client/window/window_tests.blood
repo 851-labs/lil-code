@@ -178,10 +178,10 @@ test "the command palette runs a command and gives the keyboard back" {
     d.frames(2)
     d.key(.Char { ch: 'k' }, ui.Mods { cmd: true })
     d.frames(3)
-    assert d.page.one.window.palette.open
+    assert d.page.one.window.palette.is_open()
     d.kind("hide side")
     d.key(.Enter)
-    assert !d.page.one.window.palette.open && !d.page.one.window.panes.side
+    assert !d.page.one.window.palette.is_open() && !d.page.one.window.panes.side
     d.frames(3)
     d.kind("back")
     assert d.page.one.window.composer.text() == "back"

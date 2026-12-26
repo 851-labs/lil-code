@@ -9,7 +9,7 @@ fn after(mut s: State, id: WinId, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui
         std.sys.Fs, std.sys.Stdio
     } {
     if id is .Settings(key) { return s.after_settings(key, sh, mut w) }
-    if !s.palette.open { s.focus = w.focused() }
+    if !s.palette.is_open() { s.focus = w.focused() }
     for text in std.mem.replace(mut s.announced, []) { let _ = sh.a11y_announce_bytes(std.bytes.of_str(text), true) }
     for url in std.mem.replace(mut s.urls, []) { open_url(url) }
     s.voice()

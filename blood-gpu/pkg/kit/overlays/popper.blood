@@ -22,9 +22,15 @@ pub enum PopMsg {
     Dismiss { restore: bool }
 }
 
-/// Whether the panel is open, beside what, and who had the keyboard before.
+/// Whether the panel is open, beside what, and once it is on screen, who had the keyboard before.
 @derive(Copy, Eq)
-pub struct Pop { open: bool = false, anchor: ui.Id = ui.Id.none(), shown: bool = false, back: ui.Id = ui.Id.none() }
+pub enum Pop { Closed, Opening { anchor: ui.Id }, Shown { anchor: ui.Id, back: ui.Id } }
+
+pub fn Pop.is_open(s: Pop) -> bool { !(s is .Closed) }
+/// What it is open beside.
+fn Pop.anchor(s: Pop) -> Option<ui.Id> {
+    match s { .Closed => .None, .Opening { anchor } => .Some(anchor), .Shown { anchor, .. } => .Some(anchor) }
+}
 
 @derive(Copy)
 pub struct Popper {
@@ -49,21 +55,20 @@ fn popper_id<Msg>(v: ui.View<Msg>, key: str) -> ui.Id {
 
 pub fn Pop.on<Msg>(mut s: Pop, m: PopMsg, mut c: ui.Cmds<Msg>) {
     match m {
-        .Toggle(id) => { if s.open { s.dismiss(mut c) } else { s = Pop { open: true, anchor: id } } }
+        .Toggle(id) => { if s.is_open() { s.dismiss(mut c) } else { s = .Opening { anchor: id } } }
         .Shown { back, focus } => {
-            if !s.open || s.shown { return }
-            s.shown = true
-            s.back = back
+            let .Opening { anchor } = s else { return }
+            s = .Shown { anchor, back }
             if !focus.is_none() { c.focus(focus) }
         }
-        .Dismiss { restore } => { if restore { s.dismiss(mut c) } else { s = Pop {} } }
+        .Dismiss { restore } => { if restore { s.dismiss(mut c) } else { s = .Closed } }
     }
 }
 
 /// Closes it and gives the keyboard back to who had it.
 pub fn Pop.dismiss<Msg>(mut s: Pop, mut c: ui.Cmds<Msg>) {
-    if s.open && s.shown { c.focus(s.back) }
-    s = Pop {}
+    if s is .Shown { back, .. } { c.focus(back) }
+    s = .Closed
 }
 
 /// Panels in one `ui.Style.exit_group`: when one opens, the last one is gone at once.
@@ -90,9 +95,9 @@ pub fn popper<Msg: std.Clone>(
 
 /// `fit` measures the panel for the room there is.
 fn pop_at<Msg>(mut v: ui.View<Msg>, s: Pop, o: Popper, fit: |ui.Size| -> ui.Size) -> PopAt {
-    if !s.open { return PopAt {} }
+    let .Some(anchor) = s.anchor() else { return PopAt {} }
     let window = ui.Rect.new(0.0, o.top, v.width(), v.height() - o.top)
-    let place = v.place_of(s.anchor)
+    let place = v.place_of(anchor)
     if place is .Some(a) {
         return PopAt { at: if a.is_seen() { o.at.frame(a.rect, window, false, fit) } else { .None }, place }
     }
@@ -104,7 +109,7 @@ fn pop_at<Msg>(mut v: ui.View<Msg>, s: Pop, o: Popper, fit: |ui.Size| -> ui.Size
 
 fn pop_open<Msg>(mut v: ui.View<Msg>, key: str, s: Pop, a: PopAt, o: Popper, p: Palette) -> PopGroups {
     // A panel whose control left the view goes at once.
-    let lost = s.open && a.at is .None
+    let lost = s.is_open() && a.at is .None
     let under = ui.Style { blocks_input: false }
     let holder = v.open_stack(
         key, ui.Box { h: .Fill, style: v.style(ui.Style { snap_children: lost || p.reduce_motion, ..under }) }
@@ -156,15 +161,15 @@ fn pop_open<Msg>(mut v: ui.View<Msg>, key: str, s: Pop, a: PopAt, o: Popper, p: 
 /// What the panel has to say: how it closes, and what `on` should know now. `id` is its
 /// `kit.popper_id`, read before the panel's own scopes open.
 fn pop_says<Msg>(mut v: ui.View<Msg>, id: ui.Id, s: Pop, a: PopAt, o: Popper, p: Palette) -> Vec<PopMsg> {
-    if !s.open { return [] }
+    if !s.is_open() { return [] }
     let says: Vec<PopMsg> = [.Dismiss { restore: true }]
     let focus = v.focused_id()
     let inside = v.focus_within(id)
     if a.at is .None || !p.key {
         says.push(.Dismiss { restore: inside })
-    } else if !s.shown {
+    } else if s is .Opening { .. } {
         says.push(.Shown { back: focus, focus: o.focus })
-    } else if !focus.is_none() && focus != s.back && !inside {
+    } else if s is .Shown { back, .. } && !focus.is_none() && focus != back && !inside {
         // The keyboard went elsewhere, and stays there. For a draw while it moves, nothing has it.
         says.push(.Dismiss { restore: false })
     }
@@ -174,13 +179,14 @@ fn pop_says<Msg>(mut v: ui.View<Msg>, id: ui.Id, s: Pop, a: PopAt, o: Popper, p:
 fn pop_close<Msg: std.Clone>(mut v: ui.View<Msg>, s: Pop, a: PopAt, move g: PopGroups, says: Vec<Msg>) {
     let PopGroups { holder, inner } = move g
     if move inner is .Some((side, panel, on)) {
+        let anchor = s.anchor() ?? ui.Id.none()
         v.end(move on)
         // The layer that covers the panel hears it. What is under that layer gets no input.
-        v.watch_outside(s.anchor)
+        v.watch_outside(anchor)
         v.on_input() { move e => if e.kind is .Outside { .Send(says[0].clone()) } else { .Pass } }
         v.skip_tab()
         v.end(move panel)
-        if a.place is .Some(at) { v.pin_to(s.anchor, at) }
+        if a.place is .Some(at) { v.pin_to(anchor, at) }
         v.end(move side)
         // In a layer of its own it comes before the keys of the page.
         v.col("keys", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>

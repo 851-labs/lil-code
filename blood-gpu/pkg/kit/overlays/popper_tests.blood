@@ -6,7 +6,7 @@ priv struct State {
     box: kit.ComboBox = kit.ComboBox {}
     palette: kit.CommandPalette = kit.CommandPalette {}
     tips: kit.Tips = kit.Tips {}
-    note: kit.Pop = kit.Pop {}
+    note: kit.Pop = .Closed
     selected: str = "a"
     find: str = ""
     log: Vec<str> = []
@@ -194,13 +194,13 @@ test "the palette runs a command and gives the keyboard back" {
     d.click_at(60.0, 145.0)
     d.say(.Palette(.Open { query: "" }))
     d.frames(3)
-    assert d.page.palette.open && d.scene.focused() != find()
+    assert d.page.palette.is_open() && d.scene.focused() != find()
     d.key(.Down)
     d.kind("item 1")
     assert d.page.palette.at == 0
     d.key(.Down)
     d.key(.Enter)
-    assert d.page.log == ["ran 11"] && !d.page.palette.open && d.scene.focused() == find()
+    assert d.page.log == ["ran 11"] && !d.page.palette.is_open() && d.scene.focused() == find()
 }
 
 test "a palette in a page takes the keyboard only from someone who clicks it" {
@@ -210,11 +210,11 @@ test "a palette in a page takes the keyboard only from someone who clicks it" {
     d.frames(3)
     assert d.scene.focused().is_none()
     d.key(.Escape)
-    assert d.page.palette.open
+    assert d.page.palette.is_open()
     d.click_at(300.0, 115.0)
     assert !d.scene.focused().is_none()
     d.key(.Enter)
-    assert d.page.log == ["ran 2"] && !d.page.palette.open
+    assert d.page.log == ["ran 2"] && !d.page.palette.is_open()
     d.page.palette.present("item 19")
     d.redraw()
     d.frames(3)
@@ -254,7 +254,7 @@ test "a press beside the palette only closes it" {
     d.say(.Palette(.Open { query: "" }))
     d.frames(3)
     d.click_at(20.0, 175.0)
-    assert !d.page.palette.open && d.page.log.len() == 0 && d.scene.focused() == find()
+    assert !d.page.palette.is_open() && d.page.log.len() == 0 && d.scene.focused() == find()
 }
 
 test "a tip waits for the pointer to rest, and a press hides it" {
@@ -328,7 +328,7 @@ test "the palette opens with a search, and what is beside it is out of reach" {
     d.send(.Wheel { x: 20.0, y: 300.0, dy: 50.0, dx: 0.0, phase: .Changed, momentum_phase: .None, precise: true })
     d.frames(5)
     assert (d.scene.rect_of(page) ?? ui.Rect.zero()) == before
-    assert d.page.palette.open && d.page.log.len() == 0
+    assert d.page.palette.is_open() && d.page.log.len() == 0
     d.key(.Enter)
     assert d.page.log == ["ran 2"]
 }
@@ -351,9 +351,9 @@ test "Escape closes a panel before it reaches the field that has the keyboard" {
     d.kind("abc")
     d.say(.Note(.Toggle(ui.key("root").child("page").child("line").child("pick"))))
     d.frames(3)
-    assert d.page.note.open && d.scene.focused() == find()
+    assert d.page.note.is_open() && d.scene.focused() == find()
     d.key(.Escape)
-    assert !d.page.note.open && d.page.find == "abc" && d.scene.focused() == find()
+    assert !d.page.note.is_open() && d.page.find == "abc" && d.scene.focused() == find()
 }
 
 test "a search changes the rows at once, and a closing menu fades with them" {
@@ -381,7 +381,7 @@ test "a panel that opens after another takes its place at once" {
     d.say(.Box(.Leave))
     d.frames(3)
     let now = d.scene.slab.shown
-    assert d.page.note.open && !d.page.box.is_open() && now.id.len() == now.exiting_from.to_u64()
+    assert d.page.note.is_open() && !d.page.box.is_open() && now.id.len() == now.exiting_from.to_u64()
 }
 
 test "a control that is off has its tip, and nothing else" {

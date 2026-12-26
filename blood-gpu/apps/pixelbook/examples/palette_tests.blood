@@ -12,7 +12,7 @@ priv fn Runs.run(mut r: Runs, title: str) {
     let cmds = ui.Cmds.new<pixelbook.examples.palette.Msg>()
     pixelbook.examples.palette.on(mut r.s, .Palette(.Pick(i)), mut cmds, mut r.host)
     cmds.drain() { move e => if e is .After { .. } { r.waits += 1 } }
-    assert !r.s.palette.open
+    assert !r.s.palette.is_open()
     assert (r.host.said ?? "") == title
 }
 

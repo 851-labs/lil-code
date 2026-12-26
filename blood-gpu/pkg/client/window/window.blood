@@ -253,7 +253,7 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             let ids = w.sidebar.threads()
             if i < ids.len() { w.perform(.Choose(.Select(ids[i].clone())), mut cmds) }
         }
-        .Commands => { let _ = w.command(if w.palette.open { .Dismiss } else { .Open { query: "" } }, mut cmds) }
+        .Commands => { let _ = w.command(if w.palette.is_open() { .Dismiss } else { .Open { query: "" } }, mut cmds) }
         .Palette(m) => if w.command(move m, mut cmds) is .Some(i) {
             let all = w.commands()
             if all.try_remove(i) is .Some(c) { return w.on(move c.msg, mut cmds) }

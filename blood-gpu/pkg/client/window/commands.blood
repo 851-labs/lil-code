@@ -98,6 +98,6 @@ fn act(s: client.shortcuts.Shortcut, nth: u64) -> Option<Msg> {
 fn Window.keys(w: Window, mut v: ui.View<Msg>) {
     if !w.frame.shortcuts { return }
     // The palette has the keyboard while it is open.
-    let open = w.palette.open
+    let open = w.palette.is_open()
     client.shortcuts.bind(mut v) { s, nth => if open && s != .Palette { .None } else { act(s, nth) } }
 }

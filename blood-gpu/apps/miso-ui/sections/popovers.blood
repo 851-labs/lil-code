@@ -4,7 +4,7 @@ namespace miso_ui.popovers
 pub enum Msg { Pop(u64, kit.PopMsg), Loud(bool), Level(f32) }
 
 pub struct State {
-    pops: Vec<kit.Pop> = [kit.Pop {}, kit.Pop {}, kit.Pop {}, kit.Pop {}], loud: bool = true, level: f32 = 0.5
+    pops: Vec<kit.Pop> = [.Closed, .Closed, .Closed, .Closed], loud: bool = true, level: f32 = 0.5
 }
 
 const NAMES: [str; 4] = ["Below", "Centered", "At the End", "Above"]

@@ -13,7 +13,7 @@
 /// ```
 namespace kit
 
-pub struct ComboBox { list: ComboState = ComboState {}, pop: Pop = Pop {} }
+pub struct ComboBox { list: ComboState = ComboState {}, pop: Pop = .Closed }
 
 pub struct Combo {
     /// The id of the menu's Liquid Glass, unique in the window.
@@ -42,7 +42,7 @@ pub struct ComboButton {
 
 pub const COMBO_H: f32 = 26.0
 
-pub fn ComboBox.is_open(s: ComboBox) -> bool { s.pop.open }
+pub fn ComboBox.is_open(s: ComboBox) -> bool { s.pop.is_open() }
 
 /// Closes the menu and gives the keyboard back.
 pub fn ComboBox.dismiss<Msg>(mut s: ComboBox, mut c: ui.Cmds<Msg>) {
@@ -58,7 +58,7 @@ pub fn ComboBox.on<Msg>(mut s: ComboBox, move m: ComboMsg, menu: ComboMenu, mut 
         return .None
     }
     // What a menu sent before it closed is void.
-    if !s.pop.open { return .None }
+    if !s.pop.is_open() { return .None }
     if m is .Leave { s.dismiss(mut c); return .None }
     let pick = s.list.on(move m, menu, mut c)?
     if pick.page != "" { return .Some(move pick) }
@@ -105,7 +105,7 @@ pub fn combo_button<Msg>(
     let f = feel(mut v, id, u, p)
     let toggle = PopMsg.Toggle(me)
     // A button that is switched off closes its menu.
-    if s.pop.open && s.pop.anchor == me && !u.enabled {
+    if s.pop.anchor() == .Some(me) && !u.enabled {
         v.tell(send(.Pop { to: .Dismiss { restore: true }, list: ui.Id.none() }))
     }
     let g = v.open_stack(
@@ -118,7 +118,7 @@ pub fn combo_button<Msg>(
     touch(mut v, b.label, u, send(.Pop { to: toggle, list: ui.Id.none() }))
     v.describe_role(.PopUp)
     v.describe(
-        if s.pop.open && s.pop.anchor == me { ui.EXPANDED } else { 0u8 },
+        if s.pop.anchor() == .Some(me) { ui.EXPANDED } else { 0u8 },
         if menu.has(menu.selected) { face.title } else { "" }
     )
     if u.enabled {
@@ -150,7 +150,7 @@ pub struct ComboVoice { name: str, value: str, help: str = "", enabled: bool = t
 /// and draw the `combo_menu` as usual.
 pub fn combo_opens<Msg>(mut v: ui.View<Msg>, s: ComboBox, says: ComboVoice, send: |move ComboMsg| -> Msg) {
     let me = v.scope_id()
-    let open = s.pop.open && s.pop.anchor == me
+    let open = s.pop.anchor() == .Some(me)
     let toggle = PopMsg.Toggle(me)
     if says.enabled {
         v.on_click(send(.Pop { to: toggle, list: ui.Id.none() }))
@@ -169,7 +169,7 @@ pub fn combo_menu<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, s: ComboBox, menu: ComboMenu, o: Combo, p: Palette, send: |move ComboMsg| -> Msg
 ) {
     let look = ComboPanel { glass: o.glass, prompt: o.prompt.clone(), max_w: o.max_w }
-    let size = if s.pop.open { combo_size(mut v, menu.shown(s.list.page), look) } else { ui.Size { w: 0.0, h: 0.0 } }
+    let size = if s.pop.is_open() { combo_size(mut v, menu.shown(s.list.page), look) } else { ui.Size { w: 0.0, h: 0.0 } }
     let id = popper_id(v, key)
     let on = id.child("menu")
     let list = kit.scroll.content(on.child("list place").child("list"))

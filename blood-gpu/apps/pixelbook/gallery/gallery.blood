@@ -51,7 +51,7 @@ fn gallery(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         toolbar(s, p, a, mut v)
     }
     s.page.draw_over(p, mut v)
-    if s.palette.open {
+    if s.palette.is_open() {
         kit.place(mut v, "palette", ui.Rect.new(0.0, kit.TOOLBAR_HEIGHT, w, h - kit.TOOLBAR_HEIGHT)) { mut v =>
             let look = kit.PaletteLook {
                 glass: GLASS + 100, prompt: "Search Pixelbook", label: "Pages", empty: "No matching pages"

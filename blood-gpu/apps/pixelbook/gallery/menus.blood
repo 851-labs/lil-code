@@ -36,7 +36,7 @@ struct Bar { page: bool = true, contents: bool = true, reset: bool = true, setti
 fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
     // What acts on the page waits while another window has the keyboard.
     let page = s.gallery && s.front is .Gallery
-    let open = page && !s.palette.open
+    let open = page && !s.palette.is_open()
     let bar = Bar {
         page
         contents: open && s.page.story.has_contents()
