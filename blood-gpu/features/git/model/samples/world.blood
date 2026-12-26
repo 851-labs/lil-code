@@ -1,0 +1,217 @@
+/// A repository without git, for galleries and tests. The caller keeps it between calls, as with
+/// `model.project.samples.ProjectWorld`. What it does is as plain as it can be and still true: every commit has all of
+/// its files, and a patch is made when someone asks for it.
+namespace model.git.samples
+
+/// Files by their paths.
+struct Tree { files: Map<str, str> = Map.new() }
+struct Saved { commit: model.git.Commit, tree: Tree }
+struct Named { name: str, at: model.git.Oid, follows: str = "" }
+struct Shelved { stash: model.git.Stash, base: Tree, index: Tree, work: Tree }
+/// What `lose` took from the index and the folder.
+struct Aside { id: model.git.Oid, files: Vec<AsideFile> }
+struct AsideFile { path: str, index: Option<str>, work: Option<str> }
+
+pub struct GitWorld {
+    pub repo: model.git.Repo
+    priv commits: Vec<Saved> = []
+    priv branches: Vec<Named> = []
+    /// With the name of the remote: "origin/main".
+    priv remotes: Vec<Named> = []
+    priv tags: Vec<Named> = []
+    /// The branch, or nothing with a commit checked out.
+    priv on: str = "main"
+    priv at: Option<model.git.Oid> = .None
+    priv index: Tree = Tree {}
+    priv work: Tree = Tree {}
+    priv shelf: Vec<Shelved> = []
+    priv aside: Vec<Aside> = []
+    /// Stashes that are gone from the list.
+    priv dropped: Vec<Shelved> = []
+    priv steps: Vec<model.git.Step> = []
+    pub now: i64 = 1_798_286_400
+    pub person: model.git.Person
+    /// The next change does nothing and has this trouble.
+    pub holds: Option<model.git.Fault> = .None
+    priv made: u64 = 0
+    priv ids: u64 = 0
+    priv coming: Vec<model.git.Heard> = []
+}
+
+pub fn GitWorld.new(root: str) -> GitWorld {
+    let name = root[(last_slash(root) ?? 0)..].clone().replace("/", "")
+    GitWorld {
+        repo: model.git.Repo { root: root.clone(), name }
+        person: model.git.Person { name: "Sam Rivera", email: "sam@example.com" }
+    }
+}
+priv fn last_slash(path: str) -> Option<u64> {
+    let at: Option<u64> = .None
+    let bytes: [u8] = path
+    for i in 0..bytes.len() { if bytes[i] == '/' { at = .Some(i) } }
+    at
+}
+
+fn Tree.get(t: Tree, path: str) -> Option<str> { t.files.lookup(path) }
+fn Tree.set(mut t: Tree, path: str, text: Option<str>) {
+    match text {
+        .Some(words) => t.files.insert(path.clone(), words.clone())
+        .None => { let _ = t.files.remove(path) }
+    }
+}
+fn Tree.paths(t: Tree) -> Vec<str> { [p.clone() for p in t.files.keys_view()] }
+/// The paths of all these, once each and in order.
+fn all_paths(trees: Vec<Vec<str>>) -> Vec<str> {
+    let seen: Set<str> = Set.new()
+    for paths in trees { for p in paths { let _ = seen.insert(p.clone()) } }
+    let out = [p.clone() for p in seen.items_view()]
+    out.sort()
+    out
+}
+
+// What other programs do. Nothing asks them, and whoever looks hears of it.
+
+/// Writes a file of the folder, or deletes it.
+pub fn GitWorld.write(mut w: GitWorld, path: str, text: Option<str>) {
+    w.work.set(path, text)
+    w.moved()
+}
+pub fn GitWorld.read(w: GitWorld, path: str) -> Option<str> { w.work.get(path) }
+pub fn GitWorld.wait(mut w: GitWorld, seconds: i64) { w.now += seconds }
+/// As `git push` leaves it: the remote has what the branch has.
+pub fn GitWorld.pushed(mut w: GitWorld, branch: str) {
+    let .Some(i) = w.branches.find_index({ b => b.name == branch }) else { return }
+    let (name, at) = ("origin/$branch", w.branches[i].at.clone())
+    w.branches[i].follows = name.clone()
+    match w.remotes.find_index({ r => r.name == name }) {
+        .Some(r) => w.remotes[r].at = at
+        .None => w.remotes.push(Named { name, at })
+    }
+}
+/// The remote has a branch that leads here, whatever is here under that name.
+pub fn GitWorld.put_remote(mut w: GitWorld, name: str, at: model.git.Oid) {
+    w.remotes.push(Named { name: name.clone(), at: at.clone() })
+}
+/// Merges a branch into the one that is checked out. It takes each file from the side that changed it.
+pub fn GitWorld.merge(mut w: GitWorld, branch: str) {
+    let (.Some(theirs), .Some(ours)) = (w.branch_at(branch), w.head_at()) else { return }
+    let base = w.common(ours, theirs)
+    let (tree, was, new) = (w.tree_at(.Some(ours.clone())), w.tree_at(base), w.tree_at(.Some(theirs.clone())))
+    for p in all_paths([was.paths(), new.paths()]) {
+        if was.get(p) != new.get(p) { tree.set(p, new.get(p)) }
+    }
+    w.index = tree.clone()
+    w.work = tree.clone()
+    let _ = w.record([ours, theirs], model.git.Message { title: "Merge branch '$branch'" }, "merge $branch")
+}
+
+fn GitWorld.branch_at(w: GitWorld, name: str) -> Option<model.git.Oid> {
+    match w.branches.find_index({ b => b.name == name }) { .Some(i) => .Some(w.branches[i].at.clone()), .None => .None }
+}
+fn GitWorld.head_at(w: GitWorld) -> Option<model.git.Oid> {
+    if w.on.is_empty() { w.at.clone() } else { w.branch_at(w.on) }
+}
+fn GitWorld.find(w: GitWorld, id: model.git.Oid) -> Option<u64> { w.commits.find_index({ c => c.commit.id == id }) }
+fn GitWorld.tree_at(w: GitWorld, id: Option<model.git.Oid>) -> Tree {
+    if id is .Some(one) && w.find(one) is .Some(i) { w.commits[i].tree.clone() } else { Tree {} }
+}
+fn GitWorld.new_id(mut w: GitWorld) -> model.git.Oid {
+    w.ids += 1
+    let hex = ""
+    let x: u64 = w.ids.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+    for _ in 0..40 {
+        x = (x ^ (x >> 29)).wrapping_mul(0xbf58_476d_1ce4_e5b9)
+        x = x ^ (x >> 32)
+        let digit = x % 16
+        hex.push("0123456789abcdef"[digit..digit + 1])
+    }
+    model.git.Oid { hex }
+}
+/// Every commit that leads to these, themselves too.
+fn GitWorld.reach(w: GitWorld, from: Vec<model.git.Oid>) -> Vec<bool> {
+    let seen = Vec.filled<bool>(w.commits.len(), false)
+    let left = from.clone()
+    while !left.is_empty() {
+        let id = left.pop() ?? break
+        let .Some(i) = w.find(id) else { continue }
+        if seen[i] { continue }
+        seen[i] = true
+        for p in w.commits[i].commit.parents { left.push(p.clone()) }
+    }
+    seen
+}
+/// How many commits lead to `a` and not to any of `others`.
+fn GitWorld.alone(w: GitWorld, a: model.git.Oid, others: Vec<model.git.Oid>) -> u64 {
+    let (mine, theirs) = (w.reach([a.clone()]), w.reach(others))
+    let count: u64 = 0
+    for i in 0..mine.len() { if mine[i] && !theirs[i] { count += 1 } }
+    count
+}
+/// The newest commit that leads to both.
+priv fn GitWorld.common(w: GitWorld, a: model.git.Oid, b: model.git.Oid) -> Option<model.git.Oid> {
+    let (one, two) = (w.reach([a.clone()]), w.reach([b.clone()]))
+    let best: Option<model.git.Oid> = .None
+    // Commits are kept in the order in which they were made.
+    for i in 0..one.len() { if one[i] && two[i] { best = .Some(w.commits[i].commit.id.clone()) } }
+    best
+}
+/// A commit of what is in the index, where HEAD goes.
+fn GitWorld.record(
+    mut w: GitWorld, parents: Vec<model.git.Oid>, message: model.git.Message, what: str
+) -> model.git.Oid {
+    let id = w.new_id()
+    let commit = model.git.Commit {
+        id: id.clone(), parents: parents.clone(), author: w.person.clone(), when: w.now
+        subject: message.title.trim().clone(), body: message.body.trim().clone()
+    }
+    w.commits.push(Saved { commit, tree: w.index.clone() })
+    w.lead(id, "$what: ${message.title}")
+    id
+}
+/// HEAD leads there from now on, and the branch with it.
+fn GitWorld.lead(mut w: GitWorld, to: model.git.Oid, what: str) {
+    if w.on.is_empty() {
+        w.at = .Some(to.clone())
+    } else if w.branches.find_index({ b => b.name == w.on }) is .Some(i) {
+        w.branches[i].at = to.clone()
+    } else {
+        w.branches.push(Named { name: w.on.clone(), at: to.clone() })
+    }
+    w.steps.push(model.git.Step { at: to.clone(), what: what.clone(), when: w.now })
+}
+
+// How the layers answer.
+
+fn GitWorld.answer(mut w: GitWorld, move event: model.git.Event) -> core.Ticket {
+    w.made += 1
+    let ticket = core.Ticket.new(w.made)
+    w.coming.push(model.git.Heard { ticket: .Some(ticket), event: move event })
+    ticket
+}
+fn GitWorld.fails(mut w: GitWorld, kind: model.git.FaultKind) -> core.Ticket {
+    w.answer(.Failed(model.git.Fault { kind }))
+}
+fn GitWorld.moved(mut w: GitWorld) {
+    let repo = w.repo.clone()
+    w.coming.push(model.git.Heard { event: .Moved(repo) })
+}
+/// Something changed, by this command.
+fn GitWorld.done(mut w: GitWorld, words: Vec<str>, kept: Option<model.git.Kept>) -> core.Ticket {
+    w.ran(words, 0)
+    let ticket = w.answer(.Done { kept: kept.clone() })
+    w.moved()
+    ticket
+}
+fn GitWorld.ran(mut w: GitWorld, words: Vec<str>, code: i32) {
+    let all: Vec<str> = ["git"]
+    for one in words { all.push(one.clone()) }
+    let ms = 4 + w.made * 7 % 23
+    w.coming.push(model.git.Heard { event: .Ran(model.git.Ran { words: all, code, ms }) })
+}
+fn GitWorld.take(mut w: GitWorld) -> Vec<model.git.Heard> { std.mem.replace(mut w.coming, []) }
+/// The trouble that a test asked for.
+fn GitWorld.trouble(mut w: GitWorld, words: Vec<str>) -> Option<core.Ticket> {
+    let .Some(fault) = std.mem.replace(mut w.holds, .None) else { return .None }
+    w.ran(words, 1)
+    .Some(w.answer(.Failed(fault)))
+}

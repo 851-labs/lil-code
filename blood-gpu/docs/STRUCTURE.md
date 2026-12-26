@@ -9,6 +9,7 @@
 | The composer, sending a message, stopping a turn | `features/sending` |
 | What the galleries show instead of a server | `pkg/samples`, and `samples` in each feature’s `model` |
 | The files of the whole Mac, for the File Explorer | `features/browser`, and `features/outside` for Quick Look, the clipboard, sharing and drags out, which `pkg/file_drags` does on the Mac. `features/views` remembers how each folder is shown |
+| Branches, commits and changes of a git repository | `features/git` |
 | Conversations | `features/conversation`. The window around them is in `pkg/client`, and its state in `pkg/model` |
 | A control, a color, a font size | `pkg/kit` |
 | What several screens draw alike | `pkg/chrome` |

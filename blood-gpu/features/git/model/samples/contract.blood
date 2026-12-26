@@ -1,0 +1,224 @@
+/// What every working layer of the git services has to do. The mock runs it, and so has every other layer to.
+namespace model.git.samples
+
+priv struct Tale { repo: model.git.Repo, wrong: Vec<str> = [], heard: Vec<model.git.Heard> = [] }
+priv fn Tale.see(mut t: Tale, step: str, is_right: bool) { if !is_right { t.wrong.push(step.clone()) } }
+/// The answer to a ticket. `rest` lets the layer work.
+priv fn Tale.answer(
+    mut t: Tale, ticket: core.Ticket, rest: || -> () from { rest }
+) -> model.git.Event needs { model.git.News } {
+    for _ in 0..600 {
+        if t.heard.find_index({ h => h.ticket == .Some(ticket) }) is .Some(i) {
+            let h = t.heard.remove(i) catch { std.NotFound {} => break }
+            return h.event.clone()
+        }
+        let news = model.git.News.take()
+        if news.is_empty() { rest() }
+        t.heard.append_move(news)
+    }
+    .Failed(model.git.Fault { kind: .Git, text: "no answer" })
+}
+priv fn Tale.does(
+    mut t: Tale, step: str, ticket: core.Ticket, rest: || -> () from { rest }
+) -> Option<model.git.Kept> needs { model.git.News } {
+    let said = t.answer(ticket, rest)
+    if said is .Done { kept } { return kept.clone() }
+    t.wrong.push(if said is .Failed(f) { "$step: ${f.words()}" } else { "$step: another answer" })
+    .None
+}
+priv fn Tale.refuses(
+    mut t: Tale, step: str, ticket: core.Ticket, kind: model.git.FaultKind, rest: || -> () from { rest }
+) needs { model.git.News } {
+    let said = t.answer(ticket, rest)
+    t.see(step, said is .Failed(f) && f.kind == kind)
+}
+priv fn Tale.status(
+    mut t: Tale, rest: || -> () from { rest }
+) -> model.git.Status needs { model.git.Look, model.git.News } {
+    match t.answer(model.git.Look.status(t.repo), rest) { .Status(s) => s.clone(), _ => model.git.Status {} }
+}
+/// "MA a.txt": the letters for the index and the folder, and the path. A new file has "?".
+priv fn Tale.files(mut t: Tale, rest: || -> () from { rest }) -> Vec<str> needs { model.git.Look, model.git.News } {
+    [short(f) for f in t.status(rest).files]
+}
+priv fn short(f: model.git.Change) -> str {
+    if f.is_new { "?? ${f.path}" } else { "${f.staged.letter()}${f.unstaged.letter()} ${f.path}" }
+}
+priv fn Tale.refs(
+    mut t: Tale, rest: || -> () from { rest }
+) -> model.git.Refs needs { model.git.Look, model.git.News } {
+    match t.answer(model.git.Look.refs(t.repo), rest) { .Refs(r) => r.clone(), _ => model.git.Refs {} }
+}
+priv fn Tale.log(
+    mut t: Tale, of: model.git.Tip, rest: || -> () from { rest }
+) -> Vec<model.git.Commit> needs { model.git.Look, model.git.News } {
+    match t.answer(model.git.Look.log(t.repo, of, 0), rest) { .Log { commits, .. } => commits.clone(), _ => [] }
+}
+priv fn Tale.patch(
+    mut t: Tale, of: model.git.Sight, rest: || -> () from { rest }
+) -> str needs { model.git.Look, model.git.News } {
+    match t.answer(model.git.Look.patch(t.repo, of, model.git.PatchHow {}), rest) {
+        .Patch { text, .. } => text.clone(), _ => "no answer"
+    }
+}
+priv fn titled(title: str) -> model.git.Message { model.git.Message { title: title.clone() } }
+
+/// Goes through a new repository at `root`, without files and commits, whose branch is `main`. `write` changes a file
+/// there as another program does. Returns the steps that went wrong.
+pub fn git_story(
+    root: str, rest: || -> () from { rest }, write: |str, Option<str>| -> () from { write }
+) -> Vec<str> needs {
+    model.git.Look, model.git.Stage, model.git.Record, model.git.Names, model.git.Shelf, model.git.Lose, model.git.News
+} {
+    let t = Tale { repo: model.git.Repo { root: root.clone(), name: "" } }
+    let said = t.answer(model.git.Look.open(root), rest)
+    let .Opened(repo) = said else { return ["open"] }
+    t.repo = repo.clone()
+    t.see("a folder without a repository", t.answer(model.git.Look.open("/nowhere/at all"), rest) is .Failed(f)
+        && f.kind == .NoRepository)
+    committing(mut t, rest, write)
+    branching(mut t, rest, write)
+    shelving(mut t, rest, write)
+    losing(mut t, rest, write)
+    t.wrong
+}
+priv fn committing(
+    mut t: Tale, rest: || -> () from { rest }, write: |str, Option<str>| -> () from { write }
+) needs { model.git.Look, model.git.Stage, model.git.Record, model.git.News } {
+    let s = t.status(rest)
+    t.see("nothing yet", s.head.branch == "main" && s.head.at is .None && s.files.is_empty())
+    let r = t.repo.clone()
+    t.refuses("an empty commit", model.git.Record.commit(r, titled("no"), model.git.CommitHow {}), .NothingToCommit, rest)
+    write("a.txt", .Some("one\ntwo\nthree\n"))
+    write("with space.txt", .Some("x\n"))
+    t.see("new files", t.files(rest) == ["?? a.txt", "?? with space.txt"])
+    let _ = t.does("stage", model.git.Stage.stage(r, ["a.txt"]), rest)
+    t.see("staged", t.files(rest) == ["A  a.txt", "?? with space.txt"])
+    let _ = t.does("unstage before a commit", model.git.Stage.unstage(r, ["a.txt"]), rest)
+    t.see("unstaged", t.files(rest) == ["?? a.txt", "?? with space.txt"])
+    let _ = t.does("stage both", model.git.Stage.stage(r, ["a.txt", "with space.txt"]), rest)
+    let message = model.git.Message { title: "First", body: "Why not." }
+    let _ = t.does("commit", model.git.Record.commit(r, message, model.git.CommitHow {}), rest)
+    let log = t.log(.Head, rest)
+    t.see("a commit", log.len() == 1 && log[0].subject == "First" && log[0].body == "Why not." && log[0].parents.is_empty())
+    t.see("clean", t.files(rest).is_empty())
+    write("a.txt", .Some("one\n2\nthree\n"))
+    let _ = t.does("stage a change", model.git.Stage.stage(r, ["a.txt"]), rest)
+    write("a.txt", .Some("one\n2\n3\n"))
+    t.see("both", t.files(rest) == ["MM a.txt"])
+    let staged = t.patch(.Staged("a.txt"), rest)
+    let unstaged = t.patch(.Unstaged("a.txt"), rest)
+    t.see("patches", staged.contains("\n-two\n+2\n three\n") && unstaged.contains("\n 2\n-three\n+3\n"))
+    let _ = t.does("commit what is staged", model.git.Record.commit(r, titled("Second"), model.git.CommitHow {}), rest)
+    t.see("the rest stays", t.files(rest) == [" M a.txt"])
+    let _ = t.does("stage the rest", model.git.Stage.stage(r, ["a.txt"]), rest)
+    let amends = model.git.CommitHow { amends: true }
+    let _ = t.does("amend", model.git.Record.commit(r, titled("Second again"), amends), rest)
+    let after = t.log(.Head, rest)
+    t.see("amended", [c.subject.clone() for c in after] == ["Second again", "First"])
+    t.see("a patch of a commit", t.patch(.Commit(after[0].id.clone()), rest).contains("\n-two\n-three\n+2\n+3\n"))
+}
+priv fn branching(
+    mut t: Tale, rest: || -> () from { rest }, write: |str, Option<str>| -> () from { write }
+) needs { model.git.Look, model.git.Stage, model.git.Record, model.git.Names, model.git.News } {
+    let r = t.repo.clone()
+    let _ = t.does("a branch", model.git.Names.branch(r, "side", .Head), rest)
+    t.see("on it", t.status(rest).head.branch == "side")
+    t.refuses("the same name", model.git.Names.branch(r, "main", .Head), .Exists, rest)
+    t.refuses("a bad name", model.git.Names.branch(r, "a..b", .Head), .BadName, rest)
+    write("a.txt", .Some("side\n"))
+    let _ = t.does("stage on it", model.git.Stage.stage(r, ["a.txt"]), rest)
+    let _ = t.does("commit on it", model.git.Record.commit(r, titled("Aside"), model.git.CommitHow {}), rest)
+    write("a.txt", .Some("in the way\n"))
+    t.refuses("in the way", model.git.Names.check_out(r, .Branch("main")), .InTheWay, rest)
+    write("a.txt", .Some("side\n"))
+    let _ = t.does("back", model.git.Names.check_out(r, .Branch("main")), rest)
+    t.see("main as it was", t.log(.Head, rest).len() == 2 && t.log(.Branch("side"), rest).len() == 3)
+    let _ = t.does("rename", model.git.Names.rename(r, "side", "other"), rest)
+    let names = [b.name.clone() for b in t.refs(rest).branches]
+    t.see("renamed", names.len() == 2 && names.contains("other"))
+    let first = t.log(.Head, rest)[1].id.clone()
+    let _ = t.does("tag", model.git.Names.tag(r, "v1", first.clone()), rest)
+    let tags = t.refs(rest).tags
+    t.see("tagged", tags.len() == 1 && tags[0].name == "v1" && tags[0].at == first)
+    let _ = t.does("a commit", model.git.Names.check_out(r, .At(first.clone())), rest)
+    let head = t.status(rest).head
+    t.see("detached", head.branch.is_empty() && head.at == .Some(first.clone()))
+    let _ = t.does("and back", model.git.Names.check_out(r, .Branch("main")), rest)
+    let steps = t.answer(model.git.Look.steps(r), rest)
+    t.see("where HEAD was", steps is .Steps(all) && all.len() >= 6 && all[1].at == first && all[0].what.contains("main"))
+}
+priv fn shelving(
+    mut t: Tale, rest: || -> () from { rest }, write: |str, Option<str>| -> () from { write }
+) needs { model.git.Look, model.git.Shelf, model.git.News } {
+    let r = t.repo.clone()
+    t.refuses("nothing to stash", model.git.Shelf.put(r, "none"), .NothingToCommit, rest)
+    write("a.txt", .Some("later\n"))
+    write("new.txt", .Some("new\n"))
+    let _ = t.does("stash", model.git.Shelf.put(r, "for later"), rest)
+    t.see("stashed", t.files(rest).is_empty())
+    let said = t.answer(model.git.Look.stashes(r), rest)
+    let .Stashes(all) = said else {
+        t.wrong.push("stashes")
+        return
+    }
+    t.see("one stash", all.len() == 1 && all[0].title == "for later" && all[0].branch == "main")
+    if all.is_empty() { return }
+    let _ = t.does("apply", model.git.Shelf.apply(r, all[0].id), rest)
+    t.see("applied", t.files(rest) == [" M a.txt", "?? new.txt"])
+    t.refuses("over changes", model.git.Shelf.pop(r, all[0].id), .InTheWay, rest)
+    write("a.txt", .Some("one\n2\n3\n"))
+    write("new.txt", .None)
+    let _ = t.does("pop", model.git.Shelf.pop(r, all[0].id), rest)
+    t.see("popped", t.answer(model.git.Look.stashes(r), rest) is .Stashes(none) && none.is_empty())
+}
+priv fn losing(
+    mut t: Tale, rest: || -> () from { rest }, write: |str, Option<str>| -> () from { write }
+) needs { model.git.Look, model.git.Stage, model.git.Shelf, model.git.Lose, model.git.News } {
+    let r = t.repo.clone()
+    let _ = t.does("stage before", model.git.Stage.stage(r, ["a.txt"]), rest)
+    let before = t.status(rest).files
+    let all = t.does("discard", model.git.Lose.lose(r, model.git.Doomed.of(.Files(before.clone()))), rest)
+    t.see("discarded", t.files(rest).is_empty() && all is .Some(_))
+    if all is .Some(kept) { let _ = t.does("bring back", model.git.Lose.restore(r, kept), rest) }
+    t.see("as before", t.status(rest).files == before)
+    write("a.txt", .Some("more\n"))
+    let one = t.does("discard a part", model.git.Lose.lose(r, model.git.Doomed.of(.Unstaged([before[0].clone()]))), rest)
+    t.see("the staged part stays", t.files(rest) == ["M  a.txt", "?? new.txt"])
+    if one is .Some(kept) {
+        write("a.txt", .Some("written since\n"))
+        t.refuses("not over new work", model.git.Lose.restore(r, kept), .InTheWay, rest)
+        write("a.txt", .Some("later\n"))
+        let _ = t.does("then", model.git.Lose.restore(r, kept), rest)
+    }
+    t.see("both parts", t.files(rest) == ["MM a.txt", "?? new.txt"])
+    let branches = t.refs(rest).branches
+    let at = branches.find_index({ b => b.name == "other" }) ?? 0
+    let doomed = model.git.Doomed.of(.Branch { branch: branches[at].clone(), alone: 1 })
+    let gone = t.does("delete a branch", model.git.Lose.lose(r, doomed), rest)
+    t.see("deleted", t.refs(rest).branches.len() == 1)
+    if gone is .Some(kept) { let _ = t.does("the branch again", model.git.Lose.restore(r, kept), rest) }
+    t.see("with its commit", t.log(.Branch("other"), rest).len() == 3)
+    let tag = t.refs(rest).tags[0].clone()
+    let untagged = t.does("delete a tag", model.git.Lose.lose(r, model.git.Doomed.of(.Tag(tag.clone()))), rest)
+    if untagged is .Some(kept) { let _ = t.does("the tag again", model.git.Lose.restore(r, kept), rest) }
+    t.see("the same tag", t.refs(rest).tags == [tag])
+    let _ = t.does("stash again", model.git.Shelf.put(r, "gone soon"), rest)
+    let .Stashes(shelf) = t.answer(model.git.Look.stashes(r), rest) else { return }
+    let dropped = t.does("drop", model.git.Lose.lose(r, model.git.Doomed.of(.Stash(shelf[0].clone()))), rest)
+    if dropped is .Some(kept) { let _ = t.does("the stash again", model.git.Lose.restore(r, kept), rest) }
+    t.see("the same stash", t.answer(model.git.Look.stashes(r), rest) is .Stashes(again) && again.len() == 1
+        && again[0].id == shelf[0].id)
+}
+
+test "the mock does what every layer has to" {
+    let held = std.sync.Mutex.new(GitWorld.new("/tmp/story"))
+    provide {
+        MockLook(held), MockStage(held), MockRecord(held), MockNames(held), MockShelf(held), MockLose(held)
+        MockNews(held)
+    } {
+        let wrong = git_story("/tmp/story", { => () }, { path, text => held.with { mut w => w.write(path, text) } })
+        assert wrong == []
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}

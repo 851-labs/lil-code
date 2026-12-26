@@ -1,0 +1,81 @@
+/// The layers without git. They answer at once, in the order of the questions.
+namespace model.git.samples
+
+pub layer MockLook(held: view Mutex<GitWorld>): model.git.Look {
+    fn open(path: str) -> core.Ticket {
+        held.with { mut w =>
+            let repo = w.repo.clone()
+            let inside = path == repo.root || path.starts_with("${repo.root}/")
+            if inside { w.answer(.Opened(repo)) } else { w.fails(.NoRepository) }
+        }
+    }
+    fn close(at: model.git.Repo) {}
+    fn status(at: model.git.Repo) -> core.Ticket {
+        held.with { mut w =>
+            let now = w.status()
+            w.answer(.Status(now))
+        }
+    }
+    fn refs(at: model.git.Repo) -> core.Ticket {
+        held.with { mut w =>
+            let now = w.refs()
+            w.answer(.Refs(now))
+        }
+    }
+    fn log(at: model.git.Repo, of: model.git.Tip, skip: u64) -> core.Ticket {
+        held.with { mut w =>
+            let all = w.log(of)
+            let from = std.num.min(skip, all.len())
+            let to = std.num.min(all.len(), from + model.git.PAGE)
+            w.answer(.Log { commits: all.slice(from, to), whole: to == all.len() })
+        }
+    }
+    fn steps(at: model.git.Repo) -> core.Ticket {
+        held.with { mut w =>
+            let n = w.steps.len()
+            let all = [w.steps[n - 1 - i].clone() for i in 0..n]
+            w.answer(.Steps(all))
+        }
+    }
+    fn stashes(at: model.git.Repo) -> core.Ticket {
+        held.with { mut w =>
+            let all = [s.stash.clone() for s in w.shelf]
+            w.answer(.Stashes(all))
+        }
+    }
+    fn patch(at: model.git.Repo, of: model.git.Sight, how: model.git.PatchHow) -> core.Ticket {
+        held.with { mut w => match w.patch(of, how) {
+            .Some(text) => w.answer(.Patch { text, cut: false })
+            .None => w.fails(.Missing)
+        } }
+    }
+}
+pub layer MockStage(held: view Mutex<GitWorld>): model.git.Stage {
+    fn stage(at: model.git.Repo, paths: Vec<str>) -> core.Ticket { held.with { mut w => w.stage(paths) } }
+    fn unstage(at: model.git.Repo, paths: Vec<str>) -> core.Ticket { held.with { mut w => w.unstage(paths) } }
+}
+pub layer MockRecord(held: view Mutex<GitWorld>): model.git.Record {
+    fn commit(at: model.git.Repo, message: model.git.Message, how: model.git.CommitHow) -> core.Ticket {
+        held.with { mut w => w.commit(message, how) }
+    }
+}
+pub layer MockNames(held: view Mutex<GitWorld>): model.git.Names {
+    fn check_out(at: model.git.Repo, to: model.git.Target) -> core.Ticket { held.with { mut w => w.check_out(to) } }
+    fn branch(at: model.git.Repo, name: str, from: model.git.Tip) -> core.Ticket {
+        held.with { mut w => w.branch(name, from) }
+    }
+    fn rename(at: model.git.Repo, from: str, to: str) -> core.Ticket { held.with { mut w => w.rename(from, to) } }
+    fn tag(at: model.git.Repo, name: str, to: model.git.Oid) -> core.Ticket { held.with { mut w => w.tag(name, to) } }
+}
+pub layer MockShelf(held: view Mutex<GitWorld>): model.git.Shelf {
+    fn put(at: model.git.Repo, title: str) -> core.Ticket { held.with { mut w => w.put(title) } }
+    fn apply(at: model.git.Repo, stash: model.git.Oid) -> core.Ticket { held.with { mut w => w.apply(stash, false) } }
+    fn pop(at: model.git.Repo, stash: model.git.Oid) -> core.Ticket { held.with { mut w => w.apply(stash, true) } }
+}
+pub layer MockLose(held: view Mutex<GitWorld>): model.git.Lose {
+    fn lose(at: model.git.Repo, doomed: model.git.Doomed) -> core.Ticket { held.with { mut w => w.lose(doomed) } }
+    fn restore(at: model.git.Repo, kept: model.git.Kept) -> core.Ticket { held.with { mut w => w.restore(kept) } }
+}
+pub layer MockNews(held: view Mutex<GitWorld>): model.git.News {
+    fn take() -> Vec<model.git.Heard> { held.with { mut w => w.take() } }
+}

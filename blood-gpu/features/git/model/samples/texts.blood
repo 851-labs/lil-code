@@ -1,0 +1,197 @@
+/// What is in the files of the made-up repository.
+namespace model.git.samples
+
+const README: str = r#"# Harbor
+
+Tells when the water is high enough to sail.
+"#
+const CARGO: str = r#"[package]
+name = "harbor"
+version = "0.1.0"
+edition = "2021"
+"#
+const TIDE: str = r#"use std::time::Duration;
+
+/// The height of the water at a harbor, in meters.
+pub struct Tide {
+    pub low: f64,
+    pub high: f64,
+    pub period: Duration,
+}
+
+impl Tide {
+    /// How high the water is so long after low tide.
+    pub fn height(&self, after: Duration) -> f64 {
+        let part = after.as_secs_f64() / self.period.as_secs_f64();
+        let half = (self.high - self.low) / 2.0;
+        self.low + half * (1.0 - (part * std::f64::consts::TAU).cos())
+    }
+
+    pub fn is_rising(&self, after: Duration) -> bool {
+        let part = after.as_secs_f64() / self.period.as_secs_f64();
+        part.fract() < 0.5
+    }
+}
+"#
+const TODAY: str = r#"impl Tide {
+    /// The tide of today at Dover.
+    pub fn today() -> Tide {
+        Tide { low: 0.8, high: 6.8, period: PERIOD }
+    }
+
+"#
+const PERIOD: str = r#"use std::time::Duration;
+
+/// From one low tide to the next: 12 hours and 25 minutes.
+const PERIOD: Duration = Duration::from_secs(44_700);
+"#
+const HOURLY: str = r#"part.fract() < 0.5
+    }
+
+    pub fn at(&self, hour: u32) -> f64 {
+        self.height(Duration::from_secs(hour as u64 * 3600))
+    }
+"#
+const TIDE_TEST: str = r#"#[test]
+fn high_tide_is_half_a_period_after_low() {
+    let tide = Tide::today();
+    assert!((tide.height(tide.period / 2) - tide.high).abs() < 1e-9);
+}
+"#
+const MAIN: str = r#"mod boat;
+mod tide;
+
+use boat::Boat;
+use tide::Tide;
+
+fn main() {
+    let tide = Tide::today();
+    let boat = Boat::new("Marlin", 1.8);
+    for hour in 0..24 {
+        let water = tide.at(hour);
+        println!("{hour:02}:00  {water:.1} m");
+    }
+}
+"#
+const ARROW: str = r#"let arrow = if tide.is_rising(hour) { "↑" } else { "↓" };
+        println!("{hour:02}:00  {water:.1} m {arrow}");"#
+const BOAT: str = r#"/// A boat and how deep it lies in the water.
+pub struct Boat {
+    pub name: String,
+    pub draft: f64,
+}
+
+impl Boat {
+    pub fn new(name: &str, draft: f64) -> Boat {
+        Boat { name: name.into(), draft }
+    }
+}
+"#
+const BOAT_TITLE: str = r#"    }
+
+    pub fn title(&self) -> String {
+        format!("{} ({:.1} m)", self.name, self.draft)
+    }
+}
+"#
+const SPEED: str = r#"    pub draft: f64,
+    /// In knots, with no wind.
+    pub speed: f64,
+"#
+const BOAT_TEST: str = r#"#[test]
+fn title_has_the_draft() {
+    let boat = Boat::new("Marlin", 1.8);
+    assert_eq!(boat.title(), "Marlin (1.8 m)");
+}
+"#
+const HARBOR: str = r#"/// A place with a tide of its own.
+pub struct Harbor {
+    pub name: String,
+    pub low: f64,
+    pub high: f64,
+}
+"#
+const PLACES: str = r#"[dover]
+low = 0.8
+high = 6.8
+
+[calais]
+low = 0.9
+high = 7.2
+"#
+const ZONES: str = r#"[dover]
+low = 0.8
+high = 6.8
+zone = "Europe/London"
+
+[calais]
+low = 0.9
+high = 7.2
+zone = "Europe/Paris"
+"#
+const OSTEND: str = r#"
+[ostend]
+low = 0.5
+high = 4.9
+zone = "Europe/Brussels"
+"#
+const MOON: str = r#"/// How far the moon is on its way around, from 0 to 1.
+pub fn phase(day: f64) -> f64 {
+    (day / 29.530588).fract()
+}
+"#
+const PULL: str = r#"
+/// The range grows when sun and moon pull together.
+pub fn pull(day: f64) -> f64 {
+    1.0 + 0.2 * (phase(day) * 2.0 * std::f64::consts::TAU).cos()
+}
+"#
+const WIND: str = r#"pub struct Wind {
+    pub knots: f64,
+    pub from: u16,
+}
+"#
+const BEAUFORT: str = r#"
+impl Wind {
+    pub fn beaufort(&self) -> u8 {
+        (self.knots / 1.625).powf(2.0 / 3.0).round() as u8
+    }
+}
+"#
+const SAFE: str = r#"
+/// Nobody sails above six.
+pub fn is_safe(wind: &Wind) -> bool {
+    wind.beaufort() <= 6
+}
+"#
+const CLOCK: str = r#"/// Hours since midnight, where the harbor is.
+pub fn hours(now: DateTime<Tz>) -> f64 {
+    now.hour() as f64 + now.minute() as f64 / 60.0
+}
+"#
+const WINDOW: str = r#"/// The hours in which a boat has enough water.
+pub fn windows(tide: &Tide, boat: &Boat) -> Vec<Range<u32>> {
+    let mut out = Vec::new();
+    let mut start = None;
+    for hour in 0..=24 {
+        let deep = hour < 24 && tide.at(hour) > boat.draft + KEEL_ROOM;
+        match (start, deep) {
+            (None, true) => start = Some(hour),
+            (Some(from), false) => {
+                out.push(from..hour);
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+const KEEL_ROOM: f64 = 0.5;
+"#
+const PRINT: str = r#"pub fn windows(all: &[Range<u32>]) {
+    for w in all {
+        println!("{:02}:00 to {:02}:00", w.start, w.end);
+    }
+}
+"#

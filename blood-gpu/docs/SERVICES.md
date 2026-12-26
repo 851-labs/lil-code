@@ -47,6 +47,10 @@ A service of a list gives the whole state once, and then typed changes. The conn
 | `model.browser.Erase` | empty the Trash, delete for good what an alert named | the same, without questions |
 | `model.browser.Opener` | open files, eject a disk, choose the favorites | opened, ejected, or why not |
 | `model.browser.News` | everything that the four above answer, once a turn | |
+| `model.git.Look` | open a repository, its files, branches, commits, stashes and patches. It only reads | one answer each, and `Moved` when something changes |
+| `model.git.Stage`, `Record`, `Names`, `Shelf` | put changes in the index, commit them, make and check out branches and tags, stash. None of it loses work | done, or why not |
+| `model.git.Lose` | give up the changes, the stash, the branch or the tag that an alert named, and bring it back | done, with what brings it back |
+| `model.git.News` | everything that the six above answer, once a turn, and each command that git ran | |
 | `model.views.Service` | how a place is shown, keep another view for it, the usual one | the kept views were read, or can't be saved |
 | `model.outside.QuickLook` | show files, other files, close | an arrow pressed there, the file it went to, its end |
 | `model.outside.Clipboard` | copy files, find out whether there are some to paste, and which | |

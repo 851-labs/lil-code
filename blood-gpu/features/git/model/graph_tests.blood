@@ -1,0 +1,48 @@
+namespace model.git
+
+priv fn commit(id: str, parents: Vec<str>) -> Commit {
+    let above = [Oid { hex: p.clone() } for p in parents]
+    Commit { id: Oid { hex: id.clone() }, parents: above, author: Person { name: "A" } }
+}
+/// Each row as text: `*` for the commit, `|` for a line that goes by.
+priv fn drawn(commits: Vec<Commit>) -> Vec<str> {
+    let g = Graph.new()
+    g.add(commits)
+    [row_text(r) for r in g.rows]
+}
+priv fn row_text(r: GraphRow) -> str {
+    let out = ""
+    for lane in 0..r.width() {
+        let past = r.strands.any({ s => s.kind is .Past && s.lane == lane })
+        out.push(if lane == r.lane { "*" } else if past { "|" } else { "." })
+    }
+    out
+}
+test "one line of commits stays in one lane" {
+    assert drawn([commit("c", ["b"]), commit("b", ["a"]), commit("a", [])]) == ["*", "*", "*"]
+}
+test "a merge opens a lane that ends where the branch began" {
+    let g = Graph.new()
+    g.add([commit("m", ["b", "x"]), commit("x", ["a"]), commit("b", ["a"]), commit("a", [])])
+    assert [r.lane for r in g.rows] == [0, 1, 0, 0]
+    // Both lines end in the first commit, and nothing leaves it.
+    assert g.rows[3].strands == [
+        Strand { kind: .In, lane: 0, color: g.rows[2].color }, Strand { kind: .In, lane: 1, color: g.rows[1].color }
+    ]
+}
+test "a lane that ended is used again, with another color" {
+    let g = Graph.new()
+    g.add([commit("n", ["m", "y"]), commit("y", ["m"]), commit("m", ["b", "x"]), commit("x", ["b"]), commit("b", [])])
+    assert g.rows[1].lane == 1 && g.rows[3].lane == 1 && g.rows[1].color != g.rows[3].color
+}
+test "more commits go on where the last ones ended" {
+    let all = [commit("m", ["b", "x"]), commit("x", ["a"]), commit("b", ["a"]), commit("a", [])]
+    let (whole, parts) = (Graph.new(), Graph.new())
+    whole.add(all)
+    for c in all { parts.add([c.clone()]) }
+    assert whole.rows == parts.rows
+}
+test "how long ago" {
+    let waits: Vec<i64> = [5, 300, 7200, 172_800, 1_814_400, 7_776_000, 80_000_000]
+    assert [ago(0, s) for s in waits] == ["now", "5m", "2h", "2d", "3w", "3mo", "2y"]
+}
