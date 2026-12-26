@@ -47,9 +47,13 @@ priv fn until(wanted: str) -> str needs { code.definitions.Service, worker.Bell,
     }
     last
 }
+priv fn set_mode(path: str, mode: str) needs { std.sys.Process } {
+    let asked = std.sys.Command { args: [mode.clone(), path.clone()], ..std.sys.command("/bin/chmod") }
+    let _ = std.sys.Process.run(asked) ?? return
+}
 /// Changes the project in one way after another, and says where the name was found after each.
 priv fn changes(top: str) -> Vec<str> needs {
-    std.sys.Fs, std.sys.Clock, code.definitions.Service, worker.Bell
+    std.sys.Fs, std.sys.Process, std.sys.Clock, code.definitions.Service, worker.Bell
 } fails { std.sys.IoError } {
     code.definitions.Service.follow(top)
     let told: Vec<str> = [until("src/a.blood:1")]
@@ -65,6 +69,17 @@ priv fn changes(top: str) -> Vec<str> needs {
     put("$top/src/long.blood", long)
     put("$top/src/d.blood", "namespace a\nfn bb() {}")
     told.push(until("src/d.blood:1"))
+    // It looks the same once it can be read again.
+    std.sys.Fs.remove("$top/src/d.blood")?
+    told.push(until(""))
+    put("$top/shut/e.txt", "namespace a\nfn bb() {}")
+    set_mode("$top/shut/e.txt", "000")
+    std.sys.Fs.rename("$top/shut/e.txt", "$top/shut/e.blood")?
+    put("$top/src/f.blood", "namespace a\n\n\n\nfn bb() {}")
+    told.push(until("src/f.blood:4"))
+    set_mode("$top/shut/e.blood", "644")
+    std.sys.Fs.remove("$top/src/f.blood")?
+    told.push(until("shut/e.blood:1"))
     told
 }
 test "what other programs write, move and delete is followed, and a huge file isn't read" {
@@ -83,7 +98,10 @@ test "what other programs write, move and delete is followed, and a huge file is
         }
         line.close(move way)
         let _ = std.sync.Mutex.into_inner(move held)
-        assert std.text.join(told?, ", ") == "src/a.blood:1, src/a.blood:3, deep/er/c.blood:3, , src/d.blood:1"
+        assert told? == [
+            "src/a.blood:1", "src/a.blood:3", "deep/er/c.blood:3", "", "src/d.blood:1", "", "src/f.blood:4"
+            "shut/e.blood:1"
+        ]
     }
 }
 test "folders of a build are asked about once" {

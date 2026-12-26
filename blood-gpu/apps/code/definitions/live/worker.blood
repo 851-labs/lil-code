@@ -28,6 +28,8 @@ pub fn serve(
         while far.next() is .Some(asked) {
             match asked.job {
                 .Follow(root) => {
+                    // A folder that isn't there has no names. That it is gone is for the project's own service to say,
+                    // which opens the same folder.
                     let real = if root.is_empty() { "" } else { std.sys.Fs.resolve(root) ?? "" }
                     watch.close()
                     let turn = room.with { mut r =>
@@ -131,11 +133,14 @@ priv fn read_all(room: std.sync.Mutex<Room>, task: Task) needs { std.sys.Fs, std
         let is_same = room.with { r => r.files.lookup(path) == .Some(look) }
         if is_same { continue }
         // Reading a file takes longer than anything else, so nobody waits for it.
-        let sheet = if text_at(root, path) is .Some(words) { code.definitions.read(path, words.clone()) }
-            else { code.definitions.read(path, "") }
+        let words = text_at(root, path)
+        // A file that couldn't be read may be readable the next time without looking any different. One that is too
+        // large stays so until it does.
+        let is_read = words is .Some(_) || look.size > code.definitions.LARGEST
+        let sheet = code.definitions.read(path, words ?? "")
         let is_ours = room.with { mut r =>
             if r.turn != task.turn { return false }
-            r.files.insert(path.clone(), look)
+            if is_read { r.files.insert(path.clone(), look) } else { let _ = r.files.remove(path) }
             r.shelf.put(move sheet)
             true
         }
