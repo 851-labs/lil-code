@@ -1,0 +1,40 @@
+/// Where the names in a project's code are defined. Whoever runs the app provides a layer: `live.definitions.Names` on
+/// a Mac, `model.definitions.samples.NamesMock` for galleries and tests.
+///
+/// Our own index answers for every language. A language server would be one more source behind the same calls: it can
+/// answer for the files of its language, and the index while it starts or has nothing to say.
+namespace model.definitions
+
+/// Whatever gives a ticket gets one answer for it. Nothing here waits. Paths count from the project's folder, as in
+/// `model.project`.
+pub service Service {
+    /// Reads the code of a folder in the background, in place of the one before, and follows changes in it. `""` ends
+    /// that.
+    fn follow(root: str)
+    /// The text of a file as an editor has it. It counts instead of the one on the disk until `let_go`.
+    fn keep(path: str, version: u64, words: str)
+    fn let_go(path: str)
+    /// What the word at a place means. The answer is `Found`, or `Outdated`.
+    fn find(at: Spot) -> core.Ticket
+    /// Where the project uses what is defined at `home`. A new question ends it without an answer.
+    fn uses(word: str, home: Place) -> core.Ticket
+    /// The answers since the last call.
+    fn take() -> Vec<Heard>
+}
+/// A byte of a file. `version` is that of `keep`, or 0 for the file as it is on the disk.
+@derive(Eq) pub struct Spot { pub path: str, pub version: u64 = 0, pub at: u64 }
+
+@derive(Eq) pub struct Heard { pub ticket: core.Ticket, pub event: Event }
+@derive(Eq) pub enum Event {
+    Found(Answer)
+    /// Of what is defined at `home`, by file and line. `more` when there are others.
+    Uses { places: Vec<Place>, more: bool }
+    /// The text has another version, or the file is gone.
+    Outdated
+}
+/// How many places `Uses` gives.
+pub const USES: u64 = 500
+/// How many `Found` gives.
+pub const PLACES: u64 = 100
+/// A larger file isn't read, in bytes. Those are made by programs.
+pub const LARGEST: u64 = 2 * 1024 * 1024

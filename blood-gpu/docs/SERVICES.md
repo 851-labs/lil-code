@@ -42,6 +42,7 @@ A service of a list gives the whole state once, and then typed changes. The conn
 | `model.settings.Service` | follow the files with settings and keys, change entries of one, replace its text | the text of a file, also when another program wrote it, or why a change failed |
 | `model.files.Service` | choose a folder or files, open a link | what was chosen |
 | `model.project.Service` | open a project folder, list, read, save, rename, make and delete in it, recent projects | entries, texts, and what other programs change |
+| `model.definitions.Service` | read a project's code, what a name in it means, where it is used | the places, and whether it can only be those |
 | `model.browser.Folders` | look at any folder, the Trash or a search, find out about a file, the side bar. It only reads | items in pieces and in order, news of them, sizes, details, places |
 | `model.browser.Jobs` | copy, move, rename, trash, put back, tag, and take a job back | how far a job is, its questions and its end |
 | `model.browser.Erase` | empty the Trash, delete for good what an alert named | the same, without questions |

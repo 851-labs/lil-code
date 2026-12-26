@@ -1,0 +1,91 @@
+/// What every working layer of the definitions has to do. The mock and the live layer both run it.
+namespace model.definitions.samples
+
+/// What the project of the contract holds, for the live layer's test to write to a folder of its own.
+pub fn contract_files() -> Vec<(str, str)> {
+    [
+        ("lamp.blood", "namespace lamp\n\npub struct Lamp { pub on: bool }\npub fn Lamp.toggle(mut l: Lamp) { l.on = !l.on }\n")
+        ("main.blood", "namespace main\n\nfn run(mut l: lamp.Lamp) { l.toggle() }\n")
+        ("notes.txt", "Lamp\n")
+    ]
+}
+priv const MAIN: str = "main.blood"
+
+priv fn next(
+    ticket: core.Ticket, rest: || -> () from { rest }
+) -> Option<model.definitions.Event> needs { model.definitions.Service } {
+    for _ in 0..400 {
+        for heard in model.definitions.Service.take() {
+            if heard.ticket == ticket { return .Some(heard.event.clone()) }
+        }
+        rest()
+    }
+    .None
+}
+/// Asks about the first `word` of `words`, which is the text of a file, and says what came.
+priv fn ask(
+    path: str, version: u64, words: str, word: str, rest: || -> () from { rest }
+) -> str needs { model.definitions.Service } {
+    let at = words.find(word) ?? 0
+    let ticket = model.definitions.Service.find(model.definitions.Spot { path: path.clone(), version, at })
+    said(next(ticket) { => rest() })
+}
+priv fn said(event: Option<model.definitions.Event>) -> str {
+    match event {
+        .None => "no answer"
+        .Some(.Outdated) => "outdated"
+        .Some(.Found(a)) => {
+            let sure = if a.is_home { "home" } else if a.is_sure { "sure" } else { "maybe" }
+            "$sure ${std.text.join([line(p) for p in a.places], ", ")}"
+        }
+        .Some(.Uses { places, more }) => "uses ${std.text.join([line(p) for p in places], ", ")}${if more { " more" } else { "" }}"
+    }
+}
+priv fn line(p: model.definitions.Place) -> str { "${p.path}:${p.span.line}:${p.span.start} ${p.text}" }
+
+/// Goes through a project at `root` that holds `contract_files`. Compare what it returns with `NAMES_STORY`.
+pub fn names_story(root: str, rest: || -> () from { rest }) -> Vec<str> needs { model.definitions.Service } {
+    let main = contract_files()[1].1.clone()
+    let lamp = contract_files()[0].1.clone()
+    model.definitions.Service.follow(root)
+    let told: Vec<str> = [ask(MAIN, 0, main, "toggle") { => rest() }]
+    // A text that isn't saved, with a function that no file has.
+    let next_lamp = "$lamp\npub fn Lamp.dim(l: Lamp) {}\n"
+    let next_main = main.replace("toggle", "dim")
+    model.definitions.Service.keep("lamp.blood", 4, next_lamp)
+    model.definitions.Service.keep(MAIN, 2, next_main)
+    told.push(ask(MAIN, 2, next_main, "dim") { => rest() })
+    told.push(ask(MAIN, 1, next_main, "dim") { => rest() })
+    model.definitions.Service.let_go("lamp.blood")
+    told.push(ask(MAIN, 2, next_main, "dim") { => rest() })
+    model.definitions.Service.let_go(MAIN)
+    told.push(ask("lamp.blood", 0, lamp, "toggle") { => rest() })
+    let home = model.definitions.Service.find(model.definitions.Spot {
+        path: "lamp.blood", at: lamp.find("toggle") ?? 0
+    })
+    if next(home, { => rest() }) is .Some(.Found(a)) && !a.places.is_empty() {
+        let uses = model.definitions.Service.uses("toggle", a.places[0])
+        told.push(said(next(uses) { => rest() }))
+    }
+    told.push(ask("none.blood", 0, main, "toggle") { => rest() })
+    model.definitions.Service.follow("")
+    told.push(ask(MAIN, 0, main, "toggle") { => rest() })
+    told
+}
+pub const NAMES_STORY: [str; 8] = [
+    "sure lamp.blood:3:12 pub fn Lamp.toggle(mut l: Lamp) { l.on = !l.on }"
+    "sure lamp.blood:5:12 pub fn Lamp.dim(l: Lamp) {}"
+    "outdated"
+    "maybe "
+    "home lamp.blood:3:12 pub fn Lamp.toggle(mut l: Lamp) { l.on = !l.on }"
+    "uses main.blood:2:29 fn run(mut l: lamp.Lamp) { l.toggle() }"
+    "outdated"
+    "outdated"
+]
+
+test "the mock of the definitions keeps the contract" {
+    let held = std.sync.Mutex.new(NamesWorld.new(contract_files()))
+    let told = provide { NamesMock(held) } { names_story("/lamp") { => () } }
+    let _ = std.sync.Mutex.into_inner(move held)
+    for i in 0..NAMES_STORY.len() { assert told[i] == NAMES_STORY[i] }
+}

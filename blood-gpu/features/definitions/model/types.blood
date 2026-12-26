@@ -1,0 +1,241 @@
+/// The type of an expression of Blood, as far as it is written down somewhere.
+namespace model.definitions
+
+/// The type of the expression at `i`.
+fn Look.type_of(l: Look, i: u64, mut steps: u64) -> str { l.type_to(i, l.p.len(), mut steps) }
+/// The type of what is between two tokens, or of less where the expression ends before.
+fn Look.type_to(l: Look, i: u64, stop: u64, mut steps: u64) -> str {
+    let p = l.p
+    if steps == 0 || i >= stop { return "" }
+    steps -= 1
+    let (t, at) = l.start_of(i, stop, mut steps)
+    while at < stop {
+        if p.line_of(at) != p.line_of(at - 1) && !goes_on(p, at) { return t }
+        if p.is(at, '.') {
+            if t.is_empty() { return "" }
+            if at + 1 < p.len() && p.tokens[at + 1].sort is .Number {
+                let places = p.word(at + 1).to_owned()
+                for k in places.split(".") {
+                    let parts = parts_of(t)
+                    let n = std.num.parse_u64(k) ?? 0
+                    t = if parts.head == "(" && n < parts.of.len() { parts.of[n].clone() } else { "" }
+                }
+                at += 2
+                continue
+            }
+            if !p.is_name(at + 1) { return "" }
+            let name = at + 1
+            at = after_call(p, name)
+            t = l.type_of_part(t, name, at, mut steps)
+            continue
+        }
+        if p.is(at, '?') {
+            t = inside(t)
+            at += 1
+            continue
+        }
+        if p.is(at, '[') && p.line_of(at) == p.line_of(at - 1) {
+            let is_range = false
+            for k in at + 1..p.mate(at) { if p.is(k, DOTS) && around(p, k) == .Some(at) { is_range = true } }
+            if !is_range { t = if parts_of(t).head is "Map" | "std.Map" { second(t) } else { item_of(t) } }
+            at = p.mate(at) + 1
+            continue
+        }
+        if p.is(at, OR_ELSE) {
+            t = inside(t)
+            break
+        }
+        if p.is(at, COMPARES) || p.is(at, AND) || p.is(at, OR) || p.is(at, '<') || p.is(at, '>') || p.says(at, "is") {
+            return "bool"
+        }
+        break
+    }
+    t
+}
+priv fn second(t: str) -> str {
+    let p = parts_of(t)
+    if p.of.len() > 1 { p.of[1].clone() } else { "" }
+}
+/// Past the arguments after a name, and a closure after them.
+priv fn after_call(p: Page, name: u64) -> u64 {
+    let at = name + 1
+    if p.is(at, '<') {
+        let end = after_angles(p, at)
+        if p.is(end, '(') || p.is(end, '{') && is_literal(p, end) { at = end }
+    }
+    if p.is(at, '(') && p.line_of(at) == p.line_of(at - 1) { at = p.mate(at) + 1 }
+    if p.is(at, '{') && closure_head(p, at) is .Some(_) && subject_of(p, at) is .None { at = p.mate(at) + 1 }
+    at
+}
+/// The type of `value.name`, or of `value.name(…)`, which ends at `end`.
+priv fn Look.type_of_part(l: Look, owner: str, name: u64, end: u64, mut steps: u64) -> str {
+    let p = l.p
+    let word = p.word(name)
+    let calls = end > name + 1
+    if calls && word is "map" | "filter_map" | "flat_map" && end > 0 && (p.is(end - 1, '}') || p.is(end - 1, ')')) {
+        let open = p.mate(end - 1)
+        let brace = if p.is(open, '(') { open + 1 } else { open }
+        if p.is(brace, '{') && closure_head(p, brace) is .Some(thick) {
+            let made = l.type_of(tail_of(p, thick, p.mate(brace)), mut steps)
+            if parts_of(owner).head is "Vec" | "[" | "Option" {
+                if word == "filter_map" { made = inside(made) }
+                return if parts_of(owner).head == "Option" { "Option<$made>" } else { "Vec<$made>" }
+            }
+        }
+    }
+    let hit = l.part_as(owner, word, use_of(p, name), mut steps)
+    let .There(id) = hit.at else { return std_result(owner, word) ?? "" }
+    l.type_of_hit(id, owner, name, end, mut steps)
+}
+/// What a name that was found gives. `owner` is the value it was asked of, or empty.
+fn Look.type_of_hit(l: Look, id: Id, owner: str, name: u64, end: u64, mut steps: u64) -> str {
+    let n = l.x.name(id)
+    let space = l.x.space(id)
+    match n.kind {
+        .Field => {
+            let known: Vec<(str, str)> = []
+            l.known_by(owner, mut known)
+            l.full_with(n.shape, space, known)
+        }
+        .Constant => l.full(n.shape, space)
+        .Case => "$space.${n.holder}"
+        .Struct | .Enum | .Interface | .Alias => {
+            let angles = if l.p.is(name + 1, '<') { l.p.from_to(name + 1, after_angles(l.p, name + 1)) } else { "" }
+            "$space.${n.word}${l.full(angles, l.space)}"
+        }
+        .Function => {
+            let sig = l.signature_of(id, owner, name, mut steps)
+            if end > name + 1 { sig.gives.clone() } else { "" }
+        }
+        .Class | .Module | .Local => ""
+    }
+}
+/// The type of the first thing of an expression, and the token after it.
+priv fn Look.start_of(l: Look, i: u64, stop: u64, mut steps: u64) -> (str, u64) {
+    let p = l.p
+    match p.tokens[i].sort {
+        .Text => ("str", i + 1)
+        .Number => (number(p.word(i)), i + 1)
+        .Sign(mark) => match mark {
+            '(' => {
+                let parts = arguments(p, i)
+                if parts.len() == 1 { (l.type_of(i + 1, mut steps), p.mate(i) + 1) }
+                else {
+                    let types = [l.type_of(at, mut steps) for at in parts]
+                    ("(${std.text.join(types, ", ")})", p.mate(i) + 1)
+                }
+            }
+            '[' => {
+                let one = if p.mate(i) > i + 1 { l.type_of(i + 1, mut steps) } else { "" }
+                if one.is_empty() { (l.expected(i, mut steps), p.mate(i) + 1) } else { ("Vec<$one>", p.mate(i) + 1) }
+            }
+            '.' => (l.expected(i, mut steps), after_call(p, i + 1))
+            '-' | '&' => l.start_of(i + 1, stop, mut steps)
+            '!' => ("bool", stop)
+            _ => ("", stop)
+        }
+        .Word => l.word_of(i, stop, mut steps)
+    }
+}
+priv fn number(word: view str) -> str {
+    for t in ["u64", "u32", "u16", "u8", "i64", "i32", "f32", "f64"] { if word.ends_with(t) { return t.clone() } }
+    if word.contains(".") { "f64" } else { "u64" }
+}
+priv fn Look.word_of(l: Look, i: u64, stop: u64, mut steps: u64) -> (str, u64) {
+    let p = l.p
+    match p.word(i) {
+        "move" | "mut" | "try" | "view" => return l.start_of(std.num.min(i + 1, p.len() - 1), stop, mut steps)
+        "true" | "false" => return ("bool", i + 1)
+        "if" | "match" => {
+            let open = i + 1
+            while open < p.len() && !(p.is(open, '{') && !is_literal(p, open) && is_block(p, open)) {
+                open = p.past(open)
+            }
+            if open >= p.len() { return ("", stop) }
+            let t = if p.says(i, "if") { l.type_of(tail_of(p, open, p.mate(open)), mut steps) }
+                else { l.arms(open, mut steps) }
+            return (t, stop)
+        }
+        _ => {}
+    }
+    if local_of(p, i) is .Some(at) {
+        if p.is(i + 1, '(') {
+            let parts = parts_of(l.type_of_local(at, mut steps))
+            return (if parts.head == "->" { parts.of.try_pop() ?? "" } else { "" }, p.mate(i + 1) + 1)
+        }
+        return (l.type_of_local(at, mut steps), i + 1)
+    }
+    let at = l.end_of_space(i) ?? i
+    let space = if at == i { l.space.clone() } else { p.from_to(i, at - 1) }
+    let .There(id) = l.look_in(space, at).at else { return l.of_std(i, mut steps) }
+    let n = l.x.name(id)
+    if n.kind is .Constant { return (l.type_of_hit(id, "", at, at + 1, mut steps), at + 1) }
+    if n.kind is .Function {
+        let end = after_call(p, at)
+        return (l.type_of_hit(id, "", at, end, mut steps), end)
+    }
+    let after = if p.is(at + 1, '<') { after_angles(p, at + 1) } else { at + 1 }
+    let own = l.type_of_hit(id, "", at, after, mut steps)
+    if p.is(after, '{') { return (own, p.mate(after) + 1) }
+    if p.is(after, '.') && p.is_name(after + 1) {
+        let end = after_call(p, after + 1)
+        if p.is(end, '{') && is_literal(p, end) { end = p.mate(end) + 1 }
+        let hit = l.part_as(own, p.word(after + 1), use_of(p, after + 1), mut steps)
+        if hit.at is .There(part) { return (l.type_of_hit(part, own, after + 1, end, mut steps), end) }
+        return ("", end)
+    }
+    (own, after)
+}
+/// `Vec.new<T>()` and the like, which aren't in the project.
+priv fn Look.of_std(l: Look, i: u64, mut steps: u64) -> (str, u64) {
+    let p = l.p
+    let last = i
+    while p.is(last + 1, '.') && p.is_name(last + 2) { last += 2 }
+    let end = after_call(p, last)
+    if last == i { return ("", end) }
+    let owner = p.from_to(i, last - 1)
+    let angles = if p.is(last + 1, '<') { l.full(p.from_to(last + 1, after_angles(p, last + 1)), l.space) } else { "" }
+    match p.word(last) {
+        "new" | "with_capacity" | "from_items" | "filled" => {
+            if angles.is_empty() && p.is(last + 1, '(') && p.mate(last + 1) > last + 2 && owner == "Box" {
+                return ("Box<${l.type_of(last + 2, mut steps)}>", end)
+            }
+            (if angles.is_empty() { "" } else { "${owner.replace("std.", "")}$angles" }, end)
+        }
+        "decode" => (if angles.is_empty() { "" } else { angles[1..angles.len() - 1].clone() }, end)
+        "take" | "min" | "max" | "clamp" | "replace" => {
+            if p.is(last + 1, '(') { (l.type_of(last + 2, mut steps), end) } else { ("", end) }
+        }
+        "Some" => (if p.is(last + 1, '(') { "Option<${l.type_of(last + 2, mut steps)}>" } else { "" }, end)
+        _ => ("", end)
+    }
+}
+/// Whether the braces are the block of an `if` or the arms of a `match`, and not a closure in its condition.
+priv fn is_block(p: Page, open: u64) -> bool {
+    subject_of(p, open) is .Some(_) || closure_head(p, open) is .None
+}
+/// The type of the first arm that has one we know.
+priv fn Look.arms(l: Look, open: u64, mut steps: u64) -> str {
+    let i = open + 1
+    while i < l.p.mate(open) {
+        if l.p.is(i, THICK) {
+            let at = i + 1
+            if l.p.is(at, '{') { at = tail_of(l.p, at, l.p.mate(at)) }
+            let t = l.type_of(at, mut steps)
+            if !t.is_empty() { return t }
+        }
+        i = l.p.past(i)
+    }
+    ""
+}
+/// Where the last expression of a block starts.
+fn tail_of(p: Page, open: u64, end: u64) -> u64 {
+    let start = open + 1
+    let i = open + 1
+    while i < end {
+        let begins = i > open + 1 && p.line_of(i) != p.line_of(i - 1) && !goes_on(p, i)
+        if begins || i > open + 1 && p.is(i - 1, ';') { start = i }
+        i = p.past(i)
+    }
+    start
+}

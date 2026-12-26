@@ -1,0 +1,141 @@
+namespace model.definitions
+
+/// Says where the `»` in one of the files leads: `file:line` of each place, with a `?` where it can be another.
+fn asked(files: [(str, str)]) -> str {
+    let x = Index.new()
+    let from: Option<(str, str, u64)> = .None
+    for (path, marked) in files {
+        let words = marked.replace("»", "")
+        if (try marked.find("»")) is .Ok(at) { from = .Some((path.clone(), words.clone(), at)) }
+        x.put(read(path, move words))
+    }
+    let .Some((path, words, at)) = move from else { return "no mark" }
+    let answer = x.find(path, move words, at)
+    let places = ["${p.path}:${p.span.line + 1}" for p in answer.places]
+    let end = if answer.is_home { " home" } else if answer.is_sure || places.is_empty() { "" } else { "?" }
+    "${std.text.join(places, " ")}$end"
+}
+fn blood(marked: str) -> str { asked([("a.blood", "namespace a\n$marked"), ("kit.blood", KIT)]) }
+const KIT: str = """
+namespace kit
+pub struct Row { pub at: Point, pub name: str }
+pub struct Point { pub x: f32 }
+pub enum Out { Nothing, Picked(Row), Moved { from: u64, to: u64 } }
+pub fn Row.new(name: str) -> Row { Row { at: Point { x: 0.0 }, name } }
+pub fn Row.find(r: Row, out: Out) -> Option<Point> { .None }
+pub fn each<T>(all: Vec<T>, see: |T| -> ()) {}
+pub const ROWS: Vec<Row> = []
+pub service Files { fn list(name: str) -> Vec<Row> }
+"""
+
+test "Blood's names lead to where they are defined" {
+    assert blood("fn f(r: kit.»Row) {}") == "kit.blood:2"
+    assert blood("fn f(r: »kit.Row) {}") == "kit.blood:2"
+    assert blood("fn f() { kit.Row.»new(\"a\") }") == "kit.blood:5"
+    assert blood("fn f(r: kit.Row) { r.at.»x }") == "kit.blood:3"
+    assert blood("fn f() { kit.Files.»list(\"\") }") == "kit.blood:9"
+    assert blood("fn f() { for r in kit.Files.list(\"\") { r.»name } }") == "kit.blood:2"
+    assert blood("fn f() { let all = [r.at for r in kit.ROWS]\n all[0].»x }") == "kit.blood:3"
+    assert blood("fn f() { kit.each(kit.ROWS) { r => r.»at } }") == "kit.blood:2"
+    assert blood("fn f() { kit.ROWS.filter({ r => r.»at }) }") == "kit.blood:2"
+    assert blood("fn f(r: kit.Row) { if r.find(.Nothing) is .Some(p) { p.»x } }") == "kit.blood:3"
+    assert blood("fn f(all: [kit.Row]) { all[0].»name }") == "kit.blood:2"
+    assert blood("fn f() { kit.Row { »at: b } }") == "kit.blood:2"
+}
+test "a case goes by what is wanted there" {
+    let own = "enum Mine { Nothing, Picked }\n"
+    assert blood("${own}fn f(r: kit.Row) { r.find(.»Nothing) }") == "kit.blood:4"
+    assert blood("${own}fn f() -> Mine { .»Nothing }") == "a.blood:2"
+    assert blood("${own}fn f(o: kit.Out) { match o { .»Nothing => 1, _ => 2 } }") == "kit.blood:4"
+    assert blood("${own}fn f(o: Mine) { o == .»Picked }") == "a.blood:2"
+    assert blood("fn f(o: kit.Out) { match o { .Picked(r) => r.»name, _ => \"\" } }") == "kit.blood:2"
+    assert blood("fn f(o: kit.Out) { if o is .Moved { from, .. } && »from == 1 { } }") == "a.blood:2"
+    // Nobody says of which type it is.
+    assert blood("${own}fn f() { g(.»Picked) }") == "a.blood:2 kit.blood:4?"
+}
+test "locals come before the names of the file" {
+    let own = "const row: u64 = 1\n"
+    assert blood("${own}fn f(row: u64) {\n »row }") == "a.blood:3"
+    assert blood("${own}fn f() { »row }") == "a.blood:2"
+    assert blood("fn f() {\n let a = 1\n let a = 2\n »a\n let a = 3 }") == "a.blood:4"
+    assert blood("fn f(a: u64) {\n let a = »a + 1 }") == "a.blood:2"
+    assert blood("fn f(o: Option<u64>) {\n if o is .Some(a) { }\n »a }") == ""
+    assert blood("fn f() {\n let a = 1\n g({ b =>\n »b + a }) }") == "a.blood:4"
+    assert blood("fn f() {\n let »a = 1 }") == "a.blood:3 home"
+}
+test "nothing is nothing, and never a guess" {
+    assert blood("fn f() { \"»kit\" } // kit") == "" && blood("// »kit") == ""
+    assert blood("fn f(n: »u64) {}") == "" && blood("»fn f() {}") == "" && blood("fn f() { std.mem.»take(a) }") == ""
+    assert blood("fn f(r: kit.Row) { r.»color }") == ""
+}
+test "a file can change, move and go" {
+    let x = Index.new()
+    let main = "namespace b\nfn f() { a.g() }"
+    let ask = 23u64
+    x.put(read("a.blood", "namespace a\nfn g() {}"))
+    x.put(read("b.blood", main.clone()))
+    assert x.count() == 2 && x.find("b.blood", main.clone(), ask).places[0].span.line == 1
+    x.put(read("a.blood", "namespace a\n\n\nfn g() {}\nfn h() {}"))
+    assert x.count() == 3 && x.find("b.blood", main.clone(), ask).places[0].span.line == 3
+    x.drop("a.blood")
+    x.drop("a.blood")
+    assert x.len() == 1 && x.find("b.blood", main.clone(), ask).places.is_empty()
+    x.put(read("c.blood", "namespace a\nfn g() {}"))
+    assert x.len() == 2 && x.find("b.blood", main, ask).places[0].path == "c.blood"
+}
+const LAMP: str = """
+pub struct Lamp {
+    pub on: bool,
+}
+impl Lamp {
+    pub fn new() -> Self { todo!() }
+    fn flip(&mut self) {
+        self.on = true;
+    }
+}
+"""
+const FAN: str = "pub struct Fan {}\nimpl Fan {\n    pub fn flip(&self) {}\n}\n"
+const MAIN: str = "use crate::lamp::Lamp;\n\nfn main() {\n    let l = Lamp::new();\n    MARK\n}\n"
+fn rust(line: str) -> str {
+    asked([("src/lamp.rs", LAMP), ("src/fan.rs", FAN), ("src/main.rs", MAIN.replace("MARK", line))])
+}
+test "Rust goes by files, modules and the type before the dot" {
+    assert rust("»Lamp::new();") == "src/lamp.rs:1" && rust("Lamp::»new();") == "src/lamp.rs:5"
+    assert rust("l.»flip();") == "src/lamp.rs:6" && rust("»l.flip();") == "src/main.rs:4"
+    assert rust("other().»flip();") == "src/lamp.rs:6 src/fan.rs:3?"
+    assert rust("other().»new();") == "src/lamp.rs:5?"
+}
+test "other languages find what is written the usual way" {
+    let ts = "import { open } from './files'\n\nconst LIMIT = 3\nexport function run(name: string) {\n  return MARK\n}\n"
+    let files = "export function open(path: string) {\n  return path\n}\nexport interface File {\n  size: number\n}\n"
+    for (line, wanted) in [("»open(name)", "src/files.ts:1"), ("open(»name)", "src/run.ts:4"), ("»LIMIT", "src/run.ts:3")] {
+        assert asked([("src/files.ts", files.clone()), ("src/run.ts", ts.replace("MARK", line))]) == wanted
+    }
+    let python = "import files\n\nLIMIT = 3\n\ndef run(name):\n    size = 1\n    return MARK\n"
+    for (line, wanted) in [("files.»open(name)", "files.py:1"), ("»size", "run.py:6"), ("»LIMIT + 1", "run.py:3")] {
+        assert asked([("files.py", "def open(path):\n    pass\n"), ("run.py", python.replace("MARK", line))]) == wanted
+    }
+    let c = "struct Row {\n    int size;\n};\nstatic int area(struct Row *row) { return row->size; }\nint main(void) {\n    struct Row one;\n    return MARK;\n}\n"
+    for (line, wanted) in [("»area(&one)", "a.c:4"), ("one.»size", "a.c:2"), ("»one.size", "a.c:6")] {
+        assert asked([("a.c", c.replace("MARK", line))]) == wanted
+    }
+    let swift = "struct Lamp {\n    var isOn = false\n    func flip() {}\n}\nfunc run(lamp: Lamp) {\n    MARK\n}\n"
+    for (line, wanted) in [("lamp.»flip()", "a.swift:3"), ("lamp.»isOn", "a.swift:2"), ("»lamp.flip()", "a.swift:5")] {
+        assert asked([("a.swift", swift.replace("MARK", line))]) == wanted
+    }
+    let go = "type Server struct {\n\tName string\n}\n\nfunc (s *Server) Run() {\n\tMARK\n}\n"
+    for (line, wanted) in [("s.»Name", "a.go:2"), ("s.»Run()", "a.go:5"), ("»s.Run()", "a.go:5")] {
+        assert asked([("a.go", go.replace("MARK", line))]) == wanted
+    }
+}
+test "the uses of a name are those that lead to it" {
+    let x = Index.new()
+    let a = "namespace a\nfn g() {}\nfn h() { g(); g() }"
+    let b = "namespace b\nfn g() {}\nfn h() { a.g(); g() }"
+    x.put(read("a.blood", a.clone()))
+    x.put(read("b.blood", b.clone()))
+    let home = x.find("a.blood", a.clone(), 15).places[0].clone()
+    assert x.uses_in("a.blood", a, "g", home).len() == 2
+    let there = x.uses_in("b.blood", b, "g", home)
+    assert there.len() == 1 && there[0].span.start == 11 && there[0].text == "fn h() { a.g(); g() }"
+}

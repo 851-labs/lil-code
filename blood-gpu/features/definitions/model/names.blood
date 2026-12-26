@@ -1,0 +1,310 @@
+/// The names that a file defines.
+namespace model.definitions
+
+/// Where a name stands: its line, and its bytes in it.
+@derive(Copy, Eq, Show) pub struct Span { pub line: u32, pub start: u32, pub end: u32 }
+
+@derive(Copy, Eq, Show) pub enum Kind {
+    Function, Struct, Class, Enum, Interface, Alias, Module, Constant
+    /// Of a struct, or of a class.
+    Field
+    /// Of an enum.
+    Case
+    /// Known only where it is used: a parameter, or what `let` names.
+    Local
+}
+fn Kind.is_type(k: Kind) -> bool { k is .Struct | .Class | .Enum | .Interface | .Alias }
+/// `holder` is what it is a part of, without the namespace. `shape` is the text of its type: of a function all from
+/// its parameters on, of a struct the names of its types, and of a case what it holds.
+@derive(Eq) struct Name { word: str, kind: Kind, span: Span, holder: str = "", shape: str = "" }
+
+/// A namespace, from a line on.
+struct Space { line: u32, name: str }
+
+@derive(std.Default) struct Facts { language: text.Language = .Plain, spaces: Vec<Space> = [], names: Vec<Name> = [] }
+fn Facts.name(f: Facts, i: u32) -> view Name { f.names[i.to_u64()] }
+fn Facts.space_at(f: Facts, line: u32) -> view str {
+    let i = f.spaces.len()
+    while i > 0 {
+        i -= 1
+        if f.spaces[i].line <= line { return f.spaces[i].name }
+    }
+    ""
+}
+
+priv struct Reader { spaces: Vec<Space> = [], names: Vec<Name> = [] }
+
+/// What a Blood file defines.
+fn blood_facts(p: Page) -> Facts {
+    let r = Reader {}
+    r.read(p, 0, p.len(), "")
+    Facts { language: .Blood, spaces: std.mem.take(mut r.spaces), names: std.mem.take(mut r.names) }
+}
+priv fn Reader.add(mut r: Reader, p: Page, i: u64, kind: Kind, holder: str, move shape: str) {
+    r.names.push(Name { word: p.word(i).to_owned(), kind, span: p.place(i), holder: holder.clone(), shape: move shape })
+}
+/// Declarations one after the other, at the top of a file or in the body of a service.
+priv fn Reader.read(mut r: Reader, p: Page, from: u64, to: u64, holder: str) {
+    let i = from
+    while i < to {
+        if p.is(i, '{') || p.is(i, '(') {
+            i = p.mate(i) + 1
+            continue
+        }
+        if !p.is_name(i) {
+            i += 1
+            continue
+        }
+        let next = i + 1
+        match p.word(i) {
+            "namespace" => {
+                let end = dotted_end(p, next)
+                r.spaces.push(Space { line: p.line_of(i), name: p.from_to(next, end) })
+                i = end
+            }
+            "fn" => i = r.function(p, next, to, holder)
+            "struct" => i = r.structure(p, next)
+            "enum" => i = r.cases(p, next)
+            "trait" | "service" => i = r.holds(p, next, .Interface)
+            "layer" => i = r.holds(p, next, .Struct)
+            "bundle" => {
+                if p.is_name(next) { r.add(p, next, .Alias, "", "") }
+                i = expr_end(p, next)
+            }
+            "impl" => i = r.implements(p, next, to)
+            "type" => {
+                if p.is_name(next) {
+                    let is = next + 1
+                    if p.is(is, '<') { is = after_angles(p, is) }
+                    let end = expr_end(p, is + 1)
+                    r.add(p, next, .Alias, "", p.from_to(is + 1, end))
+                }
+                i = next + 1
+            }
+            "const" => {
+                if p.is_name(next) {
+                    let end = type_end(p, next + 2)
+                    r.add(p, next, .Constant, holder, if p.is(next + 1, ':') { p.from_to(next + 2, end) } else { "" })
+                    i = expr_end(p, std.num.max(end, next + 1) + 1)
+                } else { i = next }
+            }
+            _ => i = next
+        }
+    }
+}
+/// `T.name<U>(…) -> V needs { … } { … }`, from its name on. Gives where it ends.
+priv fn Reader.function(mut r: Reader, p: Page, at: u64, to: u64, holder: str) -> u64 {
+    let end = dotted_end(p, at)
+    if end == at { return at }
+    let name = end - 1
+    let open = if p.is(end, '<') { after_angles(p, end) } else { end }
+    if !p.is(open, '(') { return end }
+    let (stop, body) = signature_end(p, p.mate(open) + 1, to)
+    let own = if name > at { p.word(name - 2).to_owned() } else { holder.clone() }
+    r.add(p, name, .Function, own, p.from_to(end, stop))
+    if body is .Some(b) { p.mate(b) + 1 } else { stop }
+}
+/// Where the type of a function's result ends, and the brace of its body.
+fn signature_end(p: Page, from: u64, to: u64) -> (u64, Option<u64>) {
+    let i = from
+    let stop: Option<u64> = .None
+    while i < to {
+        if p.is(i, '{') {
+            if i > from && in_row(p, i - 1) {
+                i = p.mate(i) + 1
+                continue
+            }
+            return (stop ?? i, .Some(i))
+        }
+        if p.is(i, '(') || p.is(i, '[') {
+            i = p.mate(i) + 1
+            continue
+        }
+        if p.is(i, '=') || p.is(i, '}') || p.is(i, '@') { return (stop ?? i, .None) }
+        if p.is_name(i) {
+            match p.word(i) {
+                "needs" | "fails" | "requires" | "ensures" => if stop is .None { stop = .Some(i) }
+                "fn" | "pub" | "priv" | "const" | "struct" | "enum" => return (stop ?? i, .None)
+                _ => {}
+            }
+        }
+        i += 1
+    }
+    (stop ?? i, .None)
+}
+/// The brace after one of these words lists services, failures or what lives as long.
+fn in_row(p: Page, i: u64) -> bool { p.says(i, "needs") || p.says(i, "fails") || p.says(i, "from") || p.says(i, "ensures") }
+
+priv fn Reader.structure(mut r: Reader, p: Page, at: u64) -> u64 {
+    if !p.is_name(at) { return at }
+    let open = if p.is(at + 1, '<') { after_angles(p, at + 1) } else { at + 1 }
+    r.add(p, at, .Struct, "", p.from_to(at + 1, open))
+    if !p.is(open, '{') { return open }
+    let holder = p.word(at).to_owned()
+    r.fields(p, open, holder)
+    p.mate(open) + 1
+}
+/// `pub name: Type = value`, one after the other.
+priv fn Reader.fields(mut r: Reader, p: Page, open: u64, holder: str) {
+    let end = p.mate(open)
+    let i = open + 1
+    while i < end {
+        if p.is(i, '@') {
+            i = i + 2
+            if p.is(i, '(') { i = p.mate(i) + 1 }
+            continue
+        }
+        if p.is_name(i) && p.is(i + 1, ':') {
+            let stop = type_end(p, i + 2)
+            r.add(p, i, .Field, holder, p.from_to(i + 2, stop))
+            i = if p.is(stop, '=') { expr_end(p, stop + 1) } else { stop }
+            continue
+        }
+        i += 1
+    }
+}
+priv fn Reader.cases(mut r: Reader, p: Page, at: u64) -> u64 {
+    if !p.is_name(at) { return at }
+    let open = if p.is(at + 1, '<') { after_angles(p, at + 1) } else { at + 1 }
+    let holder = p.word(at).to_owned()
+    r.add(p, at, .Enum, "", p.from_to(at + 1, open))
+    if !p.is(open, '{') { return open }
+    let end = p.mate(open)
+    let i = open + 1
+    while i < end {
+        if p.is(i, '@') {
+            i = i + 2
+            if p.is(i, '(') { i = p.mate(i) + 1 }
+            continue
+        }
+        if !p.is_name(i) {
+            i += 1
+            continue
+        }
+        let holds = p.is(i + 1, '(') || p.is(i + 1, '{')
+        let stop = if holds { p.mate(i + 1) + 1 } else { i + 1 }
+        r.add(p, i, .Case, holder, p.from_to(i + 1, stop))
+        if p.is(i + 1, '{') { r.fields(p, i + 1, "$holder.${p.word(i)}") }
+        // `Name = 3`
+        i = if p.is(stop, '=') { expr_end(p, stop + 1) } else { stop }
+    }
+    end + 1
+}
+/// `service Name { … }` and `layer Name(…): Service needs { … } { … }`.
+priv fn Reader.holds(mut r: Reader, p: Page, at: u64, kind: Kind) -> u64 {
+    if !p.is_name(at) { return at }
+    // `Service.Memory` is one of the layers of a service.
+    let last = dotted_end(p, at)
+    r.add(p, last - 1, kind, if last > at + 1 { p.from_to(at, last - 2) } else { "" }, "")
+    let i = last
+    while i < p.len() && !(p.is(i, '{') && !in_row(p, i - 1)) {
+        i = if p.is(i, '(') || p.is(i, '{') { p.mate(i) + 1 } else { i + 1 }
+    }
+    if i >= p.len() { return at + 1 }
+    let holder = p.from_to(at, last)
+    r.read(p, i + 1, p.mate(i), holder)
+    p.mate(i) + 1
+}
+/// `impl Trait for Type { … }`, whose functions belong to the type.
+priv fn Reader.implements(mut r: Reader, p: Page, at: u64, to: u64) -> u64 {
+    let i = at
+    let holder = ""
+    while i < to && !p.is(i, '{') {
+        if p.is(i, '<') {
+            i = after_angles(p, i)
+            continue
+        }
+        if p.is_name(i) && !p.says(i, "for") && !p.says(i, "where") { holder = p.word(i).to_owned() }
+        i += 1
+    }
+    if i >= to { return at }
+    r.read(p, i + 1, p.mate(i), holder)
+    p.mate(i) + 1
+}
+
+/// Past `a.b.c`.
+fn dotted_end(p: Page, at: u64) -> u64 {
+    if !p.is_name(at) { return at }
+    let i = at + 1
+    while p.is(i, '.') && p.is_name(i + 1) { i += 2 }
+    i
+}
+/// Past `<A, B<C>>`.
+fn after_angles(p: Page, at: u64) -> u64 {
+    let depth: u64 = 0
+    let i = at
+    while i < p.len() {
+        if p.is(i, '<') { depth += 1 }
+        if p.is(i, '>') {
+            depth -= 1
+            if depth == 0 { return i + 1 }
+        }
+        if p.is(i, '{') || p.is(i, '}') || p.is(i, ')') || p.is(i, AND) || p.is(i, OR) { return at + 1 }
+        i = if p.is(i, '(') || p.is(i, '[') { p.mate(i) + 1 } else { i + 1 }
+    }
+    at + 1
+}
+/// Past the type that starts here.
+fn type_end(p: Page, at: u64) -> u64 {
+    let i = at
+    let bars: u64 = 0
+    while i < p.len() {
+        let goes_on = i == at || p.line_of(i) == p.line_of(i - 1) || bars % 2 == 1 || p.is(i, ARROW)
+            || p.is(i - 1, ARROW)
+        if !goes_on { return i }
+        if p.is(i, '(') || p.is(i, '[') || p.is(i, '{') && i > at && p.says(i - 1, "from") {
+            i = p.mate(i) + 1
+            continue
+        }
+        if p.is(i, '<') {
+            i = after_angles(p, i)
+            continue
+        }
+        if p.is(i, '|') {
+            // The bar that closes a closure's parameters, of which this was the last.
+            if bars == 0 && i > at && !p.is(i - 1, ARROW) { return i }
+            bars += 1
+        }
+        let inside = bars % 2 == 1
+        if p.is(i, ',') && !inside || p.is(i, '=') || p.closes(i) || p.is(i, '{')
+            || p.is(i, '>') || p.is(i, THICK) || p.is(i, AND) { return i }
+        i += 1
+    }
+    i
+}
+/// Past the expression that starts here: at a comma, a closing bracket, or a line that begins something else.
+priv fn expr_end(p: Page, at: u64) -> u64 {
+    let i = at
+    while i < p.len() {
+        if i > at && p.line_of(i) != p.line_of(i - 1) && !goes_on(p, i) { return i }
+        let .Sign(mark) = p.tokens[i].sort else {
+            i += 1
+            continue
+        }
+        match mark {
+            ',' | ';' | ')' | ']' | '}' | THICK => return i
+            '(' | '[' | '{' => i = p.mate(i) + 1
+            _ => i += 1
+        }
+    }
+    i
+}
+/// Whether the line that starts here belongs to the expression on the one before.
+fn goes_on(p: Page, i: u64) -> bool {
+    if p.is_name(i) { if p.word(i) is "else" | "catch" | "is" { return true } }
+    if p.tokens[i].sort is .Sign(mark) {
+        match mark {
+            // A method, and not a case.
+            '.' => if p.is_name(i + 1) {
+                let first = p.word(i + 1).byte(0)
+                return first >= 'a' && first <= 'z'
+            }
+            AND | OR | OR_ELSE | COMPARES | '+' | '-' | '*' | '/' | '%' | '=' => return true
+            _ => {}
+        }
+    }
+    if p.tokens[i - 1].sort is .Sign(mark) {
+        return mark is AND | OR | OR_ELSE | COMPARES | '+' | '-' | '*' | '/' | '=' | '<' | '>' | '.'
+    }
+    p.is_name(i - 1) && p.word(i - 1) is "is" | "move" | "try" | "else" | "in"
+}

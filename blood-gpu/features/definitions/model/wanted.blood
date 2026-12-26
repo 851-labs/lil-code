@@ -1,0 +1,178 @@
+/// The type that is wanted where something stands. A pattern gives its names their types the same way.
+namespace model.definitions
+
+/// The type of a local by the token that names it.
+fn Look.type_of_local(l: Look, at: u64, mut steps: u64) -> str {
+    let p = l.p
+    if steps == 0 { return "" }
+    steps -= 1
+    if p.is(at + 1, ':') { return l.full(p.from_to(at + 2, type_end(p, at + 2)), l.space) }
+    l.expected(at, mut steps)
+}
+/// The type that is wanted where the expression or the pattern at `i` stands.
+fn Look.expected(l: Look, i: u64, mut steps: u64) -> str {
+    let p = l.p
+    if steps == 0 || i == 0 { return "" }
+    steps -= 1
+    let b = i - 1
+    while b > 0 && (p.says(b, "mut") || p.says(b, "move") || p.says(b, "view")) { b -= 1 }
+    let continues = p.line_of(b) == p.line_of(b + 1) || goes_on(p, b + 1)
+    if continues && p.is_name(b) {
+        match p.word(b) {
+            "let" => {
+                let end = pattern_end(p, i)
+                if p.is(end, ':') { return l.full(p.from_to(end + 1, type_end(p, end + 1)), l.space) }
+                return if p.is(end, '=') { l.type_of(end + 1, mut steps) } else { "" }
+            }
+            "for" => {
+                let end = before_in(p, i)
+                if p.says(end, "in") {
+                    // `0..n`
+                    for k in end + 1..std.num.min(end + 12, p.len()) {
+                        if p.line_of(k) != p.line_of(end) || p.is(k, '{') { break }
+                        if p.is(k, DOTS) && around(p, k) == around(p, end) { return "u64" }
+                    }
+                    return item_of(l.type_of(end + 1, mut steps))
+                }
+                return ""
+            }
+            "is" => return l.type_to(operand_start(p, b), b, mut steps)
+            "return" => return l.given_by_function(b)
+            "else" | "in" | "if" | "while" | "fail" | "match" | "assert" => return ""
+            _ => {}
+        }
+    }
+    if continues && p.is(b, COMPARES) { return l.type_to(operand_start(p, b), b, mut steps) }
+    if continues && p.is(b, OR_ELSE) { return inside(l.type_to(operand_start(p, b), b, mut steps)) }
+    if continues && (p.is(b, AND) || p.is(b, OR) || p.is(b, '!')) { return "bool" }
+    if continues && p.is(b, '=') { return l.assigned(b, mut steps) }
+    if bars_before(p, i) is .Some(bar) { return l.of_closure(bar, commas(p, bar, i), mut steps) }
+    if continues && p.is(b, '|') {
+        if bars_before(p, b) is .Some(bar) {
+            let parts = parts_of(l.closure_type(bar, mut steps))
+            return if parts.head == "->" { parts.of[parts.of.len() - 1].clone() } else { "" }
+        }
+    }
+    let .Some(open) = around(p, i) else { return "" }
+    if p.is(b, ':') && b > 0 && p.is_name(b - 1) {
+        if label_of(p, b - 1) is .Some(_) {
+            let hit = l.look(b - 1, mut steps)
+            if hit.at is .There(id) { return l.type_of_hit(id, hit.owner, b - 1, b, mut steps) }
+        }
+        return ""
+    }
+    let k = commas(p, open, i)
+    if p.is(open, '(') {
+        if open > 0 && (p.is_name(open - 1) && !is_keyword(p.word(open - 1)) || p.is(open - 1, '>')) {
+            let sig = l.signature(open - 1, mut steps)
+            return if k < sig.takes.len() { sig.takes[k].clone() } else { "" }
+        }
+        let whole = l.expected(open, mut steps)
+        if p.mate(open) > open && commas(p, open, p.mate(open)) == 0 { return whole }
+        let parts = parts_of(whole)
+        return if parts.head == "(" && k < parts.of.len() { parts.of[k].clone() } else { "" }
+    }
+    if p.is(open, '[') {
+        let one = item_of(l.expected(open, mut steps))
+        // Or what the first of the list is.
+        return if !one.is_empty() || k == 0 { one } else { l.type_of(open + 1, mut steps) }
+    }
+    l.in_braces(open, i, b, k, mut steps)
+}
+priv fn Look.in_braces(l: Look, open: u64, i: u64, b: u64, k: u64, mut steps: u64) -> str {
+    let p = l.p
+    if subject_of(p, open) is .Some(at) {
+        if p.is(b, THICK) { return l.expected(at, mut steps) }
+        return if p.says(at, "match") { l.type_to(at + 1, open, mut steps) } else { "" }
+    }
+    if is_literal(p, open) {
+        let hit = l.part(l.filled(open, mut steps), p.word(i), mut steps)
+        return if hit.at is .There(id) { l.type_of_hit(id, hit.owner, i, i + 1, mut steps) } else { "" }
+    }
+    if closure_head(p, open) is .Some(thick) {
+        if i < thick { return l.of_closure(open, k, mut steps) }
+        if tail_of(p, thick, p.mate(open)) != i { return "" }
+        let parts = parts_of(l.closure_type(open, mut steps))
+        return if parts.head == "->" { parts.of[parts.of.len() - 1].clone() } else { "" }
+    }
+    if tail_of(p, open, p.mate(open)) != i || open == 0 { return "" }
+    if p.is(open - 1, THICK) || p.is(open - 1, '|') { return l.expected(open, mut steps) }
+    // The block of an `if`, or of a function.
+    let at = open
+    while at > 0 {
+        at -= 1
+        if p.closes(at) {
+            at = p.mate(at)
+            continue
+        }
+        if p.opens(at) { return "" }
+        // `|a| -> T { … }`
+        if p.is(at, ARROW) && at > 0 && p.is(at - 1, '|') { return l.full(p.from_to(at + 1, open), l.space) }
+        if p.says(at, "fn") { return l.given_by_function(open) }
+        if p.says(at, "if") && !(at > 0 && p.says(at - 1, "else")) { return l.expected(at, mut steps) }
+    }
+    ""
+}
+/// The type that a closure's parameter has. `at` is its brace or its bar.
+priv fn Look.of_closure(l: Look, at: u64, k: u64, mut steps: u64) -> str {
+    let p = l.p
+    let parts = parts_of(l.closure_type(at, mut steps))
+    if parts.head == "->" { return if k + 1 < parts.of.len() { parts.of[k].clone() } else { "" } }
+    // A list's own.
+    if at < 3 { return "" }
+    let name = if p.is(at - 1, ')') { p.mate(at - 1) - 1 } else if p.is(at - 1, '(') { at - 2 } else { at - 1 }
+    if around(p, at) is .Some(open) { if p.is(open, '(') { name = open - 1 } }
+    if !p.is_name(name) || name < 2 || !p.is(name - 1, '.') { return "" }
+    std_closure(l.type_to(operand_start(p, name - 1), name - 1, mut steps), p.word(name), k)
+}
+priv fn Look.closure_type(l: Look, at: u64, mut steps: u64) -> str {
+    let p = l.p
+    if at == 0 { return "" }
+    let is_argument = p.is(at - 1, '(') || p.is(at - 1, ',') || p.says(at - 1, "move")
+    if is_argument || p.is(at - 1, ':') {
+        let start = if p.says(at - 1, "move") { at - 1 } else { at }
+        return l.expected(start, mut steps)
+    }
+    let last = if p.is(at - 1, ')') { p.mate(at - 1) } else { at }
+    if last == 0 { return "" }
+    let sig = l.signature(last - 1, mut steps)
+    if sig.takes.is_empty() { "" } else { sig.takes[sig.takes.len() - 1].clone() }
+}
+/// What the function around a token gives.
+priv fn Look.given_by_function(l: Look, at: u64) -> str {
+    let p = l.p
+    let i = at
+    while i > 0 {
+        i -= 1
+        if p.closes(i) {
+            i = p.mate(i)
+            continue
+        }
+        if !p.says(i, "fn") { continue }
+        let open = dotted_end(p, i + 1)
+        if p.is(open, '<') { open = after_angles(p, open) }
+        if !p.is(open, '(') { return "" }
+        let from = p.mate(open) + 1
+        let (stop, _) = signature_end(p, from, p.len())
+        return if p.is(from, ARROW) { l.full(before_word(p.from_to(from + 1, stop), " from "), l.space) } else { "" }
+    }
+    ""
+}
+/// The type of what stands left of a `=`.
+priv fn Look.assigned(l: Look, at: u64, mut steps: u64) -> str {
+    let p = l.p
+    let i = at
+    while i > 0 {
+        i -= 1
+        if p.closes(i) {
+            i = p.mate(i)
+            continue
+        }
+        if p.is(i, ':') { return l.full(p.from_to(i + 1, at), l.space) }
+        if p.says(i, "let") { return "" }
+        if p.is(i, '{') || p.is(i, '(') || p.is(i, ',') || p.is(i, THICK) { break }
+        if p.line_of(i) != p.line_of(i + 1) { break }
+    }
+    let end = if at > 0 && (p.is(at - 1, '+') || p.is(at - 1, '-') || p.is(at - 1, '*')) { at - 1 } else { at }
+    l.type_to(operand_start(p, end), end, mut steps)
+}

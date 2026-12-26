@@ -266,6 +266,10 @@ priv fn arrow_in(s: [u8], spans: [LineSpan]) -> Option<Declaration> {
 /// `static int name(…) {`: words, a name with a parenthesis, and nothing that only a statement has.
 priv fn typed_function(language: Language, s: [u8], spans: [LineSpan]) -> Option<Declaration> {
     let end = code_end(s, spans)
+    if end > 0 && s[end - 1] == '}' {
+        // The whole function on its line.
+        end = std.num.min(std.bytes.find_byte(s, 0, s.len(), '{') + 1, end)
+    }
     if end == 0 || !(s[end - 1] is '{' | ')' | ',') { return .None }
     let is_script = language is .JavaScript | .Jsx | .Tsx | .TypeScript
     // Without types only the brace tells a method from a call.
@@ -275,6 +279,7 @@ priv fn typed_function(language: Language, s: [u8], spans: [LineSpan]) -> Option
     if s[end - 1] == '{' && before > 0 && s[before - 1] is '(' | ',' | '=' { return .None }
     let found: Option<Declaration> = .None
     for span in spans {
+        if span.start >= end { break }
         match span.role {
             .Keyword => {
                 let word = s[span.start..span.end]
