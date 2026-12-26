@@ -26,21 +26,27 @@ test "a comment takes the keyboard when it opens, and keeps it and its text out 
     d.click("Comment")
     d.frames(60)
     assert d.focus().starts_with("Comment")
+    assert d.place("Cancel").bottom() <= box.bottom() + 1.0
+    d.click("Cancel")
+    // Another one at the top, from where the end is far enough to leave it behind.
+    d.send(.Wheel { x: 400.0, y: box.y + 60.0, dy: -5000.0, precise: true })
+    d.frames(30)
+    d.send(.Move { x: 400.0, y: box.y + 34.0 + 30.0 })
+    d.frames(2)
+    d.click("Comment")
+    d.frames(60)
     let field = d.scene.focused()
-    let seen = d.place("Cancel")
-    assert seen.bottom() <= box.bottom() + 1.0
     d.kind("one ")
     assert written(d) == "one "
-    // Far away it is still written in.
-    d.send(.Wheel { x: 400.0, y: box.y + 60.0, dy: 0.0 - 5000.0, precise: true })
+    d.send(.Wheel { x: 400.0, y: box.y + 300.0, dy: 5000.0, precise: true })
     d.frames(30)
-    let far = d.place("Cancel")
-    assert far.y > box.bottom() || far.bottom() < box.y
+    assert !d.shows("Cancel")
     assert d.scene.focused() == field
     d.kind("two")
     assert written(d) == "one two" && d.scene.focused() == field
-    d.send(.Wheel { x: 400.0, y: box.y + 60.0, dy: 5000.0, precise: true })
+    d.send(.Wheel { x: 400.0, y: box.y + 300.0, dy: -5000.0, precise: true })
     d.frames(30)
     d.kind(" three")
     assert written(d) == "one two three" && d.scene.focused() == field
+    assert d.place("Cancel").y > box.y
 }
