@@ -13,7 +13,8 @@ pub enum Msg {
     Session(pixelbook.examples.session.Msg)
     Accounts(client.accounts.Msg)
     Setup(pixelbook.examples.account_setup.Msg)
-    Answered
+    /// The mock of the servers has an answer.
+    News
 }
 
 /// Every variant shows one of these and leaves the others as they are.
@@ -22,7 +23,7 @@ pub struct State {
     session: pixelbook.examples.session.State
     app: model.window.App
     accounts: client.accounts.Accounts
-    server: client.samples.Server
+    servers: model.samples.ServerWorld
     setup: pixelbook.examples.account_setup.State
 }
 @derive(Copy, Eq) enum Part { Saved, Linked, Setup }
@@ -30,14 +31,19 @@ pub struct State {
 pub fn start(variant: u64) -> State {
     let app = model.window.App.sample(model.samples.MockClient {})
     if variant == 2 { let _ = app.perform(.Choose(.Host(.Mini))) }
-    let server = client.samples.Server.on_host(app.draft().identity.host)
-    let accounts = client.accounts.Accounts.new(server.report())
+    let held = std.sync.Mutex.new(model.samples.ServerWorld.both_macs())
+    let accounts = provide { model.samples.ServerMock(held) } {
+        let accounts = client.accounts.Accounts.open(app.draft().identity.host)
+        for heard in move model.server.Service.take() { accounts.hear(move heard) }
+        accounts
+    }
     let session = pixelbook.examples.session.start(
         client.samples.example(client.samples.Start {}), true, pixelbook.NATIVE
     )
     State {
         shows: match variant { 0 => .Saved, 3 => .Setup, _ => .Linked }
-        session: move session, app: move app, accounts: move accounts, server
+        session: move session, app: move app, accounts: move accounts
+        servers: std.sync.Mutex.into_inner(move held)
         setup: pixelbook.examples.account_setup.start()
     }
 }
@@ -97,26 +103,31 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
                 pixelbook.examples.session.on(mut s.session, move m, mut c, mut host)
             }
         }
-        .Accounts(m) => {
-            let out = c.scope(|move m: client.accounts.Msg| -> Msg { .Accounts(move m) }) { mut c =>
-                s.accounts.on(move m, mut c)
-            }
-            match move out {
-                .Do(action) => {
-                    let _ = s.app.perform(move action)
-                    host.report("Connection changed")
-                }
-                .Host(mac) => {
-                    s.server = client.samples.Server.on_host(mac)
-                    let _ = s.accounts.access.perform(.Replace(s.server.report()))
-                }
-                .Access(effect) => s.server.serve(move effect, mut c, .Answered)
-                .Nothing => ()
-            }
-        }
-        .Answered => if s.server.answer(c.now()) is .Some(action) { let _ = s.accounts.access.perform(action) }
+        .Accounts(m) => s.linked(.Some(move m), mut c, mut host)
+        .News => s.linked(.None, mut c, mut host)
         .Setup(m) => c.scope(|move m: pixelbook.examples.account_setup.Msg| -> Msg { .Setup(move m) }) { mut c =>
             pixelbook.examples.account_setup.on(mut s.setup, move m, mut c, mut host)
         }
     }
+}
+/// The connections by Mac, with the servers behind them.
+priv fn State.linked(
+    mut s: State, move m: Option<client.accounts.Msg>, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host
+) {
+    s.servers.at(c.now())
+    let held = std.sync.Mutex.new(std.mem.replace(mut s.servers, model.samples.ServerWorld.both_macs()))
+    provide { model.samples.ServerMock(held) } {
+        if move m is .Some(m) {
+            let out = c.scope(|move m: client.accounts.Msg| -> Msg { .Accounts(move m) }) { mut c =>
+                s.accounts.on(move m, mut c)
+            }
+            if move out is .Do(action) {
+                let _ = s.app.perform(move action)
+                host.report("Connection changed")
+            }
+        }
+        for heard in move model.server.Service.take() { s.accounts.hear(move heard) }
+    }
+    s.servers = std.sync.Mutex.into_inner(move held)
+    if s.servers.wait() is .Some(rest) { c.after(rest, .News) }
 }

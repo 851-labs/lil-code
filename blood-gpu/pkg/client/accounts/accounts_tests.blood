@@ -1,28 +1,35 @@
 /// The accounts view, driven with the clicks a person makes.
 namespace client.accounts
 
-struct Page { app: model.window.App, a: Accounts, changes: u64 = 0 }
+struct Page { app: model.window.App, a: Accounts, servers: model.samples.ServerWorld, changes: u64 = 0 }
 impl ui.App<Msg> for Page {
     fn draw(s: Page, mut v: ui.View<Msg>) {
         v.stack("page", ui.Box { h: .Fill }) { mut v => s.a.draw(s.app, kit.palette(false), v.vw, mut v) }
     }
     fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) {
-        match s.a.on(msg.clone(), mut cmds) {
-            .Do(action) => {
+        let held = std.sync.Mutex.new(std.mem.replace(mut s.servers, .both_macs()))
+        provide { model.samples.ServerMock(held) } {
+            if s.a.on(msg.clone(), mut cmds) is .Do(action) {
                 let _ = s.app.perform(action)
                 s.changes += 1
             }
-            .Host(host) => { let _ = s.a.access.perform(.Replace(client.samples.Server.on_host(host).report())) }
-            .Access(_) | .Nothing => ()
+            for heard in move model.server.Service.take() { s.a.hear(move heard) }
         }
+        s.servers = std.sync.Mutex.into_inner(move held)
     }
+}
+fn page(app: model.window.App, host: model.accounts.Host) -> Page {
+    let held = std.sync.Mutex.new(model.samples.ServerWorld.both_macs())
+    let a = provide { model.samples.ServerMock(held) } {
+        let a = Accounts.open(host)
+        for heard in move model.server.Service.take() { a.hear(move heard) }
+        a
+    }
+    Page { app: app.clone(), a: move a, servers: std.sync.Mutex.into_inner(move held) }
 }
 
 fn desk() -> kit.testing.Desk<Page, Msg> {
-    let a = Accounts.new(client.samples.Server.on_host(.Mac).report())
-    kit.testing.Desk.open(
-        600.0, 440.0, Page { app: model.window.App.sample(model.samples.MockClient {}), a: move a }
-    )
+    kit.testing.Desk.open(600.0, 440.0, page(model.window.App.sample(model.samples.MockClient {}), .Mac))
 }
 /// Presses the button of the first account, which is called after what it does.
 fn turn(mut d: kit.testing.Desk<Page, Msg>, does: str) {
@@ -54,16 +61,17 @@ test "each Mac shows its own server" {
     assert d.page.a.access.state.report == model.samples.AccessSample.Older.report()
 }
 
-test "it opens on the Mac that its server is on" {
-    assert Accounts.new(model.samples.AccessSample.Older.report()).host == model.accounts.Host.Mini
+test "it opens with the server of its Mac" {
+    let s = page(model.window.App.sample(model.samples.MockClient {}), .Mini)
+    assert s.a.host == model.accounts.Host.Mini
+    assert s.a.access.state.report == model.samples.AccessSample.Older.report()
 }
 
 test "a long name ends before its state in a narrow window" {
     let app = model.window.App.sample(model.samples.MockClient {})
     let name = "Shared account of everybody who works on the design system"
     app.accounts[0].name = name.clone()
-    let a = Accounts.new(client.samples.Server.on_host(.Mac).report())
-    let d = kit.testing.Desk.open(420.0, 440.0, Page { app: move app, a: move a })
+    let d = kit.testing.Desk.open(420.0, 440.0, page(app, .Mac))
     let (title, state, button) = (d.place(name), d.place("Connected"), d.place("Disconnect $name on This Mac"))
     assert title.w > 20.0 && title.right() < state.x && state.right() < button.x && button.right() <= 400.0
 }

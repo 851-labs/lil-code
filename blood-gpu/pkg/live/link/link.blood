@@ -289,7 +289,7 @@ priv fn set_up(
 ) needs { live.sync.Host, Wake } {
     config.arrange(jobs, door) { ticket, answer => {
         if answer is .Project(_) | .Connected(_) { let _ = notes.try_send(.Connect) }
-        if answer is .Stopped { let _ = notes.try_send(.Refresh) }
+        if answer is .Stopped | .Server(_) { let _ = notes.try_send(.Refresh) }
         post(inbox, .Setup { ticket, answer: answer.clone() })
     } }
 }

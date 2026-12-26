@@ -1,4 +1,4 @@
-namespace live.link
+namespace live.sync
 
 /// A turn that waits for one command, in a project the person lets it edit.
 fn waiting(action: str) -> live.sync.Transcript fails { std.json.Bad } {

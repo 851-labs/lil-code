@@ -112,8 +112,8 @@ fn Desk.arranged_setup(mut d: Desk, ticket: live.Ticket, answer: live.accounts.S
             let signed_out = failure == live.service.setup(.SignInRequired(p))
             d.windows[i].trouble = .Some(if signed_out { .SignedOut(p) } else { .Broken(p) })
         }
-        // Only the accounts service asks for these.
-        .Survey { .. } | .Found { .. } | .Keys(_) | .KeyName(_) | .Stopped | .Remembered => ()
+        // Only services ask for these.
+        .Survey { .. } | .Found { .. } | .Keys(_) | .KeyName(_) | .Stopped | .Server(_) | .Remembered => ()
     }
     [.Everyone]
 }

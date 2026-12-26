@@ -93,7 +93,7 @@ fn AccountsLink.event(mut a: AccountsLink, move answer: live.accounts.SetupAnswe
             .Some(failed(failure, a.stop is .Some(_)))
         }
         // The service never asks for these.
-        .Project(_) | .Remembered => .None
+        .Project(_) | .Server(_) | .Remembered => .None
     }
 }
 priv fn sign_in_result(

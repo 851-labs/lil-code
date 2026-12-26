@@ -12,12 +12,15 @@ struct SettingsDesk {
     /// How often the example asked for it.
     asked: u64 = 0
     presenter: client.settings.Presenter
-    server: client.samples.Server
+    servers: model.samples.ServerWorld
 }
 
 fn SettingsDesk.new(key: SettingsKey) -> SettingsDesk {
-    let server = client.samples.Server.on_host(.Mac)
-    SettingsDesk { key, presenter: client.settings.Presenter.new(server.report()), server: move server }
+    let held = std.sync.Mutex.new(model.samples.ServerWorld.both_macs())
+    let presenter = provide { model.samples.ServerMock(held) } { client.settings.Presenter.open(.Mac) }
+    let k = SettingsDesk { key, presenter: move presenter, servers: std.sync.Mutex.into_inner(move held) }
+    let _ = k.hear(0)
+    k
 }
 
 struct SettingsDesks { all: Vec<SettingsDesk> = [] }
@@ -69,6 +72,20 @@ fn State.settings(mut s: State, key: SettingsKey, move msg: client.settings.Msg,
     if move news is .Some(m) { s.section(key.page, key.section, .Live(key.turn, move m), mut cmds) }
 }
 
+/// Gives the window the answers that are due. Returns whether there were any.
+fn SettingsDesk.hear(mut k: SettingsDesk, now: u64) -> bool {
+    k.servers.at(now)
+    let held = std.sync.Mutex.new(std.mem.replace(mut k.servers, model.samples.ServerWorld.both_macs()))
+    let any = provide { model.samples.ServerMock(held) } {
+        let all = model.server.Service.take()
+        let any = !all.is_empty()
+        for heard in move all { k.presenter.hear(move heard) }
+        any
+    }
+    k.servers = std.sync.Mutex.into_inner(move held)
+    any
+}
+
 /// Whether the example has to show something new.
 fn SettingsDesk.run(
     mut k: SettingsDesk, mut work: client.workspace.Workspace, move msg: client.settings.Msg,
@@ -76,14 +93,14 @@ fn SettingsDesk.run(
 ) -> bool {
     let before = work.changes
     let now = cmds.now()
-    match k.presenter.on(move msg, work, mut cmds) {
+    k.servers.at(now)
+    let held = std.sync.Mutex.new(std.mem.replace(mut k.servers, model.samples.ServerWorld.both_macs()))
+    let out = provide { model.samples.ServerMock(held) } { k.presenter.on(move msg, work, mut cmds) }
+    k.servers = std.sync.Mutex.into_inner(move held)
+    let _ = k.hear(now)
+    match move out {
         .Do(action) => work.perform(move action, now)
         .Prefer(to) => work.prefer(to)
-        .Host(mac) => {
-            k.server = client.samples.Server.on_host(mac)
-            k.presenter.tell(.Replace(k.server.report()))
-        }
-        .Access(effect) => k.server.take(move effect, now)
         .Close => k.open = false
         .Nothing => ()
     }
@@ -157,9 +174,7 @@ fn State.after_settings(
         s.tools.other = .Some(replay.tools.Other { host: sh.host_handle(), moving: w.wants_frame_now(), at })
     }
     let now = ui.WindowHost.now_ns()
-    if s.desks.all[i].server.answer(now) is .Some(action) {
-        s.desks.all[i].presenter.tell(action)
-        return (false, 0)
-    }
-    (false, s.desks.all[i].server.wait_ms(now, 1000))
+    if s.desks.all[i].hear(now) { return (false, 0) }
+    let rest = s.desks.all[i].servers.wait() ?? std.time.millis(1000)
+    (false, std.num.min(1000, rest.ns.to_u64() / 1_000_000))
 }

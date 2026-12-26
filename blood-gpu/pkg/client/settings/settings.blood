@@ -1,9 +1,10 @@
 /// What the settings window shows: its sections in a sidebar, with a history, and the page of the one in front.
 /// The workspace lives with the owner, who also changes it.
 ///
-///     let s = Settings.new(report, glass)
+///     let s = Settings.open(.Mac, glass)
 ///     s.lights = true
 ///     let out = s.on(msg, work, mut cmds)
+///     for heard in model.server.Service.take() { s.hear(move heard) }
 ///     s.draw(work, kit.palette(false), 900.0, 612.0, mut v)
 ///     s.draw_over(p, mut v)
 namespace client.settings
@@ -47,10 +48,6 @@ pub enum Out {
     /// Carry this out on the workspace.
     Do(model.window.Action)
     Prefer(client.workspace.Preferences)
-    /// Show the server of this Mac in `accounts`.
-    Host(model.accounts.Host)
-    /// Ask that server.
-    Access(model.server.AccessEffect)
     /// Close the window.
     Close
 }
@@ -73,12 +70,12 @@ pub struct Settings {
     priv tips: kit.Tips = kit.Tips.new()
 }
 
-/// `report` is about the server that Accounts shows first.
-pub fn Settings.new(report: model.server.ServerReport, glass: u32) -> Settings {
+/// Accounts shows the server of `host` first.
+pub fn Settings.open(host: model.accounts.Host, glass: u32) -> Settings needs { model.server.Service } {
     let s = Settings {
         glass, trail: [Section.General]
         list: kit.navigation.State.new("Settings sections", top: BAR + 6.0)
-        accounts: client.accounts.Accounts.new(report)
+        accounts: client.accounts.Accounts.open(host)
     }
     s.list.apply_now(sections(), .Some(Section.General.name()), .None, 0)
     s
@@ -89,11 +86,15 @@ priv fn sections() -> Vec<kit.navigation.Item> {
     } for s in Section.values()]
 }
 
+pub fn Settings.hear(mut s: Settings, move heard: model.server.Heard) { s.accounts.hear(move heard) }
+
 pub fn Settings.section(s: Settings) -> Section { s.trail[s.at] }
 fn Settings.can_go(s: Settings, by: i32) -> bool { if by < 0 { s.at > 0 } else { s.at + 1 < s.trail.len() } }
 
-/// Brings a section to the front, as a new place in the history. The answer is for the owner.
-pub fn Settings.select(mut s: Settings, to: Section, work: client.workspace.Workspace, now: u64) -> Out {
+/// Brings a section to the front, as a new place in the history.
+pub fn Settings.select(
+    mut s: Settings, to: Section, work: client.workspace.Workspace, now: u64
+) needs { model.server.Service } {
     if to != s.section() {
         s.trail.truncate(s.at + 1)
         s.trail.push(to)
@@ -102,22 +103,25 @@ pub fn Settings.select(mut s: Settings, to: Section, work: client.workspace.Work
     s.follow(work, now)
 }
 /// Goes back with -1 and forward with 1.
-priv fn Settings.navigate(mut s: Settings, by: i32, work: client.workspace.Workspace, now: u64) -> Out {
-    if !s.can_go(by) { return .Nothing }
+priv fn Settings.navigate(
+    mut s: Settings, by: i32, work: client.workspace.Workspace, now: u64
+) needs { model.server.Service } {
+    if !s.can_go(by) { return }
     s.at = if by < 0 { s.at - 1 } else { s.at + 1 }
     s.follow(work, now)
 }
-priv fn Settings.follow(mut s: Settings, work: client.workspace.Workspace, now: u64) -> Out {
+priv fn Settings.follow(
+    mut s: Settings, work: client.workspace.Workspace, now: u64
+) needs { model.server.Service } {
     let section = s.section()
     s.list.still = !work.preferences.animations
     s.list.apply(sections(), .Some(section.name()), .None, now)
-    if !(section is .Accounts) { return .Nothing }
-    if s.accounts.show(work.app.draft().identity.host) is .Host(host) { .Host(host) } else { .Nothing }
+    if section is .Accounts { s.accounts.show(work.app.draft().identity.host) }
 }
 
 pub fn Settings.on(
     mut s: Settings, move msg: Msg, work: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
-) -> Out {
+) -> Out needs { model.server.Service } {
     let was = s.section()
     let out = s.handle(move msg, work, mut cmds)
     // The control with the keyboard went away with its page.
@@ -129,7 +133,7 @@ pub fn Settings.on(
 }
 priv fn Settings.handle(
     mut s: Settings, move msg: Msg, work: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
-) -> Out {
+) -> Out needs { model.server.Service } {
     let now = cmds.now()
     match move msg {
         .List(m) => {
@@ -138,10 +142,10 @@ priv fn Settings.handle(
             }
             let .Some(.Selected { id, .. }) = event else { return .Nothing }
             let to = Section.values().find({ to => to.name() == id }) ?? return .Nothing
-            return s.select(to, work, now)
+            s.select(to, work, now)
         }
-        .Go(by) => return s.navigate(by, work, now)
-        .Manage => return s.select(.Accounts, work, now)
+        .Go(by) => s.navigate(by, work, now)
+        .Manage => s.select(.Accounts, work, now)
         .Animations(on) => return .Prefer(client.workspace.Preferences { animations: on, ..work.preferences })
         .Timestamps(on) => return .Prefer(client.workspace.Preferences { timestamps: on, ..work.preferences })
         .Accounts(m) => {
@@ -150,19 +154,17 @@ priv fn Settings.handle(
             }
             return match move out {
                 .Do(action) => .Do(action)
-                .Host(host) => .Host(host)
-                .Access(effect) => .Access(effect)
                 .Nothing => .Nothing
             }
         }
         .Keyboard(at) => s.inside = at == .Page
         .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
-        .Show(to) => return s.select(to, work, now)
+        .Show(to) => s.select(to, work, now)
         .Beside(to) => {
             let all = Section.values()
             let i = all.find_index({ to => to == s.section() }) ?? 0
             let step = match to { .Next => 1, .Previous => all.len() - 1 }
-            return s.select(all[(i + step) % all.len()], work, now)
+            s.select(all[(i + step) % all.len()], work, now)
         }
         .Close => return .Close
         .Starts => ()

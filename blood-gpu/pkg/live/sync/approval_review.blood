@@ -1,7 +1,7 @@
 /// What a waiting turn wants to do, in words a person can check. It is a preview, never a grant.
 /// Anything this build can't fully verify is refused: the turn can only be stopped or left to
 /// expire.
-namespace live.link
+namespace live.sync
 
 @derive(Eq)
 pub struct ApprovalReview {

@@ -3,6 +3,7 @@
 /// - `live.service` finds and runs the server on this Mac, and keeps this app's own files.
 /// - `live.sync` is what the server says and takes: its records, commands, events and drafts.
 /// - `live.accounts` sets up accounts and projects as the server's owner.
+/// - `live.server` reviews, updates and stops the server, and answers what it asks, as its owner.
 /// - `live.link` runs all of that in the background and hands over one snapshot at a time.
 /// - `live.desk` turns snapshots into what each window shows, and what a person does into jobs.
 /// - `live.layers` answers the services of the model with the link, one layer for each feature.
@@ -13,7 +14,7 @@ namespace live
 pub fn WindowId.new(number: u64) -> WindowId { WindowId { number } }
 
 /// Who asked the link for something.
-@derive(Copy, Eq) pub enum Asker { Desk, Accounts }
+@derive(Copy, Eq) pub enum Asker { Desk, Accounts, Server }
 /// Brings an answer of the link back to what asked for it. Everyone counts their own.
 @derive(Copy, Eq) pub struct Ticket { pub number: u64, pub asker: Asker = Asker.Desk }
 pub fn Ticket.new(number: u64) -> Ticket { Ticket { number } }

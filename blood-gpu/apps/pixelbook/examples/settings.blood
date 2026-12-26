@@ -10,24 +10,31 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Settings(client.settings.Msg), Answered }
+pub enum Msg {
+    Settings(client.settings.Msg)
+    /// The mock has an answer.
+    News
+}
 
 pub struct State {
     work: client.workspace.Workspace
     settings: client.settings.Settings
-    server: client.samples.Server
+    servers: model.samples.ServerWorld
 }
 
 pub fn start(variant: u64) -> State {
     let work = client.workspace.Workspace.of(model.window.App.sample(model.samples.MockClient {}))
-    let server = client.samples.Server.on_host(work.app.draft().identity.host)
     let glass = pixelbook.NATIVE + variant.to_u32() * client.settings.PANES
-    let settings = client.settings.Settings.new(server.report(), glass)
+    let held = std.sync.Mutex.new(model.samples.ServerWorld.both_macs())
+    let settings = provide { model.samples.ServerMock(held) } {
+        let settings = client.settings.Settings.open(work.app.draft().identity.host, glass)
+        settings.select(client.settings.Section.values()[variant], work, 0)
+        for heard in move model.server.Service.take() { settings.hear(move heard) }
+        settings
+    }
     settings.lights = true
     settings.corners = 12.0
-    // The server of the draft's Mac is there already.
-    let _ = settings.select(client.settings.Section.values()[variant], work, 0)
-    State { work: move work, settings: move settings, server }
+    State { work: move work, settings: move settings, servers: std.sync.Mutex.into_inner(move held) }
 }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
@@ -47,8 +54,10 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
-    match move m {
-        .Settings(m) => {
+    s.servers.at(c.now())
+    let held = std.sync.Mutex.new(std.mem.replace(mut s.servers, model.samples.ServerWorld.both_macs()))
+    provide { model.samples.ServerMock(held) } {
+        if move m is .Settings(m) {
             let out = c.scope(|move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut c =>
                 s.settings.on(move m, s.work, mut c)
             }
@@ -58,14 +67,11 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
                     s.work.prefer(to)
                     host.report("Example preferences changed")
                 }
-                .Host(mac) => {
-                    s.server = client.samples.Server.on_host(mac)
-                    let _ = s.settings.accounts.access.perform(.Replace(s.server.report()))
-                }
-                .Access(effect) => s.server.serve(move effect, mut c, .Answered)
                 .Close | .Nothing => ()
             }
         }
-        .Answered => if s.server.answer(c.now()) is .Some(action) { let _ = s.settings.accounts.access.perform(action) }
+        for heard in move model.server.Service.take() { s.settings.hear(move heard) }
     }
+    s.servers = std.sync.Mutex.into_inner(move held)
+    if s.servers.wait() is .Some(rest) { c.after(rest, .News) }
 }

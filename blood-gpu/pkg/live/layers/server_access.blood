@@ -1,0 +1,34 @@
+/// The server access service with a server behind it. Provide it on the thread that has the link:
+///
+///     let held = std.sync.Mutex.new(live.layers.ServerLink.new(link))
+///     provide { live.layers.ServerAccess(held) } { .. }
+namespace live.layers
+
+pub struct ServerLink { priv link: live.link.Link, priv made: u64 = 0 }
+pub fn ServerLink.new(link: live.link.Link) -> ServerLink { ServerLink { link } }
+
+priv fn ServerLink.ask(mut a: ServerLink, move job: live.server.Job) -> model.Ticket {
+    a.made += 1
+    a.link.arrange(live.Ticket { number: a.made, asker: .Server }, .Server(move job))
+    model.Ticket.new(a.made)
+}
+
+pub layer ServerAccess(held: view Mutex<ServerLink>): model.server.Service {
+    fn review(host: model.accounts.Host) -> model.Ticket { held.with { mut a => a.ask(.Review(host)) } }
+    fn update(instance: str) -> model.Ticket { held.with { mut a => a.ask(.Update(instance.clone())) } }
+    fn decide(approval: model.conversation.Approval, allow: bool) -> model.Ticket {
+        held.with { mut a => a.ask(.Decide { approval: approval.clone(), allow }) }
+    }
+    fn stop(instance: str) -> model.Ticket { held.with { mut a => a.ask(.Stop(instance.clone())) } }
+    fn take() -> Vec<model.server.Heard> {
+        held.with { mut a =>
+            let out: Vec<model.server.Heard> = []
+            for update in move a.link.take_for(.Server) {
+                if move update is .Setup { ticket, answer: .Server(event) } {
+                    out.push(model.server.Heard { ticket: .new(ticket.number), event: move event })
+                }
+            }
+            out
+        }
+    }
+}

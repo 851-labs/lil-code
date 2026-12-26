@@ -541,7 +541,7 @@ test "Reconnect asks the link to connect" {
 }
 
 test "an answer goes to the server only for the exact request that was shown" {
-    let page = live.link.waiting(live.link.command("make test", ""))?
+    let page = live.sync.waiting(live.sync.command("make test", ""))?
     page.thread.account_id = .Some(model.AccountId.new("work"))
     page.thread.project_id = .Some(model.ProjectId.new("p"))
     let w = live.link.Snapshot {
@@ -562,7 +562,7 @@ test "an answer goes to the server only for the exact request that was shown" {
     let job = try w.job(.new(1), request, scope, 1000)
     assert job is .Ok(.Decide { details: sent, allow: true, .. }) && sent == details
     // Another command under the same ID.
-    page.pending[0].action = live.link.command("rm -rf .", "")
+    page.pending[0].action = live.sync.command("rm -rf .", "")
     w.transcripts.insert(model.ThreadId.new("t"), page.clone())
     assert (try w.job(.new(1), request, scope, 1000)) is .Err(.Changed)
 }

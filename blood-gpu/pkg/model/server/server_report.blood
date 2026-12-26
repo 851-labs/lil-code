@@ -4,11 +4,18 @@
 /// Unknown strings survive discovery but confer no rights.
 namespace model.server
 
-@derive(Copy, Eq) pub enum ServerConnection { Ready, Denied, Offline }
+@derive(Copy, Eq) pub enum ServerConnection {
+    /// Nobody looked yet.
+    Unseen
+    Ready, Denied, Offline
+}
+/// Whether there is a server behind a report.
+@derive(Copy, Eq) pub enum ServerOrigin { Real, Sample }
 @derive(Eq) pub enum ServerWork { Idle, Running, Unknown(str) }
 
 @derive(Eq) pub struct ServerReport {
     pub host: model.accounts.Host = model.accounts.Host.Mac
+    pub origin: ServerOrigin = ServerOrigin.Real
     pub connection: ServerConnection = ServerConnection.Ready
     pub api: u64 = 1
     pub methods: Vec<str> = ["client.current", "thread.list", "thread.read", "turn.start", "turn.steer", "approval.respond"]
@@ -22,6 +29,15 @@ namespace model.server
     /// Set only for a verified local instance with separate management access.
     /// A conversation grant alone never fills it in.
     pub managed_instance: str = ""
+}
+
+/// The server of a Mac that nobody looked at yet.
+fn ServerReport.unseen(host: model.accounts.Host) -> ServerReport {
+    ServerReport { host, connection: .Unseen, methods: [], capabilities: [], grants: .None, start_fields: [] }
+}
+/// The server of a Mac that can't be reached.
+pub fn ServerReport.offline(host: model.accounts.Host) -> ServerReport {
+    ServerReport { connection: .Offline, ..ServerReport.unseen(host) }
 }
 
 priv fn has_all(values: Vec<str>, wanted: Vec<str>) -> bool {
@@ -63,10 +79,15 @@ fn ServerReport.can_steer(r: ServerReport) -> bool {
 pub fn ServerReport.can_decide(r: ServerReport) -> bool {
     r.can_read() && r.approval.is_some() && r.grants_access("approve") && !r.unfamiliar() && r.methods.contains("approval.respond")
 }
+/// Consent is about the exact action. One with more to it than its title has to be read in its conversation.
+pub fn ServerReport.can_allow(r: ServerReport) -> bool {
+    r.can_decide() && r.approval is .Some(asked) && asked.details.is_empty()
+}
 pub fn ServerReport.idle(r: ServerReport) -> bool { r.work == ServerWork.Idle && r.approval.is_none() }
 
 /// The state in a few words.
 pub fn ServerReport.headline(r: ServerReport) -> str {
+    if r.connection == ServerConnection.Unseen { return "Checking server…" }
     if r.connection == ServerConnection.Denied { return "Access denied" }
     if r.connection == ServerConnection.Offline { return "Offline" }
     if !r.compatible() { return "Incompatible server" }
@@ -78,6 +99,7 @@ pub fn ServerReport.headline(r: ServerReport) -> str {
 }
 /// What the state means and what to do about it.
 pub fn ServerReport.detail(r: ServerReport) -> str {
+    if r.connection == ServerConnection.Unseen { return "Finding out what this server allows." }
     if r.connection == ServerConnection.Denied { return "Check access before retrying. Your drafts are still on this Mac." }
     if r.connection == ServerConnection.Offline { return "Remote actions are paused. Nothing will be sent when the peer reconnects." }
     if r.api < 1 { return "This server needs API v1. Saved history may be outdated." }
@@ -88,6 +110,7 @@ pub fn ServerReport.detail(r: ServerReport) -> str {
     if r.access().is_none() { return "Reading was verified separately. This server can’t confirm permission to send or approve." }
     if r.approval.is_some() {
         if !r.can_decide() { return "The current account can’t respond to this approval." }
+        if !r.can_allow() { return "Open its conversation to read the whole request before you allow it." }
         return if r.update_available { "The update will wait for your decision." } else { "Review this request before work continues." }
     }
     if !r.can_send(false) { return "You can read conversations. Sending requires confirmed access and a supported turn request." }
@@ -100,5 +123,8 @@ pub fn ServerReport.detail(r: ServerReport) -> str {
 priv fn ServerReport.update_detail(r: ServerReport) -> str {
     if !r.idle() { return "The current turn can finish before the server is updated." }
     if r.available_update().is_empty() { return "Only the owner can update this server." }
-    "The sample server is idle. Try the update to simulate a restart."
+    match r.origin {
+        .Sample => "The sample server is idle. Try the update to simulate a restart."
+        .Real => "The server is idle. Updating restarts it."
+    }
 }

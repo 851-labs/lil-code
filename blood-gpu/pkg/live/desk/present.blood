@@ -155,9 +155,9 @@ priv fn live.link.Snapshot.row(
             let shown = if page is .Some(p) {
                 p.review(subscription, now)
             } else {
-                live.link.ApprovalReview { details: "Open the conversation to review it." }
+                live.sync.ApprovalReview { details: "Open the conversation to review it." }
             }
-            let live.link.ApprovalReview { approval, summary, details, .. } = move shown
+            let live.sync.ApprovalReview { approval, summary, details, .. } = move shown
             let (id, folder) = if move approval is .Some(a) {
                 (Option.Some(a.approval_id), a.cwd)
             } else {

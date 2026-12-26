@@ -24,7 +24,7 @@ fn Owner.call<T: std.Json>(o: Owner, method: str, body: str) -> T needs { Host }
 fn Owner.check(o: Owner) needs { Host } fails { live.service.Failure } {
     let hello = o.call<Hello>("server.hello", "{}")?
     if hello.device_id != o.endpoint.device_id || hello.version != 1 { fail live.service.problem(.Changed) }
-    if !hello.capabilities.contains("conversationAccess") { fail live.service.setup(.OldServer) }
+    if hello.is_old() { fail live.service.setup(.OldServer) }
 }
 
 /// The server's ID for the folder at `path`, if it knows that.

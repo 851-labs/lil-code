@@ -1,80 +1,81 @@
-/// One request to a server at a time, and what its answer may claim.
+/// What a screen knows of a server, with one request to it at a time, and what an answer may claim.
+///
+///     let s = AccessState.open(.Mac)      // it looks at the server
+///     let _ = s.perform(.Check)
+///     for heard in Service.take() { s.hear(move heard) }
 namespace model.server
 
-/// Brings an answer back to the request it belongs to.
-@derive(Copy, Eq) pub struct AccessTicket { pub number: u64 = 0 }
-
 @derive(Eq) pub enum AccessRequest {
+    /// The first look at a server, which nobody asked for.
+    Look
     Check
     /// Replace this instance.
     Update(str)
     /// Answer the approval with this ID.
     Decide { approval: str, allow: bool }
 }
-pub enum AccessAction {
-    Request(AccessRequest)
-    /// The answer to a `Run`. Unless `confirmed`, it only refreshes the report.
-    Result { ticket: AccessTicket, report: ServerReport, confirmed: bool = true }
-    Replace(ServerReport)
-    Cancel
-}
-pub enum AccessEffect {
-    /// Ask the server, then report `Result`.
-    Run { ticket: AccessTicket, request: AccessRequest, report: ServerReport }
-    Cancel
-}
 
 @derive(Eq) pub struct AccessState {
     pub report: ServerReport
-    pub pending: Option<AccessRequest> = .None
     /// What the last request achieved, or empty.
     pub receipt: str = ""
-    priv asked: AccessTicket = AccessTicket {}
+    priv waits: Option<Waiting> = .None
 }
-pub fn AccessState.new(report: ServerReport) -> AccessState { AccessState { report: report.clone() } }
+@derive(Eq) priv struct Waiting { ticket: model.Ticket, request: AccessRequest }
 
-/// Whether an answer to this `Run` still counts.
-priv fn AccessState.waits_for(s: AccessState, ticket: AccessTicket) -> bool { s.pending.is_some() && s.asked == ticket }
+pub fn AccessState.open(host: model.accounts.Host) -> AccessState needs { Service } {
+    let s = AccessState { report: ServerReport.unseen(host) }
+    s.show(host)
+    s
+}
+/// Shows the server of another Mac. An answer about the one before no longer counts.
+pub fn AccessState.show(mut s: AccessState, host: model.accounts.Host) needs { Service } {
+    s.report = ServerReport.unseen(host)
+    s.receipt = ""
+    s.waits = .Some(Waiting { ticket: Service.review(host), request: .Look })
+}
 
-pub fn AccessState.perform(mut s: AccessState, move action: AccessAction) -> Option<AccessEffect> {
-    match move action {
-        .Request(request) => {
-            if s.pending.is_some() || !s.permits(request) { return .None }
-            s.asked.number += 1
-            s.pending = .Some(request.clone())
-            s.receipt = ""
-            .Some(.Run { ticket: s.asked, request, report: s.report.clone() })
-        }
-        .Result { ticket, report, confirmed } => {
-            if !s.waits_for(ticket) || report.host != s.report.host { return .None }
-            let .Some(request) = s.pending.clone() else { return .None }
-            s.pending = .None
-            s.report = move report
-            if confirmed { s.receipt = receipt(request, s.report) }
-            .None
-        }
-        .Replace(report) => {
-            s.report = move report
-            s.receipt = ""
-            s.perform(.Cancel)
-        }
-        .Cancel => {
-            s.asked.number += 1
-            s.pending = .None
-            .Some(.Cancel)
-        }
+pub fn AccessState.pending(s: AccessState) -> Option<AccessRequest> {
+    if s.waits is .Some(w) { .Some(w.request.clone()) } else { .None }
+}
+
+/// Whether it was sent: only one at a time, and only what fits what the person sees.
+pub fn AccessState.perform(mut s: AccessState, request: AccessRequest) -> bool needs { Service } {
+    if s.waits.is_some() || !s.permits(request) { return false }
+    let ticket = match request {
+        .Look | .Check => Service.review(s.report.host)
+        .Update(id) => Service.update(id)
+        .Decide { allow, .. } => Service.decide(s.report.approval.clone() ?? return false, allow)
     }
+    s.receipt = ""
+    s.waits = .Some(Waiting { ticket, request: request.clone() })
+    true
 }
-/// Whether a request still fits what the person sees.
 priv fn AccessState.permits(s: AccessState, request: AccessRequest) -> bool {
     match request {
-        .Check => true
+        .Look | .Check => true
         .Update(id) => !id.is_empty() && s.report.available_update() == id
-        .Decide { approval, .. } => s.report.can_decide() && s.report.approval is .Some(shown) && shown.id == approval
+        .Decide { approval, allow } => (if allow { s.report.can_allow() } else { s.report.can_decide() })
+            && s.report.approval is .Some(shown) && shown.id == approval
+    }
+}
+
+pub fn AccessState.hear(mut s: AccessState, move heard: Heard) {
+    let .Some(w) = s.waits.clone() else { return }
+    if w.ticket != heard.ticket { return }
+    s.waits = .None
+    match move heard.event {
+        .Reported(report) => {
+            s.receipt = receipt(w.request, report)
+            s.report = report
+        }
+        // Another window may have been first. The new report shows that.
+        .Refused { report, .. } => s.report = report
     }
 }
 priv fn receipt(request: AccessRequest, latest: ServerReport) -> str {
     match request {
+        .Look => ""
         .Decide { allow, .. } => if !latest.compatible() || latest.approval.is_some() {
             ""
         } else if allow {

@@ -150,6 +150,14 @@ fn Api.stop_turn(a: Api, id: model.RequestId, turn: Receipt) -> Prepared fails {
 fn ApprovalRecord.offers(a: ApprovalRecord, allow: bool) -> bool {
     if allow { a.scope == "once" && a.choices.contains("allowOnce") } else { a.choices.contains("deny") }
 }
+/// The body of an answer to one approval.
+fn decision(id: model.RequestId, shown: ApprovalRecord, allow: bool) -> str fails { live.service.Failure } {
+    if !shown.offers(allow) { fail .Invalid("This action can’t be answered here.") }
+    std.json.encode(DecideBody {
+        request_id: id.clone(), thread_id: shown.thread_id.clone(), turn_id: shown.turn_id.clone()
+        approval_id: shown.approval_id.clone(), decision: if allow { "allowOnce" } else { "deny" }
+    })
+}
 /// Answers one approval, once. There is no lasting permission.
 fn Api.decide(
     a: Api
@@ -157,12 +165,8 @@ fn Api.decide(
     shown: ApprovalRecord
     allow: bool
 ) -> Prepared fails { live.service.Failure } {
-    if !shown.offers(allow) { fail .Invalid("This action can’t be answered here.") }
-    let body = DecideBody {
-        request_id: id.clone(), thread_id: shown.thread_id.clone(), turn_id: shown.turn_id.clone()
-        approval_id: shown.approval_id.clone(), decision: if allow { "allowOnce" } else { "deny" }
-    }
-    a.prepare(Command.Approve.method(), id, std.json.encode(body), if allow { "Allow once" } else { "Decline" })?
+    let body = decision(id, shown, allow)?
+    a.prepare(Command.Approve.method(), id, body, if allow { "Allow once" } else { "Decline" })?
 }
 
 @derive(std.Json)

@@ -29,7 +29,9 @@ pub struct Presenter {
 }
 
 /// Its window has no glass of others, so the numbers start at 1.
-pub fn Presenter.new(report: model.server.ServerReport) -> Presenter { Presenter { settings: Settings.new(report, 1) } }
+pub fn Presenter.open(host: model.accounts.Host) -> Presenter needs { model.server.Service } {
+    Presenter { settings: Settings.open(host, 1) }
+}
 
 /// Changes with everything that the window shows and that its own messages don't change.
 pub fn Presenter.revision(s: Presenter, work: client.workspace.Workspace) -> u64 { work.changes + s.told }
@@ -54,16 +56,14 @@ pub fn Presenter.next(s: Presenter) -> Option<Msg> {
 /// Answers what the owner has to do.
 pub fn Presenter.on(
     mut s: Presenter, move msg: Msg, work: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
-) -> Out {
+) -> Out needs { model.server.Service } {
     if msg is .Opened(_) { s.fresh = false }
     if msg is .Starts { s.fresh = true }
     s.settings.on(move msg, work, mut cmds)
 }
 
-/// Tells the server's panel what the owner found out.
-pub fn Presenter.tell(mut s: Presenter, move action: model.server.AccessAction) {
-    // A cancelled request has nothing to drop: its answer is what got here.
-    let _ = s.settings.accounts.access.perform(move action)
+pub fn Presenter.hear(mut s: Presenter, move heard: model.server.Heard) {
+    s.settings.hear(move heard)
     s.told += 1
 }
 

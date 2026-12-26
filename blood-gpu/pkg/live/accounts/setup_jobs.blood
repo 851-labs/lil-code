@@ -18,6 +18,7 @@ pub enum SetupJob {
     ConnectTool { provider: model.accounts.LocalProvider }
     /// Stops the server so that the next one starts with these programs.
     StopServer { instance: str, tools: Vec<model.accounts.ToolPath> }
+    Server(live.server.Job)
     /// Where a window went, for the next start. Nobody waits for the answer.
     Remember { device: str, place: live.service.Place }
 }
@@ -30,6 +31,7 @@ pub enum SetupAnswer {
     KeyName(str)
     Connected { account: model.AccountId }
     Stopped
+    Server(model.server.Event)
     Remembered
     /// `stop` is the instance in the way, if this app started it and may stop it.
     Failed { failure: live.service.Failure, stop: Option<str> }
@@ -82,6 +84,7 @@ priv fn live.sync.LinkConfig.perform(
             s.stop_server(instance, tools, door)?
             .Stopped
         }
+        .Server(job) => .Server(s.manage(job, door))
         .Remember { device, place } => {
             s.files.remember_place(device, place)?
             .Remembered

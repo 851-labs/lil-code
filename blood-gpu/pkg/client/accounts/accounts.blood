@@ -1,7 +1,8 @@
 /// The accounts of a workspace: which of them can send from which Mac, and what its server allows.
 ///
-///     let a = Accounts.new(report)
-///     match a.on(msg, mut cmds) { .Do(action) => .., .Host(host) => .., .Access(effect) => .., .Nothing => () }
+///     let a = Accounts.open(.Mac)
+///     if a.on(msg, mut cmds) is .Do(action) { .. }
+///     for heard in model.server.Service.take() { a.hear(move heard) }
 ///     a.draw(app, p, 600.0, mut v)
 namespace client.accounts
 
@@ -29,10 +30,6 @@ pub enum Out {
     Nothing
     /// Connect or disconnect an account.
     Do(model.window.Action)
-    /// Show the server of this Mac, with `access.perform(.Replace(report))`.
-    Host(model.accounts.Host)
-    /// Ask the server. `access.perform` takes the answer.
-    Access(model.server.AccessEffect)
 }
 
 pub struct Accounts {
@@ -40,32 +37,28 @@ pub struct Accounts {
     pub access: client.access.Access
     priv tips: kit.Tips = kit.Tips.new()
 }
-/// Opens on the Mac that `report` is about.
-pub fn Accounts.new(report: model.server.ServerReport) -> Accounts {
-    Accounts { host: report.host, access: client.access.Access.new(report) }
+/// Opens on a Mac.
+pub fn Accounts.open(host: model.accounts.Host) -> Accounts needs { model.server.Service } {
+    Accounts { host, access: client.access.Access.open(host) }
 }
+pub fn Accounts.hear(mut a: Accounts, move heard: model.server.Heard) { a.access.hear(move heard) }
 
 /// Shows the connections of another Mac.
-pub fn Accounts.show(mut a: Accounts, host: model.accounts.Host) -> Out {
+pub fn Accounts.show(mut a: Accounts, host: model.accounts.Host) needs { model.server.Service } {
     a.host = host
-    if a.access.state.report.host == host { .Nothing } else { .Host(host) }
+    if a.access.state.report.host != host { a.access.show(host) }
 }
 
-pub fn Accounts.on(mut a: Accounts, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
+pub fn Accounts.on(mut a: Accounts, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out needs { model.server.Service } {
     match move msg {
         .Host(host) => a.show(host)
-        .Connect { account, on } => .Do(.Choose(.Connection { account, host: a.host, enabled: on }))
+        .Connect { account, on } => return .Do(.Choose(.Connection { account, host: a.host, enabled: on }))
         .Access(m) => {
-            let out = cmds.scope(|move m: client.access.Msg| -> Msg { .Access(move m) }) { mut c =>
-                a.access.on(move m, mut c)
-            }
-            if move out is .Do(effect) { .Access(effect) } else { .Nothing }
+            cmds.scope(|move m: client.access.Msg| -> Msg { .Access(move m) }) { mut c => a.access.on(move m, mut c) }
         }
-        .Tip(m) => {
-            a.tips.on(move m, mut cmds) { move m => .Tip(move m) }
-            .Nothing
-        }
+        .Tip(m) => a.tips.on(move m, mut cmds) { move m => .Tip(move m) }
     }
+    .Nothing
 }
 
 /// Draws the view `w` wide in the open stack.

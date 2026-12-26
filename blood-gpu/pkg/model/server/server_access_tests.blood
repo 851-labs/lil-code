@@ -29,82 +29,119 @@ test "an unknown grant or missing access never turns into permission" {
         let r = sample.report()
         r.approval = model.samples.AccessSample.Approval.report().approval
         assert !r.can_decide() && !r.can_steer() && !r.can_send(false)
-        let state = AccessState.new(r)
-        for allow in [true, false] { assert state.perform(.Request(.Decide { approval: "sample-update", allow })).is_none() }
+        for allow in [true, false] { assert !is_sent(r, .Decide { approval: "sample-update", allow }) }
     }
     assert model.samples.AccessSample.Newer.report().can_read()
 }
-test "a decision is exclusive, and a late answer can't undo a replacement" {
-    let s = AccessState.new(model.samples.AccessSample.Approval.report())
-    assert !s.report.idle()
-    assert s.perform(.Request(.Decide { approval: "another", allow: true })).is_none()
-    let asked = AccessRequest.Decide { approval: "sample-update", allow: false }
-    assert s.perform(.Request(asked.clone())) is .Some(.Run { ticket: first, request, .. }) && request == asked
-    assert s.perform(.Request(asked.clone())).is_none() && s.perform(.Request(.Check)).is_none()
-    let _ = s.perform(.Replace(model.samples.AccessSample.Denied.report()))
-    let _ = s.perform(.Result {
-        ticket: AccessTicket { number: 1 }, report: model.samples.AccessSample.Current.report()
-    })
-    assert s.report.connection == ServerConnection.Denied && s.pending.is_none() && s.receipt == ""
-    let _ = s.perform(.Request(.Check))
-    let _ = s.perform(.Cancel)
-    let _ = s.perform(.Result {
-        ticket: AccessTicket { number: 3 }, report: model.samples.AccessSample.Current.report()
-    })
-    assert s.report.connection == ServerConnection.Denied && s.pending.is_none()
-}
-/// Sends a request and lets the helper answer it.
-priv fn ask(mut s: AccessState, mut helper: model.samples.MockHelper, move request: AccessRequest) {
-    if s.perform(.Request(move request)) is .Some(.Run { ticket, request: sent, report }) {
-        let answer = helper.run(ticket, sent, report)
-        let _ = s.perform(move answer)
+/// Whether a screen that shows `report` lets the request out.
+priv fn is_sent(report: ServerReport, request: AccessRequest) -> bool {
+    let held = std.sync.Mutex.new(model.samples.ServerScript.new())
+    let sent = provide { model.samples.ServerTest(held) } {
+        let s = opened(report)
+        s.perform(request)
     }
+    let calls = std.sync.Mutex.into_inner(move held).calls
+    sent && calls.len() == 2
+}
+/// A state that heard `report`.
+priv fn opened(report: ServerReport) -> AccessState needs { Service } {
+    let s = AccessState.open(report.host)
+    s.hear(Heard { ticket: .new(1), event: .Reported(report.clone()) })
+    s
+}
+test "a decision is exclusive, and a late answer can't undo a replacement" {
+    let current = model.samples.AccessSample.Current.report()
+    let held = std.sync.Mutex.new(model.samples.ServerScript.new())
+    provide { model.samples.ServerTest(held) } {
+        let s = opened(model.samples.AccessSample.Approval.report())
+        assert !s.report.idle()
+        assert !s.perform(.Decide { approval: "another", allow: true })
+        assert s.perform(.Decide { approval: "sample-update", allow: false })
+        assert !s.perform(.Decide { approval: "sample-update", allow: false }) && !s.perform(.Check)
+        assert s.pending() is .Some(.Decide { .. })
+        // Another Mac takes its place. Then only the look at that one counts.
+        s.show(.Mini)
+        s.hear(Heard { ticket: .new(2), event: .Reported(current.clone()) })
+        assert s.report == ServerReport.unseen(.Mini) && s.pending() is .Some(.Look) && s.receipt == ""
+        s.hear(Heard { ticket: .new(3), event: .Reported(model.samples.AccessSample.Offline.report()) })
+        assert s.report.connection == ServerConnection.Offline && s.pending() is .None && s.receipt == ""
+        s.hear(Heard { ticket: .new(3), event: .Reported(current) })
+        assert s.report.connection == ServerConnection.Offline
+    }
+    let calls = std.sync.Mutex.into_inner(move held).calls
+    assert calls.len() == 3 && calls[1] is .Decide { approval, allow } && approval.id == "sample-update" && !allow
+}
+test "a request with more to it than its title can't be allowed from its title" {
+    let r = model.samples.AccessSample.Approval.report()
+    let asked = r.approval.clone() ?? return
+    r.approval = .Some(model.conversation.Approval { details: "Everything", ..asked })
+    assert !is_sent(r, .Decide { approval: "sample-update", allow: true })
+    assert is_sent(r, .Decide { approval: "sample-update", allow: false })
 }
 test "the second window learns of a decision without claiming it" {
     for allow in [true, false] {
-        let helper = model.samples.AccessSample.Approval.helper()
-        let first = AccessState.new(model.samples.AccessSample.Approval.report())
-        let second = first.clone()
-        ask(mut first, mut helper, .Decide { approval: "sample-update", allow })
-        assert first.receipt == if allow { "Allowed once" } else { "Denied" }
-        assert second.report.approval.is_some()
-        ask(mut second, mut helper, .Decide { approval: "sample-update", allow: !allow })
-        assert second.report == first.report && second.receipt == ""
+        let held = std.sync.Mutex.new(model.samples.ServerWorld.of(.Approval))
+        provide { model.samples.ServerMock(held) } {
+            let (first, second) = (AccessState.open(.Mac), AccessState.open(.Mac))
+            held.with { mut w => w.at(LATER) }
+            for heard in Service.take() { first.hear(heard.again()); second.hear(heard.again()) }
+            assert first.perform(.Decide { approval: "sample-update", allow })
+            assert second.perform(.Decide { approval: "sample-update", allow: !allow })
+            held.with { mut w => w.at(LATER * 2) }
+            for heard in Service.take() { first.hear(heard.again()); second.hear(heard.again()) }
+            assert first.receipt == if allow { "Allowed once" } else { "Denied" }
+            assert second.report == first.report && second.receipt == ""
+        }
+        let _ = std.sync.Mutex.into_inner(move held)
     }
 }
+priv const LATER: u64 = 1_000_000_000
+priv fn Heard.again(h: Heard) -> Heard { Heard { ticket: h.ticket, event: h.event.clone() } }
+
+/// What a screen shows after it asked the mock.
+priv fn after(world: model.samples.ServerWorld, request: AccessRequest) -> AccessState {
+    let held = std.sync.Mutex.new(world.clone())
+    let s = provide { model.samples.ServerMock(held) } {
+        let s = AccessState.open(.Mac)
+        for heard in move Service.take() { s.hear(move heard) }
+        assert s.perform(request)
+        held.with { mut w => w.at(LATER) }
+        for heard in move Service.take() { s.hear(move heard) }
+        s
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    s
+}
 test "access that is lost during a decision doesn't look like success" {
-    let helper = model.samples.AccessSample.Revoked.helper()
-    let s = AccessState.new(model.samples.AccessSample.Revoked.report())
-    ask(mut s, mut helper, .Decide { approval: "sample-update", allow: true })
-    assert s.report.headline() == "Access denied" && s.receipt == "" && s.pending.is_none()
+    let s = after(model.samples.ServerWorld.of(.Revoked), .Decide { approval: "sample-update", allow: true })
+    assert s.report.headline() == "Access denied" && s.receipt == "" && s.pending().is_none()
 }
 test "an update replaces the instance without adding permissions" {
+    let s = after(model.samples.ServerWorld.of(.Update), .Update("sample"))
+    assert s.receipt == "Updated" && s.report.managed_instance != "sample" && s.report.available_update() == ""
     let r = model.samples.AccessSample.Update.report()
     r.grants = .Some(["read", "unrecognized"])
     let helper = model.samples.MockHelper.new(.Ready(r.clone()))
-    let s = AccessState.new(r)
-    ask(mut s, mut helper, .Update("sample"))
-    assert s.receipt == "Updated" && s.report.grants == r.grants && !s.report.can_send(false)
-    assert s.report.managed_instance != "sample" && s.report.available_update() == ""
-    assert (try helper.update("sample")) == .Err(model.samples.HelperFailure.Changed)
+    let now = helper.update("sample")?
+    assert now.grants == r.grants && !now.can_send(false)
+    assert (try helper.update("sample")) == .Err(Refusal.Changed)
 }
 test "stopping checks the owner and the work again" {
     let observed = model.samples.AccessSample.Update.report()
     let cases = [
-        (ServerReport { managed_instance: "other", ..observed.clone() }, model.samples.HelperFailure.Changed)
-        (ServerReport { managed_instance: "", ..observed.clone() }, model.samples.HelperFailure.Denied)
-        (ServerReport { connection: .Denied, ..observed.clone() }, model.samples.HelperFailure.Denied)
-        (ServerReport { host: .Mini, ..observed.clone() }, model.samples.HelperFailure.Denied)
-        (ServerReport { work: .Running, ..observed.clone() }, model.samples.HelperFailure.Busy)
-        (ServerReport { work: .Unknown("future"), ..observed.clone() }, model.samples.HelperFailure.Busy)
-        (model.samples.AccessSample.Approval.report(), model.samples.HelperFailure.Busy)
+        (ServerReport { managed_instance: "other", ..observed.clone() }, Refusal.Changed)
+        (ServerReport { managed_instance: "", ..observed.clone() }, Refusal.Denied)
+        (ServerReport { connection: .Denied, ..observed.clone() }, Refusal.Denied)
+        (ServerReport { host: .Mini, ..observed.clone() }, Refusal.Denied)
+        (ServerReport { work: .Running, ..observed.clone() }, Refusal.Busy)
+        (ServerReport { work: .Unknown("future"), ..observed.clone() }, Refusal.Busy)
+        (model.samples.AccessSample.Approval.report(), Refusal.Busy)
     ]
     for c in cases {
         let helper = model.samples.MockHelper.new(.Ready(c.0.clone()))
         assert (try helper.stop("sample")) is .Err(why) && why == c.1
         assert helper.state == .Ready(c.0.clone())
-        let state = AccessState.new(c.0)
-        assert state.perform(.Request(.Update("sample"))).is_none()
+        assert !is_sent(c.0, .Update("sample"))
     }
 }
 test "a failed discovery doesn't mean that the profile is vacant" {
@@ -113,8 +150,8 @@ test "a failed discovery doesn't mean that the profile is vacant" {
         model.samples.HelperDiscovery.Occupied, model.samples.HelperDiscovery.Unavailable
     ] {
         let helper = model.samples.MockHelper.new(state.clone())
-        assert (try helper.ensure()) == .Err(model.samples.HelperFailure.Unresolved)
-        assert (try helper.stop("sample")) is .Err(why) && why == model.samples.HelperFailure.Unresolved
+        assert (try helper.ensure()) == .Err(Refusal.Unresolved)
+        assert (try helper.stop("sample")) is .Err(why) && why == Refusal.Unresolved
         assert helper.state == state
     }
     let vacant = model.samples.MockHelper.new(.Vacant)

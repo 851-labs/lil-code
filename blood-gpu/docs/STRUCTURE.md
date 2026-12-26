@@ -49,7 +49,7 @@ A folder groups files, and a namespace can span folders. Inside a package a fold
 | `pkg/kit` | `scroll` |
 | `pkg/kit` | `reorder` |
 | `pkg/kit` | files |
-| `pkg/live` | `layers`, `desk`, `link`, `accounts`, `sync`, `service`, files |
+| `pkg/live` | `layers`, `desk`, `link`, `accounts`, `server`, `sync`, `service`, files |
 | `pkg/model` | `samples`, `window`, `workspace`, `server`, `conversation`, `accounts`, `words`, files |
 
 In the model each folder is also a namespace, such as `model.conversation` or `model.window`, so a name says which part it comes from:

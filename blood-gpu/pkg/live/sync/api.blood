@@ -22,6 +22,8 @@ struct Api {
 @derive(std.Json, Eq, Show)
 @std.Json(rename_all: "camelCase")
 struct Hello { version: u64, device_id: str, capabilities: Vec<str>, max_request_bytes: u64 }
+/// Too old to choose access for each conversation.
+fn Hello.is_old(h: Hello) -> bool { !h.capabilities.contains("conversationAccess") }
 @derive(std.Json) struct Catalog { methods: Vec<Method> }
 @derive(std.Json) struct Issued { token: str }
 

@@ -22,7 +22,7 @@ pub fn AccessSample.name(s: AccessSample) -> str {
     }
 }
 pub fn AccessSample.report(s: AccessSample) -> model.server.ServerReport {
-    let r = model.server.ServerReport {}
+    let r = model.server.ServerReport { origin: .Sample }
     match s {
         .Current => ()
         .Older => {

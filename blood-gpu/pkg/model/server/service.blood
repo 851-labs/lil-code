@@ -1,0 +1,41 @@
+/// Looking at a server and what the owner of this Mac may do with it, in the words of the app. Whoever runs a screen
+/// provides a layer: `live.layers.ServerAccess` for a server, `model.samples.ServerMock` for the galleries,
+/// `model.samples.ServerTest` for tests.
+///
+///     let ticket = Service.review(.Mac)                     // returns at once
+///     for heard in Service.take() { state.hear(move heard) }     // later, with `heard.ticket == ticket`
+namespace model.server
+
+/// Whatever gives a ticket gets one answer for it, with the server as it is after that. Nothing here waits.
+pub service Service {
+    /// Looks at the server of a Mac. It never starts one.
+    fn review(host: model.accounts.Host) -> model.Ticket
+    /// Replaces this instance with the version that came with the app.
+    fn update(instance: str) -> model.Ticket
+    /// Answers a request, once. It has to be exactly what the person saw.
+    fn decide(approval: model.conversation.Approval, allow: bool) -> model.Ticket
+    /// Stops this instance if it is idle.
+    fn stop(instance: str) -> model.Ticket
+    /// The answers since the last call.
+    fn take() -> Vec<Heard>
+}
+
+/// An answer, and what it is for.
+pub struct Heard { pub ticket: model.Ticket, pub event: Event }
+
+pub enum Event {
+    Reported(ServerReport)
+    /// It didn't happen, or nobody knows whether it did.
+    Refused { why: Refusal, report: ServerReport }
+}
+
+@derive(Copy, Eq, Show) pub enum Refusal {
+    /// Nobody can say which server there is, or what became of the request.
+    Unresolved
+    Incompatible
+    Denied
+    /// The server or the request isn't what the person saw anymore.
+    Changed
+    /// The server has work.
+    Busy
+}

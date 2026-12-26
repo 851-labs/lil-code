@@ -1,0 +1,214 @@
+/// What this app's own server lets the person at this Mac do, and doing it as the server's owner. Each step looks at
+/// what is there first, so nothing happens to an instance or a request that the person didn't see.
+namespace live.server
+
+pub enum Job {
+    /// Never starts a server.
+    Review(model.accounts.Host)
+    /// Replaces this instance with the version that came with the app.
+    Update(str)
+    /// Answers exactly this request.
+    Decide { approval: model.conversation.Approval, allow: bool }
+    Stop(str)
+}
+
+/// Two tasks must not start or stop a server at once: `door` lets one through.
+fn live.sync.LinkConfig.manage(
+    s: live.sync.LinkConfig
+    job: Job
+    door: std.sync.Semaphore
+) -> model.server.Event needs { live.sync.Host } {
+    let done = match job {
+        .Review(host) => return .Reported(s.look(host))
+        .Update(instance) => (try s.replace(instance, door))
+        .Decide { approval, allow } => (try s.answer(approval, allow))
+        .Stop(instance) => (try s.halt(instance, door))
+    }
+    let report = s.look(.Mac)
+    if done is .Err(f) { .Refused { why: refusal(f), report } } else { .Reported(report) }
+}
+
+/// The app only knows a server on this Mac.
+priv fn live.sync.LinkConfig.look(
+    s: live.sync.LinkConfig, host: model.accounts.Host
+) -> model.server.ServerReport needs { live.sync.Host } {
+    let none = model.server.ServerReport.offline(host)
+    if host != model.accounts.Host.Mac { return none }
+    let found = try {
+        let p = live.service.Profile.new(s.profile)?
+        match p.discover()? {
+            .Ready(e) => live.sync.Owner { profile: move p, endpoint: e.clone() }.report()?
+            .Occupied => fail live.service.problem(.Occupied)
+            .Vacant | .Stale | .Starting => none.clone()
+        }
+    }
+    match found {
+        .Ok(report) => report.clone()
+        .Err(.Unsupported(version)) => model.server.ServerReport { connection: .Ready, api: version, ..none }
+        .Err(f) => if refusal(f) is .Denied { model.server.ServerReport { connection: .Denied, ..none } } else { none }
+    }
+}
+
+priv fn live.sync.Owner.report(
+    o: live.sync.Owner
+) -> model.server.ServerReport needs { live.sync.Host } fails { live.service.Failure } {
+    let hello = o.hello()?
+    let methods = o.call<live.sync.Catalog>("api.list", "{}")?.methods
+    let grants = o.call<live.sync.ClientRecord>("client.current", "{}")?.scopes
+    let threads = o.call<live.sync.Threads>("thread.list", "{\"includeArchived\":true}")?.threads
+    let owned = o.profile.owns(o.endpoint)?
+    let fields: Vec<str> = ["threadId", "prompt", "requestId"]
+    if hello.capabilities.contains("attachments") { fields.push("attachmentIds") }
+    model.server.ServerReport {
+        api: hello.version
+        // One that this build knows otherwise isn't the same method.
+        methods: [m.name.clone() for m in methods if m.is_as_expected()]
+        capabilities: hello.capabilities.clone()
+        // The owner has them all.
+        grants: .Some(if grants.contains("admin") { ["read", "run", "approve"] } else { grants })
+        start_fields: fields
+        work: work_of(threads)
+        approval: if o.waiting(threads)? is .Some(w) { .Some(w.approval()) } else { .None }
+        update_available: owned && hello.is_old()
+        managed_instance: if owned { o.endpoint.instance_id.clone() } else { "" }
+        ..model.server.ServerReport {}
+    }
+}
+priv fn live.sync.Owner.hello(
+    o: live.sync.Owner
+) -> live.sync.Hello needs { live.sync.Host } fails { live.service.Failure } {
+    let hello = o.call<live.sync.Hello>("server.hello", "{}")?
+    if hello.version != 1 { fail .Unsupported(hello.version) }
+    if hello.device_id != o.endpoint.device_id { fail live.service.problem(.Changed) }
+    hello
+}
+priv fn live.sync.Method.is_as_expected(m: live.sync.Method) -> bool {
+    for c in live.sync.Command.values() {
+        let known = c.method()
+        if known.name == m.name { return known == m }
+    }
+    true
+}
+priv fn work_of(threads: Vec<live.sync.ThreadRecord>) -> model.server.ServerWork {
+    let work = model.server.ServerWork.Idle
+    for t in threads {
+        if t.state() is .Unknown { return .Unknown(t.status) }
+        if t.is_active() { work = .Running }
+    }
+    work
+}
+
+/// A request that can be answered, as it is now.
+priv struct Waiting { record: live.sync.ApprovalRecord, review: live.sync.ApprovalReview }
+priv fn Waiting.approval(w: Waiting) -> model.conversation.Approval {
+    model.conversation.Approval {
+        id: w.record.approval_id.text.clone(), action: w.review.summary.clone(), folder: w.record.cwd.clone()
+        server_id: .Some(w.record.approval_id.clone()), details: w.review.details.clone()
+    }
+}
+/// The first one. Those that this build can't verify only count as work.
+priv fn live.sync.Owner.waiting(
+    o: live.sync.Owner
+    threads: Vec<live.sync.ThreadRecord>
+) -> Option<Waiting> needs { live.sync.Host } fails { live.service.Failure } {
+    for t in threads { if o.waiting_in(t)? is .Some(w) { return .Some(w) } }
+    .None
+}
+priv fn live.sync.Owner.waiting_in(
+    o: live.sync.Owner
+    t: live.sync.ThreadRecord
+) -> Option<Waiting> needs { live.sync.Host } fails { live.service.Failure } {
+    if !(t.state() is .Waiting) { return .None }
+    let accounts = o.call<live.sync.Accounts>("account.list", "{}")?.accounts
+    let account = accounts.find({ a => t.account_id == .Some(a.account_id.clone()) })
+    let subscription = account is .Some(a) && a.billing() is .Subscription
+    let query = std.json.encode(live.sync.TranscriptQuery { thread_id: t.thread_id.clone(), before: .None })
+    let page = o.call<live.sync.Transcript>("thread.read", query)?
+    if page.thread.thread_id != t.thread_id { fail .Unreadable }
+    let now = (std.sys.Clock.wall().ns / 1_000_000).to_u64()
+    let review = page.review(subscription, now)
+    let .Some(record) = review.approval.clone() else { return .None }
+    .Some(Waiting { record, review })
+}
+
+/// The owner's side of the server that runs now.
+priv fn live.sync.LinkConfig.running(
+    s: live.sync.LinkConfig
+) -> live.sync.Owner needs { live.sync.Host } fails { live.service.Failure } {
+    let profile = live.service.Profile.new(s.profile)?
+    let .Ready(e) = profile.discover()? else { fail .Offline }
+    let endpoint = e.clone()
+    live.sync.Owner { profile: move profile, endpoint }
+}
+/// The same, if it is still the one that the person saw.
+priv fn live.sync.LinkConfig.running_as(
+    s: live.sync.LinkConfig
+    instance: str
+) -> live.sync.Owner needs { live.sync.Host } fails { live.service.Failure } {
+    let o = s.running()?
+    if o.endpoint.instance_id != instance { fail live.service.problem(.Changed) }
+    o
+}
+
+priv fn live.sync.LinkConfig.answer(
+    s: live.sync.LinkConfig
+    seen: model.conversation.Approval
+    allow: bool
+) needs { live.sync.Host } fails { live.service.Failure } {
+    let o = s.running()?
+    let threads = o.call<live.sync.Threads>("thread.list", "{\"includeArchived\":true}")?.threads
+    for t in threads {
+        let .Some(w) = o.waiting_in(t)? else { continue }
+        if w.approval() != seen { continue }
+        let body = live.sync.decision(live.sync.fresh_request()?, w.record, allow)?
+        let _ = o.profile.call(o.endpoint, live.sync.Command.Approve.method().name, body)?
+        return
+    }
+    fail live.service.problem(.Changed)
+}
+/// The server refuses to stop while it works.
+priv fn live.sync.LinkConfig.halt(
+    s: live.sync.LinkConfig
+    instance: str
+    door: std.sync.Semaphore
+) needs { live.sync.Host } fails { live.service.Failure } {
+    door.with_permit(1) { =>
+        let o = s.running_as(instance)?
+        o.profile.stop(o.endpoint)?
+    }
+}
+priv fn live.sync.LinkConfig.replace(
+    s: live.sync.LinkConfig
+    instance: str
+    door: std.sync.Semaphore
+) needs { live.sync.Host } fails { live.service.Failure } {
+    door.with_permit(1) { =>
+        let o = s.running_as(instance)?
+        if !o.hello()?.is_old() { fail live.service.problem(.Changed) }
+        o.profile.stop(o.endpoint)?
+        let _ = o.profile.ensure(s.files.launch())?
+    }
+}
+
+priv fn refusal(f: live.service.Failure) -> model.server.Refusal {
+    match f {
+        .Service(p) => match p {
+            .Busy => .Busy
+            .Changed => .Changed
+            .Denied | .Occupied | .Credentials => .Denied
+            .Incompatible | .Configuration => .Incompatible
+            .Helper => .Unresolved
+        }
+        .Rejected { status, .. } => if status == 401 || status == 403 {
+            .Denied
+        } else if status == 404 || status == 409 {
+            .Changed
+        } else {
+            .Unresolved
+        }
+        .NotPermitted(_) => .Denied
+        .Unsupported(_) | .Missing(_) => .Incompatible
+        .Superseded => .Changed
+        .Offline | .Unconfirmed | .Unreadable | .Invalid(_) | .Setup(_) => .Unresolved
+    }
+}
