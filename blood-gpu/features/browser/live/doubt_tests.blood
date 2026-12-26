@@ -10,7 +10,9 @@ test "names that change places survive a crash" {
         assert sh(home, "printf one > a; printf two > b") == ""
         let files = camp.fence().files()
         let files_of = [("$home/$name", item_at(files, "$home/$name")?.id) for name in ["a", "b"]]
-        let m = std.sync.Mutex.new(Memory { looks: Looks {}, works: Works {} })
+        let memory = std.sync.Mutex.new(Memory { looks: Looks {}, works: Works {} })
+        let notes = std.sync.Mutex.new(Unfinished {})
+        let m = Common { memory, notes }
         // What a rename does until the power goes, just before anything has its new name.
         let dead = Shop { files, data: camp.data.clone(), process: 99_999_999 }
         let asides = try dead.step_aside(m, files_of)
@@ -18,10 +20,11 @@ test "names that change places survive a crash" {
         // The next start.
         provide { BoxPerson(home, "${camp.data}/trash") } {
             let next = Shop { files, data: camp.data.clone(), process: 77 }
-            next.clean()
+            let _ = next.clean()
         }
         let after = sh(home, "cat .miso* a b 2>/dev/null; true")
-        let _ = std.sync.Mutex.into_inner(move m)
+        let _ = std.sync.Mutex.into_inner(move memory)
+        let _ = std.sync.Mutex.into_inner(move notes)
         Mac.stop(files)
         Mac.free(files)
         assert after == "onetwo"
@@ -205,7 +208,7 @@ test "other disks keep what is copied to them" {
         let said = ""
         for fs in ["ExFAT", "FAT32"] {
             let _ = sh(home, "mkdir -p f/d far; echo a > f/a; echo b > f/d/b; xattr -w com.example.note kept f/a; chmod 444 f/d/b")
-            let _ = sh(home, "cp -Rp f g; hdiutil create -quiet -size 60m -fs '$fs' -volname T d$fs.dmg; hdiutil attach -quiet -nobrowse -noautoopen -mountpoint far 'd$fs.dmg'")
+            let _ = sh(home, "cp -Rp f g; hdiutil create -quiet -type SPARSE -size 60m -fs '$fs' -volname T d$fs.sparseimage; hdiutil attach -quiet -nobrowse -noautoopen -mountpoint far 'd$fs.sparseimage'")
             let out = tries(camp, [
                 .Copy { items: ["$home/f"], into: "$home/far" }, .Move { items: ["$home/g"], into: "$home/far" }
                 .Undo(.new(2)), .Rename([("$home/far/f", "q")]), .Undo(.new(4))
@@ -246,8 +249,8 @@ test "holes in a file take no room on another disk, and names that are one there
         let home = camp.home.clone()
         assert sh(home, "mkdir near far to; mkfile -n 3g near/holes; echo end >> near/holes") == ""
         assert mount(camp, "far", 60) == ""
-        let case = "hdiutil create -quiet -size 20m -fs 'Case-sensitive APFS' -volname C c.dmg && mkdir ../home/case && "
-        assert sh(camp.data, "$case hdiutil attach -quiet -nobrowse -noautoopen -mountpoint ../home/case c.dmg") == ""
+        let case = "hdiutil create -quiet -type SPARSE -size 20m -fs 'Case-sensitive APFS' -volname C c.sparseimage && mkdir ../home/case && "
+        assert sh(camp.data, "$case hdiutil attach -quiet -nobrowse -noautoopen -mountpoint ../home/case c.sparseimage") == ""
         assert sh(home, "mkdir case/f; echo a > case/f/a; echo A > case/f/A") == ""
         let out = tries(camp, [
             .Move { items: ["$home/near/holes"], into: "$home/far" }, .Move { items: ["$home/case/f"], into: "$home/to" }
@@ -307,8 +310,8 @@ test "what couldn't be taken back can be another time, and a lock is only taken 
 
 /// Mounts a new disk at `far`, or an old one again.
 priv fn plug(home: str, fs: str, is_new: bool) -> str needs { std.sys.Process } {
-    let make = if is_new { "mkdir far; hdiutil create -quiet -size 60m -fs '$fs' -volname T 'd$fs.dmg'; " } else { "" }
-    sh(home, "${make}hdiutil attach -quiet -nobrowse -noautoopen -mountpoint far 'd$fs.dmg'")
+    let make = if is_new { "mkdir far; hdiutil create -quiet -type SPARSE -size 60m -fs '$fs' -volname T 'd$fs.sparseimage'; " } else { "" }
+    sh(home, "${make}hdiutil attach -quiet -nobrowse -noautoopen -mountpoint far 'd$fs.sparseimage'")
 }
 priv fn after_away(fs: str) -> str needs {
     std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random, std.sys.Clock, Mac, Hands, Shovel, disk.Calls
@@ -322,7 +325,9 @@ priv fn after_away(fs: str) -> str needs {
     let files = camp.fence().files()
     let _ = sh(home, "printf one > far/a; : > far/b; : > far/c")
     let files_of = [("$home/far/$name", item_at(files, "$home/far/$name")?.id) for name in ["a", "b", "c"]]
-    let m = std.sync.Mutex.new(Memory { looks: Looks {}, works: Works {} })
+    let memory = std.sync.Mutex.new(Memory { looks: Looks {}, works: Works {} })
+    let notes = std.sync.Mutex.new(Unfinished {})
+    let m = Common { memory, notes }
     let dead = Shop { files, data: camp.data.clone(), process: 99_999_999 }
     let asides = try dead.step_aside(m, files_of)
     if asides is .Err(_) { said.push("$fs: no aside ") }
@@ -333,12 +338,13 @@ priv fn after_away(fs: str) -> str needs {
     files = camp.fence().files()
     provide { BoxPerson(home, "${camp.data}/trash") } {
         let next = Shop { files, data: camp.data.clone(), process: 77 }
-        next.clean()
+        let _ = next.clean()
     }
     said.push("$fs: ")
     let kept = sh(home, "ls -A far | grep -v '^\\._' | grep -v fseventsd | tr '\\n' ' '; true")
     said.push(kept)
-    let _ = std.sync.Mutex.into_inner(move m)
+    let _ = std.sync.Mutex.into_inner(move memory)
+    let _ = std.sync.Mutex.into_inner(move notes)
     Mac.stop(files)
     Mac.free(files)
     let _ = sh(home, "hdiutil detach -quiet -force far; rmdir far")
@@ -381,7 +387,8 @@ test "an empty place goes at the next start, and nothing else does" {
         std.sys.Fs.write("${camp.data}/Copies-99999999-0.json.part", b"{".to_vec())?
         let _ = tries(camp, [], .Stop, "")
         assert sh(home, "ls . | tr '\\n' ' '") == "a1 a2 a3 a5 a6 b2 b3 b4 "
-        assert left_holds(camp.data).is_empty() && !is_there("${camp.data}/Copies-99999999-0.json.part")
+        let bad: Vec<model.browser.Trouble> = []
+        assert left_holds(camp.data, mut bad).is_empty() && bad.is_empty() && !is_there("${camp.data}/Copies-99999999-0.json.part")
     }
 }
 test "an empty file on other disks can be renamed back" {

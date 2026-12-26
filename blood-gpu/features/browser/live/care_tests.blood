@@ -156,7 +156,8 @@ test "a stopped job is whole or not there, and parts of a crash go" {
         assert left == []
         assert [e.name.clone() for e in std.sys.Fs.list("$home/crash")?].len() == 2
         assert std.sys.Fs.read_text("$home/crash/.miso-copy-mine")? == "mine"
-        assert saved_origins(camp.data) == [] && left_unfinished(camp.data).is_empty()
+        let bad: Vec<model.browser.Trouble> = []
+        assert saved_origins(camp.data)? == [] && left_unfinished(camp.data, mut bad).is_empty() && bad.is_empty()
     }
 }
 
@@ -189,8 +190,8 @@ test "only what lies in a Trash or was named is deleted for good, and links are 
 }
 
 fn mount(camp: Camp, name: str, megabytes: u64) -> str needs { std.sys.Process } {
-    let make = "hdiutil create -quiet -size ${megabytes}m -fs APFS -volname MisoTest $name.dmg"
-    sh(camp.data, "$make && hdiutil attach -quiet -nobrowse -noautoopen -mountpoint ../home/$name $name.dmg")
+    let make = "hdiutil create -quiet -type SPARSE -size ${megabytes}m -fs APFS -volname MisoTest $name.sparseimage"
+    sh(camp.data, "$make && hdiutil attach -quiet -nobrowse -noautoopen -mountpoint ../home/$name $name.sparseimage")
 }
 fn unmount(camp: Camp, name: str) needs { std.sys.Process } {
     let _ = sh(camp.data, "chflags -R nouchg ../home/$name; hdiutil detach -quiet -force ../home/$name")
@@ -259,9 +260,10 @@ test "two apps on one folder keep what the other one knows of the Trash" {
         defer std.r#test.TempDir.close_quiet(move dir)
         let data = std.sys.Fs.resolve(dir.path())?
         std.tasks.par_for([n for n in 0..4]) { n =>
-            for i in 0..10 { let _ = save_origins(data, [Origin { place: "/t/$n $i", file: 1, from: "/h/$n $i" }]) }
+            for i in 0..10 { let _ = try save_origins(data, [Origin { place: "/t/$n $i", file: 1, from: "/h/$n $i" }]) }
         }
-        assert saved_origins(data).len() == 40 && origin_in(saved_origins(data), "/t/3 9", 1) == .Some("/h/3 9")
+        let all = saved_origins(data)?
+        assert all.len() == 40 && origin_in(all, "/t/3 9", 1) == .Some("/h/3 9")
     }
 }
 test "the note of an app counts as long as that very app runs" {

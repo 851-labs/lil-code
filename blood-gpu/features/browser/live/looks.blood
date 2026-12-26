@@ -20,6 +20,11 @@ struct Looks {
     origins: Vec<Origin> = []
     /// Those that aren't in the file yet.
     new_origins: Vec<Origin> = []
+    /// That was said.
+    lacks_origins: bool = false
+    /// The folders of the fence, as they were named and as they are. Whether a favorite is in one shows in its path:
+    /// a look at a server that is away would take long. Opening it is what is checked.
+    inside: Vec<str> = []
     /// What the disk's answer doesn't say again.
     measured: Vec<(core.Ticket, str)> = []
     ejecting: Vec<(core.Ticket, str)> = []
@@ -34,9 +39,10 @@ fn failed(ticket: core.Ticket, path: str, why: model.browser.Fault) -> model.bro
     heard(ticket, .Failed { path: path.clone(), why })
 }
 
-/// Begins a look. What is known already comes back at once.
+/// Begins a look. What is known already comes back at once. `trashes` are its folders, if that is what is looked at.
 fn Looks.look(
     mut l: Looks, files: u64, ticket: core.Ticket, at: model.browser.Spot, order: model.browser.Order
+    trashes: Vec<str>
 ) -> Vec<model.browser.Heard> needs { Mac, Person } {
     l.all.push(Look { listing: model.browser.Listing.new(ticket), at: at.clone(), order })
     match at {
@@ -45,8 +51,7 @@ fn Looks.look(
             []
         }
         .Trash => {
-            let folders = Person.trashes(files)
-            Mac.look(files, ticket.number, "${std.text.join(folders, "\0")}\0")
+            Mac.look(files, ticket.number, "${std.text.join(trashes, "\0")}\0")
             []
         }
         .Computer => {
@@ -92,7 +97,7 @@ fn Looks.hear(mut l: Looks, n: News, files: u64) -> Vec<model.browser.Heard> nee
         .Volumes => {
             l.volumes = .Some(volumes_of(n))
             let out = l.tell_disks()
-            if l.wants_places { out.push(l.places(files)) }
+            if l.wants_places { out.push(l.places()) }
             out
         }
         .Done => {
@@ -218,14 +223,14 @@ fn homes(home: str) -> model.browser.Homes {
     }
 }
 /// Without folders outside, which nobody could open.
-fn Looks.places(l: Looks, files: u64) -> model.browser.Heard needs { Mac, Person } {
+fn Looks.places(l: Looks) -> model.browser.Heard needs { Person } {
     let home = Person.home()
     let all: Vec<model.browser.Place> = [
         model.browser.Place { spot: .Recents, title: "Recents", section: .Top, look: .Recents }
         model.browser.Place { spot: .Shared, title: "Shared", section: .Top, look: .Shared }
     ]
     for path in l.favorites {
-        if Mac.allows(files, path) == 1 { continue }
+        if path.split("/").contains("..") || !l.inside.any({ folder => model.browser.is_in(path, folder) }) { continue }
         let title = model.browser.typed(model.browser.name_of(path))
         all.push(model.browser.Place {
             spot: .Folder(path.clone()), title, section: .Favorites, look: look_of(path, home)

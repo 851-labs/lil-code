@@ -11,6 +11,10 @@ priv fn resolve(path: str) -> str needs { std.sys.Fs } fails { model.browser.Fau
 }
 /// Whether something is inside the fence, or would be. One that isn't there is no trouble of the fence's.
 fn Shop.allows(s: Shop, path: str) -> bool needs { Mac } { Mac.allows(s.files, path) != OUTSIDE }
+/// Whether the app's own folder is still the one it had. Somebody else's could be in its place.
+fn Shop.has_data(s: Shop) needs { Mac } fails { model.browser.Fault } {
+    if !s.allows(s.data) { fail model.browser.Fault.NoPermission }
+}
 priv const OUTSIDE: i32 = 1
 /// Gives something another path, both inside.
 fn Shop.move_to(
@@ -40,6 +44,10 @@ priv fn Shop.target(s: Shop, folder: str) -> str needs { std.sys.Fs, Mac } fails
     real
 }
 fn is_there(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.stat(path)) is .Ok(_) }
+/// Whether nothing is there, for sure. Of a disk that doesn't answer this isn't known.
+fn is_gone(path: str) -> bool needs { std.sys.Fs } {
+    match move (try std.sys.Fs.stat(path)) { .Ok(_) => false, .Err(std.sys.IoError { kind, .. }) => kind is .NotFound }
+}
 /// Only what tells it from others, which is quicker than all of it.
 priv fn id_at(files: u64, path: str) -> model.browser.Id needs { Mac } fails { model.browser.Fault } {
     let id: [u64; 2] = [0u64; 2]
@@ -92,7 +100,7 @@ priv fn Step.paths(s: Step) -> Vec<str> {
         | .Comment { .. } | .Unmake { .. } | .Bury(.InTrash(_) | .Named { .. } | .Part(_)) => [s.path()]
     }
 }
-fn Shop.steps_of(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, plan: Plan) -> Vec<Step> needs {
+fn Shop.steps_of(s: Shop, m: Common, mut j: Job, plan: Plan) -> Vec<Step> needs {
     std.sys.Fs, Mac, Person
 } {
     match plan {
@@ -121,7 +129,7 @@ fn Shop.steps_of(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, plan: Plan) -> 
 /// The Finder's own notes about a folder. Nobody sees them, so nobody is asked about them.
 priv const STORE: str = ".DS_Store"
 priv fn Shop.steps_of_work(
-    s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, work: model.browser.Work
+    s: Shop, m: Common, mut j: Job, work: model.browser.Work
 ) -> Vec<Step> needs { std.sys.Fs, Mac } {
     match work {
         .Copy { items: all, into } | .Move { items: all, into } => {
@@ -165,8 +173,8 @@ priv fn Shop.steps_of_work(
         .Undo(job) => s.steps_back(m, mut j, job)
     }
 }
-priv fn Shop.steps_back(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, job: core.Ticket) -> Vec<Step> {
-    let found: Option<Vec<Back>> = m.with { mut a =>
+priv fn Shop.steps_back(s: Shop, m: Common, mut j: Job, job: core.Ticket) -> Vec<Step> {
+    let found: Option<Vec<Back>> = m.memory.with { mut a =>
         let .Some(at) = a.works.kept.find_index({ k => k.0 == job }) else { return .None }
         let backs = a.works.kept[at].1.clone()
         a.works.kept.retain({ k => k.0 != job })
@@ -218,7 +226,7 @@ priv fn disk_of(path: str) -> u64 needs { std.sys.Fs } {
     match move (try stat_at(resolve(path) ?? path.clone())) { .Ok(it) => it.dev, .Err(_) => 0 }
 }
 
-fn Shop.step(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, step: Step) needs {
+fn Shop.step(s: Shop, m: Common, mut j: Job, step: Step) needs {
     std.sys.Fs, Mac, Hands, Shovel, Person, disk.Calls, disk.Trash
 } fails { model.browser.Fault } {
     // Without its own folder there is no Trash and no note.
@@ -267,9 +275,9 @@ fn Shop.step(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, step: Step) needs {
         }
         .PutBack(path) => {
             let it = item_at(s.files, s.itself(path)?)?
-            let known = m.with { a => a.looks.origin_of(it.path, it.id.file) }
+            let known = m.memory.with { a => a.looks.origin_of(it.path, it.id.file) }
             // Another app with the same folder can have put it there.
-            let to = known ?? origin_in(saved_origins(s.data), it.path, it.id.file) ?? fail model.browser.Fault.Missing
+            let to = known ?? origin_in(saved_origins(s.data)?, it.path, it.id.file) ?? fail model.browser.Fault.Missing
             s.bring(m, mut j, Bring { from: path.clone(), to, copies: false })?
         }
         .Return { from, to, id } => {
@@ -342,7 +350,7 @@ priv fn free_path(folder: str, name: str, how: model.browser.Naming) -> str need
 }
 
 /// Copies or moves to a place that may be taken. Then the job asks.
-priv fn Shop.bring(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, b: Bring) needs {
+priv fn Shop.bring(s: Shop, m: Common, mut j: Job, b: Bring) needs {
     std.sys.Fs, Mac, Hands, Shovel, Person, disk.Calls, disk.Trash
 } fails { model.browser.Fault } {
     let (from, to, copies) = (b.from.clone(), b.to.clone(), b.copies)
@@ -386,7 +394,7 @@ priv fn Shop.meeting(s: Shop, from: str, to: str) -> Option<model.browser.Meetin
 }
 /// The person's answer is about what they were shown. If something else is there by now, they are asked about that.
 fn Shop.answer(
-    s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, b: Bring, ids: (model.browser.Id, model.browser.Id)
+    s: Shop, m: Common, mut j: Job, b: Bring, ids: (model.browser.Id, model.browser.Id)
     choice: model.browser.Choice
 ) needs {
     std.sys.Fs, Mac, Hands, Shovel, Person, disk.Calls, disk.Trash
@@ -405,7 +413,7 @@ priv fn Job.stop(mut j: Job) {
     j.out.stopped = true
 }
 priv fn Shop.choose(
-    s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, b: Bring, coming: model.browser.Item, there: model.browser.Item
+    s: Shop, m: Common, mut j: Job, b: Bring, coming: model.browser.Item, there: model.browser.Item
     choice: model.browser.Choice
 ) needs {
     std.sys.Fs, Mac, Hands, Shovel, Person, disk.Calls, disk.Trash
@@ -451,7 +459,7 @@ priv fn Shop.choose(
 @derive(Copy, Eq) priv enum Way { Copy, CopyOver(model.browser.Id), Move, MoveOver(model.browser.Id) }
 /// Puts something where nothing is, or where this one file may go to the Trash.
 priv fn Shop.place(
-    s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, coming: model.browser.Item, to: str, way: Way
+    s: Shop, m: Common, mut j: Job, coming: model.browser.Item, to: str, way: Way
 ) needs {
     std.sys.Fs, Mac, Hands, Shovel, Person, disk.Calls, disk.Trash
 } fails { model.browser.Fault } {
@@ -523,7 +531,7 @@ priv fn Shop.drop_part(s: Shop, j: Job, part: str) needs { std.sys.Fs, Hands, Pe
     let _ = remove(s.files, .new(0), .Part(part.clone()))
 }
 
-priv fn Shop.trash(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, path: str, id: model.browser.Id) needs {
+priv fn Shop.trash(s: Shop, m: Common, mut j: Job, path: str, id: model.browser.Id) needs {
     std.sys.Fs, Mac, Person, disk.Trash
 } fails { model.browser.Fault } {
     let it = item_at(s.files, path)?
@@ -540,7 +548,7 @@ priv fn Shop.trash(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, path: str, id
     // Nobody can say where it is, so nobody can take it back. It is in the Trash.
     if place.is_empty() { return }
     j.backs.push(.Moved { from: path.clone(), to: place.clone(), id: it.id })
-    m.with { mut a =>
+    m.memory.with { mut a =>
         let origin = Origin { place: place.clone(), file: it.id.file, from: path.clone() }
         a.looks.origins.push(origin.clone())
         a.looks.new_origins.push(origin)
@@ -585,12 +593,14 @@ priv fn Shop.make_folder(s: Shop, mut j: Job, into: str, name: str, holding: Vec
     fail model.browser.Fault.Exists
 }
 /// Removes a folder whose contents were merged into another one.
-priv fn Shop.clear(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, path: str, id: model.browser.Id) needs {
+priv fn Shop.clear(s: Shop, m: Common, mut j: Job, path: str, id: model.browser.Id) needs {
     std.sys.Fs, Mac, Hands, Person, disk.Trash
 } fails { model.browser.Fault } {
     let real = s.itself(path)?
     if item_at(s.files, real)?.id != id { fail model.browser.Fault.Changed }
-    let left = std.sys.Fs.list(real) ?? return
+    let left = try { std.sys.Fs.list(real)? } catch {
+        std.sys.IoError { kind, .. } => fail fault_of(disk.code_of(kind))
+    }
     // What was skipped stays, with its folder.
     if left.any({ e => e.name != STORE }) { return }
     for e in left {
@@ -600,11 +610,7 @@ priv fn Shop.clear(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, path: str, id
     }
     let shells = "${s.data}/$SHELLS"
     let _ = try std.sys.Fs.make_dir_all(shells)
-    let n = m.with { mut a =>
-        a.works.parts += 1
-        a.works.parts
-    }
-    let shell = "$shells/${s.process}-${s.turn}-$n"
+    let shell = "$shells/${s.process}-${s.turn}-${m.count()}"
     check(Hands.shell(s.files, real, shell))?
     check(Hands.clear(s.files, real))?
     j.backs.push(.Cleared { path: path.clone(), shell })
@@ -612,7 +618,7 @@ priv fn Shop.clear(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, path: str, id
 }
 
 /// All of them get their names or none. So that two can change places, all of them step aside first.
-priv fn Shop.rename(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, names: Vec<Name>) needs {
+priv fn Shop.rename(s: Shop, m: Common, mut j: Job, names: Vec<Name>) needs {
     std.sys.Fs, Mac, Hands, disk.Calls
 } {
     let ways: Vec<Name> = []
@@ -660,7 +666,7 @@ priv fn Shop.rename(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, names: Vec<N
     }
     j.backs.push(.Names(backs))
 }
-priv fn Shop.change_places(s: Shop, m: std.sync.Mutex<Memory>, ways: Vec<Name>) needs {
+priv fn Shop.change_places(s: Shop, m: Common, ways: Vec<Name>) needs {
     std.sys.Fs, Mac, Hands, disk.Calls
 } fails { model.browser.Fault } {
     let files: Vec<(str, model.browser.Id)> = []
@@ -678,7 +684,7 @@ priv fn Shop.change_places(s: Shop, m: std.sync.Mutex<Memory>, ways: Vec<Name>) 
 }
 
 /// Makes one archive beside the first item.
-priv fn Shop.pack(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, items: Vec<str>) needs {
+priv fn Shop.pack(s: Shop, m: Common, mut j: Job, items: Vec<str>) needs {
     std.sys.Fs, Mac, Hands, Shovel, Person, disk.Calls
 } fails { model.browser.Fault } {
     let into = model.browser.folder_of(items[0])

@@ -1,10 +1,12 @@
-/// What the app remembers, in files of its own folder. One that can't be read counts as empty: no file of the person
-/// depends on it.
+/// What the app remembers, in files of its own folder. One that is there and can't be read is a failure, and stays as
+/// it is: written anew, it would lose what is in it.
 namespace live.browser
 
-priv const LIMIT: u64 = 4_194_304
-priv const PLACES: str = "Places.json"
-priv const ORIGINS: str = "Trash.json"
+/// Nothing larger is written, so that everything can be read again. A million files that change places fit.
+priv const LIMIT: u64 = 1_073_741_824
+/// Also for what is said when one of them can't be read.
+const PLACES: str = "Places.json"
+const ORIGINS: str = "Trash.json"
 /// Every worker has its own: "Copies-123-4.json", with its process in front.
 priv const UNFINISHED: str = "Copies-"
 /// One for each rename on a disk like FAT, while it lasts.
@@ -24,70 +26,89 @@ priv const MOST_ORIGINS: u64 = 5000
 /// Something empty can be at `to`, which keeps the place for `from`.
 @derive(std.Json) struct Hold { from: str, to: str }
 
-priv fn read<T: std.Json>(data: str, name: str) -> Option<T> needs { std.sys.Fs } {
-    let found = connection.service.read_private(std.path.join(data, name), LIMIT) ?? return .None
+/// Nothing only if there is no such file.
+priv fn read<T: std.Json>(data: str, name: str) -> Option<T> needs { std.sys.Fs } fails { model.browser.Fault } {
+    let found = try { connection.service.read_private(std.path.join(data, name), LIMIT)? } catch {
+        std.sys.IoError { kind, .. } => fail fault_of(disk.code_of(kind))
+        std.Malformed { .. } => fail model.browser.Fault.Other
+    }
     let .Some(text) = found else { return .None }
-    let saved = std.json.decode<T>(text) ?? return .None
+    let saved = std.json.decode<T>(text) ?? fail model.browser.Fault.Other
     .Some(move saved)
 }
-/// Without room for it the file stays as it was, and this is false.
-priv fn keep(data: str, name: str, text: str) -> bool needs { std.sys.Fs } {
-    (try connection.service.write_private(data, name, text)) is .Ok(_)
+/// Without room for it the file stays as it was.
+priv fn keep(data: str, name: str, text: str) needs { std.sys.Fs } fails { model.browser.Fault } {
+    if text.len() > LIMIT { fail model.browser.Fault.TooLarge }
+    try { connection.service.write_private(data, name, text)? } catch {
+        std.sys.IoError { kind, .. } => fail fault_of(disk.code_of(kind))
+    }
 }
 
-fn saved_favorites(data: str) -> Option<Vec<str>> needs { std.sys.Fs } {
-    match read<SavedPlaces>(data, PLACES) { .Some(s) => .Some(s.favorites.clone()), .None => .None }
+fn saved_favorites(data: str) -> Option<Vec<str>> needs { std.sys.Fs } fails { model.browser.Fault } {
+    match read<SavedPlaces>(data, PLACES)? { .Some(s) => .Some(s.favorites.clone()), .None => .None }
 }
-fn save_favorites(data: str, favorites: Vec<str>) needs { std.sys.Fs } {
-    let _ = keep(data, PLACES, std.json.encode(SavedPlaces { favorites: favorites.clone() }))
+fn save_favorites(data: str, favorites: Vec<str>) needs { std.sys.Fs } fails { model.browser.Fault } {
+    let _ = saved_favorites(data)?
+    keep(data, PLACES, std.json.encode(SavedPlaces { favorites: favorites.clone() }))?
 }
-fn saved_origins(data: str) -> Vec<Origin> needs { std.sys.Fs } {
-    match read<SavedOrigins>(data, ORIGINS) { .Some(s) => s.origins.clone(), .None => [] }
+fn saved_origins(data: str) -> Vec<Origin> needs { std.sys.Fs } fails { model.browser.Fault } {
+    match read<SavedOrigins>(data, ORIGINS)? { .Some(s) => s.origins.clone(), .None => [] }
 }
-/// Adds these, and says whether they are written down. Another app can use the same folder, and adds its own only after
-/// this.
-fn save_origins(data: str, new: Vec<Origin>) -> bool needs { std.sys.Fs } {
+/// Adds these. Another app can use the same folder, and adds its own only after this: whoever calls it can wait for
+/// that one, and has no lock of ours meanwhile.
+fn save_origins(data: str, new: Vec<Origin>) needs { std.sys.Fs } fails { model.browser.Fault } {
     let path = std.path.OsPath.from_str(std.path.join(data, "Trash.lock"))
     let fd = match move (try std.sys.Fs.open_mode_os(path, .ReadWriteCreate, 0x180)) {
         .Ok(fd) => move fd
-        .Err(_) => return false
+        .Err(std.sys.IoError { kind, .. }) => fail fault_of(disk.code_of(kind))
     }
-    let is_ours = (try std.sys.Fs.lock(fd, .Exclusive)) is .Ok(_)
-    let done = is_ours && add_origins(data, new)
+    let done = try {
+        if (try std.sys.Fs.lock(fd, .Exclusive)) is .Err(_) { fail model.browser.Fault.Busy }
+        add_origins(data, new)?
+    }
     // That ends the lock too.
     let _ = try std.sys.Fs.close(move fd)
-    done
+    done?
 }
-priv fn add_origins(data: str, new: Vec<Origin>) -> bool needs { std.sys.Fs } {
-    let all = saved_origins(data)
+priv fn add_origins(data: str, new: Vec<Origin>) needs { std.sys.Fs } fails { model.browser.Fault } {
+    let all = saved_origins(data)?
     all.append_cloned(new)
     let from = all.len() - std.num.min(all.len(), MOST_ORIGINS)
-    keep(data, ORIGINS, std.json.encode(SavedOrigins { origins: all.slice(from, all.len()) }))
+    keep(data, ORIGINS, std.json.encode(SavedOrigins { origins: all.slice(from, all.len()) }))?
 }
 fn unfinished_name(process: u32, turn: u64) -> str { "$UNFINISHED$process-$turn.json" }
 /// Whether it is written down, for good.
 fn save_unfinished(data: str, name: str, u: Unfinished) -> bool needs { std.sys.Fs } {
-    if !u.parts.is_empty() || !u.asides.is_empty() { return keep(data, name, std.json.encode(u)) }
+    if !u.parts.is_empty() || !u.asides.is_empty() { return (try keep(data, name, std.json.encode(u))) is .Ok(_) }
     // Nothing is lost if it stays: there is nothing like that any more.
     let _ = try std.sys.Fs.remove(std.path.join(data, name))
     true
 }
 /// What apps that don't run any more left, and the names of their files.
-fn left_unfinished(data: str) -> Vec<(str, Unfinished)> needs { std.sys.Fs, Mac } {
-    let out: Vec<(str, Unfinished)> = []
-    for name in left(data, UNFINISHED, ".json") {
-        if read<Unfinished>(data, name) is .Some(u) { out.push((name.clone(), u.clone())) }
+fn left_unfinished(
+    data: str, mut bad: Vec<model.browser.Trouble>
+) -> Vec<(str, Unfinished)> needs { std.sys.Fs, Mac } { left_notes<Unfinished>(data, UNFINISHED, mut bad) }
+fn left_holds(
+    data: str, mut bad: Vec<model.browser.Trouble>
+) -> Vec<(str, Hold)> needs { std.sys.Fs, Mac } { left_notes<Hold>(data, HOLDS, mut bad) }
+/// One that can't be read stays for the next start, and is in `bad`.
+priv fn left_notes<T: std.Json>(
+    data: str, start: str, mut bad: Vec<model.browser.Trouble>
+) -> Vec<(str, T)> needs { std.sys.Fs, Mac } {
+    let out: Vec<(str, T)> = []
+    for name in left(data, start, ".json") {
+        match move (try read<T>(data, name)) {
+            .Ok(.Some(note)) => out.push((name.clone(), move note))
+            // Another app that started just now was quicker.
+            .Ok(.None) => ()
+            .Err(why) => bad.push(model.browser.Trouble { path: std.path.join(data, name), why })
+        }
     }
     out
 }
-fn left_holds(data: str) -> Vec<(str, Hold)> needs { std.sys.Fs, Mac } {
-    let out: Vec<(str, Hold)> = []
-    for name in left(data, HOLDS, ".json") {
-        if read<Hold>(data, name) is .Some(h) { out.push((name.clone(), h.clone())) }
-    }
-    out
+fn save_hold(data: str, name: str, h: Hold) -> bool needs { std.sys.Fs } {
+    (try keep(data, name, std.json.encode(h))) is .Ok(_)
 }
-fn save_hold(data: str, name: str, h: Hold) -> bool needs { std.sys.Fs } { keep(data, name, std.json.encode(h)) }
 fn hold_name(process: u32, turn: u64, now: u64) -> str { "$HOLDS$process-$turn-$now.json" }
 fn forget_hold(data: str, name: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.remove(std.path.join(data, name)) }
 /// Notes that weren't written to their end. What they were about was never begun: that comes after the note.

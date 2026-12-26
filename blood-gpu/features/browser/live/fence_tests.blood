@@ -39,8 +39,8 @@ priv fn yard(camp: Camp) -> str needs { std.sys.Process } {
     let make = "mkdir -p ../outside/sub in/sub loose; echo secret > ../outside/a; echo b > ../outside/sub/b"
     let links = "echo mine > in/a; ln -s ../outside door; ln -s ../outside/a window; ln -s in way"
     let said = sh(camp.home, "$make; $links")
-    let image = "hdiutil create -quiet -size 20m -fs APFS -volname L loose.dmg"
-    let mounts = "hdiutil attach -quiet -nobrowse -noautoopen -mountpoint ../home/loose loose.dmg"
+    let image = "hdiutil create -quiet -type SPARSE -size 20m -fs APFS -volname L loose.sparseimage"
+    let mounts = "hdiutil attach -quiet -nobrowse -noautoopen -mountpoint ../home/loose loose.sparseimage"
     said.push(sh(camp.data, "$image && $mounts"))
     said.push(sh(camp.home, "echo far > loose/a"))
     said
@@ -204,9 +204,17 @@ test "there is no worker without a fence" {
         assert Fence.around("", camp.data, []).files() == 0 && Fence.around(camp.home, "", []).files() == 0
         assert Fence.around(camp.home, camp.data, ["${camp.home}/none"]).files() == 0
         let (line, way) = line()
-        serve_unseen(way, .around("/", "${camp.data}/new", []))
+        let held = std.sync.Mutex.new(FilesLink.new(line))
+        let is_listed = scope {
+            let work = fork { serve_unseen(way, .around("/", "${camp.data}/new", [])) }
+            defer std.tasks.Task.cancel(move work)
+            provide { MacFolders(held), MacNews(held) } {
+                until_listed(model.browser.Folders.look(.Folder(camp.home.clone()), model.browser.Order {}))
+            }
+        }
         line.close(move way)
-        assert !is_there("${camp.data}/new")
+        let _ = std.sync.Mutex.into_inner(move held)
+        assert !is_listed && !is_there("${camp.data}/new")
     }
 }
 

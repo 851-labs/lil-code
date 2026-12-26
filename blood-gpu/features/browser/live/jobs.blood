@@ -99,11 +99,13 @@ struct Works {
     kept: Vec<(core.Ticket, Vec<Back>)> = []
     /// Of the jobs that run.
     tallies: Vec<(core.Ticket, Tally)> = []
-    unfinished: Unfinished = Unfinished {}
     parts: u64 = 0
 }
-/// What the workers share.
 struct Memory { looks: Looks, works: Works }
+/// What the workers share. Whoever has `memory` doesn't touch a disk: everybody else waits, also for a folder on
+/// another one. `notes` is for taking turns while the file in the app's own folder is written, which has to have all
+/// of it: one job at a time waits for that, and nobody who only looks.
+struct Common { memory: view Mutex<Memory>, notes: view Mutex<Unfinished> }
 struct Shop {
     files: u64
     /// The app's own folder, and this process, for the names of parts.
@@ -115,7 +117,7 @@ struct Shop {
 
 /// Runs a job until it ends or asks.
 fn run(
-    s: Shop, m: std.sync.Mutex<Memory>, voice: connection.link.Voice<model.browser.Heard>, move j: Job
+    s: Shop, m: Common, voice: connection.link.Voice<model.browser.Heard>, move j: Job
 ) needs {
     std.sys.Fs, std.sys.Clock, connection.link.Wake, Mac, Hands, Shovel, Person, disk.Calls, disk.Trash
 } {
@@ -144,10 +146,10 @@ fn run(
         let done = try s.step(m, mut j, step)
         s.settle_step(mut j, path, done)
         if j.asks is .Some(_) && !Mac.is_stopped(s.files, ticket.number) {
-            s.save_origins(m)
+            s.save_origins(m, mut j)
             // It has to be put aside before anyone can answer.
             let question = std.mem.replace(mut j.question, .None)
-            m.with { mut a =>
+            m.memory.with { mut a =>
                 a.works.tallies.retain({ t => t.0 != ticket })
                 a.works.parked.push(move j)
             }
@@ -161,8 +163,8 @@ fn run(
     if Mac.is_stopped(s.files, ticket.number) { j.out.stopped = true }
     s.end(m, move j, voice)
 }
-fn Shop.unpark(s: Shop, m: std.sync.Mutex<Memory>, job: core.Ticket) -> Option<Job> {
-    m.with { mut a =>
+fn Shop.unpark(s: Shop, m: Common, job: core.Ticket) -> Option<Job> {
+    m.memory.with { mut a =>
         let .Some(at) = a.works.parked.find_index({ j => j.ticket == job }) else { return .None }
         .Some(a.works.parked.remove(at) catch { std.NotFound {} => return .None })
     }
@@ -174,22 +176,28 @@ priv fn Shop.settle_step(
     if done is .Err(why) && !Mac.is_stopped(s.files, j.ticket.number) { j.trouble(path, why) }
 }
 priv fn Shop.end(
-    s: Shop, m: std.sync.Mutex<Memory>, move j: Job, voice: connection.link.Voice<model.browser.Heard>
+    s: Shop, m: Common, move j: Job, voice: connection.link.Voice<model.browser.Heard>
 ) needs { std.sys.Fs, connection.link.Wake, Mac } {
+    let j = move j
     let ticket = j.ticket
-    s.save_origins(m)
+    s.save_origins(m, mut j)
+    if !j.batches.is_empty() {
+        let start = s.part_start(ticket)
+        // Where nobody can look, some can be left.
+        let all = [Batch { folder: folder.clone(), start: start.clone() } for folder in j.batches]
+        let left = [b.clone() for b in all if !b.is_over()]
+        m.notes.with { mut u =>
+            u.parts.retain({ b => b.start != start || left.contains(b) })
+            let _ = s.save(u)
+        }
+    }
     let out = j.out.clone()
     out.undoes = !j.backs.is_empty()
-    m.with { mut a =>
+    m.memory.with { mut a =>
         a.works.tallies.retain({ t => t.0 != ticket })
         if out.undoes { a.works.kept.push((ticket, j.backs.clone())) } else if j.undoes is .Some(u) {
             // Nothing was taken back, but perhaps it can be another time.
             a.works.kept.push((u.0, u.1.clone()))
-        }
-        if !j.batches.is_empty() {
-            let start = s.part_start(ticket)
-            a.works.unfinished.parts.retain({ b => b.start != start || !b.is_over() })
-            let _ = s.save(a.works)
         }
     }
     Mac.forget(s.files, ticket.number)
@@ -204,7 +212,7 @@ fn Job.did(mut j: Job, from: str, to: str) {
 /// How often a job says how far it is, in milliseconds.
 priv const SOMETIMES: u64 = 100
 priv fn Job.tell(
-    mut j: Job, s: Shop, m: std.sync.Mutex<Memory>, voice: connection.link.Voice<model.browser.Heard>, always: bool
+    mut j: Job, s: Shop, m: Common, voice: connection.link.Voice<model.browser.Heard>, always: bool
 ) needs { std.sys.Clock, connection.link.Wake } {
     let now = connection.link.clock_millis()
     let is_due = always || now >= j.tally.told + SOMETIMES
@@ -213,27 +221,44 @@ priv fn Job.tell(
     if is_due { voice.post(heard(j.ticket, .Progress(j.tally.progress()))) }
 }
 /// Lets the others see how far it is, for the news of a copy under way.
-fn Job.share(j: Job, s: Shop, m: std.sync.Mutex<Memory>) {
-    m.with { mut a =>
+fn Job.share(j: Job, s: Shop, m: Common) {
+    m.memory.with { mut a =>
         a.works.tallies.retain({ t => t.0 != j.ticket })
         a.works.tallies.push((j.ticket, j.tally.clone()))
     }
 }
 /// What is said of a copy that is under way.
-fn Shop.copied(s: Shop, m: std.sync.Mutex<Memory>, n: News) -> Option<model.browser.Heard> {
-    m.with { mut a =>
+fn Shop.copied(s: Shop, m: Common, n: News) -> Option<model.browser.Heard> {
+    m.memory.with { mut a =>
         let .Some(i) = a.works.tallies.find_index({ t => t.0 == n.ticket }) else { return .None }
         a.works.tallies[i].1.now = Copied { bytes: n.numbers[0], items: n.numbers[1] }
         .Some(heard(n.ticket, .Progress(a.works.tallies[i].1.progress())))
     }
 }
-priv fn Shop.save_origins(s: Shop, m: std.sync.Mutex<Memory>) needs { std.sys.Fs, Mac } {
-    m.with { mut a =>
-        if a.looks.new_origins.is_empty() || !s.allows(s.data) { return }
-        if save_origins(s.data, a.looks.new_origins) { a.looks.new_origins = [] }
+/// What can't be written down now is tried again with the next job, and said once.
+priv fn Shop.save_origins(s: Shop, m: Common, mut j: Job) needs { std.sys.Fs, Mac } {
+    let new = m.memory.with({ mut a => std.mem.replace(mut a.looks.new_origins, []) })
+    if new.is_empty() { return }
+    let done = try {
+        s.has_data()?
+        save_origins(s.data, new)?
     }
+    let is_news = m.memory.with { mut a =>
+        let was_told = a.looks.lacks_origins
+        a.looks.lacks_origins = done is .Err(_)
+        if done is .Err(_) { a.looks.new_origins.append_cloned(new) }
+        !was_told
+    }
+    if done is .Err(why) && is_news { j.trouble(std.path.join(s.data, ORIGINS), why) }
 }
 
+/// Another number each time, for names.
+fn Common.count(c: Common) -> u64 {
+    c.memory.with { mut a =>
+        a.works.parts += 1
+        a.works.parts
+    }
+}
 /// The start of the names of all parts of a job.
 priv fn Shop.part_start(s: Shop, ticket: core.Ticket) -> str { "$PART${s.process}-${s.turn}-${ticket.number}-" }
 /// Whether none of these parts is left, as far as anybody can see.
@@ -244,40 +269,37 @@ priv fn Batch.is_over(b: Batch) -> bool needs { std.sys.Fs } {
         .Err(_) => false
     }
 }
-priv fn Shop.save(s: Shop, w: Works) -> bool needs { std.sys.Fs, Mac } {
-    s.allows(s.data) && save_unfinished(s.data, unfinished_name(s.process, s.turn), w.unfinished)
+priv fn Shop.save(s: Shop, u: Unfinished) -> bool needs { std.sys.Fs, Mac } {
+    s.allows(s.data) && save_unfinished(s.data, unfinished_name(s.process, s.turn), u)
 }
 /// A name in `folder` for something of ours that isn't whole yet. It is written down first, so that it goes after a
 /// crash too.
-fn Shop.part(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, folder: str) -> str needs { std.sys.Fs, Mac } {
+fn Shop.part(s: Shop, m: Common, mut j: Job, folder: str) -> str needs { std.sys.Fs, Mac } {
     let start = s.part_start(j.ticket)
     let is_new = !j.batches.contains(folder)
     if is_new { j.batches.push(folder.clone()) }
-    m.with { mut a =>
-        if is_new {
-            a.works.unfinished.parts.push(Batch { folder: folder.clone(), start: start.clone() })
+    if is_new {
+        m.notes.with { mut u =>
+            u.parts.push(Batch { folder: folder.clone(), start: start.clone() })
             // Without room for the note, the copy has none either.
-            let _ = s.save(a.works)
+            let _ = s.save(u)
         }
-        a.works.parts += 1
-        model.browser.join(folder, "$start${a.works.parts}")
     }
+    model.browser.join(folder, "$start${m.count()}")
 }
 /// Gives files names that nobody else has, so that they can change places. If the app ends before they have their new
 /// ones, it gives them back when it starts again: that is written down first. All of them or none.
 fn Shop.step_aside(
-    s: Shop, m: std.sync.Mutex<Memory>, files: Vec<(str, model.browser.Id)>
+    s: Shop, m: Common, files: Vec<(str, model.browser.Id)>
 ) -> Vec<Aside> needs { std.sys.Fs, Mac, Hands, disk.Calls } fails { model.browser.Fault } {
     let asides: Vec<Aside> = []
-    let is_noted = m.with { mut a =>
-        for (from, _) in files {
-            a.works.parts += 1
-            let name = "$ASIDE${s.process}-${s.turn}-${a.works.parts}"
-            let at = model.browser.join(model.browser.folder_of(from), name)
-            asides.push(Aside { from: from.clone(), at })
-        }
-        a.works.unfinished.asides.append_cloned(asides)
-        s.save(a.works)
+    for (from, _) in files {
+        let at = model.browser.join(model.browser.folder_of(from), "$ASIDE${s.process}-${s.turn}-${m.count()}")
+        asides.push(Aside { from: from.clone(), at })
+    }
+    let is_noted = m.notes.with { mut u =>
+        u.asides.append_cloned(asides)
+        s.save(u)
     }
     let code: i32 = if is_noted { 0 } else { NO_ROOM }
     for i in 0..asides.len() {
@@ -293,13 +315,13 @@ const NO_ROOM: i32 = 28
 /// Not the start of a part: those are removed.
 priv const ASIDE: str = ".miso-aside-"
 /// Gives them their old names back. What can't have one now gets it when the app starts again.
-fn Shop.step_back(s: Shop, m: std.sync.Mutex<Memory>, asides: Vec<Aside>) needs { std.sys.Fs, Mac, Hands, disk.Calls } {
+fn Shop.step_back(s: Shop, m: Common, asides: Vec<Aside>) needs { std.sys.Fs, Mac, Hands, disk.Calls } {
     s.forget_asides(m, [a.clone() for a in asides if s.put_back(a)])
 }
-fn Shop.forget_asides(s: Shop, m: std.sync.Mutex<Memory>, over: Vec<Aside>) needs { std.sys.Fs, Mac } {
-    m.with { mut a =>
-        a.works.unfinished.asides.retain({ one => !over.contains(one) })
-        let _ = s.save(a.works)
+fn Shop.forget_asides(s: Shop, m: Common, over: Vec<Aside>) needs { std.sys.Fs, Mac } {
+    m.notes.with { mut u =>
+        u.asides.retain({ one => !over.contains(one) })
+        let _ = s.save(u)
     }
 }
 fn only(id: model.browser.Id) -> disk.Only { disk.Only { volume: id.disk, number: id.file } }
@@ -307,7 +329,7 @@ fn only(id: model.browser.Id) -> disk.Only { disk.Only { volume: id.disk, number
 priv fn Shop.put_back(s: Shop, a: Aside) -> bool needs { std.sys.Fs, Mac, Hands, disk.Calls } {
     // It has its new name already, or its disk isn't there. The name was ours alone, so it can't be another file.
     if !s.allows(a.at) { return false }
-    if !is_there(a.at) { return is_there(model.browser.folder_of(a.at)) }
+    if !is_there(a.at) { return is_gone(a.at) && is_there(model.browser.folder_of(a.at)) }
     let to = a.from.clone()
     for _ in 0..1000 {
         let code = s.move_to(disk.Only {}, a.at, to)
@@ -317,16 +339,18 @@ priv fn Shop.put_back(s: Shop, a: Aside) -> bool needs { std.sys.Fs, Mac, Hands,
     }
     false
 }
-/// After an app that ended too early: gives files their names back, and removes what was left of its copies.
-fn Shop.clean(s: Shop) needs { std.sys.Fs, Mac, Hands, Person, Shovel, disk.Calls } {
+/// After an app that ended too early: gives files their names back, and removes what was left of its copies. Gives the
+/// notes that it can't read.
+fn Shop.clean(s: Shop) -> Vec<model.browser.Trouble> needs { std.sys.Fs, Mac, Hands, Person, Shovel, disk.Calls } {
+    let bad: Vec<model.browser.Trouble> = []
     forget_drafts(s.data)
-    for (name, h) in left_holds(s.data) {
+    for (name, h) in left_holds(s.data, mut bad) {
         if !s.allows(h.from) || !s.allows(h.to) || !is_there(model.browser.folder_of(h.to)) { continue }
         // The same name in other capitals is the file itself.
         let is_one = model.browser.is_same_name(h.from, h.to)
         if is_one || Hands.unhold(s.files, h.from, h.to) == 0 { forget_hold(s.data, name) }
     }
-    for (name, u) in left_unfinished(s.data) {
+    for (name, u) in left_unfinished(s.data, mut bad) {
         let asides = [a.clone() for a in u.asides if !s.put_back(a)]
         let parts: Vec<Batch> = []
         for b in u.parts {
@@ -353,6 +377,7 @@ fn Shop.clean(s: Shop) needs { std.sys.Fs, Mac, Hands, Person, Shovel, disk.Call
     for e in std.sys.Fs.list(shells) ?? [] {
         if !is_running(e.name) { let _ = Hands.clear(s.files, "$shells/${e.name}") }
     }
+    bad
 }
 priv const SHELLS: str = "cleared"
 /// The same is in `files.h`.
