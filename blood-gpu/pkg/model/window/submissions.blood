@@ -77,7 +77,7 @@ priv fn App.message(
 /// Saves the draft first, so that a crash can't lose what was sent.
 priv fn App.send_pending(mut app: App) -> Vec<Effect> {
     let .Some(p) = app.pending.clone() else { return [] }
-    if p.stage == PendingStage.Saving { return app.drafts.flush() }
+    if p.stage == PendingStage.Saving { return app.drafts.save_request() }
     [.Request { ticket: p.ticket, request: p.request.clone() }]
 }
 
@@ -100,10 +100,11 @@ fn App.confirmed(mut app: App, ticket: u64, accepted: bool) -> Vec<Effect> {
 /// A save finished. The request that waited for it can go, or has to stay here.
 fn App.saved(mut app: App, ok: bool) -> Vec<Effect> {
     let had_problem = app.drafts.problem
+    let has_request = app.drafts.saves_request()
     let effects = app.drafts.saved(ok)
     // Drafts are saved while someone types. Only news about saving is worth drawing the window.
     let changed = app.drafts.problem != had_problem
-    if app.pending.clone() is .Some(p) && p.stage == PendingStage.Saving && !app.drafts.busy() {
+    if app.pending.clone() is .Some(p) && p.stage == PendingStage.Saving && has_request {
         if ok {
             app.pending = .Some(Pending { stage: .Sending, ..p.clone() })
             effects.append_move(app.send_pending())

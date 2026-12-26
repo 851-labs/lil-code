@@ -191,8 +191,11 @@ pub fn Desk.handle(
             let .Some(scope) = d.windows[i].bound.clone() else {
                 return Handled { deliveries: [.Act { window, action: .Saved { ok: false } }] }
             }
+            // A window on its way saved its newest drafts when it left. A message that waited for its
+            // save is refused then, and what is older must not come after them.
+            let latest = if d.windows[i].is_moving() { app.drafts.value.clone() } else { drafts.clone() }
             let ticket = d.wait(window, .Save)
-            Handled { errands: [.Save { ticket, scope, window: drafts.clone() }] }
+            Handled { errands: [.Save { ticket, scope, window: latest }] }
         }
         .Request { ticket, request } => {
             let own = d.wait(window, .Request(ticket))

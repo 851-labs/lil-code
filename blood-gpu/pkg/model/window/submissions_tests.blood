@@ -114,6 +114,48 @@ test "a failed save sends nothing, and saving again doesn't retry" {
     assert app.drafts.value.fresh == model.workspace.SavedDraft {}
 }
 
+/// The one save among `effects`.
+priv fn saved_window(effects: Vec<Effect>) -> model.workspace.SavedWindow {
+    for effect in effects { if effect is .Save { window, .. } { return window.clone() } }
+    model.workspace.SavedWindow {}
+}
+
+test "a message typed over while an earlier save runs is on the disk before it is sent" {
+    let app = App.connect(page(""), WindowDrafts.new(typed("Draft"), true))
+    let _ = app.perform(.Write("Message"))
+    assert saved_window(app.perform(.SaveDue { revision: app.drafts.revision })).fresh.text == "Message"
+    assert writes(app.perform(.Send)) == ""
+    let _ = app.perform(.Write("Next"))
+    assert app.perform(.SaveDue { revision: app.drafts.revision }).is_empty()
+
+    let request = saved_window(app.perform(.Saved { ok: true })).fresh
+    assert request.text == "Message" && request.request is .Some(_) && app.busy()
+    let after = app.perform(.Saved { ok: true })
+    let (ticket, draft) = sent(after)
+    assert draft == request
+    // What was typed since is saved next, and stays when the message arrives.
+    assert saved_window(after).fresh.text == "Next"
+    let _ = app.perform(.Saved { ok: true })
+    let _ = app.perform(.Reply { ticket, result: .Ok(model.workspace.ConversationReceipt { thread: "one" }) })
+    assert !app.busy() && !app.drafts.busy() && app.drafts.value.fresh.text == "Next"
+}
+
+test "only the save with the message decides whether it goes" {
+    let state = page("")
+    for fails in [true, false] {
+        let app = App.connect(state.clone(), WindowDrafts.new(typed("Message"), true))
+        let _ = app.drafts.flush()
+        let _ = app.perform(.Send)
+        let _ = app.perform(.Write("Next"))
+        let _ = app.perform(.SaveDue { revision: app.drafts.revision })
+        // The save before it fails or not. That says nothing about the message.
+        assert saved_window(app.perform(.Saved { ok: !fails })).fresh.text == "Message"
+        let after = app.perform(.Saved { ok: !fails })
+        assert app.busy() == !fails && sent(after).1.text == (if fails { "" } else { "Message" })
+        assert saved_window(after).fresh.text == "Next"
+    }
+}
+
 test "a late receipt can't clear or move the next editor" {
     let app = App.connect(page(""), WindowDrafts.new(typed("Same text"), false))
     let (old, _) = sent(app.perform(.Send))

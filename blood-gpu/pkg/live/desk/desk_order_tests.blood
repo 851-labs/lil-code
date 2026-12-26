@@ -61,9 +61,8 @@ priv fn Floor.run(mut f: Floor, move errands: Vec<Errand>) {
     for errand in move errands {
         match errand {
             .Send(job) => {
-                if job is .Start { id, prompt, .. } {
-                    // Whoever types over a message on its way gave it up.
-                    let kept = f.kept.get_cloned(id.text) == .Some(prompt.clone()) || !f.texts.contains(prompt)
+                if job is .Start { id, prompt, .. } | .Reply { id, prompt, .. } {
+                    let kept = f.kept.get_cloned(id.text) == .Some(prompt.clone())
                     f.check(kept, "a message went before the disk had it")
                 }
                 f.jobs.push(job.clone())
@@ -116,7 +115,9 @@ priv fn Floor.turn_disk(mut f: Floor) {
     match errand {
         .Save { ticket, scope, window } => {
             f.disk.retain { d => d.0 != scope || d.1.id != window.id }
-            if window.fresh.request is .Some(r) { f.kept.insert(r.id.text.clone(), window.fresh.text.clone()) }
+            let drafts = window.threads.values()
+            drafts.push(window.fresh.clone())
+            for d in drafts { if d.request is .Some(r) { f.kept.insert(r.id.text.clone(), d.text.clone()) } }
             f.disk.push((scope.clone(), window.for_recovery()))
             f.news.push(.Saved { ticket, ok: true })
         }

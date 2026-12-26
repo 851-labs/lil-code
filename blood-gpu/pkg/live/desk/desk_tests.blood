@@ -107,6 +107,52 @@ test "a window takes the first account, reads its drafts, and only then accepts 
         && !p.app.drafts.session.is_empty()
 }
 
+test "drafts that were read for another client are not shown" {
+    let d = Desk {}
+    let window = d.open(.None)
+    let p = Played { app: new_app() }
+    let asked: Vec<(live.Ticket, live.sync.DraftScope)> = []
+    // The window is still waiting for its drafts when the server knows this Mac under a new name.
+    for client in ["c", "d"] {
+        let _ = d.hear(.Snapshot(live.link.Snapshot { client_id: client.clone(), ..snapshot()? }))
+        let (state, errands) = d.show(window, p.app, 0)
+        let _ = p.app.apply(move state)
+        for errand in errands { if errand is .Load { ticket, scope } { asked.push((ticket, scope.clone())) } }
+    }
+    assert asked.len() == 2 && asked[0].1.client == "c" && asked[1].1.client == "d"
+    for (ticket, scope) in asked {
+        let old = model.workspace.SavedWindow {
+            id: "w", fresh: model.workspace.SavedDraft { text: scope.client.clone() }
+        }
+        let drafts = live.sync.LoadedDrafts { scope: scope.clone(), windows: [old], session: "s-" }
+        let (found, _) = d.hear(.Drafts { ticket, drafts })
+        assert found.len() == 1
+        let .Drafts { drafts: loaded, .. } = found[0] else { fail NotFound {} }
+        let _ = d.bind(window, mut p.app, loaded)
+        let (state, _) = d.show(window, p.app, 0)
+        let _ = p.app.apply(move state)
+        assert p.app.state.locked == (scope.client == "c")
+        assert p.app.drafts.input("").text == (if scope.client == "c" { "" } else { "d" })
+    }
+}
+
+test "a message that waits for its save can't undo what was typed when the window leaves" {
+    let (d, window, p) = seated([])?
+    let _ = p.app.perform(.Write("Message"))
+    let running = p.app.perform(.SaveDue { revision: p.app.drafts.revision })
+    assert running.len() == 1
+    assert d.handle(window, mut p.app, running[0], 0).errands.len() == 1
+    assert p.app.perform(.Send).len() == 1
+    let _ = p.app.perform(.Write("Next"))
+    let left = d.handle(window, mut p.app, .Send(.Select("t")), 0)
+    assert left.errands.len() == 1 && left.errands[0] is .Save { window: w, .. } && w.fresh.text == "Next"
+    for effect in p.app.perform(.Saved { ok: true }) {
+        for errand in d.handle(window, mut p.app, effect, 0).errands {
+            assert errand is .Save { window: w, .. } && w.fresh.text == "Next"
+        }
+    }
+}
+
 test "a message is saved before it is sent, and no two windows share a request ID" {
     let (d, first, p) = seated([])?
     let _ = p.app.perform(.Write("hello"))

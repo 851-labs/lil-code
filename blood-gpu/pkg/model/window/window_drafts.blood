@@ -16,10 +16,14 @@ pub struct WindowDrafts {
     /// Numbers the editor's requests.
     priv requests: u64 = 0
     priv saving: Option<Saving> = .None
+    /// The drafts with a message that waits to be sent, while another save runs. They are kept as they
+    /// were then, because the person may type over the message.
+    priv request: Option<RequestSave> = .None
     /// A save that was asked for while another one ran.
     priv next: Option<Saving> = .None
 }
-@derive(Copy) struct Saving { revision: u64, flush: bool }
+@derive(Copy) struct Saving { revision: u64, flush: bool, has_request: bool = false }
+priv struct RequestSave { window: model.workspace.SavedWindow, revision: u64 }
 
 /// Drafts that stay in memory unless a verified workspace saves them. That
 /// one also sets `session`.
@@ -122,6 +126,22 @@ fn WindowDrafts.save_due(mut d: WindowDrafts, revision: u64) -> Vec<Effect> {
 /// Saves now. `saved` reports when everything up to here is on the disk.
 pub fn WindowDrafts.flush(mut d: WindowDrafts) -> Vec<Effect> { d.save(true) }
 
+/// Saves the message that is about to be sent. `saves_request` tells which save that is.
+fn WindowDrafts.save_request(mut d: WindowDrafts) -> Vec<Effect> {
+    if !d.persistent { return [] }
+    // This has everything that an earlier wish to save was about.
+    d.next = .None
+    d.request = .Some(RequestSave { window: d.value.clone(), revision: d.revision })
+    if d.saving is .Some(_) { [] } else { d.start_request() }
+}
+priv fn WindowDrafts.start_request(mut d: WindowDrafts) -> Vec<Effect> {
+    let .Some(request) = std.mem.take(mut d.request) else { return [] }
+    d.saving = .Some(Saving { revision: request.revision, flush: true, has_request: true })
+    [.Save { window: request.window, flush: true }]
+}
+/// Whether the running save is the one with the message.
+fn WindowDrafts.saves_request(d: WindowDrafts) -> bool { d.saving is .Some(s) && s.has_request }
+
 /// One write at a time, so that an older one can't overwrite a newer one.
 priv fn WindowDrafts.save(mut d: WindowDrafts, flush: bool) -> Vec<Effect> {
     if !d.persistent { return [] }
@@ -142,6 +162,7 @@ pub fn WindowDrafts.saved(mut d: WindowDrafts, ok: bool) -> Vec<Effect> {
     let .Some(done) = d.saving else { return [] }
     d.saving = .None
     if !ok { d.problem = true } else if done.revision == d.revision { d.problem = false }
+    if d.request is .Some(_) { return d.start_request() }
     let .Some(next) = d.next else { return [] }
     d.next = .None
     d.save(next.flush)
