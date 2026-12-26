@@ -3,14 +3,19 @@
 namespace connection.link
 
 struct World {
-    /// Grows with each change. The one conversation carries it as its title and its sequence.
+    /// Grows with each change. The one conversation carries it as its title.
     revision: u64 = 1
+    /// What the agent has said so far.
+    reply: str = ""
     /// Whether the app started it.
     started: bool = false
     /// How many instances ran before this one.
     instance: u64 = 0
-    /// What the open streams still have to say.
-    hints: Vec<connection.sync.Pulse> = []
+    /// Every event so far, and how many groups they make.
+    said: Vec<Said> = []
+    groups: u64 = 0
+    /// The first group whose place can still be followed.
+    oldest: u64 = 0
     /// How many streams were cut. Each stream ends when this moves on.
     cuts: u64 = 0
     /// Why no new stream opens, until the next connection.
@@ -27,8 +32,11 @@ struct World {
     /// Sections that were made.
     made: u64 = 0
 }
+/// An event of the group with this number.
+struct Said { group: u64, id: str, data: str }
 shareable service Play { fn look() -> World; fn change(edit: |mut World| -> ()) }
 
+/// One event goes out in this time, so a stream can be cut inside a group.
 priv const STREAM_STEP_MS: i64 = 5
 
 layer Played: Play, connection.sync.Transport, connection.service.Helper needs { std.tasks.Tasks, std.sys.Clock } {
@@ -51,7 +59,7 @@ layer Played: Play, connection.sync.Transport, connection.service.Helper needs {
             w.running += 1
             w.busiest = std.num.max(w.busiest, w.running)
             if method == "client.current" { w.refusal = .None }
-            if method == "project.list" { w.passes.push(clock_millis()) }
+            if method == "workspace.read" { w.passes.push(clock_millis()) }
             w.delay_ms
         }
         let slept = try std.tasks.sleep(std.time.millis(delay))
@@ -63,17 +71,25 @@ layer Played: Play, connection.sync.Transport, connection.service.Helper needs {
         match answer { .Ok(text) => text.clone(), .Err(f) => fail f.clone() }
     }
     fn follow(
-        c: connection.sync.Client, stop: std.tasks.CancelToken, tell: connection.sync.Pulse -> ()
+        c: connection.sync.Client, after: str, stop: std.tasks.CancelToken, tell: connection.sync.Told -> bool
     ) fails { connection.service.Failure } {
         let start = held.with_mutex() { w => w.clone() }
-        if start.refusal is .Some(why) { fail why }
-        tell(.Ready)
+        if start.refusal is .Some(why) { fail why.clone() }
+        if !tell(.Open) { return }
+        let place = start.place(after) ?? {
+            let _ = tell(.Event { id: "", data: "{\"type\":\"reset\"}" })
+            return
+        }
         while !stop.is_cancelled() {
-            let (over, said) = held.with_mutex() { w =>
-                (w.cuts != start.cuts, std.mem.take(mut w.hints))
+            let (over, next) = held.with_mutex() { w =>
+                let next: Option<Said> = if place < w.said.len() { .Some(w.said[place].clone()) } else { .None }
+                (w.cuts != start.cuts, next)
             }
-            for p in said { tell(p) }
             if over { fail .Offline }
+            if next is .Some(event) {
+                place += 1
+                if !tell(.Event { id: event.id.clone(), data: event.data.clone() }) { return }
+            }
             std.tasks.sleep(std.time.millis(STREAM_STEP_MS)) ?? return
         }
     }
@@ -85,41 +101,100 @@ priv fn World.answer(mut w: World, method: str) -> Result<str, connection.servic
         w.failing -= 1
         return .Err(.Offline)
     }
-    if method == "section.create" { w.made += 1 }
+    if method == "section.create" {
+        w.made += 1
+        w.say([change("sidebar", "\"sidebar\":${std.json.encode(w.sidebar())}")])
+    }
     let page = w.page() ?? return .Err(.Unreadable)
     match method {
         "server.hello" => .Ok("{\"version\":1,\"deviceId\":\"${connection.service.DEVICE}\",\"capabilities\":[],\"maxRequestBytes\":100000}")
         "api.list" => .Ok(std.json.encode(connection.sync.Catalog { methods: methods() }))
         "client.current" => .Ok("{\"clientId\":\"c\",\"scopes\":[],\"projectId\":null,\"accountId\":null}")
-        "project.list" => .Ok("{\"projects\":[]}")
-        "account.list" => .Ok("{\"accounts\":[]}")
-        "agent.list" => .Ok("{\"agents\":[]}")
-        "sidebar.read" => .Ok(std.json.encode(protocol.Sidebar {
-            group_by: "none", pinned_thread_ids: []
-            sections: [
-                protocol.Section {
-                    section_id: core.SectionId.new("s${n + 1}"), name: "Work", thread_ids: []
-                } for n in 0..w.made
-            ]
+        "workspace.read" => .Ok(std.json.encode(protocol.Workspace {
+            cursor: w.cursor(w.groups), projects: [], accounts: [], agents: [], threads: [page.thread.clone()]
+            sidebar: .Some(w.sidebar())
         }))
-        "thread.list" => .Ok(std.json.encode(connection.sync.Threads { threads: [page.thread.clone()] }))
         "thread.read" => .Ok(protocol.page_json(page))
         "section.create" => .Ok("{\"sectionId\":\"s${w.made}\"}")
         _ => .Err(.Missing(method.clone()))
     }
 }
 priv fn methods() -> Vec<connection.sync.Method> {
-    let reads = ["project.list", "account.list", "agent.list", "thread.list", "sidebar.read", "thread.read"]
+    let reads = ["workspace.read", "thread.read"]
     let all = [connection.sync.read(name) for name in reads]
     all.push(connection.sync.Method { name: "client.current", grant: "discover", mutation: false })
     all.push(connection.sync.Command.CreateSection.method())
     all
 }
-priv fn World.page(w: World) -> protocol.History fails { std.json.Bad } {
+priv fn World.cursor(w: World, group: u64) -> str { "i${w.instance}.$group" }
+priv fn World.sidebar(w: World) -> protocol.Sidebar {
+    let sections = [
+        protocol.Section { section_id: .new("s${n + 1}"), name: "Work", thread_ids: [] } for n in 0..w.made
+    ]
+    protocol.Sidebar { group_by: "none", pinned_thread_ids: [], sections }
+}
+
+/// Where a stream after this place goes on in `said`, or nothing when it can't.
+priv fn World.place(w: World, after: str) -> Option<u64> {
+    for group in w.oldest..=w.groups {
+        if w.cursor(group) == after { return .Some(w.said.find_index({ s => s.group > group }) ?? w.said.len()) }
+    }
+    .None
+}
+/// The body of a change, without its place.
+priv fn change(name: str, rest: str) -> str { "\"type\":\"$name\",$rest}" }
+/// Says some changes as one group.
+fn World.say(mut w: World, changes: Vec<str>) {
+    w.groups += 1
+    let cursor = w.cursor(w.groups)
+    for i in 0..changes.len() {
+        let id = if i + 1 == changes.len() { cursor.clone() } else { "" }
+        w.said.push(Said { group: w.groups, id, data: "{\"cursor\":\"$cursor\",${changes[i]}" })
+    }
+}
+/// The agent says one more word, and the conversation gets a new title.
+fn World.step(mut w: World) {
+    w.revision += 1
+    let word = " r${w.revision}"
+    let piece = protocol.TextPiece {
+        thread_id: .new("t"), turn_id: .new("u1"), entry_id: "reply", position: 2, offset: w.reply.len()
+        text: word.clone(), phase: .None
+    }
+    w.reply.push(word)
+    // `change` closes the object.
+    let text = std.json.encode(piece)
+    let inside = text[1..text.len() - 1].clone()
+    let page = w.page() ?? return
+    w.say([
+        change("text", inside)
+        change("thread", "\"thread\":${std.json.encode(page.thread)}")
+        change("turn", "\"turn\":${std.json.encode(page.turns[0].turn)}")
+    ])
+}
+/// Says the last group once more.
+fn World.repeat(mut w: World) {
+    let again = [s.data.clone() for s in w.said if s.group == w.groups]
+    w.groups += 1
+    let (old, new) = (w.cursor(w.groups - 1), w.cursor(w.groups))
+    for i in 0..again.len() {
+        let id = if i + 1 == again.len() { new.clone() } else { "" }
+        w.said.push(Said { group: w.groups, id, data: again[i].replace(old, new) })
+    }
+}
+/// The streams break, and what was said so far can't be followed any more.
+fn World.forget(mut w: World) {
+    w.oldest = w.groups
+    w.cuts += 1
+}
+fn World.page(w: World) -> protocol.History fails { std.json.Bad } {
     let page = protocol.page(1, 1, .None, "")?
-    page.sequence = w.revision.to_i64()
     page.thread.title = "${w.revision}"
     page.thread.project_id = .Some(core.ProjectId.new("p"))
+    if !w.reply.is_empty() {
+        page.turns[0].entries.push(protocol.Entry {
+            thread_id: .new("t"), turn_id: .new("u1"), entry_id: "reply", position: 2, block: .Reply(w.reply.clone())
+        })
+    }
     page
 }
 

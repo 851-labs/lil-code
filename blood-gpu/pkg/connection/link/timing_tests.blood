@@ -58,7 +58,7 @@ priv fn rehearse<T: std.Portable>(
 
 priv const CHANGES: u64 = 30
 
-/// Changes the server again and again, and tells the link about it badly.
+/// Changes the server again and again, while its stream breaks, repeats itself and loses its place.
 priv fn storm(
     l: Ends
     seed: u64
@@ -68,35 +68,38 @@ priv fn storm(
     for _ in 0..CHANGES {
         let (luck, wait) = (rng.below(6), rng.below(60))
         Play.change() { w => {
-            w.revision += 1
-            let here: connection.sync.Pulse = .Changed(.Some(core.ProjectId.new("p")))
-            let there: connection.sync.Pulse = .Changed(.Some(core.ProjectId.new("elsewhere")))
+            w.step()
             match luck {
-                0 => ()
-                1 => { w.hints.append_move([here.clone(), here.clone(), here]) }
-                2 => { w.hints.append_move([there, here]) }
-                3 => { w.hints.append_move([.Changed(.None), there]) }
-                4 => { w.cuts += 1 }
-                _ => { w.hints.push(here) }
+                0 => {
+                    w.step()
+                    w.step()
+                }
+                1 => w.repeat()
+                2 => { w.cuts += 1 }
+                3 => {
+                    w.forget()
+                    w.step()
+                }
+                _ => ()
             }
         } }
         after(wait.to_i64())
     }
-    // The next stream makes up for the hints that were lost.
-    Play.change() { w => w.cuts += 1 }
-    l.soon() { w => shows(w, CHANGES + 1) }?
+    l.soon() { w => shows(w, Play.look().revision) }?
 }
 
-test "whatever hints are lost, repeated or out of order, the screen never goes back and ends up right" (seed: u64) {
+test "however the stream breaks, the screen never goes back and ends up like a fresh read" (seed: u64) {
     provide { Rehearsal } {
         let seen = rehearse<Vec<Snapshot>>(seed) { l => try storm(l, seed) }?
         let revisions = [std.num.parse_u64(w.threads[0].title)? for w in seen]
         for i in 1..seen.len() {
             assert seen[i].generation > seen[i - 1].generation && revisions[i] >= revisions[i - 1]
         }
-        // Hints gather, and nothing reads beside the reader.
         let w = Play.look()
-        assert w.busiest == 1 && w.passes.len() <= CHANGES * 2
+        let last = seen[seen.len() - 1].transcripts.get_cloned(core.ThreadId.new("t")) ?? fail NotFound {}
+        assert last == w.page()?
+        // Nothing reads beside the reader, and only a lost place makes it read the lists again.
+        assert w.busiest == 1 && w.passes.len() <= w.cuts + 1 && w.passes.len() < CHANGES
     }
 }
 
@@ -108,12 +111,12 @@ priv fn fail_for_a_while(
     Play.change() { w => {
         w.passes.clear()
         w.failing = 1000
-        w.hints.push(.Changed(.None))
     } }
+    tell(l.notes, Note.Refresh)
     after(30_000)
     Play.change() { w => {
         w.failing = 0
-        w.revision += 1
+        w.step()
         w.cuts += 1
     } }
     let well = clock_millis()
@@ -147,7 +150,7 @@ priv fn arrange_in_a_storm(
         let (delay, cut) = (1 + rng.below(40), rng.below(3) == 0)
         Play.change() { w => {
             w.delay_ms = delay.to_i64()
-            w.hints.push(.Changed(.None))
+            w.step()
             if cut { w.cuts += 1 }
         } }
         after(rng.below(200).to_i64())
@@ -157,7 +160,7 @@ priv fn arrange_in_a_storm(
     }
     // The last one is answered by then.
     after(2000)
-    Play.change() { w => w.hints.push(.Changed(.None)) }
+    Play.change() { w => w.step() }
     for _ in 0..20 {
         after(500)
         heard.append_move(l.take())
@@ -211,7 +214,11 @@ priv fn ask_for_all(
             w.delay_ms = delay.to_i64()
             if trouble == 0 { w.cuts += 1 }
             if trouble == 1 { w.failing = 3 }
-            if trouble == 2 { w.hints.push(.Moved) }
+            // The server starts again as another instance.
+            if trouble == 2 {
+                w.instance += 1
+                w.cuts += 1
+            }
         } }
         if trouble == 3 { tell(l.notes, Note.Connect) }
         after(rng.below(150).to_i64())
@@ -253,8 +260,8 @@ priv fn leave_a_read(
     l.begin()?
     Play.change() { w => {
         w.delay_ms = 60_000
-        w.hints.push(.Changed(.None))
     } }
+    tell(l.notes, Note.Refresh)
     after(200)
     clock_millis()
 }
@@ -307,9 +314,11 @@ priv fn reconnect_while_refused(
 ) -> Vec<Snapshot> needs { std.tasks.Tasks, Play } fails { connection.service.Failure } {
     l.begin()?
     Play.change() { w => {
-        w.delay_ms = 300
-        w.hints.push(.Changed(.None))
+        w.delay_ms = 600
     } }
+    // Opened afresh, so that only the conversation is read and the stream stays as it is.
+    tell(l.notes, Note.Opened { shown: Shown {} })
+    tell(l.notes, Note.Opened { shown: Shown { threads: [core.ThreadId.new("t")] } })
     after(100)
     Play.change() { w => {
         w.refusal = .Some(.Rejected { status: 401, code: "refused", message: "" })
@@ -319,7 +328,7 @@ priv fn reconnect_while_refused(
     tell(l.notes, Note.Connect)
     after(400)
     Play.change() { w => {
-        w.revision += 1
+        w.step()
         w.delay_ms = 1
     } }
     l.soon() { w => shows(w, 2) || w.phase is .Denied }?

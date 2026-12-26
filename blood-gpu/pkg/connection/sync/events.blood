@@ -1,77 +1,118 @@
-/// Following refresh hints. The stream carries no state and is never replayed.
+/// Following the server's changes. A stream that breaks goes on after the last step that was complete. When the server
+/// can't go on from there, everything has to be read again, and that read says where to start.
 namespace connection.sync
 
 @derive(Eq)
 enum Pulse {
-    /// Connected or reconnected. Read everything that is visible again.
-    Ready
-    /// One project changed, or anything when none is named.
-    Changed { project: Option<core.ProjectId> }
-    /// Disconnected. What is shown may be out of date until the next `Ready`.
+    /// The stream before this one is over. What follows belongs to the last place that was given.
+    Started
+    /// The stream is open, at first or again. What was missed comes now.
+    Open
+    /// One step of the server. Apply it whole.
+    Changed(Vec<protocol.Change>)
+    /// Read everything again, and start from there.
+    ReadAgain
+    /// Disconnected. What is shown may be out of date until the next `Open`.
     Lost { failure: connection.service.Failure }
     /// This app's own server runs again as another instance. Nothing more arrives.
     Moved
 }
 
+/// What comes in on one stream.
+pub enum Told {
+    Open
+    Event { id: str, data: str }
+    /// Larger than this app takes, or no event at all.
+    Unreadable
+}
+
 priv const FIRST_WAIT_MS: i64 = 250
 priv const LONGEST_WAIT_MS: i64 = 8000
 
-/// Subscribes again until the token is refused, the server moves or the task is cancelled.
-fn Api.follow(a: Api, tell: |Pulse| -> () from { tell }) needs { Host, std.tasks.Tasks } {
-    scope { a.follow_until(std.tasks.scope_token(), tell) }
-}
-priv fn Api.follow_until(
+/// Follows from the last place that `starts` gave, until the task is cancelled. A new place ends the stream before it.
+fn Api.follow(
     a: Api
+    starts: std.sync.Channel<str>
+    tell: |Pulse| -> () from { tell }
+) needs { Host, std.tasks.Tasks } {
+    let next = next_place(starts)
+    while next is .Some(cursor) { next = a.follow_until_next(cursor.clone(), starts, tell) }
+}
+priv fn next_place(starts: std.sync.Channel<str>) -> Option<str> {
+    if (try starts.recv()) is .Ok(cursor) { .Some(cursor) } else { .None }
+}
+priv fn Api.follow_until_next(
+    a: Api
+    cursor: str
+    starts: std.sync.Channel<str>
+    tell: |Pulse| -> () from { tell }
+) -> Option<str> needs { Host, std.tasks.Tasks } {
+    tell(.Started)
+    scope {
+        let stream = fork { scope { a.follow_from(cursor, std.tasks.scope_token(), tell) } }
+        defer std.tasks.Task.cancel(move stream)
+        next_place(starts)
+    }
+}
+/// Goes on until the place is lost, the token is refused, the server moves or the task is cancelled.
+priv fn Api.follow_from(
+    a: Api
+    cursor: str
     stop: std.tasks.CancelToken
     tell: |Pulse| -> () from { tell }
 ) needs { Host, std.tasks.Tasks } {
+    let place = protocol.Stream.after(cursor)
     let wait = FIRST_WAIT_MS
     while !stop.is_cancelled() {
-        let (heard, why) = a.listen(stop, tell)
+        let heard = a.listen(mut place, stop, tell)
         if stop.is_cancelled() { return }
+        if heard.place_lost {
+            tell(.ReadAgain)
+            return
+        }
+        place.reconnect()
         a.doubt()
-        let refused = why.denied()
-        tell(.Lost(why))
+        let refused = heard.ended.denied()
+        tell(.Lost(heard.ended))
         if refused { return }
         if a.moved() {
             tell(.Moved)
             return
         }
-        if heard { wait = FIRST_WAIT_MS }
+        if heard.opened { wait = FIRST_WAIT_MS }
         std.tasks.sleep(std.time.millis(wait)) ?? return
         wait = std.num.min(wait * 2, LONGEST_WAIT_MS)
     }
 }
 
-/// One subscription: whether the server ever said it was ready, and why it ended.
+/// What one subscription came to.
+priv struct Listened { opened: bool, place_lost: bool, ended: connection.service.Failure }
+
 priv fn Api.listen(
     a: Api
+    mut place: protocol.Stream
     stop: std.tasks.CancelToken
     tell: |Pulse| -> () from { tell }
-) -> (bool, connection.service.Failure) needs { Host } {
-    let heard = false
+) -> Listened needs { Host } {
+    let (opened, place_lost) = (false, false)
+    let resume = place.resume.clone()
     let ended = try {
         a.assure()?
-        Transport.follow(a.reader, stop) { pulse => {
-            if pulse is .Ready { heard = true }
-            tell(pulse)
+        Transport.follow(a.reader, resume, stop) { told => {
+            match told {
+                .Open => {
+                    opened = true
+                    tell(.Open)
+                }
+                .Event { id, data } => match place.hear(id, data) {
+                    .More => ()
+                    .Apply(group) => tell(.Changed(group))
+                    .ReadAgain => { place_lost = true }
+                }
+                .Unreadable => { place_lost = true }
+            }
+            !place_lost
         } }?
     }
-    (heard, if ended is .Err(f) { f.clone() } else { .Offline })
-}
-
-@derive(std.Json)
-@std.Json(rename_all: "camelCase")
-priv struct Hint { project_id: Option<core.ProjectId> }
-
-/// A later server may send other events. They mean nothing here.
-fn read_pulse(event: http.SseEvent) -> Option<Pulse> {
-    match event.event {
-        "ready" => .Some(.Ready)
-        // An unreadable hint could be about anything.
-        "changed" => .Some(
-            .Changed(if (try std.json.decode<Hint>(event.data)) is .Ok(h) { h.project_id.clone() } else { .None })
-        )
-        _ => .None
-    }
+    Listened { opened, place_lost, ended: if ended is .Err(f) { f.clone() } else { .Offline } }
 }

@@ -5,7 +5,6 @@ namespace protocol
 @derive(Eq) pub struct TurnHistory { pub turn: Turn, pub entries: Vec<Entry> = [] }
 
 @derive(Eq) pub struct History {
-    pub sequence: i64
     pub thread: Thread
     /// Oldest first.
     pub turns: Vec<TurnHistory> = []
@@ -17,7 +16,7 @@ namespace protocol
 
 pub fn History.of(page: Page) -> History {
     let h = History {
-        sequence: page.sequence, thread: page.thread.clone()
+        thread: page.thread.clone()
         turns: [TurnHistory { turn: t.clone() } for t in page.turns]
         question: page.question.clone(), pending: page.pending.clone(), before: page.before
     }
@@ -71,10 +70,13 @@ fn History.put_turn(mut h: History, turn: Turn) {
     h.turns.insert(at, TurnHistory { turn: turn.clone() }) ?? ()
 }
 
-fn History.put_entry(mut h: History, entry: Entry) {
-    let i = h.turn_index(entry.turn_id) ?? return
+fn History.put_entry(mut h: History, entry: Entry) -> Applied {
+    let i = h.turn_index(entry.turn_id) ?? return h.unknown_turn()
     h.turns[i].put(entry)
+    .Done
 }
+/// Something belongs to a turn that isn't here. While older turns aren't loaded it is taken for one of those.
+priv fn History.unknown_turn(h: History) -> Applied { if h.before is .Some(_) { .Done } else { .Gap } }
 priv fn TurnHistory.put(mut t: TurnHistory, entry: Entry) {
     if t.entries.find_index({ e => e.entry_id == entry.entry_id }) is .Some(k) {
         t.entries[k] = entry.clone()
@@ -87,8 +89,7 @@ priv fn TurnHistory.put(mut t: TurnHistory, entry: Entry) {
 
 /// Adds the part of `piece` that isn't there yet.
 fn History.add_text(mut h: History, piece: TextPiece) -> Applied {
-    // An older turn that wasn't loaded.
-    let i = h.turn_index(piece.turn_id) ?? return .Done
+    let i = h.turn_index(piece.turn_id) ?? return h.unknown_turn()
     let k = h.turns[i].entries.find_index({ e => e.entry_id == piece.entry_id }) ?? {
         if piece.offset > 0 { return .Gap }
         h.turns[i].put(piece.entry())

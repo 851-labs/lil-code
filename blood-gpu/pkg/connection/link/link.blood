@@ -226,7 +226,7 @@ priv fn keep(
     jobs: std.sync.Channel<Job>
     inbox: Shared<Mutex<Vec<Update>>>
 ) needs { connection.sync.Host, Wake, std.tasks.Tasks } {
-    let r = Reader { view: Snapshot {}, shown: Shown {} }
+    let r = Reader {}
     let begun = std.sync.Atomic.new<u64>(0)
     while asked_to_connect(notes, mut r.shown) {
         // What was asked for without a connection isn't sent later, when nobody expects it.
@@ -267,7 +267,7 @@ priv fn connection(
     session(a, mut r, notes, jobs, begun, inbox)
 }
 
-/// One connection: a task that listens, a task that writes in order, and the reader.
+/// One connection: a task that follows the changes, a task that writes in order, and the reader.
 priv fn session(
     a: connection.sync.Api
     mut r: Reader
@@ -277,12 +277,14 @@ priv fn session(
     inbox: Shared<Mutex<Vec<Update>>>
 ) -> Ending needs { connection.sync.Host, Wake, std.tasks.Tasks } {
     r.catch_up(notes)
+    let starts = std.sync.Channel.unbounded<str>()
+    defer std.sync.Channel.release(move starts)
     scope {
-        let feed = fork { a.follow() { pulse => { let _ = notes.try_send(.Heard(pulse.clone())) } } }
+        let feed = fork { a.follow(starts) { pulse => { let _ = notes.try_send(.Heard(pulse.clone())) } } }
         defer std.tasks.Task.cancel(move feed)
-        let writer = fork { write(a, jobs, begun, inbox) }
+        let writer = fork { write(a, notes, jobs, begun, inbox) }
         defer std.tasks.Task.cancel(move writer)
-        r.run(a, notes, begun) { reader => reader.publish(inbox) }
+        r.run(a, notes, starts, begun) { snapshot => post(inbox, .Snapshot(snapshot.clone())) }
     }
 }
 
@@ -290,6 +292,7 @@ priv fn session(
 /// one takes them over, or turns them away.
 priv fn write(
     a: connection.sync.Api
+    notes: std.sync.Channel<Note>
     jobs: std.sync.Channel<Job>
     begun: std.sync.Atomic<u64>
     inbox: Shared<Mutex<Vec<Update>>>
@@ -299,14 +302,16 @@ priv fn write(
         while !stop.is_cancelled() {
             let job = jobs.recv() ?? return
             let answer = a.perform(job)
+            let arranged = answer is .Sidebar { failure: .None, .. }
             post(inbox, .Answer((move answer).after(begun.load(.SeqCst))))
+            // Whoever made the edit waits for a read that is sure to have it.
+            if arranged { let _ = notes.try_send(.Refresh) }
         }
     }
 }
 
 priv fn Reader.publish(mut r: Reader, inbox: Shared<Mutex<Vec<Update>>>) needs { Wake } {
-    r.view.generation += 1
-    post(inbox, .Snapshot(r.view.clone()))
+    post(inbox, .Snapshot(r.next()))
 }
 
 /// Answers what was queued for a connection that is gone. Nothing was sent, but an earlier

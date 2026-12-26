@@ -3,6 +3,13 @@ namespace protocol
 
 pub struct Mirror { pub workspace: Workspace, pub open: Vec<History> = [] }
 
+/// Before anything was read.
+pub fn Mirror.new() -> Mirror {
+    Mirror {
+        workspace: Workspace { cursor: "", projects: [], accounts: [], agents: [], threads: [], sidebar: .None }
+    }
+}
+
 pub fn Mirror.history(m: Mirror, id: core.ThreadId) -> Option<view History> {
     let i = m.index(id) ?? return .None
     m.open.get_view(i)
@@ -11,17 +18,23 @@ priv fn Mirror.index(m: Mirror, id: core.ThreadId) -> Option<u64> {
     m.open.find_index { h => h.thread.thread_id == id }
 }
 
-/// Opens a conversation, or takes a newer read of it.
+/// Opens a conversation, or takes a newer read of it. The read has to begin after the last change that was applied, and
+/// the changes that arrive meanwhile are applied after it. So nothing is lost, wherever the page stands between them.
 pub fn Mirror.show(mut m: Mirror, move page: History) {
     let .Some(i) = m.index(page.thread.thread_id) else {
         m.open.push(page)
         return
     }
-    m.open[i] = page.after(m.open[i])
+    // One that moved to another project or account starts afresh.
+    m.open[i] = if page.thread.is_same(m.open[i].thread) { page.after(m.open[i]) } else { page }
+}
+/// Puts an older page in front of an open conversation, if that still begins where the page was asked to end.
+pub fn Mirror.lengthen(mut m: Mirror, page: History, end: u64) {
+    if m.index(page.thread.thread_id) is .Some(i) && m.open[i].before == .Some(end) { m.open[i].add_older(page) }
 }
 pub fn Mirror.close(mut m: Mirror, id: core.ThreadId) { m.open.retain { h => h.thread.thread_id != id } }
 
-/// Applies one group. The answer names conversations that miss some text and have to be read again. Changes inside
+/// Applies one group. The answer names conversations that miss something and have to be read again. Changes inside
 /// conversations that aren't open are left out: opening one reads it.
 pub fn Mirror.apply(mut m: Mirror, group: Vec<Change>) -> Vec<core.ThreadId> {
     m.apply_projects(group)
@@ -31,14 +44,13 @@ pub fn Mirror.apply(mut m: Mirror, group: Vec<Change>) -> Vec<core.ThreadId> {
     }
     let gaps: Vec<core.ThreadId> = []
     for change in group {
-        if m.apply_one(change) == Applied.Gap && change is .Text(piece) && !gaps.contains(piece.thread_id) {
-            gaps.push(piece.thread_id.clone())
-        }
+        if m.apply_one(change) == Applied.Gap && change.thread() is .Some(id) && !gaps.contains(id) { gaps.push(id) }
     }
     gaps
 }
 
-/// The positions hold once every project of the group is out of the list.
+/// The positions hold once every project of the group is out of the list. Of several changes to one project, the last
+/// counts.
 priv fn Mirror.apply_projects(mut m: Mirror, group: Vec<Change>) {
     for change in group {
         match change {
@@ -47,8 +59,10 @@ priv fn Mirror.apply_projects(mut m: Mirror, group: Vec<Change>) {
             _ => {}
         }
     }
-    for change in group {
-        if change is .Project { project, position } {
+    for i in 0..group.len() {
+        if group[i] is .Project { project, position } {
+            let id = project.project_id
+            if group.view_of()[i + 1..].any({ later => later.changes_project(id) }) { continue }
             let at = std.num.min(position, m.workspace.projects.len())
             // `at` is never past the end.
             m.workspace.projects.insert(at, project.clone()) ?? ()
@@ -59,8 +73,8 @@ priv fn Mirror.apply_projects(mut m: Mirror, group: Vec<Change>) {
 priv fn Mirror.apply_one(mut m: Mirror, change: Change) -> Applied {
     match change {
         .Text(piece) => { if m.index(piece.thread_id) is .Some(i) { return m.open[i].add_text(piece) } }
-        .Entry { thread_id, entry } => { if m.index(thread_id) is .Some(i) { m.open[i].put_entry(entry) } }
-        .Thread(thread) => m.put_thread(thread)
+        .Entry { thread_id, entry } => { if m.index(thread_id) is .Some(i) { return m.open[i].put_entry(entry) } }
+        .Thread(thread) => return m.put_thread(thread)
         .Approval { thread_id, turn_id, approval } => {
             if m.index(thread_id) is .Some(i) {
                 m.open[i].pending.retain { a => a.turn_id != turn_id }
@@ -98,11 +112,15 @@ priv fn Mirror.apply_one(mut m: Mirror, change: Change) -> Applied {
     .Done
 }
 
-priv fn Mirror.put_thread(mut m: Mirror, thread: Thread) {
-    if m.index(thread.thread_id) is .Some(i) { m.open[i].thread = thread.clone() }
+priv fn Mirror.put_thread(mut m: Mirror, thread: Thread) -> Applied {
     if m.workspace.threads.find_index({ t => t.thread_id == thread.thread_id }) is .Some(i) {
         m.workspace.threads[i] = thread.clone()
     } else {
         m.workspace.threads.push(thread.clone())
     }
+    let i = m.index(thread.thread_id) ?? return .Done
+    // What was read of it may not be what this app may see now.
+    if !m.open[i].thread.is_same(thread) { return .Gap }
+    m.open[i].thread = thread.clone()
+    .Done
 }

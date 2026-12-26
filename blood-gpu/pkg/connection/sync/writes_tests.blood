@@ -182,9 +182,9 @@ test "real server: the sidebar takes each kind of edit" {
                 .Title { thread: thread.clone(), title: "Greeting" }
             ]
             for edit in edits { let _ = a.send(a.arrange(fresh_request()?, edit)?)? }
-            let after = a.sidebar()?
+            let after = a.workspace()?.sidebar ?? fail connection.service.Failure.Unreadable
             assert after.group_by == "project" && [s.name.clone() for s in after.sections] == ["Home", "Later"]
-            assert after.sections[0].thread_ids == [thread.clone()] && a.threads()?[0].title == "Greeting"
+            assert after.sections[0].thread_ids == [thread.clone()] && a.workspace()?.threads[0].title == "Greeting"
 
             let _ = a.wait(thread, .Completed)?
             let more: Vec<model.sidebar.Edit> = [
@@ -192,7 +192,7 @@ test "real server: the sidebar takes each kind of edit" {
                 .Archive { thread: thread.clone(), archived: true }
             ]
             for edit in more { let _ = a.send(a.arrange(fresh_request()?, edit)?)? }
-            assert a.sidebar()?.sections.len() == 1 && a.threads()?[0].archived
+            assert (a.workspace()?.sidebar ?? after).sections.len() == 1 && a.workspace()?.threads[0].archived
         }
     }
 }

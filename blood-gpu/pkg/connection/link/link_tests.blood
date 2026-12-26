@@ -2,26 +2,56 @@
 namespace connection.link
 
 priv fn reader() -> Reader {
-    Reader { view: Snapshot { phase: .Ready }, shown: Shown { threads: [core.ThreadId.new("a")] }, listening: true }
+    Reader { view: Snapshot { phase: .Ready }, shown: Shown { threads: [core.ThreadId.new("a")] }, feed: .Open }
 }
 
-test "a burst of hints is one read, and opening a conversation doesn’t wait" {
+test "changes need no read, and opening a conversation reads only that one" {
     let r = reader()
-    assert r.take(.Heard(.Changed(.Some(core.ProjectId.new("p")))), 100).is_none()
-        && r.take(.Heard(.Changed(.Some(core.ProjectId.new("q")))), 120).is_none()
-    assert r.due == 100 + GATHER_MS && r.need.projects == [core.ProjectId.new("p"), core.ProjectId.new("q")]
-        && !r.need.everything
+    assert r.take(.Heard(.Changed([.Thread(protocol.page(1, 1, .None, "")?.thread.clone())])), 100).is_none()
+    assert !r.wants() && r.unseen && r.look().threads.len() == 1
     let _ = r.take(.Opened(Shown { threads: [core.ThreadId.new("b")] }), 125)
-    assert r.due == 125 && r.need.threads == [core.ThreadId.new("b")] && r.shown.threads == [core.ThreadId.new("b")]
+    assert r.wants() && r.due == 125 && r.need.threads == [core.ThreadId.new("b")] && !r.need.everything
 }
 
-test "nothing is read while the stream is gone, and everything after it returns" {
+test "nothing is read while the stream is broken, and it goes on where it was" {
     let r = reader()
     let _ = r.take(.Heard(.Lost(.Offline)), 0)
+    assert r.view.phase == .Retrying { failure: .Offline }
+    let _ = r.take(.Heard(.Open), 0)
+    assert !r.wants() && r.view.phase == .Ready
+    let _ = r.take(.Heard(.Lost(.Offline)), 0)
     let _ = r.take(.Opened(Shown { threads: [core.ThreadId.new("b")] }), 0)
-    assert !r.wants() && r.view.phase == .Retrying { failure: .Offline }
-    let _ = r.take(.Heard(.Ready), 0)
-    assert r.wants() && r.need.everything
+    assert !r.wants()
+    let _ = r.take(.Heard(.Open), 0)
+    assert r.wants() && !r.need.everything
+}
+
+test "a place that can’t be followed any more leads to a new read of everything" {
+    let r = reader()
+    assert r.take(.Heard(.ReadAgain), 0).is_none()
+    assert r.wants() && r.need.everything && r.feed == .Unplaced
+    // Nothing older than the read counts once it is there.
+    r.feed = .Placed
+    let _ = r.take(.Heard(.ReadAgain), 0)
+    assert r.feed == .Placed && r.take(.Heard(.Lost(.Offline)), 0).is_none() && r.view.phase == .Ready
+    let _ = r.take(.Heard(.Started), 0)
+    assert r.feed == .Open
+}
+
+test "a conversation is read again when text is missing, and once a window that shows it hears of it" {
+    let r = reader()
+    let page = protocol.page(1, 1, .None, "Go")?
+    let late = protocol.Change.Text(protocol.TextPiece {
+        thread_id: .new("t"), turn_id: .new("u1"), entry_id: "m", position: 2, offset: 9, text: "x", phase: .None
+    })
+    r.shown.threads = [core.ThreadId.new("t")]
+    let _ = r.take(.Heard(.Changed([late.clone()])), 0)
+    assert !r.wants()
+    let _ = r.take(.Heard(.Changed([.Thread(page.thread.clone())])), 0)
+    assert r.need.threads == [core.ThreadId.new("t")]
+    r.adopt(News { pages: [page] }, 1)
+    let _ = r.take(.Heard(.Changed([late])), 0)
+    assert r.need.threads == [core.ThreadId.new("t")]
 }
 
 test "a refused token or another instance ends the connection" {
@@ -45,12 +75,16 @@ test "nothing stays on screen once access is refused" {
     let account = protocol.Account {
         account_id: core.AccountId.new("a"), name: "Work", agent: "codex", provider: "openai", auth: "subscription", credential_status: "localLogin"
     }
-    r.view = Snapshot { generation: 7, device_id: "d", accounts: [account], threads: [page.thread.clone()] }
-    r.view.transcripts.insert(core.ThreadId.new("t"), move page)
+    r.view = Snapshot { generation: 7, device_id: "d" }
+    r.mirror.workspace.accounts = [account]
+    r.mirror.workspace.threads = [page.thread.clone()]
+    r.mirror.show(move page)
+    assert r.look().transcripts.len() == 1
     r.deny()
-    assert r.view.threads.is_empty() && r.view.transcripts.is_empty() && r.view.accounts.is_empty()
-        && r.view.device_id.is_empty()
-    assert r.view.phase is .Denied && r.view.generation == 7
+    let seen = r.look()
+    assert seen.threads.is_empty() && seen.transcripts.is_empty() && seen.accounts.is_empty()
+        && seen.device_id.is_empty()
+    assert seen.phase is .Denied && seen.generation == 7
 }
 
 /// Lets the test's thread wait for the background tasks.
@@ -226,4 +260,62 @@ fn on_new_server(body: |Link| -> Result<(), connection.service.Failure> from { b
     near.close(move line)
     stop_server(config)?
     result?
+}
+
+/// A real connection whose stream breaks again and again. Each one lets a few events more through than the one before,
+/// so that a long group gets through as well.
+shareable service Cutter { fn cuts() -> u64 }
+layer Cutting: connection.sync.Transport, Cutter needs {
+    std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks
+} {
+    let streams: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    fn cuts() -> u64 { streams.load(.SeqCst) }
+    fn call(c: connection.sync.Client, method: str, body: str) -> str fails { connection.service.Failure } {
+        provide { connection.sync.Transport.Http } { connection.sync.Transport.call(c, method, body)? }
+    }
+    fn follow(
+        c: connection.sync.Client, after: str, stop: std.tasks.CancelToken, tell: connection.sync.Told -> bool
+    ) fails { connection.service.Failure } {
+        let left = streams.fetch_add(1, .SeqCst) + 2
+        provide { connection.sync.Transport.Http } {
+            connection.sync.Transport.follow(c, after, stop) { told => {
+                if left == 0 { return false }
+                left -= 1
+                tell(told)
+            } }?
+        }
+    }
+}
+/// Follows a long reply through many short streams, then reads the conversation afresh.
+priv fn reply_in_pieces(l: Link) needs { Bell, Cutter } fails { connection.service.Failure } {
+    let _ = l.until() { w => w.phase is .Ready }?
+    l.send(.Start {
+        ticket: .new(1), id: core.RequestId.new("blood-1"), start: connection.sync.ThreadStart { agent: "fake" }
+        access: .None
+        prompt: "stream 6000 100 50"
+    })
+    let .Conversation { result: .Ok(receipt), .. } = l.answer()? else { fail .Unreadable }
+    let thread = receipt.thread.clone()
+    l.open(Shown { threads: [thread.clone()] })
+    let followed = l.until() { w =>
+        w.transcripts.get_cloned(thread) is .Some(t) && t.thread.state() is .Completed
+            && t.last_turn() is .Some(last) && last.finished_at is .Some(_)
+    }?.transcripts.get_cloned(thread) ?? fail .Unreadable
+    assert Cutter.cuts() > 5
+    l.open(Shown {})
+    let _ = l.until() { w => w.transcripts.is_empty() }?
+    l.open(Shown { threads: [thread.clone()] })
+    let read = l.until() { w => w.transcripts.contains(thread) }?.transcripts.get_cloned(thread) ?? fail .Unreadable
+    assert followed == read
+}
+test "real server: a reply that is followed through broken streams ends like a fresh read" {
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, Cutting, Doorbell, connection.service.Secrets.Memory
+    } {
+        let program = connection.service.server_program()
+        if program.is_empty() { return }
+        provide { connection.service.Helper.Program(program) } {
+            on_new_server() { l => try reply_in_pieces(l) }?
+        }
+    }
 }

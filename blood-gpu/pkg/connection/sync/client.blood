@@ -8,8 +8,11 @@ struct Client { port: u16, priv token: str }
 shareable service Transport {
     /// Calls one method with exactly `body` and returns the reply's JSON.
     fn call(c: Client, method: str, body: str) -> str fails { connection.service.Failure }
-    /// Tells the refresh hints until the server ends the stream or `stop` is cancelled.
-    fn follow(c: Client, stop: std.tasks.CancelToken, tell: Pulse -> ()) fails { connection.service.Failure }
+    /// Tells what the server changes after the place `after`, until the stream ends, `tell` returns false or `stop` is
+    /// cancelled.
+    fn follow(
+        c: Client, after: str, stop: std.tasks.CancelToken, tell: Told -> bool
+    ) fails { connection.service.Failure }
 }
 
 /// HTTP on the loopback address, and so without TLS.
@@ -19,13 +22,22 @@ pub layer Transport.Http: Transport needs {
     fn call(c: Client, method: str, body: str) -> str fails { connection.service.Failure } {
         provide { http.TlsNone } { c.call(method, body)? }
     }
-    fn follow(c: Client, stop: std.tasks.CancelToken, tell: Pulse -> ()) fails { connection.service.Failure } {
+    fn follow(
+        c: Client, after: str, stop: std.tasks.CancelToken, tell: Told -> bool
+    ) fails { connection.service.Failure } {
         provide { http.TlsNone } {
-            let stream = c.subscribe()?
+            let stream = c.subscribe(after)?
             defer http.HttpStream.close(move stream)
             let parser = http.SseParser.new()
-            while (stream.next_sse_with_cancel(mut parser, stop) ?? fail .Offline) is .Some(event) {
-                if read_pulse(event) is .Some(pulse) { tell(pulse) }
+            let going = tell(.Open)
+            while going {
+                match try stream.next_sse_with_cancel(mut parser, stop) {
+                    .Ok(.Some(event)) => { going = tell(.Event { id: event.id.clone(), data: event.data.clone() }) }
+                    .Ok(.None) => { going = false }
+                    // Asking for the same place again would bring the same event.
+                    .Err(.Response { kind: .Malformed { .. }, .. }) => { going = tell(.Unreadable) }
+                    .Err(_) => fail .Offline
+                }
             }
         }
     }
@@ -56,9 +68,13 @@ fn Client.call(c: Client, method: str, body: str) -> str needs { Web } fails { c
     text
 }
 
-/// Opens the stream of refresh hints. It lives until the server or this app ends it.
-priv fn Client.subscribe(c: Client) -> http.HttpStream from {} needs { Web } fails { connection.service.Failure } {
-    let request = http.ClientRequest.get(c.url("events"))
+/// Opens the stream of changes after a place. It lives until the server or this app ends it.
+priv fn Client.subscribe(
+    c: Client, after: str
+) -> http.HttpStream from {} needs { Web } fails { connection.service.Failure } {
+    let place = ""
+    std.url.encode_component(mut place, after)
+    let request = http.ClientRequest.get(c.url("events?after=$place"))
         .with_timeout(http.ClientTimeout { headers_ms: 10_000, total_ms: 0, idle_ms: 0 })
     let reply = c.open(move request, "text/event-stream")?
     if reply.status() == 200 && (reply.header("content-type") ?? "").starts_with("text/event-stream") { return reply }

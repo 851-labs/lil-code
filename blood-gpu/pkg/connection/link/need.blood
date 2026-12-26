@@ -1,0 +1,130 @@
+/// One read of the server. It asks for what isn't known yet and can't come as a change.
+namespace connection.link
+
+/// What the next read has to cover.
+struct Need {
+    /// Everything that is visible: the lists, the sidebar, each open conversation and the branches.
+    everything: bool = false
+    /// Which folders this app added. It keeps that itself.
+    known: bool = false
+    /// Conversations that miss something.
+    threads: Vec<core.ThreadId> = []
+    /// Conversations whose next older page someone scrolled to.
+    older: Vec<core.ThreadId> = []
+    /// Conversations whose last turn moved on, so that there may be files to review.
+    reviews: Vec<core.ThreadId> = []
+    /// A project whose branches weren't read yet.
+    branches: bool = false
+}
+fn Need.is_empty(n: Need) -> bool {
+    !n.everything && !n.known && !n.branches
+        && n.threads.is_empty() && n.older.is_empty() && n.reviews.is_empty()
+}
+/// Adds a conversation that isn't in the list yet.
+fn want(mut list: Vec<core.ThreadId>, id: core.ThreadId) { if !list.contains(id) { list.push(id.clone()) } }
+
+/// What one read brought. It counts only when all of it is there.
+struct News {
+    workspace: Option<protocol.Workspace> = .None
+    known: Option<connection.service.Known> = .None
+    /// The newest pages.
+    pages: Vec<protocol.History> = []
+    gone: Vec<core.ThreadId> = []
+    older: Vec<OlderPage> = []
+    patches: Vec<connection.sync.PatchRecord> = []
+    branches: Vec<(core.ProjectId, Vec<str>)> = []
+}
+/// `end` is where it was asked to end.
+struct OlderPage { end: u64, page: protocol.History }
+
+fn Reader.read(
+    r: Reader, a: connection.sync.Api
+) -> News needs { connection.sync.Host } fails { connection.service.Failure } {
+    let news = News {}
+    if r.need.everything { news.workspace = .Some(a.workspace()?) }
+    if r.need.everything || r.need.known { news.known = .Some(a.files.known(r.view.device_id)?) }
+    for id in r.shown.threads {
+        let open = r.mirror.history(id)
+        if r.need.everything || open is .None || r.need.threads.contains(id) {
+            match move (a.newest_page(id)?) {
+                .Some(page) => {
+                    if r.lacks_review(page) && a.changes(page.thread) is .Some(patch) { news.patches.push(patch) }
+                    news.pages.push(move page)
+                }
+                .None => news.gone.push(id.clone())
+            }
+        } else if r.need.reviews.contains(id) && open is .Some(h) && r.lacks_review(h) {
+            if a.changes(h.thread) is .Some(patch) { news.patches.push(patch) }
+        }
+    }
+    for id in r.need.older {
+        if r.mirror.history(id) is .Some(h) && h.before is .Some(end) {
+            news.older.push(OlderPage { end, page: a.transcript(id, .Some(end))? })
+        }
+    }
+    for id in r.shown.projects {
+        if r.need.everything || !r.view.branches.contains(id) { news.branches.push((id.clone(), a.branches(id))) }
+    }
+    news
+}
+
+/// Nothing when the conversation is gone.
+priv fn connection.sync.Api.newest_page(
+    a: connection.sync.Api
+    id: core.ThreadId
+) -> Option<protocol.History> needs { connection.sync.Host } fails { connection.service.Failure } {
+    match move (try a.transcript(id, .None)) {
+        .Ok(page) => .Some(page)
+        .Err(f) => if f.is_code("not_found") { .None } else { fail f }
+    }
+}
+
+/// Whether the last turn has ended and may have changed files.
+fn can_have_review(h: protocol.History) -> bool {
+    let t = h.thread
+    let .Some(last) = h.last_turn() else { return false }
+    t.project_id is .Some(_) && !t.is_active() && t.granted() is .Some(.ReadOnly | .Ask)
+        && last.turn_id == t.turn_id && last.access == t.access
+}
+/// A saved review never changes, so one is enough.
+priv fn Reader.lacks_review(r: Reader, h: protocol.History) -> bool {
+    can_have_review(h) && !(
+        r.view.changes.get_view(h.thread.thread_id) is .Some(p) && p.turn_id == h.thread.turn_id && p.available
+    )
+}
+
+/// Takes over what a read brought. Changes that arrive meanwhile are applied on top of it.
+fn Reader.adopt(mut r: Reader, move news: News, pass: u64) {
+    if move news.workspace is .Some(w) {
+        r.mirror.workspace = w
+        r.view.pass = pass
+    }
+    if move news.known is .Some(k) { r.view.known = k }
+    for page in news.pages { r.mirror.show(page.clone()) }
+    for id in news.gone { r.mirror.close(id) }
+    for o in news.older { r.mirror.lengthen(o.page, o.end) }
+    for p in news.patches { r.view.changes.insert(p.thread_id.clone(), p.clone()) }
+    for (id, names) in news.branches { r.view.branches.insert(id.clone(), names.clone()) }
+    r.need = Need {}
+    r.view.phase = .Ready
+}
+
+/// What the windows get.
+fn Reader.look(r: Reader) -> Snapshot {
+    let w = r.mirror.workspace
+    let next = r.view.clone()
+    next.projects = w.projects.clone()
+    next.accounts = w.accounts.clone()
+    next.agents = w.agents.clone()
+    next.threads = w.threads.clone()
+    if w.sidebar is .Some(s) { next.sidebar = s.clone() }
+    next.changes = Map.new()
+    for h in r.mirror.open {
+        let id = h.thread.thread_id
+        if can_have_review(h) && r.view.changes.get_view(id) is .Some(p) && p.turn_id == h.thread.turn_id {
+            next.changes.insert(id.clone(), p.to_owned())
+        }
+        next.transcripts.insert(id.clone(), h.clone())
+    }
+    next
+}

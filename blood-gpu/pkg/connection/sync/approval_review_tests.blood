@@ -4,7 +4,7 @@ namespace connection.sync
 layer connection.sync.Transport.Fixed(move text: str): connection.sync.Transport {
     fn call(c: Client, method: str, body: str) -> str fails { connection.service.Failure } { text.clone() }
     fn follow(
-        c: connection.sync.Client, stop: std.tasks.CancelToken, tell: connection.sync.Pulse -> ()
+        c: connection.sync.Client, after: str, stop: std.tasks.CancelToken, tell: connection.sync.Told -> bool
     ) fails { connection.service.Failure } { fail .Offline }
 }
 

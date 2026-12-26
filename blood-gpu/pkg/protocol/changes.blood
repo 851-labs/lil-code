@@ -29,6 +29,22 @@ namespace protocol
     Unknown
 }
 
+/// The conversation that this changes. A removal inside of one names only what is gone.
+pub fn Change.thread(c: Change) -> Option<core.ThreadId> {
+    match c {
+        .Text(piece) => .Some(piece.thread_id.clone())
+        .Thread(thread) => .Some(thread.thread_id.clone())
+        .Turn(turn) => .Some(turn.thread_id.clone())
+        .Entry { thread_id, .. } | .Approval { thread_id, .. } | .Question { thread_id, .. } => .Some(thread_id.clone())
+        .RemovedThread(id) => .Some(id.clone())
+        .Project { .. } | .Account(_) | .Sidebar(_) | .RemovedProject(_) | .RemovedAccount(_) | .RemovedTurn(_)
+        | .RemovedEntry(_) | .Unknown => .None
+    }
+}
+fn Change.changes_project(c: Change, id: core.ProjectId) -> bool {
+    c is .Project { project, .. } && project.project_id == id || c is .RemovedProject(gone) && gone == id
+}
+
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
 pub struct TextPiece {

@@ -7,7 +7,7 @@ fn thread_json(status: str) -> str { THREAD.replace("STATUS", status) }
 
 /// A page of numbered turns with one message each.
 fn page(first: u64, last: u64, before: Option<u64>, text: str) -> History fails { std.json.Bad } {
-    let h = History { sequence: 9, thread: std.json.decode<Thread>(thread_json("running"))?, before }
+    let h = History { thread: std.json.decode<Thread>(thread_json("running"))?, before }
     for n in first..=last {
         let turn = Turn {
             thread_id: .new("t"), owner_id: "d", turn_id: .new("u$n"), number: n, started_at: 0
@@ -25,14 +25,18 @@ fn page_json(h: History) -> str {
     let raw: Vec<RawEntry> = []
     for t in h.turns {
         for e in t.entries {
-            let text = if e.block is .Prompt(text) { std.json.encode(text) } else { "null" }
+            let (role, text) = match e.block {
+                .Prompt(text) => ("user", std.json.encode(text))
+                .Reply(text) => ("assistant", std.json.encode(text))
+                _ => ("system", "null")
+            }
             let (turn, id) = (std.json.encode(e.turn_id), std.json.encode(e.entry_id))
             let place = "\"threadId\":\"t\",\"turnId\":$turn,\"entryId\":$id,\"position\":${e.position}"
-            raw.push(RawEntry { json: "{$place,\"kind\":\"message\",\"role\":\"user\",\"text\":$text}" })
+            raw.push(RawEntry { json: "{$place,\"kind\":\"message\",\"role\":\"$role\",\"text\":$text}" })
         }
     }
     std.json.encode(Page {
-        sequence: h.sequence, thread: h.thread.clone(), turns: [t.turn.clone() for t in h.turns], entries: raw
+        thread: h.thread.clone(), turns: [t.turn.clone() for t in h.turns], entries: raw
         question: h.question.clone(), pending: h.pending.clone(), before: h.before
     })
 }

@@ -34,6 +34,41 @@ priv fn closed_port() -> u16 needs { std.sys.Net } fails { std.sys.IoError } {
 }
 fn http_reply(status: str, body: str) -> str { "HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\n\r\n$body" }
 
+/// What a stream that sends `body` tells before it ends, and the request as it arrived.
+priv fn stream_of(body: str) -> (str, str) needs { Transport, std.sys.Net, std.tasks.Tasks } fails {
+    connection.service.Failure, std.sys.IoError
+} {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    defer std.sys.Net.close(move listener) ?? ()
+    let c = Client.new("http://127.0.0.1:${std.sys.Net.local_port(listener)?}", "secret-token")?
+    let reply = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n$body"
+    scope {
+        let server = fork { answer_once(listener, "\r\n\r\n", reply) ?? "" }
+        let told: Vec<str> = []
+        let ended = try Transport.follow(c, "i&1.7", std.tasks.scope_token()) { t => {
+            told.push(match t {
+                .Open => "open"
+                .Event { id, data } => "$id=$data"
+                .Unreadable => "unreadable"
+            })
+            told.len() < 4
+        } }
+        let request = std.tasks.Task.join_ok(move server)
+        ended?
+        (std.text.join(told, " "), request)
+    }
+}
+
+test "a stream starts after its place, skips comments and ends when it is told to" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Transport.Http } {
+        let events = ": hello\n\nevent: text\ndata: a\n\n:\n\nid: i.8\ndata: b\n\n"
+        let (told, request) = stream_of(events)?
+        assert told == "open =a i.8=b" && request.starts_with("GET /v1/events?after=i%261.7 HTTP/1.1\r\n")
+        let (cut, _) = stream_of("$events${events}data: never\n\n")?
+        assert cut == "open =a i.8=b i.8=a"
+    }
+}
+
 test "a call sends the token and the exact body" {
     provide { std.sys.Host, std.tasks.PoolTasks, http.TlsNone } {
         let (result, seen) = exchange(http_reply("200 OK", "{\"threads\":[]}"))?
@@ -80,6 +115,6 @@ test "a client accepts only a loopback address and a printable token" {
 layer NoServer: Transport {
     fn call(c: Client, method: str, body: str) -> str fails { connection.service.Failure } { fail .Offline }
     fn follow(
-        c: Client, stop: std.tasks.CancelToken, tell: Pulse -> ()
+        c: Client, after: str, stop: std.tasks.CancelToken, tell: Told -> bool
     ) fails { connection.service.Failure } { fail .Offline }
 }

@@ -100,7 +100,7 @@ test "real server: a message that was saved but never sent goes out later as it 
                 ticket: .new(2), id: core.RequestId.new("kept-request-1"), start, access: .None, prompt: "changed"
             })
             assert again is .Conversation { result: .Ok(receipt), .. } && receipt.thread == thread
-            assert after.threads()?.len() == 1 && after.transcript(thread, .None)?.turns.len() == 1
+            assert after.workspace()?.threads.len() == 1 && after.transcript(thread, .None)?.turns.len() == 1
         }
     }
 }

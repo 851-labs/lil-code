@@ -1,4 +1,4 @@
-/// Everything this app has read from its server. Windows share one snapshot and each shows
+/// Everything this app knows of its server. Windows share one snapshot and each shows
 /// its part of it.
 namespace connection.link
 
@@ -17,7 +17,7 @@ pub enum Phase {
 pub struct Snapshot {
     /// Orders the snapshots of one connection.
     pub generation: u64 = 0
-    /// The read that the lists and the sidebar come from. A snapshot that is published again keeps it.
+    /// The last read of the lists and the sidebar. Changes since then are in them as well.
     pub pass: u64 = 0
     pub phase: Phase = Phase.Connecting
     pub device_id: str = ""
@@ -75,127 +75,3 @@ pub fn Snapshot.question(w: Snapshot, id: core.ThreadId) -> Option<protocol.Ques
 }
 
 pub fn Snapshot.offers(w: Snapshot, command: connection.sync.Command) -> bool { w.commands.contains(command) }
-
-/// What the next read has to cover.
-struct Need {
-    /// Everything that is visible: the lists and each open conversation.
-    everything: bool = false
-    /// Conversations of these projects, besides the lists.
-    projects: Vec<core.ProjectId> = []
-    /// Conversations that were just opened.
-    threads: Vec<core.ThreadId> = []
-    /// Conversations whose next older page someone scrolled to.
-    older: Vec<core.ThreadId> = []
-    /// A project whose branches weren't read yet.
-    branches: bool = false
-}
-fn Need.is_empty(n: Need) -> bool {
-    !n.everything && !n.branches && n.projects.is_empty() && n.threads.is_empty() && n.older.is_empty()
-}
-
-priv fn Need.covers(n: Need, t: core.ThreadId, project: Option<core.ProjectId>) -> bool {
-    n.everything || n.threads.contains(t) || n.older.contains(t) || project is .Some(p) && n.projects.contains(p)
-}
-
-/// The pass over the server with this number. Only a complete pass becomes a snapshot.
-fn Snapshot.read(
-    w: Snapshot
-    a: connection.sync.Api
-    shown: Shown
-    need: Need
-    pass: u64
-) -> Snapshot needs { connection.sync.Host } fails { connection.service.Failure } {
-    let lists = if need.everything || !need.projects.is_empty() {
-        Snapshot {
-            projects: a.projects()?, known: a.files.known(w.device_id)?, accounts: a.accounts()?
-            agents: a.agents()?, threads: a.threads()?, sidebar: a.sidebar()?, pass
-        }
-    } else {
-        Snapshot {
-            projects: w.projects.clone(), known: w.known.clone(), accounts: w.accounts.clone()
-            agents: w.agents.clone(), threads: w.threads.clone(), sidebar: w.sidebar.clone(), pass: w.pass
-        }
-    }
-    let next = Snapshot {
-        generation: w.generation, phase: .Ready, device_id: w.device_id.clone(), client_id: w.client_id.clone()
-        commands: w.commands.clone(), ..lists
-    }
-    for id in shown.threads {
-        let project: Option<core.ProjectId> = if next.thread(id) is .Some(t) { t.project_id.clone() } else { .None }
-        if w.transcripts.contains(id) && !need.covers(id, project) {
-            next.keep(w, id)
-            continue
-        }
-        let .Some(page) = a.open_transcript(id, w.transcripts.get_view(id), need.older.contains(id))? else { continue }
-        if a.review(page, w.changes.get_view(id)) is .Some(patch) { next.changes.insert(id.clone(), patch) }
-        next.transcripts.insert(id.clone(), move page)
-    }
-    for id in shown.projects {
-        if !need.everything && w.branches.get_view(id) is .Some(old) {
-            next.branches.insert(id.clone(), old.to_owned())
-        } else {
-            next.branches.insert(id.clone(), a.branches(id))
-        }
-    }
-    next
-}
-/// Takes over what the snapshot before knows about an open conversation.
-priv fn Snapshot.keep(mut w: Snapshot, before: Snapshot, id: core.ThreadId) {
-    if before.transcripts.get_view(id) is .Some(page) { w.transcripts.insert(id.clone(), page.to_owned()) }
-    if before.changes.get_view(id) is .Some(patch) { w.changes.insert(id.clone(), patch.to_owned()) }
-}
-
-/// The files that the last turn changed, once it has ended. A saved review never changes.
-priv fn connection.sync.Api.review(
-    a: connection.sync.Api
-    page: protocol.History
-    old: Option<view connection.sync.PatchRecord>
-) -> Option<connection.sync.PatchRecord> needs { connection.sync.Host } {
-    let t = page.thread
-    let .Some(last) = page.last_turn() else { return .None }
-    if t.project_id is .None || t.is_active() || !(t.granted() is .Some(.ReadOnly | .Ask)) { return .None }
-    if last.turn_id != t.turn_id || last.access != t.access { return .None }
-    if old is .Some(o) && o.turn_id == t.turn_id && o.available { return .Some(o.to_owned()) }
-    a.changes(t)
-}
-
-/// Nothing when the conversation is gone. The newest page is always read last, so that an older
-/// page can't bring back an earlier head.
-priv fn connection.sync.Api.open_transcript(
-    a: connection.sync.Api
-    id: core.ThreadId
-    old: Option<view protocol.History>
-    older: bool
-) -> Option<protocol.History> needs { connection.sync.Host } fails { connection.service.Failure } {
-    let .Some(known) = old else { return a.newest_page(id)? }
-    if older && known.before is .Some(cursor) {
-        let page = a.transcript(id, .Some(cursor))?
-        if !page.thread.is_same(known.thread) || page.sequence < known.sequence { fail .Unreadable }
-        let longer = known.to_owned()
-        longer.add_older(page)
-        longer.sequence = page.sequence
-        let .Some(head) = a.newest_page(id)? else { return .None }
-        return .Some(joined(head, longer)?)
-    }
-    let .Some(head) = a.newest_page(id)? else { return .None }
-    .Some(joined(head, known)?)
-}
-priv fn connection.sync.Api.newest_page(
-    a: connection.sync.Api
-    id: core.ThreadId
-) -> Option<protocol.History> needs { connection.sync.Host } fails { connection.service.Failure } {
-    match move (try a.transcript(id, .None)) {
-        .Ok(page) => .Some(page)
-        .Err(f) => if f.is_code("not_found") { .None } else { fail f }
-    }
-}
-/// The newest page with the older turns that `known` has.
-priv fn joined(
-    move head: protocol.History
-    known: protocol.History
-) -> protocol.History fails { connection.service.Failure } {
-    // A conversation that was moved to another account or project starts afresh.
-    if !head.thread.is_same(known.thread) { return head }
-    if head.sequence < known.sequence { fail .Unreadable }
-    head.after(known)
-}

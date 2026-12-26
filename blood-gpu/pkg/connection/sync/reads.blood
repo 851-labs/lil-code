@@ -4,7 +4,6 @@ namespace connection.sync
 @derive(std.Json) pub struct Threads { pub threads: Vec<protocol.Thread> }
 @derive(std.Json) struct Projects { projects: Vec<protocol.Project> }
 @derive(std.Json) pub struct Accounts { pub accounts: Vec<protocol.Account> }
-@derive(std.Json) struct Agents { agents: Vec<protocol.Agent> }
 
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
@@ -14,22 +13,10 @@ pub struct TranscriptQuery { pub thread_id: core.ThreadId, @std.Json(omit_empty:
 fn Api.current(a: Api) -> ClientRecord needs { Host } fails { connection.service.Failure } {
     a.read<ClientRecord>(Method { name: "client.current", grant: "discover", mutation: false }, "{}")?
 }
-/// Every conversation, archived ones too.
-fn Api.threads(a: Api) -> Vec<protocol.Thread> needs { Host } fails { connection.service.Failure } {
-    a.read<Threads>(read("thread.list"), "{\"includeArchived\":true}")?.threads
-}
-fn Api.projects(a: Api) -> Vec<protocol.Project> needs { Host } fails { connection.service.Failure } {
-    a.read<Projects>(read("project.list"), "{}")?.projects
-}
-fn Api.accounts(a: Api) -> Vec<protocol.Account> needs { Host } fails { connection.service.Failure } {
-    a.read<Accounts>(read("account.list"), "{}")?.accounts
-}
-/// The agents the server knows. It doesn't ask them whether they are signed in.
-fn Api.agents(a: Api) -> Vec<protocol.Agent> needs { Host } fails { connection.service.Failure } {
-    a.read<Agents>(read("agent.list"), "{}")?.agents
-}
-fn Api.sidebar(a: Api) -> protocol.Sidebar needs { Host } fails { connection.service.Failure } {
-    a.read<protocol.Sidebar>(read("sidebar.read"), "{}")?
+/// Everything but the insides of conversations, archived ones too. The server doesn't ask the agents whether they are
+/// signed in.
+fn Api.workspace(a: Api) -> protocol.Workspace needs { Host } fails { connection.service.Failure } {
+    a.read<protocol.Workspace>(read("workspace.read"), "{}")?
 }
 
 @derive(std.Json) struct Branches { branches: Vec<BranchRecord> }
