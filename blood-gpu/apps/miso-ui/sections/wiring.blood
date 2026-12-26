@@ -173,6 +173,14 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            group: "Content", id: "lists", title: "Lists", symbol: .ListBullet
+            note: "Any number of rows. Shift and Command choose more, and letters go to a name."
+            words: "virtual rows selection multiple headers drag"
+            draw: { l, w, p, mut v =>
+                v.scope("lists", LiveMsg.Lists) { mut v => lists.draw(l.lists, w, p, mut v) }
+            }
+        }
+        Section {
             group: "Content", id: "symbols", title: "Symbols", symbol: .StarSquareOnSquare
             note: "SF Symbols in the sizes the kit uses, and the marks of the harnesses."
             words: "icons logos sf"
@@ -284,6 +292,7 @@ struct Live {
     scrolling: scrolling.State = scrolling.State {}
     materials: materials.State = materials.State {}
     glass: glass.State = glass.State {}
+    lists: lists.State = lists.start()
     symbols: symbols.State = symbols.State {}
     images: images.State = images.State {}
     composer: composer.State = composer.start()
@@ -317,6 +326,7 @@ enum LiveMsg {
     Scrolling(scrolling.Msg)
     Materials(materials.Msg)
     Glass(glass.Msg)
+    Lists(lists.Msg)
     Symbols(symbols.Msg)
     Images(images.Msg)
     Composer(composer.Msg)
@@ -337,6 +347,7 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
     v.scope("palette", LiveMsg.Palette) { mut v => palette.draw_over(l.palette, p, mut v) }
     v.scope("dialogs", LiveMsg.Dialogs) { mut v => dialogs.draw_over(l.dialogs, p, mut v) }
     v.scope("navigation", LiveMsg.Navigation) { mut v => navigation.draw_over(l.navigation, p, mut v) }
+    v.scope("lists", LiveMsg.Lists) { mut v => lists.draw_over(l.lists, p, mut v) }
     v.scope("images", LiveMsg.Images) { mut v => images.draw_over(l.images, p, mut v) }
     v.scope("composer", LiveMsg.Composer) { mut v => composer.draw_over(l.composer, p, mut v) }
 }
@@ -363,6 +374,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Scrolling(m) => cmds.scope(LiveMsg.Scrolling) { mut c => scrolling.on(mut l.scrolling, move m, mut c) }
         .Materials(m) => cmds.scope(LiveMsg.Materials) { mut c => materials.on(mut l.materials, move m, mut c) }
         .Glass(m) => cmds.scope(LiveMsg.Glass) { mut c => glass.on(mut l.glass, move m, mut c) }
+        .Lists(m) => cmds.scope(LiveMsg.Lists) { mut c => lists.on(mut l.lists, move m, mut c) }
         .Symbols(m) => cmds.scope(LiveMsg.Symbols) { mut c => symbols.on(mut l.symbols, move m, mut c) }
         .Images(m) => cmds.scope(LiveMsg.Images) { mut c => images.on(mut l.images, move m, mut c) }
         .Composer(m) => cmds.scope(LiveMsg.Composer) { mut c => composer.on(mut l.composer, move m, mut c) }

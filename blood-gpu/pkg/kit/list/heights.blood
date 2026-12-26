@@ -1,0 +1,48 @@
+/// Where the rows of a long list are. Only this knows whether they are all as tall as each other.
+namespace kit.list
+
+pub enum Heights {
+    Same { h: f32, count: u64 }
+    /// The top of every row, and the bottom of the last.
+    Own(Vec<f32>)
+}
+
+/// Rows of these heights.
+pub fn Heights.of(heights: [f32]) -> Heights {
+    let tops = Vec.with_capacity<f32>(heights.len() + 1)
+    let y: f32 = 0.0
+    tops.push(y)
+    for h in heights {
+        y += h
+        tops.push(y)
+    }
+    .Own(move tops)
+}
+pub fn Heights.count(s: Heights) -> u64 {
+    match s { .Same { count, .. } => count, .Own(tops) => tops.len().saturating_sub(1) }
+}
+/// The top of a row. That of the row after the last is where the content ends.
+pub fn Heights.top(s: Heights, row: u64) -> f32 {
+    match s { .Same { h, .. } => h * row.to_f32(), .Own(tops) => if tops.is_empty() { 0.0 } else { tops[row] } }
+}
+pub fn Heights.height(s: Heights, row: u64) -> f32 {
+    match s { .Same { h, .. } => h, .Own(tops) => tops[row + 1] - tops[row] }
+}
+pub fn Heights.all(s: Heights) -> f32 { s.top(s.count()) }
+/// The row at `y`, the first one above them and the last one below.
+pub fn Heights.at(s: Heights, y: f32) -> u64 {
+    let n = s.count()
+    if n == 0 || y <= 0.0 { return 0 }
+    match s {
+        .Same { h, .. } => std.num.min((y / h).to_u64(), n - 1)
+        .Own(tops) => {
+            let low: u64 = 0
+            let high = n
+            while high - low > 1 {
+                let mid = (low + high) / 2
+                if tops[mid] <= y { low = mid } else { high = mid }
+            }
+            low
+        }
+    }
+}

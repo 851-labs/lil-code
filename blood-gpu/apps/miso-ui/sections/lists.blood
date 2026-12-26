@@ -1,0 +1,165 @@
+/// Lists: one with groups whose rows are chosen together and dragged, a very long one, and an empty one.
+namespace miso_ui.lists
+
+pub enum Msg {
+    Plants(kit.list.Msg), Long(kit.list.Msg), None(kit.list.Msg), Carry(kit.reorder.CarryMsg), Middle, Remove
+}
+
+pub struct State {
+    plants: kit.list.State
+    items: Vec<kit.list.Item>
+    long: kit.list.State
+    none: kit.list.State
+    carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    said: str = "One is chosen."
+}
+
+const W: f32 = 270.0
+const H: f32 = 264.0
+priv const MANY: u64 = 50_000
+
+pub fn start() -> State {
+    let s = State {
+        plants: kit.list.State.new("Garden", many: true, drags: true, empty: "Nothing Grows Here")
+        items: [
+            kit.list.Item.header("beds", "Raised Beds")
+            kit.list.Item { detail: "6 plants", ..kit.list.Item.new("tomato", "Tomatoes", .Tag) }
+            kit.list.Item { detail: "12 plants", ..kit.list.Item.new("lettuce", "Lettuce", .Tag) }
+            kit.list.Item.new("carrot", "Carrots", .Tag)
+            kit.list.Item { note: "Not before the last frost", ..kit.list.Item.new("basil", "Basil", .Clock) }
+            kit.list.Item.header("trees", "Trees")
+            kit.list.Item.new("apple", "Apple", .Tag)
+            kit.list.Item.new("pear", "Pear", .Tag)
+            kit.list.Item { kind: .Off, detail: "Next year", ..kit.list.Item.new("plum", "Plum", .Tag) }
+            kit.list.Item.header("pots", "Pots")
+            kit.list.Item.new("mint", "Mint", .Tag)
+            kit.list.Item.new("lemon", "Lemon", .Tag)
+        ]
+        long: kit.list.State.new("Entries"), none: kit.list.State.new("Results", empty: "No Results")
+    }
+    s.plants.show(s.items.clone())
+    s.plants.choose("lettuce", 0)
+    s.long.show([kit.list.Item { detail: "${i + 1}", ..kit.list.Item.new("$i", "Entry ${i + 1}") } for i in 0..MANY])
+    s
+}
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    miso_ui.shelf(mut v, "Groups", 26.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: miso_ui.shelf_width(w), h: H, gap: 24.0 }
+        f.slot(mut v, W) { mut v =>
+            well(mut v, p, H) { mut v =>
+                v.scope("list", |move m: kit.list.Msg| -> Msg { .Plants(move m) }) { mut v =>
+                    s.plants.draw(p, mut v, W, H)
+                    s.plants.draw_drops(s.carry, p, mut v, W)
+                }
+            }
+        }
+        if f.x + W > f.w { f.line(150.0) }
+        f.slot(mut v, W) { mut v => v.col("help", ui.Box { gap: 6.0 }) { mut v =>
+            for (key, words) in [
+                ("one", "Shift chooses a range, Command one more."), ("two", "Drag what is chosen to another place.")
+                ("three", "Type the start of a name to go there."), ("four", "Right-click a row for its menu.")
+            ] {
+                miso_ui.say(mut v, key, words, 0.0, kit.Text.Body.font(), p.secondary)
+            }
+            v.spacer("gap", .Fixed(1.0), .Fixed(8.0))
+            miso_ui.say(mut v, "said", s.said, W, kit.Text.Headline.font(), p.label)
+            let off = kit.Use { enabled: !s.plants.chosen().is_empty() }
+            kit.button(mut v, "remove", "Remove", kit.Button { use: off }, p, .Remove)
+        } }
+    }
+    miso_ui.shelf(mut v, "50,000 rows", 26.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: miso_ui.shelf_width(w), h: 200.0, gap: 24.0 }
+        f.slot(mut v, W) { mut v =>
+            well(mut v, p, 200.0) { mut v =>
+                v.scope("list", |move m: kit.list.Msg| -> Msg { .Long(move m) }) { mut v =>
+                    s.long.draw(p, mut v, W, 200.0)
+                }
+            }
+        }
+        f.slot(mut v, 160.0) { mut v =>
+            kit.button(mut v, "middle", "Go to Entry 25,000", kit.Button {}, p, .Middle)
+        }
+    }
+    miso_ui.shelf(mut v, "Empty", 26.0, w, p) { mut v =>
+        well(mut v, p, 90.0) { mut v =>
+            v.scope("list", |move m: kit.list.Msg| -> Msg { .None(move m) }) { mut v => s.none.draw(p, mut v, W, 90.0) }
+        }
+    }
+}
+/// The edge and the background of a list.
+@inline
+priv fn well(mut v: ui.View<Msg>, p: kit.Palette, h: f32, body: |mut ui.View<Msg>| -> ()) {
+    let look = v.style(ui.Style {
+        bg: .Some(p.content), radius: kit.RADIUS_ROW, clip_children: true, border_w: 1.0, border: .Some(p.separator)
+    })
+    let g = v.open_stack("well", ui.Box { w: .Fixed(W), h: .Fixed(h), style: look })
+    body(mut v)
+    v.end(move g)
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("hand", |move m: kit.list.Msg| -> Msg { .Plants(move m) }) { mut v =>
+        s.plants.draw_carried(s.carry, p, mut v)
+    }
+    s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Plants(m) => {
+            let out = cmds.scope(|move m: kit.list.Msg| -> Msg { .Plants(move m) }) { mut c =>
+                s.plants.on(move m, mut c)
+            }
+            if move out is .Some(o) { s.heed(move o, mut cmds) }
+        }
+        .Long(m) => {
+            let _ = cmds.scope(|move m: kit.list.Msg| -> Msg { .Long(move m) }) { mut c => s.long.on(move m, mut c) }
+        }
+        .None(m) => {
+            let _ = cmds.scope(|move m: kit.list.Msg| -> Msg { .None(move m) }) { mut c => s.none.on(move m, mut c) }
+        }
+        .Carry(m) => s.carry.on(move m, mut cmds)
+        .Middle => s.long.choose("${MANY / 2 - 1}", cmds.now())
+        .Remove => {
+            let gone = s.plants.chosen()
+            s.items.retain({ i => !gone.contains(i.id) })
+            s.plants.show(s.items.clone())
+            s.said = "Nothing is chosen."
+        }
+    }
+}
+fn State.heed(mut s: State, move out: kit.list.Out, mut cmds: ui.Cmds<Msg>) {
+    match move out {
+        .Chose { .. } => {
+            let n = s.plants.chosen().len()
+            s.said = if n == 0 { "Nothing is chosen." } else if n == 1 { "One is chosen." } else { "$n are chosen." }
+        }
+        .Opened(id) => s.said = "$id was opened."
+        .Menu(id) => if id is .Some(_) {
+            let m = ui.Menu.new<Msg>()
+            m.item("Remove", .Remove)
+            kit.menu_symbol(mut m, .Trash)
+            cmds.context_menu(move m)
+        }
+        .Carry(m) => s.carry.on(move m, mut cmds)
+        .Dropped { before } => {
+            let _ = s.carry.take()
+            let chosen = s.plants.chosen()
+            let (taken, rest): (Vec<kit.list.Item>, Vec<kit.list.Item>) = ([], [])
+            let at: Option<u64> = .None
+            for i in s.items {
+                // Rows that move too can't say where. The next one that stays does.
+                if at is .None && before == .Some(i.id.clone()) { at = .Some(rest.len()) }
+                if chosen.contains(i.id) { taken.push(i.clone()) } else { rest.push(i.clone()) }
+            }
+            let to = at ?? rest.len()
+            for i in move taken {
+                kit.reorder.put_item(mut rest, to, move i)
+                to += 1
+            }
+            s.items = move rest
+            s.plants.show(s.items.clone())
+        }
+    }
+}

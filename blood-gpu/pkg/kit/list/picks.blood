@@ -1,0 +1,125 @@
+/// Which rows of a long list are chosen, by the rules of the Finder. A row is only a number here, and what is
+/// chosen is kept as runs of them, so choosing all of 50,000 rows costs no more than choosing one.
+namespace kit.list
+
+/// Rows from `from` up to `to`, without `to`.
+@derive(Copy, Eq) struct Run { from: u64, to: u64 }
+
+pub struct Picks {
+    /// More than one row can be chosen.
+    priv many: bool = false
+    /// In order, and none touches the next.
+    priv runs: Vec<Run> = []
+    /// What stays chosen while Shift stretches a run from `anchor`.
+    priv kept: Vec<Run> = []
+    priv anchor: Option<u64> = .None
+    /// Where the arrow keys go on from.
+    priv cursor: Option<u64> = .None
+}
+
+pub fn Picks.new(many: bool) -> Picks { Picks { many } }
+pub fn Picks.has(s: Picks, row: u64) -> bool { s.runs.any({ r => row >= r.from && row < r.to }) }
+/// How many rows are chosen. Headers in the middle of a run count too.
+pub fn Picks.count(s: Picks) -> u64 {
+    let n: u64 = 0
+    for r in s.runs { n += r.to - r.from }
+    n
+}
+pub fn Picks.at(s: Picks) -> Option<u64> { s.cursor }
+/// The chosen rows, from the top.
+pub fn Picks.rows(s: Picks) -> Vec<u64> {
+    let out = Vec.with_capacity<u64>(s.count())
+    for r in s.runs { for i in r.from..r.to { out.push(i) } }
+    out
+}
+
+/// Chooses `row` and nothing else.
+pub fn Picks.only(mut s: Picks, row: u64) {
+    s.runs = [Run { from: row, to: row + 1 }]
+    s.kept = []
+    s.anchor = .Some(row)
+    s.cursor = .Some(row)
+}
+pub fn Picks.clear(mut s: Picks) {
+    s.runs = []
+    s.kept = []
+    s.anchor = .None
+}
+pub fn Picks.all(mut s: Picks, count: u64) {
+    if !s.many || count == 0 { return }
+    s.runs = [Run { from: 0, to: count }]
+    s.kept = []
+    s.anchor = .Some(0)
+    if s.cursor is .None { s.cursor = .Some(0) }
+}
+/// Adds the row or takes it out, as Command does.
+fn Picks.toggle(mut s: Picks, row: u64) {
+    let had = s.has(row)
+    let one = Run { from: row, to: row + 1 }
+    s.kept = without(s.runs, one)
+    s.runs = if had { without(s.runs, one) } else { with(s.runs, one) }
+    s.anchor = .Some(row)
+    s.cursor = .Some(row)
+}
+/// Chooses everything between the anchor and `row`, as Shift does. Going back lets go of what it had taken.
+fn Picks.stretch(mut s: Picks, row: u64) {
+    if !s.many { return s.only(row) }
+    let from = s.anchor ?? s.cursor ?? row
+    s.anchor = .Some(from)
+    s.runs = with(s.kept, Run { from: std.num.min(from, row), to: std.num.max(from, row) + 1 })
+    s.cursor = .Some(row)
+}
+/// What a press with `mods` does.
+fn Picks.press(mut s: Picks, row: u64, mods: ui.Mods) {
+    if s.many && mods.shift { s.stretch(row) } else if s.many && mods.cmd { s.toggle(row) } else { s.only(row) }
+}
+
+/// The rows have other numbers now: `to` says which, or that a row is gone.
+pub fn Picks.moved(mut s: Picks, to: |u64| -> Option<u64>) {
+    s.runs = carried(s.runs, to)
+    s.kept = carried(s.kept, to)
+    s.anchor = match s.anchor { .Some(i) => to(i), .None => .None }
+    s.cursor = match s.cursor { .Some(i) => to(i), .None => .None }
+}
+priv fn carried(runs: [Run], to: |u64| -> Option<u64>) -> Vec<Run> {
+    let rows: Vec<u64> = []
+    for r in runs { for i in r.from..r.to { if to(i) is .Some(k) { rows.push(k) } } }
+    rows.sort()
+    let out: Vec<Run> = []
+    for i in rows {
+        let n = out.len()
+        if n > 0 && out[n - 1].to >= i { out[n - 1].to = i + 1 } else { out.push(Run { from: i, to: i + 1 }) }
+    }
+    out
+}
+
+priv fn with(runs: [Run], more: Run) -> Vec<Run> {
+    let out: Vec<Run> = []
+    let new = more
+    let placed = false
+    for r in runs {
+        if r.to < new.from {
+            out.push(r)
+        } else if r.from > new.to {
+            if !placed { out.push(new) }
+            placed = true
+            out.push(r)
+        } else {
+            new = Run { from: std.num.min(r.from, new.from), to: std.num.max(r.to, new.to) }
+        }
+    }
+    if !placed { out.push(new) }
+    out
+}
+priv fn without(runs: [Run], less: Run) -> Vec<Run> {
+    let out: Vec<Run> = []
+    for r in runs {
+        if r.to <= less.from || r.from >= less.to {
+            out.push(r)
+            continue
+        }
+        if r.from < less.from { out.push(Run { from: r.from, to: less.from }) }
+        if r.to > less.to { out.push(Run { from: less.to, to: r.to }) }
+    }
+    out
+}
