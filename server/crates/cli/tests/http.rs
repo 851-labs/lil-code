@@ -1026,6 +1026,14 @@ async fn cancel_and_recover_interrupted_work_without_redispatch() {
 
     let second = server.ok("turn.start", follow.clone()).await;
     let before = events.until(&server, &second, waiting_text).await;
+    // Text is saved about once a second. Nothing else writes now, so a newer
+    // revision is that save, unless it came before the read above.
+    for _ in 0..40 {
+        if server.read(&second).await["seq"] != before["seq"] {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     let mut stale = first.clone();
     stale["requestId"] = json!("stop-old-turn");
     let result = server

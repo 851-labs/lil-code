@@ -4,6 +4,7 @@
 
 - Lil Code is now Miso. It installs as a separate app with a fresh profile. Lil Code won’t update to it, and its chats and settings stay where they are.
 - Switch providers in Accounts while Miso checks for tools on your Mac.
+- Save a reply about once a second while it’s being written instead of on every piece of text, and let clients stream the new text with `/v1/events?text=true` or `miso api events --text`. If the server is killed, the last second of a reply can be lost.
 - Start a prototype of the Mac app that draws its content with Metal, in the `blood-gpu` folder. It isn’t part of the release.
 - Add Miso UI, a window in the Metal prototype with every control of the UI kit on one page.
 - Open Settings in its own window from the examples of the Metal prototype’s gallery.
