@@ -25,7 +25,7 @@ pub enum Msg { Weight(u64), Name(u64, kit.transcript.Msg) }
 pub struct State { weight: u64 = 3, names: Vec<kit.transcript.State> }
 
 pub fn start(variant: u64) -> State {
-    State { names: [kit.transcript.State.name_alone(s.resource()) for s in brand.Mark.all()] }
+    State { names: [kit.transcript.State.name_alone(s.resource()) for s in brand.Mark.values()] }
 }
 
 priv const WEIGHTS: [str; 9] = ["Ultralight", "Thin", "Light", "Regular", "Medium", "Semibold", "Bold", "Heavy", "Black"]
@@ -64,7 +64,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
             kit.Text.Callout.centered(), p.secondary
         )
     }
-    let marks = brand.Mark.all()
+    let marks = brand.Mark.values()
     for i in 0..marks.len() {
         let mark = marks[i]
         let top = HEAD + i.to_f32() * ROW

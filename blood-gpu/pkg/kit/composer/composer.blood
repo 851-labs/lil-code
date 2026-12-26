@@ -15,7 +15,7 @@ priv const AROUND: f32 = 64.0
 /// Narrower than this, short names and small gaps.
 const TIGHT: f32 = 490.0
 
-@derive(Copy, Eq, Show) pub enum Picker { Access, Harness, Model }
+@derive(Copy, Eq, Show, std.Variants) pub enum Picker { Access, Harness, Model }
 
 /// What a picker shows. `short` replaces `title` where space is tight.
 /// `help` is its tip, and `spoken` says it shorter to VoiceOver. `menu` is what it offers, and `value` its

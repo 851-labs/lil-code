@@ -109,7 +109,7 @@ pub fn AccountSetup.new(detected: Vec<ToolPath>, selection: Option<AccountChoice
         s.model = choice.model.clone()
         if !choice.is_subscription() { s.billing = .Api(ApiBilling {}) }
     } else {
-        for provider in LocalProvider.all() {
+        for provider in LocalProvider.values() {
             if !tool_path(detected, provider).is_empty() { s.provider = provider; break }
         }
     }

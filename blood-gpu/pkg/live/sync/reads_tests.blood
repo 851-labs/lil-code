@@ -33,7 +33,7 @@ test "replies skip unknown fields and keep unknown words unknown" {
     let later = thread_json("completed").replace("\"local\"", "\"cloud\"").replace("\"none\"", "\"admin\"")
     let odd = std.json.decode<ThreadRecord>(later)?
     assert odd.location.checkout() is .Unknown && odd.granted() is .None && odd.state() is .Completed
-    for access in model.conversation.Access.all() {
+    for access in model.conversation.Access.values() {
         let known = std.json.decode<ThreadRecord>(thread_json("completed").replace("\"none\"", "\"${access_name(access)}\""))?
         assert known.granted() == .Some(access)
     }

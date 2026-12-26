@@ -3,7 +3,7 @@
 /// The outlines are in the program itself, so nothing is looked up on disk.
 namespace brand
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, std.Variants)
 pub enum Mark {
     Codex, ClaudeCode, OpenCode, Acp, Cursor, Grok, Antigravity, Gemini, GitHubCopilot, Kiro
     Fx, Muse, Pi, PiAgent, OpenAI, ClaudeAI, Anthropic, Ollama, OpenRouter, OpenRouterWeb
@@ -11,12 +11,6 @@ pub enum Mark {
 /// What a mark is called: by people and by the asset catalog.
 pub struct Names { pub title: str, pub resource: str }
 
-pub fn Mark.all() -> Vec<Mark> {
-    [
-        .Codex, .ClaudeCode, .OpenCode, .Acp, .Cursor, .Grok, .Antigravity, .Gemini, .GitHubCopilot, .Kiro
-        .Fx, .Muse, .Pi, .PiAgent, .OpenAI, .ClaudeAI, .Anthropic, .Ollama, .OpenRouter, .OpenRouterWeb
-    ]
-}
 /// Keep the app's Codex and Claude Code marks. T3's provider picker also
 /// uses the OpenAI knot and the Claude star, available separately here.
 pub fn Mark.names(s: Mark) -> Names {
@@ -82,7 +76,7 @@ pub fn draw<Msg>(mut v: ui.View<Msg>, key: str, name: str, s: Mark, m: Look, col
 }
 
 test "Every mark has a width, and heavier ones are wider" {
-    for s in Mark.all() {
+    for s in Mark.values() {
         let light = s.size(48.0, ui.SYMBOL_ULTRALIGHT)
         let plain = s.size(48.0)
         let black = s.size(48.0, ui.SYMBOL_BLACK)

@@ -1,15 +1,9 @@
 namespace model.samples
 
 /// The servers shown in Settings and the gallery.
-@derive(Copy, Eq) pub enum AccessSample {
+@derive(Copy, Eq, std.Variants) pub enum AccessSample {
     Current, Older, Newer, Incompatible, MissingAccess, UnfamiliarGrant
     Denied, Offline, Update, Busy, Approval, Revoked
-}
-pub fn AccessSample.all() -> Vec<AccessSample> {
-    [
-        .Current, .Older, .Newer, .Incompatible, .MissingAccess, .UnfamiliarGrant
-        .Denied, .Offline, .Update, .Busy, .Approval, .Revoked
-    ]
 }
 pub fn AccessSample.name(s: AccessSample) -> str {
     match s {

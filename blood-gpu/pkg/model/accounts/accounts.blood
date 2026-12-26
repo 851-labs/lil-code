@@ -2,12 +2,11 @@
 namespace model.accounts
 
 /// The Mac a conversation runs on.
-@derive(Copy, Eq) pub enum Host { Mac, Mini }
+@derive(Copy, Eq, std.Variants) pub enum Host { Mac, Mini }
 
-pub fn Host.all() -> Vec<Host> { [.Mac, .Mini] }
 pub fn Host.name(h: Host) -> str { if h == Host.Mac { "This Mac" } else { "Mac mini" } }
 /// A host from the server is only a name, which can be one this app doesn't know.
-pub fn Host.find(name: str) -> Option<Host> { Host.all().find({ h => h.name() == name }) }
+pub fn Host.find(name: str) -> Option<Host> { Host.values().find({ h => h.name() == name }) }
 
 /// An account the simulated client can send with.
 @derive(Eq) pub struct Account {

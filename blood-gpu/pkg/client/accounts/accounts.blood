@@ -89,7 +89,7 @@ pub fn Accounts.draw(a: Accounts, app: model.window.App, p: kit.Palette, w: f32,
 }
 /// The title, and which Mac the connections are of.
 priv fn Accounts.head(a: Accounts, p: kit.Palette, mut v: ui.View<Msg>) {
-    let macs = model.accounts.Host.all()
+    let macs = model.accounts.Host.values()
     let titles: Vec<kit.Segment> = [kit.Segment { title: h.name() } for h in macs]
     let chosen = [macs.find_index({ h => h == a.host }) ?? 0]
     let pad = ui.Insets { left: kit.SPACE_S + kit.CELL, right: kit.SPACE_S }

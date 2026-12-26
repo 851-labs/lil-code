@@ -33,27 +33,14 @@ const SMALL_LINE: f32 = 13.0
 const SMALL_BASE: f32 = 11.0
 
 /// What a stretch of text is drawn as. It travels in `RichSpan.mark` with the flags and link below.
-@derive(Copy, Eq) pub enum Ink { Label, Secondary, Link, Keyword, String, Number, Type, Call, Added, Context }
-priv const INKS: [Ink; 10] = [.Label, .Secondary, .Link, .Keyword, .String, .Number, .Type, .Call, .Added, .Context]
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Ink { Label, Secondary, Link, Keyword, String, Number, Type, Call, Added, Context }
 const MARK_CHIP: u32 = 16
 const MARK_STRIKE: u32 = 32
 const MARK_LINK: u32 = 256
 
-fn Ink.code(i: Ink) -> u32 {
-    match i {
-        .Label => 0
-        .Secondary => 1
-        .Link => 2
-        .Keyword => 3
-        .String => 4
-        .Number => 5
-        .Type => 6
-        .Call => 7
-        .Added => 8
-        .Context => 9
-    }
-}
-fn ink_of(mark: u32) -> Ink { INKS[(mark & 15).to_u64()] }
+fn Ink.code(i: Ink) -> u32 { std.arena.Ordinal.index(i).to_u32() }
+fn ink_of(mark: u32) -> Ink { std.arena.Ordinal.of((mark & 15).to_u64()) }
 /// The link in `mark`, as an index into the document's links.
 fn link_of(mark: u32) -> Option<u32> { if mark >= MARK_LINK { .Some((mark >> 8) - 1) } else { .None } }
 

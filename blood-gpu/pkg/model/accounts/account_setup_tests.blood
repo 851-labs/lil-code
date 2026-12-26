@@ -103,7 +103,7 @@ test "a key is one word of visible ASCII" {
 priv fn allowed(s: AccountSetup) -> bool { s.api() is .Some(api) && api.allowed }
 /// Any action, whether or not the form offers it now.
 priv fn any_action(mut t: std.Tape) -> SetupAction {
-    let who = LocalProvider.all()[t.pick(LocalProvider.all().len())]
+    let who = LocalProvider.values()[t.pick(LocalProvider.values().len())]
     match t.pick(16) {
         0 => .Back
         1 => .Provider(who)

@@ -29,7 +29,7 @@ priv fn access_symbol(access: model.conversation.Access) -> kit.Symbol {
     }
 }
 priv fn access_named(name: str) -> Option<model.conversation.Access> {
-    for access in model.conversation.Access.all() { if access.name() == name { return .Some(access) } }
+    for access in model.conversation.Access.values() { if access.name() == name { return .Some(access) } }
     .None
 }
 

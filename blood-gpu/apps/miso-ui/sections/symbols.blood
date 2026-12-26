@@ -36,7 +36,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
     miso_ui.shelf(mut v, "Harnesses", 40.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 56.0, gap: 10.0 }
-        for mark in brand.Mark.all() {
+        for mark in brand.Mark.values() {
             f.slot(mut v, 88.0) { mut v => v.col("mark", ui.Box { gap: 6.0, align: .Center }) { mut v =>
                 brand.draw(
                     mut v, "mark", mark.title(), mark,

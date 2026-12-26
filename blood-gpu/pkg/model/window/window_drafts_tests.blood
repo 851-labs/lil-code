@@ -141,7 +141,7 @@ test "any order of edits, sends and answers loses no text and reuses no request"
         match turn {
             0 => d.select(id)
             1 => {
-                let access = model.conversation.Access.all()[r.below(3)]
+                let access = model.conversation.Access.values()[r.below(3)]
                 let grant = model.conversation.Grant { approvals: r.below(2) == 0, ..all }
                 let edited = d.edit(model.conversation.Input { text: "text $step", access }, id, grant)
                 assert d.input(id).text == "text $step" && d.input(id).request.is_none()

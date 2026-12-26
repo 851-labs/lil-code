@@ -6,8 +6,7 @@ namespace model.workspace
     pub id: model.SectionId, pub name: str, pub members: Vec<model.ThreadId> = []
 }
 
-@derive(Copy, Eq) pub enum SidebarGrouping { None, Project, Host }
-pub fn SidebarGrouping.all() -> Vec<SidebarGrouping> { [.None, .Project, .Host] }
+@derive(Copy, Eq, std.Variants) pub enum SidebarGrouping { None, Project, Host }
 pub fn SidebarGrouping.name(g: SidebarGrouping) -> str {
     match g { .None => "None", .Project => "Project", .Host => "Host" }
 }

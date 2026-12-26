@@ -2,15 +2,9 @@
 namespace live.sync
 
 /// What this client can ask a server to do.
-@derive(Copy, Eq, Hash) pub enum Command {
+@derive(Copy, Eq, Hash, std.Variants) pub enum Command {
     StartThread, StartTurn, Steer, Stop, Approve, Answer, Skip
     GroupSidebar, CreateSection, RenameSection, MoveSection, DeleteSection, UpdateThread
-}
-fn Command.all() -> [Command; 13] {
-    [
-        .StartThread, .StartTurn, .Steer, .Stop, .Approve, .Answer, .Skip
-        .GroupSidebar, .CreateSection, .RenameSection, .MoveSection, .DeleteSection, .UpdateThread
-    ]
 }
 /// The server's name for it, with the grant it takes.
 fn Command.method(c: Command) -> Method {

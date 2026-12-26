@@ -122,7 +122,7 @@ test "a failed discovery doesn't mean that the profile is vacant" {
     assert vacant.ensure()? == first
 }
 test "every sample explains itself" {
-    let headlines = [s.report().headline() for s in model.samples.AccessSample.all()]
+    let headlines = [s.report().headline() for s in model.samples.AccessSample.values()]
     assert headlines == [
         "Connected", "Limited features", "Read only", "Incompatible server", "Read only", "Read only"
         "Access denied", "Offline", "Update available", "Update waiting", "Approval needed", "Approval needed"

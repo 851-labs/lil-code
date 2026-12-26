@@ -7,7 +7,7 @@ pub struct ToolSearch { pub home: str, pub root: str = "/", pub path: str = "" }
 /// The first usable program of each provider.
 fn ToolSearch.detect(s: ToolSearch) -> Vec<model.accounts.ToolPath> needs { std.sys.Fs } {
     let found: Vec<model.accounts.ToolPath> = []
-    for provider in model.accounts.LocalProvider.all() {
+    for provider in model.accounts.LocalProvider.values() {
         for path in s.places(provider) {
             if is_native_tool(path) {
                 found.push(model.accounts.ToolPath { provider, path: path.clone() })

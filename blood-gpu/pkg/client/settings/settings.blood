@@ -8,8 +8,7 @@
 ///     s.draw_over(p, mut v)
 namespace client.settings
 
-@derive(Copy, Eq, Show) pub enum Section { General, Accounts, Shortcuts }
-pub const SECTIONS: [Section; 3] = [.General, .Accounts, .Shortcuts]
+@derive(Copy, Eq, Show, std.Variants) pub enum Section { General, Accounts, Shortcuts }
 
 pub fn Section.name(s: Section) -> str {
     match s { .General => "General", .Accounts => "Accounts", .Shortcuts => "Shortcuts" }
@@ -87,7 +86,7 @@ pub fn Settings.new(report: model.server.ServerReport, glass: u32) -> Settings {
 priv fn sections() -> Vec<kit.navigation.Item> {
     [kit.navigation.Item {
         id: s.name(), title: s.name(), symbol: s.symbol(), symbol_size: s.symbol_size(), height: 32.0
-    } for s in SECTIONS]
+    } for s in Section.values()]
 }
 
 pub fn Settings.section(s: Settings) -> Section { s.trail[s.at] }
@@ -138,8 +137,8 @@ priv fn Settings.handle(
                 s.list.on(move m, mut c)
             }
             let .Some(.Selected { id, .. }) = event else { return .Nothing }
-            let to = SECTIONS.find_index({ to => to.name() == id }) ?? return .Nothing
-            return s.select(SECTIONS[to], work, now)
+            let to = Section.values().find({ to => to.name() == id }) ?? return .Nothing
+            return s.select(to, work, now)
         }
         .Go(by) => return s.navigate(by, work, now)
         .Manage => return s.select(.Accounts, work, now)
@@ -160,9 +159,10 @@ priv fn Settings.handle(
         .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
         .Show(to) => return s.select(to, work, now)
         .Beside(to) => {
-            let i = SECTIONS.find_index({ to => to == s.section() }) ?? 0
-            let step = match to { .Next => 1, .Previous => SECTIONS.len() - 1 }
-            return s.select(SECTIONS[(i + step) % SECTIONS.len()], work, now)
+            let all = Section.values()
+            let i = all.find_index({ to => to == s.section() }) ?? 0
+            let step = match to { .Next => 1, .Previous => all.len() - 1 }
+            return s.select(all[(i + step) % all.len()], work, now)
         }
         .Close => return .Close
         .Starts => ()

@@ -10,7 +10,8 @@ scripts/style-allowance.json lets it have:
            use, or a folder that uses one above it or that
            isn't there. The order is in docs/STRUCTURE.md, and tests don't count.
   cases    a place that hides a new case of an enum: `!(x is .A | .B)`, and in the model, the live part and the
-           client a `_ =>` after cases
+           client a `_ =>` after cases, and in a package a list of all the cases of an enum of three or more
+           without values: derive `std.Variants` and use `values()`. Tests don't count.
   bare     a function or constant with neither `pub` nor `priv` that no other file mentions, so it should be
            `priv`, or any such item that another package names in full, so it should be `pub`. A method called
            on a value isn't seen, nor a type that only its file names: others can still hold its values.
@@ -197,6 +198,25 @@ def hidden_cases(path, code):
                 break
 
 
+def listed_cases(sources):
+    """The lists that a new case of an enum would be missing from, as (path, message)."""
+    enums = {}
+    for code in sources.values():
+        for m in re.finditer(r"\benum (\w+) \{([^{}()]*)\}", code):
+            cases = frozenset(re.findall(r"\w+", re.sub(r"//.*", "", m[2])))
+            if len(cases) > 2:
+                enums[cases] = m[1]
+    for path, code in sources.items():
+        if not path.startswith("pkg/") or path.endswith("_tests.blood"):
+            continue
+        for m in re.finditer(r"\[([\w.,\s]+)\]", code):
+            cases = [name.split(".")[-1] for name in m[1].replace(",", " ").split()]
+            name = enums.get(frozenset(cases))
+            if name and len(set(cases)) == len(cases):
+                line = code.count("\n", 0, m.start()) + 1
+                yield path, f"{path}:{line}: a list of all cases of {name}: use `{name}.values()`"
+
+
 def table(heading):
     """The rows of the table in docs/STRUCTURE.md whose second heading is `heading`, by package."""
     rows, reading = {}, False
@@ -307,6 +327,8 @@ def findings():
             for name, n, count in parameters(code):
                 if count > MOST_PARAMS:
                     found[package(path), "params"].append(f"{path}:{n}: {name} takes {count} parameters")
+    for path, message in listed_cases(sources):
+        found[package(path), "cases"].append(message)
     for where, all_ in bare_items(sources).items():
         found[where, "bare"] += all_
     lint = subprocess.run([ROOT / "b", "lint"], capture_output=True, text=True)

@@ -26,7 +26,7 @@ pub fn start(variant: u64) -> State {
     settings.lights = true
     settings.corners = 12.0
     // The server of the draft's Mac is there already.
-    let _ = settings.select(client.settings.SECTIONS[variant], work, 0)
+    let _ = settings.select(client.settings.Section.values()[variant], work, 0)
     State { work: move work, settings: move settings, server }
 }
 

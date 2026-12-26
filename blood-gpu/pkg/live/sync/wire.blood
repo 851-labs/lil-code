@@ -170,7 +170,7 @@ fn access_name(a: model.conversation.Access) -> str {
 }
 /// Nothing for an access that this build doesn't know.
 priv fn access_of(name: str) -> Option<model.conversation.Access> {
-    model.conversation.Access.all().find({ a => access_name(a) == name })
+    model.conversation.Access.values().find({ a => access_name(a) == name })
 }
 fn ThreadRecord.granted(t: ThreadRecord) -> Option<model.conversation.Access> { access_of(t.access) }
 fn TurnRecord.granted(t: TurnRecord) -> Option<model.conversation.Access> { access_of(t.access) }

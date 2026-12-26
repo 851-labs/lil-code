@@ -196,7 +196,7 @@ priv fn Floor.person(mut f: Floor) {
     let window = f.windows[i].id
     match f.rng.below(10) {
         0 | 1 | 2 => f.write(i)
-        9 => f.act(window, .Access(model.conversation.Access.all()[f.rng.below(3)]))
+        9 => f.act(window, .Access(model.conversation.Access.values()[f.rng.below(3)]))
         3 | 4 => f.act(window, .Send)
         5 => f.act(window, .RetryPending)
         6 => f.act(window, .Choose(.Account(.new(if f.rng.below(2) == 0 { "work" } else { "home" }))))

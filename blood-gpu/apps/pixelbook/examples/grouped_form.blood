@@ -85,7 +85,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
     match move m { .Animate(on) => { s.motion = on }, .Stamp(on) => { s.timestamps = on }, .Manage => host.report("Manage accounts") }
 }
 
-const SECTIONS: str = """
+priv const SECTIONS: str = """
 let motion = NSSwitch()
 let timestamps = NSSwitch()
 for toggle in [motion, timestamps] { toggle.controlSize = .small }

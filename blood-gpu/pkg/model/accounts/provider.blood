@@ -2,8 +2,7 @@
 namespace model.accounts
 
 /// A tool that this app can run and connect.
-@derive(Copy, Eq, Hash, Show) pub enum LocalProvider { Codex, Claude, OpenCode }
-pub fn LocalProvider.all() -> Vec<LocalProvider> { [.Codex, .Claude, .OpenCode] }
+@derive(Copy, Eq, Hash, Show, std.Variants) pub enum LocalProvider { Codex, Claude, OpenCode }
 
 /// What the server calls it.
 pub fn LocalProvider.id(p: LocalProvider) -> str {
@@ -13,7 +12,7 @@ pub fn LocalProvider.id(p: LocalProvider) -> str {
         .OpenCode => "opencode"
     }
 }
-pub fn LocalProvider.find(id: str) -> Option<LocalProvider> { LocalProvider.all().find({ p => p.id() == id }) }
+pub fn LocalProvider.find(id: str) -> Option<LocalProvider> { LocalProvider.values().find({ p => p.id() == id }) }
 pub fn LocalProvider.title(p: LocalProvider) -> str {
     match p {
         .Codex => "Codex"
@@ -55,7 +54,7 @@ pub fn Provider.title(p: Provider) -> str {
 }
 
 test "a provider this build doesn't know keeps its name" {
-    for tool in LocalProvider.all() {
+    for tool in LocalProvider.values() {
         assert Provider.from_agent(tool.id()) == .Tool(tool)
         assert Provider.from_agent(tool.id()).title() == tool.title()
     }

@@ -25,11 +25,11 @@ priv fn context_choices(app: model.window.App, hidden: Vec<model.ProjectId>) -> 
 }
 
 fn ContextChoices.hosts(c: ContextChoices) -> Vec<Choice> {
-    let hosts: Vec<model.accounts.Host> = if c.project.is_sample() { model.accounts.Host.all() } else { [.Mac] }
+    let hosts: Vec<model.accounts.Host> = if c.project.is_sample() { model.accounts.Host.values() } else { [.Mac] }
     [Choice.new(host.name(), host.name(), client.symbols.host(host)) for host in hosts]
 }
 priv fn host_named(name: str) -> Option<model.accounts.Host> {
-    for host in model.accounts.Host.all() { if host.name() == name { return .Some(host) } }
+    for host in model.accounts.Host.values() { if host.name() == name { return .Some(host) } }
     .None
 }
 fn ContextChoices.host_help(c: ContextChoices) -> str {
@@ -46,7 +46,7 @@ fn ContextChoices.locations(c: ContextChoices) -> Vec<Choice> {
     ]
 }
 priv fn location_named(name: str) -> Option<model.conversation.Location> {
-    for location in model.conversation.Location.all() { if location.name() == name { return .Some(location) } }
+    for location in model.conversation.Location.values() { if location.name() == name { return .Some(location) } }
     .None
 }
 fn ContextChoices.location_help(c: ContextChoices) -> str {

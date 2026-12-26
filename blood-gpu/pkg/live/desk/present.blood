@@ -106,7 +106,7 @@ fn live.link.Snapshot.project_name(w: live.link.Snapshot, project: Option<model.
 /// Which providers' programs the server can run.
 fn live.link.Snapshot.harnesses(w: live.link.Snapshot) -> Vec<model.workspace.Harness> {
     let out: Vec<model.workspace.Harness> = []
-    for provider in model.accounts.LocalProvider.all() {
+    for provider in model.accounts.LocalProvider.values() {
         let i = w.agents.find_index({ a => a.agent == provider.id() && a.requires_account }) ?? continue
         let setup: model.workspace.HarnessSetup = if !w.agents[i].available {
             .Install

@@ -1,13 +1,11 @@
 /// A conversation as one window knows it: what was said, what runs, and the unsent reply.
 namespace model.conversation
 
-@derive(Copy, Eq) pub enum Location { Local, Worktree }
-pub fn Location.all() -> Vec<Location> { [.Local, .Worktree] }
+@derive(Copy, Eq, std.Variants) pub enum Location { Local, Worktree }
 pub fn Location.name(l: Location) -> str { if l == Location.Local { "Local" } else { "New Worktree" } }
 
 /// What one message may do in the project.
-@derive(Copy, Eq, std.Json) pub enum Access { None, ReadOnly, Ask }
-pub fn Access.all() -> Vec<Access> { [.None, .ReadOnly, .Ask] }
+@derive(Copy, Eq, std.Json, std.Variants) pub enum Access { None, ReadOnly, Ask }
 pub fn Access.name(a: Access) -> str {
     match a {
         .None => "No project access"
@@ -75,6 +73,9 @@ pub fn Phase.can_send(p: Phase) -> bool { p is .Idle || p is .Failed(_) }
     pub project: str
     pub account_id: Option<model.AccountId> = .None
     pub provider: model.accounts.Provider
+    /// Whether this app can go on with it: it's from this Mac, in a trusted folder and nothing about it is unknown.
+    /// Only tests read this until the app connects to the server. Then opening one that can't be resumed doesn't
+    /// move the window to its account and project.
     pub can_resume: bool = true
     pub title: str
     pub archived: bool = false

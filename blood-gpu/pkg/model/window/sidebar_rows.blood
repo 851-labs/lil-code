@@ -1,8 +1,7 @@
 /// The sidebar's list: how conversations are grouped and what each row says.
 namespace model.window
 
-@derive(Copy, Eq) pub enum SidebarProperty { Host, Timestamp, Status, Project, Branch, Worktree }
-pub fn SidebarProperty.all() -> Vec<SidebarProperty> { [.Host, .Timestamp, .Status, .Project, .Branch, .Worktree] }
+@derive(Copy, Eq, std.Variants) pub enum SidebarProperty { Host, Timestamp, Status, Project, Branch, Worktree }
 pub fn SidebarProperty.name(p: SidebarProperty) -> str {
     match p {
         .Host => "Host"

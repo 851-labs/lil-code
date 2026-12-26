@@ -202,9 +202,9 @@ pub fn App.can_choose_access(app: App) -> bool {
     if app.connected { app.state.can_choose_access() } else { app.has_project() && !app.browsing() }
 }
 pub fn App.access_options(app: App) -> Vec<model.conversation.Access> {
-    if !app.connected { return model.conversation.Access.all() }
+    if !app.connected { return model.conversation.Access.values() }
     if app.state.project_id is .None { return [.None] }
-    if app.state.can_request_approval { model.conversation.Access.all() } else { [.None, .ReadOnly] }
+    if app.state.can_request_approval { model.conversation.Access.values() } else { [.None, .ReadOnly] }
 }
 pub fn App.can_choose_location(app: App) -> bool {
     // A sample can preview a branch without access to the project.
