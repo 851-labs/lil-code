@@ -12,6 +12,8 @@ enum Step {
     Names(Vec<(str, str)>)
     Tag { path: str, tags: Vec<model.browser.Tag> }
     Lock { path: str, on: bool }
+    HideEnding { path: str, on: bool }
+    Comment { path: str, text: str }
     /// Without an `id` whatever is there.
     Erase { path: str, id: Option<model.browser.Id> }
     /// Put back exactly there, or not at all.
@@ -25,6 +27,8 @@ enum Step {
     Names(Vec<(str, str)>)
     Tagged { path: str, tags: Vec<model.browser.Tag> }
     Locked { path: str, on: bool }
+    Hidden { path: str, on: bool }
+    Commented { path: str, text: str }
 }
 struct Job {
     ticket: core.Ticket
@@ -133,6 +137,8 @@ priv fn BrowserWorld.steps_of(
         .PutBack(items) => for path in items { steps.push(.PutBack(path.clone())) }
         .Tag(all) => for (path, tags) in all { steps.push(.Tag { path: path.clone(), tags: tags.clone() }) }
         .Lock { items, on } => for path in items { steps.push(.Lock { path: path.clone(), on }) }
+        .HideEnding { items, on } => for path in items { steps.push(.HideEnding { path: path.clone(), on }) }
+        .Comment(all) => for (path, text) in all { steps.push(.Comment { path: path.clone(), text: text.clone() }) }
         .Undo(job) => {
             let .Some(at) = w.kept.find_index({ k => k.0 == job }) else {
                 trouble(mut out, "", .Missing)
@@ -150,6 +156,8 @@ priv fn BrowserWorld.steps_of(
                     .Names(names) => .Names([(to.clone(), from.clone()) for (from, to) in names])
                     .Tagged { path, tags } => .Tag { path: path.clone(), tags: tags.clone() }
                     .Locked { path, on } => .Lock { path: path.clone(), on }
+                    .Hidden { path, on } => .HideEnding { path: path.clone(), on }
+                    .Commented { path, text } => .Comment { path: path.clone(), text: text.clone() }
                 })
             }
         }
@@ -202,6 +210,16 @@ priv fn BrowserWorld.end(mut w: BrowserWorld, move j: Job) {
 priv fn Job.did(mut j: Job, from: str, to: str) {
     j.out.changes.push(model.browser.Change { from: from.clone(), to: to.clone() })
 }
+/// Where it is, if it is there and isn't locked.
+priv fn BrowserWorld.free_to_change(w: BrowserWorld, mut j: Job, path: str) -> Option<u64> {
+    let .Some(i) = w.find(path) else {
+        trouble(mut j.out, path, .Missing)
+        return .None
+    }
+    if !w.things[i].item.flags.locked { return .Some(i) }
+    trouble(mut j.out, path, .Locked)
+    .None
+}
 priv fn BrowserWorld.step(mut w: BrowserWorld, mut j: Job, step: Step) {
     match step {
         .Copy { from, to } => w.bring(mut j, from, to, true)
@@ -239,6 +257,7 @@ priv fn BrowserWorld.step(mut w: BrowserWorld, mut j: Job, step: Step) {
             }
             j.backs.push(.Tagged { path: path.clone(), tags: std.mem.replace(mut w.things[i].item.tags, tags.clone()) })
             w.things[i].item.stamp += 1
+            j.did(path, path)
             for t in tags { if !w.tags.any({ known => known.name == t.name }) { w.tags.push(t.clone()) } }
         }
         .Lock { path, on } => {
@@ -248,6 +267,21 @@ priv fn BrowserWorld.step(mut w: BrowserWorld, mut j: Job, step: Step) {
             }
             j.backs.push(.Locked { path: path.clone(), on: w.things[i].item.flags.locked })
             w.things[i].item.flags.locked = on
+            j.did(path, path)
+        }
+        .HideEnding { path, on } => {
+            let i = w.free_to_change(mut j, path) ?? return
+            j.backs.push(.Hidden { path: path.clone(), on: w.things[i].item.flags.short })
+            let title = model.browser.typed(model.browser.name_of(path))
+            w.things[i].item.title = if on { model.browser.split_name(title).0 } else { title }
+            w.things[i].item.flags.short = on
+            j.did(path, path)
+        }
+        .Comment { path, text } => {
+            let i = w.free_to_change(mut j, path) ?? return
+            let old = std.mem.replace(mut w.things[i].comment, text.clone())
+            j.backs.push(.Commented { path: path.clone(), text: move old })
+            j.did(path, path)
         }
         .Erase { path, id } => {
             let .Some(it) = w.item(path) else {

@@ -378,6 +378,53 @@ int32_t files_tag(const uint8_t *path, size_t length, const uint8_t *tags, size_
     }
 }
 
+// Hides the ending of a name, or shows it. `was` says how it was.
+int32_t files_hide_ending(const uint8_t *path, size_t length, bool on, uint64_t *was, size_t was_length) {
+    @autoreleasepool {
+        const char *at = text_of(path, length).UTF8String;
+        uint8_t finder[32] = {0};
+        if (getxattr(at, XATTR_FINDERINFO_NAME, finder, sizeof finder, 0, XATTR_NOFOLLOW) < 0 && errno != ENOATTR)
+            return errno;
+        if (was_length > 0) was[0] = finder[9] >> 4 & 1;
+        finder[9] = (uint8_t)((finder[9] & ~0x10) | (on ? 0x10 : 0));
+        bool empty = true;
+        for (size_t i = 0; i < sizeof finder; i++) empty = empty && finder[i] == 0;
+        int done = empty ? removexattr(at, XATTR_FINDERINFO_NAME, XATTR_NOFOLLOW)
+                         : setxattr(at, XATTR_FINDERINFO_NAME, finder, sizeof finder, 0, XATTR_NOFOLLOW);
+        return done == 0 || errno == ENOATTR ? 0 : errno;
+    }
+}
+// Gives a file a comment, or none for an empty text. `old` gets the one that it had. One that can't be kept for Undo
+// stays, and so does what isn't a text. The Finder has a second copy among its own notes, which this doesn't touch.
+int32_t files_comment(const uint8_t *path, size_t length, const uint8_t *text, size_t text_length, uint8_t *old,
+                      size_t old_length, uint64_t *used, size_t used_length) {
+    @autoreleasepool {
+        static const char *const NAME = "com.apple.metadata:kMDItemFinderComment";
+        const char *at = text_of(path, length).UTF8String;
+        ssize_t size = getxattr(at, NAME, NULL, 0, 0, XATTR_NOFOLLOW);
+        if (size < 0 && errno != ENOATTR) return errno;
+        if (used_length < 1) return EINVAL;
+        used[0] = 0;
+        if (size > 0) {
+            NSMutableData *data = [NSMutableData dataWithLength:(NSUInteger)size];
+            if (getxattr(at, NAME, data.mutableBytes, data.length, 0, XATTR_NOFOLLOW) != size) return EAGAIN;
+            NSString *was = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL];
+            if (![was isKindOfClass:NSString.class]) return EFTYPE;
+            NSData *chars = [was dataUsingEncoding:NSUTF8StringEncoding];
+            if (!chars || chars.length > old_length) return EFBIG;
+            [chars getBytes:old length:chars.length];
+            used[0] = chars.length;
+        }
+        if (text_length == 0) return removexattr(at, NAME, XATTR_NOFOLLOW) == 0 || errno == ENOATTR ? 0 : errno;
+        NSData *data = [NSPropertyListSerialization dataWithPropertyList:text_of(text, text_length)
+                                                                  format:NSPropertyListBinaryFormat_v1_0
+                                                                 options:0
+                                                                   error:NULL];
+        if (!data) return EINVAL;
+        return setxattr(at, NAME, data.bytes, data.length, 0, XATTR_NOFOLLOW) == 0 ? 0 : errno;
+    }
+}
+
 // Writes an alias to `target` at a path where nothing is.
 int32_t files_alias(const uint8_t *target, size_t target_length, const uint8_t *at, size_t at_length) {
     @autoreleasepool {

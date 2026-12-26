@@ -19,6 +19,10 @@ namespace model.browser
     /// What each has from now on.
     Tag(Vec<(str, Vec<Tag>)>)
     Lock { items: Vec<str>, on: bool }
+    /// Their titles leave the ending out, or show it. Their names stay.
+    HideEnding { items: Vec<str>, on: bool }
+    /// What each says from now on in its comment. An empty one goes.
+    Comment(Vec<(str, str)>)
     /// Takes back a finished job. That is a job like any other, so taking it back in turn is Redo.
     Undo(core.Ticket)
 }
@@ -59,7 +63,7 @@ pub fn Doomed.paths(d: Doomed) -> Vec<str> { [path.clone() for (path, _) in d.al
     pub at: str = ""
 }
 /// What became of one thing. `from` is empty for something new, `to` for what is gone for good. In the Trash it has a
-/// path there.
+/// path there. Both are the same for a file that is where it was, with other tags for example.
 @derive(Eq) pub struct Change { pub from: str, pub to: str }
 @derive(Eq) pub struct Trouble { pub path: str, pub why: Fault }
 @derive(Eq) pub struct Outcome {

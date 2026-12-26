@@ -19,6 +19,8 @@ enum Step {
     Names(Vec<Name>)
     Tag { path: str, tags: Vec<model.browser.Tag>, id: Option<model.browser.Id> }
     Lock { path: str, on: bool, id: Option<model.browser.Id> }
+    HideEnding { path: str, on: bool, id: Option<model.browser.Id> }
+    Comment { path: str, text: str, id: Option<model.browser.Id> }
     /// Exactly there and only if it is still the same file, or not at all.
     Return { from: str, to: str, id: model.browser.Id }
     /// Something that was made goes to the Trash, if it is still that.
@@ -44,6 +46,8 @@ struct Bring {
     Names(Vec<Name>)
     Tagged { path: str, tags: Vec<model.browser.Tag>, id: model.browser.Id }
     Locked { path: str, on: bool, id: model.browser.Id }
+    Hidden { path: str, on: bool, id: model.browser.Id }
+    Commented { path: str, text: str, id: model.browser.Id }
 }
 struct Job {
     ticket: core.Ticket

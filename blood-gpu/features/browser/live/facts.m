@@ -81,7 +81,7 @@ static void add_text(MisoNews *n, NSString *text) {
     const char *chars = text.UTF8String ?: "";
     [n->text appendBytes:chars length:strlen(chars) + 1];
 }
-// The item, its mode, how many sources, and then texts: owner, group, comment, target, version, the sources, and pairs
+// The item, its mode, how many sources, whether its ending is hidden, the room of a volume or two times 0, and texts: owner, group, comment, target, version, the sources, and pairs
 // of what else is known.
 void files_details(uint64_t handle, uint64_t ticket, const uint8_t *path, size_t length) {
     MisoFiles *f = files_of(handle);
@@ -103,6 +103,15 @@ void files_details(uint64_t handle, uint64_t ticket, const uint8_t *path, size_t
             for (id one in from)
                 if ([one isKindOfClass:NSString.class] && [one length]) [sources addObject:one];
         [n number:sources.count];
+        uint8_t finder[32] = {0};
+        getxattr(at, XATTR_FINDERINFO_NAME, finder, sizeof finder, 0, XATTR_NOFOLLOW);
+        [n number:S_ISLNK(it.st_mode) ? 0 : finder[9] >> 4 & 1];
+        struct statfs disk;
+        if (S_ISDIR(it.st_mode) && statfs(at, &disk) == 0 && strcmp(disk.f_mntonname, at) == 0) add_room(n, asked);
+        else {
+            [n number:0];
+            [n number:0];
+        }
         char room[1024];
         struct passwd user, *has_user = NULL;
         struct group group, *has_group = NULL;

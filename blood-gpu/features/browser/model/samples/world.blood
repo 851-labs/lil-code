@@ -3,7 +3,15 @@
 namespace model.browser.samples
 
 /// Something on it. `words` are what a file has in it, so that a test sees which one it is.
-@derive(Eq) pub struct Thing { pub item: model.browser.Item, pub words: str = "", pub target: str = "" }
+@derive(Eq) pub struct Thing {
+    pub item: model.browser.Item
+    pub words: str = ""
+    pub target: str = ""
+    pub comment: str = ""
+}
+
+/// Of every volume.
+const SAMPLE_ROOM: model.browser.Room = model.browser.Room { free: 218_000_000_000, total: 494_000_000_000 }
 
 pub struct BrowserWorld {
     priv things: Vec<Thing> = []
@@ -278,7 +286,7 @@ fn BrowserWorld.look(mut w: BrowserWorld, at: model.browser.Spot, order: model.b
         from = end
         if from == all.len() { break }
     }
-    if at is .Folder(_) { w.say(ticket, .Room(model.browser.Room { free: 218_000_000_000, total: 494_000_000_000 })) }
+    if at is .Folder(_) { w.say(ticket, .Room(SAMPLE_ROOM)) }
     w.looks.push(move l)
     ticket
 }

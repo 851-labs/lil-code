@@ -37,6 +37,7 @@ fn Step.path(s: Step) -> str {
         .Bring(b) => b.from.clone()
         .Twin(path) | .Alias { target: path, .. } | .Folder { into: path, .. } | .Clear { path, .. } | .Trash(path)
         | .PutBack(path) | .Tag { path, .. } | .Lock { path, .. } | .Return { from: path, .. }
+        | .HideEnding { path, .. } | .Comment { path, .. }
         | .Unmake { path, .. } | .Remake { path, .. } => path.clone()
         .Pack(all) => if all.is_empty() { "" } else { all[0].clone() }
         .Names(names) => if names.is_empty() { "" } else { names[0].from.clone() }
@@ -107,6 +108,8 @@ priv fn Shop.steps_of_work(
         .PutBack(items) => [.PutBack(path.clone()) for path in items]
         .Tag(all) => [.Tag { path: path.clone(), tags: tags.clone(), id: .None } for (path, tags) in all]
         .Lock { items, on } => [.Lock { path: path.clone(), on, id: .None } for path in items]
+        .HideEnding { items, on } => [.HideEnding { path: path.clone(), on, id: .None } for path in items]
+        .Comment(all) => [.Comment { path: path.clone(), text: text.clone(), id: .None } for (path, text) in all]
         .Undo(job) => s.steps_back(m, mut j, job)
     }
 }
@@ -134,6 +137,8 @@ priv fn step_back(b: Back) -> Step {
         .Names(names) => .Names([Name { from: n.to.clone(), to: n.from.clone(), id: n.id } for n in names])
         .Tagged { path, tags, id } => .Tag { path: path.clone(), tags: tags.clone(), id: .Some(id) }
         .Locked { path, on, id } => .Lock { path: path.clone(), on, id: .Some(id) }
+        .Hidden { path, on, id } => .HideEnding { path: path.clone(), on, id: .Some(id) }
+        .Commented { path, text, id } => .Comment { path: path.clone(), text: text.clone(), id: .Some(id) }
     }
 }
 /// Finds out how much there is to do, for the progress.
@@ -146,6 +151,7 @@ fn Shop.count(s: Shop, mut j: Job) needs { std.sys.Fs, Hands } {
                 if b.copies || is_far { b.from.clone() } else { "" }
             }
             .Alias { .. } | .Pack(_) | .Folder { .. } | .Clear { .. } | .Trash(_) | .PutBack(_) | .Names(_)
+            | .HideEnding { .. } | .Comment { .. }
             | .Tag { .. } | .Lock { .. } | .Return { .. } | .Unmake { .. } | .Remake { .. } | .Bury(_) => ""
         }
         let much: [u64; 2] = [0u64, 1]
@@ -166,6 +172,7 @@ fn Shop.step(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, step: Step) needs {
     match step {
         .Bring(_) | .Twin(_) => ()
         .Alias { .. } | .Pack(_) | .Folder { .. } | .Clear { .. } | .Trash(_) | .PutBack(_) | .Names(_) | .Tag { .. }
+        | .HideEnding { .. } | .Comment { .. }
         | .Lock { .. } | .Return { .. } | .Unmake { .. } | .Remake { .. } | .Bury(_) => j.tally.items += 1
     }
     match step {
@@ -222,12 +229,34 @@ fn Shop.step(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, step: Step) needs {
             if (id ?? old.id) != old.id { fail model.browser.Fault.Missing }
             check(Hands.tag(itself(path)?, tag_text(tags)))?
             j.backs.push(.Tagged { path: path.clone(), tags: old.tags.clone(), id: old.id })
+            j.did(path, path)
         }
         .Lock { path, on, id } => {
             let old = item_at(s.files, path)?
             if (id ?? old.id) != old.id { fail model.browser.Fault.Missing }
             check(Hands.lock(itself(path)?, on))?
             j.backs.push(.Locked { path: path.clone(), on: old.flags.locked, id: old.id })
+            j.did(path, path)
+        }
+        .HideEnding { path, on, id } => {
+            let old = item_at(s.files, path)?
+            if (id ?? old.id) != old.id { fail model.browser.Fault.Missing }
+            if old.flags.locked { fail model.browser.Fault.Locked }
+            let was: [u64; 1] = [0u64]
+            check(Hands.hide_ending(itself(path)?, on, mut was))?
+            j.backs.push(.Hidden { path: path.clone(), on: was[0] != 0, id: old.id })
+            j.did(path, path)
+        }
+        .Comment { path, text, id } => {
+            let it = item_at(s.files, path)?
+            if (id ?? it.id) != it.id { fail model.browser.Fault.Missing }
+            if it.flags.locked { fail model.browser.Fault.Locked }
+            let old: Vec<u8> = Vec.filled(65_536, 0)
+            let used: [u64; 1] = [0u64]
+            check(Hands.comment(itself(path)?, text, mut old, mut used))?
+            let was = std.text.from_utf8_lossy(old[0..used[0]])
+            j.backs.push(.Commented { path: path.clone(), text: move was, id: it.id })
+            j.did(path, path)
         }
         .Remake { path, shell } => {
             check(Hands.shell(shell, itself(path)?))?

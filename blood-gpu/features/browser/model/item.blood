@@ -87,6 +87,10 @@ pub fn Time.is_known(t: Time) -> bool { t.seconds != 0 }
     /// Where a link or an alias leads.
     pub target: str = ""
     pub version: str = ""
+    /// The ending is hidden for this file alone. The system can show it in spite of that.
+    pub hides_ending: bool = false
+    /// Of a volume.
+    pub room: Option<Room> = .None
 }
 
 /// An app that can open something.

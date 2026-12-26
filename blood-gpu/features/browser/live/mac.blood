@@ -39,6 +39,8 @@ pub shareable extern service Hands {
     fn may_go(path: [u8]) -> i32 = "files_may_go"
     fn lock(path: [u8], on: bool) -> i32 = "files_lock"
     fn tag(path: [u8], tags: [u8]) -> i32 = "files_tag"
+    fn hide_ending(path: [u8], on: bool, mut was: [u64]) -> i32 = "files_hide_ending"
+    fn comment(path: [u8], text: [u8], mut old: [u8], mut used: [u64]) -> i32 = "files_comment"
     fn alias(target: [u8], at: [u8]) -> i32 = "files_alias"
     fn pack(files: u64, ticket: u64, from: [u8], whole: bool, to: [u8]) -> i32 = "files_pack"
 }

@@ -202,16 +202,54 @@ priv fn naming(
     r.see("only capitals", w.names("$home/in", rest).contains("A.txt"))
     let (_, _) = w.outcome(.Rename([("$home/in/A.txt", "a.txt")]), rest)
     let red = model.browser.Tag { name: "Red", color: .Red }
-    let (tag, _) = w.outcome(.Tag([("$home/in/a.txt", [red.clone()])]), rest)
+    let (tag, told) = w.outcome(.Tag([("$home/in/a.txt", [red.clone()])]), rest)
+    r.see("says what has other tags", told.changes == [stays("$home/in/a.txt")])
     r.see("tag", w.tags("$home/in/a.txt", rest) == [red])
     let (_, _) = w.outcome(.Undo(tag), rest)
     r.see("undo a tag", w.tags("$home/in/a.txt", rest).is_empty())
+    words_about(mut r, mut w, "$home/in/a.txt", rest)
     let (_, _) = w.outcome(.Alias { items: ["$home/in/deep"], into: "$home/in" }, rest)
     let found = model.browser.Folders.resolve("$home/in/deep alias", "")
     r.see("an alias", w.until(found, rest, { _ => true }) is .Some(.Found(i)) && i.path == "$home/in/deep")
     let (_, _) = w.outcome(.Compress(["$home/in/deep"]), rest)
     r.see("compress", w.names("$home/in", rest).contains("deep.zip"))
     let (_, _) = w.outcome(.Trash(["$home/in/deep alias", "$home/in/deep.zip"]), rest)
+}
+priv fn stays(path: str) -> model.browser.Change { model.browser.Change { from: path.clone(), to: path.clone() } }
+/// What Get Info changes.
+priv fn words_about(
+    mut r: Report, mut w: Wait, path: str, rest: || -> () from { rest }
+) needs { model.browser.Folders, model.browser.Jobs, model.browser.News } {
+    let (first, told) = w.outcome(.Comment([(path.clone(), "for “Ana”\nand me")]), rest)
+    r.see("comment", told.changes == [stays(path)] && w.comment(path, rest) == "for “Ana”\nand me")
+    let (second, _) = w.outcome(.Comment([(path.clone(), "")]), rest)
+    r.see("no comment", w.comment(path, rest) == "")
+    let (_, _) = w.outcome(.Undo(second), rest)
+    r.see("undo no comment", w.comment(path, rest) == "for “Ana”\nand me")
+    let (_, _) = w.outcome(.Undo(first), rest)
+    r.see("undo a comment", w.comment(path, rest) == "")
+    let (hide, _) = w.outcome(.HideEnding { items: [path.clone()], on: true }, rest)
+    r.see("hide the ending", w.hides(path, rest))
+    let (_, _) = w.outcome(.Undo(hide), rest)
+    r.see("undo a hidden ending", !w.hides(path, rest))
+    let (lock, kept) = w.outcome(.Lock { items: [path.clone()], on: true }, rest)
+    r.see("lock", kept.changes == [stays(path)])
+    let (_, refused) = w.outcome(.Comment([(path.clone(), "x")]), rest)
+    r.see("a locked one keeps its comment", w.comment(path, rest) == ""
+        && refused.troubles == [model.browser.Trouble { path: path.clone(), why: .Locked }])
+    let (_, _) = w.outcome(.Undo(lock), rest)
+}
+priv fn Wait.comment(
+    mut w: Wait, path: str, rest: || -> () from { rest }
+) -> str needs { model.browser.Folders, model.browser.News } {
+    let t = model.browser.Folders.details(path)
+    match w.until(t, rest, { _ => true }) { .Some(.Details(d)) => d.comment.clone(), _ => "?" }
+}
+priv fn Wait.hides(
+    mut w: Wait, path: str, rest: || -> () from { rest }
+) -> bool needs { model.browser.Folders, model.browser.News } {
+    let t = model.browser.Folders.details(path)
+    w.until(t, rest, { _ => true }) is .Some(.Details(d)) && d.hides_ending
 }
 priv fn Wait.tags(
     mut w: Wait, path: str, rest: || -> () from { rest }

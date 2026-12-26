@@ -24,7 +24,8 @@ pub layer MockFolders(held: view Mutex<BrowserWorld>): model.browser.Folders {
             let t = w.things[i].clone()
             w.answer(.Details(model.browser.Details {
                 item: t.item.clone(), owner: "sam", group: "staff", mode: if t.item.kind.opens() { 0x1ed } else { 0x1a4 }
-                target: t.target.clone()
+                target: t.target.clone(), comment: t.comment.clone(), hides_ending: t.item.flags.short
+                room: if t.item.kind is .Volume { .Some(SAMPLE_ROOM) } else { .None }
             }))
         }
     }

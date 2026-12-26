@@ -11,7 +11,7 @@ enum {
     NEWS_WENT = 3,     // the text is the new path
     NEWS_FAILED = 4,   // `extra` is the number of what went wrong
     NEWS_FOUND = 5,    // one item
-    NEWS_DETAILS = 6,  // one item, its mode as another number, and texts with a 0 after each
+    NEWS_DETAILS = 6,  // one item, other numbers and texts: `files_details`
     NEWS_MEASURED = 7, // size, size on the disk, items
     NEWS_VOLUMES = 8,  // an item for each volume, and as many numbers: what it is
     NEWS_ROOM = 9,     // free, total
@@ -65,5 +65,7 @@ static inline NSString *text_of(const uint8_t *bytes, size_t length) {
 int item_read(MisoFiles *f, MisoNews *into, const char *path, bool gone);
 // Reads a folder and gives each piece to `piece`, which returns whether to go on. 0, or why not.
 int items_read(MisoFiles *f, uint64_t ticket, const char *folder, bool (^piece)(MisoNews *));
+// Free and all bytes of the volume around `path`.
+void add_room(MisoNews *into, NSString *path);
 // Whether what is there is one of ours, or nothing for a person.
 bool item_is_ours(const char *name);

@@ -122,6 +122,7 @@ priv fn texts_of(text: [u8]) -> Vec<str> {
 fn details_of(n: News) -> model.browser.Details {
     let (items, _, at) = items_of(n.numbers, n.text, 1)
     let (mode, sources) = (n.numbers[ITEM], n.numbers[ITEM + 1])
+    let (hides, free, total) = (n.numbers[ITEM + 2] != 0, n.numbers[ITEM + 3], n.numbers[ITEM + 4])
     let t = texts_of(n.text[at..n.text.len()])
     let more: Vec<(str, str)> = []
     let i = 5 + sources
@@ -132,6 +133,8 @@ fn details_of(n: News) -> model.browser.Details {
     model.browser.Details {
         item: items[0].clone(), owner: t[0].clone(), group: t[1].clone(), comment: t[2].clone(), target: t[3].clone()
         version: t[4].clone(), mode: mode.to_u32(), sources: [t[k].clone() for k in 5..5 + sources], more
+        hides_ending: hides || items[0].flags.short
+        room: if total > 0 { .Some(model.browser.Room { free, total }) } else { .None }
     }
 }
 fn apps_of(n: News) -> Vec<model.browser.App> {

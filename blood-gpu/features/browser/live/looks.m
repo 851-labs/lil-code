@@ -89,17 +89,20 @@ static int read_all(MisoFiles *f, MisoLook *l, bool again) {
     [f post:held];
     return 0;
 }
-static void tell_room(MisoFiles *f, MisoLook *l) {
-    if (l->folders.count != 1) return;
-    NSURL *url = [NSURL fileURLWithPath:l->folders[0] isDirectory:YES];
+void add_room(MisoNews *into, NSString *path) {
+    NSURL *url = [NSURL fileURLWithPath:path isDirectory:YES];
     NSDictionary *room = [url resourceValuesForKeys:@[
         NSURLVolumeAvailableCapacityForImportantUsageKey, NSURLVolumeAvailableCapacityKey, NSURLVolumeTotalCapacityKey
     ] error:NULL];
-    MisoNews *n = [MisoNews kind:NEWS_ROOM ticket:l->ticket];
     uint64_t free = [room[NSURLVolumeAvailableCapacityForImportantUsageKey] unsignedLongLongValue];
     // Only the Mac's own disk knows what it could make free.
-    [n number:free ?: [room[NSURLVolumeAvailableCapacityKey] unsignedLongLongValue]];
-    [n number:[room[NSURLVolumeTotalCapacityKey] unsignedLongLongValue]];
+    [into number:free ?: [room[NSURLVolumeAvailableCapacityKey] unsignedLongLongValue]];
+    [into number:[room[NSURLVolumeTotalCapacityKey] unsignedLongLongValue]];
+}
+static void tell_room(MisoFiles *f, MisoLook *l) {
+    if (l->folders.count != 1) return;
+    MisoNews *n = [MisoNews kind:NEWS_ROOM ticket:l->ticket];
+    add_room(n, l->folders[0]);
     [f post:n];
 }
 
