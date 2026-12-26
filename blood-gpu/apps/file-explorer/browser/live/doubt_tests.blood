@@ -332,7 +332,7 @@ priv fn plug(home: str, fs: str, is_new: bool) -> str needs { std.sys.Process } 
     sh(home, "${make}hdiutil attach -quiet -nobrowse -noautoopen -mountpoint far 'd$fs.sparseimage'")
 }
 priv fn after_away(fs: str) -> str needs {
-    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random, std.sys.Clock, Mac, Hands, Shovel, disk.Calls
+    std.sys.Fs, std.sys.Process, std.sys.Env, Mac, Hands, Shovel, disk.Calls
 } fails { std.sys.IoError, file_explorer.browser.Fault } {
     let dir = std.r#test.TempDir.with_prefix("miso-files")?
     defer std.r#test.TempDir.close_quiet(move dir)
@@ -431,8 +431,8 @@ test "an empty file on other disks can be renamed back" {
     }
 }
 priv fn changed_after(fs: str) -> str needs {
-    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Random, std.sys.Clock, Mac, Hands, Shovel
-} fails { std.sys.IoError, file_explorer.browser.Fault } {
+    std.sys.Fs, std.sys.Process, std.sys.Env, Mac, Hands, Shovel
+} fails { std.sys.IoError } {
     let dir = std.r#test.TempDir.with_prefix("miso-files")?
     defer std.r#test.TempDir.close_quiet(move dir)
     let camp = pitch(dir.path())?

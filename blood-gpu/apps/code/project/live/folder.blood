@@ -74,7 +74,7 @@ priv fn look_at(root: str, path: str) -> Option<Look> needs { std.sys.Fs } {
     .Some(Look { inode: s.inode, len: s.len, modified: s.modified.ns, changed: s.changed.ns })
 }
 /// Notes that the app knows this version of a file.
-fn Known.hold(mut o: Known, path: str, stamp: code.project.Stamp) needs { std.sys.Fs } {
+fn Known.hold(mut o: Known, path: str, stamp: code.project.Stamp) {
     o.let_go(path)
     // A write between the read and this look is found by the next event, which reads the file again.
     o.held.push(Held { path: path.clone(), look: .None, stamp: .Some(stamp) })

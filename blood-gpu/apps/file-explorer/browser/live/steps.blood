@@ -537,7 +537,7 @@ priv fn Shop.place(
     j.backs.push(.Moved { from: coming.path.clone(), to: to.clone(), id })
 }
 /// A part of ours that nobody wants. If it can't go now, it goes when the app starts again.
-priv fn Shop.drop_part(s: Shop, j: Job, part: str) needs { std.sys.Fs, Hands, Person, Shovel } {
+priv fn Shop.drop_part(s: Shop, j: Job, part: str) needs { Hands, Person, Shovel } {
     // Under no ticket: that of a stopped job would stop this too.
     let _ = remove(s.files, .new(0), .Part(part.clone()))
 }

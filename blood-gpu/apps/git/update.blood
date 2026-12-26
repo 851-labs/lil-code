@@ -53,8 +53,7 @@ priv fn State.hear(
 }
 priv fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>)
     needs {
-        git.repository.Look, git.repository.Stage, git.repository.Record, git.repository.Names, git.repository.Shelf,
-        git.repository.Lose
+        git.repository.Look, git.repository.Stage, git.repository.Names, git.repository.Shelf
     } {
     if act_called(command) is .Some(a) {
         return match a {

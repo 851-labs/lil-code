@@ -235,7 +235,7 @@ priv fn searches(seed: u64, n: u64) -> Vec<Case> {
 }
 
 priv fn check(cases: Vec<Case>) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.test.Asserts }
-    fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
+    fails { std.sys.IoError, std.Malformed } {
     let wrong = [w.clone() for w in differ(cases)? if !KNOWN.any({ k => w.starts_with("${k.0}\n") })]
     for w in wrong { dbg(w.clone()) }
     if !wrong.is_empty() { std.test.fail_msg("${wrong.len()} of ${cases.len()} are not what Vim does") }
