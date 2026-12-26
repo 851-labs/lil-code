@@ -1,0 +1,295 @@
+/// A table: columns that are sorted, moved and resized under a header that stays, and any number of rows. The
+/// owner keeps the rows and says what is in a cell while it is drawn, as words or with a drawing of its own. With
+/// `Picks.Cells` the keyboard is on one cell, whose words can be edited.
+///
+/// `apps/miso-ui/sections/tables.blood` is a complete owner.
+namespace kit.table
+
+/// What the keyboard and the pointer choose.
+@derive(Copy, Eq) pub enum Picks { Rows, Cells }
+
+pub struct Options {
+    pub picks: Picks = .Rows
+    /// More than one row can be chosen.
+    pub many: bool = true
+    /// Every other row has a faint fill.
+    pub stripes: bool = false
+    pub row: f32 = 24.0
+    pub empty: str = "No Rows"
+}
+
+pub struct State {
+    priv rows: kit.list.Rows
+    priv columns: Columns
+    priv name: str
+    priv o: Options
+    priv ids: Vec<str> = []
+    priv sort: Option<Sort> = .None
+    priv slide: kit.scroll.Held = kit.scroll.Held.new()
+    priv w: f32 = 0.0
+    /// The column whose edge is under the hand: its number, its width then, and where the hand was.
+    priv edge: Option<Edge> = .None
+    /// The next draw measures what this column needs.
+    priv fit: Option<u64> = .None
+    /// The number of the column that the keyboard is in, with `Picks.Cells`.
+    priv cell: u64 = 0
+    priv edit: Option<Edit> = .None
+}
+@derive(Copy) struct Edge { at: u64, w: f32, x: f32 }
+struct Edit {
+    row: str
+    at: u64
+    field: ui.TextField
+    /// The field had the keyboard, so losing it ends the editing.
+    seen: bool = false
+}
+
+pub enum Msg {
+    Rows(kit.list.Act)
+    Slide(kit.scroll.HeldMsg)
+    /// Draw saw another width for the table or its columns.
+    Sized { w: f32, all: f32 }
+    Sort(u64)
+    HeadMenu(Option<u64>)
+    TakeEdge { at: u64, w: f32, x: f32 }
+    PullEdge(f32)
+    DropEdge
+    SetWidth { at: u64, w: f32 }
+    Fit(u64)
+    Step { at: u64, right: bool }
+    Carry(kit.reorder.CarryMsg)
+    Land { at: u64, to: u64 }
+    Field(kit.FieldEvent)
+    FieldSeen
+    FieldLeft
+}
+
+/// What the owner should do or know. Rows are named by their ids.
+pub enum Out {
+    /// Other rows are chosen, or another cell. See `State.chosen` and `State.cell`.
+    Chose
+    /// A double click, Return or Space.
+    Opened(str)
+    /// Sort the rows this way and `show` them again.
+    Sorted(Sort)
+    /// Columns were moved or resized: `State.columns` is worth keeping. After a move, call `Carry.take`.
+    Arranged { moved: bool }
+    /// The words that somebody gave a cell.
+    Edited { row: str, column: str, text: str }
+    /// Answer with `cmds.context_menu`. Without a row it is the menu of the table.
+    Menu(Option<str>)
+    /// The menu of a column's title, or of the header.
+    HeadMenu(Option<str>)
+    /// For the window's `kit.reorder.Carry`.
+    Carry(kit.reorder.CarryMsg)
+}
+
+pub fn State.new(name: str, move columns: Vec<Column>, move o: Options = Options {}) -> State {
+    let habits = kit.list.Habits { many: o.many && o.picks is .Rows }
+    let cell = columns.find_index({ c => !c.hidden }) ?? 0
+    State {
+        rows: kit.list.Rows.new(habits), columns: Columns.new(move columns), name: name.clone(), o: move o, cell
+    }
+}
+
+/// The rows from top to bottom. What was chosen and still is there stays chosen.
+pub fn State.show(mut s: State, move ids: Vec<str>) {
+    let places = std.Map.with_capacity<str, u64>(ids.len())
+    for i in 0..ids.len() { places.insert(ids[i].clone(), i) }
+    let old = std.mem.replace(mut s.ids, move ids)
+    s.rows.lay(.Same { h: s.o.row, count: s.ids.len() }, { i => places.lookup(old[i]) })
+    if s.edit is .Some(e) && places.lookup(e.row) is .None { s.edit = .None }
+}
+/// Shows by the arrow in the header how the rows are sorted.
+pub fn State.set_sort(mut s: State, move sort: Option<Sort>) { s.sort = move sort }
+/// Hides a column, or shows it where it was.
+pub fn State.set_shown(mut s: State, column: str, shown: bool) {
+    let .Some(i) = s.columns.find(column) else { return }
+    s.columns.all[i].hidden = !shown
+    let places = s.columns.places(s.w)
+    if !shown && s.cell == i && !places.is_empty() { s.cell = places[0].at }
+}
+/// The columns as they stand now, for the next time.
+pub fn State.columns(s: State) -> Vec<Column> { [s.columns.all[i].clone() for i in s.columns.order] }
+pub fn State.ids(s: State) -> [str] { s.ids.view_of() }
+pub fn State.chosen(s: State) -> Vec<str> { [s.ids[i].clone() for i in s.rows.picks.rows()] }
+pub fn State.choose(mut s: State, id: str, now: u64) {
+    let .Some(i) = s.ids.find_index({ one => one == id }) else { return }
+    s.rows.picks.only(i)
+    s.rows.reveal(i, now)
+}
+/// The row and the column that the keyboard is in.
+pub fn State.cell(s: State) -> Option<(str, str)> {
+    let row = s.rows.picks.at()?
+    if s.columns.all.is_empty() { return .None }
+    .Some((s.ids[row].clone(), s.columns.all[s.cell].id.clone()))
+}
+pub fn State.focus_id(s: State) -> ui.Id { s.rows.focus_id() }
+
+fn State.about(s: State, row: u64) -> kit.list.Row { kit.list.Row { key: s.ids[row].hash() } }
+/// What a column is called while it is dragged. Another table in the window has other names.
+fn State.carried(s: State, at: u64) -> str { "column ${s.name} ${s.columns.all[at].id}" }
+
+/// It takes the owner's own `cmds`. `text` gives the words of a cell by the numbers of its row, and of its column
+/// in the list that `new` got.
+pub fn State.on<M>(
+    mut s: State, move m: Msg, mut cmds: ui.Cmds<M>, text: |u64, u64| -> str,
+) -> Option<Out> {
+    let now = cmds.now()
+    match move m {
+        .Rows(act) => return s.on_rows(move act, mut cmds, text)
+        .Slide(m) => s.slide.on(m, now)
+        .Sized { w, all } => {
+            s.w = w
+            s.slide.on(.Sized { view: w, all }, now)
+        }
+        .Sort(at) => {
+            let c: view Column = s.columns.all[at]
+            if !c.sorts { return .None }
+            let down = match s.sort { .Some(o) => o.by == c.id && !o.down, .None => false }
+            let sort = Sort { by: c.id.clone(), down }
+            s.sort = .Some(sort.clone())
+            return .Some(.Sorted(move sort))
+        }
+        .HeadMenu(at) => return .Some(.HeadMenu(match at {
+            .Some(i) => .Some(s.columns.all[i].id.clone()), .None => .None
+        }))
+        .TakeEdge { at, w, x } => s.edge = .Some(Edge { at, w, x })
+        .PullEdge(x) => if s.edge is .Some(e) { s.columns.set_width(e.at, e.w + x - e.x) }
+        .DropEdge => if s.edge is .Some(_) {
+            s.edge = .None
+            return .Some(.Arranged { moved: false })
+        }
+        .SetWidth { at, w } => {
+            s.fit = .None
+            s.columns.set_width(at, w)
+            return .Some(.Arranged { moved: false })
+        }
+        .Fit(at) => {
+            s.edge = .None
+            s.fit = .Some(at)
+        }
+        .Step { at, right } => {
+            let places = s.columns.places(s.w)
+            let .Some(i) = places.find_index({ p => p.at == at }) else { return .None }
+            if if right { i + 1 >= places.len() } else { i == 0 } { return .None }
+            s.columns.put(at, if right { i + 1 } else { i - 1 })
+            return .Some(.Arranged { moved: false })
+        }
+        .Carry(m) => return .Some(.Carry(move m))
+        .Land { at, to } => {
+            s.columns.put(at, to)
+            return .Some(.Arranged { moved: true })
+        }
+        .Field(.Edit(change)) => if s.edit is .Some(e) {
+            let field = e.field.clone()
+            let _ = field.apply_change(change)
+            s.edit = .Some(Edit { row: e.row.clone(), at: e.at, field: move field, seen: e.seen })
+        }
+        .Field(.Enter) => {
+            cmds.focus(s.rows.focus_id())
+            let out = s.end_edit(true)
+            // As in a spreadsheet, the next one is below.
+            if s.rows.picks.at() is .Some(row) && row + 1 < s.ids.len() {
+                s.rows.picks.only(row + 1)
+                s.rows.reveal(row + 1, now)
+            }
+            return move out
+        }
+        .Field(.Escape) => {
+            cmds.focus(s.rows.focus_id())
+            return s.end_edit(false)
+        }
+        .FieldSeen => if s.edit is .Some(e) {
+            s.edit = .Some(Edit { row: e.row.clone(), at: e.at, field: e.field.clone(), seen: true })
+        }
+        .FieldLeft => return s.end_edit(true)
+    }
+    .None
+}
+
+priv fn State.on_rows<M>(
+    mut s: State, move act: kit.list.Act, mut cmds: ui.Cmds<M>, text: |u64, u64| -> str,
+) -> Option<Out> {
+    let cells = s.o.picks is .Cells
+    let before = s.cell
+    match act {
+        .Side(m) => s.slide.on(m, cmds.now())
+        .Press { inside, .. } => if cells {
+            let places = s.columns.places(s.w)
+            if place_at(places, inside + s.slide.at(cmds.now())) is .Some(i) { s.cell = places[i].at }
+        }
+        .Type(letters) => if cells && s.rows.picks.at() is .Some(row) {
+            s.begin_edit(row, letters.clone(), .End, mut cmds)
+            return .None
+        }
+        .Key { key, .. } => if cells && s.rows.picks.at() is .Some(row) && row < s.ids.len() {
+            match key {
+                .Left | .Right => return s.step(key is .Right, cmds.now())
+                .Enter | .F { .. } => {
+                    if s.columns.all[s.cell].edits {
+                        s.begin_edit(row, text(row, s.cell), .All, mut cmds)
+                        return .None
+                    }
+                }
+                _ => {}
+            }
+        } else if key is .Left | .Right {
+            s.slide.glide(s.slide.target() + if key is .Right { STEP } else { -STEP }, cmds.now())
+            return .None
+        }
+        _ => {}
+    }
+    let ids: view Vec<str> = s.ids
+    let places = s.columns.places(s.w)
+    let first: Option<u64> = if places.is_empty() { .None } else { .Some(places[0].at) }
+    let e = s.rows.on(move act, mut cmds, { i => kit.list.Row { key: ids[i].hash() } }) { i, letters =>
+        first is .Some(c) && kit.list.begins(text(i, c), letters)
+    }
+    let .Some(what) = move e else { return if s.cell != before { .Some(.Chose) } else { .None } }
+    match move what {
+        .Picked(_) => .Some(.Chose)
+        .Clicked { late, .. } => if late { .Some(.Chose) } else { .None }
+        .Opened { row, how } => {
+            if cells && how is .Pointer && s.columns.all[s.cell].edits {
+                s.begin_edit(row, text(row, s.cell), .All, mut cmds)
+                return .None
+            }
+            .Some(.Opened(s.ids[row].clone()))
+        }
+        .Menu(row) => .Some(.Menu(match row { .Some(i) => .Some(s.ids[i].clone()), .None => .None }))
+        .Lifted { .. } | .Carried(_) | .Key { .. } => .None
+    }
+}
+/// How far an arrow scrolls sideways when rows are chosen.
+priv const STEP: f32 = 60.0
+
+/// Goes to the next cell of the row.
+priv fn State.step(mut s: State, right: bool, now: u64) -> Option<Out> {
+    let places = s.columns.places(s.w)
+    let i = places.find_index({ p => p.at == s.cell })?
+    if if right { i + 1 >= places.len() } else { i == 0 } { return .None }
+    let to = places[if right { i + 1 } else { i - 1 }]
+    s.cell = to.at
+    s.slide.reveal(to.x, to.end(), now)
+    .Some(.Chose)
+}
+
+@derive(Copy, Eq) priv enum Caret { All, End }
+priv fn State.begin_edit<M>(
+    mut s: State, row: u64, words: str, caret: Caret, mut cmds: ui.Cmds<M>,
+) {
+    if !s.columns.all[s.cell].edits { return }
+    let field = ui.TextField {}
+    field.set(words)
+    match caret { .All => field.select_all(), .End => field.select(words.len(), words.len()) }
+    s.edit = .Some(Edit { row: s.ids[row].clone(), at: s.cell, field: move field })
+    s.rows.reveal(row, cmds.now())
+    let cell = s.rows.row_id(s.ids[row].hash()).child(s.columns.all[s.cell].id).child("cell").child("whole")
+    cmds.focus(kit.field_id(cell.child("words")))
+}
+priv fn State.end_edit(mut s: State, keep: bool) -> Option<Out> {
+    let .Some(e) = std.mem.replace(mut s.edit, .None) else { return .None }
+    if !keep { return .None }
+    .Some(.Edited { row: e.row.clone(), column: s.columns.all[e.at].id.clone(), text: e.field.value.clone() })
+}

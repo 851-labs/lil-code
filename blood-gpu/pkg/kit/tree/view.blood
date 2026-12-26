@@ -101,7 +101,13 @@ priv fn State.draw_row(s: State, mut v: ui.View<Msg>, f: Frame, r: kit.list.Show
     let level = "level ${l.depth + 1}"
     r.say(mut v, name, flags, if words.is_empty() { level } else { "$words, $level" })
     r.fill(mut v, p, kit.SPACE_XS)
-    draw_guides(mut v, f, r.row, l.depth)
+    if r.chosen || r.hovered || r.ringed {
+        // They lie over the fill, which is a box of its own.
+        let over = v.open_stack("guides", ui.Box { w: .Fill, h: .Fill })
+        draw_guides(mut v, f, r.row, l.depth)
+        v.end(move over)
+        v.decorative()
+    } else { draw_guides(mut v, f, r.row, l.depth) }
     if n.folder { draw_arrow(mut v, r, p, x, s.nodes.ref(l.node), e.open, name) }
     let quiet = r.ink(p, if n.mark is .Ignored { p.tertiary } else { p.secondary })
     let symbol: kit.Symbol = if !n.symbol.is_none() {

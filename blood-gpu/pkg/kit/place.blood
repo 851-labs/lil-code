@@ -63,7 +63,7 @@ fn place_text<Msg>(
     }
 }
 /// The same for words that a control's name already says. VoiceOver doesn't hear them twice.
-fn place_named_text<Msg>(mut v: ui.View<Msg>, key: str, text: str, r: ui.Rect, font: ui.Font, color: ui.Color) {
+pub fn place_named_text<Msg>(mut v: ui.View<Msg>, key: str, text: str, r: ui.Rect, font: ui.Font, color: ui.Color) {
     if r.w < 1.0 || text.is_empty() { return }
     place_text(mut v, key, text, r, font, color)
     v.decorative()

@@ -351,6 +351,14 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            group: "Content", id: "tables", title: "Tables", symbol: .RectangleSplit3x1
+            note: "Columns are sorted, moved and resized by their titles. In a grid each cell can be edited."
+            words: "table grid columns header sort resize spreadsheet cells"
+            draw: { l, w, p, mut v =>
+                v.scope("tables", LiveMsg.Tables) { mut v => tables.draw(l.tables, w, p, mut v) }
+            }
+        }
+        Section {
             group: "Content", id: "symbols", title: "Symbols", symbol: .StarSquareOnSquare
             note: "SF Symbols in the sizes the kit uses, and the marks of the harnesses."
             words: "icons logos sf"
@@ -525,6 +533,7 @@ struct Live {
     glass: glass.State = glass.State {}
     lists: lists.State = lists.start()
     trees: trees.State = trees.start()
+    tables: tables.State = tables.start()
     symbols: symbols.State = symbols.State {}
     images: images.State = images.State {}
     skeletons: skeletons.State = skeletons.State {}
@@ -586,6 +595,7 @@ enum LiveMsg {
     Glass(glass.Msg)
     Lists(lists.Msg)
     Trees(trees.Msg)
+    Tables(tables.Msg)
     Symbols(symbols.Msg)
     Images(images.Msg)
     Skeletons(skeletons.Msg)
@@ -618,6 +628,7 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
     v.scope("lists", LiveMsg.Lists) { mut v => lists.draw_over(l.lists, p, mut v) }
     v.scope("strips", LiveMsg.Strips) { mut v => strips.draw_over(l.strips, p, mut v) }
     v.scope("trees", LiveMsg.Trees) { mut v => trees.draw_over(l.trees, p, mut v) }
+    v.scope("tables", LiveMsg.Tables) { mut v => tables.draw_over(l.tables, p, mut v) }
     v.scope("docks", LiveMsg.Docks) { mut v => docks.draw_over(l.docks, p, mut v) }
     v.scope("images", LiveMsg.Images) { mut v => images.draw_over(l.images, p, mut v) }
     v.scope("markdown", LiveMsg.Markdown) { mut v => markdown.draw_over(l.markdown, p, mut v) }
@@ -669,6 +680,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Glass(m) => glass.on(mut l.glass, move m)
         .Lists(m) => cmds.scope(LiveMsg.Lists) { mut c => lists.on(mut l.lists, move m, mut c) }
         .Trees(m) => cmds.scope(LiveMsg.Trees) { mut c => trees.on(mut l.trees, move m, mut c) }
+        .Tables(m) => cmds.scope(LiveMsg.Tables) { mut c => tables.on(mut l.tables, move m, mut c) }
         .Symbols(m) => cmds.scope(LiveMsg.Symbols) { mut c => symbols.on(mut l.symbols, move m, mut c) }
         .Images(m) => cmds.scope(LiveMsg.Images) { mut c => images.on(mut l.images, move m, mut c) }
         .Skeletons(m) => cmds.scope(LiveMsg.Skeletons) { mut c => skeletons.on(mut l.skeletons, move m, mut c) }

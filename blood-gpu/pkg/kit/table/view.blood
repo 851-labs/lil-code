@@ -1,0 +1,325 @@
+/// Draws the header, which stays, and the rows that show.
+namespace kit.table
+
+/// The header's height.
+pub const HEAD: f32 = 26.0
+/// Between the edge of a cell and its words.
+priv const PAD: f32 = 8.0
+/// Where a column's edge can be taken, half on each side of it.
+priv const GRIP: f32 = 8.0
+priv const ARROW: f32 = 12.0
+/// How far a key moves a column's edge.
+priv const NUDGE: f32 = 10.0
+
+/// A cell as it is drawn.
+@derive(Copy) pub struct Cell {
+    pub row: u64
+    /// The number of the column in the list that `State.new` got.
+    pub column: u64
+    pub w: f32
+    pub h: f32
+    /// The color for its words. It is another in a chosen row.
+    pub ink: ui.Color
+    pub quiet: ui.Color
+    pub chosen: bool
+}
+/// Words in a cell, as the table itself writes them.
+pub fn Cell.words<M>(c: Cell, mut v: ui.View<M>, key: str, text: str, align: Align, ink: ui.Color) {
+    let font = match align {
+        .Start => kit.Text.Body.font(), .Middle => kit.Text.Body.centered(), .End => ui.Font {
+            align: .Right, tabular_digits: true, ..kit.Text.Body.font()
+        }
+    }
+    let line = kit.Text.Body.line()
+    let room = std.num.max(c.w - PAD * 2.0, 0.0)
+    let short = kit.shorten(mut v, text, font, room, .End)
+    kit.place_named_text(mut v, key, short, ui.Rect.new(PAD, (c.h - line) / 2.0, room, line), font, ink)
+}
+
+/// Draws the table, `w` by `h`, in the open stack. `text` gives the words of a cell by the numbers of its row and
+/// column: VoiceOver and typing to find use them too. `cell` can draw one itself and say so with `true`.
+pub fn State.draw<M: std.Clone>(
+    s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>, size: ui.Size, send: |move Msg| -> M,
+    text: |u64, u64| -> str, cell: |mut ui.View<M>, move Cell| -> bool,
+) {
+    let (w, h) = (size.w, size.h)
+    let places = s.columns.places(w)
+    let all = end_of(places)
+    if s.w != w || s.slide.view != w || s.slide.all != all { v.tell(send(.Sized { w, all })) }
+    if s.slide.busy(v.now_ns) { v.keep_moving() }
+    let x = ui.engine.on_pixels(std.num.clamp(s.slide.at(v.now_ns), 0.0, std.num.max(all - w, 0.0)))
+    let box = v.scope_id().child("table")
+    let g = v.open_stack(
+        "table", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) },
+    )
+    let body = kit.open_at(mut v, "body", 0.0, HEAD)
+    s.draw_body(mut v, p, ui.Rect.new(x, HEAD, w, h - HEAD), places, send, text, cell)
+    v.end(move body)
+    s.draw_head(mut v, c, p, ui.Rect.new(x, 0.0, w, HEAD), places, send)
+    if s.fit is .Some(at) { s.measure(mut v, at, h, send, text) }
+    if s.ids.is_empty() {
+        let line = kit.Text.Body.line()
+        kit.place_text(
+            mut v, "empty", s.o.empty, ui.Rect.new(0.0, HEAD + (h - HEAD - line) / 2.0, w, line)
+            kit.Text.Body.centered(), p.secondary
+        )
+    }
+    let zone = ui.Rect.new(0.0, HEAD, w, h - HEAD)
+    if s.slide.knob_across(zone, all, x, v.now_ns, v.scrollers_take_room) is .Some(k) {
+        s.slide.draw_knob(mut v, k, p, |m: kit.scroll.HeldMsg| -> M { send(.Slide(m)) })
+    }
+    s.draw_landing(mut v, c, p, box, places, x, send)
+    v.end(move g)
+}
+
+/// The rows. `at` is their box, whose `x` is how far they are scrolled sideways.
+priv fn State.draw_body<M>(
+    s: State, mut v: ui.View<M>, p: kit.Palette, at: ui.Rect, places: [Place], send: |move Msg| -> M,
+    text: |u64, u64| -> str, cell: |mut ui.View<M>, move Cell| -> bool,
+) {
+    let front = v.is_focused(s.rows.focus_id()) && p.key
+    let space = kit.list.Space { w: at.w, h: at.h, name: s.name.clone(), keys: true, wide: end_of(places) > at.w }
+    let f = Frame { p, x: at.x, front }
+    let o = s.rows.open(mut v, p, space) { move a => send(.Rows(move a)) }
+    for i in o.first..o.end {
+        let (r, own) = s.rows.open_row(mut v, o, space, i, { i => s.about(i) })
+        s.draw_row(mut v, f, r, places, send, text, cell)
+        s.rows.close_row(mut v, move own, r, space, s.about(i)) { move a => send(.Rows(move a)) }
+    }
+    s.rows.close(mut v, move o, p, space) { move a => send(.Rows(move a)) }
+}
+/// What all rows of a frame share: how far they are scrolled sideways, and whether they have the keyboard.
+@derive(Copy) priv struct Frame { p: kit.Palette, x: f32, front: bool }
+
+priv fn State.draw_row<M>(
+    s: State, mut v: ui.View<M>, f: Frame, r: kit.list.Shown, places: [Place], send: |move Msg| -> M,
+    text: |u64, u64| -> str, cell: |mut ui.View<M>, move Cell| -> bool,
+) {
+    let p = f.p
+    let cells = s.o.picks is .Cells
+    let name = if places.is_empty() { "" } else { text(r.row, places[0].at) }
+    r.say(mut v, name, 0u8, s.value(r.row, places, text))
+    if s.o.stripes && r.row % 2 == 1 {
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, r.w, r.h), fill: p.fill_weak })
+    }
+    if !cells { r.fill(mut v, p, 0.0) }
+    for q in places {
+        let left = q.x - f.x
+        if left + q.w <= 0.0 || left >= r.w { continue }
+        let one = Cell {
+            row: r.row, column: q.at, w: q.w, h: r.h, chosen: r.chosen && !cells
+            ink: if cells { p.label } else { r.ink(p, p.label) }
+            quiet: if cells { p.secondary } else { r.ink(p, p.secondary) }
+        }
+        // What starts left of the table keeps its end where it is.
+        let hold = kit.open_at(mut v, s.columns.all[q.at].id, left, 0.0)
+        let g = v.open_row("cell", ui.Box {
+            w: .Fixed(std.num.min(q.w, left + q.w)), h: .Fixed(r.h), justify: .End
+            style: v.style(ui.Style { clip_children: true })
+        })
+        let whole = v.open_stack("whole", ui.Box { w: .Fixed(q.w), h: .Fixed(r.h) })
+        if s.edit is .Some(e) && e.at == q.at && e.row == s.ids[r.row] {
+            s.draw_field(mut v, p, e, one, send)
+        } else {
+            if cells { paint_lines(mut v, p, q.w, r.h) }
+            let own = cell(mut v, one)
+            if !own { one.words(mut v, "words", text(r.row, q.at), s.columns.all[q.at].align, one.ink) }
+            if cells && r.chosen && s.cell == q.at { draw_edge(mut v, p, q.w, r.h, f.front) }
+        }
+        v.end(move whole)
+        v.end(move g)
+        v.end(move hold)
+    }
+}
+/// What VoiceOver says after a row's name: the other columns with their titles.
+priv fn State.value(s: State, row: u64, places: [Place], text: |u64, u64| -> str) -> str {
+    if s.o.picks is .Cells && s.rows.picks.at() == .Some(row) {
+        return "${s.columns.all[s.cell].title}: ${text(row, s.cell)}"
+    }
+    let out = ""
+    for i in 1..places.len() {
+        let words = text(row, places[i].at)
+        if words.is_empty() { continue }
+        if !out.is_empty() { out.push(", ") }
+        out.push("${s.columns.all[places[i].at].title}: $words")
+    }
+    out
+}
+/// The lines of a grid. They are painted before what is in the cell.
+priv fn paint_lines<M>(mut v: ui.View<M>, p: kit.Palette, w: f32, h: f32) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(w - 1.0, 0.0, 1.0, h), fill: p.separator })
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, h - 1.0, w - 1.0, 1.0), fill: p.separator })
+}
+/// The edge of the cell that the keyboard is in.
+priv fn draw_edge<M>(mut v: ui.View<M>, p: kit.Palette, w: f32, h: f32, front: bool) {
+    let look = ui.Style {
+        border_w: 2.0, border: .Some(if front { p.accent } else { p.tertiary }), blocks_input: false
+    }
+    kit.ornament(mut v, "here", ui.Rect.new(0.0, 0.0, w - 1.0, h - 1.0), look) { mut _v => }
+}
+priv fn State.draw_field<M>(
+    s: State, mut v: ui.View<M>, p: kit.Palette, e: Edit, c: Cell, send: |move Msg| -> M,
+) {
+    let id = kit.field_id(v.scope_id().child("words"))
+    let look = kit.Field { w: c.w, h: c.h }
+    kit.owned_field(mut v, "words", s.columns.all[e.at].title, e.field, look, p) { move f => send(.Field(move f)) }
+    let here = v.is_focused(id)
+    if here && !e.seen { v.tell(send(.FieldSeen)) }
+    if !here && e.seen { v.tell(send(.FieldLeft)) }
+}
+
+/// Tells how wide the title and the cells in sight of a column are.
+priv fn State.measure<M>(
+    s: State, mut v: ui.View<M>, at: u64, h: f32, send: |move Msg| -> M, text: |u64, u64| -> str,
+) {
+    let most = v.measure_text(s.columns.all[at].title, kit.Text.Subheadline.font()) + ARROW
+    let now = v.now_ns
+    let first = s.rows.under(0.0, now) ?? 0
+    let end = std.num.min(first + ((h - HEAD) / s.o.row).to_u64() + 2, s.ids.len())
+    let font = kit.Text.Body.font()
+    for row in first..end { most = std.num.max(most, v.measure_text(text(row, at), font)) }
+    v.tell(send(.SetWidth { at, w: std.f32.ceil(most) + PAD * 2.0 + 2.0 }))
+}
+
+priv fn State.draw_head<M: std.Clone>(
+    s: State, mut v: ui.View<M>, c: kit.reorder.Carry, p: kit.Palette, at: ui.Rect, places: [Place],
+    send: |move Msg| -> M,
+) {
+    let look = v.style(ui.Style { bg: .Some(p.content), clip_children: true })
+    let g = v.open_stack("head", ui.Box { w: .Fixed(at.w), h: .Fixed(HEAD), style: look })
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, HEAD - 1.0, at.w, 1.0), fill: p.separator })
+    for q in places {
+        let left = q.x - at.x
+        if left + q.w > 0.0 && left < at.w { s.draw_title(mut v, c, p, q, left, send) }
+    }
+    // The edges lie over the titles, half of each on the next one.
+    for q in places {
+        let edge = q.end() - at.x
+        if edge > 0.0 && edge < at.w + GRIP { s.draw_edge(mut v, p, q, edge, send) }
+    }
+    v.end(move g)
+    v.on_input { move e =>
+        match e.kind {
+            .Down { button, .. } => if button is .Right || e.mods.ctrl { .Menu(send(.HeadMenu(.None))) } else { .Pass }
+            .Wheel { dx, dy, precise, phase, momentum } => if s.slide.most() > 0.0 && dx.abs() >= dy.abs() {
+                .Send(send(.Slide(.Wheel { by: dx, precise, phase, momentum, at_ns: e.time_ns })))
+            } else { .Pass }
+            _ => .Pass
+        }
+    }
+    v.keep_focus()
+}
+
+priv fn State.draw_title<M: std.Clone>(
+    s: State, mut v: ui.View<M>, c: kit.reorder.Carry, p: kit.Palette, q: Place, left: f32, send: |move Msg| -> M,
+) {
+    let col: view Column = s.columns.all[q.at]
+    let id = s.carried(q.at)
+    let sorted: Option<bool> = match s.sort {
+        .Some(o) => if o.by == col.id { .Some(o.down) } else { .None }
+        .None => .None
+    }
+    let hold = kit.open_at(mut v, col.id, left, 0.0)
+    let clip = v.style(ui.Style { clip_children: true, opacity: if c.holds(id) { 0.4 } else { 1.0 } })
+    let seen = std.num.min(q.w, left + q.w)
+    let node = v.scope_id().child("title")
+    let g = v.open_row("title", ui.Box { w: .Fixed(seen), h: .Fixed(HEAD), justify: .End, style: clip })
+    let whole = v.open_stack("whole", ui.Box { w: .Fixed(q.w), h: .Fixed(HEAD) })
+    if col.sorts && v.is_hovered(node) {
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, q.w, HEAD - 1.0), fill: p.fill_weak })
+    }
+    let font = kit.Text.Subheadline.weight(ui.FACE_SEMIBOLD)
+    let line = kit.Text.Subheadline.line()
+    let ink = if sorted is .Some(_) { p.label } else { p.secondary }
+    let arrow = if sorted is .Some(_) { ARROW } else { 0.0 }
+    let room = std.num.max(q.w - PAD * 2.0 - arrow, 0.0)
+    let short = kit.shorten(mut v, col.title, font, room, .End)
+    let wide = std.num.min(std.f32.ceil(v.measure_text(short, font)) + 1.0, room)
+    // The arrow is on the inside, so that numbers and their title end at the same place.
+    let from = PAD + match col.align { .Start => 0.0, .Middle => (room - wide) / 2.0, .End => room + arrow - wide }
+    // A line of small letters is lower than what hangs below it.
+    let words = ui.Rect.new(from, (HEAD - line) / 2.0, wide, line + 3.0)
+    kit.place_named_text(mut v, "words", short, words, font, ink)
+    if sorted is .Some(down) {
+        let x = if col.align is .End { from - ARROW - 2.0 } else { from + wide + 2.0 }
+        let turned = kit.open_at(mut v, "arrow", x, (HEAD - ARROW) / 2.0)
+        kit.chevron(mut v, if down { 1.0 } else { 3.0 }, ARROW, ink)
+        v.end(move turned)
+    }
+    v.end(move whole)
+    v.end(move g)
+    v.describe_role(.Button)
+    v.describe_name(col.title)
+    v.describe(0u8, match sorted { .Some(d) => if d { "Sorted down" } else { "Sorted up" }, .None => "" })
+    v.on_click(send(.Sort(q.at)))
+    kit.reorder.grab(mut v, node, c, id, .Click(send(.Sort(q.at)))) { move m => send(.Carry(move m)) }
+    v.on_key(.Left, ui.Mods { opt: true }, send(.SetWidth { at: q.at, w: q.w - NUDGE }))
+    v.on_key(.Right, ui.Mods { opt: true }, send(.SetWidth { at: q.at, w: q.w + NUDGE }))
+    v.on_key(.Left, ui.Mods { cmd: true }, send(.Step { at: q.at, right: false }))
+    v.on_key(.Right, ui.Mods { cmd: true }, send(.Step { at: q.at, right: true }))
+    v.on_input { move e =>
+        match e.kind {
+            .Down { button, .. } => if button is .Right || e.mods.ctrl {
+                .Menu(send(.HeadMenu(.Some(q.at))))
+            } else { .Pass }
+            _ => .Pass
+        }
+    }
+    v.keep_focus()
+    v.end(move hold)
+}
+
+priv fn State.draw_edge<M>(
+    s: State, mut v: ui.View<M>, p: kit.Palette, q: Place, x: f32, send: |move Msg| -> M,
+) {
+    let held = s.edge is .Some(e) && e.at == q.at
+    let hold = kit.open_at(mut v, "edge ${s.columns.all[q.at].id}", x - GRIP / 2.0, 0.0)
+    let id = v.scope_id().child("grip")
+    let g = v.open_stack("grip", ui.Box { w: .Fixed(GRIP), h: .Fixed(HEAD) })
+    let ink = if held { p.accent } else { p.separator }
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(GRIP / 2.0 - 1.0, 5.0, 1.0, HEAD - 11.0), fill: ink })
+    v.end(move g)
+    v.describe_role(.Splitter)
+    v.describe_name("Resize ${s.columns.all[q.at].title}")
+    v.describe_u64(0u8, std.f32.round(q.w).to_u64())
+    if v.is_hovered(id) || held { v.pointer(.ResizeEW) }
+    v.on_input { move e =>
+        match e.kind {
+            .Down { button, clicks } => if !(button is .Left) { .Pass } else if clicks == 2 {
+                .Send(send(.Fit(q.at)))
+            } else { .Send(send(.TakeEdge { at: q.at, w: q.w, x: e.rect.x + e.x })) }
+            .Move => if held { .Send(send(.PullEdge(e.rect.x + e.x))) } else { .Pass }
+            .Up { .. } | .Cancel => if held { .Send(send(.DropEdge)) } else { .Pass }
+            // VoiceOver's more and less.
+            .Key { key: .Up, .. } => .Send(send(.SetWidth { at: q.at, w: q.w + NUDGE }))
+            .Key { key: .Down, .. } => .Send(send(.SetWidth { at: q.at, w: q.w - NUDGE }))
+            _ => .Pass
+        }
+    }
+    // The title has keys for it.
+    v.skip_tab()
+    v.keep_focus()
+    v.end(move hold)
+}
+
+/// The line where a dragged column would go.
+priv fn State.draw_landing<M>(
+    s: State, mut v: ui.View<M>, c: kit.reorder.Carry, p: kit.Palette, box: ui.Id, places: [Place], x: f32,
+    send: |move Msg| -> M,
+) {
+    let .Some(h) = c.held() else { return }
+    let .Some(from) = places.find_index({ q => s.carried(q.at) == h.id }) else { return }
+    let .Some(at) = c.over(mut v, box) else { return }
+    let start = h.rect().x - at.x + x
+    let .Some((to, line)) = landing(places, from, start, start + places[from].w) else { return }
+    let look = ui.Style { bg: .Some(p.accent), radius: 1.0 }
+    let left = std.num.clamp(line - x - 1.0, 0.0, at.w - 2.0)
+    kit.ornament(mut v, "landing", ui.Rect.new(left, 0.0, 2.0, at.h), look) { mut _v => }
+    c.land(mut v, send(.Land { at: places[from].at, to }))
+}
+/// The title under the hand, over everything in the window.
+pub fn State.draw_carried<M>(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>) {
+    let .Some(h) = c.held() else { return }
+    let .Some(at) = s.columns.order.find({ i => s.carried(i) == h.id }) else { return }
+    kit.list.draw_hand(mut v, p, c, s.columns.all[at].title, .None, 1)
+}

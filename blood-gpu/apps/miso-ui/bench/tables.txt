@@ -1,0 +1,7 @@
+# Scrolls through 50,000 rows, sorts them and scrolls back.
+0 settle
+0.3 move 556 300
+0.5 wheel 0 -40000 2.5
+3.4 press Weight
+4.0 press Plant
+4.6 wheel 0 30000 2.5

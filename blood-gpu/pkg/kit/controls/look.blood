@@ -170,7 +170,7 @@ const SLOP: f32 = 6.0
 
 /// Something drawn on a control at `r`, such as a thumb. VoiceOver doesn't hear of it.
 @inline
-fn ornament<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, st: ui.Style, body: |mut ui.View<Msg>| -> ()) {
+pub fn ornament<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, st: ui.Style, body: |mut ui.View<Msg>| -> ()) {
     let g = open_place(mut v, key, r, v.style(st))
     body(mut v)
     close_place(mut v, move g)

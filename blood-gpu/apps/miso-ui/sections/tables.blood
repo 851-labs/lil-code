@@ -1,0 +1,201 @@
+/// A table of 50,000 harvests that is sorted by any column, with a cell that draws itself, and a small grid whose
+/// cells can be edited.
+namespace miso_ui.tables
+
+pub enum Msg { Table(kit.table.Msg), Grid(kit.table.Msg), Carry(kit.reorder.CarryMsg), Show { column: str, on: bool } }
+
+/// A harvest, by numbers so that sorting many is quick.
+@derive(Copy) struct Harvest { id: u64, plant: u64, grams: u64, state: u64 }
+struct Bed { id: str, name: str, cells: Vec<str> }
+
+pub struct State {
+    table: kit.table.State
+    harvests: Vec<Harvest> = []
+    grid: kit.table.State
+    beds: Vec<Bed> = []
+    carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    said: str = "Nothing is sorted."
+}
+
+const W: f32 = 520.0
+const H: f32 = 260.0
+priv const GRID_H: f32 = 147.0
+priv const MANY: u64 = 50_000
+priv const PLANTS: [str; 7] = ["Tomatoes", "Lettuce", "Carrots", "Basil", "Pears", "Beans", "Rhubarb"]
+priv const STATES: [str; 4] = ["Stored", "Eaten", "Drying", "Lost"]
+
+// The numbers of the table's columns.
+priv const NUMBER: u64 = 0
+priv const PLANT: u64 = 1
+priv const WEIGHT: u64 = 2
+priv const STATE: u64 = 3
+
+pub fn start() -> State {
+    let s = State {
+        table: kit.table.State.new("Harvests", [
+            kit.table.Column { align: .End, ..kit.table.Column.new("number", "No.", 70.0) }
+            kit.table.Column { grows: true, ..kit.table.Column.new("plant", "Plant", 140.0) }
+            kit.table.Column { align: .End, ..kit.table.Column.new("weight", "Weight", 90.0) }
+            kit.table.Column.new("state", "State", 110.0)
+        ], stripes: true)
+        grid: kit.table.State.new("Beds", [
+            kit.table.Column { grows: true, edits: true, ..kit.table.Column.new("bed", "Bed", 120.0) }
+            kit.table.Column { edits: true, ..kit.table.Column.new("plant", "Plant", 120.0) }
+            kit.table.Column { align: .End, edits: true, ..kit.table.Column.new("rows", "Rows", 80.0) }
+        ], picks: .Cells)
+        beds: [
+            Bed { id: "north", name: "North", cells: ["Tomatoes", "4"] }
+            Bed { id: "south", name: "South", cells: ["Beans", "6"] }
+            Bed { id: "wall", name: "By the Wall", cells: ["Pears", "1"] }
+            Bed { id: "frame", name: "Cold Frame", cells: ["Lettuce", "3"] }
+        ]
+    }
+    // Spread over the numbers without a pattern that shows.
+    s.harvests = [
+        Harvest { id: i + 1, plant: i * 5 % 7, grams: 40 + i * 7919 % 4960, state: i * 13 % 11 % 4 } for i in 0..MANY
+    ]
+    s.list()
+    s.grid.show([b.id.clone() for b in s.beds])
+    s
+}
+priv fn State.list(mut s: State) { s.table.show(["${h.id}" for h in s.harvests]) }
+
+priv fn harvest_text(all: [Harvest], row: u64, column: u64) -> str {
+    let h = all[row]
+    match column {
+        NUMBER => "${h.id}"
+        PLANT => PLANTS[h.plant].clone()
+        WEIGHT => "${h.grams} g"
+        _ => STATES[h.state].clone()
+    }
+}
+priv fn bed_text(all: [Bed], row: u64, column: u64) -> str {
+    if column == 0 { all[row].name.clone() } else { all[row].cells[column - 1].clone() }
+}
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    miso_ui.shelf(mut v, "Table", 26.0, w, p) { mut v =>
+        v.col("table", ui.Box { gap: 10.0 }) { mut v =>
+            let wide = std.num.min(W, miso_ui.shelf_width(w))
+            well(mut v, wide, H, p) { mut v =>
+                let size = ui.Size { w: wide, h: H }
+                s.table.draw(s.carry, p, mut v, size, { move m => .Table(move m) }, { r, c =>
+                    harvest_text(s.harvests, r, c)
+                }) { mut v, move c =>
+                    if c.column == STATE { draw_state(mut v, c, s.harvests[c.row].state, p) }
+                    c.column == STATE
+                }
+            }
+            miso_ui.say(mut v, "said", s.said, wide, kit.Text.Headline.font(), p.label)
+        }
+    }
+    miso_ui.shelf(mut v, "Grid", 26.0, w, p) { mut v =>
+        let wide = std.num.min(W, miso_ui.shelf_width(w))
+        well(mut v, wide, GRID_H, p) { mut v =>
+            let size = ui.Size { w: wide, h: GRID_H }
+            s.grid.draw(s.carry, p, mut v, size, { move m => .Grid(move m) }, { r, c => bed_text(s.beds, r, c) }) {
+                mut _v, move _c => false
+            }
+        }
+    }
+}
+priv fn well(mut v: ui.View<Msg>, w: f32, h: f32, p: kit.Palette, body: |mut ui.View<Msg>| -> ()) {
+    let look = v.style(ui.Style {
+        bg: .Some(p.content), radius: kit.RADIUS_ROW, clip_children: true, border_w: 1.0, border: .Some(p.separator)
+    })
+    v.stack("well", ui.Box { w: .Fixed(w), h: .Fixed(h), style: look }) { mut v => body(mut v) }
+}
+/// A dot in the color of the state, and its word.
+priv fn draw_state(mut v: ui.View<Msg>, c: kit.table.Cell, state: u64, p: kit.Palette) {
+    let tone: kit.Tone = match state { 0 => .Good, 1 => .Accent, 2 => .Warning, _ => .Alert }
+    let ink = if c.chosen { c.ink } else { tone.color(p) }
+    kit.ornament(mut v, "dot", ui.Rect.new(kit.SPACE_S, c.h / 2.0 - 4.0, 8.0, 8.0), ui.Style {
+        bg: .Some(ink), corners: .Circle
+    }) { mut _v => }
+    let line = kit.Text.Body.line()
+    let at = ui.Rect.new(24.0, (c.h - line) / 2.0, std.num.max(c.w - 28.0, 0.0), line)
+    let short = kit.shorten(mut v, STATES[state], kit.Text.Body.font(), at.w, .End)
+    kit.place_named_text(mut v, "words", short, at, kit.Text.Body.font(), c.ink)
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    s.table.draw_carried(s.carry, p, mut v)
+    s.grid.draw_carried(s.carry, p, mut v)
+    s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Table(m) => {
+            let all = s.harvests.view_of()
+            let out = s.table.on(move m, mut cmds, { r, c => harvest_text(all, r, c) })
+            if move out is .Some(o) { s.heed(move o, mut cmds) }
+        }
+        .Grid(m) => {
+            let all = s.beds.view_of()
+            let out = s.grid.on(move m, mut cmds, { r, c => bed_text(all, r, c) })
+            if move out is .Some(o) { s.heed_grid(move o, mut cmds) }
+        }
+        .Carry(m) => s.carry.on(move m, mut cmds)
+        .Show { column, on } => s.table.set_shown(column, on)
+    }
+}
+priv fn State.heed(mut s: State, move out: kit.table.Out, mut cmds: ui.Cmds<Msg>) {
+    match move out {
+        .Sorted(o) => {
+            s.sort(o)
+            s.said = if o.down { "The largest come first." } else { "The smallest come first." }
+        }
+        .Opened(id) => s.said = "Harvest $id is open."
+        .Arranged { moved } => if moved { let _ = s.carry.take() }
+        .Carry(m) => s.carry.on(move m, mut cmds)
+        .HeadMenu(_) => {
+            let m = ui.Menu.new<Msg>()
+            for c in s.table.columns() {
+                m.item(c.title, .Show { column: c.id.clone(), on: c.hidden })
+                m.checked(!c.hidden)
+            }
+            cmds.context_menu(move m)
+        }
+        .Chose => s.said = "${s.table.chosen().len()} chosen."
+        .Edited { .. } | .Menu(_) => {}
+    }
+}
+priv fn State.sort(mut s: State, o: kit.table.Sort) {
+    let by: view str = o.by
+    s.harvests.sort_by({ a, b =>
+        let up = match by {
+            "plant" => PLANTS[a.plant].cmp(PLANTS[b.plant]), "weight" => a.grams.cmp(b.grams)
+            "state" => a.state.cmp(b.state), _ => a.id.cmp(b.id)
+        }
+        // What is equal stays in the order of its numbers.
+        let up = if up == .Equal { a.id.cmp(b.id) } else { up }
+        if o.down { up.reverse() } else { up }
+    })
+    s.list()
+}
+priv fn State.heed_grid(mut s: State, move out: kit.table.Out, mut cmds: ui.Cmds<Msg>) {
+    match move out {
+        .Edited { row, column, text } => {
+            let .Some(i) = s.beds.find_index({ b => b.id == row }) else { return }
+            match column {
+                "bed" => s.beds[i].name = move text, "plant" => s.beds[i].cells[0] = move text
+                _ => s.beds[i].cells[1] = move text
+            }
+        }
+        .Sorted(o) => {
+            let at: u64 = match o.by { "bed" => 0, "plant" => 1, _ => 2 }
+            let old = std.mem.take(mut s.beds)
+            old.sort_by({ a, b =>
+                let up = kit.tree.by_name(cell_of(a, at), cell_of(b, at))
+                if o.down { up.reverse() } else { up }
+            })
+            s.beds = move old
+            s.grid.show([b.id.clone() for b in s.beds])
+        }
+        .Arranged { moved } => if moved { let _ = s.carry.take() }
+        .Carry(m) => s.carry.on(move m, mut cmds)
+        _ => {}
+    }
+}
+priv fn cell_of(b: Bed, at: u64) -> view str { if at == 0 { b.name } else { b.cells[at - 1] } }

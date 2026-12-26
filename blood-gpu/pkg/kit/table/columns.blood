@@ -1,0 +1,87 @@
+/// The columns of a table: how wide they are, in which order they stand, and where that puts them. Nothing here
+/// draws.
+namespace kit.table
+
+/// Where the words of a column stand. Numbers go to the end.
+@derive(Copy, Eq) pub enum Align { Start, Middle, End }
+
+pub struct Column {
+    /// Stays the same while the table has it.
+    pub id: str
+    pub title: str
+    pub w: f32 = 120.0
+    pub min: f32 = 40.0
+    pub align: Align = .Start
+    /// It takes a share of the room that is left over, until somebody sets its width.
+    pub grows: bool = false
+    /// A press on its title sorts by it.
+    pub sorts: bool = true
+    /// Its cells can be edited, in a table with `Picks.Cells`.
+    pub edits: bool = false
+    pub hidden: bool = false
+}
+pub fn Column.new(id: str, title: str, w: f32) -> Column { Column { id: id.clone(), title: title.clone(), w } }
+
+/// How the rows are sorted: by which column, and whether from the end.
+@derive(Eq) pub struct Sort { pub by: str, pub down: bool = false }
+
+/// A column where it is drawn. `at` is its number in the table's own list, which never changes.
+@derive(Copy, Eq) struct Place { at: u64, x: f32, w: f32 }
+fn Place.end(p: Place) -> f32 { p.x + p.w }
+
+struct Columns {
+    all: Vec<Column>
+    /// The numbers of the columns from left to right, also of those that are hidden.
+    order: Vec<u64>
+}
+fn Columns.new(move all: Vec<Column>) -> Columns {
+    let order = [i for i in 0..all.len()]
+    Columns { all: move all, order }
+}
+fn Columns.find(c: Columns, id: str) -> Option<u64> { c.all.find_index({ one => one.id == id }) }
+
+/// Where the columns that show go when there are `w` points for them.
+fn Columns.places(c: Columns, w: f32) -> Vec<Place> {
+    let all: f32 = 0.0
+    let growing: f32 = 0.0
+    for col in c.all {
+        if col.hidden { continue }
+        all += col.w
+        if col.grows { growing += 1.0 }
+    }
+    let share = if growing > 0.0 { std.f32.floor(std.num.max(w - all, 0.0) / growing) } else { 0.0 }
+    let out: Vec<Place> = []
+    let x: f32 = 0.0
+    for i in c.order {
+        if c.all[i].hidden { continue }
+        let wide = c.all[i].w + if c.all[i].grows { share } else { 0.0 }
+        out.push(Place { at: i, x, w: wide })
+        x += wide
+    }
+    out
+}
+fn Columns.set_width(mut c: Columns, at: u64, w: f32) {
+    c.all[at].w = std.num.max(std.f32.round(w), c.all[at].min)
+    c.all[at].grows = false
+}
+/// Puts the column `at` before the one at `to` of the others that show.
+fn Columns.put(mut c: Columns, at: u64, to: u64) {
+    let others = [i for i in c.order if i != at && !c.all[i].hidden]
+    c.order.retain({ i => i != at })
+    let before = if to < others.len() {
+        c.order.find_index({ i => i == others[to] }) ?? c.order.len()
+    } else { c.order.len() }
+    kit.reorder.put_item(mut c.order, before, at)
+}
+
+/// The end of the columns.
+fn end_of(places: [Place]) -> f32 { if places.is_empty() { 0.0 } else { places[places.len() - 1].end() } }
+/// The column at `x`, as a place in the row of those that show.
+fn place_at(places: [Place], x: f32) -> Option<u64> { places.find_index({ p => x >= p.x && x < p.end() }) }
+/// Where a column whose edges are at `start` and `end` lands, and the line there. `.None` if it stays.
+fn landing(places: [Place], from: u64, start: f32, end: f32) -> Option<(u64, f32)> {
+    let slots: Vec<kit.reorder.Slot> = [kit.reorder.Slot { start: p.x, len: p.w } for p in places]
+    let to = kit.reorder.landing(slots, .Some(from), start, end)
+    if to == from || from >= places.len() { return .None }
+    .Some((to, if to < from { places[to].x } else { places[to].end() }))
+}
