@@ -157,3 +157,15 @@ pub fn link<Msg>(mut v: ui.View<Msg>, key: str, label: str, u: Use, p: Palette, 
         v.describe_role(.Link)
     }
 }
+
+/// A link that leaves the app: an arrow follows the words, and `to`, where it goes, is its help.
+pub fn web_link<Msg>(mut v: ui.View<Msg>, key: str, label: str, to: str, u: Use, p: Palette, move msg: Msg) {
+    v.row(key, ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
+        link(mut v, "link", label, u, p, move msg)
+        v.describe_help(label, to)
+        v.stack("arrow", ui.Box { w: .Fixed(12.0), h: .Fixed(16.0) }) { mut v =>
+            symbol_at(mut v, "symbol", .ArrowUpRight, 6.0, 9.0, 0u8, if u.enabled { p.link } else { p.shade(DIM) })
+        }
+        v.decorative()
+    }
+}

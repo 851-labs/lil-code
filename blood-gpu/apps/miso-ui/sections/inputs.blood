@@ -1,0 +1,97 @@
+/// Fields for more than a line of plain text: a number, a text of several lines, and one with something to copy.
+namespace miso_ui.inputs
+
+pub enum Msg {
+    Size(kit.NumberMsg), Scale(kit.NumberMsg), Width(kit.NumberMsg), Notes(ui.AreaMsg), Name(str)
+    Copy(kit.CopyMsg), Open
+}
+
+pub struct State {
+    size: kit.Number = kit.Number.of(13.0)
+    scale: kit.Number = kit.Number.of(1.25)
+    width: kit.Number = kit.Number.of(320.0)
+    notes: ui.TextArea = ui.TextArea.of("Faster search in long sessions.\nThe sidebar remembers its width.")
+    name: str = "release/2 beta"
+    copies: kit.Copies = kit.Copies.new()
+    opened: u64 = 0
+}
+
+priv const COMMAND: str = "miso sessions export --format markdown"
+
+priv fn size_look() -> kit.NumberField { kit.NumberField { min: 8.0, max: 32.0, unit: "pt" } }
+priv fn scale_look() -> kit.NumberField { kit.NumberField { min: 0.5, max: 3.0, step: 0.05, decimals: 2 } }
+priv fn width_look() -> kit.NumberField { kit.NumberField { min: 0.0, max: 2000.0, handle: "W" } }
+
+/// What is wrong with a branch's name, or nothing.
+priv fn name_problem(name: str) -> str {
+    if name.is_empty() { return "Give the branch a name." }
+    if name.contains(" ") { "A branch can't have spaces." } else { "" }
+}
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = miso_ui.shelf_width(w)
+    let off = kit.Use { enabled: false }
+    miso_ui.shelf(mut v, "Numbers", 24.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: room, h: 24.0, gap: 12.0 }
+        f.slot(mut v, 96.0) { mut v =>
+            kit.number_field(mut v, "size", "Font size", s.size, size_look(), p) { move m => .Size(move m) }
+        }
+        f.slot(mut v, 96.0) { mut v =>
+            kit.number_field(mut v, "scale", "Line height", s.scale, scale_look(), p) { move m => .Scale(move m) }
+        }
+        f.slot(mut v, 96.0) { mut v =>
+            kit.number_field(mut v, "width", "Width", s.width, width_look(), p) { move m => .Width(move m) }
+        }
+        f.slot(mut v, 96.0) { mut v =>
+            let look = kit.NumberField { use: off, ..size_look() }
+            kit.number_field(mut v, "off", "Font size, off", s.size, look, p) { move m => .Size(move m) }
+        }
+    }
+    miso_ui.shelf(mut v, "With a problem", 24.0, w, p) { mut v =>
+        let problem = name_problem(s.name)
+        v.col("noted", ui.Box { gap: 4.0 }) { mut v =>
+            let look = kit.Field { w: 220.0, prompt: "Branch", problem: problem.clone() }
+            kit.text_field(mut v, "field", "Branch", s.name, look, p, |move t| -> Msg { .Name(move t) })
+            kit.field_note(mut v, "note", problem, 220.0, p)
+        }
+    }
+    miso_ui.shelf(mut v, "Several lines", 72.0, w, p) { mut v =>
+        let wide = std.num.min(room, 360.0)
+        v.col("areas", ui.Box { gap: 12.0 }) { mut v =>
+            v.scope("notes", Msg.Notes) { mut v =>
+                let look = kit.Area { w: wide, most: 160.0, prompt: "What changed?" }
+                kit.text_area(mut v, "field", "Release notes", s.notes, look, p)
+                let look = kit.Area { w: wide, h: 40.0, use: kit.Use { enabled: false } }
+                kit.text_area(mut v, "off", "Release notes, off", s.notes, look, p)
+            }
+        }
+    }
+    miso_ui.shelf(mut v, "Copy", 28.0, w, p) { mut v =>
+        v.row("copy", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            let font = kit.Text.Mono.font()
+            miso_ui.say(mut v, "command", COMMAND, 0.0, font, p.label)
+            kit.copy_button(
+                mut v, "button", "Copy the command", COMMAND, s.copies, kit.IconButton { role: .Ghost }, p
+            ) { move m => .Copy(move m) }
+        }
+    }
+    miso_ui.shelf(mut v, "Links", 16.0, w, p) { mut v =>
+        v.row("links", ui.Box { gap: 20.0 }) { mut v =>
+            kit.link(mut v, "here", "All releases", kit.Use {}, p, .Open)
+            kit.web_link(mut v, "out", "Release notes", "example.com/releases", kit.Use {}, p, .Open)
+            kit.web_link(mut v, "off", "Release notes, off", "example.com/releases", off, p, .Open)
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Size(m) => { let _ = s.size.on(move m, size_look(), mut cmds) { move m => .Size(move m) } }
+        .Scale(m) => { let _ = s.scale.on(move m, scale_look(), mut cmds) { move m => .Scale(move m) } }
+        .Width(m) => { let _ = s.width.on(move m, width_look(), mut cmds) { move m => .Width(move m) } }
+        .Notes(m) => { let _ = cmds.scope(Msg.Notes) { mut c => kit.area_on(mut s.notes, move m, mut c) } }
+        .Name(t) => s.name = move t
+        .Copy(m) => s.copies.on(move m, mut cmds) { move m => .Copy(move m) }
+        .Open => s.opened += 1
+    }
+}

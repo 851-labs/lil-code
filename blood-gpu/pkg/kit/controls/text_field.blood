@@ -6,6 +6,8 @@ pub struct Field {
     pub h: f32 = 24.0
     /// Shown while the field is empty.
     pub prompt: str = ""
+    /// What is wrong with the text. It colors the edge, and VoiceOver says it. `field_note` shows the words.
+    pub problem: str = ""
     pub use: Use = Use {}
 }
 
@@ -21,6 +23,11 @@ fn field_face<Msg>(mut v: ui.View<Msg>, f: Feel, w: f32, h: f32, p: Palette) {
     plate(mut v, r.inset(-1.0), RADIUS_FIELD + 1.0, p.field_edge(if p.dark { 0.05 } else { 0.078 }))
     plate(mut v, r, RADIUS_FIELD, ui.Color.from_rgb(ground, 1.0))
     pinned_ring(mut v, f, r, RADIUS_FIELD, p)
+}
+
+/// The edge of a field with a problem.
+fn field_problem<Msg>(mut v: ui.View<Msg>, problem: str, w: f32, h: f32, p: Palette) {
+    if !problem.is_empty() { stroke(mut v, ui.Rect.new(0.0, 0.0, w, h).inset(-1.0), RADIUS_FIELD + 1.0, 1.0, p.red) }
 }
 
 /// The style of a field on a box that something else draws. `ink` is the text's, or the prompt's while it is empty.
@@ -43,12 +50,14 @@ pub fn text_field<Msg>(
         key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id }) }
     ) { mut v =>
         field_face(mut v, f, o.w, o.h, p)
+        field_problem(mut v, o.problem, o.w, o.h, p)
         let ink = p.shade(DIM)
         let words = if value.is_empty() { o.prompt } else { value }
         if o.use.enabled {
             let st = field_words(mut v, value.is_empty(), o.h, p)
             v.field("field", o.prompt, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
             v.describe_name(field_name(label, o.prompt))
+            if !o.problem.is_empty() { v.describe_help(field_name(label, o.prompt), o.problem) }
         } else {
             v.stack(
                 "field", ui.Box { h: .Fill, style: v.style(ui.Style { pad: FIELD_TEXT, clip_children: true }) }
@@ -77,6 +86,7 @@ pub fn owned_field<Msg>(
     let box = v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id })
     v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: box }) { mut v =>
         field_face(mut v, f, o.w, o.h, p)
+        field_problem(mut v, o.problem, o.w, o.h, p)
         let st = field_words(mut v, field.value.is_empty(), o.h, p)
         v.text_field("field", o.prompt, field, ui.FieldSpec { w: .Fill, h: .Fill, style: st }) { move c =>
             send(.Edit(move c))
@@ -84,6 +94,7 @@ pub fn owned_field<Msg>(
         v.on_key(.Enter, ui.Mods {}, send(.Enter))
         v.on_key(.Escape, ui.Mods {}, send(.Escape))
         v.describe_name(field_name(label, o.prompt))
+        if !o.problem.is_empty() { v.describe_help(field_name(label, o.prompt), o.problem) }
     }
 }
 

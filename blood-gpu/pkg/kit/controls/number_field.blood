@@ -1,0 +1,242 @@
+/// A field for a number. Up and Down change it by a step, with Shift or a page key by ten. Two small arrows do the
+/// same and go on while they are held, and a drag on the `handle` changes it as a slider would.
+///
+/// ```blood
+/// let look = kit.NumberField { min: 8.0, max: 32.0, unit: "pt" }
+/// kit.number_field(mut v, "size", "Font size", s.size, look, p) { move m => .Size(move m) }
+/// // and in `on`, with the same look. It says whether the number changed.
+/// .Size(m) => if s.size.on(move m, look, mut cmds, { move m => .Size(move m) }) { … }
+/// ```
+namespace kit
+
+/// The number, and the text while somebody types it.
+pub struct Number {
+    priv value: f64
+    priv draft: Option<str> = .None
+    /// What it was before the draft, for Escape.
+    priv before: f64 = 0.0
+    /// Counts the presses of the arrows.
+    priv turn: u64 = 0
+}
+pub fn Number.of(value: f64) -> Number { Number { value } }
+pub fn Number.value(s: Number) -> f64 { s.value }
+pub fn Number.set(mut s: Number, value: f64) { s = Number { value, turn: s.turn + 1 } }
+
+pub struct NumberField {
+    pub w: f32 = 96.0
+    pub min: f64 = -1_000_000_000.0
+    pub max: f64 = 1_000_000_000.0
+    pub step: f64 = 1.0
+    /// How many digits after the point it keeps.
+    pub decimals: u32 = 0
+    /// After the number: "pt", "%".
+    pub unit: str = ""
+    /// A short name in front of the number that can be dragged sideways: "W".
+    pub handle: str = ""
+    /// What is wrong with it. It colors the edge, and VoiceOver says it.
+    pub problem: str = ""
+    pub use: Use = Use {}
+}
+
+pub enum NumberMsg {
+    Edit(str)
+    /// By so many steps.
+    Nudge(f64)
+    Put(f64)
+    /// An arrow went down, is still held, or was let go.
+    Press(f64)
+    Again { by: f64, turn: u64 }
+    Release
+    /// The keyboard left, or Return.
+    Commit
+    Escape
+}
+
+priv const ARROWS_W: f32 = 18.0
+/// How long an arrow is held before it goes on by itself, and how fast.
+priv const HOLD_MS: i64 = 400
+priv const AGAIN_MS: i64 = 60
+/// How far the handle is dragged for one step.
+priv const DRAG_STEP: f32 = 4.0
+/// How many steps Shift and a page key take.
+priv const NUMBER_PAGE: f64 = 10.0
+
+/// Within its limits and with no more digits than it keeps.
+priv fn NumberField.fit(o: NumberField, x: f64) -> f64 {
+    let scale = ten_to(o.decimals)
+    std.num.max(o.min, std.num.min(o.max, (x * scale).round() / scale))
+}
+priv fn ten_to(n: u32) -> f64 {
+    let x: f64 = 1.0
+    for _ in 0..n { x *= 10.0 }
+    x
+}
+
+/// `x` with at most `decimals` digits after the point and no zeros at the end.
+priv fn number_text(x: f64, decimals: u32) -> str {
+    let all = (x.abs() * ten_to(decimals)).round().to_u64()
+    let digits = "$all"
+    let places = decimals.to_u64()
+    while digits.len() <= places { digits = "0$digits" }
+    let cut = digits.len() - places
+    let end = digits.len()
+    while end > cut && digits[end - 1..end] == "0" { end -= 1 }
+    let sign = if x < 0.0 && all > 0 { "-" } else { "" }
+    if end == cut { "$sign${digits[0..cut]}" } else { "$sign${digits[0..cut]}.${digits[cut..end]}" }
+}
+/// The number in `text`, with a point or a comma.
+priv fn number_in(text: str) -> Option<f64> {
+    let plain = text.trim().replace(",", ".")
+    let x = std.num.parse_f64(plain) catch { std.Malformed { .. } => return .None }
+    if x.is_finite() { .Some(x) } else { .None }
+}
+
+pub fn Number.on<Msg>(
+    mut s: Number, move m: NumberMsg, o: NumberField, mut c: ui.Cmds<Msg>, send: |move NumberMsg| -> Msg
+) -> bool {
+    let was = s.value
+    match move m {
+        .Edit(text) => {
+            if s.draft is .None { s.before = s.value }
+            // A number on its way, such as "1" of "12" where the least is 8, only counts at the end.
+            if number_in(text) is .Some(x) && x >= o.min && x <= o.max { s.value = o.fit(x) }
+            s.draft = .Some(move text)
+        }
+        .Nudge(by) => s.nudge(by, o)
+        .Put(x) => { s.settle(o); s.value = o.fit(x) }
+        .Press(by) => {
+            s.nudge(by, o)
+            s.turn += 1
+            c.after(std.time.millis(HOLD_MS), send(.Again { by, turn: s.turn }))
+        }
+        .Again { by, turn } => {
+            if turn != s.turn { return false }
+            s.nudge(by, o)
+            if s.value != was { c.after(std.time.millis(AGAIN_MS), send(.Again { by, turn })) }
+        }
+        .Release => { s.turn += 1 }
+        .Commit => s.settle(o)
+        .Escape => { if s.draft is .Some(_) { s.value = s.before; s.draft = .None } }
+    }
+    s.value != was
+}
+/// Takes the draft for the number, or the closest one that is allowed.
+priv fn Number.settle(mut s: Number, o: NumberField) {
+    if s.draft is .Some(text) && number_in(text) is .Some(x) { s.value = o.fit(x) }
+    s.draft = .None
+}
+priv fn Number.nudge(mut s: Number, by: f64, o: NumberField) {
+    s.settle(o)
+    s.value = o.fit(s.value + by * o.step)
+}
+
+pub fn number_field<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, s: Number, o: NumberField, p: Palette, send: |move NumberMsg| -> Msg
+) {
+    let h = Size.Regular.height()
+    let id = field_id(v.scope_id().child(key))
+    let f = feel(mut v, id, o.use, p)
+    let words = match s.draft { .Some(text) => text.clone(), .None => number_text(s.value, o.decimals) }
+    let box = v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id })
+    if s.draft is .Some(_) && !v.is_focused(id) { v.tell(send(.Commit)) }
+    v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(h), style: box }) { mut v =>
+        field_face(mut v, f, o.w, h, p)
+        field_problem(mut v, o.problem, o.w, h, p)
+        let small = p.font(.Body)
+        let lead: f32 = if o.handle.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(o.handle, small)) + SPACE_S }
+        let unit: f32 = if o.unit.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(o.unit, small)) + SPACE_XS }
+        let name = if o.unit.is_empty() { label.clone() } else { "$label, ${o.unit}" }
+        let ink = p.words(o.use.enabled)
+        let pad = ui.Insets { left: FIELD_TEXT.left + lead, top: SPACE_XS, right: ARROWS_W + unit, bottom: SPACE_XS }
+        if o.use.enabled {
+            let spec = ui.FieldSpec { w: .Fill, h: .Fill, style: bare_field(mut v, ink, pad, p) }
+            v.field("field", label, words, spec) { move t => send(.Edit(move t)) }
+            v.describe_help(name, if o.problem.is_empty() { "Up and Down change it." } else { o.problem })
+            number_keys(mut v, send)
+        } else {
+            v.stack("field", ui.Box { h: .Fill }) { mut v =>
+                line(mut v, words, pad.left, o.w - pad.left - pad.right, small, ink)
+                v.describe_role(.TextField)
+                v.describe_name(name)
+                v.describe(ui.DISABLED, words)
+            }
+        }
+        if unit > 0.0 {
+            let at = ui.Rect.new(o.w - ARROWS_W - unit, (h - p.line(.Body)) / 2.0, unit, p.line(.Body))
+            place_named_text(mut v, "unit", o.unit, at, small, if o.use.enabled { p.secondary } else { ink })
+        }
+        if lead > 0.0 { number_handle(mut v, s.value, o, ui.Size { w: FIELD_TEXT.left + lead, h }, p, send) }
+        number_arrows(mut v, o, h, p, send)
+    }
+}
+
+priv fn number_keys<Msg>(mut v: ui.View<Msg>, send: |move NumberMsg| -> Msg) {
+    for (key, by) in [
+        (ui.KeyIn.Up, 1.0f64), (.Down, -1.0), (.PageUp, NUMBER_PAGE), (.PageDown, -NUMBER_PAGE)
+    ] {
+        v.on_key(key, ui.Mods {}, send(.Nudge(by)))
+        if by.abs() == 1.0 { v.on_key(key, ui.Mods { shift: true }, send(.Nudge(by * NUMBER_PAGE))) }
+    }
+    v.on_key(.Enter, ui.Mods {}, send(.Commit))
+    v.on_key(.Escape, ui.Mods {}, send(.Escape))
+}
+
+/// The name in front of the number, which can be dragged.
+priv fn number_handle<Msg>(
+    mut v: ui.View<Msg>, value: f64, o: NumberField, size: ui.Size, p: Palette, send: |move NumberMsg| -> Msg
+) {
+    v.stack("handle", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
+        line(
+            mut v, o.handle, FIELD_TEXT.left, size.w - FIELD_TEXT.left, p.font(.Body),
+            if o.use.enabled { p.secondary } else { p.shade(DIM) }
+        )
+        if !o.use.enabled { return }
+        v.pointer(.ResizeEW)
+        v.drag_from(value.to_f32())
+        v.on_drag(|e: ui.DragEvent| -> Option<Msg> {
+            if !(e.kind is .Move) { return .None }
+            let steps = (e.dx / DRAG_STEP).round().to_f64()
+            .Some(send(.Put(e.from.to_f64() + steps * o.step)))
+        })
+        v.keep_focus()
+        v.skip_tab()
+    }
+    // The keyboard and VoiceOver have the field itself.
+    v.decorative()
+}
+
+/// Two small arrows at the end, one over the other.
+priv fn number_arrows<Msg>(
+    mut v: ui.View<Msg>, o: NumberField, h: f32, p: Palette, send: |move NumberMsg| -> Msg
+) {
+    let half = h / 2.0
+    for (name, by, y) in [("up", 1.0f64, 0.0f32), ("down", -1.0, half)] {
+        ornament(mut v, name, ui.Rect.new(o.w - ARROWS_W, y, ARROWS_W, half), ui.Style {}) { mut v =>
+            let id = v.scope_id()
+            let on = o.use.enabled
+            let (hover, held) = (on && v.is_hovered(id), on && v.is_held(id))
+            if hover || held {
+                let r = ui.Rect.new(1.0, 1.0, ARROWS_W - 3.0, half - 2.0)
+                plate(mut v, r, 3.0, p.shade(if held { CONTROL_PRESSED } else { CONTROL }))
+            }
+            v.canvas("arrow", ui.Size { w: ARROWS_W - 1.0, h: half }) { mut c, _ =>
+                let mid = ui.canvas.Pt.new((ARROWS_W - 1.0) / 2.0, half / 2.0)
+                let rise: f32 = if by > 0.0 { 1.4 } else { -1.4 }
+                let ink = if !on { p.shade(DIM) } else if hover { p.label } else { p.secondary }
+                let st = ui.canvas.StrokeStyle { width: 1.4, ink, caps: ui.CAP_ROUND }
+                elbow(
+                    mut c, ui.canvas.Pt.new(mid.x - 2.8, mid.y + rise), ui.canvas.Pt.new(mid.x, mid.y - rise),
+                    ui.canvas.Pt.new(mid.x + 2.8, mid.y + rise), st
+                )
+            }
+            if !on { return }
+            v.on_input() { move e => match e.kind {
+                .Down { button: .Left, .. } => .Send(send(.Press(by)))
+                .Up { .. } | .Cancel => .Send(send(.Release))
+                _ => .Pass
+            } }
+            v.keep_focus()
+            v.skip_tab()
+        }
+    }
+}
