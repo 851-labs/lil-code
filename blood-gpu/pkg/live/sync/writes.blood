@@ -26,10 +26,10 @@ pub struct ThreadStart {
 @std.Json(rename_all: "camelCase")
 priv struct StartBody {
     request_id: model.RequestId
-    @std.Json(omit_empty: true) project_id: str = ""
+    @std.Json(omit_empty: true) project_id: Option<model.ProjectId> = .None
     location: ThreadLocation
     @std.Json(omit_empty: true) agent: str = ""
-    @std.Json(omit_empty: true) account_id: str = ""
+    @std.Json(omit_empty: true) account_id: Option<model.AccountId> = .None
     @std.Json(omit_empty: true) model: str = ""
     access: str
     prompt: str
@@ -112,8 +112,8 @@ fn Api.start_thread(
         ThreadLocation.new_worktree(start.worktree)
     }
     let body = StartBody {
-        request_id: id.clone(), project_id: start.project.text.clone(), location, agent: start.agent.clone()
-        account_id: start.account.text.clone(), model: start.model.clone(), access: access_name(access)
+        request_id: id.clone(), project_id: start.project.known(), location, agent: start.agent.clone()
+        account_id: start.account.known(), model: start.model.clone(), access: access_name(access)
         prompt: prompt.clone()
     }
     a.prepare(run_turns("thread.start"), id, std.json.encode(body), "Start conversation")?
