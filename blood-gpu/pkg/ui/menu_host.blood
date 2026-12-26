@@ -82,13 +82,20 @@ pub struct FilePanel {
 struct HostAsk { kind: ui.AskKind, wire: std.bytes.Bytes, choices: ui.engine.Choices, from: Option<ui.Id> = .None }
 
 @derive(Copy, Eq)
-enum AskKind { Popup(ui.MenuStyle), Bar, Alert, Files, Pick(u32), Release(u64), Copy, DragOut { at: ui.Id, radius: f32 } }
+enum AskKind { Popup(ui.MenuStyle), Bar, Alert, Files, Pick(u32), Release(u64), Copy, Say, DragOut { at: ui.Id, radius: f32 } }
 
 priv fn Cmds.ask_menu<Msg>(mut c: ui.Cmds<Msg>, kind: ui.AskKind, move menu: ui.Menu<Msg>) {
     if !(kind is .Bar) && menu.is_empty() { return }
     let wire = menu.encode_bytes()
     let choices = menu.into_choices(mut c.ask_msgs)
     c.asks.push(ui.HostAsk { kind, wire: move wire, choices: move choices })
+}
+
+/// Has VoiceOver say `text` once it is done with what it says now, for news that isn't where the keyboard is.
+pub fn Cmds.announce<Msg>(mut c: ui.Cmds<Msg>, text: str) {
+    let wire = std.bytes.Bytes.new()
+    wire.push_str(text)
+    c.asks.push(ui.HostAsk { kind: .Say, wire: move wire, choices: ui.engine.Choices {} })
 }
 
 /// Opens `menu` at the pointer. Call it for the message of `View.on_menu`.
@@ -285,6 +292,7 @@ enum Errand {
     Pick { id: u32 }
     Release { parcel: u64 }
     Copy { wire: std.bytes.Bytes }
+    Say { wire: std.bytes.Bytes }
     DragOut { at: ui.Id, radius: f32, wire: std.bytes.Bytes }
 }
 
@@ -426,6 +434,7 @@ fn take_asks<Msg>(mut w: ui.Scene<Msg>, mut sink: ui.Cmds<Msg>) {
             .Pick(id) => w.menus.errands.push(.Pick { id })
             .Release(parcel) => w.menus.errands.push(.Release { parcel })
             .Copy => w.menus.errands.push(.Copy { wire: move wire })
+            .Say => w.menus.errands.push(.Say { wire: move wire })
             .DragOut { at, radius } => w.menus.errands.push(.DragOut { at, radius, wire: move wire })
         }
     }
@@ -504,6 +513,7 @@ fn run_errands<Msg>(host: u64, mut w: ui.Scene<Msg>) needs { ui.WindowHost } {
             .Ask { kind, token, wire } => { let _ = ui.WindowHost.ask(host, kind, token.to_u64(), wire.view_of()) }
             .Pick { id } => { let _ = ui.WindowHost.pick_menu_item(host, id.to_u64()) }
             .Copy { wire } => { let _ = ui.WindowHost.send_parcel(host, 0.0, 0.0, 0.0, 0.0, -1.0, wire.view_of()) }
+            .Say { wire } => { let _ = ui.WindowHost.a11y_announce(host, wire.view_of(), 1u64) }
             .DragOut { at, radius, wire } => {
                 let .Some(r) = w.rect_of(at) else { continue }
                 if ui.WindowHost.send_parcel(host, r.x, r.y, r.w, r.h, radius, wire.view_of()) == 1u64 {

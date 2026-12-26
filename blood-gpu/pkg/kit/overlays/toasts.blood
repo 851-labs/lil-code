@@ -1,0 +1,183 @@
+/// News in the corner of the window that goes away by itself: a few at a time, the others wait. The pointer over
+/// them stops the clock. VoiceOver says each as it comes.
+///
+/// ```blood
+/// // at the end of the window's root
+/// kit.toast_layer(mut v, "toasts", s.toasts, p) { m => .Toast(m) }
+/// // to show one, from `on`
+/// s.toasts.show(kit.Toast { text: "Moved to the Trash", action: "Undo", id: "trash" }, mut cmds) { m => .Toast(m) }
+/// // and in `on`: the id of the toast whose button was pressed
+/// .Toast(m) => if s.toasts.on(m, mut cmds, { m => .Toast(m) }) is .Some(id) { … }
+/// ```
+namespace kit
+
+/// What the news is about, which decides its symbol, its color and how long it stays.
+@derive(Copy, Eq) pub enum News { Plain, Done, Warning, Failure }
+
+pub struct Toast {
+    pub text: str
+    /// Smaller, under the text.
+    pub detail: str = ""
+    pub news: News = .Plain
+    /// The title of its button.
+    pub action: str = ""
+    /// Names it for `Toasts.on`, and a new one takes the place of one with the same id.
+    pub id: str = ""
+    /// It waits for the person to close it.
+    pub stays: bool = false
+}
+
+@derive(Copy, Eq)
+pub enum ToastMsg {
+    /// Its time is over, unless the clock was stopped since.
+    Due { post: u64, turn: u64 }
+    Close(u64)
+    Act(u64)
+    /// The pointer came over them or left.
+    Hold(bool)
+}
+
+/// `turn` counts its clocks. 0 is one that waits its turn.
+priv struct Posted { post: u64, toast: Toast, turn: u64 = 0 }
+
+pub struct Toasts {
+    /// The oldest first. The first `TOASTS_SHOWN` are on screen.
+    priv all: Vec<Posted> = []
+    priv last: u64 = 0
+    priv held: bool = false
+}
+pub fn Toasts.new() -> Toasts { Toasts {} }
+
+/// How many show at once.
+priv const TOASTS_SHOWN: u64 = 3
+priv const TOAST_MS: i64 = 5000
+/// For one with a button or bad news.
+priv const TOAST_LONG_MS: i64 = 9000
+priv const TOAST_W: f32 = 340.0
+priv const TOAST_PAD: f32 = 12.0
+priv const TOAST_SYMBOL: f32 = 18.0
+/// The button that closes it.
+priv const TOAST_CLOSE: f32 = 20.0
+
+pub fn Toasts.show<Msg>(mut s: Toasts, move t: Toast, mut c: ui.Cmds<Msg>, send: |ToastMsg| -> Msg) {
+    c.announce(if t.detail.is_empty() { t.text.clone() } else { "${t.text}. ${t.detail}" })
+    s.last += 1
+    let at: Option<u64> = if t.id.is_empty() { .None } else { s.all.find_index { o => o.toast.id == t.id } }
+    let posted = Posted { post: s.last, toast: move t }
+    if at is .Some(i) { s.all[i] = move posted } else { s.all.push(move posted) }
+    s.wind(mut c, send)
+}
+
+/// Takes the one with this id away.
+pub fn Toasts.clear<Msg>(mut s: Toasts, id: str, mut c: ui.Cmds<Msg>, send: |ToastMsg| -> Msg) {
+    s.all.retain { o => o.toast.id != id }
+    s.wind(mut c, send)
+}
+
+pub fn Toasts.on<Msg>(mut s: Toasts, m: ToastMsg, mut c: ui.Cmds<Msg>, send: |ToastMsg| -> Msg) -> Option<str> {
+    let pressed: Option<str> = .None
+    match m {
+        .Due { post, turn } => { if !s.held { s.all.retain { o => o.post != post || o.turn != turn } } }
+        .Close(post) => s.all.retain { o => o.post != post }
+        .Act(post) => {
+            for o in s.all { if o.post == post { pressed = .Some(o.toast.id.clone()) } }
+            s.all.retain { o => o.post != post }
+        }
+        .Hold(on) => {
+            s.held = on
+            // All of them get their whole time again.
+            for o in mut s.all { o.turn = 0 }
+        }
+    }
+    s.wind(mut c, send)
+    pressed
+}
+
+/// Whether the toast with this id shows now.
+pub fn Toasts.on_screen(s: Toasts, id: str) -> bool {
+    for i in 0..std.num.min(s.all.len(), TOASTS_SHOWN) { if s.all[i].toast.id == id { return true } }
+    false
+}
+
+/// Starts the clocks of those that came on screen.
+priv fn Toasts.wind<Msg>(mut s: Toasts, mut c: ui.Cmds<Msg>, send: |ToastMsg| -> Msg) {
+    // The last one can close under the pointer, and nobody says that it left then.
+    if s.all.is_empty() { s.held = false }
+    if s.held { return }
+    for i in 0..std.num.min(s.all.len(), TOASTS_SHOWN) {
+        if s.all[i].turn != 0 || s.all[i].toast.stays { continue }
+        s.last += 1
+        s.all[i].turn = s.last
+        let long = !s.all[i].toast.action.is_empty() || s.all[i].toast.news is .Warning | .Failure
+        let ms = if long { TOAST_LONG_MS } else { TOAST_MS }
+        c.after(std.time.millis(ms), send(.Due { post: s.all[i].post, turn: s.last }))
+    }
+}
+
+pub fn toast_layer<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: Toasts, p: Palette, send: |ToastMsg| -> Msg) {
+    let through = ui.Style { overlay: true, blocks_input: false }
+    let layer = v.open_col(
+        key,
+        ui.Box { h: .Fill, align: .End, justify: .End, pad: ui.Insets.all(SPACE_L), style: v.style(through) }
+    )
+    let shown = std.num.min(s.all.len(), TOASTS_SHOWN)
+    let stack = v.open_col("stack", ui.Box { w: .Hug, h: .Hug, gap: SPACE_S, align: .End })
+    let id = v.scope_id()
+    for i in 0..shown { toast_card(mut v, s.all[i], p, send) }
+    if s.all.len() > shown {
+        let look = v.style(ui.Style { font: Text.Subheadline.font(), color: .Some(p.secondary) })
+        v.text_box("more", "${s.all.len() - shown} more", .Hug, .Hug, look)
+    }
+    v.end(move stack)
+    v.end(move layer)
+    let over = shown > 0 && v.hover_within(id)
+    if over != s.held { v.tell(send(.Hold(over))) }
+}
+
+priv fn News.mark(n: News, p: Palette) -> (Symbol, ui.Color) {
+    match n {
+        .Plain => (.InfoCircle, p.secondary), .Done => (.CheckmarkCircleFill, p.green)
+        .Warning => (.ExclamationmarkTriangleFill, p.orange), .Failure => (.XmarkCircleFill, p.red)
+    }
+}
+
+priv fn toast_card<Msg: std.Clone>(mut v: ui.View<Msg>, o: Posted, p: Palette, send: |ToastMsg| -> Msg) {
+    let t = o.toast
+    let m = Motion { calm: p.reduce_motion }
+    let look = v.style(m.glide(ui.Style {
+        overlay: true, bg: .Some(raised(p, p.window)), radius: RADIUS_PANEL, squircle: true, border_w: 0.5
+        border: .Some(p.separator), shadow_blur: 20.0, shadow_dy: 6.0, shadow_alpha: 0.22, fade_enter: true
+        fade_exit: true, enter_after: 0.001, enter_dy: if p.reduce_motion { 0.0 } else { 16.0 }
+    }))
+    let w = std.num.min(TOAST_W, v.vp().w - SPACE_L * 2.0)
+    let (symbol, ink) = t.news.mark(p)
+    v.row(
+        "toast-${o.post}", ui.Box { w: .Fixed(w), h: .Hug, gap: SPACE_S, pad: ui.Insets.all(TOAST_PAD), style: look }
+    ) { mut v =>
+        v.describe_name(t.text)
+        v.system_symbol("symbol", symbol.name(), TOAST_SYMBOL, 14.0, 0u8, .Color { color: ink })
+        v.decorative()
+        v.col("words", ui.Box { w: .Fill, h: .Hug, gap: SPACE_XXS, pad: ui.Insets { top: 1.0 } }) { mut v =>
+            let title = v.style(ui.Style { font: Text.Body.weight(ui.FACE_MEDIUM), color: .Some(p.label) })
+            v.text_box("text", t.text, .Fill, .Hug, title)
+            if !t.detail.is_empty() {
+                let quiet = v.style(ui.Style { font: Text.Callout.font(), color: .Some(p.secondary) })
+                v.text_box("detail", t.detail, .Fill, .Hug, quiet)
+            }
+            if !t.action.is_empty() {
+                v.row("action", ui.Box { h: .Hug, pad: ui.Insets { top: SPACE_XS } }) { mut v =>
+                    button(mut v, "act", t.action, Button {}, p, send(.Act(o.post)))
+                    v.on_key(.Escape, ui.Mods {}, send(.Close(o.post)))
+                }
+            }
+        }
+        let b = IconButton { role: .Ghost, side: TOAST_CLOSE, size: 10.0 }
+        v.stack("close", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+            icon_button(mut v, "button", "Close", .Xmark, b, p, send(.Close(o.post)))
+        }
+    }
+    // Only for the pointer over it.
+    v.on_input() { move _e => .Pass }
+    v.skip_tab()
+    v.keep_focus()
+}

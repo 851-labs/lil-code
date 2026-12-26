@@ -1,9 +1,15 @@
 /// The names of controls, shown once the pointer has rested on them.
 namespace miso_ui.tips
 
-pub enum Msg { Tip(kit.TipMsg), Press }
+pub enum Msg { Tip(kit.TipMsg), Card(kit.HoverMsg), Press }
 
-pub struct State { tips: kit.Tips = kit.Tips.new() }
+pub struct State { tips: kit.Tips = kit.Tips.new(), card: kit.Hovers = kit.Hovers.new() }
+/// What has a card: a function, how it is declared, and what it does.
+priv const NAMES: [(str, str, str); 2] = [
+    ("measure_text", "fn measure_text(text: str, font: Font) -> f32", "How wide a line of text is, in points.")
+    ("wrap_rich", "fn wrap_rich(text: str, width: f32) -> RichText", "Breaks a text with styles in it into lines.")
+]
+priv const CARD: u32 = miso_ui.NATIVE + 950
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
@@ -34,12 +40,37 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
     }
+    miso_ui.shelf(mut v, "Cards", 24.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: room, h: 24.0, gap: 12.0 }
+        for i in 0..NAMES.len() {
+            let name = NAMES[i].0
+            f.slot(mut v, 100.0) { mut v =>
+                kit.link(mut v, name, name, kit.Use {}, p, .Press)
+                kit.hover_for(mut v, name, s.card, i) { m => .Card(m) }
+            }
+        }
+    }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let (size, look) = (ui.Size { w: 340.0, h: 0.0 }, kit.Popper { glass: CARD })
+    kit.hover_card(mut v, "card", s.card, size, look, p, |m: kit.HoverMsg| -> Msg { .Card(m) }) { mut v, w, _h =>
+        let (_, code, about) = NAMES[s.card.about()]
+        v.col("words", ui.Box { w: .Fixed(w), gap: kit.SPACE_S, pad: ui.Insets.all(kit.SPACE_M) }) { mut v =>
+            let ink = p.on_glass()
+            let mono = v.style(ui.Style { font: kit.Text.MonoSmall.font(), color: .Some(ink.label) })
+            v.text_box("code", code, .Fill, .Hug, mono)
+            let words = v.style(ui.Style { font: kit.Text.Body.font(), color: .Some(ink.secondary) })
+            v.text_box("about", about, .Fill, .Hug, words)
+        }
+    }
     kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    match move msg { .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }, .Press => {} }
+    match move msg {
+        .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
+        .Card(m) => s.card.on(m, mut cmds) { m => .Card(m) }
+        .Press => {}
+    }
 }

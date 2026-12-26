@@ -117,6 +117,14 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            group: "Panels", id: "toasts", title: "Toasts", symbol: .BubbleLeft
+            note: "News in the corner that goes away by itself. VoiceOver says it."
+            words: "notification snackbar banner undo"
+            draw: { l, w, p, mut v =>
+                v.scope("toasts", LiveMsg.Toasts) { mut v => toasts.draw(l.toasts, w, p, mut v) }
+            }
+        }
+        Section {
             group: "Panels", id: "tips", title: "Tooltips", symbol: .TextBubble
             note: "Rest the pointer on a control for a moment."
             words: "hover help shortcut"
@@ -293,6 +301,7 @@ struct Live {
     menus: menus.State = menus.State {}
     popovers: popovers.State = popovers.State {}
     dialogs: dialogs.State = dialogs.State {}
+    toasts: toasts.State = toasts.State {}
     tips: tips.State = tips.State {}
     palette: palette.State = palette.State {}
     toolbar: toolbar.State = toolbar.State {}
@@ -328,6 +337,7 @@ enum LiveMsg {
     Menus(menus.Msg)
     Popovers(popovers.Msg)
     Dialogs(dialogs.Msg)
+    Toasts(toasts.Msg)
     Tips(tips.Msg)
     Palette(palette.Msg)
     Toolbar(toolbar.Msg)
@@ -356,6 +366,7 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
     v.scope("tips", LiveMsg.Tips) { mut v => tips.draw_over(l.tips, p, mut v) }
     v.scope("palette", LiveMsg.Palette) { mut v => palette.draw_over(l.palette, p, mut v) }
     v.scope("dialogs", LiveMsg.Dialogs) { mut v => dialogs.draw_over(l.dialogs, p, mut v) }
+    v.scope("toasts", LiveMsg.Toasts) { mut v => toasts.draw_over(l.toasts, p, mut v) }
     v.scope("navigation", LiveMsg.Navigation) { mut v => navigation.draw_over(l.navigation, p, mut v) }
     v.scope("lists", LiveMsg.Lists) { mut v => lists.draw_over(l.lists, p, mut v) }
     v.scope("images", LiveMsg.Images) { mut v => images.draw_over(l.images, p, mut v) }
@@ -377,6 +388,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Menus(m) => cmds.scope(LiveMsg.Menus) { mut c => menus.on(mut l.menus, move m, mut c) }
         .Popovers(m) => cmds.scope(LiveMsg.Popovers) { mut c => popovers.on(mut l.popovers, move m, mut c) }
         .Dialogs(m) => cmds.scope(LiveMsg.Dialogs) { mut c => dialogs.on(mut l.dialogs, move m, mut c) }
+        .Toasts(m) => cmds.scope(LiveMsg.Toasts) { mut c => toasts.on(mut l.toasts, move m, mut c) }
         .Tips(m) => cmds.scope(LiveMsg.Tips) { mut c => tips.on(mut l.tips, move m, mut c) }
         .Palette(m) => cmds.scope(LiveMsg.Palette) { mut c => palette.on(mut l.palette, move m, mut c) }
         .Toolbar(m) => cmds.scope(LiveMsg.Toolbar) { mut c => toolbar.on(mut l.toolbar, move m, mut c) }

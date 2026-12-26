@@ -1,0 +1,56 @@
+/// News that comes to the corner of the window and goes by itself.
+namespace miso_ui.toasts
+
+@derive(Copy, Eq, std.Variants) enum Kind { Plain, Done, Warning, Failure, Action, Stays }
+priv fn Kind.title(k: Kind) -> str {
+    match k {
+        .Plain => "Plain", .Done => "Done", .Warning => "Warning", .Failure => "Failure", .Action => "With a Button"
+        .Stays => "Until Closed"
+    }
+}
+priv fn Kind.toast(k: Kind) -> kit.Toast {
+    match k {
+        .Plain => kit.Toast { text: "Copied" }
+        .Done => kit.Toast { text: "Build finished", detail: "148 files in 2.4 seconds", news: .Done }
+        .Warning => kit.Toast { text: "The branch is 3 commits behind", news: .Warning }
+        .Failure => kit.Toast {
+            text: "Can't save “main.rs”", detail: "The disk is full. Make some room and try again.", news: .Failure
+        }
+        .Action => kit.Toast { text: "Moved “notes.txt” to the Trash", action: "Undo", id: "trash" }
+        .Stays => kit.Toast { text: "A new version is ready", action: "Restart", id: "update", stays: true }
+    }
+}
+
+pub enum Msg { Show(Kind), Toast(kit.ToastMsg) }
+pub struct State {
+    toasts: kit.Toasts = kit.Toasts.new()
+    said: str = "Three show at once. The pointer over them stops the clock."
+}
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = miso_ui.shelf_width(w)
+    miso_ui.shelf(mut v, "Kinds", 28.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: room, h: 28.0, gap: 12.0 }
+        for kind in Kind.values() {
+            let b = kit.Button { size: .Large }
+            let bw = kit.button_width(mut v, kind.title(), b)
+            f.slot(mut v, bw) { mut v => kit.button(mut v, "show", kind.title(), b, p, .Show(kind)) }
+        }
+    }
+    miso_ui.shelf(mut v, "Waiting", 17.0, w, p) { mut v =>
+        miso_ui.say(mut v, "said", s.said, room, kit.Text.Body.font(), p.secondary)
+    }
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    kit.toast_layer(mut v, "toasts", s.toasts, p) { m => .Toast(m) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Show(kind) => s.toasts.show(kind.toast(), mut cmds) { m => .Toast(m) }
+        .Toast(m) => if s.toasts.on(m, mut cmds, { m => .Toast(m) }) is .Some(id) {
+            s.said = if id == "trash" { "The file is back." } else { "It would restart now." }
+        }
+    }
+}
