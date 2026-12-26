@@ -1,6 +1,6 @@
 // Files, pictures and text from other apps (drop.blood): the clipboard, drags over a window, and the pictures among
 // them that have no file. Included at the end of shell_mac.m. Nothing is read before the person drops or
-// pastes it, a drag only shows its names, and nothing is written to disk.
+// pastes it, and a drag only shows its names. Only promised files are written to disk, for as long as they take.
 
 #import <ImageIO/ImageIO.h>
 #include <sys/stat.h>
@@ -8,9 +8,10 @@
 
 enum { UI_PARCEL_IMAGE = 0u, UI_PARCEL_TEXT = 1u, UI_PARCEL_FOLDER = 2u, UI_PARCEL_OTHER = 3u, UI_PARCEL_WORDS = 4u };
 enum { UI_PARCEL_LISTED = 0u, UI_PARCEL_READY = 1u, UI_PARCEL_TOO_LARGE = 2u, UI_PARCEL_UNREADABLE = 3u };
-enum { UI_PARCELS_CLIPBOARD = 1u, UI_PARCELS_OVER = 2u, UI_PARCELS_LANDED = 3u };
+// UI_PARCELS_ARRIVED is the low byte below the number of an arrival.
+enum { UI_PARCELS_CLIPBOARD = 1u, UI_PARCELS_OVER = 2u, UI_PARCELS_LANDED = 3u, UI_PARCELS_ARRIVED = 4u };
 // UI_DROP_OWN is added when the drag began in the same window, and UI_DROP_COPY when it can only copy, as with Option.
-enum { UI_DROP_OVER = 1u, UI_DROP_LEAVE = 2u, UI_DROP_LAND = 3u, UI_DROP_OWN = 8u, UI_DROP_COPY = 16u };
+enum { UI_DROP_OVER = 1u, UI_DROP_LEAVE = 2u, UI_DROP_LAND = 3u, UI_DROP_AWAIT = 4u, UI_DROP_ARRIVE = 5u, UI_DROP_OWN = 8u, UI_DROP_COPY = 16u };
 // How the app takes a drag.
 enum { UI_TAKES_NOT = 0u, UI_TAKES_COPY = 1u, UI_TAKES_MOVE = 2u };
 
@@ -239,6 +240,34 @@ static void put_words(NSMutableData *out, NSPasteboard *board, bool read) {
     put_parcel(out, p, p.state == UI_PARCEL_READY ? words : @"", @"");
 }
 
+// The picture on `board` that counts as what is dropped. A browser drags the address of one along with it.
+// Other text comes with a picture of itself.
+static NSString *dropped_image(NSPasteboard *board) {
+    bool link = [board availableTypeFromArray:@[ NSPasteboardTypeURL ]] != nil;
+    bool words = [board availableTypeFromArray:@[ NSPasteboardTypeString ]] != nil;
+    return link || !words ? image_type(board) : nil;
+}
+
+static uint32_t promised_kind(NSFilePromiseReceiver *promise) {
+    for (NSString *name in promise.fileTypes) {
+        UTType *type = [UTType typeWithIdentifier:name] ?: [UTType typeWithFilenameExtension:name];
+        if ([type conformsToType:UTTypeImage]) return UI_PARCEL_IMAGE;
+        if ([type conformsToType:UTTypeText]) return UI_PARCEL_TEXT;
+    }
+    return UI_PARCEL_OTHER;
+}
+
+// The files that another app writes once they are dropped, as Photos and Mail do. None if the board has the
+// files or a picture already, or if none is a picture or text: a message of Mail has better words.
+static NSArray<NSFilePromiseReceiver *> *promises_on(NSPasteboard *board) {
+    if ([board availableTypeFromArray:@[ NSPasteboardTypeFileURL ]] || dropped_image(board)) return @[];
+    NSArray<NSFilePromiseReceiver *> *all = [board readObjectsForClasses:@[ NSFilePromiseReceiver.class ] options:@{}];
+    bool usable = false;
+    for (NSFilePromiseReceiver *promise in all) usable = usable || promised_kind(promise) != UI_PARCEL_OTHER;
+    if (!usable) return @[];
+    return [all subarrayWithRange:NSMakeRange(0, MIN(all.count, PARCELS_MAX))];
+}
+
 // Files come first, then text, then a picture. The caller reads the text of the clipboard itself.
 static NSData *parcels_on(NSPasteboard *board, bool read, bool clipboard) {
     NSMutableData *out = [NSMutableData data];
@@ -250,15 +279,18 @@ static NSData *parcels_on(NSPasteboard *board, bool read, bool clipboard) {
     if (files.count > 0) return out;
     bool words = [board availableTypeFromArray:@[ NSPasteboardTypeString ]] != nil;
     if (clipboard && words) return out;
-    bool link = !clipboard && [board availableTypeFromArray:@[ NSPasteboardTypeURL ]] != nil;
-    NSString *type = image_type(board);
-    // A browser drags the address of a picture along with it. Other text comes with a picture of itself.
-    if (type && (link || !words)) put_image(out, board, type, read);
-    else if (words || link) put_words(out, board, read);
+    NSString *type = dropped_image(board);
+    if (type) { put_image(out, board, type, read); return out; }
+    if (clipboard) return out;
+    NSArray<NSFilePromiseReceiver *> *promises = promises_on(board);
+    for (NSFilePromiseReceiver *promise in promises) put_parcel(out, (Parcel){ .kind = promised_kind(promise), .state = UI_PARCEL_LISTED }, @"", @"");
+    if (promises.count > 0) return out;
+    if (words || [board availableTypeFromArray:@[ NSPasteboardTypeURL ]]) put_words(out, board, read);
     return out;
 }
 
 static NSData *g_pasted, *g_over, *g_landed;
+static NSData *arrived_parcels(uint32_t number, bool take);
 
 // Copies the parcels of `from`. Without `out` it only returns their size, and for the clipboard reads them first.
 uint64_t blood_ui_parcels(uint64_t host, uint64_t from, uint8_t *out, uint64_t cap) {
@@ -269,7 +301,7 @@ uint64_t blood_ui_parcels(uint64_t host, uint64_t from, uint8_t *out, uint64_t c
             NSPasteboard *board = clipboard_board(s);
             g_pasted = board ? parcels_on(board, true, true) : nil;
         }
-        NSData *wire = from == UI_PARCELS_CLIPBOARD ? g_pasted : from == UI_PARCELS_OVER ? g_over : g_landed;
+        NSData *wire = (from & 0xffu) == UI_PARCELS_ARRIVED ? arrived_parcels((uint32_t)(from >> 8), out != NULL && cap > 0) : from == UI_PARCELS_CLIPBOARD ? g_pasted : from == UI_PARCELS_OVER ? g_over : g_landed;
         if (out && cap >= wire.length) memcpy(out, wire.bytes, wire.length);
         return wire.length;
     }
@@ -329,10 +361,153 @@ static void drop_left(uint64_t host) {
     push_drop(host, UI_DROP_LEAVE);
 }
 
+// ---- Promised files
+
+// They have this long, as an original may have to come from iCloud first.
+#define ARRIVAL_SECONDS 300
+
+// One drop of files that are still being written, each promise into a folder of its own.
+@interface UiArrival : NSObject
+@property uint64_t host;
+@property NSURL *folder;
+@property NSMutableArray<NSData *> *parcels;
+@property NSUInteger expected;
+@property uint32_t kind;
+@property bool over;
+@end
+@implementation UiArrival
+@end
+
+static NSMutableDictionary<NSNumber *, UiArrival *> *g_arrivals;
+static uint32_t g_arrival_last;
+static NSURL *g_arrival_root;
+
+static void forget_arrival_root(void) {
+    if (g_arrival_root) [NSFileManager.defaultManager removeItemAtURL:g_arrival_root error:NULL];
+    g_arrival_root = nil;
+}
+
+// A folder that only this person can read. It is gone when nothing is on its way, or the app quits.
+static NSURL *arrival_folder(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ atexit(forget_arrival_root); });
+    if (!g_arrival_root) {
+        NSString *name = [@"dropped-" stringByAppendingString:NSUUID.UUID.UUIDString];
+        g_arrival_root = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES] URLByAppendingPathComponent:name isDirectory:YES];
+    }
+    NSURL *folder = [g_arrival_root URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+    NSDictionary *mine = @{ NSFilePosixPermissions : @0700 };
+    return [NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:mine error:NULL] ? folder : nil;
+}
+
+// Reads a file that was written for us, which won't stay. Its bytes are held instead.
+static NSData *received_parcel(NSURL *url, uint32_t kind, bool written) {
+    Parcel p = { .kind = kind, .state = UI_PARCEL_UNREADABLE };
+    NSString *source = @"";
+    NSNumber *link = nil;
+    [url getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:NULL];
+    if (written && url && !link.boolValue) p = look_at_file(url, true);
+    if (p.state == UI_PARCEL_READY && (p.kind == UI_PARCEL_IMAGE || p.kind == UI_PARCEL_TEXT)) {
+        NSData *data = [NSData dataWithContentsOfURL:url options:0 error:NULL];
+        uint64_t id = data ? hold_data(data) : 0;
+        if (id) source = [NSString stringWithFormat:@"held:%llu", id];
+        else p.state = data ? UI_PARCEL_TOO_LARGE : UI_PARCEL_UNREADABLE;
+    }
+    NSMutableData *out = [NSMutableData data];
+    put_parcel(out, p, source, url.lastPathComponent ?: @"");
+    return out;
+}
+
+static void push_arrival(uint64_t host, uint32_t phase, uint32_t number) {
+    BORROW_SHELL(s, host);
+    if (s) inbox_push(s, (HostEvent){ .kind = UI_EV_DROP, .mods = phase, .a = (int32_t)number, .t_ns = shell_now_ns(s) });
+}
+
+static void end_arrival(uint32_t number) {
+    UiArrival *arrival = g_arrivals[@(number)];
+    if (!arrival || arrival.over) return;
+    arrival.over = true;
+    while (arrival.parcels.count < arrival.expected) [arrival.parcels addObject:received_parcel(nil, arrival.kind, false)];
+    [NSFileManager.defaultManager removeItemAtURL:arrival.folder error:NULL];
+    bool busy = false;
+    for (UiArrival *other in g_arrivals.allValues) busy = busy || !other.over;
+    if (!busy) forget_arrival_root();
+    push_arrival(arrival.host, UI_DROP_ARRIVE, number);
+    post_wakeup_event();
+}
+
+static NSData *arrived_parcels(uint32_t number, bool take) {
+    UiArrival *arrival = g_arrivals[@(number)];
+    if (!arrival.over) return nil;
+    NSMutableData *out = [NSMutableData data];
+    for (NSData *parcel in arrival.parcels) [out appendData:parcel];
+    if (take) [g_arrivals removeObjectForKey:@(number)];
+    return out;
+}
+
+typedef void (^UiPromiseReader)(NSURL *url, NSError *error);
+static bool write_private_promise(NSURL *folder, NSOperationQueue *queue, UiPromiseReader reader);
+
+// Asks for the files. The window goes on meanwhile, and hears of them with UI_DROP_ARRIVE.
+static bool await_promises(uint64_t host, NSArray<NSFilePromiseReceiver *> *promises) {
+    static NSOperationQueue *queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        queue = [[NSOperationQueue alloc] init];
+        queue.qualityOfService = NSQualityOfServiceUserInitiated;
+        queue.maxConcurrentOperationCount = 1;
+    });
+    UiArrival *arrival = [[UiArrival alloc] init];
+    arrival.host = host;
+    arrival.folder = arrival_folder();
+    if (!arrival.folder) return false;
+    arrival.parcels = [NSMutableArray array];
+    arrival.kind = promised_kind(promises[0]);
+    uint32_t number = ++g_arrival_last;
+    if (!g_arrivals) g_arrivals = [NSMutableDictionary dictionary];
+    g_arrivals[@(number)] = arrival;
+    for (NSUInteger i = 0; i < promises.count; i++) {
+        NSFilePromiseReceiver *promise = promises[i];
+        uint32_t kind = promised_kind(promise);
+        NSURL *folder = [arrival.folder URLByAppendingPathComponent:[NSString stringWithFormat:@"%lu", (unsigned long)i] isDirectory:YES];
+        [NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:NO attributes:nil error:NULL];
+        UiPromiseReader reader = ^(NSURL *url, NSError *error) {
+            NSData *parcel = received_parcel(url, kind, error == nil);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (arrival.over) return;
+                [arrival.parcels addObject:parcel];
+                if (arrival.parcels.count >= arrival.expected) end_arrival(number);
+            });
+        };
+        if (!write_private_promise(folder, queue, reader)) [promise receivePromisedFilesAtDestination:folder options:@{} operationQueue:queue reader:reader];
+        arrival.expected += MAX(promise.fileNames.count, 1u);
+    }
+    push_arrival(host, UI_DROP_AWAIT, number);
+    post_wakeup_event();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ARRIVAL_SECONDS * (int64_t)NSEC_PER_SEC), dispatch_get_main_queue(), ^{ end_arrival(number); });
+    return true;
+}
+
+// For tests: lets promised files arrive for up to `wait_ms`. Returns whether the folder for them is gone.
+uint64_t blood_ui_arrive_private(uint64_t wait_ms) {
+    NSString *root = g_arrival_root.path;
+    NSDate *until = [NSDate dateWithTimeIntervalSinceNow:(double)wait_ms / 1000.0];
+    while (g_arrival_root && until.timeIntervalSinceNow > 0) {
+        @autoreleasepool { [NSRunLoop.mainRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]]; }
+    }
+    return root && ![NSFileManager.defaultManager fileExistsAtPath:root];
+}
+
 static bool drop_lands(uint64_t host, NSPasteboard *board, id source) {
     if (!g_drop.over || g_drop.host != host || !g_drop.takes) { drop_left(host); return false; }
     g_drop.over = false;
     g_drop.takes = UI_TAKES_NOT;
+    NSArray<NSFilePromiseReceiver *> *promises = source == drag_source() ? @[] : promises_on(board);
+    if (promises.count > 0) {
+        if (await_promises(host, promises)) return true;
+        push_drop(host, UI_DROP_LEAVE);
+        return false;
+    }
     // The board is only ours until this returns.
     g_landed = parcels_dragged(source, board, true);
     push_drop(host, UI_DROP_LAND);
@@ -371,6 +546,7 @@ static NSDragOperation drop_operation(NSView *view, uint64_t host, id<NSDragging
 
 static void take_drops(NSView *view) {
     NSArray *types = @[ NSPasteboardTypeFileURL, NSPasteboardTypeString, NSPasteboardTypeURL, NSPasteboardTypePNG, NSPasteboardTypeTIFF ];
+    types = [types arrayByAddingObjectsFromArray:NSFilePromiseReceiver.readableDraggedTypes];
     [view registerForDraggedTypes:[types arrayByAddingObjectsFromArray:NSImage.imageTypes]];
 }
 
@@ -525,13 +701,29 @@ static UiPromise *promise_of(UiCarried *what) {
     return promise;
 }
 
+// The last promise on the private board.
+static UiPromise *g_private_promise;
+
+// AppKit only lets a real drag receive files. For the private board this does what the other app would.
+static bool write_private_promise(NSURL *folder, NSOperationQueue *queue, UiPromiseReader reader) {
+    if (!g_private_board) return false;
+    UiPromise *promise = g_private_promise;
+    UiCarried *what = promise.userInfo;
+    [queue addOperationWithBlock:^{
+        NSURL *url = [folder URLByAppendingPathComponent:[what filePromiseProvider:promise fileNameForType:promise.fileType]];
+        [what filePromiseProvider:promise writePromiseToURL:url completionHandler:^(NSError *error) { reader(url, error); }];
+    }];
+    return true;
+}
+
 // For tests: puts on the private board what a drag of a picture without a file carries.
 uint64_t blood_ui_promise_private(const uint8_t *bytes, uint64_t len) {
     @autoreleasepool {
         UiCarried *what = carried_from(bytes, len);
         if (!g_private_board || !what) return 0;
         [g_private_board clearContents];
-        return [g_private_board writeObjects:@[ promise_of(what) ]];
+        g_private_promise = promise_of(what);
+        return [g_private_board writeObjects:@[ g_private_promise ]];
     }
 }
 

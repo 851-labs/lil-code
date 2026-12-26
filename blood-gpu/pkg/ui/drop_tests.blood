@@ -220,6 +220,29 @@ test "what a node lent out goes elsewhere in the window, not back" {
     assert d.s.log == ["a.png"]
 }
 
+/// What the host says of the promised files with this number.
+priv fn Desk.tell(mut d: Desk, phase: u32, number: i32) {
+    let ev = ui.engine.HostEvent { kind: ui.engine.EV_DROP, mods: phase, a: number, b: 0, t_ns: 0u64 }
+    let _ = ui.engine.dispatch_host_event_with(ev, mut d.w, mut d.s, draw, on)
+    d.step()
+}
+
+test "promised files land when they arrive, on the node they were dropped on" {
+    let d = Desk.open(State {})
+    d.w.carry([png("", 0)])
+    d.drag(ui.engine.DROP_OVER, 20, 150)
+    d.tell(ui.engine.DROP_AWAIT, 7)
+    assert d.w.drops.over.is_none() && d.s.log.is_empty()
+    // Another drag goes on in the meantime.
+    d.drag(ui.engine.DROP_OVER, 20, 150)
+    d.w.carry([png("late.png", 10)])
+    d.tell(ui.engine.DROP_ARRIVE, 7)
+    assert d.s.log == ["late.png"] && d.w.drops.over == zone()
+    d.w.carry([ui.Parcel { kind: .Image, source: "held:5" }])
+    d.tell(ui.engine.DROP_ARRIVE, 8)
+    assert d.s.log.len() == 1 && d.w.menus.errands.len() == 1
+}
+
 test "the innermost node comes first, and what it passes goes to the one around it" {
     let d = Desk.open(State { inner: true })
     d.w.carry([png("a.png", 10)])

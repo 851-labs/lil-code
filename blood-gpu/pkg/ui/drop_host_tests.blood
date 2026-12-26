@@ -327,6 +327,26 @@ test "text moves within its node, and is copied elsewhere and with Option" {
     }
 }
 
+test "a promised file is written, arrives with its name, and leaves nothing behind" {
+    provide { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
+        defer put_away()
+        put_png(false)
+        let d = Desk.open()
+        defer d.windows.close()
+        let held = ui.engine.fetch_parcels(d.host(), ui.engine.PARCELS_CLIPBOARD)[0].clone()
+        // One that claims to be so large comes without its pixels, as from Photos.
+        let wire = ui.engine.parcel_wire(ui.Parcel { name: "Sky", width: 5000, height: 5000, ..held })
+        assert ui.PrivateBoard.promise(wire.view_of()) == 1
+        let _ = d.drag(ui.engine.DROP_OVER, 20.0)
+        assert d.windows.scene(ONLY) is .Some(w) && told(w.drops.items.view_of()) == "picture listed '' 0x0"
+        assert d.drag(ui.engine.DROP_LAND, 20.0)
+        assert d.s.log.is_empty()
+        assert ui.PrivateBoard.arrive(10_000) == 1
+        d.turn()
+        assert d.s.log == ["picture ready 'Sky.png' 2x1"]
+    }
+}
+
 test "a file is copied as a file" {
     provide { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
         defer put_away()

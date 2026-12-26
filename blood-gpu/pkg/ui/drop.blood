@@ -40,7 +40,7 @@ pub enum ParcelState {
 pub struct Parcel {
     pub kind: ui.ParcelKind
     pub state: ui.ParcelState = ui.ParcelState.Ready
-    /// `file:` and a path, or `held:` and a number for a picture that has no file. `ui.Picture` draws
+    /// `file:` and a path, or `held:` and a number for the bytes of what has no file, or none that stays. `ui.Picture` draws
     /// both. Give a held one back with `Cmds.release_parcel`. For `.Words` it is the text itself.
     pub source: str
     /// The name of the file. A picture without one has no name.
@@ -58,7 +58,8 @@ pub enum DropPhase {
     Move
     /// It left, or another node took it.
     Leave
-    /// The person let go. The items are read now.
+    /// The person let go. The items are read now. Files that the other app has yet to write, as Photos does,
+    /// land when they are here, and the node hears nothing until then.
     Land
 }
 
@@ -140,6 +141,8 @@ pub extern service PrivateBoard {
     fn drag(host: u64, phase: u64, x: f32, y: f32) -> u64 = "blood_ui_drag_private"
     /// Puts on the board what a drag of a picture without a file carries, a wire of `parcel_wire`.
     fn promise(parcel: [u8]) -> u64 = "blood_ui_promise_private"
+    /// Lets promised files arrive for up to `wait_ms`. Returns whether their folder is gone again.
+    fn arrive(wait_ms: u64) -> u64 = "blood_ui_arrive_private"
 }
 
 namespace ui.engine
@@ -149,6 +152,9 @@ pub const EV_DROP: u32 = 22u32
 pub const DROP_OVER: u32 = 1u32
 pub const DROP_LEAVE: u32 = 2u32
 pub const DROP_LAND: u32 = 3u32
+/// It landed, but its files are still being written. `a` is their number, and `DROP_ARRIVE` brings them.
+pub const DROP_AWAIT: u32 = 4u32
+pub const DROP_ARRIVE: u32 = 5u32
 /// Added when the drag began in the same window.
 pub const DROP_OWN: u32 = 8u32
 /// Added when it can only be copied, as with Option.
@@ -163,6 +169,8 @@ const TAKES_MOVE: u64 = 2u64
 const PARCELS_CLIPBOARD: u64 = 1u64
 const PARCELS_OVER: u64 = 2u64
 const PARCELS_LANDED: u64 = 3u64
+/// The low byte, below the number of an arrival.
+const PARCELS_ARRIVED: u64 = 4u64
 
 /// The number of a picture that the host holds.
 fn held_id(source: str) -> Option<u64> {
@@ -250,6 +258,7 @@ fn fetch_drop<Msg>(mut w: ui.Scene<Msg>, host: u64, ev: HostEvent) needs { ui.Wi
     match phase {
         DROP_OVER => w.drops.items = fetch_parcels(host, PARCELS_OVER)
         DROP_LAND => w.drops.items = fetch_parcels(host, PARCELS_LANDED)
+        DROP_ARRIVE => w.drops.items = fetch_parcels(host, PARCELS_ARRIVED | (ev.a.to_u64() << 8u64))
         _ => ()
     }
 }
@@ -274,6 +283,8 @@ struct DropDesk {
     own: bool = false
     /// It can only be copied.
     copies: bool = false
+    /// The nodes that wait for promised files, by the number of their arrival.
+    awaits: Vec<(i32, ui.Id)> = []
     /// The host waits to hear whether something takes it.
     asked: bool = false
     /// What Command-V brings to an editor when it isn't text.
@@ -430,6 +441,21 @@ fn next_drop_leave<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>) -> Option<Pump
     .Some(offer_drop(mut d, mut w, DropOffer { id, node: 0u32, x: 0.0, y: 0.0 }, .Leave, .NotifyOnly))
 }
 
+/// Hands files that were promised to the node they were dropped on, or forgets them if it is gone.
+priv fn arrive<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, number: i32) -> Option<Pump<Msg>> {
+    let to = ui.Id.none()
+    let rest: Vec<(i32, ui.Id)> = []
+    for (n, id) in w.drops.awaits { if n == number { to = id } else { rest.push((n, id)) } }
+    w.drops.awaits = move rest
+    if !to.is_none() && w.rect_of(to) is .Some(r) {
+        return .Some(offer_drop(mut d, mut w, DropOffer { id: to, node: 0u32, x: r.x, y: r.y }, .Land, .NotifyOnly))
+    }
+    for i in w.drops.items {
+        if held_id(i.source) is .Some(parcel) { w.menus.errands.push(.Release { parcel }) }
+    }
+    .None
+}
+
 fn InputDriver.begin_drop<Msg>(mut w: ui.Scene<Msg>, ev: HostEvent, time_ns: u64) -> (InputDriver, Pump<Msg>) {
     let d = InputDriver { floor: w.cmd_pending.len(), input_meta: InputMeta { time_ns } }
     let x = ev.a.to_f32() / 16.0
@@ -452,6 +478,14 @@ fn InputDriver.begin_drop<Msg>(mut w: ui.Scene<Msg>, ev: HostEvent, time_ns: u64
                 }
             } else if id.is_none() { .None } else { .Some(offer_drop(mut d, mut w, at, .Land, .NotifyOnly)) }
         }
+        DROP_AWAIT => {
+            w.drops.awaits.push((ev.a, w.drops.over))
+            w.drops.over = ui.Id.none()
+            w.eph.drop = .None
+            w.invalidate()
+            .None
+        }
+        DROP_ARRIVE => arrive(mut d, mut w, ev.a)
         _ => {
             drop_goes_to(mut w, ui.Id.none())
             .None
