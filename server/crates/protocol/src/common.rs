@@ -44,6 +44,27 @@ pub struct Refresh {
     pub project_id: Option<String>,
 }
 
+/// Text added to one message of a running turn. The first piece creates the
+/// message. Append when `offset` equals the UTF-8 length you have. Skip text you
+/// already have. After a gap, read the conversation again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(description = "")]
+pub struct TextDelta {
+    /// Conversation that contains the message.
+    pub thread_id: String,
+    /// Running turn that contains the message.
+    pub turn_id: String,
+    /// The message, as named in a conversation snapshot.
+    pub item_id: String,
+    /// Order of the message within its turn.
+    pub position: u64,
+    /// UTF-8 byte offset of this text within the message.
+    pub offset: u64,
+    /// The new text. Never empty.
+    pub text: String,
+}
+
 /// Accept a nonempty display label within a UTF-8 byte limit. Reject outer
 /// whitespace, control characters and invisible directional overrides.
 pub fn valid_label(s: &str, max: usize) -> bool {

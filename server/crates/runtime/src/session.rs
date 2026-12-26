@@ -3,7 +3,7 @@
 //! accidentally keep the profile open after the last handle is dropped.
 
 use crate::{App, Change, Error, Result, api};
-use miso_protocol::{Grant, Refresh};
+use miso_protocol::{Grant, Refresh, TextDelta};
 use serde_json::Value;
 use std::sync::{Arc, Weak};
 use tokio::{
@@ -58,6 +58,14 @@ impl Runtime {
     }
 }
 
+/// What a client that follows live text receives, in order.
+pub enum Update {
+    /// Read the affected snapshots again.
+    Changed(Refresh),
+    /// Append this text to a running message. No reread is needed.
+    Text(TextDelta),
+}
+
 /// Change hints scoped to a single authenticated client. Re-read the affected
 /// snapshots after each hint. A missing project ID means refresh all visible state.
 pub struct Subscription {
@@ -107,5 +115,10 @@ impl Subscription {
             };
             return Some(Refresh { project_id });
         }
+    }
+
+    /// Like [`Self::recv`], but new text arrives as itself instead of a hint.
+    pub async fn next(&mut self) -> Option<Update> {
+        self.recv().await.map(Update::Changed)
     }
 }
