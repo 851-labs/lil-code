@@ -111,6 +111,33 @@ test "API billing needs a loaded account and fresh consent" {
     assert p.s.api() is .Some(api) && api.accounts.is_empty()
 }
 
+test "a server is stopped once, and nothing else starts meanwhile" {
+    let p = ready(.Codex)
+    let _ = does(mut p, .Connect)
+    let _ = answer(mut p, .Failed(SetupError { message: "Couldn’t connect.", remedy: .StopServer }))
+    let _ = does(mut p, .StopServer)
+    let calls = p.script.calls.len()
+    let _ = does(mut p, .StopServer)
+    let _ = does(mut p, .Connect)
+    assert p.script.calls.len() == calls && p.s.progress() == .Some("Stopping the local server…")
+    let _ = answer(mut p, .Stopped)
+    assert p.s.is_ready() && p.s.status_message().starts_with("Server stopped.")
+}
+
+test "a form that closes ends its sign-in, and hears nothing more" {
+    let p = ready(.Codex)
+    let _ = does(mut p, .Connect)
+    let _ = answer(mut p, .SignInRequired)
+    let _ = does(mut p, .SignIn)
+    let held = std.sync.Mutex.new(std.mem.replace(mut p.script, model.samples.AccountsScript.new()))
+    provide { model.samples.AccountsTest(held) } { p.s.close() }
+    p.script = std.sync.Mutex.into_inner(move held)
+    assert asked(p) is .CancelSignIn
+    let calls = p.script.calls.len()
+    let _ = answer(mut p, .SignInEnded(.SignedIn))
+    assert p.script.calls.len() == calls
+}
+
 test "cancelling a new key only loads the accounts again" {
     let p = ready(.Codex)
     let _ = does(mut p, .ApiBilling)

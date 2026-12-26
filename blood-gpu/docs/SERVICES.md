@@ -11,7 +11,8 @@ The loop of a part stays as [STRUCTURE.md](STRUCTURE.md) has it: `State`, `Msg`,
 1. `on` calls the service. The call returns a `model.Ticket` at once, and never waits.
 2. The owner of the part calls `Service.take()` when there may be news, and gives each answer to the part's `hear`.
 3. `hear` drops an answer whose ticket the state no longer waits for.
-4. `Out` is only for what the owner alone can do, such as closing the form or showing a file panel.
+4. An owner that lets a part go calls its `close`, which ends what must not run on, and keeps calling `take()`. Answers that nobody takes stay where they are.
+5. `Out` is only for what the owner alone can do, such as closing the form or showing a file panel.
 
 `draw` has no `needs`, so it can't call a service. That is checked, not agreed.
 

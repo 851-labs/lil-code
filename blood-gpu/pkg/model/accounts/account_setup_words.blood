@@ -57,6 +57,7 @@ pub fn AccountSetup.progress(s: AccountSetup) -> Option<str> {
     let title = s.provider.title()
     match s.work {
         .Idle | .SignIn(.Offered) => .None
+        .StoppingServer => .Some("Stopping the local server…")
         .Searching => .Some("Looking for $title…")
         .LoadingAccounts(step) => .Some(match step {
             .Loading => "Loading $title API accounts…"

@@ -49,6 +49,7 @@ pub enum SetupAction {
     LoadingAccounts(AccountsStep)
     Connecting
     SignIn(SignInStep)
+    StoppingServer
 }
 @derive(Copy, Eq) pub enum AccountsStep { Loading, CheckingServer, NamingKey, SavingKey }
 /// `Offered` waits for the person, the others for the browser or the server.
@@ -189,7 +190,7 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Se
             if !s.needs_sign_in() || !choice.is_subscription() { return .Nothing }
             s.wait(.SignIn(.Waiting), Service.sign_in(choice))
         }
-        .StopServer => s.waits = .Some(Service.stop_server(s.choices))
+        .StopServer => s.wait(.StoppingServer, Service.stop_server(s.choices))
         // The form.
         .Executable { provider, path } => if s.provider == provider {
             set_tool(mut s.choices, provider, path)
@@ -228,6 +229,13 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Se
         }
     }
     .Nothing
+}
+
+/// The form goes away. A sign-in must not run on in the browser without it. The owner still calls `Service.take()`,
+/// because the answers to what ran come all the same.
+pub fn AccountSetup.close(mut s: AccountSetup) needs { Service } {
+    if s.can_cancel_sign_in() && s.waits is .Some(ticket) { Service.cancel_sign_in(ticket) }
+    s.waits = .None
 }
 
 /// Takes in an answer of the service, unless the person has left what it is about.
