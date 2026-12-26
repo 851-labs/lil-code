@@ -2,9 +2,12 @@
 #[path = "http/sidebar.rs"]
 mod sidebar;
 
+#[path = "support/events.rs"]
+mod events;
+use events::Events;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Stdio, time::Duration};
 
-use reqwest::{Client, Response, StatusCode, Url, redirect::Policy};
+use reqwest::{Client, StatusCode, Url, redirect::Policy};
 use serde_json::{Value, json};
 use tempfile::tempdir;
 use tokio::{
@@ -480,7 +483,7 @@ async fn reject_unauthorized_and_invalid_commands() {
     let profile = temp.path().join("profile");
     let mut server = Server::start(&profile).await;
     for req in [
-        server.client.get(server.route("events")),
+        server.client.get(server.route("events?after=foreign")),
         server
             .client
             .post(server.route("api.list"))
@@ -589,7 +592,7 @@ async fn reject_unauthorized_and_invalid_commands() {
         .await;
     let denied = server
         .client
-        .get(server.route("events"))
+        .get(server.route("events?after=foreign"))
         .bearer_auth(runner)
         .send()
         .await
@@ -602,70 +605,12 @@ async fn reject_unauthorized_and_invalid_commands() {
     server.process.kill().await.unwrap();
 }
 
-// SSE events can cross HTTP frame boundaries or share a single frame.
-struct Events {
-    response: Response,
-    buffered: Vec<u8>,
-}
-impl Events {
-    async fn open(server: &Server, token: &str) -> Self {
-        Self::open_route(server, token, "events").await
-    }
-
-    async fn open_route(server: &Server, token: &str, route: &str) -> Self {
-        let response = server
-            .client
-            .get(server.route(route))
-            .bearer_auth(token)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        assert!(
-            response.headers()["content-type"]
-                .to_str()
-                .unwrap()
-                .starts_with("text/event-stream")
-        );
-        let mut stream = Self {
-            response,
-            buffered: Vec::new(),
-        };
-        assert_eq!(stream.next().await.unwrap(), ("ready".into(), json!({})));
-        stream
-    }
-    async fn next(&mut self) -> Option<(String, Value)> {
-        loop {
-            if let Some(end) = self.buffered.windows(2).position(|w| w == b"\n\n") {
-                let message = String::from_utf8(self.buffered.drain(..end + 2).collect()).unwrap();
-                let mut event = None;
-                let mut data = None;
-                for line in message.lines() {
-                    if let Some(name) = line.strip_prefix("event:") {
-                        event = Some(name.trim().to_owned())
-                    }
-                    if let Some(payload) = line.strip_prefix("data:") {
-                        data = Some(serde_json::from_str(payload).unwrap())
-                    }
-                }
-                if let Some(name) = event {
-                    return Some((name, data.unwrap()));
-                }
-                continue;
-            }
-            self.buffered
-                .extend_from_slice(&self.response.chunk().await.unwrap()?);
-        }
-    }
-}
-
 #[tokio::test]
-async fn only_text_subscribers_receive_message_text_in_place_of_hints() {
+async fn all_subscribers_receive_the_same_live_text() {
     let root = tempdir().unwrap();
     let mut server = Server::start(&root.path().join("profile")).await;
-    let mut default = Events::open(&server, &server.token).await;
-    let mut disabled = Events::open_route(&server, &server.token, "events?text=false").await;
-    let mut live = Events::open_route(&server, &server.token, "events?text=true").await;
+    let mut live = Events::open(&server.client, &server.base, &server.token).await;
+    let mut other = Events::open(&server.client, &server.base, &server.token).await;
     let receipt = server
         .ok(
             "thread.start",
@@ -677,22 +622,22 @@ async fn only_text_subscribers_receive_message_text_in_place_of_hints() {
 
     let mut message = String::new();
     while message != "π🙂" {
-        let (kind, data) = live.next().await.unwrap();
-        for stream in [&mut default, &mut disabled] {
-            assert_eq!(stream.next().await.unwrap(), ("changed".into(), json!({})));
-        }
-        match kind.as_str() {
-            "changed" => assert_eq!(data, json!({})),
-            "text" => {
-                assert_eq!(data["threadId"], receipt["threadId"]);
-                assert_eq!(data["turnId"], receipt["turnId"]);
-                assert!(data["entryId"].is_string());
-                assert!(data["position"].is_u64());
-                assert_eq!(data["offset"], message.len());
-                message.push_str(data["text"].as_str().unwrap());
-                assert!("π🙂".starts_with(&message));
+        let group = live.next().await.unwrap();
+        assert_eq!(other.next().await.unwrap(), group);
+        for data in group {
+            match data["type"].as_str().unwrap() {
+                "thread" | "turn" | "entry" => {}
+                "text" => {
+                    assert_eq!(data["threadId"], receipt["threadId"]);
+                    assert_eq!(data["turnId"], receipt["turnId"]);
+                    assert!(data["entryId"].is_string());
+                    assert!(data["position"].is_u64());
+                    assert_eq!(data["offset"], message.len());
+                    message.push_str(data["text"].as_str().unwrap());
+                    assert!("π🙂".starts_with(&message));
+                }
+                kind => panic!("unexpected event {kind}"),
             }
-            _ => panic!("unexpected event {kind}"),
         }
     }
     server.process.kill().await.unwrap();
@@ -718,7 +663,7 @@ async fn events_respect_scope_reconnect_and_revocation() {
             .request(reader, global, json!({}), StatusCode::FORBIDDEN)
             .await;
     }
-    let mut events = Events::open(&server, reader).await;
+    let mut events = Events::open(&server.client, &server.base, reader).await;
     server
         .ok(
             "project.register",
@@ -730,12 +675,19 @@ async fn events_respect_scope_reconnect_and_revocation() {
         .request(reader, "project.bind", bind.clone(), StatusCode::FORBIDDEN)
         .await;
     server.ok("project.bind", bind).await;
-    assert_eq!(
-        events.next().await.unwrap(),
-        ("changed".into(), json!({"projectId":id}))
-    );
+    let group = events.next().await.unwrap();
+    assert_eq!(group.len(), 1);
+    assert_eq!(group[0]["type"], "project");
+    assert_eq!(group[0]["project"]["projectId"], id);
+    assert_eq!(group[0]["project"]["trusted"], true);
     drop(events);
-    let mut reconnected = Events::open(&server, reader).await;
+    let mut reconnected = Events::after(
+        &server.client,
+        &server.base,
+        reader,
+        group[0]["cursor"].as_str().unwrap(),
+    )
+    .await;
     let visible = server
         .request(reader, "project.list", json!({}), StatusCode::OK)
         .await;
@@ -756,7 +708,7 @@ async fn events_respect_scope_reconnect_and_revocation() {
         .await;
     let rejected = server
         .client
-        .get(server.route("events"))
+        .get(server.route("events?after=foreign"))
         .bearer_auth(reader)
         .send()
         .await
@@ -794,8 +746,7 @@ impl Server {
 }
 
 impl Events {
-    // Exactly the public refresh flow. If a write races the read, the pending
-    // notification is either redundant or wakes the reader for the newer state.
+    // Read once on entry and after each complete change group.
     async fn until(
         &mut self,
         server: &Server,
@@ -809,8 +760,7 @@ impl Events {
                 if ready(&snapshot) {
                     return snapshot;
                 }
-                let (event, _) = self.next().await.expect("unexpected end of stream");
-                assert_eq!(event, "changed");
+                self.next().await.expect("unexpected end of stream");
             }
         })
         .await
@@ -832,16 +782,17 @@ async fn independent_clients_race_one_approval_and_follow_up() {
     let b = server.grant(&project, "b", &["approve"]).await;
     let mut start = server.example("thread.start").await;
     start["projectId"] = project.clone();
-    let mut events = Events::open(&server, &reader).await;
+    let mut events = Events::open(&server.client, &server.base, &reader).await;
     let (receipt, retry) = tokio::join!(
         server.ok("thread.start", start.clone()),
         server.ok("thread.start", start)
     );
     assert_eq!(receipt, retry);
     assert!(receipt["turnId"].is_string() && receipt["threadId"].is_string());
-    let (changed, hint) = events.next().await.unwrap();
-    assert_eq!(changed, "changed");
-    assert_eq!(hint["projectId"], project);
+    let started = events.next().await.unwrap();
+    assert_eq!(started[0]["type"], "thread");
+    assert_eq!(started[0]["thread"]["projectId"], project);
+    assert_eq!(started[0]["thread"]["threadId"], receipt["threadId"]);
     let thread = json!({"threadId":receipt["threadId"]});
     server
         .request(
@@ -1001,7 +952,7 @@ async fn cancel_and_recover_interrupted_work_without_redispatch() {
             json!({"requestId":"trust","projectId":project,"path":folder,"trusted":true}),
         )
         .await;
-    let mut events = Events::open(&server, &server.token).await;
+    let mut events = Events::open(&server.client, &server.base, &server.token).await;
     let first = server.ok("thread.start", start).await;
     events.until(&server, &first, waiting_text).await;
     let mut follow = server.example("turn.start").await;
@@ -1050,7 +1001,7 @@ async fn cancel_and_recover_interrupted_work_without_redispatch() {
     drop(events);
     server.process.kill().await.unwrap();
     let mut restarted = Server::start(&profile).await;
-    let _fresh = Events::open(&restarted, &restarted.token).await;
+    let _fresh = Events::open(&restarted.client, &restarted.base, &restarted.token).await;
     assert_eq!(restarted.ok("turn.start", follow).await, second);
     let after = restarted.read(&second).await;
     assert_eq!(after["thread"]["status"], "interrupted");

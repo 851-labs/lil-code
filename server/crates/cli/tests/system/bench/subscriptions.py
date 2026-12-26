@@ -44,8 +44,7 @@ def chat(call, event, account, previous, marker, phase):
     accepted = time.monotonic()
     first = None
     while time.monotonic() - started < 120:
-        if event() != b"changed":
-            continue
+        check(event(), "missing group cursor")
         snapshot = call("thread.read", threadId=receipt["threadId"], limit=1)
         now = time.monotonic()
         thread = snapshot["thread"]

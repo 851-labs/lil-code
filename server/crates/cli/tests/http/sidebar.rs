@@ -3,7 +3,7 @@
 use super::{Events, Server, StatusCode as Http, Value, json, tempdir};
 
 async fn start(server: &Server, id: &str, project: &Value) -> Value {
-    let mut events = Events::open(server, &server.token).await;
+    let mut events = Events::open(&server.client, &server.base, &server.token).await;
     let receipt = server
         .ok(
             "thread.start",
@@ -36,14 +36,19 @@ async fn delegated_cli_and_stream_recover_missed_changes_then_lose_access_on_rev
         .await;
     assert_eq!(description["method"]["grant"], "organize");
     let submit = description["example"].to_string();
-    let mut events = Events::open(&server, token).await;
+    let mut events = Events::open(&server.client, &server.base, token).await;
     let created = server
         .cli_as(token, &["call", "section.create", "-"], Some(&submit))
         .await;
-    assert_eq!(events.next().await.unwrap(), ("changed".into(), json!({})));
+    let group = events.next().await.unwrap();
+    assert_eq!(
+        group[0]["sidebar"]["sections"][0]["sectionId"],
+        created["sectionId"]
+    );
+    let cursor = group[0]["cursor"].as_str().unwrap();
     drop(events);
 
-    // A reconnect needs a read even if no more changes arrive.
+    // Replay a missed rename even if no more changes arrive.
     server
         .ok(
             "section.rename",
@@ -52,8 +57,10 @@ async fn delegated_cli_and_stream_recover_missed_changes_then_lose_access_on_rev
             }),
         )
         .await;
-    let mut events = Events::open(&server, token).await;
+    let mut events = Events::after(&server.client, &server.base, token, cursor).await;
+    let replay = events.next().await.unwrap();
     let cli = server.cli_as(token, &["call", "sidebar.read"], None).await;
+    assert_eq!(replay[0]["sidebar"], cli);
     assert_eq!(cli["sections"][0]["name"], "Inbox");
     assert_eq!(
         cli,
@@ -236,8 +243,8 @@ async fn restricted_clients_cannot_read_guess_move_or_watch_other_sections() {
         .await;
     let reader = server.grant(&Value::Null, "reader", &["read"]).await;
     let runner = server.grant(&Value::Null, "runner", &["read", "run"]).await;
-    let mut local = Events::open(&server, &narrow).await;
-    let mut global = Events::open(&server, &reader).await;
+    let mut local = Events::open(&server.client, &server.base, &narrow).await;
+    let mut global = Events::open(&server.client, &server.base, &reader).await;
     let created = server
         .ok(
             "section.create",
@@ -245,7 +252,10 @@ async fn restricted_clients_cannot_read_guess_move_or_watch_other_sections() {
         )
         .await;
     let id = &created["sectionId"];
-    assert_eq!(global.next().await.unwrap(), ("changed".into(), json!({})));
+    assert_eq!(
+        global.next().await.unwrap()[0]["sidebar"]["sections"][0]["sectionId"],
+        *id
+    );
     assert_eq!(
         server
             .request(&reader, "sidebar.read", json!({}), Http::OK)
@@ -295,10 +305,11 @@ async fn restricted_clients_cannot_read_guess_move_or_watch_other_sections() {
             Http::OK,
         )
         .await;
-    assert_eq!(
-        local.next().await.unwrap(),
-        ("changed".into(), json!({"projectId":project}))
-    );
+    let group = local.next().await.unwrap();
+    assert_eq!(group.len(), 1);
+    assert_eq!(group[0]["thread"]["projectId"], project);
+    assert_eq!(group[0]["thread"]["threadId"], t);
+    assert_eq!(group[0]["thread"]["pinned"], true);
     server.process.kill().await.unwrap();
 }
 

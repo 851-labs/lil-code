@@ -39,6 +39,6 @@ pub enum Error {
     #[error("Response exceeds {0} bytes")]
     ResponseTooLarge(usize),
     /// A complete v1 event could not be decoded.
-    #[error("Invalid refresh notification")]
+    #[error("Invalid change event")]
     InvalidEvent,
 }

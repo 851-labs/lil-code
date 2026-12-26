@@ -135,22 +135,27 @@ fn every_registered_method_has_a_lossless_deterministic_operation() {
     let events = &paths["/v1/events"]["get"];
     assert_eq!(events["operationId"], "events");
     assert_eq!(events["x-miso-grant"], "read");
-    let text = &events["parameters"][0];
-    assert_eq!(text["name"], "text");
-    assert_eq!(text["in"], "query");
-    assert_eq!(text["required"], false);
-    assert_eq!(text["schema"], json!({"type":"boolean","default":false}));
-    assert_eq!(
-        events["responses"]["400"]["$ref"],
-        "#/components/responses/Error400"
-    );
+    assert_eq!(events["parameters"].as_array().unwrap().len(), 1);
+    for code in ["400", "401", "403", "404", "409", "413", "500", "503"] {
+        assert_eq!(
+            events["responses"][code]["$ref"],
+            format!("#/components/responses/Error{code}")
+        );
+        let failure = resolve(&doc, &events["responses"][code]);
+        assert_eq!(
+            failure["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/Failure"
+        );
+    }
     let stream = &events["responses"]["200"];
     assert!(stream["content"]["text/event-stream"].is_object());
-    let after = &events["parameters"][1];
+    let after = &events["parameters"][0];
+    assert_eq!(after["required"], true);
     assert_eq!(after["name"], "after");
     assert_eq!(after["in"], "query");
-    assert_eq!(after["schema"]["type"], "string");
-    let replay = &stream["x-miso-after-events"];
+    assert_eq!(after["schema"], json!({"type":"string", "minLength":1}));
+    let replay = &stream["x-miso-events"];
+    assert_eq!(replay.as_object().unwrap().len(), 11);
     for kind in [
         "text", "entry", "thread", "turn", "approval", "question", "project", "account", "sidebar",
         "removed",
@@ -163,16 +168,16 @@ fn every_registered_method_has_a_lossless_deterministic_operation() {
     let changes = resolve(&doc, &replay["entry"]["allOf"][0]);
     assert_eq!(changes["properties"]["cursor"]["type"], "string");
     assert!(resolve(&doc, &replay["reset"]).is_object());
-    let data = &stream["x-miso-events"];
-    assert_eq!(resolve(&doc, &data["ready"])["type"], "object");
-    assert!(resolve(&doc, &data["changed"])["properties"]["projectId"].is_object());
-    assert_eq!(data["text"]["$ref"], "#/components/schemas/TextDelta");
-    let delta = resolve(&doc, &data["text"]);
+    let delta = changes["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["properties"]["type"]["const"] == "text")
+        .unwrap();
     assert_eq!(delta["type"], "object");
-    assert_eq!(delta["additionalProperties"], false);
     let required = delta["required"].as_array().unwrap();
-    assert_eq!(required.len(), 6);
-    for field in ["threadId", "turnId", "entryId", "text"] {
+    assert_eq!(required.len(), 8);
+    for field in ["threadId", "turnId", "entryId", "text", "ownerId", "type"] {
         assert!(required.contains(&json!(field)));
         assert_eq!(delta["properties"][field]["type"], "string");
     }

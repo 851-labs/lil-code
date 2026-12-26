@@ -5,7 +5,7 @@ from http.client import HTTPConnection
 import json
 import os
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
 url = urlsplit(os.environ["MISO_URL"])
@@ -41,14 +41,12 @@ def review(snapshot):
 assert call("server.hello")["version"] == 1
 reviewing = sys.argv[2:] == ["review"]
 with closing(HTTPConnection("127.0.0.1", url.port, timeout=10)) as stream:
-    stream.request("GET", "/v1/events", headers=headers)
+    current = call("thread.read", threadId=thread, limit=1)
+    query = urlencode({"after": current["cursor"]})
+    stream.request("GET", "/v1/events?" + query, headers=headers)
     events = stream.getresponse()
-    assert events.status == 200
-    for line in events:
-        field, _, value = line.partition(b":")
-        if field != b"event" or value.strip() not in (b"ready", b"changed"):
-            continue
-        current = call("thread.read", threadId=thread, limit=1)
+    assert events.status == 200 and events.readline().startswith(b":")
+    while True:
         report("snapshot", current)
         if reviewing and current["pending"]:
             review(current)
@@ -56,5 +54,12 @@ with closing(HTTPConnection("127.0.0.1", url.port, timeout=10)) as stream:
         if current["thread"]["status"] == "completed":
             report("review", call("changes.diff", threadId=thread, turnId=current["thread"]["turnId"]))
             break
-    else:
-        sys.exit("Test event stream closed before completion")
+        # Only the last visible frame of a group has an ID.
+        for line in events:
+            if line.startswith(b"id:"):
+                break
+            if line.strip() == b"event: reset":
+                sys.exit("Unexpected gap while waiting for approval")
+        else:
+            sys.exit("Test event stream closed before completion")
+        current = call("thread.read", threadId=thread, limit=1)

@@ -49,7 +49,7 @@ async fn only_an_unlocked_profile_reclaims_its_own_private_test_copies() {
 }
 
 async fn observe(app: &Arc<App>, id: &Value, status: &str) -> Value {
-    let mut events = app.bus.subscribe();
+    let mut events = app.journal.subscribe();
     time::timeout(Duration::from_secs(10), async {
         loop {
             let snapshot = app
@@ -60,7 +60,7 @@ async fn observe(app: &Arc<App>, id: &Value, status: &str) -> Value {
                 return snapshot;
             }
             assert_eq!(snapshot["thread"]["status"], "running");
-            events.recv().await.unwrap();
+            events.changed().await.unwrap();
         }
     })
     .await

@@ -2,13 +2,13 @@
 
 ## Streamed replies
 
-Run [streaming.py](streaming.py) from `server/` on macOS or Linux. Both release builds need the scripted agent from this change. For the baseline, apply only the `fake.rs` change to the earlier server. Each build gets its own disposable profile and one warm-up turn.
+Run [streaming.py](streaming.py) from `server/` on macOS or Linux. Both release builds need the scripted stream prompt, `workspace.read` and `GET /v1/events?after=CURSOR`. Each build gets its own disposable profile and one warm-up turn.
 
 ```sh
 python3 -IB crates/cli/tests/system/bench/streaming.py --before "$BEFORE" --after "$AFTER"
 ```
 
-`stream 8000 60 15` sends 8,000 UTF-8 bytes in 134 pieces about 15 ms apart. First text runs from sending `thread.start` to the first nonempty assistant text. The baseline rereads on plain event hints. The new client uses `?text=true` and checks the joined reply against one final read. Server CPU covers the same turn through that final read, excluding startup and warm-up. Short runs can round to a single CPU clock tick.
+`stream 8000 60 15` sends 8,000 UTF-8 bytes in 134 pieces about 15 ms apart. First text runs from sending `thread.start` to the first nonempty assistant text. For each build the client appends text from complete change groups, checks each byte offset and compares the joined reply against one final read. Server CPU covers the same turn through that final read, excluding startup and warm-up. Short runs can round to a single CPU clock tick.
 
 The `thread.read` revision (`seq`) counts all shared record writes. Subtract six from the increase since warm-up to count assistant message saves. Starting saves the thread, turn and user item. Finishing saves the thread, turn and review patch, even without a checkout. Other activity such as sync, tools or edits would distort the count.
 
@@ -42,7 +42,7 @@ For a stress check on a heavily loaded machine, change the options to `--threads
 
 ## Provider benchmarks
 
-The benchmark runners use disposable profiles and the public HTTP API. First text means the first nonempty assistant reply visible in a `thread.read` after an event. This includes sandboxing, the provider adapter, persistence, event delivery and the follow-up read. The service is already running. We do not measure UI drawing or the provider’s internal token timings.
+The benchmark runners use disposable profiles and the public HTTP API. First text means the first nonempty assistant reply visible in a `thread.read` after a complete change group. This includes sandboxing, the provider adapter, change delivery and the follow-up read. The service is already running. We do not measure UI drawing or the provider’s internal token timings.
 
 ### Reference run
 
@@ -84,16 +84,16 @@ The scripted suite used three profiles for every combination of build, host, age
 
 ## Compare two builds
 
-Start in `server/`. Use separate, trusted release binaries and the same benchmark scripts for both. This example builds an earlier revision without touching the checkout.
+Start in `server/`. Use separate, trusted release binaries and the same benchmark scripts for both. Set `BASELINE` to a revision that supports workspace cursors and the change stream. This example builds it without touching the checkout.
 
 ```sh
 set -eu
 lab=$(mktemp -d)
 bench=crates/cli/tests/system/bench
-git -C .. archive 9ee51cb:server | tar -xf - -C "$lab"
+git -C .. archive "${BASELINE}:server" | tar -xf - -C "$lab"
 cargo build --release --locked --manifest-path "$lab/Cargo.toml" --target-dir "$lab/old"
 cargo build --release --locked --target-dir "$lab/new"
-before="$lab/old/release/lil-code"
+before="$lab/old/release/miso"
 after="$lab/new/release/miso"
 ```
 

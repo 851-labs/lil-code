@@ -6,7 +6,9 @@ mod agents;
 mod requests;
 mod support;
 
-use futures_util::TryStreamExt;
+#[path = "support/events.rs"]
+mod events;
+use events::Events;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -14,11 +16,7 @@ use std::{
     time::Duration,
 };
 use support::Server;
-use tokio::{
-    io::{AsyncBufRead, AsyncBufReadExt, Lines},
-    time::{sleep, timeout},
-};
-use tokio_util::io::StreamReader;
+use tokio::time::{sleep, timeout};
 
 const LIMIT: Duration = Duration::from_secs(15);
 
@@ -52,14 +50,6 @@ async fn boot(root: &Path) -> Server {
         .args(["--port", "0", "--codex"])
         .arg(agents::fixture("codex.mjs"));
     Server::spawn(cmd, "disposable recovery fixture", LIMIT).await
-}
-
-async fn hint(lines: &mut Lines<impl AsyncBufRead + Unpin>, event: &str) {
-    let name = lines.next_line().await.unwrap().unwrap();
-    assert_eq!(name.strip_prefix("event:").unwrap().trim(), event);
-    let payload = lines.next_line().await.unwrap().unwrap();
-    assert_eq!(payload.strip_prefix("data:").unwrap().trim(), "{}");
-    assert_eq!(lines.next_line().await.unwrap().unwrap(), "");
 }
 
 impl Server {
@@ -130,23 +120,9 @@ impl Server {
         .expect("worker did not reach expected state")
     }
 
-    // Read the startup hint, then leave the stream open without consuming
-    // further events. An independent client can refresh the committed view.
-    async fn events(&self) -> Lines<impl AsyncBufRead + Unpin> {
-        let bytes = self
-            .http
-            .get(format!("{}/v1/events", self.base))
-            .bearer_auth(&self.owner)
-            .send()
-            .await
-            .unwrap()
-            .error_for_status()
-            .unwrap()
-            .bytes_stream()
-            .map_err(std::io::Error::other);
-        let mut lines = StreamReader::new(bytes).lines();
-        hint(&mut lines, "ready").await;
-        lines
+    // Consume the opening comment but leave the worker free to outrun us.
+    async fn events(&self) -> Events {
+        Events::open(&self.http, &self.base, &self.owner).await
     }
 
     async fn recover_once(&self, head: &Value) {
@@ -197,7 +173,9 @@ async fn an_unread_stream_cannot_block_followups_or_bypass_the_next_policy_check
         )
         .await;
     let failed = server.state(&rejected, "failed").await;
-    hint(&mut reconnected, "changed").await;
+    let group = reconnected.next().await.unwrap();
+    assert_eq!(group[0]["thread"]["turnId"], rejected["turnId"]);
+    assert_public(&json!(group));
     drop(reconnected);
     assert_eq!(failed["turns"][0]["error"], "resume_unavailable");
     assert_eq!(

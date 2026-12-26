@@ -261,6 +261,7 @@ async fn revocation_fences_text_before_the_worker_polls_access_lost() {
         .unwrap();
 
     // A synchronous callback can run before the supervisor gets another poll.
+    let cursor = test.app().journal.cursor();
     let events = test.app().bus.subscribe();
     assert!(
         output
@@ -269,6 +270,7 @@ async fn revocation_fences_text_before_the_worker_polls_access_lost() {
     );
     assert!(sink.checkpoint().is_err());
     assert!(events.is_empty());
+    assert_eq!(test.app().journal.cursor(), cursor);
     sink.finish(Outcome::Interrupted, Review::unavailable(&sink.thread))
         .await;
     let saved = test

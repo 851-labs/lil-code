@@ -5,7 +5,7 @@ mod schemas;
 
 use crate::{api_reference, http::status};
 use anyhow::{Result, ensure};
-use miso_protocol::{ChangeEvent, Empty, Failure, Refresh, Reset, TextDelta};
+use miso_protocol::{ChangeEvent, Failure, Reset};
 use miso_runtime::{Kind, MAX_BODY};
 use schemars::schema_for;
 use schemas::Schemas;
@@ -47,42 +47,32 @@ pub fn openapi() -> Result<Value> {
             "responses": responses
         }}));
     }
-    let ready = schemas.add("Ready", schema_for!(Empty).to_value())?;
-    let changed = schemas.add("Refresh", schema_for!(Refresh).to_value())?;
-    let text = schemas.add("TextDelta", schema_for!(TextDelta).to_value())?;
     let change = schemas.add("ChangeEvent", schema_for!(ChangeEvent).to_value())?;
     let reset = schemas.add("Reset", schema_for!(Reset).to_value())?;
-    let mut after = json!({"reset": reset});
+    let mut events = json!({"reset": reset});
     for name in [
         "text", "entry", "thread", "turn", "approval", "question", "project", "account", "sidebar",
         "removed",
     ] {
-        after[name] = json!({"allOf": [change, {"properties":{"type":{"const":name}}}]});
+        events[name] = json!({"allOf": [change, {"properties":{"type":{"const":name}}}]});
     }
     let stream = json!({
-        "description": "With after, follow the changes in x-miso-after-events. Otherwise reload visible state on ready and reload the named project on changed, or all visible state when projectId is absent.",
+        "description": "An opening comment is followed by changes described in x-miso-events. Each event name matches its JSON type. Apply frames with the same cursor together. Only the last visible frame carries an SSE id. On disconnect discard an incomplete group and resume after the last applied id. On reset read a fresh snapshot.",
         "content": {"text/event-stream": {"schema": {"type": "string", "format": "binary"}}},
-        "x-miso-events": {"ready": ready, "changed": changed, "text": text},
-        "x-miso-after-events": after
+        "x-miso-events": events
     });
     paths.insert(
         format!("/v{}/events", reference.version),
         json!({"get": {
             "operationId": "events",
-            "summary": "Follow changes from a snapshot or subscribe to refresh hints",
+            "summary": "Follow changes from a snapshot",
             "x-miso-grant": "read",
             "parameters": [{
-                "name": "text",
+                "name": "after",
                 "in": "query",
-                "required": false,
-                "schema": {"type": "boolean", "default": false},
-                "description": "With text=true, text events replace changed hints for new message text. Append at the UTF-8 byte offset in the message, skip bytes already received and reread the conversation if there is a gap."
-            },{
-                "name":"after",
-                "in":"query",
-                "required":false,
-                "schema":{"type":"string"},
-                "description":"Use the opaque cursor from workspace.read or thread.read without text. This stream starts after that snapshot. Each SSE event name matches its JSON type. Apply a group with the same cursor together. Only the last visible frame carries an SSE id. On disconnect discard an incomplete group and resume after the last applied id. On reset read a fresh snapshot."
+                "required": true,
+                "schema": {"type": "string", "minLength": 1},
+                "description": "Supply exactly one cursor from workspace.read, thread.read or a complete group. No other query fields are accepted."
             }],
             "responses": responses(&errors, stream)
         }}),

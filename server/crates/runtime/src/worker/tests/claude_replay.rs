@@ -91,7 +91,7 @@ impl Server {
     }
 
     async fn observe(&self, receipt: &Value, expected: &str) -> Value {
-        let mut events = self.app.bus.subscribe();
+        let mut events = self.app.journal.subscribe();
         timeout(Duration::from_secs(15), async {
             loop {
                 let snapshot = self.call(
@@ -108,7 +108,7 @@ impl Server {
                     "expected {expected}, error {:?}",
                     snapshot["turns"][0]["error"]
                 );
-                events.recv().await.unwrap();
+                events.changed().await.unwrap();
             }
         })
         .await

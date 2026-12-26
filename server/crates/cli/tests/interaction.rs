@@ -1,19 +1,34 @@
 //! Disposable profiles, loopback-only peers and checked-in protocol fixtures.
 #[path = "support/agents.rs"]
 mod agents;
+#[path = "support/events.rs"]
+mod events;
 mod support;
+use events::Events;
 use support::Server;
 
 use std::{fs, path::Path, time::Duration};
 
-use futures_util::TryStreamExt;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
-use tokio::{io::AsyncBufReadExt, time::timeout};
-use tokio_util::io::StreamReader;
+use tokio::time::timeout;
 
 const LIMIT: Duration = Duration::from_secs(15);
 const SAMPLE: &str = "local-synthetic-test-key";
+
+fn assert_public(method: &str, raw: &str) {
+    for forbidden in [
+        SAMPLE,
+        "private-field",
+        "private-call",
+        "private-title",
+        "private-item",
+        "private-request",
+        "WRONG",
+    ] {
+        assert!(!raw.contains(forbidden), "{method} leaked provider details");
+    }
+}
 
 impl Server {
     async fn start(profile: &Path) -> Self {
@@ -30,17 +45,7 @@ impl Server {
         let response = self.send(token, method, params).await;
         let status = response.status();
         let raw = response.text().await.unwrap();
-        for forbidden in [
-            SAMPLE,
-            "private-field",
-            "private-call",
-            "private-title",
-            "private-item",
-            "private-request",
-            "WRONG",
-        ] {
-            assert!(!raw.contains(forbidden), "{method} leaked provider details");
-        }
+        assert_public(method, &raw);
         (status, serde_json::from_str(&raw).unwrap())
     }
     async fn ok(&self, method: &str, params: Value) -> Value {
@@ -69,37 +74,11 @@ impl Server {
             .clone()
     }
 
-    // Reconnect for each check. Refresh from a snapshot on ready, then only
-    // on changes. No polling, snapshot replay assumption or SSE payload data.
+    // Reconnect for each check, then read once per complete group.
     async fn wait(&self, turn: &Value, desired: &str) -> Value {
         timeout(LIMIT, async {
-            let stream = self
-                .http
-                .get(format!("{}/v1/events", self.base))
-                .bearer_auth(&self.owner)
-                .send()
-                .await
-                .unwrap()
-                .error_for_status()
-                .unwrap()
-                .bytes_stream()
-                .map_err(std::io::Error::other);
-            let mut lines = StreamReader::new(stream).lines();
-            let mut event = "ready";
+            let mut events = Events::open(&self.http, &self.base, &self.owner).await;
             loop {
-                let line = lines.next_line().await.unwrap().expect("stream ended");
-                let Some(name) = line.strip_prefix("event:") else {
-                    continue;
-                };
-                assert_eq!(name.trim(), event);
-                let data = lines.next_line().await.unwrap().unwrap();
-                let hint: Value =
-                    serde_json::from_str(data.strip_prefix("data:").unwrap()).unwrap();
-                assert!(
-                    hint == json!({})
-                        || (event == "changed" && hint == json!({"projectId":hint["projectId"]}))
-                );
-                event = "changed";
                 let (status, snapshot) = self
                     .call(
                         &self.owner,
@@ -107,24 +86,25 @@ impl Server {
                         &json!({"threadId":turn["threadId"],"limit":1}),
                     )
                     .await;
-                if status == StatusCode::NOT_FOUND {
-                    continue;
+                if status != StatusCode::NOT_FOUND {
+                    assert_eq!(status, StatusCode::OK);
+                    let state = snapshot["thread"]["status"].as_str().unwrap();
+                    if state == desired {
+                        let _: miso_protocol::Snapshot =
+                            serde_json::from_value(snapshot.clone()).unwrap();
+                        return snapshot;
+                    }
+                    assert!(
+                        matches!(state, "running" | "waiting" | "stopping"),
+                        "Expected {desired}, got {state}"
+                    );
                 }
-                assert_eq!(status, StatusCode::OK);
-                let state = snapshot["thread"]["status"].as_str().unwrap();
-                if state == desired {
-                    let _: miso_protocol::Snapshot =
-                        serde_json::from_value(snapshot.clone()).unwrap();
-                    return snapshot;
-                }
-                assert!(
-                    matches!(state, "running" | "waiting" | "stopping"),
-                    "Expected {desired}, got {state}"
-                );
+                let group = events.next().await.expect("stream ended");
+                assert_public("events", &json!(group).to_string());
             }
         })
         .await
-        .expect("missing SSE refresh")
+        .expect("missing change group")
     }
 }
 fn answers(turn: &Value, snapshot: &Value) -> Value {

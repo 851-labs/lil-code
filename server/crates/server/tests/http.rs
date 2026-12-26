@@ -179,8 +179,6 @@ async fn commands_and_streams_reject_missing_credentials_and_browser_origins() {
     let server = Server::start().await;
     for request in [
         server.post("server.hello").json(&json!({})),
-        server.events(),
-        server.events().query(&[("text", true)]),
         server.events().query(&[("after", "foreign")]),
     ] {
         let fresh = || request.try_clone().unwrap();
@@ -206,9 +204,22 @@ async fn commands_and_streams_reject_missing_credentials_and_browser_origins() {
 }
 
 #[tokio::test]
-async fn invalid_text_options_return_the_public_error_envelope() {
+async fn invalid_event_queries_return_the_public_error_envelope() {
     let server = Server::start().await;
+    rejected(
+        server.events().bearer_auth(&server.owner),
+        StatusCode::BAD_REQUEST,
+        "invalid_params",
+    )
+    .await;
     for query in [
+        "after",
+        "after=",
+        "unknown=value",
+        "after=a&unknown=value",
+        "after=a&%61fter=b",
+        "text=true",
+        "text=false",
         "text",
         "text=",
         "text=1",
@@ -327,24 +338,17 @@ async fn subscribe(request: RequestBuilder) -> Response {
             .chunk()
             .await
             .unwrap()
-            .expect("expected ready event");
+            .expect("expected opening comment");
         frame.extend_from_slice(&chunk);
     }
-    assert_eq!(frame, b"event: ready\ndata: {}\n\n");
+    assert_eq!(frame, b": open\n\n");
     response
 }
 
 #[tokio::test]
-async fn reconnect_starts_with_ready_and_revocation_closes_the_live_stream() {
+async fn reconnect_starts_with_a_comment_and_revocation_closes_the_live_stream() {
     let server = Server::start().await;
     let runner = server.issue("run").await;
-    rejected(
-        server.events().bearer_auth(&runner.token),
-        StatusCode::FORBIDDEN,
-        "forbidden",
-    )
-    .await;
-
     rejected(
         server
             .events()
@@ -364,20 +368,34 @@ async fn reconnect_starts_with_ready_and_revocation_closes_the_live_stream() {
     )
     .await;
     let grant = server.issue("read").await;
-    let events = || server.events().bearer_auth(&grant.token);
-    drop(subscribe(events()).await);
+    let snapshot = || {
+        server
+            .post("workspace.read")
+            .json(&json!({}))
+            .bearer_auth(&grant.token)
+    };
+    let events = |view: &serde_json::Value| {
+        server
+            .events()
+            .query(&[("after", view["cursor"].as_str().unwrap())])
+            .bearer_auth(&grant.token)
+    };
+    let first = send(snapshot(), StatusCode::OK).await.json().await.unwrap();
+    drop(subscribe(events(&first)).await);
 
-    // A disconnected client refreshes on ready. No previous change is replayed.
+    // The explicit cursor takes precedence over a stale Last-Event-ID.
     let change = server
-        .owner_post("preferences.set")
-        .json(&json!({"requestId":"change","key":"theme","value":"dark"}));
+        .owner_post("section.create")
+        .json(&json!({"requestId":"change","name":"Work"}));
     send(change, StatusCode::OK).await;
-    let stream = subscribe(events().header("last-event-id", "outdated")).await;
+    let latest: serde_json::Value = send(snapshot(), StatusCode::OK).await.json().await.unwrap();
+    assert_ne!(first["cursor"], latest["cursor"]);
+    let stream = subscribe(events(&latest).header("last-event-id", "outdated")).await;
     let revoke = server
         .owner_post("client.revoke")
         .json(&json!({"requestId":"revoke","clientId":grant.client_id}));
     send(revoke, StatusCode::OK).await;
     assert!(stream.bytes().await.unwrap().is_empty());
-    rejected(events(), StatusCode::UNAUTHORIZED, "unauthorized").await;
+    rejected(events(&latest), StatusCode::UNAUTHORIZED, "unauthorized").await;
     server.stop().await;
 }

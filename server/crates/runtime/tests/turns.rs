@@ -6,7 +6,7 @@ mod changes;
 #[path = "turns/organization.rs"]
 mod organization;
 
-use miso_runtime::{Control, Kind, Runtime, Subscription, open};
+use miso_runtime::{Changes, Control, Kind, Runtime, open};
 use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
 use tokio::time::timeout;
@@ -37,10 +37,28 @@ async fn register(runtime: &Runtime, owner: &str, project: &Path, trusted: bool)
         .unwrap()
 }
 
+async fn follow(runtime: &Runtime, token: &str) -> Changes {
+    let view = runtime
+        .call(token, "workspace.read", json!({}))
+        .await
+        .unwrap();
+    runtime
+        .changes(token, view["cursor"].as_str().unwrap())
+        .await
+        .unwrap()
+}
+
+async fn next_thread(events: &mut Changes) -> Value {
+    let frame = timeout(LIMIT, events.next()).await.unwrap().unwrap();
+    assert_eq!(frame.name, "thread");
+    let event: Value = serde_json::from_str(&frame.data).unwrap();
+    event["thread"].clone()
+}
+
 async fn until(
     runtime: &Runtime,
     token: &str,
-    changes: &mut Subscription,
+    changes: &mut Changes,
     receipt: &Value,
     state: &str,
 ) -> Value {
@@ -55,7 +73,7 @@ async fn until(
             if snapshot["thread"]["status"] == state {
                 return snapshot;
             }
-            changes.recv().await.expect("subscription closed early");
+            changes.next().await.expect("subscription closed early");
         }
     })
     .await
@@ -68,7 +86,7 @@ async fn a_turn_and_its_approval_survive_retries_and_a_profile_reopen() {
     let project = root.path().join("project");
     let (runtime, owner, control) = offline(root.path()).await;
     let registered = register(&runtime, &owner, &project, true).await;
-    let mut events = runtime.subscribe(&owner).await.unwrap();
+    let mut events = follow(&runtime, &owner).await;
     let request = json!({
         "requestId":"start","projectId":registered["projectId"],
         "agent":"fake","prompt":"ask","access":"edit"
@@ -77,8 +95,9 @@ async fn a_turn_and_its_approval_survive_retries_and_a_profile_reopen() {
         .call(&owner, "thread.start", request.clone())
         .await
         .unwrap();
-    let hint = timeout(LIMIT, events.recv()).await.unwrap().unwrap();
-    assert_eq!(hint.project_id.as_deref(), registered["projectId"].as_str());
+    let thread = next_thread(&mut events).await;
+    assert_eq!(thread["projectId"], registered["projectId"]);
+    assert_eq!(thread["threadId"], receipt["threadId"]);
     let pending = until(&runtime, &owner, &mut events, &receipt, "waiting").await;
     let decision = json!({
         "requestId":"respond","threadId":receipt["threadId"],"turnId":receipt["turnId"],
@@ -106,7 +125,7 @@ async fn a_turn_and_its_approval_survive_retries_and_a_profile_reopen() {
 
     // Holding a subscription must not keep a profile locked or let an old token back in.
     let (reopened, fresh, control) = offline(root.path()).await;
-    assert!(timeout(LIMIT, events.recv()).await.unwrap().is_none());
+    assert!(timeout(LIMIT, events.next()).await.unwrap().is_none());
     assert_eq!(
         reopened
             .call(&owner, "server.hello", json!({}))
@@ -151,21 +170,14 @@ async fn project_grants_cannot_see_or_control_unassigned_conversations() {
         .await
         .unwrap();
     let token = client["token"].as_str().unwrap();
-    let mut scoped = runtime.subscribe(token).await.unwrap();
-    let mut events = runtime.subscribe(&owner).await.unwrap();
+    let mut scoped = follow(&runtime, token).await;
+    let mut events = follow(&runtime, &owner).await;
     let start = json!({"requestId":"chat","agent":"fake","prompt":"hello"});
     let receipt = runtime
         .call(&owner, "thread.start", start.clone())
         .await
         .unwrap();
-    assert!(
-        timeout(LIMIT, events.recv())
-            .await
-            .unwrap()
-            .unwrap()
-            .project_id
-            .is_none()
-    );
+    assert!(next_thread(&mut events).await["projectId"].is_null());
     let done = until(&runtime, &owner, &mut events, &receipt, "completed").await;
     let thread = &done["thread"];
     assert_eq!(thread.get("projectId"), Some(&Value::Null));
@@ -219,7 +231,7 @@ async fn project_grants_cannot_see_or_control_unassigned_conversations() {
     assert_eq!(list["threads"][0]["pinned"], true);
 
     // A conversation assigned to this untrusted project needs no file access.
-    // Its hint must be the first one visible to the restricted reader.
+    // Its thread change must be the first one visible to the restricted reader.
     let assigned = runtime
         .call(
             token,
@@ -230,8 +242,9 @@ async fn project_grants_cannot_see_or_control_unassigned_conversations() {
         )
         .await
         .unwrap();
-    let first = timeout(LIMIT, scoped.recv()).await.unwrap().unwrap();
-    assert_eq!(first.project_id.as_deref(), project_id.as_str());
+    let first = next_thread(&mut scoped).await;
+    assert_eq!(first["projectId"], *project_id);
+    assert_eq!(first["threadId"], assigned["threadId"]);
     let visible = until(&runtime, token, &mut scoped, &assigned, "completed").await;
     assert_eq!(visible["thread"]["access"], "none");
     assert_eq!(visible["thread"].get("path"), Some(&Value::Null));
@@ -343,7 +356,7 @@ async fn scoped_conversations(
             }
             let grant = runtime.call(owner, "client.issue", issue).await.unwrap();
             let token = grant["token"].as_str().unwrap().to_owned();
-            let mut events = runtime.subscribe(&token).await.unwrap();
+            let mut events = follow(runtime, &token).await;
             let receipt = runtime
                 .call(&token, "thread.start", start.clone())
                 .await
@@ -469,7 +482,7 @@ async fn sidebar_readers_can_select_an_account_without_execution_authority() {
         }
         assert_sidebar_is_read_only(&runtime, token, chat).await;
 
-        let mut events = runtime.subscribe(token).await.unwrap();
+        let mut events = follow(&runtime, token).await;
         let other = chats
             .iter()
             .find(|candidate| {
@@ -489,10 +502,12 @@ async fn sidebar_readers_can_select_an_account_without_execution_authority() {
                 .await
                 .unwrap();
         }
-        let hint = timeout(LIMIT, events.recv()).await.unwrap().unwrap();
-        assert_eq!(hint.project_id.as_deref(), project.as_str());
+        let changed = next_thread(&mut events).await;
+        assert_eq!(changed["projectId"], *project);
+        assert_eq!(changed["threadId"], *id);
+        assert_eq!(changed["archived"], true);
         assert!(
-            timeout(Duration::from_millis(50), events.recv())
+            timeout(Duration::from_millis(50), events.next())
                 .await
                 .is_err()
         );
@@ -514,7 +529,7 @@ async fn sidebar_readers_can_select_an_account_without_execution_authority() {
             )
             .await
             .unwrap();
-        assert!(timeout(LIMIT, events.recv()).await.unwrap().is_none());
+        assert!(timeout(LIMIT, events.next()).await.unwrap().is_none());
         assert_eq!(
             runtime
                 .call(token, "thread.list", json!({}))
@@ -534,10 +549,10 @@ async fn account_grants_match_both_account_and_project_for_reads_runs_and_events
     let project = register(&runtime, &owner, &root.path().join("project"), true).await;
     let chats = scoped_conversations(&runtime, &owner, &project["projectId"]).await;
     // All four writes commit before polling. Only the matching thread
-    // may trigger a hint, even for two accounts in the same project.
+    // may be sent, even for two accounts in the same project.
     let mut subscriptions = Vec::new();
     for chat in &chats {
-        subscriptions.push(runtime.subscribe(&chat.token).await.unwrap());
+        subscriptions.push(follow(&runtime, &chat.token).await);
     }
     for chat in &chats {
         let pin = json!({"requestId":"pin","threadId":chat.receipt["threadId"],"pinned":true});
@@ -579,10 +594,9 @@ async fn account_grants_match_both_account_and_project_for_reads_runs_and_events
                 );
             }
         }
-        let hint = timeout(LIMIT, events.recv()).await.unwrap().unwrap();
-        assert_eq!(hint.project_id.as_deref(), chat.start["projectId"].as_str());
+        assert_eq!(next_thread(&mut events).await, threads[0]);
         assert!(
-            timeout(Duration::from_millis(100), events.recv())
+            timeout(Duration::from_millis(100), events.next())
                 .await
                 .is_err()
         );
@@ -598,7 +612,7 @@ async fn only_the_matching_account_and_project_can_cancel_a_live_turn() {
     let project = register(&runtime, &owner, &root.path().join("project"), true).await;
     let chats = scoped_conversations(&runtime, &owner, &project["projectId"]).await;
     for chat in &chats {
-        let mut events = runtime.subscribe(&chat.token).await.unwrap();
+        let mut events = follow(&runtime, &chat.token).await;
         let live = runtime
             .call(
                 &chat.token,
@@ -635,7 +649,7 @@ async fn dropping_project_access_hides_the_checkout_but_preserves_turn_permissio
     let project = root.path().join("project");
     let (runtime, owner, control) = offline(root.path()).await;
     let registered = register(&runtime, &owner, &project, true).await;
-    let mut events = runtime.subscribe(&owner).await.unwrap();
+    let mut events = follow(&runtime, &owner).await;
     let first = runtime
         .call(
             &owner,
@@ -691,7 +705,6 @@ async fn revocation_hides_changes_that_were_queued_while_the_reader_was_idle() {
         .await
         .unwrap();
     let reader = issue["token"].as_str().unwrap();
-    let mut changes = runtime.subscribe(reader).await.unwrap();
     let workspace = runtime
         .call(reader, "workspace.read", json!({}))
         .await
@@ -724,8 +737,9 @@ async fn revocation_hides_changes_that_were_queued_while_the_reader_was_idle() {
         )
         .await
         .unwrap();
-    assert!(timeout(LIMIT, changes.recv()).await.unwrap().is_none());
     assert!(timeout(LIMIT, replay.next()).await.unwrap().is_none());
-    assert!(matches!(runtime.subscribe(reader).await, Err(e) if e.kind==Kind::Unauthorized));
+    assert!(
+        matches!(runtime.changes(reader, workspace["cursor"].as_str().unwrap()).await, Err(e) if e.kind==Kind::Unauthorized)
+    );
     control.shutdown().await;
 }

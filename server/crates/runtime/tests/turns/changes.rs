@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 async fn live_snapshot_and_replay_partition_the_text_even_during_concurrent_writes() {
     let root = tempfile::tempdir().unwrap();
     let (runtime, owner, control) = offline(root.path()).await;
-    let mut hints = runtime.subscribe(&owner).await.unwrap();
+    let mut progress = super::follow(&runtime, &owner).await;
     let receipt = runtime
         .call(
             &owner,
@@ -43,7 +43,7 @@ async fn live_snapshot_and_replay_partition_the_text_even_during_concurrent_writ
         reads
     };
     let ((), reads) = tokio::join!(writer, reader);
-    let done = until(&runtime, &owner, &mut hints, &receipt, "completed").await;
+    let done = until(&runtime, &owner, &mut progress, &receipt, "completed").await;
     let final_text = done["entries"][1]["text"].as_str().unwrap();
     assert_eq!(final_text.len(), 8192);
     for snapshot in reads {
@@ -133,7 +133,7 @@ async fn project_and_account_grants_filter_all_changes_including_clears_and_remo
         )
         .await
         .unwrap();
-    let mut hints = runtime.subscribe(&owner).await.unwrap();
+    let mut progress = super::follow(&runtime, &owner).await;
     for (i, chat) in chats.iter().enumerate() {
         let id = &chat.receipt["threadId"];
         for prompt in ["entries", "ask"] {
@@ -147,7 +147,7 @@ async fn project_and_account_grants_filter_all_changes_including_clears_and_remo
                 )
                 .await
                 .unwrap();
-            let pending = until(&runtime, &owner, &mut hints, &receipt, "waiting").await;
+            let pending = until(&runtime, &owner, &mut progress, &receipt, "waiting").await;
             let mut input = json!({
                 "requestId":format!("respond-{prompt}-{i}"),
                 "threadId":id, "turnId":receipt["turnId"]
@@ -161,7 +161,7 @@ async fn project_and_account_grants_filter_all_changes_including_clears_and_remo
                 "approval.respond"
             };
             runtime.call(&owner, method, input).await.unwrap();
-            until(&runtime, &owner, &mut hints, &receipt, "completed").await;
+            until(&runtime, &owner, &mut progress, &receipt, "completed").await;
         }
     }
     for (i, chat) in chats.iter().enumerate() {

@@ -81,7 +81,7 @@ impl Sink {
         Ok(())
     }
 
-    /// Periodic saves keep the message open and need no additional hint.
+    /// Periodic saves keep the message open and leave its journal cursor unchanged.
     pub(super) fn checkpoint(&self) -> Result<()> {
         let id = &self.thread.turn_id;
         let db = self.app.lock()?;

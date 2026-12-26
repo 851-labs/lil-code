@@ -33,18 +33,14 @@ pub(crate) enum Change {
     Project(String),
     Thread {
         project: Option<String>,
-        account: Option<String>,
-        text: Option<Arc<miso_protocol::TextDelta>>,
     },
 }
 
 impl Change {
-    /// Filter before publishing a refresh hint, including folderless work.
+    /// Waiters can ignore activity in unrelated projects.
     pub(crate) fn thread(thread: &miso_protocol::Thread) -> Self {
         Self::Thread {
             project: thread.project_id.clone(),
-            account: thread.account_id.clone(),
-            text: None,
         }
     }
 }
@@ -118,14 +114,13 @@ impl App {
         self.authority.load(Ordering::Acquire)
     }
 
-    /// A missed notification is harmless. Clients read a fresh snapshot on
-    /// reconnect or after the event channel falls behind.
+    /// Wake internal waiters after a state change.
     pub(crate) fn notify(&self, event: Change) {
         // Access and Refresh cover grants, accounts and device membership.
         // A durable thread change can stop a turn or replace its head.
         if matches!(
             event,
-            Change::Access | Change::Refresh | Change::Thread { text: None, .. }
+            Change::Access | Change::Refresh | Change::Thread { .. }
         ) {
             self.authority.fetch_add(1, Ordering::Release);
         }

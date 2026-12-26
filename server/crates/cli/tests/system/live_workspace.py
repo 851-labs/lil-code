@@ -75,7 +75,7 @@ def submit(owner, read, event, agent, account, expected, *, project=None, previo
         require(receipt["threadId"] == previous["threadId"], "follow-up changed thread")
     deadline = time.monotonic() + 150
     while time.monotonic() < deadline:
-        require(event() == b"changed", "unexpected stream event")
+        require(event(), "missing group cursor")
         snapshot = read("thread.read", threadId=receipt["threadId"], limit=1)
         thread, turn = snapshot["thread"], snapshot["turns"][-1]
         require(thread["accountId"] == account and thread["agent"] == agent
@@ -136,11 +136,11 @@ def run(session, folder, marker):
             scoped[aid, project] = issue(owner, accountId=aid, projectId=project)
         print("Empty workspace, project registration and both native sign-ins passed", flush=True)
         receipts = {}
-        with events(endpoint, grant["token"]) as changed:
+        with events(endpoint, grant["token"]) as next_group:
             for group in (None, project):
                 for agent, aid in accounts.items():
                     expected = marker if group else replies[agent]
-                    receipts[aid, group] = submit(owner, read, changed, agent, aid, expected, project=group)
+                    receipts[aid, group] = submit(owner, read, next_group, agent, aid, expected, project=group)
         verify_lists(endpoint, read, scoped, receipts)
         require(not projects["git"](folder, "status", "--porcelain"), "project changed")
 
@@ -148,7 +148,7 @@ def run(session, folder, marker):
         endpoint = urlsplit(url)
         read = reader(endpoint, grant)
         verify_lists(endpoint, read, scoped, receipts)
-        with events(endpoint, grant["token"]) as changed:
+        with events(endpoint, grant["token"]) as next_group:
             for agent, aid in accounts.items():
                 # Point new drafts at the other harness. The second follow-up
                 # even runs with the first account disconnected.
@@ -156,7 +156,7 @@ def run(session, folder, marker):
                 for key, value in [("defaultAgent", other), ("defaultAccountId", accounts[other])]:
                     owner("preferences.set", requestId=key + agent, key=key, value=value)
                 prior = receipts[aid, None]
-                current = submit(owner, read, changed, agent, aid, replies[agent], previous=prior)
+                current = submit(owner, read, next_group, agent, aid, replies[agent], previous=prior)
                 owner("account.bind", requestId="unbind-" + agent, accountId=aid, connected=False)
                 rejected(owner, "reauth_required", "turn.start", requestId="blocked-" + agent,
                          threadId=current["threadId"], expectedHeadTurnId=current["turnId"],

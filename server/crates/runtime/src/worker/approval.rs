@@ -3,7 +3,7 @@
 
 use super::{Interrupted, Provider, Sink};
 use crate::{
-    Change, now,
+    now,
     threads::{set_status, stale},
     uid,
 };
@@ -36,7 +36,7 @@ impl Sink {
         let pending = Pending::request(self, action)?;
         let poll = async {
             loop {
-                let _ = Change::recv_non_text(&mut events).await;
+                let _ = events.recv().await;
                 if now() >= pending.expires_at {
                     return Ok(false);
                 }

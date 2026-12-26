@@ -7,31 +7,14 @@
 //! completion, including the gap between a commit and its notification.
 
 use crate::threads::interaction;
-use crate::{App, Change, Result, db::Db, uid};
+use crate::{App, Result, db::Db, uid};
 use miso_protocol::{Entry, EntryContent, MessagePhase, Role, TextDelta, Thread};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Mutex, MutexGuard, PoisonError},
 };
-use tokio::sync::broadcast::{Receiver, error::RecvError};
-
 // Even six JSON bytes per input byte leaves 4 KiB for IDs and SSE framing.
 const DELTA_BYTES: usize = 2048;
-
-impl Change {
-    /// Skip live text for waiters that reread state. Lag can hide a state
-    /// change, so the caller must still receive it.
-    pub(crate) async fn recv_non_text(
-        events: &mut Receiver<Self>,
-    ) -> std::result::Result<Self, RecvError> {
-        loop {
-            match events.recv().await? {
-                Self::Thread { text: Some(_), .. } => continue,
-                change => return Ok(change),
-            }
-        }
-    }
-}
 
 #[derive(Default)]
 pub(crate) struct Registry {
@@ -182,59 +165,9 @@ impl App {
                 offset,
                 text: part.into(),
             };
-            self.journal.text(thread, delta.clone(), body.phase);
-            self.notify(Change::Thread {
-                project: thread.project_id.clone(),
-                account: thread.account_id.clone(),
-                text: Some(Arc::new(delta)),
-            });
+            self.journal.text(thread, delta, body.phase);
             text = rest;
         }
         created
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use futures_util::FutureExt;
-    use tokio::sync::broadcast;
-
-    #[tokio::test]
-    async fn state_waiters_skip_text_but_receive_thread_changes_and_lag() {
-        let (sender, mut events) = broadcast::channel(1);
-        let thread = |text| Change::Thread {
-            project: None,
-            account: None,
-            text,
-        };
-        let text = thread(Some(Arc::new(TextDelta {
-            thread_id: "thread".into(),
-            turn_id: "turn".into(),
-            entry_id: "entry".into(),
-            position: 2,
-            offset: 0,
-            text: "hello".into(),
-        })));
-        assert!(sender.send(text.clone()).is_ok());
-        assert!(Change::recv_non_text(&mut events).now_or_never().is_none());
-        assert!(sender.send(thread(None)).is_ok());
-        assert!(matches!(
-            Change::recv_non_text(&mut events).now_or_never(),
-            Some(Ok(Change::Thread { text: None, .. }))
-        ));
-
-        // The missed event could be a revocation, even if only text follows.
-        assert!(sender.send(Change::Access).is_ok());
-        assert!(sender.send(text).is_ok());
-        drop(sender);
-        assert!(matches!(
-            Change::recv_non_text(&mut events).await,
-            Err(RecvError::Lagged(1))
-        ));
-        assert!(matches!(
-            Change::recv_non_text(&mut events).await,
-            Err(RecvError::Closed)
-        ));
     }
 }

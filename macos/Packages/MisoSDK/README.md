@@ -44,18 +44,18 @@ in `OperationTests`. Keep raw exports and generated Swift client code out of Git
 full-width cursor and the original status. Check `knownStatus` before making
 decisions. Unknown values do not imply that work is finished.
 
-Check `currentClient()` and `listMethods()` together. Subscribe to `events()`
-before loading projects, threads and selected transcripts. A ready event or
-reconnect requires fresh reads. A changed event invalidates cached data.
-V1 events have no history cursor. Use `readTranscript(id:before:limit:)` for
-history pages. Review the complete current action and allowed choices before
+Check `currentClient()` and `listMethods()` together. Load everything with
+`readWorkspace()`, then follow `events(after:)` from its cursor and apply each
+saved group whole. After a disconnect, continue from the last group applied.
+A reset requires a fresh `readWorkspace()`. Use `readTranscript(id:before:limit:)`
+for history pages. Review the complete current action and allowed choices before
 preparing an approval, and keep the server's thread and turn IDs for Stop
 and saved changes. Unavailable or truncated reviews are explicitly marked.
 
 For the conversation sidebar, pair `listThreads(includeArchived: true)` with
 `readSidebar()` on a full-profile reader. Restricted readers can list only
 their own threads. Resolve archived conversations first, then ordered pins,
-then section membership and finally grouping. Refetch both lists on change.
+then section membership and finally grouping. `readWorkspace()` returns both.
 Use a separate client with `read` and `organize` for `prepareSectionCreate`
 and `prepareSidebarChange`. Retry the original prepared mutation only while
 the outcome is uncertain. An invalidated insertion target requires a refresh.

@@ -1,4 +1,4 @@
-//! Shared request, acknowledgement, error and refresh messages.
+//! Shared request, acknowledgement, error and text messages.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -32,16 +32,6 @@ pub struct Failure {
 pub struct Problem {
     pub code: String,
     pub message: String,
-}
-
-/// A hint to reload the latest state after a server-sent event.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-#[schemars(description = "")]
-pub struct Refresh {
-    /// Omitted if the client should refresh all accessible state.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project_id: Option<String>,
 }
 
 /// Text added to one message of a running turn. The first piece creates the

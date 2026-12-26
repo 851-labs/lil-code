@@ -5,7 +5,7 @@ use clap::Subcommand;
 use miso_client::Client;
 use miso_protocol::{
     Describe, Empty,
-    methods::{API_DESCRIBE, API_LIST},
+    methods::{API_DESCRIBE, API_LIST, WORKSPACE_READ},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -46,13 +46,10 @@ pub(crate) enum Api {
         #[arg(default_value = "{}")]
         params: String,
     },
-    /// Stream changes or refresh notifications as server-sent events
+    /// Stream server-sent changes starting now or from a cursor
     Events {
-        /// Stream new message text in place of refresh hints for that text
-        #[arg(long)]
-        text: bool,
-        /// Follow changes after a workspace.read or thread.read cursor
-        #[arg(long, value_name = "CURSOR", conflicts_with = "text")]
+        /// Resume after a snapshot cursor or the last applied event ID
+        #[arg(long, value_name = "CURSOR")]
         after: Option<String>,
     },
 }
@@ -115,11 +112,12 @@ impl Api {
                 let result = client.call(&method, &input).await?;
                 print_json(&result, false)
             }
-            Self::Events { text, after } => {
-                let mut stream = match after {
-                    Some(cursor) => client.change_bytes(&cursor).await?,
-                    None => client.event_bytes(text).await?,
+            Self::Events { after } => {
+                let cursor = match after {
+                    Some(cursor) => cursor,
+                    None => client.request(WORKSPACE_READ, &Empty {}).await?.cursor,
                 };
+                let mut stream = client.change_bytes(&cursor).await?;
                 while let Some(chunk) = stream.next_chunk().await? {
                     let mut out = io::stdout().lock();
                     out.write_all(&chunk)?;

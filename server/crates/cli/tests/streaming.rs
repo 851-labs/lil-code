@@ -3,18 +3,18 @@
 mod requests;
 mod support;
 
-use futures_util::TryStreamExt;
+#[path = "support/events.rs"]
+mod events;
+use events::Events;
 use miso_protocol::TextDelta;
 use serde_json::{Value, json};
 use std::{
-    fs, io,
+    fs,
     path::Path,
     time::{Duration, Instant},
 };
 use support::Server;
 use tempfile::tempdir;
-use tokio::io::{AsyncBufRead, AsyncBufReadExt};
-use tokio_util::io::StreamReader;
 
 impl Server {
     async fn boot(root: &Path) -> Self {
@@ -66,82 +66,34 @@ impl Server {
         .await
     }
 
-    async fn events(&self, token: &str, text: bool) -> Events {
-        let query = if text { "?text=true" } else { "" };
-        let bytes = self
-            .http
-            .get(format!("{}/v1/events{query}", self.base))
-            .bearer_auth(token)
-            .send()
-            .await
-            .unwrap()
-            .error_for_status()
-            .unwrap()
-            .bytes_stream()
-            .map_err(io::Error::other);
-        let mut events = Events(Box::new(StreamReader::new(bytes)));
-        assert_eq!(events.next().await, Some(Frame::Ready));
-        events
+    async fn events(&self, token: &str) -> Events {
+        Events::open(&self.http, &self.base, token).await
     }
 }
-
-#[derive(Debug, PartialEq)]
-enum Frame {
-    Ready,
-    Changed(Value),
-    Text(TextDelta),
-}
-
-struct Events(Box<dyn AsyncBufRead + Unpin>);
 
 impl Events {
-    // Count the whole SSE frame, including JSON escapes and the blank line.
-    // HTTP chunks may end anywhere, even inside a character.
-    async fn next(&mut self) -> Option<Frame> {
-        let mut frame = String::new();
-        loop {
-            let count = self.0.read_line(&mut frame).await.unwrap();
-            if count == 0 {
-                assert!(frame.is_empty(), "partial event at EOF");
-                return None;
-            }
-            assert!(frame.len() <= 16 * 1024, "oversized event");
-            if !frame.ends_with("\n\n") && !frame.ends_with("\r\n\r\n") {
-                continue;
-            }
-            if frame.starts_with(':') {
-                frame.clear();
-                continue;
-            }
-            let field = |prefix: &str| {
-                frame
-                    .lines()
-                    .find_map(|line| line.strip_prefix(prefix))
-                    .unwrap()
-            };
-            let data = field("data:");
-            return Some(match field("event:").trim() {
-                "ready" => Frame::Ready,
-                "changed" => Frame::Changed(serde_json::from_str(data).unwrap()),
-                "text" => Frame::Text(serde_json::from_str(data).unwrap()),
-                name => panic!("unexpected event {name}"),
-            });
-        }
-    }
-
-    async fn changed(&mut self) -> Value {
-        let Some(Frame::Changed(hint)) = self.next().await else {
-            panic!("expected a refresh hint")
-        };
-        hint
+    async fn started(&mut self, receipt: &Value) -> Value {
+        let group = self.next().await.unwrap();
+        assert_eq!(group[0]["type"], "thread");
+        assert_eq!(group[0]["thread"]["threadId"], receipt["threadId"]);
+        assert_eq!(group[0]["thread"]["turnId"], receipt["turnId"]);
+        assert_eq!(group[0]["thread"]["status"], "running");
+        group[0]["thread"]["projectId"].clone()
     }
 
     async fn text(&mut self) -> TextDelta {
-        let Some(Frame::Text(delta)) = self.next().await else {
-            panic!("expected text without an intervening hint")
-        };
-        delta
+        delta(self.next().await.unwrap())
     }
+}
+
+fn delta(group: Vec<Value>) -> TextDelta {
+    assert_eq!(group.len(), 1);
+    let event: miso_protocol::ChangeEvent =
+        serde_json::from_value(group.into_iter().next().unwrap()).unwrap();
+    let miso_protocol::Change::Text { delta, .. } = event.change else {
+        panic!("expected live text")
+    };
+    delta
 }
 
 fn assistant(view: &Value) -> &Value {
@@ -204,31 +156,33 @@ impl Message {
         status: &str,
     ) -> Value {
         loop {
-            match stream.next().await.expect("stream ended during reply") {
-                Frame::Text(delta) => self.append(receipt, delta),
-                Frame::Changed(_) => {
-                    let view = server.read(receipt).await;
-                    if status == "cancelled" && view["thread"]["status"] == "stopping" {
-                        continue;
-                    }
-                    assert_eq!(view["thread"]["status"], status);
-                    self.check(&view);
-                    return view;
-                }
-                Frame::Ready => panic!("second ready event"),
+            let group = stream.next().await.expect("stream ended during reply");
+            if group[0]["type"] == "text" {
+                self.append(receipt, delta(group));
+                continue;
             }
+            let thread = &group[0]["thread"];
+            assert_eq!(thread["turnId"], receipt["turnId"]);
+            if status == "cancelled" && thread["status"] == "stopping" {
+                continue;
+            }
+            assert_eq!(thread["status"], status);
+            let view = server.read(receipt).await;
+            assert_eq!(view["thread"], *thread);
+            self.check(&view);
+            return view;
         }
     }
 }
 
 #[tokio::test]
-async fn text_replaces_hints_only_for_subscribers_that_requested_it() {
+async fn live_text_advances_across_readers_with_few_saves() {
     let root = tempdir().unwrap();
     let mut server = Server::boot(root.path()).await;
-    let mut stream = server.events(&server.owner, true).await;
+    let mut stream = server.events(&server.owner).await;
     // Use an ordinary echo to get a revision before all writes for the measured turn.
     let echo = server.begin("stream 8 0 1", None).await;
-    stream.changed().await;
+    stream.started(&echo).await;
     let mut message = Message::default();
     let before = message
         .finish(&mut stream, &server, &echo, "completed")
@@ -236,19 +190,20 @@ async fn text_replaces_hints_only_for_subscribers_that_requested_it() {
     assert_eq!(message.text, "stream 8 0 1");
 
     let receipt = server.begin("stream 8000 60 15", None).await;
-    stream.changed().await;
+    stream.started(&receipt).await;
     let mut message = Message::default();
     message.through(&mut stream, &receipt, 60).await;
-    // Open after the start hint so only text can cause these refreshes.
-    let mut plain = server.events(&server.owner, false).await;
+    let mut observer = server.events(&server.owner).await;
     let mut previous = message.text.len();
     let mut advances = 0;
     while advances < 2 {
-        assert_eq!(plain.changed().await, json!({}));
+        let piece = observer.text().await;
+        assert_eq!(piece.thread_id, receipt["threadId"]);
         let view = server.read(&receipt).await;
         assert_eq!(view["thread"]["status"], "running");
         let size = assistant(&view)["text"].as_str().unwrap().len();
-        // A read can already contain several queued hints' worth of text.
+        assert!(size >= piece.offset as usize + piece.text.len());
+        // A read can already contain several more pieces.
         if size > previous {
             advances += 1;
             previous = size;
@@ -269,9 +224,9 @@ async fn text_replaces_hints_only_for_subscribers_that_requested_it() {
 async fn one_large_piece_fits_in_multiple_utf8_frames() {
     let root = tempdir().unwrap();
     let mut server = Server::boot(root.path()).await;
-    let mut stream = server.events(&server.owner, true).await;
+    let mut stream = server.events(&server.owner).await;
     let receipt = server.begin("stream 30000 30000 0", None).await;
-    stream.changed().await;
+    stream.started(&receipt).await;
     let mut message = Message::default();
     message
         .finish(&mut stream, &server, &receipt, "completed")
@@ -281,11 +236,19 @@ async fn one_large_piece_fits_in_multiple_utf8_frames() {
     server.child.kill().await.unwrap();
 }
 
-async fn resume(server: &Server, receipt: &Value, prefix: &str) -> (Events, Message) {
-    // Subscribe before refreshing the cached read. Force a real overlap by
-    // holding the first event until the snapshot containing it arrives.
-    let mut stream = server.events(&server.owner, true).await;
+async fn resume(server: &Server, receipt: &Value, cached: &Value) -> (Events, Message) {
+    // Replay from a cached read, then force overlap with a newer snapshot
+    // by holding the first delta until that snapshot arrives.
+    let prefix = assistant(cached)["text"].as_str().unwrap();
+    let mut stream = Events::after(
+        &server.http,
+        &server.base,
+        &server.owner,
+        cached["cursor"].as_str().unwrap(),
+    )
+    .await;
     let queued = stream.text().await;
+    assert_eq!(queued.offset as usize, prefix.len());
     let view = server.read(receipt).await;
     assert_eq!(view["thread"]["status"], "running");
     let item = assistant(&view);
@@ -305,24 +268,28 @@ async fn resume(server: &Server, receipt: &Value, prefix: &str) -> (Events, Mess
 async fn join_and_reconnect_during_the_same_reply() {
     let root = tempdir().unwrap();
     let mut server = Server::boot(root.path()).await;
-    let mut observer = server.events(&server.owner, true).await;
+    let mut observer = server.events(&server.owner).await;
     let receipt = server.begin("stream 6000 60 12", None).await;
-    observer.changed().await;
+    observer.started(&receipt).await;
     let mut all = Message::default();
     all.through(&mut observer, &receipt, 600).await;
     let cached = server.read(&receipt).await;
     let prefix = assistant(&cached)["text"].as_str().unwrap();
     assert!(prefix.starts_with(&all.text));
-    let (mut stream, mut message) = resume(&server, &receipt, prefix).await;
+    let (mut stream, mut message) = resume(&server, &receipt, &cached).await;
     let target = message.text.len() + 600;
     message.through(&mut stream, &receipt, target).await;
+    let cached = server.read(&receipt).await;
+    let prefix = assistant(&cached)["text"].as_str().unwrap();
+    assert!(prefix.starts_with(&message.text));
     drop(stream);
 
     // Wait for actual progress while the subscriber is disconnected.
-    all.through(&mut observer, &receipt, message.text.len() + 600)
+    all.through(&mut observer, &receipt, prefix.len() + 600)
         .await;
-    assert!(all.text.starts_with(&message.text));
-    let (mut stream, mut resumed) = resume(&server, &receipt, &all.text).await;
+    assert!(all.text.starts_with(prefix));
+    let (mut stream, mut resumed) = resume(&server, &receipt, &cached).await;
+    assert!(resumed.text.starts_with(&all.text));
     assert_eq!(resumed.id, message.id);
     resumed
         .finish(&mut stream, &server, &receipt, "completed")
@@ -338,9 +305,9 @@ async fn join_and_reconnect_during_the_same_reply() {
 async fn cancellation_and_failure_save_the_partial_reply() {
     let root = tempdir().unwrap();
     let mut server = Server::boot(root.path()).await;
-    let mut stream = server.events(&server.owner, true).await;
+    let mut stream = server.events(&server.owner).await;
     let receipt = server.begin("stream 600 60 5000", None).await;
-    stream.changed().await;
+    stream.started(&receipt).await;
     let mut message = Message::default();
     message.through(&mut stream, &receipt, 60).await;
     let mut cancel = receipt.clone();
@@ -357,9 +324,9 @@ async fn cancellation_and_failure_save_the_partial_reply() {
     server.reject("turn.cancel", cancel, "stale_turn").await;
     drop(stream);
 
-    let mut stream = server.events(&server.owner, true).await;
+    let mut stream = server.events(&server.owner).await;
     let receipt = server.begin("stream 1200 60 10 fail", None).await;
-    stream.changed().await;
+    stream.started(&receipt).await;
     let mut message = Message::default();
     let view = message
         .finish(&mut stream, &server, &receipt, "failed")
@@ -373,9 +340,9 @@ async fn cancellation_and_failure_save_the_partial_reply() {
 async fn restart_loses_at_most_about_a_second_and_interrupts_the_turn() {
     let root = tempdir().unwrap();
     let mut server = Server::boot(root.path()).await;
-    let mut stream = server.events(&server.owner, true).await;
+    let mut stream = server.events(&server.owner).await;
     let receipt = server.begin("stream 12000 60 30", None).await;
-    stream.changed().await;
+    stream.started(&receipt).await;
     let mut seen = Message::default();
     let mut arrivals = Vec::new();
     while seen.text.len() < 82 * 60 {
@@ -415,12 +382,12 @@ async fn project_scope_and_revocation_apply_to_live_text() {
     let grant = server.reader(&a).await;
     let token = grant["token"].as_str().unwrap();
     let other = server.reader(&b).await;
-    let mut restricted = server.events(other["token"].as_str().unwrap(), true).await;
-    let mut reader = server.events(token, true).await;
-    let mut owner = server.events(&server.owner, true).await;
+    let mut restricted = server.events(other["token"].as_str().unwrap()).await;
+    let mut reader = server.events(token).await;
+    let mut owner = server.events(&server.owner).await;
     let receipt = server.begin("stream 180 60 350", Some(&a)).await;
-    assert_eq!(reader.changed().await, json!({"projectId":a}));
-    owner.changed().await;
+    assert_eq!(reader.started(&receipt).await, a);
+    assert_eq!(owner.started(&receipt).await, a);
     let first = reader.text().await;
     assert_eq!(first, owner.text().await);
     server
@@ -437,14 +404,14 @@ async fn project_scope_and_revocation_apply_to_live_text() {
         .finish(&mut owner, &server, &receipt, "completed")
         .await;
     assert_eq!(message.text.len(), 180);
-    assert_eq!(reader.next().await, None);
+    assert!(reader.next().await.is_none());
     server
         .reject_as(token, "thread.list", json!({}), "unauthorized")
         .await;
 
     // A visible turn marks the end of the interval in which B must see nothing.
     let visible = server.begin("stream 60 60 0", Some(&b)).await;
-    assert_eq!(restricted.changed().await, json!({"projectId":b}));
+    assert_eq!(restricted.started(&visible).await, b);
     let mut message = Message::default();
     message
         .finish(&mut restricted, &server, &visible, "completed")

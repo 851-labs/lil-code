@@ -3,13 +3,13 @@
 
 use super::{App, Outcome, Sink, json, offline, register};
 use crate::{
-    Update,
     api::owner_grant,
     uid,
     worker::{Review, Transcript, supervise},
 };
 use futures_util::StreamExt;
 use miso_agents::{Event, Runtime};
+use miso_protocol::{Change, ChangeEvent};
 use miso_store::kinds;
 use serde_json::Value;
 use std::{sync::Arc, time::Duration};
@@ -62,8 +62,7 @@ async fn deltas_join_to_the_saved_messages_on_utf8_boundaries() {
     let sink = start(&app, &project);
     let grant = reader(&app, &project);
     let token = grant["token"].as_str().unwrap();
-    let mut changes = runtime.subscribe(token).await.unwrap();
-    let mut hints = runtime.subscribe(token).await.unwrap();
+    let mut changes = runtime.changes(token, &app.journal.cursor()).await.unwrap();
     let mut output = Transcript::new(sink.clone());
     let text = format!(
         "{}{}{}",
@@ -73,10 +72,6 @@ async fn deltas_join_to_the_saved_messages_on_utf8_boundaries() {
     );
     output.emit(Event::Text(text.clone())).unwrap();
     output.emit(Event::Text("!".into())).unwrap();
-    assert_eq!(
-        hints.recv().await.unwrap().project_id.as_deref(),
-        project.as_str()
-    );
     let partial = read(&sink);
     let older = app
         .execute(
@@ -100,7 +95,23 @@ async fn deltas_join_to_the_saved_messages_on_utf8_boundaries() {
             .await
             .unwrap()
             .unwrap();
-        let Update::Text(delta) = event else { break };
+        let frame = format!(
+            "event: {}\ndata: {}\nid: {}\n\n",
+            event.name,
+            event.data,
+            event.id.as_deref().unwrap_or_default()
+        );
+        let decoded: ChangeEvent = serde_json::from_str(&event.data).unwrap();
+        let delta = match decoded.change {
+            Change::Text { delta, .. } => delta,
+            Change::Thread { thread } => {
+                assert_eq!(thread.project_id.as_deref(), project.as_str());
+                assert_eq!(thread.thread_id, sink.thread.thread_id);
+                break;
+            }
+            _ => panic!("unexpected change before completion"),
+        };
+        assert_eq!(event.id, Some(decoded.cursor));
         let index = delta.position as usize - 2;
         assert_eq!(delta.thread_id, sink.thread.thread_id);
         assert_eq!(delta.turn_id, sink.thread.turn_id);
@@ -108,10 +119,6 @@ async fn deltas_join_to_the_saved_messages_on_utf8_boundaries() {
         assert_eq!(delta.position, items[index]["position"]);
         assert_eq!(delta.offset as usize, joined[index].len());
         assert!(!delta.text.is_empty());
-        let frame = format!(
-            "event: text\ndata: {}\n\n",
-            serde_json::to_string(&delta).unwrap()
-        );
         assert!(frame.len() < 16 * 1024);
         joined[index].push_str(&delta.text);
     }
@@ -121,6 +128,36 @@ async fn deltas_join_to_the_saved_messages_on_utf8_boundaries() {
     }
     assert_eq!(joined.concat(), text + "!");
     control.shutdown().await;
+}
+
+#[tokio::test]
+async fn state_waiters_skip_text_but_receive_thread_changes_and_lag() {
+    use tokio::sync::broadcast::error::RecvError;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (runtime, app, control) = offline(tmp.path()).await;
+    let sink = start(&app, &Value::Null);
+    let mut events = app.bus.subscribe();
+    let mut output = Transcript::new(sink.clone());
+    output.emit(Event::Text("hello".into())).unwrap();
+    assert!(events.is_empty(), "live text woke a state waiter");
+    sink.finish(Outcome::Completed, Review::unavailable(&sink.thread))
+        .await;
+    assert!(matches!(
+        events.try_recv(),
+        Ok(crate::Change::Thread { project: None })
+    ));
+
+    // Lag must be visible because a missed wakeup might be a revocation.
+    app.notify(crate::Change::Access);
+    for _ in 0..4096 {
+        app.notify(crate::Change::thread(&sink.thread));
+    }
+    assert!(matches!(events.recv().await, Err(RecvError::Lagged(_))));
+    let mut fresh = events.resubscribe();
+    control.shutdown().await;
+    drop((runtime, app, sink, output));
+    assert!(matches!(fresh.recv().await, Err(RecvError::Closed)));
 }
 
 #[tokio::test]
@@ -136,17 +173,22 @@ async fn many_pieces_share_one_save_and_reconnect_continues_from_the_snapshot() 
     }
     assert_eq!(revision(&app), before);
     let grant = reader(&app, &Value::Null);
+    let first = read(&sink);
     let mut changes = runtime
-        .subscribe(grant["token"].as_str().unwrap())
+        .changes(
+            grant["token"].as_str().unwrap(),
+            first["cursor"].as_str().unwrap(),
+        )
         .await
         .unwrap();
-    let first = read(&sink);
     assert_eq!(first["entries"][1]["text"], piece.repeat(134));
     sink.checkpoint().unwrap();
     assert_eq!(revision(&app), before + 1);
     output.emit(Event::Text(" more".into())).unwrap();
-    let Some(Update::Text(delta)) = changes.next().await else {
-        panic!("checkpoint sent a hint or the next delta was lost");
+    let frame = changes.next().await.unwrap();
+    let event: ChangeEvent = serde_json::from_str(&frame.data).unwrap();
+    let Change::Text { delta, .. } = event.change else {
+        panic!("expected the next delta after checkpoint");
     };
     assert_eq!(delta.entry_id, first["entries"][1]["entryId"]);
     assert_eq!(delta.offset, 134 * 60);
@@ -287,7 +329,7 @@ async fn supervisor_keeps_text_when_the_worker_panics() {
 async fn stalled_provider_saves_once_without_another_event() {
     let tmp = tempfile::tempdir().unwrap();
     let (_runtime, app, control) = offline(tmp.path()).await;
-    let mut changes = app.bus.subscribe();
+    let mut changes = app.journal.subscribe();
     let start = app
         .execute(
             app.owner,
@@ -301,7 +343,7 @@ async fn stalled_provider_saves_once_without_another_event() {
     let thread = app.lock().unwrap().get(kinds::THREAD, id).unwrap();
     time::pause();
     while app.live.current(&thread).is_none() {
-        changes.recv().await.unwrap();
+        changes.changed().await.unwrap();
     }
     let saved = || app.lock().unwrap().page(&thread, None, 1).unwrap().entries;
     assert_eq!(saved().len(), 1);
@@ -332,16 +374,17 @@ async fn lagged_revoked_and_unrelated_readers_cannot_receive_unchecked_text() {
     let unrelated = reader(&app, &project);
     let revoked = reader(&app, &Value::Null);
     let slow = reader(&app, &Value::Null);
+    let cursor = app.journal.cursor();
     let mut other = runtime
-        .subscribe(unrelated["token"].as_str().unwrap())
+        .changes(unrelated["token"].as_str().unwrap(), &cursor)
         .await
         .unwrap();
     let mut idle = runtime
-        .subscribe(revoked["token"].as_str().unwrap())
+        .changes(revoked["token"].as_str().unwrap(), &cursor)
         .await
         .unwrap();
     let mut behind = runtime
-        .subscribe(slow["token"].as_str().unwrap())
+        .changes(slow["token"].as_str().unwrap(), &cursor)
         .await
         .unwrap();
     output.emit(Event::Text("queued".into())).unwrap();
@@ -355,15 +398,21 @@ async fn lagged_revoked_and_unrelated_readers_cannot_receive_unchecked_text() {
     .unwrap();
     output.emit(Event::Text("new".into())).unwrap();
     assert!(idle.next().await.is_none());
-    app.notify(crate::Change::Refresh);
-    assert!(matches!(other.next().await, Some(Update::Changed(_))));
-    for _ in 0..4096 {
+    let visible = start(&app, &project);
+    let first = other.next().await.unwrap();
+    assert_eq!(first.name, "thread");
+    let data: Value = serde_json::from_str(&first.data).unwrap();
+    assert_eq!(data["thread"]["threadId"], visible.thread.thread_id);
+    for _ in 0..miso_protocol::MAX_CHANGES {
         output.emit(Event::Text("x".into())).unwrap();
     }
-    let Some(Update::Changed(refresh)) = behind.next().await else {
-        panic!("lagged reader did not get a refresh");
-    };
-    assert!(refresh.project_id.is_none());
+    let reset = behind.next().await.unwrap();
+    assert_eq!(reset.name, "reset");
+    assert!(reset.id.is_none());
+    assert!(behind.next().await.is_none());
+    visible
+        .finish(Outcome::Completed, Review::unavailable(&visible.thread))
+        .await;
     sink.finish(Outcome::Completed, Review::unavailable(&sink.thread))
         .await;
     control.shutdown().await;

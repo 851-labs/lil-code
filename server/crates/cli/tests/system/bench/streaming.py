@@ -1,4 +1,4 @@
-"""Compare hint-driven reads with live text on two offline Miso builds."""
+"""Compare live text on two offline Miso builds."""
 
 import argparse
 from contextlib import closing, contextmanager
@@ -15,7 +15,8 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-Client = runpy.run_path(str(Path(__file__).with_name("http_bench.py")))["Client"]
+http = runpy.run_path(str(Path(__file__).with_name("http_bench.py")))
+Client = http["Client"]
 PROMPT = "stream 8000 60 15"
 
 
@@ -72,70 +73,41 @@ def reply(view):
                     if item.get("role") == "assistant")
 
 
-def event(stream):
-    name = None
-    data = None
-    while True:
-        line = stream.readline(16385)
-        if not line or len(line) > 16384:
-            raise RuntimeError("Missing or oversized SSE line")
-        if line.startswith(b"event:"):
-            name = line[6:].strip()
-        elif line.startswith(b"data:"):
-            data = json.loads(line[5:])
-        elif not line.strip() and name:
-            return name, data
-
-
-def follow(client, stream, receipt, live):
+def follow(client, stream, receipt):
     first = None
     joined = bytearray()
-    reads = 0
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
-        name, data = event(stream)
-        if live and name == b"text":
-            if (data["threadId"] != receipt["threadId"] or data["turnId"] != receipt["turnId"]
-                    or data["offset"] != len(joined) or not data["text"]):
-                raise RuntimeError("Unexpected text or gap in reply")
-            joined.extend(data["text"].encode())
-            if first is None:
-                first = time.monotonic()
-            continue
-        if name != b"changed":
-            raise RuntimeError("Unexpected event")
-        if live and first is None:
-            # The start hint precedes the first delta. No refresh is needed.
-            continue
-        view = client.call("thread.read", threadId=receipt["threadId"])
-        reads += 1
-        text = reply(view)
-        if first is None and text:
-            first = time.monotonic()
-        status = view["thread"]["status"]
-        if status == "running" and not live:
-            continue
-        if (status != "completed" or view["thread"]["turnId"] != receipt["turnId"]
-                or len(text) != 8000 or (live and joined != text)):
-            raise RuntimeError("Incomplete or inconsistent scripted reply")
-        return first, view["seq"], reads
+        for data in http["read_group"](stream):
+            if data["type"] == "text":
+                if (data["threadId"] != receipt["threadId"] or data["turnId"] != receipt["turnId"]
+                        or data["offset"] != len(joined) or not data["text"]):
+                    raise RuntimeError("Unexpected text or gap in reply")
+                joined.extend(data["text"].encode())
+                if first is None:
+                    first = time.monotonic()
+            elif data["type"] == "thread" and data["thread"]["status"] != "running":
+                view = client.call("thread.read", threadId=receipt["threadId"])
+                if (view["thread"] != data["thread"] or view["thread"]["status"] != "completed"
+                        or view["thread"]["turnId"] != receipt["turnId"]
+                        or len(joined) != 8000 or joined != reply(view)):
+                    raise RuntimeError("Incomplete or inconsistent scripted reply")
+                return first, view["seq"]
+            elif data["type"] not in ("thread", "turn", "entry"):
+                raise RuntimeError("Unexpected event")
     raise TimeoutError("No terminal snapshot")
 
 
-def measure(binary, live):
+def measure(binary):
     with tempfile.TemporaryDirectory(prefix="miso-stream-") as directory:
         with service(binary, Path(directory).resolve()) as (client, pid):
             baseline = warm_up(client)
-            path = "/v1/events?text=true" if live else "/v1/events"
             with closing(HTTPConnection("127.0.0.1", client.port, timeout=15)) as conn:
-                conn.request("GET", path, headers=client.headers)
-                stream = conn.getresponse()
-                if stream.status != 200 or event(stream)[0] != b"ready":
-                    raise RuntimeError("Event stream unavailable")
+                stream = client.changes(conn)
                 cpu = cpu_ms(pid)
                 start = time.monotonic()
                 receipt = client.call("thread.start", requestId="measure", agent="fake", prompt=PROMPT)
-                first, final, reads = follow(client, stream, receipt, live)
+                first, final = follow(client, stream, receipt)
                 elapsed = time.monotonic() - start
                 used = cpu_ms(pid) - cpu
     # Start saves thread, turn and user entry. Finish saves patch, turn and thread.
@@ -143,7 +115,7 @@ def measure(binary, live):
     if saves < 1:
         raise RuntimeError("Unexpected store revision change")
     return dict(firstTextMs=round((first - start) * 1000, 3), serverCpuMs=round(used, 3),
-                messageSaves=saves, revisionDelta=final - baseline, reads=reads,
+                messageSaves=saves, revisionDelta=final - baseline, reads=1,
                 completedMs=round(elapsed * 1000, 3))
 
 
@@ -154,8 +126,8 @@ def main():
     args = parser.parse_args()
     before = args.before.resolve(strict=True)
     after = args.after.resolve(strict=True)
-    print(json.dumps(dict(prompt=PROMPT, before=measure(before, False),
-                          after=measure(after, True)), indent=2))
+    print(json.dumps(dict(prompt=PROMPT, before=measure(before),
+                          after=measure(after)), indent=2))
 
 
 if __name__ == "__main__":

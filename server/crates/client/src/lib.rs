@@ -38,7 +38,7 @@ mod response;
 
 pub use discovery::Discovery;
 pub use error::{Error, Result};
-pub use events::{ChangeBatch, Changes, Event, EventBytes, Events};
+pub use events::{ChangeBatch, Changes, EventBytes};
 pub use miso_protocol::Change;
 
 use miso_protocol::{

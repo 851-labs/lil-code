@@ -74,7 +74,7 @@ async fn renaming_and_pinning_preserve_an_approval_and_survive_the_next_turn_and
     let (runtime, owner, control) = offline(root.path()).await;
     let project = register(&runtime, &owner, &root.path().join("project"), true).await;
     let account = fake_account(&runtime, &owner, "Provider").await;
-    let mut events = runtime.subscribe(&owner).await.unwrap();
+    let mut events = super::follow(&runtime, &owner).await;
     let start = json!({"requestId":"start","accountId":account,"projectId":project["projectId"],
         "access":"edit","prompt":"ask"});
     let first = runtime

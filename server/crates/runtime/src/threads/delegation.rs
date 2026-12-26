@@ -245,9 +245,9 @@ impl App {
             }
             let next = async {
                 loop {
-                    match Change::recv_non_text(&mut events).await {
+                    match events.recv().await {
                         Ok(Change::Project(id)) if snapshot["projectId"] != id => continue,
-                        Ok(Change::Thread { project, .. })
+                        Ok(Change::Thread { project })
                             if snapshot["projectId"].as_str() != project.as_deref() =>
                         {
                             continue;

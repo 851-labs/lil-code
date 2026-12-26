@@ -11,7 +11,7 @@ import secrets
 import subprocess
 import tempfile
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 instance = runpy.run_path(str(Path(__file__).with_name("managed.py")))["instance"]
 
@@ -46,20 +46,22 @@ def request(endpoint, token, method, params):
 def events(endpoint, token):
     connection = http.client.HTTPConnection(endpoint.hostname, endpoint.port, timeout=100)
     try:
-        connection.request("GET", "/v1/events", headers={"Authorization": "Bearer " + token})
+        view = request(endpoint, token, "workspace.read", {})
+        query = urlencode({"after": view["cursor"]})
+        connection.request("GET", "/v1/events?" + query, headers={"Authorization": "Bearer " + token})
         stream = connection.getresponse()
+        if stream.status != 200 or not stream.readline().startswith(b":"):
+            raise RuntimeError("change stream did not open")
 
         def read_event():
-            for _ in range(64):
-                line = stream.readline(4096)
-                if not line:
-                    raise RuntimeError("event stream disconnected")
-                if line.startswith(b"event:"):
-                    return line.partition(b":")[2].strip()
-            raise RuntimeError("missing event")
+            # Wait for a complete group before reading state again.
+            for line in stream:
+                if line.startswith(b"id:"):
+                    return line[3:].strip()
+                if line.strip() == b"event: reset":
+                    raise RuntimeError("unexpected gap in change stream")
+            raise RuntimeError("change stream disconnected")
 
-        if stream.status != 200 or read_event() != b"ready":
-            raise RuntimeError("event stream did not become ready")
         yield read_event
     finally:
         connection.close()
@@ -117,8 +119,7 @@ def service(binary, path, password, flags=(), environment=None, *, managed=False
 def wait_for_reply(call, event, receipt, expected):
     limit = time.monotonic() + 100
     while time.monotonic() < limit:
-        if event() != b"changed":
-            raise RuntimeError("unexpected event")
+        event()
         result = call("thread.read", threadId=receipt["threadId"], limit=1)
         turn = result["turns"][-1]
         if turn["turnId"] != receipt["turnId"]:

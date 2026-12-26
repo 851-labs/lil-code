@@ -6,7 +6,7 @@
 //!
 //! Use [`Hello`] to check the protocol version and [`Description`] to inspect
 //! an operation. [`StartThread`] and [`StartTurn`] both return a [`Receipt`].
-//! After a [`Refresh`], request a new [`Snapshot`] to read the latest history.
+//! Follow a [`Workspace`] or [`Snapshot`] cursor with [`ChangeEvent`] groups.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(

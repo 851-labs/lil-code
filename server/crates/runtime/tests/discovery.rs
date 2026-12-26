@@ -1,5 +1,5 @@
 //! Validate the offline catalog and sample responses without starting a profile.
-use miso_protocol::{Failure, Patch, Projects, Receipt, Refresh, Snapshot};
+use miso_protocol::{ChangeEvent, Failure, Patch, Projects, Receipt, Reset, Snapshot};
 use miso_runtime::api_reference;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -41,8 +41,8 @@ fn public_response_fixtures_round_trip_without_losing_fields() {
     check::<Receipt>(&thread["receipt"]);
     check::<Snapshot>(&thread["thread.read"]);
     check::<Patch>(&thread["changes.diff"]);
-    check::<Refresh>(&json!({}));
-    check::<Refresh>(&json!({"projectId":"p1"}));
+    check::<Reset>(&json!({"type":"reset"}));
+    check::<ChangeEvent>(&json!({"cursor":"c","type":"removed","kind":"project","id":"p1"}));
 }
 
 /// This is the small v1 baseline. A server can add optional fields and new

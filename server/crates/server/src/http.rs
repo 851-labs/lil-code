@@ -12,7 +12,7 @@ use axum::{
     routing::{get, post},
 };
 use miso_protocol::{Failure, Problem};
-use miso_runtime::{Error, Kind, MAX_BODY, Runtime, Update};
+use miso_runtime::{Error, Kind, MAX_BODY, Runtime};
 use serde_json::Value;
 use std::convert::Infallible;
 
@@ -96,73 +96,34 @@ async fn call(
     Ok(Json(runtime.call(token, &method, input).await?))
 }
 
-fn event_query(uri: &Uri) -> Result<(bool, Option<String>), Error> {
-    let Query(params) = Query::<Vec<(String, String)>>::try_from_uri(uri)
-        .map_err(|_| Error::invalid("Invalid event query"))?;
-    let mut after = params.iter().filter(|(key, _)| key == "after");
-    let cursor = after.next().map(|(_, value)| value.clone());
-    if after.next().is_some() {
-        return Err(Error::invalid("Specify after once"));
-    }
-    let mut values = params
-        .iter()
-        .filter(|(key, _)| key == "text")
-        .map(|(_, value)| value.as_str());
-    match (values.next(), values.next()) {
-        (None, None) => Ok((false, cursor)),
-        (Some("false"), None) if cursor.is_none() => Ok((false, None)),
-        (Some("true"), None) if cursor.is_none() => Ok((true, None)),
-        (Some(_), _) if cursor.is_some() => Err(Error::invalid("Choose text or after")),
-        _ => Err(Error::invalid("Specify text once as true or false")),
-    }
-}
-
 async fn events(
     State(runtime): State<Runtime>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Result<impl IntoResponse, HttpError> {
     let token = bearer(&headers)?;
-    let (text, after) = event_query(&uri)?;
-    if let Some(after) = after {
-        let mut changes = runtime.changes(token, &after).await?;
-        let stream = async_stream::stream! {
-            // Some HTTP clients, including URLSession, only report an open
-            // response once its body has data. The first change can be far away.
-            yield Ok::<_, Infallible>(Event::default().comment("open"));
-            while let Some(frame) = changes.next().await {
-                let mut event = Event::default().event(frame.name).data(&*frame.data);
-                if let Some(id) = frame.id {
-                    event = event.id(id);
-                }
-                yield Ok(event);
-            }
-        };
-        return Ok(Sse::new(stream)
-            .keep_alive(KeepAlive::default())
-            .into_response());
+    let Query(params) = Query::<Vec<(String, String)>>::try_from_uri(&uri)
+        .map_err(|_| Error::invalid("Invalid event query"))?;
+    let [(key, after)] = params.as_slice() else {
+        return Err(Error::invalid("Specify only after, exactly once").into());
+    };
+    if key != "after" || after.is_empty() {
+        return Err(Error::invalid("Expected an after cursor").into());
     }
-    let mut subscription = runtime.subscribe(token).await?;
+    let mut changes = runtime.changes(token, after).await?;
     let stream = async_stream::stream! {
-        yield Ok::<_, Infallible>(Event::default().event("ready").data("{}"));
-        loop {
-            let update = if text {
-                subscription.next().await
-            } else {
-                subscription.recv().await.map(Update::Changed)
-            };
-            let event = match update {
-                Some(Update::Changed(hint)) => Event::default().event("changed").json_data(hint),
-                Some(Update::Text(delta)) => Event::default().event("text").json_data(delta),
-                None => break,
-            };
-            let Ok(event) = event else { break };
+        // Some HTTP clients, including URLSession, only report an open
+        // response once its body has data. The first change can be far away.
+        yield Ok::<_, Infallible>(Event::default().comment("open"));
+        while let Some(frame) = changes.next().await {
+            let mut event = Event::default().event(frame.name).data(&*frame.data);
+            if let Some(id) = frame.id {
+                event = event.id(id);
+            }
             yield Ok(event);
         }
     };
-    Ok(Sse::new(stream)
-        .keep_alive(KeepAlive::default())
-        .into_response())
+    Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
 }
 
 #[cfg(test)]

@@ -225,7 +225,7 @@ async fn random_reconnects_converge_across_every_change_kind() {
     follow
         .until(|c| c.turns.get(&3).is_some_and(|t| t["status"] == "completed"))
         .await;
-    // The new stream has to carry whole user entries above the old 16 KiB frame limit.
+    // Whole user entries can exceed the 16 KiB limit for live text frames.
     client
         .call(
             "turn.start",

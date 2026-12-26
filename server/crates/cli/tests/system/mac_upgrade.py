@@ -167,7 +167,7 @@ def exercise_work(app, project, shell_project, reader, *, replacement):
         with HTTP["events"](app.endpoint, reader["token"]) as event:
             active = app.owner("thread.start", requestId="run", projectId=project,
                                agent="fake", access="read", prompt="wait")
-            assert event() == b"changed"
+            assert event(), "missing group cursor"
             wait(call, active, "running")
             app.busy()
             pending = app.owner("thread.start", **request)
@@ -196,7 +196,7 @@ def exercise_work(app, project, shell_project, reader, *, replacement):
             wait(call, active, "running")
             app.busy()
             app.owner("turn.cancel", requestId="cancel", **active)
-            assert event() == b"changed"
+            assert event(), "missing group cursor"
             wait(call, active, "cancelled")
             active = None
             app.busy()

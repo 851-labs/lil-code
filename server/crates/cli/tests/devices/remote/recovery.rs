@@ -1,12 +1,10 @@
 //! The client loses its HTTP replies and both device processes restart.
 //! Only the public API is used to observe committed work and recover receipts.
+#[path = "../../support/events.rs"]
+mod events;
 use super::*;
-use futures_util::TryStreamExt;
-use tokio::{
-    io::{AsyncBufRead, Lines},
-    net::TcpStream,
-};
-use tokio_util::io::StreamReader;
+use events::Events;
+use tokio::net::TcpStream;
 
 // Keep the socket open through an independently observed owner commit. Drop
 // it without ever reading a response, even if the server already wrote one.
@@ -27,53 +25,30 @@ async fn send_unread(device: &Device, method: &str, input: &Value) -> TcpStream 
     socket
 }
 
-async fn events(device: &Device) -> Lines<impl AsyncBufRead + Unpin + use<>> {
-    let stream = device
-        .client
-        .get(format!("{}/v1/events", device.base))
-        .bearer_auth(&device.token)
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap()
-        .bytes_stream()
-        .map_err(std::io::Error::other);
-    StreamReader::new(stream).lines()
+async fn events(device: &Device) -> Events {
+    Events::open(&device.client, &device.base, &device.token).await
 }
 
-async fn hint(lines: &mut Lines<impl AsyncBufRead + Unpin>, expected: &str) {
-    loop {
-        let line = lines
-            .next_line()
-            .await
-            .unwrap()
-            .expect("event stream ended");
-        let Some(name) = line.strip_prefix("event:") else {
-            continue;
-        };
-        assert_eq!(name.trim(), expected);
-        let data = lines.next_line().await.unwrap().unwrap();
-        assert_eq!(data.strip_prefix("data:").unwrap().trim(), "{}");
-        return;
-    }
-}
-
-// Read exactly once per SSE hint. A disconnected client must refresh on
-// ready even if there is no subsequent change. No polling or event replay.
+// On reconnect the snapshot can already contain the latest replicated
+// state. Otherwise wait for each complete commit before reading again.
 async fn refresh(
     device: &Device,
-    lines: &mut Lines<impl AsyncBufRead + Unpin>,
+    stream: &mut Events,
     turn: &Value,
     desired: &str,
-    first_event: &str,
+    read_immediately: bool,
 ) -> Value {
     timeout(LIMIT, async {
-        let mut event = first_event;
+        let mut initial = read_immediately;
         let query = json!({"threadId":turn["threadId"]});
         loop {
-            hint(lines, event).await;
-            event = "changed";
+            if !initial {
+                for event in stream.next().await.expect("stream ended") {
+                    assert!(event["thread"]["path"].is_null());
+                    assert!(event["approval"].is_null());
+                }
+            }
+            initial = false;
             let (status, view) = device.request(&device.token, "thread.read", &query).await;
             if status == StatusCode::NOT_FOUND {
                 continue;
@@ -95,7 +70,6 @@ async fn lost_http_replies_survive_restart_without_answering_the_next_action() {
     let root = tempdir().unwrap();
     let (host, controller, project) = pair(root.path()).await;
     let mut stream = events(&controller).await;
-    hint(&mut stream, "ready").await;
     let start = json!({
         "requestId":"start", "ownerId":host.id, "projectId":project,
         "agent":"fake", "prompt":"ask", "access":"edit"
@@ -111,7 +85,7 @@ async fn lost_http_replies_survive_restart_without_answering_the_next_action() {
     let id = &thread["threadId"];
     let query = json!({"threadId":id});
     let first = json!({"threadId":id, "turnId":thread["turnId"]});
-    refresh(&controller, &mut stream, &first, "waiting", "changed").await;
+    refresh(&controller, &mut stream, &first, "waiting", false).await;
     let live = json!({"ownerId":host.id,"threadId":id});
     let pending = controller.ok(LIST, live.clone()).await;
     let answer = json!({
@@ -144,7 +118,7 @@ async fn lost_http_replies_survive_restart_without_answering_the_next_action() {
         .await;
     let controller = Device::start(root.path(), "controller").await;
     let mut stream = events(&controller).await;
-    let refreshed = refresh(&controller, &mut stream, &next, "waiting", "ready").await;
+    let refreshed = refresh(&controller, &mut stream, &next, "waiting", true).await;
     assert_eq!(refreshed["turns"], waiting["turns"]);
     assert_eq!(controller.ok(START, start).await, first);
     assert_eq!(
@@ -169,7 +143,7 @@ async fn lost_http_replies_survive_restart_without_answering_the_next_action() {
     let stop =
         json!({"ownerId":host.id, "requestId":"cancel", "threadId":id, "turnId":next["turnId"]});
     controller.ok(STOP, stop).await;
-    let cancelled = refresh(&controller, &mut stream, &next, "cancelled", "changed").await;
+    let cancelled = refresh(&controller, &mut stream, &next, "cancelled", false).await;
     let late = json!({
         "ownerId":host.id, "requestId":"late", "threadId":id, "turnId":next["turnId"],
         "approvalId":action, "decision":"allowOnce"
@@ -204,10 +178,9 @@ async fn lost_http_replies_survive_restart_without_answering_the_next_action() {
         1
     );
 
-    // A reconnect after all pages are applied must work from ready alone.
+    // A reconnect after all pages are applied must work from the snapshot alone.
     drop(stream);
-    let mut stream = events(&controller).await;
-    hint(&mut stream, "ready").await;
+    let _stream = events(&controller).await;
     assert_eq!(
         controller.ok("thread.read", json!({"threadId":id})).await,
         cancelled

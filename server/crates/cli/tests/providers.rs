@@ -4,21 +4,22 @@
 mod agents;
 #[path = "providers/codex_failures.rs"]
 mod codex_failures;
+#[path = "support/events.rs"]
+mod events;
 #[path = "providers/opencode_failures.rs"]
 mod opencode_failures;
 mod support;
 #[path = "providers/workspace.rs"]
 mod workspace;
+use events::Events;
 use support::Server;
 
 use std::{fs, path::Path, time::Duration};
 
-use futures_util::TryStreamExt;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use tempfile::tempdir;
-use tokio::{io::AsyncBufReadExt, process::Command, time::timeout};
-use tokio_util::io::StreamReader;
+use tokio::{process::Command, time::timeout};
 
 const LIMIT: Duration = Duration::from_secs(15);
 const SAMPLE: &str = "local-synthetic-test-key";
@@ -40,6 +41,24 @@ fn prerequisites() -> bool {
         eprintln!("Skipping scripted provider test. Requires Node and sandbox-exec or Bubblewrap.");
     }
     sandbox && node
+}
+
+fn assert_public(method: &str, raw: &str) {
+    for forbidden in [
+        SAMPLE,
+        INVALID,
+        "private provider error",
+        "wrong session",
+        "old transcript",
+        "WRONG",
+        "sample-codex-thread",
+        "ses_fixture",
+    ] {
+        assert!(
+            !raw.contains(forbidden),
+            "{method} leaked private or unrelated provider data"
+        );
+    }
 }
 
 impl Server {
@@ -89,21 +108,7 @@ impl Server {
         let res = self.send(token, method, &body).await;
         let status = res.status();
         let raw = res.text().await.unwrap();
-        for forbidden in [
-            SAMPLE,
-            INVALID,
-            "private provider error",
-            "wrong session",
-            "old transcript",
-            "WRONG",
-            "sample-codex-thread",
-            "ses_fixture",
-        ] {
-            assert!(
-                !raw.contains(forbidden),
-                "{method} leaked private or unrelated provider data"
-            );
-        }
+        assert_public(method, &raw);
         let out: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(status, expected, "{method} {:?}", out["error"]["code"]);
         out
@@ -123,30 +128,8 @@ impl Server {
     }
     async fn until_as(&self, token: &str, receipt: &Value, target: &str) -> Value {
         timeout(LIMIT, async {
-            // Reconnect like a real client. No polling or assumptions about
-            // how HTTP chunks divide the server's SSE frames.
-            let stream = self
-                .http
-                .get(format!("{}/v1/events", self.base))
-                .bearer_auth(token)
-                .send()
-                .await
-                .unwrap()
-                .error_for_status()
-                .unwrap()
-                .bytes_stream()
-                .map_err(std::io::Error::other);
-            let mut lines = StreamReader::new(stream).lines();
-            let mut expected_event = "ready";
+            let mut events = Events::open(&self.http, &self.base, token).await;
             loop {
-                let line = lines.next_line().await.unwrap().expect("SSE ended");
-                let Some(event) = line.strip_prefix("event:") else {
-                    continue;
-                };
-                assert_eq!(event.trim(), expected_event);
-                let data = lines.next_line().await.unwrap().expect("missing SSE data");
-                let hint: Value =
-                    serde_json::from_str(data.strip_prefix("data:").unwrap()).unwrap();
                 let snapshot = self
                     .request_as(
                         token,
@@ -156,11 +139,6 @@ impl Server {
                     )
                     .await;
                 assert_eq!(snapshot["thread"]["turnId"], receipt["turnId"]);
-                // Provider contents and native session IDs stay off the wire
-                // in SSE hints. Only the scoped read returns transcript data.
-                let project_hint = json!({"projectId": snapshot["thread"]["projectId"]});
-                assert!(hint == json!({}) || (expected_event == "changed" && hint == project_hint));
-                expected_event = "changed";
                 let status = snapshot["thread"]["status"].as_str().unwrap();
                 if status == target && (target != "running" || text(&snapshot) == "waiting") {
                     return snapshot;
@@ -170,6 +148,8 @@ impl Server {
                     "expected {target}, got {status}, error {:?}",
                     snapshot["turns"][0]["error"]
                 );
+                let group = events.next().await.expect("stream ended");
+                assert_public("events", &json!(group).to_string());
             }
         })
         .await

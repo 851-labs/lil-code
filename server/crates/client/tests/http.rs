@@ -3,7 +3,7 @@
 
 mod support;
 
-use miso_client::{Client, Error, Event};
+use miso_client::{Change, ChangeBatch, Client, Error};
 use miso_protocol::{
     Empty, StartTurn, TextDelta,
     methods::{SERVER_HELLO, TURN_START},
@@ -53,7 +53,12 @@ fn destination_must_be_a_numeric_loopback_socket() {
 
 #[tokio::test]
 async fn typed_request_ties_input_and_result_to_the_wire_name() {
-    let (client, server) = peer("200 OK", "", r#"{"threadId":"t","turnId":"second"}"#).await;
+    let (client, server) = peer(
+        "200 OK",
+        "",
+        r#"{"cursor":"a","type":"text","ownerId":"o","threadId":"t","turnId":"second"}"#,
+    )
+    .await;
     let input = StartTurn {
         access: Some(miso_protocol::Access::None),
         expected_head_turn_id: Some("first".into()),
@@ -142,11 +147,9 @@ async fn distinguish_declared_errors_size_limits_and_malformed_replies() {
 async fn events_handle_comments_multiple_frames_and_eof() {
     let frames = concat!(
         ": heartbeat\n\n",
-        "event: ready\r\ndata: {}\r\n\r\n",
-        "event: future\ndata: {}\n\n",
-        "event: changed\ndata: {\ndata: \"projectId\":\"π\",\"future\":[1]}\n\n",
-        "event: changed\ndata: {}\n\n",
-        "event: changed\ndata: {\"projectId\":\"unfinished\"}",
+        "event: removed\r\ndata: {\r\ndata: \"cursor\":\"a\",\"type\":\"removed\",\"kind\":\"project\",\"id\":\"π\",\"future\":[1]}\r\nid: a\r\n\r\n",
+        "event: reset\ndata: {\"type\":\"reset\"}\n\n",
+        "event: removed\ndata: {\"id\":\"unfinished\"}",
     );
     let (client, server) = peer(
         "200 OK",
@@ -154,16 +157,24 @@ async fn events_handle_comments_multiple_frames_and_eof() {
         frames,
     )
     .await;
-    let mut stream = client.events().await.unwrap();
-    assert!(matches!(stream.next().await.unwrap(), Some(Event::Ready)));
-    assert!(
-        matches!(stream.next().await.unwrap(), Some(Event::Changed(r)) if r.project_id.as_deref() == Some("π"))
-    );
-    assert!(
-        matches!(stream.next().await.unwrap(), Some(Event::Changed(r)) if r.project_id.is_none())
-    );
+    let mut stream = client.events_after("a&b").await.unwrap();
+    let Some(ChangeBatch::Saved { cursor, changes }) = stream.next().await.unwrap() else {
+        panic!("expected removal");
+    };
+    assert_eq!(cursor, "a");
+    assert!(matches!(changes.as_slice(), [Change::Removed { id, .. }] if id == "π"));
+    assert!(matches!(
+        stream.next().await.unwrap(),
+        Some(ChangeBatch::Reset)
+    ));
     assert!(stream.next().await.unwrap().is_none());
-    assert!(server.await.unwrap().0.starts_with("GET /v1/events HTTP/"));
+    assert!(
+        server
+            .await
+            .unwrap()
+            .0
+            .starts_with("GET /v1/events?after=a%26b HTTP/")
+    );
 }
 
 #[tokio::test]
@@ -174,7 +185,7 @@ async fn live_text_decodes_across_http_chunks_inside_a_character() {
     let server = tokio::spawn(async move {
         let (mut socket, _) = listener.accept().await.unwrap();
         let (head, _) = request(&mut socket).await;
-        assert!(head.starts_with("GET /v1/events?text=true HTTP/"));
+        assert!(head.starts_with("GET /v1/events?after=start HTTP/"));
         let headers = concat!(
             "HTTP/1.1 200 OK\r\n",
             "Content-Type: text/event-stream\r\n",
@@ -182,10 +193,10 @@ async fn live_text_decodes_across_http_chunks_inside_a_character() {
         );
         socket.write_all(headers.as_bytes()).await.unwrap();
         let frames = concat!(
-            "event: future\ndata: {}\n\n",
+            ": open\n\n",
             "event: text\ndata: ",
-            r#"{"threadId":"t","turnId":"u","entryId":"i","position":4,"offset":2,"text":"🙂\n","extra":true}"#,
-            "\n\nevent: changed\ndata: {}\n\n",
+            r#"{"cursor":"a","type":"text","ownerId":"o","threadId":"t","turnId":"u","entryId":"i","position":4,"offset":2,"text":"🙂\n","extra":true}"#,
+            "\nid: a\n\nevent: reset\ndata: {\"type\":\"reset\"}\n\n",
         );
         let (first, second) = frames.as_bytes().split_at(frames.find('🙂').unwrap() + 1);
         for chunk in [first, second] {
@@ -196,12 +207,15 @@ async fn live_text_decodes_across_http_chunks_inside_a_character() {
         }
         socket.write_all(b"0\r\n\r\n").await.unwrap();
     });
-    let mut stream = client.events_with_text().await.unwrap();
-    let Some(Event::Text(delta)) = stream.next().await.unwrap() else {
+    let mut stream = client.events_after("start").await.unwrap();
+    let Some(ChangeBatch::Saved { changes, .. }) = stream.next().await.unwrap() else {
+        panic!("expected a complete group");
+    };
+    let [Change::Text { delta, .. }] = changes.as_slice() else {
         panic!("expected text");
     };
     assert_eq!(
-        delta,
+        *delta,
         TextDelta {
             thread_id: "t".into(),
             turn_id: "u".into(),
@@ -213,7 +227,7 @@ async fn live_text_decodes_across_http_chunks_inside_a_character() {
     );
     assert!(matches!(
         stream.next().await.unwrap(),
-        Some(Event::Changed(_))
+        Some(ChangeBatch::Reset)
     ));
     assert!(stream.next().await.unwrap().is_none());
     server.await.unwrap();
@@ -224,14 +238,17 @@ async fn live_text_limit_counts_the_entire_event() {
     const LIMIT: usize = 16 * 1024;
     let prefix = concat!(
         "event: text\ndata: ",
-        r#"{"threadId":"t","turnId":"u","entryId":"i","position":1,"offset":0,"text":""#,
+        r#"{"cursor":"a","type":"text","ownerId":"o","threadId":"t","turnId":"u","entryId":"i","position":1,"offset":0,"text":""#,
     );
-    let suffix = "\"}\n\n";
+    let suffix = "\"}\nid: a\n\n";
     let text = "a".repeat(LIMIT - prefix.len() - suffix.len());
     let frames = format!("{prefix}{text}{suffix}{prefix}{text}b{suffix}");
     let (client, server) = peer("200 OK", "Content-Type: text/event-stream\r\n", &frames).await;
-    let mut stream = client.events_with_text().await.unwrap();
-    assert!(matches!(stream.next().await.unwrap(), Some(Event::Text(delta)) if delta.text == text));
+    let mut stream = client.events_after("start").await.unwrap();
+    let Some(ChangeBatch::Saved { changes, .. }) = stream.next().await.unwrap() else {
+        panic!("expected text at the limit");
+    };
+    assert!(matches!(changes.as_slice(), [Change::Text { delta, .. }] if delta.text == text));
     assert!(matches!(
         stream.next().await,
         Err(Error::ResponseTooLarge(LIMIT))
@@ -243,26 +260,31 @@ async fn live_text_limit_counts_the_entire_event() {
 async fn events_reject_non_streams_incomplete_json_and_unbounded_frames() {
     let (client, server) = peer("200 OK", "Content-Type: text/html\r\n", "not an event").await;
     assert!(matches!(
-        client.events().await,
+        client.events_after("start").await,
         Err(Error::InvalidResponse(200))
     ));
     server.await.unwrap();
     let event_headers = "Content-Type: text/event-stream\r\n";
-    let (client, server) = peer("200 OK", event_headers, "event: changed\ndata: {\n\n").await;
+    let (client, server) = peer("200 OK", event_headers, "event: thread\ndata: {\n\n").await;
     assert!(matches!(
-        client.events().await.unwrap().next().await,
+        client.events_after("start").await.unwrap().next().await,
         Err(Error::InvalidEvent)
     ));
     server.await.unwrap();
     let (client, server) = peer("200 OK", event_headers, "event: text\ndata: {}\n\n").await;
     assert!(matches!(
-        client.events_with_text().await.unwrap().next().await,
+        client.events_after("start").await.unwrap().next().await,
         Err(Error::InvalidEvent)
     ));
     server.await.unwrap();
-    let (client, server) = peer("200 OK", event_headers, &"x".repeat(20_000)).await;
+    let (client, server) = peer(
+        "200 OK",
+        event_headers,
+        &"x".repeat(miso_protocol::MAX_CHANGE_BYTES + 1025),
+    )
+    .await;
     assert!(matches!(
-        client.events().await.unwrap().next().await,
+        client.events_after("start").await.unwrap().next().await,
         Err(Error::ResponseTooLarge(_))
     ));
     server.await.unwrap();
@@ -284,9 +306,9 @@ async fn json_requests_preserve_new_fields_from_a_newer_server() {
 
 #[tokio::test]
 async fn raw_event_relay_preserves_comments_and_partial_frames() {
-    let frames = ": ping\r\n\r\nevent: ready\ndata: {}\n\nevent: changed\ndata: {";
+    let frames = ": ping\r\n\r\nevent: reset\ndata: {\"type\":\"reset\"}\n\nevent: thread\ndata: {";
     let (client, server) = peer("200 OK", "Content-Type: text/event-stream\r\n", frames).await;
-    let mut stream = client.event_bytes(false).await.unwrap();
+    let mut stream = client.change_bytes("start").await.unwrap();
     let mut bytes = Vec::new();
     while let Some(chunk) = stream.next_chunk().await.unwrap() {
         bytes.extend_from_slice(&chunk);
@@ -300,7 +322,7 @@ async fn stream_rejections_report_safe_errors_and_hide_unsafe_diagnostics() {
     let body = r#"{"error":{"code":"forbidden","message":"Read access required"}}"#;
     let (client, server) = peer("403 Forbidden", "", body).await;
     assert!(matches!(
-        client.events().await,
+        client.events_after("start").await,
         Err(Error::Rejected { status: 403, code, message })
             if code == "forbidden" && message == "Read access required"
     ));
@@ -313,7 +335,7 @@ async fn stream_rejections_report_safe_errors_and_hide_unsafe_diagnostics() {
         let body = json!({"error": {"code": code, "message": message}});
         let (client, server) = peer("403 Forbidden", "", &body.to_string()).await;
         assert!(matches!(
-            client.events().await,
+            client.events_after("start").await,
             Err(Error::InvalidResponse(403))
         ));
         server.await.unwrap();
@@ -337,8 +359,25 @@ async fn ignoring_additions_preserves_duplicate_field_and_trailing_data_checks()
 }
 
 #[tokio::test]
+async fn changes_reject_unknown_or_inconsistent_frames_without_applying_a_partial_group() {
+    let first = "event: removed\ndata: {\"cursor\":\"one\",\"type\":\"removed\",\"kind\":\"thread\",\"id\":\"old\"}\n\n";
+    for (name, kind, cursor, id) in [
+        ("future", "future", "one", "one"),
+        ("entry", "removed", "one", "one"),
+        ("removed", "removed", "two", "two"),
+        ("removed", "removed", "one", "two"),
+    ] {
+        let data = json!({"cursor":cursor,"type":kind,"kind":"account","id":"gone"});
+        let frames = format!("{first}event: {name}\ndata: {data}\nid: {id}\n\n");
+        let (client, server) = peer("200 OK", "Content-Type: text/event-stream\r\n", &frames).await;
+        let mut changes = client.events_after("start").await.unwrap();
+        assert!(matches!(changes.next().await, Err(Error::InvalidEvent)));
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn changes_discard_partial_groups_at_eof_or_reset() {
-    use miso_client::ChangeBatch;
     let first = "event: removed\ndata: {\"cursor\":\"one\",\"type\":\"removed\",\"kind\":\"thread\",\"id\":\"old\"}\n\n";
     let last = "event: removed\ndata: {\"cursor\":\"one\",\"type\":\"removed\",\"kind\":\"account\",\"id\":\"gone\"}\nid: one\n\n";
     for tail in ["", "event: reset\ndata: {\"type\":\"reset\"}\n\n", last] {

@@ -146,9 +146,9 @@ impl Inbox {
                     return Ok(value);
                 }
             }
-            match Change::recv_non_text(&mut self.changes).await {
+            match self.changes.recv().await {
                 Ok(Change::Project(id)) if self.project_id.as_ref() != Some(&id) => continue,
-                Ok(Change::Thread { project, .. }) if self.project_id != project => continue,
+                Ok(Change::Thread { project }) if self.project_id != project => continue,
                 Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => self.inspect = true,
                 Err(broadcast::error::RecvError::Closed) => anyhow::bail!("Steering unavailable"),
             }

@@ -1,19 +1,19 @@
 //! The small v1 conversation contract over a real loopback connection.
 
-use super::{Client, Error, Event, LIMIT, Server};
-use miso::client::Events;
+use super::{Client, Error, LIMIT, Server};
+use miso::client::{ChangeBatch, Changes};
 use miso_protocol::{
     Cancel, Decision, Describe, Empty, Respond, Snapshot, StartTurn, Status, ThreadQuery,
     ThreadsQuery,
     methods::{
         API_DESCRIBE, APPROVAL_RESPOND, PROJECT_LIST, THREAD_LIST, THREAD_READ, THREAD_START,
-        TURN_CANCEL, TURN_START,
+        TURN_CANCEL, TURN_START, WORKSPACE_READ,
     },
 };
 use serde_json::json;
 use tokio::time::timeout;
 
-async fn wait_for(client: &Client, events: &mut Events, id: &str, status: Status) -> Snapshot {
+async fn wait_for(client: &Client, events: &mut Changes, id: &str, status: Status) -> Snapshot {
     let query = ThreadQuery {
         thread_id: id.into(),
         before: None,
@@ -25,7 +25,10 @@ async fn wait_for(client: &Client, events: &mut Events, id: &str, status: Status
             if snapshot.thread.status == status {
                 return snapshot;
             }
-            assert!(events.next().await.unwrap().is_some());
+            assert!(matches!(
+                events.next().await.unwrap(),
+                Some(ChangeBatch::Saved { .. })
+            ));
         }
     })
     .await
@@ -68,8 +71,8 @@ async fn from_discovery_through_approval_follow_up_and_stop() {
         .unwrap();
     let projects = client.request(PROJECT_LIST, &Empty {}).await.unwrap();
     let project_id = &projects.projects[0].project_id;
-    let mut events = client.events().await.unwrap();
-    assert!(matches!(events.next().await.unwrap(), Some(Event::Ready)));
+    let view = client.request(WORKSPACE_READ, &Empty {}).await.unwrap();
+    let mut events = client.events_after(&view.cursor).await.unwrap();
 
     // Preserve the original JSON. A typed round trip can omit explicit nulls.
     let mut start = json!({"requestId":"start","projectId":project_id,"agent":"fake","prompt":"ask","access":"edit","effort":null});

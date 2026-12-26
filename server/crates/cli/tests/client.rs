@@ -8,11 +8,11 @@ mod v1;
 
 use miso::protocol::{
     Empty, Register,
-    methods::{PROJECT_LIST, PROJECT_REGISTER, SERVER_HELLO},
+    methods::{PROJECT_LIST, PROJECT_REGISTER, SERVER_HELLO, WORKSPACE_READ},
 };
 use miso::{
     Client,
-    client::{Error, Event},
+    client::{Change, ChangeBatch, Error},
 };
 use serde_json::{Value, json};
 use std::{fs, time::Duration};
@@ -56,11 +56,8 @@ async fn typed_discovery_changes_reconnect_and_revocation() {
         .await
         .unwrap();
     let reader = Client::new(&server.base, grant["token"].as_str().unwrap().to_owned()).unwrap();
-    let mut stream = reader.events().await.unwrap();
-    assert!(matches!(
-        timeout(LIMIT, stream.next()).await.unwrap().unwrap(),
-        Some(Event::Ready)
-    ));
+    let workspace = reader.request(WORKSPACE_READ, &Empty {}).await.unwrap();
+    let mut stream = reader.events_after(&workspace.cursor).await.unwrap();
 
     let input = Register {
         request_id: "create".into(),
@@ -88,16 +85,16 @@ async fn typed_discovery_changes_reconnect_and_revocation() {
         owner.call(register.name(), &original).await,
         Err(Error::Rejected { status: 409, code, .. }) if code == "request_conflict"
     ));
-    let changed = timeout(LIMIT, stream.next()).await.unwrap().unwrap();
+    let Some(ChangeBatch::Saved { cursor, changes }) =
+        timeout(LIMIT, stream.next()).await.unwrap().unwrap()
+    else {
+        panic!("missing project change");
+    };
     assert!(
-        matches!(changed, Some(Event::Changed(hint)) if hint.project_id == Some(created.project_id.clone()))
+        matches!(changes.as_slice(), [Change::Project { project, position: 0 }] if project.project_id == created.project_id)
     );
     drop(stream);
-    let mut reconnected = reader.events().await.unwrap();
-    assert!(matches!(
-        timeout(LIMIT, reconnected.next()).await.unwrap().unwrap(),
-        Some(Event::Ready)
-    ));
+    let mut reconnected = reader.events_after(&cursor).await.unwrap();
     let refreshed = reader.request(PROJECT_LIST, &Empty {}).await.unwrap();
     assert_eq!(refreshed.projects[0].project_id, created.project_id);
     assert!(matches!(
@@ -122,33 +119,53 @@ async fn typed_discovery_changes_reconnect_and_revocation() {
             .is_none()
     );
     assert!(matches!(
-        reader.events().await,
+        reader.events_after(&cursor).await,
         Err(Error::Rejected { status: 401, .. })
     ));
     server.child.kill().await.unwrap();
 }
 
 #[tokio::test]
-async fn cli_requests_live_text_only_with_the_flag() {
-    use axum::{Router, http::Uri, routing::get};
+async fn cli_follows_the_supplied_cursor_or_reads_one_with_the_same_token() {
+    use axum::{
+        Json, Router,
+        http::{HeaderMap, Uri},
+        routing::{get, post},
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
     use tokio::{net::TcpListener, process::Command};
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    let app = Router::new().route(
+    let reads = Arc::new(AtomicUsize::new(0));
+    let count = reads.clone();
+    let workspace = post(
+        move |headers: HeaderMap, Json(body): Json<Value>| async move {
+            assert_eq!(headers["authorization"], "Bearer client-fixture");
+            assert_eq!(body, json!({}));
+            count.fetch_add(1, Ordering::SeqCst);
+            Json(json!({
+                "cursor":"fresh.2","threads":[],"projects":[],"accounts":[],"agents":[],"sidebar":null
+            }))
+        },
+    );
+    let app = Router::new().route("/v1/workspace.read", workspace).route(
         "/v1/events",
-        get(|uri: Uri| async move {
+        get(|uri: Uri, headers: HeaderMap| async move {
+            assert_eq!(headers["authorization"], "Bearer client-fixture");
             (
                 [("content-type", "text/event-stream")],
-                format!(": {uri}\n\nevent: ready\ndata: {{}}\n\n"),
+                format!(": {uri}\n\nevent: reset\ndata: {{\"type\":\"reset\"}}\n\n"),
             )
         }),
     );
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    for (flag, path) in [
-        (None, "/v1/events"),
-        (Some("--text"), "/v1/events?text=true"),
-        (Some("--after=cursor.1"), "/v1/events?after=cursor.1"),
+    for (flag, path, expected_reads) in [
+        (Some("--after=cursor.1"), "/v1/events?after=cursor.1", 0),
+        (None, "/v1/events?after=fresh.2", 1),
     ] {
         let out = Command::new(env!("CARGO_BIN_EXE_miso"))
             .env_clear()
@@ -162,9 +179,20 @@ async fn cli_requests_live_text_only_with_the_flag() {
         assert!(out.status.success());
         assert_eq!(
             out.stdout,
-            format!(": {path}\n\nevent: ready\ndata: {{}}\n\n").as_bytes()
+            format!(": {path}\n\nevent: reset\ndata: {{\"type\":\"reset\"}}\n\n").as_bytes()
         );
+        assert_eq!(reads.load(Ordering::SeqCst), expected_reads);
     }
+    let removed = Command::new(env!("CARGO_BIN_EXE_miso"))
+        .env_clear()
+        .env("MISO_URL", &url)
+        .env("MISO_TOKEN", "client-fixture")
+        .args(["api", "events", "--text"])
+        .output()
+        .await
+        .unwrap();
+    assert!(!removed.status.success());
+    assert!(String::from_utf8_lossy(&removed.stderr).contains("--text"));
     server.abort();
 }
 

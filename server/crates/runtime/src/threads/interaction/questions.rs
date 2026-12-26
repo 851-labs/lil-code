@@ -139,7 +139,7 @@ impl Pending {
         provider: &Provider,
     ) -> anyhow::Result<Option<Vec<QuestionAnswer>>> {
         loop {
-            let _ = Change::recv_non_text(&mut events).await;
+            let _ = events.recv().await;
             if now() >= self.expires_at {
                 return Ok(None);
             }

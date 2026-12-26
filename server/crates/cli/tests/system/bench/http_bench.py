@@ -7,6 +7,7 @@ import math
 import socket
 import threading
 import time
+from urllib.parse import urlencode
 
 
 def distribution(samples):
@@ -21,8 +22,46 @@ class Busy(RuntimeError):
     """Explicit refusal before a command was accepted."""
 
 
+def read_group(stream):
+    """Read one complete commit, even when HTTP splits a frame."""
+    group = []
+    frame = {}
+    size = 0
+    frame_bytes = 0
+    while True:
+        line = stream.readline(16 * 1024 * 1024 + 1)
+        if not line:
+            raise RuntimeError("Change stream disconnected")
+        if line.startswith(b":") or (not line.strip() and not frame):
+            continue
+        frame_bytes += len(line)
+        field, _, value = line.partition(b":")
+        if field in (b"event", b"id", b"data"):
+            frame[field] = value.strip()
+        if line.strip():
+            continue
+        name = frame[b"event"]
+        if name == b"text" and frame_bytes > 16 * 1024:
+            raise RuntimeError("Oversized live text frame")
+        frame_bytes = 0
+        if name == b"reset":
+            raise RuntimeError("Unexpected gap in change stream")
+        size += len(frame[b"data"])
+        if size > 16 * 1024 * 1024 or len(group) >= 8192:
+            raise RuntimeError("Oversized change group")
+        data = json.loads(frame[b"data"])
+        if name != data["type"].encode() or (group and data["cursor"] != group[0]["cursor"]):
+            raise RuntimeError("Inconsistent change group")
+        group.append(data)
+        if b"id" in frame:
+            if frame[b"id"] != data["cursor"].encode():
+                raise RuntimeError("Unexpected resume ID")
+            return group
+        frame.clear()
+
+
 class Client:
-    """One event stream shared by all chats. A refresh hint carries no text."""
+    """One change stream shared by all chats."""
 
     def __init__(self, endpoint, token):
         if endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1" or not endpoint.port:
@@ -43,13 +82,18 @@ class Client:
                 raise RuntimeError(f"{method} returned HTTP {reply.status}")
             return json.load(reply)
 
+    def changes(self, connection):
+        query = urlencode({"after": self.call("workspace.read")["cursor"]})
+        connection.request("GET", "/v1/events?" + query, headers=self.headers)
+        stream = connection.getresponse()
+        if stream.status != 200 or not stream.readline().startswith(b":"):
+            raise RuntimeError("Change stream unavailable")
+        return stream
+
     def __enter__(self):
         self.connection = HTTPConnection("127.0.0.1", self.port, timeout=60)
         try:
-            self.connection.request("GET", "/v1/events", headers=self.headers)
-            self.stream = self.connection.getresponse()
-            if self.stream.status != 200 or self.event() != b"ready":
-                raise RuntimeError("SSE unavailable")
+            self.stream = self.changes(self.connection)
             self.reader = threading.Thread(target=self.listen, daemon=True)
             self.reader.start()
             return self
@@ -66,24 +110,14 @@ class Client:
         self.reader.join(5)
         self.connection.close()
 
-    def event(self):
-        name = None
-        while True:
-            line = self.stream.readline(4096)
-            if not line:
-                return None
-            if line.startswith(b"event:"):
-                name = line[6:].strip()
-            elif not line.strip() and name:
-                return name
-
     def listen(self):
         try:
-            while self.event() == b"changed":
+            while True:
+                read_group(self.stream)
                 with self.condition:
                     self.sequence += 1
                     self.condition.notify_all()
-        except (OSError, HTTPException):
+        except (OSError, HTTPException, RuntimeError):
             pass
         finally:
             with self.condition:
@@ -91,7 +125,7 @@ class Client:
                 self.condition.notify_all()
 
     def snapshots(self, receipt, sequence):
-        """Capture sequence *before* sending. Coalesce hints received during a read."""
+        """Capture sequence *before* sending. Coalesce groups received during a read."""
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             with self.condition:
