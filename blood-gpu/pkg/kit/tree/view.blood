@@ -240,12 +240,15 @@ priv fn State.draw_problem(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32
     let y = s.rows.top(row, v.now_ns) + s.tall()
     let font = p.font(.Subheadline)
     let room = std.num.max(w - x - PAD, 40.0)
-    let hold = kit.open_at(mut v, "problem", x, y)
-    let look = v.style(ui.Style {
-        bg: .Some(p.content), border_w: 1.0, border: .Some(p.red), radius: p.m.radii.field
-        color: .Some(kit.Tone.Alert.words(p)), font, pad: ui.Insets.all(kit.SPACE_XS)
+    // Over the next rows, whose names must not show through.
+    let box = v.style(ui.Style {
+        overlay: true, bg: .Some(kit.raised(p, p.window)), border_w: 1.0, border: .Some(p.red), radius: p.m.radii.field
+        pad: ui.Insets.all(kit.SPACE_XS)
     })
-    v.text_box("words", words, .Fixed(room), .Hug, look)
+    let hold = kit.open_at(mut v, "problem", x, y)
+    let plate = v.open_stack("plate", ui.Box { w: .Fixed(room), h: .Hug, style: box })
+    v.text_box("words", words, .Fill, .Hug, v.style(ui.Style { color: .Some(kit.Tone.Alert.words(p)), font }))
+    v.end(move plate)
     v.end(move hold)
 }
 
