@@ -76,7 +76,7 @@ pub fn main() -> u8 {
                 } {
                     scope {
                         let work = fork { live.browser.serve_unseen(way, home, data) }
-                        // A job that this cuts short leaves nothing half done.
+                        // A copy that this cuts short leaves its hidden part, which the next start removes.
                         defer std.tasks.Task.cancel(move work)
                         let keeping = fork { live.views.serve(views_way, data) }
                         defer std.tasks.Task.cancel(move keeping)

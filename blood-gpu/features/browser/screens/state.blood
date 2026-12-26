@@ -235,6 +235,8 @@ fn State.show_as(mut s: State, look: model.views.Look, now: u64) needs { model.b
     s.look = look
     s.show_files(now)
     s.choose_files(chosen, now)
+    // What is chosen shows beside its column from the start.
+    if look is .Columns { s.chose_in_column(now) }
     s.wants = .Some(.Files)
 }
 fn State.item(s: State, path: str) -> Option<model.browser.Item> {

@@ -282,6 +282,18 @@ test "columns open folder after folder, and another view shows the one with the 
     run(mut d, 0, "as-list")
     assert d.page.disks[0].blocks[0].spot == .Folder("$HOME/Documents") && names(d, 0).contains("Lease.pdf")
 }
+test "columns show at once what was chosen in another view" {
+    let d = opened(.Icons)
+    choose(mut d, 1, "$HOME/Documents/Lease.pdf")
+    assert !d.shows("Information")
+    run(mut d, 1, "as-columns")
+    d.frames(6)
+    assert d.page.disks[0].blocks[1].chosen() == ["$HOME/Documents/Lease.pdf"] && d.shows("Information")
+    choose(mut d, 0, "$HOME/Documents")
+    run(mut d, 0, "as-columns")
+    d.frames(6)
+    assert d.page.disks[0].blocks[0].columns.path() == [HOME, "$HOME/Documents"]
+}
 test "the gallery shows one file large, and keeps what was chosen in another view" {
     let d = opened(.Icons)
     choose(mut d, 1, "$HOME/Documents/Lease.pdf")
