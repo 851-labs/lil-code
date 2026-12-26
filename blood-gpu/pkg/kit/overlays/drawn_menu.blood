@@ -28,10 +28,10 @@ namespace kit
     /// Into the submenu and back out.
     In, Out
     Choose
-    /// A click on a node.
-    Pick(u64)
+    /// A click on a node. `name` tells whether it is still the one that was drawn there.
+    Pick { node: u64, name: u64 }
     /// The pointer is over a node, at a place in the window. `next` is the submenu open beside its panel.
-    Point { level: u64, node: u64, x: f32, y: f32, next: Option<ui.Rect> }
+    Point { level: u64, node: u64, name: u64, x: f32, y: f32, next: Option<ui.Rect> }
     /// The time is up that began with this turn.
     Settle(u64)
     Type(u32)
@@ -45,6 +45,8 @@ pub struct MenuState {
     /// Who had the keyboard before, and the layer that has it now. None before it is on screen.
     priv back: ui.Id = ui.Id.none()
     priv layer: ui.Id = ui.Id.none()
+    /// The menu that `path`, `lit` and `wait` count in. Its owner can have another one by now.
+    priv seen: Vec<ui.MenuNode> = []
     /// The nodes whose submenus are open, from the outside in.
     priv path: Vec<u64> = []
     /// The highlighted node of the innermost one.
@@ -151,6 +153,7 @@ priv const NAMED_KEYS: [ui.KeyIn; 15] = [
 pub fn MenuState.on<Msg>(
     mut s: MenuState, m: MenuMsg, nodes: [ui.MenuNode], mut c: ui.Cmds<Msg>, send: |MenuMsg| -> Msg
 ) -> Option<u32> {
+    s.follow(nodes)
     let ms: i64 = 0
     match m {
         .Toggle(id) => { if s.is_open() { s.close(mut c) } else { s = MenuState { place: .Under(id), turn: s.turn } } }
@@ -174,16 +177,16 @@ pub fn MenuState.on<Msg>(
             let .Some(at) = s.lit else { return .None }
             if nodes[at] is .SubmenuStart { .. } { s.enter(nodes, mut c) } else { return s.take(at, nodes, mut c) }
         }
-        .Pick(node) => {
-            if node >= nodes.len() { return .None }
+        .Pick { node, name } => {
+            if !is_still(nodes, node, name) { return .None }
             if !(nodes[node] is .SubmenuStart { .. }) { return s.take(node, nodes, mut c) }
             s.path = menu_path(nodes, node)
             s.path.push(node)
             s.lit = .None
             s.wait = .None
         }
-        .Point { level, node, x, y, next } => {
-            if node >= nodes.len() { return .None }
+        .Point { level, node, name, x, y, next } => {
+            if !is_still(nodes, node, name) { return .None }
             let open = level < s.path.len()
             if open && s.path[level] == node {
                 s.path.truncate(level + 1)
@@ -199,7 +202,6 @@ pub fn MenuState.on<Msg>(
             if turn != s.turn { return .None }
             s.typed = ""
             let .Some((level, node)) = s.wait else { return .None }
-            if node >= nodes.len() { return .None }
             s.wait = .None
             if s.path.len() == level && s.lit == .Some(node) {
                 s.path.push(node)
@@ -229,6 +231,49 @@ priv fn MenuState.take<Msg>(mut s: MenuState, node: u64, nodes: [ui.MenuNode], m
     if !enabled { return .None }
     s.close(mut c)
     .Some(id)
+}
+
+/// Whether what was drawn as `node` is still there. `name` is the hash of its label.
+priv fn is_still(nodes: [ui.MenuNode], node: u64, name: u64) -> bool {
+    node < nodes.len() && menu_label(nodes[node]).hash() == name
+}
+
+/// Finds the highlight and the open submenus again after the owner changed the menu. What is gone is let go.
+priv fn MenuState.follow(mut s: MenuState, nodes: [ui.MenuNode]) {
+    if s.seen[..] == nodes { return }
+    let path: Vec<u64> = []
+    let whole = true
+    for i in s.path {
+        let to = moved(s.seen, nodes, i)
+        if to is .Some(at) { path.push(at) } else { whole = false; break }
+    }
+    s.path = move path
+    s.lit = if whole && s.lit is .Some(i) { moved(s.seen, nodes, i) } else { .None }
+    s.wait = if whole && s.wait is .Some((level, i)) {
+        let to = moved(s.seen, nodes, i)
+        if to is .Some(at) { .Some((level, at)) } else { .None }
+    } else { .None }
+    s.seen = [n.clone() for n in nodes]
+}
+
+/// Where the node `i` of `old` is in `now`: the same name in the same submenu.
+priv fn moved(old: [ui.MenuNode], now: [ui.MenuNode], i: u64) -> Option<u64> {
+    let way = menu_path(old, i)
+    way.push(i)
+    let from: Option<u64> = .None
+    let to: Option<u64> = .None
+    for step in way {
+        let label = menu_label(old[step])
+        let nth = menu_rows(old, from).filter({ k => k < step && menu_label(old[k]) == label }).len()
+        let same = menu_rows(now, to).filter({ k => menu_label(now[k]) == label })
+        if nth >= same.len() { return .None }
+        let opens = old[step] is .SubmenuStart { .. }
+        let found = same[nth]
+        if (now[found] is .SubmenuStart { .. }) != opens { return .None }
+        from = .Some(step)
+        to = .Some(found)
+    }
+    to
 }
 
 /// The rows of the innermost menu that can be chosen.
@@ -404,8 +449,11 @@ priv fn menu_row_id(layer: ui.Id, level: u64, node: u64) -> ui.Id {
 }
 
 pub fn drawn_menu<Msg: std.Clone>(
-    mut v: ui.View<Msg>, key: str, s: MenuState, nodes: [ui.MenuNode], o: DrawnMenu, p: Palette, send: |MenuMsg| -> Msg
+    mut v: ui.View<Msg>, key: str, state: MenuState, nodes: [ui.MenuNode], o: DrawnMenu, p: Palette,
+    send: |MenuMsg| -> Msg
 ) {
+    let s = state.clone()
+    s.follow(nodes)
     let holder = v.open_stack(
         key, ui.Box {
             h: .Fill, style: v.style(ui.Style { snap_children: p.reduce_motion, blocks_input: false })
@@ -428,7 +476,9 @@ pub fn drawn_menu<Msg: std.Clone>(
         v.on_input() { move e => if e.kind is .Down { .. } { .Send(away.clone()) } else { .Pass } }
         v.skip_tab()
         v.keep_focus()
-        let lost = v.place_of(s.anchor()) is .Some(at) && !at.is_seen()
+        let place = v.place_of(s.anchor())
+        // A node that was just declared has no place before the next draw.
+        let lost = if place is .Some(at) { !at.is_seen() } else { !s.layer.is_none() }
         if !p.key || lost {
             v.tell(send(.Dismiss))
         } else if s.layer.is_none() { v.tell(send(.Shown { back: v.focused_id(), layer })) }
@@ -521,7 +571,9 @@ priv fn drawn_row<Msg: std.Clone>(
         if r.lit { plate(mut v, ui.Rect.new(MENU_INSET, 0.0, r.w - MENU_INSET * 2.0, h), p.m.radii.row, p.accent) }
         drawn_face(mut v, node, r, h, p)
         if node is .Header { .. } { return }
-        touch(mut v, menu_label(node), Use { enabled: on, tab: false }, send(.Pick(r.node)))
+        let label = menu_label(node)
+        let pick = send(.Pick { node: r.node, name: label.hash() })
+        touch(mut v, label, Use { enabled: on, tab: false }, move pick)
         let keys = menu_keys_of(node)
         if !keys.is_empty() { v.describe_help(menu_label(node), spoken_keys(keys)) }
         let flags = (if on { 0u8 } else { ui.DISABLED }) | (if menu_checked(node) { ui.CHECKED } else { 0u8 })
@@ -531,10 +583,11 @@ priv fn drawn_row<Msg: std.Clone>(
     }
     if node is .Header { .. } | .Line { return }
     let still = r.lit && !r.open
+    let name = menu_label(node).hash()
     v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> {
         if !(e.kind is .Move) || still { return .Pass }
         let (x, y) = (e.rect.x + e.x, e.rect.y + e.y)
-        .Send(send(.Point { level: at.level, node: r.node, x, y, next: at.next }))
+        .Send(send(.Point { level: at.level, node: r.node, name, x, y, next: at.next }))
     })
     v.skip_tab()
     v.keep_focus()
