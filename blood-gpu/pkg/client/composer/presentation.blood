@@ -19,7 +19,7 @@ priv fn composer_notice(app: model.window.App) -> Option<Notice> {
     if app.connected {
         if app.state.notice.is_empty() { return .None }
         let recovery = app.state.recovery
-        let action: Option<NoticeAction> = if !app.state.locked && recovery is .Some(r) {
+        let action: Option<NoticeAction> = if !app.state.locked() && recovery is .Some(r) {
             .Some(.Recover(r))
         } else {
             .None

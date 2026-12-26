@@ -184,7 +184,7 @@ priv fn App.sample_branches(app: App) -> Vec<str> {
 
 /// A page that can be read but not answered.
 pub fn App.browsing(app: App) -> bool {
-    if app.connected { app.state.browsing } else { app.current() is .Some(c) && c.archived }
+    if app.connected { app.state.browsing() } else { app.current() is .Some(c) && c.archived }
 }
 pub fn App.can_choose_access(app: App) -> bool {
     if app.connected { app.state.can_choose_access() } else { app.has_project() && !app.browsing() }
@@ -203,7 +203,7 @@ pub fn App.can_choose_location(app: App) -> bool {
 
 /// Whether the draft's account can answer from its host.
 pub fn App.available(app: App) -> bool {
-    if app.connected { return !app.state.locked && (app.state.can_send || app.state.can_decide) }
+    if app.connected { return app.state.can_send() || app.state.can_decide() }
     let identity = app.draft().identity
     let .Some(account) = app.account() else { return false }
     !app.browsing() && account.provider == identity.provider && account.models.contains(identity.model)
@@ -218,11 +218,11 @@ pub fn App.can_send(app: App, text: str) -> bool {
         || !app.permits(app.draft()) {
         return false
     }
-    if app.connected { !app.state.locked && app.state.can_send } else { app.available() }
+    if app.connected { app.state.can_send() } else { app.available() }
 }
 pub fn App.can_stop(app: App) -> bool {
     if app.browsing() || app.busy() || app.phase().can_send() { return false }
-    !app.connected || (!app.state.locked && app.state.can_stop)
+    !app.connected || app.state.can_stop()
 }
 pub fn App.can_retry(app: App) -> bool {
     if app.browsing() || app.busy() || !app.available() || !(app.phase() is .Failed(_)) { return false }
@@ -230,11 +230,10 @@ pub fn App.can_retry(app: App) -> bool {
 }
 pub fn App.can_respond(app: App, allow: bool) -> bool {
     if app.browsing() || app.busy() || !(app.phase() is .Waiting(_)) { return false }
-    if app.connected { !app.state.locked && app.state.can_decide } else { !allow || app.available() }
+    if app.connected { app.state.can_decide() } else { !allow || app.available() }
 }
 fn App.can_answer(app: App) -> bool {
-    app.connected && !app.browsing() && !app.busy() && app.phase() is .Asking(_) && !app.state.locked
-        && app.state.can_decide
+    app.connected && !app.browsing() && !app.busy() && app.phase() is .Asking(_) && app.state.can_decide()
 }
 /// Whether events of this run still count.
 pub fn App.is_running(app: App, thread: model.ThreadId, run: u64) -> bool {

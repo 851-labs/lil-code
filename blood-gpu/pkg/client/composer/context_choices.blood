@@ -18,7 +18,7 @@ priv fn context_choices(app: model.window.App, hidden: Vec<model.ProjectId>) -> 
     if app.selected is .Some(_) || app.browsing() { return .None }
     let draft = app.draft()
     .Some(ContextChoices {
-        key: app.draft_key(), project: project_menu(app, hidden), locked: app.connected && app.state.locked
+        key: app.draft_key(), project: project_menu(app, hidden), locked: app.connected && app.state.locked()
         host: if app.connected { .Mac } else { draft.identity.host }, can_choose_location: app.can_choose_location()
         location: draft.location, branch: draft.branch.clone(), branches: app.branches()
     })

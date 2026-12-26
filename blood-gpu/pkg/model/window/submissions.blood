@@ -91,7 +91,7 @@ fn App.confirmed(mut app: App, ticket: u64, accepted: bool) -> Vec<Effect> {
     if p.ticket != ticket || p.stage != PendingStage.Reviewing { return [] }
     let same = app.selected == p.request.thread && app.state.editor_scope() == p.scope
         && p.approval is .Some(shown) && app.phase() == model.conversation.Phase.Waiting(shown.clone())
-    if !accepted || !same || app.browsing() || app.state.locked {
+    if !accepted || !same || app.browsing() || app.state.locked() {
         app.pending = .None
         return [.Changed]
     }

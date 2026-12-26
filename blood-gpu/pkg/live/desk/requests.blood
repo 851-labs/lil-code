@@ -12,21 +12,21 @@ pub fn live.link.Snapshot.job(
     let thread = request.thread.clone() ?? model.ThreadId {}
     if thread != scope.selected || !(w.phase is .Ready) { fail .Changed }
     let shown = w.show(scope, now)
-    if shown.browsing { fail .Changed }
+    if shown.browsing() { fail .Changed }
     match request.action {
         .Submit(draft) => {
             let retries = scope.unconfirmed && shown.recovery == .Some(.Retry)
-            if !shown.can_send && !retries { fail .Denied }
+            if !shown.can_send() && !retries { fail .Denied }
             w.submission(ticket, thread, draft, scope)?
         }
         .Stop => {
             let .Some(t) = w.thread(thread) else { fail .Changed }
-            if !shown.can_stop { fail .Denied }
+            if !shown.can_stop() { fail .Denied }
             .Stop { ticket, turn: live.sync.Receipt { thread_id: t.thread_id.clone(), turn_id: t.turn_id.clone() } }
         }
         .Decide { approval, details, allow } => {
             let .Some(page) = w.transcripts.get_view(thread) else { fail .Changed }
-            if !shown.can_decide { fail .Denied }
+            if !shown.can_decide() { fail .Denied }
             let review = page.review(shown.subscription, now)
             if !review.still_shows(details, now) || !(review.approval is .Some(a) && a.approval_id == approval) {
                 fail .Changed
@@ -37,7 +37,7 @@ pub fn live.link.Snapshot.job(
             }
         }
         .Answer { question, answers } => {
-            if !shown.can_decide { fail .Denied }
+            if !shown.can_decide() { fail .Denied }
             if !(w.questions.get_view(thread) is .Some(q) && q.question_id == question && q.expires_at > now) {
                 fail .Changed
             }

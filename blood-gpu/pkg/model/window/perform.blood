@@ -13,7 +13,7 @@ priv fn Action.waits_for_unlock(action: Action) -> bool {
 }
 
 pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
-    if app.connected && app.state.locked && action.waits_for_unlock() { return [] }
+    if app.connected && app.state.locked() && action.waits_for_unlock() { return [] }
     match move action {
         .Receive { thread, run, event } => app.hear(thread, run, move event)
         .Confirmed { ticket, accepted } => app.confirmed(ticket, accepted)
@@ -112,7 +112,7 @@ priv fn App.set_draft(mut app: App, move draft: model.conversation.Draft) -> Vec
     if app.browsing() { return [] }
     let effects: Vec<Effect> = [.Changed]
     if app.connected {
-        if app.state.locked {
+        if app.state.locked() {
             // While an account or folder is being checked, only the text of a new conversation can change.
             if !app.state.accepts_draft_edits() || app.selected is .Some(_) { return [] }
             draft = model.conversation.Draft { text: draft.text.clone(), ..app.fresh.clone() }

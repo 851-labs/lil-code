@@ -34,9 +34,13 @@ fn SampleWorkspace.snapshot(
     let waiting = state.threads.find_index({ t =>
         state.selected == .Some(t.id.clone()) && t.status is .Approval { .. }
     }) is .Some(_)
-    state.can_decide = waiting
-    state.can_send = !waiting && state.has_account()
-    state.browsing = false
+    state.mode = if waiting {
+        .Open(.Turn { stop: false, decide: true })
+    } else if state.has_account() {
+        .Open(.Send)
+    } else {
+        .Open(.Nothing)
+    }
     let archived = state.selected is .Some(open) && directory.entry(open) is .Some(entry) && entry.archived
     state.directory = .Some(move directory)
     if archived { state.show_archived_conversation() }

@@ -100,10 +100,10 @@ test "a window takes the first account, reads its drafts, and only then accepts 
     let window = d.open(.None)
     let p = Played { app: new_app() }
     d.play(window, mut p, [])
-    assert p.app.state.locked && p.errands.is_empty()
+    assert p.app.state.locked() && p.errands.is_empty()
     let _ = d.hear(.Snapshot(snapshot()?))
     d.play(window, mut p, [])
-    assert !p.app.state.locked && p.app.state.account_id == .Some(.new("work")) && p.app.drafts.persistent
+    assert !p.app.state.locked() && p.app.state.account_id == .Some(.new("work")) && p.app.drafts.persistent
         && !p.app.drafts.session.is_empty()
 }
 
@@ -131,7 +131,7 @@ test "drafts that were read for another client are not shown" {
         let _ = d.bind(window, mut p.app, loaded)
         let (state, _) = d.show(window, p.app, 0)
         let _ = p.app.apply(move state)
-        assert p.app.state.locked == (scope.client == "c")
+        assert p.app.state.locked() == (scope.client == "c")
         assert p.app.drafts.input(.None).text == (if scope.client == "c" { "" } else { "d" })
     }
 }
@@ -271,12 +271,12 @@ test "a window waits while a folder is added, then goes there with its text" {
     let asked = d.handle(window, mut p.app, .Send(.AddProject), 0)
     assert asked.rest is .Some(.Send(.AddProject))
     d.play(window, mut p, [])
-    assert p.app.state.choosing_project && p.app.state.locked
+    assert p.app.state.mode == .ChoosingProject
     // A second picker can't open, and a cancelled one changes nothing.
     assert d.handle(window, mut p.app, .Send(.AddProject), 0).rest is .None
     assert d.picked(window, .None).is_empty()
     d.play(window, mut p, [])
-    assert !p.app.state.locked && !p.app.state.choosing_project
+    assert p.app.state.mode is .Open(_)
 
     let _ = d.handle(window, mut p.app, .Send(.AddProject), 0)
     let errands = d.picked(window, .Some("/code"))
@@ -284,7 +284,7 @@ test "a window waits while a folder is added, then goes there with its text" {
     if errands.len() == 1 && errands[0] is .Arrange { ticket: own, job: .AddProject("/code") } { ticket = own }
     let _ = d.hear(.Setup { ticket, answer: .Project { id: model.ProjectId.new("p") } })
     d.play(window, mut p, [])
-    assert p.app.state.choosing_project
+    assert p.app.state.mode == .ChoosingProject
     let _ = d.hear(.Snapshot(live.link.Snapshot {
         projects: [live.sync.ProjectRecord {
             project_id: model.ProjectId.new("p"), name: "code", path: .Some("/code"), trusted: true
@@ -297,7 +297,7 @@ test "a window waits while a folder is added, then goes there with its text" {
     d.play(window, mut p, [])
     assert p.app.state.project_id == .Some(.new("p")) && p.app.state.project_available
         && p.app.state.project_binding == "1:2"
-    assert !p.app.state.choosing_project && p.app.drafts.input(.None).text == "unsent"
+    assert p.app.state.mode is .Open(_) && p.app.drafts.input(.None).text == "unsent"
 }
 
 test "a folder the server refuses leaves the window where it was, with the reason" {
@@ -310,7 +310,7 @@ test "a folder the server refuses leaves the window where it was, with the reaso
     })
     assert told.view_of().any({ t => t is .Notice { window: to, text } && to == window && text.starts_with("Choose an accessible") })
     d.play(window, mut p, [])
-    assert !p.app.state.locked && p.app.state.project_id is .None
+    assert !p.app.state.locked() && p.app.state.project_id is .None
 }
 
 test "a replaced folder can’t be worked in" {

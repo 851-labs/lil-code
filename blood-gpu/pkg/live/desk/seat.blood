@@ -81,7 +81,7 @@ pub fn changes_view(action: model.window.Action, had_problem: bool) -> bool {
 pub fn Desk.show(
     mut d: Desk, window: live.WindowId, app: model.window.App, now: u64
 ) -> (model.workspace.ConnectedState, Vec<Errand>) {
-    let .Some(i) = d.index(window) else { return (model.workspace.ConnectedState { locked: true }, []) }
+    let .Some(i) = d.index(window) else { return (model.workspace.ConnectedState { mode: .Locked }, []) }
     let errands = d.arrive(i, app)
     errands.append_move(d.settle_in(i))
     let seat = d.windows[i].clone()
@@ -94,15 +94,11 @@ pub fn Desk.show(
     let state = d.view.show(scope, now)
     d.project_edits(mut state)
     if seat.is_moving() {
-        state.locked = true
-        state.can_send = false
+        state.mode = .Locked
     } else if seat.choosing {
-        state.choosing_project = true
-        state.locked = true
+        state.mode = .ChoosingProject
     } else if seat.connecting is .Some(provider) {
-        state.connecting_to = .Some(provider)
-        state.locked = true
-        state.can_send = false
+        state.mode = .Connecting(provider)
     } else if seat.trouble is .Some(trouble) && state.recovery != Option.Some(model.workspace.Recovery.Reconnect) {
         let (text, recovery) = trouble.notice()
         state.notice = text

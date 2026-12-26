@@ -36,7 +36,8 @@ priv fn SampleWorkspace.start(
     let state = model.workspace.ConnectedState {
         project: "No project", provider: account.provider.clone(), account_id: account.id.known()
         account_name: account.name.clone()
-        subscription: account.subscription, can_send: !account.id.is_empty(), harnesses: sample_harnesses()
+        subscription: account.subscription, mode: .Open(if account.id.is_empty() { .Nothing } else { .Send })
+        harnesses: sample_harnesses()
         fresh_identity: w.next_id("draft")
     }
     if project is .Some(folder) {

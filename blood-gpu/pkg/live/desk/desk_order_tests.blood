@@ -54,7 +54,7 @@ priv fn Floor.draw(mut f: Floor) {
         let .Some(i) = f.at(a.id) else { continue }
         let s = f.windows[i].app.state.clone()
         let own = a.bound is .Some(scope) && scope.account.known() == s.account_id
-        f.check(s.locked || s.selected is .Some(_) || own, "a window shows drafts of another account")
+        f.check(s.locked() || s.selected is .Some(_) || own, "a window shows drafts of another account")
     }
 }
 priv fn Floor.run(mut f: Floor, move errands: Vec<Errand>) {
@@ -276,5 +276,5 @@ test "whatever order the answers come in, no text is lost, sent twice or left wa
     }
     assert f.wrong == "" && f.is_quiet() && f.desk.waiting.is_empty()
     for text in f.texts { assert f.keeps(text) }
-    for w in f.windows { assert !w.app.busy() && !w.app.state.locked && !w.app.drafts.busy() }
+    for w in f.windows { assert !w.app.busy() && !w.app.state.locked() && !w.app.drafts.busy() }
 }

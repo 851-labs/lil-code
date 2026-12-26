@@ -92,7 +92,7 @@ fn Desk.answered(mut d: Desk, ticket: live.Ticket) -> Option<Waiting> {
 /// The model of a window that has nothing to show yet. Its editor opens once `bind` gives it drafts.
 pub fn new_app() -> model.window.App {
     let app = model.window.App.connect(
-        model.workspace.ConnectedState { locked: true }
+        model.workspace.ConnectedState { mode: .Locked }
         model.window.WindowDrafts.new(model.workspace.SavedWindow {}, false)
     )
     app.reviews_decisions = true

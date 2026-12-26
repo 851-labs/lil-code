@@ -3,7 +3,7 @@ namespace model.window
 fn page(text: str) -> model.workspace.ConnectedState {
     model.workspace.ConnectedState {
         project: "Example", provider: .Other("Test"), account_id: .Some(.new("account")), account_name: "Work"
-        project_id: .Some(.new("project")), can_send: true, initial_model: text.clone()
+        project_id: .Some(.new("project")), mode: .Open(.Send), initial_model: text.clone()
     }
 }
 fn typed(text: str) -> model.workspace.SavedWindow {
@@ -67,7 +67,7 @@ test "a stale reply keeps its text and asks for access again" {
 test "a decision is confirmed once, for exactly the request shown" {
     let state = page("")
     state.threads = [waiting_row("echo café")]
-    state.can_decide = true
+    state.mode = .Open(.Turn { stop: false, decide: true })
     let app = App.connect(
         state.clone(), WindowDrafts.new(model.workspace.SavedWindow { selected: .Some(.new("one")) }, false)
     )
@@ -110,7 +110,7 @@ test "a failed save sends nothing, and saving again doesn't retry" {
     assert writes(app.perform(.Saved { ok: true })) == "" && !app.drafts.problem
 
     let _ = app.apply(model.workspace.ConnectedState {
-        recovery: .Some(.Retry), can_send: false, initial_model: "Other", ..state
+        recovery: .Some(.Retry), mode: .Open(.Nothing), initial_model: "Other", ..state
     })
     let _ = app.perform(.RetryPending)
     let (ticket, again) = sent(app.perform(.Saved { ok: true }))
@@ -199,7 +199,7 @@ test "an unconfirmed message keeps its request for a retry" {
 test "an answer goes only to the question on show" {
     let question = model.samples.sample_question()
     let asking = model.workspace.ConnectedState {
-        can_send: false, can_decide: true, selected: .Some(.new("t"))
+        mode: .Open(.Turn { stop: false, decide: true }), selected: .Some(.new("t"))
         threads: [model.workspace.ConversationRow {
             id: .new("t"), title: "T", model: "", status: .Question(question.clone())
         }]

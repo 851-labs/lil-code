@@ -18,51 +18,51 @@ priv fn open() -> WindowScope { WindowScope { selected: model.ThreadId.new("t") 
 
 test "a finished conversation can be continued, a running one stopped" {
     let done = in_state("completed")?.show(open(), 65_000)
-    assert done.can_send && !done.can_stop && done.has_older && done.notice.is_empty()
+    assert done.can_send() && !done.can_stop() && done.has_older && done.notice.is_empty()
     assert done.threads[0].messages.len() == 2 && done.threads[0].head_turn_id == Option.Some(model.TurnId.new("u2"))
         && done.threads[0].age == "1m"
     let running = in_state("running")?.show(open(), 0)
-    assert !running.can_send && running.can_stop && running.threads[0].status is .Working
+    assert !running.can_send() && running.can_stop() && running.threads[0].status is .Working
     let failed = in_state("failed")?.show(open(), 0)
-    assert failed.can_send && failed.threads[0].messages[2] is .Notice { id, .. } && id == "turn/u2"
+    assert failed.can_send() && failed.threads[0].messages[2] is .Notice { id, .. } && id == "turn/u2"
 }
 
 test "an unknown state allows nothing" {
     let s = in_state("dreaming")?.show(open(), 0)
-    assert !s.can_send && !s.can_stop && !s.can_decide && s.notice == "Unrecognized server state"
+    assert !s.can_send() && !s.can_stop() && !s.can_decide() && s.notice == "Unrecognized server state"
 }
 
 test "nothing can be sent on what is out of date" {
     let w = in_state("completed")?
     w.threads[0].turn_id = model.TurnId.new("u3")
-    assert !w.show(open(), 0).can_send
+    assert !w.show(open(), 0).can_send()
     w = in_state("completed")?
     w.phase = .Retrying { failure: .Offline }
     let s = w.show(open(), 0)
-    assert !s.can_send && s.recovery == .Some(.Reconnect) && s.threads[0].messages.len() == 2
+    assert !s.can_send() && s.recovery == .Some(.Reconnect) && s.threads[0].messages.len() == 2
     w.phase = .Retrying { failure: live.service.setup(.Settings) }
     assert w.show(open(), 0).recovery == .Some(.Setup)
 }
 
 test "a draft of a missing conversation never becomes a new prompt" {
     let s = in_state("completed")?.show(WindowScope { selected: model.ThreadId.new("gone") }, 0)
-    assert s.threads[0].id.text == "gone" && !s.can_send && s.recovery == .Some(.Refresh)
+    assert s.threads[0].id.text == "gone" && !s.can_send() && s.recovery == .Some(.Refresh)
 }
 
 test "an unconfirmed message can only be retried" {
     let s = in_state("completed")?.show(WindowScope { unconfirmed: true, ..open() }, 0)
-    assert !s.can_send && s.recovery == .Some(.Retry)
+    assert !s.can_send() && s.recovery == .Some(.Retry)
 }
 
 test "a new conversation needs an account" {
     let w = in_state("completed")?
-    assert !w.show(WindowScope {}, 0).can_send
+    assert !w.show(WindowScope {}, 0).can_send()
     w.accounts = [live.sync.AccountRecord {
         account_id: model.AccountId.new("a"), name: "Work", agent: "codex", provider: "openai", auth: "subscription"
         credential_status: "localLogin"
     }]
     let s = w.show(WindowScope { account: model.AccountId.new("a") }, 0)
-    assert s.can_send && s.provider == .Tool(.Codex) && s.subscription && !s.accounts[0].needs_connection
+    assert s.can_send() && s.provider == .Tool(.Codex) && s.subscription && !s.accounts[0].needs_connection
     // Another account's conversation is only a title until the window moves there.
     assert s.threads[0].owner is .Some(_) && s.threads[0].messages.is_empty() && s.directory is .Some(d)
         && d.entries.len() == 1
@@ -72,7 +72,7 @@ test "conversations of other devices are readable only" {
     let w = in_state("completed")?
     w.device_id = "here"
     let s = w.show(open(), 0)
-    assert !s.can_send && s.browsing
+    assert !s.can_send() && s.browsing()
     assert w.directory().entries[0].host == "Host 1" && !w.directory().entries[0].can_resume
 }
 

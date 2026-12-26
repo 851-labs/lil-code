@@ -32,7 +32,7 @@ priv fn answerable(app: model.window.App) -> bool {
     if app.phase() is .Failed(_) {
         app.can_retry()
     } else if app.connected {
-        app.state.can_decide
+        app.state.can_decide()
     } else {
         app.available()
     }

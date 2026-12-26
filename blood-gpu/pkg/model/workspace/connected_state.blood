@@ -56,6 +56,26 @@ pub struct ConversationRow {
 
 @derive(Eq) pub struct WindowNotice { pub text: str, pub action: Option<Recovery> = .None }
 
+/// What can be done in a window now.
+@derive(Copy, Eq) pub enum EditorMode {
+    Open(Offer)
+    /// A conversation to read. The window can still navigate, scroll, search and load earlier messages.
+    Reading
+    /// This provider is being verified. Until it is, only the unsent draft can change.
+    Connecting(model.accounts.LocalProvider)
+    /// The person is choosing a folder, or the server is taking it in. Only the unsent draft can change.
+    ChoosingProject
+    /// The window waits for its drafts, and nothing can change.
+    Locked
+}
+/// What the server takes from the open conversation.
+@derive(Copy, Eq) pub enum Offer {
+    Nothing
+    Send
+    /// A turn runs. With `decide` its request or question can be answered.
+    Turn { stop: bool, decide: bool }
+}
+
 pub struct ConnectedState {
     pub project: str = ""
     pub provider: model.accounts.Provider = model.accounts.Provider.Other("")
@@ -75,34 +95,30 @@ pub struct ConnectedState {
     /// credential and never leaves the app.
     pub authorization_id: str = ""
     pub can_request_approval: bool = false
-    /// A read-only page can still navigate, scroll, search and load earlier messages.
-    pub browsing: bool = false
     pub threads: Vec<ConversationRow> = []
     pub selected: Option<model.ThreadId> = .None
     pub fresh: model.conversation.Input = model.conversation.Input {}
     /// Shared only across an explicit move of the same unsent draft.
     pub fresh_identity: str = ""
     pub branches: Vec<str> = []
-    pub can_send: bool = false
-    pub can_stop: bool = false
-    /// Also whether a question can be answered.
-    pub can_decide: bool = false
     pub has_older: bool = false
-    /// The provider being verified. Until it is, only the unsent draft can change.
-    pub connecting_to: Option<model.accounts.LocalProvider> = .None
-    pub choosing_project: bool = false
-    pub locked: bool = false
+    pub mode: EditorMode = EditorMode.Open(.Nothing)
     pub notice: str = ""
     pub recovery: Option<Recovery> = .None
 }
 
-pub fn ConnectedState.connecting(s: ConnectedState) -> bool { s.connecting_to is .Some(_) }
+pub fn ConnectedState.connecting(s: ConnectedState) -> bool { s.mode is .Connecting(_) }
+/// Whether the workspace is still checking an account or folder, or reading the drafts.
+pub fn ConnectedState.locked(s: ConnectedState) -> bool { s.mode is .Connecting(_) | .ChoosingProject | .Locked }
+pub fn ConnectedState.browsing(s: ConnectedState) -> bool { s.mode is .Reading }
+pub fn ConnectedState.can_send(s: ConnectedState) -> bool { s.mode is .Open(.Send) }
+pub fn ConnectedState.can_stop(s: ConnectedState) -> bool { s.mode is .Open(.Turn { stop, .. }) && stop }
+/// Also whether a question can be answered.
+pub fn ConnectedState.can_decide(s: ConnectedState) -> bool { s.mode is .Open(.Turn { decide, .. }) && decide }
 pub fn ConnectedState.has_account(s: ConnectedState) -> bool { s.account_id is .Some(_) && !s.connecting() }
-pub fn ConnectedState.accepts_draft_edits(s: ConnectedState) -> bool {
-    !s.locked || s.connecting() || s.choosing_project
-}
+pub fn ConnectedState.accepts_draft_edits(s: ConnectedState) -> bool { !(s.mode is .Locked) }
 pub fn ConnectedState.can_choose_access(s: ConnectedState) -> bool {
-    s.project_id is .Some(_) && s.project_available && !s.locked && !s.browsing
+    s.project_id is .Some(_) && s.project_available && s.mode is .Open(_)
 }
 pub fn ConnectedState.subscription_name(s: ConnectedState) -> str {
     let provider = s.provider.title()
@@ -110,10 +126,7 @@ pub fn ConnectedState.subscription_name(s: ConnectedState) -> str {
 }
 
 pub fn ConnectedState.show_archived_conversation(mut s: ConnectedState) {
-    s.browsing = true
-    s.can_send = false
-    s.can_stop = false
-    s.can_decide = false
+    s.mode = .Reading
     s.notice = "Archived conversation"
     s.recovery = .None
 }

@@ -169,7 +169,7 @@ fn App.ask(mut app: App, move choice: Choice) -> Vec<Effect> {
         .Account(id) => {
             let .Some(i) = app.state.accounts.find_index { a => a.id == id } else { return [] }
             let again = app.state.accounts[i].needs_connection || app.state.recovery is .Some(_)
-            if app.state.browsing || app.state.connecting() || (app.state.account_id == .Some(id.clone()) && !again) {
+            if app.state.browsing() || app.state.connecting() || (app.state.account_id == .Some(id.clone()) && !again) {
                 return []
             }
             .ChooseAccount(id)

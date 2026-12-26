@@ -90,9 +90,9 @@ priv fn profile_of(app: model.window.App) -> str {
 }
 /// Whether sections, pins and the archive can change now.
 priv fn can_organize(app: model.window.App) -> bool {
-    !app.connected || (!app.state.locked && app.state.directory is .Some(_))
+    !app.connected || (!app.state.locked() && app.state.directory is .Some(_))
 }
-priv fn locked(app: model.window.App) -> bool { app.connected && app.state.locked }
+priv fn locked(app: model.window.App) -> bool { app.connected && app.state.locked() }
 priv fn thread_key(id: model.ThreadId) -> str { model.window.SidebarItem.Thread(id.clone()).key() }
 
 /// Works the rows out again and shows them. Scrolls to the conversation that was moved, or to the one that

@@ -44,7 +44,7 @@ test "Only visible billing sources can be chosen, and stale choices are ignored"
     let reconnect = composer_choices(app).harness
     assert reconnect.items()[0].option.detail == "Reconnect · Subscription"
     assert harness_action(app, "a", reconnect) is .Some(_)
-    app.state.locked = true
+    app.state.mode = .Locked
     assert harness_action(app, "b", reconnect) is .None
     assert harness_action(app, "b", composer_choices(app).harness) is .None
 }
@@ -63,9 +63,9 @@ test "The project menu tells same-named folders apart and keeps hidden ones out"
     assert shorter.project.management() is .Some(rows) && rows.find_index({ r => r.title == "Show Notes" }) is .Some(_)
     assert project_action(app, "folder:two", original, hidden) is .None
     assert project_action(app, "folder:two", shorter, hidden) is .None
-    app.state.locked = true
+    app.state.mode = .Locked
     assert toggled_projects(app, "folder:two", shorter, hidden).len() == 1
-    app.state.locked = false
+    app.state.mode = .Open(.Nothing)
     assert toggled_projects(app, "folder:two", shorter, hidden).is_empty()
     assert project_action(app, "folder:two", original, no_projects()) is .Some(.Choose(.Project(.Some(id)))) && id.text == "two"
 }
@@ -90,7 +90,7 @@ test "Recovery is checked again when a window becomes locked" {
     app.state.recovery = .Some(.Reconnect)
     assert follow_notice(app, shown) == NoticeStep.Ignore
     app.state.recovery = .Some(.Refresh)
-    app.state.locked = true
+    app.state.mode = .Locked
     assert follow_notice(app, shown) == NoticeStep.Ignore
     assert composer_notice(app) is .Some(locked) && locked.action is .None
 }

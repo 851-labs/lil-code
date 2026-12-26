@@ -46,11 +46,10 @@ test "a snapshot keeps the window's own text and selection" {
 
 test "while an account is checked, only the text of a new message changes" {
     let state = page("")
-    state.locked = true
-    state.connecting_to = .Some(.Codex)
+    state.mode = .Connecting(.Codex)
     let app = App.connect(state.clone(), WindowDrafts.new(typed("Hi"), false))
     let _ = app.perform(.Write("Hi there"))
     assert app.draft().text == "Hi there" && app.perform(.Access(.ReadOnly)).is_empty() && app.perform(.Send).is_empty()
-    let _ = app.apply(model.workspace.ConnectedState { connecting_to: .None, ..state })
+    let _ = app.apply(model.workspace.ConnectedState { mode: .Locked, ..state })
     assert app.perform(.Write("Lost")).is_empty() && app.draft().text == "Hi there"
 }

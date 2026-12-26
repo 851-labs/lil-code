@@ -210,7 +210,7 @@ priv fn live.link.Snapshot.permit(
         .Ready => {
             if !s.project_available { ("Project unavailable · Review setup", .Some(.Setup)) }
             else if scope.selected.is_empty() {
-                s.can_send = s.account_id is .Some(_) && w.offers("thread.start")
+                if s.account_id is .Some(_) && w.offers("thread.start") { s.mode = .Open(.Send) }
                 if s.account_id is .None {
                     ("Add an account to start a conversation", .Some(.Setup))
                 } else {
@@ -224,7 +224,7 @@ priv fn live.link.Snapshot.permit(
     if s.notice.is_empty() && scope.unconfirmed {
         s.notice = "Message unconfirmed · Retry the same request"
         s.recovery = .Some(.Retry)
-        s.can_send = false
+        if s.can_send() { s.mode = .Open(.Nothing) }
     }
 }
 
@@ -242,7 +242,7 @@ priv fn live.link.Snapshot.permit_open(
         return (s.notice.clone(), .None)
     }
     if t.owner_id != w.device_id || t.is_imported() {
-        s.browsing = true
+        s.mode = .Reading
         return ("This conversation is read-only", .None)
     }
     // The list and the page were read at different moments. Act only on a state both agree on.
@@ -250,22 +250,23 @@ priv fn live.link.Snapshot.permit_open(
         return ("Loading messages…", .Some(.Refresh))
     }
     match t.state() {
-        .Running => { s.can_stop = w.offers("turn.cancel") }
+        .Running => { s.mode = .Open(.Turn { stop: w.offers("turn.cancel"), decide: false }) }
         .Stopping => return ("Stopping…", .None)
         .Unknown => return ("Unrecognized server state", .Some(.Refresh))
         .Waiting => {
-            s.can_stop = w.offers("turn.cancel")
+            let stop = w.offers("turn.cancel")
+            s.mode = .Open(.Turn { stop, decide: false })
             if w.questions.get_view(id) is .Some(q) {
                 let refusal = q.refusal(page.thread, now)
                 if !refusal.is_empty() { return (refusal, .Some(.Refresh)) }
-                s.can_decide = w.offers(live.sync.ANSWER) && w.offers(live.sync.SKIP)
+                s.mode = .Open(.Turn { stop, decide: w.offers(live.sync.ANSWER) && w.offers(live.sync.SKIP) })
                 return ("", .None)
             }
             let shown = page.review(s.subscription, now)
             if !shown.refusal.is_empty() { return (shown.refusal.clone(), .Some(.Refresh)) }
-            s.can_decide = s.can_request_approval
+            s.mode = .Open(.Turn { stop, decide: s.can_request_approval })
         }
-        .Completed | .Failed | .Cancelled | .Interrupted => { s.can_send = w.offers("turn.start") }
+        .Completed | .Failed | .Cancelled | .Interrupted => { if w.offers("turn.start") { s.mode = .Open(.Send) } }
     }
     ("", .None)
 }

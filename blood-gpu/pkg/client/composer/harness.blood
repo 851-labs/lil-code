@@ -31,7 +31,8 @@ priv fn harness_face(app: model.window.App) -> HarnessFace {
         let state: view model.workspace.ConnectedState = app.state
         return HarnessFace {
             is_sample: false, selected: if state.has_account() { state.account_id.clone() } else { .None }
-            pinned, enabled: !state.locked && !state.browsing && !state.connecting(), connecting_to: state.connecting_to
+            pinned, enabled: state.mode is .Open(_)
+            connecting_to: if state.mode is .Connecting(tool) { .Some(tool) } else { .None }
             name: state.account_name.clone(), provider: state.provider.clone(), subscription: state.subscription
             model: app.draft().identity.model.clone()
         }

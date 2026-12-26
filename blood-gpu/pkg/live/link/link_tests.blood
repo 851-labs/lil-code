@@ -100,7 +100,7 @@ priv fn use_link(l: Link) needs { Bell } fails { live.service.Failure } {
 
     let scope = live.desk.WindowScope { selected: thread.clone() }
     let shown = done.show(scope, 0)
-    assert shown.can_send && shown.threads[0].messages.len() >= 2
+    assert shown.can_send() && shown.threads[0].messages.len() >= 2
     let draft = model.workspace.SavedDraft {
         text: "again"
         request: .Some(model.workspace.SavedRequest {
