@@ -24,6 +24,8 @@ struct World {
     /// Calls that run now, and the most that ever ran at once.
     running: u64 = 0
     busiest: u64 = 0
+    /// How long a sign-in takes to end after it was stopped.
+    parting_ms: i64 = 0
     /// Calls that arrived to make a section.
     made: u64 = 0
 }
@@ -117,11 +119,12 @@ priv fn World.page(w: World) -> live.sync.Transcript fails { std.json.Bad } {
 }
 
 /// A sign-in that nobody completes: it lasts until it is stopped.
-layer PlayedBrowser: live.accounts.Browser needs { std.tasks.Tasks } {
+layer PlayedBrowser: live.accounts.Browser needs { std.tasks.Tasks, Play } {
     fn sign_in(
         l: live.accounts.Login, files: live.service.LocalFiles, stop: () -> bool
     ) -> live.accounts.SignInEnd {
         while !stop() { std.tasks.sleep(std.time.millis(100)) ?? return .Cancelled }
+        std.tasks.sleep(std.time.millis(Play.look().parting_ms)) ?? ()
         .Cancelled
     }
 }

@@ -103,22 +103,22 @@ enum SignInNote {
     Start { ticket: u64, provider: model.accounts.LocalProvider, program: str }
     Cancel { ticket: u64 }
     /// The app quits: ends everything and says so.
-    Settle
+    Settle { round: u64 }
 }
-@derive(Copy, Eq) enum Halt { No, One, All }
+@derive(Copy, Eq) enum Halt { No, One, All { round: u64 } }
 
 /// Runs one sign-in after the other until the link is closed. `ended` gets each end with its ticket.
 fn live.sync.LinkConfig.sign_in(
     s: live.sync.LinkConfig
     asked: std.sync.Channel<SignInNote>
-    settled: std.sync.Sink<u64>
+    settled: std.sync.Sink<live.sync.Settled>
     ended: |u64, SignInEnd| -> () from { ended }
 ) needs { live.sync.Host, Browser } {
     let next: Vec<SignInNote> = []
     loop {
         let note = next.try_remove(0) ?? asked.recv() ?? return
         match note {
-            .Settle => { let _ = settled.try_send(1) }
+            .Settle { round } => report(settled, round)
             // It has ended by itself.
             .Cancel(_) => ()
             .Start { ticket, provider, program } => {
@@ -135,19 +135,24 @@ fn live.sync.LinkConfig.sign_in(
                     } }
                 } else { SignInEnd.Failed }
                 ended(ticket, end)
-                if halt is .All { let _ = settled.try_send(1) }
+                if halt is .All { round } { report(settled, round) }
             }
         }
     }
 }
+/// Nobody is told when the other end is gone: then the app has quit.
+priv fn report(settled: std.sync.Sink<live.sync.Settled>, round: u64) {
+    let _ = settled.try_send(live.sync.Settled { worker: .SignIns, round })
+}
+
 /// What a note means for the sign-in that runs now. Others wait for their turn.
 priv fn heed(note: SignInNote, ticket: u64, halt: Halt, mut next: Vec<SignInNote>) -> Halt {
     match note {
-        .Settle => {
+        .Settle { round } => {
             next.clear()
-            .All
+            .All { round }
         }
-        .Cancel { ticket: which } if which == ticket => if halt is .All { .All } else { .One }
+        .Cancel { ticket: which } if which == ticket => if halt is .All { .. } { halt } else { .One }
         .Cancel { ticket: which } => {
             next.retain { n => !(n is .Start { ticket: t, .. } && t == which) }
             halt

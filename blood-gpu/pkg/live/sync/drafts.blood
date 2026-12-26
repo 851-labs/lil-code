@@ -22,8 +22,12 @@ const DRAFTS_LIMIT: u64 = 67_108_864
 enum DraftNote {
     Load { ticket: u64, scope: DraftScope }
     Save { ticket: u64, scope: DraftScope, window: model.workspace.SavedWindow }
-    Settle
+    Settle { round: u64 }
 }
+
+/// The worker has done all it was asked before the call of `Link.settle` with this number.
+@derive(Copy, Eq) struct Settled { worker: Worker, round: u64 }
+@derive(Copy, Eq) enum Worker { Drafts, SignIns }
 
 /// What a window starts with after it moved to `scope`.
 pub struct LoadedDrafts {

@@ -157,20 +157,7 @@ pub fn AccountSetup.selection(s: AccountSetup) -> Option<AccountChoice> {
     })
 }
 
-/// Whether an action counts now. Reports, and what stops or replaces the work, check that themselves.
-priv fn AccountSetup.takes(s: AccountSetup, action: SetupAction) -> bool {
-    match action {
-        .Loading(_) | .Found { .. } | .Accounts(_) | .SignInRequired(_) | .FinishedSignIn(_) | .Error(_) | .Stopped
-        | .Provider(_) | .ApiBilling | .CancelSignIn => true
-        .Back | .Connect | .SignIn => s.is_ready()
-        // The form is out of sight while a sign-in is offered.
-        .Executable { .. } | .InstallGuide | .CheckAgain | .LoadAccounts | .AddAccount | .Account(_) | .Model(_)
-        | .Allow(_) => s.work is .Idle
-    }
-}
-
 pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Option<SetupEffect> {
-    if !s.takes(action) { return .None }
     match move action {
         // Reports from the workspace.
         .Loading(step) => {
@@ -228,7 +215,13 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Op
             s.work = .SignIn(.Cancelling)
             .Some(.CancelSignIn)
         }
-        // The buttons.
+        other => if s.is_ready() { s.perform_idle(move other) } else { .None }
+    }
+}
+
+/// Actions that wait until nothing else is running.
+priv fn AccountSetup.perform_idle(mut s: AccountSetup, move action: SetupAction) -> Option<SetupEffect> {
+    match move action {
         .Back => {
             if !s.needs_sign_in() { return .Some(.Dismiss) }
             let provider = s.provider
@@ -248,7 +241,13 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Op
             s.clear_error()
             .Some(.SignIn(choice))
         }
-        // The form.
+        other => if s.needs_sign_in() { .None } else { s.edit(move other) }
+    }
+}
+
+/// Changes to the form.
+priv fn AccountSetup.edit(mut s: AccountSetup, move action: SetupAction) -> Option<SetupEffect> {
+    match move action {
         .Executable { provider, path } => {
             if s.provider != provider { return .None }
             set_tool(mut s.choices, provider, path)
@@ -291,6 +290,7 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Op
             s.allow(allowed)
             .None
         }
+        _ => .None
     }
 }
 

@@ -43,14 +43,14 @@ priv fn shows(w: Snapshot, revision: u64) -> bool {
 /// What `play` returns is judged outside, because an assertion can't cross into a task.
 priv fn rehearse<T: std.Portable>(
     seed: u64
-    play: Ends -> Result<T, live.service.Failure>
+    play: |mut Ends| -> Result<T, live.service.Failure>
 ) -> T needs { Rehearsed } fails { live.service.Failure } {
     std.tasks.fiber_seed(seed)
     let (near, line) = open_ends()
     let played = scope {
         let work = fork { serve(line, config()) }
         defer std.tasks.Task.cancel(move work)
-        play(near)
+        play(mut near)
     }
     close(move near, move line)
     played?
@@ -152,7 +152,9 @@ test "a link that closes during a read doesn’t wait for it" (seed: u64) {
 }
 
 /// Quits with a sign-in open, commands under way and drafts to save.
-priv fn quit_at_work(l: Ends) -> (bool, Vec<Update>) needs { std.tasks.Tasks, Play } fails { live.service.Failure } {
+priv fn quit_at_work(
+    mut l: Ends
+) -> (bool, Vec<Update>) needs { std.tasks.Tasks, std.sys.Clock, Play } fails { live.service.Failure } {
     l.begin()?
     Play.change() { w => w.delay_ms = 60_000 }
     tell(l.sign_ins, live.accounts.SignInNote.Start { ticket: 1, provider: .Claude, program: "/claude" })
@@ -171,12 +173,33 @@ priv fn nowhere() -> live.sync.DraftScope { live.sync.DraftScope { device: "d", 
 
 test "quitting ends a sign-in, keeps every draft and starts no command that still waited" (seed: u64) {
     provide { Rehearsal } {
-        let (settled, updates) = rehearse<(bool, Vec<Update>)>(seed) { l => try quit_at_work(l) }?
+        let (settled, updates) = rehearse<(bool, Vec<Update>)>(seed) { l => try quit_at_work(mut l) }?
         assert settled && updates.view_of().any({ u => u is .SignIn { ticket: 1, end: .Cancelled } })
         for i in 0..5 { assert updates.view_of().any({ u => u is .Saved { ticket, ok: true } && ticket == 20 + i }) }
         assert live.sync.load_drafts("/app/drafts", nowhere())?.windows[0].fresh.text == "draft 4"
         // The one under way is asked for once more, as always when an answer is lost.
         assert Play.look().made == 2
+    }
+}
+
+/// Quits twice, each time with a sign-in that takes longer to end than the app waits. The first one
+/// has ended when the second call comes.
+priv fn quit_twice(mut l: Ends) -> (bool, bool, u64) needs { std.tasks.Tasks, std.sys.Clock, Play } {
+    Play.change() { w => w.parting_ms = 3000 }
+    tell(l.sign_ins, live.accounts.SignInNote.Start { ticket: 1, provider: .Claude, program: "/claude" })
+    after(200)
+    let first = l.settle()
+    after(2000)
+    tell(l.sign_ins, live.accounts.SignInNote.Start { ticket: 2, provider: .Claude, program: "/claude" })
+    after(200)
+    let asked = clock_millis()
+    let second = l.settle()
+    (first, second, clock_millis() - asked)
+}
+test "an answer that came too late for one wait doesn’t end the next" (seed: u64) {
+    provide { Rehearsal } {
+        let (first, second, waited) = rehearse<(bool, bool, u64)>(seed) { l => .Ok(quit_twice(mut l)) }?
+        assert !first && !second && waited >= LAST_SAVES_MS && waited <= LAST_SAVES_MS + 5
     }
 }
 

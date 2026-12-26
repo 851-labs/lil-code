@@ -36,8 +36,8 @@ pub enum Update {
     SignIn { ticket: u64, end: live.accounts.SignInEnd }
 }
 
-/// How long an app that quits waits for each of the last saves.
-const LAST_SAVES_NS: u64 = 2_000_000_000
+/// How long an app that quits waits for the last saves.
+const LAST_SAVES_MS: u64 = 2000
 
 @derive(Copy, Eq) pub struct Link { priv ends: u64 }
 /// The app's end of a link. `Link` is its handle for callbacks.
@@ -47,7 +47,9 @@ linear struct Ends {
     drafts: std.sync.Sink<live.sync.DraftNote>
     setups: std.sync.Sink<live.accounts.SetupNote>
     sign_ins: std.sync.Sink<live.accounts.SignInNote>
-    settled: std.sync.Channel<u64>
+    settled: std.sync.Channel<live.sync.Settled>
+    /// How often `settle` was called.
+    rounds: u64
     inbox: Shared<Mutex<Vec<Update>>>
 }
 
@@ -59,7 +61,7 @@ pub linear struct FarEnds {
     priv drafts: std.sync.Channel<live.sync.DraftNote>
     priv setups: std.sync.Channel<live.accounts.SetupNote>
     priv sign_ins: std.sync.Channel<live.accounts.SignInNote>
-    priv settled: std.sync.Sink<u64>
+    priv settled: std.sync.Sink<live.sync.Settled>
     priv inbox: Shared<Mutex<Vec<Update>>>
 }
 
@@ -75,11 +77,11 @@ fn open_ends() -> (Ends, std.sync.Channel<FarEnds>) {
     let drafts = std.sync.Channel.unbounded<live.sync.DraftNote>()
     let setups = std.sync.Channel.unbounded<live.accounts.SetupNote>()
     let sign_ins = std.sync.Channel.unbounded<live.accounts.SignInNote>()
-    let settled = std.sync.Channel.unbounded<u64>()
+    let settled = std.sync.Channel.unbounded<live.sync.Settled>()
     let done = settled.sink()
     let near = Ends {
         notes: notes.sink(), jobs: jobs.sink(), drafts: drafts.sink(), setups: setups.sink()
-        sign_ins: sign_ins.sink(), settled: move settled, inbox: inbox.share()
+        sign_ins: sign_ins.sink(), settled: move settled, rounds: 0, inbox: inbox.share()
     }
     let line = std.sync.Channel.unbounded<FarEnds>()
     let far = FarEnds {
@@ -171,12 +173,26 @@ pub fn Link.save_draft(l: Link, ticket: u64, scope: live.sync.DraftScope, window
 }
 /// Ends the sign-ins and waits until every save so far is on the disk, for an app that is about
 /// to quit. Gives up after two seconds and returns false.
-pub fn Link.settle(l: Link) -> bool { std.hot.with_box_mut<Ends, bool>(l.ends) { ends => ends.settle() } }
-fn Ends.settle(ends: Ends) -> bool {
-    tell(ends.drafts, live.sync.DraftNote.Settle)
-    tell(ends.sign_ins, live.accounts.SignInNote.Settle)
-    // One answer for the drafts and one for the sign-ins.
-    ends.settled.recv_timeout(LAST_SAVES_NS) is .Ok(_) && ends.settled.recv_timeout(LAST_SAVES_NS) is .Ok(_)
+pub fn Link.settle(l: Link) -> bool needs { std.sys.Clock } {
+    std.hot.with_box_mut<Ends, bool>(l.ends) { ends => ends.settle() }
+}
+fn Ends.settle(mut ends: Ends) -> bool needs { std.sys.Clock } {
+    ends.rounds += 1
+    let round = ends.rounds
+    tell(ends.drafts, live.sync.DraftNote.Settle { round })
+    tell(ends.sign_ins, live.accounts.SignInNote.Settle { round })
+    let until = clock_millis() + LAST_SAVES_MS
+    let missing: Vec<live.sync.Settled> = [
+        live.sync.Settled { worker: .Drafts, round }, live.sync.Settled { worker: .SignIns, round }
+    ]
+    while !missing.is_empty() {
+        let now = clock_millis()
+        if now >= until { return false }
+        let .Ok(done) = ends.settled.recv_timeout((until - now) * 1_000_000) else { return false }
+        // What an earlier call gave up on can still come in. It isn't in the list.
+        missing.retain { m => m != done }
+    }
+    true
 }
 /// Everything that happened since the last call.
 pub fn Link.take(l: Link) -> Vec<Update> { std.hot.with_box_mut<Ends, Vec<Update>>(l.ends) { ends => ends.take() } }
@@ -205,7 +221,7 @@ priv fn Link.hold(move ends: Ends) -> Link {
     }
 }
 priv fn let_go(move ends: Ends) {
-    let Ends { notes, jobs, drafts, setups, sign_ins, settled, inbox } = move ends
+    let Ends { notes, jobs, drafts, setups, sign_ins, settled, rounds: _, inbox } = move ends
     std.sync.Sink.release(move setups)
     std.sync.Sink.release(move sign_ins)
     std.sync.Sink.release(move notes)
@@ -228,7 +244,7 @@ fn post(inbox: Shared<Mutex<Vec<Update>>>, move update: Update) needs { Wake } {
 priv fn keep_drafts(
     folder: str
     drafts: std.sync.Channel<live.sync.DraftNote>
-    settled: std.sync.Sink<u64>
+    settled: std.sync.Sink<live.sync.Settled>
     inbox: Shared<Mutex<Vec<Update>>>
 ) needs { live.sync.Host, Wake } {
     let place = std.path.join(folder, "drafts")
@@ -243,7 +259,7 @@ priv fn keep_drafts(
                 let ok = (try live.sync.save_draft(place, scope, window)) is .Ok(_)
                 post(inbox, .Saved { ticket, ok })
             }
-            .Settle => { let _ = settled.try_send(1) }
+            .Settle { round } => tell(settled, live.sync.Settled { worker: .Drafts, round })
         }
     }
 }
@@ -265,7 +281,7 @@ priv fn set_up(
 priv fn sign_in(
     config: live.sync.LinkConfig
     asked: std.sync.Channel<live.accounts.SignInNote>
-    settled: std.sync.Sink<u64>
+    settled: std.sync.Sink<live.sync.Settled>
     inbox: Shared<Mutex<Vec<Update>>>
 ) needs { live.sync.Host, Wake, live.accounts.Browser } {
     config.sign_in(asked, settled) { ticket, end => post(inbox, .SignIn { ticket, end }) }
