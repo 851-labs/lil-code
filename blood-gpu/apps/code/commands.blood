@@ -10,7 +10,7 @@ namespace code
     Settings, Shortcuts, SettingsFile, ShortcutsFile
 }
 /// Its name, its title in the menus, and its keys. The menus show the first of them.
-fn Act.facts(a: Act) -> (view str, view str, view str) {
+priv fn Act.facts(a: Act) -> (view str, view str, view str) {
     match a {
         .OpenFolder => ("open", "Open Folder…", "cmd+o"), .CloseFolder => ("close-folder", "Close Folder", "")
         .Search => ("search", "Search Files and Commands…", "cmd+k")

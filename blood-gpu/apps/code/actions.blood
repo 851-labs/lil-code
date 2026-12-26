@@ -9,7 +9,7 @@ enum Deed {
     Trash { path: str, undoes: Option<core.Ticket> }
     Restore { path: str, undoes: core.Ticket }
 }
-fn Deed.undoes(d: Deed) -> Option<core.Ticket> {
+priv fn Deed.undoes(d: Deed) -> Option<core.Ticket> {
     match d {
         .Rename { undoes, .. } | .Trash { undoes, .. } => undoes
         .Make { .. } => .None
@@ -29,7 +29,7 @@ enum Step {
 
 /// Whether the tab of this path may go with it, so that nobody should type there: what is on its way to the Trash, and
 /// an old tab at the place that something else gets.
-fn Doing.closes(d: Doing, path: str) -> bool {
+priv fn Doing.closes(d: Doing, path: str) -> bool {
     match d.deed {
         .Trash { path: top, .. } => code.project.is_in(path, top)
         .Rename { from, to, .. } => code.project.is_in(path, to) && !code.project.is_in(path, from)

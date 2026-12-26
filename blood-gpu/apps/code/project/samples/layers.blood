@@ -49,7 +49,7 @@ pub fn ProjectWorld.sample() -> ProjectWorld {
     move w
 }
 /// As if the person had opened these before.
-pub fn ProjectWorld.remember(mut w: ProjectWorld, roots: [str]) { w.recents = roots.to_vec() }
+priv fn ProjectWorld.remember(mut w: ProjectWorld, roots: [str]) { w.recents = roots.to_vec() }
 
 /// Another program writes a file, or makes one.
 pub fn ProjectWorld.write(mut w: ProjectWorld, path: str, words: str) {
@@ -68,8 +68,6 @@ pub fn ProjectWorld.remove(mut w: ProjectWorld, path: str) {
     let _ = w.lift(path)
     w.tell(path, true)
 }
-/// Another program empties the Trash.
-pub fn ProjectWorld.empty_trash(mut w: ProjectWorld) { w.trashed = [] }
 /// Whether there is a file or a folder.
 pub fn ProjectWorld.has(w: ProjectWorld, path: str) -> bool { w.find(path) is .Some(_) || w.is_folder(path) }
 /// Another program gives something another path.

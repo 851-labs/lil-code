@@ -12,7 +12,7 @@ pub fn contract_items() -> Vec<(str, Item)> {
 }
 
 /// Asks one question and waits for its answer. `rest` lets the layer work.
-fn ask(
+priv fn ask(
     ticket: core.Ticket, rest: || -> () from { rest }
 ) -> Option<code.project.Event> needs { code.project.News } {
     for _ in 0..400 {
@@ -23,10 +23,10 @@ fn ask(
     }
     .None
 }
-fn why(e: Option<code.project.Event>) -> Option<code.project.Fault> {
+priv fn why(e: Option<code.project.Event>) -> Option<code.project.Fault> {
     if e is .Some(.Failed { why, .. }) { .Some(why) } else { .None }
 }
-fn names(e: Option<code.project.Event>) -> Vec<str> {
+priv fn names(e: Option<code.project.Event>) -> Vec<str> {
     if e is .Some(.Listed { entries, .. }) { [e.name.clone() for e in entries] } else { [] }
 }
 

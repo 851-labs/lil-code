@@ -115,7 +115,7 @@ pub const LARGEST: u64 = 20 * 1024 * 1024
 @derive(Copy, Eq, Show) pub enum Encoding { Utf8, Utf8Mark }
 /// What the lines end with, for a status bar.
 @derive(Copy, Eq, Show) pub enum Ending { Lf, CrLf, Mixed }
-pub fn Contents.ending(c: Contents) -> Ending {
+fn Contents.ending(c: Contents) -> Ending {
     let all = std.bytes.count_byte(c.text, '\n')
     let pairs = c.text.split("\r\n").len() - 1
     if pairs == 0 { .Lf } else if pairs == all { .CrLf } else { .Mixed }

@@ -1,7 +1,7 @@
 /// What the window shows without a project: a way to open one, and the last ones.
 namespace code
 
-const COLUMN: f32 = 480.0
+priv const COLUMN: f32 = 480.0
 /// More rows than this scroll.
 priv const MOST: u64 = 10
 

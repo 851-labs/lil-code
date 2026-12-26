@@ -25,7 +25,7 @@ fn code_id(path: str) -> ui.Id { stage_id().child("text").child("at").child("fil
 fn find_id(path: str) -> ui.Id { kit.find_field_id(stage_id().child("find $path").child("over").child("at").child("bar")) }
 
 /// The window with the frame HUD over it.
-fn framed(s: State, mut v: ui.View<Msg>) {
+priv fn framed(s: State, mut v: ui.View<Msg>) {
     s.tools.frame(Msg.ToggleHud, mut v) { mut v => s.draw(s.tools.palette(v.look()), mut v) }
 }
 fn draw_window(id: WinId, s: State, mut v: ui.View<Msg>) {
@@ -55,7 +55,7 @@ fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
     }
 }
 
-fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let (w, h) = (v.vw, v.vh)
     if s.wide != w { v.tell(.Size(w)) }
     if s.wants is .Some(id) && v.place_of(id) is .Some(_) { v.tell(.Take) }
@@ -177,7 +177,7 @@ priv fn Project.draw_side(pr: Project, w: f32, h: f32, p: kit.Palette, mut v: ui
     }
 }
 
-fn Project.tabs(pr: Project) -> Vec<kit.strip.Tab> {
+priv fn Project.tabs(pr: Project) -> Vec<kit.strip.Tab> {
     [
         kit.strip.Tab {
             id: pr.files[i].path.clone(), title: tab_title(pr.files, i), symbol: icon_of(pr.files[i].name)

@@ -2,7 +2,7 @@
 /// See docs/TOOLS.md for --light, --dark, --shot and --script.
 namespace code
 
-const USAGE: str = """
+priv const USAGE: str = """
 Usage: code [FOLDER]
        code --list
        code --settings
