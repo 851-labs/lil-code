@@ -2,11 +2,21 @@
 /// scrolls away before its turn is never made.
 namespace file_pictures
 
-pub extern service Mac { fn use() = "file_pictures_use_mac" }
+/// Where pictures of files come from. Whoever runs a browser provides a layer. The browser asks it once and keeps the
+/// answer in its state, so two of them in a window can have different ones.
+pub service Service { fn source() -> Source }
 
-/// From now on the pictures are those that macOS shows. Until then they are samples, which are the same every time and
-/// touch no file. For an app with a window that somebody looks at; call it before that opens.
-pub fn use_mac() needs { Mac } { Mac.use() }
+/// Names the maker of a picture, in the name of each one. Only a layer gives one that shows anything.
+@derive(Copy, Eq, Show) pub struct Source { priv maker: Maker = .Nobody }
+@derive(Copy, Eq, Show) priv enum Maker { Nobody, Mac, Samples }
+
+/// Shows nothing, for a browser that hasn't asked yet.
+pub fn Source.none() -> Source { Source {} }
+
+/// The pictures that macOS shows. They read the files.
+pub layer Mac: Service { fn source() -> Source { Source { maker: .Mac } } }
+/// Pictures from the name alone. They are the same every time and touch no file.
+pub layer Samples: Service { fn source() -> Source { Source { maker: .Samples } } }
 
 /// `Package`: a folder that the Mac shows as one file, such as an app.
 @derive(Copy, Eq, Show) pub enum Kind { File, Folder, Package }
@@ -21,16 +31,22 @@ pub struct File {
     pub stamp: u64
 }
 
-/// The picture of `f` in a square with sides of `side` points, as large as fits and in the middle. At once it is the
-/// icon that all files of the kind share, or what the file looked like before its last change.
-pub fn draw<Msg>(mut v: ui.View<Msg>, key: str, side: f32, f: File, look: Look) {
+/// The picture of `f` from `source` in a square with sides of `side` points, as large as fits and in the middle. At once
+/// it is the icon that all files of the kind share, or what the file looked like before its last change.
+pub fn draw<Msg>(mut v: ui.View<Msg>, key: str, side: f32, source: Source, f: File, look: Look) {
+    let size = ui.Size { w: side, h: side }
+    let maker = match source.maker {
+        .Mac => "mac"
+        .Samples => "samples"
+        .Nobody => return v.stack(key, ui.Box { w: .Fixed(side), h: .Fixed(side) }) { mut _ => () }
+    }
     let what = match look { .Icon => "icon", .Thumbnail => "thumbnail", .Preview => "preview" }
     let kind = match f.kind { .File => "file", .Folder => "folder", .Package => "package" }
     let ending = if f.kind is .Folder { "" } else { ending_of(f.path) }
-    v.picture(key, ui.Size { w: side, h: side }, ui.Picture {
-        name: "file-picture:$what:$kind:${f.stamp}:${f.path}"
-        until: "file-kind:icon:$kind:0:x.$ending"
-        same: "$what:${f.path}"
+    v.picture(key, size, ui.Picture {
+        name: "file-$maker:one:$what:$kind:${f.stamp}:${f.path}"
+        until: "file-$maker:any:icon:$kind:0:x.$ending"
+        same: "$maker:$what:${f.path}"
     }, ui.StyleId.none())
 }
 

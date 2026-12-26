@@ -1,14 +1,15 @@
 /// The pictures as they arrive in a window that nobody sees.
 namespace file_pictures.file_pictures_tests
 
-struct Page { files: Vec<file_pictures.File>, look: file_pictures.Look }
+/// Each file has a source of its own, as if it were in a browser of its own.
+struct Page { files: Vec<(file_pictures.Source, file_pictures.File)>, look: file_pictures.Look }
 @derive(Copy, Eq, Show) enum Msg { Nothing }
 
 priv const SIDE: f32 = 64.0
 
 priv fn draw(s: Page, mut v: ui.View<Msg>) {
     v.row("row", ui.Box {}) { mut v =>
-        for i in 0..s.files.len() { file_pictures.draw(mut v, "file $i", SIDE, s.files[i], s.look) }
+        for i in 0..s.files.len() { file_pictures.draw(mut v, "file $i", SIDE, s.files[i].0, s.files[i].1, s.look) }
     }
 }
 priv fn file(path: str, kind: file_pictures.Kind, stamp: u64) -> file_pictures.File {
@@ -57,36 +58,56 @@ priv fn photo(b: u8, g: u8, r: u8) -> Vec<u8> {
     out
 }
 
-test "samples come from the name alone, and pictures of the Mac follow the file" {
+/// The same of every layer: a folder, a file and one that is gone all have a picture, and it stays the same.
+priv fn story(folder: str, path: str) -> bool needs { ui.WindowHost, file_pictures.Service } {
+    let from = file_pictures.Service.source()
+    let files: Vec<(file_pictures.Source, file_pictures.File)> = [
+        (from, file(folder, .Folder, 1)), (from, file(path, .File, 1))
+        (from, file("$folder/gone", .File, 1))
+    ]
+    let stage = open(.Scale1x, 3)
+    let first = stage.show(Page { files: files.clone(), look: .Thumbnail })
+    let again = stage.show(Page { files, look: .Thumbnail })
+    stage.window.close()
+    [0u64, 1, 2].all({ i => first.at(i, 0.5, 0.6)[3] > 0 && first.at(i, 0.5, 0.6) == again.at(i, 0.5, 0.6) })
+}
+
+test "pictures of the Mac follow the file, beside samples that come from its name alone" {
     if std.os.target_os() != 1u8 { return }
-    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, ui.WindowHost, file_pictures.Mac } {
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, ui.WindowHost } {
         if ui.host_capabilities().is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("file_pictures")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let path = folder.join("sky.bmp")?
-        let files: Vec<file_pictures.File> = [file("/nowhere/a", .Folder, 1), file("/nowhere/b.txt", .File, 1), file(path, .File, 1)]
-        let sharp = open(.Retina2x, 3)
-        let plain = open(.Scale1x, 3)
-        let sample = sharp.show(Page { files: files.clone(), look: .Thumbnail })
-        assert sample.at(0, 0.5, 0.6) == [242u8, 196, 102, 255] && sample.at(1, 0.5, 0.5) == [246u8, 244, 244, 255]
-        assert (plain.show(Page { files: files.clone(), look: .Thumbnail })).at(0, 0.5, 0.6) == [242u8, 196, 102, 255]
-
-        file_pictures.use_mac()
         std.sys.Fs.write(path, photo(0, 0, 255))?
+        let mac = provide { file_pictures.Mac } {
+            assert story(folder.path(), path)
+            file_pictures.Service.source()
+        }
+        let samples = provide { file_pictures.Samples } {
+            assert story(folder.path(), path)
+            file_pictures.Service.source()
+        }
         let look: file_pictures.Look = .Preview
-        let red = sharp.show(Page { files: [file(path, .File, 2), file("/nowhere/c.txt", .File, 1), file("/nowhere/c.txt", .File, 2)], look })
-        let c = red.at(0, 0.5, 0.5)
-        assert c[2] > 200 && c[1] < 80 && c[3] == 255
+        let stage = open(.Retina2x, 3)
+        let both = stage.show(Page {
+            files: [
+                (mac, file(path, .File, 1)), (samples, file(path, .Folder, 1))
+                (file_pictures.Source.none(), file(path, .File, 1))
+            ]
+            look
+        })
+        let red = both.at(0, 0.5, 0.5)
+        assert red[2] > 200 && red[1] < 80 && red[3] == 255
         // Twice as wide as high, so there is room above it.
-        assert red.at(0, 0.5, 0.1)[3] == 0 || red.at(0, 0.5, 0.1) == red.at(0, 0.5, 0.05)
-        assert red.at(1, 0.5, 0.5)[3] == 255
+        assert both.at(0, 0.5, 0.1) == both.at(0, 0.5, 0.05)
+        assert both.at(1, 0.5, 0.6) == [242u8, 196, 102, 255]
+        assert both.at(2, 0.5, 0.5) == both.at(2, 0.1, 0.1)
         std.sys.Fs.write(path, photo(0, 255, 0))?
-        let stale = sharp.show(Page { files: [file(path, .File, 2)], look })
-        assert stale.at(0, 0.5, 0.5) == c
-        let green = sharp.show(Page { files: [file(path, .File, 3)], look })
+        assert (stage.show(Page { files: [(mac, file(path, .File, 1))], look })).at(0, 0.5, 0.5) == red
+        let green = stage.show(Page { files: [(mac, file(path, .File, 2))], look })
         assert green.at(0, 0.5, 0.5)[1] > 200 && green.at(0, 0.5, 0.5)[2] < 140
-        sharp.window.close()
-        plain.window.close()
+        stage.window.close()
     }
 }
 

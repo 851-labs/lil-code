@@ -1,5 +1,5 @@
-// What both makers of pictures get. A name is "file-picture:LOOK:KIND:STAMP:PATH", or "file-kind:" and the same with
-// only the ending of the path to go by.
+// What both makers of pictures get. A name is "file-MAKER:one:LOOK:KIND:STAMP:PATH". With "any" instead of "one" only the
+// ending of the path counts.
 #pragma once
 #import <AppKit/AppKit.h>
 #include "../ui/mac/ui_pictures.h"

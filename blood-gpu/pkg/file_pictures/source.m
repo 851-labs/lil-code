@@ -1,7 +1,6 @@
 // Icons from NSWorkspace and thumbnails from Quick Look. A few are made at a time, the last ones asked for first.
 #import <QuickLookThumbnailing/QuickLookThumbnailing.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
-#include <stdatomic.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
 #include "source.h"
@@ -12,7 +11,6 @@ enum { ICONS_AT_ONCE = 4, THUMBNAILS_AT_ONCE = 8 };
 @implementation FileJob
 @end
 
-static atomic_bool uses_mac;
 /// All below belongs to this queue.
 static dispatch_queue_t control;
 static NSMutableArray<FileJob *> *waiting, *running;
@@ -194,31 +192,42 @@ static int one_of(NSString *word, NSArray<NSString *> *words) {
     return i == NSNotFound ? 0 : (int)i;
 }
 
-static void ask(UiPictureJob job, const char *name, uint32_t width, uint32_t height, float scale) {
+/// Reads a name. Nil, with the job ended, if it is damaged.
+static FileJob *read_job(UiPictureJob job, const char *name, uint32_t width, uint32_t height, float scale) {
     NSString *text = @(name);
     FileJob *j = [FileJob new];
     j->job = job;
-    j->any = [text hasPrefix:@"file-kind:"];
     j->width = width;
     j->height = height;
     j->scale = scale;
-    // The path is all that follows the fourth colon.
+    // The path is all that follows the fifth colon.
     NSMutableArray<NSString *> *parts = [NSMutableArray array];
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
         NSRange colon = [text rangeOfString:@":"];
-        if (colon.location == NSNotFound) { ui_picture_end(job); return; }
+        if (colon.location == NSNotFound) { ui_picture_end(job); return nil; }
         [parts addObject:[text substringToIndex:colon.location]];
         text = [text substringFromIndex:NSMaxRange(colon)];
     }
-    j->look = (Look)one_of(parts[1], @[ @"icon", @"thumbnail", @"preview" ]);
-    j->kind = (Kind)one_of(parts[2], @[ @"file", @"folder", @"package" ]);
+    j->any = [parts[1] isEqualToString:@"any"];
+    j->look = (Look)one_of(parts[2], @[ @"icon", @"thumbnail", @"preview" ]);
+    j->kind = (Kind)one_of(parts[3], @[ @"file", @"folder", @"package" ]);
     j->path = text;
+    return j;
+}
+
+static void ask_mac(UiPictureJob job, const char *name, uint32_t width, uint32_t height, float scale) {
+    FileJob *j = read_job(job, name, width, height, scale);
+    if (!j) return;
     dispatch_async(control, ^{
-        if (atomic_load(&uses_mac)) {
-            [waiting addObject:j];
-            pump();
-            return;
-        }
+        [waiting addObject:j];
+        pump();
+    });
+}
+
+static void ask_samples(UiPictureJob job, const char *name, uint32_t width, uint32_t height, float scale) {
+    FileJob *j = read_job(job, name, width, height, scale);
+    if (!j) return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @autoreleasepool {
             CGContextRef c = canvas(j);
             if (c) {
@@ -231,13 +240,11 @@ static void ask(UiPictureJob job, const char *name, uint32_t width, uint32_t hei
     });
 }
 
-void file_pictures_use_mac(void) { atomic_store(&uses_mac, true); }
-
 __attribute__((constructor)) static void offer(void) {
     control = dispatch_queue_create("file.pictures", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
     waiting = [NSMutableArray array];
     running = [NSMutableArray array];
     busy = [NSCountedSet set];
-    ui_picture_source("file-picture:", ask);
-    ui_picture_source("file-kind:", ask);
+    ui_picture_source("file-mac:", ask_mac);
+    ui_picture_source("file-samples:", ask_samples);
 }
