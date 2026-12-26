@@ -94,7 +94,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
                 .Open(link) => host.open(link)
                 // A page has no voice of its own, so the button doesn't stay down.
                 .Speak(_) => s.demo.window.hush()
-                _ => {}
+                .Nothing | .Settings(_) | .Prefer(_) | .Quiet => {}
             }
             if s.demo.driver.take_news() is .Some(words) { host.report(words) }
             if s.wants && !s.demo.window.composer.focus_id().is_none() {

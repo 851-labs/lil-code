@@ -128,7 +128,7 @@ fn State.takes(s: State, key: ui.KeyIn, m: ui.Mods) -> bool {
     if s.lead is .Some(_) && !m.cmd { return !(key is .F { .. } | .Hotkey { .. } || key is .Tab && m.ctrl) }
     if command_of(key, m) is .Some(does) {
         // Without anything to find, the keys for it go to the window.
-        return match does { .FindNext | .FindPrevious => s.search is .Some(_), _ => true }
+        return !(does == Command.FindNext || does == .FindPrevious) || s.search is .Some(_)
     }
     if go_of(key, m) is .Some(_) { return true }
     match ui.edit_key(key, m) {

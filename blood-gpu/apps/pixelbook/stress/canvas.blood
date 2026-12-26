@@ -124,7 +124,7 @@ fn draw_rows(mut v: ui.View<Msg>, s: List, hand: Hand, plan: Plan, look: kit.Pal
                     v.describe_role(.Image)
                     v.describe_name(r.text)
                 }
-                _ => {
+                .Text | .Heading | .Subhead | .Code | .Rule | .Checks => {
                     v.rect("words", ui.Box { w: .Fixed(r.width(w)), h: .Fixed(bottom - top) })
                     v.describe_role(.Label)
                     v.describe_name(said)

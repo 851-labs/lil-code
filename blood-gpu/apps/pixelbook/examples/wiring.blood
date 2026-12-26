@@ -169,7 +169,10 @@ fn Live.covered<M>(l: Live, p: kit.Palette, area: ui.Size, mut v: ui.View<M>) ->
     match l {
         .Sidebar(s) | .Sections(s) => .Some(examples.side_pane.covered(s, p, area, mut v))
         .Changes(s) => .Some(examples.changes.covered(s, p, area, mut v))
-        _ => .None
+        .Away | .Transcript(_) | .Prompt(_) | .Reply(_) | .Code(_) | .Activity(_) | .Status(_)
+        | .Approval(_) | .Failure(_) | .Working(_) | .Playback(_) | .Benchmarks(_) | .Welcome(_)
+        | .Composer(_) | .Context(_) | .TranscriptStress(_) | .Panels(_) | .Settings(_) | .Accounts(_)
+        | .ServerAccess(_) => .None
     }
 }
 
@@ -197,7 +200,7 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
         .Benchmarks(s) => v.scope(LIVE, LiveMsg.Benchmarks) { mut v => examples.benchmarks.draw_over(s, p, mut v) }
         .TranscriptStress(s) =>
             v.scope(LIVE, LiveMsg.TranscriptStress) { mut v => examples.transcript_stress.draw_over(s, p, mut v) }
-        _ => {}
+        .Away | .Prompt(_) | .Reply(_) | .Status(_) => {}
     }
 }
 

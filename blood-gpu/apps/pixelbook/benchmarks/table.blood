@@ -21,7 +21,7 @@ fn Mode.columns(m: Mode) -> Vec<Column> {
             column("Images", "snapshots", "Viewport snapshots saved outside timed runs.", 0)
             column("Peak MiB", "peakMiB", "Peak memory including the image checks.", 0)
         ]
-        _ => [
+        .Quick | .Baseline | .Limits => [
             name
             column("Open", "cold", "Launch to the first readable screen, in milliseconds.", 0)
             column("First", "firstGapMax", "Worst gap in the first six wheel steps, in milliseconds.")

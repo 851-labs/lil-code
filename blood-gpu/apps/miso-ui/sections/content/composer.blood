@@ -148,7 +148,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                     let i: u64 = if id == "0" { 0 } else if id == "1" { 1 } else { 2 }
                     match which { .Access => s.access = i, .Harness => s.harness = i, .Model => s.model = i }
                 }
-                _ => {}
+                .Nothing | .Edited | .Attach | .Notice => {}
             }
         }
         .Finish(turn) => if turn == s.turn { s.working = false }

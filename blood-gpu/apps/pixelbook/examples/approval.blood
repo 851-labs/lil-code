@@ -116,6 +116,6 @@ priv fn decision(out: chat.conversation.screens.Out) -> Option<str> {
     match out {
         .Do(.Respond { allow, .. }) => .Some(if allow { "Approved once" } else { "Declined" })
         .Do(.Answer { answers, .. }) => .Some(if answers.is_empty() { "Skipped" } else { "Answered" })
-        _ => .None
+        .Nothing | .Do(_) | .Open(_) | .Speak(_) | .Quiet => .None
     }
 }

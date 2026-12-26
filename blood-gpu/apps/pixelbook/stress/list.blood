@@ -48,10 +48,10 @@ fn Row.guess(r: Row, k: u64, loaded: bool) -> f32 {
         .Tool => 32.0
         .Checks => 44.0
         .Image => if loaded { 120.0 } else { 48.0 }
-        _ => r.shape.line() + (if k == 0 { r.shape.above() } else { 0.0 }) + if k + 1 >= r.parts.len() {
-            r.shape.below()
-        } else {
-            0.0
+        .Text | .Heading | .Subhead | .Code | .Rule => {
+            let above = if k == 0 { r.shape.above() } else { 0.0 }
+            let below = if k + 1 >= r.parts.len() { r.shape.below() } else { 0.0 }
+            r.shape.line() + above + below
         }
     }
 }

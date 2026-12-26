@@ -156,7 +156,9 @@ fn Mode.cases(m: Mode) -> Vec<Case> {
     }
 }
 /// The kind of visit whose numbers the table shows.
-fn Mode.kind(m: Mode) -> Kind { match m { .Memory => .Retention, .Verify => .Verify, _ => .Primary } }
+fn Mode.kind(m: Mode) -> Kind {
+    match m { .Memory => .Retention, .Verify => .Verify, .Quick | .Baseline | .Limits => .Primary }
+}
 fn Mode.visits(m: Mode, c: Case) -> Vec<Kind> {
     match m {
         .Memory => if c.cycles() { [.Retention] } else { [] }

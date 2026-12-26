@@ -138,7 +138,7 @@ pub fn Parser.feed<S: Sink>(mut p: Parser, bytes: [u8], mut sink: S) {
         i = match p.stage {
             .Text => p.text(bytes, i, mut sink)
             .Osc | .DcsBody | .Skip => p.string(bytes, i, mut sink)
-            _ => p.sequence(bytes[i], i, mut sink)
+            .Escape | .EscapeMiddle | .Csi | .CsiMiddle | .CsiSkip | .DcsHead => p.sequence(bytes[i], i, mut sink)
         }
     }
 }
@@ -274,7 +274,7 @@ priv fn Parser.sequence<S: Sink>(mut p: Parser, b: u8, i: u64, mut sink: S) -> u
     match p.stage {
         .Escape | .EscapeMiddle => p.escape_byte(b, mut sink)
         .CsiSkip => if b >= 0x40 { p.stage = .Text }
-        _ => p.csi_byte(b, mut sink)
+        .Text | .Csi | .CsiMiddle | .Osc | .DcsHead | .DcsBody | .Skip => p.csi_byte(b, mut sink)
     }
     i + 1
 }

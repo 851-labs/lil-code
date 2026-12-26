@@ -224,7 +224,10 @@ pub fn Desk.handle(
         .Send(intent) => d.intend(i, mut app, intent)
         // The window waits while the picker is open.
         .AddFolder => Handled { deliveries: [.Everyone], rest: .Some(.AddFolder) }
-        other => Handled { rest: .Some(other.clone()) }
+        .Changed | .Output { .. } | .Run(_) | .Decide { .. } | .Post(_) | .Find(_)
+        | .Keep(.SaveSoon { .. }) => Handled {
+            rest: .Some(effect.clone())
+        }
     }
 }
 pub struct Handled {
@@ -280,7 +283,9 @@ priv fn Desk.intend(
             d.windows[i].trouble = .None
             d.windows[i].leave(app, d.windows[i].project.clone(), .Some(account.clone()), .None)
         }
-        other => return Handled { rest: .Some(.Send(other.clone())) }
+        .Organize(_) | .Arrive(_) | .AddAccount | .Recover(_) | .NewWindow | .ReopenDraft => return Handled {
+            rest: .Some(.Send(intent.clone()))
+        }
     }
     Handled { deliveries: [.Everyone], errands: d.save_before_leaving(d.windows[i].id, app) }
 }

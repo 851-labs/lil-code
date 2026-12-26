@@ -57,7 +57,7 @@ fn Mode.metrics(m: Mode) -> Vec<(str, str)> {
     match m {
         .Memory => [("Growth · MiB", "growthMiB"), ("Peak · MiB", "peakMiB")]
         .Verify => [("Images", "snapshots")]
-        _ => [
+        .Quick | .Baseline | .Limits => [
             ("Scrub · FPS", "scrubFPS"), ("Open · ms", "cold"), ("First scroll · ms", "firstGapMax")
             ("Reading · FPS", "readingFPS"), ("Fast wheel · FPS", "fastFPS"), ("Scrub p99 · ms", "scrubGapP99")
             ("Jump · ms", "jumpMiddle"), ("Resize p95 · ms", "resizeLatencyP95"), ("Settled · MiB", "settledMiB")

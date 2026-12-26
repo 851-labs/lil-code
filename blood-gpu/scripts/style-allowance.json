@@ -2,9 +2,6 @@
   "apps/chat/conversation/screens": {
     "cases": 2
   },
-  "apps/chat/desk": {
-    "cases": 2
-  },
   "apps/chat/protocol": {
     "cases": 1
   },
@@ -29,20 +26,10 @@
   "apps/git/repository/screens": {
     "cases": 5
   },
-  "apps/miso-ui": {
-    "cases": 2
-  },
   "apps/pixelbook": {
-    "cases": 27
-  },
-  "pkg/kit": {
     "cases": 1
   },
   "pkg/replay": {
-    "cases": 1,
     "worded": 7
-  },
-  "pkg/terminal": {
-    "cases": 2
   }
 }

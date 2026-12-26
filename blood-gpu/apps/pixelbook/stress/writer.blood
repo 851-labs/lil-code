@@ -108,6 +108,6 @@ priv fn Writer.answer(s: Writer, ask: Option<kit.transcript.Ask>) -> Option<chat
     match s.data.work.app.phase() {
         .Waiting(approval) => .Some(.Respond { thread, approval, allow })
         .Failed(_) => if allow { .Some(.Retry(thread)) } else { .None }
-        _ => .None
+        .Idle | .Streaming | .Asking(_) => .None
     }
 }

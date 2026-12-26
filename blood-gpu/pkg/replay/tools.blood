@@ -272,7 +272,7 @@ priv fn Tools.is_blocked(mut k: Tools, act: replay.script.Act, native: Option<ui
     let begins = match act {
         .Event { kind, .. } => !(kind == ui.engine.EV_MOVE || kind == ui.engine.EV_UP)
         .Touch { down, .. } => down
-        _ => return false
+        .Pick { .. } | .Choose { .. } | .Settle | .Shot { .. } | .Size { .. } | .Quit => return false
     }
     if native is .None { return false }
     if begins { k.fault("a menu or a dialog is open: see the tree, and answer it with pick or choose") }

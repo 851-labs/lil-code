@@ -42,16 +42,23 @@ priv const INDENT: f32 = 15.0
 
 fn Shape.has_text(s: Shape) -> bool { s is .Text | .Heading | .Subhead | .Code }
 fn Shape.line(s: Shape) -> f32 {
-    match s { .Heading => 28.0, .Subhead => 24.0, .Code => 19.0, .Rule => 1.0, _ => 21.0 }
+    match s {
+        .Heading => 28.0, .Subhead => 24.0, .Code => 19.0, .Rule => 1.0
+        .Text | .Tool | .Image | .Checks => 21.0
+    }
 }
-fn Shape.above(s: Shape) -> f32 { match s { .Code => 12.0, .Text | .Heading | .Subhead | .Rule => 4.0, _ => 0.0 } }
-fn Shape.below(s: Shape) -> f32 { match s { .Code => 14.0, .Text | .Heading | .Subhead | .Rule => 5.0, _ => 0.0 } }
+fn Shape.above(s: Shape) -> f32 {
+    match s { .Code => 12.0, .Text | .Heading | .Subhead | .Rule => 4.0, .Tool | .Image | .Checks => 0.0 }
+}
+fn Shape.below(s: Shape) -> f32 {
+    match s { .Code => 14.0, .Text | .Heading | .Subhead | .Rule => 5.0, .Tool | .Image | .Checks => 0.0 }
+}
 fn Shape.font(s: Shape) -> ui.Font {
     match s {
         .Heading => ui.Font.sized(18.0, ui.FACE_SEMIBOLD)
         .Subhead => kit.Text.Title3.weight(ui.FACE_SEMIBOLD)
         .Code => ui.Font.sized(CODE, ui.FACE_MONO)
-        _ => ui.Font.sized(BODY, ui.FACE_REGULAR)
+        .Text | .Rule | .Tool | .Image | .Checks => ui.Font.sized(BODY, ui.FACE_REGULAR)
     }
 }
 

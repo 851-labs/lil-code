@@ -108,7 +108,7 @@ pub fn Scene.on(mut s: Scene, move m: Msg, mut c: ui.Cmds<Msg>) {
             let from: Option<Place> = match m {
                 .Scroll { from, .. } | .Thumb { from, .. } | .Toggle { from, .. } => .Some(from)
                 .Press { from, .. } => .Some(from)
-                _ => .None
+                .Grab { .. } | .Over(_) | .Drag { .. } | .Pull(_) | .Reach { .. } | .Drop | .Copy => .None
             }
             if s.auto is .Some(_) && from is .Some(place) { s.hold(place) }
             s.list.on(mut s.hand, move m, mut c)

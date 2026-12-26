@@ -42,7 +42,7 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
         .Revoked => "Try either decision. This sample loses access before the response arrives."
         .UnfamiliarGrant => "The server grants read access and an unfamiliar permission. Only the known grant applies."
         .Newer => "Extra methods and features are ignored. An unfamiliar activity state pauses actions."
-        _ => ""
+        .Current | .Older | .Incompatible | .MissingAccess | .Denied | .Offline | .Update | .Busy | .Approval => ""
     }
     // The room stays as it was at the start, also when the request is gone.
     let tall = if s.sample is .Approval | .Revoked { chat.server.screens.ASKS } else { chat.server.screens.CALM }

@@ -97,7 +97,8 @@ priv fn primary(mut all: Vec<Step>, c: Case, quick: bool) {
             all.push(.Wrap("unwrap"))
             return
         }
-        _ => {}
+        .Chat | .History | .Mixed | .Prose | .Code | .Markdown | .Blocks | .Live | .Cancel | .Massive | .Paragraph
+        | .Fences | .Unicode | .Soak => {}
     }
     all.push(.Do(.Latest))
     all.push(.Pause(150))

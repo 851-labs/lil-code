@@ -25,7 +25,10 @@ fn Input.of(c: Case) -> Input {
     }
     let n: u64 = match c {
         .Short => 3
-        .Chat | .Live | .Cancel | .Soak => 180, .History => 5000, .Massive => 50000, _ => 0
+        .Chat | .Live | .Cancel | .Soak => 180
+        .History => 5000
+        .Massive => 50000
+        .Mixed | .Prose | .Code | .Markdown | .Blocks | .Tools | .Paragraph | .Fences | .Unicode | .LongLine => 0
     }
     let turns: Vec<Turn> = if n > 0 {
         [chat(i, n >= 5000) for i in 0..n]
@@ -80,7 +83,7 @@ priv fn body(c: Case) -> str {
             ))
         }
         .LongLine => swift("// ${times("x", 65533)}")
-        _ => ""
+        .Short | .Chat | .History | .Tools | .Live | .Cancel | .Massive | .Soak => ""
     }
 }
 

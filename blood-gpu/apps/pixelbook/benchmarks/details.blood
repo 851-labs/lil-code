@@ -31,7 +31,7 @@ priv fn Run.describe(r: Run, c: Case, kind: Kind, whole: bool) -> str {
             r.add(mut parts, c, kind, "emptyMiB", "Empty window", " MiB")
             r.add(mut parts, c, kind, "growthMiB", "Growth after ten cycles", " MiB")
         }
-        _ => {}
+        .Delayed200 | .Delayed1000 | .Reopen => {}
     }
     let issues = r.issues(c)
     let lines: Vec<str> = []

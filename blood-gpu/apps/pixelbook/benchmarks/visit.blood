@@ -72,7 +72,8 @@ fn do_deed(mut a: App, mut w: ui.Scene<SceneMsg>, deed: Deed) {
                 draw_app, on_app
             )
         }
-        _ => tell(mut a, mut w, deed)
+        .Latest | .Middle | .To(_) | .Leave | .Select(_) | .Close | .Focus | .Send | .Finish(_)
+        | .Tool(_) | .Nothing => tell(mut a, mut w, deed)
     }
 }
 fn type_text(mut a: App, mut w: ui.Scene<SceneMsg>, text: str) {

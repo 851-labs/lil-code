@@ -154,7 +154,10 @@ fn State.draw_settings(s: State, key: SettingsKey, mut v: ui.View<Msg>) {
                 let work = s.scene.writer.data.work
                 p.draw(work.app, work.preferences, problem, mut v)
             }
-            _ => {}
+            .Away | .Transcript(_) | .Prompt(_) | .Reply(_) | .Code(_) | .Activity(_) | .Status(_)
+            | .Approval(_) | .Failure(_) | .Working(_) | .Playback(_) | .Benchmarks(_) | .Welcome(_)
+            | .Context(_) | .Sidebar(_) | .Sections(_) | .Changes(_) | .Settings(_) | .Accounts(_)
+            | .ServerAccess(_) => {}
         }
     }
 }
@@ -165,7 +168,10 @@ fn State.settings_revision(s: State, k: SettingsDesk) -> u64 {
         .Panels(s) => k.presenter.revision(s.demo.window.work.changes)
         .Composer(s) => k.presenter.revision(s.session.data.work.changes)
         .TranscriptStress(s) => k.presenter.revision(s.scene.writer.data.work.changes)
-        _ => 0
+        .Away | .Transcript(_) | .Prompt(_) | .Reply(_) | .Code(_) | .Activity(_) | .Status(_)
+        | .Approval(_) | .Failure(_) | .Working(_) | .Playback(_) | .Benchmarks(_) | .Welcome(_)
+        | .Context(_) | .Sidebar(_) | .Sections(_) | .Changes(_) | .Settings(_) | .Accounts(_)
+        | .ServerAccess(_) => 0
     }
 }
 

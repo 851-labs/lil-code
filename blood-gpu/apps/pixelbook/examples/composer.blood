@@ -136,7 +136,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
         .Press(stops, m) => match move m {
             .Press => host.report(if stops { "Stop" } else { "Send" })
             .Tip(m) => s.tips.on(move m, mut c) { move m => .Press(false, .Tip(move m)) }
-            _ => {}
+            .Edit(_) | .Attach | .Menu(_, _) | .Notice | .Files(_) | .File { .. } => {}
         }
     }
 }

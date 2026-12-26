@@ -75,7 +75,7 @@ fn Plan.paint<Msg>(p: Plan, mut v: ui.View<Msg>, s: List, look: kit.Palette) {
                     )
                 }
             }
-            _ => paint_text(mut v, s, r, one, x, look)
+            .Text | .Heading | .Subhead | .Code => paint_text(mut v, s, r, one, x, look)
         }
     }
 }
