@@ -5,8 +5,8 @@ namespace code
 /// A call that the disk hasn't got to yet.
 enum Late {
     Open(str), Close, List(str), Read(str), LetGo(str)
-    Save { path: str, contents: model.project.Contents, stamp: model.project.Stamp }
-    Create { path: str, contents: model.project.Contents }
+    Save { root: str, path: str, contents: model.project.Contents, stamp: model.project.Stamp }
+    Create { root: str, path: str, contents: model.project.Contents }
     Names, Recents, Forget(str)
 }
 /// Folders with files of the same names, and what is asked and answered but not done or heard.
@@ -54,8 +54,10 @@ fn SlowDisk.in_folder(mut d: SlowDisk, ticket: core.Ticket, move call: Late) {
             .List(folder) => { let _ = model.project.Service.list(folder) }
             .Read(path) => { let _ = model.project.Service.read(path) }
             .LetGo(path) => model.project.Service.let_go(path)
-            .Save { path, contents, stamp } => { let _ = model.project.Service.save(path, contents, stamp) }
-            .Create { path, contents } => { let _ = model.project.Service.create(path, contents) }
+            .Save { root, path, contents, stamp } => {
+                let _ = model.project.Service.save(root, path, contents, stamp)
+            }
+            .Create { root, path, contents } => { let _ = model.project.Service.create(root, path, contents) }
             .Names => { let _ = model.project.Service.names() }
             .Recents => { let _ = model.project.Service.recents() }
             .Forget(root) => { let _ = model.project.Service.forget(root) }
@@ -75,11 +77,17 @@ layer SlowMock(held: view Mutex<SlowDisk>): model.project.Service {
     fn list(folder: str) -> core.Ticket { held.with { mut d => d.ask(.List(folder.clone())) } }
     fn read(path: str) -> core.Ticket { held.with { mut d => d.ask(.Read(path.clone())) } }
     fn let_go(path: str) { let _ = held.with { mut d => d.ask(.LetGo(path.clone())) } }
-    fn save(path: str, contents: model.project.Contents, stamp: model.project.Stamp) -> core.Ticket {
-        held.with { mut d => d.ask(.Save { path: path.clone(), contents: contents.clone(), stamp }) }
+    fn save(
+        root: str, path: str, contents: model.project.Contents, stamp: model.project.Stamp
+    ) -> core.Ticket {
+        held.with { mut d =>
+            d.ask(.Save { root: root.clone(), path: path.clone(), contents: contents.clone(), stamp })
+        }
     }
-    fn create(path: str, contents: model.project.Contents) -> core.Ticket {
-        held.with { mut d => d.ask(.Create { path: path.clone(), contents: contents.clone() }) }
+    fn create(root: str, path: str, contents: model.project.Contents) -> core.Ticket {
+        held.with { mut d =>
+            d.ask(.Create { root: root.clone(), path: path.clone(), contents: contents.clone() })
+        }
     }
     fn names() -> core.Ticket { held.with { mut d => d.ask(.Names) } }
     fn recents() -> core.Ticket { held.with { mut d => d.ask(.Recents) } }
