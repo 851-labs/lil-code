@@ -28,7 +28,8 @@ namespace kit
     SelectionPinInOut, ServerRack, SidebarLeft, SidebarRight, SliderHorizontal3, Sparkles, SpeakerFill
     SpeakerWave2, SpeakerWave3Fill, Speedometer, SquareAndArrowUp, SquareAndPencil, SquareGrid2x2
     SquareOnSquare, SquareOnSquareDashed, SquareStack3dUp, StarSquareOnSquare, Stop, StopCircle, StopFill
-    Strikethrough, Switch2, Tag, Terminal, TextAlignleft, TextBubble, TextBubbleFill, Textformat, Trash
+    Strikethrough, Switch2, Tag, Terminal, TextAlignleft, TextBubble, TextBubbleFill, Textformat
+    Textformat123, Trash
     Tray, Underline, Waveform, Wrench, WrenchAndScrewdriver, Xmark, XmarkCircleFill
     /// One that `View.system_symbol` knows by `name`, `width` wide at 13 points.
     Custom { name: str, width: f32 }
@@ -180,6 +181,7 @@ priv fn Symbol.info(s: Symbol) -> (view str, f32) from { s } {
         .TextBubble => ("text.bubble", 17.0)
         .TextBubbleFill => ("text.bubble.fill", 17.0)
         .Textformat => ("textformat", 18.0)
+        .Textformat123 => ("textformat.123", 23.0)
         .Trash => ("trash", 15.0)
         .Tray => ("tray", 18.0)
         .Underline => ("underline", 11.0)
