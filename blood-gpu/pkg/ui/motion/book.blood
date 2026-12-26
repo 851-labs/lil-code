@@ -116,6 +116,14 @@ fn SpringBook.watch(mut b: ui.engine.SpringBook, id: ui.Id) -> ui.GlassWatch {
     ui.GlassWatch { slot: (i + 1).to_u32(), over_dark: b.watches[i].over_dark }
 }
 
+/// Keeps what lies under the glass in `slot`, and says whether that is news.
+fn SpringBook.glass_seen(mut b: ui.engine.SpringBook, slot: u32, over_dark: bool) -> bool {
+    let i = slot.to_u64()
+    if i == 0 || i > b.watches.len() || b.watches[i - 1].over_dark == .Some(over_dark) { return false }
+    b.watches[i - 1].over_dark = .Some(over_dark)
+    true
+}
+
 /// The spring `id` at `now_ns`, on its way to `target`. A new one starts there. The first ask of
 /// a draw sets the target; a second one with the same name only reads it.
 fn SpringBook.at(mut b: ui.engine.SpringBook, id: ui.Id, target: f32, token: ui.motion.Token, now_ns: u64) -> f32 {

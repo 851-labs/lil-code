@@ -77,9 +77,12 @@ test "Watched glass keeps its slot, and draws again when what it lies over has t
     let _ = w.step_with(2u32, mut sh, ui.OutlineText {}, draw_watched)
     assert watches(sh) == [(1, 0), (2, 0)]
     assert std.simd.f16x4.to_array(sh.core.fb.quads[0].second_ink)[3].to_f32() == 0.25
-    w.glass_seen(2, true)
-    let _ = w.step_with(2u32, mut sh, ui.OutlineText {}, draw_watched)
-    assert watches(sh) == [(1, 0), (2, 2)]
+    // Two views take turns to draw, and both have to hear of it.
+    for dark in [true, false, true] {
+        w.glass_seen(2, dark)
+        let _ = w.step_with(2u32, mut sh, ui.OutlineText {}, draw_watched)
+        assert watches(sh) == [(1, 0), (2, if dark { 2 } else { 1 })]
+    }
     w.glass_seen(2, false)
     w.glass_seen(1, true)
     // Nobody has these.

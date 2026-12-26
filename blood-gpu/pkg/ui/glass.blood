@@ -105,9 +105,11 @@ pub fn View.glass_panel<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, radius: f
 
 /// The renderer saw what lies under the watched glass in `slot`. The run loop calls it on `EV_GLASS`.
 pub fn Scene.glass_seen<Msg>(mut w: ui.Scene<Msg>, slot: u32, over_dark: bool) {
-    let i = slot.to_u64()
-    if i == 0 || i > w.slab.v.springs.watches.len() { return }
-    if w.slab.v.springs.watches[i - 1].over_dark == .Some(over_dark) { return }
-    w.slab.v.springs.watches[i - 1].over_dark = .Some(over_dark)
-    w.invalidate()
+    // The book is with the view that drew last (`View.take_springs`).
+    let turned = if w.draft.springs.draw > w.slab.v.springs.draw {
+        w.draft.springs.glass_seen(slot, over_dark)
+    } else {
+        w.slab.v.springs.glass_seen(slot, over_dark)
+    }
+    if turned { w.invalidate() }
 }
