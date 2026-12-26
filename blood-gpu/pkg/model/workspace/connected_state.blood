@@ -148,7 +148,6 @@ fn ConnectedState.editor_scope(s: ConnectedState) -> EditorScope {
 }
 
 /// What a window asks of its workspace. The answer is a new snapshot.
-/// An empty ID means none: no project, or a new conversation.
 @derive(Eq) pub enum WindowIntent {
     Organize(SidebarEdit)
     ChooseProject(Option<model.ProjectId>)

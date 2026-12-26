@@ -1,21 +1,25 @@
 /// The rows as `kit`'s navigation list shows them, and what the sidebar does when it asks for something.
 namespace client.sidebar
 
-
-/// A group, or a conversation in the group `parent`. `edits` is whether it can be moved and archived.
-priv fn item_of(r: model.window.SidebarRow, parent: Option<str>, edits: bool) -> kit.navigation.Item {
+priv fn group_item(r: model.window.GroupRow) -> kit.navigation.Item {
     let look = kit.navigation.Item {
         height: r.height().to_f32(), accessibility_label: r.help()
-        ..kit.navigation.Item.new(r.item.key(), r.title, .None)
+        ..kit.navigation.Item.new(model.window.SidebarItem.Group(r.group.clone()).key(), r.title, .None)
     }
-    if r.item is .Group(group) {
-        look.symbol = client.symbols.group(group)
-        look.role = if r.is_heading() { .Heading } else { .Group }
-        look.expanded = .Some(r.expanded)
-        // A conversation is dropped among those that keep an order. No drop changes its project or host.
-        look.drops = if group.keeps_member_order() { .Among } else if group is .Main { .Into } else { .Nowhere }
-        if !group.is_section() { look.parent = .Some(model.window.SidebarItem.Group(.Main).key()) }
-        return look
+    look.symbol = client.symbols.group(r.group)
+    look.role = if r.group.is_section() { .Heading } else { .Group }
+    look.expanded = .Some(r.expanded)
+    // A conversation is dropped among those that keep an order. No drop changes its project or host.
+    look.drops = if r.group.keeps_member_order() { .Among } else if r.group is .Main { .Into } else { .Nowhere }
+    if !r.group.is_section() { look.parent = .Some(model.window.SidebarItem.Group(.Main).key()) }
+    look
+}
+
+/// A conversation in the group `parent`. `edits` is whether it can be moved and archived.
+priv fn thread_item(r: model.window.ThreadRow, parent: Option<str>, edits: bool) -> kit.navigation.Item {
+    let look = kit.navigation.Item {
+        height: r.height().to_f32(), accessibility_label: r.help()
+        ..kit.navigation.Item.new(thread_key(r.id), r.title, .None)
     }
     look.symbol = client.symbols.provider(r.harness, .BubbleLeft)
     let ink: kit.navigation.Ink = match r.status {
@@ -62,8 +66,13 @@ fn Sidebar.show_rows(mut s: Sidebar, app: model.window.App, move reveal: Option<
     let parent: Option<str> = .None
     let items: Vec<kit.navigation.Item> = []
     for r in s.rows {
-        items.push(item_of(r, parent, edits))
-        if r.item is .Group(_) { parent = .Some(r.item.key()) }
+        match r {
+            .Group(g) => {
+                items.push(group_item(g))
+                parent = .Some(r.item().key())
+            }
+            .Thread(t) => items.push(thread_item(t, parent, edits))
+        }
     }
     s.list.row_actions = edits
     s.list.drags = edits

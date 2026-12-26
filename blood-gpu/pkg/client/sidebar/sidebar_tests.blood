@@ -181,7 +181,7 @@ test "a workspace's sidebar groups through the workspace, and its buttons pin an
     d.say(.Group(.Project))
     assert d.page.data.work.app.state.directory is .Some(f) && f.grouping == model.workspace.SidebarGrouping.Project
     d.say(.List(.Act { id: "thread/keys", action: 0 }))
-    assert d.page.s.threads()[0].text == "keys" && d.page.s.rows[0].item == model.window.SidebarItem.Group(.Pinned)
+    assert d.page.s.threads()[0].text == "keys" && d.page.s.rows[0].item() == model.window.SidebarItem.Group(.Pinned)
     d.say(.List(.Act { id: "thread/map", action: 1 }))
     assert d.page.data.work.app.thread(.new("map")) is .Some(t) && t.archived
 }

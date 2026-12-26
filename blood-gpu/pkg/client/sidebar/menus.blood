@@ -127,7 +127,7 @@ priv fn Sidebar.order_items(s: Sidebar, t: model.conversation.Conversation, mut 
     let order: Vec<model.ThreadId> = []
     let inside = false
     for r in s.rows {
-        match r.item { .Group(g) => { inside = g == group }, .Thread(id) => if inside { order.push(id.clone()) } }
+        match r { .Group(g) => { inside = g.group == group }, .Thread(t) => if inside { order.push(t.id.clone()) } }
     }
     let .Some(i) = order.find_index({ id => id == t.id }) else { return }
     let n = order.len()

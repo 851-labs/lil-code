@@ -50,34 +50,44 @@ pub fn RowState.name(s: RowState) -> str {
 
 /// Everything needed to draw a row. Streamed text doesn't change the list
 /// unless a visible property, the position or the selection changes.
-@derive(Eq) pub struct SidebarRow {
-    pub item: SidebarItem
+@derive(Eq) pub enum SidebarRow { Group(GroupRow), Thread(ThreadRow) }
+@derive(Eq) pub struct GroupRow { pub group: SidebarGroup, pub title: str, pub expanded: bool }
+@derive(Eq) pub struct ThreadRow {
+    pub id: model.ThreadId
     pub title: str
-    pub harness: model.accounts.Provider = model.accounts.Provider.Other("")
-    pub subtitle: str = ""
-    pub status: RowState = RowState.Normal
-    pub detail: str = ""
-    pub host: str = ""
-    pub expanded: bool = false
-    pub indented: bool = false
-    pub archived: bool = false
-    pub pinned: bool = false
+    pub harness: model.accounts.Provider
+    pub status: RowState
+    pub subtitle: str
+    /// When it was last used, or empty.
+    pub detail: str
+    /// Where it runs, or empty when that isn't shown.
+    pub host: str
+    pub indented: bool
+    pub archived: bool
+    pub pinned: bool
 }
 
-pub fn SidebarRow.is_heading(r: SidebarRow) -> bool { if r.item is .Group(g) { g.is_section() } else { false } }
-pub fn SidebarRow.height(r: SidebarRow) -> f64 {
-    if r.is_heading() { 32.0 } else if r.subtitle.is_empty() { 27.0 } else { 41.0 }
+pub fn SidebarRow.item(r: SidebarRow) -> SidebarItem {
+    match r { .Group(g) => .Group(g.group.clone()), .Thread(t) => .Thread(t.id.clone()) }
 }
+pub fn SidebarRow.title(r: SidebarRow) -> str {
+    match r { .Group(g) => g.title.clone(), .Thread(t) => t.title.clone() }
+}
+/// The spoken description and tooltip.
+pub fn SidebarRow.help(r: SidebarRow) -> str { match r { .Group(g) => g.help(), .Thread(t) => t.help() } }
+
+pub fn GroupRow.height(r: GroupRow) -> f64 { if r.group.is_section() { 32.0 } else { 27.0 } }
+pub fn GroupRow.help(r: GroupRow) -> str { if r.expanded { "Collapse ${r.title}" } else { "Expand ${r.title}" } }
+
+pub fn ThreadRow.height(r: ThreadRow) -> f64 { if r.subtitle.is_empty() { 27.0 } else { 41.0 } }
 /// Only once nothing runs or waits for the person, as `App.organize` has it too.
-pub fn SidebarRow.can_archive(r: SidebarRow) -> bool {
+pub fn ThreadRow.can_archive(r: ThreadRow) -> bool {
     match r.status {
         .Streaming | .Approval | .Question => false
         .Normal | .Failure | .Draft | .Unread => true
     }
 }
-/// The spoken description and tooltip.
-pub fn SidebarRow.help(r: SidebarRow) -> str {
-    if r.item is .Group(_) { return if r.expanded { "Collapse ${r.title}" } else { "Expand ${r.title}" } }
+pub fn ThreadRow.help(r: ThreadRow) -> str {
     let status = r.status.name()
     let parts: Vec<str> = [
         r.title.clone(), r.harness.title(), if r.subtitle.starts_with(status) { "" } else { status.clone() },

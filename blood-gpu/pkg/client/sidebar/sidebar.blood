@@ -64,7 +64,7 @@ pub struct Sidebar {
     name: Option<NameEditor> = .None
     notice: str = ""
     notices: u64 = 0
-    /// The conversation to scroll to once the change that was asked for shows, or empty.
+    /// The conversation to scroll to once the change that was asked for shows.
     reveal: Option<model.ThreadId> = .None
 }
 
@@ -93,7 +93,7 @@ priv fn can_organize(app: model.window.App) -> bool {
     !app.connected || (!app.state.locked() && app.state.directory is .Some(_))
 }
 priv fn locked(app: model.window.App) -> bool { app.connected && app.state.locked() }
-priv fn thread_key(id: model.ThreadId) -> str { model.window.SidebarItem.Thread(id.clone()).key() }
+fn thread_key(id: model.ThreadId) -> str { model.window.SidebarItem.Thread(id.clone()).key() }
 
 /// Works the rows out again and shows them. Scrolls to the conversation that was moved, or to the one that
 /// came to the front or into another group.
@@ -143,12 +143,12 @@ pub fn Sidebar.sync(mut s: Sidebar, app: model.window.App, now: u64) { s.refresh
 /// Gives the list the keyboard, for an owner without a composer to give it to.
 pub fn Sidebar.take_keyboard(s: Sidebar, mut cmds: ui.Cmds<Msg>) { cmds.focus(s.list.focus_id()) }
 
-priv fn Sidebar.index(s: Sidebar, key: str) -> Option<u64> { s.rows.find_index { r => r.item.key() == key } }
+priv fn Sidebar.index(s: Sidebar, key: str) -> Option<u64> { s.rows.find_index { r => r.item().key() == key } }
 
 /// The conversations that the sidebar shows, in its order.
 pub fn Sidebar.threads(s: Sidebar) -> Vec<model.ThreadId> {
     let ids: Vec<model.ThreadId> = []
-    for r in s.rows { if r.item is .Thread(id) { ids.push(id.clone()) } }
+    for r in s.rows { if r is .Thread(t) { ids.push(t.id.clone()) } }
     ids
 }
 
@@ -235,11 +235,11 @@ pub fn Sidebar.on(mut s: Sidebar, move msg: Msg, app: model.window.App, mut cmds
     .Nothing
 }
 
-/// A button of a row, in the order of `item_of`.
+/// A button of a row, in the order of `thread_item`.
 fn Sidebar.act(mut s: Sidebar, key: str, n: u64, app: model.window.App) -> Out {
     let .Some(i) = s.index(key) else { return .Nothing }
-    let .Thread(id) = s.rows[i].item.clone() else { return .Nothing }
-    let row = s.rows[i].clone()
+    let .Thread(row) = s.rows[i].clone() else { return .Nothing }
+    let id = row.id.clone()
     if row.archived { return s.organize(.Archive { thread: id.clone(), archived: false }, .Some(id), app) }
     if n == 0 { return s.organize(.Pin { thread: id.clone(), pinned: !row.pinned }, .Some(id), app) }
     if row.can_archive() { return s.organize(.Archive { thread: id.clone(), archived: true }, .None, app) }

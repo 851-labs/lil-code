@@ -1,11 +1,10 @@
 namespace model.window
 
 /// One word per row: a group's title, or a conversation's.
-fn row_titles(l: SidebarLayout, app: App) -> Vec<str> { [r.title.clone() for r in l.rows(app, false)] }
-fn sidebar_row(l: SidebarLayout, app: App, id: str) -> SidebarRow {
-    let rows = l.rows(app, false)
-    let i = rows.find_index({ r => r.item == SidebarItem.Thread(.new(id)) }) ?? 0
-    rows[i].clone()
+fn row_titles(l: SidebarLayout, app: App) -> Vec<str> { [r.title() for r in l.rows(app, false)] }
+fn sidebar_row(l: SidebarLayout, app: App, id: str) -> ThreadRow fails { NotFound } {
+    for row in l.rows(app, false) { if row is .Thread(t) && t.id.text == id { return t.clone() } }
+    fail NotFound {}
 }
 
 test "the sample sidebar shows pinned conversations, the others and a folded archive" {
@@ -13,10 +12,10 @@ test "the sample sidebar shows pinned conversations, the others and a folded arc
     let titles = row_titles(SidebarLayout {}, app)
     assert titles[0] == "Pinned" && titles[1] == "Keep pinned threads first" && titles[3] == "Threads"
     assert titles[titles.len() - 1] == "Archived"
-    let waiting = sidebar_row(SidebarLayout {}, app, "sidebar-shortcuts")
+    let waiting = sidebar_row(SidebarLayout {}, app, "sidebar-shortcuts")?
     assert waiting.subtitle == "Needs approval · miso" && waiting.detail == "" && !waiting.can_archive()
     assert waiting.help() == "Cover sidebar shortcuts, Codex, Needs approval · miso, This Mac"
-    let pinned = sidebar_row(SidebarLayout {}, app, "split-panes")
+    let pinned = sidebar_row(SidebarLayout {}, app, "split-panes")?
     assert pinned.subtitle == "lil-mux" && pinned.detail == "1h" && pinned.height() == 41.0
 }
 
@@ -26,7 +25,7 @@ test "a folded folder keeps its approvals in sight" {
     l.toggle_group(.Project(.Some(.new("miso"))))
     let titles = row_titles(l, app)
     assert titles.contains("Cover sidebar shortcuts") && !titles.contains("Review keyboard focus")
-    let row = sidebar_row(l, app, "sidebar-shortcuts")
+    let row = sidebar_row(l, app, "sidebar-shortcuts")?
     assert row.indented && row.subtitle == "Needs approval"
     l.toggle_group(.Main)
     assert !row_titles(l, app).contains("miso")
@@ -43,7 +42,7 @@ test "a row offers to archive exactly the conversations that can be archived" {
     for phase in phases {
         app.threads[0].phase = phase.clone()
         app.threads[0].archived = false
-        let offered = sidebar_row(SidebarLayout {}, app, id.text).can_archive()
+        let offered = sidebar_row(SidebarLayout {}, app, id.text)?.can_archive()
         assert offered == app.organize(.Archive { thread: id.clone(), archived: true })
     }
 }
@@ -59,7 +58,7 @@ test "revealing a conversation opens its folder and the main section" {
 test "a drag adds the empty groups it can drop into" {
     let app = App {}
     assert SidebarLayout {}.rows(app, false).is_empty()
-    assert [r.title.clone() for r in SidebarLayout {}.rows(app, true)] == ["Pinned", "Threads"]
+    assert [r.title() for r in SidebarLayout {}.rows(app, true)] == ["Pinned", "Threads"]
 }
 
 test "pinned and archived conversations keep their place in a section" {
@@ -90,9 +89,9 @@ fn section_order(l: SidebarLayout, app: App) -> Vec<model.ThreadId> {
     let ids: Vec<model.ThreadId> = []
     let inside = false
     for row in l.rows(app, false) {
-        match row.item {
-            .Group(g) => inside = g == SidebarGroup.Custom(.new("a"))
-            .Thread(id) => if inside { ids.push(id.clone()) }
+        match row {
+            .Group(g) => inside = g.group == SidebarGroup.Custom(.new("a"))
+            .Thread(t) => if inside { ids.push(t.id.clone()) }
         }
     }
     ids

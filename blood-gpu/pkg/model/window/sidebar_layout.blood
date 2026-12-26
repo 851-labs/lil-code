@@ -82,9 +82,7 @@ struct RowList { groups: Map<SidebarGroup, Vec<u64>>, rows: Vec<SidebarRow> = []
 
 priv fn RowList.add(mut list: RowList, l: SidebarLayout, app: App, group: SidebarGroup, title: str) {
     let open = !l.is_collapsed(group)
-    list.rows.push(SidebarRow {
-        item: .Group(group.clone()), title: title.clone(), expanded: open
-    })
+    list.rows.push(.Group(GroupRow { group: group.clone(), title: title.clone(), expanded: open }))
     if !open && group.is_section() { return }
     let members = list.groups.lookup(group) ?? []
     if group.keeps_member_order() {
@@ -92,7 +90,9 @@ priv fn RowList.add(mut list: RowList, l: SidebarLayout, app: App, group: Sideba
     }
     for i in members {
         // Pending approvals stay reachable when a folder or host is folded.
-        if open || app.threads[i].needs_approval() { list.rows.push(l.row(app.threads[i], group, app.connected)) }
+        if open || app.threads[i].needs_approval() {
+            list.rows.push(.Thread(l.row(app.threads[i], group, app.connected)))
+        }
     }
 }
 /// The IDs of the shown projects that share a name.
@@ -151,7 +151,7 @@ priv fn SidebarLayout.timestamp(l: SidebarLayout, thread: model.conversation.Con
 }
 priv fn SidebarLayout.row(
     l: SidebarLayout, thread: model.conversation.Conversation, group: SidebarGroup, connected: bool
-) -> SidebarRow {
+) -> ThreadRow {
     let status = thread.row_state()
     let host = thread.host_name()
     let shows_host = l.shows(.Host) && (group.is_section() || l.grouping != model.workspace.SidebarGrouping.Host)
@@ -166,8 +166,8 @@ priv fn SidebarLayout.row(
         facts.push(if connected { "Worktree" } else { "${thread.project}-demo" })
     }
     if shows_host && connected && host != model.accounts.Host.Mac.name() { facts.push(host.clone()) }
-    SidebarRow {
-        item: .Thread(thread.id.clone()), title: thread.title.clone(), status
+    ThreadRow {
+        id: thread.id.clone(), title: thread.title.clone(), status
         harness: if thread.directory_entry is .Some(e) {
             e.provider.clone()
         } else {
