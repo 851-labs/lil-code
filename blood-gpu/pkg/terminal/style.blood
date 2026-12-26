@@ -58,8 +58,10 @@ pub fn Style.is_plain(s: Style) -> bool { s == Style {} }
 priv fn Style.mark(mut s: Style, mark: u16) { s.marks = s.marks | mark }
 priv fn Style.unmark(mut s: Style, marks: u16) { s.marks = s.marks & ~marks }
 
-/// Takes a whole `ESC [ … m`. Numbers it doesn't know change nothing.
+/// Takes a whole `ESC [ … m`. Numbers it doesn't know change nothing. With a mark, as in `ESC [ > 4 ; 2 m`, it is
+/// about the keyboard and not about looks.
 pub fn Style.apply(mut s: Style, c: Csi) {
+    if c.mark != 0 || c.middle != 0 { return }
     let i: u64 = 0
     while i < c.len() {
         // With colons, everything about one color or underline is one group: 4:3, 38:2::255:0:0.
@@ -141,7 +143,7 @@ priv fn color_at(c: Csi, i: u64, group_end: u64) -> ColorAt {
     }
     match kind {
         2 => ColorAt { ink: rgb_at(c, i + 2), next: i + 5 }
-        5 => ColorAt { ink: indexed(c.at(i + 2, 0)), next: i + 3 }
+        5 => ColorAt { ink: if i + 2 < c.len() { indexed(c.at(i + 2, 0)) } else { .None }, next: i + 3 }
         _ => ColorAt { ink: .None, next: i + 2 }
     }
 }

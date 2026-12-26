@@ -155,6 +155,7 @@ test "colors in every spelling" {
     assert styled(b"\x1b[38:5:9;58:5:4m") == Style { ink: .Indexed(9), underline_ink: .Indexed(4) }
     // Out of range, or cut off: nothing changes.
     assert styled(b"\x1b[38;5;256m\x1b[38;2;1;2m\x1b[38m") == Style {}
+    assert styled(b"\x1b[38;5m\x1b[48;5m\x1b[38:5m") == Style {}
 }
 
 test "marks go on and off, and nothing written means a reset" {
@@ -163,6 +164,10 @@ test "marks go on and off, and nothing written means a reset" {
     assert styled(b"\x1b[4:0;21m").underline == .Double
     assert styled(b"\x1b[1;31m\x1b[m") == Style {}
     assert styled(b"\x1b[1;;4m") == Style { underline: .Single }
+}
+
+test "sequences about the keyboard that end in m change no looks" {
+    assert styled(b"\x1b[>4;2m\x1b[?4m\x1b[1 m") == Style {}
 }
 
 test "packed colors come back as they were" {
