@@ -1,0 +1,242 @@
+/// The rules of the tree, and the tree as a person uses it.
+namespace kit.tree
+
+priv const W: f32 = 260.0
+priv const H: f32 = 300.0
+
+priv fn files(names: [str]) -> Vec<Node> {
+    let out: Vec<Node> = []
+    for n in names {
+        if n.ends_with("/") {
+            let name = n[0..n.len() - 1].clone()
+            out.push(Node.folder(n, name))
+        } else { out.push(Node.file(n, n)) }
+    }
+    out
+}
+priv fn rows(s: Nodes) -> Vec<str> { [s.name(l) for l in s.lines] }
+
+test "folders come first, and numbers in names count as numbers" {
+    let n = Nodes.new(false)
+    n.fill(ROOT, files(["file10", "b/", "File2", "a", "file02", "A1/", "é"]))
+    n.lay()
+    assert rows(n) == ["A1", "b", "a", "File2", "file02", "file10", "é"]
+}
+
+test "a folder that is read again keeps what is still there, open and all" {
+    let n = Nodes.new(false)
+    n.fill(ROOT, files(["src/", "x"]))
+    let src = n.find("src/") ?? ROOT
+    n.fill(src, files(["lib/", "main"]))
+    let lib = n.find("lib/") ?? ROOT
+    n.fill(lib, files(["deep"]))
+    n.open_all(src, true)
+    n.lay()
+    assert rows(n) == ["src", "lib", "deep", "main", "x"]
+    n.fill(src, files(["lib/", "other"]))
+    n.lay()
+    assert rows(n) == ["src", "lib", "deep", "other", "x"] && n.find("main") is .None
+    n.fill(ROOT, files(["x"]))
+    n.lay()
+    // What was below it is forgotten too, and its places are used again.
+    assert rows(n) == ["x"] && n.count() == 1 && n.free.len() == 5
+    n.fill(ROOT, files(["x", "y"]))
+    assert n.free.len() == 4
+}
+
+test "a folder counts the marks below it wherever they go" {
+    let n = Nodes.new(false)
+    n.fill(ROOT, files(["a/", "b/"]))
+    let (a, b) = (n.find("a/") ?? ROOT, n.find("b/") ?? ROOT)
+    n.fill(a, [Node { mark: .New, ..Node.file("one", "one") }, Node { mark: .Ignored, ..Node.file("two", "two") }])
+    assert n.all[a].marks == 1 && n.all[ROOT].marks == 1
+    n.put(n.find("one") ?? ROOT, b)
+    assert n.all[a].marks == 0 && n.all[b].marks == 1 && n.all[ROOT].marks == 1
+    n.put(b, a)
+    assert n.all[a].marks == 1
+    // A folder can't go into what it holds.
+    n.put(a, b)
+    assert n.all[a].parent == ROOT
+    n.remove(b)
+    assert n.all[a].marks == 0 && n.all[ROOT].marks == 0
+}
+
+test "folders that hold one folder share its row" {
+    let n = Nodes.new(true)
+    n.fill(ROOT, files(["src/"]))
+    n.fill(n.find("src/") ?? ROOT, files(["main/"]))
+    n.fill(n.find("main/") ?? ROOT, files(["java/"]))
+    n.fill(n.find("java/") ?? ROOT, files(["App", "Bed"]))
+    n.lay()
+    assert rows(n) == ["src/main/java"] && n.row_of(n.find("main/") ?? ROOT) == .Some(0)
+    n.open_to(n.find("App") ?? ROOT)
+    n.lay()
+    assert rows(n) == ["src/main/java", "App", "Bed"] && n.lines[1].depth == 1 && n.parent_row(2) == .Some(0)
+}
+
+priv enum PageMsg { Tree(Msg), Carry(kit.reorder.CarryMsg), NewIn(str), NewFolder }
+priv struct Page { tree: State, carry: kit.reorder.Carry = kit.reorder.Carry.new(), said: Vec<str> = [] }
+impl ui.App<PageMsg> for Page {
+    fn draw(s: Page, mut v: ui.View<PageMsg>) {
+        v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.scope("tree", |move m: Msg| -> PageMsg { .Tree(move m) }) { mut v =>
+                s.tree.draw(s.carry, kit.palette(false), mut v, W, H)
+            }
+            s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
+        }
+    }
+    fn on(mut s: Page, msg: PageMsg, mut c: ui.Cmds<PageMsg>) {
+        match msg.clone() {
+            .Carry(m) => s.carry.on(m.clone(), mut c)
+            .NewIn(id) => c.scope(|move m: Msg| -> PageMsg { .Tree(move m) }) { mut c =>
+                s.tree.begin_new(.Some(id.clone()), false, mut c)
+            }
+            .NewFolder => c.scope(|move m: Msg| -> PageMsg { .Tree(move m) }) { mut c =>
+                s.tree.begin_new(.None, true, mut c)
+            }
+            .Tree(m) => {
+                let out = c.scope(|move m: Msg| -> PageMsg { .Tree(move m) }) { mut c => s.tree.on(m.clone(), mut c) }
+                match out {
+                    .Some(.Carry(m)) => s.carry.on(m.clone(), mut c)
+                    .Some(.Dropped { to }) => {
+                        let _ = s.carry.take()
+                        s.said.push("drop ${to ?? "top"}")
+                    }
+                    .Some(.Opened { id, keep }) => s.said.push(if keep { "keep $id" } else { "open $id" })
+                    .Some(.Load(id)) => s.said.push("load $id")
+                    .Some(.Renamed { id, name }) => s.said.push("$id is $name")
+                    .Some(.Made { parent, name, .. }) => s.said.push("make $name in ${parent ?? "top"}")
+                    .Some(.Remove) => s.said.push("remove")
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+/// `src` with two files and an empty folder nobody has read, and two files beside it.
+priv fn project(move o: Options) -> kit.testing.Desk<Page, PageMsg> {
+    let s = State.new("Files", move o)
+    s.fill(.None, files(["src/", "notes.txt", "zoo.md"]))
+    s.fill(.Some("src/"), files(["lib/", "a.ts", "b.ts"]))
+    kit.testing.Desk.open(W, H, Page { tree: move s })
+}
+priv fn shown(d: kit.testing.Desk<Page, PageMsg>) -> Vec<str> { rows(d.page.tree.nodes) }
+
+test "the side arrows open, go in, go out and close, and an unread folder is asked for once" {
+    let d = project(Options {})
+    assert d.tab_to("Files")
+    d.key(.Down)
+    d.key(.Right)
+    assert shown(d) == ["src", "lib", "a.ts", "b.ts", "notes.txt", "zoo.md"] && d.page.said == []
+    d.key(.Right)
+    assert d.page.tree.chosen() == ["lib/"]
+    d.key(.Right)
+    d.key(.Left)
+    d.key(.Right)
+    assert d.page.said == ["load lib/"]
+    d.page.tree.fill(.Some("lib/"), files(["deep"]))
+    d.redraw()
+    d.key(.Right)
+    assert d.page.tree.chosen() == ["deep"]
+    for _ in 0..3 { d.key(.Left) }
+    assert d.page.tree.chosen() == ["src/"]
+    d.key(.Left)
+    assert shown(d) == ["src", "notes.txt", "zoo.md"]
+    d.kind("z")
+    // Until then a space belongs to the name.
+    d.wait(1200)
+    d.key(.Space)
+    d.key(.Down, ui.Mods { cmd: true })
+    assert d.page.said == ["load lib/", "open zoo.md", "keep zoo.md"]
+    d.key(.Backspace, ui.Mods { cmd: true })
+    assert d.page.said[3] == "remove"
+}
+
+test "a click opens in an editor and only chooses in a finder, and closing a folder chooses it for what it hides" {
+    let d = project(Options {})
+    d.click("src")
+    d.click("b.ts")
+    assert d.page.said == ["open b.ts"]
+    d.click("Close src")
+    assert d.page.tree.chosen() == ["src/"] && !d.shows("b.ts")
+    let f = project(Options { clicks: .Choose })
+    f.click("notes.txt")
+    f.click("src")
+    assert f.page.said == [] && !f.shows("a.ts") && f.page.tree.chosen() == ["src/"]
+    f.wait(1000)
+    for _ in 0..2 { f.click("notes.txt") }
+    assert f.page.said == ["keep notes.txt"]
+}
+
+test "Return edits a name without its ending, a name that is taken stays, and Escape keeps the old one" {
+    let d = project(Options {})
+    d.click("notes.txt")
+    d.key(.Enter)
+    assert d.focus().contains("Name")
+    d.kind("zoo")
+    d.key(.Enter)
+    assert d.page.said[1] == "notes.txt is zoo.txt" && shown(d) == ["src", "zoo.md", "zoo.txt"]
+    d.key(.Enter)
+    d.key(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    d.kind("ZOO.md")
+    d.key(.Enter)
+    assert d.shows("“ZOO.md” is already here.") && d.page.said.len() == 2
+    d.key(.Escape)
+    assert d.focus().starts_with("Files") && shown(d) == ["src", "zoo.md", "zoo.txt"]
+}
+
+test "something new gets its name in its folder, and nothing is made without one" {
+    let d = project(Options {})
+    d.say(.NewIn("src/"))
+    d.frames(2)
+    assert d.page.tree.nodes.lines[1].node == DRAFT && d.focus().contains("File name")
+    d.kind("new.ts")
+    d.key(.Enter)
+    assert d.page.said == ["make new.ts in src/"] && d.page.tree.nodes.row_of(DRAFT) is .None
+    d.say(.NewFolder)
+    d.frames(2)
+    assert d.focus().contains("Folder name")
+    d.click("zoo.md")
+    d.frames(2)
+    assert d.page.tree.nodes.row_of(DRAFT) is .None && d.page.said == ["make new.ts in src/", "open zoo.md"]
+}
+
+test "a file held over a closed folder opens it and goes in, but not where it is already" {
+    let d = project(Options {})
+    let (from, to) = (d.place("notes.txt"), d.place("src"))
+    d.send(.Move { x: 80.0, y: from.y + 12.0 })
+    d.send(.Down { x: 80.0, y: from.y + 12.0 })
+    d.send(.Move { x: 80.0, y: from.y + 30.0 })
+    d.frames(3)
+    // Beside its neighbors it would stay in the same folder.
+    assert d.page.carry.holds("notes.txt") && d.page.tree.aim is .None
+    d.send(.Move { x: 80.0, y: to.y + 12.0 })
+    d.wait(900)
+    assert d.shows("a.ts")
+    d.send(.Up { x: 80.0, y: to.y + 12.0 })
+    d.frames(3)
+    assert d.page.said == ["drop src/"] && d.page.carry.held() is .None
+    d.page.tree.put(d.page.tree.dragged(), .Some("src/"))
+    assert shown(d) == ["src", "lib", "a.ts", "b.ts", "notes.txt", "zoo.md"]
+        && d.page.tree.parent_of("notes.txt") == .Some("src/") && d.page.tree.chosen() == ["notes.txt"]
+    // A folder can't go into itself.
+    d.page.tree.fill(.Some("lib/"), files(["deep"]))
+    let _ = d.page.tree.choose("src/", 0)
+    assert !d.page.tree.accepts("src/", d.page.tree.nodes.find("lib/") ?? ROOT)
+}
+
+test "what is chosen stays chosen while folders above it open, and a folder takes what is in it along" {
+    let s = State.new("Files")
+    s.fill(.None, files(["a/", "b/", "c"]))
+    s.fill(.Some("a/"), files(["one", "two"]))
+    s.fill(.Some("b/"), files(["three"]))
+    s.set_open("b/", true)
+    let _ = s.choose("three", 0)
+    s.set_open("a/", true)
+    assert s.chosen() == ["three"]
+    s.rows.picks.only(0)
+    s.rows.picks.stretch(4)
+    assert s.chosen() == ["a/", "one", "two", "b/", "three"] && s.dragged() == ["a/", "b/"]
+    s.remove(s.dragged())
+    assert s.chosen() == [] && s.count() == 1 && s.rows.picks.at() == .Some(0)
+}

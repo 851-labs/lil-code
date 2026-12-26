@@ -1,0 +1,158 @@
+/// The file tree with an owner that has no disk: what is in a folder comes a moment after it was opened, and
+/// one folder holds 50,000 files.
+namespace miso_ui.trees
+
+pub enum Msg {
+    Tree(kit.tree.Msg), Carry(kit.reorder.CarryMsg)
+    New { folder: bool }
+    Rename(str), Remove, CloseAll
+    /// What a folder holds has been read.
+    Read(str)
+}
+
+pub struct State {
+    tree: kit.tree.State
+    carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    said: str = "Open a file."
+    /// For the ids of new files.
+    made: u64 = 0
+}
+
+const W: f32 = 300.0
+const H: f32 = 400.0
+/// As long as a slow disk takes.
+priv const READING_MS: i64 = 600
+priv const PICTURES: u64 = 50_000
+
+pub fn start() -> State {
+    let s = State { tree: kit.tree.State.new("Files", joins: true) }
+    s.tree.fill(.None, [
+        kit.tree.Node.folder("src", "src"), kit.tree.Node.folder("pictures", "pictures")
+        kit.tree.Node.folder("docs", "docs"), kit.tree.Node.file("readme", "README.md")
+        kit.tree.Node { mark: .Changed, ..kit.tree.Node.file("package", "package.json") }
+        kit.tree.Node { mark: .Ignored, ..kit.tree.Node.file("env", ".env") }
+        kit.tree.Node.file("license", "LICENSE")
+    ])
+    s.tree.fill(.Some("src"), [
+        kit.tree.Node.folder("pages", "pages"), kit.tree.Node.file("index", "index.ts")
+        kit.tree.Node { mark: .New, ..kit.tree.Node.file("water", "water.ts") }
+        kit.tree.Node { mark: .Removed, ..kit.tree.Node.file("old", "sprinkler.ts") }
+    ])
+    s.tree.fill(.Some("pages"), [
+        kit.tree.Node { mark: .Changed, ..kit.tree.Node.file("beds", "beds.html") }
+        kit.tree.Node.file("trees2", "trees-2.html"), kit.tree.Node.file("trees10", "trees-10.html")
+        kit.tree.Node { mark: .Conflict, ..kit.tree.Node.file("style", "style.css") }
+    ])
+    s.tree.fill(.Some("docs"), [kit.tree.Node.folder("guides", "guides")])
+    s.tree.fill(.Some("guides"), [kit.tree.Node.folder("spring", "spring")])
+    s.tree.fill(.Some("spring"), [kit.tree.Node.file("sowing", "sowing.md")])
+    s.tree.set_open("src", true)
+    s.tree.set_open("pages", true)
+    let _ = s.tree.choose("beds", 0)
+    s
+}
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    miso_ui.shelf(mut v, "Project", 26.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: miso_ui.shelf_width(w), h: H, gap: 24.0 }
+        f.slot(mut v, W) { mut v =>
+            let look = v.style(ui.Style {
+                bg: .Some(p.content), radius: kit.RADIUS_ROW, clip_children: true, border_w: 1.0
+                border: .Some(p.separator)
+            })
+            v.stack("well", ui.Box { w: .Fixed(W), h: .Fixed(H), style: look }) { mut v =>
+                v.scope("tree", |move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut v =>
+                    s.tree.draw(s.carry, p, mut v, W, H)
+                }
+            }
+        }
+        if f.x + W > f.w { f.line(230.0) }
+        f.slot(mut v, W) { mut v => v.col("help", ui.Box { gap: 6.0 }) { mut v =>
+            for (key, words) in [
+                ("one", "Right and Left open and close a folder."), ("two", "With Option, everything in it too.")
+                ("three", "Hold a file over a folder to open it."), ("four", "The pictures are 50,000 files.")
+            ] {
+                miso_ui.say(mut v, key, words, 0.0, kit.Text.Body.font(), p.secondary)
+            }
+            v.spacer("gap", .Fixed(1.0), .Fixed(8.0))
+            miso_ui.say(mut v, "said", s.said, W, kit.Text.Headline.font(), p.label)
+            v.row("new", ui.Box { gap: 8.0 }) { mut v =>
+                kit.button(mut v, "file", "New File", kit.Button {}, p, .New { folder: false })
+                kit.button(mut v, "folder", "New Folder", kit.Button {}, p, .New { folder: true })
+            }
+            kit.button(mut v, "close", "Close All Folders", kit.Button {}, p, .CloseAll)
+        } }
+    }
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    s.tree.draw_carried(s.carry, p, mut v)
+    s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Tree(m) => {
+            let out = cmds.scope(|move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut c => s.tree.on(move m, mut c) }
+            if move out is .Some(o) { s.heed(move o, mut cmds) }
+        }
+        .Carry(m) => s.carry.on(move m, mut cmds)
+        .New { folder } => {
+            let into = s.folder()
+            cmds.scope(|move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut c =>
+                s.tree.begin_new(into, folder, mut c)
+            }
+        }
+        .Rename(id) => cmds.scope(|move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut c =>
+            s.tree.begin_rename(id, mut c)
+        }
+        .Remove => s.tree.remove(s.tree.dragged())
+        .CloseAll => s.tree.close_all()
+        .Read(id) => s.tree.fill(.Some(id.clone()), if id == "pictures" {
+            [kit.tree.Node.file("picture-$i", "garden-${i + 1}.jpg") for i in 0..PICTURES]
+        } else { [] })
+    }
+}
+/// Where something new goes: into the chosen folder, or beside the chosen file.
+priv fn State.folder(s: State) -> Option<str> {
+    let chosen = s.tree.chosen()
+    if chosen.len() != 1 { return .None }
+    if s.tree.is_open(chosen[0]) { .Some(chosen[0].clone()) } else { s.tree.parent_of(chosen[0]) }
+}
+fn State.heed(mut s: State, move out: kit.tree.Out, mut cmds: ui.Cmds<Msg>) {
+    match move out {
+        .Chose => {}
+        .Opened { id, keep } => {
+            let name = s.tree.name_of(id) ?? ""
+            s.said = if keep { "$name is open." } else { "$name is shown." }
+        }
+        .Load(id) => cmds.after(std.time.millis(READING_MS), .Read(move id))
+        .Renamed { name, .. } => s.said = "It is called $name."
+        .Made { parent, name, folder } => {
+            s.made += 1
+            let id = "new-${s.made}"
+            s.tree.add(parent, kit.tree.Node { folder, mark: .New, ..kit.tree.Node.file(id, name) })
+            let _ = s.tree.choose(id, cmds.now())
+            s.said = "$name is new."
+        }
+        .Remove => s.tree.remove(s.tree.dragged())
+        .Menu(id) => {
+            let m = ui.Menu.new<Msg>()
+            m.item("New File", .New { folder: false })
+            m.item("New Folder", .New { folder: true })
+            if id is .Some(one) {
+                m.line()
+                m.item("Rename…", .Rename(one.clone()))
+                kit.menu_symbol(mut m, .Pencil)
+                m.item("Delete", .Remove)
+                kit.menu_symbol(mut m, .Trash)
+            }
+            cmds.context_menu(move m)
+        }
+        .Carry(m) => s.carry.on(move m, mut cmds)
+        .Dropped { to } => {
+            let _ = s.carry.take()
+            s.tree.put(s.tree.dragged(), to)
+        }
+    }
+}

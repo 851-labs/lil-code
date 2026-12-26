@@ -82,8 +82,8 @@ pub enum Event {
     /// The button of the mouse went up again over the row, with no key held and without a drag. The row alone is
     /// chosen now, and wasn't before if it was `late`.
     Clicked { row: u64, late: bool }
-    /// A double click, or Return.
-    Opened(u64)
+    /// A double click, or Return or Space.
+    Opened { row: u64, how: How }
     /// Somebody asks for the menu of a row, or of the list itself. The row is chosen.
     Menu(Option<u64>)
     /// A row is dragged. What is chosen goes with it. Give both to the window's `kit.reorder.Carry`.
@@ -187,7 +187,7 @@ pub fn Rows.on<M>(
             if clicks == 2 && plain {
                 // Letting go of it isn't a click of its own.
                 r.grab = .Some(Grab { row, x, y, plain: false })
-                return .Some(.Opened(row))
+                return .Some(.Opened { row, how: .Pointer })
             }
             if late { return .None }
             r.picks.press(row, mods)
@@ -279,11 +279,11 @@ priv fn Rows.key(
             r.grab = .None
             return if g.moved && r.drags { .Some(.Carried(.Cancel)) } else { .None }
         }
-        .Enter => if r.picks.at() is .Some(i) && about(i).picks { return .Some(.Opened(i)) }
+        .Enter => if r.picks.at() is .Some(i) && about(i).picks { return .Some(.Opened { row: i, how: .Keys }) }
         // A space can be part of a name, but no name starts with one.
         .Space => {
             if !r.typed.is_empty() && now <= r.typed_at + TYPE_NS { return r.type_ahead(" ", now, about, starts) }
-            if r.picks.at() is .Some(i) && about(i).picks { return .Some(.Opened(i)) }
+            if r.picks.at() is .Some(i) && about(i).picks { return .Some(.Opened { row: i, how: .Keys }) }
         }
         .Char { ch } => if ch == SELECT_ALL && mods.cmd && r.picks.many {
             let first = r.next(.Home, about) ?? return .None

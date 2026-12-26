@@ -1,0 +1,8 @@
+# Opens 50,000 files, scrolls through them, and closes and opens them again.
+0 settle
+0.3 press Open pictures
+1.6 move 556 345
+1.8 wheel 0 -40000 2.5
+4.6 wheel 0 30000 2.5
+7.8 press Close pictures
+8.2 press Open pictures

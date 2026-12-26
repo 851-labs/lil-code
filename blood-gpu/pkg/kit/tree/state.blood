@@ -1,0 +1,425 @@
+/// A tree of files, as the Finder and code editors have it: folders that open, names that are edited in place,
+/// and rows that are dragged into other folders. The owner gives it what a folder holds when it is asked, and does
+/// what the tree says a person wants. The tree itself touches no file.
+///
+/// `apps/miso-ui/sections/trees.blood` is a complete owner.
+namespace kit.tree
+
+/// How long something is held over a closed folder before it opens.
+priv const SPRING_MS: i64 = 700
+/// Content that comes sooner than this shows no spinner.
+const PATIENCE_MS: i64 = 300
+
+/// What a click does to a file or a folder. In both the arrow opens and closes, and a double click opens a file.
+@derive(Copy, Eq) pub enum Clicks {
+    /// It opens, as in a code editor.
+    Open
+    /// It is only chosen, as in the Finder.
+    Choose
+}
+
+pub struct Options {
+    pub many: bool = true
+    pub clicks: Clicks = .Open
+    /// Names can be edited. Return does it then, and Command with Down opens.
+    pub edits: bool = true
+    pub drags: bool = true
+    /// Folders that hold nothing but one folder share a row with it: "src/main/java".
+    pub joins: bool = false
+    /// What it says when there is nothing in it.
+    pub empty: str = "No Files"
+}
+
+pub struct State {
+    priv rows: kit.list.Rows
+    priv nodes: Nodes
+    priv name: str
+    priv o: Options
+    priv edit: Option<Edit> = .None
+    /// The closed folder under what the hand holds, and which wait for it is on.
+    priv aim: Option<u64> = .None
+    priv wait: u64 = 0
+}
+
+@derive(Copy, Eq) enum Naming { Old(u64), New { folder: bool } }
+struct Edit {
+    what: Naming
+    field: ui.TextField
+    /// The field had the keyboard, so losing it ends the editing.
+    seen: bool = false
+}
+
+pub enum Msg {
+    Rows(kit.list.Act)
+    Toggle(u64)
+    Name(kit.FieldEvent)
+    NameSeen
+    NameLeft
+    Aim(Option<u64>)
+    Spring(u64)
+    /// Something may take so long that it shows.
+    Look
+    Land(u64)
+}
+
+/// What the owner should do or know. Nodes are named by their `id`, and the top level by `.None`.
+pub enum Out {
+    /// See `State.chosen`.
+    Chose
+    /// Open this file. One that is only looked at doesn't `keep` its tab.
+    Opened { id: str, keep: bool }
+    /// A folder was opened for the first time: answer with `State.fill`.
+    Load(str)
+    /// The tree shows the new name already. If it can't be, `fill` the folder with what there is.
+    Renamed { id: str, name: str }
+    /// Something new goes into this folder. `fill` it when it is there.
+    Made { parent: Option<str>, name: str, folder: bool }
+    /// What is chosen should go.
+    Remove
+    /// Answer with `cmds.context_menu`. Without a node it is the menu of the top level.
+    Menu(Option<str>)
+    /// For the window's `kit.reorder.Carry`.
+    Carry(kit.reorder.CarryMsg)
+    /// What the hand held goes into this folder. `Carry.take` says what it was, and if it came from here,
+    /// `State.dragged` has all of it.
+    Dropped { to: Option<str> }
+}
+
+pub fn State.new(name: str, move o: Options = Options {}) -> State {
+    let habits = kit.list.Habits { many: o.many, drags: o.drags, pad: kit.SPACE_XS }
+    State { rows: kit.list.Rows.new(habits), nodes: Nodes.new(o.joins), name: name.clone(), o: move o }
+}
+
+/// The nodes as a number for their row. The one for something new stays the same.
+fn State.about(s: State, row: u64) -> kit.list.Row { about(s.nodes, s.edit, row) }
+priv fn about(n: Nodes, edit: Option<Edit>, row: u64) -> kit.list.Row {
+    let node = n.lines[row].node
+    if node == DRAFT { return kit.list.Row { key: DRAFT, picks: false, busy: true } }
+    let busy = match edit { .Some(e) => e.what == .Old(node), .None => false }
+    kit.list.Row { key: n.all[node].node.id.hash(), busy }
+}
+priv fn State.id_of(s: State, node: u64) -> Option<str> {
+    if node == ROOT { .None } else { .Some(s.nodes.all[node].node.id.clone()) }
+}
+priv fn State.place(s: State, id: Option<str>) -> Option<u64> {
+    match id { .Some(name) => s.nodes.find(name), .None => .Some(ROOT) }
+}
+
+/// Lays the rows out again. If the row of the keyboard is gone, `fallback` takes its place.
+priv fn State.relay(mut s: State, fallback: Option<u64>) {
+    let was = s.rows.picks.at()
+    let old = s.nodes.lines.clone()
+    s.nodes.lay()
+    let nodes: view Nodes = s.nodes
+    s.rows.lay(.Same { h: ROW, count: nodes.lines.len() }, { i => nodes.row_of(old[i].node) })
+    if was is .Some(row) && s.rows.picks.at() is .None {
+        let n = s.nodes.lines.len()
+        if fallback is .Some(f) && s.nodes.row_near(f) is .Some(to) {
+            s.rows.picks.only(to)
+        } else if n > 0 {
+            s.rows.picks.stand(std.num.min(row, n - 1))
+        }
+    }
+}
+
+// What the owner does
+
+/// What a folder holds, in any order: folders come first and names are sorted. Nodes that were there stay open.
+pub fn State.fill(mut s: State, parent: Option<str>, move nodes: Vec<Node>) {
+    let .Some(i) = s.place(parent) else { return }
+    s.nodes.fill(i, move nodes)
+    s.settle_edit()
+    s.relay(.None)
+}
+/// Puts one more node into a folder.
+pub fn State.add(mut s: State, parent: Option<str>, move node: Node) {
+    let .Some(i) = s.place(parent) else { return }
+    s.nodes.insert(i, move node)
+    s.relay(.None)
+}
+/// Takes nodes away, with all that is in them.
+pub fn State.remove(mut s: State, ids: [str]) {
+    for id in ids { if s.nodes.find(id) is .Some(i) { s.nodes.remove(i) } }
+    s.settle_edit()
+    s.relay(.None)
+}
+/// Moves nodes into another folder. They keep their ids: an owner whose ids are paths fills both folders instead.
+pub fn State.put(mut s: State, ids: [str], to: Option<str>) {
+    let .Some(folder) = s.place(to) else { return }
+    for id in ids { if s.nodes.find(id) is .Some(i) { s.nodes.put(i, folder) } }
+    s.relay(.Some(folder))
+}
+pub fn State.set_mark(mut s: State, id: str, mark: Mark) {
+    if s.nodes.find(id) is .Some(i) { s.nodes.set_mark(i, mark) }
+}
+/// Opens a folder whose content is here, or closes it.
+pub fn State.set_open(mut s: State, id: str, open: bool) {
+    let .Some(i) = s.nodes.find(id) else { return }
+    if !s.nodes.all[i].node.folder { return }
+    s.nodes.all[i].open = open
+    s.relay(.Some(i))
+}
+pub fn State.close_all(mut s: State) {
+    s.nodes.open_all(ROOT, false)
+    let at = s.rows.picks.at()
+    let last: Option<u64> = match at {
+        .Some(row) => if s.nodes.lines[row].node == DRAFT { .None } else { .Some(s.nodes.lines[row].node) }
+        .None => .None
+    }
+    s.relay(last)
+}
+/// Chooses a node and shows it, also in folders that are closed. Says whether it is here.
+pub fn State.choose(mut s: State, id: str, now: u64) -> bool {
+    let .Some(i) = s.nodes.find(id) else { return false }
+    s.nodes.open_to(i)
+    s.relay(.None)
+    if s.nodes.row_of(i) is .Some(row) { s.go(row, now) }
+    true
+}
+
+pub fn State.chosen(s: State) -> Vec<str> { [s.nodes.all[i].node.id.clone() for i in s.picked()] }
+priv fn State.picked(s: State) -> Vec<u64> {
+    [s.nodes.lines[r].node for r in s.rows.picks.rows() if s.nodes.lines[r].node != DRAFT]
+}
+/// What is chosen, without what goes along in a chosen folder.
+pub fn State.dragged(s: State) -> Vec<str> { [s.nodes.all[i].node.id.clone() for i in s.taken()] }
+fn State.taken(s: State) -> Vec<u64> {
+    let out: Vec<u64> = []
+    // A folder comes before what is in it, so the last one taken is the only one to ask.
+    for i in s.picked() {
+        let n = out.len()
+        if n == 0 || !s.nodes.holds(out[n - 1], i) { out.push(i) }
+    }
+    out
+}
+pub fn State.is_open(s: State, id: str) -> bool {
+    match s.nodes.find(id) { .Some(i) => s.nodes.all[i].open, .None => false }
+}
+pub fn State.name_of(s: State, id: str) -> Option<str> {
+    s.nodes.find(id).map({ move i => s.nodes.all[i].node.name.clone() })
+}
+pub fn State.parent_of(s: State, id: str) -> Option<str> {
+    match s.nodes.find(id) { .Some(i) => s.id_of(s.nodes.all[i].parent), .None => .None }
+}
+/// How many nodes the tree knows of.
+pub fn State.count(s: State) -> u64 { s.nodes.count() }
+pub fn State.focus_id(s: State) -> ui.Id { s.rows.focus_id() }
+/// A row, for a menu beside it.
+pub fn State.row_id(s: State, id: str) -> ui.Id { s.rows.row_id(id.hash()) }
+
+// Names
+
+/// Edits the name of a node in its row.
+pub fn State.begin_rename(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
+    let .Some(i) = s.nodes.find(id) else { return }
+    if !s.choose(id, cmds.now()) { return }
+    let name: view str = s.nodes.all[i].node.name
+    let field = ui.TextField {}
+    field.set(name)
+    field.select(0, if s.nodes.all[i].node.folder { name.len() } else { stem(name) })
+    s.edit = .Some(Edit { what: .Old(i), field: move field })
+    cmds.focus(s.field_id(id.hash()))
+}
+/// Shows a row in this folder that asks for the name of something new. `.None` is the top level.
+pub fn State.begin_new(mut s: State, parent: Option<str>, folder: bool, mut cmds: ui.Cmds<Msg>) {
+    let .Some(i) = s.place(parent) else { return }
+    s.nodes.draft = .Some(i)
+    s.nodes.all[i].open = true
+    s.nodes.open_to(i)
+    s.edit = .Some(Edit { what: .New { folder }, field: ui.TextField {} })
+    s.relay(.None)
+    if s.nodes.row_of(DRAFT) is .Some(row) { s.rows.reveal(row, cmds.now()) }
+    cmds.focus(s.field_id(DRAFT))
+}
+priv fn State.field_id(s: State, key: u64) -> ui.Id {
+    kit.field_id(s.rows.row_id(key).child("edit").child("at").child("name"))
+}
+/// How much of a file's name comes before its ending. ".gitignore" is all name.
+priv fn stem(name: str) -> u64 {
+    let at: u64 = 0
+    for i in 1..name.len() { if name.byte(i) == '.' { at = i } }
+    if at == 0 { name.len() } else { at }
+}
+/// Why this can't be the name, or "" if it can.
+fn State.problem(s: State) -> str {
+    let .Some(e) = s.edit else { return "" }
+    let name = e.field.value.trim()
+    if name.contains("/") { return "A name can’t have a slash." }
+    let (folder, own) = match e.what {
+        .Old(i) => (s.nodes.all[i].parent, i), .New { .. } => (s.nodes.draft ?? ROOT, DRAFT)
+    }
+    let small = std.text.lower(name)
+    for k in s.nodes.all[folder].kids {
+        if k != own && std.text.lower(s.nodes.all[k].node.name) == small { return "“$name” is already here." }
+    }
+    ""
+}
+/// The node that is edited may be gone.
+priv fn State.settle_edit(mut s: State) {
+    let gone = match s.edit { .Some(e) => match e.what { .Old(i) => !s.nodes.all[i].live, _ => false }, .None => false }
+    if gone { s.edit = .None }
+    if s.nodes.draft is .Some(i) && !s.nodes.all[i].live {
+        s.nodes.draft = .None
+        s.edit = .None
+    }
+}
+priv fn State.end_edit(mut s: State, keep: bool) -> Option<Out> {
+    let fine = s.problem().is_empty()
+    let .Some(e) = std.mem.replace(mut s.edit, .None) else { return .None }
+    let folder = s.nodes.draft ?? ROOT
+    s.nodes.draft = .None
+    let name = e.field.value.trim().clone()
+    let good = keep && fine && !name.is_empty()
+    let out: Option<Out> = match e.what {
+        .New { folder: made } => if good {
+            .Some(.Made { parent: s.id_of(folder), name: move name, folder: made })
+        } else { .None }
+        .Old(i) => if good && s.nodes.all[i].node.name != name {
+            s.nodes.rename(i, name)
+            .Some(.Renamed { id: s.nodes.all[i].node.id.clone(), name: move name })
+        } else { .None }
+    }
+    s.relay(.None)
+    move out
+}
+
+// What a person does
+
+priv fn State.go(mut s: State, row: u64, now: u64) {
+    s.rows.picks.only(row)
+    s.rows.reveal(row, now)
+}
+/// Opens a folder, or closes it, with all folders in it if it is `deep`.
+priv fn State.toggle(mut s: State, node: u64, deep: bool, mut cmds: ui.Cmds<Msg>) -> Option<Out> {
+    let open = !s.nodes.all[node].open
+    if deep { s.nodes.open_all(node, open) } else { s.nodes.all[node].open = open }
+    let chosen = s.rows.picks.count()
+    s.relay(.Some(node))
+    if open && s.nodes.all[node].stock is .Unknown {
+        s.nodes.all[node].stock = .Asked { at: cmds.now() }
+        cmds.after(std.time.millis(PATIENCE_MS), .Look)
+        return .Some(.Load(s.nodes.all[node].node.id.clone()))
+    }
+    if s.rows.picks.count() != chosen { .Some(.Chose) } else { .None }
+}
+priv fn State.open_row(mut s: State, row: u64, keep: bool, mut cmds: ui.Cmds<Msg>) -> Option<Out> {
+    let node = s.nodes.lines[row].node
+    if node == DRAFT { return .None }
+    if s.nodes.all[node].node.folder { return s.toggle(node, false, mut cmds) }
+    .Some(.Opened { id: s.nodes.all[node].node.id.clone(), keep })
+}
+
+pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out> {
+    match move m {
+        .Rows(act) => {
+            if act is .Key { key, mods } && s.key(key, mods, mut cmds) is .Mine(out) { return out }
+            let nodes: view Nodes = s.nodes
+            let edit: view Option<Edit> = s.edit
+            let e = s.rows.on(move act, mut cmds, { i => about(nodes, edit, i) }) { i, letters =>
+                let top = nodes.lines[i].top
+                top != DRAFT && kit.list.begins(nodes.all[top].node.name, letters)
+            }
+            let .Some(what) = move e else { return .None }
+            return s.heed(move what, mut cmds)
+        }
+        .Toggle(node) => if node < s.nodes.all.len() && s.nodes.all[node].live {
+            return s.toggle(node, false, mut cmds)
+        }
+        .Name(.Edit(change)) => if s.edit is .Some(e) {
+            let field = e.field.clone()
+            let _ = field.apply_change(change)
+            s.edit = .Some(Edit { what: e.what, field: move field, seen: e.seen })
+        }
+        .Name(.Enter) => {
+            if !s.problem().is_empty() { return .None }
+            cmds.focus(s.rows.focus_id())
+            return s.end_edit(true)
+        }
+        .Name(.Escape) => {
+            cmds.focus(s.rows.focus_id())
+            return s.end_edit(false)
+        }
+        .NameSeen => if s.edit is .Some(e) {
+            s.edit = .Some(Edit { what: e.what, field: e.field.clone(), seen: true })
+        }
+        .NameLeft => return s.end_edit(true)
+        .Aim(node) => {
+            s.aim = node
+            s.wait += 1
+            if node is .Some(_) { cmds.after(std.time.millis(SPRING_MS), .Spring(s.wait)) }
+        }
+        .Spring(wait) => if wait == s.wait && s.aim is .Some(node) {
+            s.aim = .None
+            if s.nodes.all[node].live && !s.nodes.all[node].open { return s.toggle(node, false, mut cmds) }
+        }
+        .Look => {}
+        .Land(node) => {
+            s.aim = .None
+            s.wait += 1
+            return .Some(.Dropped { to: s.id_of(node) })
+        }
+    }
+    .None
+}
+
+priv fn State.heed(mut s: State, move e: kit.list.Event, mut cmds: ui.Cmds<Msg>) -> Option<Out> {
+    let clicks = s.o.clicks is .Open
+    match move e {
+        .Picked(_) => .Some(.Chose)
+        .Clicked { row, late } => {
+            if clicks { return s.open_row(row, false, mut cmds) }
+            if late { .Some(.Chose) } else { .None }
+        }
+        .Opened { row, how } => {
+            let node = s.nodes.lines[row].node
+            // The first of the two clicks opened it already.
+            if clicks && how is .Pointer && node != DRAFT && s.nodes.all[node].node.folder { return .None }
+            s.open_row(row, how is .Pointer, mut cmds)
+        }
+        .Menu(row) => .Some(.Menu(match row { .Some(i) => s.id_of(s.nodes.lines[i].node), .None => .None }))
+        .Lifted { row, how } => .Some(.Carry(how.carry(s.nodes.all[s.nodes.lines[row].node].node.id)))
+        .Carried(m) => .Some(.Carry(move m))
+        .Key { .. } => .None
+    }
+}
+
+/// Whether a key is one of the tree's own, and what comes of it.
+priv enum Heard { Mine(Option<Out>), Other }
+
+priv fn State.key(mut s: State, key: ui.KeyIn, mods: ui.Mods, mut cmds: ui.Cmds<Msg>) -> Heard {
+    let row = s.rows.picks.at() ?? return .Other
+    if row >= s.nodes.lines.len() || s.nodes.lines[row].node == DRAFT { return .Other }
+    let node = s.nodes.lines[row].node
+    let folder = s.nodes.all[node].node.folder
+    let open = s.nodes.all[node].open
+    let now = cmds.now()
+    match key {
+        .Right => {
+            if !folder { return .Mine(.None) }
+            if !open || mods.opt { return .Mine(if open { .None } else { s.toggle(node, mods.opt, mut cmds) }) }
+            let (first, end) = s.nodes.below(row)
+            if first >= end { return .Mine(.None) }
+            s.go(first, now)
+            .Mine(.Some(.Chose))
+        }
+        .Left => {
+            if folder && open { return .Mine(s.toggle(node, mods.opt, mut cmds)) }
+            s.go_up(row, now)
+        }
+        .Up => if mods.cmd { s.go_up(row, now) } else { .Other }
+        .Down => if mods.cmd { .Mine(s.open_row(row, true, mut cmds)) } else { .Other }
+        .Enter | .F { .. } => {
+            if !s.o.edits { return .Other }
+            let id = s.nodes.all[node].node.id.clone()
+            s.begin_rename(id, mut cmds)
+            .Mine(.None)
+        }
+        .Backspace => .Mine(if s.rows.picks.count() > 0 { .Some(.Remove) } else { .None })
+        _ => .Other
+    }
+}
+priv fn State.go_up(mut s: State, row: u64, now: u64) -> Heard {
+    let .Some(to) = s.nodes.parent_row(row) else { return .Mine(.None) }
+    s.go(to, now)
+    .Mine(.Some(.Chose))
+}

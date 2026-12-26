@@ -40,6 +40,8 @@ pub fn Picks.only(mut s: Picks, row: u64) {
     s.anchor = .Some(row)
     s.cursor = .Some(row)
 }
+/// Moves the keyboard to `row` without choosing it.
+pub fn Picks.stand(mut s: Picks, row: u64) { s.cursor = .Some(row) }
 pub fn Picks.clear(mut s: Picks) {
     s.runs = []
     s.kept = []

@@ -117,7 +117,7 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out
     match move what {
         .Picked(how) => .Some(.Chose { how })
         .Clicked { late, .. } => if late { .Some(.Chose { how: .Pointer }) } else { .None }
-        .Opened(i) => .Some(.Opened(s.items[i].id.clone()))
+        .Opened { row, .. } => .Some(.Opened(s.items[row].id.clone()))
         .Menu(row) => {
             let named = row is .Some(i) && s.items[i].kind is .Item
             .Some(.Menu(if named { .Some(s.items[row ?? 0].id.clone()) } else { .None }))
