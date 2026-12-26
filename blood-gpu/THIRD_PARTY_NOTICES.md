@@ -28,7 +28,7 @@ SOFTWARE.
 
 ## Pierre's file icons
 
-The icons for files and folders (`pkg/file_icons/shapes.c`), their colors and the list of the names they belong to (`pkg/file_icons/catalog.blood`) come from `@pierre/vscode-icons` 0.0.14, https://github.com/pierrecomputer/vscode-icons, except for the drawing of the Docker icon, which comes from 0.0.12 of the same package. `scripts/icons.py` converted the SVG files to outlines. The fading stroke of the Next.js icon fades in steps here. The icons for Blood and Metal aren't Pierre's, and the one for lock files is from the set below.
+The icons for files and folders (`pkg/tree_icons/shapes.c`), their colors and the list of the names they belong to (`pkg/tree_icons/catalog.blood`) come from `@pierre/vscode-icons` 0.0.14, https://github.com/pierrecomputer/vscode-icons, except for the drawing of the Docker icon, which comes from 0.0.12 of the same package. `scripts/icons.py` converted the SVG files to outlines. The fading stroke of the Next.js icon fades in steps here. The icons for Blood and Metal aren't Pierre's, and the one for lock files is from the set below.
 
 MIT License
 
@@ -54,7 +54,7 @@ SOFTWARE.
 
 ## Pierre's interface icons
 
-The interface icons of Miso Code (`pkg/interface_icons/shapes.c`) and the lock in `pkg/file_icons/shapes.c` come from `@pierre/icons` 0.9.0, https://github.com/pierrecomputer/icons. We changed them: `scripts/icons.py` converted the SVG files to outlines, and turned or mirrored some of them. The package has no NOTICE file.
+The interface icons of Miso Code (`pkg/interface_icons/shapes.c`) and the lock in `pkg/tree_icons/shapes.c` come from `@pierre/icons` 0.9.0, https://github.com/pierrecomputer/icons. We changed them: `scripts/icons.py` converted the SVG files to outlines, and turned or mirrored some of them. The package has no NOTICE file.
 
                                  Apache License
                            Version 2.0, January 2004

@@ -1,6 +1,6 @@
 /// The icon that belongs to a file by its name. `symbol` goes wherever the kit takes a symbol.
 /// scripts/icons.py makes the drawings and the lists of names from Pierre's, and has what we add to them.
-namespace file_icons
+namespace tree_icons
 
 /// Each in its own color, or all in the color of the words beside them.
 @derive(Copy, Eq, Show, std.Variants) pub enum Look { Colored, Plain }
@@ -24,7 +24,7 @@ priv const WIDE: f32 = 16.0
 
 pub fn Icon.symbol(i: Icon, look: Look) -> kit.Symbol {
     let f = i.facts()
-    let name = "file.${f.name}"
+    let name = "tree.${f.name}"
     match look {
         .Colored => .Colored { name, width: WIDE, ink: f.ink, under: f.under }
         .Plain => .Custom { name, width: WIDE }

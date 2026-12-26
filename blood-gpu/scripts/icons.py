@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turns Pierre's icons into the outlines that pkg/file_icons and pkg/interface_icons embed.
+"""Turns Pierre's icons into the outlines that pkg/tree_icons and pkg/interface_icons embed.
 
 Run it after a change to the lists below: python3 scripts/icons.py FOLDER
 
@@ -19,7 +19,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES, INTERFACE = ROOT / "pkg/file_icons", ROOT / "pkg/interface_icons"
+FILES, INTERFACE = ROOT / "pkg/tree_icons", ROOT / "pkg/interface_icons"
 PACKAGES = {
     "vscode-icons-0.0.14.tgz": (
         "https://registry.npmjs.org/@pierre/vscode-icons/-/vscode-icons-0.0.14.tgz",
@@ -354,19 +354,19 @@ def files(pierre: dict[str, str], other: dict[str, str]) -> None:
         box, parts = layers(dark)
         _, pale = layers(light)
         name = slug(icon)
-        entries.append(outline(f"file.{name}", box, parts))
+        entries.append(outline(f"tree.{name}", box, parts))
         ink = [next(p[3] for p in reversed(one) if p[3]) for one in (pale, parts)]
         under = [re.search(r"\.bg\{fill:(#\w+)\}", svg) for svg in (light, dark)]
         if under[0]:
             back, front = ([p for p in parts if (p[4] == "bg") == b] for b in (True, False))
             assert parts == back + front, icon
-            entries += [outline(f"file.{name}.back", box, back), outline(f"file.{name}.front", box, front)]
+            entries += [outline(f"tree.{name}.back", box, back), outline(f"tree.{name}.front", box, front)]
         facts[icon] = (name, ink, [m[1] for m in under] if under[0] else None)
     for icon, (ink, parts) in OWN.items():
-        entries.append(outline(f"file.{icon}", (16, 16), [[path(d), cover, holes] for d, cover, holes in parts]))
+        entries.append(outline(f"tree.{icon}", (16, 16), [[path(d), cover, holes] for d, cover, holes in parts]))
         facts[icon] = (icon, ink, None)
     box, parts = layers(other["svg/IconLock.svg"])
-    entries.append(outline("file.lock", box, parts))
+    entries.append(outline("tree.lock", box, parts))
     facts["lock"] = ("lock", GRAY, None)
 
     names, endings = {}, {}
@@ -406,7 +406,7 @@ def files(pierre: dict[str, str], other: dict[str, str]) -> None:
         "__attribute__((constructor)) static void add_shapes(void) "
         "{ ui_add_outlines(shapes, sizeof shapes / sizeof shapes[0]); }\n"))
     (FILES / "catalog.blood").write_text(
-        "/// Made by scripts/icons.py from Pierre's vscode-icons 0.0.14. Don't edit it.\nnamespace file_icons\n\n"
+        "/// Made by scripts/icons.py from Pierre's vscode-icons 0.0.14. Don't edit it.\nnamespace tree_icons\n\n"
         f"@derive(Copy, Eq, Show, std.Variants)\npub enum Icon {{\n{cases}\n}}\n\n"
         "/// What an icon is called, its color, and that of its other layer if it has two.\n"
         "struct Facts { name: str, ink: kit.Shades, under: Option<kit.Shades> = .None }\n"

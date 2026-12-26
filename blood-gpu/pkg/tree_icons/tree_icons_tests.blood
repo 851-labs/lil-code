@@ -1,7 +1,7 @@
 /// Which icon a name gets.
-namespace file_icons.file_icons_tests
+namespace tree_icons.tree_icons_tests
 
-priv fn of(name: str) -> file_icons.Icon { file_icons.icon_for(name, .File) }
+priv fn of(name: str) -> tree_icons.Icon { tree_icons.icon_for(name, .File) }
 
 test "a whole name counts before an ending, and the longest ending before a shorter one" {
     assert of("package.json") == .Npm && of("other.json") == .Braces
@@ -20,14 +20,14 @@ test "what our own projects have gets an icon" {
 test "any other file gets the plain one, and folders are open or closed" {
     for name in ["", ".", "..", "README", "a.", "a.unknown", "ts", "md", "ü.ß", ".hidden"] { assert of(name) == .File }
     assert of("PHOTO.PNG") == .Image && of("Main.Swift") == .Swift
-    assert file_icons.icon_for("a.ts", .Folder) == .Folder && file_icons.icon_for("a.ts", .OpenFolder) == .FolderOpen
+    assert tree_icons.icon_for("a.ts", .Folder) == .Folder && tree_icons.icon_for("a.ts", .OpenFolder) == .FolderOpen
 }
 test "only a colored icon has colors, and both looks have the same shape" {
-    for i in file_icons.Icon.values() {
+    for i in tree_icons.Icon.values() {
         let (colored, plain) = (i.symbol(.Colored), i.symbol(.Plain))
         assert colored is .Colored { .. } && plain is .Custom { .. }
         assert colored.name() == plain.name() && colored.width() == plain.width()
     }
-    assert file_icons.Icon.Python.symbol(.Colored) is .Colored { under: .Some(_), .. }
-    assert file_icons.Icon.Rust.symbol(.Colored) is .Colored { under: .None, .. }
+    assert tree_icons.Icon.Python.symbol(.Colored) is .Colored { under: .Some(_), .. }
+    assert tree_icons.Icon.Rust.symbol(.Colored) is .Colored { under: .None, .. }
 }

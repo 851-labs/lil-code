@@ -1,5 +1,5 @@
 /// Made by scripts/icons.py from Pierre's vscode-icons 0.0.14. Don't edit it.
-namespace file_icons
+namespace tree_icons
 
 @derive(Copy, Eq, Show, std.Variants)
 pub enum Icon {
