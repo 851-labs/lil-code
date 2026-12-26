@@ -122,7 +122,16 @@ fn create_file(
     let bytes = bytes_of(contents)
     let part = write_part(folder, .None, bytes)?
     // Unlike a rename, a second name for the file is refused when something has that name.
-    let linked = try std.sys.Fs.link_os(std.path.OsPath.from_str(part), std.path.OsPath.from_str(real))
+    let (from, to) = (std.path.OsPath.from_str(part), std.path.OsPath.from_str(real))
+    let linked = try std.sys.Fs.link_os(from, to)
+    if linked is .Err(std.sys.IoError { kind: .Other { code: 45 }, .. }) {
+        // A volume without second names. An empty file holds the place, and the whole one goes over it.
+        linked = try {
+            std.sys.Fs.close(std.sys.Fs.open_mode_os(to, .CreateNew, 0x1b6)?)?
+            std.sys.Fs.rename(part, real)?
+        }
+        if linked is .Ok(_) { return stamp_of(bytes) }
+    }
     drop_part(part)
     if linked is .Err(e) { fail if e.kind == .Exists { model.project.Fault.Changed } else { fault_of(e.kind) } }
     stamp_of(bytes)
