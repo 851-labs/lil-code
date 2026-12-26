@@ -1,0 +1,22 @@
+/// Sizes of folders in the list.
+namespace file_explorer.browser.screens
+
+/// What browser 1 says in the column Size.
+priv fn size_cell(d: kit.testing.Desk<Page, Told>, path: str) -> str {
+    let b: view State = d.page.disks[0].blocks[1]
+    for row in 0..b.count_lines() {
+        if b.line(row) is .Some(i) && i.path == path { return cell_words(b.line(row), b.days(), b.weights, 5) }
+    }
+    ""
+}
+test "the list counts its folders when asked, and stops with it" {
+    let d = opened(.List)
+    let folder = "/Home/sam/Documents/Travel"
+    assert size_cell(d, folder) == "--"
+    d.say(Told { at: 1, msg: .Option(.Sizes(true)) })
+    d.frames(12)
+    let words = size_cell(d, folder)
+    assert words != "--" && !words.is_empty() && !d.page.disks[0].blocks[1].is_weighing()
+    d.say(Told { at: 1, msg: .Option(.Sizes(false)) })
+    assert size_cell(d, folder) == "--"
+}
