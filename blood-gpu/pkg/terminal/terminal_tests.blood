@@ -215,7 +215,7 @@ test "links and words are found across rows that wrap" {
     assert to == "https://example.com/x"
     assert at == Range { from: Place { line: 0, col: 6 }, to: Place { line: 2, col: 7 } }
     assert t.link_at(Place { line: 0, col: 1 }) is .None
-    assert t.find("HTTPS").is_empty() && t.find("https") == [
+    assert t.find("HTTPS", 0, 4).is_empty() && t.find("https", 1, 4) == [
         Range { from: Place { line: 0, col: 6 }, to: Place { line: 1, col: 1 } }
     ]
 }
@@ -223,6 +223,34 @@ test "links and words are found across rows that wrap" {
 test "copying joins rows that wrapped and drops spaces at the end" {
     let t = terminal_with(5, 4, b"abcdefg   \r\nx")
     assert t.copied(Place { line: 0, col: 1 }, Place { line: 2, col: 1 }) == "bcdefg\nx"
+}
+
+test "a row that was emptied or moved isn't part of the line before it" {
+    let t = terminal_with(4, 2, b"abcdefghij\x1b[H\x1b[2Jnew")
+    assert rows_from(t, t.first()) == "abcd|new|"
+    // A region scrolls between two halves of a line, up and down.
+    for keys in ["\u{1b}[2;4r\u{1b}[4;1H\n", "\u{1b}[2;4r\u{1b}[2;1H\u{1b}M"] {
+        let s = terminal_with(2, 5, "aabbccddee$keys")
+        assert !s.goes_on(0) && !s.goes_on(3)
+    }
+    assert shown(terminal_with(4, 3, b"abcdef\r\x1b[2Kx")) == "abcd|x|"
+}
+
+test "a long line is searched once" {
+    let t = Terminal.new(10, 5)
+    for i in 0..300 { t.feed(if i == 100 { "..needle.." } else { ".........." }) }
+    assert t.find("needle", t.first(), t.end()).len() == 1
+}
+
+test "a letter that waits for the next row still does after a resize" {
+    let t = terminal_with(4, 2, b"abcd")
+    t.resize(4, 3)
+    t.feed(b"e")
+    assert shown(t) == "abcd/e|"
+    t = terminal_with(4, 2, b"abcd")
+    t.resize(6, 2)
+    t.feed(b"e")
+    assert shown(t) == "abcde|"
 }
 
 test "only rows that changed have another revision" {

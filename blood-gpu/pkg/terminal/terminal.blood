@@ -77,6 +77,7 @@ pub fn Terminal.take_events(mut t: Terminal) -> Vec<Event> { std.mem.replace(mut
 
 /// The colors to name when the program asks.
 pub fn Terminal.set_colors(mut t: Terminal, colors: Colors) { t.screen.colors = colors }
+pub fn Terminal.colors(t: Terminal) -> Colors { t.screen.colors }
 
 pub fn Terminal.cols(t: Terminal) -> u64 { t.screen.cols }
 pub fn Terminal.rows(t: Terminal) -> u64 { t.screen.height() }
@@ -141,10 +142,14 @@ pub fn Terminal.copied(t: Terminal, from: Place, to: Place) -> str {
     out
 }
 
-/// The whole line that row `line` is part of.
-priv fn Terminal.joined(t: Terminal, line: u64) -> WholeLine {
+/// The row that the line with row `line` in it starts in.
+priv fn Terminal.start_of(t: Terminal, line: u64) -> u64 {
     let first = line
     while first > t.first() && line - first < LONGEST_JOINED && t.goes_on(first - 1) { first -= 1 }
+    first
+}
+/// The line from row `first` on, at least as far as row `line`.
+priv fn Terminal.joined(t: Terminal, first: u64, line: u64) -> WholeLine {
     let out = WholeLine { strip: Strip {}, first, starts: [] }
     let at = first
     while at < t.end() {
@@ -169,7 +174,7 @@ priv fn WholeLine.span(j: WholeLine, s: Stretch) -> Range {
 /// The link at a place, also one that goes over several rows: where it is and where it leads.
 pub fn Terminal.link_at(t: Terminal, at: Place) -> Option<(Range, str)> {
     if at.line < t.first() || at.line >= t.end() { return .None }
-    let j = t.joined(at.line)
+    let j = t.joined(t.start_of(at.line), at.line)
     let start = j.starts[at.line - j.first]
     // Right of the text there is nothing, and not the next row.
     if at.col >= t.screen.grid.row(at.line - t.first()).cells.len() { return .None }
@@ -177,14 +182,19 @@ pub fn Terminal.link_at(t: Terminal, at: Place) -> Option<(Range, str)> {
     .Some((j.span(link.at), link.to.clone()))
 }
 
-/// Every place where `words` stands, from the top. A capital letter in them makes case count.
-pub fn Terminal.find(t: Terminal, words: str) -> Vec<Range> {
+/// Every place where `words` stands in rows `from..to`, in order. A capital letter in them makes case count. What
+/// starts in a row before `from` and goes on into it is part of the answer.
+pub fn Terminal.find(t: Terminal, words: str, from: u64, to: u64) -> Vec<Range> {
     let out: Vec<Range> = []
     if words.is_empty() { return out }
-    let line = t.first()
-    while line < t.end() {
-        let j = t.joined(line)
-        for found in j.strip.find(words) { out.push(j.span(found)) }
+    let line = t.start_of(std.num.max(from, t.first()))
+    while line < std.num.min(to, t.end()) {
+        // A line of more rows than that comes in pieces, each searched by itself.
+        let j = t.joined(line, line)
+        for found in j.strip.find(words) {
+            let range = j.span(found)
+            if range.to.line >= from && range.from.line < to { out.push(range) }
+        }
         line = j.first + j.starts.len()
     }
     out

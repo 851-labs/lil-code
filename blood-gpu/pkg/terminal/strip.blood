@@ -213,6 +213,21 @@ pub fn Strip.link_at(s: Strip, pool: Pool, col: u64) -> Option<Link> {
     .None
 }
 
+/// All links in the line, from left to right.
+pub fn Strip.links(s: Strip, pool: Pool) -> Vec<Link> {
+    let out: Vec<Link> = []
+    let col: u64 = 0
+    while col < s.cols {
+        if s.link_at(pool, col) is .Some(link) {
+            col = std.num.max(link.at.to, col + 1)
+            out.push(link.clone())
+        } else {
+            col = std.num.max(s.letter_at(col).to, col + 1)
+        }
+    }
+    out
+}
+
 priv fn Strip.leads_to(s: Strip, pool: Pool, col: u64, link: str) -> bool {
     match s.piece_at(col) { .Some(p) => pool.link(p.look) == link, .None => false }
 }

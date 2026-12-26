@@ -60,8 +60,18 @@ fn Grid.give(mut g: Grid, y: u64, move cells: Vec<Cell>) {
     g.rows[k].cells = move cells
 }
 
-/// Empties row `y` of the screen. `blank` has only a ground, and fills `cols` cells if that is a color.
+/// Whether the row before row `y` of the screen goes on in it. That can be the last one above the screen.
+fn Grid.join_above(mut g: Grid, y: u64, on: bool) {
+    let i = g.above() + y
+    if i == 0 { return }
+    let k = g.slot(i - 1)
+    g.rows[k].wrapped = on
+}
+
+/// Empties row `y` of the screen, so the row before it goes on no longer. `blank` has only a ground, and fills
+/// `cols` cells if that is a color.
 fn Grid.clear(mut g: Grid, y: u64, blank: Cell, cols: u64) {
+    g.join_above(y, false)
     let k = g.at(y)
     g.rows[k].wrapped = false
     g.rows[k].changed = g.clock
@@ -88,6 +98,9 @@ fn Grid.turn(mut g: Grid, top: u64, bottom: u64, up: bool) {
         g.rows[a].changed = g.clock
         g.rows[b].changed = g.clock
     }
+    // At both edges, rows have other neighbors than those they went on in.
+    g.join_above(top, false)
+    g.wrap(bottom, false)
 }
 
 /// Forgets the rows above the screen.
@@ -128,16 +141,22 @@ fn Grid.cut(mut g: Grid, cols: u64, height: u64, y: u64) -> u64 {
 @derive(Copy, Eq)
 struct Point { x: u64, y: u64 }
 
-/// Another size, with the text of each line set anew. Answers where `cursor` is then.
+/// Where the cursor comes out. `full`: it waits after the last cell of a full row.
+@derive(Copy, Eq)
+struct Reflowed { at: Point, full: bool }
+
+/// Another size, with the text of each line set anew. A `cursor` after the last cell of a full row has that many
+/// columns as its `x`.
 ///
 /// A screen that was full keeps its last row at the bottom. One with room left keeps its first at the top.
-fn Grid.reflow(mut g: Grid, cols: u64, height: u64, cursor: Point) -> Point {
+fn Grid.reflow(mut g: Grid, cols: u64, height: u64, cursor: Point) -> Reflowed {
     let (above, here) = (g.above(), g.above() + cursor.y)
     let used = g.len()
     while used > here + 1 && g.row(used - 1).cells.is_empty() { used -= 1 }
     let full = used == g.len()
     let rows: Vec<Row> = []
     let (top, at) = (0u64, Point { x: 0, y: 0 })
+    let waits = false
     let i: u64 = 0
     while i < used {
         // One line of text, from row `i` until a row that isn't full.
@@ -156,6 +175,7 @@ fn Grid.reflow(mut g: Grid, cols: u64, height: u64, cursor: Point) -> Point {
         if top_at is .Some(offset) { top = first + place_in(starts, offset).y }
         if cursor_at is .Some(offset) {
             let p = place_in(starts, offset)
+            waits = p.x == cols && offset == line.len()
             at = Point { x: std.num.min(p.x, cols - 1), y: first + p.y }
         }
     }
@@ -172,7 +192,7 @@ fn Grid.reflow(mut g: Grid, cols: u64, height: u64, cursor: Point) -> Point {
     g.start = 0
     g.dropped += gone
     g.height = height
-    Point { x: at.x, y: at.y - top }
+    Reflowed { at: Point { x: at.x, y: at.y - top }, full: waits }
 }
 
 /// Adds the rows of one line, `cols` wide. Answers the place in `line` where each of them starts.

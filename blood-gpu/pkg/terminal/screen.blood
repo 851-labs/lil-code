@@ -195,8 +195,9 @@ fn Screen.put(mut s: Screen, glyph: u32, wide: u64) {
     s.last = glyph
     if s.full || s.x + wide > s.cols {
         if s.modes.wrap {
-            s.grid.wrap(s.y, true)
+            let moves = s.y == s.bottom || s.y + 1 < s.height()
             s.line_feed()
+            if moves { s.grid.join_above(s.y, true) }
             s.x = 0
         } else {
             s.x = s.cols - wide
@@ -300,7 +301,10 @@ fn Screen.erase(mut s: Screen, y: u64, from: u64, to: u64) {
     let (blank, cols) = (s.pen.erased(), s.cols)
     let end = std.num.min(to, cols)
     if from >= end { return }
-    if end == cols { s.grid.wrap(y, false) }
+    if end == cols {
+        s.grid.wrap(y, false)
+        if from == 0 { s.grid.join_above(y, false) }
+    }
     let cells = s.grid.take(y)
     mend(mut cells, from, end)
     if blank.ground == 0 && end >= cells.len() {
@@ -440,16 +444,17 @@ fn Screen.resize(mut s: Screen, cols: u64, height: u64) {
     if was is .Some(main) {
         let Parked { grid, cursor, saved } = move main
         grid.clock = s.grid.clock
-        let back = grid.reflow(cols, height, cursor)
+        let back = grid.reflow(cols, height, cursor).at
         s.parked = .Some(Parked { grid: move grid, cursor: back, saved })
         s.y = s.grid.cut(cols, height, s.y)
         s.x = std.num.min(s.x, cols - 1)
+        s.full = s.full && cols == s.cols
     } else {
         let to = s.grid.reflow(cols, height, at)
-        s.x = to.x
-        s.y = to.y
+        s.x = to.at.x
+        s.y = to.at.y
+        s.full = to.full
     }
-    s.full = false
     s.cols = cols
     s.top = 0
     s.bottom = height - 1
