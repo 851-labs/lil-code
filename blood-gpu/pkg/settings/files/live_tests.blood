@@ -28,16 +28,14 @@ test "the live layer of settings keeps the contract" {
         let top = std.sys.Fs.resolve(dir.path())?
         std.sys.Fs.make_dir_all("$top/project")?
         let (line, way) = line()
-        let held = std.sync.Mutex.new(SettingsLink.new(line))
         let told = scope {
             let serving = fork { serve(way, "$top/app") }
             defer std.tasks.Task.cancel(move serving)
-            provide { Settings(held) } {
+            provide { Settings(SettingsLink.new(line)) } {
                 settings.samples.settings_story("$top/project") { => worker.Bell.wait() }
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         for i in 0..told.len() { assert told[i] == settings.samples.SETTINGS_STORY[i] }
         assert std.sys.Fs.stat("$top/app/settings.json")?.mode & 0x3f == 0
         assert std.sys.Fs.list("$top/project/.miso")?.len() == 1
@@ -58,13 +56,12 @@ test "changes from outside are heard, and a file is only written where the perso
         std.sys.Fs.symlink("$top/dots", "$top/three/.miso")?
         std.sys.Fs.write("$top/app/keys.json", [0xffu8, 0xfeu8])?
         let (line, way) = line()
-        let held = std.sync.Mutex.new(SettingsLink.new(line))
         let one: settings.Place = .Project("$top/one")
         let two: settings.Place = .Project("$top/two")
         scope {
             let serving = fork { serve(way, "$top/app") }
             defer std.tasks.Task.cancel(move serving)
-            provide { Settings(held) } {
+            provide { Settings(SettingsLink.new(line)) } {
                 settings.Service.follow("$top/one")
                 assert next(.Person) == text("{}")
                 assert turn_on(.Person, "a") == text("{\n    \"a\": true\n}")
@@ -87,6 +84,5 @@ test "changes from outside are heard, and a file is only written where the perso
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
     }
 }

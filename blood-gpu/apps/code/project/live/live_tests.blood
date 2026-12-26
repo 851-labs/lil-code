@@ -62,16 +62,14 @@ test "the live layer of projects keeps the contract" {
         let trash = "${std.sys.Fs.resolve(dir.path())?}/trash"
         std.sys.Fs.make_dir_all(trash)?
         let (line, way) = line()
-        let held = std.sync.Mutex.new(ProjectLink.new(line))
         let wrong = scope {
             let work = fork { provide { NoFinder, disk.BoxTrash(trash) } { serve_with(way, own) } }
             defer std.tasks.Task.cancel(move work)
-            provide { Files(held) } {
+            provide { Files(ProjectLink.new(line)) } {
                 code.project.samples.project_story(root) { => worker.Bell.wait() }
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         assert wrong == []
         assert stray(root)? == []
     }
@@ -102,30 +100,28 @@ test "the layer tells what other programs change, and nothing about its own save
         let trash = "${std.sys.Fs.resolve(dir.path())?}/trash"
         std.sys.Fs.make_dir_all(trash)?
         let (line, way) = line()
-        let held = std.sync.Mutex.new(ProjectLink.new(line))
         let told: Vec<Vec<str>> = []
         scope {
             let work = fork { provide { NoFinder, disk.BoxTrash(trash) } { serve_with(way, own) } }
             defer std.tasks.Task.cancel(move work)
-            provide { Files(held) } {
+            provide { Files(ProjectLink.new(line)) } {
                 let _ = code.project.Look.open(root)
                 let _ = code.project.Look.list("src")
                 let _ = code.project.Look.read("README.md")
                 let _ = code.project.Look.read("src/main.swift")
-                assert held.with { mut a => a.settle(worker.clock_millis() + 10_000) }
+                assert Works.settle(worker.clock_millis() + 10_000)
                 assert (try put("$root/README.md", "other")) is .Ok(_)
                 told.push(news_until("README.md"))
                 assert (try std.sys.Fs.write("$root/src/new.txt", [])) is .Ok(_)
                 told.push(news_until("src/"))
                 let stamp = stamp_of(b"print(1)\n")
                 let _ = code.project.Write.save(root, "src/main.swift", plain("print(2)\n"), stamp)
-                assert held.with { mut a => a.settle(worker.clock_millis() + 10_000) }
+                assert Works.settle(worker.clock_millis() + 10_000)
                 assert (try std.sys.Fs.remove("$root/README.md")) is .Ok(_)
                 told.push(news_until("README.md"))
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         // Nobody listed the folder of the first file.
         assert told == [["README.md"], ["src/"], ["README.md"]]
         assert std.sys.Fs.read_text("$root/src/main.swift")? == "print(2)\n"

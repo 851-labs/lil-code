@@ -1,8 +1,7 @@
 /// The settings service with the disk behind it. Provide it on the thread that has the windows:
 ///
 ///     let (line, way) = settings.files.line()
-///     let held = std.sync.Mutex.new(settings.files.SettingsLink.new(line))
-///     provide { settings.files.Settings(held) } { .. }
+///     provide { settings.files.Settings(settings.files.SettingsLink.new(line)) } { .. }
 ///
 /// `settings.files.serve(way, folder)` runs in the background meanwhile, with the app's own folder.
 /// `line.close(move way)` ends it.
@@ -34,12 +33,16 @@ priv fn SettingsLink.ask(mut a: SettingsLink, move job: Job) -> core.Ticket {
     a.line.send(Asked { ticket, job: move job })
     ticket
 }
-/// Waits until every change so far is saved, but not after `until`, in the clock's milliseconds.
-pub fn SettingsLink.settle(a: SettingsLink, until: u64) -> bool needs { std.sys.Clock } {
-    a.line.settle(until, { round => Asked { ticket: .new(0), job: .Settle { round } } })
+
+/// For whoever runs the app, and for no window.
+pub service Works {
+    /// Waits until every change so far is saved, but not after `until`, in the clock's milliseconds. Returns whether it
+    /// is.
+    fn settle(until: u64) -> bool
 }
 
-pub layer Settings(held: view Mutex<SettingsLink>): settings.Service {
+pub layer Settings(move start: SettingsLink): settings.Service, Works needs { std.sys.Clock } {
+    let held: Mutex<SettingsLink> = std.sync.Mutex.new(move start)
     fn follow(project: str) { let _ = held.with { mut a => a.ask(.Follow(project.clone())) } }
     fn change(place: settings.Place, changes: Vec<settings.Change>) -> core.Ticket {
         held.with { mut a => a.ask(.Change(place.clone(), changes.clone())) }
@@ -48,4 +51,7 @@ pub layer Settings(held: view Mutex<SettingsLink>): settings.Service {
         held.with { mut a => a.ask(.Write { place: place.clone(), text: text.clone(), was: was.clone() }) }
     }
     fn take() -> Vec<settings.Heard> { held.with { mut a => a.line.take() } }
+    fn settle(until: u64) -> bool {
+        held.with { mut a => a.line.settle(until, { round => Asked { ticket: .new(0), job: .Settle { round } } }) }
+    }
 }

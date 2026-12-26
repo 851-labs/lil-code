@@ -73,9 +73,7 @@ pub fn main() -> u8 {
         let data = data_folder(args, home)
         s.data = std.sys.Fs.resolve(data) ?? data.clone()
         let (line, way) = code.project.live.line()
-        let held = std.sync.Mutex.new(code.project.live.ProjectLink.new(line))
         let (kept_line, kept_way) = settings.files.line()
-        let kept = std.sync.Mutex.new(settings.files.SettingsLink.new(kept_line))
         let (names_line, names_way) = code.definitions.live.line()
         let named = std.sync.Mutex.new(code.definitions.live.NamesLink.new(names_line))
         for heard in settings.files.read_now(data) { s.hear_first(heard) }
@@ -94,25 +92,25 @@ pub fn main() -> u8 {
                 let naming = fork { code.definitions.live.serve(names_way) }
                 defer std.tasks.Task.cancel(move naming)
                 provide {
-                    code.project.live.Files(held), settings.files.Settings(kept), code.definitions.live.Names(named)
+                    code.project.live.Files(code.project.live.ProjectLink.new(line))
+                    settings.files.Settings(settings.files.SettingsLink.new(kept_line))
+                    code.definitions.live.Names(named)
                 } {
                     while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (bool, u64) {
-                        s.tools.awaits = held.with { mut a => a.awaits() }
+                        s.tools.awaits = code.project.live.Works.awaits()
                         turn(id, mut s, mut sh, mut w, t)
                     }) {}
                     r.close()
-                }
-                let until = worker.clock_millis() + worker.LAST_SAVES_MS
-                if !held.with({ mut a => a.settle(until) }) || !kept.with({ mut a => a.settle(until) }) {
-                    std.sys.Stdio.eprintln("code: the disk took too long, so the last change may not be saved")
+                    let until = worker.clock_millis() + worker.LAST_SAVES_MS
+                    if !code.project.live.Works.settle(until) || !settings.files.Works.settle(until) {
+                        std.sys.Stdio.eprintln("code: the disk took too long, so the last change may not be saved")
+                    }
                 }
             }
         }
         line.close(move way)
         kept_line.close(move kept_way)
         names_line.close(move names_way)
-        let _ = std.sync.Mutex.into_inner(move held)
-        let _ = std.sync.Mutex.into_inner(move kept)
         let _ = std.sync.Mutex.into_inner(move named)
         0
     }

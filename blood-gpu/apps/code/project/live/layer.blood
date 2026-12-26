@@ -1,8 +1,7 @@
 /// The project services with this Mac's disk behind it. Provide it on the thread that has the windows:
 ///
 ///     let (line, way) = code.project.live.line()
-///     let held = std.sync.Mutex.new(code.project.live.ProjectLink.new(line))
-///     provide { code.project.live.Files(held) } { .. }
+///     provide { code.project.live.Files(code.project.live.ProjectLink.new(line)) } { .. }
 ///
 /// `code.project.live.serve(way, folder)` runs in the background meanwhile, with the app's own folder for the recent
 /// projects. `line.close(move way)` ends it.
@@ -43,17 +42,22 @@ priv fn ProjectLink.ask(mut a: ProjectLink, move job: Job) -> core.Ticket {
     a.line.send(Asked { ticket, job: move job })
     ticket
 }
-/// Whether an answer is on its way.
-pub fn ProjectLink.awaits(a: ProjectLink) -> bool { a.open > 0 }
-/// Waits until every save so far is done, but not after `until`, in the clock's milliseconds.
-pub fn ProjectLink.settle(a: ProjectLink, until: u64) -> bool needs { std.sys.Clock } {
-    a.line.settle(until, { round => Asked { ticket: .new(0), job: .Settle { round } } })
+
+/// For whoever runs the app, and for no window.
+pub service Works {
+    /// Whether an answer is on its way.
+    fn awaits() -> bool
+    /// Waits until every save so far is done, but not after `until`, in the clock's milliseconds. Returns whether it
+    /// is.
+    fn settle(until: u64) -> bool
 }
 
-pub layer Files(held: view Mutex<ProjectLink>):
+pub layer Files(move start: ProjectLink):
     code.project.Look, code.project.Write, code.project.Trash,
-    code.project.Recents, code.project.News
+    code.project.Recents, code.project.News, Works
+    needs { std.sys.Clock }
 {
+    let held: Mutex<ProjectLink> = std.sync.Mutex.new(move start)
     fn open(root: str) -> core.Ticket { held.with { mut a => a.ask(.Open(root.clone())) } }
     fn close() { let _ = held.with { mut a => a.ask(.Close) } }
     fn list(folder: str) -> core.Ticket { held.with { mut a => a.ask(.List(folder.clone())) } }
@@ -95,5 +99,9 @@ pub layer Files(held: view Mutex<ProjectLink>):
             for heard in all { if heard.ticket is .Some(_) && a.open > 0 { a.open -= 1 } }
             all
         }
+    }
+    fn awaits() -> bool { held.with { mut a => a.open > 0 } }
+    fn settle(until: u64) -> bool {
+        held.with { mut a => a.line.settle(until, { round => Asked { ticket: .new(0), job: .Settle { round } } }) }
     }
 }
