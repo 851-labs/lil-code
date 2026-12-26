@@ -50,7 +50,7 @@ pub struct State {
     priv marked: Option<Marked> = .None
     priv picked: Option<Picked> = .None
     priv press: Option<Press> = .None
-    priv hover: Option<Place> = .None
+    priv hover: Option<Hover> = .None
     /// When a selection that is held past an edge last scrolled.
     priv crept: u64 = 0
 }
@@ -70,6 +70,8 @@ struct Shown {
 
 /// A line, and the side it is looked at on.
 @derive(Copy, Eq) struct Place { file: u64, line: u64, side: Side }
+/// The line under the pointer. Once the rows are scrolled by something else than `down`, another one is there.
+@derive(Copy, Eq) struct Hover { at: Place, down: f32 }
 /// A byte of a line, in the order of the files.
 @derive(Copy, Eq) struct Spot { file: u64, line: u64, at: u64 }
 fn Spot.before(a: Spot, b: Spot) -> bool {
@@ -151,12 +153,14 @@ pub fn State.show_file(mut s: State, file: u64, now: u64) {
 /// How high it is with everything in it, once it was drawn.
 pub fn State.height(s: State) -> f32 { s.heights.all() }
 
+/// The work that fits in a frame: about one for each letter that is read.
+priv const FRAME_WORK: u64 = 150_000
 /// Reads some more colors, of as many lines as fit in a frame.
 fn State.read(mut s: State) {
-    let budget: u64 = 3000
+    let budget = FRAME_WORK
     for i in 0..s.files.len() {
         if budget == 0 { return }
-        budget -= s.files[i].read(budget)
+        budget = budget.saturating_sub(s.files[i].read(budget))
     }
 }
 fn State.is_reading(s: State) -> bool { s.files.any({ f => f.paint.ends.len() < f.file.lines.len() }) }
@@ -167,6 +171,9 @@ pub fn State.lines_picked(s: State) -> Option<Lines> {
     let (lo, hi) = (std.num.min(q.anchor, q.head), std.num.max(q.anchor, q.head))
     let shown = s.files[q.file].file.lines
     .Some(Lines { file: q.file, lines: [i for i in lo..hi + 1 if q.side.has(shown[i].change)] })
+}
+fn State.hovered(s: State, down: f32) -> Option<Place> {
+    if s.hover is .Some(h) && h.down == down { .Some(h.at) } else { .None }
 }
 /// What an action on the line at `at` is about: all lines selected by number if it is one of them.
 fn State.lines_at(s: State, at: Place) -> Lines {

@@ -40,6 +40,7 @@ fn State.arrange(mut s: State) {
         if s.files[i].open { s.add_lines(i) }
         if i + 1 < s.files.len() { s.push(i, .Space) }
     }
+    s.hover = .None
     s.heights = kit.list.Heights.of([s.height_of(r) for r in s.rows])
     s.measure()
     if first is .Some(old) && s.row_like(old) is .Some(i) { s.held.put(s.heights.top(i) + within) }

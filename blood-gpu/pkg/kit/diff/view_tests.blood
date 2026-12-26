@@ -3,10 +3,12 @@ namespace kit.diff
 
 priv const W: f32 = 800.0
 priv const H: f32 = 400.0
-struct Page { s: State, outs: Vec<Out> = [], h: f32 = H }
+struct Page { s: State, outs: Vec<Out> = [], menus: Vec<u64> = [], h: f32 = H }
 impl ui.App<Msg> for Page {
     fn draw(a: Page, mut v: ui.View<Msg>) { a.s.draw(kit.palette_of(v.look()), mut v, W, a.h) }
     fn on(mut a: Page, m: Msg, mut cmds: ui.Cmds<Msg>) {
+        // The line that a menu is for.
+        if m is .Menu { at: .Some(at), .. } { a.menus.push(at.line) }
         let out = a.s.on(m.clone(), mut cmds)
         if out != .Nothing { a.outs.push(out) }
     }
@@ -113,6 +115,31 @@ test "keys walk the lines and jump between changes" {
     assert y >= 0.0 && y < H
     d.key(.Escape)
     assert d.page.s.selected() == ""
+}
+
+test "the first Down takes the first line, with and without headers" {
+    let d = desk(read_patch(PATCH), Options { headers: .Hidden })
+    d.key(.Tab)
+    d.key(.Down)
+    assert d.page.s.selected() == "let a = 1"
+    let headed = desk(read_patch(PATCH), Options {})
+    headed.say(.Type("j"))
+    assert headed.page.s.selected() == "let a = 1"
+}
+
+test "a menu is for the line under the press, also after a scroll under a resting pointer" {
+    let actions: Vec<Action> = [Action { id: "note", label: "Note", symbol: .TextBubble }]
+    let d = desk(long(), Options { actions, headers: .Hidden })
+    d.page.s.unfold(0, 0, .All)
+    d.page.s.held.put(0.0)
+    d.redraw()
+    d.send(.Move { x: 200.0, y: LINE * 2.5 })
+    assert d.shows("Note")
+    d.page.s.held.put(LINE * 5.0)
+    d.redraw()
+    assert !d.shows("Note")
+    d.right_click_at(200.0, LINE * 2.5)
+    assert d.page.menus == [7u64]
 }
 
 test "long lines wrap in the narrower column, and both sides stay level" {

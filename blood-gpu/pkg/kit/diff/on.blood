@@ -9,7 +9,7 @@ pub enum Msg {
     Roll(kit.scroll.HeldMsg), Slide(kit.scroll.HeldMsg)
     Toggle(u64)
     Unfold { file: u64, fold: u64, how: Unfold }
-    Over(Option<Place>)
+    Over(Option<Hover>)
     Press { on: Spot, side: Side, clicks: u32, extend: bool, x: f32, y: f32 }
     Pick { on: Place, extend: bool }
     Drag { to: Spot, x: f32, y: f32 }
@@ -20,8 +20,8 @@ pub enum Msg {
     Key(ui.KeyIn, ui.Mods)
     Type(str)
     Focus(bool)
-    /// With the word to select first, if the press was outside the selection.
-    Menu { on: Option<(Spot, Side)> }
+    /// For the line at `at`, with the word to select first if the press was outside the selection.
+    Menu { on: Option<(Spot, Side)>, at: Option<Place> }
     Copy, SelectAll
     Act { action: u64, at: Place }
 }
@@ -63,16 +63,16 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
                 .Some(Picked { side: on.side, file: on.file, anchor: from ?? on.line, head: on.line })
             }
             s.press = .Some(.Numbers)
-            s.hover = .Some(on)
+            s.point(on, now)
         }
         .Drag { to, x, y } => {
             if s.press is .Some(.Text { grip, lo, hi, .. }) { s.press = .Some(.Text { grip, lo, hi, x, y }) }
             s.dragged(to)
-            if s.marked is .Some(m) { s.hover = .Some(Place { file: to.file, line: to.line, side: m.side }) }
+            if s.marked is .Some(m) { s.point(Place { file: to.file, line: to.line, side: m.side }, now) }
         }
         .DragLines(at) => {
             if s.picked is .Some(q) && q.file == at.file { s.picked = .Some(Picked { head: at.line, ..q }) }
-            s.hover = .Some(at)
+            s.point(at, now)
         }
         .Pull { to, now: at } => {
             let since = at.saturating_sub(s.crept)
@@ -101,10 +101,10 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             }
         }
         .Focus(on) => { s.focused = on }
-        .Menu { on } => {
+        .Menu { on, at } => {
             if on is .Some((spot, side)) { s.pressed(spot, side, 2, false, 0.0, 0.0) }
             s.press = .None
-            cmds.context_menu(s.menu())
+            cmds.context_menu(s.menu(at))
         }
         .Copy => {
             let words = s.selected()
@@ -112,7 +112,9 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
         }
         .SelectAll => s.select_all()
         .Act { action, at } => {
-            if action < s.options.actions.len() {
+            // Other files can have come while a menu was open.
+            let there = at.file < s.files.len() && at.line < s.files[at.file].file.lines.len()
+            if there && action < s.options.actions.len() {
                 return .Act { id: s.options.actions[action].id.clone(), on: s.lines_at(at) }
             }
         }
@@ -120,6 +122,10 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     .Nothing
 }
 
+/// The pointer is on a line.
+priv fn State.point(mut s: State, at: Place, now: u64) {
+    s.hover = .Some(Hover { at, down: ui.engine.on_pixels(s.held.at(now)) })
+}
 priv fn State.shape(mut s: State, frame: Frame) {
     let cols = s.cols()
     let first = s.frame.letter != frame.letter
@@ -202,18 +208,14 @@ priv fn State.select_all(mut s: State) {
     s.marked = .Some(Marked { side, anchor, head })
 }
 
-/// The menu over the text. macOS draws it.
-priv fn State.menu(s: State) -> ui.Menu<Msg> {
+/// The menu over the text, with what can be done with the line at `at`. macOS draws it.
+priv fn State.menu(s: State, at: Option<Place>) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     m.item("Copy", .Copy)
     kit.menu_symbol(mut m, .DocOnDoc)
     m.enabled(!s.selected().is_empty())
     m.item("Select All", .SelectAll)
     kit.menu_symbol(mut m, .SelectionPinInOut)
-    let at: Option<Place> = match s.hover {
-        .Some(at) => .Some(at)
-        .None => if s.picked is .Some(q) { .Some(Place { file: q.file, line: q.head, side: q.side }) } else { .None }
-    }
     if at is .Some(at) {
         let lines = s.lines_at(at)
         let first = true
@@ -277,7 +279,7 @@ priv fn State.step_line(mut s: State, on: bool, extend: bool, now: u64) {
     }
     let next = match row {
         .Some(r) => s.next_line(r, side, on)
-        .None => s.next_line(s.heights.at(s.held.target()), side, true)
+        .None => s.first_line(side)
     }
     let .Some(r) = next else { return }
     let file = s.rows[r].file.to_u64()
@@ -286,6 +288,14 @@ priv fn State.step_line(mut s: State, on: bool, extend: bool, now: u64) {
     s.marked = .None
     s.picked = .Some(Picked { side, file, anchor, head: line })
     s.show_row(r, now)
+}
+/// The first row with a line that shows all of it, below the header that stays at the top.
+priv fn State.first_line(s: State, side: Side) -> Option<u64> {
+    if s.rows.is_empty() { return .None }
+    let top = s.held.target() + if s.options.headers is .Shown { HEAD } else { 0.0 }
+    let r = s.heights.at(top)
+    let whole = s.heights.top(r) >= top - 0.5
+    if whole && s.rows[r].line_on(side) is .Some(_) { .Some(r) } else { s.next_line(r, side, true) }
 }
 priv fn State.next_line(s: State, from: u64, side: Side, on: bool) -> Option<u64> {
     let r = from
@@ -357,12 +367,19 @@ priv fn State.under(s: State, x: f32, y: f32, down: f32) -> Under {
 fn State.reply(s: State, move e: ui.InputEvent, seen: Vec<Seen>, down: f32, across: f32) -> ui.Reply<Msg> {
     let under = s.under(e.x, e.y, down)
     if ui.engine.asks_for_menu(e, false) {
-        if e.kind is .Key { .. } { return .Menu(.Menu { on: .None }) }
-        let .Code(at) = under else { return .Menu(.Menu { on: .None }) }
+        if e.kind is .Key { .. } {
+            let at: Option<Place> = match s.picked {
+                .Some(q) => .Some(Place { file: q.file, line: q.head, side: q.side })
+                .None => s.hovered(down)
+            }
+            return .Menu(.Menu { on: .None, at })
+        }
+        if under is .Numbers(at) { return .Menu(.Menu { on: .None, at: .Some(at) }) }
+        let .Code(at) = under else { return .Menu(.Menu { on: .None, at: .None }) }
         let .Some(i) = nearest(seen, at.side, e.y) else { return .Pass }
         let byte = seen[i].run.under(e.x - seen[i].pane.x - seen[i].pane.code + across)
         let spot = Spot { file: at.file, line: at.line, at: byte }
-        return .Menu(.Menu { on: if s.is_marked(spot, at) { .None } else { .Some((spot, at.side)) } })
+        return .Menu(.Menu { on: if s.is_marked(spot, at) { .None } else { .Some((spot, at.side)) }, at: .Some(at) })
     }
     match move e.kind {
         .Down { button, clicks } => {
@@ -392,7 +409,10 @@ fn State.reply(s: State, move e: ui.InputEvent, seen: Vec<Seen>, down: f32, acro
                 .Send(.DragLines(Place { file: seen[i].file, line: seen[i].line, side: q.side }))
             }
             .None => {
-                let over: Option<Place> = match under { .Numbers(at) | .Code(at) => .Some(at), _ => .None }
+                let over: Option<Hover> = match under {
+                    .Numbers(at) | .Code(at) => .Some(Hover { at, down })
+                    _ => .None
+                }
                 if over == s.hover { .Pass } else { .Send(.Over(over)) }
             }
         }
@@ -403,6 +423,12 @@ fn State.reply(s: State, move e: ui.InputEvent, seen: Vec<Seen>, down: f32, acro
             let room = if straight { s.held.most() } else { s.slide.most() }
             let moves = if straight { s.held.busy(e.time_ns) } else { s.slide.busy(e.time_ns) }
             if room <= 0.0 && !moves { return .Pass }
+            let leaves = if straight {
+                s.held.leaves(dy, phase, momentum, e.time_ns)
+            } else {
+                s.slide.leaves(dx, phase, momentum, e.time_ns)
+            }
+            if leaves { return .Pass }
             .Send(.Wheel { dx, dy, precise, phase, momentum, at_ns: e.time_ns })
         }
         .Key { key, .. } => if s.takes(key, e.mods) { .Send(.Key(key, e.mods)) } else { .Pass }

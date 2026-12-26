@@ -12,7 +12,7 @@ pub fn File.of_texts(path: str, old: str, new: str) -> File {
     if a.is_empty() && !b.is_empty() { f.status = .Added }
     if b.is_empty() && !a.is_empty() { f.status = .Removed }
     let (i, j): (u64, u64) = (0, 0)
-    let pairs = matches(x.view_of(), y.view_of())
+    let pairs = matches(x.view_of(), y.view_of(), MOST)
     pairs.push((a.len(), b.len()))
     for (p, q) in pairs {
         while i < p {
@@ -71,7 +71,7 @@ priv fn numbered(all: Vec<str>, mut names: Map<str, u32>) -> Vec<u32> {
 priv const MOST: u64 = 1500
 
 /// Pairs of the same things in both, in order, and as many as there are: Myers' algorithm.
-priv fn matches(a: [u32], b: [u32]) -> Vec<(u64, u64)> {
+priv fn matches(a: [u32], b: [u32], most: u64) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     let head: u64 = 0
     while head < a.len() && head < b.len() && a[head] == b[head] { head += 1 }
@@ -81,7 +81,7 @@ priv fn matches(a: [u32], b: [u32]) -> Vec<(u64, u64)> {
         m -= 1
     }
     for i in 0..head { out.push((i, i)) }
-    middle(a[head..n], b[head..m], head, mut out)
+    middle(a[head..n], b[head..m], head, most, mut out)
     for i in 0..a.len() - n { out.push((n + i, m + i)) }
     move out
 }
@@ -89,10 +89,10 @@ priv fn matches(a: [u32], b: [u32]) -> Vec<(u64, u64)> {
 priv struct Trail { at: Vec<u32> = [] }
 priv fn Trail.of(t: Trail, d: u64, k: i64) -> i64 { t.at[d * d + (k + d.to_i64()).to_u64()].to_i64() }
 
-priv fn middle(a: [u32], b: [u32], shift: u64, mut out: Vec<(u64, u64)>) {
+priv fn middle(a: [u32], b: [u32], shift: u64, limit: u64, mut out: Vec<(u64, u64)>) {
     let (n, m) = (a.len().to_i64(), b.len().to_i64())
     if n == 0 || m == 0 { return }
-    let most = std.num.min(a.len() + b.len(), MOST)
+    let most = std.num.min(a.len() + b.len(), limit)
     let mid = most.to_i64() + 1
     let far: Vec<i64> = Vec.filled(most * 2 + 3, 0i64)
     let trail = Trail {}
@@ -163,17 +163,24 @@ priv fn walk_back(trail: Trail, steps: u64, n: i64, m: i64, shift: u64, mut out:
 
 /// Two lines with more words than this aren't compared. Such lines are data, not something to read.
 priv const MOST_WORDS: u64 = 600
+/// Nor are the words told apart of lines that differ in more of them.
+priv const MOST_APART: u64 = 120
+/// The words that only the old line has, those that only the new one has, and what it took to find them.
+struct Reworded { gone: Vec<Part> = [], came: Vec<Part> = [], work: u64 = 0 }
 
 /// What changed between a line and the one that took its place. Lines that have little in common have no parts:
 /// all of them is new.
-fn words_changed(a: str, b: str) -> (Vec<Part>, Vec<Part>) {
-    if a == b || std.num.max(a.len(), b.len()) > MOST_WORDS * 10 { return ([], []) }
+fn words_changed(a: str, b: str) -> Reworded {
+    if a == b || std.num.max(a.len(), b.len()) > MOST_WORDS * 10 { return Reworded {} }
     let (x, y) = (words_of(a), words_of(b))
-    if x.len() + y.len() > MOST_WORDS { return ([], []) }
+    let work = (a.len() + b.len()) * 4
+    if x.len() + y.len() > MOST_WORDS { return Reworded { work } }
     let names: Map<str, u32> = Map.new()
     let xs = numbered([a[p.from..p.to].clone() for p in x], mut names)
     let ys = numbered([b[p.from..p.to].clone() for p in y], mut names)
-    let pairs = matches(xs.view_of(), ys.view_of())
+    let pairs = matches(xs.view_of(), ys.view_of(), MOST_APART)
+    let steps = std.num.min(x.len() + y.len() - pairs.len() * 2, MOST_APART)
+    work += steps * steps
     let kept: u64 = 0
     let in_a: Vec<bool> = Vec.filled(x.len(), false)
     let in_b: Vec<bool> = Vec.filled(y.len(), false)
@@ -183,8 +190,8 @@ fn words_changed(a: str, b: str) -> (Vec<Part>, Vec<Part>) {
         if !a[x[i].from..x[i].to].trim().is_empty() { kept += x[i].to - x[i].from }
     }
     let least = std.num.min(a.trim().len(), b.trim().len())
-    if kept * 3 < least { return ([], []) }
-    (joined(a, x, in_a), joined(b, y, in_b))
+    if kept * 3 < least { return Reworded { work } }
+    Reworded { gone: joined(a, x, in_a), came: joined(b, y, in_b), work }
 }
 /// The parts that aren't kept. Two with only a space between them are one.
 priv fn joined(line: str, words: Vec<Part>, kept: Vec<bool>) -> Vec<Part> {

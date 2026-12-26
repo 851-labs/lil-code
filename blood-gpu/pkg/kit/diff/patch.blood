@@ -76,8 +76,10 @@ priv fn Reading.header(mut r: Reading, line: str, next: str) {
         let names = line["diff --git ".len()..].clone()
         // Both names are the same unless other lines say so, and a name can have spaces.
         let half = names.len() / 2
-        if names.len() % 2 == 1 && !names.starts_with("\"") && !names.is_empty() {
-            r.named(plain_path(names[half + 1..]))
+        let b: [u8] = names
+        if names.len() % 2 == 1 && b[half] == ' ' {
+            let path = plain_path(names[half + 1..])
+            if path == plain_path(names[0..half]) { r.named(path) }
         }
         return
     }
@@ -154,8 +156,8 @@ priv fn Reading.block(mut r: Reading, line: str) {
         let old = part.starts_with("-")
         if !old && !part.starts_with("+") { continue }
         let comma = part.find(",") ?? part.len()
-        let at = std.text.parse_u64(part[1..comma]) ?? 0
-        let count = if comma < part.len() { std.text.parse_u64(part[comma + 1..]) ?? 0 } else { 1 }
+        let at = number(part[1..comma])
+        let count = if comma < part.len() { number(part[comma + 1..]) } else { 1 }
         // Nothing before a new file has the number 0.
         if old {
             r.old = std.num.max(at, 1)
@@ -173,6 +175,9 @@ priv fn Reading.block(mut r: Reading, line: str) {
     r.numbered = true
 }
 
+/// A number that lines can be counted on from. No file has more of them than this.
+priv fn number(digits: str) -> u64 { std.num.min(std.text.parse_u64(digits) ?? 0, 0xffff_ffff) }
+
 priv const NOWHERE: str = "/dev/null"
 /// A path without what git puts before it, or the date that `diff` puts after it.
 priv fn plain_path(raw: str) -> str {
@@ -180,6 +185,7 @@ priv fn plain_path(raw: str) -> str {
     let path = quoted(raw[0..end].trim())
     if path.starts_with("a/") || path.starts_with("b/") { path[2..].clone() } else { path }
 }
+priv fn is_octal(c: u8) -> bool { c >= '0' && c <= '7' }
 /// Git writes a path with other letters in quotes, and those letters as numbers.
 priv fn quoted(raw: str) -> str {
     if raw.len() < 2 || !raw.starts_with("\"") || !raw.ends_with("\"") { return raw.clone() }
@@ -193,8 +199,8 @@ priv fn quoted(raw: str) -> str {
             continue
         }
         let c = b[i + 1]
-        if c >= '0' && c <= '3' && i + 4 < b.len() {
-            out.push(((c - '0') << 6) | ((b[i + 2] - '0') & 7) << 3 | (b[i + 3] - '0') & 7)
+        if c <= '3' && i + 4 < b.len() && is_octal(c) && is_octal(b[i + 2]) && is_octal(b[i + 3]) {
+            out.push(((c - '0') << 6) | ((b[i + 2] - '0') << 3) | (b[i + 3] - '0'))
             i += 4
             continue
         }

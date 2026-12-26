@@ -25,13 +25,15 @@ fn Paint.words_of(q: Paint, line: u64) -> Vec<Part> {
     if q.words.lookup(line.to_u32()) is .Some(parts) { parts.clone() } else { [] }
 }
 
-/// Reads at most `budget` more lines, and answers how many it read.
+/// Reads more lines until that was `budget` work, and answers how much it was. It reads at least one.
 fn Shown.read(mut f: Shown, budget: u64) -> u64 {
     let from = f.paint.ends.len()
-    let to = std.num.min(from + budget, f.file.lines.len())
+    let work: u64 = 0
     let found: Vec<text.LineSpan> = []
     let next_break = f.file.breaks.find_index({ b => b.at >= from }) ?? f.file.breaks.len()
-    for i in from..to {
+    for i in from..f.file.lines.len() {
+        if work >= budget { break }
+        work += 16 + f.file.lines[i].text.len()
         // What was left out may have ended or begun anything.
         if next_break < f.file.breaks.len() && f.file.breaks[next_break].at == i {
             f.paint.old = f.paint.plain
@@ -52,10 +54,11 @@ fn Shown.read(mut f: Shown, budget: u64) -> u64 {
         f.paint.ends.push(f.paint.spans.len().to_u32())
         let other = f.partners[i]
         if other != NONE && f.file.lines[i].change is .Removed {
-            let (gone, came) = words_changed(f.file.lines[i].text, f.file.lines[other.to_u64()].text)
-            if !gone.is_empty() { f.paint.words.insert(i.to_u32(), gone) }
-            if !came.is_empty() { f.paint.words.insert(other, came) }
+            let words = words_changed(f.file.lines[i].text, f.file.lines[other.to_u64()].text)
+            work += words.work
+            if !words.gone.is_empty() { f.paint.words.insert(i.to_u32(), words.gone.clone()) }
+            if !words.came.is_empty() { f.paint.words.insert(other, words.came.clone()) }
         }
     }
-    to - from
+    work
 }

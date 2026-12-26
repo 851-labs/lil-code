@@ -37,7 +37,7 @@ test "a patch of several files gives their names, numbers and lines" {
     new file mode 100644
     Binary files /dev/null and b/x differ
     """)
-    assert [f.path.clone() for f in files] == ["one two.txt", "gone.txt", "to.png", ""]
+    assert [f.path.clone() for f in files] == ["one two.txt", "gone.txt", "to.png", "é.bin"]
     assert [f.status for f in files] == [Status.Changed, .Removed, .Renamed, .Binary]
     let one = files[0]
     assert signs(one) == " -++ -+" && one.counts() == (3, 2)
@@ -73,9 +73,9 @@ test "two texts give the fewest changes, with every line" {
 }
 
 test "a line shows the words that changed, and one that is all new shows none" {
-    let (a, b) = words_changed("let gap = 12.5 // points", "let space = 12.5 // big points")
+    let Reworded { gone: a, came: b, .. } = words_changed("let gap = 12.5 // points", "let space = 12.5 // big points")
     assert a == [Part { from: 4, to: 7 }] && b == [Part { from: 4, to: 9 }, Part { from: 20, to: 23 }]
-    let (x, y) = words_changed("return nil", "for row in rows {")
+    let Reworded { gone: x, came: y, .. } = words_changed("return nil", "for row in rows {")
     assert x.is_empty() && y.is_empty()
 }
 
@@ -86,4 +86,14 @@ test "unchanged lines far from a change fold" {
     let f = File.of_texts("a", std.text.join(old, "\n"), std.text.join(new, "\n"))
     assert f.folds() == [Fold { from: 0, to: 17 }, Fold { from: 25, to: 41 }]
     assert f.partners()[20] == 21 && f.partners()[21] == 20 && f.partners()[0] == NONE
+}
+
+test "names of a rename, huge numbers and odd escapes are read" {
+    let named = read_patch("diff --git a/xyzé b/w\nsimilarity index 100%\nrename from xyzé\nrename to w\n")
+    assert named[0].was == "xyzé" && named[0].path == "w"
+    assert read_patch("diff --git a/xyzé b/w\n")[0].path == ""
+    assert read_patch("diff --git a/my notes.md b/my notes.md\n")[0].path == "my notes.md"
+    let far = read_patch("@@ -18446744073709551615 +18446744073709551615,2 @@\n-a\n+b\n+c")
+    assert signs(far[0]) == "-++" && far[0].lines[2].new == far[0].lines[1].new + 1
+    assert read_patch("rename to x\ndiff --git a/a b/a\nrename to \"\\1 x\\303\\251\"")[0].path == "1 xé"
 }

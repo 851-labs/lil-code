@@ -329,7 +329,7 @@ priv fn title(f: File) -> str {
 /// The owner's buttons, at the end of the line under the pointer or else of the last line that is selected.
 priv fn State.draw_actions(s: State, mut v: ui.View<Msg>, p: kit.Palette, down: f32) {
     if s.options.actions.is_empty() || s.press is .Some(_) { return }
-    let at = match s.hover {
+    let at = match s.hovered(down) {
         .Some(at) => at
         .None => match s.picked {
             .Some(q) => Place { file: q.file, line: std.num.max(q.anchor, q.head), side: q.side }
