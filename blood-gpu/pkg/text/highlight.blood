@@ -10,9 +10,28 @@ const MAXIMUM_SOURCE_BYTES: u64 = 1024 * 1024
 /// Colors a whole snippet, also one that is still being written. A language we don't know, or
 /// source over the limit, gets no colors. Plain stretches are left out.
 pub fn highlight(source: str, language: str) -> Vec<Highlight> {
-    let painter = Painter {}
-    if source.len() <= MAXIMUM_SOURCE_BYTES { painter.paint(source, first_word(language)) }
-    move painter.spans
+    let out: Vec<Highlight> = []
+    let lexer = LineLexer.start(language)
+    if lexer.is_plain() || source.len() > MAXIMUM_SOURCE_BYTES { return move out }
+    let spans: Vec<LineSpan> = []
+    let bytes: [u8] = source
+    let start: u64 = 0
+    let unit: u64 = 0
+    while start < bytes.len() {
+        let end = std.bytes.find_byte(bytes, start, bytes.len(), '\n')
+        lexer.line(source[start..end], mut spans)
+        let at = start
+        for s in spans {
+            unit += utf16_length(bytes[at..start + s.start])
+            let length = utf16_length(bytes[start + s.start..start + s.end])
+            out.push(Highlight { range: Range { start: unit, length }, role: s.role })
+            unit += length
+            at = start + s.end
+        }
+        unit += utf16_length(bytes[at..end]) + 1
+        start = end + 1
+    }
+    move out
 }
 priv fn highlights_language(language: str) -> bool {
     language == "swift" || !(syntax.lang_from_name(language) is .Plain)
@@ -35,72 +54,77 @@ priv fn first_word(language: str) -> str {
     if !words.is_empty() { std.text.lower(words[0]) } else { "" }
 }
 
-/// Turns lexed bytes, in order, into UTF-16 ranges. One range never crosses a line.
-struct Painter {
-    spans: Vec<Highlight> = []
-    unit: u64 = 0
+/// A colored stretch of one line, in bytes.
+@derive(Copy, Eq, Show) pub struct LineSpan { pub start: u64, pub end: u64, pub role: HighlightRole }
+
+/// Colors one line after the other. Between two lines it holds what the next one needs to know, such as an open
+/// comment. Equal lexers color the same lines alike, so after an edit the old colors hold from the first line
+/// that starts with the lexer it had.
+@derive(Eq) pub struct LineLexer {
+    priv grammar: Grammar
+    priv swift: SwiftLexer = SwiftLexer {}
+    priv other: syntax.Lexer
 }
+@derive(Copy, Eq) enum Grammar { None, Swift, Other }
+
+/// The lexer for the first line of a file. A language we don't know gets no colors.
+pub fn LineLexer.start(language: str) -> LineLexer {
+    let name = first_word(language)
+    let grammar: Grammar = if name == "swift" { .Swift } else if highlights_language(name) { .Other } else { .None }
+    LineLexer { grammar, other: syntax.start(name) }
+}
+pub fn LineLexer.is_plain(l: LineLexer) -> bool { l.grammar == .None }
+/// Puts the colors of the next line, which has no line break, in `out`. Plain stretches are left out.
+pub fn LineLexer.line(mut l: LineLexer, words: str, mut out: Vec<LineSpan>) {
+    out.clear()
+    let p = Painter { spans: std.mem.replace(mut out, []) }
+    match l.grammar {
+        .None => ()
+        .Swift => paint_swift(mut p, mut l.swift, words)
+        .Other => paint_line(mut p, mut l.other, words)
+    }
+    out = move p.spans
+}
+
+/// Collects the colors of lexed bytes, in order.
+struct Painter { spans: Vec<LineSpan>, at: u64 = 0 }
 priv fn paint(mut p: Painter, bytes: [u8], role: HighlightRole) {
-    let start: u64 = 0
-    while start < bytes.len() {
-        let end = std.bytes.find_byte(bytes, start, bytes.len(), '\n')
-        let length = utf16_length(bytes[start..end])
-        if length > 0 && role != .Plain {
-            join(mut p.spans, Highlight { range: Range { start: p.unit, length }, role })
-        }
-        p.unit += length
-        if end < bytes.len() { p.unit += 1 }
-        start = end + 1
-    }
-}
-priv fn join(mut spans: Vec<Highlight>, next: Highlight) {
-    let count = spans.len()
-    if count > 0 && spans[count - 1].role == next.role && spans[count - 1].range.end() == next.range.start {
-        spans[count - 1].range.length += next.range.length
+    let start = p.at
+    p.at += bytes.len()
+    if bytes.len() == 0 || role == .Plain { return }
+    let count = p.spans.len()
+    if count > 0 && p.spans[count - 1].role == role && p.spans[count - 1].end == start {
+        p.spans[count - 1].end = p.at
     } else {
-        spans.push(next)
+        p.spans.push(LineSpan { start, end: p.at, role })
     }
 }
-priv fn Painter.paint(mut p: Painter, source: str, language: str) {
-    if language == "swift" {
-        paint_swift(mut p, source)
-    } else {
-        paint_lines(mut p, source, language)
-    }
-}
-priv fn paint_lines(mut p: Painter, source: str, language: str) {
-    let lexer = syntax.start(language)
-    let is_shell = syntax.lang_from_name(language) is .Shell
-    let is_python = syntax.lang_from_name(language) is .Python
+priv fn paint_line(mut p: Painter, mut lexer: syntax.Lexer, words: str) {
+    let is_shell = lexer.language is .Shell
+    let is_python = lexer.language is .Python
     let tokens: Vec<syntax.Span> = []
-    let start: u64 = 0
-    let bytes: [u8] = source
-    while start < bytes.len() {
-        let end = std.bytes.find_byte(bytes, start, bytes.len(), '\n')
-        syntax.lex_line(mut lexer, source[start..end], mut tokens)
-        let commands = CommandFinder {}
-        let formats = false
-        for t in tokens {
-            let word = bytes[start + t.start..start + t.end]
-            let role = role_of(t.tone)
-            if is_shell { role = commands.role(word, role, byte_at(bytes, start + t.end)) }
-            if role == .Plain && is_python {
-                let next = byte_at(bytes, start + t.end)
-                if is_python_type(word) { role = .Type }
-                // The "f" of f"…" belongs to its string.
-                if (next == '"' || next == '\'') && is_name(byte_at(word, 0)) {
-                    role = .String
-                    let last = word[word.len() - 1]
-                    formats = word[0] == 'f' || word[0] == 'F' || last == 'f' || last == 'F'
-                    paint(mut p, word, role)
-                    continue
-                }
+    let bytes: [u8] = words
+    syntax.lex_line(mut lexer, words, mut tokens)
+    let commands = CommandFinder {}
+    let formats = false
+    for t in tokens {
+        let word = bytes[t.start..t.end]
+        let role = role_of(t.tone)
+        if is_shell { role = commands.role(word, role, byte_at(bytes, t.end)) }
+        if role == .Plain && is_python {
+            let next = byte_at(bytes, t.end)
+            if is_python_type(word) { role = .Type }
+            // The "f" of f"…" belongs to its string.
+            if (next == '"' || next == '\'') && is_name(byte_at(word, 0)) {
+                role = .String
+                let last = word[word.len() - 1]
+                formats = word[0] == 'f' || word[0] == 'F' || last == 'f' || last == 'F'
+                paint(mut p, word, role)
+                continue
             }
-            if formats && role == .String { paint_format(mut p, word) } else { paint(mut p, word, role) }
-            formats = false
         }
-        if end < bytes.len() { paint(mut p, bytes[end..end + 1], .Plain) }
-        start = end + 1
+        if formats && role == .String { paint_format(mut p, word) } else { paint(mut p, word, role) }
+        formats = false
     }
 }
 /// The braces around a value in a Python f-string. Two in a row stand for one that is printed.

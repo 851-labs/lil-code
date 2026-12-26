@@ -1,0 +1,110 @@
+/// The colors of a file that is being edited, worked out only where somebody looks and only as far as needed.
+///
+/// A line's colors depend on the lines before it. `LineColors` remembers the lexer at a stop every few lines, so
+/// any line is a short way from one. An edit leaves the stops before it as they are. Those after it are checked
+/// again one by one, and as soon as one comes out as it was, so do all the rest.
+namespace text
+
+priv const APART: u64 = 64
+
+/// The lexer that line `line` starts with.
+priv struct Stop { line: u64, lexer: LineLexer }
+
+pub struct LineColors {
+    /// In order. There is always one for line 0.
+    priv stops: Vec<Stop>
+    /// The first `sound` stops are right.
+    priv sound: u64 = 1
+    /// From this one on the stops follow from each other, so if it is right, they all are.
+    priv chain: u64 = 0
+}
+
+pub fn LineColors.start(language: str) -> LineColors {
+    LineColors { stops: [Stop { line: 0, lexer: LineLexer.start(language) }] }
+}
+pub fn LineColors.is_plain(c: LineColors) -> bool { c.stops[0].lexer.is_plain() }
+
+/// The buffer was edited.
+pub fn LineColors.edited(mut c: LineColors, e: LineEdit) {
+    let first = c.after(e.line)
+    if e.gone > 0 {
+        let end = c.after(e.line + e.gone)
+        if end > first {
+            let old = std.mem.replace(mut c.stops, [])
+            let i: u64 = 0
+            for s in move old {
+                if i < first || i >= end { c.stops.push(move s) }
+                i += 1
+            }
+            if c.chain >= end { c.chain -= end - first } else if c.chain > first { c.chain = first }
+        }
+    }
+    for i in first..c.stops.len() { c.stops[i].line = c.stops[i].line + e.came - e.gone }
+    c.sound = std.num.min(c.sound, first)
+    c.chain = std.num.max(c.chain, first)
+}
+/// The first stop past line `line`.
+priv fn LineColors.after(c: LineColors, line: u64) -> u64 {
+    let lo: u64 = 0
+    let hi = c.stops.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if c.stops[mid].line <= line { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+
+/// Reads on toward line `to`, at most `budget` lines. False if there is more to read.
+pub fn LineColors.read(mut c: LineColors, b: Buffer, to: u64, budget: u64) -> bool {
+    if c.is_plain() || c.reaches(to) { return true }
+    let Stop { line: from, lexer } = c.stops[c.sound - 1].clone()
+    let end = from + budget
+    let spans: Vec<LineSpan> = []
+    b.each_line(from) { line, words =>
+        if line > from {
+            let known = c.sound < c.stops.len() && c.stops[c.sound].line == line
+            if known {
+                let same = c.stops[c.sound].lexer == lexer
+                if !same { c.stops[c.sound].lexer = lexer.clone() }
+                c.sound += 1
+                if same && c.sound > c.chain {
+                    c.sound = c.stops.len()
+                    return false
+                }
+                if !same { c.chain = std.num.max(c.chain, c.sound) }
+            } else if line >= c.stops[c.sound - 1].line + APART {
+                let placed = try c.stops.insert(c.sound, Stop { line, lexer: lexer.clone() })
+                if placed.is_err() { return false }
+                if c.chain >= c.sound { c.chain += 1 }
+                c.sound += 1
+            }
+            if line >= end || c.reaches(to) { return false }
+        }
+        lexer.line(words, mut spans)
+        true
+    }
+    if c.sound == c.stops.len() { c.chain = 0 }
+    c.reaches(to) || c.stops[c.sound - 1].line + APART >= b.line_count()
+}
+priv fn LineColors.reaches(c: LineColors, line: u64) -> bool { c.stops[c.sound - 1].line + 2 * APART > line }
+
+/// Visits the lines from `from` on with their colors, until `visit` answers false. Far past what was read the
+/// colors are a guess.
+pub fn LineColors.each(
+    c: LineColors, b: Buffer, from: u64, visit: |u64, view str, Vec<LineSpan>| -> bool from {},
+) {
+    let near = std.num.min(c.after(from), c.sound) - 1
+    // A stop that wasn't checked yet is still the best guess.
+    if c.stops[near].line + 4 * APART < from { near = c.after(from) - 1 }
+    let start = c.stops[near].line
+    let lexer = c.stops[near].lexer.clone()
+    if start + 4 * APART < from {
+        start = from
+        lexer = c.stops[0].lexer.clone()
+    }
+    let spans: Vec<LineSpan> = []
+    b.each_line(start) { line, words =>
+        lexer.line(words, mut spans)
+        line < from || visit(line, words, spans)
+    }
+}

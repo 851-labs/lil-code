@@ -13,8 +13,13 @@ priv const SWIFT_KEYWORDS: [str; 84] = [
     "willSet", "yield", "then",
 ]
 
-struct SwiftLexer {
+/// It goes line by line, and holds what a line leaves open for the next.
+@derive(Eq) struct SwiftLexer {
     at: u64 = 0
+    /// How many comments are open, one in the other.
+    comment: u64 = 0
+    /// The string of several lines that is open.
+    open: Option<SwiftString> = .None
     /// Closing parentheses still to come for each string interpolation around `at`.
     depths: Vec<u64> = []
     /// The strings those interpolations sit in.
@@ -25,17 +30,18 @@ struct SwiftLexer {
     member: bool = false
 }
 /// The quotes and number signs that end a string.
-@derive(Copy) struct SwiftString { quotes: u64, signs: u64 }
+@derive(Copy, Eq) struct SwiftString { quotes: u64, signs: u64 }
 
-priv fn paint_swift(mut p: Painter, source: [u8]) {
-    let lexer = SwiftLexer {}
-    while lexer.at < source.len() {
+fn paint_swift(mut p: Painter, mut lexer: SwiftLexer, line: [u8]) {
+    lexer.at = 0
+    while lexer.at < line.len() {
         let start = lexer.at
-        let role = lexer.token(source)
+        let role = lexer.token(line)
         // Every token takes at least one byte, so an unfinished snippet always ends.
         if lexer.at == start { lexer.at += 1 }
-        paint(mut p, source[start..lexer.at], role)
+        paint(mut p, line[start..lexer.at], role)
     }
+    lexer.at = 0
 }
 
 priv fn byte_at(s: [u8], at: u64) -> u8 { if at < s.len() { s[at] } else { 0 } }
@@ -57,6 +63,8 @@ priv fn is_operator(b: u8) -> bool {
 priv fn is_blank(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == '\r' }
 
 priv fn SwiftLexer.token(mut l: SwiftLexer, s: [u8]) -> HighlightRole {
+    if l.comment > 0 { return l.block_comment(s) }
+    if l.open is .Some(kind) { return l.string(s, kind) }
     let b = s[l.at]
     if is_blank(b) {
         while l.at < s.len() && is_blank(s[l.at]) { l.at += 1 }
@@ -134,16 +142,15 @@ priv fn SwiftLexer.parentheses(mut l: SwiftLexer, s: [u8], b: u8) -> HighlightRo
 priv fn SwiftLexer.skip_name(mut l: SwiftLexer, s: [u8]) { while is_name(byte_at(s, l.at)) { l.at += 1 } }
 
 priv fn SwiftLexer.block_comment(mut l: SwiftLexer, s: [u8]) -> HighlightRole {
-    let depth: u64 = 0
     while l.at < s.len() {
         let next = byte_at(s, l.at + 1)
         if s[l.at] == '/' && next == '*' {
-            depth += 1
+            l.comment += 1
             l.at += 2
         } else if s[l.at] == '*' && next == '/' {
-            depth -= 1
+            l.comment -= 1
             l.at += 2
-            if depth == 0 { break }
+            if l.comment == 0 { break }
         } else {
             l.at += 1
         }
@@ -152,11 +159,12 @@ priv fn SwiftLexer.block_comment(mut l: SwiftLexer, s: [u8]) -> HighlightRole {
     .Comment
 }
 
-/// Reads up to the closing quotes, or into the next interpolation. A one-line string ends with its line.
+/// Reads up to the closing quotes, into the next interpolation or to the end of the line, where a string in
+/// one pair of quotes ends too.
 priv fn SwiftLexer.string(mut l: SwiftLexer, s: [u8], kind: SwiftString) -> HighlightRole {
+    l.open = .None
     while l.at < s.len() {
         let b = s[l.at]
-        if b == '\n' && kind.quotes == 1 { return .String }
         if b == '"' && count_of(s, l.at, '"') >= kind.quotes && count_of(s, l.at + kind.quotes, '#') >= kind.signs {
             l.at += kind.quotes + kind.signs
             return .String
@@ -169,11 +177,12 @@ priv fn SwiftLexer.string(mut l: SwiftLexer, s: [u8], kind: SwiftString) -> High
                 l.strings.push(kind)
                 return .String
             }
-            if byte_at(s, escaped) != '\n' { l.at = escaped }
+            l.at = escaped
         }
         l.at += 1
     }
     l.at = s.len()
+    if kind.quotes > 1 { l.open = .Some(kind) }
     .String
 }
 priv fn SwiftLexer.number(mut l: SwiftLexer, s: [u8]) {
