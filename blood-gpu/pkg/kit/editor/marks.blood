@@ -15,8 +15,10 @@ pub fn State.marks_at(s: State, at: u64) -> Vec<Mark> { [m.clone() for m in s.ma
 /// The lines that differ from the last commit, or from whatever the owner compares with. Lines that are edited
 /// after this get their marks by themselves, until the text is again as it was.
 pub fn State.set_changes(mut s: State, move changes: Vec<Change>) {
-    s.changes = changes.clone()
-    s.given = .Some(move changes)
+    s.tracks = true
+    // With edits that aren't saved yet they say nothing about the file as it was.
+    if !s.is_changed() { s.given = .Some(changes.clone()) }
+    s.changes = move changes
 }
 fn State.change_of(s: State, line: u64) -> kit.GutterMark {
     let lo: u64 = 0
@@ -34,6 +36,13 @@ fn State.marks_edited(mut s: State, e: text.LineEdit) {
     let kept: Vec<Mark> = []
     for m in std.mem.replace(mut s.marks, []) {
         let (lo, hi, kind, words) = (m.lo, m.hi, m.kind, m.words.clone())
+        if lo == hi {
+            // A place between two letters, such as where a bracket is missing.
+            if e.at < lo && end > lo { continue }
+            let at = if end <= lo { lo - e.cut + e.put } else { lo }
+            kept.push(Mark { lo: at, hi: at, kind, words: move words })
+            continue
+        }
         // What it was about is gone.
         if e.cut > 0 && e.at <= lo && end >= hi { continue }
         if end <= lo {
@@ -49,7 +58,7 @@ fn State.marks_edited(mut s: State, e: text.LineEdit) {
         if lo < hi { kept.push(Mark { lo, hi, kind, words: move words }) }
     }
     s.marks = move kept
-    if s.given is .None { return }
+    if !s.tracks { return }
     let old = s.change_of(e.line)
     let next: Vec<Change> = [c for c in s.changes if c.line < e.line]
     next.push(Change { line: e.line, mark: if old is .Added { .Added } else { .Changed } })

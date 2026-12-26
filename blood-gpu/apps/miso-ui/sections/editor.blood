@@ -1,9 +1,9 @@
 /// An editor of code, with a small file and one of 100,000 lines.
 namespace miso_ui.editor
 
-pub enum Msg { Editor(kit.editor.Msg), Wrap(bool), Open(u64), Find(str), Run(kit.editor.Command) }
+pub enum Msg { Editor(kit.editor.Msg), Wrap(bool), Open(u64), Find(kit.FindMsg) }
 
-pub struct State { editor: kit.editor.State, open: u64 = 0, wrap: bool = false, find: str = "" }
+pub struct State { editor: kit.editor.State, open: u64 = 0, wrap: bool = false, find: kit.Finder = kit.Finder.new() }
 
 const SAMPLE: str = """
 import SwiftUI
@@ -81,22 +81,14 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Long lines", 24.0, w, p) { mut v =>
         kit.checkbox(mut v, "wrap", "Wrap", if s.wrap { .On } else { .Off }, kit.Labeled {}, p, .Wrap(!s.wrap))
     }
-    miso_ui.shelf(mut v, "Find", 28.0, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: 28.0, gap: 12.0 }
-        let (at, count) = s.editor.matches()
-        let none = count == 0
-        f.slot(mut v, 200.0) { mut v =>
-            kit.search(mut v, "find", s.find, kit.Search { prompt: "Find", size: .Regular }, p, Msg.Find)
-        }
-        for (key, does) in [("Previous", kit.editor.Command.FindPrevious), ("Next", kit.editor.Command.FindNext)] {
-            f.slot(mut v, 76.0) { mut v =>
-                kit.button(mut v, key, key, kit.Button { use: kit.Use { enabled: !none } }, p, .Run(does))
-            }
-        }
-        f.slot(mut v, 90.0) { mut v =>
-            let words = if at is .Some(i) { "${i + 1} of $count" } else { "$count found" }
-            if !s.find.is_empty() { miso_ui.say(mut v, "count", words, 0.0, p.font(.Subheadline), p.secondary) }
-        }
+    let (at, of) = s.editor.matches()
+    let some = !s.find.wanted().text.is_empty()
+    let bar = kit.FindBar {
+        w: std.num.min(room, 460.0)
+        found: if some { .Places { at: if at is .Some(i) { i + 1 } else { 0 }, of } } else { .Nothing }
+    }
+    miso_ui.shelf(mut v, "Find", kit.find_bar_height(s.find, bar), w, p) { mut v =>
+        v.scope("find", Msg.Find) { mut v => kit.find_bar(mut v, "bar", s.find, bar, p) }
     }
     miso_ui.shelf(mut v, "Editor", 24.0, w, p) { mut v =>
         let well = v.style(ui.Style {
@@ -118,13 +110,18 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 s.editor.on(move m, mut c)
             }
         }
-        .Find(words) => {
-            s.find = words.clone()
-            s.editor.find(if words.is_empty() { .None } else { .Some(text.Query { words: move words }) })
-        }
-        .Run(does) => {
+        .Find(m) => {
+            let act = s.find.on(move m)
             let _ = cmds.scope(|move m: kit.editor.Msg| -> Msg { .Editor(move m) }) { mut c =>
-                s.editor.run(does, mut c)
+                match act {
+                    .Search => s.look()
+                    .Next => { let _ = s.editor.run(.FindNext, mut c) }
+                    .Back => { let _ = s.editor.run(.FindPrevious, mut c) }
+                    .Replace => { let _ = s.editor.replace(s.find.replacement(), mut c) }
+                    .ReplaceAll => { let _ = s.editor.replace_all(s.find.replacement()) }
+                    .Close => s.editor.find(.None)
+                    .Nothing => {}
+                }
             }
         }
         .Wrap(on) => {
@@ -135,6 +132,12 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if n == s.open { return }
             s.open = n
             s.editor = open_file(n, s.wrap)
+            s.look()
         }
     }
+}
+/// Finds what the bar has.
+priv fn State.look(mut s: State) {
+    let q = s.find.wanted().query()
+    s.editor.find(if q.words.is_empty() { .None } else { .Some(move q) })
 }

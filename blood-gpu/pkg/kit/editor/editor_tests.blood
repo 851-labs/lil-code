@@ -468,3 +468,27 @@ test "an editor that nobody touches draws no frames" {
     d.wait(2000)
     assert d.scene.pending is .Idle
 }
+test "Fold leaves a block alone that the caret isn't in" {
+    let d = swift("fn a() {\n    one\n}\nlet x = 1\n")
+    select(mut d, [(20, 20)])
+    d.key(.Char { ch: '[' }, ui.Mods { cmd: true, opt: true })
+    assert d.page.s.folds.is_empty()
+}
+test "a mark between two letters stays, and only goes with what is around it" {
+    let d = swift("one\ntwo\n")
+    d.page.s.set_marks([Mark { lo: 7, hi: 7, words: "expected }" }])
+    d.kind("a")
+    assert d.page.s.marks[0].lo == 8 && d.page.s.marks[0].hi == 8
+    select(mut d, [(7, 9)])
+    d.key(.Backspace)
+    assert d.page.s.marks.is_empty()
+}
+test "changes that come while there are edits aren't those of the saved file" {
+    let d = swift("a\nb")
+    d.page.s.set_changes([])
+    d.kind("x")
+    d.page.s.set_changes([Change { line: 0, mark: .Changed }])
+    assert d.page.s.change_of(0) == .Changed
+    d.key(.Char { ch: 'z' }, CMD)
+    assert !d.page.s.is_changed() && d.page.s.change_of(0) == .None
+}

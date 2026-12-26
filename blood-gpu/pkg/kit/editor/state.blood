@@ -73,7 +73,8 @@ pub struct State {
     /// The pointer is on the gutter, which shows what can be folded.
     priv at_gutter: bool = false
     priv marks: Vec<Mark> = []
-    /// Lines that differ, in order: as they were given, and with the edits since.
+    /// Lines that differ, in order: in the file as it is saved, if that is known, and with the edits since.
+    priv tracks: bool = false
     priv given: Option<Vec<Change>> = .None
     priv changes: Vec<Change> = []
     /// What Copy takes, and the bracket at the caret with its other one. Drawing asks for both in every frame.
@@ -174,7 +175,7 @@ pub fn State.is_changed(s: State) -> bool { s.history.is_changed() }
 pub fn State.saved(mut s: State) {
     s.history.saved()
     // Undoing comes back to here.
-    if s.given is .Some(_) { s.given = .Some(s.changes.clone()) }
+    if s.tracks { s.given = .Some(s.changes.clone()) }
 }
 pub fn State.set_wrap(mut s: State, wrap: Wrap) {
     if s.options.wrap == wrap { return }

@@ -262,7 +262,13 @@ priv fn State.paint_marks(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: V
     for m in s.marks {
         for r in rows {
             // An empty place has the width of a letter.
-            let .Some(at) = band(r, m.lo, m.hi, s.frame.letter) else { continue }
+            let here = m.lo == m.hi && m.lo >= r.start + r.lo && m.lo <= r.start + r.hi
+            let wide = if here {
+                Option.Some(ui.Rect.new(r.x_of(m.lo - r.start), r.y, s.frame.letter, LINE))
+            } else {
+                band(r, m.lo, m.hi, s.frame.letter)
+            }
+            let .Some(at) = wide else { continue }
             let x = std.num.max(at.x - across, 0.0)
             let end = std.num.min(at.x - across + at.w, s.frame.w)
             while x < end {

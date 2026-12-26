@@ -58,7 +58,8 @@ fn State.fold_here(mut s: State, open: bool) {
         while at > 0 && (s.is_folded(at) || !s.folds_at(at) || at != line && (s.depth(at) ?? std.u32.MAX) >= depth) {
             at -= 1
         }
-        if !s.is_folded(at) { s.toggle_fold(at) }
+        let holds = at == line || (s.depth(at) ?? depth) < depth
+        if holds && !s.is_folded(at) { s.toggle_fold(at) }
     }
 }
 /// Folds every block that is in no other.
