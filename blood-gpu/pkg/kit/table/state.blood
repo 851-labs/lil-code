@@ -193,6 +193,7 @@ fn State.has(s: State, e: Edit, places: [Place]) -> bool {
 }
 /// The columns as they stand now, for the next time.
 pub fn State.columns(s: State) -> Vec<Column> { [s.columns.all[i].clone() for i in s.columns.order] }
+/// The ids of all rows, from the top.
 pub fn State.ids(s: State) -> [str] { s.ids.view_of() }
 pub fn State.chosen(s: State) -> Vec<str> { [s.ids[i].clone() for i in s.rows_chosen()] }
 fn State.choose(mut s: State, id: str, now: u64) {

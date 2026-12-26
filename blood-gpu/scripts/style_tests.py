@@ -268,18 +268,25 @@ REACH = [
     ("fn h() {}", "a.h", {"pkg/a/a.blood"}, "make it `priv`"),
     ("priv fn i() {}", "a.i", set(), "take it out"),
 ]
+# A caller in another package that the compiler names for two methods `look`, because it doesn't know whose it is.
+CLAIMED = {"pkg/a/a.blood": "namespace a\n\nfn T.look(t: T) {}\n"}
+CLAIMED_TOO = {"pkg/ui/ui.blood": "namespace ui\n\npub fn View.look(v: View) {}\n"}
 
 
 def reach_mistakes():
     """What the rule `reach` says wrongly or not at all."""
     asked = reach.callers
     for item, name, files, words in REACH:
-        reach.callers = lambda root, names: {name: files}
+        reach.callers = lambda root, names: {name: {(file, "caller") for file in files}}
         package = lambda path: path.rsplit("/", 1)[0]
         sources = {"pkg/a/a.blood": f"namespace a\n\n{item}\n"}
         found = [line for _, line in reach.wrong(None, sources, package, lambda where: False)]
         if len(found) != bool(words) or (words and words not in found[0]):
             yield f"reach says {found} of `{item}`, not {words}"
+    reach.callers = lambda root, names: {name: {("pkg/b/b.blood", "b.f")} for name in names}
+    found = [line for _, line in reach.wrong(None, CLAIMED, package, lambda where: False, CLAIMED_TOO)]
+    if found:
+        yield f"reach says {found} of a caller that two methods claim"
     reach.callers = asked
 
 

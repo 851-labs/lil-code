@@ -29,12 +29,12 @@ pub fn Shelf.put(mut s: Shelf, move sheet: Sheet) { if !s.holds(sheet.path) { s.
 pub fn Shelf.drop(mut s: Shelf, path: str) { if !s.holds(path) { s.index.drop(path) } }
 priv fn Shelf.holds(s: Shelf, path: str) -> bool { s.kept.any({ k => k.path == path }) }
 /// The text of an editor, if it has another than the disk.
-fn Shelf.words(s: Shelf, path: str) -> Option<str> {
+pub fn Shelf.words(s: Shelf, path: str) -> Option<str> {
     if s.kept.find_index({ k => k.path == path }) is .Some(i) { .Some(s.kept[i].words.clone()) } else { .None }
 }
 
 /// `read` gives the text of a file on the disk.
-pub fn Shelf.find(s: Shelf, at: Spot, read: |str| -> Option<str> from { read }) -> Event {
+fn Shelf.find(s: Shelf, at: Spot, read: |str| -> Option<str> from { read }) -> Event {
     let words = s.words(at.path) ?? read(at.path) ?? return .Outdated
     let (event, texts) = s.look_up(at, move words)
     with_lines(move event, texts, read)

@@ -584,7 +584,7 @@ def warnings(text):
 
 
 def findings(with_reach):
-    found, sources = collections.defaultdict(list), {}
+    found, sources, engine = collections.defaultdict(list), {}, {}
     # What the engine and the language name. The tests of the engine have enums that nothing else sees.
     foreign = [frozenset(two) for two in (("Some", "None"), ("Ok", "Err"), ("Less", "Equal", "Greater"))]
     for top in TOPS:
@@ -592,7 +592,8 @@ def findings(with_reach):
             path = file.relative_to(ROOT).as_posix()
             if not ours(path):
                 if not path.endswith("_tests.blood"):
-                    foreign += [cases for _, cases in enums(split(file.read_text())[0])]
+                    engine[path] = split(file.read_text())[0]
+                    foreign += [cases for _, cases in enums(engine[path])]
                 continue
             source = file.read_text()
             code, prose = split(source)
@@ -620,7 +621,7 @@ def findings(with_reach):
     for where, all_ in bare_items(sources).items():
         found[where, "bare"] += all_
     if with_reach:
-        for where, line in reach.wrong(ROOT, sources, package, is_app):
+        for where, line in reach.wrong(ROOT, sources, package, is_app, engine):
             found[where, "reach"].append(line)
     lint = subprocess.run([ROOT / "b", "lint"], capture_output=True, text=True)
     text = lint.stdout + lint.stderr

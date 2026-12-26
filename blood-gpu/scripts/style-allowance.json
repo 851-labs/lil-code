@@ -15,10 +15,10 @@
     "reach": 1
   },
   "apps/chat/connection": {
-    "reach": 39
+    "reach": 37
   },
   "apps/chat/conversation": {
-    "reach": 11
+    "reach": 10
   },
   "apps/chat/conversation/screens": {
     "cases": 2,
@@ -49,16 +49,16 @@
     "reach": 6
   },
   "apps/chat/sending/screens": {
-    "reach": 9
+    "reach": 8
   },
   "apps/chat/server": {
-    "reach": 12
+    "reach": 11
   },
   "apps/chat/server/live": {
     "reach": 3
   },
   "apps/chat/server/screens": {
-    "reach": 2
+    "reach": 1
   },
   "apps/chat/settings": {
     "reach": 3
@@ -67,20 +67,20 @@
     "reach": 3
   },
   "apps/chat/shortcuts": {
-    "reach": 4
+    "reach": 3
   },
   "apps/chat/sidebar": {
     "reach": 5
   },
   "apps/chat/sidebar/screens": {
-    "reach": 2
+    "reach": 1
   },
   "apps/chat/window": {
     "cases": 1,
-    "reach": 12
+    "reach": 9
   },
   "apps/chat/window/screens": {
-    "reach": 8
+    "reach": 7
   },
   "apps/code": {
     "reach": 8
@@ -106,7 +106,7 @@
     "reach": 2
   },
   "apps/file-explorer/browser/screens": {
-    "reach": 15
+    "reach": 11
   },
   "apps/file-explorer/outside": {
     "reach": 2
@@ -122,11 +122,11 @@
     "reach": 13
   },
   "apps/git/repository/live": {
-    "reach": 7
+    "reach": 1
   },
   "apps/git/repository/screens": {
     "cases": 5,
-    "reach": 6
+    "reach": 5
   },
   "apps/miso-ui": {
     "reach": 69
@@ -136,10 +136,9 @@
     "reach": 49
   },
   "pkg/kit": {
-    "reach": 8
+    "reach": 1
   },
   "pkg/replay": {
-    "worded": 7,
-    "reach": 1
+    "worded": 7
   }
 }
