@@ -1,0 +1,52 @@
+/// What is selected.
+namespace kit.markdown
+
+/// A place: a byte of a text. `row` says which of them, for an owner that has many, and is 0 for one alone.
+@derive(Copy, Eq, Show) pub struct Pos { pub row: u64, pub at: u32 }
+fn Pos.before(a: Pos, b: Pos) -> bool { a.row < b.row || a.row == b.row && a.at < b.at }
+@derive(Copy, Eq, Show) enum Unit { Char, Word, Paragraph }
+/// A press takes `from..to`, which is one place, a word or a paragraph. A drag moves `head` and leaves those
+/// two alone, so it always keeps all of what was pressed, whichever way it goes. `ends` puts them in order.
+/// A row and a byte of its text name a place, so it stays when rows come and go below it or fold.
+@derive(Copy, Eq) pub struct Selection {
+    pub from: Pos, pub to: Pos, pub head: Pos, priv unit: Unit = .Char
+    /// For the arrow keys: `head` is at the end of a line that wraps, and the x that Up and Down keep to.
+    priv up: bool = false, priv goal: Option<f32> = .None
+}
+/// Where the selection starts and ends, in reading order.
+pub fn Selection.ends(s: Selection) -> (Pos, Pos) {
+    if s.head.before(s.from) { (s.head, s.to) } else if s.to.before(s.head) { (s.from, s.head) } else { (s.from, s.to) }
+}
+fn Selection.has(s: Selection, pos: Pos) -> bool {
+    let (a, b) = s.ends()
+    a != b && !pos.before(a) && !b.before(pos)
+}
+pub fn Selection.is_empty(s: Selection) -> bool {
+    let (a, b) = s.ends()
+    a == b
+}
+
+/// What a press at `pos` takes. `value` is the text there.
+fn Selection.press(value: str, pos: Pos, clicks: u32) -> Selection {
+    let unit: Unit = if clicks >= 3 { .Paragraph } else if clicks == 2 { .Word } else { .Char }
+    let (a, b) = unit_range(value, pos.at, unit)
+    let to = Pos { row: pos.row, at: b }
+    Selection { from: Pos { row: pos.row, at: a }, to, head: to, unit }
+}
+/// The same with its other end at `pos`. It goes on by what the press took: letters, words or paragraphs.
+fn Selection.drag(s: Selection, value: str, pos: Pos) -> Selection {
+    if s.unit is .Char { return Selection { head: pos, up: false, goal: .None, ..s } }
+    let (a, b) = unit_range(value, pos.at, s.unit)
+    let at = if pos.before(s.from) { a } else { b }
+    Selection { head: Pos { row: pos.row, at }, up: false, goal: .None, ..s }
+}
+/// The same selection between other places, for when texts come and go.
+fn Selection.at(s: Selection, from: Pos, to: Pos, head: Pos) -> Selection { Selection { from, to, head, ..s } }
+/// Everything from the start of the first text to `end`.
+fn Selection.all(end: Pos) -> Selection { Selection { from: Pos { row: 0, at: 0 }, to: end, head: end } }
+/// The bytes of text `row` that it takes. What is past the end stands for the last line break.
+fn Selection.bytes(s: Selection, row: u64) -> Option<(u32, u32)> {
+    let (a, b) = s.ends()
+    if a == b || row < a.row || row > b.row { return .None }
+    .Some((if row == a.row { a.at } else { 0 }, if row == b.row { b.at } else { std.u32.MAX }))
+}

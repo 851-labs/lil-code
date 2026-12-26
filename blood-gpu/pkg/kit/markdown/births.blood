@@ -5,7 +5,10 @@
 /// spreads the words of a lump over a moment in the future, and `appeared` keeps back those whose time hasn't
 /// come. Every lump makes the document again from its Markdown, which can also change text above the end, and
 /// `carry` moves the births along so that words already there never fade in twice.
-namespace kit.transcript
+namespace kit.markdown
+
+/// Text up to byte `end` appeared at `at`, and fades in from there.
+@derive(Copy, Eq) struct Birth { end: u32, at: u64 }
 
 const FADE: u64 = 360_000_000
 /// New words appear within this time.

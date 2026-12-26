@@ -138,7 +138,7 @@ fn Plan.finish<Msg>(move plan: Plan, mut v: ui.View<Msg>) {
 
 /// Whether anything shown is still changing its height.
 fn Plan.is_busy(plan: Plan) -> bool {
-    for shown in plan.rows { if shown.busy { return true } }
+    for shown in plan.rows { if shown.laid.busy { return true } }
     false
 }
 

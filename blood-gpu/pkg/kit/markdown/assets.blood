@@ -1,6 +1,6 @@
-/// What a transcript may open. Markdown alone never reaches the network or a file: a link works only
+/// What a text may open. Markdown alone never reaches the network or a file: a link works only
 /// when it goes to the web, or to something the app has granted by name.
-namespace kit.transcript
+namespace kit.markdown
 
 pub struct Assets {
     /// The text of each granted file, by its path.
@@ -50,7 +50,7 @@ priv fn is_web(link: str) -> bool {
 const ICON_ROOM: str = "\u{2004}\u{2004}\u{2005}\u{2009}"
 
 /// Markdown whose links do only what `assets` allows. The others are plain words.
-pub fn Doc.reply(source: str, assets: Assets) -> Doc {
+fn Doc.reply(source: str, assets: Assets) -> Doc {
     let d = Doc.markdown(source)
     if d.links.is_empty() { return move d }
     let targets = [assets.target(link) for link in d.links]
@@ -106,7 +106,7 @@ priv fn Doc.make_room(mut d: Doc, targets: Vec<Option<Target>>) {
 }
 
 /// A quiet line about the conversation.
-pub fn Doc.note(value: str) -> Doc {
+fn Doc.note(value: str) -> Doc {
     let d = Doc { text: value.clone() }
     d.push_piece(
         0, value.len(), [ui.RichSpan { end: value.len().to_u32(), font: plain_font(), mark: Ink.Secondary.code() }],
@@ -116,7 +116,7 @@ pub fn Doc.note(value: str) -> Doc {
 }
 
 /// A file in a panel, in the colors of its language.
-pub fn Doc.file(name: str, source: str) -> Doc {
+fn Doc.file(name: str, source: str) -> Doc {
     let d = Doc { text: source.clone() }
     d.push_piece(0, source.len(), code_spans(source, file_language(name)))
     d.blocks.push(Block { kind: .Code(name.clone()), first: 0, last: 1 })

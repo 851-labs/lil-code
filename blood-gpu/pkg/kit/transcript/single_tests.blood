@@ -37,20 +37,12 @@ test "what is under a resting pointer says its name" {
     assert file.page.view.tips.text == "Copy code" && !file.page.view.tips.due
 }
 
-test "a plain text keeps its marks" {
-    let d = one_row(Row.reply(""))
-    d.page.view = State.plain_alone("Some **bold** text")
-    d.click_at(20.0, 10.0)
-    d.send(.Key { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } })
-    assert d.page.view.selected_text() == "Some **bold** text"
-}
-
 test "lines in other scripts are as tall as AppKit makes them" {
     let d = one_row(
         Row.prompt("Can we test these labels?\n日本語 · 新しい会話\nالعربية · محادثة جديدة\nRomână · Conversație nouă")
     )
     let row = lay_row(mut d.scene.slab.v, d.page.view, Frame { w: 600.0, h: H, x: 0.0, column: 600.0 }, 0)
-    let b = row.bodies[0]
+    let b = row.laid.bodies[0]
     let tops: [f32; 5] = [0.0, 22.310_547, 45.310_547, 68.458_984, 90.769_53]
     for l in 0..5 { assert (b.line_top(l) - tops[l]).abs() < 0.001 }
     assert (b.line_top(1) + b.line_base(1) - 38.426_3).abs() < 0.001

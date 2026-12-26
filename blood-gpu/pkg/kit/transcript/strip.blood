@@ -39,7 +39,7 @@ fn draw_strip(mut v: ui.View<Msg>, g: Ground, r: RowArt, index: u64, y: f32) {
         let (left, right) = kit.images.tile_span(line.pictures, i)
         if left < slide + room - 2.0 && right > slide + 2.0 { v.tell(.Found(tile)) }
     }
-    SideThumb { of: key, view: room, most, at: slide }.draw(mut v, g, h)
+    kit.markdown.SideThumb { of: key, view: room, most, at: slide }.draw(mut v, g.s.side_bar, g.p, h)
     v.end(move clip)
     if slide < most - 1.0 {
         // The last of them fades out where there are more.

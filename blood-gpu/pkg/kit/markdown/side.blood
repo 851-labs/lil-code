@@ -1,0 +1,27 @@
+/// The scroller of what moves sideways: code, wide tables and strips of images.
+namespace kit.markdown
+
+/// The scroller under code or images that move sideways: `view` of them shows, `most` more is out of sight,
+/// and they are `at` along. It shows while they move.
+@derive(Copy) struct SideThumb { of: u64, view: f32, most: f32, at: f32 }
+/// `bar` is the scroller that moved last, and what it belongs to. Draws it over the lower edge of an area `h` tall.
+fn SideThumb.draw<Msg>(
+    t: SideThumb, mut v: ui.View<Msg>, bar: Option<(u64, ui.engine.Bar)>, p: kit.Palette, h: f32,
+) {
+    let alpha: f32 = 0.0
+    if v.scrollers_take_room {
+        alpha = 1.0
+    } else if bar is .Some((moved, bar)) && moved == t.of && !bar.gone(v.now_ns) {
+        v.keep_moving()
+        alpha = bar.alpha(v.now_ns)
+    }
+    if t.most <= 0.0 || alpha <= 0.0 { return }
+    let zone = ui.Rect.new(0.0, h - ui.engine.BAR_ZONE, t.view, ui.engine.BAR_ZONE)
+    let track = ui.engine.bar_track(zone, .X, ui.engine.BAR_THIN)
+    let (from, long) = ui.engine.knob(track.w, t.view, t.view + t.most, t.at, ui.engine.BAR_MIN)
+    let over = v.open_stack("side scroller", ui.Box { w: .Fill, h: .Fill })
+    v.decorative()
+    let knob = ui.Rect.new(track.x + from, track.y, long, track.h)
+    kit.fill(mut v, knob, kit.scroll.knob_ink(p).scale_alpha(alpha), track.h / 2.0)
+    v.end(move over)
+}

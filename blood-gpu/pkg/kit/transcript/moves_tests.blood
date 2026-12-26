@@ -11,8 +11,8 @@ priv fn showing(source: str) -> State {
 }
 priv fn shown(s: State) -> str { if s.rows[0].doc is .Some(d) { d.text.clone() } else { "" } }
 priv fn select(mut s: State, from: u64, to: u64) {
-    let (a, b) = (Pos { row: 0, at: from.to_u32() }, Pos { row: 0, at: to.to_u32() })
-    s.selection = .Some(Selection { from: a, to: a, head: b })
+    let (a, b) = (kit.markdown.Pos { row: 0, at: from.to_u32() }, kit.markdown.Pos { row: 0, at: to.to_u32() })
+    s.selection = .Some(kit.markdown.Selection.between(a, kit.markdown.Caret { pos: b }))
 }
 priv fn select_words(mut s: State, words: str) {
     let at = shown(s).find(words) ?? 0
@@ -48,9 +48,9 @@ test "a selection is let go when its words go" {
 
 test "a press keeps its place for the drag or Shift that follows" {
     let s = showing("Run `make")
-    s.press(Pos { row: 0, at: 5 }, 1, false)
+    s.press(kit.markdown.Pos { row: 0, at: 5 }, 1, false)
     s.sync(answer("Run `make` now"), 2)
-    s.press(Pos { row: 0, at: 8 }, 1, true)
+    s.press(kit.markdown.Pos { row: 0, at: 8 }, 1, true)
     assert s.selected_text() == "make"
 }
 

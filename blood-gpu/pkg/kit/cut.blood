@@ -1,5 +1,5 @@
 /// Text that may be too wide for its place, without a copy of what fits.
-namespace kit.transcript
+namespace kit
 
 /// `value` cut to `room`, or `None` when all of it fits.
 fn cut_to<Msg>(mut v: ui.View<Msg>, value: str, font: ui.Font, room: f32, cut: kit.Cut) -> Option<str> {

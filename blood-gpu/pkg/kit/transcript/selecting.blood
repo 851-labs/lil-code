@@ -1,61 +1,23 @@
-/// What is selected, and what of it is copied.
+/// What is selected in the rows, and what of it is copied.
 namespace kit.transcript
 
-/// A place in the conversation: a byte of a row's text.
-@derive(Copy, Eq, Show) pub struct Pos { pub row: u64, pub at: u32 }
-fn Pos.before(a: Pos, b: Pos) -> bool { a.row < b.row || a.row == b.row && a.at < b.at }
+/// The text of a row, while the row is ready.
+fn State.text_of(s: State, row: u64) -> view str { if s.rows[row].doc is .Some(doc) { doc.text } else { "" } }
 
-@derive(Copy, Eq, Show) enum Unit { Char, Word, Paragraph }
-/// A press takes `from..to`, which is one place, a word or a paragraph. A drag moves `head` and leaves those
-/// two alone, so it always keeps all of what was pressed, whichever way it goes. `ends` puts them in order.
-/// A row and a byte of its text name a place, so it stays when rows come and go below it or fold.
-@derive(Copy, Eq) pub struct Selection {
-    priv from: Pos, priv to: Pos, priv head: Pos, priv unit: Unit = .Char
-    /// For the arrow keys: `head` is at the end of a line that wraps, and the x that Up and Down keep to.
-    priv up: bool = false, priv goal: Option<f32> = .None
-}
-
-/// Where the selection starts and ends, in reading order.
-pub fn Selection.ends(s: Selection) -> (Pos, Pos) {
-    if s.head.before(s.from) { (s.head, s.to) } else if s.to.before(s.head) { (s.from, s.head) } else { (s.from, s.to) }
-}
-fn Selection.has(s: Selection, pos: Pos) -> bool {
-    let (a, b) = s.ends()
-    a != b && !pos.before(a) && !b.before(pos)
-}
-pub fn Selection.is_empty(s: Selection) -> bool {
-    let (a, b) = s.ends()
-    a == b
-}
-
-fn State.press(mut s: State, pos: Pos, clicks: u32, extend: bool) {
+fn State.press(mut s: State, pos: kit.markdown.Pos, clicks: u32, extend: bool) {
     s.moved = false
     s.focused = true
-    if extend && s.selection is .Some(chosen) {
-        s.selection = .Some(Selection { head: s.head_for(chosen, pos), up: false, goal: .None, ..chosen })
-        return
-    }
-    let unit: Unit = if clicks >= 3 { .Paragraph } else if clicks == 2 { .Word } else { .Char }
-    let (a, b) = s.unit_at(pos, unit)
-    s.selection = .Some(Selection { from: a, to: b, head: b, unit })
-}
-priv fn State.unit_at(s: State, pos: Pos, unit: Unit) -> (Pos, Pos) {
-    let .Some(doc) = s.rows[pos.row].doc else { return (pos, pos) }
-    let (a, b) = unit_range(doc.text, pos.at, unit)
-    (Pos { row: pos.row, at: a }, Pos { row: pos.row, at: b })
-}
-/// Where a drag ends when it goes by words or paragraphs.
-fn State.head_for(s: State, chosen: Selection, pos: Pos) -> Pos {
-    if chosen.unit is .Char { return pos }
-    let (a, b) = s.unit_at(pos, chosen.unit)
-    if pos.before(chosen.from) { a } else { b }
+    s.selection = .Some(if extend && s.selection is .Some(chosen) {
+        chosen.drag(s.text_of(pos.row), pos)
+    } else {
+        kit.markdown.Selection.press(s.text_of(pos.row), pos, clicks)
+    })
 }
 fn State.select_all(mut s: State) {
     let n = s.rows.len()
     if n == 0 { return }
     for i in 0..n { if s.rows[i].shape.is_text() { s.rows[i].prepare(s.assets) } }
-    let end = s.last_pos()
-    s.selection = .Some(Selection { from: Pos { row: 0, at: 0 }, to: end, head: end })
+    s.selection = .Some(kit.markdown.Selection.all(s.last_pos()))
 }
 
 /// The selection as plain text. A blank line separates messages.
@@ -80,7 +42,7 @@ pub fn State.selected_text(s: State) -> str {
     move out
 }
 /// Bytes `from..to` of the row, without work that is folded away.
-fn Row.copied(row: Row, doc: Doc, from: u64, to: u64) -> str {
+fn Row.copied(row: Row, doc: kit.markdown.Doc, from: u64, to: u64) -> str {
     if !(row.shape is .Work) {
         let end = std.num.min(to, doc.text.len())
         return if from >= end { "" } else { doc.text[from..end].clone() }

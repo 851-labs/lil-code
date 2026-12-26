@@ -1,0 +1,63 @@
+/// A text on its own in a window.
+namespace kit.markdown
+
+struct Page { view: State, asked: Option<Ask> = .None }
+impl ui.App<Msg> for Page {
+    fn draw(a: Page, mut v: ui.View<Msg>) {
+        let _ = a.view.draw(kit.palette(false), mut v, "Notes", 600.0)
+        a.view.draw_tips(kit.palette(false), mut v)
+    }
+    fn on(mut a: Page, m: Msg, mut c: ui.Cmds<Msg>) {
+        if a.view.on(m.clone(), mut c) is .Some(ask) { a.asked = .Some(ask) }
+    }
+}
+fn desk_of(move view: State) -> kit.testing.Desk<Page, Msg> {
+    kit.testing.Desk.open(600.0, 700.0, Page { view: move view })
+}
+const COMMAND: ui.Mods = ui.Mods { cmd: true }
+
+test "a plain text keeps its marks" {
+    let d = desk_of(State.plain("Some **bold** text"))
+    d.click_at(20.0, 10.0)
+    d.send(.Key { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } })
+    assert d.page.view.selected() == "Some **bold** text"
+}
+
+test "code by itself extends too, and the end of a line that wraps is not the start of the next" {
+    let d = desk_of(State.code(std.text.repeat("x", 300), ""))
+    d.click_at(1.0, 8.0)
+    d.send(.Key { key: .Right, mods: ui.Mods { shift: true, cmd: true } })
+    let line = d.page.view.selected().len()
+    assert line > 20 && line < 300
+    d.send(.Key { key: .Right, mods: ui.Mods { shift: true, cmd: true } })
+    assert d.page.view.selected().len() == line
+    d.send(.Key { key: .Down, mods: ui.Mods { shift: true } })
+    assert d.page.view.selected().len() == line * 2
+    d.send(.Key { key: .Left, mods: ui.Mods { shift: true } })
+    assert d.page.view.selected().len() == line * 2 - 1
+}
+
+test "a text that is pressed, dragged and copied gives its words" {
+    let d = desk_of(State.new("Some **bold** words\n\nAnd [a page](https://example.com/a)"))
+    d.send(.Move { x: 1.0, y: 10.0 })
+    d.send(.Down { x: 1.0, y: 10.0 })
+    d.send(.Move { x: 590.0, y: 11.0 })
+    d.send(.Up { x: 590.0, y: 11.0 })
+    assert d.page.view.selected() == "Some bold words"
+    d.send(.Key { key: .Char { ch: 'c' }, mods: COMMAND })
+    assert d.scene.clipboard == "Some bold words"
+    d.click("a page")
+    assert d.page.asked == .Some(Ask.Open("https://example.com/a"))
+}
+
+test "code in a text copies from its button, and its long lines move sideways or wrap" {
+    let long = std.text.repeat("word ", 60)
+    let d = desk_of(State.new("Before\n\n```\n$long\n```"))
+    d.click("Copy code")
+    assert d.scene.clipboard == long
+    let one = d.page.view.height(mut d.scene.slab.v, 600.0)
+    d.send(.Wheel { x: 100.0, y: 110.0, dx: 90.0, dy: 0.0, precise: true })
+    assert d.page.view.slid.values().any({ x => x == 90.0 })
+    d.click("Wrap lines")
+    assert d.page.view.slid.is_empty() && d.page.view.height(mut d.scene.slab.v, 600.0) > one
+}

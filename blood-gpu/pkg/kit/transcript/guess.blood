@@ -32,7 +32,7 @@ fn guess_answer(source: str) -> f32 {
                 code = false
                 last = .Code
             } else {
-                y += CODE_LINE
+                y += kit.markdown.CODE_LINE
             }
             continue
         }
@@ -76,7 +76,7 @@ fn guess_answer(source: str) -> f32 {
 }
 priv fn space_between(above: Part, part: Part) -> f32 {
     if above is .Nothing { return 0.0 }
-    if part is .Code || above is .Code { return BESIDE_CODE }
+    if part is .Code || above is .Code { return kit.markdown.BESIDE_CODE }
     if part is .Heading { return 16.0 }
     if part == above && part is .Table | .Item { return 0.0 }
     if above is .Heading { 4.0 } else { 14.0 }

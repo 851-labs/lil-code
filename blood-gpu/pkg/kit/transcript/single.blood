@@ -1,40 +1,6 @@
-/// One text outside a conversation: a reply shown on its own, or a listing of code. It is as tall as its
-/// words need, so the page around it scrolls. Selecting, copying, links and code panels work as they do
-/// in the transcript, and it takes the same messages.
-///
-/// ```blood
-/// let s = kit.transcript.State.reply_alone("# Hello")
-/// let tall = s.draw_alone(p, mut v, "Rendered reply", 640.0)
-/// ```
+/// One row outside a conversation, such as a card, a message or a line of work. It is as tall as it needs, so the
+/// page around it scrolls. It takes the same messages as a transcript. For text alone there is `kit.markdown`.
 namespace kit.transcript
-
-/// A reply in Markdown, without the space the transcript keeps above its first row.
-pub fn State.reply_alone(markdown: str) -> State { State.row_alone(Row.reply(markdown)) }
-
-/// Text of a message as it is, without reading any Markdown in it.
-pub fn State.plain_alone(value: str) -> State {
-    let row = Row.reply(value)
-    row.doc = .Some(Doc.plain(value))
-    State.row_alone(move row)
-}
-
-/// `source` in the code font, colored for `language`. Long lines wrap.
-pub fn State.code_alone(source: str, language: str) -> State {
-    let row = Row { shape: .Reply, source: source.clone(), ..Row.reply("") }
-    row.doc = .Some(Doc.block(source, code_spans(source, language)))
-    State.row_alone(move row)
-}
-
-/// A line of quiet 12 point code, such as a name to copy.
-pub fn State.name_alone(name: str) -> State {
-    let row = Row { shape: .Reply, source: name.clone(), ..Row.reply("") }
-    row.doc = .Some(Doc.block(name, [
-        ui.RichSpan { end: name.len().to_u32(), font: kit.Text.MonoSmall.font(), mark: Ink.Secondary.code() }
-    ]))
-    State.row_alone(move row)
-}
-/// Lets go of the selection, as a label does when another control gets the keyboard.
-pub fn State.deselect(mut s: State) { s.selection = .None }
 
 /// Any one row, such as a card or a quiet line.
 pub fn State.row_alone(move row: Row) -> State {
@@ -44,40 +10,19 @@ pub fn State.row_alone(move row: Row) -> State {
     move s
 }
 
-/// Lines of code with nothing around them.
-priv fn Doc.block(source: str, move spans: Vec<ui.RichSpan>) -> Doc {
-    let d = Doc { text: source.clone() }
-    d.push_piece(0, source.len(), move spans)
-    d.blocks.push(Block { kind: .Detail, first: 0, last: 1 })
-    move d
-}
-
-/// A `.Detail` block keeps this much above its text, and three times as much with what is below.
-const INSET: f32 = 3.0
-
 /// How tall `draw_alone` comes out.
 pub fn State.height_alone(s: State, mut v: ui.View<Msg>, w: f32) -> f32 {
     let row = lay_row(mut v, s, Frame { w, h: 1.0e6, x: 0.0, column: w }, 0)
-    let h = s.tall_alone(row)
+    let h = row.h
     row.give_back(mut v)
     h
 }
-priv fn State.is_code(s: State) -> bool {
-    if s.rows[0].shape is .Reply && s.rows[0].doc is .Some(d) {
-        d.blocks.len() == 1 && d.blocks[0].kind is .Detail
-    } else {
-        false
-    }
-}
-priv fn State.tall_alone(s: State, row: Shown) -> f32 { if s.is_code() { row.h - INSET * 3.0 } else { row.h } }
 
 /// Draws the text `w` wide at the top left of the open stack and answers how tall it is. `name` is what
 /// VoiceOver calls it.
 pub fn State.draw_alone(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str, w: f32) -> f32 {
     let row = lay_row(mut v, s, Frame { w, h: 1.0e6, x: 0.0, column: w }, 0)
-    let h = s.tall_alone(row)
-    // The words start at the top, and hits have to know.
-    if s.is_code() { for b in mut row.bodies { b.y = 0.0 } }
+    let h = row.h
     let plan = Plan { f: Frame { w, h: 1.0e6, x: 0.0, column: w }, up: 0.0, down: 0.0, rest_up: 0.0, rest_down: 0.0 }
     plan.rows.push(move row)
     let selection = live_selection(plan, mut v, s, h)

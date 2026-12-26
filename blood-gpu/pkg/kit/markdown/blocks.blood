@@ -1,5 +1,5 @@
 /// Lays out the blocks of a document: prose and code. Tables are in `table.blood`.
-namespace kit.transcript
+namespace kit.markdown
 
 /// Where blocks go in a row, and the document they are from. Text past byte `limit` has not appeared.
 struct Column { doc: view Doc, x: f32 = 0.0, w: f32, limit: u32 = std.u32.MAX }
@@ -42,11 +42,22 @@ fn written(t: ui.RichText, start: u32, limit: u32) -> u64 {
     n
 }
 
+/// What the owner of a text says about how it is laid out. `wrapped` and `slid` go by the keys of its panels.
+struct Setting {
+    /// Tells the text from every other one in the window.
+    id: u64
+    wrapped: view Set<u64>
+    slid: view Map<u64, f32>
+    /// Code as an alert shows it.
+    small: bool = false
+    /// Panels glide to a new height.
+    springs: bool = false
+}
+
 /// Lays out blocks `from..to` below `y`, and answers where they end.
 fn lay_blocks<Msg>(
-    mut v: ui.View<Msg>, s: State, mut shown: Shown, c: Column, from: u64, to: u64, y: f32,
+    mut v: ui.View<Msg>, set: Setting, mut laid: Laid, c: Column, from: u64, to: u64, y: f32,
 ) -> f32 {
-    let id = s.rows[shown.row].id.raw
     let at = y
     for i in from..to {
         let b = c.doc.blocks[i]
@@ -54,7 +65,7 @@ fn lay_blocks<Msg>(
         // Panels start on whole points.
         if b.before == BESIDE_CODE { at = std.f32.ceil(at) }
         if i > from { at += b.before }
-        let key = mix(id, i)
+        let key = mix(set.id, i)
         match b.kind {
             .Prose { size } => {
                 // The text goes on up to the next panel of code.
@@ -62,7 +73,7 @@ fn lay_blocks<Msg>(
                 let body = prose(mut v, c, i, key, size, ends)
                 body.y = at
                 at += body.height()
-                shown.bodies.push(move body)
+                laid.bodies.push(move body)
             }
             .Detail => {
                 let (k, t) = text_for(mut v, c.doc, key, b.first, c.w)
@@ -71,19 +82,19 @@ fn lay_blocks<Msg>(
                     baseline: code_baseline(), lines: t.lines.len(), text: move t
                 }
                 at += body.height() + 9.0
-                shown.bodies.push(move body)
+                laid.bodies.push(move body)
             }
             .Listing => {
-                let body = listing(mut v, c, i, key, s.page.small)
+                let body = listing(mut v, c, i, key, set.small)
                 body.y = at
                 at += std.num.max(1, body.lines).to_f32() * body.pitch
-                shown.bodies.push(move body)
+                laid.bodies.push(move body)
             }
-            .Code { .. } => { at = lay_code(mut v, s, mut shown, c, i, key, at) }
-            .Table { columns } => { at = lay_table(mut v, mut shown, c, i, key, columns.view_of(), at) }
+            .Code { .. } => { at = lay_code(mut v, set, mut laid, c, i, key, at) }
+            .Table { columns } => { at = lay_table(mut v, mut laid, c, i, key, columns.view_of(), at) }
             .Rule => {
                 let line = line_height(kit.BODY)
-                shown.marks.push(Mark {
+                laid.marks.push(Mark {
                     x: c.x + b.indent, y: std.f32.floor(at + line / 2.0), w: c.w - b.indent, h: 1.0
                 })
                 at += line
@@ -122,24 +133,24 @@ priv fn listing<Msg>(mut v: ui.View<Msg>, c: Column, i: u64, key: u64, small: bo
     Body { block: i, piece, key: k, x: c.x, y: 0.0, w: c.w, pitch, baseline, hang, lines: t.lines.len(), text: move t }
 }
 
-priv fn lay_code<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, c: Column, i: u64, key: u64, y: f32) -> f32 {
+priv fn lay_code<Msg>(mut v: ui.View<Msg>, set: Setting, mut laid: Laid, c: Column, i: u64, key: u64, y: f32) -> f32 {
     let piece = c.doc.blocks[i].first
-    let wrapped = s.wrapped.contains(key)
+    let wrapped = set.wrapped.contains(key)
     let room = c.w - 40.0
     let (k, t) = text_for(mut v, c.doc, key, piece, if wrapped { room } else { 1.0e8 })
     let lines = written(t, c.doc.pieces[piece].start, c.limit)
     let most = std.num.max(0.0, t.width - room)
-    let slide = std.num.min(most, s.slid.lookup(key) ?? 0.0)
+    let slide = std.num.min(most, set.slid.lookup(key) ?? 0.0)
     let body = Body {
         block: i, piece, key: k, x: c.x + 20.0, y: y + PANEL_BAR, w: room, slide, clip: true
         pitch: CODE_LINE, baseline: code_baseline(), lines, text: move t
     }
     let h = body.height() + PANEL_BAR + 14.0
-    // Wrapping opens the panel. While the answer is written, the whole row opens instead.
-    let opens = !s.still && !s.rows[shown.row].is_fresh(v.now_ns) && (wrapped || most > 0.0)
+    // Wrapping opens the panel.
+    let opens = set.springs && (wrapped || most > 0.0)
     let sprung = if opens { v.spring("code$key", h, ui.motion.REFLOW) } else { h }
-    if (sprung - h).abs() > 0.1 { shown.busy = true }
-    shown.panels.push(Panel { block: i, body: shown.bodies.len(), y, h: sprung, key, wrapped, most })
-    shown.bodies.push(move body)
+    if (sprung - h).abs() > 0.1 { laid.busy = true }
+    laid.panels.push(Panel { block: i, body: laid.bodies.len(), y, h: sprung, key, wrapped, most })
+    laid.bodies.push(move body)
     y + sprung
 }

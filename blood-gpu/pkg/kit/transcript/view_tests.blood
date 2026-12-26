@@ -176,7 +176,7 @@ test "a link answers the pointer and the click" {
     assert d.scene.slab.v.cursor is .Pointer
     let sink = ui.Cmds.new<Msg>()
     assert d.page.view.on(
-        .Release { pos: Pos { row: 0, at: 3 }, link: .Some((0, 0)) }, mut sink,
+        .Release { pos: kit.markdown.Pos { row: 0, at: 3 }, link: .Some((0, 0)) }, mut sink,
     ) == .Some(.Open("https://example.com"))
 }
 
@@ -187,11 +187,11 @@ test "nothing of a growing answer reaches the row below it" {
     d.page.view.push_live(Row.reply(""), d.scene.now_ns)
     d.page.view.push_live(Row.status("Working…"), d.scene.now_ns)
     let cut = false
-    let whole: [u8] = SAMPLE
+    let whole: [u8] = kit.markdown.SAMPLE
     let at: u64 = 0
     while at < whole.len() {
         let end = std.num.min(at + 5, whole.len())
-        d.page.view.write(row, SAMPLE[at..end], d.scene.now_ns)
+        d.page.view.write(row, kit.markdown.SAMPLE[at..end], d.scene.now_ns)
         at = end
         d.scene.invalidate()
         for _ in 0..3 {
@@ -201,13 +201,13 @@ test "nothing of a growing answer reaches the row below it" {
                 if shown.row != row { continue }
                 let inside = shown.h - shown.gap
                 let tall: f32 = 0.0
-                for b in shown.bodies { tall = std.num.max(tall, b.y + b.height()) }
+                for b in shown.laid.bodies { tall = std.num.max(tall, b.y + b.height()) }
                 // Text past the edge is clipped, and a panel ends at the edge.
                 if tall > inside + 0.5 {
                     assert shown.cut
                     cut = true
                 }
-                for p in shown.panels { assert p.y >= inside || p.y + p.h <= inside + 0.5 }
+                for p in shown.laid.panels { assert p.y >= inside || p.y + p.h <= inside + 0.5 }
             }
             plan.finish(mut d.scene.slab.v)
         }
@@ -237,7 +237,7 @@ test "the actions take the working line's place without a jump" {
 
 test "a screen reader hears each thing once" {
     let row = work_row()
-    let doc = Doc {}
+    let doc = kit.markdown.Doc {}
     assert spoken(row, row.doc ?? doc) == "Worked"
     assert spoken(Row.actions("The whole answer"), doc) == "Answer actions"
     let s = State {}
@@ -317,10 +317,11 @@ test "a right click takes the word under it, or keeps the selection it is in" {
     s.push(Row.reply("Some **bold** words here."))
     s.ready()
     let sink = ui.Cmds.new<Msg>()
-    assert s.on(.Menu { pos: Pos { row: 0, at: 6 }, link: .None }, mut sink) is .None && sink.asks.len() == 1
+    let pos = kit.markdown.Pos { row: 0, at: 6 }
+    assert s.on(.Menu { pos, link: .None }, mut sink) is .None && sink.asks.len() == 1
     assert s.selected_text() == "bold"
     let _ = s.on(.SelectAll, mut sink)
-    let _ = s.on(.Menu { pos: Pos { row: 0, at: 6 }, link: .None }, mut sink)
+    let _ = s.on(.Menu { pos, link: .None }, mut sink)
     assert s.selected_text() == "Some bold words here."
     let _ = s.on(.CopyPlain(s.rows[0].id), mut sink)
     assert sink.copied == "Some bold words here."

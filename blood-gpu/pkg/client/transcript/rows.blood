@@ -18,7 +18,7 @@ priv fn foot_id() -> kit.transcript.RowId { .lasting(1) }
 @derive(Copy, Eq) priv enum TurnState { Over, Writing, Stopped }
 
 priv fn row_of(
-    node: model.conversation.TranscriptNode, assets: kit.transcript.Assets, turn: TurnState
+    node: model.conversation.TranscriptNode, assets: kit.markdown.Assets, turn: TurnState
 ) -> kit.transcript.Row {
     let row: kit.transcript.Row = match node.body {
         .Message(.Prompt(text)) => kit.transcript.Row.prompt(text)
@@ -39,7 +39,7 @@ priv fn row_of(
     row.with_id(row_id(node.id))
 }
 
-priv fn step_of(node: model.conversation.TranscriptNode, assets: kit.transcript.Assets) -> kit.transcript.Step {
+priv fn step_of(node: model.conversation.TranscriptNode, assets: kit.markdown.Assets) -> kit.transcript.Step {
     let step = kit.transcript.Step { id: .Some(row_id(node.id)), open: node.initially_open }
     match node.body {
         .Line(line) => {

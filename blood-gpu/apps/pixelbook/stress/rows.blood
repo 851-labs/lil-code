@@ -132,7 +132,7 @@ priv const LONGEST: u64 = 384
 /// The rows of a parsed reply from block `block` on. Its inline styles before `span` belong to the ones
 /// left out. `before` counts the blocks that were read earlier.
 fn markdown(name: str, doc: text.MarkdownDocument, block: u64, span: u64, before: u64 = 0) -> Vec<Row> {
-    let units = kit.transcript.Units.of(doc.text)
+    let units = kit.markdown.Units.of(doc.text)
     let low = span
     let out: Vec<Row> = []
     for i in block..doc.blocks.len() {
@@ -171,7 +171,7 @@ fn markdown(name: str, doc: text.MarkdownDocument, block: u64, span: u64, before
 
 /// `base` cut where the inline styles `low..high` start and end.
 priv fn styled(
-    doc: text.MarkdownDocument, units: kit.transcript.Units, range: text.Range, low: u64, high: u64, base: ui.RichSpan
+    doc: text.MarkdownDocument, units: kit.markdown.Units, range: text.Range, low: u64, high: u64, base: ui.RichSpan
 ) -> Vec<ui.RichSpan> {
     if low == high { return [base] }
     let cuts: Vec<u64> = [range.end()]
@@ -216,7 +216,7 @@ priv fn styled(
 /// Colors a code block.
 fn Row.color(mut r: Row) {
     r.colored = true
-    let units = kit.transcript.Units.of(r.text)
+    let units = kit.markdown.Units.of(r.text)
     let font = r.shape.font()
     let out: Vec<ui.RichSpan> = []
     let at: u64 = 0

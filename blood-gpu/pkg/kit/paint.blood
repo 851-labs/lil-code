@@ -1,0 +1,33 @@
+/// The small things that everything with its own layout draws: a stretch of text at a baseline, a filled
+/// rectangle, a button over what is already there.
+namespace kit
+
+/// AppKit's metrics for San Francisco, per point of size.
+const ASCENT: f32 = 0.966_796_88
+const DESCENT: f32 = 0.210_937_5
+
+/// Where a run has to sit so that its baseline lands on `base`.
+priv fn run_top(base: f32, size: f32, h: f32) -> f32 { base - (h + size * (ASCENT - DESCENT)) / 2.0 }
+/// Draws one stretch of text with its baseline at `base`.
+fn put_text<Msg>(mut v: ui.View<Msg>, value: str, x: f32, base: f32, w: f32, font: ui.Font, color: ui.Color) {
+    let h = std.f32.ceil(font.size_pt * 1.25)
+    let at = ui.Rect.new(x, run_top(base, font.size_pt, h), w + 6.0, h)
+    let _ = v.paint_text(value, ui.PaintText { at, color, font })
+}
+/// Fills a rectangle of the open container. Like all paint it has to come before the container's children.
+fn fill<Msg>(mut v: ui.View<Msg>, at: ui.Rect, color: ui.Color, radius: f32 = 0.0) {
+    let _ = v.paint_rect(ui.PaintRect { at, fill: color, radius })
+}
+/// Names the open container for a screen reader, with words nobody sees.
+fn name_it<Msg>(mut v: ui.View<Msg>, label: str) {
+    v.text_box("name", label, .Fill, .Fill, v.style(ui.Style { color: .Some(ui.Color.clear()) }))
+}
+/// A button over something that is already drawn.
+fn unseen_button<Msg>(mut v: ui.View<Msg>, label: str, w: f32, h: f32, move msg: Msg) {
+    let me = v.scope_id().child("button")
+    let style = v.style(ui.Style { radius: 4.0, clip_children: true, focus_for: me })
+    let area = v.open_stack("button", ui.Box { w: .Fixed(w), h: .Fixed(h), style })
+    name_it(mut v, label)
+    v.end(move area)
+    v.on_click(move msg)
+}

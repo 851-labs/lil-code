@@ -1,0 +1,48 @@
+/// What of a laid out text is at a point.
+namespace kit.markdown
+
+/// What the pointer is on: words, a link by its number, or neither.
+@derive(Copy, Eq, Show) pub enum Over { Nothing, Text, Link(u32) }
+
+/// What is at a point: the nearest byte, what the point is right on, and the code that would move sideways there,
+/// with how far it can.
+@derive(Copy) struct Touch { at: u32, over: Over, slides: Option<(u64, f32)> }
+
+/// The body and the line under or nearest to a point, after how far away they are.
+fn Laid.nearest(laid: Laid, x: f32, y: f32) -> Option<(f32, u64, u64)> {
+    let best: Option<(f32, u64, u64)> = .None
+    let score: f32 = 1.0e9
+    for i in 0..laid.bodies.len() {
+        let b = laid.bodies[i]
+        if b.lines == 0 || b.y > b.until { continue }
+        let dy = std.num.max(0.0, std.num.max(b.y - y, y - b.y - b.height()))
+        let dx = std.num.max(0.0, std.num.max(b.x - x, x - b.x - b.w))
+        let d = dy * 1000.0 + dx
+        if d < score {
+            score = d
+            best = .Some((d, i, b.line_at(y - b.y)))
+        }
+    }
+    best
+}
+/// What is at a point whose nearest line is `l` of body `i`.
+fn Laid.touch<Msg>(laid: Laid, mut v: ui.View<Msg>, doc: Doc, i: u64, l: u64, x: f32, y: f32) -> Touch {
+    let b = laid.bodies[i]
+    let piece = doc.pieces[b.piece]
+    let line = b.text.lines[l]
+    let left = b.x - b.slide + b.inset(l)
+    let at = v.rich_offset(b.text, doc.piece_text(piece), piece.spans, line, x - left)
+    let top = b.y + b.line_top(l)
+    let inside = y >= top && y < top + b.line_tall(l) && x >= left - 2.0 && x <= left + line.w + 2.0
+    let over: Over = if inside { .Text } else { .Nothing }
+    if inside {
+        for r in line.first.to_u64()..line.last.to_u64() {
+            let run = b.text.runs[r]
+            if x < left + run.x || x >= left + run.x + run.w { continue }
+            if link_of(piece.spans[run.span.to_u64()].mark) is .Some(link) { over = .Link(link) }
+        }
+    }
+    let slides: Option<(u64, f32)> = .None
+    for p in laid.panels { if y >= p.y && y < p.y + p.h && p.most > 0.0 { slides = .Some((p.key, p.most)) } }
+    Touch { at: piece.start + at, over, slides }
+}

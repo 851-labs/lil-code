@@ -9,28 +9,28 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Text(kit.transcript.Msg) }
+pub enum Msg { Text(kit.markdown.Msg) }
 
-pub struct State { text: kit.transcript.State }
+pub struct State { text: kit.markdown.State }
 
 pub fn start(variant: u64) -> State {
     let (_, words) = SAMPLES[variant]
-    State { text: kit.transcript.State.plain_alone(words) }
+    State { text: kit.markdown.State.plain(words) }
 }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 256.0, max_w: 760.0 } }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     let h: f32 = 0.0
-    v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut v =>
-        h = s.text.draw_alone(p, mut v, "", area.w)
+    v.scope("text", |move m: kit.markdown.Msg| -> Msg { .Text(move m) }) { mut v =>
+        h = s.text.draw(p, mut v, "Answer", area.w)
     }
     pixelbook.on_a_point(mut v, h)
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
-        .Text(m) => c.scope(|move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut c =>
+        .Text(m) => c.scope(|move m: kit.markdown.Msg| -> Msg { .Text(move m) }) { mut c =>
             let _ = s.text.on(move m, mut c)
         }
     }

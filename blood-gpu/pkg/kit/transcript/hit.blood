@@ -1,8 +1,11 @@
 /// What of the transcript is at a point.
 namespace kit.transcript
 
-/// The body under or nearest to a point, and the line of it.
-priv fn Plan.nearest(plan: Plan, x: f32, y: f32) -> Option<(u64, u64, u64)> {
+@derive(Copy) struct Hit { pos: kit.markdown.Pos, over: Hover, code: Option<(u64, f32)> }
+
+/// What is at a point: the nearest place in the text, whether the point is right on it, and the code
+/// block that would scroll sideways there.
+fn Plan.hit<Msg>(plan: Plan, mut v: ui.View<Msg>, s: State, x: f32, y: f32) -> Option<Hit> {
     let best: Option<(u64, u64, u64)> = .None
     let score: f32 = 1.0e9
     for r in 0..plan.rows.len() {
@@ -10,54 +13,20 @@ priv fn Plan.nearest(plan: Plan, x: f32, y: f32) -> Option<(u64, u64, u64)> {
         // Rows far from the pointer cannot win.
         let away = std.num.max(0.0, std.num.max(shown.y - y, y - shown.y - shown.h))
         if away >= score { continue }
-        for i in 0..shown.bodies.len() {
-            let b = shown.bodies[i]
-            let top = shown.y + shown.gap + b.y
-            let left = plan.f.x + b.x
-            if b.lines == 0 || b.y > b.until { continue }
-            let dy = std.num.max(0.0, std.num.max(top - y, y - top - b.height()))
-            let dx = std.num.max(0.0, std.num.max(left - x, x - left - b.w))
-            let d = dy * 1000.0 + dx
-            if d < score {
-                score = d
-                best = .Some((r, i, b.line_at(y - top)))
-            }
+        if shown.laid.nearest(x - plan.f.x, y - shown.y - shown.gap) is .Some((far, body, line)) && far < score {
+            score = far
+            best = .Some((r, body, line))
         }
     }
-    best
-}
-
-@derive(Copy) struct Hit { pos: Pos, over: Hover, code: Option<(u64, f32)> }
-
-/// What is at a point: the nearest place in the text, whether the point is right on it, and the code
-/// block that would scroll sideways there.
-fn Plan.hit<Msg>(plan: Plan, mut v: ui.View<Msg>, s: State, x: f32, y: f32) -> Option<Hit> {
-    let .Some((r, i, l)) = plan.nearest(x, y) else { return .None }
+    let .Some((r, body, line)) = best else { return .None }
     let shown = plan.rows[r]
-    let b = shown.bodies[i]
-    let doc = shown.doc(s)
-    let piece = doc.pieces[b.piece]
-    let line = b.text.lines[l]
-    let left = plan.f.x + b.x - b.slide + b.inset(l)
-    let value = doc.piece_text(piece)
-    let at = v.rich_offset(b.text, value, piece.spans, line, x - left)
-    let top = shown.y + shown.gap + b.y + b.line_top(l)
-    let inside = y >= top && y < top + b.line_tall(l) && x >= left - 2.0 && x <= left + line.w + 2.0
-    let over: Hover = if inside { .Text } else { .Nothing }
-    if inside {
-        for run in line.first.to_u64()..line.last.to_u64() {
-            let piece_run = b.text.runs[run]
-            if x < left + piece_run.x || x >= left + piece_run.x + piece_run.w { continue }
-            if link_of(piece.spans[piece_run.span.to_u64()].mark) is .Some(link) {
-                over = .Link { row: shown.row, link }
-            }
-        }
+    let on = shown.laid.touch(mut v, shown.doc(s), body, line, x - plan.f.x, y - shown.y - shown.gap)
+    let over: Hover = match on.over {
+        .Nothing => .Nothing
+        .Text => .Text
+        .Link(link) => .Link { row: shown.row, link }
     }
-    let code: Option<(u64, f32)> = .None
-    for p in shown.panels {
-        let panel = shown.y + shown.gap + p.y
-        if y >= panel && y < panel + p.h && p.most > 0.0 { code = .Some((p.key, p.most)) }
-    }
+    let code = on.slides
     // A strip has no text, so the text nearest to the pointer can be in the row above or below it.
     for row in plan.rows {
         for spot in row.spots {
@@ -67,5 +36,5 @@ fn Plan.hit<Msg>(plan: Plan, mut v: ui.View<Msg>, s: State, x: f32, y: f32) -> O
             }
         }
     }
-    .Some(Hit { pos: Pos { row: shown.row, at: piece.start + at }, over, code })
+    .Some(Hit { pos: kit.markdown.Pos { row: shown.row, at: on.at }, over, code })
 }

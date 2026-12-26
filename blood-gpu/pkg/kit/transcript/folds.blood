@@ -32,11 +32,13 @@ priv fn Line.space(line: Line, above: Above) -> f32 {
 }
 
 /// Lays out lines `from..to` of a row of work below `top`, and answers how tall they are.
-fn lay_lines<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, c: Column, from: u64, to: u64, top: f32) -> f32 {
+fn lay_lines<Msg>(
+    mut v: ui.View<Msg>, s: State, mut shown: Shown, c: kit.markdown.Column, from: u64, to: u64, top: f32,
+) -> f32 {
     lay_section(mut v, s, mut shown, c, from..to, top, .Nothing)
 }
 priv fn lay_section<Msg>(
-    mut v: ui.View<Msg>, s: State, mut shown: Shown, c: Column, lines: std.Range, top: f32, start: Above,
+    mut v: ui.View<Msg>, s: State, mut shown: Shown, c: kit.markdown.Column, lines: std.Range, top: f32, start: Above,
 ) -> f32 {
     let row = s.rows[shown.row]
     let y: f32 = 0.0
@@ -50,7 +52,7 @@ priv fn lay_section<Msg>(
             above = .Line(if line.child { 1.0 } else { 0.0 })
         } else if line.is_strip() {
             y += line.space(above)
-            let here = shown.bodies.len()
+            let here = shown.laid.bodies.len()
             shown.spots.push(Spot {
                 line: i, y, h: kit.images.STRIP_HEIGHT, down: top + y, strip: line.key(row.id, i)
                 most: std.num.max(0.0, kit.images.strip_width(line.pictures) - c.w + STRIP_X), first: here, last: here
@@ -66,16 +68,16 @@ priv fn lay_section<Msg>(
             y += h
             let beside: f32 = 0.0
             if open > 0.002 {
-                let first = shown.bodies.len()
+                let first = shown.laid.bodies.len()
                 let natural = lay_section(mut v, s, mut shown, c, i + 1..line.end, top + y, .Title)
                 let inside = natural * open
                 shown.spots[at].inside = inside
                 shown.spots[at].natural = natural
                 shown.spots[at].first = first
-                shown.spots[at].last = shown.bodies.len()
+                shown.spots[at].last = shown.laid.bodies.len()
                 let until = top + y + inside
-                for k in first..shown.bodies.len() {
-                    if shown.bodies[k].until > until { shown.bodies[k].until = until }
+                for k in first..shown.laid.bodies.len() {
+                    if shown.laid.bodies[k].until > until { shown.laid.bodies[k].until = until }
                 }
                 y += inside
                 if row.lines[line.end - 1].child { beside = open }
@@ -97,12 +99,14 @@ priv fn fold<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, i: u64) -> f3
     // A step that lasts keeps its clock while the rows around it change.
     let clock = match line.id { .Some(id) => "open${id.raw}", .None => "open${row.id.raw}-$i" }
     let open = v.spring(clock, goal, ui.motion.REFLOW)
-    if (open - goal).abs() > 0.001 { shown.busy = true }
+    if (open - goal).abs() > 0.001 { shown.laid.busy = true }
     open
 }
 
 /// Lays out line `i`, which is text, `y` below the `top` of its section, and answers how tall it is.
-priv fn lay_said<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, c: Column, i: u64, y: f32, top: f32) -> f32 {
+priv fn lay_said<Msg>(
+    mut v: ui.View<Msg>, s: State, mut shown: Shown, c: kit.markdown.Column, i: u64, y: f32, top: f32,
+) -> f32 {
     let line = s.rows[shown.row].lines[i]
     let x: f32 = if line.leads {
         22.0
@@ -113,10 +117,11 @@ priv fn lay_said<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, c: Column
     }
     // What an activity printed sits closer to its title.
     let (lead, trim): (f32, f32) = if line.leads { (1.0, 3.0) } else { (0.0, 0.0) }
-    let first = shown.bodies.len()
-    let place = Column { x, w: c.w - x, ..c }
-    let end = lay_blocks(mut v, s, mut shown, place, line.first, line.last, top + y + lead)
+    let first = shown.laid.bodies.len()
+    let place = kit.markdown.Column { x, w: c.w - x, ..c }
+    let set = s.setting(s.rows[shown.row], v.now_ns)
+    let end = kit.markdown.lay_blocks(mut v, set, mut shown.laid, place, line.first, line.last, top + y + lead)
     let h = std.f32.ceil(end - top - y - trim - 0.01)
-    shown.spots.push(Spot { line: i, y, h, first, last: shown.bodies.len() })
+    shown.spots.push(Spot { line: i, y, h, first, last: shown.laid.bodies.len() })
     h
 }

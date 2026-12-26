@@ -83,15 +83,15 @@ pub fn State.draw_tips(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 /// While a drag goes on, its end is wherever the pointer is now, also when the page moves under it.
-fn live_selection(plan: Plan, mut v: ui.View<Msg>, s: State, h: f32) -> Option<(Pos, Pos)> {
+fn live_selection(plan: Plan, mut v: ui.View<Msg>, s: State, h: f32) -> Option<kit.markdown.Selection> {
     let .Some(chosen) = s.selection else { return .None }
     let now = chosen
     if s.drag is .Some((x, y)) && s.moved {
         if plan.hit(mut v, s, x, std.num.clamp(y, 0.0, h)) is .Some(hit) {
-            now = Selection { head: s.head_for(chosen, hit.pos), ..chosen }
+            now = chosen.drag(s.text_of(hit.pos.row), hit.pos)
         }
     }
-    if now.is_empty() { .None } else { .Some(now.ends()) }
+    if now.is_empty() { .None } else { .Some(now) }
 }
 
 priv fn draw_rows(mut v: ui.View<Msg>, g: Ground) {
@@ -137,43 +137,21 @@ priv fn draw_text(mut v: ui.View<Msg>, g: Ground, r: RowArt) {
     let shown = r.shown
     if r.row.shape is .Prompt {
         let b = shown.bubble
-        fill(mut v, ui.Rect.new(r.x + b.x, r.y, b.w, b.h), g.p.ink(FILL), std.num.min(kit.RADIUS_BUBBLE, b.h / 2.0))
+        let round = std.num.min(kit.RADIUS_BUBBLE, b.h / 2.0)
+        kit.fill(mut v, ui.Rect.new(r.x + b.x, r.y, b.w, b.h), g.p.ink(kit.markdown.FILL), round)
     }
-    for m in shown.marks {
-        // Mixed only for a row that has one: that takes longer than drawing a line of text.
-        let color = if m.faint {
-            ui.Color.over_srgb(g.p.content, ui.Color.from_rgb(0x808080, 1.0), 0.12)
-        } else {
-            g.p.tone(SEPARATOR)
+    let a = g.art(r)
+    a.paint(mut v)
+    for panel in shown.laid.panels {
+        let .Code { title } = r.doc.blocks[panel.block].kind else { continue }
+        let at = a.title_at(panel)
+        if title.is_empty() || !r.sees(at.y, at.h) { continue }
+        kit.place_at(mut v, "title${panel.block}", at.x, at.y) { mut v =>
+            v.stack("name", ui.Box { w: .Fixed(at.w), h: .Fixed(at.h) }) { mut _v => }
+            words_tip(mut v, g, "name", title)
         }
-        fill(mut v, ui.Rect.new(r.x + m.x, r.y + m.y, m.w, m.h), color)
     }
-    for panel in shown.panels {
-        fill(mut v, ui.Rect.new(r.x, r.y + panel.y, g.plan.f.column, panel.h), g.p.ink(FILL), 20.0)
-    }
-    draw_margins(mut v, g, r)
-    for b in shown.bodies { if !b.clip { paint_body(mut v, g, r, b, r.x + b.x, r.y + b.y) } }
-    for panel in shown.panels { if panel.h > 0.0 && r.sees(r.y + panel.y, panel.h) { draw_panel(mut v, g, r, panel) } }
-    for i in 0..shown.bodies.len() {
-        let b: view Body = shown.bodies[i]
-        if b.clip { continue }
-        name_heading(mut v, r, i)
-        draw_links(mut v, g, r, i, r.x + b.x, r.y + b.y)
-    }
-}
-
-/// Makes a heading of a message an element of its own, so that VoiceOver can go from one to the next.
-priv fn name_heading(mut v: ui.View<Msg>, r: RowArt, index: u64) {
-    let b: view Body = r.shown.bodies[index]
-    let level = r.doc.blocks[b.block].heading
-    let (top, tall) = (r.y + b.y, b.height())
-    if level == 0 || !r.sees(top, tall) { return }
-    let at = kit.open_at(mut v, "heading$index", r.x + b.x, top)
-    let words = v.open_stack("words", ui.Box { w: .Fixed(b.w), h: .Fixed(tall) })
-    v.describe_heading(std.num.min(level, 6).to_u8())
-    v.describe_name(r.doc.piece_text(r.doc.pieces[b.piece]))
-    v.end(move words)
-    v.end(move at)
+    if a.has_parts() { v.scope("text", { move act => g.heard(r.row.id, move act) }) { mut v => a.parts(mut v) } }
 }
 
 /// What a screen reader calls a row, before what it says.
@@ -184,7 +162,7 @@ fn Shape.name(s: Shape) -> str {
     }
 }
 /// What a screen reader says for the row. The lines of work and their text have elements of their own.
-priv fn spoken(row: Row, doc: Doc) -> view str {
+priv fn spoken(row: Row, doc: kit.markdown.Doc) -> view str {
     match row.shape {
         .Prompt | .Reply | .Note | .Code => shorter(doc.text)
         .Actions => "Answer actions"
@@ -201,23 +179,3 @@ pub fn State.last_answer(s: State) -> str {
 }
 /// A very long text is cut for the screen reader.
 fn shorter(value: str) -> view str { value[0..value.floor_char_boundary(std.num.min(value.len(), 4000))] }
-
-/// Bullets, numbers and quote bars.
-priv fn draw_margins(mut v: ui.View<Msg>, g: Ground, r: RowArt) {
-    for b in r.shown.bodies {
-        let block: view Block = r.doc.blocks[b.block]
-        let ink = if block.quote > 0 { Ink.Secondary } else { Ink.Label }
-        if !block.marker.is_empty() {
-            put_text(
-                mut v, block.marker, r.x + block.marker_x, r.y + b.y + b.base(0), 28.0, plain_font(), ink.color(g.p),
-            )
-        }
-        let above: u64 = if b.block > 0 { r.doc.blocks[b.block - 1].quote } else { 0 }
-        for q in 0..block.quote {
-            // The bar of a quote that goes on closes the gap to the block above.
-            let up = if q < above { block.before } else { 0.0 }
-            let bar = ui.Rect.new(r.x + q.to_f32() * 14.0, r.y + b.y - up, 2.0, b.height() + up)
-            fill(mut v, bar, g.p.tone(SEPARATOR))
-        }
-    }
-}

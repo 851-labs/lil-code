@@ -1,9 +1,9 @@
 /// Highlighted code, a patch and a file. All of it can be selected and copied.
 namespace miso_ui.code
 
-pub enum Msg { Block(kit.transcript.Msg), Patch(kit.transcript.Msg), File(kit.transcript.Msg) }
+pub enum Msg { Block(kit.markdown.Msg), Patch(kit.transcript.Msg), File(kit.transcript.Msg) }
 
-pub struct State { block: kit.transcript.State, patch: kit.transcript.State, file: kit.transcript.State }
+pub struct State { block: kit.markdown.State, patch: kit.transcript.State, file: kit.transcript.State }
 
 const SWIFT: str = "/// Keeps the first visible row in its place.\nfunc restore(_ anchor: Anchor, in rows: [Row]) -> CGFloat {\n    guard let row = rows.first(where: { $0.id == anchor.id }) else { return 0 }\n    let gap = 12.5 // points\n    print(\"back at \\(row.minY - gap)\")\n    return row.minY - gap\n}"
 priv const PATCH: str = "@@ -12,7 +12,8 @@ struct Sidebar\n     let rows: [Row]\n-    var offset: CGFloat = 0\n+    var anchor: Anchor?\n+    var gap: CGFloat = 12\n \n     func layout() {\n-        scroll.y = offset\n+        scroll.y = restore(anchor, in: rows)\n     }"
@@ -11,7 +11,7 @@ priv const PYTHON: str = "import json\nfrom pathlib import Path\n\ndef load(path
 
 pub fn start() -> State {
     State {
-        block: kit.transcript.State.reply_alone("```swift\n$SWIFT\n```")
+        block: kit.markdown.State.new("```swift\n$SWIFT\n```")
         patch: kit.transcript.State.patch(PATCH, 0.0)
         file: kit.transcript.State.file("settings.py", PYTHON, 8.0)
     }
@@ -23,8 +23,8 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         bg: .Some(p.fill_weak), radius: kit.RADIUS_PANEL, squircle: true, clip_children: true
     })
     miso_ui.shelf(mut v, "Block", 24.0, w, p) { mut v =>
-        v.scope("block", |move m: kit.transcript.Msg| -> Msg { .Block(move m) }) { mut v =>
-            let _ = s.block.draw_alone(p, mut v, "Code", room)
+        v.scope("block", |move m: kit.markdown.Msg| -> Msg { .Block(move m) }) { mut v =>
+            let _ = s.block.draw(p, mut v, "Code", room)
         }
     }
     miso_ui.shelf(mut v, "Patch", 24.0, w, p) { mut v =>
@@ -48,7 +48,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Block(m) => {
-            let _ = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Block(move m) }) { mut c =>
+            let _ = cmds.scope(|move m: kit.markdown.Msg| -> Msg { .Block(move m) }) { mut c =>
                 s.block.on(move m, mut c)
             }
         }

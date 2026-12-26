@@ -9,14 +9,14 @@ priv const CODE_FOOT: f32 = 55.0
 
 struct Code {
     source: Source
-    text: kit.transcript.State
+    text: kit.markdown.State
     open: bool = false
     copied: bool = false
     copies: u64 = 0
 }
 fn Code.of(source: Source) -> Code {
     Code {
-        source: source.clone(), text: kit.transcript.State.code_alone(source.text, source.language.name())
+        source: source.clone(), text: kit.markdown.State.code(source.text, source.language.name())
         open: !source.folds
     }
 }
@@ -25,7 +25,7 @@ fn Language.name(l: Language) -> str { match l { .Swift => "Swift", .Markdown =>
 /// What the copy button copies.
 priv fn Language.thing(l: Language) -> str { match l { .Swift => "Swift code", .Markdown => "Markdown" } }
 
-enum CodeMsg { Toggle, Copy, Copied(u64), Text(kit.transcript.Msg) }
+enum CodeMsg { Toggle, Copy, Copied(u64), Text(kit.markdown.Msg) }
 
 fn Code.copy_name(c: Code) -> str { "Copy ${c.source.language.thing()}" }
 
@@ -82,8 +82,8 @@ fn Code.draw(c: Code, title: str, w: f32, glass: u32, p: kit.Palette, mut v: ui.
     }
     let wide = w - inset * 2.0
     let full: f32 = 0.0
-    v.scope("lines", |move m: kit.transcript.Msg| -> SectionMsg { .Code(.Text(move m)) }) { mut v =>
-        full = c.text.height_alone(mut v, wide)
+    v.scope("lines", |move m: kit.markdown.Msg| -> SectionMsg { .Code(.Text(move m)) }) { mut v =>
+        full = c.text.height(mut v, wide)
     }
     let h = if c.source.folds { EXCERPT + ((full - EXCERPT) * shown).round() } else { full }
     let foot = if c.source.folds { (CODE_FOOT * shown).round() } else { 14.0 }
@@ -99,9 +99,9 @@ fn Code.draw(c: Code, title: str, w: f32, glass: u32, p: kit.Palette, mut v: ui.
         let kind = if c.source.language is .Swift { "Swift example" } else { "Markdown source" }
         let name = if title == "" { kind } else { "$kind for $title" }
         kit.place_styled(mut v, "text", ui.Rect.new(0.0, TEXT_TOP, w, h), ui.Style { clip_children: true }) { mut v =>
-            v.scope("lines", |move m: kit.transcript.Msg| -> SectionMsg { .Code(.Text(move m)) }) { mut v =>
+            v.scope("lines", |move m: kit.markdown.Msg| -> SectionMsg { .Code(.Text(move m)) }) { mut v =>
                 kit.place(mut v, "in", ui.Rect.new(inset, 0.0, wide, full)) { mut v =>
-                    let _ = c.text.draw_alone(on_well(p), mut v, name, wide)
+                    let _ = c.text.draw(on_well(p), mut v, name, wide)
                 }
             }
             if shown < 1.0 { fade(w, h, shown, well, mut v) }
@@ -155,7 +155,7 @@ fn Code.on(mut c: Code, move msg: CodeMsg, mut cmds: ui.Cmds<CodeMsg>, mut host:
             cmds.after(std.time.millis(1300), .Copied(c.copies))
         }
         .Copied(n) => if n == c.copies { c.copied = false }
-        .Text(m) => cmds.scope(|move m: kit.transcript.Msg| -> CodeMsg { .Text(move m) }) { mut c2 =>
+        .Text(m) => cmds.scope(|move m: kit.markdown.Msg| -> CodeMsg { .Text(move m) }) { mut c2 =>
             let _ = c.text.on(move m, mut c2)
         }
     }

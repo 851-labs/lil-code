@@ -241,7 +241,7 @@ priv fn Stage.deliver(mut s: Stage, all: Vec<kit.images.Image>, loaded: bool, no
     }
     let .Some(c) = s.demo.window.work.app.current() else { return }
     let files = s.demo.window.slots.talk.view.assets.files.clone()
-    s.demo.window.slots.talk.grant(kit.transcript.Assets { files: move files, pictures: move here }, c, now)
+    s.demo.window.slots.talk.grant(kit.markdown.Assets { files: move files, pictures: move here }, c, now)
 }
 priv fn Stage.show_thread(mut s: Stage, id: str, mut c: ui.Cmds<client.demo.Msg>) {
     s.demo.perform(.Choose(.Select(.new(id))), mut c)

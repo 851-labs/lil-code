@@ -16,7 +16,7 @@ pub struct State {
     /// The space under the last row while nothing waits for the reader.
     pub rest: f32 = BOTTOM
     /// The files and images that may open from here.
-    pub assets: Assets = Assets {}
+    pub assets: kit.markdown.Assets = kit.markdown.Assets {}
     /// What opened the last file or image. It gets the keyboard back.
     pub opener: ui.Id = ui.Id.none()
     priv speaking: Speaking = .Nothing
@@ -51,7 +51,7 @@ pub struct State {
     priv swipe: ui.engine.Swipe = ui.engine.Swipe {}
     /// The scroller of the code or images that moved sideways last.
     priv side_bar: Option<(u64, ui.engine.Bar)> = .None
-    priv selection: Option<Selection> = .None
+    priv selection: Option<kit.markdown.Selection> = .None
     /// The pointer while it drags out a selection.
     priv drag: Option<(f32, f32)> = .None
     priv moved: bool = false
@@ -71,7 +71,7 @@ pub struct State {
     priv tips: kit.Tips = kit.Tips.new()
     /// Where the pointer took the scroll thumb, from its top, and where it has pulled it, 0 to 1.
     priv grab: Option<(f32, f32)> = .None
-    priv nothing: Doc = Doc {}
+    priv nothing: kit.markdown.Doc = kit.markdown.Doc {}
     /// Messages between the composer and their bubble.
     priv flights: Vec<Flight> = []
 }
@@ -215,7 +215,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             }
             let click = !s.moved
             if s.selection is .Some(chosen) && s.moved {
-                s.selection = .Some(Selection { head: s.head_for(chosen, pos), ..chosen })
+                s.selection = .Some(chosen.drag(s.text_of(pos.row), pos))
             }
             s.drag = .None
             s.pressed = .None
@@ -286,7 +286,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.flash(.Answer(id), mut cmds)
         }
         .CopyPlain(id) => if s.row_of(id) is .Some(row) {
-            cmds.copy_text(Doc.markdown(s.rows[row].source).text.clone())
+            cmds.copy_text(kit.markdown.Doc.markdown(s.rows[row].source).text.clone())
             s.flash(.Answer(id), mut cmds)
         }
         .CopyLink { row, to } => if s.link(row, to) is .Some(.Open(page)) { cmds.copy_text(move page) }
@@ -299,7 +299,8 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
         .Speak(id) => if s.row_of(id) is .Some(row) {
             let same = s.speaking == .Row(id)
             s.speaking = if same { .Nothing } else { .Row(id) }
-            return if same { .Some(.Quiet) } else { .Some(.Speak(Doc.markdown(s.rows[row].source).text.clone())) }
+            if same { return .Some(.Quiet) }
+            return .Some(.Speak(kit.markdown.Doc.markdown(s.rows[row].source).text.clone()))
         }
         .More(row) => {
             let m = ui.Menu.new<Msg>()
@@ -380,10 +381,7 @@ priv fn State.link(s: State, id: RowId, to: str) -> Option<Ask> {
 priv fn State.code_text(s: State, id: RowId, block: u64) -> Option<str> {
     let row = s.row_of(id) ?? return .None
     let .Some(doc) = s.rows[row].doc else { return .None }
-    if block >= doc.blocks.len() { return .None }
-    let b = doc.blocks[block]
-    if b.first >= doc.pieces.len() { return .None }
-    .Some(doc.piece_text(doc.pieces[b.first]).to_owned())
+    doc.code_in(block)
 }
 
 /// The answer has been read, or something else stopped it.

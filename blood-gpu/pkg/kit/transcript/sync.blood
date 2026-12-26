@@ -12,7 +12,7 @@ pub fn RowId.lasting(key: u64) -> RowId { RowId { raw: std.hash.mix64(key) | LAS
 /// The key of the row's node.
 pub fn RowId.node(id: RowId) -> str { "row${id.raw}" }
 /// The strip of images that belongs to the step with this id.
-fn RowId.strip(step: RowId) -> RowId { RowId { raw: mix(step.raw, 0x5749) | LASTING } }
+fn RowId.strip(step: RowId) -> RowId { RowId { raw: kit.markdown.mix(step.raw, 0x5749) | LASTING } }
 
 /// Names a line of work: its row, and what `Line.key` says.
 @derive(Copy, Eq, Show) pub struct LineId { priv row: RowId, priv key: u64 }
@@ -224,7 +224,7 @@ priv fn State.start_row(s: State, mut row: Row, now: u64) {
     grow.retarget(1.0, .Spring(ui.motion.REFLOW.enter), now)
     row.grow = .Some(grow)
     row.prepare(s.assets)
-    if row.live && row.doc is .Some(doc) { add_births(mut row.births, doc.text, 0, now) }
+    if row.live && row.doc is .Some(doc) { kit.markdown.add_births(mut row.births, doc.text, 0, now) }
 }
 
 /// Folds follow what the reader chose, wherever a step went.
@@ -278,7 +278,7 @@ fn State.reread(mut s: State, index: u64, move source: str, now: u64) {
     row.prepare(s.assets)
     row.source = move source
     row.live = true
-    let next = Doc.reply(row.source, s.assets)
+    let next = kit.markdown.Doc.reply(row.source, s.assets)
     s.give(index, mut row, move next, true, now)
     s.rows[index] = move row
 }
@@ -301,20 +301,21 @@ priv fn State.follow_ids(mut s: State, ids: Vec<RowId>) {
     }
     if s.selection is .Some(chosen) {
         let end = chosen.to.row == ids.len() - 1 && chosen.to.at == std.u32.MAX
-        s.selection = if chosen.from.moved(ids, now) is .Some(from) && chosen.to.moved(ids, now) is .Some(to)
-            && chosen.head.moved(ids, now) is .Some(head) {
-            .Some(Selection { from, to, head, ..chosen })
-        } else if end && !s.rows.is_empty() && chosen.from.moved(ids, now) is .Some(from) {
-            let to = Pos { row: s.rows.len() - 1, at: std.u32.MAX }
-            .Some(Selection { from, to, head: to, ..chosen })
+        s.selection = if moved(chosen.from, ids, now) is .Some(from) && moved(chosen.to, ids, now) is .Some(to)
+            && moved(chosen.head, ids, now) is .Some(head) {
+            .Some(chosen.at(from, to, head))
+        } else if end && !s.rows.is_empty() && moved(chosen.from, ids, now) is .Some(from) {
+            let to = kit.markdown.Pos { row: s.rows.len() - 1, at: std.u32.MAX }
+            .Some(chosen.at(from, to, to))
         } else {
             .None
         }
     }
 }
-priv fn Pos.moved(p: Pos, ids: Vec<RowId>, now: Map<RowId, u64>) -> Option<Pos> {
+/// The same place after the rows went from `ids` to `now`.
+priv fn moved(p: kit.markdown.Pos, ids: Vec<RowId>, now: Map<RowId, u64>) -> Option<kit.markdown.Pos> {
     if p.row >= ids.len() { return .None }
-    if now.lookup(ids[p.row]) is .Some(row) { .Some(Pos { row, at: p.at }) } else { .None }
+    if now.lookup(ids[p.row]) is .Some(row) { .Some(kit.markdown.Pos { row, at: p.at }) } else { .None }
 }
 /// Adds up the guessed heights again.
 priv fn State.measure(mut s: State) {

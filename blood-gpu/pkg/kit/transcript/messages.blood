@@ -39,14 +39,14 @@ pub enum Msg {
     Grab { at: f32, share: f32, height: f32 }
     Thumb(f32)
     Slide { code: u64, by: f32, most: f32 }
-    Press { pos: Pos, clicks: u32, extend: bool, x: f32, y: f32 }
+    Press { pos: kit.markdown.Pos, clicks: u32, extend: bool, x: f32, y: f32 }
     /// A key made the selection this, and `go` shows the end that moved.
-    Extend { selection: Selection, go: Option<Leap> }
+    Extend { selection: kit.markdown.Selection, go: Option<Leap> }
     /// `from` is where the window is, in case the drag has to scroll it.
     Drag { x: f32, y: f32, from: Anchor, height: f32 }
     /// Scrolls while a drag is held past an edge.
     Pull(u64)
-    Release { pos: Pos, link: Option<(u64, u32)> }
+    Release { pos: kit.markdown.Pos, link: Option<(u64, u32)> }
     /// The press ended somewhere else.
     Drop
     /// What the pointer is over, and whether that is the scroller.
@@ -68,7 +68,7 @@ pub enum Msg {
     Accept
     Decline
     /// A right click, on a link or beside one.
-    Menu { pos: Pos, link: Option<(u64, u32)> }
+    Menu { pos: kit.markdown.Pos, link: Option<(u64, u32)> }
     CopyLink { row: RowId, to: str }
     CopyCode { row: RowId, block: u64, button: u64 }
     /// An answer as Markdown, and without its markup.

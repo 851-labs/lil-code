@@ -142,7 +142,7 @@ priv fn State.leave(mut s: State) {
 
 /// Grants the files and images that this conversation may open, also ones that arrive while it shows. Its links and
 /// images follow, and the page stays where it is.
-pub fn State.grant(mut s: State, move assets: kit.transcript.Assets, c: model.conversation.Conversation, now: u64) {
+pub fn State.grant(mut s: State, move assets: kit.markdown.Assets, c: model.conversation.Conversation, now: u64) {
     s.view.assets = move assets
     s.show(c, false, now)
 }

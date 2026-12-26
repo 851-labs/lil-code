@@ -37,7 +37,7 @@ pub fn start(variant: u64) -> State {
     } else {
         (pixelbook.samples.live(), pixelbook.samples.sources())
     }
-    let assets = kit.transcript.Assets { files }
+    let assets = kit.markdown.Assets { files }
     if variant >= 4 {
         for i in if variant == 4 { kit.images.sample_landscapes() } else { kit.images.sample_windows() } {
             assets.pictures.insert(i.source.clone())

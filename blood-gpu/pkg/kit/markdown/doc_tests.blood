@@ -1,4 +1,4 @@
-namespace kit.transcript
+namespace kit.markdown
 
 const SAMPLE: str = "Hello **bold** and `code`.\n\n- One\n- Two\n\n```swift\nlet a = 1\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n[site](https://example.com)"
 
@@ -88,69 +88,6 @@ test "a double click follows the shape of words" {
     }
     let (a, b) = unit_range(t, t.len().to_u32(), .Word)
     assert t[a.to_u64()..b.to_u64()] == "3x"
-}
-
-const SECOND: u64 = 1_000_000_000
-/// Writes `parts` into a new reply, `gap` apart, and answers when the last one came.
-fn writing(parts: [str], gap: u64) -> (State, u64) {
-    let s = State {}
-    s.push(Row.reply(""))
-    let now = SECOND
-    for part in parts {
-        s.write(0, part, now)
-        now += gap
-    }
-    (move s, now - gap)
-}
-
-test "words on screen never dim again" {
-    let s = State {}
-    s.push(Row.reply(""))
-    s.write(0, "The first long sentence that has been here for ages ", SECOND)
-    let now = 3 * SECOND
-    for i in 0..8 {
-        s.write(0, "word ", now)
-        assert s.rows[0].shade_at(3, now) == 1.0
-        now += if i % 3 == 0 { 40_000_000 } else { 250_000_000 }
-        assert s.rows[0].shade_at(3, now) == 1.0
-    }
-}
-
-test "the times of words cover the text in order" {
-    let part: [u8] = SAMPLE
-    let s = State {}
-    s.push(Row.reply(""))
-    let now = SECOND
-    let at: u64 = 0
-    while at < part.len() {
-        let end = std.num.min(at + 4, part.len())
-        s.write(0, SAMPLE[at..end], now)
-        let .Some(d) = s.rows[0].doc else {
-            assert false
-            return
-        }
-        // The births cover the text in order.
-        let last: u32 = 0
-        for b in s.rows[0].births {
-            assert b.end > last
-            assert d.text.is_char_boundary(b.end.to_u64())
-            last = b.end
-        }
-        assert last.to_u64() == d.text.len()
-        at = end
-        now += 60_000_000
-    }
-}
-
-test "a bold word stays when its stars go" {
-    let (s, now) = writing(["Some **bold words", "** and more"], 2 * SECOND)
-    let .Some(d) = s.rows[0].doc else {
-        assert false
-        return
-    }
-    assert d.text == "Some bold words and more"
-    assert s.rows[0].shade_at(6, now) == 1.0
-    assert s.rows[0].shade_at(20, now) == 0.0
 }
 
 test "a file has the colors of the language its name ends with, and a bare name has none" {

@@ -1,0 +1,56 @@
+/// Laid out text: where each piece of a document goes in the room it has.
+namespace kit.markdown
+
+/// One laid out piece of text.
+struct Body {
+    block: u64
+    piece: u64
+    key: u64
+    /// Its place in the row, and the room it has. `clip` cuts off code that is scrolled sideways.
+    x: f32
+    y: f32
+    w: f32
+    slide: f32 = 0.0
+    clip: bool = false
+    /// Below this nothing of it shows, while its section folds.
+    until: f32 = 1.0e9
+    pitch: f32
+    baseline: f32
+    /// The lines TextKit makes `more` taller, a bit for each of the first 64.
+    tall: u64 = 0
+    more: f32 = 0.0
+    align: f32 = 0.0
+    /// How much further in the lines after the first one are.
+    hang: f32 = 0.0
+    /// How many of its lines are written so far.
+    lines: u64
+    text: ui.RichText
+}
+/// Where line `l` of it starts, from its left edge.
+fn Body.inset(b: Body, l: u64) -> f32 { if l > 0 { b.hang } else { 0.0 } + (b.w - b.text.lines[l].w) * b.align }
+fn Body.height(b: Body) -> f32 { b.line_top(b.lines) }
+fn Body.exact_base(b: Body, l: u64) -> f32 { b.line_top(l) + b.line_base(l) }
+/// TextKit puts glyphs on the next pixel down, counted from the top of the text.
+fn Body.base(b: Body, l: u64) -> f32 { std.f32.ceil((b.y + b.exact_base(l)) * 2.0 - 0.02) / 2.0 - b.y }
+/// A panel around code.
+@derive(Copy) struct Panel { block: u64, body: u64, y: f32, h: f32, key: u64, wrapped: bool, most: f32 }
+/// Something that isn't text: a rule, or the line under a table's row.
+@derive(Copy) struct Mark { x: f32, y: f32, w: f32, h: f32, faint: bool = false }
+fn mix(a: u64, b: u64) -> u64 { std.hash.mix64(a ^ std.hash.mix64(b)) }
+
+/// A document, or some of its blocks, laid out. Places count from its top left corner.
+struct Laid {
+    bodies: Vec<Body> = []
+    panels: Vec<Panel> = []
+    marks: Vec<Mark> = []
+    /// Something in it is on its way to another height.
+    busy: bool = false
+}
+/// Gives the wrapped text back to the view, for the next draw.
+fn Laid.give_back<Msg>(move laid: Laid, mut v: ui.View<Msg>) {
+    let Laid { bodies, .. } = move laid
+    for b in move bodies {
+        let Body { key, text, .. } = move b
+        v.keep_rich(key, move text)
+    }
+}

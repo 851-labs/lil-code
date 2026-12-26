@@ -1,103 +1,32 @@
-/// The parts of a row beside its text: the panel around code, the buttons under an answer, and the button
-/// that goes back to the end.
+/// The parts of a row beside its text: the buttons under an answer, and the button that goes back to the end.
 namespace kit.transcript
-
-/// A symbol button of the transcript. It has no plate.
-struct Tool { key: str, label: str, symbol: kit.Symbol, side: f32, ink: ui.Color, menu: bool = false }
-fn Tool.draw(t: Tool, mut v: ui.View<Msg>, g: Ground, move msg: Msg) {
-    let look = kit.IconButton { role: .Ghost, side: t.side, corner: 7.0, menu: t.menu, bare: true }
-    let p = kit.Palette { label: t.ink, secondary: t.ink, ..g.p }
-    kit.icon_button(mut v, t.key, t.label, t.symbol, look, p, move msg)
-    kit.tip(mut v, t.key, g.s.tips, t.label) { move m => .Tip(move m) }
-}
-/// A button that copies, and says so for a moment.
-priv fn copy_tool(done: bool, label: str, side: f32, ink: ui.Color) -> Tool {
-    Tool {
-        key: "copy", label: if done { "Copied" } else { label.clone() }, side, ink
-        symbol: if done { .Checkmark } else { .DocOnDoc }
-    }
-}
-
-/// The bar over a panel of code: its file, and what can be done with it.
-const PANEL_BAR: f32 = 48.0
-
-fn draw_panel(mut v: ui.View<Msg>, g: Ground, r: RowArt, panel: Panel) {
-    let group = v.open_stack("panel${panel.block}", ui.Box { w: .Fill, h: .Fill })
-    draw_panel_bar(mut v, g, r, panel)
-    // Long lines run out under the panel's edge.
-    let b: view Body = r.shown.bodies[panel.body]
-    let (x, y) = (r.x + b.x, r.y + b.y)
-    let at = kit.open_at(mut v, "at", x, y)
-    let size = ui.Box { w: .Fixed(b.w), h: .Fixed(std.num.max(0.0, panel.h - 50.0)) }
-    let code = v.open_stack("code", ui.Box { style: v.style(ui.Style { clip_children: true }), ..size })
-    paint_body(mut v, g, r.inside(0.0, y, 1.0e9), b, 0.0 - b.slide, 0.0)
-    let most = if panel.wrapped { 0.0 } else { panel.most }
-    SideThumb { of: panel.key, view: b.w, most, at: b.slide }.draw(mut v, g, std.num.max(0.0, panel.h - 54.0))
-    v.end(move code)
-    v.end(move at)
-    v.end(move group)
-}
-priv fn draw_panel_bar(mut v: ui.View<Msg>, g: Ground, r: RowArt, panel: Panel) {
-    let top = r.y + panel.y
-    let w = g.plan.f.column
-    let ink = g.p.tone(0.85)
-    if r.doc.blocks[panel.block].kind is .Code { title } && !title.is_empty() {
-        let font = ui.Font.sized(kit.BODY, ui.FACE_MEDIUM)
-        // Beside the symbol, and clear of the buttons.
-        let room = w - 136.0
-        let short = cut_to(mut v, title, font, room, .Middle)
-        let words = or_whole(short, title)
-        put_text(mut v, words, r.x + 50.0, top + 28.0, room, font, Ink.Label.color(g.p))
-        let over = kit.open_at(mut v, "title", r.x + 48.0, top + 15.0)
-        v.stack("name", ui.Box { w: .Fixed(room + 4.0), h: .Fixed(20.0) }) { mut _v => }
-        words_tip(mut v, g, "name", title)
-        v.end(move over)
-    }
-    // In a box of 28 points, so that it isn’t scaled down to fit.
-    let code = kit.Symbol.ChevronLeftForwardslashChevronRight
-    let icon = Glyph { symbol: code, side: 25.76, size: 10.75, ink }
-    icon.draw(mut v, "icon", r.x + 16.12, top + 11.12)
-    let at = kit.open_at(mut v, "tools", r.x, top)
-    let pad = ui.Insets { right: 11.0 }
-    let tools = v.open_row(
-        "row", ui.Box { w: .Fixed(w), h: .Fixed(PANEL_BAR), gap: 9.0, pad, align: .Center, justify: .End },
-    )
-    let wrap = Tool {
-        key: "wrap", label: if panel.wrapped { "Scroll long lines" } else { "Wrap lines" }
-        symbol: .ArrowTurnDownLeft, side: 28.0, ink: if panel.wrapped { g.p.accent } else { ink }
-    }
-    wrap.draw(mut v, g, .Wrap { code: panel.key, from: g.plan.hold(g.s) })
-    let copy = copy_tool(g.s.copied == .Some(.Code(panel.key)), "Copy code", 28.0, ink)
-    copy.draw(mut v, g, .CopyCode { row: r.row.id, block: panel.block, button: panel.key })
-    v.end(move tools)
-    v.end(move at)
-}
 
 /// The buttons under an answer. Their symbols line up with its text, so their boxes start further left.
 fn draw_actions(mut v: ui.View<Msg>, g: Ground, r: RowArt) {
     let row = r.row.id
-    let ink = Ink.Secondary.color(g.p)
+    let ink = kit.markdown.Ink.Secondary.color(g.p)
     let at = kit.open_at(mut v, "tools", r.x - 4.0, r.y)
     let tools = v.open_row("row", ui.Box { w: .Hug, h: .Fixed(26.0), gap: kit.SPACE_XXS })
-    copy_tool(g.s.copied == .Some(.Answer(row)), "Copy answer", 26.0, ink).draw(mut v, g, .CopyAnswer(row))
+    let copy = kit.markdown.copy_tool(g.s.copied == .Some(.Answer(row)), "Copy answer", 26.0, ink)
+    copy.draw(mut v, g.p, g.s.tips, .CopyAnswer(row)) { move m => .Tip(move m) }
     if g.s.speaks && r.row.speaks {
         let reading = g.s.speaking == .Row(row)
-        let speak = Tool {
+        let speak = kit.markdown.Tool {
             key: "speak", label: if reading { "Stop reading" } else { "Read aloud" }
             symbol: if reading { .Stop } else { .SpeakerWave2 }, side: 26.0, ink
         }
-        speak.draw(mut v, g, .Speak(row))
+        speak.draw(mut v, g.p, g.s.tips, .Speak(row)) { move m => .Tip(move m) }
     }
-    let more = Tool { key: "more", label: "More actions", symbol: .Ellipsis, side: 26.0, ink, menu: true }
-    more.draw(mut v, g, .More(row))
+    let more = kit.markdown.Tool { key: "more", label: "More actions", symbol: .Ellipsis, side: 26.0, ink, menu: true }
+    more.draw(mut v, g.p, g.s.tips, .More(row)) { move m => .Tip(move m) }
     v.end(move tools)
     v.end(move at)
 }
 
 /// The line under an answer that is on its way.
 fn draw_status(mut v: ui.View<Msg>, g: Ground, r: RowArt) {
-    let ink = Ink.Secondary.color(g.p)
-    put_text(mut v, r.row.source, r.x + 25.0, r.y + 19.0, 500.0, plain_font(), ink)
+    let ink = kit.markdown.Ink.Secondary.color(g.p)
+    kit.put_text(mut v, r.row.source, r.x + 25.0, r.y + 19.0, 500.0, kit.markdown.plain_font(), ink)
     kit.place_at(mut v, "spinner", r.x, r.y + 6.0) { mut v => kit.spinner(mut v, "spokes", "Working", 16.0, g.p) }
 }
 
@@ -113,12 +42,12 @@ fn draw_jump(mut v: ui.View<Msg>, g: Ground) {
     let at = kit.open_at(mut v, "jump", std.f32.round((f.w - JUMP) / 2.0), y)
     let style = v.style(ui.Style {
         radius: JUMP / 2.0, corners: .Circle, bg: .Some(g.p.content), border_w: 1.0
-        border: .Some(g.p.tone(SEPARATOR)), opacity: there, focus_for: v.scope_id().child("button")
+        border: .Some(g.p.tone(kit.markdown.SEPARATOR)), opacity: there, focus_for: v.scope_id().child("button")
     })
     let button = v.open_stack(
         "button", ui.Box { w: .Fixed(JUMP), h: .Fixed(JUMP), style, align: .Center, justify: .Center },
     )
-    name_it(mut v, "Jump to latest")
+    kit.name_it(mut v, "Jump to latest")
     let ink = v.style(ui.Style {
         color: .Some(g.p.tone(0.85)), pressed_color: .Some(g.p.tone(0.94)), inherit_hover: true
     })

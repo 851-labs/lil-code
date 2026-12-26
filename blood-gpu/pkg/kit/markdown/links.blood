@@ -1,11 +1,11 @@
 /// Links as elements of their own, over the text they are drawn in.
-namespace kit.transcript
+namespace kit.markdown
 
 /// Makes the links of body `index` elements, so that the keyboard and a screen reader can follow them.
 /// One that wraps has its element on its first line, and the pointer finds the rest of it.
-fn draw_links(mut v: ui.View<Msg>, g: Ground, r: RowArt, index: u64, x: f32, y: f32) {
-    let b: view Body = r.shown.bodies[index]
-    let piece: view Piece = r.doc.pieces[b.piece]
+fn draw_links(mut v: ui.View<Act>, a: Art, index: u64, x: f32, y: f32) {
+    let b: view Body = a.laid.bodies[index]
+    let piece: view Piece = a.doc.pieces[b.piece]
     let seen: Option<u32> = .None
     for l in 0..b.lines {
         let line = b.text.lines[l]
@@ -24,16 +24,16 @@ fn draw_links(mut v: ui.View<Msg>, g: Ground, r: RowArt, index: u64, x: f32, y: 
             }
             if seen == .Some(link) { continue }
             seen = .Some(link)
-            if top + b.line_tall(l) < r.low || top > r.high { continue }
-            let words = link_words(r.doc, piece, link)
+            if top + b.line_tall(l) < a.low || top > a.high { continue }
+            let words = link_words(a.doc, piece, link)
             let at = kit.open_at(mut v, "link$index-$link", x + b.inset(l) + first.x, top)
-            if is_picture(r.doc.links[link.to_u64()]) { draw_photo(mut v, -0.4, b.base(l) - b.line_top(l) - 11.0, g.p) }
+            if is_picture(a.doc.links[link.to_u64()]) { draw_photo(mut v, -0.4, b.base(l) - b.line_top(l) - 11.0, a.p) }
             let me = v.scope_id().child("button")
-            let to = r.doc.links[link.to_u64()].clone()
-            unseen_button(mut v, words, end - first.x, b.line_tall(l), .Follow { row: r.row.id, to, me })
+            let to = a.doc.links[link.to_u64()].clone()
+            kit.unseen_button(mut v, words, end - first.x, b.line_tall(l), .Follow { to, me })
             v.describe_role(.Link)
             v.describe_name(words)
-            tip(mut v, g, "button", r.doc.links[link.to_u64()])
+            kit.tip_for(mut v, me, a.tips, a.doc.links[link.to_u64()]) { move m => .Tip(move m) }
             v.end(move at)
         }
     }
@@ -58,15 +58,15 @@ fn link_words(doc: Doc, piece: Piece, link: u32) -> view str {
 }
 
 /// The symbol "photo" stretched to a square of 12 points, as a text attachment shows it.
-priv fn draw_photo(mut v: ui.View<Msg>, x: f32, y: f32, p: kit.Palette) {
+priv fn draw_photo(mut v: ui.View<Act>, x: f32, y: f32, p: kit.Palette) {
     let ink = p.link
     let at = kit.open_at(mut v, "icon", x, y)
     let square = v.open_stack("square", ui.Box { w: .Fixed(12.0), h: .Fixed(12.0) })
     let _ = v.paint_rect(ui.PaintRect {
         at: ui.Rect.new(1.25, 0.85, 9.5, 9.7), fill: ui.Color.clear(), radius: 1.5, border_w: 0.75, border_color: ink
     })
-    fill(mut v, ui.Rect.new(3.3, 3.4, 1.9, 2.65), ink, 0.95)
-    fill(mut v, ui.Rect.new(1.25, 8.6, 9.5, 1.95), ink, 1.1)
+    kit.fill(mut v, ui.Rect.new(3.3, 3.4, 1.9, 2.65), ink, 0.95)
+    kit.fill(mut v, ui.Rect.new(1.25, 8.6, 9.5, 1.95), ink, 1.1)
     v.canvas_static("ridges", ui.Size { w: 12.0, h: 12.0 }) { mut c =>
         for (left, top, right, high) in [(1.5f32, 3.6f32, 5.3f32, 6.9f32), (4.3f32, 7.3f32, 10.3f32, 5.5f32)] {
             let (a, b, z) = (ui.canvas.Pt.new(left, 9.4), ui.canvas.Pt.new(top, high), ui.canvas.Pt.new(right, 9.4))

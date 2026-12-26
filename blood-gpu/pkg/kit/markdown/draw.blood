@@ -1,0 +1,70 @@
+/// Draws a document that was laid out: first what is only paint, then the parts that are elements of their own.
+namespace kit.markdown
+
+/// Paints the text, and what lies under and beside it. Code comes with `parts`.
+fn Art.paint<Msg>(a: Art, mut v: ui.View<Msg>) {
+    for m in a.laid.marks {
+        // Mixed only for a text that has one: that takes longer than drawing a line of it.
+        let color = if m.faint {
+            ui.Color.over_srgb(a.p.content, ui.Color.from_rgb(0x808080, 1.0), 0.12)
+        } else {
+            a.p.tone(SEPARATOR)
+        }
+        kit.fill(mut v, ui.Rect.new(a.x + m.x, a.y + m.y, m.w, m.h), color)
+    }
+    for panel in a.laid.panels {
+        kit.fill(mut v, ui.Rect.new(a.x, a.y + panel.y, a.w, panel.h), a.p.ink(FILL), 20.0)
+    }
+    draw_margins(mut v, a)
+    for b in a.laid.bodies { if !b.clip { paint_body(mut v, a, b, a.x + b.x, a.y + b.y) } }
+}
+
+/// Whether it has anything for `parts` to draw.
+fn Art.has_parts(a: Art) -> bool {
+    if !a.laid.panels.is_empty() || !a.doc.links.is_empty() { return true }
+    for b in a.doc.blocks { if b.heading > 0 { return true } }
+    false
+}
+/// Draws code with its buttons, and makes the headings and links elements.
+fn Art.parts(a: Art, mut v: ui.View<Act>) {
+    for panel in a.laid.panels { if panel.h > 0.0 && a.sees(a.y + panel.y, panel.h) { draw_panel(mut v, a, panel) } }
+    for i in 0..a.laid.bodies.len() {
+        let b: view Body = a.laid.bodies[i]
+        if b.clip { continue }
+        name_heading(mut v, a, i)
+        draw_links(mut v, a, i, a.x + b.x, a.y + b.y)
+    }
+}
+
+/// Makes a heading an element of its own, so that VoiceOver can go from one to the next.
+priv fn name_heading(mut v: ui.View<Act>, a: Art, index: u64) {
+    let b: view Body = a.laid.bodies[index]
+    let level = a.doc.blocks[b.block].heading
+    let (top, tall) = (a.y + b.y, b.height())
+    if level == 0 || !a.sees(top, tall) { return }
+    let at = kit.open_at(mut v, "heading$index", a.x + b.x, top)
+    let words = v.open_stack("words", ui.Box { w: .Fixed(b.w), h: .Fixed(tall) })
+    v.describe_heading(std.num.min(level, 6).to_u8())
+    v.describe_name(a.doc.piece_text(a.doc.pieces[b.piece]))
+    v.end(move words)
+    v.end(move at)
+}
+/// Bullets, numbers and quote bars.
+priv fn draw_margins<Msg>(mut v: ui.View<Msg>, a: Art) {
+    for b in a.laid.bodies {
+        let block: view Block = a.doc.blocks[b.block]
+        let ink = if block.quote > 0 { Ink.Secondary } else { Ink.Label }
+        if !block.marker.is_empty() {
+            kit.put_text(
+                mut v, block.marker, a.x + block.marker_x, a.y + b.y + b.base(0), 28.0, plain_font(), ink.color(a.p),
+            )
+        }
+        let above: u64 = if b.block > 0 { a.doc.blocks[b.block - 1].quote } else { 0 }
+        for q in 0..block.quote {
+            // The bar of a quote that goes on closes the gap to the block above.
+            let up = if q < above { block.before } else { 0.0 }
+            let bar = ui.Rect.new(a.x + q.to_f32() * 14.0, a.y + b.y - up, 2.0, b.height() + up)
+            kit.fill(mut v, bar, a.p.tone(SEPARATOR))
+        }
+    }
+}

@@ -1,0 +1,103 @@
+/// A formatted text with everything Markdown has, and the plain kinds: words and code.
+namespace miso_ui.markdown
+
+pub enum Msg { Notes(kit.markdown.Msg), Words(kit.markdown.Msg), Source(kit.markdown.Msg) }
+
+pub struct State {
+    notes: kit.markdown.State, words: kit.markdown.State, source: kit.markdown.State, said: str = ""
+}
+
+const NOTES: str = """
+# Field notes
+
+A **slow** walk by the river, *mostly* flat. We left the ~~east~~ west gate with `river.path` open and followed [the guide](https://example.com/guide).
+
+## What to bring
+
+- Water, and something to eat
+  - Rye bread
+  - Apples
+- A notebook
+
+1. Cross the bridge
+2. Turn left at the oak
+
+- [x] Download the map
+- [ ] Charge the camera
+
+> The stream was still.
+>
+> > Even the reeds were quiet.
+
+| Stop | Time | Miles |
+| :--- | :---: | ---: |
+| Bridge | 07:10 | 1.4 |
+| Wildflower meadow | 08:20 | 3.2 |
+| Mill | 09:00 | 4.5 |
+
+```swift
+let miles = [1.4, 3.2, 4.5]
+print(miles.reduce(0, +)) // all of it, in one long line that goes on past the edge of the panel
+```
+
+---
+
+Back by noon.
+"""
+
+pub fn start() -> State {
+    State {
+        notes: kit.markdown.State.new(NOTES)
+        words: kit.markdown.State.plain("Words as they are: **no** marks are read here.")
+        source: kit.markdown.State.code("let stops = [\"Bridge\", \"Mill\"]\nprint(stops.count) // 2", "swift")
+    }
+}
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = std.f32.min(miso_ui.shelf_width(w), 640.0)
+    miso_ui.shelf(mut v, "Document", 24.0, w, p) { mut v =>
+        v.col("document", ui.Box { gap: 10.0 }) { mut v =>
+            v.stack("text", ui.Box { w: .Fixed(room), h: .Hug }) { mut v =>
+                v.scope("notes", |move m: kit.markdown.Msg| -> Msg { .Notes(move m) }) { mut v =>
+                    let _ = s.notes.draw(p, mut v, "Field notes", room)
+                }
+            }
+            miso_ui.say(mut v, "said", s.said, room, kit.Text.Subheadline.font(), p.secondary)
+        }
+    }
+    miso_ui.shelf(mut v, "Plain Text", 24.0, w, p) { mut v =>
+        v.scope("words", |move m: kit.markdown.Msg| -> Msg { .Words(move m) }) { mut v =>
+            let _ = s.words.draw(p, mut v, "Plain text", room)
+        }
+    }
+    miso_ui.shelf(mut v, "Code", 24.0, w, p) { mut v =>
+        v.scope("source", |move m: kit.markdown.Msg| -> Msg { .Source(move m) }) { mut v =>
+            let _ = s.source.draw(p, mut v, "Code", room)
+        }
+    }
+}
+/// The tips belong over the whole window.
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("notes", |move m: kit.markdown.Msg| -> Msg { .Notes(move m) }) { mut v => s.notes.draw_tips(p, mut v) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Notes(m) => {
+            let ask = cmds.scope(|move m: kit.markdown.Msg| -> Msg { .Notes(move m) }) { mut c =>
+                s.notes.on(move m, mut c)
+            }
+            if ask is .Some(.Open(page)) { s.said = "Would open $page" }
+        }
+        .Words(m) => {
+            let _ = cmds.scope(|move m: kit.markdown.Msg| -> Msg { .Words(move m) }) { mut c =>
+                s.words.on(move m, mut c)
+            }
+        }
+        .Source(m) => {
+            let _ = cmds.scope(|move m: kit.markdown.Msg| -> Msg { .Source(move m) }) { mut c =>
+                s.source.on(move m, mut c)
+            }
+        }
+    }
+}

@@ -9,13 +9,13 @@ struct Ground {
     now: u64
     /// Things move. With Reduce Motion they don't.
     full: bool
-    selection: Option<(Pos, Pos)>
+    selection: Option<kit.markdown.Selection>
     select: ui.Color
 }
 
 /// One row while it is drawn: its data, its layout, and where its content starts in the open container.
 /// Only what is between `low` and `high` there can be seen.
-struct RowArt { row: view Row, shown: view Shown, doc: view Doc, x: f32, y: f32, low: f32, high: f32 }
+struct RowArt { row: view Row, shown: view Shown, doc: view kit.markdown.Doc, x: f32, y: f32, low: f32, high: f32 }
 
 /// The same row from inside a container whose top is at `y`, and which ends `h` below.
 fn RowArt.inside(r: RowArt, x: f32, y: f32, h: f32) -> RowArt {
@@ -24,46 +24,6 @@ fn RowArt.inside(r: RowArt, x: f32, y: f32, h: f32) -> RowArt {
     }
 }
 fn RowArt.sees(r: RowArt, top: f32, h: f32) -> bool { top < r.high && top + h > r.low }
-
-/// Where a run has to sit so that its baseline lands on `base`.
-priv fn run_top(base: f32, size: f32, h: f32) -> f32 { base - (h + size * (ASCENT - DESCENT)) / 2.0 }
-
-/// Draws one stretch of text with its baseline at `base`.
-fn put_text<Msg>(mut v: ui.View<Msg>, value: str, x: f32, base: f32, w: f32, font: ui.Font, color: ui.Color) {
-    let h = std.f32.ceil(font.size_pt * 1.25)
-    let at = ui.Rect.new(x, run_top(base, font.size_pt, h), w + 6.0, h)
-    let _ = v.paint_text(value, ui.PaintText { at, color, font })
-}
-/// Fills a rectangle of the open container. Like all paint it has to come before the container's children.
-fn fill<Msg>(mut v: ui.View<Msg>, at: ui.Rect, color: ui.Color, radius: f32 = 0.0) {
-    let _ = v.paint_rect(ui.PaintRect { at, fill: color, radius })
-}
-
-/// A symbol for the eye only, as an image view `side` wide draws it: at its size, or smaller to fit.
-struct Glyph { symbol: view kit.Symbol, side: f32 = 16.0, size: f32 = kit.BODY, ink: ui.Color }
-fn Glyph.draw(g: Glyph, mut v: ui.View<Msg>, key: str, x: f32, y: f32) {
-    // The engine leaves a margin around a symbol that would fill its box.
-    let box = g.side / 0.92 * g.symbol.fill()
-    let at = kit.open_at(mut v, key, x + (g.side - box) / 2.0, y + (g.side - box) / 2.0)
-    let style = v.style(ui.Style { color: .Some(g.ink) })
-    v.system_symbol_styled("image", g.symbol.name(), box, g.size, 0, .StyleInk, style)
-    v.decorative()
-    v.end(move at)
-}
-
-/// Names the open container for a screen reader, with words nobody sees.
-fn name_it(mut v: ui.View<Msg>, label: str) {
-    v.text_box("name", label, .Fill, .Fill, v.style(ui.Style { color: .Some(ui.Color.clear()) }))
-}
-/// A button over something that is already drawn.
-fn unseen_button(mut v: ui.View<Msg>, label: str, w: f32, h: f32, move msg: Msg) {
-    let me = v.scope_id().child("button")
-    let style = v.style(ui.Style { radius: 4.0, clip_children: true, focus_for: me })
-    let area = v.open_stack("button", ui.Box { w: .Fixed(w), h: .Fixed(h), style })
-    name_it(mut v, label)
-    v.end(move area)
-    v.on_click(move msg)
-}
 
 /// Gives the control `key` of the open container a tooltip.
 fn tip(mut v: ui.View<Msg>, g: Ground, key: str, words: str) {
@@ -79,4 +39,24 @@ fn words_tip(mut v: ui.View<Msg>, g: Ground, key: str, words: str) {
     }
     v.skip_tab()
     tip(mut v, g, key, words)
+}
+
+/// The text of a row, ready to draw.
+fn Ground.art(g: Ground, r: RowArt) -> kit.markdown.Art {
+    let hover: Option<u32> = if g.s.hover is .Link { row, link } && row == r.shown.row { .Some(link) } else { .None }
+    kit.markdown.Art {
+        doc: r.doc, laid: r.shown.laid, x: r.x, y: r.y, low: r.low, high: r.high, w: g.plan.f.column, p: g.p, now: g.now
+        full: g.full, picked: match g.selection { .Some(s) => s.bytes(r.shown.row), .None => .None }, select: g.select
+        hover, births: r.row.births, copied: if g.s.copied is .Some(.Code(key)) { .Some(key) } else { .None }
+        side: g.s.side_bar, tips: g.s.tips
+    }
+}
+/// What the text of a row asks for, as a message that names the row.
+fn Ground.heard(g: Ground, row: RowId, move act: kit.markdown.Act) -> Msg {
+    match move act {
+        .Wrap(code) => .Wrap { code, from: g.plan.hold(g.s) }
+        .Copy { block, button } => .CopyCode { row, block, button }
+        .Follow { to, me } => .Follow { row, to, me }
+        .Tip(m) => .Tip(m)
+    }
 }

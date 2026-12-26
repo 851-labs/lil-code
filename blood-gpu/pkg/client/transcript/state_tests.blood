@@ -168,7 +168,7 @@ test "arrow keys walk the images of a strip and bring them into view" {
     for i in 0..12 { pictures.insert("i$i") }
     // The images arrive, and the page stays where it is.
     let before = r.page.s.view.showing()
-    r.page.s.grant(kit.transcript.Assets { pictures }, c, 0)
+    r.page.s.grant(kit.markdown.Assets { pictures }, c, 0)
     r.frames(3)
     assert r.page.s.view.showing() == before && r.tab_to("Study 1, 1 of 12")
     for _ in 0..7 {

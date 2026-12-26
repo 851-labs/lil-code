@@ -1,5 +1,8 @@
 /// Lays out tables.
-namespace kit.transcript
+namespace kit.markdown
+
+/// A cell never asks for more than this.
+priv const WIDEST: f32 = 736.0
 
 /// The narrowest and the best width of each column, in pairs.
 priv fn measure_columns<Msg>(mut v: ui.View<Msg>, doc: Doc, b: Block, n: u64) -> ui.RichText {
@@ -12,7 +15,7 @@ priv fn measure_columns<Msg>(mut v: ui.View<Msg>, doc: Doc, b: Block, n: u64) ->
         let line = v.wrap_rich(value, piece.spans, 1.0e8)
         if !line.exact { kept.exact = false }
         let wide = std.f32.ceil(line.width) + 1.0
-        kept.extra[c * 2 + 1] = std.num.max(kept.extra[c * 2 + 1], std.num.min(COLUMN, wide))
+        kept.extra[c * 2 + 1] = std.num.max(kept.extra[c * 2 + 1], std.num.min(WIDEST, wide))
         let short = wide
         if p >= b.first + n && value.contains(" ") {
             // The longest word has to fit.
@@ -72,7 +75,7 @@ fn fit_columns(sizes: [f32], width: f32) -> Vec<f32> {
 }
 
 fn lay_table<Msg>(
-    mut v: ui.View<Msg>, mut shown: Shown, c: Column, i: u64, key: u64, columns: [text.CellAlignment], y: f32,
+    mut v: ui.View<Msg>, mut laid: Laid, c: Column, i: u64, key: u64, columns: [text.CellAlignment], y: f32,
 ) -> f32 {
     let b = c.doc.blocks[i]
     let n = columns.len()
@@ -104,13 +107,13 @@ fn lay_table<Msg>(
                 lines, text: move t
             }
             tall = std.num.max(tall, body.height())
-            shown.bodies.push(move body)
+            laid.bodies.push(move body)
             left += w + fit[k * 2 + 1]
         }
         at += tall
         if r > 0 { at += 9.0 }
         if r + 1 < rows {
-            shown.marks.push(Mark { x: c.x, y: at, w: c.w, h: 1.0, faint: r > 0 })
+            laid.marks.push(Mark { x: c.x, y: at, w: c.w, h: 1.0, faint: r > 0 })
             at += 1.0
         }
     }

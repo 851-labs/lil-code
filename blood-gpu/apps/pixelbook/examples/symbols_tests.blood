@@ -19,7 +19,7 @@ test "every mark has four sizes, and its name can be selected" {
     assert chosen_name(d, 0) == "" && chosen_name(d, 1) == "HarnessClaudeCode"
 }
 fn chosen_name(d: Desk, i: u64) -> str {
-    match d.s.page.sections[0].live { .Symbols(s) => s.names[i].selected_text(), _ => "" }
+    match d.s.page.sections[0].live { .Symbols(s) => s.names[i].selected(), _ => "" }
 }
 
 test "the toolbar offers nine weights and starts at Regular" {

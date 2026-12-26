@@ -5,141 +5,11 @@
 /// everything along that holds bytes of the old one: the selection, the births and the link under the pointer.
 namespace kit.transcript
 
-/// Bytes that both texts have, from `a` in the old one and from `b` in the new one.
-@derive(Copy) priv struct Same { a: u64, b: u64, len: u64 }
-
-/// Which bytes of a text are where in the text that replaces it.
-struct Moves {
-    priv same: Vec<Same> = []
-    /// How much of the old text was looked through. What is after that is gone.
-    priv seen: u64 = 0
-    /// How much of the new text was there before.
-    kept: u64 = 0
-}
-
-fn Moves.between(a: str, b: str) -> Moves {
-    let x: [u8] = a
-    let y: [u8] = b
-    let m = Moves {}
-    let i: u64 = 0
-    let j: u64 = 0
-    while i < x.len() && j < y.len() {
-        if x[i] == y[j] {
-            let from = Same { a: i, b: j, len: 0 }
-            while i < x.len() && j < y.len() && x[i] == y[j] {
-                i += 1
-                j += 1
-            }
-            m.same.push(Same { len: i - from.a, ..from })
-        } else if is_markup(x[i]) {
-            i += 1
-        } else if y[j] == ' ' || y[j] == '\t' || y[j] == '\n' {
-            j += 1
-        } else {
-            let .Some((after_x, after_y)) = meets(x, y, i, j) else { break }
-            i = after_x
-            j = after_y
-        }
-    }
-    while i < x.len() && is_markup(x[i]) { i += 1 }
-    m.seen = i
-    m.kept = b.floor_char_boundary(j)
-    move m
-}
-/// Where both texts go on alike after a few bytes that only one of them has. A link whose address comes at the
-/// end of an answer loses its label far above, and the words after it stay.
-priv fn meets(x: [u8], y: [u8], i: u64, j: u64) -> Option<(u64, u64)> {
-    for skip in 1u64..513u64 {
-        if alike(x, y, i + skip, j) { return .Some((i + skip, j)) }
-        if alike(x, y, i, j + skip) { return .Some((i, j + skip)) }
-    }
-    .None
-}
-priv fn alike(x: [u8], y: [u8], i: u64, j: u64) -> bool {
-    if i + 16 > x.len() || j + 16 > y.len() { return false }
-    for k in 0u64..16u64 { if x[i + k] != y[j + k] { return false } }
-    true
-}
-priv fn is_markup(c: u8) -> bool {
-    match c {
-        ' ' | '\n' | '!' | '#' | '(' | ')' | '*' | '-' | ':' | '>' | '[' | ']' | '_' | '`' | '|' | '~' => true
-        _ => false
-    }
-}
-
-/// Where words that ended at `at` end now. Those that are gone end with the last that was there before.
-fn Moves.birth_end(m: Moves, at: u32) -> u32 {
-    let p = at.to_u64()
-    for s in m.same { if p <= s.a + s.len { return (if p > s.a { s.b + p - s.a } else { s.b }).to_u32() } }
-    m.kept.to_u32()
-}
-
-/// Which side of a place the selected words are on.
-@derive(Copy, Eq) priv enum Edge { Start, End }
-
-/// Where the edge of a selection is now. The start and the end of the whole text stay what they are.
-priv fn Moves.edge(m: Moves, at: u32, edge: Edge) -> Option<u32> {
-    if at == 0 || at == std.u32.MAX { return .Some(at) }
-    let p = at.to_u64()
-    if p > m.seen { return .None }
-    let found: Option<u64> = .None
-    for s in m.same {
-        if edge is .Start && p < s.a + s.len { return .Some((if p > s.a { s.b + p - s.a } else { s.b }).to_u32()) }
-        if p > s.a { found = .Some(s.b + std.num.min(p - s.a, s.len)) }
-    }
-    .Some((found ?? 0).to_u32())
-}
-/// The same for a place that may be in row `row`, whose text is `text` now.
-priv fn Moves.place(m: Moves, text: str, row: u64, p: Pos, edge: Edge) -> Option<Pos> {
-    if p.row != row { return .Some(p) }
-    let at = m.edge(p.at, edge) ?? return .None
-    // Letters can share their first bytes.
-    if at != std.u32.MAX && text.floor_char_boundary(at.to_u64()) != at.to_u64() { return .None }
-    .Some(Pos { row, at })
-}
-/// Whether two texts say the same, whatever marks and spaces are between the words.
-priv fn same_words(a: str, b: str) -> bool {
-    let x: [u8] = a
-    let y: [u8] = b
-    let i: u64 = 0
-    let j: u64 = 0
-    while true {
-        while i < x.len() && is_markup(x[i]) { i += 1 }
-        while j < y.len() && is_markup(y[j]) { j += 1 }
-        if i == x.len() || j == y.len() { return i == x.len() && j == y.len() }
-        if x[i] != y[j] { return false }
-        i += 1
-        j += 1
-    }
-    true
-}
-
-/// The same words in row `row` after its text went from `a` to `b`, or nothing when they are gone.
-fn Selection.carried(s: Selection, row: u64, moves: Moves, a: str, b: str) -> Option<Selection> {
-    if s.from.row != row && s.to.row != row && s.head.row != row { return .Some(s) }
-    // A press at one place is the start of what a drag selects after it, and the end of what is before it.
-    let press: Edge = if s.from.before(s.head) { .Start } else { .End }
-    let from = moves.place(b, row, s.from, if s.from == s.to { press } else { .Start }) ?? return .None
-    let to = moves.place(b, row, s.to, if s.from == s.to { press } else { .End }) ?? return .None
-    let head = moves.place(b, row, s.head, if s.head.before(s.from) { .Start } else { .End }) ?? return .None
-    let new = Selection { from, to, head, ..s }
-    if s.is_empty() { return .Some(new) }
-    if to.before(from) || new.is_empty() { return .None }
-    let (low, high) = s.ends()
-    // A selection that goes to the end of the row takes what comes there too.
-    if high.row != row || high.at == std.u32.MAX { return .Some(new) }
-    let (start, end) = new.ends()
-    let was = a[(if low.row == row { low.at.to_u64() } else { 0 })..high.at.to_u64()]
-    let first: u64 = if start.row == row { start.at.to_u64() } else { 0 }
-    if first > end.at.to_u64() || !same_words(was, b[first..end.at.to_u64()]) { return .None }
-    .Some(new)
-}
-
 /// Gives a row the document `next`. `index` is the row's number for the selection. With `fades`, words that
 /// were not there before appear one after another.
-fn State.give(mut s: State, index: u64, mut row: Row, move next: Doc, fades: bool, now: u64) {
+fn State.give(mut s: State, index: u64, mut row: Row, move next: kit.markdown.Doc, fades: bool, now: u64) {
     let was = if row.doc is .Some(old) { old.text.clone() } else { "" }
-    let moves = Moves.between(was, next.text)
+    let moves = kit.markdown.Moves.between(was, next.text)
     if s.selection is .Some(chosen) { s.selection = chosen.carried(index, moves, was, next.text) }
     if s.hover is .Link { row: over, link } && over == index {
         let i = link.to_u64()
@@ -148,14 +18,13 @@ fn State.give(mut s: State, index: u64, mut row: Row, move next: Doc, fades: boo
         if !stays { s.hover = .Nothing }
     }
     if fades {
-        let births = carry(row.births, moves)
-        add_births(mut births, next.text, moves.kept, now)
+        let births = kit.markdown.carry(row.births, moves)
+        kit.markdown.add_births(mut births, next.text, moves.kept, now)
         row.births = move births
     }
     row.doc = .Some(move next)
 }
 /// Lets go of a selection that starts or ends inside a row whose text is gone.
 fn State.forget_text(mut s: State, index: u64) {
-    if s.selection is .Some(chosen) { s.selection = chosen.carried(index, Moves {}, "", "") }
+    if s.selection is .Some(chosen) { s.selection = chosen.carried(index, kit.markdown.Moves.none(), "", "") }
 }
-fn Selection.ends_in(s: Selection, row: u64) -> bool { s.from.row == row || s.to.row == row || s.head.row == row }

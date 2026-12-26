@@ -60,7 +60,7 @@ fn draw_card(mut v: ui.View<Msg>, g: Ground, r: RowArt, c: Card) {
             card_line(mut v, g, "title", c.title, w - 60.0, LineLook { font: bold, ink })
         }
         v.col("about", ui.Box { w: .Fill, h: .Hug, gap: 2.5 }) { mut v =>
-            card_line(mut v, g, "detail", c.detail, wide, LineLook { font: plain_font(), ink })
+            card_line(mut v, g, "detail", c.detail, wide, LineLook { font: kit.markdown.plain_font(), ink })
             if !c.folder.is_empty() {
                 let font = kit.Text.Subheadline.weight(ui.FACE_MONO)
                 card_line(mut v, g, "folder", c.folder, wide, LineLook { font, ink: g.p.secondary, cut: .Middle })
@@ -77,7 +77,7 @@ fn draw_card(mut v: ui.View<Msg>, g: Ground, r: RowArt, c: Card) {
     }
     v.end(move card)
     // The box of a symbol is a little larger than the symbol, so it has its place and not one in the row.
-    Glyph { symbol: c.symbol, ink: Ink.Secondary.color(g.p) }.draw(mut v, "icon", CARD_PAD, CARD_EDGE)
+    kit.Glyph { symbol: c.symbol, ink: kit.markdown.Ink.Secondary.color(g.p) }.draw(mut v, "icon", CARD_PAD, CARD_EDGE)
     v.end(move at)
 }
 /// The buttons, each with its width.
@@ -104,9 +104,9 @@ priv fn card_line(mut v: ui.View<Msg>, g: Ground, key: str, value: str, w: f32, 
         card_line(mut v, g, key, value.replace("\n", " "), w, look)
         return
     }
-    let short = cut_to(mut v, value, look.font, w, look.cut)
+    let short = kit.cut_to(mut v, value, look.font, w, look.cut)
     let line = v.open_stack(key, ui.Box { w: .Fixed(w), h: .Fixed(CARD_LINE) })
-    put_text(mut v, or_whole(short, value), 0.0, 15.0, w, look.font, look.ink)
+    kit.put_text(mut v, kit.or_whole(short, value), 0.0, 15.0, w, look.font, look.ink)
     v.describe(ui.READ_ONLY, value)
     v.end(move line)
     words_tip(mut v, g, key, value)

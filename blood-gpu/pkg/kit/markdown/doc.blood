@@ -1,11 +1,11 @@
-/// A message ready to lay out: its plain text, and blocks of styled pieces that point into it.
-/// Making one needs no view, so a message handler can prepare rows before they are seen.
-namespace kit.transcript
+/// A text ready to lay out: its plain words, and blocks of styled pieces that point into them.
+/// Making one needs no view, so a message handler can prepare texts before they are seen.
+namespace kit.markdown
 
 /// Bytes `start..end` of the document, wrapped together: a paragraph, a table cell or a code block.
-pub struct Piece { pub start: u32, pub end: u32, priv spans: Vec<ui.RichSpan> = [], priv hash: u64 = 0 }
+struct Piece { start: u32, end: u32, spans: Vec<ui.RichSpan> = [], hash: u64 = 0 }
 
-@derive(Eq) pub enum BlockKind {
+@derive(Eq) enum BlockKind {
     Prose { size: f32 }
     Code { title: str }
     /// What a tool printed.
@@ -15,25 +15,25 @@ pub struct Piece { pub start: u32, pub end: u32, priv spans: Vec<ui.RichSpan> = 
     Table { columns: Vec<text.CellAlignment> }
     Rule
 }
-pub struct Block {
-    pub kind: BlockKind
+struct Block {
+    kind: BlockKind
     /// Its pieces, `first..last` of the document's. A table has one per cell, row by row.
-    priv first: u64
-    priv last: u64
-    priv before: f32 = 0.0
-    priv indent: f32 = 0.0
-    priv quote: u64 = 0
+    first: u64
+    last: u64
+    before: f32 = 0.0
+    indent: f32 = 0.0
+    quote: u64 = 0
     /// The level of a heading, or 0.
-    priv heading: u64 = 0
-    priv marker: str = ""
-    priv marker_x: f32 = 0.0
+    heading: u64 = 0
+    marker: str = ""
+    marker_x: f32 = 0.0
 }
 
-pub struct Doc {
-    pub text: str = ""
-    pub blocks: Vec<Block> = []
-    priv pieces: Vec<Piece> = []
-    pub links: Vec<str> = []
+struct Doc {
+    text: str = ""
+    blocks: Vec<Block> = []
+    pieces: Vec<Piece> = []
+    links: Vec<str> = []
 }
 
 /// Where UTF-16 units, which the Markdown parser counts in, fall in the bytes. Plain ASCII needs no table.
@@ -72,7 +72,7 @@ struct Reader {
     linked: Option<u64> = .None
 }
 
-pub fn Doc.markdown(source: str) -> Doc {
+fn Doc.markdown(source: str) -> Doc {
     let parsed = text.MarkdownDocument.parse(source)
     let r = Reader { units: Units.of(parsed.text) }
     r.doc.text = parsed.text.clone()
@@ -91,7 +91,7 @@ pub fn Doc.markdown(source: str) -> Doc {
 }
 
 /// Text without any markup, such as what a person sent.
-pub fn Doc.plain(value: str) -> Doc {
+fn Doc.plain(value: str) -> Doc {
     let d = Doc { text: value.clone() }
     d.push_piece(0, value.len(), [ui.RichSpan { end: value.len().to_u32(), font: plain_font() }])
     d.blocks.push(Block { kind: .Prose(kit.BODY), first: 0, last: 1 })
@@ -112,7 +112,7 @@ fn Doc.add_detail(mut d: Doc, value: str) {
 }
 
 /// Appends another document's blocks after the text so far.
-pub fn Doc.add(mut d: Doc, move other: Doc) {
+fn Doc.add(mut d: Doc, move other: Doc) {
     if !d.text.is_empty() { d.text.push("\n") }
     let shift = d.text.len().to_u32()
     let first = d.pieces.len()

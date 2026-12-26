@@ -14,9 +14,10 @@ priv fn click(mut d: kit.testing.Desk<Talk, Msg>, row: u64, at: u32, clicks: u32
         for shown in plan.rows {
             if shown.row != row { continue }
             let doc = shown.doc(d.page.view)
-            let .Some(on) = shown.line_of(doc, Caret { pos: Pos { row, at } }) else { continue }
-            let b: view Body = shown.bodies[on.body]
-            let across = shown.x_at(mut d.scene.slab.v, doc, on, at)
+            let caret = kit.markdown.Caret { pos: kit.markdown.Pos { row, at } }
+            let .Some(on) = shown.laid.line_of(doc, caret) else { continue }
+            let b: view kit.markdown.Body = shown.laid.bodies[on.body]
+            let across = shown.laid.x_at(mut d.scene.slab.v, doc, on, at)
             spot = (plan.f.x + across + 1.0, shown.y + shown.gap + b.y + b.line_top(on.line) + 6.0)
         }
         plan.finish(mut d.scene.slab.v)
@@ -120,25 +121,9 @@ test "the page follows the end that moves, and without a selection the arrows sc
     d.frames(60)
     assert d.page.view.selected_text().is_empty()
     assert (top_of(mut d, 0) ?? 0.0) > low + 100.0
-    d.page.view.deselect()
+    d.page.view.selection = .None
     d.send(.Key { key: .Down, mods: SHIFT })
     assert d.page.view.selection is .None
-}
-
-test "code by itself extends too, and the end of a line that wraps is not the start of the next" {
-    let d = one_row(Row.reply(""))
-    d.page.view = State.code_alone(std.text.repeat("x", 300), "")
-    d.redraw()
-    d.click_at(1.0, 8.0)
-    d.send(.Key { key: .Right, mods: EDGE })
-    let line = d.page.view.selected_text().len()
-    assert line > 20 && line < 300
-    d.send(.Key { key: .Right, mods: EDGE })
-    assert d.page.view.selected_text().len() == line
-    d.send(.Key { key: .Down, mods: SHIFT })
-    assert d.page.view.selected_text().len() == line * 2
-    d.send(.Key { key: .Left, mods: SHIFT })
-    assert d.page.view.selected_text().len() == line * 2 - 1
 }
 
 test "Option with Up and Down goes by paragraph" {
@@ -154,7 +139,7 @@ test "a double click and the keys agree on what a word is" {
         ("main.rs x", "main.rs"), ("snake_case b", "snake_case"), ("don't, no", "don't"), ("foo-bar b", "foo")
         ("https://a.b/c", "https"), ("path/to/file.txt", "path"), ("日本語の", "日本語"), ("한국어b", "한국어")
     ] {
-        assert unit_range(text, 1, .Word) == (0, word.len().to_u32())
+        assert kit.markdown.unit_range(text, 1, .Word) == (0, word.len().to_u32())
         let d = desk_of(State.plain(text, 0.0, 20.0))
         click(mut d, 0, 0, 1)
         assert after(mut d, .Right, WORD) == word
@@ -172,6 +157,6 @@ test "Left goes to the next letter where text runs right to left, as in the comp
 /// Focuses the text, with the caret at byte `at`.
 priv fn hold_at(mut d: kit.testing.Desk<Talk, Msg>, at: u32) {
     hold_focus(mut d)
-    d.page.view.press(Pos { row: 0, at }, 1, false)
+    d.page.view.press(kit.markdown.Pos { row: 0, at }, 1, false)
     d.redraw()
 }
