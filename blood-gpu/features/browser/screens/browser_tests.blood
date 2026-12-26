@@ -2,7 +2,7 @@
 namespace client.browser
 
 priv const W: f32 = 700.0
-priv const H: f32 = 500.0
+priv const H: f32 = 760.0
 const HOME: str = "/Home/sam"
 
 /// One of the two browsers, by its number, and what happened in it.
@@ -355,4 +355,19 @@ test "sharing offers what is chosen, and Open With has the apps for it" {
     let app = s.apps[s.apps.len() - 1].path.clone()
     d.say(Told { at: 1, msg: .OpenWith(app.clone()) })
     assert d.page.disks[0].world.opened == [("$HOME/Documents/Lease.pdf", .Some(app))]
+}
+test "only Backspace with exactly its keys deletes from the list" {
+    let lease = "$HOME/Documents/Lease.pdf"
+    for (mods, goes) in [
+        (ui.Mods { cmd: true, ctrl: true }, false), (ui.Mods { cmd: true, opt: true }, false)
+        (ui.Mods { cmd: true, opt: true, shift: true }, false), (ui.Mods {}, false), (ui.Mods { cmd: true }, true)
+    ] {
+        let d = opened(.List)
+        d.page.disks[0].blocks[1].choose_files([lease.clone()], d.scene.now_ns)
+        d.say(Told { at: 1, msg: .List(.Rows(.Key { key: .Backspace, mods })) })
+        d.frames(6)
+        assert has(d, lease) != goes
+        // Option asks first, because it is for good.
+        assert (d.scene.menus.dialogs.len() > 0) == (mods == ui.Mods { cmd: true, opt: true })
+    }
 }

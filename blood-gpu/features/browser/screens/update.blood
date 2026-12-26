@@ -240,6 +240,12 @@ fn State.on_gallery(mut s: State, move m: kit.gallery.Msg, mut cmds: ui.Cmds<Msg
     if move out is .Some(o) { s.heed_gallery(move o, mut cmds) } else { [] }
 }
 
+/// What Backspace does with exactly these keys held, as in the menus. With any others it does nothing.
+priv fn deletes(mods: ui.Mods) -> Option<Act> {
+    if !mods.cmd || mods.ctrl { return .None }
+    if mods.shift && mods.opt { return .None }
+    if mods.shift { .Some(.EmptyTrash) } else if mods.opt { .Some(.Erase) } else { .Some(.Trash) }
+}
 priv fn State.heed(mut s: State, move out: kit.table.Out, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
     needs { model.browser.Folders, model.browser.Jobs, model.outside.Drags } {
     match move out {
@@ -266,10 +272,11 @@ priv fn State.heed(mut s: State, move out: kit.table.Out, mut cmds: ui.Cmds<Msg>
             cmds.context_menu(move m)
         }
         .Key { key, mods } => {
-            let a: Act = if key is .Enter { .Rename } else if key is .Up { .Enclosing } else if key is .Down {
-                .Open
-            } else if key is .Space { .QuickLook } else if mods.shift { .EmptyTrash } else { .Trash }
-            if !(key is .Backspace) || mods.cmd { cmds.send(.Run(a.id())) }
+            let a: Option<Act> = match key {
+                .Enter => .Some(.Rename), .Up => .Some(.Enclosing), .Down => .Some(.Open), .Space => .Some(.QuickLook)
+                .Backspace => deletes(mods)
+            }
+            if a is .Some(a) { cmds.send(.Run(a.id())) }
         }
     }
     []

@@ -82,7 +82,7 @@ impl ui.App<PageMsg> for Page {
                         s.said.push("${std.text.join([i.clone() for i in s.table.dragged()], " ")} on ${row ?? "all"}")
                     }
                     .Some(.Sprung(row)) => s.said.push("sprung $row")
-                    .Some(.Key { .. }) => s.said.push("key")
+                    .Some(.Key { key, .. }) => s.said.push(if key is .Enter { "enter" } else { "key" })
                     .Some(.HeadMenu(at)) => s.said.push("menu ${at ?? "none"}")
                     _ => {}
                 }
@@ -218,7 +218,12 @@ test "an owner that asks for the keys gets them, and names a row without its end
     let d = page(columns(), Options { asks_keys: true }, 3)
     d.click_at(100.0, HEAD + 10.0)
     d.key(.Enter)
-    assert d.page.said == ["key"] && !d.page.table.is_editing()
+    assert d.page.said == ["enter"] && !d.page.table.is_editing()
+    // Others stay with the table, whatever is held.
+    for key in [ui.KeyIn.Tab, .Escape, .Home, .PageDown, .Char { ch: 'x' }] {
+        d.say(.Table(.Rows(.Key { key, mods: ui.Mods { cmd: true, shift: true } })))
+    }
+    assert d.page.said == ["enter"]
     d.page.table.edit("0", "name", "Lease.pdf", 5, d.scene.now_ns)
     d.redraw()
     d.frames(4)

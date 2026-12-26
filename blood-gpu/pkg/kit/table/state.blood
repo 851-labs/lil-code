@@ -118,7 +118,19 @@ pub enum Out {
     /// Something is held over this row: open it.
     Sprung(str)
     /// See `Options.asks_keys`.
-    Key { key: ui.KeyIn, mods: ui.Mods }
+    Key { key: RowKey, mods: ui.Mods }
+}
+/// The keys that an owner can ask for, and no others.
+@derive(Copy, Eq, Show) pub enum RowKey { Enter, Space, Up, Down, Backspace }
+priv fn State.asked_key(s: State, key: ui.KeyIn, mods: ui.Mods, now: u64) -> Option<RowKey> {
+    if !s.o.asks_keys { return .None }
+    match key {
+        .Enter => .Some(.Enter), .Backspace => .Some(.Backspace)
+        .Space => if s.rows.is_typing(now) { .None } else { .Some(.Space) }
+        .Up => if mods.cmd { .Some(.Up) } else { .None }
+        .Down => if mods.cmd { .Some(.Down) } else { .None }
+        _ => .None
+    }
 }
 
 pub fn State.new(name: str, move columns: Vec<Column>, move o: Options = Options {}) -> State {
@@ -318,9 +330,8 @@ fn State.on_rows<M>(
     let cells = s.o.picks is .Cells
     match act {
         .Side(m) => s.slide.on(m, cmds.now())
-        .Key { key, mods } => if s.o.asks_keys && (key is .Enter | .Backspace
-            || key is .Space && !s.rows.is_typing(cmds.now()) || mods.cmd && key is .Up | .Down) {
-            return .Some(.Key { key, mods })
+        .Key { key, mods } => if s.asked_key(key, mods, cmds.now()) is .Some(asked) {
+            return .Some(.Key { key: asked, mods })
         } else if !cells && key is .Left | .Right {
             s.slide.glide(s.slide.target() + if key is .Right { STEP } else { -STEP }, cmds.now())
             return .None
