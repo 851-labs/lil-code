@@ -234,6 +234,10 @@ test "names leave out what git ignores, and run nothing that the repository name
         std.sys.Fs.remove("$root/gone.txt")?
         std.sys.Fs.write("$root/new.txt", [])?
         assert names(root, GIT) == ([".gitignore", "a.txt", "new.txt", "src/b.txt"], false)
+        std.sys.Fs.write("$root/.gitignore", std.bytes.of_str("${std.sys.Fs.read_text("$root/.gitignore")?}\nleft/\n"))?
+        std.sys.Fs.make_dir_all("$root/left/in")?
+        assert ignored(root, GIT, ["left/in", "src", "left", "none"]) == ["left/in", "left"]
+        assert ignored(root, GIT, ["src"]).is_empty() && ignored(root, [], ["left"]).is_empty()
         assert !std.sys.Fs.exists("$root/ran")?
     }
 }

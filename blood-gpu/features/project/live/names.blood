@@ -1,8 +1,8 @@
 /// All files of a project.
 namespace live.project
 
-/// Where git can be. `/usr/bin/git` isn't here, because it asks to install something when there is none.
-const GIT: [str; 3] = [
+/// Where git can be, for `names`. `/usr/bin/git` isn't here, because it asks to install something when there is none.
+pub const GIT: [str; 3] = [
     "/Library/Developer/CommandLineTools/usr/bin/git", "/Applications/Xcode.app/Contents/Developer/usr/bin/git"
     "/opt/homebrew/bin/git"
 ]
@@ -10,25 +10,34 @@ const GIT: [str; 3] = [
 priv const PATIENCE: u64 = 3_000_000_000
 
 /// The files that git knows or would add, or every file where git has no answer. True when there are more.
-fn names(root: str, programs: [str]) -> (Vec<str>, bool) needs { std.sys.Fs, std.sys.Process } {
+pub fn names(root: str, programs: [str]) -> (Vec<str>, bool) needs { std.sys.Fs, std.sys.Process } {
     let (files, more) = from_git(root, programs) ?? from_folders(root)
     files.sort()
     (files, more)
 }
 priv fn from_git(root: str, programs: [str]) -> Option<(Vec<str>, bool)> needs { std.sys.Fs, std.sys.Process } {
+    let listed = git(root, programs, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?
+    // A project in a folder that git ignores has nothing to say either.
+    if listed.is_empty() { .None } else { .Some(only_files(root, listed)) }
+}
+/// Those of these folders of the project that git leaves out. One with a quote or a line break in its name isn't told.
+pub fn ignored(root: str, programs: [str], folders: [str]) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    let words: Vec<str> = ["-c", "core.quotePath=false", "check-ignore", "--"]
+    for folder in folders { words.push(folder.clone()) }
+    let listed = git(root, programs, words) ?? return []
+    [path.clone() for path in listed.split("\n") if !path.is_empty()]
+}
+priv fn git(root: str, programs: [str], words: [str]) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
     for program in programs {
         if !(std.sys.Fs.exists(program) ?? false) { continue }
         let c = std.sys.command(program)
         // The settings of a repository can name a program for `fsmonitor`. Looking at a project must not run it.
-        for a in ["-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard"] {
-            std.sys.arg(mut c, a)
-        }
+        for a in ["-c", "core.fsmonitor=false"] { std.sys.arg(mut c, a) }
+        for a in words { std.sys.arg(mut c, a) }
         c.cwd = root.clone()
         c.timeout_ns = PATIENCE
         let out = std.sys.Process.run(c) ?? return .None
-        if !(out.status is .Code { code: 0 }) { return .None }
-        // A project in a folder that git ignores has nothing to say either.
-        return if out.stdout.is_empty() { .None } else { .Some(only_files(root, out.stdout)) }
+        return if out.status is .Code { code: 0 } { .Some(out.stdout.clone()) } else { .None }
     }
     .None
 }

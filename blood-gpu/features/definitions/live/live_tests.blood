@@ -1,0 +1,98 @@
+/// Every test has a folder of its own in the temporary directory, and touches nothing else.
+namespace live.definitions
+
+priv fn put(path: str, words: str) needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/") ?? return
+    std.sys.Fs.write(path, std.bytes.of_str(words)) ?? return
+}
+
+test "the live layer of definitions keeps the contract" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-names")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for (path, words) in model.definitions.samples.contract_files() { put("${dir.path()}/$path", words) }
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(NamesLink.new(line))
+        let told = scope {
+            let serving = fork { serve(way) }
+            defer std.tasks.Task.cancel(move serving)
+            provide { Names(held) } {
+                model.definitions.samples.names_story(dir.path()) { => connection.link.Bell.wait() }
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        for i in 0..told.len() { assert told[i] == model.definitions.samples.NAMES_STORY[i] }
+    }
+}
+
+/// Where `b` is in a call of `a.b`, by asking until it is `wanted`, as news of the disk take a moment.
+priv fn until(wanted: str) -> str needs { model.definitions.Service, connection.link.Bell, std.sys.Clock } {
+    let last = "nothing"
+    for _ in 0..200 {
+        let ticket = model.definitions.Service.find(model.definitions.Spot { path: "main.blood", at: 23 })
+        let answer: Option<model.definitions.Event> = .None
+        while answer is .None {
+            for heard in model.definitions.Service.take() {
+                if heard.ticket == ticket { answer = .Some(heard.event.clone()) }
+            }
+            if answer is .None { connection.link.Bell.wait() }
+        }
+        last = match answer {
+            .Some(.Found(a)) => std.text.join(["${p.path}:${p.span.line}" for p in a.places], " ")
+            .Some(.Uses { .. } | .Outdated) | .None => "other"
+        }
+        if last == wanted { return last }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+    last
+}
+/// Changes the project in one way after another, and says where the name was found after each.
+priv fn changes(top: str) -> Vec<str> needs {
+    std.sys.Fs, std.sys.Clock, model.definitions.Service, connection.link.Bell
+} fails { std.sys.IoError } {
+    model.definitions.Service.follow(top)
+    let told: Vec<str> = [until("src/a.blood:1")]
+    put("$top/src/a.blood", "namespace a\n\n\nfn bb() {}")
+    told.push(until("src/a.blood:3"))
+    std.sys.Fs.make_dir_all("$top/deep/er")?
+    std.sys.Fs.rename("$top/src/a.blood", "$top/deep/er/c.blood")?
+    told.push(until("deep/er/c.blood:3"))
+    std.sys.Fs.remove("$top/deep/er/c.blood")?
+    told.push(until(""))
+    // Too large to be written by a person.
+    let long = "namespace a\nfn bb() {}\n${" ".repeat(model.definitions.LARGEST)}"
+    put("$top/src/long.blood", long)
+    put("$top/src/d.blood", "namespace a\nfn bb() {}")
+    told.push(until("src/d.blood:1"))
+    told
+}
+test "what other programs write, move and delete is followed, and a huge file isn't read" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-names")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        put("$top/main.blood", "namespace m\nfn f() { a.bb() }")
+        put("$top/src/a.blood", "namespace a\nfn bb() {}")
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(NamesLink.new(line))
+        let told = scope {
+            let serving = fork { serve(way) }
+            defer std.tasks.Task.cancel(move serving)
+            provide { Names(held) } { try changes(top) }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        assert std.text.join(told?, ", ") == "src/a.blood:1, src/a.blood:3, deep/er/c.blood:3, , src/d.blood:1"
+    }
+}
+test "folders of a build are asked about once" {
+    let r = Room.new("/p", 1)
+    r.folders.insert("src")
+    assert r.minds(["/p/src"]) && r.minds(["/p"]) && r.minds(["/p/out/a"]) && !r.minds(["/p/.git/refs", "/q"])
+    let build = Task { turn: 1, news: .Some(.Folders(["/p/out/a"])) }
+    assert r.strangers(build) == ["out/a"]
+    assert !r.skip(build, ["out/a"]) && !r.minds(["/p/out/a"]) && r.minds(["/p/out/a", "/p/src"])
+    let ours = Task { turn: 1, news: .Some(.Folders(["/p/src"])) }
+    assert r.strangers(ours).is_empty() && r.skip(ours, []) && r.minds(["/p/out/a"])
+}

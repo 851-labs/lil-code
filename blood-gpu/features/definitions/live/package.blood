@@ -1,0 +1,11 @@
+/// The code of a project on this Mac's disk, read in the background for `model.definitions`. It only reads.
+Package {
+    name: "live.definitions"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "core" }, Dep { name: "disk", allow_ffi: true, caps: [.Env, .Fs] }
+        Dep { name: "live.project", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "model.definitions" }, Dep { name: "model.project" }
+    ]
+}
