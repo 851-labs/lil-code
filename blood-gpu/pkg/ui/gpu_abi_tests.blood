@@ -1396,8 +1396,8 @@ test "encode_gpu bumps overlapping base card over text and keeps base and overla
 test "TextRun, IconRun, TriInst, and StrokeInst band encodings round-trip and preserve clips and flags" {
     let fb = ui.engine.FrameBuffers.new()
     let rect = ui.Rect.new(10.0, 20.0, 100.0, 24.0)
-    let zero_r: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
-    let round_r: [f32; 4] = [6.0, 6.0, 6.0, 6.0]
+    let zero_r = ui.engine.ClipCorners {}
+    let round_r = ui.engine.ClipCorners { radii: [6.0, 6.0, 6.0, 6.0] }
     let base_align: u8 = 1u8 | ui.engine.RUN_TRIM_CAP | ui.engine.RUN_ON_DARK
 
     // band == 0 stays byte-identical (no RUN_BANDED, no clip interning).

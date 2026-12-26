@@ -238,11 +238,13 @@ _Static_assert(offsetof(FrameUniforms, frame_ix) == 12, "FrameUniforms.frame_ix:
 typedef struct ClipRect {
     blood_f32x4 rect;
     blood_f32x4 radii;
+    blood_f32x4 bend;
 } ClipRect;
-_Static_assert(sizeof(ClipRect) == 32, "ClipRect: size");
+_Static_assert(sizeof(ClipRect) == 48, "ClipRect: size");
 _Static_assert(_Alignof(ClipRect) == 16, "ClipRect: align");
 _Static_assert(offsetof(ClipRect, rect) == 0, "ClipRect.rect: offset");
 _Static_assert(offsetof(ClipRect, radii) == 16, "ClipRect.radii: offset");
+_Static_assert(offsetof(ClipRect, bend) == 32, "ClipRect.bend: offset");
 
 typedef uint32_t ExternalSource;
 enum { ExternalSource_MetalTexture = 0, ExternalSource_PixelBuffer = 1, ExternalSource_Surface = 2 };

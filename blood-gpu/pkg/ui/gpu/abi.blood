@@ -466,33 +466,59 @@ pub const NO_CLIP: u32 = 0xFFFFFFFFu32
 pub const MAX_CLIPS: u64 = 16_384u64
 
 /// One slot of the GPU clip buffer: `rect` (`x, y, w, h` in points) and per-corner radii
-/// `[tl, tr, br, bl]` in points. 32 bytes, 16-aligned, no padding. An all-zero `rect` clips nothing;
-/// `max(radii) <= 0.01` keeps the exact axis-aligned rectangle fast path.
+/// `[tl, tr, br, bl]` in points. 48 bytes, 16-aligned, no padding. An all-zero `rect` clips nothing;
+/// `max(radii) <= 0.01` keeps the exact axis-aligned rectangle fast path. `bend` is `ClipCorners.bend`.
 @repr(C, nopad) @derive(abi.C, abi.Metal, Copy)
 pub struct ClipRect {
     rect: simd<f32, 4>
     radii: simd<f32, 4>
+    bend: simd<f32, 4>
 }
 
 @budget(max_heap_allocs: 0)
 pub fn clip_rect(r: ui.Rect) -> ui.engine.ClipRect {
-    ui.engine.ClipRect { rect: rect4(r), radii: std.simd.f32x4.from_array([0.0, 0.0, 0.0, 0.0]) }
+    clip_rect_cornered(r, ui.engine.ClipCorners {})
 }
 
 /// Builds a rounded `ClipRect` with per-corner radii `[tl, tr, br, bl]` in points.
 @budget(max_heap_allocs: 0)
 pub fn clip_rect_rounded(r: ui.Rect, tl: f32, tr: f32, br: f32, bl: f32) -> ui.engine.ClipRect {
-    ui.engine.ClipRect {
-        rect: rect4(r)
-        radii: std.simd.f32x4.from_array([ui.nonneg_f32(tl), ui.nonneg_f32(tr), ui.nonneg_f32(br), ui.nonneg_f32(bl)])
-    }
+    clip_rect_cornered(r, ui.engine.ClipCorners { radii: [tl, tr, br, bl] })
 }
 
 /// Builds a rounded `ClipRect` with uniform corner radius `radius` in points.
 @budget(max_heap_allocs: 0)
 pub fn clip_rect_uniform(r: ui.Rect, radius: f32) -> ui.engine.ClipRect {
     let rad = ui.nonneg_f32(radius)
-    ui.engine.ClipRect { rect: rect4(r), radii: std.simd.f32x4.from_array([rad, rad, rad, rad]) }
+    clip_rect_cornered(r, ui.engine.ClipCorners { radii: [rad, rad, rad, rad] })
+}
+
+@budget(max_heap_allocs: 0)
+fn clip_rect_cornered(r: ui.Rect, c: ui.engine.ClipCorners) -> ui.engine.ClipRect {
+    let radii: [f32; 4] = [ui.nonneg_f32(c.radii[0]), ui.nonneg_f32(c.radii[1]), ui.nonneg_f32(c.radii[2]), ui.nonneg_f32(c.radii[3])]
+    ui.engine.ClipRect { rect: rect4(r), radii: std.simd.f32x4.from_array(radii), bend: std.simd.f32x4.from_array(c.bend) }
+}
+
+/// The corners `[tl, tr, br, bl]` of what clips a node. What a squircle holds has to be cut along that squircle: a
+/// round arc takes more away, and the ground of the box shows between its content and its border.
+@derive(Copy)
+struct ClipCorners {
+    /// In points.
+    radii: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    /// How square each corner is: the exponent of its curve, as `sdf_rrect` has it in the shaders. 0 is round.
+    bend: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+}
+
+@inline(always)
+@budget(max_heap_allocs: 0)
+fn ClipCorners.any(c: ClipCorners) -> bool { ui.has_clip_radii(c.radii) }
+
+/// The exponent of a squircle's corner of radius `r` in a box whose shorter side is twice `half`. The same as in
+/// `sdf_rrect`, which makes corners round as the box becomes a pill.
+@budget(max_heap_allocs: 0)
+fn squircle_bend(r: f32, half: f32) -> f32 {
+    if !(r > 1.5 && r < half * 0.95) { return 0.0 }
+    2.7 - 0.7 * std.f32.smoothstep(0.55, 0.95, r / half)
 }
 
 namespace ui

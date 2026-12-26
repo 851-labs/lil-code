@@ -45,17 +45,19 @@ pub fn same_f32x4_bits(a: simd<f32, 4>, b: simd<f32, 4>) -> bool {
 }
 
 fn same_clip_bits(a: ui.engine.ClipRect, b: ui.engine.ClipRect) -> bool {
-    same_f32x4_bits(a.rect, b.rect) && same_f32x4_bits(a.radii, b.radii)
+    same_f32x4_bits(a.rect, b.rect) && same_f32x4_bits(a.radii, b.radii) && same_f32x4_bits(a.bend, b.bend)
 }
 
 @overflow(wrap)
 fn clip_hash(c: ui.engine.ClipRect) -> u64 {
     let r = std.simd.f32x4.to_array(c.rect)
     let q = std.simd.f32x4.to_array(c.radii)
+    let e = std.simd.f32x4.to_array(c.bend)
     let h: u64 = 0x9E37_79B9_7F4A_7C15u64
     for i in 0u64..4u64 {
         h = (h ^ r[i].to_bits().to_u64()) * 0xBF58_476D_1CE4_E5B9u64
         h = (h ^ q[i].to_bits().to_u64()) * 0x94D0_49BB_1331_11EBu64
+        if e[i] != 0.0 { h = (h ^ e[i].to_bits().to_u64()) * 0xBF58_476D_1CE4_E5B9u64 }
     }
     h ^ (h >> 31u64)
 }

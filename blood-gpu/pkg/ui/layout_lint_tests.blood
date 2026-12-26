@@ -463,10 +463,6 @@ test "TestText.fractional measures exact fractional widths, wraps at sub-pixel b
 
 @derive(Copy)
 priv enum AuditCase {
-    SquircleClip
-    SquircleNoClip
-    CircleClip
-    SquircleScroll
     ConcentricBad
     ConcentricGood
     ConcentricPill
@@ -494,37 +490,6 @@ priv fn audit_app_draw(s: AuditApp, mut v: ui.View<u64>) {
     let root_st = v.style(ui.Style { bg: .Some(th.bg) })
     v.col("root", ui.Box { w: .Fixed(200.0), h: .Fixed(120.0), style: root_st }, |mut v| {
         match s.which {
-            .SquircleClip => {
-                let st = v.style(ui.Style {
-                    bg: .Some(th.surface),
-                    corners: .Squircle, radius: 12.0,
-                    clip_children: true,
-                })
-                v.col("box", ui.Box { w: .Fixed(80.0), h: .Fixed(40.0), style: st }, |mut _v| ())
-            }
-            .SquircleNoClip => {
-                let st = v.style(ui.Style {
-                    bg: .Some(th.surface),
-                    corners: .Squircle, radius: 12.0,
-                })
-                v.col("box", ui.Box { w: .Fixed(80.0), h: .Fixed(40.0), style: st }, |mut _v| ())
-            }
-            .CircleClip => {
-                let st = v.style(ui.Style {
-                    bg: .Some(th.surface),
-                    corners: .Rounded, radius: 12.0,
-                    clip_children: true,
-                })
-                v.col("box", ui.Box { w: .Fixed(80.0), h: .Fixed(40.0), style: st }, |mut _v| ())
-            }
-            .SquircleScroll => {
-                let st = v.style(ui.Style {
-                    bg: .Some(th.surface),
-                    corners: .Squircle, radius: 10.0,
-                })
-                let g = v.open_scroll("sc", ui.Box { w: .Fixed(80.0), h: .Fixed(40.0), style: st })
-                v.end(move g)
-            }
             .ConcentricBad => {
                 let outer = v.style(ui.Style {
                     bg: .Some(th.surface),
@@ -647,9 +612,8 @@ priv fn step_audit(which: AuditCase) -> ui.Scene<u64> {
     w
 }
 
-test "SquircleClip, ConcentricRadius, RedundantOverdraw, and FocusInHiddenFade rules" {
+test "ConcentricRadius, RedundantOverdraw, and FocusInHiddenFade rules" {
     assert std.mem.size_of<ui.LayoutLintConfig>() == 64u64
-    assert ui.LayoutRule.SquircleClip.slug() == "squircle_clip"
     assert ui.LayoutRule.ConcentricRadius.slug() == "concentric_radius"
     assert ui.LayoutRule.RedundantOverdraw.slug() == "redundant_overdraw"
     assert ui.LayoutRule.FocusInHiddenFade.slug() == "focus_in_hidden_fade"
@@ -658,15 +622,7 @@ test "SquircleClip, ConcentricRadius, RedundantOverdraw, and FocusInHiddenFade r
     assert ui.LayoutRule.CanvasOverflow.slug() == "canvas_overflow"
 
     let def = ui.LayoutLintConfig {}
-    let off = ui.LayoutLintConfig { flags: ui.LINT_NO_SQUIRCLE_CLIP }
     let strict = ui.LayoutLintConfig.strict()
-
-    // SquircleClip is on by default, flags clip_children and Scroll, ignores unclipped and Rounded.
-    assert find_rule(ui.lint_layout(step_audit(.SquircleClip), def), .SquircleClip) is .Some(_)
-    assert find_rule(ui.lint_layout(step_audit(.SquircleClip), off), .SquircleClip) is .None
-    assert find_rule(ui.lint_layout(step_audit(.SquircleScroll), def), .SquircleClip) is .Some(_)
-    assert find_rule(ui.lint_layout(step_audit(.SquircleNoClip), def), .SquircleClip) is .None
-    assert find_rule(ui.lint_layout(step_audit(.CircleClip), def), .SquircleClip) is .None
 
     // ConcentricRadius is opt-in, flags drift > 1pt, allows concentric and Capsule children.
     let cc = ui.LayoutLintConfig { flags: ui.LINT_CONCENTRIC_RADIUS }
@@ -680,9 +636,6 @@ test "SquircleClip, ConcentricRadius, RedundantOverdraw, and FocusInHiddenFade r
     assert find_rule(ui.lint_layout(step_audit(.OverdrawTwo), strict), .RedundantOverdraw) is .Some(_)
     assert find_rule(ui.lint_layout(step_audit(.OverdrawOne), strict), .RedundantOverdraw) is .None
     assert find_rule(ui.lint_layout(step_audit(.OverdrawAlpha), strict), .RedundantOverdraw) is .None
-
-    // Setting LINT_CONCENTRIC_RADIUS keeps default-on SquircleClip active.
-    assert find_rule(ui.lint_layout(step_audit(.SquircleClip), cc), .SquircleClip) is .Some(_)
 
     // FocusInHiddenFade is opt-in and requires the fade_enter ancestor itself to have alpha <= 0.02.
     let sh = ui.FakeShell {}
@@ -859,18 +812,11 @@ test "lint_contrast and lint_layout_invariance edge cases (same-layer quad, NaN,
     )
     assert out_dup_fifo.len() == 0u64
 
-    // SquircleClip respects shader threshold (rad <= 1.5 and border_w collapsing radius to <= 1.5 are silent).
     let wsq = ui.Scene.open<u64>(16, 100.0, 100.0)
     wsq.prefer(.Instant)
     let _ = wsq.step_with(0u64, mut sh, ui.OutlineText {}, |_s: u64, mut v: ui.View<u64>| {
-        let small = v.style(ui.Style { corners: .Squircle, radius: 1.0, clip_children: true })
-        let bordered = v.style(ui.Style { corners: .Squircle, radius: 8.0, border_w: 7.0, clip_children: true })
-        v.col("root", ui.Box { w: .Fixed(100.0), h: .Fixed(100.0) }, |mut v| {
-            v.col("s", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), style: small }, |mut _v| ())
-            v.col("b", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), style: bordered }, |mut _v| ())
-        })
+        v.col("root", ui.Box { w: .Fixed(100.0), h: .Fixed(100.0) }, |mut _v| ())
     })
-    assert find_rule(ui.lint_layout(wsq, ui.LayoutLintConfig {}), .SquircleClip) is .None
 
     // RedundantOverdraw ignores NaN alpha and out-of-range QUAD_CLIP_INDEX slots.
     let fb = ui.engine.FrameBuffers.empty()
@@ -1919,16 +1865,8 @@ priv fn overlay_canvas_app_draw(_s: OverlayCanvasApp, mut v: ui.View<u64>) {
     v.end(move root)
 }
 
-test "lint_contrast keeps overlay contrast above base canvas and skips near-capsule bordered squircle" {
+test "lint_contrast keeps overlay contrast above base canvas" {
     let sh = ui.FakeShell {}
-    let wnc = ui.Scene.open<u64>(8, 100.0, 40.0)
-    wnc.prefer(.Instant)
-    let _ = wnc.step_with(0u64, mut sh, ui.OutlineText {}, |_s: u64, mut v: ui.View<u64>| {
-        let st = v.style(ui.Style { corners: .Squircle, radius: 19.0, border_w: 1.0, clip_children: true })
-        v.col("root", ui.Box { w: .Fixed(100.0), h: .Fixed(40.0), style: st }, |mut _v| ())
-    })
-    assert find_rule(ui.lint_layout(wnc, ui.LayoutLintConfig {}), .SquircleClip) is .None
-
     let wov = ui.Scene.open<u64>(16, 120.0, 60.0)
     wov.prefer(.Instant)
     let _ = wov.step_with(OverlayCanvasApp {}, mut sh, ui.OutlineText {}, overlay_canvas_app_draw)
@@ -2786,7 +2724,6 @@ priv fn exercise_layout_lint_scene_zero_alloc(
     assert ui.LayoutRule.slug(.DuplicateSiblingKey) == "duplicate_sibling_key"
     assert ui.LayoutRule.slug(.ViewportRead) == "viewport_read"
     assert ui.LayoutRule.slug(.TextBelow6pt) == "text_below_6pt"
-    assert ui.LayoutRule.slug(.SquircleClip) == "squircle_clip"
     assert ui.LayoutRule.slug(.ConcentricRadius) == "concentric_radius"
     assert ui.LayoutRule.slug(.RedundantOverdraw) == "redundant_overdraw"
     assert ui.LayoutRule.slug(.FocusInHiddenFade) == "focus_in_hidden_fade"

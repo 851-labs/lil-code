@@ -8,7 +8,7 @@ pub enum LayoutRule {
     PillPadAsymmetry, RowAlignmentDrift, ContentOverflow, ClipSlice,
     ZeroSizeInteractive, TinyHitTarget, SiblingOverlap, DuplicateSiblingKey,
     ViewportRead, TextBelow6pt,
-    SquircleClip, ConcentricRadius, RedundantOverdraw, FocusInHiddenFade,
+    ConcentricRadius, RedundantOverdraw, FocusInHiddenFade,
     LowContrast, HoverLayoutShift, CanvasOverflow,
     AuditDefect { kind: ui.AuditKind },
 }
@@ -26,7 +26,6 @@ pub fn LayoutRule.slug(r: ui.LayoutRule) -> str {
         ui.LayoutRule.DuplicateSiblingKey => "duplicate_sibling_key"
         ui.LayoutRule.ViewportRead => "viewport_read"
         ui.LayoutRule.TextBelow6pt => "text_below_6pt"
-        ui.LayoutRule.SquircleClip => "squircle_clip"
         ui.LayoutRule.ConcentricRadius => "concentric_radius"
         ui.LayoutRule.RedundantOverdraw => "redundant_overdraw"
         ui.LayoutRule.FocusInHiddenFade => "focus_in_hidden_fade"
@@ -50,8 +49,6 @@ pub const MIN_TEXT_PT: f32 = 6.0
 /// Diagnostic detail emitted by `LayoutRule.ViewportRead`.
 pub const VIEWPORT_READ_DETAIL: str = "View.width()/height()/list() disables synchronous live resize"
 
-/// Flag for `LayoutLintConfig.flags`: disable `LayoutRule.SquircleClip` (on by default when 0).
-pub const LINT_NO_SQUIRCLE_CLIP: u8 = 1u8
 /// Flag for `LayoutLintConfig.flags`: enable `LayoutRule.ConcentricRadius` (opt-in).
 pub const LINT_CONCENTRIC_RADIUS: u8 = 2u8
 /// Flag for `LayoutLintConfig.flags`: enable `LayoutRule.RedundantOverdraw` (on in `.strict()`).
@@ -66,8 +63,7 @@ pub const CONCENTRIC_TOL_PT: f32 = 1.0
 pub const MAX_FULLSCREEN_FILLS: u32 = 1u32
 
 /// Tunable tolerances for `ui.lint_layout` (`viewport` defaults to the window's viewport when zero).
-/// Optional rule bits live in `flags` (`LINT_*`) to keep the struct pinned at 64 bytes; `0` keeps
-/// `SquircleClip` enabled so setting opt-in bits never silently turns it off.
+/// Optional rule bits live in `flags` (`LINT_*`) to keep the struct pinned at 64 bytes.
 @derive(Copy)
 pub struct LayoutLintConfig {
     viewport: ui.Rect = ui.Rect.zero(), theme: ui.tokens.Theme = ui.tokens.Theme.Dark,
@@ -79,7 +75,7 @@ pub struct LayoutLintConfig {
     overflow_tol_pt: f32 = 1.5, overlap_area_tol: f32 = 1.0, min_hit_pt: f32 = 16.0,
 }
 
-/// Strict lint preset enabling `ViewportRead`, `TextBelow6pt`, `SquircleClip`, and `RedundantOverdraw`.
+/// Strict lint preset enabling `ViewportRead`, `TextBelow6pt`, and `RedundantOverdraw`.
 /// `LINT_CONCENTRIC_RADIUS` and `LINT_FOCUS_IN_HIDDEN_FADE` remain opt-in.
 pub fn LayoutLintConfig.strict() -> ui.LayoutLintConfig {
     ui.LayoutLintConfig {
@@ -496,9 +492,6 @@ pub fn lint_layout_frame<Msg>(w: ui.Scene<Msg>, fb: ui.engine.FrameBuffers, cfg:
     }
     ll_check_pills(d, l, s, w.slab.v.fields.view_of(), marks.view_of(), eff_cfg, mut out)
     ll_check_rows_and_leaves(d, l, s, w.slab.v.fields.view_of(), marks.view_of(), eff_cfg, mut out)
-    if (eff_cfg.flags & ui.LINT_NO_SQUIRCLE_CLIP) == 0u8 {
-        ll_check_squircle_clips(d, s, mut out)
-    }
     if (eff_cfg.flags & ui.LINT_CONCENTRIC_RADIUS) != 0u8 {
         ll_check_concentric_radius(d, s, marks.view_of(), mut out)
     }
@@ -551,37 +544,6 @@ priv fn ll_check_canvas_overflow(d: ui.engine.Decl, s: ui.engine.Shown, mut out:
         let detail = "canvas dropped ${rec.dropped} ${unit} past its limit (${ui.canvas.CTX_STROKES} strokes, ${ui.canvas.CTX_TRIS} triangles); split across canvases or use View.tris"
         let rect = s.presented[node]
         ll_push(mut out, .CanvasOverflow, node, node, move detail, rect, rect, rec.dropped.to_f32(), 0.0)
-    }
-}
-
-/// Flags visible clipping nodes (`clip_children`, `Scroll`, or `List`) whose inner clip corners
-/// fall in the shader's active squircle SDF range (`1.5 < rad < min_half * 0.95`), because GPU
-/// `ClipRect` coverage currently clips to a circular arc.
-priv fn ll_check_squircle_clips(d: ui.engine.Decl, s: ui.engine.Shown, mut out: Vec<ui.LayoutFinding>) {
-    let n = d.len()
-    for i in 0..n {
-        if !(s.alpha[i] > 0.02) { continue }
-        let st = s.style[i]
-        if !(st.clip_children || d.kind[i] is ui.engine.Kind.Scroll | ui.engine.Kind.List { at: _ }) { continue }
-        let r = s.presented[i]
-        if !ui.engine.finite_rect(r) || !(r.w > 0.0 && r.h > 0.0) { continue }
-        let (outer_rads, is_sq) = ui.engine.resolve_corners(st, r)
-        if !is_sq { continue }
-        let (inner_r, clip_rads) = ui.engine.inner_clip_box(st, r)
-        if !ui.engine.finite_rect(inner_r) || !(inner_r.w > 0.0 && inner_r.h > 0.0) { continue }
-        let outer_mh = ui.nonneg_f32(std.num.min<f32>(r.w, r.h) * 0.5)
-        let outer_clamped = ll_clamp_radii(outer_rads, r)
-        let clamped = ll_clamp_radii(clip_rads, inner_r)
-        let worst: f32 = 0.0
-        for k in 0u64..4u64 {
-            let rad = clamped[k]
-            if rad > 1.5 && outer_clamped[k] < outer_mh * 0.95 && rad > worst {
-                worst = rad
-            }
-        }
-        if worst > 1.5 {
-            ll_push(mut out, .SquircleClip, i, i, "clipping container with squircle corners clips to a circular arc", r, inner_r, worst, 1.5)
-        }
     }
 }
 
@@ -1491,8 +1453,8 @@ priv fn ll_compute_bands(d: ui.engine.Decl, s: ui.engine.Shown, pal: ui.Theme, t
                     }
                     let tr = ui.Rect.new(run_tr.x + dx, run_tr.y + dy, run_tr.w, run_tr.h)
                     let run_clip = if has_field || is_ml {
-                        let (own, own_r) = ui.engine.clip_rounded_to(clip, s.clip_radii_at(i), at, ui.engine.resolve_corner_radii(st, at))
-                        let zero_r: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+                        let (own, own_r) = ui.engine.clip_rounded_to(clip, s.clip_radii_at(i), at, ui.engine.resolve_clip_corners(st, at))
+                        let zero_r = ui.engine.ClipCorners {}
                         let (rc, _rc_r) = ui.engine.clip_rounded_to(own, own_r, tr0, zero_r)
                         rc
                     } else {

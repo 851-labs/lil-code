@@ -129,10 +129,12 @@ static_assert(__builtin_offsetof(FrameUniforms, frame_ix) == 12, "FrameUniforms.
 struct ClipRect {
     float4 rect;
     float4 radii;
+    float4 bend;
 };
-static_assert(sizeof(ClipRect) == 32, "ClipRect: size");
+static_assert(sizeof(ClipRect) == 48, "ClipRect: size");
 static_assert(alignof(ClipRect) == 16, "ClipRect: align");
 static_assert(__builtin_offsetof(ClipRect, rect) == 0, "ClipRect.rect: offset");
 static_assert(__builtin_offsetof(ClipRect, radii) == 16, "ClipRect.radii: offset");
+static_assert(__builtin_offsetof(ClipRect, bend) == 32, "ClipRect.bend: offset");
 
 #endif

@@ -1391,7 +1391,7 @@ priv fn image_inst_eq(a: ui.engine.ImageInst, b: ui.engine.ImageInst) -> bool {
 }
 
 priv fn clip_rect_eq(a: ui.engine.ClipRect, b: ui.engine.ClipRect) -> bool {
-    same_f32x4(a.rect, b.rect) && same_f32x4(a.radii, b.radii)
+    same_f32x4(a.rect, b.rect) && same_f32x4(a.radii, b.radii) && same_f32x4(a.bend, b.bend)
 }
 
 priv fn assert_fb_parity(a: ui.engine.FrameBuffers, b: ui.engine.FrameBuffers) {

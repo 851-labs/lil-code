@@ -3539,7 +3539,9 @@ static inline bool clip_rect_eq(const ClipRect *a, const ClipRect *b) {
     return a->rect[0] == b->rect[0] && a->rect[1] == b->rect[1] &&
            a->rect[2] == b->rect[2] && a->rect[3] == b->rect[3] &&
            a->radii[0] == b->radii[0] && a->radii[1] == b->radii[1] &&
-           a->radii[2] == b->radii[2] && a->radii[3] == b->radii[3];
+           a->radii[2] == b->radii[2] && a->radii[3] == b->radii[3] &&
+           a->bend[0] == b->bend[0] && a->bend[1] == b->bend[1] &&
+           a->bend[2] == b->bend[2] && a->bend[3] == b->bend[3];
 }
 
 static inline uint32_t clip_rect_hash(const ClipRect *c) {

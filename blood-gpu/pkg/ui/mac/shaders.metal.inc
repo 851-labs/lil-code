@@ -83,6 +83,13 @@ static inline bool clip_reject(float4 c, float2 pt) {
            pt.y < c.y || pt.y >= c.y + c.w;
 }
 
+// How far `v` is from the middle of a corner's curve, along x and y both at least 0. `bend` is the exponent of
+// a squircle, so rings of the same bend around one middle are parallel, and 0 or 2 is a circle.
+static inline float corner_reach(float2 v, float bend) {
+    if (!(bend > 2.0f)) return length(v);
+    return pow(pow(v.x, bend) + pow(v.y, bend), 1.0f / bend);
+}
+
 // Exact 4-corner CSG intersection clip coverage in [0, 1].
 // All-zero rect is unclipped (1.0); max(radii) <= 0.01 keeps the exact AABB fast path (0 or 1).
 // Inherited radii are never shrunk to the sub-rect, avoiding bleed on short lines/nested clips
@@ -103,10 +110,11 @@ static inline float clip_coverage(ClipRect cr, float2 pt, float aa) {
     if (max_r <= 0.01f) return (pt.x < x1 && pt.y < y1) ? 1.0f : 0.0f;
     float2 qbox = float2(max(x0 - pt.x, pt.x - x1), max(y0 - pt.y, pt.y - y1));
     float d = length(max(qbox, float2(0.0f))) + min(max(qbox.x, qbox.y), 0.0f);
-    if (tl > 0.0f && pt.x < x0 + tl && pt.y < y0 + tl) d = max(d, length(pt - float2(x0 + tl, y0 + tl)) - tl);
-    if (tr > 0.0f && pt.x > x1 - tr && pt.y < y0 + tr) d = max(d, length(pt - float2(x1 - tr, y0 + tr)) - tr);
-    if (br > 0.0f && pt.x > x1 - br && pt.y > y1 - br) d = max(d, length(pt - float2(x1 - br, y1 - br)) - br);
-    if (bl > 0.0f && pt.x < x0 + bl && pt.y > y1 - bl) d = max(d, length(pt - float2(x0 + bl, y1 - bl)) - bl);
+    float4 e = cr.bend;
+    if (tl > 0.0f && pt.x < x0 + tl && pt.y < y0 + tl) d = max(d, corner_reach(float2(x0 + tl, y0 + tl) - pt, e.x) - tl);
+    if (tr > 0.0f && pt.x > x1 - tr && pt.y < y0 + tr) d = max(d, corner_reach(float2(pt.x - x1 + tr, y0 + tr - pt.y), e.y) - tr);
+    if (br > 0.0f && pt.x > x1 - br && pt.y > y1 - br) d = max(d, corner_reach(pt - float2(x1 - br, y1 - br), e.z) - br);
+    if (bl > 0.0f && pt.x < x0 + bl && pt.y > y1 - bl) d = max(d, corner_reach(float2(x0 + bl - pt.x, pt.y - y1 + bl), e.w) - bl);
     return clamp(0.5f - d / (2.0f * aa), 0.0f, 1.0f);
 }
 
@@ -174,6 +182,7 @@ static inline float shadow_rounded_box(float2 p, float2 half_size, float r, floa
 
 // Continuous Apple-style squircle SDF: gentle p=2.7 superellipse for cards/panes, blending
 // smoothly to a true circular arc (p=2.0) by rad >= 0.95 * min_half so pills/switches stay round.
+// `squircle_bend` in gpu/abi.blood has the same numbers for what such a box clips.
 static inline float sdf_rrect(float2 p, float2 half_size, float r, bool squircle) {
     float min_half = min(half_size.x, half_size.y);
     float rad = min(r, min_half);
@@ -183,8 +192,7 @@ static inline float sdf_rrect(float2 p, float2 half_size, float r, bool squircle
     if (squircle && rad > 1.5f && rad < min_half * 0.95f && qp.x > 0.0f && qp.y > 0.0f) {
         float ratio = rad / max(min_half, 1e-4f);
         float exp_p = mix(2.7f, 2.0f, smoothstep(0.55f, 0.95f, ratio));
-        float2 u = qp / rad;
-        outer = pow(pow(u.x, exp_p) + pow(u.y, exp_p), 1.0f / exp_p) * rad;
+        outer = corner_reach(qp, exp_p);
     } else {
         outer = length(qp);
     }

@@ -136,7 +136,7 @@ test "gradient drop shadow emits a clear rect behind the gradient with matching 
     let sh = ui.FakeShell {}
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, grad_case_app_draw)
     w.slab.shown.clip[0] = ui.Rect.new(0.0, 0.0, 120.0, 48.0)
-    w.slab.shown.clip_radii[0] = [4.0, 8.0, 12.0, 2.0]
+    w.slab.shown.clip_radii[0] = ui.engine.ClipCorners { radii: [4.0, 8.0, 12.0, 2.0] }
     let fb = ui.engine.FrameBuffers.empty()
     fb.ensure_for(w.slab.v.decl, w.slab.shown)
     ui.engine.encode_gpu(w.slab.v.decl, w.slab.shown, .Dark, mut fb)

@@ -97,6 +97,7 @@ What macOS does decides. We keep our side of a conflict in these places.
 - With a sheet open, keys scroll only what is in it. `Routing.prepare_at` therefore stages `top_modal` without shortcuts too.
 
 **Drawing**
+- What a squircle clips is cut along the inside of its border (`ClipCorners.bend`, `ClipRect.bend`). Upstream cuts a round arc, which leaves the ground bare in the corners, and has a lint rule against it (`SquircleClip`) that we took out.
 - Targets hold encoded sRGB and blend it as it is, as Core Animation does. Upstream blends linear light and corrects its text for that; we don't need its correction.
 - Text has CoreGraphics' weight for its color, so light text is heavier, and each weight has its own glyphs in the atlas. Ascent and descent are whole points.
 - Text moves as a shift from where it rests. Icons are up to 256 pixels.

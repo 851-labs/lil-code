@@ -50,11 +50,13 @@ pub fn clip_to(clip: ui.Rect, area: ui.Rect) -> ui.Rect {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn corner_eff_radius(r: f32, dx: f32, dy: f32) -> f32 {
+priv fn corner_eff_radius(r: f32, bend: f32, dx: f32, dy: f32) -> f32 {
     if !(r > 0.01 && r < 1.0e9) || dx >= r || dy >= r { return 0.0 }
     let rx = r - dx
     let ry = r - dy
     if rx * rx + ry * ry <= r * r { return 0.0 }
+    // Within the squircle, though past the arc.
+    if bend > 2.0 && dx + dy > 0.0 && std.f32.pow(rx / r, bend) + std.f32.pow(ry / r, bend) <= 1.0 { return 0.0 }
     let d = if dx > dy { dx } else { dy }
     if r > d { r - d } else { 0.0 }
 }
@@ -75,8 +77,9 @@ priv fn clamp_own_radii(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn radii_in_subrect(src: ui.Rect, sr: [f32; 4], sub: ui.Rect) -> [f32; 4] {
-    if !ui.has_clip_radii(sr) { return [0.0, 0.0, 0.0, 0.0] }
+priv fn radii_in_subrect(src: ui.Rect, corners: ui.engine.ClipCorners, sub: ui.Rect) -> [f32; 4] {
+    if !corners.any() { return [0.0, 0.0, 0.0, 0.0] }
+    let (sr, bend) = (corners.radii, corners.bend)
     let sx0 = src.x.to_f64()
     let sy0 = src.y.to_f64()
     let sx1 = sx0 + src.w.to_f64()
@@ -90,10 +93,10 @@ priv fn radii_in_subrect(src: ui.Rect, sr: [f32; 4], sub: ui.Rect) -> [f32; 4] {
     let dr = if sx1 > bx1 { (sx1 - bx1).to_f32() } else { 0.0 }
     let db = if sy1 > by1 { (sy1 - by1).to_f32() } else { 0.0 }
     [
-        corner_eff_radius(ui.nonneg_f32(sr[0u64]), dl, dt),
-        corner_eff_radius(ui.nonneg_f32(sr[1u64]), dr, dt),
-        corner_eff_radius(ui.nonneg_f32(sr[2u64]), dr, db),
-        corner_eff_radius(ui.nonneg_f32(sr[3u64]), dl, db),
+        corner_eff_radius(ui.nonneg_f32(sr[0u64]), bend[0u64], dl, dt),
+        corner_eff_radius(ui.nonneg_f32(sr[1u64]), bend[1u64], dr, dt),
+        corner_eff_radius(ui.nonneg_f32(sr[2u64]), bend[2u64], dr, db),
+        corner_eff_radius(ui.nonneg_f32(sr[3u64]), bend[3u64], dl, db),
     ]
 }
 
@@ -108,22 +111,21 @@ priv fn max_f32_pair(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
 /// `ui.authority.rect_holds` evaluate the exact unshrunk parent corner arc (e.g. a short text line
 /// or small nested box inside a large rounded card) and never expand past it.
 @budget(max_heap_allocs: 0)
-pub fn clip_rounded_to(parent: ui.Rect, parent_radii: [f32; 4], area: ui.Rect, area_radii: [f32; 4]) -> (ui.Rect, [f32; 4]) {
+fn clip_rounded_to(parent: ui.Rect, parent_corners: ui.engine.ClipCorners, area: ui.Rect, area_corners: ui.engine.ClipCorners) -> (ui.Rect, ui.engine.ClipCorners) {
     let rect = clip_to(parent, area)
-    if !(rect.w > 0.0 && rect.h > 0.0) { return (rect, [0.0, 0.0, 0.0, 0.0]) }
-    let own = clamp_own_radii(area_radii, area.w, area.h)
+    if !(rect.w > 0.0 && rect.h > 0.0) { return (rect, ui.engine.ClipCorners {}) }
+    let own = ui.engine.ClipCorners { radii: clamp_own_radii(area_corners.radii, area.w, area.h), bend: area_corners.bend }
     if is_no_clip(parent) { return (rect, own) }
-    if !ui.has_clip_radii(parent_radii) && !ui.has_clip_radii(own) {
-        return (rect, [0.0, 0.0, 0.0, 0.0])
-    }
-    let rp = radii_in_subrect(parent, parent_radii, rect)
+    if !parent_corners.any() && !own.any() { return (rect, ui.engine.ClipCorners {}) }
+    let rp = radii_in_subrect(parent, parent_corners, rect)
     let ra = radii_in_subrect(area, own, rect)
-    let out = [
-        max_f32_pair(rp[0u64], ra[0u64]),
-        max_f32_pair(rp[1u64], ra[1u64]),
-        max_f32_pair(rp[2u64], ra[2u64]),
-        max_f32_pair(rp[3u64], ra[3u64]),
-    ]
+    let out = ui.engine.ClipCorners {}
+    for k in 0u64..4u64 {
+        let (bp, ba) = (parent_corners.bend[k], own.bend[k])
+        out.radii[k] = max_f32_pair(rp[k], ra[k])
+        // Of two corners just as large, the rounder one takes away more.
+        out.bend[k] = if !(out.radii[k] > 0.0) { 0.0 } else if rp[k] > ra[k] { bp } else if ra[k] > rp[k] { ba } else { std.num.min<f32>(bp, ba) }
+    }
     (rect, out)
 }
 
@@ -135,22 +137,22 @@ pub fn clip_rounded_to(parent: ui.Rect, parent_radii: [f32; 4], area: ui.Rect, a
 /// Non-finite or non-positive widths leave `rect` unchanged; borders spanning the full width or
 /// height collapse to `empty_clip()` (never `ui.Rect.zero()`, which means unclipped). Outer radii
 /// are clamped to `min(w, h) * 0.5` first, then reduced by `border_w` and clamped at `0.0` for
-/// concentric inner arcs.
+/// concentric inner arcs. The bend stays that of the outer corner, which makes it the inner edge of the ring.
 @budget(max_heap_allocs: 0)
-pub fn inner_clip_box(style: ui.Style, rect: ui.Rect) -> (ui.Rect, [f32; 4]) {
+fn inner_clip_box(style: ui.Style, rect: ui.Rect) -> (ui.Rect, ui.engine.ClipCorners) {
     let bw = ui.nonneg_f32(style.border_w)
     if bw == 0.0 {
-        return (rect, ui.engine.resolve_corner_radii(style, rect))
+        return (rect, ui.engine.resolve_clip_corners(style, rect))
     }
     if !finite_rect(rect) || !(rect.w > 0.0 && rect.h > 0.0) {
-        return (empty_clip(), [0.0, 0.0, 0.0, 0.0])
+        return (empty_clip(), ui.engine.ClipCorners {})
     }
     let bw64 = bw.to_f64()
     let two_bw = bw64 + bw64
     let w64 = rect.w.to_f64() - two_bw
     let h64 = rect.h.to_f64() - two_bw
     if !(w64 > 0.0 && h64 > 0.0) {
-        return (empty_clip(), [0.0, 0.0, 0.0, 0.0])
+        return (empty_clip(), ui.engine.ClipCorners {})
     }
     let ix = (rect.x.to_f64() + bw64).to_f32()
     let iy = (rect.y.to_f64() + bw64).to_f32()
@@ -158,16 +160,17 @@ pub fn inner_clip_box(style: ui.Style, rect: ui.Rect) -> (ui.Rect, [f32; 4]) {
     let ih = h64.to_f32()
     let inner = ui.Rect { x: ix, y: iy, w: iw, h: ih }
     if !finite_rect(inner) || !(inner.w > 0.0 && inner.h > 0.0) {
-        return (empty_clip(), [0.0, 0.0, 0.0, 0.0])
+        return (empty_clip(), ui.engine.ClipCorners {})
     }
-    let own_r = clamp_own_radii(ui.engine.resolve_corner_radii(style, rect), rect.w, rect.h)
+    let outer = ui.engine.resolve_clip_corners(style, rect)
+    let own_r = clamp_own_radii(outer.radii, rect.w, rect.h)
     let inner_r: [f32; 4] = [
         ui.nonneg_f32(own_r[0u64] - bw),
         ui.nonneg_f32(own_r[1u64] - bw),
         ui.nonneg_f32(own_r[2u64] - bw),
         ui.nonneg_f32(own_r[3u64] - bw),
     ]
-    (inner, inner_r)
+    (inner, ui.engine.ClipCorners { radii: inner_r, bend: outer.bend })
 }
 
 priv const PARENT_CACHE_CAP: u64 = 32u64
@@ -182,7 +185,7 @@ priv struct ParentCache {
     ry: f32 = 0.0
     alpha: f32 = 1.0
     clip: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    radii: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    radii: ui.engine.ClipCorners = ui.engine.ClipCorners {}
 }
 
 @budget(max_heap_allocs: 0)
@@ -394,7 +397,7 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
         let p_ry: f32 = 0.0
         let p_alpha: f32 = 1.0
         let p_clip = ui.Rect.zero()
-        let p_clip_radii: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+        let p_clip_radii = ui.engine.ClipCorners {}
         if p_node != ui.NO_NODE {
             if p_sp > 0u64 && p_stack[p_sp - 1u64].node == p_node {
                 let pc = p_stack[p_sp - 1u64]
@@ -616,7 +619,7 @@ priv fn emit_canvas_rec(decl: ui.engine.Decl, rec: ui.canvas.Rec, t_ns: u64, nod
             let (inner, own_r) = inner_clip_box(shown.style[node], at)
             clip_rounded_to(shown.clip[node], base_r, inner, own_r)
         } else {
-            clip_rounded_to(shown.clip[node], base_r, at, [0.0, 0.0, 0.0, 0.0])
+            clip_rounded_to(shown.clip[node], base_r, at, ui.engine.ClipCorners {})
         }
     } else {
         (shown.clip[node], base_r)
@@ -638,9 +641,9 @@ priv fn emit_canvas_rec(decl: ui.engine.Decl, rec: ui.canvas.Rec, t_ns: u64, nod
             let (eff, eff_r) = if no_local {
                 (clip, clip_r)
             } else if !finite_rect(local) || !(local.w > 0.0 && local.h > 0.0) {
-                (empty_clip(), [0.0f32, 0.0, 0.0, 0.0])
+                (empty_clip(), ui.engine.ClipCorners {})
             } else {
-                clip_rounded_to(clip, clip_r, ui.Rect { x: local.x + at.x, y: local.y + at.y, w: local.w, h: local.h }, [0.0, 0.0, 0.0, 0.0])
+                clip_rounded_to(clip, clip_r, ui.Rect { x: local.x + at.x, y: local.y + at.y, w: local.w, h: local.h }, ui.engine.ClipCorners {})
             }
             if ui.canvas.in_clip(moved, at.x, at.y, eff) {
                 let ix: u32 = if no_local {
@@ -859,8 +862,8 @@ pub fn project_frame(decl: ui.engine.Decl, shown: ui.engine.Shown, mode: Project
                     let overlay = any_overlay && shown.style[i].overlay
                     if backdrop { has_backdrop = true }
                     let cr = shown.clip_radii_at(i)
-                    let hit_clip = if ui.has_clip_radii(cr) { clip } else { ui.Rect.zero() }
-                    let hit_radii = if ui.has_clip_radii(cr) { ui.CornerRadii.from_array(cr) } else { ui.CornerRadii.zero() }
+                    let hit_clip = if cr.any() { clip } else { ui.Rect.zero() }
+                    let hit_radii = if cr.any() { ui.CornerRadii.from_array(cr.radii) } else { ui.CornerRadii.zero() }
                     if interactive && !disabled {
                         let hit_kind = if clickable { ui.engine.Kind.Button } else { k }
                         out.hits.push(ui.engine.Hit { id: shown.id[i], node: i.to_u32(), at: clipped, kind: hit_kind, overlay, blocks: backdrop, clip: hit_clip, clip_radii: hit_radii })

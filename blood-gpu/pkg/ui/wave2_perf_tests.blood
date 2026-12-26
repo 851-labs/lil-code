@@ -21,7 +21,8 @@ fn same_rect_bits(a: ui.Rect, b: ui.Rect) -> bool {
         && a.h.to_bits() == b.h.to_bits()
 }
 
-fn same_radii_bits(a: [f32; 4], b: [f32; 4]) -> bool {
+fn same_radii_bits(x: ui.engine.ClipCorners, y: ui.engine.ClipCorners) -> bool {
+    let (a, b) = (x.radii, y.radii)
     a[0u64].to_bits() == b[0u64].to_bits()
         && a[1u64].to_bits() == b[1u64].to_bits()
         && a[2u64].to_bits() == b[2u64].to_bits()
@@ -35,9 +36,9 @@ fn ref_parent_state(
     shown: ui.engine.Shown,
     p_node: u32,
     t_ns: u64,
-) -> (f32, f32, f32, ui.Rect, [f32; 4]) {
+) -> (f32, f32, f32, ui.Rect, ui.engine.ClipCorners) {
     if p_node == ui.NO_NODE {
-        return (0.0, 0.0, 1.0, ui.Rect.zero(), [0.0, 0.0, 0.0, 0.0])
+        return (0.0, 0.0, 1.0, ui.Rect.zero(), ui.engine.ClipCorners {})
     }
     let p_ix = p_node.to_u64()
     let p_pres = shown.presented[p_ix]

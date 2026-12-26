@@ -121,6 +121,18 @@ fn resolve_corners(st: ui.Style, at: ui.Rect) -> ([f32; 4], bool) {
     (resolve_corner_radii(st, at), squircle)
 }
 
+/// The corners that `st` gives a box at `at`, for what it clips.
+@budget(max_heap_allocs: 0)
+fn resolve_clip_corners(st: ui.Style, at: ui.Rect) -> ui.engine.ClipCorners {
+    let (radii, squircle) = resolve_corners(st, at)
+    let c = ui.engine.ClipCorners { radii }
+    if squircle {
+        let half = capsule_radius(at)
+        for k in 0u64..4u64 { c.bend[k] = squircle_bend(radii[k], half) }
+    }
+    c
+}
+
 @inline(always)
 @budget(max_heap_allocs: 0)
 fn lin_y(c: ui.Color) -> f32 {
@@ -316,7 +328,7 @@ pub fn FrameBuffers.ensure_for(mut fb: FrameBuffers, decl: ui.engine.Decl, shown
     let grad_borders: u64 = 0
     let grad_shadows: u64 = 0
     for i in 0..shown.id.len() {
-        let has_rr = ui.has_clip_radii(shown.clip_radii_at(i))
+        let has_rr = shown.clip_radii_at(i).any()
         if has_rr { rounded_clips += 1 }
         if !has_rr && i < shown.kind.len() && i < shown.clip.len()
             && (shown.kind[i] is ui.engine.Kind.Text | ui.engine.Kind.Button)
@@ -393,8 +405,8 @@ fn resolve_band_clip(raw_ix: u32, cull_clip: ui.Rect) -> ui.Rect {
 /// Interns a rounded `ClipRect` into `fb.clips` through the frame's `ClipIndex` (O(1) per clip),
 /// returning `ui.MAX_CLIPS` on overflow (fail closed).
 @budget(max_heap_allocs: 0)
-priv fn intern_fb_clip(mut fb: FrameBuffers, clip: ui.Rect, radii: [f32; 4]) -> u32 {
-    let cr = ui.engine.clip_rect_rounded(safe_clip(clip), radii[0u64], radii[1u64], radii[2u64], radii[3u64])
+priv fn intern_fb_clip(mut fb: FrameBuffers, clip: ui.Rect, corners: ui.engine.ClipCorners) -> u32 {
+    let cr = ui.engine.clip_rect_cornered(safe_clip(clip), corners)
     fb.clip_index.intern(mut fb.clips, cr)
 }
 
@@ -411,21 +423,21 @@ priv fn clip_slot_band_vec(cix: u32, band: u32, scale: f32, style: u32, scale_y:
 }
 
 @budget(max_heap_allocs: 0)
-fn apply_quad_clip(q: ui.engine.QuadInst, clip: ui.Rect, radii: [f32; 4], mut fb: FrameBuffers) -> ui.engine.QuadInst {
-    if !ui.has_clip_radii(radii) || !(clip.w > 0.0 && clip.h > 0.0) { return q }
-    q.with_clip_ix(intern_fb_clip(mut fb, clip, radii))
+fn apply_quad_clip(q: ui.engine.QuadInst, clip: ui.Rect, corners: ui.engine.ClipCorners, mut fb: FrameBuffers) -> ui.engine.QuadInst {
+    if !corners.any() || !(clip.w > 0.0 && clip.h > 0.0) { return q }
+    q.with_clip_ix(intern_fb_clip(mut fb, clip, corners))
 }
 
 @budget(max_heap_allocs: 0)
-priv fn apply_image_clip(im: ui.engine.ImageInst, clip: ui.Rect, radii: [f32; 4], mut fb: FrameBuffers) -> ui.engine.ImageInst {
-    if !ui.has_clip_radii(radii) || !(clip.w > 0.0 && clip.h > 0.0) { return im }
-    im.with_clip_ix(intern_fb_clip(mut fb, clip, radii))
+priv fn apply_image_clip(im: ui.engine.ImageInst, clip: ui.Rect, corners: ui.engine.ClipCorners, mut fb: FrameBuffers) -> ui.engine.ImageInst {
+    if !corners.any() || !(clip.w > 0.0 && clip.h > 0.0) { return im }
+    im.with_clip_ix(intern_fb_clip(mut fb, clip, corners))
 }
 
 @budget(max_heap_allocs: 0)
-priv fn apply_run_clip(run: ui.engine.TextRun, clip: ui.Rect, radii: [f32; 4], mut fb: FrameBuffers) -> ui.engine.TextRun {
-    if !ui.has_clip_radii(radii) || !(clip.w > 0.0 && clip.h > 0.0) { return run }
-    let cix = intern_fb_clip(mut fb, clip, radii)
+priv fn apply_run_clip(run: ui.engine.TextRun, clip: ui.Rect, corners: ui.engine.ClipCorners, mut fb: FrameBuffers) -> ui.engine.TextRun {
+    if !corners.any() || !(clip.w > 0.0 && clip.h > 0.0) { return run }
+    let cix = intern_fb_clip(mut fb, clip, corners)
     if cix.to_u64() < ui.engine.MAX_CLIPS {
         ui.engine.TextRun { align: run.align | ui.engine.RUN_CLIP_INDEX, clip: clip_slot_vec(cix), ..run }
     } else {
@@ -438,8 +450,8 @@ priv fn apply_run_clip(run: ui.engine.TextRun, clip: ui.Rect, radii: [f32; 4], m
 /// Lane 2 carries horizontal/uniform presentation scale (zero means 1:1); lane 3 carries total
 /// vertical presentation scale when it differs from lane 2 (zero inherits lane 2).
 @budget(max_heap_allocs: 0)
-fn apply_run_clip_and_band(run: ui.engine.TextRun, clip: ui.Rect, radii: [f32; 4], band: u32, mut fb: FrameBuffers, scale: f32 = 1.0, style: u32 = 0u32, scale_y: f32 = 0.0) -> ui.engine.TextRun {
-    let clipped = apply_run_clip(run, clip, radii, mut fb)
+fn apply_run_clip_and_band(run: ui.engine.TextRun, clip: ui.Rect, corners: ui.engine.ClipCorners, band: u32, mut fb: FrameBuffers, scale: f32 = 1.0, style: u32 = 0u32, scale_y: f32 = 0.0) -> ui.engine.TextRun {
+    let clipped = apply_run_clip(run, clip, corners, mut fb)
     let b: u32 = band & ui.engine.MAX_DRAW_BAND
     let sy = if scale_y > 0.0 && std.f32.is_finite(scale_y) { scale_y } else { scale }
     if b == 0u32 && scale == 1.0 && sy == 1.0 && style == 0u32 { return clipped }
@@ -452,7 +464,7 @@ fn apply_run_clip_and_band(run: ui.engine.TextRun, clip: ui.Rect, radii: [f32; 4
         }
     }
     // `apply_run_clip` already failed closed to `empty_clip` on a full rounded-clip table.
-    if ui.has_clip_radii(radii) && clip.w > 0.0 && clip.h > 0.0 {
+    if corners.any() && clip.w > 0.0 && clip.h > 0.0 {
         return clipped
     }
     let sc = safe_clip(clip)
@@ -464,7 +476,7 @@ fn apply_run_clip_and_band(run: ui.engine.TextRun, clip: ui.Rect, radii: [f32; 4
         }
     }
     if !(sc.w > 0.0 && sc.h > 0.0) { return clipped }
-    let cix = intern_fb_clip(mut fb, sc, [0.0, 0.0, 0.0, 0.0])
+    let cix = intern_fb_clip(mut fb, sc, ui.engine.ClipCorners {})
     if cix.to_u64() < ui.engine.MAX_CLIPS {
         ui.engine.TextRun {
             align: clipped.align | ui.engine.RUN_CLIP_INDEX | ui.engine.RUN_BANDED
@@ -477,9 +489,9 @@ fn apply_run_clip_and_band(run: ui.engine.TextRun, clip: ui.Rect, radii: [f32; 4
 }
 
 @budget(max_heap_allocs: 0)
-priv fn apply_icon_clip(ir: ui.engine.IconRun, clip: ui.Rect, radii: [f32; 4], mut fb: FrameBuffers) -> ui.engine.IconRun {
-    if !ui.has_clip_radii(radii) || !(clip.w > 0.0 && clip.h > 0.0) { return ir }
-    let cix = intern_fb_clip(mut fb, clip, radii)
+priv fn apply_icon_clip(ir: ui.engine.IconRun, clip: ui.Rect, corners: ui.engine.ClipCorners, mut fb: FrameBuffers) -> ui.engine.IconRun {
+    if !corners.any() || !(clip.w > 0.0 && clip.h > 0.0) { return ir }
+    let cix = intern_fb_clip(mut fb, clip, corners)
     if cix.to_u64() < ui.engine.MAX_CLIPS {
         ui.engine.IconRun { kind: ir.kind | ui.engine.ICON_CLIP_INDEX, clip: clip_slot_vec(cix), ..ir }
     } else {
@@ -982,7 +994,7 @@ pub fn surface_reach(st: ui.Style, at: ui.Rect, alpha: f32, focus: FocusRing, bo
 @inline
 @budget(max_heap_allocs: 0)
 priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_btn: bool,
-    keep_clear: bool, at: ui.Rect, clip: ui.Rect, clip_r: [f32; 4], alpha: f32, mut bands: DrawBands, mut fb: FrameBuffers, state: u8 = 0u8) -> bool {
+    keep_clear: bool, at: ui.Rect, clip: ui.Rect, clip_r: ui.engine.ClipCorners, alpha: f32, mut bands: DrawBands, mut fb: FrameBuffers, state: u8 = 0u8) -> bool {
     // Zero-area or NaN bounds paint nothing (prevents 1 px squircle AA hairlines and bogus band/glass bits).
     if !(at.w > 0.0 && at.h > 0.0) { return false }
     let focus = shown.focus_anchor.to_u64() == i
@@ -1128,7 +1140,7 @@ priv fn icon_band_for(mut bands: DrawBands, overlay: bool, at: ui.Rect, clip: ui
 }
 
 @budget(max_heap_allocs: 0)
-priv fn emit_icon(spec: ui.IconSpec, at: ui.Rect, clip: ui.Rect, ic_r: [f32; 4], st: ui.Style, state: u8,
+priv fn emit_icon(spec: ui.IconSpec, at: ui.Rect, clip: ui.Rect, ic_r: ui.engine.ClipCorners, st: ui.Style, state: u8,
     alpha: f32, off: u32, len: u32, theme: ui.tokens.Theme, mut bands: DrawBands, mut fb: FrameBuffers) {
     // Prewarm is a request for a future frame. One with a size stands for a picture, which is only
     // painted once it comes near.
@@ -1419,8 +1431,8 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
             }
             // A field's text is clipped to its own rounded box, then to its text rect.
             let (run_clip, run_r) = if has_field || is_ml_field || was_field {
-                let (own, own_r) = ui.engine.clip_rounded_to(clip, clip_r, at, resolve_corner_radii(shown.style[i], at))
-                ui.engine.clip_rounded_to(own, own_r, tr, [0.0, 0.0, 0.0, 0.0])
+                let (own, own_r) = ui.engine.clip_rounded_to(clip, clip_r, at, resolve_clip_corners(shown.style[i], at))
+                ui.engine.clip_rounded_to(own, own_r, tr, ui.engine.ClipCorners {})
             } else { (clip, clip_r) }
             let base_align: u8 = if wide_field { 0u8 } else { align_code(al_enum) }
             let bg_lin = if live {
@@ -1594,8 +1606,8 @@ pub fn encode_gpu(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens
     for ci in 0..clip_n {
         let sc = safe_clip(shown.clips[ci])
         let sr = shown.clip_slot_radii_at(ci)
-        if ui.has_clip_radii(sr) && sc.w > 0.0 && sc.h > 0.0 {
-            fb.clips.push(ui.engine.clip_rect_rounded(sc, sr[0u64], sr[1u64], sr[2u64], sr[3u64]))
+        if sr.any() && sc.w > 0.0 && sc.h > 0.0 {
+            fb.clips.push(ui.engine.clip_rect_cornered(sc, sr))
         } else {
             fb.clips.push(ui.engine.clip_rect(sc))
         }

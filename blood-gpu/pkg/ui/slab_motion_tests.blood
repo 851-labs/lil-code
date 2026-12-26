@@ -2327,7 +2327,7 @@ priv fn push_motion_probe_shown_row(
     shown.presented.push(rect)
     shown.scales.push(scale)
     shown.clip.push(ui.Rect.zero())
-    shown.clip_radii.push([0.0, 0.0, 0.0, 0.0])
+    shown.clip_radii.push(ui.engine.ClipCorners {})
     shown.alpha.push(alpha)
     shown.state.push(0)
     shown.style.push(style)

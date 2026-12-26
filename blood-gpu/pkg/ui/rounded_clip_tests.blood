@@ -1,4 +1,4 @@
-/// Regression tests for the 32-byte rounded-rect `ClipRect` ABI, conservative nested clip
+/// Regression tests for the 48-byte rounded-rect `ClipRect` ABI, conservative nested clip
 /// intersection, rounded-clip pointer hit-testing, `build-shaders.sh --check`, iOS flag masking,
 /// `tools/ui-preview/build.sh` companion-package staging, and live headless Metal clipping.
 namespace ui.rounded_clip_tests
@@ -44,33 +44,33 @@ priv fn run_cmd(argv: Vec<str>) -> std.sys.Output needs { std.sys.Process } fail
 }
 
 test "rounded_clip_abi_nested_hit_and_metal" {
-    // 1. ClipRect ABI size/alignment (32 B, 16-aligned) + exact derived headers.
-    assert std.mem.size_of<ui.engine.ClipRect>() == 32u64
+    // 1. ClipRect ABI size/alignment (48 B, 16-aligned) + exact derived headers.
+    assert std.mem.size_of<ui.engine.ClipRect>() == 48u64
     assert std.mem.align_of<ui.engine.ClipRect>() == 16u64
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio, ui.WindowHost } {
         let c_hdr: str = std.sys.Fs.read_text("pkg/ui/mac/ui_types.h")?
         let m_hdr: str = std.sys.Fs.read_text("pkg/ui/mac/ui_types.metal.inc")?
         assert c_hdr == ui.engine.abi_c_header()
         assert m_hdr == ui.engine.abi_metal_header()
-        assert c_hdr.contains("_Static_assert(sizeof(ClipRect) == 32, \"ClipRect: size\");")
+        assert c_hdr.contains("_Static_assert(sizeof(ClipRect) == 48, \"ClipRect: size\");")
         assert c_hdr.contains("_Static_assert(_Alignof(ClipRect) == 16, \"ClipRect: align\");")
         assert c_hdr.contains("_Static_assert(offsetof(ClipRect, radii) == 16, \"ClipRect.radii: offset\");")
-        assert m_hdr.contains("static_assert(sizeof(ClipRect) == 32, \"ClipRect: size\");")
+        assert m_hdr.contains("static_assert(sizeof(ClipRect) == 48, \"ClipRect: size\");")
 
         // 3. Nested clip intersection: never expands past parent AABB or parent rounded arc.
         let parent_r = ui.Rect.new(10.0, 10.0, 100.0, 100.0)
-        let (same_c, same_rad) = ui.engine.clip_rounded_to(parent_r, [20.0, 20.0, 20.0, 20.0], ui.Rect.new(10.0, 10.0, 100.0, 100.0), [8.0, 28.0, 0.0, 10.0])
+        let (same_c, same_rad) = ui.engine.clip_rounded_to(parent_r, ui.engine.ClipCorners { radii: [20.0, 20.0, 20.0, 20.0] }, ui.Rect.new(10.0, 10.0, 100.0, 100.0), ui.engine.ClipCorners { radii: [8.0, 28.0, 0.0, 10.0] })
         assert same_c == parent_r
-        assert same_rad[0u64] == 20.0 && same_rad[1u64] == 28.0 && same_rad[2u64] == 20.0 && same_rad[3u64] == 20.0
+        assert same_rad.radii[0u64] == 20.0 && same_rad.radii[1u64] == 28.0 && same_rad.radii[2u64] == 20.0 && same_rad.radii[3u64] == 20.0
         // Inset child corner inside parent arc (12, 12 from (10,10): (20-12)^2 + (20-12)^2 = 128 <= 400) -> 0.
-        let (in_c, in_rad) = ui.engine.clip_rounded_to(parent_r, [20.0, 0.0, 0.0, 0.0], ui.Rect.new(22.0, 22.0, 60.0, 60.0), [0.0, 0.0, 0.0, 0.0])
-        assert in_c == ui.Rect.new(22.0, 22.0, 60.0, 60.0) && in_rad[0u64] == 0.0
+        let (in_c, in_rad) = ui.engine.clip_rounded_to(parent_r, ui.engine.ClipCorners { radii: [20.0, 0.0, 0.0, 0.0] }, ui.Rect.new(22.0, 22.0, 60.0, 60.0), ui.engine.ClipCorners {})
+        assert in_c == ui.Rect.new(22.0, 22.0, 60.0, 60.0) && in_rad.radii[0u64] == 0.0
         // Slightly inset child (dx=4, dy=0) tightens conservatively to r - 4 = 16.
-        let (edge_c, edge_rad) = ui.engine.clip_rounded_to(parent_r, [20.0, 0.0, 0.0, 0.0], ui.Rect.new(14.0, 10.0, 80.0, 80.0), [0.0, 0.0, 0.0, 0.0])
-        assert edge_c == ui.Rect.new(14.0, 10.0, 80.0, 80.0) && edge_rad[0u64] == 16.0
+        let (edge_c, edge_rad) = ui.engine.clip_rounded_to(parent_r, ui.engine.ClipCorners { radii: [20.0, 0.0, 0.0, 0.0] }, ui.Rect.new(14.0, 10.0, 80.0, 80.0), ui.engine.ClipCorners {})
+        assert edge_c == ui.Rect.new(14.0, 10.0, 80.0, 80.0) && edge_rad.radii[0u64] == 16.0
         // Child cannot escape parent AABB.
-        let (clamped_c, clamped_rad) = ui.engine.clip_rounded_to(parent_r, [20.0, 20.0, 20.0, 20.0], ui.Rect.new(0.0, 0.0, 200.0, 200.0), [0.0, 0.0, 0.0, 0.0])
-        assert clamped_c == parent_r && clamped_rad[0u64] == 20.0
+        let (clamped_c, clamped_rad) = ui.engine.clip_rounded_to(parent_r, ui.engine.ClipCorners { radii: [20.0, 20.0, 20.0, 20.0] }, ui.Rect.new(0.0, 0.0, 200.0, 200.0), ui.engine.ClipCorners {})
+        assert clamped_c == parent_r && clamped_rad.radii[0u64] == 20.0
 
         // 4. Rounded-clip hit-testing (uniform radius = 20 and asymmetric [24, 0, 24, 0]).
         let app = ClipApp { radius: 20.0, use_asym: false }
@@ -179,10 +179,10 @@ test "rounded_clip_abi_nested_hit_and_metal" {
         let bad_mid = px_rgba(px, 120u64, 60u64, 60u64)
         assert bad_mid.3 == 0u8
         // 5d. Round 2: unshrunk nested 10x10 inside 100x100 (r_tl=40) -> (8,8) clipped to 0 alpha.
-        let (nest_r, nest_rad) = ui.engine.clip_rounded_to(ui.Rect.new(0.0, 0.0, 100.0, 100.0), [40.0, 0.0, 0.0, 0.0], ui.Rect.new(0.0, 0.0, 10.0, 10.0), [0.0, 0.0, 0.0, 0.0])
-        assert nest_r == ui.Rect.new(0.0, 0.0, 10.0, 10.0) && nest_rad[0u64] == 40.0
+        let (nest_r, nest_rad) = ui.engine.clip_rounded_to(ui.Rect.new(0.0, 0.0, 100.0, 100.0), ui.engine.ClipCorners { radii: [40.0, 0.0, 0.0, 0.0] }, ui.Rect.new(0.0, 0.0, 10.0, 10.0), ui.engine.ClipCorners {})
+        assert nest_r == ui.Rect.new(0.0, 0.0, 10.0, 10.0) && nest_rad.radii[0u64] == 40.0
         gsh.core.fb.clear()
-        gsh.core.fb.clips.push(ui.engine.clip_rect_rounded(nest_r, nest_rad[0u64], nest_rad[1u64], nest_rad[2u64], nest_rad[3u64]))
+        gsh.core.fb.clips.push(ui.engine.clip_rect_rounded(nest_r, nest_rad.radii[0u64], nest_rad.radii[1u64], nest_rad.radii[2u64], nest_rad.radii[3u64]))
         gsh.core.fb.quads.push(ui.engine.quad(nest_r, nest_r, ui.engine.QUAD_RECT, 0u32, 0.0, 0.0, bright, ui.Color.clear(), 0.0, 0.0, 0.0, 1.0).with_clip_ix(0u32))
         let _ = gsh.flush_offscreen(empty_txt, ui.engine.FrameKind.Paint, false)
         assert read_frame(mut gsh, mut px, nbytes) == nbytes
@@ -190,10 +190,10 @@ test "rounded_clip_abi_nested_hit_and_metal" {
         assert nest_8_8.3 == 0u8
 
         // 5e. Round 2: top 200x16 text-run sub-rect inside 200x100 (r_tl=24) keeps r_tl=24; (3,8) clipped.
-        let (line_r, line_rad) = ui.engine.clip_rounded_to(ui.Rect.new(0.0, 0.0, 200.0, 100.0), [24.0, 0.0, 0.0, 0.0], ui.Rect.new(0.0, 0.0, 200.0, 16.0), [0.0, 0.0, 0.0, 0.0])
-        assert line_r == ui.Rect.new(0.0, 0.0, 200.0, 16.0) && line_rad[0u64] == 24.0
+        let (line_r, line_rad) = ui.engine.clip_rounded_to(ui.Rect.new(0.0, 0.0, 200.0, 100.0), ui.engine.ClipCorners { radii: [24.0, 0.0, 0.0, 0.0] }, ui.Rect.new(0.0, 0.0, 200.0, 16.0), ui.engine.ClipCorners {})
+        assert line_r == ui.Rect.new(0.0, 0.0, 200.0, 16.0) && line_rad.radii[0u64] == 24.0
         gsh.core.fb.clear()
-        gsh.core.fb.clips.push(ui.engine.clip_rect_rounded(line_r, line_rad[0u64], 0.0, 0.0, 0.0))
+        gsh.core.fb.clips.push(ui.engine.clip_rect_rounded(line_r, line_rad.radii[0u64], 0.0, 0.0, 0.0))
         gsh.core.fb.quads.push(ui.engine.quad(line_r, line_r, ui.engine.QUAD_RECT, 0u32, 0.0, 0.0, bright, ui.Color.clear(), 0.0, 0.0, 0.0, 1.0).with_clip_ix(0u32))
         let _ = gsh.flush_offscreen(empty_txt, ui.engine.FrameKind.Paint, false)
         assert read_frame(mut gsh, mut px, nbytes) == nbytes
@@ -224,6 +224,7 @@ test "rounded_clip_abi_nested_hit_and_metal" {
         gsh.core.fb.clips.push(ui.engine.ClipRect {
             rect: std.simd.f32x4.from_array([0.0, 0.0, 80.0, 80.0])
             radii: std.simd.f32x4.from_array([inf_f, -5.0, nan_f, 0.0])
+            bend: std.simd.f32x4.from_array([0.0, 0.0, 0.0, 0.0])
         })
         gsh.core.fb.quads.push(ui.engine.quad(r80, r80, ui.engine.QUAD_RECT, 0u32, 0.0, 0.0, bright, ui.Color.clear(), 0.0, 0.0, 0.0, 1.0).with_clip_ix(0u32))
         let _ = gsh.flush_offscreen(empty_txt, ui.engine.FrameKind.Paint, false)
@@ -363,10 +364,10 @@ test "round2_audit_frame_panes_indexed_clips_picking_and_live_box" {
     assert out_oob.len() == 0u64
 
     // 2. Picking & own-vs-inherited radius clamping (including +inf / -5 / NaN safety).
-    let (_, own_clamped) = ui.engine.clip_rounded_to(ui.Rect.zero(), [0.0, 0.0, 0.0, 0.0], ui.Rect.new(0.0, 0.0, 80.0, 30.0), [29.0, 0.0, 0.0, 0.0])
-    assert own_clamped[0u64] == 15.0
-    let (_, inh_kept) = ui.engine.clip_rounded_to(ui.Rect.new(0.0, 0.0, 100.0, 100.0), [29.0, 0.0, 0.0, 0.0], ui.Rect.new(0.0, 0.0, 80.0, 30.0), [0.0, 0.0, 0.0, 0.0])
-    assert inh_kept[0u64] == 29.0
+    let (_, own_clamped) = ui.engine.clip_rounded_to(ui.Rect.zero(), ui.engine.ClipCorners {}, ui.Rect.new(0.0, 0.0, 80.0, 30.0), ui.engine.ClipCorners { radii: [29.0, 0.0, 0.0, 0.0] })
+    assert own_clamped.radii[0u64] == 15.0
+    let (_, inh_kept) = ui.engine.clip_rounded_to(ui.Rect.new(0.0, 0.0, 100.0, 100.0), ui.engine.ClipCorners { radii: [29.0, 0.0, 0.0, 0.0] }, ui.Rect.new(0.0, 0.0, 80.0, 30.0), ui.engine.ClipCorners {})
+    assert inh_kept.radii[0u64] == 29.0
 
     let tgt = pick_target(42u64)
     let rt_nest = ui.authority.RouteTable { stamp: ui.authority.Stamp { window: 1, rev: 1 } }
@@ -382,8 +383,8 @@ test "round2_audit_frame_panes_indexed_clips_picking_and_live_box" {
     let zero_f: f32 = 0.0
     let inf_f: f32 = 1.0 / zero_f
     let nan_f: f32 = zero_f / zero_f
-    let (_, nf_rad) = ui.engine.clip_rounded_to(ui.Rect.new(0.0, 0.0, 100.0, 100.0), [inf_f, -5.0, nan_f, 0.0], ui.Rect.new(0.0, 0.0, 50.0, 50.0), [0.0, 0.0, 0.0, 0.0])
-    assert nf_rad[0u64] == 0.0 && nf_rad[1u64] == 0.0 && nf_rad[2u64] == 0.0 && nf_rad[3u64] == 0.0
+    let (_, nf_rad) = ui.engine.clip_rounded_to(ui.Rect.new(0.0, 0.0, 100.0, 100.0), ui.engine.ClipCorners { radii: [inf_f, -5.0, nan_f, 0.0] }, ui.Rect.new(0.0, 0.0, 50.0, 50.0), ui.engine.ClipCorners {})
+    assert nf_rad.radii[0u64] == 0.0 && nf_rad.radii[1u64] == 0.0 && nf_rad.radii[2u64] == 0.0 && nf_rad.radii[3u64] == 0.0
     let rt_nf = ui.authority.RouteTable { stamp: ui.authority.Stamp { window: 1, rev: 1 } }
     rt_nf.rows.push(ui.authority.Region { x: 0.0, y: 0.0, w: 80.0, h: 80.0, target: .Some(tgt), r_tl: inf_f, r_tr: -5.0, r_br: nan_f })
     assert ui.authority.pick(rt_nf, .Control, 5.0, 5.0) is .Some(_)
@@ -482,7 +483,7 @@ fn step_border_clip(app: BorderClipApp) -> BorderClipSnap {
     let btn_ix = (w.slab.v.decl.find(ui.key("root").child("card").child("btn")) ?? 0u32).to_u64()
     let rec = w.slab.shown.lives[0u64]
     let cv_r: [f32; 4] = if rec.clip_ix != ui.engine.NO_CLIP {
-        w.slab.shown.clip_slot_radii_at(rec.clip_ix.to_u64())
+        w.slab.shown.clip_slot_radii_at(rec.clip_ix.to_u64()).radii
     } else {
         [0.0, 0.0, 0.0, 0.0]
     }
@@ -493,7 +494,7 @@ fn step_border_clip(app: BorderClipApp) -> BorderClipSnap {
     BorderClipSnap {
         pres: w.slab.shown.presented[card_ix]
         clip: w.slab.shown.clip[btn_ix]
-        radii: w.slab.shown.clip_radii_at(btn_ix)
+        radii: w.slab.shown.clip_radii_at(btn_ix).radii
         btn_pres: w.slab.shown.presented[btn_ix]
         cv: rec
         cv_r
@@ -707,7 +708,7 @@ test "clip_children, scroll, canvas self-clip, and a11y inset clip box and radii
     // Nested bordered container intersects outer (2,2,76,76) r=8 with inner (4,4,32,72) r=2.
     let leaf_ix = (wh.slab.v.decl.find(ui.key("root").child("card").child("inner").child("leaf")) ?? 0u32).to_u64()
     assert wh.slab.shown.clip[leaf_ix] == ui.Rect.new(4.0, 4.0, 32.0, 72.0)
-    let lr = wh.slab.shown.clip_radii_at(leaf_ix)
+    let lr = wh.slab.shown.clip_radii_at(leaf_ix).radii
     assert lr[0u64] == 6.0 && lr[1u64] == 2.0 && lr[2u64] == 2.0 && lr[3u64] == 6.0
 
     // 2. Sharp (r == 0) and small-radius (r < bw) clamp inner radii cleanly to 0.0;
@@ -743,7 +744,7 @@ test "clip_children, scroll, canvas self-clip, and a11y inset clip box and radii
     let sh_col = step_border_clip(BorderClipApp { border_w: 15.0, radius: 10.0, card_w: 80.0, card_h: 30.0 })
     assert sh_col.clip == ui.engine.empty_clip() && !ui.engine.is_no_clip(sh_col.clip)
     let (z_in, z_r) = ui.engine.inner_clip_box(ui.Style { border_w: 2.0, radius: 4.0 }, ui.Rect.new(-2.0, -2.0, 4.0, 4.0))
-    assert z_in == ui.engine.empty_clip() && !ui.engine.is_no_clip(z_in) && z_r[0u64] == 0.0
+    assert z_in == ui.engine.empty_clip() && !ui.engine.is_no_clip(z_in) && z_r.radii[0u64] == 0.0
 
     // 5. GPU encoding normalizes +Inf border_w to 0.0 (matching clipping) and caps huge finite widths to f16 max.
     let we0 = ui.Scene.open<u64>(16, 120.0, 80.0)
@@ -1115,4 +1116,99 @@ test "clip index operations perform zero heap allocations" {
     exercise_clip_index_zero_alloc(
         mut index, mut tiny_index, mut clips, mut tiny_clips, mut full_clips,
     )
+}
+
+@derive(Copy, Eq)
+priv enum BarKind { None, Fill, Frost, Glass }
+
+@derive(Copy)
+priv struct Framed {
+    corners: ui.CornerShape
+    border: f32 = 1.0
+    bar: BarKind = .None
+}
+
+/// A white frame on gray. With a bar the frame itself is black and a white bar lies over all of it, so black in a corner
+/// is ground that the bar left bare.
+priv fn framed_draw(s: Framed, mut v: ui.View<u64>) {
+    let gray = ui.Color.from_rgb(0x808080, 1.0)
+    let white = ui.Color.from_rgb(0xFFFFFF, 1.0)
+    let ground = if s.bar == .None { white } else { ui.Color.from_rgb(0x000000, 1.0) }
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(10.0), style: v.style(ui.Style { bg: .Some(gray) }) }) { mut v =>
+        let frame = ui.Style {
+            bg: .Some(ground), border: .Some(gray), border_w: s.border, corners: s.corners, radius: 16.0, clip_children: true
+        }
+        v.stack("frame", ui.Box { w: .Fixed(80.0), h: .Fixed(80.0), style: v.style(frame) }) { mut v =>
+            let bar = match s.bar {
+                .None => { return }
+                .Fill => ui.Style { bg: .Some(white) }
+                .Frost => ui.Style { bg: .Some(white.with_alpha(0.95)), frost: 1.0 }
+                .Glass => ui.Style { bg: .Some(white.with_alpha(0.95)), overlay: true, glass: .Surface }
+            }
+            v.col("bar", ui.Box { w: .Fill, h: .Fill, style: v.style(bar) }, |mut _v| ())
+        }
+    }
+}
+
+priv fn framed_pixels(s: Framed, scale: ui.BackingScale) -> Vec<u8> needs { ui.WindowHost } {
+    let sh = ui.Window.open(100.0, 100.0, "corner", .Light, ui.SurfaceMode.Headless { scale })
+    defer sh.close()
+    let w = ui.Scene.new<u64>(100.0, 100.0)
+    let kind = w.step_host_with(s, mut sh, framed_draw)
+    let _ = sh.present_offscreen(mut w, kind, false)
+    let side: u64 = if scale is .Retina2x { 200 } else { 100 }
+    let n = side * side * 4
+    let px: buf<u8> = std.buf.filled<u8>(n, 0u8)
+    { let dst: [u8] = std.buf.slice_mut<u8>(mut px, 0, n); assert sh.read_pixels(mut dst) == n }
+    [px.get(i * 4 + 1) for i in 0..side * side]
+}
+
+/// How far the pixel that differs most is from the same frame without a bar, of 255.
+priv fn bar_differs(s: Framed, scale: ui.BackingScale) -> i32 needs { ui.WindowHost } {
+    let plain = framed_pixels(Framed { bar: .None, ..s }, scale)
+    let barred = framed_pixels(s, scale)
+    let most: i32 = 0
+    for i in 0..plain.len() { most = std.num.max<i32>(most, (plain[i].to_i32() - barred[i].to_i32()).abs()) }
+    most
+}
+
+test "a bar fills the corners of a squircle up to its border, as it does round ones" {
+    if std.os.target_os() != 1u8 { return }
+    provide { ui.WindowHost } {
+        let scales: [ui.BackingScale; 2] = [.Scale1x, .Retina2x]
+        let bars: [BarKind; 3] = [.Fill, .Frost, .Glass]
+        let borders: [f32; 3] = [0.0, 1.0, 3.0]
+        for scale in scales {
+            for bar in bars {
+                for border in borders {
+                    // Along any edge half a pixel of the ground shines through. A bare corner would differ by 255.
+                    let round = bar_differs(Framed { corners: .Rounded, border, bar }, scale)
+                    let square = bar_differs(Framed { corners: .Squircle, border, bar }, scale)
+                    assert round < 64
+                    assert square <= round + 8
+                }
+            }
+        }
+    }
+}
+
+test "what a squircle clips has the bend of its outer corner, and none where the corner is round" {
+    let at = ui.Rect.new(0.0, 0.0, 80.0, 80.0)
+    let st = ui.Style { corners: .Squircle, radius: 16.0, border_w: 3.0 }
+    let (inner, c) = ui.engine.inner_clip_box(st, at)
+    assert inner == ui.Rect.new(3.0, 3.0, 74.0, 74.0)
+    let bend = ui.engine.squircle_bend(16.0, 40.0)
+    assert bend > 2.0 && bend <= 2.7
+    for k in 0..4u64 { assert c.radii[k] == 13.0 && c.bend[k] == bend }
+    let (_, plain) = ui.engine.inner_clip_box(ui.Style { corners: .Rounded, ..st }, at)
+    assert plain.radii[0] == 13.0 && plain.bend[0] == 0.0
+    // Small corners and pills are round in the shader too.
+    assert ui.engine.squircle_bend(1.5, 40.0) == 0.0 && ui.engine.squircle_bend(39.0, 40.0) == 0.0
+    // A bar at the bottom keeps the two corners it lies in, and only those.
+    let (_, bar) = ui.engine.clip_rounded_to(inner, c, ui.Rect.new(3.0, 47.0, 74.0, 30.0), ui.engine.ClipCorners {})
+    assert bar.radii[0] == 0.0 && bar.bend[0] == 0.0 && bar.radii[2] == 13.0 && bar.bend[2] == bend
+    // Where two corners meet the larger one counts, and of two equal ones the round one.
+    let (_, both) = ui.engine.clip_rounded_to(inner, c, inner, ui.engine.ClipCorners { radii: [20.0, 13.0, 4.0, 0.0] })
+    assert both.radii[0] == 20.0 && both.bend[0] == 0.0 && both.radii[1] == 13.0 && both.bend[1] == 0.0
+    assert both.bend[2] == bend && both.bend[3] == bend
 }

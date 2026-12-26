@@ -399,7 +399,7 @@ fn move_folds(decl: ui.engine.Decl, live_now: u64, mut t: ui.engine.Tracks, anim
     if shown.folds.len() == 0u64 || shown.id.len() == live_now { return }
     let from: u64 = 0u64
     let open = ui.Rect.zero()
-    let square: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let square = ui.engine.ClipCorners {}
     for x in 0u64..shown.folds.len() {
         let f = shown.folds[x]
         if f.root != f.id || f.rides { continue }
@@ -458,7 +458,7 @@ fn move_folds(decl: ui.engine.Decl, live_now: u64, mut t: ui.engine.Tracks, anim
         set_row(mut shown.laid, g, ui.Rect { x: l.x + f.laid_x, y: l.y + f.laid_y, w: shown.laid[g].w, h: shown.laid[g].h })
         set_row(mut shown.presented, g, ui.Rect { x: o.x + f.dx, y: o.y + f.dy, w: size.w, h: size.h })
         let (clip, radii) = clip_rounded_to(shown.clip[root], shown.clip_radii_at(root), o,
-            if f.rides { resolve_corner_radii(shown.style[root], o) } else { square })
+            if f.rides { resolve_clip_corners(shown.style[root], o) } else { square })
         if !same_rect_bits(f.clip, open) {
             let c = ui.Rect { x: o.x + f.clip.x, y: o.y + f.clip.y, w: f.clip.w, h: f.clip.h }
             let (nc, nr) = clip_rounded_to(clip, radii, c, square)

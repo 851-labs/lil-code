@@ -1117,7 +1117,7 @@ priv fn exercise_surface_triangles_zero_alloc(
         node: ui.NO_NODE
         local: zero_rect
         eff: zero_rect
-        eff_r: [0.0, 0.0, 0.0, 0.0]
+        eff_r: ui.engine.ClipCorners {}
         clip_ix: NO_CLIP
     }
 
@@ -1196,7 +1196,7 @@ priv fn exercise_surface_triangles_zero_alloc(
     assert !cache.has_slot
     assert cache.node == 1
     assert cache.eff == ui.Rect.new(0.0, 0.0, 100.0, 100.0)
-    for corner in cache.eff_r {
+    for corner in cache.eff_r.radii {
         assert corner == 8.0
     }
     assert shown.clips.is_empty()

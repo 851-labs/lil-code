@@ -337,11 +337,12 @@ static inline uint32_t ui_stroke_band_end(const StrokeInst *strokes, uint32_t st
     return i;
 }
 
-static inline float ui_clip_corner_eff(float r, float dx, float dy) {
+static inline float ui_clip_corner_eff(float r, float bend, float dx, float dy) {
     if (!(r > 0.01f && r < 1e9f) || dx >= r || dy >= r) return 0.0f;
     float rx = r - dx;
     float ry = r - dy;
     if (rx * rx + ry * ry <= r * r) return 0.0f;
+    if (bend > 2.0f && dx + dy > 0.0f && powf(rx / r, bend) + powf(ry / r, bend) <= 1.0f) return 0.0f;
     float d = dx > dy ? dx : dy;
     return r > d ? (r - d) : 0.0f;
 }
@@ -357,6 +358,7 @@ static inline ClipRect ui_clip_intersect_aabb(ClipRect parent, float x, float y,
     ClipRect out;
     out.rect = (blood_f32x4){ -1.0f, -1.0f, 0.0f, 0.0f };
     out.radii = (blood_f32x4){ 0.0f, 0.0f, 0.0f, 0.0f };
+    out.bend = out.radii;
     if (!isfinite(x) || !isfinite(y) || !isfinite(w) || !isfinite(h) || !(w > 0.0f && h > 0.0f)) {
         return out;
     }
@@ -397,11 +399,12 @@ static inline ClipRect ui_clip_intersect_aabb(ClipRect parent, float x, float y,
     float dt = iy0 > py0 ? (float)((double)iy0 - (double)py0) : 0.0f;
     float dr = px1 > bx1 ? (float)(px1 - bx1) : 0.0f;
     float db = py1 > by1 ? (float)(py1 - by1) : 0.0f;
-    float tl = ui_clip_corner_eff(r0, dl, dt);
-    float tr = ui_clip_corner_eff(r1, dr, dt);
-    float br = ui_clip_corner_eff(r2, dr, db);
-    float bl = ui_clip_corner_eff(r3, dl, db);
+    float tl = ui_clip_corner_eff(r0, parent.bend[0], dl, dt);
+    float tr = ui_clip_corner_eff(r1, parent.bend[1], dr, dt);
+    float br = ui_clip_corner_eff(r2, parent.bend[2], dr, db);
+    float bl = ui_clip_corner_eff(r3, parent.bend[3], dl, db);
     out.radii = (blood_f32x4){ tl, tr, br, bl };
+    for (int i = 0; i < 4; i++) out.bend[i] = out.radii[i] > 0.0f ? parent.bend[i] : 0.0f;
     return out;
 }
 

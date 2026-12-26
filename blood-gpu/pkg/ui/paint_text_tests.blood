@@ -549,7 +549,7 @@ test "emit_paint_texts_at performs zero heap allocations" {
     let decl = Decl.new(2)
     let shown = Shown.new(2)
     let viewport_clip = ui.Rect.new(0.0, 0.0, 300.0, 200.0)
-    let zero_radii: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let zero_radii = ui.engine.ClipCorners {}
     let base_id = ui.key("base")
     let overlay_id = ui.key("overlay")
     let black = ui.paint_text_tests.black()
