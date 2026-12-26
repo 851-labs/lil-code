@@ -242,8 +242,10 @@ priv fn day<Msg>(
         let today = d == c.today
         if o.chosen {
             let fill = if f.front { p.accent } else { p.shade(WELL_BEHIND) }
-            plate(mut v, disc, 13.0, if f.press { p.pushed(fill, 1.0) } else { fill })
-        } else if f.hover || f.press { plate(mut v, disc, 13.0, p.shade(if f.press { WELL } else { CONTROL })) }
+            plate(mut v, disc, p.pill(disc.h), if f.press { p.pushed(fill, 1.0) } else { fill })
+        } else if f.hover || f.press {
+            plate(mut v, disc, p.pill(disc.h), p.shade(if f.press { WELL } else { CONTROL }))
+        }
         touch(mut v, c.write(d, c.long), u, send(.Pick(d)))
         let flags = (if o.enabled { 0u8 } else { ui.DISABLED }) | (if o.chosen { ui.SELECTED } else { 0u8 })
         v.describe(flags, if today { "today" } else { "" })

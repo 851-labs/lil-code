@@ -156,7 +156,7 @@ fn Sidebar.draw_name(s: Sidebar, app: model.window.App, p: kit.Palette, area: ui
     let over = v.style(ui.Style { overlay: true })
     v.stack("name", ui.Box { h: .Fill, pad: ui.Insets { top: y, ..INSET }, style: over }) { mut v =>
         let face = ui.Style {
-            radius: kit.RADIUS_PANEL, squircle: true
+            radius: p.corner(kit.RADIUS_PANEL), squircle: true
             bg: .Some(ui.Color.over_srgb(p.window, p.ink(1.0), if p.dark { 0.06 } else { 0.0 })), shadow_blur: 24.0
             shadow_dy: 4.0, shadow_alpha: 0.2, fade_enter: true, fade_exit: true
         }
