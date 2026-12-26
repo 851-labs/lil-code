@@ -91,6 +91,8 @@ fn Doc.markdown(source: str) -> Doc {
     d.blocks.push(Block { kind: .Rule, first: d.pieces.len(), last: d.pieces.len(), before: 14.0 })
     for i in 0..notes.len() {
         let note = read_markdown(notes[i], .Secondary)
+        // A rule or the address of a link leaves no words. Such a note shows its source, so each has a piece.
+        if note.pieces.is_empty() { note = Doc.note(notes[i]) }
         for b in 0..note.blocks.len() {
             note.blocks[b].note = i + 1
             note.blocks[b].indent += NOTE_IN

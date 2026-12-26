@@ -96,3 +96,58 @@ test "a paragraph that is one known image shows it, and opens it" {
     d.click("A quiet lake")
     assert d.page.asked == .Some(Ask.Picture("ridge-0"))
 }
+
+test "a note without words of its own shows its source" {
+    for note in ["---", "[x]: http://a.b"] {
+        let d = desk_of(State.new("Text[^1] here\n\n[^1]: $note"))
+        d.click("Note 1")
+        d.say(.SelectAll)
+        assert d.page.view.selected() == "Text¹ here\n$note"
+    }
+}
+
+test "an answer draws, selects and copies after every letter of it" {
+    let lake = kit.images.Image { source: "ridge-0", name: "Lake", width: 560, height: 420 }
+    let assets = Assets {}
+    assets.images.insert("a.png", lake)
+    let source = """
+    A[^1] `b`[^two].
+
+    ---
+
+    ![](a.png)
+
+    ![x](a.png)
+
+    | A | B[^1] |
+    |:--|--:|
+    | [l](https://a.b) | |
+
+    - [ ] c
+      1. d
+
+    > # e
+
+    ```sh
+    ls
+    ```
+
+    [^1]: ---
+    [^two]: [x]: http://a.b
+
+        ![](a.png)
+
+        | C |
+        |---|
+    """
+    let d = desk_of(State.new(""))
+    let bytes: [u8] = source
+    for end in 1..source.len() + 1 {
+        if end < bytes.len() && bytes[end] & 0xc0 == 0x80 { continue }
+        d.page.view = State.with(source[0..end].clone(), assets.clone())
+        d.redraw()
+        d.say(.SelectAll)
+        d.say(.Copy(.Markdown))
+        d.redraw()
+    }
+}
