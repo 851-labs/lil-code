@@ -122,6 +122,8 @@ pub enum Msg {
     Chose
     /// A double click, or Return where names aren't edited.
     Opened(str)
+    /// A double click with Command: open it beside what shows, such as in a tab.
+    OpenedBeside(str)
     /// Answer with `cmds.context_menu`. Without a row it is the menu of the column.
     Menu { column: str, row: Option<str> }
     /// Somebody types a name. `State.set_problem` says what is wrong with it, if anything is.
@@ -512,7 +514,7 @@ priv fn State.on_rows<M>(
                 if s.columns[k].rows.picks.count() == 1 { s.begin_rename(name, about(id, row), mut cmds) }
                 return .None
             }
-            .Some(.Opened(move name))
+            if how is .Beside { .Some(.OpenedBeside(move name)) } else { .Some(.Opened(move name)) }
         }
         .Menu(row) => {
             s.trim(k, now)

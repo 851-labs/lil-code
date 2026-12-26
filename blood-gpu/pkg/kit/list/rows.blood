@@ -50,7 +50,8 @@ pub struct Rows {
     gone: bool = false
 }
 
-@derive(Copy, Eq) pub enum How { Pointer, Keys }
+/// `Beside`: a double click with Command, for something that opens in a tab.
+@derive(Copy, Eq) pub enum How { Pointer, Keys, Beside }
 
 pub enum Act {
     /// Draw saw a new size or setting.
@@ -223,6 +224,11 @@ pub fn Rows.on<M>(
             let plain = !mods.cmd && !mods.shift
             let late = plain && clicks < 2 && r.picks.has(row) && r.picks.count() > 1
             r.grab = .Some(Grab { row, x, y, plain, late })
+            if clicks == 2 && mods.cmd && !mods.shift {
+                // The first click may have taken it out.
+                r.picks.only(row)
+                return .Some(.Opened { row, how: .Beside })
+            }
             if clicks == 2 && plain {
                 // Letting go of it isn't a click of its own.
                 r.grab = .Some(Grab { row, x, y, plain: false })

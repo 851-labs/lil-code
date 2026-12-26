@@ -122,6 +122,8 @@ pub enum Msg {
     Chose
     /// A double click, or Return where names aren't edited.
     Opened(str)
+    /// A double click with Command: open it beside what shows, such as in a tab.
+    OpenedBeside(str)
     /// Answer with `cmds.context_menu`. Without an id it is the menu of the gallery.
     Menu(Option<str>)
     /// Somebody types a name. `State.set_problem` says what is wrong with it, if anything is.
@@ -392,6 +394,11 @@ priv fn State.press(
     if i >= s.ids.len() { return .None }
     let plain = !mods.cmd && !mods.shift
     if clicks == 2 && plain { return .Some(.Opened(s.ids[i].clone())) }
+    if clicks == 2 && mods.cmd && !mods.shift {
+        // The first click may have taken it out.
+        s.picks.only(i)
+        return .Some(.OpenedBeside(s.ids[i].clone()))
+    }
     let had = s.picks.has(i)
     let alone = had && s.picks.count() == 1
     let late = plain && had && !alone

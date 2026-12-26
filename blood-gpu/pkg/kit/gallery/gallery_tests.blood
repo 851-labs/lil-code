@@ -39,6 +39,7 @@ impl ui.App<PageMsg> for Page {
             .Gallery(m) => match s.hear(m.clone(), mut c) {
                 .Some(.Carry(m)) => s.carry.on(m.clone(), mut c)
                 .Some(.Opened(id)) => s.said.push("open $id")
+                .Some(.OpenedBeside(id)) => s.said.push("beside $id")
                 .Some(.Menu(id)) => s.said.push("menu ${id ?? "none"}")
                 .Some(.Edited { id, name }) => s.said.push("$id is $name")
                 .Some(.Sprung(id)) => {
@@ -107,6 +108,18 @@ test "a double click opens, in the strip and on the preview, and a right click a
     d.wait(600)
     d.right_click_at(x + STEP, y)
     assert d.page.said == ["open 2", "open 2", "menu 3"] && d.page.gallery.chosen() == ["3"]
+}
+
+test "a double click with Command opens beside, and leaves the picture chosen" {
+    let d = page(12)
+    let (x, y) = at(d, 1)
+    for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP, ui.engine.EV_DOWN, ui.engine.EV_UP] {
+        d.host(ui.engine.HostEvent {
+            kind, mods: ui.engine.mac_mod_bits(ui.Mods { cmd: true }), t_ns: d.scene.now_ns
+            a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32()
+        })
+    }
+    assert d.page.said == ["beside 2"] && d.page.gallery.chosen() == ["2"]
 }
 
 test "a name is edited under the preview" {

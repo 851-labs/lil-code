@@ -104,6 +104,8 @@ pub enum Msg {
     Chose
     /// A double click, Return or Space.
     Opened(str)
+    /// A double click with Command: open it beside what shows, such as in a tab.
+    OpenedBeside(str)
     /// Sort the rows this way and `show` them again.
     Sorted(Sort)
     /// Columns were moved or resized: `State.columns` is worth keeping. After a move, call `Carry.take`.
@@ -359,6 +361,7 @@ fn State.on_rows<M>(
                 s.begin_edit(row, text(row, s.cell), .All, mut cmds)
                 return .None
             }
+            if how is .Beside { return .Some(.OpenedBeside(s.ids[row].clone())) }
             .Some(.Opened(s.ids[row].clone()))
         }
         .Menu(row) => .Some(.Menu(match row { .Some(i) => .Some(s.ids[i].clone()), .None => .None }))

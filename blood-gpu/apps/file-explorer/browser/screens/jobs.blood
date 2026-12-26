@@ -160,6 +160,13 @@ fn State.open(mut s: State, move paths: Vec<str>, mut cmds: ui.Cmds<Msg>) -> Vec
     out
 }
 
+/// A folder opens in a tab that comes to the front.
+fn State.open_beside(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
+    needs { file_explorer.browser.Folders } {
+    if s.opens(path) { return [.Another { at: path.clone(), front: true }] }
+    s.open([path.clone()], mut cmds)
+}
+
 fn State.begin(mut s: State, move work: file_explorer.browser.Work, title: str, then: Then)
     needs { file_explorer.browser.Jobs } {
     s.jobs.push(Job { ticket: file_explorer.browser.Jobs.begin(work), title: title.clone(), then })

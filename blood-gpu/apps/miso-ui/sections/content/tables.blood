@@ -146,7 +146,7 @@ priv fn State.heed(mut s: State, move out: kit.table.Out, mut cmds: ui.Cmds<Msg>
             s.sort(o)
             s.said = if o.down { "The largest come first." } else { "The smallest come first." }
         }
-        .Opened(id) => s.said = "Harvest $id is open."
+        .Opened(id) | .OpenedBeside(id) => s.said = "Harvest $id is open."
         .Arranged { moved } => if moved { let _ = s.carry.take() }
         .Carry(m) => s.carry.on(move m, mut cmds)
         .HeadMenu(_) => {

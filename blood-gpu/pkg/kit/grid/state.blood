@@ -141,6 +141,8 @@ pub enum Msg {
     Chose
     /// A double click, or Return where names aren't edited.
     Opened(str)
+    /// A double click with Command: open it beside what shows, such as in a tab.
+    OpenedBeside(str)
     /// Answer with `cmds.context_menu`. Without a cell it is the menu of the grid.
     Menu(Option<str>)
     /// Somebody types a name. `State.set_problem` says what is wrong with it, if anything is.
@@ -428,6 +430,11 @@ priv fn State.press(
     }
     if cell >= s.ids.len() { return .None }
     if clicks == 2 && plain { return .Some(.Opened(s.ids[cell].clone())) }
+    if clicks == 2 && mods.cmd && !mods.shift {
+        // The first click may have taken it out.
+        s.picks.only(cell)
+        return .Some(.OpenedBeside(s.ids[cell].clone()))
+    }
     let had = s.picks.has(cell)
     let alone = had && s.picks.count() == 1
     let late = plain && had && !alone

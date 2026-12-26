@@ -275,6 +275,7 @@ priv fn State.heed(mut s: State, move out: kit.table.Out, mut cmds: ui.Cmds<Msg>
             s.next = .Nothing
         }
         .Opened(path) => return s.open([move path], mut cmds)
+        .OpenedBeside(path) => return s.open_beside(path, mut cmds)
         .Folded { rows, open, all } => s.fold(rows, open, all)
         .Sorted(o) => if by_called(o.by) is .Some(by) { s.sort(by) }
         .Arranged { moved } => if moved { let _ = s.carry.take() }
@@ -309,6 +310,7 @@ priv fn State.heed_grid(mut s: State, move out: kit.grid.Out, mut cmds: ui.Cmds<
             s.next = .Nothing
         }
         .Opened(path) => return s.open([move path], mut cmds)
+        .OpenedBeside(path) => return s.open_beside(path, mut cmds)
         .Menu(cell) => s.open_menu(cell is .Some(_), mut cmds)
         .Typed { id, name } => {
             let problem = s.name_problem(id, name)

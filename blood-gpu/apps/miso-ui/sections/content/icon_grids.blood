@@ -190,7 +190,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
 priv fn State.heed(mut s: State, board: u64, move out: kit.grid.Out, mut cmds: ui.Cmds<Msg>) {
     match move out {
         .Chose => {}
-        .Opened(id) => s.said = "${s.boards[board].name_of(id)} is open"
+        .Opened(id) | .OpenedBeside(id) => s.said = "${s.boards[board].name_of(id)} is open"
         .Sprung(id) => s.said = "${s.boards[board].name_of(id)} springs open"
         .Menu(id) => {
             if board != GROUPS || id is .None { return }

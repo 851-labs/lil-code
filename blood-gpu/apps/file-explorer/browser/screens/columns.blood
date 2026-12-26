@@ -110,6 +110,7 @@ fn State.heed_columns(mut s: State, move out: kit.columns.Out, mut cmds: ui.Cmds
             s.chose_in_column(cmds.now())
         }
         // A folder is open already.
+        .OpenedBeside(path) => return s.open_beside(path, mut cmds)
         .Opened(path) => if !s.opens(path) { return s.open([move path], mut cmds) }
         .Menu { row, .. } => s.open_menu(row is .Some(_), mut cmds)
         .Typed { id, name } => {

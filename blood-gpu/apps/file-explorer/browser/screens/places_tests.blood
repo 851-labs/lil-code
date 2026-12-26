@@ -77,3 +77,19 @@ test "a step of the path has a menu, and a file at its end has another" {
     let s: view State = d.page.disks[0].blocks[1]
     assert s.spot == .Folder(HOME) && s.chosen() == ["$HOME/Documents"]
 }
+test "a double click with Command opens a folder in a tab of its own, among icons, in a list and in columns" {
+    for look in [file_explorer.views.Look.Icons, .List, .Columns] {
+        let d = opened(look)
+        let r = d.place("Taxes")
+        let (x, y) = (((r.x + r.w / 2.0) * 16.0).to_i32(), ((r.y + r.h / 2.0) * 16.0).to_i32())
+        for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP, ui.engine.EV_DOWN, ui.engine.EV_UP] {
+            d.host(ui.engine.HostEvent {
+                kind, mods: ui.engine.mac_mod_bits(ui.Mods { cmd: true }), a: x, b: y, t_ns: d.scene.now_ns
+            })
+        }
+        d.frames(4)
+        assert d.page.asks == [.Another { at: "$HOME/Documents/Taxes", front: true }]
+        let s: view State = d.page.disks[0].blocks[1]
+        assert s.spot == .Folder("$HOME/Documents") && s.chosen() == ["$HOME/Documents/Taxes"]
+    }
+}
