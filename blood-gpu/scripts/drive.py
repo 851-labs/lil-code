@@ -18,12 +18,12 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FOLDER = pathlib.Path(os.environ.get("TMPDIR") or "/tmp") / "miso-drive"
-APPS = {"code": "code", "pixelbook": "pixelbook", "miso-ui": "miso_ui"}
+APPS = {"code": "code", "pixelbook": "pixelbook", "miso-ui": "miso_ui", "file-explorer": "file_explorer"}
 READY_S, ANSWER_S, STOP_S = 30, 60, 8
 
 HELP = """Runs an app without a window, a Dock icon or a permission, and drives it from separate commands.
 
-  ./b drive start code FOLDER [--name NAME] [flags]   or pixelbook STORY, or miso-ui SECTION
+  ./b drive start code FOLDER [--name NAME] [flags]   or pixelbook STORY, miso-ui SECTION, or file-explorer FOLDER
   ./b drive tree [--json] [--full]      what is there, with a number for every control
   ./b drive do 'press #12' 'type hello' 'key cmd+s'
   ./b drive shot OUT.png                a picture of the window at rest

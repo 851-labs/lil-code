@@ -27,7 +27,7 @@ priv fn symbol_of(l: model.browser.PlaceLook) -> kit.Symbol {
 }
 /// Our places are in the accent color, and what macOS adds is gray.
 priv fn ink_of(at: model.browser.Place) -> kit.navigation.Ink {
-    let .Tag(color) = at.look else { return if at.section is .Top | .Favorites { .Accent } else { .Quiet } }
+    let .Tag(color) = at.look else { return if at.section is .Top | .Favorites { .Accent } else { .Soft } }
     match color {
         .None | .Gray => .Quiet, .Green => .Green, .Purple => .Purple, .Blue => .Blue, .Yellow => .Yellow
         .Red => .Red, .Orange => .Orange

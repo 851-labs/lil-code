@@ -40,7 +40,7 @@ fn Act.facts(a: Act) -> (view str, view str, view str) {
 }
 fn Act.id(a: Act) -> str { "${a.facts().0}" }
 /// Where the files have the keyboard. In a text these keys mean something else.
-const IN_FILES: str = "files"
+pub const IN_FILES: str = "files"
 fn Act.is_for_files(a: Act) -> bool {
     a is .Rename | .Trash | .Undo | .Redo | .Open | .Enclosing | .Erase | .EmptyTrash
 }

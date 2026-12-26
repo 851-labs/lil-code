@@ -271,6 +271,7 @@ priv fn State.around(s: State, cell: u64) -> (f32, f32) {
     (top, std.num.min(r.bottom() + TOP, top + std.num.max(s.held.view, 1.0)))
 }
 
+pub fn State.is_editing(s: State) -> bool { s.edit is .Some(_) }
 /// Edits the name of a cell in its place.
 pub fn State.begin_rename<M>(mut s: State, id: str, item: Item, mut cmds: ui.Cmds<M>) {
     let .Some(cell) = s.find(id) else { return }

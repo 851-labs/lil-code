@@ -12,7 +12,7 @@ namespace kit.navigation
 @derive(Copy, Eq) pub enum Drops { Nowhere, Among, Into }
 
 /// The color of a mark, in whatever look the list is drawn.
-@derive(Copy, Eq) pub enum Ink { Quiet, Accent, Orange, Red, Yellow, Green, Blue, Purple }
+@derive(Copy, Eq) pub enum Ink { Quiet, Soft, Accent, Orange, Red, Yellow, Green, Blue, Purple }
 
 /// What says at the end of a row how things stand: a small dot, or a symbol.
 @derive(Eq) pub enum Indicator { None, Dot(Ink), Symbol { symbol: kit.Symbol, ink: Ink } }
@@ -23,7 +23,8 @@ fn Indicator.symbol(i: Indicator) -> kit.Symbol {
 }
 fn Ink.color(k: Ink, p: kit.Palette) -> ui.Color {
     match k {
-        .Quiet => p.secondary, .Accent => p.accent, .Orange => p.orange, .Red => p.red, .Yellow => p.yellow
+        .Quiet => p.secondary, .Soft => p.label.scale_alpha(0.7), .Accent => p.accent, .Orange => p.orange
+        .Red => p.red, .Yellow => p.yellow
         .Green => p.green, .Blue => p.blue, .Purple => p.purple
     }
 }

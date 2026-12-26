@@ -1,0 +1,77 @@
+/// The menu bar: the window's items around those of the browser that shows.
+namespace file_explorer
+
+/// Gives macOS the menu bar when something in it has changed.
+fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let .Some(i) = s.at(s.shown) else { return }
+    let o = s.tabs[i].browser.offer()
+    let now = "${std.text.join(o.places, " ")} ${s.tabs.len()} ${s.look == .System} ${s.look == .Dark}"
+    for c in o.commands { now.push("\n${c.title} ${c.available} ${c.checked}") }
+    if now == s.bar { return }
+    cmds.menu_bar(s.menus(o))
+    s.bar = move now
+}
+priv fn State.item(s: State, mut m: ui.Menu<Msg>, a: Act) {
+    let c = a.command()
+    if a is .NextTab | .PreviousTab { c.available = s.tabs.len() > 1 }
+    let id = c.id.clone()
+    c.item(mut m, s.map, .Run(move id))
+}
+priv fn State.fill(s: State, o: block.Offer, title: str, mut m: ui.Menu<Msg>) {
+    let texts = !o.places.contains(client.browser.IN_FILES)
+    for one in o.menus {
+        if one.title == title { o.fill(one.entries, mut m, s.map, texts) { move id => .Run(move id) } }
+    }
+}
+priv fn State.menus(s: State, o: block.Offer) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    m.menu("File Explorer") { mut a =>
+        a.standard(.About)
+        a.line()
+        a.standard(.Hide)
+        a.standard(.HideOthers)
+        a.standard(.ShowAll)
+        a.line()
+        s.item(mut a, .Quit)
+        a.app_wide()
+    }
+    m.menu("File") { mut f =>
+        s.item(mut f, .NewTab)
+        s.fill(o, "File", mut f)
+        f.line()
+        s.item(mut f, .CloseTab)
+        s.item(mut f, .CloseWindow)
+    }
+    m.menu("Edit") { mut e =>
+        s.fill(o, "Edit", mut e)
+        e.line()
+        e.standard(.Cut)
+        e.standard(.Copy)
+        e.standard(.Paste)
+        e.standard(.SelectAll)
+    }
+    m.menu("View") { mut w =>
+        s.fill(o, "View", mut w)
+        w.line()
+        w.menu("Appearance") { mut a =>
+            for (look, title) in [
+                (ui.Appearance.System, "Like the Mac"), (ui.Appearance.Light, "Light"), (ui.Appearance.Dark, "Dark")
+            ] {
+                a.item(title, .Look(look))
+                a.checked(look == s.look)
+            }
+        }
+        w.standard(.FullScreen)
+    }
+    m.menu("Go") { mut g => s.fill(o, "Go", mut g) }
+    m.menu("Window") { mut w =>
+        w.standard(.Minimize)
+        w.standard(.Zoom)
+        w.line()
+        s.item(mut w, .PreviousTab)
+        s.item(mut w, .NextTab)
+        w.line()
+        w.standard(.BringAllToFront)
+    }
+    m
+}

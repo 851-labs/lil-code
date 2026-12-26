@@ -26,7 +26,7 @@ priv fn State.symbol(s: State) -> kit.Symbol {
 priv fn State.keyboard(s: State) -> Vec<str> {
     if s.is_writing() { ["text"] } else { [IN_FILES.clone()] }
 }
-priv fn State.is_writing(s: State) -> bool { s.list.is_editing() || s.seeking }
+priv fn State.is_writing(s: State) -> bool { s.list.is_editing() || s.grid.is_editing() || s.seeking }
 
 priv fn State.leave(s: State) -> block.Leave {
     if s.jobs.is_empty() { return .Free }
@@ -103,6 +103,8 @@ fn State.command(s: State, a: Act) -> kit.commands.Command {
     c.group = "Files"
     let place = if a.is_for_files() { IN_FILES } else { "" }
     if !keys.is_empty() { for one in keys.split(", ") { c = c.keys_in(place, one) } }
+    // The files hear this one by themselves.
+    if a is .Rename { for b in mut c.usual { b.listed = true } }
     c.available = s.can(a)
     c.checked = s.holds(a)
     c

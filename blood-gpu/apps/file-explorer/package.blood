@@ -1,0 +1,14 @@
+/// The File Explorer: windows of the file browser, with tabs.
+Package {
+    name: "file_explorer"
+    entry: "file_explorer.main"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }
+        Dep { name: "block", allow_ffi: true }, Dep { name: "replay", allow_ffi: true }
+        Dep { name: "file_pictures", allow_ffi: true }, Dep { name: "model.browser" }
+        Dep { name: "client.browser", allow_ffi: true }
+    ]
+    // For the command line.
+    ffi: Ffi { symbols: [] }
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

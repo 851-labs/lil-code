@@ -13,10 +13,10 @@ priv fn laid(w: f32, counts: [u64], look: Look = Look {}) -> Layout {
 }
 
 test "cells of 64 points stand as in the Finder, 109 by 117" {
-    let l = laid(W, [10])
-    assert l.columns == 4 && l.step.w == 109.0 && (l.step.h - 117.0).abs() <= 1.0
-    let r = l.room(5)
-    assert r.x == SIDE + 109.0 && r.y == TOP + l.step.h
+    let l = laid(669.0, [10])
+    assert l.columns == 6 && (l.step.w - 109.0).abs() <= 0.2 && (l.step.h - 117.0).abs() <= 1.0
+    let r = l.room(7)
+    assert r.x == SIDE + l.step.w && r.y == TOP + l.step.h
     // However narrow it is, there is a column.
     assert laid(20.0, [3]).columns == 1 && laid(0.0, []).count == 0
 }

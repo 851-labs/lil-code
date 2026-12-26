@@ -1,0 +1,58 @@
+/// What the window draws: the browser of the tab that shows, and the tabs if there are several.
+namespace file_explorer
+
+/// The window's three buttons.
+priv const BUTTONS: f32 = 78.0
+priv const SHELF: f32 = kit.strip.HEIGHT + 6.0
+
+/// The window with the frame HUD over it.
+fn framed(s: State, mut v: ui.View<Msg>) {
+    s.tools.frame(Msg.ToggleHud, mut v) { mut v => s.draw(s.tools.palette(v.look()), mut v) }
+}
+fn draw_window(_id: WinId, s: State, mut v: ui.View<Msg>) { framed(s, mut v) }
+fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
+    let title = if s.at(s.shown) is .Some(i) { s.tabs[i].browser.offer().about.title } else { "File Explorer" }
+    let spec = replay.window.spec("File Explorer", s.tools.unseen.size ?? ui.Size { w: WIDE, h: HIGH }, s.look)
+    spec.least = ui.Size { w: 480.0, h: 260.0 }
+    spec.faces = kit.theme_faces()
+    sh.window(.Main, title, move spec, .Run(Act.CloseWindow.command().id))
+    sh.on_open(.Start)
+    sh.on_quit(.Run(Act.Quit.command().id), s.tabs.any({ t => !(t.browser.offer().leave is .Free) }))
+}
+
+fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let (w, h) = (v.vw, v.vh)
+    v.stack("explorer", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        let .Some(i) = s.at(s.shown) else { return }
+        let b: view client.browser.State = s.tabs[i].browser
+        s.strokes.bind(mut v, s.map, b.offer().places) { m => .Key(m) }
+        let several = s.tabs.len() > 1
+        let buttons = if v.look().full_screen { 0.0 } else { BUTTONS }
+        let f = block.Frame { w, h, buttons, shelf: if several { SHELF } else { 0.0 } }
+        let id = s.tabs[i].id
+        v.scope("tab $id", |move m: client.browser.Msg| -> Msg { .In(id, move m) }) { mut v =>
+            b.draw(f, p, mut v)
+            b.draw_over(p, mut v)
+        }
+        if several { kit.place(mut v, "tabs", b.shelf(f)) { mut v => s.draw_tabs(b.shelf(f), p, mut v) } }
+    }
+    let tabs = s.names()
+    s.strip.draw_carried(mut v, s.carry, tabs, p)
+    s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
+}
+priv fn State.names(s: State) -> Vec<kit.strip.Tab> {
+    let out: Vec<kit.strip.Tab> = []
+    for t in s.tabs {
+        let about = t.browser.offer().about
+        out.push(kit.strip.Tab { id: "${t.id}", title: about.title, symbol: about.symbol, help: about.path })
+    }
+    out
+}
+priv fn State.draw_tabs(s: State, r: ui.Rect, p: kit.Palette, mut v: ui.View<Msg>) {
+    let (tabs, shown) = (s.names(), "${s.shown}")
+    let w = std.num.max(1.0, r.w - 14.0)
+    kit.place(mut v, "strip", ui.Rect.new(7.0, 0.0, w, kit.strip.HEIGHT)) { mut v =>
+        let bar = kit.strip.Bar { label: "Tabs", tabs, selected: shown, w, under: .Some(p.content) }
+        kit.strip.draw(mut v, "strip", s.strip, s.carry, bar, p) { move m => .Strip(move m) }
+    }
+}

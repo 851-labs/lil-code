@@ -27,10 +27,10 @@ priv const NAME: f32 = 104.0
 priv const NAME_BESIDE: f32 = 128.0
 /// From a picture to the name beside it.
 const APART: f32 = 4.0
-/// Left and right of all cells.
-const SIDE: f32 = 8.0
+/// Left and right of all cells. Six of them fit into a window of the Finder's usual size.
+const SIDE: f32 = 7.0
 /// Over the first line and under the last.
-const TOP: f32 = 8.0
+const TOP: f32 = 16.0
 const HEADING: f32 = 32.0
 /// The note is this much smaller than the name.
 const NOTE_LESS: f32 = 1.0

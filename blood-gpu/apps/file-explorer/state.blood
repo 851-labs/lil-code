@@ -1,0 +1,71 @@
+/// The window: a browser in each tab, and the commands of the one that shows.
+namespace file_explorer
+
+/// There is one window.
+@derive(Copy, Eq) enum WinId { Main }
+
+/// What the window does itself. The rest is up to the browser that shows.
+@derive(Copy, Eq, std.Variants) enum Act { NewTab, CloseTab, NextTab, PreviousTab, CloseWindow, Quit }
+fn Act.command(a: Act) -> kit.commands.Command {
+    let (id, title, keys) = match a {
+        .NewTab => ("window-new-tab", "New Tab", "cmd+t"), .CloseTab => ("window-close-tab", "Close Tab", "cmd+w")
+        .NextTab => ("window-next-tab", "Show Next Tab", "ctrl+tab, shift+cmd+]")
+        .PreviousTab => ("window-previous-tab", "Show Previous Tab", "ctrl+shift+tab, shift+cmd+[")
+        .CloseWindow => ("window-close", "Close Window", "shift+cmd+w")
+        .Quit => ("window-quit", "Quit File Explorer", "cmd+q")
+    }
+    let c = kit.commands.Command.new(id, title)
+    for one in keys.split(", ") { c = c.keys(one) }
+    c
+}
+fn act_called(id: str) -> Option<Act> {
+    for a in Act.values() { if a.command().id == id { return .Some(a) } }
+    .None
+}
+
+pub enum Msg {
+    Start
+    /// For the browser in the tab with this number.
+    In(u64, client.browser.Msg)
+    /// Answers and news from the services, for all of them.
+    Heard(Vec<model.browser.Heard>)
+    /// A command of the window or of the browser that shows.
+    Run(str), Key(kit.commands.StrokeMsg)
+    Strip(kit.strip.TabMsg), Carry(kit.reorder.CarryMsg)
+    CloseOthers(u64)
+    /// The answer to whether these tabs may close although something is unfinished.
+    Close(Vec<u64>)
+    Look(ui.Appearance), ToggleHud
+}
+
+pub struct Tab { id: u64, browser: client.browser.State }
+
+pub struct State {
+    /// Follows the Mac unless told otherwise.
+    look: ui.Appearance = .System
+    tools: replay.tools.Tools = replay.tools.Tools.new()
+    /// The folder of the command line.
+    first: str = ""
+    clock: model.browser.Clock
+    tabs: Vec<Tab> = []
+    shown: u64 = 0
+    /// The number that the next tab gets.
+    next: u64 = 1
+    strip: kit.strip.Strip = kit.strip.Strip.new()
+    carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    map: kit.commands.Keymap
+    strokes: kit.commands.Strokes = kit.commands.Strokes.new()
+    /// What the menu bar shows.
+    bar: str = ""
+}
+
+fn State.new(clock: model.browser.Clock) -> State {
+    let all = [a.command() for a in Act.values()]
+    // Every browser has the same commands, whatever it shows.
+    for c in client.browser.State.new(.Recents, clock).offer().commands { all.push(c.clone()) }
+    State { clock, map: kit.commands.Keymap.new(all) }
+}
+fn State.at(s: State, id: u64) -> Option<u64> { s.tabs.find_index({ t => t.id == id }) }
+/// How large the Finder opens its windows.
+const WIDE: f32 = 820.0
+const HIGH: f32 = 540.0

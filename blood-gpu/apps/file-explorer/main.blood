@@ -1,0 +1,69 @@
+/// The File Explorer, a window on the files of the Mac. ./b file-explorer [FOLDER]
+/// See docs/TOOLS.md for --light, --dark, --shot and --script.
+namespace file_explorer
+
+const USAGE: str = """
+Usage: file-explorer [FOLDER]
+
+Shows folders, and does with files what the Finder does. For now the files are made up and on no disk: a home at
+/Home/sam with a few of everything.
+--light, --dark, --theme, --hud, --shot and --script are explained in docs/TOOLS.md.
+"""
+
+/// The sample's home, and its day.
+const HOME: str = "/Home/sam"
+priv const TODAY: i64 = 1_798_286_400
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host, ui.WindowHost, ui.ProbeHost, ui.PrivateBoard, replay.drive.Socket, std.os.Libc
+    } {
+        let args = std.os.args()
+        if args.contains("--help") || args.contains("-h") {
+            replay.tools.print(USAGE)
+            return 0
+        }
+        let s = State.new(model.browser.Clock { now: model.browser.Time.at(TODAY) })
+        let problem = configure(mut s, args)
+        if problem.len > 0 {
+            std.sys.Stdio.eprintln("file-explorer: $problem")
+            return 1
+        }
+        if s.tools.open_unseen(std.sys.Env.var("TMPDIR") ?? "/tmp") is .Some(why) {
+            std.sys.Stdio.eprintln("file-explorer: $why")
+            return 1
+        }
+        defer replay.tools.close_unseen()
+        let r = if s.tools.unseen.on {
+            ui.app.Runner.headless<WinId, Msg>(s.tools.unseen.scale)
+        } else { ui.app.Runner.new<WinId, Msg>() }
+        // What the browsers run on is decided here and nowhere else.
+        let held = std.sync.Mutex.new(model.browser.samples.BrowserWorld.sample())
+        provide {
+            model.browser.samples.MockFolders(held), model.browser.samples.MockJobs(held)
+            model.browser.samples.MockErase(held), model.browser.samples.MockOpener(held)
+            model.browser.samples.MockNews(held), file_pictures.Samples
+        } {
+            while r.next(mut s, windows, draw_window, on, |mut s, _id, mut sh, mut w, move t| -> (bool, u64) {
+                turn(mut s, mut sh, mut w, t)
+            }) {}
+            r.close()
+        }
+        let _ = std.sync.Mutex.into_inner(move held)
+        0
+    }
+}
+priv fn turn(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
+    needs {
+        model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.Opener, model.browser.News
+        file_pictures.Service, ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock
+        std.sys.Fs, std.sys.Stdio
+    } {
+    let news = model.browser.News.take()
+    if !news.is_empty() {
+        ui.dispatch_with(mut w, mut s, .Heard(move news), framed, on)
+        return (false, 0)
+    }
+    s.tools.awaits = s.tabs.any({ t => t.browser.is_waiting() })
+    replay.tools.turn(mut s.tools, mut sh, mut w, t)
+}

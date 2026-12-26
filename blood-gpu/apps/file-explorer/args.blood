@@ -1,0 +1,19 @@
+/// The command line.
+namespace file_explorer
+
+/// Reads it into the state. Gives what is wrong with it, or an empty text.
+fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
+    let read = try replay.options.read(mut s.tools, args) { _option, _value => .Unknown }
+    let o = match move read {
+        .Ok(o) => o
+        .Err(problem) => return problem.line()
+    }
+    s.look = o.look
+    if o.pictures { return "it has no approved pictures" }
+    if o.names.len() > 1 { return "one folder at a time" }
+    if !o.names.is_empty() { s.first = o.names[0].clone() }
+    match try o.start(mut s.tools, "", "") {
+        .Ok(_) => ""
+        .Err(problem) => problem.line()
+    }
+}

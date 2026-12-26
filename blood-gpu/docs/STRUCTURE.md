@@ -8,7 +8,7 @@
 | Messages that aren’t sent yet | `features/drafts` |
 | The composer, sending a message, stopping a turn | `features/sending` |
 | What the galleries show instead of a server | `pkg/samples`, and `samples` in each feature’s `model` |
-| The files of the whole Mac, for Miso Files | `features/browser`, and `features/outside` for Quick Look and the clipboard |
+| The files of the whole Mac, for the File Explorer | `features/browser`, and `features/outside` for Quick Look and the clipboard |
 | Conversations | `features/conversation`. The window around them is in `pkg/client`, and its state in `pkg/model` |
 | A control, a color, a font size | `pkg/kit` |
 | What several screens draw alike | `pkg/chrome` |
@@ -103,6 +103,7 @@ A package uses only those below it, and a folder in a package only those after i
 
 | Package | What it is | Uses |
 |---|---|---|
+| `apps/file-explorer` | The File Explorer: a window with a file browser in each tab | `client.browser`, `block`, `replay`, `kit`, `file_pictures`, `model.browser`, `ui` |
 | `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `model`, `model.conversation`, `core`, `model.decisions`, `model.drafts`, `model.sidebar`, `model.accounts`, `model.server`, `client.chrome`, `client.changes`, `client.transcript`, `client.accounts`, `client.server`, `model.settings`, `model.files`, `client.settings`, `client.sidebar`, `client.composer`, `client.samples`, `client.workspace`, `client.shortcuts`, `text`, `ui` |
 | `apps/code` | Miso Code, an editor for the files of one folder | `replay`, `kit`, `live.project`, `model.project`, `disk`, `connection`, `text`, `core`, `ui`, `tree_icons`, `interface_icons` |
 | `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `tree_icons`, `file_icons`, `text`, `ui` |
@@ -136,6 +137,7 @@ A package uses only those below it, and a folder in a package only those after i
 |---|---|
 | `apps/pixelbook` | files, `gallery`, `catalog`, `examples`, `benchmarks`, `stress`, `samples`, `story` |
 | `apps/code` | files |
+| `apps/file-explorer` | files |
 | `apps/miso-ui` | files, `window`, `page`, `sections`, `parts` |
 | `pkg/client` | `demo`, `window`, `setup` |
 | `pkg/kit` | `testing` |

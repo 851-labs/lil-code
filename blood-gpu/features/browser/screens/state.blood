@@ -67,7 +67,7 @@ pub struct State {
     pub grid: kit.grid.State = new_grid()
     pub carry: kit.reorder.Carry = kit.reorder.Carry.new()
     pub path_bar: bool = true
-    pub status_bar: bool = true
+    pub status_bar: bool = false
 
     pub past: model.browser.Past = model.browser.Past.new()
     /// Where the pictures of the files come from.
@@ -99,7 +99,7 @@ pub struct State {
 priv fn new_grid() -> kit.grid.State { kit.grid.State.new("Files", kit.grid.Look {}, kit.grid.Options { empty: "" }) }
 priv fn new_side() -> kit.navigation.State {
     let side = kit.navigation.State.new("Sidebar", top: block.BAR)
-    side.strong = true
+    side.snug = true
     side
 }
 /// As wide as the Finder's.
@@ -125,6 +125,10 @@ pub fn State.like(s: State, at: model.browser.Spot) -> State {
     new.status_bar = s.status_bar
     new
 }
+/// Something was asked for that isn't there yet.
+pub fn State.is_waiting(s: State) -> bool { s.listing is .Some(l) && l.stage is .Coming }
+/// Its files get the keyboard.
+pub fn State.take_keyboard(mut s: State) { s.wants = .Some(.Files) }
 pub fn State.spot(s: State) -> model.browser.Spot { s.spot.clone() }
 
 /// The folder that new things go into. Nothing in a search or the Trash.

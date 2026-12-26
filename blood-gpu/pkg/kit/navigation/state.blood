@@ -31,8 +31,9 @@ pub struct State {
     pub row_actions: bool = true
     /// The arrow keys also stop at headings that fold.
     pub visits_headings: bool = false
-    /// The title of the selected row is heavier, as in the Finder.
-    pub strong: bool = false
+    /// As in the Finder: symbols, words and headings stand closer to the edge, headings lower, and the title of the
+    /// chosen row is heavier.
+    pub snug: bool = false
     /// Changes show at once.
     pub still: bool = false
     /// The corner of the panel under a `Menu` list, for the highlight of its last row.

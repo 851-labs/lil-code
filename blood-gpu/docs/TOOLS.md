@@ -7,6 +7,7 @@
 ./b miso-ui changes --bench   # replay an interaction and print a report as JSON
 ./b pictures [name ...]       # compare sections and stories with the approved pictures
 ./b review [section ...]      # capture sections of Miso UI in every look, into build/review/sheet.png
+./b file-explorer [FOLDER]    # the File Explorer. For now its files are made up, under /Home/sam
 ./b drive start code FOLDER   # run an app without a window and drive it from the command line, see below
 ./b hot [miso-ui] [flags]     # open Pixelbook or Miso UI and load every saved change into it
 python3 scripts/measure.py   # time clean and incremental builds, about a minute
@@ -59,7 +60,7 @@ For agents, and for everybody who wants to try an app without giving up the scre
 ./b drive stop
 ```
 
-`start` takes `code`, `pixelbook` or `miso-ui`, the app's own flags and `--name NAME`. The other commands mean the only app of this checkout, or the one after `--name`. `list` shows all, and `logs` prints what an app wrote to the terminal, also after its end. `stop --all` ends those that `start` started from this checkout. An app that nobody asks for anything ends after 30 minutes. Miso Code keeps its recent projects in a folder of its own that goes with `stop`, unless `--data` names one.
+`start` takes `code`, `file-explorer`, `pixelbook` or `miso-ui`, the app's own flags and `--name NAME`. The other commands mean the only app of this checkout, or the one after `--name`. `list` shows all, and `logs` prints what an app wrote to the terminal, also after its end. `stop --all` ends those that `start` started from this checkout. An app that nobody asks for anything ends after 30 minutes. Miso Code keeps its recent projects in a folder of its own that goes with `stop`, unless `--data` names one.
 
 The tree has a line for each control. Groups that say nothing are left out, and long texts are cut without `--full`.
 

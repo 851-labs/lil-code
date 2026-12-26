@@ -103,7 +103,12 @@ pub fn Offer.fill<Msg: std.Storable>(
     }
 }
 priv fn Offer.item<Msg>(o: Offer, id: str, mut m: ui.Menu<Msg>, map: kit.commands.Keymap, run: |move str| -> Msg) {
-    if o.command(id) is .Some(c) { c.item(mut m, map, run(id.clone())) }
+    let .Some(c) = o.command(id) else { return }
+    // macOS asks the menu bar for a key before anybody else, so a key for another place stays out of it.
+    let here = c.usual.is_empty() || c.usual.any({ b => b.place.is_empty() || o.places.contains(b.place) })
+    if here { return c.item(mut m, map, run(id.clone())) }
+    m.item(c.title, run(id.clone()))
+    m.enabled(c.available)
 }
 priv fn Offer.fill_sub<Msg: std.Storable>(
     o: Offer, move all: Vec<(str, Msg)>, mut m: ui.Menu<Msg>, map: kit.commands.Keymap
