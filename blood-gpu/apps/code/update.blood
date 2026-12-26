@@ -9,6 +9,8 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         if news.is_empty() { break }
         for heard in move news { s.hear(move heard, mut cmds) }
     }
+    let locked = s.is_moving()
+    for f in mut s.project.files { f.text.options.read_only = locked }
     s.show_bar(mut cmds)
     move cmds
 }
@@ -18,7 +20,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs 
         .Start => {
             let _ = model.project.Service.recents()
             s.wants = .Some(s.chooser.focus_id())
-            if !s.first.is_empty() { s.opening = .Some(model.project.Service.open(s.first)) }
+            if !s.first.is_empty() { s.open(s.first.clone(), mut cmds) }
         }
         .Size(w) => {
             s.wide = w
@@ -31,6 +33,9 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs 
             if run is .Some(r) && act_called(r.command) is .Some(act) { s.act(act, mut cmds) }
         }
         .Take => if std.mem.replace(mut s.wants, .None) is .Some(id) { cmds.focus(id) }
+        .Slow(t) => if s.waits_for(.Some(t)) && std.mem.replace(mut s.opening, .None) is .Some(o) {
+            s.opening = .Some(Opening { slow: true, ..o })
+        }
         .Recents(m) => {
             let out = cmds.scope(|move m: kit.list.Msg| -> Msg { .Recents(move m) }) { mut c =>
                 s.chooser.on(move m, mut c)
@@ -126,7 +131,10 @@ priv fn State.in_project(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) ne
             s.project.files[i].take_theirs()
             s.wants = .Some(code_id(path))
         }
-        .SaveAnew(path) => if s.project.at(path) is .Some(i) { s.project.files[i].save(s.project.root) }
+        .SaveAnew(path) => if !s.is_moving() && s.project.at(path) is .Some(i) {
+            s.project.files[i].save(s.project.root)
+        }
+        .SaveCopy(path) => if !s.is_moving() && s.project.at(path) is .Some(i) { s.save_copy(i, 1) }
         .Retry(path) => if s.project.at(path) is .Some(i) { s.project.files[i].ask() }
         _ => {}
     }
@@ -282,7 +290,7 @@ priv fn State.find(mut s: State, path: str, move m: kit.FindMsg, mut cmds: ui.Cm
 priv fn State.hear(mut s: State, move heard: model.project.Heard, mut cmds: ui.Cmds<Msg>)
     needs { model.project.Service } {
     let model.project.Heard { ticket, event } = move heard
-    if event is .Recents(_) || event is .Opened(_) || ticket is .Some(_) && ticket == s.opening {
+    if event is .Recents(_) || event is .Opened(_) || s.waits_for(ticket) {
         s.hear_folder(ticket, move event, mut cmds)
         return
     }
@@ -296,7 +304,8 @@ priv fn State.hear(mut s: State, move heard: model.project.Heard, mut cmds: ui.C
         return
     }
     if s.project.quick.asked == .Some(t) {
-        if event is .Names { files, .. } { s.project.quick.fill(files) }
+        s.project.quick.asked = .None
+        if event is .Names { files, more } { s.project.quick.fill(files, more) }
         return
     }
     if s.project.explorer.hears(t) {
@@ -315,20 +324,48 @@ priv fn State.hear(mut s: State, move heard: model.project.Heard, mut cmds: ui.C
         .Read { contents, stamp, .. } => s.project.files[i].read(move contents, stamp)
         .Picture { width, height, stamp, .. } => s.project.files[i].read_picture(width, height, stamp)
         .Saved { stamp, .. } => {
+            if s.project.files[i].saving is .Some(w) && w.copy > 0 { s.become_copy(i, path) }
             s.project.files[i].saved(s.project.root, stamp)
             s.go_on(mut cmds)
         }
         .Failed { why, .. } => if s.project.files[i].asked == .Some(t) { s.project.files[i].fail_read(why) } else {
+            let copy = match s.project.files[i].saving { .Some(w) => w.copy, .None => 0 }
             s.project.files[i].saving = .None
+            // Something has that name.
+            if why is .Changed && copy > 0 && copy < COPIES && !s.is_moving() {
+                s.save_copy(i, copy + 1)
+                return
+            }
             s.leaving = .None
             // The bar over the text asks what to do then.
-            let news = why is .Changed || why is .Missing && s.project.files[i].disk is .Same
+            let news = copy == 0 && (why is .Changed || why is .Missing && s.project.files[i].disk is .Same)
             if news { s.project.files[i].ask() } else { cmds.alert(refusal(path, why)) }
             s.show(path, true, mut cmds)
         }
         _ => {}
     }
 }
+/// Writes the text of a file that can't be saved any more to a new one beside it.
+priv fn State.save_copy(mut s: State, i: u64, from: u64) needs { model.project.Service } {
+    let number = from
+    while s.project.at(copy_path(s.project.files[i].path, number)) is .Some(_) { number += 1 }
+    s.project.files[i].save_copy(s.project.root, number)
+}
+/// The tab is that of the copy from now on.
+priv fn State.become_copy(mut s: State, i: u64, path: str) needs { model.project.Service } {
+    let .Some(w) = s.project.files[i].saving else { return }
+    let copy = copy_path(path, w.copy)
+    model.project.Service.let_go(path)
+    s.project.files[i].name = model.project.name_of(copy)
+    s.project.files[i].path = copy.clone()
+    s.project.files[i].asked = .None
+    if s.project.shown == path {
+        s.project.shown = copy.clone()
+        s.wants = .Some(code_id(copy))
+    }
+}
+/// Nobody has as many of one file.
+priv const COPIES: u64 = 50
 priv fn refusal(path: str, why: model.project.Fault) -> ui.Alert<Msg> {
     let text = match why {
         .Missing => "The folder it was in is gone."
@@ -350,10 +387,10 @@ priv fn State.hear_folder(
             s.recents = move all
             s.list_recents(cmds.now())
         }
-        .Opened(p) => if ticket == s.opening {
+        .Opened(p) => if s.waits_for(ticket) {
             s.opening = .None
             s.problem = .None
-            s.enter(move p)
+            if p.root == s.project.root { s.look_again() } else { s.enter(move p) }
             let _ = model.project.Service.recents()
         }
         .Failed { path, why } => {
@@ -362,11 +399,18 @@ priv fn State.hear_folder(
                 let a = ui.Alert.new<Msg>("“${model.project.name_of(path)}” couldn’t be opened", folder_words(why))
                 a.cancel("OK")
                 cmds.alert(move a)
+                // The service may have lost the project that is still on screen.
+                if why is .Other && path != s.project.root { s.open(s.project.root.clone(), mut cmds) }
             } else { s.problem = .Some(Problem { root: move path, why }) }
             let _ = model.project.Service.recents()
         }
         _ => {}
     }
+}
+/// The project is open anew, and nobody told what changed meanwhile.
+priv fn State.look_again(mut s: State) needs { model.project.Service } {
+    s.project.explorer.refresh()
+    for f in mut s.project.files { f.ask() }
 }
 priv fn State.enter(mut s: State, move p: model.project.Project) needs { model.project.Service } {
     s.put_away()

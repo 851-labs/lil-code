@@ -8,6 +8,8 @@ struct Quick {
     /// The ones that the palette gets for its search. It looks at each of its rows in every frame.
     few: Vec<kit.PaletteAction> = []
     asked: Option<core.Ticket> = .None
+    /// The service doesn't tell every name of a very large folder.
+    more: bool = false
 }
 /// Nobody scrolls further than this. Another letter is quicker.
 priv const FEW: u64 = 60
@@ -19,8 +21,8 @@ fn Quick.open(mut q: Quick) needs { model.project.Service } {
     q.narrow("")
     q.palette.present("")
 }
-fn Quick.fill(mut q: Quick, files: Vec<str>) {
-    q.asked = .None
+fn Quick.fill(mut q: Quick, files: Vec<str>, more: bool) {
+    q.more = more
     q.names = [(path.clone(), std.text.lower(path)) for path in files]
     q.narrow(q.palette.typed())
 }
@@ -67,12 +69,16 @@ fn Quick.on(mut q: Quick, move m: kit.PaletteMsg, mut cmds: ui.Cmds<Msg>) -> Opt
     if m is .Query { text, .. } { q.narrow(text) }
     q.palette.on(move m, q.few, mut cmds) { move m => .Quick(move m) }
 }
-fn Quick.draw(q: Quick, p: kit.Palette, mut v: ui.View<Msg>) {
-    let look = kit.PaletteLook {
-        prompt: "Go to file", label: "Files"
-        empty: if q.asked is .Some(_) && q.names.is_empty() { "Reading the names…" } else { "No matching files" }
+fn Quick.look(q: Quick) -> kit.PaletteLook {
+    let count = q.names.len()
+    kit.PaletteLook {
+        prompt: if q.more { "Go to one of the first $count files" } else { "Go to file" }, label: "Files"
+        empty: if q.asked is .Some(_) && q.names.is_empty() { "Reading the names…" }
+            else if q.more { "Not among the first $count files" } else { "No matching files" }
     }
-    kit.command_palette(mut v, "quick", q.palette, q.few, look, ui.Size { w: v.vw, h: v.vh }, p) { move m =>
+}
+fn Quick.draw(q: Quick, p: kit.Palette, mut v: ui.View<Msg>) {
+    kit.command_palette(mut v, "quick", q.palette, q.few, q.look(), ui.Size { w: v.vw, h: v.vh }, p) { move m =>
         .Quick(move m)
     }
 }

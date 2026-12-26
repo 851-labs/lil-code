@@ -38,7 +38,7 @@ fn State.can(s: State, a: Act) -> bool {
         .OpenFolder | .CloseWindow | .Quit => true
         .CloseTab => true
         .CloseFolder | .GoToFile | .Sidebar | .Explorer => s.has_project()
-        .Save => s.shown() is .Some(f) && f.may_save()
+        .Save => !s.is_moving() && s.shown() is .Some(f) && f.may_save()
         .Find | .Replace => s.shown() is .Some(f) && f.body is .Code
         .FindNext | .FindPrevious => s.shown() is .Some(f) && f.finding
         .NextTab | .PreviousTab => s.project.files.len() > 1

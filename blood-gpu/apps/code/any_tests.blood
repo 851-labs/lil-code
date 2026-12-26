@@ -54,9 +54,7 @@ fn SlowDisk.in_folder(mut d: SlowDisk, ticket: core.Ticket, move call: Late) {
             .List(folder) => { let _ = model.project.Service.list(folder) }
             .Read(path) => { let _ = model.project.Service.read(path) }
             .LetGo(path) => model.project.Service.let_go(path)
-            .Save { root, path, contents, stamp } => {
-                let _ = model.project.Service.save(root, path, contents, stamp)
-            }
+            .Save { root, path, contents, stamp } => { let _ = model.project.Service.save(root, path, contents, stamp) }
             .Create { root, path, contents } => { let _ = model.project.Service.create(root, path, contents) }
             .Names => { let _ = model.project.Service.names() }
             .Recents => { let _ = model.project.Service.recents() }
@@ -80,14 +78,11 @@ layer SlowMock(held: view Mutex<SlowDisk>): model.project.Service {
     fn save(
         root: str, path: str, contents: model.project.Contents, stamp: model.project.Stamp
     ) -> core.Ticket {
-        held.with { mut d =>
-            d.ask(.Save { root: root.clone(), path: path.clone(), contents: contents.clone(), stamp })
-        }
+        let (root, path, contents) = (root.clone(), path.clone(), contents.clone())
+        held.with { mut d => d.ask(.Save { root, path, contents, stamp }) }
     }
     fn create(root: str, path: str, contents: model.project.Contents) -> core.Ticket {
-        held.with { mut d =>
-            d.ask(.Create { root: root.clone(), path: path.clone(), contents: contents.clone() })
-        }
+        held.with { mut d => d.ask(.Create { root: root.clone(), path: path.clone(), contents: contents.clone() }) }
     }
     fn names() -> core.Ticket { held.with { mut d => d.ask(.Names) } }
     fn recents() -> core.Ticket { held.with { mut d => d.ask(.Recents) } }
@@ -246,9 +241,7 @@ test "what is typed is on the disk, in a tab, or given up in so many words" {
         for _ in 0..t.pick(60) + 5 {
             let path = PATHS[t.pick(PATHS.len())].clone()
             let root = ROOTS[t.pick(ROOTS.len())].clone()
-            // Leaves out what is known to go wrong while another folder opens.
-            let step = if l.s.opening is .Some(_) { 27 } else { t.pick(32) }
-            let what = match step {
+            let what = match t.pick(32) {
                 0 | 1 | 2 | 3 | 4 | 5 => { l.type_in(path); "type $path" }
                 6 | 7 => { l.say(.Show(path.clone())); "show $path" }
                 8 => { l.preview(path); "look at $path" }
@@ -296,4 +289,73 @@ test "what is typed is on the disk, in a tab, or given up in so many words" {
         t.show("wrong", wrong)
         wrong.is_empty()
     }
+}
+test "what is typed while another folder opens isn't lost" {
+    let l = life()
+    l.say(.OpenFolder(ROOTS[1].clone()))
+    l.type_in(PATHS[0])
+    l.calm()
+    assert l.fault() == ""
+}
+test "a save while another folder opens doesn't write into that folder" {
+    let l = life()
+    l.say(.OpenFolder(ROOTS[1].clone()))
+    l.type_in(PATHS[2])
+    l.say(.Do(.Save))
+    l.calm()
+    assert l.disk.text(ROOTS[1], PATHS[2]) == "same\n"
+}
+test "closing the folder while another one opens leaves a window that works" {
+    let l = life()
+    l.say(.OpenFolder(ROOTS[1].clone()))
+    l.say(.Do(.CloseFolder))
+    l.calm()
+    assert !l.s.has_project() || l.s.project.explorer.tree.name_of(PATHS[0]) is .Some(_)
+}
+test "a file with two kinds of line endings says that saving changes them" {
+    let l = life()
+    l.disk.folders[0].1.write(PATHS[0], "a\r\nb\nc\rd\n")
+    l.disk.work()
+    l.calm()
+    let i = l.s.project.at(PATHS[0]) ?? 0
+    assert l.s.project.files[i].news() is .None
+    l.type_in(PATHS[0])
+    assert l.s.project.files[i].news() is .Some(_)
+    l.say(.SaveAnew(PATHS[0].clone()))
+    l.calm()
+    assert l.s.project.files[i].news() is .None && !l.disk.text(ROOTS[0], PATHS[0]).contains("\r")
+}
+test "a folder that takes its time says so, and the project stays if it can't be opened" {
+    let l = life()
+    l.say(.OpenFolder("/nowhere"))
+    assert l.s.slow_words().is_empty()
+    if l.s.opening is .Some(o) { l.say(.Slow(o.ticket)) }
+    assert l.s.slow_words() == "Opening “nowhere”…"
+    l.calm()
+    assert l.s.slow_words().is_empty() && l.s.project.root == ROOTS[0]
+    l.type_in(PATHS[0])
+    assert l.s.project.files[0].is_changed()
+}
+test "going to a file says when not every file is known, and stops waiting for names that don't come" {
+    let q = Quick {}
+    q.fill(["a.txt"], true)
+    assert q.look().prompt == "Go to one of the first 1 files" && q.look().empty == "Not among the first 1 files"
+    let l = life()
+    l.say(.Do(.GoToFile))
+    assert l.s.project.quick.look().empty == "Reading the names…"
+    let t = l.s.project.quick.asked
+    l.say(.Heard([model.project.Heard { ticket: t, event: .Failed { path: "", why: .Missing } }]))
+    assert l.s.project.quick.look().empty == "No matching files"
+}
+test "a text whose file can't be read any more is saved to a copy" {
+    let l = life()
+    l.disk.folders[0].1.write("in/a copy.txt", "taken")
+    l.type_in(PATHS[2])
+    let i = l.s.project.at(PATHS[2]) ?? 0
+    l.s.project.files[i].fail_read(.NoPermission)
+    l.say(.SaveCopy(PATHS[2].clone()))
+    l.calm()
+    assert l.disk.text(ROOTS[0], "in/a copy 2.txt").contains(l.words[0].text)
+    assert l.s.project.files[i].path == "in/a copy 2.txt" && !l.s.project.files[i].is_changed()
+    assert copy_path(".env", 1) == ".env copy" && copy_path("Makefile", 1) == "Makefile copy"
 }

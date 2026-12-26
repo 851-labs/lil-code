@@ -7,6 +7,8 @@ struct Leave { what: Leaving, saving: bool = false }
 
 /// The open files with edits that `what` would lose.
 priv fn State.at_stake(s: State, what: Leaving) -> Vec<str> {
+    // They were asked about before the next folder was sent for.
+    if s.is_moving() { return [] }
     let one = match what { .Tab(path) => path.clone(), _ => "" }
     [f.path.clone() for f in s.project.files if f.is_changed() && (one.is_empty() || one == f.path)]
 }
@@ -14,6 +16,7 @@ priv fn State.at_stake(s: State, what: Leaving) -> Vec<str> {
 fn State.leave(mut s: State, move what: Leaving, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
     // The question is on screen already.
     if s.leaving is .Some(_) { return }
+    if what is .Open(root) && root == s.project.root && !s.is_moving() { return }
     let all = s.at_stake(what)
     if all.is_empty() {
         s.go(what, mut cmds)
@@ -74,8 +77,10 @@ fn State.go_on(mut s: State, mut cmds: ui.Cmds<Msg>) needs { model.project.Servi
 priv fn State.go(mut s: State, what: Leaving, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
     match what {
         .Tab(path) => s.drop_file(path, mut cmds)
-        .Open(root) => s.opening = .Some(model.project.Service.open(root))
+        .Open(root) => s.open(root, mut cmds)
         .Folder => {
+            // Its answer comes too late, and the service has closed the folder by then.
+            s.opening = .None
             model.project.Service.close()
             s.put_away()
             s.wants = .Some(s.chooser.focus_id())

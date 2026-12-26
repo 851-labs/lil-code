@@ -87,7 +87,7 @@ priv fn State.draw_project(s: State, pr: Project, p: kit.Palette, mut v: ui.View
     let room = std.num.max(1.0, w - left)
     let page = v.style(ui.Style { clip_children: true, bg: .Some(p.content) })
     v.stack("stage", ui.Box { w: .Fixed(room), h: .Fill, style: page }) { mut v =>
-        pr.draw_stage(room, h, left, p, mut v)
+        pr.draw_stage(room, h, left, s.slow_words(), p, mut v)
     }
     v.describe_name("Editor")
 }
@@ -167,7 +167,10 @@ fn Project.tab_menu(pr: Project, path: str) -> ui.Menu<Msg> {
     m
 }
 
-priv fn Project.draw_stage(pr: Project, w: f32, h: f32, left: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+/// `slow` says which folder takes its time to open.
+priv fn Project.draw_stage(
+    pr: Project, w: f32, h: f32, left: f32, slow: str, p: kit.Palette, mut v: ui.View<Msg>
+) {
     // The tabs keep clear of the window's buttons when the sidebar is away.
     let from = std.num.max(6.0, TOGGLE + p.m.toolbar_control + 8.0 - left)
     let tabs = pr.tabs()
@@ -179,7 +182,8 @@ priv fn Project.draw_stage(pr: Project, w: f32, h: f32, left: f32, p: kit.Palett
         kit.strip.draw(mut v, "strip", pr.strip, pr.carry, bar, p) { move m => .Strip(move m) }
     }
     let .Some(i) = pr.at(pr.shown) else {
-        let none = kit.EmptyState { symbol: .DocText, title: "No File Open", text: "Choose one in the explorer." }
+        let text = if slow.is_empty() { "Choose one in the explorer." } else { slow.clone() }
+        let none = kit.EmptyState { symbol: .DocText, title: "No File Open", text }
         kit.empty_state(mut v, "none", none, p, .None, .None)
         return
     }
@@ -190,45 +194,60 @@ priv fn Project.draw_stage(pr: Project, w: f32, h: f32, left: f32, p: kit.Palett
         kit.bars.path_bar(mut v, "bar", kit.bars.Path { label: "Path", steps, w }, p) { move m => .Path(move m) }
     }
     y += kit.bars.PATH_H
-    if f.has_news() {
-        kit.place(mut v, "news", ui.Rect.new(0.0, y, w, NEWS)) { mut v => f.draw_news(w, p, mut v) }
+    let news: Option<News> = if slow.is_empty() { f.news() } else { .Some(News { words: slow.clone(), tone: .Accent }) }
+    if news is .Some(n) {
+        kit.place(mut v, "news", ui.Rect.new(0.0, y, w, NEWS)) { mut v => n.draw(w, p, mut v) }
         y += NEWS
     }
     f.draw_body(pr.root, ui.Rect.new(0.0, y, w, std.num.max(1.0, h - y)), p, mut v)
 }
 
-priv fn File.has_news(f: File) -> bool { !(f.disk is .Same) }
-/// What another program did, and what can be done about it.
-priv fn File.draw_news(f: File, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let (words, acts): (str, Vec<(str, Msg)>) = match f.disk {
-        .Lost(.Missing) => (
-            "The file was deleted on disk. Its text is still here.", [("Save Again", .SaveAnew(f.path.clone()))]
-        )
-        .Lost(_) => ("The file can’t be read any more. Its text is still here.", [])
-        _ => (
-            "The file has changed on disk, and you have edits of your own.",
-            [("Keep Mine", .KeepMine(f.path.clone())), ("Read Again", .ReadAgain(f.path.clone()))]
-        )
+/// Nothing while the wait is short.
+fn State.slow_words(s: State) -> str {
+    match s.opening { .Some(o) => if o.slow { "Opening “${model.project.name_of(o.root)}”…" } else { "" }, .None => "" }
+}
+/// A bar over the text: what happened, and what can be done about it.
+struct News { words: str, acts: Vec<(str, Msg)> = [], tone: kit.Tone = .Warning }
+fn File.news(f: File) -> Option<News> {
+    match f.disk {
+        .Lost(.Missing) => .Some(News {
+            words: "The file was deleted on disk. Its text is still here."
+            acts: [("Save Again", .SaveAnew(f.path.clone()))]
+        })
+        .Lost(_) => .Some(News {
+            words: "The file can’t be read any more. Its text is still here."
+            acts: [("Save a Copy", .SaveCopy(f.path.clone()))]
+        })
+        .Other { .. } => .Some(News {
+            words: "The file has changed on disk, and you have edits of your own."
+            acts: [("Keep Mine", .KeepMine(f.path.clone())), ("Read Again", .ReadAgain(f.path.clone()))]
+        })
+        .Same => if f.is_changed() && f.text.buffer.was_mixed {
+            .Some(News {
+                words: "The lines of this file end in different ways. Saving makes them all end the same.", tone: .Accent
+            })
+        } else { .None }
     }
-    let look = v.style(ui.Style { bg: .Some(kit.Tone.Warning.wash(p)) })
+}
+priv fn News.draw(n: News, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let look = v.style(ui.Style { bg: .Some(n.tone.wash(p)) })
     let pad = ui.Insets { left: 14.0, right: 10.0 }
     v.row("bar", ui.Box { w: .Fixed(w), h: .Fixed(NEWS), pad, gap: 8.0, align: .Center, style: look }) { mut v =>
         v.stack("mark", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0) }) { mut v =>
-            kit.symbol_at(
-                mut v, "symbol", .ExclamationmarkTriangle, 9.0, 13.0, ui.SYMBOL_REGULAR, kit.Tone.Warning.color(p)
-            )
+            let symbol: kit.Symbol = if n.tone is .Warning { .ExclamationmarkTriangle } else { .InfoCircle }
+            kit.symbol_at(mut v, "symbol", symbol, 9.0, 13.0, ui.SYMBOL_REGULAR, n.tone.color(p))
         }
         v.decorative()
-        let room = std.num.max(40.0, w - 24.0 - 26.0 - acts.len().to_f32() * 80.0)
+        let room = std.num.max(40.0, w - 24.0 - 26.0 - n.acts.len().to_f32() * 90.0)
         let font = p.font(.Body)
         v.text_box(
-            "words", kit.shorten(mut v, words, font, room, .End), .Fixed(room), .Fixed(18.0)
+            "words", kit.shorten(mut v, n.words, font, room, .End), .Fixed(room), .Fixed(18.0)
             v.style(ui.Style { font, color: .Some(p.label) })
         )
-        v.describe_name(words)
-        for (title, msg) in acts { kit.button(mut v, title, title, kit.Button { size: .Small }, p, msg.clone()) }
+        v.describe_name(n.words)
+        for (title, msg) in n.acts { kit.button(mut v, title, title, kit.Button { size: .Small }, p, msg.clone()) }
     }
-    v.describe_name("Changed on Disk")
+    v.describe_name("About This File")
 }
 
 priv fn File.draw_body(f: File, root: str, r: ui.Rect, p: kit.Palette, mut v: ui.View<Msg>) {

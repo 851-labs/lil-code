@@ -32,7 +32,8 @@ enum Body {
 /// What another program did to a file with edits.
 enum Disk { Same, Other { contents: model.project.Contents, stamp: model.project.Stamp }, Lost(model.project.Fault) }
 /// `text` is what goes to the disk, as the editor's `version`. `again` is for a second wish to save meanwhile.
-struct Saving { ticket: core.Ticket, text: str, version: kit.editor.Version, again: bool = false }
+/// It goes to that `copy` of the file, or with 0 to the file.
+struct Saving { ticket: core.Ticket, text: str, version: kit.editor.Version, again: bool = false, copy: u64 = 0 }
 
 fn File.new(path: str, preview: bool) -> File {
     File { path: path.clone(), name: model.project.name_of(path), preview }
@@ -141,11 +142,28 @@ fn File.save(mut f: File, root: str) needs { model.project.Service } {
     } else { model.project.Service.create(root, f.path, contents) }
     f.saving = .Some(Saving { ticket, text: move text, version })
 }
+/// Its text goes to a new file. The answer is `Changed` if there is one already.
+fn File.save_copy(mut f: File, root: str, number: u64) needs { model.project.Service } {
+    if f.saving is .Some(_) { return }
+    let (text, version) = f.text.to_save()
+    let ticket = model.project.Service.create(
+        root, copy_path(f.path, number), model.project.Contents { text: text.clone(), encoding: f.encoding }
+    )
+    f.saving = .Some(Saving { ticket, text: move text, version, copy: number })
+}
+/// "src/a.rs" as "src/a copy.rs", "src/a copy 2.rs" and so on.
+fn copy_path(path: str, number: u64) -> str {
+    let name = model.project.name_of(path)
+    let end = match try name.rfind(".") { .Ok(at) => if at > 0 { at } else { name.len() }, .Err(_) => name.len() }
+    let mark = if number == 1 { "copy" } else { "copy $number" }
+    model.project.join(model.project.folder_of(path), "${name[0..end]} $mark${name[end..name.len()]}")
+}
 fn File.saved(mut f: File, root: str, stamp: model.project.Stamp) needs { model.project.Service } {
     let .Some(s) = std.mem.replace(mut f.saving, .None) else { return }
     f.stamp = .Some(stamp)
     f.disk = .Same
     f.text.saved_as(s.version)
+    f.text.buffer.was_mixed = false
     f.kept = false
     if s.again { f.save(root) }
 }

@@ -72,8 +72,10 @@ fn State.draw_chooser(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<M
                 .Do(.OpenFolder)
             )
         }
+        let slow = s.slow_words()
         kit.place_text(
-            mut v, "hint", "or drop one here", ui.Rect.new(left + 134.0, top + 52.0, wide - 134.0, 18.0), p.font(.Body)
+            mut v, "hint", if slow.is_empty() { "or drop one here" } else { move slow }
+            ui.Rect.new(left + 134.0, top + 52.0, wide - 134.0, 18.0), p.font(.Body)
             p.secondary
         )
         let y = top + 96.0

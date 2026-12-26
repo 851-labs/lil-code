@@ -11,6 +11,8 @@ pub enum Msg {
     Do(Act), Key(kit.commands.StrokeMsg)
     /// What waited for the keyboard is on screen.
     Take
+    /// Opening the folder with this ticket takes long enough to say so.
+    Slow(core.Ticket)
     Recents(kit.list.Msg)
     /// The panel for a folder has closed.
     Picked
@@ -21,12 +23,17 @@ pub enum Msg {
     Quick(kit.PaletteMsg), Show(str), Keep(str), Close(str), CloseOthers(str), Copy(str)
     /// For the open file with this path.
     Edit(str, kit.editor.Msg), Find(str, kit.FindMsg), Zoom(str, kit.viewer.ZoomMsg)
-    KeepMine(str), ReadAgain(str), SaveAnew(str), Retry(str)
+    KeepMine(str), ReadAgain(str), SaveAnew(str), SaveCopy(str), Retry(str)
     /// The answer to the question whether to save.
     Answer(Choice)
     Look(ui.Appearance), Theme(u64), ToggleHud
 }
 @derive(Copy, Eq) enum Choice { Save, Drop, Stay }
+
+/// A folder on its way. `slow` once the window says so.
+struct Opening { ticket: core.Ticket, root: str, slow: bool = false }
+/// Most folders are there sooner, and words that only flash would be in the way.
+priv const SLOW_MS: i64 = 400
 
 pub struct State {
     /// Follows the Mac unless told otherwise.
@@ -41,7 +48,7 @@ pub struct State {
     recents: Vec<model.project.Recent> = []
     chooser: kit.list.State = kit.list.State.new("Recent Projects", kit.list.Options { empty: "No Recent Projects" })
     /// The folder that is being opened, and the last one that couldn't be.
-    opening: Option<core.Ticket> = .None
+    opening: Option<Opening> = .None
     problem: Option<Problem> = .None
 
     /// Without a root there is none, and the window shows the chooser.
@@ -84,5 +91,14 @@ const WIDE: f32 = 1240.0
 const HIGH: f32 = 820.0
 const SIDE_WIDTH: f32 = 248.0
 
+/// Another folder is on its way, and the service works for that one already. What is on screen can be read until then,
+/// but no longer be edited or saved.
+fn State.is_moving(s: State) -> bool { s.opening is .Some(_) }
+fn State.waits_for(s: State, t: Option<core.Ticket>) -> bool { s.opening is .Some(o) && t == .Some(o.ticket) }
+fn State.open(mut s: State, root: str, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+    let ticket = model.project.Service.open(root)
+    s.opening = .Some(Opening { ticket, root: root.clone() })
+    cmds.after(std.time.millis(SLOW_MS), .Slow(ticket))
+}
 fn State.has_project(s: State) -> bool { !s.project.root.is_empty() }
 fn Project.at(p: Project, path: str) -> Option<u64> { p.files.find_index({ f => f.path == path }) }
