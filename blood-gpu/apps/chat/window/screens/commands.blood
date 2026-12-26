@@ -16,7 +16,7 @@ priv fn add(mut out: Vec<Command>, s: chat.shortcuts.Shortcut, title: str, symbo
 }
 
 /// The commands that work now, the usual ones first.
-pub fn Window.commands(w: Window) -> Vec<Command> {
+fn Window.commands(w: Window) -> Vec<Command> {
     let out: Vec<Command> = []
     add(mut out, .New, "New thread", .SquareAndPencil, "create conversation")
     if !w.is_fresh() { w.add_turn_commands(mut out) }

@@ -97,7 +97,7 @@ priv fn own_keys() -> Vec<ui.KeyChord> {
     out
 }
 
-fn Settings.bind_keys(s: Settings, mut v: ui.View<Msg>) {
+priv fn Settings.bind_keys(s: Settings, mut v: ui.View<Msg>) {
     s.keys.bind(mut v, PLACES) { m => .Key(m) }
     v.key(.Escape, ui.Mods {}, .Close)
 }

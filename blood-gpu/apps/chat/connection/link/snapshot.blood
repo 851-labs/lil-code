@@ -59,17 +59,17 @@ pub fn Snapshot.without_messages(w: Snapshot) -> Snapshot {
 pub fn Snapshot.thread(w: Snapshot, id: chat.ids.ThreadId) -> Option<view chat.protocol.Thread> {
     if w.threads.find_index({ t => t.thread_id == id }) is .Some(i) { w.threads.get_view(i) } else { .None }
 }
-fn Snapshot.account(w: Snapshot, id: chat.ids.AccountId) -> Option<view chat.protocol.Account> {
+pub fn Snapshot.account(w: Snapshot, id: chat.ids.AccountId) -> Option<view chat.protocol.Account> {
     if w.accounts.find_index({ a => a.account_id == id }) is .Some(i) { w.accounts.get_view(i) } else { .None }
 }
-fn Snapshot.project(w: Snapshot, id: chat.ids.ProjectId) -> Option<view chat.protocol.Project> {
+pub fn Snapshot.project(w: Snapshot, id: chat.ids.ProjectId) -> Option<view chat.protocol.Project> {
     if w.projects.find_index({ p => p.project_id == id }) is .Some(i) { w.projects.get_view(i) } else { .None }
 }
 /// Trusted by the server, and still the folder that was added.
-fn Snapshot.can_use(w: Snapshot, p: chat.protocol.Project) -> bool {
+pub fn Snapshot.can_use(w: Snapshot, p: chat.protocol.Project) -> bool {
     p.trusted && !(w.folder(p.project_id) is .Some(f) && !f.is_current)
 }
-fn Snapshot.folder(w: Snapshot, project: chat.ids.ProjectId) -> Option<view chat.connection.service.KnownFolder> {
+priv fn Snapshot.folder(w: Snapshot, project: chat.ids.ProjectId) -> Option<view chat.connection.service.KnownFolder> {
     if w.known.folders.find_index({ f => f.project == project }) is .Some(i) {
         w.known.folders.get_view(i)
     } else {
@@ -77,14 +77,14 @@ fn Snapshot.folder(w: Snapshot, project: chat.ids.ProjectId) -> Option<view chat
     }
 }
 /// Which folder a project was when it was added. Empty for one that this app didn't add.
-fn Snapshot.binding(w: Snapshot, project: Option<chat.ids.ProjectId>) -> str {
+pub fn Snapshot.binding(w: Snapshot, project: Option<chat.ids.ProjectId>) -> str {
     if project is .Some(id) && w.folder(id) is .Some(f) { f.binding.clone() } else { "" }
 }
 
 /// What a waiting turn wants to know.
-pub fn Snapshot.question(w: Snapshot, id: chat.ids.ThreadId) -> Option<chat.protocol.Question> {
+fn Snapshot.question(w: Snapshot, id: chat.ids.ThreadId) -> Option<chat.protocol.Question> {
     let page = w.transcripts.get_view(id) ?? return .None
     if page.asks() { page.question.clone() } else { .None }
 }
 
-pub fn Snapshot.offers(w: Snapshot, command: chat.connection.sync.Command) -> bool { w.commands.contains(command) }
+fn Snapshot.offers(w: Snapshot, command: chat.connection.sync.Command) -> bool { w.commands.contains(command) }

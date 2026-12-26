@@ -64,7 +64,7 @@ fn HarnessFace.title(m: HarnessFace) -> Option<str> {
     .Some("$name · ${billing(m.subscription)}")
 }
 /// The button's symbol.
-fn HarnessFace.icon(m: HarnessFace) -> kit.Symbol {
+priv fn HarnessFace.icon(m: HarnessFace) -> kit.Symbol {
     if m.is_sample {
         .None
     } else if m.selected is .None {
@@ -73,7 +73,7 @@ fn HarnessFace.icon(m: HarnessFace) -> kit.Symbol {
         account_symbol(m.provider)
     }
 }
-fn HarnessFace.help(m: HarnessFace) -> str {
+priv fn HarnessFace.help(m: HarnessFace) -> str {
     if m.is_sample { return if m.pinned { "This thread uses ${m.name}" } else { "Choose account" } }
     if m.pinned {
         "This conversation keeps its harness. Choose another to start a new chat."

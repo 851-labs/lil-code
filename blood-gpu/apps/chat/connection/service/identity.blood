@@ -38,7 +38,7 @@ priv fn is_protected(path: str) -> bool {
     false
 }
 /// Fails once another folder, or none, is at this path.
-fn ProjectFolder.verify(f: ProjectFolder, home: str) needs { std.sys.Fs } fails { Failure } {
+pub fn ProjectFolder.verify(f: ProjectFolder, home: str) needs { std.sys.Fs } fails { Failure } {
     let now = project_folder(f.path, home) ?? fail setup(.TrustRequired)
     if now != f { fail setup(.TrustRequired) }
 }

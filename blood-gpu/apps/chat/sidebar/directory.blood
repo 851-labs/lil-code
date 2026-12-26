@@ -10,7 +10,7 @@ namespace chat.sidebar
 pub fn Grouping.name(g: Grouping) -> str {
     match g { .None => "None", .Project => "Project", .Host => "Host" }
 }
-pub fn Grouping.heading(g: Grouping) -> str {
+fn Grouping.heading(g: Grouping) -> str {
     match g { .None => "Threads", .Project => "Projects", .Host => "Hosts" }
 }
 
@@ -55,7 +55,7 @@ pub fn Directory.settled(move d: Directory) -> Directory {
     d
 }
 
-pub fn Directory.index(d: Directory, id: chat.ids.ThreadId) -> Option<u64> {
+fn Directory.index(d: Directory, id: chat.ids.ThreadId) -> Option<u64> {
     d.entries.find_index { e => e.id == id }
 }
 pub fn Directory.entry(

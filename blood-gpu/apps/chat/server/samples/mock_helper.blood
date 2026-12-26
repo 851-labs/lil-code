@@ -17,7 +17,7 @@ namespace chat.server.samples
 pub fn MockHelper.new(move state: HelperDiscovery) -> MockHelper { MockHelper { state: move state } }
 
 /// The running server, or a new one if the profile is vacant.
-pub fn MockHelper.ensure(mut h: MockHelper) -> chat.server.ServerReport fails { chat.server.Refusal } {
+fn MockHelper.ensure(mut h: MockHelper) -> chat.server.ServerReport fails { chat.server.Refusal } {
     match h.state.clone() {
         .Vacant => {
             // Changing the mock instance cannot add permissions to an existing profile.
@@ -37,7 +37,7 @@ pub fn MockHelper.ensure(mut h: MockHelper) -> chat.server.ServerReport fails { 
     }
 }
 /// An earlier discovery cannot authorize a later stop by itself, so this checks again.
-pub fn MockHelper.stop(mut h: MockHelper, instance: str) fails { chat.server.Refusal } {
+fn MockHelper.stop(mut h: MockHelper, instance: str) fails { chat.server.Refusal } {
     let .Ready(report) = h.state.clone() else { fail chat.server.Refusal.Unresolved }
     check_usable(report)?
     if report.managed_instance.is_empty() { fail chat.server.Refusal.Denied }
@@ -48,13 +48,13 @@ pub fn MockHelper.stop(mut h: MockHelper, instance: str) fails { chat.server.Ref
 }
 /// Only an explicit update request reaches this path. If a different service
 /// took over, do not replace it or replay the request against it.
-pub fn MockHelper.update(mut h: MockHelper, instance: str) -> chat.server.ServerReport fails { chat.server.Refusal } {
+fn MockHelper.update(mut h: MockHelper, instance: str) -> chat.server.ServerReport fails { chat.server.Refusal } {
     let .Ready(current) = h.state.clone() else { fail chat.server.Refusal.Unresolved }
     if current.managed_instance != instance || !current.update_available { fail chat.server.Refusal.Changed }
     h.stop(instance)?
     h.ensure()?
 }
-pub fn MockHelper.answer(mut h: MockHelper, approval: str) -> chat.server.ServerReport fails { chat.server.Refusal } {
+fn MockHelper.answer(mut h: MockHelper, approval: str) -> chat.server.ServerReport fails { chat.server.Refusal } {
     let .Ready(report) = h.state.clone() else { fail chat.server.Refusal.Unresolved }
     if !(report.approval is .Some(shown) && shown.id == approval) { fail chat.server.Refusal.Changed }
     if !report.can_decide() { fail chat.server.Refusal.Denied }

@@ -112,10 +112,10 @@ priv fn is_plain_name(name: str) -> bool {
     true
 }
 
-fn Draft.holds(d: Draft, source: str) -> bool { d.files.any({ f => f.source == source }) }
+pub fn Draft.holds(d: Draft, source: str) -> bool { d.files.any({ f => f.source == source }) }
 
 /// What the transcript says about the files of a message.
-fn Draft.said(d: Draft) -> str {
+pub fn Draft.said(d: Draft) -> str {
     let said = d.text.clone()
     for f in d.files { said.push("\nAttachment · ${f.name}") }
     said

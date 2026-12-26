@@ -67,7 +67,7 @@ fn Access.check_title(a: Access) -> str {
         }
     }
 }
-fn Access.is_sample(a: Access) -> bool { a.state.report.origin is .Sample }
+priv fn Access.is_sample(a: Access) -> bool { a.state.report.origin is .Sample }
 /// The headline, with what the last request achieved.
 fn Access.title(a: Access) -> str {
     let headline = a.state.report.headline()

@@ -20,7 +20,7 @@ pub struct Transcript {
 }
 
 /// What to say to someone who knows `before`, so that they know `now`. Every layer of the service uses it.
-pub fn News.between(before: Option<view Transcript>, now: Option<Transcript>) -> Option<News> {
+fn News.between(before: Option<view Transcript>, now: Option<Transcript>) -> Option<News> {
     let .Some(new) = now else { return if before is .Some(_) { .Some(.Gone) } else { .None } }
     let .Some(old) = before else { return .Some(new.whole()) }
     if old.has_older != new.has_older { return .Some(new.whole()) }

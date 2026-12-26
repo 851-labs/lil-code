@@ -15,7 +15,7 @@ priv struct Binding { request_id: chat.ids.RequestId, account_id: chat.ids.Accou
 priv struct Inspect { agent: str, account_id: chat.ids.AccountId }
 @derive(std.Json) priv struct Inspection { agent: str, available: bool, ready: bool, status: str }
 
-fn belongs_to(a: chat.protocol.Account, p: chat.accounts.LocalProvider) -> bool {
+priv fn belongs_to(a: chat.protocol.Account, p: chat.accounts.LocalProvider) -> bool {
     a.agent == p.id() && a.provider == (if p is .Claude { "anthropic" } else { "openai" })
 }
 

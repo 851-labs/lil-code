@@ -7,7 +7,7 @@ namespace chat.connection.sync
     GroupSidebar, CreateSection, RenameSection, MoveSection, DeleteSection, UpdateThread
 }
 /// The server's name for it, with the grant it takes, and whether its input is a secret.
-fn Command.method(c: Command) -> Method {
+pub fn Command.method(c: Command) -> Method {
     let (name, grant, private) = match c {
         .StartThread => ("thread.start", "run", false)
         .StartTurn => ("turn.start", "run", false)

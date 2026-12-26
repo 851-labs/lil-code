@@ -117,7 +117,7 @@ fn chat.connection.link.Snapshot.project_name(
 }
 
 /// Which providers' programs the server can run.
-fn chat.connection.link.Snapshot.harnesses(w: chat.connection.link.Snapshot) -> Vec<chat.window.workspace.Harness> {
+pub fn chat.connection.link.Snapshot.harnesses(w: chat.connection.link.Snapshot) -> Vec<chat.window.workspace.Harness> {
     let out: Vec<chat.window.workspace.Harness> = []
     for provider in chat.accounts.LocalProvider.values() {
         let i = w.agents.find_index({ a => a.agent == provider.id() && a.requires_account }) ?? continue
@@ -133,10 +133,12 @@ fn chat.connection.link.Snapshot.harnesses(w: chat.connection.link.Snapshot) -> 
     out
 }
 /// Whether the account is there and can answer.
-fn chat.connection.link.Snapshot.has_connected(w: chat.connection.link.Snapshot, account: chat.ids.AccountId) -> bool {
+pub fn chat.connection.link.Snapshot.has_connected(
+    w: chat.connection.link.Snapshot, account: chat.ids.AccountId
+) -> bool {
     w.account(account) is .Some(a) && !w.connected(a).needs_connection
 }
-fn chat.connection.link.Snapshot.connected(
+priv fn chat.connection.link.Snapshot.connected(
     w: chat.connection.link.Snapshot, a: chat.protocol.Account
 ) -> chat.window.workspace.ConnectedAccount {
     let subscription = a.billing() is .Subscription
@@ -262,7 +264,7 @@ priv fn chat.connection.link.Snapshot.permit_open(
     ("", .None)
 }
 
-fn age(then: core.UnixMillis, now: core.UnixMillis) -> str {
+priv fn age(then: core.UnixMillis, now: core.UnixMillis) -> str {
     let seconds = then.seconds_to(now)
     if seconds < 60 { return "now" }
     if seconds < 3600 { return "${seconds / 60}m" }

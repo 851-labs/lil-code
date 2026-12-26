@@ -52,11 +52,11 @@ pub fn ServerReport.available_update(r: ServerReport) -> str {
         ""
     }
 }
-pub fn ServerReport.compatible(r: ServerReport) -> bool {
+fn ServerReport.compatible(r: ServerReport) -> bool {
     r.connection == ServerConnection.Ready && r.api == 1 && has_all(r.methods, ["thread.list", "thread.read"])
 }
 /// Grants count only when the server can tell them for this client.
-pub fn ServerReport.access(r: ServerReport) -> Option<Vec<str>> {
+fn ServerReport.access(r: ServerReport) -> Option<Vec<str>> {
     if r.methods.contains("client.current") { r.grants.clone() } else { .None }
 }
 priv fn ServerReport.grants_access(r: ServerReport, name: str) -> bool {
@@ -83,7 +83,7 @@ pub fn ServerReport.can_decide(r: ServerReport) -> bool {
 pub fn ServerReport.can_allow(r: ServerReport) -> bool {
     r.can_decide() && r.approval is .Some(asked) && asked.details.is_empty()
 }
-pub fn ServerReport.idle(r: ServerReport) -> bool { r.work == ServerWork.Idle && r.approval.is_none() }
+fn ServerReport.idle(r: ServerReport) -> bool { r.work == ServerWork.Idle && r.approval.is_none() }
 
 /// The state in a few words.
 pub fn ServerReport.headline(r: ServerReport) -> str {

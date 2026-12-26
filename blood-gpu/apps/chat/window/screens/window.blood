@@ -317,12 +317,12 @@ priv fn Window.composed(mut w: Window, move out: chat.sending.screens.Out, mut c
 }
 
 /// Brings the panes to their widths, sliding if Settings lets them.
-fn Window.arrange(mut w: Window, slides: bool, cmds: ui.Cmds<Msg>) {
+priv fn Window.arrange(mut w: Window, slides: bool, cmds: ui.Cmds<Msg>) {
     w.panes.arrange(w.wide, if slides && w.work.preferences.animations { .Some(cmds.now()) } else { .None })
 }
 
 /// Tells the palette, and answers the title of the command it runs.
-fn Window.command(mut w: Window, move m: kit.PaletteMsg, mut cmds: ui.Cmds<Msg>) -> Option<str> {
+priv fn Window.command(mut w: Window, move m: kit.PaletteMsg, mut cmds: ui.Cmds<Msg>) -> Option<str> {
     let actions = w.palette_actions()
     w.palette.on(move m, actions, mut cmds) { move m => .Palette(move m) }
 }
@@ -343,4 +343,4 @@ priv fn Window.answer(mut w: Window, move out: chat.conversation.screens.Out, mu
 }
 
 /// Goes to the end of the conversation, where a request waits.
-fn Window.latest(mut w: Window, cmds: ui.Cmds<Msg>) { w.slots.talk.view.follow(cmds.now()) }
+priv fn Window.latest(mut w: Window, cmds: ui.Cmds<Msg>) { w.slots.talk.view.follow(cmds.now()) }

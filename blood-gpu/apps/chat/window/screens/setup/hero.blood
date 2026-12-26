@@ -8,14 +8,14 @@ namespace chat.window.screens.setup
 priv fn in_seconds(ns: u64) -> f64 { ns.to_f64() / 1000000000.0 }
 
 /// Starts the film, once. `now` is `cmds.now()`. With Reduce Motion `hero` draws a still picture all the same.
-pub fn Hero.play(mut h: Hero, now: u64) {
+fn Hero.play(mut h: Hero, now: u64) {
     if h.played { return }
     h.played = true
     h.motion.begin(in_seconds(now))
 }
 
 /// Turns the slash into the caret. It can come at any moment of the film.
-pub fn Hero.connect(mut h: Hero, now: u64) {
+fn Hero.connect(mut h: Hero, now: u64) {
     if h.played { h.motion.connect(true, in_seconds(now)) }
 }
 
@@ -24,7 +24,7 @@ priv const HERO_SIZE: ui.Size = ui.Size { w: 500.0, h: 166.0 }
 
 /// The film as it is now. It draws nothing new once it has settled, and holds its picture while the window
 /// doesn't have the keyboard. `pin` shows one moment instead, for a gallery or a picture.
-pub fn hero<Msg>(
+fn hero<Msg>(
     mut v: ui.View<Msg>, key: str, h: Hero, size: ui.Size, p: kit.Palette, pin: Option<HeroFrame> = .None
 ) {
     let time = in_seconds(v.now_ns)

@@ -10,7 +10,7 @@ pub struct FilesWorld {
     priv made: u64 = 0
     priv coming: Vec<chat.files.Heard> = []
 }
-pub fn FilesWorld.new() -> FilesWorld { FilesWorld {} }
+fn FilesWorld.new() -> FilesWorld { FilesWorld {} }
 priv fn FilesWorld.answer(mut w: FilesWorld, move event: chat.files.Event) -> core.Ticket {
     w.made += 1
     let ticket = core.Ticket.new(w.made)

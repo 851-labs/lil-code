@@ -61,7 +61,7 @@ pub fn lights<Msg>(mut v: ui.View<Msg>, p: kit.Palette, inset: f32 = TOOLBAR_LIG
     v.decorative()
 }
 /// Where the Mac has them in a window with a toolbar.
-pub const TOOLBAR_LIGHTS: f32 = 19.0
+priv const TOOLBAR_LIGHTS: f32 = 19.0
 priv fn light(p: kit.Palette) -> ui.Style {
     let (fill, edge) = if p.dark {
         (veil(gray(255u8, 0.185), gray(255u8, 0.14)), gray(255u8, 0.24))

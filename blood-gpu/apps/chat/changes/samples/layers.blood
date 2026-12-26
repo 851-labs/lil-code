@@ -6,9 +6,9 @@ pub struct ChangesWorld {
     priv followed: Vec<chat.ids.ThreadId> = []
     priv coming: Vec<chat.changes.Heard> = []
 }
-pub fn ChangesWorld.new() -> ChangesWorld { ChangesWorld {} }
+fn ChangesWorld.new() -> ChangesWorld { ChangesWorld {} }
 /// The conversation has these changes now.
-pub fn ChangesWorld.change(mut w: ChangesWorld, thread: chat.ids.ThreadId, changes: chat.changes.Changes) {
+fn ChangesWorld.change(mut w: ChangesWorld, thread: chat.ids.ThreadId, changes: chat.changes.Changes) {
     w.changed.insert(thread.clone(), changes.clone())
     if w.followed.contains(thread) { w.tell(thread) }
 }

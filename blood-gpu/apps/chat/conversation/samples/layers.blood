@@ -25,14 +25,14 @@ pub fn ConversationWorld.add(mut w: ConversationWorld, thread: chat.ids.ThreadId
     w.talks.insert(thread.clone(), talk)
 }
 /// The conversation has earlier messages that aren't read yet.
-pub fn ConversationWorld.hold_back(
+fn ConversationWorld.hold_back(
     mut w: ConversationWorld, thread: chat.ids.ThreadId, earlier: Vec<chat.conversation.Entry>
 ) {
     let talk = w.talks.remove(thread) ?? Talk {}
     talk.earlier = earlier.clone()
     w.talks.insert(thread.clone(), talk)
 }
-pub fn ConversationWorld.delete(mut w: ConversationWorld, thread: chat.ids.ThreadId) { let _ = w.talks.remove(thread) }
+fn ConversationWorld.delete(mut w: ConversationWorld, thread: chat.ids.ThreadId) { let _ = w.talks.remove(thread) }
 
 priv fn ConversationWorld.follow(mut w: ConversationWorld, threads: Vec<chat.ids.ThreadId>) {
     w.followed = threads.clone()

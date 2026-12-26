@@ -13,7 +13,7 @@ namespace chat.conversation
 }
 
 /// Where the current turn begins.
-fn Conversation.turn_start(c: Conversation) -> Option<u64> {
+pub fn Conversation.turn_start(c: Conversation) -> Option<u64> {
     let i = c.entries.len()
     while i > 0 {
         i -= 1
@@ -63,7 +63,7 @@ pub fn Conversation.receive(mut c: Conversation, move event: Event, now: u64) ->
 }
 
 /// Closes the current turn's record. The first outcome stands.
-fn Conversation.finish_turn(mut c: Conversation, move outcome: Outcome, now: u64) {
+pub fn Conversation.finish_turn(mut c: Conversation, move outcome: Outcome, now: u64) {
     c.end_compaction()
     let .Some(i) = c.turn_start() else { return }
     let .Some(record) = c.entries[i].turn.clone() else { return }
@@ -73,7 +73,7 @@ fn Conversation.finish_turn(mut c: Conversation, move outcome: Outcome, now: u64
 
 /// Results replace the matching item where it stands. IDs may repeat in a
 /// different turn. A call never moves to the end when it completes.
-pub fn Conversation.report(mut c: Conversation, id: str, move work: CodexWork) {
+fn Conversation.report(mut c: Conversation, id: str, move work: CodexWork) {
     let start = c.turn_start() ?? 0
     let i = c.entries.len()
     while i > start {

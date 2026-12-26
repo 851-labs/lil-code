@@ -78,7 +78,7 @@ priv fn file_or(path: str, fallback: str) -> str {
     if path.is_empty() { fallback.clone() } else { wording.file_name(path) }
 }
 
-pub fn ToolKind.label(kind: ToolKind) -> str {
+fn ToolKind.label(kind: ToolKind) -> str {
     if kind is .Other(title) && !title.is_empty() { return title.clone() }
     let words = kind.words()
     "${words.past} ${words.object}"

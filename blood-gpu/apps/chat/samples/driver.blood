@@ -50,11 +50,11 @@ pub fn Driver.fed() -> Driver { Driver { turns: .Fed } }
 
 /// Takes over from the driver before, for a gallery that starts a sample again. The timers of that one are
 /// still on their way, and must not play the turns of this one.
-pub fn Driver.replaces(mut d: Driver, old: Driver) { d.plays = old.plays }
+fn Driver.replaces(mut d: Driver, old: Driver) { d.plays = old.plays }
 
 pub fn Driver.take_news(mut d: Driver) -> Option<str> { std.mem.replace(mut d.news, .None) }
 
-pub fn Driver.on(mut d: Driver, move msg: Msg, mut w: chat.window.Workspace, mut cmds: ui.Cmds<Msg>) {
+fn Driver.on(mut d: Driver, move msg: Msg, mut w: chat.window.Workspace, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Perform(action) => d.perform(move action, mut w, mut cmds)
         .Play(id) => d.play_next(id, mut w, mut cmds)
@@ -62,7 +62,7 @@ pub fn Driver.on(mut d: Driver, move msg: Msg, mut w: chat.window.Workspace, mut
 }
 
 /// Carries out what `w` asks for, and what follows from that. Call it after anything that changed `w`.
-pub fn Driver.run(mut d: Driver, mut w: chat.window.Workspace, mut cmds: ui.Cmds<Msg>) {
+fn Driver.run(mut d: Driver, mut w: chat.window.Workspace, mut cmds: ui.Cmds<Msg>) {
     for effect in move w.take_effects() { d.serve(move effect, mut w, mut cmds) }
 }
 priv fn Driver.perform(
@@ -129,7 +129,7 @@ priv fn Driver.play_next(mut d: Driver, id: u64, mut w: chat.window.Workspace, m
     d.perform(.Receive { thread, run, event }, mut w, mut cmds)
 }
 /// Whether a turn of `app` is still playing.
-pub fn Driver.is_playing(d: Driver, app: chat.window.App) -> bool {
+fn Driver.is_playing(d: Driver, app: chat.window.App) -> bool {
     d.playing.any({ p => app.is_running(p.thread, p.run) })
 }
 

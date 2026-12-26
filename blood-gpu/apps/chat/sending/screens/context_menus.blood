@@ -18,7 +18,7 @@ fn Bar.dismiss(mut b: Bar, mut cmds: ui.Cmds<Msg>) {
     if b.branch.is_open() { b.branch.dismiss(mut cmds) }
 }
 
-fn ContextChoices.rows(c: ContextChoices, place: Place) -> Vec<Choice> {
+priv fn ContextChoices.rows(c: ContextChoices, place: Place) -> Vec<Choice> {
     match place {
         .Host => c.hosts()
         .Location => c.locations()
@@ -26,7 +26,7 @@ fn ContextChoices.rows(c: ContextChoices, place: Place) -> Vec<Choice> {
         .Project => c.project.options()
     }
 }
-fn ContextChoices.selection(c: ContextChoices, place: Place) -> Act {
+priv fn ContextChoices.selection(c: ContextChoices, place: Place) -> Act {
     match place {
         .Host => .Host(c.host)
         .Location => .Location(c.location)

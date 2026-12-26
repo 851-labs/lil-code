@@ -153,7 +153,7 @@ pub enum Effect {
 pub fn keep(wishes: Vec<chat.drafts.Wish>) -> Vec<Effect> { [.Keep(w.clone()) for w in wishes] }
 
 /// A window that keeps its conversations to itself.
-pub fn App.alone(
+fn App.alone(
     move threads: Vec<chat.conversation.Conversation>, move accounts: Vec<chat.accounts.Account>
     move projects: Vec<ProjectBranches>
 ) -> App {
@@ -161,7 +161,7 @@ pub fn App.alone(
     App { project: names[0].clone(), projects: names, sample: SampleState { branches: projects }, accounts, threads }
 }
 
-pub fn App.index(app: App, id: chat.ids.ThreadId) -> Option<u64> { app.threads.find_index { t => t.id == id } }
+fn App.index(app: App, id: chat.ids.ThreadId) -> Option<u64> { app.threads.find_index { t => t.id == id } }
 pub fn App.thread(app: App, id: chat.ids.ThreadId) -> Option<view chat.conversation.Conversation> {
     if app.index(id) is .Some(i) { app.threads.get_view(i) } else { .None }
 }

@@ -93,7 +93,7 @@ pub fn Link.visit(l: Link, move projects: Vec<chat.ids.ProjectId>) { l.note(.Vis
 /// Whose changed files are wanted, of the open conversations. They come with the snapshots.
 pub fn Link.review(l: Link, move threads: Vec<chat.ids.ThreadId>) { l.note(.Reviewed(threads)) }
 /// Loads the page before what is shown of an open conversation.
-pub fn Link.older(l: Link, move thread: chat.ids.ThreadId) { l.note(.Older(thread)) }
+fn Link.older(l: Link, move thread: chat.ids.ThreadId) { l.note(.Older(thread)) }
 /// Asks git again for the branches of a visible project. They can change without the server hearing of it.
 pub fn Link.list_branches(l: Link, move project: chat.ids.ProjectId) { l.note(.Branches(project)) }
 /// Connects. Nothing starts before the first call. With a connection it reads everything again.
@@ -146,7 +146,7 @@ priv fn let_go(move ends: Ends) {
 
 /// Puts an update where the app finds it. A new snapshot takes the place of one nobody took, and there are no more
 /// answers than commands.
-fn post(inbox: Shared<Mutex<Vec<Update>>>, move update: Update) needs { worker.Wake } {
+priv fn post(inbox: Shared<Mutex<Vec<Update>>>, move update: Update) needs { worker.Wake } {
     inbox.with_mutex() { q =>
         if update is .Snapshot(_) { q.retain { u => !(u is .Snapshot(_)) } }
         q.push(move update)

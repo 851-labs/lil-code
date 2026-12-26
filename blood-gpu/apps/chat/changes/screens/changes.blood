@@ -155,7 +155,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     .Nothing
 }
 /// Draws the inspector in the open container, `w` by `h`. The material behind it is the window's.
-pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
+fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
     s.draw_with(p, mut v, w, h, w, false)
 }
 

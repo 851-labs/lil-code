@@ -2,7 +2,7 @@
 namespace chat.sidebar.samples
 
 /// Three conversations and no section.
-pub fn three_threads() -> chat.sidebar.Directory {
+priv fn three_threads() -> chat.sidebar.Directory {
     chat.sidebar.Directory {
         device_id: "mac", reader_id: "reader"
         entries: [
@@ -13,7 +13,7 @@ pub fn three_threads() -> chat.sidebar.Directory {
     }
 }
 /// The lists in a few words, such as "pinned: a; Work: b c".
-pub fn in_words(d: chat.sidebar.Directory) -> str {
+priv fn in_words(d: chat.sidebar.Directory) -> str {
     let parts: Vec<str> = ["pinned: ${std.text.join([id.text.clone() for id in d.pinned], " ")}"]
     for s in d.sections { parts.push("${s.name}: ${std.text.join([id.text.clone() for id in s.members], " ")}") }
     std.text.join(parts, "; ")

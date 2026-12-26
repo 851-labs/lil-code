@@ -292,7 +292,7 @@ priv fn Desk.intend(
 
 /// Saves a window's drafts at once, for when it leaves them. The model can't: it lets a running
 /// save finish first, and by then the window has other drafts, or is gone.
-pub fn Desk.save_before_leaving(mut d: Desk, window: chat.connection.WindowId, app: chat.window.App) -> Vec<Errand> {
+fn Desk.save_before_leaving(mut d: Desk, window: chat.connection.WindowId, app: chat.window.App) -> Vec<Errand> {
     let i = d.index(window) ?? return []
     let .Some(scope) = d.windows[i].bound.clone() else { return [] }
     [d.save(d.ticket(), scope, app.drafts.value.clone())]

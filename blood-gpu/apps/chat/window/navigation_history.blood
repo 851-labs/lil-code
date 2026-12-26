@@ -26,13 +26,13 @@ pub fn DraftKey.continues_draft(key: DraftKey, previous: DraftKey) -> bool {
 pub struct NavigationHistory { pub entries: Vec<DraftKey>, pub index: u64 = 0 }
 
 pub fn NavigationHistory.new(start: DraftKey) -> NavigationHistory { NavigationHistory { entries: [start.clone()] } }
-pub fn NavigationHistory.current(h: NavigationHistory) -> DraftKey { h.entries[h.index].clone() }
-pub fn NavigationHistory.can_go_back(h: NavigationHistory) -> bool { h.index > 0 }
-pub fn NavigationHistory.can_go_forward(h: NavigationHistory) -> bool { h.index + 1 < h.entries.len() }
+fn NavigationHistory.current(h: NavigationHistory) -> DraftKey { h.entries[h.index].clone() }
+fn NavigationHistory.can_go_back(h: NavigationHistory) -> bool { h.index > 0 }
+fn NavigationHistory.can_go_forward(h: NavigationHistory) -> bool { h.index + 1 < h.entries.len() }
 
 /// The window showed `previous` and shows `key` now. A snapshot can change a conversation's key, for
 /// example with the name of its project. While `same_reader` looks at it, it stays one place.
-pub fn NavigationHistory.follow(mut h: NavigationHistory, key: DraftKey, previous: DraftKey, same_reader: bool) {
+fn NavigationHistory.follow(mut h: NavigationHistory, key: DraftKey, previous: DraftKey, same_reader: bool) {
     // Going back moves the trail before the workspace answers. Until then the window still shows
     // the old place, which is no new visit.
     if key == previous { return }
@@ -49,12 +49,12 @@ fn NavigationHistory.visit(mut h: NavigationHistory, key: DraftKey) {
     h.index += 1
 }
 /// Where to go, or nothing at either end.
-pub fn NavigationHistory.back(mut h: NavigationHistory) -> Option<DraftKey> {
+fn NavigationHistory.back(mut h: NavigationHistory) -> Option<DraftKey> {
     if !h.can_go_back() { return .None }
     h.index -= 1
     .Some(h.current())
 }
-pub fn NavigationHistory.forward(mut h: NavigationHistory) -> Option<DraftKey> {
+fn NavigationHistory.forward(mut h: NavigationHistory) -> Option<DraftKey> {
     if !h.can_go_forward() { return .None }
     h.index += 1
     .Some(h.current())

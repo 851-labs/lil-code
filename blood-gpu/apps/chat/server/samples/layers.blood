@@ -113,13 +113,8 @@ pub layer ServerMock(held: view Mutex<ServerWorld>): chat.server.Service {
 }
 pub struct ServerScript {
     pub calls: Vec<ServerCall> = []
-    priv coming: Vec<chat.server.Heard> = []
 }
-pub fn ServerScript.new() -> ServerScript { ServerScript {} }
-/// Answers the call with this number, from 1.
-pub fn ServerScript.answer(mut s: ServerScript, call: u64, move event: chat.server.Event) {
-    s.coming.push(chat.server.Heard { ticket: .new(call), event: move event })
-}
+fn ServerScript.new() -> ServerScript { ServerScript {} }
 priv fn ServerScript.note(mut s: ServerScript, move call: ServerCall) -> core.Ticket {
     s.calls.push(move call)
     core.Ticket.new(s.calls.len())
@@ -132,5 +127,5 @@ pub layer ServerTest(held: view Mutex<ServerScript>): chat.server.Service {
         held.with { mut s => s.note(.Decide { approval: approval.clone(), allow }) }
     }
     fn stop(instance: str) -> core.Ticket { held.with { mut s => s.note(.Stop(instance.clone())) } }
-    fn take() -> Vec<chat.server.Heard> { held.with { mut s => std.mem.replace(mut s.coming, []) } }
+    fn take() -> Vec<chat.server.Heard> { [] }
 }

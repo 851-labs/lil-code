@@ -111,7 +111,7 @@ pub fn AccountSetup.api(s: AccountSetup) -> Option<view ApiBilling> {
 }
 pub fn AccountSetup.uses_api(s: AccountSetup) -> bool { s.billing is .Api(_) }
 /// The API account that would pay.
-pub fn AccountSetup.account_id(s: AccountSetup) -> Option<chat.ids.AccountId> {
+fn AccountSetup.account_id(s: AccountSetup) -> Option<chat.ids.AccountId> {
     if s.billing is .Api(api) { api.account_id.clone() } else { .None }
 }
 pub fn AccountSetup.executable(s: AccountSetup) -> str { tool_path(s.choices, s.provider) }
@@ -145,7 +145,7 @@ pub fn AccountSetup.can_allow_billing(s: AccountSetup) -> bool {
 }
 
 /// What Connect would submit.
-pub fn AccountSetup.selection(s: AccountSetup) -> Option<AccountChoice> {
+priv fn AccountSetup.selection(s: AccountSetup) -> Option<AccountChoice> {
     if !s.can_connect() { return .None }
     .Some(AccountChoice {
         provider: s.provider, executable: s.executable(), tools: s.choices.clone(), key_account_id: s.account_id()

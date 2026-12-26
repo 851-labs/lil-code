@@ -20,7 +20,7 @@ namespace chat.decisions
 priv const LONGEST_ANSWER: u64 = 4096
 
 /// One of the labels exactly, or any text that says something.
-pub fn QuestionField.accepts(f: QuestionField, answer: str) -> bool {
+priv fn QuestionField.accepts(f: QuestionField, answer: str) -> bool {
     if f.options.find_index({ o => o.label == answer }) is .Some(_) { return true }
     f.allows_text && wording.has_message(answer) && answer.len() <= LONGEST_ANSWER && !answer.contains("\0")
 }

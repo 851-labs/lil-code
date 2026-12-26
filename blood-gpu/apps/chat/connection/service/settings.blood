@@ -42,7 +42,7 @@ priv const SETTINGS_NAME: str = "Accounts.json"
 priv const SETTINGS_LIMIT: u64 = 65_536
 
 /// Nothing before the first save.
-fn LocalFiles.settings(f: LocalFiles) -> Option<LocalSettings> needs { std.sys.Fs } fails { Failure } {
+pub fn LocalFiles.settings(f: LocalFiles) -> Option<LocalSettings> needs { std.sys.Fs } fails { Failure } {
     let path = std.path.join(f.folder, SETTINGS_NAME)
     let text = (private_files.read(path, SETTINGS_LIMIT) ?? fail setup(.Settings)) ?? return .None
     let settings = std.json.decode<LocalSettings>(text) ?? fail setup(.Settings)
@@ -59,7 +59,7 @@ fn LocalFiles.is_new(f: LocalFiles) -> bool needs { std.sys.Fs } {
     }
 }
 /// The records for this server, empty at first. Another server's are never mixed in.
-fn LocalFiles.settings_for(f: LocalFiles, device: str) -> LocalSettings needs { std.sys.Fs } fails { Failure } {
+pub fn LocalFiles.settings_for(f: LocalFiles, device: str) -> LocalSettings needs { std.sys.Fs } fails { Failure } {
     let settings = f.settings()? ?? LocalSettings { device: device.clone() }
     if settings.device != device { fail problem(.Changed) }
     settings
@@ -94,13 +94,13 @@ fn LocalSettings.project(s: LocalSettings, id: chat.ids.ProjectId) -> Option<Sav
     s.projects.find({ p => p.id == id })
 }
 /// The newest choice wins over an older record of the same project or the same path.
-fn LocalSettings.remember_project(mut s: LocalSettings, project: SavedProject) {
+pub fn LocalSettings.remember_project(mut s: LocalSettings, project: SavedProject) {
     s.projects.retain { p => p.id != project.id && p.folder.path != project.folder.path }
     s.projects.push(project.clone())
 }
 
 /// Records a connection that the server confirmed, and makes it the newest.
-fn LocalSettings.remember_account(
+pub fn LocalSettings.remember_account(
     mut s: LocalSettings
     id: chat.ids.AccountId
     choice: chat.accounts.AccountChoice
@@ -116,11 +116,13 @@ fn LocalSettings.remember_account(
     s.accounts.insert(0, next) ?? ()
     s.use_tools(choice.tools)
 }
-fn LocalSettings.use_tools(mut s: LocalSettings, tools: Vec<chat.accounts.ToolPath>) {
+pub fn LocalSettings.use_tools(mut s: LocalSettings, tools: Vec<chat.accounts.ToolPath>) {
     s.tools = [SavedTool { provider: t.provider.id(), path: t.path.clone() } for t in tools]
 }
 /// The newest connection as a choice in Settings.
-fn LocalSettings.choice(s: LocalSettings, tools: Vec<chat.accounts.ToolPath>) -> Option<chat.accounts.AccountChoice> {
+pub fn LocalSettings.choice(
+    s: LocalSettings, tools: Vec<chat.accounts.ToolPath>
+) -> Option<chat.accounts.AccountChoice> {
     let saved = s.accounts.get_cloned(0) ?? return .None
     let provider = chat.accounts.LocalProvider.find(saved.provider) ?? return .None
     let choice = chat.accounts.AccountChoice {
@@ -130,13 +132,13 @@ fn LocalSettings.choice(s: LocalSettings, tools: Vec<chat.accounts.ToolPath>) ->
     if choice.is_valid() { .Some(choice) } else { .None }
 }
 
-fn LocalFiles.detect(f: LocalFiles) -> Vec<chat.accounts.ToolPath> needs { std.sys.Fs } {
+pub fn LocalFiles.detect(f: LocalFiles) -> Vec<chat.accounts.ToolPath> needs { std.sys.Fs } {
     if f.search is .Some(s) { s.detect() } else { [] }
 }
 /// The programs in use: exactly the ones of the last connection, or everything that is found. A
 /// server that started with one more would be in the way of that connection, so records that can't be read are
 /// a failure.
-fn LocalFiles.tools(f: LocalFiles) -> Vec<chat.accounts.ToolPath> needs { std.sys.Fs } fails { Failure } {
+pub fn LocalFiles.tools(f: LocalFiles) -> Vec<chat.accounts.ToolPath> needs { std.sys.Fs } fails { Failure } {
     let saved = if f.settings()? is .Some(s) { s.tools.clone() } else { [] }
     let tools: Vec<chat.accounts.ToolPath> = []
     for tool in saved {
@@ -146,7 +148,7 @@ fn LocalFiles.tools(f: LocalFiles) -> Vec<chat.accounts.ToolPath> needs { std.sy
     if tools.is_empty() { f.detect() } else { tools }
 }
 /// How to start a new server. Without a search it runs no provider.
-fn LocalFiles.launch(f: LocalFiles) -> Launch needs { std.sys.Fs } fails { Failure } {
+pub fn LocalFiles.launch(f: LocalFiles) -> Launch needs { std.sys.Fs } fails { Failure } {
     if f.search is .None { Launch {} } else { Launch.of(f.tools()?) }
 }
 

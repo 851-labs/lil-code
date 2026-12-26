@@ -5,7 +5,7 @@ namespace chat.server.samples
     Current, Older, Newer, Incompatible, MissingAccess, UnfamiliarGrant
     Denied, Offline, Update, Busy, Approval, Revoked
 }
-pub fn AccessSample.name(s: AccessSample) -> str {
+priv fn AccessSample.name(s: AccessSample) -> str {
     match s {
         .Current => "Current server"
         .Older => "Older server"
@@ -61,7 +61,7 @@ pub fn AccessSample.report(s: AccessSample) -> chat.server.ServerReport {
     r
 }
 /// The sample's server.
-pub fn AccessSample.helper(s: AccessSample) -> MockHelper {
+fn AccessSample.helper(s: AccessSample) -> MockHelper {
     MockHelper { revokes_decisions: s == AccessSample.Revoked, ..MockHelper.new(.Ready(s.report())) }
 }
 

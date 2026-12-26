@@ -52,9 +52,6 @@ pub fn State.of(c: chat.conversation.Conversation, agent: str, now: u64) -> Stat
     move s
 }
 
-/// The conversation on screen.
-pub fn State.shown(s: State) -> Option<chat.ids.ThreadId> { s.thread.clone() }
-
 /// Shows `c` as it is now. Only what changed is read again; another conversation comes up as it was left.
 pub fn State.update(mut s: State, c: chat.conversation.Conversation, now: u64) {
     if s.thread == .Some(c.id.clone()) && s.grew(c, now) { return }

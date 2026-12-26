@@ -44,7 +44,7 @@ fn Seat.is_waiting(s: Seat) -> bool { s.arriving is .Some(.Project(_)) || s.conn
 fn Seat.goes_to(s: Seat, project: Option<chat.ids.ProjectId>, account: Option<chat.ids.AccountId>) -> bool {
     s.project == project && s.account == account
 }
-fn Seat.scope(s: Seat, app: chat.window.App) -> chat.connection.view.WindowScope {
+priv fn Seat.scope(s: Seat, app: chat.window.App) -> chat.connection.view.WindowScope {
     let selected = app.drafts.value.selected
     chat.connection.view.WindowScope {
         project: s.project.clone(), account: s.account.clone(), selected: selected.clone()

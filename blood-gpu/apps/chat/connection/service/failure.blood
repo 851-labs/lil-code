@@ -78,7 +78,7 @@ pub fn problem(p: Problem) -> Failure { .Service(p) }
 /// So much was asked before this that it didn't even begin.
 pub fn crowded() -> Failure { .Invalid { reason: "There is too much to do already. Try again in a moment." } }
 
-fn Failure.message(f: Failure) -> str {
+pub fn Failure.message(f: Failure) -> str {
     match f {
         .Rejected { message, .. } => message.clone()
         .Offline => "The local server isn’t reachable. Nothing changed."
@@ -94,7 +94,7 @@ fn Failure.message(f: Failure) -> str {
     }
 }
 
-fn Problem.message(p: Problem) -> str {
+priv fn Problem.message(p: Problem) -> str {
     match p {
         .Helper => "This copy of Miso is missing its local helper."
         .Credentials => "Miso couldn’t access the saved credentials for this profile."
@@ -107,7 +107,7 @@ fn Problem.message(p: Problem) -> str {
     }
 }
 
-fn SetupProblem.message(p: SetupProblem) -> str {
+priv fn SetupProblem.message(p: SetupProblem) -> str {
     match p {
         .InvalidProject => "Choose an accessible project folder outside protected directories."
         .TrustRequired => "The project folder changed. Use Add Project to choose it again."

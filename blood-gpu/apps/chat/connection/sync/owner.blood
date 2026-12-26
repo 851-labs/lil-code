@@ -16,7 +16,7 @@ struct Trust {
     trusted: bool
 }
 
-fn Owner.call<T: std.Json>(o: Owner, method: str, body: str) -> T needs { Host } fails {
+pub fn Owner.call<T: std.Json>(o: Owner, method: str, body: str) -> T needs { Host } fails {
     chat.connection.service.Failure
 } {
     decode<T>(o.profile.call(o.endpoint, method, body)?)?
@@ -30,7 +30,7 @@ fn Owner.check(o: Owner) needs { Host } fails { chat.connection.service.Failure 
 }
 
 /// The server's ID for the folder at `path`, if it knows that.
-fn Owner.project(o: Owner, path: str) -> Option<chat.ids.ProjectId> needs { Host } fails {
+pub fn Owner.project(o: Owner, path: str) -> Option<chat.ids.ProjectId> needs { Host } fails {
     chat.connection.service.Failure
 } {
     let list = o.call<Projects>("project.list", "{}")?.projects
@@ -41,7 +41,7 @@ fn Owner.project(o: Owner, path: str) -> Option<chat.ids.ProjectId> needs { Host
 
 /// Registers the folder, or trusts the one the server knows already. It gives no agent access to
 /// files. Each message chooses that.
-fn Owner.trust(
+pub fn Owner.trust(
     o: Owner
     path: str
     known: Option<chat.ids.ProjectId>

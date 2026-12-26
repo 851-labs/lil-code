@@ -36,7 +36,7 @@ pub fn Draft.input(d: Draft) -> chat.drafts.Input {
     pub block: Block
     pub turn: Option<TurnRecord> = .None
 }
-fn Entry.starts_turn(e: Entry) -> bool { e.block is .Prompt(_) || e.turn is .Some(_) }
+pub fn Entry.starts_turn(e: Entry) -> bool { e.block is .Prompt(_) || e.turn is .Some(_) }
 
 @derive(Eq) pub enum Phase {
     Idle

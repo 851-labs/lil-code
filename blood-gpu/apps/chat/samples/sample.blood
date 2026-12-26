@@ -38,7 +38,7 @@ pub fn example(start: Start) -> Sample {
     s
 }
 
-pub fn Sample.perform(mut s: Sample, move action: chat.window.Action, mut cmds: ui.Cmds<Msg>) {
+fn Sample.perform(mut s: Sample, move action: chat.window.Action, mut cmds: ui.Cmds<Msg>) {
     s.work.perform(move action, cmds.now())
     s.run(mut cmds)
 }
@@ -46,4 +46,4 @@ pub fn Sample.on(mut s: Sample, move msg: Msg, mut cmds: ui.Cmds<Msg>) { s.drive
 /// Carries out what was asked of `work`.
 pub fn Sample.run(mut s: Sample, mut cmds: ui.Cmds<Msg>) { s.driver.run(mut s.work, mut cmds) }
 /// Whether a turn is still playing.
-pub fn Sample.is_playing(s: Sample) -> bool { s.driver.is_playing(s.work.app) }
+fn Sample.is_playing(s: Sample) -> bool { s.driver.is_playing(s.work.app) }

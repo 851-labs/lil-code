@@ -29,8 +29,8 @@ pub fn Sheet.file(path: str, source: str) -> Sheet {
 pub fn Sheet.picture(image: chat.conversation.ViewedImage) -> Sheet {
     .Picture { image: image.clone(), zoom: kit.viewer.Zoom.new(.ToFit) }
 }
-pub fn Sheet.question(question: chat.decisions.Question) -> Sheet { .Question(Form.new(question)) }
-pub fn Sheet.review(request: chat.decisions.Approval, allow: bool) -> Sheet {
+fn Sheet.question(question: chat.decisions.Question) -> Sheet { .Question(Form.new(question)) }
+fn Sheet.review(request: chat.decisions.Approval, allow: bool) -> Sheet {
     let details = if request.details.is_empty() {
         "${request.action}\n${request.folder}"
     } else {
@@ -38,7 +38,7 @@ pub fn Sheet.review(request: chat.decisions.Approval, allow: bool) -> Sheet {
     }
     .Review { request: request.clone(), allow, view: kit.transcript.State.plain(details, kit.SPACE_S, 22.0) }
 }
-fn State.open_sheet(mut s: State, move sheet: Sheet) {
+pub fn State.open_sheet(mut s: State, move sheet: Sheet) {
     s.sheet = move sheet
     s.stage = .Opening
 }
@@ -50,9 +50,9 @@ fn Sheet.fits(s: Sheet, phase: chat.conversation.Phase) -> bool {
         .None | .File { .. } | .Picture { .. } => true
     }
 }
-fn Sheet.is_open(s: Sheet) -> bool { !(s is .None) }
+pub fn Sheet.is_open(s: Sheet) -> bool { !(s is .None) }
 /// Whether a card of the conversation opened it.
-fn Sheet.asks(s: Sheet) -> bool { s is .Question(_) || s is .Review { .. } }
+pub fn Sheet.asks(s: Sheet) -> bool { s is .Question(_) || s is .Review { .. } }
 
 fn State.on_sheet(mut s: State, move msg: SheetMsg, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {

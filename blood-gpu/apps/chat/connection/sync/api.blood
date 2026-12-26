@@ -26,7 +26,7 @@ struct Api {
 @std.Json(rename_all: "camelCase")
 pub struct Hello { pub version: u64, pub device_id: str, pub capabilities: Vec<str>, pub max_request_bytes: u64 }
 /// Too old to choose access for each conversation.
-fn Hello.is_old(h: Hello) -> bool { !h.capabilities.contains("conversationAccess") }
+pub fn Hello.is_old(h: Hello) -> bool { !h.capabilities.contains("conversationAccess") }
 @derive(std.Json) pub struct Catalog { pub methods: Vec<Listed> }
 @derive(std.Json) struct Issued { token: str }
 
@@ -97,7 +97,7 @@ fn decode<T: std.Json>(
 }
 
 /// Whether the running server describes the method as this build expects.
-fn Api.permits(a: Api, m: Method) -> bool { a.methods.contains(m.listed()) }
+priv fn Api.permits(a: Api, m: Method) -> bool { a.methods.contains(m.listed()) }
 
 /// The commands of this client that the server offers.
 fn Api.commands(a: Api) -> Set<Command> {

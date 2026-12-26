@@ -79,8 +79,8 @@ priv fn Row.or(move r: Row, key: ui.KeyIn, mods: ui.Mods) -> Row {
     r
 }
 
-fn Shortcut.group(s: Shortcut) -> Group { s.row().group }
-fn Shortcut.title(s: Shortcut) -> str { s.row().title }
+pub fn Shortcut.group(s: Shortcut) -> Group { s.row().group }
+pub fn Shortcut.title(s: Shortcut) -> str { s.row().title }
 /// One of its keys, counted from 0.
 priv fn Shortcut.chord(s: Shortcut, i: u64) -> Option<kit.Chord> {
     let r = s.row()
@@ -123,7 +123,7 @@ priv fn Shortcut.place(s: Shortcut) -> str {
     }
 }
 
-fn Shortcut.command(s: Shortcut) -> kit.commands.Command {
+priv fn Shortcut.command(s: Shortcut) -> kit.commands.Command {
     let theirs = s.group() is .Application | .Editing
     kit.commands.Command {
         id: s.id(), title: s.title(), group: s.group().name()

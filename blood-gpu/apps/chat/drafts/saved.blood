@@ -21,7 +21,7 @@ namespace chat.drafts
 }
 
 /// What to keep of an edited reply. Its conversation already has a checkout.
-pub fn SavedDraft.reply(input: Input) -> SavedDraft {
+fn SavedDraft.reply(input: Input) -> SavedDraft {
     SavedDraft { text: input.text.clone(), access: input.access }
 }
 pub fn SavedDraft.from_input(input: Input) -> SavedDraft {

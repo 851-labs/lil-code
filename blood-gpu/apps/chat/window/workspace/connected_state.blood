@@ -109,7 +109,7 @@ pub fn ConnectedState.can_stop(s: ConnectedState) -> bool { s.mode is .Open(.Tur
 pub fn ConnectedState.can_decide(s: ConnectedState) -> bool { s.mode is .Open(.Turn { decide, .. }) && decide }
 pub fn ConnectedState.has_account(s: ConnectedState) -> bool { s.account_id is .Some(_) && !s.connecting() }
 pub fn ConnectedState.accepts_draft_edits(s: ConnectedState) -> bool { !(s.mode is .Locked) }
-pub fn ConnectedState.can_choose_access(s: ConnectedState) -> bool {
+fn ConnectedState.can_choose_access(s: ConnectedState) -> bool {
     s.project_id is .Some(_) && s.project_available && s.mode is .Open(_)
 }
 pub fn ConnectedState.subscription_name(s: ConnectedState) -> str {

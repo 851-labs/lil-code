@@ -11,10 +11,10 @@ namespace chat.settings.screens
 
 @derive(Copy, Eq, Show, std.Variants) pub enum Section { General, Accounts, Shortcuts }
 
-pub fn Section.name(s: Section) -> str {
+fn Section.name(s: Section) -> str {
     match s { .General => "General", .Accounts => "Accounts", .Shortcuts => "Shortcuts" }
 }
-fn Section.symbol(s: Section) -> kit.Symbol {
+priv fn Section.symbol(s: Section) -> kit.Symbol {
     match s { .General => .Gearshape, .Accounts => .PersonCropCircle, .Shortcuts => .Keyboard }
 }
 /// AppKit shrinks the keyboard, which is 19 points wide, to the 18 of its image view.

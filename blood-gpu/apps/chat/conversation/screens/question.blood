@@ -29,7 +29,7 @@ pub fn Form.new(question: chat.decisions.Question) -> Form {
     move f
 }
 /// One answer for each field, empty where there is none yet.
-pub fn Form.answers(f: Form) -> Vec<str> {
+fn Form.answers(f: Form) -> Vec<str> {
     let out: Vec<str> = []
     for i in 0..f.question.fields.len() {
         let field = f.question.fields[i]
