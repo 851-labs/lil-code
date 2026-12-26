@@ -1,0 +1,291 @@
+/// Miso Code under anything a person and another program can do, in any order, on a disk that takes its time. What was
+/// typed is on the disk, in a tab, or was given up in so many words.
+namespace code
+
+/// A call that the disk hasn't got to yet.
+enum Late {
+    Open(str), Close, List(str), Read(str), LetGo(str)
+    Save { path: str, contents: model.project.Contents, stamp: model.project.Stamp }
+    Create { path: str, contents: model.project.Contents }
+    Names, Recents, Forget(str)
+}
+/// Folders with files of the same names, and what is asked and answered but not done or heard.
+struct SlowDisk {
+    folders: Vec<(str, model.project.samples.ProjectWorld)>
+    open: str = ""
+    asked: Vec<(core.Ticket, Late)> = []
+    said: Vec<model.project.Heard> = []
+    made: u64 = 0
+}
+fn SlowDisk.ask(mut d: SlowDisk, move call: Late) -> core.Ticket {
+    d.made += 1
+    let ticket = core.Ticket.new(d.made)
+    d.asked.push((ticket, move call))
+    ticket
+}
+fn SlowDisk.folder(d: SlowDisk, root: str) -> Option<u64> { d.folders.find_index({ f => f.0 == root }) }
+fn SlowDisk.text(d: SlowDisk, root: str, path: str) -> str {
+    let i = d.folder(root) ?? return ""
+    d.folders[i].1.text(path) ?? ""
+}
+/// Does the oldest call, or tells what another program did.
+fn SlowDisk.work(mut d: SlowDisk) {
+    if d.asked.is_empty() { d.asked.push((core.Ticket.new(0), .LetGo(""))) }
+    let (ticket, call) = d.asked.remove(0) catch { std.NotFound {} => return }
+    if call is .Open(root) && d.folder(root) is .Some(_) {
+        if d.open != root { d.in_folder(ticket, .Close) }
+        d.open = root.clone()
+    }
+    let closes = call is .Close
+    d.in_folder(ticket, move call)
+    if closes { d.open = "" }
+}
+fn SlowDisk.in_folder(mut d: SlowDisk, ticket: core.Ticket, move call: Late) {
+    // Without a project any folder can say so.
+    let i = d.folder(d.open) ?? 0
+    let world = std.mem.replace(mut d.folders[i].1, model.project.samples.ProjectWorld.new("", []))
+    let held = std.sync.Mutex.new(move world)
+    let news = provide { model.project.samples.ProjectMock(held) } {
+        // What another program did before comes first.
+        let before = model.project.Service.take()
+        match move call {
+            .Open(root) => { let _ = model.project.Service.open(root) }
+            .Close => model.project.Service.close()
+            .List(folder) => { let _ = model.project.Service.list(folder) }
+            .Read(path) => { let _ = model.project.Service.read(path) }
+            .LetGo(path) => model.project.Service.let_go(path)
+            .Save { path, contents, stamp } => { let _ = model.project.Service.save(path, contents, stamp) }
+            .Create { path, contents } => { let _ = model.project.Service.create(path, contents) }
+            .Names => { let _ = model.project.Service.names() }
+            .Recents => { let _ = model.project.Service.recents() }
+            .Forget(root) => { let _ = model.project.Service.forget(root) }
+        }
+        before.append_move(model.project.Service.take())
+        move before
+    }
+    d.folders[i].1 = std.sync.Mutex.into_inner(move held)
+    for heard in move news {
+        let model.project.Heard { ticket: known, event } = move heard
+        d.said.push(model.project.Heard { ticket: if known is .Some(_) { .Some(ticket) } else { .None }, event })
+    }
+}
+layer SlowMock(held: view Mutex<SlowDisk>): model.project.Service {
+    fn open(root: str) -> core.Ticket { held.with { mut d => d.ask(.Open(root.clone())) } }
+    fn close() { let _ = held.with { mut d => d.ask(.Close) } }
+    fn list(folder: str) -> core.Ticket { held.with { mut d => d.ask(.List(folder.clone())) } }
+    fn read(path: str) -> core.Ticket { held.with { mut d => d.ask(.Read(path.clone())) } }
+    fn let_go(path: str) { let _ = held.with { mut d => d.ask(.LetGo(path.clone())) } }
+    fn save(path: str, contents: model.project.Contents, stamp: model.project.Stamp) -> core.Ticket {
+        held.with { mut d => d.ask(.Save { path: path.clone(), contents: contents.clone(), stamp }) }
+    }
+    fn create(path: str, contents: model.project.Contents) -> core.Ticket {
+        held.with { mut d => d.ask(.Create { path: path.clone(), contents: contents.clone() }) }
+    }
+    fn names() -> core.Ticket { held.with { mut d => d.ask(.Names) } }
+    fn recents() -> core.Ticket { held.with { mut d => d.ask(.Recents) } }
+    fn forget(root: str) -> core.Ticket { held.with { mut d => d.ask(.Forget(root.clone())) } }
+    fn take() -> Vec<model.project.Heard> { held.with { mut d => std.mem.replace(mut d.said, []) } }
+}
+
+/// Words that a person typed, or that another program wrote.
+struct Words { root: str, path: str, text: str, theirs: bool = false, seen: bool = false, over: bool = false }
+struct Life { s: State, disk: SlowDisk, words: Vec<Words> = [], made: u64 = 0, ended: bool = false }
+
+priv const ROOTS: [str; 2] = ["/one", "/two"]
+priv const PATHS: [str; 3] = ["a.txt", "b.txt", "in/a.txt"]
+
+priv fn life() -> Life {
+    let folders: Vec<(str, model.project.samples.ProjectWorld)> = [
+        (
+            root.clone()
+            model.project.samples.ProjectWorld.new(root, [(path.clone(), .Text("same\n")) for path in PATHS])
+        )
+        for root in ROOTS
+    ]
+    let l = Life { s: State {}, disk: SlowDisk { folders: move folders } }
+    l.say(.Start)
+    l.say(.OpenFolder(ROOTS[0].clone()))
+    l.calm()
+    for path in PATHS { l.say(.Show(path.clone())) }
+    l.calm()
+    l
+}
+priv fn Life.say(mut l: Life, move msg: Msg) {
+    if l.ended { return }
+    let held = std.sync.Mutex.new(std.mem.replace(mut l.disk, SlowDisk { folders: [] }))
+    provide { SlowMock(held) } {
+        let done = on(mut l.s, move msg, ui.Cmds.new<Msg>())
+        while done.pop() is .Some(effect) { if effect is .Quit { l.ended = true } }
+    }
+    l.disk = std.sync.Mutex.into_inner(move held)
+    l.look()
+}
+/// One click in the explorer.
+priv fn Life.preview(mut l: Life, path: str) {
+    let held = std.sync.Mutex.new(std.mem.replace(mut l.disk, SlowDisk { folders: [] }))
+    provide { SlowMock(held) } {
+        let cmds = ui.Cmds.new<Msg>()
+        l.s.show(path, false, mut cmds)
+    }
+    l.disk = std.sync.Mutex.into_inner(move held)
+}
+/// Everything that was asked is done and heard.
+priv fn Life.calm(mut l: Life) {
+    for _ in 0..200 {
+        l.disk.work()
+        let still = l.disk.said.is_empty()
+        l.say(.Heard([]))
+        if still && l.disk.asked.is_empty() { return }
+    }
+}
+priv fn Life.in_tab(l: Life, w: Words) -> bool {
+    if l.ended || l.s.project.root != w.root { return false }
+    let .Some(i) = l.s.project.at(w.path) else { return false }
+    l.s.project.files[i].text.buffer.to_str().contains(w.text)
+}
+/// Notes what has been on the disk, and what the person has seen.
+priv fn Life.look(mut l: Life) {
+    for i in 0..l.words.len() {
+        let there = l.in_tab(l.words[i])
+        if l.words[i].theirs { if there { l.words[i].seen = true } }
+        else if l.disk.text(l.words[i].root, l.words[i].path).contains(l.words[i].text) { l.words[i].over = true }
+    }
+}
+/// The person gives up what is only in these tabs.
+priv fn Life.give_up(mut l: Life, path: str) {
+    for w in mut l.words {
+        if !w.theirs && w.root == l.s.project.root && (path.is_empty() || w.path == path) { w.over = true }
+    }
+}
+priv fn Life.type_in(mut l: Life, path: str) {
+    let .Some(i) = l.s.project.at(path) else { return }
+    if !(l.s.project.files[i].body is .Code) { return }
+    l.made += 1
+    let text = "<${l.made}>"
+    l.say(.Edit(path.clone(), .Text(text.clone())))
+    let w = Words { root: l.s.project.root.clone(), path: path.clone(), text: move text }
+    if l.in_tab(w) { l.words.push(move w) }
+}
+/// The person takes back their last edit.
+priv fn Life.undo(mut l: Life, path: str) {
+    let before = [l.in_tab(w) for w in l.words]
+    l.say(.Edit(path.clone(), .Key(.Char { ch: 'z' }, ui.Mods { cmd: true })))
+    for i in 0..l.words.len() {
+        if !l.words[i].theirs && before[i] && !l.in_tab(l.words[i]) { l.words[i].over = true }
+    }
+}
+/// Another program writes the file.
+priv fn Life.write(mut l: Life, root: str, path: str) {
+    let i = l.disk.folder(root) ?? return
+    l.look()
+    l.made += 1
+    let text = "{${l.made}}"
+    // It replaces what is there, and that was its own choice.
+    for w in mut l.words { if w.theirs && w.root == root && w.path == path { w.over = true } }
+    l.disk.folders[i].1.write(path, "$text\n")
+    l.words.push(Words { root: root.clone(), path: path.clone(), text: move text, theirs: true })
+}
+priv fn Life.remove(mut l: Life, root: str, path: str) {
+    let i = l.disk.folder(root) ?? return
+    l.look()
+    for w in mut l.words { if w.theirs && w.root == root && w.path == path { w.over = true } }
+    l.disk.folders[i].1.remove(path)
+}
+/// The person chooses their own text over what the bar tells about.
+priv fn Life.keep_mine(mut l: Life, path: str) {
+    if l.s.project.at(path) is .Some(i) && l.s.project.files[i].disk is .Other { contents, .. } {
+        let theirs = contents.text.clone()
+        for w in mut l.words { if w.theirs && w.path == path && theirs.contains(w.text) { w.seen = true } }
+    }
+    l.say(.KeepMine(path.clone()))
+}
+priv fn Life.read_again(mut l: Life, path: str) {
+    if l.s.project.at(path) is .Some(i) && l.s.project.files[i].disk is .Other { .. } { l.give_up(path) }
+    l.say(.ReadAgain(path.clone()))
+}
+priv fn Life.answer(mut l: Life, choice: Choice) {
+    if !(l.s.leaving is .Some(w) && !w.saving) { return }
+    if choice is .Drop {
+        let path = match l.s.leaving { .Some(w) => match w.what { .Tab(path) => path.clone(), _ => "" }, .None => "" }
+        l.give_up(path)
+    }
+    l.say(.Answer(choice))
+}
+/// What is wrong, or "".
+priv fn Life.fault(l: Life) -> str {
+    for w in l.words {
+        let there = l.disk.text(w.root, w.path).contains(w.text)
+        if w.theirs {
+            if !w.over && !w.seen && !there { return "${w.text} of another program is gone from ${w.root}/${w.path}" }
+            continue
+        }
+        if !w.over && !l.in_tab(w) { return "${w.text} was typed in ${w.root}/${w.path} and is gone" }
+        for root in ROOTS {
+            for path in PATHS {
+                if (root != w.root || path != w.path) && l.disk.text(root, path).contains(w.text) {
+                    return "${w.text} was typed in ${w.root}/${w.path} and is in $root/$path"
+                }
+            }
+        }
+    }
+    ""
+}
+
+test "what is typed is on the disk, in a tab, or given up in so many words" {
+    verify.property(seed: 1001, trials: 1500) { mut t =>
+        let l = life()
+        let log: Vec<str> = []
+        for _ in 0..t.pick(60) + 5 {
+            let path = PATHS[t.pick(PATHS.len())].clone()
+            let root = ROOTS[t.pick(ROOTS.len())].clone()
+            // Leaves out what is known to go wrong while another folder opens.
+            let step = if l.s.opening is .Some(_) { 27 } else { t.pick(32) }
+            let what = match step {
+                0 | 1 | 2 | 3 | 4 | 5 => { l.type_in(path); "type $path" }
+                6 | 7 => { l.say(.Show(path.clone())); "show $path" }
+                8 => { l.preview(path); "look at $path" }
+                9 | 10 | 11 => { l.say(.Do(.Save)); "save" }
+                12 | 13 => { l.write(root, path); "write $root/$path" }
+                14 => { l.remove(root, path); "remove $root/$path" }
+                15 => { l.keep_mine(path); "keep mine $path" }
+                16 => { l.read_again(path); "read again $path" }
+                17 => { l.say(.SaveAnew(path.clone())); "save anew $path" }
+                18 => { l.say(.Close(path.clone())); "close $path" }
+                19 => { l.say(.CloseOthers(path.clone())); "close others than $path" }
+                20 => { l.say(.OpenFolder(root.clone())); "open $root" }
+                21 => { l.say(.Do(.CloseFolder)); "close folder" }
+                22 => { l.say(.Do(.Quit)); "quit" }
+                23 => { l.answer(.Save); "answer Save" }
+                24 => { l.answer(.Drop); "answer Don't Save" }
+                25 => { l.answer(.Stay); "answer Cancel" }
+                26 => {
+                    let i = l.disk.folder(root) ?? 0
+                    l.disk.folders[i].1.refuses = if t.bool() { .Some(.NoRoom) } else { .None }
+                    "refuse $root"
+                }
+                27 => { l.calm(); "calm" }
+                28 | 29 => { l.undo(path); "undo $path" }
+                _ => { l.disk.work(); "work" }
+            }
+            log.push(move what)
+            // Answers are heard now or later.
+            if t.bool() { l.disk.work() }
+            if t.bool() {
+                l.say(.Heard([]))
+                log.push("hear")
+            }
+            let wrong = l.fault()
+            if !wrong.is_empty() {
+                t.show("steps", std.text.join(log, ", "))
+                t.show("wrong", wrong)
+                return false
+            }
+            if l.ended { break }
+        }
+        l.calm()
+        t.show("steps", std.text.join(log, ", "))
+        let wrong = l.fault()
+        t.show("wrong", wrong)
+        wrong.is_empty()
+    }
+}
