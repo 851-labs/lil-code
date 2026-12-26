@@ -236,7 +236,7 @@ priv fn day<Msg>(
 ) {
     let id = day_id(o.grid, d)
     let disc = ui.Rect.new((DAY_W - 26.0) / 2.0, 1.0, 26.0, 26.0)
-    place_styled(mut v, "d${d.number()}", r, ui.Style { radius: DAY_H / 2.0, focus_for: id }) { mut v =>
+    place_styled(mut v, "d${d.number()}", r, ui.Style { radius: p.pill(DAY_H), focus_for: id }) { mut v =>
         let u = Use { enabled: o.enabled, tab: o.at }
         let f = feel(mut v, id, u, p)
         let today = d == c.today

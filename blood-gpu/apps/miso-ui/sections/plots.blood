@@ -37,7 +37,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         v.row("data", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_M, align: .Center }) { mut v =>
             kit.button(mut v, "next", DATA[s.data], kit.Button {}, p, .Data)
             kit.switch(mut v, "marked", "Without color", s.marked, kit.Switch {}, p) { on => .Marked(on) }
-            miso_ui.say(mut v, "words", "Without color", 0.0, kit.Text.Body.font(), p.label)
+            miso_ui.say(mut v, "words", "Without color", 0.0, p.font(.Body), p.label)
             v.decorative()
         }
     }

@@ -216,7 +216,7 @@ priv fn content(s: State, tab: str, one: kit.dock.Shown, p: kit.Palette, mut v: 
         "" => "No open files", "Search" => "No results", "Outline" => "No symbols", "Problems" => "No problems"
         _ => "Nothing here yet"
     }
-    let ink = v.style(ui.Style { font: kit.Text.Body.font(), color: .Some(p.secondary) })
+    let ink = v.style(ui.Style { font: p.font(.Body), color: .Some(p.secondary) })
     v.col("words", ui.Box { pad: ui.Insets.all(kit.SPACE_M) }) { mut v => v.text("line", words, ink) }
 }
 
@@ -234,7 +234,7 @@ priv fn terminal(s: State, mut v: ui.View<Msg>, one: kit.dock.Shown, p: kit.Pale
         v.col("head", ui.Box { w: .Fill }) { mut v =>
             kit.dock.header(mut v, p) { mut v =>
                 v.text("title", name_of(one.pane), v.style(ui.Style {
-                    font: kit.Text.Subheadline.weight(ui.FACE_MEDIUM), color: .Some(one.ink(p))
+                    font: p.weight(.Subheadline, ui.FACE_MEDIUM), color: .Some(one.ink(p))
                 }))
             }
         }

@@ -23,9 +23,9 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Wells", 24.0, w, p) { mut v =>
         v.row("wells", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_M, align: .Center }) { mut v =>
             kit.color_well(mut v, "tint", "Tint", s.tint, LOOK, p) { move m => .Tint(move m) }
-            miso_ui.say(mut v, "tint-hex", s.tint.color.hex(), 90.0, kit.Text.Body.font(), p.secondary)
+            miso_ui.say(mut v, "tint-hex", s.tint.color.hex(), 90.0, p.font(.Body), p.secondary)
             kit.color_well(mut v, "ink", "Ink, always opaque", s.ink, SOLID, p) { move m => .Ink(move m) }
-            miso_ui.say(mut v, "ink-hex", s.ink.color.hex(), 90.0, kit.Text.Body.font(), p.secondary)
+            miso_ui.say(mut v, "ink-hex", s.ink.color.hex(), 90.0, p.font(.Body), p.secondary)
         }
     }
     miso_ui.shelf(mut v, "Panel", 24.0, w, p) { mut v =>

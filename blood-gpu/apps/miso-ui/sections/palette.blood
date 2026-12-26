@@ -35,7 +35,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         f.slot(mut v, 240.0) { mut v =>
             miso_ui.say(
                 mut v, "ran", if s.ran == "" { "Return runs what is highlighted." } else { "Ran ${s.ran}." }, 0.0,
-                kit.Text.Body.font(), p.secondary
+                p.font(.Body), p.secondary
             )
         }
     }
