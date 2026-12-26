@@ -43,9 +43,11 @@ struct Doc {
     blocks: Vec<Block> = []
     pieces: Vec<Piece> = []
     links: Vec<str> = []
-    /// The piece that each footnote starts with.
-    notes: Vec<u64> = []
+    notes: Vec<Footnote> = []
 }
+/// The piece that a footnote starts with, and the number it shows. Those of each text start at 1, also when a
+/// document has more than one text.
+@derive(Copy) struct Footnote { piece: u64, number: u64 }
 
 /// Where UTF-16 units, which the Markdown parser counts in, fall in the bytes. Plain ASCII needs no table.
 pub struct Units { priv at: Vec<u32> = [] }
@@ -105,8 +107,8 @@ fn Doc.markdown(source: str) -> Doc {
                 note.blocks[0].marker_x = 1.0
             }
         }
-        d.notes.push(d.pieces.len())
-        d.add(move note)
+        d.notes.push(Footnote { piece: d.pieces.len(), number: i + 1 })
+        d.append(move note, 0)
     }
     move d
 }
@@ -152,8 +154,14 @@ fn Doc.add_detail(mut d: Doc, value: str) {
     d.blocks.push(Block { kind: .Detail, first, last: first + 1 })
 }
 
-/// Appends another document's blocks after the text so far.
+/// Appends another document's blocks after the text so far. Its footnotes come after those that are there.
 fn Doc.add(mut d: Doc, move other: Doc) {
+    let notes = [Footnote { piece: n.piece + d.pieces.len(), ..n } for n in other.notes]
+    d.append(move other, d.notes.len())
+    for n in notes { d.notes.push(n) }
+}
+/// The same without its footnotes. The links to them and their blocks count from `notes` on.
+priv fn Doc.append(mut d: Doc, move other: Doc, notes: u64) {
     if !d.text.is_empty() { d.text.push("\n") }
     let shift = d.text.len().to_u32()
     let first = d.pieces.len()
@@ -166,9 +174,12 @@ fn Doc.add(mut d: Doc, move other: Doc) {
         d.pieces.push(Piece { start: piece.start + shift, end: piece.end + shift, spans, hash: piece.hash })
     }
     for block in move other.blocks {
-        d.blocks.push(Block { first: block.first + first, last: block.last + first, ..block })
+        let note = if block.note > 0 { block.note + notes } else { 0 }
+        d.blocks.push(Block { first: block.first + first, last: block.last + first, note, ..block })
     }
-    for link in move other.links { d.links.push(link) }
+    for link in move other.links {
+        d.links.push(if note_of(link) is .Some(n) { "note:${n + notes}" } else { link.clone() })
+    }
 }
 
 fn Doc.push_piece(mut d: Doc, start: u64, end: u64, move spans: Vec<ui.RichSpan>) {

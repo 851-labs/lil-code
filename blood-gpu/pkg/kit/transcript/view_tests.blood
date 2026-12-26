@@ -366,3 +366,24 @@ test "the number of a footnote brings the note into sight" {
     d.frames(90)
     assert d.page.view.sought is .None && d.scene.place_named("Note 1") is .None
 }
+
+test "a footnote of a step leads to its own note, not to that of the step before" {
+    let long = std.text.repeat("A paragraph.\n\n", 60)
+    let s = State {}
+    let steps: Vec<Step> = [
+        Step { note: "One[^a].\n\n[^a]: First" }, Step { note: "Two[^b].\n\n$long\n\n[^b]: Second" }
+    ]
+    s.push(Row.work(Step { title: "Worked", open: true, steps }))
+    s.ready()
+    let .Some(doc) = s.rows[0].doc else { assert false; return }
+    assert doc.links == ["note:1", "note:2"]
+    assert [n.number for n in doc.notes] == [1, 1]
+    let row = s.rows[0].id
+    let d = desk_of(move s)
+    d.send(.Wheel { x: 300.0, y: 200.0, dx: 0.0, dy: -100000.0, precise: true })
+    d.frames(90)
+    assert d.scene.place_named("Note 1") is .Some(_)
+    d.say(.Follow { row, to: "note:2", me: ui.Id.none() })
+    d.frames(90)
+    assert d.page.view.sought is .None && d.scene.place_named("Note 1") is .None
+}

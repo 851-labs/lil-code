@@ -36,8 +36,8 @@ fn draw_links(mut v: ui.View<Act>, a: Art, root: ui.Id, index: u64, x: f32, y: f
             kit.unseen_button(mut v, words, end - first.x, b.line_tall(l), .Follow { to, me })
             v.describe_role(.Link)
             if note > 0 {
-                v.describe_name("Note $note")
-                let says = a.doc.piece_text(a.doc.pieces[a.doc.notes[note - 1]]).to_owned()
+                v.describe_name("Note ${a.doc.notes[note - 1].number}")
+                let says = a.doc.piece_text(a.doc.pieces[a.doc.notes[note - 1].piece]).to_owned()
                 kit.tip_for(mut v, button, a.tips, says) { move m => .Tip(move m) }
             } else {
                 v.describe_name(words)

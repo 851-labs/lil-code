@@ -39,7 +39,7 @@ fn Doc.as_markdown(d: Doc, from: u32, to: u32) -> str {
             .Rule => "---"
         } }
         let deep = b.depth.saturating_sub(out_by ?? 0)
-        let (start, rest) = if whole || !first { b.margins(deep) } else { ("", "") }
+        let (start, rest) = if whole || !first { d.margins(b, deep) } else { ("", "") }
         push_lines(mut out, words, start, rest)
         last = .Some(i)
     }
@@ -67,8 +67,8 @@ priv fn break_between(above: Block, below: Block) -> str {
     "\n${std.text.trim_end(bars)}\n"
 }
 /// What stands before the first line of a block, and before the others.
-priv fn Block.margins(b: Block, depth: u64) -> (str, str) {
-    if b.note > 0 { return (if b.marker == "${b.note}." { "[^${b.note}]: " } else { "    " }, "    ") }
+priv fn Doc.margins(d: Doc, b: Block, depth: u64) -> (str, str) {
+    if b.note > 0 { return (if d.notes[b.note - 1].piece == b.first { "[^${b.note}]: " } else { "    " }, "    ") }
     let quote = std.text.repeat("> ", b.quote)
     if b.heading > 0 { return ("$quote${std.text.repeat("#", b.heading)} ", quote) }
     if depth == 0 { return (quote.clone(), quote) }

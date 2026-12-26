@@ -388,7 +388,7 @@ priv fn State.note_place(s: State, id: RowId, to: str) -> Option<kit.markdown.Po
     let .Some(doc) = s.rows[row].doc else { return .None }
     let n = doc.note_at(to)
     if n == 0 { return .None }
-    .Some(kit.markdown.Pos { row, at: doc.pieces[doc.notes[n - 1]].start })
+    .Some(kit.markdown.Pos { row, at: doc.pieces[doc.notes[n - 1].piece].start })
 }
 /// Follows a link by where it goes, since its number can change while an answer is written.
 priv fn State.link(s: State, id: RowId, to: str) -> Option<Ask> {

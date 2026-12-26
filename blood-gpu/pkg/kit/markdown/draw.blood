@@ -80,7 +80,7 @@ priv fn name_heading(mut v: ui.View<Act>, a: Art, index: u64) {
 priv fn name_note(mut v: ui.View<Act>, a: Art, index: u64) {
     let b: view Body = a.laid.bodies[index]
     let n = a.doc.blocks[b.block].note
-    if n == 0 || a.doc.notes[n - 1] != b.piece { return }
+    if n == 0 || a.doc.notes[n - 1].piece != b.piece { return }
     let at = kit.open_at(mut v, "note$n", a.x + b.x, a.y + b.y)
     let words = v.open_stack("words", ui.Box { w: .Fixed(b.w), h: .Fixed(b.height()) })
     v.describe(ui.READ_ONLY, a.doc.piece_text(a.doc.pieces[b.piece]))
