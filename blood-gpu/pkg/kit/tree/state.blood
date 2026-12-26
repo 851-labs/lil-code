@@ -37,7 +37,7 @@ pub struct State {
     priv o: Options
     priv edit: Option<Edit> = .None
     /// The closed folder under what the hand holds, and which wait for it is on.
-    priv aim: Option<u64> = .None
+    priv aim: Option<Ref> = .None
     priv wait: u64 = 0
 }
 
@@ -55,17 +55,17 @@ fn Edit.node(e: Edit) -> u64 { match e.what { .Old(i) => i, .New { .. } => DRAFT
 
 pub enum Msg {
     Rows(kit.list.Act)
-    Toggle(u64)
+    Toggle(Ref)
     Name(kit.FieldEvent)
     NameSeen
     NameLeft
-    Aim(Option<u64>)
+    Aim(Option<Ref>)
     Spring(u64)
     /// Something may take so long that it shows.
     Look
-    Land(u64)
+    Land(Ref)
     /// What this folder holds is needed.
-    Ask(u64)
+    Ask(Ref)
 }
 
 /// What the owner should do or know. Nodes are named by their `id`, and the top level by `.None`.
@@ -131,6 +131,7 @@ priv fn State.relay(mut s: State, fallback: Option<u64>) {
         s.edit = .None
         s.nodes.draft = .None
     }
+    s.nodes.settle()
 }
 
 // What the owner does
@@ -241,7 +242,7 @@ pub fn State.begin_new(mut s: State, parent: Option<str>, folder: bool, mut cmds
     s.edit = .Some(Edit { what: .New { folder }, field: ui.TextField {} })
     s.relay(.None)
     if s.nodes.row_of(DRAFT) is .Some(row) { s.rows.reveal(row, cmds.now()) }
-    if s.nodes.all[i].stock is .Unknown && i != ROOT { cmds.send(.Ask(i)) }
+    if s.nodes.all[i].stock is .Unknown && i != ROOT { cmds.send(.Ask(s.nodes.ref(i))) }
     cmds.focus(s.field_id(DRAFT))
 }
 priv fn State.field_id(s: State, key: u64) -> ui.Id {
@@ -343,9 +344,7 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out
             let .Some(what) = move e else { return .None }
             return s.heed(move what, mut cmds)
         }
-        .Toggle(node) => if node < s.nodes.all.len() && s.nodes.all[node].live {
-            return s.toggle(node, false, mut cmds)
-        }
+        .Toggle(r) => if s.nodes.at(r) is .Some(node) { return s.toggle(node, false, mut cmds) }
         .Name(.Edit(change)) => if s.edit is .Some(e) {
             let field = e.field.clone()
             let _ = field.apply_change(change)
@@ -370,16 +369,18 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out
             s.wait += 1
             if node is .Some(_) { cmds.after(std.time.millis(SPRING_MS), .Spring(s.wait)) }
         }
-        .Spring(wait) => if wait == s.wait && s.aim is .Some(node) {
+        .Spring(wait) => if wait == s.wait && s.aim is .Some(r) {
             s.aim = .None
-            if s.nodes.all[node].live && !s.nodes.all[node].open { return s.toggle(node, false, mut cmds) }
+            if s.nodes.at(r) is .Some(node) && !s.nodes.all[node].open { return s.toggle(node, false, mut cmds) }
         }
         .Look => {}
-        .Ask(node) => if s.nodes.all[node].live && s.nodes.all[node].stock is .Unknown { return s.ask(node, mut cmds) }
-        .Land(node) => {
+        .Ask(r) => if s.nodes.at(r) is .Some(node) && s.nodes.all[node].stock is .Unknown {
+            return s.ask(node, mut cmds)
+        }
+        .Land(r) => {
             s.aim = .None
             s.wait += 1
-            return .Some(.Dropped { to: s.id_of(node) })
+            if s.nodes.at(r) is .Some(node) { return .Some(.Dropped { to: s.id_of(node) }) }
         }
     }
     .None

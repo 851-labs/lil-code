@@ -48,7 +48,11 @@ struct Entry {
     /// Where it shows, or `HIDDEN`.
     row: u64 = HIDDEN
     live: bool = true
+    /// Tells it from whatever had its place before.
+    born: u64 = 0
 }
+/// A node for a message, which can arrive after the node is gone and its place has another.
+@derive(Copy, Eq) struct Ref { node: u64, born: u64 }
 const ROOT: u64 = 0
 const HIDDEN: u64 = 0xFFFF_FFFF
 /// Stands for something new that has no name yet.
@@ -62,6 +66,9 @@ struct Nodes {
     /// The first is the root, which doesn't show.
     all: Vec<Entry>
     free: Vec<u64> = []
+    /// Places of nodes that went. They are free once nothing stands for the old nodes: see `Nodes.settle`.
+    left: Vec<u64> = []
+    births: u64 = 0
     places: std.Map<str, u64> = std.Map.new<str, u64>()
     lines: Vec<Line> = []
     /// A chain of folders shows as one row, "a/b/c".
@@ -75,6 +82,12 @@ fn Nodes.new(joins: bool) -> Nodes {
     Nodes { all: [move root], joins }
 }
 fn Nodes.find(s: Nodes, id: str) -> Option<u64> { s.places.lookup(id) }
+fn Nodes.ref(s: Nodes, node: u64) -> Ref { Ref { node, born: s.all[node].born } }
+fn Nodes.at(s: Nodes, r: Ref) -> Option<u64> {
+    if s.all[r.node].live && s.all[r.node].born == r.born { .Some(r.node) } else { .None }
+}
+/// Rows, choices and names were compared with what there was before, so old places can be used again.
+fn Nodes.settle(mut s: Nodes) { s.free.append_copy(std.mem.take(mut s.left)) }
 fn Nodes.count(s: Nodes) -> u64 { s.places.len() }
 
 /// Gives a folder what is in it. What was there and still is stays open and keeps what it holds.
@@ -122,7 +135,8 @@ priv fn Nodes.add(mut s: Nodes, parent: u64, move n: Node) -> u64 {
     let id = n.id.clone()
     let mark = n.mark
     n.mark = .None
-    let e = Entry { node: move n, parent }
+    s.births += 1
+    let e = Entry { node: move n, parent, born: s.births }
     let i = match s.free.try_pop() {
         .Some(i) => {
             s.all[i] = move e
@@ -147,7 +161,7 @@ priv fn Nodes.drop(mut s: Nodes, node: u64) {
         left.append_copy(s.all[i].kids)
         let _ = s.places.remove(s.all[i].node.id)
         s.all[i] = Entry { node: Node.file("", ""), parent: ROOT, live: false }
-        s.free.push(i)
+        s.left.push(i)
     }
 }
 fn Nodes.remove(mut s: Nodes, node: u64) {

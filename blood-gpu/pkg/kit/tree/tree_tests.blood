@@ -39,7 +39,8 @@ test "a folder that is read again keeps what is still there, open and all" {
     n.fill(ROOT, files(["x"]))
     n.lay()
     // What was below it is forgotten too, and its places are used again.
-    assert rows(n) == ["x"] && n.count() == 1 && n.free.len() == 5
+    assert rows(n) == ["x"] && n.count() == 1 && n.left.len() == 5
+    n.settle()
     n.fill(ROOT, files(["x", "y"]))
     assert n.free.len() == 4
 }
@@ -211,6 +212,21 @@ test "something new gets its name in its folder, and nothing is made without one
     d.click("zoo.md")
     d.frames(2)
     assert d.page.tree.nodes.row_of(DRAFT) is .None && d.page.said == ["make new.ts in src/", "open zoo.md"]
+}
+
+test "what is chosen or renamed never passes to another node that takes its place" {
+    let s = State.new("Files")
+    s.fill(.None, files(["a/"]))
+    s.fill(.Some("a/"), files(["x"]))
+    s.set_open("a/", true)
+    let _ = s.choose("a/", 0)
+    let old = s.nodes.ref(s.nodes.find("a/") ?? ROOT)
+    let sink = ui.Cmds.new<Msg>()
+    s.begin_rename("a/", mut sink)
+    s.fill(.None, [Node.file("a/", "a"), Node.file("b", "b"), Node.file("z", "z")])
+    assert s.chosen() == [] && s.edit is .None && s.nodes.at(old) is .None
+    s.fill(.None, files(["b", "c", "d", "e"]))
+    assert s.chosen() == [] && s.nodes.at(old) is .None && s.count() == 4
 }
 
 test "a name being typed goes with its row, and asks for what its folder holds" {

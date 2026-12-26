@@ -102,7 +102,7 @@ priv fn State.draw_row(s: State, mut v: ui.View<Msg>, f: Frame, r: kit.list.Show
     r.say(mut v, name, flags, if words.is_empty() { level } else { "$words, $level" })
     r.fill(mut v, p, kit.SPACE_XS)
     draw_guides(mut v, f, r.row, l.depth)
-    if n.folder { draw_arrow(mut v, r, p, x, l.node, e.open, name) }
+    if n.folder { draw_arrow(mut v, r, p, x, s.nodes.ref(l.node), e.open, name) }
     let quiet = r.ink(p, if n.mark is .Ignored { p.tertiary } else { p.secondary })
     let symbol: kit.Symbol = if !n.symbol.is_none() {
         n.symbol.clone()
@@ -154,7 +154,7 @@ priv fn draw_guides(mut v: ui.View<Msg>, f: Frame, row: u64, depth: u64) {
 }
 
 priv fn draw_arrow(
-    mut v: ui.View<Msg>, r: kit.list.Shown, p: kit.Palette, x: f32, node: u64, open: bool, name: str,
+    mut v: ui.View<Msg>, r: kit.list.Shown, p: kit.Palette, x: f32, node: Ref, open: bool, name: str,
 ) {
     let hold = kit.open_at(mut v, "arrow", x, 0.0)
     let arrow = v.open_stack("press", ui.Box { w: .Fixed(ARROW), h: .Fixed(ROW), justify: .Center })
@@ -229,7 +229,7 @@ priv fn State.draw_target(s: State, mut v: ui.View<Msg>, c: kit.reorder.Carry, p
         if s.accepts(one.id, folder) { .Some(folder) } else { .None }
     } else { .None }
     let closed = match to { .Some(i) => i != ROOT && !s.nodes.all[i].open, .None => false }
-    let aim: Option<u64> = if closed { to } else { .None }
+    let aim: Option<Ref> = if closed && to is .Some(i) { .Some(s.nodes.ref(i)) } else { .None }
     if aim != s.aim { v.tell(.Aim(aim)) }
     let .Some(folder) = to else { return }
     let top: f32 = 1.0
@@ -246,7 +246,7 @@ priv fn State.draw_target(s: State, mut v: ui.View<Msg>, c: kit.reorder.Carry, p
         }
         kit.ornament(mut v, "target", ui.Rect.new(2.0, top, w - 4.0, bottom - top), look) { mut _v => }
     }
-    c.land(mut v, .Land(folder))
+    c.land(mut v, .Land(s.nodes.ref(folder)))
 }
 
 /// What the hand took from this tree, over everything in the window.
