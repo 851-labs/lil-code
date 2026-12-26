@@ -50,11 +50,16 @@ fn Composer.on_place(
 ) -> Out {
     let shown = context_choices(app, c.hidden) ?? return .Nothing
     let menu = place_menu(shown, place)
+    let was_open = c.bar.branch.is_open()
     let pick = match place {
         .Host => c.bar.host.on(move m, menu, mut cmds)
         .Project => c.bar.project.on(move m, menu, mut cmds)
         .Location => c.bar.location.on(move m, menu, mut cmds)
         .Branch => c.bar.branch.on(move m, menu, mut cmds)
+    }
+    // Someone may have made a branch in a terminal since the last look.
+    if !was_open && c.bar.branch.is_open() && app.connected && app.state.project_id is .Some(project) {
+        return .Ask(.ListBranches(project.clone()))
     }
     let pick = pick ?? return .Nothing
     let on_page = !pick.page.is_empty()

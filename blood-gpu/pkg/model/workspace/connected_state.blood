@@ -149,6 +149,8 @@ fn ConnectedState.editor_scope(s: ConnectedState) -> EditorScope {
     AddAccount
     Select(Option<core.ThreadId>)
     LoadOlder(core.ThreadId)
+    /// Bring `branches` up to date.
+    ListBranches(core.ProjectId)
     Recover(Recovery)
     NewWindow
     ReopenDraft

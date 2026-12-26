@@ -284,6 +284,34 @@ test "branches and changed files are asked for until somebody answers, and again
     }
 }
 
+/// Makes a branch that the server hears nothing of. Returns what is there before and after someone asks.
+priv fn branch_in_a_terminal(
+    l: Ends
+) -> (Vec<str>, Vec<str>) needs { std.tasks.Tasks, Play } fails { connection.service.Failure } {
+    let project = core.ProjectId.new("p")
+    Play.change() { w => {
+        w.branches = ["main"]
+    } }
+    tell(l.notes, Note.Opened { shown: Shown { projects: [project.clone()] } })
+    tell(l.notes, Note.Connect)
+    let first = l.soon() { w => w.branches.contains(project) }?
+    Play.change() { w => {
+        w.branches = ["main", "topic"]
+    } }
+    after(2000)
+    let before = first[first.len() - 1].branches.get_cloned(project) ?? []
+    for u in l.take() { if u is .Snapshot(w) { before = w.branches.get_cloned(project) ?? [] } }
+    tell(l.notes, Note.Branches { project: project.clone() })
+    let seen = l.soon() { w => w.branches.get_cloned(project) is .Some(names) && names.len() == 2 }?
+    (before, seen[seen.len() - 1].branches.get_cloned(project) ?? [])
+}
+test "someone who opens the branches sees one that was made in a terminal" (seed: u64) {
+    provide { Rehearsal } {
+        let (before, now) = rehearse<(Vec<str>, Vec<str>)>(seed) { l => try branch_in_a_terminal(l) }?
+        assert before == ["main"] && now == ["main", "topic"]
+    }
+}
+
 /// Lets a turn end in a repository where the files take half a minute. Returns when each later change was seen.
 priv fn work_on_beside_git(
     l: Ends

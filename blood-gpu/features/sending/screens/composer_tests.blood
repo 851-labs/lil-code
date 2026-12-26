@@ -201,3 +201,15 @@ test "a connected message leaves the editor when it is answered, not when it is 
     // It is told once.
     assert c.sync(s.work.app, mut cmds) is .None
 }
+
+test "opening the branches asks for them again, and closing doesn't" {
+    let d = desk(client.samples.example(client.samples.Start { project: .Some(client.samples.fieldbook()) }))
+    d.page.s.work.app.state.branches = ["main", "topic"]
+    d.say(.Compose(.Do(.Location(.Worktree))))
+    let press = PageMsg.Compose(.Place(.Branch, .Pop { to: .Toggle(picker_id(.Branch)), list: ui.Id.none() }))
+    d.say(press.clone())
+    assert d.page.c.bar.branch.is_open()
+    assert d.page.out is .Ask(.ListBranches(project)) && project == client.samples.fieldbook().id
+    d.say(press)
+    assert !d.page.c.bar.branch.is_open() && d.page.out is .Nothing
+}

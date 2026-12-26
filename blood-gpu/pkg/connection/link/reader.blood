@@ -13,6 +13,8 @@ enum Note {
     Reviewed { threads: Vec<core.ThreadId> }
     /// Someone scrolled to the beginning of what is loaded.
     Older { thread: core.ThreadId }
+    /// Someone wants to choose one of the branches of a visible project.
+    Branches { project: core.ProjectId }
     /// Read everything again now.
     Refresh
     /// The same, and look for the server or start it when it is gone.
@@ -117,6 +119,11 @@ fn Reader.take(mut r: Reader, move note: Note, now: u64) -> Option<Ending> {
         .Opened(shown) => r.open(shown)
         .Reviewed(threads) => r.review(threads)
         .Older(id) => want(mut r.need.older, id)
+        .Branches(id) => {
+            want(mut r.extras.wanted, .Branches(id))
+            // A person is waiting, whatever failed before.
+            r.extras.due = now
+        }
         .Connect if r.feed != .Open && r.view.phase is .Retrying { .. } => return .Some(.Moved)
         .Refresh | .Connect => { r.need.everything = true }
     }

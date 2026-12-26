@@ -152,7 +152,7 @@ fn SampleWorkspace.receive(
         }
         .Select(id) => w.select(id, next, window)
         .ReopenDraft | .Recover(.ReopenDraft) => w.reopen(next, window)
-        .Recover(_) | .LoadOlder(_) | .NewWindow => .Nothing
+        .Recover(_) | .LoadOlder(_) | .ListBranches(_) | .NewWindow => .Nothing
     }
 }
 priv fn SampleWorkspace.select(

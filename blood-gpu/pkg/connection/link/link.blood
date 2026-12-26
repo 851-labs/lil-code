@@ -101,6 +101,8 @@ pub fn Link.open(l: Link, shown: Shown) { l.note(.Opened(shown.clone())) }
 pub fn Link.review(l: Link, threads: Vec<core.ThreadId>) { l.note(.Reviewed(threads.clone())) }
 /// Loads the page before what is shown of an open conversation.
 pub fn Link.older(l: Link, thread: core.ThreadId) { l.note(.Older(thread.clone())) }
+/// Asks git again for the branches of a visible project. They can change without the server hearing of it.
+pub fn Link.list_branches(l: Link, project: core.ProjectId) { l.note(.Branches(project.clone())) }
 /// Connects. Nothing starts before the first call. With a connection it reads everything again.
 pub fn Link.connect(l: Link) { l.note(.Connect) }
 /// Reads everything again, if there is a connection. Only a person starts a server that stopped.
@@ -258,7 +260,7 @@ priv fn asked_to_connect(notes: std.sync.Channel<Note>, mut r: Reader) -> bool {
         match move note {
             .Opened(shown) => { r.shown = shown }
             .Reviewed(threads) => { r.reviewed = threads }
-            .Heard(_) | .Brought { .. } | .Older(_) | .Refresh | .Connect => ()
+            .Heard(_) | .Brought { .. } | .Older(_) | .Branches(_) | .Refresh | .Connect => ()
         }
     }
     false
