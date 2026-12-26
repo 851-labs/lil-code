@@ -19,9 +19,6 @@ pub struct SurfacePlacement {
     clip: ui.Rect
     visible: bool
     overlay: bool
-    /// Opacity through all ancestors, and the style's `color`, which native glass takes as its tint.
-    alpha: f32 = 1.0
-    tint: ui.Color = ui.Color.clear()
 }
 
 /// One local-space `TriInst` attached to `node` in `Decl.tris`, with an optional local `clip`
@@ -54,8 +51,6 @@ priv fn same_placement(a: ui.engine.SurfacePlacement, b: ui.engine.SurfacePlacem
         && rect_close(a.rect, b.rect)
         && radii_close(a.radii, b.radii)
         && rect_close(a.clip, b.clip)
-        && f32_close(a.alpha, b.alpha)
-        && a.tint == b.tint
 }
 
 /// True when any `SurfacePlacement` appeared, disappeared, changed visibility/layer, or moved by
@@ -92,12 +87,6 @@ pub fn collect_surfaces(decl: ui.engine.Decl, mut shown: ui.engine.Shown) {
     for sa in decl.surfaces {
         if sa.node.to_u64() < n { push_surface(sa.node.to_u64(), sa.slot_id, mut shown) }
     }
-    // A native pane that left with `fade_exit` stays until its ghost has faded.
-    for i in shown.exiting_from.to_u64()..n {
-        let .Surface { slot } = shown.kind[i] else { continue }
-        let back = for sa in decl.surfaces { if sa.slot_id == slot { break true } } else { false }
-        if !back { push_surface(i, slot, mut shown) }
-    }
 }
 
 @budget(max_heap_allocs: 0)
@@ -118,8 +107,6 @@ priv fn push_surface(i: u64, slot_id: u32, mut shown: ui.engine.Shown) {
         clip
         visible
         overlay: st.overlay
-        alpha
-        tint: st.color ?? ui.Color.clear()
     })
 }
 

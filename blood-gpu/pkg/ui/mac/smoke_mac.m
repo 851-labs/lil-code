@@ -7,8 +7,8 @@
 // blood_ui_poll, a registered family and a font file, an uploaded, replaced and released RGBA
 // image, a full-screen toggle, a hotkey registered, replaced and dropped (the headless script fires
 // the one left once), animated strokes, quads and text runs at 120 Hz through
-// blood_ui_present_frame, then blood_ui_close (which writes the PNG). Native glass knobs are set, and
-// five external texture slots are bound: uploaded BGRA pixels, an id<MTLTexture>, an IOSurface, a
+// blood_ui_present_frame, then blood_ui_close (which writes the PNG). Five external
+// texture slots are bound: uploaded BGRA pixels, an id<MTLTexture>, an IOSurface, a
 // CVPixelBuffer, and one cleared again, beside a lit glass quad and a QUAD_FROST overlay over fine
 // stripes. It reads the PNG back and exits 0 only when the image, the text, the strokes, each
 // external slot's colour, the glass rim and the blur all landed in it. A second host checks text in

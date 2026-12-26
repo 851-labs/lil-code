@@ -100,7 +100,6 @@ What macOS does decides. We keep our side of a conflict in these places.
 - Text moves as a shift from where it rests. Icons are up to 256 pixels.
 - System colors come from `Look`: labels, selection, and a 3 point focus ring directly around the control. `ui.Theme` has our colors.
 - A frosted box in the base layer is a soft scroll edge (`PIPE_EDGE`). There are raised rows with a shadow, and dotted surfaces.
-- Surfaces have an opacity and a tint, and fade out as ghosts.
 - Glass and materials are ours (`glass.blood`, `mac/glass_mac.inc`). Glass shows what the same frame drew under it, blurred and bent at the rim. A blur is kept until something under it changes. The window has one Metal layer, and none of macOS's glass or vibrancy, so a see-through sidebar is a solid tone. Upstream's `set_glass`, `set_overlay_hits` and overlay layer are gone. A view that the app hosts (`View.surface`) can't have content drawn over it.
 - The caret of a window at rest blinks by drawing the last frame again with the caret lighter or darker (`mac/caret_mac.inc`, `QUAD_CARET`). Nothing is laid out for that. Upstream's `FieldBlink` and `FieldFocus` are gone.
 - A window that nobody can see draws nothing, and its motion ticks slowly until it shows again, once a second if it never ends (`mac/cover_mac.inc`). So does one whose display is gone, and each window draws once when displays wake or change. `MISO_BACKGROUND=1` turns that off for captures.

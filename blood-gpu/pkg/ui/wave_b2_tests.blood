@@ -942,7 +942,6 @@ priv fn assert_initial_surface_placements(scene: ui.Scene<u32>) {
         clip: ui.Rect.new(10.0, 10.0, 50.0, 40.0)
         visible: true
         overlay: true
-        alpha: 0.5
     }
     assert collected[2].slot_id == 12
     assert !collected[2].visible

@@ -51,7 +51,7 @@ fn resolve_ink_color(st: ui.Style, state: u8 = 0u8) -> Option<ui.Color> {
     pick_state_color(st.color, st.hover_color, st.pressed_color, state)
 }
 
-/// Resolves a flat, non-vibrant surface fill from `st` and interactive state.
+/// Resolves a flat surface fill from `st` and interactive state.
 /// Explicit `Style.pressed_bg` and `Style.hover_bg` win on any node (pressed falls back to
 /// `hover_bg` when `pressed_bg` is `.None`). Explicit `Style.bg` (`.Some(fc)`) renders exact
 /// without implicit hover/press auto-tinting; unset `bg` (`.None`) leaves containers transparent

@@ -151,7 +151,7 @@ priv fn rested(mut k: Tools, now: u64) -> bool {
     k.settled || now - k.settling > LONGEST_SETTLE
 }
 
-/// Saves the window as the screen shows it, native panes included. The app's clock stands still.
+/// Saves the window as the screen shows it. The app's clock stands still.
 priv fn shoot(mut k: Tools, host: u64, name: str)
     needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let from = ui.ProbeHost.clock()

@@ -38,7 +38,7 @@ A story's `symbol` is a `kit.Symbol`. One that isn't there yet goes into `pkg/ki
 - **Focus and scrolling.** `host.at` is the node `draw` starts in. `c.focus(host.at.child("name").child("field"))` finds what `draw` made there, by the keys on the way. `kit.place` adds its key and `"at"`.
 - **Source.** `source` is read once when the page opens. Copy the text from the Swift Pixelbook word for word. A `$` is written `$$` and a `\` is written `\\`. A long excerpt folds behind "Show code" unless `folds` is false.
 - **Toolbar choice.** `picker` puts a pop-up into the toolbar and sends its choice to every example on the page. The stress test has it as segments over the example.
-- **Native panes.** Materials (`v.material`) and Liquid Glass (`v.glass_panel`) need a number that nothing else on the page uses. Count from `pixelbook.NATIVE`, with other numbers for each variant. A material lies under everything Metal draws, so leave what is over it without a background, and give it the corners it has to round. Glass lies over the page: it isn't covered by the toolbar when it scrolls there.
+- **Glass.** Materials (`v.material`) and Liquid Glass (`v.glass_panel`) need a number that nothing else on the page uses. Count from `pixelbook.NATIVE`, with other numbers for each variant.
 
 ## Look at it
 

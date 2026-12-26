@@ -55,7 +55,7 @@ pub struct Turn {
     draw_ns: u64 = 0
     /// Layout, motion and turning nodes into GPU instances.
     layout_ns: u64 = 0
-    /// Placing native panes, shaping text and encoding. Includes `FrameReceipt.wait_ns`.
+    /// Shaping text and encoding. Includes `FrameReceipt.wait_ns`.
     present_ns: u64 = 0
 }
 
