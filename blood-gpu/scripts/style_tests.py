@@ -287,6 +287,12 @@ def reach_mistakes():
     found = [line for _, line in reach.wrong(None, CLAIMED, package, lambda where: False, CLAIMED_TOO)]
     if found:
         yield f"reach says {found} of a caller that two methods claim"
+    reach.callers = lambda root, names: {name: set() for name in names}
+    waits = {"pkg/a/a.blood": "namespace a\n\npub fn T.go(t: T) {}\n\npub fn line() {}\n\npub fn T.stay(t: T) {}\n"}
+    told = reach.promised("Call `T.go`. `a` has a `line()`.")
+    found = [line for _, line in reach.wrong(None, waits, package, lambda where: False, told=told)]
+    if len(found) != 1 or "T.stay" not in found[0]:
+        yield f"reach says {found} where docs/SERVICES.md names T.go and line"
     reach.callers = asked
 
 

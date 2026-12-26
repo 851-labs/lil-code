@@ -33,6 +33,18 @@ def items(sources):
     return found
 
 
+def promised(prose):
+    """What a text names in code, as in `Desk.show` or `line()`: the interface of a package can come before its user."""
+    return {re.sub(r"\(.*", "", one) for one in re.findall(r"`([\w.]+(?:\([^`]*\))?)`", prose)}
+
+
+def is_promised(name, told):
+    """Whether `told` has the full name, its end from the type on, or its package and its last part each by itself."""
+    parts = name.split(".")
+    ends = {".".join(parts[at:]) for at in range(len(parts) - 1)}
+    return bool(ends & told) or ".".join(parts[:-1]) in told and parts[-1] in told
+
+
 def callers(root, names):
     """What uses each of `names`, as (file, name)."""
     uses = {}
@@ -48,10 +60,10 @@ def callers(root, names):
     return uses
 
 
-def wrong(root, sources, package, is_app, engine={}):
+def wrong(root, sources, package, is_app, engine={}, told=frozenset()):
     """The items that are more open or more closed than their use, and those without any, as (package, line). Nothing
     can use an app, so a `pub` there says nothing wrong. `engine` has the files that are not ours: they only claim
-    callers."""
+    callers. What is in `told` can be open, or wait for somebody to use it."""
     all_ = items(sources)
     used = callers(root, [*all_, *(items(engine).keys() - all_.keys())])
     # Where the compiler doesn't note the type of a value, a call of `x.look()` counts for every method `look`. So a
@@ -67,6 +79,8 @@ def wrong(root, sources, package, is_app, engine={}):
         # What a type is used for doesn't show who holds its values: a field or an answer can hand them on.
         method = what in ("fn", "const")
         says = None
+        if (not files or mark == "pub" and not others) and is_promised(name, told):
+            continue
         if not files:
             says = "nothing uses it: take it out"
         elif sure and mark != "pub":

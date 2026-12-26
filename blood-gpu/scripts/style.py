@@ -621,7 +621,8 @@ def findings(with_reach):
     for where, all_ in bare_items(sources).items():
         found[where, "bare"] += all_
     if with_reach:
-        for where, line in reach.wrong(ROOT, sources, package, is_app, engine):
+        told = reach.promised((ROOT / "docs/SERVICES.md").read_text())
+        for where, line in reach.wrong(ROOT, sources, package, is_app, engine, told):
             found[where, "reach"].append(line)
     lint = subprocess.run([ROOT / "b", "lint"], capture_output=True, text=True)
     text = lint.stdout + lint.stderr

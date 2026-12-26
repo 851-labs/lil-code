@@ -93,8 +93,8 @@ A service of a list gives the whole state once, and then typed changes. The conn
 No app does this yet. Galleries provide the mocks. An app that shows a real server provides the live layers where it starts:
 
 1. **Lines.** `chat.connection.link.pair()` and `chat.connection.link.serve` are the one connection. `chat.accounts.live`, `chat.drafts.live`, `chat.places.live`, `settings.files`, `chat.files.live`, `chat.server.live`, `code.project.live`, `code.definitions.live` and `file_explorer.browser.live` each have a `line()`, a `worker.Line`, and a `serve` that runs in the background. `worker.Wake.ring` comes from those threads, and tells the app's thread to look. `chat.desk.Lines` holds the four that the desk uses.
-2. **Links.** `chat.desk.Links.new(lines)` holds what the services of changes, conversations, decisions, places, sending and the sidebar know. Lend each through its layer. Those of accounts, settings, files, server and project are made one by one, each in a `Mutex`.
-3. **State for all windows.** One `Desk`, one `chat.sidebar.Lists`, one `chat.conversation.Transcripts`, one `chat.changes.Reviews`.
+2. **Links.** `chat.desk.Links.new(lines)` holds what the services of changes, conversations, decisions, places, sending and the sidebar know. Lend each through its layer. Those of accounts, settings, files, server and project are made one by one, each in a `Mutex`: `AccountsLink.new`, `FilesLink.new`, `ServerLink.new` and so on. The program that opens links is `chat.files.live.OPEN`.
+3. **State for all windows.** One `Desk.new`, one `chat.sidebar.Lists`, one `chat.conversation.Transcripts`, one `chat.changes.Reviews.new`. The app's own settings are one `Kept.load`, which hears its service with `Kept.hear` and saves with `Kept.save`.
 
 **When it wakes**
 
@@ -105,12 +105,14 @@ No app does this yet. Galleries provide the mocks. An app that shows a real serv
 |---|---|
 | Decisions, sending, places | Every window, as `Decided`, `Sent` and `Placed`. Each knows its own ticket |
 | Conversations, changes | `Transcripts.hear` and `Reviews.hear`, and never a window. Show the windows with that conversation again |
-| The sidebar | `Lists.hear`. Show every window again. The ticket of a refused edit belongs to the window that asked |
+| The sidebar | `Lists.hear`. Show every window again. The ticket of a refused edit belongs to the window that asked, which says `chat.sidebar.NOT_ARRANGED` with `Sidebar.say` |
 | Accounts, settings, files, server, project | The part that asked |
 
 3. Call `Links.run`, which has the connection do what the services asked for. Do that after every call of a service too. Show each of `FilesLink.panels()`, and give the paths to `FilesLink.chose`.
 
-**When a window is shown:** call `Desk.show`, run its errands, set `state.transcript` and `state.changes` of the selected conversation from `Transcripts.of` and `Reviews.of`, and then call `App.apply`. The desk leaves both empty. After each `show` and `close`, give `Desk.open_threads()` to `Transcripts.follow` and `Reviews.follow`. When a window comes to the front, run the errands of `Desk.front`, which ask for its branches again.
+**When a window opens:** `Desk.open` gives its ID and `chat.desk.new_app` its state. `Desk.bind` puts in the drafts that a delivery brings. `Desk.reopen` is for unsent text of a window that was closed, if `Desk.can_reopen`. When it closes, run the errands of `Desk.close`.
+
+**When a window is shown:** call `Desk.show`, run its errands, set `state.transcript` and `state.changes` of the selected conversation from `Transcripts.of` and `Reviews.of`, and then call `App.apply`. The desk leaves both empty. After each `show` and `close`, give `Desk.open_threads()` to `Transcripts.follow` and `Reviews.follow`. When a window comes to the front, run the errands of `Desk.front`, which ask for its branches again. After an action, `chat.desk.changes_view` says whether to show the window again.
 
 **When a window wants something,** give each effect to `Desk.handle` first, and run its errands before anything else, so that drafts are saved before a message goes. What it returns as `rest` is for a service:
 
@@ -121,6 +123,10 @@ No app does this yet. Galleries provide the mocks. An app that shows a real serv
 | `Send(.Organize(edit))` | `Lists.arrange` |
 
 Older messages come from `chat.conversation.Service.older`. No screen asks for them yet.
+
+**The accounts form** can ask for a guide: open `LocalProvider.installation_guide` with `chat.files.Service`. When it has connected an account, call `Desk.use_account`, and when it goes away, `AccountSetup.close`.
+
+**When the app quits:** close every window and run the errands. Wait with `chat.drafts.live.Line.settle` and `chat.accounts.live.Line.settle` until what was asked is done, and then close the links with `Links.close` and every line.
 
 ## What the language doesn't allow
 
