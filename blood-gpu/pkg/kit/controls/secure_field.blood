@@ -24,7 +24,7 @@ pub enum SecretMsg {
 @derive(Copy, Eq, Show) pub enum SecretOut { Nothing, Edited, Submit }
 
 /// From one dot to the next, and across one.
-const DOT_STEP: f32 = 8.125
+priv const DOT_STEP: f32 = 8.125
 const DOT: f32 = 5.75
 
 pub fn Secret.is_empty(s: Secret) -> bool { s.text.len == 0 }
@@ -82,7 +82,7 @@ pub fn Secret.on(mut s: Secret, move msg: SecretMsg) -> SecretOut {
 }
 
 /// What a key does. Words don't show in a secret, so a word step goes to the end.
-fn secret_key(s: Secret, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<SecretMsg> {
+priv fn secret_key(s: Secret, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<SecretMsg> {
     let n = s.count()
     let (lo, hi) = (std.num.min<u64>(s.anchor, s.head), std.num.max<u64>(s.anchor, s.head))
     if key is .Enter { return .Send(.Submit) }
@@ -181,7 +181,7 @@ pub fn secure_field(mut v: ui.View<SecretMsg>, key: str, label: str, s: Secret, 
     }
 }
 
-fn secret_dots(mut v: ui.View<SecretMsg>, s: Secret, n: u64, slide: f32, enabled: bool, p: Palette) {
+priv fn secret_dots(mut v: ui.View<SecretMsg>, s: Secret, n: u64, slide: f32, enabled: bool, p: Palette) {
     let (lo, hi) = (std.num.min<u64>(s.anchor, s.head), std.num.max<u64>(s.anchor, s.head))
     let top = FIELD_TEXT.top
     if s.focused && enabled && hi > lo {

@@ -8,21 +8,21 @@ namespace kit
     use: Use = Use {}
 }
 
-const SLIDER_H: f32 = 16.0
-const RAIL_H: f32 = 6.0
-const SLIDER_KNOB: f32 = 20.0
+priv const SLIDER_H: f32 = 16.0
+priv const RAIL_H: f32 = 6.0
+priv const SLIDER_KNOB: f32 = 20.0
 
 /// Where the thumb's middle is for `value`.
-fn slider_middle(value: f32, w: f32) -> f32 { ui.clamp01(value) * (w - SLIDER_KNOB) + SLIDER_KNOB / 2.0 }
+priv fn slider_middle(value: f32, w: f32) -> f32 { ui.clamp01(value) * (w - SLIDER_KNOB) + SLIDER_KNOB / 2.0 }
 
 /// The value a drag has reached. One that began on the thumb keeps hold of it where it was grabbed.
-fn slider_drag(ev: ui.DragEvent, w: f32) -> f32 {
+priv fn slider_drag(ev: ui.DragEvent, w: f32) -> f32 {
     let off = ev.start_x - ev.rect.x - slider_middle(ev.from, w)
     slider_value(ev.x - ev.rect.x - if off.abs() <= SLIDER_KNOB / 2.0 { off } else { 0.0 }, w)
 }
 
 /// The value for a pointer at `x` along a slider `w` wide: the thumb's middle goes there.
-fn slider_value(x: f32, w: f32) -> f32 {
+priv fn slider_value(x: f32, w: f32) -> f32 {
     let room = w - SLIDER_KNOB
     if room > 0.0 { ui.clamp01((x - SLIDER_KNOB / 2.0) / room) } else { 0.0 }
 }
@@ -66,7 +66,7 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: f32, s: Sli
     }
 }
 
-fn slider_keys<Msg>(mut v: ui.View<Msg>, now: f32, step: f32, send: |f32| -> Msg) {
+priv fn slider_keys<Msg>(mut v: ui.View<Msg>, now: f32, step: f32, send: |f32| -> Msg) {
     let none = ui.Mods {}
     v.on_key(.Left, none, send(ui.clamp01(now - step)))
     v.on_key(.Down, none, send(ui.clamp01(now - step)))

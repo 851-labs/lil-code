@@ -43,9 +43,9 @@ const WELL_OFF: f32 = 0.051
 const WELL_BEHIND: f32 = 0.141
 const DIM: f32 = 0.25
 /// An accent fill that is disabled.
-const FADED: f32 = 0.68
+priv const FADED: f32 = 0.68
 /// How much darker, or lighter in dark mode, an accent fill is on a track.
-const TINT: f32 = 0.024
+priv const TINT: f32 = 0.024
 /// The accent, or red, of a control that is off. AppKit fades it in the screen's own colors, which
 /// leaves more red in the blue than sRGB can say.
 fn faded(c: ui.Color) -> ui.Color { ui.Color { r: std.num.max<f32>(c.r, 0.01), ..c }.with_alpha(c.a * FADED) }

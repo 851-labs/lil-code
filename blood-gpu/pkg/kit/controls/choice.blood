@@ -2,7 +2,7 @@
 namespace kit
 
 /// How far the pointer can slip and still flip a switch.
-const FLIP: f32 = 4.0
+priv const FLIP: f32 = 4.0
 
 @derive(Copy) pub struct Switch { size: Size = .Regular, use: Use = Use {} }
 
@@ -61,7 +61,7 @@ pub fn switch<Msg>(
 }
 
 /// A line on the side the thumb leaves free when it is on, and a ring when it is off, as macOS draws them.
-fn switch_marks<Msg>(mut v: ui.View<Msg>, size: ui.Size, thumb: f32, on: f32, ink: ui.Color, p: Palette) {
+priv fn switch_marks<Msg>(mut v: ui.View<Msg>, size: ui.Size, thumb: f32, on: f32, ink: ui.Color, p: Palette) {
     let free = size.w - thumb - 2.0
     let tall = size.h * 0.4
     let top = (size.h - tall) / 2.0
@@ -69,10 +69,10 @@ fn switch_marks<Msg>(mut v: ui.View<Msg>, size: ui.Size, thumb: f32, on: f32, in
     let ring = ui.Rect.new(size.w - (free + tall) / 2.0, top, tall, tall)
     stroke(mut v, ring, tall, MARK_W, p.secondary.scale_alpha(1.0 - on))
 }
-const MARK_W: f32 = 1.5
+priv const MARK_W: f32 = 1.5
 
 /// Whether the pointer is on the right half of the switch.
-fn switch_side<Msg>(mut v: ui.View<Msg>, id: ui.Id, w: f32) -> Option<bool> {
+priv fn switch_side<Msg>(mut v: ui.View<Msg>, id: ui.Id, w: f32) -> Option<bool> {
     let .Some(place) = v.place_of(id) else { return .None }
     let (x, _) = v.pointer_now()
     .Some(x - place.rect.x > w / 2.0)
@@ -87,14 +87,14 @@ fn switch_side<Msg>(mut v: ui.View<Msg>, id: ui.Id, w: f32) -> Option<bool> {
     use: Use = Use {}
 }
 
-const BOX: f32 = 16.0
-const LABEL_AT: f32 = 22.0
+priv const BOX: f32 = 16.0
+priv const LABEL_AT: f32 = 22.0
 
 /// The room of a mark with its title: as wide as the title, and as tall as its lines.
 fn Labeled.room(c: Labeled) -> ui.Box { ui.Box { w: .Hug, h: .Hug, min_w: BOX, min_h: BOX, max_w: c.max_w } }
 
 /// The title beside a mark, which stays on the first line.
-fn choice_title<Msg>(mut v: ui.View<Msg>, label: str, c: Labeled, p: Palette) {
+priv fn choice_title<Msg>(mut v: ui.View<Msg>, label: str, c: Labeled, p: Palette) {
     if label == "" { return }
     v.text_box("title", label, .Hug, .Hug, v.style(ui.Style {
         font: Text.Body.font(), color: .Some(p.words(c.use.enabled)), pad: ui.Insets { left: LABEL_AT }
@@ -102,7 +102,7 @@ fn choice_title<Msg>(mut v: ui.View<Msg>, label: str, c: Labeled, p: Palette) {
     v.decorative()
 }
 
-fn mark_fills<Msg>(mut v: ui.View<Msg>, t: f32, press: f32, f: Feel, u: Use, radius: f32, p: Palette) {
+priv fn mark_fills<Msg>(mut v: ui.View<Msg>, t: f32, press: f32, f: Feel, u: Use, radius: f32, p: Palette) {
     let r = ui.Rect.new(0.0, 0.0, BOX, BOX)
     let off = if u.enabled { lerp(WELL, WELL_PRESSED, press) } else { WELL_OFF }
     plate(mut v, r, radius, p.ink(off * (1.0 - t)))
@@ -112,7 +112,7 @@ fn mark_fills<Msg>(mut v: ui.View<Msg>, t: f32, press: f32, f: Feel, u: Use, rad
 }
 
 /// The ink mixed with the box under it. The strokes of a check overlap, which would show in a clear ink.
-fn mark_ink(f: Feel, u: Use, p: Palette) -> ui.Color {
+priv fn mark_ink(f: Feel, u: Use, p: Palette) -> ui.Color {
     if u.enabled && f.front { return white(1.0) }
     let ink = p.ink(1.0)
     let box = ui.Color.over_srgb(p.content, ink, if u.enabled { WELL_BEHIND } else { 0.075 })
@@ -144,7 +144,7 @@ pub fn checkbox<Msg>(mut v: ui.View<Msg>, key: str, label: str, state: Check, c:
 }
 
 /// The check runs down the short arm and up the long one.
-fn paint_mark(mut c: ui.canvas.Ctx, check: f32, dash: f32, ink: ui.Color) {
+priv fn paint_mark(mut c: ui.canvas.Ctx, check: f32, dash: f32, ink: ui.Color) {
     let st = ui.canvas.StrokeStyle { width: 1.9, ink, caps: ui.CAP_ROUND }
     let a = ui.canvas.Pt.new(4.0, 8.9)
     let b = ui.canvas.Pt.new(6.9, 12.0)
@@ -167,7 +167,7 @@ pub fn radio<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, c: Labele
 }
 
 /// `group` is the control that has the keyboard for this one, and whether its ring goes here.
-fn radio_in<Msg>(
+priv fn radio_in<Msg>(
     mut v: ui.View<Msg>, key: str, label: str, on: bool, c: Labeled, group: Option<(ui.Id, bool)>, p: Palette,
     move msg: Msg
 ) {
@@ -196,7 +196,7 @@ fn radio_in<Msg>(
     }
 }
 
-const RADIO_GAP: f32 = 6.0
+priv const RADIO_GAP: f32 = 6.0
 
 /// A column of radio buttons. Tab stops at the group once and the arrow keys move the choice.
 /// `send` gets the index to select.
@@ -226,7 +226,7 @@ pub fn radios<Msg>(
 }
 
 /// The keys that walk a row or a column of choices.
-fn choice_keys<Msg>(mut v: ui.View<Msg>, now: u64, n: u64, send: |u64| -> Msg) {
+priv fn choice_keys<Msg>(mut v: ui.View<Msg>, now: u64, n: u64, send: |u64| -> Msg) {
     let none = ui.Mods {}
     let back = if now > 0 { now - 1 } else { 0 }
     let next = std.num.min<u64>(now + 1, n - 1)

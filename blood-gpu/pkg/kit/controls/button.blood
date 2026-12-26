@@ -26,7 +26,7 @@ pub struct Button {
     use: Use = Use {}
 }
 
-fn button_fill(role: Role, f: Feel, press: f32, enabled: bool, p: Palette) -> ui.Color {
+priv fn button_fill(role: Role, f: Feel, press: f32, enabled: bool, p: Palette) -> ui.Color {
     let quiet = p.ink(if enabled { lerp(CONTROL, CONTROL_PRESSED, press) } else { CONTROL_OFF })
     if role is .Ghost { return if f.hover || press > 0.01 { quiet } else { ui.Color.clear() } }
     if role is .Plain || !f.front { return quiet }
@@ -34,13 +34,13 @@ fn button_fill(role: Role, f: Feel, press: f32, enabled: bool, p: Palette) -> ui
     if enabled { p.pushed(c, press) } else { faded(c) }
 }
 
-fn button_ink(role: Role, f: Feel, enabled: bool, p: Palette) -> ui.Color {
+priv fn button_ink(role: Role, f: Feel, enabled: bool, p: Palette) -> ui.Color {
     if role is .Primary | .Destructive && f.front { return white(if enabled { 1.0 } else { 0.15 }) }
     if role is .Ghost && enabled && !f.hover && !f.press { return p.secondary }
     p.words(enabled)
 }
 
-fn Button.type_of(b: Button) -> ui.Font { b.font ?? b.size.font() }
+priv fn Button.type_of(b: Button) -> ui.Font { b.font ?? b.size.font() }
 
 /// How wide `button` comes out.
 pub fn button_width<Msg>(mut v: ui.View<Msg>, label: str, b: Button) -> f32 {

@@ -83,7 +83,7 @@ fn paint_chevrons(mut c: ui.canvas.Ctx, scale: f32, ink: ui.Color) {
     }
 }
 
-fn paint_chevron_down(mut c: ui.canvas.Ctx, scale: f32, ink: ui.Color) {
+priv fn paint_chevron_down(mut c: ui.canvas.Ctx, scale: f32, ink: ui.Color) {
     let top = 7.0 - 1.4 * scale
     elbow(
         mut c, ui.canvas.Pt.new(5.0 - 3.1 * scale, top), ui.canvas.Pt.new(5.0, top + 3.1 * scale),

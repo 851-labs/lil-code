@@ -53,9 +53,9 @@ pub fn quiet_press<Msg>(mut v: ui.View<Msg>, name: str, on: bool, move msg: Msg)
     trail: f32 = 13.0
 }
 
-const QUIET_GAP: f32 = 3.5
+priv const QUIET_GAP: f32 = 3.5
 
-fn QuietLabel.title_at(l: QuietLabel) -> f32 { l.lead + l.icon + if l.icon > 0.0 { QUIET_GAP } else { 0.0 } }
+priv fn QuietLabel.title_at(l: QuietLabel) -> f32 { l.lead + l.icon + if l.icon > 0.0 { QUIET_GAP } else { 0.0 } }
 
 /// The room its title has in a button `w` wide.
 pub fn QuietLabel.room(l: QuietLabel, w: f32) -> f32 { w - l.title_at() - l.trail }

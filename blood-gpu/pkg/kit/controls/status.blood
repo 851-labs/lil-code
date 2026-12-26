@@ -1,7 +1,7 @@
 /// Things that show how far along or how many: progress, spinner, badge, disclosure triangle.
 namespace kit
 
-const BAR_H: f32 = 8.0
+priv const BAR_H: f32 = 8.0
 
 @derive(Copy) pub struct Progress { w: f32 = 100.0, use: Use = Use {} }
 

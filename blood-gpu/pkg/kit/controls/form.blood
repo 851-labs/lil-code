@@ -1,12 +1,12 @@
 /// A settings form: titled groups of rows, each a name with something at the trailing edge.
 namespace kit
 
-const FORM_INSET: f32 = 10.0
+priv const FORM_INSET: f32 = 10.0
 /// Between two groups.
 pub const FORM_GAP: f32 = 28.0
-const FORM_TITLE: f32 = 27.0
-const FORM_ROW: f32 = 38.0
-const FORM_NOTE: f32 = 11.5
+priv const FORM_TITLE: f32 = 27.0
+priv const FORM_ROW: f32 = 38.0
+priv const FORM_NOTE: f32 = 11.5
 
 /// Groups under each other, `w` wide. Put `form_group`s in `body`.
 @inline
@@ -61,7 +61,7 @@ pub struct FormRow {
 }
 
 /// The most of a row that its end may take, as in Settings on the Mac. The title wraps in the rest.
-const FORM_END: f32 = 0.55
+priv const FORM_END: f32 = 0.55
 
 /// The widest that something at the end of a row gets in a group `w` wide.
 pub fn form_end(w: f32) -> f32 { std.num.max<f32>(0.0, std.f32.floor((w - FORM_INSET * 2.0) * FORM_END)) }
@@ -113,7 +113,7 @@ pub fn form_value<Msg>(mut v: ui.View<Msg>, key: str, r: FormRow, value: str, p:
 }
 
 /// `NSBox` draws the line half a point above its place.
-fn form_line<Msg>(mut v: ui.View<Msg>, p: Palette) {
+priv fn form_line<Msg>(mut v: ui.View<Msg>, p: Palette) {
     let hold = v.style(ui.Style { pad: ui.Insets { left: FORM_INSET, top: 0.0, right: FORM_INSET, bottom: 0.0 } })
     v.col("rule", ui.Box { h: .Fixed(0.5), justify: .End, style: hold }) { mut v =>
         v.decorative()
@@ -122,4 +122,4 @@ fn form_line<Msg>(mut v: ui.View<Msg>, p: Palette) {
 }
 
 /// The look of the rounded panel around a group, as `NSBox` draws it.
-fn group_box(p: Palette) -> ui.Style { ui.Style { radius: RADIUS_GROUP, squircle: true, bg: .Some(p.ink(0.031)) } }
+pub fn group_box(p: Palette) -> ui.Style { ui.Style { radius: RADIUS_GROUP, squircle: true, bg: .Some(p.ink(0.031)) } }

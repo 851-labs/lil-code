@@ -46,7 +46,7 @@ fn track_keys<Msg>(mut v: ui.View<Msg>, t: Track, i: u64, send: |u64| -> Msg) {
     })
 }
 
-fn track_at(xs: [f32], x: f32) -> u64 {
+priv fn track_at(xs: [f32], x: f32) -> u64 {
     let at: u64 = 0
     for k in 0..xs.len() { if x >= xs[k] { at = k } }
     at

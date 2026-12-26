@@ -3,7 +3,7 @@
 namespace kit
 
 const EDGE: f32 = 2.0
-const BETWEEN: f32 = 5.0
+priv const BETWEEN: f32 = 5.0
 
 @derive(Copy) pub struct Tabs {
     size: Size = .Large
@@ -15,12 +15,14 @@ const BETWEEN: f32 = 5.0
 }
 
 /// The room for a symbol before a title.
-const TAB_SYMBOL: f32 = 19.5
+priv const TAB_SYMBOL: f32 = 19.5
 /// Either all of them have a symbol or none has.
-fn tab_lead(items: [Segment]) -> f32 { if items.len() > 0 && !items[0].symbol.is_none() { TAB_SYMBOL } else { 0.0 } }
+priv fn tab_lead(items: [Segment]) -> f32 {
+    if items.len() > 0 && !items[0].symbol.is_none() { TAB_SYMBOL } else { 0.0 }
+}
 
 /// Where the thumb goes for each title, and the control's width.
-fn tab_rects<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Tabs) -> (Vec<ui.Rect>, f32) {
+priv fn tab_rects<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Tabs) -> (Vec<ui.Rect>, f32) {
     let extra = s.size.pad() * 2.0 + tab_lead(items)
     let font = Text.Body.font()
     let widths = [std.f32.ceil(v.measure_text(g.title, font) * 2.0) / 2.0 + extra for g in items]
@@ -119,14 +121,14 @@ pub fn tabs<Msg>(
 }
 
 /// How far a lens reaches past the thumb it was.
-const LENS_X: f32 = 8.5
-const LENS_Y: f32 = 8.0
+priv const LENS_X: f32 = 8.5
+priv const LENS_Y: f32 = 8.0
 
 /// Where the lens is while the control is held, and the title under the pointer.
 @derive(Copy) struct Grip { lens: ui.Rect, at: u64 }
 
 /// The lens starts at the title that was pressed and moves with the pointer, from the first title to the last.
-fn thumb_grip<Msg>(mut v: ui.View<Msg>, touch: ui.Id, rects: [ui.Rect], at_ix: u64, u: Use) -> Option<Grip> {
+priv fn thumb_grip<Msg>(mut v: ui.View<Msg>, touch: ui.Id, rects: [ui.Rect], at_ix: u64, u: Use) -> Option<Grip> {
     if !u.enabled || !v.is_held(touch) { return .None }
     let .Some(place) = v.place_of(touch) else { return .None }
     let (px, _) = v.pointer_now()
@@ -140,7 +142,7 @@ fn thumb_grip<Msg>(mut v: ui.View<Msg>, touch: ui.Id, rects: [ui.Rect], at_ix: u
 }
 
 /// The control as it looks through the lens.
-fn tabs_lens<Msg>(
+priv fn tabs_lens<Msg>(
     mut v: ui.View<Msg>, items: [Segment], rects: [ui.Rect], s: Tabs, r: ui.Rect, shown: f32, p: Palette
 ) {
     let (w, h) = (rects[rects.len() - 1].right() + EDGE, s.size.height())
@@ -171,7 +173,7 @@ fn tabs_lens<Msg>(
 @derive(Copy) struct Choice { row: ui.Id, i: u64, on: bool, stop: bool, enabled: bool }
 
 /// What the keyboard and VoiceOver step through. The pointer never gets here: `touch` lies over it.
-fn tab_choice<Msg>(mut v: ui.View<Msg>, label: str, r: ui.Rect, round: f32, c: Choice, move msg: Msg) {
+priv fn tab_choice<Msg>(mut v: ui.View<Msg>, label: str, r: ui.Rect, round: f32, c: Choice, move msg: Msg) {
     let hold = v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } })
     let clear = v.style(ui.Style {
         bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: HIDDEN, pad: ui.Insets.zero()
@@ -189,7 +191,7 @@ fn tab_choice<Msg>(mut v: ui.View<Msg>, label: str, r: ui.Rect, round: f32, c: C
 }
 
 /// Bright at its rim and quieter in the middle, with a hairline of shade around it.
-fn thumb_plates<Msg>(mut v: ui.View<Msg>, r: ui.Rect, round: f32, on_glass: bool, shown: f32, p: Palette) {
+priv fn thumb_plates<Msg>(mut v: ui.View<Msg>, r: ui.Rect, round: f32, on_glass: bool, shown: f32, p: Palette) {
     stroke(mut v, r.inset(-0.5), round + 0.5, 0.5, black((if p.dark { 0.2 } else { 0.12 }) * shown))
     if p.dark {
         plate(mut v, r, round, white((if on_glass { 0.16 } else { 0.13 }) * shown))

@@ -51,7 +51,7 @@ fn lens<Msg>(mut v: ui.View<Msg>, w: f32, h: f32, r: ui.Rect, shown: f32, p: Pal
 }
 
 /// The edge bends the light: a dark line, and a bright one inside it.
-fn lens_rim<Msg>(mut v: ui.View<Msg>, r: ui.Rect, p: Palette) {
+priv fn lens_rim<Msg>(mut v: ui.View<Msg>, r: ui.Rect, p: Palette) {
     stroke(mut v, r.inset(1.0), r.h, 1.0, white(if p.dark { 0.1 } else { 0.5 }))
     stroke(mut v, r, r.h, 1.0, black(if p.dark { 0.6 } else { 0.25 }))
 }
