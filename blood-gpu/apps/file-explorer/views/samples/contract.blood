@@ -6,7 +6,14 @@ priv fn change(from: str, to: str) -> file_explorer.browser.Outcome {
 }
 priv fn list() -> file_explorer.views.View {
     file_explorer.views.View {
-        look: .List, always: true, columns: [.Tags, .Created], panel: false
+        look: .List, always: true, panel: false
+        list: file_explorer.views.List {
+            columns: [
+                file_explorer.views.Column { by: .Tags }, file_explorer.views.Column { by: .Name, w: 210.0 }
+                file_explorer.views.Column { by: .Created }
+            ]
+            relative: false
+        }
         order: file_explorer.browser.Order { by: .Size, reversed: true, folders_first: true, group: .Some(.Kind) }
         icons: file_explorer.views.Icons {
             size: 128.0, gap: 30.0, text: 14.0, beside: true, notes: true, contents: false

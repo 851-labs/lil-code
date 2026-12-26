@@ -70,14 +70,14 @@ fn State.line(s: State, row: u64) -> Option<view file_explorer.browser.Item> {
 /// The words of a cell, and in the first column those of a heading.
 fn line_words(
     listing: Option<file_explorer.browser.Listing>, deep: Vec<Deep>, lines: Vec<Line>
-    clock: file_explorer.browser.Clock, row: u64, column: u64
+    days: Days, row: u64, column: u64
 ) -> str {
     if row < lines.len() && lines[row].head {
         let .Some(l) = listing else { return "" }
         let named = column == 0 && lines[row].item < l.rows.groups.len()
         return if named { l.rows.groups[lines[row].item].title.clone() } else { "" }
     }
-    cell_words(line_item(listing, deep, lines, row), clock, column)
+    cell_words(line_item(listing, deep, lines, row), days, column)
 }
 /// How many files the list has. Headings don't count.
 fn State.count_files(s: State) -> u64 {
@@ -102,7 +102,7 @@ fn State.show_lines(mut s: State) {
         if row < s.lines.len() && s.lines[row].head {
             heads.push(ids.len())
             // No path looks like this.
-            ids.push("group ${line_words(s.listing, s.deep, s.lines, s.clock, row, 0)}")
+            ids.push("group ${line_words(s.listing, s.deep, s.lines, s.days(), row, 0)}")
             targets.push(false)
             continue
         }

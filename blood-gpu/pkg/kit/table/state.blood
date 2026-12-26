@@ -185,6 +185,15 @@ pub fn State.set_shown(mut s: State, column: str, shown: bool) {
     let places = s.columns.places(s.w)
     if s.here() is .None && !places.is_empty() { s.cell = places[0].at }
 }
+/// The same columns as `new` got, by their ids, with other widths and in another order, such as from `columns`.
+pub fn State.set_columns(mut s: State, move all: Vec<Column>) {
+    s.columns.arrange(move all)
+    s.edge = .None
+    s.fit = .None
+    s.corner = .None
+    let places = s.columns.places(s.w)
+    if s.here() is .None && !places.is_empty() { s.cell = places[0].at }
+}
 /// The column that the keyboard is in, if one shows.
 fn State.here(s: State) -> Option<u64> {
     if s.cell < s.columns.all.len() && !s.columns.all[s.cell].hidden { .Some(s.cell) } else { .None }

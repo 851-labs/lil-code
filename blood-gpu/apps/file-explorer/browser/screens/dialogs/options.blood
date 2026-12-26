@@ -12,6 +12,8 @@ struct Viewing {
     always: Option<file_explorer.views.Look> = .None
     contents: bool = true
     panel: bool = true
+    /// The list says Today instead of the date.
+    relative: bool = true
     /// The look comes from another browser or was chosen here, so only a place that always has one changes it.
     has_look: bool = false
     /// The view as it was when it was put on or kept last.
@@ -25,11 +27,13 @@ fn Viewing.went(mut v: Viewing, to: file_explorer.browser.Spot) {
     v.at = .Some(to.clone())
     if v.own { v.kept = .None }
 }
-fn Viewing.like(v: Viewing) -> Viewing { Viewing { contents: v.contents, panel: v.panel, has_look: true } }
+fn Viewing.like(v: Viewing) -> Viewing {
+    Viewing { contents: v.contents, panel: v.panel, relative: v.relative, has_look: true }
+}
 
 /// What is changed in the view options.
 pub enum OptionMsg {
-    Always(bool), FoldersFirst(bool), Beside(bool), Notes(bool), Contents(bool), Panel(bool)
+    Always(bool), FoldersFirst(bool), Beside(bool), Notes(bool), Contents(bool), Panel(bool), Relative(bool)
     Size(f32), Gap(f32), Text(f32)
     /// A menu was asked for.
     Groups, Sorts, Texts
@@ -49,8 +53,6 @@ priv fn place_of_size(size: f32) -> f32 {
 
 fn State.view(s: State) -> file_explorer.views.View {
     let look = s.grid.look()
-    let columns: Vec<file_explorer.browser.By> = []
-    for c in s.list.columns() { if !c.hidden && by_called(c.id) is .Some(b) && !(b is .Name) { columns.push(b) } }
     file_explorer.views.View {
         look: s.viewing.always ?? s.look, always: s.viewing.always is .Some(_)
         order: file_explorer.browser.Order { hidden: false, ..s.order }
@@ -58,7 +60,8 @@ fn State.view(s: State) -> file_explorer.views.View {
             size: look.icon, gap: look.gap, text: look.text, beside: look.names is .Beside, notes: look.notes
             contents: s.viewing.contents
         }
-        columns: move columns, panel: s.viewing.panel
+        list: file_explorer.views.List { columns: shown_columns(s.list), relative: s.viewing.relative }
+        panel: s.viewing.panel
     }
 }
 /// Puts on the view of a place that is new here, and keeps one that was changed.
@@ -87,9 +90,8 @@ priv fn State.put_on(mut s: State, v: file_explorer.views.View, now: u64) needs 
         icon: v.icons.size, gap: v.icons.gap, text: v.icons.text, notes: v.icons.notes
         names: if v.icons.beside { .Beside } else { .Below }
     })
-    for c in s.list.columns() {
-        if by_called(c.id) is .Some(b) && !(b is .Name) { s.list.set_shown(c.id, v.columns.contains(b)) }
-    }
+    s.list.set_columns(columns_like(v.list.columns))
+    s.viewing.relative = v.list.relative
     s.viewing.contents = v.icons.contents
     s.set_panel(v.panel, now)
     s.viewing.always = if v.always { .Some(v.look) } else { .None }
@@ -162,6 +164,7 @@ fn State.set_option(mut s: State, m: OptionMsg, mut cmds: ui.Cmds<Msg>)
         .Beside(on) => s.grid.set_look(kit.grid.Look { names: if on { .Beside } else { .Below }, ..look })
         .Notes(on) => s.grid.set_look(kit.grid.Look { notes: on, ..look })
         .Contents(on) => s.viewing.contents = on
+        .Relative(on) => s.viewing.relative = on
         .Panel(on) => s.set_panel(on, cmds.now())
         .Size(t) => s.grid.set_look(kit.grid.Look { icon: size_at(t), ..look })
         .Gap(t) => s.grid.set_look(kit.grid.Look { gap: std.f32.round(TIGHTEST + (WIDEST - TIGHTEST) * t), ..look })
@@ -263,6 +266,8 @@ priv fn State.draw_list_options(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         let msg: Msg = .Column { id: c.id.clone(), on: c.hidden }
         kit.checkbox(mut v, "column ${c.id}", c.title, state, kit.Labeled {}, p, move msg)
     }
+    kit.divider(mut v, "dates", p)
+    tick(mut v, "relative", "Use relative dates", s.viewing.relative, p) { on => .Relative(on) }
 }
 priv fn tick(mut v: ui.View<Msg>, key: str, label: str, on: bool, p: kit.Palette, send: |bool| -> OptionMsg) {
     kit.checkbox(mut v, key, label, if on { .On } else { .Off }, kit.Labeled {}, p, .Option(send(!on)))

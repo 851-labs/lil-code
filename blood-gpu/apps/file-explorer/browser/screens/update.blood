@@ -256,11 +256,11 @@ fn State.arrange(mut s: State) needs { file_explorer.browser.Folders } {
 /// What happened in one of the views.
 fn State.on_list(mut s: State, move m: kit.table.Msg, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
     needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.Drags } {
-    let clock = s.clock
+    let days = s.days()
     let (listing, deep, lines): (
         view Option<file_explorer.browser.Listing>, view Vec<Deep>, view Vec<Line>
     ) = (s.listing, s.deep, s.lines)
-    let out = s.list.on(move m, mut cmds, { r, c => line_words(listing, deep, lines, clock, r, c) })
+    let out = s.list.on(move m, mut cmds, { r, c => line_words(listing, deep, lines, days, r, c) })
     if move out is .Some(o) { s.heed(move o, mut cmds) } else { [] }
 }
 fn State.on_grid(mut s: State, move m: kit.grid.Msg, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>

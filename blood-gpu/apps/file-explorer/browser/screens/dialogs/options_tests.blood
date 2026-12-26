@@ -69,11 +69,26 @@ test "the view goes with a folder that gets another name" {
     d.kind("Trips")
     key(mut d, .Enter)
     assert has(d, "$DOCUMENTS/Trips") && kept(d, "$DOCUMENTS/Travel") is .None
-    assert kept(d, "$DOCUMENTS/Trips") is .Some(v) && !v.panel && !v.columns.contains(.Size)
+    assert kept(d, "$DOCUMENTS/Trips") is .Some(v) && !v.panel && !v.list.shows(.Size)
     run(mut d, 1, "open")
     assert !d.page.disks[0].blocks[1].viewing.panel
     run(mut d, 1, "undo")
     assert kept(d, "$DOCUMENTS/Travel") is .Some(v) && !v.panel
+}
+test "a folder remembers the order and the widths of its columns, and how it writes dates" {
+    let d = opened(.List)
+    let wide = file_explorer.views.Column { by: .Size, w: 140.0 }
+    let v = file_explorer.views.View { look: .List }
+    v.list.columns = [wide, file_explorer.views.Column { by: .Name }, file_explorer.views.Column { by: .Tags }]
+    d.page.disks[0].blocks[1].list.set_columns(columns_like(v.list.columns))
+    choose_option(mut d, .Relative(false))
+    assert kept(d, DOCUMENTS) is .Some(now) && now.list.columns == v.list.columns && !now.list.relative
+    enter(mut d)
+    let usual = file_explorer.views.List {}
+    assert d.page.disks[0].blocks[1].view().list == usual
+    run(mut d, 1, "back")
+    assert d.page.disks[0].blocks[1].view().list.columns == v.list.columns
+    assert !d.page.disks[0].blocks[1].viewing.relative
 }
 test "the defaults are for every place without a view of its own" {
     let d = opened(.List)

@@ -7,16 +7,21 @@ priv const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul",
 /// "Today at 14:02", "Yesterday at 9:15" or "26 Dec 2026 at 14:02".
 fn date_words(t: file_explorer.browser.Time, clock: file_explorer.browser.Clock) -> str {
     if !t.is_known() { return "--" }
+    let ago = floor_div(clock.now.seconds + clock.ahead, DAY) - floor_div(t.seconds + clock.ahead, DAY)
+    if ago == 0 { return "Today at ${time_words(t, clock)}" }
+    if ago == 1 { return "Yesterday at ${time_words(t, clock)}" }
+    full_date(t, clock)
+}
+/// "26 Dec 2026 at 14:02", also today.
+fn full_date(t: file_explorer.browser.Time, clock: file_explorer.browser.Clock) -> str {
+    if !t.is_known() { return "--" }
+    let (year, month, date) = civil(floor_div(t.seconds + clock.ahead, DAY))
+    "$date ${MONTHS[(month - 1).to_u64()]} $year at ${time_words(t, clock)}"
+}
+priv fn time_words(t: file_explorer.browser.Time, clock: file_explorer.browser.Clock) -> str {
     let local = t.seconds + clock.ahead
-    let day = floor_div(local, DAY)
-    let minute = (local - day * DAY) / 60
-    let (h, m) = (minute / 60, minute % 60)
-    let time = "$h:${if m < 10 { "0" } else { "" }}$m"
-    let ago = floor_div(clock.now.seconds + clock.ahead, DAY) - day
-    if ago == 0 { return "Today at $time" }
-    if ago == 1 { return "Yesterday at $time" }
-    let (year, month, date) = civil(day)
-    "$date ${MONTHS[(month - 1).to_u64()]} $year at $time"
+    let minute = (local - floor_div(local, DAY) * DAY) / 60
+    "${minute / 60}:${two(minute % 60)}"
 }
 /// "2026-12-24 at 9.05", which sorts by itself and has nothing that a name can't have.
 fn name_date(t: file_explorer.browser.Time, clock: file_explorer.browser.Clock) -> str {
@@ -99,4 +104,5 @@ test "dates near today have names" {
     assert date_words(
         file_explorer.browser.Time.at(1_798_286_400), file_explorer.browser.Clock { ahead: 43_200, ..c }
     ) == "Today at 0:00"
+    assert full_date(file_explorer.browser.Time.at(1_798_286_400), c) == "26 Dec 2026 at 12:00"
 }

@@ -34,6 +34,12 @@ test "columns are put among those that show, and hidden ones keep their place" {
     assert order(c) == [0, 1, 2]
 }
 
+test "columns come back in the order and with the widths that they had" {
+    let c = Columns.new([Column.new("a", "A", 50.0), Column.new("b", "B", 50.0), Column.new("c", "C", 50.0)])
+    c.arrange([Column.new("c", "C", 80.0), Column.new("gone", "Gone", 10.0), Column.new("a", "A", 50.0)])
+    let at = [q.at for q in c.places(500.0)]
+    assert at == [2, 0, 1] && c.all[2].w == 80.0 && c.all[0].id == "a"
+}
 test "a dragged column lands once its edge has passed the middle of another" {
     let p = Columns.new(columns()).places(W)
     assert landing(p, 0, 0.0, 260.0) is .None && landing(p, 0, 30.0, 290.0) is .None

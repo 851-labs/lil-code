@@ -67,6 +67,18 @@ fn Columns.set_width(mut c: Columns, at: u64, w: f32) {
     c.all[at].w = std.num.max(std.f32.round(w), c.all[at].min)
     c.all[at].grows = false
 }
+/// Takes over columns with the same ids and their order. The ones that `all` doesn't name stay as they are, at the end.
+fn Columns.arrange(mut c: Columns, move all: Vec<Column>) {
+    let order: Vec<u64> = []
+    for one in move all {
+        let .Some(at) = c.find(one.id) else { continue }
+        if order.contains(at) { continue }
+        c.all[at] = move one
+        order.push(at)
+    }
+    for at in c.order { if !order.contains(at) { order.push(at) } }
+    c.order = move order
+}
 /// Puts the column `at` before the one at `to` of the others that show.
 fn Columns.put(mut c: Columns, at: u64, to: u64) {
     let others = [i for i in c.order if i != at && !c.all[i].hidden]

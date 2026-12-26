@@ -11,8 +11,7 @@ namespace file_explorer.views
     /// Whether hidden files show is up to the window, so nothing here says it.
     pub order: file_explorer.browser.Order = file_explorer.browser.Order { group: .None }
     pub icons: Icons = Icons {}
-    /// The columns of the list beside the name, in no order.
-    pub columns: Vec<file_explorer.browser.By> = [.Modified, .Size, .Kind]
+    pub list: List = List {}
     /// Columns and the gallery show a panel about the chosen file.
     pub panel: bool = true
 }
@@ -31,6 +30,19 @@ namespace file_explorer.views
     /// What is in a file. Without it every file has the icon of its kind.
     pub contents: bool = true
 }
+
+/// How the list is laid out.
+@derive(Eq) pub struct List {
+    /// The columns that show, from left to right.
+    pub columns: Vec<Column> = [
+        Column { by: .Name }, Column { by: .Modified }, Column { by: .Size }, Column { by: .Kind }
+    ]
+    /// Says Today and Yesterday instead of the date.
+    pub relative: bool = true
+}
+/// A column of the list. A width of 0 is the usual one.
+@derive(Copy, Eq) pub struct Column { pub by: file_explorer.browser.By, pub w: f32 = 0.0 }
+pub fn List.shows(l: List, by: file_explorer.browser.By) -> bool { l.columns.any({ c => c.by == by }) }
 
 /// Keeps how each place is shown. `file_explorer.views.live` has a file for it, and
 /// `file_explorer.views.samples.ViewsMock` has none. Nothing here waits. It holds only words about files, and never a

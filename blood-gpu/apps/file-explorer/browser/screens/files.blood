@@ -17,26 +17,71 @@ const LIST_ICON: f32 = 16.0
 priv fn date(id: str, title: str, hidden: bool) -> kit.table.Column {
     kit.table.Column { hidden, ..kit.table.Column.new(id, title, 170.0) }
 }
-fn new_list() -> kit.table.State {
-    kit.table.State.new("Files", [
+/// All of them in their usual order, with the ones that show at first.
+priv fn all_columns() -> Vec<kit.table.Column> {
+    [
         kit.table.Column { grows: true, min: 120.0, lead: ICON, ..kit.table.Column.new("name", "Name", 220.0) }
         date("modified", "Date Modified", false), date("created", "Date Created", true)
         date("opened", "Date Last Opened", true), date("added", "Date Added", true)
         kit.table.Column { align: .End, ..kit.table.Column.new("size", "Size", 80.0) }
         kit.table.Column.new("kind", "Kind", 120.0)
         kit.table.Column { hidden: true, ..kit.table.Column.new("tags", "Tags", 100.0) }
-    ], kit.table.Options { stripes: true, asks_keys: true, drags: true, empty: "" })
+    ]
+}
+/// These columns, as wide as they say, and the others out of sight behind them.
+fn columns_like(shown: Vec<file_explorer.views.Column>) -> Vec<kit.table.Column> {
+    let rest = all_columns()
+    let out: Vec<kit.table.Column> = []
+    let all = shown.clone()
+    // There is no list without names.
+    if !all.any({ c => c.by is .Name }) { kit.reorder.put_item(mut all, 0, file_explorer.views.Column { by: .Name }) }
+    for c in all {
+        let .Some(i) = rest.find_index({ one => one.id == by_id(c.by) }) else { continue }
+        let .Some(one) = rest.try_remove(i) else { continue }
+        let one = move one
+        one.hidden = false
+        if c.w > 0.0 {
+            one.w = std.num.max(c.w, one.min)
+            one.grows = false
+        }
+        out.push(move one)
+    }
+    for one in move rest {
+        let one = move one
+        one.hidden = true
+        out.push(move one)
+    }
+    out
+}
+fn shown_columns(l: kit.table.State) -> Vec<file_explorer.views.Column> {
+    let usual = all_columns()
+    let out: Vec<file_explorer.views.Column> = []
+    for c in l.columns() {
+        let .Some(by) = by_called(c.id) else { continue }
+        if c.hidden { continue }
+        let same = usual.any({ one => one.id == c.id && one.w == c.w && one.grows == c.grows })
+        out.push(file_explorer.views.Column { by, w: if same { 0.0 } else { c.w } })
+    }
+    out
+}
+fn new_list() -> kit.table.State {
+    kit.table.State.new("Files", all_columns(), kit.table.Options { stripes: true, asks_keys: true, drags: true, empty: "" })
 }
 
+/// How the list writes dates.
+@derive(Copy) struct Days { clock: file_explorer.browser.Clock, relative: bool }
+priv fn Days.words(d: Days, t: file_explorer.browser.Time) -> str {
+    if d.relative { date_words(t, d.clock) } else { full_date(t, d.clock) }
+}
+fn State.days(s: State) -> Days { Days { clock: s.clock, relative: s.viewing.relative } }
+
 /// The words of a cell. The table may ask for a row that isn't there any more.
-fn cell_words(
-    file: Option<view file_explorer.browser.Item>, clock: file_explorer.browser.Clock, column: u64
-) -> str {
+fn cell_words(file: Option<view file_explorer.browser.Item>, days: Days, column: u64) -> str {
     let .Some(i) = file else { return "" }
     match column {
-        NAME => i.title.clone(), MODIFIED => date_words(i.times.modified, clock)
-        CREATED => date_words(i.times.created, clock), OPENED => date_words(i.times.opened, clock)
-        ADDED => date_words(i.times.added, clock)
+        NAME => i.title.clone(), MODIFIED => days.words(i.times.modified)
+        CREATED => days.words(i.times.created), OPENED => days.words(i.times.opened)
+        ADDED => days.words(i.times.added)
         SIZE => if i.size is .Some(n) { wording.size_words(n) } else { "--" }
         KIND => i.class.words.clone()
         TAGS => std.text.join([t.name.clone() for t in i.tags], ", ")
@@ -125,13 +170,13 @@ fn State.draw_files(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg
         return
     }
     s.list.draw(s.carry, p, mut v, size, { move m => .List(move m) }, { r, c =>
-        line_words(s.listing, s.deep, s.lines, s.clock, r, c)
+        line_words(s.listing, s.deep, s.lines, s.days(), r, c)
     }) { mut v, move c =>
         if c.column == NAME { return s.draw_name(mut v, c, p) }
         if c.chosen { false } else {
             // Only names are in full ink.
             let align: kit.table.Align = if c.column == SIZE { .End } else { .Start }
-            c.words(mut v, "words", cell_words(s.line(c.row), s.clock, c.column), align, c.quiet)
+            c.words(mut v, "words", cell_words(s.line(c.row), s.days(), c.column), align, c.quiet)
             true
         }
     }

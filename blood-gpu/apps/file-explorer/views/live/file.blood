@@ -2,6 +2,8 @@
 namespace file_explorer.views.live
 
 const NAME: str = "Views.json"
+/// More than any display.
+priv const WIDEST: f32 = 4000.0
 /// Many times what `file_explorer.views.MOST` places need.
 priv const LIMIT: u64 = 8_388_608
 
@@ -23,6 +25,9 @@ priv const LIMIT: u64 = 8_388_608
     @std.Json(omit_empty: true) notes: Option<bool> = .None
     @std.Json(omit_empty: true) contents: Option<bool> = .None
     @std.Json(omit_empty: true) columns: Option<Vec<str>> = .None
+    /// One for each of `columns`, and 0 for the usual one.
+    @std.Json(omit_empty: true) widths: Option<Vec<f64>> = .None
+    @std.Json(omit_empty: true) relative: Option<bool> = .None
     @std.Json(omit_empty: true) panel: Option<bool> = .None
 }
 
@@ -51,16 +56,23 @@ priv fn record(key: str, v: file_explorer.views.View) -> Record {
         reversed: .Some(o.reversed), folders_first: .Some(o.folders_first)
         group: .Some(if o.group is .Some(b) { by_word(b) } else { "" }), size: .Some(i.size.to_f64())
         gap: .Some(i.gap.to_f64()), text: .Some(i.text.to_f64()), beside: .Some(i.beside), notes: .Some(i.notes)
-        contents: .Some(i.contents), columns: .Some([by_word(b) for b in v.columns]), panel: .Some(v.panel)
+        contents: .Some(i.contents), columns: .Some([by_word(c.by) for c in v.list.columns])
+        widths: .Some([c.w.to_f64() for c in v.list.columns]), relative: .Some(v.list.relative), panel: .Some(v.panel)
     }
 }
 priv fn number(n: Option<f64>, usual: f32) -> f32 { if n is .Some(n) { n.to_f32() } else { usual } }
 priv fn view_of(r: Record) -> file_explorer.views.View {
     let usual = file_explorer.views.View {}
-    let columns = usual.columns.clone()
+    let columns = usual.list.columns.clone()
     if r.columns is .Some(all) {
         columns = []
-        for word in all { if by_of(word) is .Some(b) { columns.push(b) } }
+        let widths = r.widths.clone() ?? []
+        for i in 0..all.len() {
+            let w = if i < widths.len() { widths[i].to_f32() } else { 0.0 }
+            if by_of(all[i]) is .Some(by) && !columns.any({ c => c.by == by }) {
+                columns.push(file_explorer.views.Column { by, w: std.num.clamp(w, 0.0, WIDEST) })
+            }
+        }
     }
     file_explorer.views.View {
         look: if r.look is .Some(word) { look_of(word) ?? usual.look } else { usual.look }
@@ -75,7 +87,8 @@ priv fn view_of(r: Record) -> file_explorer.views.View {
             text: number(r.text, usual.icons.text), beside: r.beside ?? usual.icons.beside
             notes: r.notes ?? usual.icons.notes, contents: r.contents ?? usual.icons.contents
         }
-        columns: move columns, panel: r.panel ?? usual.panel
+        list: file_explorer.views.List { columns: move columns, relative: r.relative ?? usual.list.relative }
+        panel: r.panel ?? usual.panel
     }
 }
 
