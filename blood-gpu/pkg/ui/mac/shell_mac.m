@@ -1252,8 +1252,8 @@ static NSCursor *ns_cursor_for(uint32_t kind) {
     switch (kind) {
         case UI_CURSOR_POINTER:   return [NSCursor pointingHandCursor];
         case UI_CURSOR_TEXT:      return [NSCursor IBeamCursor];
-        case UI_CURSOR_RESIZE_EW: return [NSCursor resizeLeftRightCursor];
-        case UI_CURSOR_RESIZE_NS: return [NSCursor resizeUpDownCursor];
+        case UI_CURSOR_RESIZE_EW: return [NSCursor columnResizeCursor];
+        case UI_CURSOR_RESIZE_NS: return [NSCursor rowResizeCursor];
         default:                  return [NSCursor arrowCursor];
     }
 }

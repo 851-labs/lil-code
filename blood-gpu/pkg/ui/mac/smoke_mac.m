@@ -3880,8 +3880,8 @@ static bool verify_pointer_cursor_and_a11y_rects(void) {
         ok = ok && ui_shell_test_nscursor(UI_CURSOR_DEFAULT) == (__bridge void *)[NSCursor arrowCursor];
         ok = ok && ui_shell_test_nscursor(UI_CURSOR_POINTER) == (__bridge void *)[NSCursor pointingHandCursor];
         ok = ok && ui_shell_test_nscursor(UI_CURSOR_TEXT) == (__bridge void *)[NSCursor IBeamCursor];
-        ok = ok && ui_shell_test_nscursor(UI_CURSOR_RESIZE_EW) == (__bridge void *)[NSCursor resizeLeftRightCursor];
-        ok = ok && ui_shell_test_nscursor(UI_CURSOR_RESIZE_NS) == (__bridge void *)[NSCursor resizeUpDownCursor];
+        ok = ok && ui_shell_test_nscursor(UI_CURSOR_RESIZE_EW) == (__bridge void *)[NSCursor columnResizeCursor];
+        ok = ok && ui_shell_test_nscursor(UI_CURSOR_RESIZE_NS) == (__bridge void *)[NSCursor rowResizeCursor];
         ok = ok && ui_shell_test_nscursor(5u) == (__bridge void *)[NSCursor arrowCursor];
         ok = ok && ui_shell_test_nscursor(999u) == (__bridge void *)[NSCursor arrowCursor];
 
@@ -3939,7 +3939,7 @@ static bool verify_pointer_cursor_and_a11y_rects(void) {
             g_smoke_mv_probe.rect_count = 0u;
             [mv resetCursorRects];
             ok = ok && g_smoke_mv_probe.rect_count == 1u
-                && g_smoke_mv_probe.last_cursor == [NSCursor resizeLeftRightCursor];
+                && g_smoke_mv_probe.last_cursor == [NSCursor columnResizeCursor];
 
             ok = ok && blood_ui_set_cursor(h, UI_CURSOR_RESIZE_NS) == 1uLL && mwin.invalidations == 3u;
             ok = ok && blood_ui_set_cursor(h, UI_CURSOR_DEFAULT) == 1uLL && mwin.invalidations == 4u;
