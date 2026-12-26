@@ -1,7 +1,4 @@
 {
-  "pkg/client": {
-    "cases": 2
-  },
   "pkg/kit": {
     "cases": 1
   }
