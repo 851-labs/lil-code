@@ -88,6 +88,7 @@ sanitize)
     ;;
 style)
     shift
+    python3 -B "$root/scripts/style_tests.py" >&2
     exec python3 "$root/scripts/style.py" "$@"
     ;;
 *) exec "$blood" "$@" ;;

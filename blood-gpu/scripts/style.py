@@ -5,7 +5,8 @@ scripts/style-allowance.json lets it have:
   long     a line of code over 120 characters. Prose is left out: a line that fits once the words
            inside its strings are taken out (code in ${} counts), and the lines of a triple-quoted string.
   params   a function with more than 8 parameters
-  lint     a warning of `blood lint`. Its advice doesn't count.
+  lint     a warning of `blood lint`, or its advice about a `needs` or `fails` row that names too much. Its other
+           advice doesn't count.
   uses     a package that uses another one without naming it in package.blood, or names one it doesn't
            use, or a folder that uses one above it or that
            isn't there. The order is in docs/STRUCTURE.md, and tests don't count.
@@ -80,6 +81,8 @@ KINDS = {
     "pkg/settings/files": "live", "pkg/worker": "live",
 }
 MAY_USE = {"model": {"model"}, "screens": {"model", "screens"}, "live": {"model", "live"}}
+# The lines of blood lint that count.
+COUNTED = re.compile(r": (?:warning lint\[|advice lint\[(?:unused_needs|unused_fails)\])")
 OUTSIDE = re.compile(r"\bstd\.sys\.(?:Fs|Net|Process|Host|(?:read|write)_\w+)\b|\bstd\.process\b|\bhttp\.\w+")
 
 
@@ -565,9 +568,9 @@ def warnings(text):
     test or the function, whose name starts with its package."""
     where_is = {called(file): where for where, file in manifests().items()}
     for line in sorted(set(text.split("\n"))):
-        if ": warning lint[" not in line:
+        if not COUNTED.search(line):
             continue
-        place = re.match(r"([^\s:]+\.blood):\d+:\d+: warning lint\[", line)
+        place = re.match(r"([^\s:]+\.blood):\d+:\d+: \w+ lint\[", line)
         # A name can have a dot or a colon of its own later on.
         parts = re.match(r"[\w.]*", line)[0].split(".")
         name = next((n for n in (".".join(parts[:end]) for end in range(len(parts), 0, -1)) if n in where_is), None)
@@ -621,7 +624,8 @@ def findings(with_reach):
             found[where, "reach"].append(line)
     lint = subprocess.run([ROOT / "b", "lint"], capture_output=True, text=True)
     text = lint.stdout + lint.stderr
-    if "lint[" not in text and lint.returncode:
+    # What the compiler refuses isn't linted.
+    if "lint[" not in text and lint.returncode or re.search(r"^\[\w+\] rejected ", text, re.M):
         sys.exit(f"style: blood lint did not run\n{text[-2000:]}")
     for where, line in warnings(text):
         found[where, "lint"].append(line)
