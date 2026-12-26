@@ -1,0 +1,124 @@
+/// The tree under an owner and a person who do anything in any order.
+namespace kit.tree
+
+priv const NAMES: [str; 9] = ["a", "b", "c", "d", "e2", "e10", "F", "g.ts", "é"]
+
+/// Some nodes for a folder. Ids are few, so the same one turns up in other folders and as another kind of thing.
+priv fn some(mut t: std.Tape) -> Vec<Node> {
+    let out: Vec<Node> = []
+    for _ in 0..t.pick(6) {
+        let name = NAMES[t.pick(NAMES.len())].clone()
+        let mark: Mark = match t.pick(5) { 0 => .Changed, 1 => .Ignored, _ => .None }
+        out.push(Node { mark, folder: t.pick(5) < 3, ..Node.file(name.clone(), name.clone()) })
+    }
+    out
+}
+priv fn any_id(mut t: std.Tape) -> str { NAMES[t.pick(NAMES.len())].clone() }
+priv fn any_folder(mut t: std.Tape, s: State) -> Option<str> {
+    let all = [e.node.id.clone() for e in s.nodes.all if e.live && e.node.folder && !e.node.id.is_empty()]
+    let i = t.pick(all.len() + 1)
+    if i == 0 { .None } else { .Some(all[i - 1].clone()) }
+}
+
+/// How many in this folder have the name.
+priv fn has(s: State, folder: Option<str>, name: str) -> u64 {
+    let at = match folder { .Some(id) => s.nodes.find(id) ?? ROOT, .None => ROOT }
+    [k for k in s.nodes.all[at].kids if s.nodes.all[k].node.name == name].len()
+}
+
+/// What is wrong with it, or "".
+priv fn fault(s: State) -> str {
+    let n: view Nodes = s.nodes
+    let live: u64 = 0
+    for i in 0..n.all.len() {
+        let e: view Entry = n.all[i]
+        if !e.live { continue }
+        live += 1
+        if i != ROOT {
+            if n.find(e.node.id) != .Some(i) { return "place of ${e.node.id}" }
+            let up: view Entry = n.all[e.parent]
+            if !up.live || !up.node.folder { return "parent of ${e.node.id}" }
+            if [k for k in up.kids if k == i].len() != 1 { return "kids around ${e.node.id}" }
+        }
+        let marks: u64 = 0
+        for k in e.kids {
+            if n.all[k].parent != i { return "kid of ${e.node.id}" }
+            marks += n.all[k].marks + if n.all[k].node.mark.counts() { 1 } else { 0 }
+        }
+        if marks != e.marks { return "marks of ${e.node.id}" }
+    }
+    if n.count() + 1 != live || live + n.free.len() + n.left.len() != n.all.len() { return "places" }
+    if s.rows.count() != n.lines.len() { return "rows" }
+    let seen: Set<u64> = Set.new()
+    for i in 0..n.lines.len() {
+        let l = n.lines[i]
+        if l.node != DRAFT && n.all[l.node].row != i { return "row $i" }
+        if !seen.insert(s.about(i).key) { return "key of row $i" }
+    }
+    for i in s.rows.picks.rows() { if i >= n.lines.len() { return "pick" } }
+    if s.rows.picks.at() is .Some(i) && i >= n.lines.len() { return "cursor" }
+    match s.edit {
+        .Some(e) => {
+            if n.row_of(e.node()) is .None { return "edit without a row" }
+            if (e.what is .New { .. }) != (n.draft is .Some(_)) { return "draft" }
+        }
+        .None => if n.draft is .Some(_) { return "draft without an edit" }
+    }
+    let _ = s.dragged()
+    ""
+}
+
+test "the tree fits together whatever is filled, moved, renamed and taken away, and choices keep to their nodes" {
+    verify.property(seed: 872, trials: 3000) { mut t =>
+        let joins = t.pick(3) == 0
+        let s = State.new("Files", Options { joins })
+        let cmds = ui.Cmds.new<Msg>()
+        let double = false
+        s.fill(.None, some(mut t))
+        for _ in 0..t.pick(30) {
+            let before = s.chosen()
+            let does = t.pick(14)
+            t.show("does", does)
+            match does {
+                0 | 1 | 2 => s.fill(any_folder(mut t, s), some(mut t))
+                3 => {
+                    let to = any_folder(mut t, s)
+                    for one in some(mut t) { s.add(to, one.clone()) }
+                }
+                4 => s.remove([any_id(mut t)])
+                5 => s.put([any_id(mut t), any_id(mut t)], any_folder(mut t, s))
+                6 => s.set_open(any_id(mut t), t.bool())
+                7 => s.set_mark(any_id(mut t), if t.bool() { .New } else { .None })
+                8 => s.begin_rename(any_id(mut t), mut cmds)
+                9 => s.begin_new(any_folder(mut t, s), t.bool(), mut cmds)
+                10 => if s.edit is .Some(e) {
+                    let selection = ui.FieldSelection { anchor: 0, caret: e.field.value.len() }
+                    let change = ui.FieldChange { operation: .Paste, selection, text: any_id(mut t) }
+                    let _ = s.on(.Name(.Edit(move change)), mut cmds)
+                }
+                11 => match s.on(if t.bool() { .NameLeft } else { .Name(.Enter) }, mut cmds) {
+                    .Some(.Made { parent, name, .. }) => if has(s, parent, name) > 0 { double = true }
+                    _ => {}
+                }
+                12 => {
+                    let keys: [ui.KeyIn; 8] = [.Up, .Down, .Left, .Right, .Enter, .Home, .End, .Escape]
+                    let key = keys[t.pick(8)]
+                    let mods = ui.Mods { shift: t.pick(3) == 0, opt: t.pick(3) == 0, cmd: t.pick(4) == 0 }
+                    let _ = s.on(.Rows(.Key { key, mods }), mut cmds)
+                }
+                _ => if !s.nodes.lines.is_empty() {
+                    let row = t.pick(s.nodes.lines.len())
+                    let mods = ui.Mods { shift: t.pick(3) == 0, cmd: t.pick(3) == 0 }
+                    if s.about(row).picks { s.rows.picks.press(row, mods) }
+                }
+            }
+            let wrong = if double { "made a name twice" } else { fault(s) }
+            if does < 5 && !joins && s.chosen().any({ id => !before.contains(id) }) { wrong = "chosen" }
+            if !wrong.is_empty() {
+                t.show("wrong", wrong)
+                return false
+            }
+        }
+        true
+    }
+}
