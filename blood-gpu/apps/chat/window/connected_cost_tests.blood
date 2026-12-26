@@ -1,17 +1,17 @@
 /// What a window takes in with each snapshot. While an answer is written there is one every 35 ms.
 namespace chat.window
 
-/// The instructions that `f` takes, the least of a few runs. No time, so a busy Mac doesn't change it. Nothing where
-/// they can't be counted.
-priv fn work_of(f: || -> ()) -> Option<u64> {
+/// The instructions that `f` takes, the least of a few runs. No time, so a busy Mac doesn't change it. It fails
+/// where they can't be counted.
+priv fn work_of(f: || -> ()) -> u64 fails { NotFound } {
     let counter = std.perf.HwCounters.open()
     defer std.perf.HwCounters.close(move counter)
-    let least: Option<u64> = .None
+    let least = std.u64.MAX
     for _ in 0..3u64 {
-        let .Some(before) = counter.read().instructions else { return .None }
+        let .Some(before) = counter.read().instructions else { fail NotFound {} }
         f()
-        let .Some(after) = counter.read().instructions else { return .None }
-        least = .Some(std.num.min(least ?? std.u64.MAX, after - before))
+        let .Some(after) = counter.read().instructions else { fail NotFound {} }
+        least = std.num.min(least, after - before)
     }
     least
 }
@@ -34,10 +34,10 @@ priv fn listed(n: u64) -> chat.window.workspace.ConnectedState {
 test "ten times as many conversations are ten times the work for a window" {
     let app = App.connect(page(""), chat.drafts.WindowDrafts.empty())
     let (few, many) = (listed(400), listed(4_000))
-    let .Some(small) = work_of({ => let _ = app.apply(few.clone()) }) else { return }
-    let .Some(large) = work_of({ => let _ = app.apply(many.clone()) }) else { return }
+    let small = work_of({ => let _ = app.apply(few.clone()) })?
+    let large = work_of({ => let _ = app.apply(many.clone()) })?
     // Looking for each in all of them would take a hundred times.
-    if large > small * 20 { std.test.fail_msg("400: $small, 4,000: $large") }
+    assert small > 0 && large <= small * 20
 }
 
 test "a window keeps the messages of a snapshot without a copy" {
