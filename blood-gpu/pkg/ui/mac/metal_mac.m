@@ -200,6 +200,7 @@ enum {
     UI_ASYNC_FAIL_ICON_GROW     = 1u << 0,
     UI_ASYNC_FAIL_ATLAS_CLEAR   = 1u << 1,
     UI_ASYNC_FAIL_GLASS         = 1u << 2,
+    UI_ASYNC_FAIL_PICTURES      = 1u << 3,
 };
 
 // Separately retained completion flags shared with MTLCommandBuffer completion handlers so an
@@ -503,6 +504,7 @@ struct UiMetal {
     // bitmask has completed (safe even under out-of-order completion callbacks).
     UiPictures                *pictures;
     uint64_t                   pictures_frame;
+    bool                       pictures_drew;  // in the frame that is being made
     id<MTLTexture>             images[MAX_IMAGES];
     id<MTLTexture>             image_ring[MAX_IMAGES][RING_COUNT];
     uint8_t                    image_ring_mask[MAX_IMAGES][RING_COUNT];
@@ -6014,6 +6016,7 @@ static void recover_icon_grow_drain_timeout(UiMetal *m, uint32_t async_fail, boo
 // pending blits still mark the atlas for reset before its next use.
 static uint64_t drop_frame(UiMetal *m) {
     glass_forget(m);
+    if (m->pictures_drew) pictures_forget(m, false);
     if (m->icon_atlas_prev) {
         m->last_frame.valid = false;
         atomic_store(&m->offscreen_fresh, false);
@@ -6039,6 +6042,7 @@ static uint32_t consume_async_failures(UiMetal *m) {
         atomic_store(&m->offscreen_fresh, false);
     }
     if ((failed & UI_ASYNC_FAIL_GLASS) != 0u) glass_forget(m);
+    if ((failed & UI_ASYNC_FAIL_PICTURES) != 0u) pictures_forget(m, true);
     if ((failed & UI_ASYNC_FAIL_ATLAS_CLEAR) != 0u) {
         atomic_fetch_or_explicit(&m->atlas_reset_bits, ATLAS_RESET_OTHER, memory_order_release);
         m->last_frame.valid = false;
@@ -6647,6 +6651,8 @@ uint64_t ui_metal_render_frame(
         uint32_t cb_flags = 0u;
         if (m->icon_atlas_prev) cb_flags |= UI_ASYNC_FAIL_ICON_GROW;
         if (glass_n) cb_flags |= UI_ASYNC_FAIL_GLASS;
+        if (m->pictures_drew) cb_flags |= UI_ASYNC_FAIL_PICTURES;
+        m->pictures_drew = false;
         if (atlas_cleared || color_atlas_cleared) {
             cb_flags |= UI_ASYNC_FAIL_ATLAS_CLEAR;
             if (atlas_cleared) m->atlas_needs_clear = false;

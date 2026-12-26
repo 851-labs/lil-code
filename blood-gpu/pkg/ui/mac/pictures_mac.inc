@@ -50,6 +50,9 @@ void ui_picture_shader(const char *name, const char *source, size_t length) {
     int shader, source;
     float want[4], drawn[4];
     bool hold, painted;
+    /// The frame in which its shader drew last, and whether that was the first time.
+    uint32_t drawn_in;
+    bool first;
     UiPixels *pixels;
     /// What a shader draws into.
     id<MTLTexture> target;
@@ -224,6 +227,8 @@ struct CGImage *ui_metal_picture_image(UiMetal *m, uint32_t number) {
         UiPicture *p = m->pictures->all[@(number)];
         from = p && p->pixels ? p->pixels->texture : nil;
     }
+    // The pixels of a shader stay on the GPU.
+    if (from.storageMode == MTLStorageModePrivate) return NULL;
     CGContextRef c = from ? ui_picture_context((uint32_t)from.width, (uint32_t)from.height) : NULL;
     if (!c) return NULL;
     [from getBytes:CGBitmapContextGetData(c) bytesPerRow:CGBitmapContextGetBytesPerRow(c) fromRegion:MTLRegionMake2D(0, 0, from.width, from.height) mipmapLevel:0];
@@ -336,6 +341,7 @@ static void pictures_encode(UiMetal *m, id<MTLCommandBuffer> cb) {
             pass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
             pass.colorAttachments[0].storeAction = MTLStoreActionStore;
             id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:pass];
+            if (!enc) continue;
             simd_float4 first = { (float)p->width, (float)p->height, p->want[0], p->want[1] }, second = { p->want[2], p->want[3], 0, 0 };
             [enc setRenderPipelineState:state];
             [enc setFragmentBytes:&first length:sizeof(first) atIndex:0];
@@ -343,7 +349,24 @@ static void pictures_encode(UiMetal *m, id<MTLCommandBuffer> cb) {
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
             [enc endEncoding];
             memcpy(p->drawn, p->want, sizeof(p->want));
+            p->first = !p->painted;
             p->painted = true;
+            p->drawn_in = m->frame_ix;
+            m->pictures_drew = true;
+        }
+    }
+}
+
+/// What the shaders drew in a frame that never reached the GPU isn't there, and is drawn again. `all` is for a frame
+/// that failed later, when nobody knows which one it was.
+static void pictures_forget(UiMetal *m, bool all) {
+    m->pictures_drew = false;
+    if (!m->pictures) return;
+    @synchronized(m->pictures) {
+        for (UiPicture *p in m->pictures->all.allValues) {
+            if (!all && p->drawn_in != m->frame_ix) continue;
+            if (all || p->first) p->painted = false;
+            else p->drawn[0] = NAN;
         }
     }
 }
