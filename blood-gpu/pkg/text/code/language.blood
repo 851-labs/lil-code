@@ -118,7 +118,7 @@ pub fn Language.title(l: Language) -> str {
 }
 
 /// The language of a file, from its name, or else from its first line.
-pub fn Language.of(path: str, first_line: str) -> Language {
+fn Language.of(path: str, first_line: str) -> Language {
     let named = Language.of_file(path)
     if named != .Plain { return named }
     let line = std.text.lower(first_line.trim())

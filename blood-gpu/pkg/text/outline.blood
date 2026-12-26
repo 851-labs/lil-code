@@ -31,7 +31,7 @@ namespace text
 @derive(Copy, Eq, Show) pub struct Declaration { pub kind: SymbolKind, pub start: u64, pub end: u64 }
 
 /// Reads the whole file. `language` is what `Language.named` takes.
-pub fn outline(b: Buffer, language: str) -> Vec<Symbol> {
+fn outline(b: Buffer, language: str) -> Vec<Symbol> {
     let out: Vec<Symbol> = []
     let lexer = LineLexer.start(language)
     if lexer.is_plain() { return move out }
@@ -73,7 +73,7 @@ pub fn indent_of(words: str) -> Option<u32> {
     }
     .None
 }
-pub const TAB_COLUMNS: u32 = 4
+priv const TAB_COLUMNS: u32 = 4
 
 /// What a line declares, if it does. `spans` are its colors.
 pub fn declared_in(language: Language, words: str, spans: [LineSpan]) -> Option<Declaration> {

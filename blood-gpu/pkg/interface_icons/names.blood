@@ -2,7 +2,7 @@
 namespace interface_icons
 
 /// The symbols of the kit that have a stand-in.
-pub const NAMES: [str; 94] = [
+const NAMES: [str; 94] = [
     "archivebox", "arrow.clockwise", "arrow.counterclockwise", "arrow.down", "arrow.down.to.line",
     "arrow.triangle.branch", "arrow.turn.down.left", "arrow.up", "arrow.up.right", "arrow.up.right.square",
     "arrow.uturn.backward", "bold", "bolt.circle", "book", "bubble.left", "bubble.middle.bottom", "calendar",

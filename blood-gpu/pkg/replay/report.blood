@@ -30,7 +30,7 @@ priv fn spread(name: str, values: Vec<f64>) -> str {
 /// frames right on time at 120 or 60 Hz don't count.
 /// macOS gives no display time for a window that others cover. Such frames are timed when they are submitted.
 /// `headless` says that there was no window at all.
-pub fn json(
+fn json(
     page: str, log: replay.hud.FrameLog, refresh_hz: u64, ran_ns: u64, cut_short: bool, idle: Idle, headless: bool
 ) -> str {
     let input: Vec<f64> = []

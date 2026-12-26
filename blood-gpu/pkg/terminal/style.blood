@@ -11,7 +11,7 @@ pub enum Ink {
 }
 
 /// Kept in four bytes, since every cell of a screen has two.
-pub fn Ink.packed(i: Ink) -> u32 {
+fn Ink.packed(i: Ink) -> u32 {
     match i {
         .Default => 0
         .Indexed(n) => 0x0100_0000 | n.to_u32()
@@ -19,7 +19,7 @@ pub fn Ink.packed(i: Ink) -> u32 {
     }
 }
 
-pub fn Ink.unpacked(raw: u32) -> Ink {
+fn Ink.unpacked(raw: u32) -> Ink {
     match raw >> 24 {
         0 => .Default
         1 => .Indexed(raw.to_u8())
@@ -32,8 +32,8 @@ pub enum Underline { None, Single, Double, Curly, Dotted, Dashed }
 
 pub const BOLD: u16 = 1
 pub const FAINT: u16 = 2
-pub const ITALIC: u16 = 4
-pub const BLINK: u16 = 8
+const ITALIC: u16 = 4
+priv const BLINK: u16 = 8
 /// Letters and ground change places.
 pub const INVERSE: u16 = 16
 pub const HIDDEN: u16 = 32
@@ -53,14 +53,12 @@ pub struct Style {
 
 pub fn Style.has(s: Style, mark: u16) -> bool { s.marks & mark != 0 }
 
-pub fn Style.is_plain(s: Style) -> bool { s == Style {} }
-
 priv fn Style.mark(mut s: Style, mark: u16) { s.marks = s.marks | mark }
 priv fn Style.unmark(mut s: Style, marks: u16) { s.marks = s.marks & ~marks }
 
 /// Takes a whole `ESC [ … m`. Numbers it doesn't know change nothing. With a mark, as in `ESC [ > 4 ; 2 m`, it is
 /// about the keyboard and not about looks.
-pub fn Style.apply(mut s: Style, c: Csi) {
+fn Style.apply(mut s: Style, c: Csi) {
     if c.mark != 0 || c.middle != 0 { return }
     let i: u64 = 0
     while i < c.len() {

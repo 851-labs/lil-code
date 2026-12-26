@@ -24,7 +24,7 @@ namespace settings
 pub fn Pick.of(id: str, title: str) -> Pick { Pick { id: id.clone(), title: title.clone() } }
 
 /// Why a value is none for this setting, or nothing.
-pub fn Entry.refuses(e: Entry, value: Value) -> Option<str> {
+fn Entry.refuses(e: Entry, value: Value) -> Option<str> {
     match e.kind {
         .Switch => if value is .On(_) { .None } else { .Some("needs true or false") }
         .Number(limits) => {

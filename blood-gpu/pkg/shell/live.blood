@@ -9,18 +9,18 @@ pub struct Hub {
     priv queue: Mutex<Option<std.sys.Poller>>
 }
 
-pub fn Hub.open() -> Hub needs { std.sys.Poll } fails { std.sys.IoError } {
+fn Hub.open() -> Hub needs { std.sys.Poll } fails { std.sys.IoError } {
     let queue = std.sys.Poll.open()?
     let waker = queue.waker(std.sys.Token { raw: 0 })?
     Hub { board: std.sync.Mutex.new(Board.new()), waker: move waker, queue: std.sync.Mutex.new(.Some(move queue)) }
 }
 /// Closes every terminal. `serve` returns once the programs ended.
-pub fn Hub.finish(h: Hub) {
+fn Hub.finish(h: Hub) {
     h.board.with { mut b => b.finished = true }
     h.waker.wake()
 }
 /// After `serve` returned.
-pub fn Hub.close(move h: Hub) {
+fn Hub.close(move h: Hub) {
     let Hub { board, waker, queue } = move h
     let _ = std.sync.Mutex.into_inner(move queue)
     let _ = std.sync.Mutex.into_inner(move board)
@@ -74,7 +74,7 @@ priv linear struct Running {
 }
 
 /// Runs what is asked for until `Hub.finish`. It needs a thread to itself.
-pub fn serve(hub: Hub) needs { std.sys.Poll, std.tasks.Tasks, Bell, pty.PtySys, std.os.Libc } {
+fn serve(hub: Hub) needs { std.sys.Poll, std.tasks.Tasks, Bell, pty.PtySys, std.os.Libc } {
     let .Some(queue) = hub.queue.with({ mut q => std.mem.replace(mut q, .None) }) else { return }
     let all: Vec<Running> = []
     let ready: Vec<std.sys.PollEvent> = []

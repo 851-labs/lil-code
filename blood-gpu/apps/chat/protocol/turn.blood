@@ -19,7 +19,7 @@ pub struct Turn {
 }
 
 /// Whole seconds from start to end. Nothing while it runs.
-fn Turn.seconds(t: Turn) -> Option<u64> {
+priv fn Turn.seconds(t: Turn) -> Option<u64> {
     let end = t.finished_at ?? return .None
     .Some(t.started_at.seconds_to(end))
 }

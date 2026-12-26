@@ -16,7 +16,7 @@ pub const APPLICATIONS: str = "miso.applications"
 pub const AIRDROP: str = "miso.airdrop"
 
 /// Whether an icon stands in for the SF Symbol with this name. Any other is still Apple's.
-pub fn covers(symbol: str) -> bool {
+fn covers(symbol: str) -> bool {
     for name in NAMES { if name == symbol { return true } }
     false
 }

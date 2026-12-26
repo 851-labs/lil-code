@@ -13,7 +13,7 @@ pub struct Names { pub title: str, pub resource: str }
 
 /// Keep the app's Codex and Claude Code marks. T3's provider picker also
 /// uses the OpenAI knot and the Claude star, available separately here.
-pub fn Mark.names(s: Mark) -> Names {
+priv fn Mark.names(s: Mark) -> Names {
     match s {
         .Codex => Names { title: "Codex", resource: "HarnessCodex" }
         .ClaudeCode => Names { title: "Claude Code", resource: "HarnessClaudeCode" }
@@ -39,14 +39,14 @@ pub fn Mark.names(s: Mark) -> Names {
 }
 pub fn Mark.title(s: Mark) -> str { s.names().title }
 /// The name to pass wherever a symbol's name goes.
-pub fn Mark.resource(s: Mark) -> str { s.names().resource }
+priv fn Mark.resource(s: Mark) -> str { s.names().resource }
 
 /// The mark for a button, a menu or a picker of the kit.
 pub fn Mark.symbol(s: Mark) -> kit.Symbol { .Custom { name: s.resource(), width: s.size(kit.BODY).w } }
 
 /// How large a mark is at a size and weight, with the margins it was drawn with. Its height is that of a capital
 /// letter's surroundings: what a square box of the same width doesn't cut off.
-pub fn Mark.size(s: Mark, points: f32, weight: u8 = ui.SYMBOL_REGULAR) -> ui.Size {
+priv fn Mark.size(s: Mark, points: f32, weight: u8 = ui.SYMBOL_REGULAR) -> ui.Size {
     let (regular, black) = harness_width(s.resource())
     // As in `pkg/ui/mac/outlines_mac.inc`: the medium scale, and the weights measured from AppKit.
     let w: f32 = match weight {

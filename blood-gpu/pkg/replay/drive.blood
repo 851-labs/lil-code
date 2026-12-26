@@ -27,7 +27,7 @@ priv const LONGEST_REQUEST: u64 = 65536
 priv const LONGEST_NAME: u64 = 32
 
 /// Letters, digits and dashes.
-pub fn is_name(name: str) -> bool {
+fn is_name(name: str) -> bool {
     if name.is_empty() || name.len > LONGEST_NAME || name.starts_with("-") { return false }
     for i in 0..name.len {
         let c = name.byte(i)

@@ -44,7 +44,7 @@ pub fn limits() -> Limits needs { std.sys.Fs, std.sys.Env, Users } {
 
 /// `./b drive box` and tests put it into the folders that they make. It holds the path of its folder, so that a copy
 /// of it means nothing.
-pub const MARKER: str = ".miso-throwaway"
+priv const MARKER: str = ".miso-throwaway"
 /// A folder for a trial, by its real path.
 pub struct Place { pub path: str, pub marked: bool }
 pub fn place_of(args: [str], option: str) -> Place needs { std.sys.Fs } {

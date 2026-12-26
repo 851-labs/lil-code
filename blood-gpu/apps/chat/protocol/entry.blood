@@ -26,7 +26,7 @@ priv struct EntryHead {
 priv const UNSUPPORTED: str = "Unsupported message"
 
 /// Nothing when it doesn't even say which entry it is.
-pub fn RawEntry.read(raw: RawEntry) -> Option<Entry> {
+fn RawEntry.read(raw: RawEntry) -> Option<Entry> {
     let head = std.json.decode<EntryHead>(raw.json) ?? return .None
     let block: Option<chat.conversation.Block> = match head.kind {
         "message" => read_message(raw.json)

@@ -21,7 +21,7 @@ pub struct Unseen {
     priv due: bool = false
 }
 
-pub fn Unseen.off() -> Unseen { Unseen {} }
+fn Unseen.off() -> Unseen { Unseen {} }
 
 /// Asks for a frame if the window wants one.
 priv fn tick<Msg>(host: u64, w: ui.Scene<Msg>) needs { ui.WindowHost } {

@@ -46,7 +46,7 @@ pub fn History.can_undo(h: History) -> bool { !h.past.is_empty() }
 pub fn History.can_redo(h: History) -> bool { !h.ahead.is_empty() }
 priv fn History.top(h: History) -> u64 { if h.past.is_empty() { h.base } else { h.past[h.past.len() - 1].id } }
 /// The file on disk has the text as it is now.
-pub fn History.saved(mut h: History) {
+fn History.saved(mut h: History) {
     let now = h.version()
     h.saved_at(now)
 }

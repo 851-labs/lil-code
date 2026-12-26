@@ -17,7 +17,7 @@ pub fn Value.text(v: Value) -> str {
     }
 }
 /// Two places after the point are enough for any setting.
-pub fn number_text(n: f64) -> str {
+fn number_text(n: f64) -> str {
     let sign = if n < 0.0 { "-" } else { "" }
     let all = (std.f64.abs(n) * 100.0 + 0.5).to_u64()
     let (whole, rest) = (all / 100, all % 100)

@@ -22,9 +22,9 @@ pub fn rename_only(only: Only, from: str, to: str) -> i32 needs { Calls } {
 /// A file, whatever its path is. Zeros are any file.
 @derive(Copy, Eq) pub struct Only { pub volume: u64 = 0, pub number: u64 = 0 }
 /// Another file has the path by now.
-pub const REPLACED: i32 = 70
+priv const REPLACED: i32 = 70
 pub const TAKEN: i32 = 17
-pub const OTHER_VOLUME: i32 = 18
+priv const OTHER_VOLUME: i32 = 18
 /// No number of the system: the volume has no Trash, and nothing was moved.
 pub const NO_TRASH: i32 = -1
 

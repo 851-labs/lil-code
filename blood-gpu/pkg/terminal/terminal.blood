@@ -84,7 +84,7 @@ pub fn Terminal.colors(t: Terminal) -> Colors { t.screen.colors }
 pub fn Terminal.cols(t: Terminal) -> u64 { t.screen.cols }
 pub fn Terminal.rows(t: Terminal) -> u64 { t.screen.height() }
 pub fn Terminal.modes(t: Terminal) -> Modes { t.screen.modes }
-pub fn Terminal.title(t: Terminal) -> view str from { t } { t.screen.title }
+fn Terminal.title(t: Terminal) -> view str from { t } { t.screen.title }
 pub fn Terminal.pool(t: Terminal) -> view Pool from { t } { t.screen.pool }
 /// A program such as an editor has the whole screen.
 pub fn Terminal.is_alternate(t: Terminal) -> bool { t.screen.parked is .Some(_) }
@@ -121,7 +121,7 @@ pub fn Terminal.read(t: Terminal, line: u64, mut out: Strip) {
 }
 
 /// Whether the text of row `line` goes on in the next.
-pub fn Terminal.goes_on(t: Terminal, line: u64) -> bool {
+fn Terminal.goes_on(t: Terminal, line: u64) -> bool {
     line >= t.first() && line < t.end() && t.screen.grid.row(line - t.first()).wrapped
 }
 

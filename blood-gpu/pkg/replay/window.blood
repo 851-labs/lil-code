@@ -1,7 +1,7 @@
 /// The window every gallery opens.
 namespace replay.window
 
-const LEAST: ui.Size = ui.Size { w: 820.0, h: 550.0 }
+priv const LEAST: ui.Size = ui.Size { w: 820.0, h: 550.0 }
 pub const CHROME: ui.SurfaceMode = .Standard { unified_toolbar: true, min_w_pt: 820.0, min_h_pt: 550.0 }
 priv const CHROME_HIDDEN: ui.SurfaceMode = .Standard {
     start_hidden: true, unified_toolbar: true, min_w_pt: 820.0, min_h_pt: 550.0

@@ -66,7 +66,7 @@ pub fn Settings.chosen(s: Settings, scope: Scope, id: str) -> Option<Value> {
     if e.refuses(value) is .Some(_) { .None } else { .Some(value) }
 }
 /// What holds without the choice of `scope`.
-pub fn Settings.below(s: Settings, scope: Scope, id: str) -> Value {
+priv fn Settings.below(s: Settings, scope: Scope, id: str) -> Value {
     if scope == .Project && s.chosen(.Person, id) is .Some(value) { return value }
     if s.entry(id) is .Some(e) { e.usual.clone() } else { .Other }
 }

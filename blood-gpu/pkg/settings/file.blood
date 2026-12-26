@@ -66,7 +66,7 @@ pub fn File.change(mut f: File, changes: Vec<Change>) needs { Service } {
     f.asked = .Some(Service.change(f.place, changes))
 }
 /// The value of the last entry with this name.
-pub fn File.find(f: File, key: str) -> Option<Value> {
+fn File.find(f: File, key: str) -> Option<Value> {
     let found: Option<Value> = .None
     for m in f.members { if m.key == key { found = .Some(m.value.clone()) } }
     move found

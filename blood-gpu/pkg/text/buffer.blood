@@ -58,7 +58,7 @@ pub fn one_ending(value: str) -> str { value.replace("\r\n", "\n").replace("\r",
 
 pub fn Buffer.len(b: Buffer) -> u64 { b.bytes }
 /// The length in UTF-16 units.
-pub fn Buffer.units(b: Buffer) -> u64 { b.units }
+fn Buffer.units(b: Buffer) -> u64 { b.units }
 /// An empty file has one line, and so has what follows the last line break.
 pub fn Buffer.line_count(b: Buffer) -> u64 { b.breaks + 1 }
 

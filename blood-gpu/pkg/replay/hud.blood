@@ -45,7 +45,7 @@ struct FrameLog {
     own: Vec<u64> = []
 }
 
-fn FrameLog.new(cap: u64, refresh_hz: u64) -> FrameLog {
+pub fn FrameLog.new(cap: u64, refresh_hz: u64) -> FrameLog {
     FrameLog { cap, refresh_ms: if refresh_hz == 0 { 8.333 } else { 1000.0 / refresh_hz.to_f64() } }
 }
 
@@ -55,7 +55,7 @@ priv const NEVER: u64 = 1000000000000
 priv fn ms(ns: u64) -> f64 { ns.to_f64() / 1000000.0 }
 
 /// How many refreshes a gap missed. Half a refresh of slack absorbs a jittery timestamp.
-fn missed(gap: f64, refresh: f64) -> u64 {
+priv fn missed(gap: f64, refresh: f64) -> u64 {
     if gap <= refresh * 1.5 { 0 } else { (gap / refresh + 0.5).floor().to_u64() - 1 }
 }
 

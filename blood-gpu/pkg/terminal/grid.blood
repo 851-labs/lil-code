@@ -39,7 +39,7 @@ priv fn Grid.slot(g: Grid, i: u64) -> u64 {
     if k >= g.rows.len() { k - g.rows.len() } else { k }
 }
 /// Row `i` from the oldest on.
-fn Grid.row(g: Grid, i: u64) -> view Row from { g } { g.rows[g.slot(i)] }
+pub fn Grid.row(g: Grid, i: u64) -> view Row from { g } { g.rows[g.slot(i)] }
 /// Where row `y` of the screen is in `rows`.
 priv fn Grid.at(g: Grid, y: u64) -> u64 { g.slot(g.above() + y) }
 
@@ -80,7 +80,7 @@ fn Grid.clear(mut g: Grid, y: u64, blank: Cell, cols: u64) {
 }
 
 /// Moves the screen down by one row, whose cells stay what they were for the caller to clear.
-fn Grid.push(mut g: Grid) {
+pub fn Grid.push(mut g: Grid) {
     if g.rows.len() < g.height + g.history {
         g.rows.push(Row { changed: g.clock })
         return

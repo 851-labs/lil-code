@@ -28,7 +28,7 @@ pub struct LineColors {
 pub fn LineColors.start(language: str) -> LineColors {
     LineColors { stops: [Stop { line: 0, lexer: LineLexer.start(language) }] }
 }
-pub fn LineColors.is_plain(c: LineColors) -> bool { c.stops[0].lexer.is_plain() }
+priv fn LineColors.is_plain(c: LineColors) -> bool { c.stops[0].lexer.is_plain() }
 
 /// The buffer was edited.
 pub fn LineColors.edited(mut c: LineColors, e: LineEdit) {
@@ -67,7 +67,7 @@ priv fn LineColors.after(c: LineColors, line: u64) -> u64 {
 }
 
 /// Reads on toward line `to`, at most `budget` lines, and visits all that it reads. False if there is more to read.
-pub fn LineColors.read(
+fn LineColors.read(
     mut c: LineColors, b: Buffer, to: u64, budget: u64, visit: |u64, view str, Vec<LineSpan>|,
 ) -> bool {
     let to = std.num.min(to, b.line_count() - 1)

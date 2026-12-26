@@ -155,7 +155,7 @@ pub fn Strip.word_at(s: Strip, col: u64) -> Stretch {
 }
 
 /// Every place where `words` stands, without regard to case unless it has a capital letter.
-pub fn Strip.find(s: Strip, words: str) -> Vec<Stretch> {
+fn Strip.find(s: Strip, words: str) -> Vec<Stretch> {
     let out: Vec<Stretch> = []
     if words.is_empty() { return out }
     let exact = has_capital(words)

@@ -5,7 +5,7 @@ namespace terminal
 priv const UNDERLINE_SHIFT: u16 = 8
 priv const UNDERLINE_BITS: u16 = 0x0700
 /// The letter takes the next cell too.
-const WIDE: u16 = 0x0800
+priv const WIDE: u16 = 0x0800
 /// The second cell of a wide letter.
 priv const TAIL: u16 = 0x1000
 /// In `Cell.glyph`: the rest is a place in `Pool.clusters`.
@@ -23,7 +23,6 @@ pub struct Cell {
     pub extra: u16 = 0
 }
 
-fn Cell.is_empty(c: Cell) -> bool { c.glyph == 0 && c.marks & TAIL == 0 }
 /// Whether nothing would be drawn for it.
 fn Cell.is_unseen(c: Cell) -> bool {
     (c.glyph == 0 || c.glyph == 32) && c.ground == 0 && c.marks == 0 && c.extra == 0
@@ -138,7 +137,7 @@ pub fn Pool.style(p: Pool, c: Cell) -> Style {
 }
 
 /// The address behind the letter, or nothing.
-pub fn Pool.link(p: Pool, c: Cell) -> view str from { p } {
+fn Pool.link(p: Pool, c: Cell) -> view str from { p } {
     let link: view str = p.links[p.extras[c.extra.to_u64()].link.to_u64()]
     link
 }

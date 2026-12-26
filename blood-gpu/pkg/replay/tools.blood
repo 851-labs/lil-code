@@ -10,7 +10,7 @@ priv const LONGEST_WAIT: u64 = 10_000 * MS
 /// An app that was told to stop may finish what it does for this long.
 priv const LONGEST_STOP: u64 = 3000 * MS
 /// A bench's script stops here, whatever it waits for. With the rest around it a bench stays under 20 s.
-pub const LONGEST_BENCH_MS: u64 = 14000
+priv const LONGEST_BENCH_MS: u64 = 14000
 /// How often the HUD draws itself while frames arrive.
 priv const HUD_EVERY: u64 = 200 * MS
 /// Where pictures go when nobody says.

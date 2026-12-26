@@ -15,7 +15,6 @@ namespace shell
 
 /// A running program and its terminal.
 @derive(Copy, Eq, Show) pub struct Id { priv number: u64 }
-pub fn Id.new(number: u64) -> Id { Id { number } }
 
 @derive(Copy, Eq, Show) pub struct Size { pub cols: u64, pub rows: u64 }
 
@@ -75,7 +74,7 @@ pub struct Board {
     priv unread: u64 = 0
     priv finished: bool = false
 }
-pub fn Board.new() -> Board { Board {} }
+fn Board.new() -> Board { Board {} }
 fn Board.open(mut b: Board, command: Command, size: Size) -> Id {
     b.made += 1
     let id = Id { number: b.made }
@@ -84,9 +83,9 @@ fn Board.open(mut b: Board, command: Command, size: Size) -> Id {
 }
 fn Board.ask(mut b: Board, move asked: Asked) { b.asked.push(move asked) }
 /// What was asked since the last call.
-pub fn Board.take_asked(mut b: Board) -> Vec<Asked> { std.mem.replace(mut b.asked, []) }
+fn Board.take_asked(mut b: Board) -> Vec<Asked> { std.mem.replace(mut b.asked, []) }
 /// Answers. Whether that's the first since the last `take`.
-pub fn Board.tell(mut b: Board, id: Id, move event: Event) -> bool {
+fn Board.tell(mut b: Board, id: Id, move event: Event) -> bool {
     if event is .Output(bytes) { b.unread += bytes.len() }
     b.heard.push(Heard { id, event: move event })
     b.heard.len() == 1

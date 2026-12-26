@@ -4,7 +4,7 @@ namespace file_icons
 
 /// The icon for something called `name`. The whole name counts most, then what follows its first dot, then what
 /// follows the next. Capitals make no difference. A folder is known by its name alone, open or closed.
-pub fn icon_for(name: str, kind: kit.tree.Kind) -> Icon {
+fn icon_for(name: str, kind: kit.tree.Kind) -> Icon {
     let low = std.text.lower(name)
     if !(kind is .File) { return found(FOLDERS, bare(low)).unwrap_or(.Folder) }
     if found(NAMES, low) is .Some(i) { return i }

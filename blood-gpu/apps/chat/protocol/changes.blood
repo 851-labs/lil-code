@@ -30,7 +30,7 @@ namespace chat.protocol
 }
 
 /// The conversation that this changes. A removal inside of one names only what is gone.
-pub fn Change.thread(c: Change) -> Option<chat.ids.ThreadId> {
+fn Change.thread(c: Change) -> Option<chat.ids.ThreadId> {
     match c {
         .Text(piece) => .Some(piece.thread_id.clone())
         .Thread(thread) => .Some(thread.thread_id.clone())

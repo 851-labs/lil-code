@@ -7,7 +7,7 @@ namespace tree_icons
 
 /// The icon for something called `name`. The whole name counts most, then what follows its first dot, then what
 /// follows the next: "a.test.ts" is a test before it is TypeScript. Capitals make no difference.
-pub fn icon_for(name: str, kind: kit.tree.Kind) -> Icon {
+fn icon_for(name: str, kind: kit.tree.Kind) -> Icon {
     match kind { .Folder => return .Folder, .OpenFolder => return .FolderOpen, .File => {} }
     let low = std.text.lower(name)
     if by_name(low) is .Some(i) { return i }

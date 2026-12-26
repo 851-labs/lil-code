@@ -74,10 +74,10 @@ priv fn filtered(raw: [u8], p: Picture, guesses: bool) -> Vec<u8> {
 
 /// How hard `encode` tries: for pictures that are kept, and for those that somebody waits for.
 priv const SMALL: u8 = 9
-pub const QUICK: u8 = 1
+const QUICK: u8 = 1
 
 /// The file. Without loss, and as small as a palette or a good filter gets it.
-pub fn encode(p: Picture, level: u8 = SMALL) -> Vec<u8> {
+fn encode(p: Picture, level: u8 = SMALL) -> Vec<u8> {
     let colors = palette(p)
     let few = colors is .Some(_)
     let body: Vec<u8> = []
@@ -125,7 +125,7 @@ pub fn encode(p: Picture, level: u8 = SMALL) -> Vec<u8> {
 }
 
 /// Reads what `encode` writes.
-pub fn decode(data: [u8]) -> Picture fails { Bad } {
+fn decode(data: [u8]) -> Picture fails { Bad } {
 
     if data.len < 33 || !std.slice.eq(data[0..8], SIGNATURE) { fail bad("this is no PNG file") }
     let w = std.bytes.load_u32_be(data, 16).to_u64()

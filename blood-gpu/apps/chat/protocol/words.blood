@@ -33,7 +33,7 @@ priv fn access_of(name: str) -> Option<chat.drafts.Access> {
     chat.drafts.Access.values().find({ a => access_name(a) == name })
 }
 pub fn Thread.granted(t: Thread) -> Option<chat.drafts.Access> { access_of(t.access) }
-pub fn Turn.granted(t: Turn) -> Option<chat.drafts.Access> { access_of(t.access) }
+fn Turn.granted(t: Turn) -> Option<chat.drafts.Access> { access_of(t.access) }
 
 /// Where a conversation works.
 @derive(Eq, Show)
@@ -93,7 +93,7 @@ pub fn Account.credential(a: Account) -> Credential {
 pub fn Thread.is_active(t: Thread) -> bool { t.state() is .Running | .Waiting | .Stopping | .Unknown(_) }
 
 /// The same conversation with the same owner, account and agent.
-pub fn Thread.is_same(a: Thread, b: Thread) -> bool {
+fn Thread.is_same(a: Thread, b: Thread) -> bool {
     a.thread_id == b.thread_id && a.project_id == b.project_id && a.owner_id == b.owner_id
         && a.account_id == b.account_id && a.agent == b.agent
 }

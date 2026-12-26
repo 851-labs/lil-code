@@ -265,7 +265,7 @@ priv fn add_line(mut out: Vec<Step>, line: str) fails { std.Malformed } {
 }
 
 /// The steps of a script in the order they happen, or the number of the line that makes no sense.
-pub fn parse(text: str) -> Result<Vec<Step>, u64> {
+fn parse(text: str) -> Result<Vec<Step>, u64> {
     let out: Vec<Step> = []
     let number: u64 = 0
     for raw in text.lines() {
@@ -280,7 +280,7 @@ pub fn parse(text: str) -> Result<Vec<Step>, u64> {
 }
 
 /// The steps of one line that has no time, because it starts now.
-pub fn parse_now(line: str) -> Option<Vec<Step>> {
+fn parse_now(line: str) -> Option<Vec<Step>> {
     let out: Vec<Step> = []
     try { add_line(mut out, "0 ${line.trim()}")? } catch { std.Malformed { .. } => return .None }
     // Nobody watches these letters come in.

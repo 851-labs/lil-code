@@ -35,12 +35,11 @@ pub fn Button.of(c: kit.commands.Command, move symbol: kit.Symbol) -> Button {
 
 /// The height of a toolbar like the Finder's, and of what is in it.
 pub const BAR: f32 = 52.0
-const CONTROL: f32 = 36.0
-/// Between two capsules, and between the last one and the edge.
+priv const CONTROL: f32 = 36.0
+/// Between two capsules.
 const GAP: f32 = 8.0
-const EDGE: f32 = 8.0
 
-fn Group.width(g: Group) -> f32 { g.each * g.buttons.len().to_f32() }
+priv fn Group.width(g: Group) -> f32 { g.each * g.buttons.len().to_f32() }
 /// In a theme with other sizes the capsules grow or shrink along.
 priv fn control(p: kit.Palette) -> f32 { std.f32.round(p.m.toolbar_control * CONTROL / kit.TOOLBAR_CONTROL) }
 

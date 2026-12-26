@@ -25,7 +25,7 @@ priv const DEEPEST: u64 = 100
 priv struct Reader { bytes: Vec<u8>, at: u64 = 0 }
 priv struct Fault { at: u64, why: str }
 
-pub fn read(text: str) -> Document fails { Broken } {
+fn read(text: str) -> Document fails { Broken } {
     let r = Reader { bytes: std.bytes.of_str(text) }
     match move (try r.document()) {
         .Ok(document) => move document
@@ -49,7 +49,7 @@ priv fn line_of(text: str, at: u64) -> u64 { std.bytes.count_byte(std.bytes.of_s
 pub fn Member.line(m: Member, text: str) -> u64 { line_of(text, m.lo) }
 
 /// The last one counts if a key is there twice.
-pub fn Document.find(d: Document, key: str) -> Option<view Member> {
+fn Document.find(d: Document, key: str) -> Option<view Member> {
     for i in 0..d.members.len() {
         let m = d.members.get_view(d.members.len() - 1 - i) ?? continue
         if m.key == key { return .Some(m) }
