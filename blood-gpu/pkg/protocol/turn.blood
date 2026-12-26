@@ -88,7 +88,10 @@ priv fn Turn.add_rows(t: Turn, entries: Vec<Entry>, mut out: Vec<model.conversat
         out.push(row)
     }
     if out.len() > first {
-        out[opener].turn = .Some(model.conversation.TurnRecord { outcome: t.outcome(notice), elapsed: t.seconds() })
+        let outcome = t.outcome(notice)
+        let failed = outcome == model.conversation.Outcome.Failed
+        let failure: Option<str> = if failed { .Some(notice.clone()) } else { .None }
+        out[opener].turn = .Some(model.conversation.TurnRecord { outcome, elapsed: t.seconds(), failure })
     }
     if t.notice() is .Some(text) {
         out.push(model.conversation.Entry { id: notice, block: .Status(text.clone()) })

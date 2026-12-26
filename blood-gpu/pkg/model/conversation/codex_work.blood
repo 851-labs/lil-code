@@ -147,6 +147,8 @@ priv fn ToolCall.sentence(call: ToolCall) -> str {
     /// Seconds on the model's clock.
     pub started: Option<u64> = .None
     pub elapsed: Option<u64> = .None
+    /// The entry that says why the turn failed, when there is one.
+    pub failure: Option<str> = .None
 }
 
 /// The first result stands. A late one changes nothing.

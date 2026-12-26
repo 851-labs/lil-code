@@ -113,8 +113,8 @@ priv fn TranscriptPlan.add_turn(mut plan: TranscriptPlan, entries: [Entry], phas
         plan.nodes.append_move(work)
     }
     plan.nodes.append_move(work_nodes(entries[answer..end], turn))
-    // A notice at the end says why already.
-    if record.outcome == Outcome.Failed && idle && !(entries[end - 1].block is .Status(_)) {
+    let explained = record.failure is .Some(notice) && entries[end - 1].id == notice
+    if record.outcome == Outcome.Failed && idle && !explained {
         plan.nodes.push(TranscriptNode {
             id: node_id(turn, turn, .Work)
             body: .Line(TranscriptLine { title: "Turn failed", kind: .Failure })

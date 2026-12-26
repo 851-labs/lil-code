@@ -29,6 +29,7 @@ test "a turn says how it ended" {
     assert stopped[0].turn is .Some(r) && r.outcome == .Stopped { notice: "status/u" }
     let lost = transcript([turn("interrupted", .Some(2000), .None)], [prompt("a")])
     assert lost[1].block == .Status("Interrupted") && lost[0].turn is .Some(r) && r.outcome == .Failed
+    assert lost[0].turn is .Some(r) && r.failure == .Some("status/u")
     let failed = turn("failed", .Some(2000), .Some("usage_limit"))
     assert failed.notice() is .Some(why) && why.contains("usage limit")
     let plain = turn("failed", .Some(2000), .Some("worker_failed")).notice()

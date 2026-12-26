@@ -109,9 +109,32 @@ test "a growing reply changes only the last row" {
     assert !plan.update_tail(Entry { id: "other", block: .Reply("New") })
 }
 
-test "a failed turn that says why doesn't say so twice, and listed folders are counted" {
+priv fn ended(id: str, move kind: ToolKind, state: ToolState) -> Entry {
+    Entry { id: id.clone(), block: .Work(.Call(ToolCall { kind, state })) }
+}
+
+test "a failed turn says so once" {
+    let start = Entry {
+        turn: .Some(TurnRecord { outcome: .Failed, failure: .Some("why") }), ..asked(.Failed, .None)
+    }
     let why = Entry { id: "why", block: .Status("The turn took too long.") }
-    let list = [call("a", .List(.Some("src"))), call("b", .List(.Some("")))]
-    let failed = nodes(chat([asked(.Failed, .None), list[0].clone(), list[1].clone(), why], .Idle))
-    assert titles(failed) == "Listed 2 folders" && failed[2].body == NodeBody.Message(.Status("The turn took too long."))
+    let explained = nodes(chat([start.clone(), why], .Idle))
+    assert titles(explained) == "" && explained[1].body == NodeBody.Message(.Status("The turn took too long."))
+    // Another notice at the end doesn't say it.
+    let cleared = Entry { id: "plan", block: .Status("Plan cleared") }
+    assert titles(nodes(chat([start, cleared.clone()], .Idle))) == "Turn failed"
+    assert titles(nodes(chat([asked(.Failed, .None), cleared], .Idle))) == "Turn failed"
+}
+
+test "a group claims only what was done" {
+    let go = Entry { id: "go", block: .Prompt("Go") }
+    let mixed = chat([
+        go.clone(), call("a", .List(.Some("src"))), call("b", .List(.Some(""))), ended("c", .Command("ls"), .Failed)
+        ended("d", .Edit("a.rs"), .Declined), ended("e", .Read("b.rs"), .Running)
+    ], .Streaming)
+    assert titles(nodes(mixed)) == "Listed 2 folders, 1 call running, 1 call failed, 1 call declined"
+    let declined = chat([go.clone(), ended("a", .Edit("a"), .Declined), ended("b", .Edit("b"), .Declined)], .Streaming)
+    assert titles(nodes(declined)) == "2 calls declined"
+    let nameless = chat([go, call("a", .Read("")), call("b", .Read("")), call("c", .Read("x"))], .Streaming)
+    assert titles(nodes(nameless)) == "Read 3 files"
 }
