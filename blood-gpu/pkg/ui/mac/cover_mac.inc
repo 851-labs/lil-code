@@ -55,16 +55,37 @@ static void shell_sync_caret(MacShell *s) { ui_metal_hold_caret(s->metal, s->cov
 static void shell_sync_covered(uint64_t host) {
     BORROW_SHELL(s, host);
     if (!s || s->headless || !s->window || covered_windows_draw()) return;
-    bool covered = (s->window.occlusionState & NSWindowOcclusionStateVisible) == 0;
+    // The display link is silent for a window on no display, so its motion needs the slow ticks too.
+    bool covered = (s->window.occlusionState & NSWindowOcclusionStateVisible) == 0 || !s->window.screen;
     if (covered == s->covered) return;
     s->covered = covered;
     s->cover_ticked = 0u;
     shell_sync_caret(s);
-    if (covered) { trim_later(s); return; }
+    if (covered) {
+        // The display link may have stopped with the display, before a frame could ask for the slow ticks.
+        if (s->link_running && !s->link_lingers) covered_tick_later(s);
+        trim_later(s);
+        return;
+    }
     if (!s->cover_missed) return;
     s->cover_missed = false;
     pthread_mutex_lock(&s->mu);
     bool queued = shell_queue_repaint_locked(s);
+    pthread_mutex_unlock(&s->mu);
+    if (queued) post_wakeup_event();
+}
+
+// After the displays woke, came, went or changed. The display link follows its window to another display by itself,
+// and viewDidChangeBackingProperties brings a new scale. This is for what may be missed meanwhile: whether the window
+// shows, and one frame made for the display as it is now.
+static void shell_sync_display(uint64_t host) {
+    shell_sync_covered(host);
+    BORROW_SHELL(s, host);
+    if (!s || s->headless) return;
+    if (s->covered) { s->cover_missed = true; return; }
+    pthread_mutex_lock(&s->mu);
+    s->repaint_pending = true;
+    bool queued = inbox_flush_repaint_locked(s);
     pthread_mutex_unlock(&s->mu);
     if (queued) post_wakeup_event();
 }

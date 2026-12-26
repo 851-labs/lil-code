@@ -2173,7 +2173,11 @@ static bool visit_pick_reopen_shell(void *ptr, void *ctx_ptr) {
 - (void)cmdQuit:(id)sender;
 @end
 
+static void sync_displays(void);
+
 @implementation UiAppDelegate
+- (void)applicationDidChangeScreenParameters:(NSNotification *)n { (void)n; sync_displays(); }
+- (void)screensDidWake:(NSNotification *)n { (void)n; sync_displays(); }
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
     (void)sender;
     // Only for terminate: inside the app; an event from outside arrives in quit_mac.inc. shell_mac.m
@@ -2292,6 +2296,13 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
 - (void)onDisplayLink:(id)link;
 @end
 
+static void sync_displays(void) {
+    for (NSWindow *window in NSApp.windows) {
+        if (![window.delegate isKindOfClass:UiWinDelegate.class]) continue;
+        shell_sync_display(((UiWinDelegate *)window.delegate).shellHandle);
+    }
+}
+
 @implementation UiWinDelegate
 - (void)windowWillEnterFullScreen:(NSNotification *)n {
     NSWindow *target = n ? (NSWindow *)n.object : nil;
@@ -2345,6 +2356,7 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
 - (void)windowDidMove:(NSNotification *)n { (void)n; caret_moved(self.shellHandle); }
 - (void)windowDidResize:(NSNotification *)n { (void)n; caret_moved(self.shellHandle); }
 - (void)windowDidChangeOcclusionState:(NSNotification *)n { (void)n; shell_sync_covered(self.shellHandle); }
+- (void)windowDidChangeScreen:(NSNotification *)n { (void)n; shell_sync_covered(self.shellHandle); }
 - (void)windowDidResignKey:(NSNotification *)n {
     (void)n;
     NSWindow *win = nil;
@@ -2617,6 +2629,8 @@ static void ensure_app_initialized(void) {
     [NSApp setActivationPolicy:getenv("MISO_BACKGROUND") ? NSApplicationActivationPolicyProhibited : NSApplicationActivationPolicyRegular];
     g_app_delegate = [[UiAppDelegate alloc] init];
     [NSApp setDelegate:g_app_delegate];
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserver:g_app_delegate selector:@selector(screensDidWake:)
+        name:NSWorkspaceScreensDidWakeNotification object:nil];
     build_native_menus(g_app_delegate);
     [NSApp finishLaunching];
     take_quit_events();
