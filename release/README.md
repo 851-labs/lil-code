@@ -1,5 +1,7 @@
 # Miso preview packaging
 
+These scripts package the Swift Mac app, which is no longer in the repository. They fail until they are changed for the client in `blood-gpu`.
+
 Use an Apple silicon Mac, stable Rust and Python 3.9 or later. From the repository
 root, run `bash release/check-xcode.sh` to check your toolchain against CI.
 Run all release commands only against reviewed code.

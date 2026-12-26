@@ -1,10 +1,10 @@
 # Miso on Metal
 
-A prototype of the Mac client that draws every pixel of its content with Metal. macOS draws only what an app can't: window chrome, sidebar and inspector materials, Liquid Glass, context menus, file dialogs and alerts. Written in [Blood](https://github.com/anomalyco/blood). The Swift client in `macos/` is the reference for how things look at rest.
+A prototype of the Mac client that draws every pixel of its content with Metal. macOS draws only what an app can't: window chrome, sidebar and inspector materials, Liquid Glass, context menus, file dialogs and alerts. Written in [Blood](https://github.com/anomalyco/blood).
 
 ```sh
 cd blood-gpu
-./b pixelbook                       # build and run Pixelbook, the copy of the Swift one
+./b pixelbook                       # build and run Pixelbook, the pages of the app
 ./b pixelbook divider --light       # open one story
 ./b miso-ui                         # every control of the kit, live, on one long page
 ./b hot miso-ui                     # the same, loading every saved change; Pixelbook without a name
@@ -16,7 +16,7 @@ It needs Apple silicon, macOS 15 or later and Xcode's command line tools. Liquid
 
 ## What exists
 
-Pixelbook has the window, navigation and stories of the Swift Pixelbook. [docs/STORIES.md](docs/STORIES.md) explains how to write one.
+Pixelbook has the pages of the app as stories. [docs/STORIES.md](docs/STORIES.md) explains how to write one.
 
 Miso UI shows every control of the kit with all its states, and how glass, rows and cards move. Everything runs on samples: nothing talks to a server yet.
 

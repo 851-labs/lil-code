@@ -1,5 +1,5 @@
 // The marks of the harnesses, as symbols that the engine draws. licenses.txt says where the artwork comes from.
-// Made by scripts/harness-marks.py from the Mac app's Harness.xcassets. Don't edit it.
+// Made by scripts/harness-marks.py from artwork/Harness.xcassets. Don't edit it.
 #include "../ui/mac/ui_outlines.h"
 
 static const UiOutline marks[] = {

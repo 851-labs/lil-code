@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turns the Mac app's harness symbol sets into the outlines the Metal client embeds.
+"""Turns the harness symbol sets into the outlines the Metal client embeds.
 
 Run it after a change to Harness.xcassets: python3 scripts/harness-marks.py
 
@@ -10,14 +10,14 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SETS = ROOT / "macos/Packages/MisoMacUI/Sources/MisoMacUI/Resources/Harness.xcassets"
+SETS = ROOT / "blood-gpu/pkg/brand/artwork/Harness.xcassets"
 BRAND = ROOT / "blood-gpu/pkg/brand"
 OUT = BRAND / "marks.c"
 WIDTHS = BRAND / "widths.blood"
 # From the top to the bottom of a mark's box: 96 units around the middle of a capital letter, which AppKit centers.
 TOP, HEIGHT = -83.23, 96
 HEAD = """// The marks of the harnesses, as symbols that the engine draws. licenses.txt says where the artwork comes from.
-// Made by scripts/harness-marks.py from the Mac app's Harness.xcassets. Don't edit it.
+// Made by scripts/harness-marks.py from artwork/Harness.xcassets. Don't edit it.
 #include "../ui/mac/ui_outlines.h"
 
 static const UiOutline marks[] = {

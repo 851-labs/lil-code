@@ -8,16 +8,6 @@ Miso is a local-first development environment for working with coding agents acr
 2. For subscription access, install a supported [Codex or Claude Code CLI](https://code.lil.tech/subscriptions#project-access) and sign in on that Mac. A Codex API key uses separate billing.
 3. Open **Lil Code** from Applications. In [Set Up Lil Code](https://code.lil.tech/mac-preview#setup), choose **Local Chat** to ask a question or **Project Coding** to work with files. Check the provider and project folder, then choose **Connect** and start a thread.
 
-## Try the development build
-
-[Build Miso Dev with a fresh profile](https://code.lil.tech/mac-dev#build) and open the copy in the new folder. It has its own settings, drafts, Keychain entries and server data. The installed preview still uses the setup above.
-
-1. Click [Get Started](https://code.lil.tech/mac-dev#first-run) and type in **New Thread**. You can start without a folder or an account.
-2. [Choose a harness](https://code.lil.tech/mac-dev#accounts) in the composer. Codex and Claude Code share a [sidebar you can organize by project, host or section](https://code.lil.tech/mac-dev#organize). Each thread keeps its original account and billing. [API keys](https://code.lil.tech/mac-dev#settings) use separate billing.
-3. [Choose or add a project](https://code.lil.tech/mac-dev#add-project) below the composer on **New Thread** when you need files. Choose [project access](https://code.lil.tech/projects-and-threads#access) in the composer. A new conversation starts with **No project access**, even in a trusted folder.
-
-To explore the interface without a server or account, use the [simulated Mac app](https://code.lil.tech/mac-app) or [Pixelbook, the component gallery](macos/README.md#explore-with-sample-data).
-
 ## Explore the project
 
 **Development builds.** The API and database schema can change between revisions. Build the client and server from the same checkout. Use a [fresh test profile](https://code.lil.tech/server#profile) and a disposable project. Keep the installed preview’s profile with its bundled server. See [API compatibility](https://code.lil.tech/compatibility) before switching versions.
@@ -31,11 +21,11 @@ cd miso
 
 | Directory | What you’ll need | Run from that directory |
 | --- | --- | --- |
-| [Mac app and Pixelbook](macos/) | macOS 15 or later and Swift 6 | `swift run miso --simulate` or `swift run pixelbook` |
+| [Mac client](blood-gpu/), in progress | macOS 15 or later and Xcode’s command line tools | `./b code`, `./b miso-ui` or `./b pixelbook` |
 | [Server and CLI](server/) | [Rust build tools](server/README.md#development) | `cargo run --locked -- --help` |
 | [Documentation site](site/) | Node.js 24 or later and npm | `npm ci && npm run dev` |
 
-Try the [AppKit component examples](macos/Sources/Pixelbook/Examples/), connect a client using the [HTTP API and event stream](https://code.lil.tech/protocol), [build a client](https://code.lil.tech/build-a-client) or [run and edit the guides](site/README.md).
+Connect a client using the [HTTP API and event stream](https://code.lil.tech/protocol), [build a client](https://code.lil.tech/build-a-client) or [run and edit the guides](site/README.md).
 
 ## License
 

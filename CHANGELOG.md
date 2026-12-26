@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Remove the Swift Mac app. The Metal client in `blood-gpu` takes its place and doesn’t connect to a server yet. Installed previews keep working.
 - Lil Code is now Miso. It installs as a separate app with a fresh profile. Lil Code won’t update to it, and its chats and settings stay where they are.
 - Switch providers in Accounts while Miso checks for tools on your Mac.
 - Save a reply about once a second while it’s being written instead of on every piece of text. If the server is killed, the last second of a reply can be lost.
