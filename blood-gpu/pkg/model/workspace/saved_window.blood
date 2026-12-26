@@ -20,14 +20,22 @@ namespace model.workspace
     pub model: str = ""
 }
 
+/// What to keep of an edited reply. Its conversation already has a checkout.
+pub fn SavedDraft.reply(input: model.conversation.Input) -> SavedDraft {
+    SavedDraft { text: input.text.clone(), access: input.access }
+}
 pub fn SavedDraft.from_input(input: model.conversation.Input) -> SavedDraft {
     SavedDraft { text: input.text.clone(), worktree: input.worktree, access: input.access, base: input.base.clone() }
 }
 pub fn SavedDraft.input(d: SavedDraft) -> model.conversation.Input {
     model.conversation.Input { text: d.text.clone(), worktree: d.worktree, base: d.base.clone(), access: d.access }
 }
-/// Compares bytes. An edit that looks the same can still change what is sent.
-fn SavedDraft.matches_input(d: SavedDraft, other: SavedDraft) -> bool { d.input() == other.input() }
+/// Whether sending `input` sends this draft. Compares bytes: an edit that looks the same can still change
+/// what is sent. A reply has no say in the checkout, which may even arrive after the text.
+fn SavedDraft.matches(d: SavedDraft, input: model.conversation.Input, is_reply: bool) -> bool {
+    d.text == input.text && d.access == input.access
+        && (is_reply || (d.worktree == input.worktree && d.base == input.base))
+}
 /// Whether closing the window would lose something.
 pub fn SavedDraft.unfinished(d: SavedDraft) -> bool { !d.text.is_empty() || d.request is .Some(_) }
 

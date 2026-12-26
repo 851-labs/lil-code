@@ -43,7 +43,10 @@ pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
             }
             app.set_draft(move next)
         }
-        .Send => if app.can_send(app.draft().text) { app.start(.Send, app.draft().to_owned()) } else { [] }
+        .Send => match app.obstacle(app.draft().text) {
+            .None => app.start(.Send, app.draft().to_owned())
+            .Some(o) => app.explain(o)
+        }
         .Stop => if app.can_stop() { app.start(.Stop, model.conversation.Draft {}) } else { [] }
         .RetryPending => {
             let offered = app.connected && app.state.recovery == Option.Some(model.workspace.Recovery.Retry)

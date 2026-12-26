@@ -66,9 +66,13 @@ pub fn WindowDrafts.edit(
         d.write(input.text, id)
         return .TextOnly
     }
-    let next = model.workspace.SavedDraft.from_input(input)
+    let next = if id is .Some(_) {
+        model.workspace.SavedDraft.reply(input)
+    } else {
+        model.workspace.SavedDraft.from_input(input)
+    }
     let previous = d.input(id)
-    if next.matches_input(previous) { next.request = previous.request.clone() }
+    if previous.matches(input, id is .Some(_)) { next.request = previous.request.clone() }
     d.replace(move next, id)
     .Whole
 }

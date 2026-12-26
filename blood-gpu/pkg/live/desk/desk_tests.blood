@@ -124,6 +124,62 @@ test "text typed before the first account moves to it, and is on the disk before
         && saved.fresh.text == "hello there"
 }
 
+/// The same workspace with a trusted project.
+fn with_project() -> live.link.Snapshot fails { std.json.Bad } {
+    live.link.Snapshot {
+        projects: [live.sync.ProjectRecord {
+            project_id: model.ProjectId.new("p"), name: "code", path: .Some("/code"), trusted: true
+        }]
+        known: live.service.Known { folders: [live.service.KnownFolder {
+            project: model.ProjectId.new("p"), binding: "1:2", is_current: true
+        }] }
+        ..snapshot()?
+    }
+}
+/// Starts a worktree conversation, and types a follow-up before its row is in the list or after.
+/// Returns how many jobs sending it makes.
+priv fn follow_up(waits: bool) -> u64 fails { std.json.Bad, NotFound } {
+    let (d, window, p) = seated([])?
+    let _ = d.hear(.Snapshot(live.link.Snapshot { generation: 2, ..with_project()? }))
+    d.play(window, mut p, [])
+    let _ = d.act(window, mut p, .Choose(.Project(.Some(.new("p")))))
+    d.play(window, mut p, [])
+    let _ = d.act(window, mut p, .Access(.ReadOnly))
+    let _ = d.act(window, mut p, .Location(.Worktree))
+    let _ = d.act(window, mut p, .Write("first"))
+    assert p.app.can_send("first")
+    let jobs = d.act(window, mut p, .Send)
+    assert jobs.len() == 1
+    let .Start { ticket, .. } = jobs[0] else { fail NotFound {} }
+    let (told, _) = d.hear(.Answer(.Conversation {
+        ticket, result: .Ok(model.workspace.ConversationReceipt { thread: .new("n") })
+    }))
+    for t in told { if t is .Act { action, .. } { let _ = d.act(window, mut p, action.clone()) } }
+    d.play(window, mut p, [])
+    assert p.app.selected == .Some(.new("n"))
+    if !waits { let _ = d.act(window, mut p, .Write("and then")) }
+    let w = with_project()?
+    let page = w.transcripts.lookup(model.ThreadId.new("t")) ?? fail NotFound {}
+    page.thread.thread_id = .new("n")
+    page.thread.account_id = .Some(.new("work"))
+    page.thread.project_id = .Some(.new("p"))
+    page.thread.location = live.sync.ThreadLocation { kind: "newWorktree", base: .Some("main") }
+    w.threads = [page.thread.clone()]
+    w.transcripts = Map.new()
+    w.transcripts.insert(.new("n"), page)
+    w.generation = 3
+    let _ = d.hear(.Snapshot(w))
+    d.play(window, mut p, [])
+    if waits { let _ = d.act(window, mut p, .Write("and then")) }
+    assert p.app.draft().text == "and then"
+    assert p.app.can_send(p.app.draft().text)
+    d.act(window, mut p, .Send).len()
+}
+test "a follow-up is sent whether it was typed before or after its conversation was listed" {
+    assert follow_up(true)? == 1
+    assert follow_up(false)? == 1
+}
+
 test "drafts that were read for another client are not shown" {
     let d = Desk {}
     let window = d.open(.None)

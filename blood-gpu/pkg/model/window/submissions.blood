@@ -21,6 +21,38 @@ struct Asked {
     approval: Option<model.conversation.Approval> = .None, allow: bool = false
 }
 
+/// Why a message stays here.
+@derive(Copy, Eq) enum Obstacle {
+    /// The window doesn't offer sending now, and shows that by itself.
+    NotOffered
+    /// The composer shows another access or place than the draft has.
+    Changed
+    /// An earlier attempt has no answer yet. Only a retry can go.
+    Unconfirmed
+    /// There is nothing left to retry.
+    NothingToRetry
+}
+fn Obstacle.notice(o: Obstacle) -> Option<model.workspace.WindowNotice> {
+    let text = match o {
+        .NotOffered => return .None
+        .Changed => "The access for this message changed · Check it, then send again"
+        .Unconfirmed => "The last attempt wasn't confirmed · Retry it or change the message"
+        .NothingToRetry => "This message was changed · Send it as a new one"
+    }
+    .Some(model.workspace.WindowNotice { text })
+}
+fn App.explain(mut app: App, o: Obstacle) -> Vec<Effect> {
+    let .Some(notice) = o.notice() else { return [] }
+    app.notice = .Some(move notice)
+    let effects: Vec<Effect> = [.Changed]
+    if o == Obstacle.Changed {
+        // What the composer shows is what the next press sends.
+        let _ = app.drafts.edit(app.draft().input(), app.selected, app.grant())
+        effects.append_move(app.drafts.save_soon())
+    }
+    effects
+}
+
 fn App.submit(mut app: App, move intent: TurnIntent, input: model.conversation.Draft) -> Vec<Effect> {
     let thread = app.selected.clone()
     if app.busy() || app.drafts.value.selected != thread { return [] }
@@ -37,7 +69,10 @@ fn App.submit(mut app: App, move intent: TurnIntent, input: model.conversation.D
         .Answer { question, answers } => Asked { action: .Answer { question, answers } }
         .RetryFailed => return []
         .Send | .RetryPending => {
-            let .Some(draft) = app.message(thread, input, retries) else { return [] }
+            let draft = match app.message(thread, input, retries) {
+                .Ok(d) => d.clone()
+                .Err(o) => return app.explain(o)
+            }
             Asked { action: .Submit(draft.clone()), draft: .Some(move draft) }
         }
     }
@@ -64,21 +99,28 @@ fn App.submit(mut app: App, move intent: TurnIntent, input: model.conversation.D
     effects
 }
 
-/// The draft with its request ID, if it is what the person sees. A message
-/// that was never confirmed can only be retried.
+/// Whether the kept draft is what the person sees. A message that was never confirmed can only be retried.
+fn App.mismatch(app: App, input: model.conversation.Draft, retries: bool) -> Option<Obstacle> {
+    let kept = app.drafts.input(app.selected)
+    if kept.request.is_some() != retries { return .Some(if retries { .NothingToRetry } else { .Unconfirmed }) }
+    if !kept.matches(input.input(), app.selected is .Some(_)) { return .Some(.Changed) }
+    .None
+}
+
+/// The draft with its request ID.
 priv fn App.message(
     mut app: App, thread: Option<model.ThreadId>, input: model.conversation.Draft, retries: bool
-) -> Option<model.workspace.SavedDraft> {
-    let kept = app.drafts.input(thread)
-    if !kept.matches_input(model.workspace.SavedDraft.from_input(input.input())) || kept.request.is_some() != retries {
-        return .None
-    }
+) -> Result<model.workspace.SavedDraft, Obstacle> {
+    if app.mismatch(input, retries) is .Some(o) { return .Err(o) }
     let head: Option<model.TurnId> = if thread is .Some(open) && app.row(open) is .Some(row) {
         row.head_turn_id.clone()
     } else {
         .None
     }
-    app.drafts.begin_submission(thread, app.state.initial_model, head)
+    match app.drafts.begin_submission(thread, app.state.initial_model, head) {
+        .Some(draft) => .Ok(draft.clone())
+        .None => .Err(.NotOffered)
+    }
 }
 
 /// Saves the draft first, so that a crash can't lose what was sent.

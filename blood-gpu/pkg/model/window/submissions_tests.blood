@@ -48,6 +48,19 @@ test "a refused message comes back without a request" {
     assert app.notice is .Some(n) && n.text.starts_with("Check the message length")
 }
 
+test "a lit button sends, or says why not and sends the next time" {
+    let state = page("")
+    state.project_id = .None
+    let window = typed("Review")
+    window.fresh.access = .ReadOnly
+    let app = App.connect(state, WindowDrafts.new(window, false))
+    assert app.draft().access == model.conversation.Access.None && app.can_send("Review")
+    assert !(app.perform(.Send).any { e => e is .Request { .. } })
+    assert app.notice is .Some(n) && n.text.starts_with("The access for this message changed")
+    let (_, draft) = sent(app.perform(.Send))
+    assert draft.text == "Review" && draft.access == model.conversation.Access.None && app.notice is .None
+}
+
 test "a stale reply keeps its text and asks for access again" {
     let state = page("")
     state.can_request_approval = true
@@ -193,7 +206,11 @@ test "an unconfirmed message keeps its request for a retry" {
     let (ticket, draft) = sent(app.perform(.Send))
     let _ = app.perform(.Reply { ticket, result: .Err(.Unconfirmed) })
     assert app.drafts.value.fresh == draft && app.notice.is_none()
-    assert app.perform(.Send).is_empty()
+    assert !(app.perform(.Send).any { e => e is .Request { .. } })
+    assert app.notice is .Some(n) && n.text.starts_with("The last attempt wasn't confirmed")
+    app.state.recovery = .Some(.Retry)
+    let (_, again) = sent(app.perform(.RetryPending))
+    assert again == draft
 }
 
 test "an answer goes only to the question on show" {

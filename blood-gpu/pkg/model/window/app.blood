@@ -225,12 +225,21 @@ pub fn App.available(app: App) -> bool {
 /// A request that hasn't been answered. The turn it started may run much longer.
 pub fn App.busy(app: App) -> bool { app.pending is .Some(_) }
 
+/// Whether the send button is lit. Sending then sends, or says why it didn't.
 pub fn App.can_send(app: App, text: str) -> bool {
+    match app.obstacle(text) {
+        .None => true
+        .Some(o) => o.notice() is .Some(_)
+    }
+}
+/// What keeps this text from being sent. The button and sending both go by it.
+fn App.obstacle(app: App, text: str) -> Option<Obstacle> {
     if app.browsing() || app.busy() || !app.phase().can_send() || !model.words.has_message(text)
         || !app.permits(app.draft()) {
-        return false
+        return .Some(.NotOffered)
     }
-    if app.connected { app.state.can_send() } else { app.available() }
+    if !(if app.connected { app.state.can_send() } else { app.available() }) { return .Some(.NotOffered) }
+    if app.connected { app.mismatch(app.draft(), false) } else { .None }
 }
 pub fn App.can_stop(app: App) -> bool {
     if app.browsing() || app.busy() || app.phase().can_send() { return false }
