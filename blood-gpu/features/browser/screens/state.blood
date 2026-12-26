@@ -36,6 +36,7 @@ pub enum Msg {
     Settle { job: core.Ticket, choice: model.browser.Choice }
     /// The person agreed, in an alert that named all of it.
     Erase(Vec<str>)
+    Renamer(RenamerMsg)
     EmptyTrash
 }
 
@@ -85,6 +86,7 @@ pub struct State {
     pub past: model.browser.Past = model.browser.Past.new()
     /// Where the pictures of the files come from.
     pub pictures: file_pictures.Source = file_pictures.Source.none()
+    pub renamer: Renamer = Renamer.new()
     /// What else was asked for, to say why when it fails.
     pub asked: Vec<core.Ticket> = []
     pub jobs: Vec<Job> = []

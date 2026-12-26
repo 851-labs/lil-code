@@ -102,3 +102,29 @@ test "Get Info without a chosen file is about the folder" {
     press(mut d, .Char { ch: 'i' })
     assert d.page.inner.infos.len() == 1 && d.page.inner.infos[0].info.path() == "$HOME/Documents"
 }
+test "many files get new names at once, and one Undo takes them all back" {
+    let d = opened()
+    press(mut d, .Char { ch: 'a' })
+    d.say(.Run("rename"))
+    d.frames(6)
+    assert d.shows("Rename 6 items") && d.shows("Example: Budget 2026.numbers")
+    // Return can't confirm yet, and the keys of the files are off.
+    press(mut d, .Backspace)
+    assert d.page.world.has("$HOME/Documents/Lease.pdf")
+    d.kind("Lea")
+    d.frames(2)
+    press(mut d, .Enter, ui.Mods {})
+    d.frames(6)
+    assert d.page.world.has("$HOME/Documents/se.pdf") && !d.page.world.has("$HOME/Documents/Lease.pdf")
+    press(mut d, .Char { ch: 'z' })
+    assert d.page.world.has("$HOME/Documents/Lease.pdf") && !d.page.world.has("$HOME/Documents/se.pdf")
+    // What is taken can't be confirmed, and Escape changes nothing.
+    press(mut d, .Char { ch: 'a' })
+    d.say(.Run("rename"))
+    d.frames(6)
+    d.click("Format")
+    d.frames(4)
+    assert d.shows("Example: File 1.numbers")
+    press(mut d, .Escape, ui.Mods {})
+    assert d.page.world.has("$HOME/Documents/Lease.pdf") && !d.shows("Rename 6 items")
+}

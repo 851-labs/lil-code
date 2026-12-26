@@ -90,21 +90,19 @@ priv fn numbered(stem: str) -> (str, u64) {
     Count { text: str, before: bool, from: u64, digits: u64 }
 }
 /// The new names, in the order of the old ones. Endings stay, except where `Replace` finds something in them.
-pub fn Renaming.names(r: Renaming, old: Vec<str>) -> Vec<str> {
-    let out: Vec<str> = []
-    for i in 0..old.len() {
-        let (stem, ending) = split_name(old[i])
-        out.push(match r {
-            .Replace { find, with } => if find.is_empty() { old[i].clone() } else { old[i].replace(find, with) }
-            .Add { text, before } => if before { "$text${old[i]}" } else { "$stem$text$ending" }
-            .Count { text, before, from, digits } => {
-                let n = "${from + i}"
-                while n.len() < digits { n = "0$n" }
-                if before { "$n$text$ending" } else { "$text$n$ending" }
-            }
-        })
+pub fn Renaming.names(r: Renaming, old: Vec<str>) -> Vec<str> { [r.name(old[i], i, false) for i in 0..old.len()] }
+/// The new name of the one numbered `i`, counted from 0. A folder has no ending, whatever dots are in its name.
+pub fn Renaming.name(r: Renaming, old: str, i: u64, is_folder: bool) -> str {
+    let (stem, ending) = if is_folder { (old.clone(), "") } else { split_name(old) }
+    match r {
+        .Replace { find, with } => if find.is_empty() { old.clone() } else { old.replace(find, with) }
+        .Add { text, before } => if before { "$text$old" } else { "$stem$text$ending" }
+        .Count { text, before, from, digits } => {
+            let n = "${from + i}"
+            while n.len() < digits { n = "0$n" }
+            if before { "$n$text$ending" } else { "$text$n$ending" }
+        }
     }
-    out
 }
 
 test "paths from the root of the disk" {
@@ -140,4 +138,6 @@ test "renaming many keeps the endings" {
     assert Renaming.Replace { find: "o", with: "0" }.names(old) == ["0ne.png", "tw0.png"]
     assert Renaming.Add { text: "-x", before: false }.names(old) == ["one-x.png", "two-x.png"]
     assert Renaming.Count { text: "Trip ", before: false, from: 9, digits: 2 }.names(old) == ["Trip 09.png", "Trip 10.png"]
+    let add = Renaming.Add { text: " old", before: false }
+    assert add.name("v1.2", 0, true) == "v1.2 old" && add.name("v1.2", 0, false) == "v1 old.2"
 }

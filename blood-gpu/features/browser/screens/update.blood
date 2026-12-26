@@ -143,6 +143,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
         .Sought(turn) => if turn == s.turn && s.seeking { s.search(mut cmds) }
         .Settle { job, choice } => model.browser.Jobs.settle(job, choice, false)
         .Erase(paths) => s.erase(paths)
+        .Renamer(m) => s.answer_renamer(move m, mut cmds)
         .EmptyTrash => s.jobs.push(Job { ticket: model.browser.Erase.empty_trash(), title: "Empty Trash" })
     }
     []

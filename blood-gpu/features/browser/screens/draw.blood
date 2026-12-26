@@ -39,6 +39,7 @@ pub fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         .List => s.list.draw_carried(s.carry, p, mut v), .Gallery => s.gallery.draw_carried(s.carry, p, mut v)
     }
     s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
+    s.renamer.draw(p, mut v)
 }
 /// Where the host's tabs go: the room that `Frame.shelf` asked for.
 pub fn State.shelf(s: State, f: block.Frame) -> ui.Rect {

@@ -27,7 +27,7 @@ fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
             let holding: Vec<str> = if a is .NewFolder { [] } else { move chosen }
             s.begin(.NewFolder { into: move into, name: "", holding: move holding }, "New Folder", .Rename)
         }
-        .Rename => s.begin_rename(chosen[0], mut cmds)
+        .Rename => if chosen.len() == 1 { s.begin_rename(chosen[0], mut cmds) } else { s.rename_many(chosen) }
         .Duplicate => s.begin(.Duplicate(chosen.clone()), "Duplicate of ${named(chosen)}", .Choose)
         .Alias => s.begin(.Alias { items: chosen.clone(), into: s.folder_for(chosen) }, "Alias of ${named(chosen)}", .Rename)
         .Compress => s.begin(.Compress(chosen.clone()), "Compress ${named(chosen)}", .Choose)

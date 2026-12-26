@@ -26,7 +26,7 @@ priv fn State.symbol(s: State) -> kit.Symbol {
 }
 /// The files have the keys unless a text is being written.
 priv fn State.keyboard(s: State) -> Vec<str> {
-    if s.is_writing() { ["text"] } else { [IN_FILES.clone()] }
+    if s.is_writing() || s.renamer.is_open() { ["text"] } else { [IN_FILES.clone()] }
 }
 priv fn State.is_writing(s: State) -> bool {
     let names = match s.look {
@@ -46,6 +46,8 @@ priv fn State.leave(s: State) -> block.Leave {
 
 /// Whether it can be done now.
 fn State.can(s: State, a: Act) -> bool {
+    // The form over the files has to be answered first.
+    if s.renamer.is_open() { return false }
     let n = s.count_chosen()
     let lies_in = s.spot is .Folder(_)
     let trash = s.spot is .Trash
@@ -55,7 +57,7 @@ fn State.can(s: State, a: Act) -> bool {
         // The menu would have to look at the clipboard all the time, so it only asks for a folder.
         .Paste | .MoveHere => s.folder() is .Some(_)
         .NewFolder => lies_in, .NewFolderWith => lies_in && n > 0
-        .Rename => n == 1 && !trash, .Duplicate | .Alias | .Compress => n > 0 && !trash
+        .Rename => n > 0 && !trash, .Duplicate | .Alias | .Compress => n > 0 && !trash
         .Trash => n > 0 && !trash, .PutBack => n > 0 && trash, .Erase => n > 0
         .EmptyTrash => !trash || s.count() > 0
         .Eject => s.volume() is .Some(_)
@@ -109,6 +111,7 @@ priv fn State.titled(s: State, a: Act) -> str {
     if a is .QuickLook | .Copy && all > 0 {
         return if all == 1 { "$title ${named(s.chosen())}" } else { "$title $all Items" }
     }
+    if a is .Rename && all > 1 { return "Rename $all Items…" }
     let counts = a is .Trash | .Duplicate | .Alias | .Compress | .Open | .GetInfo
     if all > 1 && counts { "$title ($all items)" } else { title }
 }
