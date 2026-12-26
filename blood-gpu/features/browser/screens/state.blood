@@ -49,6 +49,7 @@ pub enum Msg {
     /// The person agreed, in an alert that named all of it.
     Erase(Vec<str>)
     Renamer(RenamerMsg)
+    Tagger(kit.ComboMsg)
     Option(OptionMsg)
     EmptyTrash
 }
@@ -104,6 +105,7 @@ pub struct State {
     /// Where the pictures of the files come from.
     pub pictures: file_pictures.Source = file_pictures.Source.none()
     pub viewing: Viewing = Viewing {}
+    pub tagger: Tagger = Tagger.new()
     pub renamer: Renamer = Renamer.new()
     pub going: Going = Going.new()
     pub questions: Questions = Questions.new()

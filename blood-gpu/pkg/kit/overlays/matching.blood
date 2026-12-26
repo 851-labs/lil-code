@@ -7,6 +7,8 @@ pub struct ComboOption {
     pub id: str
     pub title: str
     pub symbol: Symbol = .None
+    /// The color of the symbol, where the highlight isn't on it. Usually that of the title.
+    pub ink: Option<ui.Color> = .None
     pub detail: str = ""
     pub section: str = ""
     pub keywords: str = ""

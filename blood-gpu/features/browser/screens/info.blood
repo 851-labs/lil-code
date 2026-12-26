@@ -318,7 +318,7 @@ priv fn draw_tags(tags: Vec<model.browser.Tag>, p: kit.Palette, mut v: ui.View<I
     }
 }
 /// A tag without a color is an empty ring in the side bar, and quiet here.
-priv fn tag_color(c: model.browser.TagColor, p: kit.Palette) -> ui.Color {
+fn tag_color(c: model.browser.TagColor, p: kit.Palette) -> ui.Color {
     match c {
         .None => p.ink(0.15), .Gray => p.secondary, .Green => p.green, .Purple => p.purple, .Blue => p.blue
         .Yellow => p.yellow, .Red => p.red, .Orange => p.orange

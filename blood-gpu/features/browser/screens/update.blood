@@ -161,6 +161,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
             if s.spot is .Search(_) { s.search(mut cmds) }
         }
         .Erase(paths) => s.erase(paths)
+        .Tagger(m) => s.answer_tagger(move m, mut cmds)
         .Renamer(m) => s.answer_renamer(move m, mut cmds)
         .EmptyTrash => s.jobs.push(Job { ticket: model.browser.Erase.empty_trash(), title: "Empty Trash" })
     }
@@ -303,6 +304,7 @@ fn State.file_menu(s: State) -> ui.Menu<Msg> {
     s.with_apps(mut m)
     s.add_to(mut m, [Act.PutBack, Act.Trash, Act.Erase])
     s.add_to(mut m, [Act.GetInfo, Act.Rename, Act.Compress, Act.Duplicate, Act.Alias, Act.QuickLook])
+    s.add_to(mut m, [Act.Tags])
     s.add_to(mut m, [Act.Copy, Act.Share])
     s.add_to(mut m, [Act.NewFolderWith])
     m

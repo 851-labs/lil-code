@@ -45,6 +45,8 @@ pub const COMBO_H: f32 = 26.0
 /// How tall `combo_button` comes out.
 pub fn combo_height(b: ComboButton, m: Metrics) -> f32 { if b.bare { COMBO_H } else { m.heights.of(.Regular) } }
 
+/// What is in its search.
+pub fn ComboBox.typed(s: ComboBox) -> str { s.list.query.clone() }
 pub fn ComboBox.is_open(s: ComboBox) -> bool { s.pop.is_open() }
 
 /// Closes the menu and gives the keyboard back.

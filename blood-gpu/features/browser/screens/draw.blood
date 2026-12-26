@@ -40,6 +40,7 @@ pub fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         .List => s.list.draw_carried(s.carry, p, mut v), .Gallery => s.gallery.draw_carried(s.carry, p, mut v)
     } }
     s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
+    s.tagger.draw(p, mut v)
     s.renamer.draw(p, mut v)
     s.going.draw(p, mut v)
     s.draw_question(p, mut v)
@@ -76,7 +77,9 @@ priv fn State.draw_page(s: State, f: block.Frame, left: f32, p: kit.Palette, mut
     let look = v.style(ui.Style { clip_children: true, bg: .Some(p.content) })
     v.stack("page", ui.Box { w: .Fixed(w), h: .Fixed(f.h), style: look }) { mut _v => }
     let top: f32 = if f.bar_elsewhere { 0.0 } else { block.BAR }
-    if !f.bar_elsewhere { s.draw_bar(w, std.num.max(0.0, f.buttons - left), p, mut v) }
+    if f.bar_elsewhere { draw_tags_place(ui.Rect.new(std.num.max(0.0, w - SEARCH), 0.0, SEARCH, 1.0), mut v) } else {
+        s.draw_bar(w, std.num.max(0.0, f.buttons - left), p, mut v)
+    }
     let feet: f32 = (if s.path_bar { FOOT } else { 0.0 }) + if s.status_bar { FOOT } else { 0.0 }
     let jobs = s.jobs_height()
     feet += jobs
@@ -129,14 +132,16 @@ priv fn State.draw_bar(s: State, w: f32, skip: f32, p: kit.Palette, mut v: ui.Vi
     let room = std.num.max(0.0, from - title_x - TITLE_GAP)
     let title = kit.shorten(mut v, s.title(), font, room, .Middle)
     kit.place_text(mut v, "title", title, ui.Rect.new(title_x, (block.BAR - line) / 2.0, room, line), font, p.label, 1)
+    // Where its buttons are, or the end of the bar if that has no room for them.
+    let (share_x, tags_x) = if trail.len() == bar.trail.len() {
+        let g: view block.Group = trail[trail.len() - 1]
+        let x = from + trails - g.each * g.buttons.len().to_f32()
+        (x, x + g.each)
+    } else { (end - SEARCH, end - SEARCH) }
+    draw_tags_place(ui.Rect.new(tags_x, 7.0, SEARCH, 32.0), mut v)
     if s.shares && v.place_of(s.box) is .Some(at) {
-        // The middle of its button, or the end of the bar if that has no room for it.
-        let x = if trail.len() == bar.trail.len() {
-            let g: view block.Group = trail[trail.len() - 1]
-            from + trails - g.each * g.buttons.len().to_f32()
-        } else { end - SEARCH }
         let left = at.rect.x + s.wide - w
-        v.tell(.ShareFrom(model.outside.Frame { x: left + x, y: at.rect.y + 7.0, w: SEARCH, h: 32.0 }))
+        v.tell(.ShareFrom(model.outside.Frame { x: left + share_x, y: at.rect.y + 7.0, w: SEARCH, h: 32.0 }))
     }
     v.scope("trail", |move m: block.Press| -> Msg { .Bar(move m) }) { mut v =>
         block.draw_groups(mut v, trail, from, p)

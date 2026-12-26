@@ -23,17 +23,19 @@ struct Page { disks: Vec<Disk>, asks: Vec<block.Ask> = [] }
 impl ui.App<Told> for Page {
     fn draw(s: Page, mut v: ui.View<Told>) {
         let p = kit.palette_of(v.look())
-        v.row("window", ui.Box { h: .Fill }) { mut v =>
-            let x: f32 = 0.0
+        v.stack("window", ui.Box { h: .Fill }) { mut v =>
             for i in 0..3 {
-                kit.place(mut v, "pane $i", ui.Rect.new(x, 0.0, W, H)) { mut v =>
+                kit.place(mut v, "pane $i", ui.Rect.new(i.to_f32() * W, 0.0, W, H)) { mut v =>
                     v.scope("block", |move msg: Msg| -> Told { Told { at: i, msg: move msg } }) { mut v =>
                         let f = block.Frame { w: W, h: H, buttons: if i == 0 { 80.0 } else { 0.0 } }
                         s.disks[i / 2].blocks[i % 2].draw(f, p, mut v)
-                        s.disks[i / 2].blocks[i % 2].draw_over(p, mut v)
                     }
                 }
-                x += W
+            }
+            for i in 0..3 {
+                v.scope("over $i", |move msg: Msg| -> Told { Told { at: i, msg: move msg } }) { mut v =>
+                    s.disks[i / 2].blocks[i % 2].draw_over(p, mut v)
+                }
             }
         }
     }

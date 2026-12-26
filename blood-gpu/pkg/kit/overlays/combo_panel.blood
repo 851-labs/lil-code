@@ -291,8 +291,8 @@ priv fn combo_rows<Msg: std.Clone>(
         if !x.detail.is_empty() { spoken.push(", ${x.detail}") }
         if checked { spoken.push(", Current value") }
         let row = MenuRow {
-            title: x.title.clone(), symbol: x.symbol.clone(), bright: true, detail: x.detail.clone(), checked,
-            middle: true, spoken, place: .Some((i + 1, found.len())), h: p.m.menu_row
+            title: x.title.clone(), symbol: x.symbol.clone(), ink: x.ink, bright: true, detail: x.detail.clone()
+            checked, middle: true, spoken, place: .Some((i + 1, found.len())), h: p.m.menu_row
             last: full && i + 1 == found.len()
         }
         menu_row(
