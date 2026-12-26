@@ -52,6 +52,7 @@ Blood, in `pkg/ui`:
 | `routing/scroll_hold.blood` | keeps the reading position when a scroll view changes its size |
 | `slab/fold.blood` | rows that open and close on one spring with the rows around them |
 | `slab/lift.blood` | boxes that rise above their neighbours, with a shadow, on the way to a new place |
+| `text/commands.blood` | the text commands that a person can put on a key: select a word, a line or a paragraph, change the case |
 | `text/flow.blood` | wrapped text for editors: every line's start and every letter's place |
 | `text/rich.blood` | paragraphs that mix fonts |
 | `window/probe.blood` | times every frame, for the HUD, benches and replays |
@@ -96,7 +97,7 @@ What macOS does decides. We keep our side of a conflict in these places.
 - A frosted box in the base layer is a soft scroll edge (`PIPE_EDGE`). There are raised rows with a shadow, and dotted surfaces.
 - Surfaces have an opacity and a tint, and fade out as ghosts.
 - A window with native panes shows its pixels as layer contents (`mac/layer_ring_mac.inc`). There Core Animation blinks the caret from a layer of its own (`mac/caret_mac.inc`, `QUAD_CARET`), so a window at rest draws nothing. Upstream's `FieldBlink` and `FieldFocus` are gone.
-- A window that nobody can see draws nothing, and its motion ticks slowly until it shows again, once a second if it never ends (`mac/cover_mac.inc`). `MISO_BACKGROUND=1` turns that off for captures.
+- A window that nobody can see draws nothing, and its motion ticks slowly until it shows again, once a second if it never ends (`mac/cover_mac.inc`). So does one whose display is gone, and each window draws once when displays wake or change. `MISO_BACKGROUND=1` turns that off for captures.
 - A window at rest gives its spare surfaces back after a second, and the last ones four seconds later.
 
 **Input**
