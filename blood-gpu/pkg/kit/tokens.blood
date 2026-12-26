@@ -23,6 +23,8 @@ pub struct Palette {
     pub window: ui.Color
     /// Behind a page or an image that doesn't fill its space (underPageBackgroundColor).
     pub under_page: ui.Color
+    /// The sidebar and the inspector.
+    pub pane: ui.Color
     pub separator: ui.Color
     /// A quiet fill: a control at rest, a hovered row (tertiarySystemFill).
     pub fill: ui.Color

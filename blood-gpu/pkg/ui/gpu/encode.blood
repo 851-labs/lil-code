@@ -139,6 +139,9 @@ struct LookInk {
     ring_w: f32
     /// Behind the selected text of a field.
     selection: ui.Color
+    /// `LIQUID_*` bits, and the color of glass with Reduce Transparency.
+    glass_tone: u32
+    glass_solid: ui.Color
 }
 
 fn LookInk.of(look: ui.Look) -> LookInk {
@@ -154,6 +157,9 @@ fn LookInk.of(look: ui.Look) -> LookInk {
         selection: if look.key {
             own.selection ?? c.selected_text_background
         } else { own.selection_quiet ?? c.unemphasized_selected_text_background }
+        glass_tone: (if look.dark { LIQUID_DARK } else { 0u32 }) | (if look.reduce_transparency { LIQUID_SOLID } else { 0u32 })
+            | (if look.contrast { LIQUID_CONTRAST } else { 0u32 })
+        glass_solid: own.window ?? c.window_background
     }
 }
 
@@ -534,10 +540,61 @@ struct BandBox {
 /// rank order (`0: quad, 1: tri, 2: image, 3: stroke, 4: icon, 5: glyph`) inside each band; a later
 /// primitive with lower rank that strictly overlaps any recorded box advances the band and clears
 /// the inline box list, while non-overlapping siblings stay in band 0.
+///
+/// Glass and blurs come before all others in their band, because the renderer has to stop there and look at
+/// what it has drawn. So one that lies on anything of its own band starts the next (`backdrop`).
 struct LayerBand {
     band: u32 = 0u32
     count: u32 = 0u32
     boxes: [BandBox; 16] = [BandBox {}; 16]
+    /// Around all that is in the band.
+    all: BandBox = BandBox {}
+    /// The bands of the glass that flows together: the group's number above the band's 8 bits.
+    groups: [u32; 8] = [0u32; 8]
+}
+
+@budget(max_heap_allocs: 0)
+fn LayerBand.next(mut lb: LayerBand) {
+    lb.band += 1u32
+    lb.count = 0u32
+    lb.all = BandBox {}
+}
+
+@budget(max_heap_allocs: 0)
+fn LayerBand.cover(mut lb: LayerBand, x0: f32, y0: f32, x1: f32, y1: f32) {
+    let a = lb.all
+    lb.all = if a.x1 > a.x0 {
+        BandBox {
+            x0: std.num.min<f32>(a.x0, x0), y0: std.num.min<f32>(a.y0, y0)
+            x1: std.num.max<f32>(a.x1, x1), y1: std.num.max<f32>(a.y1, y1)
+        }
+    } else { BandBox { x0, y0, x1, y1 } }
+}
+
+/// The band of glass or a blur in this box. The first of a group decides for the others.
+@budget(max_heap_allocs: 0)
+fn LayerBand.backdrop(mut lb: LayerBand, group: u32, x0: f32, y0: f32, x1: f32, y1: f32) -> u32 {
+    if !(x1 > x0 && y1 > y0) { return lb.band }
+    if group != 0u32 {
+        for g in lb.groups {
+            if (g >> 8) != group { continue }
+            let band = g & 0xFFu32
+            if band == lb.band { lb.cover(x0, y0, x1, y1) }
+            return band
+        }
+    }
+    let a = lb.all
+    if x0 < a.x1 && x1 > a.x0 && y0 < a.y1 && y1 > a.y0 && lb.band < ui.engine.MAX_DRAW_BAND { lb.next() }
+    if group != 0u32 {
+        for k in 0u64..8u64 {
+            if lb.groups[k] == 0u32 {
+                lb.groups[k] = (group << 8) | lb.band
+                break
+            }
+        }
+    }
+    lb.cover(x0, y0, x1, y1)
+    lb.band
 }
 
 /// Tracks independent `base` and `ov` draw bands (reused by layout-lint band replay), plus node-ordered sidecar cursors used only during `encode_gpu`.
@@ -602,10 +659,10 @@ fn LayerBand.place(mut lb: LayerBand, rank: u8, x0: f32, y0: f32, x1: f32, y1: f
         }
     }
     if clash {
-        lb.band += 1u32
-        lb.count = 0u32
+        lb.next()
         if lb.band >= ui.engine.MAX_DRAW_BAND { return lb.band }
     }
+    lb.cover(x0, y0, x1, y1)
     if rank > 0u8 {
         let cur = lb.count.to_u64()
         if cur < BAND_BOX_CAP {
@@ -666,6 +723,23 @@ pub fn band_place_aabb(mut bands: DrawBands, overlay: bool, rank: u8, x0: f32, y
 @budget(max_heap_allocs: 0)
 pub fn band_place_rect(mut bands: DrawBands, overlay: bool, rank: u8, r: ui.Rect, clip: ui.Rect) -> u32 {
     band_place_aabb(mut bands, overlay, rank, r.x, r.y, r.right(), r.bottom(), clip)
+}
+
+/// The band of glass or a blur (`LayerBand.backdrop`).
+@budget(max_heap_allocs: 0)
+pub fn band_place_backdrop(mut bands: DrawBands, overlay: bool, group: u32, r: ui.Rect, clip: ui.Rect) -> u32 {
+    let (x0, y0, x1, y1) = clip_aabb(r.x, r.y, r.right(), r.bottom(), clip)
+    if overlay { return bands.ov.backdrop(group, x0, y0, x1, y1) }
+    if bands.up { return bands.raised.backdrop(group, x0, y0, x1, y1) }
+    bands.base.backdrop(group, x0, y0, x1, y1)
+}
+
+/// The band of a box's surface. `reach` is all that it draws.
+@budget(max_heap_allocs: 0)
+pub fn surface_band(mut bands: DrawBands, st: ui.Style, reach: ui.Rect, clip: ui.Rect) -> u32 {
+    if st.glass is .Liquid(g) { return band_place_backdrop(mut bands, st.overlay, g.group, reach, clip) }
+    if st.frost > 0.0 { return band_place_backdrop(mut bands, st.overlay, 0u32, reach, clip) }
+    band_place_rect(mut bands, st.overlay, RANK_QUAD, reach, clip)
 }
 
 /// Encodes a `QuadInst.flags` value combining the optional overlay layer bit with an 8-bit
@@ -947,7 +1021,7 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
     let reach = surface_reach(shown.style[i], at, alpha, if draw_focus { .On } else { .Off }, if has_body { .Present } else { .Absent })
     if lift > 0.0 && has_body { reach = reach.inset(-LIFT_REACH) }
     let flags: u32 = (if eff_squircle { ui.engine.QUAD_SQUIRCLE } else { 0u32 })
-        | quad_band_flags(mut bands, overlay, reach, clip, alpha > 0.0)
+        | quad_flags_for_band(if alpha > 0.0 { surface_band(mut bands, shown.style[i], reach, clip) } else { band_current(bands, overlay) }, overlay)
     if draw_focus {
         // The Mac's ring: keyboardFocusIndicatorColor, hugging the control, with the same corner centers.
         let inset = bands.ink.ring_w
@@ -960,10 +1034,15 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
         fb.quads.push(apply_quad_clip(fq2, clip, clip_r, mut fb))
     }
     if !has_body { return false }
-    if !vibrancy && ((overlay && frost > 0.0) || is_glass) {
+    if !vibrancy && (frost > 0.0 || is_glass) {
         fb.glass_layers |= if overlay { 2u8 } else { 1u8 }
     }
-    if vibrancy {
+    if shown.style[i].glass is .Liquid(g) {
+        let tint = shown.style[i].bg ?? clear
+        let q = ui.engine.liquid_quad(at, clip, flags, eff_radius, g, tint, bands.ink.glass_solid, bands.ink.glass_tone, alpha)
+        let q2 = if asym { q.with_radii(eff_radii[0u64], eff_radii[1u64], eff_radii[2u64], eff_radii[3u64]) } else { q }
+        fb.quads.push(apply_quad_clip(q2, clip, clip_r, mut fb))
+    } else if vibrancy {
         let q = ui.engine.quad(at, clip, ui.engine.QUAD_VIBRANCY, flags, eff_radius, 0.0, clear, clear, 0.0, 0.0, 0.0, alpha)
         let q2 = if asym { q.with_radii(eff_radii[0u64], eff_radii[1u64], eff_radii[2u64], eff_radii[3u64]) } else { q }
         fb.quads.push(apply_quad_clip(q2, clip, clip_r, mut fb))
@@ -1242,13 +1321,7 @@ priv fn rotation_boundary(shown: Shown, i: u64, mut bands: DrawBands, mut fb: Fr
         fb.quads.push(quad(shown.presented[root], data, 0x524f5400u32, flags, 0.0, 0.0,
             ui.Color.clear(), ui.Color.clear(), 0.0, 0.0, 0.0, 0.0))
     }
-    if st.overlay {
-        bands.ov.band += 1u32
-        bands.ov.count = 0u32
-    } else {
-        bands.base.band += 1u32
-        bands.base.count = 0u32
-    }
+    if st.overlay { bands.ov.next() } else { bands.base.next() }
 }
 
 /// Runs between successive live groups. With no bindings, this is one

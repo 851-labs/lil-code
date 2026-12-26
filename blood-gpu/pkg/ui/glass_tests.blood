@@ -1,0 +1,69 @@
+/// Glass and materials: what the encoder makes of them and in which order they are drawn.
+namespace ui.glass_tests
+
+@derive(Copy, Eq) enum Msg { None }
+
+@derive(Copy)
+struct App {
+    /// Where the second piece of glass is.
+    x: f32 = 200.0
+    group: u32 = 0
+    look: ui.Look = ui.Look.standard(false)
+}
+
+fn draw(s: App, mut v: ui.View<Msg>) {
+    v.stack("root", ui.Box { h: .Fill }) { mut v =>
+        v.rect("page", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xFF0000, 1.0)) }) })
+        let tint = ui.Color.from_rgb(0x0000FF, 0.5)
+        v.glass("one", ui.GlassLook { id: 1, radius: 12.0, clear: 0.25, tint: .Some(tint), group: s.group }, .Fixed(100.0), .Fixed(40.0))
+        v.row("place", ui.Box { h: .Fill, pad: ui.Insets { left: s.x } }) { mut v =>
+            v.glass("two", ui.GlassLook { id: 2, radius: 12.0, group: s.group, lift: 1.0 }, .Fixed(100.0), .Fixed(40.0))
+        }
+    }
+}
+
+fn glass_of(s: App) -> Vec<ui.engine.QuadInst> {
+    let sh = ui.Window.headless(.Light)
+    let w = ui.Scene.open<Msg>(64, 400.0, 100.0)
+    w.set_look(s.look)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let out: Vec<ui.engine.QuadInst> = []
+    for q in sh.core.fb.quads { if q.kind == ui.engine.QUAD_LIQUID { out.push(q) } }
+    out
+}
+
+fn band(q: ui.engine.QuadInst) -> u32 { (q.flags >> 8) & 0xFFu32 }
+
+test "glass is drawn after the page, and glass apart from other glass shares its band" {
+    let got = glass_of(App {})
+    assert got.len() == 2
+    assert band(got[0]) == 1 && band(got[1]) == 1
+    let look = std.simd.f16x4.to_array(got[0].border)
+    assert look[0].to_f32() == 0.25 && look[3].to_f32() == 1.0
+    assert std.simd.f16x4.to_array(got[0].fill)[3].to_f32() == 0.5
+    assert std.simd.f16x4.to_array(got[1].border)[2].to_f32() == 1.0
+}
+
+test "glass over glass starts a band of its own, unless both flow together" {
+    let over = glass_of(App { x: 50.0 })
+    assert band(over[0]) == 1 && band(over[1]) == 2
+    let one = glass_of(App { x: 50.0, group: 3 })
+    assert band(one[0]) == 1 && band(one[1]) == 1
+    assert std.simd.f16x4.to_array(one[1].shadow)[0].to_f32() == 3.0
+}
+
+test "the renderer is told about dark, Reduce Transparency and Increase Contrast" {
+    let look = ui.Look { reduce_transparency: true, contrast: true, ..ui.Look.standard(true) }
+    let got = glass_of(App { look })
+    let tone = std.simd.f16x4.to_array(got[0].shadow)[1].to_f32()
+    assert tone == (ui.engine.LIQUID_DARK | ui.engine.LIQUID_SOLID | ui.engine.LIQUID_CONTRAST).to_f32()
+}
+
+test "a material is opaque, and with Reduce Transparency it is the system's color" {
+    for dark in [false, true] {
+        let look = ui.Look.standard(dark)
+        assert look.material(.Sidebar).a == 1.0
+        let plain = ui.Look { reduce_transparency: true, ..look }
+        assert plain.material(.Sidebar) == look.colors.under_page_background
+    }
+}

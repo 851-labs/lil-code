@@ -1,4 +1,4 @@
-/// Buttons that are a piece of Liquid Glass. Everything drawn on them is on the overlay.
+/// Buttons that are a piece of glass.
 namespace kit
 
 /// The height of what is in a toolbar.
@@ -22,9 +22,10 @@ fn glass_capsule<Msg>(mut v: ui.View<Msg>, id: u32, w: f32, h: f32, held: bool, 
     let by = glass_swell(w, h) * lift
     // What is wider than its room and centered sticks out on both sides.
     let room = v.open_col("glass room", ui.Box { h: .Fill, align: .Center, justify: .Center })
-    v.glass("glass", ui.GlassLook { id, radius: h / 2.0 + by }, .Fixed(w + by * 2.0), .Fixed(h + by * 2.0))
+    let look = ui.GlassLook { id, radius: h / 2.0 + by, press: ui.clamp01(lift) }
+    v.glass("glass", look, .Fixed(w + by * 2.0), .Fixed(h + by * 2.0))
     v.end(move room)
-    let on = v.open_stack("on", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
+    let on = v.open_stack("on", ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) })
     body(mut v)
     v.end(move on)
 }

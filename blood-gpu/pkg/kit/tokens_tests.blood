@@ -165,10 +165,9 @@ priv fn frost_at(dark: bool) -> f64 needs { ui.WindowHost } {
     { let dst: [u8] = std.buf.slice_mut<u8>(mut px, 0, 25600); assert sh.read_pixels(mut dst) == 25600 }
     px.get((40 * 80 + 40) * 4 + 1).to_f64()
 }
-test "Frost lifts a dark panel by an amount of light and leaves white white" {
+test "Frost over a plain page keeps the color of the page" {
     provide { ui.WindowHost } {
-        // Halfway down the lift is 0.011 of linear light: gray 30 becomes gray 43.
-        assert near(frost_at(true), 43.0, 1.5)
-        assert frost_at(false) == 255.0
+        assert near(frost_at(true), 30.0, 1.5)
+        assert near(frost_at(false), 255.0, 1.5)
     }
 }

@@ -868,17 +868,19 @@ static NSGlassEffectViewStyle glass_style(bool clear) {
     return clear ? NSGlassEffectViewStyleClear : NSGlassEffectViewStyleRegular;
 }
 
-static void set_content_bg_color(NSView *cbg, bool light) {
-    if (!cbg) return;
-    CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    if (!srgb) return;
-    // The system's text background, which is the content color of the app.
-    CGFloat dark_rgba[4]  = {  30.0 / 255.0,  30.0 / 255.0,  30.0 / 255.0, 1.0 };
-    CGFloat light_rgba[4] = { 1.0, 1.0, 1.0, 1.0 };
-    CGColorRef bg_col = CGColorCreate(srgb, light ? light_rgba : dark_rgba);
-    cbg.layer.backgroundColor = bg_col;
-    CGColorRelease(bg_col);
-    CGColorSpaceRelease(srgb);
+// Every frame starts from the content color, and the view behind has it for what a growing window shows before
+// Metal has drawn it. An overlay window has no such view and stays clear.
+static void set_content_color(MacShell *s, NSColor *color) {
+    NSColor *c = s->content_bg ? [color colorUsingColorSpace:NSColorSpace.sRGBColorSpace] : nil;
+    if (!c) return;
+    s->content_bg.layer.backgroundColor = c.CGColor;
+    ui_metal_set_clear(s->metal, c.redComponent, c.greenComponent, c.blueComponent);
+}
+
+// The system's text background, for the time until the app has read the look.
+static NSColor *content_color(bool light) {
+    CGFloat grey = light ? 1.0 : 30.0 / 255.0;
+    return [NSColor colorWithSRGBRed:grey green:grey blue:grey alpha:1.0];
 }
 
 // Syncs NSWindow chrome (Aqua/DarkAqua), backdrop vibrancy views (VibrantLight/VibrantDark),
@@ -895,7 +897,7 @@ static bool apply_appearance(MacShell *s, bool light) {
     if (s->frost_view && ![s->frost_view.appearance.name isEqualToString:vib_name]) s->frost_view.appearance = vib_ap;
     if (s->glass_view && ![s->glass_view.appearance.name isEqualToString:vib_name]) s->glass_view.appearance = vib_ap;
     if (s->content_bg && (changed || !s->content_bg.layer.backgroundColor)) {
-        set_content_bg_color(s->content_bg, light);
+        set_content_color(s, content_color(light));
     }
     return changed;
 }
@@ -2901,7 +2903,6 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
             cbg = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, (CGFloat)s->w_pt, (CGFloat)s->h_pt)];
             cbg.wantsLayer = YES;
             cbg.layer.opaque = YES;
-            set_content_bg_color(cbg, start_light);
             cbg.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
             [root addSubview:cbg];
         }
@@ -2937,6 +2938,7 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
             return 0;
         }
 
+        set_content_color(s, content_color(start_light));
         s->metal_trace = ui_metal_trace_enabled(s->metal);
         s->a11y = ui_mac_a11y_create((__bridge void *)mv, on_a11y_action, s);
         ui_metal_set_icon_ready_cb(s->metal, on_icon_ready, s);

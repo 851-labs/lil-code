@@ -223,28 +223,6 @@ priv fn show_part(d: Decl, j: u64, alpha: f32, mut shown: Shown) {
     for k in j..d.end[j].to_u64() { shown.alpha[k] = base * alpha }
 }
 
-/// Ends the glass in scroll node `i`, and what is on it, at the lower edge of `bar`. Glass lies over all
-/// that Metal blurs, so it would cover the bar.
-@budget(max_heap_allocs: 0)
-priv fn cut_glass(d: Decl, i: u64, bar: ui.Rect, mut shown: Shown) {
-    let view = shown.presented[i]
-    let below = ui.Rect { y: bar.y + bar.h, h: ui.nonneg_f32(view.y + view.h - bar.y - bar.h), ..view }
-    for s in d.surfaces {
-        let glass = s.node.to_u64()
-        // Glass that swells is alone in a box, and the box is beside what is on it.
-        let box = d.parent[glass].to_u64()
-        let at = if box > i && box + 1 == glass && d.end[box] == d.end[glass] { box } else { glass }
-        let kind = s.slot_id >> 24
-        if at <= i || at >= d.end[i].to_u64() || (kind != 3 && kind != 4) { continue }
-        loop (k: u64 = at) {
-            if k >= d.end[d.parent[at].to_u64()].to_u64() { break }
-            let end = d.end[k].to_u64()
-            if k == at || shown.style[k].overlay { for n in k..end { shown.clip[n] = clip_to(shown.clip[n], below) } }
-            continue(end)
-        }
-    }
-}
-
 /// A scroller's strip without what the window's rounded corners cut off.
 @budget(max_heap_allocs: 0)
 fn clear_corners(e: Ephemera, zone: ui.Rect, axis: ScrollAxis) -> ui.Rect {
@@ -272,7 +250,6 @@ fn place_scrollers(d: Decl, laid: Laid, eph: Ephemera, now: u64, mut shown: Show
         let y = eph.scroll_at(d.id[i], now).x
         if scroll_part(d, i, EDGE_TOP_KEY) is .Some(j) {
             show_part(d, j, std.f32.smoothstep(0.0, EDGE_RAMP, y), mut shown)
-            cut_glass(d, i, shown.presented[j + 1], mut shown)
         }
         if scroll_part(d, i, EDGE_BOTTOM_KEY) is .Some(j) { show_part(d, j, std.f32.smoothstep(0.0, EDGE_RAMP, range.most - y), mut shown) }
         let x = eph.scroll_x_at(d.id[i], now).x

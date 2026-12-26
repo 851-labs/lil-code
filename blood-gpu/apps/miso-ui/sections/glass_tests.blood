@@ -28,25 +28,18 @@ priv fn Rig.run(mut r: Rig, ms: u64) {
 }
 priv fn Rig.send(mut r: Rig, e: ui.Input) { r.w.input_with(mut r.s, e, show, take) }
 priv fn Rig.say(mut r: Rig, move msg: Msg) { ui.dispatch_with(mut r.w, mut r.s, move msg, show, take) }
-priv fn Rig.glass(r: Rig, pane: ui.Pane) -> Option<ui.engine.SurfacePlacement> { r.w.surface(pane.slot(PANEL)) }
-priv fn Rig.place(r: Rig) -> ui.Rect { match r.glass(.Glass) { .Some(g) => g.rect, .None => ui.Rect.zero() } }
+priv fn Rig.place(r: Rig) -> ui.Rect { r.w.place_named("Glass panel") ?? ui.Rect.zero() }
 
 test "the panel turns from composer to chip through the sizes between" {
     let r = rig()
-    let .Some(a) = r.glass(.Glass) else {
-        assert false
-        return
-    }
-    assert a.rect.w == 520.0 && a.rect.h == 104.0 && a.radii.tl == 24.0
+    let a = r.place()
+    assert a.w == 520.0 && a.h == 104.0
     r.say(.Turn(.Chip))
     r.run(110)
     assert r.place().w < 520.0 && r.place().w > 188.0
     r.run(3000)
-    let .Some(c) = r.glass(.Glass) else {
-        assert false
-        return
-    }
-    assert c.rect.w == 188.0 && c.rect.h == 44.0 && c.radii.tl == 22.0
+    let c = r.place()
+    assert c.w == 188.0 && c.h == 44.0
 }
 
 test "the panel stays under the hand at its size, and a drop brings it back" {
@@ -96,22 +89,4 @@ test "a panel caught on its way back stays where it was caught" {
 test "a narrow window squeezes the panel" {
     let r = rig(420.0)
     assert r.place().w == 420.0 - MARGIN * 2.0
-}
-
-test "regular glass crossfades to clear glass in one place" {
-    let r = rig()
-    assert r.glass(.GlassClear) is .None
-    r.say(.Make(.Clear))
-    r.run(90)
-    let .Some(a) = r.glass(.Glass) else {
-        assert false
-        return
-    }
-    let .Some(b) = r.glass(.GlassClear) else {
-        assert false
-        return
-    }
-    assert a.rect == b.rect && a.alpha < 1.0 && b.alpha < 1.0 && (a.alpha + b.alpha - 1.0).abs() < 0.01
-    r.run(3000)
-    assert r.glass(.Glass) is .None && r.glass(.GlassClear) is .Some(_)
 }

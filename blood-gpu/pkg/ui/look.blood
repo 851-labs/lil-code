@@ -66,6 +66,8 @@ pub struct DressInks {
     selection_quiet: Option<ui.Color> = .None
     /// What is opaque instead of clear with Reduce Transparency.
     window: Option<ui.Color> = .None
+    /// The sidebar and the inspector.
+    pane: Option<ui.Color> = .None
 }
 
 /// The same for both appearances, and how wide the focus ring is: 3 points at most. See `Scene.set_dress`.

@@ -36,9 +36,10 @@ Blood, in `pkg/ui`:
 | --- | --- |
 | `anchor.blood` | keeps a panel beside a control while that moves, and tells it of a press elsewhere |
 | `drop.blood` | files and pictures that are dropped on a node, pasted, or dragged out |
+| `glass.blood` | glass and materials, declared as views |
 | `look.blood` | how the Mac looks now: appearance, accent, accessibility options, system colors |
 | `menu_host.blood` | the menu bar, context menus, alerts and file panels as data |
-| `native.blood` | glass and materials that macOS draws, declared as views |
+| `native.blood` | the panes that macOS draws |
 | `picture.blood` | pictures by name, which the renderer paints and keeps |
 | `touch.blood` | which control is pressed, held, dragged or focused, for `draw` |
 | `walk.blood` | a row of buttons that is one stop for Tab, with the arrow keys inside it |
@@ -72,6 +73,7 @@ C, in `pkg/ui/mac`. An `.inc` is a part of `shell_mac.m`, `metal_mac.m`, `a11y_m
 | `caret_mac.inc` | the caret in a layer that Core Animation blinks |
 | `cover_mac.inc` | leaves out the frames of a window that nobody can see |
 | `drag_mac.inc` | the clipboard and drags, for `drop.blood` |
+| `glass_mac.inc` | splits a frame where glass needs what is under it, and keeps the blurs |
 | `keys_mac.inc` | what a key press means: a shortcut, text, or a command of the person's own key bindings |
 | `layer_ring_mac.inc` | shows Metal's pixels as layer contents, in one transaction with the panes |
 | `look_mac.inc` | reads the system for `look.blood` |

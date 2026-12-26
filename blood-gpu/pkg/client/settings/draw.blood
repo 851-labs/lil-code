@@ -14,11 +14,7 @@ pub fn Settings.draw(
         "settings", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) },
     ) { mut v =>
         v.stack("side", ui.Box { w: .Fixed(SIDE), h: .Fill }) { mut v =>
-            if s.corners > 0.0 {
-                v.material("material", .Sidebar, s.glass, ui.CornerRadii { tl: s.corners, bl: s.corners })
-            } else {
-                v.pane("material", .Sidebar, s.glass, .Fill, .Fill, 0.0)
-            }
+            v.material("material", .Sidebar, ui.CornerRadii { tl: s.corners, bl: s.corners })
             v.scope("sections", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v =>
                 s.list.draw(p.on_glass(), mut v, SIDE, h)
             }

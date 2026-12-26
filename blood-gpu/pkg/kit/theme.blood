@@ -203,7 +203,7 @@ priv fn Theme.inks(t: Theme, dark: bool) -> ui.DressInks {
         text: solid(own.ink), focus: solid(if own.focus is .Some(_) { own.focus } else { own.accent })
         selection: if own.accent is .Some(_) { .Some(p.text_selection) } else { .None }
         selection_quiet: if own.mixes() { .Some(p.text_selection_quiet) } else { .None }
-        window: solid(own.window)
+        window: solid(own.window), pane: if own.mixes() { .Some(p.pane) } else { solid(own.under_page) }
     }
 }
 /// Whether the system's opaque grays don't fit this theme.
@@ -285,6 +285,7 @@ pub fn Theme.palette(t: Theme, look: ui.Look) -> Palette {
         link: color(own.link, if hers { accent } else { c.link })
         content, window: color(own.window, if mixes { content } else { c.window_background })
         under_page: color(own.under_page, grayed(base, c.under_page_background, 0.04))
+        pane: color(own.under_page, grayed(base, look.material(.Sidebar), 0.04))
         separator: dyed(c.separator, own.ink)
         fill: dyed(c.tertiary_system_fill, own.ink), fill_strong: dyed(c.system_fill, own.ink)
         fill_weak: dyed(c.quaternary_system_fill, own.ink)

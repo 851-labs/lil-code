@@ -202,15 +202,16 @@ pub const QUAD_GLASS_PILL: u32 = 3u32
 pub const QUAD_GLOW: u32 = 4u32
 /// Rounded 2-stop linear gradient quad (`fill` -> `second_ink`, `shadow.x > 0.5` vertical, `border.x` + `shadow.y` optional inner rim).
 pub const QUAD_GRADIENT: u32 = 5u32
+/// Glass that bends and blurs what was drawn before it (`liquid_quad`). Drawn first in its band.
+pub const QUAD_LIQUID: u32 = 6u32
 /// Base `QuadInst.kind` for user-registered per-material fragment pipelines (`1..=MAX_MATERIALS`).
 pub const QUAD_MATERIAL_BASE: u32 = 64u32
 /// Maximum custom per-material fragment pipeline slots (`1..=8`).
 pub const MAX_MATERIALS: u32 = 8u32
 
-/// `QuadInst.flags`: continuous squircle corners, the modal overlay layer, and a frosted backdrop.
-/// An overlay quad flagged `QUAD_FROST` first lays a blur of what the base layer drew under it
-/// inside its rounded rect, at the opacity in `border.w`. A base-layer quad with it is a scroll edge
-/// (`Style.frost`), drawn over the finished base layer.
+/// `QuadInst.flags`: continuous squircle corners, the modal overlay layer, and a blur. A quad flagged
+/// `QUAD_FROST` (`Style.frost`) blurs everything drawn before it, at the opacity in `border.w`, and lays
+/// its fill over that. It is drawn first in its band.
 pub const QUAD_SQUIRCLE: u32 = 1u32
 pub const QUAD_OVERLAY: u32 = 4u32
 pub const QUAD_FROST: u32 = 16u32
@@ -274,19 +275,25 @@ pub const ICON_CLIP_INDEX: u8 = 64u8
 
 namespace ui
 
-/// How a box's surface is shaded: flat, a glass surface, or a glass pill (`QUAD_GLASS*`).
-@derive(Show, Hash, Copy)
-pub enum Glass { Flat, Surface, Pill }
+/// How a box's surface is shaded: flat, a glass surface, a glass pill (`QUAD_GLASS*`), or glass that shows
+/// what lies under it (`QUAD_LIQUID`). The box's `bg` tints the last one.
+@derive(Eq, Show, Hash, Copy)
+pub enum Glass { Flat, Surface, Pill, Liquid(ui.Liquid) }
 
-impl std.Eq for Glass {
-    @inline(always)
-    fn eq(a: Glass, b: Glass) -> bool {
-        match a {
-            .Flat => b is .Flat
-            .Surface => b is .Surface
-            .Pill => b is .Pill
-        }
-    }
+/// How glass looks that shows what lies under it.
+@derive(Eq, Show, Hash, Copy)
+pub struct Liquid {
+    /// 0 blurs what is under it, and 1 only bends it at the rim.
+    clear: f32 = 0.0
+    /// 0..1: how far it is held down, which lights it up.
+    press: f32 = 0.0
+    /// 0..1: how far it is off the page, which widens its shadow.
+    lift: f32 = 0.0
+    /// How strong the shadow and the light along the rim are. 1 is as the engine draws them.
+    shadow: f32 = 1.0
+    rim: f32 = 1.0
+    /// Pieces with the same number, 1..255, flow together when they come near each other.
+    group: u32 = 0u32
 }
 
 /// How a box's corners are shaped when encoded to GPU quads.
@@ -340,24 +347,6 @@ pub struct GlassRim {
 }
 
 namespace ui.engine
-
-/// One frosted backdrop as `mac/metal_mac.m` hands `vs_frosted` and `fs_frosted`: 48 bytes.
-@repr(C, nopad) @derive(abi.C, abi.Metal, Copy)
-pub struct FrostUniforms {
-    /// x, y, w, h in points.
-    rect: simd<f32, 4>
-    viewport_pt: simd<f32, 2>
-    /// The corner radius in points.
-    radius: f32
-    /// How much of the blur replaces what is under it, 0..1.
-    alpha: f32
-    /// Physical pixels per point.
-    scale: f32
-    /// 1 for continuous squircle corners.
-    squircle: u32
-    /// Zeros, so the uniforms keep the 16-byte alignment of `rect` with no implicit padding.
-    pad: simd<f32, 2>
-}
 
 namespace ui
 
@@ -771,7 +760,6 @@ pub fn abi_c_header() -> str {
     let ic: Option<ui.engine.IconRun> = .None
     let e: Option<ui.engine.HostEvent> = .None
     let f: Option<ui.engine.FrameUniforms> = .None
-    let fr: Option<ui.engine.FrostUniforms> = .None
     let cr: Option<ui.engine.ClipRect> = .None
     let gs: Option<ui.GlassStyle> = .None
     let ga: Option<ui.GlassAppearance> = .None
@@ -780,7 +768,7 @@ pub fn abi_c_header() -> str {
     let po: Option<ui.PixelOrder> = .None
     abi.c_header("UI_TYPES_H", [
         abi.C.c_decl(q), abi.C.c_decl(g), abi.C.c_decl(s), abi.C.c_decl(t), abi.C.c_decl(i), abi.C.c_decl(r), abi.C.c_decl(ic), abi.C.c_decl(e), abi.C.c_decl(f),
-        abi.C.c_decl(fr), abi.C.c_decl(cr), abi.C.c_decl(gs), abi.C.c_decl(ga), abi.C.c_decl(gk), abi.C.c_decl(xs), abi.C.c_decl(po),
+        abi.C.c_decl(cr), abi.C.c_decl(gs), abi.C.c_decl(ga), abi.C.c_decl(gk), abi.C.c_decl(xs), abi.C.c_decl(po),
     ])
 }
 
@@ -793,12 +781,11 @@ pub fn abi_metal_header() -> str {
     let i: Option<ui.engine.ImageInst> = .None
     let ic: Option<ui.engine.IconRun> = .None
     let f: Option<ui.engine.FrameUniforms> = .None
-    let fr: Option<ui.engine.FrostUniforms> = .None
     let cr: Option<ui.engine.ClipRect> = .None
     let out: str = "#ifndef UI_TYPES_METAL\n#define UI_TYPES_METAL\n"
     out.push(abi.metal_header([
         abi.Metal.metal_decl(q), abi.Metal.metal_decl(g), abi.Metal.metal_decl(s), abi.Metal.metal_decl(t), abi.Metal.metal_decl(i),
-        abi.Metal.metal_decl(ic), abi.Metal.metal_decl(f), abi.Metal.metal_decl(fr), abi.Metal.metal_decl(cr),
+        abi.Metal.metal_decl(ic), abi.Metal.metal_decl(f), abi.Metal.metal_decl(cr),
     ]))
     out.push("#endif\n")
     out
@@ -991,6 +978,30 @@ pub fn dotted_quad(q: ui.engine.QuadInst) -> ui.engine.QuadInst { ui.engine.Quad
 @budget(max_heap_allocs: 0)
 pub fn glow_quad(cx: f32, cy: f32, rx: f32, ry: f32, clip: ui.Rect, flags: u32, fill: ui.Color, sigma: f32, alpha_mul: f32) -> ui.engine.QuadInst {
     ui.engine.quad(ui.Rect.new(cx - rx, cy - ry, rx * 2.0, ry * 2.0), clip, ui.engine.QUAD_GLOW, flags, 0.0, 0.0, fill, ui.Color.clear(), sigma, 0.0, 0.0, alpha_mul)
+}
+
+/// What the renderer has to know about the window's look to draw glass, in `QuadInst.shadow.y`.
+pub const LIQUID_DARK: u32 = 1u32
+/// Reduce Transparency: glass is `second_ink` all over.
+pub const LIQUID_SOLID: u32 = 2u32
+/// Increase Contrast: glass has a line around it.
+pub const LIQUID_CONTRAST: u32 = 4u32
+
+/// Glass over what was drawn before it (`QUAD_LIQUID`). `tint` is straight, `solid` is what shows with
+/// `LIQUID_SOLID`, and `tone` holds the `LIQUID_*` bits.
+@budget(max_heap_allocs: 0)
+pub fn liquid_quad(rect: ui.Rect, clip: ui.Rect, flags: u32, radius: f32, g: ui.Liquid, tint: ui.Color, solid: ui.Color, tone: u32, alpha_mul: f32) -> ui.engine.QuadInst {
+    ui.engine.QuadInst {
+        rect: rect4(rect)
+        clip: rect4(clip)
+        kind: ui.engine.QUAD_LIQUID
+        flags
+        radii: half4(radius, radius, radius, radius)
+        border: half4(ui.clamp01(g.clear), ui.clamp01(g.press), ui.clamp01(g.lift), ui.clamp01(alpha_mul))
+        fill: premul(tint, 1.0)
+        second_ink: premul(solid, 1.0)
+        shadow: half4((g.group & 0xFFu32).to_f32(), tone.to_f32(), ui.nonneg_f32(g.shadow), ui.nonneg_f32(g.rim))
+    }
 }
 
 /// `q` over a frosted backdrop of opacity `frost` (0..1): `QUAD_FROST`, with the opacity in `border.w`.

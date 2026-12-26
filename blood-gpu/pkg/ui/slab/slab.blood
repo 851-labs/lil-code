@@ -474,10 +474,8 @@ pub struct Style {
     overlay: bool = false
     /// On an `overlay` container, whether it acts as a hit- and focus-blocking modal backdrop.
     blocks_input: bool = true
-    /// On an `overlay` box on the Mac, the opacity (0..1) of a blur of what lies under it, laid
-    /// inside its rounded rect before it draws (`ui.QUAD_FROST`); 0 none. A box off the overlay with
-    /// any frost is a scroll edge: it blurs and dims everything the base layer drew under it toward
-    /// its `bg`, so what lies on it has to be on the overlay.
+    /// On the Mac, the opacity (0..1) of a blur of all that was drawn before the box, with its `bg` over it
+    /// (`ui.QUAD_FROST`); 0 none. A bar over scrolled content has one.
     frost: f32 = 0.0
     /// Its surface on the Mac: flat, or lit glass (`ui.QUAD_GLASS`, `ui.QUAD_GLASS_PILL`) whose rim
     /// is its border, or a faint white one.

@@ -375,10 +375,8 @@ test "a glass box encodes QUAD_GLASS or QUAD_GLASS_PILL with its rim light where
     assert (std.simd.f16x4.to_array(pill.border)[3u64].to_f32() - 0.5).abs() < 0.001
 }
 
-test "FrostUniforms, GlassKnobs and the external slot enums derive one layout for C and Metal, with C constants for every enum case" {
+test "GlassKnobs and the external slot enums derive one layout for C and Metal, with C constants for every enum case" {
     let h: str = ui.engine.abi_c_header()
-    assert h.contains("_Static_assert(sizeof(FrostUniforms) == 48, \"FrostUniforms: size\");")
-    assert h.contains("_Static_assert(_Alignof(FrostUniforms) == 16, \"FrostUniforms: align\");")
     assert h.contains("_Static_assert(sizeof(GlassKnobs) == 28, \"GlassKnobs: size\");")
     assert h.contains("_Static_assert(offsetof(GlassKnobs, style) == 20, \"GlassKnobs.style: offset\");")
     assert h.contains("enum { GlassStyle_Regular = 0, GlassStyle_Clear = 1 };")
@@ -387,8 +385,6 @@ test "FrostUniforms, GlassKnobs and the external slot enums derive one layout fo
     assert h.contains("enum { PixelOrder_Rgba8 = 0, PixelOrder_Bgra8 = 1 };")
     assert h.contains("_Static_assert(sizeof(QuadInst) == 80, \"QuadInst: size\");") && h.contains("_Static_assert(sizeof(ImageInst) == 64, \"ImageInst: size\");")
     let m: str = ui.engine.abi_metal_header()
-    assert m.contains("struct FrostUniforms {\n    float4 rect;\n    float2 viewport_pt;\n    float radius;\n    float alpha;\n    float scale;\n    uint squircle;\n    float2 pad;\n};")
-    assert m.contains("static_assert(sizeof(FrostUniforms) == 48, \"FrostUniforms: size\");")
     assert !m.contains("GlassKnobs")
     let k = ui.GlassKnobs.glass(ui.GlassStyle.Clear, 18.0)
     assert k.glass_opacity == 1.0 && k.corner_radius == 18.0 && k.style == ui.GlassStyle.Clear && k.appearance == ui.GlassAppearance.Dark

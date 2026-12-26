@@ -129,6 +129,8 @@ uint64_t ui_metal_evict_icon(UiMetal *m, const uint8_t *key, uint64_t key_len);
 void     ui_metal_set_icon_ready_cb(UiMetal *m, void (*cb)(void *), void *ctx);
 void     ui_metal_set_shader_ready_cb(UiMetal *m, void (*cb)(void *), void *ctx);
 void     ui_metal_set_post_pass(UiMetal *m, UiMetalPostPassFn fn, void *ctx);
+// The opaque color, in sRGB, that every frame starts from. Without it they start transparent.
+void     ui_metal_set_clear(UiMetal *m, double r, double g, double b);
 void     ui_metal_set_overlay_layer(UiMetal *m, void *ca_metal_layer_or_null);
 // From the next frame on, pixels show in the same transaction as other layer changes.
 void     ui_metal_use_layer_contents(UiMetal *m);

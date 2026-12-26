@@ -136,15 +136,9 @@ priv fn Window.info(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
 priv fn Window.ground(s: Window, pane: Pane, mut v: ui.View<Msg>) {
     let r = s.frame.corners
     if pane is .Side {
-        if r > 0.0 {
-            v.material("material", .Sidebar, s.glass + 4, ui.CornerRadii { tl: r, bl: r })
-        } else {
-            v.pane("material", .Sidebar, s.glass + 4, .Fill, .Fill, 0.0)
-        }
-    } else if r > 0.0 {
-        v.material("material", .Inspector, s.glass + 5, ui.CornerRadii { tr: r, br: r })
+        v.material("material", .Sidebar, ui.CornerRadii { tl: r, bl: r })
     } else {
-        v.pane("material", .Inspector, s.glass + 5, .Fill, .Fill, 0.0)
+        v.material("material", .Inspector, ui.CornerRadii { tr: r, br: r })
     }
 }
 

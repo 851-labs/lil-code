@@ -19,7 +19,7 @@ fn window(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     v.row("miso", ui.Box { h: .Fill }) { mut v =>
         let clip = v.style(ui.Style { clip_children: true })
         v.stack("side", ui.Box { w: .Fixed(left), h: .Fill, style: clip }) { mut v =>
-            v.pane("material", .Sidebar, 1, .Fill, .Fill, 0.0)
+            v.material("material", .Sidebar, ui.CornerRadii {})
             // A closing sidebar slides out whole.
             let whole = std.f32.max(left, std.f32.min(s.side_width, side_most(w)))
             v.row("slide", ui.Box { h: .Fill, justify: .End }) { mut v =>

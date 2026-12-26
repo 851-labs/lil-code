@@ -40,7 +40,7 @@ priv const TINTS: [Tint; 3] = [.None, .Accent, .Rose]
 priv const KINDS: [Kind; 2] = [.Regular, .Clear]
 priv const BEADS: [Beads; 2] = [.Together, .Apart]
 
-const PANEL: u32 = miso_ui.NATIVE + 1800
+priv const PANEL: u32 = miso_ui.NATIVE + 1800
 priv const FIRST_BEAD: u32 = PANEL + 10
 /// The glass of one group runs together where it comes close.
 priv const GROUP: u32 = 1

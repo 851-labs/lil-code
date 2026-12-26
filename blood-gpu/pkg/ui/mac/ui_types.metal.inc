@@ -126,25 +126,6 @@ static_assert(__builtin_offsetof(FrameUniforms, viewport_pt) == 0, "FrameUniform
 static_assert(__builtin_offsetof(FrameUniforms, scale) == 8, "FrameUniforms.scale: offset");
 static_assert(__builtin_offsetof(FrameUniforms, frame_ix) == 12, "FrameUniforms.frame_ix: offset");
 
-struct FrostUniforms {
-    float4 rect;
-    float2 viewport_pt;
-    float radius;
-    float alpha;
-    float scale;
-    uint squircle;
-    float2 pad;
-};
-static_assert(sizeof(FrostUniforms) == 48, "FrostUniforms: size");
-static_assert(alignof(FrostUniforms) == 16, "FrostUniforms: align");
-static_assert(__builtin_offsetof(FrostUniforms, rect) == 0, "FrostUniforms.rect: offset");
-static_assert(__builtin_offsetof(FrostUniforms, viewport_pt) == 16, "FrostUniforms.viewport_pt: offset");
-static_assert(__builtin_offsetof(FrostUniforms, radius) == 24, "FrostUniforms.radius: offset");
-static_assert(__builtin_offsetof(FrostUniforms, alpha) == 28, "FrostUniforms.alpha: offset");
-static_assert(__builtin_offsetof(FrostUniforms, scale) == 32, "FrostUniforms.scale: offset");
-static_assert(__builtin_offsetof(FrostUniforms, squircle) == 36, "FrostUniforms.squircle: offset");
-static_assert(__builtin_offsetof(FrostUniforms, pad) == 40, "FrostUniforms.pad: offset");
-
 struct ClipRect {
     float4 rect;
     float4 radii;

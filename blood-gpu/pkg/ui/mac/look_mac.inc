@@ -166,8 +166,7 @@ uint64_t blood_ui_look(uint64_t host, float *out, uint64_t count) {
                 px[2] = c ? look_linear(c.blueComponent) : 0.0f;
                 px[3] = c ? (float)c.alphaComponent : 0.0f;
             }
-            // What shows until Metal has drawn a resized window is the color of the content.
-            if (s->content_bg) s->content_bg.layer.backgroundColor = NSColor.textBackgroundColor.CGColor;
+            set_content_color(s, NSColor.textBackgroundColor);
         }];
         if (dark) flags |= LOOK_DARK;
         if (win) {

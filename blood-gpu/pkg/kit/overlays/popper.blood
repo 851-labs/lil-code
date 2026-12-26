@@ -166,7 +166,7 @@ fn pop_open<Msg>(mut v: ui.View<Msg>, key: str, s: Pop, a: PopAt, o: Popper, p: 
         ui.Box {
             w: .Fixed(r.w), h: .Fixed(r.h),
             style: v.style(ui.Style {
-                radius: o.radius, squircle: true, opacity: if a.place is .None { 0.0 } else { 1.0 },
+                overlay: true, radius: o.radius, squircle: true, opacity: if a.place is .None { 0.0 } else { 1.0 },
                 fade_exit: !p.reduce_motion, exit_group: if a.place is .None { 0u8 } else { POPPERS }
             })
         }
@@ -183,15 +183,8 @@ fn pop_open<Msg>(mut v: ui.View<Msg>, key: str, s: Pop, a: PopAt, o: Popper, p: 
             }
         )
     }
-    v.glass("glass", ui.GlassLook { id: o.glass, radius: o.radius }, .Fill, .Fill)
-    // Everything on glass shares one layer, so a panel over other glass first clears what is written there.
-    let on = v.open_col(
-        "on",
-        ui.Box {
-            h: .Fill,
-            style: v.style(ui.Style { overlay: true, vibrancy: a.place is .Some(_), radius: o.radius, squircle: true })
-        }
-    )
+    v.glass("glass", ui.GlassLook { id: o.glass, radius: o.radius, lift: 0.5 }, .Fill, .Fill)
+    let on = v.open_col("on", ui.Box { h: .Fill })
     PopGroups { holder: move holder, inner: .Some((move side, move panel, move on)) }
 }
 

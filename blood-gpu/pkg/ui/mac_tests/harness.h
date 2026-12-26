@@ -34,7 +34,7 @@ static uint64_t open_window(void) {
     return host;
 }
 
-static void start(void) {
+__attribute__((unused)) static void start(void) {
     setenv("MISO_BACKGROUND", "1", 1);
     g_host = open_window();
     g_window = (__bridge NSWindow *)blood_mac_nswindow(g_host);

@@ -70,10 +70,6 @@ namespace ui
 /// `Material` lies under the content too, anywhere in the window: a sidebar inside an example, say.
 @derive(Copy, Eq) pub enum Pane { Sidebar, Inspector, Glass, GlassClear, Material(ui.Material) }
 
-/// `Sidebar` and `Inspector` are the panes of the running macOS. The others are the materials of an
-/// `NSVisualEffectView`, mixed with what is behind the window or with what is under them in it.
-@derive(Copy, Eq) pub enum Material { Sidebar, Inspector, SidebarBehind, WindowBehind, PopoverBehind, SidebarWithin, WindowWithin, PopoverWithin }
-
 priv fn Material.code(m: ui.Material) -> u32 {
     match m { .Sidebar => 0, .Inspector => 1, .SidebarBehind => 2, .WindowBehind => 3, .PopoverBehind => 4, .SidebarWithin => 5, .WindowWithin => 6, .PopoverWithin => 7 }
 }
@@ -83,72 +79,4 @@ priv fn Material.code(m: ui.Material) -> u32 {
 pub fn Pane.slot(p: ui.Pane, id: u32, group: u32 = 0) -> u32 {
     let kind: u32 = match p { .Sidebar => 1, .Inspector => 2, .Glass => 3, .GlassClear => 4, .Material(m) => return (5 << 24) | (m.code() << 16) | (id & 0xFFFF) }
     (kind << 24) | ((group & 0xFF) << 16) | (id & 0xFFFF)
-}
-
-/// The look of a glass pane. Its opacity is the opacity of the node it is on.
-/// macOS can't blend its two styles, so a panel between them shows both, each at part strength.
-@derive(Copy, Eq)
-pub struct GlassLook {
-    id: u32
-    radius: f32 = 0.0
-    /// 0 is the regular style and 1 the clear one. Between them `glass_box` crossfades.
-    clear: f32 = 0.0
-    /// Mixed into the glass by macOS. Use a low opacity, or none.
-    tint: Option<ui.Color> = .None
-    group: u32 = 0
-}
-
-fn GlassLook.slot(g: ui.GlassLook) -> u32 { (if g.clear >= 0.5 { ui.Pane.GlassClear } else { ui.Pane.Glass }).slot(g.id, g.group) }
-
-/// A leaf that macOS fills. Leave everything over a `Sidebar` or `Inspector` without a background.
-pub fn View.pane<Msg>(mut v: ui.View<Msg>, key: str, p: ui.Pane, id: u32, w: ui.Sizing, h: ui.Sizing, radius: f32) {
-    v.surface_styled(key, p.slot(id), w, h, v.style(ui.Style { radius, squircle: true }))
-    v.decorative()
-}
-
-/// A material under what Metal draws, anywhere in the window. `radii` are its own corners: a rounded box
-/// around it clips only what Metal draws.
-pub fn View.material<Msg>(mut v: ui.View<Msg>, key: str, m: ui.Material, id: u32, radii: ui.CornerRadii) {
-    v.surface_styled(key, ui.Pane.Material(m).slot(id), .Fill, .Fill, v.style(ui.Style { radii: .Some(radii) }))
-    v.decorative()
-}
-
-/// A leaf of Liquid Glass.
-pub fn View.glass<Msg>(mut v: ui.View<Msg>, key: str, g: ui.GlassLook, w: ui.Sizing, h: ui.Sizing) {
-    v.surface_styled(key, g.slot(), w, h, v.style(ui.Style { radius: g.radius, squircle: true, color: g.tint }))
-    v.decorative()
-}
-
-fn View.glass_layers<Msg>(mut v: ui.View<Msg>, look: ui.GlassLook) {
-    let t = ui.clamp01(look.clear)
-    if t < 1.0 { v.glass_layer("glass", ui.Pane.Glass, look, 1.0 - t) }
-    if t > 0.0 { v.glass_layer("glass clear", ui.Pane.GlassClear, look, t) }
-}
-
-priv fn View.glass_layer<Msg>(mut v: ui.View<Msg>, key: str, p: ui.Pane, g: ui.GlassLook, opacity: f32) {
-    v.surface_styled(key, p.slot(g.id, g.group), .Fill, .Fill, v.style(ui.Style { radius: g.radius, squircle: true, color: g.tint, opacity }))
-    v.decorative()
-}
-
-/// A Liquid Glass panel with `body` drawn on it by Metal. Give `b` its size. Fade the whole panel
-/// with the opacity of `b`'s style.
-@inline
-pub fn View.glass_box<Msg>(mut v: ui.View<Msg>, key: str, look: ui.GlassLook, b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
-    let g = v.open_stack(key, b)
-    v.glass_layers(look)
-    let on = v.open_col("on", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
-    body(mut v)
-    v.end(move on)
-    v.end(move g)
-}
-
-/// `glass_box` with the regular look.
-@inline
-pub fn View.glass_panel<Msg>(mut v: ui.View<Msg>, key: str, id: u32, b: ui.Box, radius: f32, body: |mut ui.View<Msg>| -> ()) {
-    let g = v.open_stack(key, b)
-    v.glass_layers(ui.GlassLook { id, radius })
-    let on = v.open_col("on", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
-    body(mut v)
-    v.end(move on)
-    v.end(move g)
 }

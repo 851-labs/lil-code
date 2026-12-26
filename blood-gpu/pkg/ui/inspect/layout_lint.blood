@@ -1437,7 +1437,7 @@ priv fn ll_compute_bands(d: ui.engine.Decl, s: ui.engine.Shown, pal: ui.Theme, t
                     && ui.engine.touches_clip(at, clip, ui.engine.quad_reach(st, focus))
                 let band: u32 = if reach_ok && emits && alpha > 0.0 {
                     let reach = ui.engine.surface_reach(st, at, alpha, if focus { .On } else { .Off }, if has_body { .Present } else { .Absent })
-                    ui.engine.band_place_rect(mut draw_bands, ov_i, ui.engine.RANK_QUAD, reach, clip)
+                    ui.engine.surface_band(mut draw_bands, st, reach, clip)
                 } else {
                     ui.engine.band_current(draw_bands, ov_i)
                 }

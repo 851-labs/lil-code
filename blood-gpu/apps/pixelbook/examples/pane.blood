@@ -45,7 +45,7 @@ pub fn open<M>(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<M>, send:
     let pane = v.open_stack(
         "pane", ui.Box { w: .Fixed(seen), h: .Fill, style: v.style(ui.Style { clip_children: true }) }
     )
-    v.material("material", if leading { .Sidebar } else { .Inspector }, s.native + 1, ui.CornerRadii {})
+    v.material("material", if leading { .Sidebar } else { .Inspector }, ui.CornerRadii {})
     // What slides out keeps its width.
     let slide = v.open_row("slide", ui.Box { h: .Fill, justify: if leading { .End } else { .Start } })
     let whole = v.open_stack("whole", ui.Box { w: .Fixed(area.w), h: .Fill })

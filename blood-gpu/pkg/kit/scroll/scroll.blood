@@ -22,7 +22,7 @@ pub struct Spec {
     pub over_top: f32 = 0.0
     pub over_bottom: f32 = 0.0
     /// Blurs and dims the content under those bars, and ends in a hairline. What is on such a bar has
-    /// to be on the overlay (`Style.overlay`), or it is blurred too.
+    /// to come after the area, or it is blurred too.
     pub edge: Edge = .None
     /// The width over which content that goes on past the right side fades into the page.
     pub fade_right: f32 = 0.0
@@ -30,8 +30,7 @@ pub struct Spec {
     pub bare: bool = false
 }
 
-/// What a scroll edge mixes into the content it blurs, as AppKit's does on macOS 27. The renderer
-/// keeps the other 39% of the content (`EDGE_LEFT` in `shaders.metal.inc`).
+/// What a scroll edge mixes into the content it blurs, as AppKit's does on macOS 27.
 priv fn edge_tint(p: kit.Palette) -> ui.Color { ui.Color.from_rgb(if p.dark { 0x313131 } else { 0xFFFFFF }, 0.61) }
 
 /// What lies under a bar: the blur of the content, or with Reduce Transparency the color `solid` of what the
@@ -41,8 +40,7 @@ priv fn under_bar(p: kit.Palette, tint: ui.Color, solid: ui.Color) -> ui.Style {
     ui.Style { bg: .Some(tint), frost: 1.0 }
 }
 priv fn under_page_bar(p: kit.Palette) -> ui.Style { under_bar(p, edge_tint(p), p.content) }
-/// A pane is as opaque then, and `native_mac.inc` gives it this color.
-priv fn under_pane_bar(p: kit.Palette) -> ui.Style { under_bar(p, ui.Color.clear(), p.under_page) }
+priv fn under_pane_bar(p: kit.Palette) -> ui.Style { under_bar(p, p.pane.with_alpha(0.61), p.pane) }
 
 /// The key of the scroll view inside an area, for `Cmds.scroll`.
 pub fn content(area: ui.Id) -> ui.Id { area.child("view").child("content") }

@@ -38,11 +38,10 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     for (row, list) in [("Behind window", BEHIND), ("Within window", WITHIN)] {
         miso_ui.shelf(mut v, row, 24.0, w, p) { mut v =>
             let f = miso_ui.Flow { w: room, h: 84.0, gap: 12.0 }
-            let base = PANES + if row == "Behind window" { 10 } else { 20 }
             for i in 0..3 {
                 f.slot(mut v, 150.0) { mut v => v.stack("tile", ui.Box { w: .Fixed(150.0), h: .Fixed(84.0) }) { mut v =>
                     v.material(
-                        "material", list[i], base + i.to_u32(),
+                        "material", list[i],
                         ui.CornerRadii { tl: 12.0, tr: 12.0, br: 12.0, bl: 12.0 }
                     )
                     v.col("name", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>

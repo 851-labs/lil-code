@@ -10,9 +10,9 @@
 //   glow and an inner specular rim lit from above and at the corners.
 // - Instanced 64-byte ImageInst: an uploaded RGBA8 texture or an external texture slot stretched over
 //   a rect, clipped and tinted.
-// - Frosted backdrop: a 9-tap separable Gaussian ping-pong at half-point resolution, laid inside the
-//   rounded rect of each QUAD_FROST overlay quad, bent toward its centre at the rim and lit along it.
-// QuadInst, GlyphInst, StrokeInst, ImageInst, FrameUniforms and FrostUniforms, with their layout asserts,
+// - Glass (kind 6) and blurs (QUAD_FROST): what was drawn before them, through a 9-tap separable
+//   Gaussian at half-point resolution (fs_blur, fs_glass, fs_edge).
+// QuadInst, GlyphInst, StrokeInst, ImageInst and FrameUniforms, with their layout asserts,
 // are ui_types.metal.inc, derived from libs/ui/gpu_abi.blood with the same layouts as ui_types.h.
 #ifndef UI_TYPES_METAL
 #include "ui_types.metal.inc"
@@ -36,10 +36,6 @@ struct QuadFOut {
 
 static inline float txb_srgb_encode(float l) {
     return (l <= 0.0031308f) ? (l * 12.92f) : (1.055f * pow(max(l, 0.0031308f), 1.0f / 2.4f) - 0.055f);
-}
-
-static inline float txb_srgb_decode(float c) {
-    return (c <= 0.04045f) ? (c / 12.92f) : pow(max(c + 0.055f, 0.09545f) / 1.055f, 2.4f);
 }
 
 // Core Animation blends sRGB-encoded values, and so does every target here: the pixel formats are
@@ -239,6 +235,8 @@ vertex QuadVOut quad_vs(
         float2(x1, y0), float2(x1, y1), float2(x0, y1)
     };
     float2 pt = corners[vid];
+    // Glass and blurs have shaders of their own (glass_mac.inc), and here they cover nothing.
+    if (q.kind == 6u || (q.kind == 0u && (q.flags & 16u) != 0u)) pt = float2(x0, y0);
     float2 ndc = to_ndc_pt(pt, u.viewport_pt);
     QuadVOut out;
     out.pos = float4(ndc, 0.0f, 1.0f);
@@ -953,10 +951,9 @@ fragment float4 image_fs(
     return out_col;
 }
 
-// Frosted backdrop. vs_fullscreen covers the target with one triangle; fs_blur is one direction of a
-// 9-tap separable Gaussian whose taps are texel_step apart, so six ping-pong passes at three spacings
-// (horizontal then vertical each) on half-point (quarter-Retina) targets give a wide, smooth blur. The
-// source is encoded and premultiplied like every target, so the blur is too.
+// vs_fullscreen covers the target with one triangle. fs_blur is one direction of a 9-tap separable
+// Gaussian whose taps are texel_step apart, so several rounds at growing spacings give a wide, smooth
+// blur. The source is encoded and premultiplied like every target, so the blur is too.
 struct FullscreenVOut {
     float4 pos [[position]];
     float2 uv;
@@ -986,159 +983,217 @@ fragment float4 fs_blur(
     return acc;
 }
 
-struct FrostedVOut {
+// Glass and blurs. Both cover a box that glass_mac.inc measured and read their quads by number.
+struct GlassVOut {
     float4 pos [[position]];
-    float2 pt;
 };
 
-// Dual-source output: color(0) index(0) is the frosted color at coverage k, index(1) carries the
-// blurred alpha so the alpha channel blends to mix(dst.a, blurred.a, k) instead of saturating to opaque.
-struct FrostedFOut {
-    float4 color  [[color(0), index(0)]];
-    float4 source [[color(0), index(1)]];
-};
-
-vertex FrostedVOut vs_frosted(
-    uint vid [[vertex_id]],
-    constant FrostUniforms &f [[buffer(0)]]
-) {
-    float2 lo = f.rect.xy - 1.0f;
-    float2 hi = f.rect.xy + f.rect.zw + 1.0f;
-    float2 corners[6] = {
-        float2(lo.x, lo.y), float2(hi.x, lo.y), float2(lo.x, hi.y),
-        float2(hi.x, lo.y), float2(hi.x, hi.y), float2(lo.x, hi.y)
-    };
-    float2 pt = corners[vid];
-    FrostedVOut out;
-    out.pos = float4(to_ndc_pt(pt, f.viewport_pt), 0.0f, 1.0f);
-    out.pt = pt;
-    return out;
+vertex GlassVOut vs_glass(uint vid [[vertex_id]], constant float4 &box [[buffer(0)]], constant FrameUniforms &u [[buffer(1)]]) {
+    float2 pt = box.xy + box.zw * float2(float(vid & 1u), float(vid >> 1u));
+    return GlassVOut { float4(to_ndc_pt(pt, u.viewport_pt), 0.0f, 1.0f) };
 }
 
-// The blur under the panel, bent toward its centre within a few points of the rim the way a thick
-// pane refracts, its chroma scattered a little, with a soft frost lift toward the top and a thin
-// specular rim lit from above.
-fragment FrostedFOut fs_frosted(
-    FrostedVOut in               [[stage_in]],
-    constant FrostUniforms &f    [[buffer(0)]],
-    device const QuadInst *quads [[buffer(1)]],
-    device const ClipRect *clips [[buffer(2)]],
-    constant uint &quad_ix       [[buffer(3)]],
-    constant float2 &target_px   [[buffer(4)]],
-    texture2d<float> blurred     [[texture(0)]]
+static inline float glass_clip(device const QuadInst &q, device const ClipRect *clips, float2 pt, float aa) {
+    if ((q.flags & 32u) == 0u) return clip_reject(q.clip, pt) ? 0.0f : 1.0f;
+    uint slot = q.flags >> 16u;
+    return slot < 16384u ? clip_coverage(clips[slot], pt, aa) : 0.0f;
+}
+
+// A blur under a bar (Style.frost). Measured on macOS 27: half of it is a 2.3 pt Gaussian, so words still
+// show as words, and half a 26 pt one. The fill lies over it, mixed in encoded sRGB as AppKit does.
+fragment float4 fs_edge(
+    GlassVOut in                   [[stage_in]],
+    device const QuadInst *quads   [[buffer(0)]],
+    constant FrameUniforms &u      [[buffer(1)]],
+    device const ClipRect *clips   [[buffer(2)]],
+    constant uint &quad_ix         [[buffer(3)]],
+    constant float2 &target_px     [[buffer(4)]],
+    texture2d<float> close         [[texture(0)]],
+    texture2d<float> wide          [[texture(2)]]
 ) {
     device const QuadInst &q = quads[quad_ix];
-    float2 pt = frag_pt(in.pos, f.viewport_pt, target_px, f.scale);
-    float aa = 0.5f / max(f.scale, 1.0f);
-    float clip_cov = 1.0f;
-    if ((q.flags & 32u) != 0u) {
-        uint cslot = q.flags >> 16u;
-        if (cslot >= 16384u) discard_fragment();
-        clip_cov = clip_coverage(clips[cslot], pt, aa);
-        if (clip_cov <= 0.0005f) discard_fragment();
-    } else if (clip_reject(q.clip, pt)) {
-        discard_fragment();
-    }
-    float2 half_sz = f.rect.zw * 0.5f;
-    float2 p = pt - (f.rect.xy + half_sz);
+    float2 pt = frag_pt(in.pos, u.viewport_pt, target_px, u.scale);
+    float aa = 0.5f / max(u.scale, 1.0f);
+    float2 half_sz = q.rect.zw * 0.5f;
+    float2 p = pt - (q.rect.xy + half_sz);
     float rad = quad_corner_radius(p, q.radii);
-    float max_rad = max(max(float(q.radii.x), float(q.radii.y)), max(float(q.radii.z), float(q.radii.w)));
-    float d = sdf_rrect(p, half_sz, rad, f.squircle != 0u);
-    float cov = (max_rad <= 0.01f)
-        ? ((pt.x >= f.rect.x && pt.x < f.rect.x + f.rect.z &&
-            pt.y >= f.rect.y && pt.y < f.rect.y + f.rect.w) ? 1.0f : 0.0f)
-        : clamp(0.5f - d / (2.0f * aa), 0.0f, 1.0f);
-    float k = cov * clip_cov * clamp(f.alpha, 0.0f, 1.0f);
+    bool sharp = all(q.radii <= 0.01h);
+    float2 lo = q.rect.xy, hi = q.rect.xy + q.rect.zw;
+    float cov = sharp ? float(all(pt >= lo) && all(pt < hi))
+        : clamp(0.5f - sdf_rrect(p, half_sz, rad, (q.flags & 1u) != 0u) / (2.0f * aa), 0.0f, 1.0f);
+    float shown = clamp(float(q.border.w), 0.0f, 1.0f);
+    float k = cov * shown * glass_clip(q, clips, pt, aa);
     if (k <= 0.0005f) discard_fragment();
-    float edge = exp(-max(-d, 0.0f) / 5.0f);
-    float2 across = p / max(half_sz, float2(1.0f));
-    float2 bent = pt - across * (edge * 3.0f);
     constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
-    float4 b = blurred.sample(s, bent / max(f.viewport_pt, float2(1.0f)));
-    // ITU-R BT.709 luminance weights.
-    float lum = dot(b.rgb, float3(0.2126390f, 0.7151687f, 0.0721923f));
-    float3 scattered = mix(b.rgb, float3(lum), 0.28f);
-    float top_t = clamp(1.0f - (pt.y - f.rect.y) / max(f.rect.w, 1.0f), 0.0f, 1.0f);
-    float frost_lift = 0.008f + 0.012f * top_t * top_t;
-    float spec = edge * edge * (0.25f + 0.75f * clamp(-across.y, 0.0f, 1.0f)) * 0.06f;
-    // Both are amounts of light, so they are added to linear color: the lift stays visible on a dark
-    // panel and faint on a light one. Where nothing opaque lies under the panel only the rim shows.
-    float3 under = scattered / max(b.a, 1e-4f);
-    float3 frosted;
-    for (int i = 0; i < 3; i++) frosted[i] = min(txb_srgb_encode(txb_srgb_decode(under[i]) + frost_lift + spec), 1.0f);
-    frosted = frosted * b.a + float3(txb_srgb_encode(spec) * (1.0f - b.a));
-    FrostedFOut out;
-    out.color = float4(frosted * k, k);
-    out.source = float4(0.0f, 0.0f, 0.0f, b.a);
-    return out;
+    float2 uv = pt / max(u.viewport_pt, float2(1.0f));
+    float4 b = mix(close.sample(s, uv), wide.sample(s, uv), 0.5f);
+    // The opacity of the box is in both the fill and `shown`.
+    float4 fill = q.kind == 0u ? float4(q.fill) : float4(0.0f);
+    float4 tint = to_target(fill) / max(shown, 0.004f);
+    float4 c = b * (1.0f - saturate(tint.a)) + tint;
+    // The wide blur moves less than one 8-bit step over many points; noise keeps it from banding.
+    c.rgb = max(c.rgb + ign_dither(in.pos.xy) * c.a, float3(0.0f));
+    return c * k;
 }
 
-// The scroll edge under a toolbar: what the base layer drew, blurred and dimmed toward the tint.
-// Measured on macOS 27: half of it is a 2.3 pt Gaussian, so words still show as words, and half a
-// 26 pt one. 39% of that is left over the tint, mixed in encoded sRGB as AppKit does.
-struct EdgeUniforms {
-    float4 rect;
-    float2 viewport_pt;
-    float alpha;
-    float scale;
-    uint linear_target;
+// How far a point is from the edge of a shape, and which way is out.
+struct GlassEdge {
+    float d;
+    float2 out;
 };
 
-constant float EDGE_WIDE = 0.5f;
-constant float EDGE_LEFT = 0.39f;
-
-static inline float3 edge_encode(float3 c) {
-    c = saturate(c);
-    return select(1.055f * pow(c, float3(1.0f / 2.4f)) - 0.055f, c * 12.92f, c <= 0.0031308f);
-}
-static inline float3 edge_decode(float3 c) {
-    c = saturate(c);
-    return select(pow((c + 0.055f) / 1.055f, float3(2.4f)), c / 12.92f, c <= 0.04045f);
-}
-
-vertex FrostedVOut vs_edge(uint vid [[vertex_id]], constant EdgeUniforms &e [[buffer(0)]]) {
-    FrostedVOut out;
-    out.pt = e.rect.xy + e.rect.zw * float2(float(vid & 1u), float(vid >> 1u));
-    out.pos = float4(to_ndc_pt(out.pt, e.viewport_pt), 0.0f, 1.0f);
-    return out;
-}
-
-fragment FrostedFOut fs_edge(
-    FrostedVOut in               [[stage_in]],
-    constant EdgeUniforms &e     [[buffer(0)]],
-    device const QuadInst *quads [[buffer(1)]],
-    device const ClipRect *clips [[buffer(2)]],
-    constant uint &quad_ix       [[buffer(3)]],
-    constant float2 &target_px   [[buffer(4)]],
-    texture2d<float> close       [[texture(0)]],
-    texture2d<float> wide        [[texture(1)]]
-) {
-    device const QuadInst &q = quads[quad_ix];
-    float2 pt = frag_pt(in.pos, e.viewport_pt, target_px, e.scale);
-    float k = clamp(e.alpha, 0.0f, 1.0f);
-    if ((q.flags & 32u) != 0u) {
-        uint cslot = q.flags >> 16u;
-        if (cslot >= 16384u) discard_fragment();
-        k *= clip_coverage(clips[cslot], pt, 0.5f / max(e.scale, 1.0f));
-    } else if (clip_reject(q.clip, pt)) {
-        discard_fragment();
+static inline GlassEdge glass_edge(float2 pt, device const QuadInst &q) {
+    float2 half_size = q.rect.zw * 0.5f;
+    float2 p = pt - (q.rect.xy + half_size);
+    float min_half = min(half_size.x, half_size.y);
+    float rad = min(quad_corner_radius(p, q.radii), min_half);
+    float2 side = float2(p.x < 0.0f ? -1.0f : 1.0f, p.y < 0.0f ? -1.0f : 1.0f);
+    float2 c = abs(p) - (half_size - float2(rad));
+    if (c.x <= 0.0f || c.y <= 0.0f) {
+        return c.x > c.y ? GlassEdge { c.x - rad, float2(side.x, 0.0f) } : GlassEdge { c.y - rad, float2(0.0f, side.y) };
     }
-    if (k <= 0.0005f) discard_fragment();
-    constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
-    float2 uv = pt / max(e.viewport_pt, float2(1.0f));
-    float4 b = mix(close.sample(s, uv), wide.sample(s, uv), EDGE_WIDE);
-    // The quad's own fill is the tint: linear, and already multiplied by its alpha.
-    float4 tint = float4(q.fill);
-    float ta = saturate(tint.a / max(e.alpha, 0.004f));
-    float3 ink = tint.a > 0.0f ? edge_encode(tint.rgb / tint.a) : float3(0.0f);
-    float3 under = e.linear_target != 0u ? edge_encode(b.rgb) : b.rgb;
-    float3 c = under * EDGE_LEFT + ink * ta;
-    // The wide blur moves less than one 8-bit step over many points; noise keeps it from banding.
-    c += (fract(52.9829189f * fract(dot(floor(in.pos.xy), float2(0.06711056f, 0.00583715f)))) - 0.5f) / 255.0f;
-    FrostedFOut out;
-    out.color = float4((e.linear_target != 0u ? edge_decode(c) : c) * k, k);
-    out.source = float4(0.0f, 0.0f, 0.0f, saturate(b.a * EDGE_LEFT + ta));
-    return out;
+    // The same corners as sdf_rrect.
+    bool squircle = (q.flags & 1u) != 0u && rad > 1.5f && rad < min_half * 0.95f;
+    if (!squircle) {
+        float len = length(c);
+        return GlassEdge { len - rad, side * c / max(len, 1e-4f) };
+    }
+    float e = mix(2.7f, 2.0f, smoothstep(0.55f, 0.95f, rad / max(min_half, 1e-4f)));
+    float2 w = c / rad;
+    float2 g = pow(w, float2(e - 1.0f));
+    return GlassEdge { pow(pow(w.x, e) + pow(w.y, e), 1.0f / e) * rad - rad, side * g / max(length(g), 1e-4f) };
+}
+
+// Pieces of one group grow into each other when they are less than half of this apart.
+constant float GLASS_MERGE = 16.0f;
+
+// All pieces of a group at one point, with the looks of the near ones mixed the way their shapes are.
+struct GlassAt {
+    float d;
+    float2 out;
+    float4 look;
+    float4 tint;
+    float4 solid;
+    float depth;
+    float clip;
+};
+
+static inline GlassAt glass_at(float2 pt, device const QuadInst *quads, constant uint *ix, uint n, device const ClipRect *clips, float aa) {
+    GlassAt a;
+    for (uint i = 0u; i < n; i++) {
+        device const QuadInst &q = quads[ix[i]];
+        GlassEdge e = glass_edge(pt, q);
+        // How thick the bent rim is: less on small buttons, so that their middle stays flat.
+        float depth = clamp(min(q.rect.z, q.rect.w) * 0.32f, 4.0f, 16.0f);
+        float4 tint = to_target(float4(q.fill));
+        float4 solid = to_target(float4(q.second_ink));
+        float clip = glass_clip(q, clips, pt, aa);
+        if (i == 0u) {
+            a = GlassAt { e.d, e.out, float4(q.border), tint, solid, depth, clip };
+            continue;
+        }
+        // The part that this piece has here, 0..1.
+        float t = saturate(0.5f + 0.5f * (a.d - e.d) / GLASS_MERGE);
+        a.d = mix(a.d, e.d, t) - GLASS_MERGE * 0.5f * t * (1.0f - t);
+        a.out = mix(a.out, e.out, t);
+        a.look = mix(a.look, float4(q.border), t);
+        a.tint = mix(a.tint, tint, t);
+        a.solid = mix(a.solid, solid, t);
+        a.depth = mix(a.depth, depth, t);
+        a.clip = mix(a.clip, clip, t);
+    }
+    a.out /= max(length(a.out), 1e-3f);
+    return a;
+}
+
+// How the glass of macOS 27 colors what is under it, fitted to pictures of it.
+static inline float3 glass_tone(float3 c, float clear, bool dark) {
+    float lum = dot(c, float3(0.2126f, 0.7152f, 0.0722f));
+    // Dark glass never gets brighter than a middle grey, so that white text can be read on it.
+    float grey = dark ? 0.16f + lum * (0.85f - 0.53f * lum) : 0.66f + lum * (0.22f + 0.11f * lum);
+    float3 regular = (c - lum) * 0.83f + grey;
+    return mix(regular, c * 0.95f + (dark ? 0.03f : 0.05f), clear);
+}
+
+// Glass: the content under it blurred, or as it is where the glass is clear, bent at the rim the way a
+// thick rounded edge does it, with a line of light along the rim and a soft shadow around.
+// source is the light it adds and mask.a the part of what is under it that it hides.
+fragment QuadFOut fs_glass(
+    GlassVOut in                   [[stage_in]],
+    device const QuadInst *quads   [[buffer(0)]],
+    constant FrameUniforms &u      [[buffer(1)]],
+    device const ClipRect *clips   [[buffer(2)]],
+    constant uint *ix              [[buffer(3)]],
+    constant float2 &target_px     [[buffer(4)]],
+    constant uint &count           [[buffer(5)]],
+    texture2d<float> close         [[texture(0)]],
+    texture2d<float> soft          [[texture(1)]]
+) {
+    float2 pt = frag_pt(in.pos, u.viewport_pt, target_px, u.scale);
+    float px = 1.0f / max(u.scale, 1.0f), aa = 0.5f * px;
+    GlassAt a = glass_at(pt, quads, ix, count, clips, aa);
+    if (a.clip * a.look.w <= 0.0005f) discard_fragment();
+    uint tone = uint(float(quads[ix[0]].shadow.y));
+    bool dark = (tone & 1u) != 0u, solid = (tone & 2u) != 0u, contrast = (tone & 4u) != 0u;
+    float shade = float(quads[ix[0]].shadow.z), shine = float(quads[ix[0]].shadow.w);
+    float clear = a.look.x, press = a.look.y, lift = a.look.z;
+    float cov = clamp(0.5f - a.d / (2.0f * aa), 0.0f, 1.0f);
+
+    // Around the glass: a shadow and a thin dark line.
+    float hide = 0.0f;
+    if (cov < 1.0f) {
+        float reach = mix(7.0f, 22.0f, lift);
+        float below = glass_at(pt - float2(0.0f, mix(1.0f, 7.0f, lift)), quads, ix, count, clips, aa).d;
+        float fall = saturate(1.0f - max(below, 0.0f) / reach);
+        hide = mix(dark ? 0.12f : 0.05f, dark ? 0.4f : 0.2f, lift) * fall * fall * shade;
+        float line = clamp(1.0f - (a.d - aa) / px, 0.0f, 1.0f);
+        hide = saturate(max(hide, line * (dark ? 0.45f : 0.16f) * shine));
+    }
+
+    float3 body = a.solid.rgb;
+    float keep = 0.0f;
+    if (!solid && cov > 0.0f) {
+        // 1 at the rim, 0 where the glass is flat. A quarter circle bends light most at its very edge.
+        float rim = saturate(1.0f + a.d / a.depth);
+        float bend = a.depth * 1.5f * (1.0f - sqrt(max(1.0f - rim * rim, 0.0f)));
+        float2 uv = (pt - a.out * bend) / max(u.viewport_pt, float2(1.0f));
+        constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
+        float3 near = close.sample(s, uv).rgb;
+        // The rim is thin, and blurs less.
+        float sharp = saturate(max(clear * 2.0f, smoothstep(0.1f, 0.7f, rim) * 0.8f));
+        float3 under = sharp < 1.0f ? mix(soft.sample(s, uv).rgb, near, sharp) : near;
+        // Clear glass leaves what is under its flat part alone instead of drawing it again.
+        keep = saturate(clear * 2.0f - 1.0f) * (1.0f - smoothstep(0.0f, 0.3f, rim));
+        body = glass_tone(under, clear, dark) * (1.0f - keep) + (dark ? 0.03f : 0.05f) * keep;
+        keep *= 0.95f;
+    }
+    float hidden = 1.0f - a.tint.a;
+    body = body * hidden + a.tint.rgb;
+    keep *= hidden;
+    float glow = press * (dark ? 0.12f : 0.18f);
+    body = mix(body, float3(1.0f), glow);
+    keep *= 1.0f - glow;
+
+    // Light from above catches the rim at the top, and again at the bottom where it leaves.
+    float edge = clamp(1.0f + (a.d + aa) / max(px, 0.5f), 0.0f, 1.0f);
+    float up = a.out.y * a.out.y;
+    float light = (dark ? 0.08f : 0.35f) + up * (a.out.y < 0.0f ? (dark ? 0.2f : 0.4f) : (dark ? 0.14f : 0.2f));
+    light = saturate(light * shine);
+    if (contrast) {
+        body = mix(body, float3(dark ? 1.0f : 0.0f), edge * 0.7f);
+        keep *= 1.0f - edge * 0.7f;
+    } else if (!solid) {
+        body = mix(body, float3(1.0f), edge * light);
+        keep *= 1.0f - edge * light;
+    } else {
+        body = mix(body, float3(dark ? 1.0f : 0.0f), edge * 0.12f);
+    }
+    body = saturate(body + ign_dither(in.pos.xy));
+
+    float k = a.clip * a.look.w;
+    float left = cov * keep + (1.0f - cov) * (1.0f - hide);
+    float mask = (1.0f - left) * k;
+    return QuadFOut { float4(body * cov * k, mask), float4(0.0f, 0.0f, 0.0f, mask) };
 }
 
 // One new glyph or icon, drawn into its atlas from the staging buffer (uploads_mac.inc).
