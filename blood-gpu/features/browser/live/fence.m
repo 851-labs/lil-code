@@ -167,7 +167,8 @@ bool files_stays(uint64_t handle, const uint8_t *path, size_t length) {
         struct stat it, around;
         if (lstat(at.UTF8String, &it) != 0) return false;
         if (!S_ISDIR(it.st_mode)) return false;
-        if (lstat([at stringByAppendingString:@"/.."].UTF8String, &around) != 0) return true;
+        // By its own path: nobody may look into the thing itself, perhaps.
+        if (stat(at.stringByDeletingLastPathComponent.UTF8String, &around) != 0) return true;
         return around.st_dev != it.st_dev || fence_needs(files_of(handle), &it);
     }
 }

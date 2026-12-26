@@ -122,3 +122,38 @@ test "an empty file that somebody made after a crash stays" {
         assert is_there("$home/b")
     }
 }
+test "a folder with a named disk in it stays, and one beside it doesn't" {
+    provide { std.sys.Host, Mac, Hands, Shovel } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir -p in/far other; echo a > in/a; echo b > other/b") == ""
+        assert mount(camp, "in/far", 20) == "" || is_there("$home/in/far")
+        let files = Fence.around(home, camp.data, ["$home/in/far"]).files()
+        let stays = [Mac.stays(files, "$home/$name") for name in ["in", "in/far", "other", "other/b"]]
+        let any: [u64; 2] = [0u64; 2]
+        let codes = (
+            Shovel.remove(files, 1, 0, "$home/in", "", any), Shovel.remove(files, 1, 0, "$home/in/far", "", any)
+            Shovel.remove(files, 1, 0, home, "", any), Shovel.remove(files, 1, 0, "$home/other", "", any)
+        )
+        let left = sh(home, "cat in/a; ls")
+        Mac.stop(files)
+        Mac.free(files)
+        unmount(camp, "in/far")
+        assert files != 0 && stays == [true, true, false, false]
+        assert codes == (1, 1, 1, 0) && left == "a\nin\n"
+    }
+}
+test "a folder that nobody can look into can still be renamed and go to the Trash" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir shut; chmod 000 shut; mv shut shut2; mv shut2 shut") == ""
+        let out = tries(camp, [.Rename([("$home/shut", "closed")])], .Stop, "")
+        let left = sh(home, "ls; chmod 755 shut closed 2>/dev/null; true")
+        assert "${why(out[0])}$left" == "closed\n"
+    }
+}
