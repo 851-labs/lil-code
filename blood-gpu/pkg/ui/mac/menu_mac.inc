@@ -635,7 +635,22 @@ static void set_menu_bar(uint64_t host, uint32_t token, NSData *wire) {
 
 // ---- Alerts and file panels
 
-static NSMutableDictionary<NSNumber *, NSData *> *g_answers;
+// The files that a person chose, by window and then by question: every window counts its questions from one.
+static NSMutableDictionary<NSNumber *, NSMutableDictionary<NSNumber *, NSData *> *> *g_answers;
+
+static void keep_answer(uint64_t host, uint32_t token, NSData *paths) {
+    BORROW_SHELL(s, host);
+    if (!s) return;
+    if (!g_answers) g_answers = [NSMutableDictionary dictionary];
+    if (!g_answers[@(host)]) g_answers[@(host)] = [NSMutableDictionary dictionary];
+    g_answers[@(host)][@(token)] = paths;
+}
+
+static void forget_answers(uint64_t host) { [g_answers removeObjectForKey:@(host)]; }
+
+#ifdef UI_METAL_TEST
+void ui_shell_test_answer(uint64_t host, uint32_t token, NSData *paths) { keep_answer(host, token, paths); }
+#endif
 
 static void open_alert(uint64_t host, uint32_t token, NSData *wire) {
     Wire w = { .at = wire.bytes, .end = (const uint8_t *)wire.bytes + wire.length };
@@ -693,8 +708,7 @@ static void open_files(uint64_t host, uint32_t token, NSData *wire) {
                 [paths appendBytes:&n length:4];
                 [paths appendData:path];
             }
-            if (!g_answers) g_answers = [NSMutableDictionary dictionary];
-            g_answers[@(token)] = paths;
+            keep_answer(host, token, paths);
         }
         sheet_answers(host, code == NSModalResponseOK, token);
     }];
@@ -722,11 +736,10 @@ uint64_t blood_ui_ask(uint64_t host, uint64_t kind, uint64_t token, const uint8_
 }
 
 uint64_t blood_ui_answers(uint64_t host, uint64_t token, uint8_t *out, uint64_t cap) {
-    (void)host;
-    NSData *paths = g_answers[@((uint32_t)token)];
+    NSData *paths = g_answers[@(host)][@((uint32_t)token)];
     if (paths && cap >= paths.length) {
         memcpy(out, paths.bytes, paths.length);
-        [g_answers removeObjectForKey:@((uint32_t)token)];
+        [g_answers[@(host)] removeObjectForKey:@((uint32_t)token)];
     }
     return paths.length;
 }

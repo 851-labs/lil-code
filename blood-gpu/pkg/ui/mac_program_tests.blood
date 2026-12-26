@@ -54,6 +54,20 @@ test "An input method gets Control keys while it composes" {
     }
 }
 
+test "A window that closes while its edge is dragged leaves the others their context menus" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        assert passes("closed_resize")?
+    }
+}
+
+test "Each window gets the files that were chosen in its own panel" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        assert passes("answers")?
+    }
+}
+
 test "An app that is asked to quit can say no, and says yes once it has saved and closed its windows" {
     if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {

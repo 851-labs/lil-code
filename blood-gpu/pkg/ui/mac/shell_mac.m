@@ -273,6 +273,7 @@ static bool loop_is_shared(void);
 static void share_loop_for_resize(uint64_t host);
 static void unshare_loop_for_resize(uint64_t host);
 static void end_menu_tracking(void);
+static void forget_answers(uint64_t host);
 static uint32_t press_mods(NSEvent *e);
 static uint32_t first_press_mods(NSEvent *e, bool first);
 static uint32_t release_mods(NSEvent *e);
@@ -4367,7 +4368,7 @@ uint64_t blood_ui_ime_commit(uint64_t host, uint8_t *out, uint64_t out_cap) {
 // Takes a copy of where the letters of the focused text area are. None means no area has the keyboard.
 uint64_t blood_ui_set_text_spots(uint64_t host, const UiTextSpot *spots, uint64_t count) {
     BORROW_SHELL(s, host);
-    if (!s || count > UINT32_MAX / sizeof(UiTextSpot)) return 0u;
+    if (!s || count > UINT32_MAX / sizeof(UiTextSpot) || (count > 0u && !spots)) return 0u;
     pthread_mutex_lock(&s->mu);
     UiTextSpot *grown = count > 0u ? realloc(s->text_spots, (size_t)count * sizeof(UiTextSpot)) : NULL;
     if (grown) {
@@ -4851,7 +4852,12 @@ uint64_t blood_ui_close(uint64_t host) {
         // keep headless shells closeable from any thread without dispatch_sync.
         return UI_CLOSE_WRONG_THREAD;
     }
-    if ([NSThread isMainThread]) end_menu_tracking();
+    if ([NSThread isMainThread]) {
+        end_menu_tracking();
+        // A resize that goes on without its window can't end it anymore.
+        unshare_loop_for_resize(host);
+        forget_answers(host);
+    }
     (void)ui_host_table_close(&g_shells, host, wake_shell_for_close, finish_close_shell_cb);
     if ([NSThread isMainThread]) @autoreleasepool { [g_quit_events answerWhenClosed]; }
     return 0uLL;
