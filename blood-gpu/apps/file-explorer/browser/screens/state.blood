@@ -202,9 +202,27 @@ fn State.chosen(s: State) -> Vec<str> {
 }
 fn State.count_chosen(s: State) -> u64 {
     match s.look {
-        .Icons => s.grid.count_chosen(), .Columns => s.columns.chosen().len(), .List => s.list.count()
-        .Gallery => s.gallery.chosen().len()
+        .Icons => s.grid.count_chosen(), .Columns => s.columns.count_chosen(), .List => s.list.count()
+        .Gallery => s.gallery.count_chosen()
     }
+}
+/// Whether a folder is among them. It is asked for each offer, so it copies no path.
+fn State.has_folder_chosen(s: State) -> bool {
+    if s.look is .Columns {
+        for d in s.deep { if d.path == s.columns.active() { return s.has_folder_in(d.listing) } }
+    }
+    s.listing is .Some(l) && s.has_folder_in(l)
+}
+priv fn State.has_folder_in(s: State, l: file_explorer.browser.Listing) -> bool {
+    for row in 0..l.rows.order.len() {
+        if !l.items[l.rows.order[row]].kind.opens() { continue }
+        let chosen = match s.look {
+            .Icons => s.grid.is_chosen(row), .List => s.list.is_chosen(row)
+            .Columns => s.columns.is_chosen(row), .Gallery => s.gallery.is_chosen(row)
+        }
+        if chosen { return true }
+    }
+    false
 }
 /// The file that is chosen, if it is the only one.
 fn State.chosen_one(s: State) -> Option<str> {

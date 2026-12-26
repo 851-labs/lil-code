@@ -204,6 +204,8 @@ pub fn State.chosen_one(s: State) -> Option<str> {
     let all = s.chosen()
     .Some(all[0].clone())
 }
+/// Whether the row at this place is. It copies nothing.
+pub fn State.is_chosen(s: State, row: u64) -> bool { s.rows.picks.has(row) }
 /// How many rows are chosen.
 pub fn State.count(s: State) -> u64 { s.rows.picks.count() }
 /// The row and the column that the keyboard is in.

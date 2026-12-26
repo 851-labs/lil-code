@@ -1,0 +1,45 @@
+/// What the host pays for asking what a browser offers.
+namespace file_explorer.browser.screens
+
+priv fn many(look: file_explorer.views.Look, files: u64) -> State {
+    let s = State.new(.Folder("/many"), file_explorer.browser.Clock { now: file_explorer.browser.Time {} })
+    let l = file_explorer.browser.Listing.new(core.Ticket.new(1))
+    for i in 0..files {
+        l.put(file_explorer.browser.Item { path: "/many/a folder with a long name/file number $i.txt", title: "$i.txt", kind: .File })
+        l.rows.order.push(i)
+    }
+    s.listing = .Some(move l)
+    s.look = look
+    s.show_files(0)
+    s.choose_files(s.all(), 0)
+    s
+}
+/// Allocations of one offer with all files chosen.
+priv fn cost(look: file_explorer.views.Look, files: u64) -> u64 {
+    let s = many(look, files)
+    assert s.count_chosen() == files
+    let before = std.perf.heap_allocs()
+    let o = s.offer()
+    let made = std.perf.heap_allocs() - before
+    assert !o.commands.is_empty()
+    made
+}
+test "an offer costs the same for ten thousand chosen files as for a hundred" {
+    for look in [file_explorer.views.Look.Icons, .List, .Columns, .Gallery] {
+        let (few, all) = (cost(look, 100), cost(look, 10_000))
+        assert all < few + 20
+    }
+}
+test "folders open in tabs when one is chosen, in every view" {
+    for look in [file_explorer.views.Look.Icons, .List, .Columns, .Gallery] {
+        let s = many(look, 5)
+        assert !s.can(.OpenInTab)
+        let .Some(l) = s.listing else { assert false }
+        let mine = l.clone()
+        mine.items[3].kind = .Folder
+        s.listing = .Some(move mine)
+        assert s.can(.OpenInTab)
+        s.choose_files([s.all()[1].clone()], 0)
+        assert !s.can(.OpenInTab)
+    }
+}

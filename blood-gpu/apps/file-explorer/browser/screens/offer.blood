@@ -58,7 +58,7 @@ fn State.can(s: State, a: Act) -> bool {
     let lies_in = s.spot is .Folder(_)
     let trash = s.spot is .Trash
     match a {
-        .Open => n > 0, .OpenInTab => n > 0 && s.chosen().any({ path => s.opens(path) })
+        .Open => n > 0, .OpenInTab => n > 0 && s.has_folder_chosen()
         .QuickLook | .Copy | .Share => n > 0, .SelectAll => s.count() > 0
         // The menu would have to look at the clipboard all the time, so it only asks for a folder.
         .Paste | .MoveHere => s.folder() is .Some(_)

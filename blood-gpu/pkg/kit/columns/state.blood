@@ -244,6 +244,10 @@ pub fn State.chosen(s: State) -> Vec<str> {
     let c: view Column = s.columns[s.active]
     [c.ids[i].clone() for i in c.rows.picks.rows()]
 }
+/// Whether the row at this place in that column is chosen. It copies nothing.
+pub fn State.is_chosen(s: State, row: u64) -> bool {
+    s.active < s.columns.len() && s.columns[s.active].rows.picks.has(row)
+}
 pub fn State.count_chosen(s: State) -> u64 {
     if s.active < s.columns.len() { s.columns[s.active].rows.picks.count() } else { 0 }
 }
