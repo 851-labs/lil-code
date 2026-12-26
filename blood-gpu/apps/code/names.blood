@@ -42,6 +42,8 @@ struct Names {
     /// Where the window was, and where it went back from. The last one is the next.
     back: Vec<Stop> = []
     ahead: Vec<Stop> = []
+    /// Goes up when those change.
+    round: u64 = 0
     here: Option<Stop> = .None
     /// It went along these, so it isn't a new place.
     steps: bool = false
@@ -73,6 +75,7 @@ priv fn State.jump(mut s: State, to: Stop, mut cmds: ui.Cmds<Msg>) needs { code.
     if s.stop() is .Some(from) && from != to {
         s.names.back.push(move from)
         s.names.ahead = []
+        s.names.round += 1
     }
     s.go_to_stop(to, mut cmds)
 }
@@ -82,6 +85,7 @@ fn State.travel(mut s: State, back: bool, mut cmds: ui.Cmds<Msg>) needs { code.p
     loop {
         let next = if back { try s.names.back.pop() } else { try s.names.ahead.pop() }
         let .Ok(to) = next else { return }
+        s.names.round += 1
         if from is .Some(here) && here == to { continue }
         if from is .Some(here) { if back { s.names.ahead.push(here.clone()) } else { s.names.back.push(here.clone()) } }
         s.go_to_stop(to, mut cmds)
@@ -128,9 +132,12 @@ priv fn State.is_under(s: State) -> bool {
 /// Asks and hears, once everything else of a message is done.
 fn State.run_names(mut s: State, mut cmds: ui.Cmds<Msg>) needs { code.project.Look, code.definitions.Service } {
     if s.names.root != s.project.root {
-        s.names = Names { root: s.project.root.clone(), said: s.names.said, versions: s.names.versions }
+        let old: view Names = s.names
+        let (said, versions, round) = (old.said, old.versions, old.round + 1)
+        s.names = Names { root: s.project.root.clone(), said, versions, round }
         code.definitions.Service.follow(s.project.root)
     }
+    s.follow_edits()
     if std.mem.replace(mut s.names.asks, false) { s.ask_name(mut cmds) }
     loop {
         let news = std.mem.replace(mut s.names.news, [])
@@ -148,6 +155,7 @@ fn State.run_names(mut s: State, mut cmds: ui.Cmds<Msg>) needs { code.project.Lo
     if s.names.pop.is_open() && s.names.places.is_empty() && !s.is_under() { s.close_names(mut cmds) }
     if s.names.pop.is_open() && s.names.is_new { s.wants = .Some(places_id()) }
     s.note_stop()
+    s.pin_stops()
 }
 /// Another file came to the front in some way, such as with the explorer.
 priv fn State.note_stop(mut s: State) {
@@ -157,12 +165,53 @@ priv fn State.note_stop(mut s: State) {
     if here is .Some(old) && !steps && !(now is .Some(new) && new.path == old.path) {
         s.names.back.push(old.clone())
         s.names.ahead = []
+        s.names.round += 1
     }
     let n = s.names.back.len()
     if n > STOPS { s.names.back = s.names.back[n - STOPS..].to_vec() }
 }
+/// The texts keep the places that Back and Forward go to while they are edited.
+priv fn State.pin_stops(mut s: State) {
+    let n: view Names = s.names
+    for f in mut s.project.files {
+        if !(f.body is .Code) || f.pinned == n.round { continue }
+        let b: view text.Buffer = f.text.buffer
+        let pins: Vec<u64> = []
+        for stop in n.back { if stop.path == f.path { pins.push(stop.byte(b)) } }
+        for stop in n.ahead { if stop.path == f.path { pins.push(stop.byte(b)) } }
+        f.text.set_pins(move pins)
+        f.pinned = n.round
+    }
+}
+/// Hears from the texts where those places are now.
+priv fn State.follow_edits(mut s: State) {
+    for f in mut s.project.files {
+        if f.pinned != s.names.round { continue }
+        let .Some(pins) = f.text.moved_pins() else { continue }
+        let i: u64 = 0
+        for stop in mut s.names.back {
+            if stop.path != f.path { continue }
+            stop.move_to(f.text.buffer, pins[i])
+            i += 1
+        }
+        for stop in mut s.names.ahead {
+            if stop.path != f.path { continue }
+            stop.move_to(f.text.buffer, pins[i])
+            i += 1
+        }
+    }
+}
+priv fn Stop.byte(s: Stop, b: text.Buffer) -> u64 {
+    let line = std.num.min(s.line, b.line_count() - 1)
+    std.num.min(b.line_start(line) + s.col, b.line_end(line))
+}
+priv fn Stop.move_to(mut s: Stop, b: text.Buffer, at: u64) {
+    s.line = b.line_of(at)
+    s.col = at - b.line_start(s.line)
+}
 /// The names of paths have changed, or files are gone.
 fn Names.follow(mut n: Names, to: |str| -> Option<str>) {
+    n.round += 1
     n.back = [Stop { path, ..stop } for stop in n.back if to(stop.path) is .Some(path)]
     n.ahead = [Stop { path, ..stop } for stop in n.ahead if to(stop.path) is .Some(path)]
 }

@@ -30,6 +30,24 @@ fn State.change_of(s: State, line: u64) -> kit.GutterMark {
     if lo < s.changes.len() && s.changes[lo].line == line { s.changes[lo].mark } else { .None }
 }
 
+/// Places to find again after edits, such as those that Back goes to. They take the place of the ones before.
+pub fn State.set_pins(mut s: State, move pins: Vec<u64>) {
+    s.pins = move pins
+    s.pins_moved = false
+}
+/// Where the pins are now, in the same order, if edits moved any since the last call.
+pub fn State.moved_pins(mut s: State) -> Option<Vec<u64>> {
+    if std.mem.replace(mut s.pins_moved, false) { .Some(s.pins.clone()) } else { .None }
+}
+fn State.pins_edited(mut s: State, e: text.LineEdit) {
+    for p in mut s.pins {
+        let at = p
+        if at < e.at { continue }
+        p = if at < e.at + e.cut { e.at + std.num.min(e.put, at - e.at) } else { at - e.cut + e.put }
+        if p != at { s.pins_moved = true }
+    }
+}
+
 /// Moves the marks along with an edit.
 fn State.marks_edited(mut s: State, e: text.LineEdit) {
     let end = e.at + e.cut

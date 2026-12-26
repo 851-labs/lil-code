@@ -14,6 +14,8 @@ struct File {
     encoding: code.project.Encoding = .Utf8
     /// Where the caret goes once it can.
     goal: Option<Stop> = .None
+    /// The `Names.round` whose places in this file the text keeps pinned.
+    pinned: u64 = 0
     disk: Disk = .Same
     /// The person kept a text that the disk doesn't have, so it is unsaved even without an edit.
     kept: bool = false

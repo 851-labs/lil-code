@@ -166,3 +166,32 @@ test "the places follow a file to its new name, and forget one that is gone" {
     n.follow({ path => if path == "a.rs" { .Some("c.rs") } else { .None } })
     assert n.back == [Stop { path: "c.rs", line: 2 }] && n.ahead.is_empty()
 }
+test "back finds a place again after edits above it, and after the file was closed" {
+    let d = coded()
+    ask(mut d, "helper")
+    ask(mut d, "glow")
+    d.say(.Do(.Back))
+    pause(mut d)
+    ask(mut d, "use crate")
+    d.key(.Home)
+    d.key(.Enter)
+    d.kind("fn more() {}")
+    d.key(.Enter)
+    d.say(.Do(.Forward))
+    pause(mut d)
+    assert shown(d) == "src/lamp.rs"
+    d.say(.Do(.Back))
+    d.say(.Do(.Back))
+    pause(mut d)
+    assert at_caret(d) == "src/desk.rs: elper();"
+    d.say(.Do(.Forward))
+    d.say(.Do(.Forward))
+    d.say(.Close("src/desk.rs"))
+    answer(mut d, .Save)
+    d.say(.Do(.Back))
+    pause(mut d)
+    assert at_caret(d) == "src/desk.rs: use crate::lamp;"
+    d.say(.Do(.Back))
+    pause(mut d)
+    assert at_caret(d) == "src/desk.rs: elper();"
+}
