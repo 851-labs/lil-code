@@ -1,0 +1,112 @@
+/// Staging single lines from the large panel, taking them out and discarding them. What is selected there goes, or the
+/// whole change under the pointer's button.
+namespace git.repository.screens
+
+/// What to select once the next patch is here.
+enum After { Nothing, First, Near(u64) }
+
+/// The file whose lines can be taken one by one: a patch of one file that was read to its end.
+fn State.picks_in(s: State) -> Option<(str, bool)> {
+    let .File { path, staged } = s.main.of else { return .None }
+    let is_odd = s.status.files.any({ f => f.path == path && f.conflict is .Some(_) })
+    if is_odd || s.main.cut || s.main.diff.file_count() != 1 { return .None }
+    .Some((path.clone(), staged))
+}
+/// The changed ones among these lines of the patch.
+priv fn State.changed(s: State, lines: [u64]) -> Vec<u64> {
+    let all: view Vec<kit.diff.Line> = s.main.diff.file(0).lines
+    [i for i in lines if i < all.len() && !(all[i].change is .Same)]
+}
+fn State.picked(s: State) -> Vec<u64> {
+    match s.main.diff.lines_picked() { .Some(on) => s.changed(on.lines), .None => [] }
+}
+fn State.lines_of(s: State, lines: Vec<u64>) -> Option<git.repository.Lines> {
+    let (path, is_staged) = s.picks_in()?
+    .Some(git.repository.Lines { path, is_staged, seal: s.main.seal.clone(), lines: lines.clone() })
+}
+/// Selects a whole change. The one after it is selected as a whole, too, once this one is staged.
+fn State.pick_change(mut s: State, to: kit.diff.ToChange, now: u64) {
+    s.main.by_change = s.main.diff.pick_change(to, now)
+}
+/// The key. Without a selection it only selects, so that nobody stages what they didn't see.
+fn State.move_picked(mut s: State, now: u64) needs { git.repository.Stage } {
+    if s.main.waits || s.main.turns {
+        // The person means the line that is next then.
+        if s.main.presses < LATER_MOST { s.main.presses += 1 }
+        return
+    }
+    let lines = s.picked()
+    if lines.is_empty() { s.pick_change(.Here, now) } else { s.move_lines(lines) }
+}
+fn State.move_lines(mut s: State, lines: Vec<u64>) needs { git.repository.Stage } {
+    let some = s.changed(lines)
+    if s.main.waits || s.main.turns || some.is_empty() { return }
+    let .Some(r) = s.repo else { return }
+    let .Some(l) = s.lines_of(some) else { return }
+    if s.waits_for([l.path.clone()]) { return }
+    let ticket = git.repository.Stage.move_lines(r, l)
+    s.expect(ticket, .Did(if l.is_staged { "Unstaged" } else { "Staged" }))
+    s.moves(ticket, !l.is_staged, [l.path.clone()])
+    s.turn(some[0])
+}
+/// The patch is about to be another one.
+fn State.turn(mut s: State, line: u64) {
+    s.main.turns = true
+    s.main.by_range = false
+    s.main.after = .Near(line)
+}
+fn State.ask_lines(mut s: State, lines: Vec<u64>, now: u64, mut cmds: ui.Cmds<Msg>) {
+    let some = s.changed(lines)
+    if some.is_empty() {
+        s.pick_change(.Here, now)
+        return
+    }
+    let .Some(l) = s.lines_of(some) else { return }
+    if l.is_staged || s.main.waits || s.main.turns { return }
+    let at = s.status.files.find_index({ f => f.path == l.path })
+    let is_all = some.len() == s.main.added + s.main.removed
+    // Without any of its lines a new file would be an empty one.
+    let loss: git.repository.Loss = if is_all && at is .Some(i) && s.status.files[i].is_new {
+        .Files([s.status.files[i].clone()])
+    } else { .Lines(l) }
+    s.ask_loss(loss, mut cmds)
+}
+/// Selects again after another patch came, and does what was pressed meanwhile.
+fn State.pick_again(mut s: State, now: u64) needs { git.repository.Stage } {
+    // The patch is from before the change that git is at.
+    if s.main.turns && s.is_changing() { return }
+    s.main.turns = false
+    match std.mem.replace(mut s.main.after, .Nothing) {
+        .Nothing => {}
+        .First => { s.pick_change(.Here, now) }
+        .Near(line) => {
+            let whole = s.main.by_change
+            s.main.diff.pick_near(0, line, now)
+            if whole { s.pick_change(.Here, now) }
+        }
+    }
+    if s.main.presses > 0 {
+        s.main.presses -= 1
+        s.move_lines(s.picked())
+    }
+}
+/// What the keys of the diff itself do. While a range is on, each step adds to it.
+fn State.in_range(mut s: State, move m: kit.diff.Msg) -> kit.diff.Msg {
+    // From here on it goes by lines.
+    if m is .Key(_, _) | .Type(_) | .Press { .. } | .Pick { .. } { s.main.by_change = false }
+    if !s.main.by_range { return m }
+    let shift = ui.Mods { shift: true }
+    let is_down = m is .Key(.Down, _) || m is .Type(words) && words == "j"
+    let is_up = m is .Key(.Up, _) || m is .Type(words) && words == "k"
+    if is_down { .Key(.Down, shift) } else if is_up { .Key(.Up, shift) } else { m }
+}
+/// The buttons on the line under the pointer.
+fn line_actions(of: About) -> Vec<kit.diff.Action> {
+    let .File { staged, .. } = of else { return [] }
+    let turn = kit.diff.Action {
+        id: Act.StageLines.id(), label: if staged { "Unstage" } else { "Stage" }
+        symbol: if staged { .Minus } else { .Plus }, on: .Changed
+    }
+    if staged { return [turn] }
+    [turn, kit.diff.Action { id: Act.DiscardLines.id(), label: "Discard…", symbol: .Trash, on: .Changed }]
+}

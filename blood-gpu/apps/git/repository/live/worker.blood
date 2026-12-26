@@ -106,6 +106,7 @@ priv fn Shop.look_at(mut s: Shop, a: Asked, goes_on: || -> bool) -> git.reposito
         .Patch { of, how } => s.patch(of, how, goes_on)?
         .Stage(paths) => done(s.stage(paths)?)
         .Unstage(paths) => done(s.unstage(paths)?)
+        .MoveLines(lines) => done(s.move_lines(lines)?)
         .Commit { message, how } => done(s.commit(message, how)?)
         .CheckOut(to) => done(s.check_out(to)?)
         .Branch { name, from } => done(s.branch(name, from)?)
@@ -125,6 +126,7 @@ priv fn Shop.lose(mut s: Shop, loss: git.repository.Loss) -> Option<git.reposito
     match loss {
         .Files(files) => .Some(s.discard(files, .All)?)
         .Unstaged(files) => .Some(s.discard(files, .Unstaged)?)
+        .Lines(l) => .Some(s.discard_lines(l)?)
         .Stash(one) => {
             s.ready()?
             s.drop(one.id)?

@@ -37,7 +37,7 @@ fn Shop.keep_versions(mut s: Shop, place: str, items: Vec<Item>)
         from = to
     }
 }
-priv fn Shop.objects(mut s: Shop, how: str, ids: Vec<str>, most: u64) -> Vec<u8>
+fn Shop.objects(mut s: Shop, how: str, ids: Vec<str>, most: u64) -> Vec<u8>
     needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
     let .Some(o) = s.open else { fail fault(.NoRepository) }
     let order = Order {

@@ -29,8 +29,8 @@ test "quitting waits for a change, and goes on by itself" {
     finish(mut d)
     assert is_over(d) && alerts(d) == 0
 }
-test "quitting asks once when a change takes long, and both answers are kept" {
-    for answer in [EndMsg.Wait, EndMsg.Anyway] {
+test "quitting asks once when a change takes long, and does what the answer says" {
+    for quits in [false, true] {
         let d = quitting()
         let round = d.page.inner.rounds
         d.say(.End(.Late(round + 1)))
@@ -38,8 +38,11 @@ test "quitting asks once when a change takes long, and both answers are kept" {
         d.say(.End(.Late(round)))
         d.say(.End(.Late(round)))
         assert !is_over(d) && alerts(d) == 1
-        d.say(.End(answer))
-        assert is_over(d) == (answer is .Anyway)
+        // A yes to an older question doesn't count for this one.
+        d.say(.End(.Anyway(round + 1)))
+        assert !is_over(d)
+        if quits { d.say(.End(.Anyway(round))) }
+        assert is_over(d) == quits
         finish(mut d)
         assert is_over(d)
     }

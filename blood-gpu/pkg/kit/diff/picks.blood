@@ -1,0 +1,114 @@
+/// Selecting changed lines from outside, for an owner with keys of its own, such as those that stage them.
+namespace kit.diff
+
+/// Which run of changed lines to select.
+@derive(Copy, Eq, Show) pub enum ToChange {
+    /// The one with the selected line, or else the first one after it.
+    Here
+    Next, Before
+}
+priv struct Run { file: u64, from: u64, to: u64 }
+
+/// Selects all lines of a change, and brings it into sight. False if there is none.
+pub fn State.pick_change(mut s: State, to: ToChange, now: u64) -> bool {
+    let runs = s.runs()
+    if runs.is_empty() { return false }
+    let (file, lo, hi) = match s.picked {
+        .Some(q) => (q.file, std.num.min(q.anchor, q.head), std.num.max(q.anchor, q.head))
+        .None => s.top_line()
+    }
+    let found: Option<u64> = match to {
+        .Here => runs.find_index({ r => r.file > file || r.file == file && r.to > lo })
+        .Next => runs.find_index({ r => r.file > file || r.file == file && r.from > hi })
+        .Before => {
+            let all = runs.count({ r => r.file < file || r.file == file && r.to <= lo })
+            if all == 0 { .None } else { .Some(all - 1) }
+        }
+    }
+    let n = found ?? if to is .Before { 0 } else { runs.len() - 1 }
+    s.pick(runs[n].file, runs[n].from, runs[n].to - 1, now)
+    true
+}
+/// Selects the changed line at `line` of a file or the next one after it, or else the last one.
+pub fn State.pick_near(mut s: State, file: u64, line: u64, now: u64) {
+    if file >= s.files.len() { return }
+    let at: Option<u64> = .None
+    let lines: view Vec<Line> = s.files[file].file.lines
+    for i in 0..lines.len() {
+        if lines[i].change is .Same { continue }
+        at = .Some(i)
+        if i >= line { break }
+    }
+    if at is .Some(i) { s.pick(file, i, i, now) }
+}
+priv fn State.pick(mut s: State, file: u64, from: u64, to: u64, now: u64) {
+    if !s.files[file].open { s.set_open(file, true) }
+    s.marked = .None
+    s.picked = .Some(Picked { side: s.side_for(from, to, file), file, anchor: from, head: to })
+    for line in [to, from] {
+        let row = s.rows.find_index({ r => r.file.to_u64() == file
+            && (r.line_on(.Old) == .Some(line) || r.line_on(.New) == .Some(line)) })
+        if row is .Some(r) { s.show_row(r, now) }
+    }
+}
+/// Side by side, a selection is in one of the columns: the new one, unless all of it is gone there.
+priv fn State.side_for(s: State, from: u64, to: u64, file: u64) -> Side {
+    if s.options.layout is .Unified { return .Both }
+    let lines: view Vec<Line> = s.files[file].file.lines
+    for i in from..to + 1 { if lines[i].change is .Added { return .New } }
+    .Old
+}
+/// The first line in sight.
+priv fn State.top_line(s: State) -> (u64, u64, u64) {
+    if s.rows.is_empty() { return (0, 0, 0) }
+    for r in s.heights.at(s.held.target())..s.rows.len() {
+        if s.rows[r].line() is .Some(line) { return (s.rows[r].file.to_u64(), line, line) }
+    }
+    (0, 0, 0)
+}
+/// Changed lines without an unchanged one between them, nor any that a patch left out.
+priv fn State.runs(s: State) -> Vec<Run> {
+    let out: Vec<Run> = []
+    for f in 0..s.files.len() {
+        let file: view File = s.files[f].file
+        let begins = true
+        let next: u64 = 0
+        for i in 0..file.lines.len() {
+            while next < file.breaks.len() && file.breaks[next].at <= i {
+                begins = true
+                next += 1
+            }
+            if file.lines[i].change is .Same {
+                begins = true
+                continue
+            }
+            if begins { out.push(Run { file: f, from: i, to: i + 1 }) } else {
+                let last = out.len() - 1
+                out[last].to = i + 1
+            }
+            begins = false
+        }
+    }
+    out
+}
+
+priv fn picked(s: State) -> Vec<u64> {
+    match s.lines_picked() { .Some(all) => all.lines.clone(), .None => [] }
+}
+test "changes are selected one after the other, and a line near a place" {
+    let old = std.text.join(["$n" for n in 0..40], "\n")
+    let new = old.replace("\n3\n", "\nthree\nmore\n").replace("\n30\n", "\n")
+    let s = State.new([File.of_texts("a", old, new)], Options {})
+    assert s.pick_change(.Here, 0) && picked(s) == [3, 4, 5]
+    assert s.pick_change(.Before, 0) && picked(s) == [3, 4, 5]
+    assert s.pick_change(.Next, 0) && picked(s) == [32]
+    assert s.pick_change(.Next, 0) && picked(s) == [32] && s.pick_change(.Before, 0) && picked(s) == [3, 4, 5]
+    s.pick_near(0, 4, 0)
+    assert picked(s) == [4]
+    s.pick_near(0, 6, 0)
+    assert picked(s) == [32] && s.pick_change(.Here, 0) && picked(s) == [32]
+    s.pick_near(0, 99, 0)
+    assert picked(s) == [32]
+    let none = State.new([File.of_texts("a", old, old)], Options {})
+    assert !none.pick_change(.Here, 0) && none.lines_picked() is .None
+}

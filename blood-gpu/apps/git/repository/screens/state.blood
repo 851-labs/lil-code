@@ -58,6 +58,17 @@ struct Main {
     /// Lines that came and went.
     added: u64 = 0
     removed: u64 = 0
+    /// Which patch it is.
+    seal: str = ""
+    /// Lines are on their way to the index or out of the folder, and the patch that shows is from before.
+    turns: bool = false
+    /// So many presses wait for the next patch.
+    presses: u64 = 0
+    after: After = .Nothing
+    /// Each step adds a line to the selection.
+    by_range: bool = false
+    /// A whole change is selected, and not some lines.
+    by_change: bool = false
 }
 /// What an answer is for.
 @derive(Eq) enum Want {
@@ -72,7 +83,7 @@ struct Main {
     ThenCommit
 }
 /// Whether something is different once it is answered.
-fn Want.changes(w: Want) -> bool {
+priv fn Want.changes(w: Want) -> bool {
     match w {
         .Did(_) | .Back(_) | .Emptied(_) | .ThenCommit => true
         .Open | .Status | .Refs | .Commits | .MoreCommits | .Steps | .Stashes | .Alone | .Attic | .Patch | .Log

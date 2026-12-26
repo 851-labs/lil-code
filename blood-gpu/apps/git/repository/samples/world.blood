@@ -10,7 +10,8 @@ struct Named { name: str, at: git.repository.Oid, follows: str = "" }
 struct Shelved { stash: git.repository.Stash, base: Tree, index: Tree, work: Tree }
 /// What `lose` took from the index and the folder.
 struct Aside { place: str, files: Vec<AsideFile> }
-struct AsideFile { path: str, index: Option<str>, work: Option<str> }
+/// `left` is what stayed in the folder when only some lines went.
+struct AsideFile { path: str, index: Option<str>, work: Option<str>, left: Option<str> = .None }
 
 pub struct GitWorld {
     pub repo: git.repository.Repo
@@ -80,7 +81,7 @@ fn all_paths(trees: Vec<Vec<str>>) -> Vec<str> {
 // What other programs do. Nothing asks them, and whoever looks hears of it.
 
 /// Writes a file of the folder, or deletes it.
-fn GitWorld.write(mut w: GitWorld, path: str, text: Option<str>) {
+pub fn GitWorld.write(mut w: GitWorld, path: str, text: Option<str>) {
     w.work.set(path, text)
     w.moved()
 }

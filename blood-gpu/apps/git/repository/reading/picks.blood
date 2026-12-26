@@ -1,0 +1,235 @@
+/// Some lines of a patch, brought to a file or taken away from it. All of it goes by bytes, so that nothing that isn't
+/// text gets lost on the way.
+namespace git.repository.reading
+
+@derive(Copy, Eq, Show) pub enum Sign { Same, Added, Removed }
+/// A line of a patch with where its bytes are, without the sign and the line feed.
+priv struct PatchLine {
+    sign: Sign
+    from: u64
+    to: u64
+    /// The file ends with it, and no line feed follows.
+    is_last: bool = false
+}
+/// One block of changes. Its lines are at `first` and after it. The numbers are those of the first line on each side,
+/// from 0.
+priv struct Block { first: u64, old: u64, new: u64 }
+/// The patch of one file, as `git diff` writes it.
+pub struct FilePatch {
+    priv bytes: Vec<u8>
+    priv lines: Vec<PatchLine> = []
+    priv blocks: Vec<Block> = []
+    /// The mode on a side, and nothing if the file isn't there. Git doesn't say it when nothing but lines changed.
+    pub old_mode: Option<str> = .None
+    pub new_mode: Option<str> = .None
+    pub is_new: bool = false
+    pub is_gone: bool = false
+}
+/// Nothing for a patch of several files, or one that makes no sense.
+pub fn file_patch(move d: Vec<u8>) -> Option<FilePatch> {
+    let p = FilePatch { bytes: [] }
+    let (at, files): (u64, u64) = (0, 0)
+    // How many lines of each side the block still has.
+    let (olds, news): (u64, u64) = (0, 0)
+    while at < d.len() {
+        let end = std.bytes.find_byte(d, at, d.len(), '\n')
+        if end >= d.len() { return .None }
+        let (from, first) = (at, d[at])
+        at = end + 1
+        if first == '\\' {
+            if p.lines.is_empty() { return .None }
+            let last = p.lines.len() - 1
+            p.lines[last].is_last = true
+        } else if olds > 0 || news > 0 {
+            let sign: Sign = match first { ' ' => .Same, '+' => .Added, '-' => .Removed, _ => return .None }
+            if sign != .Added {
+                if olds == 0 { return .None }
+                olds -= 1
+            }
+            if sign != .Removed {
+                if news == 0 { return .None }
+                news -= 1
+            }
+            p.lines.push(PatchLine { sign, from: from + 1, to: end })
+        } else {
+            let words = std.text.from_utf8_lossy(d[from..end])
+            if words.starts_with("diff --git ") {
+                files += 1
+                if files > 1 { return .None }
+            } else if words.starts_with("@@ ") {
+                let parts = words.split(" ")
+                if parts.len() < 4 { return .None }
+                let (old, many) = side_of(parts[1], "-")?
+                let (new, more) = side_of(parts[2], "+")?
+                p.blocks.push(Block { first: p.lines.len(), old, new })
+                olds = many
+                news = more
+            } else {
+                for (start, is_old, is_new) in [
+                    ("old mode ", true, false), ("new mode ", false, true), ("new file mode ", false, true)
+                    ("deleted file mode ", true, false)
+                ] {
+                    if !words.starts_with(start) { continue }
+                    let mode = words[start.len()..].clone()
+                    if is_old { p.old_mode = .Some(mode.clone()) }
+                    if is_new { p.new_mode = .Some(mode) }
+                }
+                if words.starts_with("new file mode ") { p.is_new = true }
+                if words.starts_with("deleted file mode ") { p.is_gone = true }
+                // "index 12ab..34cd 100644" has the mode that both sides have.
+                if words.starts_with("index ") && words.split(" ").len() == 3 {
+                    let mode = words.split(" ")[2].clone()
+                    p.old_mode = .Some(mode.clone())
+                    p.new_mode = .Some(mode)
+                }
+            }
+        }
+    }
+    if olds > 0 || news > 0 || files != 1 { return .None }
+    p.bytes = move d
+    .Some(move p)
+}
+/// "-12,7": the first line, from 0, and how many. A side without lines has the number of the line before.
+priv fn side_of(words: str, sign: str) -> Option<(u64, u64)> {
+    if !words.starts_with(sign) { return .None }
+    let parts = words[1..].clone().split(",")
+    let at = count(parts[0])?
+    let many: u64 = if parts.len() > 1 { count(parts[1])? } else { 1 }
+    if many == 0 { return .Some((at, 0)) }
+    if at == 0 { .None } else { .Some((at - 1, many)) }
+}
+pub fn FilePatch.len(p: FilePatch) -> u64 { p.lines.len() }
+/// Whether a line came or went.
+pub fn FilePatch.is_change(p: FilePatch, i: u64) -> bool { p.lines[i].sign != .Same }
+/// How many lines came or went.
+pub fn FilePatch.changes(p: FilePatch) -> u64 { p.lines.count({ l => l.sign != .Same }) }
+
+/// Whose bytes the lines go to.
+@derive(Copy, Eq, Show) pub enum Way {
+    /// To the old side: what was added comes, and what was removed goes.
+    Forth
+    /// To the new side: the other way around.
+    Back
+}
+/// The file `base` with the changes of the picked lines, which are counted from the first line of the patch. Nothing if
+/// `base` isn't what the patch says. Lines that come to it end as those that it has.
+pub fn FilePatch.brought(p: FilePatch, base: [u8], picked: [u64], way: Way) -> Option<Vec<u8>> {
+    let (out, ends) = p.brought_with(base, picked, way, .AsInPatch)?
+    if ends is .AsInPatch { return .Some(out) }
+    let (out, _) = p.brought_with(base, picked, way, ends)?
+    .Some(out)
+}
+/// How lines end in the file. Git can have been told to write those of Windows and to leave them out of its patches.
+@derive(Copy, Eq) priv enum Ends { AsInPatch, Windows }
+/// Also says which ends the lines have that the patch knows.
+priv fn FilePatch.brought_with(
+    p: FilePatch, base: [u8], picked: [u64], way: Way, ends: Ends
+) -> Option<(Vec<u8>, Ends)> {
+    let is_picked = Vec.filled<bool>(p.lines.len(), false)
+    for i in picked {
+        if i >= p.lines.len() { return .None }
+        is_picked[i] = true
+    }
+    let out = std.bytes.Bytes.with_capacity(base.len() + 64)
+    // Where the next line of the base begins, and its number.
+    let (at, number): (u64, u64) = (0, 0)
+    let found: Ends = .AsInPatch
+    for b in 0..p.blocks.len() {
+        let block: view Block = p.blocks[b]
+        let until = if b + 1 < p.blocks.len() { p.blocks[b + 1].first } else { p.lines.len() }
+        let start = if way == .Forth { block.old } else { block.new }
+        while number < start {
+            if at >= base.len() { return .None }
+            let end = line_end(base, at)
+            add_line(mut out, base[at..end], ends)
+            at = end
+            number += 1
+        }
+        for i in block.first..until {
+            let l: view PatchLine = p.lines[i]
+            let words = p.bytes[l.from..l.to]
+            let comes = if way == .Forth { l.sign == .Added } else { l.sign == .Removed }
+            if comes {
+                if !is_picked[i] { continue }
+                add_line(mut out, words, ends)
+                if l.is_last { continue }
+                if ends is .Windows { out.push_byte('\r') }
+                out.push_byte('\n')
+                continue
+            }
+            if at >= base.len() { return .None }
+            let end = line_end(base, at)
+            let one = base[at..end]
+            if !is_line(one, words, l.is_last) { return .None }
+            if one.len() == words.len() + 2 { found = .Windows }
+            if l.sign == .Same || !is_picked[i] { add_line(mut out, one, ends) }
+            at = end
+            number += 1
+        }
+    }
+    if at < base.len() { add_line(mut out, base[at..], ends) }
+    .Some((out.into_vec(), found))
+}
+priv fn line_end(d: [u8], at: u64) -> u64 { std.num.min(d.len(), std.bytes.find_byte(d, at, d.len(), '\n') + 1) }
+/// The last line that a file had gets a line feed when others come after it.
+priv fn add_line(mut out: std.bytes.Bytes, line: [u8], ends: Ends) {
+    if out.len() > 0 && out.view_of()[out.len() - 1] != '\n' {
+        if ends is .Windows { out.push_byte('\r') }
+        out.push_byte('\n')
+    }
+    out.push_bytes(line)
+}
+priv fn is_line(line: [u8], words: [u8], is_last: bool) -> bool {
+    let bare = if line.ends_with(['\n']) { line[..line.len() - 1] } else { line }
+    if is_last == (bare.len() < line.len()) { return false }
+    bare == words || bare.len() == words.len() + 1 && bare[bare.len() - 1] == '\r' && bare[..words.len()] == words
+}
+
+priv fn bytes(text: str) -> Vec<u8> { std.bytes.of_str(text) }
+priv const HEAD: str = "diff --git a/x b/x\nindex 11..22 100644\n--- a/x\n+++ b/x\n"
+priv fn brought(patch: str, base: str, picked: [u64], way: Way) -> str {
+    let .Some(p) = file_patch(bytes("$HEAD$patch")) else { return "no patch" }
+    let .Some(out) = p.brought(bytes(base), picked, way) else { return "another file" }
+    std.text.from_utf8_lossy(out)
+}
+test "only the picked lines come or go" {
+    let patch = "@@ -1,3 +1,4 @@ fn x\n a\n-b\n+B\n+C\n d\n"
+    let (old, new) = ("a\nb\nd\ne\n", "a\nB\nC\nd\ne\n")
+    assert brought(patch, old, [1, 2, 3], .Forth) == new && brought(patch, new, [1, 2, 3], .Back) == old
+    assert brought(patch, old, [1], .Forth) == "a\nd\ne\n" && brought(patch, old, [3], .Forth) == "a\nb\nC\nd\ne\n"
+    assert brought(patch, new, [1], .Back) == "a\nb\nB\nC\nd\ne\n" && brought(patch, new, [2], .Back) == "a\nC\nd\ne\n"
+    // The one that didn't change says nothing, and one that isn't there is no answer.
+    assert brought(patch, old, [0, 4], .Forth) == old && brought(patch, old, [5], .Forth) == "another file"
+}
+test "a file that isn't what the patch says is left alone" {
+    let patch = "@@ -2,2 +2,2 @@\n b\n-c\n+C\n"
+    for other in ["a\nb\n", "a\nx\nc\n", "", "b\nc\n", "a\nb\nc"] {
+        assert brought(patch, other, [1, 2], .Forth) == "another file"
+    }
+}
+test "the last line without a line feed, and line ends of Windows" {
+    let patch = "@@ -1 +1,2 @@\n-a\n\\ No newline at end of file\n+a\n+b\n\\ No newline at end of file\n"
+    assert brought(patch, "a", [0, 1, 2], .Forth) == "a\nb" && brought(patch, "a", [2], .Forth) == "a\nb"
+    assert brought(patch, "a\nb", [0, 1, 2], .Back) == "a" && brought(patch, "a\nb", [2], .Back) == "a\n"
+    let patch = "@@ -1,2 +1,2 @@\n a\n-b\n+c\n"
+    assert brought(patch, "a\r\nc\r\n", [1, 2], .Back) == "a\r\nb\r\n"
+    let patch = "@@ -1,2 +1,2 @@\n x\n-a\n\\ No newline at end of file\n+b\n"
+    assert brought(patch, "x\r\nb\r\n", [1], .Back) == "x\r\na\r\nb\r\n"
+    let patch = "@@ -2 +2 @@\n-b\n+c\r\n"
+    assert brought(patch, "a\r\nc\r\n", [0, 1], .Back) == "a\r\nb\n"
+    let patch = "@@ -1,2 +1 @@\n-a\n b\n"
+    assert brought(patch, "b\r\n", [0], .Back) == "a\r\nb\r\n"
+}
+test "files that come and go" {
+    let new = "@@ -0,0 +1,2 @@\n+a\n+b\n"
+    assert brought(new, "", [1], .Forth) == "b\n" && brought(new, "a\nb\n", [0], .Back) == "b\n"
+    let gone = "@@ -1,2 +0,0 @@\n-a\n-b\n"
+    assert brought(gone, "", [0], .Back) == "a\n" && brought(gone, "a\nb\n", [0], .Forth) == "b\n"
+}
+test "a patch that makes no sense is none" {
+    for wrong in ["@@ -1,2 +1 @@\n a\n", "@@ -1 +1 @@\n?a\n", "@@ -x +1 @@\n a\n", "@@ -1 +1 @@\n-a\n+b", HEAD.clone()] {
+        assert file_patch(bytes("$HEAD$wrong")) is .None
+    }
+    let p = file_patch(bytes("diff --git a/x b/x\nnew file mode 100755\nindex 0..1\n--- /dev/null\n+++ b/x\n@@ -0,0 +1 @@\n+a\n"))
+    assert p is .Some(one) && one.is_new && one.new_mode == .Some("100755") && one.old_mode is .None && one.len() == 1
+}

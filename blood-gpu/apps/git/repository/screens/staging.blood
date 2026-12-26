@@ -13,7 +13,7 @@ struct Moving {
 /// A press that waits for a fresh list.
 enum Later { Stage(Vec<str>), Commit }
 /// More presses than this say nothing any more.
-priv const LATER_MOST: u64 = 8
+const LATER_MOST: u64 = 8
 
 /// The paths of files, with the old names of those that have another one now.
 fn paths_of(files: Vec<git.repository.Change>) -> Vec<str> {
@@ -24,7 +24,7 @@ fn paths_of(files: Vec<git.repository.Change>) -> Vec<str> {
     }
     out
 }
-priv fn State.waits_for(s: State, paths: Vec<str>) -> bool {
+fn State.waits_for(s: State, paths: Vec<str>) -> bool {
     s.moving.any({ m => paths.any({ p => m.paths.contains(p) }) }) || !s.later.is_empty()
 }
 priv fn State.put_off(mut s: State, move what: Later) { if s.later.len() < LATER_MOST { s.later.push(move what) } }
@@ -50,6 +50,9 @@ priv fn State.move_files(mut s: State, files: Vec<git.repository.Change>) needs 
     let paths = if stages { waiting } else { paths_of(files) }
     let ticket = if stages { git.repository.Stage.stage(r, paths) } else { git.repository.Stage.unstage(r, paths) }
     s.expect(ticket, .Did(if stages { "Staged" } else { "Unstaged" }))
+    s.moves(ticket, stages, paths)
+}
+fn State.moves(mut s: State, ticket: core.Ticket, stages: bool, paths: Vec<str>) {
     let all: Set<str> = Set.new()
     for p in paths { let _ = all.insert(p.clone()) }
     s.moving.push(Moving { ticket, stages, paths: move all })

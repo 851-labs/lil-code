@@ -9,6 +9,8 @@ namespace git.repository
     Files(Vec<Change>)
     /// Only what isn't staged.
     Unstaged(Vec<Change>)
+    /// Changed lines that aren't staged.
+    Lines(Lines)
     Stash(Stash)
     /// `alone` is how many commits no other name leads to.
     Branch { branch: Branch, alone: u64 }
@@ -38,6 +40,10 @@ pub fn Loss.words(l: Loss) -> LossWords {
     match l {
         .Files(files) => file_words(files, "", "Discard Changes")
         .Unstaged(files) => file_words(files, " What is staged stays.", "Discard Unstaged")
+        .Lines(l) => LossWords {
+            title: "Do you want to discard ${wording.counted(l.lines.len(), "changed line")} in “${l.path}”?", text: BACK.clone()
+            yes: "Discard"
+        }
         .Stash(s) => LossWords {
             title: "Do you want to drop the stash “${s.title}”?", text: "Its changes are nowhere else. $BACK", yes: "Drop"
         }

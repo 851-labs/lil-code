@@ -32,6 +32,9 @@ pub service Look {
 pub service Stage {
     fn stage(at: Repo, paths: Vec<str>) -> core.Ticket
     fn unstage(at: Repo, paths: Vec<str>) -> core.Ticket
+    /// Stages lines of a patch, or takes them out if it is one of what is staged. Nothing happens if that patch isn't
+    /// what git says now.
+    fn move_lines(at: Repo, lines: Lines) -> core.Ticket
 }
 /// Adds commits. An amended one takes the place of the last, which the reflog still has.
 pub service Record {
@@ -77,6 +80,22 @@ pub service News {
     pub context: u32 = 3
     pub ignores_space: bool = false
 }
+/// Changed lines of a patch that the person saw, of a file with changes in the index or in the folder.
+@derive(Eq) pub struct Lines {
+    pub path: str
+    pub is_staged: bool
+    pub how: PatchHow = PatchHow {}
+    pub seal: str
+    /// Counted from the first line of the patch, without its headers.
+    pub lines: Vec<u64>
+}
+pub fn seal_of(bytes: [u8]) -> str {
+    let out = ""
+    for b in std.hash.blake3(bytes)[0..16] {
+        for digit in [b >> 4, b & 15] { out.push("0123456789abcdef"[digit.to_u64()..digit.to_u64() + 1]) }
+    }
+    out
+}
 @derive(Eq) pub struct Message { pub title: str, pub body: str = "" }
 pub fn Message.whole(m: Message) -> str {
     let body = m.body.trim()
@@ -98,8 +117,9 @@ pub const PAGE: u64 = 300
     Stashes(Vec<Stash>)
     Alone { branch: Branch, count: u64 }
     Attic(Attic)
-    /// As `git diff` writes it. `cut` when it was too long to read to the end.
-    Patch { text: str, cut: bool }
+    /// As `git diff` writes it. `cut` when it was too long to read to the end. `seal` tells whether a later one is the
+    /// same to the last byte.
+    Patch { text: str, cut: bool, seal: str }
     Done { kept: Option<Kept> }
     Failed(Fault)
     /// News: something in it is different now, by us or by another program.

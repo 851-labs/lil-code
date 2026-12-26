@@ -16,6 +16,7 @@ fn lost_words(l: git.repository.Loss) -> str {
         .Files(files) | .Unstaged(files) => if files.len() == 1 {
             "Discarded the changes in “${name_of(files[0].path)}”"
         } else { "Discarded the changes in ${files.len()} files" }
+        .Lines(l) => "Discarded ${wording.counted(l.lines.len(), "changed line")} in “${name_of(l.path)}”"
         .Stash(s) => "Dropped “${s.title}”", .Branch { branch, .. } => "Deleted the branch “${branch.name}”"
         .Tag(t) => "Deleted the tag “${t.name}”"
         .Attic(_) => "Deleted the kept files"

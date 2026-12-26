@@ -38,7 +38,7 @@ test "a diff without an end stops after a whole line, and says so" {
         let shop = c.shop()?
         let _ = shop.open(c.repo, { => true })?
         let _ = shop.status({ => true })?
-        let .Patch { text, cut } = shop.patch(.Unstaged("long.txt"), .{}, { => true })? else {
+        let .Patch { text, cut, .. } = shop.patch(.Unstaged("long.txt"), .{}, { => true })? else {
             assert false
             return
         }

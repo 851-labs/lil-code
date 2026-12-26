@@ -9,7 +9,8 @@ struct Ending { round: u64, asked: bool = false }
 @derive(Copy) enum EndMsg {
     /// This round of waiting takes too long.
     Late(u64)
-    Anyway, Wait
+    /// The answer to the alert of this round.
+    Anyway(u64)
 }
 
 fn State.quit(mut s: State, mut cmds: ui.Cmds<Msg>) needs { git.repository.Look } {
@@ -38,15 +39,14 @@ fn State.on_end(mut s: State, m: EndMsg, mut cmds: ui.Cmds<Msg>) needs { git.rep
             s.ending = .Some(Ending { round, asked: true })
             let text = "If you quit now, git finishes the step that it is at, and nothing after it. You see how it ended when you open the repository again."
             let a = ui.Alert.new<Msg>("Git is still at work. Do you want to wait?", text)
-            a.button("Wait", .Normal, .End(.Wait))
-            a.button("Quit Anyway", .Destructive, .End(.Anyway))
+            // It quits by itself once git is done, unless the person goes on working. Quitting again asks again.
+            a.cancel("Wait")
+            a.button("Quit Anyway", .Destructive, .End(.Anyway(round)))
             cmds.alert(move a)
         }
-        .Anyway => {
+        .Anyway(round) => if e.round == round {
             s.anyway = true
             s.quit(mut cmds)
         }
-        // It quits by itself once git is done, unless the person goes on working. Quitting again asks again.
-        .Wait => {}
     }
 }

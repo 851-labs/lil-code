@@ -138,7 +138,7 @@ fn save_file(
 /// Writes a file where nothing is. A file that turns up meanwhile stays as it is.
 fn create_file(
     root: str, path: str, contents: code.project.Contents
-) -> code.project.Stamp needs { std.sys.Fs, Disk } fails { code.project.Fault } {
+) -> code.project.Stamp needs { std.sys.Fs, disk.Calls } fails { code.project.Fault } {
     if path.is_empty() || !code.project.is_inside(path) { fail code.project.Fault.Outside }
     let folder = locate(root, code.project.folder_of(path))?
     let real = std.path.join(folder, code.project.name_of(path))
@@ -165,7 +165,7 @@ priv fn is_still(real: str, stamp: code.project.Stamp) -> bool needs { std.sys.F
 /// Writes a new version in `folder`, with the permissions of `old`, and returns where.
 priv fn write_part(
     folder: str, old: Option<str>, bytes: [u8]
-) -> str needs { std.sys.Fs, Disk } fails { code.project.Fault } {
+) -> str needs { std.sys.Fs, disk.Calls } fails { code.project.Fault } {
     // What the user's mask leaves of these is what a new file has. An old one can be private until its own are copied.
     let mode: u32 = if old is .None { 0x1b6 } else { 0x180 }
     // One that is there already is left from a crash, and can hold the only copy of something.
@@ -178,14 +178,13 @@ priv fn write_part(
                 fail fault_of(e.kind)
             }
         }
-        let written = try {
-            std.sys.Fs.write_all(fd, bytes)?
-            if old is .Some(real) {
-                let code = Disk.copy_facts(real, part)
-                if code != 0 { fail std.sys.io(.Other { code }, part) }
-            }
-            std.sys.Fs.sync(fd, .Stable)?
+        let written = try std.sys.Fs.write_all(fd, bytes)
+        if old is .Some(real) && written is .Ok(_) && (try disk.copy_facts(real, part)) is .Err(why) {
+            std.sys.Fs.close_quiet(move fd)
+            drop_part(part)
+            fail fault_of_refusal(why)
         }
+        if written is .Ok(_) { written = try std.sys.Fs.sync(fd, .Stable) }
         let closed = try std.sys.Fs.close(move fd)
         if written is .Err(e) {
             drop_part(part)

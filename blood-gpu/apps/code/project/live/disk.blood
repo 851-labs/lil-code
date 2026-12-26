@@ -3,7 +3,6 @@ namespace code.project.live
 
 pub shareable extern service Disk {
     fn can_write(path: [u8]) -> i32 = "project_can_write"
-    fn copy_facts(old: [u8], new: [u8]) -> i32 = "project_copy_facts"
     fn reveal(path: [u8]) = "project_reveal"
     fn picture_size(bytes: [u8], mut size: [u32]) -> bool = "project_picture_size"
 }

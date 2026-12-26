@@ -24,7 +24,7 @@ fn Shop.attic(s: Shop) -> git.repository.Attic needs { std.sys.Fs } fails { git.
             // Trouble halfway can have left it out.
             if on_disk(folder)? is .None { continue }
             for f in listed(folder)? {
-                if part != "since" { let _ = files.insert(f.name.clone()) }
+                if part == "files" || part == "staged" { let _ = files.insert(f.name.clone()) }
                 out.bytes += (std.sys.Fs.stat("$folder/${f.name}") ?? fail unread(folder)).len
             }
         }

@@ -60,7 +60,10 @@ pub layer MockLook(held: view Mutex<GitWorld>): git.repository.Look {
     }
     fn patch(at: git.repository.Repo, of: git.repository.Sight, how: git.repository.PatchHow) -> core.Ticket {
         held.with { mut w => match w.patch(of, how) {
-            .Some(text) => w.shows(.Patch { text, cut: false })
+            .Some(text) => {
+                let seal = git.repository.seal_of(text)
+                w.shows(.Patch { text, cut: false, seal })
+            }
             .None => w.fails(.Missing)
         } }
     }
@@ -69,6 +72,9 @@ pub layer MockLook(held: view Mutex<GitWorld>): git.repository.Look {
 pub layer MockStage(held: view Mutex<GitWorld>): git.repository.Stage {
     fn stage(at: git.repository.Repo, paths: Vec<str>) -> core.Ticket { held.with { mut w => w.stage(paths) } }
     fn unstage(at: git.repository.Repo, paths: Vec<str>) -> core.Ticket { held.with { mut w => w.unstage(paths) } }
+    fn move_lines(at: git.repository.Repo, lines: git.repository.Lines) -> core.Ticket {
+        held.with { mut w => w.move_lines(lines) }
+    }
 }
 pub layer MockRecord(held: view Mutex<GitWorld>): git.repository.Record {
     fn commit(at: git.repository.Repo, message: git.repository.Message, how: git.repository.CommitHow) -> core.Ticket {

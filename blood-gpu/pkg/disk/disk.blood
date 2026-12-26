@@ -6,6 +6,7 @@ pub shareable extern service Calls {
     fn rename(from: [u8], to: [u8], id: [u64]) -> i32 = "disk_rename"
     fn trash(path: [u8], id: [u64], mut place: [u8], mut length: [u64]) -> i32 = "disk_trash"
     fn id(path: [u8], mut id: [u64]) -> i32 = "disk_id"
+    fn copy_facts(from: [u8], to: [u8]) -> i32 = "disk_copy_facts"
     fn watch_new() -> u64 = "disk_watch_new"
     fn watch_open(watch: u64, roots: [u8], seconds: f64) -> bool = "disk_watch_open"
     fn watch_close(watch: u64) = "disk_watch_close"
@@ -48,6 +49,8 @@ pub fn rename_only(only: Only, from: str, to: str) needs { Calls } fails { Refus
 pub fn Only.words(o: Only) -> Vec<u64> {
     match o { .Any => [], .File { volume, number } => [volume, number] }
 }
+/// Gives a file the permissions and the extended attributes of another, for a new version that takes its place.
+pub fn copy_facts(from: str, to: str) needs { Calls } fails { Refusal } { check(Calls.copy_facts(from, to))? }
 /// Which file is at this path, with no link in it.
 pub fn only_at(path: str) -> Only needs { Calls } fails { Refusal } {
     let id: [u64; 2] = [0u64; 2]

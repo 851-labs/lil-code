@@ -1,5 +1,6 @@
 // Changes of a disk that need the Mac's own calls, for `disk.blood`.
 #include <Foundation/Foundation.h>
+#include <copyfile.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -187,5 +188,20 @@ int32_t disk_trash(const uint8_t *path, size_t length, const uint64_t *id, size_
         used[0] = size <= room ? size : 0;
         memcpy(place, text, used[0]);
         return 0;
+    }
+}
+
+// Gives `to` the permissions and the extended attributes of `from`. 0, or what went wrong. The date of the last change
+// comes along with the permissions, so it is set to now again: `make` and others go by it.
+int32_t disk_copy_facts(const uint8_t *from, size_t from_length, const uint8_t *to, size_t to_length) {
+    @autoreleasepool {
+        NSString *old = text_of(from, from_length);
+        NSString *new = text_of(to, to_length);
+        if (!old || !new) return EINVAL;
+        int done = copyfile(old.UTF8String, new.UTF8String, NULL,
+                        COPYFILE_SECURITY | COPYFILE_XATTR);
+        if (done != 0) return errno;
+        struct timespec times[2] = {{.tv_nsec = UTIME_OMIT}, {.tv_nsec = UTIME_NOW}};
+        return utimensat(AT_FDCWD, new.UTF8String, times, 0) == 0 ? 0 : errno;
     }
 }

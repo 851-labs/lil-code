@@ -1,0 +1,100 @@
+/// Single lines and whole changes from the large panel.
+namespace git.repository.screens
+
+/// The block with a file that has two changes, and the keyboard in its patch: line 1 became two others, and 20 is gone.
+priv fn picking() -> kit.testing.Desk<Page, Msg> {
+    let d = opened()
+    let old = std.text.join(["line $n" for n in 0..30], "\n")
+    d.page.world.write("a.txt", .Some("$old\n"))
+    run(mut d, .Refresh)
+    choose(mut d, "a.txt")
+    run(mut d, .Stage)
+    let new = old.replace("line 1\n", "one\nmore\n").replace("line 20\n", "")
+    d.page.world.write("a.txt", .Some("$new\n"))
+    run(mut d, .Refresh)
+    d.page.inner.sees_staged = false
+    d.say(.Go(.Files))
+    choose(mut d, "a.txt")
+    d.frames(6)
+    run(mut d, .Enter)
+    d
+}
+/// The lines that are selected, without the signs.
+priv fn picked(d: kit.testing.Desk<Page, Msg>) -> Vec<str> {
+    let lines: view Vec<kit.diff.Line> = d.page.inner.main.diff.file(0).lines
+    [lines[i].text.clone() for i in d.page.inner.picked()]
+}
+
+test "the first change is selected on the way in, and Space stages it and goes on to the next" {
+    let d = picking()
+    assert d.page.inner.front == .Main && picked(d) == ["line 1", "one", "more"]
+    run(mut d, .StageLines)
+    let now = d.page.world.read("a.txt") ?? ""
+    assert now.contains("more") && d.page.inner.main.of == .File { path: "a.txt", staged: false }
+    assert d.page.inner.main.added == 0 && d.page.inner.main.removed == 1 && picked(d) == ["line 20"]
+    // The last one leaves nothing, and what is staged shows. Nothing is selected in it, so no key takes it out again.
+    run(mut d, .StageLines)
+    assert d.page.inner.main.of == .File { path: "a.txt", staged: true } && picked(d).is_empty()
+}
+test "after a whole change comes the next whole one, and after a line the next line" {
+    for whole in [true, false] {
+        let d = picking()
+        let more = (d.page.world.read("a.txt") ?? "").replace("line 25\n", "x\ny\n")
+        d.page.world.write("a.txt", .Some(more))
+        run(mut d, .Refresh)
+        run(mut d, .NextChange)
+        if !whole {
+            d.say(.Diff(.Type("k")))
+            d.say(.Diff(.Type("j")))
+        }
+        assert picked(d) == ["line 20"]
+        run(mut d, .StageLines)
+        assert picked(d) == if whole { ["line 25", "x", "y"] } else { ["line 25"] }
+    }
+}
+test "single lines, ranges and whole changes are selected by keys" {
+    let d = picking()
+    d.say(.Diff(.Type("j")))
+    let one = picked(d)
+    assert one.len() <= 1
+    run(mut d, .WholeChange)
+    assert picked(d).len() == 3 || picked(d) == ["line 20"]
+    run(mut d, .PreviousChange)
+    run(mut d, .PreviousChange)
+    run(mut d, .NextChange)
+    assert picked(d) == ["line 20"]
+    run(mut d, .Range)
+    d.say(.Diff(.Type("k")))
+    d.say(.Diff(.Type("k")))
+    let on = d.page.inner.main.diff.lines_picked()
+    assert on is .Some(all) && all.lines.len() == 3 && picked(d) == ["line 20"]
+    // Escape ends the range first, and only then leaves the panel.
+    run(mut d, .Back)
+    assert !d.page.inner.main.by_range && d.page.inner.front == .Main
+    run(mut d, .Back)
+    assert d.page.inner.front == .Files
+}
+test "two quick presses stage two changes, and none is taken from a patch that is from before" {
+    let d = picking()
+    let press = Msg.Run(Act.StageLines.id())
+    d.page.before = [press.clone()]
+    d.say(press)
+    d.frames(6)
+    assert d.page.inner.main.of == .File { path: "a.txt", staged: true }
+    assert !change(d, "a.txt").has_unstaged()
+}
+test "lines are discarded only by an alert that counts them, and come back" {
+    let d = picking()
+    let before = d.page.world.read("a.txt")
+    run(mut d, .DiscardLines)
+    assert d.page.world.read("a.txt") == before && d.scene.menus.dialogs.len() == 1
+    let l = d.page.inner.lines_of(d.page.inner.picked())
+    let .Some(lines) = l else { assert false }
+    d.say(.Lose(git.repository.Doomed.of(.Lines(lines.clone()))))
+    d.frames(6)
+    let now = d.page.world.read("a.txt") ?? ""
+    assert now.contains("line 1\n") && !now.contains("more") && !now.contains("line 20\n")
+    bring_back(mut d)
+    d.frames(6)
+    assert d.page.world.read("a.txt") == before
+}

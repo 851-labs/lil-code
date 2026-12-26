@@ -53,12 +53,12 @@ fn opened() -> kit.testing.Desk<Page, Msg> {
     d.frames(6)
     d
 }
-priv fn run(mut d: kit.testing.Desk<Page, Msg>, a: Act) {
+fn run(mut d: kit.testing.Desk<Page, Msg>, a: Act) {
     d.say(.Run(a.id()))
     d.frames(6)
 }
 /// Goes down to the file with this path.
-priv fn choose(mut d: kit.testing.Desk<Page, Msg>, path: str) {
+fn choose(mut d: kit.testing.Desk<Page, Msg>, path: str) {
     for _ in 0..20 {
         if d.page.inner.file() is .Some(f) && f.path == path { return }
         run(mut d, .Down)
@@ -66,11 +66,11 @@ priv fn choose(mut d: kit.testing.Desk<Page, Msg>, path: str) {
     assert false
 }
 /// The answer to the alert about what was given up last.
-priv fn bring_back(mut d: kit.testing.Desk<Page, Msg>) {
+fn bring_back(mut d: kit.testing.Desk<Page, Msg>) {
     let kept: view Vec<Lost> = d.page.inner.kept
     d.say(.BringBack(kept[kept.len() - 1].kept.clone()))
 }
-priv fn change(d: kit.testing.Desk<Page, Msg>, path: str) -> git.repository.Change {
+fn change(d: kit.testing.Desk<Page, Msg>, path: str) -> git.repository.Change {
     let all: view Vec<git.repository.Change> = d.page.inner.status.files
     all[all.find_index({ f => f.path == path }) ?? 99].clone()
 }

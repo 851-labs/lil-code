@@ -32,6 +32,8 @@ fn State.can(s: State, a: Act) -> bool {
         .Filter | .Down | .Up => tab is .Some(_), .Enter => !(s.front is .Main) || s.is_on(.Log)
         .Back => s.front is .Main || tab is .Some(t) && !s.lists[index(t)].filter.is_empty()
         .OtherSide => s.has_two_sides()
+        .StageLines | .WholeChange | .NextChange | .PreviousChange | .Range => s.picks_in() is .Some(_)
+        .DiscardLines => s.picks_in() is .Some((_, false))
         .ToStatus | .ToFiles | .ToBranches | .ToCommits | .ToStash | .ToMain | .NextPanel | .PreviousPanel | .Refresh
             | .Log | .NewBranch | .SideBySide | .Wrap => true
     }
@@ -58,7 +60,8 @@ priv fn State.command(s: State, a: Act) -> kit.commands.Command {
     let c = plain(a)
     c.available = s.can(a)
     c.title = s.titled(a)
-    c.checked = a is .Log && s.log_on || a is .SideBySide && s.split || a is .Wrap && s.wraps
+    c.checked = a is .Range && s.main.by_range || a is .Log && s.log_on
+        || a is .SideBySide && s.split || a is .Wrap && s.wraps
     c
 }
 /// The title as it is now. It says what exactly it is about.
@@ -77,23 +80,27 @@ fn State.titled(s: State, a: Act) -> str {
         }
         .CheckOut => if s.tab() == .Some(.Local) && s.branch() is .Some(b) { "Check Out “${b.name}”" } else { title }
         .Undo => if s.kept.is_empty() { title } else { "Undo: ${s.kept[s.kept.len() - 1].title}…" }
+        .StageLines => if s.main.of is .File { staged: true, .. } { "Unstage Lines" } else { title }
         .OtherSide => if s.main.of is .File { staged: true, .. } { "Show Unstaged Changes" }
             else { "Show Staged Changes" }
         .ToStatus | .ToFiles | .ToBranches | .ToCommits | .ToStash | .ToMain | .NextPanel | .PreviousPanel | .NextTab
             | .PreviousTab | .Down | .Up | .Enter | .Back | .Filter | .Refresh | .StashAll | .Log | .Commit | .Amend
             | .Discard | .NewBranch | .RenameBranch | .Delete | .NewTag | .CopyId | .Apply | .Pop | .Drop | .SideBySide
-            | .Wrap => title
+            | .Wrap | .DiscardLines | .WholeChange | .NextChange | .PreviousChange | .Range => title
     }
 }
 priv fn Act.symbol(a: Act) -> kit.Symbol {
     match a {
-        .Stage | .StageAll => .Plus, .Commit | .Amend => .Checkmark, .Discard | .Delete | .Drop | .EmptyAttic => .Trash
+        .Stage | .StageAll | .StageLines => .Plus, .Commit | .Amend => .Checkmark
+        .Discard | .Delete | .Drop | .EmptyAttic | .DiscardLines => .Trash
         .CheckOut => .ArrowTurnDownLeft, .NewBranch | .ToBranches => .ArrowTriangleBranch, .RenameBranch => .Pencil
         .NewTag => .Tag, .CopyId => .DocOnDoc, .StashAll | .Apply | .Pop | .ToStash => .Archivebox
         .Undo => .ArrowUturnBackward, .Filter => .Magnifyingglass, .Refresh => .ArrowClockwise, .Log => .Terminal
         .SideBySide => .RectangleSplit2x1, .Wrap => .TextAlignleft, .ToFiles => .Doc, .ToCommits => .Clock
         .ToStatus => .InfoCircle, .ToMain => .DocText, .NextPanel | .Enter | .NextTab => .ChevronRight
-        .PreviousPanel | .PreviousTab | .Back => .ChevronBackward, .Down => .ArrowDown, .Up => .ArrowUp
+        .PreviousPanel | .PreviousTab | .Back => .ChevronBackward
+        .Down | .NextChange => .ArrowDown, .Up | .PreviousChange => .ArrowUp
+        .WholeChange | .Range => .SelectionPinInOut
         .OtherSide => .Plusminus
     }
 }
@@ -103,7 +110,7 @@ priv fn menus() -> Vec<block.Menu> {
     [
         block.Menu { title: "Changes", entries: [
             does(.Stage), does(.StageAll), .Line, does(.Commit), does(.Amend), .Line, does(.StashAll), does(.Discard)
-            does(.EmptyAttic)
+            .Line, does(.StageLines), does(.DiscardLines), .Line, does(.EmptyAttic)
         ] }
         block.Menu { title: "Branch", entries: [
             does(.CheckOut), .Line, does(.NewBranch), does(.RenameBranch), does(.NewTag), does(.CopyId), .Line

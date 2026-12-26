@@ -22,7 +22,7 @@ fn Shop.ready(mut s: Shop)
     needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
     let .Some(o) = s.open else { fail fault(.NoRepository) }
     let places = o.places.clone()
-    if s.find(places.root, { => true })? != places { fail fault(.NoRepository) }
+    if s.find(places.root, { => true })? != places { fail fault(.NoRepository, REPLACED) }
 }
 /// Runs git to its end, whoever waits for it. Git finds the repository from its folder as in a terminal: hooks would
 /// inherit a GIT_DIR. `told` is what the log shows instead of `words`.

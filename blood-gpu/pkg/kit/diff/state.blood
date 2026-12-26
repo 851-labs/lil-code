@@ -189,7 +189,7 @@ fn State.read(mut s: State) {
 fn State.is_reading(s: State) -> bool { s.files.any({ f => f.paint.ends.len() < f.file.lines.len() }) }
 
 /// The lines that are selected by their numbers.
-fn State.lines_picked(s: State) -> Option<Lines> {
+pub fn State.lines_picked(s: State) -> Option<Lines> {
     let .Some(q) = s.picked else { return .None }
     let (lo, hi) = (std.num.min(q.anchor, q.head), std.num.max(q.anchor, q.head))
     let shown = s.files[q.file].file.lines

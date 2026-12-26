@@ -12,7 +12,8 @@ enum Job {
     Open(str), Close, Status, Refs, Steps, Stashes, Alone(git.repository.Branch), Attic
     Log { of: git.repository.Tip, skip: u64 }
     Patch { of: git.repository.Sight, how: git.repository.PatchHow }
-    Stage(Vec<str>), Unstage(Vec<str>), CheckOut(git.repository.Target), Rename { from: str, to: str }, Put(str)
+    Stage(Vec<str>), Unstage(Vec<str>), MoveLines(git.repository.Lines)
+    CheckOut(git.repository.Target), Rename { from: str, to: str }, Put(str)
     Commit { message: git.repository.Message, how: git.repository.CommitHow }
     Branch { name: str, from: git.repository.Tip }
     Tag { name: str, to: git.repository.Oid }
@@ -26,8 +27,8 @@ fn Job.changes(j: Job) -> bool {
     match j {
         .Open(_) | .Close | .Status | .Refs | .Steps | .Stashes | .Alone(_) | .Attic | .Log { .. } | .Patch { .. }
         | .Forget(_) | .Settle { .. } => false
-        .Stage(_) | .Unstage(_) | .CheckOut(_) | .Rename { .. } | .Put(_) | .Commit { .. } | .Branch { .. }
-        | .Tag { .. } | .Apply(_) | .Pop(_) | .Lose(_) | .Restore(_) => true
+        .MoveLines(_) | .Stage(_) | .Unstage(_) | .CheckOut(_) | .Rename { .. } | .Put(_) | .Commit { .. }
+        | .Branch { .. } | .Tag { .. } | .Apply(_) | .Pop(_) | .Lose(_) | .Restore(_) => true
     }
 }
 pub struct Asked {
@@ -119,6 +120,9 @@ pub layer Stages(held: view Mutex<GitLink>): git.repository.Stage {
     }
     fn unstage(at: git.repository.Repo, paths: Vec<str>) -> core.Ticket {
         held.with { mut l => l.ask(at.root, .Unstage(paths.clone())) }
+    }
+    fn move_lines(at: git.repository.Repo, lines: git.repository.Lines) -> core.Ticket {
+        held.with { mut l => l.ask(at.root, .MoveLines(lines.clone())) }
     }
 }
 pub layer Records(held: view Mutex<GitLink>): git.repository.Record {

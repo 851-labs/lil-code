@@ -14,6 +14,39 @@ fn GitWorld.unstage(mut w: GitWorld, paths: Vec<str>) -> core.Ticket {
     for p in paths { w.index.set(p, last.get(p)) }
     w.done(words, .None)
 }
+/// The version that the lines are about, with them in it or out of it.
+priv fn GitWorld.with_lines(w: GitWorld, l: git.repository.Lines) -> Option<Option<str>> {
+    let sight: git.repository.Sight = if l.is_staged { .Staged(l.path.clone()) } else { .Unstaged(l.path.clone()) }
+    let text = w.patch(sight, l.how)?
+    if git.repository.seal_of(text) != l.seal { return .None }
+    let patch = git.repository.reading.file_patch(std.bytes.of_str(text))?
+    let way: git.repository.reading.Way = if l.is_staged { .Back } else { .Forth }
+    let new = patch.brought(std.bytes.of_str(w.index.get(l.path) ?? ""), l.lines, way)?
+    let ends = l.lines.len() == patch.changes() && if l.is_staged { patch.is_new } else { patch.is_gone }
+    .Some(if ends { .None } else { .Some(std.text.from_utf8_lossy(new)) })
+}
+fn GitWorld.move_lines(mut w: GitWorld, l: git.repository.Lines) -> core.Ticket {
+    let words: Vec<str> = ["update-index", "-z", "--index-info"]
+    if w.trouble(words) is .Some(t) { return t }
+    let .Some(new) = w.with_lines(l) else { return w.fails(.Git) }
+    w.index.set(l.path, new)
+    w.done(words, .None)
+}
+/// The folder has the new side, so the lines are taken out of that.
+priv fn GitWorld.discard_lines(mut w: GitWorld, l: git.repository.Lines) -> core.Ticket {
+    let .Some(text) = w.patch(.Unstaged(l.path.clone()), l.how) else { return w.fails(.Missing) }
+    if git.repository.seal_of(text) != l.seal { return w.fails(.Git) }
+    let .Some(patch) = git.repository.reading.file_patch(std.bytes.of_str(text)) else { return w.fails(.Git) }
+    let old = w.work.get(l.path)
+    let .Some(new) = patch.brought(std.bytes.of_str(old ?? ""), l.lines, .Back) else { return w.fails(.Git) }
+    let id = w.new_id()
+    let is_gone = patch.is_new && l.lines.len() == patch.changes()
+    let left: Option<str> = if is_gone { .None } else { .Some(std.text.from_utf8_lossy(new)) }
+    let file = AsideFile { path: l.path.clone(), index: w.index.get(l.path), work: old, left: left.clone() }
+    w.aside.push(Aside { place: id.hex.clone(), files: [move file] })
+    w.work.set(l.path, left)
+    w.done(["hash-object", "…"], .Some(.Work { place: id.hex, paths: [l.path.clone()] }))
+}
 priv fn with_paths(start: Vec<str>, paths: Vec<str>) -> Vec<str> {
     let words = start.clone()
     words.push("--")
@@ -127,6 +160,7 @@ fn GitWorld.lose(mut w: GitWorld, doomed: git.repository.Doomed) -> core.Ticket 
     match doomed.named() {
         .Files(files) => w.discard([f.path.clone() for f in files], false)
         .Unstaged(files) => w.discard([f.path.clone() for f in files], true)
+        .Lines(l) => w.discard_lines(l)
         .Stash(s) => {
             let .Some(i) = w.shelf.find_index({ one => one.stash.id == s.id }) else { return w.fails(.Missing) }
             // The commit of a dropped stash is still there, and so is this one.
@@ -180,11 +214,12 @@ fn GitWorld.restore(mut w: GitWorld, kept: git.repository.Kept) -> core.Ticket {
             let last = w.tree_at(w.head_at())
             for f in w.aside[i].files {
                 let now = w.work.get(f.path)
-                if now != last.get(f.path) && now != f.index { return w.fails(.InTheWay) }
+                let is_ours = if f.left is .Some(_) { now == f.left } else { now == last.get(f.path) || now == f.index }
+                if !is_ours { return w.fails(.InTheWay) }
             }
             let gone = w.aside.remove(i) catch { std.NotFound {} => return w.fails(.Missing) }
             for f in gone.files {
-                w.index.set(f.path, f.index)
+                if f.left is .None { w.index.set(f.path, f.index) }
                 w.work.set(f.path, f.work)
             }
             w.done(["restore", "--staged", "--worktree"], .None)

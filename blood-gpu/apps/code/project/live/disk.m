@@ -2,7 +2,6 @@
 #include <AppKit/AppKit.h>
 #include <Foundation/Foundation.h>
 #include <ImageIO/ImageIO.h>
-#include <copyfile.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -22,21 +21,6 @@ int32_t project_can_write(const uint8_t *path, size_t length) {
         return access(file.UTF8String, W_OK) == 0 ? 0 : errno;
     }
 }
-// Gives `to` the permissions and the extended attributes of `from`. 0, or what went wrong. The date of the last change
-// comes along with the permissions, so it is set to now again: `make` and others go by it.
-int32_t project_copy_facts(const uint8_t *from, size_t from_length, const uint8_t *to, size_t to_length) {
-    @autoreleasepool {
-        NSString *old = text_of(from, from_length);
-        NSString *new = text_of(to, to_length);
-        if (!old || !new) return EINVAL;
-        int done = copyfile(old.UTF8String, new.UTF8String, NULL,
-                        COPYFILE_SECURITY | COPYFILE_XATTR);
-        if (done != 0) return errno;
-        struct timespec times[2] = {{.tv_nsec = UTIME_OMIT}, {.tv_nsec = UTIME_NOW}};
-        return utimensat(AT_FDCWD, new.UTF8String, times, 0) == 0 ? 0 : errno;
-    }
-}
-
 void project_reveal(const uint8_t *path, size_t length) {
     @autoreleasepool {
         NSString *file = text_of(path, length);

@@ -21,6 +21,8 @@ priv const LONGEST_NOTE: u64 = 268_435_456
     after: Entry
     /// It has a file aside. Otherwise there was none.
     has_file: bool = false
+    /// Only some lines went, and the file that stayed has this seal. The index stayed too.
+    left: str = ""
 }
 
 fn Shop.discard(mut s: Shop, files: Vec<git.repository.Change>, what: Part) -> git.repository.Kept
@@ -102,7 +104,7 @@ priv fn Shop.items(mut s: Shop, files: Vec<git.repository.Change>, what: Part) -
     out
 }
 /// The index, for these paths.
-priv fn Shop.entries(mut s: Shop, paths: Vec<str>) -> Vec<Entry>
+fn Shop.entries(mut s: Shop, paths: Vec<str>) -> Vec<Entry>
     needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
     let a = s.look(["ls-files", "--stage", "-z", "--full-name"], { => true })?
     if a.code != 0 || a.cut { fail said(a) }
@@ -137,7 +139,7 @@ priv fn Shop.staged_changes(mut s: Shop) -> Map<str, Entry>
     out
 }
 
-priv fn Shop.new_place(s: Shop) -> str needs { std.sys.Fs, std.sys.Clock } fails { git.repository.Fault } {
+fn Shop.new_place(s: Shop) -> str needs { std.sys.Fs, std.sys.Clock } fails { git.repository.Fault } {
     let .Some(o) = s.open else { fail fault(.NoRepository) }
     let top = "${o.places.git}/$KEPT"
     let made = try {
@@ -151,8 +153,9 @@ priv fn Shop.new_place(s: Shop) -> str needs { std.sys.Fs, std.sys.Clock } fails
     for name in PARTS { written(try std.sys.Fs.create_dir_mode("$place/$name", PRIVATE))? }
     place
 }
-const PARTS: [str; 3] = ["files", "since", "staged"]
-priv const NO_PLACE: str = "There is no place to put the changes aside. Nothing was discarded."
+/// `new` has a file on its way to its place.
+const PARTS: [str; 4] = ["files", "since", "staged", "new"]
+const NO_PLACE: str = "There is no place to put the changes aside. Nothing was discarded."
 fn written(r: Result<(), std.sys.IoError>) fails { git.repository.Fault } {
     if r is .Err(_) { fail fault(.Git, NO_PLACE) }
 }
@@ -174,7 +177,7 @@ priv fn Shop.put_aside(mut s: Shop, root: str, place: str, items: Vec<Item>)
     told.append_cloned(wanted)
     s.must(["checkout-index", "-u", "-z", "--stdin"], git.repository.reading.path_list(wanted), move told)?
 }
-priv fn moved_badly(path: str, why: disk.Refusal) -> git.repository.Fault {
+fn moved_badly(path: str, why: disk.Refusal) -> git.repository.Fault {
     let words = match why {
         .OtherVolume => "it is on another disk than the repository"
         .Taken => "something is there already"
@@ -185,7 +188,7 @@ priv fn moved_badly(path: str, why: disk.Refusal) -> git.repository.Fault {
     fault(.Git, "“$path” stays, because $words.")
 }
 /// From one entry to another. Those that go are first, so that a folder can come where a file was.
-priv fn Shop.set_index(mut s: Shop, moves: Vec<(str, Entry, Entry)>)
+fn Shop.set_index(mut s: Shop, moves: Vec<(str, Entry, Entry)>)
     needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
     if moves.is_empty() { return }
     let input: Vec<u8> = []
@@ -212,7 +215,7 @@ fn on_disk(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } fails { g
 }
 /// Whether there is a file, or a link, that belongs to the repository. A folder in its place, or a way there that
 /// leads out of the repository, is trouble.
-priv fn is_file(root: str, path: str) -> bool needs { std.sys.Fs } fails { git.repository.Fault } {
+fn is_file(root: str, path: str) -> bool needs { std.sys.Fs } fails { git.repository.Fault } {
     let whole = "$root/$path"
     let .Some(kind) = on_disk(whole)? else { return false }
     let around = std.path.parent(whole) ?? root.clone()
@@ -223,7 +226,7 @@ priv fn is_file(root: str, path: str) -> bool needs { std.sys.Fs } fails { git.r
 }
 
 /// Whether the folders around a file are there, or can be made.
-priv fn has_way(root: str, path: str) -> bool needs { std.sys.Fs } fails { git.repository.Fault } {
+fn has_way(root: str, path: str) -> bool needs { std.sys.Fs } fails { git.repository.Fault } {
     let at = "$root/$path"
     while at.len() > root.len() {
         at = std.path.parent(at) ?? return false
@@ -255,6 +258,11 @@ fn Shop.bring_back(mut s: Shop, name: str)
         let is_here = is_file(root, it.path)?
         still.push(!went)
         there.push(is_here)
+        if !it.left.is_empty() {
+            let is_ours = !is_here || git.repository.seal_of(read_whole("$root/${it.path}")?) == it.left
+            if !is_ours || it.has_file && !has_way(root, it.path)? { fail fault(.InTheWay) }
+            continue
+        }
         if index[i] != it.after && index[i] != it.before { fail fault(.InTheWay) }
         if !went { continue }
         // Here is either nothing, or just what git has.
@@ -272,7 +280,7 @@ fn Shop.bring_back(mut s: Shop, name: str)
     }
     s.set_index([
         (items[i].path.clone(), index[i].clone(), items[i].before.clone()) for i in 0..items.len()
-        if index[i] != items[i].before
+        if items[i].left.is_empty() && index[i] != items[i].before
     ])?
     for i in 0..items.len() {
         if still[i] || !items[i].has_file { continue }
@@ -293,13 +301,13 @@ fn Shop.bring_back(mut s: Shop, name: str)
 }
 
 /// The fields of each path, with a zero after each.
-priv fn note_of(items: Vec<Item>) -> Vec<u8> {
+fn note_of(items: Vec<Item>) -> Vec<u8> {
     let out: Vec<u8> = []
     for i in items {
         let file = if i.has_file { "file" } else { "" }
         out.append_move(git.repository.reading.path_list([
             i.path.clone(), i.before.mode.clone(), i.before.id.clone(), i.after.mode.clone(), i.after.id.clone()
-            file
+            file, i.left.clone()
         ]))
     }
     out
@@ -307,12 +315,12 @@ priv fn note_of(items: Vec<Item>) -> Vec<u8> {
 /// Nothing if it isn't whole.
 priv fn read_note(d: [u8]) -> Option<Vec<Item>> {
     let all = git.repository.reading.paths_in(d)
-    if all.is_empty() || all.len() % 6 != 0 { return .None }
+    if all.is_empty() || all.len() % 7 != 0 { return .None }
     .Some([
         Item {
-            path: all[n * 6].clone(), before: Entry { mode: all[n * 6 + 1].clone(), id: all[n * 6 + 2].clone() }
-            after: Entry { mode: all[n * 6 + 3].clone(), id: all[n * 6 + 4].clone() }
-            has_file: all[n * 6 + 5] == "file"
-        } for n in 0..all.len() / 6
+            path: all[n * 7].clone(), before: Entry { mode: all[n * 7 + 1].clone(), id: all[n * 7 + 2].clone() }
+            after: Entry { mode: all[n * 7 + 3].clone(), id: all[n * 7 + 4].clone() }
+            has_file: all[n * 7 + 5] == "file", left: all[n * 7 + 6].clone()
+        } for n in 0..all.len() / 7
     ])
 }

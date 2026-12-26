@@ -42,8 +42,12 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
         .List(t, act) => return s.on_list(t, move act, mut cmds)
         .Diff(m) => {
             if m is .Focus(true) | .Press { .. } | .Pick { .. } { s.front = .Main }
-            let _ = cmds.scope(|move m: kit.diff.Msg| -> Msg { .Diff(move m) }) { mut c =>
-                s.main.diff.on(move m, mut c)
+            let out = cmds.scope(|move m: kit.diff.Msg| -> Msg { .Diff(move m) }) { mut c =>
+                s.main.diff.on(s.in_range(move m), mut c)
+            }
+            if out is .Act { id, on } {
+                if act_called(id) is .Some(.DiscardLines) { s.ask_lines(on.lines, cmds.now(), mut cmds) }
+                    else { s.move_lines(on.lines) }
             }
         }
         .Go(p) => s.go(p)
@@ -75,6 +79,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
         .Lose(doomed) => if s.repo is .Some(r) {
             let ticket = git.repository.Lose.lose(r, doomed)
             let loss = doomed.named()
+            if loss is .Lines(l) { s.turn(l.lines[0]) }
             s.expect(ticket, if loss is .Attic(a) { .Emptied(a.places.clone()) } else { .Did(lost_words(loss)) })
         }
         .BringBack(kept) => if s.repo is .Some(r) && s.kept.find_index({ l => l.kept == kept }) is .Some(i) {
@@ -147,7 +152,7 @@ pub fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
     if !s.can(a) { return [] }
     match a {
         .ToStatus => s.go(.Status), .ToFiles => s.go(.Files), .ToBranches => s.go(.Branches)
-        .ToCommits => s.go(.Commits), .ToStash => s.go(.Stash), .ToMain => s.go(.Main), .Enter => s.enter()
+        .ToCommits => s.go(.Commits), .ToStash => s.go(.Stash), .ToMain => s.go(.Main), .Enter => s.enter(cmds.now())
         .NextPanel => s.step_panel(1), .PreviousPanel => s.step_panel(4)
         .NextTab => s.step_tab(true), .PreviousTab => s.step_tab(false)
         .Down => s.step(.Down, mut cmds), .Up => s.step(.Up, mut cmds)
@@ -187,6 +192,16 @@ pub fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
         }
         .Drop => if s.stash() is .Some(one) { s.ask_loss(.Stash(one.clone()), mut cmds) }
         .OtherSide => s.sees_staged = !s.sees_staged
+        .StageLines => s.move_picked(cmds.now())
+        .DiscardLines => s.ask_lines(s.picked(), cmds.now(), mut cmds)
+        .WholeChange => { s.pick_change(.Here, cmds.now()) }
+        .NextChange => { s.pick_change(.Next, cmds.now()) }
+        .PreviousChange => { s.pick_change(.Before, cmds.now()) }
+        .Range => {
+            if s.picked().is_empty() { s.pick_change(.Here, cmds.now()) }
+            s.main.by_change = false
+            s.main.by_range = !s.main.by_range
+        }
         .SideBySide => {
             s.split = !s.split
             s.main.diff.set_layout(if s.split { .Split } else { .Unified })
@@ -219,14 +234,21 @@ priv fn State.step(mut s: State, key: ui.KeyIn, mut cmds: ui.Cmds<Msg>) {
     )
 }
 /// Into the large panel, and there into a commit of the log.
-priv fn State.enter(mut s: State) {
+priv fn State.enter(mut s: State, now: u64) {
     if s.tab() == .Some(.Log) && s.at(.Log) is .Some(i) {
         s.inside = .Some(Inside { commit: s.main.commits[i].clone(), log: s.main.of.clone() })
     }
+    if s.main.waits { s.main.after = .First } else if s.main.diff.lines_picked() is .None && s.main.of is .File { .. } {
+        s.pick_change(.Here, now)
+    }
     s.go(.Main)
 }
-/// Out of a commit, out of the large panel, or out of a filter.
+/// Out of a range, a commit, the large panel or a filter.
 priv fn State.back(mut s: State) {
+    if s.main.by_range {
+        s.main.by_range = false
+        return
+    }
     if s.front is .Main && s.inside is .Some(i) {
         s.back_to = i.commit.id.hex.clone()
         s.inside = .None

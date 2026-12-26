@@ -2,7 +2,13 @@
 namespace git.repository.live
 
 /// By their real paths. `git` is its own folder, and `common` the one that it shares with other worktrees.
-@derive(Eq) struct Places { root: str, git: str, common: str }
+@derive(Eq) struct Places {
+    root: str
+    git: str
+    common: str
+    /// Which folders these are. Another repository can get the same paths.
+    ids: Vec<std.sys.FileId>
+}
 /// An open repository.
 struct Opened {
     repo: git.repository.Repo
@@ -91,12 +97,20 @@ fn Shop.find(mut s: Shop, folder: str, goes_on: || -> bool) -> Places
     // A line feed in a path makes more of them.
     if lines.len() != 3 { fail fault(.Git, "The path of this repository has a line feed.") }
     let real = [std.sys.Fs.resolve(line) ?? fail fault(.NoRepository) for line in lines]
-    let places = Places { root: real[0].clone(), git: real[1].clone(), common: real[2].clone() }
+    let ids: Vec<std.sys.FileId> = []
+    for path in real { ids.push(id_of(path) ?? fail fault(.NoRepository)) }
+    let places = Places { root: real[0].clone(), git: real[1].clone(), common: real[2].clone(), ids: move ids }
     if (try s.fence.check(places)) is .Err(e) {
         fail fault(.Git, "Miso Git can’t open this repository, because a part of it is in “${e.path}”.")
     }
     places
 }
+/// A folder that can't be looked at has none, and then the repository counts as gone.
+priv fn id_of(path: str) -> Option<std.sys.FileId> needs { std.sys.Fs } {
+    (std.sys.Fs.stat(path) ?? return .None).file_id()
+}
+/// When it isn't where it was.
+const REPLACED: str = "Another repository is in its place now. Nothing happened."
 /// Reads the settings, and makes of them what git gets to know for a look.
 fn Shop.learn(mut s: Shop, p: Places, goes_on: || -> bool) -> (Vec<str>, Vec<git.repository.reading.Setting>)
     needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {

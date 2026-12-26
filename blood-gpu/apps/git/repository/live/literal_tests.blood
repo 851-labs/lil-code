@@ -1,0 +1,102 @@
+/// Changes reach the files and the repository that the person saw, and no others.
+namespace git.repository.live
+
+priv const PATTERNS: [str; 6] = ["*.txt", "?.txt", "[ab].txt", ":(top)a.txt", "a.txt", "b.txt"]
+priv fn letters(mut s: Shop) -> str
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    std.text.join(["${f.staged.letter()}${f.unstaged.letter()} ${f.path}" for f in s.status({ => true })?.files], "\n")
+}
+/// The status when one file is staged or not, and all the others are the other way around.
+priv fn others(one: str, its: str, theirs: str) -> str {
+    let sorted = [n.clone() for n in PATTERNS]
+    sorted.sort()
+    std.text.join([if n == one { "$its $n" } else { "$theirs $n" } for n in sorted], "\n")
+}
+test "a name that reads as a pattern is only itself" {
+    provide { std.sys.Host, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        for name in PATTERNS { std.sys.Fs.write("${c.repo}/$name", std.bytes.of_str("one\n"))? }
+        assert c.sh(c.repo, "git init -q -b main; git add -A; git commit -q -m One") == ""
+        for name in PATTERNS { std.sys.Fs.write("${c.repo}/$name", std.bytes.of_str("two\n"))? }
+        let s = c.shop()?
+        let _ = s.open(c.repo, always)?
+        for name in PATTERNS {
+            let all = [n.clone() for n in PATTERNS]
+            s.stage([name.clone()])?
+            assert letters(mut s)? == others(name, "M ", " M")
+            s.stage(all)?
+            s.unstage([name.clone()])?
+            assert letters(mut s)? == others(name, " M", "M ")
+            let patch = s.patch_answer(.Unstaged(name.clone()), git.repository.PatchHow {}, always)?
+            let text = std.text.from_utf8_lossy(patch.out)
+            assert text.split("diff --git").len() == 2 && text.contains(name)
+            s.stage([name.clone()])?
+            let one = [f.clone() for f in s.status(always)?.files if f.path == name]
+            let kept = s.discard(one, .All)?
+            let left = [l.clone() for l in others(name, "", "M ").split("\n") if !l.starts_with(" ")]
+            assert letters(mut s)? == std.text.join(left, "\n")
+            assert s.does(.Restore(kept)) == ""
+            s.unstage(all)?
+        }
+    }
+}
+test "a repository that took the place of the one that is open isn't touched" {
+    provide { std.sys.Host, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        let make = "git init -q -b main; echo one > a; git add -A; git commit -q -m One; git branch side; echo two > a; echo new > b"
+        assert c.sh(c.repo, make) == ""
+        let s = c.shop()?
+        let _ = s.open(c.repo, always)?
+        let files = s.status(always)?.files
+        let kept = s.discard([files[0].clone()], .All)?
+        // It has the same files and the same names, down to the commit, and what was kept of the other one.
+        assert c.sh(c.top, "cp -Rp repo other; mv repo away; mv other repo; cd repo; echo two > a") == ""
+        let look = "git status --porcelain; git stash list; git for-each-ref; git log --format=%H --all; ls -R .git/miso-kept; cat a b"
+        let before = c.sh(c.repo, look)
+        assert !before.starts_with("failed")
+        let main = s.head(c)
+        for job in [
+            Job.Stage(["a"]), Job.Unstage(["a"]), Job.Put("x"), Job.Restore(kept.clone())
+            Job.CheckOut(.Branch("side")), Job.Branch { name: "new", from: .Head }, Job.Rename { from: "side", to: "x" }
+            Job.Tag { name: "t", to: main }, Job.Lose(git.repository.Doomed.of(.Files(files)))
+            Job.Commit { message: git.repository.Message { title: "No" }, how: git.repository.CommitHow { amends: true } }
+        ] {
+            assert s.does(job.clone()).contains("Another repository") && c.sh(c.repo, look) == before
+        }
+        // Opened again it is the one that is meant.
+        let _ = s.open(c.repo, always)?
+        assert s.does(.Stage(["a"])) == ""
+    }
+}
+priv fn Shop.head(s: Shop, c: Camp) -> git.repository.Oid needs { std.sys.Process } {
+    git.repository.Oid { hex: c.sh(c.repo, "git rev-parse HEAD") }
+}
+test "what was put aside and has no name is never cleaned up by a change" {
+    provide { std.sys.Host, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        // Git cleans up by itself from one loose object on, and keeps none of those without a name.
+        let make = "git init -q -b main; echo one > a; git add -A; git commit -q -m One; echo two > a; git config gc.auto 1; git config gc.autoDetach false; git config gc.pruneExpire now; git config maintenance.autoDetach false"
+        assert c.sh(c.repo, make) == ""
+        let s = c.shop()?
+        let _ = s.open(c.repo, always)?
+        assert s.does(.Put("Kept")) == ""
+        let one = s.stashes(always)?[0].clone()
+        assert s.does(.Lose(git.repository.Doomed.of(.Stash(one.clone())))) == ""
+        for n in 0..3 {
+            std.sys.Fs.write("${c.repo}/b$n", std.bytes.of_str("$n\n"))?
+            assert s.does(.Stage(["b$n"])) == ""
+            let how = git.repository.CommitHow {}
+            assert s.does(.Commit { message: git.repository.Message { title: "$n" }, how }) == ""
+        }
+        assert s.does(.Restore(.Stash(one.clone()))) == ""
+        // Its time is that of the list, where it is new.
+        let back = std.text.join(["${b.id.hex} ${b.branch}: ${b.title}" for b in s.stashes(always)?], ",")
+        assert back == "${one.id.hex} ${one.branch}: ${one.title}"
+    }
+}

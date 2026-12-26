@@ -13,7 +13,7 @@ namespace git.repository.screens
     // Stashes
     Apply, Pop, Drop
     // The large panel
-    OtherSide, SideBySide, Wrap
+    OtherSide, SideBySide, Wrap, StageLines, DiscardLines, WholeChange, NextChange, PreviousChange, Range
 }
 /// Its name, its title, its short title for the row of keys, and its keys.
 fn Act.facts(a: Act) -> (view str, view str, view str, view str) {
@@ -42,6 +42,12 @@ fn Act.facts(a: Act) -> (view str, view str, view str, view str) {
         .Pop => ("pop", "Pop Stash", "Pop", "g"), .Drop => ("drop", "Drop Stash…", "Drop", "d")
         .OtherSide => ("other-side", "Show Staged or Unstaged", "Staged or Not", "tab")
         .SideBySide => ("side-by-side", "Show Side by Side", "", ""), .Wrap => ("wrap", "Wrap Lines", "", "")
+        .StageLines => ("stage-lines", "Stage Lines", "Stage", "space")
+        .DiscardLines => ("discard-lines", "Discard Lines…", "Discard", "d")
+        .WholeChange => ("whole-change", "Select Whole Change", "Whole Change", "a")
+        .NextChange => ("next-change", "Next Change", "Next", "l, right")
+        .PreviousChange => ("previous-change", "Previous Change", "", "h, left")
+        .Range => ("range", "Select a Range", "Range", "v")
     }
 }
 fn Act.id(a: Act) -> str { "${a.facts().0}" }
@@ -59,24 +65,26 @@ priv const IN_LIST: str = "list"
 fn Act.places(a: Act) -> Vec<str> {
     match a {
         .NextPanel | .PreviousPanel | .Down | .Up | .Filter | .NextTab | .PreviousTab => [IN_LIST]
-        .Stage | .StageAll | .StashAll | .Commit | .Amend | .Discard => ["files"]
+        .Stage | .StageAll | .StashAll | .Amend | .Discard => ["files"], .Commit => ["files", "changes"]
         .Refresh => ["$IN_GIT !local"], .RenameBranch => ["local"]
         .CheckOut => ["local", "tags", "commits", "reflog"]
         .NewBranch => ["local", "remotes", "tags", "commits", "reflog"]
         .Delete => ["local", "tags"], .NewTag => ["local", "commits"], .CopyId => ["commits", "reflog"]
-        .Apply | .Pop | .Drop => ["stash"], .OtherSide => ["changes"]
+        .Apply | .Pop | .Drop => ["stash"], .OtherSide | .StageLines | .DiscardLines | .WholeChange | .NextChange
+            | .PreviousChange | .Range => ["changes"]
         .ToStatus | .ToFiles | .ToBranches | .ToCommits | .ToStash | .ToMain | .Enter | .Back | .Undo | .Log
             | .SideBySide | .Wrap | .EmptyAttic => [IN_GIT]
     }
 }
 fn Act.group(a: Act) -> str {
     match a {
-        .Stage | .StageAll | .Commit | .Amend | .Discard | .EmptyAttic => "Files"
+        .Stage | .StageAll | .Commit | .Amend | .Discard | .EmptyAttic | .StageLines | .DiscardLines => "Files"
         .CheckOut | .NewBranch | .RenameBranch | .Delete | .NewTag | .CopyId => "Branches and Commits"
         .Apply | .Pop | .Drop | .StashAll => "Stash", .OtherSide | .SideBySide | .Wrap | .Log => "View"
         .Undo => "Undo"
         .ToStatus | .ToFiles | .ToBranches | .ToCommits | .ToStash | .ToMain | .NextPanel | .PreviousPanel | .NextTab
-            | .PreviousTab | .Down | .Up | .Enter | .Back | .Filter | .Refresh => "Go"
+            | .PreviousTab | .Down | .Up | .Enter | .Back | .Filter | .Refresh | .WholeChange
+            | .NextChange | .PreviousChange | .Range => "Go"
     }
 }
 fn Tab.place(t: Tab) -> str {

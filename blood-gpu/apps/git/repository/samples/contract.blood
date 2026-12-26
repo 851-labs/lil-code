@@ -88,6 +88,7 @@ pub fn git_story(
     shelving(mut t, rest, write)
     losing(mut t, rest, write)
     emptying(mut t, rest, write)
+    picking(mut t, rest, write)
     t.wrong
 }
 priv fn committing(
@@ -225,6 +226,50 @@ priv fn losing(
     if dropped is .Some(kept) { let _ = t.does("the stash again", git.repository.Lose.restore(r, kept), rest) }
     t.see("the same stash", t.answer(git.repository.Look.stashes(r), rest) is .Stashes(again) && again.len() == 1
         && again[0].id == shelf[0].id)
+}
+/// Line `n` of the patch and those after it.
+priv fn Tale.lines(
+    mut t: Tale, path: str, is_staged: bool, lines: Vec<u64>, rest: || -> () from { rest }
+) -> git.repository.Lines needs { git.repository.Look, git.repository.News } {
+    let sight: git.repository.Sight = if is_staged { .Staged(path.clone()) } else { .Unstaged(path.clone()) }
+    let said = t.answer(git.repository.Look.patch(t.repo, sight, git.repository.PatchHow {}), rest)
+    let seal = if said is .Patch { seal, .. } { seal.clone() } else { "" }
+    git.repository.Lines { path: path.clone(), is_staged, seal, lines: lines.clone() }
+}
+priv fn picking(
+    mut t: Tale, rest: || -> () from { rest }, write: |str, Option<str>| -> () from { write }
+) needs { git.repository.Look, git.repository.Stage, git.repository.Lose, git.repository.News } {
+    let r = t.repo.clone()
+    write("l.txt", .Some("1\n2\n3\n4\n"))
+    t.see("a new file", t.files(rest).contains("?? l.txt"))
+    let some = t.lines("l.txt", false, [0, 1, 3], rest)
+    let _ = t.does("lines of a new file", git.repository.Stage.move_lines(r, some), rest)
+    t.see("a part of it", t.files(rest).contains("AM l.txt") && t.patch(.Staged("l.txt"), rest).contains("@@\n+1\n+2\n+4\n"))
+    write("l.txt", .Some("1\ntwo\n3\n4\n"))
+    // " 1", "-2", "+two", "+3", " 4"
+    let seen = t.lines("l.txt", false, [1, 2], rest)
+    t.see("around it", t.patch(.Unstaged("l.txt"), rest).ends_with("@@\n 1\n-2\n+two\n+3\n 4\n"))
+    let _ = t.does("a changed line", git.repository.Stage.move_lines(r, seen), rest)
+    t.see("staged", t.patch(.Unstaged("l.txt"), rest).ends_with("@@\n 1\n two\n+3\n 4\n"))
+    t.refuses("a patch from before", git.repository.Stage.move_lines(r, seen), .Git, rest)
+    let back = t.lines("l.txt", true, [1], rest)
+    let _ = t.does("take a line out", git.repository.Stage.move_lines(r, back), rest)
+    t.see("taken out", t.patch(.Staged("l.txt"), rest).contains("@@\n+1\n+4\n"))
+    // " 1", "+two", "+3", " 4"
+    let gone = t.lines("l.txt", false, [2], rest)
+    let kept = t.does("discard a line", git.repository.Lose.lose(r, git.repository.Doomed.of(.Lines(gone))), rest)
+    t.see("a line less", t.patch(.Unstaged("l.txt"), rest).ends_with("@@\n 1\n+two\n 4\n"))
+    if kept is .Some(k) {
+        write("l.txt", .Some("since\n"))
+        t.refuses("lines over new work", git.repository.Lose.restore(r, k), .InTheWay, rest)
+        write("l.txt", .Some("1\ntwo\n4\n"))
+        let _ = t.does("the line again", git.repository.Lose.restore(r, k), rest)
+    }
+    t.see("with it", t.patch(.Unstaged("l.txt"), rest).ends_with("@@\n 1\n+two\n+3\n 4\n"))
+    let all = t.lines("l.txt", true, [0, 1], rest)
+    let _ = t.does("take all out", git.repository.Stage.move_lines(r, all), rest)
+    t.see("new again", t.files(rest).contains("?? l.txt"))
+    write("l.txt", .None)
 }
 priv fn emptying(
     mut t: Tale, rest: || -> () from { rest }, write: |str, Option<str>| -> () from { write }

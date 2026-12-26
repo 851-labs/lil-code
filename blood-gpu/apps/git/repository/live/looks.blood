@@ -11,7 +11,7 @@ fn Shop.status(mut s: Shop, goes_on: || -> bool) -> git.repository.Status
     needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
     let .Some(o) = s.open else { fail fault(.NoRepository) }
     let (repo, places) = (o.repo.clone(), o.places.clone())
-    if s.find(places.root, goes_on)? != places { fail fault(.NoRepository) }
+    if s.find(places.root, goes_on)? != places { fail fault(.NoRepository, REPLACED) }
     let (env, settings) = s.learn(places, goes_on)?
     let git_there = places.git.clone()
     s.open = .Some(Opened { repo: move repo, places: move places, env: move env, settings: move settings })
@@ -186,6 +186,13 @@ fn Shop.patch(
     mut s: Shop, of: git.repository.Sight, how: git.repository.PatchHow, goes_on: || -> bool
 ) -> git.repository.Event
     needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    patch_of(s.patch_answer(of, how, goes_on)?)
+}
+/// The same with every byte as it is.
+fn Shop.patch_answer(
+    mut s: Shop, of: git.repository.Sight, how: git.repository.PatchHow, goes_on: || -> bool
+) -> Answer
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
     let words = match of {
         .Unstaged(path) => {
             if s.fresh.contains(path) { return s.new_file(path, how, goes_on)? }
@@ -207,30 +214,30 @@ fn Shop.patch(
     }
     let a = s.look(move words, goes_on, LONGEST_PATCH)?
     if a.code != 0 { fail if of is .Commit(_) | .Stash(_) { fault(.Missing) } else { said(a) } }
-    patch_of(a)
+    a
 }
 /// A stash is a commit whose first parent is where it was made. New files are in the third, if there were any.
 priv fn Shop.stash_patch(
     mut s: Shop, id: str, how: git.repository.PatchHow, goes_on: || -> bool
-) -> git.repository.Event
+) -> Answer
     needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
     let words = diff_words(["diff"], how)
     for one in ["$id^1", id.clone(), "--"] { words.push(one.clone()) }
     let a = s.look(move words, goes_on, LONGEST_PATCH)?
     if a.code != 0 { fail fault(.Missing) }
-    if a.cut || !s.has("$id^3", goes_on)? { return patch_of(a) }
+    if a.cut || !s.has("$id^3", goes_on)? { return a }
     let words = diff_words(["show", "--format="], how)
     for one in ["$id^3", "--"] { words.push(one.clone()) }
     let fresh = s.look(move words, goes_on, LONGEST_PATCH)?
     a.out.append_move(fresh.out)
     a.cut = fresh.cut
-    patch_of(a)
+    a
 }
 /// Git has no version of it, so it is compared with nothing at all.
-priv fn Shop.new_file(mut s: Shop, path: str, how: git.repository.PatchHow, goes_on: || -> bool) -> git.repository.Event
+priv fn Shop.new_file(mut s: Shop, path: str, how: git.repository.PatchHow, goes_on: || -> bool) -> Answer
     needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
     // Another repository in this one.
-    if path.ends_with("/") { return .Patch { text: "", cut: false } }
+    if path.ends_with("/") { return Answer { code: 0, out: [] } }
     let words = diff_words(["diff", "--no-index"], how)
     // "-" would be the standard input.
     for one in ["--", "/dev/null"] { words.push("$one") }
@@ -238,7 +245,7 @@ priv fn Shop.new_file(mut s: Shop, path: str, how: git.repository.PatchHow, goes
     let a = s.look(move words, goes_on, LONGEST_PATCH)?
     // A difference is no trouble.
     if a.code > 1 { fail fault(.Missing) }
-    patch_of(a)
+    a
 }
 priv fn with_path(words: Vec<str>, paths: Vec<str>) -> Vec<str> fails { git.repository.Fault } {
     let out = words.clone()
@@ -253,5 +260,5 @@ priv fn with_path(words: Vec<str>, paths: Vec<str>) -> Vec<str> fails { git.repo
 priv fn patch_of(a: Answer) -> git.repository.Event {
     let text = std.text.from_utf8_lossy(a.out)
     if a.cut { text = text[0..(text.rfind("\n") ?? 0)].clone() }
-    .Patch { text, cut: a.cut }
+    .Patch { text, cut: a.cut, seal: git.repository.seal_of(a.out) }
 }
