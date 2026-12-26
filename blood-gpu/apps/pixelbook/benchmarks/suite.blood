@@ -173,13 +173,6 @@ priv fn Suite.finish(mut s: Suite, w: Worker, status: i64) needs { Mac, std.sys.
     if s.next >= s.jobs.len() { s.run.complete = true }
     if !s.run.save(s.folder()) { s.problem = "Could not write the report." }
 }
-/// Ends the worker at once, when nobody will come back to it.
-priv fn Suite.drop_worker(mut s: Suite) needs { Mac } {
-    if s.worker is .Some(w) { Mac.end(w.pid, true) }
-    s.worker = .None
-    s.stopping = true
-}
-
 fn Outcome.brief(o: Outcome) -> str {
     let parts: Vec<str> = []
     let keys: [str; 12] = [
