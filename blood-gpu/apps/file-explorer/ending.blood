@@ -16,7 +16,8 @@ fn State.may_end(mut s: State, tabs: Vec<u64>, mut cmds: ui.Cmds<Msg>) -> bool n
         s.ending = .None
         return true
     }
-    if s.ending is .Some(_) { return false }
+    // An alert that closed without an answer is no reason to stay forever, so asking for it again begins anew.
+    if s.ending is .Some(e) && !e.asked { return false }
     // The disk may have room again.
     file_explorer.views.Service.save_again()
     s.rounds += 1
