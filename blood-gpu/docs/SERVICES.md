@@ -18,7 +18,7 @@ The loop of a part stays as [STRUCTURE.md](STRUCTURE.md) has it: `State`, `Msg`,
 
 `draw` has no `needs`, so it can't call a service. That is checked, not agreed.
 
-To see one whole path, read these in order: `accounts/service.blood` (the contract), `AccountSetup.perform` and `hear` in `accounts/account_setup.blood`, and `on` in `pixelbook/examples/account_setup.blood`, which provides the mock around the same form that an app will show.
+To see one whole path, read these in order: `apps/chat/accounts/service.blood` (the contract), `AccountSetup.perform` and `hear` in `apps/chat/accounts/account_setup.blood`, and `on` in `apps/pixelbook/examples/account_setup.blood`, which provides the mock around the same form that an app will show.
 
 ## Three layers
 
@@ -32,7 +32,7 @@ Each layer borrows its data from whoever provides it, inside a `Mutex`. So every
 
 A layer can also own its data: it takes it by value, `pub layer Own(move start: Notes): Pad`, and its first line puts it in a lock of its own, `let held: Mutex<Notes> = std.sync.Mutex.new(move start)`. One such layer can give several services over the same data. That fits an app that never needs the data back. Whoever takes it back or starts again, as galleries and tests do, lends it. The live layers of `code.project`, `settings` and `file_explorer.views` do it. What the app itself asks them, whether an answer is on its way and whether the last saves are done, is a small service of its own beside them, `Works`, which no window has in its `needs` row.
 
-Live and Mock run the same contract, such as `accounts/samples/contract.blood`. A gallery can't show a flow that the live layer doesn't have.
+Live and Mock run the same contract, such as `apps/chat/accounts/samples/contract.blood`. A gallery can't show a flow that the live layer doesn't have.
 
 ## What waits between threads
 
@@ -112,7 +112,7 @@ No app does this yet. Galleries provide the mocks. An app that shows a real serv
 
 **When a window opens:** `Desk.open` gives its ID and `chat.desk.new_app` its state. `Desk.bind` puts in the drafts that a delivery brings. `Desk.reopen` is for unsent text of a window that was closed, if `Desk.can_reopen`. When it closes, run the errands of `Desk.close`.
 
-**When a window is shown:** call `Desk.show`, run its errands, set `state.transcript` and `state.changes` of the selected conversation from `Transcripts.of` and `Reviews.of`, and then call `App.apply`. The desk leaves both empty. After each `show` and `close`, give `Desk.open_threads()` to `Transcripts.follow` and `Reviews.follow`. When a window comes to the front, run the errands of `Desk.front`, which ask for its branches again. After an action, `chat.desk.changes_view` says whether to show the window again.
+**When a window is shown:** call `Desk.show`, run its errands, set `ConnectedState.transcript` and `ConnectedState.changes` of the selected conversation from `Transcripts.of` and `Reviews.of`, and then call `App.apply`. The desk leaves both empty. After each `show` and `close`, give `Desk.open_threads()` to `Transcripts.follow` and `Reviews.follow`. When a window comes to the front, run the errands of `Desk.front`, which ask for its branches again. After an action, `chat.desk.changes_view` says whether to show the window again.
 
 **When a window wants something,** give each effect to `Desk.handle` first, and run its errands before anything else, so that drafts are saved before a message goes. What it returns as `rest` is for a service:
 
@@ -136,7 +136,9 @@ Older messages come from `chat.conversation.Service.older`. No screen asks for t
 
 ## The real Trash
 
-`disk.MacTrash` moves files to the Trash of whoever runs the program, and `--home` doesn't change that. So it has no test, and nobody may try it, not even with files on a disk image: if macOS refuses the image's own Trash, the files could land in the person's. Tests and apps without a window use `disk.BoxTrash`, and `file_explorer.browser.live.serve`, which provides `MacTrash`, is in no app.
+`disk.MacTrash` moves files to the Trash of whoever runs the program, and `--home` doesn't change that. **A window of Miso Code uses it**: Delete there moves real files to the real Trash. In the File Explorer only `file_explorer.browser.live.serve` provides it, which no app calls.
+
+It has no test, and nobody may try it, not even with files on a disk image: if macOS refuses the image's own Trash, the files could land in the person's. Tests and apps without a window use `disk.BoxTrash`, a folder of their own.
 
 A test would need one of these, and which one is for the owner to decide:
 

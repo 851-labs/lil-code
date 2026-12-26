@@ -82,7 +82,7 @@ In the chat, with the same `settings.Settings` below:
 
 1. Add a field to `Preferences` in `apps/chat/settings/preferences.blood`, with its entry there.
 2. Give it a row in `apps/chat/settings/screens/pages.blood`, and a `Msg` in `settings.blood` beside it that returns `Out.Prefer`.
-3. Apply it in `Window.heed_settings` in `chat/window/screens/window.blood`. The test "the window heeds every preference" fails until it knows the new one.
+3. Apply it in `Window.heed_settings` in `apps/chat/window/screens/window.blood`. The test "the window heeds every preference" fails until it knows the new one.
 
 ### A service
 
@@ -96,23 +96,23 @@ In the feature's folder:
 
 1. What the server or a sample says is a `Block` in `apps/chat/conversation/conversation.blood`. `transcript_plan.blood` beside it decides where the block goes in its turn.
 2. `row_of` in `apps/chat/conversation/screens/rows.blood` turns it into a `kit.transcript.Row`. Use one of the shapes there are, if one fits.
-3. A new look is a `Shape` with a constructor in `kit/transcript/rows/rows.blood`. The compiler then asks for its text in `Row.read`, its height in `layout.blood` and its drawing in `view.blood`.
+3. A new look is a `Shape` with a constructor in `pkg/kit/transcript/rows/rows.blood`. The compiler then asks for its text in `Row.read`, its height in `layout.blood` and its drawing in `view.blood`.
 
 ### A server command
 
-1. Add it to `Command` in `connection/sync/method.blood`, with the server's method and grant.
-2. Build its body in `connection/sync/writes.blood`, with `Api.prepare`, and test the bytes in `writes_tests.blood`.
-3. What a person asks for is a call of the feature’s service. Its live layer checks it against the last snapshot and makes a `Job` of it, which `connection/link/jobs.blood` runs. `apps/chat/desk/sending` shows both.
+1. Add it to `Command` in `apps/chat/connection/sync/method.blood`, with the server's method and grant.
+2. Build its body in `apps/chat/connection/sync/writes.blood`, with `Api.prepare`, and test the bytes in `writes_tests.blood`.
+3. What a person asks for is a call of the feature’s service. Its live layer checks it against the last snapshot and makes a `Job` of it, which `apps/chat/connection/link/jobs.blood` runs. `apps/chat/desk/sending` shows both.
 
 ### A host function
 
-1. Declare it in `WindowHost` in `ui/host/abi.blood`, with its C name, and write it in `ui/mac/shell_mac.m` or an `.inc` beside it.
-2. Run `./b headers`, and add the C name to `all_blood_ui_syms` in `ui/window_host_tests.blood`, in the order of `WindowHost`.
+1. Declare it in `WindowHost` in `pkg/ui/host/abi.blood`, with its C name, and write it in `pkg/ui/mac/shell_mac.m` or an `.inc` beside it.
+2. Run `./b headers`, and add the C name to `all_blood_ui_syms` in `pkg/ui/window_host_tests.blood`, in the order of `WindowHost`.
 3. What only one package needs is no host function: that package has a `.m` file and an `extern service` of its own. Each function in it has an `@autoreleasepool` around its body, because Blood's threads never empty one. `disk.is_tidy` tests that.
 
 ### A symbol
 
-Add it to `Symbol` and `Symbol.info` in `kit/symbols/symbol.blood`. `swift scripts/symbol-width.swift chevron.up` prints the width that `info` wants.
+Add it to `Symbol` and `Symbol.info` in `pkg/kit/symbols/symbol.blood`. `swift scripts/symbol-width.swift chevron.up` prints the width that `info` wants.
 
 ## Who may use a name
 

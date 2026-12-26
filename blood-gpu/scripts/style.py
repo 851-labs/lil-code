@@ -35,8 +35,8 @@ scripts/style-allowance.json lets it have:
   fields   a field of a `pub struct` in a package with neither `pub` nor `priv`: any package can write it
   engine   a file of pkg/ui or pkg/abi that upstream lacks and docs/ENGINE.md doesn't list, or the other way
            round. Tests don't count.
-  docs     a file that docs/ names and that doesn't exist, or a block of Blood code there, which nothing
-           compiles: name a file that shows the same
+  docs     a file, command, option, environment variable or name in the code that README.md or docs/ mentions and
+           that doesn't exist, or a block of Blood code there, which nothing compiles: name a file instead
 
 ./b style --shrink lowers the allowance to what is left, for `reach` only with --reach. Nothing raises it.
 """
@@ -47,6 +47,7 @@ import re
 import subprocess
 import sys
 
+import doc_claims
 import engine_files
 import reach
 
@@ -547,22 +548,6 @@ def outside(path, code):
             yield f"{path}:{code.count(chr(10), 0, m.start()) + 1}: `{m[0]}` belongs to the live part"
 
 
-def docs():
-    """What the documents say that isn't so."""
-    files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True)
-    there = ["/" + path for path in files.stdout.split("\n") if (ROOT / path).is_file()]
-    wrong = []
-    for doc in sorted((ROOT / "docs").glob("*.md")):
-        for n, line in enumerate(doc.read_text().split("\n"), 1):
-            where = f"{doc.relative_to(ROOT)}:{n}"
-            if line.startswith("```blood"):
-                wrong.append(f"{where}: nothing compiles this code: name a file that shows the same")
-            for name in re.findall(r"`([\w./-]+\.(?:blood|py|sh|txt|swift|m|json))`", line):
-                if not any(path.endswith("/" + name) for path in there):
-                    wrong.append(f"{where}: there is no {name}")
-    return wrong
-
-
 def warnings(text):
     """The warnings of blood lint about our packages, as (package, line). Some name a place in a file, and others only the
     test or the function, whose name starts with its package."""
@@ -636,7 +621,7 @@ def findings(with_reach):
             found[where, rule] += sorted(set(all_))
     for where, all_ in layout().items():
         found[where, "layout"] += all_
-    found["docs", "docs"] += docs()
+    found["docs", "docs"] += dict.fromkeys(doc_claims.wrong(ROOT))
     for wrong in engine_files.differences(engine_files.upstream()):
         found["pkg/ui", "engine"].append(wrong)
     return found

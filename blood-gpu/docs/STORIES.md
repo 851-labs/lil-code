@@ -1,6 +1,6 @@
 # Writing a Pixelbook story
 
-`./b pixelbook` has the pages of the app: its conversations, its sidebar, its settings. A control of the kit belongs in Miso UI instead, as a section in `apps/miso-ui/sections`. Each page is a story, and each story is one file: `apps/pixelbook/examples/<id>.blood`, with `_` for every `-`. To build a story, edit that file and add files of your own beside it. `examples/wiring.blood` joins them to the window: a new story needs a line in `entries()`, `Live`, `LiveMsg` and each `match`, and one in `Live.draw_over` if it draws over the window. `catalog/catalog.blood` arranges the navigator: put the story's ID into one of its `places()`, indented to list it under the story before it. A test in `catalog/catalog_tests.blood` watches over it: “Every story has one place in the tree, and every place has a story”.
+`./b pixelbook` has the pages of the app: its conversations, its sidebar, its settings. A control of the kit belongs in Miso UI instead, as a section in `apps/miso-ui/sections`. Each page is a story, and each story is one file: `apps/pixelbook/examples/<id>.blood`, with `_` for every `-`. To build a story, edit that file and add files of your own beside it. `apps/pixelbook/examples/wiring.blood` joins them to the window: a new story needs a line in `entries()`, `Live`, `LiveMsg` and each `match`, and one in `Live.draw_over` if it draws over the window. `apps/pixelbook/catalog/catalog.blood` arranges the navigator: put the story's ID into one of its `places()`, indented to list it under the story before it. A test in `apps/pixelbook/catalog/catalog_tests.blood` watches over it: “Every story has one place in the tree, and every place has a story”.
 
 ## What a story file has
 
@@ -21,9 +21,9 @@ A page shows all variants at once. Each has a `State` of its own, so nothing one
 
 ## Stories to copy from
 
-- `examples/failure.blood` is the shortest that has everything: a story, messages, state, drawing and input.
-- `examples/context.blood` shows a part of the app on sample data, and `examples/composer.blood` has more variants.
-- `examples/playback.blood` starts with a `first` message and waits with `c.after`.
+- `apps/pixelbook/examples/failure.blood` is the shortest that has everything: a story, messages, state, drawing and input.
+- `apps/pixelbook/examples/context.blood` shows a part of the app on sample data, and `apps/pixelbook/examples/composer.blood` has more variants.
+- `apps/pixelbook/examples/playback.blood` starts with a `first` message and waits with `c.after`.
 
 A story's `symbol` is a `kit.Symbol`. One that isn't there yet goes into `pkg/kit/symbols/symbol.blood`, with the width of its image: the comment at the top says how.
 

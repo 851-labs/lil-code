@@ -5,7 +5,7 @@
 ./b pixelbook --review [story ...]  # capture stories and each of their variants
 ./b miso-ui [section] [flags] # build and open Miso UI
 ./b miso-ui changes --bench   # replay an interaction and print a report as JSON
-./b pictures [name ...]       # compare sections and stories with the approved pictures
+./b pictures [name ...]       # compare sections, stories and Miso Code with the approved pictures
 ./b review [section ...]      # capture sections of Miso UI in every look, into build/review/sheet.png
 ./b file-explorer [FOLDER]    # the File Explorer. In a window its files are made up, under /Home/sam
 ./b git                      # Miso Git. For now its repository is made up
@@ -14,7 +14,7 @@
 python3 scripts/measure.py   # time clean and incremental builds, about a minute
 ./b headers                  # write the headers that the engine's C and Metal share with its Blood
 ./b sanitize [asan|ubsan|tsan] [folder ...]  # memory errors, undefined behavior and data races in our C
-./b style                    # line lengths, parameter counts, lint warnings and the order of packages
+./b style                    # the rules for our code and these documents: `scripts/style.py` lists them
 ```
 
 `scripts/test-live.sh ../server/target/debug/miso` runs the tests that need a server, on disposable profiles. They have the tag `real-server`, and `./b test` leaves them out. Build the server first, in `../server`.
@@ -23,7 +23,7 @@ python3 scripts/measure.py   # time clean and incremental builds, about a minute
 
 `./b sanitize` runs the tests of each folder with C in it under each sanitizer, one after the other. The small Mac programs that the engine's tests build are checked as well. Run it with the folder after a change to its C, and as a whole before a release. A failure leaves its whole output in `build`. Tests on virtual time can’t run this way, and it says how many.
 
-`./b style` fails when a package has more long lines, functions with over 8 parameters or lint warnings than `scripts/style-allowance.json` lets it have. After a cleanup, `./b style --shrink` lowers the allowance. Never raise it by hand. Before that, `scripts/style_tests.py` checks the checker, on a small workspace with one offence for each rule. A new rule gets its example there. It also fails when a package’s name isn’t its path, when one is in the folder of an app and something else uses it, when a package in `pkg` is for a single app, when a package or a folder uses one that [STRUCTURE.md](STRUCTURE.md) puts above it, or when a package names one it doesn't use, and when the tables of our own files in [ENGINE.md](ENGINE.md) are out of date. Of `pkg/ui` and `pkg/abi` it checks only that; they and generated bindings are left out of the rest, and so are lines that only a string makes long.
+`./b style` checks the rules at the start of `scripts/style.py`: long lines, open names, who uses whom, whether what these documents name exists, and more. It fails when a package breaks one more often than `scripts/style-allowance.json` lets it. After a cleanup, `./b style --shrink` lowers the allowance. Never raise it by hand. Before that, `scripts/style_tests.py` checks the checker, on a small workspace with one offence for each rule. A new rule gets its example there. The engine in `pkg/ui` and `pkg/abi` follows upstream, so most rules leave it out.
 
 ## Flags
 
@@ -43,12 +43,11 @@ A story or a section can follow without `--page`.
 | `--headless` | no window: see [Without a window](#without-a-window). It goes with `--script`, `--shot` and `--bench` |
 | `--size WxH`, `--scale 1` or `2` | the window of `--headless`, in points, and how many pixels a point has |
 | `--listen NAME` | take requests from `./b drive` under this name, only with `--headless` |
-| `--pictures [name ...]`, `--approve` | compare with the approved pictures, or replace them; `./b pictures` runs both galleries |
+| `--pictures [name ...]`, `--approve` | compare with the approved pictures, or replace them; `./b pictures` runs both galleries and Miso Code |
 | `--review [story ...]` | Pixelbook: capture stories, in `build/pixelbook-review/` without `--out` |
 | `--wide N` | Miso UI: how wide the window opens, 820 at least and 1240 without it |
 | `--benchmarks FOLDER` | Pixelbook: where the Benchmarks page keeps its reports |
 | `--transcript MODE` | Pixelbook: measure the frames of a transcript without the page. `MODE` is `quick`, `baseline`, `memory`, `verify` or `limits`. `--case`, `--repeat`, `--output`, `--revision` and `--against` can follow |
-| `-AppleShowScrollBars Always` | scrollers that always show, as with a mouse |
 
 `--light` and `--dark` hold that look. Without them the gallery follows the Mac.
 
@@ -90,7 +89,7 @@ The app listens on a socket in `miso-drive` in the person's folder for temporary
 
 ## Pictures
 
-`./b pictures` draws every section of Miso UI and the stories of Pixelbook, light and dark, and compares them with `pictures/`. It needs no window and no permission, and takes seconds. The clock moves by the same step in every frame, so the same code gives the same pixels. For what changed it writes the approved picture, the new one and the changed pixels in red side by side to `build/pictures/NAME.diff.png`, and fails. What has no approved picture yet is only listed, with its picture in `build/pictures`. Look at them, then run it with `--approve`. Names limit both to those sections and stories. `build/miso_ui --headless --pictures --size 580x4600` draws the sections as wide as a window of 820 shows them, to look at and not to approve. A story outside the main ones, like `markdown`, is drawn when it is named.
+`./b pictures` draws every section of Miso UI, the stories of Pixelbook and a few windows of Miso Code, light and dark, and compares them with `pictures/`. It needs no window and no permission, and takes seconds. The clock moves by the same step in every frame, so the same code gives the same pixels. For what changed it writes the approved picture, the new one and the changed pixels in red side by side to `build/pictures/NAME.diff.png`, and fails. What has no approved picture yet is only listed, with its picture in `build/pictures`. Look at them, then run it with `--approve`. Names limit both to those sections and stories. `build/miso_ui --headless --pictures --size 580x4600` draws the sections as wide as a window of 820 shows them, to look at and not to approve. A story outside the main ones, like `markdown`, is drawn when it is named.
 
 The accent color is always blue. What macOS draws isn't in them: menus and the title bar. For those, use `./b review`.
 
@@ -110,7 +109,7 @@ One line is a time in seconds and an action. The start of `pkg/replay/script.blo
 
 ## Report
 
-Everything is in milliseconds. `frames.with_a_gap` says how many frames had one to follow. If it's 0, nothing moved and nothing was measured. `frames_with_too_much_work` counts frames whose CPU work alone took longer than a refresh. If gaps come without those, look at the GPU time or at what else the Mac is doing. `idle.frames` must be 0, also where a caret blinks: that sends the last frame again and isn't counted. Gaps count as over 8.3 or 16.7 ms when they are over by more than 1 ms. `gaps_timed_by` says how gaps were timed. `display` is when a frame was shown. macOS doesn't tell for a window that others cover, so `submission` is when the frame was handed over. That includes the app's own delays but not the window server's. A busy Mac causes gaps of its own: repeat a run before believing one.
+Everything is in milliseconds. `with_a_gap` in `frames` says how many frames had one to follow. If it's 0, nothing moved and nothing was measured. `frames_with_too_much_work` counts frames whose CPU work alone took longer than a refresh. If gaps come without those, look at the GPU time or at what else the Mac is doing. `idle.frames` must be 0, also where a caret blinks: that sends the last frame again and isn't counted. Gaps count as over 8.3 or 16.7 ms when they are over by more than 1 ms. `gaps_timed_by` says how gaps were timed. `display` is when a frame was shown. macOS doesn't tell for a window that others cover, so `submission` is when the frame was handed over. That includes the app's own delays but not the window server's. A busy Mac causes gaps of its own: repeat a run before believing one.
 
 ## Review
 

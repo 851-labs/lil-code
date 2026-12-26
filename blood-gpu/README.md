@@ -1,6 +1,6 @@
 # Miso on Metal
 
-Mac apps that draw every pixel of their content with Metal. macOS draws only what an app can't: window chrome, sidebar and inspector materials, Liquid Glass, context menus, file dialogs and alerts. Written in [Blood](https://github.com/anomalyco/blood).
+Mac apps that draw every pixel of their content with Metal. macOS draws only the frame of the window, menus, file dialogs and alerts. Glass and the materials are ours too. Written in [Blood](https://github.com/anomalyco/blood).
 
 ```sh
 cd blood-gpu
@@ -13,7 +13,7 @@ cd blood-gpu
 ./b check                           # type-check everything
 ```
 
-It needs Apple silicon, macOS 15 or later and Xcode's command line tools. Liquid Glass needs macOS 26; older versions get a blur. `MISO_GLASS_FALLBACK=1` shows that blur on any Mac. Nothing here has been run on macOS 15.
+It needs Apple silicon, macOS 15 or later and Xcode's command line tools. It has only been run on macOS 27.
 
 ## What exists
 
@@ -21,7 +21,7 @@ It needs Apple silicon, macOS 15 or later and Xcode's command line tools. Liquid
 |---|---|---|
 | Miso Code | An editor for the files of one folder | Real files. It saves for real |
 | File Explorer | Folders and files, with what the Finder does | Made-up files. Real ones only without a window, in a throwaway folder |
-| Miso Git | A git repository, with Lazygit's panels and keys | A made-up repository |
+| Miso Git | A git repository, with Lazygit's panels and keys | A made-up repository. Real ones only without a window, in a throwaway folder |
 | The chat with agents | It has no app of its own yet. Its pages are in Pixelbook | Samples: nothing talks to a server yet |
 
 Two galleries go with them. Pixelbook has the pages of the chat as stories, and [docs/STORIES.md](docs/STORIES.md) explains how to write one. Miso UI shows every control of the kit with all its states, and how glass, rows and cards move.
