@@ -111,14 +111,20 @@ pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Pa
         board(s, BESIDE, ui.Size { w: r.shelf(), h: 122.0 }, p, mut v)
     }
     miso_ui.group(mut v, "Selection", "${s.boards[CHOSEN].grid.count_chosen()} chosen", 24.0, r, p) { mut v =>
-        board(s, CHOSEN, ui.Size { w: r.shelf(), h: 110.0 }, p, mut v)
+        board(s, CHOSEN, s.boards[CHOSEN].lines(r.shelf()), p, mut v)
     }
     miso_ui.group(mut v, "Own order", "Drop between two", 24.0, r, p) { mut v =>
-        board(s, ORDER, ui.Size { w: r.shelf(), h: 110.0 }, p, mut v)
+        board(s, ORDER, s.boards[ORDER].lines(r.shelf()), p, mut v)
     }
     miso_ui.group(mut v, "Empty", "", 24.0, r, p) { mut v =>
         board(s, EMPTY, ui.Size { w: r.shelf(), h: 90.0 }, p, mut v)
     }
+}
+
+/// As tall as all lines of small icons, so that none is cut.
+priv fn Board.lines(b: Board, w: f32) -> ui.Size {
+    let across = std.num.max(((w - 16.0) / 109.0).to_u64(), 1)
+    ui.Size { w, h: 7.0 + 101.0 * ((b.files.len() + across - 1) / across).to_f32() }
 }
 
 priv fn board(s: State, n: u64, size: ui.Size, p: kit.Palette, mut v: ui.View<Msg>) {
