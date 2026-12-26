@@ -122,19 +122,17 @@ priv fn random(seed: u64, n: u64, steps: u64) -> Vec<Case> {
     Hollow
     /// Vim tells a text that was always empty from one that became empty: `dd` yanks a line only from the second.
     Emptied
-    /// A place in a match that would be before the first letter or after the last one. Vim goes on from another.
-    Outside
+    /// `gU` to a match that is where the caret is already. Vim changes the whole line, which is a mistake.
+    Nowhere
     /// Here a letter and its accent are never taken apart.
     Whole
 }
 /// All the random commands that are known to differ. Any other is a mistake.
-priv const KNOWN: [(str, Why); 13] = [
+priv const KNOWN: [(str, Why); 15] = [
     ("majj:'a,.s#[^a-z]#/#gc<CR>a", .Whole)
     (":.,$$s#[^a-z]#&!#<CR>gg@:", .Whole)
-    ("/\\v<(o|t)\\w+/b-1<CR>N/<CR>", .Outside)
-    ("?[^\\t ]\\+$$?e+1<CR>NN", .Outside)
-    ("3/\\a\\{-1,}/e+1<CR>n", .Outside)
-    ("?\\U?e+1<CR>N", .Outside)
+    ("gU*<Esc>", .Nowhere), ("gU#<Esc>", .Nowhere), ("gUg*<Esc>", .Nowhere), ("gUg#<Esc>", .Nowhere)
+    ("gU2*<Esc>", .Nowhere), ("gU2#<Esc>", .Nowhere)
     ("v[{B])p<Esc>rz3xu>2e", .Hollow)
     ("v}<BS>D<Esc>3xu", .Hollow)
     ("<C-v>Wg_aws!<Esc><Esc>", .Fails)

@@ -13,6 +13,12 @@ fn State.obey_vim(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs {
             .Close { save, force } => s.leave_by_vim(.Tab(path.clone()), save, force, mut cmds)
             .Quit { save, force } => s.leave_by_vim(.App, save, force, mut cmds)
             .Open(name) => s.open_by_vim(path, name, mut cmds)
+            .Definition => if s.project.files[i].has_names() { s.names.asks = true } else {
+                s.project.files[i].say_by_vim("No definitions are known in this kind of file")
+            }
+            .Left(at) => s.leave_place(path, at)
+            .Back(n) => s.travel(true, n, mut cmds)
+            .Forward(n) => s.travel(false, n, mut cmds)
             .Dress => for i in 0..s.project.files.len() { s.dress(i) }
         }
     }

@@ -247,8 +247,8 @@ fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs {
         )
         .CloseFolder => s.leave(.Folder, mut cmds)
         .Definition => s.names.asks = true
-        .Back => s.travel(true, mut cmds)
-        .Forward => s.travel(false, mut cmds)
+        .Back => s.travel(true, 1, mut cmds)
+        .Forward => s.travel(false, 1, mut cmds)
         .Search => s.look_up(.All, mut cmds)
         .GoToFile => s.look_up(.Files, mut cmds)
         .Commands => s.look_up(.Commands, mut cmds)

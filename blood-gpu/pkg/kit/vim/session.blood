@@ -166,6 +166,9 @@ priv fn Session.hear(mut v: Session, mut e: kit.editor.State) -> bool {
     v.edited = true
     v.lit = .None
     v.s.heard(e.buffer, news)
+    // More keys can have come since the jump.
+    let shift = text.Shift.of(news)
+    for o in mut v.orders { if o is .Left(at) { o = .Left(shift.place(at)) } }
     true
 }
 
@@ -224,6 +227,7 @@ priv fn Session.press(
         if !edits.is_empty() { e.edit_from(move edits, if from.is_empty() { here } else { from }) }
         let _ = v.hear(mut e)
         v.s.settle(e.buffer)
+        for at in std.mem.take(mut v.s.left) { if m.roams { v.orders.push(.Left(at)) } }
         for act in move acts { v.act(mut e, move act, mut cmds) }
         next = v.s.next()
     }

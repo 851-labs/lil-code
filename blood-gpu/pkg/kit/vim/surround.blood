@@ -1,36 +1,45 @@
-/// `ys`, `cs` and `ds`: brackets, quotes and tags around a text, as Vim's best known plugin has them.
+/// `ys`, `cs` and `ds`, and `S` where that is turned on.
+/// They put brackets, quotes and tags around a text, as Vim's best known plugin has them.
 namespace kit.vim
 
 /// What stands around a text: from `lo` to `inner.0`, and from `inner.1` to `hi`. Both are empty where nothing does.
 @derive(Copy) struct Around { lo: u64, inner: (u64, u64), hi: u64, lines: bool = false }
 
 /// An operator that waits for what to put around what it got.
-fn State.surround(mut s: State, b: text.Buffer, all: Vec<Vec<Area>>) {
-    s.pending.around = [around_area(b, areas[0]) for areas in all]
+fn State.surround(mut s: State, b: text.Buffer, all: Vec<Vec<Area>>, visual: bool) {
+    s.pending.op = .Surround
+    s.pending.as_one = all.len() == 1 && all[0].len() > 1
+    s.pending.around = []
+    for areas in all {
+        // A line that ends before the block has nothing.
+        for a in areas { if areas.len() == 1 || a.hi > a.lo { s.pending.around.push(around_area(b, a, visual)) } }
+    }
     s.pending.wait = .Around
+    if visual { s.cursors = [Cursor.new(areas[0].lo) for areas in all] }
 }
-priv fn around_area(b: text.Buffer, a: Area) -> Around {
+priv fn around_area(b: text.Buffer, a: Area, visual: bool) -> Around {
     let (lo, hi) = if a.lines {
         let line = a.first(b)
         (b.line_start(line) + kit.cells.indent_bytes(b.line(line)), b.line_end(a.last(b)))
     } else { (a.lo, a.hi) }
-    // The white space after a word stays outside.
+    // The white space after a word stays outside, unless somebody selected it.
     let all = b.slice(lo, hi)
     let end = lo + all.trim_end().len()
-    if end > lo && !a.lines { hi = end }
+    if end > lo && !a.lines && !visual { hi = end }
     Around { lo, inner: (lo, hi), hi, lines: a.lines }
 }
-/// `yss`: the line without its indentation.
-fn State.surround_line(mut s: State, b: text.Buffer) {
+/// `yss`: the line without its indentation. `ySS` takes it as a whole.
+fn State.surround_line(mut s: State, b: text.Buffer, see: Sight) {
     let n = s.pending.n()
     let all: Vec<Vec<Area>> = []
     for c in s.cursors {
         let line = b.line_of(c.at)
         let last = std.num.min(line + n - 1, b.line_count() - 1)
         let lo = b.line_start(line) + kit.cells.indent_bytes(b.line(line))
-        all.push([Area { lo, hi: b.line_end(last) }])
+        let whole = Area { lo: b.line_start(line), hi: fold_last(b, see, b.line_start(last)), lines: true }
+        all.push([if s.pending.apart { whole } else { Area { lo, hi: b.line_end(last) } }])
     }
-    s.surround(b, all)
+    s.surround(b, all, false)
 }
 
 /// The key after `ds` and `cs`: what there is around the carets.
@@ -137,11 +146,26 @@ priv fn State.put_around(
             edits.push(text.Edit { lo: start, hi: start, with: "$indent${open.trim()}\n" })
             for e in inner.edits { edits.push(e.clone()) }
             edits.push(text.Edit { lo: a.hi, hi: a.hi, with: "\n$indent${close.trim()}" })
+        } else if s.pending.apart {
+            let first = b.line_of(a.lo)
+            let indent = b.slice(b.line_start(first), b.line_start(first) + kit.cells.indent_bytes(b.line(first)))
+            edits.push(text.Edit { lo: a.lo, hi: a.inner.0, with: "${open.trim()}\n$indent${see.step}" })
+            for line in first + 1..b.line_of(a.hi) + 1 {
+                let at = b.line_start(line)
+                if at >= a.hi || b.line(line).is_empty() { continue }
+                edits.push(text.Edit { lo: at, hi: at, with: see.step.clone() })
+            }
+            edits.push(text.Edit { lo: a.inner.1, hi: a.hi, with: "\n$indent${close.trim()}" })
         } else {
             edits.push(text.Edit { lo: a.lo, hi: a.inner.0, with: move open })
             edits.push(text.Edit { lo: a.inner.1, hi: a.hi, with: move close })
         }
         parts.push(Part { edits: move edits, at: a.lo })
+    }
+    if s.pending.as_one && !parts.is_empty() {
+        let edits: Vec<text.Edit> = []
+        for p in parts { for e in p.edits { edits.push(e.clone()) } }
+        parts = [Part { edits: move edits, at: parts[0].at }]
     }
     s.combine(move parts, mut step)
     s.done(mut m, true)

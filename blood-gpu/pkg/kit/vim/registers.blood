@@ -37,6 +37,10 @@ pub struct Memory {
     priv change: Option<Change> = .None
     /// What `:set` said. The owner of the texts reads it after `Order.Dress`.
     pub looks: Looks = Looks {}
+    /// The app keeps the places before jumps, as they can be in other files. It hears of them by `Order.Left`.
+    pub roams: bool = false
+    /// `S` in Visual, `gS` and `yS` put something around a text, as the plugin has them. In Vim `S` is another command.
+    pub surrounds: bool = false
 }
 pub fn Memory.new() -> Memory { Memory {} }
 

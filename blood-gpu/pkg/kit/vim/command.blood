@@ -40,13 +40,21 @@ fn State.press_first(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, ke
             return
         }
         if key == .Char('s') && p.force is .None {
-            if p.op == .Surround { return s.surround_line(b) }
+            if p.op == .Surround { return s.surround_line(b, see) }
             if p.op == .Yank {
                 s.pending.op = .Surround
                 return
             }
             if p.op == .Delete || p.op == .Change {
                 s.pending.wait = .Unwrap { changes: p.op == .Change }
+                return
+            }
+        }
+        if key == .Char('S') && p.force is .None && m.surrounds {
+            if p.op == .Surround && p.apart { return s.surround_line(b, see) }
+            if p.op == .Yank {
+                s.pending.op = .Surround
+                s.pending.apart = true
                 return
             }
         }
@@ -59,8 +67,8 @@ fn State.press_first(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, ke
     }
     match key {
         .Char('/') => return s.open_line('/', ""), .Char('?') => return s.open_line('?', "")
-        .Char('n') => return s.look_on(b, see, mut m, false, .None, mut step)
-        .Char('N') => return s.look_on(b, see, mut m, true, .None, mut step)
+        .Char('n') => return s.look_on(b, see, mut m, false, .None, true, mut step)
+        .Char('N') => return s.look_on(b, see, mut m, true, .None, true, mut step)
         .Char('*') => return s.look_under(b, see, mut m, true, false, mut step)
         .Char('#') => return s.look_under(b, see, mut m, false, false, mut step)
         _ => {}
@@ -174,6 +182,11 @@ fn State.press_g(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, key: K
     }
     if p.op != .None { return step.failed = true }
     match key {
+        .Char('d') | .Char('D') if !visual => s.ask_name(mut m, mut step)
+        .Char('S') if visual && m.surrounds => {
+            s.pending.apart = true
+            s.operate_selected(b, see, mut m, .Surround, false, mut step)
+        }
         .Char('J') => s.join_lines(b, see, mut m, false, mut step)
         .Char('p') | .Char('P') if !visual => s.put_register(b, see, mut m, key == .Char('p'), true, mut step)
         .Char('v') => {
@@ -342,6 +355,7 @@ priv fn State.press_normal(mut s: State, b: text.Buffer, see: Sight, mut m: Memo
             return s.done(mut m, false)
         }
         .Ctrl('o') | .Tab | .Ctrl('i') => return s.travel_jumps(b, mut m, key != .Ctrl('o'), p.n(), mut step)
+        .Ctrl(']') => return s.ask_name(mut m, mut step)
         .Char('.') => return s.repeat(b, see, mut m, mut step)
         _ => {}
     }
@@ -431,7 +445,18 @@ priv fn all_empty(b: text.Buffer, cursors: Vec<Cursor>) -> bool {
     cursors.all({ c => b.line_start(b.line_of(c.at)) == b.line_end(b.line_of(c.at)) })
 }
 
+/// `gd` and the like. The app finds the place, and Control-O comes back from it.
+priv fn State.ask_name(mut s: State, mut m: Memory, mut step: Step) {
+    s.set_mark('\'', s.cursors[s.main].at)
+    step.acts.push(.Ask(.Definition))
+    s.done(mut m, false)
+}
 priv fn State.travel_jumps(mut s: State, b: text.Buffer, mut m: Memory, forward: bool, n: u64, mut step: Step) {
+    // The keys of a macro can't wait for another file, so it goes along the places in this one.
+    if m.roams && !s.plays {
+        step.acts.push(.Ask(if forward { .Forward(n) } else { .Back(n) }))
+        return s.done(mut m, false)
+    }
     if forward {
         if s.jump + n >= s.jumps.len() { return step.failed = true }
         s.jump += n
@@ -688,6 +713,7 @@ priv fn State.press_visual(mut s: State, b: text.Buffer, see: Sight, mut m: Memo
             for c in mut s.cursors { c.goal = .Some(.End) }
             s.operate_selected(b, see, mut m, .Change, false, mut step)
         }
+        .Char('S') if m.surrounds => s.operate_selected(b, see, mut m, .Surround, false, mut step)
         .Char('C') | .Char('S') | .Char('R') => s.operate_selected(b, see, mut m, .Change, true, mut step)
         .Char('~') => s.operate_selected(b, see, mut m, .Toggle, false, mut step)
         .Char('u') => s.operate_selected(b, see, mut m, .Lower, false, mut step)

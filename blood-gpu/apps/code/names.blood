@@ -79,18 +79,33 @@ priv fn State.jump(mut s: State, to: Stop, mut cmds: ui.Cmds<Msg>) needs { code.
     }
     s.go_to_stop(to, mut cmds)
 }
-/// Back to where the window was before, or forward again.
-fn State.travel(mut s: State, back: bool, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
-    let from = s.stop()
-    loop {
+/// Back to where the window was `n` places before, or forward again. With fewer than that it stays.
+fn State.travel(mut s: State, back: bool, n: u64, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
+    let here = s.stop()
+    let from = here.clone()
+    if (if back { s.names.back.len() } else { s.names.ahead.len() }) < n { return }
+    let left = n
+    while left > 0 {
         let next = if back { try s.names.back.pop() } else { try s.names.ahead.pop() }
-        let .Ok(to) = next else { return }
+        let .Ok(to) = next else { break }
         s.names.round += 1
-        if from is .Some(here) && here == to { continue }
-        if from is .Some(here) { if back { s.names.ahead.push(here.clone()) } else { s.names.back.push(here.clone()) } }
-        s.go_to_stop(to, mut cmds)
-        return
+        if from is .Some(x) && x == to { continue }
+        if from is .Some(x) { if back { s.names.ahead.push(x.clone()) } else { s.names.back.push(x.clone()) } }
+        from = .Some(move to)
+        left -= 1
     }
+    if from is .Some(to) && from != here { s.go_to_stop(to, mut cmds) }
+}
+/// Back goes to this place of a file from now on. A line has one such place.
+fn State.leave_place(mut s: State, path: str, at: u64) {
+    let .Some(i) = s.project.at(path) else { return }
+    s.follow_edits()
+    let stop = Stop { path: path.clone() }
+    stop.move_to(s.project.files[i].text.buffer, std.num.min(at, s.project.files[i].text.buffer.len()))
+    s.names.back.retain({ x => x.path != stop.path || x.line != stop.line })
+    s.names.back.push(move stop)
+    s.names.ahead = []
+    s.names.round += 1
 }
 
 fn State.on_names(mut s: State, move m: NamesMsg, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {

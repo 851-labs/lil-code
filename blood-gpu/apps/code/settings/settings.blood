@@ -64,6 +64,10 @@ fn entries() -> Vec<settings.Entry> {
             true
         )
         switch_of("editor.vimMode", EDITOR, "Vim Mode", "Moves and edits with the keys of Vim.", false)
+        switch_of(
+            "editor.vimSurround", EDITOR, "Vim Surround with S"
+            "In Vim mode, S puts brackets, quotes or a tag around a selection.", false
+        )
         choice_of(
             "files.autoSave", FILES, "Auto Save", "Saves edits without Command-S.", AutoSave.picks()
         )
@@ -116,6 +120,8 @@ fn State.dress(mut s: State, i: u64) {
 /// Shows what is chosen now, everywhere.
 fn State.use_settings(mut s: State) needs { code.project.Look } {
     s.use_look()
+    s.vim.roams = true
+    s.vim.surrounds = s.settings.is_on("editor.vimSurround")
     for i in 0..s.project.files.len() { s.dress(i) }
     let hidden = s.settings.is_on("explorer.hiddenFiles")
     if s.project.explorer.hidden != hidden {

@@ -110,3 +110,50 @@ test "+ puts what is on the clipboard" {
     d.frames(4)
     assert words(d) == "elsewhere$before"
 }
+priv fn ctrl(mut d: kit.testing.Desk<Page, Msg>, c: u32) {
+    d.key(.Char { ch: c }, ui.Mods { ctrl: true })
+    pause(mut d)
+}
+test "gd goes to a definition in another file, and Control-O and Control-I along all jumps" {
+    let d = coded()
+    by_hand(mut d, .Person, "{ \"editor.vimMode\": true }")
+    for c in "/glow".chars() { d.kind(std.text.from_scalar(c)) }
+    d.key(.Enter)
+    assert at_caret(d) == "src/desk.rs: glow();"
+    d.kind("gd")
+    pause(mut d)
+    assert at_caret(d) == "src/lamp.rs: glow() {}"
+    d.kind("gg")
+    assert at_caret(d) == "src/lamp.rs: /// A lamp."
+    ctrl(mut d, 'o')
+    assert at_caret(d) == "src/lamp.rs: glow() {}"
+    ctrl(mut d, 'o')
+    assert at_caret(d) == "src/desk.rs: glow();"
+    ctrl(mut d, 'o')
+    assert at_caret(d) == "src/desk.rs: use crate::lamp;"
+    ctrl(mut d, 'o')
+    assert at_caret(d) == "src/desk.rs: use crate::lamp;"
+    d.kind("3")
+    ctrl(mut d, 'i')
+    assert at_caret(d) == "src/lamp.rs: /// A lamp."
+    // An edit before a place takes it along.
+    ctrl(mut d, 'o')
+    d.kind("ggO")
+    d.key(.Escape)
+    ctrl(mut d, 'o')
+    assert at_caret(d) == "src/lamp.rs: glow() {}"
+    ctrl(mut d, 'o')
+    ctrl(mut d, ']')
+    assert at_caret(d) == "src/lamp.rs: glow() {}"
+}
+test "S surrounds a selection only with its own setting" {
+    let d = vim()
+    d.kind("ggveS")
+    assert d.shows("Insert Mode")
+    d.key(.Escape)
+    d.kind("u")
+    let before = words(d)
+    by_hand(mut d, .Person, "{ \"editor.vimMode\": true, \"editor.vimSurround\": true }")
+    d.kind("gg0veS)")
+    assert words(d).starts_with("(") && words(d).len() == before.len() + 2
+}

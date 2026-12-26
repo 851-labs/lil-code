@@ -97,6 +97,10 @@ struct Pending {
     /// What `ys` and `cs` go around, and the tag that is being typed for it.
     around: Vec<Around> = []
     tag: Option<str> = .None
+    /// What comes around gets lines of its own, as after `yS`.
+    apart: bool = false
+    /// These are the lines of a block, which has one caret.
+    as_one: bool = false
     shown: str = ""
 }
 fn Pending.times(p: Pending) -> Option<u64> {
@@ -129,6 +133,8 @@ pub struct State {
     priv redoing: bool = false
     /// The next key comes from a macro, a period or a count.
     priv played: bool = false
+    /// So does this one.
+    priv plays: bool = false
     /// What the command was about, for the period.
     priv over: Option<Stretch> = .None
     /// Many carets type for a block, and only the first one stays: the place where it was.
@@ -148,6 +154,8 @@ pub struct State {
     /// The places before jumps, and how far back Control-O is in them.
     priv jumps: Vec<u64> = []
     priv jump: u64 = 0
+    /// The places before the jumps that the app hasn't heard of.
+    priv left: Vec<u64> = []
     priv changes: Vec<u64> = []
     priv change: u64 = 0
     /// What `gv` selects again.

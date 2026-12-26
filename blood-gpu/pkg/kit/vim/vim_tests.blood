@@ -349,3 +349,42 @@ test "putting something around a text, changing it and taking it away" {
         ("  |a\n  b\nc", "ysj}", "  |{\n      a\n      b\n  }\nc"), ("|a\n\nb", "ysip<div>", "|<div>\n    a\n</div>\n\nb"), ("|ab c", "ysiw)p", "|(ab) c")
     ])
 }
+test "S surrounds what is selected, and yS gives it lines of its own, once that is turned on" {
+    for (words, keys, want) in [
+        ("|ab c", "veS)", "|(ab) c"), ("|ab c", "vwS\"", "|\"ab c\""), ("|ab c", "viwS(", "|( ab ) c"), ("|ab c", "vlS<i>", "|<i>ab</i> c")
+        ("  |a\nb", "VS}", "  |{\n      a\n  }\nb"), ("|ab\ncd", "<C-v>jS]", "|[a]b\n[c]d"), ("|ab cd", "viwS)fc.", "(ab) |(cd)")
+        ("  x |ab c", "ySiw)", "  x |(\n      ab\n  ) c"), ("  |a\nb", "ySS}", "  |{\n      a\n  }\nb"), ("|ab c", "viwgS)", "|(\n    ab\n) c")
+        ("|ab c", "veS)u", "|ab c"), ("|ab c", "veS<Esc>x", "|b c"), ("|a\nb", "ySj)", "|(\n    a\n    b\n)"), ("|ab c", "ysiw)", "|(ab) c")
+    ] {
+        let b = Bench.of(words)
+        b.m.surrounds = true
+        b.keys(keys)
+        if b.shown() != want { dbg("$keys\n  want ${plain(want)}\n  got  ${plain(b.shown())}") }
+        assert b.shown() == want
+    }
+    // Without it, `S` is what Vim has.
+    hold([("|ab\nc", "vS!<Esc>", "|!\nc"), ("|ab c", "ySx", "|b c")])
+}
+test "jumps go to the app where it keeps them, but for those of a macro" {
+    let b = Bench.of("|a\nb\nc")
+    b.keys("G")
+    assert b.v.take_orders().is_empty()
+    b.keys("gg")
+    b.m.roams = true
+    b.keys("G")
+    assert b.v.take_orders() == [.Left(0)]
+    b.keys("ggP2<C-o><Tab>")
+    assert b.v.take_orders() == [.Left(4), .Back(2), .Forward(1)] && b.shown() == "|a\nb\nc"
+    b.keys("gd")
+    b.keys("gD<C-]>")
+    assert b.v.take_orders() == [.Definition, .Definition, .Definition]
+    b.keys("qqG<Esc>q")
+    let _ = b.v.take_orders()
+    b.keys("gg:let<Esc>dgd")
+    assert b.shown() == "|a\nb\nc" && b.v.take_orders() == [.Left(4)]
+}
+test "n goes on where an offset leads back to the same place" {
+    hold([
+        ("e o e\n|b", "/e/b-1<CR>N", "e o| e\nb"), ("ab\n|x e", "/e/e+1<CR>n", "ab\nx |e"), ("e a\nx |e", "/e/e+1<CR>n", "e| a\nx e")
+    ])
+}

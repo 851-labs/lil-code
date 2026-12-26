@@ -127,8 +127,10 @@ priv fn look_from(
         from = place_in(b, f, at_end)
         left -= 1
     }
-    for _ in 0..left {
-        let .Some((f, went)) = next_match(p, b, from, look.forward, at_end, mut work) else { return .None }
+    for i in 0..left {
+        // Only the first one is looked for by its end. Those after it start behind the one before.
+        let by_end = at_end && (!look.forward || i == 0 && left == n)
+        let .Some((f, went)) = next_match(p, b, from, look.forward, by_end, mut work) else { return .None }
         if went { around = true }
         from = place_in(b, f, at_end)
         found = .Some(move f)
@@ -148,8 +150,10 @@ priv fn look_from(
 }
 
 /// Goes on with the last search, or with `opposite` the other way. The main caret looks from `start` instead.
+/// `again` is for `n` and `N`, which never stay where they are.
 fn State.look_on(
-    mut s: State, b: text.Buffer, see: Sight, mut m: Memory, opposite: bool, start: Option<u64>, mut step: Step
+    mut s: State, b: text.Buffer, see: Sight, mut m: Memory, opposite: bool, start: Option<u64>, again: bool
+    mut step: Step
 ) {
     let .Some(last) = m.look.clone() else {
         step.failed = true
@@ -163,9 +167,18 @@ fn State.look_on(
     let main = s.cursors[s.main].at
     s.travel(b, see, mut m, mut step) { _, c, a =>
         let from = if c.at == main { start ?? c.at } else { c.at }
-        let .Some((x, _)) = look_from(p, b, from, look, a.n(), mut work, mut around) else { return Move.none(c.at) }
         // The end of a line is no place for the caret, and so none for an operator to go to.
-        if a.visual { x } else { Move { to: letter_before_end(b, x.to), ..x } }
+        let went = false
+        let .Some((x, _)) = look_from(p, b, from, look, a.n(), mut work, mut went) else { return Move.none(c.at) }
+        let to = if a.visual { x.to } else { letter_before_end(b, x.to) }
+        if again && !went && to == c.at && !(look.spot is .Lines(_)) {
+            // An offset can lead back to where it was, and then `n` would stay there forever.
+            if look_from(p, b, from, look, a.n() + 1, mut work, mut went) is .Some((y, _)) {
+                to = if a.visual { y.to } else { letter_before_end(b, y.to) }
+            }
+        }
+        if went { around = true }
+        Move { to, ..x }
     }
     if step.failed { return step.acts.push(.Say(missing(work, look.words))) }
     if around { step.acts.push(.Say(if look.forward { "Went on from the top" } else { "Went on from the bottom" })) }
@@ -191,7 +204,7 @@ fn State.look_for(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, l: Li
         if more is .None { spot = old.spot }
     }
     m.look = .Some(Look { words: move words, forward: l.kind == '/', spot })
-    s.look_on(b, see, mut m, false, .None, mut step)
+    s.look_on(b, see, mut m, false, .None, false, mut step)
 }
 
 /// The word at a place, or the next one on its line. Without a word it is what stands there.
@@ -248,7 +261,7 @@ fn State.look_under(
     m.searches = [x.clone() for x in m.searches if x != quoted]
     m.searches.push(move quoted)
     // From the start of the word, or going back would find it first.
-    s.look_on(b, see, mut m, false, .Some(lo), mut step)
+    s.look_on(b, see, mut m, false, .Some(lo), false, mut step)
 }
 
 /// `gn` and `gN`: selects the match at the caret or the next one, or lets an operator have it.
