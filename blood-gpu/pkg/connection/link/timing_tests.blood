@@ -286,6 +286,38 @@ test "branches and changed files are asked for until somebody answers, and again
     }
 }
 
+/// Lets a turn end in a repository where the files take half a minute. Returns when each later change was seen.
+priv fn work_on_beside_git(
+    l: Ends
+) -> Vec<u64> needs { std.tasks.Tasks, std.sys.Clock, Play } fails { connection.service.Failure } {
+    let (thread, project) = (core.ThreadId.new("t"), core.ProjectId.new("p"))
+    l.begin()?
+    Play.change() { w => {
+        w.diff_ms = 30_000
+        w.finish("topic")
+    } }
+    after(500)
+    let waits: Vec<u64> = []
+    for _ in 0..5 {
+        let begun = clock_millis()
+        Play.change() { w => w.step() }
+        let revision = Play.look().revision
+        let _ = l.soon() { w => shows(w, revision) }?
+        waits.push(clock_millis() - begun)
+    }
+    // Nobody needs the files any more, and what comes for them later is dropped.
+    tell(l.notes, Note.Opened { shown: Shown { projects: [project.clone()] } })
+    let last = l.soon() { w => w.branches.contains(project) }?
+    if last[last.len() - 1].changes.contains(thread) { fail .Unreadable }
+    waits
+}
+test "a slow repository holds up no text" (seed: u64) {
+    provide { Rehearsal } {
+        let waits = rehearse<Vec<u64>>(seed) { l => try work_on_beside_git(l) }?
+        assert waits.len() == 5 && !waits.view_of().any({ w => w > 1000 })
+    }
+}
+
 /// Leaves while a read that takes a minute has just begun.
 priv fn leave_a_read(
     l: Ends

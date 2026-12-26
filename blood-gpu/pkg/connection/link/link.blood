@@ -267,7 +267,7 @@ priv fn connection(
     session(a, mut r, notes, jobs, begun, inbox)
 }
 
-/// One connection: a task that follows the changes, a task that writes in order, and the reader.
+/// One connection: a task that follows the changes, one that writes in order, one that asks for extras, and the reader.
 priv fn session(
     a: connection.sync.Api
     mut r: Reader
@@ -279,12 +279,16 @@ priv fn session(
     r.catch_up(notes)
     let starts = std.sync.Channel.unbounded<str>()
     defer std.sync.Channel.release(move starts)
+    let questions = std.sync.Channel.unbounded<Question>()
+    defer std.sync.Channel.release(move questions)
     scope {
         let feed = fork { a.follow(starts) { pulse => { let _ = notes.try_send(.Heard(pulse.clone())) } } }
         defer std.tasks.Task.cancel(move feed)
         let writer = fork { write(a, notes, jobs, begun, inbox) }
         defer std.tasks.Task.cancel(move writer)
-        r.run(a, notes, starts, begun) { snapshot => post(inbox, .Snapshot(snapshot.clone())) }
+        let clerk = fork { look_up(a, questions, notes) }
+        defer std.tasks.Task.cancel(move clerk)
+        r.run(a, notes, starts, questions, begun) { snapshot => post(inbox, .Snapshot(snapshot.clone())) }
     }
 }
 

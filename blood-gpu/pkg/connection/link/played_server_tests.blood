@@ -26,6 +26,8 @@ struct World {
     /// How many of the next questions about branches and files nobody answers, and when each was asked.
     silent: u64 = 0
     extras: Vec<u64> = []
+    /// How long an answer about files takes on top.
+    diff_ms: i64 = 0
     /// How many of the next reads fail.
     failing: u64 = 0
     /// How long each call takes.
@@ -74,7 +76,7 @@ layer Played: Play, connection.sync.Transport, connection.service.Helper needs {
             if method == "client.current" { w.refusal = .None }
             if is_extra(method) { w.extras.push(clock_millis()) }
             if method == "workspace.read" { w.passes.push(clock_millis()) }
-            w.delay_ms
+            if method == "changes.diff" { w.delay_ms + w.diff_ms } else { w.delay_ms }
         }
         let slept = try std.tasks.sleep(std.time.millis(delay))
         let answer = held.with_mutex() { w =>

@@ -18,68 +18,89 @@ fn Need.is_empty(n: Need) -> bool {
 /// Adds what isn't in the list yet.
 fn want<T: std.Eq + std.Clone>(mut list: Vec<T>, id: T) { if !list.contains(id) { list.push(id.clone()) } }
 
-/// What the windows can do without for a while. It is asked for one by one after everything else, so that a slow
-/// repository holds up no conversation.
+/// What the windows can do without for a while.
+@derive(Eq) enum Extra {
+    /// The files that the last turn of a conversation changed, if it did.
+    Review(core.ThreadId)
+    Branches(core.ProjectId)
+}
+/// The same, with what it takes to ask.
+enum Question { Review(protocol.Thread), Branches(core.ProjectId) }
+enum Found {
+    Files(Option<connection.sync.PatchRecord>)
+    Names(Vec<str>)
+    /// Nobody answered.
+    Nothing
+}
+
+/// Git needs its time in a large repository. So a task of its own asks for these, one by one, while the reader goes on.
 struct Extras {
-    /// Conversations whose last turn may have files to review.
-    reviews: Vec<core.ThreadId> = []
-    /// Projects whose branches may have changed.
-    branches: Vec<core.ProjectId> = []
+    wanted: Vec<Extra> = []
+    /// Whether that task is asking for one now.
+    asking: bool = false
     /// When to ask, in the clock's milliseconds. It is put off after nobody answered.
     due: u64 = 0
     retry: u64 = FIRST_RETRY_MS
 }
-fn Extras.is_empty(e: Extras) -> bool { e.reviews.is_empty() && e.branches.is_empty() }
 
-/// Asks for one of them. What nobody answers stays wanted, behind the others.
-fn Reader.ask_for_extra(mut r: Reader, a: connection.sync.Api) needs { connection.sync.Host } {
-    let answered = if r.extras.reviews.try_remove(0) is .Some(id) {
-        r.ask_for_review(a, id)
-    } else if r.extras.branches.try_remove(0) is .Some(id) {
-        r.ask_for_branches(a, id)
-    } else {
-        true
+/// Asks until the reader has no more questions.
+fn look_up(
+    a: connection.sync.Api, questions: std.sync.Channel<Question>, notes: std.sync.Channel<Note>
+) needs { connection.sync.Host } {
+    while (try questions.recv()) is .Ok(question) {
+        let (extra, found): (Extra, Found) = match question {
+            .Review(thread) => (.Review(thread.thread_id.clone()), match move (try a.changes(thread)) {
+                .Ok(patch) => .Files(patch)
+                .Err(_) => .Nothing
+            })
+            .Branches(id) => (.Branches(id.clone()), match move (try a.branches(id)) {
+                .Ok(names) => .Names(names)
+                .Err(_) => .Nothing
+            })
+        }
+        let _ = notes.try_send(.Brought { extra, found })
     }
-    if answered {
-        r.extras.retry = FIRST_RETRY_MS
+}
+
+/// Asks for the first one that is still of use.
+fn Reader.ask_for_extra(mut r: Reader, questions: std.sync.Channel<Question>) {
+    while r.extras.wanted.try_remove(0) is .Some(extra) {
+        let question = r.question(extra) ?? continue
+        r.extras.asking = true
+        let _ = questions.try_send(question)
         return
     }
-    r.extras.due = clock_millis() + r.extras.retry
-    r.extras.retry = std.num.min(r.extras.retry * 2, LONGEST_RETRY_MS)
 }
-priv fn Reader.ask_for_review(
-    mut r: Reader, a: connection.sync.Api, id: core.ThreadId
-) -> bool needs { connection.sync.Host } {
-    let .Some(open) = r.mirror.history(id) else { return true }
-    if !r.lacks_review(open) { return true }
-    match move (try a.changes(open.thread)) {
-        .Ok(.Some(patch)) => {
+priv fn Reader.question(r: Reader, extra: Extra) -> Option<Question> {
+    match extra {
+        .Review(id) => {
+            if r.mirror.history(id) is .Some(h) && r.lacks_review(h) { return .Some(.Review(h.thread.clone())) }
+        }
+        .Branches(id) => if r.shown.projects.contains(id) { return .Some(.Branches(id.clone())) }
+    }
+    .None
+}
+/// Takes an answer. What nobody answered stays wanted, behind the others. Nobody needs what isn't shown any more.
+fn Reader.bring(mut r: Reader, extra: Extra, move found: Found, now: u64) {
+    r.extras.asking = false
+    let retry = r.extras.retry
+    r.extras.retry = FIRST_RETRY_MS
+    match move found {
+        .Files(.Some(patch)) => if extra is .Review(id) && r.mirror.history(id) is .Some(_) {
             r.view.changes.insert(id.clone(), patch)
             r.unseen = true
         }
-        .Ok(.None) => ()
-        .Err(_) => {
-            want(mut r.extras.reviews, id)
-            return false
-        }
-    }
-    true
-}
-priv fn Reader.ask_for_branches(
-    mut r: Reader, a: connection.sync.Api, id: core.ProjectId
-) -> bool needs { connection.sync.Host } {
-    if !r.shown.projects.contains(id) { return true }
-    match move (try a.branches(id)) {
-        .Ok(names) => {
+        .Files(.None) => ()
+        .Names(names) => if extra is .Branches(id) && r.shown.projects.contains(id) {
             if !(r.view.branches.get_view(id) is .Some(old) && old.to_owned() == names) { r.unseen = true }
             r.view.branches.insert(id.clone(), names)
         }
-        .Err(_) => {
-            want(mut r.extras.branches, id)
-            return false
+        .Nothing => {
+            want(mut r.extras.wanted, extra)
+            r.extras.due = now + retry
+            r.extras.retry = std.num.min(retry * 2, LONGEST_RETRY_MS)
         }
     }
-    true
 }
 
 /// What one read brought. It counts only when all of it is there.
@@ -149,9 +170,9 @@ fn Reader.adopt(mut r: Reader, move news: News, pass: u64) {
         r.view.pass = pass
     }
     if move news.known is .Some(k) { r.view.known = k }
-    if r.need.everything { for id in r.shown.projects { want(mut r.extras.branches, id) } }
+    if r.need.everything { for id in r.shown.projects { want(mut r.extras.wanted, .Branches(id.clone())) } }
     for page in news.pages {
-        want(mut r.extras.reviews, page.thread.thread_id)
+        want(mut r.extras.wanted, .Review(page.thread.thread_id.clone()))
         r.mirror.show(page.clone())
     }
     for id in news.gone { r.mirror.close(id) }

@@ -5,6 +5,8 @@ namespace connection.link
 /// What the reader is told, by the stream, the writer and the windows.
 enum Note {
     Heard { pulse: connection.sync.Pulse }
+    /// An answer from `look_up`.
+    Brought { extra: Extra, found: Found }
     /// The windows show other conversations or projects now.
     Opened { shown: Shown }
     /// Someone scrolled to the beginning of what is loaded.
@@ -61,29 +63,34 @@ fn Reader.restart(mut r: Reader) {
 /// about this one: a refusal of the old token would end it at once.
 fn Reader.catch_up(mut r: Reader, notes: std.sync.Channel<Note>) needs { std.sys.Clock } {
     while notes.try_recv() is .Ok(note) {
-        if note is .Heard(_) { continue }
+        if note is .Heard(_) | .Brought { .. } { continue }
         // Nothing but what was heard ends a connection that has only begun.
         let _ = r.take(move note, clock_millis())
     }
 }
 
-priv fn Reader.asks_for_extras(r: Reader) -> bool { r.feed == .Open && !r.extras.is_empty() }
+priv fn Reader.asks_for_extras(r: Reader) -> bool { 
+    r.feed == .Open && !r.extras.asking && !r.extras.wanted.is_empty()
+}
 fn Reader.wants(r: Reader) -> bool { (r.feed == .Unplaced || r.feed == .Open) && !r.need.is_empty() }
 
 /// Takes one note. Whatever has to be read is read by `run`.
 fn Reader.take(mut r: Reader, move note: Note, now: u64) -> Option<Ending> {
     if r.feed is .Placed && note is .Heard(pulse) && pulse != .Started { return .None }
     // A person is waiting for the others. After a failed read, what is heard doesn't shorten the wait.
-    if !(note is .Heard(_)) || r.need.is_empty() { r.due = now }
+    let asked = note is .Opened { .. } | .Older { .. } | .Refresh | .Connect
+    if asked || r.need.is_empty() { r.due = now }
     match move note {
         .Heard(.Started) => { r.feed = .Open }
         .Heard(.Open) => {
-            r.feed = .Open
             // The server is back, so the wait after earlier failures is over.
-            r.retry = FIRST_RETRY_MS
-            r.due = now
-            r.extras.retry = FIRST_RETRY_MS
-            r.extras.due = now
+            if r.feed is .Broken {
+                r.retry = FIRST_RETRY_MS
+                r.due = now
+                r.extras.retry = FIRST_RETRY_MS
+                r.extras.due = now
+            }
+            r.feed = .Open
             if r.need.is_empty() && r.view.phase != .Ready {
                 r.view.phase = .Ready
                 r.show_now()
@@ -100,6 +107,7 @@ fn Reader.take(mut r: Reader, move note: Note, now: u64) -> Option<Ending> {
             r.feed = .Broken
             r.fell_behind(f)
         }
+        .Brought { extra, found } => r.bring(extra, move found, now)
         .Opened(shown) => r.open(shown)
         .Older(id) => want(mut r.need.older, id)
         .Connect if r.feed != .Open && r.view.phase is .Retrying { .. } => return .Some(.Moved)
@@ -114,13 +122,13 @@ priv fn Reader.apply(mut r: Reader, group: Vec<protocol.Change>) {
     for id in r.mirror.apply(group) { want(mut r.need.threads, id) }
     for change in group {
         if change is .Thread(t) && !t.is_active() && t.project_id is .Some(p) && r.shown.projects.contains(p) {
-            want(mut r.extras.branches, p)
+            want(mut r.extras.wanted, .Branches(p.clone()))
         }
         match change {
             .Thread(protocol.Thread { thread_id: id, .. }) | .Turn(protocol.Turn { thread_id: id, .. }) => {
                 if !r.shown.threads.contains(id) { continue }
                 match r.mirror.history(id) {
-                    .Some(h) => if can_have_review(h) { want(mut r.extras.reviews, id) }
+                    .Some(h) => if can_have_review(h) { want(mut r.extras.wanted, .Review(id.clone())) }
                     .None => want(mut r.need.threads, id)
                 }
             }
@@ -142,7 +150,7 @@ priv fn Reader.open(mut r: Reader, move shown: Shown) {
     }
     r.view.branches.retain { id, _ => shown.projects.contains(id) }
     for id in shown.threads { if r.mirror.history(id) is .None { want(mut r.need.threads, id) } }
-    for id in shown.projects { if !r.shown.projects.contains(id) { want(mut r.extras.branches, id) } }
+    for id in shown.projects { if !r.shown.projects.contains(id) { want(mut r.extras.wanted, .Branches(id.clone())) } }
     r.shown = shown
 }
 
@@ -191,13 +199,15 @@ priv fn Reader.pass(
 
 pub fn clock_millis() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
 
-/// Reads and applies changes until the connection ends. `starts` tells the stream where to start, `publish` gets every
-/// new snapshot, and `begun` counts the reads, for whoever has to know which of them can't have seen something yet.
+/// Reads and applies changes until the connection ends. `starts` tells the stream where to start, and `questions` go to
+/// `look_up`. `publish` gets every new snapshot, and `begun` counts the reads, for whoever has to know which of them
+/// can't have seen something yet.
 fn Reader.run(
     mut r: Reader
     a: connection.sync.Api
     notes: std.sync.Channel<Note>
     starts: std.sync.Channel<str>
+    questions: std.sync.Channel<Question>
     begun: std.sync.Atomic<u64>
     publish: |Snapshot| -> () from { publish }
 ) -> Ending needs { connection.sync.Host } {
@@ -215,7 +225,7 @@ fn Reader.run(
             r.next_look = now + GATHER_MS
         }
         if r.asks_for_extras() && r.extras.due <= now {
-            r.ask_for_extra(a)
+            r.ask_for_extra(questions)
             continue
         }
         let next = match r.wakes() {
