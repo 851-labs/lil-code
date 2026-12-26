@@ -193,19 +193,19 @@ priv fn names<Msg>(mut v: ui.View<Msg>, c: Chart, f: Frame, w: f32, p: kit.Palet
     }
 }
 
-priv const SWATCH: f32 = 8.0
 priv const SWATCH_GAP: f32 = 6.0
 
 /// What each color is, in as many lines as it takes.
 priv fn legend<Msg>(mut v: ui.View<Msg>, c: Chart, w: f32, p: kit.Palette) {
     let font = p.font(.Subheadline)
+    let sample = c.sample(p)
     let own = std.num.min(c.series.len(), kit.Hue.values().len())
     let items = [c.series[i].name.clone() for i in 0..own]
     if c.series.len() > own { items.push("${c.series.len() - own} more") }
     let rows: Vec<Vec<u64>> = [[]]
     let used: f32 = 0.0
     for i in 0..items.len() {
-        let wide = SWATCH + SWATCH_GAP + std.f32.ceil(v.measure_text(items[i], font))
+        let wide = sample.size().w + SWATCH_GAP + std.f32.ceil(v.measure_text(items[i], font))
         if used > 0.0 && used + kit.SPACE_M + wide > w {
             rows.push([])
             used = 0.0
@@ -219,7 +219,7 @@ priv fn legend<Msg>(mut v: ui.View<Msg>, c: Chart, w: f32, p: kit.Palette) {
             v.row_ix(r, ui.Box { w: .Hug, gap: kit.SPACE_M }) { mut v =>
                 for i in rows[r] {
                     v.row_ix(i, ui.Box { w: .Hug, gap: SWATCH_GAP, align: .Center }) { mut v =>
-                        swatch(mut v, series_ink(i, p))
+                        swatch(mut v, i, sample, p.content, p)
                         v.text("name", items[i], ink)
                     }
                 }
@@ -229,11 +229,6 @@ priv fn legend<Msg>(mut v: ui.View<Msg>, c: Chart, w: f32, p: kit.Palette) {
     // The summary names them too.
     v.decorative()
 }
-fn swatch<Msg>(mut v: ui.View<Msg>, ink: ui.Color) {
-    let look = v.style(ui.Style { radius: 2.0, bg: .Some(ink) })
-    v.rect("swatch", ui.Box { w: .Fixed(SWATCH), h: .Fixed(SWATCH), style: look })
-}
-
 /// How far the values stand from the place they belong to.
 priv const CARD_OFF: f32 = 10.0
 
@@ -247,15 +242,17 @@ priv fn values_at<Msg>(mut v: ui.View<Msg>, c: Chart, f: Frame, w: f32, i: u64, 
     let (quiet, strong) = (p.font(.Subheadline), p.weight(.Subheadline, ui.FACE_TABULAR_MONO))
     let title = c.label(i)
     let words = p.weight(.Subheadline, ui.FACE_SEMIBOLD)
+    let sample = c.sample(p)
+    let ground = kit.raised(p, p.content)
     let wide = v.measure_text(title, words)
     for s in c.series {
         let name = v.measure_text(s.name, quiet)
         let value = v.measure_text(value_text(s.value(i), c.unit), strong)
-        wide = std.num.max(wide, SWATCH + SWATCH_GAP + name + kit.SPACE_M + value)
+        wide = std.num.max(wide, sample.size().w + SWATCH_GAP + name + kit.SPACE_M + value)
     }
     let wide = std.f32.ceil(wide) + kit.SPACE_S * 2.0
     let look = v.style(ui.Style {
-        radius: p.m.radii.control, squircle: true, bg: .Some(kit.raised(p, p.content)), border: .Some(p.separator)
+        radius: p.m.radii.control, squircle: true, bg: .Some(ground), border: .Some(p.separator)
         border_w: 1.0, shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: p.shadow(0.16), blocks_input: false
     })
     kit.place_at(mut v, "values", beside(f.x(i), wide, w), f.at.y) { mut v =>
@@ -266,7 +263,7 @@ priv fn values_at<Msg>(mut v: ui.View<Msg>, c: Chart, f: Frame, w: f32, i: u64, 
             }
             for k in 0..c.series.len() {
                 v.row_ix(k, ui.Box { gap: SWATCH_GAP, align: .Center }) { mut v =>
-                    swatch(mut v, series_ink(k, p))
+                    swatch(mut v, k, sample, ground, p)
                     let name = ui.Style { font: quiet, color: .Some(p.secondary) }
                     v.text_box("name", c.series[k].name, .Fill, .Hug, v.style(name))
                     let value = ui.Style { font: strong, color: .Some(p.label) }

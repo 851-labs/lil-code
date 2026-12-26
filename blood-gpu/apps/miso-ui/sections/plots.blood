@@ -1,10 +1,10 @@
 /// Charts of every kind.
 namespace miso_ui.plots
 
-pub enum Msg { Look(u64, Option<u64>), Data }
+pub enum Msg { Look(u64, Option<u64>), Data, Marked(bool) }
 
 /// Which chart is looked at, and where.
-pub struct State { chart: u64 = 0, at: Option<u64> = .None, data: u64 = 0 }
+pub struct State { chart: u64 = 0, at: Option<u64> = .None, data: u64 = 0, marked: bool = false }
 
 priv const WIDE: f32 = 520.0
 priv const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -34,8 +34,15 @@ priv fn series(data: u64, count: u64) -> Vec<kit.charts.Series> {
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = std.f32.min(miso_ui.shelf_width(w), WIDE)
     miso_ui.shelf(mut v, "Values", 24.0, w, p) { mut v =>
-        kit.button(mut v, "data", DATA[s.data], kit.Button {}, p, .Data)
+        v.row("data", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_M, align: .Center }) { mut v =>
+            kit.button(mut v, "next", DATA[s.data], kit.Button {}, p, .Data)
+            kit.switch(mut v, "marked", "Without color", s.marked, kit.Switch {}, p) { on => .Marked(on) }
+            miso_ui.say(mut v, "words", "Without color", 0.0, kit.Text.Body.font(), p.label)
+            v.decorative()
+        }
     }
+    // What the Mac's own Differentiate Without Color does.
+    let p = kit.Palette { differentiate: p.differentiate || s.marked, ..p }
     let labels: Vec<str> = match s.data {
         0 | 1 => [one.clone() for one in MONTHS]
         2 => ["${i + 1}" for i in 0..1000]
@@ -83,6 +90,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.chart = chart
             s.at = at
         }
-        .Data => s = State { data: (s.data + 1) % DATA.len }
+        .Data => s = State { data: (s.data + 1) % DATA.len, marked: s.marked }
+        .Marked(on) => s.marked = on
     }
 }

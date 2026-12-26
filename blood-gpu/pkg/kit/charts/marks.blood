@@ -38,7 +38,10 @@ fn lines<Msg>(mut v: ui.View<Msg>, c: Chart, f: Frame, filled: bool, p: kit.Pale
         let ink = series_ink(nth, p)
         let all = runs(c.series[nth], f)
         if filled { wash(mut v, "wash $nth", all, f.base(), veil(ink, p)) }
-        strokes(mut v, "line $nth", all, whole, ink)
+        let marked = c.sample(p).marked
+        let parts: Vec<Vec<ui.canvas.Pt>> = []
+        for run in all { for one in dashed(run, if marked { nth } else { 0 }) { parts.push(one.clone()) } }
+        strokes(mut v, "line $nth", parts, whole, ink)
     }
 }
 
@@ -108,6 +111,8 @@ priv const BAR_GAP: f32 = 2.0
 /// The part of a place that its bars take.
 priv const BAR_SHARE: f32 = 0.72
 priv const BAR_RADIUS: f32 = 4.0
+/// So that a cut leaves an edge at the round end of a bar.
+priv const CUT_RADIUS: f32 = 2.5
 
 /// The left edge of the first of `n` bars around `x` in a place `slot` wide, and how wide each is and how far apart.
 fn bar_places(x: f32, slot: f32, n: u64) -> (f32, f32, f32) {
@@ -122,33 +127,40 @@ fn bar_places(x: f32, slot: f32, n: u64) -> (f32, f32, f32) {
 /// On whole pixels of a Retina display. Between them, the two pieces of a bar would show a step where they meet.
 priv fn crisp(x: f32) -> f32 { std.f32.round(x * 2.0) / 2.0 }
 
-/// A bar from `base` to `end`, round at its end and flat where it stands.
-priv fn bar<Msg>(mut v: ui.View<Msg>, x: f32, w: f32, base: f32, end: f32, round: bool, ink: ui.Color) {
-    let x = crisp(x)
-    let w = std.num.max(crisp(w), 0.5)
+/// Where a bar is: from `base` to `end`, on whole pixels.
+@derive(Copy) priv struct Bar { x: f32, w: f32, base: f32, end: f32 }
+
+/// The bar of `series`, round at its end and flat where it stands. `marked` cuts its pattern out of it.
+priv fn bar<Msg>(mut v: ui.View<Msg>, b: Bar, round: bool, series: u64, marked: bool, p: kit.Palette) {
+    let ink = series_ink(series, p)
+    let x = crisp(b.x)
+    let w = std.num.max(crisp(b.w), 0.5)
+    let (base, end) = (b.base, b.end)
     // What is there but tiny still shows.
     let h = std.num.max((end - base).abs(), 1.0)
     let y = if end <= base { base - h } else { base }
-    if !round {
-        kit.plate(mut v, ui.Rect.new(x, y, w, h), 0.0, ink)
-        return
-    }
-    kit.plate(mut v, ui.Rect.new(x, y, w, h), BAR_RADIUS, ink)
-    kit.plate(mut v, ui.Rect.new(x, if end <= base { y + h / 2.0 } else { y }, w, h / 2.0), 0.0, ink)
+    let whole = ui.Rect.new(x, y, w, h)
+    kit.plate(mut v, whole, if round { BAR_RADIUS } else { 0.0 }, ink)
+    if round { kit.plate(mut v, ui.Rect.new(x, if end <= base { y + h / 2.0 } else { y }, w, h / 2.0), 0.0, ink) }
+    if !marked { return }
+    for r in cuts(whole, series, end > base) { kit.plate(mut v, r, if round { CUT_RADIUS } else { 0.0 }, p.content) }
 }
 
 fn bars_beside<Msg>(mut v: ui.View<Msg>, c: Chart, f: Frame, p: kit.Palette) {
+    let marked = c.sample(p).marked
     for i in 0..f.n {
         let (left, w, gap) = bar_places(f.x(i), f.slot(), c.series.len())
         for k in 0..c.series.len() {
             let x = c.series[k].value(i)
             if !std.f64.is_finite(x) || x == 0.0 { continue }
-            bar(mut v, left + k.to_f32() * (w + gap), w, f.base(), f.y(x), true, series_ink(k, p))
+            let one = Bar { x: left + k.to_f32() * (w + gap), w, base: f.base(), end: f.y(x) }
+            bar(mut v, one, true, k, marked, p)
         }
     }
 }
 
 fn bars_stacked<Msg>(mut v: ui.View<Msg>, c: Chart, f: Frame, p: kit.Palette) {
+    let marked = c.sample(p).marked
     for i in 0..f.n {
         let (left, w, _) = bar_places(f.x(i), f.slot(), 1)
         let parts = stacked([s.value(i) for s in c.series])
@@ -164,7 +176,8 @@ fn bars_stacked<Msg>(mut v: ui.View<Msg>, c: Chart, f: Frame, p: kit.Palette) {
             // The gap comes off the side that lies on the part before.
             let room = std.num.max((b - a).abs() - 1.0, 0.0)
             let cut = if from == 0.0 { 0.0 } else { std.num.min(BAR_GAP, room) }
-            bar(mut v, left, w, if b <= a { a - cut } else { a + cut }, b, to == low || to == high, series_ink(k, p))
+            let one = Bar { x: left, w, base: if b <= a { a - cut } else { a + cut }, end: b }
+            bar(mut v, one, to == low || to == high, k, marked, p)
         }
     }
 }
