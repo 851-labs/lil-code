@@ -71,6 +71,8 @@ test "any edits, read at any time, end with the right colors" {
             for from in [0u64, b.line_count() / 2, b.line_count() - 1] { assert right(c, b, "swift", from) }
         }
     }
+    while !c.goes_on(b, b.line_count() - 1, 400) { }
+    assert right(c, b, "swift", 0)
 }
 test "any edit in any language leaves the colors of a file read from the start" {
     verify.property(seed: 855, trials: 600) { mut t =>

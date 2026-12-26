@@ -6,21 +6,21 @@ test "Changes Inspector shows each sample's files and slides out" {
     assert d.scene.place_named("Pre-existing") is .Some(_)
     d.click("Toggle inspector")
     d.wait(30)
-    let .Changes(s) = d.s.page.sections[0].live else { return }
+    let .Changes(s) = d.s.page.sections[0].live else { fail NotFound {} }
     assert !s.pane.open
     d.say(.Section(d.s.page.id, 0, .Reset))
-    let .Changes(s) = d.s.page.sections[0].live else { return }
+    let .Changes(s) = d.s.page.sections[0].live else { fail NotFound {} }
     assert s.pane.open
 }
 
 test "a file that was clicked takes the keyboard" {
     let d = Desk.make("changes")
     d.click("README.md, 1 additions, 0 removals")
-    let .Changes(s) = d.s.page.sections[0].live else { return }
+    let .Changes(s) = d.s.page.sections[0].live else { fail NotFound {} }
     assert d.scene.focused() == s.files.list.focus_id()
         && s.files.list.selected() == .Some(chat.window.samples.existing_change().id())
     d.press(.Up)
     assert d.s.page.story.id == "changes"
-    let .Changes(s) = d.s.page.sections[0].live else { return }
+    let .Changes(s) = d.s.page.sections[0].live else { fail NotFound {} }
     assert s.files.list.selected() == .Some(chat.window.samples.pinned_patch().id())
 }

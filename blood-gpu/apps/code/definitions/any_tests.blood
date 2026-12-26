@@ -105,6 +105,7 @@ priv fn Dice.code(mut d: Dice) -> str {
 }
 
 test "code can be typed letter by letter, with a question after each" {
+    let answered: u64 = 0
     for (i, ending) in [(0u64, "blood"), (1, "rs"), (2, "swift"), (3, "py"), (4, "tsx"), (5, "cpp")] {
         for end in 1..CODE[i].len() + 1 {
             if CODE[i].floor_char_boundary(end) != end { continue }
@@ -113,9 +114,12 @@ test "code can be typed letter by letter, with a question after each" {
             let x = Index.new()
             x.put(read(path, words.clone()))
             let a = x.find(path, words.clone(), end)
-            if !a.places.is_empty() { assert x.uses_in(path, words, a.word, a.places[0]).len() < 100 }
+            if a.places.is_empty() { continue }
+            assert x.uses_in(path, words, a.word, a.places[0]).len() < 100
+            answered += 1
         }
     }
+    assert answered > 100
 }
 test "code that is cut or garbled never ends the app, in any language" {
     let d = Dice { at: 11 }

@@ -165,16 +165,22 @@ test "results fade out when they are cleared" {
 test "no row shows less than a third of itself, opening or closing" {
     let d = rig()
     let open = lists().child("opened").child("open")
+    let small: u64 = 0
     for _ in 0..2 {
         d.say(.Own(.ExpandAll))
         for _ in 0..40 {
             d.frames(1)
             for k in 0..START.to_u64() {
                 let row = open.index(k)
-                if seen(d, row) is .Some((a, _)) && box(d, row).h < 10.0 { assert a < 0.12 }
+                if seen(d, row) is .Some((a, _)) && box(d, row).h < 10.0 {
+                    assert a < 0.12
+                    small += 1
+                }
             }
         }
     }
+    // It did pass through such heights.
+    assert small > 0
 }
 
 test "whatever is interrupted, everything lands and nothing is left in the air" {

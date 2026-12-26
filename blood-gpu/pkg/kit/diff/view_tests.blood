@@ -183,7 +183,9 @@ test "every prefix of a patch draws" {
     for end in 0..PATCH.len() {
         d.page.s.set_files(read_patch(PATCH[0..end]))
         d.redraw()
+        assert holds(d.page.s) && d.page.s.file_count() <= 2
     }
+    assert d.page.s.file_count() == 2
 }
 
 /// A row that shows has a line that its file has, and nothing points at more than there is.

@@ -133,6 +133,6 @@ test "a picture takes little memory in each frame, and the same for each of many
             cost = std.perf.heap_allocs() - before
         }
         // Its name and that of the picture before it. `View.picture` takes nothing.
-        if cost > n * 3 { std.test.fail_msg("$n pictures: $cost") }
+        assert cost <= n * 3
     }
 }

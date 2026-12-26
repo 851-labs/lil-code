@@ -36,10 +36,7 @@ test "the times of words cover the text in order" {
     while at < part.len() {
         let end = std.num.min(at + 4, part.len())
         s.write(0, kit.markdown.SAMPLE[at..end], now)
-        let .Some(d) = s.rows[0].doc else {
-            assert false
-            return
-        }
+        let .Some(d) = s.rows[0].doc else { fail NotFound {} }
         // The births cover the text in order.
         let last: u32 = 0
         for b in s.rows[0].births {
@@ -51,6 +48,7 @@ test "the times of words cover the text in order" {
         at = end
         now += 60_000_000
     }
+    assert s.rows[0].births.len() > 1
 }
 
 test "a bold word stays when its stars go" {

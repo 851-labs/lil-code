@@ -175,7 +175,7 @@ priv const VIMS: [str; 1] = ["/usr/bin/vim"]
 /// What the Mac's Vim makes of the cases: the text, the caret, the unnamed register and its kind. It runs without
 /// anybody's settings, in a folder of its own.
 fn ask_vim(cases: Vec<Case>) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Process, std.sys.Env }
-    fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
+    fails { std.sys.IoError, std.Malformed } {
     if !std.sys.Fs.exists(VIMS[0])? { return .None }
     let folder = std.r#test.TempDir.with_prefix("miso-keys")?
     defer std.r#test.TempDir.close_quiet(move folder)
@@ -196,10 +196,7 @@ fn ask_vim(cases: Vec<Case>) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Pro
     c.cwd = root.clone()
     c.env = .Some(["PATH=/usr/bin:/bin", "TERM=dumb", "LANG=en_US.UTF-8", "HOME=$root"])
     // Commands that fail make it end with an error, which is no matter.
-    try { let _ = std.sys.Process.run(c)? } catch {
-        std.sys.Nonzero { .. } => {}
-        _ => ?
-    }
+    let _ = std.sys.Process.run_status(c)?
     let out: str = std.sys.Fs.read_text("$root/out")?
     let answers = [x.replace("\x01", "\n") for x in out.split("\n")]
     // After the last line break.
@@ -251,7 +248,7 @@ fn Rig.told(r: Rig) -> str {
 }
 /// The cases where the machine and Vim don't agree.
 fn differ(cases: Vec<Case>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env }
-    fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
+    fails { std.sys.IoError, std.Malformed } {
     let .Some(theirs) = ask_vim(cases)? else { return [] }
     let out: Vec<str> = []
     if theirs.len() != cases.len() { return ["Vim answered ${theirs.len()} of ${cases.len()}"] }

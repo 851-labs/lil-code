@@ -500,6 +500,26 @@ def docs():
     return wrong
 
 
+def warnings(text):
+    """The warnings of blood lint about our packages, as (package, line). Some name a place in a file, and others only the
+    test or the function, whose name starts with its package."""
+    where_is = {called(file): where for where, file in manifests().items()}
+    for line in sorted(set(text.split("\n"))):
+        if ": warning lint[" not in line:
+            continue
+        place = re.match(r"([^\s:]+\.blood):\d+:\d+: warning lint\[", line)
+        # A name can have a dot or a colon of its own later on.
+        parts = re.match(r"[\w.]*", line)[0].split(".")
+        name = next((n for n in (".".join(parts[:end]) for end in range(len(parts), 0, -1)) if n in where_is), None)
+        if place:
+            if ours(place[1]):
+                yield package(place[1]), line
+        elif not name:
+            sys.exit(f"style: can't tell which package this warning is about: {line}")
+        elif ours(where_is[name] + "/"):
+            yield where_is[name], line
+
+
 def findings():
     found, sources = collections.defaultdict(list), {}
     # What the engine and the language name. The tests of the engine have enums that nothing else sees.
@@ -537,10 +557,8 @@ def findings():
     text = lint.stdout + lint.stderr
     if "lint[" not in text and lint.returncode:
         sys.exit(f"style: blood lint did not run\n{text[-2000:]}")
-    for line in sorted(set(text.split("\n"))):
-        m = re.match(r"([^\s:]+\.blood):\d+:\d+: warning lint\[", line)
-        if m and ours(m[1]):
-            found[package(m[1]), "lint"].append(line)
+    for where, line in warnings(text):
+        found[where, "lint"].append(line)
     for rule, wrong in zip(("uses", "layers"), uses()):
         for where, all_ in wrong.items():
             found[where, rule] += sorted(set(all_))

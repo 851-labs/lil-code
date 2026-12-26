@@ -18,6 +18,5 @@ priv fn cost_of(lines: u64) -> Cost {
 test "a selection isn't copied before someone asks for it, however long it is" {
     let (small, large) = (cost_of(2_000), cost_of(20_000))
     // 700,000 bytes more are selected.
-    if large.frame > small.frame + 50_000 { std.test.fail_msg("a frame: ${small.frame}, ${large.frame}") }
-    if large.step > small.step + 50_000 { std.test.fail_msg("a move: ${small.step}, ${large.step}") }
+    assert large.frame <= small.frame + 50_000 && large.step <= small.step + 50_000
 }

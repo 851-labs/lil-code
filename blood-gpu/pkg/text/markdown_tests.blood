@@ -153,6 +153,7 @@ test "partial input keeps blocks in order and spans in bounds" {
         for cut in 0..=input.len() {
             if input.is_char_boundary(cut) { check_bounds(input[0..cut].clone()) }
         }
+        check_bounds(input)
     }
 }
 priv fn check_bounds(source: str) {
@@ -165,6 +166,8 @@ priv fn check_bounds(source: str) {
         next = b.range.end() + 1
     }
     for s in d.inlines { assert s.range.end() <= count }
+    // Nothing of the text is outside of the blocks.
+    assert if d.blocks.is_empty() { count == 0 } else { next == count + 1 }
 }
 
 test "the shared prefix stops before changed formatting" {

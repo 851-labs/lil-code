@@ -150,6 +150,8 @@ test "an answer draws, selects and copies after every letter of it" {
         d.say(.Copy(.Markdown))
         d.redraw()
     }
+    // The last copy has the first and the last thing in it.
+    assert d.scene.clipboard.contains("`b`") && d.scene.clipboard.contains("C")
 }
 
 test "a text is set in the theme's type, and Mac type is left as the document has it" {

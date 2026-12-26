@@ -38,11 +38,11 @@ test "the button of a pane slides it out and in" {
     assert d.scene.place_named("Sidebar") is .Some(_)
     d.click("Toggle sidebar")
     d.wait(30)
-    let .Sidebar(s) = d.s.page.sections[0].live else { return }
+    let .Sidebar(s) = d.s.page.sections[0].live else { fail NotFound {} }
     assert !s.pane.open
     d.click("Toggle sidebar")
     d.wait(30)
-    let .Sidebar(s) = d.s.page.sections[0].live else { return }
+    let .Sidebar(s) = d.s.page.sections[0].live else { fail NotFound {} }
     assert s.pane.open
 }
 
@@ -53,7 +53,7 @@ test "a thread that was clicked takes the keyboard, for there is no composer" {
     let turn = d.s.page.sections[4].turn
     d.say(.Section(d.s.page.id, 4, .Live(turn, .Sidebar(.Side(.Pick("thread/split-panes"))))))
     d.wait(3)
-    let .Sidebar(s) = d.s.page.sections[4].live else { return }
+    let .Sidebar(s) = d.s.page.sections[4].live else { fail NotFound {} }
     assert d.scene.focused() == s.sidebar.list.focus_id()
     d.press(.Up)
     assert d.s.page.story.id == "sidebar"

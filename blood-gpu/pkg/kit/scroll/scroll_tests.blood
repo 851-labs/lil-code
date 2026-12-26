@@ -370,7 +370,8 @@ test "scrollers take room inside a scope too" {
         w.invalidate()
         let _ = w.step_with(App {}, mut sh, ui.OutlineText {}, scoped)
         let d = w.slab.v.decl
-        for i in 0..d.len() { if d.kind[i] is .Scroll { assert w.slab.shown.presented[i].w == 383.0 } }
+        let widths = [w.slab.shown.presented[i].w for i in 0..d.len() if d.kind[i] is .Scroll]
+        assert !widths.is_empty() && widths.all({ w => w == 383.0 })
     }
 }
 
