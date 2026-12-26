@@ -127,4 +127,4 @@ fn Memory.heard_clipboard(mut m: Memory, words: str) {
     let shape: Shape = if words.ends_with("\n") { .Lines } else { .Letters }
     m.clipboard = .Some(Register { parts: [words.clone()], shape })
 }
-pub fn Memory.is_recording(m: Memory) -> Option<u32> { if m.recording is .Some(r) { .Some(r.0) } else { .None } }
+fn Memory.is_recording(m: Memory) -> Option<u32> { if m.recording is .Some(r) { .Some(r.0) } else { .None } }

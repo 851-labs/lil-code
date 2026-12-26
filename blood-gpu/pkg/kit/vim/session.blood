@@ -23,7 +23,6 @@ pub struct Session {
 /// For which lines the matches of which words are lit.
 priv struct Lit { words: str, ignores_case: bool, first: u64, last: u64 }
 pub fn Session.new() -> Session { Session {} }
-pub fn Session.mode(v: Session) -> Mode { v.s.mode }
 /// The app's answer to an order, in the status row.
 pub fn Session.say(mut v: Session, words: str) { v.said = words.clone() }
 /// What the last keys want from the app, once.

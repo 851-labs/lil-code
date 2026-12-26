@@ -2,7 +2,7 @@
 namespace kit.vim
 
 /// The text, what else there is to see, and what was learned, for as long as a key takes.
-pub fn State.press(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, key: Key) -> Step {
+fn State.press(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, key: Key) -> Step {
     let step = Step {}
     if !std.mem.replace(mut s.played, false) { if m.recording is .Some(_) { m.record(key) } }
     match s.mode {
@@ -195,7 +195,7 @@ fn State.set_mark(mut s: State, name: u32, at: u64) {
     if s.marks.find_index({ x => x.0 == name }) is .Some(i) { s.marks[i].1 = at } else { s.marks.push((name, at)) }
 }
 /// The text was edited, here or by its owner, and is `b` now: every place that is remembered goes along.
-pub fn State.heard(mut s: State, b: text.Buffer, lines: Vec<text.LineEdit>) {
+fn State.heard(mut s: State, b: text.Buffer, lines: Vec<text.LineEdit>) {
     let at = std.u64.MAX
     let end: u64 = 0
     for e in lines {

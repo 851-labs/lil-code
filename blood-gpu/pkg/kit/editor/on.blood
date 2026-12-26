@@ -17,7 +17,7 @@ namespace kit.editor
 }
 
 /// Whether it changes the text.
-fn Command.edits(c: Command) -> bool {
+priv fn Command.edits(c: Command) -> bool {
     match c {
         .Undo | .Redo | .IndentLines | .OutdentLines | .ToggleComment | .DeleteLines => true
         .MoveLinesUp | .MoveLinesDown | .CopyLinesUp | .CopyLinesDown | .OpenLineAbove | .OpenLineBelow => true
@@ -379,7 +379,7 @@ priv fn menu(locked: bool) -> ui.Menu<Msg> {
     move menu
 }
 /// Another size, or another font.
-fn State.shape(mut s: State, frame: Frame) {
+priv fn State.shape(mut s: State, frame: Frame) {
     let cols = s.cols()
     let row = s.top_row(0)
     let (line, within) = s.rows.at(row)

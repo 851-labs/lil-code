@@ -2,8 +2,8 @@
 namespace kit.vim
 
 @derive(Copy, Eq, Show) pub enum Mode { Normal, Insert, Replace, Visual, VisualLine, VisualBlock }
-pub fn Mode.is_visual(m: Mode) -> bool { m is .Visual | .VisualLine | .VisualBlock }
-pub fn Mode.types(m: Mode) -> bool { m is .Insert | .Replace }
+fn Mode.is_visual(m: Mode) -> bool { m is .Visual | .VisualLine | .VisualBlock }
+fn Mode.types(m: Mode) -> bool { m is .Insert | .Replace }
 
 /// The column that `j` and `k` keep to: so many cells, or the end of every line.
 @derive(Copy, Eq) enum Goal { Col(u64), End }
@@ -160,13 +160,13 @@ pub struct State {
 pub fn State.new() -> State { State {} }
 
 /// The next key of a macro, a period or a count. The owner presses them until there are none.
-pub fn State.next(mut s: State) -> Option<Key> {
+fn State.next(mut s: State) -> Option<Key> {
     let .Some(key) = s.queue.try_pop() else { return .None }
     s.played = true
     .Some(key)
 }
 /// Nothing is under way, so what comes next is undone apart.
-pub fn State.is_done(s: State) -> bool { s.queue.is_empty() && !s.mode.types() && !s.once && s.doubts is .None }
+fn State.is_done(s: State) -> bool { s.queue.is_empty() && !s.mode.types() && !s.once && s.doubts is .None }
 /// Whether this key takes what is on the clipboard, so that it has to be read before.
 fn State.needs_clipboard(s: State, key: Key) -> bool {
     let .Char(c) = key else { return false }
@@ -178,11 +178,11 @@ fn State.needs_clipboard(s: State, key: Key) -> bool {
     puts && (c == 'p' || c == 'P') && s.pending.op == .None && (s.pending.register == '+' || s.pending.register == '*')
 }
 /// The keys of a command that isn't whole yet, for the status bar.
-pub fn State.pending(s: State) -> str { s.pending.shown.clone() }
+fn State.pending(s: State) -> str { s.pending.shown.clone() }
 /// Whether an operator or a letter is still to come.
 fn State.is_waiting(s: State) -> bool { s.pending.op != .None || s.pending.wait != .None }
 /// Stops a macro, after something went wrong in it.
-pub fn State.stop(mut s: State) { s.queue.clear() }
+fn State.stop(mut s: State) { s.queue.clear() }
 fn State.press_later(mut s: State, keys: Vec<Key>) {
     let i = keys.len()
     while i > 0 {
@@ -193,7 +193,7 @@ fn State.press_later(mut s: State, keys: Vec<Key>) {
 
 /// The owner took a step back, or did it `again`, with these edits. `line` and `col`, a byte in it, are where the caret
 /// was before that step.
-pub fn State.undone(mut s: State, b: text.Buffer, edits: Vec<text.LineEdit>, again: bool, line: u64, col: u64) {
+fn State.undone(mut s: State, b: text.Buffer, edits: Vec<text.LineEdit>, again: bool, line: u64, col: u64) {
     let first = std.u64.MAX
     let last: u64 = 0
     for e in edits {
@@ -210,7 +210,7 @@ pub fn State.undone(mut s: State, b: text.Buffer, edits: Vec<text.LineEdit>, aga
     s.settle(b)
 }
 /// Puts every caret on a letter of the text as it is now, and joins those at one place.
-pub fn State.settle(mut s: State, b: text.Buffer) {
+fn State.settle(mut s: State, b: text.Buffer) {
     let out: Vec<Cursor> = []
     let main: u64 = 0
     for i in 0..s.cursors.len() {
@@ -256,7 +256,7 @@ fn State.fit(s: State, b: text.Buffer, at: u64) -> u64 {
 
 /// The carets were moved by something else, such as the pointer: `at` is where each is, and `anchor` where its
 /// selection starts, as an editor has them.
-pub fn State.moved(mut s: State, b: text.Buffer, carets: Vec<text.Caret>, main: u64) {
+fn State.moved(mut s: State, b: text.Buffer, carets: Vec<text.Caret>, main: u64) {
     let selects = carets.any({ c => !c.is_empty() })
     s.line = .None
     s.doubts = .None
@@ -272,7 +272,7 @@ pub fn State.moved(mut s: State, b: text.Buffer, carets: Vec<text.Caret>, main: 
     s.settle(b)
 }
 /// The owner typed, or moved the carets for `Act.Rows`: this is where they are. The mode and the selection stay.
-pub fn State.placed(mut s: State, b: text.Buffer, places: Vec<u64>, main: u64) {
+fn State.placed(mut s: State, b: text.Buffer, places: Vec<u64>, main: u64) {
     let keeps = s.mode.is_visual() && places.len() == s.cursors.len()
     s.cursors = [
         Cursor { at: places[i], anchor: if keeps { s.cursors[i].anchor } else { places[i] } } for i in 0..places.len()
@@ -295,7 +295,7 @@ fn last_before(b: text.Buffer, at: u64) -> u64 {
 }
 
 /// What to show as selected, and where the carets are drawn. A block has a selection on each of its lines.
-pub fn State.selections(s: State, b: text.Buffer, see: Sight) -> Vec<text.Caret> {
+fn State.selections(s: State, b: text.Buffer, see: Sight) -> Vec<text.Caret> {
     if !s.mode.is_visual() { return [text.Caret.at(c.at) for c in s.cursors] }
     let out: Vec<text.Caret> = []
     for c in s.cursors {

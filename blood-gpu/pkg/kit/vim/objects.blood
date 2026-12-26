@@ -84,7 +84,7 @@ fn match_of(b: text.Buffer, at: u64) -> Option<u64> {
 
 /// How the object under way extends: a selection that has more than a letter grows.
 @derive(Copy) struct Asked { count: u64, around: bool, anchor: u64, visual: bool }
-fn Asked.grows(a: Asked, at: u64) -> bool { a.visual && a.anchor != at }
+priv fn Asked.grows(a: Asked, at: u64) -> bool { a.visual && a.anchor != at }
 
 /// The area of the object that `c` names, `.None` if there is none.
 fn object(b: text.Buffer, at: u64, c: u32, a: Asked) -> Option<Area> {

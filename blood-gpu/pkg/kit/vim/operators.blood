@@ -170,7 +170,7 @@ fn recase(b: text.Buffer, areas: Vec<Area>, op: Op, caret: u64) -> Part {
     }
     Part { edits: move edits, at: caret }
 }
-fn cased(words: str, op: Op) -> str {
+priv fn cased(words: str, op: Op) -> str {
     if op == .Upper { return std.text.upper(words) }
     if op == .Lower { return std.text.lower(words) }
     let out = ""

@@ -35,7 +35,7 @@ fn Line.shown(l: Line) -> str {
 fn State.open_line(mut s: State, kind: u32, words: str) {
     s.line = .Some(Line { kind, words: words.clone(), at: words.len() })
 }
-pub fn State.has_line(s: State) -> bool { s.line is .Some(_) }
+fn State.has_line(s: State) -> bool { s.line is .Some(_) }
 /// Puts text into the line that is open, as pasting does. It is one line, whatever comes.
 fn State.paste_line(mut s: State, words: str) {
     let .Some(l) = std.mem.take(mut s.line) else { return }

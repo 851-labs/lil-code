@@ -2,7 +2,7 @@
 namespace kit.editor
 
 /// More matches than this aren't shown or counted.
-pub const MATCHES: u64 = 20_000
+const MATCHES: u64 = 20_000
 
 struct Search { query: text.Query, hits: Vec<text.Match> }
 

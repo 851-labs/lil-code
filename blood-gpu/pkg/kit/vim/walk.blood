@@ -61,7 +61,7 @@ fn Walk.decl(mut w: Walk, b: text.Buffer) -> Went {
 fn after(words: str, at: u64) -> u64 { ui.next_utf8_cluster(words, at, words.len()) }
 fn before(words: str, at: u64) -> u64 { ui.prev_utf8_cluster(words, 0, at) }
 
-fn is_word(c: u32) -> bool { if std.text.Char.check(c) is .Some(x) { std.text.is_alphanumeric(x) } else { false } }
+priv fn is_word(c: u32) -> bool { if std.text.Char.check(c) is .Some(x) { std.text.is_alphanumeric(x) } else { false } }
 fn is_blank(c: u32) -> bool { c == ' ' || c == '\t' }
 /// 0 for blanks and the end of a line, and else what a letter is a word with. Every script of its own that is
 /// written without spaces is a word of its own.

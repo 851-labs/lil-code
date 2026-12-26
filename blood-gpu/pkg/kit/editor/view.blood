@@ -51,7 +51,7 @@ fn State.look<Msg2>(s: State, mut v: ui.View<Msg2>, down: f32, across: f32) -> V
 
 /// The place nearest a point: the byte, and whether the caret stays at the end of a wrapped row. `x` counts from
 /// the left of what scrolls.
-fn hit(rows: Vec<Seen>, x: f32, y: f32) -> (u64, bool) {
+priv fn hit(rows: Vec<Seen>, x: f32, y: f32) -> (u64, bool) {
     let i = row_at(rows, y)
     let r = rows[i]
     let at = r.run.hit(x)

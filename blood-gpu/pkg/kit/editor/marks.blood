@@ -10,7 +10,7 @@ pub struct Mark { pub lo: u64, pub hi: u64, pub kind: MarkKind = .Error, pub wor
 /// Underlines these places instead of the ones before. They move with the text until the next call.
 pub fn State.set_marks(mut s: State, move marks: Vec<Mark>) { s.marks = move marks }
 /// The marks at a place, for a tooltip or a status bar.
-pub fn State.marks_at(s: State, at: u64) -> Vec<Mark> { [m.clone() for m in s.marks if m.lo <= at && at <= m.hi] }
+fn State.marks_at(s: State, at: u64) -> Vec<Mark> { [m.clone() for m in s.marks if m.lo <= at && at <= m.hi] }
 
 /// The lines that differ from the last commit, or from whatever the owner compares with. Lines that are edited
 /// after this get their marks by themselves, until the text is again as it was.
