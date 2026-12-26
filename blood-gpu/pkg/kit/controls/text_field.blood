@@ -68,13 +68,14 @@ fn field_name(label: str, prompt: str) -> str {
     if prompt == "" || prompt == label { label.clone() } else { "$label\n$prompt" }
 }
 
-/// What is wrong with a field, right under it. It keeps its room while there is nothing to say.
+/// What is wrong with a field, right under it. It keeps the room of one line while there is nothing to say,
+/// and a long note goes on in more lines.
 pub fn field_note<Msg>(mut v: ui.View<Msg>, key: str, note: str, w: f32, p: Palette) {
-    v.text_box(
-        key, note, .Fixed(w), .Fixed(18.0),
-        v.style(ui.Style {
-            font: Text.Callout.font(), color: .Some(p.secondary),
-            pad: ui.Insets { left: CELL, top: 0.0, right: CELL, bottom: 3.0 }
-        })
-    )
+    let look = v.style(ui.Style {
+        font: Text.Callout.font(), color: .Some(p.secondary),
+        pad: ui.Insets { left: CELL, top: 0.0, right: CELL, bottom: 3.0 }
+    })
+    v.col(key, ui.Box { w: .Fixed(w), h: .Hug, min_h: 18.0 }) { mut v =>
+        if note != "" { v.text_box("words", note, .Fill, .Hug, look) }
+    }
 }

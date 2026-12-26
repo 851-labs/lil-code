@@ -350,3 +350,27 @@ test "what is at the end of a row leaves the title its room, and a long name is 
     for _ in drawn.split("…") { pieces += 1 }
     assert pieces == 5 && drawn.contains("Reload")
 }
+
+priv struct Noted { note: str }
+impl ui.App<Msg> for Noted {
+    fn draw(s: Noted, mut v: ui.View<Msg>) {
+        let p = kit.palette(false)
+        v.col("page", ui.Box { h: .Fill }) { mut v =>
+            kit.field_note(mut v, "note", s.note, 200.0, p)
+            kit.button(mut v, "below", "Below", kit.Button {}, p, .Menu)
+        }
+    }
+    fn on(mut s: Noted, _msg: Msg, mut cmds: ui.Cmds<Msg>) {}
+}
+
+/// Where the button under a note is.
+priv fn below(note: str) -> f32 {
+    let d = kit.testing.Desk.open(400.0, 300.0, Noted { note: note.clone() })
+    d.place("Below").y
+}
+
+test "a note under a field keeps one line free, and a long one is there in full" {
+    let one = below("")
+    assert one == 18.0 && below("Give it a name.") == one
+    assert below("The server didn't accept this name. Use letters, digits and dashes, and start with a letter.") > one * 2.0
+}
