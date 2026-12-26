@@ -424,6 +424,13 @@ pub fn Menu.symbol<Msg>(mut m: ui.Menu<Msg>, name: str) {
     m.edit_last { mut marks => marks.symbol = clean.clone() }
 }
 
+/// Draws the icon of the file or app at `path`, which begins with a slash, before the title of the immediately
+/// preceding item, as in Open With. One with a longer path than a label can have gets a plain icon.
+pub fn Menu.icon_of<Msg>(mut m: ui.Menu<Msg>, path: str) {
+    // No symbol's name begins with a slash, which is how the host tells them apart.
+    if path.starts_with("/") { m.symbol(path) }
+}
+
 /// Marks the immediately preceding item as one that destroys something.
 pub fn Menu.destructive<Msg>(mut m: ui.Menu<Msg>) {
     m.edit_last { mut marks => marks.destructive = true }

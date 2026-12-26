@@ -340,6 +340,17 @@ test "everything a menu can hold survives the wire" {
     assert offer.message(3u32) is .None && offer.message(4u32) is .None && offer.message(0u32) is .None
 }
 
+test "an item can carry the icon of an app by its path" {
+    let m = ui.Menu.new<u8>()
+    m.item("Preview", 1u8)
+    m.icon_of("/none/Ä b.app")
+    m.item("Other", 2u8)
+    m.icon_of("Preview.app")
+    let back = ui.decode_menu(m.encode_bytes().view_of())?
+    assert back[0] is .Item { symbol, .. } && symbol == "/none/Ä b.app"
+    assert back[1] is .Item { symbol, .. } && symbol.is_empty()
+}
+
 test "a cut or unknown record is refused" {
     let m = ui.Menu.new<u8>()
     m.item("Rename…", 1u8)

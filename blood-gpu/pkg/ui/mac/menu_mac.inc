@@ -327,6 +327,12 @@ NSImage *ui_outline_image(NSString *name, CGFloat points);
 
 static NSImage *menu_symbol(NSString *name, NSColor *color) {
     if (name.length == 0) return nil;
+    if ([name hasPrefix:@"/"]) {
+        // Of a file or an app, in the size that the Finder's menus have. The shared image must keep its own.
+        NSImage *icon = [[NSWorkspace.sharedWorkspace iconForFile:name] copy];
+        icon.size = NSMakeSize(16, 16);
+        return icon;
+    }
     NSImage *image = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil] ?: ui_outline_image(name, 13.0);
     return color ? [image imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithHierarchicalColor:color]] : image;
 }
