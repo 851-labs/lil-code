@@ -74,12 +74,13 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
         .Sheet(m) => s.on_sheet(move m, mut cmds)
         .Lose(doomed) => if s.repo is .Some(r) {
             let ticket = git.repository.Lose.lose(r, doomed)
-            s.expect(ticket, .Did(lost_words(doomed.named())))
+            let loss = doomed.named()
+            s.expect(ticket, if loss is .Attic(a) { .Emptied(a.places.clone()) } else { .Did(lost_words(loss)) })
         }
         .BringBack => if s.repo is .Some(r) && s.kept.try_pop() is .Some(lost) {
             s.toasts.clear("lost", mut cmds) { m => .Toast(m) }
             let ticket = git.repository.Lose.restore(r, lost.kept)
-            s.expect(ticket, .Did(""))
+            s.expect(ticket, .Back(lost))
         }
         .StageThenCommit => if s.repo is .Some(r) {
             let ticket = git.repository.Stage.stage(r, [f.path.clone() for f in s.status.files])
@@ -163,6 +164,7 @@ pub fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
         .Commit => s.commit(mut cmds)
         .Amend => s.open_commit(true)
         .Discard => s.ask_loss(s.files_to_lose(), mut cmds)
+        .EmptyAttic => s.ask_loss(.Attic(s.attic.clone()), mut cmds)
         .CheckOut => s.check_out()
         .NewBranch => s.sheet.open_name(.Branch(s.chosen_tip()), "")
         .RenameBranch => if s.branch() is .Some(b) { s.sheet.open_name(.Rename(b.name.clone()), b.name) }

@@ -83,7 +83,7 @@ priv fn choice_words(c: file_explorer.browser.Choice) -> (str, str) {
 }
 /// "Here: 12 KB, changed Yesterday at 12:05".
 priv fn about_words(term: str, i: file_explorer.browser.Item, clock: file_explorer.browser.Clock) -> str {
-    let size = if i.size is .Some(n) { "${size_words(n)}, " } else { "" }
+    let size = if i.size is .Some(n) { "${wording.size_words(n)}, " } else { "" }
     "$term: ${size}changed ${date_words(i.times.modified, clock)}"
 }
 
@@ -154,7 +154,7 @@ fn Job.words(j: Job) -> str {
     let p: view file_explorer.browser.Progress = j.progress
     let words = if p.of_items > 1 { "${grouped(p.items)} of ${grouped(p.of_items)}" } else { "" }
     if p.of_bytes == 0 { return words }
-    let bytes = "${size_words(p.bytes)} of ${size_words(p.of_bytes)}"
+    let bytes = "${wording.size_words(p.bytes)} of ${wording.size_words(p.of_bytes)}"
     if words.is_empty() { bytes } else { "$words, $bytes" }
 }
 fn State.draw_jobs(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {

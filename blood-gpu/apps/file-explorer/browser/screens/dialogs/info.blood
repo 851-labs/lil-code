@@ -173,20 +173,20 @@ priv fn Info.name(i: Info) -> str {
 /// The size for the header: "1.2 MB", or what stands for it until it is known.
 fn Info.size_line(i: Info) -> str {
     let .Some(d) = i.details else { return "" }
-    if d.item.size is .Some(n) { return size_words(n) }
-    if i.inside is .Counted { size, .. } { return size_words(size) }
+    if d.item.size is .Some(n) { return wording.size_words(n) }
+    if i.inside is .Counted { size, .. } { return wording.size_words(size) }
     if i.asked.measure is .Some(_) { "Calculating…" } else { "--" }
 }
 /// "1,840,000 bytes (1.8 MB on disk) for 3 items".
 priv fn Info.size_facts(i: Info) -> str {
     let .Some(d) = i.details else { return "" }
     if i.inside is .Counted { size, on_disk, items } {
-        return "${exact(size)} (${size_words(on_disk)} on disk) for ${items_words(items)}"
+        return "${exact(size)} (${wording.size_words(on_disk)} on disk) for ${items_words(items)}"
     }
     let .Some(n) = d.item.size else {
         return if i.inside is .Failed { "Can’t be calculated" } else { i.size_line() }
     }
-    if d.item.on_disk is .Some(m) { "${exact(n)} (${size_words(m)} on disk)" } else { exact(n) }
+    if d.item.on_disk is .Some(m) { "${exact(n)} (${wording.size_words(m)} on disk)" } else { exact(n) }
 }
 fn exact(n: u64) -> str { if n == 1 { "1 byte" } else { "${grouped(n)} bytes" } }
 
@@ -221,8 +221,8 @@ fn Info.facts(i: Info, part: InfoPart) -> Vec<kit.Fact> {
             // A volume isn't counted: that would read all of the disk.
             if !(it.kind is .Volume) { out.push(fact("Size", i.size_facts())) }
             if d.room is .Some(r) {
-                out.push(fact("Capacity", size_words(r.total)))
-                out.push(fact("Available", size_words(r.free)))
+                out.push(fact("Capacity", wording.size_words(r.total)))
+                out.push(fact("Available", wording.size_words(r.free)))
                 // What the system could make free counts as free, so this can be less than what lies there.
                 out.push(fact("Used", exact(if r.total > r.free { r.total - r.free } else { 0 })))
             }

@@ -26,7 +26,7 @@ priv fn State.draw_facts(s: State, mut v: ui.View<Msg>, i: file_explorer.browser
     let head = ui.Rect.new(EDGE, y, room, p.line(.Body))
     kit.place_text(mut v, "name", i.title, head, p.weight(.Body, ui.FACE_SEMIBOLD), p.label, 1)
     y += p.line(.Body) + 2.0
-    let size = if i.size is .Some(n) { " – ${size_words(n)}" } else { "" }
+    let size = if i.size is .Some(n) { " – ${wording.size_words(n)}" } else { "" }
     kit.place_text(
         mut v, "kind", "${i.class.words}$size", ui.Rect.new(EDGE, y, room, line), font, p.secondary, 1
     )

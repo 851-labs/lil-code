@@ -35,7 +35,7 @@ priv fn Tale.refuses(
 priv fn Tale.status(
     mut t: Tale, rest: || -> () from { rest }
 ) -> git.repository.Status needs { git.repository.Look, git.repository.News } {
-    match t.answer(git.repository.Look.status(t.repo), rest) { .Status(s) => s.clone(), _ => git.repository.Status {} }
+    if t.answer(git.repository.Look.status(t.repo), rest) is .Status(s) { s.clone() } else { git.repository.Status {} }
 }
 /// "MA a.txt": the letters for the index and the folder, and the path. A new file has "?".
 priv fn Tale.files(mut t: Tale, rest: || -> () from { rest }) -> Vec<str> needs {
@@ -49,19 +49,23 @@ priv fn short(f: git.repository.Change) -> str {
 priv fn Tale.refs(
     mut t: Tale, rest: || -> () from { rest }
 ) -> git.repository.Refs needs { git.repository.Look, git.repository.News } {
-    match t.answer(git.repository.Look.refs(t.repo), rest) { .Refs(r) => r.clone(), _ => git.repository.Refs {} }
+    if t.answer(git.repository.Look.refs(t.repo), rest) is .Refs(r) { r.clone() } else { git.repository.Refs {} }
 }
 priv fn Tale.log(
     mut t: Tale, of: git.repository.Tip, rest: || -> () from { rest }
 ) -> Vec<git.repository.Commit> needs { git.repository.Look, git.repository.News } {
-    match t.answer(git.repository.Look.log(t.repo, of, 0), rest) { .Log { commits, .. } => commits.clone(), _ => [] }
+    if t.answer(git.repository.Look.log(t.repo, of, 0), rest) is .Log { commits, .. } { commits.clone() } else { [] }
 }
 priv fn Tale.patch(
     mut t: Tale, of: git.repository.Sight, rest: || -> () from { rest }
 ) -> str needs { git.repository.Look, git.repository.News } {
-    match t.answer(git.repository.Look.patch(t.repo, of, git.repository.PatchHow {}), rest) {
-        .Patch { text, .. } => text.clone(), _ => "no answer"
-    }
+    let ticket = git.repository.Look.patch(t.repo, of, git.repository.PatchHow {})
+    if t.answer(ticket, rest) is .Patch { text, .. } { text.clone() } else { "no answer" }
+}
+priv fn Tale.attic(
+    mut t: Tale, rest: || -> () from { rest }
+) -> git.repository.Attic needs { git.repository.Look, git.repository.News } {
+    if t.answer(git.repository.Look.attic(t.repo), rest) is .Attic(a) { a.clone() } else { git.repository.Attic {} }
 }
 priv fn titled(title: str) -> git.repository.Message { git.repository.Message { title: title.clone() } }
 
@@ -83,6 +87,7 @@ pub fn git_story(
     branching(mut t, rest, write)
     shelving(mut t, rest, write)
     losing(mut t, rest, write)
+    emptying(mut t, rest, write)
     t.wrong
 }
 priv fn committing(
@@ -185,7 +190,10 @@ priv fn losing(
     let before = t.status(rest).files
     let all = t.does("discard", git.repository.Lose.lose(r, git.repository.Doomed.of(.Files(before.clone()))), rest)
     t.see("discarded", t.files(rest).is_empty() && all is .Some(_))
+    let attic = t.attic(rest)
+    t.see("kept", attic.places.len() == 1 && attic.files == before.len() && attic.bytes > 0)
     if all is .Some(kept) { let _ = t.does("bring back", git.repository.Lose.restore(r, kept), rest) }
+    t.see("nothing kept", t.attic(rest) == git.repository.Attic {})
     t.see("as before", t.status(rest).files == before)
     write("a.txt", .Some("more\n"))
     let now = t.status(rest).files
@@ -217,6 +225,26 @@ priv fn losing(
     if dropped is .Some(kept) { let _ = t.does("the stash again", git.repository.Lose.restore(r, kept), rest) }
     t.see("the same stash", t.answer(git.repository.Look.stashes(r), rest) is .Stashes(again) && again.len() == 1
         && again[0].id == shelf[0].id)
+}
+priv fn emptying(
+    mut t: Tale, rest: || -> () from { rest }, write: |str, Option<str>| -> () from { write }
+) needs { git.repository.Look, git.repository.Lose, git.repository.News } {
+    let r = t.repo.clone()
+    let kept: Vec<git.repository.Kept> = []
+    let seen = git.repository.Attic {}
+    for n in 0..2 {
+        write("new.txt", .Some("gone $n\n"))
+        let files = [f.clone() for f in t.status(rest).files if f.path == "new.txt"]
+        let one = t.does("discard once more", git.repository.Lose.lose(r, git.repository.Doomed.of(.Files(files))), rest)
+        if one is .Some(k) { kept.push(k) }
+        if n == 0 { seen = t.attic(rest) }
+    }
+    t.see("two ways back", kept.len() == 2 && seen.places.len() == 1 && t.attic(rest).places.len() == 2)
+    if kept.len() < 2 { return }
+    let _ = t.does("empty", git.repository.Lose.lose(r, git.repository.Doomed.of(.Attic(seen))), rest)
+    t.see("only what the alert named", t.attic(rest).places.len() == 1)
+    t.refuses("gone for good", git.repository.Lose.restore(r, kept[0]), .Missing, rest)
+    let _ = t.does("the other one", git.repository.Lose.restore(r, kept[1]), rest)
 }
 
 test "the mock does what every layer has to" {

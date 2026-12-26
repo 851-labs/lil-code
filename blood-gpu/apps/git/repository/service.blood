@@ -21,6 +21,8 @@ pub service Look {
     fn stashes(at: Repo) -> core.Ticket
     /// How many commits of a branch no other branch, remote or tag leads to. The answer is `Alone`.
     fn alone(at: Repo, branch: Branch) -> core.Ticket
+    /// What was discarded and is still there for Undo. The answer is `Attic`.
+    fn attic(at: Repo) -> core.Ticket
     /// The answer is `Patch`.
     fn patch(at: Repo, of: Sight, how: PatchHow) -> core.Ticket
     /// Nobody waits for this answer any more, and it doesn't come.
@@ -51,7 +53,8 @@ pub service Shelf {
 }
 /// Gives up work. Only what the person's yes in an alert leads to needs it.
 pub service Lose {
-    /// Keeps a way back first, and does nothing if it can't. `Done` names it.
+    /// Keeps a way back first, and does nothing if it can't. `Done` names it. Only what is lost with the attic is gone
+    /// for good.
     fn lose(at: Repo, doomed: Doomed) -> core.Ticket
     /// Brings back what `lose` kept.
     fn restore(at: Repo, kept: Kept) -> core.Ticket
@@ -94,6 +97,7 @@ pub const PAGE: u64 = 300
     Steps(Vec<Step>)
     Stashes(Vec<Stash>)
     Alone { branch: Branch, count: u64 }
+    Attic(Attic)
     /// As `git diff` writes it. `cut` when it was too long to read to the end.
     Patch { text: str, cut: bool }
     Done { kept: Option<Kept> }

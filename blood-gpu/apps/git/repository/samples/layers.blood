@@ -49,6 +49,12 @@ pub layer MockLook(held: view Mutex<GitWorld>): git.repository.Look {
             w.answer(.Alone { branch: branch.clone(), count })
         }
     }
+    fn attic(at: git.repository.Repo) -> core.Ticket {
+        held.with { mut w =>
+            let now = w.attic()
+            w.answer(.Attic(now))
+        }
+    }
     fn patch(at: git.repository.Repo, of: git.repository.Sight, how: git.repository.PatchHow) -> core.Ticket {
         held.with { mut w => match w.patch(of, how) {
             .Some(text) => w.answer(.Patch { text, cut: false })

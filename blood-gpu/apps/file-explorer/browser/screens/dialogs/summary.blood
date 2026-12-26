@@ -198,11 +198,11 @@ priv fn Summary.follow(mut s: Summary, o: file_explorer.browser.Outcome) needs {
 
 /// The size for the header.
 fn Summary.size_line(s: Summary) -> str {
-    if s.is_waiting() { "Calculating…" } else { size_words(s.totals.size) }
+    if s.is_waiting() { "Calculating…" } else { wording.size_words(s.totals.size) }
 }
 fn Summary.facts(s: Summary) -> Vec<kit.Fact> {
     let t: view Totals = s.totals
-    let size = if s.is_waiting() { "Calculating…" } else { "${exact(t.size)} (${size_words(t.on_disk)} on disk)" }
+    let size = if s.is_waiting() { "Calculating…" } else { "${exact(t.size)} (${wording.size_words(t.on_disk)} on disk)" }
     if t.unknown > 0 { size.push("\n${items_words(t.unknown)} not counted") }
     let out = [fact("Kind", t.kinds), fact("Size", size)]
     if !t.folder.is_empty() { out.push(fact("Where", where_words(s.files[0].path))) }

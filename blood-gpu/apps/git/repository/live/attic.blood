@@ -1,0 +1,52 @@
+/// What `discard` has put aside: how much it is, and how it goes when the person says so. Nothing else takes it away.
+namespace git.repository.live
+
+/// The names are numbers.
+fn is_place(name: str) -> bool {
+    let d: [u8] = name
+    !name.is_empty() && d.all({ b => b >= '0' && b <= '9' })
+}
+/// Where the places are. A link in its place leads to something else, and has none of ours.
+priv fn Shop.attic_folder(s: Shop) -> Option<str> needs { std.sys.Fs } fails { git.repository.Fault } {
+    let .Some(o) = s.open else { fail fault(.NoRepository) }
+    let top = "${o.places.git}/$KEPT"
+    if on_disk(top)? is .Some(.Dir) { .Some(top) } else { .None }
+}
+fn Shop.attic(s: Shop) -> git.repository.Attic needs { std.sys.Fs } fails { git.repository.Fault } {
+    let out = git.repository.Attic {}
+    let .Some(top) = s.attic_folder()? else { return out }
+    for e in listed(top)? {
+        if e.kind != .Dir || !is_place(e.name) { continue }
+        // A file and its staged version have the same number.
+        let files: Set<str> = Set.new()
+        for part in PARTS {
+            let folder = "$top/${e.name}/$part"
+            // Trouble halfway can have left it out.
+            if on_disk(folder)? is .None { continue }
+            for f in listed(folder)? {
+                if part != "since" { let _ = files.insert(f.name.clone()) }
+                out.bytes += (std.sys.Fs.stat("$folder/${f.name}") ?? fail unread(folder)).len
+            }
+        }
+        out.files += files.len()
+        out.places.push(e.name.clone())
+    }
+    out
+}
+priv fn listed(folder: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { git.repository.Fault } {
+    std.sys.Fs.list(folder) ?? fail unread(folder)
+}
+priv fn unread(folder: str) -> git.repository.Fault { fault(.Git, "Nobody can look at “$folder”.") }
+
+/// Deletes these for good, and no place that the person didn't hear of.
+fn Shop.empty(mut s: Shop, what: git.repository.Attic)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    s.ready()?
+    let .Some(top) = s.attic_folder()? else { fail fault(.Missing) }
+    let left: u64 = 0
+    for name in what.places {
+        if !is_place(name) { fail fault(.Missing) }
+        if (try std.sys.Fs.remove_tree("$top/$name")) is .Err(_) { left += 1 }
+    }
+    if left > 0 { fail fault(.Git, "Some of it is still in “$top”, because macOS doesn’t let anybody delete it.") }
+}

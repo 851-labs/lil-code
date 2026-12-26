@@ -18,6 +18,7 @@ fn lost_words(l: git.repository.Loss) -> str {
         } else { "Discarded the changes in ${files.len()} files" }
         .Stash(s) => "Dropped “${s.title}”", .Branch { branch, .. } => "Deleted the branch “${branch.name}”"
         .Tag(t) => "Deleted the tag “${t.name}”"
+        .Attic(_) => "Deleted the kept files"
     }
 }
 /// Undo always says first what it is going to do.

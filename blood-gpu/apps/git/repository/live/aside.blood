@@ -6,7 +6,7 @@
 /// before anything happens.
 namespace git.repository.live
 
-priv const KEPT: str = "miso-kept"
+const KEPT: str = "miso-kept"
 priv const PRIVATE: u32 = 0o700
 /// The longest note, for a million files.
 priv const LONGEST_NOTE: u64 = 268_435_456
@@ -148,9 +148,10 @@ priv fn Shop.new_place(s: Shop) -> str needs { std.sys.Fs, std.sys.Clock } fails
     if made != top { fail fault(.Git, NO_PLACE) }
     let place = "$top/${std.sys.Clock.now()}"
     written(try std.sys.Fs.create_dir_mode(place, PRIVATE))?
-    for name in ["files", "since", "staged"] { written(try std.sys.Fs.create_dir_mode("$place/$name", PRIVATE))? }
+    for name in PARTS { written(try std.sys.Fs.create_dir_mode("$place/$name", PRIVATE))? }
     place
 }
+const PARTS: [str; 3] = ["files", "since", "staged"]
 priv const NO_PLACE: str = "There is no place to put the changes aside. Nothing was discarded."
 fn written(r: Result<(), std.sys.IoError>) fails { git.repository.Fault } {
     if r is .Err(_) { fail fault(.Git, NO_PLACE) }
@@ -230,7 +231,7 @@ priv fn has_way(root: str, path: str) -> bool needs { std.sys.Fs } fails { git.r
 /// Brings everything back, if nothing was changed in the meantime.
 fn Shop.bring_back(mut s: Shop, name: str)
     needs { std.sys.Process, std.sys.Clock, std.sys.Fs, disk.Calls } fails { git.repository.Fault, Stopped } {
-    if name.is_empty() || name.contains("/") || name.starts_with(".") { fail fault(.Missing) }
+    if !is_place(name) { fail fault(.Missing) }
     s.ready()?
     let .Some(o) = s.open else { fail fault(.NoRepository) }
     let (root, place) = (o.places.root.clone(), "${o.places.git}/$KEPT/$name")

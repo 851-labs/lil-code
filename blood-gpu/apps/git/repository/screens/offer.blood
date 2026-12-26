@@ -19,6 +19,7 @@ fn State.can(s: State, a: Act) -> bool {
         .Stage | .Discard => s.is_on(.Files) && !s.files().is_empty()
         .StageAll | .StashAll | .Commit => !s.status.files.is_empty()
         .Amend => s.status.head.at is .Some(_), .Undo => !s.kept.is_empty()
+        .EmptyAttic => !s.attic.places.is_empty()
         .CheckOut => if tab == .Some(.Local) { s.branch() is .Some(b) && !b.is_head }
             else { s.commit_here() is .Some(_) }
         .RenameBranch => s.is_on(.Local), .NewTag | .CopyId => s.commit_here() is .Some(_)
@@ -68,6 +69,9 @@ fn State.titled(s: State, a: Act) -> str {
             if files.any({ f => f.has_unstaged() }) { "Stage $what" } else { "Unstage $what" }
         }
         .StageAll => if s.status.files.any({ f => f.has_unstaged() }) { "Stage All" } else { "Unstage All" }
+        .EmptyAttic => if s.attic.places.is_empty() { title } else {
+            "Empty Kept Files (${wording.size_words(s.attic.bytes)})…"
+        }
         .CheckOut => if s.tab() == .Some(.Local) && s.branch() is .Some(b) { "Check Out “${b.name}”" } else { title }
         .Undo => if s.kept.is_empty() { title } else { "Undo: ${s.kept[s.kept.len() - 1].title}…" }
         .OtherSide => if s.main.of is .File { staged: true, .. } { "Show Unstaged Changes" }
@@ -80,7 +84,7 @@ fn State.titled(s: State, a: Act) -> str {
 }
 fn Act.symbol(a: Act) -> kit.Symbol {
     match a {
-        .Stage | .StageAll => .Plus, .Commit | .Amend => .Checkmark, .Discard | .Delete | .Drop => .Trash
+        .Stage | .StageAll => .Plus, .Commit | .Amend => .Checkmark, .Discard | .Delete | .Drop | .EmptyAttic => .Trash
         .CheckOut => .ArrowTurnDownLeft, .NewBranch | .ToBranches => .ArrowTriangleBranch, .RenameBranch => .Pencil
         .NewTag => .Tag, .CopyId => .DocOnDoc, .StashAll | .Apply | .Pop | .ToStash => .Archivebox
         .Undo => .ArrowUturnBackward, .Filter => .Magnifyingglass, .Refresh => .ArrowClockwise, .Log => .Terminal
@@ -96,6 +100,7 @@ priv fn menus() -> Vec<block.Menu> {
     [
         block.Menu { title: "Changes", entries: [
             does(.Stage), does(.StageAll), .Line, does(.Commit), does(.Amend), .Line, does(.StashAll), does(.Discard)
+            does(.EmptyAttic)
         ] }
         block.Menu { title: "Branch", entries: [
             does(.CheckOut), .Line, does(.NewBranch), does(.RenameBranch), does(.NewTag), does(.CopyId), .Line

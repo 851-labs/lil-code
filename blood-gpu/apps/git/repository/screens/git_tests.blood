@@ -173,6 +173,35 @@ test "what is discarded comes back, and nothing goes without an alert" {
     d.frames(6)
     assert d.page.world.read("tests/tide.rs") == text && d.page.inner.kept.is_empty()
 }
+test "the kept files go only by an alert that says how much they are, and Undo forgets them" {
+    let d = opened()
+    assert !d.page.inner.can(.EmptyAttic)
+    choose(mut d, "tests/tide.rs")
+    d.say(.Lose(git.repository.Doomed.of(d.page.inner.files_to_lose())))
+    d.frames(6)
+    let attic = d.page.inner.attic.clone()
+    assert attic.files == 1 && attic.bytes > 0 && d.page.inner.can(.EmptyAttic)
+    run(mut d, .EmptyAttic)
+    assert d.page.inner.kept.len() == 1
+    d.say(.Lose(git.repository.Doomed.of(.Attic(attic))))
+    d.frames(6)
+    assert d.page.inner.kept.is_empty() && !d.page.inner.can(.EmptyAttic) && !d.page.inner.can(.Undo)
+}
+test "what can’t come back now can be brought back later" {
+    let d = opened()
+    choose(mut d, "tests/tide.rs")
+    let text = d.page.world.read("tests/tide.rs")
+    d.say(.Lose(git.repository.Doomed.of(d.page.inner.files_to_lose())))
+    d.frames(6)
+    d.page.world.write("tests/tide.rs", .Some("written since"))
+    d.say(.BringBack)
+    d.frames(6)
+    assert d.page.inner.kept.len() == 1 && d.page.inner.toasts.on_screen("failed")
+    d.page.world.write("tests/tide.rs", .None)
+    d.say(.BringBack)
+    d.frames(6)
+    assert d.page.inner.kept.is_empty() && d.page.world.read("tests/tide.rs") == text
+}
 test "the large panel follows the list with the keyboard" {
     let d = opened()
     run(mut d, .ToBranches)

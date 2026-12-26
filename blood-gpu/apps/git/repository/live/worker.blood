@@ -96,6 +96,7 @@ priv fn Shop.look_at(mut s: Shop, a: Asked, goes_on: || -> bool) -> git.reposito
         .Steps => .Steps(s.steps(goes_on)?)
         .Stashes => .Stashes(s.stashes(goes_on)?)
         .Alone(branch) => .Alone { branch: branch.clone(), count: s.alone(branch, goes_on)? }
+        .Attic => .Attic(s.attic()?)
         .Patch { of, how } => s.patch(of, how, goes_on)?
         .Stage(paths) => done(s.stage(paths)?)
         .Unstage(paths) => done(s.unstage(paths)?)
@@ -107,29 +108,33 @@ priv fn Shop.look_at(mut s: Shop, a: Asked, goes_on: || -> bool) -> git.reposito
         .Put(title) => done(s.put(title)?)
         .Apply(id) => done(s.apply(id, .Apply)?)
         .Pop(id) => done(s.apply(id, .Pop)?)
-        .Lose(doomed) => .Done { kept: .Some(s.lose(doomed.named())?) }
+        .Lose(doomed) => .Done { kept: s.lose(doomed.named())? }
         .Restore(kept) => done(s.restore(kept)?)
         .Close | .Forget(_) | .Settle { .. } => fail Stopped {}
     }
 }
 priv fn done(_nothing: ()) -> git.repository.Event { .Done { kept: .None } }
-priv fn Shop.lose(mut s: Shop, loss: git.repository.Loss) -> git.repository.Kept
+priv fn Shop.lose(mut s: Shop, loss: git.repository.Loss) -> Option<git.repository.Kept>
     needs { std.sys.Process, std.sys.Clock, std.sys.Fs, disk.Calls } fails { git.repository.Fault, Stopped } {
     match loss {
-        .Files(files) => s.discard(files, .All)?
-        .Unstaged(files) => s.discard(files, .Unstaged)?
+        .Files(files) => .Some(s.discard(files, .All)?)
+        .Unstaged(files) => .Some(s.discard(files, .Unstaged)?)
         .Stash(one) => {
             s.ready()?
             s.drop(one.id)?
-            .Stash(one.clone())
+            .Some(.Stash(one.clone()))
         }
         .Branch { branch, alone } => {
             s.lose_branch(branch, alone)?
-            .Branch(branch.clone())
+            .Some(.Branch(branch.clone()))
         }
         .Tag(t) => {
             s.lose_tag(t)?
-            .Tag(t.clone())
+            .Some(.Tag(t.clone()))
+        }
+        .Attic(a) => {
+            s.empty(a)?
+            .None
         }
     }
 }

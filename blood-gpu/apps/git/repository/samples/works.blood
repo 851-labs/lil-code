@@ -146,7 +146,19 @@ fn GitWorld.lose(mut w: GitWorld, doomed: git.repository.Doomed) -> core.Ticket 
             let _ = try w.tags.remove(i)
             w.done(["tag", "-d", "--", t.name.clone()], .Some(.Tag(t.clone())))
         }
+        .Attic(a) => {
+            w.aside.retain { one => !a.places.contains(one.place) }
+            w.answer(.Done { kept: .None })
+        }
     }
+}
+fn GitWorld.attic(w: GitWorld) -> git.repository.Attic {
+    let out = git.repository.Attic { places: [a.place.clone() for a in w.aside] }
+    for a in w.aside { for f in a.files {
+        if f.index is .Some(_) || f.work is .Some(_) { out.files += 1 }
+        out.bytes += (f.index ?? "").len() + (f.work ?? "").len()
+    } }
+    out
 }
 priv fn GitWorld.discard(mut w: GitWorld, paths: Vec<str>, keeps_index: bool) -> core.Ticket {
     let last = w.tree_at(w.head_at())

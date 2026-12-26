@@ -5,7 +5,7 @@ Package {
     deps: [
         Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }, Dep { name: "block", allow_ffi: true }
         Dep { name: "file_explorer.pictures", allow_ffi: true }, Dep { name: "interface_icons", allow_ffi: true }
-        Dep { name: "core" }, Dep { name: "file_explorer.browser" }, Dep { name: "file_explorer.outside" }
-        Dep { name: "file_explorer.views" }
+        Dep { name: "core" }, Dep { name: "wording" }, Dep { name: "file_explorer.browser" }
+        Dep { name: "file_explorer.outside" }, Dep { name: "file_explorer.views" }
     ]
 }

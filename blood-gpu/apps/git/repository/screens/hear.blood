@@ -30,6 +30,10 @@ fn State.refresh(mut s: State) needs { git.repository.Look } {
     s.ask(git.repository.Look.stashes(repo), .Stashes)
     s.ask_main()
 }
+/// Only what this app does changes it, so nobody asks each time that something moves.
+priv fn State.ask_attic(mut s: State) needs { git.repository.Look } {
+    if s.repo is .Some(r) { s.ask(git.repository.Look.attic(r), .Attic) }
+}
 /// What the large panel should show for what is chosen.
 priv fn State.wanted(s: State) -> About {
     let tab = match s.source { .Status => return .Log(.All), p => s.tab_of(p) }
@@ -105,6 +109,7 @@ pub fn State.hear(mut s: State, h: git.repository.Heard, mut cmds: ui.Cmds<Msg>)
             s.repo = .Some(repo.clone())
             s.trouble = ""
             s.refresh()
+            s.ask_attic()
         }
         .Status(status) => {
             s.status = status.clone()
@@ -143,6 +148,7 @@ pub fn State.hear(mut s: State, h: git.repository.Heard, mut cmds: ui.Cmds<Msg>)
             s.main.waits = false
             s.main.diff.set_files(move files)
         }
+        .Attic(a) => s.attic = a.clone()
         .Alone { branch, count } => s.ask_loss(.Branch { branch: branch.clone(), alone: count }, mut cmds)
         .Done { kept } => {
             s.moved_files(ticket)
@@ -189,25 +195,40 @@ priv fn State.take_log(mut s: State, want: Want, commits: Vec<git.repository.Com
             }
             s.back_to = ""
         }
-        .Open | .Status | .Refs | .Steps | .Stashes | .Alone | .Patch | .Did(_) | .ThenCommit => {}
+        .Open | .Status | .Refs | .Steps | .Stashes | .Alone | .Attic | .Patch | .Did(_) | .Back(_)
+            | .Emptied(_) | .ThenCommit => {}
     }
 }
-priv fn State.failed(mut s: State, want: Want, f: git.repository.Fault, mut cmds: ui.Cmds<Msg>) {
+priv fn State.failed(mut s: State, want: Want, f: git.repository.Fault, mut cmds: ui.Cmds<Msg>)
+    needs { git.repository.Look } {
     match want {
         .Open => s.trouble = f.words()
-        .Did(_) | .ThenCommit => {
+        .Did(_) | .Back(_) | .Emptied(_) | .ThenCommit => {
+            // It is still where it was, and the person can make room for it.
+            if want is .Back(lost) && f.kind != .Missing { s.kept.push(lost.clone()) }
+            // Some of it can be gone.
+            if want is .Back(_) | .Emptied(_) { s.ask_attic() }
             let toast = kit.Toast { text: "That didn’t work", detail: f.words(), news: .Failure, id: "failed" }
             s.toasts.show(move toast, mut cmds) { m => .Toast(m) }
         }
         // What is chosen can be gone by the time that git looks. `Moved` follows, and then something else is.
-        .Status | .Refs | .Commits | .MoreCommits | .Steps | .Stashes | .Alone | .Patch | .Log | .MoreLog =>
+        .Status | .Refs | .Commits | .MoreCommits | .Steps | .Stashes | .Alone | .Attic | .Patch | .Log | .MoreLog =>
             s.main.waits = false
     }
 }
-priv fn State.done(mut s: State, want: Want, kept: Option<git.repository.Kept>, mut cmds: ui.Cmds<Msg>) {
+priv fn State.done(mut s: State, want: Want, kept: Option<git.repository.Kept>, mut cmds: ui.Cmds<Msg>)
+    needs { git.repository.Look } {
     if want is .ThenCommit { return s.open_commit(false) }
+    if want is .Back(_) { return s.ask_attic() }
+    if want is .Emptied(places) {
+        s.kept.retain { l => !(l.kept is .Work { place, .. } && places.contains(place)) }
+        s.toasts.clear("lost", mut cmds) { m => .Toast(m) }
+        cmds.announce("Deleted the kept files")
+        return s.ask_attic()
+    }
     let .Did(title) = want else { return }
     if kept is .Some(k) {
+        if k is .Work { .. } { s.ask_attic() }
         if s.kept.len() == LOST_MOST { let _ = s.kept.try_remove(0) }
         s.kept.push(Lost { kept: k.clone(), title: title.clone() })
         let toast = kit.Toast { text: title.clone(), action: "Undo", id: "lost" }

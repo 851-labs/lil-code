@@ -4,6 +4,6 @@ Package {
     caps: []
     deps: [
         Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }, Dep { name: "block", allow_ffi: true }
-        Dep { name: "tree_icons", allow_ffi: true }, Dep { name: "core" }, Dep { name: "git.repository" }
+        Dep { name: "tree_icons", allow_ffi: true }, Dep { name: "core" }, Dep { name: "wording" }, Dep { name: "git.repository" }
     ]
 }

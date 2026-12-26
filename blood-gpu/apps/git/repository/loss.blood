@@ -13,7 +13,11 @@ namespace git.repository
     /// `alone` is how many commits no other name leads to.
     Branch { branch: Branch, alone: u64 }
     Tag(Tag)
+    /// What Undo could have brought back.
+    Attic(Attic)
 }
+/// Discarded work that is kept, a place for each time. Nothing takes it away but the person.
+@derive(Eq) pub struct Attic { pub places: Vec<str> = [], pub files: u64 = 0, pub bytes: u64 = 0 }
 /// What brings lost work back.
 @derive(Eq) pub enum Kept {
     /// `place` is where the layer put it.
@@ -25,7 +29,7 @@ namespace git.repository
 pub fn Doomed.of(loss: Loss) -> Doomed { Doomed { loss: loss.clone() } }
 pub fn Doomed.named(d: Doomed) -> Loss { d.loss.clone() }
 
-/// Every alert ends with how to get it back.
+/// Every alert ends with how to get it back, but for the one about that itself.
 priv const BACK: str = "You can bring this back with Undo."
 /// So many files are named one by one.
 priv const NAMED: u64 = 5
@@ -45,6 +49,11 @@ pub fn Loss.words(l: Loss) -> LossWords {
         }
         .Tag(t) => LossWords {
             title: "Do you want to delete the tag “${t.name}”?", text: "Only here, and not on a remote. $BACK", yes: "Delete"
+        }
+        .Attic(a) => LossWords {
+            title: "Do you want to delete the kept files?"
+            text: "${wording.counted(a.files, "file")} that you discarded, ${wording.size_words(a.bytes)}. Undo can’t bring them back after that."
+            yes: "Delete"
         }
     }
 }
@@ -75,6 +84,10 @@ test "an alert names what goes" {
     let said = Loss.Files(many).words()
     assert said.title == "Do you want to discard the changes in 8 files?"
     assert said.text == "0.txt\n1.txt\n2.txt\n3.txt\n4.txt\nand 3 more\n\n1 of them is new and will be deleted. $BACK"
+}
+test "only the alert about the kept files offers no way back" {
+    let said = Loss.Attic(Attic { places: ["1", "2"], files: 3, bytes: 4_200_000 }).words()
+    assert said.text == "3 files that you discarded, 4.2 MB. Undo can’t bring them back after that."
 }
 test "a command reads as one would type it" {
     let ran = Ran { words: ["git", "commit", "-m", "Don't wait", "--", ""] }

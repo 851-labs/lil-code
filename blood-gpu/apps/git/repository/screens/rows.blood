@@ -85,7 +85,9 @@ fn words_at(
 }
 
 priv fn mark_color(m: git.repository.Mark, p: kit.Palette) -> ui.Color {
-    match m { .Removed => p.red, .Added | .Copied => p.green, .Renamed | .Retyped => p.blue, _ => p.orange }
+    match m {
+        .Removed => p.red, .Added | .Copied => p.green, .Renamed | .Retyped => p.blue, .Same | .Changed => p.orange
+    }
 }
 priv fn draw_file(mut v: ui.View<kit.list.Act>, f: git.repository.Change, r: kit.list.Shown, p: kit.Palette) {
     r.say(mut v, f.path, 0, f.words())

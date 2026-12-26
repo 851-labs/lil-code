@@ -9,7 +9,7 @@
 namespace git.repository.live
 
 enum Job {
-    Open(str), Close, Status, Refs, Steps, Stashes, Alone(git.repository.Branch)
+    Open(str), Close, Status, Refs, Steps, Stashes, Alone(git.repository.Branch), Attic
     Log { of: git.repository.Tip, skip: u64 }
     Patch { of: git.repository.Sight, how: git.repository.PatchHow }
     Stage(Vec<str>), Unstage(Vec<str>), CheckOut(git.repository.Target), Rename { from: str, to: str }, Put(str)
@@ -24,7 +24,7 @@ enum Job {
 /// Nobody can take back what changes something.
 fn Job.changes(j: Job) -> bool {
     match j {
-        .Open(_) | .Close | .Status | .Refs | .Steps | .Stashes | .Alone(_) | .Log { .. } | .Patch { .. }
+        .Open(_) | .Close | .Status | .Refs | .Steps | .Stashes | .Alone(_) | .Attic | .Log { .. } | .Patch { .. }
         | .Forget(_) | .Settle { .. } => false
         .Stage(_) | .Unstage(_) | .CheckOut(_) | .Rename { .. } | .Put(_) | .Commit { .. } | .Branch { .. }
         | .Tag { .. } | .Apply(_) | .Pop(_) | .Lose(_) | .Restore(_) => true
@@ -103,6 +103,7 @@ pub layer Looks(held: view Mutex<GitLink>): git.repository.Look {
     fn alone(at: git.repository.Repo, branch: git.repository.Branch) -> core.Ticket {
         held.with { mut l => l.ask(at.root, .Alone(branch.clone())) }
     }
+    fn attic(at: git.repository.Repo) -> core.Ticket { held.with { mut l => l.ask(at.root, .Attic) } }
     fn patch(at: git.repository.Repo, of: git.repository.Sight, how: git.repository.PatchHow) -> core.Ticket {
         held.with { mut l => l.ask(at.root, .Patch { of: of.clone(), how }) }
     }

@@ -118,14 +118,12 @@
     "reach": 1
   },
   "apps/git/repository": {
-    "cases": 3,
     "reach": 13
   },
   "apps/git/repository/live": {
     "reach": 1
   },
   "apps/git/repository/screens": {
-    "cases": 5,
     "reach": 5
   },
   "apps/miso-ui": {

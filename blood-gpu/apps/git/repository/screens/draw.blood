@@ -119,12 +119,17 @@ priv fn State.draw_status(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>)
     let first = kit.shorten(mut v, "$name – ${head.title()}", bold, room, .Middle)
     kit.place_named_text(mut v, "branch", first, ui.Rect.new(42.0, 5.0, room, p.line(.Body)), bold, ink)
     let small = p.font(.Subheadline)
-    let second = kit.shorten(mut v, words, small, room, .End)
+    let kept = if s.attic.places.is_empty() { "" } else { "${wording.size_words(s.attic.bytes)} kept" }
+    let wide = if kept.is_empty() { 0.0 } else { v.measure_text(kept, small) + 1.0 }
+    let line = p.line(.Subheadline)
+    if wide > 0.0 { kit.place_text(mut v, "kept", kept, ui.Rect.new(w - 14.0 - wide, 22.0, wide, line), small, quiet) }
+    let left = std.num.max(1.0, room - if wide > 0.0 { wide + 10.0 } else { 0.0 })
+    let second = kit.shorten(mut v, words, small, left, .End)
     let tone = if s.status.doing is .Nothing { quiet } else { p.orange }
-    kit.place_named_text(mut v, "track", second, ui.Rect.new(42.0, 22.0, room, p.line(.Subheadline)), small, tone)
+    kit.place_named_text(mut v, "track", second, ui.Rect.new(42.0, 22.0, left, line), small, tone)
     v.stack("face", ui.Box { w: .Fixed(w), h: .Fixed(STATUS - 4.0) }) { mut _v => }
     v.describe_role(.Button)
-    v.describe_name("Status: $name, ${head.title()}, $words")
+    v.describe_name("Status: $name, ${head.title()}, $words${if kept.is_empty() { "" } else { ", $kept for Undo" }}")
     v.on_click(.Go(.Status))
     v.on_key(.Enter, ui.Mods {}, .Run(Act.Enter.id()))
     v.always_tab()
@@ -147,7 +152,7 @@ priv fn State.draw_head(s: State, of: Panel, w: f32, p: kit.Palette, mut v: ui.V
     // Two more, for the tails of letters.
     let line = p.line(.Subheadline) + 2.0
     let y = std.f32.round((HEAD - line) / 2.0) + 1.0
-    let number = match of { .Files => "2", .Branches => "3", .Commits => "4", .Stash => "5", _ => "" }
+    let number = match of { .Files => "2", .Branches => "3", .Commits => "4", .Stash => "5", .Main | .Status => "" }
     let ink = if front { p.accent } else { p.tertiary }
     kit.place_named_text(mut v, "number", number, ui.Rect.new(14.0, y, 10.0, line), small, ink)
     let l: view List = s.lists[index(shown)]

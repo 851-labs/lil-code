@@ -61,9 +61,13 @@ struct Main {
 }
 /// What an answer is for.
 @derive(Eq) enum Want {
-    Open, Status, Refs, Commits, MoreCommits, Steps, Stashes, Alone, Patch, Log, MoreLog
+    Open, Status, Refs, Commits, MoreCommits, Steps, Stashes, Alone, Attic, Patch, Log, MoreLog
     /// Something was changed, and this is what to say then.
     Did(str)
+    /// It comes back, and stays in the list for Undo if it can't.
+    Back(Lost)
+    /// The kept files of these places are gone.
+    Emptied(Vec<str>)
     /// The files are staged, and the sheet for the commit comes next.
     ThenCommit
 }
@@ -111,6 +115,8 @@ pub struct State {
     priv later: Vec<Later> = []
     /// What can be brought back, the last at the end.
     priv kept: Vec<Lost> = []
+    /// What is kept of all that was discarded, also before this window.
+    priv attic: git.repository.Attic = git.repository.Attic {}
     priv sheet: Sheet = Sheet.new()
     priv toasts: kit.Toasts = kit.Toasts.new()
 
@@ -128,7 +134,7 @@ pub struct State {
 }
 struct Inside { commit: git.repository.Commit, log: About }
 /// Work that was given up, and what the person knows it as.
-struct Lost { kept: git.repository.Kept, title: str }
+@derive(Eq) struct Lost { kept: git.repository.Kept, title: str }
 /// How many of them are kept. Git keeps the commits for weeks.
 const LOST_MOST: u64 = 50
 /// How many lines of the command log.
@@ -195,11 +201,11 @@ priv fn State.words_of(s: State, t: Tab, i: u64) -> str {
     match t {
         .Commits => commit_words(s.commits[i]), .Log => commit_words(s.main.commits[i])
         .Reflog => "${s.steps[i].what} ${s.steps[i].at.hex}", .Stash => s.stashes[i].title.clone()
-        .Ran => s.ran[i].line(), _ => s.id_of(t, i)
+        .Ran => s.ran[i].line(), .Files | .Local | .Remotes | .Tags => s.id_of(t, i)
     }
 }
 priv fn commit_words(c: git.repository.Commit) -> str { "${c.subject} ${c.author.name} ${c.id.hex}" }
-fn Tab.row(t: Tab) -> f32 { match t { .Ran => 17.0, .Log => 26.0, _ => 22.0 } }
+fn Tab.row(t: Tab) -> f32 { if t is .Ran { 17.0 } else if t is .Log { 26.0 } else { 22.0 } }
 
 /// Makes the rows of a tab from what is there now. The choice stays with its thing, or goes to what is in its place.
 fn State.lay(mut s: State, t: Tab) {
@@ -251,6 +257,7 @@ fn State.commit_at(s: State, t: Tab) -> Option<git.repository.Oid> {
     match t {
         .Local => .Some(s.refs.branches[i].at.clone()), .Remotes => .Some(s.remotes[i].at.clone())
         .Tags => .Some(s.refs.tags[i].at.clone()), .Commits => .Some(s.commits[i].id.clone())
-        .Reflog => .Some(s.steps[i].at.clone()), .Log => .Some(s.main.commits[i].id.clone()), _ => .None
+        .Reflog => .Some(s.steps[i].at.clone()), .Log => .Some(s.main.commits[i].id.clone())
+        .Files | .Stash | .Ran => .None
     }
 }

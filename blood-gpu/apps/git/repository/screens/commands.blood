@@ -7,7 +7,7 @@ namespace git.repository.screens
     ToStatus, ToFiles, ToBranches, ToCommits, ToStash, ToMain, NextPanel, PreviousPanel, NextTab, PreviousTab
     Down, Up, Enter, Back, Filter, Refresh, Undo, StashAll, Log
     // Files
-    Stage, StageAll, Commit, Amend, Discard
+    Stage, StageAll, Commit, Amend, Discard, EmptyAttic
     // Branches, tags and commits
     CheckOut, NewBranch, RenameBranch, Delete, NewTag, CopyId
     // Stashes
@@ -33,6 +33,7 @@ fn Act.facts(a: Act) -> (view str, view str, view str, view str) {
         .StageAll => ("stage-all", "Stage or Unstage All", "All", "a")
         .Commit => ("commit", "Commit…", "Commit", "c"), .Amend => ("amend", "Amend Last Commit…", "Amend", "shift+a")
         .Discard => ("discard", "Discard Changes…", "Discard", "d")
+        .EmptyAttic => ("empty-kept", "Empty Kept Files…", "", "")
         .CheckOut => ("check-out", "Check Out", "Check Out", "space")
         .NewBranch => ("new-branch", "New Branch…", "New Branch", "n")
         .RenameBranch => ("rename-branch", "Rename Branch…", "Rename", "shift+r")
@@ -65,12 +66,12 @@ fn Act.places(a: Act) -> Vec<str> {
         .Delete => ["local", "tags"], .NewTag => ["local", "commits"], .CopyId => ["commits", "reflog"]
         .Apply | .Pop | .Drop => ["stash"], .OtherSide => ["changes"]
         .ToStatus | .ToFiles | .ToBranches | .ToCommits | .ToStash | .ToMain | .Enter | .Back | .Undo | .Log
-            | .SideBySide | .Wrap => [IN_GIT]
+            | .SideBySide | .Wrap | .EmptyAttic => [IN_GIT]
     }
 }
 fn Act.group(a: Act) -> str {
     match a {
-        .Stage | .StageAll | .Commit | .Amend | .Discard => "Files"
+        .Stage | .StageAll | .Commit | .Amend | .Discard | .EmptyAttic => "Files"
         .CheckOut | .NewBranch | .RenameBranch | .Delete | .NewTag | .CopyId => "Branches and Commits"
         .Apply | .Pop | .Drop | .StashAll => "Stash", .OtherSide | .SideBySide | .Wrap | .Log => "View"
         .Undo => "Undo"

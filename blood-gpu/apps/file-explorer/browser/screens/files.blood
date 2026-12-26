@@ -37,7 +37,7 @@ fn cell_words(
         NAME => i.title.clone(), MODIFIED => date_words(i.times.modified, clock)
         CREATED => date_words(i.times.created, clock), OPENED => date_words(i.times.opened, clock)
         ADDED => date_words(i.times.added, clock)
-        SIZE => if i.size is .Some(n) { size_words(n) } else { "--" }
+        SIZE => if i.size is .Some(n) { wording.size_words(n) } else { "--" }
         KIND => i.class.words.clone()
         TAGS => std.text.join([t.name.clone() for t in i.tags], ", ")
         _ => ""
@@ -69,7 +69,7 @@ fn grid_item(i: file_explorer.browser.Item) -> kit.grid.Item {
         name: i.title.clone(), takes: folder, whole: folder || i.flags.short, faint: i.flags.hidden, note: size_note(i)
     }
 }
-priv fn size_note(i: file_explorer.browser.Item) -> str { if i.size is .Some(n) { size_words(n) } else { "" } }
+priv fn size_note(i: file_explorer.browser.Item) -> str { if i.size is .Some(n) { wording.size_words(n) } else { "" } }
 fn State.draw_picture(
     s: State, mut v: ui.View<Msg>, i: file_explorer.browser.Item, side: f32, look: file_explorer.pictures.Look
 ) {

@@ -66,7 +66,7 @@ fn Shop.everything(mut s: Shop, path: str) -> str needs { std.sys.Process, std.s
                 out.push("stash ${one.branch}: ${one.title}\n${s.shown(ask, .Stash(one.id.clone()))}")
             }
             .Failed(f) => out.push("failed: ${f.kind} ${f.text}\n")
-            .Opened(_) | .Alone { .. } | .Patch { .. } | .Done { .. } | .Moved(_) | .Ran(_) => {}
+            .Opened(_) | .Alone { .. } | .Attic(_) | .Patch { .. } | .Done { .. } | .Moved(_) | .Ran(_) => {}
         }
     }
     for f in files {
