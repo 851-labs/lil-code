@@ -99,8 +99,9 @@ priv fn State.landing(s: State, now: u64) -> Option<Landing> {
     let slot = s.layout.slots[r.start]
     let middle = (slot.origin + slot.bottom()) / 2.0
     let heads = !(slot.item.role is .Item)
-    if !heads && slot.item.id == d.id { return .None }
     let group: Option<str> = if heads { .Some(slot.item.id.clone()) } else { slot.item.parent.clone() }
+    // A row can't go into itself, once it has become a group.
+    if slot.item.id == d.id || group == .Some(d.id.clone()) { return .None }
     let after = heads || y >= middle
     let line = std.num.clamp((if after { slot.bottom() } else { slot.origin }) + shift - 1.0, s.top, s.held.view - 2.0)
     let drops = match group {

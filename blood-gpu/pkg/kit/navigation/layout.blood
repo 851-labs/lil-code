@@ -150,7 +150,7 @@ priv fn Layout.reorder(mut l: Layout, items: Vec<Item>, animated: bool) {
             if animated && l.slots[old].current.height > 0.0 {
                 let from = l.slots[old].current
                 let key = l.slots[old].key
-                if l.held == .Some(l.slots[old].item.id.clone()) {
+                if held == .Some(key) {
                     l.serial += 1
                     key = l.serial
                 }
@@ -164,12 +164,14 @@ priv fn Layout.reorder(mut l: Layout, items: Vec<Item>, animated: bool) {
         let start = end.collapsed()
         let key = l.serial + 1
         if matches[next] == NOWHERE {
-            if held is .Some(k) && l.held == .Some(items[next].id.clone()) { key = k } else { l.serial += 1 }
+            l.serial += 1
         } else {
             key = l.slots[old].key
             start = l.slots[old].current
             old += 1
         }
+        // While its last move runs, the row can have two slots, and may go on from the one that leaves.
+        if held is .Some(k) && l.held == .Some(items[next].id.clone()) { key = k }
         result.push(Slot { key, item: items[next].clone(), from: start, current: start, target: end })
         next += 1
     }

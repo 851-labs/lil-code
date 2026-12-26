@@ -270,6 +270,25 @@ test "a row is carried to the end of a long list, and still held when it moves o
     assert !d.page.list.carries() && d.page.events.len() == 2
 }
 
+test "a row stays in hand through two changes in a row, and never lands in itself" {
+    let (b, c, f) = (Item.new("b", "B", .None), Item.new("c", "C", .None), Item.new("f", "F", .None))
+    c.role = .Group
+    c.expanded = .Some(true)
+    let s = listed([f.clone(), c.clone(), Item.new("i", "I", .None)], "")
+    s.drags = true
+    let d = desk(move s)
+    d.send(.Down { x: 120.0, y: 12.0 })
+    d.send(.Move { x: 120.0, y: 20.0 })
+    give(mut d, [b.clone(), c.clone(), f.clone()], "")
+    f.role = .Group
+    f.expanded = .Some(true)
+    give(mut d, [f.clone()], "")
+    assert d.page.list.carries()
+    d.send(.Up { x: 120.0, y: 20.0 })
+    d.frames(60)
+    assert !d.page.list.carries() && d.page.events.is_empty()
+}
+
 test "a row dropped on a folder goes to its start, and beside another row to that place" {
     let s = listed(folders(true), "")
     s.drags = true
