@@ -22,11 +22,11 @@ priv fn move_to(real: str, to: str) needs { disk.Calls } fails { code.project.Fa
 }
 
 fn Known.rename(
-    mut o: Known, root: str, from: str, to: str
+    mut o: Known, root: str, by: code.project.Renaming
 ) needs { std.sys.Fs, disk.Calls } fails { code.project.Fault } {
-    let real = o.itself(root, from)?
-    move_to(real, place_at(root, to)?)?
-    o.follow(from, to)
+    let real = o.itself(root, by.from)?
+    move_to(real, place_at(root, by.to)?)?
+    o.follow(by.from, by.to)
 }
 
 /// Returns the outermost folder that wasn't there, or `path`.

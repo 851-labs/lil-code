@@ -163,7 +163,8 @@ fn State.rename(mut s: State, from: str, to: str, mut cmds: ui.Cmds<Msg>) needs 
         cmds.alert(sorry("“${code.project.name_of(from)}” couldn’t be renamed", kept))
         return
     }
-    let ticket = code.project.Write.rename(s.project.root, from, to)
+    let by = code.project.Renaming { from: from.clone(), to: to.clone() }
+    let ticket = code.project.Write.rename(s.project.root, by)
     s.start(ticket, .Rename { from: from.clone(), to: to.clone(), undoes: .None })
 }
 /// Whether an open file, other than those that move, would lose its place to what comes to `to`. Its text can be the
@@ -207,7 +208,8 @@ fn State.take_back(mut s: State, mut cmds: ui.Cmds<Msg>) needs {
                 ))
                 return
             }
-            let ticket = code.project.Write.rename(s.project.root, to, from)
+            let by = code.project.Renaming { from: to.clone(), to: from.clone() }
+            let ticket = code.project.Write.rename(s.project.root, by)
             s.start(ticket, .Rename { from: to.clone(), to: from.clone(), undoes: .Some(last.ticket) })
         }
         // It may have been written since, so it isn't removed for good.

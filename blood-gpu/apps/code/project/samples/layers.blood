@@ -102,7 +102,8 @@ priv fn ProjectWorld.place(w: ProjectWorld, root: str, path: str) -> Option<code
     if w.fault(path) is .Some(why) { return .Some(why) }
     if w.has(path) { .None } else { .Some(.Missing) }
 }
-priv fn ProjectWorld.rename(mut w: ProjectWorld, root: str, from: str, to: str) -> core.Ticket {
+priv fn ProjectWorld.rename(mut w: ProjectWorld, root: str, by: code.project.Renaming) -> core.Ticket {
+    let (from, to) = (by.from.clone(), by.to.clone())
     let why = w.place(root, from)
     if why is .None { why = if to.is_empty() { .Some(.Outside) } else { w.taken(to, from) } }
     if why is .Some(why) { return w.answer(.Failed { path: from.clone(), why }) }
@@ -331,7 +332,7 @@ pub layer ProjectMock(held: view Mutex<ProjectWorld>):
             w.answer(.Saved { path: path.clone(), stamp: stamp_of(contents.text) })
         }
     }
-    fn rename(root: str, from: str, to: str) -> core.Ticket { held.with { mut w => w.rename(root, from, to) } }
+    fn rename(root: str, by: code.project.Renaming) -> core.Ticket { held.with { mut w => w.rename(root, by) } }
     fn make(root: str, path: str, what: code.project.New) -> core.Ticket {
         held.with { mut w => w.make(root, path, what) }
     }

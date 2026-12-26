@@ -7,7 +7,7 @@ enum Late {
     Open(str), Close, List(str), Read(str), LetGo(str)
     Save { root: str, path: str, contents: code.project.Contents, stamp: code.project.Stamp }
     Create { root: str, path: str, contents: code.project.Contents }
-    Rename { root: str, from: str, to: str }
+    Rename { root: str, by: code.project.Renaming }
     Make { root: str, path: str, what: code.project.New }
     Trash { root: str, path: str }, Restore { root: str, trashed: core.Ticket }, Reveal { root: str, path: str }
     Names, Recents, Forget(str)
@@ -61,7 +61,7 @@ fn SlowDisk.in_folder(mut d: SlowDisk, ticket: core.Ticket, move call: Late) {
             .LetGo(path) => code.project.Look.let_go(path)
             .Save { root, path, contents, stamp } => { let _ = code.project.Write.save(root, path, contents, stamp) }
             .Create { root, path, contents } => { let _ = code.project.Write.create(root, path, contents) }
-            .Rename { root, from, to } => { let _ = code.project.Write.rename(root, from, to) }
+            .Rename { root, by } => { let _ = code.project.Write.rename(root, by) }
             .Make { root, path, what } => { let _ = code.project.Write.make(root, path, what) }
             .Trash { root, path } => d.trashed.push((ticket, code.project.Trash.trash(root, path)))
             .Restore { root, trashed } => {
@@ -101,8 +101,8 @@ layer SlowMock(held: view Mutex<SlowDisk>):
     fn create(root: str, path: str, contents: code.project.Contents) -> core.Ticket {
         held.with { mut d => d.ask(.Create { root: root.clone(), path: path.clone(), contents: contents.clone() }) }
     }
-    fn rename(root: str, from: str, to: str) -> core.Ticket {
-        held.with { mut d => d.ask(.Rename { root: root.clone(), from: from.clone(), to: to.clone() }) }
+    fn rename(root: str, by: code.project.Renaming) -> core.Ticket {
+        held.with { mut d => d.ask(.Rename { root: root.clone(), by: by.clone() }) }
     }
     fn make(root: str, path: str, what: code.project.New) -> core.Ticket {
         held.with { mut d => d.ask(.Make { root: root.clone(), path: path.clone(), what }) }

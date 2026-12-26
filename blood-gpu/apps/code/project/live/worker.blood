@@ -136,8 +136,9 @@ priv fn do_job(
             if move at is .Ok(real) { Finder.reveal(real) }
             .None
         }
-        .List(path) | .Read(path) | .Save { path, .. } | .Create { path, .. } | .Rename { from: path, .. }
+        .List(path) | .Read(path) | .Save { path, .. } | .Create { path, .. }
         | .Make { path, .. } | .Trash { path, .. } => .Some(project.with { mut p => p.answer(asked, path) })
+        .Rename { by, .. } => .Some(project.with { mut p => p.answer(asked, by.from) })
         .Restore { trashed, .. } => .Some(project.with { mut p => p.answer(asked, p.path_of(trashed)) })
     }
 }
@@ -206,9 +207,9 @@ priv fn in_project(
             o.hold(path, saved)
             .Saved { path: path.clone(), stamp: saved }
         }
-        .Rename { root, from, to } => {
-            o.rename(root, from, to)?
-            .Moved { from: from.clone(), to: to.clone() }
+        .Rename { root, by } => {
+            o.rename(root, by)?
+            .Moved { from: by.from.clone(), to: by.to.clone() }
         }
         .Make { root, path, what } => {
             o.must_be(root)?

@@ -1,6 +1,9 @@
 /// What every working layer of the project services has to do. The mock and the live layer both run it.
 namespace code.project.samples
 
+priv fn way(from: str, to: str) -> code.project.Renaming {
+    code.project.Renaming { from: from.clone(), to: to.clone() }
+}
 /// What the project of the contract holds, for the live layer's test to write to a folder of its own.
 pub fn contract_items() -> Vec<(str, Item)> {
     [
@@ -133,12 +136,12 @@ priv fn moving(root: str, rest: || -> () from { rest }) -> Vec<str> needs {
         ("README.md", "no/x", .Missing), ("README.md", "file 9.txt/x", .WrongKind)
     ]
     for (from, to, fault) in refused {
-        if why(ask(code.project.Write.rename(root, from, to), rest)) != .Some(fault) { wrong.push("$from to $to") }
+        if why(ask(code.project.Write.rename(root, way(from, to)), rest)) != .Some(fault) { wrong.push("$from to $to") }
     }
-    if why(ask(code.project.Write.rename("$root-2", "README.md", "x"), rest)) != .Some(.Outside) {
+    if why(ask(code.project.Write.rename("$root-2", way("README.md", "x")), rest)) != .Some(.Outside) {
         wrong.push("rename in another project")
     }
-    if !(ask(code.project.Write.rename(root, "src/deep", "src/far"), rest) is .Some(.Moved { from, to })
+    if !(ask(code.project.Write.rename(root, way("src/deep", "src/far")), rest) is .Some(.Moved { from, to })
         && from == "src/deep" && to == "src/far") { wrong.push("rename a folder") }
     // What was read below it is at the new path, with the stamp from before.
     if why(ask(code.project.Write.save(root, "src/deep/a.txt", next, stamp), rest)) != .Some(.Missing) {

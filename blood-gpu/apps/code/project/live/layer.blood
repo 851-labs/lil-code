@@ -11,7 +11,7 @@ enum Job {
     Open(str), Close, List(str), Read(str), LetGo(str)
     Save { root: str, path: str, contents: code.project.Contents, stamp: code.project.Stamp }
     Create { root: str, path: str, contents: code.project.Contents }
-    Rename { root: str, from: str, to: str }
+    Rename { root: str, by: code.project.Renaming }
     Make { root: str, path: str, what: code.project.New }
     Trash { root: str, path: str }, Restore { root: str, trashed: core.Ticket }, Reveal { root: str, path: str }
     Names, Recents, Forget(str)
@@ -49,8 +49,9 @@ priv fn ProjectLink.tell(mut a: ProjectLink, move job: Job, joins: Job -> bool) 
 priv fn Asked.refused(a: Asked) -> code.project.Heard {
     let path = match a.job {
         .Open(path) | .List(path) | .Read(path) | .LetGo(path) | .Save { path, .. } | .Create { path, .. }
-        | .Rename { from: path, .. } | .Make { path, .. } | .Trash { path, .. } | .Reveal { path, .. }
+        | .Make { path, .. } | .Trash { path, .. } | .Reveal { path, .. }
         | .Forget(path) => path.clone()
+        .Rename { by, .. } => by.from.clone()
         .Close | .Restore { .. } | .Names | .Recents | .Settle { .. } => ""
     }
     code.project.Heard { ticket: .Some(a.ticket), event: .Failed { path, why: .Busy } }
@@ -90,8 +91,8 @@ pub layer Files(move start: ProjectLink):
             a.ask(.Create { root: root.clone(), path: path.clone(), contents: contents.clone() })
         }
     }
-    fn rename(root: str, from: str, to: str) -> core.Ticket {
-        held.with { mut a => a.ask(.Rename { root: root.clone(), from: from.clone(), to: to.clone() }) }
+    fn rename(root: str, by: code.project.Renaming) -> core.Ticket {
+        held.with { mut a => a.ask(.Rename { root: root.clone(), by: by.clone() }) }
     }
     fn make(root: str, path: str, what: code.project.New) -> core.Ticket {
         held.with { mut a => a.ask(.Make { root: root.clone(), path: path.clone(), what }) }

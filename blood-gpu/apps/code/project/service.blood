@@ -41,7 +41,7 @@ pub service Write {
     /// Gives something in the project another path in it: another name, another folder, or both. Open files and listed
     /// folders go along. The answer is `Moved`. It never takes the place of anything: that is `Exists`. A link moves
     /// itself, not what it leads to. The same goes for `Trash.trash`.
-    fn rename(root: str, from: str, to: str) -> core.Ticket
+    fn rename(root: str, by: Renaming) -> core.Ticket
     /// Makes an empty file or a folder, and the folders around it that aren't there. The answer is `Made`.
     fn make(root: str, path: str, what: New) -> core.Ticket
     /// Takes back what the `trash` with this ticket did. The answer is `Restored`. It is `Missing` if the Trash was
@@ -97,6 +97,8 @@ pub const LARGEST: u64 = 20 * 1024 * 1024
     Changed { folders: Vec<str>, files: Vec<str> }
 }
 
+/// The path of something in a project, and the one it gets.
+@derive(Eq) pub struct Renaming { pub from: str, pub to: str }
 /// An open folder. `root` is its real path, without links.
 @derive(Eq) pub struct Project { pub root: str, pub name: str }
 /// A folder that was open before. One that is gone stays in the list until it is forgotten.
