@@ -1,0 +1,93 @@
+/// What a file browser knows of a file, a folder or a volume.
+namespace model.browser
+
+/// Paths are full: "/Home/sam/Notes.txt". Names in them are as the disk has them, where a slash that a person typed is
+/// a colon. `title` is for people, and `typed` and `disk_name` go between the two.
+@derive(Eq) pub struct Item {
+    pub path: str
+    /// With the ending left out if the person wants that, and system folders in the person's language.
+    pub title: str
+    pub kind: Kind = .File
+    pub id: Id = Id {}
+    /// Another number whenever its picture may be another: its contents, its size, a tag or an icon of its own.
+    pub stamp: u64 = 0
+    pub class: Class = Class {}
+    /// What it holds and what it takes on the disk, in bytes. Folders say nothing: `Service.measure` counts them.
+    pub size: Option<u64> = .None
+    pub on_disk: Option<u64> = .None
+    pub times: Times = Times {}
+    pub tags: Vec<Tag> = []
+    pub flags: Flags = Flags {}
+    /// Where something in the Trash was. Without it there is no Put Back.
+    pub origin: Option<str> = .None
+}
+/// The same as long as the file is the same, whatever its path is.
+@derive(Copy, Eq, Hash) pub struct Id { pub disk: u64 = 0, pub file: u64 = 0 }
+
+@derive(Copy, Eq, Show) pub enum Kind {
+    Folder, File
+    /// A folder that is shown as one file: an app, or a document of many files.
+    Package
+    Volume
+    /// A symbolic link.
+    Link(Leads)
+    /// The Finder's own link, which finds a file that was moved. What it leads to is known once it is opened.
+    Alias
+}
+@derive(Copy, Eq, Show) pub enum Leads { Folder, File, Nothing }
+/// Whether a browser goes into it. An alias has to be asked: `Service.resolve`.
+pub fn Kind.opens(k: Kind) -> bool { k is .Folder | .Volume | .Link(.Folder) }
+
+/// `uti` names the type for the system, "public.png", and `words` for people: "PNG image".
+@derive(Eq) pub struct Class { pub uti: str = "public.data", pub words: str = "Document" }
+
+@derive(Eq) pub struct Times {
+    pub created: Time = Time {}
+    pub modified: Time = Time {}
+    /// When it came into its folder.
+    pub added: Time = Time {}
+    pub opened: Time = Time {}
+}
+/// Seconds since 1970, in no time zone. 0 when nobody knows.
+@derive(Copy, Eq, Hash) pub struct Time { pub seconds: i64 = 0 }
+pub fn Time.at(seconds: i64) -> Time { Time { seconds } }
+pub fn Time.is_known(t: Time) -> bool { t.seconds != 0 }
+
+@derive(Copy, Eq) pub struct Flags {
+    pub hidden: bool = false
+    /// Can't be changed, moved or deleted until it is unlocked in Get Info.
+    pub locked: bool = false
+    /// The person may read it and not write it.
+    pub read_only: bool = false
+    /// The title leaves the ending out.
+    pub short: bool = false
+    /// In iCloud and not on this Mac. Reading it downloads it.
+    pub away: bool = false
+}
+
+@derive(Eq) pub struct Tag { pub name: str, pub color: TagColor = .None }
+/// In the order of the system's numbers for them.
+@derive(Copy, Eq, Show, std.Variants) pub enum TagColor { None, Gray, Green, Purple, Blue, Yellow, Red, Orange }
+
+/// The room on the volume, for the status bar.
+@derive(Copy, Eq) pub struct Room { pub free: u64, pub total: u64 }
+
+/// What Get Info shows besides the item.
+@derive(Eq) pub struct Details {
+    pub item: Item
+    pub owner: str = ""
+    pub group: str = ""
+    /// The lower nine bits are the permissions: owner, group, everyone.
+    pub mode: u32 = 0
+    pub comment: str = ""
+    /// Where it was downloaded from.
+    pub sources: Vec<str> = []
+    /// What the system knows of its contents: "Dimensions" and "640×400".
+    pub more: Vec<(str, str)> = []
+    /// Where a link or an alias leads.
+    pub target: str = ""
+    pub version: str = ""
+}
+
+/// An app that can open something.
+@derive(Eq) pub struct App { pub path: str, pub title: str, pub usual: bool = false }

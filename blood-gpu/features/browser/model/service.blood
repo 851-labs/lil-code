@@ -1,0 +1,64 @@
+/// What a file browser asks of the Mac. Whoever runs the app provides a layer: `live.browser.Files` for real,
+/// `model.browser.samples.BrowserMock` for galleries and tests.
+///
+/// Nothing here waits. One service serves every browser: each has its own tickets and drops what isn't for it.
+namespace model.browser
+
+pub service Service {
+    /// Shows what is at a place, and what changes there until `leave`. Everything comes with this ticket: `Listed` in
+    /// pieces until one says `whole`, then `Changed`, `Went` and `Room`. `Failed` ends it, also later on, when the
+    /// folder is deleted or the volume goes. `Listing.hear` puts all of it together.
+    fn look(at: Spot, order: Order) -> core.Ticket
+    /// Another order for a `look`. It comes as `Arranged` when it is sorted.
+    fn arrange(ticket: core.Ticket, order: Order)
+    /// Ends a `look`, or a `measure` that isn't done.
+    fn leave(ticket: core.Ticket)
+    /// Begins a job. It tells `Progress` now and then, may ask with `Asks`, and ends with `Finished`.
+    fn begin(work: Work) -> core.Ticket
+    /// Answers the job that asks. `all` is for everything else in the way too.
+    fn settle(job: core.Ticket, choice: Choice, all: bool)
+    /// Ends a job as soon as it can. What is half done goes, and nothing is lost. The answer is still `Finished`.
+    fn stop(job: core.Ticket)
+    /// What a typed path means: "~/Notes", a link, an alias, or a path from the folder `from`. The answer is `Found`.
+    fn resolve(path: str, from: str) -> core.Ticket
+    /// The answer is `Details`.
+    fn details(path: str) -> core.Ticket
+    /// Counts what is in a folder. The answer is `Measured`.
+    fn measure(path: str) -> core.Ticket
+    /// Opens files as the Finder does, with their usual app or with the one at `app`. The answer is `Opened`.
+    fn open(paths: Vec<str>, app: Option<str>) -> core.Ticket
+    /// The apps that can open it, the usual one first. The answer is `Apps`.
+    fn apps(path: str) -> core.Ticket
+    /// Lets a volume go. The answer is `Ejected`, or `Failed` with `Busy`.
+    fn eject(path: str) -> core.Ticket
+    /// Asks for the side bar. `Places` comes now and whenever something in it changes, without a ticket.
+    fn places()
+    /// The folders among the favorites from now on, in this order.
+    fn favor(folders: Vec<str>)
+    /// The answers and the news since the last call.
+    fn take() -> Vec<Heard>
+}
+/// At most so many items come first. Each later piece is at most as large as all before it.
+pub const PIECE: u64 = 1000
+
+@derive(Eq) pub struct Heard { pub ticket: Option<core.Ticket> = .None, pub event: Event }
+@derive(Eq) pub enum Event {
+    /// `rows` are always those of everything so far.
+    Listed { items: Vec<Item>, whole: bool, rows: Rows }
+    /// These paths are gone, and these items are new or different. A file with another name is in both, with one `id`.
+    Changed { gone: Vec<str>, now: Vec<Item>, rows: Rows }
+    Arranged(Rows)
+    /// The folder that is looked at is at this path now, and everything in it.
+    Went(str)
+    Room(Room)
+    Progress(Progress)
+    Asks(Conflict)
+    Finished(Outcome)
+    Found(Item)
+    Details(Details)
+    Measured { path: str, size: u64, on_disk: u64, items: u64 }
+    Opened, Ejected
+    Apps(Vec<App>)
+    Places { places: Vec<Place>, homes: Homes }
+    Failed { path: str, why: Fault }
+}

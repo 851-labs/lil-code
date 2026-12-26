@@ -1,0 +1,158 @@
+/// The layers without a disk.
+namespace model.browser.samples
+
+/// It answers at once, in the order of the questions.
+pub layer BrowserMock(held: view Mutex<BrowserWorld>): model.browser.Service {
+    fn look(at: model.browser.Spot, order: model.browser.Order) -> core.Ticket {
+        held.with { mut w => w.look(at, order) }
+    }
+    fn arrange(ticket: core.Ticket, order: model.browser.Order) { held.with { mut w => w.arrange(ticket, order) } }
+    fn leave(ticket: core.Ticket) { held.with { mut w => w.leave(ticket) } }
+    fn begin(work: model.browser.Work) -> core.Ticket { held.with { mut w => w.begin(work) } }
+    fn settle(job: core.Ticket, choice: model.browser.Choice, all: bool) {
+        held.with { mut w => w.settle(job, choice, all) }
+    }
+    fn stop(job: core.Ticket) { held.with { mut w => w.stop(job) } }
+    fn resolve(path: str, from: str) -> core.Ticket {
+        held.with { mut w =>
+            let at = w.resolved(path, from)
+            match w.item(at) {
+                .Some(i) => w.answer(.Found(i))
+                .None => w.answer(.Failed { path: path.clone(), why: .Missing })
+            }
+        }
+    }
+    fn details(path: str) -> core.Ticket {
+        held.with { mut w =>
+            let .Some(i) = w.find(path) else { return w.answer(.Failed { path: path.clone(), why: .Missing }) }
+            let t = w.things[i].clone()
+            w.answer(.Details(model.browser.Details {
+                item: t.item.clone(), owner: "sam", group: "staff", mode: if t.item.kind.opens() { 0x1ed } else { 0x1a4 }
+                target: t.target.clone()
+            }))
+        }
+    }
+    fn measure(path: str) -> core.Ticket {
+        held.with { mut w =>
+            if !w.has(path) { return w.answer(.Failed { path: path.clone(), why: .Missing }) }
+            let (size, on_disk, items): (u64, u64, u64) = (0, 0, 0)
+            for t in w.things {
+                if t.item.path == path || !model.browser.is_in(t.item.path, path) { continue }
+                size += t.item.size ?? 0
+                on_disk += t.item.on_disk ?? 0
+                items += 1
+            }
+            w.answer(.Measured { path: path.clone(), size, on_disk, items })
+        }
+    }
+    fn open(paths: Vec<str>, app: Option<str>) -> core.Ticket {
+        held.with { mut w =>
+            for path in paths {
+                if !w.has(path) { return w.answer(.Failed { path: path.clone(), why: .Missing }) }
+            }
+            for path in paths {
+                w.opened.push((path.clone(), app.clone()))
+                if w.find(path) is .Some(i) { w.things[i].item.times.opened = w.clock.now }
+            }
+            let ticket = w.answer(.Opened)
+            w.tell()
+            ticket
+        }
+    }
+    fn apps(path: str) -> core.Ticket {
+        held.with { mut w =>
+            if !w.has(path) { return w.answer(.Failed { path: path.clone(), why: .Missing }) }
+            w.answer(.Apps([
+                model.browser.App { path: "/Applications/TextEdit.app", title: "TextEdit", usual: true }
+                model.browser.App { path: "/Applications/Preview.app", title: "Preview" }
+            ]))
+        }
+    }
+    fn eject(path: str) -> core.Ticket {
+        held.with { mut w =>
+            let is_volume = path != "/" && w.item(path) is .Some(model.browser.Item { kind: .Volume, .. })
+            if !is_volume { return w.answer(.Failed { path: path.clone(), why: .WrongKind }) }
+            if w.is_busy { return w.answer(.Failed { path: path.clone(), why: .Busy }) }
+            let _ = w.lift(path)
+            let ticket = w.answer(.Ejected)
+            w.tell()
+            ticket
+        }
+    }
+    fn places() {
+        held.with { mut w =>
+            w.wants_places = true
+            w.tell_places()
+        }
+    }
+    fn favor(folders: Vec<str>) {
+        held.with { mut w =>
+            w.favorites = folders.clone()
+            w.tell_places()
+        }
+    }
+    fn take() -> Vec<model.browser.Heard> { held.with { mut w => std.mem.replace(mut w.coming, []) } }
+}
+/// Follows "~", ".." and links.
+fn BrowserWorld.resolved(w: BrowserWorld, path: str, from: str) -> str {
+    let full = if path == "~" || path.starts_with("~/") { "${w.home}${path[1..path.len()]}" }
+        else if path.starts_with("/") { path.clone() } else { "$from/$path" }
+    let at = "/"
+    for part in full.split("/") {
+        if part.is_empty() || part == "." { continue }
+        at = if part == ".." { model.browser.folder_of(at) } else { model.browser.join(at, part) }
+        if w.find(at) is .Some(i) && !w.things[i].target.is_empty() { at = w.things[i].target.clone() }
+    }
+    at
+}
+
+/// One call, as a test wants to see it.
+@derive(Eq) pub enum Call {
+    Look { at: model.browser.Spot, order: model.browser.Order }
+    Arrange { ticket: core.Ticket, order: model.browser.Order }
+    Leave(core.Ticket), Begin(model.browser.Work)
+    Settle { job: core.Ticket, choice: model.browser.Choice, all: bool }
+    Stop(core.Ticket), Resolve { path: str, from: str }, Details(str), Measure(str)
+    Open { paths: Vec<str>, app: Option<str> }
+    Apps(str), Eject(str), Places, Favor(Vec<str>)
+}
+pub struct BrowserNotes {
+    pub calls: Vec<Call> = []
+    /// What `take` gives next.
+    pub coming: Vec<model.browser.Heard> = []
+    priv made: u64 = 0
+}
+pub fn BrowserNotes.new() -> BrowserNotes { BrowserNotes {} }
+priv fn BrowserNotes.note(mut n: BrowserNotes, move call: Call) -> core.Ticket {
+    n.calls.push(move call)
+    n.made += 1
+    core.Ticket.new(n.made)
+}
+/// Notes each call and answers what the test puts in `coming`. The first ticket is 1.
+pub layer BrowserTest(held: view Mutex<BrowserNotes>): model.browser.Service {
+    fn look(at: model.browser.Spot, order: model.browser.Order) -> core.Ticket {
+        held.with { mut n => n.note(.Look { at: at.clone(), order }) }
+    }
+    fn arrange(ticket: core.Ticket, order: model.browser.Order) {
+        held.with { mut n => n.calls.push(.Arrange { ticket, order }) }
+    }
+    fn leave(ticket: core.Ticket) { held.with { mut n => n.calls.push(.Leave(ticket)) } }
+    fn begin(work: model.browser.Work) -> core.Ticket { held.with { mut n => n.note(.Begin(work.clone())) } }
+    fn settle(job: core.Ticket, choice: model.browser.Choice, all: bool) {
+        held.with { mut n => n.calls.push(.Settle { job, choice, all }) }
+    }
+    fn stop(job: core.Ticket) { held.with { mut n => n.calls.push(.Stop(job)) } }
+    fn resolve(path: str, from: str) -> core.Ticket {
+        held.with { mut n => n.note(.Resolve { path: path.clone(), from: from.clone() }) }
+    }
+    fn details(path: str) -> core.Ticket { held.with { mut n => n.note(.Details(path.clone())) } }
+    fn measure(path: str) -> core.Ticket { held.with { mut n => n.note(.Measure(path.clone())) } }
+    fn open(paths: Vec<str>, app: Option<str>) -> core.Ticket {
+        held.with { mut n => n.note(.Open { paths: paths.clone(), app: app.clone() }) }
+    }
+    fn apps(path: str) -> core.Ticket { held.with { mut n => n.note(.Apps(path.clone())) } }
+    fn eject(path: str) -> core.Ticket { held.with { mut n => n.note(.Eject(path.clone())) } }
+    fn places() { held.with { mut n => n.calls.push(.Places) } }
+    fn favor(folders: Vec<str>) { held.with { mut n => n.calls.push(.Favor(folders.clone())) } }
+    fn take() -> Vec<model.browser.Heard> { held.with { mut n => std.mem.replace(mut n.coming, []) } }
+}

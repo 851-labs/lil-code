@@ -1,0 +1,157 @@
+/// The order of files, and the headings between them. Sorting many takes a while, so the layers do it.
+namespace model.browser
+
+@derive(Copy, Eq, Show, std.Variants) pub enum By { Name, Kind, Opened, Added, Modified, Created, Size, Tags }
+/// Names go up, dates and sizes down, unless it is `reversed`.
+@derive(Copy, Eq) pub struct Order {
+    pub by: By = .Name
+    pub reversed: bool = false
+    pub folders_first: bool = false
+    /// Under headings of this first. Inside of each `by` counts.
+    pub group: Option<By> = .None
+    /// Hidden items too.
+    pub hidden: bool = false
+}
+/// What is shown, as places in `Listing.items`, from the top.
+@derive(Eq) pub struct Rows { pub order: Vec<u64> = [], pub groups: Vec<Group> = [] }
+/// A heading, and the first of `Rows.order` under it.
+@derive(Eq) pub struct Group { pub title: str, pub from: u64 }
+
+pub fn Order.arrange(o: Order, items: Vec<Item>, clock: Clock) -> Rows {
+    let order: Vec<u64> = [i for i in 0..items.len() if o.hidden || !items[i].flags.hidden]
+    let .Some(by) = o.group else {
+        order.sort_by { a, b => o.compare(items[a], items[b]) }
+        return Rows { order: move order }
+    }
+    let keys = [heading(i, by, clock) for i in items]
+    order.sort_by { a, b =>
+        let first = std.Ord.cmp(keys[a].0, keys[b].0)
+        let names = if first == .Equal { model.words.compare_names(keys[a].1, keys[b].1) } else { first }
+        if names == .Equal { o.compare(items[a], items[b]) } else { names }
+    }
+    let groups: Vec<Group> = []
+    for i in 0..order.len() {
+        let title = keys[order[i]].1.clone()
+        if i == 0 || keys[order[i - 1]].1 != title { groups.push(Group { title, from: i }) }
+    }
+    Rows { order: move order, groups: move groups }
+}
+/// The time now, and how many seconds the person's clock is ahead of the one in Greenwich.
+@derive(Copy) pub struct Clock { pub now: Time, pub ahead: i64 = 0 }
+
+priv const DAY: i64 = 86_400
+priv const MONTHS: [str; 12] = [
+    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November"
+    "December"
+]
+/// The heading an item is under, and where that is among the others. Those with one number go by their names.
+priv fn heading(i: Item, by: By, clock: Clock) -> (i64, str) {
+    match by {
+        .Name => {
+            let first = std.text.upper(model.words.prefix(i.title, 1))
+            let digit = !first.is_empty() && first.byte(0) >= '0' && first.byte(0) <= '9'
+            (if digit { 0 } else { 1 }, if digit { "0–9" } else { first })
+        }
+        .Kind => (if i.kind.opens() { 0 } else { 1 }, if i.kind.opens() { "Folders" } else { i.class.words.clone() })
+        .Size => size_heading(i)
+        .Tags => if i.tags.is_empty() { (1, "No Tags") } else { (0, i.tags[0].name.clone()) }
+        .Opened => day_heading(i.times.opened, clock)
+        .Added => day_heading(i.times.added, clock)
+        .Modified => day_heading(i.times.modified, clock)
+        .Created => day_heading(i.times.created, clock)
+    }
+}
+priv fn size_heading(i: Item) -> (i64, str) {
+    let .Some(n) = i.size else { return (4, "Folders") }
+    if n >= 1_000_000_000 { (0, "1 GB or More") } else if n >= 1_000_000 { (1, "1 MB to 1 GB") }
+        else if n >= 1_000 { (2, "1 KB to 1 MB") } else { (3, "Under 1 KB") }
+}
+priv fn day_heading(t: Time, clock: Clock) -> (i64, str) {
+    if !t.is_known() { return (1_000_000, "No Date") }
+    let today = day_of(clock.now, clock.ahead)
+    let day = day_of(t, clock.ahead)
+    let ago = today - day
+    // A clock that was wrong, or a file from elsewhere.
+    if ago <= 0 { return (0, "Today") }
+    if ago == 1 { return (1, "Yesterday") }
+    if ago <= 7 { return (2, "Previous 7 Days") }
+    if ago <= 30 { return (3, "Previous 30 Days") }
+    let (year, month) = month_of(day)
+    let (this, _) = month_of(today)
+    if year == this { (20 - month, MONTHS[(month - 1).to_u64()].clone()) } else { (100_000 - year, "$year") }
+}
+/// The days since 1970, by the person's clock.
+priv fn day_of(t: Time, ahead: i64) -> i64 {
+    let s = t.seconds + ahead
+    if s >= 0 { s / DAY } else { (s - DAY + 1) / DAY }
+}
+/// The year and the month, from 1, of a day since 1970.
+priv fn month_of(day: i64) -> (i64, i64) {
+    // Years that begin in March have their leap day at the end.
+    let z = day + 719_468
+    let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097
+    let of_era = z - era * 146_097
+    let year = (of_era - of_era / 1_460 + of_era / 36_524 - of_era / 146_096) / 365
+    let of_year = of_era - (365 * year + year / 4 - year / 100)
+    let m = (5 * of_year + 2) / 153
+    let month = if m < 10 { m + 3 } else { m - 9 }
+    (year + era * 400 + (if month <= 2 { 1 } else { 0 }), month)
+}
+pub fn Order.compare(o: Order, a: Item, b: Item) -> std.Ordering {
+    if o.folders_first && a.kind.opens() != b.kind.opens() { return if a.kind.opens() { .Less } else { .Greater } }
+    let first: std.Ordering = match o.by {
+        .Name => .Equal
+        .Kind => model.words.compare_names(a.class.words, b.class.words)
+        .Opened => down(a.times.opened, b.times.opened)
+        .Added => down(a.times.added, b.times.added)
+        .Modified => down(a.times.modified, b.times.modified)
+        .Created => down(a.times.created, b.times.created)
+        // Folders without a size are after the files.
+        .Size => std.Ord.cmp(weight(b), weight(a))
+        .Tags => tags(a, b)
+    }
+    let names = model.words.compare_names(a.title, b.title)
+    let both = if first == .Equal { names } else { first }
+    // The same title twice, in a search or with hidden endings.
+    if both == .Equal { return std.Ord.cmp(a.path, b.path) }
+    if !o.reversed { both } else if first == .Equal && !(o.by is .Name) { names } else { back(both) }
+}
+priv fn back(o: std.Ordering) -> std.Ordering { match o { .Less => .Greater, .Equal => .Equal, .Greater => .Less } }
+priv fn weight(i: Item) -> u64 { match i.size { .Some(n) => n + 1, .None => 0 } }
+priv fn down(a: Time, b: Time) -> std.Ordering { std.Ord.cmp(b.seconds, a.seconds) }
+/// Those with tags first, by the name of the first one.
+priv fn tags(a: Item, b: Item) -> std.Ordering {
+    if a.tags.is_empty() || b.tags.is_empty() {
+        let (x, y): (u8, u8) = (if a.tags.is_empty() { 1 } else { 0 }, if b.tags.is_empty() { 1 } else { 0 })
+        return std.Ord.cmp(x, y)
+    }
+    model.words.compare_names(a.tags[0].name, b.tags[0].name)
+}
+
+priv fn sorted(all: Vec<Item>, o: Order) -> str {
+    std.text.join([all[i].title.clone() for i in o.arrange(all, Clock { now: Time.at(0) }).order], "")
+}
+test "every order falls back to the name, and only its own part is reversed" {
+    let all: Vec<Item> = [item("b", .Some(1), 2), item("a", .Some(1), 1), item("d", .None, 3), item("c", .Some(9), 1)]
+    assert sorted(all, Order {}) == "abcd" && sorted(all, Order { reversed: true }) == "dcba"
+    assert sorted(all, Order { by: .Size }) == "cabd" && sorted(all, Order { by: .Size, reversed: true }) == "dabc"
+    assert sorted(all, Order { by: .Modified }) == "dbac" && sorted(all, Order { folders_first: true }) == "dabc"
+}
+test "dates are under headings by the person's own days" {
+    // Noon on 26 December 2026 in Greenwich.
+    let now: i64 = 1_798_286_400
+    let all: Vec<Item> = [
+        item("a", .Some(1), now - 400 * DAY), item("b", .Some(1), now - DAY), item("c", .Some(1), now)
+        item("d", .Some(1), now - 90 * DAY)
+        item("e", .Some(1), 0), item("f", .Some(1), now - 5 * DAY)
+        item("g", .Some(1), now - 20 * DAY), item("h", .Some(1), now - 120 * DAY)
+    ]
+    let o = Order { group: .Some(.Modified) }
+    let r = o.arrange(all, Clock { now: Time.at(now) })
+    let shown = std.text.join(["${g.title} ${all[r.order[g.from]].title}" for g in r.groups], ", ")
+    assert shown == "Today c, Yesterday b, Previous 7 Days f, Previous 30 Days g, September d, August h, 2025 a, No Date e"
+    // Eleven hours later it is the next day for this file, and still the same distance.
+    let r = o.arrange([item("x", .Some(1), now - 13 * 3600)], Clock { now: Time.at(now), ahead: 0 })
+    let s = o.arrange([item("x", .Some(1), now - 13 * 3600)], Clock { now: Time.at(now), ahead: 7200 })
+    assert r.groups[0].title == "Yesterday" && s.groups[0].title == "Today"
+}
