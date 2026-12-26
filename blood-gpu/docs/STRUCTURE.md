@@ -135,8 +135,8 @@ A package uses only those below it, and a folder in a package only those after i
 | `apps/code` | Miso Code, an editor for the files of one folder | `replay`, `kit`, `code.project.live`, `settings.files`, `code.project`, `settings`, `disk`, `worker`, `text`, `core`, `ui`, `tree_icons`, `interface_icons` |
 | `apps/git` | Miso Git, a window on a git repository with Lazygit's panels and keys | `git.repository.screens`, `block`, `replay`, `kit`, `git.repository`, `ui` |
 | `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `tree_icons`, `file_icons`, `text`, `ui` |
-| `apps/chat/window/screens` | The window of the app and its parts | `kit`, `brand`, `chat.window`, `chat.conversation`, `chat.ids`, `chat.drafts`, `chat.accounts`, `chat.chrome`, `chat.changes.screens`, `chat.conversation.screens`, `chat.settings`, `chat.settings.screens`, `chat.sidebar.screens`, `chat.sending.screens`, `chat.samples`, `chat.shortcuts`, `chat.server.screens`, `ui` |
-| `apps/chat/samples` | Windows on sample data, for the galleries and for tests | `chat.window`, `chat.conversation`, `chat.ids`, `chat.accounts`, `chat.decisions`, `chat.drafts`, `chat.sending`, `chat.places`, `chat.sidebar`, `wording`, `ui` |
+| `apps/chat/samples` | Windows on sample data, for the galleries and for tests | `kit`, `chat.window.screens`, `chat.window`, `chat.conversation`, `chat.ids`, `chat.accounts`, `chat.decisions`, `chat.drafts`, `chat.sending`, `chat.places`, `chat.sidebar`, `wording`, `ui` |
+| `apps/chat/window/screens` | The window of the app and its parts | `kit`, `brand`, `chat.window`, `chat.conversation`, `chat.ids`, `chat.drafts`, `chat.accounts`, `chat.chrome`, `chat.changes.screens`, `chat.conversation.screens`, `chat.settings`, `chat.settings.screens`, `chat.sidebar.screens`, `chat.sending.screens`, `chat.shortcuts`, `ui`, and `chat.samples` and `chat.server.screens` in tests |
 | `apps/chat/shortcuts` | Every shortcut of the app, and the lists that show them | `kit`, `ui` |
 | `apps/chat/chrome` | What the screens draw alike, and the symbols for what the model names | `kit`, `brand`, `chat.conversation`, `chat.accounts`, `chat.sidebar`, `ui` |
 | `pkg/replay` | The frame HUD, replays, captures, the picture check and the bench report | `kit`, `ui` |
@@ -174,7 +174,8 @@ A package uses only those below it, and a folder in a package only those after i
 | `apps/file-trial` | files |
 | `apps/git` | files |
 | `apps/miso-ui` | files, `window`, `page`, `sections`, `parts` |
-| `apps/chat/window/screens` | `demo`, files, `setup` |
+| `apps/chat/samples` | `demo`, files |
+| `apps/chat/window/screens` | files, `setup` |
 | `pkg/settings` | `samples`, files |
 | `pkg/kit` | `testing` |
 | `pkg/kit` | `composer` |

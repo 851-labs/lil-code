@@ -11,13 +11,13 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Show, Begin, Tip(kit.TipMsg), Window(chat.window.screens.demo.Msg) }
+pub enum Msg { Show, Begin, Tip(kit.TipMsg), Window(chat.samples.demo.Msg) }
 
 pub struct State {
     variant: u64
     welcome: chat.window.screens.setup.Welcome = chat.window.screens.setup.Welcome.new()
     /// What takes the place of the welcome.
-    demo: chat.window.screens.demo.Demo
+    demo: chat.samples.demo.Demo
     /// The welcome is on screen.
     greets: bool
     /// The new window's editor gets the keyboard as soon as it is there.
@@ -28,7 +28,7 @@ pub struct State {
 pub fn start(variant: u64) -> State {
     let history = variant == 2
     let data = chat.samples.example(chat.samples.Start { first_run: !history, sample_history: history })
-    let demo = chat.window.screens.demo.Demo.of(move data)
+    let demo = chat.samples.demo.Demo.of(move data)
     demo.window.frame = chat.window.screens.Frame.on_page()
     State { variant, demo: move demo, greets: variant == 0 }
 }
@@ -62,7 +62,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     kit.place_styled(
         mut v, "editor", ui.Rect.new(0.0, TALL / 2.0 - 51.0, area.w, 136.0), ui.Style { blocks_input: false }
     ) { mut _v => }
-    v.scope("window", |move m: chat.window.screens.demo.Msg| -> Msg { .Window(move m) }) { mut v =>
+    v.scope("window", |move m: chat.samples.demo.Msg| -> Msg { .Window(move m) }) { mut v =>
         s.demo.draw(p, area.w, area.h, mut v)
     }
 }
@@ -73,7 +73,7 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         return
     }
     v.scope(
-        "window", |move m: chat.window.screens.demo.Msg| -> Msg { .Window(move m) }
+        "window", |move m: chat.samples.demo.Msg| -> Msg { .Window(move m) }
     ) { mut v => s.demo.draw_over(p, mut v) }
 }
 
@@ -87,7 +87,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
         }
         .Tip(m) => s.tips.on(move m, mut c) { move m => .Tip(move m) }
         .Window(m) => {
-            let out = c.scope(|move m: chat.window.screens.demo.Msg| -> Msg { .Window(move m) }) { mut c =>
+            let out = c.scope(|move m: chat.samples.demo.Msg| -> Msg { .Window(move m) }) { mut c =>
                 s.demo.on(move m, mut c)
             }
             match out {

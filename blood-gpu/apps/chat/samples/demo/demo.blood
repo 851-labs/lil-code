@@ -3,7 +3,7 @@
 ///     let s = Demo.of(chat.samples.mock())
 ///     match s.on(msg, mut cmds) { .Settings(section) => .., _ => () }
 ///     s.draw(p, 1100.0, 700.0, mut v)
-namespace chat.window.screens.demo
+namespace chat.samples.demo
 
 pub enum Msg { Window(chat.window.screens.Msg), Driver(chat.samples.Msg) }
 

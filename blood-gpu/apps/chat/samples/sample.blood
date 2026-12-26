@@ -1,5 +1,5 @@
 /// A workspace on sample data together with what drives it, for a gallery that shows a part of the window.
-/// `chat.window.screens.demo` has the whole one.
+/// `chat.samples.demo` has the whole one.
 namespace chat.samples
 
 pub struct Sample { pub work: chat.window.Workspace, pub driver: Driver = Driver {} }

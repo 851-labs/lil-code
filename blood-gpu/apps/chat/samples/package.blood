@@ -3,6 +3,7 @@ Package {
     name: "chat.samples"
     caps: []
     deps: [
+        Dep { name: "chat.window.screens", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }
         Dep { name: "chat.conversation" }
         Dep { name: "ui", allow_ffi: true }, Dep { name: "chat.ids" }, Dep { name: "chat.window" }
         Dep { name: "chat.accounts" }, Dep { name: "chat.decisions" }, Dep { name: "chat.drafts" }

@@ -1,8 +1,8 @@
 /// The whole window on live data, driven with the events a person makes.
 namespace chat.window.screens
 
-struct Page { one: chat.window.screens.demo.Demo, two: chat.window.screens.demo.Demo, out: Out = .Nothing }
-enum PageMsg { One(chat.window.screens.demo.Msg), Two(chat.window.screens.demo.Msg) }
+struct Page { one: chat.samples.demo.Demo, two: chat.samples.demo.Demo, out: Out = .Nothing }
+enum PageMsg { One(chat.samples.demo.Msg), Two(chat.samples.demo.Msg) }
 
 const W: f32 = 1100.0
 const H: f32 = 600.0
@@ -13,29 +13,29 @@ impl ui.App<PageMsg> for Page {
         let p = kit.palette(false)
         v.col("page", ui.Box { h: .Fill }) { mut v =>
             v.stack("a", ui.Box { h: .Fixed(H) }) { mut v =>
-                v.scope("one", |move m: chat.window.screens.demo.Msg| -> PageMsg { .One(move m) }) { mut v =>
+                v.scope("one", |move m: chat.samples.demo.Msg| -> PageMsg { .One(move m) }) { mut v =>
                     s.one.draw(p, W, H, mut v)
                 }
             }
             v.stack("b", ui.Box { h: .Fixed(H) }) { mut v =>
-                v.scope("two", |move m: chat.window.screens.demo.Msg| -> PageMsg { .Two(move m) }) { mut v =>
+                v.scope("two", |move m: chat.samples.demo.Msg| -> PageMsg { .Two(move m) }) { mut v =>
                     s.two.draw(p, W, H, mut v)
                 }
             }
         }
         v.scope(
-            "over", |move m: chat.window.screens.demo.Msg| -> PageMsg { .One(move m) }
+            "over", |move m: chat.samples.demo.Msg| -> PageMsg { .One(move m) }
         ) { mut v => s.one.draw_over(p, mut v) }
     }
     fn on(mut s: Page, msg: PageMsg, mut cmds: ui.Cmds<PageMsg>) {
         match msg.clone() {
             .One(m) => {
-                s.out = cmds.scope(|move m: chat.window.screens.demo.Msg| -> PageMsg { .One(move m) }) { mut c =>
+                s.out = cmds.scope(|move m: chat.samples.demo.Msg| -> PageMsg { .One(move m) }) { mut c =>
                     s.one.on(move m, mut c)
                 }
             }
             .Two(m) => {
-                let _ = cmds.scope(|move m: chat.window.screens.demo.Msg| -> PageMsg { .Two(move m) }) { mut c =>
+                let _ = cmds.scope(|move m: chat.samples.demo.Msg| -> PageMsg { .Two(move m) }) { mut c =>
                     s.two.on(move m, mut c)
                 }
             }
@@ -44,8 +44,8 @@ impl ui.App<PageMsg> for Page {
 }
 
 fn desk() -> kit.testing.Desk<Page, PageMsg> {
-    let one = chat.window.screens.demo.Demo.of(chat.samples.mock())
-    let two = chat.window.screens.demo.Demo.of(chat.samples.mock())
+    let one = chat.samples.demo.Demo.of(chat.samples.mock())
+    let two = chat.samples.demo.Demo.of(chat.samples.mock())
     two.window.frame.shortcuts = false
     kit.testing.Desk.open(W, H * 2.0, Page { one: move one, two: move two })
 }
@@ -274,7 +274,7 @@ test "a sample that starts again hears no timer of the one before" {
     d.frames(2)
     d.kind("One")
     d.key(.Enter)
-    let next = chat.window.screens.demo.Demo.of(chat.samples.mock())
+    let next = chat.samples.demo.Demo.of(chat.samples.mock())
     next.replaces(d.page.one)
     d.page.one = move next
     d.say(.One(.Window(.New)))
@@ -306,23 +306,23 @@ test "Tab stops at the list once, and the arrow keys walk it" {
 }
 
 /// One window and nothing else.
-struct Alone { demo: chat.window.screens.demo.Demo }
-impl ui.App<chat.window.screens.demo.Msg> for Alone {
-    fn draw(s: Alone, mut v: ui.View<chat.window.screens.demo.Msg>) {
+struct Alone { demo: chat.samples.demo.Demo }
+impl ui.App<chat.samples.demo.Msg> for Alone {
+    fn draw(s: Alone, mut v: ui.View<chat.samples.demo.Msg>) {
         let p = kit.palette(false)
         v.stack("root", ui.Box { h: .Fill }) { mut v =>
             s.demo.draw(p, v.vw, v.vh, mut v)
             s.demo.draw_over(p, mut v)
         }
     }
-    fn on(mut s: Alone, msg: chat.window.screens.demo.Msg, mut cmds: ui.Cmds<chat.window.screens.demo.Msg>) {
+    fn on(mut s: Alone, msg: chat.samples.demo.Msg, mut cmds: ui.Cmds<chat.samples.demo.Msg>) {
         let _ = s.demo.on(msg.clone(), mut cmds)
     }
 }
 
 /// The allocations of a frame that draws everything again and shows nothing new.
 fn redraw_allocs(move sample: chat.samples.Sample) -> u64 {
-    let d = kit.testing.Desk.open(W, H, Alone { demo: chat.window.screens.demo.Demo.of(move sample) })
+    let d = kit.testing.Desk.open(W, H, Alone { demo: chat.samples.demo.Demo.of(move sample) })
     d.frames(60)
     let before = std.perf.heap_allocs()
     for _ in 0..10 {
@@ -337,7 +337,7 @@ test "long names keep clear of the toolbar's buttons in a narrow window" {
     let id = sample.work.app.threads[0].id.clone()
     let _ = sample.work.app.perform(.Choose(.Select(id)))
     sample.work.app.threads[0].title = title.clone()
-    let d = kit.testing.Desk.open(560.0, H, Alone { demo: chat.window.screens.demo.Demo.of(move sample) })
+    let d = kit.testing.Desk.open(560.0, H, Alone { demo: chat.samples.demo.Demo.of(move sample) })
     let (actions, words, inspector) = (d.place("New thread"), d.place(title), d.place("Toggle inspector"))
     assert actions.right() < words.x && words.right() < inspector.x
 }
@@ -386,16 +386,16 @@ test "a question closed without an answer gives the keyboard back to its card" {
 }
 
 /// One window with its sheets in the same root, as the Mac's has them.
-struct Whole { one: chat.window.screens.demo.Demo }
-impl ui.App<chat.window.screens.demo.Msg> for Whole {
-    fn draw(s: Whole, mut v: ui.View<chat.window.screens.demo.Msg>) {
+struct Whole { one: chat.samples.demo.Demo }
+impl ui.App<chat.samples.demo.Msg> for Whole {
+    fn draw(s: Whole, mut v: ui.View<chat.samples.demo.Msg>) {
         let p = kit.palette(false)
         v.stack("root", ui.Box { w: .Fixed(W), h: .Fixed(H) }) { mut v =>
             s.one.draw(p, W, H, mut v)
             s.one.draw_over(p, mut v)
         }
     }
-    fn on(mut s: Whole, msg: chat.window.screens.demo.Msg, mut cmds: ui.Cmds<chat.window.screens.demo.Msg>) {
+    fn on(mut s: Whole, msg: chat.samples.demo.Msg, mut cmds: ui.Cmds<chat.samples.demo.Msg>) {
         let _ = s.one.on(msg.clone(), mut cmds)
     }
 }
@@ -403,7 +403,7 @@ impl ui.App<chat.window.screens.demo.Msg> for Whole {
 test "behind the preview of a file or an image nothing scrolls, searches or answers a shortcut" {
     let image = chat.conversation.ViewedImage { id: "i", name: "Study", width: 600, height: 400 }
     for picture in [false, true] {
-        let d = kit.testing.Desk.open(W, H, Whole { one: chat.window.screens.demo.Demo.of(chat.samples.mock()) })
+        let d = kit.testing.Desk.open(W, H, Whole { one: chat.samples.demo.Demo.of(chat.samples.mock()) })
         for i in 0..d.page.one.window.work.app.threads.len() {
             if d.page.one.window.work.app.threads[i].id.text != "sidebar-shortcuts" { continue }
             for n in 0..12 { let _ = d.page.one.window.work.app.threads[i].add(.Prompt("Message $n")) }

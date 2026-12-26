@@ -11,14 +11,14 @@ pub fn story() -> pixelbook.Story {
 }
 
 pub enum Msg {
-    Window(chat.window.screens.demo.Msg)
+    Window(chat.samples.demo.Msg)
     /// Looks whether the Mac's voice is done.
     Listen
     /// The settings window changed something.
     Settled
 }
 
-pub struct State { demo: chat.window.screens.demo.Demo }
+pub struct State { demo: chat.samples.demo.Demo }
 
 pub fn start(variant: u64) -> State {
     let app = chat.window.App.sample(chat.window.samples.MockClient {})
@@ -26,7 +26,7 @@ pub fn start(variant: u64) -> State {
     let _ = app.perform(.Choose(.Select(first)))
     let data = chat.samples.Sample.of(move app)
     data.work.preferences.animations = variant != 2
-    let demo = chat.window.screens.demo.Demo.of(move data)
+    let demo = chat.samples.demo.Demo.of(move data)
     demo.window.frame = chat.window.screens.Frame.on_page()
     if variant == 1 { demo.window.show_changes() }
     State { demo: move demo }
@@ -37,21 +37,21 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("window", |move m: chat.window.screens.demo.Msg| -> Msg { .Window(move m) }) { mut v =>
+    v.scope("window", |move m: chat.samples.demo.Msg| -> Msg { .Window(move m) }) { mut v =>
         s.demo.draw(p, area.w, area.h, mut v)
     }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     v.scope(
-        "window", |move m: chat.window.screens.demo.Msg| -> Msg { .Window(move m) }
+        "window", |move m: chat.samples.demo.Msg| -> Msg { .Window(move m) }
     ) { mut v => s.demo.draw_over(p, mut v) }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
         .Window(m) => {
-            let out = c.scope(|move m: chat.window.screens.demo.Msg| -> Msg { .Window(move m) }) { mut c =>
+            let out = c.scope(|move m: chat.samples.demo.Msg| -> Msg { .Window(move m) }) { mut c =>
                 s.demo.on(move m, mut c)
             }
             for words in move s.demo.window.take_words() { host.announce(words) }
@@ -71,7 +71,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
             if host.reads { c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) } else { s.demo.window.hush() }
         }
         .Settled => c.scope(
-            |move m: chat.window.screens.demo.Msg| -> Msg { .Window(move m) }
+            |move m: chat.samples.demo.Msg| -> Msg { .Window(move m) }
         ) { mut c => s.demo.refresh(mut c) }
     }
 }

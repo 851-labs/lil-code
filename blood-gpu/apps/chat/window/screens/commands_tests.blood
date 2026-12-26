@@ -2,7 +2,7 @@
 namespace chat.window.screens
 
 /// A window without any width, so there is no room for its panes. `waits` counts what comes by itself later.
-priv struct Runs { demo: chat.window.screens.demo.Demo, waits: u64 = 0 }
+priv struct Runs { demo: chat.samples.demo.Demo, waits: u64 = 0 }
 priv fn Runs.titles(r: Runs) -> str { std.text.join([c.title.clone() for c in r.demo.window.commands()], "|") }
 priv fn Runs.run(mut r: Runs, title: str) {
     let found = r.demo.window.commands().find({ c => c.title == title })
@@ -10,13 +10,13 @@ priv fn Runs.run(mut r: Runs, title: str) {
     if found is .Some(command) { r.tell(command.msg.clone()) }
 }
 priv fn Runs.tell(mut r: Runs, move m: Msg) {
-    let cmds = ui.Cmds.new<chat.window.screens.demo.Msg>()
+    let cmds = ui.Cmds.new<chat.samples.demo.Msg>()
     let _ = r.demo.on(.Window(move m), mut cmds)
     cmds.drain() { move e => if e is .After { .. } { r.waits += 1 } }
 }
 
 test "the palette's commands follow each choice" {
-    let r = Runs { demo: chat.window.screens.demo.Demo.of(chat.samples.mock()) }
+    let r = Runs { demo: chat.samples.demo.Demo.of(chat.samples.mock()) }
     r.tell(.Here { id: ui.Id.none(), w: 0.0 })
     let start = "New thread|Settings…|Manage accounts|Show sidebar"
     let end = "Ask before edits and commands|Previous sidebar item|Next sidebar item"

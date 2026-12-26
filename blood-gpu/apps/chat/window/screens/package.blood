@@ -9,10 +9,13 @@ Package {
         Dep { name: "chat.accounts" }, Dep { name: "chat.chrome", allow_ffi: true }
         Dep { name: "chat.settings" }, Dep { name: "chat.settings.screens", allow_ffi: true }
         Dep { name: "chat.sidebar.screens", allow_ffi: true }, Dep { name: "chat.changes.screens", allow_ffi: true }
-        Dep { name: "chat.sending.screens", allow_ffi: true }, Dep { name: "chat.samples", allow_ffi: true }
+        Dep { name: "chat.sending.screens", allow_ffi: true }
         Dep { name: "chat.shortcuts", allow_ffi: true }
     ]
-    test_deps: [Dep { name: "brand", allow_ffi: true }, Dep { name: "chat.server.screens", allow_ffi: true }]
+    test_deps: [
+        Dep { name: "chat.samples", allow_ffi: true }, Dep { name: "brand", allow_ffi: true }
+        Dep { name: "chat.server.screens", allow_ffi: true }
+    ]
     ffi: Ffi {
         macos: Link {
             c_sources: ["setup/hero.m"]
