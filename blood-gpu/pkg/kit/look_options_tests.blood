@@ -45,7 +45,7 @@ test "With Reduce Transparency nothing of the page shows through a bar" {
 
 test "Labels on an opaque pane are the ones for opaque content" {
     let p = kit.palette_of(ui.Look { reduce_transparency: true, ..ui.Look.standard(true) })
-    assert p.on_glass().secondary == p.secondary && p.on_material().tertiary == p.tertiary
+    assert p.on_pane().secondary == p.secondary && p.on_material().tertiary == p.tertiary
 }
 
 priv struct Toggle { on: bool, differentiate: bool }

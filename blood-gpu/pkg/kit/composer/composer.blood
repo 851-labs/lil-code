@@ -232,7 +232,7 @@ pub fn draw(mut v: ui.View<Msg>, key: str, s: State, setup: Setup, o: Panel, p: 
             if empty {
                 let _ = v.paint_text(setup.prompt, ui.PaintText {
                     at: ui.Rect.new(TEXT_X, TEXT_Y + above, text_w, LINE), font: look.font
-                    color: p.ink(if p.dark { 0.55 } else { 0.5 }).scale_alpha(hint)
+                    color: p.on_glass().secondary.scale_alpha(hint)
                 })
             }
             if !setup.files.is_empty() {

@@ -25,7 +25,7 @@ fn window(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
             let whole = std.f32.max(left, std.f32.min(s.side_width, side_most(w)))
             v.row("slide", ui.Box { h: .Fill, justify: .End }) { mut v =>
                 v.stack("content", ui.Box { w: .Fixed(whole), h: .Fill }) { mut v =>
-                    if left > 0.0 || s.side { sidebar(s, whole, h, p.on_glass(), mut v) }
+                    if left > 0.0 || s.side { sidebar(s, whole, h, p.on_pane(), mut v) }
                 }
             }
         }

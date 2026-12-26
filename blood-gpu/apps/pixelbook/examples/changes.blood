@@ -46,7 +46,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     if seen > 0.0 {
         let on = v.hover_within(button)
         v.scope("files", |move m: client.changes.Msg| -> Msg { .Files(move m) }) { mut v =>
-            s.files.draw_with(p.on_glass(), mut v, area.w, area.h, seen, on)
+            s.files.draw_with(p.on_pane(), mut v, area.w, area.h, seen, on)
         }
     }
     pixelbook.examples.pane.close(

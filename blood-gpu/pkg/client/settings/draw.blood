@@ -16,7 +16,7 @@ pub fn Settings.draw(
         v.stack("side", ui.Box { w: .Fixed(SIDE), h: .Fill }) { mut v =>
             v.material("material", .Sidebar, ui.CornerRadii { tl: s.corners, bl: s.corners })
             v.scope("sections", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v =>
-                s.list.draw(p.on_glass(), mut v, SIDE, h)
+                s.list.draw(p.on_pane(), mut v, SIDE, h)
             }
         }
         v.row("edge", ui.Box { w: .Fixed(SIDE), h: .Fill, justify: .End }) { mut v =>

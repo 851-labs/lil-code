@@ -4,7 +4,7 @@ namespace client.sidebar
 /// Draws the list `w` wide and `h` high, on a sidebar material that the window brings, with a toolbar
 /// over it. Take `p` as it is: this asks for its colors on glass.
 pub fn Sidebar.draw(s: Sidebar, app: model.window.App, page: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
-    let p = page.on_glass()
+    let p = page.on_pane()
     v.stack("all", ui.Box { h: .Fill }) { mut v =>
         v.scope("threads", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v =>
             s.list.draw(p, mut v, w, h)
@@ -68,6 +68,6 @@ pub fn Sidebar.draw_over(s: Sidebar, app: model.window.App, p: kit.Palette, area
 pub fn Sidebar.draw_carried(s: Sidebar, p: kit.Palette, mut v: ui.View<Msg>) {
     if s.carried is .Some(_) { v.key(.Escape, ui.Mods {}, .List(.DragOff { keys: true })) }
     v.scope("carried", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v =>
-        s.list.draw_carried(p.on_glass(), mut v)
+        s.list.draw_carried(p.on_pane(), mut v)
     }
 }

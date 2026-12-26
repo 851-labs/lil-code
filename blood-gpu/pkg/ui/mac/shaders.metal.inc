@@ -1100,7 +1100,7 @@ static inline GlassAt glass_at(float2 pt, device const QuadInst *quads, constant
 // window, so that text can be read on it over anything. Clear glass changes little.
 static inline float3 glass_tone(float3 c, float clear, bool dark) {
     float lum = dot(c, float3(0.2126f, 0.7152f, 0.0722f));
-    float3 regular = (c - lum) * 0.35f + (dark ? 0.225f + 0.13f * lum : 0.78f + 0.21f * lum);
+    float3 regular = (c - lum) * 0.25f + (dark ? 0.233f + 0.06f * lum : 0.86f + 0.13f * lum);
     return mix(regular, c * 0.95f + (dark ? 0.03f : 0.05f), clear);
 }
 

@@ -1,0 +1,73 @@
+/// How well quiet text on glass can be read, whatever is under the glass.
+namespace kit.glass_contrast_tests
+
+const UNDER: [u32; 8] = [0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF]
+const BAND: f32 = 120.0
+
+priv struct Page { p: kit.Palette }
+
+/// A band of every color with a panel of glass in its middle.
+priv fn bands(s: Page, mut v: ui.View<bool>) {
+    v.col("all", ui.Box { h: .Fill }) { mut v =>
+        for i in 0..UNDER.len() {
+            let bg = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(UNDER[i], 1.0)) })
+            v.stack("band $i", ui.Box { h: .Fixed(BAND), pad: ui.Insets.all(20.0), style: bg }) { mut v =>
+                v.glass("glass", s.p.glass(i.to_u32() + 1, 12.0), .Fill, .Fill)
+            }
+        }
+    }
+}
+
+priv fn linear(c: f64) -> f64 { if c <= 0.04045 { c / 12.92 } else { std.f64.pow((c + 0.055) / 1.055, 2.4) } }
+priv fn encoded(l: f32) -> f64 {
+    let x = l.to_f64()
+    if x <= 0.0031308 { x * 12.92 } else { 1.055 * std.f64.pow(x, 1.0 / 2.4) - 0.055 }
+}
+priv fn light(c: [f64; 3]) -> f64 { 0.0722 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.2126 * linear(c[2]) }
+
+/// The least contrast of `p`'s secondary text over the middle of each panel.
+priv fn least(p: kit.Palette, look: ui.Look) -> f64 needs { ui.WindowHost } {
+    let theme: ui.tokens.Theme = if look.dark { .Dark } else { .Light }
+    let h = BAND * UNDER.len().to_f32()
+    let sh = ui.Window.open(BAND, h, "glass", theme, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
+    defer sh.close()
+    let w = ui.Scene.new<bool>(BAND, h)
+    w.set_look(look)
+    let kind = w.step_host_with(Page { p }, mut sh, bands)
+    let _ = sh.present_offscreen(mut w, kind, false)
+    let bytes: u64 = 120 * 960 * 4
+    let px: buf<u8> = std.buf.filled<u8>(bytes, 0u8)
+    { let dst: [u8] = std.buf.slice_mut<u8>(mut px, 0, bytes); assert sh.read_pixels(mut dst) == bytes }
+    let ink = p.on_glass().secondary
+    let a = ink.a.to_f64()
+    let inks = [encoded(ink.b), encoded(ink.g), encoded(ink.r)]
+    let worst = 21.0
+    for i in 0..UNDER.len() {
+        let at = ((i * 120 + 60) * 120 + 60) * 4
+        let glass: [f64; 3] = [0.0; 3]
+        let text: [f64; 3] = [0.0; 3]
+        for c in 0..3 {
+            glass[c] = px.get(at + c).to_f64() / 255.0
+            text[c] = glass[c] * (1.0 - a) + inks[c] * a
+        }
+        let (x, y) = (light(glass) + 0.05, light(text) + 0.05)
+        worst = std.num.min(worst, std.num.max(x, y) / std.num.min(x, y))
+    }
+    worst
+}
+
+test "Secondary text on glass has a contrast of 4.5 over every color, in every theme" {
+    provide { ui.WindowHost } {
+        let poor: Vec<str> = []
+        for t in kit.THEMES {
+            for dark in [false, true] {
+                for contrast in [false, true] {
+                    let look = ui.Look { contrast, ..ui.Look.standard(dark) }
+                    let got = least(t.palette(look), look)
+                    if got < 4.5 { poor.push("${t.name} dark $dark contrast $contrast: $got") }
+                }
+            }
+        }
+        assert poor.is_empty()
+    }
+}

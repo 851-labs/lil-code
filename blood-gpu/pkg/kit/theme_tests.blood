@@ -92,7 +92,7 @@ test "Increase Contrast and the person's accent reach every theme" {
             let other = t.palette(ui.Look { colors: ui.SystemColors { accent: green, ..look.colors }, ..look })
             assert other.accent == green
             let solid = t.palette(ui.Look { reduce_transparency: true, ..look })
-            assert solid.on_glass().secondary == solid.secondary
+            assert solid.on_pane().secondary == solid.secondary
         }
     }
 }

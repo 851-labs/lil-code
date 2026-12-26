@@ -123,13 +123,13 @@ test "Increase Contrast makes the fill of every control stronger" {
 }
 /// Pixels of AppKit's own labels, read from captures on macOS 27: the material, then label to quaternary.
 test "Labels on materials land on AppKit's pixels" {
-    let glass: [(bool, [f64; 5]); 2] = [
+    let pane: [(bool, [f64; 5]); 2] = [
         (true, [39.0, 233.0, 116.0, 90.0, 77.0]), (false, [237.0, 59.0, 135.0, 160.0, 173.0])
     ]
     let effect: [(bool, [f64; 5]); 2] = [
         (true, [75.0, 237.0, 199.0, 140.0, 110.0]), (false, [230.0, 69.0, 103.0, 166.0, 205.0])
     ]
-    for (dark, want) in glass { assert lands(kit.palette(dark).on_glass(), want) }
+    for (dark, want) in pane { assert lands(kit.palette(dark).on_pane(), want) }
     for (dark, want) in effect { assert lands(kit.palette(dark).on_material(), want) }
 }
 priv fn lands(p: kit.Palette, want: [f64]) -> bool {

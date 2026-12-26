@@ -126,7 +126,7 @@ priv fn Window.info(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
         if a.right > 0.0 {
             let on = v.hover_within(s.info_button())
             v.scope("slot", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v =>
-                s.slots.draw_changes(p.on_glass(), ui.Size { w: whole, h: a.h }, a.right, on, mut v)
+                s.slots.draw_changes(p.on_pane(), ui.Size { w: whole, h: a.h }, a.right, on, mut v)
             }
         }
     }

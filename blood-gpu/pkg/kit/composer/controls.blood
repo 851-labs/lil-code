@@ -86,7 +86,7 @@ fn fit(mut v: ui.View<Msg>, setup: Setup, w: f32, m: kit.Metrics) -> Fit {
     move f
 }
 
-/// The colors of the panel's quiet controls, measured from AppKit on glass.
+/// The colors of the panel's quiet controls, measured from AppKit on glass. Their words are easier to read than there.
 @derive(Copy) struct Tones {
     rest: ui.Color, full: ui.Color, off: ui.Color, plate: ui.Color, plate_off: ui.Color, down: ui.Color
     m: kit.Metrics
@@ -94,7 +94,7 @@ fn fit(mut v: ui.View<Msg>, setup: Setup, w: f32, m: kit.Metrics) -> Fit {
 
 fn tones(p: kit.Palette) -> Tones {
     Tones {
-        rest: p.ink(if p.dark { 0.39 } else { 0.425 }), full: p.ink(1.0), off: p.ink(0.25)
+        rest: p.on_glass().secondary, full: p.ink(1.0), off: p.ink(0.25)
         plate: p.ink(if p.dark { 0.13 } else { 0.071 }), plate_off: p.ink(if p.dark { 0.065 } else { 0.034 })
         down: p.ink(if p.dark { 0.23 } else { 0.154 }), m: p.m
     }
@@ -156,7 +156,7 @@ fn Desk.access(d: Desk, mut v: ui.View<Msg>) {
     }
     let line = ui.Box { w: .Fixed(d.fit.row.access), h: .Hug, gap: kit.SPACE_XS, pad: ui.Insets { left: kit.SPACE_XS } }
     v.row("no access", line) { mut v =>
-        v.system_symbol("lock", kit.Symbol.Lock.name(), 16.0, kit.BODY, 0u8, .Color { color: d.p.secondary })
+        v.system_symbol("lock", kit.Symbol.Lock.name(), 16.0, kit.BODY, 0u8, .Color { color: d.p.on_glass().secondary })
         d.note(mut v, d.fit.access, "Choose a project below the New Thread composer to set file access.")
     }
 }
@@ -180,7 +180,7 @@ fn Desk.harness(d: Desk, mut v: ui.View<Msg>) {
 
 /// A few quiet words in place of a picker, with a tip.
 fn Desk.note(d: Desk, mut v: ui.View<Msg>, text: str, tip: str) {
-    let look = v.style(ui.Style { color: .Some(d.p.secondary), font: d.p.weight(NOTE, ui.FACE_MEDIUM) })
+    let look = v.style(ui.Style { color: .Some(d.p.on_glass().secondary), font: d.p.weight(NOTE, ui.FACE_MEDIUM) })
     v.text_box("words", text, .Fill, .Fixed(LINE), look)
     v.describe_help(text, tip)
     let me = v.scope_id().child("words")

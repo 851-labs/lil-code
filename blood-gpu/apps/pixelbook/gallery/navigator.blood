@@ -71,12 +71,12 @@ priv fn Navigator.add(
 
 /// Draws it, `w` by `h`, in the open stack.
 fn Navigator.draw(n: Navigator, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let glass = p.on_glass()
+    let pane = p.on_pane()
     if !n.shown.is_empty() {
         v.scope("nav", |move m: kit.navigation.Msg| -> Msg { .Components(move m) }) { mut v =>
-            n.list.draw(glass, mut v, w, h)
+            n.list.draw(pane, mut v, w, h)
         }
-        kit.scroll.over_pane(mut v, "edge", LIST_TOP, n.list.above(v.now_ns), glass, false)
+        kit.scroll.over_pane(mut v, "edge", LIST_TOP, n.list.above(v.now_ns), pane, false)
     }
     v.stack("over", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
         kit.place(mut v, "search", ui.Rect.new(10.0, kit.TOOLBAR_HEIGHT + SEARCH_TOP, w - 20.0, 28.0)) { mut v =>
@@ -88,7 +88,7 @@ fn Navigator.draw(n: Navigator, w: f32, h: f32, p: kit.Palette, mut v: ui.View<M
         if n.shown.is_empty() {
             label(
                 mut v, "empty", "No matching components", 10.0, LIST_TOP + 24.0, w - 20.0,
-                kit.Text.Body.centered(), glass.secondary
+                kit.Text.Body.centered(), pane.secondary
             )
         }
     }
@@ -111,7 +111,7 @@ fn contents(s: Story) -> Vec<kit.navigation.Item> {
 }
 
 fn draw_contents(list: kit.navigation.State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let glass = p.on_glass()
-    v.scope("toc", |move m: kit.navigation.Msg| -> Msg { .Contents(move m) }) { mut v => list.draw(glass, mut v, w, h) }
-    kit.scroll.over_pane(mut v, "edge", kit.TOOLBAR_HEIGHT, list.above(v.now_ns), glass, true)
+    let pane = p.on_pane()
+    v.scope("toc", |move m: kit.navigation.Msg| -> Msg { .Contents(move m) }) { mut v => list.draw(pane, mut v, w, h) }
+    kit.scroll.over_pane(mut v, "edge", kit.TOOLBAR_HEIGHT, list.above(v.now_ns), pane, true)
 }
