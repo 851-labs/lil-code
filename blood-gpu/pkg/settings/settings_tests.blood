@@ -91,3 +91,20 @@ test "an entry is found by every word it has, and reads as a person would say it
     assert all[2].shown(.On(true)) == "On" && groups(all) == ["View", "Tools"]
     assert all[1].refuses(.Word("x")) == .Some("needs one of \"none\", \"all\"")
 }
+
+test "the answer to an earlier change doesn’t take back a later one" {
+    let held = std.sync.Mutex.new(samples.SettingsWorld.new())
+    let f = File.new(.Person)
+    let was_there = provide { samples.SettingsMock(held) } {
+        f.change([Change { key: "a", to: .Some(.On(true)) }])
+        f.change([Change { key: "b", to: .Some(.On(true)) }])
+        let all: Vec<bool> = []
+        for heard in Service.take() {
+            let _ = f.hear(heard)
+            all.push(f.find("b") is .Some(_))
+        }
+        all
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert was_there == [true, true] && !f.waits()
+}

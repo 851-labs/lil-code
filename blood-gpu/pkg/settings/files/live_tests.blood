@@ -76,6 +76,9 @@ test "changes from outside are heard, and a file is only written where the perso
                 assert heard == text("{ \"b\": 1 }") || heard == text("") && next(one) == text("{ \"b\": 1 }")
                 assert turn_on(.Keys, "a").contains("Unreadable")
                 assert (std.sys.Fs.read("$top/app/keys.json") ?? []).len() == 2
+                let _ = settings.Service.write(.Keys, "{}", "")
+                assert next(.Keys).contains("Unreadable")
+                assert (std.sys.Fs.read("$top/app/keys.json") ?? []).len() == 2
                 settings.Service.follow(.Some("$top/two"))
                 assert next(two).contains("Unreadable") && turn_on(two, "a").contains("Unreadable")
                 assert read("$top/dots/mine.json") == "{ // by hand\n}"
@@ -108,4 +111,18 @@ test "a change that finds no room is answered at once, and the project to follow
     }
     line.close(move way)
     assert followed == ["/two"]
+}
+
+test "a file that can’t be looked at isn’t taken for one that is missing" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-settings")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        assert look(top, .Person) == .Text("")
+        write("$top/settings.json", "{}")
+        private_files.restrict("0000", top)?
+        let seen = look(top, .Person)
+        private_files.restrict("0700", top)?
+        assert seen == .Failed(.Unreadable) && look(top, .Person) == .Text("{}")
+    }
 }

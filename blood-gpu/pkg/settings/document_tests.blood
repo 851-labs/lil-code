@@ -34,6 +34,10 @@ test "an entry goes into any kind of file" {
     assert after("{\n    // Nothing yet\n}\n", "k", on) == "{\n    \"k\": true\n    // Nothing yet\n}\n"
     assert after("{\"a\": 1}", "k", on) == "{\"a\": 1, \"k\": true}"
     assert after("{\"a\": 1 // x\n}", "k", on) == "{\"a\": 1, // x\n    \"k\": true\n}"
+    // The mark that some editors put in front stays there.
+    let bytes: Vec<u8> = [0xefu8, 0xbbu8, 0xbfu8]
+    let mark = bytes.to_str()?
+    assert after("$mark{\"a\": 1}", "k", on) == "$mark{\"a\": 1, \"k\": true}"
     assert after("{\"a\": 1, /*/ x */}", "k", on) == "{\"a\": 1, /*/ x */\n    \"k\": true,}"
     assert after("{\"a\": 1 /* x/\n */}", "k", on) == "{\"a\": 1, \"k\": true /* x/\n */}"
     assert after("{\n\t\"a\": 1,\n}", "k", on) == "{\n\t\"a\": 1,\n\t\"k\": true,\n}"
