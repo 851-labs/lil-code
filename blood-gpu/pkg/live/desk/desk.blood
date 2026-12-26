@@ -257,7 +257,9 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.window.App, intent: mode
             d.windows[i].leave(app, project, account, id)
         }
         .ChooseProject(project) => {
-            d.windows[i].leave(app, model.ProjectId.new(project), d.windows[i].account.clone(), model.ThreadId {})
+            d.windows[i].leave(
+                app, project.clone() ?? model.ProjectId {}, d.windows[i].account.clone(), model.ThreadId {}
+            )
         }
         .ChooseAccount(account) => {
             d.windows[i].trouble = .None

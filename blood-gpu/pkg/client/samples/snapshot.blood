@@ -58,7 +58,7 @@ priv fn SampleWorkspace.directory(
     let entries: Vec<model.conversation.DirectoryEntry> = []
     for row in state.threads {
         let source = sources.get_cloned(row.id) ?? scope_of(state)
-        let project = if state.projects.find({ p => p.id == source.project }) is .Some(p) {
+        let project = if state.projects.find({ p => source.project == Option.Some(p.id.clone()) }) is .Some(p) {
             p.name.clone()
         } else {
             model.window.NO_PROJECT

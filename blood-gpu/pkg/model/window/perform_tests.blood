@@ -75,11 +75,11 @@ test "moving the text to another project leaves its access behind" {
     let app = sample()
     let _ = app.perform(.Write("Plan"))
     let _ = app.perform(.Access(.Ask))
-    let _ = app.perform(.Choose(.Project("atlas")))
+    let _ = app.perform(.Choose(.Project(.Some(.new("atlas")))))
     assert app.project == "atlas" && app.draft() == model.conversation.Draft { text: "Plan" }
-    let _ = app.perform(.Choose(.Project("")))
+    let _ = app.perform(.Choose(.Project(.None)))
     assert !app.has_project() && !app.can_choose_access()
-    assert app.perform(.Choose(.Project("unknown"))).is_empty()
+    assert app.perform(.Choose(.Project(.Some(.new("unknown"))))).is_empty()
 }
 
 test "whitespace is not a message, in any script" {

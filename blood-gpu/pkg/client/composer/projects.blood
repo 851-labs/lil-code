@@ -2,18 +2,18 @@
 namespace client.composer
 
 @derive(Eq) priv enum ProjectCatalog {
-    Workspace { folders: Vec<model.workspace.Project>, hidden: Vec<str> }
+    Workspace { folders: Vec<model.workspace.Project>, hidden: Vec<model.ProjectId> }
     Samples(Vec<str>)
 }
 @derive(Eq) struct ProjectMenu {
     catalog: ProjectCatalog
     name: str
-    /// The chosen project, or empty.
-    id: str
+    /// The chosen project. A sample knows it by name.
+    id: Option<model.ProjectId>
     path: str
 }
 
-priv fn project_menu(app: model.window.App, hidden: Vec<str>) -> ProjectMenu {
+priv fn project_menu(app: model.window.App, hidden: Vec<model.ProjectId>) -> ProjectMenu {
     if app.connected {
         return ProjectMenu {
             catalog: .Workspace { folders: app.state.projects.clone(), hidden: hidden.clone() }
@@ -22,16 +22,16 @@ priv fn project_menu(app: model.window.App, hidden: Vec<str>) -> ProjectMenu {
     }
     ProjectMenu {
         catalog: .Samples(app.projects.clone()), name: app.project.clone()
-        id: if app.has_project() { app.project.clone() } else { "" }, path: ""
+        id: if app.has_project() { .Some(.new(app.project)) } else { .None }, path: ""
     }
 }
 fn ProjectMenu.is_sample(m: ProjectMenu) -> bool { m.catalog is .Samples(_) }
-fn ProjectMenu.selection(m: ProjectMenu) -> str { if m.id.is_empty() { "none" } else { folder_row(m.id) } }
+fn ProjectMenu.selection(m: ProjectMenu) -> str { if m.id is .Some(id) { folder_row(id) } else { "none" } }
 
 /// A row's ID and the project behind it.
-priv fn folder_row(id: str) -> str { "folder:$id" }
-priv fn folder_of(row: str) -> Option<str> {
-    if row.starts_with("folder:") { .Some(row[7..row.len()].clone()) } else { .None }
+priv fn folder_row(id: model.ProjectId) -> str { "folder:${id.text}" }
+priv fn folder_of(row: str) -> Option<model.ProjectId> {
+    if row.starts_with("folder:") { .Some(model.ProjectId { text: row[7..row.len()].clone() }) } else { .None }
 }
 priv fn add_folder() -> Choice { Choice.new("add", "Add Project…", .FolderBadgePlus) }
 
@@ -57,11 +57,13 @@ priv fn visibility_row(folder: model.workspace.Project, hidden: bool) -> Choice 
 fn ProjectMenu.options(m: ProjectMenu) -> Vec<Choice> {
     let options = [Choice.new("none", "No Project", .MinusCircle)]
     match m.catalog {
-        .Samples(names) => for name in names { options.push(Choice.new(folder_row(name), name, .Folder)) }
+        .Samples(names) => for name in names { options.push(Choice.new(folder_row(.new(name)), name, .Folder)) }
         .Workspace { folders, hidden } => {
             let known = m.with_chosen(folders)
             for folder in known {
-                if folder.id == m.id || !hidden.contains(folder.id) { options.push(project_row(folder, known)) }
+                if m.id == .Some(folder.id.clone()) || !hidden.contains(folder.id) {
+                    options.push(project_row(folder, known))
+                }
             }
             options.push(add_folder())
             options.push(Choice.new("manage", "Manage Projects…", .SliderHorizontal3))
@@ -72,9 +74,10 @@ fn ProjectMenu.options(m: ProjectMenu) -> Vec<Choice> {
 /// A registered scope can arrive before the next catalog snapshot.
 priv fn ProjectMenu.with_chosen(m: ProjectMenu, folders: Vec<model.workspace.Project>) -> Vec<model.workspace.Project> {
     let known = folders.clone()
-    if m.id.is_empty() || known.find_index({ f => f.id == m.id }) is .Some(_) { return known }
+    let .Some(id) = m.id else { return known }
+    if known.any({ f => f.id == id }) { return known }
     known.push(model.workspace.Project {
-        id: m.id.clone(), name: m.name.clone(), path: if m.path.is_empty() { m.name.clone() } else { m.path.clone() }
+        id: id.clone(), name: m.name.clone(), path: if m.path.is_empty() { m.name.clone() } else { m.path.clone() }
     })
     known
 }

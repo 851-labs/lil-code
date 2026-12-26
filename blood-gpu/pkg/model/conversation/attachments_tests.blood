@@ -53,7 +53,7 @@ test "a draft without a project has no files" {
     let app = model.window.App.sample(model.samples.MockClient {})
     let _ = app.perform(.Choose(.New(app.projects[0].clone())))
     let _ = app.perform(.Files([picture("held:7", "Sky.png")]))
-    let _ = app.perform(.Choose(.Project("")))
+    let _ = app.perform(.Choose(.Project(.None)))
     assert !app.takes_files() && app.draft().files.is_empty()
     let _ = app.perform(.Files([picture("held:8", "Sea.png")]))
     assert app.draft().files.is_empty()

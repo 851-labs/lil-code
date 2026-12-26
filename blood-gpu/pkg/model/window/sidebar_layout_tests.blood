@@ -23,7 +23,7 @@ test "the sample sidebar shows pinned conversations, the others and a folded arc
 test "a folded folder keeps its approvals in sight" {
     let app = sample()
     let l = SidebarLayout { grouping: .Project }
-    l.toggle_group(.Project("miso"))
+    l.toggle_group(.Project(.Some(.new("miso"))))
     let titles = row_titles(l, app)
     assert titles.contains("Cover sidebar shortcuts") && !titles.contains("Review keyboard focus")
     let row = sidebar_row(l, app, "sidebar-shortcuts")
@@ -84,8 +84,8 @@ fn section_order(l: SidebarLayout, app: App) -> Vec<str> {
 
 test "folders with the same name show where they are" {
     let state = model.workspace.ConnectedState { projects: [
-        model.workspace.Project { id: "one", name: "Notes", path: "/Personal/Clients/Notes" }
-        model.workspace.Project { id: "two", name: "Notes", path: "/Work/Clients/Notes" }
+        model.workspace.Project { id: .new("one"), name: "Notes", path: "/Personal/Clients/Notes" }
+        model.workspace.Project { id: .new("two"), name: "Notes", path: "/Work/Clients/Notes" }
     ] }
     let app = App { connected: true, state, threads: [entry_in("a", "one"), entry_in("b", "two"), entry_in("c", "")] }
     let titles = row_titles(SidebarLayout { grouping: .Project, ..SidebarLayout.connected() }, app)
@@ -94,7 +94,7 @@ test "folders with the same name show where they are" {
 fn entry_in(id: str, project: str) -> model.conversation.Conversation {
     let name = if project.is_empty() { "No Project" } else { "Notes" }
     let entry = model.conversation.DirectoryEntry {
-        id: id.clone(), owner_id: "mac", host: "This Mac", project_id: project.clone(), project: name.clone()
+        id: id.clone(), owner_id: "mac", host: "This Mac", project_id: model.ProjectId.new(project).known(), project: name.clone()
         provider: .Tool(.Codex), title: id.clone()
     }
     model.conversation.Conversation { id: id.clone(), project: name, title: id.clone(), directory_entry: .Some(entry) }
@@ -103,7 +103,7 @@ fn entry_in(id: str, project: str) -> model.conversation.Conversation {
 test "an item survives its key" {
     let items: Vec<SidebarItem> = [
         .Thread("a/b"), .Group(.Pinned), .Group(.Main), .Group(.Archived)
-        .Group(.Custom(.new("section-1-4"))), .Group(.Project("")), .Group(.Host("Mac mini"))
+        .Group(.Custom(.new("section-1-4"))), .Group(.Project(.None)), .Group(.Host("Mac mini"))
     ]
     for item in items { assert SidebarItem.from_key(item.key()) == .Some(item.clone()) }
     assert SidebarItem.from_key("") == .None

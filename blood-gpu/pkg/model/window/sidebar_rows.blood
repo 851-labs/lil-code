@@ -19,8 +19,8 @@ pub fn SidebarProperty.name(p: SidebarProperty) -> str {
     Custom(model.SectionId)
     Main
     Archived
-    /// A project's ID, or empty for conversations without one.
-    Project(str)
+    /// The conversations of a project, or those without one.
+    Project(Option<model.ProjectId>)
     Host(str)
 }
 /// Pinned conversations and sections keep the order they were given.

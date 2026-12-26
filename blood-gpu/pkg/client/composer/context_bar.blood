@@ -28,7 +28,7 @@ priv fn faces(c: ContextChoices) -> Vec<Face> {
             turn: 0
         }
     ]
-    if !c.project.id.is_empty() {
+    if c.project.id is .Some(_) {
         let name = c.location.name()
         let shown = match c.locations().find({ o => o.id == name }) {
             .Some(o) => o.clone(), .None => Choice.new(name, name, kit.Symbol.Folder)

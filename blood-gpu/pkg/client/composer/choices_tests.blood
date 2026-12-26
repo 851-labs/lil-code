@@ -7,7 +7,7 @@ fn workspace() -> model.window.App {
 fn workspace_state() -> model.workspace.ConnectedState {
     model.workspace.ConnectedState {
         project: "Notes", provider: .Tool(.Codex), account_id: "a", account_name: "Personal"
-        project_id: "one", project_path: "/work/left/Notes"
+        project_id: .Some(.new("one")), project_path: "/work/left/Notes"
         accounts: [
             model.workspace.ConnectedAccount { id: "a", name: "Personal", provider: .Tool(.Codex), subscription: true }
             model.workspace.ConnectedAccount { id: "b", name: "Team", provider: .Tool(.OpenCode) }
@@ -18,12 +18,12 @@ fn workspace_state() -> model.workspace.ConnectedState {
             model.workspace.Harness { tool: .Claude, setup: .Subscription }
         ]
         projects: [
-            model.workspace.Project { id: "one", name: "Notes", path: "/work/left/Notes" }
-            model.workspace.Project { id: "two", name: "Notes", path: "/work/right/Notes" }
+            model.workspace.Project { id: .new("one"), name: "Notes", path: "/work/left/Notes" }
+            model.workspace.Project { id: .new("two"), name: "Notes", path: "/work/right/Notes" }
         ]
     }
 }
-priv fn no_projects() -> Vec<str> { [] }
+priv fn no_projects() -> Vec<model.ProjectId> { [] }
 
 test "Only visible billing sources can be chosen, and stale choices are ignored" {
     let app = workspace()
@@ -57,7 +57,7 @@ test "The project menu tells same-named folders apart and keeps hidden ones out"
     assert std.text.join(details, "|") == "left|right"
 
     let hidden = toggled_projects(app, "folder:two", original, no_projects())
-    assert hidden.len() == 1 && hidden[0] == "two"
+    assert hidden.len() == 1 && hidden[0].text == "two"
     let .Some(shorter) = context_choices(app, hidden) else { assert false }
     assert shorter.project.options().find_index({ o => o.id == "folder:two" }) is .None
     assert shorter.project.management() is .Some(rows) && rows.find_index({ r => r.title == "Show Notes" }) is .Some(_)
@@ -67,7 +67,7 @@ test "The project menu tells same-named folders apart and keeps hidden ones out"
     assert toggled_projects(app, "folder:two", shorter, hidden).len() == 1
     app.state.locked = false
     assert toggled_projects(app, "folder:two", shorter, hidden).is_empty()
-    assert project_action(app, "folder:two", original, no_projects()) is .Some(.Choose(.Project(id))) && id == "two"
+    assert project_action(app, "folder:two", original, no_projects()) is .Some(.Choose(.Project(.Some(id)))) && id.text == "two"
 }
 
 test "A chosen folder stays in the menu while the catalog catches up" {

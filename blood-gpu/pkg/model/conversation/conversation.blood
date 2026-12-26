@@ -71,7 +71,7 @@ pub fn Phase.can_send(p: Phase) -> bool { p is .Idle || p is .Failed(_) }
     pub id: str
     pub owner_id: str
     pub host: str
-    pub project_id: str = ""
+    pub project_id: Option<model.ProjectId> = .None
     pub project: str
     pub account_id: str = ""
     pub provider: model.accounts.Provider

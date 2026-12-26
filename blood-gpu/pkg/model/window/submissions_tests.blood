@@ -3,7 +3,7 @@ namespace model.window
 fn page(text: str) -> model.workspace.ConnectedState {
     model.workspace.ConnectedState {
         project: "Example", provider: .Other("Test"), account_id: "account", account_name: "Work"
-        project_id: "project", can_send: true, initial_model: text.clone()
+        project_id: .Some(.new("project")), can_send: true, initial_model: text.clone()
     }
 }
 fn typed(text: str) -> model.workspace.SavedWindow {

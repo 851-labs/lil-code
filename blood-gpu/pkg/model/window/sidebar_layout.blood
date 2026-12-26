@@ -27,9 +27,9 @@ pub fn SidebarLayout.parent(l: SidebarLayout, thread: model.conversation.Convers
             if thread.directory_entry is .Some(e) {
                 e.project_id.clone()
             } else if thread.project == NO_PROJECT {
-                ""
+                .None
             } else {
-                thread.project.clone()
+                .Some(.new(thread.project))
             }
         )
         .Host => .Host(
@@ -96,8 +96,10 @@ priv fn RowList.add(mut list: RowList, l: SidebarLayout, app: App, group: Sideba
     }
 }
 /// The IDs of the shown projects that share a name.
-priv fn RowList.namesakes(list: RowList, app: App, subgroups: Vec<SidebarGroup>, name: str) -> Vec<str> {
-    let ids: Vec<str> = []
+priv fn RowList.namesakes(
+    list: RowList, app: App, subgroups: Vec<SidebarGroup>, name: str
+) -> Vec<Option<model.ProjectId>> {
+    let ids: Vec<Option<model.ProjectId>> = []
     for group in subgroups {
         if group is .Project(id) && list.groups.get_view(group) is .Some(members)
             && app.threads[members[0]].project == name {
@@ -107,10 +109,12 @@ priv fn RowList.namesakes(list: RowList, app: App, subgroups: Vec<SidebarGroup>,
     ids
 }
 /// A project's name, with enough of its path to tell it from its namesakes.
-priv fn App.folder_title(app: App, id: str, name: str, namesakes: Vec<str>) -> str {
+priv fn App.folder_title(
+    app: App, id: Option<model.ProjectId>, name: str, namesakes: Vec<Option<model.ProjectId>>
+) -> str {
     if namesakes.len() < 2 { return name.clone() }
-    let paths = [p.path.clone() for p in app.state.projects if namesakes.contains(p.id)]
-    if app.state.projects.find_index({ p => p.id == id }) is .Some(i) {
+    let paths = [p.path.clone() for p in app.state.projects if namesakes.contains(.Some(p.id.clone()))]
+    if app.state.projects.find_index({ p => id == .Some(p.id.clone()) }) is .Some(i) {
         return "$name · ${model.workspace.Project.parent(app.state.projects[i].path, paths)}"
     }
     "$name · ${(namesakes.find_index({ n => n == id }) ?? 0) + 1}"
@@ -183,7 +187,7 @@ pub fn SidebarItem.key(item: SidebarItem) -> str {
             .Main => "main"
             .Archived => "archived"
             .Custom(id) => "section/${id.text}"
-            .Project(id) => "project/$id"
+            .Project(id) => if id is .Some(p) { "project/${p.text}" } else { "project/" }
             .Host(id) => "host/$id"
         }
     }
@@ -200,7 +204,7 @@ pub fn SidebarItem.from_key(key: str) -> Option<SidebarItem> {
     match key[..slash] {
         "thread" => .Some(.Thread(id))
         "section" => .Some(.Group(.Custom(model.SectionId.new(id))))
-        "project" => .Some(.Group(.Project(id)))
+        "project" => .Some(.Group(.Project(model.ProjectId { text: id }.known())))
         "host" => .Some(.Group(.Host(id)))
         _ => .None
     }

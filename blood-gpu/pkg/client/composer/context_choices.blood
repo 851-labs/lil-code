@@ -14,7 +14,7 @@ namespace client.composer
 }
 
 /// Nothing when the open conversation has its place already.
-priv fn context_choices(app: model.window.App, hidden: Vec<str>) -> Option<ContextChoices> {
+priv fn context_choices(app: model.window.App, hidden: Vec<model.ProjectId>) -> Option<ContextChoices> {
     if !app.selected.is_empty() || app.browsing() { return .None }
     let draft = app.draft()
     .Some(ContextChoices {
@@ -54,7 +54,7 @@ fn ContextChoices.location_help(c: ContextChoices) -> str {
 }
 
 fn ContextChoices.shows_branch(c: ContextChoices) -> bool {
-    !c.project.id.is_empty() && c.location == model.conversation.Location.Worktree
+    c.project.id is .Some(_) && c.location == model.conversation.Location.Worktree
 }
 fn ContextChoices.can_choose_branch(c: ContextChoices) -> bool {
     c.shows_branch() && c.can_choose_location && c.branches.len() > 1
@@ -65,23 +65,25 @@ priv fn branch_choices(names: Vec<str>) -> Vec<Choice> {
 
 /// The action behind a row, or nothing if the menu no longer matches the draft.
 priv fn project_action(
-    app: model.window.App, id: str, shown: ContextChoices, hidden: Vec<str>
+    app: model.window.App, id: str, shown: ContextChoices, hidden: Vec<model.ProjectId>
 ) -> Option<model.window.Action> {
     if shown.locked || !(context_choices(app, hidden) is .Some(now) && now == shown) { return .None }
     let sample = shown.project.is_sample()
     if id == "add" && !sample { return .Some(.Choose(.AddProject)) }
-    if id == "none" { return .Some(.Choose(.Project(""))) }
+    if id == "none" { return .Some(.Choose(.Project(.None))) }
     let .Some(project) = folder_of(id) else { return .None }
     if !sample && hidden.contains(project) { return .None }
-    .Some(.Choose(.Project(project)))
+    .Some(.Choose(.Project(.Some(project))))
 }
 /// The hidden projects after a click on "Hide …" or "Show …".
-priv fn toggled_projects(app: model.window.App, id: str, shown: ContextChoices, hidden: Vec<str>) -> Vec<str> {
+priv fn toggled_projects(
+    app: model.window.App, id: str, shown: ContextChoices, hidden: Vec<model.ProjectId>
+) -> Vec<model.ProjectId> {
     if shown.locked || !(context_choices(app, hidden) is .Some(now) && now == shown) { return hidden.clone() }
     let .Some(project) = folder_of(id) else { return hidden.clone() }
     if app.state.projects.find_index({ p => p.id == project }) is .None { return hidden.clone() }
     let next = hidden.clone()
     if next.contains(project) { next.retain { p => p != project } } else { next.push(project) }
-    next.sort()
+    next.sort_by { a, b => a.text.cmp(b.text) }
     next
 }

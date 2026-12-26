@@ -22,12 +22,12 @@ pub fn live.link.Snapshot.show(w: live.link.Snapshot, scope: WindowScope, now: u
     let subscription = record is .Some(a) && a.billing() is .Subscription
     let agent = if open is .Some(t) { t.agent.clone() } else if record is .Some(a) { a.agent.clone() } else { "" }
     let folders = [
-        model.workspace.Project { id: p.project_id.text.clone(), name: p.name.clone(), path: p.path.clone() ?? "" }
+        model.workspace.Project { id: p.project_id.clone(), name: p.name.clone(), path: p.path.clone() ?? "" }
         for p in w.projects if w.can_use(p)
     ]
     let saved = w.known.accounts.find_index { a => a.id == account }
     let s = model.workspace.ConnectedState {
-        project: w.project_name(project), project_id: project.text.clone(), account_id: account.text.clone()
+        project: w.project_name(project), project_id: project.known(), account_id: account.text.clone()
         subscription
         provider: if record is .Some(a) {
             model.accounts.Provider.from_agent(a.agent)

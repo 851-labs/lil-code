@@ -101,7 +101,8 @@ pub enum Choice {
     New(str)
     Select(str)
     AddProject
-    Project(str)
+    /// Without one a message has no files. A sample knows its projects by name.
+    Project(Option<model.ProjectId>)
     AddAccount
     Organize(ThreadOrganization)
     /// How every window of this workspace groups its sidebar. A sample's sidebar decides alone.
@@ -167,7 +168,7 @@ pub fn App.project_label(app: App) -> str {
     }
 }
 pub fn App.has_project(app: App) -> bool {
-    if app.connected { !app.state.project_id.is_empty() } else { app.project != NO_PROJECT }
+    if app.connected { app.state.project_id is .Some(_) } else { app.project != NO_PROJECT }
 }
 pub const NO_PROJECT: str = "No Project"
 pub fn App.branches(app: App) -> Vec<str> {
@@ -187,7 +188,7 @@ pub fn App.can_choose_access(app: App) -> bool {
 }
 pub fn App.access_options(app: App) -> Vec<model.conversation.Access> {
     if !app.connected { return model.conversation.Access.all() }
-    if app.state.project_id.is_empty() { return [.None] }
+    if app.state.project_id is .None { return [.None] }
     if app.state.can_request_approval { model.conversation.Access.all() } else { [.None, .ReadOnly] }
 }
 pub fn App.can_choose_location(app: App) -> bool {

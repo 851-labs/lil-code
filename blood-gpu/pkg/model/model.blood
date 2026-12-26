@@ -16,6 +16,8 @@ pub fn TurnId.is_empty(id: TurnId) -> bool { id.text.is_empty() }
 @derive(Eq, Hash, std.Json) @std.Json(transparent) pub struct ProjectId { pub text: str = "" }
 pub fn ProjectId.new(text: str) -> ProjectId { ProjectId { text: text.clone() } }
 pub fn ProjectId.is_empty(id: ProjectId) -> bool { id.text.is_empty() }
+/// Nothing for the empty ID that the server's records and this Mac's files use for none.
+pub fn ProjectId.known(id: ProjectId) -> Option<ProjectId> { if id.is_empty() { .None } else { .Some(id.clone()) } }
 
 @derive(Eq, Hash, std.Json) @std.Json(transparent) pub struct AccountId { pub text: str = "" }
 pub fn AccountId.new(text: str) -> AccountId { AccountId { text: text.clone() } }

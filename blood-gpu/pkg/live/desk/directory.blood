@@ -36,7 +36,7 @@ priv fn live.link.Snapshot.entry(
     let trusted = project.is_empty() || folder is .Some(p) && w.can_use(p)
     let known = t.state() != .Unknown && t.location.checkout() != .Unknown
     model.conversation.DirectoryEntry {
-        id: t.thread_id.text.clone(), owner_id: t.owner_id.clone(), host, project_id: project.text.clone()
+        id: t.thread_id.text.clone(), owner_id: t.owner_id.clone(), host, project_id: project.known()
         project: if project.is_empty() { "No Project" } else { w.project_name(project) }
         account_id: (t.account_id.clone() ?? model.AccountId {}).text
         provider: model.accounts.Provider.from_agent(t.agent)

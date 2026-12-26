@@ -135,8 +135,8 @@ priv fn App.choose_in_sample(mut app: App, move choice: Choice) -> Vec<Effect> {
             app.open("", name)
         }
         .Project(id) => {
-            let name = if id.is_empty() { NO_PROJECT } else { id.clone() }
-            if !app.selected.is_empty() || name == app.project || !(id.is_empty() || app.projects.contains(name)) {
+            let name = if id is .Some(project) { project.text.clone() } else { NO_PROJECT }
+            if !app.selected.is_empty() || name == app.project || !(id is .None || app.projects.contains(name)) {
                 return []
             }
             // The text moves along. Access and the checkout belong to the project it left.
@@ -148,7 +148,7 @@ priv fn App.choose_in_sample(mut app: App, move choice: Choice) -> Vec<Effect> {
             app.open("", name)
             if moving is .Some(draft) { 
                 // Files need a project.
-                let files: Vec<model.conversation.Attachment> = if id.is_empty() { [] } else { draft.files.clone() }
+                let files: Vec<model.conversation.Attachment> = if id is .None { [] } else { draft.files.clone() }
                 app.fresh = model.conversation.Draft {
                     text: draft.text.clone(), identity: draft.identity.clone(), files
                 }

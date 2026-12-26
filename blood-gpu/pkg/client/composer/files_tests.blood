@@ -47,7 +47,7 @@ test "a removed picture is given back" {
 
 test "without a project the composer says why it takes nothing" {
     let d = desk(client.samples.mock())
-    d.say(.Compose(.Do(.Choose(.Project("")))))
+    d.say(.Compose(.Do(.Choose(.Project(.None)))))
     give(mut d, [image("held:1", "")])
     assert attached(d).is_empty() && d.page.c.held.is_empty()
     assert d.shows("Choose a project to attach files")

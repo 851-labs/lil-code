@@ -48,7 +48,7 @@ fn App.project_window(mut app: App) {
     for row in state.threads { if !models.contains(row.model) { models.push(row.model.clone()) } }
     models.sort()
     app.project = state.project.clone()
-    app.projects = if state.project_id.is_empty() { [] } else { [state.project.clone()] }
+    app.projects = if state.project_id is .None { [] } else { [state.project.clone()] }
     app.accounts = [model.accounts.Account {
         id: state.account_id.clone(), name: state.account_name.clone(), provider: state.provider.clone(), models
         connected: if state.has_account() { [.Mac] } else { [] }
@@ -76,7 +76,7 @@ priv fn model.workspace.ConnectedState.shown_draft(
     }
     model.conversation.Draft {
         text: input.text.clone(), location: if input.worktree { .Worktree } else { .Local }, branch: input.base.clone()
-        access: if s.project_id.is_empty() { .None } else { input.access }
+        access: if s.project_id is .None { .None } else { input.access }
         identity: model.accounts.Identity { account_id: account, provider, host: .Mac, model: model.clone() }
     }
 }
@@ -159,7 +159,7 @@ fn App.ask(mut app: App, move choice: Choice) -> Vec<Effect> {
         .Select(id) => if app.index(id) is .Some(_) { .Select(id) } else { return [] }
         .AddProject => if app.selected.is_empty() { .AddProject } else { return [] }
         .Project(id) => {
-            let known = id.is_empty() || app.state.projects.find_index({ p => p.id == id }) is .Some(_)
+            let known = id is .None || app.state.projects.any({ p => id == .Some(p.id.clone()) })
             if !app.selected.is_empty() || id == app.state.project_id || !known { return [] }
             .ChooseProject(id)
         }

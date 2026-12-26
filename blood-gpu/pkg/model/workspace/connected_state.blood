@@ -2,7 +2,7 @@
 /// credentials and the network never enter it.
 namespace model.workspace
 
-@derive(Eq) pub struct Project { pub id: str, pub name: str, pub path: str }
+@derive(Eq) pub struct Project { pub id: model.ProjectId, pub name: str, pub path: str }
 
 /// A supported tool can be chosen before it has an account on this Mac.
 @derive(Copy, Eq) pub struct Harness { pub tool: model.accounts.LocalProvider, pub setup: HarnessSetup }
@@ -62,7 +62,7 @@ pub struct ConnectedState {
     pub account_id: str = ""
     pub account_name: str = ""
     pub subscription: bool = true
-    pub project_id: str = ""
+    pub project_id: Option<model.ProjectId> = .None
     pub project_path: str = ""
     pub projects: Vec<Project> = []
     pub accounts: Vec<ConnectedAccount> = []
@@ -102,7 +102,7 @@ pub fn ConnectedState.accepts_draft_edits(s: ConnectedState) -> bool {
     !s.locked || s.connecting() || s.choosing_project
 }
 pub fn ConnectedState.can_choose_access(s: ConnectedState) -> bool {
-    !s.project_id.is_empty() && s.project_available && !s.locked && !s.browsing
+    s.project_id is .Some(_) && s.project_available && !s.locked && !s.browsing
 }
 pub fn ConnectedState.subscription_name(s: ConnectedState) -> str {
     let provider = s.provider.title()
@@ -122,7 +122,7 @@ pub fn ConnectedState.show_archived_conversation(mut s: ConnectedState) {
 @derive(Eq, Hash) pub struct EditorScope {
     pub authorization_id: str = ""
     pub account_id: str = ""
-    pub project_id: str = ""
+    pub project_id: Option<model.ProjectId> = .None
     pub project_binding: str = ""
 }
 fn ConnectedState.editor_scope(s: ConnectedState) -> EditorScope {
@@ -138,7 +138,7 @@ fn ConnectedState.editor_scope(s: ConnectedState) -> EditorScope {
 /// An empty ID means none: no project, or a new conversation.
 @derive(Eq) pub enum WindowIntent {
     Organize(SidebarEdit)
-    ChooseProject(str)
+    ChooseProject(Option<model.ProjectId>)
     AddProject
     ChooseAccount(str)
     ChooseHarness(model.accounts.LocalProvider)

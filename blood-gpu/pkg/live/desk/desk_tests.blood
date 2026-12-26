@@ -248,7 +248,8 @@ test "a window waits while a folder is added, then goes there with its text" {
         ..snapshot()?
     }))
     d.play(window, mut p, [])
-    assert p.app.state.project_id == "p" && p.app.state.project_available && p.app.state.project_binding == "1:2"
+    assert p.app.state.project_id == .Some(.new("p")) && p.app.state.project_available
+        && p.app.state.project_binding == "1:2"
     assert !p.app.state.choosing_project && p.app.drafts.input("").text == "unsent"
 }
 
@@ -262,7 +263,7 @@ test "a folder the server refuses leaves the window where it was, with the reaso
     })
     assert told.view_of().any({ t => t is .Notice { window: to, text } && to == window && text.starts_with("Choose an accessible") })
     d.play(window, mut p, [])
-    assert !p.app.state.locked && p.app.state.project_id.is_empty()
+    assert !p.app.state.locked && p.app.state.project_id is .None
 }
 
 test "a replaced folder can’t be worked in" {
@@ -294,10 +295,10 @@ test "the first window opens where a window went last, and later moves are remem
     }))
     let p = Played { app: new_app() }
     d.play(window, mut p, [])
-    assert p.app.state.project_id == "p" && p.app.state.account_id == "home"
+    assert p.app.state.project_id == .Some(.new("p")) && p.app.state.account_id == "home"
     assert !p.errands.view_of().any({ e => e is .Arrange { .. } })
         && p.errands.view_of().any({ e => e is .Open(shown) && shown.projects == [model.ProjectId.new("p")] })
-    let _ = d.handle(window, mut p.app, .Send(.ChooseProject("")), 0)
+    let _ = d.handle(window, mut p.app, .Send(.ChooseProject(.None)), 0)
     d.play(window, mut p, [])
     assert p.errands.view_of().any({ e =>
         e is .Arrange { job: .Remember { place, .. }, .. }

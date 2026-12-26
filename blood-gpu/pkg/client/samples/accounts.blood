@@ -18,9 +18,9 @@ priv fn sample_harnesses() -> Vec<model.workspace.Harness> { [
     model.workspace.Harness { tool: .OpenCode, setup: .Key }
 ] }
 
-pub fn fieldbook() -> model.workspace.Project { model.workspace.Project { id: "work", name: "Fieldbook", path: "/Samples/Work/Fieldbook" } }
+pub fn fieldbook() -> model.workspace.Project { model.workspace.Project { id: .new("work"), name: "Fieldbook", path: "/Samples/Work/Fieldbook" } }
 pub fn sample_folders() -> Vec<model.workspace.Project> { [
     fieldbook()
-    model.workspace.Project { id: "home", name: "Fieldbook", path: "/Samples/Home/Fieldbook" }
-    model.workspace.Project { id: "chats", name: "Chats", path: "/Samples/Work/Chats" }
+    model.workspace.Project { id: .new("home"), name: "Fieldbook", path: "/Samples/Home/Fieldbook" }
+    model.workspace.Project { id: .new("chats"), name: "Chats", path: "/Samples/Work/Chats" }
 ] }

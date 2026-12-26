@@ -1,7 +1,7 @@
 /// The rules of a sample workspace: one page of conversations per account and project.
 namespace client.samples
 
-@derive(Eq, Hash) priv struct SampleScope { account: str, project: str }
+@derive(Eq, Hash) priv struct SampleScope { account: str, project: Option<model.ProjectId> }
 /// An account's conversations while another one is on screen.
 priv struct SamplePage { state: model.workspace.ConnectedState, window: model.workspace.SavedWindow }
 
@@ -41,7 +41,7 @@ priv fn SampleWorkspace.start(
     }
     if project is .Some(folder) {
         state.project = folder.name.clone()
-        state.project_id = folder.id.clone()
+        state.project_id = .Some(folder.id.clone())
         state.project_path = folder.path.clone()
         state.branches = ["HEAD", "main", "release"]
         state.can_request_approval = true
@@ -105,7 +105,7 @@ fn SampleWorkspace.receive(
             ]
             if missing.is_empty() { return .Said("All sample projects added") }
             next.projects.push(missing[0].clone())
-            w.visit(next, window, SampleVisit { project: missing[0].id.clone(), ..same })
+            w.visit(next, window, SampleVisit { project: .Some(missing[0].id.clone()), ..same })
         }
         .ChooseProject(id) => if window.selected.is_empty() {
             w.visit(next, window, SampleVisit { project: id.clone(), ..same })
@@ -136,8 +136,10 @@ fn SampleWorkspace.receive(
 priv fn SampleWorkspace.select(
     mut w: SampleWorkspace, id: str, state: model.workspace.ConnectedState, window: model.workspace.SavedWindow
 ) -> SampleAnswer {
-    if id.is_empty() && !state.project_id.is_empty() {
-        return w.visit(state, window, SampleVisit { account: state.account_id.clone(), project: "", new_thread: true })
+    if id.is_empty() && state.project_id is .Some(_) {
+        return w.visit(
+            state, window, SampleVisit { account: state.account_id.clone(), project: .None, new_thread: true }
+        )
     }
     if !id.is_empty() && state.directory is .Some(d) && d.entry(id) is .Some(entry) && !entry.account_id.is_empty() {
         if entry.account_id != state.account_id || entry.project_id != state.project_id {
@@ -168,8 +170,8 @@ priv fn SampleWorkspace.reopen(
     .Move { state: model.workspace.ConnectedState { fresh_identity: w.next_id("draft"), ..state.clone() }, window: next }
 }
 
-/// Where a window goes next. An empty ID means no project, and no thread.
-priv struct SampleVisit { account: str, project: str, thread: str = "", new_thread: bool = false }
+/// Where a window goes next. An empty thread means none.
+priv struct SampleVisit { account: str, project: Option<model.ProjectId>, thread: str = "", new_thread: bool = false }
 
 /// Opens another account or project. An unsent new message moves along with its
 /// words. Its permissions belong to the project it leaves.
@@ -177,8 +179,8 @@ priv fn SampleWorkspace.visit(
     mut w: SampleWorkspace, state: model.workspace.ConnectedState, window: model.workspace.SavedWindow, to: SampleVisit
 ) -> SampleAnswer {
     let account = state.accounts.find { a => a.id == to.account } ?? model.workspace.ConnectedAccount {}
-    let folder = state.projects.find { p => p.id == to.project }
-    if account.id != to.account || (!to.project.is_empty() && folder is .None) { return .Nothing }
+    let folder = state.projects.find { p => to.project == .Some(p.id.clone()) }
+    if account.id != to.account || (to.project is .Some(_) && folder is .None) { return .Nothing }
     let origin = scope_of(state)
     let destination = SampleScope { account: to.account.clone(), project: to.project.clone() }
     if destination == origin { return .Nothing }
