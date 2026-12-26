@@ -1,0 +1,108 @@
+/// Pictures that scrolled away before they were made.
+namespace file_explorer.pictures.cancel_tests
+
+// The renderer and Quick Look are played here, so that a job stands still until the program lets it go on.
+priv const PROGRAM: str = "#import <AppKit/AppKit.h>
+#import <QuickLookThumbnailing/QuickLookThumbnailing.h>
+#include <stdatomic.h>
+@interface Looker : NSObject
+@property (class, readonly) Looker *sharedGenerator;
+- (void)cancelRequest:(QLThumbnailGenerationRequest *)r;
+- (void)generateBestRepresentationForRequest:(QLThumbnailGenerationRequest *)r
+    completionHandler:(void (^)(QLThumbnailRepresentation *, NSError *))then;
+@end
+#define QLThumbnailGenerator Looker
+#include \"apps/file-explorer/pictures/source.m\"
+
+enum { JOBS = 8 };
+typedef struct { atomic_bool wanted; atomic_int given, ended, lapsed; } Job;
+static Job jobs[JOBS];
+static dispatch_semaphore_t gate, done, looked;
+static UiPictureSource mac;
+static _Atomic(void *) cancelled;
+static void *request;
+static void (^answer)(QLThumbnailRepresentation *, NSError *);
+
+@implementation Looker
++ (Looker *)sharedGenerator { static Looker *one; static dispatch_once_t once; dispatch_once(&once, ^{ one = [Looker new]; }); return one; }
+- (void)cancelRequest:(QLThumbnailGenerationRequest *)r { cancelled = (__bridge void *)r; answer(nil, nil); }
+- (void)generateBestRepresentationForRequest:(QLThumbnailGenerationRequest *)r
+    completionHandler:(void (^)(QLThumbnailRepresentation *, NSError *))then {
+    request = (__bridge_retained void *)r;
+    answer = then;
+    dispatch_semaphore_signal(looked);
+}
+@end
+
+void file_sample_paint(CGContextRef c, FileJob *j) { (void)c; (void)j; }
+void ui_picture_source(const char *prefix, UiPictureSource ask) { if (strcmp(prefix, \"file-mac:\") == 0) mac = ask; }
+bool ui_picture_wanted(UiPictureJob job) { return ((Job *)job)->wanted; }
+void ui_picture_give(UiPictureJob job, CGContextRef bitmap) { (void)bitmap; ((Job *)job)->given++; }
+void ui_picture_end(UiPictureJob job) { ((Job *)job)->ended++; dispatch_semaphore_signal(done); }
+void ui_picture_lapse(UiPictureJob job) { ((Job *)job)->lapsed++; dispatch_semaphore_signal(done); }
+CGContextRef ui_picture_context(uint32_t width, uint32_t height) {
+    dispatch_semaphore_wait(gate, DISPATCH_TIME_FOREVER);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef c = CGBitmapContextCreate(NULL, width, height, 8, 0, space, kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    return c;
+}
+static bool comes(dispatch_semaphore_t what) { return dispatch_semaphore_wait(what, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC)) == 0; }
+static void ask(int i, const char *name) { jobs[i].wanted = true; mac(&jobs[i], name, 16, 16, 1); }
+
+int main(int argc, char **argv) { @autoreleasepool {
+    if (argc != 2 || !mac) return 1;
+    gate = dispatch_semaphore_create(0);
+    done = dispatch_semaphore_create(0);
+    looked = dispatch_semaphore_create(0);
+    // As many as run at once, and one that has to wait and scrolls away.
+    for (int i = 0; i <= ICONS_AT_ONCE; i++) ask(i, \"file-mac:any:icon:file:0:x.txt\");
+    dispatch_sync(control, ^{});
+    jobs[ICONS_AT_ONCE].wanted = false;
+    for (int i = 0; i <= ICONS_AT_ONCE; i++) dispatch_semaphore_signal(gate);
+    for (int i = 0; i <= ICONS_AT_ONCE; i++) if (!comes(done)) return 2;
+    for (int i = 0; i < ICONS_AT_ONCE; i++) if (jobs[i].given != 1 || jobs[i].ended != 1 || jobs[i].lapsed) return 3;
+    Job *gone = &jobs[ICONS_AT_ONCE];
+    if (gone->given || gone->ended || gone->lapsed != 1) return 4;
+
+    // Quick Look is at work on one when it scrolls away.
+    for (int i = 0; i < JOBS; i++) dispatch_semaphore_signal(gate);
+    ask(5, [NSString stringWithFormat:@\"file-mac:one:thumbnail:file:1:%s\", argv[1]].UTF8String);
+    if (!comes(looked)) return 5;
+    // While it shows, others that come and go leave it alone.
+    ask(6, \"file-mac:any:icon:file:0:x.txt\");
+    if (!comes(done) || cancelled) return 6;
+    jobs[5].wanted = false;
+    ask(7, \"file-mac:any:icon:file:0:x.txt\");
+    if (!comes(done) || !comes(done)) return 7;
+    // The next frame that shows it has to ask again, so it lapses and doesn't end.
+    if (cancelled != request || jobs[5].lapsed != 1 || jobs[5].ended) return 8;
+    return 0;
+} }
+"
+
+test "a picture that scrolled away is never made, and its thumbnail is given up" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let folder = std.r#test.TempDir.with_prefix("cancel_pictures")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let source: str = folder.join("cancel.m")?
+        let program: str = folder.join("cancel.bin")?
+        std.sys.write_text(source, PROGRAM)?
+        let cmd = std.sys.command("xcrun")
+        cmd.args = ["clang", "-std=c23", "-fobjc-arc", "-I.", source.clone()]
+        for name in ["AppKit", "QuickLookThumbnailing", "UniformTypeIdentifiers"] {
+            cmd.args.push("-framework")
+            cmd.args.push(name.clone())
+        }
+        cmd.args.push("-o")
+        cmd.args.push(program.clone())
+        let built = std.sys.Process.run_status(cmd)?
+        assert built.status is std.sys.Exit.Code { code: 0 }
+        let run = std.sys.command(program)
+        run.args = [source.clone()]
+        let ran = std.sys.Process.run_status(run)?
+        // The number says which step went wrong.
+        assert ran.status == std.sys.Exit.Code { code: 0 }
+    }
+}
