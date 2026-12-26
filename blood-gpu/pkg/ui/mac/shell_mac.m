@@ -560,6 +560,14 @@ static uint32_t inbox_free_locked(const MacShell *s) {
     return (INBOX_CAP - 1u) - used;
 }
 
+// Makes room for `want` events that only make sense together, or says that there is none.
+static bool inbox_make_room_locked(MacShell *s, uint32_t want) {
+    while (inbox_free_locked(s) < want) {
+        if (!ui_inbox_evict_one(s->inbox, INBOX_CAP, s->inbox_head, &s->inbox_tail)) return false;
+    }
+    return true;
+}
+
 static bool inbox_tail_is_preedit_clear_locked(const MacShell *s) {
     if (s->inbox_head == s->inbox_tail) return false;
     uint32_t last = (s->inbox_tail + INBOX_CAP - 1u) % INBOX_CAP;
@@ -1499,6 +1507,12 @@ static bool is_title_press(NSEvent *e) {
     // Dictation, spelling and a letter held for its accents replace a range: select it first.
     if (!composed && replacementRange.location != NSNotFound && replacementRange.location < INT32_MAX && replacementRange.length < INT32_MAX &&
         s->text_spot_n > 0u) {
+        // Without the selection, the text would replace something else.
+        if (!inbox_make_room_locked(s, 2u)) {
+            s->ime_handled_key = true;
+            pthread_mutex_unlock(&s->mu);
+            return;
+        }
         uint32_t lo = (uint32_t)replacementRange.location, hi = (uint32_t)NSMaxRange(replacementRange);
         if (lo != s->ime_cursor.sel_start || hi != s->ime_cursor.sel_end) {
             pushed = inbox_push_locked(s, (HostEvent){ .kind = UI_EV_SELECT, .a = (int32_t)lo, .b = (int32_t)hi, .t_ns = ts }) || pushed;
@@ -1584,6 +1598,12 @@ static bool is_title_press(NSEvent *e) {
     // Composing over text that is there already, as when a word is converted again.
     if (s->ime_preedit_len == 0u && copy_len > 0u && s->text_spot_n > 0u && replacementRange.location != NSNotFound &&
         replacementRange.location < INT32_MAX && replacementRange.length > 0u && replacementRange.length < INT32_MAX) {
+        // The next letter of the composition tries again.
+        if (!inbox_make_room_locked(s, 2u)) {
+            s->ime_handled_key = true;
+            pthread_mutex_unlock(&s->mu);
+            return;
+        }
         (void)inbox_push_locked(s, (HostEvent){ .kind = UI_EV_SELECT, .a = (int32_t)replacementRange.location, .b = (int32_t)NSMaxRange(replacementRange), .t_ns = ts });
     }
     if (copy_len > 0u) memcpy(s->ime_preedit, utf8, copy_len);
@@ -1798,10 +1818,15 @@ static bool is_title_press(NSEvent *e) {
 }
 
 - (void)replaceText:(NSRange)range with:(NSString *)text {
+    BORROW_SHELL(s, self.shellHandle);
+    if (!s || range.location >= INT32_MAX || range.length >= INT32_MAX) return;
+    pthread_mutex_lock(&s->mu);
+    bool room = inbox_make_room_locked(s, 2u);
+    pthread_mutex_unlock(&s->mu);
+    if (!room) return;
     [self selectText:range];
     if (text.length > 0u) { [self insertText:text replacementRange:NSMakeRange(NSNotFound, 0)]; return; }
-    BORROW_SHELL(s, self.shellHandle);
-    if (!s || range.length == 0u) return;
+    if (range.length == 0u) return;
     inbox_push(s, (HostEvent){ .kind = 7u, .a = 127, .t_ns = shell_now_ns(s) });
 }
 

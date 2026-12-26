@@ -1069,7 +1069,7 @@ void *ui_mac_a11y_root_children(UiMacA11y *a) {
     // The tree is built once per question, and lives as long as the answer to it.
     NSMutableArray<UiA11yElement *> *out = [NSMutableArray arrayWithCapacity:st.roots.count];
     for (UiA11yElement *el in st.roots) [el addExposedTo:out];
-    return (__bridge void *)CFBridgingRelease(CFBridgingRetain(out));
+    return (void *)CFAutorelease(CFBridgingRetain(out));
 }
 
 void *ui_mac_a11y_focused_element(UiMacA11y *a) {

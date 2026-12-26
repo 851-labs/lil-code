@@ -147,3 +147,24 @@ What macOS does decides. We keep our side of a conflict in these places.
 
 **Limits**
 - A frame can measure more text (`MAX_MEASURE_ENTRIES`, `MAX_MEASURE_BYTES` and `MAX_MEASURE_PENDING`). `ui.Style` is larger, and tests that hold its size have ours.
+
+## Our changes inside upstream's Mac files
+
+These are the edits in `shell_mac.m`, `metal_mac.m` and `a11y_mac.m` themselves, which a merge can conflict with. "Dev" is upstream's `dev` branch, read on 26 December 2026.
+
+| What | Why | Dev |
+| --- | --- | --- |
+| Quitting asks the app, and answers yes or no | a logout must stop when a person cancels | has another way: it always answers that the app quits, so keep ours |
+| The middle button is an event of its own | closing tabs | has it, with the right button and drags too: take theirs and drop ours |
+| Committed text of up to 4 MB | dictation | has it, without a limit and for marked text too: take theirs and drop ours |
+| Encoded sRGB targets, CoreGraphics' weight of text, whole ascents | text and colors as in other Mac apps | no |
+| Glass, edges and pictures in the middle of a frame | see "Drawing" above | no |
+| Frames that nobody sees are left out, and drawables given back | battery and memory | no |
+| The person's key bindings, secure input, places of letters | typing as in other Mac apps | no |
+| Input methods and assistive apps can replace a part of the text, all of it or nothing | dictation corrects words, and a full queue must not make it hit others | no: it ignores the part they name |
+| The app's own menu bar, menus, panels and alerts | upstream has a fixed menu bar | no |
+| Drags of files, pictures and text | see "Input" above | no |
+| Windows remember their place, and move by free parts of the title bar | as in other Mac apps | no |
+| More roles, actions, tables, rotors and text for VoiceOver | see "Accessibility" above | no |
+
+Dev also has fixes that we don't have and want with the next release: a glyph that found no room is tried again (`45de7cd1`), emoji are a little smaller (`cf9017fc`), and hotkeys have no fixed number (`7c0f8633`). It counts sizes of text in 64ths of a point and not in 16ths (`50211dde`), which our `size_milli` has to follow.

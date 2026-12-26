@@ -54,6 +54,13 @@ test "An input method gets Control keys while it composes" {
     }
 }
 
+test "A replaced word is selected and written, or neither when the app can't take more events" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        assert passes("replacing")?
+    }
+}
+
 test "A window that closes while its edge is dragged leaves the others their context menus" {
     if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
