@@ -128,7 +128,7 @@ priv fn step(mut t: std.Tape, mut s: State, mut cmds: ui.Cmds<Msg>) -> str {
                 "paste"
             }
         }
-        _ => match t.pick(5) {
+        _ => match t.pick(6) {
             0 => {
                 let (a, b) = (any_place(mut t, s), any_place(mut t, s))
                 s.set_marks([Mark { lo: std.num.min(a, b), hi: std.num.max(a, b) }])
@@ -146,6 +146,15 @@ priv fn step(mut t: std.Tape, mut s: State, mut cmds: ui.Cmds<Msg>) -> str {
             3 => {
                 s.saved()
                 "saved"
+            }
+            4 => {
+                // Another program wrote the file: a piece of it is other words now, or all of it is.
+                let (whole, a, b) = (s.buffer.to_str(), any_place(mut t, s), any_place(mut t, s))
+                let (lo, hi) = (std.num.min(a, b), std.num.max(a, b))
+                let words = WORDS[t.pick(WORDS.len())]
+                let fresh = if t.bool() { any_text(mut t) } else { "${whole[0..lo]}$words${whole[hi..whole.len()]}" }
+                s.read_again(fresh)
+                "read again $fresh"
             }
             _ => {
                 let w = 200.0 + t.pick(3).to_f32() * 100.0
