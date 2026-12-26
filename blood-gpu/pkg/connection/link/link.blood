@@ -95,8 +95,10 @@ fn close(move ends: Ends, move line: std.sync.Channel<FarEnds>) {
     let_go(move ends)
     std.sync.Channel.close_drain(move line) { move ends => hang_up(move ends) }
 }
-/// What the app's windows show. It is read now and kept up to date.
-pub fn Link.open(l: Link, shown: Shown) { l.note(.Opened(shown.clone())) }
+/// The conversations that the app's windows show. They are read now and kept up to date.
+pub fn Link.open(l: Link, threads: Vec<core.ThreadId>) { l.note(.Opened(threads.clone())) }
+/// The projects that they show. Their branches are read now, and again after each turn.
+pub fn Link.visit(l: Link, projects: Vec<core.ProjectId>) { l.note(.Visited(projects.clone())) }
 /// Whose changed files are wanted, of the open conversations. They come with the snapshots.
 pub fn Link.review(l: Link, threads: Vec<core.ThreadId>) { l.note(.Reviewed(threads.clone())) }
 /// Loads the page before what is shown of an open conversation.
@@ -258,7 +260,8 @@ priv fn asked_to_connect(notes: std.sync.Channel<Note>, mut r: Reader) -> bool {
     while (try notes.recv()) is .Ok(note) {
         if note is .Connect { return true }
         match move note {
-            .Opened(shown) => { r.shown = shown }
+            .Opened(threads) => { r.shown.threads = threads }
+            .Visited(projects) => { r.shown.projects = projects }
             .Reviewed(threads) => { r.reviewed = threads }
             .Heard(_) | .Brought { .. } | .Older(_) | .Branches(_) | .Refresh | .Connect => ()
         }

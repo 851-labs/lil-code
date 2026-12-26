@@ -1,0 +1,57 @@
+/// The conversation service with a server that a test plays.
+namespace live.conversation
+
+struct Server {
+    /// Which of `A_SAYS` the conversation "a" says. Nothing once it is deleted.
+    says: Option<u64> = .Some(0)
+    /// Whether the earlier page of "a" was read.
+    earlier: bool = false
+    open: Vec<core.ThreadId> = []
+}
+/// A conversation with one turn for each text.
+priv fn history(thread: str, texts: Vec<str>, before: Option<u64>) -> protocol.History fails { std.json.Bad } {
+    let h = protocol.page(1, texts.len(), before, "")?
+    h.thread.thread_id = .new(thread)
+    for i in 0..texts.len() { h.turns[i].entries[0].block = .Reply(texts[i].clone()) }
+    h
+}
+priv fn Server.run(mut s: Server, errand: connection.link.Errand) {
+    match errand {
+        .Open(threads) => {
+            s.open = threads.clone()
+        }
+        .Older(_) => { s.earlier = true }
+        .Send(_) | .Refresh | .Review(_) => ()
+    }
+}
+fn Server.look(s: Server) -> connection.link.Update fails { std.json.Bad } {
+    let w = connection.link.Snapshot { phase: .Ready }
+    let (a, b) = (core.ThreadId.new("a"), core.ThreadId.new("b"))
+    if s.says is .Some(n) && s.open.contains(a) {
+        let texts: Vec<str> = if s.earlier { [model.conversation.samples.A_BEFORE] } else { [] }
+        for text in model.conversation.samples.A_SAYS[n] { if !text.is_empty() { texts.push(text.clone()) } }
+        w.transcripts.insert(a, history("a", texts, if s.earlier { .None } else { .Some(1) })?)
+    }
+    if s.open.contains(b) {
+        w.transcripts.insert(b, history("b", [model.conversation.samples.B_SAYS], .None)?)
+    }
+    .Snapshot(w)
+}
+
+test "the live layer of conversations keeps the contract" {
+    let held = std.sync.Mutex.new(ConversationLink.new())
+    let s = Server {}
+    let told = provide { ConversationLayer(held) } {
+        model.conversation.samples.conversation_story() { step =>
+            for errand in move held.with({ mut c => c.errands() }) { s.run(errand) }
+            match step {
+                .Rest => ()
+                .Say(n) => { s.says = .Some(n) }
+                .Delete => { s.says = .None }
+            }
+            if (try s.look()) is .Ok(update) { held.with { mut c => c.hear(update) } }
+        }
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert told == [t.clone() for t in model.conversation.samples.CONVERSATION_STORY]
+}

@@ -89,12 +89,15 @@ priv fn model.workspace.ConnectedState.conversation(
         .None
     }
     let place = if s.directory is .Some(d) { d.placement(row.id) } else { model.sidebar.Placement {} }
+    let open = s.selected == .Some(row.id.clone())
     let c = model.conversation.Conversation {
         id: row.id.clone(), project: s.project.clone(), title: row.title.clone(), age: row.age.clone()
         pinned: row.pinned
-        draft: s.shown_draft(row.input, row.model, row.owner), entries: row.entries.clone()
+        draft: s.shown_draft(row.input, row.model, row.owner)
+        entries: if open { s.transcript.entries.clone() } else { [] }
+        work_revision: if open { s.transcript.revision } else { 0 }
         phase: row.status.phase(), needs_review: row.needs_review
-        changes: if s.selected == .Some(row.id.clone()) { s.changes.clone() } else { model.changes.Changes {} }
+        changes: if open { s.changes.clone() } else { model.changes.Changes {} }
         section_id: place.section.clone()
     }
     if summary is .Some(entry) {

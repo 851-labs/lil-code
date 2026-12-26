@@ -314,7 +314,7 @@ test "opening another account’s conversation moves the window and leaves the d
     d.play(window, mut p, [])
     assert p.app.selected == .Some(.new("t")) && p.app.state.account_id == .Some(.new("home"))
         && p.app.drafts.input(.None).text.is_empty()
-    assert p.errands.view_of().any({ e => e is .Open(shown) && shown.threads == [core.ThreadId.new("t")] })
+    assert d.open_threads() == [core.ThreadId.new("t")]
 }
 
 test "changing the account of a new conversation brings its text, without its access" {
@@ -465,7 +465,7 @@ test "the first window opens where a window went last, and later moves are remem
     d.play(window, mut p, [])
     assert p.app.state.project_id == .Some(.new("p")) && p.app.state.account_id == .Some(.new("home"))
     assert !p.errands.view_of().any({ e => e is .Folder { .. } })
-        && p.errands.view_of().any({ e => e is .Open(shown) && shown.projects == [core.ProjectId.new("p")] })
+        && p.errands.view_of().any({ e => e is .Visit(projects) && projects == [core.ProjectId.new("p")] })
     let _ = d.handle(window, mut p.app, .Send(.ChooseProject(.None)))
     d.play(window, mut p, [])
     assert p.errands.view_of().any({ e =>

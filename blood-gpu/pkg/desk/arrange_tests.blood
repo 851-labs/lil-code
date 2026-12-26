@@ -163,7 +163,7 @@ priv fn change_a_file(l: Lines, home: str) needs {
     for line in ["init -q -b main", "add notes", "commit -q -m First", "branch topic"] { git(code, line)? }
     l.add(code.clone())
     let id = next_added(l)?
-    l.link.open(connection.link.Shown { projects: [id.clone()] })
+    l.link.visit([id.clone()])
     let there = l.link.until() { w => w.branches.get_cloned(id) is .Some(b) && !b.is_empty() }?
     assert there.show(connection.view.WindowScope { project: .Some(id.clone()) }, 0).branches == ["HEAD", "main", "topic"]
 
@@ -173,7 +173,7 @@ priv fn change_a_file(l: Lines, home: str) needs {
     })
     let .Conversation { result: .Ok(taken), .. } = l.link.answer()? else { fail .Unreadable }
     let thread = taken.clone()
-    l.link.open(connection.link.Shown { threads: [thread.clone()], projects: [id.clone()] })
+    l.link.open([thread.clone()])
     l.link.review([thread.clone()])
     let running = l.link.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.turns[0].entries.len() > 1 }?
     connection.service.write_private(code, "notes", "two\n") ?? fail .Offline

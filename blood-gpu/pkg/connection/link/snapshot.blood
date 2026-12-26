@@ -41,7 +41,7 @@ pub struct Snapshot {
     pub branches: Map<core.ProjectId, Vec<str>> = Map.new()
 }
 /// What the windows show. Only this is read in full.
-@derive(Eq) pub struct Shown { pub threads: Vec<core.ThreadId> = [], pub projects: Vec<core.ProjectId> = [] }
+struct Shown { threads: Vec<core.ThreadId> = [], projects: Vec<core.ProjectId> = [] }
 
 pub fn Snapshot.thread(w: Snapshot, id: core.ThreadId) -> Option<view protocol.Thread> {
     if w.threads.find_index({ t => t.thread_id == id }) is .Some(i) { w.threads.get_view(i) } else { .None }

@@ -145,7 +145,7 @@ test "A sample message asks once, and only for the turn that allowed it" {
     b.perform(.Send)
     assert b.s.work.app.selected == .Some(thread.clone()) && b.s.work.app.phase() == model.conversation.Phase.Idle
         && b.s.work.app.draft().text.is_empty()
-    assert b.s.work.app.state.threads.len() == 1 && b.s.work.app.state.threads[0].entries.len() == 4
+    assert b.s.work.app.state.threads.len() == 1 && b.s.work.app.state.transcript.entries.len() == 4
 }
 
 test "Changing the harness keeps the draft" {

@@ -36,8 +36,6 @@ pub struct ConversationRow {
     pub owner: Option<ConnectedAccount> = .None
     pub needs_review: bool = false
     pub input: model.drafts.Input = model.drafts.Input {}
-    /// Only of the conversation that is open.
-    pub entries: Vec<model.conversation.Entry> = []
     pub status: RowStatus = RowStatus.Idle
 }
 
@@ -87,13 +85,14 @@ pub struct ConnectedState {
     pub can_request_approval: bool = false
     pub threads: Vec<ConversationRow> = []
     pub selected: Option<core.ThreadId> = .None
+    /// What the open conversation says. The owner has it from `model.conversation.Transcripts`.
+    pub transcript: model.conversation.Transcript = model.conversation.Transcript {}
     /// What the open conversation changed. The owner has it from `model.changes.Reviews`.
     pub changes: model.changes.Changes = model.changes.Changes {}
     pub fresh: model.drafts.Input = model.drafts.Input {}
     /// Shared only across an explicit move of the same unsent draft.
     pub fresh_identity: str = ""
     pub branches: Vec<str> = []
-    pub has_older: bool = false
     pub mode: EditorMode = EditorMode.Open(.Nothing)
     pub notice: str = ""
     pub recovery: Option<Recovery> = .None
@@ -148,7 +147,6 @@ fn ConnectedState.editor_scope(s: ConnectedState) -> EditorScope {
     ChooseHarness(model.accounts.LocalProvider)
     AddAccount
     Select(Option<core.ThreadId>)
-    LoadOlder(core.ThreadId)
     /// Bring `branches` up to date.
     ListBranches(core.ProjectId)
     Recover(Recovery)

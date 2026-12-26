@@ -37,10 +37,11 @@ test "a snapshot keeps the window's own text and selection" {
     )
     let _ = app.perform(.Write("Unsent"))
     state.selected = .None
-    state.threads[0].entries = [model.conversation.Entry { id: "status/n", block: .Status("Stopped") }]
+    state.transcript.revision = 3
+    state.transcript.entries = [model.conversation.Entry { id: "status/n", block: .Status("Stopped") }]
     let _ = app.apply(state)
     assert app.selected == .Some(.new("one")) && app.draft().text == "Unsent" && app.draft().identity.model == "Fast"
-    assert app.current() is .Some(c) && c.entries[0].id == "status/n"
+    assert app.current() is .Some(c) && c.entries[0].id == "status/n" && c.work_revision == 3
     assert app.accounts[0].models == ["Default", "Fast"]
 }
 

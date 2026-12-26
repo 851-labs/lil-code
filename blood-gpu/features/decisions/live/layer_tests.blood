@@ -51,7 +51,7 @@ test "the live layer of decisions keeps the contract" {
                         held.with { mut d => d.hear(update) }
                     }
                     .Refresh => { refreshes += 1 }
-                    .Review(_) => ()
+                    .Open(_) | .Older(_) | .Review(_) => ()
                 }
             }
         }

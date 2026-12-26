@@ -1,0 +1,86 @@
+/// The part of a conversation that has been read, and how it changes while a window shows it.
+namespace model.conversation
+
+/// `revision` changes with every entry but the last. While an answer is written, only its last entry grows.
+pub struct Transcript {
+    pub entries: Vec<Entry> = []
+    /// There are earlier messages, which `Service.older` asks for.
+    pub has_older: bool = false
+    pub revision: u64 = 0
+}
+
+/// What is different in a conversation.
+@derive(Eq) pub enum News {
+    /// Everything that is read of it.
+    Whole { entries: Vec<Entry>, has_older: bool }
+    /// It reads like this from its entry number `from` on. What stands before that stays.
+    Rest { from: u64, entries: Vec<Entry> }
+    /// It isn't there any more, or this app may not read it.
+    Gone
+}
+
+/// What to say to someone who knows `before`, so that they know `now`. Every layer of the service uses it.
+pub fn News.between(before: Option<view Transcript>, now: Option<Transcript>) -> Option<News> {
+    let .Some(new) = now else { return if before is .Some(_) { .Some(.Gone) } else { .None } }
+    let .Some(old) = before else { return .Some(new.whole()) }
+    if old.has_older != new.has_older { return .Some(new.whole()) }
+    let from: u64 = 0
+    let least = std.num.min(old.entries.len(), new.entries.len())
+    while from < least && old.entries[from] == new.entries[from] { from += 1 }
+    if from == old.entries.len() && from == new.entries.len() { return .None }
+    if from == 0 { return .Some(new.whole()) }
+    .Some(.Rest { from, entries: new.entries.slice(from, new.entries.len()) })
+}
+
+priv fn Transcript.whole(t: Transcript) -> News { .Whole { entries: t.entries.clone(), has_older: t.has_older } }
+
+/// The open conversations as the windows show them, for whoever runs the windows.
+pub struct Transcripts {
+    priv known: Map<core.ThreadId, Transcript> = Map.new()
+    priv changes: u64 = 0
+}
+pub fn Transcripts.new() -> Transcripts { Transcripts {} }
+
+/// The windows show these conversations now. The others are forgotten.
+pub fn Transcripts.follow(mut t: Transcripts, threads: Vec<core.ThreadId>) needs { Service } {
+    t.known.retain { id, _ => threads.contains(id) }
+    Service.follow(threads)
+}
+pub fn Transcripts.hear(mut t: Transcripts, move heard: Heard) {
+    let Heard { thread, news } = move heard
+    t.changes += 1
+    match move news {
+        .Whole { entries, has_older } => {
+            t.known.insert(thread, Transcript { entries, has_older, revision: t.changes })
+        }
+        .Rest { from, entries } => {
+            let known = t.known.remove(thread) ?? Transcript {}
+            let grew = from + 1 == known.entries.len() && entries.len() == 1
+            if !grew { known.revision = t.changes }
+            known.entries.truncate(from)
+            known.entries.append_move(entries)
+            t.known.insert(thread, known)
+        }
+        .Gone => { let _ = t.known.remove(thread) }
+    }
+}
+/// Empty until the conversation has been read.
+pub fn Transcripts.of(t: Transcripts, thread: core.ThreadId) -> Transcript {
+    t.known.get_cloned(thread) ?? Transcript {}
+}
+
+priv fn reply(id: str, text: str) -> Entry { Entry { id: id.clone(), block: .Reply(text.clone()) } }
+
+test "only a longer last entry leaves the revision as it is" {
+    let thread = core.ThreadId.new("a")
+    let t = Transcripts.new()
+    let old = Transcript { entries: [reply("1", "One"), reply("2", "Tw")] }
+    t.hear(Heard { thread: thread.clone(), news: .Whole { entries: old.entries.clone(), has_older: false } })
+    let first = t.of(thread).revision
+    for (texts, same) in [(["One", "Two"], true), (["1", "Two"], false)] {
+        let new = Transcript { entries: [reply("1", texts[0]), reply("2", texts[1])] }
+        let .Some(news) = News.between(.Some(t.of(thread)), .Some(new.clone())) else { fail NotFound {} }
+        t.hear(Heard { thread: thread.clone(), news })
+        assert t.of(thread).entries == new.entries && (t.of(thread).revision == first) == same
+    }
+}

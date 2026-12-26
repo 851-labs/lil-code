@@ -52,7 +52,7 @@ pub fn connection.link.Snapshot.show(
         let hidden = t.archived && scope.selected != .Some(t.thread_id.clone())
         let here = t.owner_id == w.device_id && t.project_id == project
         let ours = t.account_id == account && t.agent == agent
-        if !hidden && here && ours { s.threads.push(w.row(t, scope.selected, subscription, now)) }
+        if !hidden && here && ours { s.threads.push(w.row(t, subscription, now)) }
     }
     w.add_elsewhere(mut s, now)
     // Never turn the draft of a missing conversation into a new prompt.
@@ -144,7 +144,6 @@ fn connection.link.Snapshot.connected(
 priv fn connection.link.Snapshot.row(
     w: connection.link.Snapshot
     t: protocol.Thread
-    selected: Option<core.ThreadId>
     subscription: bool
     now: u64
 ) -> model.workspace.ConversationRow {
@@ -176,7 +175,6 @@ priv fn connection.link.Snapshot.row(
         .Completed | .Failed | .Cancelled | .Interrupted | .Unknown => ()
     }
     if t.state() is .Waiting && w.question(t.thread_id) is .Some(q) { row.status = .Question(q.shown()) }
-    if selected == .Some(t.thread_id.clone()) && page is .Some(p) { row.entries = protocol.transcript(p.turns) }
     row
 }
 
@@ -222,7 +220,6 @@ priv fn connection.link.Snapshot.permit_open(
 ) -> (str, Option<model.workspace.Recovery>) {
     let .Some(t) = w.thread(id) else { return ("Conversation unavailable · Refresh", .Some(.Refresh)) }
     let .Some(page) = w.transcripts.get_view(id) else { return ("Loading messages…", .Some(.Refresh)) }
-    s.has_older = page.before.is_some()
     if t.archived {
         s.show_archived_conversation()
         return (s.notice.clone(), .None)

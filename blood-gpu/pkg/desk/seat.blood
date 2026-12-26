@@ -82,7 +82,8 @@ pub fn changes_view(action: model.window.Action, had_problem: bool) -> bool {
     had_problem || !(action is .Saved { ok } && ok)
 }
 
-/// What the window shows of the workspace, with the sidebar as `lists` has it, and what the link has to do for it.
+/// What the window shows of the workspace, with the sidebar as `lists` has it, and what the link has to do for it. The
+/// caller adds what the open conversation says and changed, from `Transcripts` and `Reviews`.
 pub fn Desk.show(
     mut d: Desk, window: connection.WindowId, app: model.window.App, lists: model.sidebar.Lists, now: u64
 ) -> (model.workspace.ConnectedState, Vec<Errand>) {
@@ -117,7 +118,7 @@ pub fn Desk.show(
         state.recovery = .Some(.Refresh)
     }
     d.windows[i].selected = scope.selected
-    errands.append_move(d.reopened())
+    errands.append_move(d.revisit())
     (state, errands)
 }
 

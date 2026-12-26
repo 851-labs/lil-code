@@ -10,6 +10,7 @@ fn SampleWorkspace.snapshot(
     let scope = scope_of(state)
     state.threads.retain { t => t.owner is .None }
     state.selected = window.selected.clone()
+    state.transcript = w.read(state.selected)
     let can_reopen = w.displaced.get_view(scope) is .Some(waiting) && !waiting.is_empty()
     state.notice = if can_reopen { "Reopen Saved Draft" } else { "" }
     state.recovery = if can_reopen { .Some(.ReopenDraft) } else { .None }
@@ -162,14 +163,16 @@ priv fn SampleWorkspace.answered(
         }
     }
     row.age = "Now"
-    row.entries.push(model.conversation.Entry { id: w.next_id("prompt"), block: .Prompt(m.text.clone()) })
+    let prompt = model.conversation.Entry { id: w.next_id("prompt"), block: .Prompt(m.text.clone()) }
+    w.talks.add(row.id, prompt)
     if m.access == model.drafts.Access.Ask && !folder.is_empty() {
         row.status = .Approval {
             id: .Some(.new(w.next_id("approval"))), summary: "Run swift test", folder: folder.clone()
             details: "swift test"
         }
     } else {
-        row.entries.push(model.conversation.Entry { id: w.next_id("reply"), block: .Reply("Sample message received in Pixelbook.") })
+        let words = "Sample message received in Pixelbook."
+        w.talks.add(row.id, model.conversation.Entry { id: w.next_id("reply"), block: .Reply(words) })
     }
     row
 }
@@ -178,6 +181,7 @@ priv fn SampleWorkspace.settled(
 ) -> model.workspace.ConversationRow {
     let next = row.clone()
     next.status = .Idle
-    next.entries.push(model.conversation.Entry { id: w.next_id("notice"), block: .Status(notice.clone()) })
+    let said = model.conversation.Entry { id: w.next_id("notice"), block: .Status(notice.clone()) }
+    w.talks.add(next.id, said)
     next
 }

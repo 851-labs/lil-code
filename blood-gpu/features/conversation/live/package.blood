@@ -1,0 +1,9 @@
+/// The open conversations, with a server behind them.
+Package {
+    name: "live.conversation"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "core" }, Dep { name: "protocol" }, Dep { name: "model.conversation" }
+    ]
+}

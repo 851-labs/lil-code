@@ -11,6 +11,8 @@ struct SampleWorkspace {
     displaced: Map<SampleScope, Vec<model.drafts.SavedDraft>> = Map.new()
     lists: model.sidebar.Lists = model.sidebar.Lists.new()
     sidebar: Option<model.sidebar.samples.SidebarWorld> = .None
+    talks: model.conversation.samples.ConversationWorld = model.conversation.samples.ConversationWorld.new()
+    transcripts: model.conversation.Transcripts = model.conversation.Transcripts.new()
     made: u64 = 0
 }
 priv enum SampleAnswer {
@@ -66,24 +68,36 @@ fn SampleWorkspace.open(
         other.threads = [shortcuts_row()]
         w.saved.insert(scope_of(other), SamplePage { state: other, window: model.drafts.SavedWindow {} })
         state.threads = [trail_row()]
+        w.talks.write(.new("map"), [
+            model.conversation.Entry { id: "question", block: .Prompt("What should we include on the trail map?") }
+            model.conversation.Entry { id: "answer", block: .Reply("Show the river path, the footbridge and a way back to the trailhead.") }
+        ])
+        w.talks.write(.new("keys"), [
+            model.conversation.Entry { id: "question", block: .Prompt("How can I move through the list without a mouse?") }
+            model.conversation.Entry { id: "answer", block: .Reply("Use the up and down arrows to move, then press Return to open a trail.") }
+        ])
         window.selected = .Some(.new("map"))
     }
     state
 }
 priv fn trail_row() -> model.workspace.ConversationRow {
-    model.workspace.ConversationRow {
-        id: .new("map"), title: "Plan a trail map", model: "Default", age: "8m", updated_at: 2
-        entries: [
-            model.conversation.Entry { id: "question", block: .Prompt("What should we include on the trail map?") }
-            model.conversation.Entry { id: "answer", block: .Reply("Show the river path, the footbridge and a way back to the trailhead.") }
-        ]
-    }
+    model.workspace.ConversationRow { id: .new("map"), title: "Plan a trail map", model: "Default", age: "8m", updated_at: 2 }
 }
 priv fn shortcuts_row() -> model.workspace.ConversationRow {
-    model.workspace.ConversationRow { id: .new("keys"), title: "Map shortcuts", model: "Default", age: "1h", updated_at: 1, entries: [
-        model.conversation.Entry { id: "question", block: .Prompt("How can I move through the list without a mouse?") }
-        model.conversation.Entry { id: "answer", block: .Reply("Use the up and down arrows to move, then press Return to open a trail.") }
-    ] }
+    model.workspace.ConversationRow { id: .new("keys"), title: "Map shortcuts", model: "Default", age: "1h", updated_at: 1 }
+}
+
+/// What the open conversation says.
+fn SampleWorkspace.read(mut w: SampleWorkspace, open: Option<core.ThreadId>) -> model.conversation.Transcript {
+    let threads: Vec<core.ThreadId> = if open is .Some(id) { [id.clone()] } else { [] }
+    let world = std.mem.replace(mut w.talks, model.conversation.samples.ConversationWorld.new())
+    let held = std.sync.Mutex.new(move world)
+    provide { model.conversation.samples.ConversationMock(held) } {
+        w.transcripts.follow(threads)
+        for heard in move model.conversation.Service.take() { w.transcripts.hear(move heard) }
+    }
+    w.talks = std.sync.Mutex.into_inner(move held)
+    if open is .Some(id) { w.transcripts.of(id) } else { model.conversation.Transcript {} }
 }
 
 /// Has the mock carry out an edit of the sidebar. False when that doesn't fit.
@@ -152,7 +166,7 @@ fn SampleWorkspace.receive(
         }
         .Select(id) => w.select(id, next, window)
         .ReopenDraft | .Recover(.ReopenDraft) => w.reopen(next, window)
-        .Recover(_) | .LoadOlder(_) | .ListBranches(_) | .NewWindow => .Nothing
+        .Recover(_) | .ListBranches(_) | .NewWindow => .Nothing
     }
 }
 priv fn SampleWorkspace.select(

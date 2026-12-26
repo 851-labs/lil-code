@@ -24,13 +24,13 @@ priv fn open() -> WindowScope { WindowScope { selected: .Some(.new("t")) } }
 
 test "a finished conversation can be continued, a running one stopped" {
     let done = in_state("completed")?.show(open(), 65_000)
-    assert done.can_send() && !done.can_stop() && done.has_older && done.notice.is_empty()
-    assert done.threads[0].entries.len() == 2 && done.threads[0].head_turn_id == Option.Some(core.TurnId.new("u2"))
+    assert done.can_send() && !done.can_stop() && done.notice.is_empty()
+    assert done.threads[0].head_turn_id == Option.Some(core.TurnId.new("u2"))
         && done.threads[0].age == "1m"
     let running = in_state("running")?.show(open(), 0)
     assert !running.can_send() && running.can_stop() && running.threads[0].status is .Working
     let failed = in_state("failed")?.show(open(), 0)
-    assert failed.can_send() && failed.threads[0].entries[2].id == "status/u2"
+    assert failed.can_send()
 }
 
 test "an unknown state allows nothing" {
@@ -45,7 +45,8 @@ test "nothing can be sent on what is out of date" {
     w = in_state("completed")?
     w.phase = .Retrying { failure: .Offline }
     let s = w.show(open(), 0)
-    assert !s.can_send() && s.recovery == .Some(.Reconnect) && s.threads[0].entries.len() == 2
+    assert !s.can_send() && s.recovery == .Some(.Reconnect)
+        && w.transcripts.contains(.new("t"))
     w.phase = .Retrying { failure: connection.service.setup(.Settings) }
     assert w.show(open(), 0).recovery == .Some(.Setup)
 }
@@ -70,7 +71,7 @@ test "a new conversation needs an account" {
     let s = w.show(WindowScope { account: .Some(.new("a")) }, 0)
     assert s.can_send() && s.provider == .Tool(.Codex) && s.subscription && !s.accounts[0].needs_connection
     // Another account's conversation is only a title until the window moves there.
-    assert s.threads[0].owner is .Some(_) && s.threads[0].entries.is_empty() && s.directory is .Some(d)
+    assert s.threads[0].owner is .Some(_) && s.directory is .Some(d)
         && d.entries.len() == 1
 }
 

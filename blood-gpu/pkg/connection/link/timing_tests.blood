@@ -28,7 +28,7 @@ priv fn Ends.soon(
 }
 /// A connected link that shows the conversation as it is now.
 priv fn Ends.begin(l: Ends) needs { std.tasks.Tasks, Play } fails { connection.service.Failure } {
-    tell(l.notes, Note.Opened { shown: Shown { threads: [core.ThreadId.new("t")] } })
+    tell(l.notes, Note.Opened { threads: [core.ThreadId.new("t")] })
     tell(l.notes, Note.Connect)
     let _ = l.soon() { w => shows(w, Play.look().revision) }?
 }
@@ -257,7 +257,8 @@ priv fn end_a_turn(l: Ends) -> Snapshot needs { std.tasks.Tasks, Play } fails { 
         w.branches = ["main"]
         w.silent = 2
     } }
-    tell(l.notes, Note.Opened { shown: Shown { threads: [thread.clone()], projects: [project.clone()] } })
+    tell(l.notes, Note.Opened { threads: [thread.clone()] })
+    tell(l.notes, Note.Visited { projects: [project.clone()] })
     tell(l.notes, Note.Reviewed { threads: [thread.clone()] })
     tell(l.notes, Note.Connect)
     // The conversation is there before anybody answered about its project.
@@ -292,7 +293,8 @@ priv fn branch_in_a_terminal(
     Play.change() { w => {
         w.branches = ["main"]
     } }
-    tell(l.notes, Note.Opened { shown: Shown { projects: [project.clone()] } })
+    tell(l.notes, Note.Opened { threads: [] })
+    tell(l.notes, Note.Visited { projects: [project.clone()] })
     tell(l.notes, Note.Connect)
     let first = l.soon() { w => w.branches.contains(project) }?
     Play.change() { w => {
@@ -333,7 +335,8 @@ priv fn work_on_beside_git(
         waits.push(clock_millis() - begun)
     }
     // Nobody needs the files any more, and what comes for them later is dropped.
-    tell(l.notes, Note.Opened { shown: Shown { projects: [project.clone()] } })
+    tell(l.notes, Note.Opened { threads: [] })
+    tell(l.notes, Note.Visited { projects: [project.clone()] })
     let last = l.soon() { w => w.branches.contains(project) }?
     if last[last.len() - 1].changes.contains(thread) { fail .Unreadable }
     waits
@@ -391,8 +394,8 @@ priv fn reconnect_while_refused(
         w.delay_ms = 600
     } }
     // Opened afresh, so that only the conversation is read and the stream stays as it is.
-    tell(l.notes, Note.Opened { shown: Shown {} })
-    tell(l.notes, Note.Opened { shown: Shown { threads: [core.ThreadId.new("t")] } })
+    tell(l.notes, Note.Opened { threads: [] })
+    tell(l.notes, Note.Opened { threads: [core.ThreadId.new("t")] })
     after(100)
     Play.change() { w => {
         w.refusal = .Some(.Rejected { status: 401, code: "refused", message: "" })
