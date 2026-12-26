@@ -11,7 +11,7 @@ struct AreaPast { text: str, anchor: u64, head: u64 }
 
 /// What a press selects while the pointer moves.
 @derive(Eq, Show, Copy) pub enum AreaGrip {
-    None, Letter, Word, Paragraph
+    Letter, Word, Paragraph
     /// The press is on the selection. Moved or held it drags the text, and let go it places the caret.
     Lift
 }
@@ -21,7 +21,8 @@ pub struct TextArea {
     pub anchor: u64 = 0u64
     pub head: u64 = 0u64
     up: bool = false
-    goal: f32 = -1.0
+    /// The x that Up and Down keep to on their way through shorter lines.
+    goal: Option<f32> = .None
     /// The input method's unfinished text, drawn at `head`, and the clause it is converting.
     marked: str = ""
     mark_lo: u64 = 0u64
@@ -32,11 +33,8 @@ pub struct TextArea {
     most: f32 = 0.0
     bar: bool = false
     bar_n: u64 = 0u64
-    grip: AreaGrip = .None
-    from_lo: u64 = 0u64
-    from_hi: u64 = 0u64
-    px: f32 = 0.0
-    py: f32 = 0.0
+    /// The press that is still held.
+    press: Option<AreaPress> = .None
     /// What a press on the selection would drag, and which press it is.
     lift: Option<AreaLift> = .None
     presses: u64 = 0u64
@@ -52,11 +50,15 @@ pub struct TextArea {
     beat: u64 = 0u64
 }
 
+/// A held press: what it took first, from `lo` to `hi`, and where the pointer is now, in points from
+/// the top left of the editor.
+@derive(Copy) struct AreaPress { grip: AreaGrip, lo: u64 = 0u64, hi: u64 = 0u64, x: f32, y: f32 }
+
 /// The pointer of a drag, in points from the top left of the editor.
 @derive(Copy) struct AreaDrop { x: f32, y: f32 }
 
-/// The selection as the node `id` shows it, line by line.
-struct AreaLift { id: ui.Id, lines: Vec<ui.Rect> }
+/// The selection as the node `id` shows it, line by line, and where it was pressed.
+struct AreaLift { id: ui.Id, lines: Vec<ui.Rect>, x: f32, y: f32 }
 
 /// How many steps can be undone.
 pub const AREA_UNDO: u64 = 80u64
@@ -92,7 +94,7 @@ pub enum AreaAct {
     /// Files or a picture were pasted, or nothing that can be read. The text stays as it is.
     Items { items: Vec<ui.Parcel> }
     Compose { text: str, from: u64, caret: u64 }
-    Caret { anchor: u64, head: u64, up: bool, goal: f32 }
+    Caret { anchor: u64, head: u64, up: bool, goal: Option<f32> = .None }
     Erase { lo: u64, hi: u64, run: AreaRun }
     /// The same words in another case. They stay selected.
     Recase { lo: u64, hi: u64, does: ui.TextCommand }
@@ -122,12 +124,25 @@ pub enum AreaAct {
     Menu { anchor: u64, head: u64 }
 }
 
+/// Whether a held press goes on through `act`. Anything but the pointer and the clock ends it, for its
+/// offsets are of the text before the change.
+@budget(max_heap_allocs: 0)
+priv fn AreaAct.keeps_press(act: AreaAct) -> bool {
+    match act {
+        .Drag { .. } | .AutoScroll | .DropOver { .. } | .DropAway | .Lift { .. } | .Settle { .. } => true
+        .Scroll | .HideBar { .. } | .Focus => true
+        .Press { .. } | .Hold { .. } | .Menu { .. } | .Drop { .. } | .Caret { .. } | .Blur | .Submit => false
+        .Insert { .. } | .Paste { .. } | .Items { .. } | .Compose { .. } | .Erase { .. } | .Recase { .. } => false
+        .Undo | .Redo | .Yank | .Transpose | .OpenLine => false
+    }
+}
+
 /// A selection as drawn. `up` is `FlowSpot.up` of its head.
 @derive(Copy) struct AreaSel { anchor: u64, head: u64, up: bool }
 
 /// `scroll` is where the text stood when the event arrived, and `held` what a press had selected
 /// by then, if the button was still down.
-pub struct AreaMsg { scroll: f32 = -1.0, held: Option<AreaSel> = .None, act: AreaAct }
+pub struct AreaMsg { scroll: Option<f32> = .None, held: Option<AreaSel> = .None, act: AreaAct }
 
 @derive(Eq, Show, Copy) pub enum AreaOut { Nothing, Edited, Submit }
 
@@ -187,11 +202,11 @@ pub fn TextArea.reset(mut a: TextArea, text: str) {
     a.past.clear()
     a.ahead.clear()
     a.run = .None
-    a.goal = -1.0
+    a.goal = .None
     a.up = false
     a.scroll = 0.0
     a.reveal = true
-    a.grip = .None
+    a.press = .None
 }
 
 /// Puts this editor in the place of `from`, where the same node draws it: another draft in the same
@@ -203,9 +218,9 @@ pub fn TextArea.take_over(mut a: TextArea, mut from: TextArea) {
     a.bar_n = std.num.max(a.bar_n, from.bar_n) + 1u64
     a.bar = false
     a.focused = from.focused
-    a.grip = .None
+    a.press = .None
     from.focused = false
-    from.grip = .None
+    from.press = .None
     a.drop = std.mem.replace(mut from.drop, .None)
     a.wake()
 }
@@ -224,7 +239,7 @@ priv fn TextArea.put(mut a: TextArea, lo: u64, hi: u64, with: str) {
     a.anchor = lo + with.len
     a.head = a.anchor
     a.up = false
-    a.goal = -1.0
+    a.goal = .None
     a.reveal = true
 }
 
@@ -253,28 +268,35 @@ priv fn TextArea.travel(mut a: TextArea, mut from: Vec<AreaPast>, mut to: Vec<Ar
     a.anchor = p.anchor
     a.head = p.head
     a.up = false
-    a.goal = -1.0
+    a.goal = .None
     a.run = .None
     a.reveal = true
     true
+}
+
+/// The held press if it selects, and doesn't just hold the selection.
+@budget(max_heap_allocs: 0)
+priv fn TextArea.selecting(a: TextArea) -> Option<AreaPress> {
+    if a.press is .Some(p) && !(p.grip is .Lift) { .Some(p) } else { .None }
 }
 
 /// How far the pointer is past an edge: outside for a held press, close to it for a drag.
 priv fn TextArea.past_edge(a: TextArea) -> f32 {
     let (y, edge) = match a.drop {
         .Some(d) => (d.y, std.num.min<f32>(DROP_EDGE, a.view_h / 4.0))
-        .None => if a.grip is .None || a.grip is .Lift { return 0.0 } else { (a.py, 0.0f32) }
+        .None => {
+            let .Some(p) = a.selecting() else { return 0.0 }
+            (p.y, 0.0f32)
+        }
     }
     if y < edge { y - edge } else if y > a.view_h - edge { y - a.view_h + edge } else { 0.0 }
 }
 
 /// Applies what an event decided. `Submit` leaves the text alone: the owner sends it and resets.
 pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>) -> AreaOut {
-    if m.scroll >= 0.0 { a.scroll = m.scroll }
-    // Anything but the pointer and the clock ends a press that is still held, with what it selected:
-    // its offsets are of the text before the change.
-    if !(a.grip is .None) && !(m.act is .Drag { .. } || m.act is .AutoScroll || m.act is .DropOver { .. } || m.act is .Lift { .. } || m.act is .DropAway || m.act is .Scroll || m.act is .HideBar { .. } || m.act is .Focus || m.act is .Settle { .. }) {
-        a.grip = .None
+    if m.scroll is .Some(to) { a.scroll = to }
+    if a.press is .Some(_) && !m.act.keeps_press() {
+        a.press = .None
         if m.held is .Some(s) { a.anchor = fit(a.text, s.anchor); a.head = fit(a.text, s.head); a.up = s.up }
     }
     match move m.act {
@@ -318,7 +340,7 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             let (lo, hi) = (a.lo(), a.hi())
             if moves && at >= lo && at <= hi {
                 // It never went anywhere, so this was a slow click.
-                if (x - a.px).abs() < LIFT_FROM && (y - a.py).abs() < LIFT_FROM { a.anchor = at; a.head = at; a.wake() }
+                if a.lift is .Some(l) && !strayed(l.x, l.y, x, y) { a.anchor = at; a.head = at; a.wake() }
                 return .Nothing
             }
             a.run = .None
@@ -337,13 +359,13 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             let had = a.composing()
             a.take_marked()
             a.focused = false
-            a.grip = .None
+            a.press = .None
             return if had { .Edited } else { .Nothing }
         }
         .Drag { x, y } => {
-            let outside = a.py < 0.0 || a.py > a.view_h
-            a.px = x
-            a.py = y
+            let .Some(p) = a.press else { return .Nothing }
+            let outside = p.y < 0.0 || p.y > a.view_h
+            a.press = .Some(AreaPress { x, y, ..p })
             if !outside && (y < 0.0 || y > a.view_h) { cmds.after(std.time.millis(AUTOSCROLL_MS), AreaMsg { act: .AutoScroll }) }
             return .Nothing
         }
@@ -351,15 +373,11 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             let had = a.composing()
             a.take_marked()
             a.focused = true
-            a.grip = grip
-            a.from_lo = lo
-            a.from_hi = hi
+            a.press = .Some(AreaPress { grip, lo, hi, x, y })
             a.anchor = anchor
             a.head = head
             a.up = up
-            a.goal = -1.0
-            a.px = x
-            a.py = y
+            a.goal = .None
             a.view_h = view_h
             a.most = most
             a.reveal = false
@@ -369,24 +387,23 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
         }
         .Hold { x, y, id, lines } => {
             a.focused = true
-            a.grip = .Lift
-            a.lift = .Some(AreaLift { id, lines: move lines })
-            a.px = x
-            a.py = y
+            a.press = .Some(AreaPress { grip: .Lift, x, y })
+            a.lift = .Some(AreaLift { id, lines: move lines, x, y })
             a.reveal = false
             a.presses += 1u64
             cmds.after(std.time.millis(LIFT_MS), AreaMsg { act: .Lift { n: a.presses } })
             return .Nothing
         }
         .Lift { n } => {
-            if !(a.grip is .Lift) || n != a.presses { return .Nothing }
-            a.grip = .None
-            let .Some(lift) = std.mem.replace(mut a.lift, .None) else { return .Nothing }
+            let .Some(p) = a.press else { return .Nothing }
+            if !(p.grip is .Lift) || n != a.presses { return .Nothing }
+            a.press = .None
+            let .Some(lift) = a.lift else { return .Nothing }
             cmds.drag_text(cut(a.text, a.lo(), a.hi()), lift.id, lift.lines)
             return .Nothing
         }
         .Settle { anchor, head, up } => {
-            a.grip = .None
+            a.press = .None
             a.anchor = fit(a.text, anchor)
             a.head = fit(a.text, head)
             a.up = up
@@ -400,7 +417,7 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             a.anchor = fit(a.text, anchor)
             a.head = fit(a.text, head)
             a.up = false
-            a.goal = -1.0
+            a.goal = .None
             a.run = .None
             a.reveal = false
             a.wake()
@@ -522,33 +539,32 @@ priv fn runs_left(flow: TextFlow, spot: FlowSpot) -> bool {
 }
 
 /// One move from `spot`, and the x that a run of ups and downs aims for.
-priv fn area_go(flow: TextFlow, b: [u8], spot: FlowSpot, goal: f32, page: f32, go: AreaGo) -> (FlowSpot, f32) {
-    let none: f32 = -1.0
+priv fn area_go(flow: TextFlow, b: [u8], spot: FlowSpot, goal: Option<f32>, page: f32, go: AreaGo) -> (FlowSpot, Option<f32>) {
     let line = flow.line_of(spot)
     let l = flow.lines[line]
     match go {
-        .Left => (FlowSpot { at: ui.edit_step(b, 0u64, b.len, spot.at, runs_left(flow, spot), .Grapheme) }, none)
-        .Right => (FlowSpot { at: ui.edit_step(b, 0u64, b.len, spot.at, !runs_left(flow, spot), .Grapheme) }, none)
-        .WordLeft => (FlowSpot { at: ui.edit_step(b, 0u64, b.len, spot.at, runs_left(flow, spot), .Word) }, none)
-        .WordRight => (FlowSpot { at: ui.edit_step(b, 0u64, b.len, spot.at, !runs_left(flow, spot), .Word) }, none)
-        .LineStart => (FlowSpot { at: l.start }, none)
-        .LineEnd => (FlowSpot { at: l.end, up: !l.hard }, none)
-        .ParaStart => (FlowSpot { at: para_start(b, spot.at) }, none)
-        .ParaEnd => (FlowSpot { at: para_end(b, spot.at) }, none)
-        .ParaBack => (FlowSpot { at: para_start(b, if spot.at > 0u64 { spot.at - 1u64 } else { 0u64 }) }, none)
-        .ParaNext => (FlowSpot { at: para_end(b, if spot.at < b.len { spot.at + 1u64 } else { b.len }) }, none)
-        .Top => (FlowSpot { at: 0u64 }, none)
-        .Bottom => (FlowSpot { at: b.len }, none)
+        .Left => (FlowSpot { at: ui.edit_step(b, 0u64, b.len, spot.at, runs_left(flow, spot), .Grapheme) }, .None)
+        .Right => (FlowSpot { at: ui.edit_step(b, 0u64, b.len, spot.at, !runs_left(flow, spot), .Grapheme) }, .None)
+        .WordLeft => (FlowSpot { at: ui.edit_step(b, 0u64, b.len, spot.at, runs_left(flow, spot), .Word) }, .None)
+        .WordRight => (FlowSpot { at: ui.edit_step(b, 0u64, b.len, spot.at, !runs_left(flow, spot), .Word) }, .None)
+        .LineStart => (FlowSpot { at: l.start }, .None)
+        .LineEnd => (FlowSpot { at: l.end, up: !l.hard }, .None)
+        .ParaStart => (FlowSpot { at: para_start(b, spot.at) }, .None)
+        .ParaEnd => (FlowSpot { at: para_end(b, spot.at) }, .None)
+        .ParaBack => (FlowSpot { at: para_start(b, if spot.at > 0u64 { spot.at - 1u64 } else { 0u64 }) }, .None)
+        .ParaNext => (FlowSpot { at: para_end(b, if spot.at < b.len { spot.at + 1u64 } else { b.len }) }, .None)
+        .Top => (FlowSpot { at: 0u64 }, .None)
+        .Bottom => (FlowSpot { at: b.len }, .None)
         .Up | .Down | .PageUp | .PageDown => {
-            let x = if goal >= 0.0 { goal } else { flow.x_on(line, spot.at) }
+            let x = goal ?? flow.x_on(line, spot.at)
             let rows: u64 = if go is .Up || go is .Down { 1u64 } else { std.num.max<u64>((page / flow.line_h).to_u64(), 2u64) - 1u64 }
             if go is .Up || go is .PageUp {
-                if line == 0u64 { return (FlowSpot { at: 0u64 }, x) }
-                return (flow.on_line(if line > rows { line - rows } else { 0u64 }, x), x)
+                if line == 0u64 { return (FlowSpot { at: 0u64 }, .Some(x)) }
+                return (flow.on_line(if line > rows { line - rows } else { 0u64 }, x), .Some(x))
             }
             let last = flow.lines.len() - 1u64
-            if line == last { return (FlowSpot { at: b.len }, x) }
-            (flow.on_line(std.num.min<u64>(line + rows, last), x), x)
+            if line == last { return (FlowSpot { at: b.len }, .Some(x)) }
+            (flow.on_line(std.num.min<u64>(line + rows, last), x), .Some(x))
         }
     }
 }
@@ -609,10 +625,10 @@ priv fn to_edge(go: AreaGo) -> bool {
     go is .LineStart || go is .LineEnd || go is .ParaStart || go is .ParaEnd || go is .Top || go is .Bottom
 }
 
-priv fn say(scroll: f32, move act: AreaAct) -> ui.Reply<AreaMsg> { .Send(AreaMsg { scroll, act: move act }) }
+priv fn say(scroll: f32, move act: AreaAct) -> ui.Reply<AreaMsg> { .Send(AreaMsg { scroll: .Some(scroll), act: move act }) }
 
 priv fn roll(most: f32, to: f32) -> ui.Reply<AreaMsg> {
-    .Send(AreaMsg { scroll: std.num.min<f32>(std.num.max<f32>(to, 0.0), most), act: .Scroll })
+    .Send(AreaMsg { scroll: .Some(std.num.min<f32>(std.num.max<f32>(to, 0.0), most)), act: .Scroll })
 }
 
 /// Where Control-Delete stops: before the last code point, so an accent goes before its letter.
@@ -625,7 +641,7 @@ priv fn scalar_back(b: [u8], at: u64) -> u64 {
 
 /// Adds what a press that is still held had selected.
 priv fn holding(a: TextArea, sel: AreaSel, move r: ui.Reply<AreaMsg>) -> ui.Reply<AreaMsg> {
-    if a.grip is .None { return move r }
+    if a.press is .None { return move r }
     match move r { .Send(m) => .Send(AreaMsg { held: .Some(sel), ..m }), other => other }
 }
 
@@ -646,7 +662,7 @@ priv fn area_command(b: [u8], sel: AreaSel, flow: TextFlow, does: ui.TextCommand
         }
     }
     if does is .Uppercase || does is .Lowercase || does is .Capitalize { return .Recase { lo: start, hi: end, does } }
-    .Caret { anchor: start, head: end, up: false, goal: -1.0 }
+    .Caret { anchor: start, head: end, up: false }
 }
 
 priv fn area_answer_key(a: TextArea, sel: AreaSel, flow: TextFlow, view_h: f32, scroll: f32, most: f32, key: ui.KeyIn, m: ui.Mods) -> ui.Reply<AreaMsg> {
@@ -662,14 +678,14 @@ priv fn area_answer_key(a: TextArea, sel: AreaSel, flow: TextFlow, view_h: f32, 
             let back = go is .Left || go is .WordLeft || go is .LineStart || go is .ParaStart || go is .ParaBack || go is .Up || go is .PageUp
             if !m.shift && lo != hi && (go is .Left || go is .Right) {
                 let at = if back != runs_left(flow, FlowSpot { at: sel.head, up: sel.up }) { lo } else { hi }
-                return say(scroll, .Caret { anchor: at, head: at, up: false, goal: -1.0 })
+                return say(scroll, .Caret { anchor: at, head: at, up: false })
             }
             let from = if m.shift || lo == hi { FlowSpot { at: sel.head, up: sel.up } }
                 else { FlowSpot { at: if back { lo } else { hi } } }
             if m.shift && to_edge(go) {
                 let left = go is .LineStart || go is .ParaStart || go is .Top
-                let (spot, _) = area_go(flow, b, if lo == hi { from } else { FlowSpot { at: if left { lo } else { hi } } }, -1.0, view_h, go)
-                return say(scroll, .Caret { anchor: if left { hi } else { lo }, head: spot.at, up: spot.up, goal: -1.0 })
+                let (spot, _) = area_go(flow, b, if lo == hi { from } else { FlowSpot { at: if left { lo } else { hi } } }, .None, view_h, go)
+                return say(scroll, .Caret { anchor: if left { hi } else { lo }, head: spot.at, up: spot.up })
             }
             let (spot, goal) = area_go(flow, b, from, a.goal, view_h, go)
             return say(scroll, .Caret { anchor: if m.shift { sel.anchor } else { spot.at }, head: spot.at, up: spot.up, goal })
@@ -681,7 +697,7 @@ priv fn area_answer_key(a: TextArea, sel: AreaSel, flow: TextFlow, view_h: f32, 
             let to = if go is .Left && m.ctrl && key is .Backspace { scalar_back(b, sel.head) }
                 else if go is .Left || go is .Right { ui.edit_step(b, 0u64, b.len, sel.head, right, .Grapheme) }
                 else if go is .WordLeft || go is .WordRight { ui.edit_step(b, 0u64, b.len, sel.head, right, .Word) }
-                else { area_go(flow, b, FlowSpot { at: sel.head, up: sel.up }, -1.0, view_h, go).0.at }
+                else { area_go(flow, b, FlowSpot { at: sel.head, up: sel.up }, .None, view_h, go).0.at }
             // At the edge already: take the line break.
             if to == sel.head { to = ui.edit_step(b, 0u64, b.len, sel.head, right, .Grapheme) }
             return say(scroll, .Erase { lo: std.num.min<u64>(to, sel.head), hi: std.num.max<u64>(to, sel.head), run })
@@ -714,7 +730,7 @@ priv fn area_answer_key(a: TextArea, sel: AreaSel, flow: TextFlow, view_h: f32, 
             if m.opt { return .Pass }
             if c == 'z' { return say(scroll, if m.shift { .Redo } else { .Undo }) }
             if m.shift { return .Pass }
-            if c == 'a' { return say(scroll, .Caret { anchor: 0u64, head: b.len, up: false, goal: -1.0 }) }
+            if c == 'a' { return say(scroll, .Caret { anchor: 0u64, head: b.len, up: false }) }
             if c == 'x' { return if lo == hi { .Take } else { say(scroll, .Erase { lo, hi, run: .None }) } }
             if c == 'c' { .Take } else { .Pass }
         }
@@ -747,6 +763,12 @@ priv fn past_break(b: [u8], at: u64) -> u64 { if at < b.len && b[at] == 10u8 { a
 /// The paragraph around `at` with its line break.
 priv fn whole_para(b: [u8], at: u64) -> (u64, u64) { (para_start(b, at), past_break(b, para_end(b, at))) }
 
+/// Whether the pointer went far enough from where it was pressed to drag what is there.
+@budget(max_heap_allocs: 0)
+priv fn strayed(from_x: f32, from_y: f32, x: f32, y: f32) -> bool {
+    (x - from_x).abs() >= LIFT_FROM || (y - from_y).abs() >= LIFT_FROM
+}
+
 /// Whether a point is on the selected text.
 priv fn pressed_in(flow: TextFlow, x: f32, y: f32, lo: u64, hi: u64) -> bool {
     let at = flow.under(x, y)
@@ -756,14 +778,14 @@ priv fn pressed_in(flow: TextFlow, x: f32, y: f32, lo: u64, hi: u64) -> bool {
 
 /// The selection as drawn: while the pointer is held, it follows the pointer.
 priv fn TextArea.live(a: TextArea, flow: TextFlow, b: [u8], scroll: f32) -> (u64, u64, bool) {
-    if a.grip is .None || a.grip is .Lift { return (a.anchor, a.head, a.up) }
-    let y = std.num.min<f32>(std.num.max<f32>(a.py, -1.0), a.view_h + 1.0) + scroll
-    let spot = flow.hit(a.px, y)
-    if a.grip is .Letter { return (a.anchor, spot.at, spot.up) }
-    let (lo, hi) = if a.grip is .Word { word_at(b, flow.under(a.px, y)) } else { whole_para(b, spot.at) }
-    let from_hi = std.num.min<u64>(a.from_hi, b.len)
-    if lo < a.from_lo { return (from_hi, lo, false) }
-    (std.num.min<u64>(a.from_lo, from_hi), std.num.max<u64>(hi, from_hi), false)
+    let .Some(p) = a.selecting() else { return (a.anchor, a.head, a.up) }
+    let y = std.num.min<f32>(std.num.max<f32>(p.y, -1.0), a.view_h + 1.0) + scroll
+    let spot = flow.hit(p.x, y)
+    if p.grip is .Letter { return (a.anchor, spot.at, spot.up) }
+    let (lo, hi) = if p.grip is .Word { word_at(b, flow.under(p.x, y)) } else { whole_para(b, spot.at) }
+    let from_hi = std.num.min<u64>(p.hi, b.len)
+    if lo < p.lo { return (from_hi, lo, false) }
+    (std.num.min<u64>(p.lo, from_hi), std.num.max<u64>(hi, from_hi), false)
 }
 
 /// Wraps the text for `width` points. Ask for its height to size what `draw` goes in.
@@ -884,7 +906,7 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
             // A press outside the selection selects what it is on first, as the Mac's does.
             let keeps = ev.kind is .Key { .. } || pressed_in(flow, ev.x, ev.y + scroll, lo, hi)
             let (from, to) = if keeps { (anchor, head) } else { word_at(b, flow.under(ev.x, ev.y + scroll)) }
-            return .Menu(AreaMsg { scroll, act: .Menu { anchor: from, head: to } })
+            return .Menu(AreaMsg { scroll: .Some(scroll), act: .Menu { anchor: from, head: to } })
         }
         if look.tabs_on && ev.kind is .Key { key: .Tab, .. } { return .Pass }
         match move ev.kind {
@@ -904,19 +926,22 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
                     else if grip is .Paragraph { whole_para(b, at.at) } else { (at.at, at.at) }
                 say(scroll, .Press { grip, lo: from, hi: to, anchor: from, head: to, up: at.up && grip is .Letter, x: ev.x, y: ev.y, view_h, most })
             }
-            .Move => if a.grip is .None { .Pass } else if a.grip is .Lift {
-                let far = (ev.x - a.px).abs() >= LIFT_FROM || (ev.y - a.py).abs() >= LIFT_FROM
-                if far { say(scroll, .Lift { n: a.presses }) } else { .Take }
-            } else { say(scroll, .Drag { x: ev.x, y: ev.y }) }
-            .Up { .. } => if a.grip is .None { .Pass } else if a.grip is .Lift {
+            .Move => {
+                let .Some(p) = a.press else { return .Pass }
+                if !(p.grip is .Lift) { return say(scroll, .Drag { x: ev.x, y: ev.y }) }
+                if strayed(p.x, p.y, ev.x, ev.y) { say(scroll, .Lift { n: a.presses }) } else { .Take }
+            }
+            .Up { .. } => {
+                let .Some(p) = a.press else { return .Pass }
+                if !(p.grip is .Lift) { return say(scroll, .Settle { anchor, head, up }) }
                 let at = flow.hit(ev.x, ev.y + scroll)
                 say(scroll, .Settle { anchor: at.at, head: at.at, up: at.up })
-            } else { say(scroll, .Settle { anchor, head, up }) }
-            .Cancel => if a.grip is .None { .Pass } else { say(scroll, .Settle { anchor, head, up }) }
+            }
+            .Cancel => if a.press is .None { .Pass } else { say(scroll, .Settle { anchor, head, up }) }
             .Wheel { dy, .. } => {
                 if most <= 0.0 { return .Pass }
                 let to = std.num.min<f32>(std.num.max<f32>(scroll + dy, 0.0), most)
-                if to == scroll { .Take } else { .Send(AreaMsg { scroll: to, act: .Scroll }) }
+                if to == scroll { .Take } else { .Send(AreaMsg { scroll: .Some(to), act: .Scroll }) }
             }
             .Key { key: k, .. } => holding(a, sel, area_answer_key(a, sel, flow, view_h, scroll, most, k, ev.mods))
             .Text { text } => holding(a, sel, say(scroll, .Insert { text: move text }))
@@ -925,7 +950,7 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
             }
             .Paste { text } => if a.composing() { .Take } else { holding(a, sel, say(scroll, .Paste { text: move text })) }
             .Composing { text, caret, from } => holding(a, sel, say(scroll, .Compose { text: move text, from, caret }))
-            .Select { lo: from, hi: to } => if a.composing() { .Take } else { say(scroll, .Caret { anchor: byte_of(b, from), head: byte_of(b, to), up: false, goal: -1.0 }) }
+            .Select { lo: from, hi: to } => if a.composing() { .Take } else { say(scroll, .Caret { anchor: byte_of(b, from), head: byte_of(b, to), up: false }) }
             .Focus => say(scroll, .Focus)
             .Blur => holding(a, sel, say(scroll, .Blur))
             _ => .Pass

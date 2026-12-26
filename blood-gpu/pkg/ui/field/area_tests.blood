@@ -584,7 +584,7 @@ test "deleting, pasting, undoing or composing during a held double or triple cli
             if what == 5u64 { r.ch('x', CMD) }
             if what == 6u64 { r.key(.Enter, SHIFT) }
             // Cut with nothing selected leaves the press alone.
-            assert r.s.a.grip is .None || (what == 5u64 && clicks == 1u64)
+            assert r.s.a.press is .None || (what == 5u64 && clicks == 1u64)
             let kept = r.s.a.text.clone()
             r.input(.Move { x: 5.0, y: 8.0 })
             r.input(.Up { x: 5.0, y: 8.0 })
@@ -931,7 +931,7 @@ test "a press on the selection keeps it until the button is up, and then places 
     let r = rig(TEXT)
     r.at(0, 5)
     r.press(17.0, 8.0)
-    assert r.now() == (0, 5) && r.s.a.grip is .Lift
+    assert r.now() == (0, 5) && r.s.a.press is .Some(p) && p.grip is .Lift
     r.input(.Move { x: 19.0, y: 8.0 })
     assert r.now() == (0, 5) && !r.lifted()
     r.input(.Up { x: 17.0, y: 8.0 })
@@ -946,7 +946,7 @@ test "the selection is dragged by moving, or by holding still" {
     r.at(0, 5)
     r.press(17.0, 8.0)
     r.input(.Move { x: 23.0, y: 8.0 })
-    assert r.lifted() && r.now() == (0, 5) && r.s.a.grip is .None
+    assert r.lifted() && r.now() == (0, 5) && r.s.a.press is .None
     let q = rig(TEXT)
     q.at(0, 5)
     q.press(17.0, 8.0)
