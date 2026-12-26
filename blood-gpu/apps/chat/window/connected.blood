@@ -41,7 +41,7 @@ fn App.project_window(mut app: App) {
     app.state.fresh = window.fresh.input()
     for row in mut app.state.threads { row.input = window.reply(row.id, row.input.worktree, row.input.base) }
 
-    let state = app.state.clone()
+    let state: view chat.window.workspace.ConnectedState = app.state
     let models: Vec<str> = ["Default"]
     for row in state.threads { if !models.contains(row.model) { models.push(row.model.clone()) } }
     models.sort()
@@ -61,7 +61,17 @@ fn App.project_window(mut app: App) {
     app.fresh = state.shown_draft(
         state.fresh, if state.initial_model.is_empty() { "Default" } else { state.initial_model.clone() }, .None
     )
-    app.threads = [state.conversation(row) for row in state.threads]
+    app.threads = if state.directory is .Some(d) {
+        // Looking for each row in the lists would take the square of their number.
+        let (places, entries) = (d.placements(), d.indexes())
+        [
+            state.conversation(
+                row, if entries.get_cloned(row.id) is .Some(i) { d.entries.get_view(i) } else { .None }
+                places.get_view(row.id)
+            )
+            for row in state.threads
+        ]
+    } else { [state.conversation(row, .None, .None) for row in state.threads] }
 }
 
 /// A draft as the composer shows it. Without a project there is nothing to give access to.
@@ -83,14 +93,9 @@ priv fn chat.window.workspace.ConnectedState.shown_draft(
 
 priv fn chat.window.workspace.ConnectedState.conversation(
     s: chat.window.workspace.ConnectedState, row: chat.window.workspace.ConversationRow
+    summary: Option<view chat.sidebar.Entry>, place: Option<view chat.sidebar.Placement>
 ) -> chat.conversation.Conversation {
-    let summary: Option<chat.sidebar.Entry> = if s.directory is .Some(d) && d.entry(row.id) is .Some(e) {
-        .Some(e.to_owned())
-    } else {
-        .None
-    }
-    let place = if s.directory is .Some(d) { d.placement(row.id) } else { chat.sidebar.Placement {} }
-    let open = s.selected == .Some(row.id.clone())
+    let open = s.selected is .Some(id) && id == row.id
     let c = chat.conversation.Conversation {
         id: row.id.clone(), project: s.project.clone(), title: row.title.clone(), age: row.age.clone()
         pinned: row.pinned
@@ -99,17 +104,19 @@ priv fn chat.window.workspace.ConnectedState.conversation(
         work_revision: if open { s.transcript.revision } else { 0 }
         phase: row.status.phase(), needs_review: row.needs_review
         changes: if open { s.changes.clone() } else { chat.changes.Changes {} }
-        section_id: place.section.clone()
+        section_id: if place is .Some(p) { p.section.clone() } else { .None }
     }
+    let position: Option<u64> = if place is .Some(p) { p.position } else { .None }
+    let pinned = place is .Some(p) && p.pinned
     if summary is .Some(entry) {
         c.project = entry.project.clone()
         // The list and the row are read apart. The newer title wins.
         if entry.updated_at >= row.updated_at { c.title = entry.title.clone() }
         c.archived = entry.archived
-        c.pinned = place.pinned
+        c.directory_entry = .Some(entry.to_owned())
+        c.pinned = pinned
     }
-    if c.pinned { c.pinned_position = place.position } else { c.section_position = place.position }
-    c.directory_entry = move summary
+    if c.pinned { c.pinned_position = position } else { c.section_position = position }
     c
 }
 

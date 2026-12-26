@@ -1,0 +1,41 @@
+/// What a window takes in with each snapshot. While an answer is written there is one every 35 ms.
+namespace chat.window
+
+/// The instructions that `f` takes, the least of a few runs. No time, so a busy Mac doesn't change it. Nothing where
+/// they can't be counted.
+priv fn work_of(f: || -> ()) -> Option<u64> {
+    let counter = std.perf.HwCounters.open()
+    defer std.perf.HwCounters.close(move counter)
+    let least: Option<u64> = .None
+    for _ in 0..3u64 {
+        let .Some(before) = counter.read().instructions else { return .None }
+        f()
+        let .Some(after) = counter.read().instructions else { return .None }
+        least = .Some(std.num.min(least ?? std.u64.MAX, after - before))
+    }
+    least
+}
+/// `n` conversations that the sidebar has in a section, in the other order.
+priv fn listed(n: u64) -> chat.window.workspace.ConnectedState {
+    let state = page("")
+    let ids = [chat.ids.ThreadId.new("a-conversation-with-id-$i") for i in 0..n]
+    state.threads = [chat.window.workspace.ConversationRow { id: id.clone(), title: "A", model: "Fast" } for id in ids]
+    ids.reverse()
+    state.directory = .Some(chat.sidebar.Directory {
+        device_id: "", reader_id: "", sections: [chat.sidebar.Section { id: .new("s"), name: "S", members: ids.clone() }]
+        entries: [
+            chat.sidebar.Entry { id: id.clone(), owner_id: "m", host: "h", project: "p", provider: .Other(""), title: "A" }
+            for id in ids
+        ]
+    })
+    state
+}
+
+test "ten times as many conversations are ten times the work for a window" {
+    let app = App.connect(page(""), chat.drafts.WindowDrafts.empty())
+    let (few, many) = (listed(400), listed(4_000))
+    let .Some(small) = work_of({ => let _ = app.apply(few.clone()) }) else { return }
+    let .Some(large) = work_of({ => let _ = app.apply(many.clone()) }) else { return }
+    // Looking for each in all of them would take a hundred times.
+    if large > small * 20 { std.test.fail_msg("400: $small, 4,000: $large") }
+}

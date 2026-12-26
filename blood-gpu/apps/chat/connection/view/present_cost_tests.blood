@@ -1,0 +1,38 @@
+/// What a snapshot costs with many conversations. The list only ever grows, and while an answer is written there is a
+/// snapshot every 35 ms.
+namespace chat.connection.view
+
+/// The instructions that `f` takes, the least of a few runs. No time, so a busy Mac doesn't change it. Nothing where
+/// they can't be counted.
+priv fn work_of(f: || -> ()) -> Option<u64> {
+    let counter = std.perf.HwCounters.open()
+    defer std.perf.HwCounters.close(move counter)
+    let least: Option<u64> = .None
+    for _ in 0..3u64 {
+        let .Some(before) = counter.read().instructions else { return .None }
+        f()
+        let .Some(after) = counter.read().instructions else { return .None }
+        least = .Some(std.num.min(least ?? std.u64.MAX, after - before))
+    }
+    least
+}
+/// `n` conversations of ten accounts that this window doesn't show.
+priv fn elsewhere(n: u64) -> chat.connection.link.Snapshot fails { std.json.Bad } {
+    let w = in_state("completed")?
+    for i in 0..n {
+        let t = w.threads[0].clone()
+        t.thread_id = chat.ids.ThreadId.new("a-conversation-with-id-$i")
+        t.project_id = .Some(.new("another"))
+        t.updated_at = i
+        w.threads.push(t)
+    }
+    w
+}
+
+test "a snapshot of ten times as many conversations is ten times the work" {
+    let (few, many) = (elsewhere(400)?, elsewhere(4_000)?)
+    let .Some(small) = work_of({ => let _ = few.show(open(), 65_000) }) else { return }
+    let .Some(large) = work_of({ => let _ = many.show(open(), 65_000) }) else { return }
+    // Looking for each in all of them would take a hundred times.
+    if large > small * 20 { std.test.fail_msg("400: $small, 4,000: $large") }
+}

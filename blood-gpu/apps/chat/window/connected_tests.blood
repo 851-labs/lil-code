@@ -84,3 +84,15 @@ test "a reply can be typed while an account is checked" {
     let _ = app.apply(state)
     assert app.draft().text == "Reply"
 }
+
+test "a conversation that is pinned and in two sections is where the sidebar shows it first" {
+    let members: Vec<chat.ids.ThreadId> = [.new("x"), .new("both")]
+    let d = chat.sidebar.Directory {
+        device_id: "", reader_id: "", pinned: [.new("top"), .new("both")]
+        sections: [chat.sidebar.Section { id: .new(id), name: id.clone(), members: members.clone() } for id in ["a", "b"]]
+    }
+    let places = d.placements()
+    assert places.get_view(.new("both")) is .Some(p) && p.pinned && p.section is .None && p.position == .Some(1)
+    assert places.get_view(.new("x")) is .Some(p) && p.section == .Some(.new("a")) && p.position == .Some(0)
+    assert places.get_view(.new("other")) is .None
+}

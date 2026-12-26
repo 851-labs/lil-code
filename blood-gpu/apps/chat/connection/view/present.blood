@@ -48,13 +48,31 @@ pub fn chat.connection.link.Snapshot.show(
         s.project_available = w.phase is .Ready && w.can_use(p)
         s.project_binding = w.binding(project)
     } else { s.project_available = project is .None }
+    let places: Map<chat.ids.AccountId, u64> = Map.new()
+    for i in 0..w.accounts.len() { places.insert(w.accounts[i].account_id.clone(), i) }
+    let elsewhere = false
     for t in w.threads {
-        let hidden = t.archived && scope.selected != .Some(t.thread_id.clone())
+        let hidden = t.archived && !(scope.selected is .Some(id) && id == t.thread_id)
         let here = t.owner_id == w.device_id && t.project_id == project
         let ours = t.account_id == account && t.agent == agent
-        if !hidden && here && ours { s.threads.push(w.row(t, subscription, now)) }
+        if !hidden && here && ours {
+            s.threads.push(w.row(t, subscription, now))
+        } else {
+            elsewhere = true
+            let owner = if t.account_id is .Some(id) && places.get_cloned(id) is .Some(i) { s.accounts[i].clone() } else {
+                chat.window.workspace.ConnectedAccount {
+                    id: t.account_id.clone() ?? chat.ids.AccountId {}, name: "Unavailable account"
+                    provider: chat.accounts.Provider.from_agent(t.agent)
+                }
+            }
+            s.threads.push(row_elsewhere(t, owner, now))
+        }
     }
-    w.add_elsewhere(mut s, now)
+    if elsewhere {
+        s.threads.sort_by() { a, b =>
+            if a.updated_at == b.updated_at { a.id.text.cmp(b.id.text) } else { b.updated_at.cmp(a.updated_at) }
+        }
+    }
     // Never turn the draft of a missing conversation into a new prompt.
     if scope.selected is .Some(open) && s.threads.find_index({ r => r.id == open }) is .None {
         // The front is always there.
@@ -76,31 +94,16 @@ priv fn chat.connection.link.Snapshot.branch_choices(
     out
 }
 
-/// Conversations of other projects and accounts: only a title and a destination. Selecting one
-/// moves the window there.
-priv fn chat.connection.link.Snapshot.add_elsewhere(
-    w: chat.connection.link.Snapshot, mut s: chat.window.workspace.ConnectedState, now: u64
-) {
-    let here = s.threads.len()
-    for t in w.threads {
-        if s.threads.find_index({ r => r.id == t.thread_id }) is .Some(_) { continue }
-        let owner = if t.account_id is .Some(id) && w.account(id) is .Some(a) { w.connected(a) } else {
-            chat.window.workspace.ConnectedAccount {
-                id: t.account_id.clone() ?? chat.ids.AccountId {}, name: "Unavailable account"
-                provider: chat.accounts.Provider.from_agent(t.agent)
-            }
-        }
-        s.threads.push(chat.window.workspace.ConversationRow {
-            id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned
-            age: age(t.updated_at, now)
-            updated_at: t.updated_at, owner: .Some(owner), needs_review: t.state() is .Waiting
-            input: chat.drafts.Input { worktree: t.location.checkout() is .NewWorktree }
-            status: if t.state() is .Running | .Stopping { .Working } else { .Idle }
-        })
-    }
-    if s.threads.len() == here { return }
-    s.threads.sort_by() { a, b =>
-        if a.updated_at == b.updated_at { a.id.text.cmp(b.id.text) } else { b.updated_at.cmp(a.updated_at) }
+/// A conversation of another project or account: only a title and a destination. Selecting it moves the window there.
+priv fn row_elsewhere(
+    t: chat.protocol.Thread, move owner: chat.window.workspace.ConnectedAccount, now: u64
+) -> chat.window.workspace.ConversationRow {
+    chat.window.workspace.ConversationRow {
+        id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned
+        age: age(t.updated_at, now)
+        updated_at: t.updated_at, owner: .Some(owner), needs_review: t.state() is .Waiting
+        input: chat.drafts.Input { worktree: t.location.checkout() is .NewWorktree }
+        status: if t.state() is .Running | .Stopping { .Working } else { .Idle }
     }
 }
 

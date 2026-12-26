@@ -69,13 +69,25 @@ pub struct Placement {
     pub pinned: bool = false, pub section: Option<chat.ids.SectionId> = .None, pub position: Option<u64> = .None
 }
 
-/// A pinned conversation shows only there, whichever section it's in.
-pub fn Directory.placement(d: Directory, id: chat.ids.ThreadId) -> Placement {
-    if d.pinned.find_index({ p => p == id }) is .Some(i) { return Placement { pinned: true, position: .Some(i) } }
-    for section in d.sections {
-        if section.members.find_index({ m => m == id }) is .Some(i) {
-            return Placement { section: .Some(section.id.clone()), position: .Some(i) }
+/// Where all of them are. A pinned conversation shows only there, whichever section it's in, and one that is in none of
+/// them isn't here.
+pub fn Directory.placements(d: Directory) -> Map<chat.ids.ThreadId, Placement> {
+    let out: Map<chat.ids.ThreadId, Placement> = Map.new()
+    for i in 0..d.pinned.len() {
+        if out.contains(d.pinned[i]) { continue }
+        out.insert(d.pinned[i].clone(), Placement { pinned: true, position: .Some(i) })
+    }
+    for s in d.sections {
+        for i in 0..s.members.len() {
+            if out.contains(s.members[i]) { continue }
+            out.insert(s.members[i].clone(), Placement { section: .Some(s.id.clone()), position: .Some(i) })
         }
     }
-    Placement {}
+    out
+}
+/// Where each conversation is in `entries`.
+pub fn Directory.indexes(d: Directory) -> Map<chat.ids.ThreadId, u64> {
+    let out: Map<chat.ids.ThreadId, u64> = Map.new()
+    for i in 0..d.entries.len() { if !out.contains(d.entries[i].id) { out.insert(d.entries[i].id.clone(), i) } }
+    out
 }
