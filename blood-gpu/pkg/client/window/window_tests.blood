@@ -360,6 +360,75 @@ test "a question closed without an answer gives the keyboard back to its card" {
     assert !d.page.one.window.slots.talk.sheet.is_open() && d.scene.eph.focus == card
 }
 
+/// One window with its sheets in the same root, as the Mac's has them.
+struct Whole { one: client.demo.Demo }
+impl ui.App<client.demo.Msg> for Whole {
+    fn draw(s: Whole, mut v: ui.View<client.demo.Msg>) {
+        let p = kit.palette(false)
+        v.stack("root", ui.Box { w: .Fixed(W), h: .Fixed(H) }) { mut v =>
+            s.one.draw(p, W, H, mut v)
+            s.one.draw_over(p, mut v)
+        }
+    }
+    fn on(mut s: Whole, msg: client.demo.Msg, mut cmds: ui.Cmds<client.demo.Msg>) {
+        let _ = s.one.on(msg.clone(), mut cmds)
+    }
+}
+
+test "behind the preview of a file or an image nothing scrolls, searches or answers a shortcut" {
+    let image = model.conversation.ViewedImage { id: "i", name: "Study", width: 600, height: 400 }
+    for picture in [false, true] {
+        let d = kit.testing.Desk.open(W, H, Whole { one: client.demo.Demo.of(client.samples.mock(), 100) })
+        for i in 0..d.page.one.window.work.app.threads.len() {
+            if d.page.one.window.work.app.threads[i].id.text != "sidebar-shortcuts" { continue }
+            for n in 0..12 { let _ = d.page.one.window.work.app.threads[i].add(.Prompt("Message $n")) }
+        }
+        d.say(.Window(.Select(.new("sidebar-shortcuts"))))
+        d.frames(60)
+        let list = d.page.one.window.sidebar.list.focus_id()
+        d.send(.Focus { id: list })
+        d.key(.Down)
+        d.key(.Up)
+        assert d.scene.eph.focus == list
+        // All of it moves while nothing covers it.
+        assert d.page.one.window.slots.talk.view.following()
+        d.send(.Wheel { x: W / 2.0, y: 200.0, dy: -200.0, dx: 0.0 })
+        d.send(.Wheel { x: 60.0, y: 300.0, dy: 60.0, dx: 0.0 })
+        d.frames(40)
+        assert !d.page.one.window.slots.talk.view.following()
+        assert d.page.one.window.sidebar.list.offset(d.scene.now_ns) > 0.0
+        d.send(.Wheel { x: W / 2.0, y: 200.0, dy: 900.0, dx: 0.0 })
+        d.frames(40)
+        assert d.page.one.window.slots.talk.view.following()
+        let talk = d.page.one.window.slots.talk
+        let file = client.transcript.Sheet.file("a.md", "Words\n\n".repeat(200))
+        talk.open_sheet(if picture { .Picture(image.clone()) } else { move file })
+        d.page.one.window.slots.talk = talk
+        d.redraw()
+        d.frames(60)
+        assert d.focus().starts_with("Done")
+        let chosen = d.page.one.window.sidebar.selected.clone()
+        let side = d.page.one.window.sidebar.list.offset(d.scene.now_ns)
+        let threads = d.page.one.window.work.app.threads.len()
+        for key in [ui.KeyIn.Down, .Up, .PageDown, .PageUp, .End, .Home] { d.key(key) }
+        d.kind("c")
+        let letters: Vec<u32> = ['n', '[', ']', '1', '2']
+        for ch in letters { d.key(.Char { ch }, ui.Mods { cmd: true }) }
+        for (x, y) in [(60.0f32, 300.0f32), (W / 2.0, 20.0), (W / 2.0, H / 2.0)] {
+            for dy in [200.0f32, -200.0] {
+                d.send(.Wheel { x, y, dy, dx: 0.0 })
+                d.frames(40)
+                assert d.page.one.window.sidebar.list.offset(d.scene.now_ns) == side
+                assert d.page.one.window.slots.talk.view.following()
+            }
+        }
+        assert d.page.one.window.slots.talk.sheet.is_open() && d.page.one.window.sidebar.selected == chosen
+        assert d.page.one.window.work.app.threads.len() == threads
+        d.key(.Escape)
+        assert !d.page.one.window.slots.talk.sheet.is_open()
+    }
+}
+
 /// Rests the pointer there until a hint has come or gone.
 fn point(mut d: kit.testing.Desk<Page, PageMsg>, x: f32, y: f32) {
     d.send(.Move { x, y })

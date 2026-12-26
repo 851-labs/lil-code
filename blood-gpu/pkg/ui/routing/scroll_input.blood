@@ -277,8 +277,20 @@ fn on_pan<Msg>(mut w: ui.Scene<Msg>, x: f32, y: f32, dy: f32) -> FrameKind {
     paints(moved)
 }
 
+/// Whether a sheet covers node `i`, so that keys don't reach it, as a wheel over the sheet's backdrop doesn't. A view
+/// that the sheet itself is in, or that goes on past the window's edge, isn't covered whole and counts too.
+@budget(max_heap_allocs: 0)
+priv fn behind_sheet<Msg>(w: ui.Scene<Msg>, i: u64) -> bool {
+    let d = w.slab.v.decl
+    let shown = w.slab.shown
+    if !d.has_overlay || i >= shown.style.len() { return false }
+    if w.routing.displayed.top_modal is .Some(top) && (i < top.to_u64() || !shown.style[i].overlay) { return true }
+    focus_occluded(d, shown, d.id[i])
+}
+
 /// The view that keys scroll along `axis`: the innermost around the focused control or the view
-/// moved last that has anything to scroll that way, else the largest in the window.
+/// moved last that has anything to scroll that way, else the largest in the window. With a sheet open, only
+/// what is in the sheet or over it.
 @budget(max_heap_allocs: 0)
 fn key_scroll<Msg>(w: ui.Scene<Msg>, axis: ScrollAxis) -> ui.Id {
     let d = w.slab.v.decl
@@ -288,14 +300,21 @@ fn key_scroll<Msg>(w: ui.Scene<Msg>, axis: ScrollAxis) -> ui.Id {
         loop (p: u32 = node) {
             if p == ui.NO_NODE { break }
             let i = p.to_u64()
-            if d.kind[i] is .Scroll && reach(w, d.id[i], axis) is .Some((most, _)) && most > 0.0 { return d.id[i] }
+            if d.kind[i] is .Scroll && reach(w, d.id[i], axis) is .Some((most, _)) && most > 0.0 && !behind_sheet(w, i) {
+                return d.id[i]
+            }
             continue(d.parent[i])
         }
     }
     let best = ui.Id.none()
     let size: f32 = 0.0
     for i in 0..d.len() {
-        if d.kind[i] is .Scroll && reach(w, d.id[i], axis) is .Some((most, view)) && most > 0.0 && view > size { best = d.id[i]; size = view }
+        if !(d.kind[i] is .Scroll) { continue }
+        let .Some((most, view)) = reach(w, d.id[i], axis) else { continue }
+        if most > 0.0 && view > size && !behind_sheet(w, i) {
+            best = d.id[i]
+            size = view
+        }
     }
     best
 }

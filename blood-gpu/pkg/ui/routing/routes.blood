@@ -526,8 +526,9 @@ fn Routing.prepare_at(mut r: Routing, mut latch: ui.authority.DisplayedLatch, m:
     } else {
         Option<u32>.None
     }
+    // Without shortcuts too: `key_scroll` reads it.
+    if r.current is .Some(_) { r.staged.top_modal = top_modal }
     if r.current is .Some(_) && d.keys.len() > 0 && aligned {
-        r.staged.top_modal = top_modal
         for k in d.keys {
             let is_owned = !k.owner.is_none()
             let ref_id = if is_owned { k.owner } else { k.scope }
