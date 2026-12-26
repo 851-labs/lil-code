@@ -214,6 +214,14 @@ pub const THREAD_FORK: Method<ForkThread, HistoryReceipt> = Method::mutation(
     || json!({"requestId": "fork-1", "threadId": "t1", "turnId": "u1"}),
 );
 
+/// Read the visible workspace and its event cursor.
+pub const WORKSPACE_READ: Method<crate::Empty, crate::Workspace> = Method::query(
+    "workspace.read",
+    Scoped(Scope::Read),
+    "Read projects, accounts, agents, all conversations and shared layout at one cursor",
+    || json!({}),
+);
+
 pub const THREAD_LIST: Method<ThreadsQuery, Threads> = Method::query(
     "thread.list",
     Scoped(Scope::Read),

@@ -116,6 +116,7 @@ impl Registry {
             .map(|m| m.entry.clone());
         if let Some(entry) = pending {
             interaction::save(db, &entry)?;
+            db.checkpointed(&entry.entry_id);
         }
         Ok(())
     }
@@ -173,17 +174,19 @@ impl App {
             let offset = body.text.len() as u64;
             body.text.push_str(part);
             message.dirty = true;
+            let delta = TextDelta {
+                thread_id: entry.thread_id.clone(),
+                turn_id: entry.turn_id.clone(),
+                entry_id: entry.entry_id.clone(),
+                position: entry.position,
+                offset,
+                text: part.into(),
+            };
+            self.journal.text(thread, delta.clone(), body.phase);
             self.notify(Change::Thread {
                 project: thread.project_id.clone(),
                 account: thread.account_id.clone(),
-                text: Some(Arc::new(TextDelta {
-                    thread_id: entry.thread_id.clone(),
-                    turn_id: entry.turn_id.clone(),
-                    entry_id: entry.entry_id.clone(),
-                    position: entry.position,
-                    offset,
-                    text: part.into(),
-                })),
+                text: Some(Arc::new(delta)),
             });
             text = rest;
         }

@@ -67,12 +67,18 @@ fn v1_conversation_methods_retain_access_inputs_and_result_fields() {
             "method inputSchema resultSchema example",
         ),
         ("project.list", "read", "", "projects"),
+        (
+            "workspace.read",
+            "read",
+            "",
+            "cursor projects accounts agents threads",
+        ),
         ("thread.list", "read", "", "threads"),
         (
             "thread.read",
             "read",
             "threadId",
-            "seq thread turns entries pending",
+            "cursor seq thread turns entries pending",
         ),
         ("thread.start", "run", "requestId prompt", "threadId turnId"),
         (

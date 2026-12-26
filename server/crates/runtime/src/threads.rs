@@ -14,7 +14,7 @@ mod start;
 mod views;
 
 pub(crate) use start::{PreparedTurn, Turns};
-pub(crate) use views::review;
+pub(crate) use views::{pending_question, review, view};
 
 use crate::{
     Change,

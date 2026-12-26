@@ -42,6 +42,8 @@ impl Db {
             conn,
             key,
             profile,
+            observer: None,
+            writes: Default::default(),
             _lock: lock,
         })
     }

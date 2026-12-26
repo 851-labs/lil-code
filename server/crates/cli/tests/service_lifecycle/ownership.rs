@@ -237,7 +237,7 @@ async fn pending_approval_outlives_the_starting_client_and_the_receipt_survives_
         "approvalId":waiting["pending"][0]["approvalId"]
     });
     let denial = service.api("approval.respond", decision.clone()).await;
-    let completed = snapshot(&service, &receipt, "completed").await;
+    let mut completed = snapshot(&service, &receipt, "completed").await;
     service.cleanup().await;
     service.restart().await;
     let replayed = service.api("thread.start", start).await;
@@ -246,6 +246,9 @@ async fn pending_approval_outlives_the_starting_client_and_the_receipt_survives_
     service.cleanup().await;
     assert_eq!(replayed, receipt);
     assert_eq!(answer, denial);
+    assert!(after["cursor"].is_string() && completed["cursor"].is_string());
+    assert_ne!(after["cursor"], completed["cursor"]);
+    completed["cursor"] = after["cursor"].clone();
     assert_eq!(after, completed);
     assert_eq!(after["turns"].as_array().unwrap().len(), 1);
 }

@@ -35,6 +35,7 @@ impl Db {
                 params![key.name(), id, body.as_str()],
             )
             .safe()?;
+        self.prompt_changed(key.name(), id);
         Ok(())
     }
 
@@ -47,6 +48,7 @@ impl Db {
                 params![key.name(), id, body.as_str()],
             )
             .safe()?;
+        self.prompt_changed(key.name(), id);
         Ok(())
     }
 
@@ -77,25 +79,29 @@ impl Db {
                 [key.name(), id],
             )
             .safe()?;
+        self.prompt_changed(key.name(), id);
         Ok(())
     }
 
     /// Approval and question decisions belong to one live turn. Cancel and
     /// completion discard both the pending request and any unconsumed answer.
     pub fn clear_prompts(&self, turn_id: &str) -> Result<()> {
-        self.conn
-            .execute(
-                "DELETE FROM private
-                 WHERE kind IN (?,?,?,?) AND id=?",
-                [
-                    kinds::APPROVAL.name(),
-                    kinds::DECISION.name(),
-                    kinds::QUESTION.name(),
-                    kinds::ANSWER.name(),
-                    turn_id,
-                ],
-            )
+        let mut stmt = self
+            .conn
+            .prepare_cached("DELETE FROM private WHERE kind IN (?,?,?,?) AND id=? RETURNING kind")
             .safe()?;
+        let mut rows = stmt
+            .query([
+                kinds::APPROVAL.name(),
+                kinds::DECISION.name(),
+                kinds::QUESTION.name(),
+                kinds::ANSWER.name(),
+                turn_id,
+            ])
+            .safe()?;
+        while let Some(row) = rows.next().safe()? {
+            self.prompt_changed(&row.get::<_, String>(0).safe()?, turn_id);
+        }
         Ok(())
     }
 

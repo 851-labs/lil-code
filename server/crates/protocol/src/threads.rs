@@ -276,6 +276,8 @@ pub struct Threads {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 #[schemars(description = "")]
 pub struct Snapshot {
+    /// Opaque position to follow with /v1/events?after=.
+    pub cursor: String,
     /// Local record sequence. Not a cursor for replaying events.
     pub seq: i64,
     pub thread: Thread,

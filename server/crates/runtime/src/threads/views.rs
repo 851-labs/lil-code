@@ -14,7 +14,7 @@ use miso_protocol::{
 };
 use miso_store::kinds;
 
-fn view(db: &Db, mut thread: Thread) -> Result<Thread> {
+pub(crate) fn view(db: &Db, mut thread: Thread) -> Result<Thread> {
     if thread.access != Access::None && thread.project_id.is_some() && thread.owner_id == db.id() {
         thread.path = db
             .checkout_path(&thread.thread_id)?
@@ -30,6 +30,16 @@ fn view(db: &Db, mut thread: Thread) -> Result<Thread> {
         thread.title = title;
     }
     Ok(thread)
+}
+
+pub(crate) fn pending_question(
+    db: &Db,
+    thread: &Thread,
+) -> Result<Option<miso_protocol::Question>> {
+    if thread.owner_id != db.id() || thread.status != miso_protocol::Status::Waiting {
+        return Ok(None);
+    }
+    super::interaction::pending(db, &thread.thread_id, &thread.turn_id)
 }
 
 impl super::Scope<'_> {
@@ -86,11 +96,7 @@ impl super::Scope<'_> {
         })
     }
 
-    pub(crate) fn snapshot(
-        &self,
-        live: &crate::live::Registry,
-        input: ThreadQuery,
-    ) -> Result<Snapshot> {
+    pub(crate) fn snapshot(&self, app: &crate::App, input: ThreadQuery) -> Result<Snapshot> {
         let thread = view(self.db, self.thread(&input.thread_id)?)?;
         let limit = input.limit.unwrap_or(20);
         if !(1..=100).contains(&limit) {
@@ -100,7 +106,7 @@ impl super::Scope<'_> {
         if thread.status.active()
             && thread.owner_id == self.db.id()
             && page.turns.iter().any(|turn| turn.turn_id == thread.turn_id)
-            && let Some(entry) = live.current(&thread)
+            && let Some(entry) = app.live.current(&thread)
         {
             if let Some(saved) = page
                 .entries
@@ -115,13 +121,9 @@ impl super::Scope<'_> {
         }
         super::attachments::resolve_history(self.db, &thread, &mut page.entries)?;
         let pending = pending(self.db, &thread)?.into_iter().collect();
-        let question =
-            if thread.owner_id == self.db.id() && thread.status == miso_protocol::Status::Waiting {
-                super::interaction::pending(self.db, &thread.thread_id, &thread.turn_id)?
-            } else {
-                None
-            };
+        let question = pending_question(self.db, &thread)?;
         Ok(Snapshot {
+            cursor: app.journal.cursor(),
             question,
             seq: self.db.revision()?,
             thread,

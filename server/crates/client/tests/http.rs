@@ -335,3 +335,36 @@ async fn ignoring_additions_preserves_duplicate_field_and_trailing_data_checks()
         server.await.unwrap();
     }
 }
+
+#[tokio::test]
+async fn changes_discard_partial_groups_at_eof_or_reset() {
+    use miso_client::ChangeBatch;
+    let first = "event: removed\ndata: {\"cursor\":\"one\",\"type\":\"removed\",\"kind\":\"thread\",\"id\":\"old\"}\n\n";
+    let last = "event: removed\ndata: {\"cursor\":\"one\",\"type\":\"removed\",\"kind\":\"account\",\"id\":\"gone\"}\nid: one\n\n";
+    for tail in ["", "event: reset\ndata: {\"type\":\"reset\"}\n\n", last] {
+        let (client, server) = peer(
+            "200 OK",
+            "Content-Type: text/event-stream\r\n",
+            &format!("{first}{tail}"),
+        )
+        .await;
+        let mut changes = client.events_after("start").await.unwrap();
+        match changes.next().await.unwrap() {
+            Some(ChangeBatch::Reset) => assert!(tail.contains("reset")),
+            Some(ChangeBatch::Saved { cursor, changes }) => {
+                assert_eq!(tail, last);
+                assert_eq!(cursor, "one");
+                assert_eq!(changes.len(), 2);
+            }
+            None => assert!(tail.is_empty()),
+        }
+        assert!(changes.next().await.unwrap().is_none());
+        assert!(
+            server
+                .await
+                .unwrap()
+                .0
+                .starts_with("GET /v1/events?after=start HTTP/")
+        );
+    }
+}

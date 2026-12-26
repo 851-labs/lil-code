@@ -25,6 +25,9 @@ impl Db {
                 [agent, account],
             )
             .safe()?;
+        self.changed(|writes| {
+            writes.accounts.insert(account.into());
+        });
         Ok(())
     }
 
@@ -36,6 +39,9 @@ impl Db {
                 [agent, account],
             )
             .safe()?;
+        self.changed(|writes| {
+            writes.accounts.insert(account.into());
+        });
         Ok(())
     }
 

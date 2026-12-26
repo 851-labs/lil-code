@@ -290,9 +290,13 @@ def http_pair(client, server, revision=None, other_device=None):
         else:
             with isolated_server(server, profile, passphrase) as (url, owner):
                 call = commands(server, url, owner)
-                assert history(call, reader, project_id) == original, "Profile changed on reopen"
+                reopened = history(call, reader, project_id)
+                for saved, current in zip(original["snapshots"], reopened["snapshots"]):
+                    assert current["cursor"] != saved["cursor"]
+                    saved["cursor"] = current["cursor"]
+                assert reopened == original, "Profile changed on reopen"
                 replay(call, reader, requests)
-                assert history(call, reader, project_id) == original, "Replay changed history"
+                assert history(call, reader, project_id) == reopened, "Replay changed history"
         catalog = {name: (methods[name]["grant"], methods[name]["mutation"]) for name in SHARED}
         return catalog, hello["deviceId"]
 

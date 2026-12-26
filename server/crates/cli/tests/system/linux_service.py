@@ -173,7 +173,9 @@ def main():
             for _ in range(4):
                 cli("restart")
                 assert healthy() == identity
-            assert api("thread.read", threadId=receipt["threadId"]) == history
+            reopened = api("thread.read", threadId=receipt["threadId"])
+            assert reopened.pop("cursor") != history.pop("cursor")
+            assert reopened == history
             check_providers()
             cli("upgrade", "--artifact", binary, "--sha256", "0" * 64, fail=True)
             assert json.loads(cli("status"))["healthy"]

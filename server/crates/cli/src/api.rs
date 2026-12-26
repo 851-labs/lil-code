@@ -46,11 +46,14 @@ pub(crate) enum Api {
         #[arg(default_value = "{}")]
         params: String,
     },
-    /// Stream refresh notifications as server-sent events
+    /// Stream changes or refresh notifications as server-sent events
     Events {
         /// Stream new message text in place of refresh hints for that text
         #[arg(long)]
         text: bool,
+        /// Follow changes after a workspace.read or thread.read cursor
+        #[arg(long, value_name = "CURSOR", conflicts_with = "text")]
+        after: Option<String>,
     },
 }
 
@@ -112,8 +115,11 @@ impl Api {
                 let result = client.call(&method, &input).await?;
                 print_json(&result, false)
             }
-            Self::Events { text } => {
-                let mut stream = client.event_bytes(text).await?;
+            Self::Events { text, after } => {
+                let mut stream = match after {
+                    Some(cursor) => client.change_bytes(&cursor).await?,
+                    None => client.event_bytes(text).await?,
+                };
                 while let Some(chunk) = stream.next_chunk().await? {
                     let mut out = io::stdout().lock();
                     out.write_all(&chunk)?;

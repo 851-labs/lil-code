@@ -12,6 +12,7 @@
 )]
 
 mod accounts;
+mod changes;
 mod checkouts;
 mod clients;
 mod conversations;
@@ -31,6 +32,7 @@ mod tasks;
 #[doc(hidden)]
 pub mod testing;
 
+pub use changes::{Observer, Removal, Writes};
 pub use checkouts::ThreadBinding;
 pub use history::HistoryPage;
 pub use receipts::{Lookup, ReceiptKey};
@@ -45,6 +47,8 @@ use std::path::{Path, PathBuf};
 /// Serialize access externally and release the guard before awaiting I/O.
 pub struct Db {
     conn: Connection,
+    observer: Option<std::sync::Arc<dyn Observer>>,
+    writes: std::cell::RefCell<Writes>,
     profile: PathBuf,
     key: SecretKey,
     // Drop after SQLite closes so another server cannot unlock mid-shutdown.
@@ -60,19 +64,26 @@ impl Db {
     /// Begin a transaction on this connection. All operations through this
     /// handle participate until commit or rollback. SQLite rejects nesting.
     pub fn transaction(&self) -> Result<Transaction<'_>> {
-        self.conn.unchecked_transaction().map(Transaction).safe()
+        let tx = self.conn.unchecked_transaction().safe()?;
+        self.writes.take();
+        Ok(Transaction(tx, self))
     }
 }
 
 /// Control a transaction without access to the underlying SQL connection.
 /// Dropping the guard rolls back the transaction.
 #[must_use = "a dropped transaction rolls back all its writes"]
-pub struct Transaction<'db>(rusqlite::Transaction<'db>);
+pub struct Transaction<'db>(rusqlite::Transaction<'db>, &'db Db);
 
 impl Transaction<'_> {
     /// Make all writes durable before notifying observers.
     pub fn commit(self) -> Result<()> {
-        self.0.commit().safe()
+        let writes = self.1.writes.take();
+        self.0.commit().safe()?;
+        if let Some(observer) = &self.1.observer {
+            observer.committed(self.1, writes);
+        }
+        Ok(())
     }
 
     /// Discard all writes and report rollback failures.

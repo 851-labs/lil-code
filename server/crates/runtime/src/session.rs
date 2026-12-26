@@ -2,6 +2,7 @@
 //! Only a runtime handle owns the profile lifetime. A subscription cannot
 //! accidentally keep the profile open after the last handle is dropped.
 
+use crate::journal::{Frame, Next, Position};
 use crate::{App, Change, Error, Result, api};
 use miso_protocol::{Grant, Refresh, TextDelta};
 use serde_json::Value;
@@ -48,16 +49,65 @@ impl Runtime {
     /// the first read and registration. Reconnects start a fresh subscription.
     pub async fn subscribe(&self, token: &str) -> Result<Subscription> {
         let events = self.app.bus.subscribe();
-        let hash = *blake3::hash(token.as_bytes()).as_bytes();
-        let (grant, authority) = reader(self.app.clone(), hash).await?;
         Ok(Subscription {
-            app: Arc::downgrade(&self.app),
-            shutdown: self.app.shutdown.clone(),
-            hash,
-            grant,
-            authority,
+            reader: Reader::new(&self.app, token).await?,
             events,
         })
+    }
+
+    /// Follow a workspace.read or thread.read cursor. Resume only from the
+    /// last frame with an ID. A reset requires a fresh snapshot.
+    pub async fn changes(&self, token: &str, after: &str) -> Result<Changes> {
+        let wake = self.app.journal.subscribe();
+        let reader = Reader::new(&self.app, token).await?;
+        Ok(Changes {
+            reader,
+            wake,
+            position: Some(self.app.journal.position(after)),
+        })
+    }
+}
+
+/// Replay and then follow whole commits without retaining the profile.
+pub struct Changes {
+    reader: Reader,
+    wake: tokio::sync::watch::Receiver<()>,
+    position: Option<Position>,
+}
+
+impl Changes {
+    /// Wait for the next permitted frame. A reset, revocation or shutdown
+    /// closes this subscription.
+    pub async fn next(&mut self) -> Option<Frame> {
+        loop {
+            let mut position = self.position?;
+            let next = {
+                let app = self.reader.current().await?;
+                let next = app.journal.next(&mut position, &self.reader.grant);
+                // A revocation that raced the scan also fences queued frames.
+                if self.reader.generation != app.journal.generation() {
+                    continue;
+                }
+                self.position = Some(position);
+                next
+            };
+            match next {
+                Next::Event(frame) => return Some(frame),
+                Next::Reset => {
+                    self.position = None;
+                    return Some(Frame {
+                        name: "reset",
+                        data: r#"{"type":"reset"}"#.into(),
+                        id: None,
+                    });
+                }
+                Next::Wait => tokio::select! {
+                    biased;
+                    _ = self.reader.shutdown.cancelled() => return None,
+                    changed = self.wake.changed() => changed.ok()?,
+                },
+            }
+        }
     }
 }
 
@@ -72,12 +122,38 @@ pub enum Update {
 /// Change hints scoped to a single authenticated client. Re-read the affected
 /// snapshots after each hint. A missing project ID means refresh all visible state.
 pub struct Subscription {
+    reader: Reader,
+    events: Receiver<Change>,
+}
+
+struct Reader {
     app: Weak<App>,
     shutdown: CancellationToken,
     hash: [u8; 32],
     grant: Grant,
-    authority: u64,
-    events: Receiver<Change>,
+    generation: u64,
+}
+
+impl Reader {
+    async fn new(app: &Arc<App>, token: &str) -> Result<Self> {
+        let hash = *blake3::hash(token.as_bytes()).as_bytes();
+        let (grant, generation) = reader(app.clone(), hash).await?;
+        Ok(Self {
+            app: Arc::downgrade(app),
+            shutdown: app.shutdown.clone(),
+            hash,
+            grant,
+            generation,
+        })
+    }
+
+    async fn current(&mut self) -> Option<Arc<App>> {
+        let app = self.app.upgrade()?;
+        while self.generation != app.journal.generation() {
+            (self.grant, self.generation) = reader(app.clone(), self.hash).await.ok()?;
+        }
+        (!self.shutdown.is_cancelled()).then_some(app)
+    }
 }
 
 async fn reader(app: Arc<App>, hash: [u8; 32]) -> Result<(Grant, u64)> {
@@ -87,7 +163,7 @@ async fn reader(app: Arc<App>, hash: [u8; 32]) -> Result<(Grant, u64)> {
         if !grant.allows("read") {
             return Err(Error::forbidden());
         }
-        Ok((grant, app.authority()))
+        Ok((grant, app.journal.generation()))
     })
     .await
     .map_err(|_| Error::internal())?
@@ -112,20 +188,11 @@ impl Subscription {
         loop {
             let event = tokio::select! {
                 biased;
-                _ = self.shutdown.cancelled() => return None,
+                _ = self.reader.shutdown.cancelled() => return None,
                 event = self.events.recv() => event,
             };
-            // Check the current generation even for queued events. A lagging
-            // or cancelled receive may have missed the Access notification.
-            let app = self.app.upgrade()?;
-            // Only text uses the cached grant. Its publisher takes the
-            // same profile lock that revoke holds through the version bump.
-            if !matches!(event, Ok(Change::Thread { text: Some(_), .. }))
-                || self.authority != app.authority()
-            {
-                (self.grant, self.authority) = reader(app, self.hash).await.ok()?;
-            }
-            let grant = &self.grant;
+            self.reader.current().await?;
+            let grant = &self.reader.grant;
             let (project_id, text) = match event {
                 Ok(Change::Project(id)) if grant.permits(&id) => (Some(id), None),
                 Ok(Change::Thread {

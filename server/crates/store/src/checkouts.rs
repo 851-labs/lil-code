@@ -100,6 +100,9 @@ impl Db {
                 ],
             )
             .safe()?;
+        self.changed(|writes| {
+            writes.projects.insert(project.into());
+        });
         Ok(())
     }
 
@@ -172,6 +175,9 @@ impl Db {
                 params![thread, path_text(path)?, source, identity],
             )
             .safe()?;
+        self.changed(|writes| {
+            writes.threads.insert(thread.into());
+        });
         Ok(())
     }
 
@@ -199,6 +205,9 @@ impl Db {
         if changed == 0 {
             return Err(Error::internal());
         }
+        self.changed(|writes| {
+            writes.threads.insert(thread.into());
+        });
         Ok(())
     }
 
@@ -235,6 +244,9 @@ impl Db {
                 [thread],
             )
             .safe()?;
+        self.changed(|writes| {
+            writes.threads.insert(thread.into());
+        });
         Ok(())
     }
 

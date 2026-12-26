@@ -146,6 +146,23 @@ fn every_registered_method_has_a_lossless_deterministic_operation() {
     );
     let stream = &events["responses"]["200"];
     assert!(stream["content"]["text/event-stream"].is_object());
+    let after = &events["parameters"][1];
+    assert_eq!(after["name"], "after");
+    assert_eq!(after["in"], "query");
+    assert_eq!(after["schema"]["type"], "string");
+    let replay = &stream["x-miso-after-events"];
+    for kind in [
+        "text", "entry", "thread", "turn", "approval", "question", "project", "account", "sidebar",
+        "removed",
+    ] {
+        assert_eq!(
+            replay[kind]["allOf"][1]["properties"]["type"]["const"],
+            kind
+        );
+    }
+    let changes = resolve(&doc, &replay["entry"]["allOf"][0]);
+    assert_eq!(changes["properties"]["cursor"]["type"], "string");
+    assert!(resolve(&doc, &replay["reset"]).is_object());
     let data = &stream["x-miso-events"];
     assert_eq!(resolve(&doc, &data["ready"])["type"], "object");
     assert!(resolve(&doc, &data["changed"])["properties"]["projectId"].is_object());

@@ -50,11 +50,22 @@ pub fn freeze(db: &Db, writer: &str) -> Result<()> {
 /// A partitioned replica may have accepted newer writes before learning of
 /// revocation. A fresh scan restores the founder's attested versions.
 pub fn prune(db: &Db, revoked: &str) -> Result<usize> {
+    const FILTER: &str = "WHERE writer=? AND NOT EXISTS
+        (SELECT 1 FROM attestations WHERE attestations.sig=record.sig)";
+    if db.observer.is_some() {
+        let mut query = db
+            .conn
+            .prepare(&format!("SELECT kind,id FROM record {FILTER}"))
+            .safe()?;
+        let mut rows = query.query([revoked]).safe()?;
+        while let Some(row) = rows.next().safe()? {
+            db.pruning(
+                &row.get::<_, String>(0).safe()?,
+                &row.get::<_, String>(1).safe()?,
+            )?;
+        }
+    }
     db.conn
-        .execute(
-            "DELETE FROM record WHERE writer=? AND NOT EXISTS
-             (SELECT 1 FROM attestations WHERE attestations.sig=record.sig)",
-            [revoked],
-        )
+        .execute(&format!("DELETE FROM record {FILTER}"), [revoked])
         .safe()
 }

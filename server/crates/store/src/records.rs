@@ -111,6 +111,7 @@ impl Db {
                 params![kind, id, stamp, writer, body.as_str(), sig],
             )
             .safe()?;
+        self.changed(|writes| writes.record(kind, id));
         Ok(())
     }
 }

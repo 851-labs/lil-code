@@ -1,5 +1,7 @@
 //! Verify the public Rust client against a separate server process.
 
+#[path = "client/changes.rs"]
+mod changes;
 mod support;
 #[path = "client/v1.rs"]
 mod v1;
@@ -146,6 +148,7 @@ async fn cli_requests_live_text_only_with_the_flag() {
     for (flag, path) in [
         (None, "/v1/events"),
         (Some("--text"), "/v1/events?text=true"),
+        (Some("--after=cursor.1"), "/v1/events?after=cursor.1"),
     ] {
         let out = Command::new(env!("CARGO_BIN_EXE_miso"))
             .env_clear()

@@ -94,11 +94,32 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
         write(methods::THREAD_START, |ctx, input| {
             Ok(ctx.turns().start_thread(input)?.pending())
         }),
+        read(methods::WORKSPACE_READ, |ctx, input| {
+            let scope = ctx.scope();
+            let shared = ctx.grant.unrestricted();
+            Ok(miso_protocol::Workspace {
+                cursor: ctx.app.journal.cursor(),
+                projects: projects::list(ctx.db, ctx.grant, input)?.projects,
+                accounts: if shared {
+                    accounts::list(ctx.db, ctx.grant)?.accounts
+                } else {
+                    vec![]
+                },
+                agents: accounts::inspect::agents(&ctx.app.providers)?.agents,
+                threads: scope
+                    .threads(miso_protocol::ThreadsQuery {
+                        project_id: None,
+                        include_archived: true,
+                    })?
+                    .threads,
+                sidebar: shared.then(|| scope.sidebar()).transpose()?,
+            })
+        }),
         read(methods::THREAD_LIST, |ctx, input| {
             ctx.scope().threads(input)
         }),
         read(methods::THREAD_READ, |ctx, input| {
-            ctx.scope().snapshot(&ctx.app.live, input)
+            ctx.scope().snapshot(ctx.app, input)
         }),
         write(methods::THREAD_UPDATE, |ctx, input| {
             ctx.scope().update_thread(input)

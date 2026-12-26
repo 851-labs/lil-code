@@ -66,6 +66,9 @@ impl Db {
 
     /// Revoking an already revoked client succeeds. An unknown ID fails.
     pub fn revoke_client(&self, id: &str) -> Result<()> {
+        if let Some(observer) = &self.observer {
+            observer.revoking();
+        }
         if self
             .conn
             .execute("UPDATE client SET revoked=1 WHERE id=?", [id])
@@ -79,12 +82,18 @@ impl Db {
 
     /// Revoke grants with checkout permissions when a project is rebound.
     pub fn revoke_checkout_grants(&self, project: &str) -> Result<()> {
-        self.conn
+        let count = self
+            .conn
             .execute(
                 "UPDATE client SET revoked=1 WHERE project_id=? AND uses_checkout AND revoked=0",
                 [project],
             )
             .safe()?;
+        if count != 0
+            && let Some(observer) = &self.observer
+        {
+            observer.revoking();
+        }
         Ok(())
     }
 

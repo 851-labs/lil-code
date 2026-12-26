@@ -399,3 +399,101 @@ fn sync_pages_must_advance_unless_empty_and_terminal() {
     assert_eq!(db.local(kinds::CURSOR, &peer).unwrap(), Some(7));
     assert_eq!(db.revision().unwrap(), 2);
 }
+
+#[test]
+fn peer_entries_wait_for_both_parents_and_pruned_ids_keep_the_old_scope() {
+    use super::sync;
+    use crate::{App, api::owner_grant, db::replica, journal::Next};
+    use serde_json::{Value, json};
+
+    let root = tempfile::tempdir().unwrap();
+    let db = Db::open(&root.path().join("receiver"), "isolated change receiver").unwrap();
+    let sender = Db::open(&root.path().join("sender"), "isolated change sender").unwrap();
+    let peer = sender.id();
+    init(&db, ([127, 0, 0, 1], 12345).into()).unwrap();
+    let group = admitted(&db, &peer, ([127, 0, 0, 1], 12346).into());
+    install(&db, &group).unwrap();
+    let app = App::new(db, Providers::default(), None, [0; 32]);
+    let log = &app.journal;
+    let cursor = log.cursor();
+    let mut after = 0;
+    let mut receive = || {
+        let page = replica::export_allowed(&sender, after, &authority(&group)).unwrap();
+        let through = page.through;
+        app.peer_transaction(|db| {
+            sync::receive(db, &peer, group.generation(), after, sync::Page(page))
+        })
+        .unwrap();
+        after = through;
+    };
+    sender
+        .put(
+            fixtures::ENTRY,
+            "entry",
+            &json!({
+                "threadId":"chat","turnId":"turn","ownerId":peer,"entryId":"entry","position":1,
+                "kind":"message","role":"user","text":"private"
+            }),
+        )
+        .unwrap();
+    receive();
+    sender
+        .put(
+            fixtures::TURN,
+            "turn",
+            &json!({
+                "threadId":"chat","turnId":"turn","ownerId":peer,"number":1,"access":"none",
+                "status":"completed","startedAt":1,"finishedAt":2
+            }),
+        )
+        .unwrap();
+    receive();
+    assert_eq!(cursor, log.cursor());
+    sender.put(fixtures::THREAD,"chat",&json!({
+        "threadId":"chat","turnId":"turn","ownerId":peer,"projectId":"project","accountId":"account",
+        "title":"Peer chat","agent":"fake","location":{"kind":"local"},"access":"none",
+        "status":"completed","updatedAt":2
+    })).unwrap();
+    receive();
+    let mut grant = owner_grant();
+    grant.project_id = Some("project".into());
+    grant.account_id = Some("account".into());
+    let mut position = log.position(&cursor);
+    for name in ["thread", "turn", "entry"] {
+        let Next::Event(frame) = log.next(&mut position, &grant) else {
+            panic!("missing {name}")
+        };
+        assert_eq!(frame.name, name);
+        let data: Value = serde_json::from_str(&frame.data).unwrap();
+        assert_eq!(data["cursor"], log.cursor());
+        assert_eq!(frame.id.is_some(), name == "entry");
+    }
+    {
+        let db = app.lock().unwrap();
+        let tx = db.transaction().unwrap();
+        replica::prune(&db, &peer).unwrap();
+        tx.commit().unwrap();
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    while let Next::Event(frame) = log.next(&mut position, &grant) {
+        assert_eq!(frame.name, "removed");
+        let data: Value = serde_json::from_str(&frame.data).unwrap();
+        ids.insert(data["id"].as_str().unwrap().to_owned());
+    }
+    assert_eq!(
+        ids,
+        std::collections::BTreeSet::from(["chat".into(), "entry".into(), "turn".into()])
+    );
+    for (project, account) in [
+        (Some("other"), None),
+        (Some("project"), Some("other")),
+        (None, Some("account")),
+    ] {
+        grant.project_id = project.map(String::from);
+        grant.account_id = account.map(String::from);
+        assert!(matches!(
+            log.next(&mut log.position(&cursor), &grant),
+            Next::Wait
+        ));
+    }
+}

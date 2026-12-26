@@ -256,7 +256,7 @@ async fn nested_additions_keep_history_and_the_entire_pending_action() {
     };
     let action = json!({"kind":"futureAction","parameters":{"command":["fake"],"mode":"new"}});
     let snapshot = json!({
-        "seq":4,"futureSnapshot":{},
+        "seq":4,"cursor":"sample","futureSnapshot":{},
         "thread":{
             "threadId":"t1","projectId":"p1","ownerId":"d1","title":"Demo","agent":"fake",
             "turnId":"u1","status":"waiting","updatedAt":4,"access":"read","futureThread":true,

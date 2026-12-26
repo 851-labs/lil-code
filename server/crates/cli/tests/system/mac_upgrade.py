@@ -260,7 +260,9 @@ def check(root, older, current, *, planned):
         call = connect(app, reader, project)
         assert app.owner("client.issue", **issue) == reader
         assert app.owner("thread.start", **request) == receipt
-        assert wait(call, receipt, "completed") == done
+        reopened = wait(call, receipt, "completed")
+        assert reopened.pop("cursor") != done.pop("cursor", None)
+        assert reopened == done
         app.owner("client.revoke", requestId="revoke", clientId=reader["clientId"])
         assert app.owner("client.issue", **issue) == reader
         rejected(call, "project.list", "unauthorized")

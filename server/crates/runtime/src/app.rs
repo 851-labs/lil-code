@@ -64,6 +64,7 @@ pub(crate) struct App {
     pub(crate) providers: Providers,
     pub(crate) sessions: miso_agents::Sessions,
     pub(crate) live: live::Registry,
+    pub(crate) journal: Arc<crate::journal::Journal>,
     authority: AtomicU64,
     pub(crate) running: Mutex<HashMap<String, CancellationToken>>,
     pub(crate) owner: [u8; 32],
@@ -72,12 +73,15 @@ pub(crate) struct App {
 
 impl App {
     pub(crate) fn new(
-        db: Db,
+        mut db: Db,
         providers: Providers,
         net: Option<Transport>,
         owner: [u8; 32],
     ) -> Arc<Self> {
+        let journal = Arc::new(crate::journal::Journal::default());
+        db.observe_commits(journal.clone());
         Arc::new(Self {
+            journal,
             db: Mutex::new(db),
             providers,
             sessions: Default::default(),

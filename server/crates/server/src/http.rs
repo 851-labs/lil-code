@@ -96,16 +96,23 @@ async fn call(
     Ok(Json(runtime.call(token, &method, input).await?))
 }
 
-fn text_requested(uri: &Uri) -> Result<bool, Error> {
+fn event_query(uri: &Uri) -> Result<(bool, Option<String>), Error> {
     let Query(params) = Query::<Vec<(String, String)>>::try_from_uri(uri)
         .map_err(|_| Error::invalid("Invalid event query"))?;
+    let mut after = params.iter().filter(|(key, _)| key == "after");
+    let cursor = after.next().map(|(_, value)| value.clone());
+    if after.next().is_some() {
+        return Err(Error::invalid("Specify after once"));
+    }
     let mut values = params
         .iter()
         .filter(|(key, _)| key == "text")
         .map(|(_, value)| value.as_str());
     match (values.next(), values.next()) {
-        (None | Some("false"), None) => Ok(false),
-        (Some("true"), None) => Ok(true),
+        (None, None) => Ok((false, cursor)),
+        (Some("false"), None) if cursor.is_none() => Ok((false, None)),
+        (Some("true"), None) if cursor.is_none() => Ok((true, None)),
+        (Some(_), _) if cursor.is_some() => Err(Error::invalid("Choose text or after")),
         _ => Err(Error::invalid("Specify text once as true or false")),
     }
 }
@@ -116,7 +123,22 @@ async fn events(
     uri: Uri,
 ) -> Result<impl IntoResponse, HttpError> {
     let token = bearer(&headers)?;
-    let text = text_requested(&uri)?;
+    let (text, after) = event_query(&uri)?;
+    if let Some(after) = after {
+        let mut changes = runtime.changes(token, &after).await?;
+        let stream = async_stream::stream! {
+            while let Some(frame) = changes.next().await {
+                let mut event = Event::default().event(frame.name).data(&*frame.data);
+                if let Some(id) = frame.id {
+                    event = event.id(id);
+                }
+                yield Ok::<_, Infallible>(event);
+            }
+        };
+        return Ok(Sse::new(stream)
+            .keep_alive(KeepAlive::default())
+            .into_response());
+    }
     let mut subscription = runtime.subscribe(token).await?;
     let stream = async_stream::stream! {
         yield Ok::<_, Infallible>(Event::default().event("ready").data("{}"));
@@ -135,7 +157,9 @@ async fn events(
             yield Ok(event);
         }
     };
-    Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
+    Ok(Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response())
 }
 
 #[cfg(test)]

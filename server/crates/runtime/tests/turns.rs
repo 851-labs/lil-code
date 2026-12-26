@@ -1,6 +1,8 @@
 //! Public in-process calls with an encrypted profile and no HTTP listener.
 #![forbid(unsafe_code)]
 
+#[path = "turns/changes.rs"]
+mod changes;
 #[path = "turns/organization.rs"]
 mod organization;
 
@@ -690,6 +692,22 @@ async fn revocation_hides_changes_that_were_queued_while_the_reader_was_idle() {
         .unwrap();
     let reader = issue["token"].as_str().unwrap();
     let mut changes = runtime.subscribe(reader).await.unwrap();
+    let workspace = runtime
+        .call(reader, "workspace.read", json!({}))
+        .await
+        .unwrap();
+    let mut replay = runtime
+        .changes(reader, workspace["cursor"].as_str().unwrap())
+        .await
+        .unwrap();
+    runtime
+        .call(
+            &owner,
+            "section.create",
+            json!({"requestId":"private","name":"Hidden"}),
+        )
+        .await
+        .unwrap();
     runtime
         .call(
             &owner,
@@ -707,6 +725,7 @@ async fn revocation_hides_changes_that_were_queued_while_the_reader_was_idle() {
         .await
         .unwrap();
     assert!(timeout(LIMIT, changes.recv()).await.unwrap().is_none());
+    assert!(timeout(LIMIT, replay.next()).await.unwrap().is_none());
     assert!(matches!(runtime.subscribe(reader).await, Err(e) if e.kind==Kind::Unauthorized));
     control.shutdown().await;
 }

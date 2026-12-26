@@ -62,6 +62,7 @@ impl StoredVersion {
 
 struct Merge<'a> {
     winners: Vec<&'a Record>,
+    new: BTreeSet<(&'a str, &'a str)>,
     retired: BTreeSet<&'a str>,
 }
 
@@ -79,6 +80,7 @@ impl<'a> Merge<'a> {
             .prepare("SELECT stamp,writer,sig,body='null' FROM record WHERE kind=? AND id=?")
             .safe()?;
         let mut winners = Vec::new();
+        let mut new = BTreeSet::new();
         for record in &batch.records {
             record.validate(db, page, rules)?;
             if record.private_patch(db, rules)? {
@@ -101,11 +103,17 @@ impl<'a> Merge<'a> {
                 if !version.superseded_by(record)? {
                     continue;
                 }
+            } else if matches!(record.kind.as_str(), names::THREAD | names::TURN) {
+                new.insert((record.kind.as_str(), record.id.as_str()));
             }
             winners.push(record);
         }
         super::validate::history(db, &winners)?;
-        Ok(Self { winners, retired })
+        Ok(Self {
+            winners,
+            retired,
+            new,
+        })
     }
 
     fn install(self, db: &Db, batch: &Batch) -> Result<usize> {
@@ -124,6 +132,11 @@ impl<'a> Merge<'a> {
             insert
                 .execute(params![r.kind, r.id, r.stamp, r.writer, r.body, r.sig])
                 .safe()?;
+            db.received(
+                &r.kind,
+                &r.id,
+                self.new.contains(&(r.kind.as_str(), r.id.as_str())),
+            )?;
         }
         for id in self.retired {
             changed += db

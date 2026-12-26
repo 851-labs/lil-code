@@ -184,6 +184,12 @@ pub(crate) fn account_mismatch() -> Error {
     )
 }
 
+pub(crate) fn visible_account(db: &Db, id: &str) -> Result<Option<Account>> {
+    db.find(PROFILE, id)?
+        .map(|profile| account_view(db, profile))
+        .transpose()
+}
+
 fn account_view(db: &Db, p: Profile) -> Result<Account> {
     let credential_status = p.status(db)?;
     Ok(Account {

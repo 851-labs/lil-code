@@ -181,6 +181,7 @@ async fn commands_and_streams_reject_missing_credentials_and_browser_origins() {
         server.post("server.hello").json(&json!({})),
         server.events(),
         server.events().query(&[("text", true)]),
+        server.events().query(&[("after", "foreign")]),
     ] {
         let fresh = || request.try_clone().unwrap();
         rejected(fresh(), StatusCode::UNAUTHORIZED, "unauthorized").await;
@@ -214,6 +215,8 @@ async fn invalid_text_options_return_the_public_error_envelope() {
         "text=True",
         "text=private-marker",
         "text=false&text=true",
+        "after=a&after=b",
+        "after=a&text=true",
     ] {
         rejected(
             server
@@ -308,6 +311,24 @@ async fn reconnect_starts_with_ready_and_revocation_closes_the_live_stream() {
     )
     .await;
 
+    rejected(
+        server
+            .events()
+            .query(&[("after", "foreign")])
+            .bearer_auth(&runner.token),
+        StatusCode::FORBIDDEN,
+        "forbidden",
+    )
+    .await;
+    rejected(
+        server
+            .post("workspace.read")
+            .json(&json!({}))
+            .bearer_auth(&runner.token),
+        StatusCode::FORBIDDEN,
+        "forbidden",
+    )
+    .await;
     let grant = server.issue("read").await;
     let events = || server.events().bearer_auth(&grant.token);
     drop(subscribe(events()).await);
