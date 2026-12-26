@@ -11,8 +11,20 @@
   "apps/chat/window": {
     "cases": 1
   },
+  "apps/code/definitions/live": {
+    "dropped": 3
+  },
+  "apps/code/project/live": {
+    "dropped": 7
+  },
+  "apps/file-explorer/browser/live": {
+    "dropped": 10
+  },
   "apps/git/repository": {
     "cases": 3
+  },
+  "apps/git/repository/live": {
+    "dropped": 3
   },
   "apps/git/repository/screens": {
     "cases": 5
@@ -27,7 +39,8 @@
     "cases": 1
   },
   "pkg/replay": {
-    "cases": 1
+    "cases": 1,
+    "worded": 7
   },
   "pkg/terminal": {
     "cases": 2

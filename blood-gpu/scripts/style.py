@@ -19,6 +19,11 @@ scripts/style-allowance.json lets it have:
            `std.Variants` and use `values()`. Free are numbers, words, what the engine or the language names,
            the enums in PICKED, and a `match` on a pair, which isn't read yet. Names that both one of ours
            and one of the engine's have count as the engine's. Tests don't count.
+  dropped  a failure that turns into nothing: `let _ = try`, `?? ()`, and a call of the system, of private_files or
+           of the JSON reader whose failure becomes a value, `.None` or `continue`. `?`, `fail` and an outcome with a
+           name, as in `?? return .Unreadable`, are fine. So is a comment that says why nothing is lost, on the line
+           or one of the two above. Tests and samples don't count.
+  worded   an error that is only a sentence, `Result<_, str>` or `fails { str }`: an enum says what happened
   bare     a function or constant with neither `pub` nor `priv` that no other file mentions, so it should be
            `priv`, or any such item that another package names in full, so it should be `pub`. A method called
            on a value isn't seen, nor a type that only its file names: others can still hold its values.
@@ -297,6 +302,47 @@ def hidden_cases(path, code, known, foreign):
                 yield f"{path}:{line}: `{pattern}` stands for cases of {' or '.join(fits[:3])}: name them"
 
 
+# What can fail outside the app.
+FALLIBLE = re.compile(r"\b(?:std\.sys\.(?:Fs|Net|Poll|Process|Random)\.\w+|std\.sys\.(?:(?:read|write)_|spawn)\w+|private_files\.\w+"
+                      r"|std\.json\.decode(?:<[^()]*?>)?)\(")
+# What comes after `??` or `=>` and still says what happened.
+SAID = re.compile(r"\s*(?:fail\b|return (?:\.Err\b|\.(?!None\b)[A-Z])|\.(?!None\b)[A-Z]|\{|\?)")
+
+
+def dropped(path, source, code):
+    """The failures that turn into nothing without a reason beside them."""
+    lines = source.split("\n")
+
+    def has_reason(n):
+        for at in range(max(0, n - 2), n + 1):
+            note = re.search(r"(?:^\s*|\s)//+(.*)", lines[at])
+            if note and re.search(r"[A-Za-z’']+,? [A-Za-z’']+,? [A-Za-z’']+", note[1]):
+                return True
+        return False
+
+    places = [m.start() for m in re.finditer(r"\blet _ = \(?try\b|\?\? \(\)", code)]
+    places += [m.start() for m in re.finditer(r"\b(?:IoError|Nonzero) \{[^{}]*\} =>", code) if not SAID.match(code, m.end())]
+    for m in FALLIBLE.finditer(code):
+        at, deep = m.end(), 1
+        while at < len(code) and deep:
+            deep += {"(": 1, ")": -1}.get(code[at], 0)
+            at += 1
+        rest = re.compile(r"\s*\)*\s*\?\?").match(code, at)
+        # A sentence is told. Text that can't be read as JSON gives nothing: that is what such a function is for.
+        is_told = re.match(r'\s*return ""', code[rest.end():]) and re.search(r'\?\? return "\w', lines[code.count("\n", 0, at)]) if rest else False
+        is_reader = m[0].startswith("std.json") and rest and code.startswith(" return .None", rest.end())
+        if rest and not (SAID.match(code, rest.end()) or is_told or is_reader):
+            places.append(rest.end())
+    for n in sorted({code.count("\n", 0, at) for at in places}):
+        if not has_reason(n):
+            yield f"{path}:{n + 1}: a failure is dropped: tell it, handle it, or say in a comment why nothing is lost"
+
+
+def worded(path, code):
+    for m in re.finditer(r"\bResult<[^;{}\n]*, str>|\bfails \{[^{}]*\bstr\b[^{}]*\}", code):
+        yield f"{path}:{code.count(chr(10), 0, m.start()) + 1}: an error that is only a sentence: use an enum"
+
+
 def flat(pattern):
     """A pattern without what is inside its brackets."""
     while True:
@@ -549,6 +595,9 @@ def findings():
                 if len(line) > WIDEST and n not in prose and (comment or len(bare) > WIDEST):
                     found[package(path), "long"].append(f"{path}:{n}: {len(line)} characters")
             if not path.endswith("_tests.blood"):
+                if "/samples/" not in path:
+                    found[package(path), "dropped"] += dropped(path, source, code)
+                found[package(path), "worded"] += worded(path, code)
                 found[package(path), "layers"] += outside(path, code)
                 if not is_app(package(path)):
                     found[package(path), "fields"] += bare_fields(path, code)
