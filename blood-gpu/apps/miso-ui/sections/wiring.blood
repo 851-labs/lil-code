@@ -548,11 +548,8 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
     v.scope("toasts", LiveMsg.Toasts) { mut v => toasts.draw_over(l.toasts, p, mut v) }
     v.scope("navigation", LiveMsg.Navigation) { mut v => navigation.draw_over(l.navigation, p, mut v) }
     v.scope("lists", LiveMsg.Lists) { mut v => lists.draw_over(l.lists, p, mut v) }
-<<<<<<< HEAD
     v.scope("strips", LiveMsg.Strips) { mut v => strips.draw_over(l.strips, p, mut v) }
-=======
     v.scope("trees", LiveMsg.Trees) { mut v => trees.draw_over(l.trees, p, mut v) }
->>>>>>> 06b4895c (Add a file tree to the kit, with names edited in place and rows dragged into folders)
     v.scope("images", LiveMsg.Images) { mut v => images.draw_over(l.images, p, mut v) }
     v.scope("markdown", LiveMsg.Markdown) { mut v => markdown.draw_over(l.markdown, p, mut v) }
     v.scope("composer", LiveMsg.Composer) { mut v => composer.draw_over(l.composer, p, mut v) }
