@@ -128,7 +128,7 @@ test "a stopped job is whole or not there, and parts of a crash go" {
         let parts: Vec<Batch> = [
             Batch { folder: "$home/crash", start: ".miso-copy-99999999-1-" }, Batch { folder: "$home/crash", start: "" }
         ]
-        assert save_unfinished(camp.data, unfinished_name(99_999_999, 0), Unfinished { parts })
+        save_unfinished(camp.data, unfinished_name(99_999_999, 0), Unfinished { parts })?
         let (line, way) = line()
         let held = std.sync.Mutex.new(FilesLink.new(line))
         let seen = scope {
@@ -170,20 +170,22 @@ test "only what lies in a Trash or was named is deleted for good, and links are 
         let setup = "mkdir -p safe out/deep; echo a > safe/a; echo b > out/deep/b; ln -s ../../safe out/deep/link; "
         assert sh(home, "$setup ln -s ../home/safe ../data/trash/link; echo c > ../data/trash/c; ln -s safe door") == ""
         let files = camp.fence().files()
-        let any = file_explorer.browser.Id {}
+        let none = file_explorer.browser.Id {}
+        let (out, door) = (item_at(files, "$home/out")?.id, item_at(files, "$home/door")?.id)
         let codes: Vec<i32> = provide { BoxPerson(home, trash) } {
             let graves: Vec<Grave> = [
                 .InTrash("$home/safe/a"), .InTrash("$trash/link/a"), .InTrash("$trash/../../home/safe"), .InTrash(trash.clone())
-                .Part("$home/safe/a"), .Moved { from: "$home/safe", to: "$home/out", id: any }, .Named { path: "$home/door/a", id: any }
-                .Named { path: "$home/out", id: file_explorer.browser.Id { disk: 1, file: 1 } }, .InTrash("$trash/link")
-                .InTrash("$trash/c"), .Named { path: "$home/out", id: any }, .Named { path: "$home/door", id: any }
+                .Part("$home/safe/a"), .Moved { from: "$home/safe", to: "$home/out", id: none }, .Named { path: "$home/door/a", id: none }
+                .Named { path: "$home/out", id: file_explorer.browser.Id { disk: 1, file: 1 } }
+                .Named { path: "$home/out", id: none }, .InTrash("$trash/link")
+                .InTrash("$trash/c"), .Named { path: "$home/out", id: out }, .Named { path: "$home/door", id: door }
             ]
             [remove(files, .new(0), grave) for grave in graves]
         }
         Mac.stop(files)
         Mac.free(files)
-        // The first eight are refused.
-        assert [code != 0 for code in codes] == [i < 8 for i in 0..12]
+        // The first nine are refused.
+        assert [code != 0 for code in codes] == [i < 9 for i in 0..13]
         assert std.sys.Fs.read_text("$home/safe/a")? == "a\n"
         assert std.sys.Fs.list(trash)?.is_empty() && std.sys.Fs.list(home)?.len() == 1
     }

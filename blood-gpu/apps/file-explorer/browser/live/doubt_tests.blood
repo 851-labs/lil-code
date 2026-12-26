@@ -67,7 +67,7 @@ test "an original stays when its copy is gone or another by the time it would be
         assert Hands.copy(files, 1, "$home/f", "$home/g", mut copied) == 0 && Hands.check(files, "$home/f", "$home/g") == 0
         assert sh(home, "rm g/gone; echo theirs > g/other; rm g/kind; mkdir g/kind; ln -sfh away g/link") == ""
         // Past the check of the whole copy, which has just been fine.
-        let code = Shovel.remove(files, 1, 3, "$home/f", "$home/g", [0, 0])
+        let code = Shovel.remove(files, 1, 3, "$home/f", "$home/g", disk.Only.Any.words())
         Mac.stop(files)
         Mac.free(files)
         assert code != 0 && sh(home, "ls f; cat f/gone f/other f/kind") == "gone\nkind\nlink\nother\ngoneotherkind"
@@ -402,7 +402,7 @@ test "an empty place goes at the next start, and nothing else does" {
         Mac.began(0, mut times)
         for n in 1..7 {
             let hold = Hold { from: "$home/a$n", to: "$home/b$n", since: times[1] }
-            assert save_hold(camp.data, hold_name(99_999_999, 0, n), hold)
+            save_hold(camp.data, hold_name(99_999_999, 0, n), hold)?
         }
         std.sys.Fs.write("${camp.data}/Copies-99999999-0.json.part", b"{".to_vec())?
         let _ = tries(camp, [], .Stop, "")

@@ -77,7 +77,7 @@ test "waiting for changes leaves nothing behind on its thread" {
         std.sys.Fs.write("$folder/x", [])?
         assert is_tidy({ => let _ = watch.next() })
         assert is_tidy({ => watch.close() })
-        assert is_tidy({ => let _ = rename("$folder/x", "$folder/é") })
+        assert is_tidy({ => assert (try rename("$folder/x", "$folder/é")) is .Ok(_) })
     }
 }
 /// The system's side of a watch.

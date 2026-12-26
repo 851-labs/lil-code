@@ -17,10 +17,8 @@ fn fault_of(kind: std.sys.IoKind) -> code.project.Fault {
     }
 }
 /// The same for a number of the system, from `errno.h`.
-fn fault_of_code(code: i32) -> code.project.Fault {
+priv fn fault_of_code(code: i32) -> code.project.Fault {
     match code {
-        disk.NO_TRASH => .NoTrash
-        disk.REPLACED => .Changed
         2 => .Missing
         1 | 13 => .NoPermission
         // A full disk, a used up quota, and a volume that can only be read.
@@ -30,6 +28,15 @@ fn fault_of_code(code: i32) -> code.project.Fault {
         // Too long, or letters that the disk doesn't know.
         63 | 92 => .BadName
         _ => .Other
+    }
+}
+fn fault_of_refusal(why: disk.Refusal) -> code.project.Fault {
+    match why {
+        .Taken => .Exists
+        .Replaced => .Changed
+        .NoTrash => .NoTrash
+        .OtherVolume => .Other
+        .System(code) => fault_of_code(code)
     }
 }
 fn stamp_of(bytes: [u8]) -> code.project.Stamp {
@@ -236,7 +243,7 @@ priv fn swap(
 priv fn put_back(
     part: str, real: str, mine: code.project.Stamp, why: std.sys.IoKind
 ) -> bool needs { std.sys.Fs, disk.Calls } {
-    if why == .NotFound { return disk.rename(part, real) == disk.TAKEN }
+    if why == .NotFound { return (try disk.rename(part, real)) == .Err(.Taken) }
     // Ours may go: the person still has it in the editor. Whoever calls this looks whether it went well.
     if is_still(real, mine) { let _ = try std.sys.Fs.rename(part, real) }
     false

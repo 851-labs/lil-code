@@ -13,7 +13,7 @@ test "a note of many files is read whole after a crash" {
         let far = "$home$DEEP$DEEP$DEEP"
         let asides = [Aside { from: "$far/$n", at: "$far/.miso-aside-99999999-0-$n" } for n in 2..9000]
         asides.push(Aside { from: "$home/a", at: "$home/.miso-aside-99999999-0-1" })
-        assert save_unfinished(camp.data, unfinished_name(99_999_999, 0), Unfinished { asides })
+        save_unfinished(camp.data, unfinished_name(99_999_999, 0), Unfinished { asides })?
         assert std.sys.Fs.stat("${camp.data}/${unfinished_name(99_999_999, 0)}")?.len > 5_000_000
         let files = camp.fence().files()
         provide { BoxPerson(home, "${camp.data}/trash") } {

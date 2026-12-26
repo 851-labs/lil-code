@@ -23,7 +23,13 @@ struct Known {
     /// What went to the Trash from here, for taking it back.
     trashed: Vec<Trashed> = []
 }
-struct Trashed { ticket: core.Ticket, path: str, place: str, only: disk.Only }
+struct Trashed {
+    ticket: core.Ticket
+    path: str
+    /// Where it is now, if anybody knows.
+    place: Option<str>
+    only: disk.Only
+}
 fn Known.of(root: str) -> Known { Known { open: .Some(root.clone()) } }
 fn Known.root(o: Known) -> str fails { code.project.Fault } {
     if o.open is .Some(root) { root.clone() } else { fail code.project.Fault.Missing }

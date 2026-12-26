@@ -136,6 +136,7 @@ bool item_is_ours(const char *name);
 // From `pkg/disk`, which says what they do.
 bool disk_makes_up(const struct statfs *volume);
 uint64_t disk_number(uint64_t inode, bool is_empty, struct timespec born, bool made_up);
+int disk_wanted(const uint64_t **id, size_t count);
 int disk_open(const char *path, const uint64_t *id, int *folder, struct stat *it);
 static inline uint64_t number_of(const struct stat *it, bool made_up) {
     return disk_number(it->st_ino, S_ISREG(it->st_mode) && it->st_size == 0, it->st_birthtimespec, made_up);

@@ -111,22 +111,23 @@ test "no call that changes files does it outside" {
         let (home, wrong): (str, Vec<str>) = (camp.home.clone(), [])
         let list = "ls -lRaO@ ../outside loose; cat ../outside/a loose/a"
         let before = sh(home, list)
-        let any: [u64; 2] = [0u64, 0]
         for folder in ways_out(camp) {
             let (at, new, own) = ("$folder/a", "$folder/new", "$home/in/a")
             let much: [u64; 2] = [0u64; 2]
             let one: [u64; 1] = [0u64]
+            // The very file, so that only the fence can refuse it.
+            let its: [u64; 2] = if (try std.sys.Fs.stat(at)) is .Ok(it) { [it.dev, it.inode] } else { [1u64, 1u64] }
             let text: Vec<u8> = Vec.filled(1000, 0)
             let codes: Vec<i32> = [
                 Hands.copy(files, 1, at, "$home/in/new", mut much), Hands.copy(files, 1, own, new, mut much)
                 Hands.fits(files, 1, at, home), Hands.fits(files, 1, own, folder), Hands.count(files, 1, at, mut much)
                 Hands.check(files, at, own), Hands.check(files, own, at), Hands.shell(files, folder, "$home/in/new")
                 Hands.shell(files, "$home/in", new), Hands.clear(files, "$folder/sub"), Hands.finish(files, at, own)
-                Hands.finish(files, own, at), Hands.may_go(files, at), Hands.lock(files, at, true, any)
-                Hands.tag(files, at, "Red\n6\0", any), Hands.hide_ending(files, at, true, any, mut one)
-                Hands.comment(files, at, "x", any, mut text, mut one), Hands.alias(files, at, "$home/in/new")
+                Hands.finish(files, own, at), Hands.may_go(files, at), Hands.lock(files, at, true, its)
+                Hands.tag(files, at, "Red\n6\0", its), Hands.hide_ending(files, at, true, its, mut one)
+                Hands.comment(files, at, "x", its, mut text, mut one), Hands.alias(files, at, "$home/in/new")
                 Hands.alias(files, own, new), Hands.pack(files, 1, folder, false, "$home/in/new")
-                Hands.pack(files, 1, "$home/in", false, new), Shovel.remove(files, 1, 0, at, "", any)
+                Hands.pack(files, 1, "$home/in", false, new), Shovel.remove(files, 1, 0, at, "", disk.Only.Any.words())
             ]
             for i in 0..codes.len() { if codes[i] == 0 { wrong.push("$i $folder") } }
         }
@@ -422,7 +423,7 @@ test "deleting stays inside while a folder and a link change places" {
         let files = camp.fence().files()
         let _ = sh(home, "'${camp.data}/flip' src/d link '${camp.data}/stop' >/dev/null 2>&1 & echo")
         for e in std.sys.Fs.list("${file_explorer.browser.folder_of(home)}/outside/d")? {
-            let _ = Shovel.remove(files, 1, 0, "$home/src/d/${e.name}", "", [0, 0])
+            let _ = Shovel.remove(files, 1, 0, "$home/src/d/${e.name}", "", disk.Only.Any.words())
         }
         let _ = sh(home, "touch '${camp.data}/stop'; sleep 0.2")
         let left = sh(home, "ls ../outside/d | wc -l | tr -d ' \\n'")

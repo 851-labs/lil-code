@@ -105,10 +105,18 @@ pub fn clock() -> file_explorer.browser.Clock needs { Mac } {
     file_explorer.browser.Clock { now: file_explorer.browser.Time.at(out[0]), ahead: out[1] }
 }
 
-/// The numbers are those of `errno.h`, and of `disk`.
+fn fault_of_refusal(why: disk.Refusal) -> file_explorer.browser.Fault {
+    match why {
+        .Taken => .Exists
+        .Replaced => .Changed
+        .NoTrash => .NoTrash
+        .OtherVolume => .Other
+        .System(code) => fault_of(code)
+    }
+}
+/// The numbers are those of `errno.h`.
 fn fault_of(code: i32) -> file_explorer.browser.Fault {
     match code {
-        disk.NO_TRASH => .NoTrash
         2 => .Missing
         1 | 13 => .NoPermission
         17 | 66 => .Exists

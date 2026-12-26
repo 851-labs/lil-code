@@ -79,12 +79,13 @@ priv fn add_origins(data: str, new: Vec<Origin>) needs { std.sys.Fs } fails { fi
     keep(data, ORIGINS, std.json.encode(SavedOrigins { origins: all.slice(from, all.len()) }))?
 }
 fn unfinished_name(process: u32, turn: u64) -> str { "$UNFINISHED$process-$turn.json" }
-/// Whether it is written down, for good.
-fn save_unfinished(data: str, name: str, u: Unfinished) -> bool needs { std.sys.Fs } {
-    if !u.parts.is_empty() || !u.asides.is_empty() { return (try keep(data, name, std.json.encode(u))) is .Ok(_) }
+/// Writes it down, for good.
+fn save_unfinished(
+    data: str, name: str, u: Unfinished
+) needs { std.sys.Fs } fails { file_explorer.browser.Fault } {
+    if !u.parts.is_empty() || !u.asides.is_empty() { return keep(data, name, std.json.encode(u))? }
     // Nothing is lost if it stays: there is nothing like that any more.
     let _ = try std.sys.Fs.remove(std.path.join(data, name))
-    true
 }
 /// What apps that don't run any more left, and the names of their files.
 fn left_unfinished(
@@ -108,8 +109,8 @@ priv fn left_notes<T: std.Json>(
     }
     out
 }
-fn save_hold(data: str, name: str, h: Hold) -> bool needs { std.sys.Fs } {
-    (try keep(data, name, std.json.encode(h))) is .Ok(_)
+fn save_hold(data: str, name: str, h: Hold) needs { std.sys.Fs } fails { file_explorer.browser.Fault } {
+    keep(data, name, std.json.encode(h))?
 }
 fn hold_name(process: u32, turn: u64, now: u64) -> str { "$HOLDS$process-$turn-$now.json" }
 fn forget_hold(data: str, name: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.remove(std.path.join(data, name)) }

@@ -193,7 +193,8 @@ priv fn Shop.end(
         let left = [b.clone() for b in all if !b.is_over()]
         m.notes.with { mut u =>
             u.parts.retain({ b => b.start != start || left.contains(b) })
-            let _ = s.save(u)
+            // The old note names parts that are gone. Looking for them does nothing.
+            let _ = try s.save(u)
         }
     }
     let out = j.out.clone()
@@ -274,21 +275,26 @@ priv fn Batch.is_over(b: Batch) -> bool needs { std.sys.Fs } {
         .Err(_) => false
     }
 }
-priv fn Shop.save(s: Shop, u: Unfinished) -> bool needs { std.sys.Fs, Mac } {
-    s.allows(s.data) && save_unfinished(s.data, unfinished_name(s.process, s.turn), u)
+priv fn Shop.save(s: Shop, u: Unfinished) needs { std.sys.Fs, Mac } fails { file_explorer.browser.Fault } {
+    s.has_data()?
+    save_unfinished(s.data, unfinished_name(s.process, s.turn), u)?
 }
 /// A name in `folder` for something of ours that isn't whole yet. It is written down first, so that it goes after a
 /// crash too.
-fn Shop.part(s: Shop, m: Common, mut j: Job, folder: str) -> str needs { std.sys.Fs, Mac } {
+fn Shop.part(
+    s: Shop, m: Common, mut j: Job, folder: str
+) -> str needs { std.sys.Fs, Mac } fails { file_explorer.browser.Fault } {
     let start = s.part_start(j.ticket)
-    let is_new = !j.batches.contains(folder)
-    if is_new { j.batches.push(folder.clone()) }
-    if is_new {
-        m.notes.with { mut u =>
-            u.parts.push(Batch { folder: folder.clone(), start: start.clone() })
-            // Without room for the note, the copy has none either.
-            let _ = s.save(u)
+    if !j.batches.contains(folder) {
+        let batch = Batch { folder: folder.clone(), start: start.clone() }
+        let noted = m.notes.with { mut u =>
+            u.parts.push(batch.clone())
+            let done = try s.save(u)
+            if done is .Err(_) { u.parts.retain({ b => b != batch }) }
+            done
         }
+        noted?
+        j.batches.push(folder.clone())
     }
     file_explorer.browser.join(folder, "$start${m.count()}")
 }
@@ -302,21 +308,19 @@ fn Shop.step_aside(
         let at = file_explorer.browser.join(file_explorer.browser.folder_of(from), "$ASIDE${s.process}-${s.turn}-${m.count()}")
         asides.push(Aside { from: from.clone(), at })
     }
-    let is_noted = m.notes.with { mut u =>
+    let done = m.notes.with { mut u =>
         u.asides.append_cloned(asides)
-        s.save(u)
+        try s.save(u)
     }
-    let code: i32 = if is_noted { 0 } else { NO_ROOM }
     for i in 0..asides.len() {
-        if code == 0 { code = s.move_to(only(files[i].1), asides[i].from, asides[i].at) }
+        if done is .Ok(_) { done = try s.move_to(only(files[i].1), asides[i].from, asides[i].at) }
     }
-    if code != 0 {
+    if done is .Err(why) {
         s.step_back(m, asides)
-        fail fault_of(code)
+        fail why
     }
     asides
 }
-const NO_ROOM: i32 = 28
 /// Not the start of a part: those are removed.
 priv const ASIDE: str = ".miso-aside-"
 /// Gives them their old names back. What can't have one now gets it when the app starts again.
@@ -326,10 +330,11 @@ fn Shop.step_back(s: Shop, m: Common, asides: Vec<Aside>) needs { std.sys.Fs, Ma
 fn Shop.forget_asides(s: Shop, m: Common, over: Vec<Aside>) needs { std.sys.Fs, Mac } {
     m.notes.with { mut u =>
         u.asides.retain({ one => !over.contains(one) })
-        let _ = s.save(u)
+        // The old note names files that aren't aside any more. The next start sees that.
+        let _ = try s.save(u)
     }
 }
-fn only(id: file_explorer.browser.Id) -> disk.Only { disk.Only { volume: id.disk, number: id.file } }
+fn only(id: file_explorer.browser.Id) -> disk.Only { .File { volume: id.disk, number: id.file } }
 /// Whether nothing is left to do for it.
 priv fn Shop.put_back(s: Shop, a: Aside) -> bool needs { std.sys.Fs, Mac, Hands, disk.Calls } {
     // It has its new name already, or its disk isn't there. The name was ours alone, so it can't be another file.
@@ -337,8 +342,8 @@ priv fn Shop.put_back(s: Shop, a: Aside) -> bool needs { std.sys.Fs, Mac, Hands,
     if !is_there(a.at) { return is_gone(a.at) && is_there(file_explorer.browser.folder_of(a.at)) }
     let to = a.from.clone()
     for _ in 0..1000 {
-        let code = s.move_to(disk.Only {}, a.at, to)
-        if code != disk.TAKEN { return code == 0 }
+        let done = try s.move_to(.Any, a.at, to)
+        if done != .Err(.Exists) { return done is .Ok(_) }
         // Beside whoever has the name now, where the person sees it.
         to = free_path(file_explorer.browser.folder_of(a.from), file_explorer.browser.name_of(a.from), .Next)
     }
@@ -350,6 +355,10 @@ fn Shop.clean(s: Shop) -> Vec<file_explorer.browser.Trouble> needs {
     std.sys.Fs, Mac, Hands, Person, Shovel, disk.Calls
 } {
     let bad: Vec<file_explorer.browser.Trouble> = []
+    if (try std.sys.Fs.list(s.data)) is .Err(e) {
+        bad.push(file_explorer.browser.Trouble { path: s.data.clone(), why: fault_of(disk.code_of(e.kind)) })
+        return bad
+    }
     forget_drafts(s.data)
     for (name, h) in left_holds(s.data, mut bad) {
         if !s.allows(h.from) || !s.allows(h.to) || !is_there(file_explorer.browser.folder_of(h.to)) { continue }
@@ -373,7 +382,8 @@ fn Shop.clean(s: Shop) -> Vec<file_explorer.browser.Trouble> needs {
             }
             if !b.is_over() { parts.push(b.clone()) }
         }
-        let _ = save_unfinished(s.data, name, Unfinished { parts, asides })
+        // Then the note is as it was, and the next start does this again.
+        let _ = try save_unfinished(s.data, name, Unfinished { parts, asides })
     }
     // An alias that didn't get to its place. It is only another word for a file.
     for e in std.sys.Fs.list(s.data) ?? [] {

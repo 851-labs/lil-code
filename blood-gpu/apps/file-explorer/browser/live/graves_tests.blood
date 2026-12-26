@@ -2,8 +2,6 @@
 /// after that.
 namespace file_explorer.browser.live
 
-priv const ANY: [u64; 2] = [0u64; 2]
-
 test "a deletion stops at a disk in a folder, and what stays is as locked as it was" {
     provide { std.sys.Host, Mac, Hands, Shovel } {
         let dir = std.r#test.TempDir.with_prefix("miso-files")?
@@ -18,13 +16,17 @@ test "a deletion stops at a disk in a folder, and what stays is as locked as it 
         let files = Fence.around(home, camp.data, []).files()
         let stays = Mac.stays(files, "$home/in/shut/far")
         // Also not the disk itself.
-        let codes = (Shovel.remove(files, 1, 0, "$home/in", "", ANY), Shovel.remove(files, 1, 0, "$home/in/shut/far", "", ANY))
+        let any = disk.Only.Any.words()
+        let codes = (
+            Shovel.remove(files, 1, 0, "$home/in", "", any), Shovel.remove(files, 1, 0, "$home/in/shut/far", "", any)
+        )
         let left = sh(home, "cat in/shut/far/mine; stat -f '%Sf %Lp' in in/shut; chflags nouchg in; chmod 755 in/shut")
         Mac.stop(files)
         Mac.free(files)
         unmount(camp, "in/shut/far")
         assert mounted == "" && made == "" && files != 0 && stays
-        assert codes == (disk.OTHER_VOLUME, 1) && left == "mine\nuchg 755\n- 555\n"
+        // Another disk, and not permitted.
+        assert codes == (18, 1) && left == "mine\nuchg 755\n- 555\n"
     }
 }
 test "only the very file is deleted, and its other names stay locked" {
@@ -37,13 +39,15 @@ test "only the very file is deleted, and its other names stay locked" {
         let files = camp.fence().files()
         let other = item_at(files, "$home/b")?.id
         let codes = (
-            Shovel.remove(files, 1, 0, "$home/a", "", [other.disk, other.file]),
-            Shovel.remove(files, 1, 0, "$home/c", "", ANY)
+            Shovel.remove(files, 1, 0, "$home/a", "", only(other).words()),
+            Shovel.remove(files, 1, 0, "$home/c", "", disk.Only.Any.words())
         )
+        // One that nobody knows is not any file.
+        let unknown = Shovel.remove(files, 1, 0, "$home/a", "", [other.disk, 0])
         let left = sh(home, "cat a b c2; ls; stat -f %Sf c2; chflags nouchg c2")
         Mac.stop(files)
         Mac.free(files)
-        assert codes == (disk.REPLACED, 0) && left == "a\nb\nc\na\nb\nc2\nuchg\n"
+        assert fault_of(codes.0) == .Changed && codes.1 == 0 && unknown == 22 && left == "a\nb\nc\na\nb\nc2\nuchg\n"
     }
 }
 test "nothing of a folder goes when its copy isn't whole" {
@@ -76,7 +80,7 @@ test "a folder whose own tags changed after its copy stays with them" {
         let copied: [u64; 2] = [0u64; 2]
         assert Hands.copy(files, 1, "$home/f", "$home/g", mut copied) == 0
         assert sh(home, "xattr -w com.example.note hours f") == ""
-        let code = Shovel.remove(files, 1, 3, "$home/f", "$home/g", ANY)
+        let code = Shovel.remove(files, 1, 3, "$home/f", "$home/g", disk.Only.Any.words())
         Mac.stop(files)
         Mac.free(files)
         assert code != 0 && sh(home, "xattr -p com.example.note f") == "hours\n"
@@ -98,7 +102,7 @@ test "a note on an original that came within the second of its copy stays, on HF
             let copied: [u64; 2] = [0u64; 2]
             codes.push(Hands.copy(files, 1, "$home/far/f$n", "$home/t$n", mut copied))
             let _ = sh(home, "xattr -w com.example.note hours far/f$n")
-            let _ = Shovel.remove(files, 1, 3, "$home/far/f$n", "$home/t$n", ANY)
+            let _ = Shovel.remove(files, 1, 3, "$home/far/f$n", "$home/t$n", disk.Only.Any.words())
         }
         let notes = sh(home, "for n in 0 1 2 3; do xattr -p com.example.note far/f$$n; done")
         Mac.stop(files)
@@ -127,10 +131,10 @@ test "an empty file isn't taken for the thing that held its new place" {
 
 /// Another program, which saves the file that comes just after the one there went to the Trash.
 layer Meddler(coming: str): disk.Trash needs { disk.Trash, std.sys.Process } {
-    fn put(real: str, only: disk.Only) -> Result<str, i32> {
-        let place = disk.Trash.put(real, only)
+    fn put(real: str, only: disk.Only) -> Option<str> fails { disk.Refusal } {
+        let place = try disk.Trash.put(real, only)
         let _ = sh("/", "echo theirs > '$coming.new' && mv '$coming.new' '$coming'")
-        move place
+        place?
     }
 }
 /// Its steps are done one by one, so that something can come between them.
@@ -188,6 +192,28 @@ test "a merge doesn't go on when one of its folders is another by now" {
             }
         }
         assert done == .Err(.Changed) && sh(home, "ls f to") == "f:\na\n\nto:\n"
+    }
+}
+test "nothing is copied when nobody could tell after a crash whose copy it is" {
+    provide { std.sys.Host, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir to; echo a > a; chmod 555 ../data") == ""
+        let trash = "${camp.data}/trash"
+        let done = provide { BoxPerson(home, trash), disk.BoxTrash(trash) } {
+            with_shop(camp) { s, m =>
+                let j = Job.new(.new(1), .EmptyTrash)
+                let step = Step.Bring(Bring { from: "$home/a", to: "$home/to/a", copies: true })
+                let first = try s.step(m, mut j, step)
+                // The second time it is as new as the first.
+                let codes = [first is .Err(.NoPermission), (try s.step(m, mut j, step)) is .Err(.NoPermission)]
+                (codes, m.notes.with { u => u.parts.len() })
+            }
+        }
+        let left = sh(home, "chmod 755 ../data; ls -A to; cat a")
+        assert done == ([true, true], 0) && left == "a\n"
     }
 }
 test "an answer is only about the file that the person saw" {

@@ -235,13 +235,13 @@ test "saves and moves in any order never meet an old path" {
 }
 /// Another program saves just before something goes to the Trash: a new file has the name then.
 layer Hasty: disk.Trash needs { disk.Trash, std.sys.Fs } {
-    fn put(real: str, only: disk.Only) -> Result<str, i32> {
+    fn put(real: str, only: disk.Only) -> Option<str> fails { disk.Refusal } {
         let done = try {
             std.sys.Fs.write("$real.new", b"theirs".to_vec())?
             std.sys.Fs.rename("$real.new", real)?
         }
-        if done is .Err(_) { return .Err(5) }
-        disk.Trash.put(real, only)
+        if done is .Err(_) { fail disk.Refusal.System(5) }
+        disk.Trash.put(real, only)?
     }
 }
 test "only the file that was asked about goes to the Trash" {

@@ -582,7 +582,7 @@ static int open_only(MisoFiles *f, const char *path, const uint64_t *id, Held *h
     *file = -1;
     int why = hold(f, path, h);
     if (why) return why;
-    bool is_it = !id[1] || (id[0] == (uint64_t)(uint32_t)h->it.st_dev && id[1] == number_of(&h->it, held_makes_up(h)));
+    bool is_it = id[0] == (uint64_t)(uint32_t)h->it.st_dev && id[1] == number_of(&h->it, held_makes_up(h));
     if (!is_it) why = ESTALE;
     // It has another name somewhere, perhaps outside, and what changes here changes there too.
     else if (!S_ISDIR(h->it.st_mode) && h->it.st_nlink > 1) why = EMLINK;
@@ -595,7 +595,7 @@ int32_t files_lock(uint64_t handle, const uint8_t *path, size_t length, bool on,
     @autoreleasepool {
         Held h;
         int file;
-        if (count != 2) return EINVAL;
+        if (count != 2 || !id[1]) return EINVAL;
         int why = open_only(files_of(handle), text_of(path, length).UTF8String, id, &h, &file);
         if (why) return why;
         uint32_t flags = on ? h.it.st_flags | UF_IMMUTABLE : h.it.st_flags & ~(uint32_t)UF_IMMUTABLE;
@@ -612,7 +612,7 @@ int32_t files_tag(uint64_t handle, const uint8_t *path, size_t length, const uin
         static const char *const NAME = "com.apple.metadata:_kMDItemUserTags";
         Held h;
         int file;
-        if (count != 2) return EINVAL;
+        if (count != 2 || !id[1]) return EINVAL;
         int why = open_only(files_of(handle), text_of(path, length).UTF8String, id, &h, &file);
         if (why) return why;
         let_go(&h);
@@ -667,7 +667,7 @@ int32_t files_hide_ending(uint64_t handle, const uint8_t *path, size_t length, b
     @autoreleasepool {
         Held h;
         int file;
-        if (count != 2 || was_length != 1) return EINVAL;
+        if (count != 2 || !id[1] || was_length != 1) return EINVAL;
         int why = open_only(files_of(handle), text_of(path, length).UTF8String, id, &h, &file);
         if (why) return why;
         let_go(&h);
@@ -707,7 +707,7 @@ int32_t files_comment(uint64_t handle, const uint8_t *path, size_t length, const
     @autoreleasepool {
         Held h;
         int file;
-        if (count != 2 || used_length != 1) return EINVAL;
+        if (count != 2 || !id[1] || used_length != 1) return EINVAL;
         int why = open_only(files_of(handle), text_of(path, length).UTF8String, id, &h, &file);
         if (why) return why;
         let_go(&h);
@@ -921,12 +921,12 @@ static int remove_at(Removal *r, int folder, const char *name, const char *path,
     return first;
 }
 // `graves.blood` says what may be given to this. 0, or the first thing that went wrong: the rest is gone. `id` is the
-// disk and the file that it has to be, or zeros. No folder on the way may be a link.
+// disk and the file that it has to be, or nothing for any. No folder on the way may be a link.
 int32_t files_remove(uint64_t handle, uint64_t ticket, uint64_t how, const uint8_t *path, size_t length,
                      const uint8_t *copy, size_t copy_length, const uint64_t *id, size_t count) {
     @autoreleasepool {
         NSString *at = text_of(path, length), *other = text_of(copy, copy_length);
-        if (count != 2 || how > GRAVE_MOVED || (how == GRAVE_MOVED) != (other.length > 0)) return EINVAL;
+        if (disk_wanted(&id, count) || how > GRAVE_MOVED || (how == GRAVE_MOVED) != (other.length > 0)) return EINVAL;
         MisoFiles *f = files_of(handle);
         Held h, beside = {.folder = -1};
         struct stat parent;
@@ -934,7 +934,7 @@ int32_t files_remove(uint64_t handle, uint64_t ticket, uint64_t how, const uint8
         int why = hold(f, at.UTF8String, &h);
         if (why) return why;
         bool made_up = held_makes_up(&h);
-        if (id[1] && (id[0] != (uint64_t)(uint32_t)h.it.st_dev || id[1] != number_of(&h.it, made_up))) why = ESTALE;
+        if (id && (id[0] != (uint64_t)(uint32_t)h.it.st_dev || id[1] != number_of(&h.it, made_up))) why = ESTALE;
         if (why == 0 && (fstat(h.folder, &parent) != 0 || fstatfs(h.folder, &volume) != 0)) why = errno;
         // The app and the person need it, also if it was named in an alert.
         if (why == 0 && fence_needs(f, &h.it)) why = EPERM;

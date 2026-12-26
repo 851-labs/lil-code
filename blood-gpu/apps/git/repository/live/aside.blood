@@ -164,8 +164,9 @@ priv fn Shop.put_aside(mut s: Shop, root: str, place: str, items: Vec<Item>)
     s.set_index(moves)?
     for i in 0..items.len() {
         if !items[i].has_file { continue }
-        let code = disk.rename("$root/${items[i].path}", "$place/files/$i")
-        if code != 0 { fail moved_badly(items[i].path, code) }
+        if (try disk.rename("$root/${items[i].path}", "$place/files/$i")) is .Err(why) {
+            fail moved_badly(items[i].path, why)
+        }
     }
     let wanted = [i.path.clone() for i in items if !i.after.id.is_empty()]
     if wanted.is_empty() { return }
@@ -173,11 +174,15 @@ priv fn Shop.put_aside(mut s: Shop, root: str, place: str, items: Vec<Item>)
     told.append_cloned(wanted)
     s.must(["checkout-index", "-u", "-z", "--stdin"], git.repository.reading.path_list(wanted), move told)?
 }
-priv fn moved_badly(path: str, code: i32) -> git.repository.Fault {
-    let why = if code == disk.OTHER_VOLUME { "it is on another disk than the repository" }
-        else if code == disk.TAKEN { "something is there already" }
-        else { "macOS doesn’t let anybody move it ($code)" }
-    fault(.Git, "“$path” stays, because $why.")
+priv fn moved_badly(path: str, why: disk.Refusal) -> git.repository.Fault {
+    let words = match why {
+        .OtherVolume => "it is on another disk than the repository"
+        .Taken => "something is there already"
+        .Replaced => "another program has just replaced it"
+        .NoTrash => "its disk has no Trash"
+        .System(code) => "macOS doesn’t let anybody move it ($code)"
+    }
+    fault(.Git, "“$path” stays, because $words.")
 }
 /// From one entry to another. Those that go are first, so that a folder can come where a file was.
 priv fn Shop.set_index(mut s: Shop, moves: Vec<(str, Entry, Entry)>)
@@ -261,8 +266,9 @@ fn Shop.bring_back(mut s: Shop, name: str)
     s.know_versions(place, items)?
     for i in 0..items.len() {
         if still[i] || !there[i] { continue }
-        let code = disk.rename("$root/${items[i].path}", "$place/since/$i")
-        if code != 0 { fail moved_badly(items[i].path, code) }
+        if (try disk.rename("$root/${items[i].path}", "$place/since/$i")) is .Err(why) {
+            fail moved_badly(items[i].path, why)
+        }
     }
     s.set_index([
         (items[i].path.clone(), index[i].clone(), items[i].before.clone()) for i in 0..items.len()
@@ -277,8 +283,9 @@ fn Shop.bring_back(mut s: Shop, name: str)
             let is_ours = made is .Ok(_) && (std.sys.Fs.resolve(around) ?? "") == around
             if !is_ours { fail fault(.Git, "The folder of “${items[i].path}” is gone. Its file is in “$place”.") }
         }
-        let code = disk.rename("$place/files/$i", to)
-        if code != 0 { fail fault(.Git, "${moved_badly(items[i].path, code).text} The other version is in “$place”.") }
+        if (try disk.rename("$place/files/$i", to)) is .Err(why) {
+            fail fault(.Git, "${moved_badly(items[i].path, why).text} The other version is in “$place”.")
+        }
     }
     // Everything is back, and what a leftover still holds is in git too. It only takes room, and bringing it back a
     // second time is refused, because its files are gone.

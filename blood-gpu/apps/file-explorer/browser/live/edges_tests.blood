@@ -109,7 +109,7 @@ test "an empty file that somebody made after a crash stays" {
         defer std.r#test.TempDir.close_quiet(move dir)
         let camp = pitch(dir.path())?
         let home = camp.home.clone()
-        assert save_hold(camp.data, hold_name(99_999_999, 0, 1), Hold { from: "$home/a", to: "$home/b", since: 1 })
+        save_hold(camp.data, hold_name(99_999_999, 0, 1), Hold { from: "$home/a", to: "$home/b", since: 1 })?
         // The app ended before it took the place. The person goes on by hand.
         assert sh(home, "echo a > a; sleep 1; touch b") == ""
         let files = camp.fence().files()
@@ -133,7 +133,7 @@ test "a folder with a named disk in it stays, and one beside it doesn't" {
         assert mount(camp, "in/far", 20) == "" && std.sys.Fs.stat("$home/in/far")?.dev != std.sys.Fs.stat(home)?.dev
         let files = Fence.around(home, camp.data, ["$home/in/far"]).files()
         let stays = [Mac.stays(files, "$home/$name") for name in ["in", "in/far", "other", "other/b"]]
-        let any: [u64; 2] = [0u64; 2]
+        let any = disk.Only.Any.words()
         let codes = (
             Shovel.remove(files, 1, 0, "$home/in", "", any), Shovel.remove(files, 1, 0, "$home/in/far", "", any)
             Shovel.remove(files, 1, 0, home, "", any), Shovel.remove(files, 1, 0, "$home/other", "", any)

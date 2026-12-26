@@ -1,4 +1,4 @@
-/// What goes wrong has the system's own number, from `errno.h`. Each feature has its own words for them.
+/// Moving files without taking anything's place, and the Trash. Each feature has its own words for a `Refusal`.
 namespace disk
 
 /// From `disk.m`. Whoever runs the app provides it next to `std.sys.Host`.
@@ -13,64 +13,86 @@ pub shareable extern service Calls {
     fn watch_stop(watch: u64) = "disk_watch_stop"
     fn watch_free(watch: u64) = "disk_watch_free"
 }
-/// Gives something another path, both without links in them. A link itself is moved, and not what it leads to. Returns
-/// 0 or why not: `TAKEN` if something is there, also when another program made it a moment ago.
-pub fn rename(from: str, to: str) -> i32 needs { Calls } { Calls.rename(from, to, [0, 0]) }
-/// The same for the one file that was looked at before, or `REPLACED`.
-pub fn rename_only(only: Only, from: str, to: str) -> i32 needs { Calls } {
-    Calls.rename(from, to, [only.volume, only.number])
+/// Why nothing was moved.
+@derive(Copy, Eq, Show) pub enum Refusal {
+    /// Something has that name, also when another program made it a moment ago.
+    Taken
+    /// Another file has the path by now.
+    Replaced
+    OtherVolume
+    /// The volume has none.
+    NoTrash
+    /// Anything else, with the system's own number from `errno.h`.
+    System(i32)
 }
-/// A file, whatever its path is. Zeros are any file.
-@derive(Copy, Eq) pub struct Only { pub volume: u64 = 0, pub number: u64 = 0 }
-/// Which file is at this path, with no link in it, or the system's number for why nobody knows.
-pub fn only_at(path: str) -> Result<Only, i32> needs { Calls } {
+priv fn check(code: i32) fails { Refusal } {
+    match code {
+        0 => ()
+        // The numbers of `disk.m`.
+        17 => fail Refusal.Taken
+        70 => fail Refusal.Replaced
+        18 => fail Refusal.OtherVolume
+        -1 => fail Refusal.NoTrash
+        _ => fail Refusal.System(code)
+    }
+}
+/// Gives something another path, both without links in them. A link itself is moved, and not what it leads to.
+pub fn rename(from: str, to: str) needs { Calls } fails { Refusal } { rename_only(.Any, from, to)? }
+/// The same for the one file that was looked at before.
+pub fn rename_only(only: Only, from: str, to: str) needs { Calls } fails { Refusal } {
+    check(Calls.rename(from, to, only.words()))?
+}
+/// Which file a call may touch, whatever its path is. One that nobody knows the number of is refused.
+@derive(Copy, Eq) pub enum Only { Any, File { volume: u64, number: u64 } }
+/// For the calls in C: nothing in it stands for any file.
+pub fn Only.words(o: Only) -> Vec<u64> {
+    match o { .Any => [], .File { volume, number } => [volume, number] }
+}
+/// Which file is at this path, with no link in it.
+pub fn only_at(path: str) -> Only needs { Calls } fails { Refusal } {
     let id: [u64; 2] = [0u64; 2]
-    let code = Calls.id(path, mut id)
-    if code == 0 { .Ok(Only { volume: id[0], number: id[1] }) } else { .Err(code) }
+    check(Calls.id(path, mut id))?
+    .File { volume: id[0], number: id[1] }
 }
-/// Another file has the path by now.
-pub const REPLACED: i32 = 70
-pub const TAKEN: i32 = 17
-pub const OTHER_VOLUME: i32 = 18
-/// No number of the system: the volume has no Trash, and nothing was moved.
-pub const NO_TRASH: i32 = -1
 
 /// Where deleted things go. The person's own is only for an app that they see.
 pub shareable service Trash {
-    /// Moves what is at this path there, and says where it is now, or "" if nobody knows.
-    fn put(real: str, only: Only) -> Result<str, i32>
+    /// Moves what is at this path there, and says where it is now. Nothing if nobody knows.
+    fn put(real: str, only: Only) -> Option<str> fails { Refusal }
 }
 /// The real one, of whoever runs the app. No test and no trial may use it, see "The real Trash" in docs/SERVICES.md.
 pub layer MacTrash: Trash needs { Calls } {
-    fn put(real: str, only: Only) -> Result<str, i32> {
+    fn put(real: str, only: Only) -> Option<str> fails { Refusal } {
         let place: Vec<u8> = Vec.filled(4096, 0)
         let length: [u64; 1] = [0u64]
-        let code = Calls.trash(real, [only.volume, only.number], mut place, mut length)
-        if code == 0 { .Ok(std.text.from_utf8_lossy(place[0..length[0]])) } else { .Err(code) }
+        check(Calls.trash(real, only.words(), mut place, mut length))?
+        if length[0] == 0 { .None } else { .Some(std.text.from_utf8_lossy(place[0..length[0]])) }
     }
 }
 /// For an app without a window, which others try things with, and for tests: a Trash in the folder `place`. With no
 /// `place` the volume has none.
 pub layer BoxTrash(place: str): Trash needs { std.sys.Fs, Calls } {
-    fn put(real: str, only: Only) -> Result<str, i32> {
-        if place.is_empty() { return .Err(NO_TRASH) }
+    fn put(real: str, only: Only) -> Option<str> fails { Refusal } {
+        if place.is_empty() { fail Refusal.NoTrash }
         // The rename takes no path with a link in it, and the folder for temporary files has one. A Trash that is a
         // link itself would lead to files that nobody put there, so that one is refused.
         let folder = try {
             std.sys.Fs.make_dir_all(place)?
             let (around, name) = parted(place)
             "${std.sys.Fs.resolve(around)?}/$name"
-        } catch { std.sys.IoError { kind, .. } => return .Err(code_of(kind)) }
+        } catch { std.sys.IoError { kind, .. } => fail Refusal.System(code_of(kind)) }
         let (_, name) = parted(real)
         for n in 0..1000 {
             let to = "$folder/$n $name"
-            let code = rename_only(only, real, to)
-            if code == 0 { return .Ok(to) }
-            // From another volume it could only be copied, and not be taken back as it was.
-            if code == OTHER_VOLUME { return .Err(NO_TRASH) }
-            if code != TAKEN { return .Err(code) }
+            match try rename_only(only, real, to) {
+                .Ok(_) => return .Some(to)
+                .Err(.Taken) => ()
+                // From another volume it could only be copied, and not be taken back as it was.
+                .Err(.OtherVolume) => fail Refusal.NoTrash
+                .Err(why) => fail why
+            }
         }
-        .Err(TAKEN)
+        fail Refusal.Taken
     }
 }
 /// The folder and the name of a whole path.
@@ -102,17 +124,20 @@ test "a rename never takes a place, and a deleted thing says where it is" {
         defer std.r#test.TempDir.close_quiet(move dir)
         let top = std.sys.Fs.resolve(dir.path())?
         for name in ["a", "b"] { std.sys.Fs.write("$top/$name", std.bytes.of_str(name))? }
-        assert rename("$top/a", "$top/b") == TAKEN && rename("$top/a", "$top/A") == 0 && rename("$top/z", "$top/y") == 2
+        rename("$top/a", "$top/A")?
+        assert (try rename("$top/A", "$top/b")) == .Err(.Taken) && (try rename("$top/z", "$top/y")) == .Err(.System(2))
         provide { BoxTrash("$top/trash") } {
-            assert Trash.put("$top/A", Only {}) == .Ok("$top/trash/0 A")
+            assert Trash.put("$top/A", .Any)? == .Some("$top/trash/0 A")
             std.sys.Fs.write("$top/A", [])?
-            assert Trash.put("$top/A", Only {}) == .Ok("$top/trash/1 A") && Trash.put("$top/A", Only {}) == .Err(2)
-            let other = Only { volume: 1, number: 1 }
-            assert Trash.put("$top/b", other) == .Err(REPLACED)
+            assert Trash.put("$top/A", .Any)? == .Some("$top/trash/1 A")
+            assert (try Trash.put("$top/A", .Any)) == .Err(.System(2))
+            for (number, why) in [(1u64, Refusal.Replaced), (0u64, Refusal.System(22))] {
+                assert (try Trash.put("$top/b", .File { volume: 1, number })) == .Err(why)
+            }
         }
         std.sys.Fs.symlink("$top/trash", "$top/door")?
-        provide { BoxTrash("$top/door") } { assert Trash.put("$top/b", Only {}) is .Err(_) }
-        provide { BoxTrash("") } { assert Trash.put("$top/b", Only {}) == .Err(NO_TRASH) }
+        provide { BoxTrash("$top/door") } { assert (try Trash.put("$top/b", .Any)) is .Err(_) }
+        provide { BoxTrash("") } { assert (try Trash.put("$top/b", .Any)) == .Err(.NoTrash) }
         assert std.sys.Fs.read_text("$top/b")? == "b" && std.sys.Fs.read_text("$top/trash/0 A")? == "a"
     }
 }
@@ -142,15 +167,17 @@ test "a rename takes no place on a disk that can't promise it either" {
         assert sh(far, "echo a > a; echo b > b; : > empty; mkdir in full none; echo c > full/c; ln -s b link") == ""
         for from in ["a", "in", "full", "link", "empty"] {
             for to in ["b", "empty", "full", "none", "link"] {
-                if from != to { assert rename("$far/$from", "$far/$to") == TAKEN }
+                if from != to { assert (try rename("$far/$from", "$far/$to")) == .Err(.Taken) }
             }
         }
         assert sh(far, "cat a b full/c; LC_ALL=C ls; readlink link") == "a\nb\nc\na\nb\nempty\nfull\nin\nlink\nnone\nb\n"
         // Into a free place, and to the same name in other capitals.
         for (from, to) in [("a", "a2"), ("full", "full2"), ("link", "link2"), ("a2", "A2"), ("full2", "Full2")] {
-            assert rename("$far/$from", "$far/$to") == 0
+            rename("$far/$from", "$far/$to")?
         }
-        assert rename("$far/gone", "$far/new") == 2 && rename("$far/b", "$far/gone/b") == 2
+        for (from, to) in [("gone", "new"), ("b", "gone/b")] {
+            assert (try rename("$far/$from", "$far/$to")) == .Err(.System(2))
+        }
         assert sh(far, "cat A2 Full2/c; LC_ALL=C ls; readlink link2") == "a\nc\nA2\nFull2\nb\nempty\nin\nlink2\nnone\nb\n"
     }
 }
@@ -166,7 +193,7 @@ test "what turns up just before a rename keeps its place on a disk that can't pr
         for from in ["a", "in", "full", "link", "empty"] {
             // The last one is the same file under another name, which would lose one of them.
             for to in ["b", "empty", "full", "none", "link", "A2"] {
-                if from != to { assert Late.rename("$top/$from", "$top/$to") == TAKEN }
+                if from != to { assert Late.rename("$top/$from", "$top/$to") == 17 }
             }
         }
         assert sh(top, "cat a A2 b full/c; ls | wc -l; readlink link") == "a\na\nb\nc\n       8\nb\n"

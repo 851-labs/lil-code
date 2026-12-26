@@ -20,17 +20,17 @@ fn remove(files: u64, ticket: core.Ticket, g: Grave) -> i32 needs { Hands, Perso
     match g {
         .InTrash(path) => {
             if !Person.trashes(files).contains(file_explorer.browser.folder_of(path)) { return NOT_OURS }
-            Shovel.remove(files, ticket.number, IN_TRASH, path, "", [0, 0])
+            Shovel.remove(files, ticket.number, IN_TRASH, path, "", disk.Only.Any.words())
         }
-        .Named { path, id } => Shovel.remove(files, ticket.number, NAMED, path, "", [id.disk, id.file])
+        .Named { path, id } => Shovel.remove(files, ticket.number, NAMED, path, "", only(id).words())
         .Part(path) => {
             if !file_explorer.browser.name_of(path).starts_with(PART) { return NOT_OURS }
-            Shovel.remove(files, ticket.number, PARTS, path, "", [0, 0])
+            Shovel.remove(files, ticket.number, PARTS, path, "", disk.Only.Any.words())
         }
         .Moved { from, to, id } => {
             let code = Hands.check(files, from, to)
             if code != 0 { return code }
-            Shovel.remove(files, ticket.number, MOVED, from, to, [id.disk, id.file])
+            Shovel.remove(files, ticket.number, MOVED, from, to, only(id).words())
         }
     }
 }

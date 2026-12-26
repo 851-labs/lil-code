@@ -14,11 +14,10 @@ priv fn place_at(root: str, path: str) -> str needs { std.sys.Fs } fails { code.
     std.path.join(locate(root, code.project.folder_of(path))?, code.project.name_of(path))
 }
 priv fn only_at(real: str) -> disk.Only needs { disk.Calls } fails { code.project.Fault } {
-    match disk.only_at(real) { .Ok(only) => only, .Err(code) => fail fault_of_code(code) }
+    match try disk.only_at(real) { .Ok(only) => only, .Err(why) => fail fault_of_refusal(why) }
 }
 priv fn move_to(real: str, to: str) needs { disk.Calls } fails { code.project.Fault } {
-    let code = disk.rename(real, to)
-    if code != 0 { fail fault_of_code(code) }
+    if (try disk.rename(real, to)) is .Err(why) { fail fault_of_refusal(why) }
 }
 
 fn Known.rename(
@@ -76,9 +75,9 @@ fn Known.trash(
 ) needs { std.sys.Fs, disk.Calls, disk.Trash } fails { code.project.Fault } {
     let real = o.itself(root, path)?
     let only = only_at(real)?
-    let place = match move disk.Trash.put(real, only) {
+    let place = match move (try disk.Trash.put(real, only)) {
         .Ok(place) => move place
-        .Err(code) => fail fault_of_code(code)
+        .Err(why) => fail fault_of_refusal(why)
     }
     o.drop(path)
     o.trashed.push(Trashed { ticket, path: path.clone(), place, only })
@@ -93,13 +92,13 @@ fn Known.restore(
 ) -> str needs { std.sys.Fs, disk.Calls } fails { code.project.Fault } {
     o.must_be(root)?
     let i = o.trashed.find_index({ t => t.ticket == trashed }) ?? fail code.project.Fault.Missing
-    let (path, place, only) = (o.trashed[i].path.clone(), o.trashed[i].place.clone(), o.trashed[i].only)
-    if place.is_empty() { fail code.project.Fault.Missing }
+    let (path, only) = (o.trashed[i].path.clone(), o.trashed[i].only)
+    let place = o.trashed[i].place.clone() ?? fail code.project.Fault.Missing
     // After the Trash was emptied, another file can have this name in it.
-    match disk.rename_only(only, place, place_at(root, path)?) {
-        0 => ()
-        disk.REPLACED => fail code.project.Fault.Missing
-        code => fail fault_of_code(code)
+    match try disk.rename_only(only, place, place_at(root, path)?) {
+        .Ok(_) => ()
+        .Err(.Replaced) => fail code.project.Fault.Missing
+        .Err(why) => fail fault_of_refusal(why)
     }
     o.trashed.retain({ t => t.ticket != trashed })
     path
