@@ -53,10 +53,11 @@ fn draw_page(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 // The last one can stand at the top too.
                 let least = if i + 1 == n { h - kit.TOOLBAR_HEIGHT - INSET } else { 0.0 }
                 if g.draws(i) {
+                    let draw = all[i].draw
                     v.col("section $i", ui.Box { min_h: least }) { mut v =>
                         heading(all[i], column, p, mut v)
                         v.scope("own", |move m: LiveMsg| -> Msg { .Live(move m) }) { mut v =>
-                            s.live.draw(all[i].id, column, p, mut v)
+                            draw(s.live, column, p, mut v)
                         }
                     }
                     v.describe_role(.Group)

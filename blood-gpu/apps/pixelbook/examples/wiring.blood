@@ -3,7 +3,9 @@
 /// `Live.draw`. Without one in `Live.after` a story ignores its messages.
 ///
 /// Blood has no trait objects, and a function can't change what is in an enum in place. So a running example
-/// is an enum, and `Live.after` takes it apart and puts it together again.
+/// is an enum, and `Live.after` takes it apart and puts it together again. `Live.draw` and `Live.draw_over` have
+/// lines of their own, because a helper that gets both functions of a story isn't allowed: for the compiler they
+/// could keep the state they borrow in the view.
 namespace pixelbook
 
 /// A running example of one story.
