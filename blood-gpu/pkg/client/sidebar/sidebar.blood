@@ -241,7 +241,7 @@ fn Sidebar.act(mut s: Sidebar, key: str, n: u64, app: model.window.App) -> Out {
     let id = row.id.clone()
     if row.archived { return s.organize(.Archive { thread: id.clone(), archived: false }, .Some(id), app) }
     if n == 0 { return s.organize(.Pin { thread: id.clone(), pinned: !row.pinned }, .Some(id), app) }
-    if row.can_archive() { return s.organize(.Archive { thread: id.clone(), archived: true }, .None, app) }
+    if row.can_archive { return s.organize(.Archive { thread: id.clone(), archived: true }, .None, app) }
     .Nothing
 }
 

@@ -175,6 +175,7 @@ priv fn SidebarLayout.row(
         }
         subtitle: std.text.join(facts, " · "), detail: l.timestamp(thread), host: if shows_host { host } else { "" }
         indented: !group.is_section(), archived: thread.archived, pinned: thread.pinned
+        can_archive: thread.can_archive()
     }
 }
 

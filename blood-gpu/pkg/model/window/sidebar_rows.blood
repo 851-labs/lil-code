@@ -64,6 +64,7 @@ pub fn RowState.name(s: RowState) -> str {
     pub indented: bool
     pub archived: bool
     pub pinned: bool
+    pub can_archive: bool
 }
 
 pub fn SidebarRow.item(r: SidebarRow) -> SidebarItem {
@@ -79,13 +80,6 @@ pub fn GroupRow.height(r: GroupRow) -> f64 { if r.group.is_section() { 32.0 } el
 pub fn GroupRow.help(r: GroupRow) -> str { if r.expanded { "Collapse ${r.title}" } else { "Expand ${r.title}" } }
 
 pub fn ThreadRow.height(r: ThreadRow) -> f64 { if r.subtitle.is_empty() { 27.0 } else { 41.0 } }
-/// Only once nothing runs or waits for the person, as `App.organize` has it too.
-pub fn ThreadRow.can_archive(r: ThreadRow) -> bool {
-    match r.status {
-        .Streaming | .Approval | .Question => false
-        .Normal | .Failure | .Draft | .Unread => true
-    }
-}
 pub fn ThreadRow.help(r: ThreadRow) -> str {
     let status = r.status.name()
     let parts: Vec<str> = [

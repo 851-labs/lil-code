@@ -117,7 +117,7 @@ priv fn Sidebar.thread_items(s: Sidebar, app: model.window.App, id: model.Thread
     s.order_items(t, mut m)
     m.item("Archive", .Organize { change: .Archive { thread: id.clone(), archived: true }, reveal: .None })
     kit.menu_symbol(mut m, .Archivebox)
-    m.enabled(t.phase.can_send() && !t.needs_review)
+    m.enabled(t.can_archive())
 }
 
 /// Up and down, in the groups that keep an order of their own.

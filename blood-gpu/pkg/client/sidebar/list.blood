@@ -54,7 +54,7 @@ priv fn thread_item(r: model.window.ThreadRow, parent: Option<str>, edits: bool)
         symbol: if r.pinned { .PinSlash } else { .Pin }
         label: "${if r.pinned { "Unpin" } else { "Pin" }} ${r.title}"
     }]
-    if r.can_archive() {
+    if r.can_archive {
         look.actions.push(kit.navigation.Action { symbol: .Archivebox, label: "Archive ${r.title}" })
     }
     look

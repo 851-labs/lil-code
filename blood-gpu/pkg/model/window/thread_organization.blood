@@ -87,8 +87,7 @@ fn App.organize(mut app: App, change: ThreadOrganization) -> bool {
         }
         .Archive { thread, archived } => {
             let .Some(i) = app.index(thread) else { return false }
-            let c = app.threads[i].clone()
-            if !c.phase.can_send() || c.needs_review || c.archived == archived { return false }
+            if !app.threads[i].can_archive() || app.threads[i].archived == archived { return false }
             app.threads[i].archived = archived
             true
         }

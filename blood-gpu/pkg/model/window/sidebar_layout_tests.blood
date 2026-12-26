@@ -13,7 +13,7 @@ test "the sample sidebar shows pinned conversations, the others and a folded arc
     assert titles[0] == "Pinned" && titles[1] == "Keep pinned threads first" && titles[3] == "Threads"
     assert titles[titles.len() - 1] == "Archived"
     let waiting = sidebar_row(SidebarLayout {}, app, "sidebar-shortcuts")?
-    assert waiting.subtitle == "Needs approval · miso" && waiting.detail == "" && !waiting.can_archive()
+    assert waiting.subtitle == "Needs approval · miso" && waiting.detail == "" && !waiting.can_archive
     assert waiting.help() == "Cover sidebar shortcuts, Codex, Needs approval · miso, This Mac"
     let pinned = sidebar_row(SidebarLayout {}, app, "split-panes")?
     assert pinned.subtitle == "lil-mux" && pinned.detail == "1h" && pinned.height() == 41.0
@@ -39,11 +39,14 @@ test "a row offers to archive exactly the conversations that can be archived" {
     let phases: Vec<model.conversation.Phase> = [
         .Idle, .Streaming, .Waiting(approval), .Asking(question), .Failed("No connection")
     ]
-    for phase in phases {
-        app.threads[0].phase = phase.clone()
-        app.threads[0].archived = false
-        let offered = sidebar_row(SidebarLayout {}, app, id.text)?.can_archive()
-        assert offered == app.organize(.Archive { thread: id.clone(), archived: true })
+    for needs_review in [false, true] {
+        for phase in phases {
+            app.threads[0].phase = phase.clone()
+            app.threads[0].needs_review = needs_review
+            app.threads[0].archived = false
+            let offered = sidebar_row(SidebarLayout {}, app, id.text)?.can_archive
+            assert offered == app.organize(.Archive { thread: id.clone(), archived: true })
+        }
     }
 }
 
