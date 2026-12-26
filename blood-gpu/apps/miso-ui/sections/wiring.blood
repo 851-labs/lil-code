@@ -39,7 +39,7 @@ fn catalog() -> Vec<Section> {
         Section {
             group: "Controls", id: "sliders", title: "Sliders", symbol: .SliderHorizontal3
             note: "Drag the thumb, press anywhere on the track, or use the arrow keys."
-            words: "range value volume"
+            words: "range value volume two thumbs"
             draw: { l, w, p, mut v =>
                 v.scope("sliders", LiveMsg.Sliders) { mut v => sliders.draw(l.sliders, w, p, mut v) }
             }

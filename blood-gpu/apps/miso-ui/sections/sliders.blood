@@ -1,9 +1,13 @@
 /// Sliders, with what they change beside them.
 namespace miso_ui.sliders
 
-pub enum Msg { Volume(f32), Mix(u64, f32) }
+pub enum Msg { Volume(f32), Mix(u64, f32), Size(kit.Range) }
 
-pub struct State { volume: f32 = 0.6, mix: Vec<f32> = [0.2f32, 0.45, 0.9] }
+pub struct State {
+    volume: f32 = 0.6
+    mix: Vec<f32> = [0.2f32, 0.45, 0.9]
+    size: kit.Range = kit.Range { low: 0.2, high: 0.7 }
+}
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
@@ -44,6 +48,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
     }
+    ranges(s, w, p, mut v)
     miso_ui.shelf(mut v, "Widths", 16.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 16.0, gap: 16.0 }
         for wide in [60.0f32, 120.0, 240.0] {
@@ -70,6 +75,34 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
 }
 
+/// The most the sample size goes to.
+priv const SIZE_MOST: f32 = 500.0
+
+priv fn ranges(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = miso_ui.shelf_width(w)
+    miso_ui.shelf(mut v, "Range", 24.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: room, h: 24.0, gap: 16.0 }
+        f.slot(mut v, 220.0) { mut v =>
+            let look = kit.RangeSlider { w: 220.0, gap: 0.1 }
+            kit.range_slider(mut v, "size", "Size", s.size, look, p, |r| -> Msg { .Size(r) })
+        }
+        f.slot(mut v, 100.0) { mut v =>
+            let (low, high) = ((s.size.low * SIZE_MOST).round(), (s.size.high * SIZE_MOST).round())
+            let words = "${low.to_u64()} to ${high.to_u64()} GB"
+            miso_ui.say(mut v, "value", words, 100.0, kit.Text.Body.font(), p.label)
+        }
+        for (name, use) in [
+            ("off", kit.Use { enabled: false }), ("held", kit.Use { pose: .Pressed, tab: false })
+            ("focused", kit.Use { pose: .Focused, tab: false }), ("behind", kit.Use { pose: .Behind, tab: false })
+        ] {
+            f.slot(mut v, 120.0) { mut v =>
+                let look = kit.RangeSlider { w: 120.0, use }
+                kit.range_slider(mut v, name, "Size, $name", s.size, look, p, |r| -> Msg { .Size(r) })
+            }
+        }
+    }
+}
+
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    match msg { .Volume(x) => s.volume = x, .Mix(i, x) => s.mix[i] = x }
+    match msg { .Volume(x) => s.volume = x, .Mix(i, x) => s.mix[i] = x, .Size(r) => s.size = r }
 }
