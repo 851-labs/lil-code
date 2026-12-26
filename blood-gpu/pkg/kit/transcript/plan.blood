@@ -150,3 +150,7 @@ fn Plan.anchor(plan: Plan) -> Anchor {
     }
     .End
 }
+/// The same by the row's id, for a button: its message can come after the rows have changed.
+fn Plan.hold(plan: Plan, s: State) -> Option<Hold> {
+    match plan.anchor() { .Row { row, within } => .Some(Hold { row: s.rows[row].id, within }), .End => .None }
+}

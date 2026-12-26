@@ -17,7 +17,8 @@ namespace kit.transcript
 @derive(Copy, Eq) struct Birth { end: u32, at: u64 }
 
 pub struct Row {
-    pub id: u64
+    /// A transcript that isn't synced gives the row one when it comes in.
+    pub id: RowId = RowId {}
     pub shape: Shape
     /// Markdown for a reply, plain text for a prompt, what the buttons under an answer copy.
     pub source: str = ""
@@ -40,16 +41,16 @@ pub struct Row {
     grow_from: f32 = 0.0
 }
 
-pub fn Row.prompt(value: str) -> Row { Row { id: 0, shape: .Prompt, source: value.clone() } }
-pub fn Row.reply(markdown: str) -> Row { Row { id: 0, shape: .Reply, source: markdown.clone() } }
-pub fn Row.actions(copies: str) -> Row { Row { id: 0, shape: .Actions, source: copies.clone() } }
-pub fn Row.status(words: str) -> Row { Row { id: 0, shape: .Status, source: words.clone() } }
-pub fn Row.note(words: str) -> Row { Row { id: 0, shape: .Note, source: words.clone() } }
+pub fn Row.prompt(value: str) -> Row { Row { shape: .Prompt, source: value.clone() } }
+pub fn Row.reply(markdown: str) -> Row { Row { shape: .Reply, source: markdown.clone() } }
+pub fn Row.actions(copies: str) -> Row { Row { shape: .Actions, source: copies.clone() } }
+pub fn Row.status(words: str) -> Row { Row { shape: .Status, source: words.clone() } }
+pub fn Row.note(words: str) -> Row { Row { shape: .Note, source: words.clone() } }
 pub fn Row.code(file: str, source: str) -> Row {
-    Row { id: 0, shape: .Code, source: source.clone(), title: file.clone() }
+    Row { shape: .Code, source: source.clone(), title: file.clone() }
 }
 pub fn Row.card(card: Card) -> Row {
-    Row { id: 0, shape: .Card, source: card.title.clone(), card: .Some(card.clone()) }
+    Row { shape: .Card, source: card.title.clone(), card: .Some(card.clone()) }
 }
 /// The row's document. A row that was not prepared makes one on the spot.
 fn Row.read(row: Row, assets: Assets) -> Doc {

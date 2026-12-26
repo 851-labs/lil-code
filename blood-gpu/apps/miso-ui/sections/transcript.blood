@@ -12,18 +12,20 @@ const REPLY: str = "The list kept its own offset, so opening the sidebar moved t
 const ANSWER: str = "Yes. The heights of rows above the window are guesses until they show, so the thumb can move a little on the first pass. Nothing you read moves."
 
 priv fn work() -> kit.transcript.Row {
-    kit.transcript.Row.work(kit.transcript.Step { id: 1, title: "Worked for 42 seconds", leads: true, steps: [
-        kit.transcript.Step {
-            id: 2, title: "Read ScrollView.swift", symbol: .DocText
-            detail: "struct ScrollView {\n    var offset: CGPoint\n}"
-        }
-        kit.transcript.Step {
-            id: 3, title: "Ran 14 tests", symbol: .Terminal, detail: "ScrollTests · 8 passed\nSidebarTests · 6 passed"
-        }
-        kit.transcript.Step {
-            id: 4, title: "Edited 2 files", symbol: .Pencil, note: "Both views use the same anchor now."
-        }
-    ] })
+    kit.transcript.Row.work(kit.transcript.Step {
+        id: .Some(.lasting(1)), title: "Worked for 42 seconds", leads: true, steps: [
+            kit.transcript.Step {
+                id: .Some(.lasting(2)), title: "Read ScrollView.swift", symbol: .DocText
+                detail: "struct ScrollView {\n    var offset: CGPoint\n}"
+            }
+            kit.transcript.Step {
+                id: .Some(.lasting(3)), title: "Ran 14 tests", symbol: .Terminal, detail: "ScrollTests · 8 passed\nSidebarTests · 6 passed"
+            }
+            kit.transcript.Step {
+                id: .Some(.lasting(4)), title: "Edited 2 files", symbol: .Pencil, note: "Both views use the same anchor now."
+            }
+        ]
+    })
 }
 priv fn approval() -> kit.transcript.Row {
     kit.transcript.Row.card(kit.transcript.Card {

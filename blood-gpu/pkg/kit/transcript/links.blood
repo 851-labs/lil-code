@@ -29,7 +29,7 @@ fn draw_links(mut v: ui.View<Msg>, g: Ground, r: RowArt, index: u64, x: f32, y: 
             let at = kit.open_at(mut v, "link$index-$link", x + b.inset(l) + first.x, top)
             if is_picture(r.doc.links[link.to_u64()]) { draw_photo(mut v, -0.4, b.base(l) - b.line_top(l) - 11.0, g.p) }
             let me = v.scope_id().child("button")
-            unseen_button(mut v, words, end - first.x, b.line_tall(l), .Follow { row: r.shown.row, link, me })
+            unseen_button(mut v, words, end - first.x, b.line_tall(l), .Follow { row: r.row.id, link, me })
             v.describe_role(.Link)
             v.describe_name(words)
             tip(mut v, g, "button", r.doc.links[link.to_u64()])

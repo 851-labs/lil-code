@@ -168,12 +168,13 @@ test "opening work in the middle of a jump keeps the page where it is" {
     d.frames(4)
     assert d.page.view.drift(d.scene.now_ns).x.abs() > 300.0
     let plan = plan_of(mut d)
-    let from = plan.anchor()
+    let from = plan.hold(d.page.view)
     let (row, y) = (plan.rows[0].row, plan.rows[0].y)
     plan.finish(mut d.scene.slab.v)
+    let line = d.page.view.rows[0].line_id(0)
     let sink = ui.Cmds.new<Msg>()
     sink.now_ns = d.scene.now_ns
-    let _ = d.page.view.on(.Toggle { row: 0, line: 0, from }, mut sink)
+    let _ = d.page.view.on(.Toggle { line, from }, mut sink)
     assert top_of(mut d, row) is .Some(now) && (now - y).abs() < 0.5
 }
 

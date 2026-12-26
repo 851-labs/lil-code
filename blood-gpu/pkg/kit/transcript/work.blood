@@ -121,7 +121,7 @@ priv fn draw_head(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: S
         // The name opens the file. The rest of the line folds.
         let over = kit.open_at(mut v, "file", words.0, 0.0)
         let me = v.scope_id().child("button")
-        let msg = Msg.File { row: r.shown.row, line: spot.line, me }
+        let msg = Msg.File { line: r.row.line_id(spot.line), me }
         unseen_button(mut v, "Open ${file_name(line.file)}", words.1 - words.0, spot.h, move msg)
         v.describe_role(.Link)
         tip(mut v, g, "button", line.file)
@@ -174,7 +174,7 @@ priv fn opens(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: Spot)
         return
     }
     v.describe(if line.open { ui.EXPANDED } else { ui.COLLAPSED }, "")
-    v.on_click(.Toggle { row: r.shown.row, line: spot.line, from: g.plan.anchor() })
+    v.on_click(.Toggle { line: r.row.line_id(spot.line), from: g.plan.hold(g.s) })
 }
 
 /// A line of activity: its arrow in front of a title, in the color of a button without a border.

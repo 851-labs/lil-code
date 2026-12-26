@@ -45,8 +45,10 @@ fn play(
 }
 /// The ids that the plan says show, with some rows turned over. A step draws its details and pictures, and what
 /// was said during the work, itself.
-fn planned(plan: model.conversation.TranscriptPlan, turned: Map<model.conversation.NodeId, bool>) -> Vec<u64> {
-    let out: Vec<u64> = []
+fn planned(
+    plan: model.conversation.TranscriptPlan, turned: Map<model.conversation.NodeId, bool>
+) -> Vec<kit.transcript.RowId> {
+    let out: Vec<kit.transcript.RowId> = []
     for node in plan.nodes {
         out.push(row_id(node.id))
         if turned.get_cloned(node.id) ?? node.initially_open { out.append_move(inside(node, turned)) }
@@ -55,8 +57,8 @@ fn planned(plan: model.conversation.TranscriptPlan, turned: Map<model.conversati
 }
 priv fn inside(
     node: model.conversation.TranscriptNode, turned: Map<model.conversation.NodeId, bool>
-) -> Vec<u64> {
-    let out: Vec<u64> = []
+) -> Vec<kit.transcript.RowId> {
+    let out: Vec<kit.transcript.RowId> = []
     for child in node.children {
         if child.body is .Detail { .. } | .Images(_) | .Message(.Reply(_)) { continue }
         out.push(row_id(child.id))
@@ -78,7 +80,7 @@ priv fn foldable(
     out
 }
 /// The ids on screen, without the row that says what the turn waits for.
-fn on_screen(s: State) -> Vec<u64> { [id for id in s.view.showing() if id != foot_id()] }
+fn on_screen(s: State) -> Vec<kit.transcript.RowId> { [id for id in s.view.showing() if id != foot_id()] }
 
 test "every sample conversation shows the rows of its plan" {
     for c in stories() {
@@ -125,7 +127,7 @@ test "an update gives the same rows as opening the conversation again" {
 test "ids tell every row apart and stay the same" {
     for c in stories() {
         let s = State.of(c, "Codex", 1)
-        let seen: Set<u64> = Set.new()
+        let seen: Set<kit.transcript.RowId> = Set.new()
         for id in s.view.showing() {
             assert !seen.contains(id)
             seen.insert(id)

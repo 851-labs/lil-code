@@ -125,7 +125,7 @@ pub fn State.review_focus(mut s: State, at: ui.Id) -> Option<ui.Id> {
     for row in s.rows {
         let .Some(card) = row.card else { continue }
         let which = if card.decline.is_empty() || !card.declines { "accept" } else { "decline" }
-        let card = at.child("transcript").child("rows").child("row${row.id}").child("card").child("all")
+        let card = at.child("transcript").child("rows").child("row${row.id.raw}").child("card").child("all")
         return .Some(kit.touch_id(card.child("buttons").child(which)))
     }
     .None

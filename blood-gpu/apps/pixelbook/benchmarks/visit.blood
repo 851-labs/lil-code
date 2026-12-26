@@ -47,7 +47,7 @@ fn on_app(mut a: App, move m: SceneMsg, move cmds: ui.Cmds<SceneMsg>) -> ui.Cmds
 }
 
 /// The first row on the page, and where its top is.
-@derive(Copy) struct Spot { row: Option<u64> = .None, y: f32 = 0.0 }
+@derive(Copy) struct Spot { row: Option<kit.transcript.RowId> = .None, y: f32 = 0.0 }
 
 fn ms(ns: u64) -> f64 { ns.to_f64() / NS }
 

@@ -15,7 +15,7 @@ const SWING: ui.motion.Spring = ui.motion.Spring { duration: 0.48, bounce: 0.08 
 
 struct Flight {
     /// The id of its row.
-    row: u64
+    row: RowId
     from: Launch
     /// The text as it was typed, and where the row's text starts in it.
     typed: str
@@ -27,14 +27,6 @@ struct Flight {
 
 fn Flight.moves(f: Flight, now: u64) -> bool { f.rise.is_active(now) || f.swing.is_active(now) }
 
-priv fn State.find(s: State, id: u64) -> Option<u64> {
-    let i = s.rows.len()
-    while i > 0 {
-        i -= 1
-        if s.rows[i].id == id { return .Some(i) }
-    }
-    .None
-}
 /// Whether the row is still opening or closing.
 priv fn Row.opens(row: Row, now: u64) -> bool {
     match row.grow { .Some(track) => track.is_active(now), .None => false }
@@ -59,10 +51,10 @@ pub fn State.fly(mut s: State, typed: str, from: Launch, now: u64) {
 /// Whether a message is still on its way.
 pub fn State.is_flying(s: State) -> bool { !s.flights.is_empty() }
 /// The message has arrived.
-fn State.land(mut s: State, id: u64) { s.flights.retain { f => f.row != id } }
+fn State.land(mut s: State, id: RowId) { s.flights.retain { f => f.row != id } }
 
 /// Whether `row` is drawn by its flight instead of the list.
-fn State.in_flight(s: State, id: u64, full: bool) -> bool {
+fn State.in_flight(s: State, id: RowId, full: bool) -> bool {
     if full { for f in s.flights { if f.row == id { return true } } }
     false
 }
@@ -85,7 +77,7 @@ fn draw_flights(mut v: ui.View<Msg>, g: Ground) {
     let s = g.s
     if s.flights.is_empty() { return }
     for f in s.flights {
-        let opens = match s.find(f.row) { .Some(i) => s.rows[i].opens(g.now), .None => false }
+        let opens = match s.row_of(f.row) { .Some(i) => s.rows[i].opens(g.now), .None => false }
         if g.full && (f.moves(g.now) || opens) { v.keep_moving() } else { v.tell(.Landed(f.row)) }
     }
     if !g.full { return }
@@ -120,7 +112,7 @@ priv fn draw_flight(mut v: ui.View<Msg>, g: Ground, shown: Shown, f: Flight) {
     let to = ui.Rect.new(g.plan.f.x + shown.whole.x, row_y, shown.whole.w, shown.whole.h)
     let from = ui.Rect.new(left - 16.0, top - 6.0, wide + 32.0, tall + 13.0)
     let r = hull(from, to, x, y)
-    let hold = v.open_stack_ix(f.row, ui.Box { w: .Fill, h: .Fill })
+    let hold = v.open_stack_ix(f.row.raw, ui.Box { w: .Fill, h: .Fill })
     // The bubble comes up from the glass under the words, and lifts off on the way.
     let near = ui.clamp01(y)
     let air = 4.0 * near * (1.0 - near)

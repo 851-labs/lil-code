@@ -2,17 +2,17 @@
 namespace client.transcript
 
 /// A row's id for good: the same turn, entry and part always give the same one.
-pub fn row_id(id: model.conversation.NodeId) -> u64 {
+pub fn row_id(id: model.conversation.NodeId) -> kit.transcript.RowId {
     let part = match id.part {
         .Content => "content", .Work => "work", .Group => "group", .Call => "call", .Detail => "detail"
         .Images => "images", .Actions => "actions"
     }
     let text = "${id.turn}\n${id.entry}\n$part"
     let bytes: [u8] = text
-    kit.transcript.lasting_id(std.hash.fnv1a_from(std.hash.FNV_BASIS, bytes))
+    kit.transcript.RowId.lasting(std.hash.fnv1a_from(std.hash.FNV_BASIS, bytes))
 }
 /// The row that says what the turn waits for.
-priv fn foot_id() -> u64 { kit.transcript.lasting_id(1) }
+priv fn foot_id() -> kit.transcript.RowId { .lasting(1) }
 
 /// How the turn of a row stands: over, with this reply still growing, or ended by a person.
 @derive(Copy, Eq) priv enum TurnState { Over, Writing, Stopped }
@@ -40,7 +40,7 @@ priv fn row_of(
 }
 
 priv fn step_of(node: model.conversation.TranscriptNode, assets: kit.transcript.Assets) -> kit.transcript.Step {
-    let step = kit.transcript.Step { id: row_id(node.id), open: node.initially_open }
+    let step = kit.transcript.Step { id: .Some(row_id(node.id)), open: node.initially_open }
     match node.body {
         .Line(line) => {
             step.title = one_line(line.title)

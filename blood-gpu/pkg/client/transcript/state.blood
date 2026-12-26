@@ -100,7 +100,7 @@ priv fn State.grew(mut s: State, c: model.conversation.Conversation, now: u64) -
 priv fn State.rows_for(
     s: State, plan: model.conversation.TranscriptPlan, c: model.conversation.Conversation, same: bool
 ) -> Vec<kit.transcript.Next> {
-    let before: Map<u64, u64> = Map.new()
+    let before: Map<kit.transcript.RowId, u64> = Map.new()
     let live = c.phase is .Streaming
     let was = s.phase is .Streaming
     if same && s.plan is .Some(old) { for i in 0..old.nodes.len() { before.insert(row_id(old.nodes[i].id), i) } }
@@ -131,11 +131,9 @@ priv fn State.rows_for(
 priv fn State.leave(mut s: State) {
     if s.thread is .Some(id) { s.kept.insert(id.clone(), s.view.memory()) }
     let old = std.mem.replace(mut s.view, kit.transcript.State {})
-    // An answer that is read aloud stops once the page shows without it. Rows of two conversations can
-    // have the same id, so it gets one that no row has.
     s.view = kit.transcript.State {
         top: old.top, bottom: old.bottom, speaks: old.speaks, rest: old.rest, embedded: old.embedded, page: old.page
-        assets: old.assets.clone(), speaking: if old.speaking == 0 { 0 } else { std.u64.MAX }
+        assets: old.assets.clone(), speaking: if old.is_speaking() { .Elsewhere } else { .Nothing }
     }
 }
 

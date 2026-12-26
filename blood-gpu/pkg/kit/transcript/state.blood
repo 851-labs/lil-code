@@ -19,14 +19,13 @@ pub struct State {
     pub assets: Assets = Assets {}
     /// What opened the last file or image. It gets the keyboard back.
     pub opener: ui.Id = ui.Id.none()
-    /// The answer that is being read aloud, by its row's id.
-    speaking: u64 = 0
+    speaking: Speaking = .Nothing
     /// When another conversation, or a row by itself, came up. It fades in.
     came: u64 = 0
     /// Steps the reader opened or closed, by their own ids.
-    opened: Map<u64, bool> = Map.new()
+    opened: Map<RowId, bool> = Map.new()
     /// The strip of images that arrow keys move.
-    walking: u64 = 0
+    walking: Option<u64> = .None
     /// The image of it that gets the keyboard once it shows: its number, and what takes its clicks. What is out of
     /// sight cannot have the keyboard.
     seeking: Option<(u64, ui.Id)> = .None
@@ -62,7 +61,7 @@ pub struct State {
     wrapped: Set<u64> = Set.new()
     slid: Map<u64, f32> = Map.new()
     /// The button that just copied something.
-    copied: u64 = 0
+    copied: Option<Copied> = .None
     /// Folds and wraps at once, on a page that has no motion of its own.
     still: bool = false
     /// One row on a page that scrolls by itself.
@@ -81,7 +80,7 @@ const NEAR: u64 = 14
 priv const DRAG_STEP: std.time.Duration = std.time.millis(16)
 
 pub fn State.push(mut s: State, move row: Row) {
-    row.id = s.next_id
+    row.id = RowId { raw: s.next_id }
     s.next_id += 1
     s.above.push(s.above[s.above.len() - 1] + row.guess())
     s.rows.push(move row)
@@ -184,7 +183,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.slid.insert(code, x)
             let leave_ns = now + ui.engine.BAR_STAY_NS
             s.side_bar = .Some((code, ui.engine.Bar { id: ui.Id.none(), axis: .X, leave_ns }))
-            s.walking = 0
+            s.walking = .None
             s.seeking = .None
         }
         .Press { pos, clicks, extend, x, y } => {
@@ -225,25 +224,25 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.moved = false
             s.pull = 0.0
             s.turn += 1
-            if click && link is .Some(target) { return s.link(target.0, target.1) }
+            if click && link is .Some(target) { return s.link(s.rows[target.0].id, target.1) }
         }
         .Follow { row, link, me } => {
             s.opener = me
             return s.link(row, link)
         }
-        .File { row, line, me } => {
+        .File { line, me } => if s.line_of(line) is .Some((row, index)) {
             s.opener = me
-            return .Some(.File(s.rows[row].lines[line].file.clone()))
+            return .Some(.File(s.rows[row].lines[index].file.clone()))
         }
-        .Strip { row, line, what, at, room } => {
-            return s.on_strip(StripPlace { row, line, at, room }, what, mut cmds)
+        .Strip { line, what, at, room } => {
+            return s.on_strip(StripPlace { line, at, room }, what, mut cmds)
         }
         .Found(to) => {
             s.seeking = .None
             cmds.focus(to)
         }
-        .Unheard => if s.speaking != 0 {
-            s.speaking = 0
+        .Unheard => if s.is_speaking() {
+            s.speaking = .Nothing
             return .Some(.Quiet)
         }
         .Accept => return .Some(.Accept)
@@ -267,10 +266,10 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.point_at_bar(bar, now)
         }
         .Focus(on) => { s.focused = on }
-        .Toggle { row, line, from } => {
-            let open = !s.rows[row].lines[line].open
-            s.rows[row].lines[line].open = open
-            if s.rows[row].lines[line].id != 0 { s.opened.insert(s.rows[row].lines[line].id, open) }
+        .Toggle { line, from } => if s.line_of(line) is .Some((row, index)) {
+            let open = !s.rows[row].lines[index].open
+            s.rows[row].lines[index].open = open
+            if s.rows[row].lines[index].id is .Some(id) { s.opened.insert(id, open) }
             s.hold(from)
         }
         .Wrap { code, from } => {
@@ -278,17 +277,17 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             let _ = s.slid.remove(code)
             s.hold(from)
         }
-        .CopyCode { row, block, button } => {
-            cmds.copy_text(s.code_text(row, block))
-            s.flash(button, mut cmds)
+        .CopyCode { row, block, button } => if s.code_text(row, block) is .Some(code) {
+            cmds.copy_text(code)
+            s.flash(.Code(button), mut cmds)
         }
-        .CopyAnswer(row) => {
+        .CopyAnswer(id) => if s.row_of(id) is .Some(row) {
             cmds.copy_text(s.rows[row].source.clone())
-            s.flash(s.rows[row].id, mut cmds)
+            s.flash(.Answer(id), mut cmds)
         }
-        .CopyPlain(row) => {
+        .CopyPlain(id) => if s.row_of(id) is .Some(row) {
             cmds.copy_text(Doc.markdown(s.rows[row].source).text.clone())
-            s.flash(s.rows[row].id, mut cmds)
+            s.flash(.Answer(id), mut cmds)
         }
         .CopyLink { row, link } => if s.link(row, link) is .Some(.Open(to)) { cmds.copy_text(move to) }
         .CopySelection => {
@@ -296,11 +295,10 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             if !chosen.is_empty() { cmds.copy_text(move chosen) }
         }
         .SelectAll => s.select_all()
-        .Copied(button) => if s.copied == button { s.copied = 0 }
-        .Settled(_) => {}
-        .Speak(row) => {
-            let same = s.speaking == s.rows[row].id
-            s.speaking = if same { 0 } else { s.rows[row].id }
+        .Copied(button) => if s.copied == .Some(button) { s.copied = .None }
+        .Speak(id) => if s.row_of(id) is .Some(row) {
+            let same = s.speaking == .Row(id)
+            s.speaking = if same { .Nothing } else { .Row(id) }
             return if same { .Some(.Quiet) } else { .Some(.Speak(Doc.markdown(s.rows[row].source).text.clone())) }
         }
         .More(row) => {
@@ -315,10 +313,10 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
 }
 
 /// A change in place keeps the rows above it where they are. An answer being written stays pinned.
-priv fn State.hold(mut s: State, from: Anchor) {
+priv fn State.hold(mut s: State, from: Option<Hold>) {
     let n = s.rows.len()
     if s.at is .End && n > 1 && (s.rows[n - 1].live || s.rows[n - 1].shape is .Status) { return }
-    s.stop_at(from)
+    if from is .Some(at) && s.row_of(at.row) is .Some(row) { s.stop_at(.Row { row, within: at.within }) }
 }
 /// Stands still at `from`, where the window is drawn right now, in the middle of a move too.
 priv fn State.stop_at(mut s: State, from: Anchor) {
@@ -330,6 +328,7 @@ priv fn State.stop_at(mut s: State, from: Anchor) {
 priv fn State.text_menu(s: State, over: Option<(u64, u32)>) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     if over is .Some((row, link)) {
+        let row = s.rows[row].id
         m.item("Open Link", .Follow { row, link, me: ui.Id.none() })
         kit.menu_symbol(mut m, .Safari)
         m.item("Copy Link", .CopyLink { row, link })
@@ -343,12 +342,13 @@ priv fn State.text_menu(s: State, over: Option<(u64, u32)>) -> ui.Menu<Msg> {
     kit.menu_symbol(mut m, .SelectionPinInOut)
     m
 }
-priv fn State.flash(mut s: State, button: u64, mut cmds: ui.Cmds<Msg>) {
-    s.copied = button
+priv fn State.flash(mut s: State, button: Copied, mut cmds: ui.Cmds<Msg>) {
+    s.copied = .Some(button)
     cmds.after(std.time.millis(1000), .Copied(button))
 }
 
-priv fn State.link(s: State, row: u64, link: u32) -> Option<Ask> {
+priv fn State.link(s: State, id: RowId, link: u32) -> Option<Ask> {
+    let row = s.row_of(id) ?? return .None
     let .Some(doc) = s.rows[row].doc else { return .None }
     if link.to_u64() >= doc.links.len() { return .None }
     // Asked again, in case what it goes to was taken away.
@@ -360,15 +360,17 @@ priv fn State.link(s: State, row: u64, link: u32) -> Option<Ask> {
     }
 }
 
-priv fn State.code_text(s: State, row: u64, block: u64) -> str {
-    let .Some(doc) = s.rows[row].doc else { return "" }
+priv fn State.code_text(s: State, id: RowId, block: u64) -> Option<str> {
+    let row = s.row_of(id) ?? return .None
+    let .Some(doc) = s.rows[row].doc else { return .None }
+    if block >= doc.blocks.len() { return .None }
     let b = doc.blocks[block]
-    if b.first >= doc.pieces.len() { return "" }
-    doc.piece_text(doc.pieces[b.first]).clone()
+    if b.first >= doc.pieces.len() { return .None }
+    .Some(doc.piece_text(doc.pieces[b.first]).to_owned())
 }
 
 /// The answer has been read, or something else stopped it.
-pub fn State.hush(mut s: State) { s.speaking = 0 }
+pub fn State.hush(mut s: State) { s.speaking = .Nothing }
 /// Fades in what is on the page now.
 pub fn State.fade_in(mut s: State, now: u64) { s.came = now }
-pub fn State.is_speaking(s: State) -> bool { s.speaking != 0 }
+pub fn State.is_speaking(s: State) -> bool { !(s.speaking is .Nothing) }

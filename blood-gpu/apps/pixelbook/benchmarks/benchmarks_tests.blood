@@ -64,7 +64,11 @@ test "the wheel takes a visit's page all the way up" {
         let before = spot(a, w)
         do_deed(mut a, mut w, .Nudge(-60.0))
         let _ = w.step_with(a, mut shell, ui.OutlineText {}, draw_app)
-        let by = (w.rect_of(row_place(before.row ?? 0)) ?? ui.Rect.zero()).y - before.y
+        let .Some(row) = before.row else {
+            assert false
+            return
+        }
+        let by = (w.rect_of(row_place(row)) ?? ui.Rect.zero()).y - before.y
         assert by > 59.0
         moved += by
     }

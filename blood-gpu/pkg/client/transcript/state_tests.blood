@@ -127,7 +127,7 @@ test "each conversation comes back as it was left" {
             if !node.children.is_empty() { s.fold(node.id, !node.initially_open) }
         }
     }
-    let after: Vec<Vec<u64>> = []
+    let after: Vec<Vec<kit.transcript.RowId>> = []
     for c in all {
         s.update(c, 0)
         after.push(s.view.showing())

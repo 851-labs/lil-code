@@ -46,7 +46,7 @@ fn written(t: ui.RichText, start: u32, limit: u32) -> u64 {
 fn lay_blocks<Msg>(
     mut v: ui.View<Msg>, s: State, mut shown: Shown, c: Column, from: u64, to: u64, y: f32,
 ) -> f32 {
-    let id = s.rows[shown.row].id
+    let id = s.rows[shown.row].id.raw
     let at = y
     for i in from..to {
         let b = c.doc.blocks[i]

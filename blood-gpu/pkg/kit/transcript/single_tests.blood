@@ -74,10 +74,11 @@ test "a card says what its lines and buttons are, and fades in once" {
         assert d.page.view.tips.text == words
     }
     let s = State {}
-    s.sync([.Row(Row.prompt("Go").with_id(5)), .Row(Row.status("Working").with_id(6))], 1_000)
+    s.sync([.Row(Row.prompt("Go").with_id(.lasting(5))), .Row(Row.status("Working").with_id(.lasting(6)))], 1_000)
     assert s.rows[1].came == 0
-    s.sync([.Keep(5), .Row(Row.card(card).with_id(6))], 2_000)
+    s.sync([.Keep(.lasting(5)), .Row(Row.card(card).with_id(.lasting(6)))], 2_000)
     assert s.rows[1].came == 2_000
-    s.sync([.Keep(5), .Row(Row.card(Card { accepts: true, accept_tip: "", ..card }).with_id(6))], 3_000)
+    let able = Card { accepts: true, accept_tip: "", ..card }
+    s.sync([.Keep(.lasting(5)), .Row(Row.card(able).with_id(.lasting(6)))], 3_000)
     assert s.rows[1].came == 2_000
 }

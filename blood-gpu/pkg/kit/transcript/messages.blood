@@ -12,9 +12,21 @@ namespace kit.transcript
 /// What the pointer is over, apart from the buttons.
 @derive(Copy, Eq, Show) pub enum Hover { Nothing, Text, Link { row: u64, link: u32 } }
 
+/// A button that copies: under an answer, or over the code with this key.
+@derive(Copy, Eq) pub enum Copied { Answer(RowId), Code(u64) }
+/// What is being read aloud.
+@derive(Copy, Eq) pub enum Speaking {
+    Nothing
+    /// The answer in this row.
+    Row(RowId)
+    /// One of the conversation that was here before. It stops once the page shows without it.
+    Elsewhere
+}
+
+/// A message that a button or a menu keeps names a row by its id. One whose row is gone does nothing.
 pub enum Msg {
     /// The message of the row with this id has arrived.
-    Landed(u64)
+    Landed(RowId)
     /// Fingers on a trackpad, or the momentum after them.
     Wheel(Push)
     /// The end came into view after something folded.
@@ -36,13 +48,14 @@ pub enum Msg {
     /// What the pointer is over, and whether that is the scroller.
     Over { what: Hover, bar: bool }
     Focus(bool)
-    Toggle { row: u64, line: u64, from: Anchor }
-    Wrap { code: u64, from: Anchor }
+    /// `from` is where the window is, to stay there.
+    Toggle { line: LineId, from: Option<Hold> }
+    Wrap { code: u64, from: Option<Hold> }
     /// `me` is the control that had the click, for the keyboard to come back to.
-    Follow { row: u64, link: u32, me: ui.Id }
-    File { row: u64, line: u64, me: ui.Id }
-    /// The strip of images that line `line` is, which is `at` along and shows `room` points.
-    Strip { row: u64, line: u64, what: kit.images.StripMsg, at: f32, room: f32 }
+    Follow { row: RowId, link: u32, me: ui.Id }
+    File { line: LineId, me: ui.Id }
+    /// The strip of images that `line` is, which is `at` along and shows `room` points.
+    Strip { line: LineId, what: kit.images.StripMsg, at: f32, room: f32 }
     /// The image that the keyboard goes to is in view.
     Found(ui.Id)
     /// The answer being read aloud has left the page.
@@ -52,17 +65,17 @@ pub enum Msg {
     Decline
     /// A right click, on a link or beside one.
     Menu { pos: Pos, link: Option<(u64, u32)> }
-    CopyLink { row: u64, link: u32 }
-    CopyCode { row: u64, block: u64, button: u64 }
+    CopyLink { row: RowId, link: u32 }
+    CopyCode { row: RowId, block: u64, button: u64 }
     /// An answer as Markdown, and without its markup.
-    CopyAnswer(u64)
-    CopyPlain(u64)
+    CopyAnswer(RowId)
+    CopyPlain(RowId)
     CopySelection
     SelectAll
-    Copied(u64)
-    Settled(u64)
-    Speak(u64)
-    More(u64)
+    /// The button has said for long enough that it copied.
+    Copied(Copied)
+    Speak(RowId)
+    More(RowId)
     Tip(kit.TipMsg)
 }
 

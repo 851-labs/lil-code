@@ -66,22 +66,22 @@ priv fn draw_panel_bar(mut v: ui.View<Msg>, g: Ground, r: RowArt, panel: Panel) 
         key: "wrap", label: if panel.wrapped { "Scroll long lines" } else { "Wrap lines" }
         symbol: .ArrowTurnDownLeft, side: 28.0, ink: if panel.wrapped { g.p.accent } else { ink }
     }
-    wrap.draw(mut v, g, .Wrap { code: panel.key, from: g.plan.anchor() })
-    let copy = copy_tool(g.s.copied == panel.key, "Copy code", 28.0, ink)
-    copy.draw(mut v, g, .CopyCode { row: r.shown.row, block: panel.block, button: panel.key })
+    wrap.draw(mut v, g, .Wrap { code: panel.key, from: g.plan.hold(g.s) })
+    let copy = copy_tool(g.s.copied == .Some(.Code(panel.key)), "Copy code", 28.0, ink)
+    copy.draw(mut v, g, .CopyCode { row: r.row.id, block: panel.block, button: panel.key })
     v.end(move tools)
     v.end(move at)
 }
 
 /// The buttons under an answer. Their symbols line up with its text, so their boxes start further left.
 fn draw_actions(mut v: ui.View<Msg>, g: Ground, r: RowArt) {
-    let row = r.shown.row
+    let row = r.row.id
     let ink = Ink.Secondary.color(g.p)
     let at = kit.open_at(mut v, "tools", r.x - 4.0, r.y)
     let tools = v.open_row("row", ui.Box { w: .Hug, h: .Fixed(26.0), gap: kit.SPACE_XXS })
-    copy_tool(g.s.copied == r.row.id, "Copy answer", 26.0, ink).draw(mut v, g, .CopyAnswer(row))
+    copy_tool(g.s.copied == .Some(.Answer(row)), "Copy answer", 26.0, ink).draw(mut v, g, .CopyAnswer(row))
     if g.s.speaks && r.row.speaks {
-        let reading = g.s.speaking == r.row.id
+        let reading = g.s.speaking == .Row(row)
         let speak = Tool {
             key: "speak", label: if reading { "Stop reading" } else { "Read aloud" }
             symbol: if reading { .Stop } else { .SpeakerWave2 }, side: 26.0, ink

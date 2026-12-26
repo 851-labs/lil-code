@@ -292,7 +292,8 @@ test "a file's name opens the file" {
     s.push(Row.work(Step { title: "Read Trails.swift", symbol: .Book, file: "Fieldbook/Trails.swift" }))
     s.ready()
     let sink = ui.Cmds.new<Msg>()
-    assert s.on(.File { row: 0, line: 0, me: ui.key("file") }, mut sink) == .Some(.File("Fieldbook/Trails.swift"))
+    let line = s.rows[0].line_id(0)
+    assert s.on(.File { line, me: ui.key("file") }, mut sink) == .Some(.File("Fieldbook/Trails.swift"))
 }
 
 test "a selection crosses messages by dragging" {
@@ -321,6 +322,6 @@ test "a right click takes the word under it, or keeps the selection it is in" {
     let _ = s.on(.SelectAll, mut sink)
     let _ = s.on(.Menu { pos: Pos { row: 0, at: 6 }, link: .None }, mut sink)
     assert s.selected_text() == "Some bold words here."
-    let _ = s.on(.CopyPlain(0), mut sink)
+    let _ = s.on(.CopyPlain(s.rows[0].id), mut sink)
     assert sink.copied == "Some bold words here."
 }

@@ -2,19 +2,29 @@
 /// changed is touched: text, folds, the selection and the reader's place all stay.
 namespace kit.transcript
 
+/// Names a row, or a step in one, for good. Its number changes when rows come before it, so whatever can wait,
+/// such as a message in an open menu, names the row by this and looks it up when it is time.
+@derive(Copy, Eq, Hash, Show) pub struct RowId { raw: u64 = 0 }
 /// Set in every id that comes from the owner, so that none meets one made here.
-const LASTING: u64 = 0x8000_0000_0000_0000
+priv const LASTING: u64 = 0x8000_0000_0000_0000
 /// An id for something the owner knows as `key`.
-pub fn lasting_id(key: u64) -> u64 { std.hash.mix64(key) | LASTING }
+pub fn RowId.lasting(key: u64) -> RowId { RowId { raw: std.hash.mix64(key) | LASTING } }
+/// The strip of images that belongs to the step with this id.
+fn RowId.strip(step: RowId) -> RowId { RowId { raw: mix(step.raw, 0x5749) | LASTING } }
+
+/// Names a line of work: its row, and what `Line.key` says.
+@derive(Copy, Eq, Show) pub struct LineId { row: RowId, key: u64 }
+/// A place to hold on to while rows change size: `within` points below the top of `row`.
+@derive(Copy, Eq, Show) pub struct Hold { row: RowId, within: f32 }
 
 pub enum Next {
     /// The row with this id, as it is.
-    Keep(u64)
+    Keep(RowId)
     /// A new row, or a new version of one with the same id.
     Row(Row)
 }
 
-pub fn Row.with_id(move row: Row, id: u64) -> Row {
+pub fn Row.with_id(move row: Row, id: RowId) -> Row {
     row.id = id
     move row
 }
@@ -26,14 +36,14 @@ pub fn Row.writing(move row: Row) -> Row {
 
 /// What a reader did with one conversation, for when it comes back.
 pub struct Memory {
-    at: Option<(u64, f32)> = .None
-    opened: Map<u64, bool> = Map.new()
+    at: Option<Hold> = .None
+    opened: Map<RowId, bool> = Map.new()
     wrapped: Set<u64> = Set.new()
     slid: Map<u64, f32> = Map.new()
 }
 pub fn State.memory(s: State) -> Memory {
-    let at: Option<(u64, f32)> = match s.at {
-        .Row { row, within } if row < s.rows.len() => .Some((s.rows[row].id, within))
+    let at: Option<Hold> = match s.at {
+        .Row { row, within } if row < s.rows.len() => .Some(Hold { row: s.rows[row].id, within })
         _ => .None
     }
     Memory { at, opened: s.opened.clone(), wrapped: s.wrapped.clone(), slid: s.slid.clone() }
@@ -45,14 +55,14 @@ pub fn State.recall_place(mut s: State, move m: Memory, move rows: Vec<Next>, no
     s.wrapped = move wrapped
     s.slid = move slid
     s.sync(move rows, now)
-    if at is .Some((id, within)) && s.row_of(id) is .Some(row) {
-        s.at = .Row { row, within }
+    if at is .Some(hold) && s.row_of(hold.row) is .Some(row) {
+        s.at = .Row { row, within: hold.within }
         s.prepare_near()
     }
 }
 /// Goes to the row with this id. It comes `below` points under the window's bars, and the space above it is
 /// out of view.
-pub fn State.show_row(mut s: State, id: u64, below: f32) {
+pub fn State.show_row(mut s: State, id: RowId, below: f32) {
     if s.row_of(id) is .Some(row) {
         s.settle()
         let gap = if row == 0 { 0.0 } else { gap_between(s.rows[row - 1].shape, s.rows[row].shape) }
@@ -60,7 +70,8 @@ pub fn State.show_row(mut s: State, id: u64, below: f32) {
         s.prepare_near()
     }
 }
-priv fn State.row_of(s: State, id: u64) -> Option<u64> {
+/// The number of the row with this id, while there is one.
+fn State.row_of(s: State, id: RowId) -> Option<u64> {
     let i = s.rows.len()
     while i > 0 {
         i -= 1
@@ -68,23 +79,29 @@ priv fn State.row_of(s: State, id: u64) -> Option<u64> {
     }
     .None
 }
+/// The numbers of a line's row and of the line in it, while there is one.
+fn State.line_of(s: State, id: LineId) -> Option<(u64, u64)> {
+    let row = s.row_of(id.row) ?? return .None
+    for i in 0..s.rows[row].lines.len() { if s.rows[row].lines[i].key(id.row, i) == id.key { return .Some((row, i)) } }
+    .None
+}
 /// Opens or closes the step with this id. It counts for rows that come later too.
-pub fn State.fold(mut s: State, id: u64, open: bool) {
+pub fn State.fold(mut s: State, id: RowId, open: bool) {
     s.opened.insert(id, open)
     for r in 0..s.rows.len() {
-        for l in 0..s.rows[r].lines.len() { if s.rows[r].lines[l].id == id { s.rows[r].lines[l].open = open } }
+        for l in 0..s.rows[r].lines.len() { if s.rows[r].lines[l].id == .Some(id) { s.rows[r].lines[l].open = open } }
     }
 }
 
 /// The ids of the rows and of the steps in them that show, from the top, for a check against the owner.
-pub fn State.showing(s: State) -> Vec<u64> {
-    let out: Vec<u64> = []
+pub fn State.showing(s: State) -> Vec<RowId> {
+    let out: Vec<RowId> = []
     for row in s.rows {
-        if row.lines.is_empty() || row.lines[0].id == 0 { out.push(row.id) }
+        if row.lines.is_empty() || row.lines[0].id is .None { out.push(row.id) }
         let i: u64 = 0
         while i < row.lines.len() {
             let line = row.lines[i]
-            if line.id != 0 && !line.is_strip() { out.push(line.id) }
+            if line.id is .Some(id) && !line.is_strip() { out.push(id) }
             i = if line.open || line.end == i + 1 { i + 1 } else { line.end }
         }
     }
@@ -98,7 +115,7 @@ pub fn State.sources(s: State) -> Vec<str> { [row.source.clone() for row in s.ro
 pub fn State.sync(mut s: State, move next: Vec<Next>, now: u64) {
     let fresh = s.rows.is_empty()
     let old = std.mem.replace(mut s.rows, [])
-    let place: Map<u64, u64> = Map.new()
+    let place: Map<RowId, u64> = Map.new()
     for i in 0..old.len() { place.insert(old[i].id, i) }
     let ids = [row.id for row in old]
     let stays = [false for _ in ids]
@@ -165,7 +182,7 @@ pub fn State.sync(mut s: State, move next: Vec<Next>, now: u64) {
     }
 }
 
-priv fn Next.id(n: Next) -> u64 { match n { .Keep(id) => id, .Row(row) => row.id } }
+priv fn Next.id(n: Next) -> RowId { match n { .Keep(id) => id, .Row(row) => row.id } }
 /// Whether the row is about the turn that runs, under everything else.
 fn Row.is_foot(row: Row) -> bool { row.shape is .Status | .Card }
 /// Whether both are about the same moment of the turn. An account that comes back changes only the buttons.
@@ -198,7 +215,7 @@ priv fn State.start_row(s: State, mut row: Row, now: u64) {
 /// Folds follow what the reader chose, wherever a step went.
 priv fn State.open_lines(s: State, mut row: Row) {
     for i in 0..row.lines.len() {
-        if row.lines[i].id != 0 && s.opened.lookup(row.lines[i].id) is .Some(open) { row.lines[i].open = open }
+        if row.lines[i].id is .Some(id) && s.opened.lookup(id) is .Some(open) { row.lines[i].open = open }
     }
 }
 
@@ -235,7 +252,7 @@ priv fn Row.says(a: Row, b: Row) -> bool {
 }
 
 /// Replaces the text of the reply with this id, which only grew. False when there is no such reply.
-pub fn State.rewrite(mut s: State, id: u64, source: str, now: u64) -> bool {
+pub fn State.rewrite(mut s: State, id: RowId, source: str, now: u64) -> bool {
     let .Some(i) = s.row_of(id) else { return false }
     if !(s.rows[i].shape is .Reply) { return false }
     if s.rows[i].source != source {
@@ -259,8 +276,8 @@ fn State.reread(mut s: State, index: u64, now: u64) {
 }
 
 /// Moves everything that points at a row by its number to where that row is now.
-priv fn State.follow_ids(mut s: State, ids: Vec<u64>) {
-    let now: Map<u64, u64> = Map.new()
+priv fn State.follow_ids(mut s: State, ids: Vec<RowId>) {
+    let now: Map<RowId, u64> = Map.new()
     for i in 0..s.rows.len() { now.insert(s.rows[i].id, i) }
     if s.at is .Row { row, within } {
         let i = std.num.min(row, ids.len())
@@ -287,7 +304,7 @@ priv fn State.follow_ids(mut s: State, ids: Vec<u64>) {
         }
     }
 }
-priv fn Pos.moved(p: Pos, ids: Vec<u64>, now: Map<u64, u64>) -> Option<Pos> {
+priv fn Pos.moved(p: Pos, ids: Vec<RowId>, now: Map<RowId, u64>) -> Option<Pos> {
     if p.row >= ids.len() { return .None }
     if now.lookup(ids[p.row]) is .Some(row) { .Some(Pos { row, at: p.at }) } else { .None }
 }

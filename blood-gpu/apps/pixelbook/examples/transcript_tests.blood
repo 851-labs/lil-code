@@ -15,7 +15,8 @@ test "each transcript starts where Swift's does" {
 test "an answer is read aloud until it ends, or until reset" {
     let d = Desk.make("transcript")
     let page = d.s.page.id
-    d.say(.Section(page, 3, .Live(0, .Transcript(.Text(.View(.Speak(3)))))))
+    let answer = text(d, 3).view.rows[3].id
+    d.say(.Section(page, 3, .Live(0, .Transcript(.Text(.View(.Speak(answer)))))))
     assert d.s.reader == .Some(3) && d.s.reading is .Some(.Text(words))
         && words.starts_with("I’d take the Alder Loop. It follows")
     assert text(d, 3).view.is_speaking()
@@ -23,7 +24,7 @@ test "an answer is read aloud until it ends, or until reset" {
     d.s.reader = .None
     d.wait(20)
     assert !text(d, 3).view.is_speaking()
-    d.say(.Section(page, 3, .Live(0, .Transcript(.Text(.View(.Speak(3)))))))
+    d.say(.Section(page, 3, .Live(0, .Transcript(.Text(.View(.Speak(answer)))))))
     d.say(.Section(page, 3, .Reset))
     assert d.s.reader.is_none() && d.s.reading == .Some(.Silence)
 }

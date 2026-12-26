@@ -30,8 +30,9 @@ priv fn Image.parcel(i: Image) -> ui.Parcel {
     }
 }
 
-/// Answers `StripMsg.Drag` and `StripMsg.Copy` for a strip of `images`.
+/// Answers `StripMsg.Drag` and `StripMsg.Copy` for a strip of `images`, unless the image is gone.
 pub fn lend<Msg>(mut cmds: ui.Cmds<Msg>, images: [Image], m: StripMsg) {
+    if m.index() >= images.len() { return }
     match m {
         .Drag { index, tile } => cmds.drag_out(images[index].parcel(), tile, THUMB_RADIUS)
         .Copy { index } => cmds.copy_parcel(images[index].parcel())

@@ -6,20 +6,16 @@ const STRIP_X: f32 = 24.0
 /// How much more than what shows is drawn, so that the next image is there for the keyboard.
 priv const STRIP_MORE: f32 = 120.0
 
-/// The strip belongs to the step above it.
-fn strip_id(step: u64) -> u64 { if step == 0 { 0 } else { mix(step, 0x5749) | LASTING } }
-fn strip_key(row: u64, line: Line, index: u64) -> u64 { if line.id != 0 { line.id } else { mix(row, index + 0x5749) } }
-
 fn draw_strip(mut v: ui.View<Msg>, g: Ground, r: RowArt, index: u64, y: f32) {
     let line: view Line = r.row.lines[index]
     let h = kit.images.STRIP_HEIGHT
     let room = g.plan.f.column - STRIP_X
     let all = kit.images.strip_width(line.pictures)
     let most = std.f32.max(0.0, all - room)
-    let key = strip_key(r.row.id, line, index)
+    let key = line.key(r.row.id, index)
     let goal = std.f32.min(most, g.s.slid.lookup(key) ?? 0.0)
     // Under fingers it follows at once. Only the arrow keys make it glide.
-    let held: Option<f32> = if g.s.walking == key { .None } else { .Some(goal) }
+    let held: Option<f32> = if g.s.walking == .Some(key) { .None } else { .Some(goal) }
     let slide = v.spring_held("slide$key", goal, held, ui.motion.REFLOW)
     draw_side_rule(mut v, g, r.x, y, h)
     let hold = kit.open_at(mut v, "strip$index", r.x + STRIP_X, y)
@@ -29,9 +25,9 @@ fn draw_strip(mut v: ui.View<Msg>, g: Ground, r: RowArt, index: u64, y: f32) {
     // further left.
     let track = v.open_row("track", ui.Box { w: .Fixed(all - slide), h: .Fill, justify: .End })
     let near = kit.images.tiles_between(line.pictures, slide - STRIP_MORE, slide + room + STRIP_MORE)
-    let row = r.shown.row
+    let me = r.row.line_id(index)
     kit.images.tiles(mut v, line.pictures, near.cur..near.end, g.p) { what =>
-        .Strip { row, line: index, what, at: slide, room }
+        .Strip { line: me, what, at: slide, room }
     }
     for i in near.cur..near.end {
         let image: view kit.images.Image = line.pictures[i]
@@ -39,7 +35,7 @@ fn draw_strip(mut v: ui.View<Msg>, g: Ground, r: RowArt, index: u64, y: f32) {
         kit.tip_for(mut v, id, g.s.tips, image.spoken()) { move m => .Tip(move m) }
     }
     v.end(move track)
-    if g.s.walking == key && g.s.seeking is .Some((i, tile)) && i < line.pictures.len() {
+    if g.s.walking == .Some(key) && g.s.seeking is .Some((i, tile)) && i < line.pictures.len() {
         let (left, right) = kit.images.tile_span(line.pictures, i)
         if left < slide + room - 2.0 && right > slide + 2.0 { v.tell(.Found(tile)) }
     }
@@ -56,11 +52,13 @@ fn draw_strip(mut v: ui.View<Msg>, g: Ground, r: RowArt, index: u64, y: f32) {
     v.end(move hold)
 }
 
-/// Does what a strip that is `at` along and shows `room` points asks for.
+/// Does what a strip that is `at` along and shows `room` points asks for, unless it or the image is gone.
 fn State.on_strip(
     mut s: State, at: StripPlace, what: kit.images.StripMsg, mut cmds: ui.Cmds<Msg>,
 ) -> Option<Ask> {
-    let line: view Line = s.rows[at.row].lines[at.line]
+    let (row, index) = s.line_of(at.line) ?? return .None
+    let line: view Line = s.rows[row].lines[index]
+    if what.index() >= line.pictures.len() { return .None }
     match what {
         .Open { index, tile } => {
             let source = line.pictures[index].source.clone()
@@ -70,9 +68,8 @@ fn State.on_strip(
         .Walk { index, tile } => {
             let (left, right) = kit.images.tile_span(line.pictures, index)
             let to = if left < at.at { left } else if right > at.at + at.room { right - at.room } else { at.at }
-            let key = strip_key(s.rows[at.row].id, line, at.line)
-            s.slid.insert(key, to)
-            s.walking = key
+            s.slid.insert(at.line.key, to)
+            s.walking = .Some(at.line.key)
             s.seeking = .Some((index, tile))
         }
         .Drag { .. } | .Copy { .. } => kit.images.lend(mut cmds, line.pictures, what)
@@ -80,4 +77,4 @@ fn State.on_strip(
     .None
 }
 /// Which strip it is, and what of it shows.
-@derive(Copy) struct StripPlace { row: u64, line: u64, at: f32, room: f32 }
+@derive(Copy) struct StripPlace { line: LineId, at: f32, room: f32 }

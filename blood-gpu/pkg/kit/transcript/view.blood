@@ -34,7 +34,12 @@ pub fn State.draw_under(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h
     let free = s.pressed is .None && s.grab is .None && !plan.is_busy()
     if s.at is .Row { .. } && plan.rest_down < 0.5 && free { v.tell(.AtEnd) }
     s.show_pointer(mut v)
-    if s.speaking != 0 && !plan.rows.any({ shown => s.rows[shown.row].id == s.speaking }) { v.tell(.Unheard) }
+    let heard = match s.speaking {
+        .Nothing => true
+        .Row(id) => plan.rows.any({ shown => s.rows[shown.row].id == id })
+        .Elsewhere => false
+    }
+    if !heard { v.tell(.Unheard) }
     let above = plan.up
     plan.finish(mut v)
     above
@@ -98,7 +103,7 @@ fn draw_row(mut v: ui.View<Msg>, g: Ground, shown: Shown) {
     // What of the row is in the window, from its own top.
     let low = 0.0 - shown.y
     let r = RowArt { row, shown, doc: shown.doc(g.s), x: g.plan.f.x, y: shown.gap, low, high: low + g.plan.f.h }
-    let group = v.open_stack("row${row.id}", ui.Box { w: .Fill, h: .Fixed(shown.h), style })
+    let group = v.open_stack("row${row.id.raw}", ui.Box { w: .Fill, h: .Fixed(shown.h), style })
     v.describe_name(row.shape.name())
     if row.shape is .Prompt | .Reply { v.describe_stop() }
     v.describe(if row.shape is .Actions { 0 } else { ui.READ_ONLY }, spoken(row, r.doc))

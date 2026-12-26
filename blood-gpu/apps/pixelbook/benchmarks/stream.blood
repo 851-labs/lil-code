@@ -41,7 +41,7 @@ priv fn revision_of(tail: str) -> u64 {
     0
 }
 /// Where the frame has a row.
-fn row_place(id: u64) -> ui.Id { talk_id().child("transcript").child("rows").child("row$id") }
+fn row_place(id: kit.transcript.RowId) -> ui.Id { talk_id().child("transcript").child("rows").child("row${id.raw}") }
 /// The first row that is in the window, and its place.
 fn spot(a: App, w: ui.Scene<SceneMsg>) -> Spot {
     let .Some(i) = a.stage.talk().sight(w, talk_id()).first else { return Spot {} }

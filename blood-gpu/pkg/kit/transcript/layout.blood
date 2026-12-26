@@ -124,7 +124,7 @@ fn lay_row<Msg>(mut v: ui.View<Msg>, s: State, f: Frame, index: u64) -> Shown {
     }
     if row.doc is .None { shown.made = .Some(move made) }
     if row.is_fresh(v.now_ns) {
-        let room = v.spring("live${row.id}", inside, ui.motion.REFLOW)
+        let room = v.spring("live${row.id.raw}", inside, ui.motion.REFLOW)
         if (room - inside).abs() > 0.1 { shown.busy = true }
         if room < inside { shown.cut_at(room) }
         inside = room
@@ -178,7 +178,7 @@ fn appeared(row: Row, now: u64, pref: ui.MotionPref) -> u32 {
 
 priv fn lay_prompt<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc, w: f32) -> f32 {
     let most = std.f32.floor(std.f32.min(0.9 * w, std.f32.max(0.7 * w, std.f32.min(w - 40.0, 412.0)))) - 32.0
-    let (k, t) = text_for(mut v, doc, s.rows[shown.row].id, 0, most)
+    let (k, t) = text_for(mut v, doc, s.rows[shown.row].id.raw, 0, most)
     let lines = t.lines.len()
     // TextKit counts the space at which a line wraps, and the bubble has a point to spare.
     let words: [u8] = doc.piece_text(doc.pieces[0])

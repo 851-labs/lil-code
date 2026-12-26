@@ -16,6 +16,9 @@ const FADE: f32 = 20.0
     Drag { index: u64, tile: ui.Id }
     Copy { index: u64 }
 }
+fn StripMsg.index(m: StripMsg) -> u64 {
+    match m { .Open { index, .. } | .Walk { index, .. } | .Drag { index, .. } | .Copy { index } => index }
+}
 
 /// As wide as the image's shape makes a tile, square when nobody knows it.
 priv fn Image.tile_width(i: Image) -> f32 {

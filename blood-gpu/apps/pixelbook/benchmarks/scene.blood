@@ -217,7 +217,7 @@ fn Stage.nodes(s: Stage) -> Vec<model.conversation.TranscriptNode> {
     }
 }
 /// The row for a part of an entry.
-fn Stage.node(s: Stage, part: model.conversation.NodePart, entry: str) -> Option<u64> {
+fn Stage.node(s: Stage, part: model.conversation.NodePart, entry: str) -> Option<kit.transcript.RowId> {
     for n in s.nodes() {
         if n.id.part == part && (entry == "" || n.id.entry == entry) { return .Some(client.transcript.row_id(n.id)) }
     }
