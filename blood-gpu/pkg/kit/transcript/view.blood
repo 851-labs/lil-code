@@ -152,7 +152,7 @@ priv fn draw_text(mut v: ui.View<Msg>, g: Ground, r: RowArt) {
             words_tip(mut v, g, "name", title)
         }
     }
-    if a.has_parts() { v.scope("text", { move act => g.heard(r.row.id, move act) }) { mut v => a.parts(mut v) } }
+    if a.has_parts() { a.parts(mut v) { move act => g.heard(r.row.id, move act) } }
 }
 
 /// What a screen reader calls a row, before what it says.

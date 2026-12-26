@@ -29,9 +29,9 @@ fn copy_tool(done: bool, label: str, side: f32, ink: ui.Color) -> Tool {
 }
 /// The bar over a panel of code: its file, and what can be done with it.
 const PANEL_BAR: f32 = 48.0
-priv fn draw_panel(mut v: ui.View<Act>, a: Art, panel: Panel) {
+priv fn draw_panel<M: std.Clone>(mut v: ui.View<M>, a: Art, panel: Panel, send: |move Act| -> M) {
     let group = v.open_stack("panel${panel.block}", ui.Box { w: .Fill, h: .Fill })
-    draw_panel_bar(mut v, a, panel)
+    draw_panel_bar(mut v, a, panel, send)
     // Long lines run out under the panel's edge.
     let b: view Body = a.laid.bodies[panel.body]
     let y = a.y + b.y
@@ -46,7 +46,7 @@ priv fn draw_panel(mut v: ui.View<Act>, a: Art, panel: Panel) {
     v.end(move at)
     v.end(move group)
 }
-priv fn draw_panel_bar(mut v: ui.View<Act>, a: Art, panel: Panel) {
+priv fn draw_panel_bar<M: std.Clone>(mut v: ui.View<M>, a: Art, panel: Panel, send: |move Act| -> M) {
     let top = a.y + panel.y
     let ink = a.p.tone(0.85)
     if a.doc.blocks[panel.block].kind is .Code { title, .. } && !title.is_empty() {
@@ -68,9 +68,10 @@ priv fn draw_panel_bar(mut v: ui.View<Act>, a: Art, panel: Panel) {
         key: "wrap", label: if panel.wrapped { "Scroll long lines" } else { "Wrap lines" }
         symbol: .ArrowTurnDownLeft, side: 28.0, ink: if panel.wrapped { a.p.accent } else { ink }
     }
-    wrap.draw(mut v, a.p, a.tips, .Wrap(panel.key)) { move m => .Tip(move m) }
+    wrap.draw(mut v, a.p, a.tips, send(.Wrap(panel.key))) { move m => send(.Tip(move m)) }
     let copy = copy_tool(a.copied == .Some(panel.key), "Copy code", 28.0, ink)
-    copy.draw(mut v, a.p, a.tips, .Copy { block: panel.block, button: panel.key }) { move m => .Tip(move m) }
+    let copies: Act = .Copy { block: panel.block, button: panel.key }
+    copy.draw(mut v, a.p, a.tips, send(move copies)) { move m => send(.Tip(move m)) }
     v.end(move tools)
     v.end(move at)
 }

@@ -84,10 +84,12 @@ priv fn draw_said(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: S
     v.end(move text)
     v.end(move at)
     if r.doc.links.is_empty() { return }
-    v.scope("text", { move act => g.heard(r.row.id, move act) }) { mut v =>
-        for k in spot.first..spot.last {
-            let b: view kit.markdown.Body = r.shown.laid.bodies[k]
-            if !b.clip { kit.markdown.draw_links(mut v, a, v.scope_id(), k, r.x + b.x, top + b.y - first.y) }
+    let root = v.scope_id()
+    for k in spot.first..spot.last {
+        let b: view kit.markdown.Body = r.shown.laid.bodies[k]
+        if b.clip { continue }
+        kit.markdown.draw_links(mut v, a, root, k, r.x + b.x, top + b.y - first.y) { move act =>
+            g.heard(r.row.id, move act)
         }
     }
 }

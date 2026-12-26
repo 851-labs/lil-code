@@ -236,11 +236,9 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str, w: f
     v.describe(ui.READ_ONLY, s.doc.text[0..s.doc.text.floor_char_boundary(std.num.min(s.doc.text.len(), SPOKEN))])
     a.paint(mut v)
     if a.has_parts() {
-        v.scope("parts", |move act: Act| -> Msg { .Act(move act) }) { mut v =>
-            root = v.scope_id()
-            a.parts(mut v)
-            for panel in laid.panels { name_panel(mut v, a, panel) }
-        }
+        root = v.scope_id()
+        a.parts(mut v) { move act => .Act(move act) }
+        for panel in laid.panels { name_panel(mut v, a, panel) }
     }
     v.end(move box)
     let (on, keys) = s.asked(mut v, laid, h)
@@ -258,7 +256,7 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str, w: f
 priv const SPOKEN: u64 = 4000
 
 /// The name of a file that is cut short says all of itself in a tip.
-priv fn name_panel(mut v: ui.View<Act>, a: Art, panel: Panel) {
+priv fn name_panel(mut v: ui.View<Msg>, a: Art, panel: Panel) {
     let .Code { title, .. } = a.doc.blocks[panel.block].kind else { return }
     if title.is_empty() { return }
     let at = a.title_at(panel)
@@ -267,7 +265,7 @@ priv fn name_panel(mut v: ui.View<Act>, a: Art, panel: Panel) {
         v.on_input { move _e => .Pass }
         v.skip_tab()
         let me = v.scope_id().child("name")
-        kit.tip_for(mut v, me, a.tips, title) { move m => .Tip(move m) }
+        kit.tip_for(mut v, me, a.tips, title) { move m => .Act(.Tip(move m)) }
     }
 }
 /// Draws the tooltip that is due. Call it at the end of the window's root, where nothing cuts it off.

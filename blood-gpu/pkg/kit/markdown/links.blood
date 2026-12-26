@@ -4,7 +4,9 @@ namespace kit.markdown
 /// Makes the links of body `index` elements, so that the keyboard and a screen reader can follow them.
 /// One that wraps has its element on its first line, and the pointer finds the rest of it.
 /// `root` is the container that the parts of the text are in.
-fn draw_links(mut v: ui.View<Act>, a: Art, root: ui.Id, index: u64, x: f32, y: f32) {
+fn draw_links<M>(
+    mut v: ui.View<M>, a: Art, root: ui.Id, index: u64, x: f32, y: f32, send: |move Act| -> M,
+) {
     let b: view Body = a.laid.bodies[index]
     let piece: view Piece = a.doc.pieces[b.piece]
     let seen: Option<u32> = .None
@@ -33,15 +35,15 @@ fn draw_links(mut v: ui.View<Act>, a: Art, root: ui.Id, index: u64, x: f32, y: f
             let button = v.scope_id().child("button")
             let note = a.doc.note_at(to)
             let me = if note > 0 { note_id(root, note) } else { button }
-            kit.unseen_button(mut v, words, end - first.x, b.line_tall(l), .Follow { to, me })
+            kit.unseen_button(mut v, words, end - first.x, b.line_tall(l), send(.Follow { to, me }))
             v.describe_role(.Link)
             if note > 0 {
                 v.describe_name("Note ${a.doc.notes[note - 1].number}")
                 let says = a.doc.piece_text(a.doc.pieces[a.doc.notes[note - 1].piece]).to_owned()
-                kit.tip_for(mut v, button, a.tips, says) { move m => .Tip(move m) }
+                kit.tip_for(mut v, button, a.tips, says) { move m => send(.Tip(move m)) }
             } else {
                 v.describe_name(words)
-                kit.tip_for(mut v, button, a.tips, a.doc.links[link.to_u64()]) { move m => .Tip(move m) }
+                kit.tip_for(mut v, button, a.tips, a.doc.links[link.to_u64()]) { move m => send(.Tip(move m)) }
             }
             v.end(move at)
         }
@@ -72,7 +74,7 @@ fn link_words(doc: Doc, piece: Piece, link: u32) -> view str {
 }
 
 /// The symbol "photo" stretched to a square of 12 points, as a text attachment shows it.
-priv fn draw_photo(mut v: ui.View<Act>, x: f32, y: f32, p: kit.Palette) {
+priv fn draw_photo<M>(mut v: ui.View<M>, x: f32, y: f32, p: kit.Palette) {
     let ink = p.link
     let at = kit.open_at(mut v, "icon", x, y)
     let square = v.open_stack("square", ui.Box { w: .Fixed(12.0), h: .Fixed(12.0) })
