@@ -53,7 +53,7 @@ fn State.head_for(s: State, chosen: Selection, pos: Pos) -> Pos {
 fn State.select_all(mut s: State) {
     let n = s.rows.len()
     if n == 0 { return }
-    for i in 0..n { if s.rows[i].shape is .Prompt | .Reply | .Note | .Code { s.rows[i].prepare(s.assets) } }
+    for i in 0..n { if s.rows[i].shape.is_text() { s.rows[i].prepare(s.assets) } }
     let end = s.last_pos()
     s.selection = .Some(Selection { from: Pos { row: 0, at: 0 }, to: end, head: end })
 }
@@ -65,7 +65,7 @@ pub fn State.selected_text(s: State) -> str {
     let out = ""
     for i in a.row..std.num.min(b.row + 1, s.rows.len()) {
         let row = s.rows[i]
-        if row.shape is .Actions | .Status | .Card { continue }
+        if !row.shape.is_text() { continue }
         let from = if i == a.row { a.at.to_u64() } else { 0 }
         let to = if i == b.row { b.at.to_u64() } else { std.u64.MAX }
         let part = if row.doc is .Some(doc) {

@@ -59,8 +59,13 @@ fn Row.read(row: Row, assets: Assets) -> Doc {
         .Reply => Doc.reply(row.source, assets)
         .Note => Doc.note(row.source)
         .Code => Doc.file(row.title, row.source)
-        _ => Doc {}
+        // Work brings the document it was made with.
+        .Work | .Actions | .Status | .Card => Doc {}
     }
+}
+/// Whether a selection takes the row's words, and Copy puts them on the clipboard.
+fn Shape.is_text(s: Shape) -> bool {
+    match s { .Prompt | .Reply | .Work | .Note | .Code => true, .Actions | .Status | .Card => false }
 }
 fn Row.prepare(mut row: Row, assets: Assets) { if row.doc is .None { row.doc = .Some(row.read(assets)) } }
 

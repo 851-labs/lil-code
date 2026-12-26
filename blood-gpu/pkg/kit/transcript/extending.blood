@@ -115,7 +115,7 @@ priv fn Plan.beyond<T>(
     let i = row
     while if back { i > 0 } else { i + 1 < s.rows.len() } {
         i = if back { i - 1 } else { i + 1 }
-        if s.rows[i].shape is .Actions | .Status | .Card { continue }
+        if !s.rows[i].shape.is_text() { continue }
         let shown = lay_row(mut v, s, plan.f, i)
         let found = look(mut v, shown)
         shown.give_back(mut v)
