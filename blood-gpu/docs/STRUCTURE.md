@@ -112,7 +112,8 @@ A package uses only those below it, and a folder in a package only those after i
 | `pkg/chrome` | What the screens draw alike, and the symbols for what the model names | `kit`, `brand`, `model.conversation`, `model.accounts`, `model.sidebar`, `ui` |
 | `pkg/replay` | The frame HUD, replays, captures, the picture check and the bench report | `kit`, `ui` |
 | `pkg/brand` | The marks of companies and tools | `kit`, `ui` |
-| `pkg/tree_icons` | The icon of each kind of file, from Pierre's set | `kit` |
+| `pkg/tree_icons` | An icon in one or two colors for each kind of file, from Pierre's set, for trees and tabs | `kit` |
+| `pkg/file_icons` | An icon in many colors for each kind of file and folder, from Material Icon Theme | `kit` |
 | `pkg/interface_icons` | Pierre's icons in place of SF Symbols, for an app that asks for them | `kit` in tests |
 | `pkg/kit` | Our tokens and controls | `terminal`, `text`, `ui`, and `appkit` in tests |
 | `pkg/desk` | All windows on one server: what each shows, and where each goes. No app uses it yet | `connection`, `live.accounts`, `live.drafts`, `live.places`, `protocol`, `model`, `core`, `model.drafts`, `model.places`, `model.sidebar`, `model.words`, `model.accounts`, and `live.sending` and `model.sending` in tests |

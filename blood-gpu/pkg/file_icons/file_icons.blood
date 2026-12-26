@@ -1,0 +1,44 @@
+/// The larger set of icons, with more colors and a folder for each purpose. Those of `tree_icons` are calmer: made
+/// for long lists, in one or two colors. scripts/icons.py makes the drawings and the lists of names.
+namespace file_icons
+
+/// The icon for something called `name`. The whole name counts most, then what follows its first dot, then what
+/// follows the next. Capitals make no difference. A folder is known by its name alone, open or closed.
+pub fn icon_for(name: str, kind: kit.tree.Kind) -> Icon {
+    let low = std.text.lower(name)
+    if !(kind is .File) { return found(FOLDERS, bare(low)).unwrap_or(.Folder) }
+    if found(NAMES, low) is .Some(i) { return i }
+    for at in 0..low.len() {
+        if low.byte(at) == '.' && found(ENDINGS, low[at + 1..low.len()]) is .Some(i) { return i }
+    }
+    .Document
+}
+/// ".github", "_github" and "__github__" are "github".
+priv fn bare(folder: str) -> view str from { folder } {
+    let n = folder.len()
+    if n > 4 && folder.starts_with("__") && folder.ends_with("__") { return folder[2..n - 2] }
+    if n > 1 && (folder.byte(0) == '.' || folder.byte(0) == '_') { folder[1..n] } else { folder[0..n] }
+}
+/// Halves the list until one name is left: a list of files asks for every row that it draws.
+priv fn found(list: [Named], word: view str) -> Option<Icon> {
+    let (from, to) = (0u64, list.len())
+    while from < to {
+        let middle = (from + to) / 2
+        if list[middle].word < word { from = middle + 1 } else { to = middle }
+    }
+    if from < list.len() && list[from].word == word { .Some(list[from].icon) } else { .None }
+}
+
+pub fn Icon.is_folder(i: Icon) -> bool { i == .Folder || i.facts().name.starts_with("folder-") }
+/// What the theme calls it. Only a folder can be `open`.
+pub fn Icon.name(i: Icon, open: bool = false) -> str {
+    let name = i.facts().name
+    if open && i.is_folder() { "$name-open" } else { name }
+}
+/// Always in its own colors. Goes wherever the kit takes a symbol.
+pub fn Icon.symbol(i: Icon, open: bool = false) -> kit.Symbol {
+    // As wide as the grid it is drawn on, at the size of controls.
+    .Painted { name: "file.${i.name(open)}", width: 16.0, pale: i.facts().pale }
+}
+/// The symbol for something called `name`, for the tree, tabs, a path or a list.
+pub fn symbol(name: str, kind: kit.tree.Kind) -> kit.Symbol { icon_for(name, kind).symbol(kind is .OpenFolder) }

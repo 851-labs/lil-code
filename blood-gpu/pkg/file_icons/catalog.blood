@@ -1,0 +1,1269 @@
+/// Made by scripts/icons.py from Material Icon Theme 5.27.0. Don't edit it.
+namespace file_icons
+
+@derive(Copy, Eq, Show, std.Variants)
+pub enum Icon {
+    Angular, Appveyor, AstroConfig, Audio, Authors, Babel, Browserlist, Bun, C, Capacitor, Certificate, Changelog,
+    Circleci, Clojure, Cmake, Conduct, Console, Contributing, Cpp, Credits, Csharp, Css, Cypress, Dart, Database,
+    Deno, Dependabot, Docker, Document, Editorconfig, Elixir, Elm, Erlang, Eslint, Favicon, Firebase, Fsharp, Gatsby,
+    Gemfile, Git, Gitpod, Gleam, Go, GoMod, Gradle, Grain, Graphql, Grunt, Gulp, H, Haskell, Hjson, Hpp, Html, Image,
+    Installation, Ionic, Java, Javascript, JavascriptMap, Jest, Jsconfig, Json, Julia, Key, Kotlin, Kubernetes, Lerna,
+    Less, Lock, Log, Lua, Makefile, Markdown, Maven, Mdx, Netlify, Next, Nim, Nodejs, Nuxt, Nx, ObjectiveC,
+    ObjectiveCpp, Ocaml, Odin, Pdf, Perl, Php, Playwright, Pnpm, Poetry, Powerpoint, Powershell, Prettier, Prisma,
+    Proto, Puppeteer, Python, R, React, ReactTs, Readme, Remix, Renovate, Robots, Rocket, Rollup, Ruby, Rust, Sass,
+    Scala, Settings, Storybook, Stylus, Supabase, Svelte, Svg, Swift, Tailwindcss, Terraform, TestJs, TestJsx, TestTs,
+    Tex, Toml, Travis, Tsconfig, Tune, Turborepo, Typescript, TypescriptDef, Vercel, Video, Visualstudio, Vite,
+    Vitest, Vlang, Vscode, Webassembly, Webpack, Word, Wrangler, Xml, Yaml, Yarn, Zig, Zip, Folder, FolderAndroid,
+    FolderApi, FolderAws, FolderAzurePipelines, FolderBackup, FolderBuildkite, FolderCi, FolderCircleci,
+    FolderComponents, FolderConfig, FolderContainer, FolderContent, FolderController, FolderCss, FolderCursor,
+    FolderCypress, FolderDatabase, FolderDesktop, FolderDist, FolderDocker, FolderDocs, FolderDrizzle,
+    FolderEnvironment, FolderExamples, FolderFirebase, FolderFlutter, FolderFont, FolderFunctions, FolderGhWorkflows,
+    FolderGit, FolderGithub, FolderGitlab, FolderHelper, FolderHook, FolderI18n, FolderImages, FolderIntellij,
+    FolderInterface, FolderIos, FolderJob, FolderKeys, FolderKubernetes, FolderLayout, FolderLess, FolderLib,
+    FolderLinux, FolderLog, FolderMacos, FolderMiddleware, FolderMobile, FolderMock, FolderNetlify, FolderNgrxStore,
+    FolderNode, FolderPackages, FolderPrisma, FolderPublic, FolderQueue, FolderReduxReducer, FolderRoutes, FolderSass,
+    FolderScripts, FolderSecure, FolderSeeders, FolderServerless, FolderSrc, FolderStore, FolderStorybook,
+    FolderSupabase, FolderTarget, FolderTasks, FolderTemp, FolderTemplate, FolderTerraform, FolderTest, FolderTools,
+    FolderTypescript, FolderUtils, FolderVercel, FolderViews, FolderVscode, FolderWindows
+}
+
+/// What an icon is called, and whether it has other colors for a light background.
+struct Facts { name: str, pale: bool = false }
+fn Icon.facts(i: Icon) -> Facts {
+    match i {
+        .Angular => Facts { name: "angular" }
+        .Appveyor => Facts { name: "appveyor" }
+        .AstroConfig => Facts { name: "astro-config" }
+        .Audio => Facts { name: "audio" }
+        .Authors => Facts { name: "authors" }
+        .Babel => Facts { name: "babel" }
+        .Browserlist => Facts { name: "browserlist", pale: true }
+        .Bun => Facts { name: "bun", pale: true }
+        .C => Facts { name: "c" }
+        .Capacitor => Facts { name: "capacitor" }
+        .Certificate => Facts { name: "certificate" }
+        .Changelog => Facts { name: "changelog" }
+        .Circleci => Facts { name: "circleci", pale: true }
+        .Clojure => Facts { name: "clojure" }
+        .Cmake => Facts { name: "cmake" }
+        .Conduct => Facts { name: "conduct" }
+        .Console => Facts { name: "console" }
+        .Contributing => Facts { name: "contributing" }
+        .Cpp => Facts { name: "cpp" }
+        .Credits => Facts { name: "credits" }
+        .Csharp => Facts { name: "csharp" }
+        .Css => Facts { name: "css" }
+        .Cypress => Facts { name: "cypress" }
+        .Dart => Facts { name: "dart" }
+        .Database => Facts { name: "database" }
+        .Deno => Facts { name: "deno", pale: true }
+        .Dependabot => Facts { name: "dependabot" }
+        .Docker => Facts { name: "docker" }
+        .Document => Facts { name: "document" }
+        .Editorconfig => Facts { name: "editorconfig" }
+        .Elixir => Facts { name: "elixir" }
+        .Elm => Facts { name: "elm" }
+        .Erlang => Facts { name: "erlang" }
+        .Eslint => Facts { name: "eslint" }
+        .Favicon => Facts { name: "favicon" }
+        .Firebase => Facts { name: "firebase" }
+        .Fsharp => Facts { name: "fsharp" }
+        .Gatsby => Facts { name: "gatsby" }
+        .Gemfile => Facts { name: "gemfile" }
+        .Git => Facts { name: "git" }
+        .Gitpod => Facts { name: "gitpod" }
+        .Gleam => Facts { name: "gleam" }
+        .Go => Facts { name: "go" }
+        .GoMod => Facts { name: "go-mod" }
+        .Gradle => Facts { name: "gradle" }
+        .Grain => Facts { name: "grain" }
+        .Graphql => Facts { name: "graphql" }
+        .Grunt => Facts { name: "grunt" }
+        .Gulp => Facts { name: "gulp" }
+        .H => Facts { name: "h" }
+        .Haskell => Facts { name: "haskell" }
+        .Hjson => Facts { name: "hjson" }
+        .Hpp => Facts { name: "hpp" }
+        .Html => Facts { name: "html" }
+        .Image => Facts { name: "image" }
+        .Installation => Facts { name: "installation" }
+        .Ionic => Facts { name: "ionic" }
+        .Java => Facts { name: "java" }
+        .Javascript => Facts { name: "javascript" }
+        .JavascriptMap => Facts { name: "javascript-map" }
+        .Jest => Facts { name: "jest" }
+        .Jsconfig => Facts { name: "jsconfig" }
+        .Json => Facts { name: "json" }
+        .Julia => Facts { name: "julia" }
+        .Key => Facts { name: "key" }
+        .Kotlin => Facts { name: "kotlin" }
+        .Kubernetes => Facts { name: "kubernetes" }
+        .Lerna => Facts { name: "lerna" }
+        .Less => Facts { name: "less" }
+        .Lock => Facts { name: "lock" }
+        .Log => Facts { name: "log" }
+        .Lua => Facts { name: "lua" }
+        .Makefile => Facts { name: "makefile" }
+        .Markdown => Facts { name: "markdown" }
+        .Maven => Facts { name: "maven" }
+        .Mdx => Facts { name: "mdx" }
+        .Netlify => Facts { name: "netlify", pale: true }
+        .Next => Facts { name: "next", pale: true }
+        .Nim => Facts { name: "nim" }
+        .Nodejs => Facts { name: "nodejs" }
+        .Nuxt => Facts { name: "nuxt" }
+        .Nx => Facts { name: "nx" }
+        .ObjectiveC => Facts { name: "objective-c" }
+        .ObjectiveCpp => Facts { name: "objective-cpp" }
+        .Ocaml => Facts { name: "ocaml" }
+        .Odin => Facts { name: "odin" }
+        .Pdf => Facts { name: "pdf" }
+        .Perl => Facts { name: "perl" }
+        .Php => Facts { name: "php" }
+        .Playwright => Facts { name: "playwright" }
+        .Pnpm => Facts { name: "pnpm", pale: true }
+        .Poetry => Facts { name: "poetry" }
+        .Powerpoint => Facts { name: "powerpoint" }
+        .Powershell => Facts { name: "powershell" }
+        .Prettier => Facts { name: "prettier" }
+        .Prisma => Facts { name: "prisma" }
+        .Proto => Facts { name: "proto" }
+        .Puppeteer => Facts { name: "puppeteer" }
+        .Python => Facts { name: "python" }
+        .R => Facts { name: "r" }
+        .React => Facts { name: "react" }
+        .ReactTs => Facts { name: "react-ts" }
+        .Readme => Facts { name: "readme" }
+        .Remix => Facts { name: "remix", pale: true }
+        .Renovate => Facts { name: "renovate" }
+        .Robots => Facts { name: "robots" }
+        .Rocket => Facts { name: "rocket" }
+        .Rollup => Facts { name: "rollup" }
+        .Ruby => Facts { name: "ruby" }
+        .Rust => Facts { name: "rust" }
+        .Sass => Facts { name: "sass" }
+        .Scala => Facts { name: "scala" }
+        .Settings => Facts { name: "settings" }
+        .Storybook => Facts { name: "storybook" }
+        .Stylus => Facts { name: "stylus" }
+        .Supabase => Facts { name: "supabase" }
+        .Svelte => Facts { name: "svelte" }
+        .Svg => Facts { name: "svg" }
+        .Swift => Facts { name: "swift" }
+        .Tailwindcss => Facts { name: "tailwindcss" }
+        .Terraform => Facts { name: "terraform" }
+        .TestJs => Facts { name: "test-js" }
+        .TestJsx => Facts { name: "test-jsx" }
+        .TestTs => Facts { name: "test-ts" }
+        .Tex => Facts { name: "tex" }
+        .Toml => Facts { name: "toml", pale: true }
+        .Travis => Facts { name: "travis" }
+        .Tsconfig => Facts { name: "tsconfig" }
+        .Tune => Facts { name: "tune" }
+        .Turborepo => Facts { name: "turborepo", pale: true }
+        .Typescript => Facts { name: "typescript" }
+        .TypescriptDef => Facts { name: "typescript-def" }
+        .Vercel => Facts { name: "vercel", pale: true }
+        .Video => Facts { name: "video" }
+        .Visualstudio => Facts { name: "visualstudio" }
+        .Vite => Facts { name: "vite" }
+        .Vitest => Facts { name: "vitest" }
+        .Vlang => Facts { name: "vlang" }
+        .Vscode => Facts { name: "vscode" }
+        .Webassembly => Facts { name: "webassembly" }
+        .Webpack => Facts { name: "webpack" }
+        .Word => Facts { name: "word" }
+        .Wrangler => Facts { name: "wrangler" }
+        .Xml => Facts { name: "xml" }
+        .Yaml => Facts { name: "yaml" }
+        .Yarn => Facts { name: "yarn" }
+        .Zig => Facts { name: "zig" }
+        .Zip => Facts { name: "zip" }
+        .Folder => Facts { name: "folder" }
+        .FolderAndroid => Facts { name: "folder-android" }
+        .FolderApi => Facts { name: "folder-api" }
+        .FolderAws => Facts { name: "folder-aws" }
+        .FolderAzurePipelines => Facts { name: "folder-azure-pipelines" }
+        .FolderBackup => Facts { name: "folder-backup" }
+        .FolderBuildkite => Facts { name: "folder-buildkite" }
+        .FolderCi => Facts { name: "folder-ci" }
+        .FolderCircleci => Facts { name: "folder-circleci" }
+        .FolderComponents => Facts { name: "folder-components" }
+        .FolderConfig => Facts { name: "folder-config" }
+        .FolderContainer => Facts { name: "folder-container" }
+        .FolderContent => Facts { name: "folder-content" }
+        .FolderController => Facts { name: "folder-controller" }
+        .FolderCss => Facts { name: "folder-css" }
+        .FolderCursor => Facts { name: "folder-cursor", pale: true }
+        .FolderCypress => Facts { name: "folder-cypress" }
+        .FolderDatabase => Facts { name: "folder-database" }
+        .FolderDesktop => Facts { name: "folder-desktop" }
+        .FolderDist => Facts { name: "folder-dist" }
+        .FolderDocker => Facts { name: "folder-docker" }
+        .FolderDocs => Facts { name: "folder-docs" }
+        .FolderDrizzle => Facts { name: "folder-drizzle" }
+        .FolderEnvironment => Facts { name: "folder-environment" }
+        .FolderExamples => Facts { name: "folder-examples" }
+        .FolderFirebase => Facts { name: "folder-firebase" }
+        .FolderFlutter => Facts { name: "folder-flutter" }
+        .FolderFont => Facts { name: "folder-font" }
+        .FolderFunctions => Facts { name: "folder-functions" }
+        .FolderGhWorkflows => Facts { name: "folder-gh-workflows" }
+        .FolderGit => Facts { name: "folder-git" }
+        .FolderGithub => Facts { name: "folder-github" }
+        .FolderGitlab => Facts { name: "folder-gitlab" }
+        .FolderHelper => Facts { name: "folder-helper" }
+        .FolderHook => Facts { name: "folder-hook" }
+        .FolderI18n => Facts { name: "folder-i18n" }
+        .FolderImages => Facts { name: "folder-images" }
+        .FolderIntellij => Facts { name: "folder-intellij", pale: true }
+        .FolderInterface => Facts { name: "folder-interface" }
+        .FolderIos => Facts { name: "folder-ios" }
+        .FolderJob => Facts { name: "folder-job" }
+        .FolderKeys => Facts { name: "folder-keys" }
+        .FolderKubernetes => Facts { name: "folder-kubernetes" }
+        .FolderLayout => Facts { name: "folder-layout" }
+        .FolderLess => Facts { name: "folder-less" }
+        .FolderLib => Facts { name: "folder-lib" }
+        .FolderLinux => Facts { name: "folder-linux" }
+        .FolderLog => Facts { name: "folder-log" }
+        .FolderMacos => Facts { name: "folder-macos" }
+        .FolderMiddleware => Facts { name: "folder-middleware" }
+        .FolderMobile => Facts { name: "folder-mobile" }
+        .FolderMock => Facts { name: "folder-mock" }
+        .FolderNetlify => Facts { name: "folder-netlify" }
+        .FolderNgrxStore => Facts { name: "folder-ngrx-store" }
+        .FolderNode => Facts { name: "folder-node" }
+        .FolderPackages => Facts { name: "folder-packages" }
+        .FolderPrisma => Facts { name: "folder-prisma" }
+        .FolderPublic => Facts { name: "folder-public" }
+        .FolderQueue => Facts { name: "folder-queue" }
+        .FolderReduxReducer => Facts { name: "folder-redux-reducer" }
+        .FolderRoutes => Facts { name: "folder-routes" }
+        .FolderSass => Facts { name: "folder-sass" }
+        .FolderScripts => Facts { name: "folder-scripts" }
+        .FolderSecure => Facts { name: "folder-secure" }
+        .FolderSeeders => Facts { name: "folder-seeders" }
+        .FolderServerless => Facts { name: "folder-serverless" }
+        .FolderSrc => Facts { name: "folder-src" }
+        .FolderStore => Facts { name: "folder-store" }
+        .FolderStorybook => Facts { name: "folder-storybook" }
+        .FolderSupabase => Facts { name: "folder-supabase" }
+        .FolderTarget => Facts { name: "folder-target" }
+        .FolderTasks => Facts { name: "folder-tasks" }
+        .FolderTemp => Facts { name: "folder-temp" }
+        .FolderTemplate => Facts { name: "folder-template" }
+        .FolderTerraform => Facts { name: "folder-terraform" }
+        .FolderTest => Facts { name: "folder-test" }
+        .FolderTools => Facts { name: "folder-tools" }
+        .FolderTypescript => Facts { name: "folder-typescript" }
+        .FolderUtils => Facts { name: "folder-utils" }
+        .FolderVercel => Facts { name: "folder-vercel" }
+        .FolderViews => Facts { name: "folder-views" }
+        .FolderVscode => Facts { name: "folder-vscode" }
+        .FolderWindows => Facts { name: "folder-windows" }
+    }
+}
+
+/// A name in lowercase and its icon. The lists are in the order of the bytes of the names.
+struct Named { word: str, icon: Icon }
+/// Whole names of files.
+const NAMES: [Named; 921] = [
+    Named { word: ".angular-cli.json", icon: .Angular }, Named { word: ".appveyor.yml", icon: .Appveyor },
+    Named { word: ".babel-plugin-macrosrc", icon: .Babel },
+    Named { word: ".babel-plugin-macrosrc.cjs", icon: .Babel },
+    Named { word: ".babel-plugin-macrosrc.cts", icon: .Babel },
+    Named { word: ".babel-plugin-macrosrc.js", icon: .Babel },
+    Named { word: ".babel-plugin-macrosrc.json", icon: .Babel },
+    Named { word: ".babel-plugin-macrosrc.json5", icon: .Babel },
+    Named { word: ".babel-plugin-macrosrc.jsonc", icon: .Babel },
+    Named { word: ".babel-plugin-macrosrc.mjs", icon: .Babel },
+    Named { word: ".babel-plugin-macrosrc.mts", icon: .Babel },
+    Named { word: ".babel-plugin-macrosrc.toml", icon: .Babel },
+    Named { word: ".babel-plugin-macrosrc.ts", icon: .Babel },
+    Named { word: ".babel-plugin-macrosrc.yaml", icon: .Babel },
+    Named { word: ".babel-plugin-macrosrc.yml", icon: .Babel }, Named { word: ".babelrc", icon: .Babel },
+    Named { word: ".babelrc.cjs", icon: .Babel }, Named { word: ".babelrc.cts", icon: .Babel },
+    Named { word: ".babelrc.js", icon: .Babel }, Named { word: ".babelrc.json", icon: .Babel },
+    Named { word: ".babelrc.json5", icon: .Babel }, Named { word: ".babelrc.jsonc", icon: .Babel },
+    Named { word: ".babelrc.mjs", icon: .Babel }, Named { word: ".babelrc.mts", icon: .Babel },
+    Named { word: ".babelrc.toml", icon: .Babel }, Named { word: ".babelrc.ts", icon: .Babel },
+    Named { word: ".babelrc.yaml", icon: .Babel }, Named { word: ".babelrc.yml", icon: .Babel },
+    Named { word: ".browserslistrc", icon: .Browserlist }, Named { word: ".buildignore", icon: .Settings },
+    Named { word: ".bun-version", icon: .Bun }, Named { word: ".clang-format", icon: .Settings },
+    Named { word: ".clang-format-ignore", icon: .Settings }, Named { word: ".clang-tidy", icon: .Settings },
+    Named { word: ".conf", icon: .Settings }, Named { word: ".dev.vars", icon: .Tune },
+    Named { word: ".ecrc", icon: .Editorconfig }, Named { word: ".editorconfig", icon: .Editorconfig },
+    Named { word: ".editorconfig-checker.json", icon: .Editorconfig }, Named { word: ".env.alpha", icon: .Tune },
+    Named { word: ".env.defaults", icon: .Tune }, Named { word: ".env.dev", icon: .Tune },
+    Named { word: ".env.dev.local", icon: .Tune }, Named { word: ".env.development", icon: .Tune },
+    Named { word: ".env.development.local", icon: .Tune }, Named { word: ".env.dist", icon: .Tune },
+    Named { word: ".env.e2e", icon: .Tune }, Named { word: ".env.example", icon: .Tune },
+    Named { word: ".env.local", icon: .Tune }, Named { word: ".env.preview", icon: .Tune },
+    Named { word: ".env.prod", icon: .Tune }, Named { word: ".env.prod.local", icon: .Tune },
+    Named { word: ".env.production", icon: .Tune }, Named { word: ".env.production.local", icon: .Tune },
+    Named { word: ".env.qa", icon: .Tune }, Named { word: ".env.qa.local", icon: .Tune },
+    Named { word: ".env.sample", icon: .Tune }, Named { word: ".env.schema", icon: .Tune },
+    Named { word: ".env.stage", icon: .Tune }, Named { word: ".env.staging", icon: .Tune },
+    Named { word: ".env.staging.local", icon: .Tune }, Named { word: ".env.stg", icon: .Tune },
+    Named { word: ".env.stg.local", icon: .Tune }, Named { word: ".env.template", icon: .Tune },
+    Named { word: ".env.test", icon: .Tune }, Named { word: ".env.test.local", icon: .Tune },
+    Named { word: ".env.testing", icon: .Tune }, Named { word: ".env.uat", icon: .Tune },
+    Named { word: ".esformatter", icon: .Json }, Named { word: ".eslintcache", icon: .Eslint },
+    Named { word: ".eslintignore", icon: .Eslint }, Named { word: ".eslintrc", icon: .Eslint },
+    Named { word: ".eslintrc-jsdoc.js", icon: .Eslint }, Named { word: ".eslintrc-md.js", icon: .Eslint },
+    Named { word: ".eslintrc.base.json", icon: .Eslint }, Named { word: ".eslintrc.cjs", icon: .Eslint },
+    Named { word: ".eslintrc.cts", icon: .Eslint }, Named { word: ".eslintrc.js", icon: .Eslint },
+    Named { word: ".eslintrc.json", icon: .Eslint }, Named { word: ".eslintrc.json5", icon: .Eslint },
+    Named { word: ".eslintrc.jsonc", icon: .Eslint }, Named { word: ".eslintrc.mjs", icon: .Eslint },
+    Named { word: ".eslintrc.mts", icon: .Eslint }, Named { word: ".eslintrc.toml", icon: .Eslint },
+    Named { word: ".eslintrc.ts", icon: .Eslint }, Named { word: ".eslintrc.yaml", icon: .Eslint },
+    Named { word: ".eslintrc.yml", icon: .Eslint }, Named { word: ".esmrc", icon: .Nodejs },
+    Named { word: ".firebaserc", icon: .Firebase }, Named { word: ".git", icon: .Git },
+    Named { word: ".git-blame-ignore", icon: .Git }, Named { word: ".git-blame-ignore-revs", icon: .Git },
+    Named { word: ".git-for-windows-updater", icon: .Git }, Named { word: ".gitattributes", icon: .Git },
+    Named { word: ".gitattributes-global", icon: .Git }, Named { word: ".gitattributes_global", icon: .Git },
+    Named { word: ".gitconfig", icon: .Git }, Named { word: ".gitignore", icon: .Git },
+    Named { word: ".gitignore-global", icon: .Git }, Named { word: ".gitignore_global", icon: .Git },
+    Named { word: ".gitinclude", icon: .Git }, Named { word: ".gitkeep", icon: .Git },
+    Named { word: ".gitmessage", icon: .Git }, Named { word: ".gitmodules", icon: .Git },
+    Named { word: ".gitpod.yml", icon: .Gitpod }, Named { word: ".gitpreserve", icon: .Git },
+    Named { word: ".graphqlconfig", icon: .Graphql }, Named { word: ".graphqlrc", icon: .Graphql },
+    Named { word: ".graphqlrc.cjs", icon: .Graphql }, Named { word: ".graphqlrc.cts", icon: .Graphql },
+    Named { word: ".graphqlrc.js", icon: .Graphql }, Named { word: ".graphqlrc.json", icon: .Graphql },
+    Named { word: ".graphqlrc.json5", icon: .Graphql }, Named { word: ".graphqlrc.jsonc", icon: .Graphql },
+    Named { word: ".graphqlrc.mjs", icon: .Graphql }, Named { word: ".graphqlrc.mts", icon: .Graphql },
+    Named { word: ".graphqlrc.toml", icon: .Graphql }, Named { word: ".graphqlrc.ts", icon: .Graphql },
+    Named { word: ".graphqlrc.yaml", icon: .Graphql }, Named { word: ".graphqlrc.yml", icon: .Graphql },
+    Named { word: ".htaccess", icon: .Xml }, Named { word: ".htpasswd", icon: .Key },
+    Named { word: ".io-config.json", icon: .Ionic }, Named { word: ".jestrc", icon: .Jest },
+    Named { word: ".jestrc.js", icon: .Jest }, Named { word: ".jestrc.json", icon: .Jest },
+    Named { word: ".jsbeautifyrc", icon: .Json }, Named { word: ".jscsrc", icon: .Json },
+    Named { word: ".jshintignore", icon: .Settings }, Named { word: ".jshintrc", icon: .Json },
+    Named { word: ".k8s.yaml", icon: .Kubernetes }, Named { word: ".k8s.yml", icon: .Kubernetes },
+    Named { word: ".keep", icon: .Git }, Named { word: ".luacheckrc", icon: .Lua },
+    Named { word: ".mrconfig", icon: .Settings }, Named { word: ".node-version", icon: .Nodejs },
+    Named { word: ".nowignore", icon: .Vercel }, Named { word: ".nuxtignore", icon: .Nuxt },
+    Named { word: ".nuxtrc", icon: .Nuxt }, Named { word: ".nvmrc", icon: .Nodejs },
+    Named { word: ".nxignore", icon: .Nx }, Named { word: ".pnpmfile.cjs", icon: .Pnpm },
+    Named { word: ".prettierignore", icon: .Prettier }, Named { word: ".prettierrc", icon: .Prettier },
+    Named { word: ".prettierrc.cjs", icon: .Prettier }, Named { word: ".prettierrc.cts", icon: .Prettier },
+    Named { word: ".prettierrc.js", icon: .Prettier }, Named { word: ".prettierrc.json", icon: .Prettier },
+    Named { word: ".prettierrc.json5", icon: .Prettier }, Named { word: ".prettierrc.jsonc", icon: .Prettier },
+    Named { word: ".prettierrc.mjs", icon: .Prettier }, Named { word: ".prettierrc.mts", icon: .Prettier },
+    Named { word: ".prettierrc.toml", icon: .Prettier }, Named { word: ".prettierrc.ts", icon: .Prettier },
+    Named { word: ".prettierrc.yaml", icon: .Prettier }, Named { word: ".prettierrc.yml", icon: .Prettier },
+    Named { word: ".pubignore", icon: .Dart }, Named { word: ".puppeteerrc", icon: .Puppeteer },
+    Named { word: ".puppeteerrc.cjs", icon: .Puppeteer }, Named { word: ".puppeteerrc.cts", icon: .Puppeteer },
+    Named { word: ".puppeteerrc.js", icon: .Puppeteer }, Named { word: ".puppeteerrc.json", icon: .Puppeteer },
+    Named { word: ".puppeteerrc.json5", icon: .Puppeteer }, Named { word: ".puppeteerrc.jsonc", icon: .Puppeteer },
+    Named { word: ".puppeteerrc.mjs", icon: .Puppeteer }, Named { word: ".puppeteerrc.mts", icon: .Puppeteer },
+    Named { word: ".puppeteerrc.toml", icon: .Puppeteer }, Named { word: ".puppeteerrc.ts", icon: .Puppeteer },
+    Named { word: ".puppeteerrc.yaml", icon: .Puppeteer }, Named { word: ".puppeteerrc.yml", icon: .Puppeteer },
+    Named { word: ".release-it.cjs", icon: .Rocket }, Named { word: ".release-it.js", icon: .Rocket },
+    Named { word: ".release-it.json", icon: .Rocket }, Named { word: ".release-it.toml", icon: .Rocket },
+    Named { word: ".release-it.ts", icon: .Rocket }, Named { word: ".release-it.yaml", icon: .Rocket },
+    Named { word: ".release-it.yml", icon: .Rocket }, Named { word: ".release-plz.toml", icon: .Rocket },
+    Named { word: ".renovaterc", icon: .Renovate }, Named { word: ".renovaterc.json", icon: .Renovate },
+    Named { word: ".rhistory", icon: .R }, Named { word: ".ruby-version", icon: .Ruby },
+    Named { word: ".secrets", icon: .Key }, Named { word: ".swift-format", icon: .Swift },
+    Named { word: ".swift-version", icon: .Swift }, Named { word: ".travis.yml", icon: .Travis },
+    Named { word: ".vars", icon: .Tune }, Named { word: ".vercelignore", icon: .Vercel },
+    Named { word: ".vsconfig", icon: .Visualstudio }, Named { word: ".whitesource", icon: .Json },
+    Named { word: ".yardopts", icon: .Settings }, Named { word: ".yarn-integrity", icon: .Yarn },
+    Named { word: ".yarnclean", icon: .Yarn }, Named { word: ".yarnrc", icon: .Yarn },
+    Named { word: ".yarnrc.yaml", icon: .Yarn }, Named { word: ".yarnrc.yml", icon: .Yarn },
+    Named { word: "angular-cli.json", icon: .Angular }, Named { word: "angular.json", icon: .Angular },
+    Named { word: "apkbuild", icon: .Console }, Named { word: "appfile", icon: .Ruby },
+    Named { word: "appveyor.yml", icon: .Appveyor }, Named { word: "astro.config.cjs", icon: .AstroConfig },
+    Named { word: "astro.config.cts", icon: .AstroConfig }, Named { word: "astro.config.js", icon: .AstroConfig },
+    Named { word: "astro.config.mjs", icon: .AstroConfig }, Named { word: "astro.config.mts", icon: .AstroConfig },
+    Named { word: "astro.config.ts", icon: .AstroConfig }, Named { word: "authors", icon: .Authors },
+    Named { word: "authors.md", icon: .Authors }, Named { word: "authors.rst", icon: .Authors },
+    Named { word: "authors.txt", icon: .Authors }, Named { word: "babel-plugin-macros.config.cjs", icon: .Babel },
+    Named { word: "babel-plugin-macros.config.cts", icon: .Babel },
+    Named { word: "babel-plugin-macros.config.js", icon: .Babel },
+    Named { word: "babel-plugin-macros.config.json", icon: .Babel },
+    Named { word: "babel-plugin-macros.config.json5", icon: .Babel },
+    Named { word: "babel-plugin-macros.config.jsonc", icon: .Babel },
+    Named { word: "babel-plugin-macros.config.mjs", icon: .Babel },
+    Named { word: "babel-plugin-macros.config.mts", icon: .Babel },
+    Named { word: "babel-plugin-macros.config.toml", icon: .Babel },
+    Named { word: "babel-plugin-macros.config.ts", icon: .Babel },
+    Named { word: "babel-plugin-macros.config.yaml", icon: .Babel },
+    Named { word: "babel-plugin-macros.config.yml", icon: .Babel },
+    Named { word: "babel-transform.js", icon: .Babel }, Named { word: "babel.config.cjs", icon: .Babel },
+    Named { word: "babel.config.cts", icon: .Babel }, Named { word: "babel.config.js", icon: .Babel },
+    Named { word: "babel.config.json", icon: .Babel }, Named { word: "babel.config.json5", icon: .Babel },
+    Named { word: "babel.config.jsonc", icon: .Babel }, Named { word: "babel.config.mjs", icon: .Babel },
+    Named { word: "babel.config.mts", icon: .Babel }, Named { word: "babel.config.toml", icon: .Babel },
+    Named { word: "babel.config.ts", icon: .Babel }, Named { word: "babel.config.yaml", icon: .Babel },
+    Named { word: "babel.config.yml", icon: .Babel }, Named { word: "brewfile", icon: .Ruby },
+    Named { word: "browserslist", icon: .Browserlist }, Named { word: "bun.lock", icon: .Bun },
+    Named { word: "bun.lockb", icon: .Bun }, Named { word: "bunfig.toml", icon: .Bun },
+    Named { word: "capacitor.config.json", icon: .Capacitor },
+    Named { word: "capacitor.config.ts", icon: .Capacitor }, Named { word: "cdp.pid", icon: .Json },
+    Named { word: "changelog", icon: .Changelog }, Named { word: "changelog.md", icon: .Changelog },
+    Named { word: "changelog.rst", icon: .Changelog }, Named { word: "changelog.txt", icon: .Changelog },
+    Named { word: "changes", icon: .Changelog }, Named { word: "changes.md", icon: .Changelog },
+    Named { word: "changes.rst", icon: .Changelog }, Named { word: "changes.txt", icon: .Changelog },
+    Named { word: "circle.yml", icon: .Circleci }, Named { word: "cmakecache.txt", icon: .Cmake },
+    Named { word: "cmakelists.txt", icon: .Cmake }, Named { word: "cmakepresets.json", icon: .Cmake },
+    Named { word: "code_of_conduct", icon: .Conduct }, Named { word: "code_of_conduct.md", icon: .Conduct },
+    Named { word: "code_of_conduct.txt", icon: .Conduct }, Named { word: "commit-msg", icon: .Console },
+    Named { word: "compile_flags.txt", icon: .Settings }, Named { word: "compose.alpha.yaml", icon: .Docker },
+    Named { word: "compose.alpha.yml", icon: .Docker }, Named { word: "compose.beta.yaml", icon: .Docker },
+    Named { word: "compose.beta.yml", icon: .Docker }, Named { word: "compose.ci.yaml", icon: .Docker },
+    Named { word: "compose.ci.yml", icon: .Docker }, Named { word: "compose.dev.yaml", icon: .Docker },
+    Named { word: "compose.dev.yml", icon: .Docker }, Named { word: "compose.development.yaml", icon: .Docker },
+    Named { word: "compose.development.yml", icon: .Docker }, Named { word: "compose.local.yaml", icon: .Docker },
+    Named { word: "compose.local.yml", icon: .Docker }, Named { word: "compose.override.yaml", icon: .Docker },
+    Named { word: "compose.override.yml", icon: .Docker }, Named { word: "compose.prod.yaml", icon: .Docker },
+    Named { word: "compose.prod.yml", icon: .Docker }, Named { word: "compose.production.yaml", icon: .Docker },
+    Named { word: "compose.production.yml", icon: .Docker }, Named { word: "compose.stage.yaml", icon: .Docker },
+    Named { word: "compose.stage.yml", icon: .Docker }, Named { word: "compose.staging.yaml", icon: .Docker },
+    Named { word: "compose.staging.yml", icon: .Docker }, Named { word: "compose.test.yaml", icon: .Docker },
+    Named { word: "compose.test.yml", icon: .Docker }, Named { word: "compose.testing.yaml", icon: .Docker },
+    Named { word: "compose.testing.yml", icon: .Docker }, Named { word: "compose.web.yaml", icon: .Docker },
+    Named { word: "compose.web.yml", icon: .Docker }, Named { word: "compose.worker.yaml", icon: .Docker },
+    Named { word: "compose.worker.yml", icon: .Docker }, Named { word: "compose.yaml", icon: .Docker },
+    Named { word: "compose.yml", icon: .Docker }, Named { word: "composer.lock", icon: .Json },
+    Named { word: "containerfile", icon: .Docker }, Named { word: "containerfile.alpha", icon: .Docker },
+    Named { word: "containerfile.beta", icon: .Docker }, Named { word: "containerfile.ci", icon: .Docker },
+    Named { word: "containerfile.dev", icon: .Docker }, Named { word: "containerfile.development", icon: .Docker },
+    Named { word: "containerfile.local", icon: .Docker }, Named { word: "containerfile.prod", icon: .Docker },
+    Named { word: "containerfile.production", icon: .Docker }, Named { word: "containerfile.stage", icon: .Docker },
+    Named { word: "containerfile.staging", icon: .Docker }, Named { word: "containerfile.test", icon: .Docker },
+    Named { word: "containerfile.testing", icon: .Docker }, Named { word: "containerfile.web", icon: .Docker },
+    Named { word: "containerfile.worker", icon: .Docker }, Named { word: "contributing", icon: .Contributing },
+    Named { word: "contributing.md", icon: .Contributing }, Named { word: "contributing.rst", icon: .Contributing },
+    Named { word: "contributing.txt", icon: .Contributing }, Named { word: "contributors", icon: .Authors },
+    Named { word: "contributors.md", icon: .Authors }, Named { word: "contributors.rst", icon: .Authors },
+    Named { word: "contributors.txt", icon: .Authors }, Named { word: "copying", icon: .Certificate },
+    Named { word: "copying.md", icon: .Certificate }, Named { word: "copying.rst", icon: .Certificate },
+    Named { word: "copying.txt", icon: .Certificate }, Named { word: "copyright", icon: .Certificate },
+    Named { word: "copyright.md", icon: .Certificate }, Named { word: "copyright.rst", icon: .Certificate },
+    Named { word: "copyright.txt", icon: .Certificate }, Named { word: "credits", icon: .Credits },
+    Named { word: "credits.md", icon: .Credits }, Named { word: "credits.rst", icon: .Credits },
+    Named { word: "credits.txt", icon: .Credits }, Named { word: "cypress.config.cjs", icon: .Cypress },
+    Named { word: "cypress.config.cts", icon: .Cypress }, Named { word: "cypress.config.js", icon: .Cypress },
+    Named { word: "cypress.config.mjs", icon: .Cypress }, Named { word: "cypress.config.mts", icon: .Cypress },
+    Named { word: "cypress.config.ts", icon: .Cypress }, Named { word: "cypress.env.json", icon: .Cypress },
+    Named { word: "cypress.json", icon: .Cypress }, Named { word: "deno.json", icon: .Deno },
+    Named { word: "deno.jsonc", icon: .Deno }, Named { word: "deno.lock", icon: .Deno },
+    Named { word: "dependabot.yaml", icon: .Dependabot }, Named { word: "dependabot.yml", icon: .Dependabot },
+    Named { word: "docker-compose.alpha.yaml", icon: .Docker },
+    Named { word: "docker-compose.alpha.yml", icon: .Docker },
+    Named { word: "docker-compose.beta.yaml", icon: .Docker },
+    Named { word: "docker-compose.beta.yml", icon: .Docker }, Named { word: "docker-compose.ci.yaml", icon: .Docker },
+    Named { word: "docker-compose.ci.yml", icon: .Docker }, Named { word: "docker-compose.dev.yaml", icon: .Docker },
+    Named { word: "docker-compose.dev.yml", icon: .Docker },
+    Named { word: "docker-compose.development.yaml", icon: .Docker },
+    Named { word: "docker-compose.development.yml", icon: .Docker },
+    Named { word: "docker-compose.local.yaml", icon: .Docker },
+    Named { word: "docker-compose.local.yml", icon: .Docker },
+    Named { word: "docker-compose.override.yaml", icon: .Docker },
+    Named { word: "docker-compose.override.yml", icon: .Docker },
+    Named { word: "docker-compose.prod.yaml", icon: .Docker },
+    Named { word: "docker-compose.prod.yml", icon: .Docker },
+    Named { word: "docker-compose.production.yaml", icon: .Docker },
+    Named { word: "docker-compose.production.yml", icon: .Docker },
+    Named { word: "docker-compose.stage.yaml", icon: .Docker },
+    Named { word: "docker-compose.stage.yml", icon: .Docker },
+    Named { word: "docker-compose.staging.yaml", icon: .Docker },
+    Named { word: "docker-compose.staging.yml", icon: .Docker },
+    Named { word: "docker-compose.test.yaml", icon: .Docker },
+    Named { word: "docker-compose.test.yml", icon: .Docker },
+    Named { word: "docker-compose.testing.yaml", icon: .Docker },
+    Named { word: "docker-compose.testing.yml", icon: .Docker },
+    Named { word: "docker-compose.web.yaml", icon: .Docker }, Named { word: "docker-compose.web.yml", icon: .Docker },
+    Named { word: "docker-compose.worker.yaml", icon: .Docker },
+    Named { word: "docker-compose.worker.yml", icon: .Docker }, Named { word: "docker-compose.yaml", icon: .Docker },
+    Named { word: "docker-compose.yml", icon: .Docker }, Named { word: "dockerfile", icon: .Docker },
+    Named { word: "dockerfile.alpha", icon: .Docker }, Named { word: "dockerfile.beta", icon: .Docker },
+    Named { word: "dockerfile.ci", icon: .Docker }, Named { word: "dockerfile.dev", icon: .Docker },
+    Named { word: "dockerfile.development", icon: .Docker }, Named { word: "dockerfile.local", icon: .Docker },
+    Named { word: "dockerfile.prod", icon: .Docker }, Named { word: "dockerfile.production", icon: .Docker },
+    Named { word: "dockerfile.stage", icon: .Docker }, Named { word: "dockerfile.staging", icon: .Docker },
+    Named { word: "dockerfile.test", icon: .Docker }, Named { word: "dockerfile.testing", icon: .Docker },
+    Named { word: "dockerfile.web", icon: .Docker }, Named { word: "dockerfile.windows", icon: .Docker },
+    Named { word: "dockerfile.worker", icon: .Docker }, Named { word: "eslint-options.js", icon: .Eslint },
+    Named { word: "eslint.config.cjs", icon: .Eslint }, Named { word: "eslint.config.cts", icon: .Eslint },
+    Named { word: "eslint.config.js", icon: .Eslint }, Named { word: "eslint.config.json", icon: .Eslint },
+    Named { word: "eslint.config.json5", icon: .Eslint }, Named { word: "eslint.config.jsonc", icon: .Eslint },
+    Named { word: "eslint.config.mjs", icon: .Eslint }, Named { word: "eslint.config.mts", icon: .Eslint },
+    Named { word: "eslint.config.toml", icon: .Eslint }, Named { word: "eslint.config.ts", icon: .Eslint },
+    Named { word: "eslint.config.yaml", icon: .Eslint }, Named { word: "eslint.config.yml", icon: .Eslint },
+    Named { word: "fastfile", icon: .Ruby }, Named { word: "favicon.ico", icon: .Favicon },
+    Named { word: "firebase.config.js", icon: .Firebase }, Named { word: "firebase.json", icon: .Firebase },
+    Named { word: "firestore.indexes.json", icon: .Firebase }, Named { word: "firestore.rules", icon: .Firebase },
+    Named { word: "gatsby-browser.js", icon: .Gatsby }, Named { word: "gatsby-browser.tsx", icon: .Gatsby },
+    Named { word: "gatsby-config.js", icon: .Gatsby }, Named { word: "gatsby-config.mjs", icon: .Gatsby },
+    Named { word: "gatsby-config.ts", icon: .Gatsby }, Named { word: "gatsby-node.js", icon: .Gatsby },
+    Named { word: "gatsby-node.mjs", icon: .Gatsby }, Named { word: "gatsby-node.ts", icon: .Gatsby },
+    Named { word: "gatsby-ssr.js", icon: .Gatsby }, Named { word: "gatsby-ssr.tsx", icon: .Gatsby },
+    Named { word: "gemfile", icon: .Gemfile }, Named { word: "git-history", icon: .Git },
+    Named { word: "gleam.toml", icon: .Gleam }, Named { word: "gnumakefile", icon: .Makefile },
+    Named { word: "go.mod", icon: .GoMod }, Named { word: "go.sum", icon: .GoMod },
+    Named { word: "go.work", icon: .GoMod }, Named { word: "go.work.sum", icon: .GoMod },
+    Named { word: "gradle-wrapper.properties", icon: .Gradle }, Named { word: "gradle.properties", icon: .Gradle },
+    Named { word: "gradlew", icon: .Gradle }, Named { word: "gradlew.bat", icon: .Gradle },
+    Named { word: "graphql.config.cjs", icon: .Graphql }, Named { word: "graphql.config.cts", icon: .Graphql },
+    Named { word: "graphql.config.js", icon: .Graphql }, Named { word: "graphql.config.json", icon: .Graphql },
+    Named { word: "graphql.config.json5", icon: .Graphql }, Named { word: "graphql.config.jsonc", icon: .Graphql },
+    Named { word: "graphql.config.mjs", icon: .Graphql }, Named { word: "graphql.config.mts", icon: .Graphql },
+    Named { word: "graphql.config.toml", icon: .Graphql }, Named { word: "graphql.config.ts", icon: .Graphql },
+    Named { word: "graphql.config.yaml", icon: .Graphql }, Named { word: "graphql.config.yml", icon: .Graphql },
+    Named { word: "gruntfile.babel.coffee", icon: .Grunt }, Named { word: "gruntfile.babel.js", icon: .Grunt },
+    Named { word: "gruntfile.babel.ts", icon: .Grunt }, Named { word: "gruntfile.cjs", icon: .Grunt },
+    Named { word: "gruntfile.coffee", icon: .Grunt }, Named { word: "gruntfile.cts", icon: .Grunt },
+    Named { word: "gruntfile.js", icon: .Grunt }, Named { word: "gruntfile.ts", icon: .Grunt },
+    Named { word: "gulpfile.babel.js", icon: .Gulp }, Named { word: "gulpfile.cjs", icon: .Gulp },
+    Named { word: "gulpfile.cts", icon: .Gulp }, Named { word: "gulpfile.js", icon: .Gulp },
+    Named { word: "gulpfile.mjs", icon: .Gulp }, Named { word: "gulpfile.mts", icon: .Gulp },
+    Named { word: "gulpfile.ts", icon: .Gulp }, Named { word: "install", icon: .Installation },
+    Named { word: "installation", icon: .Installation }, Named { word: "ionic.config.json", icon: .Ionic },
+    Named { word: "jest-e2e.config.cjs", icon: .Jest }, Named { word: "jest-e2e.config.cts", icon: .Jest },
+    Named { word: "jest-e2e.config.js", icon: .Jest }, Named { word: "jest-e2e.config.json", icon: .Jest },
+    Named { word: "jest-e2e.config.mjs", icon: .Jest }, Named { word: "jest-e2e.config.mts", icon: .Jest },
+    Named { word: "jest-e2e.config.ts", icon: .Jest }, Named { word: "jest-e2e.json", icon: .Jest },
+    Named { word: "jest-github-actions-reporter.js", icon: .Jest }, Named { word: "jest-preset.cjs", icon: .Jest },
+    Named { word: "jest-preset.js", icon: .Jest }, Named { word: "jest-preset.json", icon: .Jest },
+    Named { word: "jest-preset.mjs", icon: .Jest }, Named { word: "jest-unit.config.js", icon: .Jest },
+    Named { word: "jest.config.cjs", icon: .Jest }, Named { word: "jest.config.cts", icon: .Jest },
+    Named { word: "jest.config.js", icon: .Jest }, Named { word: "jest.config.json", icon: .Jest },
+    Named { word: "jest.config.mjs", icon: .Jest }, Named { word: "jest.config.mts", icon: .Jest },
+    Named { word: "jest.config.ts", icon: .Jest }, Named { word: "jest.e2e.config.cjs", icon: .Jest },
+    Named { word: "jest.e2e.config.cts", icon: .Jest }, Named { word: "jest.e2e.config.js", icon: .Jest },
+    Named { word: "jest.e2e.config.json", icon: .Jest }, Named { word: "jest.e2e.config.mjs", icon: .Jest },
+    Named { word: "jest.e2e.config.mts", icon: .Jest }, Named { word: "jest.e2e.config.ts", icon: .Jest },
+    Named { word: "jest.e2e.json", icon: .Jest }, Named { word: "jest.json", icon: .Jest },
+    Named { word: "jest.preset.cjs", icon: .Jest }, Named { word: "jest.preset.js", icon: .Jest },
+    Named { word: "jest.preset.json", icon: .Jest }, Named { word: "jest.preset.mjs", icon: .Jest },
+    Named { word: "jest.setup.js", icon: .Jest }, Named { word: "jest.setup.ts", icon: .Jest },
+    Named { word: "jest.teardown.js", icon: .Jest }, Named { word: "jsconfig.json", icon: .Jsconfig },
+    Named { word: "jvm.config", icon: .Maven }, Named { word: "k8s.yaml", icon: .Kubernetes },
+    Named { word: "k8s.yml", icon: .Kubernetes }, Named { word: "kbuild", icon: .Makefile },
+    Named { word: "kubernetes.yaml", icon: .Kubernetes }, Named { word: "kubernetes.yml", icon: .Kubernetes },
+    Named { word: "lerna.json", icon: .Lerna }, Named { word: "licence", icon: .Certificate },
+    Named { word: "licence-agpl", icon: .Certificate }, Named { word: "licence-apache", icon: .Certificate },
+    Named { word: "licence-bsd", icon: .Certificate }, Named { word: "licence-gpl", icon: .Certificate },
+    Named { word: "licence-lgpl", icon: .Certificate }, Named { word: "licence-mit", icon: .Certificate },
+    Named { word: "licence.md", icon: .Certificate }, Named { word: "licence.rst", icon: .Certificate },
+    Named { word: "licence.txt", icon: .Certificate }, Named { word: "license", icon: .Certificate },
+    Named { word: "license-agpl", icon: .Certificate }, Named { word: "license-apache", icon: .Certificate },
+    Named { word: "license-bsd", icon: .Certificate }, Named { word: "license-gpl", icon: .Certificate },
+    Named { word: "license-lgpl", icon: .Certificate }, Named { word: "license-mit", icon: .Certificate },
+    Named { word: "license.md", icon: .Certificate }, Named { word: "license.rst", icon: .Certificate },
+    Named { word: "license.txt", icon: .Certificate }, Named { word: "makefile", icon: .Makefile },
+    Named { word: "manifest.mf", icon: .Settings }, Named { word: "maven.config", icon: .Maven },
+    Named { word: "netlify.json", icon: .Netlify }, Named { word: "netlify.toml", icon: .Netlify },
+    Named { word: "netlify.yaml", icon: .Netlify }, Named { word: "netlify.yml", icon: .Netlify },
+    Named { word: "next.config.js", icon: .Next }, Named { word: "next.config.mjs", icon: .Next },
+    Named { word: "next.config.mts", icon: .Next }, Named { word: "next.config.ts", icon: .Next },
+    Named { word: "ng-package.json", icon: .Angular }, Named { word: "now.json", icon: .Vercel },
+    Named { word: "nuxt.config.js", icon: .Nuxt }, Named { word: "nuxt.config.ts", icon: .Nuxt },
+    Named { word: "nx.json", icon: .Nx }, Named { word: "ocamlmakefile", icon: .Settings },
+    Named { word: "package-lock.json", icon: .Nodejs }, Named { word: "package.json", icon: .Nodejs },
+    Named { word: "pkgbuild", icon: .Console }, Named { word: "playwright-ct.config.cjs", icon: .Playwright },
+    Named { word: "playwright-ct.config.cts", icon: .Playwright },
+    Named { word: "playwright-ct.config.js", icon: .Playwright },
+    Named { word: "playwright-ct.config.mjs", icon: .Playwright },
+    Named { word: "playwright-ct.config.mts", icon: .Playwright },
+    Named { word: "playwright-ct.config.ts", icon: .Playwright },
+    Named { word: "playwright.config.base.cjs", icon: .Playwright },
+    Named { word: "playwright.config.base.cts", icon: .Playwright },
+    Named { word: "playwright.config.base.js", icon: .Playwright },
+    Named { word: "playwright.config.base.mjs", icon: .Playwright },
+    Named { word: "playwright.config.base.mts", icon: .Playwright },
+    Named { word: "playwright.config.base.ts", icon: .Playwright },
+    Named { word: "playwright.config.cjs", icon: .Playwright },
+    Named { word: "playwright.config.cts", icon: .Playwright },
+    Named { word: "playwright.config.js", icon: .Playwright },
+    Named { word: "playwright.config.mjs", icon: .Playwright },
+    Named { word: "playwright.config.mts", icon: .Playwright },
+    Named { word: "playwright.config.ts", icon: .Playwright }, Named { word: "pnpm-lock.yaml", icon: .Pnpm },
+    Named { word: "pnpm-workspace.yaml", icon: .Pnpm }, Named { word: "podfile", icon: .Ruby },
+    Named { word: "poetry.lock", icon: .Poetry }, Named { word: "pom.xml", icon: .Maven },
+    Named { word: "post-merge", icon: .Console }, Named { word: "pre-commit", icon: .Console },
+    Named { word: "pre-push", icon: .Console }, Named { word: "prettier.config.cjs", icon: .Prettier },
+    Named { word: "prettier.config.cts", icon: .Prettier }, Named { word: "prettier.config.js", icon: .Prettier },
+    Named { word: "prettier.config.json", icon: .Prettier }, Named { word: "prettier.config.json5", icon: .Prettier },
+    Named { word: "prettier.config.jsonc", icon: .Prettier }, Named { word: "prettier.config.mjs", icon: .Prettier },
+    Named { word: "prettier.config.mts", icon: .Prettier }, Named { word: "prettier.config.toml", icon: .Prettier },
+    Named { word: "prettier.config.ts", icon: .Prettier }, Named { word: "prettier.config.yaml", icon: .Prettier },
+    Named { word: "prettier.config.yml", icon: .Prettier }, Named { word: "prisma.config.ts", icon: .Prisma },
+    Named { word: "prisma.yml", icon: .Prisma }, Named { word: "puppeteer.config.cjs", icon: .Puppeteer },
+    Named { word: "puppeteer.config.cts", icon: .Puppeteer }, Named { word: "puppeteer.config.js", icon: .Puppeteer },
+    Named { word: "puppeteer.config.json", icon: .Puppeteer },
+    Named { word: "puppeteer.config.json5", icon: .Puppeteer },
+    Named { word: "puppeteer.config.jsonc", icon: .Puppeteer },
+    Named { word: "puppeteer.config.mjs", icon: .Puppeteer },
+    Named { word: "puppeteer.config.mts", icon: .Puppeteer },
+    Named { word: "puppeteer.config.toml", icon: .Puppeteer },
+    Named { word: "puppeteer.config.ts", icon: .Puppeteer },
+    Named { word: "puppeteer.config.yaml", icon: .Puppeteer },
+    Named { word: "puppeteer.config.yml", icon: .Puppeteer }, Named { word: "rakefile", icon: .Ruby },
+    Named { word: "readme", icon: .Readme }, Named { word: "readme.md", icon: .Readme },
+    Named { word: "readme.rst", icon: .Readme }, Named { word: "readme.txt", icon: .Readme },
+    Named { word: "release-plz.toml", icon: .Rocket }, Named { word: "release.toml", icon: .Rocket },
+    Named { word: "remix.config.js", icon: .Remix }, Named { word: "remix.config.ts", icon: .Remix },
+    Named { word: "renovate-config.json", icon: .Renovate }, Named { word: "renovate.json", icon: .Renovate },
+    Named { word: "renovate.json5", icon: .Renovate }, Named { word: "robots.txt", icon: .Robots },
+    Named { word: "rollup-config.js", icon: .Rollup }, Named { word: "rollup-config.mjs", icon: .Rollup },
+    Named { word: "rollup-config.ts", icon: .Rollup }, Named { word: "rollup.config.base.js", icon: .Rollup },
+    Named { word: "rollup.config.base.mjs", icon: .Rollup }, Named { word: "rollup.config.base.ts", icon: .Rollup },
+    Named { word: "rollup.config.common.js", icon: .Rollup },
+    Named { word: "rollup.config.common.mjs", icon: .Rollup },
+    Named { word: "rollup.config.common.ts", icon: .Rollup }, Named { word: "rollup.config.dev.js", icon: .Rollup },
+    Named { word: "rollup.config.dev.mjs", icon: .Rollup }, Named { word: "rollup.config.dev.ts", icon: .Rollup },
+    Named { word: "rollup.config.js", icon: .Rollup }, Named { word: "rollup.config.mjs", icon: .Rollup },
+    Named { word: "rollup.config.prod.js", icon: .Rollup }, Named { word: "rollup.config.prod.mjs", icon: .Rollup },
+    Named { word: "rollup.config.prod.ts", icon: .Rollup },
+    Named { word: "rollup.config.prod.vendor.js", icon: .Rollup },
+    Named { word: "rollup.config.prod.vendor.mjs", icon: .Rollup },
+    Named { word: "rollup.config.prod.vendor.ts", icon: .Rollup }, Named { word: "rollup.config.ts", icon: .Rollup },
+    Named { word: "security", icon: .Lock }, Named { word: "security.md", icon: .Lock },
+    Named { word: "security.txt", icon: .Lock }, Named { word: "sha256sums", icon: .Key },
+    Named { word: "supabase.js", icon: .Supabase }, Named { word: "supabase.py", icon: .Supabase },
+    Named { word: "supabase.ts", icon: .Supabase }, Named { word: "svelte.config.cjs", icon: .Svelte },
+    Named { word: "svelte.config.cts", icon: .Svelte }, Named { word: "svelte.config.js", icon: .Svelte },
+    Named { word: "svelte.config.mjs", icon: .Svelte }, Named { word: "svelte.config.mts", icon: .Svelte },
+    Named { word: "svelte.config.ts", icon: .Svelte }, Named { word: "tailwind.config.cjs", icon: .Tailwindcss },
+    Named { word: "tailwind.config.cts", icon: .Tailwindcss },
+    Named { word: "tailwind.config.js", icon: .Tailwindcss },
+    Named { word: "tailwind.config.mjs", icon: .Tailwindcss },
+    Named { word: "tailwind.config.mts", icon: .Tailwindcss },
+    Named { word: "tailwind.config.ts", icon: .Tailwindcss }, Named { word: "tailwind.js", icon: .Tailwindcss },
+    Named { word: "tailwind.ts", icon: .Tailwindcss }, Named { word: "tsconfig.app.json", icon: .Tsconfig },
+    Named { word: "tsconfig.base.json", icon: .Tsconfig }, Named { word: "tsconfig.build.json", icon: .Tsconfig },
+    Named { word: "tsconfig.cjs.json", icon: .Tsconfig }, Named { word: "tsconfig.client.json", icon: .Tsconfig },
+    Named { word: "tsconfig.config.json", icon: .Tsconfig },
+    Named { word: "tsconfig.declaration.json", icon: .Tsconfig },
+    Named { word: "tsconfig.doc.json", icon: .Tsconfig }, Named { word: "tsconfig.e2e.json", icon: .Tsconfig },
+    Named { word: "tsconfig.editor.json", icon: .Tsconfig }, Named { word: "tsconfig.eslint.json", icon: .Tsconfig },
+    Named { word: "tsconfig.esm.json", icon: .Tsconfig }, Named { word: "tsconfig.json", icon: .Tsconfig },
+    Named { word: "tsconfig.lib.json", icon: .Tsconfig }, Named { word: "tsconfig.lib.prod.json", icon: .Tsconfig },
+    Named { word: "tsconfig.main.json", icon: .Tsconfig }, Named { word: "tsconfig.mjs.json", icon: .Tsconfig },
+    Named { word: "tsconfig.node.json", icon: .Tsconfig }, Named { word: "tsconfig.paths.json", icon: .Tsconfig },
+    Named { word: "tsconfig.renderer.json", icon: .Tsconfig },
+    Named { word: "tsconfig.server.json", icon: .Tsconfig }, Named { word: "tsconfig.spec.json", icon: .Tsconfig },
+    Named { word: "tsconfig.test.json", icon: .Tsconfig }, Named { word: "tsconfig.vitest.json", icon: .Tsconfig },
+    Named { word: "tsconfig.web.json", icon: .Tsconfig }, Named { word: "tsconfig.webworker.json", icon: .Tsconfig },
+    Named { word: "tsconfig.worker.json", icon: .Tsconfig }, Named { word: "turbo.json", icon: .Turborepo },
+    Named { word: "turbo.jsonc", icon: .Turborepo }, Named { word: "unlicense", icon: .Certificate },
+    Named { word: "unlicense.txt", icon: .Certificate }, Named { word: "v.mod", icon: .Vlang },
+    Named { word: "vercel.json", icon: .Vercel }, Named { word: "vite.config.cjs", icon: .Vite },
+    Named { word: "vite.config.cts", icon: .Vite }, Named { word: "vite.config.js", icon: .Vite },
+    Named { word: "vite.config.mjs", icon: .Vite }, Named { word: "vite.config.mts", icon: .Vite },
+    Named { word: "vite.config.ts", icon: .Vite }, Named { word: "vitest.config.cjs", icon: .Vitest },
+    Named { word: "vitest.config.cts", icon: .Vitest }, Named { word: "vitest.config.js", icon: .Vitest },
+    Named { word: "vitest.config.mjs", icon: .Vitest }, Named { word: "vitest.config.mts", icon: .Vitest },
+    Named { word: "vitest.config.ts", icon: .Vitest }, Named { word: "vitest.workspace.cjs", icon: .Vitest },
+    Named { word: "vitest.workspace.cts", icon: .Vitest }, Named { word: "vitest.workspace.js", icon: .Vitest },
+    Named { word: "vitest.workspace.mjs", icon: .Vitest }, Named { word: "vitest.workspace.mts", icon: .Vitest },
+    Named { word: "vitest.workspace.ts", icon: .Vitest }, Named { word: "vpkg.json", icon: .Vlang },
+    Named { word: "webpack.base.cjs", icon: .Webpack }, Named { word: "webpack.base.cts", icon: .Webpack },
+    Named { word: "webpack.base.js", icon: .Webpack }, Named { word: "webpack.base.mjs", icon: .Webpack },
+    Named { word: "webpack.base.mts", icon: .Webpack }, Named { word: "webpack.base.ts", icon: .Webpack },
+    Named { word: "webpack.cjs", icon: .Webpack }, Named { word: "webpack.client.cjs", icon: .Webpack },
+    Named { word: "webpack.client.cts", icon: .Webpack }, Named { word: "webpack.client.js", icon: .Webpack },
+    Named { word: "webpack.client.mjs", icon: .Webpack }, Named { word: "webpack.client.mts", icon: .Webpack },
+    Named { word: "webpack.client.ts", icon: .Webpack }, Named { word: "webpack.common.cjs", icon: .Webpack },
+    Named { word: "webpack.common.cts", icon: .Webpack }, Named { word: "webpack.common.js", icon: .Webpack },
+    Named { word: "webpack.common.mjs", icon: .Webpack }, Named { word: "webpack.common.mts", icon: .Webpack },
+    Named { word: "webpack.common.ts", icon: .Webpack }, Named { word: "webpack.config.babel.cjs", icon: .Webpack },
+    Named { word: "webpack.config.babel.cts", icon: .Webpack },
+    Named { word: "webpack.config.babel.js", icon: .Webpack },
+    Named { word: "webpack.config.babel.mjs", icon: .Webpack },
+    Named { word: "webpack.config.babel.mts", icon: .Webpack },
+    Named { word: "webpack.config.babel.ts", icon: .Webpack },
+    Named { word: "webpack.config.base.babel.cjs", icon: .Webpack },
+    Named { word: "webpack.config.base.babel.cts", icon: .Webpack },
+    Named { word: "webpack.config.base.babel.js", icon: .Webpack },
+    Named { word: "webpack.config.base.babel.mjs", icon: .Webpack },
+    Named { word: "webpack.config.base.babel.mts", icon: .Webpack },
+    Named { word: "webpack.config.base.babel.ts", icon: .Webpack },
+    Named { word: "webpack.config.base.cjs", icon: .Webpack },
+    Named { word: "webpack.config.base.cts", icon: .Webpack },
+    Named { word: "webpack.config.base.js", icon: .Webpack },
+    Named { word: "webpack.config.base.mjs", icon: .Webpack },
+    Named { word: "webpack.config.base.mts", icon: .Webpack },
+    Named { word: "webpack.config.base.ts", icon: .Webpack }, Named { word: "webpack.config.cjs", icon: .Webpack },
+    Named { word: "webpack.config.client.cjs", icon: .Webpack },
+    Named { word: "webpack.config.client.cts", icon: .Webpack },
+    Named { word: "webpack.config.client.js", icon: .Webpack },
+    Named { word: "webpack.config.client.mjs", icon: .Webpack },
+    Named { word: "webpack.config.client.mts", icon: .Webpack },
+    Named { word: "webpack.config.client.ts", icon: .Webpack },
+    Named { word: "webpack.config.coffee", icon: .Webpack },
+    Named { word: "webpack.config.common.babel.cjs", icon: .Webpack },
+    Named { word: "webpack.config.common.babel.cts", icon: .Webpack },
+    Named { word: "webpack.config.common.babel.js", icon: .Webpack },
+    Named { word: "webpack.config.common.babel.mjs", icon: .Webpack },
+    Named { word: "webpack.config.common.babel.mts", icon: .Webpack },
+    Named { word: "webpack.config.common.babel.ts", icon: .Webpack },
+    Named { word: "webpack.config.common.cjs", icon: .Webpack },
+    Named { word: "webpack.config.common.cts", icon: .Webpack },
+    Named { word: "webpack.config.common.js", icon: .Webpack },
+    Named { word: "webpack.config.common.mjs", icon: .Webpack },
+    Named { word: "webpack.config.common.mts", icon: .Webpack },
+    Named { word: "webpack.config.common.ts", icon: .Webpack }, Named { word: "webpack.config.cts", icon: .Webpack },
+    Named { word: "webpack.config.dev.babel.cjs", icon: .Webpack },
+    Named { word: "webpack.config.dev.babel.cts", icon: .Webpack },
+    Named { word: "webpack.config.dev.babel.js", icon: .Webpack },
+    Named { word: "webpack.config.dev.babel.mjs", icon: .Webpack },
+    Named { word: "webpack.config.dev.babel.mts", icon: .Webpack },
+    Named { word: "webpack.config.dev.babel.ts", icon: .Webpack },
+    Named { word: "webpack.config.dev.cjs", icon: .Webpack },
+    Named { word: "webpack.config.dev.cts", icon: .Webpack }, Named { word: "webpack.config.dev.js", icon: .Webpack },
+    Named { word: "webpack.config.dev.mjs", icon: .Webpack },
+    Named { word: "webpack.config.dev.mts", icon: .Webpack }, Named { word: "webpack.config.dev.ts", icon: .Webpack },
+    Named { word: "webpack.config.js", icon: .Webpack }, Named { word: "webpack.config.main.cjs", icon: .Webpack },
+    Named { word: "webpack.config.main.cts", icon: .Webpack },
+    Named { word: "webpack.config.main.js", icon: .Webpack },
+    Named { word: "webpack.config.main.mjs", icon: .Webpack },
+    Named { word: "webpack.config.main.mts", icon: .Webpack },
+    Named { word: "webpack.config.main.ts", icon: .Webpack }, Named { word: "webpack.config.mjs", icon: .Webpack },
+    Named { word: "webpack.config.mts", icon: .Webpack },
+    Named { word: "webpack.config.prod.babel.cjs", icon: .Webpack },
+    Named { word: "webpack.config.prod.babel.cts", icon: .Webpack },
+    Named { word: "webpack.config.prod.babel.js", icon: .Webpack },
+    Named { word: "webpack.config.prod.babel.mjs", icon: .Webpack },
+    Named { word: "webpack.config.prod.babel.mts", icon: .Webpack },
+    Named { word: "webpack.config.prod.babel.ts", icon: .Webpack },
+    Named { word: "webpack.config.prod.cjs", icon: .Webpack },
+    Named { word: "webpack.config.prod.cts", icon: .Webpack },
+    Named { word: "webpack.config.prod.js", icon: .Webpack },
+    Named { word: "webpack.config.prod.mjs", icon: .Webpack },
+    Named { word: "webpack.config.prod.mts", icon: .Webpack },
+    Named { word: "webpack.config.prod.ts", icon: .Webpack },
+    Named { word: "webpack.config.production.babel.cjs", icon: .Webpack },
+    Named { word: "webpack.config.production.babel.cts", icon: .Webpack },
+    Named { word: "webpack.config.production.babel.js", icon: .Webpack },
+    Named { word: "webpack.config.production.babel.mjs", icon: .Webpack },
+    Named { word: "webpack.config.production.babel.mts", icon: .Webpack },
+    Named { word: "webpack.config.production.babel.ts", icon: .Webpack },
+    Named { word: "webpack.config.production.cjs", icon: .Webpack },
+    Named { word: "webpack.config.production.cts", icon: .Webpack },
+    Named { word: "webpack.config.production.js", icon: .Webpack },
+    Named { word: "webpack.config.production.mjs", icon: .Webpack },
+    Named { word: "webpack.config.production.mts", icon: .Webpack },
+    Named { word: "webpack.config.production.ts", icon: .Webpack },
+    Named { word: "webpack.config.renderer.cjs", icon: .Webpack },
+    Named { word: "webpack.config.renderer.cts", icon: .Webpack },
+    Named { word: "webpack.config.renderer.js", icon: .Webpack },
+    Named { word: "webpack.config.renderer.mjs", icon: .Webpack },
+    Named { word: "webpack.config.renderer.mts", icon: .Webpack },
+    Named { word: "webpack.config.renderer.ts", icon: .Webpack },
+    Named { word: "webpack.config.server.cjs", icon: .Webpack },
+    Named { word: "webpack.config.server.cts", icon: .Webpack },
+    Named { word: "webpack.config.server.js", icon: .Webpack },
+    Named { word: "webpack.config.server.mjs", icon: .Webpack },
+    Named { word: "webpack.config.server.mts", icon: .Webpack },
+    Named { word: "webpack.config.server.ts", icon: .Webpack },
+    Named { word: "webpack.config.staging.babel.cjs", icon: .Webpack },
+    Named { word: "webpack.config.staging.babel.cts", icon: .Webpack },
+    Named { word: "webpack.config.staging.babel.js", icon: .Webpack },
+    Named { word: "webpack.config.staging.babel.mjs", icon: .Webpack },
+    Named { word: "webpack.config.staging.babel.mts", icon: .Webpack },
+    Named { word: "webpack.config.staging.babel.ts", icon: .Webpack },
+    Named { word: "webpack.config.staging.cjs", icon: .Webpack },
+    Named { word: "webpack.config.staging.cts", icon: .Webpack },
+    Named { word: "webpack.config.staging.js", icon: .Webpack },
+    Named { word: "webpack.config.staging.mjs", icon: .Webpack },
+    Named { word: "webpack.config.staging.mts", icon: .Webpack },
+    Named { word: "webpack.config.staging.ts", icon: .Webpack },
+    Named { word: "webpack.config.test.cjs", icon: .Webpack },
+    Named { word: "webpack.config.test.cts", icon: .Webpack },
+    Named { word: "webpack.config.test.js", icon: .Webpack },
+    Named { word: "webpack.config.test.mjs", icon: .Webpack },
+    Named { word: "webpack.config.test.mts", icon: .Webpack },
+    Named { word: "webpack.config.test.ts", icon: .Webpack }, Named { word: "webpack.config.ts", icon: .Webpack },
+    Named { word: "webpack.config.vendor.cjs", icon: .Webpack },
+    Named { word: "webpack.config.vendor.cts", icon: .Webpack },
+    Named { word: "webpack.config.vendor.js", icon: .Webpack },
+    Named { word: "webpack.config.vendor.mjs", icon: .Webpack },
+    Named { word: "webpack.config.vendor.mts", icon: .Webpack },
+    Named { word: "webpack.config.vendor.production.cjs", icon: .Webpack },
+    Named { word: "webpack.config.vendor.production.cts", icon: .Webpack },
+    Named { word: "webpack.config.vendor.production.js", icon: .Webpack },
+    Named { word: "webpack.config.vendor.production.mjs", icon: .Webpack },
+    Named { word: "webpack.config.vendor.production.mts", icon: .Webpack },
+    Named { word: "webpack.config.vendor.production.ts", icon: .Webpack },
+    Named { word: "webpack.config.vendor.ts", icon: .Webpack }, Named { word: "webpack.cts", icon: .Webpack },
+    Named { word: "webpack.dev.cjs", icon: .Webpack }, Named { word: "webpack.dev.cts", icon: .Webpack },
+    Named { word: "webpack.dev.js", icon: .Webpack }, Named { word: "webpack.dev.mjs", icon: .Webpack },
+    Named { word: "webpack.dev.mts", icon: .Webpack }, Named { word: "webpack.dev.ts", icon: .Webpack },
+    Named { word: "webpack.development.cjs", icon: .Webpack },
+    Named { word: "webpack.development.cts", icon: .Webpack },
+    Named { word: "webpack.development.js", icon: .Webpack },
+    Named { word: "webpack.development.mjs", icon: .Webpack },
+    Named { word: "webpack.development.mts", icon: .Webpack },
+    Named { word: "webpack.development.ts", icon: .Webpack }, Named { word: "webpack.dist.cjs", icon: .Webpack },
+    Named { word: "webpack.dist.cts", icon: .Webpack }, Named { word: "webpack.dist.js", icon: .Webpack },
+    Named { word: "webpack.dist.mjs", icon: .Webpack }, Named { word: "webpack.dist.mts", icon: .Webpack },
+    Named { word: "webpack.dist.ts", icon: .Webpack }, Named { word: "webpack.js", icon: .Webpack },
+    Named { word: "webpack.mix.cjs", icon: .Webpack }, Named { word: "webpack.mix.cts", icon: .Webpack },
+    Named { word: "webpack.mix.js", icon: .Webpack }, Named { word: "webpack.mix.mjs", icon: .Webpack },
+    Named { word: "webpack.mix.mts", icon: .Webpack }, Named { word: "webpack.mix.ts", icon: .Webpack },
+    Named { word: "webpack.mjs", icon: .Webpack }, Named { word: "webpack.mts", icon: .Webpack },
+    Named { word: "webpack.prod.cjs", icon: .Webpack }, Named { word: "webpack.prod.config.cjs", icon: .Webpack },
+    Named { word: "webpack.prod.config.cts", icon: .Webpack },
+    Named { word: "webpack.prod.config.js", icon: .Webpack },
+    Named { word: "webpack.prod.config.mjs", icon: .Webpack },
+    Named { word: "webpack.prod.config.mts", icon: .Webpack },
+    Named { word: "webpack.prod.config.ts", icon: .Webpack }, Named { word: "webpack.prod.cts", icon: .Webpack },
+    Named { word: "webpack.prod.js", icon: .Webpack }, Named { word: "webpack.prod.mjs", icon: .Webpack },
+    Named { word: "webpack.prod.mts", icon: .Webpack }, Named { word: "webpack.prod.ts", icon: .Webpack },
+    Named { word: "webpack.production.cjs", icon: .Webpack },
+    Named { word: "webpack.production.cts", icon: .Webpack }, Named { word: "webpack.production.js", icon: .Webpack },
+    Named { word: "webpack.production.mjs", icon: .Webpack },
+    Named { word: "webpack.production.mts", icon: .Webpack }, Named { word: "webpack.production.ts", icon: .Webpack },
+    Named { word: "webpack.server.cjs", icon: .Webpack }, Named { word: "webpack.server.cts", icon: .Webpack },
+    Named { word: "webpack.server.js", icon: .Webpack }, Named { word: "webpack.server.mjs", icon: .Webpack },
+    Named { word: "webpack.server.mts", icon: .Webpack }, Named { word: "webpack.server.ts", icon: .Webpack },
+    Named { word: "webpack.test.cjs", icon: .Webpack }, Named { word: "webpack.test.cts", icon: .Webpack },
+    Named { word: "webpack.test.js", icon: .Webpack }, Named { word: "webpack.test.mjs", icon: .Webpack },
+    Named { word: "webpack.test.mts", icon: .Webpack }, Named { word: "webpack.test.ts", icon: .Webpack },
+    Named { word: "webpack.ts", icon: .Webpack }, Named { word: "webpackfile.cjs", icon: .Webpack },
+    Named { word: "webpackfile.cts", icon: .Webpack }, Named { word: "webpackfile.js", icon: .Webpack },
+    Named { word: "webpackfile.mjs", icon: .Webpack }, Named { word: "webpackfile.mts", icon: .Webpack },
+    Named { word: "webpackfile.ts", icon: .Webpack }, Named { word: "wrangler.json", icon: .Wrangler },
+    Named { word: "wrangler.jsonc", icon: .Wrangler }, Named { word: "wrangler.toml", icon: .Wrangler },
+    Named { word: "yarn-error.log", icon: .Yarn }, Named { word: "yarn.lock", icon: .Yarn }
+]
+/// What follows a dot in the name of a file.
+const ENDINGS: [Named; 593] = [
+    Named { word: "001", icon: .Zip }, Named { word: "3fr", icon: .Image }, Named { word: "7z", icon: .Zip },
+    Named { word: "8svx", icon: .Audio }, Named { word: "aa", icon: .Audio }, Named { word: "aac", icon: .Audio },
+    Named { word: "aax", icon: .Audio }, Named { word: "ac3", icon: .Audio },
+    Named { word: "accdb", icon: .Database }, Named { word: "accde", icon: .Database },
+    Named { word: "adp", icon: .Database }, Named { word: "afphoto", icon: .Image },
+    Named { word: "aif", icon: .Audio }, Named { word: "aiff", icon: .Audio }, Named { word: "alac", icon: .Audio },
+    Named { word: "ami", icon: .Image }, Named { word: "amr", icon: .Audio }, Named { word: "ape", icon: .Audio },
+    Named { word: "apfs", icon: .Zip }, Named { word: "apx", icon: .Image }, Named { word: "ari", icon: .Image },
+    Named { word: "arj", icon: .Zip }, Named { word: "arw", icon: .Image }, Named { word: "asc", icon: .Key },
+    Named { word: "ase", icon: .Image }, Named { word: "aseprite", icon: .Image }, Named { word: "asp", icon: .Html },
+    Named { word: "avi", icon: .Video }, Named { word: "avif", icon: .Image }, Named { word: "awk", icon: .Console },
+    Named { word: "bak", icon: .Database }, Named { word: "bas", icon: .Visualstudio },
+    Named { word: "bash", icon: .Console }, Named { word: "bash_aliases", icon: .Console },
+    Named { word: "bash_logout", icon: .Console }, Named { word: "bash_profile", icon: .Console },
+    Named { word: "bashrc", icon: .Console }, Named { word: "bat", icon: .Console },
+    Named { word: "bay", icon: .Image }, Named { word: "bdb", icon: .Database }, Named { word: "bmp", icon: .Image },
+    Named { word: "bpg", icon: .Image }, Named { word: "br", icon: .Zip }, Named { word: "braw", icon: .Image },
+    Named { word: "brk", icon: .Image }, Named { word: "brotli", icon: .Zip }, Named { word: "bz2", icon: .Zip },
+    Named { word: "bzip2", icon: .Zip }, Named { word: "c", icon: .C }, Named { word: "c++", icon: .Cpp },
+    Named { word: "cab", icon: .Zip }, Named { word: "caf", icon: .Audio }, Named { word: "cap", icon: .Image },
+    Named { word: "cc", icon: .Cpp }, Named { word: "cda", icon: .Audio }, Named { word: "cdr", icon: .Audio },
+    Named { word: "cer", icon: .Certificate }, Named { word: "cert", icon: .Certificate },
+    Named { word: "cfg", icon: .Settings }, Named { word: "cjs", icon: .Javascript },
+    Named { word: "cjs.map", icon: .JavascriptMap }, Named { word: "clip", icon: .Image },
+    Named { word: "clj", icon: .Clojure }, Named { word: "cljc", icon: .Clojure },
+    Named { word: "cljs", icon: .Clojure }, Named { word: "cls", icon: .Tex }, Named { word: "cmake", icon: .Cmake },
+    Named { word: "cmd", icon: .Console }, Named { word: "cmx", icon: .Ocaml },
+    Named { word: "cnf", icon: .Settings }, Named { word: "code-profile", icon: .Vscode },
+    Named { word: "code-snippets", icon: .Vscode }, Named { word: "code-workplace", icon: .Vscode },
+    Named { word: "code-workspace", icon: .Vscode }, Named { word: "compose.yaml", icon: .Docker },
+    Named { word: "compose.yml", icon: .Docker }, Named { word: "conf", icon: .Settings },
+    Named { word: "config", icon: .Settings }, Named { word: "containerfile", icon: .Docker },
+    Named { word: "containerignore", icon: .Docker }, Named { word: "cp", icon: .Cpp },
+    Named { word: "cpio", icon: .Zip }, Named { word: "cpp", icon: .Cpp }, Named { word: "cpt", icon: .Image },
+    Named { word: "cpy", icon: .Python }, Named { word: "cr2", icon: .Image }, Named { word: "cr3", icon: .Image },
+    Named { word: "crt", icon: .Certificate }, Named { word: "crw", icon: .Image },
+    Named { word: "cs", icon: .Csharp }, Named { word: "csh", icon: .Console },
+    Named { word: "csharp", icon: .Csharp }, Named { word: "csproj", icon: .Visualstudio },
+    Named { word: "css", icon: .Css }, Named { word: "csx", icon: .Csharp }, Named { word: "cts", icon: .Typescript },
+    Named { word: "cur", icon: .Image }, Named { word: "cxx", icon: .Cpp }, Named { word: "cy.js", icon: .TestJs },
+    Named { word: "cy.jsx", icon: .TestJsx }, Named { word: "cy.ts", icon: .TestTs },
+    Named { word: "cy.tsx", icon: .TestJsx }, Named { word: "d.cts", icon: .TypescriptDef },
+    Named { word: "d.ets", icon: .TypescriptDef }, Named { word: "d.mts", icon: .TypescriptDef },
+    Named { word: "d.ts", icon: .TypescriptDef }, Named { word: "dart", icon: .Dart },
+    Named { word: "data", icon: .Image }, Named { word: "db", icon: .Database },
+    Named { word: "db3", icon: .Database }, Named { word: "dbf", icon: .Database },
+    Named { word: "dblite", icon: .Database }, Named { word: "dblite3", icon: .Database },
+    Named { word: "dcr", icon: .Image }, Named { word: "dcs", icon: .Image }, Named { word: "dds", icon: .Image },
+    Named { word: "deb", icon: .Zip }, Named { word: "debugsymbols", icon: .Database },
+    Named { word: "dlc", icon: .Settings }, Named { word: "dmn", icon: .Xml }, Named { word: "dng", icon: .Image },
+    Named { word: "doc", icon: .Word }, Named { word: "docker-compose.yaml", icon: .Docker },
+    Named { word: "docker-compose.yml", icon: .Docker }, Named { word: "dockerfile", icon: .Docker },
+    Named { word: "dockerignore", icon: .Docker }, Named { word: "docx", icon: .Word },
+    Named { word: "drf", icon: .Image }, Named { word: "dsql", icon: .Database }, Named { word: "dss", icon: .Audio },
+    Named { word: "dtd", icon: .Xml }, Named { word: "e2e-spec.cjs", icon: .TestJs },
+    Named { word: "e2e-spec.cts", icon: .TestTs }, Named { word: "e2e-spec.js", icon: .TestJs },
+    Named { word: "e2e-spec.mjs", icon: .TestJs }, Named { word: "e2e-spec.mts", icon: .TestTs },
+    Named { word: "e2e-spec.ts", icon: .TestTs }, Named { word: "ebuild", icon: .Console },
+    Named { word: "ec3", icon: .Audio }, Named { word: "edn", icon: .Clojure }, Named { word: "eex", icon: .Elixir },
+    Named { word: "efs", icon: .Audio }, Named { word: "eip", icon: .Image }, Named { word: "elm", icon: .Elm },
+    Named { word: "enc", icon: .Audio }, Named { word: "env", icon: .Tune }, Named { word: "eps", icon: .Image },
+    Named { word: "erb", icon: .Ruby }, Named { word: "erf", icon: .Image }, Named { word: "erl", icon: .Erlang },
+    Named { word: "es6", icon: .Javascript }, Named { word: "esd", icon: .Zip },
+    Named { word: "esx", icon: .Javascript }, Named { word: "ex", icon: .Elixir },
+    Named { word: "exp", icon: .Console }, Named { word: "exr", icon: .Image }, Named { word: "exs", icon: .Elixir },
+    Named { word: "far", icon: .Zip }, Named { word: "fat", icon: .Zip }, Named { word: "fdb", icon: .Database },
+    Named { word: "feather", icon: .Database }, Named { word: "fff", icon: .Image },
+    Named { word: "fish", icon: .Console }, Named { word: "flac", icon: .Audio }, Named { word: "flp", icon: .Audio },
+    Named { word: "flv", icon: .Video }, Named { word: "fpx", icon: .Image }, Named { word: "frm", icon: .Database },
+    Named { word: "fs", icon: .Fsharp }, Named { word: "fsi", icon: .Fsharp },
+    Named { word: "fsproj", icon: .Fsharp }, Named { word: "fsx", icon: .Fsharp },
+    Named { word: "gbr", icon: .Image }, Named { word: "gdb", icon: .Database },
+    Named { word: "gemspec", icon: .Ruby }, Named { word: "geojson", icon: .Json },
+    Named { word: "gif", icon: .Image }, Named { word: "gifv", icon: .Video }, Named { word: "gleam", icon: .Gleam },
+    Named { word: "go", icon: .Go }, Named { word: "gp", icon: .Audio }, Named { word: "gpg", icon: .Key },
+    Named { word: "gpr", icon: .Image }, Named { word: "gql", icon: .Graphql }, Named { word: "gr", icon: .Grain },
+    Named { word: "gradle", icon: .Gradle }, Named { word: "graphql", icon: .Graphql },
+    Named { word: "gsm", icon: .Audio }, Named { word: "gz", icon: .Zip }, Named { word: "gzip", icon: .Zip },
+    Named { word: "h", icon: .H }, Named { word: "h++", icon: .Hpp }, Named { word: "har", icon: .Json },
+    Named { word: "heex", icon: .Elixir }, Named { word: "heic", icon: .Image }, Named { word: "heif", icon: .Image },
+    Named { word: "hfs", icon: .Zip }, Named { word: "hh", icon: .Hpp }, Named { word: "hjson", icon: .Hjson },
+    Named { word: "hp", icon: .Hpp }, Named { word: "hpp", icon: .Hpp }, Named { word: "hrl", icon: .Erlang },
+    Named { word: "hs", icon: .Haskell }, Named { word: "htm", icon: .Html }, Named { word: "html", icon: .Html },
+    Named { word: "html_vm", icon: .Html }, Named { word: "hxx", icon: .Hpp }, Named { word: "i", icon: .C },
+    Named { word: "ibd", icon: .Database }, Named { word: "icns", icon: .Image }, Named { word: "ico", icon: .Image },
+    Named { word: "ii", icon: .Cpp }, Named { word: "iiq", icon: .Image }, Named { word: "img", icon: .Image },
+    Named { word: "iml", icon: .Xml }, Named { word: "ini", icon: .Settings }, Named { word: "inl", icon: .Hpp },
+    Named { word: "ipp", icon: .Cpp }, Named { word: "it", icon: .Audio }, Named { word: "java", icon: .Java },
+    Named { word: "jb2", icon: .Image }, Named { word: "jbig2", icon: .Image }, Named { word: "jfif", icon: .Image },
+    Named { word: "jl", icon: .Julia }, Named { word: "jng", icon: .Image }, Named { word: "jpeg", icon: .Image },
+    Named { word: "jpg", icon: .Image }, Named { word: "jrxml", icon: .Xml }, Named { word: "js", icon: .Javascript },
+    Named { word: "js.map", icon: .JavascriptMap }, Named { word: "js.snap", icon: .TestJs },
+    Named { word: "jsconfig.json", icon: .Jsconfig }, Named { word: "json", icon: .Json },
+    Named { word: "json5", icon: .Json }, Named { word: "jsonc", icon: .Json }, Named { word: "jsonl", icon: .Json },
+    Named { word: "jsp", icon: .Java }, Named { word: "jsx", icon: .React },
+    Named { word: "jsx.snap", icon: .TestJsx }, Named { word: "jxr", icon: .Image },
+    Named { word: "k25", icon: .Image }, Named { word: "kdbx", icon: .Database }, Named { word: "kdc", icon: .Image },
+    Named { word: "key", icon: .Key }, Named { word: "kra", icon: .Image }, Named { word: "ksh", icon: .Console },
+    Named { word: "kt", icon: .Kotlin }, Named { word: "kts", icon: .Kotlin }, Named { word: "ldf", icon: .Database },
+    Named { word: "leex", icon: .Elixir }, Named { word: "less", icon: .Less }, Named { word: "lha", icon: .Zip },
+    Named { word: "lhs", icon: .Haskell }, Named { word: "liz", icon: .Zip }, Named { word: "lock", icon: .Lock },
+    Named { word: "log", icon: .Log }, Named { word: "ltx", icon: .Tex }, Named { word: "lua", icon: .Lua },
+    Named { word: "lz", icon: .Zip }, Named { word: "lz4", icon: .Zip }, Named { word: "lz5", icon: .Zip },
+    Named { word: "lzh", icon: .Zip }, Named { word: "lzma", icon: .Zip }, Named { word: "lzma2", icon: .Zip },
+    Named { word: "m", icon: .ObjectiveC }, Named { word: "m2v", icon: .Video }, Named { word: "m3u", icon: .Audio },
+    Named { word: "m3u8", icon: .Audio }, Named { word: "m4a", icon: .Audio }, Named { word: "m4b", icon: .Audio },
+    Named { word: "m4p", icon: .Audio }, Named { word: "m4r", icon: .Audio }, Named { word: "m4v", icon: .Video },
+    Named { word: "mak", icon: .Settings }, Named { word: "manifest", icon: .Xml },
+    Named { word: "markdn", icon: .Markdown }, Named { word: "markdown", icon: .Markdown },
+    Named { word: "md", icon: .Markdown }, Named { word: "mdb", icon: .Database },
+    Named { word: "mdc", icon: .Image }, Named { word: "mde", icon: .Database },
+    Named { word: "mdf", icon: .Database }, Named { word: "mdown", icon: .Markdown },
+    Named { word: "mdp", icon: .Image }, Named { word: "mdx", icon: .Mdx }, Named { word: "mef", icon: .Image },
+    Named { word: "mi", icon: .C }, Named { word: "mid", icon: .Audio }, Named { word: "mii", icon: .Cpp },
+    Named { word: "mjs", icon: .Javascript }, Named { word: "mjs.map", icon: .JavascriptMap },
+    Named { word: "mk", icon: .Makefile }, Named { word: "mka", icon: .Audio },
+    Named { word: "mkd", icon: .Markdown }, Named { word: "mkv", icon: .Video }, Named { word: "ml", icon: .Ocaml },
+    Named { word: "mli", icon: .Ocaml }, Named { word: "mm", icon: .ObjectiveCpp },
+    Named { word: "mmf", icon: .Audio }, Named { word: "mod", icon: .Audio },
+    Named { word: "module.js", icon: .Angular }, Named { word: "module.ts", icon: .Angular },
+    Named { word: "mos", icon: .Image }, Named { word: "mov", icon: .Video }, Named { word: "mp2", icon: .Video },
+    Named { word: "mp3", icon: .Audio }, Named { word: "mp4", icon: .Video }, Named { word: "mpc", icon: .Audio },
+    Named { word: "mpe", icon: .Video }, Named { word: "mpeg", icon: .Video }, Named { word: "mpg", icon: .Video },
+    Named { word: "mpv", icon: .Video }, Named { word: "mrw", icon: .Image }, Named { word: "mscz", icon: .Audio },
+    Named { word: "mtm", icon: .Audio }, Named { word: "mts", icon: .Typescript },
+    Named { word: "mui", icon: .Audio }, Named { word: "musx", icon: .Audio }, Named { word: "mxl", icon: .Audio },
+    Named { word: "myd", icon: .Database }, Named { word: "myi", icon: .Database },
+    Named { word: "ndf", icon: .Database }, Named { word: "ndjson", icon: .Json },
+    Named { word: "nef", icon: .Image }, Named { word: "ng-template", icon: .Angular },
+    Named { word: "nim", icon: .Nim }, Named { word: "nimble", icon: .Nim }, Named { word: "nims", icon: .Nim },
+    Named { word: "nrw", icon: .Image }, Named { word: "nsa", icon: .Audio }, Named { word: "ntfs", icon: .Zip },
+    Named { word: "nu", icon: .Console }, Named { word: "obm", icon: .Image }, Named { word: "odb", icon: .Database },
+    Named { word: "odin", icon: .Odin }, Named { word: "odp", icon: .Powerpoint }, Named { word: "odt", icon: .Word },
+    Named { word: "ogg", icon: .Video }, Named { word: "ogv", icon: .Video },
+    Named { word: "option", icon: .Settings }, Named { word: "opus", icon: .Audio },
+    Named { word: "ora", icon: .Image }, Named { word: "orc", icon: .Database }, Named { word: "orf", icon: .Image },
+    Named { word: "parquet", icon: .Database }, Named { word: "passwd", icon: .Key },
+    Named { word: "patch", icon: .Git }, Named { word: "pbm", icon: .Image }, Named { word: "pdb", icon: .Database },
+    Named { word: "pdf", icon: .Pdf }, Named { word: "pdn", icon: .Image }, Named { word: "pef", icon: .Image },
+    Named { word: "pem", icon: .Key }, Named { word: "pgf", icon: .Image }, Named { word: "pgm", icon: .Image },
+    Named { word: "pgsql", icon: .Database }, Named { word: "php", icon: .Php }, Named { word: "php4", icon: .Php },
+    Named { word: "php5", icon: .Php }, Named { word: "phtml", icon: .Php }, Named { word: "pic", icon: .Image },
+    Named { word: "pkb", icon: .Database }, Named { word: "pkf", icon: .Audio },
+    Named { word: "pks", icon: .Database }, Named { word: "pl", icon: .Perl }, Named { word: "plist", icon: .Xml },
+    Named { word: "plpgsql", icon: .Database }, Named { word: "pm", icon: .Perl },
+    Named { word: "png", icon: .Image }, Named { word: "pnm", icon: .Image }, Named { word: "pod", icon: .Perl },
+    Named { word: "podspec", icon: .Ruby }, Named { word: "postgres", icon: .Database },
+    Named { word: "potm", icon: .Powerpoint }, Named { word: "potx", icon: .Powerpoint },
+    Named { word: "ppa", icon: .Powerpoint }, Named { word: "ppam", icon: .Powerpoint },
+    Named { word: "ppm", icon: .Image }, Named { word: "pps", icon: .Powerpoint },
+    Named { word: "ppsm", icon: .Powerpoint }, Named { word: "ppsx", icon: .Powerpoint },
+    Named { word: "ppt", icon: .Powerpoint }, Named { word: "pptm", icon: .Powerpoint },
+    Named { word: "pptx", icon: .Powerpoint }, Named { word: "prefs", icon: .Settings },
+    Named { word: "prisma", icon: .Prisma }, Named { word: "profile", icon: .Console },
+    Named { word: "project", icon: .Xml }, Named { word: "prop", icon: .Settings },
+    Named { word: "properties", icon: .Settings }, Named { word: "props", icon: .Settings },
+    Named { word: "proto", icon: .Proto }, Named { word: "ps1", icon: .Powershell },
+    Named { word: "ps1xml", icon: .Powershell }, Named { word: "psc1", icon: .Powershell },
+    Named { word: "psd1", icon: .Powershell }, Named { word: "psgi", icon: .Perl },
+    Named { word: "psm1", icon: .Powershell }, Named { word: "psql", icon: .Database },
+    Named { word: "pssc", icon: .Powershell }, Named { word: "ptx", icon: .Image }, Named { word: "pub", icon: .Key },
+    Named { word: "pxn", icon: .Image }, Named { word: "py", icon: .Python }, Named { word: "pyi", icon: .Python },
+    Named { word: "pyt", icon: .Python }, Named { word: "pyw", icon: .Python }, Named { word: "qcp", icon: .Audio },
+    Named { word: "qt", icon: .Video }, Named { word: "r", icon: .R }, Named { word: "r3d", icon: .Image },
+    Named { word: "ra", icon: .Audio }, Named { word: "raf", icon: .Image }, Named { word: "rake", icon: .Ruby },
+    Named { word: "raku", icon: .Perl }, Named { word: "rar", icon: .Zip }, Named { word: "raw", icon: .Image },
+    Named { word: "rb", icon: .Ruby }, Named { word: "rbs", icon: .Ruby }, Named { word: "rbw", icon: .Ruby },
+    Named { word: "reb", icon: .Image }, Named { word: "resx", icon: .Xml }, Named { word: "rf64", icon: .Audio },
+    Named { word: "rip", icon: .Audio }, Named { word: "rm", icon: .Video }, Named { word: "rmd", icon: .R },
+    Named { word: "rmvb", icon: .Video }, Named { word: "ron", icon: .Rust }, Named { word: "rpm", icon: .Zip },
+    Named { word: "rs", icon: .Rust }, Named { word: "rst", icon: .Markdown }, Named { word: "rtf", icon: .Word },
+    Named { word: "ruleset", icon: .Visualstudio }, Named { word: "rw2", icon: .Image },
+    Named { word: "rwl", icon: .Image }, Named { word: "rwz", icon: .Image }, Named { word: "sai", icon: .Image },
+    Named { word: "sass", icon: .Sass }, Named { word: "sc", icon: .Scala }, Named { word: "scala", icon: .Scala },
+    Named { word: "scss", icon: .Sass }, Named { word: "sdf", icon: .Database }, Named { word: "sdt", icon: .Audio },
+    Named { word: "sesx", icon: .Audio }, Named { word: "settings", icon: .Settings },
+    Named { word: "sf2", icon: .Audio }, Named { word: "sh", icon: .Console }, Named { word: "sha256", icon: .Key },
+    Named { word: "sha256sum", icon: .Key }, Named { word: "sha256sums", icon: .Key },
+    Named { word: "shasum", icon: .Key }, Named { word: "shtml", icon: .Html },
+    Named { word: "sln", icon: .Visualstudio }, Named { word: "sln.dotsettings", icon: .Settings },
+    Named { word: "sln.dotsettings.user", icon: .Settings }, Named { word: "slnx", icon: .Visualstudio },
+    Named { word: "spec-d.ts", icon: .TestTs }, Named { word: "spec-d.tsx", icon: .TestJsx },
+    Named { word: "spec.cjs", icon: .TestJs }, Named { word: "spec.cts", icon: .TestTs },
+    Named { word: "spec.js", icon: .TestJs }, Named { word: "spec.jsx", icon: .TestJsx },
+    Named { word: "spec.mjs", icon: .TestJs }, Named { word: "spec.mts", icon: .TestTs },
+    Named { word: "spec.ts", icon: .TestTs }, Named { word: "spec.tsx", icon: .TestJsx },
+    Named { word: "sql", icon: .Database }, Named { word: "sqlite", icon: .Database },
+    Named { word: "sqlite3", icon: .Database }, Named { word: "squashfs", icon: .Zip },
+    Named { word: "sr2", icon: .Image }, Named { word: "srf", icon: .Image }, Named { word: "srw", icon: .Image },
+    Named { word: "stap", icon: .Audio }, Named { word: "stories.js", icon: .Storybook },
+    Named { word: "stories.jsx", icon: .Storybook }, Named { word: "stories.mdx", icon: .Storybook },
+    Named { word: "stories.svelte", icon: .Storybook }, Named { word: "stories.ts", icon: .Storybook },
+    Named { word: "stories.tsx", icon: .Storybook }, Named { word: "story.js", icon: .Storybook },
+    Named { word: "story.jsx", icon: .Storybook }, Named { word: "story.mdx", icon: .Storybook },
+    Named { word: "story.ts", icon: .Storybook }, Named { word: "story.tsx", icon: .Storybook },
+    Named { word: "sty", icon: .Tex }, Named { word: "styl", icon: .Stylus },
+    Named { word: "suo", icon: .Visualstudio }, Named { word: "svelte", icon: .Svelte },
+    Named { word: "svg", icon: .Svg }, Named { word: "swift", icon: .Swift }, Named { word: "swm", icon: .Zip },
+    Named { word: "tar", icon: .Zip }, Named { word: "taz", icon: .Zip }, Named { word: "tbz", icon: .Zip },
+    Named { word: "tbz2", icon: .Zip }, Named { word: "tcc", icon: .Hpp }, Named { word: "tcsh", icon: .Console },
+    Named { word: "test-d.ts", icon: .TestTs }, Named { word: "test-d.tsx", icon: .TestJsx },
+    Named { word: "test.cjs", icon: .TestJs }, Named { word: "test.cts", icon: .TestTs },
+    Named { word: "test.js", icon: .TestJs }, Named { word: "test.jsx", icon: .TestJsx },
+    Named { word: "test.mjs", icon: .TestJs }, Named { word: "test.mts", icon: .TestTs },
+    Named { word: "test.ts", icon: .TestTs }, Named { word: "test.tsx", icon: .TestJsx },
+    Named { word: "tex", icon: .Tex }, Named { word: "tf", icon: .Terraform },
+    Named { word: "tf.json", icon: .Terraform }, Named { word: "tfbackend", icon: .Terraform },
+    Named { word: "tfstate", icon: .Terraform }, Named { word: "tfvars", icon: .Terraform },
+    Named { word: "tg", icon: .Audio }, Named { word: "tga", icon: .Image }, Named { word: "tgz", icon: .Zip },
+    Named { word: "tif", icon: .Image }, Named { word: "tiff", icon: .Image }, Named { word: "tlz", icon: .Zip },
+    Named { word: "tmlanguage", icon: .Xml }, Named { word: "toml", icon: .Toml },
+    Named { word: "tool-versions", icon: .Settings }, Named { word: "tpz", icon: .Zip },
+    Named { word: "ts", icon: .Typescript }, Named { word: "ts.snap", icon: .TestTs },
+    Named { word: "tsbuildinfo", icon: .Json }, Named { word: "tsconfig.json", icon: .Tsconfig },
+    Named { word: "tsx", icon: .ReactTs }, Named { word: "tsx.snap", icon: .TestJsx },
+    Named { word: "txt", icon: .Document }, Named { word: "txz", icon: .Zip }, Named { word: "tz", icon: .Zip },
+    Named { word: "tzst", icon: .Zip }, Named { word: "tzstd", icon: .Zip }, Named { word: "v", icon: .Vlang },
+    Named { word: "vb", icon: .Visualstudio }, Named { word: "vbs", icon: .Visualstudio },
+    Named { word: "vcxitems", icon: .Visualstudio }, Named { word: "vcxitems.filters", icon: .Visualstudio },
+    Named { word: "vcxproj", icon: .Visualstudio }, Named { word: "vcxproj.filters", icon: .Visualstudio },
+    Named { word: "vob", icon: .Video }, Named { word: "voc", icon: .Audio }, Named { word: "vqf", icon: .Audio },
+    Named { word: "vscodeignore", icon: .Vscode }, Named { word: "vsix", icon: .Vscode },
+    Named { word: "vsixmanifest", icon: .Vscode }, Named { word: "wasm", icon: .Webassembly },
+    Named { word: "wat", icon: .Webassembly }, Named { word: "wav", icon: .Audio },
+    Named { word: "weba", icon: .Audio }, Named { word: "webm", icon: .Video },
+    Named { word: "webmanifest", icon: .Json }, Named { word: "webp", icon: .Image },
+    Named { word: "wfp", icon: .Audio }, Named { word: "wim", icon: .Zip }, Named { word: "wma", icon: .Audio },
+    Named { word: "wmv", icon: .Video }, Named { word: "wpl", icon: .Audio }, Named { word: "wproj", icon: .Audio },
+    Named { word: "wv", icon: .Audio }, Named { word: "x3f", icon: .Image }, Named { word: "xar", icon: .Zip },
+    Named { word: "xcf", icon: .Image }, Named { word: "xhtml", icon: .Html }, Named { word: "xml", icon: .Xml },
+    Named { word: "xml.dist", icon: .Xml }, Named { word: "xml.dist.sample", icon: .Xml },
+    Named { word: "xmp", icon: .Xml }, Named { word: "xquery", icon: .Xml }, Named { word: "xsd", icon: .Xml },
+    Named { word: "xsh", icon: .Console }, Named { word: "xsl", icon: .Xml }, Named { word: "xslt", icon: .Xml },
+    Named { word: "xz", icon: .Zip }, Named { word: "yaml", icon: .Yaml },
+    Named { word: "yaml-tmlanguage", icon: .Yaml }, Named { word: "yaml.dist", icon: .Yaml },
+    Named { word: "yml", icon: .Yaml }, Named { word: "yml.dist", icon: .Yaml }, Named { word: "yuv", icon: .Video },
+    Named { word: "z", icon: .Zip }, Named { word: "zig", icon: .Zig }, Named { word: "zip", icon: .Zip },
+    Named { word: "zlogin", icon: .Console }, Named { word: "zon", icon: .Zig },
+    Named { word: "zprofile", icon: .Console }, Named { word: "zsh", icon: .Console },
+    Named { word: "zshenv", icon: .Console }, Named { word: "zshrc", icon: .Console },
+    Named { word: "zst", icon: .Zip }, Named { word: "zstd", icon: .Zip }
+]
+/// Names of folders, without what `folder_icon` takes off.
+const FOLDERS: [Named; 372] = [
+    Named { word: ".cursor", icon: .FolderCursor }, Named { word: "@types", icon: .FolderTypescript },
+    Named { word: "android", icon: .FolderAndroid }, Named { word: "api", icon: .FolderApi },
+    Named { word: "apis", icon: .FolderApi }, Named { word: "apple", icon: .FolderMacos },
+    Named { word: "article", icon: .FolderDocs }, Named { word: "articles", icon: .FolderDocs },
+    Named { word: "auth", icon: .FolderSecure }, Named { word: "authentication", icon: .FolderSecure },
+    Named { word: "aws", icon: .FolderAws }, Named { word: "azure", icon: .FolderAws },
+    Named { word: "azure-pipelines", icon: .FolderAzurePipelines },
+    Named { word: "azure-pipelines-ci", icon: .FolderAzurePipelines }, Named { word: "back-up", icon: .FolderBackup },
+    Named { word: "back-ups", icon: .FolderBackup }, Named { word: "backup", icon: .FolderBackup },
+    Named { word: "backups", icon: .FolderBackup }, Named { word: "bak", icon: .FolderBackup },
+    Named { word: "baks", icon: .FolderBackup }, Named { word: "bin", icon: .FolderDist },
+    Named { word: "bkp", icon: .FolderBackup }, Named { word: "bkps", icon: .FolderBackup },
+    Named { word: "browser", icon: .FolderPublic }, Named { word: "browsers", icon: .FolderPublic },
+    Named { word: "build", icon: .FolderDist }, Named { word: "buildkite", icon: .FolderBuildkite },
+    Named { word: "builds", icon: .FolderDist }, Named { word: "built", icon: .FolderDist },
+    Named { word: "bull", icon: .FolderQueue }, Named { word: "cache", icon: .FolderTemp },
+    Named { word: "cached", icon: .FolderTemp }, Named { word: "calc", icon: .FolderFunctions },
+    Named { word: "calcs", icon: .FolderFunctions }, Named { word: "calculation", icon: .FolderFunctions },
+    Named { word: "calculations", icon: .FolderFunctions }, Named { word: "centos", icon: .FolderLinux },
+    Named { word: "cert", icon: .FolderSecure }, Named { word: "certificate", icon: .FolderSecure },
+    Named { word: "certificates", icon: .FolderSecure }, Named { word: "certs", icon: .FolderSecure },
+    Named { word: "cfg", icon: .FolderConfig }, Named { word: "cfgs", icon: .FolderConfig },
+    Named { word: "ci", icon: .FolderCi }, Named { word: "cipher", icon: .FolderSecure },
+    Named { word: "circleci", icon: .FolderCircleci }, Named { word: "code", icon: .FolderSrc },
+    Named { word: "compiled", icon: .FolderDist }, Named { word: "components", icon: .FolderComponents },
+    Named { word: "concept", icon: .FolderMock }, Named { word: "concepts", icon: .FolderMock },
+    Named { word: "conf", icon: .FolderConfig }, Named { word: "config", icon: .FolderConfig },
+    Named { word: "configs", icon: .FolderConfig }, Named { word: "configuration", icon: .FolderConfig },
+    Named { word: "configurations", icon: .FolderConfig }, Named { word: "confs", icon: .FolderConfig },
+    Named { word: "container", icon: .FolderContainer }, Named { word: "containers", icon: .FolderContainer },
+    Named { word: "content", icon: .FolderContent }, Named { word: "contents", icon: .FolderContent },
+    Named { word: "controller", icon: .FolderController }, Named { word: "controllers", icon: .FolderController },
+    Named { word: "controls", icon: .FolderController }, Named { word: "css", icon: .FolderCss },
+    Named { word: "cts", icon: .FolderTypescript }, Named { word: "cursor", icon: .FolderCursor },
+    Named { word: "cypher", icon: .FolderSecure }, Named { word: "cypress", icon: .FolderCypress },
+    Named { word: "data", icon: .FolderDatabase }, Named { word: "database", icon: .FolderDatabase },
+    Named { word: "databases", icon: .FolderDatabase }, Named { word: "db", icon: .FolderDatabase },
+    Named { word: "deb", icon: .FolderLinux }, Named { word: "debian", icon: .FolderLinux },
+    Named { word: "deepin", icon: .FolderLinux }, Named { word: "demo", icon: .FolderExamples },
+    Named { word: "demos", icon: .FolderExamples }, Named { word: "dependencies", icon: .FolderPackages },
+    Named { word: "desktop", icon: .FolderDesktop }, Named { word: "devcontainer", icon: .FolderContainer },
+    Named { word: "devpackages", icon: .FolderPackages }, Named { word: "devtools", icon: .FolderTools },
+    Named { word: "display", icon: .FolderDesktop }, Named { word: "dist", icon: .FolderDist },
+    Named { word: "distribution", icon: .FolderDist }, Named { word: "doc", icon: .FolderDocs },
+    Named { word: "docker", icon: .FolderDocker }, Named { word: "dockerfiles", icon: .FolderDocker },
+    Named { word: "dockerhub", icon: .FolderDocker }, Named { word: "docs", icon: .FolderDocs },
+    Named { word: "document", icon: .FolderDocs }, Named { word: "documentation", icon: .FolderDocs },
+    Named { word: "documents", icon: .FolderDocs }, Named { word: "draft", icon: .FolderMock },
+    Named { word: "drafts", icon: .FolderMock }, Named { word: "drizzle", icon: .FolderDrizzle },
+    Named { word: "ds_store", icon: .FolderMacos }, Named { word: "env", icon: .FolderEnvironment },
+    Named { word: "environment", icon: .FolderEnvironment }, Named { word: "environments", icon: .FolderEnvironment },
+    Named { word: "envs", icon: .FolderEnvironment }, Named { word: "example", icon: .FolderExamples },
+    Named { word: "examples", icon: .FolderExamples }, Named { word: "fig", icon: .FolderImages },
+    Named { word: "figs", icon: .FolderImages }, Named { word: "figure", icon: .FolderImages },
+    Named { word: "figures", icon: .FolderImages }, Named { word: "firebase", icon: .FolderFirebase },
+    Named { word: "fixture", icon: .FolderMock }, Named { word: "fixtures", icon: .FolderMock },
+    Named { word: "flutter", icon: .FolderFlutter }, Named { word: "font", icon: .FolderFont },
+    Named { word: "fonts", icon: .FolderFont }, Named { word: "fragments", icon: .FolderComponents },
+    Named { word: "func", icon: .FolderFunctions }, Named { word: "funcs", icon: .FolderFunctions },
+    Named { word: "function", icon: .FolderFunctions }, Named { word: "functions", icon: .FolderFunctions },
+    Named { word: "gcp", icon: .FolderAws }, Named { word: "git", icon: .FolderGit },
+    Named { word: "githooks", icon: .FolderGit }, Named { word: "github", icon: .FolderGithub },
+    Named { word: "gitlab", icon: .FolderGitlab }, Named { word: "handler", icon: .FolderController },
+    Named { word: "handlers", icon: .FolderController }, Named { word: "helper", icon: .FolderHelper },
+    Named { word: "helpers", icon: .FolderHelper }, Named { word: "histories", icon: .FolderBackup },
+    Named { word: "history", icon: .FolderBackup }, Named { word: "hook", icon: .FolderHook },
+    Named { word: "hooks", icon: .FolderHook }, Named { word: "html", icon: .FolderViews },
+    Named { word: "i18n", icon: .FolderI18n }, Named { word: "ico", icon: .FolderImages },
+    Named { word: "icon", icon: .FolderImages }, Named { word: "icons", icon: .FolderImages },
+    Named { word: "icos", icon: .FolderImages }, Named { word: "idea", icon: .FolderIntellij },
+    Named { word: "image", icon: .FolderImages }, Named { word: "images", icon: .FolderImages },
+    Named { word: "img", icon: .FolderImages }, Named { word: "imgs", icon: .FolderImages },
+    Named { word: "interface", icon: .FolderInterface }, Named { word: "interfaces", icon: .FolderInterface },
+    Named { word: "internationalization", icon: .FolderI18n }, Named { word: "ios", icon: .FolderIos },
+    Named { word: "ipad", icon: .FolderMacos }, Named { word: "iphone", icon: .FolderMacos },
+    Named { word: "ipod", icon: .FolderMacos }, Named { word: "job", icon: .FolderJob },
+    Named { word: "jobs", icon: .FolderJob }, Named { word: "jwt", icon: .FolderKeys },
+    Named { word: "k8s", icon: .FolderKubernetes }, Named { word: "key", icon: .FolderKeys },
+    Named { word: "keys", icon: .FolderKeys }, Named { word: "kit", icon: .FolderTools },
+    Named { word: "kits", icon: .FolderTools }, Named { word: "kubernetes", icon: .FolderKubernetes },
+    Named { word: "l10n", icon: .FolderI18n }, Named { word: "lambda", icon: .FolderFunctions },
+    Named { word: "lambdas", icon: .FolderFunctions }, Named { word: "lang", icon: .FolderI18n },
+    Named { word: "langs", icon: .FolderI18n }, Named { word: "language", icon: .FolderI18n },
+    Named { word: "languages", icon: .FolderI18n }, Named { word: "layout", icon: .FolderLayout },
+    Named { word: "layouts", icon: .FolderLayout }, Named { word: "less", icon: .FolderLess },
+    Named { word: "lib", icon: .FolderLib }, Named { word: "lib64", icon: .FolderLib },
+    Named { word: "libraries", icon: .FolderLib }, Named { word: "library", icon: .FolderLib },
+    Named { word: "libs", icon: .FolderLib }, Named { word: "linux", icon: .FolderLinux },
+    Named { word: "linuxbsd", icon: .FolderLinux }, Named { word: "locale", icon: .FolderI18n },
+    Named { word: "locales", icon: .FolderI18n }, Named { word: "localization", icon: .FolderI18n },
+    Named { word: "log", icon: .FolderLog }, Named { word: "logging", icon: .FolderLog },
+    Named { word: "logic", icon: .FolderFunctions }, Named { word: "logs", icon: .FolderLog },
+    Named { word: "mac", icon: .FolderMacos }, Named { word: "macbook", icon: .FolderMacos },
+    Named { word: "macbook-air", icon: .FolderMacos }, Named { word: "macos", icon: .FolderMacos },
+    Named { word: "macosx", icon: .FolderMacos }, Named { word: "math", icon: .FolderFunctions },
+    Named { word: "maths", icon: .FolderFunctions }, Named { word: "meta-inf", icon: .FolderConfig },
+    Named { word: "middleware", icon: .FolderMiddleware }, Named { word: "middlewares", icon: .FolderMiddleware },
+    Named { word: "mint", icon: .FolderLinux }, Named { word: "mobile", icon: .FolderMobile },
+    Named { word: "mobiles", icon: .FolderMobile }, Named { word: "mock", icon: .FolderMock },
+    Named { word: "mocks", icon: .FolderMock }, Named { word: "mq", icon: .FolderQueue },
+    Named { word: "mts", icon: .FolderTypescript }, Named { word: "navigation", icon: .FolderRoutes },
+    Named { word: "navigations", icon: .FolderRoutes }, Named { word: "netlify", icon: .FolderNetlify },
+    Named { word: "news", icon: .FolderDocs }, Named { word: "node", icon: .FolderNode },
+    Named { word: "node_modules", icon: .FolderNode }, Named { word: "nodejs", icon: .FolderNode },
+    Named { word: "now", icon: .FolderVercel }, Named { word: "option", icon: .FolderConfig },
+    Named { word: "options", icon: .FolderConfig }, Named { word: "osx", icon: .FolderMacos },
+    Named { word: "out", icon: .FolderDist }, Named { word: "output", icon: .FolderDist },
+    Named { word: "package", icon: .FolderPackages }, Named { word: "packages", icon: .FolderPackages },
+    Named { word: "page", icon: .FolderViews }, Named { word: "pages", icon: .FolderViews },
+    Named { word: "patches", icon: .FolderGit }, Named { word: "phone", icon: .FolderMobile },
+    Named { word: "phones", icon: .FolderMobile }, Named { word: "photo", icon: .FolderImages },
+    Named { word: "photograph", icon: .FolderImages }, Named { word: "photographs", icon: .FolderImages },
+    Named { word: "photos", icon: .FolderImages }, Named { word: "pic", icon: .FolderImages },
+    Named { word: "pics", icon: .FolderImages }, Named { word: "picture", icon: .FolderImages },
+    Named { word: "pictures", icon: .FolderImages }, Named { word: "pkg", icon: .FolderPackages },
+    Named { word: "pkgs", icon: .FolderPackages }, Named { word: "popos", icon: .FolderLinux },
+    Named { word: "portability", icon: .FolderMobile }, Named { word: "portable", icon: .FolderMobile },
+    Named { word: "post", icon: .FolderDocs }, Named { word: "posts", icon: .FolderDocs },
+    Named { word: "pref", icon: .FolderConfig }, Named { word: "preference", icon: .FolderConfig },
+    Named { word: "preferences", icon: .FolderConfig }, Named { word: "prefs", icon: .FolderConfig },
+    Named { word: "prisma", icon: .FolderPrisma }, Named { word: "properties", icon: .FolderConfig },
+    Named { word: "props", icon: .FolderConfig }, Named { word: "provider", icon: .FolderController },
+    Named { word: "providers", icon: .FolderController }, Named { word: "public", icon: .FolderPublic },
+    Named { word: "public_html", icon: .FolderViews }, Named { word: "queue", icon: .FolderQueue },
+    Named { word: "queues", icon: .FolderQueue }, Named { word: "release", icon: .FolderDist },
+    Named { word: "restapi", icon: .FolderApi }, Named { word: "router", icon: .FolderRoutes },
+    Named { word: "routers", icon: .FolderRoutes }, Named { word: "routes", icon: .FolderRoutes },
+    Named { word: "routing", icon: .FolderRoutes }, Named { word: "sample", icon: .FolderExamples },
+    Named { word: "sample-data", icon: .FolderExamples }, Named { word: "samples", icon: .FolderExamples },
+    Named { word: "sass", icon: .FolderSass }, Named { word: "screen", icon: .FolderViews },
+    Named { word: "screengrab", icon: .FolderImages }, Named { word: "screengrabs", icon: .FolderImages },
+    Named { word: "screens", icon: .FolderViews }, Named { word: "screenshot", icon: .FolderImages },
+    Named { word: "screenshots", icon: .FolderImages }, Named { word: "script", icon: .FolderScripts },
+    Named { word: "scripting", icon: .FolderScripts }, Named { word: "scripts", icon: .FolderScripts },
+    Named { word: "scss", icon: .FolderSass }, Named { word: "secret", icon: .FolderKeys },
+    Named { word: "secrets", icon: .FolderKeys }, Named { word: "secure", icon: .FolderSecure },
+    Named { word: "security", icon: .FolderSecure }, Named { word: "seed", icon: .FolderSeeders },
+    Named { word: "seeders", icon: .FolderSeeders }, Named { word: "seeding", icon: .FolderSeeders },
+    Named { word: "seeds", icon: .FolderSeeders }, Named { word: "serverless", icon: .FolderServerless },
+    Named { word: "serverpackages", icon: .FolderPackages }, Named { word: "service", icon: .FolderController },
+    Named { word: "services", icon: .FolderController }, Named { word: "setting", icon: .FolderConfig },
+    Named { word: "settings", icon: .FolderConfig }, Named { word: "site", icon: .FolderPublic },
+    Named { word: "sketch", icon: .FolderMock }, Named { word: "sketches", icon: .FolderMock },
+    Named { word: "snapshots", icon: .FolderTest }, Named { word: "source", icon: .FolderSrc },
+    Named { word: "sources", icon: .FolderSrc }, Named { word: "spec", icon: .FolderTest },
+    Named { word: "specs", icon: .FolderTest }, Named { word: "sql", icon: .FolderDatabase },
+    Named { word: "src", icon: .FolderSrc }, Named { word: "srcs", icon: .FolderSrc },
+    Named { word: "ssl", icon: .FolderSecure }, Named { word: "store", icon: .FolderStore },
+    Named { word: "stores", icon: .FolderStore }, Named { word: "stories", icon: .FolderStorybook },
+    Named { word: "storybook", icon: .FolderStorybook }, Named { word: "style", icon: .FolderCss },
+    Named { word: "styles", icon: .FolderCss }, Named { word: "stylesheet", icon: .FolderCss },
+    Named { word: "stylesheets", icon: .FolderCss }, Named { word: "submodules", icon: .FolderGit },
+    Named { word: "supabase", icon: .FolderSupabase }, Named { word: "target", icon: .FolderTarget },
+    Named { word: "tasks", icon: .FolderTasks }, Named { word: "temp", icon: .FolderTemp },
+    Named { word: "template", icon: .FolderTemplate }, Named { word: "templates", icon: .FolderTemplate },
+    Named { word: "terraform", icon: .FolderTerraform }, Named { word: "test", icon: .FolderTest },
+    Named { word: "testfiles", icon: .FolderTest }, Named { word: "testing", icon: .FolderTest },
+    Named { word: "tests", icon: .FolderTest }, Named { word: "texture", icon: .FolderImages },
+    Named { word: "textures", icon: .FolderImages }, Named { word: "third-party", icon: .FolderLib },
+    Named { word: "tickets", icon: .FolderTasks }, Named { word: "tls", icon: .FolderSecure },
+    Named { word: "tmp", icon: .FolderTemp }, Named { word: "token", icon: .FolderKeys },
+    Named { word: "tokens", icon: .FolderKeys }, Named { word: "toolbox", icon: .FolderTools },
+    Named { word: "toolboxes", icon: .FolderTools }, Named { word: "tooling", icon: .FolderTools },
+    Named { word: "toolkit", icon: .FolderTools }, Named { word: "toolkits", icon: .FolderTools },
+    Named { word: "tools", icon: .FolderTools }, Named { word: "translate", icon: .FolderI18n },
+    Named { word: "translation", icon: .FolderI18n }, Named { word: "translations", icon: .FolderI18n },
+    Named { word: "ts", icon: .FolderTypescript }, Named { word: "tx", icon: .FolderI18n },
+    Named { word: "typeface", icon: .FolderFont }, Named { word: "typefaces", icon: .FolderFont },
+    Named { word: "types", icon: .FolderTypescript }, Named { word: "typescript", icon: .FolderTypescript },
+    Named { word: "typings", icon: .FolderTypescript }, Named { word: "ubuntu", icon: .FolderLinux },
+    Named { word: "unix", icon: .FolderLinux }, Named { word: "util", icon: .FolderUtils },
+    Named { word: "utilities", icon: .FolderUtils }, Named { word: "utility", icon: .FolderUtils },
+    Named { word: "utils", icon: .FolderUtils }, Named { word: "vendor", icon: .FolderLib },
+    Named { word: "vendors", icon: .FolderLib }, Named { word: "venv", icon: .FolderEnvironment },
+    Named { word: "vercel", icon: .FolderVercel }, Named { word: "view", icon: .FolderViews },
+    Named { word: "views", icon: .FolderViews }, Named { word: "vscode", icon: .FolderVscode },
+    Named { word: "vscode-test", icon: .FolderVscode }, Named { word: "web", icon: .FolderPublic },
+    Named { word: "website", icon: .FolderPublic }, Named { word: "websites", icon: .FolderPublic },
+    Named { word: "widget", icon: .FolderComponents }, Named { word: "widgets", icon: .FolderComponents },
+    Named { word: "wiki", icon: .FolderDocs }, Named { word: "win", icon: .FolderWindows },
+    Named { word: "win10", icon: .FolderWindows }, Named { word: "win11", icon: .FolderWindows },
+    Named { word: "win32", icon: .FolderWindows }, Named { word: "windows", icon: .FolderWindows },
+    Named { word: "windows10", icon: .FolderWindows }, Named { word: "windows11", icon: .FolderWindows },
+    Named { word: "windowsnt", icon: .FolderWindows }, Named { word: "windowsxp", icon: .FolderWindows },
+    Named { word: "winnt", icon: .FolderWindows }, Named { word: "winxp", icon: .FolderWindows },
+    Named { word: "wsl", icon: .FolderLinux }, Named { word: "www", icon: .FolderPublic },
+    Named { word: "wwwroot", icon: .FolderPublic }
+]
