@@ -1,0 +1,122 @@
+/// The two tasks behind the layers: one runs git, a job at a time and never two, and one waits for what other programs
+/// change.
+namespace git.repository.live
+
+/// What the second task tells about.
+priv struct Known {
+    repo: Option<git.repository.Repo> = .None
+    /// Objects come and go there without a meaning for anybody.
+    objects: str = ""
+    /// The app was told, and hasn't asked for a status since. Then there is nothing new to say.
+    told: bool = false
+}
+/// A program that writes without end is told about so often, in milliseconds. What it does meanwhile isn't lost.
+priv const GAP_MS: i64 = 300
+
+/// Does jobs in their order until the line is closed.
+pub fn serve(
+    way: std.sync.Channel<worker.Far<Asked, git.repository.Heard>>, fence: Fence, setup: Setup
+) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.tasks.Tasks, worker.Wake, disk.Calls } {
+    let far = way.recv() ?? return
+    let watch = disk.Watch.new()
+    let known = std.sync.Mutex.new(Known {})
+    let voices = std.sync.Channel.new<worker.Voice<git.repository.Heard>>(1)
+    if move voices.try_send(far.voice()) is .Err(.Full { item } | .Closed { item }) {
+        worker.Voice.end<git.repository.Heard>(move item)
+    }
+    scope {
+        let watching = fork { tell_changes(watch, known, voices) }
+        let shop = Shop { setup: setup.clone(), fence: fence.clone() }
+        // What came while another job ran. The app lets only a few wait.
+        let later: Vec<Asked> = []
+        loop {
+            let _ = gather(far, mut later, core.Ticket.new(0))
+            let asked = later.try_remove(0) ?? far.next() ?? break
+            if asked.job is .Settle { round } {
+                far.settle(round)
+                continue
+            }
+            if asked.job is .Forget(_) { continue }
+            if asked.job is .Close {
+                watch.close()
+                shop.open = .None
+                known.with { mut k => k = Known {} }
+            }
+            if asked.job is .Status | .Open(_) { known.with { mut k => k.told = false } }
+            let ticket = asked.ticket
+            let event = shop.answer(asked, { => gather(far, mut later, ticket) })
+            for ran in move std.mem.take(mut shop.ran) { far.post(git.repository.Heard { event: .Ran(move ran) }) }
+            if event is .Some(.Opened(repo)) && shop.open is .Some(o) {
+                known.with { mut k => k = Known { repo: .Some(repo.clone()), objects: "${o.places.common}/objects" } }
+                // The app asks for everything after this, so nothing that changes from now on is missed.
+                let _ = watch.open([o.places.root.clone(), o.places.git.clone(), o.places.common.clone()])
+            }
+            if move event is .Some(e) { far.post(git.repository.Heard { ticket: .Some(ticket), event: move e }) }
+        }
+        watch.stop()
+        std.tasks.Task.cancel(move watching)
+    }
+    std.sync.Channel.close_drain(move voices) { move v => worker.Voice.end<git.repository.Heard>(move v) }
+    watch.free()
+    let _ = std.sync.Mutex.into_inner(move known)
+    worker.Far.hang_up<Asked, git.repository.Heard>(move far)
+}
+/// Takes what has come into the queue. False if nobody waits any more for the answer to `now`.
+priv fn gather(
+    far: worker.Far<Asked, git.repository.Heard>, mut later: Vec<Asked>, now: core.Ticket
+) -> bool {
+    let goes_on = true
+    while move far.try_next() is .Some(asked) {
+        if asked.job is .Forget(ticket) {
+            if ticket == now { goes_on = false }
+            later.retain { a => a.ticket != ticket }
+        } else { later.push(move asked) }
+    }
+    goes_on
+}
+/// Nothing if nobody waits for it.
+fn Shop.answer(mut s: Shop, a: Asked, goes_on: || -> bool) -> Option<git.repository.Event>
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } {
+    try { .Some(s.look_at(a, goes_on)?) } catch {
+        git.repository.Fault { kind, text } => .Some(.Failed(fault(kind, text))), Stopped {} => .None
+    }
+}
+priv fn Shop.look_at(mut s: Shop, a: Asked, goes_on: || -> bool) -> git.repository.Event
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    if !(a.job is .Open(_)) && !(s.open is .Some(o) && o.repo.root == a.root) { fail fault(.NoRepository) }
+    match a.job {
+        .Open(path) => .Opened(s.open(path, goes_on)?)
+        .Status => .Status(s.status(goes_on)?)
+        .Refs => .Refs(s.refs(goes_on)?)
+        .Log { of, skip } => s.log(of, skip, goes_on)?
+        .Steps => .Steps(s.steps(goes_on)?)
+        .Stashes => .Stashes(s.stashes(goes_on)?)
+        .Alone(branch) => .Alone { branch: branch.clone(), count: s.alone(branch, goes_on)? }
+        .Patch { of, how } => s.patch(of, how, goes_on)?
+        .Close | .Forget(_) | .Settle { .. } => fail Stopped {}
+    }
+}
+
+priv fn tell_changes(
+    watch: disk.Watch, known: std.sync.Mutex<Known>
+    voices: std.sync.Channel<worker.Voice<git.repository.Heard>>
+) needs { disk.Calls, std.tasks.Tasks, worker.Wake } {
+    let voice = voices.recv() ?? return
+    while watch.next() is .Some(moved) {
+        let repo = known.with { mut k => k.news(moved) }
+        let .Some(r) = repo else { continue }
+        voice.post(git.repository.Heard { event: .Moved(r.clone()) })
+        std.tasks.sleep(std.time.millis(GAP_MS)) ?? break
+    }
+    worker.Voice.end<git.repository.Heard>(move voice)
+}
+priv fn Known.news(mut k: Known, moved: disk.Moved) -> Option<git.repository.Repo> {
+    if k.told { return .None }
+    let matters = match moved {
+        .Anything => true
+        .Folders(all) => all.any({ f => f != k.objects && !f.starts_with("${k.objects}/") })
+    }
+    if !matters { return .None }
+    k.told = k.repo is .Some(_)
+    k.repo.clone()
+}

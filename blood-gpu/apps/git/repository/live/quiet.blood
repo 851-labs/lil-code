@@ -1,0 +1,38 @@
+/// Looking at a repository runs nothing that it brings along. Its settings can name programs, for its files, for a
+/// signature, for a remote or just for speed, and here each of them has something else to do: nothing.
+namespace git.repository.live
+
+/// For every look, whatever the repository says.
+priv const QUIET: [(str, str); 16] = [
+    ("core.fsmonitor", "false"), ("core.hooksPath", "/dev/null"), ("core.pager", "cat"), ("core.sshCommand", "false")
+    ("core.askPass", "false"), ("core.editor", "false"), ("core.alternateRefsCommand", "false")
+    ("credential.helper", ""), ("protocol.allow", "never"), ("log.showSignature", "false"), ("diff.external", "")
+    ("maintenance.auto", "false"), ("gc.auto", "0")
+    // How things look, and not whether they run.
+    ("log.showRoot", "true"), ("core.quotePath", "false"), ("diff.suppressBlankEmpty", "false")
+]
+/// Nobody has so many filters.
+priv const MOST_FILTERS: u64 = 100
+
+/// Nothing if a repository has too many filters.
+fn quiet(filters: Vec<git.repository.reading.Filter>) -> Option<Vec<Given>> {
+    if filters.len() > MOST_FILTERS { return .None }
+    let out = [Given { key: q.0.clone(), value: q.1.clone() } for q in QUIET]
+    for f in filters {
+        out.push(Given { key: "filter.${f.name}.clean", value: f.clean.clone() })
+        out.push(Given { key: "filter.${f.name}.smudge", value: f.smudge.clone() })
+        out.push(Given { key: "filter.${f.name}.process", value: f.process.clone() })
+        out.push(Given { key: "filter.${f.name}.required", value: f.required.clone() })
+    }
+    .Some(move out)
+}
+/// It writes nothing, waits for nobody's lock and fetches nothing, and a path is a path.
+priv const READS: [str; 5] = [
+    "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none", "GIT_LITERAL_PATHSPECS=1"
+    "GIT_EDITOR=false"
+]
+fn Setup.reading_env(s: Setup, fence: Fence, given: Vec<Given>) -> Vec<str> {
+    let out = s.env(fence, [one.clone() for one in READS])
+    with_settings(mut out, given)
+    out
+}

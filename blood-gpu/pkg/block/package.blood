@@ -2,5 +2,6 @@
 /// tab or a pane can hold.
 Package {
     name: "block"
+    caps: []
     deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }]
 }

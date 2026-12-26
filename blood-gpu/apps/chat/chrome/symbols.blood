@@ -1,0 +1,69 @@
+/// The kit's symbols for what the model names.
+namespace chat.chrome
+
+pub fn host(h: chat.accounts.Host) -> kit.Symbol {
+    match h {
+        .Mac => .Laptopcomputer
+        .Mini => .Macmini
+    }
+}
+
+/// The mark of a provider, or `other` when it has none here.
+pub fn provider(p: chat.accounts.Provider, move other: kit.Symbol) -> kit.Symbol {
+    match p {
+        .Tool(.Codex) => brand.Mark.Codex.symbol()
+        .Tool(.Claude) | .Claude => brand.Mark.ClaudeCode.symbol()
+        .Tool(.OpenCode) | .Other(_) => move other
+    }
+}
+
+/// A host by its name. One that this app doesn't know looks like a desktop.
+pub fn host_named(name: str) -> kit.Symbol {
+    match chat.accounts.Host.find(name) { .Some(h) => host(h), .None => .Desktopcomputer }
+}
+
+/// What a conversation in the sidebar waits for or does.
+pub fn row_state(s: chat.sidebar.RowState) -> kit.Symbol {
+    match s {
+        .Normal => .None
+        .Streaming => .Waveform
+        .Approval => .ExclamationmarkBubble
+        .Question => .QuestionmarkBubble
+        .Failure => .ExclamationmarkTriangle
+        .Draft => .Pencil
+        .Unread => .CircleFill
+    }
+}
+
+/// A project or a host in the sidebar. The sections have none.
+pub fn group(g: chat.sidebar.Group) -> kit.Symbol {
+    match g {
+        .Project(_) => .Folder
+        .Host(name) => host_named(name)
+        .Pinned | .Custom(_) | .Main | .Archived => .None
+    }
+}
+
+/// A line of work in a transcript.
+pub fn mark_of(k: chat.conversation.LineKind) -> kit.Symbol {
+    match k {
+        .Plain => .None
+        .Search => .Magnifyingglass
+        .Read => .Book
+        .List => .Folder
+        .Command => .Terminal
+        .Images => .PhotoOnRectangle
+        .Edit => .Pencil
+        .Computer => .Display
+        .Integration => .Puzzlepiece
+        .Tool => .Wrench
+        .Compaction => .DocText
+        .Failure => .ExclamationmarkTriangle
+    }
+}
+
+test "a host or a provider this build doesn't know has a symbol too" {
+    assert host_named("This Mac") is .Laptopcomputer && host_named("Mac mini") is .Macmini
+    assert host_named("Studio") is .Desktopcomputer
+    assert provider(.Other("later-agent"), .Cpu) is .Cpu && provider(.Claude, .Cpu) == provider(.Tool(.Claude), .Cpu)
+}

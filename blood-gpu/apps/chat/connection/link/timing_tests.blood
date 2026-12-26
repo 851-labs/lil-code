@@ -1,0 +1,418 @@
+/// The link against a played server, under a clock and a scheduler that the test owns. The same
+/// seed always gives the same run.
+namespace chat.connection.link
+
+bundle Rehearsed = { chat.connection.sync.Host, worker.Wake, Play, std.tasks.Tasks }
+
+fn after(ms: i64) needs { std.tasks.Tasks } { std.tasks.sleep(std.time.millis(ms)) ?? () }
+fn config() -> chat.connection.sync.LinkConfig {
+    chat.connection.sync.LinkConfig { profile: "/profile", files: chat.connection.service.LocalFiles { folder: "/app" } }
+}
+
+/// Takes updates every few milliseconds until `enough`, and returns every snapshot on the way.
+priv fn Ends.soon(
+    l: Ends
+    enough: Snapshot -> bool from { enough }
+) -> Vec<Snapshot> needs { std.tasks.Tasks } fails { chat.connection.service.Failure } {
+    let seen: Vec<Snapshot> = []
+    for _ in 0..8000 {
+        for u in l.take() {
+            if u is .Snapshot(w) {
+                seen.push(w.clone())
+                if enough(w) { return seen }
+            }
+        }
+        after(5)
+    }
+    fail .Unconfirmed
+}
+/// A connected link that shows the conversation as it is now.
+priv fn Ends.begin(l: Ends) needs { std.tasks.Tasks, Play } fails { chat.connection.service.Failure } {
+    tell(l.notes, Note.Opened { threads: [chat.ids.ThreadId.new("t")] })
+    tell(l.notes, Note.Connect)
+    let _ = l.soon() { w => shows(w, Play.look().revision) }?
+}
+/// The lists and the open conversation, both as of `revision`.
+priv fn shows(w: Snapshot, revision: u64) -> bool {
+    let page = w.transcripts.get_view(chat.ids.ThreadId.new("t"))
+    w.phase is .Ready && w.threads.len() == 1 && w.threads[0].title == "$revision"
+        && page is .Some(t) && t.thread.title == "$revision"
+}
+
+/// Runs `play` with a link that is served in the background, then cancels that task and closes both.
+/// What `play` returns is judged outside, because an assertion can't cross into a task.
+priv fn rehearse<T: std.Portable>(
+    seed: u64
+    play: |mut Ends| -> Result<T, chat.connection.service.Failure>
+) -> T needs { Rehearsed } fails { chat.connection.service.Failure } {
+    std.tasks.fiber_seed(seed)
+    let (near, line) = open_ends()
+    let played = scope {
+        let work = fork { serve(line, config()) }
+        defer std.tasks.Task.cancel(move work)
+        play(mut near)
+    }
+    close(move near, move line)
+    played?
+}
+
+priv const CHANGES: u64 = 30
+
+/// Changes the server again and again, while its stream breaks, repeats itself and loses its place.
+priv fn storm(
+    l: Ends
+    seed: u64
+) -> Vec<Snapshot> needs { std.tasks.Tasks, Play } fails { chat.connection.service.Failure } {
+    l.begin()?
+    let rng = std.rand.seeded(seed)
+    for _ in 0..CHANGES {
+        let (luck, wait) = (rng.below(6), rng.below(60))
+        Play.change() { w => {
+            w.step()
+            match luck {
+                0 => {
+                    w.step()
+                    w.step()
+                }
+                1 => w.repeat()
+                2 => { w.cuts += 1 }
+                3 => {
+                    w.forget()
+                    w.step()
+                }
+                _ => ()
+            }
+        } }
+        after(wait.to_i64())
+    }
+    l.soon() { w => shows(w, Play.look().revision) }?
+}
+
+test "however the stream breaks, the screen never goes back and ends up like a fresh read" (seed: u64) {
+    provide { Rehearsal } {
+        let seen = rehearse<Vec<Snapshot>>(seed) { l => try storm(l, seed) }?
+        let revisions = [std.num.parse_u64(w.threads[0].title)? for w in seen]
+        for i in 1..seen.len() {
+            assert seen[i].generation > seen[i - 1].generation && revisions[i] >= revisions[i - 1]
+        }
+        let w = Play.look()
+        let last = seen[seen.len() - 1].transcripts.get_cloned(chat.ids.ThreadId.new("t")) ?? fail NotFound {}
+        assert last == w.page()?
+        // Nothing reads beside the reader, and only a lost place makes it read the lists again.
+        assert w.busiest == 1 && w.passes.len() <= w.cuts + 1 && w.passes.len() < CHANGES
+    }
+}
+
+/// Lets every read fail for a while, then ends the trouble with a new stream. Returns when that was.
+priv fn fail_for_a_while(
+    l: Ends
+) -> u64 needs { std.tasks.Tasks, std.sys.Clock, Play } fails { chat.connection.service.Failure } {
+    l.begin()?
+    Play.change() { w => {
+        w.passes.clear()
+        w.failing = 1000
+    } }
+    tell(l.notes, Note.Refresh)
+    after(30_000)
+    Play.change() { w => {
+        w.failing = 0
+        w.step()
+        w.cuts += 1
+    } }
+    let well = worker.clock_millis()
+    let _ = l.soon() { w => shows(w, 2) }?
+    well
+}
+test "failed reads wait longer each time, and a new stream ends the wait" (seed: u64) {
+    provide { Rehearsal } {
+        let well = rehearse<u64>(seed) { l => try fail_for_a_while(l) }?
+        let passes = Play.look().passes
+        let expected = FIRST_RETRY_MS
+        for i in 1..passes.len() - 1 {
+            let waited = passes[i] - passes[i - 1]
+            assert waited >= expected && waited <= expected + 5
+            expected = std.num.min(expected * 2, LONGEST_RETRY_MS)
+        }
+        assert passes.len() == 9
+        assert passes[8] - well <= 400
+    }
+}
+
+/// Makes sections while the server is slow, its stream is cut and other changes come in.
+priv fn arrange_in_a_storm(
+    l: Ends
+    seed: u64
+) -> Vec<Update> needs { std.tasks.Tasks, Play } fails { chat.connection.service.Failure } {
+    l.begin()?
+    let rng = std.rand.seeded(seed)
+    let heard: Vec<Update> = []
+    for i in 0..SECTIONS {
+        let (delay, cut) = (1 + rng.below(40), rng.below(3) == 0)
+        Play.change() { w => {
+            w.delay_ms = delay.to_i64()
+            w.step()
+            if cut { w.cuts += 1 }
+        } }
+        after(rng.below(200).to_i64())
+        tell(l.jobs, Job.Arrange { ticket: .new(i + 1), edit: .Create { id: .new("temporary"), name: "Work" } })
+        after(rng.below(200).to_i64())
+        heard.append_move(l.take())
+    }
+    // The last one is answered by then.
+    after(2000)
+    Play.change() { w => w.step() }
+    for _ in 0..20 {
+        after(500)
+        heard.append_move(l.take())
+    }
+    heard
+}
+priv const SECTIONS: u64 = 8
+
+test "a read that began after an answer has what was answered, and older views say that they are older" (seed: u64) {
+    provide { Rehearsal } {
+        let heard = rehearse<Vec<Update>>(seed) { l => try arrange_in_a_storm(l, seed) }?
+        let (made, begun, newest): (u64, u64, u64) = (0, 0, 0)
+        for u in heard {
+            if u is .Answer(.Sidebar { begun: reads, failure: .None, .. }) {
+                made += 1
+                begun = reads
+            }
+            if u is .Snapshot(w) {
+                newest = w.pass
+                assert w.pass <= begun || w.sidebar.sections.len() >= made
+            }
+        }
+        assert made == SECTIONS && newest > begun
+    }
+}
+
+/// Asks for everything a link does, in any order, while the server is slow, cut off or gone. Returns the
+/// tickets of what was asked and of what was answered.
+priv fn ask_for_all(
+    l: Ends
+    seed: u64
+) -> (Vec<u64>, Vec<u64>) needs { std.tasks.Tasks, Play } fails { chat.connection.service.Failure } {
+    l.begin()?
+    let rng = std.rand.seeded(seed)
+    let (asked, answered): (Vec<u64>, Vec<u64>) = ([], [])
+    for n in 1..ASKED + 1 {
+        let ticket = core.Ticket.new(n)
+        asked.push(n)
+        match rng.below(2) {
+            0 => tell(l.jobs, Job.Arrange { ticket, edit: .Create { id: .new("temporary"), name: "Work" } })
+            _ => tell(l.jobs, Job.Reply {
+                ticket, id: .new("r$n"), project: .None, thread: .new("t"), head: .new("u"), access: .None, prompt: "Go"
+            })
+        }
+        let (delay, trouble) = (1 + rng.below(80), rng.below(8))
+        Play.change() { w => {
+            w.delay_ms = delay.to_i64()
+            if trouble == 0 { w.cuts += 1 }
+            if trouble == 1 { w.failing = 3 }
+            // The server starts again as another instance.
+            if trouble == 2 {
+                w.instance += 1
+                w.cuts += 1
+            }
+        } }
+        if trouble == 3 { tell(l.notes, Note.Connect) }
+        after(rng.below(150).to_i64())
+        answered.append_move(tickets(l.take()))
+    }
+    // The person connects again if that is needed.
+    tell(l.notes, Note.Connect)
+    for _ in 0..30 {
+        after(500)
+        answered.append_move(tickets(l.take()))
+    }
+    (asked, answered)
+}
+priv const ASKED: u64 = 15
+priv fn tickets(updates: Vec<Update>) -> Vec<u64> {
+    let all: Vec<u64> = []
+    for u in updates {
+        match u {
+            .Snapshot(_) => ()
+            .Answer(.Conversation { ticket, .. } | .Sidebar { ticket, .. } | .Decision { ticket, .. }) => {
+                all.push(ticket.number)
+            }
+        }
+    }
+    all
+}
+
+test "whatever happens to the connection, every request gets exactly one answer" (seed: u64) {
+    provide { Rehearsal } {
+        let (asked, answered) = rehearse<(Vec<u64>, Vec<u64>)>(seed) { l => try ask_for_all(l, seed) }?
+        answered.sort()
+        assert answered == asked
+    }
+}
+
+/// Lets a turn end while nobody answers questions about branches and files. Returns the snapshot that has both.
+priv fn end_a_turn(l: Ends) -> Snapshot needs { std.tasks.Tasks, Play } fails { chat.connection.service.Failure } {
+    let (thread, project) = (chat.ids.ThreadId.new("t"), chat.ids.ProjectId.new("p"))
+    Play.change() { w => {
+        w.branches = ["main"]
+        w.silent = 2
+    } }
+    tell(l.notes, Note.Opened { threads: [thread.clone()] })
+    tell(l.notes, Note.Visited { projects: [project.clone()] })
+    tell(l.notes, Note.Reviewed { threads: [thread.clone()] })
+    tell(l.notes, Note.Connect)
+    // The conversation is there before anybody answered about its project.
+    let first = l.soon() { w => shows(w, 1) }?
+    if first[first.len() - 1].branches.contains(project) { fail .Unreadable }
+    let _ = l.soon() { w => w.branches.get_cloned(project) is .Some(names) && names == ["main"] }?
+    Play.change() { w => {
+        w.silent = 3
+        w.finish("topic")
+    } }
+    let seen = l.soon() { w =>
+        w.changes.contains(thread) && w.branches.get_cloned(project) is .Some(names) && names.len() == 2
+    }?
+    seen[seen.len() - 1].clone()
+}
+test "branches and changed files are asked for until somebody answers, and again when a turn ends" (seed: u64) {
+    provide { Rehearsal } {
+        let last = rehearse<Snapshot>(seed) { l => try end_a_turn(l) }?
+        assert last.phase is .Ready && last.changes.len() == 1
+        // The first two get no answer, then the branches come. After the turn it is three, then both come.
+        let asked = Play.look().extras
+        assert asked.len() == 8
+        for i in 0..3 { assert asked[4 + i] - asked[3 + i] >= FIRST_RETRY_MS << i }
+    }
+}
+
+/// Makes a branch that the server hears nothing of. Returns what is there before and after someone asks.
+priv fn branch_in_a_terminal(
+    l: Ends
+) -> (Vec<str>, Vec<str>) needs { std.tasks.Tasks, Play } fails { chat.connection.service.Failure } {
+    let project = chat.ids.ProjectId.new("p")
+    Play.change() { w => {
+        w.branches = ["main"]
+    } }
+    tell(l.notes, Note.Opened { threads: [] })
+    tell(l.notes, Note.Visited { projects: [project.clone()] })
+    tell(l.notes, Note.Connect)
+    let first = l.soon() { w => w.branches.contains(project) }?
+    Play.change() { w => {
+        w.branches = ["main", "topic"]
+    } }
+    after(2000)
+    let before = first[first.len() - 1].branches.get_cloned(project) ?? []
+    for u in l.take() { if u is .Snapshot(w) { before = w.branches.get_cloned(project) ?? [] } }
+    tell(l.notes, Note.Branches { project: project.clone() })
+    let seen = l.soon() { w => w.branches.get_cloned(project) is .Some(names) && names.len() == 2 }?
+    (before, seen[seen.len() - 1].branches.get_cloned(project) ?? [])
+}
+test "someone who opens the branches sees one that was made in a terminal" (seed: u64) {
+    provide { Rehearsal } {
+        let (before, now) = rehearse<(Vec<str>, Vec<str>)>(seed) { l => try branch_in_a_terminal(l) }?
+        assert before == ["main"] && now == ["main", "topic"]
+    }
+}
+
+/// Lets a turn end in a repository where the files take half a minute. Returns when each later change was seen.
+priv fn work_on_beside_git(
+    l: Ends
+) -> Vec<u64> needs { std.tasks.Tasks, std.sys.Clock, Play } fails { chat.connection.service.Failure } {
+    let (thread, project) = (chat.ids.ThreadId.new("t"), chat.ids.ProjectId.new("p"))
+    l.begin()?
+    tell(l.notes, Note.Reviewed { threads: [thread.clone()] })
+    Play.change() { w => {
+        w.diff_ms = 30_000
+        w.finish("topic")
+    } }
+    after(500)
+    let waits: Vec<u64> = []
+    for _ in 0..5 {
+        let begun = worker.clock_millis()
+        Play.change() { w => w.step() }
+        let revision = Play.look().revision
+        let _ = l.soon() { w => shows(w, revision) }?
+        waits.push(worker.clock_millis() - begun)
+    }
+    // Nobody needs the files any more, and what comes for them later is dropped.
+    tell(l.notes, Note.Opened { threads: [] })
+    tell(l.notes, Note.Visited { projects: [project.clone()] })
+    let last = l.soon() { w => w.branches.contains(project) }?
+    if last[last.len() - 1].changes.contains(thread) { fail .Unreadable }
+    waits
+}
+test "a slow repository holds up no text" (seed: u64) {
+    provide { Rehearsal } {
+        let waits = rehearse<Vec<u64>>(seed) { l => try work_on_beside_git(l) }?
+        assert waits.len() == 5 && !waits.view_of().any({ w => w > 1000 })
+    }
+}
+
+/// Leaves while a read that takes a minute has just begun.
+priv fn leave_a_read(
+    l: Ends
+) -> u64 needs { std.tasks.Tasks, std.sys.Clock, Play } fails { chat.connection.service.Failure } {
+    l.begin()?
+    Play.change() { w => {
+        w.delay_ms = 60_000
+    } }
+    tell(l.notes, Note.Refresh)
+    after(200)
+    worker.clock_millis()
+}
+test "a link that closes during a read doesn’t wait for it" (seed: u64) {
+    provide { Rehearsal } {
+        let left = rehearse<u64>(seed) { l => try leave_a_read(l) }?
+        let w = Play.look()
+        assert worker.clock_millis() - left <= 10 && w.passes.len() == 2 && w.running == 0
+    }
+}
+
+/// Quits with commands under way.
+priv fn quit_at_work(l: Ends) needs { std.tasks.Tasks, Play } fails { chat.connection.service.Failure } {
+    l.begin()?
+    Play.change() { w => w.delay_ms = 60_000 }
+    for i in 0..3 {
+        tell(l.jobs, Job.Arrange { ticket: .new(10 + i), edit: .Create { id: .new("temporary"), name: "Work" } })
+    }
+    after(200)
+}
+test "quitting starts no command that still waited" (seed: u64) {
+    provide { Rehearsal } {
+        rehearse<()>(seed) { l => try quit_at_work(l) }?
+        // The one under way is asked for once more, as always when an answer is lost.
+        assert Play.look().made == 2
+    }
+}
+
+/// The server turns the old token away while the reader is busy, and the person presses Reconnect.
+priv fn reconnect_while_refused(
+    l: Ends
+) -> Vec<Snapshot> needs { std.tasks.Tasks, Play } fails { chat.connection.service.Failure } {
+    l.begin()?
+    Play.change() { w => {
+        w.delay_ms = 600
+    } }
+    // Opened afresh, so that only the conversation is read and the stream stays as it is.
+    tell(l.notes, Note.Opened { threads: [] })
+    tell(l.notes, Note.Opened { threads: [chat.ids.ThreadId.new("t")] })
+    after(100)
+    Play.change() { w => {
+        w.refusal = .Some(.Rejected { status: 401, code: "refused", message: "" })
+        w.cuts += 1
+    } }
+    after(50)
+    tell(l.notes, Note.Connect)
+    after(400)
+    Play.change() { w => {
+        w.step()
+        w.delay_ms = 1
+    } }
+    l.soon() { w => shows(w, 2) || w.phase is .Denied }?
+}
+test "what the last connection heard says nothing about the next" (seed: u64) {
+    provide { Rehearsal } {
+        let seen = rehearse<Vec<Snapshot>>(seed) { l => try reconnect_while_refused(l) }?
+        assert !seen.view_of().any({ w => w.phase is .Denied })
+    }
+}

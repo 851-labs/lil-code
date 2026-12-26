@@ -1,0 +1,22 @@
+namespace chat.window
+
+test "an approved edit appears in Changes, and a declined one doesn't" {
+    for allow in [true, false] {
+        let app = sample()
+        let _ = app.perform(.Choose(.Select(.new("sidebar-shortcuts"))))
+        let .Waiting(approval) = app.phase() else { fail NotFound {} }
+        let approval = approval.clone()
+        let answered = app.perform(.Respond { thread: .new("sidebar-shortcuts"), approval: approval.clone(), allow })
+        play(mut app, move answered)
+        let .Some(c) = app.current() else { fail NotFound {} }
+        assert c.phase == chat.conversation.Phase.Idle && c.changes.files.len() == if allow { 2 } else { 1 }
+        assert c.changes.files[0] == chat.window.samples.existing_change()
+        if allow { assert c.changes.files[1] == chat.window.samples.approved_patch(approval) }
+    }
+}
+
+test "folders with the same name show as much of their path as it takes" {
+    let paths: Vec<str> = ["/Personal/Clients/Notes", "/Work/Clients/Notes", "/Work/Ideas/Notes"]
+    assert [wording.parent_folder(p, paths) for p in paths] == ["Personal/Clients", "Work/Clients", "Ideas"]
+    assert wording.parent_folder("/Work/Notes", ["/Work/Notes"]) == "Work"
+}

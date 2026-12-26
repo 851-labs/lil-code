@@ -101,8 +101,10 @@ priv fn Stage.shows_tool(s: Stage, t: Tool) -> bool {
             if n.id == w {
                 for k in n.children {
                     if k.id == g {
-                        has = ids.contains(client.transcript.row_id(g))
-                        for call in k.children { if ids.contains(client.transcript.row_id(call.id)) { calls += 1 } }
+                        has = ids.contains(chat.conversation.screens.row_id(g))
+                        for call in k.children {
+                            if ids.contains(chat.conversation.screens.row_id(call.id)) { calls += 1 }
+                        }
                     }
                 }
             }
@@ -119,7 +121,7 @@ priv fn Stage.shows_tool(s: Stage, t: Tool) -> bool {
         .MixedCalls => {
             for n in s.nodes() {
                 if n.children.len() == pixelbook.samples.mixed().len() {
-                    return ids.contains(client.transcript.row_id(n.children[0].id))
+                    return ids.contains(chat.conversation.screens.row_id(n.children[0].id))
                 }
             }
             false
@@ -129,7 +131,7 @@ priv fn Stage.shows_tool(s: Stage, t: Tool) -> bool {
         .Diff => {
             for n in s.nodes() {
                 if n.id.part is .Group && !n.children.is_empty() {
-                    return ids.contains(client.transcript.row_id(n.children[n.children.len() - 1].id))
+                    return ids.contains(chat.conversation.screens.row_id(n.children[n.children.len() - 1].id))
                 }
             }
             false

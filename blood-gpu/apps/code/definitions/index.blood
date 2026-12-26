@@ -1,0 +1,157 @@
+/// The names of a whole project.
+namespace code.definitions
+
+/// A place in the project. `text` is its line, without the blanks before it.
+@derive(Eq, Show) pub struct Place {
+    pub path: str
+    pub span: Span
+    pub kind: Kind
+    pub text: str
+    pub holder: str = ""
+}
+
+/// What is known about a name in a file.
+@derive(Eq, Show) pub struct Answer {
+    /// Empty where there is nothing to ask about, such as in a comment.
+    pub word: str = ""
+    pub span: Span = Span { line: 0, start: 0, end: 0 }
+    pub places: Vec<Place> = []
+    /// Whether it can only be these. Otherwise they have the same name, with the likely ones first.
+    pub is_sure: bool = false
+    /// Whether the word is itself where the name is defined.
+    pub is_home: bool = false
+}
+/// A name in a file, by their numbers.
+@derive(Copy, Eq) struct Id { file: u32, name: u32 }
+
+pub struct Index {
+    priv paths: Map<str, u32>
+    priv files: Vec<Facts> = []
+    priv names: Vec<str> = []
+    /// Numbers of files that are gone.
+    priv free: Vec<u32> = []
+    /// Who defines a name.
+    priv by_word: Map<str, Vec<Id>>
+    /// How many files are in a namespace, or in one inside it.
+    priv spaces: Map<str, u64>
+}
+pub fn Index.new() -> Index {
+    Index { paths: std.Map.new<str, u32>(), by_word: std.Map.new<str, Vec<Id>>(), spaces: std.Map.new<str, u64>() }
+}
+pub fn Index.len(x: Index) -> u64 { x.paths.len() }
+/// How many names it knows.
+pub fn Index.count(x: Index) -> u64 { x.files.fold(0u64) { n, f => n + f.names.len() } }
+
+/// What a file defines. It reads the whole text, which takes long next to all else, so it doesn't need the index.
+pub struct Sheet { priv path: str, priv facts: Facts }
+pub fn read(path: str, move words: str) -> Sheet {
+    let language = text.Language.of_file(path)
+    let (_, facts) = page_of(path, move words, language)
+    Sheet { path: path.clone(), facts: move facts }
+}
+priv fn page_of(path: str, move words: str, language: text.Language) -> (Page, Facts) {
+    if language != .Blood { return other_facts(path, move words, language) }
+    let page = Page.read(path, move words, language, { _, _, _ => })
+    let facts = blood_facts(page)
+    (move page, move facts)
+}
+/// Whether a file of this name can define something that code names.
+pub fn is_code(path: str) -> bool {
+    match text.Language.of_file(path) {
+        .Plain | .Diff | .Markdown | .Json | .Xml | .Yaml | .Ini | .Toml | .Html | .Css | .Scss => false
+        .Blood | .C | .Cpp | .CSharp | .Dart | .Dockerfile | .Go | .GraphQl | .Java | .JavaScript | .Jsx | .Kotlin
+        | .Lua | .Make | .ObjectiveC | .Php | .Protobuf | .Python | .Ruby | .Rust | .Scala | .Shell | .Sql | .Swift
+        | .Tsx | .TypeScript | .Zig => true
+    }
+}
+
+/// Takes in a file, in place of what it knew about it.
+pub fn Index.put(mut x: Index, move sheet: Sheet) {
+    x.drop(sheet.path)
+    let Sheet { path, facts } = move sheet
+    let file = if x.free.is_empty() { x.files.len().to_u32() } else { x.free.try_pop() ?? 0 }
+    for i in 0..facts.names.len() {
+        x.by_word.push_entry(facts.names[i].word.clone(), Id { file, name: i.to_u32() })
+    }
+    for space in facts.spaces { x.count_space(space.name, true) }
+    x.paths.insert(path.clone(), file)
+    if file.to_u64() == x.files.len() {
+        x.files.push(move facts)
+        x.names.push(move path)
+    } else {
+        x.files[file.to_u64()] = move facts
+        x.names[file.to_u64()] = move path
+    }
+}
+pub fn Index.drop(mut x: Index, path: str) {
+    let .Some(file) = x.paths.remove(path) else { return }
+    let old = std.mem.take(mut x.files[file.to_u64()])
+    for name in old.names {
+        let _ = x.by_word.modify(name.word) { mut ids => ids.retain({ id => id.file != file }) }
+        if x.by_word.get_view(name.word) is .Some(ids) && ids.is_empty() { let _ = x.by_word.remove(name.word) }
+    }
+    for space in old.spaces { x.count_space(space.name, false) }
+    x.free.push(file)
+}
+priv fn Index.count_space(mut x: Index, name: str, is_new: bool) {
+    let space = name.clone()
+    while !space.is_empty() {
+        let n = x.spaces.lookup(space) ?? 0
+        x.spaces.insert(space.clone(), if is_new { n + 1 } else { std.num.max(n, 1) - 1 })
+        space = if (try space.rfind(".")) is .Ok(at) { space[..at].clone() } else { "" }
+    }
+}
+fn Index.is_space(x: Index, name: str) -> bool { (x.spaces.lookup(name) ?? 0) > 0 }
+/// Everything with this name.
+fn Index.all(x: Index, word: str) -> Vec<Id> { x.by_word.lookup(word) ?? [] }
+fn Index.name(x: Index, id: Id) -> view Name { x.files[id.file.to_u64()].name(id.name) }
+fn Index.path(x: Index, id: Id) -> view str { x.names[id.file.to_u64()] }
+/// The namespace that a name is in.
+fn Index.space(x: Index, id: Id) -> view str {
+    x.files[id.file.to_u64()].space_at(x.name(id).span.line)
+}
+/// Those in a namespace that are a part of `holder`, or of nothing.
+fn Index.inside(x: Index, word: str, space: str, holder: str) -> Vec<Id> {
+    [id for id in x.all(word) if x.name(id).holder == holder && x.space(id) == space]
+}
+
+/// What the word at a byte of a file means. `words` is the text of the file as it is now.
+pub fn Index.find(x: Index, path: str, move words: str, at: u64) -> Answer {
+    let (page, facts) = page_of(path, move words, text.Language.of_file(path))
+    let .Some(i) = page.at(at) else { return Answer {} }
+    x.find_in(page, facts, i)
+}
+priv fn Index.find_in(x: Index, p: Page, facts: Facts, i: u64) -> Answer {
+    let answer = if p.language == .Blood { find_blood(x, p, facts, i) } else { find_other(x, p, facts, i) }
+    answer.word = p.word(i).to_owned()
+    answer.span = p.place(i)
+    answer.is_home = answer.places.any({ found => found.path == p.path && found.span == answer.span })
+    move answer
+}
+/// Where a file uses what is defined at `home`. A use that can also mean something else counts.
+pub fn Index.uses_in(x: Index, path: str, move words: str, word: str, home: Place) -> Vec<Place> {
+    let language = text.Language.of_file(path)
+    if home.kind == .Local && path != home.path || !words.contains(word) { return [] }
+    let (page, facts) = page_of(path, move words, language)
+    let out: Vec<Place> = []
+    for i in 0..page.len() {
+        if !page.says(i, word) || page.path == home.path && page.place(i) == home.span { continue }
+        let found = x.find_in(page, facts, i)
+        if found.places.any({ p => p.path == home.path && p.span == home.span }) { out.push(here(page, i, home.kind)) }
+    }
+    out
+}
+/// A place in the file itself.
+fn here(p: Page, i: u64, kind: Kind) -> Place {
+    let span = p.place(i)
+    Place { path: p.path.clone(), span, kind, text: p.line(span.line.to_u64()) }
+}
+/// One of the index. Its line is read later, as only the index is in memory.
+fn Index.place(x: Index, id: Id) -> Place {
+    let n = x.name(id)
+    Place { path: x.path(id).to_owned(), span: n.span, kind: n.kind, text: "", holder: n.holder.clone() }
+}
+fn Page.line(p: Page, line: u64) -> str {
+    let start = p.lines[line].to_u64()
+    p.words[start..std.bytes.find_byte(p.words, start, p.words.len(), '\n')].trim()
+}

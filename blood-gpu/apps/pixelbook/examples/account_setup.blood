@@ -1,28 +1,28 @@
-/// The account setup on `model.accounts.samples.AccountsMock`, which plays the tools, the browser's sign-in and
+/// The account setup on `chat.accounts.samples.AccountsMock`, which plays the tools, the browser's sign-in and
 /// billing.
 namespace pixelbook.examples.account_setup
 
 pub enum Msg {
-    Form(client.accounts.SetupMsg)
+    Form(chat.accounts.screens.SetupMsg)
     /// The mock has answers.
     News
 }
 
 pub struct State {
-    setup: client.accounts.Setup
-    world: model.accounts.samples.AccountsWorld
+    setup: chat.accounts.screens.Setup
+    world: chat.accounts.samples.AccountsWorld
     /// How it ended. It takes the place of the form.
     result: str = ""
 }
 
 pub fn start() -> State {
-    let held = std.sync.Mutex.new(model.accounts.samples.AccountsWorld.new())
-    let setup = model.accounts.AccountSetup.new([], .None)
-    provide { model.accounts.samples.AccountsMock(held) } {
-        let opening = model.accounts.Opening.start(.None, false)
-        for heard in model.accounts.Service.take() { if move opening.hear(heard) is .Some(ready) { setup = ready } }
+    let held = std.sync.Mutex.new(chat.accounts.samples.AccountsWorld.new())
+    let setup = chat.accounts.AccountSetup.new([], .None)
+    provide { chat.accounts.samples.AccountsMock(held) } {
+        let opening = chat.accounts.Opening.start(.None, false)
+        for heard in chat.accounts.Service.take() { if move opening.hear(heard) is .Some(ready) { setup = ready } }
     }
-    State { setup: client.accounts.Setup.new(move setup), world: std.sync.Mutex.into_inner(move held) }
+    State { setup: chat.accounts.screens.Setup.new(move setup), world: std.sync.Mutex.into_inner(move held) }
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
@@ -36,13 +36,13 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     // Covers the dots of the page, as the window does where the form is used.
     v.rect("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.window) }) })
     v.decorative()
-    v.scope("form", |move m: client.accounts.SetupMsg| -> Msg { .Form(move m) }) { mut v =>
+    v.scope("form", |move m: chat.accounts.screens.SetupMsg| -> Msg { .Form(move m) }) { mut v =>
         s.setup.draw(p, area, mut v)
     }
 }
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     if s.result.is_empty() {
-        v.scope("form", |move m: client.accounts.SetupMsg| -> Msg { .Form(move m) }) { mut v =>
+        v.scope("form", |move m: chat.accounts.screens.SetupMsg| -> Msg { .Form(move m) }) { mut v =>
             s.setup.draw_over(p, mut v)
         }
     }
@@ -50,22 +50,22 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     if !s.result.is_empty() { return }
-    let held = std.sync.Mutex.new(std.mem.replace(mut s.world, model.accounts.samples.AccountsWorld.new()))
-    provide { model.accounts.samples.AccountsMock(held) } { s.handle(move m, mut c, mut host) }
+    let held = std.sync.Mutex.new(std.mem.replace(mut s.world, chat.accounts.samples.AccountsWorld.new()))
+    provide { chat.accounts.samples.AccountsMock(held) } { s.handle(move m, mut c, mut host) }
     s.world = std.sync.Mutex.into_inner(move held)
     if s.world.has_news() { c.after(std.time.millis(1), .News) }
 }
 priv fn State.handle(
     mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host
-) needs { model.accounts.Service } {
+) needs { chat.accounts.Service } {
     match move m {
         .Form(m) => {
-            let out = c.scope(|move m: client.accounts.SetupMsg| -> Msg { .Form(move m) }) { mut c =>
+            let out = c.scope(|move m: chat.accounts.screens.SetupMsg| -> Msg { .Form(move m) }) { mut c =>
                 s.setup.on(move m, mut c)
             }
             s.answer(move out, mut host)
         }
-        .News => for heard in move model.accounts.Service.take() {
+        .News => for heard in move chat.accounts.Service.take() {
             let out = s.setup.hear(move heard)
             s.answer(move out, mut host)
         }
@@ -74,12 +74,12 @@ priv fn State.handle(
 
 /// Does what only the form's owner can.
 priv fn State.answer(
-    mut s: State, move out: model.accounts.SetupOut, mut host: pixelbook.Host
-) needs { model.accounts.Service } {
+    mut s: State, move out: chat.accounts.SetupOut, mut host: pixelbook.Host
+) needs { chat.accounts.Service } {
     for words in move s.setup.take_words() { host.announce(words) }
-    let next: model.accounts.SetupOut = match move out {
+    let next: chat.accounts.SetupOut = match move out {
         .Nothing | .ConfirmStop => return
-        .Pick(provider) => s.setup.perform(.Executable { provider, path: model.accounts.samples.sample_tool(provider) })
+        .Pick(provider) => s.setup.perform(.Executable { provider, path: chat.accounts.samples.sample_tool(provider) })
         .AskForKey(_) => s.setup.perform(.Key("sample-key"))
         .Guide(_) => {
             host.report("Sample guide · Choose Check Again to find the tool")

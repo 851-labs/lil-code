@@ -53,9 +53,9 @@ fn State.notice(mut s: State, mut w: ui.Scene<Msg>) -> Option<Msg> {
     .None
 }
 
-/// Links open in the app the Mac has for them. A page waits for that, and needs no `live.files` with a worker.
+/// Links open in the app the Mac has for them. A page waits for that, and needs no `chat.files.live` with a worker.
 priv fn open_url(url: str) needs { std.sys.Process, std.sys.Stdio } {
-    let link = model.files.Link.of(url) ?? return
+    let link = chat.files.Link.of(url) ?? return
     let c = std.sys.command("/usr/bin/open")
     c.args = [link.text()]
     try { let _ = std.sys.Process.run(c)? } catch { _ => std.sys.Stdio.eprintln("pixelbook: could not open $url") }

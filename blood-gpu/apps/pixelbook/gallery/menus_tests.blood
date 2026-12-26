@@ -2,7 +2,7 @@
 namespace pixelbook
 
 test "the menu bar has every command that macOS carries out for a Mac app" {
-    let bar = Bar {}.menus(client.shortcuts.Keys.new())
+    let bar = Bar {}.menus(chat.shortcuts.Keys.new())
     let had: Vec<ui.MenuCommand> = []
     for node in bar.nodes() { if node is .Standard { command } { had.push(command) } }
     let all: Vec<ui.MenuCommand> = [
@@ -14,7 +14,7 @@ test "the menu bar has every command that macOS carries out for a Mac app" {
 
 /// What the menu bar answers when a person chooses the item called `title`.
 fn Desk.choose(mut d: Desk, title: str) {
-    let bar = Bar {}.menus(client.shortcuts.Keys.new())
+    let bar = Bar {}.menus(chat.shortcuts.Keys.new())
     let id: u32 = 0
     for node in bar.nodes() { if node is .Item { id: i, label, .. } && label == title { id = i } }
     assert id != 0

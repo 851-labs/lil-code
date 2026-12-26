@@ -2,6 +2,7 @@
 /// THIRD_PARTY_NOTICES.md.
 Package {
     name: "file_icons"
+    caps: []
     deps: [Dep { name: "kit", allow_ffi: true }]
     ffi: Ffi { macos: Link { c_sources: ["shapes.c"], c_flags: ["-std=c23"] } }
 }

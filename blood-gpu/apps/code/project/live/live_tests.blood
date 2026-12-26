@@ -1,0 +1,371 @@
+/// Every test has a folder of its own in the temporary directory, and touches nothing else.
+namespace code.project.live
+
+/// Three pixels wide and two high.
+priv const PNG: [u8; 71] = [
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00
+    0x00, 0x03, 0x00, 0x00, 0x00, 0x02, 0x08, 0x00, 0x00, 0x00, 0x00, 0xb8, 0x1f, 0x39, 0xc6, 0x00, 0x00, 0x00
+    0x0e, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0x60, 0x64, 0x62, 0x66, 0x00, 0x62, 0x00, 0x00, 0x34, 0x00
+    0x0d, 0x6e, 0x4b, 0xc9, 0x86, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82
+]
+/// The same size as a TIFF, which says to turn it by a quarter.
+priv const TURNED: [u8; 140] = [
+    0x49, 0x49, 0x2a, 0x00, 0x0e, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x0a, 0x00, 0x00, 0x01
+    0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00
+    0x02, 0x00, 0x00, 0x00, 0x02, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x03, 0x01
+    0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00
+    0x01, 0x00, 0x00, 0x00, 0x11, 0x01, 0x04, 0x00, 0x01, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x12, 0x01
+    0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x15, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00
+    0x01, 0x00, 0x00, 0x00, 0x16, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x17, 0x01
+    0x04, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+]
+
+/// Writes the way many editors do: a new file takes the place of the old one.
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write("$path.new", std.bytes.of_str(text))?
+    std.sys.Fs.rename("$path.new", path)?
+}
+/// A file with these permissions, as far as the user's mask lets them through.
+priv fn make(path: str, mode: u32, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, mode)?
+    let written = try std.sys.Fs.write_all(fd, bytes)
+    std.sys.Fs.close(move fd)?
+    if written is .Err(e) { fail e.clone() }
+}
+/// `project` with the items of the contract, and `app` for the app's own files. Returns the real path of the first.
+priv fn furnish(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let root = "${std.sys.Fs.resolve(dir)?}/project"
+    for (path, item) in code.project.samples.contract_items() {
+        let at = "$root/$path"
+        std.sys.Fs.make_dir_all(std.path.parent(at) ?? root)?
+        let bytes: Vec<u8> = match item {
+            .Text(text) => std.bytes.of_str(text)
+            .Picture { .. } => PNG.to_vec()
+            .Broken(.NotUtf8) => [0x63u8, 0xe9u8, 0x0au8]
+            _ => [0x89u8, 0x00u8, 0x01u8]
+        }
+        std.sys.Fs.write(at, bytes)?
+    }
+    root
+}
+priv fn plain(text: str) -> code.project.Contents { code.project.Contents { text: text.clone() } }
+priv fn stray(root: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    [e.name.clone() for e in std.sys.Fs.list(root)? if e.name.starts_with(".miso-save") || e.name.ends_with(".new")]
+}
+
+test "the live layer of projects keeps the contract" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell, Disk, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = furnish(dir.path())?
+        let own = "${std.sys.Fs.resolve(dir.path())?}/app"
+        let trash = "${std.sys.Fs.resolve(dir.path())?}/trash"
+        std.sys.Fs.make_dir_all(trash)?
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(ProjectLink.new(line))
+        let wrong = scope {
+            let work = fork { provide { NoFinder, disk.BoxTrash(trash) } { serve_with(way, own) } }
+            defer std.tasks.Task.cancel(move work)
+            provide { Files(held) } {
+                code.project.samples.project_story(root) { => worker.Bell.wait() }
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        assert wrong == []
+        assert stray(root)? == []
+    }
+}
+
+/// Gathers news until `path` was in them, for at most ten seconds.
+priv fn news_until(path: str) -> Vec<str> needs { code.project.Service, std.tasks.Tasks } {
+    let all: Vec<str> = []
+    for _ in 0..1000 {
+        for heard in move code.project.Service.take() {
+            if heard.event is .Changed { folders, files } {
+                for f in folders { all.push("$f/") }
+                for f in files { all.push(f.clone()) }
+            }
+        }
+        if all.contains(path) { return all }
+        let _ = try std.tasks.sleep(std.time.millis(10))
+    }
+    all.push("nothing about $path")
+    all
+}
+test "the layer tells what other programs change, and nothing about its own saves" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell, Disk, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = furnish(dir.path())?
+        let own = "${std.sys.Fs.resolve(dir.path())?}/app"
+        let trash = "${std.sys.Fs.resolve(dir.path())?}/trash"
+        std.sys.Fs.make_dir_all(trash)?
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(ProjectLink.new(line))
+        let told: Vec<Vec<str>> = []
+        scope {
+            let work = fork { provide { NoFinder, disk.BoxTrash(trash) } { serve_with(way, own) } }
+            defer std.tasks.Task.cancel(move work)
+            provide { Files(held) } {
+                let _ = code.project.Service.open(root)
+                let _ = code.project.Service.list("src")
+                let _ = code.project.Service.read("README.md")
+                let _ = code.project.Service.read("src/main.swift")
+                assert held.with { mut a => a.settle(worker.clock_millis() + 10_000) }
+                assert (try put("$root/README.md", "other")) is .Ok(_)
+                told.push(news_until("README.md"))
+                assert (try std.sys.Fs.write("$root/src/new.txt", [])) is .Ok(_)
+                told.push(news_until("src/"))
+                let stamp = stamp_of(b"print(1)\n")
+                let _ = code.project.Service.save(root, "src/main.swift", plain("print(2)\n"), stamp)
+                assert held.with { mut a => a.settle(worker.clock_millis() + 10_000) }
+                assert (try std.sys.Fs.remove("$root/README.md")) is .Ok(_)
+                told.push(news_until("README.md"))
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        // Nobody listed the folder of the first file.
+        assert told == [["README.md"], ["src/"], ["README.md"]]
+        assert std.sys.Fs.read_text("$root/src/main.swift")? == "print(2)\n"
+    }
+}
+
+priv fn asked(move job: Job) -> Asked { Asked { ticket: core.Ticket.new(1), job: move job } }
+test "a save for one folder never reaches another one with the same files" {
+    provide { std.sys.Host, Disk, disk.Calls, disk.BoxTrash("") } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (one, two) = ("${std.sys.Fs.resolve(dir.path())?}/one", "${std.sys.Fs.resolve(dir.path())?}/two")
+        for root in [one.clone(), two.clone()] {
+            std.sys.Fs.make_dir_all(root)?
+            std.sys.Fs.write("$root/a.txt", b"same".to_vec())?
+        }
+        let known = Known.of(two)
+        let stamp = stamp_of(b"same")
+        let save = Job.Save { root: one.clone(), path: "a.txt", contents: plain("mine"), stamp }
+        assert (try in_project(mut known, asked(save))) == .Err(.Outside)
+        let create = Job.Create { root: one.clone(), path: "b.txt", contents: plain("mine") }
+        assert (try in_project(mut known, asked(create))) == .Err(.Outside)
+        for root in [one, two] {
+            assert std.sys.Fs.read_text("$root/a.txt")? == "same" && std.sys.Fs.list(root)?.len() == 1
+        }
+    }
+}
+
+test "a save keeps the permissions and the mark, and refuses what it may not write" {
+    provide { std.sys.Host, Disk, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        make("$root/run.sh", 0x1c9, b"\xef\xbb\xbfa\r\nb")?
+        let old = std.sys.FileTime.At { value: std.time.Timestamp { ns: 1_000_000_000 } }
+        std.sys.Fs.set_times("$root/run.sh", old, old)?
+        let mode = std.sys.Fs.stat("$root/run.sh")?.mode
+        let (contents, stamp) = read_file(root, "run.sh")?
+        assert contents == code.project.Contents { text: "a\r\nb", encoding: .Utf8Mark }
+        let _ = save_file(root, "run.sh", code.project.Contents { text: "c\r\nd", ..contents }, stamp)?
+        assert std.sys.Fs.read("$root/run.sh")? == b"\xef\xbb\xbfc\r\nd".to_vec()
+        let after = std.sys.Fs.stat("$root/run.sh")?
+        // Build tools go by the date.
+        assert after.mode == mode && after.modified.ns > 1_000_000_000
+
+        make("$root/locked", 0x124, [])?
+        let (_, empty) = read_file(root, "locked")?
+        assert (try save_file(root, "locked", plain("x"), empty)) == .Err(.NoPermission)
+        assert std.sys.Fs.read_text("$root/locked")? == "" && stray(root)? == []
+    }
+}
+
+test "a whole disk can be the project" {
+    assert is_under("/", "/etc/hosts") && is_under("/a", "/a/b") && !is_under("/a", "/ab")
+}
+
+test "links are followed only inside the project" {
+    provide { std.sys.Host, Disk, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = furnish(dir.path())?
+        std.sys.Fs.write("$root/../secret", b"far".to_vec())?
+        for (to, name) in [
+            ("../secret", "out"), ("src/main.swift", "in"), ("src", "folder"), ("nowhere", "lost"), ("..", "up")
+        ] { std.sys.Fs.symlink(to, "$root/$name")? }
+        let known = Known.of(root)
+        let kinds = [(e.name.clone(), e.kind) for e in known.list("")? if e.kind is .Link(_)]
+        assert kinds == [
+            ("folder", .Link(.Folder)), ("in", .Link(.File)), ("lost", .Link(.Missing)), ("out", .Link(.Outside))
+            ("up", .Link(.Outside))
+        ]
+        assert (try read_file(root, "out")) == .Err(.Outside) && (try read_file(root, "up/secret")) == .Err(.Outside)
+        assert (try save_file(root, "out", plain("x"), stamp_of(b"far"))) == .Err(.Outside)
+        assert std.sys.Fs.read_text("$root/../secret")? == "far"
+        let (_, stamp) = read_file(root, "in")?
+        let _ = save_file(root, "in", plain("print(3)\n"), stamp)?
+        assert std.sys.Fs.read_text("$root/src/main.swift")? == "print(3)\n"
+        assert std.sys.Fs.stat("$root/in")?.kind is .Symlink
+    }
+}
+
+test "names leave out what git ignores, and run nothing that the repository names" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        for path in ["a.txt", "gone.txt", "build/out.o", "src/b.txt"] {
+            std.sys.Fs.make_dir_all(std.path.parent("$root/$path")?)?
+            std.sys.Fs.write("$root/$path", [])?
+        }
+        std.sys.Fs.write("$root/.gitignore", b"build\n".to_vec())?
+        std.sys.Fs.symlink("a.txt", "$root/link")?
+        let all = names(root, []).0
+        assert all == [".gitignore", "a.txt", "build/out.o", "gone.txt", "src/b.txt"]
+        let programs = [p.clone() for p in GIT if std.sys.Fs.exists(p)?]
+        assert !programs.is_empty()
+        let setup: Vec<Vec<str>> = [
+            ["init", "-q"], ["add", "."], ["config", "core.fsmonitor", "touch $root/ran; false"]
+        ]
+        for args in setup {
+            let c = std.sys.command(programs[0])
+            c.args = args.clone()
+            c.cwd = root.clone()
+            assert std.sys.Process.run(c)?.status is .Code { code: 0 }
+        }
+        std.sys.Fs.remove("$root/gone.txt")?
+        std.sys.Fs.write("$root/new.txt", [])?
+        assert names(root, GIT) == ([".gitignore", "a.txt", "new.txt", "src/b.txt"], false)
+        std.sys.Fs.write("$root/.gitignore", std.bytes.of_str("${std.sys.Fs.read_text("$root/.gitignore")?}\nleft/\n"))?
+        std.sys.Fs.make_dir_all("$root/left/in")?
+        assert ignored(root, GIT, ["left/in", "src", "left", "none"]) == ["left/in", "left"]
+        assert ignored(root, GIT, ["src"]).is_empty() && ignored(root, [], ["left"]).is_empty()
+        assert !std.sys.Fs.exists("$root/ran")?
+    }
+}
+
+test "an image has the size it is shown with, and one that is damaged can't be read" {
+    provide { std.sys.Host, Disk, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.write("$root/turned.TIFF", TURNED.to_vec())?
+        std.sys.Fs.write("$root/half.png", PNG[0..20].to_vec())?
+        assert read_any(root, "turned.TIFF")?.0 is .Picture { width: 2, height: 3, .. }
+        assert (try read_any(root, "half.png")) == .Err(.Other)
+    }
+}
+
+test "a file that is too large isn't read, and text in 16 bits isn't binary" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.write("$root/large", Vec.filled(code.project.LARGEST + 1, 0x61u8))?
+        std.sys.Fs.write("$root/wide", [0xffu8, 0xfeu8, 0x61u8, 0u8])?
+        assert (try read_file(root, "large")) == .Err(.TooLarge) && (try read_file(root, "wide")) == .Err(.NotUtf8)
+    }
+}
+
+test "recent projects are the last ten, and one that is gone stays until it is forgotten" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        let own = "$root/app"
+        assert recents(own) == []
+        for n in 0..12 {
+            std.sys.Fs.make_dir_all("$root/p$n")?
+            remember(own, "$root/p$n")
+        }
+        remember(own, "$root/p5")
+        std.sys.Fs.remove_tree("$root/p11")?
+        let all = recents(own)
+        assert [r.name.clone() for r in all] == ["p5", "p11", "p10", "p9", "p8", "p7", "p6", "p4", "p3", "p2"]
+        assert [r.name.clone() for r in all if r.missing] == ["p11"]
+        forget(own, "$root/p11")
+        assert !recents(own).any({ r => r.missing })
+    }
+}
+
+test "what another program wrote just before the swap goes back" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        let (real, part) = ("$root/notes", "$root/.miso-save-0")
+        std.sys.Fs.write(real, b"theirs".to_vec())?
+        std.sys.Fs.write(part, b"ours".to_vec())?
+        assert (try swap(part, real, stamp_of(b"old"), stamp_of(b"ours"))) == .Err(.Changed)
+        assert std.sys.Fs.read_text(real)? == "theirs" && stray(root)? == []
+        // The file is gone.
+        std.sys.Fs.write(part, b"ours".to_vec())?
+        std.sys.Fs.remove(real)?
+        assert (try swap(part, real, stamp_of(b"old"), stamp_of(b"ours"))) == .Err(.Missing)
+        assert std.sys.Fs.list(root)?.is_empty()
+    }
+}
+
+/// Another program writes its lines, all of them each time, while we add to whatever we read. A save may be refused,
+/// but it can never take a line of the other program away, and nobody ever reads half a file.
+test "a save never overwrites what another program wrote meanwhile" (seed: u64) {
+    provide { std.sys.Host, std.tasks.PoolTasks, Disk, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        let path = "$root/notes"
+        put(path, "start\n")?
+        let done = std.sync.Atomic.new(false)
+        let saved: u64 = 0
+        scope {
+            let other = fork {
+                defer done.store(true, .SeqCst)
+                let text = "start\n"
+                for n in 0..60 {
+                    text = "${text}other $n\n"
+                    let wrote = try put(path, text)
+                    assert wrote is .Ok(_)
+                    // Another rhythm for each seed.
+                    for _ in 0..(n * 13 + seed * 31) % 4 { let _ = std.sys.Fs.stat(root) ?? continue }
+                }
+            }
+            defer std.tasks.Task.cancel(move other)
+            while !done.load(.SeqCst) {
+                let (contents, stamp) = read_file(root, "notes")?
+                assert contents.text.starts_with("start\n") && contents.text.ends_with("\n")
+                match move (try save_file(root, "notes", plain("${contents.text}ours\n"), stamp)) {
+                    .Ok(_) => { saved += 1 }
+                    .Err(why) => { assert "$why" == "Fault.Changed" }
+                }
+            }
+        }
+        let _ = std.sync.Atomic.into_inner(move done)
+        let text = std.sys.Fs.read_text(path)?
+        assert text.contains("other 59\n")
+        assert stray(root)? == []
+        // With nobody else there, a save goes through.
+        let (contents, stamp) = read_file(root, "notes")?
+        let _ = save_file(root, "notes", plain("${contents.text}last\n"), stamp)?
+        assert std.sys.Fs.read_text(path)? == "${text}last\n"
+    }
+}
+
+test "without a window, deleted files of one name go to a folder of the app one beside the other" {
+    provide { std.sys.Host, Disk, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        // As the app gets it: the path of a folder for temporary files has a link in it.
+        let (file, place) = ("${std.sys.Fs.resolve(dir.path())?}/a.txt", "${dir.path()}/app/trash")
+        let places: Vec<str> = []
+        provide { disk.BoxTrash(place) } {
+            for text in ["one", "two"] {
+                std.sys.write_text(file, text)?
+                match move disk.Trash.put(file, disk.Only {}) {
+                    .Ok(at) => places.push(move at)
+                    .Err(_) => assert false
+                }
+                assert !(std.sys.Fs.exists(file)?)
+            }
+        }
+        assert std.sys.Fs.read_text(places[0])? == "one" && std.sys.Fs.read_text(places[1])? == "two"
+        assert places[1].starts_with(std.sys.Fs.resolve(place)?)
+    }
+}

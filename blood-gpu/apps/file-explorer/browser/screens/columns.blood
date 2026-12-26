@@ -1,0 +1,125 @@
+/// The folders side by side: the place that is shown, and one more column for each folder that is chosen.
+namespace file_explorer.browser.screens
+
+/// The folder of a column behind the first.
+pub struct Deep { pub path: str, pub listing: file_explorer.browser.Listing }
+
+/// The first column is of the place that is shown, which needn't be a folder.
+fn State.root(s: State) -> str { if s.spot is .Folder(path) { path.clone() } else { "place" } }
+/// The folder of the column with the keyboard, or nothing if that is no folder.
+fn State.active_folder(s: State) -> Option<str> {
+    let at = s.columns.active()
+    if at.is_empty() || at == s.root() {
+        return if s.spot is .Folder(path) { .Some(path.clone()) } else { .None }
+    }
+    .Some(at)
+}
+priv fn State.deep_at(s: State, column: str) -> Option<u64> { s.deep.find_index({ d => d.path == column }) }
+/// The file in a column at this place.
+fn State.in_column(s: State, column: str, row: u64) -> Option<file_explorer.browser.Item> {
+    find_in(s.listing, s.deep, column, row)
+}
+fn item_at(l: file_explorer.browser.Listing, row: u64) -> Option<file_explorer.browser.Item> {
+    if row >= l.rows.order.len() || l.rows.order[row] >= l.items.len() { return .None }
+    .Some(l.items[l.rows.order[row]].clone())
+}
+fn State.column_item(s: State, column: str, row: u64) -> kit.columns.Item {
+    item_of(s.listing, s.deep, column, row)
+}
+priv fn find_in(
+    first: Option<file_explorer.browser.Listing>, deep: Vec<Deep>, column: str, row: u64
+) -> Option<file_explorer.browser.Item> {
+    for d in deep { if d.path == column { return item_at(d.listing, row) } }
+    if first is .Some(l) { item_at(l, row) } else { .None }
+}
+fn item_of(first: Option<file_explorer.browser.Listing>, deep: Vec<Deep>, column: str, row: u64) -> kit.columns.Item {
+    let .Some(i) = find_in(first, deep, column, row) else { return kit.columns.Item { name: "" } }
+    column_item(i)
+}
+fn column_item(i: file_explorer.browser.Item) -> kit.columns.Item {
+    let opens = i.kind.opens()
+    kit.columns.Item {
+        name: i.title.clone(), opens, takes: opens, whole: opens || i.flags.short, faint: i.flags.hidden
+    }
+}
+fn paths_of(l: file_explorer.browser.Listing) -> Vec<str> { [l.items[i].path.clone() for i in l.rows.order] }
+
+/// Gives the first column its files, and keeps the others if it is the one that was there.
+fn State.show_columns(mut s: State, now: u64) {
+    let .Some(l) = s.listing else { return }
+    let (root, ids) = (s.root(), paths_of(l))
+    let path = s.columns.path()
+    if path.is_empty() || path[0] != root { s.columns.start(root, move ids) } else {
+        let _ = s.columns.open(root, move ids, now)
+    }
+}
+/// Another place, another view: only the first column stays.
+fn State.drop_deep(mut s: State) needs { file_explorer.browser.Folders } {
+    for d in s.deep { file_explorer.browser.Folders.leave(d.listing.ticket) }
+    s.deep = []
+}
+/// After something was chosen: the folders that no column shows any more are let go of, and one that is chosen
+/// alone gets the next column.
+fn State.chose_in_column(mut s: State, now: u64) needs { file_explorer.browser.Folders } {
+    let shown = s.columns.path()
+    for d in s.deep { if !shown.contains(d.path) { file_explorer.browser.Folders.leave(d.listing.ticket) } }
+    s.deep.retain({ d => shown.contains(d.path) })
+    let one = s.chosen_one()
+    let folder = one is .Some(path) && s.opens(path)
+    if one is .Some(path) && folder { s.open_column(path, now) }
+    s.columns.set_preview(s.viewing.panel && one is .Some(_) && !folder, now)
+}
+priv fn State.open_column(mut s: State, path: str, now: u64) needs { file_explorer.browser.Folders } {
+    if s.deep_at(path) is .Some(_) { return }
+    if !s.columns.open(path, [], now) { return }
+    let ticket = file_explorer.browser.Folders.look(.Folder(path.clone()), s.order)
+    s.deep.push(Deep { path: path.clone(), listing: file_explorer.browser.Listing.new(ticket) })
+}
+/// Whether it was for one of the columns behind the first.
+fn State.hear_deep(mut s: State, h: file_explorer.browser.Heard, now: u64) -> bool {
+    for i in 0..s.deep.len() {
+        if !s.deep[i].listing.hear(h) { continue }
+        if h.event is .Went(to) {
+            // The row that it was opened from has another name now, and brings the column back when it is chosen.
+            s.columns.choose(to, now)
+            return true
+        }
+        let ids = paths_of(s.deep[i].listing)
+        let _ = s.columns.open(s.deep[i].path, move ids, now)
+        return true
+    }
+    false
+}
+
+fn State.heed_columns(mut s: State, move out: kit.columns.Out, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
+    needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.Drags } {
+    match move out {
+        .Chose => {
+            s.coming = []
+            s.renames_coming = false
+            s.chose_in_column(cmds.now())
+        }
+        // A folder is open already.
+        .Opened(path) => if !s.opens(path) { return s.open([move path], mut cmds) }
+        .Menu { row, .. } => s.open_menu(row is .Some(_), mut cmds)
+        .Typed { id, name } => {
+            let problem = s.name_problem(id, name)
+            s.columns.set_problem(problem)
+        }
+        .Edited { id, name } => s.rename(id, name, mut cmds)
+        .Carry(m) => s.hold(move m, mut cmds)
+        .Dropped(place) => {
+            let into = match move place { .On(path) => path, .In(column) => column }
+            s.land(s.is_folder(into))
+        }
+        .Sprung(path) => s.open_column(path, cmds.now())
+        .Resized => {}
+    }
+    []
+}
+/// Moves what was dragged, but for what is there already.
+fn State.move_into(mut s: State, items: Vec<str>, into: str) needs { file_explorer.browser.Jobs } {
+    let far = [path.clone() for path in items if file_explorer.browser.folder_of(path) != into && path != into]
+    if far.is_empty() { return }
+    s.begin(.Move { items: far.clone(), into: into.clone() }, "Move of ${named(far)}", .Nothing)
+}

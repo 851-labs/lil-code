@@ -11,13 +11,13 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Show, Begin, Tip(kit.TipMsg), Window(client.demo.Msg) }
+pub enum Msg { Show, Begin, Tip(kit.TipMsg), Window(chat.window.screens.demo.Msg) }
 
 pub struct State {
     variant: u64
-    welcome: client.setup.Welcome = client.setup.Welcome.new()
+    welcome: chat.window.screens.setup.Welcome = chat.window.screens.setup.Welcome.new()
     /// What takes the place of the welcome.
-    demo: client.demo.Demo
+    demo: chat.window.screens.demo.Demo
     /// The welcome is on screen.
     greets: bool
     /// The new window's editor gets the keyboard as soon as it is there.
@@ -27,18 +27,18 @@ pub struct State {
 
 pub fn start(variant: u64) -> State {
     let history = variant == 2
-    let data = client.samples.example(client.samples.Start { first_run: !history, sample_history: history })
-    let demo = client.demo.Demo.of(move data)
-    demo.window.frame = client.window.Frame.on_page()
+    let data = chat.samples.example(chat.samples.Start { first_run: !history, sample_history: history })
+    let demo = chat.window.screens.demo.Demo.of(move data)
+    demo.window.frame = chat.window.screens.Frame.on_page()
     State { variant, demo: move demo, greets: variant == 0 }
 }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
     pixelbook.Example {
         // The history keeps its sidebar even between both of Pixelbook's.
-        min_w: if s.variant == 2 { 760.0 } else { client.setup.WELCOME_SIZE.w }
+        min_w: if s.variant == 2 { 760.0 } else { chat.window.screens.setup.WELCOME_SIZE.w }
         height: .Is(TALL), resettable: true
-        size: if s.greets { .Some(client.setup.WELCOME_SIZE) } else { .None }
+        size: if s.greets { .Some(chat.window.screens.setup.WELCOME_SIZE) } else { .None }
         first: if s.greets { .Some(.Show) } else { .None }
         note: if s.variant == 2 {
             "Switch between Codex and Claude Code in the sidebar. Each conversation keeps its own draft."
@@ -52,17 +52,17 @@ const TALL: f32 = 540.0
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     if s.greets {
-        client.setup.welcome(mut v, "welcome", s.welcome, area, p, .Begin)
-        let start = client.setup.welcome_start(v.scope_id(), "welcome")
+        chat.window.screens.setup.welcome(mut v, "welcome", s.welcome, area, p, .Begin)
+        let start = chat.window.screens.setup.welcome_start(v.scope_id(), "welcome")
         kit.tip_for(mut v, start, s.tips, "Get Started") { move m => .Tip(move m) }
-        client.chrome.lights(mut v, p, 9.0)
+        chat.chrome.lights(mut v, p, 9.0)
         return
     }
     // The composer of a new conversation, with 16 points around it.
     kit.place_styled(
         mut v, "editor", ui.Rect.new(0.0, TALL / 2.0 - 51.0, area.w, 136.0), ui.Style { blocks_input: false }
     ) { mut _v => }
-    v.scope("window", |move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut v =>
+    v.scope("window", |move m: chat.window.screens.demo.Msg| -> Msg { .Window(move m) }) { mut v =>
         s.demo.draw(p, area.w, area.h, mut v)
     }
 }
@@ -72,7 +72,9 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
         return
     }
-    v.scope("window", |move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut v => s.demo.draw_over(p, mut v) }
+    v.scope(
+        "window", |move m: chat.window.screens.demo.Msg| -> Msg { .Window(move m) }
+    ) { mut v => s.demo.draw_over(p, mut v) }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
@@ -85,7 +87,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
         }
         .Tip(m) => s.tips.on(move m, mut c) { move m => .Tip(move m) }
         .Window(m) => {
-            let out = c.scope(|move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut c =>
+            let out = c.scope(|move m: chat.window.screens.demo.Msg| -> Msg { .Window(move m) }) { mut c =>
                 s.demo.on(move m, mut c)
             }
             match out {
@@ -97,7 +99,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
             if s.demo.driver.take_news() is .Some(words) { host.report(words) }
             if s.wants && !s.demo.window.composer.focus_id().is_none() {
                 s.wants = false
-                c.scope(|move m: client.window.Msg| -> Msg { .Window(.Window(move m)) }) { mut c =>
+                c.scope(|move m: chat.window.screens.Msg| -> Msg { .Window(.Window(move m)) }) { mut c =>
                     s.demo.window.focus(mut c)
                 }
                 // It can sit just below the fold on a short page.

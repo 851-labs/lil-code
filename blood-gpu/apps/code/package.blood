@@ -6,10 +6,10 @@ Package {
         Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }
         Dep { name: "replay", allow_ffi: true }, Dep { name: "text" }, Dep { name: "core" }
         Dep { name: "tree_icons", allow_ffi: true }, Dep { name: "interface_icons", allow_ffi: true }
-        Dep { name: "model.project" }, Dep { name: "model.settings" }, Dep { name: "disk", allow_ffi: true, caps: [.Env, .Fs] }
-        Dep { name: "live.project", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
-        Dep { name: "live.settings", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
-        Dep { name: "connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "code.project" }, Dep { name: "settings" }, Dep { name: "disk", allow_ffi: true, caps: [.Env, .Fs] }
+        Dep { name: "code.project.live", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler] }
+        Dep { name: "settings.files", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler] }
+        Dep { name: "worker", caps: [.Clock] }
     ]
     test_deps: [Dep { name: "verify", source: .Blood }]
     ffi: Ffi {

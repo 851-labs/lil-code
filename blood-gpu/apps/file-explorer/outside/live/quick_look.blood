@@ -1,0 +1,51 @@
+/// Quick Look of macOS, for the thread that has the windows. The panel itself is the Mac's, so there is nothing to
+/// lend. The app's loop wakes up when there is news.
+namespace file_explorer.outside.live
+
+pub extern service Panel {
+    /// Notes a file for the next call. Without a place `w` is 0.
+    fn add(path: [u8], x: f32, y: f32, w: f32, h: f32) = "outside_preview_add"
+    /// Opens on the files noted, and gives its ticket.
+    fn show(at: u64) -> u64 = "outside_preview_show"
+    fn turn(ticket: u64, at: u64) = "outside_preview_turn"
+    fn close(ticket: u64) = "outside_preview_close"
+    /// Takes the oldest news: its ticket, one of `NEWS_*`, and a number. Returns whether there was any.
+    fn next(mut out: [u64]) -> u64 = "outside_preview_next"
+}
+priv const NEWS_TURNED: u64 = 1
+priv const NEWS_PRESSED: u64 = 2
+
+pub layer Mac: file_explorer.outside.QuickLook needs { Panel } {
+    fn show(files: Vec<file_explorer.outside.Shown>, at: u64) -> core.Ticket {
+        note(files)
+        core.Ticket.new(Panel.show(at))
+    }
+    fn turn(ticket: core.Ticket, files: Vec<file_explorer.outside.Shown>, at: u64) {
+        note(files)
+        Panel.turn(ticket.number, at)
+    }
+    fn close(ticket: core.Ticket) { Panel.close(ticket.number) }
+    fn take() -> Vec<file_explorer.outside.Looked> {
+        let all: Vec<file_explorer.outside.Looked> = []
+        let news: [u64; 3] = [0; 3]
+        while Panel.next(mut news) != 0 {
+            all.push(
+                file_explorer.outside.Looked { ticket: core.Ticket.new(news[0]), event: event_of(news[1], news[2]) }
+            )
+        }
+        all
+    }
+}
+priv fn note(files: [file_explorer.outside.Shown]) needs { Panel } {
+    for f in files {
+        let r = f.from ?? file_explorer.outside.Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+        Panel.add(std.bytes.of_str(f.path).view_of(), r.x, r.y, r.w, r.h)
+    }
+}
+priv fn event_of(what: u64, number: u64) -> file_explorer.outside.LookEvent {
+    match what {
+        NEWS_TURNED => .Turned(number)
+        NEWS_PRESSED => .Pressed(match number { 0 => .Left, 1 => .Right, 2 => .Up, _ => .Down })
+        _ => .Ended
+    }
+}

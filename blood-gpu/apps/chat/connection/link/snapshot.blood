@@ -1,0 +1,77 @@
+/// Everything this app knows of its server. Windows share one snapshot and each shows
+/// its part of it.
+namespace chat.connection.link
+
+@derive(Eq, Show)
+pub enum Phase {
+    Connecting
+    Ready
+    /// Shown as last read while the connection is tried again.
+    Retrying { failure: chat.connection.service.Failure }
+    /// The server refused this app's token.
+    Denied
+    /// The server couldn't be started or used.
+    Failed { failure: chat.connection.service.Failure }
+}
+
+pub struct Snapshot {
+    /// Orders the snapshots of one connection.
+    pub generation: u64 = 0
+    /// The last read of the lists and the sidebar. Changes since then are in them as well.
+    pub pass: u64 = 0
+    pub phase: Phase = Phase.Connecting
+    pub device_id: str = ""
+    pub client_id: str = ""
+    /// Commands the running server offers as this build knows them.
+    pub commands: Set<chat.connection.sync.Command> = Set.new()
+    pub projects: Vec<chat.protocol.Project> = []
+    /// What this app set up itself.
+    pub known: chat.connection.service.Known = chat.connection.service.Known {}
+    pub accounts: Vec<chat.protocol.Account> = []
+    pub agents: Vec<chat.protocol.Agent> = []
+    pub threads: Vec<chat.protocol.Thread> = []
+    pub sidebar: chat.protocol.Sidebar = chat.protocol.Sidebar {
+        group_by: "none", pinned_thread_ids: [], sections: []
+    }
+    /// The conversations that are open in a window.
+    pub transcripts: Map<chat.ids.ThreadId, chat.protocol.History> = Map.new()
+    /// The changed files of those that `Link.review` named and that have a review.
+    pub changes: Map<chat.ids.ThreadId, chat.connection.sync.PatchRecord> = Map.new()
+    /// The branches of each project that a window shows.
+    pub branches: Map<chat.ids.ProjectId, Vec<str>> = Map.new()
+}
+/// What the windows show. Only this is read in full.
+struct Shown { threads: Vec<chat.ids.ThreadId> = [], projects: Vec<chat.ids.ProjectId> = [] }
+
+pub fn Snapshot.thread(w: Snapshot, id: chat.ids.ThreadId) -> Option<view chat.protocol.Thread> {
+    if w.threads.find_index({ t => t.thread_id == id }) is .Some(i) { w.threads.get_view(i) } else { .None }
+}
+fn Snapshot.account(w: Snapshot, id: chat.ids.AccountId) -> Option<view chat.protocol.Account> {
+    if w.accounts.find_index({ a => a.account_id == id }) is .Some(i) { w.accounts.get_view(i) } else { .None }
+}
+fn Snapshot.project(w: Snapshot, id: chat.ids.ProjectId) -> Option<view chat.protocol.Project> {
+    if w.projects.find_index({ p => p.project_id == id }) is .Some(i) { w.projects.get_view(i) } else { .None }
+}
+/// Trusted by the server, and still the folder that was added.
+fn Snapshot.can_use(w: Snapshot, p: chat.protocol.Project) -> bool {
+    p.trusted && !(w.folder(p.project_id) is .Some(f) && !f.is_current)
+}
+fn Snapshot.folder(w: Snapshot, project: chat.ids.ProjectId) -> Option<view chat.connection.service.KnownFolder> {
+    if w.known.folders.find_index({ f => f.project == project }) is .Some(i) {
+        w.known.folders.get_view(i)
+    } else {
+        .None
+    }
+}
+/// Which folder a project was when it was added. Empty for one that this app didn't add.
+fn Snapshot.binding(w: Snapshot, project: Option<chat.ids.ProjectId>) -> str {
+    if project is .Some(id) && w.folder(id) is .Some(f) { f.binding.clone() } else { "" }
+}
+
+/// What a waiting turn wants to know.
+pub fn Snapshot.question(w: Snapshot, id: chat.ids.ThreadId) -> Option<chat.protocol.Question> {
+    let page = w.transcripts.get_view(id) ?? return .None
+    if page.asks() { page.question.clone() } else { .None }
+}
+
+pub fn Snapshot.offers(w: Snapshot, command: chat.connection.sync.Command) -> bool { w.commands.contains(command) }

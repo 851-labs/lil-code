@@ -5,7 +5,7 @@ Package {
     caps: [.Clock, .Env, .Fs, .Process, .Stdio]
     deps: [
         Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }, Dep { name: "block", allow_ffi: true }
-        Dep { name: "replay", allow_ffi: true }, Dep { name: "model.git" }, Dep { name: "client.git", allow_ffi: true }
+        Dep { name: "replay", allow_ffi: true }, Dep { name: "git.repository" }, Dep { name: "git.repository.screens", allow_ffi: true }
     ]
     ffi: Ffi { symbols: [] }
 }

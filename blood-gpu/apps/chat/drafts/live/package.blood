@@ -1,0 +1,10 @@
+/// The unsent messages of all windows on disk, and the one task that reads and writes them.
+Package {
+    name: "chat.drafts.live"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "chat.connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "worker", caps: [.Clock] }, Dep { name: "private_files", caps: [.Fs] }
+        Dep { name: "core" }, Dep { name: "chat.ids" }, Dep { name: "chat.drafts" }
+    ]
+}

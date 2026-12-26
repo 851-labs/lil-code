@@ -1,0 +1,67 @@
+/// The task that keeps the drafts, under a clock and a scheduler that the test owns.
+namespace chat.drafts.live
+
+priv fn nowhere() -> DraftScope { DraftScope { device: "d", client: "c" } }
+
+/// Runs `play` with a line that is served in the background, then cancels that task and closes the line. A `Line` would
+/// need the native engine, whose clock is the real one.
+priv fn rehearse<T: std.Portable>(seed: u64, play: |mut worker.Near<Asked, Heard>| -> T) -> T needs {
+    std.sys.Fs, std.sys.Random, std.sys.Clock, worker.Wake, std.tasks.Tasks
+} {
+    std.tasks.fiber_seed(seed)
+    let (near, way) = worker.open_line<Asked, Heard>()
+    let played = scope {
+        let work = fork { serve(way, "/app") }
+        defer std.tasks.Task.cancel(move work)
+        play(mut near)
+    }
+    worker.Near.let_go<Asked, Heard>(move near)
+    worker.end_way<Asked, Heard>(move way)
+    played
+}
+
+priv fn save_and_quit(mut l: worker.Near<Asked, Heard>) -> (bool, Vec<Heard>) needs { std.sys.Clock } {
+    for i in 0..5 {
+        let window = chat.drafts.SavedWindow { id: "w", fresh: chat.drafts.SavedDraft { text: "draft $i" } }
+        l.send(Asked { ticket: .new(20 + i), job: .Save { scope: nowhere(), window } })
+    }
+    let until = worker.clock_millis() + worker.LAST_SAVES_MS
+    let settled = l.settle(until, { round => last(round) })
+    (settled, l.take_if({ _ => true }))
+}
+test "quitting keeps every draft" (seed: u64) {
+    provide { chat.connection.link.Rehearsal } {
+        let (settled, heard) = rehearse<(bool, Vec<Heard>)>(seed) { l => save_and_quit(mut l) }
+        assert settled
+        for i in 0..5 {
+            assert heard.view_of().any({ h => h.ticket == .new(20 + i) && h.news is .Saved { ok: true } })
+        }
+        let (order, reader) = (DraftOrder.new(), chat.connection.WindowId.new(1))
+        order.read(reader, nowhere())
+        let now = order.arrive(reader, load_drafts("/app/drafts", nowhere())) ?? fail NotFound {}
+        assert now.windows[0].fresh.text == "draft 4"
+    }
+}
+
+/// A system that has no random bytes to give.
+layer NoRandom: std.sys.Random {
+    fn bytes(n: u64) -> Vec<u8> fails { std.os.Errno } { fail std.os.Errno { code: 5 } }
+}
+/// The request sessions of two windows that ask for their drafts, one after the other.
+priv fn load_twice(l: worker.Near<Asked, Heard>) -> Vec<str> needs { std.tasks.Tasks } {
+    for i in 1..3 {
+        l.send(Asked { ticket: .new(i), job: .Load(nowhere()) })
+        chat.connection.link.after(10)
+    }
+    let sessions: Vec<str> = []
+    for h in l.take_if({ _ => true }) { if h.news is .Loaded(drafts) { sessions.push(drafts.session.clone()) } }
+    sessions
+}
+test "a window gets its drafts, and request IDs of its own, even without random bytes" (seed: u64) {
+    provide {
+        std.tasks.Tasks.Deterministic, std.tasks.SimClock, std.sys.MemFs, NoRandom, worker.Wake.Silent
+    } {
+        let sessions = rehearse<Vec<str>>(seed) { l => load_twice(l) }
+        assert sessions.len() == 2 && !sessions[0].is_empty() && sessions[0] != sessions[1]
+    }
+}

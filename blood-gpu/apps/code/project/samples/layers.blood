@@ -1,0 +1,416 @@
+/// Projects without a disk. The caller keeps the world between calls, as with `chat.files.samples.FilesMock`.
+namespace code.project.samples
+
+/// What is at a path of the mock's disk. A folder is also there if something is in it.
+@derive(Eq) pub enum Item {
+    Folder
+    Text(str)
+    Picture { width: u32, height: u32 }
+    /// Can't be read, for this reason.
+    Broken(code.project.Fault)
+    Link(code.project.Target)
+}
+pub struct ProjectWorld {
+    /// Every folder that can be opened, by its full path.
+    pub roots: Vec<str> = []
+    /// What is in the project, whichever is open.
+    priv items: Vec<(str, Item)> = []
+    priv recents: Vec<str> = []
+    priv project: Option<str> = .None
+    /// The files that were read and not let go.
+    priv held: Vec<str> = []
+    priv listed: Vec<str> = []
+    /// The next saves fail for this reason.
+    pub refuses: Option<code.project.Fault> = .None
+    /// The next `rename`, `make`, `trash` and `restore` fail for this one.
+    pub holds: Option<code.project.Fault> = .None
+    /// What was shown in the Finder.
+    pub revealed: Vec<str> = []
+    /// What went to the Trash: the ticket, the path, and everything at and below it.
+    priv trashed: Vec<(core.Ticket, str, Vec<(str, Item)>)> = []
+    priv made: u64 = 0
+    priv coming: Vec<code.project.Heard> = []
+}
+pub fn ProjectWorld.new(root: str, move items: Vec<(str, Item)>) -> ProjectWorld {
+    ProjectWorld { roots: [root.clone()], items: move items }
+}
+/// A small project at `/Projects/lamp` with one of everything, and a recent folder that is gone.
+pub fn ProjectWorld.sample() -> ProjectWorld {
+    let w = ProjectWorld.new("/Projects/lamp", [
+        ("README.md", .Text("# Lamp\n\nTurns the light on and off.\n")), (".gitignore", .Text("build\n"))
+        ("src/main.rs", .Text("mod lamp;\n\nfn main() {\n    lamp::toggle();\n}\n"))
+        ("src/lamp/mod.rs", .Text("pub fn toggle() {\n    println!(\"on\");\n}\n"))
+        ("src/shade/mod.rs", .Text("pub const COLOR: &str = \"amber\";\n"))
+        ("assets/lamp.png", .Picture { width: 640, height: 400 }), ("assets/lamp.bin", .Broken(.Binary))
+        ("assets/log.txt", .Broken(.TooLarge)), ("assets/secret.txt", .Broken(.NoPermission))
+        ("shared", .Link(.Outside))
+    ])
+    w.remember(["/Projects/lamp", "/Projects/gone"])
+    move w
+}
+/// As if the person had opened these before.
+pub fn ProjectWorld.remember(mut w: ProjectWorld, roots: [str]) { w.recents = roots.to_vec() }
+
+/// Another program writes a file, or makes one.
+pub fn ProjectWorld.write(mut w: ProjectWorld, path: str, words: str) {
+    let is_new = w.find(path) is .None
+    w.put(path, .Text(words.clone()))
+    w.tell(path, is_new)
+}
+/// The same with an image.
+pub fn ProjectWorld.paint(mut w: ProjectWorld, path: str, width: u32, height: u32) {
+    let is_new = w.find(path) is .None
+    w.put(path, .Picture { width, height })
+    w.tell(path, is_new)
+}
+/// Another program deletes a file.
+pub fn ProjectWorld.remove(mut w: ProjectWorld, path: str) {
+    let _ = w.lift(path)
+    w.tell(path, true)
+}
+/// Another program empties the Trash.
+pub fn ProjectWorld.empty_trash(mut w: ProjectWorld) { w.trashed = [] }
+/// Whether there is a file or a folder.
+pub fn ProjectWorld.has(w: ProjectWorld, path: str) -> bool { w.find(path) is .Some(_) || w.is_folder(path) }
+/// Another program gives something another path.
+pub fn ProjectWorld.carry(mut w: ProjectWorld, from: str, to: str) {
+    if !w.has(from) || w.has(to) { return }
+    for (path, item) in w.lift(from) { w.put(code.project.moved(path, from, to) ?? path.clone(), item.clone()) }
+    w.tell(from, true)
+    w.tell(to, true)
+}
+/// Takes out what is at `path` and below it. The folder around it stays, also when it is empty now.
+priv fn ProjectWorld.lift(mut w: ProjectWorld, path: str) -> Vec<(str, Item)> {
+    let out = [(at.clone(), item.clone()) for (at, item) in w.items if code.project.is_in(at, path)]
+    w.items.retain({ item => !code.project.is_in(item.0, path) })
+    let around = code.project.folder_of(path)
+    if !out.is_empty() && !around.is_empty() && !w.is_folder(around) { w.items.push((around, .Folder)) }
+    out
+}
+/// Why nothing can be made at `path`. `own` is what moves there.
+priv fn ProjectWorld.taken(w: ProjectWorld, path: str, own: str) -> Option<code.project.Fault> {
+    if w.fault(path) is .Some(why) { return .Some(why) }
+    let around = code.project.folder_of(path)
+    if !w.is_folder(around) { return .Some(if w.find(around) is .None { .Missing } else { .WrongKind }) }
+    // The disk of a Mac doesn't tell capitals apart.
+    let low = std.text.lower(path)
+    let twin = w.items.any({ item =>
+        code.project.is_in(std.text.lower(item.0), low) && !(!own.is_empty() && code.project.is_in(item.0, own))
+    })
+    if twin { .Some(.Exists) } else if !own.is_empty() && path.starts_with("$own/") { .Some(.Other) } else { w.holds }
+}
+priv fn ProjectWorld.place(w: ProjectWorld, root: str, path: str) -> Option<code.project.Fault> {
+    if w.project != .Some(root.clone()) || path.is_empty() { return .Some(.Outside) }
+    if w.fault(path) is .Some(why) { return .Some(why) }
+    if w.has(path) { .None } else { .Some(.Missing) }
+}
+priv fn ProjectWorld.rename(mut w: ProjectWorld, root: str, from: str, to: str) -> core.Ticket {
+    let why = w.place(root, from)
+    if why is .None { why = if to.is_empty() { .Some(.Outside) } else { w.taken(to, from) } }
+    if why is .Some(why) { return w.answer(.Failed { path: from.clone(), why }) }
+    for (path, item) in w.lift(from) { w.put(code.project.moved(path, from, to) ?? path.clone(), item.clone()) }
+    w.held = [code.project.moved(path, from, to) ?? path.clone() for path in w.held]
+    w.listed = [code.project.moved(path, from, to) ?? path.clone() for path in w.listed]
+    let ticket = w.answer(.Moved { from: from.clone(), to: to.clone() })
+    w.tell_folders([code.project.folder_of(from), code.project.folder_of(to)])
+    ticket
+}
+priv fn ProjectWorld.make(mut w: ProjectWorld, root: str, path: str, what: code.project.New) -> core.Ticket {
+    let top = path.clone()
+    while !w.has(code.project.folder_of(top)) { top = code.project.folder_of(top) }
+    let why: Option<code.project.Fault> = if w.project != .Some(root.clone()) || path.is_empty() { .Some(.Outside) }
+        else { w.taken(top, "") }
+    if why is .Some(why) { return w.answer(.Failed { path: path.clone(), why }) }
+    w.put(path, match what { .File => .Text(""), .Folder => .Folder })
+    let around = code.project.folder_of(top)
+    let ticket = w.answer(.Made { path: path.clone(), what, top })
+    w.tell_folders([around])
+    ticket
+}
+priv fn ProjectWorld.trash(mut w: ProjectWorld, root: str, path: str) -> core.Ticket {
+    let why: Option<code.project.Fault> = if w.place(root, path) is .Some(why) { .Some(why) } else { w.holds }
+    if why is .Some(why) { return w.answer(.Failed { path: path.clone(), why }) }
+    let items = w.lift(path)
+    w.held.retain({ p => !code.project.is_in(p, path) })
+    w.listed.retain({ p => !code.project.is_in(p, path) })
+    let ticket = w.answer(.Trashed { path: path.clone() })
+    w.trashed.push((ticket, path.clone(), items))
+    w.tell_folders([code.project.folder_of(path)])
+    ticket
+}
+priv fn ProjectWorld.restore(mut w: ProjectWorld, root: str, trashed: core.Ticket) -> core.Ticket {
+    let found = w.trashed.find_index({ t => t.0 == trashed })
+    let path = match found { .Some(i) => w.trashed[i].1.clone(), .None => "" }
+    let why: Option<code.project.Fault> = if w.project != .Some(root.clone()) { .Some(.Outside) }
+        else if found is .None { .Some(.Missing) } else { w.taken(path, "") }
+    if why is .Some(why) { return w.answer(.Failed { path, why }) }
+    let items = match found { .Some(i) => w.trashed[i].2.clone(), .None => [] }
+    for (at, item) in items { w.put(at, item.clone()) }
+    w.trashed.retain({ t => t.0 != trashed })
+    let ticket = w.answer(.Restored { path: path.clone() })
+    w.tell_folders([code.project.folder_of(path)])
+    ticket
+}
+priv fn ProjectWorld.tell_folders(mut w: ProjectWorld, all: Vec<str>) {
+    let folders: Vec<str> = []
+    for f in all { if w.listed.contains(f) && !folders.contains(f) { folders.push(f.clone()) } }
+    if folders.is_empty() { return }
+    w.coming.push(code.project.Heard { event: .Changed { folders: move folders, files: [] } })
+}
+/// The text of a file as it is on the mock's disk.
+pub fn ProjectWorld.text(w: ProjectWorld, path: str) -> Option<str> {
+    match w.find(path) { .Some(.Text(words)) => .Some(words.clone()), _ => .None }
+}
+priv fn ProjectWorld.tell(mut w: ProjectWorld, path: str, moved: bool) {
+    if w.project is .None { return }
+    let folders: Vec<str> = if moved && w.listed.contains(code.project.folder_of(path)) {
+        [code.project.folder_of(path)]
+    } else { [] }
+    let files: Vec<str> = if w.held.contains(path) { [path.clone()] } else { [] }
+    if folders.is_empty() && files.is_empty() { return }
+    w.coming.push(code.project.Heard { event: .Changed { folders: move folders, files: move files } })
+}
+priv fn ProjectWorld.find(w: ProjectWorld, path: str) -> Option<Item> {
+    for (at, item) in w.items { if at == path { return .Some(item.clone()) } }
+    .None
+}
+priv fn ProjectWorld.put(mut w: ProjectWorld, path: str, move item: Item) {
+    w.items.retain({ old => old.0 != path })
+    w.items.push((path.clone(), move item))
+}
+priv fn ProjectWorld.is_folder(w: ProjectWorld, path: str) -> bool {
+    path.is_empty() || w.items.any({ item => item.0.starts_with("$path/") || item.0 == path && item.1 is .Folder })
+}
+priv fn ProjectWorld.ticket(mut w: ProjectWorld) -> core.Ticket {
+    w.made += 1
+    core.Ticket.new(w.made)
+}
+priv fn ProjectWorld.answer(mut w: ProjectWorld, move event: code.project.Event) -> core.Ticket {
+    let ticket = w.ticket()
+    w.coming.push(code.project.Heard { ticket: .Some(ticket), event: move event })
+    ticket
+}
+
+priv fn ProjectWorld.entries_of(w: ProjectWorld, folder: str) -> code.project.Event {
+    if w.fault(folder) is .Some(why) { return .Failed { path: folder.clone(), why } }
+    if !w.is_folder(folder) {
+        let why: code.project.Fault = if w.find(folder) is .None { .Missing } else { .WrongKind }
+        return .Failed { path: folder.clone(), why }
+    }
+    let before = if folder.is_empty() { "" } else { "$folder/" }
+    let entries: Vec<code.project.Entry> = []
+    for (path, item) in w.items {
+        if !path.starts_with(before) || path == before { continue }
+        let rest = path[before.len()..path.len()].clone()
+        let (name, kind): (str, code.project.Kind) = match try rest.find("/") {
+            .Ok(at) => (rest[0..at].clone(), .Folder)
+            .Err(_) => (rest.clone(), match item { .Link(to) => .Link(to), .Folder => .Folder, _ => .File })
+        }
+        if code.project.is_left_out(name) || entries.any({ e => e.name == name }) { continue }
+        entries.push(code.project.Entry { name: move name, kind })
+    }
+    code.project.sort(mut entries)
+    .Listed { folder: folder.clone(), entries: move entries }
+}
+priv fn ProjectWorld.fault(w: ProjectWorld, path: str) -> Option<code.project.Fault> {
+    if w.project is .None { return .Some(.Missing) }
+    if code.project.is_inside(path) { .None } else { .Some(.Outside) }
+}
+priv fn ProjectWorld.words(w: ProjectWorld, path: str) -> Result<str, code.project.Fault> {
+    if w.fault(path) is .Some(why) { return .Err(why) }
+    if w.is_folder(path) { return .Err(.WrongKind) }
+    match w.find(path) {
+        .Some(.Text(words)) => .Ok(words.clone())
+        .Some(.Picture { .. }) => .Err(.Binary)
+        .Some(.Broken(why)) => .Err(why)
+        .Some(.Link(to)) => .Err(match to { .Outside => .Outside, .Folder => .WrongKind, _ => .Missing })
+        .Some(.Folder) => .Err(.WrongKind)
+        .None => .Err(.Missing)
+    }
+}
+priv fn ProjectWorld.recent(w: ProjectWorld) -> code.project.Event {
+    .Recents([
+        code.project.Recent {
+            root: root.clone(), name: code.project.name_of(root), missing: !w.roots.contains(root)
+        } for root in w.recents
+    ])
+}
+/// Two texts of one length can only share a stamp by a rare accident.
+priv fn stamp_of(words: str) -> code.project.Stamp {
+    let bytes: [u8] = words
+    let high: u64 = 7
+    let low: u64 = 11
+    for b in bytes {
+        high = (high * 31 + b.to_u64()) % 4_294_967_291
+        low = (low * 131 + b.to_u64()) % 4_294_967_279
+    }
+    code.project.Stamp.new(bytes.len(), high, low)
+}
+
+/// It answers at once, in the order of the questions.
+pub layer ProjectMock(held: view Mutex<ProjectWorld>): code.project.Service {
+    fn open(root: str) -> core.Ticket {
+        held.with { mut w =>
+            if !w.roots.contains(root) { return w.answer(.Failed { path: root.clone(), why: .Missing }) }
+            w.project = .Some(root.clone())
+            w.held = []
+            w.listed = []
+            w.recents.retain({ r => r != root })
+            let all: Vec<str> = [root.clone()]
+            for r in w.recents { if all.len() < code.project.RECENTS { all.push(r.clone()) } }
+            w.recents = move all
+            w.answer(.Opened(code.project.Project { root: root.clone(), name: code.project.name_of(root) }))
+        }
+    }
+    fn close() {
+        held.with { mut w =>
+            w.project = .None
+            w.held = []
+        }
+    }
+    fn list(folder: str) -> core.Ticket { 
+        held.with { mut w =>
+            if !w.listed.contains(folder) { w.listed.push(folder.clone()) }
+            w.answer(w.entries_of(folder))
+        }
+    }
+    fn read(path: str) -> core.Ticket {
+        held.with { mut w =>
+            if w.fault(path) is .None && w.find(path) is .Some(.Picture { width, height }) {
+                if !w.held.contains(path) { w.held.push(path.clone()) }
+                let stamp = stamp_of("$width by $height")
+                return w.answer(.Picture { path: path.clone(), width, height, stamp })
+            }
+            match w.words(path) {
+                .Err(why) => w.answer(.Failed { path: path.clone(), why })
+                .Ok(words) => {
+                    if !w.held.contains(path) { w.held.push(path.clone()) }
+                    let stamp = stamp_of(words)
+                    let contents = code.project.Contents { text: words.clone() }
+                    w.answer(.Read { path: path.clone(), contents: move contents, stamp })
+                }
+            }
+        }
+    }
+    fn let_go(path: str) { held.with { mut w => w.held.retain({ p => p != path }) } }
+    fn save(
+        root: str, path: str, contents: code.project.Contents, stamp: code.project.Stamp
+    ) -> core.Ticket {
+        held.with { mut w =>
+            if w.project != .Some(root.clone()) { return w.answer(.Failed { path: path.clone(), why: .Outside }) }
+            match w.words(path) {
+                .Err(why) => w.answer(.Failed { path: path.clone(), why })
+                .Ok(words) => {
+                    if stamp_of(words) != stamp { return w.answer(.Failed { path: path.clone(), why: .Changed }) }
+                    if w.refuses is .Some(why) { return w.answer(.Failed { path: path.clone(), why }) }
+                    w.put(path, .Text(contents.text.clone()))
+                    w.answer(.Saved { path: path.clone(), stamp: stamp_of(contents.text) })
+                }
+            }
+        }
+    }
+    fn create(root: str, path: str, contents: code.project.Contents) -> core.Ticket {
+        held.with { mut w =>
+            if w.project != .Some(root.clone()) { return w.answer(.Failed { path: path.clone(), why: .Outside }) }
+            let why: Option<code.project.Fault> = if w.fault(path) is .Some(why) { .Some(why) }
+                else if w.find(path) is .Some(_) || w.is_folder(path) { .Some(.Changed) }
+                else if !w.is_folder(code.project.folder_of(path)) { .Some(.Missing) }
+                else { w.refuses }
+            if why is .Some(why) { return w.answer(.Failed { path: path.clone(), why }) }
+            w.put(path, .Text(contents.text.clone()))
+            if !w.held.contains(path) { w.held.push(path.clone()) }
+            w.answer(.Saved { path: path.clone(), stamp: stamp_of(contents.text) })
+        }
+    }
+    fn rename(root: str, from: str, to: str) -> core.Ticket { held.with { mut w => w.rename(root, from, to) } }
+    fn make(root: str, path: str, what: code.project.New) -> core.Ticket {
+        held.with { mut w => w.make(root, path, what) }
+    }
+    fn trash(root: str, path: str) -> core.Ticket { held.with { mut w => w.trash(root, path) } }
+    fn restore(root: str, trashed: core.Ticket) -> core.Ticket { held.with { mut w => w.restore(root, trashed) } }
+    fn reveal(root: str, path: str) {
+        held.with { mut w => if path.is_empty() || w.place(root, path) is .None { w.revealed.push(path.clone()) } }
+    }
+    fn names() -> core.Ticket {
+        held.with { mut w =>
+            if w.project is .None { return w.answer(.Failed { path: "", why: .Missing }) }
+            let files = [
+                path.clone() for (path, item) in w.items
+                if (item is .Text(_) | .Picture { .. } | .Broken(_))
+                    && !path.split("/").any({ part => code.project.is_left_out(part) })
+            ]
+            files.sort()
+            w.answer(.Names { files: move files, more: false })
+        }
+    }
+    fn recents() -> core.Ticket { held.with { mut w => w.answer(w.recent()) } }
+    fn forget(root: str) -> core.Ticket {
+        held.with { mut w =>
+            w.recents.retain({ r => r != root })
+            w.answer(w.recent())
+        }
+    }
+    fn take() -> Vec<code.project.Heard> { held.with { mut w => std.mem.replace(mut w.coming, []) } }
+}
+
+/// One call, as a test wants to see it.
+@derive(Eq) pub enum Call {
+    Open(str), Close, List(str), Read(str), LetGo(str)
+    Save { root: str, path: str, text: str, stamp: code.project.Stamp }
+    Create { root: str, path: str, text: str }
+    Rename { root: str, from: str, to: str }
+    Make { root: str, path: str, what: code.project.New }
+    Trash { root: str, path: str }, Restore { root: str, trashed: core.Ticket }, Reveal { root: str, path: str }
+    Names, Recents, Forget(str)
+}
+pub struct ProjectNotes {
+    pub calls: Vec<Call> = []
+    /// What `take` gives next.
+    pub coming: Vec<code.project.Heard> = []
+    priv made: u64 = 0
+}
+pub fn ProjectNotes.new() -> ProjectNotes { ProjectNotes {} }
+priv fn ProjectNotes.note(mut n: ProjectNotes, move call: Call) -> core.Ticket {
+    n.calls.push(move call)
+    n.made += 1
+    core.Ticket.new(n.made)
+}
+/// Notes each call and answers what the test puts in `coming`. The first ticket is 1.
+pub layer ProjectTest(held: view Mutex<ProjectNotes>): code.project.Service {
+    fn open(root: str) -> core.Ticket { held.with { mut n => n.note(.Open(root.clone())) } }
+    fn close() { held.with { mut n => n.calls.push(.Close) } }
+    fn list(folder: str) -> core.Ticket { held.with { mut n => n.note(.List(folder.clone())) } }
+    fn read(path: str) -> core.Ticket { held.with { mut n => n.note(.Read(path.clone())) } }
+    fn let_go(path: str) { held.with { mut n => n.calls.push(.LetGo(path.clone())) } }
+    fn save(
+        root: str, path: str, contents: code.project.Contents, stamp: code.project.Stamp
+    ) -> core.Ticket {
+        held.with { mut n =>
+            n.note(.Save { root: root.clone(), path: path.clone(), text: contents.text.clone(), stamp })
+        }
+    }
+    fn create(root: str, path: str, contents: code.project.Contents) -> core.Ticket {
+        held.with { mut n =>
+            n.note(.Create { root: root.clone(), path: path.clone(), text: contents.text.clone() })
+        }
+    }
+    fn rename(root: str, from: str, to: str) -> core.Ticket {
+        held.with { mut n => n.note(.Rename { root: root.clone(), from: from.clone(), to: to.clone() }) }
+    }
+    fn make(root: str, path: str, what: code.project.New) -> core.Ticket {
+        held.with { mut n => n.note(.Make { root: root.clone(), path: path.clone(), what }) }
+    }
+    fn trash(root: str, path: str) -> core.Ticket {
+        held.with { mut n => n.note(.Trash { root: root.clone(), path: path.clone() }) }
+    }
+    fn restore(root: str, trashed: core.Ticket) -> core.Ticket {
+        held.with { mut n => n.note(.Restore { root: root.clone(), trashed }) }
+    }
+    fn reveal(root: str, path: str) {
+        held.with { mut n => n.calls.push(.Reveal { root: root.clone(), path: path.clone() }) }
+    }
+    fn names() -> core.Ticket { held.with { mut n => n.note(.Names) } }
+    fn recents() -> core.Ticket { held.with { mut n => n.note(.Recents) } }
+    fn forget(root: str) -> core.Ticket { held.with { mut n => n.note(.Forget(root.clone())) } }
+    fn take() -> Vec<code.project.Heard> { held.with { mut n => std.mem.replace(mut n.coming, []) } }
+}

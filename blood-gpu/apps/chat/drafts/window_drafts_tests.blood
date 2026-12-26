@@ -1,0 +1,216 @@
+namespace chat.drafts
+
+priv fn editor(move value: SavedWindow) -> WindowDrafts {
+    WindowDrafts { value: move value, persistent: true }
+}
+/// The one save among `effects`, as its fresh text and whether it flushes.
+priv fn saving(effects: Vec<Wish>) -> str {
+    if effects.len() != 1 { return "${effects.len()} effects" }
+    match effects[0] {
+        .SaveSoon { revision } => "wait ${revision.number}"
+        .Save { window, flush } => if flush { "flush ${window.fresh.text}" } else { "save ${window.fresh.text}" }
+    }
+}
+
+test "an edit that isn't allowed keeps its text, and the access and place there were" {
+    let d = editor(SavedWindow {})
+    let worktree = Input { text: "Review", worktree: true, access: .Ask }
+    let everything = Grant { project: true, approvals: true }
+    for (input, grant) in [
+        (worktree.clone(), Grant { approvals: true })
+        (worktree.clone(), Grant { project: true })
+        (Input { text: "No access", worktree: true }, everything)
+    ] {
+        assert d.edit(input, .None, grant) == Edited.TextOnly
+        assert d.input(.None) == (SavedDraft { text: input.text.clone() })
+    }
+    assert d.edit(worktree, .None, everything) == Edited.Whole
+    d.select(.Some(.new("reply")))
+    let reply = Input { worktree: true, access: .Ask }
+    assert d.edit(reply, .Some(.new("reply")), everything) == Edited.Whole
+    d.select(.None)
+    // Access without text doesn't outlive its composer.
+    assert d.input(.Some(.new("reply"))).access == Access.None
+    assert d.input(.None).input() == worktree
+}
+
+test "a retry and a late receipt touch only the draft they belong to" {
+    let d = editor(SavedWindow { fresh: SavedDraft { text: "café", access: .ReadOnly } })
+    let .Some(first) = d.begin_submission(.None, "old", .None) else { fail NotFound {} }
+    d.write("café", .None)
+    let .Some(retry) = d.begin_submission(.None, "new", .None) else { fail NotFound {} }
+    assert retry == first
+    assert first.request is .Some(r) && r.model == "old"
+    // The same letters in other bytes are another message.
+    let next = Input { text: "cafe\u{301}", ..first.input() }
+    assert d.edit(next, .None, Grant { project: true }) == Edited.Whole
+    assert d.value.fresh.request.is_none()
+    assert !d.acknowledge(first, .None)
+    assert !d.reject_stale(first, .None)
+    assert d.value.fresh.text == next.text
+}
+
+test "a retry keeps the original turn and a conflict needs new consent" {
+    let threads: Map<str, SavedDraft> = Map.new()
+    threads.insert("t", SavedDraft { text: "Review", access: .Ask })
+    let d = editor(SavedWindow { selected: .Some(.new("t")), threads: move threads })
+    let .Some(original) = d.begin_submission(.Some(.new("t")), "ignored", .Some(.new("a"))) else { fail NotFound {} }
+    let .Some(retry) = d.begin_submission(.Some(.new("t")), "ignored", .Some(.new("b"))) else { fail NotFound {} }
+    assert original == retry
+    assert retry.request is .Some(r) && r.head_turn_id == Option.Some(chat.ids.TurnId.new("a")) && r.model == ""
+    assert d.reject_stale(original, .Some(.new("t")))
+    let review = d.input(.Some(.new("t")))
+    assert review == SavedDraft { text: "Review" }
+    let .Some(replacement) = d.begin_submission(.Some(.new("t")), "ignored", .Some(.new("b"))) else { fail NotFound {} }
+    assert replacement.request != original.request
+    d.select(.None)
+    d.write("Keep this", .None)
+    assert d.acknowledge(replacement, .Some(.new("t")))
+    assert !d.value.threads.contains("t")
+    assert d.value.fresh.text == "Keep this"
+}
+
+test "a flush waits for the save before it" {
+    let d = editor(SavedWindow {})
+    d.write("first", .None)
+    assert saving(d.save_soon()) == "wait 1"
+    assert saving(d.save_due(Revision { number: 1 })) == "save first"
+    d.write("last", .None)
+    assert d.flush().is_empty()
+    assert saving(d.saved(true)) == "flush last"
+    assert d.saved(true).is_empty()
+    assert !d.busy()
+}
+
+test "everything asked for during a save becomes one more save, which flushes if any of it did" {
+    let d = editor(SavedWindow {})
+    d.write("first", .None)
+    assert saving(d.save_due(Revision { number: 1 })) == "save first"
+    d.write("second", .None)
+    assert d.flush().is_empty()
+    d.write("third", .None)
+    assert d.save_due(Revision { number: 3 }).is_empty() && d.save_due(Revision { number: 3 }).is_empty()
+    assert saving(d.saved(true)) == "flush third"
+    assert d.saved(true).is_empty() && !d.busy()
+}
+
+test "an outdated wait saves nothing and samples never save" {
+    let d = editor(SavedWindow {})
+    d.write("a", .None)
+    d.write("ab", .None)
+    assert d.save_due(Revision { number: 1 }).is_empty()
+    assert saving(d.save_due(Revision { number: 2 })) == "save ab"
+    let sample = WindowDrafts {}
+    sample.write("a", .None)
+    assert sample.save_soon().is_empty() && sample.flush().is_empty()
+}
+
+test "the next save recovers from a failed one" {
+    let d = editor(SavedWindow {})
+    d.write("first", .None)
+    let _ = d.save_due(Revision { number: 1 })
+    let _ = d.saved(false)
+    assert d.problem
+    d.write("second", .None)
+    let _ = d.save_due(Revision { number: 2 })
+    let _ = d.saved(true)
+    assert !d.problem
+}
+
+/// What the window's drafts say, in a form that can be compared.
+priv fn kept(w: SavedWindow) -> Vec<SavedDraft> {
+    let ids = w.threads.keys()
+    ids.sort()
+    let all = [w.fresh.clone()]
+    for id in ids { all.push(w.threads.get_cloned(id) ?? SavedDraft {}) }
+    all
+}
+
+test "any order of edits, sends and answers loses no text and reuses no request" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let d = editor(SavedWindow {})
+    let all = Grant { project: true, approvals: true }
+    let sent: Vec<(Option<chat.ids.ThreadId>, SavedDraft)> = []
+    let used: Set<str> = Set.new()
+    for step in 0..200 {
+        let id = chat.ids.ThreadId.new(["", "a", "b"][r.below(3)]).known()
+        let (before, revision) = (kept(d.value), d.revision)
+        let old = d.input(id)
+        let turn = r.below(6)
+        match turn {
+            0 => d.select(id)
+            1 => {
+                let access = Access.values()[r.below(3)]
+                let grant = Grant { approvals: r.below(2) == 0, ..all }
+                let edited = d.edit(Input { text: "text $step", access }, id, grant)
+                assert d.input(id).text == "text $step" && d.input(id).request.is_none()
+                let kept_access = if edited == Edited.Whole { access } else { old.access }
+                assert d.input(id).access == kept_access
+            }
+            2 => {
+                let open = d.value.selected.clone()
+                let first = d.input(open).request.is_none()
+                if d.begin_submission(open, "m", .Some(.new("u$step"))) is .Some(draft) {
+                    let request = draft.request.clone() ?? fail NotFound {}
+                    assert used.insert(request.id.text.clone()) == first
+                    sent.push((open, draft))
+                }
+            }
+            answer => if !sent.is_empty() {
+                let (to, draft) = sent[r.below(sent.len())].clone()
+                let current = d.input(to)
+                let known = current == draft
+                match answer {
+                    3 => assert d.acknowledge(draft, to) == known
+                    4 => assert d.reject_stale(draft, to) == known
+                    _ => d.withdraw(draft, to)
+                }
+                // Only an answer to exactly this message changes it, and only a receipt clears it.
+                if !known { assert d.input(to) == current }
+                if known && answer != 3 { assert d.input(to).text == draft.text && d.input(to).request.is_none() }
+            }
+        }
+        if kept(d.value) != before { assert d.revision.number > revision.number }
+        if turn != 1 && d.value.selected != id && d.input(id) != old {
+            assert d.input(id).text == old.text || d.input(id).text.is_empty()
+        }
+    }
+    assert used.len() > 1
+}
+
+test "whenever the disk is slow, one save runs at a time and the last one has everything" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let d = editor(SavedWindow {})
+    let disk = ""
+    let writing = Option<str>.None
+    for step in 0..100 {
+        let effects = match r.below(4) {
+            0 => {
+                d.write("text $step", .None)
+                d.save_soon()
+            }
+            1 => d.save_due(d.revision)
+            2 => d.flush()
+            _ => {
+                if writing is .Some(text) { disk = text.clone() }
+                writing = .None
+                d.saved(true)
+            }
+        }
+        for effect in effects {
+            if effect is .Save { window, .. } {
+                assert writing.is_none()
+                writing = .Some(window.fresh.text.clone())
+            }
+        }
+        assert d.busy() == writing.is_some()
+    }
+    let last = d.flush()
+    for _ in 0..3 {
+        for effect in last { if effect is .Save { window, .. } { writing = .Some(window.fresh.text.clone()) } }
+        if writing is .Some(text) { disk = text.clone() }
+        writing = .None
+        last = d.saved(true)
+    }
+    assert disk == d.value.fresh.text && !d.busy() && !d.problem
+}

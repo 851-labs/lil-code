@@ -1,0 +1,10 @@
+/// What a server allows, and the requests to it.
+Package {
+    name: "chat.server.screens"
+    caps: []
+    deps: [
+        Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }, Dep { name: "chat.decisions" }
+        Dep { name: "chat.accounts" }, Dep { name: "chat.server" }
+        Dep { name: "chat.chrome", allow_ffi: true }
+    ]
+}

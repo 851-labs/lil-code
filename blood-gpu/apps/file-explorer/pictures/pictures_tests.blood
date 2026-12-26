@@ -1,0 +1,138 @@
+/// The pictures as they arrive in a window that nobody sees.
+namespace file_explorer.pictures.pictures_tests
+
+/// Each file has a source of its own, as if it were in a browser of its own.
+struct Page {
+    files: Vec<(file_explorer.pictures.Source, file_explorer.pictures.File)>, look: file_explorer.pictures.Look
+}
+@derive(Copy, Eq, Show) enum Msg { Nothing }
+
+priv const SIDE: f32 = 64.0
+
+priv fn draw(s: Page, mut v: ui.View<Msg>) {
+    v.row("row", ui.Box {}) { mut v =>
+        for i in 0..s.files.len() { file_explorer.pictures.draw(mut v, "file $i", SIDE, s.files[i].0, s.files[i].1, s.look) }
+    }
+}
+priv fn file(path: str, kind: file_explorer.pictures.Kind, stamp: u64) -> file_explorer.pictures.File {
+    file_explorer.pictures.File { path: path.clone(), kind, stamp }
+}
+
+struct Shown { px: buf<u8>, w: u64, h: u64 }
+/// Blue, green, red and alpha at a place in one of the pictures, in parts of its side.
+priv fn Shown.at(s: Shown, i: u64, x: f32, y: f32) -> [u8; 4] {
+    let side = s.h.to_f32()
+    let at = ((y * side).to_u64() * s.w + i * s.h + (x * side).to_u64()) * 4
+    [s.px.get(at), s.px.get(at + 1), s.px.get(at + 2), s.px.get(at + 3)]
+}
+
+struct Stage { window: ui.Window, scene: ui.Scene<Msg> }
+priv fn Stage.show(mut s: Stage, page: Page) -> Shown needs { ui.WindowHost } {
+    s.scene.invalidate()
+    let kept = s.scene.step_host_text_with(page, mut s.window, s.window.host_text(), draw)
+    let _ = s.window.flush_offscreen(s.scene.slab.v.decl.bytes.view_of(), kept, false)
+    let size = s.window.pixel_size()
+    let n = size.byte_len()
+    let px: buf<u8> = std.buf.filled<u8>(n, 0u8)
+    {
+        let all: [u8] = std.buf.slice_u8_mut(mut px, 0u64, n)
+        assert s.window.read_pixels(mut all) == n
+    }
+    Shown { px: move px, w: size.w.to_u64(), h: size.h.to_u64() }
+}
+priv fn open(scale: ui.BackingScale, files: u64) -> Stage needs { ui.WindowHost } {
+    let w = SIDE * files.to_f32()
+    let mode: ui.SurfaceMode = .Headless { scale }
+    Stage { window: ui.Window.open(w, SIDE, "pictures", ui.tokens.Theme.Light, mode), scene: ui.Scene.open<Msg>(64, w, SIDE) }
+}
+
+/// A photo of one color, 64 by 32 pixels large.
+priv fn photo(b: u8, g: u8, r: u8) -> Vec<u8> {
+    let out: Vec<u8> = [
+        66, 77, 54, 24, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0, 64, 0, 0, 0, 32, 0, 0, 0, 1, 0, 24, 0, 0, 0, 0, 0
+        0, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    ]
+    for _ in 0..2048u64 {
+        out.push(b)
+        out.push(g)
+        out.push(r)
+    }
+    out
+}
+
+/// The same of every layer: a folder, a file and one that is gone all have a picture, and it stays the same.
+priv fn story(folder: str, path: str) -> bool needs { ui.WindowHost, file_explorer.pictures.Service } {
+    let from = file_explorer.pictures.Service.source()
+    let files: Vec<(file_explorer.pictures.Source, file_explorer.pictures.File)> = [
+        (from, file(folder, .Folder, 1)), (from, file(path, .File, 1))
+        (from, file("$folder/gone", .File, 1))
+    ]
+    let stage = open(.Scale1x, 3)
+    let first = stage.show(Page { files: files.clone(), look: .Thumbnail })
+    let again = stage.show(Page { files, look: .Thumbnail })
+    stage.window.close()
+    [0u64, 1, 2].all({ i => first.at(i, 0.5, 0.6)[3] > 0 && first.at(i, 0.5, 0.6) == again.at(i, 0.5, 0.6) })
+}
+
+test "pictures of the Mac follow the file, beside samples that come from its name alone" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, ui.WindowHost } {
+        if ui.host_capabilities().is_empty() { return }
+        let folder = std.r#test.TempDir.with_prefix("file_pictures")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let path = folder.join("sky.bmp")?
+        std.sys.Fs.write(path, photo(0, 0, 255))?
+        let mac = provide { file_explorer.pictures.Mac } {
+            assert story(folder.path(), path)
+            file_explorer.pictures.Service.source()
+        }
+        let samples = provide { file_explorer.pictures.Samples } {
+            assert story(folder.path(), path)
+            file_explorer.pictures.Service.source()
+        }
+        let look: file_explorer.pictures.Look = .Preview
+        let stage = open(.Retina2x, 3)
+        let both = stage.show(Page {
+            files: [
+                (mac, file(path, .File, 1)), (samples, file(path, .Folder, 1))
+                (file_explorer.pictures.Source.none(), file(path, .File, 1))
+            ]
+            look
+        })
+        let red = both.at(0, 0.5, 0.5)
+        assert red[2] > 200 && red[1] < 80 && red[3] == 255
+        // Twice as wide as high, so there is room above it.
+        assert both.at(0, 0.5, 0.1) == both.at(0, 0.5, 0.05)
+        assert both.at(1, 0.5, 0.6) == [242u8, 196, 102, 255]
+        assert both.at(2, 0.5, 0.5) == both.at(2, 0.1, 0.1)
+        std.sys.Fs.write(path, photo(0, 255, 0))?
+        assert (stage.show(Page { files: [(mac, file(path, .File, 1))], look })).at(0, 0.5, 0.5) == red
+        let green = stage.show(Page { files: [(mac, file(path, .File, 2))], look })
+        assert green.at(0, 0.5, 0.5)[1] > 200 && green.at(0, 0.5, 0.5)[2] < 140
+        stage.window.close()
+    }
+}
+
+test "the ending of a name is what stands after its last dot" {
+    assert file_explorer.pictures.ending_of("/a.b/c.TXT") == "txt" && file_explorer.pictures.ending_of("/a.b/c") == ""
+    assert file_explorer.pictures.ending_of("/a/.zshrc") == "" && file_explorer.pictures.ending_of(".zshrc") == ""
+    assert file_explorer.pictures.ending_of("/a/b.tar.gz") == "gz" && file_explorer.pictures.ending_of("/a/b.") == ""
+}
+
+test "a picture takes little memory in each frame, and the same for each of many" {
+    for n in [10u64, 200] {
+        let from = provide { file_explorer.pictures.Samples } { file_explorer.pictures.Service.source() }
+        let files = [(from, file("/Home/sam/Documents/a long folder/file $i.TXT", .File, 1_798_286_400)) for i in 0..n]
+        let page = Page { files: move files, look: .Thumbnail }
+        let (scene, shell) = (ui.Scene.open<Msg>(64, 700.0, 500.0), ui.FakeShell {})
+        let cost: u64 = 0
+        for _ in 0..5u64 {
+            let before = std.perf.heap_allocs()
+            scene.invalidate()
+            let _ = scene.step_with(page, mut shell, ui.OutlineText {}, draw)
+            cost = std.perf.heap_allocs() - before
+        }
+        // Its name and that of the picture before it. `View.picture` takes nothing.
+        if cost > n * 3 { std.test.fail_msg("$n pictures: $cost") }
+    }
+}

@@ -11,25 +11,25 @@ pub fn story() -> pixelbook.Story {
 }
 
 pub enum Msg {
-    Settings(client.settings.Msg)
+    Settings(chat.settings.screens.Msg)
     /// The mock has an answer.
     News
 }
 
 pub struct State {
-    work: client.workspace.Workspace
-    settings: client.settings.Settings
-    servers: model.server.samples.ServerWorld
-    keeper: model.settings.samples.Keeper
+    work: chat.workspace.Workspace
+    settings: chat.settings.screens.Settings
+    servers: chat.server.samples.ServerWorld
+    keeper: chat.settings.samples.Keeper
 }
 
 pub fn start(variant: u64) -> State {
-    let work = client.workspace.Workspace.of(model.window.App.sample(model.samples.MockClient {}))
-    let held = std.sync.Mutex.new(model.server.samples.ServerWorld.both_macs())
-    let settings = provide { model.server.samples.ServerMock(held) } {
-        let settings = client.settings.Settings.open(work.app.draft().identity.host)
-        settings.select(client.settings.Section.values()[variant], work.app, work.preferences, 0)
-        for heard in move model.server.Service.take() { settings.hear(move heard) }
+    let work = chat.workspace.Workspace.of(chat.window.App.sample(chat.window.samples.MockClient {}))
+    let held = std.sync.Mutex.new(chat.server.samples.ServerWorld.both_macs())
+    let settings = provide { chat.server.samples.ServerMock(held) } {
+        let settings = chat.settings.screens.Settings.open(work.app.draft().identity.host)
+        settings.select(chat.settings.screens.Section.values()[variant], work.app, work.preferences, 0)
+        for heard in move chat.server.Service.take() { settings.hear(move heard) }
         settings
     }
     settings.lights = true
@@ -44,23 +44,23 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("settings", |move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut v =>
+    v.scope("settings", |move m: chat.settings.screens.Msg| -> Msg { .Settings(move m) }) { mut v =>
         s.settings.draw(s.work.app, s.work.preferences, s.keeper.kept.problem, p, area, mut v)
     }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.scope("settings", |move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut v =>
+    v.scope("settings", |move m: chat.settings.screens.Msg| -> Msg { .Settings(move m) }) { mut v =>
         s.settings.draw_over(p, mut v)
     }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     s.servers.at(c.now())
-    let held = std.sync.Mutex.new(std.mem.replace(mut s.servers, model.server.samples.ServerWorld.both_macs()))
-    provide { model.server.samples.ServerMock(held) } {
+    let held = std.sync.Mutex.new(std.mem.replace(mut s.servers, chat.server.samples.ServerWorld.both_macs()))
+    provide { chat.server.samples.ServerMock(held) } {
         if move m is .Settings(m) {
-            let out = c.scope(|move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut c =>
+            let out = c.scope(|move m: chat.settings.screens.Msg| -> Msg { .Settings(move m) }) { mut c =>
                 s.settings.on(move m, s.work.app, s.work.preferences, mut c)
             }
             match move out {
@@ -72,7 +72,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
                 .Close | .Nothing => ()
             }
         }
-        for heard in move model.server.Service.take() { s.settings.hear(move heard) }
+        for heard in move chat.server.Service.take() { s.settings.hear(move heard) }
         for words in move s.settings.take_words() { host.announce(words) }
     }
     s.servers = std.sync.Mutex.into_inner(move held)

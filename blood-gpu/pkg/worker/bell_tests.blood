@@ -1,0 +1,10 @@
+/// For the tests of every package with a worker.
+namespace worker
+
+/// Lets the test's thread wait for the background tasks.
+shareable service Bell { fn wait() }
+layer Doorbell: Wake, Bell {
+    let rung: std.sync.Semaphore = std.sync.Semaphore.new(0)
+    fn ring() { rung.release(1) }
+    fn wait() { let _ = rung.acquire_timeout(1, std.time.seconds(5)) }
+}

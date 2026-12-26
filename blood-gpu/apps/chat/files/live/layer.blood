@@ -1,0 +1,61 @@
+/// The files service on a Mac. Provide it on the thread that has the windows:
+///
+///     let (line, way) = chat.files.live.line()
+///     let held = std.sync.Mutex.new(chat.files.live.FilesLink.new(line))
+///     provide { chat.files.live.Files(held) } { .. }
+///
+/// `chat.files.live.serve(way, chat.files.live.OPEN)` opens the links in the background. `line.close(move way)` ends
+/// it. Only a window can show a panel, so its owner does that for each of `panels()`, with `cmds.open_files`, and gives
+/// `cmds.paths()` to `chose`.
+namespace chat.files.live
+
+pub struct Asked { priv ticket: core.Ticket, priv link: chat.files.Link }
+pub struct Panel { pub ticket: core.Ticket, pub wanted: chat.files.Wanted }
+
+pub fn line() -> (
+    worker.Line<Asked, chat.files.Heard>, std.sync.Channel<worker.Far<Asked, chat.files.Heard>>
+) { worker.line<Asked, chat.files.Heard>() }
+
+pub struct FilesLink {
+    priv line: worker.Line<Asked, chat.files.Heard>
+    priv made: u64 = 0
+    priv panels: Vec<Panel> = []
+    priv chosen: Vec<chat.files.Heard> = []
+}
+pub fn FilesLink.new(line: worker.Line<Asked, chat.files.Heard>) -> FilesLink {
+    FilesLink { line: line.clone() }
+}
+priv fn FilesLink.ticket(mut a: FilesLink) -> core.Ticket {
+    a.made += 1
+    core.Ticket.new(a.made)
+}
+/// The panels to show since the last call.
+pub fn FilesLink.panels(mut a: FilesLink) -> Vec<Panel> { std.mem.replace(mut a.panels, []) }
+/// A panel closed. `paths` is empty when the person cancelled.
+pub fn FilesLink.chose(mut a: FilesLink, ticket: core.Ticket, paths: [str]) {
+    a.chosen.push(chat.files.Heard { ticket, event: .Chosen(paths.to_vec()) })
+}
+
+pub layer Files(held: view Mutex<FilesLink>): chat.files.Service {
+    fn choose(wanted: chat.files.Wanted) -> core.Ticket {
+        held.with { mut a =>
+            let ticket = a.ticket()
+            a.panels.push(Panel { ticket, wanted })
+            ticket
+        }
+    }
+    fn open(link: chat.files.Link) -> core.Ticket {
+        held.with { mut a =>
+            let ticket = a.ticket()
+            a.line.send(Asked { ticket, link: link.clone() })
+            ticket
+        }
+    }
+    fn take() -> Vec<chat.files.Heard> {
+        held.with { mut a =>
+            let all = std.mem.replace(mut a.chosen, [])
+            for heard in move a.line.take() { all.push(move heard) }
+            all
+        }
+    }
+}

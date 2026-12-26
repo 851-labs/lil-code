@@ -5,7 +5,7 @@ namespace git
 fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let o = s.block.offer()
     // Single letters stay out of the menu bar, where they would count in a text too. The palette shows them.
-    let texts = s.places().contains(client.git.IN_TEXT)
+    let texts = s.places().contains(git.repository.screens.IN_TEXT)
     o.places = []
     let now = "$texts ${s.look == .System} ${s.look == .Dark}"
     for c in o.commands { now.push("\n${c.title} ${c.available} ${c.checked}") }

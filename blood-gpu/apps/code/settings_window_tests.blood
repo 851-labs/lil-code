@@ -17,7 +17,7 @@ fn look(mut d: kit.testing.Desk<Page, Msg>) {
         d.frames(1)
     }
 }
-fn written(d: kit.testing.Desk<Page, Msg>, place: model.settings.Place) -> str { d.page.kept.text(place) }
+fn written(d: kit.testing.Desk<Page, Msg>, place: settings.Place) -> str { d.page.kept.text(place) }
 fn hand(d: kit.testing.Desk<Page, Msg>) -> kit.editor.Options { d.page.inner.project.files[0].text.options.clone() }
 
 test "every setting has a row with its control, and a click changes the open file at once" {
@@ -81,7 +81,7 @@ test "the groups follow the page, and lead to their rows" {
 
 test "a project has choices of its own, and the person's page says so" {
     let d = customizing(.Settings)
-    let project = model.settings.Place.Project(SAMPLE.clone())
+    let project = settings.Place.Project(SAMPLE.clone())
     d.click("Project")
     d.say(.Desk(.Switch("editor.lineNumbers", false)))
     assert written(d, project).contains("\"editor.lineNumbers\": false") && written(d, .Person).is_empty()
@@ -173,7 +173,7 @@ test "the project's file is one of the project's" {
 }
 
 priv fn after(id: WinId, mut s: State, mut w: ui.Scene<Msg>) -> (bool, u64) needs {
-    ui.WindowHost, ui.ProbeHost, model.project.Service, model.settings.Service
+    ui.WindowHost, ui.ProbeHost, code.project.Service, settings.Service
 } {
     if id is .Settings && s.seen(w) is .Some(m) {
         ui.dispatch_with(mut w, mut s, move m, |s, mut v| draw_window(id, s, mut v), on)
@@ -184,10 +184,10 @@ priv fn chord(r: ui.app.Runner<WinId, Msg>, id: WinId, code: i64) needs { ui.Win
     assert ui.WindowHost.post_event(r.host(id), ui.engine.EV_KEY.to_u64(), 1, code, 0) != 0
 }
 test "Command-comma opens one window beside the project's, and Command-W closes only that" {
-    let held = std.sync.Mutex.new(model.project.samples.ProjectWorld.sample())
-    let kept = std.sync.Mutex.new(model.settings.samples.SettingsWorld.new())
+    let held = std.sync.Mutex.new(code.project.samples.ProjectWorld.sample())
+    let kept = std.sync.Mutex.new(settings.samples.SettingsWorld.new())
     provide {
-        ui.WindowHost, ui.ProbeHost, model.project.samples.ProjectMock(held), model.settings.samples.SettingsMock(kept)
+        ui.WindowHost, ui.ProbeHost, code.project.samples.ProjectMock(held), settings.samples.SettingsMock(kept)
     } {
         let s = State { first: SAMPLE.clone() }
         let r = ui.app.Runner.headless<WinId, Msg>()

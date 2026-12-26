@@ -1,6 +1,0 @@
-/// Drags of files out of a window of the Mac.
-Package {
-    name: "file_drags"
-    deps: [Dep { name: "core" }, Dep { name: "model.outside" }, Dep { name: "ui", allow_ffi: true }]
-    ffi: Ffi { symbols: [] }
-}

@@ -1,0 +1,292 @@
+/// What one window knows, and the only way to change it.
+///
+/// A view keeps an `App` behind a `Ref` and reads whatever it shows from it:
+/// fields such as `app.threads`, and questions such as `app.draft()` and
+/// `app.can_send(text)`. To change anything it sends an action,
+///
+///     let effects = app.perform(.Send)
+///
+/// and hands the effects to the window, which carries them out. `Changed`
+/// asks for a redraw, `Run` plays a simulated turn, `Post` goes to the
+/// server. No effects means that nothing happened: the rules are checked
+/// here, so a view may send an action without asking first. Whoever carries
+/// out an effect reports back with another action, such as `Receive`.
+///
+/// Nothing here waits, draws or reads a clock. Set `app.now` before an action
+/// and a test can play a whole conversation at once. `App.sample` works alone
+/// with `MockClient`. `App.connect` shows a workspace's snapshots, which arrive
+/// through `app.apply(state)`; the sample workspace and the live one are both
+/// clients of that kind.
+///
+namespace chat.window
+
+/// `connected` tells a window with a workspace from one without. It isn't an enum that holds either's state,
+/// because Blood can't change what an enum holds in place: every edit would take it out and put it back.
+pub struct App {
+    /// Tells this window's IDs from another window's.
+    pub window: str = "1"
+    /// Seconds. The window sets it, so that a turn knows how long it ran.
+    pub now: u64 = 0
+    pub threads: Vec<chat.conversation.Conversation> = []
+    pub sections: Vec<chat.sidebar.SectionName> = []
+    pub accounts: Vec<chat.accounts.Account> = []
+    pub projects: Vec<str> = []
+    pub project: str = ""
+    /// The open conversation, unless that is a new one.
+    pub selected: Option<chat.ids.ThreadId> = .None
+    /// Whether the conversations come from a workspace. `state` is its last snapshot.
+    pub connected: bool = false
+    pub state: chat.window.workspace.ConnectedState = chat.window.workspace.ConnectedState {}
+    /// The connected editor's unsent text. Samples keep theirs with the thread.
+    pub drafts: chat.drafts.WindowDrafts = chat.drafts.WindowDrafts.empty()
+    /// Set while an input method composes. A receipt must not move the editor then.
+    pub composing: bool = false
+    /// What this window said to an approval or a question. The owner settles it, see `Effect.Decide`.
+    pub decisions: chat.decisions.Decisions = chat.decisions.Decisions.new()
+    /// The message or the stop that is on its way. The owner posts it, see `Effect.Post`.
+    pub sending: chat.sending.Sending = chat.sending.Sending.new()
+    /// The conversation or the new project that this window wants to go to. The owner asks, see `Effect.Find`.
+    pub places: chat.places.Visits = chat.places.Visits.new()
+    pub notice: Option<chat.window.workspace.WindowNotice> = .None
+    /// The message for a new conversation.
+    priv fresh: chat.conversation.Draft = chat.conversation.Draft {}
+    priv sample: SampleState = SampleState {}
+    priv pending: Option<Pending> = .None
+    /// Counts what this window made: conversations, runs and requests.
+    priv made: u64 = 0
+    /// Counts changes of destination, so that a late receipt stays where it was.
+    priv navigation: u64 = 0
+}
+
+/// What only a window without a workspace keeps. A workspace sends the branches in `state`, keeps the unsent
+/// text in `drafts` and runs the turns itself.
+priv struct SampleState {
+    branches: Vec<ProjectBranches> = []
+    /// The messages for new conversations in the projects not shown.
+    inactive: Map<str, chat.conversation.Draft> = Map.new()
+    /// The run that may still change each conversation.
+    runs: Map<chat.ids.ThreadId, chat.conversation.RunId> = Map.new()
+}
+/// A project of a window without a workspace.
+pub struct ProjectBranches { pub project: str, pub branches: Vec<str> }
+
+
+/// What a person or the window asks for. Buttons, shortcuts and the
+/// simulation all come through the same checks.
+pub enum Action {
+    /// The text of the open draft.
+    Write(str)
+    /// The files of the open draft, from `accept`.
+    Files(Vec<chat.conversation.Attachment>)
+    Choose(Choice)
+    Location(chat.conversation.Location)
+    Branch(str)
+    Access(chat.drafts.Access)
+    Send
+    Stop
+    /// Sends the unconfirmed message again, exactly as it was.
+    RetryPending
+    /// Runs a failed turn again.
+    Retry(chat.ids.ThreadId)
+    Respond { thread: chat.ids.ThreadId, approval: chat.decisions.Approval, allow: bool }
+    /// One answer for each field, or none to let the turn go on without them.
+    Answer { thread: chat.ids.ThreadId, question: chat.decisions.Question, answers: Vec<str> }
+    RetrySave
+
+    /// Answers `Run`, once for each event.
+    Receive { thread: chat.ids.ThreadId, run: chat.conversation.RunId, event: chat.conversation.Event }
+    /// Answers `Decide`. Every window may hear every answer: it knows its own.
+    Decided(chat.decisions.Heard)
+    /// Answers `Post`. Every window may hear every answer: it knows its own.
+    Sent(chat.sending.Heard)
+    /// Answers `Find` and `AddFolder`. Every window may hear every answer: it knows its own.
+    Placed(chat.places.Heard)
+    /// Answers `SaveSoon`.
+    SaveDue { revision: chat.drafts.Revision }
+    /// Answers `Save`.
+    Saved { ok: bool }
+}
+
+/// What the window shows and works with. A sample changes at once. A connected window asks its workspace.
+pub enum Choice {
+    NewThread
+    /// A new conversation in this project.
+    New(str)
+    Select(chat.ids.ThreadId)
+    AddProject
+    /// Without one a message has no files. A sample knows its projects by name.
+    Project(Option<chat.ids.ProjectId>)
+    AddAccount
+    Organize(chat.sidebar.Change)
+    /// How every window of this workspace groups its sidebar. A sample's sidebar decides alone.
+    GroupBy(chat.sidebar.Grouping)
+    Host(chat.accounts.Host)
+    Account(chat.ids.AccountId)
+    Model(str)
+    /// Connects or disconnects a sample account on a host.
+    Connection { account: chat.ids.AccountId, host: chat.accounts.Host, enabled: bool }
+}
+
+/// What the window has to do now.
+pub enum Effect {
+    /// Draw everything again.
+    Changed
+    /// Only the end of this transcript changed.
+    Output { thread: chat.ids.ThreadId }
+    /// Play the turn and report each event with `Receive`. Stop when `app.is_running(thread, run)` says no.
+    Run(chat.conversation.Turn)
+    /// Ask the workspace for another snapshot.
+    Send(chat.window.workspace.WindowIntent)
+    /// Call `app.decisions.settle` with this, then report `Decided`.
+    Decide { thread: chat.ids.ThreadId, reply: chat.decisions.Reply }
+    /// Call `app.sending.post` with this, then report `Sent`. Without the ability to, call `app.keep_back`.
+    Post(chat.sending.Parcel)
+    /// Call `app.places.find` with this, then report `Placed`.
+    Find(chat.ids.ThreadId)
+    /// Show the folder picker, give `app.places.picked` what it says, and then report `Placed`.
+    AddFolder
+    /// The drafts want this from the owner of the disk.
+    Keep(chat.drafts.Wish)
+}
+
+/// What the drafts of a window want, among its effects.
+pub fn keep(wishes: Vec<chat.drafts.Wish>) -> Vec<Effect> { [.Keep(w.clone()) for w in wishes] }
+
+/// A window that keeps its conversations to itself.
+pub fn App.alone(
+    move threads: Vec<chat.conversation.Conversation>, move accounts: Vec<chat.accounts.Account>
+    move projects: Vec<ProjectBranches>
+) -> App {
+    let names = [p.project.clone() for p in projects]
+    App { project: names[0].clone(), projects: names, sample: SampleState { branches: projects }, accounts, threads }
+}
+
+pub fn App.index(app: App, id: chat.ids.ThreadId) -> Option<u64> { app.threads.find_index { t => t.id == id } }
+pub fn App.thread(app: App, id: chat.ids.ThreadId) -> Option<view chat.conversation.Conversation> {
+    if app.index(id) is .Some(i) { app.threads.get_view(i) } else { .None }
+}
+/// Where the open conversation is in `threads`.
+fn App.current_index(app: App) -> Option<u64> { if app.selected is .Some(id) { app.index(id) } else { .None } }
+pub fn App.current(app: App) -> Option<view chat.conversation.Conversation> {
+    if app.current_index() is .Some(i) { app.threads.get_view(i) } else { .None }
+}
+pub fn App.phase(app: App) -> chat.conversation.Phase {
+    if app.current() is .Some(c) { c.phase.clone() } else { .Idle }
+}
+pub fn App.draft(app: App) -> view chat.conversation.Draft {
+    if app.current_index() is .Some(i) { app.threads[i].draft } else { app.fresh }
+}
+
+pub fn App.account(app: App) -> Option<chat.accounts.Account> {
+    let id = app.draft().identity.account_id.clone() ?? chat.ids.AccountId {}
+    app.accounts.find({ a => a.id == id })
+}
+/// The project's path, or its name when it has none.
+pub fn App.project_label(app: App) -> str {
+    if app.connected && !app.state.project_path.is_empty() {
+        app.state.project_path.clone()
+    } else {
+        app.project.clone()
+    }
+}
+pub fn App.has_project(app: App) -> bool {
+    if app.connected { app.state.project_id is .Some(_) } else { app.project != NO_PROJECT }
+}
+pub const NO_PROJECT: str = "No Project"
+pub fn App.branches(app: App) -> Vec<str> {
+    if app.connected { app.state.branches.clone() } else { app.sample_branches() }
+}
+priv fn App.sample_branches(app: App) -> Vec<str> {
+    let found = app.sample.branches.find_index({ p => p.project == app.project })
+    if found is .Some(i) { app.sample.branches[i].branches.clone() } else { [] }
+}
+
+/// A page that can be read but not answered.
+pub fn App.browsing(app: App) -> bool {
+    if app.connected { app.state.browsing() } else { app.current() is .Some(c) && c.archived }
+}
+pub fn App.can_choose_access(app: App) -> bool {
+    if app.connected { app.state.can_choose_access() } else { app.has_project() && !app.browsing() }
+}
+pub fn App.access_options(app: App) -> Vec<chat.drafts.Access> {
+    if !app.connected { return chat.drafts.Access.values() }
+    if app.state.project_id is .None { return [.None] }
+    if app.state.can_request_approval { chat.drafts.Access.values() } else { [.None, .ReadOnly] }
+}
+pub fn App.can_choose_location(app: App) -> bool {
+    // A sample can preview a branch without access to the project.
+    app.selected is .None && app.can_choose_access() && (
+        !app.connected || app.draft().access != chat.drafts.Access.None
+    )
+}
+
+/// Whether the draft's account can answer from its host.
+pub fn App.available(app: App) -> bool {
+    if app.connected { return app.state.can_send() || app.state.can_decide() }
+    let identity = app.draft().identity
+    let .Some(account) = app.account() else { return false }
+    !app.browsing() && account.provider == identity.provider && account.models.contains(identity.model)
+        && account.connected.contains(identity.host)
+}
+
+/// A request that hasn't been answered. The turn it started may run much longer.
+pub fn App.busy(app: App) -> bool { app.pending is .Some(_) || app.decisions.waits() }
+
+/// Whether the send button is lit. Sending then sends, or says why it didn't.
+pub fn App.can_send(app: App, text: str) -> bool {
+    match app.obstacle(text) {
+        .None => true
+        .Some(o) => o.notice() is .Some(_)
+    }
+}
+/// What keeps this text from being sent. The button and sending both go by it.
+fn App.obstacle(app: App, text: str) -> Option<Obstacle> {
+    if app.browsing() || app.busy() || !app.phase().can_send() || !wording.has_message(text)
+        || !app.permits(app.draft()) {
+        return .Some(.NotOffered)
+    }
+    if !(if app.connected { app.state.can_send() } else { app.available() }) { return .Some(.NotOffered) }
+    if app.connected { app.mismatch(app.draft(), false) } else { .None }
+}
+pub fn App.can_stop(app: App) -> bool {
+    if app.browsing() || app.busy() || app.phase().can_send() { return false }
+    !app.connected || app.state.can_stop()
+}
+pub fn App.can_retry(app: App) -> bool {
+    if app.browsing() || app.busy() || !app.available() || !(app.phase() is .Failed(_)) { return false }
+    app.current() is .Some(c) && c.submitted is .Some(input) && app.permits(input)
+}
+pub fn App.can_respond(app: App, allow: bool) -> bool {
+    if app.browsing() || app.busy() || !(app.phase() is .Waiting(_)) { return false }
+    if app.connected { app.state.can_decide() } else { !allow || app.available() }
+}
+fn App.can_answer(app: App) -> bool {
+    app.connected && !app.browsing() && !app.busy() && app.phase() is .Asking(_) && app.state.can_decide()
+}
+/// Whether events of this run still count.
+pub fn App.is_running(app: App, thread: chat.ids.ThreadId, run: chat.conversation.RunId) -> bool {
+    app.sample.runs.get_view(thread) is .Some(latest) && latest == run
+}
+
+pub fn App.permits(app: App, draft: chat.conversation.Draft) -> bool {
+    draft.input().is_allowed(app.selected is .Some(_), app.grant())
+}
+fn App.grant(app: App) -> chat.drafts.Grant {
+    chat.drafts.Grant { project: app.has_project(), approvals: !app.connected || app.state.can_request_approval }
+}
+
+/// Whether the open draft can have files. They belong to a project, and only a sample keeps them so far.
+pub fn App.takes_files(app: App) -> bool { !app.connected && !app.browsing() && app.has_project() }
+
+/// Whether an unsent message still needs what is at `source`.
+pub fn App.holds(app: App, source: str) -> bool {
+    app.fresh.holds(source) || app.threads.any({ t => t.draft.holds(source) })
+        || app.sample.inactive.values().any({ d => d.holds(source) })
+}
+/// A number no other thing in this window has.
+fn App.next(mut app: App) -> u64 {
+    app.made += 1
+    app.made
+}
+/// An ID for something made in this window, such as "section-1-4".
+pub fn App.make_id(mut app: App, kind: str) -> str { "$kind-${app.window}-${app.next()}" }

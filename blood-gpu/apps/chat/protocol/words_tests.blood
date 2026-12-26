@@ -1,0 +1,26 @@
+namespace chat.protocol
+
+test "replies skip unknown fields and keep unknown words unknown" {
+    let t = std.json.decode<Thread>(thread_json("dreaming"))?
+    assert t.state() == .Unknown && t.is_active() && !t.pinned && t.imported == "null"
+    assert std.json.decode<Thread>(thread_json("completed"))?.state() == .Completed
+    // Each word is unknown by itself, and the rest of the reply still counts.
+    let later = thread_json("completed").replace("\"local\"", "\"cloud\"").replace("\"none\"", "\"admin\"")
+    let odd = std.json.decode<Thread>(later)?
+    assert odd.location.checkout() is .Unknown && odd.granted() is .None && odd.state() is .Completed
+    for access in chat.drafts.Access.values() {
+        let known = std.json.decode<Thread>(thread_json("completed").replace("\"none\"", "\"${access_name(access)}\""))?
+        assert known.granted() == .Some(access)
+    }
+    let account = Account {
+        account_id: chat.ids.AccountId.new("a"), name: "A", agent: "later", provider: "x", auth: "barter"
+        credential_status: "lost"
+    }
+    assert std.json.decode<Account>(std.json.encode(account))? == account
+    assert account.billing() is .Unknown && account.credential() is .Unknown
+}
+
+test "an approval keeps the exact action" {
+    let a = std.json.decode<Approval>(r#"{"threadId":"t","turnId":"u","approvalId":"a","agent":"fake","cwd":"/","action":{"kind": "demo", "n":1.0},"scope":"once","choices":["allowOnce","deny"],"expiresAt":7}"#)?
+    assert a.action == r#"{"kind": "demo", "n":1.0}"#
+}

@@ -1,0 +1,231 @@
+/// What every working layer of the git services has to do. The mock runs it, and so has every other layer to.
+namespace git.repository.samples
+
+priv struct Tale { repo: git.repository.Repo, wrong: Vec<str> = [], heard: Vec<git.repository.Heard> = [] }
+priv fn Tale.see(mut t: Tale, step: str, is_right: bool) { if !is_right { t.wrong.push(step.clone()) } }
+/// The answer to a ticket. `rest` lets the layer work.
+priv fn Tale.answer(
+    mut t: Tale, ticket: core.Ticket, rest: || -> () from { rest }
+) -> git.repository.Event needs { git.repository.News } {
+    for _ in 0..600 {
+        if t.heard.find_index({ h => h.ticket == .Some(ticket) }) is .Some(i) {
+            let h = t.heard.remove(i) catch { std.NotFound {} => break }
+            return h.event.clone()
+        }
+        let news = git.repository.News.take()
+        if news.is_empty() { rest() }
+        t.heard.append_move(news)
+    }
+    .Failed(git.repository.Fault { kind: .Git, text: "no answer" })
+}
+priv fn Tale.does(
+    mut t: Tale, step: str, ticket: core.Ticket, rest: || -> () from { rest }
+) -> Option<git.repository.Kept> needs { git.repository.News } {
+    let said = t.answer(ticket, rest)
+    if said is .Done { kept } { return kept.clone() }
+    t.wrong.push(if said is .Failed(f) { "$step: ${f.words()}" } else { "$step: another answer" })
+    .None
+}
+priv fn Tale.refuses(
+    mut t: Tale, step: str, ticket: core.Ticket, kind: git.repository.FaultKind, rest: || -> () from { rest }
+) needs { git.repository.News } {
+    let said = t.answer(ticket, rest)
+    t.see(step, said is .Failed(f) && f.kind == kind)
+}
+priv fn Tale.status(
+    mut t: Tale, rest: || -> () from { rest }
+) -> git.repository.Status needs { git.repository.Look, git.repository.News } {
+    match t.answer(git.repository.Look.status(t.repo), rest) { .Status(s) => s.clone(), _ => git.repository.Status {} }
+}
+/// "MA a.txt": the letters for the index and the folder, and the path. A new file has "?".
+priv fn Tale.files(mut t: Tale, rest: || -> () from { rest }) -> Vec<str> needs {
+    git.repository.Look, git.repository.News
+} {
+    [short(f) for f in t.status(rest).files]
+}
+priv fn short(f: git.repository.Change) -> str {
+    if f.is_new { "?? ${f.path}" } else { "${f.staged.letter()}${f.unstaged.letter()} ${f.path}" }
+}
+priv fn Tale.refs(
+    mut t: Tale, rest: || -> () from { rest }
+) -> git.repository.Refs needs { git.repository.Look, git.repository.News } {
+    match t.answer(git.repository.Look.refs(t.repo), rest) { .Refs(r) => r.clone(), _ => git.repository.Refs {} }
+}
+priv fn Tale.log(
+    mut t: Tale, of: git.repository.Tip, rest: || -> () from { rest }
+) -> Vec<git.repository.Commit> needs { git.repository.Look, git.repository.News } {
+    match t.answer(git.repository.Look.log(t.repo, of, 0), rest) { .Log { commits, .. } => commits.clone(), _ => [] }
+}
+priv fn Tale.patch(
+    mut t: Tale, of: git.repository.Sight, rest: || -> () from { rest }
+) -> str needs { git.repository.Look, git.repository.News } {
+    match t.answer(git.repository.Look.patch(t.repo, of, git.repository.PatchHow {}), rest) {
+        .Patch { text, .. } => text.clone(), _ => "no answer"
+    }
+}
+priv fn titled(title: str) -> git.repository.Message { git.repository.Message { title: title.clone() } }
+
+/// Goes through a new repository at `root`, without files and commits, whose branch is `main`. `write` changes a file
+/// there as another program does. Returns the steps that went wrong.
+pub fn git_story(
+    root: str, rest: || -> () from { rest }, write: |str, Option<str>| -> () from { write }
+) -> Vec<str> needs {
+    git.repository.Look, git.repository.Stage, git.repository.Record, git.repository.Names, git.repository.Shelf,
+    git.repository.Lose, git.repository.News
+} {
+    let t = Tale { repo: git.repository.Repo { root: root.clone(), name: "" } }
+    let said = t.answer(git.repository.Look.open(root), rest)
+    let .Opened(repo) = said else { return ["open"] }
+    t.repo = repo.clone()
+    t.see("a folder without a repository", t.answer(git.repository.Look.open("/nowhere/at all"), rest) is .Failed(f)
+        && f.kind == .NoRepository)
+    committing(mut t, rest, write)
+    branching(mut t, rest, write)
+    shelving(mut t, rest, write)
+    losing(mut t, rest, write)
+    t.wrong
+}
+priv fn committing(
+    mut t: Tale, rest: || -> () from { rest }, write: |str, Option<str>| -> () from { write }
+) needs { git.repository.Look, git.repository.Stage, git.repository.Record, git.repository.News } {
+    let s = t.status(rest)
+    t.see("nothing yet", s.head.branch == "main" && s.head.at is .None && s.files.is_empty())
+    let r = t.repo.clone()
+    t.refuses("an empty commit", git.repository.Record.commit(r, titled("no"), git.repository.CommitHow {}), .NothingToCommit, rest)
+    write("a.txt", .Some("one\ntwo\nthree\n"))
+    write("with space.txt", .Some("x\n"))
+    t.see("new files", t.files(rest) == ["?? a.txt", "?? with space.txt"])
+    let _ = t.does("stage", git.repository.Stage.stage(r, ["a.txt"]), rest)
+    t.see("staged", t.files(rest) == ["A  a.txt", "?? with space.txt"])
+    let _ = t.does("unstage before a commit", git.repository.Stage.unstage(r, ["a.txt"]), rest)
+    t.see("unstaged", t.files(rest) == ["?? a.txt", "?? with space.txt"])
+    let _ = t.does("stage both", git.repository.Stage.stage(r, ["a.txt", "with space.txt"]), rest)
+    let message = git.repository.Message { title: "First", body: "Why not." }
+    let _ = t.does("commit", git.repository.Record.commit(r, message, git.repository.CommitHow {}), rest)
+    let log = t.log(.Head, rest)
+    t.see("a commit", log.len() == 1 && log[0].subject == "First" && log[0].body == "Why not." && log[0].parents.is_empty())
+    t.see("clean", t.files(rest).is_empty())
+    write("a.txt", .Some("one\n2\nthree\n"))
+    let _ = t.does("stage a change", git.repository.Stage.stage(r, ["a.txt"]), rest)
+    write("a.txt", .Some("one\n2\n3\n"))
+    t.see("both", t.files(rest) == ["MM a.txt"])
+    let staged = t.patch(.Staged("a.txt"), rest)
+    let unstaged = t.patch(.Unstaged("a.txt"), rest)
+    t.see("patches", staged.contains("\n-two\n+2\n three\n") && unstaged.contains("\n 2\n-three\n+3\n"))
+    let _ = t.does("commit what is staged", git.repository.Record.commit(r, titled("Second"), git.repository.CommitHow {}), rest)
+    t.see("the rest stays", t.files(rest) == [" M a.txt"])
+    let _ = t.does("stage the rest", git.repository.Stage.stage(r, ["a.txt"]), rest)
+    let amends = git.repository.CommitHow { amends: true }
+    let _ = t.does("amend", git.repository.Record.commit(r, titled("Second again"), amends), rest)
+    let after = t.log(.Head, rest)
+    t.see("amended", [c.subject.clone() for c in after] == ["Second again", "First"])
+    t.see("a patch of a commit", t.patch(.Commit(after[0].id.clone()), rest).contains("\n-two\n-three\n+2\n+3\n"))
+}
+priv fn branching(
+    mut t: Tale, rest: || -> () from { rest }, write: |str, Option<str>| -> () from { write }
+) needs {
+    git.repository.Look, git.repository.Stage, git.repository.Record, git.repository.Names, git.repository.News
+} {
+    let r = t.repo.clone()
+    let _ = t.does("a branch", git.repository.Names.branch(r, "side", .Head), rest)
+    t.see("on it", t.status(rest).head.branch == "side")
+    t.refuses("the same name", git.repository.Names.branch(r, "main", .Head), .Exists, rest)
+    t.refuses("a bad name", git.repository.Names.branch(r, "a..b", .Head), .BadName, rest)
+    write("a.txt", .Some("side\n"))
+    let _ = t.does("stage on it", git.repository.Stage.stage(r, ["a.txt"]), rest)
+    let _ = t.does("commit on it", git.repository.Record.commit(r, titled("Aside"), git.repository.CommitHow {}), rest)
+    write("a.txt", .Some("in the way\n"))
+    t.refuses("in the way", git.repository.Names.check_out(r, .Branch("main")), .InTheWay, rest)
+    write("a.txt", .Some("side\n"))
+    let _ = t.does("back", git.repository.Names.check_out(r, .Branch("main")), rest)
+    t.see("main as it was", t.log(.Head, rest).len() == 2 && t.log(.Branch("side"), rest).len() == 3)
+    let _ = t.does("rename", git.repository.Names.rename(r, "side", "other"), rest)
+    let names = [b.name.clone() for b in t.refs(rest).branches]
+    t.see("renamed", names.len() == 2 && names.contains("other"))
+    let first = t.log(.Head, rest)[1].id.clone()
+    let _ = t.does("tag", git.repository.Names.tag(r, "v1", first.clone()), rest)
+    let tags = t.refs(rest).tags
+    t.see("tagged", tags.len() == 1 && tags[0].name == "v1" && tags[0].at == first)
+    let _ = t.does("a commit", git.repository.Names.check_out(r, .At(first.clone())), rest)
+    let head = t.status(rest).head
+    t.see("detached", head.branch.is_empty() && head.at == .Some(first.clone()))
+    let _ = t.does("and back", git.repository.Names.check_out(r, .Branch("main")), rest)
+    let steps = t.answer(git.repository.Look.steps(r), rest)
+    t.see("where HEAD was", steps is .Steps(all) && all.len() >= 6 && all[1].at == first && all[0].what.contains("main"))
+}
+priv fn shelving(
+    mut t: Tale, rest: || -> () from { rest }, write: |str, Option<str>| -> () from { write }
+) needs { git.repository.Look, git.repository.Shelf, git.repository.News } {
+    let r = t.repo.clone()
+    t.refuses("nothing to stash", git.repository.Shelf.put(r, "none"), .NothingToCommit, rest)
+    write("a.txt", .Some("later\n"))
+    write("new.txt", .Some("new\n"))
+    let _ = t.does("stash", git.repository.Shelf.put(r, "for later"), rest)
+    t.see("stashed", t.files(rest).is_empty())
+    let said = t.answer(git.repository.Look.stashes(r), rest)
+    let .Stashes(all) = said else {
+        t.wrong.push("stashes")
+        return
+    }
+    t.see("one stash", all.len() == 1 && all[0].title == "for later" && all[0].branch == "main")
+    if all.is_empty() { return }
+    let _ = t.does("apply", git.repository.Shelf.apply(r, all[0].id), rest)
+    t.see("applied", t.files(rest) == [" M a.txt", "?? new.txt"])
+    t.refuses("over changes", git.repository.Shelf.pop(r, all[0].id), .InTheWay, rest)
+    write("a.txt", .Some("one\n2\n3\n"))
+    write("new.txt", .None)
+    let _ = t.does("pop", git.repository.Shelf.pop(r, all[0].id), rest)
+    t.see("popped", t.answer(git.repository.Look.stashes(r), rest) is .Stashes(none) && none.is_empty())
+}
+priv fn losing(
+    mut t: Tale, rest: || -> () from { rest }, write: |str, Option<str>| -> () from { write }
+) needs { git.repository.Look, git.repository.Stage, git.repository.Shelf, git.repository.Lose, git.repository.News } {
+    let r = t.repo.clone()
+    let _ = t.does("stage before", git.repository.Stage.stage(r, ["a.txt"]), rest)
+    let before = t.status(rest).files
+    let all = t.does("discard", git.repository.Lose.lose(r, git.repository.Doomed.of(.Files(before.clone()))), rest)
+    t.see("discarded", t.files(rest).is_empty() && all is .Some(_))
+    if all is .Some(kept) { let _ = t.does("bring back", git.repository.Lose.restore(r, kept), rest) }
+    t.see("as before", t.status(rest).files == before)
+    write("a.txt", .Some("more\n"))
+    let one = t.does("discard a part", git.repository.Lose.lose(r, git.repository.Doomed.of(.Unstaged([before[0].clone()]))), rest)
+    t.see("the staged part stays", t.files(rest) == ["M  a.txt", "?? new.txt"])
+    if one is .Some(kept) {
+        write("a.txt", .Some("written since\n"))
+        t.refuses("not over new work", git.repository.Lose.restore(r, kept), .InTheWay, rest)
+        write("a.txt", .Some("later\n"))
+        let _ = t.does("then", git.repository.Lose.restore(r, kept), rest)
+    }
+    t.see("both parts", t.files(rest) == ["MM a.txt", "?? new.txt"])
+    let branches = t.refs(rest).branches
+    let at = branches.find_index({ b => b.name == "other" }) ?? 0
+    let alone = t.answer(git.repository.Look.alone(r, branches[at]), rest)
+    t.see("a commit that only it has", alone is .Alone { count: 1, .. })
+    let doomed = git.repository.Doomed.of(.Branch { branch: branches[at].clone(), alone: 1 })
+    let gone = t.does("delete a branch", git.repository.Lose.lose(r, doomed), rest)
+    t.see("deleted", t.refs(rest).branches.len() == 1)
+    if gone is .Some(kept) { let _ = t.does("the branch again", git.repository.Lose.restore(r, kept), rest) }
+    t.see("with its commit", t.log(.Branch("other"), rest).len() == 3)
+    let tag = t.refs(rest).tags[0].clone()
+    let untagged = t.does("delete a tag", git.repository.Lose.lose(r, git.repository.Doomed.of(.Tag(tag.clone()))), rest)
+    if untagged is .Some(kept) { let _ = t.does("the tag again", git.repository.Lose.restore(r, kept), rest) }
+    t.see("the same tag", t.refs(rest).tags == [tag])
+    let _ = t.does("stash again", git.repository.Shelf.put(r, "gone soon"), rest)
+    let .Stashes(shelf) = t.answer(git.repository.Look.stashes(r), rest) else { return }
+    let dropped = t.does("drop", git.repository.Lose.lose(r, git.repository.Doomed.of(.Stash(shelf[0].clone()))), rest)
+    if dropped is .Some(kept) { let _ = t.does("the stash again", git.repository.Lose.restore(r, kept), rest) }
+    t.see("the same stash", t.answer(git.repository.Look.stashes(r), rest) is .Stashes(again) && again.len() == 1
+        && again[0].id == shelf[0].id)
+}
+
+test "the mock does what every layer has to" {
+    let held = std.sync.Mutex.new(GitWorld.new("/tmp/story"))
+    provide {
+        MockLook(held), MockStage(held), MockRecord(held), MockNames(held), MockShelf(held), MockLose(held)
+        MockNews(held)
+    } {
+        let wrong = git_story("/tmp/story", { => () }, { path, text => held.with { mut w => w.write(path, text) } })
+        assert wrong == []
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}

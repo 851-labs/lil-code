@@ -1,0 +1,71 @@
+/// The places on the app's connection. Provide it on the thread that has the windows:
+///
+///     let (line, way) = chat.places.live.line()
+///     let held = std.sync.Mutex.new(chat.places.live.PlacesLink.new(line))
+///     provide { chat.places.live.Places(held) } { .. }
+///
+/// `chat.places.live.serve(way, config)` runs in the background meanwhile. Pass each update of the connection to
+/// `hear`, and run the `errands` after `take`.
+namespace chat.places.live
+
+pub struct PlacesLink {
+    priv line: Line
+    /// What the windows were drawn from.
+    priv view: chat.connection.link.Snapshot = chat.connection.link.Snapshot {}
+    priv errands: Vec<chat.connection.link.Errand> = []
+    priv coming: Vec<chat.places.Heard> = []
+    priv made: u64 = 0
+}
+pub fn PlacesLink.new(line: Line) -> PlacesLink { PlacesLink { line: line.clone() } }
+
+pub fn PlacesLink.hear(mut l: PlacesLink, update: chat.connection.link.Update) {
+    if update is .Snapshot(w) { l.view = w.clone() }
+}
+/// What the connection has to do since the last call.
+pub fn PlacesLink.errands(mut l: PlacesLink) -> Vec<chat.connection.link.Errand> { std.mem.replace(mut l.errands, []) }
+
+priv fn PlacesLink.ticket(mut l: PlacesLink) -> core.Ticket {
+    l.made += 1
+    core.Ticket.new(l.made)
+}
+priv fn PlacesLink.collect(mut l: PlacesLink) {
+    for added in move l.line.take() {
+        let news: chat.places.News = match added.result {
+            .Ok(id) => {
+                // It shows in every window, even if the one that asked is gone.
+                l.errands.push(.Refresh)
+                .Added(id.clone())
+            }
+            .Err(f) => .NotAdded(f.setup_message())
+        }
+        l.coming.push(chat.places.Heard { ticket: added.ticket, news })
+    }
+}
+
+pub layer Places(held: view Mutex<PlacesLink>): chat.places.Service {
+    fn find(thread: chat.ids.ThreadId) -> core.Ticket {
+        held.with { mut l =>
+            let ticket = l.ticket()
+            let news: chat.places.News = if l.view.thread(thread) is .Some(t) {
+                .Found(chat.places.Home { project: t.project_id.clone(), account: t.account_id.clone() })
+            } else {
+                .Unlisted
+            }
+            l.coming.push(chat.places.Heard { ticket, news })
+            ticket
+        }
+    }
+    fn add(folder: str) -> core.Ticket {
+        held.with { mut l =>
+            let ticket = l.ticket()
+            l.line.add(ticket, folder)
+            ticket
+        }
+    }
+    fn take() -> Vec<chat.places.Heard> {
+        held.with { mut l =>
+            l.collect()
+            std.mem.replace(mut l.coming, [])
+        }
+    }
+}

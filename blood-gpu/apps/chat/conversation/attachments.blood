@@ -1,0 +1,106 @@
+/// Files that go with a message. The limits are the server's, so that what fits here is accepted there.
+namespace chat.conversation
+
+@derive(Copy, Eq, Show) pub enum AttachmentKind { Image, Text }
+
+/// A file or picture of an unsent message. `source` is where its bytes are, and this package never reads it.
+@derive(Eq, Show) pub struct Attachment {
+    pub kind: AttachmentKind
+    pub source: str
+    pub name: str
+    pub bytes: u64 = 0
+    pub width: u32 = 0
+    pub height: u32 = 0
+}
+
+/// Something a person dropped or pasted.
+@derive(Eq, Show) pub enum Offered {
+    File(Attachment)
+    Folder
+    Unsupported(str)
+    TooLarge(str)
+    Unreadable(str)
+}
+
+/// The files a message has after an offer, and why some of it was left out. Empty if nothing was.
+pub struct Accepted { pub files: Vec<Attachment>, pub problem: str }
+
+priv const MOST_ATTACHMENTS: u64 = 4
+priv const MOST_TEXT: u64 = 64 * 1024
+priv const MOST_TEXT_TOGETHER: u64 = 128 * 1024
+priv const MOST_NAME: u64 = 120
+
+/// Adds what fits to `files`. Large images are fine: they get smaller when they are sent.
+pub fn accept(files: Vec<Attachment>, move offered: Vec<Offered>) -> Accepted {
+    let all = files.clone()
+    let problems: Vec<str> = []
+    if offered.is_empty() { problems.push("The clipboard has no text, image or file to paste") }
+    for o in offered {
+        match take(all, o) {
+            .Ok(file) => all.push(move file)
+            .Err(problem) => problems.push(move problem)
+        }
+    }
+    let problem = match problems.len() {
+        0 => ""
+        1 => problems[0].clone()
+        n => "${problems[0]}, and ${n - 1} more left out"
+    }
+    Accepted { files: move all, problem }
+}
+
+priv fn take(files: Vec<Attachment>, o: Offered) -> Result<Attachment, str> {
+    let file = match o {
+        .Folder => return .Err("Folders can’t be attached")
+        .Unsupported(name) => return .Err("“$name” isn’t an image or a text file")
+        .TooLarge(name) => return .Err("“$name” is too large")
+        .Unreadable(name) => {
+            let what = if name.is_empty() { "The image" } else { "“$name”" }
+            return .Err("$what couldn’t be read")
+        }
+        .File(file) => file.clone()
+    }
+    if files.len() >= MOST_ATTACHMENTS { return .Err("A message can have up to $MOST_ATTACHMENTS files") }
+    if file.name.is_empty() { file.name = pasted_name(files) }
+    if !is_plain_name(file.name) { return .Err("A file has a name that can’t be sent") }
+    if files.any({ f => f.name == file.name }) { return .Err("“${file.name}” is already attached") }
+    if file.kind == AttachmentKind.Text {
+        if file.bytes > MOST_TEXT { return .Err("“${file.name}” is larger than 64 KB") }
+        let together = file.bytes
+        for f in files { if f.kind == AttachmentKind.Text { together += f.bytes } }
+        if together > MOST_TEXT_TOGETHER { return .Err("Text files can’t be larger than 128 KB together") }
+    }
+    .Ok(move file)
+}
+
+/// A picture from the clipboard has no name of its own.
+priv fn pasted_name(files: Vec<Attachment>) -> str {
+    let i: u64 = 1
+    loop {
+        let name = if i == 1 { "Pasted image" } else { "Pasted image $i" }
+        if !files.any({ f => f.name == name }) { return name }
+        i += 1
+    }
+}
+
+/// Without anything that could pass for another name or lead out of a folder.
+priv fn is_plain_name(name: str) -> bool {
+    if name.len > MOST_NAME || wording.trimmed(name) != name || name == "." || name == ".." { return false }
+    for cp in name.chars() {
+        if wording.is_control(cp) { return false }
+        if cp == '/' || cp == '\\' || cp == ':' { return false }
+        // Marks without a width, and those that turn the writing direction.
+        let hidden = cp >= 0x200b && cp <= 0x200f || cp >= 0x202a && cp <= 0x202e || cp >= 0x2060 && cp <= 0x2069
+        if hidden || cp == 0xfeff { return false }
+    }
+    true
+}
+
+fn Draft.holds(d: Draft, source: str) -> bool { d.files.any({ f => f.source == source }) }
+
+/// What the transcript says about the files of a message.
+fn Draft.said(d: Draft) -> str {
+    let said = d.text.clone()
+    for f in d.files { said.push("\nAttachment · ${f.name}") }
+    said
+}

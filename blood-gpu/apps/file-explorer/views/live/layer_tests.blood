@@ -1,0 +1,64 @@
+namespace file_explorer.views.live
+
+/// Takes the news until `wanted` comes.
+priv fn hear(wanted: file_explorer.views.News) -> bool needs { file_explorer.views.Service, worker.Bell } {
+    for _ in 0..400 {
+        if file_explorer.views.Service.take().contains(wanted) { return true }
+        worker.Bell.wait()
+    }
+    false
+}
+/// One run of the app with a file in `folder`: the first story, or the one of the next start.
+priv fn start(folder: str, again: bool) -> Vec<str> needs {
+    std.sys.Fs, std.sys.Clock, std.tasks.Tasks, worker.Wake, worker.Bell
+} {
+    let (line, way) = line()
+    let held = std.sync.Mutex.new(ViewsLink.new(line))
+    let wrong = scope {
+        let work = fork { serve(way, folder) }
+        defer std.tasks.Task.cancel(move work)
+        provide { Views(held) } {
+            // The first story may begin before the file is read.
+            let is_read = !again || hear(.Loaded)
+            let wrong = if again { file_explorer.views.samples.views_again() } else {
+                file_explorer.views.samples.views_story()
+            }
+            if !is_read || !again && !hear(.Loaded) { wrong.push("the file was not read") }
+            let until = worker.clock_millis() + 5_000
+            if !held.with({ mut a => a.settle(until) }) { wrong.push("it was not saved") }
+            wrong
+        }
+    }
+    line.close(move way)
+    let _ = std.sync.Mutex.into_inner(move held)
+    wrong
+}
+
+test "the live layer of views keeps the contract, also over the next start" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell } {
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let own = "${std.sys.Fs.resolve(folder.path())?}/app"
+        let none: Vec<str> = []
+        assert start(own, false) == none
+        assert start(own, true) == none
+        // A file that can't be used is as none.
+        private_files.write(own, NAME, "{\"usual\":")?
+        assert start(own, false) == none
+    }
+}
+test "what changes before the file is read stands over it" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell } {
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let own = "${std.sys.Fs.resolve(folder.path())?}/app"
+        let old = "{\"usual\":{\"key\":\"\",\"look\":\"list\"},\"places\":[{\"key\":\"/a\",\"look\":\"gallery\",\"by\":\"x\"}]}"
+        private_files.write(own, NAME, old)?
+        assert load(own) is .Loaded(_)
+        let kept = file_explorer.views.Kept {}
+        kept.keep(.Folder("/b"), file_explorer.views.View { look: .Columns })
+        if load(own) is .Loaded(k) { kept.under(k.clone(), false) }
+        assert kept.usual.look is .List && kept.of(.Folder("/a")) is .Some(v) && v.look is .Gallery && v.order.by is .Name
+        assert kept.of(.Folder("/b")) is .Some(v) && v.look is .Columns
+    }
+}

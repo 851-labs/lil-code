@@ -1,0 +1,183 @@
+/// The files in a list.
+namespace file_explorer.browser.screens
+
+// The numbers of the columns.
+priv const NAME: u64 = 0
+priv const MODIFIED: u64 = 1
+priv const CREATED: u64 = 2
+priv const OPENED: u64 = 3
+priv const ADDED: u64 = 4
+priv const SIZE: u64 = 5
+priv const KIND: u64 = 6
+priv const TAGS: u64 = 7
+/// Between the edge of a name's cell and its words: the icon.
+const ICON: f32 = 22.0
+const LIST_ICON: f32 = 16.0
+
+priv fn date(id: str, title: str, hidden: bool) -> kit.table.Column {
+    kit.table.Column { hidden, ..kit.table.Column.new(id, title, 170.0) }
+}
+fn new_list() -> kit.table.State {
+    kit.table.State.new("Files", [
+        kit.table.Column { grows: true, min: 120.0, lead: ICON, ..kit.table.Column.new("name", "Name", 220.0) }
+        date("modified", "Date Modified", false), date("created", "Date Created", true)
+        date("opened", "Date Last Opened", true), date("added", "Date Added", true)
+        kit.table.Column { align: .End, ..kit.table.Column.new("size", "Size", 80.0) }
+        kit.table.Column.new("kind", "Kind", 120.0)
+        kit.table.Column { hidden: true, ..kit.table.Column.new("tags", "Tags", 100.0) }
+    ], kit.table.Options { stripes: true, asks_keys: true, drags: true, empty: "" })
+}
+
+/// The words of a cell. The table may ask for a row that isn't there any more.
+fn cell_words(
+    l: Option<file_explorer.browser.Listing>, clock: file_explorer.browser.Clock, row: u64, column: u64
+) -> str {
+    let .Some(l) = l else { return "" }
+    if row >= l.rows.order.len() || l.rows.order[row] >= l.items.len() { return "" }
+    let i: view file_explorer.browser.Item = l.items[l.rows.order[row]]
+    match column {
+        NAME => i.title.clone(), MODIFIED => date_words(i.times.modified, clock)
+        CREATED => date_words(i.times.created, clock), OPENED => date_words(i.times.opened, clock)
+        ADDED => date_words(i.times.added, clock)
+        SIZE => if i.size is .Some(n) { size_words(n) } else { "--" }
+        KIND => i.class.words.clone()
+        TAGS => std.text.join([t.name.clone() for t in i.tags], ", ")
+        _ => ""
+    }
+}
+
+/// A tag without a color has no dot, as in the Finder, and is said all the same.
+fn marks_of(i: file_explorer.browser.Item, p: kit.Palette) -> kit.Marks {
+    kit.Marks {
+        colors: [tag_color(t.color, p) for t in i.tags if !(t.color is .None)]
+        words: std.text.join([t.name.clone() for t in i.tags], ", ")
+    }
+}
+
+/// The file that is shown at this place, from the top.
+fn State.at(s: State, row: u64) -> Option<file_explorer.browser.Item> {
+    let l: view file_explorer.browser.Listing = s.listing?
+    item_at(l, row)
+}
+fn cell_of(l: Option<file_explorer.browser.Listing>, at: u64) -> kit.grid.Item {
+    let .Some(l) = l else { return kit.grid.Item { name: "" } }
+    if at >= l.rows.order.len() || l.rows.order[at] >= l.items.len() { return kit.grid.Item { name: "" } }
+    grid_item(l.items[l.rows.order[at]])
+}
+fn grid_item(i: file_explorer.browser.Item) -> kit.grid.Item {
+    let folder = i.kind.opens()
+    kit.grid.Item {
+        name: i.title.clone(), takes: folder, whole: folder || i.flags.short, faint: i.flags.hidden, note: size_note(i)
+    }
+}
+priv fn size_note(i: file_explorer.browser.Item) -> str { if i.size is .Some(n) { size_words(n) } else { "" } }
+fn State.draw_picture(
+    s: State, mut v: ui.View<Msg>, i: file_explorer.browser.Item, side: f32, look: file_explorer.pictures.Look
+) {
+    file_explorer.pictures.draw(mut v, "icon", side, s.pictures, picture_of(i), look_at(i, look))
+}
+/// How much of a file may be shown. A link whose original isn't there for the browser, and an alias, which can lead
+/// anywhere, never show what they lead to.
+fn look_at(i: file_explorer.browser.Item, wanted: file_explorer.pictures.Look) -> file_explorer.pictures.Look {
+    if i.kind is .Link(.Nothing) | .Alias { .Icon } else { wanted }
+}
+fn picture_of(i: file_explorer.browser.Item) -> file_explorer.pictures.File {
+    let kind: file_explorer.pictures.Kind = match i.kind {
+        .Folder | .Volume => .Folder, .Package => .Package, .File | .Link(_) | .Alias => .File
+    }
+    file_explorer.pictures.File { path: i.path.clone(), kind, stamp: i.stamp }
+}
+
+fn State.draw_files(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let words = s.nothing()
+    if !words.is_empty() {
+        let line = p.line(.Body)
+        let at = ui.Rect.new(12.0, h / 2.0, std.num.max(1.0, w - 24.0), line)
+        kit.place_text(mut v, "nothing", words, at, p.centered(.Body), p.secondary)
+    }
+    let size = ui.Size { w, h }
+    if s.look is .Icons {
+        s.grid.draw(s.carry, p, mut v, size, { move m => .Grid(move m) }, { i =>
+            let cell = cell_of(s.listing, i)
+            if s.at(i) is .Some(file) { cell.marks = marks_of(file, p) }
+            cell
+        }) {
+            mut v, move c =>
+            let look: file_explorer.pictures.Look = if s.viewing.contents { .Thumbnail } else { .Icon }
+            if s.at(c.at) is .Some(i) { s.draw_picture(mut v, i, c.side, look) }
+        }
+        return
+    }
+    if s.look is .Gallery { return s.draw_gallery(size, p, mut v) }
+    if s.look is .Columns {
+        s.columns.draw(s.carry, p, mut v, size, { move m => .Columns(move m) }, { c, i =>
+            let row = s.column_item(c, i)
+            if s.in_column(c, i) is .Some(file) { row.marks = marks_of(file, p) }
+            row
+        }) {
+            mut v, move part =>
+            match move part {
+                .Icon { column, at, side, .. } => if s.in_column(column, at) is .Some(i) {
+                    s.draw_picture(mut v, i, side, .Icon)
+                }
+                .Preview { w, h } => s.draw_preview(w, h, p, mut v)
+            }
+        }
+        return
+    }
+    s.list.draw(s.carry, p, mut v, size, { move m => .List(move m) }, { r, c =>
+        cell_words(s.listing, s.clock, r, c)
+    }) { mut v, move c =>
+        if c.column == NAME { return s.draw_name(mut v, c, p) }
+        if c.chosen { false } else {
+            // Only names are in full ink.
+            let align: kit.table.Align = if c.column == SIZE { .End } else { .Start }
+            c.words(mut v, "words", cell_words(s.listing, s.clock, c.row, c.column), align, c.quiet)
+            true
+        }
+    }
+}
+/// The icon, and the name if its tags take some of its room. Otherwise the table writes it.
+priv fn State.draw_name(s: State, mut v: ui.View<Msg>, c: kit.table.Cell, p: kit.Palette) -> bool {
+    let .Some(i) = s.at(c.row) else { return false }
+    kit.place(mut v, "picture", ui.Rect.new(8.0, (c.h - LIST_ICON) / 2.0, LIST_ICON, LIST_ICON)) { mut v =>
+        s.draw_picture(mut v, i, LIST_ICON, .Icon)
+    }
+    let marks = marks_of(i, p)
+    let dots = marks.width()
+    if dots <= 0.0 || c.edited { return false }
+    marks.draw(mut v, c.w - 8.0 - dots, c.h / 2.0, c.under)
+    let narrow = c
+    narrow.w = c.w - dots - kit.SPACE_XS
+    narrow.words(mut v, "words", i.title, .Start, c.ink)
+    true
+}
+/// Why the list is empty, or nothing if it isn't.
+priv fn empty_words(at: file_explorer.browser.Spot) -> str {
+    match at {
+        .Search(_) => "No Results", .Computer => "No disks can be shown here."
+        .Shared => "Files that others share can’t be shown yet."
+        .AirDrop => "To send files with AirDrop, choose them and click Share. What you get is in Downloads."
+        .Folder(_) | .Recents | .Trash | .Tag(_) => ""
+    }
+}
+priv fn State.nothing(s: State) -> str {
+    let .Some(l) = s.listing else { return "" }
+    match l.stage {
+        .Failed(why) => unseen_words(why, "“${s.title()}”")
+        .Whole => if l.rows.order.is_empty() { empty_words(s.spot) } else { "" }
+        .Coming => ""
+    }
+}
+
+test "a link out of sight and an alias show no contents" {
+    let i = file_explorer.browser.Item { path: "/box/a.png", title: "a.png", kind: .File }
+    assert look_at(i, .Preview) is .Preview
+    let kinds: [(file_explorer.browser.Kind, bool); 4] = [
+        (.Link(.Nothing), false), (.Alias, false), (.Link(.File), true), (.Folder, true)
+    ]
+    for (kind, shows) in kinds {
+        let one = file_explorer.browser.Item { kind, ..i.clone() }
+        assert (look_at(one, .Thumbnail) is .Thumbnail) == shows
+    }
+}

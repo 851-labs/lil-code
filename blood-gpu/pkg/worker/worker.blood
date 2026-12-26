@@ -1,0 +1,13 @@
+/// What the thread that draws and its workers agree on. `line` is the queue between them.
+namespace worker
+
+/// Tells the app's thread that a worker has something for it. It is called from other threads.
+pub shareable service Wake { fn ring() }
+
+/// For a caller that looks by itself, on a timer or in a test.
+pub layer Wake.Silent: Wake { fn ring() {} }
+
+/// How long an app that quits waits for the last saves.
+pub const LAST_SAVES_MS: u64 = 2000
+
+pub fn clock_millis() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }

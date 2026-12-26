@@ -1,0 +1,6 @@
+/// The files of a project folder on this Mac: listing, reading, saving and what changes meanwhile.
+Package {
+    name: "code.project"
+    caps: []
+    deps: [Dep { name: "core" }, Dep { name: "wording" }]
+}

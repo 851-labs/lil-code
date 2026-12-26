@@ -1,0 +1,465 @@
+/// The jobs of the mock. They go by single steps, as those of the live layer do, so that a question can come between.
+namespace file_explorer.browser.samples
+
+enum Step {
+    Copy { from: str, to: str }, Move { from: str, to: str }
+    /// Without a question: the target was free or was settled.
+    Place { from: str, to: str, copies: bool }
+    /// A folder whose contents were merged into another one.
+    Clear(str)
+    Make { path: str, thing: Thing }
+    Trash(str), PutBack(str)
+    Names(Vec<(str, str)>)
+    Tag { path: str, tags: Vec<file_explorer.browser.Tag> }
+    Lock { path: str, on: bool }
+    HideEnding { path: str, on: bool }
+    Comment { path: str, text: str }
+    /// Without an `id` whatever is there.
+    Erase { path: str, id: Option<file_explorer.browser.Id> }
+    /// Put back exactly there, or not at all.
+    Return { from: str, to: str }
+    Remake(str)
+}
+/// How one thing that was done is taken back.
+@derive(Eq) enum Back {
+    Moved { from: str, to: str }
+    Made(str), Cleared(str)
+    Names(Vec<(str, str)>)
+    Tagged { path: str, tags: Vec<file_explorer.browser.Tag> }
+    Locked { path: str, on: bool }
+    Hidden { path: str, on: bool }
+    Commented { path: str, text: str }
+}
+struct Job {
+    ticket: core.Ticket
+    /// The next one is the last.
+    steps: Vec<Step>
+    of: u64
+    always: file_explorer.browser.Always = file_explorer.browser.Always {}
+    asks: Option<(str, str, bool)> = .None
+    out: file_explorer.browser.Outcome = file_explorer.browser.Outcome {}
+    backs: Vec<Back> = []
+}
+
+fn BrowserWorld.begin(mut w: BrowserWorld, work: file_explorer.browser.Work) -> core.Ticket {
+    let out = file_explorer.browser.Outcome {}
+    let steps = w.steps_of(work, mut out)
+    w.start(move steps, move out)
+}
+/// The one way to the step that deletes for good.
+fn BrowserWorld.erase(mut w: BrowserWorld, all: Vec<(str, Option<file_explorer.browser.Id>)>) -> core.Ticket {
+    w.start([.Erase { path: path.clone(), id } for (path, id) in all], file_explorer.browser.Outcome {})
+}
+priv fn BrowserWorld.start(
+    mut w: BrowserWorld, move steps: Vec<Step>, move out: file_explorer.browser.Outcome
+) -> core.Ticket {
+    let ticket = w.ticket()
+    let j = Job { ticket, steps: move steps, of: 0, out: move out }
+    if w.holds is .Some(why) {
+        j.out = file_explorer.browser.Outcome { troubles: [file_explorer.browser.Trouble { path: "", why }] }
+        w.end(move j)
+        return ticket
+    }
+    j.steps.reverse()
+    j.of = j.steps.len()
+    w.say(ticket, .Progress(j.progress()))
+    if w.is_slow { w.jobs.push(move j) } else { w.run(move j) }
+    ticket
+}
+priv fn Job.progress(j: Job) -> file_explorer.browser.Progress {
+    let n = j.of - std.num.min(j.of, j.steps.len())
+    file_explorer.browser.Progress { items: n, of_items: j.of, bytes: n * 1_000_000, of_bytes: j.of * 1_000_000 }
+}
+/// Lets the slow jobs that aren't asking go to their end.
+pub fn BrowserWorld.go_on(mut w: BrowserWorld) {
+    let jobs = std.mem.replace(mut w.jobs, [])
+    for j in move jobs { if j.asks is .Some(_) { w.jobs.push(move j) } else { w.run(move j) } }
+}
+
+priv fn trouble(mut out: file_explorer.browser.Outcome, path: str, why: file_explorer.browser.Fault) {
+    out.troubles.push(file_explorer.browser.Trouble { path: path.clone(), why })
+}
+/// Why nothing can come into this folder.
+priv fn BrowserWorld.shut(w: BrowserWorld, folder: str) -> Option<file_explorer.browser.Fault> {
+    let .Some(i) = w.item(folder) else { return .Some(.Missing) }
+    if !i.kind.opens() { .Some(.WrongKind) } else if i.flags.read_only { .Some(.ReadOnly) } else { .None }
+}
+priv fn BrowserWorld.steps_of(
+    mut w: BrowserWorld, work: file_explorer.browser.Work, mut out: file_explorer.browser.Outcome
+) -> Vec<Step> {
+    let steps: Vec<Step> = []
+    match work {
+        .Copy { items, into } | .Move { items, into } => {
+            let copies = work is .Copy { .. }
+            let why = w.shut(into)
+            for from in items {
+                if why is .Some(why) {
+                    trouble(mut out, from, why)
+                    continue
+                }
+                let to = file_explorer.browser.join(into, file_explorer.browser.name_of(from))
+                if file_explorer.browser.folder_of(from) != into {
+                    steps.push(if copies { .Copy { from: from.clone(), to } } else { .Move { from: from.clone(), to } })
+                } else if copies { steps.push(w.twin(from, steps)) }
+            }
+        }
+        .Duplicate(items) => for from in items { steps.push(w.twin(from, steps)) }
+        .Alias { items, into } => for path in items {
+            let .Some(i) = w.item(path) else {
+                trouble(mut out, path, .Missing)
+                continue
+            }
+            let name = w.free(into, file_explorer.browser.name_of(i.path), .Alias, steps)
+            steps.push(w.making(file_explorer.browser.join(into, name), .Alias, path))
+        }
+        .Compress(items) => if !items.is_empty() {
+            let into = file_explorer.browser.folder_of(items[0])
+            let first = if items.len() == 1 { "${file_explorer.browser.name_of(items[0])}.zip" } else { "Archive.zip" }
+            let name = w.free(into, first, .Next, steps)
+            steps.push(w.making(file_explorer.browser.join(into, name), .File, std.text.join(items, "\n")))
+        }
+        .NewFolder { into, name, holding } => {
+            if w.shut(into) is .Some(why) {
+                trouble(mut out, into, why)
+                return []
+            }
+            let first = if name.is_empty() { "untitled folder" } else { name.clone() }
+            let path = file_explorer.browser.join(into, w.free(into, first, .Next, steps))
+            steps.push(w.making(path, .Folder, ""))
+            for from in holding {
+                steps.push(.Move { from: from.clone(), to: file_explorer.browser.join(
+                    path, file_explorer.browser.name_of(from)
+                ) })
+            }
+        }
+        .Rename(names) => steps.push(.Names([
+            (
+                from.clone(), file_explorer.browser.join(file_explorer.browser.folder_of(from), to)
+            ) for (from, to) in names
+        ]))
+        .Trash(items) => for path in items { steps.push(.Trash(path.clone())) }
+        .PutBack(items) => for path in items { steps.push(.PutBack(path.clone())) }
+        .Tag(all) => for (path, tags) in all { steps.push(.Tag { path: path.clone(), tags: tags.clone() }) }
+        .Lock { items, on } => for path in items { steps.push(.Lock { path: path.clone(), on }) }
+        .HideEnding { items, on } => for path in items { steps.push(.HideEnding { path: path.clone(), on }) }
+        .Comment(all) => for (path, text) in all { steps.push(.Comment { path: path.clone(), text: text.clone() }) }
+        .Undo(job) => {
+            let .Some(at) = w.kept.find_index({ k => k.0 == job }) else {
+                trouble(mut out, "", .Missing)
+                return []
+            }
+            let backs = w.kept[at].1.clone()
+            w.kept.retain({ k => k.0 != job })
+            backs.reverse()
+            for b in backs {
+                steps.push(match b {
+                    .Moved { from, to } => .Return { from: to.clone(), to: from.clone() }
+                    // Somebody may have worked with it since, so it isn't deleted for good.
+                    .Made(path) => .Trash(path.clone())
+                    .Cleared(path) => .Remake(path.clone())
+                    .Names(names) => .Names([(to.clone(), from.clone()) for (from, to) in names])
+                    .Tagged { path, tags } => .Tag { path: path.clone(), tags: tags.clone() }
+                    .Locked { path, on } => .Lock { path: path.clone(), on }
+                    .Hidden { path, on } => .HideEnding { path: path.clone(), on }
+                    .Commented { path, text } => .Comment { path: path.clone(), text: text.clone() }
+                })
+            }
+        }
+    }
+    steps
+}
+/// A copy beside the original.
+priv fn BrowserWorld.twin(w: BrowserWorld, from: str, steps: Vec<Step>) -> Step {
+    let folder = file_explorer.browser.folder_of(from)
+    let name = w.free(folder, file_explorer.browser.name_of(from), .Copy, steps)
+    .Place { from: from.clone(), to: file_explorer.browser.join(folder, name), copies: true }
+}
+/// A name that nothing has there and that no step before gives away.
+priv fn BrowserWorld.free(
+    w: BrowserWorld, folder: str, name: str, how: file_explorer.browser.Naming, steps: Vec<Step>
+) -> str {
+    file_explorer.browser.free_name(name, how) { n =>
+        let path = file_explorer.browser.join(folder, n)
+        w.has(path) || steps.any({ s =>
+            if s is .Place { to, .. } | .Make { path: to, .. } { file_explorer.browser.is_same_name(to, path) } else {
+                false
+            }
+        })
+    }
+}
+priv fn BrowserWorld.making(w: BrowserWorld, path: str, kind: file_explorer.browser.Kind, words: str) -> Step {
+    let thing = Thing { item: w.new_item(path, kind), words: words.clone() }
+    if kind is .Alias { thing.target = words.clone() }
+    .Make { path: path.clone(), thing }
+}
+
+fn BrowserWorld.run(mut w: BrowserWorld, move j: Job) {
+    let j = move j
+    loop {
+        let step = j.steps.pop() catch { std.NotFound {} => break }
+        w.step(mut j, step)
+        if j.asks is .Some(_) {
+            w.tell()
+            w.jobs.push(move j)
+            return
+        }
+    }
+    w.end(move j)
+}
+priv fn BrowserWorld.end(mut w: BrowserWorld, move j: Job) {
+    let j = move j
+    w.tell()
+    j.out.undoes = !j.backs.is_empty()
+    if j.out.undoes { w.kept.push((j.ticket, j.backs.clone())) }
+    w.say(j.ticket, .Finished(j.out.clone()))
+}
+priv fn Job.did(mut j: Job, from: str, to: str) {
+    j.out.changes.push(file_explorer.browser.Change { from: from.clone(), to: to.clone() })
+}
+/// Where it is, if it is there and isn't locked.
+priv fn BrowserWorld.free_to_change(w: BrowserWorld, mut j: Job, path: str) -> Option<u64> {
+    let .Some(i) = w.find(path) else {
+        trouble(mut j.out, path, .Missing)
+        return .None
+    }
+    if !w.things[i].item.flags.locked { return .Some(i) }
+    trouble(mut j.out, path, .Locked)
+    .None
+}
+priv fn BrowserWorld.step(mut w: BrowserWorld, mut j: Job, step: Step) {
+    match step {
+        .Copy { from, to } => w.bring(mut j, from, to, true)
+        .Move { from, to } => w.bring(mut j, from, to, false)
+        .Place { from, to, copies } => w.place(mut j, from, to, copies)
+        .Clear(path) => {
+            if w.things.any({ t => t.item.path != path && file_explorer.browser.is_in(t.item.path, path) }) { return }
+            let _ = w.lift(path)
+            j.backs.push(.Cleared(path.clone()))
+            j.did(path, "")
+        }
+        .Remake(path) => {
+            w.put_folder(path)
+            j.backs.push(.Made(path.clone()))
+        }
+        .Make { path, thing } => {
+            w.put(thing.clone())
+            j.backs.push(.Made(path.clone()))
+            j.did("", path)
+        }
+        .Trash(path) => { let _ = w.trash(mut j, path) }
+        .PutBack(path) => if w.item(path) is .Some(file_explorer.browser.Item { origin: .Some(to), .. }) {
+            w.bring(mut j, path, to, false)
+        } else { trouble(mut j.out, path, .Missing) }
+        .Return { from, to } => {
+            if !w.has(from) || !w.has(file_explorer.browser.folder_of(to)) { trouble(mut j.out, from, .Missing) }
+            else if w.has(to) && !file_explorer.browser.is_same_name(from, to) { trouble(mut j.out, from, .Exists) }
+            else { w.place(mut j, from, to, false) }
+        }
+        .Names(names) => w.rename(mut j, names)
+        .Tag { path, tags } => {
+            let .Some(i) = w.find(path) else {
+                trouble(mut j.out, path, .Missing)
+                return
+            }
+            j.backs.push(.Tagged { path: path.clone(), tags: std.mem.replace(mut w.things[i].item.tags, tags.clone()) })
+            w.things[i].item.stamp += 1
+            j.did(path, path)
+            for t in tags { if !w.tags.any({ known => known.name == t.name }) { w.tags.push(t.clone()) } }
+        }
+        .Lock { path, on } => {
+            let .Some(i) = w.find(path) else {
+                trouble(mut j.out, path, .Missing)
+                return
+            }
+            j.backs.push(.Locked { path: path.clone(), on: w.things[i].item.flags.locked })
+            w.things[i].item.flags.locked = on
+            j.did(path, path)
+        }
+        .HideEnding { path, on } => {
+            let i = w.free_to_change(mut j, path) ?? return
+            j.backs.push(.Hidden { path: path.clone(), on: w.things[i].item.flags.short })
+            let title = file_explorer.browser.typed(file_explorer.browser.name_of(path))
+            w.things[i].item.title = if on { file_explorer.browser.split_name(title).0 } else { title }
+            w.things[i].item.flags.short = on
+            j.did(path, path)
+        }
+        .Comment { path, text } => {
+            let i = w.free_to_change(mut j, path) ?? return
+            let old = std.mem.replace(mut w.things[i].comment, text.clone())
+            j.backs.push(.Commented { path: path.clone(), text: move old })
+            j.did(path, path)
+        }
+        .Erase { path, id } => {
+            let .Some(it) = w.item(path) else {
+                trouble(mut j.out, path, .Missing)
+                return
+            }
+            if (id ?? it.id) != it.id {
+                trouble(mut j.out, path, .Changed)
+                return
+            }
+            let _ = w.lift(path)
+            j.did(path, "")
+        }
+    }
+}
+/// Copies or moves to a place that can be taken.
+priv fn BrowserWorld.bring(mut w: BrowserWorld, mut j: Job, from: str, to: str, copies: bool) {
+    let .Some(coming) = w.item(from) else {
+        trouble(mut j.out, from, .Missing)
+        return
+    }
+    if w.shut(file_explorer.browser.folder_of(to)) is .Some(why) {
+        trouble(mut j.out, from, why)
+        return
+    }
+    // Also not over a folder that it is in.
+    if file_explorer.browser.is_in(to, from) || file_explorer.browser.is_in(from, to) {
+        trouble(mut j.out, from, .Inside)
+        return
+    }
+    if !copies && coming.flags.locked {
+        trouble(mut j.out, from, .Locked)
+        return
+    }
+    let .Some(there) = w.item(to) else {
+        w.place(mut j, from, to, copies)
+        return
+    }
+    let meeting = file_explorer.browser.Meeting.between(coming, there)
+    if j.always.about(meeting) is .Some(choice) {
+        w.choose(mut j, from, to, copies, choice)
+        return
+    }
+    let more: u64 = 0
+    for s in j.steps {
+        let .Some((f, t)) = s.ways() else { continue }
+        if w.meeting(f, t) == .Some(meeting) { more += 1 }
+    }
+    if meeting is .Mixed { more = 0 }
+    w.say(j.ticket, .Asks(file_explorer.browser.Conflict { coming, there, merges: meeting is .Folders, more }))
+    j.asks = .Some((from.clone(), to.clone(), copies))
+}
+/// From where to where something comes that may be asked about.
+priv fn Step.ways(s: Step) -> Option<(str, str)> {
+    if s is .Copy { from, to } | .Move { from, to } { .Some((from.clone(), to.clone())) } else { .None }
+}
+priv fn BrowserWorld.meeting(w: BrowserWorld, from: str, to: str) -> Option<file_explorer.browser.Meeting> {
+    .Some(file_explorer.browser.Meeting.between(w.item(from)?, w.item(to)?))
+}
+priv fn BrowserWorld.choose(
+    mut w: BrowserWorld, mut j: Job, from: str, to: str, copies: bool, choice: file_explorer.browser.Choice
+) {
+    match choice {
+        .Replace => if w.trash(mut j, to) { w.place(mut j, from, to, copies) }
+        .KeepBoth => {
+            let folder = file_explorer.browser.folder_of(to)
+            let name = w.free(folder, file_explorer.browser.name_of(to), .Next, [])
+            w.place(mut j, from, file_explorer.browser.join(folder, name), copies)
+        }
+        .Merge => {
+            if !copies { j.steps.push(.Clear(from.clone())) }
+            for i in w.shown_at(.Folder(from.clone())) {
+                let inside = file_explorer.browser.join(to, file_explorer.browser.name_of(i.path))
+                j.steps.push(if copies { .Copy { from: i.path.clone(), to: inside } } else {
+                    .Move { from: i.path.clone(), to: inside }
+                })
+                j.of += 1
+            }
+        }
+        .Skip => {}
+        .Stop => {
+            j.steps = []
+            j.out.stopped = true
+        }
+    }
+}
+priv fn BrowserWorld.place(mut w: BrowserWorld, mut j: Job, from: str, to: str, copies: bool) {
+    if !w.has(from) {
+        trouble(mut j.out, from, .Missing)
+        return
+    }
+    if copies {
+        let all = [t.clone() for t in w.things if file_explorer.browser.is_in(t.item.path, from)]
+        for t in move all {
+            let t = move t
+            t.item.path = file_explorer.browser.moved(t.item.path, from, to) ?? t.item.path.clone()
+            t.item.title = file_explorer.browser.typed(file_explorer.browser.name_of(t.item.path))
+            t.item.origin = .None
+            t.item.times.added = w.clock.now
+            w.put(move t)
+        }
+        j.backs.push(.Made(to.clone()))
+        j.did("", to)
+        return
+    }
+    w.shift(from, to)
+    j.backs.push(.Moved { from: from.clone(), to: to.clone() })
+    j.did(from, to)
+}
+priv fn BrowserWorld.trash(mut w: BrowserWorld, mut j: Job, path: str) -> bool {
+    let trash = w.trash_of(path)
+    let why: Option<file_explorer.browser.Fault> = match w.item(path) {
+        .None => .Some(.Missing)
+        .Some(i) => if i.kind is .Volume || file_explorer.browser.is_in(trash, path) { .Some(.NoPermission) }
+            else if i.flags.locked { .Some(.Locked) }
+            else if w.trashless.contains(w.volume_of(path)) { .Some(.NoTrash) }
+            else { .None }
+    }
+    if why is .Some(why) {
+        trouble(mut j.out, path, why)
+        return false
+    }
+    w.put_folder(trash)
+    let name = w.free(trash, file_explorer.browser.name_of(path), .Next, [])
+    w.place(mut j, path, file_explorer.browser.join(trash, name), false)
+    true
+}
+priv fn BrowserWorld.rename(mut w: BrowserWorld, mut j: Job, names: Vec<(str, str)>) {
+    let own: Vec<str> = [from.clone() for (from, _) in names]
+    for n in 0..names.len() {
+        let (from, to) = names[n]
+        let why: Option<file_explorer.browser.Fault> = match w.item(from) {
+            .None => .Some(.Missing)
+            .Some(i) => if (
+                try file_explorer.browser.disk_name(file_explorer.browser.typed(file_explorer.browser.name_of(to)))
+            ) is .Err(why) {
+                .Some(why)
+            } else if i.flags.locked { .Some(.Locked) }
+                else if w.has(to) && !own.any({ o => file_explorer.browser.is_same_name(o, to) }) { .Some(.Exists) }
+                else if [x for x in 0..n if file_explorer.browser.is_same_name(names[x].1, to)].len() > 0 {
+                    .Some(.Exists)
+                }
+                else { .None }
+        }
+        if why is .Some(why) {
+            trouble(mut j.out, from, why)
+            return
+        }
+    }
+    // Two that change places both have to be out of the way first.
+    for n in 0..names.len() { w.shift(names[n].0, "${names[n].0}\n$n") }
+    for n in 0..names.len() {
+        let (from, to) = names[n]
+        w.shift("$from\n$n", to)
+        j.did(from, to)
+    }
+    j.backs.push(.Names(names.clone()))
+}
+
+fn BrowserWorld.settle(mut w: BrowserWorld, job: core.Ticket, choice: file_explorer.browser.Choice, all: bool) {
+    let .Some(at) = w.jobs.find_index({ j => j.ticket == job && j.asks is .Some(_) }) else { return }
+    let j = w.jobs.remove(at) catch { std.NotFound {} => return }
+    let j = move j
+    let .Some((from, to, copies)) = std.mem.replace(mut j.asks, .None) else { return }
+    if all { if w.meeting(from, to) is .Some(m) { j.always.keep(m, choice) } }
+    w.choose(mut j, from, to, copies, choice)
+    w.run(move j)
+}
+fn BrowserWorld.stop(mut w: BrowserWorld, job: core.Ticket) {
+    let .Some(at) = w.jobs.find_index({ j => j.ticket == job }) else { return }
+    let j = w.jobs.remove(at) catch { std.NotFound {} => return }
+    let j = move j
+    j.out.stopped = true
+    w.end(move j)
+}

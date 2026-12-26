@@ -1,0 +1,45 @@
+/// The server access service with a server behind it. Provide it on the thread that has the link:
+///
+///     let (line, way) = chat.server.live.line()
+///     let held = std.sync.Mutex.new(chat.server.live.ServerLink.new(link, line))
+///     provide { chat.server.live.ServerAccess(held) } { .. }
+///
+/// `chat.server.live.serve(way, config)` runs in the background meanwhile. `line.close(move way)` ends it.
+namespace chat.server.live
+
+pub fn line() -> (
+    worker.Line<Asked, chat.server.Heard>, std.sync.Channel<worker.Far<Asked, chat.server.Heard>>
+) { worker.line<Asked, chat.server.Heard>() }
+
+pub struct ServerLink {
+    /// Shows in its next snapshot what changed here.
+    priv link: chat.connection.link.Link
+    priv line: worker.Line<Asked, chat.server.Heard>
+    priv made: u64 = 0
+}
+pub fn ServerLink.new(
+    link: chat.connection.link.Link, line: worker.Line<Asked, chat.server.Heard>
+) -> ServerLink { ServerLink { link, line: line.clone() } }
+
+priv fn ServerLink.ask(mut a: ServerLink, move job: Job) -> core.Ticket {
+    a.made += 1
+    let ticket = core.Ticket.new(a.made)
+    a.line.send(Asked { ticket, job: move job })
+    ticket
+}
+
+pub layer ServerAccess(held: view Mutex<ServerLink>): chat.server.Service {
+    fn review(host: chat.accounts.Host) -> core.Ticket { held.with { mut a => a.ask(.Review(host)) } }
+    fn update(instance: str) -> core.Ticket { held.with { mut a => a.ask(.Update(instance.clone())) } }
+    fn decide(approval: chat.decisions.Approval, allow: bool) -> core.Ticket {
+        held.with { mut a => a.ask(.Decide { approval: approval.clone(), allow }) }
+    }
+    fn stop(instance: str) -> core.Ticket { held.with { mut a => a.ask(.Stop(instance.clone())) } }
+    fn take() -> Vec<chat.server.Heard> {
+        held.with { mut a =>
+            let out = a.line.take()
+            if !out.is_empty() { a.link.refresh() }
+            out
+        }
+    }
+}

@@ -1,6 +1,7 @@
 /// The icon of each kind of file, and of folders. The drawings are Pierre's; see THIRD_PARTY_NOTICES.md.
 Package {
     name: "tree_icons"
+    caps: []
     deps: [Dep { name: "kit", allow_ffi: true }]
     ffi: Ffi { macos: Link { c_sources: ["shapes.c"], c_flags: ["-std=c23"] } }
 }

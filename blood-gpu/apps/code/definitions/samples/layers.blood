@@ -1,0 +1,105 @@
+/// Definitions without a disk. The caller keeps the world between calls, as with `chat.files.samples.FilesMock`.
+namespace code.definitions.samples
+
+/// A few files, read by the same index that the live layer has.
+pub struct NamesWorld {
+    priv files: Vec<(str, str)> = []
+    priv root: str = ""
+    priv shelf: code.definitions.Shelf
+    priv made: u64 = 0
+    priv coming: Vec<code.definitions.Heard> = []
+    /// Answers wait until this is off again, as while a large project is read.
+    pub is_busy: bool = false
+}
+/// Paths and texts.
+pub fn NamesWorld.new(move files: Vec<(str, str)>) -> NamesWorld {
+    NamesWorld { files: move files, shelf: .new() }
+}
+/// Another program writes a file.
+pub fn NamesWorld.write(mut w: NamesWorld, path: str, words: str) {
+    w.files.retain({ f => f.0 != path })
+    w.files.push((path.clone(), words.clone()))
+    if !w.root.is_empty() { w.read_in(path, words) }
+}
+priv fn NamesWorld.read_in(mut w: NamesWorld, path: str, words: str) {
+    if code.definitions.is_code(path) { w.shelf.put(code.definitions.read(path, words.clone())) }
+}
+priv fn NamesWorld.follow(mut w: NamesWorld, root: str) {
+    w.root = root.clone()
+    w.shelf = .new()
+    if root.is_empty() { return }
+    let files = w.files.clone()
+    for (path, words) in files { w.read_in(path, words) }
+}
+priv fn NamesWorld.words(w: NamesWorld, path: str) -> Option<str> {
+    if w.root.is_empty() { return .None }
+    if w.files.find_index({ f => f.0 == path }) is .Some(i) { .Some(w.files[i].1.clone()) } else { .None }
+}
+priv fn NamesWorld.find(w: NamesWorld, at: code.definitions.Spot) -> code.definitions.Event {
+    w.shelf.find(at) { path => w.words(path) }
+}
+priv fn NamesWorld.answer(mut w: NamesWorld, move event: code.definitions.Event) -> core.Ticket {
+    w.made += 1
+    let ticket = core.Ticket.new(w.made)
+    w.coming.push(code.definitions.Heard { ticket, event: move event })
+    ticket
+}
+
+pub layer NamesMock(held: view Mutex<NamesWorld>): code.definitions.Service {
+    fn follow(root: str) { held.with { mut w => w.follow(root) } }
+    fn keep(path: str, version: u64, words: str) { held.with { mut w => w.shelf.keep(path, version, words) } }
+    fn let_go(path: str) {
+        held.with { mut w =>
+            if w.shelf.let_go(path) {
+                if w.words(path) is .Some(words) { w.read_in(path, words) } else { w.shelf.drop(path) }
+            }
+        }
+    }
+    fn find(at: code.definitions.Spot) -> core.Ticket {
+        held.with { mut w =>
+            let event = w.find(at)
+            w.answer(move event)
+        }
+    }
+    fn uses(word: str, home: code.definitions.Place) -> core.Ticket {
+        held.with { mut w =>
+            let places: Vec<code.definitions.Place> = []
+            for path in w.shelf.paths() {
+                places.append_move(w.shelf.uses_in(path, word, home, w.words(path) ?? ""))
+            }
+            let more = places.len() > code.definitions.USES
+            places.truncate(code.definitions.USES)
+            w.answer(.Uses { places: move places, more })
+        }
+    }
+    fn take() -> Vec<code.definitions.Heard> {
+        held.with { mut w => if w.is_busy { [] } else { std.mem.replace(mut w.coming, []) } }
+    }
+}
+
+/// Notes the calls, and answers what the test says.
+pub struct NamesNotes {
+    pub calls: Vec<str> = []
+    pub coming: Vec<code.definitions.Heard> = []
+    priv made: u64 = 0
+}
+pub fn NamesNotes.new() -> NamesNotes { NamesNotes {} }
+priv fn NamesNotes.note(mut n: NamesNotes, move call: str) -> core.Ticket {
+    n.calls.push(move call)
+    n.made += 1
+    core.Ticket.new(n.made)
+}
+pub layer NamesTest(held: view Mutex<NamesNotes>): code.definitions.Service {
+    fn follow(root: str) { held.with { mut n => n.calls.push("follow $root") } }
+    fn keep(path: str, version: u64, words: str) {
+        held.with { mut n => n.calls.push("keep $path $version ${words.len()}") }
+    }
+    fn let_go(path: str) { held.with { mut n => n.calls.push("let go $path") } }
+    fn find(at: code.definitions.Spot) -> core.Ticket {
+        held.with { mut n => n.note("find ${at.path} ${at.version} ${at.at}") }
+    }
+    fn uses(word: str, home: code.definitions.Place) -> core.Ticket {
+        held.with { mut n => n.note("uses $word ${home.path} ${home.span.line}") }
+    }
+    fn take() -> Vec<code.definitions.Heard> { held.with { mut n => std.mem.replace(mut n.coming, []) } }
+}

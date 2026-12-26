@@ -1,0 +1,61 @@
+/// What everything that talks to the server shares: where it is, this app's own files, and the locks that keep two
+/// background tasks from doing one thing at once.
+namespace chat.connection.sync
+
+/// What to connect to. Every worker gets the same one.
+pub struct LinkConfig {
+    /// The server's private profile, a full path.
+    pub profile: str
+    /// This app's own private folder: drafts, projects and commands that wait for an answer.
+    pub files: chat.connection.service.LocalFiles
+    /// How often the person asked for new access. Keep it between launches.
+    pub generation: u64 = 0
+    /// Whoever starts or stops a server holds this. Two tasks must not make a new profile's credentials at once.
+    pub door: std.sync.Semaphore = std.sync.Semaphore.new(1)
+    /// Held while the settings are read, changed and saved.
+    pub saving: std.sync.Semaphore = std.sync.Semaphore.new(1)
+}
+
+/// The running server, or a new one.
+pub fn LinkConfig.enter(
+    s: LinkConfig
+) -> chat.connection.service.Endpoint needs { Host } fails { chat.connection.service.Failure } {
+    let profile = chat.connection.service.Profile.new(s.profile)?
+    let launch = s.files.launch()
+    s.door.with_permit(1) { => profile.attach(launch)? }
+}
+/// The owner's side of the running server, or of a new one.
+pub fn LinkConfig.owner(s: LinkConfig) -> Owner needs { Host } fails { chat.connection.service.Failure } {
+    let o = Owner { profile: chat.connection.service.Profile.new(s.profile)?, endpoint: s.enter()? }
+    o.check()?
+    o
+}
+/// The owner of a server that runs exactly these programs.
+pub fn LinkConfig.owner_with(
+    s: LinkConfig
+    provider: chat.accounts.LocalProvider
+    tools: Vec<chat.accounts.ToolPath>
+) -> Owner needs { Host } fails { chat.connection.service.Failure } {
+    if !chat.connection.service.is_native_tool(chat.accounts.tool_path(tools, provider)) {
+        fail chat.connection.service.setup(.MissingTool(provider))
+    }
+    let profile = chat.connection.service.Profile.new(s.profile)?
+    let endpoint = s.door.with_permit(1) { => profile.ensure(chat.connection.service.Launch.of(tools))? }
+    let o = Owner { profile: move profile, endpoint }
+    o.check()?
+    o
+}
+
+/// The only way to change what this app remembers of a server, so that no change is lost to another one.
+pub fn LinkConfig.edit_settings(
+    s: LinkConfig
+    device: str
+    edit: |mut chat.connection.service.LocalSettings| -> Result<(), chat.connection.service.Failure> from { edit }
+) needs { std.sys.Fs } fails { chat.connection.service.Failure } {
+    s.saving.with_permit(1) { =>
+        let settings = s.files.settings_for(device)?
+        let before = settings.clone()
+        edit(mut settings)?
+        if settings != before { s.files.save(settings)? }
+    }
+}

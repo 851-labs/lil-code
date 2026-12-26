@@ -1,0 +1,152 @@
+/// The context menus of the list. macOS draws them.
+namespace chat.sidebar.screens
+
+priv fn grouping_symbol(g: chat.sidebar.Grouping) -> kit.Symbol {
+    match g { .None => .RectangleSlash, .Project => .Folder, .Host => .Desktopcomputer }
+}
+priv fn property_symbol(p: chat.sidebar.Property) -> kit.Symbol {
+    match p {
+        .Host => .Desktopcomputer
+        .Timestamp => .Clock
+        .Status => .BoltCircle
+        .Project => .Folder
+        .Branch => .ArrowTriangleBranch
+        .Worktree => .SquareStack3dUp
+    }
+}
+
+/// The menu of a row, or of the list.
+fn Sidebar.menu(s: Sidebar, row: Option<str>, app: chat.window.App) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    let edits = can_organize(app)
+    let item: Option<chat.sidebar.Item> = match row {
+        .Some(key) => chat.sidebar.Item.from_key(key)
+        .None => .None
+    }
+    match item {
+        .Some(.Group(group)) => {
+            if edits && group is .Custom(id) { section_items(app, id, mut m) }
+            let shut = s.layout.is_collapsed(group)
+            m.item(if shut { "Expand" } else { "Collapse" }, .Fold(chat.sidebar.Item.Group(group.clone()).key()))
+            kit.menu_symbol(mut m, if shut { .ChevronRight } else { .ChevronDown })
+            m.line()
+        }
+        .Some(.Thread(id)) => if edits && app.thread(id) is .Some(_) {
+            s.thread_items(app, id, mut m)
+            m.line()
+        }
+        .None => ()
+    }
+    m.item("New Section…", .NameSection(.None))
+    kit.menu_symbol(mut m, .FolderBadgePlus)
+    m.enabled(edits)
+    m.line()
+    s.view_items(app, mut m)
+    m
+}
+
+/// How the list is grouped and what its rows show, also for the View menu.
+priv fn Sidebar.view_items(s: Sidebar, app: chat.window.App, mut m: ui.Menu<Msg>) {
+    kit.submenu(mut m, "Grouping", .Rectangle3Group) { mut g =>
+        for mode in chat.sidebar.Grouping.values() {
+            g.item(mode.name(), .Group(mode))
+            kit.menu_symbol(mut g, grouping_symbol(mode))
+            g.checked(s.layout.grouping == mode)
+            g.enabled(can_organize(app))
+        }
+    }
+    kit.submenu(mut m, "Properties", .ListBullet) { mut g =>
+        for one in chat.sidebar.Property.values() {
+            if one is .Status { g.line() }
+            g.item(one.name(), .Show(one))
+            kit.menu_symbol(mut g, property_symbol(one))
+            g.checked(s.layout.shows(one))
+        }
+    }
+}
+
+priv fn section_items(app: chat.window.App, id: chat.ids.SectionId, mut m: ui.Menu<Msg>) {
+    let .Some(i) = app.section_index(id) else { return }
+    m.item("Rename Section…", .RenameSection(id.clone()))
+    kit.menu_symbol(mut m, .Pencil)
+    m.item("Move Up", .Organize { change: .Reorder { section: id.clone(), down: false }, reveal: .None })
+    kit.menu_symbol(mut m, .ArrowUp)
+    m.enabled(i > 0)
+    m.item("Move Down", .Organize { change: .Reorder { section: id.clone(), down: true }, reveal: .None })
+    kit.menu_symbol(mut m, .ArrowDown)
+    m.enabled(i + 1 < app.sections.len())
+    m.line()
+    m.item("Delete Section", .Organize { change: .Remove(id.clone()), reveal: .None })
+    kit.menu_symbol(mut m, .Trash)
+    m.line()
+}
+
+priv fn Sidebar.thread_items(s: Sidebar, app: chat.window.App, id: chat.ids.ThreadId, mut m: ui.Menu<Msg>) {
+    let .Some(t) = app.thread(id) else { return }
+    m.item("Rename…", .NameThread(id.clone()))
+    kit.menu_symbol(mut m, .Pencil)
+    if t.archived {
+        m.item("Restore", .Organize { change: .Archive { thread: id.clone(), archived: false }, reveal: .Some(id.clone()) })
+        kit.menu_symbol(mut m, .ArrowUturnBackward)
+        return
+    }
+    m.item(
+        if t.pinned { "Unpin" } else { "Pin" },
+        .Organize { change: .Pin { thread: id.clone(), pinned: !t.pinned }, reveal: .Some(id.clone()) },
+    )
+    kit.menu_symbol(mut m, if t.pinned { .PinSlash } else { .Pin })
+    kit.submenu(mut m, "Move to Section", .Folder) { mut g =>
+        g.item(
+            "None", .Organize { change: .Move { thread: id.clone(), destination: .Ungrouped }, reveal: .Some(id.clone()) },
+        )
+        g.checked(!t.pinned && t.section_id is .None)
+        for one in app.sections {
+            g.item(
+                one.name,
+                .Organize {
+                    change: .Move { thread: id.clone(), destination: .Section { id: one.id.clone(), spot: .End } }
+                    reveal: .Some(id.clone())
+                },
+            )
+            g.checked(!t.pinned && t.section_id == Option.Some(one.id.clone()))
+        }
+        g.line()
+        g.item("New Section…", .NameSection(.Some(id.clone())))
+        kit.menu_symbol(mut g, .FolderBadgePlus)
+    }
+    s.order_items(app.listed(t), mut m)
+    m.item("Archive", .Organize { change: .Archive { thread: id.clone(), archived: true }, reveal: .None })
+    kit.menu_symbol(mut m, .Archivebox)
+    m.enabled(t.can_archive())
+}
+
+/// Up and down, in the groups that keep an order of their own.
+priv fn Sidebar.order_items(s: Sidebar, t: chat.sidebar.Listed, mut m: ui.Menu<Msg>) {
+    let group = s.layout.parent(t)
+    if !group.keeps_member_order() { return }
+    let order: Vec<chat.ids.ThreadId> = []
+    let inside = false
+    for r in s.rows {
+        match r { .Group(g) => { inside = g.group == group }, .Thread(t) => if inside { order.push(t.id.clone()) } }
+    }
+    let .Some(i) = order.find_index({ id => id == t.id }) else { return }
+    let n = order.len()
+    if n < 2 { return }
+    for down in [false, true] {
+        let can = if down { i + 1 < n } else { i > 0 }
+        // Past the next one, or in front of the one before.
+        let next = if down { i + 2 } else { std.num.max<u64>(i, 1) - 1 }
+        let spot: chat.sidebar.Spot = if next < n { .Before(order[next].clone()) } else { .End }
+        let destination: chat.sidebar.Destination = if !t.pinned && t.section is .Some(id) {
+            .Section { id: id.clone(), spot }
+        } else {
+            .Pinned(spot)
+        }
+        m.item(
+            if down { "Move Down" } else { "Move Up" },
+            .Organize { change: .Move { thread: t.id.clone(), destination }, reveal: .Some(t.id.clone()) },
+        )
+        kit.menu_symbol(mut m, if down { .ArrowDown } else { .ArrowUp })
+        m.enabled(can)
+    }
+}

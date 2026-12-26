@@ -10,7 +10,7 @@ namespace file_trial
 
 shareable service Bell { fn wait() }
 /// The tasks ring here, and `main` waits for it.
-layer Doorbell: connection.link.Wake, Bell {
+layer Doorbell: worker.Wake, Bell {
     let rung: std.sync.Semaphore = std.sync.Semaphore.new(0)
     fn ring() { rung.release(1) }
     fn wait() { let _ = rung.acquire_timeout(1, std.time.seconds(5)) }
@@ -18,7 +18,8 @@ layer Doorbell: connection.link.Wake, Bell {
 
 pub fn main() -> u8 {
     provide {
-        std.sys.Host, std.tasks.PoolTasks, Doorbell, live.browser.Mac, live.browser.Hands, live.browser.Shovel
+        std.sys.Host, std.tasks.PoolTasks, Doorbell, file_explorer.browser.live.Mac, file_explorer.browser.live.Hands,
+        file_explorer.browser.live.Shovel
         disk.Calls
     } {
         let args = std.os.args()
@@ -30,12 +31,17 @@ pub fn main() -> u8 {
             std.sys.Stdio.eprintln("file_trial: no list")
             return 2
         }
-        let (line, way) = live.browser.line()
-        let held = std.sync.Mutex.new(live.browser.FilesLink.new(line))
+        let (line, way) = file_explorer.browser.live.line()
+        let held = std.sync.Mutex.new(file_explorer.browser.live.FilesLink.new(line))
         let is_done = scope {
-            let work = fork { live.browser.serve_unseen(way, .around(args[0], args[1], [args[2].clone()])) }
+            let work = fork {
+                file_explorer.browser.live.serve_unseen(way, .around(args[0], args[1], [args[2].clone()]))
+            }
             defer std.tasks.Task.cancel(move work)
-            provide { live.browser.MacFolders(held), live.browser.MacJobs(held), live.browser.MacNews(held) } {
+            provide {
+                file_explorer.browser.live.MacFolders(held), file_explorer.browser.live.MacJobs(held),
+                file_explorer.browser.live.MacNews(held)
+            } {
                 do_all(list.lines())
             }
         }
@@ -46,7 +52,8 @@ pub fn main() -> u8 {
 }
 /// False if one of them had no answer.
 priv fn do_all(lines: Vec<str>) -> bool needs {
-    model.browser.Folders, model.browser.Jobs, model.browser.News, Bell, std.sys.Stdio, std.sys.Clock
+    file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.News, Bell, std.sys.Stdio,
+    std.sys.Clock
 } {
     let done: Vec<core.Ticket> = []
     // The first answer comes after the cleaning.
@@ -59,7 +66,7 @@ priv fn do_all(lines: Vec<str>) -> bool needs {
             time_look(words[2])
             continue
         }
-        let job = model.browser.Jobs.begin(work_of(words[1], words.slice(2, words.len()), done))
+        let job = file_explorer.browser.Jobs.begin(work_of(words[1], words.slice(2, words.len()), done))
         let o = finish(job, choice_of(words[0])) ?? return false
         done.push(job)
         for t in o.troubles { std.sys.Stdio.eprintln("${words[1]} ${t.why}") }
@@ -67,13 +74,13 @@ priv fn do_all(lines: Vec<str>) -> bool needs {
     true
 }
 priv fn time_look(folder: str) needs {
-    model.browser.Folders, model.browser.News, Bell, std.sys.Stdio, std.sys.Clock
+    file_explorer.browser.Folders, file_explorer.browser.News, Bell, std.sys.Stdio, std.sys.Clock
 } {
-    let began = connection.link.clock_millis()
-    let look = model.browser.Folders.look(.Folder(folder.clone()), model.browser.Order {})
+    let began = worker.clock_millis()
+    let look = file_explorer.browser.Folders.look(.Folder(folder.clone()), file_explorer.browser.Order {})
     let (first, pieces, items): (Option<u64>, u64, u64) = (.None, 0, 0)
     loop {
-        let news = model.browser.News.take()
+        let news = file_explorer.browser.News.take()
         if news.is_empty() { Bell.wait() }
         for h in news {
             if h.ticket != .Some(look) { continue }
@@ -82,24 +89,24 @@ priv fn time_look(folder: str) needs {
                 return
             }
             let .Listed { items: more, whole, .. } = h.event else { continue }
-            let ms = connection.link.clock_millis() - began
+            let ms = worker.clock_millis() - began
             pieces += 1
             items += more.len()
             if first is .None { first = .Some(ms) }
             if whole {
                 std.sys.Stdio.eprintln("look first ${first ?? 0} ms, all $ms ms, $items items in $pieces pieces")
-                model.browser.Folders.leave(look)
+                file_explorer.browser.Folders.leave(look)
                 return
             }
         }
     }
 }
-priv fn finish(job: core.Ticket, choice: model.browser.Choice) -> Option<model.browser.Outcome> needs {
-    model.browser.Jobs, model.browser.News, Bell
+priv fn finish(job: core.Ticket, choice: file_explorer.browser.Choice) -> Option<file_explorer.browser.Outcome> needs {
+    file_explorer.browser.Jobs, file_explorer.browser.News, Bell
 } {
     let quiet: u64 = 0
     while quiet < 12 {
-        let news = model.browser.News.take()
+        let news = file_explorer.browser.News.take()
         if news.is_empty() {
             Bell.wait()
             quiet += 1
@@ -107,16 +114,16 @@ priv fn finish(job: core.Ticket, choice: model.browser.Choice) -> Option<model.b
         for h in news {
             if h.ticket != .Some(job) { continue }
             if h.event is .Finished(o) { return .Some(o.clone()) }
-            if h.event is .Asks(_) { model.browser.Jobs.settle(job, choice, true) }
+            if h.event is .Asks(_) { file_explorer.browser.Jobs.settle(job, choice, true) }
         }
     }
     .None
 }
-priv fn choice_of(word: str) -> model.browser.Choice {
+priv fn choice_of(word: str) -> file_explorer.browser.Choice {
     match word { "replace" => .Replace, "both" => .KeepBoth, "merge" => .Merge, _ => .Skip }
 }
 /// `rest` is paths, after the folder that they go into if the work has one.
-priv fn work_of(word: str, rest: Vec<str>, done: Vec<core.Ticket>) -> model.browser.Work {
+priv fn work_of(word: str, rest: Vec<str>, done: Vec<core.Ticket>) -> file_explorer.browser.Work {
     if rest.is_empty() { return .Trash([]) }
     let first = rest[0].clone()
     let items = rest.slice(1, rest.len())
@@ -128,7 +135,7 @@ priv fn work_of(word: str, rest: Vec<str>, done: Vec<core.Ticket>) -> model.brow
         "compress" => .Compress(rest.clone())
         "folder" => .NewFolder { into: first, name: "new", holding: items }
         "rename" => .Rename([(rest[i * 2].clone(), rest[i * 2 + 1].clone()) for i in 0..rest.len() / 2])
-        "tag" => .Tag([(path.clone(), [model.browser.Tag { name: "Red", color: .Red }]) for path in rest])
+        "tag" => .Tag([(path.clone(), [file_explorer.browser.Tag { name: "Red", color: .Red }]) for path in rest])
         "undo" => .Undo(done[std.num.min(std.num.parse_u64(first) ?? 0, done.len() - 1)])
         _ => .Trash(rest.clone())
     }

@@ -1,0 +1,8 @@
+/// What a server allows, and looking after it.
+Package {
+    name: "chat.server"
+    caps: []
+    deps: [
+        Dep { name: "core" }, Dep { name: "chat.decisions" }, Dep { name: "chat.accounts" }
+    ]
+}

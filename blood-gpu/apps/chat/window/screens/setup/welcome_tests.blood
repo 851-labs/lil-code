@@ -1,0 +1,35 @@
+/// The first window, with one line under its heading and with two.
+namespace chat.window.screens.setup
+
+priv struct First { w: Welcome, started: u64 = 0 }
+@derive(Copy) priv enum FirstMsg { Start }
+impl ui.App<FirstMsg> for First {
+    fn draw(s: First, mut v: ui.View<FirstMsg>) {
+        welcome(mut v, "welcome", s.w, ui.Size { w: v.vw, h: v.vh }, kit.palette(false), .Start)
+    }
+    fn on(mut s: First, msg: FirstMsg, mut cmds: ui.Cmds<FirstMsg>) { s.started += 1 }
+}
+
+test "Get Started works once and turns the artwork" {
+    let w = Welcome {}
+    w.show(1000000000)
+    assert w.start(2000000000) && w.hero.motion.departing()
+    assert !w.start(3000000000)
+}
+
+test "the words and the button fit a narrow window, with one line and with two" {
+    for reconnect in [false, true] {
+        let d = kit.testing.Desk.open(300.0, WELCOME_SIZE.h, First { w: Welcome { reconnect } })
+        let (heading, start) = (d.place("Welcome to Miso"), d.place("Get Started"))
+        let last = d.place(if reconnect {
+            "Your chats and drafts are still available in Miso 0.1.0."
+        } else {
+            "Start a conversation. Add a project anytime."
+        })
+        assert heading.x >= 0.0 && heading.bottom() <= last.y && last.bottom() < start.y
+        assert last.right() <= 300.0 && start.right() <= 300.0 && start.bottom() < WELCOME_SIZE.h
+        d.press("Get Started")
+        // The owner can find the button, to give it the keyboard.
+        assert d.page.started == 1 && d.scene.focused() == welcome_start(ui.Id.root(), "welcome")
+    }
+}

@@ -1,0 +1,154 @@
+/// What the mock says about itself.
+namespace git.repository.samples
+
+fn GitWorld.status(w: GitWorld) -> git.repository.Status {
+    let last = w.tree_at(w.head_at())
+    let files: Vec<git.repository.Change> = []
+    for p in all_paths([last.paths(), w.index.paths(), w.work.paths()]) {
+        let (was, staged, now) = (last.get(p), w.index.get(p), w.work.get(p))
+        let is_new = was is .None && staged is .None
+        let c = git.repository.Change {
+            path: p.clone(), staged: mark(was, staged), unstaged: mark(staged, now), is_new
+        }
+        if c.has_staged() || c.has_unstaged() { files.push(c) }
+    }
+    renamed(mut files, last, w.index)
+    git.repository.Status {
+        head: git.repository.Head { branch: w.on.clone(), at: w.head_at(), track: w.track(w.on) }, files
+    }
+}
+priv fn mark(old: Option<str>, new: Option<str>) -> git.repository.Mark {
+    match (old, new) {
+        (.None, .None) => .Same, (.None, .Some(_)) => .Added, (.Some(_), .None) => .Removed
+        (.Some(a), .Some(b)) => if a == b { .Same } else { .Changed }
+    }
+}
+/// A staged file with the text of one that is gone is that file under another name.
+priv fn renamed(mut files: Vec<git.repository.Change>, last: Tree, index: Tree) {
+    let i: u64 = 0
+    while i < files.len() {
+        let gone = files[i].path.clone()
+        let to: Option<u64> = if files[i].staged is .Removed && files[i].unstaged is .Same {
+            files.find_index({ f => f.staged is .Added && f.was.is_empty() && index.get(f.path) == last.get(gone) })
+        } else { .None }
+        if to is .Some(n) {
+            files[n].staged = .Renamed
+            files[n].was = gone
+            let _ = try files.remove(i)
+        } else { i += 1 }
+    }
+}
+fn GitWorld.track(w: GitWorld, branch: str) -> Option<git.repository.Track> {
+    let .Some(i) = w.branches.find_index({ b => b.name == branch }) else { return .None }
+    let name = w.branches[i].follows.clone()
+    if name.is_empty() { return .None }
+    let .Some(r) = w.remotes.find_index({ b => b.name == name }) else {
+        return .Some(git.repository.Track { name, is_gone: true })
+    }
+    let (here, there) = (w.branches[i].at.clone(), w.remotes[r].at.clone())
+    .Some(git.repository.Track { name, ahead: w.alone(here, [there.clone()]), behind: w.alone(there, [here.clone()]) })
+}
+fn GitWorld.refs(w: GitWorld) -> git.repository.Refs {
+    let branches = [w.branch_of(b, w.track(b.name)) for b in w.branches]
+    for i in 0..branches.len() { branches[i].is_head = branches[i].name == w.on }
+    branches.sort_by { a, b => if a.is_head != b.is_head {
+        if a.is_head { .Less } else { .Greater }
+    } else { std.Ord.cmp(b.when, a.when) } }
+    let remotes: Vec<git.repository.Remote> = []
+    for r in w.remotes {
+        let slash = r.name.find("/") ?? 0
+        let (remote, short) = (r.name[0..slash].clone(), r.name[slash + 1..].clone())
+        let at = remotes.find_index({ one => one.name == remote }) ?? remotes.len()
+        if at == remotes.len() {
+            let url = "ssh://git.example.com/${w.repo.name}.git"
+            remotes.push(git.repository.Remote { name: remote, url })
+        }
+        let b = w.branch_of(r, .None)
+        b.name = short
+        remotes[at].branches.push(b)
+    }
+    let tags = [w.tag_of(t) for t in w.tags]
+    tags.sort_by { a, b => std.Ord.cmp(b.when, a.when) }
+    git.repository.Refs { branches, remotes, tags }
+}
+priv fn GitWorld.branch_of(w: GitWorld, n: Named, track: Option<git.repository.Track>) -> git.repository.Branch {
+    let (when, subject) = w.said(n.at)
+    git.repository.Branch { name: n.name.clone(), at: n.at.clone(), track: track.clone(), when, subject }
+}
+priv fn GitWorld.tag_of(w: GitWorld, n: Named) -> git.repository.Tag {
+    let (when, subject) = w.said(n.at)
+    git.repository.Tag { name: n.name.clone(), at: n.at.clone(), when, subject }
+}
+priv fn GitWorld.said(w: GitWorld, id: git.repository.Oid) -> (i64, str) {
+    match w.find(id) { .Some(i) => (w.commits[i].commit.when, w.commits[i].commit.subject.clone()), .None => (0, "") }
+}
+
+/// How many commits only this branch leads to.
+fn GitWorld.only_on(w: GitWorld, branch: git.repository.Branch) -> u64 {
+    let others = [b.at.clone() for b in w.branches if b.name != branch.name]
+    for all in [w.remotes.view_of(), w.tags.view_of()] { for n in all { others.push(n.at.clone()) } }
+    w.alone(branch.at, others)
+}
+fn GitWorld.tip(w: GitWorld, of: git.repository.Tip) -> Vec<git.repository.Oid> {
+    let one: Option<git.repository.Oid> = match of {
+        .Head => w.head_at()
+        .All => return w.every_tip()
+        .Branch(name) => w.branch_at(name)
+        .Remote(name) => at_name(w.remotes, name)
+        .Tag(name) => at_name(w.tags, name)
+        .At(id) => .Some(id.clone())
+    }
+    match one { .Some(id) => [id.clone()], .None => [] }
+}
+priv fn at_name(all: Vec<Named>, name: str) -> Option<git.repository.Oid> {
+    match all.find_index({ n => n.name == name }) { .Some(i) => .Some(all[i].at.clone()), .None => .None }
+}
+priv fn GitWorld.every_tip(w: GitWorld) -> Vec<git.repository.Oid> {
+    let out: Vec<git.repository.Oid> = []
+    for all in [w.branches.view_of(), w.remotes.view_of(), w.tags.view_of()] { for n in all { out.push(n.at.clone()) } }
+    if w.head_at() is .Some(id) { out.push(id) }
+    out
+}
+fn GitWorld.log(w: GitWorld, of: git.repository.Tip) -> Vec<git.repository.Commit> {
+    let (shown, there) = (w.reach(w.tip(of)), w.reach([r.at.clone() for r in w.remotes]))
+    let out: Vec<git.repository.Commit> = []
+    for back in 0..w.commits.len() {
+        let i = w.commits.len() - 1 - back
+        if !shown[i] { continue }
+        let c = w.commits[i].commit.clone()
+        c.names = w.names_of(c.id)
+        c.is_local = !there[i]
+        out.push(c)
+    }
+    out
+}
+priv fn GitWorld.names_of(w: GitWorld, id: git.repository.Oid) -> Vec<git.repository.Name> {
+    let out: Vec<git.repository.Name> = []
+    if w.head_at() == .Some(id.clone()) {
+        out.push(git.repository.Name { kind: .Head, text: if w.on.is_empty() { "HEAD" } else { w.on.clone() } })
+    }
+    for b in w.branches {
+        if b.at == id && b.name != w.on { out.push(git.repository.Name { kind: .Branch, text: b.name.clone() }) }
+    }
+    for r in w.remotes { if r.at == id { out.push(git.repository.Name { kind: .Remote, text: r.name.clone() }) } }
+    for t in w.tags { if t.at == id { out.push(git.repository.Name { kind: .Tag, text: t.name.clone() }) } }
+    out
+}
+fn GitWorld.patch(w: GitWorld, of: git.repository.Sight, how: git.repository.PatchHow) -> Option<str> {
+    let (old, new, only): (Tree, Tree, Option<str>) = match of {
+        .Unstaged(p) => (w.index.clone(), w.work.clone(), .Some(p.clone()))
+        .Staged(p) => (w.tree_at(w.head_at()), w.index.clone(), .Some(p.clone()))
+        .Commit(id) => {
+            let i = w.find(id)?
+            let parents: view Vec<git.repository.Oid> = w.commits[i].commit.parents
+            let before: Option<git.repository.Oid> = if parents.is_empty() { .None } else { .Some(parents[0].clone()) }
+            (w.tree_at(before), w.commits[i].tree.clone(), .None)
+        }
+        .Stash(id) => {
+            let i = w.shelf.find_index({ s => s.stash.id == id })?
+            (w.shelf[i].base.clone(), w.shelf[i].work.clone(), .None)
+        }
+    }
+    let paths: Vec<str> = match only { .Some(p) => [p.clone()], .None => all_paths([old.paths(), new.paths()]) }
+    .Some(std.text.join([patch_of(p, old.get(p), new.get(p), how.context.to_u64()) for p in paths], ""))
+}

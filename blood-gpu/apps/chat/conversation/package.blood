@@ -1,0 +1,9 @@
+/// A conversation: what was said and done in it, and how that reads as a transcript.
+Package {
+    name: "chat.conversation"
+    caps: []
+    deps: [
+        Dep { name: "chat.ids" }, Dep { name: "wording" }, Dep { name: "chat.accounts" }, Dep { name: "chat.sidebar" }
+        Dep { name: "chat.decisions" }, Dep { name: "chat.drafts" }, Dep { name: "chat.changes" }
+    ]
+}

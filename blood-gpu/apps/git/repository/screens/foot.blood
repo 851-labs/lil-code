@@ -1,0 +1,68 @@
+/// The row of keys at the bottom: what can be done where the keyboard is. Each works with the mouse too.
+namespace git.repository.screens
+
+priv const SIDE_PAD: f32 = 10.0
+priv const GAP: f32 = 14.0
+
+/// The commands with a key that works here, the ones for this panel first.
+priv fn State.keys_here(s: State) -> Vec<(Act, str)> {
+    let places = s.places()
+    let out: Vec<(Act, str)> = []
+    for a in Act.values() {
+        if a.facts().2.is_empty() || !s.can(a) { continue }
+        if a.places().any({ rule => holds(rule, places) }) { out.push((a, s.map.label(a.id()))) }
+    }
+    out.sort_by { a, b => std.Ord.cmp(is_common(a.0), is_common(b.0)) }
+    out
+}
+priv fn holds(rule: str, places: Vec<str>) -> bool {
+    rule.split(" ").all({ word =>
+        if word.starts_with("!") { !places.contains(word[1..word.len()]) } else { places.contains(word) }
+    })
+}
+/// The commands that have a key where the keyboard is, by their names, those of this panel first.
+pub fn State.with_keys(s: State) -> Vec<str> {
+    let places = s.places()
+    let all = [
+        a for a in Act.values()
+        if !a.facts().3.is_empty() && s.can(a) && a.places().any({ rule => holds(rule, places) })
+    ]
+    all.sort_by { a, b => std.Ord.cmp(is_common(a), is_common(b)) }
+    [a.id() for a in all]
+}
+/// Those that work everywhere come last, and the ways around after them.
+priv fn is_common(a: Act) -> u8 {
+    if a is .StashAll | .Log | .Enter | .Back | .Filter | .Undo { 1 } else if a.group() == "Go" { 2 } else { 0 }
+}
+
+fn State.draw_foot(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, FOOT), fill: p.content })
+    rule(mut v, w, p)
+    let quiet = p.secondary
+    let bold = p.weight(.Subheadline, ui.FACE_SEMIBOLD)
+    let font = p.font(.Subheadline)
+    let line = p.line(.Subheadline)
+    let y = (FOOT - line) / 2.0 + 0.5
+    let x = SIDE_PAD + 4.0
+    // The host has these two.
+    let last = "? Keys"
+    let end = w - SIDE_PAD - v.measure_text(last, font) - 8.0
+    for (a, key) in s.keys_here() {
+        let title = "${a.facts().2}"
+        let (kw, tw) = (std.f32.ceil(v.measure_text(key, bold)), std.f32.ceil(v.measure_text(title, font)))
+        if x + kw + tw + 5.0 > end { break }
+        kit.place(mut v, "key ${a.id()}", ui.Rect.new(x - 5.0, 3.0, kw + tw + 15.0, FOOT - 5.0)) { mut v =>
+            kit.place_named_text(mut v, "key", key, ui.Rect.new(5.0, y - 3.0, kw + 1.0, line), bold, p.label)
+            kit.place_named_text(mut v, "title", title, ui.Rect.new(10.0 + kw, y - 3.0, tw + 1.0, line), font, quiet)
+            let style = v.style(ui.Style { radius: 5.0, hover_bg: .Some(p.hover) })
+            v.stack("face", ui.Box { w: .Fill, h: .Fill, style }) { mut _v => }
+            v.describe_role(.Button)
+            v.describe_name(s.titled(a))
+            v.on_click(.Run(a.id()))
+            v.skip_tab()
+            v.keep_focus()
+        }
+        x += kw + tw + 5.0 + GAP
+    }
+    kit.place_text(mut v, "all", last, ui.Rect.new(end + 8.0, y, w - end, line), font, p.tertiary)
+}

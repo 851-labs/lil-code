@@ -1,0 +1,16 @@
+/// On a board of its own. The person's clipboard is never read or changed.
+namespace file_explorer.outside.live.clipboard_tests
+
+test "the clipboard of the Mac keeps the contract" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.SystemFs, std.sys.FsSys, std.sys.SystemEnv, file_explorer.outside.live.Boards } {
+        // Its name is as unique as that of a folder that only this test has.
+        let folder = std.r#test.TempDir.with_prefix("outside_board")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let name = folder.path().clone()
+        let wrong = provide { file_explorer.outside.live.Clipboard(name) } {
+            file_explorer.outside.samples.clipboard_story()
+        }
+        assert wrong == []
+    }
+}

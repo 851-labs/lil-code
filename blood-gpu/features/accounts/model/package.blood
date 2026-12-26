@@ -1,7 +1,0 @@
-/// Accounts, their providers and tools, and setting one up.
-Package {
-    name: "model.accounts"
-    deps: [
-        Dep { name: "core" }
-    ]
-}

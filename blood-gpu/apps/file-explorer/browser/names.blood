@@ -1,0 +1,143 @@
+/// Full paths, and the names that new things get.
+namespace file_explorer.browser
+
+pub fn join(folder: str, name: str) -> str { if folder == "/" { "/$name" } else { "$folder/$name" } }
+/// The folder that `path` is in. "/" is in itself.
+pub fn folder_of(path: str) -> str {
+    match try path.rfind("/") { .Ok(at) => if at == 0 { "/" } else { path[0..at].clone() }, .Err(_) => "/" }
+}
+/// The last part of a path. That of "/" is "/".
+pub fn name_of(path: str) -> str {
+    if path == "/" { return "/" }
+    if (try path.rfind("/")) is .Ok(at) { path[at + 1..path.len()].clone() } else { path.clone() }
+}
+/// Whether `path` is `folder` or something in it.
+pub fn is_in(path: str, folder: str) -> bool { folder == "/" || path == folder || path.starts_with("$folder/") }
+/// Where `path` is after `from` became `to`. Nothing for a path that stays.
+pub fn moved(path: str, from: str, to: str) -> Option<str> {
+    if from == "/" || !is_in(path, from) { return .None }
+    .Some("$to${path[from.len()..path.len()]}")
+}
+/// The same names on the disk of a Mac, which doesn't tell capitals apart.
+pub fn is_same_name(a: str, b: str) -> bool { std.text.lower(a) == std.text.lower(b) }
+
+/// A name on the disk as a person reads it.
+pub fn typed(name: str) -> str { name.replace(":", "/") }
+/// What a person typed as the disk takes it.
+pub fn disk_name(typed: str) -> str fails { Fault } {
+    if typed.is_empty() || typed == "." || typed == ".." || typed.contains(":") { fail Fault.BadName }
+    let name = typed.replace("/", ":")
+    // The bytes that a Mac's disk takes.
+    if name.len() > 255 { fail Fault.BadName }
+    name
+}
+/// "a.txt" is "a" and ".txt". ".env" and "a" have no ending, and ".tar.gz" is one of two parts.
+pub fn split_name(name: str) -> (str, str) {
+    let at = match try name.rfind(".") { .Ok(at) => at, .Err(_) => 0 }
+    if at == 0 || at + 1 == name.len() || name[at..name.len()].contains(" ") { return (name.clone(), "") }
+    if name[0..at].ends_with(".tar") && at > 4 { at -= 4 }
+    (name[0..at].clone(), name[at..name.len()].clone())
+}
+
+/// What a new thing wants to be called when its first name is taken.
+@derive(Copy, Eq, Show) pub enum Naming {
+    /// "a 2.txt", for Keep Both and for new folders. After "a 2.txt" comes "a 3.txt".
+    Next
+    /// "a copy.txt" and "a copy 2.txt", also from the first on.
+    Copy
+    /// "a.txt alias" and "a.txt alias 2".
+    Alias
+}
+/// The first name of its kind that `is_taken` says no to.
+pub fn free_name(name: str, how: Naming, is_taken: |str| -> bool) -> str {
+    let (stem, ending) = if how is .Alias { (name.clone(), "") } else { split_name(name) }
+    let (base, count) = numbered(stem)
+    let (start, n): (str, u64) = match how {
+        .Next => {
+            if !is_taken(name) { return name.clone() }
+            (base, count + 1)
+        }
+        // A copy of a copy counts on.
+        .Copy => if base.ends_with(" copy") { (base, count + 1) } else if stem.ends_with(" copy") { (stem, 2) } else {
+            ("$stem copy", 1)
+        }
+        .Alias => ("$stem alias", 1)
+    }
+    loop {
+        let next = "$start${if n == 1 { "" } else { " $n" }}$ending"
+        if !is_taken(next) { return next }
+        n += 1
+    }
+}
+/// "a 2" is "a" and 2, "a" is itself and 1.
+priv fn numbered(stem: str) -> (str, u64) {
+    if (try stem.rfind(" ")) is .Ok(at) && at > 0 {
+        let end = stem[at + 1..stem.len()]
+        // A year or a long number is a part of the name.
+        if !end.is_empty() && end.len() < 4 && !end.starts_with("0") {
+            let n: Option<u64> = try std.num.parse_u64(end)
+            if n is .Some(n) && n > 1 { return (stem[0..at].clone(), n) }
+        }
+    }
+    (stem.clone(), 1)
+}
+
+/// How the Finder renames many at once.
+@derive(Eq) pub enum Renaming {
+    Replace { find: str, with: str }
+    Add { text: str, before: bool }
+    /// "Photo 1.png", "Photo 2.png". `digits` fills up with zeros.
+    Count { text: str, before: bool, from: u64, digits: u64 }
+}
+/// The new names, in the order of the old ones. Endings stay, except where `Replace` finds something in them.
+pub fn Renaming.names(r: Renaming, old: Vec<str>) -> Vec<str> { [r.name(old[i], i, false) for i in 0..old.len()] }
+/// The new name of the one numbered `i`, counted from 0. A folder has no ending, whatever dots are in its name.
+pub fn Renaming.name(r: Renaming, old: str, i: u64, is_folder: bool) -> str {
+    let (stem, ending) = if is_folder { (old.clone(), "") } else { split_name(old) }
+    match r {
+        .Replace { find, with } => if find.is_empty() { old.clone() } else { old.replace(find, with) }
+        .Add { text, before } => if before { "$text$old" } else { "$stem$text$ending" }
+        .Count { text, before, from, digits } => {
+            let n = "${from + i}"
+            while n.len() < digits { n = "0$n" }
+            if before { "$n$text$ending" } else { "$text$n$ending" }
+        }
+    }
+}
+
+test "paths from the root of the disk" {
+    assert join("/", "a") == "/a" && join("/a", "b") == "/a/b"
+    assert folder_of("/a/b") == "/a" && folder_of("/a") == "/" && folder_of("/") == "/"
+    assert name_of("/a/b") == "b" && name_of("/a") == "a" && name_of("/") == "/"
+    assert is_in("/a/b", "/a") && is_in("/a", "/a") && !is_in("/ab", "/a") && is_in("/a", "/")
+    assert moved("/a/b", "/a", "/c") == .Some("/c/b") && moved("/ab", "/a", "/c") is .None
+}
+test "a slash that is typed is a colon on the disk" {
+    assert (try disk_name("9/10 notes")) == .Ok("9:10 notes") && typed("9:10 notes") == "9/10 notes"
+    for bad in ["", ".", "..", "a:b", "a".repeat(256)] { assert (try disk_name(bad)) == .Err(.BadName) }
+}
+test "endings are what is after the last dot" {
+    for (name, stem, ending) in [
+        ("a.txt", "a", ".txt"), (".env", ".env", ""), ("a", "a", ""), ("a.tar.gz", "a", ".tar.gz"), ("a.", "a.", "")
+        ("v1. final", "v1. final", ""), (".tar.gz", ".tar", ".gz")
+    ] { assert split_name(name) == (stem.clone(), ending.clone()) }
+}
+priv fn next(name: str, how: Naming) -> str {
+    let taken: Vec<str> = ["a.txt", "a 2.txt", "b copy.txt", "c", "c alias", "Trip 2024"]
+    free_name(name, how) { n => taken.any({ t => is_same_name(t, n) }) }
+}
+test "new names count on as the Finder's do" {
+    assert next("A.txt", .Next) == "A 3.txt" && next("a 2.txt", .Next) == "a 3.txt" && next("z", .Next) == "z"
+    assert next("a.txt", .Copy) == "a copy.txt" && next("b.txt", .Copy) == "b copy 2.txt"
+    assert next("b copy.txt", .Copy) == "b copy 2.txt" && next("b copy 2.txt", .Copy) == "b copy 3.txt"
+    assert next("c", .Alias) == "c alias 2" && next("a.txt", .Alias) == "a.txt alias"
+    assert next("Trip 2024", .Next) == "Trip 2024 2"
+}
+test "renaming many keeps the endings" {
+    let old: Vec<str> = ["one.png", "two.png"]
+    assert Renaming.Replace { find: "o", with: "0" }.names(old) == ["0ne.png", "tw0.png"]
+    assert Renaming.Add { text: "-x", before: false }.names(old) == ["one-x.png", "two-x.png"]
+    assert Renaming.Count { text: "Trip ", before: false, from: 9, digits: 2 }.names(old) == ["Trip 09.png", "Trip 10.png"]
+    let add = Renaming.Add { text: " old", before: false }
+    assert add.name("v1.2", 0, true) == "v1.2 old" && add.name("v1.2", 0, false) == "v1 old.2"
+}

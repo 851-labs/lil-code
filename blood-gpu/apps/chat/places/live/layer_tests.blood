@@ -1,0 +1,45 @@
+/// The places with a played task in place of the one that adds folders.
+namespace chat.places.live
+
+priv fn workspace() -> chat.connection.link.Snapshot fails { std.json.Bad } {
+    let p = chat.protocol.page(1, 2, .Some(1), "a")?
+    p.thread.thread_id = .new("t")
+    p.thread.project_id = .Some(.new("trails"))
+    p.thread.account_id = .Some(.new("work"))
+    chat.connection.link.Snapshot { generation: 1, phase: .Ready, threads: [p.thread.clone()] }
+}
+/// The server knows the folder `/code` and takes no other.
+priv fn play(way: std.sync.Channel<worker.Far<Asked, Added>>) needs { worker.Wake } {
+    let far = way.recv() ?? return
+    while far.next() is .Some(asked) {
+        if asked.job is .Add { ticket, folder } {
+            let result: Result<chat.ids.ProjectId, chat.connection.service.Failure> = if folder == "/code" {
+                .Ok(.new("code"))
+            } else {
+                .Err(chat.connection.service.setup(.InvalidProject))
+            }
+            far.post(Added { ticket, result })
+        }
+    }
+    worker.Far.hang_up<Asked, Added>(move far)
+}
+
+test "the live layer of the places keeps the contract" {
+    let view = workspace()?
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell } {
+        let (line, way) = line()
+        let link = PlacesLink.new(line)
+        link.hear(.Snapshot(view.clone()))
+        let held = std.sync.Mutex.new(move link)
+        let told = scope {
+            let work = fork { play(way) }
+            defer std.tasks.Task.cancel(move work)
+            provide { Places(held) } { chat.places.samples.places_story() { => worker.Bell.wait() } }
+        }
+        line.close(move way)
+        let link = std.sync.Mutex.into_inner(move held)
+        assert told == [s.clone() for s in chat.places.samples.PLACES_STORY]
+        // The lists are read again after each folder that was added.
+        assert link.errands().len() == 2
+    }
+}

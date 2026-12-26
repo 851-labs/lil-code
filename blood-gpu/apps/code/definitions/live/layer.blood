@@ -1,0 +1,43 @@
+/// The definitions with this Mac's disk behind them. Provide the layer on the thread that has the windows:
+///
+///     let (line, way) = code.definitions.live.line()
+///     let held = std.sync.Mutex.new(code.definitions.live.NamesLink.new(line))
+///     provide { code.definitions.live.Names(held) } { .. }
+///
+/// `code.definitions.live.serve(way)` runs in the background meanwhile. `line.close(move way)` ends it.
+namespace code.definitions.live
+
+enum Job {
+    Follow(str), Keep { path: str, version: u64, words: str }, LetGo(str)
+    Find(code.definitions.Spot), Uses { word: str, home: code.definitions.Place }
+}
+pub struct Asked { priv ticket: core.Ticket, priv job: Job }
+
+pub fn line() -> (
+    worker.Line<Asked, code.definitions.Heard>
+    std.sync.Channel<worker.Far<Asked, code.definitions.Heard>>
+) { worker.line<Asked, code.definitions.Heard>() }
+
+pub struct NamesLink { priv line: worker.Line<Asked, code.definitions.Heard>, priv made: u64 = 0 }
+pub fn NamesLink.new(line: worker.Line<Asked, code.definitions.Heard>) -> NamesLink {
+    NamesLink { line: line.clone() }
+}
+priv fn NamesLink.ask(mut a: NamesLink, move job: Job) -> core.Ticket {
+    a.made += 1
+    let ticket = core.Ticket.new(a.made)
+    a.line.send(Asked { ticket, job: move job })
+    ticket
+}
+
+pub layer Names(held: view Mutex<NamesLink>): code.definitions.Service {
+    fn follow(root: str) { let _ = held.with { mut a => a.ask(.Follow(root.clone())) } }
+    fn keep(path: str, version: u64, words: str) {
+        let _ = held.with { mut a => a.ask(.Keep { path: path.clone(), version, words: words.clone() }) }
+    }
+    fn let_go(path: str) { let _ = held.with { mut a => a.ask(.LetGo(path.clone())) } }
+    fn find(at: code.definitions.Spot) -> core.Ticket { held.with { mut a => a.ask(.Find(at.clone())) } }
+    fn uses(word: str, home: code.definitions.Place) -> core.Ticket {
+        held.with { mut a => a.ask(.Uses { word: word.clone(), home: home.clone() }) }
+    }
+    fn take() -> Vec<code.definitions.Heard> { held.with { mut a => a.line.take() } }
+}

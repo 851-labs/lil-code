@@ -8,8 +8,10 @@ pub struct State { foot: kit.transcript.State, resettable: bool }
 
 pub const THIS_MAC: str = "Codex · Work on This Mac"
 
-pub fn start(phase: model.conversation.Phase, agent: str, connected: bool) -> State {
-    State { foot: client.transcript.footer(phase, agent, connected), resettable: connected && !(phase is .Streaming) }
+pub fn start(phase: chat.conversation.Phase, agent: str, connected: bool) -> State {
+    State {
+        foot: chat.conversation.screens.footer(phase, agent, connected), resettable: connected && !(phase is .Streaming)
+    }
 }
 
 pub fn example<M>(s: State) -> pixelbook.Example<M> {

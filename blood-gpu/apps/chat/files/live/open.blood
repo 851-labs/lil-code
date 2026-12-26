@@ -1,0 +1,21 @@
+/// The task that opens links.
+namespace chat.files.live
+
+/// The program that gives a link to the app the Mac has for it.
+pub const OPEN: str = "/usr/bin/open"
+
+/// Opens links with `program`, in their order, until the line is closed.
+pub fn serve(
+    way: std.sync.Channel<worker.Far<Asked, chat.files.Heard>>
+    program: str
+) needs { std.sys.Process, worker.Wake } {
+    let far = way.recv() ?? return
+    while far.next() is .Some(asked) {
+        let c = std.sys.command(program)
+        c.args = [asked.link.text()]
+        let ran: Option<std.sys.Output> = try std.sys.Process.run(c)
+        let opened = ran is .Some(out) && out.status is .Code { code: 0 }
+        far.post(chat.files.Heard { ticket: asked.ticket, event: if opened { .Opened } else { .NotOpened } })
+    }
+    worker.Far.hang_up<Asked, chat.files.Heard>(move far)
+}

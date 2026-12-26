@@ -1,0 +1,9 @@
+/// The views of places in a file of the app's own folder.
+Package {
+    name: "file_explorer.views.live"
+    caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "worker", caps: [.Clock] }, Dep { name: "private_files", caps: [.Fs] }
+        Dep { name: "file_explorer.browser" }, Dep { name: "file_explorer.views" }
+    ]
+}

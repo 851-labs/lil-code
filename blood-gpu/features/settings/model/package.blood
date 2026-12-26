@@ -1,5 +1,0 @@
-/// What a person chose in Settings, and the service that keeps it.
-Package {
-    name: "model.settings"
-    deps: [Dep { name: "core" }]
-}

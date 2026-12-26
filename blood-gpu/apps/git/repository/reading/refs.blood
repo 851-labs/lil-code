@@ -1,0 +1,81 @@
+/// `git for-each-ref`.
+namespace git.repository.reading
+
+/// The fields for `--format`. A line feed follows the last one of each ref.
+priv const REFS: [str; 9] = [
+    "refname", "objectname", "*objectname", "symref", "HEAD", "upstream", "upstream:track,nobracket", "creatordate:unix"
+    "contents:subject"
+]
+
+/// A remote as the settings of the repository have it.
+@derive(Eq) pub struct Far { pub name: str, pub url: str }
+
+pub fn refs_format() -> str { std.text.join(["%($f)%00" for f in REFS], "") }
+
+/// The branch that is checked out comes first, and then the newest.
+pub fn refs(d: [u8], remotes: Vec<Far>) -> git.repository.Refs {
+    let known = [git.repository.Remote { name: r.name.clone(), url: r.url.clone() } for r in remotes]
+    let out = git.repository.Refs { remotes: move known }
+    let at: u64 = 0
+    while at + 1 < d.len() {
+        let name = path_of(field(d, mut at)).replace("\n", "")
+        let (id, peeled, points) = (words(d, mut at), words(d, mut at), words(d, mut at))
+        let (head, follows, far) = (words(d, mut at), path_of(field(d, mut at)), words(d, mut at))
+        let (when, subject) = (number(words(d, mut at)), words(d, mut at))
+        // "origin/HEAD" only says which branch is the usual one.
+        if !points.is_empty() { continue }
+        let b = git.repository.Branch {
+            name: "", at: git.repository.Oid { hex: id.clone() }, is_head: head == "*", track: track(follows, far), when
+            subject: subject.clone()
+        }
+        if rest_of(name, "refs/heads/") is .Some(short) {
+            b.name = short.clone()
+            out.branches.push(move b)
+        } else if rest_of(name, "refs/tags/") is .Some(short) {
+            let own: Option<git.repository.Oid> = if peeled.is_empty() { .None } else {
+                .Some(git.repository.Oid { hex: id })
+            }
+            let to = if peeled.is_empty() { b.at.clone() } else { git.repository.Oid { hex: peeled } }
+            out.tags.push(git.repository.Tag { name: short.clone(), at: to, when, subject, own })
+        } else if rest_of(name, "refs/remotes/") is .Some(short) { put_remote(mut out.remotes, short, move b) }
+    }
+    out.branches.sort_by { a, b => if a.is_head { .Less } else if b.is_head { .Greater } else {
+        newest(a.when, b.when, a.name, b.name)
+    } }
+    out.tags.sort_by { a, b => newest(a.when, b.when, a.name, b.name) }
+    out
+}
+priv fn newest(a: i64, b: i64, first: str, second: str) -> std.Ordering {
+    if a == b { std.Ord.cmp(first, second) } else { std.Ord.cmp(b, a) }
+}
+/// Names of remotes can have a "/", so the longest that fits is the one.
+priv fn put_remote(mut remotes: Vec<git.repository.Remote>, name: str, move b: git.repository.Branch) {
+    let best: Option<u64> = .None
+    for i in 0..remotes.len() {
+        let longer = if best is .Some(j) { remotes[i].name.len() > remotes[j].name.len() } else { true }
+        if longer && name.starts_with("${remotes[i].name}/") { best = .Some(i) }
+    }
+    let at = best ?? {
+        remotes.push(git.repository.Remote { name: name.split("/")[0].clone(), url: "" })
+        remotes.len() - 1
+    }
+    let start = std.num.min(remotes[at].name.len() + 1, name.len())
+    b.name = name[start..name.len()].clone()
+    remotes[at].branches.push(move b)
+}
+/// "ahead 1, behind 2", "gone", or nothing when both are the same.
+priv fn track(follows: str, far: str) -> Option<git.repository.Track> {
+    if follows.is_empty() { return .None }
+    let t = git.repository.Track { name: short_name(follows), is_gone: far == "gone" }
+    for part in far.split(", ") {
+        if rest_of(part, "ahead ") is .Some(n) { t.ahead = std.num.parse_u64(n) ?? 0 }
+        if rest_of(part, "behind ") is .Some(n) { t.behind = std.num.parse_u64(n) ?? 0 }
+    }
+    .Some(move t)
+}
+fn short_name(name: str) -> str {
+    for start in ["refs/heads/", "refs/remotes/", "refs/tags/"] {
+        if rest_of(name, start) is .Some(short) { return short.clone() }
+    }
+    name.clone()
+}

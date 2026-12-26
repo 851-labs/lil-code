@@ -1,0 +1,89 @@
+/// Connecting a provider from a window.
+namespace chat.desk
+
+const CODEX: chat.protocol.Agent = chat.protocol.Agent {
+    agent: "codex", available: true, requires_account: true
+}
+
+/// The ticket of the only errand, or one that nobody has.
+priv fn ticket_in(errands: Vec<Errand>) -> core.Ticket {
+    if errands.len() != 1 { return .new(0) }
+    match errands[0] { .ConnectTool { ticket, .. } | .SignIn { ticket, .. } => ticket, _ => .new(0) }
+}
+priv fn show_agents(mut d: Desk, available: bool) fails { std.json.Bad } {
+    let _ = d.hear_link(.Snapshot(chat.connection.link.Snapshot {
+        agents: [chat.protocol.Agent { available, ..CODEX }], ..snapshot()?
+    }))
+}
+
+test "choosing a provider that is ready connects it in the window, which then goes to its account" {
+    let (d, window, p) = seated([])?
+    show_agents(mut d, true)?
+    let _ = p.app.perform(.Write("unsent"))
+    let asked = d.handle(window, mut p.app, .Send(.ChooseHarness(.Codex)))
+    assert asked.errands.len() == 1 && asked.errands[0] is .ConnectTool { provider: .Codex, .. }
+    d.play(window, mut p, [])
+    assert p.app.state.mode == .Connecting(.Codex) && p.app.state.accepts_draft_edits() && !p.app.state.can_send()
+    let (_, next) = d.connected(ticket_in(asked.errands), .Connected(chat.ids.AccountId.new("home")))
+    // The next snapshot shows it.
+    assert next.len() == 1 && next[0] is .Connect
+    d.play(window, mut p, [])
+    assert p.app.state.account_id == .Some(.new("home")) && !p.app.state.connecting()
+        && p.app.drafts.input(.None).text == "unsent"
+}
+
+test "a provider that isn’t installed opens the accounts panel" {
+    let (d, window, p) = seated([])?
+    show_agents(mut d, false)?
+    let asked = d.handle(window, mut p.app, .Send(.ChooseHarness(.Codex)))
+    assert asked.errands.is_empty() && asked.deliveries[0] is .Accounts { provider: .Some(.Codex), api: false, .. }
+    // Every account of it needs attention too.
+    d.play(window, mut p, [])
+    assert p.app.state.harnesses[0].setup is .Install && p.app.state.accounts[0].needs_connection
+}
+
+test "an account that lost its key is billed again only after a review" {
+    let (d, window, p) = seated([])?
+    let lost = chat.protocol.Account {
+        account_id: chat.ids.AccountId.new("k"), name: "Codex API 1", agent: "codex", provider: "openai", auth: "apiKey"
+        credential_status: "reauthenticationRequired"
+    }
+    let _ = d.hear_link(.Snapshot(chat.connection.link.Snapshot { agents: [CODEX], accounts: [lost], ..snapshot()? }))
+    let asked = d.handle(window, mut p.app, .Send(.ChooseAccount(.new("k"))))
+    assert asked.errands.is_empty() && asked.deliveries[0] is .Accounts { provider: .Some(.Codex), api: true, .. }
+}
+
+test "a window offers the sign-in, and only a button starts, cancels or repeats it" {
+    let (d, window, p) = seated([])?
+    show_agents(mut d, true)?
+    let asked = d.handle(window, mut p.app, .Send(.ChooseHarness(.Codex)))
+    let _ = d.connected(
+        ticket_in(asked.errands),
+        .Failed { failure: chat.connection.service.setup(.SignInRequired(.Codex)), stop: .None }
+    )
+    d.play(window, mut p, [])
+    assert p.app.state.notice == "Sign In to ChatGPT" && p.app.state.recovery == .Some(.SignIn) && !p.app.state.locked()
+
+    let started = d.handle(window, mut p.app, .Send(.Recover(.SignIn)))
+    d.play(window, mut p, [])
+    assert started.errands[0] is .SignIn { provider: .Codex, .. } && p.app.state.recovery == .Some(.CancelSignIn)
+    assert d.handle(window, mut p.app, .Send(.Recover(.CancelSignIn))).errands[0] is .CancelSignIn(_)
+    let _ = d.signed_in(ticket_in(started.errands), .Cancelled)
+    d.play(window, mut p, [])
+    assert p.app.state.notice == "Sign-in canceled · Sign In"
+
+    let again = d.handle(window, mut p.app, .Send(.Recover(.SignIn)))
+    let (_, next) = d.signed_in(ticket_in(again.errands), .SignedIn)
+    // Signing in proves nothing by itself.
+    assert next.len() == 1 && next[0] is .ConnectTool { provider: .Codex, .. }
+    let _ = d.connected(ticket_in(next), .Failed { failure: .Offline, stop: .None })
+    d.play(window, mut p, [])
+    assert p.app.state.notice == "Reconnect Codex in Accounts" && p.app.state.recovery == .Some(.Setup)
+}
+
+test "an account from the form goes to a window that needs one, and leaves others alone" {
+    let (d, window, p) = seated([])?
+    d.use_account(window, .new("home"))
+    d.play(window, mut p, [])
+    assert p.app.state.account_id == .Some(.new("work"))
+}

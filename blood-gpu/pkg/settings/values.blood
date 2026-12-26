@@ -1,0 +1,27 @@
+/// What a setting can be, and how it is written in a file.
+namespace settings
+
+@derive(Eq, Show) pub enum Value {
+    On(bool), Number(f64), Word(str), Words(Vec<str>)
+    /// Something else that JSON can have. No setting is one.
+    Other
+}
+/// As JSON.
+pub fn Value.text(v: Value) -> str {
+    match v {
+        .On(on) => "$on"
+        .Number(n) => number_text(n)
+        .Word(word) => std.json.encode(word)
+        .Words(words) => "[${std.text.join([std.json.encode(w) for w in words], ", ")}]"
+        .Other => "null"
+    }
+}
+/// Two places after the point are enough for any setting.
+pub fn number_text(n: f64) -> str {
+    let sign = if n < 0.0 { "-" } else { "" }
+    let all = (std.f64.abs(n) * 100.0 + 0.5).to_u64()
+    let (whole, rest) = (all / 100, all % 100)
+    if rest == 0 { return "$sign$whole" }
+    if rest % 10 == 0 { return "$sign$whole.${rest / 10}" }
+    "$sign$whole.${if rest < 10 { "0" } else { "" }}$rest"
+}

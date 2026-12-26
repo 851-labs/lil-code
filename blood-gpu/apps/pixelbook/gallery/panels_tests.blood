@@ -5,7 +5,7 @@ namespace pixelbook
 fn Desk.shows(d: Desk, i: u64) -> (str, str, str) {
     let .Panels(s) = d.s.page.sections[i].live else { return ("", "", "") }
     let app = s.demo.window.work.app
-    let id = app.selected.clone() ?? core.ThreadId {}
+    let id = app.selected.clone() ?? chat.ids.ThreadId {}
     (
         id.text.clone(), if app.current() is .Some(c) { c.title.clone() } else { "" },
         if app.phase() is .Waiting(_) { "waits" } else if s.demo.is_playing() { "plays" } else { "rests" }

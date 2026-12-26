@@ -1,0 +1,39 @@
+/// Files and links without a Mac. The caller keeps the world between calls, as with `chat.server.samples.ServerMock`.
+namespace chat.files.samples
+
+pub struct FilesWorld {
+    /// What the person picks in the next panels. They cancel when it is empty.
+    pub picks: Vec<str> = []
+    pub opened: Vec<chat.files.Link> = []
+    /// No app takes a link.
+    pub refuses: bool = false
+    priv made: u64 = 0
+    priv coming: Vec<chat.files.Heard> = []
+}
+pub fn FilesWorld.new() -> FilesWorld { FilesWorld {} }
+priv fn FilesWorld.answer(mut w: FilesWorld, move event: chat.files.Event) -> core.Ticket {
+    w.made += 1
+    let ticket = core.Ticket.new(w.made)
+    w.coming.push(chat.files.Heard { ticket, event: move event })
+    ticket
+}
+
+pub layer FilesMock(held: view Mutex<FilesWorld>): chat.files.Service {
+    fn choose(wanted: chat.files.Wanted) -> core.Ticket {
+        held.with { mut w =>
+            let picks = match wanted {
+                .Folder => w.picks.slice(0, std.num.min(1, w.picks.len()))
+                .Files => w.picks.clone()
+            }
+            w.answer(.Chosen(move picks))
+        }
+    }
+    fn open(link: chat.files.Link) -> core.Ticket {
+        held.with { mut w =>
+            if w.refuses { return w.answer(.NotOpened) }
+            w.opened.push(link.clone())
+            w.answer(.Opened)
+        }
+    }
+    fn take() -> Vec<chat.files.Heard> { held.with { mut w => std.mem.replace(mut w.coming, []) } }
+}

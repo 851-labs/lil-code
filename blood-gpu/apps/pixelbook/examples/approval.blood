@@ -11,26 +11,26 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Turn(pixelbook.examples.turn.Msg), Talk(client.transcript.Msg) }
+pub enum Msg { Turn(pixelbook.examples.turn.Msg), Talk(chat.conversation.screens.Msg) }
 
 /// `Asks` opens a sheet over the window.
-pub enum State { Turn(pixelbook.examples.turn.State), Asks(client.transcript.State) }
+pub enum State { Turn(pixelbook.examples.turn.State), Asks(chat.conversation.screens.State) }
 
 pub fn start(variant: u64) -> State {
-    let request = model.samples.sample_review()
+    let request = chat.window.samples.sample_review()
     if variant == 3 {
         let details = "Run in ~/Projects/miso\n\nswift test --filter Sidebar\ngit add Tests/Snapshots"
-        request = model.decisions.Approval { server_id: .Some(.new("sample")), details, ..request }
-        return .Asks(client.transcript.State.card(.Waiting(request), .new("sample"), "Codex"))
+        request = chat.decisions.Approval { server_id: .Some(.new("sample")), details, ..request }
+        return .Asks(chat.conversation.screens.State.card(.Waiting(request), .new("sample"), "Codex"))
     }
     if variant == 4 {
-        return .Asks(client.transcript.State.card(.Asking(model.samples.sample_question()), .new("sample"), "Codex"))
+        return .Asks(chat.conversation.screens.State.card(.Asking(chat.window.samples.sample_question()), .new("sample"), "Codex"))
     }
     if variant == 5 {
-        return .Asks(client.transcript.State.card(.Asking(long_question()), .new("sample"), "Codex"))
+        return .Asks(chat.conversation.screens.State.card(.Asking(long_question()), .new("sample"), "Codex"))
     }
     if variant == 2 {
-        request = model.decisions.Approval {
+        request = chat.decisions.Approval {
             id: "snapshots", action: "Update test snapshots for the sidebar and inspector"
             folder: "~/Worktrees/miso/Tests/Workspace/Inspector/Review/Fixtures/Conversation/Examples"
         }
@@ -38,15 +38,15 @@ pub fn start(variant: u64) -> State {
     .Turn(pixelbook.examples.turn.start(.Waiting(request), pixelbook.examples.turn.THIS_MAC, variant != 1))
 }
 
-priv fn long_question() -> model.decisions.Question {
-    let q = model.samples.sample_question()
+priv fn long_question() -> chat.decisions.Question {
+    let q = chat.window.samples.sample_question()
     q.fields[0].text = "The branch has changes that main doesn’t. What should happen to them before I go on?"
     q.fields[0].options = [
-        model.decisions.QuestionOption {
+        chat.decisions.QuestionOption {
             label: "Rebase the branch onto main, keep every commit as it is, and stop at the first conflict to ask me"
             description: "Takes longest, and leaves the history as it was written"
         }
-        model.decisions.QuestionOption { label: "Merge main into the branch", description: "One more commit" }
+        chat.decisions.QuestionOption { label: "Merge main into the branch", description: "One more commit" }
     ]
     move q
 }
@@ -63,7 +63,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         .Turn(turn) => v.scope("turn", |move m: pixelbook.examples.turn.Msg| -> Msg { .Turn(move m) }) { mut v =>
             pixelbook.examples.turn.draw(turn, p, area, mut v)
         }
-        .Asks(talk) => v.scope("talk", |move m: client.transcript.Msg| -> Msg { .Talk(move m) }) { mut v =>
+        .Asks(talk) => v.scope("talk", |move m: chat.conversation.screens.Msg| -> Msg { .Talk(move m) }) { mut v =>
             talk.draw_card(p, mut v, area.w)
         }
     }
@@ -75,7 +75,7 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         .Turn(turn) => v.scope("turn", |move m: pixelbook.examples.turn.Msg| -> Msg { .Turn(move m) }) { mut v =>
             pixelbook.examples.turn.draw_over(turn, p, mut v)
         }
-        .Asks(talk) => v.scope("talk", |move m: client.transcript.Msg| -> Msg { .Talk(move m) }) { mut v =>
+        .Asks(talk) => v.scope("talk", |move m: chat.conversation.screens.Msg| -> Msg { .Talk(move m) }) { mut v =>
             talk.draw_over(p, mut v)
         }
     }
@@ -95,7 +95,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
         .Asks(talk) => {
             if move m is .Talk(m) {
                 let open = !(talk.sheet is .None)
-                let out = c.scope(|move m: client.transcript.Msg| -> Msg { .Talk(move m) }) { mut c =>
+                let out = c.scope(|move m: chat.conversation.screens.Msg| -> Msg { .Talk(move m) }) { mut c =>
                     talk.on(move m, mut c)
                 }
                 // As in the app's window, a sheet that closes without an answer gives the keyboard back to the card.
@@ -112,7 +112,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
         }
     }
 }
-priv fn decision(out: client.transcript.Out) -> Option<str> {
+priv fn decision(out: chat.conversation.screens.Out) -> Option<str> {
     match out {
         .Do(.Respond { allow, .. }) => .Some(if allow { "Approved once" } else { "Declined" })
         .Do(.Answer { answers, .. }) => .Some(if answers.is_empty() { "Skipped" } else { "Answered" })

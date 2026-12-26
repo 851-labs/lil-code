@@ -7,7 +7,7 @@ namespace code
 pub enum Msg {
     Start, Size(f32)
     /// What the files with settings have.
-    Settings(Vec<model.settings.Heard>)
+    Settings(Vec<settings.Heard>)
     Desk(DeskMsg)
     /// This window has the keyboard now.
     InFront(WinId)
@@ -16,7 +16,7 @@ pub enum Msg {
     /// The window got the keyboard, or lost it.
     Awake(bool)
     /// Answers and news from the project service.
-    Heard(Vec<model.project.Heard>)
+    Heard(Vec<code.project.Heard>)
     Do(Act), Key(kit.commands.StrokeMsg)
     /// What waited for the keyboard is on screen.
     Take
@@ -31,7 +31,7 @@ pub enum Msg {
     Front(bool)
     /// A command for this file or folder. "" is the project.
     On(Act, str)
-    Rename { from: str, to: str }, Make { path: str, what: model.project.New }
+    Rename { from: str, to: str }, Make { path: str, what: code.project.New }
     /// To the Trash, once what is on its way is done. `undoes` is the step that this takes back.
     Trash { path: str, undoes: Option<core.Ticket> }
     Grip(kit.panes.DividerMsg)
@@ -55,8 +55,8 @@ struct Opening { ticket: core.Ticket, root: str, slow: bool = false }
 priv const SLOW_MS: i64 = 400
 
 pub struct State {
-    settings: model.settings.Settings = model.settings.Settings.new(entries())
-    keys: model.settings.File = model.settings.File.new(.Keys)
+    settings: settings.Settings = settings.Settings.new(entries())
+    keys: settings.File = settings.File.new(.Keys)
     desk: Desk = Desk {}
     /// The window that the commands are for.
     front: WinId = .Main
@@ -78,7 +78,7 @@ pub struct State {
     /// The folder of the command line.
     first: str = ""
 
-    recents: Vec<model.project.Recent> = []
+    recents: Vec<code.project.Recent> = []
     chooser: kit.list.State = kit.list.State.new("Recent Projects", kit.list.Options { empty: "No Recent Projects" })
     /// The folder that is being opened, and the last one that couldn't be.
     opening: Option<Opening> = .None
@@ -119,7 +119,7 @@ pub struct State {
 /// What the command line says holds instead of the settings.
 @derive(Copy) struct Fixed { look: Option<ui.Appearance> = .None, theme: Option<u64> = .None }
 
-struct Problem { root: str, why: model.project.Fault }
+struct Problem { root: str, why: code.project.Fault }
 
 struct Project {
     root: str = ""
@@ -150,8 +150,8 @@ const SIDE_WIDTH: f32 = 248.0
 /// but no longer be edited or saved.
 fn State.is_moving(s: State) -> bool { s.opening is .Some(_) }
 fn State.waits_for(s: State, t: Option<core.Ticket>) -> bool { s.opening is .Some(o) && t == .Some(o.ticket) }
-fn State.open(mut s: State, root: str, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
-    let ticket = model.project.Service.open(root)
+fn State.open(mut s: State, root: str, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+    let ticket = code.project.Service.open(root)
     s.opening = .Some(Opening { ticket, root: root.clone() })
     cmds.after(std.time.millis(SLOW_MS), .Slow(ticket))
 }

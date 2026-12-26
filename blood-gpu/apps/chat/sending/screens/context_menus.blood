@@ -1,0 +1,115 @@
+/// The menus of the bar's pickers, and what choosing in them does.
+namespace chat.sending.screens
+
+struct Bar {
+    host: kit.ComboBox = kit.ComboBox.new(), project: kit.ComboBox = kit.ComboBox.new()
+    location: kit.ComboBox = kit.ComboBox.new(), branch: kit.ComboBox = kit.ComboBox.new()
+    tips: kit.Tips = kit.Tips.new()
+}
+
+fn Bar.box(b: Bar, place: Place) -> view kit.ComboBox from { b } {
+    match place { .Host => b.host, .Project => b.project, .Location => b.location, .Branch => b.branch }
+}
+fn Bar.is_open(b: Bar) -> bool { b.host.is_open() || b.project.is_open() || b.location.is_open() || b.branch.is_open() }
+fn Bar.dismiss(mut b: Bar, mut cmds: ui.Cmds<Msg>) {
+    if b.host.is_open() { b.host.dismiss(mut cmds) }
+    if b.project.is_open() { b.project.dismiss(mut cmds) }
+    if b.location.is_open() { b.location.dismiss(mut cmds) }
+    if b.branch.is_open() { b.branch.dismiss(mut cmds) }
+}
+
+fn ContextChoices.rows(c: ContextChoices, place: Place) -> Vec<Choice> {
+    match place {
+        .Host => c.hosts()
+        .Location => c.locations()
+        .Branch => branch_choices(c.branches)
+        .Project => c.project.options()
+    }
+}
+fn ContextChoices.selection(c: ContextChoices, place: Place) -> Act {
+    match place {
+        .Host => .Host(c.host)
+        .Location => .Location(c.location)
+        .Branch => .Branch(c.branch.clone())
+        .Project => c.project.selection()
+    }
+}
+priv fn place_menu(c: ContextChoices, place: Place) -> kit.ComboMenu {
+    let menu = menu_of(c.rows(place), .Some(c.selection(place)))
+    if place is .Project && !c.locked && c.project.management() is .Some(all) {
+        let help = "Hiding a project only removes it from the picker. Its chats and permissions stay the same."
+        menu.pages.push(
+            kit.ComboPage { id: Act.ManageProjects.key(), title: "Manage Projects", options: options_of(all), help }
+        )
+    }
+    menu
+}
+
+fn Composer.on_place(
+    mut c: Composer, place: Place, move m: kit.ComboMsg, app: chat.window.App, mut cmds: ui.Cmds<Msg>
+) -> Out {
+    let shown = context_choices(app, c.hidden) ?? return .Nothing
+    let menu = place_menu(shown, place)
+    let was_open = c.bar.branch.is_open()
+    let pick = match place {
+        .Host => c.bar.host.on(move m, menu, mut cmds)
+        .Project => c.bar.project.on(move m, menu, mut cmds)
+        .Location => c.bar.location.on(move m, menu, mut cmds)
+        .Branch => c.bar.branch.on(move m, menu, mut cmds)
+    }
+    // Someone may have made a branch in a terminal since the last look.
+    if !was_open && c.bar.branch.is_open() && app.connected && app.state.project_id is .Some(project) {
+        return .Ask(.ListBranches(project.clone()))
+    }
+    let pick = pick ?? return .Nothing
+    let on_page = !pick.page.is_empty()
+    let rows = if on_page { shown.project.management() ?? [] } else { shown.rows(place) }
+    let act = act_of(rows, pick.id) ?? return .Nothing
+    // Hiding and showing keeps the menu open, for the next one.
+    if act is .ShowOrHide(project) {
+        c.hidden = toggled_projects(app, project, shown, c.hidden)
+        return .Nothing
+    }
+    if on_page { c.bar.project.dismiss(mut cmds) }
+    c.returns = true
+    let action: Option<chat.window.Action> = match act {
+        .Host(host) => .Some(.Choose(.Host(host)))
+        .Location(location) => .Some(.Location(location))
+        .Branch(name) => .Some(.Branch(name.clone()))
+        .Project(_) | .AddProject => project_action(app, act, shown, c.hidden)
+        .ShowOrHide(_) | .ManageProjects | .Access(_) | .Model(_) | .Account(_) | .Harness(_) | .ManageAccounts => .None
+    }
+    if move action is .Some(a) { .Do(move a) } else { .Nothing }
+}
+
+/// Draws the open menu and the tip that is due, of the panel and of the bar. It goes at the end of the
+/// window's root, in every draw.
+pub fn Composer.draw_over(c: Composer, app: chat.window.App, p: kit.Palette, mut v: ui.View<Msg>) {
+    let setup = if c.field.open_picker() is .Some(which) { c.with_menu(app, which) } else { kit.composer.Setup {} }
+    v.scope("box over", |move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut v =>
+        kit.composer.draw_over(mut v, c.field, setup, p)
+    }
+    let shown: Option<ContextChoices> = if c.bar.is_open() { context_choices(app, c.hidden) } else { .None }
+    let end = kit.Placement { along: .Trailing }
+    let all: [(Place, str, str, f32, kit.Placement); 4] = [
+        (Place.Host, "host menu", "Search hosts…", 300.0, kit.Placement {}), (
+            Place.Project, "project menu", "Search projects…", 420.0, kit.Placement {},
+        )
+        (
+            Place.Location, "location menu", "Search locations…", 300.0, end,
+        ), (Place.Branch, "branch menu", "Search branches…", 300.0, end)
+    ]
+    for (place, key, prompt, max_w, at) in all {
+        let menu = if c.bar.box(place).is_open() && shown is .Some(s) {
+            place_menu(s, place)
+        } else {
+            kit.ComboMenu { options: [] }
+        }
+        kit.combo_menu(
+            mut v, key, c.bar.box(place), menu, kit.Combo { prompt: prompt.clone(), at, max_w }, p,
+        ) { move m =>
+            .Place(place, move m)
+        }
+    }
+    kit.tip_layer(mut v, c.bar.tips, p) { move m => .Tip(move m) }
+}

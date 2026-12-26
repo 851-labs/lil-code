@@ -1,0 +1,40 @@
+/// What a window asked for and hasn't heard about yet. One thing at a time.
+namespace chat.decisions
+
+/// Something the agent may do only after a person agrees. Consent applies to
+/// the exact bytes shown, and `==` on text compares bytes.
+@derive(Eq) pub struct Approval {
+    pub id: str
+    pub action: str
+    pub folder: str
+    /// The server's own ID for the request. A simulated one has none.
+    pub server_id: Option<chat.ids.ApprovalId> = .None
+    pub details: str = ""
+}
+/// What the person said to one approval. It allows the action once, never for good.
+@derive(Eq) pub struct Decision { pub approval: Approval, pub allow: bool }
+
+/// What the person said to what the turn waits for.
+@derive(Eq) pub enum Reply {
+    Approval(Decision)
+    /// Without answers the question is skipped.
+    Question { question: chat.ids.QuestionId, answers: Vec<str> }
+}
+
+pub struct Decisions { priv asked: Option<core.Ticket> = .None }
+pub fn Decisions.new() -> Decisions { Decisions {} }
+
+pub fn Decisions.waits(d: Decisions) -> bool { d.asked is .Some(_) }
+
+/// Brings `reply` to the server, unless the last one is still on its way.
+pub fn Decisions.settle(mut d: Decisions, thread: chat.ids.ThreadId, reply: Reply) needs { Service } {
+    if !d.waits() { d.asked = .Some(Service.settle(thread, reply)) }
+}
+/// What became of it. Nothing when this is about another window's, or about one that was let go.
+pub fn Decisions.hear(mut d: Decisions, heard: Heard) -> Option<Outcome> {
+    if d.asked != .Some(heard.ticket) { return .None }
+    d.asked = .None
+    .Some(heard.outcome)
+}
+/// The window shows something else now, and wants to hear no more.
+pub fn Decisions.let_go(mut d: Decisions) { d.asked = .None }

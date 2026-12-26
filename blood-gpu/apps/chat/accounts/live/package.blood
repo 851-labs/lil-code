@@ -1,0 +1,10 @@
+/// Accounts with a server behind them: the service, and the jobs and sign-ins that it takes.
+Package {
+    name: "chat.accounts.live"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "chat.connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "worker", caps: [.Clock] }, Dep { name: "private_files", caps: [.Fs] }
+        Dep { name: "core" }, Dep { name: "chat.ids" }, Dep { name: "chat.protocol" }, Dep { name: "chat.accounts" }
+    ]
+}

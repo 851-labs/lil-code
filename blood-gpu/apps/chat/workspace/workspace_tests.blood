@@ -1,0 +1,19 @@
+/// A workspace alone: it carries nothing out by itself.
+namespace chat.workspace
+
+test "what has to happen outside waits for the owner, once" {
+    let w = Workspace.of(chat.window.App.sample(chat.window.samples.MockClient {}))
+    w.perform(.Write("Check the tests"), 0)
+    let _ = w.take_effects()
+    w.perform(.Send, 0)
+    let effects = w.take_effects()
+    assert effects.any({ e => e is .Run(_) }) && !effects.any({ e => e is .Changed })
+    assert w.take_effects().is_empty() && w.app.phase() is .Streaming
+}
+
+test "a request to the workspace behind a window waits for the owner too" {
+    let w = Workspace.of(chat.window.App.sample(chat.window.samples.MockClient {}))
+    w.ask(.AddAccount)
+    let effects = w.take_effects()
+    assert effects.len() == 1 && effects[0] is .Send(.AddAccount)
+}

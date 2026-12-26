@@ -1,0 +1,61 @@
+/// Back and Forward. Only a change of destination is recorded: editing,
+/// output and going back leave the trail as it is.
+namespace chat.window
+
+/// What the editor shows. It also keys undo history and open draft menus.
+@derive(Eq, Hash) pub struct DraftKey {
+    pub project: str
+    pub thread: Option<chat.ids.ThreadId> = .None
+    pub scope: chat.window.workspace.EditorScope = chat.window.workspace.EditorScope {}
+}
+
+pub fn App.draft_key(app: App) -> DraftKey {
+    DraftKey {
+        project: app.project.clone(), thread: app.selected.clone()
+        scope: if app.connected { app.state.editor_scope() } else { chat.window.workspace.EditorScope {} }
+    }
+}
+
+/// Undo survives when the same unsent text moves to another account or
+/// folder. A replaced grant starts over.
+pub fn DraftKey.continues_draft(key: DraftKey, previous: DraftKey) -> bool {
+    previous.thread is .None && key.thread is .None
+        && (previous.scope.account_id != key.scope.account_id || previous.scope.project_id != key.scope.project_id)
+}
+
+pub struct NavigationHistory { pub entries: Vec<DraftKey>, pub index: u64 = 0 }
+
+pub fn NavigationHistory.new(start: DraftKey) -> NavigationHistory { NavigationHistory { entries: [start.clone()] } }
+pub fn NavigationHistory.current(h: NavigationHistory) -> DraftKey { h.entries[h.index].clone() }
+pub fn NavigationHistory.can_go_back(h: NavigationHistory) -> bool { h.index > 0 }
+pub fn NavigationHistory.can_go_forward(h: NavigationHistory) -> bool { h.index + 1 < h.entries.len() }
+
+/// The window showed `previous` and shows `key` now. A snapshot can change a conversation's key, for
+/// example with the name of its project. While `same_reader` looks at it, it stays one place.
+pub fn NavigationHistory.follow(mut h: NavigationHistory, key: DraftKey, previous: DraftKey, same_reader: bool) {
+    // Going back moves the trail before the workspace answers. Until then the window still shows
+    // the old place, which is no new visit.
+    if key == previous { return }
+    if (same_reader || key.thread is .None) && h.current().thread == key.thread {
+        h.entries[h.index] = key.clone()
+    } else {
+        h.visit(key)
+    }
+}
+fn NavigationHistory.visit(mut h: NavigationHistory, key: DraftKey) {
+    if h.entries[h.index] == key { return }
+    h.entries.truncate(h.index + 1)
+    h.entries.push(key.clone())
+    h.index += 1
+}
+/// Where to go, or nothing at either end.
+pub fn NavigationHistory.back(mut h: NavigationHistory) -> Option<DraftKey> {
+    if !h.can_go_back() { return .None }
+    h.index -= 1
+    .Some(h.current())
+}
+pub fn NavigationHistory.forward(mut h: NavigationHistory) -> Option<DraftKey> {
+    if !h.can_go_forward() { return .None }
+    h.index += 1
+    .Some(h.current())
+}

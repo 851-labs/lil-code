@@ -1,0 +1,140 @@
+/// What the app remembers, in files of its own folder. One that is there and can't be read is a failure, and stays as
+/// it is: written anew, it would lose what is in it.
+namespace file_explorer.browser.live
+
+/// Nothing larger is written, so that everything can be read again. A million files that change places fit.
+priv const LIMIT: u64 = 1_073_741_824
+/// Also for what is said when one of them can't be read.
+const PLACES: str = "Places.json"
+const ORIGINS: str = "Trash.json"
+/// Every worker has its own: "Copies-123-4.json", with its process in front.
+priv const UNFINISHED: str = "Copies-"
+/// One for each rename on a disk like FAT, while it lasts.
+priv const HOLDS: str = "Moves-"
+/// Older ones are forgotten.
+priv const MOST_ORIGINS: u64 = 5000
+
+@derive(std.Json) priv struct SavedPlaces { favorites: Vec<str> = [] }
+@derive(std.Json) priv struct SavedOrigins { origins: Vec<Origin> = [] }
+/// What a worker has in the middle of something. After a crash it is still there.
+@derive(std.Json) struct Unfinished { parts: Vec<Batch> = [], asides: Vec<Aside> = [] }
+/// Copies under way: a folder, and how the names of the parts in it start.
+@derive(Eq, std.Json) struct Batch { folder: str, start: str }
+/// Something of the person's that has another name for a moment, while names change places.
+@derive(Eq, std.Json) struct Aside { from: str, at: str }
+
+/// Something empty can be at `to`, which keeps the place for `from`. `since` is in microseconds.
+@derive(std.Json) struct Hold { from: str, to: str, since: u64 }
+
+/// Nothing only if there is no such file.
+priv fn read<T: std.Json>(data: str, name: str) -> Option<T> needs { std.sys.Fs } fails {
+    file_explorer.browser.Fault
+} {
+    let found = try { private_files.read(std.path.join(data, name), LIMIT)? } catch {
+        std.sys.IoError { kind, .. } => fail fault_of(disk.code_of(kind))
+        std.Malformed { .. } => fail file_explorer.browser.Fault.Other
+    }
+    let .Some(text) = found else { return .None }
+    let saved = std.json.decode<T>(text) ?? fail file_explorer.browser.Fault.Other
+    .Some(move saved)
+}
+/// Without room for it the file stays as it was.
+priv fn keep(data: str, name: str, text: str) needs { std.sys.Fs } fails { file_explorer.browser.Fault } {
+    if text.len() > LIMIT { fail file_explorer.browser.Fault.TooLarge }
+    try { private_files.write(data, name, text)? } catch {
+        std.sys.IoError { kind, .. } => fail fault_of(disk.code_of(kind))
+    }
+}
+
+fn saved_favorites(data: str) -> Option<Vec<str>> needs { std.sys.Fs } fails { file_explorer.browser.Fault } {
+    match read<SavedPlaces>(data, PLACES)? { .Some(s) => .Some(s.favorites.clone()), .None => .None }
+}
+fn save_favorites(data: str, favorites: Vec<str>) needs { std.sys.Fs } fails { file_explorer.browser.Fault } {
+    let _ = saved_favorites(data)?
+    keep(data, PLACES, std.json.encode(SavedPlaces { favorites: favorites.clone() }))?
+}
+fn saved_origins(data: str) -> Vec<Origin> needs { std.sys.Fs } fails { file_explorer.browser.Fault } {
+    match read<SavedOrigins>(data, ORIGINS)? { .Some(s) => s.origins.clone(), .None => [] }
+}
+/// Adds these. Another app can use the same folder, and adds its own only after this: whoever calls it can wait for
+/// that one, and has no lock of ours meanwhile.
+fn save_origins(data: str, new: Vec<Origin>) needs { std.sys.Fs } fails { file_explorer.browser.Fault } {
+    let path = std.path.OsPath.from_str(std.path.join(data, "Trash.lock"))
+    let fd = match move (try std.sys.Fs.open_mode_os(path, .ReadWriteCreate, 0x180)) {
+        .Ok(fd) => move fd
+        .Err(std.sys.IoError { kind, .. }) => fail fault_of(disk.code_of(kind))
+    }
+    let done = try {
+        if (try std.sys.Fs.lock(fd, .Exclusive)) is .Err(_) { fail file_explorer.browser.Fault.Busy }
+        add_origins(data, new)?
+    }
+    // That ends the lock too.
+    let _ = try std.sys.Fs.close(move fd)
+    done?
+}
+priv fn add_origins(data: str, new: Vec<Origin>) needs { std.sys.Fs } fails { file_explorer.browser.Fault } {
+    let all = saved_origins(data)?
+    all.append_cloned(new)
+    let from = all.len() - std.num.min(all.len(), MOST_ORIGINS)
+    keep(data, ORIGINS, std.json.encode(SavedOrigins { origins: all.slice(from, all.len()) }))?
+}
+fn unfinished_name(process: u32, turn: u64) -> str { "$UNFINISHED$process-$turn.json" }
+/// Whether it is written down, for good.
+fn save_unfinished(data: str, name: str, u: Unfinished) -> bool needs { std.sys.Fs } {
+    if !u.parts.is_empty() || !u.asides.is_empty() { return (try keep(data, name, std.json.encode(u))) is .Ok(_) }
+    // Nothing is lost if it stays: there is nothing like that any more.
+    let _ = try std.sys.Fs.remove(std.path.join(data, name))
+    true
+}
+/// What apps that don't run any more left, and the names of their files.
+fn left_unfinished(
+    data: str, mut bad: Vec<file_explorer.browser.Trouble>
+) -> Vec<(str, Unfinished)> needs { std.sys.Fs, Mac } { left_notes<Unfinished>(data, UNFINISHED, mut bad) }
+fn left_holds(
+    data: str, mut bad: Vec<file_explorer.browser.Trouble>
+) -> Vec<(str, Hold)> needs { std.sys.Fs, Mac } { left_notes<Hold>(data, HOLDS, mut bad) }
+/// One that can't be read stays for the next start, and is in `bad`.
+priv fn left_notes<T: std.Json>(
+    data: str, start: str, mut bad: Vec<file_explorer.browser.Trouble>
+) -> Vec<(str, T)> needs { std.sys.Fs, Mac } {
+    let out: Vec<(str, T)> = []
+    for name in left(data, start, ".json") {
+        match move (try read<T>(data, name)) {
+            .Ok(.Some(note)) => out.push((name.clone(), move note))
+            // Another app that started just now was quicker.
+            .Ok(.None) => ()
+            .Err(why) => bad.push(file_explorer.browser.Trouble { path: std.path.join(data, name), why })
+        }
+    }
+    out
+}
+fn save_hold(data: str, name: str, h: Hold) -> bool needs { std.sys.Fs } {
+    (try keep(data, name, std.json.encode(h))) is .Ok(_)
+}
+fn hold_name(process: u32, turn: u64, now: u64) -> str { "$HOLDS$process-$turn-$now.json" }
+fn forget_hold(data: str, name: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.remove(std.path.join(data, name)) }
+/// Notes that weren't written to their end. What they were about was never begun: that comes after the note.
+fn forget_drafts(data: str) needs { std.sys.Fs, Mac } {
+    for start in [UNFINISHED, HOLDS] {
+        for name in left(data, start, ".json.part") { let _ = try std.sys.Fs.remove(std.path.join(data, name)) }
+    }
+}
+/// The files of apps that don't run any more.
+priv fn left(data: str, start: str, end: str) -> Vec<str> needs { std.sys.Fs, Mac } {
+    [
+        e.name.clone() for e in std.sys.Fs.list(data) ?? []
+        if e.name.starts_with(start) && e.name.ends_with(end) && !is_running(e.name[start.len()..e.name.len()])
+    ]
+}
+/// Whether the app still runs that made something with this name. Its process comes first, and then when it began to
+/// work. Another process can have the number by now, but that one is younger.
+fn is_running(name: str) -> bool needs { Mac } {
+    let parts = name.replace(".", "-").split("-")
+    if parts.len() < 2 { return true }
+    let numbers: Option<(u64, u64)> = try { (std.num.parse_u64(parts[0])?, std.num.parse_u64(parts[1])?) }
+    // Not a name of ours.
+    let .Some((process, turn)) = numbers else { return true }
+    let times: [u64; 2] = [0u64; 2]
+    Mac.began(process, mut times)
+    times[0] != 0 && times[0] <= turn
+}

@@ -1,0 +1,65 @@
+/// The artwork of the welcome window: a prism opens, a glass slash turns in it, and on "Get Started" it becomes a
+/// caret. `hero.metal` draws it, `hero_motion.blood` keeps the time.
+namespace chat.window.screens.setup
+
+/// The film of one welcome window. It shows its last picture until `play`.
+@derive(Copy, Eq) struct Hero { motion: HeroMotion = HeroMotion {}, played: bool = false }
+
+priv fn in_seconds(ns: u64) -> f64 { ns.to_f64() / 1000000000.0 }
+
+/// Starts the film, once. `now` is `cmds.now()`. With Reduce Motion `hero` draws a still picture all the same.
+pub fn Hero.play(mut h: Hero, now: u64) {
+    if h.played { return }
+    h.played = true
+    h.motion.begin(in_seconds(now))
+}
+
+/// Turns the slash into the caret. It can come at any moment of the film.
+pub fn Hero.connect(mut h: Hero, now: u64) {
+    if h.played { h.motion.connect(true, in_seconds(now)) }
+}
+
+/// The size it has in the welcome window. It can be drawn at any other.
+priv const HERO_SIZE: ui.Size = ui.Size { w: 500.0, h: 166.0 }
+
+/// The film as it is now. It draws nothing new once it has settled, and holds its picture while the window
+/// doesn't have the keyboard. `pin` shows one moment instead, for a gallery or a picture.
+pub fn hero<Msg>(
+    mut v: ui.View<Msg>, key: str, h: Hero, size: ui.Size, p: kit.Palette, pin: Option<HeroFrame> = .None
+) {
+    let time = in_seconds(v.now_ns)
+    let still = HeroFrame { seconds: HERO_DURATION }
+    let playing = h.played && !p.reduce_motion && pin is .None
+    // The new window takes the keyboard while the caret still turns.
+    let awake = p.key && p.active || h.motion.departing()
+    let frame = pin ?? if playing && awake { h.motion.frame(time) } else { still }
+    if playing && awake && h.motion.moving(time) { v.keep_moving() }
+    // The film comes in over its rough first picture, which also stands in until the shader is ready.
+    let shown = if playing && awake { ui.clamp01((frame.seconds / OPENING).to_f32()) } else { 1.0 }
+    let numbers: [f32; 4] = [frame.seconds.to_f32(), frame.caret.to_f32(), if p.dark { 1.0 } else { 0.0 }, 0.0]
+    v.stack(key, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
+        v.picture(
+            "opening", size, ui.Picture { name: if p.dark { "hero-opening-dark" } else { "hero-opening-light" } },
+            ui.StyleId.none(),
+        )
+        // In its own box for each look, so that a film on hold still changes with the Mac's appearance.
+        v.picture(
+            if p.dark { "film dark" } else { "film light" }, size,
+            ui.Picture { name: "hero", numbers, own: true, hold: playing && !awake },
+            v.style(ui.Style { opacity: shown }),
+        )
+    }
+    v.decorative()
+}
+/// Seconds the film takes to cover its first picture.
+priv const OPENING: f64 = 0.1
+
+test "The film plays once" {
+    let h = Hero {}
+    h.connect(1000000000)
+    assert h == Hero {}
+    h.play(2000000000)
+    let started = h
+    h.play(3000000000)
+    assert h == started && h.motion.moving(2.5)
+}

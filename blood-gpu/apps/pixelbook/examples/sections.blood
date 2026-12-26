@@ -10,18 +10,18 @@ pub fn story() -> pixelbook.Story {
 }
 
 pub fn start(variant: u64) -> pixelbook.examples.side_pane.State {
-    let app = model.window.App.sample(model.samples.MockClient {})
-    let layout = model.sidebar.Layout {}
+    let app = chat.window.App.sample(chat.window.samples.MockClient {})
+    let layout = chat.sidebar.Layout {}
     let front = app.threads[if variant == 0 { 3 } else { 6 }].id.clone()
     match variant {
         0 => {
             let _ = app.perform(.Choose(.Organize(.Create {
-                section: model.sidebar.SectionName { id: .new("projects"), name: "Side Projects" }
+                section: chat.sidebar.SectionName { id: .new("projects"), name: "Side Projects" }
                 moving: .Some(front.clone())
             })))
             let other = app.threads[6].id.clone()
             let _ = app.perform(.Choose(.Organize(.Create {
-                section: model.sidebar.SectionName { id: .new("icebox"), name: "Icebox" }, moving: .Some(other)
+                section: chat.sidebar.SectionName { id: .new("icebox"), name: "Icebox" }, moving: .Some(other)
             })))
         }
         1 => {
@@ -31,12 +31,12 @@ pub fn start(variant: u64) -> pixelbook.examples.side_pane.State {
         }
         _ => {
             layout.grouping = .Host
-            layout.toggle_group(.Host(model.accounts.Host.Mac.name()))
+            layout.toggle_group(.Host(chat.accounts.Host.Mac.name()))
         }
     }
     let _ = app.perform(.Choose(.Select(front)))
-    let sidebar = client.sidebar.Sidebar.arranged(app, layout)
-    pixelbook.examples.side_pane.State.of(client.samples.Sample.of(move app), move sidebar, variant)
+    let sidebar = chat.sidebar.screens.Sidebar.arranged(app, layout)
+    pixelbook.examples.side_pane.State.of(chat.samples.Sample.of(move app), move sidebar, variant)
 }
 
 pub fn example(s: pixelbook.examples.side_pane.State) -> pixelbook.Example<pixelbook.examples.side_pane.Msg> {

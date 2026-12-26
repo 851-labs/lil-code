@@ -258,7 +258,7 @@ priv fn Life.settle(mut l: Life) {
 }
 /// A project where `new.txt` was just made and typed into, and the person takes that back and chooses to save it first.
 priv fn taking_back() -> Life {
-    let world = model.project.samples.ProjectWorld.new("/one", [("b.txt", .Text("b\n"))])
+    let world = code.project.samples.ProjectWorld.new("/one", [("b.txt", .Text("b\n"))])
     let l = Life { s: State {}, disk: SlowDisk { folders: [("/one", move world)] } }
     l.say(.Start)
     l.say(.OpenFolder("/one"))
@@ -310,7 +310,7 @@ test "Undo that waits for a save finds its file under a new name" {
 }
 test "whatever moves while files are saved, no text is lost, doubled or put into another file" {
     verify.property(seed: 4242, trials: 2500) { mut t =>
-        let world = model.project.samples.ProjectWorld.new("/one", [
+        let world = code.project.samples.ProjectWorld.new("/one", [
             ("a.txt", .Text("#0\n")), ("in/a.txt", .Text("#1\n")), ("in/b.txt", .Text("#2\n")), ("out", .Folder)
         ])
         let l = Life { s: State {}, disk: SlowDisk { folders: [("/one", move world)] } }
@@ -357,7 +357,7 @@ test "whatever moves while files are saved, no text is lost, doubled or put into
                         // Those that are given up are the ones whose tabs go.
                         if w.what is .Trash { path: top, .. } {
                             for f in l.s.project.files {
-                                if !model.project.is_in(f.path, top) && !w.asked.contains(f.path) { continue }
+                                if !code.project.is_in(f.path, top) && !w.asked.contains(f.path) { continue }
                                 let text = f.text.buffer.to_str()
                                 for one in mut l.words { if text.contains(one.text) { one.over = true } }
                             }

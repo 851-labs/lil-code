@@ -1,9 +1,0 @@
-/// What a server allows, and the requests to it.
-Package {
-    name: "client.server"
-    deps: [
-        Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }, Dep { name: "model.decisions" }
-        Dep { name: "model.accounts" }, Dep { name: "model.server" }
-        Dep { name: "client.chrome", allow_ffi: true }
-    ]
-}

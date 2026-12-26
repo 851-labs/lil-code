@@ -1,0 +1,16 @@
+/// The composer: the text, what goes with it, and where it goes.
+Package {
+    name: "chat.sending.screens"
+    caps: []
+    deps: [
+        Dep { name: "chat.conversation" }
+        Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }
+        Dep { name: "chat.ids" }
+        Dep { name: "chat.window" }, Dep { name: "chat.accounts" }, Dep { name: "chat.drafts" }, Dep { name: "wording" }
+        Dep { name: "chat.chrome", allow_ffi: true }, Dep { name: "chat.shortcuts", allow_ffi: true }
+    ]
+    test_deps: [
+        Dep { name: "chat.samples", allow_ffi: true }, Dep { name: "chat.workspace" }
+        Dep { name: "brand", allow_ffi: true }
+    ]
+}

@@ -1,0 +1,171 @@
+/// One change to how the sidebar arranges conversations. No edit changes the
+/// project, host, account, permissions or execution state of a conversation.
+namespace chat.sidebar
+
+@derive(Eq) pub enum Edit {
+    Group(Grouping)
+    Create { id: chat.ids.SectionId, name: str }
+    Rename { id: chat.ids.SectionId, name: str }
+    /// Without a `before` it goes to the end.
+    Reorder { id: chat.ids.SectionId, before: Option<chat.ids.SectionId> }
+    Remove(chat.ids.SectionId)
+    Title { thread: chat.ids.ThreadId, title: str }
+    Pin { thread: chat.ids.ThreadId, pinned: bool }
+    Archive { thread: chat.ids.ThreadId, archived: bool }
+    Place { thread: chat.ids.ThreadId, destination: Destination }
+}
+
+/// Where a conversation goes. Only pins and sections have an order of their own.
+@derive(Eq) pub enum Destination { Ungrouped, Pinned(Spot), Section { id: chat.ids.SectionId, spot: Spot } }
+@derive(Eq) pub enum Spot { Before(chat.ids.ThreadId), End }
+
+@derive(Eq) pub struct SectionName { pub id: chat.ids.SectionId, pub name: str }
+
+/// The section name that would be kept, or nothing if it's no good or taken.
+pub fn valid_section_name(raw: str, among: Vec<SectionName>, except: Option<chat.ids.SectionId>) -> Option<str> {
+    let .Some(name) = wording.cleaned(raw, 120) else { return .None }
+    let taken = among.find_index { s => Option.Some(s.id.clone()) != except && s.name.lower() == name.lower() }
+    if taken is .Some(_) { .None } else { .Some(move name) }
+}
+
+/// Points an edit at the ID the server gave a new section.
+pub fn Edit.resolving(edit: Edit, temporary: chat.ids.SectionId, id: chat.ids.SectionId) -> Edit {
+    match edit {
+        .Rename { id: key, name } => .Rename { id: resolved(key, temporary, id), name: name.clone() }
+        .Remove(key) => .Remove(resolved(key, temporary, id))
+        .Reorder { id: key, before } => .Reorder {
+            id: resolved(key, temporary, id)
+            before: if before is .Some(b) { .Some(resolved(b, temporary, id)) } else { .None }
+        }
+        .Place { thread, destination: .Section { id: key, spot } } => .Place {
+            thread: thread.clone(), destination: .Section { id: resolved(key, temporary, id), spot: spot.clone() }
+        }
+        .Place { destination: .Ungrouped | .Pinned(_), .. } | .Group(_) | .Create { .. } | .Title { .. } | .Pin { .. }
+        | .Archive { .. } => edit.clone()
+    }
+}
+/// Whether it needs this section to be there.
+pub fn Edit.names(edit: Edit, section: chat.ids.SectionId) -> bool {
+    edit.resolving(section, chat.ids.SectionId {}) != edit
+}
+priv fn resolved(key: chat.ids.SectionId, temporary: chat.ids.SectionId, id: chat.ids.SectionId) -> chat.ids.SectionId {
+    if key == temporary { id.clone() } else { key.clone() }
+}
+
+/// Applies one edit. Returns false, and changes nothing, when the edit doesn't
+/// fit: a missing anchor must not turn a move into an append. Pinning and
+/// archiving hide a place in a section until the next directory arrives.
+pub fn Directory.apply(mut d: Directory, edit: Edit) -> bool {
+    match edit {
+        .Group(value) => {
+            d.grouping = value
+            true
+        }
+        .Create { id, name } => {
+            if id.text.is_empty() || d.section(id) is .Some(_) || !d.free_name(name, .None) { return false }
+            d.sections.push(Section { id: id.clone(), name: name.clone() })
+            true
+        }
+        .Rename { id, name } => {
+            let .Some(i) = d.section(id) else { return false }
+            if !d.free_name(name, .Some(id.clone())) { return false }
+            d.sections[i].name = name.clone()
+            true
+        }
+        .Reorder { id, before } => {
+            let .Some(from) = d.section(id) else { return false }
+            let to = d.sections.len()
+            if before is .Some(next) {
+                let .Some(at) = d.section(next) else { return false }
+                if at == from { return false }
+                to = at
+            }
+            let .Some(section) = d.sections.try_remove(from) else { return false }
+            // Both places were in the list, so this can't miss.
+            d.sections.insert(if to > from { to - 1 } else { to }, move section) ?? ()
+            true
+        }
+        .Remove(id) => {
+            let .Some(i) = d.section(id) else { return false }
+            d.sections.try_remove(i) is .Some(_)
+        }
+        .Title { thread, title } => {
+            let .Some(i) = d.index(thread) else { return false }
+            if wording.cleaned(title, 200) != Option.Some(title.clone()) { return false }
+            d.entries[i].title = title.clone()
+            true
+        }
+        .Archive { thread, archived } => {
+            let .Some(i) = d.index(thread) else { return false }
+            if d.entries[i].busy { return false }
+            d.entries[i].archived = archived
+            true
+        }
+        .Pin { thread, pinned } => {
+            if !d.active(thread) { return false }
+            if !pinned {
+                d.pinned.retain { id => id != thread }
+            } else if !d.pinned.contains(thread) {
+                d.pinned.push(thread.clone())
+            }
+            true
+        }
+        .Place { thread, destination } => d.active(thread) && d.place(thread, destination)
+    }
+}
+
+priv fn Directory.place(
+    mut d: Directory, thread: chat.ids.ThreadId, destination: Destination
+) -> bool {
+    match destination {
+        .Ungrouped => {
+            d.lift(thread)
+            true
+        }
+        .Pinned(spot) => {
+            let .Some(order) = d.placed(thread, spot, d.pinned) else { return false }
+            d.pinned = move order
+            true
+        }
+        .Section { id, spot } => {
+            let .Some(i) = d.section(id) else { return false }
+            if spot is .Before(next) && d.pinned.contains(next) { return false }
+            let .Some(order) = d.placed(thread, spot, d.sections[i].members) else { return false }
+            d.lift(thread)
+            d.sections[i].members = move order
+            true
+        }
+    }
+}
+/// Takes a conversation out of the pinned list and every section.
+priv fn Directory.lift(mut d: Directory, thread: chat.ids.ThreadId) {
+    d.pinned.retain { id => id != thread }
+    for section in mut d.sections { section.members.retain { id => id != thread } }
+}
+/// The list with `thread` moved to `spot`, or nothing when that is in front of a conversation that isn’t there.
+priv fn Directory.placed(
+    d: Directory, thread: chat.ids.ThreadId, spot: Spot, among: Vec<chat.ids.ThreadId>
+) -> Option<Vec<chat.ids.ThreadId>> {
+    let order = [id.clone() for id in among if id != thread]
+    let at = order.len()
+    if spot is .Before(next) {
+        if !d.active(next) { return .None }
+        let .Some(found) = order.find_index { id => id == next } else { return .None }
+        at = found
+    }
+    // `at` is at most the length.
+    order.insert(at, thread.clone()) ?? ()
+    .Some(move order)
+}
+priv fn Directory.section(d: Directory, id: chat.ids.SectionId) -> Option<u64> {
+    d.sections.find_index { s => s.id == id }
+}
+priv fn Directory.active(d: Directory, id: chat.ids.ThreadId) -> bool {
+    d.entry(id) is .Some(e) && !e.archived
+}
+priv fn Directory.free_name(
+    d: Directory, name: str, except: Option<chat.ids.SectionId>
+) -> bool {
+    let sections = [SectionName { id: s.id.clone(), name: s.name.clone() } for s in d.sections]
+    valid_section_name(name, sections, except) == Option.Some(name.clone())
+}

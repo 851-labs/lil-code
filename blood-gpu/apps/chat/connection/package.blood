@@ -1,0 +1,11 @@
+/// The local service: finding it, asking it and following its events.
+Package {
+    name: "chat.connection"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "worker", caps: [.Clock] }, Dep { name: "private_files", caps: [.Fs] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "core" }, Dep { name: "chat.ids" }, Dep { name: "chat.protocol" }, Dep { name: "chat.window" }, Dep { name: "chat.decisions" }, Dep { name: "chat.accounts" }
+        Dep { name: "chat.drafts" }, Dep { name: "wording" }, Dep { name: "chat.sidebar" }
+    ]
+}

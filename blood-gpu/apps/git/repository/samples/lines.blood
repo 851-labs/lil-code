@@ -1,0 +1,101 @@
+/// Patches of small texts, as `git diff` writes them.
+namespace git.repository.samples
+
+priv enum Kind { Same, Added, Removed }
+priv struct Piece { kind: Kind, text: str }
+
+/// The patch of one file. `.None` is a side where it isn't there.
+fn patch_of(path: str, old: Option<str>, new: Option<str>, context: u64) -> str {
+    if old == new { return "" }
+    let out = "diff --git a/$path b/$path\n"
+    if old is .None { out.push("new file mode 100644\n") }
+    if new is .None { out.push("deleted file mode 100644\n") }
+    out.push(if old is .None { "--- /dev/null\n" } else { "--- a/$path\n" })
+    out.push(if new is .None { "+++ /dev/null\n" } else { "+++ b/$path\n" })
+    let all = compared(lines_of(old ?? ""), lines_of(new ?? ""))
+    let i: u64 = 0
+    let (old_at, new_at): (u64, u64) = (1, 1)
+    while i < all.len() {
+        // The next change, with what is around it, up to where nothing changes for long enough.
+        let first = i
+        while first < all.len() && all[first].kind is .Same { first += 1 }
+        if first == all.len() { break }
+        let start = std.num.max(i, first.saturating_sub(context))
+        let last = first
+        let end = first
+        while end < all.len() && end - last <= context * 2 {
+            if !(all[end].kind is .Same) { last = end }
+            end += 1
+        }
+        end = std.num.min(all.len(), last + context + 1)
+        old_at += start - i
+        new_at += start - i
+        let (body, olds, news): (str, u64, u64) = ("", 0, 0)
+        for n in start..end {
+            let (sign, is_old, is_new) = match all[n].kind {
+                .Same => (" ", true, true), .Added => ("+", false, true), .Removed => ("-", true, false)
+            }
+            body.push("$sign${all[n].text}\n")
+            if is_old { olds += 1 }
+            if is_new { news += 1 }
+        }
+        out.push("@@ -${hunk_start(old_at, olds)},$olds +${hunk_start(new_at, news)},$news @@\n$body")
+        old_at += olds
+        new_at += news
+        i = end
+    }
+    out
+}
+/// Git counts from the line before when there are none.
+priv fn hunk_start(at: u64, count: u64) -> u64 { if count == 0 { at - 1 } else { at } }
+priv fn lines_of(text: str) -> Vec<str> {
+    let lines = text.split("\n")
+    if !lines.is_empty() && lines[lines.len() - 1].is_empty() { let _ = lines.pop() ?? "" }
+    lines
+}
+/// The longest common lines, by a table: only for small files.
+priv fn compared(old: Vec<str>, new: Vec<str>) -> Vec<Piece> {
+    let (n, m) = (old.len(), new.len())
+    let wide = m + 1
+    let best = Vec.filled<u32>((n + 1) * wide, 0)
+    for back_i in 0..n {
+        let i = n - 1 - back_i
+        for back_j in 0..m {
+            let j = m - 1 - back_j
+            best[i * wide + j] = if old[i] == new[j] {
+                best[(i + 1) * wide + j + 1] + 1
+            } else {
+                std.num.max(best[(i + 1) * wide + j], best[i * wide + j + 1])
+            }
+        }
+    }
+    let out: Vec<Piece> = []
+    let (i, j): (u64, u64) = (0, 0)
+    while i < n || j < m {
+        if i < n && j < m && old[i] == new[j] {
+            out.push(Piece { kind: .Same, text: old[i].clone() })
+            i += 1
+            j += 1
+        } else if i < n && (j == m || best[(i + 1) * wide + j] >= best[i * wide + j + 1]) {
+            out.push(Piece { kind: .Removed, text: old[i].clone() })
+            i += 1
+        } else {
+            out.push(Piece { kind: .Added, text: new[j].clone() })
+            j += 1
+        }
+    }
+    out
+}
+
+test "a patch has the lines around a change, and the numbers where it is" {
+    let old = "a\nb\nc\nd\ne\nf\ng\nh\ni\n"
+    let text = patch_of("x", .Some(old.clone()), .Some(old.replace("h", "H\nH2")), 2)
+    assert text == "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -6,4 +6,5 @@\n f\n g\n-h\n+H\n+H2\n i\n"
+    assert patch_of("x", .None, .Some("a\n"), 3).ends_with("--- /dev/null\n+++ b/x\n@@ -0,0 +1,1 @@\n+a\n")
+}
+test "changes far from each other are two blocks" {
+    let old = std.text.join(["line $n" for n in 1..31], "\n")
+    let new = old.replace("line 4\n", "four\n").replace("line 25\n", "")
+    let text = patch_of("x", .Some(old), .Some(new), 3)
+    assert text.contains("@@ -1,7 +1,7 @@\n") && text.contains("@@ -22,7 +22,6 @@\n")
+}

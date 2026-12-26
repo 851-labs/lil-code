@@ -1,0 +1,131 @@
+/// Settings, Accounts: how to connect a subscription or a separately billed API account.
+/// It works with whatever layer of `chat.accounts.Service` its owner provides.
+///
+///     let s = Setup.new(chat.accounts.AccountSetup.new(tools, .None))
+///     match s.on(msg, mut cmds) { .Connected(account) => .., .Pick(provider) => .., .. }
+///     for heard in chat.accounts.Service.take() { let out = s.hear(move heard) }   // when there is news
+///     for words in move s.take_words() { .. }      // for VoiceOver
+///     s.draw(kit.palette(false), SETUP, mut v)
+namespace chat.accounts.screens
+
+/// The size it is made for.
+pub const SETUP: ui.Size = ui.Size { w: 500.0, h: 500.0 }
+
+pub enum SetupMsg {
+    Do(chat.accounts.SetupAction)
+    Method(u64)
+    /// Choose… asks for a tool by its file.
+    Pick
+    /// Stop the local server.
+    Stop
+    OpenAccounts
+    CopyCommand
+    /// Selecting in the command. Nothing else changes it.
+    Command(ui.FieldChange)
+    Tip(kit.TipMsg)
+    Nothing
+}
+
+pub struct Setup {
+    pub state: chat.accounts.AccountSetup
+    priv command: ui.TextField = ui.TextField {}
+    priv copied: bool = false
+    /// The last status that VoiceOver heard about.
+    priv said: str = ""
+    /// What it has not heard yet.
+    priv words: Vec<str> = []
+    priv tips: kit.Tips = kit.Tips.new()
+}
+
+pub fn Setup.new(move state: chat.accounts.AccountSetup) -> Setup {
+    let s = Setup { said: state.status_message(), state: move state }
+    s.follow()
+    s
+}
+
+/// Brings what the form keeps for itself in line with the state.
+priv fn Setup.follow(mut s: Setup) {
+    let login = s.state.login_command()
+    if s.command.value != login { s.command.set(login) }
+}
+
+/// Changes the state, for the form or for its owner.
+pub fn Setup.perform(
+    mut s: Setup, move action: chat.accounts.SetupAction
+) -> chat.accounts.SetupOut needs { chat.accounts.Service } {
+    let offered = s.offered()
+    let out = s.state.perform(move action)
+    s.changed(offered)
+    out
+}
+/// Takes in an answer of the service.
+pub fn Setup.hear(
+    mut s: Setup, move heard: chat.accounts.Heard
+) -> chat.accounts.SetupOut needs { chat.accounts.Service } {
+    let offered = s.offered()
+    let out = s.state.hear(move heard)
+    s.changed(offered)
+    out
+}
+/// The command of the sign-in that is offered, if one is.
+priv fn Setup.offered(s: Setup) -> str { if s.state.needs_sign_in() { s.state.login_command() } else { "" } }
+/// What VoiceOver should say now.
+pub fn Setup.take_words(mut s: Setup) -> Vec<str> { std.mem.replace(mut s.words, []) }
+
+priv fn Setup.changed(mut s: Setup, offered: str) {
+    s.follow()
+    // Another sign-in offers its command afresh.
+    if s.state.needs_sign_in() && offered != s.state.login_command() { s.copied = false }
+    let status = s.state.status_message()
+    if status == s.said { return }
+    s.said = status.clone()
+    if !status.is_empty() { s.words.push(move status) }
+}
+
+pub fn Setup.on(
+    mut s: Setup, move msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>
+) -> chat.accounts.SetupOut needs { chat.accounts.Service } {
+    match move msg {
+        .Do(action) => return s.perform(move action)
+        .Method(i) => {
+            let all = chat.accounts.SetupMethod.all()
+            if i < all.len() { return s.perform(all[i].action()) }
+        }
+        .Pick => return .Pick(s.state.provider)
+        .Stop => return .ConfirmStop
+        .OpenAccounts => cmds.pop_up(s.account_menu())
+        .CopyCommand => {
+            cmds.copy_text(s.state.login_command())
+            s.copied = true
+            s.words.push("Command Copied")
+        }
+        .Command(change) => if change.operation is .Select { let _ = s.command.apply_change(change) }
+        .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
+        .Nothing => ()
+    }
+    .Nothing
+}
+
+/// The API accounts by name. Two that share one also show their ids.
+priv fn account_title(api: chat.accounts.ApiBilling, account: chat.accounts.LocalKeyAccount) -> str {
+    let unique = !api.accounts.any { a => a.name == account.name && a.id != account.id }
+    if unique { account.name.clone() } else { "${account.name} (${account.id.text})" }
+}
+priv const NO_ACCOUNT: str = "Choose an account"
+fn Setup.chosen_account(s: Setup) -> str {
+    if s.state.api() is .Some(api) {
+        for a in api.accounts { if api.account_id == .Some(a.id.clone()) { return account_title(api, a) } }
+    }
+    NO_ACCOUNT.clone()
+}
+priv fn Setup.account_menu(s: Setup) -> ui.Menu<SetupMsg> {
+    let m = ui.Menu.new<SetupMsg>()
+    m.item(NO_ACCOUNT, .Do(.Account(.None)))
+    let .Some(api) = s.state.api() else { return move m }
+    m.checked(api.account_id is .None)
+    for a in api.accounts {
+        m.item(account_title(api, a), .Do(.Account(.Some(a.id.clone()))))
+        m.checked(api.account_id == .Some(a.id.clone()))
+    }
+    move m
+}

@@ -24,7 +24,7 @@ priv fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         s.strokes.bind(mut v, s.map, s.places()) { m => .Key(m) }
         let f = block.Frame { w, h, buttons: if v.look().full_screen { 0.0 } else { BUTTONS } }
-        v.scope("block", |move m: client.git.Msg| -> Msg { .In(move m) }) { mut v =>
+        v.scope("block", |move m: git.repository.screens.Msg| -> Msg { .In(move m) }) { mut v =>
             s.block.draw(f, p, mut v)
             s.block.draw_over(p, mut v)
         }

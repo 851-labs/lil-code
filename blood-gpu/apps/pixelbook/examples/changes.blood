@@ -9,18 +9,20 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Pane(pixelbook.examples.pane.Msg), Files(client.changes.Msg) }
+pub enum Msg { Pane(pixelbook.examples.pane.Msg), Files(chat.changes.screens.Msg) }
 
-pub struct State { files: client.changes.State, pane: pixelbook.examples.pane.State }
+pub struct State { files: chat.changes.screens.State, pane: pixelbook.examples.pane.State }
 
 pub fn start(variant: u64) -> State {
-    let c = model.samples.sample_history()[0].clone()
+    let c = chat.window.samples.sample_history()[0].clone()
     // The second file was there before the thread, and the first is what it did once it was allowed to.
     if variant == 1 {
-        c.changes.files = [model.samples.approved_patch(model.samples.sample_review()), model.samples.existing_change()]
+        c.changes.files = [chat.window.samples.approved_patch(
+            chat.window.samples.sample_review()
+        ), chat.window.samples.existing_change()]
     }
     if variant == 2 { c.changes.files = [] }
-    let files = client.changes.State.new()
+    let files = chat.changes.screens.State.new()
     files.closes = false
     files.show(c.id, c.changes)
     State {
@@ -45,7 +47,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     let seen = pane.seen
     if seen > 0.0 {
         let on = v.hover_within(button)
-        v.scope("files", |move m: client.changes.Msg| -> Msg { .Files(move m) }) { mut v =>
+        v.scope("files", |move m: chat.changes.screens.Msg| -> Msg { .Files(move m) }) { mut v =>
             s.files.draw_with(p.on_pane(), mut v, area.w, area.h, seen, on)
         }
     }
@@ -55,7 +57,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.scope("files", |move m: client.changes.Msg| -> Msg { .Files(move m) }) { mut v => s.files.draw_over(p, mut v) }
+    v.scope("files", |move m: chat.changes.screens.Msg| -> Msg { .Files(move m) }) { mut v => s.files.draw_over(p, mut v) }
     pixelbook.examples.pane.draw_over(s.pane, p, mut v, |move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) })
 }
 
@@ -65,7 +67,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
             s.pane.on(move m, mut c)
         }
         .Files(m) => {
-            let _ = c.scope(|move m: client.changes.Msg| -> Msg { .Files(move m) }) { mut c =>
+            let _ = c.scope(|move m: chat.changes.screens.Msg| -> Msg { .Files(move m) }) { mut c =>
                 s.files.on(move m, mut c)
             }
         }

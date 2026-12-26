@@ -1,0 +1,280 @@
+/// The message composer of a window: the panel from `kit`, the bar over it that says where a new
+/// conversation will run, and a draft of its own for every conversation.
+///
+///     let c = Composer.new(w.app)
+///     match c.on(msg, w.app, mut cmds) { .Do(action) => w.perform(action, cmds.now()), .Accounts => .., .. }
+///     c.sync(w.app, mut cmds)                    // then, and after anything else changed the workspace
+///     c.draw(c.setup(w.app), p, 7, width, mut v)
+///     c.draw_over(w.app, p, 8, mut v)            // at the end of the window's root, in the same scope
+namespace chat.sending.screens
+
+pub enum Msg {
+    Box(kit.composer.Msg)
+    /// The bar's pickers and tips.
+    Place(Place, kit.ComboMsg), Tip(kit.TipMsg)
+    /// Changes the workspace and leaves the keyboard in the editor.
+    Do(chat.window.Action)
+    Focus
+    /// Where the panel is drawn. `draw` reports it.
+    At(ui.Id)
+}
+@derive(Copy, Eq, Show) pub enum Place { Host, Project, Location, Branch }
+
+/// What the window has to do about a message.
+pub enum Out {
+    Nothing
+    /// Change the workspace, then `sync`.
+    Do(chat.window.Action)
+    /// Ask the workspace behind a connected window, then `sync`.
+    Ask(chat.window.workspace.WindowIntent)
+    /// Show the accounts.
+    Accounts
+}
+
+/// An editor that is put away while another draft shows, with its selection and undo.
+priv struct Kept { key: chat.window.DraftKey, editor: ui.TextArea }
+priv struct Sending { key: chat.window.DraftKey, typed: str }
+/// So many drafts keep their undo.
+priv const KEPT: u64 = 32
+
+pub struct Composer {
+    priv field: kit.composer.State = kit.composer.State.new()
+    priv key: chat.window.DraftKey
+    priv fresh: str
+    priv kept: Vec<Kept> = []
+    priv at: ui.Id = ui.Id.none()
+    priv bar: Bar = Bar {}
+    /// The accounts and tools that the harness picker offers.
+    priv offered: Vec<Choice> = []
+    /// Projects that the picker leaves out.
+    pub hidden: Vec<chat.ids.ProjectId> = []
+    /// The draft that was sent and what was typed, until the model has taken its text or refused it.
+    priv sending: Option<Sending> = .None
+    /// Why something wasn't attached, until the person goes on.
+    priv refused: Option<str> = .None
+    /// Pictures without a file that came here. `sync` gives back those that no draft has.
+    priv held: Vec<str> = []
+    /// The next `sync` brings the keyboard back to the editor.
+    priv returns: bool = false
+}
+
+pub fn Composer.new(app: chat.window.App) -> Composer {
+    Composer {
+        field: kit.composer.State.of(app.draft().text), key: app.draft_key()
+        fresh: fresh_of(app)
+    }
+}
+priv fn fresh_of(app: chat.window.App) -> str { if app.connected { app.state.fresh_identity.clone() } else { "" } }
+priv fn editable(app: chat.window.App) -> bool {
+    !app.browsing() && (!app.connected || app.state.accepts_draft_edits())
+}
+
+/// The keyboard target of the editor, for `Cmds.focus`. Known after the first draw.
+pub fn Composer.focus_id(c: Composer) -> ui.Id { c.at }
+pub fn Composer.focus(c: Composer, mut cmds: ui.Cmds<Msg>) { if !c.at.is_none() { cmds.focus(c.at) } }
+/// What the editor holds.
+pub fn Composer.text(c: Composer) -> str { c.field.editor.text.clone() }
+
+/// Whether an input method is still putting a word together. Nothing should take the draft away then.
+pub fn Composer.is_composing(c: Composer) -> bool { c.field.editor.composing() }
+
+/// Follows the workspace: shows the draft of the conversation in front. Answers the message that just
+/// left, as it was typed.
+pub fn Composer.sync(mut c: Composer, app: chat.window.App, mut cmds: ui.Cmds<Msg>) -> Option<str> {
+    c.show(app, mut cmds)
+    c.give_back(app, mut cmds)
+    let went = c.has_left(app)
+    // What was sent can't be brought back with Undo.
+    if went is .Some(sent) {
+        c.kept.retain { k => k.key != sent.key }
+        if app.draft().text.is_empty() { c.field.editor.reset("") }
+    }
+    if c.returns {
+        c.returns = false
+        c.focus(mut cmds)
+    }
+    if move went is .Some(sent) { .Some(sent.typed.clone()) } else { .None }
+}
+/// The draft that was sent, once its text is gone. One that was refused keeps it.
+priv fn Composer.has_left(mut c: Composer, app: chat.window.App) -> Option<Sending> {
+    if app.busy() { return .None }
+    let sent = std.mem.replace(mut c.sending, .None) ?? return .None
+    let key: view chat.window.DraftKey = sent.key
+    let left = if key.thread is .Some(id) { app.thread(id) is .Some(t) && t.draft.text.is_empty() }
+        else if app.connected { app.drafts.value.fresh.text.is_empty() }
+        // The simulated client opens the new conversation at once.
+        else { app.selected is .Some(_) || app.draft().text.is_empty() }
+    if left { .Some(move sent) } else { .None }
+}
+priv fn Composer.show(mut c: Composer, app: chat.window.App, mut cmds: ui.Cmds<Msg>) {
+    let key = app.draft_key()
+    let text = app.draft().text.clone()
+    let fresh = fresh_of(app)
+    let same = c.field.editor.text == text
+    // A draft that moves to another account or folder is still the same one.
+    if key != c.key {
+        c.close_menus(mut cmds)
+        c.refused = .None
+    }
+    if same && !fresh.is_empty() && fresh == c.fresh && key.continues_draft(c.key) { c.key = key.clone() }
+    c.fresh = fresh
+    c.settle(app, mut cmds)
+    if key == c.key {
+        if !same && !c.field.editor.composing() { c.field.editor.reset(text) }
+        return
+    }
+    let next = ui.TextArea.of(text)
+    if c.kept.find_index({ k => k.key == key }) is .Some(i) && c.kept.try_remove(i) is .Some(k)
+        && k.editor.text == text {
+        next = k.editor.clone()
+    }
+    let old = std.mem.replace(mut c.field.editor, ui.TextArea {})
+    next.take_over(mut old)
+    c.field.editor = move next
+    c.kept.push(Kept { key: std.mem.replace(mut c.key, key.clone()), editor: move old })
+    if c.kept.len() > KEPT { let _ = c.kept.try_remove(0) }
+}
+
+priv fn Composer.close_menus(mut c: Composer, mut cmds: ui.Cmds<Msg>) {
+    cmds.scope(|move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut b => c.field.dismiss(mut b) }
+    c.bar.dismiss(mut cmds)
+}
+/// Closes menus that no longer say what choosing in them does.
+priv fn Composer.settle(mut c: Composer, app: chat.window.App, mut cmds: ui.Cmds<Msg>) {
+    let setup = c.setup(app)
+    let now = harness_menu(app).options()
+    cmds.scope(|move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut b =>
+        // Never change which account Return will choose in an open menu.
+        if now != c.offered { c.field.dismiss_one(.Harness, mut b) }
+        c.field.settle(setup, mut b)
+    }
+    c.offered = move now
+    if !(context_choices(app, c.hidden) is .Some(shown) && !shown.locked) { c.bar.dismiss(mut cmds) }
+}
+
+/// The shortcuts that the round button names.
+pub fn shortcuts() -> kit.composer.Keys {
+    kit.composer.Keys { send: chat.shortcuts.Shortcut.Send.keys(), stop: chat.shortcuts.Shortcut.Stop.keys() }
+}
+
+/// What the panel shows for `app`. Its menus are left out: they cost a list each, and `with_menu` adds the
+/// one that is open.
+pub fn Composer.setup(c: Composer, app: chat.window.App) -> kit.composer.Setup {
+    let harness = harness_face(app)
+    let (primary, allowed) = match primary_button(app, c.field.editor.shown()) {
+        .Send { enabled } => (kit.composer.Primary.Send, enabled)
+        .Stop { enabled } => (kit.composer.Primary.Stop, enabled)
+        .WaitingForApproval => (kit.composer.Primary.Waiting, false)
+    }
+    kit.composer.Setup {
+        prompt: if app.selected is .None { "Ask anything…" } else { "Ask a follow-up…" }
+        access: if app.has_project() { .Some(access_pick(app)) } else { .None }
+        harness: harness.pick()
+        model: if app.connected { .None } else { .Some(model_pick(app)) }
+        connecting: if harness.connecting_to is .Some(tool) { .Some(tool.title()) } else { .None }
+        notice: c.notice(app)
+        primary, allowed, read_only: !editable(app), attach: false
+        keys: shortcuts()
+        files: [parcel_of(f) for f in app.draft().files], takes_files: app.takes_files()
+    }
+}
+/// The same with the rows of one menu, for its messages and for drawing it.
+fn Composer.with_menu(c: Composer, app: chat.window.App, which: kit.composer.Picker) -> kit.composer.Setup {
+    let setup = c.setup(app)
+    let choices = composer_choices(app)
+    match which {
+        .Harness => { setup.harness.menu = menu_of(choices.harness.options(), choices.harness.chosen()) }
+        .Access => if choices.access is .Some(a) && setup.access is .Some(pick) {
+            let menu = menu_of(a.options(), .Some(.Access(a.selected)))
+            setup.access = .Some(kit.composer.Pick { menu, ..pick.clone() })
+        }
+        .Model => if choices.engine is .Some(e) && setup.model is .Some(pick) {
+            let menu = menu_of(e.options(), .Some(.Model(e.selected.clone())))
+            setup.model = .Some(kit.composer.Pick { menu, ..pick.clone() })
+        }
+    }
+    setup
+}
+pub fn Composer.on(mut c: Composer, move msg: Msg, app: chat.window.App, mut cmds: ui.Cmds<Msg>) -> Out {
+    match move msg {
+        .Box(m) => return c.on_box(move m, app, mut cmds)
+        .Place(place, m) => return c.on_place(place, move m, app, mut cmds)
+        .Tip(m) => c.bar.tips.on(move m, mut cmds) { move m => .Tip(move m) }
+        .Do(action) => {
+            c.returns = true
+            return .Do(move action)
+        }
+        .Focus => c.focus(mut cmds)
+        .At(id) => { c.at = id }
+    }
+    .Nothing
+}
+
+priv fn Composer.on_box(
+    mut c: Composer, move m: kit.composer.Msg, app: chat.window.App, mut cmds: ui.Cmds<Msg>
+) -> Out {
+    let setup = if m is .Menu(which, _) { c.with_menu(app, which) } else { c.setup(app) }
+    let out = cmds.scope(|move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut b =>
+        kit.composer.on(mut c.field, setup, move m, mut b)
+    }
+    match out {
+        .Edited => {
+            c.sending = .None
+            c.refused = .None
+            .Do(.Write(c.field.editor.text.clone()))
+        }
+        .Files(items) => c.attach(app, items)
+        .Remove(source) => {
+            c.refused = .None
+            let files = app.draft().files.clone()
+            if files.find_index({ f => f.source == source }) is .Some(i) { let _ = files.try_remove(i) }
+            .Do(.Files(move files))
+        }
+        .Send => c.send(app)
+        .Stop => .Do(.Stop)
+        .Chose { which, id } => chose(app, which, id)
+        .Notice => {
+            if c.refused is .Some(_) { return .Nothing }
+            let shown = composer_notice(app) ?? return .Nothing
+            match follow_notice(app, shown) {
+                .Ignore => .Nothing
+                .OpenAccounts => .Accounts
+                .RetryPending => .Do(.RetryPending)
+                .Recover(r) => .Ask(.Recover(r))
+            }
+        }
+        .Nothing | .Attach => .Nothing
+    }
+}
+
+/// Sends the draft, as the button and Return do. The model refuses what can't be sent.
+pub fn Composer.send(mut c: Composer, app: chat.window.App) -> Out {
+    if c.is_composing() { return .Nothing }
+    c.refused = .None
+    if kit.composer.has_message(app.draft().text) {
+        c.sending = .Some(Sending { key: c.key.clone(), typed: app.draft().text.clone() })
+    }
+    c.returns = true
+    .Do(.Send)
+}
+
+/// What a row of one of the panel's menus does.
+priv fn chose(app: chat.window.App, which: kit.composer.Picker, id: str) -> Out {
+    let harness = harness_menu(app)
+    let rows = match which {
+        .Access => access_menu(app).options()
+        .Model => model_menu(app).options()
+        .Harness => harness.options()
+    }
+    let act = act_of(rows, id) ?? return .Nothing
+    if which is .Harness && !offers(app, act, harness) { return .Nothing }
+    match act {
+        .Access(to) => .Do(.Access(to))
+        .Model(name) => .Do(.Choose(.Model(name.clone())))
+        .Account(account) => .Do(.Choose(.Account(account.clone())))
+        .Harness(tool) => .Ask(.ChooseHarness(tool))
+        .ManageAccounts => if app.connected { .Do(.Choose(.AddAccount)) } else { .Accounts }
+        .Host(_) | .Location(_) | .Branch(_) | .Project(_) => .Nothing
+        .ShowOrHide(_) | .AddProject | .ManageProjects => .Nothing
+    }
+}

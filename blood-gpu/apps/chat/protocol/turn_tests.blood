@@ -1,0 +1,63 @@
+namespace chat.protocol
+
+priv fn turn(status: str, finished_at: Option<u64>, error: Option<str>) -> Turn {
+    Turn {
+        thread_id: .new("t"), owner_id: "o", turn_id: .new("u"), number: 1, started_at: 1000, finished_at
+        access: "read", status: status.clone(), error: error.clone()
+    }
+}
+priv fn rows(turn: Turn, entries: Vec<Entry>) -> Vec<chat.conversation.Entry> {
+    transcript([TurnHistory { turn: turn.clone(), entries: entries.clone() }])
+}
+priv fn prompt(id: str) -> Entry { read_entry(id, 1, r#""kind":"message","role":"user","text":"Go""#) }
+priv fn reply(id: str) -> Entry { read_entry(id, 2, r#""kind":"message","role":"assistant","text":"Done""#) }
+
+test "a turn is read with the fields that this build knows" {
+    let json = r#"{"threadId":"t","ownerId":"o","turnId":"u","number":1,"startedAt":1000,"finishedAt":46500,"access":"read","status":"failed","error":"timeout","later":1}"#
+    assert std.json.decode<Turn>(json)? == turn("failed", .Some(46500), .Some("timeout"))
+    let running = json.replace("46500", "null").replace("\"timeout\"", "null").replace("failed", "running")
+    assert std.json.decode<Turn>(running)? == turn("running", .None, .None)
+}
+
+test "a finished turn has its time, and entries in their order" {
+    let all = rows(turn("completed", .Some(46500), .None), [prompt("a"), reply("b")])
+    assert [r.id.clone() for r in all] == ["entry/a", "entry/b"]
+    assert all[0].turn == .Some(chat.conversation.TurnRecord { outcome: .Completed, elapsed: .Some(45) })
+    assert all[1].turn is .None
+}
+
+test "a turn says how it ended" {
+    let stopped = rows(turn("cancelled", .Some(2000), .None), [prompt("a")])
+    assert stopped[1] == (chat.conversation.Entry { id: "status/u", block: .Status("Stopped") })
+    assert stopped[0].turn is .Some(r) && r.outcome == .Stopped { notice: "status/u" }
+    let lost = rows(turn("interrupted", .Some(2000), .None), [prompt("a")])
+    assert lost[1].block == .Status("Interrupted") && lost[0].turn is .Some(r) && r.outcome == .Failed
+    assert lost[0].turn is .Some(r) && r.failure == .Some("status/u")
+    let failed = turn("failed", .Some(2000), .Some("usage_limit"))
+    assert failed.notice() is .Some(why) && why.contains("usage limit")
+    let plain = turn("failed", .Some(2000), .Some("worker_failed")).notice()
+    assert plain == .Some("The turn failed. Send a follow-up to continue.")
+    assert turn("failed", .Some(2000), .None).notice() == plain
+    let later = rows(turn("later", .None, .None), [prompt("a")])
+    assert later[0].turn is .Some(r) && r.outcome == .Running && r.elapsed is .None
+    assert later[1].block == .Status("Unknown turn status")
+    for status in ["running", "waiting", "stopping"] {
+        assert rows(turn(status, .None, .None), [prompt("a")]).len() == 1
+    }
+}
+
+test "a message sent during a turn opens a part, and the last part has the outcome" {
+    let all = rows(turn("completed", .Some(3000), .None), [prompt("a"), reply("b"), prompt("c"), reply("d")])
+    assert all[0].turn == .Some(chat.conversation.TurnRecord { outcome: .Completed })
+    assert all[2].turn == .Some(chat.conversation.TurnRecord { outcome: .Completed, elapsed: .Some(2) })
+}
+
+test "a compaction that never finished is gone once the turn has ended" {
+    let entries: Vec<Entry> = [prompt("a"), read_entry("c", 2, r#""kind":"compaction","state":"running""#)]
+    assert rows(turn("running", .None, .None), entries)[1].block == .Work(.Compaction(.Running))
+    assert rows(turn("completed", .Some(2000), .None), entries)[1].block == .Work(.Compaction(.Dismissed))
+}
+
+test "a turn without entries still says how it ended" {
+    assert rows(turn("cancelled", .Some(2000), .None), [])[0].block == .Status("Stopped")
+}

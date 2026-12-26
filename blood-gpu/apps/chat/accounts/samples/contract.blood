@@ -1,0 +1,74 @@
+/// What every working layer of the accounts service has to do. The mock and the live layer both run it, so a gallery
+/// can't show what the app wouldn't do.
+namespace chat.accounts.samples
+
+/// How often to look for an answer.
+priv const LOOKS: u64 = 400
+
+/// Opens the form and connects Codex, which nobody is signed in to yet: the way of a first launch. `rest` lets the
+/// layer work. Returns what the form showed at each step, and last the account.
+pub fn first_connection(rest: || -> () from { rest }) -> Vec<str> needs { chat.accounts.Service } {
+    let shown: Vec<str> = []
+    let opening = chat.accounts.Opening.start(.Some(.Codex), false)
+    let form: Option<chat.accounts.AccountSetup> = .None
+    let asked_to_sign_in = false
+    for _ in 0..LOOKS {
+        for heard in move chat.accounts.Service.take() {
+            if form is .None {
+                form = opening.hear(heard)
+                if form is .Some(_) { shown.push("opened") }
+                continue
+            }
+            let .Some(s) = std.mem.replace(mut form, .None) else { continue }
+            let s = move s
+            let out = s.hear(move heard)
+            if s.failed() { shown.push(s.status_message()) }
+            form = .Some(move s)
+            if out is .Connected(account) {
+                shown.push(if account.is_empty() { "no account" } else { "connected" })
+                return shown
+            }
+        }
+        if move std.mem.replace(mut form, .None) is .Some(s) {
+            let s = move s
+            // Only the person starts these two.
+            if s.can_connect() && !s.needs_sign_in() { let _ = s.perform(.Connect) }
+            if s.needs_sign_in() && s.is_ready() && !asked_to_sign_in {
+                asked_to_sign_in = true
+                shown.push("sign in")
+                let _ = s.perform(.SignIn)
+            }
+            form = .Some(move s)
+        }
+        rest()
+    }
+    shown.push("no answer")
+    shown
+}
+
+/// Starts a sign-in and cancels it at once. Returns its answers. There has to be one, whichever was first.
+pub fn cancelled_sign_in(
+    choice: chat.accounts.AccountChoice, rest: || -> () from { rest }
+) -> Vec<chat.accounts.SignInResult> needs { chat.accounts.Service } {
+    let ticket = chat.accounts.Service.sign_in(choice)
+    chat.accounts.Service.cancel_sign_in(ticket)
+    let ends: Vec<chat.accounts.SignInResult> = []
+    for _ in 0..LOOKS {
+        for heard in move chat.accounts.Service.take() {
+            if heard.ticket == ticket && heard.event is .SignInEnded(end) { ends.push(end.clone()) }
+        }
+        if !ends.is_empty() { break }
+        rest()
+    }
+    ends
+}
+
+test "the mock keeps the contract" {
+    let held = std.sync.Mutex.new(AccountsWorld.new())
+    provide { AccountsMock(held) } {
+        assert first_connection() { => () } == ["opened", "sign in", "connected"]
+        let choice = chat.accounts.AccountChoice { provider: .Codex, executable: sample_tool(.Codex) }
+        assert cancelled_sign_in(choice) { => () } == [.Cancelled]
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}

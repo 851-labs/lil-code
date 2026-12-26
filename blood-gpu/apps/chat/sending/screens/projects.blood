@@ -1,0 +1,88 @@
+/// The project picker's rows.
+namespace chat.sending.screens
+
+@derive(Eq) priv enum ProjectCatalog {
+    Workspace { folders: Vec<chat.window.workspace.Project>, hidden: Vec<chat.ids.ProjectId> }
+    Samples(Vec<str>)
+}
+@derive(Eq) struct ProjectMenu {
+    catalog: ProjectCatalog
+    name: str
+    /// The chosen project. A sample knows it by name.
+    id: Option<chat.ids.ProjectId>
+    path: str
+}
+
+priv fn project_menu(app: chat.window.App, hidden: Vec<chat.ids.ProjectId>) -> ProjectMenu {
+    if app.connected {
+        return ProjectMenu {
+            catalog: .Workspace { folders: app.state.projects.clone(), hidden: hidden.clone() }
+            name: app.project.clone(), id: app.state.project_id.clone(), path: app.state.project_path.clone()
+        }
+    }
+    ProjectMenu {
+        catalog: .Samples(app.projects.clone()), name: app.project.clone()
+        id: if app.has_project() { .Some(.new(app.project)) } else { .None }, path: ""
+    }
+}
+fn ProjectMenu.is_sample(m: ProjectMenu) -> bool { m.catalog is .Samples(_) }
+fn ProjectMenu.selection(m: ProjectMenu) -> Act { .Project(m.id.clone()) }
+
+priv fn add_folder() -> Choice { Choice.new(.AddProject, "Add Project…", .FolderBadgePlus) }
+
+/// The rows of "Manage Projects…". Samples can't be hidden.
+fn ProjectMenu.management(m: ProjectMenu) -> Option<Vec<Choice>> {
+    match m.catalog {
+        .Samples(_) => .None
+        .Workspace { folders, hidden } => {
+            let rows = [visibility_row(folder, hidden.contains(folder.id)) for folder in folders]
+            rows.push(add_folder())
+            .Some(rows)
+        }
+    }
+}
+priv fn visibility_row(folder: chat.window.workspace.Project, hidden: bool) -> Choice {
+    let (verb, symbol) = if hidden { ("Show", kit.Symbol.Eye) } else { ("Hide", kit.Symbol.EyeSlash) }
+    Choice {
+        detail: folder.path.clone(), section: "Show or hide in the project picker"
+        ..Choice.new(.ShowOrHide(folder.id.clone()), "$verb ${folder.name}", symbol)
+    }
+}
+
+fn ProjectMenu.options(m: ProjectMenu) -> Vec<Choice> {
+    let options = [Choice.new(.Project(.None), "No Project", .MinusCircle)]
+    match m.catalog {
+        .Samples(names) => for name in names { options.push(Choice.new(.Project(.Some(.new(name))), name, .Folder)) }
+        .Workspace { folders, hidden } => {
+            let known = m.with_chosen(folders)
+            for folder in known {
+                if m.id == .Some(folder.id.clone()) || !hidden.contains(folder.id) {
+                    options.push(project_row(folder, known))
+                }
+            }
+            options.push(add_folder())
+            options.push(Choice.new(.ManageProjects, "Manage Projects…", .SliderHorizontal3))
+        }
+    }
+    options
+}
+/// A registered scope can arrive before the next catalog snapshot.
+priv fn ProjectMenu.with_chosen(
+    m: ProjectMenu, folders: Vec<chat.window.workspace.Project>
+) -> Vec<chat.window.workspace.Project> {
+    let known = folders.clone()
+    let .Some(id) = m.id else { return known }
+    if known.any({ f => f.id == id }) { return known }
+    known.push(chat.window.workspace.Project {
+        id: id.clone(), name: m.name.clone(), path: if m.path.is_empty() { m.name.clone() } else { m.path.clone() }
+    })
+    known
+}
+/// Same-named folders show enough of their parent path to tell them apart.
+priv fn project_row(folder: chat.window.workspace.Project, known: Vec<chat.window.workspace.Project>) -> Choice {
+    let name = std.text.lower(folder.name)
+    let peers = [f.path.clone() for f in known if std.text.lower(f.name) == name]
+    let detail = if peers.len() > 1 { wording.parent_folder(folder.path, peers) } else { "" }
+    let act = Act.Project(.Some(folder.id.clone()))
+    Choice { detail, keywords: folder.path.clone(), ..Choice.new(move act, folder.name, .Folder) }
+}

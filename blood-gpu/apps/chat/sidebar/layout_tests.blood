@@ -1,0 +1,15 @@
+namespace chat.sidebar
+
+test "a drag adds the empty groups it can drop into" {
+    assert Layout {}.rows(Listing {}, false).is_empty()
+    assert [r.title() for r in Layout {}.rows(Listing {}, true)] == ["Pinned", "Threads"]
+}
+
+test "an item survives its key" {
+    let items: Vec<Item> = [
+        .Thread(.new("a/b")), .Group(.Pinned), .Group(.Main), .Group(.Archived)
+        .Group(.Custom(.new("section-1-4"))), .Group(.Project(.None)), .Group(.Host("Mac mini"))
+    ]
+    for item in items { assert Item.from_key(item.key()) == .Some(item.clone()) }
+    assert Item.from_key("") == .None
+}

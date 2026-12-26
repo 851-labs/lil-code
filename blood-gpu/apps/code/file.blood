@@ -10,8 +10,8 @@ struct File {
     /// Its text, once `body` is `.Code`.
     text: kit.editor.State = kit.editor.State.open("", kit.editor.Options {})
     /// The version that the text comes from.
-    stamp: Option<model.project.Stamp> = .None
-    encoding: model.project.Encoding = .Utf8
+    stamp: Option<code.project.Stamp> = .None
+    encoding: code.project.Encoding = .Utf8
     disk: Disk = .Same
     /// The person kept a text that the disk doesn't have, so it is unsaved even without an edit.
     kept: bool = false
@@ -31,12 +31,12 @@ enum Body {
     Reading, Code
     Picture(Picture)
     /// Why it can't be shown.
-    Excuse(model.project.Fault)
+    Excuse(code.project.Fault)
 }
 /// `turn` counts how often it changed on disk.
 @derive(Copy) struct Picture { zoom: kit.viewer.Zoom, width: u32, height: u32, turn: u64 = 0 }
 /// What another program did to a file with edits.
-enum Disk { Same, Other { contents: model.project.Contents, stamp: model.project.Stamp }, Lost(model.project.Fault) }
+enum Disk { Same, Other { contents: code.project.Contents, stamp: code.project.Stamp }, Lost(code.project.Fault) }
 /// `text` is what goes to the disk, as the editor's `version`. `again` is for a second wish to save meanwhile.
 /// It goes to that `copy` of the file, or with 0 to the file.
 /// `auto` is as in `File.save`.
@@ -45,7 +45,7 @@ struct Saving {
 }
 
 fn File.new(path: str, preview: bool) -> File {
-    File { path: path.clone(), name: model.project.name_of(path), preview, own: own_at(path) }
+    File { path: path.clone(), name: code.project.name_of(path), preview, own: own_at(path) }
 }
 fn File.is_changed(f: File) -> bool { f.body is .Code && (f.kept || f.text.is_changed()) }
 /// All of its text is on its way to the disk.
@@ -58,12 +58,12 @@ fn File.mark(f: File) -> kit.strip.Mark {
 }
 
 /// Reads it. A file with the person's settings gets its text from `feed_own`.
-fn File.ask(mut f: File) needs { model.project.Service } {
-    if f.own is .None { f.asked = .Some(model.project.Service.read(f.path)) }
+fn File.ask(mut f: File) needs { code.project.Service } {
+    if f.own is .None { f.asked = .Some(code.project.Service.read(f.path)) }
 }
 
 /// Takes the answer to `ask`. Edits of the person's own stay until they decide.
-fn File.read(mut f: File, move contents: model.project.Contents, stamp: model.project.Stamp) {
+fn File.read(mut f: File, move contents: code.project.Contents, stamp: code.project.Stamp) {
     f.asked = .None
     if f.body is .Code {
         // Its own save, which is answered in a moment.
@@ -89,7 +89,7 @@ fn File.read(mut f: File, move contents: model.project.Contents, stamp: model.pr
     f.encoding = contents.encoding
 }
 /// It couldn't be read. Text that is there stays.
-fn File.fail_read(mut f: File, why: model.project.Fault) {
+fn File.fail_read(mut f: File, why: code.project.Fault) {
     f.asked = .None
     if f.body is .Code {
         f.disk = .Lost(why)
@@ -98,7 +98,7 @@ fn File.fail_read(mut f: File, why: model.project.Fault) {
     }
 }
 /// It is an image. A new one at the same place keeps the zoom only if it is as large.
-fn File.read_picture(mut f: File, width: u32, height: u32, stamp: model.project.Stamp) {
+fn File.read_picture(mut f: File, width: u32, height: u32, stamp: code.project.Stamp) {
     f.asked = .None
     if f.body is .Code {
         f.disk = .Lost(.WrongKind)
@@ -140,7 +140,7 @@ fn File.may_save(f: File) -> bool {
     match f.disk { .Same => f.is_changed(), .Lost(why) => why is .Missing, .Other { .. } => false }
 }
 /// `root` is the project it belongs to. With `auto` nobody asked for it, and lines being worked on stay as they are.
-fn File.save(mut f: File, root: str, auto: bool = false) needs { model.project.Service, model.settings.Service } {
+fn File.save(mut f: File, root: str, auto: bool = false) needs { code.project.Service, settings.Service } {
     if !f.may_save() || f.is_saving() { return }
     if std.mem.replace(mut f.saving, .None) is .Some(s) {
         f.saving = .Some(Saving { again: true, auto, ..s })
@@ -149,33 +149,33 @@ fn File.save(mut f: File, root: str, auto: bool = false) needs { model.project.S
     let .Some(stamp) = f.stamp else { return }
     if f.tidy.blanks || f.tidy.last_break { f.text.tidy(kit.editor.Tidy { around: auto, ..f.tidy }) }
     let (text, version) = f.text.to_save()
-    let contents = model.project.Contents { text: text.clone(), encoding: f.encoding }
+    let contents = code.project.Contents { text: text.clone(), encoding: f.encoding }
     let ticket = if f.own is .Some(o) {
-        model.settings.Service.write(o.place, text, o.was)
+        settings.Service.write(o.place, text, o.was)
     } else if f.disk is .Same {
-        model.project.Service.save(root, f.path, contents, stamp)
-    } else { model.project.Service.create(root, f.path, contents) }
+        code.project.Service.save(root, f.path, contents, stamp)
+    } else { code.project.Service.create(root, f.path, contents) }
     f.saving = .Some(Saving { ticket, text: move text, version })
 }
 /// Its text goes to a new file. The answer is `Changed` if there is one already.
-fn File.save_copy(mut f: File, root: str, number: u64) needs { model.project.Service } {
+fn File.save_copy(mut f: File, root: str, number: u64) needs { code.project.Service } {
     if f.saving is .Some(_) { return }
     let (text, version) = f.text.to_save()
-    let ticket = model.project.Service.create(
-        root, copy_path(f.path, number), model.project.Contents { text: text.clone(), encoding: f.encoding }
+    let ticket = code.project.Service.create(
+        root, copy_path(f.path, number), code.project.Contents { text: text.clone(), encoding: f.encoding }
     )
     f.saving = .Some(Saving { ticket, text: move text, version, copy: number })
 }
 /// "src/a.rs" as "src/a copy.rs", "src/a copy 2.rs" and so on.
 fn copy_path(path: str, number: u64) -> str {
-    let name = model.project.name_of(path)
+    let name = code.project.name_of(path)
     let end = match try name.rfind(".") { .Ok(at) => if at > 0 { at } else { name.len() }, .Err(_) => name.len() }
     let mark = if number == 1 { "copy" } else { "copy $number" }
-    model.project.join(model.project.folder_of(path), "${name[0..end]} $mark${name[end..name.len()]}")
+    code.project.join(code.project.folder_of(path), "${name[0..end]} $mark${name[end..name.len()]}")
 }
 fn File.saved(
-    mut f: File, root: str, stamp: model.project.Stamp
-) needs { model.project.Service, model.settings.Service } {
+    mut f: File, root: str, stamp: code.project.Stamp
+) needs { code.project.Service, settings.Service } {
     let .Some(s) = std.mem.replace(mut f.saving, .None) else { return }
     f.stamp = .Some(stamp)
     f.disk = .Same
@@ -186,9 +186,9 @@ fn File.saved(
 }
 
 /// It has another path now. The text, its edits and the carets stay.
-fn File.follow(mut f: File, from: str, to: str) needs { model.project.Service } {
-    let .Some(path) = model.project.moved(f.path, from, to) else { return }
-    f.name = model.project.name_of(path)
+fn File.follow(mut f: File, from: str, to: str) needs { code.project.Service } {
+    let .Some(path) = code.project.moved(f.path, from, to) else { return }
+    f.name = code.project.name_of(path)
     f.path = move path
     if f.body is .Code { f.text.renamed(f.name, text.Language.of_file(f.path).name()) }
     // An answer about the old path says nothing, and another ending can make something else of it.
@@ -200,16 +200,16 @@ fn File.follow(mut f: File, from: str, to: str) needs { model.project.Service } 
 fn tab_title(files: Vec<File>, at: u64) -> str {
     let f: view File = files[at]
     let twins = [
-        model.project.folder_of(files[i].path) for i in 0..files.len() if i != at && files[i].name == f.name
+        code.project.folder_of(files[i].path) for i in 0..files.len() if i != at && files[i].name == f.name
     ]
     if twins.is_empty() { return f.name.clone() }
-    let folder = model.project.folder_of(f.path)
+    let folder = code.project.folder_of(f.path)
     if folder.is_empty() { return f.name.clone() }
-    let short = model.project.name_of(folder)
-    if twins.any({ t => model.project.name_of(t) == short }) { "${f.name} — $folder" } else { "${f.name} — $short" }
+    let short = code.project.name_of(folder)
+    if twins.any({ t => code.project.name_of(t) == short }) { "${f.name} — $folder" } else { "${f.name} — $short" }
 }
 /// Its symbol, and the words for one that can't be shown.
-fn excuse(why: model.project.Fault) -> (kit.Symbol, str, str) {
+fn excuse(why: code.project.Fault) -> (kit.Symbol, str, str) {
     match why {
         .Missing => (.QuestionmarkBubble, "The File Is Gone", "It was moved or deleted.")
         .NoPermission => (.Lock, "No Permission", "Your account can’t read this file.")
@@ -222,7 +222,7 @@ fn excuse(why: model.project.Fault) -> (kit.Symbol, str, str) {
     }
 }
 /// Whether another try could go better.
-fn may_retry(why: model.project.Fault) -> bool {
+fn may_retry(why: code.project.Fault) -> bool {
     why is .Missing | .NoPermission | .WrongKind | .Changed | .NoRoom | .Exists | .BadName | .NoTrash | .Other
 }
 

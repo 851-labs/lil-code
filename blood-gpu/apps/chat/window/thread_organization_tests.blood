@@ -1,0 +1,46 @@
+namespace chat.window
+
+fn organize(mut app: App, move change: chat.sidebar.Change) -> bool {
+    !app.perform(.Choose(.Organize(move change))).is_empty()
+}
+fn section_names(app: App) -> str { std.text.join([s.name.clone() for s in app.sections], ", ") }
+
+test "section edits are reversible and keep the draft" {
+    let app = sample()
+    let id = app.threads[3].id.clone()
+    let _ = app.perform(.Choose(.Select(id.clone())))
+    let _ = app.perform(.Write("Draft to preserve"))
+    assert organize(
+        mut app
+        .Create { section: chat.sidebar.SectionName { id: .new("a"), name: "  This week  " }, moving: .Some(id.clone()) }
+    )
+    assert organize(
+        mut app, .Create { section: chat.sidebar.SectionName { id: .new("b"), name: "Later" }, moving: .None }
+    )
+    assert !organize(
+        mut app
+        .Create { section: chat.sidebar.SectionName { id: .new("c"), name: " this WEEK " }, moving: .None }
+    )
+    assert !organize(mut app, .Rename { section: .new("a"), name: "  " })
+    assert section_names(app) == "This week, Later"
+    assert organize(mut app, .Rename { section: .new("a"), name: "Today" })
+    assert organize(mut app, .Reorder { section: .new("a"), down: true })
+    assert section_names(app) == "Later, Today"
+    assert organize(mut app, .Pin { thread: id.clone(), pinned: true })
+    assert organize(mut app, .Archive { thread: id.clone(), archived: true })
+    assert app.selected == .Some(id.clone()) && app.browsing()
+    assert organize(mut app, .Archive { thread: id.clone(), archived: false })
+    assert app.current() is .Some(c) && c.pinned
+    assert organize(mut app, .Pin { thread: id.clone(), pinned: false })
+    assert app.current() is .Some(c) && c.section_id is .Some(s) && s.text == "a"
+    assert organize(mut app, .Move { thread: id.clone(), destination: .Section { id: .new("b"), spot: .End } })
+    assert !organize(mut app, .Move { thread: id.clone(), destination: .Section { id: .new("unknown"), spot: .End } })
+    assert organize(mut app, .Remove(.new("b")))
+    assert app.current() is .Some(c) && c.section_id is .None
+    assert app.draft().text == "Draft to preserve" && app.selected == .Some(id.clone())
+}
+
+test "a conversation that waits for approval can't be archived" {
+    let app = sample()
+    assert !organize(mut app, .Archive { thread: .new("sidebar-shortcuts"), archived: true })
+}

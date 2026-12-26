@@ -11,14 +11,14 @@ struct SettingsDesk {
     open: bool = false
     /// How often the example asked for it.
     asked: u64 = 0
-    presenter: client.settings.Presenter
-    servers: model.server.samples.ServerWorld
-    keeper: model.settings.samples.Keeper
+    presenter: chat.settings.screens.Presenter
+    servers: chat.server.samples.ServerWorld
+    keeper: chat.settings.samples.Keeper
 }
 
 fn SettingsDesk.new(key: SettingsKey) -> SettingsDesk {
-    let held = std.sync.Mutex.new(model.server.samples.ServerWorld.both_macs())
-    let presenter = provide { model.server.samples.ServerMock(held) } { client.settings.Presenter.open(.Mac) }
+    let held = std.sync.Mutex.new(chat.server.samples.ServerWorld.both_macs())
+    let presenter = provide { chat.server.samples.ServerMock(held) } { chat.settings.screens.Presenter.open(.Mac) }
     let k = SettingsDesk {
         key, presenter: move presenter, servers: std.sync.Mutex.into_inner(move held), keeper: .new()
     }
@@ -62,12 +62,12 @@ fn State.sweep_settings(mut s: State) {
 }
 
 /// Answers a message of a settings window and changes the example's workspace. The example hears of that.
-fn State.settings(mut s: State, key: SettingsKey, move msg: client.settings.Msg, mut cmds: ui.Cmds<Msg>) {
+fn State.settings(mut s: State, key: SettingsKey, move msg: chat.settings.screens.Msg, mut cmds: ui.Cmds<Msg>) {
     let .Some(i) = s.desks.all.find_index({ k => k.key == key }) else { return }
     if !s.has_example(key) { return }
     let k = s.desks.all.remove(i) catch { std.NotFound {} => return }
     let was = std.mem.replace(mut s.page.sections[key.section].live, .Away)
-    let (live, news) = cmds.scope(|move m: client.settings.Msg| -> Msg { .Settings(key, move m) }) { mut c =>
+    let (live, news) = cmds.scope(|move m: chat.settings.screens.Msg| -> Msg { .Settings(key, move m) }) { mut c =>
         was.settle(mut k, move msg, mut c)
     }
     s.page.sections[key.section].live = move live
@@ -78,9 +78,9 @@ fn State.settings(mut s: State, key: SettingsKey, move msg: client.settings.Msg,
 /// Gives the window the answers that are due. Returns whether there were any.
 fn SettingsDesk.hear(mut k: SettingsDesk, now: u64) -> bool {
     k.servers.at(now)
-    let held = std.sync.Mutex.new(std.mem.replace(mut k.servers, model.server.samples.ServerWorld.both_macs()))
-    let any = provide { model.server.samples.ServerMock(held) } {
-        let all = model.server.Service.take()
+    let held = std.sync.Mutex.new(std.mem.replace(mut k.servers, chat.server.samples.ServerWorld.both_macs()))
+    let any = provide { chat.server.samples.ServerMock(held) } {
+        let all = chat.server.Service.take()
         let any = !all.is_empty()
         for heard in move all { k.presenter.hear(move heard) }
         any
@@ -91,14 +91,14 @@ fn SettingsDesk.hear(mut k: SettingsDesk, now: u64) -> bool {
 
 /// Whether the example has to show something new.
 fn SettingsDesk.run(
-    mut k: SettingsDesk, mut work: client.workspace.Workspace, move msg: client.settings.Msg,
-    mut cmds: ui.Cmds<client.settings.Msg>
+    mut k: SettingsDesk, mut work: chat.workspace.Workspace, move msg: chat.settings.screens.Msg,
+    mut cmds: ui.Cmds<chat.settings.screens.Msg>
 ) -> bool {
     let before = work.changes
     let now = cmds.now()
     k.servers.at(now)
-    let held = std.sync.Mutex.new(std.mem.replace(mut k.servers, model.server.samples.ServerWorld.both_macs()))
-    let out = provide { model.server.samples.ServerMock(held) } {
+    let held = std.sync.Mutex.new(std.mem.replace(mut k.servers, chat.server.samples.ServerWorld.both_macs()))
+    let out = provide { chat.server.samples.ServerMock(held) } {
         k.presenter.on(move msg, work.app, work.preferences, mut cmds)
     }
     k.servers = std.sync.Mutex.into_inner(move held)
@@ -117,7 +117,7 @@ fn SettingsDesk.run(
 
 /// The examples that open Settings, and what each of them hears when something changed there.
 fn Live.settle(
-    move l: Live, mut k: SettingsDesk, move msg: client.settings.Msg, mut cmds: ui.Cmds<client.settings.Msg>
+    move l: Live, mut k: SettingsDesk, move msg: chat.settings.screens.Msg, mut cmds: ui.Cmds<chat.settings.screens.Msg>
 ) -> (Live, Option<LiveMsg>) {
     match move l {
         .Panels(s) => {
@@ -146,7 +146,7 @@ fn State.draw_settings(s: State, key: SettingsKey, mut v: ui.View<Msg>) {
     if !s.has_example(key) { return }
     let p = s.desks.all[i].presenter
     let problem = s.desks.all[i].keeper.kept.problem
-    v.scope("settings", |move m: client.settings.Msg| -> Msg { .Settings(key, move m) }) { mut v =>
+    v.scope("settings", |move m: chat.settings.screens.Msg| -> Msg { .Settings(key, move m) }) { mut v =>
         match s.page.sections[key.section].live {
             .Panels(s) => p.draw(s.demo.window.work.app, s.demo.window.work.preferences, problem, mut v)
             .Composer(s) => p.draw(s.session.data.work.app, s.session.data.work.preferences, problem, mut v)

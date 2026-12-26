@@ -1,0 +1,94 @@
+/// What a place holds, as far as it is known.
+namespace file_explorer.browser
+
+@derive(Copy, Eq, Show) pub enum Stage { Coming, Whole, Failed(Fault) }
+/// What came for one `look`. `items` are in no order, and `rows` say in which one they are shown.
+pub struct Listing {
+    pub ticket: core.Ticket
+    pub stage: Stage = .Coming
+    pub items: Vec<Item> = []
+    pub rows: Rows = Rows {}
+    pub room: Option<Room> = .None
+    /// Where each path is in `items`.
+    priv at: std.Map<str, u64> = std.Map.new<str, u64>()
+}
+pub fn Listing.new(ticket: core.Ticket) -> Listing { Listing { ticket } }
+pub fn Listing.find(l: Listing, path: str) -> Option<u64> {
+    match try l.at.get(path) { .Ok(i) => .Some(i), .Err(_) => .None }
+}
+
+/// Whether anything is different now. `Went` is the owner's too, who knows the folder: the paths here are new after it.
+pub fn Listing.hear(mut l: Listing, h: Heard) -> bool {
+    if h.ticket != .Some(l.ticket) { return false }
+    match h.event {
+        .Listed { items, whole, rows } => {
+            for i in items { l.put(i) }
+            l.rows = rows.clone()
+            if whole { l.stage = .Whole }
+        }
+        .Changed { gone, now, rows } => {
+            for path in gone { l.drop(path) }
+            for i in now { l.put(i) }
+            l.rows = rows.clone()
+        }
+        .Arranged(rows) => l.rows = rows.clone()
+        .Went(to) => {
+            let all = std.mem.replace(mut l.items, [])
+            l.at = std.Map.new<str, u64>()
+            for i in move all {
+                let path = join(to, name_of(i.path))
+                l.put(Item { path: move path, ..i })
+            }
+        }
+        .Room(room) => l.room = .Some(room)
+        .Failed { why, .. } => {
+            l.stage = .Failed(why)
+            l.items = []
+            l.rows = Rows {}
+            l.at = std.Map.new<str, u64>()
+        }
+        .Progress(_) | .Asks(_) | .Finished(_) | .Found(_) | .Details(_) | .Measured { .. } | .Opened | .Ejected
+        | .Apps(_) | .Places { .. } => return false
+    }
+    true
+}
+/// For a layer, which keeps the same listing to sort it.
+pub fn Listing.put(mut l: Listing, item: Item) {
+    if l.find(item.path) is .Some(i) {
+        l.items[i] = item.clone()
+        return
+    }
+    l.at.insert(item.path.clone(), l.items.len())
+    l.items.push(item.clone())
+}
+/// The last item takes its place, so that many can go at once.
+pub fn Listing.drop(mut l: Listing, path: str) {
+    let .Some(i) = l.find(path) else { return }
+    let _ = l.at.remove(path)
+    let last = l.items.pop() catch { std.NotFound {} => return }
+    if i == l.items.len() { return }
+    l.at.insert(last.path.clone(), i)
+    l.items[i] = move last
+}
+
+fn item(name: str, size: Option<u64>, day: i64) -> Item {
+    Item {
+        path: "/f/$name", title: name.clone(), kind: if size is .None { .Folder } else { .File }, size
+        times: Times { modified: Time.at(day) }
+    }
+}
+priv fn hear(mut l: Listing, move event: Event) -> bool { l.hear(Heard { ticket: .Some(l.ticket), event: move event }) }
+test "a listing takes pieces and news in any order, and moves with its folder" {
+    let t = core.Ticket.new(1)
+    let l = Listing.new(t)
+    let other: Event = .Listed { items: [item("x", .None, 0)], whole: true, rows: Rows {} }
+    assert !l.hear(Heard { ticket: .Some(core.Ticket.new(2)), event: move other })
+    let _ = hear(mut l, .Listed { items: [item("a", .Some(1), 0), item("b", .Some(1), 0)], whole: false, rows: Rows {} })
+    assert l.stage is .Coming
+    let _ = hear(mut l, .Listed { items: [item("c", .Some(1), 0)], whole: true, rows: Rows {} })
+    let _ = hear(mut l, .Changed { gone: ["/f/a", "/f/none"], now: [item("d", .None, 0), item("b", .Some(5), 0)], rows: Rows {} })
+    assert l.stage is .Whole && l.items.len() == 3 && l.find("/f/a") is .None
+    assert l.items[l.find("/f/b") ?? 9].size == .Some(5)
+    let _ = hear(mut l, .Went("/g"))
+    assert l.find("/f/b") is .None && l.items[l.find("/g/d") ?? 9].title == "d"
+}

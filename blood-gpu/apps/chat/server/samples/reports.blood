@@ -1,0 +1,71 @@
+namespace chat.server.samples
+
+/// The servers shown in Settings and the gallery.
+@derive(Copy, Eq, std.Variants) pub enum AccessSample {
+    Current, Older, Newer, Incompatible, MissingAccess, UnfamiliarGrant
+    Denied, Offline, Update, Busy, Approval, Revoked
+}
+pub fn AccessSample.name(s: AccessSample) -> str {
+    match s {
+        .Current => "Current server"
+        .Older => "Older server"
+        .Newer => "Newer server"
+        .Incompatible => "Incompatible API"
+        .MissingAccess => "Unknown access"
+        .UnfamiliarGrant => "Unknown grant"
+        .Denied => "Access denied"
+        .Offline => "Offline peer"
+        .Update => "Update available"
+        .Busy => "Work in progress"
+        .Approval => "Pending approval"
+        .Revoked => "Access changed"
+    }
+}
+pub fn AccessSample.report(s: AccessSample) -> chat.server.ServerReport {
+    let r = chat.server.ServerReport { origin: .Sample }
+    match s {
+        .Current => ()
+        .Older => {
+            r.host = .Mini
+            r.methods.retain { m => m != "turn.steer" }
+            r.capabilities = []
+            r.start_fields.retain { f => f != "attachmentIds" }
+        }
+        .Newer => {
+            r.methods.push("sample.futureMethod")
+            r.capabilities.push("futureFeature")
+            r.work = .Unknown("futureState")
+        }
+        .Incompatible => r.api = 2
+        .MissingAccess => {
+            r.methods.retain { m => m != "client.current" }
+            r.verified_read = true
+        }
+        .UnfamiliarGrant => r.grants = .Some(["read", "futureGrant"])
+        .Denied => r.connection = .Denied
+        .Offline => {
+            r.host = .Mini
+            r.connection = .Offline
+        }
+        .Update | .Busy => {
+            r.managed_instance = "sample"
+            r.update_available = true
+            if s == AccessSample.Busy { r.work = .Running }
+        }
+        .Approval | .Revoked => {
+            r.managed_instance = "sample"
+            r.approval = .Some(chat.decisions.Approval { id: "sample-update", action: "Update SidebarTests.swift", folder: "Sample project" })
+            r.update_available = true
+        }
+    }
+    r
+}
+/// The sample's server.
+pub fn AccessSample.helper(s: AccessSample) -> MockHelper {
+    MockHelper { revokes_decisions: s == AccessSample.Revoked, ..MockHelper.new(.Ready(s.report())) }
+}
+
+test "every server sample has a name of its own" {
+    let names: Set<str> = Set.new()
+    for s in AccessSample.values() { assert names.insert(s.name()) }
+}

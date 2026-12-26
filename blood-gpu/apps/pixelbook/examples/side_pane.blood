@@ -1,18 +1,18 @@
 /// A sidebar on data of its own, in its pane: what Sidebar and Sections show.
 namespace pixelbook.examples.side_pane
 
-pub enum Msg { Pane(pixelbook.examples.pane.Msg), Side(client.sidebar.Msg), Driver(client.samples.Msg) }
+pub enum Msg { Pane(pixelbook.examples.pane.Msg), Side(chat.sidebar.screens.Msg), Driver(chat.samples.Msg) }
 
 pub struct State {
-    pub data: client.samples.Sample
-    pub sidebar: client.sidebar.Sidebar
+    pub data: chat.samples.Sample
+    pub sidebar: chat.sidebar.screens.Sidebar
     pane: pixelbook.examples.pane.State
     /// A line over the example.
     pub note: str = ""
 }
 
 pub fn State.of(
-    move data: client.samples.Sample, move sidebar: client.sidebar.Sidebar, variant: u64, note: str = ""
+    move data: chat.samples.Sample, move sidebar: chat.sidebar.screens.Sidebar, variant: u64, note: str = ""
 ) -> State {
     State {
         data: move data, sidebar: move sidebar
@@ -36,20 +36,20 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         s.pane, p, area, mut v, |move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) }
     )
     if pane.seen > 0.0 {
-        v.scope("list", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v =>
+        v.scope("list", |move m: chat.sidebar.screens.Msg| -> Msg { .Side(move m) }) { mut v =>
             s.sidebar.draw(s.data.work.app, p, area.w, area.h, mut v)
         }
     }
     pixelbook.examples.pane.close(
         s.pane, move pane, p, area, mut v, |move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) }
     )
-    v.scope("over", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v =>
+    v.scope("over", |move m: chat.sidebar.screens.Msg| -> Msg { .Side(move m) }) { mut v =>
         s.sidebar.draw_over(s.data.work.app, p, area, mut v)
     }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.scope("carried", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v =>
+    v.scope("carried", |move m: chat.sidebar.screens.Msg| -> Msg { .Side(move m) }) { mut v =>
         s.sidebar.draw_carried(p, mut v)
     }
     pixelbook.examples.pane.draw_over(s.pane, p, mut v, |move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) })
@@ -62,7 +62,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
             s.pane.on(move m, mut c)
         }
         .Side(m) => {
-            let out = c.scope(|move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut c =>
+            let out = c.scope(|move m: chat.sidebar.screens.Msg| -> Msg { .Side(move m) }) { mut c =>
                 s.sidebar.on(move m, s.data.work.app, mut c)
             }
             let writes = match move out {
@@ -79,16 +79,16 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
             }
             // There is no composer here to go on in.
             if writes && s.data.work.app.selected is .Some(_) {
-                c.scope(|move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut c =>
+                c.scope(|move m: chat.sidebar.screens.Msg| -> Msg { .Side(move m) }) { mut c =>
                     s.sidebar.take_keyboard(mut c)
                 }
             }
         }
-        .Driver(m) => c.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c =>
+        .Driver(m) => c.scope(|move m: chat.samples.Msg| -> Msg { .Driver(move m) }) { mut c =>
             s.data.on(move m, mut c)
         }
     }
-    c.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c => s.data.run(mut c) }
+    c.scope(|move m: chat.samples.Msg| -> Msg { .Driver(move m) }) { mut c => s.data.run(mut c) }
     s.sidebar.sync(s.data.work.app, c.now())
     if s.data.work.revision != revision {
         host.report(if s.data.work.app.current() is .Some(t) {

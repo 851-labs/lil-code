@@ -3,24 +3,24 @@
 namespace pixelbook.stress
 
 /// `Settled` comes when the settings window changed the workspace.
-pub enum WriterMsg { Box(client.composer.Msg), Foot(kit.transcript.Msg), Driver(client.samples.Msg), Settled }
+pub enum WriterMsg { Box(chat.sending.screens.Msg), Foot(kit.transcript.Msg), Driver(chat.samples.Msg), Settled }
 
 struct Writer {
-    data: client.samples.Sample, box: client.composer.Composer, foot: Option<kit.transcript.State> = .None,
-    shown: model.conversation.Phase = .Idle
+    data: chat.samples.Sample, box: chat.sending.screens.Composer, foot: Option<kit.transcript.State> = .None,
+    shown: chat.conversation.Phase = .Idle
     /// The person wants to see the accounts, which the story opens.
     asks: bool = false
 }
 
 fn Writer.new() -> Writer {
-    let data = client.samples.mock()
-    Writer { box: client.composer.Composer.new(data.work.app), data: move data }
+    let data = chat.samples.mock()
+    Writer { box: chat.sending.screens.Composer.new(data.work.app), data: move data }
 }
 priv fn Writer.follow(mut w: Writer, now: u64) {
     let phase = w.data.work.app.phase()
     if phase == w.shown { return }
     w.foot = if phase is .Idle { .None } else {
-        let foot = client.transcript.footer(
+        let foot = chat.conversation.screens.footer(
             phase, w.data.work.app.draft().identity.provider.title(), w.data.work.app.available()
         )
         foot.fade_in(now)
@@ -49,7 +49,7 @@ fn Writer.draw(s: Writer, p: kit.Palette, w: f32, h: f32, mut v: ui.View<WriterM
     let setup = s.box.setup(s.data.work.app)
     let (box, _) = s.box.settled(setup, p, w, mut v)
     kit.place(mut v, "box", ui.Rect.new(0.0, h - box, w, box)) { mut v =>
-        v.scope("live", |move m: client.composer.Msg| -> WriterMsg { .Box(move m) }) { mut v =>
+        v.scope("live", |move m: chat.sending.screens.Msg| -> WriterMsg { .Box(move m) }) { mut v =>
             let _ = s.box.draw(setup, p, w, mut v, .Some(box))
         }
     }
@@ -59,14 +59,14 @@ fn Writer.draw_over(s: Writer, p: kit.Palette, mut v: ui.View<WriterMsg>) {
     if s.foot is .Some(f) {
         v.scope("foot", |move m: kit.transcript.Msg| -> WriterMsg { .Foot(move m) }) { mut v => f.draw_tips(p, mut v) }
     }
-    v.scope("live", |move m: client.composer.Msg| -> WriterMsg { .Box(move m) }) { mut v =>
+    v.scope("live", |move m: chat.sending.screens.Msg| -> WriterMsg { .Box(move m) }) { mut v =>
         s.box.draw_over(s.data.work.app, p, mut v)
     }
 }
 fn Writer.on(mut s: Writer, move m: WriterMsg, mut c: ui.Cmds<WriterMsg>) {
     match move m {
         .Box(m) => {
-            let asked = c.scope(|move m: client.composer.Msg| -> WriterMsg { .Box(move m) }) { mut c =>
+            let asked = c.scope(|move m: chat.sending.screens.Msg| -> WriterMsg { .Box(move m) }) { mut c =>
                 s.box.on(move m, s.data.work.app, mut c)
             }
             s.data.work.app.composing = s.box.is_composing()
@@ -77,7 +77,7 @@ fn Writer.on(mut s: Writer, move m: WriterMsg, mut c: ui.Cmds<WriterMsg>) {
                 .Nothing => ()
             }
         }
-        .Driver(m) => c.scope(|move m: client.samples.Msg| -> WriterMsg { .Driver(move m) }) { mut c =>
+        .Driver(m) => c.scope(|move m: chat.samples.Msg| -> WriterMsg { .Driver(move m) }) { mut c =>
             s.data.on(move m, mut c)
         }
         .Settled => s.data.work.refresh()
@@ -91,15 +91,15 @@ fn Writer.on(mut s: Writer, move m: WriterMsg, mut c: ui.Cmds<WriterMsg>) {
             if s.answer(ask) is .Some(action) { s.data.work.perform(action, c.now()) }
         }
     }
-    c.scope(|move m: client.samples.Msg| -> WriterMsg { .Driver(move m) }) { mut c => s.data.run(mut c) }
-    let _ = c.scope(|move m: client.composer.Msg| -> WriterMsg { .Box(move m) }) { mut c =>
+    c.scope(|move m: chat.samples.Msg| -> WriterMsg { .Driver(move m) }) { mut c => s.data.run(mut c) }
+    let _ = c.scope(|move m: chat.sending.screens.Msg| -> WriterMsg { .Box(move m) }) { mut c =>
         s.box.sync(s.data.work.app, mut c)
     }
     s.follow(c.now())
 }
 /// What a button of the card does.
-priv fn Writer.answer(s: Writer, ask: Option<kit.transcript.Ask>) -> Option<model.window.Action> {
-    let thread = s.data.work.app.selected.clone() ?? core.ThreadId {}
+priv fn Writer.answer(s: Writer, ask: Option<kit.transcript.Ask>) -> Option<chat.window.Action> {
+    let thread = s.data.work.app.selected.clone() ?? chat.ids.ThreadId {}
     let allow = match ask {
         .Some(.Accept) => true
         .Some(.Decline) => false

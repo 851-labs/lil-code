@@ -1,18 +1,18 @@
 /// The other conversations of the Transcript page: a turn that was stopped, and one that still runs.
 namespace pixelbook.samples
 
-fn progress(text: str) -> model.conversation.Block { .Work(.Progress(text.clone())) }
-fn call(move kind: model.conversation.ToolKind, detail: str) -> model.conversation.Block {
+fn progress(text: str) -> chat.conversation.Block { .Work(.Progress(text.clone())) }
+fn call(move kind: chat.conversation.ToolKind, detail: str) -> chat.conversation.Block {
     titled(move kind, "", detail)
 }
-priv fn titled(move kind: model.conversation.ToolKind, title: str, detail: str) -> model.conversation.Block {
-    .Work(.Call(model.conversation.ToolCall { kind: move kind, title: title.clone(), detail: detail.clone() }))
+priv fn titled(move kind: chat.conversation.ToolKind, title: str, detail: str) -> chat.conversation.Block {
+    .Work(.Call(chat.conversation.ToolCall { kind: move kind, title: title.clone(), detail: detail.clone() }))
 }
-priv fn ran(command: str, result: str) -> model.conversation.Block { call(.Command(command.clone()), "$command\n\n$result") }
-priv fn images(all: Vec<kit.images.Image>) -> model.conversation.Block {
+priv fn ran(command: str, result: str) -> chat.conversation.Block { call(.Command(command.clone()), "$command\n\n$result") }
+priv fn images(all: Vec<kit.images.Image>) -> chat.conversation.Block {
     call(
         .Images([
-            model.conversation.ViewedImage {
+            chat.conversation.ViewedImage {
                 id: i.source.clone(), name: i.name.clone(), width: i.width, height: i.height
             }
             for i in all
@@ -23,14 +23,14 @@ priv fn images(all: Vec<kit.images.Image>) -> model.conversation.Block {
 
 /// A conversation in the project all of them are in. `turn` is about its only prompt.
 fn talk(
-    id: str, title: str, move list: Vec<model.conversation.Block>, move turn: model.conversation.TurnRecord
-) -> model.conversation.Conversation {
-    let entries = model.conversation.entries(move list)
+    id: str, title: str, move list: Vec<chat.conversation.Block>, move turn: chat.conversation.TurnRecord
+) -> chat.conversation.Conversation {
+    let entries = chat.conversation.entries(move list)
     entries[0].turn = .Some(move turn)
-    model.conversation.Conversation { id: .new(id), project: "Fieldbook", title: title.clone(), entries: move entries }
+    chat.conversation.Conversation { id: .new(id), project: "Fieldbook", title: title.clone(), entries: move entries }
 }
 
-priv fn batch(mut list: Vec<model.conversation.Block>, files: u64, commands: u64) {
+priv fn batch(mut list: Vec<chat.conversation.Block>, files: u64, commands: u64) {
     for i in 1..files + 1 {
         list.push(call(.Read("Route-$i.json"), "Waypoint list and elevation samples from Route-$i.json."))
     }
@@ -40,8 +40,8 @@ priv fn batch(mut list: Vec<model.conversation.Block>, files: u64, commands: u64
     }
 }
 
-fn studies() -> model.conversation.Conversation {
-    let list: Vec<model.conversation.Block> = [
+fn studies() -> chat.conversation.Conversation {
+    let list: Vec<chat.conversation.Block> = [
         .Prompt("Try a few different palettes for the trail guide.")
         progress("I found the brightest edge where the ridge meets the lake. I’m varying the sky and foreground colors to see which combinations keep the two ridges distinct.")
     ]
@@ -58,12 +58,12 @@ fn studies() -> model.conversation.Conversation {
     let notice = "entry-${list.len()}"
     talk(
         "studies", "Trail guide covers", move list,
-        model.conversation.TurnRecord { outcome: .Stopped { notice }, elapsed: .Some(83383) }
+        chat.conversation.TurnRecord { outcome: .Stopped { notice }, elapsed: .Some(83383) }
     )
 }
 
-fn live() -> model.conversation.Conversation {
-    let list: Vec<model.conversation.Block> = [
+fn live() -> chat.conversation.Conversation {
+    let list: Vec<chat.conversation.Block> = [
         .Prompt("Check the route labels at several window widths."),
         progress("The map changes on `main` passed the first build. I’m checking how the labels behave as you scroll and resize the window.")
         titled(.Read("MapView.swift"), "Checking route label placement", "Measuring the selected route in the preview.")
@@ -79,13 +79,13 @@ fn live() -> model.conversation.Conversation {
     list.push(progress("Fieldbook is open. I’ll try switching between routes and checking the keyboard shortcuts in the map window."))
     list.push(titled(.Computer("Fieldbook"), "Testing route selection", "Checking focus and the selected route."))
     list.push(.Work(.Compaction(.Running)))
-    let c = talk("live", "Review the map", move list, model.conversation.TurnRecord { outcome: .Running })
+    let c = talk("live", "Review the map", move list, chat.conversation.TurnRecord { outcome: .Running })
     c.phase = .Streaming
     move c
 }
 
 /// The calls that the last example shows open.
-fn mixed() -> Vec<model.conversation.Block> {
+fn mixed() -> Vec<chat.conversation.Block> {
     [
         ran(
             "rg -n 'routeStyle|selection|mapRegion|previewWidth' Sources/Fieldbook/Features/TrailGuide/Views/RouteOverview",

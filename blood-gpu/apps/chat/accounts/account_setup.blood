@@ -1,0 +1,366 @@
+/// Settings, Accounts. Nothing is submitted until a person chooses Connect.
+namespace chat.accounts
+
+/// What the person does in the form.
+pub enum SetupAction {
+    Back
+    Provider(LocalProvider)
+    ApiBilling
+    Executable { provider: LocalProvider, path: str }
+    CheckAgain
+    InstallGuide
+    SignIn
+    CancelSignIn
+    LoadAccounts
+    AddAccount
+    /// The answer to `SetupOut.AskForKey`. An empty one cancels.
+    Key(str)
+    /// Without one the choice is cleared.
+    Account(Option<chat.ids.AccountId>)
+    Model(str)
+    Allow(bool)
+    Connect
+    /// The person confirmed `SetupOut.ConfirmStop`.
+    StopServer
+}
+
+/// What only the owner of the form can do.
+@derive(Eq) pub enum SetupOut {
+    Nothing
+    /// Close the form: there is nothing to go back to.
+    Dismiss
+    /// Open the provider's installation guide.
+    Guide(LocalProvider)
+    /// Ask for a tool by its file, and perform `Executable`.
+    Pick(LocalProvider)
+    /// Ask for the key of a new account with this name, and perform `Key`.
+    AskForKey(str)
+    /// Ask whether to stop the local server, and perform `StopServer`.
+    ConfirmStop
+    /// Close the form and use this account.
+    Connected(chat.ids.AccountId)
+}
+
+/// What the form waits for. It does one thing at a time.
+@derive(Copy, Eq) pub enum Work {
+    Idle
+    /// Looking for the provider's tool.
+    Searching
+    LoadingAccounts(AccountsStep)
+    Connecting
+    SignIn(SignInStep)
+    StoppingServer
+}
+@derive(Copy, Eq) pub enum AccountsStep { Loading, CheckingServer, NamingKey, SavingKey }
+/// `Offered` waits for the person, the others for the browser or the server.
+@derive(Copy, Eq) pub enum SignInStep { Offered, Waiting, Cancelling, Connecting }
+
+/// Who pays. Only API billing names an account, and asks for consent.
+pub enum Billing { Subscription, Api(ApiBilling) }
+pub struct ApiBilling {
+    pub accounts: Vec<LocalKeyAccount> = []
+    pub account_id: Option<chat.ids.AccountId> = .None
+    /// Consent to this account and this model.
+    pub allowed: bool = false
+}
+
+/// What the last step came to. A new one takes the place of the one before.
+@derive(Eq) pub enum SetupReport {
+    Nothing
+    Done(str)
+    /// With `can_stop` the server can be stopped from here.
+    Failed { message: str, can_stop: bool }
+}
+
+pub struct AccountSetup {
+    pub provider: LocalProvider = LocalProvider.Codex
+    pub billing: Billing = Billing.Subscription
+    pub model: str = ""
+    pub report: SetupReport = SetupReport.Nothing
+    pub work: Work = Work.Idle
+    /// The answer that counts. Any other is about something the person left.
+    priv waits: Option<core.Ticket> = .None
+    /// What the key that the person is asked for will be called.
+    priv key_name: str = ""
+    /// What was found on this Mac, and what will be used.
+    priv detected: Vec<ToolPath> = []
+    priv choices: Vec<ToolPath> = []
+}
+
+/// Starts from the tools on this Mac and the current account. A custom
+/// installation is kept. Consent to API billing isn't.
+pub fn AccountSetup.new(detected: Vec<ToolPath>, selection: Option<AccountChoice>) -> AccountSetup {
+    let s = AccountSetup { detected: detected.clone(), choices: detected.clone() }
+    if selection is .Some(choice) {
+        for tool in choice.tools { set_tool(mut s.choices, tool.provider, tool.path) }
+        s.provider = choice.provider
+        s.model = choice.model.clone()
+        if !choice.is_subscription() { s.billing = .Api(ApiBilling {}) }
+    } else {
+        for provider in LocalProvider.values() {
+            if !tool_path(detected, provider).is_empty() { s.provider = provider; break }
+        }
+    }
+    if !s.provider.supports_subscription() { s.billing = .Api(ApiBilling {}) }
+    s
+}
+
+/// The API account's side of the form, unless a subscription pays.
+pub fn AccountSetup.api(s: AccountSetup) -> Option<view ApiBilling> {
+    if s.billing is .Api(api) { .Some(api) } else { .None }
+}
+pub fn AccountSetup.uses_api(s: AccountSetup) -> bool { s.billing is .Api(_) }
+/// The API account that would pay.
+pub fn AccountSetup.account_id(s: AccountSetup) -> Option<chat.ids.AccountId> {
+    if s.billing is .Api(api) { api.account_id.clone() } else { .None }
+}
+pub fn AccountSetup.executable(s: AccountSetup) -> str { tool_path(s.choices, s.provider) }
+pub fn AccountSetup.has_tool(s: AccountSetup) -> bool { !s.executable().is_empty() }
+pub fn AccountSetup.is_detected(s: AccountSetup) -> bool {
+    s.has_tool() && s.executable() == tool_path(s.detected, s.provider)
+}
+pub fn AccountSetup.failed(s: AccountSetup) -> bool { s.report is .Failed { .. } }
+pub fn AccountSetup.can_stop(s: AccountSetup) -> bool { s.report is .Failed { can_stop, .. } && can_stop }
+pub fn AccountSetup.needs_sign_in(s: AccountSetup) -> bool { s.work is .SignIn(_) }
+pub fn AccountSetup.signing_in(s: AccountSetup) -> bool { s.work is .SignIn(.Waiting | .Cancelling) }
+pub fn AccountSetup.can_cancel_sign_in(s: AccountSetup) -> bool { s.work is .SignIn(.Waiting) }
+pub fn AccountSetup.can_choose_provider(s: AccountSetup) -> bool { s.work is .Idle | .Searching }
+/// Nothing is running, so the person can act.
+pub fn AccountSetup.is_ready(s: AccountSetup) -> bool { s.work is .Idle | .SignIn(.Offered) }
+fn AccountSetup.model_ready(s: AccountSetup) -> bool {
+    s.provider != LocalProvider.OpenCode || is_opencode_model(s.model)
+}
+pub fn AccountSetup.can_connect(s: AccountSetup) -> bool {
+    let paid = match s.billing {
+        .Subscription => true
+        .Api(api) => api.account_id is .Some(_) && api.allowed
+    }
+    s.is_ready() && s.has_tool() && s.model_ready() && paid
+}
+pub fn AccountSetup.can_load_accounts(s: AccountSetup) -> bool {
+    s.uses_api() && s.provider.supports_key() && s.is_ready() && s.has_tool()
+}
+pub fn AccountSetup.can_allow_billing(s: AccountSetup) -> bool {
+    s.is_ready() && s.account_id() is .Some(_) && s.model_ready()
+}
+
+/// What Connect would submit.
+pub fn AccountSetup.selection(s: AccountSetup) -> Option<AccountChoice> {
+    if !s.can_connect() { return .None }
+    .Some(AccountChoice {
+        provider: s.provider, executable: s.executable(), tools: s.choices.clone(), key_account_id: s.account_id()
+        model: if s.provider == LocalProvider.OpenCode { s.model.clone() } else { "" }
+    })
+}
+
+/// Whether an action counts now. What stops or replaces the work checks that itself.
+priv fn AccountSetup.takes(s: AccountSetup, action: SetupAction) -> bool {
+    match action {
+        .Provider(_) | .ApiBilling | .CancelSignIn => true
+        .Back | .Connect | .SignIn => s.is_ready()
+        .StopServer => s.is_ready() && s.can_stop()
+        .Key(_) => s.work is .LoadingAccounts(.NamingKey)
+        // The form is out of sight while a sign-in is offered.
+        .Executable { .. } | .InstallGuide | .CheckAgain | .LoadAccounts | .AddAccount | .Account(_) | .Model(_)
+        | .Allow(_) => s.work is .Idle
+    }
+}
+
+/// Does what the person asked for. The service answers later, with `hear`.
+pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> SetupOut needs { Service } {
+    if !s.takes(action) { return .Nothing }
+    match move action {
+        // Switching providers may replace a search. Account changes and a
+        // browser sign-in have to finish or be cancelled first.
+        .Provider(next) => s.switch_to(next, false)
+        .ApiBilling => s.switch_to(.Codex, true)
+        .CancelSignIn => if s.can_cancel_sign_in() && s.waits is .Some(ticket) {
+            s.work = .SignIn(.Cancelling)
+            Service.cancel_sign_in(ticket)
+        }
+        // The buttons.
+        .Back => {
+            if !s.needs_sign_in() { return .Dismiss }
+            let provider = s.provider
+            s.choose(provider, false)
+        }
+        .Connect => s.connect(if s.needs_sign_in() { .SignIn(.Connecting) } else { .Connecting })
+        .SignIn => {
+            let .Some(choice) = s.selection() else { return .Nothing }
+            if !s.needs_sign_in() || !choice.is_subscription() { return .Nothing }
+            s.wait(.SignIn(.Waiting), Service.sign_in(choice))
+        }
+        .StopServer => s.wait(.StoppingServer, Service.stop_server(s.choices))
+        // The form.
+        .Executable { provider, path } => if s.provider == provider {
+            set_tool(mut s.choices, provider, path)
+            s.clear_accounts()
+        }
+        .InstallGuide => if !s.has_tool() { return .Guide(s.provider) }
+        .CheckAgain => {
+            s.clear_accounts()
+            s.wait(.Searching, Service.find_tool(s.provider))
+        }
+        .LoadAccounts => if s.can_load_accounts() { s.load_accounts() }
+        .AddAccount => if s.can_load_accounts() {
+            s.clear_accounts()
+            s.wait(.LoadingAccounts(.CheckingServer), Service.name_key(s.provider, s.choices))
+        }
+        .Key(key) => if key.is_empty() { s.load_accounts() } else {
+            s.wait(.LoadingAccounts(.SavingKey), Service.save_key(s.provider, s.choices, s.key_name, key))
+        }
+        .Account(id) => {
+            let .Api(api) = s.billing else { return .Nothing }
+            let account_id: Option<chat.ids.AccountId> = if api.accounts.any({ a => id == .Some(a.id.clone()) }) {
+                id
+            } else {
+                .None
+            }
+            s.billing = .Api(ApiBilling { accounts: api.accounts.clone(), account_id })
+            s.report = .Nothing
+        }
+        .Model(value) => if s.provider == LocalProvider.OpenCode && value != s.model {
+            s.model = value
+            s.allow(false)
+        }
+        .Allow(consent) => {
+            let allowed = consent && s.can_allow_billing()
+            s.allow(allowed)
+        }
+    }
+    .Nothing
+}
+
+/// The form goes away. A sign-in must not run on in the browser without it. The owner still calls `Service.take()`,
+/// because the answers to what ran come all the same.
+pub fn AccountSetup.close(mut s: AccountSetup) needs { Service } {
+    if s.can_cancel_sign_in() && s.waits is .Some(ticket) { Service.cancel_sign_in(ticket) }
+    s.waits = .None
+}
+
+/// Takes in an answer of the service, unless the person has left what it is about.
+pub fn AccountSetup.hear(mut s: AccountSetup, move heard: Heard) -> SetupOut needs { Service } {
+    if s.waits != .Some(heard.ticket) { return .Nothing }
+    s.waits = .None
+    match move heard.event {
+        .Found(path) => s.found(path)
+        .Keys(accounts) => s.loaded(accounts)
+        .KeyNamed(name) => {
+            s.work = .LoadingAccounts(.NamingKey)
+            s.report = .Nothing
+            s.key_name = name.clone()
+            return .AskForKey(name)
+        }
+        .SignInRequired => {
+            // Never a subscription in place of the API account that was chosen.
+            if s.uses_api() { s.fail(SetupError { message: "Couldn’t use this API account. Choose another one." }) } else {
+                s.work = .SignIn(.Offered)
+                s.report = .Nothing
+            }
+        }
+        .SignInEnded(result) => s.signed_in(result)
+        .Connected(account) => {
+            s.work = .Idle
+            return .Connected(account)
+        }
+        .Stopped => s.stopped()
+        .Failed(error) => s.fail(error)
+        // For a form that opens.
+        .Surveyed(_) => ()
+    }
+    .Nothing
+}
+
+priv fn AccountSetup.wait(mut s: AccountSetup, work: Work, ticket: core.Ticket) {
+    s.work = work
+    s.report = .Nothing
+    s.waits = .Some(ticket)
+}
+priv fn AccountSetup.connect(mut s: AccountSetup, work: Work) needs { Service } {
+    if s.selection() is .Some(choice) { s.wait(work, Service.connect(choice)) }
+}
+priv fn AccountSetup.load_accounts(mut s: AccountSetup) needs { Service } {
+    s.clear_accounts()
+    s.wait(.LoadingAccounts(.Loading), Service.load_keys(s.provider, s.choices))
+}
+
+priv fn AccountSetup.found(mut s: AccountSetup, path: str) {
+    s.work = .Idle
+    let title = s.provider.title()
+    if path.is_empty() {
+        let message = "Couldn’t find $title. Install it or choose its native executable."
+        s.report = .Failed { message, can_stop: false }
+    } else {
+        set_tool(mut s.detected, s.provider, path)
+        set_tool(mut s.choices, s.provider, path)
+        s.report = .Done("Found $title on this Mac.")
+    }
+}
+
+priv fn AccountSetup.loaded(mut s: AccountSetup, move accounts: Vec<LocalKeyAccount>) {
+    s.work = .Idle
+    if accounts.is_empty() {
+        s.report = .Done("No ${s.provider.title()} API accounts found. Choose Add Account to save a key.")
+    }
+    s.billing = .Api(ApiBilling { accounts: move accounts })
+}
+priv fn AccountSetup.allow(mut s: AccountSetup, allowed: bool) {
+    if s.billing is .Api(api) { s.billing = .Api(ApiBilling { allowed, ..api.clone() }) }
+}
+
+priv fn AccountSetup.fail(mut s: AccountSetup, error: SetupError) {
+    if error.remedy is .ChooseTool {
+        set_tool(mut s.choices, s.provider, "")
+        s.clear_accounts()
+    }
+    s.allow(false)
+    s.report = .Failed { message: error.message.clone(), can_stop: error.remedy is .StopServer }
+    let offers_sign_in = error.remedy is .SignIn && !s.uses_api() && s.has_tool()
+    s.work = if offers_sign_in { .SignIn(.Offered) } else { .Idle }
+}
+
+priv fn AccountSetup.stopped(mut s: AccountSetup) {
+    s.work = .Idle
+    s.clear_accounts()
+    s.report = .Done(if s.uses_api() {
+        "Server stopped. Load accounts again, then choose Connect."
+    } else {
+        "Server stopped. Choose Connect to start the bundled server."
+    })
+}
+
+/// Changes who answers and who pays, if the person may do that now.
+fn AccountSetup.switch_to(mut s: AccountSetup, next: LocalProvider, api: bool) {
+    let same = s.provider == next && s.uses_api() == (api || !next.supports_subscription())
+    if s.can_choose_provider() && !same { s.choose(next, api) }
+}
+priv fn AccountSetup.choose(mut s: AccountSetup, next: LocalProvider, api: bool) {
+    s.work = .Idle
+    s.waits = .None
+    s.provider = next
+    s.billing = if api || !next.supports_subscription() { .Api(ApiBilling {}) } else { .Subscription }
+    s.model = ""
+    s.clear_accounts()
+}
+priv fn AccountSetup.clear_accounts(mut s: AccountSetup) {
+    if s.uses_api() { s.billing = .Api(ApiBilling {}) }
+    s.report = .Nothing
+}
+
+/// The browser sign-in ended. Signing in grants nothing by itself: the same
+/// selection is checked again before it connects.
+priv fn AccountSetup.signed_in(mut s: AccountSetup, result: SignInResult) needs { Service } {
+    // Whatever the browser did after the person cancelled, it counts as cancelled.
+    let end = if s.can_cancel_sign_in() { result.clone() } else { SignInResult.Cancelled }
+    match end {
+        .SignedIn => {
+            s.work = .SignIn(.Offered)
+            s.connect(.SignIn(.Connecting))
+        }
+        .Cancelled => s.fail(SetupError { message: "Sign-in canceled.", remedy: .SignIn })
+        .MissingTool(message) => s.fail(SetupError { message, remedy: .ChooseTool })
+        .Failed => s.fail(SetupError {
+            message: "Couldn’t finish sign-in. Try again or use the command in Terminal.", remedy: .SignIn
+        })
+    }
+}

@@ -1,0 +1,108 @@
+/// Searches, tags and disks. The real index knows nothing of temporary folders, so a stand-in answers for it.
+namespace file_explorer.browser.live
+
+/// It writes down where it was asked to look, in the folder `log`.
+layer BoxIndex(log: str, found: str): Index needs { std.sys.Fs, Mac } {
+    fn ask(files: u64, ticket: u64, _query: str, within: str) {
+        let _ = try std.sys.Fs.write("$log/asked $ticket", std.bytes.of_str(within))
+        Mac.known(files, ticket, found)
+    }
+}
+/// The names that a place has, in order.
+priv fn names_at(at: file_explorer.browser.Spot) -> Vec<str> needs {
+    file_explorer.browser.Folders, file_explorer.browser.News, worker.Bell
+} {
+    let l = file_explorer.browser.Listing.new(file_explorer.browser.Folders.look(at, file_explorer.browser.Order {}))
+    for _ in 0..400 {
+        if l.stage is .Failed(_) { return ["failed"] }
+        if l.stage is .Whole { return [l.items[i].title.clone() for i in l.rows.order] }
+        let news = file_explorer.browser.News.take()
+        if news.is_empty() { worker.Bell.wait() }
+        for h in news { let _ = l.hear(h) }
+    }
+    ["no answer"]
+}
+
+test "searches and tags find files, with the index and without" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir -p in/deep .hid; touch in/'Big plan.txt' in/deep/'plan big' in/other .hid/'big plan'") == ""
+        let red = file_explorer.browser.Tag { name: "Red", color: .Red }
+        let seen: Vec<Vec<str>> = []
+        for with_index in [false, true] {
+            let (line, way) = line()
+            let held = std.sync.Mutex.new(FilesLink.new(line))
+            scope {
+                let work = fork {
+                    if with_index {
+                        // One of them went since the index saw it.
+                        provide { BoxIndex(camp.data, "$home/in/other\0$home/in/gone"), MacPerson(home), disk.BoxTrash("") } {
+                            serve_with(way, camp.fence())
+                        }
+                    } else { serve_unseen(way, camp.fence()) }
+                }
+                defer std.tasks.Task.cancel(move work)
+                provide { MacFolders(held), MacJobs(held), MacNews(held) } {
+                    let _ = does(.Tag([("$home/in/other", [red.clone()])]), .Stop)
+                    seen.push(names_at(.Search(file_explorer.browser.Query { words: "PLAN big", within: .Some(home.clone()) })))
+                    seen.push(names_at(.Tag("Red")))
+                    seen.push(names_at(.Search(file_explorer.browser.Query { words: "" })))
+                }
+            }
+            line.close(move way)
+            let _ = std.sync.Mutex.into_inner(move held)
+        }
+        assert seen == [["Big plan.txt", "plan big"], ["other"], [], ["other"], ["other"], []]
+        // The first ticket was the job's.
+        assert std.sys.Fs.read_text("${camp.data}/asked 2")? == home && std.sys.Fs.read_text("${camp.data}/asked 3")? == ""
+    }
+}
+
+test "a disk is in the side bar until it is ejected, and one in use stays" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        std.sys.Fs.make_dir_all("$home/far")?
+        assert mount(camp, "far", 20) == ""
+        std.sys.Fs.write("$home/far/open", [])?
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(FilesLink.new(line))
+        let seen = scope {
+            let work = fork { serve_unseen(way, camp.fence()) }
+            defer std.tasks.Task.cancel(move work)
+            provide { MacFolders(held), MacOpener(held), MacNews(held) } {
+                let before = names_at(.Computer)
+                let fd: Option<std.os.Fd> = try std.sys.Fs.open("$home/far/open", .Read)
+                let busy = ejects("$home/far")
+                if move fd is .Some(fd) { let _ = try std.sys.Fs.close(move fd) }
+                let done = ejects("$home/far")
+                let after = names_at(.Computer)
+                // The disks are counted again after the answer.
+                for _ in 0..200 { if !after.is_empty() { after = names_at(.Computer) } }
+                (before, busy, done, after, is_there("$home/far/open"))
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        unmount(camp, "far")
+        assert seen.0.len() == 1 && seen.1 == "Fault.Busy" && seen.2 == "" && seen.3.is_empty() && !seen.4
+    }
+}
+priv fn ejects(path: str) -> str needs { file_explorer.browser.Opener, file_explorer.browser.News, worker.Bell } {
+    let ticket = file_explorer.browser.Opener.eject(path)
+    for _ in 0..400 {
+        let news = file_explorer.browser.News.take()
+        if news.is_empty() { worker.Bell.wait() }
+        for h in news {
+            if h.ticket != .Some(ticket) { continue }
+            if h.event is .Ejected { return "" }
+            if h.event is .Failed { why, .. } { return std.text.show(why) }
+        }
+    }
+    "no answer"
+}

@@ -5,19 +5,19 @@ namespace code
 /// A call that the disk hasn't got to yet.
 enum Late {
     Open(str), Close, List(str), Read(str), LetGo(str)
-    Save { root: str, path: str, contents: model.project.Contents, stamp: model.project.Stamp }
-    Create { root: str, path: str, contents: model.project.Contents }
+    Save { root: str, path: str, contents: code.project.Contents, stamp: code.project.Stamp }
+    Create { root: str, path: str, contents: code.project.Contents }
     Rename { root: str, from: str, to: str }
-    Make { root: str, path: str, what: model.project.New }
+    Make { root: str, path: str, what: code.project.New }
     Trash { root: str, path: str }, Restore { root: str, trashed: core.Ticket }, Reveal { root: str, path: str }
     Names, Recents, Forget(str)
 }
 /// Folders with files of the same names, and what is asked and answered but not done or heard.
 struct SlowDisk {
-    folders: Vec<(str, model.project.samples.ProjectWorld)>
+    folders: Vec<(str, code.project.samples.ProjectWorld)>
     open: str = ""
     asked: Vec<(core.Ticket, Late)> = []
-    said: Vec<model.project.Heard> = []
+    said: Vec<code.project.Heard> = []
     made: u64 = 0
     /// Our tickets for what is in the Trash, and those of the folder.
     trashed: Vec<(core.Ticket, core.Ticket)> = []
@@ -48,60 +48,60 @@ fn SlowDisk.work(mut d: SlowDisk) {
 fn SlowDisk.in_folder(mut d: SlowDisk, ticket: core.Ticket, move call: Late) {
     // Without a project any folder can say so.
     let i = d.folder(d.open) ?? 0
-    let world = std.mem.replace(mut d.folders[i].1, model.project.samples.ProjectWorld.new("", []))
+    let world = std.mem.replace(mut d.folders[i].1, code.project.samples.ProjectWorld.new("", []))
     let held = std.sync.Mutex.new(move world)
-    let news = provide { model.project.samples.ProjectMock(held) } {
+    let news = provide { code.project.samples.ProjectMock(held) } {
         // What another program did before comes first.
-        let before = model.project.Service.take()
+        let before = code.project.Service.take()
         match move call {
-            .Open(root) => { let _ = model.project.Service.open(root) }
-            .Close => model.project.Service.close()
-            .List(folder) => { let _ = model.project.Service.list(folder) }
-            .Read(path) => { let _ = model.project.Service.read(path) }
-            .LetGo(path) => model.project.Service.let_go(path)
-            .Save { root, path, contents, stamp } => { let _ = model.project.Service.save(root, path, contents, stamp) }
-            .Create { root, path, contents } => { let _ = model.project.Service.create(root, path, contents) }
-            .Rename { root, from, to } => { let _ = model.project.Service.rename(root, from, to) }
-            .Make { root, path, what } => { let _ = model.project.Service.make(root, path, what) }
-            .Trash { root, path } => d.trashed.push((ticket, model.project.Service.trash(root, path)))
+            .Open(root) => { let _ = code.project.Service.open(root) }
+            .Close => code.project.Service.close()
+            .List(folder) => { let _ = code.project.Service.list(folder) }
+            .Read(path) => { let _ = code.project.Service.read(path) }
+            .LetGo(path) => code.project.Service.let_go(path)
+            .Save { root, path, contents, stamp } => { let _ = code.project.Service.save(root, path, contents, stamp) }
+            .Create { root, path, contents } => { let _ = code.project.Service.create(root, path, contents) }
+            .Rename { root, from, to } => { let _ = code.project.Service.rename(root, from, to) }
+            .Make { root, path, what } => { let _ = code.project.Service.make(root, path, what) }
+            .Trash { root, path } => d.trashed.push((ticket, code.project.Service.trash(root, path)))
             .Restore { root, trashed } => {
                 let known = d.trashed.find_index({ t => t.0 == trashed })
                 let theirs = match known { .Some(i) => d.trashed[i].1, .None => trashed }
-                let _ = model.project.Service.restore(root, theirs)
+                let _ = code.project.Service.restore(root, theirs)
             }
-            .Reveal { root, path } => model.project.Service.reveal(root, path)
-            .Names => { let _ = model.project.Service.names() }
-            .Recents => { let _ = model.project.Service.recents() }
-            .Forget(root) => { let _ = model.project.Service.forget(root) }
+            .Reveal { root, path } => code.project.Service.reveal(root, path)
+            .Names => { let _ = code.project.Service.names() }
+            .Recents => { let _ = code.project.Service.recents() }
+            .Forget(root) => { let _ = code.project.Service.forget(root) }
         }
-        before.append_move(model.project.Service.take())
+        before.append_move(code.project.Service.take())
         move before
     }
     d.folders[i].1 = std.sync.Mutex.into_inner(move held)
     for heard in move news {
-        let model.project.Heard { ticket: known, event } = move heard
-        d.said.push(model.project.Heard { ticket: if known is .Some(_) { .Some(ticket) } else { .None }, event })
+        let code.project.Heard { ticket: known, event } = move heard
+        d.said.push(code.project.Heard { ticket: if known is .Some(_) { .Some(ticket) } else { .None }, event })
     }
 }
-layer SlowMock(held: view Mutex<SlowDisk>): model.project.Service {
+layer SlowMock(held: view Mutex<SlowDisk>): code.project.Service {
     fn open(root: str) -> core.Ticket { held.with { mut d => d.ask(.Open(root.clone())) } }
     fn close() { let _ = held.with { mut d => d.ask(.Close) } }
     fn list(folder: str) -> core.Ticket { held.with { mut d => d.ask(.List(folder.clone())) } }
     fn read(path: str) -> core.Ticket { held.with { mut d => d.ask(.Read(path.clone())) } }
     fn let_go(path: str) { let _ = held.with { mut d => d.ask(.LetGo(path.clone())) } }
     fn save(
-        root: str, path: str, contents: model.project.Contents, stamp: model.project.Stamp
+        root: str, path: str, contents: code.project.Contents, stamp: code.project.Stamp
     ) -> core.Ticket {
         let (root, path, contents) = (root.clone(), path.clone(), contents.clone())
         held.with { mut d => d.ask(.Save { root, path, contents, stamp }) }
     }
-    fn create(root: str, path: str, contents: model.project.Contents) -> core.Ticket {
+    fn create(root: str, path: str, contents: code.project.Contents) -> core.Ticket {
         held.with { mut d => d.ask(.Create { root: root.clone(), path: path.clone(), contents: contents.clone() }) }
     }
     fn rename(root: str, from: str, to: str) -> core.Ticket {
         held.with { mut d => d.ask(.Rename { root: root.clone(), from: from.clone(), to: to.clone() }) }
     }
-    fn make(root: str, path: str, what: model.project.New) -> core.Ticket {
+    fn make(root: str, path: str, what: code.project.New) -> core.Ticket {
         held.with { mut d => d.ask(.Make { root: root.clone(), path: path.clone(), what }) }
     }
     fn trash(root: str, path: str) -> core.Ticket {
@@ -116,7 +116,7 @@ layer SlowMock(held: view Mutex<SlowDisk>): model.project.Service {
     fn names() -> core.Ticket { held.with { mut d => d.ask(.Names) } }
     fn recents() -> core.Ticket { held.with { mut d => d.ask(.Recents) } }
     fn forget(root: str) -> core.Ticket { held.with { mut d => d.ask(.Forget(root.clone())) } }
-    fn take() -> Vec<model.project.Heard> { held.with { mut d => std.mem.replace(mut d.said, []) } }
+    fn take() -> Vec<code.project.Heard> { held.with { mut d => std.mem.replace(mut d.said, []) } }
 }
 
 /// Words that a person typed, or that another program wrote.
@@ -127,10 +127,10 @@ priv const ROOTS: [str; 2] = ["/one", "/two"]
 priv const PATHS: [str; 3] = ["a.txt", "b.txt", "in/a.txt"]
 
 priv fn life() -> Life {
-    let folders: Vec<(str, model.project.samples.ProjectWorld)> = [
+    let folders: Vec<(str, code.project.samples.ProjectWorld)> = [
         (
             root.clone(),
-            model.project.samples.ProjectWorld.new(root, [(path.clone(), .Text("same\n")) for path in PATHS])
+            code.project.samples.ProjectWorld.new(root, [(path.clone(), .Text("same\n")) for path in PATHS])
         )
         for root in ROOTS
     ]
@@ -146,8 +146,8 @@ fn Life.say(mut l: Life, move msg: Msg) {
     if l.ended { return }
     let held = std.sync.Mutex.new(std.mem.replace(mut l.disk, SlowDisk { folders: [] }))
     // Nobody chooses a setting here.
-    let kept = std.sync.Mutex.new(model.settings.samples.SettingsWorld.new())
-    provide { SlowMock(held), model.settings.samples.SettingsMock(kept) } {
+    let kept = std.sync.Mutex.new(settings.samples.SettingsWorld.new())
+    provide { SlowMock(held), settings.samples.SettingsMock(kept) } {
         let done = on(mut l.s, move msg, ui.Cmds.new<Msg>())
         while done.pop() is .Some(effect) { if effect is .Quit { l.ended = true } }
     }
@@ -159,8 +159,8 @@ fn Life.say(mut l: Life, move msg: Msg) {
 priv fn Life.preview(mut l: Life, path: str) {
     let held = std.sync.Mutex.new(std.mem.replace(mut l.disk, SlowDisk { folders: [] }))
     // Nobody chooses a setting here.
-    let kept = std.sync.Mutex.new(model.settings.samples.SettingsWorld.new())
-    provide { SlowMock(held), model.settings.samples.SettingsMock(kept) } {
+    let kept = std.sync.Mutex.new(settings.samples.SettingsWorld.new())
+    provide { SlowMock(held), settings.samples.SettingsMock(kept) } {
         let cmds = ui.Cmds.new<Msg>()
         l.s.show(path, false, mut cmds)
     }
@@ -379,7 +379,7 @@ test "going to a file says when not every file is known, and stops waiting for n
     l.say(.Do(.GoToFile))
     assert l.s.quick.look().empty == "Reading the names…"
     let t = l.s.quick.asked
-    l.say(.Heard([model.project.Heard { ticket: t, event: .Failed { path: "", why: .Missing } }]))
+    l.say(.Heard([code.project.Heard { ticket: t, event: .Failed { path: "", why: .Missing } }]))
     assert l.s.quick.look().empty == "No matching files"
 }
 test "a text whose file can't be read any more is saved to a copy" {

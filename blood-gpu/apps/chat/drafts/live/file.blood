@@ -1,0 +1,97 @@
+/// The unsent messages of all windows, on disk. A message is saved before it is sent, so that
+/// after a crash it can go again under the same request ID.
+namespace chat.drafts.live
+
+/// Whose drafts these are, by the server's own IDs. Another account or project never sees them,
+/// nor does another folder that took the project's place.
+@derive(std.Json, Eq)
+pub struct DraftScope {
+    pub device: str
+    pub client: str
+    pub project: Option<chat.ids.ProjectId> = .None
+    pub account: Option<chat.ids.AccountId> = .None
+    pub binding: str = ""
+}
+
+@derive(std.Json)
+struct DraftArchive { version: u64, scope: DraftScope, windows: Vec<chat.drafts.SavedWindow> }
+priv const DRAFT_VERSION: u64 = 1
+priv const DRAFTS_LIMIT: u64 = 67_108_864
+
+/// What a window starts with after it moved to `scope`.
+pub struct LoadedDrafts {
+    pub scope: DraftScope
+    /// As old as the read. `DraftOrder.arrive` knows what was saved since.
+    priv windows: Vec<chat.drafts.SavedWindow> = []
+    /// For a scope with an account: what was typed in the same place before there was one, in windows that
+    /// were closed. No window goes back there.
+    priv early: Vec<chat.drafts.SavedWindow> = []
+    /// Starts the request IDs of the window that gets these drafts. A window counts its requests
+    /// from 1 each time, and the server remembers IDs for good, so no two may share this.
+    pub session: str
+    /// The drafts can't be read. They are left alone and nothing new is saved over them.
+    pub unreadable: bool = false
+}
+
+/// What a disk would give, for a desk that is played without one.
+pub fn LoadedDrafts.played(
+    scope: DraftScope, windows: Vec<chat.drafts.SavedWindow>, early: Vec<chat.drafts.SavedWindow>, session: str
+) -> LoadedDrafts {
+    LoadedDrafts { scope: scope.clone(), windows: windows.clone(), early: early.clone(), session: session.clone() }
+}
+/// The same place before there was an account.
+pub fn DraftScope.without_account(s: DraftScope) -> DraftScope { DraftScope { account: .None, ..s.clone() } }
+
+/// The window's drafts as the model keeps them, in the place of `value`.
+pub fn LoadedDrafts.editor(l: LoadedDrafts, move value: chat.drafts.SavedWindow) -> chat.drafts.WindowDrafts {
+    chat.drafts.WindowDrafts.lasting(move value, l.session.clone())
+}
+
+/// Always has an answer, because the window takes no message until it comes.
+fn load_drafts(folder: str, scope: DraftScope) -> LoadedDrafts needs { std.sys.Fs, std.sys.Random, std.sys.Clock } {
+    // Without random bytes the time does: one task loads all drafts, one after the other.
+    let session = "${chat.connection.sync.fresh_id() ?? "blood-${std.sys.Clock.wall().ns}"}-"
+    match try read_drafts(folder, scope) {
+        .Ok(windows) => LoadedDrafts {
+            scope: scope.clone(), windows: [w.for_recovery() for w in windows], early: early_drafts(folder, scope)
+            session
+        }
+        .Err(_) => LoadedDrafts { scope: scope.clone(), session, unreadable: true }
+    }
+}
+
+/// A file that can't be read stays as it is, and the account's own drafts still open.
+priv fn early_drafts(folder: str, scope: DraftScope) -> Vec<chat.drafts.SavedWindow> needs { std.sys.Fs } {
+    if scope.account is .None { return [] }
+    match try read_drafts(folder, scope.without_account()) { .Ok(windows) => windows.clone(), .Err(_) => [] }
+}
+
+/// Replaces one window's drafts and keeps the others.
+fn save_draft(
+    folder: str
+    scope: DraftScope
+    window: chat.drafts.SavedWindow
+) needs { std.sys.Fs } fails { chat.connection.service.Failure } {
+    let windows = read_drafts(folder, scope)?
+    put(mut windows, window.for_recovery())
+    // An editor without text has nothing to come back to.
+    windows.retain { w => w.id == window.id || w.reopening_draft() is .Some(_) }
+    let archive = DraftArchive { version: DRAFT_VERSION, scope: scope.clone(), windows: move windows }
+    private_files.write(
+        folder, scope.file(), std.json.encode(archive)
+    ) ?? fail .Invalid("The draft can’t be saved.")
+}
+
+fn DraftScope.file(s: DraftScope) -> str { "${chat.connection.service.sha256_hex(std.json.encode(s))}.drafts" }
+
+/// Fails for a file that is damaged or made by another version, so that nobody writes over it.
+priv fn read_drafts(
+    folder: str
+    scope: DraftScope
+) -> Vec<chat.drafts.SavedWindow> needs { std.sys.Fs } fails { chat.connection.service.Failure } {
+    let path = std.path.join(folder, scope.file())
+    let text = (private_files.read(path, DRAFTS_LIMIT) ?? fail .Unreadable) ?? return []
+    let archive = std.json.decode<DraftArchive>(text) ?? fail .Unreadable
+    if archive.version != DRAFT_VERSION || archive.scope != scope { fail .Unreadable }
+    archive.windows
+}

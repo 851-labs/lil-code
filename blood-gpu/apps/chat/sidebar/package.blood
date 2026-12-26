@@ -1,0 +1,6 @@
+/// The lists that the sidebar shows, how they can be arranged, and the service that keeps them.
+Package {
+    name: "chat.sidebar"
+    caps: []
+    deps: [Dep { name: "core" }, Dep { name: "chat.ids" }, Dep { name: "wording" }, Dep { name: "chat.accounts" }]
+}

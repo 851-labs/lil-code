@@ -1,0 +1,8 @@
+/// Accounts, their providers and tools, and setting one up.
+Package {
+    name: "chat.accounts"
+    caps: []
+    deps: [
+        Dep { name: "core" }, Dep { name: "chat.ids" }
+    ]
+}

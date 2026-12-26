@@ -33,7 +33,7 @@ priv const COMMAND: str = "/"
 fn Quick.open(
     mut q: Quick, scope: Scope, root: str, move recent: Vec<str>, move commands: Vec<kit.PaletteAction>
     mut cmds: ui.Cmds<Msg>
-) needs { model.project.Service } {
+) needs { code.project.Service } {
     if q.root != root {
         q.root = root.clone()
         q.names = []
@@ -42,7 +42,7 @@ fn Quick.open(
     q.scope = scope
     q.recent = move recent
     q.commands = move commands
-    q.asked = if scope is .Commands || root.is_empty() { .None } else { .Some(model.project.Service.names()) }
+    q.asked = if scope is .Commands || root.is_empty() { .None } else { .Some(code.project.Service.names()) }
     let words = q.palette.typed()
     q.narrow(words)
     q.start(words, mut cmds)
@@ -78,10 +78,10 @@ priv fn Quick.narrow(mut q: Quick, words: str) {
     }
 }
 priv fn Quick.add(mut q: Quick, path: str, section: str) {
-    let name = model.project.name_of(path)
+    let name = code.project.name_of(path)
     q.few.push(kit.PaletteAction {
         id: path.clone(), symbol: icon_of(name), title: move name, section: section.clone()
-        hint: model.project.folder_of(path), keywords: path.clone()
+        hint: code.project.folder_of(path), keywords: path.clone()
     })
 }
 priv fn Quick.add_recent(mut q: Quick, section: str, most: u64) {
@@ -97,7 +97,7 @@ priv fn Quick.add_files(mut q: Quick, terms: Vec<str>, section: str) {
     let letters = std.text.join(terms, "")
     let before = [a.id.clone() for a in q.few]
     for (path, low) in q.names {
-        let name = low[low.len() - model.project.name_of(low).len()..low.len()]
+        let name = low[low.len() - code.project.name_of(low).len()..low.len()]
         let at: Option<u64> = if terms.all({ t => name.contains(t) }) { .Some(0) }
             else if terms.all({ t => low.contains(t) }) { .Some(1) }
             else if has_letters(name, letters) { .Some(2) } else { .None }

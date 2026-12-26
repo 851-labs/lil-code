@@ -1,0 +1,84 @@
+/// What every working layer of the decisions service has to do. The mock and the live layer both run it.
+namespace chat.decisions.samples
+
+/// What two turns wait for: an approval in the conversation "a", and a question with one field in "q".
+pub struct Asking { pub approval: chat.decisions.Approval, pub question: chat.decisions.Question }
+
+/// Answers both, and a few things that nobody asked. Compare what it returns with `DECIDING_STORY`. `rest` lets the
+/// layer work.
+pub fn deciding_story(asked: Asking, rest: || -> () from { rest }) -> Vec<str> needs { chat.decisions.Service } {
+    let (a, q) = (chat.ids.ThreadId.new("a"), chat.ids.ThreadId.new("q"))
+    let other = chat.decisions.Approval { details: "${asked.approval.details} ", ..asked.approval.clone() }
+    let question = asked.question.id.clone()
+    let replies: Vec<(chat.ids.ThreadId, chat.decisions.Reply)> = [
+        // Not a byte may differ from what waits, and it has to wait there.
+        (a.clone(), .Approval(chat.decisions.Decision { approval: other, allow: true }))
+        (q.clone(), .Approval(chat.decisions.Decision { approval: asked.approval.clone(), allow: true }))
+        (a.clone(), .Approval(chat.decisions.Decision { approval: asked.approval.clone(), allow: true }))
+        // Once is enough.
+        (a.clone(), .Approval(chat.decisions.Decision { approval: asked.approval.clone(), allow: false }))
+        (q.clone(), .Question { question: .new("another"), answers: [] })
+        (q.clone(), .Question { question: question.clone(), answers: ["Brief"] })
+        (q.clone(), .Question { question, answers: [] })
+    ]
+    let d = chat.decisions.Decisions.new()
+    let told: Vec<str> = []
+    for (thread, reply) in replies {
+        d.settle(thread, reply)
+        // The first one isn't heard yet, so nothing else is asked.
+        d.settle(thread, reply)
+        told.push(outcome_of(mut d) { => rest() })
+    }
+    told
+}
+priv fn outcome_of(
+    mut d: chat.decisions.Decisions, rest: || -> () from { rest }
+) -> str needs { chat.decisions.Service } {
+    for _ in 0..400 {
+        for heard in move chat.decisions.Service.take() {
+            return match d.hear(heard) {
+                .Some(.Settled) => "settled"
+                .Some(.Refused(why)) => "$why"
+                .None => "the answer to something else"
+            }
+        }
+        rest()
+    }
+    "no answer"
+}
+pub const DECIDING_STORY: [str; 7] = [
+    "Refusal.Changed", "Refusal.Changed", "settled", "Refusal.Changed", "Refusal.Changed", "settled", "Refusal.Changed"
+]
+
+test "the mock of decisions keeps the contract" {
+    let asked = Asking {
+        approval: chat.decisions.Approval { id: "one", action: "Run a command", folder: "/code", details: "make test" }
+        question: chat.decisions.Question {
+            id: .new("which")
+            fields: [chat.decisions.QuestionField {
+                text: "Which format?", options: [chat.decisions.QuestionOption { label: "Brief" }]
+            }]
+        }
+    }
+    let world = DecisionsWorld.new()
+    world.ask(.new("a"), .Approval(asked.approval.clone()))
+    world.ask(.new("q"), .Question(asked.question.clone()))
+    let held = std.sync.Mutex.new(move world)
+    let told = provide { DecisionsMock(held) } { deciding_story(asked) { => () } }
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert told == [s.clone() for s in DECIDING_STORY]
+}
+
+test "a window that moved on hears nothing about its last answer" {
+    let held = std.sync.Mutex.new(DecisionsWorld { refusal: .Some(.Denied) })
+    provide { DecisionsMock(held) } {
+        let (one, other) = (chat.decisions.Decisions.new(), chat.decisions.Decisions.new())
+        one.settle(.new("q"), .Question { question: .new("which"), answers: [] })
+        one.let_go()
+        other.settle(.new("q"), .Question { question: .new("which"), answers: [] })
+        let heard = chat.decisions.Service.take()
+        assert heard.len() == 2 && [one.hear(h) for h in heard] == [.None, .None]
+        assert [other.hear(h) for h in heard] == [.None, .Some(.Refused(.Denied))] && !other.waits()
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}

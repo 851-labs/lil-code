@@ -105,7 +105,7 @@ priv fn State.draw_sheet(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) 
     }
 }
 /// What is wrong with a file, over everything that comes from it.
-priv fn draw_trouble(f: model.settings.File, ignored: Vec<str>, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn draw_trouble(f: settings.File, ignored: Vec<str>, p: kit.Palette, mut v: ui.View<Msg>) {
     let fault = f.fault()
     if !fault.is_empty() {
         let c = kit.Callout {
@@ -132,7 +132,7 @@ priv fn mark(changed: bool, p: kit.Palette, mut v: ui.View<Msg>) {
     kit.ornament(mut v, "changed", ui.Rect.new(3.0, 10.0, 3.0, p.m.form_row - 20.0), look) { mut _v => }
 }
 priv fn State.draw_entry(
-    s: State, e: model.settings.Entry, first: bool, w: f32, p: kit.Palette, mut v: ui.View<Msg>
+    s: State, e: settings.Entry, first: bool, w: f32, p: kit.Palette, mut v: ui.View<Msg>
 ) {
     let scope = s.desk.scope
     let id = e.id.clone()

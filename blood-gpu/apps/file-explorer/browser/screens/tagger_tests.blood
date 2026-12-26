@@ -1,0 +1,96 @@
+/// Tags on files that are on no disk, as a person gives them.
+namespace file_explorer.browser.screens
+
+priv const TAGGED_IN: str = "/Home/sam/Documents"
+
+priv fn tags(d: kit.testing.Desk<Page, Told>, name: str) -> Vec<str> {
+    if d.page.disks[0].blocks[1].item("$TAGGED_IN/$name") is .Some(i) { [t.name.clone() for t in i.tags] } else { ["?"] }
+}
+priv fn edit(mut d: kit.testing.Desk<Page, Told>, names: [str]) {
+    d.page.disks[0].blocks[1].choose_files(["$TAGGED_IN/$n" for n in names], d.scene.now_ns)
+    d.frames(2)
+    run(mut d, 1, "tags")
+    d.frames(6)
+}
+
+test "tags are checked in a list, and closing it changes them all at once" {
+    let d = opened(.Icons)
+    edit(mut d, ["Lease.pdf", "Taxes"])
+    assert d.page.disks[0].blocks[1].tagger.is_open()
+    assert d.shows("Red, 1 of 2")
+    // The keys of the files are off.
+    d.key(.Backspace, ui.Mods { cmd: true })
+    assert has(d, "$TAGGED_IN/Taxes")
+    // The first makes them all have it, and the second takes it from all.
+    d.click("Red, 1 of 2")
+    d.frames(2)
+    d.kind("blue")
+    d.key(.Enter)
+    d.frames(2)
+    assert tags(d, "Taxes").is_empty()
+    d.key(.Escape)
+    d.frames(6)
+    assert !d.page.disks[0].blocks[1].tagger.is_open()
+    assert tags(d, "Lease.pdf") == ["Red", "Blue"] && tags(d, "Taxes") == ["Red", "Blue"]
+    run(mut d, 1, "undo")
+    assert tags(d, "Lease.pdf") == ["Red"] && tags(d, "Taxes").is_empty()
+    run(mut d, 1, "redo")
+    edit(mut d, ["Lease.pdf", "Taxes"])
+    d.click("Red, Current value")
+    d.key(.Escape)
+    d.frames(6)
+    assert tags(d, "Lease.pdf") == ["Blue"] && tags(d, "Taxes") == ["Blue"]
+}
+test "a name that no tag has makes a new one" {
+    let d = opened(.List)
+    edit(mut d, ["Taxes"])
+    d.kind("  Garden ")
+    d.frames(2)
+    d.key(.Enter)
+    d.frames(2)
+    d.key(.Escape)
+    d.frames(6)
+    assert tags(d, "Taxes") == ["Garden"]
+    // It is known now, also in other capitals.
+    edit(mut d, ["Lease.pdf"])
+    d.kind("garden")
+    d.frames(2)
+    assert !d.shows("New Tag “garden”")
+    d.key(.Enter)
+    d.key(.Escape)
+    d.frames(6)
+    assert tags(d, "Lease.pdf") == ["Red", "Garden"]
+}
+test "a list that closes as it was does nothing" {
+    let d = opened(.Icons)
+    edit(mut d, ["Lease.pdf"])
+    d.kind("green")
+    d.key(.Enter)
+    d.frames(2)
+    assert d.shows("Green, Current value")
+    d.key(.Enter)
+    d.key(.Escape)
+    d.frames(6)
+    assert !d.page.disks[0].blocks[1].can(.Undo) && tags(d, "Lease.pdf") == ["Red"]
+    // Without a file there is nothing to give a tag.
+    choose(mut d, 1, "")
+    run(mut d, 1, "tags")
+    assert !d.page.disks[0].blocks[1].tagger.is_open()
+}
+test "tags show as dots beside names, and a screen reader says them" {
+    for look in [file_explorer.views.Look.Icons, .Columns] {
+        let d = opened(look)
+        d.page.disks[0].world.change("$HOME/Movies") { mut t =>
+            t.item.tags = [file_explorer.browser.Tag { name: "Red", color: .Red }, file_explorer.browser.Tag { name: "Plain" }]
+        }
+        run(mut d, 0, "documents")
+        run(mut d, 0, "back")
+        d.frames(6)
+        let b: view State = d.page.disks[0].blocks[0]
+        let id = if look is .Icons { b.grid.cell_id("$HOME/Movies") } else { b.columns.row_id("$HOME/Movies") }
+        assert d.scene.a11y.speak(id ?? ui.Id.none()).contains("Red, Plain")
+        // Only the one with a color has a dot.
+        let .Some(i) = b.item("$HOME/Movies") else { assert false }
+        assert marks_of(i, kit.palette(true)).colors.len() == 1
+    }
+}

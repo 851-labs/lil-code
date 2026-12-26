@@ -1,2 +1,2 @@
-/// The names that every feature shares: the server's IDs, and tickets for answers.
-Package { name: "core" }
+/// The one name that the services of every app share: tickets for answers.
+Package { name: "core", caps: [] }

@@ -1,0 +1,6 @@
+/// The settings of an app: what can be set, what holds, and the service that keeps the files.
+Package {
+    name: "settings"
+    caps: []
+    deps: [Dep { name: "core" }]
+}

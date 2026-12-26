@@ -1,5 +1,0 @@
-/// Choosing files and folders, and opening links in other apps.
-Package {
-    name: "model.files"
-    deps: [Dep { name: "core" }]
-}

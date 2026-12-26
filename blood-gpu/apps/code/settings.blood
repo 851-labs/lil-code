@@ -4,8 +4,8 @@ namespace code
 priv const LOOK: str = "Appearance"
 priv const EDITOR: str = "Editor"
 priv const FILES: str = "Files"
-priv fn switch_of(id: str, group: str, title: str, words: str, usual: bool) -> model.settings.Entry {
-    model.settings.Entry {
+priv fn switch_of(id: str, group: str, title: str, words: str, usual: bool) -> settings.Entry {
+    settings.Entry {
         id: id.clone(), group: group.clone(), title: title.clone(), words: words.clone(), kind: .Switch
         usual: .On(usual)
     }
@@ -13,40 +13,40 @@ priv fn switch_of(id: str, group: str, title: str, words: str, usual: bool) -> m
 /// The first of the choices is the usual one.
 priv fn choice_of(
     id: str, group: str, title: str, words: str, picks: [(str, str)]
-) -> model.settings.Entry {
-    model.settings.Entry {
+) -> settings.Entry {
+    settings.Entry {
         id: id.clone(), group: group.clone(), title: title.clone(), words: words.clone()
-        kind: .Choice([model.settings.Pick.of(p.0, p.1) for p in picks]), usual: .Word(picks[0].0.clone())
+        kind: .Choice([settings.Pick.of(p.0, p.1) for p in picks]), usual: .Word(picks[0].0.clone())
     }
 }
-fn entries() -> Vec<model.settings.Entry> {
+fn entries() -> Vec<settings.Entry> {
     [
         choice_of(
             "window.appearance", LOOK, "Appearance", "Light, dark, or whichever the Mac has."
             [("system", "Like the Mac"), ("light", "Light"), ("dark", "Dark")]
         )
-        model.settings.Entry {
+        settings.Entry {
             id: "window.theme", group: LOOK, title: "Theme", words: "The style of the whole window."
-            kind: .Choice([model.settings.Pick.of(std.text.lower(t.name), t.name) for t in kit.THEMES])
+            kind: .Choice([settings.Pick.of(std.text.lower(t.name), t.name) for t in kit.THEMES])
             usual: .Word(std.text.lower(kit.THEMES[0].name))
         }
         choice_of(
             "window.sideBar", LOOK, "Sidebar", "The side of the window that has the explorer."
             [("right", "Right"), ("left", "Left")]
         )
-        model.settings.Entry {
+        settings.Entry {
             id: "editor.fontSize", group: EDITOR, title: "Font Size", words: "How large the letters of the text are."
-            kind: .Number(model.settings.Limits { least: 8.0, most: 40.0, unit: "pt" }), usual: .Number(13.0)
+            kind: .Number(settings.Limits { least: 8.0, most: 40.0, unit: "pt" }), usual: .Number(13.0)
         }
-        model.settings.Entry {
+        settings.Entry {
             id: "editor.lineHeight", group: EDITOR, title: "Line Height"
             words: "The height of a line, as a multiple of the font size."
-            kind: .Number(model.settings.Limits { least: 1.0, most: 3.0, step: 0.1 }), usual: .Number(1.5)
+            kind: .Number(settings.Limits { least: 1.0, most: 3.0, step: 0.1 }), usual: .Number(1.5)
             also: "spacing"
         }
-        model.settings.Entry {
+        settings.Entry {
             id: "editor.tabSize", group: EDITOR, title: "Tab Size", words: "How many columns a tab takes."
-            kind: .Number(model.settings.Limits { least: 1.0, most: 16.0 }), usual: .Number(4.0), also: "indent"
+            kind: .Number(settings.Limits { least: 1.0, most: 16.0 }), usual: .Number(4.0), also: "indent"
         }
         choice_of(
             "editor.indentation", EDITOR, "Indentation", "What the Tab key puts in."
@@ -71,10 +71,10 @@ fn entries() -> Vec<model.settings.Entry> {
             "files.autoSave", FILES, "Auto Save", "Saves edits without Command-S."
             [("off", "Off"), ("afterDelay", "After a Delay"), ("onFocusChange", "When the Window Loses Focus")]
         )
-        model.settings.Entry {
+        settings.Entry {
             id: "files.autoSaveDelay", group: FILES, title: "Auto Save Delay"
             words: "How long after the last edit Auto Save waits."
-            kind: .Number(model.settings.Limits { least: 0.5, most: 60.0, step: 0.5, unit: "s" }), usual: .Number(1.0)
+            kind: .Number(settings.Limits { least: 0.5, most: 60.0, step: 0.5, unit: "s" }), usual: .Number(1.0)
         }
         switch_of(
             "files.trimBlanks", FILES, "Trim Blanks", "Takes spaces and tabs from the ends of lines when a file is saved."
@@ -119,7 +119,7 @@ fn State.dress(mut s: State, i: u64) {
     s.project.files[i].vim = if vim { .Some(kit.vim.Session.new()) } else { .None }
 }
 /// Shows what is chosen now, everywhere.
-fn State.use_settings(mut s: State) needs { model.project.Service } {
+fn State.use_settings(mut s: State) needs { code.project.Service } {
     s.use_look()
     for i in 0..s.project.files.len() { s.dress(i) }
     let hidden = s.settings.is_on("explorer.hiddenFiles")
@@ -129,7 +129,7 @@ fn State.use_settings(mut s: State) needs { model.project.Service } {
     }
 }
 /// What was in the files before the app had a window.
-fn State.hear_first(mut s: State, heard: model.settings.Heard) {
+fn State.hear_first(mut s: State, heard: settings.Heard) {
     if s.settings.hear(heard) { s.use_look() }
     if s.keys.hear(heard) { s.use_keys() }
 }
@@ -151,8 +151,8 @@ priv fn State.use_look(mut s: State) {
 }
 /// A person chose something in the window or a menu. It counts more than the command line that the app began with.
 fn State.choose(
-    mut s: State, scope: model.settings.Scope, id: str, move to: Option<model.settings.Value>
-) needs { model.project.Service, model.settings.Service } {
+    mut s: State, scope: settings.Scope, id: str, move to: Option<settings.Value>
+) needs { code.project.Service, settings.Service } {
     if id == "window.appearance" { s.fixed.look = .None }
     if id == "window.theme" { s.fixed.theme = .None }
     s.settings.choose(scope, id, move to)
@@ -160,8 +160,8 @@ fn State.choose(
 }
 /// What the files with settings say. The keys of a command that nobody knows are left alone.
 fn State.hear_settings(
-    mut s: State, heard: model.settings.Heard, mut cmds: ui.Cmds<Msg>
-) needs { model.project.Service, model.settings.Service } {
+    mut s: State, heard: settings.Heard, mut cmds: ui.Cmds<Msg>
+) needs { code.project.Service, settings.Service } {
     if s.settings.hear(heard) { s.use_settings() }
     if s.keys.hear(heard) { s.use_keys() }
     s.hear_own(heard, mut cmds)
@@ -178,7 +178,7 @@ fn State.use_keys(mut s: State) {
 }
 
 /// Saves what Auto Save may: not a file that another program changed or deleted.
-fn State.save_all(mut s: State) needs { model.project.Service, model.settings.Service } {
+fn State.save_all(mut s: State) needs { code.project.Service, settings.Service } {
     if s.is_moving() { return }
     for i in 0..s.project.files.len() {
         let f: view File = s.project.files[i]

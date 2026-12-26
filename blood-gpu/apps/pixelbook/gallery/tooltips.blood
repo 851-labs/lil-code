@@ -3,7 +3,7 @@ namespace pixelbook
 
 const RESET_TIP: str = "Reset example"
 
-fn sidebar_tip() -> str { client.shortcuts.Shortcut.Sidebar.tip("Toggle sidebar") }
+fn sidebar_tip() -> str { chat.shortcuts.Shortcut.Sidebar.tip("Toggle sidebar") }
 
 /// Says what the pointer is over. The parts are found by the keys they are drawn with.
 fn tooltips(s: State, a: Spots, mut v: ui.View<Msg>) {
@@ -14,14 +14,14 @@ fn tooltips(s: State, a: Spots, mut v: ui.View<Msg>) {
     if s.page.story.has_contents() {
         all.push((
             kit.glass_id(bar.child("inspector").child("at").child("button")),
-            client.shortcuts.Shortcut.Inspector.tip(s.contents_action())
+            chat.shortcuts.Shortcut.Inspector.tip(s.contents_action())
         ))
     }
     if a.left >= 0.5 { all.push((window.child("side edge").child("at").child("grip"), kit.panes.Edge.Leading.tip())) }
     if a.right >= 0.5 { all.push((window.child("info edge").child("at").child("grip"), kit.panes.Edge.Trailing.tip())) }
     for (id, words) in s.toc.tips(v.now_ns) { all.push((id, words.clone())) }
     let find = side_id().child("over").child("search").child("at").child("find")
-    let around: Vec<(ui.Id, str)> = [(find, client.shortcuts.Shortcut.Find.tip("Find a component"))]
+    let around: Vec<(ui.Id, str)> = [(find, chat.shortcuts.Shortcut.Find.tip("Find a component"))]
     s.page.tips(mut all, mut around)
 
     let gone = !s.tips.owner().is_none()

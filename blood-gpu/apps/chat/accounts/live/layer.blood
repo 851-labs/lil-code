@@ -1,0 +1,135 @@
+/// The accounts service with a server behind it. It turns calls into jobs, and what comes of those into the app's own
+/// events. Provide it on the thread that has the link:
+///
+///     let held = std.sync.Mutex.new(chat.accounts.live.AccountsLink.new(link, line))
+///     provide { chat.accounts.live.Accounts(held) } { .. }
+namespace chat.accounts.live
+
+pub struct AccountsLink {
+    /// Shows in its next snapshot what was set up here.
+    priv link: chat.connection.link.Link
+    priv line: Line
+    priv made: u64 = 0
+    /// The server's instance that the last failure let the person stop.
+    priv stop: Option<str> = .None
+    /// Whose tool the running sign-in is.
+    priv signing_in: chat.accounts.LocalProvider = chat.accounts.LocalProvider.Codex
+}
+pub fn AccountsLink.new(
+    link: chat.connection.link.Link, line: Line
+) -> AccountsLink {
+    AccountsLink { link, line: line.clone() }
+}
+
+priv fn AccountsLink.ticket(mut a: AccountsLink) -> core.Ticket {
+    a.made += 1
+    core.Ticket.new(a.made)
+}
+priv fn AccountsLink.arrange(mut a: AccountsLink, move job: SetupJob) -> core.Ticket {
+    let ticket = a.ticket()
+    a.stop = .None
+    a.line.arrange(.Form, ticket, move job)
+    ticket
+}
+
+pub layer Accounts(held: view Mutex<AccountsLink>): chat.accounts.Service {
+    fn survey() -> core.Ticket { held.with { mut a => a.arrange(.Survey) } }
+    fn find_tool(provider: chat.accounts.LocalProvider) -> core.Ticket {
+        held.with { mut a => a.arrange(.Detect(provider)) }
+    }
+    fn sign_in(choice: chat.accounts.AccountChoice) -> core.Ticket {
+        held.with { mut a =>
+            let ticket = a.ticket()
+            a.signing_in = choice.provider
+            a.line.sign_in(.Form, ticket, choice.provider, .Some(choice.executable.clone()))
+            ticket
+        }
+    }
+    fn cancel_sign_in(ticket: core.Ticket) {
+        held.with { mut a => a.line.cancel_sign_in(.Form, ticket) }
+    }
+    fn load_keys(provider: chat.accounts.LocalProvider, tools: Vec<chat.accounts.ToolPath>) -> core.Ticket {
+        held.with { mut a => a.arrange(.LoadKeys { provider, tools: tools.clone() }) }
+    }
+    fn name_key(provider: chat.accounts.LocalProvider, tools: Vec<chat.accounts.ToolPath>) -> core.Ticket {
+        held.with { mut a => a.arrange(.NameKey { provider, tools: tools.clone() }) }
+    }
+    fn save_key(
+        provider: chat.accounts.LocalProvider, tools: Vec<chat.accounts.ToolPath>, name: str, key: str
+    ) -> core.Ticket {
+        held.with { mut a =>
+            a.arrange(.SaveKey { provider, tools: tools.clone(), name: name.clone(), key: key.clone() })
+        }
+    }
+    fn connect(choice: chat.accounts.AccountChoice) -> core.Ticket {
+        held.with { mut a => a.arrange(.Connect(choice.clone())) }
+    }
+    fn stop_server(tools: Vec<chat.accounts.ToolPath>) -> core.Ticket {
+        held.with { mut a =>
+            // Without an instance that may be stopped, the server finds that it isn't this one.
+            let instance = a.stop.clone() ?? ""
+            a.arrange(.StopServer { instance, tools: tools.clone() })
+        }
+    }
+    fn take() -> Vec<chat.accounts.Heard> { held.with { mut a => a.take() } }
+}
+
+priv fn AccountsLink.take(mut a: AccountsLink) -> Vec<chat.accounts.Heard> {
+    let out: Vec<chat.accounts.Heard> = []
+    for heard in move a.line.take(.Form) {
+        let event: chat.accounts.Event = match heard.news {
+            .Setup(answer) => a.event(answer)
+            .SignIn(end) => .SignInEnded(sign_in_result(end, a.signing_in))
+        }
+        out.push(chat.accounts.Heard { ticket: heard.ticket, event: move event })
+    }
+    out
+}
+fn AccountsLink.event(mut a: AccountsLink, answer: SetupAnswer) -> chat.accounts.Event {
+    match answer {
+        .Survey { tools, choice, readable } => .Surveyed(chat.accounts.Survey {
+            tools: tools.clone(), choice: choice.clone(), readable
+        })
+        .Found { path, .. } => .Found(path.clone())
+        .Keys(accounts) => .Keys(accounts.clone())
+        .KeyName(name) => .KeyNamed(name.clone())
+        .Connected(account) => {
+            a.link.connect()
+            .Connected(account.clone())
+        }
+        .Stopped => {
+            a.link.refresh()
+            .Stopped
+        }
+        .Failed { failure, stop } => {
+            a.stop = stop.clone()
+            setup_failed(failure, a.stop is .Some(_))
+        }
+    }
+}
+priv fn sign_in_result(
+    end: SignInEnd, provider: chat.accounts.LocalProvider
+) -> chat.accounts.SignInResult {
+    match end {
+        .SignedIn => .SignedIn
+        .Cancelled => .Cancelled
+        .MissingTool => .MissingTool(chat.connection.service.setup(.MissingTool(provider)).message())
+        .Failed => .Failed
+    }
+}
+/// What went wrong, in words for the form, and what can be done about it there.
+priv fn setup_failed(f: chat.connection.service.Failure, can_stop: bool) -> chat.accounts.Event {
+    if can_stop {
+        return .Failed(chat.accounts.SetupError { message: f.setup_message(), remedy: .StopServer })
+    }
+    match f {
+        .Setup(.SignInRequired(_)) => .SignInRequired
+        .Setup(.MissingTool(_)) => .Failed(chat.accounts.SetupError { message: f.message(), remedy: .ChooseTool })
+        .Setup(.OldServer) | .Service(.Configuration) => .Failed(chat.accounts.SetupError {
+            message: "Miso can’t verify this server for an idle stop. Ask its owner to stop it, then retry."
+        })
+        .Rejected { .. } | .Offline | .Unconfirmed | .Unreadable | .Unsupported { .. } | .NotPermitted { .. }
+        | .Missing { .. } | .Superseded | .Setup(_) | .Service(_) | .Invalid(_) =>
+            .Failed(chat.accounts.SetupError { message: f.setup_message() })
+    }
+}

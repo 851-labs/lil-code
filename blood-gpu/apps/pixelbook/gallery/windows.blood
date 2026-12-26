@@ -27,7 +27,7 @@ fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
     }
     for k in s.desks.all {
         if !k.open { continue }
-        sh.window(.Settings(k.key), "Settings", client.settings.window(s.look), .Settings(k.key, .Close))
+        sh.window(.Settings(k.key), "Settings", chat.settings.screens.window(s.look), .Settings(k.key, .Close))
         sh.on_open(.Settings(k.key, .Starts))
         sh.on_key(.Front(.Settings(k.key)))
         sh.raised(k.asked)

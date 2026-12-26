@@ -1,0 +1,2 @@
+/// What a turn asks of the person, their answer, and the service that brings it to the server.
+Package { name: "chat.decisions", caps: [], deps: [Dep { name: "core" }, Dep { name: "chat.ids" }, Dep { name: "wording" }] }

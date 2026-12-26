@@ -1,9 +1,0 @@
-/// The unsent messages of all windows on disk, and the one task that reads and writes them.
-Package {
-    name: "live.drafts"
-    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
-    deps: [
-        Dep { name: "connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
-        Dep { name: "core" }, Dep { name: "model.drafts" }
-    ]
-}

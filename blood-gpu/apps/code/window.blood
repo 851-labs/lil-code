@@ -37,7 +37,7 @@ fn draw_window(id: WinId, s: State, mut v: ui.View<Msg>) {
 fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
     let pr: view Project = s.project
     let title = if !s.has_project() { "Miso Code" } else if pr.shown.is_empty() { pr.name.clone() } else {
-        "${model.project.name_of(pr.shown)} — ${pr.name}"
+        "${code.project.name_of(pr.shown)} — ${pr.name}"
     }
     let spec = replay.window.spec("Miso Code", s.tools.unseen.size ?? ui.Size { w: WIDE, h: HIGH }, s.look)
     spec.faces = kit.theme_faces()
@@ -193,7 +193,7 @@ fn Project.steps(pr: Project) -> Vec<kit.bars.Step> {
     }
     let path = ""
     for part in pr.shown.split("/") {
-        path = model.project.join(path, part)
+        path = code.project.join(path, part)
         let symbol = if path == pr.shown { icon_of(part) } else { kit.Symbol.None }
         out.push(kit.bars.Step { id: path.clone(), title: part.clone(), symbol })
     }
@@ -259,7 +259,7 @@ priv fn Project.draw_stage(
 
 /// Nothing while the wait is short.
 fn State.slow_words(s: State) -> str {
-    match s.opening { .Some(o) => if o.slow { "Opening “${model.project.name_of(o.root)}”…" } else { "" }, .None => "" }
+    match s.opening { .Some(o) => if o.slow { "Opening “${code.project.name_of(o.root)}”…" } else { "" }, .None => "" }
 }
 /// A bar over the text: what happened, and what can be done about it.
 struct News { words: str, acts: Vec<(str, Msg)> = [], tone: kit.Tone = .Warning }

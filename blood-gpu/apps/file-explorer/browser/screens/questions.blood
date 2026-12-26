@@ -1,0 +1,188 @@
+/// What the person has to decide while files are copied and moved, and how far that is.
+namespace file_explorer.browser.screens
+
+pub enum QuestionMsg { Choose(file_explorer.browser.Choice), All(bool), Dialog(kit.DialogMsg) }
+
+/// Something is in the way of a job, which waits.
+struct Question { job: core.Ticket, about: file_explorer.browser.Conflict }
+/// One question at a time. The rest wait behind it.
+pub struct Questions {
+    priv modal: kit.Modal = kit.Modal.new()
+    priv waiting: Vec<Question> = []
+    /// Until something else is chosen nothing goes away.
+    priv choice: file_explorer.browser.Choice = .KeepBoth
+    priv all: bool = false
+}
+pub fn Questions.new() -> Questions { Questions {} }
+fn Questions.is_open(q: Questions) -> bool { q.modal.is_open() }
+fn Questions.ask(mut q: Questions, job: core.Ticket, about: file_explorer.browser.Conflict) {
+    q.waiting.push(Question { job, about: about.clone() })
+    if !q.is_open() { q.next() }
+}
+priv fn Questions.next(mut q: Questions) {
+    if q.waiting.is_empty() { return }
+    q.choice = .KeepBoth
+    q.all = false
+    q.modal.open()
+}
+/// A job ended, so nothing of it waits.
+fn Questions.forget(mut q: Questions, job: core.Ticket, mut cmds: ui.Cmds<Msg>) {
+    let was_shown = !q.waiting.is_empty() && q.waiting[0].job == job
+    q.waiting.retain({ one => one.job != job })
+    if was_shown {
+        q.modal.close(mut cmds)
+        q.next()
+    }
+}
+fn State.answer_question(mut s: State, msg: QuestionMsg, mut cmds: ui.Cmds<Msg>) needs { file_explorer.browser.Jobs } {
+    match msg {
+        .Choose(choice) => s.questions.choice = choice
+        .All(all) => s.questions.all = all
+        .Dialog(m) => {
+            let .Some(answer) = s.questions.modal.on(m, mut cmds) else { return }
+            let .Some(q) = s.questions.waiting.try_remove(0) else { return }
+            if answer is .Confirm {
+                let choice = s.questions.choice
+                // A box that went away with another choice says nothing.
+                let all = s.questions.all && !same_words(q.about, choice).is_empty()
+                file_explorer.browser.Jobs.settle(q.job, choice, all)
+            } else { file_explorer.browser.Jobs.settle(q.job, .Stop, false) }
+            s.questions.next()
+        }
+    }
+}
+
+priv fn choices(c: file_explorer.browser.Conflict) -> Vec<file_explorer.browser.Choice> {
+    let out: Vec<file_explorer.browser.Choice> = [.KeepBoth, .Replace]
+    if c.merges { out.push(.Merge) }
+    // Others may wait that aren't of its kind, and Stop would leave them too.
+    out.push(.Skip)
+    out
+}
+/// What "Do the same" goes for, or nothing if there is nothing else of the kind. Folders inside of folders that become
+/// one aren't known yet, so they are asked about before they are counted.
+priv fn same_words(c: file_explorer.browser.Conflict, choice: file_explorer.browser.Choice) -> str {
+    let kind = file_explorer.browser.Meeting.between(c.coming, c.there)
+    if kind is .Mixed { return "" }
+    let merging = kind is .Folders && choice is .Merge
+    if c.more == 0 { return if merging { "Merge the folders inside too" } else { "" } }
+    let what = match (kind is .Folders, c.more) {
+        (true, 1) => "folder", (true, _) => "${grouped(c.more)} folders", (false, 1) => "file"
+        (false, _) => "${grouped(c.more)} files"
+    }
+    "Do the same with the next $what${if merging { ", and the folders inside" } else { "" }}"
+}
+priv fn choice_words(c: file_explorer.browser.Choice) -> (str, str) {
+    match c {
+        .KeepBoth => ("Keep Both", "The new one gets a name of its own.")
+        .Replace => ("Replace", "The one that is here goes to the Trash.")
+        .Merge => ("Merge", "One folder gets what is in both.")
+        .Skip => ("Skip", "The new one stays where it is."), .Stop => ("Stop", "")
+    }
+}
+/// "Here: 12 KB, changed Yesterday at 12:05".
+priv fn about_words(term: str, i: file_explorer.browser.Item, clock: file_explorer.browser.Clock) -> str {
+    let size = if i.size is .Some(n) { "${size_words(n)}, " } else { "" }
+    "$term: ${size}changed ${date_words(i.times.modified, clock)}"
+}
+
+fn State.draw_question(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let q: view Questions = s.questions
+    if q.waiting.is_empty() { return }
+    let c: view file_explorer.browser.Conflict = q.waiting[0].about
+    let place = file_explorer.browser.typed(
+        file_explorer.browser.name_of(file_explorer.browser.folder_of(c.there.path))
+    )
+    let o = kit.Dialog {
+        title: "“${c.there.title}” is already in “$place”."
+        text: "${about_words("Here", c.there, s.clock)}\n${about_words("New", c.coming, s.clock)}"
+        confirm: choice_words(q.choice).0, cancel: "Stop", danger: q.choice is .Replace, place: .Top, w: 460.0
+        focus: ["choice"]
+    }
+    kit.dialog(mut v, "question", q.modal, o, p, |m: kit.DialogMsg| -> Msg { .Question(.Dialog(m)) }) { mut v, w =>
+        let all = choices(c)
+        let at = all.find_index({ one => one == q.choice }) ?? 0
+        kit.segmented(
+            mut v, "choice", "What to do", kit.titled(["${choice_words(one).0}" for one in all]), [at]
+            kit.Segmented { equal: true, w }, p
+        ) { i => .Question(.Choose(all[i])) }
+        let quiet = v.style(ui.Style { font: p.font(.Body), color: .Some(p.secondary) })
+        v.spacer("gap", .Fill, .Fixed(kit.SPACE_S))
+        v.text_box("means", choice_words(q.choice).1, .Fill, .Hug, quiet)
+        let label = same_words(c, q.choice)
+        if !label.is_empty() {
+            v.spacer("more gap", .Fill, .Fixed(kit.SPACE_M))
+            kit.checkbox(
+                mut v, "all", label, if q.all { .On } else { .Off }, kit.Labeled {}, p, .Question(.All(!q.all))
+            )
+        }
+    }
+}
+
+// How far the jobs are
+
+/// Most are done before anybody could read about them.
+priv const LATE_MS: i64 = 500
+priv const JOB: f32 = 46.0
+priv const JOBS_MOST: u64 = 3
+
+/// Every job is seen by the first draw after it began.
+fn State.see_jobs(s: State, mut v: ui.View<Msg>) {
+    if s.jobs.any({ j => j.since is .None }) { v.tell(.JobsSeen) }
+}
+fn State.time_jobs(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let new = false
+    for i in 0..s.jobs.len() {
+        if s.jobs[i].since is .Some(_) { continue }
+        s.jobs[i].since = .Some(cmds.now())
+        new = true
+    }
+    if new { cmds.after(std.time.millis(LATE_MS), .JobsLate) }
+}
+fn State.show_late(mut s: State, now: u64) {
+    for i in 0..s.jobs.len() {
+        if s.jobs[i].since is .Some(t) && now + 50_000_000 >= t + LATE_MS.to_u64() * 1_000_000 { s.jobs[i].late = true }
+    }
+}
+fn State.jobs_height(s: State) -> f32 {
+    std.num.min(s.jobs.filter({ j => j.late }).len(), JOBS_MOST).to_f32() * JOB
+}
+/// "3 of 12, 1.2 MB of 5 MB".
+fn Job.words(j: Job) -> str {
+    let p: view file_explorer.browser.Progress = j.progress
+    let words = if p.of_items > 1 { "${grouped(p.items)} of ${grouped(p.of_items)}" } else { "" }
+    if p.of_bytes == 0 { return words }
+    let bytes = "${size_words(p.bytes)} of ${size_words(p.of_bytes)}"
+    if words.is_empty() { bytes } else { "$words, $bytes" }
+}
+fn State.draw_jobs(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let y: f32 = 0.0
+    for i in 0..s.jobs.len() {
+        let j: view Job = s.jobs[i]
+        if !j.late || y >= JOB * JOBS_MOST.to_f32() { continue }
+        kit.place(mut v, "job $i", ui.Rect.new(0.0, y, w, JOB)) { mut v => draw_job(j, w, p, mut v) }
+        y += JOB
+    }
+}
+priv fn draw_job(j: Job, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.stack("rule", ui.Box { w: .Fixed(w), h: .Fixed(1.0) }) { mut v => rule(mut v, w, p) }
+    let b = kit.Button { size: .Small }
+    let stop = kit.button_width(mut v, "Stop", b, p.m)
+    let room = std.num.max(1.0, w - stop - 36.0)
+    let line = p.line(.Subheadline)
+    let font = p.font(.Subheadline)
+    let far = j.words()
+    let wide = std.num.min(v.measure_text(far, font) + 1.0, room / 2.0)
+    let title = kit.shorten(mut v, j.title, font, room - wide - 12.0, .Middle)
+    kit.place_text(mut v, "title", title, ui.Rect.new(12.0, 8.0, room - wide - 12.0, line), font, p.label)
+    kit.place_text(mut v, "far", far, ui.Rect.new(12.0 + room - wide, 8.0, wide, line), font, p.secondary)
+    let of = j.progress.of_bytes
+    let share: Option<f32> = if of > 0 { .Some(j.progress.bytes.to_f32() / of.to_f32()) } else { .None }
+    kit.place(mut v, "bar", ui.Rect.new(12.0, 12.0 + line, room, 8.0)) { mut v =>
+        kit.progress(mut v, "progress", j.title, share, kit.Progress { w: room }, p)
+    }
+    let h = p.height(.Small)
+    kit.place(mut v, "end", ui.Rect.new(w - 12.0 - stop, (JOB - h) / 2.0, stop, h)) { mut v =>
+        kit.button(mut v, "stop", "Stop", b, p, .StopJob(j.ticket))
+    }
+}

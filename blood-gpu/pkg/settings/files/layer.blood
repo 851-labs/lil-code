@@ -1,0 +1,51 @@
+/// The settings service with the disk behind it. Provide it on the thread that has the windows:
+///
+///     let (line, way) = settings.files.line()
+///     let held = std.sync.Mutex.new(settings.files.SettingsLink.new(line))
+///     provide { settings.files.Settings(held) } { .. }
+///
+/// `settings.files.serve(way, folder)` runs in the background meanwhile, with the app's own folder.
+/// `line.close(move way)` ends it.
+namespace settings.files
+
+priv enum Job {
+    Follow(str), Change(settings.Place, Vec<settings.Change>)
+    Write { place: settings.Place, text: str, was: str }
+    /// The app quits: says when everything before this is done.
+    Settle { round: u64 }
+}
+pub struct Asked { priv ticket: core.Ticket, priv job: Job }
+
+pub fn line() -> (
+    worker.Line<Asked, settings.Heard>
+    std.sync.Channel<worker.Far<Asked, settings.Heard>>
+) { worker.line<Asked, settings.Heard>() }
+
+pub struct SettingsLink {
+    priv line: worker.Line<Asked, settings.Heard>
+    priv made: u64 = 0
+}
+pub fn SettingsLink.new(line: worker.Line<Asked, settings.Heard>) -> SettingsLink {
+    SettingsLink { line: line.clone() }
+}
+priv fn SettingsLink.ask(mut a: SettingsLink, move job: Job) -> core.Ticket {
+    a.made += 1
+    let ticket = core.Ticket.new(a.made)
+    a.line.send(Asked { ticket, job: move job })
+    ticket
+}
+/// Waits until every change so far is saved, but not after `until`, in the clock's milliseconds.
+pub fn SettingsLink.settle(a: SettingsLink, until: u64) -> bool needs { std.sys.Clock } {
+    a.line.settle(until, { round => Asked { ticket: .new(0), job: .Settle { round } } })
+}
+
+pub layer Settings(held: view Mutex<SettingsLink>): settings.Service {
+    fn follow(project: str) { let _ = held.with { mut a => a.ask(.Follow(project.clone())) } }
+    fn change(place: settings.Place, changes: Vec<settings.Change>) -> core.Ticket {
+        held.with { mut a => a.ask(.Change(place.clone(), changes.clone())) }
+    }
+    fn write(place: settings.Place, text: str, was: str) -> core.Ticket {
+        held.with { mut a => a.ask(.Write { place: place.clone(), text: text.clone(), was: was.clone() }) }
+    }
+    fn take() -> Vec<settings.Heard> { held.with { mut a => a.line.take() } }
+}

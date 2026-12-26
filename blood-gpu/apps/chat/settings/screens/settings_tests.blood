@@ -1,0 +1,243 @@
+/// The settings, driven with the clicks and keys a person makes.
+namespace chat.settings.screens
+
+struct Page {
+    work: Owned
+    s: Settings
+    servers: chat.server.samples.ServerWorld
+    changes: u64 = 0
+}
+impl ui.App<Msg> for Page {
+    fn draw(s: Page, mut v: ui.View<Msg>) {
+        v.stack("window", ui.Box { h: .Fill }) { mut v => s.s.draw(
+            s.work.app, s.work.chosen, s.work.keeper.kept.problem, kit.palette(false)
+            ui.Size { w: 820.0, h: 540.0 }, mut v
+        ) }
+    }
+    fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        let held = std.sync.Mutex.new(std.mem.replace(mut s.servers, .both_macs()))
+        let out = provide { chat.server.samples.ServerMock(held) } {
+            s.s.on(msg.clone(), s.work.app, s.work.chosen, mut cmds)
+        }
+        s.servers = std.sync.Mutex.into_inner(move held)
+        if out is .Prefer(_) { s.changes += 1 }
+        carry_out(mut s.work, move out)
+    }
+}
+/// What the owner of a settings window keeps for it.
+struct Owned {
+    app: chat.window.App
+    chosen: chat.settings.Preferences = chat.settings.Preferences {}
+    keeper: chat.settings.samples.Keeper
+    changes: u64 = 0
+}
+fn work() -> Owned { Owned { app: chat.window.App.sample(chat.window.samples.MockClient {}), keeper: .new() } }
+fn Owned.prefer(mut o: Owned, to: chat.settings.Preferences) {
+    o.chosen = o.keeper.save(to)
+    o.changes += 1
+}
+fn Owned.perform(mut o: Owned, move action: chat.window.Action) {
+    let _ = o.app.perform(move action)
+    o.changes += 1
+}
+/// Does what the owner of a settings window does, without its servers.
+fn carry_out(mut work: Owned, move out: Out) {
+    match move out {
+        .Do(action) => work.perform(move action)
+        .Prefer(to) => work.prefer(to)
+        .Close | .Nothing => ()
+    }
+}
+fn desk() -> kit.testing.Desk<Page, Msg> {
+    let held = std.sync.Mutex.new(chat.server.samples.ServerWorld.both_macs())
+    let s = provide { chat.server.samples.ServerMock(held) } { Settings.open(.Mac) }
+    let servers = std.sync.Mutex.into_inner(move held)
+    kit.testing.Desk.open(820.0, 540.0, Page { work: work(), s: move s, servers: move servers })
+}
+
+/// With the shortcut that VoiceOver adds. The page of shortcuts has rows with the same names.
+const BACK: str = "Back\u{1F}⌘["
+const FORWARD: str = "Forward\u{1F}⌘]"
+
+test "the sidebar changes the section, and the history goes back and forward" {
+    let d = desk()
+    d.click(BACK)
+    assert d.page.s.section() == Section.General
+    d.click("Accounts")
+    d.click("Shortcuts")
+    assert d.page.s.section() == Section.Shortcuts
+    d.click(BACK)
+    assert d.page.s.section() == Section.Accounts && d.page.s.list.selected() == .Some("Accounts")
+    d.click(BACK)
+    d.click(FORWARD)
+    assert d.page.s.section() == Section.Accounts
+    // Another way from here drops what was ahead.
+    d.click("General")
+    d.click(FORWARD)
+    assert d.page.s.section() == Section.General && d.page.s.trail.len() == 3
+}
+
+test "the switches change the preferences" {
+    let d = desk()
+    d.press("Animate sidebar and inspector")
+    assert !d.page.work.chosen.animations && d.page.changes == 1
+    d.press("Show thread timestamps")
+    assert !d.page.work.chosen.timestamps && d.page.changes == 2
+    d.press("Animate sidebar and inspector")
+    assert d.page.work.chosen == chat.settings.Preferences { timestamps: false }
+}
+
+test "a change that couldn’t be saved goes back, and the form says so" {
+    let d = desk()
+    d.page.work.keeper.world.refuses = .Some(.NotSaved)
+    d.press("Show thread timestamps")
+    d.frames(2)
+    assert d.page.work.chosen.timestamps && d.scene.place_named("settings.json couldn’t be saved.") is .Some(_)
+}
+
+test "the list of sections slides as the preferences have it" {
+    let d = desk()
+    d.page.work.prefer(chat.settings.Preferences { animations: false })
+    d.click("Shortcuts")
+    assert d.page.s.list.still
+}
+
+test "the account's button opens Accounts on the Mac of the draft" {
+    let d = desk()
+    d.page.work.perform(.Choose(.Host(.Mini)))
+    d.frames(2)
+    d.click("Manage Work in Accounts")
+    assert d.page.s.section() == Section.Accounts && d.page.s.accounts.host == chat.accounts.Host.Mini
+    assert d.page.changes == 0
+}
+
+test "an account with a very long name leaves the title of its row alone" {
+    let d = desk()
+    let long = "An account of the whole team, whose name somebody made much too long"
+    let id = d.page.work.app.draft().identity.account_id.clone()
+    for account in mut d.page.work.app.accounts { if id == .Some(account.id.clone()) { account.name = long.clone() } }
+    d.redraw()
+    d.frames(2)
+    let (title, button) = (d.place("Account"), d.place("Manage $long in Accounts"))
+    assert title.h <= 17.0 && title.w > 60.0 && title.x + title.w <= button.x
+    d.click("Manage $long in Accounts")
+    assert d.page.s.section() == Section.Accounts
+}
+
+test "the keyboard goes to the sidebar when its control leaves with the page" {
+    let d = desk()
+    d.click("General")
+    let list = d.page.s.list.focus_id()
+    assert d.scene.focused() == list
+    for _ in 0..8 { if !d.page.s.inside { d.key(.Tab) } }
+    assert d.page.s.inside && d.scene.focused() != list
+    d.click("Accounts")
+    assert d.scene.focused() == list && !d.page.s.inside
+}
+
+test "the list names every shortcut of the app" {
+    let d = desk()
+    d.click("Shortcuts")
+    for s in chat.shortcuts.Shortcut.values() { assert d.scene.place_named(s.title()) is .Some(_) }
+}
+
+/// An owner with the window open.
+struct Owner {
+    desk: Presenter, work: Owned, servers: chat.server.samples.ServerWorld, outs: Vec<Out> = []
+}
+fn Owner.new() -> Owner {
+    let held = std.sync.Mutex.new(chat.server.samples.ServerWorld.both_macs())
+    let desk = provide { chat.server.samples.ServerMock(held) } { Presenter.open(.Mac) }
+    Owner { desk: move desk, work: work(), servers: std.sync.Mutex.into_inner(move held) }
+}
+fn window_of(o: Owner, mut v: ui.View<Msg>) {
+    o.desk.draw(o.work.app, o.work.chosen, o.work.keeper.kept.problem, mut v)
+}
+fn heard(mut o: Owner, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let held = std.sync.Mutex.new(std.mem.replace(mut o.servers, .both_macs()))
+    let out = provide { chat.server.samples.ServerMock(held) } { o.desk.on(move m, o.work.app, o.work.chosen, mut c) }
+    o.servers = std.sync.Mutex.into_inner(move held)
+    if !(out is .Nothing) { o.outs.push(move out) }
+    move c
+}
+fn Owner.frame(mut o: Owner, mut w: ui.Scene<Msg>) {
+    for _ in 0..3 {
+        let _ = w.step_with(o, mut ui.FakeShell {}, ui.OutlineText {}, window_of)
+        if o.desk.next() is .Some(m) { ui.dispatch_with(mut w, mut o, move m, window_of, heard) }
+        w.input_with(mut o, .Tick { now_ns: w.now_ns + 16_000_000 }, window_of, heard)
+    }
+}
+/// Opens a window.
+fn Owner.opens(mut o: Owner) -> ui.Scene<Msg> {
+    let w = ui.Scene.new<Msg>(900.0, 612.0)
+    ui.dispatch_with(mut w, mut o, .Starts, window_of, heard)
+    o.frame(mut w)
+    move w
+}
+fn press(mut o: Owner, mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) -> Section {
+    w.input_with(mut o, .Key { key, mods }, window_of, heard)
+    o.frame(mut w)
+    o.desk.settings.section()
+}
+/// Tabs to the control called `name` and presses Space.
+fn choose(mut o: Owner, mut w: ui.Scene<Msg>, name: str) {
+    for _ in 0..60 {
+        let there = w.a11y.speak(w.focused()).starts_with(name)
+        let _ = press(mut o, mut w, if there { .Space } else { .Tab }, ui.Mods {})
+        if there { return }
+    }
+    assert false
+}
+fn Owner.carry_out_all(mut o: Owner) {
+    for out in move std.mem.replace(mut o.outs, []) { carry_out(mut o.work, move out) }
+}
+
+test "a window of its own has keys for the sections, the history and closing" {
+    let o = Owner.new()
+    let w = o.opens()
+    let (cmd, ctrl) = (ui.Mods { cmd: true }, ui.Mods { ctrl: true })
+    assert press(mut o, mut w, .Char { ch: '2' }, cmd) == Section.Accounts
+    assert press(mut o, mut w, .Char { ch: '3' }, cmd) == Section.Shortcuts
+    assert press(mut o, mut w, .Tab, ctrl) == Section.General
+    assert press(mut o, mut w, .Tab, ui.Mods { ctrl: true, shift: true }) == Section.Shortcuts
+    assert press(mut o, mut w, .Char { ch: '[' }, cmd) == Section.General
+    assert press(mut o, mut w, .Char { ch: ']' }, cmd) == Section.Shortcuts
+    assert press(mut o, mut w, .Char { ch: '1' }, cmd) == Section.General
+    o.outs.clear()
+    let _ = press(mut o, mut w, .Escape, ui.Mods {})
+    assert o.outs.len() == 1 && o.outs[0] is .Close && !w.quit
+}
+test "changes go both ways between the window and its owner" {
+    let o = Owner.new()
+    let w = o.opens()
+    choose(mut o, mut w, "Show thread timestamps")
+    assert o.outs.len() == 1 && o.outs[0] is .Prefer(to) && !to.timestamps && to.animations
+    let before = o.desk.revision(o.work.changes)
+    o.carry_out_all()
+    assert o.desk.revision(o.work.changes) != before
+
+    let _ = press(mut o, mut w, .Char { ch: '2' }, ui.Mods { cmd: true })
+    o.outs.clear()
+    o.work.changes += 1
+    w.invalidate()
+    o.frame(mut w)
+    let account = o.work.app.accounts[0].clone()
+    let at = w.place_named("Disconnect ${account.name} on ${chat.accounts.Host.Mac.name()}") ?? { assert false; return }
+    let (x, y) = (at.x + at.w / 2.0, at.y + at.h / 2.0)
+    w.input_with(mut o, .Down { x, y }, window_of, heard)
+    w.input_with(mut o, .Up { x, y }, window_of, heard)
+    o.carry_out_all()
+    assert o.work.app.accounts[0].connected.len() == account.connected.len() - 1
+}
+test "a closed window leaves the history and the keyboard's place for the next one" {
+    let o = Owner.new()
+    let w = o.opens()
+    let _ = press(mut o, mut w, .Char { ch: '2' }, ui.Mods { cmd: true })
+    let _ = press(mut o, mut w, .Tab, ui.Mods {})
+    o.desk.keys = w.focused()
+    assert !o.desk.keys.is_none() && o.desk.keys != o.desk.settings.list.focus_id()
+    let _ = press(mut o, mut w, .Escape, ui.Mods {})
+    let next = o.opens()
+    assert o.desk.settings.section() == Section.Accounts && o.desk.settings.can_go(-1)
+    assert next.focused() == o.desk.keys
+}

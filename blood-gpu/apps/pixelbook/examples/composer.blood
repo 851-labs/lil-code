@@ -23,44 +23,44 @@ priv const WITH_FILES: u64 = 9
 
 priv const MULTILINE: str = "Review the latest draft.\n\n• Preserve the cursor position\n• Keep the active project visible\n• Check undo after switching tabs"
 
-fn workspace(variant: u64) -> client.samples.Sample {
-    let on_project = client.samples.Start { project: .Some(client.samples.fieldbook()) }
+fn workspace(variant: u64) -> chat.samples.Sample {
+    let on_project = chat.samples.Start { project: .Some(chat.samples.fieldbook()) }
     let start = match variant {
-        1 => client.samples.Start { input: model.drafts.Input { text: "Test the new sidebar shortcuts." }, ..on_project }
-        2 => client.samples.Start { input: model.drafts.Input { text: MULTILINE.clone() }, ..on_project }
+        1 => chat.samples.Start { input: chat.drafts.Input { text: "Test the new sidebar shortcuts." }, ..on_project }
+        2 => chat.samples.Start { input: chat.drafts.Input { text: MULTILINE.clone() }, ..on_project }
         3 => {
             // The simulated client has no account on this host.
-            let app = model.window.App.sample(model.samples.MockClient {})
+            let app = chat.window.App.sample(chat.window.samples.MockClient {})
             let _ = app.perform(.Choose(.Host(.Mini)))
             let _ = app.perform(.Write("Review my changes."))
-            return client.samples.Sample.of(app)
+            return chat.samples.Sample.of(app)
         }
-        4 => client.samples.Start {
-            account: client.samples.claude_account()
-            input: model.drafts.Input { text: "How does the map choose colors?", access: .ReadOnly }, ..on_project
+        4 => chat.samples.Start {
+            account: chat.samples.claude_account()
+            input: chat.drafts.Input { text: "How does the map choose colors?", access: .ReadOnly }, ..on_project
         }
-        5 => client.samples.Start { input: model.drafts.Input { text: "Run the tests.", access: .Ask }, ..on_project }
-        6 => client.samples.Start { account: client.samples.api_account() }
-        7 => client.samples.Start { first_run: true }
+        5 => chat.samples.Start { input: chat.drafts.Input { text: "Run the tests.", access: .Ask }, ..on_project }
+        6 => chat.samples.Start { account: chat.samples.api_account() }
+        7 => chat.samples.Start { first_run: true }
         WITH_FILES => return with_files()
-        _ => client.samples.Start {}
+        _ => chat.samples.Start {}
     }
-    client.samples.example(start)
+    chat.samples.example(start)
 }
 
-fn with_files() -> client.samples.Sample {
-    let app = model.window.App.sample(model.samples.MockClient {})
+fn with_files() -> chat.samples.Sample {
+    let app = chat.window.App.sample(chat.window.samples.MockClient {})
     let _ = app.perform(.Choose(.New(app.projects[0].clone())))
     let _ = app.perform(.Write("Make the first screen look like these."))
-    let picture = model.conversation.Attachment {
+    let picture = chat.conversation.Attachment {
         kind: .Image, source: "ridge-1", name: "Lake.png", bytes: 0, width: 890, height: 420
     }
     let _ = app.perform(.Files([
         picture.clone()
-        model.conversation.Attachment { source: "window-2", name: "Route.png", width: 650, ..picture.clone() }
-        model.conversation.Attachment { kind: .Text, source: "file:/notes.md", name: "Notes for the first screen.md", bytes: 900 }
+        chat.conversation.Attachment { source: "window-2", name: "Route.png", width: 650, ..picture.clone() }
+        chat.conversation.Attachment { kind: .Text, source: "file:/notes.md", name: "Notes for the first screen.md", bytes: 900 }
     ]))
-    client.samples.Sample.of(move app)
+    chat.samples.Sample.of(move app)
 }
 
 pub fn start(variant: u64) -> State {
@@ -104,7 +104,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         let x = w * i.to_f32()
         let stops = does is .Stop
         kit.place(mut v, "button $i", ui.Rect.new(x + (w - 30.0) / 2.0, 2.0, 30.0, 30.0)) { mut v =>
-            let keys = client.composer.shortcuts()
+            let keys = chat.sending.screens.shortcuts()
             v.scope("press", |move m: kit.composer.Msg| -> Msg { .Press(stops, move m) }) { mut v =>
                 kit.composer.primary(mut v, does, keys, on, s.tips, p, .Page)
             }

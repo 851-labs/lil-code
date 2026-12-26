@@ -1,0 +1,262 @@
+/// A browser of files as a block. Any number of them share one `file_explorer.browser.Service`: each has its own
+/// folder, history, choice, undo and keyboard, and hears only the answers with a ticket of its own.
+namespace file_explorer.browser.screens
+
+pub enum Msg {
+    Side(kit.navigation.Msg)
+    Grip(kit.panes.DividerMsg)
+    Bar(block.Press)
+    List(kit.table.Msg)
+    Grid(kit.grid.Msg)
+    Columns(kit.columns.Msg)
+    Gallery(kit.gallery.Msg)
+    Carry(kit.reorder.CarryMsg)
+    Path(kit.bars.BarMsg)
+    Run(str)
+    OpenWith(str)
+    /// News of Quick Look, of this browser or another.
+    Looked(file_explorer.outside.Looked)
+    /// Files are held over the browser, or were dropped there.
+    DropOver(Coming), DropLand(Coming), DropLeft
+    Aim(AimMsg)
+    /// How a drag out of this browser or another ended.
+    Lent(file_explorer.outside.Dropped)
+    /// Where the button for sharing is in the window.
+    ShareFrom(file_explorer.outside.Frame)
+    /// The menu with this number has waited long enough for the names of the apps.
+    MenuNow(u64)
+    Go(file_explorer.browser.Spot)
+    Group(Option<file_explorer.browser.By>)
+    Sort(file_explorer.browser.By)
+    Column { id: str, on: bool }
+    /// The words in the search field.
+    Seek(str)
+    /// Nothing was typed for a while since the turn with this number.
+    Sought(u64)
+    /// It is drawn in another scope, or with another width.
+    Placed { box: ui.Id, w: f32 }
+    /// Something that `wants` waits for is on screen.
+    Take
+    /// The answer to a job that found something in the way.
+    Question(QuestionMsg)
+    Going(GoingMsg)
+    /// What the path of Go to Folder means.
+    Arrive(file_explorer.browser.Item)
+    /// Jobs began, and one may have taken long enough to be shown.
+    JobsSeen, JobsLate
+    StopJob(core.Ticket)
+    /// Search the whole Mac, or where the search began.
+    Everywhere(bool)
+    /// The person agreed, in an alert that named all of it.
+    Erase(file_explorer.browser.Doomed)
+    Renamer(RenamerMsg)
+    Tagger(kit.ComboMsg)
+    Option(OptionMsg)
+    EmptyTrash
+}
+
+/// A place in the history, and what was chosen there.
+struct Visit { spot: file_explorer.browser.Spot, chosen: Vec<str> }
+
+/// A job that runs for this browser.
+struct Job {
+    ticket: core.Ticket
+    /// What the menu says after "Undo".
+    title: str
+    then: Then = .Choose
+    progress: file_explorer.browser.Progress = file_explorer.browser.Progress {}
+    /// When it was seen first, and whether it takes long enough to be shown.
+    since: Option<u64> = .None
+    late: bool = false
+}
+/// What happens to the new files when it is done.
+@derive(Copy, Eq) enum Then { Nothing, Choose, Rename }
+
+pub struct State {
+    pub spot: file_explorer.browser.Spot
+    pub look: file_explorer.views.Look = .Icons
+    pub order: file_explorer.browser.Order = file_explorer.browser.Order { group: .None }
+    /// What is there, once something was asked for.
+    pub listing: Option<file_explorer.browser.Listing> = .None
+    pub back: Vec<Visit> = []
+    pub ahead: Vec<Visit> = []
+
+    pub places: Vec<file_explorer.browser.Place> = []
+    pub homes: file_explorer.browser.Homes = file_explorer.browser.Homes {}
+    pub side: kit.navigation.State = new_side()
+    pub side_on: bool = true
+    pub side_width: f32 = SIDE_WIDTH
+    pub slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: SIDE_WIDTH })
+    pub grip: kit.panes.Divider = kit.panes.Divider.new()
+
+    pub list: kit.table.State = new_list()
+    pub grid: kit.grid.State = new_grid()
+    pub columns: kit.columns.State = kit.columns.State.new("Files", kit.columns.Options {})
+    /// The folders of the columns after the first.
+    pub deep: Vec<Deep> = []
+    pub gallery: kit.gallery.State = kit.gallery.State.new("Files", kit.gallery.Options { empty: "" })
+    pub carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    /// Files of this browser that macOS drags, and files that are over it.
+    pub lent: Option<Lent> = .None
+    pub over: Option<Coming> = .None
+    /// Files that are dragged inside the window. Their folder may be out of sight by now.
+    pub lifted: Vec<str> = []
+    /// The place of the side bar or the path that they are over.
+    pub aim: Option<Aim> = .None
+    pub path_bar: bool = true
+    pub status_bar: bool = false
+
+    pub past: file_explorer.browser.Past = file_explorer.browser.Past.new()
+    /// Where the pictures of the files come from.
+    pub pictures: file_explorer.pictures.Source = file_explorer.pictures.Source.none()
+    pub viewing: Viewing = Viewing {}
+    pub tagger: Tagger = Tagger.new()
+    pub renamer: Renamer = Renamer.new()
+    pub going: Going = Going.new()
+    pub questions: Questions = Questions.new()
+    /// What else was asked for, to say why when it fails.
+    pub asked: Vec<core.Ticket> = []
+    pub jobs: Vec<Job> = []
+    /// Quick Look is open for this browser, with these files.
+    pub looks: Option<core.Ticket> = .None
+    pub looked: Vec<str> = []
+    pub shares: bool = false
+    /// The file whose apps were asked for last, and what they are.
+    pub apps_of: str = ""
+    pub apps_asked: Option<core.Ticket> = .None
+    pub apps: Vec<file_explorer.browser.App> = []
+    /// The number of the last menu for files, and whether it still waits for the apps.
+    pub menu: u64 = 0
+    pub menu_waits: bool = false
+    /// These are chosen as soon as they are listed. The only one can get a new name then.
+    pub coming: Vec<str> = []
+    pub renames_coming: bool = false
+
+    /// The search field is open, with these words in it.
+    pub seeking: bool = false
+    pub words: str = ""
+    pub turn: u64 = 0
+    /// It looks on the whole Mac.
+    pub everywhere: bool = true
+    /// Where Escape goes back to.
+    pub sought_from: Option<file_explorer.browser.Spot> = .None
+    /// Gets the keyboard once it is on screen.
+    pub wants: Option<Wants> = .None
+    /// What it was drawn in last, for the keyboard, and how wide that was.
+    pub box: ui.Id = ui.Id.none()
+    pub wide: f32 = 0.0
+    pub clock: file_explorer.browser.Clock = file_explorer.browser.Clock { now: file_explorer.browser.Time {} }
+}
+@derive(Copy, Eq) enum Wants { Files, Search }
+
+priv fn new_grid() -> kit.grid.State { kit.grid.State.new("Files", kit.grid.Look {}, kit.grid.Options { empty: "" }) }
+priv fn new_side() -> kit.navigation.State {
+    let side = kit.navigation.State.new("Sidebar", top: block.BAR + 1.0)
+    side.snug = true
+    side
+}
+/// As wide as the Finder's.
+const SIDE_WIDTH: f32 = 168.0
+const SIDE_LEAST: f32 = 132.0
+const SIDE_MOST: f32 = 320.0
+/// What the files keep beside the side bar.
+const FILES_LEAST: f32 = 240.0
+
+/// A browser that starts at `at`. Call `start` before it is drawn.
+pub fn State.new(at: file_explorer.browser.Spot, clock: file_explorer.browser.Clock) -> State {
+    State { spot: at.clone(), clock }
+}
+/// Another one that looks the same, for a new tab.
+pub fn State.like(s: State, at: file_explorer.browser.Spot) -> State {
+    let new = State.new(at, s.clock)
+    new.look = s.look
+    new.viewing = s.viewing.like()
+    new.grid.set_look(s.grid.look())
+    new.order = s.order
+    new.side_on = s.side_on
+    new.side_width = s.side_width
+    new.slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: if s.side_on { s.side_width } else { 0.0 } })
+    new.path_bar = s.path_bar
+    new.status_bar = s.status_bar
+    new
+}
+/// Something was asked for that isn't there yet.
+pub fn State.is_waiting(s: State) -> bool { s.listing is .Some(l) && l.stage is .Coming }
+/// Its files get the keyboard.
+pub fn State.take_keyboard(mut s: State) { s.wants = .Some(.Files) }
+pub fn State.spot(s: State) -> file_explorer.browser.Spot { s.spot.clone() }
+
+/// A form over the files has to be answered first.
+fn State.is_asking(s: State) -> bool { s.renamer.is_open() || s.going.is_open() || s.questions.is_open() }
+
+/// The folder that new things go into. Nothing in a search or the Trash.
+fn State.folder(s: State) -> Option<str> {
+    if s.look is .Columns { return s.active_folder() }
+    if s.spot is .Folder(path) { .Some(path.clone()) } else { .None }
+}
+fn State.chosen(s: State) -> Vec<str> {
+    match s.look {
+        .Icons => s.grid.chosen(), .Columns => s.columns.chosen(), .List => s.list.chosen()
+        .Gallery => s.gallery.chosen()
+    }
+}
+fn State.count_chosen(s: State) -> u64 {
+    match s.look {
+        .Icons => s.grid.count_chosen(), .Columns => s.columns.chosen().len(), .List => s.list.count()
+        .Gallery => s.gallery.chosen().len()
+    }
+}
+/// The file that is chosen, if it is the only one.
+fn State.chosen_one(s: State) -> Option<str> {
+    if s.count_chosen() != 1 { return .None }
+    .Some(s.chosen()[0].clone())
+}
+fn State.choose_files(mut s: State, paths: Vec<str>, now: u64) {
+    match s.look {
+        .Icons => s.grid.choose_all(paths, now), .Columns => s.columns.choose_all(paths, now)
+        .List => s.list.choose_all(paths, now), .Gallery => s.gallery.choose_all(paths, now)
+    }
+}
+/// Another view of the same files, with the same ones chosen.
+fn State.show_as(mut s: State, look: file_explorer.views.Look, now: u64) needs { file_explorer.browser.Folders } {
+    if s.look == look { return }
+    let chosen = s.chosen()
+    if s.look is .Columns {
+        // The folder of the column with the keyboard is the one that is shown from now on.
+        let here = s.active_folder()
+        s.look = look
+        s.drop_deep()
+        if here is .Some(path) && s.spot != .Folder(path.clone()) {
+            s.spot = .Folder(path)
+            s.look_there()
+            s.show_side(now)
+            s.coming = move chosen
+            s.wants = .Some(.Files)
+            return
+        }
+    }
+    s.look = look
+    s.show_files(now)
+    s.choose_files(chosen, now)
+    // What is chosen shows beside its column from the start.
+    if look is .Columns { s.chose_in_column(now) }
+    s.wants = .Some(.Files)
+}
+fn State.item(s: State, path: str) -> Option<file_explorer.browser.Item> {
+    let l: view file_explorer.browser.Listing = s.listing?
+    if l.find(path) is .Some(i) { return .Some(l.items[i].clone()) }
+    for d in s.deep { if d.listing.find(path) is .Some(i) { return .Some(d.listing.items[i].clone()) } }
+    .None
+}
+/// All that are shown, in the column with the keyboard if there are several.
+fn State.all(s: State) -> Vec<str> {
+    if s.look is .Columns { for d in s.deep { if d.path == s.columns.active() { return paths_of(d.listing) } } }
+    if s.listing is .Some(l) { paths_of(l) } else { [] }
+}
+/// How many files are shown, in the column with the keyboard if there are several.
+fn State.count(s: State) -> u64 {
+    if s.look is .Columns {
+        for d in s.deep { if d.path == s.columns.active() { return d.listing.rows.order.len() } }
+    }
+    if s.listing is .Some(l) { l.rows.order.len() } else { 0 }
+}

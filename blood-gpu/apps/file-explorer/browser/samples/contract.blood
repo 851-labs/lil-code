@@ -1,0 +1,430 @@
+/// What every working layer of the browser's service has to do. The mock and the live layer both run it.
+namespace file_explorer.browser.samples
+
+/// What `home` of the contract holds, for the live layer's test to write to a folder of its own: a path and its text.
+/// Without a text it is a folder.
+pub fn contract_files() -> Vec<(str, Option<str>)> {
+    [
+        ("in/a.txt", .Some("a")), ("in/file 10.txt", .Some("ten")), ("in/file 9.txt", .Some("nine")), ("in/.dot", .Some("dot"))
+        ("in/deep/one.txt", .Some("one")), ("in/deep/two.txt", .Some("two")), ("out/a.txt", .Some("other a"))
+        ("out/deep/two.txt", .Some("other two")), ("empty", .None)
+    ]
+}
+
+/// Waits for what is wanted under a ticket. `rest` lets the layer work.
+priv struct Wait { heard: Vec<file_explorer.browser.Heard> = [] }
+priv fn Wait.more(mut w: Wait, rest: || -> () from { rest }) needs { file_explorer.browser.News } {
+    let news = file_explorer.browser.News.take()
+    if news.is_empty() { rest() }
+    w.heard.append_move(news)
+}
+/// The first answer of a ticket that `wants` takes.
+priv fn Wait.until(
+    mut w: Wait, ticket: core.Ticket, rest: || -> () from { rest }, wants: |file_explorer.browser.Event| -> bool
+) -> Option<file_explorer.browser.Event> needs { file_explorer.browser.News } {
+    for _ in 0..600 {
+        for i in 0..w.heard.len() {
+            if w.heard[i].ticket != .Some(ticket) || !wants(w.heard[i].event) { continue }
+            let h = w.heard.remove(i) catch { std.NotFound {} => return .None }
+            return .Some(h.event.clone())
+        }
+        w.more(rest)
+    }
+    .None
+}
+priv fn Wait.outcome(
+    mut w: Wait, work: file_explorer.browser.Work, rest: || -> () from { rest }
+) -> (core.Ticket, file_explorer.browser.Outcome) needs { file_explorer.browser.Jobs, file_explorer.browser.News } {
+    let t = file_explorer.browser.Jobs.begin(work)
+    match w.until(t, rest, { e => e is .Finished(_) }) { .Some(.Finished(o)) => (t, o.clone()), _ => (t, lost()) }
+}
+/// What no job says.
+priv fn lost() -> file_explorer.browser.Outcome {
+    file_explorer.browser.Outcome { troubles: [file_explorer.browser.Trouble { path: "no answer", why: .Other }] }
+}
+/// Names in the order of a folder, hidden ones too.
+priv fn Wait.names(
+    mut w: Wait, folder: str, rest: || -> () from { rest }
+) -> Vec<str> needs { file_explorer.browser.Folders, file_explorer.browser.News } {
+    let t = file_explorer.browser.Folders.look(.Folder(folder.clone()), file_explorer.browser.Order { hidden: true })
+    let l = file_explorer.browser.Listing.new(t)
+    while l.stage is .Coming {
+        let next = w.until(t, rest, { e => e is .Listed { .. } | .Failed { .. } })
+        let .Some(event) = next else { return ["no answer"] }
+        let _ = l.hear(file_explorer.browser.Heard { ticket: .Some(t), event })
+    }
+    file_explorer.browser.Folders.leave(t)
+    [file_explorer.browser.name_of(l.items[i].path) for i in l.rows.order]
+}
+priv struct Report { wrong: Vec<str> = [] }
+priv fn Report.see(mut r: Report, step: str, is_right: bool) { if !is_right { r.wrong.push(step.clone()) } }
+
+/// Goes through a throwaway folder `home` that holds `contract_files`. Returns the steps that went wrong.
+pub fn browser_story(
+    home: str, rest: || -> () from { rest }
+) -> Vec<str> needs {
+    file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.Erase, file_explorer.browser.News
+} {
+    let r = Report {}
+    let w = Wait {}
+    looking(mut r, mut w, home, rest)
+    copying(mut r, mut w, home, rest)
+    conflicts(mut r, mut w, home, rest)
+    naming(mut r, mut w, home, rest)
+    trashing(mut r, mut w, home, rest)
+    erasing(mut r, mut w, home, rest)
+    r.wrong
+}
+priv fn looking(
+    mut r: Report, mut w: Wait, home: str, rest: || -> () from { rest }
+) needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.News } {
+    r.see("list", w.names("$home/in", rest) == [".dot", "a.txt", "deep", "file 9.txt", "file 10.txt"])
+    let none = file_explorer.browser.Folders.look(.Folder("$home/none"), file_explorer.browser.Order {})
+    r.see("list nothing", w.until(none, rest, { _ => true }) is .Some(.Failed { why: .Missing, .. }))
+    let file = file_explorer.browser.Folders.look(.Folder("$home/in/a.txt"), file_explorer.browser.Order {})
+    r.see("list a file", w.until(file, rest, { _ => true }) is .Some(.Failed { why: .WrongKind, .. }))
+    // One browser hears what a job does, and what it is about.
+    let t = file_explorer.browser.Folders.look(.Folder("$home/empty"), file_explorer.browser.Order {})
+    r.see("list an empty folder", w.until(t, rest, { e => e is .Listed { whole: true, .. } }) is .Some(_))
+    let (_, made) = w.outcome(.NewFolder { into: "$home/empty", name: "", holding: [] }, rest)
+    r.see("new folder", made.changes == [file_explorer.browser.Change { from: "", to: "$home/empty/untitled folder" }])
+    let news = w.until(t, rest, { e => e is .Changed { .. } })
+    r.see("news", news is .Some(.Changed { now, rows, .. }) && now.len() == 1 && now[0].title == "untitled folder"
+        && rows.order == [0])
+    let _ = w.outcome(.Rename([("$home/empty", "full")]), rest)
+    r.see("a folder that goes elsewhere", w.until(t, rest, { e => e is .Went(_) }) == .Some(.Went("$home/full")))
+    let _ = w.outcome(.Rename([("$home/full", "empty")]), rest)
+    file_explorer.browser.Folders.leave(t)
+    let _ = w.outcome(.Trash(["$home/empty/untitled folder"]), rest)
+    let found = file_explorer.browser.Folders.resolve("../in/deep", "$home/out")
+    r.see("resolve", w.until(found, rest, { _ => true }) is .Some(.Found(i)) && i.path == "$home/in/deep")
+    let size = file_explorer.browser.Folders.measure("$home/in")
+    r.see("measure", w.until(size, rest, { _ => true }) is .Some(.Measured { size: 17, items: 7, .. }))
+    let details = file_explorer.browser.Folders.details("$home/in/a.txt")
+    r.see("details", w.until(details, rest, { _ => true }) is .Some(.Details(d)) && d.item.size == .Some(1))
+}
+priv fn copying(
+    mut r: Report, mut w: Wait, home: str, rest: || -> () from { rest }
+) needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.News } {
+    let (t, o) = w.outcome(.Copy { items: ["$home/in/deep", "$home/in/file 9.txt"], into: "$home/empty" }, rest)
+    r.see("copy", o.troubles.is_empty() && o.undoes && w.names("$home/empty/deep", rest) == ["one.txt", "two.txt"])
+    let (back, _) = w.outcome(.Undo(t), rest)
+    r.see("undo a copy", w.names("$home/empty", rest).is_empty() && w.names("$home/in", rest).len() == 5)
+    let (_, _) = w.outcome(.Undo(back), rest)
+    r.see("redo a copy", w.names("$home/empty", rest) == ["deep", "file 9.txt"])
+    let (m, _) = w.outcome(.Move { items: ["$home/empty/file 9.txt"], into: "$home/empty/deep" }, rest)
+    r.see("move", w.names("$home/empty/deep", rest) == ["file 9.txt", "one.txt", "two.txt"])
+    let (_, _) = w.outcome(.Undo(m), rest)
+    r.see("undo a move", w.names("$home/empty", rest) == ["deep", "file 9.txt"])
+    let (_, inside) = w.outcome(.Move { items: ["$home/empty"], into: "$home/empty/deep" }, rest)
+    r.see("into itself", inside.troubles == [file_explorer.browser.Trouble { path: "$home/empty", why: .Inside }])
+    let (_, _) = w.outcome(.Duplicate(["$home/empty/file 9.txt", "$home/empty/deep"]), rest)
+    let (_, _) = w.outcome(.Copy { items: ["$home/empty/file 9.txt"], into: "$home/empty" }, rest)
+    r.see("duplicate", w.names("$home/empty", rest) == [
+        "deep", "deep copy", "file 9 copy 2.txt", "file 9 copy.txt", "file 9.txt"
+    ])
+    let (_, once) = w.outcome(.Undo(t), rest)
+    r.see("undo twice", !once.undoes && once.troubles.len() == 1)
+    let all: Vec<str> = ["deep", "deep copy", "file 9 copy 2.txt", "file 9 copy.txt", "file 9.txt"]
+    let (_, _) = w.outcome(.Trash(["$home/empty/$name" for name in all]), rest)
+    let (_, hold) = w.outcome(.NewFolder { into: "$home/in", name: "both", holding: ["$home/in/a.txt", "$home/in/deep"] }, rest)
+    r.see("a folder with the selection", hold.troubles.is_empty() && w.names("$home/in/both", rest) == ["a.txt", "deep"])
+    let (_, _) = w.outcome(.Move { items: ["$home/in/both/a.txt", "$home/in/both/deep"], into: "$home/in" }, rest)
+    let (_, _) = w.outcome(.Trash(["$home/in/both"]), rest)
+}
+/// Moves both of `in` to `out`, where they are too, and gives the job with its first question.
+priv fn Wait.ask(
+    mut w: Wait, work: file_explorer.browser.Work, rest: || -> () from { rest }
+) -> (core.Ticket, Option<file_explorer.browser.Conflict>) needs {
+    file_explorer.browser.Jobs, file_explorer.browser.News
+} {
+    let t = file_explorer.browser.Jobs.begin(work)
+    let first = w.until(t, rest, { e => e is .Asks(_) | .Finished(_) })
+    if first is .Some(.Asks(c)) { (t, .Some(c.clone())) } else { (t, .None) }
+}
+priv fn Wait.finish(
+    mut w: Wait, t: core.Ticket, rest: || -> () from { rest }
+) -> file_explorer.browser.Outcome needs { file_explorer.browser.News } {
+    match w.until(t, rest, { e => e is .Finished(_) }) { .Some(.Finished(o)) => o.clone(), _ => lost() }
+}
+priv fn conflicts(
+    mut r: Report, mut w: Wait, home: str, rest: || -> () from { rest }
+) needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.News } {
+    let both: Vec<str> = ["$home/in/a.txt", "$home/in/deep"]
+    let copy: file_explorer.browser.Work = .Copy { items: both.clone(), into: "$home/out" }
+    let (skip, asked) = w.ask(copy, rest)
+    r.see("asks", asked is .Some(c) && c.coming.path == "$home/in/a.txt" && c.there.path == "$home/out/a.txt" && !c.merges
+        && c.there.size == .Some(7) && c.more == 0)
+    file_explorer.browser.Jobs.settle(skip, .Skip, true)
+    r.see("files say nothing about folders", w.until(skip, rest, { e => e is .Asks(_) }) is .Some(.Asks(c)) && c.merges)
+    file_explorer.browser.Jobs.settle(skip, .Skip, true)
+    r.see("skip all", !w.finish(skip, rest).undoes && w.names("$home/out", rest) == ["a.txt", "deep"])
+    let (keep, _) = w.ask(copy, rest)
+    file_explorer.browser.Jobs.settle(keep, .KeepBoth, true)
+    let _ = w.until(keep, rest, { e => e is .Asks(_) })
+    file_explorer.browser.Jobs.settle(keep, .KeepBoth, true)
+    let _ = w.finish(keep, rest)
+    r.see("keep both", w.names("$home/out", rest) == ["a 2.txt", "a.txt", "deep", "deep 2"])
+    let (_, _) = w.outcome(.Undo(keep), rest)
+    let (swap, _) = w.ask(copy, rest)
+    file_explorer.browser.Jobs.settle(swap, .Replace, false)
+    let second = w.until(swap, rest, { e => e is .Asks(_) })
+    r.see("asks about a folder", second is .Some(.Asks(c)) && c.merges)
+    file_explorer.browser.Jobs.settle(swap, .Stop, false)
+    let stopped = w.finish(swap, rest)
+    r.see("replace, then stop", stopped.stopped && stopped.undoes && w.size("$home/out/a.txt", rest) == 1)
+    let (_, _) = w.outcome(.Undo(swap), rest)
+    r.see("undo a replacement", w.size("$home/out/a.txt", rest) == 7 && w.names("$home/out", rest) == ["a.txt", "deep"])
+    let (merge, _) = w.ask(.Move { items: ["$home/in/deep"], into: "$home/out" }, rest)
+    file_explorer.browser.Jobs.settle(merge, .Merge, false)
+    let inside = w.until(merge, rest, { e => e is .Asks(_) })
+    r.see("asks in a merge", inside is .Some(.Asks(c)) && c.there.path == "$home/out/deep/two.txt")
+    file_explorer.browser.Jobs.settle(merge, .Replace, false)
+    let _ = w.finish(merge, rest)
+    r.see("merge", w.names("$home/out/deep", rest) == ["one.txt", "two.txt"] && w.size("$home/out/deep/two.txt", rest) == 3)
+    r.see("the merged folder goes", !w.names("$home/in", rest).contains("deep"))
+    let (_, _) = w.outcome(.Undo(merge), rest)
+    r.see("undo a merge", w.names("$home/in/deep", rest) == ["one.txt", "two.txt"]
+        && w.names("$home/out/deep", rest) == ["two.txt"] && w.size("$home/out/deep/two.txt", rest) == 9)
+    same_again(mut r, mut w, home, rest)
+    let (stop, _) = w.ask(copy, rest)
+    file_explorer.browser.Jobs.stop(stop)
+    r.see("cancel", w.finish(stop, rest).stopped && w.names("$home/out", rest) == ["a.txt", "deep"])
+}
+/// "Do the same" goes for files with files and for folders with folders, at any depth. A file and a folder always ask.
+priv fn same_again(
+    mut r: Report, mut w: Wait, home: str, rest: || -> () from { rest }
+) needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.News } {
+    let (from, to) = ("$home/in/new", "$home/out/old")
+    let (_, _) = w.outcome(.NewFolder { into: "$home/in", name: "new", holding: [] }, rest)
+    let (_, _) = w.outcome(.NewFolder { into: "$home/out", name: "old", holding: [] }, rest)
+    for side in [from.clone(), to.clone()] {
+        let (_, _) = w.outcome(.NewFolder { into: side.clone(), name: "a", holding: [] }, rest)
+        let (_, _) = w.outcome(.NewFolder { into: "$side/a", name: "b", holding: [] }, rest)
+        let (_, _) = w.outcome(.NewFolder { into: side.clone(), name: "z", holding: [] }, rest)
+        for into in [side.clone(), "$side/a/b"] {
+            let (_, _) = w.outcome(.Copy { items: ["$home/in/a.txt", "$home/in/deep/one.txt"], into: into.clone() }, rest)
+        }
+    }
+    // Here a file is in the way of a folder.
+    let (_, _) = w.outcome(.Trash(["$to/z"]), rest)
+    let (_, _) = w.outcome(.Copy { items: ["$home/in/deep/two.txt"], into: to.clone() }, rest)
+    let (_, _) = w.outcome(.Rename([("$to/two.txt", "z")]), rest)
+    let items: Vec<str> = ["$from/$name" for name in ["a", "a.txt", "one.txt", "z"]]
+    let job = file_explorer.browser.Jobs.begin(.Copy { items, into: to.clone() })
+    let asked: Vec<str> = []
+    loop {
+        let next = w.until(job, rest, { e => e is .Asks(_) | .Finished(_) })
+        let .Some(.Asks(c)) = next else { break }
+        let is_mixed = c.there.path == "$to/z"
+        let kind = if c.merges { "folders" } else if is_mixed { "mixed" } else { "files" }
+        asked.push("$kind ${c.more}")
+        if asked.len() > 9 { break }
+        let choice: file_explorer.browser.Choice = if c.merges { .Merge } else if is_mixed { .Skip } else { .Replace }
+        file_explorer.browser.Jobs.settle(job, choice, true)
+    }
+    asked.sort()
+    // The files are those in "a/b" or those beside it, whichever comes first, and one of the two is known then.
+    r.see("asks once for each kind: $asked", asked.len() == 3 && asked[1] == "folders 0" && asked[2] == "mixed 0")
+    r.see("a file stays in the way of a folder", w.size("$to/z", rest) == 3)
+    let (_, _) = w.outcome(.Trash([from.clone(), to.clone()]), rest)
+}
+priv fn Wait.size(
+    mut w: Wait, path: str, rest: || -> () from { rest }
+) -> u64 needs { file_explorer.browser.Folders, file_explorer.browser.News } {
+    let t = file_explorer.browser.Folders.details(path)
+    match w.until(t, rest, { _ => true }) { .Some(.Details(d)) => d.item.size ?? 0, _ => 0 }
+}
+priv fn naming(
+    mut r: Report, mut w: Wait, home: str, rest: || -> () from { rest }
+) needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.News } {
+    let (t, _) = w.outcome(.Rename([("$home/in/file 9.txt", "file 10.txt"), ("$home/in/file 10.txt", "file 9.txt")]), rest)
+    r.see("two change places", w.size("$home/in/file 9.txt", rest) == 3 && w.size("$home/in/file 10.txt", rest) == 4)
+    let (_, _) = w.outcome(.Undo(t), rest)
+    r.see("undo names", w.size("$home/in/file 9.txt", rest) == 4)
+    let (_, taken) = w.outcome(.Rename([("$home/in/file 9.txt", "z.txt"), ("$home/in/a.txt", "deep")]), rest)
+    r.see("all names or none", taken.troubles == [file_explorer.browser.Trouble { path: "$home/in/a.txt", why: .Exists }]
+        && !w.names("$home/in", rest).contains("z.txt"))
+    let (_, _) = w.outcome(.Rename([("$home/in/a.txt", "A.txt")]), rest)
+    r.see("only capitals", w.names("$home/in", rest).contains("A.txt"))
+    let (_, _) = w.outcome(.Rename([("$home/in/A.txt", "a.txt")]), rest)
+    let red = file_explorer.browser.Tag { name: "Red", color: .Red }
+    let (tag, told) = w.outcome(.Tag([("$home/in/a.txt", [red.clone()])]), rest)
+    r.see("says what has other tags", told.changes == [stays("$home/in/a.txt")])
+    r.see("tag", w.tags("$home/in/a.txt", rest) == [red])
+    let (_, _) = w.outcome(.Undo(tag), rest)
+    r.see("undo a tag", w.tags("$home/in/a.txt", rest).is_empty())
+    words_about(mut r, mut w, "$home/in/a.txt", rest)
+    let (_, _) = w.outcome(.Alias { items: ["$home/in/deep"], into: "$home/in" }, rest)
+    let found = file_explorer.browser.Folders.resolve("$home/in/deep alias", "")
+    r.see("an alias", w.until(found, rest, { _ => true }) is .Some(.Found(i)) && i.path == "$home/in/deep")
+    let (_, _) = w.outcome(.Compress(["$home/in/deep"]), rest)
+    r.see("compress", w.names("$home/in", rest).contains("deep.zip"))
+    let (_, _) = w.outcome(.Trash(["$home/in/deep alias", "$home/in/deep.zip"]), rest)
+}
+priv fn stays(path: str) -> file_explorer.browser.Change {
+    file_explorer.browser.Change { from: path.clone(), to: path.clone() }
+}
+/// What Get Info changes.
+priv fn words_about(
+    mut r: Report, mut w: Wait, path: str, rest: || -> () from { rest }
+) needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.News } {
+    let (first, told) = w.outcome(.Comment([(path.clone(), "for “Ana”\nand me")]), rest)
+    r.see("comment", told.changes == [stays(path)] && w.comment(path, rest) == "for “Ana”\nand me")
+    let (second, _) = w.outcome(.Comment([(path.clone(), "")]), rest)
+    r.see("no comment", w.comment(path, rest) == "")
+    let (_, _) = w.outcome(.Undo(second), rest)
+    r.see("undo no comment", w.comment(path, rest) == "for “Ana”\nand me")
+    let (_, _) = w.outcome(.Undo(first), rest)
+    r.see("undo a comment", w.comment(path, rest) == "")
+    let (hide, _) = w.outcome(.HideEnding { items: [path.clone()], on: true }, rest)
+    r.see("hide the ending", w.hides(path, rest))
+    let (_, _) = w.outcome(.Undo(hide), rest)
+    r.see("undo a hidden ending", !w.hides(path, rest))
+    let (lock, kept) = w.outcome(.Lock { items: [path.clone()], on: true }, rest)
+    r.see("lock", kept.changes == [stays(path)])
+    let (_, refused) = w.outcome(.Comment([(path.clone(), "x")]), rest)
+    r.see("a locked one keeps its comment", w.comment(path, rest) == ""
+        && refused.troubles == [file_explorer.browser.Trouble { path: path.clone(), why: .Locked }])
+    let (_, _) = w.outcome(.Undo(lock), rest)
+}
+priv fn Wait.comment(
+    mut w: Wait, path: str, rest: || -> () from { rest }
+) -> str needs { file_explorer.browser.Folders, file_explorer.browser.News } {
+    let t = file_explorer.browser.Folders.details(path)
+    match w.until(t, rest, { _ => true }) { .Some(.Details(d)) => d.comment.clone(), _ => "?" }
+}
+priv fn Wait.hides(
+    mut w: Wait, path: str, rest: || -> () from { rest }
+) -> bool needs { file_explorer.browser.Folders, file_explorer.browser.News } {
+    let t = file_explorer.browser.Folders.details(path)
+    w.until(t, rest, { _ => true }) is .Some(.Details(d)) && d.hides_ending
+}
+priv fn Wait.tags(
+    mut w: Wait, path: str, rest: || -> () from { rest }
+) -> Vec<file_explorer.browser.Tag> needs { file_explorer.browser.Folders, file_explorer.browser.News } {
+    let t = file_explorer.browser.Folders.details(path)
+    match w.until(t, rest, { _ => true }) { .Some(.Details(d)) => d.item.tags.clone(), _ => [] }
+}
+priv fn trashing(
+    mut r: Report, mut w: Wait, home: str, rest: || -> () from { rest }
+) needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.News } {
+    let (t, o) = w.outcome(.Trash(["$home/in/a.txt"]), rest)
+    let there = if o.changes.len() == 1 { o.changes[0].to.clone() } else { "" }
+    r.see("trash", !there.is_empty() && !w.names("$home/in", rest).contains("a.txt"))
+    let look = file_explorer.browser.Folders.look(.Trash, file_explorer.browser.Order {})
+    let has = w.until(look, rest, { e => e is .Listed { whole: true, .. } })
+    r.see("in the Trash", has is .Some(.Listed { items, .. })
+        && items.any({ i => i.path == there && i.origin == .Some("$home/in/a.txt") }))
+    file_explorer.browser.Folders.leave(look)
+    let (_, back) = w.outcome(.PutBack([there.clone()]), rest)
+    r.see("put back", back.troubles.is_empty() && w.names("$home/in", rest).contains("a.txt"))
+    let (_, gone) = w.outcome(.Undo(t), rest)
+    r.see("undo what was put back", !gone.undoes && gone.troubles.len() == 1)
+    let (lock, _) = w.outcome(.Lock { items: ["$home/in/a.txt"], on: true }, rest)
+    let (_, held) = w.outcome(.Trash(["$home/in/a.txt"]), rest)
+    r.see("a locked file stays", held.troubles == [file_explorer.browser.Trouble { path: "$home/in/a.txt", why: .Locked }])
+    let (_, _) = w.outcome(.Undo(lock), rest)
+}
+/// The only part that deletes for good.
+priv fn erasing(
+    mut r: Report, mut w: Wait, home: str, rest: || -> () from { rest }
+) needs {
+    file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.Erase, file_explorer.browser.News
+} {
+    let (last, _) = w.outcome(.Trash(["$home/in/a.txt"]), rest)
+    let empty = w.finish(file_explorer.browser.Erase.empty_trash(), rest)
+    r.see("empty the Trash", !empty.undoes && empty.troubles.is_empty())
+    let (_, never) = w.outcome(.Undo(last), rest)
+    r.see("nothing comes back from an empty Trash", !never.undoes && !w.names("$home/in", rest).contains("a.txt"))
+    let found = w.until(file_explorer.browser.Folders.resolve("file 9.txt", "$home/in"), rest, { _ => true })
+    let .Some(.Found(named)) = found else { return r.see("find what to erase", false) }
+    // Another file took its place while the alert was open.
+    let id = file_explorer.browser.Id { disk: named.id.disk, file: named.id.file + 1 }
+    let was = file_explorer.browser.Item { id, ..named.clone() }
+    let other = w.finish(file_explorer.browser.Erase.erase(file_explorer.browser.Doomed.of([was])), rest)
+    r.see("erase only what was named", other.changes.is_empty()
+        && other.troubles == [file_explorer.browser.Trouble { path: "$home/in/file 9.txt", why: .Changed }])
+    let erased = w.finish(file_explorer.browser.Erase.erase(file_explorer.browser.Doomed.of([named])), rest)
+    r.see("erase", !erased.undoes && erased.changes == [file_explorer.browser.Change { from: "$home/in/file 9.txt", to: "" }]
+        && !w.names("$home/in", rest).contains("file 9.txt"))
+}
+
+test "the mock keeps the contract" {
+    let world = BrowserWorld.new("/Home/kim")
+    for (path, words) in contract_files() {
+        match words {
+            .Some(text) => world.write("/Home/kim/$path", text)
+            .None => world.make_folder("/Home/kim/$path")
+        }
+    }
+    let held = std.sync.Mutex.new(move world)
+    let wrong = provide { MockFolders(held), MockJobs(held), MockErase(held), MockNews(held) } {
+        browser_story("/Home/kim") { => () }
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert wrong == []
+}
+
+/// What came under a ticket since the last call.
+priv fn heard(ticket: core.Ticket) -> Vec<file_explorer.browser.Event> needs { file_explorer.browser.News } {
+    [h.event.clone() for h in file_explorer.browser.News.take() if h.ticket == .Some(ticket)]
+}
+test "the sample home has places, tags, a disk to eject and something to put back" {
+    let held = std.sync.Mutex.new(BrowserWorld.sample())
+    provide { MockFolders(held), MockOpener(held), MockNews(held) } {
+        file_explorer.browser.Folders.places()
+        let news = file_explorer.browser.News.take()
+        let .Places { places, homes } = news[0].event else { assert false }
+        assert places.any({ p => p.ejects && p.title == "Backup" }) && places.any({ p => p.section is .Tags })
+        assert homes.home == "/Home/sam" && places.any({ p => p.spot == .Folder("/Home/sam/Downloads") })
+        let tag = heard(file_explorer.browser.Folders.look(.Tag("Blue"), file_explorer.browser.Order {}))
+        assert tag[0] is .Listed { items, whole: true, .. } && items.len() == 1 && items[0].title == "Travel"
+        let trash = heard(file_explorer.browser.Folders.look(.Trash, file_explorer.browser.Order {}))
+        assert trash[0] is .Listed { items: old, .. } && old.len() == 1
+            && old[0].origin == .Some("/Home/sam/Desktop/Old notes.txt")
+        let query = file_explorer.browser.Query { words: "soup" }
+        let found = heard(file_explorer.browser.Folders.look(.Search(query), file_explorer.browser.Order {}))
+        assert found[0] is .Listed { items: soups, .. } && soups.len() == 1
+        assert heard(file_explorer.browser.Opener.eject("/Volumes/Backup")) == [.Ejected]
+        assert heard(file_explorer.browser.Opener.eject("/")) == [.Failed { path: "/", why: .WrongKind }]
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}
+test "iCloud Drive is a place once its folder is there, before the home folder, and AirDrop always is" {
+    for there in [false, true] {
+        let world = BrowserWorld.sample()
+        if there { world.make_folder("/Home/sam/Library/Mobile Documents/com~apple~CloudDocs") }
+        let held = std.sync.Mutex.new(move world)
+        provide { MockFolders(held), MockNews(held) } {
+            file_explorer.browser.Folders.places()
+            let .Places { places, .. } = file_explorer.browser.News.take()[0].event else { assert false }
+            let names: Vec<str> = [p.title.clone() for p in places if p.section is .Locations]
+            let first: Vec<str> = if there { ["iCloud Drive", "sam"] } else { ["sam"] }
+            assert names[0..first.len()] == first && names.contains("AirDrop")
+            assert names.contains("iCloud Drive") == there
+        }
+        let _ = std.sync.Mutex.into_inner(move held)
+    }
+}
+test "a slow job waits, and a browser hears what other programs do" {
+    let held = std.sync.Mutex.new(BrowserWorld.sample())
+    provide { MockFolders(held), MockJobs(held), MockNews(held) } {
+        held.with { mut w => w.is_slow = true }
+        let look = file_explorer.browser.Folders.look(.Folder("/Home/sam/Desktop"), file_explorer.browser.Order {})
+        let _ = file_explorer.browser.News.take()
+        let job = file_explorer.browser.Jobs.begin(.Trash(["/Home/sam/Desktop/To do.txt"]))
+        let first = heard(job)
+        assert first.len() == 1 && first[0] is .Progress(file_explorer.browser.Progress { items: 0, of_items: 1, .. })
+        held.with { mut w => w.go_on() }
+        let then = heard(job)
+        assert then.len() == 1 && then[0] is .Finished(file_explorer.browser.Outcome { undoes: true, .. })
+        held.with { mut w => w.write("/Home/sam/Desktop/new.txt", "new") }
+        let news = heard(look)
+        assert news.len() == 1 && news[0] is .Changed { now, .. } && now[0].title == "new.txt"
+        file_explorer.browser.Folders.leave(look)
+        held.with { mut w => w.remove("/Home/sam/Desktop/new.txt") }
+        assert heard(look).is_empty()
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}

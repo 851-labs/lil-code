@@ -1,0 +1,200 @@
+/// A file as words and signs, without comments and the words of its strings.
+namespace code.definitions
+
+@derive(Copy, Eq) enum Sort {
+    Word
+    /// A sign, by the first of its bytes, or one of those below for two together.
+    Sign(u8)
+    /// A number, a letter or a piece of a string.
+    Text, Number
+}
+const ARROW: u8 = 1
+const THICK: u8 = 2
+const DOTS: u8 = 3
+const OR_ELSE: u8 = 4
+const AND: u8 = 5
+const OR: u8 = 6
+const COMPARES: u8 = 7
+/// `::` and C's `->`, which lead to a member as a dot does.
+const COLONS: u8 = 8
+
+/// `at..end` are bytes of the whole text.
+@derive(Copy) struct Token { at: u32, end: u32, line: u32, sort: Sort }
+
+struct Page {
+    path: str
+    language: text.Language
+    words: str
+    /// Where each line starts.
+    lines: Vec<u32>
+    tokens: Vec<Token> = []
+    /// The bracket that belongs to a bracket, or the bracket itself where none does. Everything else has itself too.
+    mates: Vec<u32> = []
+}
+
+/// Reads a file. `seen` gets every line with its colors.
+fn Page.read(
+    path: str, move words: str, language: text.Language, seen: |u64, view str, [text.LineSpan]| -> ()
+) -> Page {
+    let tokens: Vec<Token> = []
+    let lines: Vec<u32> = []
+    let spans: Vec<text.LineSpan> = []
+    let lexer = text.LineLexer.start(language.name())
+    let bytes: [u8] = words
+    let start: u64 = 0
+    let n: u64 = 0
+    while start <= bytes.len() {
+        let end = std.bytes.find_byte(bytes, start, bytes.len(), '\n')
+        lines.push(start.to_u32())
+        lexer.line(words[start..end], mut spans)
+        tokens_in(bytes[start..end], spans, start, n, mut tokens)
+        seen(n, words[start..end], spans)
+        n += 1
+        start = end + 1
+    }
+    let mates = pair(tokens)
+    Page { path: path.clone(), language, words: move words, lines: move lines, tokens: move tokens, mates: move mates }
+}
+/// A piece of code that stands alone, such as a type.
+fn Page.of(words: str) -> Page { Page.read("", words.clone(), .Blood, { _, _, _ => }) }
+
+fn is_word(b: u8) -> bool {
+    b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b == '_' || b >= '0' && b <= '9' || b >= 128 || b == '$'
+}
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+priv fn tokens_in(s: [u8], spans: [text.LineSpan], base: u64, line: u64, mut out: Vec<Token>) {
+    let i: u64 = 0
+    let next: u64 = 0
+    while i < s.len() {
+        let b = s[i]
+        if b == ' ' || b == '\t' || b == '\r' {
+            i += 1
+            continue
+        }
+        while next < spans.len() && spans[next].end <= i { next += 1 }
+        if next < spans.len() && spans[next].start <= i && !spans[next].role.is_code() {
+            if spans[next].role is .String {
+                push(mut out, base + i, base + spans[next].end, line, .Text)
+            }
+            i = spans[next].end
+            continue
+        }
+        if is_digit(b) {
+            let end = i + 1
+            while end < s.len() && (is_word(s[end]) || s[end] == '.' && end + 1 < s.len() && is_digit(s[end + 1])) {
+                end += 1
+            }
+            push(mut out, base + i, base + end, line, .Number)
+            i = end
+            continue
+        }
+        if is_word(b) && b != '$' {
+            let end = i + 1
+            while end < s.len() && is_word(s[end]) && s[end] != '$' { end += 1 }
+            push(mut out, base + i, base + end, line, .Word)
+            i = end
+            continue
+        }
+        let (mark, len) = sign_at(s, i)
+        push(mut out, base + i, base + i + len, line, .Sign(mark))
+        i += len
+    }
+}
+/// Those of one line, by the bytes of the line.
+fn tokens_of(s: [u8], spans: [text.LineSpan], line: u64) -> Vec<Token> {
+    let out: Vec<Token> = []
+    tokens_in(s, spans, 0, line, mut out)
+    out
+}
+priv fn push(mut out: Vec<Token>, at: u64, end: u64, line: u64, sort: Sort) {
+    // The pieces of one string are one text.
+    if sort is .Text && !out.is_empty() {
+        let last = out[out.len() - 1]
+        if last.sort is .Text && last.end.to_u64() == at && last.line.to_u64() == line {
+            out[out.len() - 1] = Token { end: end.to_u32(), ..last }
+            return
+        }
+    }
+    out.push(Token { at: at.to_u32(), end: end.to_u32(), line: line.to_u32(), sort })
+}
+priv fn sign_at(s: [u8], i: u64) -> (u8, u64) {
+    let (a, b) = (s[i], if i + 1 < s.len() { s[i + 1] } else { 0u8 })
+    match (a, b) {
+        ('-', '>') => (ARROW, 2), ('=', '>') => (THICK, 2), ('.', '.') => (DOTS, 2), ('?', '?') => (OR_ELSE, 2)
+        ('&', '&') => (AND, 2), ('|', '|') => (OR, 2), (':', ':') => (COLONS, 2)
+        ('=', '=') | ('!', '=') | ('<', '=') | ('>', '=') => (COMPARES, 2)
+        _ => (a, 1)
+    }
+}
+priv fn pair(tokens: Vec<Token>) -> Vec<u32> {
+    let mates = [i.to_u32() for i in 0..tokens.len()]
+    let open: Vec<(u8, u64)> = []
+    for i in 0..tokens.len() {
+        let .Sign(mark) = tokens[i].sort else { continue }
+        match mark {
+            '(' | '[' | '{' => open.push((mark, i))
+            ')' | ']' | '}' => {
+                let wanted: u8 = if mark == ')' { '(' } else if mark == ']' { '[' } else { '{' }
+                // A bracket that was left open ends with the one around it.
+                let at = open.len()
+                while at > 0 && open[at - 1].0 != wanted { at -= 1 }
+                if at == 0 { continue }
+                for j in at..open.len() { mates[open[j].1] = i.to_u32() }
+                mates[i] = open[at - 1].1.to_u32()
+                mates[open[at - 1].1] = i.to_u32()
+                open.truncate(at - 1)
+            }
+            _ => {}
+        }
+    }
+    // Or with the text.
+    for one in open { mates[one.1] = tokens.len().to_u32() }
+    mates
+}
+
+/// Code that is being typed can end anywhere. So a token that isn't there can be asked about like any other: it has
+/// no word, belongs to no bracket and is on a line of its own.
+fn Page.len(p: Page) -> u64 { p.tokens.len() }
+fn Page.mate(p: Page, i: u64) -> u64 { if i < p.mates.len() { p.mates[i].to_u64() } else { i } }
+fn Page.sort(p: Page, i: u64) -> Sort { if i < p.tokens.len() { p.tokens[i].sort } else { .Sign(0) } }
+fn Page.word(p: Page, i: u64) -> view str from { p } {
+    if i >= p.tokens.len() { return "" }
+    let t = p.tokens[i]
+    p.words[t.at.to_u64()..t.end.to_u64()]
+}
+fn Page.is_name(p: Page, i: u64) -> bool { p.sort(i) is .Word }
+fn Page.is(p: Page, i: u64, sign: u8) -> bool { i < p.tokens.len() && p.tokens[i].sort == .Sign(sign) }
+fn Page.says(p: Page, i: u64, word: str) -> bool { p.is_name(i) && p.word(i) == word }
+/// Whether nothing stands between it and the one after.
+fn Page.touches(p: Page, i: u64) -> bool { i + 1 < p.tokens.len() && p.tokens[i].end == p.tokens[i + 1].at }
+fn Page.line_of(p: Page, i: u64) -> u32 { if i < p.tokens.len() { p.tokens[i].line } else { p.lines.len().to_u32() } }
+fn Page.opens(p: Page, i: u64) -> bool { p.is(i, '(') || p.is(i, '[') || p.is(i, '{') }
+fn Page.closes(p: Page, i: u64) -> bool { p.is(i, ')') || p.is(i, ']') || p.is(i, '}') }
+/// The next one on the same level: past the brackets that open here.
+fn Page.past(p: Page, i: u64) -> u64 { if p.opens(i) { p.mate(i) + 1 } else { i + 1 } }
+/// The text from one to another, without the second one.
+fn Page.from_to(p: Page, i: u64, end: u64) -> str {
+    let end = std.num.min(end, p.tokens.len())
+    if end <= i { return "" }
+    p.words[p.tokens[i].at.to_u64()..p.tokens[end - 1].end.to_u64()].clone()
+}
+/// The word at a byte, or the one that ends there.
+fn Page.at(p: Page, byte: u64) -> Option<u64> {
+    let lo: u64 = 0
+    let hi = p.tokens.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if p.tokens[mid].end.to_u64() < byte { lo = mid + 1 } else { hi = mid }
+    }
+    for i in lo..std.num.min(lo + 2, p.tokens.len()) {
+        if p.tokens[i].at.to_u64() <= byte && p.is_name(i) { return .Some(i) }
+    }
+    .None
+}
+/// Which line a byte is on, and where in it.
+fn Page.place(p: Page, i: u64) -> Span {
+    let t = p.tokens[i]
+    let start = p.lines[t.line.to_u64()]
+    Span { line: t.line, start: t.at - start, end: t.end - start }
+}

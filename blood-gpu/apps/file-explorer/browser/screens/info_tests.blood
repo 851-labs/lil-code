@@ -1,0 +1,146 @@
+/// Get Info on files that are on no disk.
+namespace file_explorer.browser.screens
+
+priv const INFO_HOME: str = "/Home/sam"
+
+struct InfoPage {
+    info: Info
+    world: file_explorer.browser.samples.BrowserWorld
+    /// What it asked for.
+    wishes: Vec<str> = []
+}
+impl ui.App<InfoMsg> for InfoPage {
+    fn draw(s: InfoPage, mut v: ui.View<InfoMsg>) {
+        let f = block.Frame { w: INFO_SIZE.w, h: INFO_SIZE.h, buttons: 78.0 }
+        s.info.draw(f, kit.palette_of(v.look()), mut v)
+    }
+    fn on(mut s: InfoPage, msg: InfoMsg, mut cmds: ui.Cmds<InfoMsg>) {
+        if s.info.on(msg.clone(), mut cmds) is .Some(w) {
+            s.wishes.push(w.title.clone())
+            s.settle(false, .Some(w.work.clone()))
+        }
+    }
+}
+/// Begins `work` if there is some, and lets the pane hear everything.
+priv fn InfoPage.settle(mut s: InfoPage, begins: bool, work: Option<file_explorer.browser.Work>) {
+    let held = std.sync.Mutex.new(std.mem.replace(mut s.world, file_explorer.browser.samples.BrowserWorld.new("/")))
+    provide {
+        file_explorer.browser.samples.MockFolders(held), file_explorer.browser.samples.MockJobs(held)
+        file_explorer.browser.samples.MockNews(held), file_explorer.pictures.Samples
+    } {
+        if begins { s.info.start() }
+        if work is .Some(w) { let _ = file_explorer.browser.Jobs.begin(w.clone()) }
+        loop {
+            let news = file_explorer.browser.News.take()
+            if news.is_empty() { break }
+            for h in news { s.info.hear(h) }
+        }
+    }
+    s.world = std.sync.Mutex.into_inner(move held)
+}
+fn info_of(path: str) -> InfoPage {
+    let clock = file_explorer.browser.Clock { now: file_explorer.browser.Time.at(1_798_286_400) }
+    let world = file_explorer.browser.samples.BrowserWorld.sample()
+    let page = InfoPage { info: Info.new("$INFO_HOME/$path", clock), world: move world }
+    page.settle(true, .None)
+    page
+}
+priv fn says(i: Info, part: InfoPart, term: str) -> str {
+    for f in i.facts(part) { if f.term == term { return f.value.clone() } }
+    ""
+}
+
+test "a file says what it is, how large, where, and who may do what" {
+    let i = info_of("Pictures/Cat.jpg").info
+    assert i.title() == "Cat.jpg Info" && i.size_line() == "3.8 MB" && !i.is_waiting()
+    assert says(i, .General, "Size") == "3,840,000 bytes (3.8 MB on disk)"
+    assert says(i, .General, "Where") == "Macintosh HD ▸ Home ▸ sam ▸ Pictures"
+    assert says(i, .Rights, "sam") == "Read & Write" && says(i, .Rights, "everyone") == "Read only"
+    assert says(i, .Apps, "Usual app") == "TextEdit" && says(i, .Apps, "Others") == "Preview"
+    assert where_words("/Volumes/Backup/Old/a.zip") == "Backup ▸ Old"
+    assert right_words(0) == "No Access" && right_words(2) == "Write only (Drop Box)"
+}
+test "a folder is counted, and no app opens it" {
+    let i = info_of("Documents/Taxes").info
+    assert i.size_line() == "8.5 MB" && says(i, .General, "Size").ends_with("for 2 items")
+    assert i.facts(.Apps).is_empty()
+}
+test "it follows its file through a new name, and says so when the file is gone" {
+    let page = info_of("Pictures/Cat.jpg")
+    page.settle(false, .Some(.Rename([("$INFO_HOME/Pictures/Cat.jpg", "Dog.jpg")])))
+    assert page.info.path() == "$INFO_HOME/Pictures/Dog.jpg" && page.info.title() == "Dog.jpg Info"
+    // The folder around it moves too.
+    page.settle(false, .Some(.Rename([("$INFO_HOME/Pictures", "Photos")])))
+    assert page.info.path() == "$INFO_HOME/Photos/Dog.jpg" && page.info.trouble is .None
+    let lost = info_of("Pictures/Nothing.jpg").info
+    assert lost.trouble == .Some(.Missing) && lost.title() == "Nothing.jpg Info" && !lost.is_waiting()
+}
+test "a folder's count changes with what is in it" {
+    let page = info_of("Documents/Taxes")
+    page.settle(false, .Some(.Trash(["$INFO_HOME/Documents/Taxes/2025.pdf"])))
+    assert page.info.size_line() == "4.1 MB"
+}
+test "asking again ends the count that isn't done, and other tickets are nothing to it" {
+    let held = std.sync.Mutex.new(file_explorer.browser.samples.BrowserNotes.new())
+    provide { file_explorer.browser.samples.TestFolders(held), file_explorer.pictures.Samples } {
+        let i = Info.new("/a", file_explorer.browser.Clock { now: file_explorer.browser.Time.at(0) })
+        i.start()
+        let asked = i.asked.details
+        let folder = file_explorer.browser.Item { path: "/a", title: "a", kind: .Folder }
+        let answer: file_explorer.browser.Event = .Details(file_explorer.browser.Details { item: move folder })
+        i.hear(file_explorer.browser.Heard { ticket: .Some(core.Ticket.new(99)), event: answer.clone() })
+        assert i.details is .None && i.size_line() == ""
+        i.hear(file_explorer.browser.Heard { ticket: asked, event: move answer })
+        assert i.size_line() == "Calculating…"
+        let count = i.asked.measure
+        assert count is .Some(_)
+        i.refresh()
+        let left = held.with { mut n => n.calls.any({ c => c is .Leave(t) && count is .Some(n) && t == n }) }
+        assert left && i.asked.measure is .None
+        // It keeps what it had until the answer comes.
+        assert i.details is .Some(_)
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}
+test "what is changed here is asked for, and shows once it is done" {
+    let d = kit.testing.Desk.open(INFO_SIZE.w, 900.0, info_of("Pictures/Cat.jpg"))
+    d.frames(3)
+    d.click("Name & Extension")
+    d.click("Comments")
+    d.wait(600)
+    d.click("Hide extension")
+    d.frames(4)
+    assert d.page.info.title() == "Cat Info" && d.page.info.details is .Some(a) && a.hides_ending
+    d.click("Comment")
+    d.kind("She sleeps")
+    d.frames(4)
+    // Not with every letter.
+    assert d.page.wishes == ["Hide Extension of “Cat.jpg”"]
+    d.key(.Tab)
+    d.frames(4)
+    assert d.page.wishes.len() == 2 && d.page.info.details is .Some(b) && b.comment == "She sleeps"
+    d.click("Locked")
+    d.frames(4)
+    assert d.page.info.details is .Some(c) && c.item.flags.locked && d.page.wishes[2] == "Lock of “Cat.jpg”"
+    d.click("Hide extension")
+    d.frames(4)
+    assert d.page.wishes.len() == 3
+}
+test "a disk says how large it is and how much is free" {
+    let page = info_of("Pictures")
+    page.info = Info.new("/Volumes/Backup", file_explorer.browser.Clock { now: file_explorer.browser.Time.at(1_798_286_400) })
+    page.settle(true, .None)
+    assert says(page.info, .General, "Capacity") == "494 GB" && says(page.info, .General, "Available") == "218 GB"
+    assert says(page.info, .General, "Used") == "276,000,000,000 bytes" && says(page.info, .General, "Size") == ""
+}
+test "its parts open and close" {
+    let d = kit.testing.Desk.open(INFO_SIZE.w, INFO_SIZE.h, info_of("Pictures/Cat.jpg"))
+    d.frames(3)
+    assert d.shows("Kind: JPEG image") && d.shows("Green") && !d.shows("Usual app: TextEdit")
+    d.click("Open with")
+    d.wait(600)
+    assert d.shows("Usual app: TextEdit")
+    d.click("General")
+    d.wait(600)
+    assert !d.shows("Kind: JPEG image")
+}

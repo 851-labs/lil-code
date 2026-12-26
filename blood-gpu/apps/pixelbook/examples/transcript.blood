@@ -22,12 +22,12 @@ const NOTES: [str; 7] = [
 ]
 
 pub enum Msg {
-    Text(client.transcript.Msg)
+    Text(chat.conversation.screens.Msg)
     /// Whether an answer is still being read aloud.
     Listen
 }
 
-pub struct State { variant: u64, text: client.transcript.State }
+pub struct State { variant: u64, text: chat.conversation.screens.State }
 
 pub fn start(variant: u64) -> State {
     let (c, files) = if variant < 4 {
@@ -43,19 +43,19 @@ pub fn start(variant: u64) -> State {
             assets.pictures.insert(i.source.clone())
         }
     }
-    let s = State { variant, text: client.transcript.State.new() }
+    let s = State { variant, text: chat.conversation.screens.State.new() }
     s.text.agent = "Codex"
     s.text.view.assets = move assets
     // At either end, the wheel goes on to the page.
     s.text.view.embedded = true
     s.text.update(c, 0)
-    s.set_up(model.conversation.TranscriptPlan.of(c).nodes)
+    s.set_up(chat.conversation.TranscriptPlan.of(c).nodes)
     move s
 }
 
 /// Opens what the variant shows open, and goes to where it starts. Without a place it starts at the end.
-priv fn State.set_up(mut s: State, nodes: Vec<model.conversation.TranscriptNode>) {
-    let first: Option<model.conversation.NodeId> = match s.variant {
+priv fn State.set_up(mut s: State, nodes: Vec<chat.conversation.TranscriptNode>) {
+    let first: Option<chat.conversation.NodeId> = match s.variant {
         3 | 5 => .None
         4 => .Some(nodes[1].id.clone())
         _ => .Some(nodes[0].id.clone())
@@ -77,7 +77,7 @@ priv fn State.set_up(mut s: State, nodes: Vec<model.conversation.TranscriptNode>
         if s.variant == 6 && node.initially_open { first = .Some(node.id.clone()) }
         if s.variant == 6 && node.children.len() == pixelbook.samples.mixed().len() { s.text.fold(node.id, true) }
     }
-    if first is .Some(id) { s.text.view.show_row(client.transcript.row_id(id), START) }
+    if first is .Some(id) { s.text.view.show_row(chat.conversation.screens.row_id(id), START) }
 }
 /// How far under the top edge the first row starts.
 const START: f32 = 23.0
@@ -90,14 +90,14 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("text", |move m: client.transcript.Msg| -> Msg { .Text(move m) }) { mut v =>
+    v.scope("text", |move m: chat.conversation.screens.Msg| -> Msg { .Text(move m) }) { mut v =>
         let _ = s.text.draw_under(p, mut v, area.w, area.h, 0.0)
     }
 }
 
 /// A file or an image covers the whole window.
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.scope("text", |move m: client.transcript.Msg| -> Msg { .Text(move m) }) { mut v =>
+    v.scope("text", |move m: chat.conversation.screens.Msg| -> Msg { .Text(move m) }) { mut v =>
         s.text.draw_over(p, mut v)
     }
 }
@@ -105,7 +105,7 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
         .Text(m) => {
-            let out = c.scope(|move m: client.transcript.Msg| -> Msg { .Text(move m) }) { mut c =>
+            let out = c.scope(|move m: chat.conversation.screens.Msg| -> Msg { .Text(move m) }) { mut c =>
                 s.text.on(move m, mut c)
             }
             match move out {

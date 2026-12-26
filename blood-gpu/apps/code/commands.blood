@@ -125,7 +125,7 @@ fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let bar = Bar {
         on: [s.can(a) for a in Act.values()], front: s.project.explorer.front, look: s.look
         recents: [
-            (r.root.clone(), "${r.name} — ${s.tilde(model.project.folder_of(r.root))}") for r in s.recents if !r.missing
+            (r.root.clone(), "${r.name} — ${s.tilde(code.project.folder_of(r.root))}") for r in s.recents if !r.missing
         ]
     }
     if s.bar is .Some(shown) && shown == bar { return }

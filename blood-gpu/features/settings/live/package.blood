@@ -1,9 +1,0 @@
-/// The files with settings on this Mac's disk: the person's in the app's own folder, and a project's in the project.
-Package {
-    name: "live.settings"
-    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
-    deps: [
-        Dep { name: "connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
-        Dep { name: "core" }, Dep { name: "disk", allow_ffi: true, caps: [.Env, .Fs] }, Dep { name: "model.settings" }
-    ]
-}

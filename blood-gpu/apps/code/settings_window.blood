@@ -15,7 +15,7 @@ enum DeskMsg {
     List(kit.navigation.Msg)
     /// From the search field to what it found.
     ToList
-    Search(str), Look(model.settings.Scope)
+    Search(str), Look(settings.Scope)
     /// Another section is at the top of the page.
     Saw(kit.scroll.Sync)
     /// For the setting with this id.
@@ -32,7 +32,7 @@ struct Desk {
     /// Counts how often somebody asked for it.
     raised: u64 = 0
     sheet: Sheet = .Settings
-    scope: model.settings.Scope = .Person
+    scope: settings.Scope = .Person
     query: str = ""
     /// The groups, and the keys under them.
     list: kit.navigation.State = kit.navigation.State.new("Settings", kit.navigation.Options {})
@@ -78,7 +78,7 @@ fn State.found(s: State, group: str) -> Vec<u64> {
     ]
 }
 fn State.found_groups(s: State) -> Vec<str> {
-    [g.clone() for g in model.settings.groups(s.settings.entries) if !s.found(g).is_empty()]
+    [g.clone() for g in settings.groups(s.settings.entries) if !s.found(g).is_empty()]
 }
 /// The commands that the page shows.
 fn State.found_commands(s: State) -> Vec<kit.commands.Command> {
@@ -95,7 +95,7 @@ fn State.found_commands(s: State) -> Vec<kit.commands.Command> {
 fn State.fill_desk(mut s: State, now: u64) {
     if s.desk.scope == .Project && !s.settings.has_project() { s.desk.scope = .Person }
     // A search for keys says nothing about the settings.
-    let groups = if s.desk.sheet is .Keys { model.settings.groups(s.settings.entries) } else { s.found_groups() }
+    let groups = if s.desk.sheet is .Keys { settings.groups(s.settings.entries) } else { s.found_groups() }
     let rows = [kit.navigation.Item.new(g, g, symbol_of(g)) for g in groups]
     let count = rows.len()
     rows.push(kit.navigation.Item.new(KEYS_ROW, "Keyboard Shortcuts", .Keyboard))
@@ -121,7 +121,7 @@ priv fn symbol_of(group: str) -> kit.Symbol {
         _ => .Gearshape
     }
 }
-fn number_look(limits: model.settings.Limits, enabled: bool) -> kit.NumberField {
+fn number_look(limits: settings.Limits, enabled: bool) -> kit.NumberField {
     kit.NumberField {
         min: limits.least, max: limits.most, step: limits.step, decimals: if limits.step < 1.0 { 1 } else { 0 }
         unit: limits.unit.clone(), use: kit.Use { enabled }
@@ -130,7 +130,7 @@ fn number_look(limits: model.settings.Limits, enabled: bool) -> kit.NumberField 
 
 fn State.on_desk(
     mut s: State, move msg: DeskMsg, mut cmds: ui.Cmds<Msg>
-) needs { model.project.Service, model.settings.Service } {
+) needs { code.project.Service, settings.Service } {
     let scope = s.desk.scope
     match move msg {
         .Opened => s.fill_desk(cmds.now())
@@ -213,7 +213,7 @@ priv fn State.turn_to(mut s: State, sheet: Sheet, mut cmds: ui.Cmds<Msg>) {
 }
 priv fn State.count(
     mut s: State, id: str, move m: kit.NumberMsg, mut cmds: ui.Cmds<Msg>
-) needs { model.project.Service, model.settings.Service } {
+) needs { code.project.Service, settings.Service } {
     let e = s.settings.entry(id) ?? return
     let .Number(limits) = e.kind else { return }
     let look = number_look(limits, true)
@@ -222,9 +222,9 @@ priv fn State.count(
     if changed { s.choose(s.desk.scope, id, .Some(.Number(s.desk.numbers[i].1.value()))) }
 }
 /// Without `keys` the command has its usual ones again.
-priv fn State.choose_keys(mut s: State, id: str, move keys: Option<Vec<str>>) needs { model.settings.Service } {
-    let to: Option<model.settings.Value> = if keys is .Some(all) { .Some(.Words(all.clone())) } else { .None }
-    s.keys.change([model.settings.Change { key: id.clone(), to: move to }])
+priv fn State.choose_keys(mut s: State, id: str, move keys: Option<Vec<str>>) needs { settings.Service } {
+    let to: Option<settings.Value> = if keys is .Some(all) { .Some(.Words(all.clone())) } else { .None }
+    s.keys.change([settings.Change { key: id.clone(), to: move to }])
     s.use_keys()
 }
 /// How the keys of a command get in the way of others, or nothing.

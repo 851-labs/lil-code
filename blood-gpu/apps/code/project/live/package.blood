@@ -1,0 +1,19 @@
+/// The files of a project on this Mac's disk. `ffi` keeps what belongs to a file when a new
+/// version takes its place.
+Package {
+    name: "code.project.live"
+    caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "worker", caps: [.Clock] }, Dep { name: "private_files", caps: [.Fs] }
+        Dep { name: "core" }, Dep { name: "disk", allow_ffi: true, caps: [.Env, .Fs] }, Dep { name: "code.project" }
+    ]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+    ffi: Ffi {
+        symbols: ["project_*"]
+        macos: Link {
+            c_sources: ["disk.m"]
+            c_flags: ["-std=c23", "-fobjc-arc"]
+            frameworks: ["AppKit", "CoreGraphics", "Foundation", "ImageIO"]
+        }
+    }
+}

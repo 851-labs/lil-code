@@ -1,21 +1,42 @@
 # Structure
 
+## The folders
+
+What belongs to one app is in that app’s folder. What several apps share, or what is general by nature, is a package in `pkg`.
+
+| Folder | What it is |
+|---|---|
+| `apps/chat` | Miso’s chat with agents. It has no main of its own yet: its parts run in Pixelbook, its gallery |
+| `apps/code` | Miso Code |
+| `apps/file-explorer` | The File Explorer |
+| `apps/git` | Miso Git |
+| `apps/pixelbook` | The gallery of the chat, which may use the chat’s packages |
+| `apps/miso-ui` | The gallery of the kit |
+| `apps/file-trial` | Trials of the File Explorer’s work with files, which may use its packages |
+| `pkg` | What two or more apps use |
+
+A package in the folder of an app is for that app alone. When a second one needs it, move it to `pkg`, or only its general part. `./b style` checks both. The few exceptions are in `GALLERIES` and `ALONE` in `scripts/style.py`.
+
 ## Find it
 
 | You look for | It is in |
 |---|---|
-| One feature: accounts, server access, settings, files, the sidebar, places, decisions, changes | `features/NAME` |
-| Messages that aren’t sent yet | `features/drafts` |
-| The composer, sending a message, stopping a turn | `features/sending` |
-| What the galleries show instead of a server | `pkg/samples`, and `samples` in each feature’s `model` |
-| The files of the whole Mac, for the File Explorer | `features/browser`, and `features/outside` for Quick Look, the clipboard, sharing and drags out, which `pkg/file_drags` does on the Mac. `features/views` remembers how each folder is shown |
-| Branches, commits and changes of a git repository | `features/git` |
-| Conversations | `features/conversation`. The window around them is in `pkg/client`, and its state in `pkg/model` |
+| One feature of the chat: accounts, server access, settings, files, the sidebar, places, decisions, changes | `apps/chat/NAME` |
+| What every app does with settings | `pkg/settings`, and `pkg/settings/files` for the disk |
+| The files of a project, for Miso Code | `apps/code/project` |
+| Messages that aren’t sent yet | `apps/chat/drafts` |
+| The composer, sending a message, stopping a turn | `apps/chat/sending` |
+| What the galleries show instead of a server | `apps/chat/samples`, and `samples` in each feature |
+| The files of the whole Mac, for the File Explorer | `apps/file-explorer/browser`, and `apps/file-explorer/outside` for Quick Look, the clipboard, sharing and drags out, which `apps/file-explorer/drags` does on the Mac. `apps/file-explorer/views` remembers how each folder is shown |
+| Branches, commits and changes of a git repository | `apps/git/repository` |
+| Conversations | `apps/chat/conversation`. The window around them is `apps/chat/window`, and what it draws is in `screens` there |
 | A control, a color, a font size | `pkg/kit` |
-| What several screens draw alike | `pkg/chrome` |
-| A shortcut | `pkg/shortcuts` |
-| How the app talks to the server | `pkg/connection`, and `pkg/protocol` for what the server sends |
-| Which window shows which project and account | `pkg/desk` |
+| The queue between a window and its worker | `pkg/worker`, and `pkg/core` for the tickets of answers |
+| Files that only this user can read | `pkg/private_files` |
+| What several screens draw alike | `apps/chat/chrome` |
+| A shortcut | `apps/chat/shortcuts` |
+| How the app talks to the server | `apps/chat/connection`, and `apps/chat/protocol` for what the server sends |
+| Which window shows which project and account | `apps/chat/desk` |
 | A page of the gallery | `apps/pixelbook/examples`, and `apps/miso-ui/sections` for the kit |
 | Layout, text, input, Metal, the Mac's window | `pkg/ui` |
 
@@ -23,11 +44,13 @@ A feature is one folder with up to three small packages:
 
 | Folder | Package | Holds |
 |---|---|---|
-| `features/accounts/model` | `model.accounts` | State, rules, the service, and samples of it for galleries and tests |
-| `features/accounts/screens` | `client.accounts` | What is drawn |
-| `features/accounts/live` | `live.accounts` | The layer that does the real work |
+| `apps/chat/accounts` | `chat.accounts` | State, rules, the service, and samples of it for galleries and tests |
+| `apps/chat/accounts/screens` | `chat.accounts.screens` | What is drawn |
+| `apps/chat/accounts/live` | `chat.accounts.live` | The layer that does the real work |
 
 `./b style` checks that a model uses only models, that screens never use a live package, and that no packages go in a circle.
+
+**The name of a package is its path** without `apps` or `pkg`, with a dot for each `/` and `_` for `-`: `apps/file-explorer/browser/live` is `file_explorer.browser.live`, and `pkg/settings/files` is `settings.files`. So a name says where to look. `./b style` checks that too.
 
 ## A part of the screen
 
@@ -44,7 +67,7 @@ The owner joins a part with `v.scope(key, OwnerMsg.Part)` for drawing and `cmds.
 ## Add something
 
 - **A control or a token** that two screens need: `pkg/kit`, with a section in Miso UI.
-- **A feature:** a folder in `features`, a line in `workspace.blood` and a story in Pixelbook. [SERVICES.md](SERVICES.md) has the pattern.
+- **A feature:** a folder in its app’s folder, a line in `workspace.blood` and, for the chat, a story in Pixelbook. [SERVICES.md](SERVICES.md) has the pattern.
 - **A flag, a replay step or a number in the report:** `pkg/replay`.
 - **What every app needs** of layout, text, input or rendering: `pkg/ui`. It follows upstream, so keep changes there small.
 
@@ -52,31 +75,31 @@ The owner joins a part with `v.scope(key, OwnerMsg.Part)` for drawing and `cmds.
 
 In Miso Code: an entry in `entries()` in `apps/code/settings.blood`, and the line that reads it with `s.settings.is_on`, `number` or `word`. The Settings window, its search, the settings file and its checks come from the entry, and `code --settings` prints all of them. A setting that could make something run gets `runs: true`, so that a project can't choose it. A new command gets its row on the page with the keyboard shortcuts by itself.
 
-In the chat, with the same `model.settings.Settings` below:
+In the chat, with the same `settings.Settings` below:
 
-1. Add a field to `Preferences` in `features/settings/model/preferences.blood`, with its entry there.
-2. Give it a row in `features/settings/screens/pages.blood`, and a `Msg` in `settings.blood` beside it that returns `Out.Prefer`.
-3. Apply it in `Window.heed_settings` in `client/window/window.blood`. The test "the window heeds every preference" fails until it knows the new one.
+1. Add a field to `Preferences` in `apps/chat/settings/preferences.blood`, with its entry there.
+2. Give it a row in `apps/chat/settings/screens/pages.blood`, and a `Msg` in `settings.blood` beside it that returns `Out.Prefer`.
+3. Apply it in `Window.heed_settings` in `chat/window/screens/window.blood`. The test "the window heeds every preference" fails until it knows the new one.
 
 ### A service
 
 In the feature's folder:
 
-1. `model/service.blood`: what can be asked, and what comes back.
-2. `model/samples`: the mock, and one contract that every working layer has to keep.
-3. `live`: the layer, with a `connection.link.Line` for its jobs and a worker that does them. `features/settings/live` is the shortest one.
+1. `service.blood`: what can be asked, and what comes back.
+2. `samples`: the mock, and one contract that every working layer has to keep.
+3. `live`: the layer, with a `worker.Line` for its jobs and a worker that does them. `apps/file-explorer/views/live` is the shortest one.
 
 ### A transcript row
 
-1. What the server or a sample says is a `Block` in `features/conversation/model/conversation.blood`. `transcript_plan.blood` beside it decides where the block goes in its turn.
-2. `row_of` in `features/conversation/screens/rows.blood` turns it into a `kit.transcript.Row`. Use one of the shapes there are, if one fits.
+1. What the server or a sample says is a `Block` in `apps/chat/conversation/conversation.blood`. `transcript_plan.blood` beside it decides where the block goes in its turn.
+2. `row_of` in `apps/chat/conversation/screens/rows.blood` turns it into a `kit.transcript.Row`. Use one of the shapes there are, if one fits.
 3. A new look is a `Shape` with a constructor in `kit/transcript/rows.blood`. The compiler then asks for its height in `layout.blood` and its drawing in `view.blood`. `Row.read` has a `_`, so give the row its text there yourself.
 
 ### A server command
 
 1. Add it to `Command` in `connection/sync/method.blood`, with the server's method and grant.
 2. Build its body in `connection/sync/writes.blood`, with `Api.prepare`, and test the bytes in `writes_tests.blood`.
-3. What a person asks for is a call of the feature’s service. Its live layer checks it against the last snapshot and makes a `Job` of it, which `connection/link/jobs.blood` runs. `features/sending/live` shows both.
+3. What a person asks for is a call of the feature’s service. Its live layer checks it against the last snapshot and makes a `Job` of it, which `connection/link/jobs.blood` runs. `apps/chat/sending/live` shows both.
 
 ### A host function
 
@@ -106,33 +129,38 @@ A package uses only those below it, and a folder in a package only those after i
 
 | Package | What it is | Uses |
 |---|---|---|
-| `apps/file-explorer` | The File Explorer: a window with a file browser in each tab | `client.browser`, `block`, `replay`, `kit`, `file_pictures`, `live.browser`, `live.outside`, `file_drags`, `live.views`, `model.browser`, `model.outside`, `model.views`, `disk`, `connection`, `ui` |
-| `apps/file-trial` | Does a list of jobs with the files of a throwaway folder, for `./b crash-trials` | `live.browser`, `model.browser`, `disk`, `connection`, `core` |
-| `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `model`, `model.conversation`, `core`, `model.decisions`, `model.drafts`, `model.sidebar`, `model.accounts`, `model.server`, `client.chrome`, `client.changes`, `client.transcript`, `client.accounts`, `client.server`, `model.settings`, `model.files`, `client.settings`, `client.sidebar`, `client.composer`, `client.samples`, `client.workspace`, `client.shortcuts`, `text`, `ui` |
-| `apps/code` | Miso Code, an editor for the files of one folder | `replay`, `kit`, `live.project`, `live.settings`, `model.project`, `model.settings`, `disk`, `connection`, `text`, `core`, `ui`, `tree_icons`, `interface_icons` |
-| `apps/git` | Miso Git, a window on a git repository with Lazygit's panels and keys | `client.git`, `block`, `replay`, `kit`, `model.git`, `ui` |
+| `apps/file-explorer` | The File Explorer: a window with a file browser in each tab | `core`, `file_explorer.browser.screens`, `block`, `replay`, `kit`, `file_explorer.pictures`, `file_explorer.browser.live`, `file_explorer.outside.live`, `file_explorer.drags`, `file_explorer.views.live`, `file_explorer.browser`, `file_explorer.outside`, `file_explorer.views`, `disk`, `worker`, `ui` |
+| `apps/file-trial` | Does a list of jobs with the files of a throwaway folder, for `./b crash-trials` | `file_explorer.browser.live`, `file_explorer.browser`, `disk`, `worker`, `core` |
+| `apps/pixelbook` | Every part of the app on a page of its own | `chat.window.screens`, `replay`, `kit`, `chat.window`, `chat.conversation`, `chat.ids`, `chat.decisions`, `chat.drafts`, `chat.sidebar`, `chat.accounts`, `chat.server`, `chat.chrome`, `chat.changes.screens`, `chat.conversation.screens`, `chat.accounts.screens`, `chat.server.screens`, `chat.settings`, `chat.files`, `chat.settings.screens`, `chat.sidebar.screens`, `chat.sending.screens`, `chat.samples`, `chat.workspace`, `chat.shortcuts`, `text`, `ui` |
+| `apps/code` | Miso Code, an editor for the files of one folder | `replay`, `kit`, `code.project.live`, `settings.files`, `code.project`, `settings`, `disk`, `worker`, `text`, `core`, `ui`, `tree_icons`, `interface_icons` |
+| `apps/git` | Miso Git, a window on a git repository with Lazygit's panels and keys | `git.repository.screens`, `block`, `replay`, `kit`, `git.repository`, `ui` |
 | `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `tree_icons`, `file_icons`, `text`, `ui` |
-| `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `model.conversation`, `core`, `model.drafts`, `model.accounts`, `client.chrome`, `client.changes`, `client.transcript`, `model.settings`, `client.settings`, `client.sidebar`, `client.composer`, `client.samples`, `client.workspace`, `client.shortcuts`, `client.server`, `ui` |
-| `pkg/samples` | Windows on sample data, for the galleries and for tests | `client.workspace`, `model`, `model.conversation`, `core`, `model.accounts`, `model.decisions`, `model.drafts`, `model.sending`, `model.places`, `model.sidebar`, `model.words`, `ui` |
-| `pkg/workspace` | The state behind one window, and what it still wants done | `model`, `core`, `model.sidebar`, `model.settings` |
-| `pkg/shortcuts` | Every shortcut of the app, and the lists that show them | `kit`, `ui` |
-| `pkg/chrome` | What the screens draw alike, and the symbols for what the model names | `kit`, `brand`, `model.conversation`, `model.accounts`, `model.sidebar`, `ui` |
+| `apps/chat/window/screens` | The window of the app and its parts | `kit`, `brand`, `chat.window`, `chat.conversation`, `chat.ids`, `chat.drafts`, `chat.accounts`, `chat.chrome`, `chat.changes.screens`, `chat.conversation.screens`, `chat.settings`, `chat.settings.screens`, `chat.sidebar.screens`, `chat.sending.screens`, `chat.samples`, `chat.workspace`, `chat.shortcuts`, `chat.server.screens`, `ui` |
+| `apps/chat/samples` | Windows on sample data, for the galleries and for tests | `chat.workspace`, `chat.window`, `chat.conversation`, `chat.ids`, `chat.accounts`, `chat.decisions`, `chat.drafts`, `chat.sending`, `chat.places`, `chat.sidebar`, `wording`, `ui` |
+| `apps/chat/workspace` | The state behind one window, and what it still wants done | `chat.window`, `chat.ids`, `chat.sidebar`, `chat.settings` |
+| `apps/chat/shortcuts` | Every shortcut of the app, and the lists that show them | `kit`, `ui` |
+| `apps/chat/chrome` | What the screens draw alike, and the symbols for what the model names | `kit`, `brand`, `chat.conversation`, `chat.accounts`, `chat.sidebar`, `ui` |
 | `pkg/replay` | The frame HUD, replays, captures, the picture check and the bench report | `kit`, `ui` |
 | `pkg/brand` | The marks of companies and tools | `kit`, `ui` |
 | `pkg/tree_icons` | An icon in one or two colors for each kind of file, from Pierre's set, for trees and tabs | `kit` |
 | `pkg/file_icons` | An icon in many colors for each kind of file and folder, from Material Icon Theme | `kit` |
 | `pkg/interface_icons` | Pierre's icons in place of SF Symbols, for an app that asks for them, and a few symbols of our own | `kit` and `ui` in tests |
-| `pkg/file_pictures` | The icon and the thumbnail of a file, from macOS or as samples | `ui` |
-| `pkg/file_drags` | Drags of files out of a window of the Mac | `core`, `model.outside`, `ui` |
+| `apps/file-explorer/pictures` | The icon and the thumbnail of a file, from macOS or as samples | `ui` |
+| `apps/file-explorer/drags` | Drags of files out of a window of the Mac | `core`, `file_explorer.outside`, `ui` |
 | `pkg/block` | What a tool that fills a pane says to the app around it: its name, commands, toolbar and wishes | `kit`, `ui` |
 | `pkg/kit` | Our tokens and controls | `terminal`, `text`, `ui`, and `appkit` in tests |
-| `pkg/desk` | All windows on one server: what each shows, and where each goes. No app uses it yet | `connection`, `live.accounts`, `live.drafts`, `live.places`, `protocol`, `model`, `core`, `model.drafts`, `model.places`, `model.sidebar`, `model.words`, `model.accounts`, and `live.sending` and `model.sending` in tests |
-| `pkg/connection` | The connection to the server, and a queue with a worker for each feature | `protocol`, `model`, `core`, `model.decisions`, `model.drafts`, `model.sidebar`, `model.words`, `model.accounts` |
-| `pkg/protocol` | The server's records, its stream of changes, and the transcript they make | `model.conversation`, `core`, `model.decisions`, `model.drafts`, `model.words`, `model.accounts` |
-| `pkg/model` | State and rules, without drawing | `core`, `model.conversation`, `model.changes`, `model.decisions`, `model.drafts`, `model.sending`, `model.places`, `model.sidebar`, `model.words`, `model.accounts` |
+| `apps/chat/desk` | All windows on one server: what each shows, and where each goes. No app uses it yet | `chat.connection`, `worker`, `private_files`, `chat.accounts.live`, `chat.drafts.live`, `chat.places.live`, `chat.protocol`, `chat.window`, `core`, `chat.ids`, `chat.drafts`, `chat.places`, `chat.sidebar`, `wording`, `chat.accounts`, and `chat.sending.live` and `chat.sending` in tests |
+| `apps/chat/connection` | The connection to the server | `worker`, `private_files`, `chat.protocol`, `chat.window`, `core`, `chat.ids`, `chat.decisions`, `chat.drafts`, `chat.sidebar`, `wording`, `chat.accounts` |
+| `apps/chat/protocol` | The server's records, its stream of changes, and the transcript they make | `chat.conversation`, `chat.ids`, `chat.decisions`, `chat.drafts`, `wording`, `chat.accounts` |
+| `apps/chat/window` | State and rules, without drawing | `chat.ids`, `chat.conversation`, `chat.changes`, `chat.decisions`, `chat.drafts`, `chat.sending`, `chat.places`, `chat.sidebar`, `wording`, `chat.accounts` |
+| `pkg/settings/files` | The files with settings on this Mac's disk | `worker`, `private_files`, `core`, `disk`, `settings` |
+| `pkg/settings` | The settings of an app: what can be set, what holds, and the service that keeps the files | `core` |
 | `pkg/disk` | Moving files without taking the place of others, and the Trash | nothing |
-| `pkg/words` | Small text rules that several models share | nothing |
-| `pkg/core` | The names that every feature shares: the server's IDs, and tickets for answers | nothing |
+| `pkg/wording` | Small text rules that several models share | nothing |
+| `apps/chat/ids` | The server's IDs | nothing |
+| `pkg/worker` | A queue to a worker in the background, and what comes back from it | nothing |
+| `pkg/private_files` | Files of an app that only this user can read or change | nothing |
+| `pkg/core` | Tickets, which bring the answer of a service back to what asked | nothing |
 | `pkg/text` | Markdown and source highlighting, without drawing | nothing |
 | `pkg/terminal` | What command-line programs write, and the screen of a terminal, without drawing | nothing |
 | `pkg/shell` | Programs on a pseudo-terminal, as a service. No app uses it yet | nothing |
@@ -147,7 +175,8 @@ A package uses only those below it, and a folder in a package only those after i
 | `apps/file-trial` | files |
 | `apps/git` | files |
 | `apps/miso-ui` | files, `window`, `page`, `sections`, `parts` |
-| `pkg/client` | `demo`, `window`, `setup` |
+| `apps/chat/window/screens` | `demo`, files, `setup` |
+| `pkg/settings` | `samples`, files |
 | `pkg/kit` | `testing` |
 | `pkg/kit` | `composer` |
 | `pkg/kit` | `dock` |
@@ -183,7 +212,7 @@ A package uses only those below it, and a folder in a package only those after i
 | `pkg/kit` | `reorder` |
 | `pkg/kit` | `cells` |
 | `pkg/kit` | files |
-| `pkg/connection` | `view`, `link`, `sync`, `service`, files |
-| `pkg/model` | `samples`, `window`, `workspace` |
+| `apps/chat/connection` | `view`, `link`, `sync`, `service`, files |
+| `apps/chat/window` | `samples`, files, `workspace` |
 
-In `pkg/model` and `pkg/kit` a folder is a namespace too, such as `model.window` or `kit.list`. Only what is in `controls`, `display`, `overlays`, `pickers`, `symbols`, `toolbar` and beside `package.blood` is in `kit` itself.
+In `apps/chat/window` and `pkg/kit` a folder is a namespace too, such as `chat.window.workspace` or `kit.list`. Only what is in `controls`, `display`, `overlays`, `pickers`, `symbols`, `toolbar` and beside `package.blood` is in `kit` itself.

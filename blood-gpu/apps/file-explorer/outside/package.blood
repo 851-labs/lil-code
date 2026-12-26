@@ -1,0 +1,6 @@
+/// What a browser of files asks of the Mac around it: Quick Look, files on the clipboard, drags and sharing.
+Package {
+    name: "file_explorer.outside"
+    caps: []
+    deps: [Dep { name: "core" }]
+}

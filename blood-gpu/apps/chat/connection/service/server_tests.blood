@@ -1,0 +1,130 @@
+/// Tests against a real server. `scripts/test-live.sh` names the program to run in `MISO_BIN`.
+/// Without it they pass without checking anything. Every profile is new and disposable.
+namespace chat.connection.service
+
+fn server_program() -> str needs { std.sys.Env } { std.sys.Env.var("MISO_BIN") ?? "" }
+
+fn new_profile(folder: std.r#test.TempDir) -> Profile needs { std.sys.Fs } fails { Failure } {
+    Profile.new("${std.sys.Fs.resolve(folder.path()) ?? ""}/profile")?
+}
+
+test "real server: a private profile starts, answers its owner and stops" {
+    provide { std.sys.Host } {
+        let program = server_program()
+        if program.is_empty() { return }
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        provide { Helper.Program(program), Secrets.Memory } {
+            let p = new_profile(folder)?
+            assert p.discover()? == .Vacant
+            let e = p.ensure(Launch {})?
+            defer { p.stop(e) ?? () }
+            assert e.started && p.running(e)?
+            assert !p.ensure(Launch {})?.started
+            assert p.call(e, "thread.list", "{}")? == "{\"threads\":[]}\n"
+            assert (try p.call(e, "turn.cancel", "{\"requestId\":\"r\",\"threadId\":\"t\",\"turnId\":\"u\"}")) is .Err(f) && f.is_code("not_found")
+        }
+    }
+}
+
+test "real server: a narrow token reads and organizes, and never runs a turn" {
+    provide { std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http } {
+        let program = server_program()
+        if program.is_empty() { return }
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        provide { Helper.Program(program), Secrets.Memory } {
+            let p = new_profile(folder)?
+            let e = p.ensure(Launch {})?
+            defer { p.stop(e) ?? () }
+            let a = chat.connection.sync.Api.connect(p, e, 0, LocalFiles { folder: folder.path() })?
+            assert a.hello.max_request_bytes > 0
+            // The same generation finds the same token.
+            assert chat.connection.sync.Api.connect(p, e, 0, LocalFiles {
+                folder: folder.path()
+            })?.reader.token == a.reader.token
+            assert chat.connection.sync.Transport.call(a.reader, "thread.list", "{}")? == "{\"threads\":[]}"
+            let turn = try chat.connection.sync.Transport.call(a.reader, "turn.cancel", "{\"requestId\":\"r\",\"threadId\":\"t\",\"turnId\":\"u\"}")
+            assert turn is .Err(f) && f.recovery() == .Access
+
+            let m = chat.connection.sync.Method { name: "section.create", grant: "organize", mutation: true, private: false }
+            let made = a.prepare(m, chat.ids.RequestId.new("s1"), "{\"requestId\":\"s1\",\"name\":\"Work\"}", "Create section")?
+            // Sending the frozen command twice makes one section.
+            assert a.send(made)? == a.send(made)?
+            // A stopped server is only a lost connection, and its token is not sent there again.
+            p.stop(e)?
+            assert (try a.send(made)) is .Err(f) && f == .Offline
+            assert (try a.assure()) is .Err(f) && f == .Offline
+        }
+    }
+}
+
+test "real server: a conversation is started, listed and read" {
+    provide { std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http } {
+        let program = server_program()
+        if program.is_empty() { return }
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        provide { Helper.Program(program), Secrets.Memory } {
+            let p = new_profile(folder)?
+            let e = p.ensure(Launch {})?
+            defer { p.stop(e) ?? () }
+            let a = chat.connection.sync.Api.connect(p, e, 0, LocalFiles { folder: folder.path() })?
+            assert a.current()?.scopes == ["organize", "read"]
+            let empty = a.workspace()?
+            assert empty.projects.is_empty() && empty.accounts.is_empty() && empty.sidebar is .Some(s)
+                && s.group_by == "none"
+            let body = "{\"requestId\":\"r1\",\"location\":{\"kind\":\"local\"},\"agent\":\"fake\",\"access\":\"none\",\"prompt\":\"hello\"}"
+            let _ = a.send(a.prepare(
+                chat.connection.sync.Command.StartThread.method(), chat.ids.RequestId.new("r1"), body, "Start"
+            )?)?
+            let threads = a.workspace()?.threads
+            assert threads.len() == 1 && threads[0].title == "hello"
+            let page = a.transcript(threads[0].thread_id, .None)?
+            assert page.turns.len() == 1 && page.says("hello") && page.before.is_none()
+            assert (try a.transcript(chat.ids.ThreadId.new("missing"), .None)) is .Err(f) && f.recovery() == .Refresh
+            // An idle server stops. A turn in progress would keep it running.
+            while a.workspace()?.threads[0].state() is .Running {}
+        }
+    }
+}
+
+test "real server: the stream goes on from a place, and says when it is lost or the server is gone" {
+    provide { std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http } {
+        let program = server_program()
+        if program.is_empty() { return }
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        provide { Helper.Program(program), Secrets.Memory } {
+            let p = new_profile(folder)?
+            let e = p.ensure(Launch {})?
+            defer { p.stop(e) ?? () }
+            let a = chat.connection.sync.Api.connect(p, e, 0, LocalFiles { folder: folder.path() })?
+            let heard = std.sync.Channel.unbounded<chat.connection.sync.Pulse>()
+            defer std.sync.Channel.release(move heard)
+            let starts = std.sync.Channel.unbounded<str>()
+            defer std.sync.Channel.release(move starts)
+            let place = a.workspace()?.cursor
+            scope {
+                let feed = fork { a.follow(starts) { pulse => { let _ = heard.try_send(pulse.clone()) } } }
+                defer std.tasks.Task.cancel(move feed)
+                let (method, id) = (chat.connection.sync.Command.CreateSection.method(), chat.ids.RequestId.new("s1"))
+                let _ = a.send(a.prepare(method, id, "{\"requestId\":\"s1\",\"name\":\"Work\"}", "")?)?
+                // This was made before the stream begins.
+                let _ = starts.try_send(place.clone())
+                assert heard.recv()? == .Started && heard.recv()? == .Open
+                assert heard.recv()? is .Changed(group) && group.len() == 1 && group[0] is .Sidebar(s)
+                    && s.sections[0].name == "Work"
+                let _ = starts.try_send("elsewhere.1")
+                assert heard.recv()? == .Started && heard.recv()? == .Open && heard.recv()? == .ReadAgain
+                let _ = starts.try_send(a.workspace()?.cursor.clone())
+                assert heard.recv()? == .Started && heard.recv()? == .Open
+                p.stop(e)?
+                assert heard.recv()? == .Lost(.Offline)
+                let again = p.ensure(Launch {})?
+                while heard.recv()? != .Moved {}
+                p.stop(again)?
+            }
+        }
+    }
+}

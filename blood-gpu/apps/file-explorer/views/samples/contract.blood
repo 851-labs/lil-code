@@ -1,0 +1,63 @@
+/// What every working layer of the service of views has to do. The mock and the live layer both run it.
+namespace file_explorer.views.samples
+
+priv fn change(from: str, to: str) -> file_explorer.browser.Outcome {
+    file_explorer.browser.Outcome { changes: [file_explorer.browser.Change { from: from.clone(), to: to.clone() }] }
+}
+priv fn list() -> file_explorer.views.View {
+    file_explorer.views.View {
+        look: .List, always: true, columns: [.Tags, .Created], panel: false
+        order: file_explorer.browser.Order { by: .Size, reversed: true, folders_first: true, group: .Some(.Kind) }
+        icons: file_explorer.views.Icons {
+            size: 128.0, gap: 30.0, text: 14.0, beside: true, notes: true, contents: false
+        }
+    }
+}
+
+priv fn see(mut wrong: Vec<str>, step: str, is_right: bool) { if !is_right { wrong.push(step.clone()) } }
+
+/// The first start of an app. Returns the steps that went wrong. Nothing may have been kept before.
+pub fn views_story() -> Vec<str> needs { file_explorer.views.Service } {
+    let wrong: Vec<str> = []
+    see(mut wrong, "nothing is kept", file_explorer.views.Service.of(.Folder("/a")) is .None)
+    see(mut wrong, "the usual view", file_explorer.views.Service.usual() == file_explorer.views.View {})
+    file_explorer.views.Service.keep(.Folder("/a/b"), list())
+    file_explorer.views.Service.keep(.Folder("/a/bc"), file_explorer.views.View { look: .Gallery })
+    file_explorer.views.Service.keep(.Tag("Red"), file_explorer.views.View { look: .Columns })
+    let hidden = list()
+    hidden.order.hidden = true
+    file_explorer.views.Service.keep(.Trash, hidden)
+    see(mut wrong, "keep", file_explorer.views.Service.of(.Folder("/a/b")) == .Some(list()))
+    see(mut wrong, "hidden files are not kept", file_explorer.views.Service.of(.Trash) == .Some(list()))
+    let search: file_explorer.browser.Spot = .Search(file_explorer.browser.Query { words: "x" })
+    file_explorer.views.Service.keep(search.clone(), list())
+    see(mut wrong, "a search", file_explorer.views.Service.of(search) is .None)
+    file_explorer.views.Service.moved(change("/a/b", "/c/d"))
+    let stays = file_explorer.views.Service.of(.Folder("/a/bc")) is .Some(v) && v.look is .Gallery
+    see(mut wrong, "only that folder moves", stays && file_explorer.views.Service.of(.Folder("/a/b")) is .None)
+    file_explorer.views.Service.moved(change("/c", "/e"))
+    see(mut wrong, "with the folder around it", file_explorer.views.Service.of(.Folder("/e/d")) == .Some(list()))
+    file_explorer.views.Service.moved(change("/a", ""))
+    see(mut wrong, "gone for good", file_explorer.views.Service.of(.Folder("/a/bc")) is .None)
+    file_explorer.views.Service.set_usual(list())
+    see(mut wrong, "another usual view", file_explorer.views.Service.usual() == list())
+    wrong
+}
+/// The next start, once the layer has read what it kept.
+pub fn views_again() -> Vec<str> needs { file_explorer.views.Service } {
+    let wrong: Vec<str> = []
+    if file_explorer.views.Service.usual() != list() { wrong.push("the usual view") }
+    if file_explorer.views.Service.of(.Folder("/e/d")) != .Some(list()) { wrong.push("a folder") }
+    if !(file_explorer.views.Service.of(.Tag("Red")) is .Some(v) && v.look is .Columns) { wrong.push("a tag") }
+    if file_explorer.views.Service.of(.Folder("/a/bc")) is .Some(_) { wrong.push("what is gone") }
+    wrong
+}
+
+test "the mock of views keeps the contract" {
+    let held = std.sync.Mutex.new(ViewsWorld.new())
+    provide { ViewsMock(held) } {
+        assert views_story().is_empty()
+        assert views_again().is_empty()
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}

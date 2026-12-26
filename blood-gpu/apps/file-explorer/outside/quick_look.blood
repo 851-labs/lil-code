@@ -1,0 +1,33 @@
+/// Quick Look, which there is once for the whole app. Whoever runs the app provides a layer:
+/// `file_explorer.outside.live.Mac` with a window, `file_explorer.outside.samples.QuickLookMock` for galleries, tests
+/// and an app without one.
+namespace file_explorer.outside
+
+/// Nothing here waits. Whoever shows files gets a ticket, and everything that happens until its `Ended` comes with it.
+/// Those of others are none of its business.
+pub service QuickLook {
+    /// Opens Quick Look with the file at `at` in sight. One that was open for somebody else ends.
+    fn show(files: Vec<Shown>, at: u64) -> core.Ticket
+    /// Shows other files, whenever the selection changes. Does nothing once it has ended.
+    fn turn(ticket: core.Ticket, files: Vec<Shown>, at: u64)
+    /// Closes it. `Ended` comes, as when the person does that.
+    fn close(ticket: core.Ticket)
+    /// What happened since the last call.
+    fn take() -> Vec<Looked>
+}
+
+/// A file to show. It grows out of `from` and shrinks back into it, where that is known.
+@derive(Eq, Show) pub struct Shown { pub path: str, pub from: Option<Frame> = .None }
+
+/// In points, from the top left of the window.
+@derive(Copy, Eq, Show) pub struct Frame { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+
+@derive(Copy, Eq) pub struct Looked { pub ticket: core.Ticket, pub event: LookEvent }
+@derive(Copy, Eq, Show) pub enum LookEvent {
+    /// The person went to another one of several files.
+    Turned(u64)
+    /// An arrow was pressed while it shows a single file. It moves the selection, as in the window.
+    Pressed(Arrow)
+    Ended
+}
+@derive(Copy, Eq, Show) pub enum Arrow { Left, Right, Up, Down }

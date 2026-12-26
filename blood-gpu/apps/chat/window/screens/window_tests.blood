@@ -1,0 +1,507 @@
+/// The whole window on live data, driven with the events a person makes.
+namespace chat.window.screens
+
+struct Page { one: chat.window.screens.demo.Demo, two: chat.window.screens.demo.Demo, out: Out = .Nothing }
+enum PageMsg { One(chat.window.screens.demo.Msg), Two(chat.window.screens.demo.Msg) }
+
+const W: f32 = 1100.0
+const H: f32 = 600.0
+
+/// Two windows with workspaces of their own, one under the other.
+impl ui.App<PageMsg> for Page {
+    fn draw(s: Page, mut v: ui.View<PageMsg>) {
+        let p = kit.palette(false)
+        v.col("page", ui.Box { h: .Fill }) { mut v =>
+            v.stack("a", ui.Box { h: .Fixed(H) }) { mut v =>
+                v.scope("one", |move m: chat.window.screens.demo.Msg| -> PageMsg { .One(move m) }) { mut v =>
+                    s.one.draw(p, W, H, mut v)
+                }
+            }
+            v.stack("b", ui.Box { h: .Fixed(H) }) { mut v =>
+                v.scope("two", |move m: chat.window.screens.demo.Msg| -> PageMsg { .Two(move m) }) { mut v =>
+                    s.two.draw(p, W, H, mut v)
+                }
+            }
+        }
+        v.scope(
+            "over", |move m: chat.window.screens.demo.Msg| -> PageMsg { .One(move m) }
+        ) { mut v => s.one.draw_over(p, mut v) }
+    }
+    fn on(mut s: Page, msg: PageMsg, mut cmds: ui.Cmds<PageMsg>) {
+        match msg.clone() {
+            .One(m) => {
+                s.out = cmds.scope(|move m: chat.window.screens.demo.Msg| -> PageMsg { .One(move m) }) { mut c =>
+                    s.one.on(move m, mut c)
+                }
+            }
+            .Two(m) => {
+                let _ = cmds.scope(|move m: chat.window.screens.demo.Msg| -> PageMsg { .Two(move m) }) { mut c =>
+                    s.two.on(move m, mut c)
+                }
+            }
+        }
+    }
+}
+
+fn desk() -> kit.testing.Desk<Page, PageMsg> {
+    let one = chat.window.screens.demo.Demo.of(chat.samples.mock())
+    let two = chat.window.screens.demo.Demo.of(chat.samples.mock())
+    two.window.frame.shortcuts = false
+    kit.testing.Desk.open(W, H * 2.0, Page { one: move one, two: move two })
+}
+
+test "a message is sent and answered, and the other window hears nothing of it" {
+    let d = desk()
+    d.say(.One(.Window(.New)))
+    d.frames(2)
+    d.kind("Check the titles")
+    d.key(.Enter)
+    let id = d.page.one.window.work.app.selected.clone() ?? fail NotFound {}
+    assert d.page.one.is_playing()
+    d.frames(1200)
+    assert !d.page.one.is_playing()
+    assert d.page.one.window.work.app.current() is .Some(c) && c.entries.len() > 1
+    assert d.page.two.window.work.app.selected is .None
+        && d.page.two.window.work.app.threads.len() + 1 == d.page.one.window.work.app.threads.len()
+    assert d.page.one.window.sidebar.selected == .Some("thread/${id.text}")
+}
+
+test "a sent message flies from the composer to its row, and with Reduce Motion it is there at once" {
+    for (motion, flying) in [(ui.MotionPref.Full, true), (.Reduced, false)] {
+        let d = desk()
+        d.scene.prefer(motion)
+        for start in ["", "composer"] {
+            d.say(.One(.Window(if start.is_empty() { .New } else { .Select(.new(start)) })))
+            d.frames(60)
+            d.kind("Check the titles")
+            d.key(.Enter)
+            assert d.page.one.window.slots.talk.view.is_flying() == flying
+            if flying {
+                // The composer is below the transcript. Nothing may cut the words off on their way out of it.
+                let low: f32 = H * 2.0
+                for i in 0..d.scene.slab.v.decl.len() {
+                    let (layer, clip) = (d.scene.slab.shown.presented[i], d.scene.slab.shown.clip[i])
+                    if d.scene.slab.shown.style[i].overlay && layer.h > H { low = std.f32.min(low, clip.bottom()) }
+                }
+                assert low == H
+            }
+            d.frames(90)
+            assert !d.page.one.window.slots.talk.view.is_flying()
+            let sent = [row.source.clone() for row in d.page.one.window.slots.talk.view.rows if row.shape is .Prompt]
+            assert sent[sent.len() - 1] == "Check the titles"
+        }
+    }
+}
+
+test "Stop ends the turn in the middle" {
+    let d = desk()
+    d.say(.One(.Window(.New)))
+    d.frames(2)
+    d.kind("Check the titles")
+    d.key(.Enter)
+    d.frames(10)
+    d.key(.Char { ch: '.' }, ui.Mods { cmd: true, ctrl: true })
+    assert d.page.one.window.work.app.phase() is .Idle
+    let n = if d.page.one.window.work.app.current() is .Some(c) { c.entries.len() } else { 0 }
+    d.frames(200)
+    assert d.page.one.window.work.app.current() is .Some(c) && c.entries.len() == n
+}
+
+test "an approval is answered in the conversation" {
+    let d = desk()
+    d.say(.One(.Window(.Side(.Pick("thread/sidebar-shortcuts")))))
+    assert d.page.one.window.work.app.phase() is .Waiting(_)
+    d.frames(60)
+    // Review takes the keyboard to the first button, which declines.
+    d.say(.One(.Window(.Review)))
+    d.frames(2)
+    assert d.page.one.window.slots.review_focus(slot_id(d.page.one.window.node)) is .Some(id) && d.scene.eph.focus == id
+    d.key(.Space)
+    assert !(d.page.one.window.work.app.phase() is .Waiting(_))
+    d.frames(2)
+    d.kind("next")
+    assert d.page.one.window.composer.text() == "next"
+}
+
+test "Back and Forward return, and the keyboard goes to the composer" {
+    let d = desk()
+    d.say(.One(.Window(.Select(.new("composer")))))
+    d.say(.One(.Window(.Select(.new("split-panes")))))
+    d.key(.Char { ch: '[' }, ui.Mods { cmd: true })
+    assert d.page.one.window.work.app.selected == .Some(.new("composer"))
+    d.kind("here")
+    assert d.page.one.window.composer.text() == "here"
+    d.key(.Char { ch: ']' }, ui.Mods { cmd: true })
+    assert d.page.one.window.work.app.selected == .Some(.new("split-panes")) && d.page.one.window.composer.text() == ""
+    d.key(.Char { ch: ']' }, ui.Mods { cmd: true, shift: true })
+    assert d.page.one.window.work.app.selected == .Some(.new("sidebar-shortcuts"))
+}
+
+test "a new conversation closes the inspector" {
+    let d = desk()
+    d.say(.One(.Window(.Toggle(.Info))))
+    assert !d.page.one.window.panes.info
+    d.say(.One(.Window(.Select(.new("composer")))))
+    d.say(.One(.Window(.Toggle(.Info))))
+    d.frames(60)
+    assert d.page.one.window.panes.slide.target() == kit.panes.Widths { left: 254.0, right: 330.0 }
+    d.say(.One(.Window(.New)))
+    assert !d.page.one.window.panes.info
+}
+
+test "the sidebar gives way in a narrow window" {
+    let a = Panes { info: true }
+    assert a.sizes(760.0) == kit.panes.Widths { left: 0.0, right: 300.0 }
+    assert a.sizes(1100.0) == kit.panes.Widths { left: 254.0, right: 330.0 }
+    // The sidebar comes back in place of the inspector.
+    a.toggle(.Side, 760.0)
+    assert a.sizes(760.0) == kit.panes.Widths { left: 254.0, right: 0.0 }
+}
+
+test "a divider resizes its pane, stops at its limits, and a double-click brings the width back" {
+    let d = desk()
+    d.send(.Down { x: 254.0, y: 300.0 })
+    d.send(.Move { x: 300.0, y: 300.0 })
+    assert d.page.one.window.panes.slide.target().left == 300.0
+    d.send(.Move { x: 20.0, y: 300.0 })
+    d.send(.Up { x: 20.0, y: 300.0 })
+    assert d.page.one.window.panes.slide.target().left == 220.0
+    d.frames(60)
+    for _ in 0..2 {
+        d.send(.Down { x: 220.0, y: 300.0 })
+        d.send(.Up { x: 220.0, y: 300.0 })
+    }
+    assert d.page.one.window.panes.slide.target().left == 254.0
+}
+
+test "the command palette runs a command and gives the keyboard back" {
+    let d = desk()
+    d.say(.One(.Window(.Select(.new("composer")))))
+    d.frames(2)
+    d.key(.Char { ch: 'k' }, ui.Mods { cmd: true })
+    d.frames(3)
+    assert d.page.one.window.palette.is_open()
+    d.kind("hide side")
+    d.key(.Enter)
+    assert !d.page.one.window.palette.is_open() && !d.page.one.window.panes.side
+    d.frames(3)
+    d.kind("back")
+    assert d.page.one.window.composer.text() == "back"
+}
+
+test "a click on a command that has just gone does nothing" {
+    let d = desk()
+    d.say(.One(.Window(.Select(.new("sidebar-shortcuts")))))
+    d.say(.One(.Window(.Commands)))
+    d.frames(3)
+    d.say(.One(.Window(.Stop)))
+    d.say(.One(.Window(.Palette(.Pick("Stop current turn")))))
+    assert d.page.one.window.palette.is_open() && !d.page.one.window.panes.info
+}
+
+test "a sample's account button asks for Settings" {
+    let d = desk()
+    d.say(.One(.Window(.Settings(.Accounts))))
+    assert d.page.out == Out.Settings(.Accounts)
+}
+
+test "panes slide, or are there at once when Settings has motion off" {
+    let d = desk()
+    let main = d.page.one.window.node.child("panes").child("main")
+    d.say(.One(.Window(.Toggle(.Side))))
+    d.frames(2)
+    assert d.scene.rect_of(main) is .Some(r) && r.w > W - 254.0 && r.w < W
+    d.frames(80)
+    assert d.scene.rect_of(main) is .Some(r) && r.w == W
+    d.page.one.window.work.prefer(chat.settings.Preferences { animations: false })
+    d.say(.One(.Window(.Toggle(.Side))))
+    d.frames(2)
+    assert d.scene.rect_of(main) is .Some(r) && r.w == W - 254.0
+}
+
+test "the window heeds every preference" {
+    // A new one: apply it in `Window.heed_settings`, and check below that the window follows it.
+    assert "${chat.settings.Preferences {}}" == "Preferences { animations: true, timestamps: true }"
+    let d = desk()
+    for on in [false, true] {
+        d.page.one.window.work.prefer(chat.settings.Preferences { animations: on, timestamps: on })
+        d.say(.One(.Window(.Select(.new("sidebar-shortcuts")))))
+        let w = d.page.one.window
+        assert w.sidebar.list.still == !on && w.slots.files.list.still == !on
+        assert w.sidebar.layout.shows(.Timestamp) == on
+    }
+}
+
+/// The titles of the commands, in order.
+fn titles(w: Window) -> str {
+    let all = ""
+    for c in w.commands() { all = "$all|${c.title}" }
+    all
+}
+
+test "the commands come in the order of the Mac app's palette" {
+    let d = desk()
+    assert titles(d.page.one.window).starts_with("|New thread|Settings…|Manage accounts|Hide sidebar|Use New Worktree")
+    d.say(.One(.Window(.Select(.new("sidebar-shortcuts")))))
+    let first = "|New thread|Stop current turn|Review approval|Show inspector|Settings…|Manage accounts|Hide sidebar"
+    assert titles(d.page.one.window).starts_with("$first|Jump to latest message")
+    assert titles(d.page.one.window).ends_with("|Back|Previous sidebar item|Next sidebar item")
+}
+
+test "a shortcut is the same in the keys, the palette and the tooltip" {
+    let d = desk()
+    d.say(.One(.Window(.Select(.new("sidebar-shortcuts")))))
+    d.frames(80)
+    for (s, tip, command) in [
+        (chat.shortcuts.Shortcut.Sidebar, "Toggle sidebar", "Hide sidebar"), (.Inspector, "Toggle inspector", "Show inspector")
+    ] {
+        assert d.page.one.window.commands().any { c => c.title == command && c.hint == s.hint() }
+        // VoiceOver hears the shortcut as the help of the button.
+        assert std.text.from_utf8_lossy(d.scene.a11y.curr.name_bytes()).contains("$tip\u{1F}${s.hint()}")
+        let was = d.page.one.window.panes.sizes(W)
+        let key = s.chords()[0]
+        d.key(key.key, key.mods)
+        d.frames(80)
+        let now = d.page.one.window.panes.sizes(W)
+        assert if s == .Sidebar { now.left != was.left } else { now.right != was.right }
+    }
+    assert chat.sending.screens.shortcuts().stop == chat.shortcuts.Shortcut.Stop.hint()
+}
+
+test "a sample that starts again hears no timer of the one before" {
+    let d = desk()
+    d.say(.One(.Window(.New)))
+    d.frames(2)
+    d.kind("One")
+    d.key(.Enter)
+    let next = chat.window.screens.demo.Demo.of(chat.samples.mock())
+    next.replaces(d.page.one)
+    d.page.one = move next
+    d.say(.One(.Window(.New)))
+    d.frames(2)
+    d.kind("Two")
+    d.key(.Enter)
+    let before = d.page.one.window.work.revision
+    d.say(.One(.Driver(.Play(1))))
+    assert d.page.one.window.work.revision == before
+    d.frames(1200)
+    assert !d.page.one.is_playing()
+}
+
+test "Tab stops at the list once, and the arrow keys walk it" {
+    let d = desk()
+    d.say(.One(.Window(.Side(.Pick("thread/pinned-threads")))))
+    d.frames(3)
+    let row = d.page.one.window.sidebar.list.focus_id()
+    // Past the composer's pickers, the conversation, the divider and New Thread.
+    for _ in 0..12 {
+        if d.scene.eph.focus == row { break }
+        d.key(.Tab, ui.Mods { shift: true })
+        d.frames(1)
+    }
+    assert d.scene.eph.focus == row
+    d.key(.Down)
+    d.frames(2)
+    assert d.page.one.window.work.app.selected == .Some(.new("split-panes"))
+}
+
+/// One window and nothing else.
+struct Alone { demo: chat.window.screens.demo.Demo }
+impl ui.App<chat.window.screens.demo.Msg> for Alone {
+    fn draw(s: Alone, mut v: ui.View<chat.window.screens.demo.Msg>) {
+        let p = kit.palette(false)
+        v.stack("root", ui.Box { h: .Fill }) { mut v =>
+            s.demo.draw(p, v.vw, v.vh, mut v)
+            s.demo.draw_over(p, mut v)
+        }
+    }
+    fn on(mut s: Alone, msg: chat.window.screens.demo.Msg, mut cmds: ui.Cmds<chat.window.screens.demo.Msg>) {
+        let _ = s.demo.on(msg.clone(), mut cmds)
+    }
+}
+
+/// The allocations of a frame that draws everything again and shows nothing new.
+fn redraw_allocs(move sample: chat.samples.Sample) -> u64 {
+    let d = kit.testing.Desk.open(W, H, Alone { demo: chat.window.screens.demo.Demo.of(move sample) })
+    d.frames(60)
+    let before = std.perf.heap_allocs()
+    for _ in 0..10 {
+        d.scene.invalidate()
+        d.frames(1)
+    }
+    (std.perf.heap_allocs() - before) / 10
+}
+test "long names keep clear of the toolbar's buttons in a narrow window" {
+    let title = "Keep pinned threads first in every group of the sidebar, also after a restart"
+    let sample = chat.samples.mock()
+    let id = sample.work.app.threads[0].id.clone()
+    let _ = sample.work.app.perform(.Choose(.Select(id)))
+    sample.work.app.threads[0].title = title.clone()
+    let d = kit.testing.Desk.open(560.0, H, Alone { demo: chat.window.screens.demo.Demo.of(move sample) })
+    let (actions, words, inspector) = (d.place("New thread"), d.place(title), d.place("Toggle inspector"))
+    assert actions.right() < words.x && words.right() < inspector.x
+}
+
+test "a steady redraw makes few allocations" {
+    // Most of them are for the rows of the sidebar. Building a menu or the palette's commands goes over this.
+    assert redraw_allocs(chat.samples.mock()) <= 190
+    let start = chat.samples.Start { sample_history: true }
+    assert redraw_allocs(chat.samples.example(start)) <= 60
+}
+
+test "VoiceOver hears an answer once, when all of it is there" {
+    let d = desk()
+    d.say(.One(.Window(.New)))
+    d.frames(2)
+    d.kind("Check the titles")
+    let _ = d.page.one.window.take_words()
+    d.key(.Enter)
+    d.frames(30)
+    assert d.page.one.window.work.app.phase() is .Streaming && d.page.one.window.take_words().is_empty()
+    d.frames(1200)
+    let heard = d.page.one.window.take_words()
+    assert heard.len() == 1 && !heard[0].is_empty()
+    // Another conversation that comes to the front says nothing.
+    d.say(.One(.Window(.Select(.new("sidebar-shortcuts")))))
+    assert d.page.one.window.take_words().is_empty()
+}
+
+test "a question closed without an answer gives the keyboard back to its card" {
+    let d = desk()
+    for i in 0..d.page.one.window.work.app.threads.len() {
+        if d.page.one.window.work.app.threads[i].id.text != "sidebar-shortcuts" { continue }
+        d.page.one.window.work.app.threads[i].phase = .Asking(chat.window.samples.sample_question())
+    }
+    d.say(.One(.Window(.Select(.new("sidebar-shortcuts")))))
+    d.frames(60)
+    d.say(.One(.Window(.Review)))
+    d.frames(2)
+    let card = d.scene.eph.focus
+    d.key(.Space)
+    d.frames(4)
+    assert d.page.one.window.slots.talk.sheet.is_open() && d.scene.eph.focus != card
+    d.key(.Escape)
+    d.frames(4)
+    assert !d.page.one.window.slots.talk.sheet.is_open() && d.scene.eph.focus == card
+}
+
+/// One window with its sheets in the same root, as the Mac's has them.
+struct Whole { one: chat.window.screens.demo.Demo }
+impl ui.App<chat.window.screens.demo.Msg> for Whole {
+    fn draw(s: Whole, mut v: ui.View<chat.window.screens.demo.Msg>) {
+        let p = kit.palette(false)
+        v.stack("root", ui.Box { w: .Fixed(W), h: .Fixed(H) }) { mut v =>
+            s.one.draw(p, W, H, mut v)
+            s.one.draw_over(p, mut v)
+        }
+    }
+    fn on(mut s: Whole, msg: chat.window.screens.demo.Msg, mut cmds: ui.Cmds<chat.window.screens.demo.Msg>) {
+        let _ = s.one.on(msg.clone(), mut cmds)
+    }
+}
+
+test "behind the preview of a file or an image nothing scrolls, searches or answers a shortcut" {
+    let image = chat.conversation.ViewedImage { id: "i", name: "Study", width: 600, height: 400 }
+    for picture in [false, true] {
+        let d = kit.testing.Desk.open(W, H, Whole { one: chat.window.screens.demo.Demo.of(chat.samples.mock()) })
+        for i in 0..d.page.one.window.work.app.threads.len() {
+            if d.page.one.window.work.app.threads[i].id.text != "sidebar-shortcuts" { continue }
+            for n in 0..12 { let _ = d.page.one.window.work.app.threads[i].add(.Prompt("Message $n")) }
+        }
+        d.say(.Window(.Select(.new("sidebar-shortcuts"))))
+        d.frames(60)
+        let list = d.page.one.window.sidebar.list.focus_id()
+        d.send(.Focus { id: list })
+        d.key(.Down)
+        d.key(.Up)
+        assert d.scene.eph.focus == list
+        // All of it moves while nothing covers it.
+        assert d.page.one.window.slots.talk.view.following()
+        d.send(.Wheel { x: W / 2.0, y: 200.0, dy: -200.0, dx: 0.0 })
+        d.send(.Wheel { x: 60.0, y: 300.0, dy: 60.0, dx: 0.0 })
+        d.frames(40)
+        assert !d.page.one.window.slots.talk.view.following()
+        assert d.page.one.window.sidebar.list.offset(d.scene.now_ns) > 0.0
+        d.send(.Wheel { x: W / 2.0, y: 200.0, dy: 900.0, dx: 0.0 })
+        d.frames(40)
+        assert d.page.one.window.slots.talk.view.following()
+        let talk = d.page.one.window.slots.talk
+        let file = chat.conversation.screens.Sheet.file("a.md", "Words\n\n".repeat(200))
+        talk.open_sheet(if picture { chat.conversation.screens.Sheet.picture(image) } else { move file })
+        d.page.one.window.slots.talk = talk
+        d.redraw()
+        d.frames(60)
+        assert d.focus().starts_with("Done")
+        let chosen = d.page.one.window.sidebar.selected.clone()
+        let side = d.page.one.window.sidebar.list.offset(d.scene.now_ns)
+        let threads = d.page.one.window.work.app.threads.len()
+        for key in [ui.KeyIn.Down, .Up, .PageDown, .PageUp, .End, .Home] { d.key(key) }
+        d.kind("c")
+        let letters: Vec<u32> = ['n', '[', ']', '1', '2']
+        for ch in letters { d.key(.Char { ch }, ui.Mods { cmd: true }) }
+        for (x, y) in [(60.0f32, 300.0f32), (W / 2.0, 20.0), (W / 2.0, H / 2.0)] {
+            for dy in [200.0f32, -200.0] {
+                d.send(.Wheel { x, y, dy, dx: 0.0 })
+                d.frames(40)
+                assert d.page.one.window.sidebar.list.offset(d.scene.now_ns) == side
+                assert d.page.one.window.slots.talk.view.following()
+            }
+        }
+        assert d.page.one.window.slots.talk.sheet.is_open() && d.page.one.window.sidebar.selected == chosen
+        assert d.page.one.window.work.app.threads.len() == threads
+        d.key(.Escape)
+        assert !d.page.one.window.slots.talk.sheet.is_open()
+    }
+}
+
+/// Rests the pointer there until a hint has come or gone.
+fn point(mut d: kit.testing.Desk<Page, PageMsg>, x: f32, y: f32) {
+    d.send(.Move { x, y })
+    d.wait(1000)
+}
+fn point_at(mut d: kit.testing.Desk<Page, PageMsg>, id: ui.Id) {
+    let r = d.scene.rect_of(id) ?? ui.Rect.zero()
+    assert r.w > 0.0
+    point(mut d, r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+
+test "the hint of a toolbar shows while the pointer is on its bar or on a button over it" {
+    let d = desk()
+    d.say(.One(.Window(.Select(.new("composer")))))
+    d.frames(60)
+    point(mut d, 600.0, 300.0)
+    d.send(.Wheel { x: 600.0, y: 300.0, dy: 100_000.0, precise: true })
+    d.wait(1000)
+    let node = d.page.one.window.node
+    let panes = node.child("panes")
+    let hint = panes.child("main").child("backdrop line")
+    let button = node.child("bar").child("trailing").child("inspector")
+    assert d.scene.rect_of(hint) is .None
+    point(mut d, 700.0, 20.0)
+    assert d.scene.rect_of(hint) is .Some(_)
+    point_at(mut d, button)
+    assert d.scene.rect_of(hint) is .Some(_)
+    point(mut d, 600.0, 300.0)
+    assert d.scene.rect_of(hint) is .None
+    // The buttons over the sidebar are not on the conversation's bar.
+    let leading = node.child("bar").child("leading").child("buttons").child("sidebar")
+    point_at(mut d, leading)
+    assert d.scene.rect_of(hint) is .None
+    // The open inspector has a bar of its own, with the button on it.
+    d.say(.One(.Window(.Toggle(.Info))))
+    d.frames(80)
+    let files = panes.child("info").child("content composer").child("slot").child("files").child("changes")
+    let own = files.child("backdrop line")
+    assert d.scene.rect_of(own) is .None
+    point(mut d, W - 200.0, 20.0)
+    assert d.scene.rect_of(own) is .Some(_) && d.scene.rect_of(hint) is .None
+    point_at(mut d, button)
+    assert d.scene.rect_of(own) is .Some(_) && d.scene.rect_of(hint) is .None
+    point(mut d, W - 200.0, 400.0)
+    assert d.scene.rect_of(own) is .None
+    // Without the sidebar its button is over the conversation.
+    d.say(.One(.Window(.Toggle(.Side))))
+    d.frames(80)
+    point_at(mut d, leading)
+    assert d.scene.rect_of(hint) is .Some(_)
+}

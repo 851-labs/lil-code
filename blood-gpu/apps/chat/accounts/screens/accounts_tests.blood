@@ -1,0 +1,77 @@
+/// The accounts view, driven with the clicks a person makes.
+namespace chat.accounts.screens
+
+struct Page { app: chat.window.App, a: Accounts, servers: chat.server.samples.ServerWorld, changes: u64 = 0 }
+impl ui.App<Msg> for Page {
+    fn draw(s: Page, mut v: ui.View<Msg>) {
+        v.stack("page", ui.Box { h: .Fill }) { mut v => s.a.draw(s.app, kit.palette(false), v.vw, mut v) }
+    }
+    fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        let held = std.sync.Mutex.new(std.mem.replace(mut s.servers, .both_macs()))
+        provide { chat.server.samples.ServerMock(held) } {
+            if s.a.on(msg.clone(), mut cmds) is .Do(action) {
+                let _ = s.app.perform(action)
+                s.changes += 1
+            }
+            for heard in move chat.server.Service.take() { s.a.hear(move heard) }
+        }
+        s.servers = std.sync.Mutex.into_inner(move held)
+    }
+}
+fn page(app: chat.window.App, host: chat.accounts.Host) -> Page {
+    let held = std.sync.Mutex.new(chat.server.samples.ServerWorld.both_macs())
+    let a = provide { chat.server.samples.ServerMock(held) } {
+        let a = Accounts.open(host)
+        for heard in move chat.server.Service.take() { a.hear(move heard) }
+        a
+    }
+    Page { app: app.clone(), a: move a, servers: std.sync.Mutex.into_inner(move held) }
+}
+
+fn desk() -> kit.testing.Desk<Page, Msg> {
+    kit.testing.Desk.open(600.0, 440.0, page(chat.window.App.sample(chat.window.samples.MockClient {}), .Mac))
+}
+/// Presses the button of the first account, which is called after what it does.
+fn turn(mut d: kit.testing.Desk<Page, Msg>, does: str) {
+    d.click("$does ${d.page.app.accounts[0].name} on ${d.page.a.host.name()}")
+}
+fn is_connected(d: kit.testing.Desk<Page, Msg>, host: chat.accounts.Host) -> bool {
+    d.page.app.accounts[0].connected.contains(host)
+}
+
+test "a button connects and disconnects its account on the chosen Mac" {
+    let d = desk()
+    assert d.page.a.host == chat.accounts.Host.Mac && is_connected(d, .Mac)
+    turn(mut d, "Disconnect")
+    assert !is_connected(d, .Mac) && d.page.changes == 1
+    turn(mut d, "Connect")
+    assert is_connected(d, .Mac)
+    // The other Mac is a list of its own.
+    d.click(chat.accounts.Host.Mini.name())
+    assert d.page.a.host == chat.accounts.Host.Mini && d.page.changes == 2
+    assert !is_connected(d, .Mini)
+    turn(mut d, "Connect")
+    assert is_connected(d, .Mini) && d.page.changes == 3
+}
+
+test "each Mac shows its own server" {
+    let d = desk()
+    assert d.page.a.access.state.report == chat.server.samples.AccessSample.Current.report()
+    d.click(chat.accounts.Host.Mini.name())
+    assert d.page.a.access.state.report == chat.server.samples.AccessSample.Older.report()
+}
+
+test "it opens with the server of its Mac" {
+    let s = page(chat.window.App.sample(chat.window.samples.MockClient {}), .Mini)
+    assert s.a.host == chat.accounts.Host.Mini
+    assert s.a.access.state.report == chat.server.samples.AccessSample.Older.report()
+}
+
+test "a long name ends before its state in a narrow window" {
+    let app = chat.window.App.sample(chat.window.samples.MockClient {})
+    let name = "Shared account of everybody who works on the design system"
+    app.accounts[0].name = name.clone()
+    let d = kit.testing.Desk.open(420.0, 440.0, page(app, .Mac))
+    let (title, state, button) = (d.place(name), d.place("Connected"), d.place("Disconnect $name on This Mac"))
+    assert title.w > 20.0 && title.right() < state.x && state.right() < button.x && button.right() <= 400.0
+}

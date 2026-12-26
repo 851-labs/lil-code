@@ -1,0 +1,65 @@
+/// The one order of all reads and saves of drafts. A window reads drafts while others go on saving
+/// theirs, so what was read can be old by the time it arrives. Here it gets every save that was asked
+/// for after the read, whoever asked and however long the disk takes. `LoadedDrafts` shows its windows
+/// to nobody else, and only `save` makes the `InOrder` that a save needs.
+namespace chat.drafts.live
+
+pub struct DraftOrder { priv reads: Vec<Reading> = [] }
+pub fn DraftOrder.new() -> DraftOrder { DraftOrder {} }
+priv struct Reading {
+    window: chat.connection.WindowId
+    scope: DraftScope
+    /// What was saved since, the oldest first.
+    newer: Vec<(DraftScope, chat.drafts.SavedWindow)> = []
+}
+/// Proof that the reads under way know of a save.
+@derive(Copy) pub struct InOrder { priv counted: bool }
+
+/// Drafts as they are now.
+pub struct CurrentDrafts {
+    pub windows: Vec<chat.drafts.SavedWindow>
+    /// See `LoadedDrafts`.
+    pub early: Vec<chat.drafts.SavedWindow>
+}
+
+/// A window asks for the drafts of `scope`. It waits for one read at a time.
+pub fn DraftOrder.read(mut o: DraftOrder, window: chat.connection.WindowId, scope: DraftScope) {
+    o.forget(window)
+    o.reads.push(Reading { window, scope: scope.clone() })
+}
+pub fn DraftOrder.forget(mut o: DraftOrder, window: chat.connection.WindowId) {
+    o.reads.retain { r => r.window != window }
+}
+
+pub fn DraftOrder.save(mut o: DraftOrder, scope: DraftScope, window: chat.drafts.SavedWindow) -> InOrder {
+    for r in mut o.reads {
+        if r.scope == scope || r.scope.without_account() == scope { r.newer.push((scope.clone(), window.clone())) }
+    }
+    InOrder { counted: true }
+}
+
+/// What a window gets for its read. Nothing when it has asked for other drafts since.
+pub fn DraftOrder.arrive(
+    mut o: DraftOrder, window: chat.connection.WindowId, loaded: LoadedDrafts
+) -> Option<CurrentDrafts> {
+    let i = o.reads.find_index({ r => r.window == window && r.scope == loaded.scope }) ?? return .None
+    let read = o.reads.try_remove(i) ?? return .None
+    let now = CurrentDrafts { windows: loaded.windows.clone(), early: loaded.early.clone() }
+    for (scope, saved) in read.newer {
+        if scope == loaded.scope {
+            put(mut now.windows, saved.for_recovery())
+        } else {
+            put(mut now.early, saved.clone())
+        }
+    }
+    now.early.retain { w => w.fresh.unfinished() }
+    .Some(now)
+}
+/// Replaces the drafts of that window, or adds them.
+pub fn put(mut windows: Vec<chat.drafts.SavedWindow>, move window: chat.drafts.SavedWindow) {
+    if windows.find_index({ w => w.id == window.id }) is .Some(i) {
+        windows[i] = move window
+    } else {
+        windows.push(move window)
+    }
+}

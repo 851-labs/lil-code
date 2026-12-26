@@ -1,0 +1,6 @@
+/// Where names in code are defined: what an editor asks, and an index of a project's names that answers it.
+Package {
+    name: "code.definitions"
+    caps: []
+    deps: [Dep { name: "core" }, Dep { name: "text" }]
+}

@@ -2,7 +2,7 @@ namespace pixelbook
 
 test "Get Started turns into a window with the keyboard in its editor, and reset brings the welcome back" {
     let d = Desk.make("welcome")
-    assert d.s.page.sections[0].live.example().size == .Some(client.setup.WELCOME_SIZE)
+    assert d.s.page.sections[0].live.example().size == .Some(chat.window.screens.setup.WELCOME_SIZE)
     d.say(.Section(d.s.page.id, 0, .Live(0, .Welcome(.Begin))))
     d.wait(4)
     let e = d.s.page.sections[0].live.example()
@@ -12,5 +12,5 @@ test "Get Started turns into a window with the keyboard in its editor, and reset
     assert d.scene.focused() == s.demo.window.composer.focus_id()
     d.say(.Section(d.s.page.id, 0, .Reset))
     d.wait(2)
-    assert d.s.page.sections[0].live.example().size == .Some(client.setup.WELCOME_SIZE)
+    assert d.s.page.sections[0].live.example().size == .Some(chat.window.screens.setup.WELCOME_SIZE)
 }

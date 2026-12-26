@@ -1,0 +1,6 @@
+/// Choosing files and folders, and opening links in other apps.
+Package {
+    name: "chat.files"
+    caps: []
+    deps: [Dep { name: "core" }]
+}

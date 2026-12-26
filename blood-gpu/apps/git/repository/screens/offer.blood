@@ -1,0 +1,154 @@
+/// What the block tells its host: its title, its commands, its menus and its buttons.
+namespace git.repository.screens
+
+pub fn State.offer(s: State) -> block.Offer {
+    let (title, path) = if s.repo is .Some(r) { (r.name.clone(), r.root.clone()) } else { ("Miso Git", "") }
+    block.Offer {
+        about: block.About { title, symbol: .ArrowTriangleBranch, path }
+        commands: [s.command(a) for a in Act.values()], places: s.places(), menus: menus(), bar: s.bar()
+    }
+}
+
+/// The keyboard is on a row of this tab.
+priv fn State.is_on(s: State, t: Tab) -> bool { s.tab() == .Some(t) && s.at(t) is .Some(_) }
+/// Whether it can be done now.
+fn State.can(s: State, a: Act) -> bool {
+    if s.sheet.is_open() || s.repo is .None { return false }
+    let tab = s.tab()
+    match a {
+        .Stage | .Discard => s.is_on(.Files) && !s.files().is_empty()
+        .StageAll | .StashAll | .Commit => !s.status.files.is_empty()
+        .Amend => s.status.head.at is .Some(_), .Undo => !s.kept.is_empty()
+        .CheckOut => if tab == .Some(.Local) { s.branch() is .Some(b) && !b.is_head }
+            else { s.commit_here() is .Some(_) }
+        .RenameBranch => s.is_on(.Local), .NewTag | .CopyId => s.commit_here() is .Some(_)
+        .Delete => s.is_on(.Tags) || s.is_on(.Local) && s.branch() is .Some(b) && !b.is_head
+        .Apply | .Pop | .Drop => s.is_on(.Stash)
+        .NextTab | .PreviousTab => s.front.tabs().len() > 1
+        .Filter | .Down | .Up => tab is .Some(_), .Enter => !(s.front is .Main) || s.is_on(.Log)
+        .Back => s.front is .Main || tab is .Some(t) && !s.lists[index(t)].filter.is_empty()
+        .OtherSide => s.has_two_sides()
+        .ToStatus | .ToFiles | .ToBranches | .ToCommits | .ToStash | .ToMain | .NextPanel | .PreviousPanel | .Refresh
+            | .Log | .NewBranch | .SideBySide | .Wrap => true
+    }
+}
+/// The file that shows has changes that are staged, and others that aren't.
+fn State.has_two_sides(s: State) -> bool {
+    let .File { path, .. } = s.main.of else { return false }
+    s.status.files.any({ f => f.path == path && f.has_staged() && f.has_unstaged() })
+}
+/// As it is before there is anything.
+fn plain(a: Act) -> kit.commands.Command {
+    let (id, title, _, keys) = a.facts()
+    let c = kit.commands.Command.new(id, title)
+    c.group = a.group()
+    c.symbol = a.symbol()
+    if !keys.is_empty() {
+        for place in a.places() { for one in keys.split(", ") { c = c.keys_in(place, one) } }
+    }
+    // The lists hear Return by themselves.
+    if a is .Enter { for b in mut c.usual { b.listed = true } }
+    c
+}
+priv fn State.command(s: State, a: Act) -> kit.commands.Command {
+    let c = plain(a)
+    c.available = s.can(a)
+    c.title = s.titled(a)
+    c.checked = a is .Log && s.log_on || a is .SideBySide && s.split || a is .Wrap && s.wraps
+    c
+}
+/// The title as it is now. It says what exactly it is about.
+fn State.titled(s: State, a: Act) -> str {
+    let title = "${a.facts().1}"
+    match a {
+        .Stage => {
+            let files = s.files()
+            let what = if files.len() == 1 { "“${name_of(files[0].path)}”" } else { "${files.len()} Files" }
+            if files.is_empty() { return title }
+            if files.any({ f => f.has_unstaged() }) { "Stage $what" } else { "Unstage $what" }
+        }
+        .StageAll => if s.status.files.any({ f => f.has_unstaged() }) { "Stage All" } else { "Unstage All" }
+        .CheckOut => if s.tab() == .Some(.Local) && s.branch() is .Some(b) { "Check Out “${b.name}”" } else { title }
+        .Undo => if s.kept.is_empty() { title } else { "Undo: ${s.kept[s.kept.len() - 1].title}…" }
+        .OtherSide => if s.main.of is .File { staged: true, .. } { "Show Unstaged Changes" }
+            else { "Show Staged Changes" }
+        .ToStatus | .ToFiles | .ToBranches | .ToCommits | .ToStash | .ToMain | .NextPanel | .PreviousPanel | .NextTab
+            | .PreviousTab | .Down | .Up | .Enter | .Back | .Filter | .Refresh | .StashAll | .Log | .Commit | .Amend
+            | .Discard | .NewBranch | .RenameBranch | .Delete | .NewTag | .CopyId | .Apply | .Pop | .Drop | .SideBySide
+            | .Wrap => title
+    }
+}
+fn Act.symbol(a: Act) -> kit.Symbol {
+    match a {
+        .Stage | .StageAll => .Plus, .Commit | .Amend => .Checkmark, .Discard | .Delete | .Drop => .Trash
+        .CheckOut => .ArrowTurnDownLeft, .NewBranch | .ToBranches => .ArrowTriangleBranch, .RenameBranch => .Pencil
+        .NewTag => .Tag, .CopyId => .DocOnDoc, .StashAll | .Apply | .Pop | .ToStash => .Archivebox
+        .Undo => .ArrowUturnBackward, .Filter => .Magnifyingglass, .Refresh => .ArrowClockwise, .Log => .Terminal
+        .SideBySide => .RectangleSplit2x1, .Wrap => .TextAlignleft, .ToFiles => .Doc, .ToCommits => .Clock
+        .ToStatus => .InfoCircle, .ToMain => .DocText, .NextPanel | .Enter | .NextTab => .ChevronRight
+        .PreviousPanel | .PreviousTab | .Back => .ChevronBackward, .Down => .ArrowDown, .Up => .ArrowUp
+        .OtherSide => .Plusminus
+    }
+}
+
+priv fn does(a: Act) -> block.Entry { .Does(a.id()) }
+priv fn menus() -> Vec<block.Menu> {
+    [
+        block.Menu { title: "Changes", entries: [
+            does(.Stage), does(.StageAll), .Line, does(.Commit), does(.Amend), .Line, does(.StashAll), does(.Discard)
+        ] }
+        block.Menu { title: "Branch", entries: [
+            does(.CheckOut), .Line, does(.NewBranch), does(.RenameBranch), does(.NewTag), does(.CopyId), .Line
+            does(.Delete)
+        ] }
+        block.Menu { title: "Stash", entries: [does(.Apply), does(.Pop), .Line, does(.Drop)] }
+        block.Menu { title: "Edit", entries: [
+            does(.Undo), .Line, .Edits { command: "cut", text: .Cut }, .Edits { command: "copy", text: .Copy }
+            .Edits { command: "paste", text: .Paste }, .Edits { command: "select-all", text: .SelectAll }
+        ] }
+        block.Menu { title: "View", entries: [
+            does(.OtherSide), does(.SideBySide), does(.Wrap), does(.Log), .Line, does(.Refresh)
+        ] }
+        block.Menu { title: "Go", entries: [
+            does(.ToStatus), does(.ToFiles), does(.ToBranches), does(.ToCommits), does(.ToStash), does(.ToMain), .Line
+            does(.Filter), does(.Back)
+        ] }
+    ]
+}
+/// What can be done with a row.
+fn State.menu_of(s: State, t: Tab) -> ui.Menu<Msg> {
+    let all: Vec<Option<Act>> = match t {
+        .Files => [.Some(.Stage), .Some(.Commit), .None, .Some(.StashAll), .Some(.Discard)]
+        .Local => [
+            .Some(.CheckOut), .None, .Some(.NewBranch), .Some(.RenameBranch), .Some(.NewTag), .None, .Some(.Delete)
+        ]
+        .Remotes => [.Some(.NewBranch)], .Tags => [.Some(.CheckOut), .Some(.NewBranch), .None, .Some(.Delete)]
+        .Commits | .Reflog => [
+            .Some(.CheckOut), .Some(.NewBranch), .Some(.NewTag), .None, .Some(.CopyId)
+        ]
+        .Stash => [.Some(.Apply), .Some(.Pop), .None, .Some(.Drop)], .Log | .Ran => [.Some(.Refresh)]
+    }
+    let m = ui.Menu.new<Msg>()
+    for one in all {
+        if one is .Some(a) { s.command(a).item(mut m, s.map, .Run(a.id())) } else { m.line() }
+    }
+    m
+}
+
+priv fn State.button(s: State, a: Act, name: str) -> block.Button {
+    let b = block.Button.of(s.command(a), a.symbol())
+    b.name = name.clone()
+    b
+}
+fn State.bar(s: State) -> block.Bar {
+    block.Bar { trail: [
+        block.Group { id: "commit", label: "Commit", buttons: [s.button(.Commit, "Commit")] }
+        block.Group { id: "more", label: "Actions", lines: true, buttons: [
+            s.button(.NewBranch, "New Branch"), s.button(.StashAll, "Stash")
+        ] }
+        block.Group { id: "view", label: "View", lines: true, buttons: [
+            s.button(.SideBySide, "Side by Side"), s.button(.Log, "Command Log")
+        ] }
+        block.Group { id: "undo", label: "Undo", buttons: [s.button(.Undo, "Undo")] }
+    ] }
+}

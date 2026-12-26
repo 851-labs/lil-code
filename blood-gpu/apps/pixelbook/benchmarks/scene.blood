@@ -62,12 +62,12 @@ fn Tool.id(t: Tool) -> str {
     Nothing
 }
 
-enum SceneMsg { Window(client.demo.Msg), Do(Deed), Append(str) }
+enum SceneMsg { Window(chat.window.screens.demo.Msg), Do(Deed), Append(str) }
 
 struct Stage {
-    demo: client.demo.Demo
-    thread: core.ThreadId
-    other: core.ThreadId
+    demo: chat.window.screens.demo.Demo
+    thread: chat.ids.ThreadId
+    other: chat.ids.ThreadId
     /// The entry that opens the middle turn, or empty.
     middle: str
     /// Every refresh draws a frame, whether anything changed or not.
@@ -78,23 +78,23 @@ struct Stage {
 priv const SPARE: str = "spare"
 
 priv fn sample_thread(
-    id: str, title: str, move entries: Vec<model.conversation.Entry>
-) -> model.conversation.Conversation {
-    model.conversation.Conversation { id: .new(id), project: "miso", title: title.clone(), entries: move entries }
+    id: str, title: str, move entries: Vec<chat.conversation.Entry>
+) -> chat.conversation.Conversation {
+    chat.conversation.Conversation { id: .new(id), project: "miso", title: title.clone(), entries: move entries }
 }
-priv fn call(move kind: model.conversation.ToolKind, detail: str) -> model.conversation.Block {
-    .Work(.Call(model.conversation.ToolCall { kind, detail: detail.clone() }))
+priv fn call(move kind: chat.conversation.ToolKind, detail: str) -> chat.conversation.Block {
+    .Work(.Call(chat.conversation.ToolCall { kind, detail: detail.clone() }))
 }
 
 /// The conversations the tools are shown in, after the first one.
-priv fn tool_threads() -> Vec<model.conversation.Conversation> {
-    let patch = model.samples.pinned_patch()
-    let work = model.conversation.entries([
+priv fn tool_threads() -> Vec<chat.conversation.Conversation> {
+    let patch = chat.window.samples.pinned_patch()
+    let work = chat.conversation.entries([
         .Prompt("Update the thread list."), call(.Command("swift test"), "14 tests passed.")
         call(.Edit(patch.path.clone()), patch.patch)
     ])
     let review = sample_thread("review", "Review the change", work.clone())
-    review.phase = .Waiting(model.samples.sample_review())
+    review.phase = .Waiting(chat.window.samples.sample_review())
     review.changes.files = [patch.clone()]
     let failed = sample_thread("failed", "Interrupted run", move work)
     failed.phase = .Failed("The run was interrupted.")
@@ -103,14 +103,14 @@ priv fn tool_threads() -> Vec<model.conversation.Conversation> {
 
 fn Stage.of(input: Input, selected: bool) -> Stage {
     let tools = input.scenario == "tools"
-    let entries: Vec<model.conversation.Entry> = []
+    let entries: Vec<chat.conversation.Entry> = []
     for i in 0..input.turns.len() {
         let turn = input.turns[i]
-        entries.push(model.conversation.Entry {
+        entries.push(chat.conversation.Entry {
             id: "entry-${i * 2}", block: .Prompt(turn.prompt.clone())
-            turn: .Some(model.conversation.TurnRecord { outcome: .Completed, elapsed: .Some(4) })
+            turn: .Some(chat.conversation.TurnRecord { outcome: .Completed, elapsed: .Some(4) })
         })
-        entries.push(model.conversation.Entry { id: "entry-${i * 2 + 1}", block: .Reply(turn.reply.clone()) })
+        entries.push(chat.conversation.Entry { id: "entry-${i * 2 + 1}", block: .Reply(turn.reply.clone()) })
     }
     let first = if tools {
         pixelbook.samples.walk()
@@ -118,14 +118,14 @@ fn Stage.of(input: Input, selected: bool) -> Stage {
         sample_thread("review-examples", "Review the examples", move entries)
     }
     let thread = first.id.clone()
-    let app = model.window.App.sample(model.samples.MockClient {})
-    let spare = sample_thread(SPARE, "Release notes", model.conversation.entries([.Prompt("Ready?"), .Reply("All checks passed.")]))
+    let app = chat.window.App.sample(chat.window.samples.MockClient {})
+    let spare = sample_thread(SPARE, "Release notes", chat.conversation.entries([.Prompt("Ready?"), .Reply("All checks passed.")]))
     app.threads = [move first, move spare]
     if tools { app.threads.append_move(tool_threads()) }
     if selected { let _ = app.perform(.Choose(.Select(thread.clone()))) }
-    let data = client.samples.Sample.of(move app)
-    data.driver = client.samples.Driver.fed()
-    let demo = client.demo.Demo.of(move data)
+    let data = chat.samples.Sample.of(move app)
+    data.driver = chat.samples.Driver.fed()
+    let demo = chat.window.screens.demo.Demo.of(move data)
     Stage {
         demo: move demo, thread, other: .new(SPARE)
         middle: if input.turns.len() > 1 { "entry-${input.turns.len() / 2 * 2}" } else { "" }
@@ -135,7 +135,7 @@ fn Stage.of(input: Input, selected: bool) -> Stage {
 fn draw(s: Stage, mut v: ui.View<SceneMsg>) {
     let p = kit.palette_of(v.look())
     v.stack("root", ui.Box { h: .Fill }) { mut v =>
-        v.scope("window", |move m: client.demo.Msg| -> SceneMsg { .Window(move m) }) { mut v =>
+        v.scope("window", |move m: chat.window.screens.demo.Msg| -> SceneMsg { .Window(move m) }) { mut v =>
             s.demo.draw(p, v.vw, v.vh, mut v)
             s.demo.draw_over(p, mut v)
         }
@@ -145,11 +145,11 @@ fn draw(s: Stage, mut v: ui.View<SceneMsg>) {
 /// Where the transcript draws.
 fn talk_id() -> ui.Id {
     let window = ui.key("root").child("window").child("demo").child("window")
-    client.window.slot_id(window).child("talk").child("transcript")
+    chat.window.screens.slot_id(window).child("talk").child("transcript")
 }
 
 fn on(mut s: Stage, move m: SceneMsg, move cmds: ui.Cmds<SceneMsg>) -> ui.Cmds<SceneMsg> {
-    cmds.scope(|move m: client.demo.Msg| -> SceneMsg { .Window(move m) }) { mut c =>
+    cmds.scope(|move m: chat.window.screens.demo.Msg| -> SceneMsg { .Window(move m) }) { mut c =>
         match move m {
             // A link or a voice would leave this window. Nothing here does.
             .Window(m) => { let _ = s.demo.on(move m, mut c) }
@@ -164,7 +164,7 @@ fn on(mut s: Stage, move m: SceneMsg, move cmds: ui.Cmds<SceneMsg>) -> ui.Cmds<S
 
 fn Stage.talk(s: Stage) -> view kit.transcript.State { s.demo.window.slots.talk.view }
 
-priv fn Stage.act(mut s: Stage, deed: Deed, mut c: ui.Cmds<client.demo.Msg>) {
+priv fn Stage.act(mut s: Stage, deed: Deed, mut c: ui.Cmds<chat.window.screens.demo.Msg>) {
     match deed {
         .Latest => s.demo.window.slots.talk.view.scrub(1.0, s.page_h)
         .To(share) => s.demo.window.slots.talk.view.scrub(share, s.page_h)
@@ -187,13 +187,15 @@ priv fn Stage.act(mut s: Stage, deed: Deed, mut c: ui.Cmds<client.demo.Msg>) {
             .Choose(.Select(if primary { s.thread.clone() } else { s.other.clone() })), mut c
         )
         .Close => s.demo.perform(.Choose(.New("miso")), mut c)
-        .Focus => c.scope(|move m: client.window.Msg| -> client.demo.Msg { .Window(move m) }) { mut c =>
+        .Focus => c.scope(
+            |move m: chat.window.screens.Msg| -> chat.window.screens.demo.Msg { .Window(move m) }
+        ) { mut c =>
             s.demo.window.focus(mut c)
         }
         .Send => {
             s.demo.perform(.Write("Check the next revision."), mut c)
             s.demo.perform(.Send, mut c)
-            c.scope(|move m: client.window.Msg| -> client.demo.Msg { .Window(move m) }) { mut c =>
+            c.scope(|move m: chat.window.screens.Msg| -> chat.window.screens.demo.Msg { .Window(move m) }) { mut c =>
                 s.demo.window.focus(mut c)
             }
         }
@@ -209,22 +211,24 @@ priv fn Stage.act(mut s: Stage, deed: Deed, mut c: ui.Cmds<client.demo.Msg>) {
 }
 
 /// The plan of the conversation in front.
-fn Stage.nodes(s: Stage) -> Vec<model.conversation.TranscriptNode> {
+fn Stage.nodes(s: Stage) -> Vec<chat.conversation.TranscriptNode> {
     if s.demo.window.work.app.current() is .Some(c) {
-        model.conversation.TranscriptPlan.of(c).nodes.clone()
+        chat.conversation.TranscriptPlan.of(c).nodes.clone()
     } else {
         []
     }
 }
 /// The row for a part of an entry.
-fn Stage.node(s: Stage, part: model.conversation.NodePart, entry: str) -> Option<kit.transcript.RowId> {
+fn Stage.node(s: Stage, part: chat.conversation.NodePart, entry: str) -> Option<kit.transcript.RowId> {
     for n in s.nodes() {
-        if n.id.part == part && (entry == "" || n.id.entry == entry) { return .Some(client.transcript.row_id(n.id)) }
+        if n.id.part == part && (entry == "" || n.id.entry == entry) {
+            return .Some(chat.conversation.screens.row_id(n.id))
+        }
     }
     .None
 }
 /// The first group in the work of the first conversation, and the work itself.
-fn Stage.work(s: Stage) -> Option<(model.conversation.NodeId, model.conversation.NodeId)> {
+fn Stage.work(s: Stage) -> Option<(chat.conversation.NodeId, chat.conversation.NodeId)> {
     for n in s.nodes() {
         if n.id.part is .Work {
             for k in n.children { if k.id.part is .Group { return .Some((n.id.clone(), k.id.clone())) } }
@@ -243,11 +247,11 @@ priv fn Stage.deliver(mut s: Stage, all: Vec<kit.images.Image>, loaded: bool, no
     let files = s.demo.window.slots.talk.view.assets.files.clone()
     s.demo.window.slots.talk.grant(kit.markdown.Assets { files: move files, pictures: move here }, c, now)
 }
-priv fn Stage.show_thread(mut s: Stage, id: str, mut c: ui.Cmds<client.demo.Msg>) {
+priv fn Stage.show_thread(mut s: Stage, id: str, mut c: ui.Cmds<chat.window.screens.demo.Msg>) {
     s.demo.perform(.Choose(.Select(.new(id))), mut c)
 }
 
-priv fn Stage.use_tool(mut s: Stage, t: Tool, mut c: ui.Cmds<client.demo.Msg>) {
+priv fn Stage.use_tool(mut s: Stage, t: Tool, mut c: ui.Cmds<chat.window.screens.demo.Msg>) {
     match t {
         .Completed => s.demo.window.slots.talk.view.scrub(0.0, s.page_h)
         .Work | .Reopen => if s.work() is .Some((work, _)) { s.demo.window.slots.talk.fold(work, true) }
@@ -261,7 +265,7 @@ priv fn Stage.use_tool(mut s: Stage, t: Tool, mut c: ui.Cmds<client.demo.Msg>) {
             // The strip hangs under the step that looked at the images.
             for n in s.nodes() {
                 if n.initially_open {
-                    s.demo.window.slots.talk.view.show_row(client.transcript.row_id(n.id), 0.0)
+                    s.demo.window.slots.talk.view.show_row(chat.conversation.screens.row_id(n.id), 0.0)
                     break
                 }
             }
@@ -272,7 +276,7 @@ priv fn Stage.use_tool(mut s: Stage, t: Tool, mut c: ui.Cmds<client.demo.Msg>) {
         .Images15 => s.deliver(kit.images.sample_windows(), true, c.now())
         .MixedCalls => for n in s.nodes() {
             if n.children.len() != pixelbook.samples.mixed().len() { continue }
-            s.demo.window.slots.talk.view.show_row(client.transcript.row_id(n.id), 0.0)
+            s.demo.window.slots.talk.view.show_row(chat.conversation.screens.row_id(n.id), 0.0)
             s.demo.window.slots.talk.fold(n.id, true)
         }
         .Approval => s.show_thread("review", mut c)

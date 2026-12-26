@@ -1,0 +1,78 @@
+/// `git status --porcelain=v2 --branch -z`.
+namespace git.repository.reading
+
+/// Nothing when it isn't what git writes.
+pub fn status(d: [u8]) -> Option<git.repository.Status> {
+    let out = git.repository.Status {}
+    let at: u64 = 0
+    while at < d.len() {
+        let line = field(d, mut at)
+        if line.is_empty() { return .None }
+        match line[0] {
+            '#' => read_head(path_of(line), mut out.head)
+            '1' => out.files.push(changed(line, 8)?)
+            '2' => {
+                let c = changed(line, 9)?
+                c.was = path_of(field(d, mut at))
+                out.files.push(move c)
+            }
+            'u' => out.files.push(in_conflict(line)?)
+            '?' => {
+                let path = path_of(after(line, 1)?)
+                out.files.push(git.repository.Change { path, unstaged: .Added, is_new: true })
+            }
+            // It wasn't asked for ignored files.
+            _ => return .None
+        }
+    }
+    out.files.sort_by { a, b => std.Ord.cmp(a.path, b.path) }
+    .Some(move out)
+}
+priv fn read_head(line: str, mut head: git.repository.Head) {
+    let words = line.split(" ")
+    if words.len() < 3 { return }
+    match words[1] {
+        "branch.oid" => if words[2] != "(initial)" { head.at = .Some(git.repository.Oid { hex: words[2].clone() }) }
+        "branch.head" => if words[2] != "(detached)" { head.branch = words[2].clone() }
+        // Until its counts follow, the branch that it follows isn't there.
+        "branch.upstream" => head.track = .Some(git.repository.Track { name: words[2].clone(), is_gone: true })
+        "branch.ab" => {
+            let .Some(t) = head.track else { return }
+            let (ahead, behind) = (number(words[2]), if words.len() > 3 { number(words[3]) } else { 0 })
+            // The second has a minus.
+            let counts = (std.num.max(ahead, 0).to_u64(), std.num.max(-behind, 0).to_u64())
+            head.track = .Some(git.repository.Track { name: t.name.clone(), ahead: counts.0, behind: counts.1 })
+        }
+        _ => ()
+    }
+}
+/// What comes after so many spaces.
+priv fn after(line: [u8], spaces: u64) -> Option<[u8]> from { line } {
+    let at: u64 = 0
+    for _ in 0..spaces {
+        at = std.bytes.find_byte(line, at, line.len(), ' ') + 1
+        if at > line.len() { return .None }
+    }
+    .Some(line[at..line.len()])
+}
+priv fn changed(line: [u8], spaces: u64) -> Option<git.repository.Change> {
+    if line.len() < 4 { return .None }
+    let path = path_of(after(line, spaces)?)
+    .Some(git.repository.Change { path, staged: mark(line[2])?, unstaged: mark(line[3])? })
+}
+priv fn mark(letter: u8) -> Option<git.repository.Mark> {
+    let m: git.repository.Mark = match letter {
+        '.' => .Same, 'A' => .Added, 'M' => .Changed, 'D' => .Removed, 'R' => .Renamed, 'C' => .Copied, 'T' => .Retyped
+        _ => return .None
+    }
+    .Some(m)
+}
+priv fn in_conflict(line: [u8]) -> Option<git.repository.Change> {
+    if line.len() < 4 { return .None }
+    let kind: git.repository.Conflict = match (line[2], line[3]) {
+        ('D', 'D') => .BothRemoved, ('A', 'U') => .OursAdded, ('U', 'D') => .TheirsRemoved, ('U', 'A') => .TheirsAdded
+        ('D', 'U') => .OursRemoved, ('A', 'A') => .BothAdded, ('U', 'U') => .BothChanged
+        _ => return .None
+    }
+    .Some(git.repository.Change { path: path_of(after(line, 10)?), conflict: .Some(kind) })
+}

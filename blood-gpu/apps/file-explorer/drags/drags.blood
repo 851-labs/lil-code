@@ -1,0 +1,30 @@
+/// The live layer of `file_explorer.outside.Drags`, for the thread that has the window. The engine does the work, as it
+/// has the pointer. That is why this is not in `file_explorer.outside.live`: no live package knows the engine.
+namespace file_explorer.drags
+
+/// `host` is `ui.Window.host_handle` of the window that hears of the pointer.
+pub layer Mac(host: u64): file_explorer.outside.Drags needs { ui.WindowHost } {
+    fn lift(files: Vec<file_explorer.outside.Lifted>, may: file_explorer.outside.May) -> Option<core.Ticket> {
+        let all = [(f.path.clone(), ui.Rect.new(f.at.x, f.at.y, f.at.w, f.at.h), f.picture) for f in files]
+        let wire = ui.engine.lend_wire(all)
+        let number = ui.WindowHost.lend_files(host, if may is .Anything { 1 } else { 0 }, wire.view_of())
+        if number == 0 { .None } else { .Some(core.Ticket.new(number)) }
+    }
+    fn take() -> Vec<file_explorer.outside.Dropped> {
+        let all: Vec<file_explorer.outside.Dropped> = []
+        loop {
+            let news = ui.WindowHost.lent(host)
+            if news == 0 { return all }
+            all.push(file_explorer.outside.Dropped { ticket: core.Ticket.new(news >> 8), end: end_of(news & 255) })
+        }
+    }
+}
+priv fn end_of(how: u64) -> file_explorer.outside.DragEnd {
+    match how {
+        ui.engine.TAKES_COPY => .Copied
+        ui.engine.TAKES_MOVE => .Moved
+        ui.engine.TAKES_LINK => .Linked
+        ui.engine.LENT_DELETE => .Trash
+        _ => .Back
+    }
+}

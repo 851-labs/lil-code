@@ -1,0 +1,37 @@
+/// An agent's question on its way to the window. Answering it grants nothing, so it needs less
+/// care than an approval, but an answer must still reach the question the person read.
+namespace chat.protocol
+
+/// The turn waits, and not for an approval.
+pub fn History.asks(t: History) -> bool { t.thread.state() is .Waiting && t.pending.is_empty() }
+
+pub fn Question.shown(q: Question) -> chat.decisions.Question {
+    let fields = [chat.decisions.QuestionField {
+        header: f.header.clone(), text: f.question.clone(), allows_text: f.allow_text
+        options: [
+            chat.decisions.QuestionOption { label: o.label.clone(), description: o.description.clone() }
+            for o in f.options
+        ]
+    } for f in q.fields]
+    chat.decisions.Question { id: q.question_id.clone(), fields }
+}
+pub fn Question.belongs_to(q: Question, t: Thread) -> bool {
+    q.thread_id == t.thread_id && q.turn_id == t.turn_id
+}
+
+/// Whether this build can answer it as the server defines questions.
+priv fn Question.is_familiar(q: Question) -> bool {
+    let ids: Vec<str> = []
+    for f in q.fields {
+        if ids.contains(f.field_id) || !f.allow_text && f.options.is_empty() { return false }
+        ids.push(f.field_id.clone())
+    }
+    is_id(q.question_id.text) && ids.len() >= 1 && ids.len() <= 3
+}
+/// Why it can't be answered, or nothing.
+pub fn Question.refusal(q: Question, t: Thread, now: u64) -> str {
+    if t.archived || t.is_imported() || !q.belongs_to(t) || !q.is_familiar() {
+        return "This version can’t answer this question. Stop the turn or let it expire."
+    }
+    if q.expires_at <= now { "This question expired. The agent continues without an answer." } else { "" }
+}

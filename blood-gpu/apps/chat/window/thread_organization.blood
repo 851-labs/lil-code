@@ -1,0 +1,142 @@
+/// Arranging the sidebar: sections, pins, titles and the archive.
+namespace chat.window
+
+/// Applies a change to a sample's conversations. False means it was refused and nothing changed.
+fn App.organize(mut app: App, change: chat.sidebar.Change) -> bool {
+    match change {
+        .Create { section, moving } => {
+            let taken = app.section_index(section.id) is .Some(_)
+            let .Some(name) = chat.sidebar.valid_section_name(section.name, app.sections, .None) else {
+                return false
+            }
+            if taken { return false }
+            if moving is .Some(thread) {
+                let .Some(i) = app.active(thread) else { return false }
+                app.threads[i].section_id = .Some(section.id.clone())
+                app.threads[i].section_position = .Some(0)
+                app.threads[i].pinned = false
+                app.threads[i].pinned_position = .None
+            }
+            app.sections.push(chat.sidebar.SectionName { id: section.id.clone(), name })
+            true
+        }
+        .Rename { section, name } => {
+            let .Some(i) = app.section_index(section) else { return false }
+            let .Some(name) = chat.sidebar.valid_section_name(name, app.sections, .Some(section.clone())) else {
+                return false
+            }
+            app.sections[i].name = move name
+            true
+        }
+        .Reorder { section, down } => {
+            let .Some(i) = app.section_index(section) else { return false }
+            if (if down { i + 1 == app.sections.len() } else { i == 0 }) { return false }
+            app.sections.swap(i, if down { i + 1 } else { i - 1 })
+            true
+        }
+        .Remove(section) => {
+            let .Some(i) = app.section_index(section) else { return false }
+            let _ = app.sections.try_remove(i)
+            for thread in mut app.threads {
+                if thread.section_id == Option.Some(section.clone()) {
+                    thread.section_id = .None
+                    thread.section_position = .None
+                }
+            }
+            true
+        }
+        .Title { thread, title } => {
+            let .Some(i) = app.index(thread) else { return false }
+            let .Some(title) = wording.cleaned(title, 200) else { return false }
+            app.threads[i].title = move title
+            true
+        }
+        .Move { thread, destination } => {
+            let .Some(i) = app.active(thread) else { return false }
+            match destination {
+                .Ungrouped => {
+                    app.threads[i].section_id = .None
+                    app.threads[i].section_position = .None
+                    app.threads[i].pinned_position = .None
+                    app.threads[i].pinned = false
+                    true
+                }
+                .Pinned(spot) => app.place(i, .None, spot)
+                .Section { id, spot } => app.section_index(id) is .Some(_) && app.place(i, .Some(id.clone()), spot)
+            }
+        }
+        .Pin { thread, pinned } => {
+            let .Some(i) = app.active(thread) else { return false }
+            if app.threads[i].pinned == pinned { return false }
+            if pinned { return app.place(i, .None, .End) }
+            app.threads[i].pinned = false
+            app.threads[i].pinned_position = .None
+            true
+        }
+        .Archive { thread, archived } => {
+            let .Some(i) = app.index(thread) else { return false }
+            if !app.threads[i].can_archive() || app.threads[i].archived == archived { return false }
+            app.threads[i].archived = archived
+            true
+        }
+    }
+}
+
+pub fn App.section_index(app: App, id: chat.ids.SectionId) -> Option<u64> {
+    app.sections.find_index { s => s.id == id }
+}
+/// A conversation that can still move.
+priv fn App.active(app: App, id: chat.ids.ThreadId) -> Option<u64> {
+    app.threads.find_index { t => t.id == id && !t.archived }
+}
+
+/// Puts a conversation in a section, or without one among the pinned. Archived members
+/// keep their place in the order but are never a drop target.
+priv fn App.place(
+    mut app: App, source: u64, section: Option<chat.ids.SectionId>, spot: chat.sidebar.Spot
+) -> bool {
+    let pinned = section is .None
+    let order: Vec<u64> = []
+    for i in 0..app.threads.len() {
+        if i == source { continue }
+        let member = if pinned { app.threads[i].pinned } else { app.threads[i].section_id == section }
+        if member { order.push(i) }
+    }
+    order.sort_by { a, b => app.rank(a, pinned).cmp(app.rank(b, pinned)) }
+    let at = order.len()
+    if spot is .Before(next) {
+        let .Some(target) = order.find_index { i => app.threads[i].id == next } else { return false }
+        let anchor = app.threads[order[target]].clone()
+        if anchor.archived || anchor.pinned != pinned { return false }
+        at = target
+    }
+    // `at` is at most the length.
+    order.insert(at, source) ?? ()
+    app.threads[source].pinned = pinned
+    if !pinned {
+        app.threads[source].pinned_position = .None
+        app.threads[source].section_id = section.clone()
+    }
+    for position in 0..order.len() {
+        let i = order[position]
+        if pinned {
+            app.threads[i].pinned_position = .Some(position)
+        } else {
+            app.threads[i].section_position = .Some(position)
+        }
+    }
+    true
+}
+priv fn App.rank(app: App, i: u64, pinned: bool) -> u64 {
+    (if pinned { app.threads[i].pinned_position } else { app.threads[i].section_position }) ?? std.u64.MAX
+}
+
+/// Asks the workspace for a change, once every step of it fits the directory shown.
+fn App.organize_directory(app: App, change: chat.sidebar.Change) -> Vec<Effect> {
+    let directory = app.state.directory.clone()
+    let .Some(d) = directory else { return [] }
+    let shown = d.clone()
+    let edits = change.edits(app.sections)
+    for edit in edits { if !shown.apply(edit) { return [] } }
+    [Effect.Send(.Organize(edit.clone())) for edit in edits]
+}

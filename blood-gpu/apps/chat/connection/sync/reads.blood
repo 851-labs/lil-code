@@ -1,0 +1,69 @@
+/// The questions this client asks. None of them changes anything.
+namespace chat.connection.sync
+
+@derive(std.Json) pub struct Threads { pub threads: Vec<chat.protocol.Thread> }
+@derive(std.Json) struct Projects { projects: Vec<chat.protocol.Project> }
+@derive(std.Json) pub struct Accounts { pub accounts: Vec<chat.protocol.Account> }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct TranscriptQuery { pub thread_id: chat.ids.ThreadId, @std.Json(omit_empty: true) before: Option<u64> }
+
+/// Who this app is to the server, which may have narrowed or withdrawn its access.
+fn Api.current(a: Api) -> ClientRecord needs { Host } fails { chat.connection.service.Failure } {
+    a.read<ClientRecord>(Method { name: "client.current", grant: "discover", mutation: false, private: false }, "{}")?
+}
+/// Everything but the insides of conversations, archived ones too. The server doesn't ask the agents whether they are
+/// signed in.
+fn Api.workspace(a: Api) -> chat.protocol.Workspace needs { Host } fails { chat.connection.service.Failure } {
+    a.read<chat.protocol.Workspace>(read("workspace.read"), "{}")?
+}
+
+@derive(std.Json) struct Branches { branches: Vec<BranchRecord> }
+@derive(std.Json) struct BranchRecord { name: str }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct BranchQuery { project_id: chat.ids.ProjectId }
+/// The local branches of a project, or none when its folder has no repository. It fails only when nobody answered.
+fn Api.branches(
+    a: Api, project: chat.ids.ProjectId
+) -> Vec<str> needs { Host } fails { chat.connection.service.Failure } {
+    let found = try a.read<Branches>(
+        Method { name: "git.branch.list", grant: "git", mutation: false, private: false }
+        std.json.encode(BranchQuery { project_id: project.clone() })
+    )
+    match found {
+        .Ok(list) => [b.name.clone() for b in list.branches]
+        .Err(f) => if f.is_silence() { fail f.clone() } else { [] }
+    }
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct TurnQuery { thread_id: chat.ids.ThreadId, turn_id: chat.ids.TurnId }
+/// The files a finished turn changed, or nothing when the server can't say. It fails only when nobody answered.
+fn Api.changes(
+    a: Api, thread: chat.protocol.Thread
+) -> Option<PatchRecord> needs { Host } fails { chat.connection.service.Failure } {
+    let found = try a.read<PatchRecord>(
+        read("changes.diff")
+        std.json.encode(TurnQuery { thread_id: thread.thread_id.clone(), turn_id: thread.turn_id.clone() })
+    )
+    if found is .Err(f) && f.is_silence() { fail f.clone() }
+    let .Ok(p) = found else { return .None }
+    let same = p.thread_id == thread.thread_id && p.turn_id == thread.turn_id && p.owner_id == thread.owner_id
+    if same { .Some(p.clone()) } else { .None }
+}
+
+/// The newest page of a conversation, or the one that ends at `before`.
+fn Api.transcript(
+    a: Api
+    thread: chat.ids.ThreadId
+    before: Option<u64>
+) -> chat.protocol.History needs { Host } fails { chat.connection.service.Failure } {
+    let page = a.read<chat.protocol.Page>(
+        read("thread.read"), std.json.encode(TranscriptQuery { thread_id: thread.clone(), before })
+    )?
+    if page.thread.thread_id != thread { fail .Unreadable }
+    chat.protocol.History.of(page)
+}

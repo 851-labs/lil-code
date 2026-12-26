@@ -1,5 +1,0 @@
-namespace connection.sync
-
-test "a reply without what is needed is unreadable" {
-    assert (try decode<protocol.Thread>("{\"threadId\":\"t\"}")) is .Err(f) && f == .Unreadable
-}

@@ -1,0 +1,130 @@
+/// What a server can do, and what it lets this client do.
+///
+/// A small, already decoded sample of hello, method discovery and client access.
+/// Unknown strings survive discovery but confer no rights.
+namespace chat.server
+
+@derive(Copy, Eq) pub enum ServerConnection {
+    /// Nobody looked yet.
+    Unseen
+    Ready, Denied, Offline
+}
+/// Whether there is a server behind a report.
+@derive(Copy, Eq) pub enum ServerOrigin { Real, Sample }
+@derive(Eq) pub enum ServerWork { Idle, Running, Unknown(str) }
+
+@derive(Eq) pub struct ServerReport {
+    pub host: chat.accounts.Host = chat.accounts.Host.Mac
+    pub origin: ServerOrigin = ServerOrigin.Real
+    pub connection: ServerConnection = ServerConnection.Ready
+    pub api: u64 = 1
+    pub methods: Vec<str> = ["client.current", "thread.list", "thread.read", "turn.start", "turn.steer", "approval.respond"]
+    pub capabilities: Vec<str> = ["turnSteer"]
+    pub grants: Option<Vec<str>> = .Some(["read", "run", "approve"])
+    pub verified_read: bool = false
+    pub start_fields: Vec<str> = ["threadId", "prompt", "requestId", "attachmentIds"]
+    pub work: ServerWork = ServerWork.Idle
+    pub approval: Option<chat.decisions.Approval> = .None
+    pub update_available: bool = false
+    /// Set only for a verified local instance with separate management access.
+    /// A conversation grant alone never fills it in.
+    pub managed_instance: str = ""
+}
+
+/// The server of a Mac that nobody looked at yet.
+fn ServerReport.unseen(host: chat.accounts.Host) -> ServerReport {
+    ServerReport { host, connection: .Unseen, methods: [], capabilities: [], grants: .None, start_fields: [] }
+}
+/// The server of a Mac that can't be reached.
+pub fn ServerReport.offline(host: chat.accounts.Host) -> ServerReport {
+    ServerReport { connection: .Offline, ..ServerReport.unseen(host) }
+}
+
+priv fn has_all(values: Vec<str>, wanted: Vec<str>) -> bool {
+    for w in wanted { if !values.contains(w) { return false } }
+    true
+}
+/// The instance that an update may replace now, or empty.
+pub fn ServerReport.available_update(r: ServerReport) -> str {
+    if r.host == chat.accounts.Host.Mac && r.can_read() && r.update_available && r.idle() {
+        r.managed_instance.clone()
+    } else {
+        ""
+    }
+}
+pub fn ServerReport.compatible(r: ServerReport) -> bool {
+    r.connection == ServerConnection.Ready && r.api == 1 && has_all(r.methods, ["thread.list", "thread.read"])
+}
+/// Grants count only when the server can tell them for this client.
+pub fn ServerReport.access(r: ServerReport) -> Option<Vec<str>> {
+    if r.methods.contains("client.current") { r.grants.clone() } else { .None }
+}
+priv fn ServerReport.grants_access(r: ServerReport, name: str) -> bool {
+    r.access() is .Some(grants) && grants.contains(name)
+}
+/// An activity we don't know keeps every action paused.
+priv fn ServerReport.unfamiliar(r: ServerReport) -> bool { r.work is .Unknown(_) }
+
+fn ServerReport.can_read(r: ServerReport) -> bool {
+    r.compatible() && if r.access().is_some() { r.grants_access("read") } else { r.verified_read }
+}
+pub fn ServerReport.can_send(r: ServerReport, attachments: bool) -> bool {
+    r.can_read() && r.grants_access("run") && r.methods.contains("turn.start") && !r.unfamiliar()
+        && has_all(r.start_fields, ["threadId", "prompt", "requestId"])
+        && (!attachments || r.start_fields.contains("attachmentIds"))
+}
+fn ServerReport.can_steer(r: ServerReport) -> bool {
+    r.can_read() && r.grants_access("run") && !r.unfamiliar() && r.methods.contains("turn.steer") && r.capabilities.contains("turnSteer")
+}
+pub fn ServerReport.can_decide(r: ServerReport) -> bool {
+    r.can_read() && r.approval.is_some() && r.grants_access("approve") && !r.unfamiliar() && r.methods.contains("approval.respond")
+}
+/// Consent is about the exact action. One with more to it than its title has to be read in its conversation.
+pub fn ServerReport.can_allow(r: ServerReport) -> bool {
+    r.can_decide() && r.approval is .Some(asked) && asked.details.is_empty()
+}
+pub fn ServerReport.idle(r: ServerReport) -> bool { r.work == ServerWork.Idle && r.approval.is_none() }
+
+/// The state in a few words.
+pub fn ServerReport.headline(r: ServerReport) -> str {
+    if r.connection == ServerConnection.Unseen { return "Checking server…" }
+    if r.connection == ServerConnection.Denied { return "Access denied" }
+    if r.connection == ServerConnection.Offline { return "Offline" }
+    if !r.compatible() { return "Incompatible server" }
+    if !r.can_read() { return "Access unconfirmed" }
+    if r.can_decide() { return "Approval needed" }
+    if !r.can_send(false) { return "Read only" }
+    if r.update_available { return if r.available_update().is_empty() { "Update waiting" } else { "Update available" } }
+    if !r.can_steer() || !r.can_send(true) { "Limited features" } else { "Connected" }
+}
+/// What the state means and what to do about it.
+pub fn ServerReport.detail(r: ServerReport) -> str {
+    if r.connection == ServerConnection.Unseen { return "Finding out what this server allows." }
+    if r.connection == ServerConnection.Denied { return "Check access before retrying. Your drafts are still on this Mac." }
+    if r.connection == ServerConnection.Offline { return "Remote actions are paused. Nothing will be sent when the peer reconnects." }
+    if r.api < 1 { return "This server needs API v1. Saved history may be outdated." }
+    if r.api > 1 { return "This client uses API v1. Update the client to use API v${r.api}. Saved history may be outdated." }
+    if !r.compatible() { return "This server lacks a required conversation method. Saved history may be outdated." }
+    if !r.can_read() { return "This server hasn’t confirmed access to conversations." }
+    if r.unfamiliar() { return "An unfamiliar activity state keeps new actions paused. You can still read conversations." }
+    if r.access().is_none() { return "Reading was verified separately. This server can’t confirm permission to send or approve." }
+    if r.approval.is_some() {
+        if !r.can_decide() { return "The current account can’t respond to this approval." }
+        if !r.can_allow() { return "Open its conversation to read the whole request before you allow it." }
+        return if r.update_available { "The update will wait for your decision." } else { "Review this request before work continues." }
+    }
+    if !r.can_send(false) { return "You can read conversations. Sending requires confirmed access and a supported turn request." }
+    if r.update_available { return r.update_detail() }
+    if !r.can_steer() && !r.can_send(true) { return "You can send text. Update this server for attachments and steering." }
+    if !r.can_steer() { return "You can send turns. Steering is unavailable on this server." }
+    if !r.can_send(true) { return "You can send text and steer turns. Attachments are unavailable." }
+    "You can read conversations, send attachments and steer running turns."
+}
+priv fn ServerReport.update_detail(r: ServerReport) -> str {
+    if !r.idle() { return "The current turn can finish before the server is updated." }
+    if r.available_update().is_empty() { return "Only the owner can update this server." }
+    match r.origin {
+        .Sample => "The sample server is idle. Try the update to simulate a restart."
+        .Real => "The server is idle. Updating restarts it."
+    }
+}

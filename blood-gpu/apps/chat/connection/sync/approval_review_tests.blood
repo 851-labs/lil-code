@@ -1,0 +1,43 @@
+namespace chat.connection.sync
+
+/// A server that answers every read with one text.
+layer chat.connection.sync.Transport.Fixed(move text: str): chat.connection.sync.Transport {
+    fn call(c: Client, method: str, body: str) -> str fails { chat.connection.service.Failure } { text.clone() }
+    fn follow(
+        c: chat.connection.sync.Client, after: str, stop: std.tasks.CancelToken, tell: chat.connection.sync.Told -> bool
+    ) fails { chat.connection.service.Failure } { fail .Offline }
+}
+
+/// Allows what `details` says. Returns what the owner then asks of the server.
+priv fn allow(id: str, details: str) -> Vec<str>
+    needs { chat.connection.sync.Host, Stage } fails { chat.connection.service.Failure } {
+    let a = chat.connection.sync.connected("/app")?
+    a.hello.max_request_bytes = 1000
+    a.methods = [chat.connection.sync.read("thread.read").listed(), chat.connection.sync.Command.Approve.method().listed()]
+    let approval = chat.decisions.Approval {
+        id: "approval", action: "", folder: "", server_id: .Some(.new(id)), details: details.clone()
+    }
+    let _ = a.perform(.Settle {
+        ticket: .new(1), thread: chat.ids.ThreadId.new("t")
+        reply: .Approval(chat.decisions.Decision { approval, allow: true }), subscription: true
+    })
+    Stage.look().methods()
+}
+test "nothing is sent when the server has another action under the same ID by now" {
+    let page = chat.protocol.waiting(chat.protocol.command("make test", ""))?
+    page.pending[0].expires_at = 9_999_999_999_999
+    let details = page.review(true, 1000).details
+    let same = chat.protocol.page_json(page)
+    page.pending[0].action = chat.protocol.command("rm -rf .", "")
+    let another = chat.protocol.page_json(page)
+    provide {
+        std.sys.MemFs, std.sys.Random.Fixed, std.sys.Clock.Live, chat.connection.service.Secrets.Memory
+        chat.connection.service.Helper.Peer
+    } {
+        provide { chat.connection.sync.Transport.Fixed(another) } { assert allow("a", details)?.is_empty() }
+        provide { chat.connection.sync.Transport.Fixed(same) } {
+            assert allow("b", details)?.is_empty()
+            assert allow("a", details)? == ["approval.respond"]
+        }
+    }
+}

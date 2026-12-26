@@ -1,0 +1,187 @@
+/// What a window asks the server to do. Before it goes out, the server is asked once more whether
+/// it still fits what the person saw.
+namespace chat.connection.link
+
+/// `ticket` is the window's own number for the request. It comes back with the answer.
+pub enum Job {
+    Start {
+        ticket: core.Ticket
+        id: chat.ids.RequestId
+        start: chat.connection.sync.ThreadStart
+        access: chat.drafts.Access
+        prompt: str
+    }
+    Reply {
+        ticket: core.Ticket
+        id: chat.ids.RequestId
+        project: Option<chat.ids.ProjectId>
+        thread: chat.ids.ThreadId
+        head: chat.ids.TurnId
+        access: chat.drafts.Access
+        prompt: str
+    }
+    Stop { ticket: core.Ticket, turn: chat.connection.sync.Receipt }
+    /// `subscription` is whether the conversation's account is one, which the words of a request say too.
+    Settle { ticket: core.Ticket, thread: chat.ids.ThreadId, reply: chat.decisions.Reply, subscription: bool }
+    Arrange { ticket: core.Ticket, edit: chat.sidebar.Edit }
+}
+
+pub enum Answer {
+    /// The conversation that took the message, or whose turn was stopped.
+    Conversation { ticket: core.Ticket, result: Result<chat.ids.ThreadId, chat.connection.service.Failure> }
+    Decision { ticket: core.Ticket, failure: Option<chat.connection.service.Failure> = .None }
+    /// `section` is the server's ID for a section this edit made.
+    Sidebar {
+        ticket: core.Ticket
+        section: Option<chat.ids.SectionId> = .None
+        /// How many reads had begun by then. Only a later one is sure to have the edit.
+        begun: u64 = 0
+        failure: Option<chat.connection.service.Failure> = .None
+    }
+}
+
+/// Something for the connection to do, from the live layer of a feature.
+pub enum Errand {
+    Send(Job), Refresh, Open(Vec<chat.ids.ThreadId>), Older(chat.ids.ThreadId), Review(Vec<chat.ids.ThreadId>)
+}
+pub fn Errand.run(e: Errand, link: Link) {
+    match e {
+        .Send(job) => link.send(job.clone())
+        .Refresh => link.refresh()
+        .Open(threads) => link.open(threads)
+        .Older(thread) => link.older(thread)
+        .Review(threads) => link.review(threads)
+    }
+}
+
+/// Runs one job to its end.
+fn chat.connection.sync.Api.perform(
+    a: chat.connection.sync.Api, job: Job
+) -> Answer needs { chat.connection.sync.Host } {
+    match job {
+        .Start { ticket, id, start, access, prompt } => answer(
+            ticket, try a.deliver(id, start.project, try a.start_thread(id, start, access, prompt))
+        )
+        .Reply { ticket, id, project, thread, head, access, prompt } => answer(
+            ticket, try a.deliver(id, project, try a.reply(id, thread, head, access, prompt))
+        )
+        .Stop { ticket, turn } => answer(ticket, try a.stop_now(turn))
+        .Settle { ticket, thread, reply, subscription } => {
+            let done = match reply {
+                .Approval(d) => (try a.decide_now(thread, d, subscription))
+                .Question { question, answers } => (try a.answer_now(thread, question, answers))
+            }
+            .Decision { ticket, failure: if done is .Err(f) { .Some(f.clone()) } else { .None } }
+        }
+        .Arrange { ticket, edit } => match try a.arrange_now(edit) {
+            .Ok(section) => .Sidebar { ticket, section: section.clone() }
+            .Err(f) => .Sidebar { ticket, failure: .Some(f.clone()) }
+        }
+    }
+}
+
+/// The same answer, given after this many reads had begun.
+fn Answer.after(move answer: Answer, reads: u64) -> Answer {
+    match move answer {
+        .Sidebar { ticket, section, failure, .. } => .Sidebar { ticket, section, begun: reads, failure }
+        other => other
+    }
+}
+
+/// The answer to a job that never left this app.
+fn Job.unsent(job: Job) -> Answer {
+    match job {
+        .Start { ticket, .. } => answer(ticket, .Err(.Offline))
+        .Reply { ticket, .. } => answer(ticket, .Err(.Offline))
+        .Stop { ticket, .. } => answer(ticket, .Err(.Offline))
+        .Settle { ticket, .. } => .Decision { ticket, failure: .Some(.Offline) }
+        .Arrange { ticket, .. } => .Sidebar { ticket, failure: .Some(.Offline) }
+    }
+}
+
+priv fn answer(
+    ticket: core.Ticket, result: Result<chat.connection.sync.Receipt, chat.connection.service.Failure>
+) -> Answer {
+    .Conversation { ticket, result: match result {
+        .Ok(r) => .Ok(r.thread_id.clone())
+        .Err(f) => .Err(f.clone())
+    } }
+}
+
+/// What an unconfirmed message left in the outbox goes again as it was. A draft is never
+/// encoded a second time under the same ID. A new one checks the project's folder first.
+priv fn chat.connection.sync.Api.deliver(
+    a: chat.connection.sync.Api
+    id: chat.ids.RequestId
+    project: Option<chat.ids.ProjectId>
+    fresh: Result<chat.connection.sync.Prepared, chat.connection.service.Failure>
+) -> chat.connection.sync.Receipt needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
+    let saved = a.outbox.find(id)
+    if saved is .None && project is .Some(p) { a.files.verify_project(a.endpoint.device_id, p)? }
+    let p = if saved is .Some(s) { s.clone() } else { fresh.clone()? }
+    a.command<chat.connection.sync.Receipt>(p)?
+}
+
+/// For a command whose outcome the next snapshot shows. Nobody retries it later.
+priv fn chat.connection.sync.Api.settle(
+    a: chat.connection.sync.Api
+    p: chat.connection.sync.Prepared
+) -> str needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
+    defer a.outbox.resolve(p.request_id)
+    a.send(p)?
+}
+
+priv fn chat.connection.sync.Api.stop_now(
+    a: chat.connection.sync.Api
+    turn: chat.connection.sync.Receipt
+) -> chat.connection.sync.Receipt needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
+    let _ = a.settle(a.stop_turn(chat.connection.sync.fresh_request()?, turn)?)?
+    turn.clone()
+}
+
+/// Reads the action once more, and answers only if it is still exactly what the person saw.
+priv fn chat.connection.sync.Api.decide_now(
+    a: chat.connection.sync.Api
+    thread: chat.ids.ThreadId
+    d: chat.decisions.Decision
+    subscription: bool
+) needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
+    let page = a.transcript(thread, .None)?
+    let now = unix_millis()
+    let review = page.review(subscription, now)
+    let .Some(shown) = review.approval else { fail chat.connection.service.problem(.Changed) }
+    if d.approval.server_id != .Some(shown.approval_id.clone()) || !review.still_shows(d.approval.details, now) {
+        fail chat.connection.service.problem(.Changed)
+    }
+    let _ = a.settle(a.decide(chat.connection.sync.fresh_request()?, shown, d.allow)?)?
+}
+
+/// Reads the question once more, and answers only if the turn still waits for exactly that one.
+priv fn chat.connection.sync.Api.answer_now(
+    a: chat.connection.sync.Api
+    thread: chat.ids.ThreadId
+    question: chat.ids.QuestionId
+    answers: Vec<str>
+) needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
+    let page = a.transcript(thread, .None)?
+    let .Some(asked) = page.question else { fail chat.connection.service.problem(.Changed) }
+    if asked.question_id != question || !asked.belongs_to(page.thread) || asked.expires_at <= unix_millis() {
+        fail chat.connection.service.problem(.Changed)
+    }
+    let _ = a.settle(a.respond(chat.connection.sync.fresh_request()?, asked, answers)?)?
+}
+
+/// The ID of a new section, or nothing. A lost reply is asked for once more with the same ID.
+priv fn chat.connection.sync.Api.arrange_now(
+    a: chat.connection.sync.Api
+    edit: chat.sidebar.Edit
+) -> Option<chat.ids.SectionId> needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
+    let p = a.arrange(chat.connection.sync.fresh_request()?, edit)?
+    let first = try a.send(p)
+    let text = if first is .Err(f) && f.uncertain() { a.settle(p)? } else { first? }
+    if edit is .Create { .. } {
+        .Some(chat.connection.sync.decode<chat.connection.sync.NewSection>(text)?.section_id)
+    } else { .None }
+}
+
+priv fn unix_millis() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }

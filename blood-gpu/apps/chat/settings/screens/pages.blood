@@ -1,0 +1,76 @@
+/// The pages of settings that are forms: General, and the list of shortcuts.
+namespace chat.settings.screens
+
+/// A form with the room that every page leaves around it.
+@inline
+priv fn page(w: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>, f32| -> ()) {
+    let g = v.open_col(
+        "page", ui.Box { w: .Fixed(w), h: .Hug, pad: ui.Insets { left: 20.0, top: 19.0, right: 20.0, bottom: 21.0 } },
+    )
+    kit.form(mut v, "form", w - 40.0) { mut v => body(mut v, w - 40.0) }
+    v.end(move g)
+}
+
+fn Settings.general(
+    s: Settings, app: chat.window.App, chosen: chat.settings.Preferences, problem: str, p: kit.Palette, w: f32
+    mut v: ui.View<Msg>
+) {
+    let identity = app.draft().identity
+    let account = match app.account() { .Some(a) => a.name.clone(), .None => "Unavailable" }
+    let note = if problem.is_empty() { "Animations also follow the Reduce Motion setting in macOS." } else { problem.clone() }
+    page(w, mut v) { mut v, w =>
+        kit.form_group(
+            mut v, "appearance", "Appearance", note, w, p,
+        ) { mut v =>
+            kit.form_row(mut v, "animations", kit.FormRow { title: ANIMATE.clone(), first: true, w }, p) { mut v =>
+                s.toggle(ANIMATE, chosen.animations, p, mut v) { on => .Animations(on) }
+            }
+            kit.form_row(mut v, "timestamps", kit.FormRow { title: STAMP.clone(), w }, p) { mut v =>
+                s.toggle(STAMP, chosen.timestamps, p, mut v) { on => .Timestamps(on) }
+            }
+        }
+        kit.form_group(
+            mut v, "thread", if app.selected is .None { "New thread" } else { "Current thread" }, "", w, p,
+        ) { mut v =>
+            kit.form_value(mut v, "project", kit.FormRow { title: "Project", first: true, w }, app.project, p)
+            kit.form_value(mut v, "host", kit.FormRow { title: "Host", w }, identity.host.name(), p)
+            kit.form_row(mut v, "account", kit.FormRow { title: "Account", w }, p) { mut v =>
+                kit.button(
+                    mut v, "manage", "$account · ${identity.provider.title()}",
+                    kit.Button {
+                        symbol: .ChevronForward, symbol_after: true, name: "Manage $account in Accounts"
+                        max_w: kit.form_end(w)
+                    },
+                    p, .Manage,
+                )
+                kit.tip(mut v, "manage", s.tips, "Manage accounts") { move m => .Tip(move m) }
+            }
+        }
+    }
+}
+priv const ANIMATE: str = "Animate sidebar and inspector"
+priv const STAMP: str = "Show thread timestamps"
+/// The switch at the end of a row, which has the row's title too.
+priv fn Settings.toggle(s: Settings, title: str, on: bool, p: kit.Palette, mut v: ui.View<Msg>, send: |bool| -> Msg) {
+    kit.switch(mut v, "switch", title, on, kit.Switch { size: .Small }, p, send)
+    kit.tip(mut v, "switch", s.tips, title) { move m => .Tip(move m) }
+}
+
+/// Every shortcut of the app.
+priv fn shortcut_list(p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
+    page(w, mut v) { mut v, w =>
+        for g in chat.shortcuts.Group.values() {
+            kit.form_group(mut v, g.name(), g.name(), "", w, p) { mut v =>
+                let first = true
+                for one in chat.shortcuts.Shortcut.values() {
+                    if one.group() != g { continue }
+                    let title = one.title()
+                    kit.form_row(mut v, title, kit.FormRow { title: title.clone(), first, w }, p) { mut v =>
+                        kit.key_caps(mut v, "keys", one.keys(), kit.KeyCaps { size: .Small }, p)
+                    }
+                    first = false
+                }
+            }
+        }
+    }
+}

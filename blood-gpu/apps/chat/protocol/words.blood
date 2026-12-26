@@ -1,0 +1,110 @@
+/// What the server's words mean here. One that this build doesn't know stays unknown: it never counts as finished,
+/// connected or allowed.
+namespace chat.protocol
+
+@derive(Copy, Eq, Show)
+pub enum Status { Running, Waiting, Stopping, Completed, Failed, Cancelled, Interrupted, Unknown }
+
+priv fn status_of(name: str) -> Status {
+    match name {
+        "running" => .Running
+        "waiting" => .Waiting
+        "stopping" => .Stopping
+        "completed" => .Completed
+        "failed" => .Failed
+        "cancelled" => .Cancelled
+        "interrupted" => .Interrupted
+        _ => .Unknown
+    }
+}
+pub fn Thread.state(t: Thread) -> Status { status_of(t.status) }
+pub fn Turn.state(t: Turn) -> Status { status_of(t.status) }
+
+/// What a turn may do in the project, as the server calls it.
+pub fn access_name(a: chat.drafts.Access) -> str {
+    match a {
+        .None => "none"
+        .ReadOnly => "read"
+        .Ask => "edit"
+    }
+}
+/// Nothing for an access that this build doesn't know.
+priv fn access_of(name: str) -> Option<chat.drafts.Access> {
+    chat.drafts.Access.values().find({ a => access_name(a) == name })
+}
+pub fn Thread.granted(t: Thread) -> Option<chat.drafts.Access> { access_of(t.access) }
+pub fn Turn.granted(t: Turn) -> Option<chat.drafts.Access> { access_of(t.access) }
+
+/// Where a conversation works.
+@derive(Copy, Eq, Show)
+pub enum Checkout { Project, NewWorktree, Unknown }
+
+pub fn Location.project() -> Location { Location { kind: "local", base: .None } }
+/// A worktree of its own, from the commit or branch `base`.
+pub fn Location.new_worktree(base: str) -> Location {
+    Location { kind: "newWorktree", base: .Some(base.clone()) }
+}
+pub fn Location.checkout(l: Location) -> Checkout {
+    match l.kind {
+        "local" => .Project
+        "newWorktree" => .NewWorktree
+        _ => .Unknown
+    }
+}
+
+/// It came from another program and can only be read. Anything but `null` says so.
+pub fn Thread.is_imported(t: Thread) -> bool { t.imported != "null" }
+
+/// How an account pays.
+@derive(Copy, Eq, Show)
+pub enum Billing { Subscription, ApiKey, Unknown }
+
+pub const SUBSCRIPTION: str = "subscription"
+pub const API_KEY: str = "apiKey"
+
+pub fn Account.billing(a: Account) -> Billing {
+    if a.auth == SUBSCRIPTION { .Subscription } else if a.auth == API_KEY { .ApiKey } else { .Unknown }
+}
+
+/// What the server has of an account's sign-in or key.
+@derive(Copy, Eq, Show)
+pub enum Credential {
+    /// The sign-in of the provider's program on this Mac.
+    LocalLogin
+    ApiKey
+    /// Nothing that works any more.
+    Lost
+    /// Two accounts claim the same sign-in.
+    Conflict
+    Unknown
+}
+pub fn Account.credential(a: Account) -> Credential {
+    match a.credential_status {
+        "localLogin" => .LocalLogin
+        "apiKey" => .ApiKey
+        "reauthenticationRequired" => .Lost
+        "credentialConflict" => .Conflict
+        _ => .Unknown
+    }
+}
+
+/// A turn may be going on. A status this build doesn't know could be one of them.
+pub fn Thread.is_active(t: Thread) -> bool { t.state() is .Running | .Waiting | .Stopping | .Unknown }
+
+/// The same conversation with the same owner, account and agent.
+pub fn Thread.is_same(a: Thread, b: Thread) -> bool {
+    a.thread_id == b.thread_id && a.project_id == b.project_id && a.owner_id == b.owner_id
+        && a.account_id == b.account_id && a.agent == b.agent
+}
+
+/// Letters, digits, `-` and `_`: safe as an argument and to show.
+pub fn is_id(text: str) -> bool {
+    if text.is_empty() || text.len() > 128 || text.starts_with("-") || text.starts_with("_") { return false }
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+            return false
+        }
+    }
+    true
+}

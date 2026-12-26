@@ -1,0 +1,403 @@
+/// The names of Blood that are known only around where they are used: parameters, and what `let`, `for`, `is`, an arm
+/// and a closure name.
+namespace code.definitions
+
+/// Where the local that a word means is named, if it is one. `at` is the word's token.
+fn local_of(p: Page, at: u64) -> Option<u64> {
+    let word = p.word(at)
+    if names_arm(p, at) { return .Some(at) }
+    // Where the brackets begin that we have left, or the word itself.
+    let from = at
+    // Whether another statement, arm or argument lies between.
+    let has_left = false
+    let i = at
+    while i > 0 {
+        i -= 1
+        if p.line_of(i) != p.line_of(i + 1) && !goes_on(p, i + 1) { has_left = has_left || from != i + 1 || from == at }
+        let t = p.tokens[i]
+        if t.sort is .Sign(mark) {
+            match mark {
+                ')' | ']' => i = p.mate(i)
+                '}' => {
+                    i = p.mate(i)
+                    has_left = has_left || !is_literal(p, i)
+                }
+                '(' | '[' | '{' => {
+                    if p.mate(i) == i { continue }
+                    if held_by(p, i, at, word) is .Some(found) { return .Some(found) }
+                    from = i
+                    has_left = false
+                }
+                ',' => has_left = true
+                THICK => if !has_left {
+                    if named_in(p, arm_start(p, i), i, word) is .Some(found) { return .Some(found) }
+                }
+                '|' => if !has_left && i > 0 {
+                    if bars_before(p, i) is .Some(open) {
+                        if named_in(p, open + 1, i, word) is .Some(found) { return .Some(found) }
+                        i = open
+                    }
+                }
+                _ => {}
+            }
+            continue
+        }
+        if !(t.sort is .Word) { continue }
+        match p.word(i) {
+            "let" => {
+                let end = pattern_end(p, i + 1)
+                // What stands to the right of its `=` doesn't know it yet.
+                let is_after = has_left || from != at && p.mate(from) > from && p.is(from, '{') && is_other(p, i, from)
+                if at < end || is_after {
+                    if named_in(p, i + 1, end, word) is .Some(found) { return .Some(found) }
+                }
+            }
+            "is" => if !has_left {
+                if named_in(p, i + 1, is_end(p, i + 1), word) is .Some(found) { return .Some(found) }
+            }
+            "for" => {
+                let end = before_in(p, i + 1)
+                if !has_left && (from != at && p.is(from, '{') || at < end) && p.says(end, "in") {
+                    if named_in(p, i + 1, end, word) is .Some(found) { return .Some(found) }
+                }
+            }
+            "loop" => if !has_left && p.is(i + 1, '(') {
+                if named_in(p, i + 2, p.mate(i + 1), word) is .Some(found) { return .Some(found) }
+            }
+            "fn" | "layer" | "struct" | "enum" | "trait" | "impl" | "service" => {
+                if heads(p, i, from) {
+                    if of_head(p, i, from, word) is .Some(found) { return .Some(found) }
+                }
+            }
+            _ => {}
+        }
+    }
+    .None
+}
+/// Whether the braces at `open` belong to a later statement than the `let` at `at`: `let .Some(x) = y else {` doesn't.
+priv fn is_other(p: Page, at: u64, open: u64) -> bool {
+    for i in at + 1..open { if p.line_of(i) != p.line_of(i - 1) && !goes_on(p, i) { return true } }
+    false
+}
+/// Whether the declaration at `at` goes on to `from`.
+priv fn heads(p: Page, at: u64, from: u64) -> bool {
+    let i = at + 1
+    while i < from {
+        if p.opens(i) {
+            if p.is(i, '{') && !in_row(p, i - 1) { return false }
+            i = p.mate(i) + 1
+            continue
+        }
+        if p.is(i, '}') { return false }
+        i += 1
+    }
+    i == from
+}
+/// The types and parameters of `fn f<T>(a: A)`.
+priv fn of_head(p: Page, at: u64, from: u64, word: view str) -> Option<u64> {
+    let i = at + 1
+    while i <= from {
+        if p.is(i, '<') {
+            let end = after_angles(p, i)
+            // `impl Show<A> for B<A>` names nothing after its first word.
+            if p.says(at, "impl") && i > at + 1 { return .None }
+            for j in i + 1..end {
+                if p.says(j, word) && (p.is(j - 1, '<') || p.is(j - 1, ',') || p.is(j - 1, '?')) { return .Some(j) }
+            }
+            i = end
+            continue
+        }
+        if p.is(i, '(') {
+            let j = i + 1
+            while j < p.mate(i) {
+                if p.says(j, word) && p.is(j + 1, ':') { return .Some(j) }
+                j = p.past(j)
+            }
+            return .None
+        }
+        if p.is(i, '{') { return .None }
+        i += 1
+    }
+    .None
+}
+/// What a bracket around the word names: a closure's parameters, and those of `[a for a in b]`.
+priv fn held_by(p: Page, open: u64, at: u64, word: view str) -> Option<u64> {
+    if p.is(open, '[') {
+        let i = open + 1
+        while i < p.mate(open) {
+            if p.says(i, "for") {
+                let end = before_in(p, i + 1)
+                if named_in(p, i + 1, end, word) is .Some(found) { return .Some(found) }
+            }
+            i = p.past(i)
+        }
+        return .None
+    }
+    if !p.is(open, '{') || subject_of(p, open) is .Some(_) { return .None }
+    let .Some(thick) = closure_head(p, open) else { return .None }
+    let _ = at
+    named_in(p, open + 1, thick, word)
+}
+/// Where the `=>` of a closure stands. `open` is its brace.
+fn closure_head(p: Page, open: u64) -> Option<u64> {
+    let i = open + 1
+    let end = p.mate(open)
+    while i < end {
+        if p.is(i, THICK) { return .Some(i) }
+        if i > open + 1 && p.line_of(i) != p.line_of(i - 1) && !p.is(i - 1, ',') { return .None }
+        if p.is(i, '=') || p.is(i, '{') || p.is(i, '[') && p.is_name(i - 1) { return .None }
+        i = if p.is(i, '(') || p.is(i, '[') { p.mate(i) + 1 } else { i + 1 }
+    }
+    .None
+}
+/// The `match` whose arms are in this brace. A `catch` counts as well.
+fn subject_of(p: Page, open: u64) -> Option<u64> {
+    let i = open
+    let steps: u64 = 0
+    while i > 0 && steps < 60 {
+        i -= 1
+        steps += 1
+        if p.is_name(i) {
+            match p.word(i) {
+                "match" | "catch" => return .Some(i)
+                "if" | "for" | "while" | "let" | "fn" | "else" | "return" | "loop" | "is" | "in" => return .None
+                _ => {}
+            }
+        }
+        if p.closes(i) {
+            i = p.mate(i)
+            continue
+        }
+        if p.opens(i) || p.is(i, THICK) || p.is(i, '=') || p.is(i, ',') { return .None }
+    }
+    .None
+}
+/// Where the pattern of the arm starts whose `=>` is at `thick`.
+priv fn arm_start(p: Page, thick: u64) -> u64 {
+    let i = thick
+    while i > 0 {
+        let before = i - 1
+        if p.is(before, ',') || p.opens(before) { return i }
+        if p.line_of(before) != p.line_of(i) && !p.is(i, '|') && !p.is(before, '|') { return i }
+        i = if p.closes(before) { p.mate(before) } else { before }
+        if i > before { return before }
+    }
+    0
+}
+/// The first of two bars around a closure's parameters. `at` is the second.
+fn bars_before(p: Page, at: u64) -> Option<u64> {
+    let i = at
+    while i > 0 {
+        i -= 1
+        if p.is(i, '|') {
+            let opens = i == 0 || p.is(i - 1, '(') || p.is(i - 1, ',') || p.is(i - 1, '=') || p.is(i - 1, '{')
+                || p.says(i - 1, "move")
+            return if opens { .Some(i) } else { .None }
+        }
+        let t = p.tokens[i]
+        if p.is(i, ')') || p.is(i, ']') {
+            i = p.mate(i)
+            continue
+        }
+        let fits = t.sort is .Word || p.is(i, ',') || p.is(i, ':') || p.is(i, '.') || p.is(i, '<') || p.is(i, '>')
+        if !fits { return .None }
+    }
+    .None
+}
+/// Past a pattern of `let` or `for`: at its `:`, `=` or `in`.
+fn pattern_end(p: Page, at: u64) -> u64 {
+    let i = at
+    while i < p.len() {
+        if p.is(i, ':') || p.is(i, '=') || p.says(i, "in") || p.closes(i) { return i }
+        i = p.past(i)
+    }
+    i
+}
+/// The `in` of a `for`, whose pattern can have a type.
+fn before_in(p: Page, at: u64) -> u64 {
+    let end = pattern_end(p, at)
+    if p.is(end, ':') { type_end_in(p, end + 1) } else { end }
+}
+priv fn type_end_in(p: Page, at: u64) -> u64 {
+    let i = at
+    while i < p.len() && p.line_of(i) == p.line_of(at) && !p.says(i, "in") { i += 1 }
+    i
+}
+/// Whether the word is in the pattern of an arm, and gives a name to a piece of it.
+priv fn names_arm(p: Page, at: u64) -> bool {
+    let i = at
+    loop {
+        // The arrow after it, on the same level.
+        let j = i
+        while j < p.len() && !p.is(j, THICK) {
+            if p.is(j, ',') || p.closes(j) || p.is(j, '=') || p.says(j, "if") { break }
+            if j > i && p.line_of(j) != p.line_of(j - 1) && !p.is(j, '|') && !p.is(j - 1, '|') { break }
+            j = p.past(j)
+        }
+        if p.is(j, THICK) || p.says(j, "if") {
+            let from = arm_start(p, j)
+            let .Some(open) = around(p, i) else { return false }
+            return p.is(open, '{') && subject_of(p, open) is .Some(_) && at >= from && names(p, at, from)
+        }
+        let .Some(open) = around(p, i) else { return false }
+        // Out of `.Some(…)`, `Row { … }` and `(a, b)`.
+        let is_piece = p.is(open, '(') || p.is(open, '{') && is_literal(p, open)
+        if !is_piece { return false }
+        i = open
+    }
+}
+/// Past a pattern of `is`.
+fn is_end(p: Page, at: u64) -> u64 {
+    let i = at
+    while i < p.len() {
+        let is_path = p.is_name(i) && (i == at || p.is(i - 1, '.') || p.is(i - 1, '|') || p.is(i - 1, '<'))
+        if is_path || p.is(i, '.') || p.is(i, '|') {
+            i += 1
+            continue
+        }
+        let holds = p.is(i, '(') || p.is(i, '{') && i > at && p.is_name(i - 1) && is_literal(p, i)
+        if holds && (i == at || p.is_name(i - 1)) || i == at {
+            i = p.mate(i) + 1
+            continue
+        }
+        return i
+    }
+    i
+}
+/// Whether a brace after a name holds fields and isn't the block of an `if`: `Row { a, b: .Some(c), .. }`.
+fn is_literal(p: Page, open: u64) -> bool {
+    let end = p.mate(open)
+    if open == 0 || !p.is_name(open - 1) && !p.is(open - 1, '>') { return false }
+    if p.is_name(open - 1) {
+        let first = p.word(open - 1).byte(0)
+        if first >= 'a' && first <= 'z' || first == '_' { return false }
+    }
+    if end == open + 1 || p.is(open + 1, DOTS) { return true }
+    // `if a is .Left { left } else { right }`
+    if p.says(end + 1, "else") && p.line_of(open) == p.line_of(end) { return false }
+    if !p.is_name(open + 1) { return false }
+    p.is(open + 2, ':') || p.is(open + 2, ',') || open + 2 == end || p.line_of(open + 2) != p.line_of(open + 1)
+}
+/// The token that names `word` in a pattern or a list of parameters.
+priv fn named_in(p: Page, from: u64, to: u64, word: view str) -> Option<u64> {
+    for i in from..std.num.min(to, p.len()) {
+        // A guard only reads.
+        if p.says(i, "if") { return .None }
+        if p.says(i, word) && names(p, i, from) { return .Some(i) }
+    }
+    .None
+}
+priv fn names(p: Page, i: u64, from: u64) -> bool {
+    if i > from && p.is(i - 1, '.') || p.is(i + 1, '.') || p.is(i + 1, '(') || p.is(i + 1, '{') { return false }
+    // `count: n` names `n`, and `count: u64` names `count`.
+    if !p.is(i + 1, ':') { return !(i > from && p.is(i - 1, ':') && !in_literal(p, i)) }
+    !in_literal(p, i)
+}
+priv fn in_literal(p: Page, i: u64) -> bool {
+    let .Some(open) = around(p, i) else { return false }
+    p.is(open, '{') && is_literal(p, open)
+}
+/// The bracket that a token is in.
+fn around(p: Page, at: u64) -> Option<u64> {
+    let i = at
+    while i > 0 {
+        i -= 1
+        if p.closes(i) {
+            i = p.mate(i)
+            continue
+        }
+        if p.opens(i) { return .Some(i) }
+    }
+    .None
+}
+/// How many commas are between a bracket and a token in it.
+fn commas(p: Page, open: u64, at: u64) -> u64 {
+    let n: u64 = 0
+    let i = open + 1
+    while i < at {
+        if p.is(i, ',') { n += 1 }
+        if p.is(i, '|') && (p.is(i - 1, '(') || p.is(i - 1, ',')) {
+            // The parameters of a closure.
+            let j = i + 1
+            while j < at && !p.is(j, '|') { j += 1 }
+            i = j + 1
+            continue
+        }
+        i = p.past(i)
+    }
+    n
+}
+/// Where the operand starts that ends before `end`: `a.b(c)[d]` before an `is`.
+fn operand_start(p: Page, end: u64) -> u64 {
+    let i = end
+    while i > 0 {
+        let j = i - 1
+        if p.closes(j) {
+            let open = p.mate(j)
+            if open == j { return i }
+            i = open
+            // `f(x)`, `v[i]`, `T { }` and `f<T>()` have something before them.
+            if i == 0 || !joins(p, i) { return i }
+            continue
+        }
+        if p.is(j, '?') {
+            i = j
+            continue
+        }
+        if p.is(j, '>') {
+            let open = angle_start(p, j)
+            if open == j { return i }
+            i = open
+            continue
+        }
+        let t = p.tokens[j]
+        if t.sort is .Word | .Text | .Number {
+            i = j
+            if j > 0 && p.is(j - 1, '.') {
+                // `.Case` has nothing before its dot.
+                if j < 2 || !ends_operand(p, j - 2) || p.line_of(j - 2) != p.line_of(j - 1) && !goes_on(p, j - 1) {
+                    return j - 1
+                }
+                i = j - 1
+                continue
+            }
+            return i
+        }
+        return i
+    }
+    i
+}
+priv fn joins(p: Page, open: u64) -> bool {
+    if p.line_of(open) != p.line_of(open - 1) { return false }
+    if p.is_name(open - 1) { return ends_operand(p, open - 1) }
+    (p.is(open - 1, '>') || p.is(open - 1, ')') || p.is(open - 1, ']') || p.is(open - 1, '?')) && !p.is(open - 1, THICK)
+}
+/// Whether a value can end with this token.
+fn ends_operand(p: Page, i: u64) -> bool {
+    if p.is_name(i) { return !is_keyword(p.word(i)) || i > 0 && p.is(i - 1, '.') }
+    p.sort(i) is .Text | .Number || p.closes(i) || p.is(i, '?') || p.is(i, '>')
+}
+priv fn angle_start(p: Page, end: u64) -> u64 {
+    let depth: u64 = 0
+    let i = end
+    while i > 0 {
+        if p.is(i, '>') { depth += 1 }
+        if p.is(i, '<') {
+            depth -= 1
+            if depth == 0 { return if p.is_name(i - 1) { i } else { end } }
+        }
+        let t = p.tokens[i]
+        let fits = t.sort is .Word || p.is(i, '>') || p.is(i, '<') || p.is(i, '.') || p.is(i, ',') || p.is(i, '(')
+            || p.is(i, ')') || p.is(i, '[') || p.is(i, ']')
+        if !fits { return end }
+        i -= 1
+    }
+    end
+}
+/// Words that never name anything. `from`, `type` and others are only sometimes words of the language.
+fn is_keyword(word: view str) -> bool {
+    word is "let" | "if" | "else" | "match" | "for" | "in" | "while" | "loop" | "return" | "break" | "continue" | "is"
+        | "move" | "mut" | "view" | "fn" | "pub" | "priv" | "struct" | "enum" | "trait" | "impl" | "const" | "namespace"
+        | "try" | "catch" | "fail" | "provide" | "needs" | "fails" | "assert" | "defer" | "errdefer" | "requires"
+        | "ensures" | "linear" | "extern" | "true" | "false"
+}

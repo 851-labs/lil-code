@@ -1,0 +1,207 @@
+/// The tasks behind the layer. One does the jobs, and one waits for what other programs change: they take turns with
+/// the open project, so that a save is never seen half done. The third looks for names, which can take seconds, so that
+/// no save waits for it.
+namespace code.project.live
+
+/// Does jobs in their order until the line is closed. `folder` is the app's own.
+pub fn serve(
+    way: std.sync.Channel<worker.Far<Asked, code.project.Heard>>
+    folder: str
+) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, worker.Wake, Disk, disk.Calls } {
+    provide { MacFinder, disk.MacTrash } { serve_with(way, folder) }
+}
+/// The same for an app without a window. What it deletes goes to `trash` in its own folder, so that nobody finds it in
+/// their Trash.
+pub fn serve_unseen(
+    way: std.sync.Channel<worker.Far<Asked, code.project.Heard>>
+    folder: str
+) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, worker.Wake, Disk, disk.Calls } {
+    provide { NoFinder, disk.BoxTrash("$folder/trash") } { serve_with(way, folder) }
+}
+/// The same with another Trash.
+fn serve_with(
+    way: std.sync.Channel<worker.Far<Asked, code.project.Heard>>
+    folder: str
+) needs {
+    std.sys.Fs, std.sys.Process, std.tasks.Tasks, worker.Wake, Disk, Finder, disk.Calls, disk.Trash
+} {
+    let far = way.recv() ?? return
+    let watch = disk.Watch.new()
+    let project: std.sync.Mutex<Known> = std.sync.Mutex.new(Known {})
+    let voices = std.sync.Channel.unbounded<worker.Voice<code.project.Heard>>()
+    for _ in 0..2 {
+        if move voices.try_send(far.voice()) is .Err(.Full { item } | .Closed { item }) {
+            worker.Voice.end<code.project.Heard>(move item)
+        }
+    }
+    let questions = std.sync.Channel.unbounded<Question>()
+    scope {
+        let watching = fork { tell_changes(watch, project, voices) }
+        let naming = fork { find_names(questions, voices) }
+        while far.next() is .Some(asked) {
+            if asked.job is .Names && project.with({ mut p => p.open.clone() }) is .Some(root) {
+                let _ = questions.try_send(Question { ticket: asked.ticket, root })
+                continue
+            }
+            let event = do_job(asked, watch, folder, project, far) ?? continue
+            far.post(code.project.Heard { ticket: .Some(asked.ticket), event })
+        }
+        watch.stop()
+        std.sync.Channel.close(questions)
+        std.tasks.Task.join_ok(move watching)
+        std.tasks.Task.cancel(move naming)
+    }
+    std.sync.Channel.release(move questions)
+    std.sync.Channel.close_drain(move voices) { move v => worker.Voice.end<code.project.Heard>(move v) }
+    watch.free()
+    let _ = std.sync.Mutex.into_inner(move project)
+    worker.Far.hang_up<Asked, code.project.Heard>(move far)
+}
+
+priv fn tell_changes(
+    watch: disk.Watch
+    project: std.sync.Mutex<Known>
+    voices: std.sync.Channel<worker.Voice<code.project.Heard>>
+) needs { std.sys.Fs, disk.Calls, worker.Wake } {
+    let voice = voices.recv() ?? return
+    while watch.next() is .Some(moved) {
+        let (folders, files) = project.with { mut p => p.news(moved) }
+        if folders.is_empty() && files.is_empty() { continue }
+        voice.post(code.project.Heard { event: .Changed { folders, files } })
+    }
+    worker.Voice.end<code.project.Heard>(move voice)
+}
+
+/// Where to look for names.
+priv struct Question { ticket: core.Ticket, root: str }
+priv fn find_names(
+    questions: std.sync.Channel<Question>, voices: std.sync.Channel<worker.Voice<code.project.Heard>>
+) needs { std.sys.Fs, std.sys.Process, worker.Wake } {
+    let voice = voices.recv() ?? return
+    while (try questions.recv()) is .Ok(q) {
+        let (files, more) = names(q.root, GIT)
+        voice.post(code.project.Heard { ticket: .Some(q.ticket), event: .Names { files, more } })
+    }
+    worker.Voice.end<code.project.Heard>(move voice)
+}
+
+/// Nothing for a job without an answer.
+priv fn do_job(
+    asked: Asked, watch: disk.Watch, folder: str, project: std.sync.Mutex<Known>
+    far: worker.Far<Asked, code.project.Heard>
+) -> Option<code.project.Event> needs { std.sys.Fs, Disk, Finder, disk.Calls, disk.Trash } {
+    match asked.job {
+        .Open(root) => .Some(open(root, watch, folder, project))
+        .Close => {
+            watch.close()
+            project.with { mut p => p = Known {} }
+            .None
+        }
+        .LetGo(path) => {
+            project.with { mut p => p.let_go(path) }
+            .None
+        }
+        .Settle { round } => {
+            far.settle(round)
+            .None
+        }
+        // With a project open it went to `find_names`.
+        .Names => .Some(.Failed { path: "", why: .Missing })
+        .Recents => .Some(.Recents(recents(folder)))
+        .Forget(root) => {
+            forget(folder, root)
+            .Some(.Recents(recents(folder)))
+        }
+        .Reveal { root, path } => {
+            let at = project.with({ p => if path.is_empty() { try p.root() } else { try p.itself(root, path) } })
+            if move at is .Ok(real) { Finder.reveal(real) }
+            .None
+        }
+        .List(path) | .Read(path) | .Save { path, .. } | .Create { path, .. } | .Rename { from: path, .. }
+        | .Make { path, .. } | .Trash { path, .. } => .Some(project.with { mut p => p.answer(asked, path) })
+        .Restore { trashed, .. } => .Some(project.with { mut p => p.answer(asked, p.path_of(trashed)) })
+    }
+}
+priv fn Known.answer(
+    mut o: Known, asked: Asked, path: str
+) -> code.project.Event needs { std.sys.Fs, Disk, disk.Calls, disk.Trash } {
+    match move (try in_project(mut o, asked)) {
+        .Ok(event) => move event
+        .Err(why) => .Failed { path: path.clone(), why }
+    }
+}
+priv fn open(
+    root: str, watch: disk.Watch, folder: str, project: std.sync.Mutex<Known>
+) -> code.project.Event needs { std.sys.Fs, disk.Calls } {
+    let real = match move (try folder_at(root)) {
+        .Ok(real) => move real
+        .Err(why) => return .Failed { path: root.clone(), why }
+    }
+    // Before anything is read, so that no change is missed.
+    if !watch.open([real.clone()]) {
+        // Nobody would hear about changes in the project before, whose watch has ended.
+        project.with { mut p => p = Known {} }
+        return .Failed { path: root.clone(), why: .Other }
+    }
+    project.with { mut p =>
+        // The same folder again: what went to the Trash can still come back.
+        let kept = if p.open == .Some(real.clone()) { std.mem.replace(mut p.trashed, []) } else { [] }
+        p = Known.of(real)
+        p.trashed = move kept
+    }
+    remember(folder, real)
+    .Opened(code.project.Project { root: real.clone(), name: code.project.name_of(real) })
+}
+/// The real path of a folder that can be listed.
+priv fn folder_at(root: str) -> str needs { std.sys.Fs } fails { code.project.Fault } {
+    if !root.starts_with("/") { fail code.project.Fault.Missing }
+    try {
+        let real = std.sys.Fs.resolve(root)?
+        if !(std.sys.Fs.stat(real)?.kind is .Dir) { fail code.project.Fault.WrongKind }
+        let _ = std.sys.Fs.list_lossless(real)?
+        real
+    } catch {
+        std.sys.IoError { kind, .. } => fail fault_of(kind)
+        _ => ?
+    }
+}
+priv fn in_project(
+    mut o: Known, asked: Asked
+) -> code.project.Event needs { std.sys.Fs, Disk, disk.Calls, disk.Trash } fails { code.project.Fault } {
+    match asked.job {
+        .List(folder) => .Listed { folder: folder.clone(), entries: o.list(folder)? }
+        .Read(path) => {
+            let (event, stamp) = read_any(o.root()?, path)?
+            o.hold(path, stamp)
+            event
+        }
+        .Save { root, path, contents, stamp } => {
+            o.must_be(root)?
+            let saved = save_file(root, path, contents, stamp)?
+            if o.holds(path) { o.hold(path, saved) }
+            .Saved { path: path.clone(), stamp: saved }
+        }
+        .Create { root, path, contents } => {
+            o.must_be(root)?
+            let saved = create_file(root, path, contents)?
+            o.hold(path, saved)
+            .Saved { path: path.clone(), stamp: saved }
+        }
+        .Rename { root, from, to } => {
+            o.rename(root, from, to)?
+            .Moved { from: from.clone(), to: to.clone() }
+        }
+        .Make { root, path, what } => {
+            o.must_be(root)?
+            .Made { path: path.clone(), what, top: make_at(root, path, what)? }
+        }
+        .Trash { root, path } => {
+            o.trash(asked.ticket, root, path)?
+            .Trashed { path: path.clone() }
+        }
+        .Restore { root, trashed } => .Restored { path: o.restore(root, trashed)? }
+        .Open(_) | .Close | .LetGo(_) | .Names | .Recents | .Forget(_) | .Settle { .. } | .Reveal { .. } => {
+            fail code.project.Fault.Other
+        }
+    }
+}

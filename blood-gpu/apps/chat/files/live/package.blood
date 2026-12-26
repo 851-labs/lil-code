@@ -1,0 +1,9 @@
+/// The open panel of macOS, and links that open in the app the Mac has for them.
+Package {
+    name: "chat.files.live"
+    caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "worker", caps: [.Clock] }
+        Dep { name: "core" }, Dep { name: "chat.files" }
+    ]
+}

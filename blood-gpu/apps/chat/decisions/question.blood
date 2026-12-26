@@ -1,0 +1,46 @@
+/// What an agent wants to know before it goes on. An answer is text for the agent. It never
+/// allows it to do anything.
+namespace chat.decisions
+
+@derive(Eq) pub struct Question {
+    pub id: chat.ids.QuestionId
+    pub fields: Vec<QuestionField>
+}
+@derive(Eq) pub struct QuestionField {
+    /// A word or two above the question, or empty.
+    pub header: str = ""
+    pub text: str
+    pub options: Vec<QuestionOption> = []
+    /// Whether the person may answer in their own words.
+    pub allows_text: bool = false
+}
+@derive(Eq) pub struct QuestionOption { pub label: str, pub description: str = "" }
+
+/// In bytes. The server takes no more.
+priv const LONGEST_ANSWER: u64 = 4096
+
+/// One of the labels exactly, or any text that says something.
+pub fn QuestionField.accepts(f: QuestionField, answer: str) -> bool {
+    if f.options.find_index({ o => o.label == answer }) is .Some(_) { return true }
+    f.allows_text && wording.has_message(answer) && answer.len() <= LONGEST_ANSWER && !answer.contains("\0")
+}
+/// Every field needs its answer.
+pub fn Question.accepts(q: Question, answers: Vec<str>) -> bool {
+    if answers.len() != q.fields.len() { return false }
+    for i in 0..answers.len() { if !q.fields[i].accepts(answers[i]) { return false } }
+    true
+}
+
+test "an answer is an offered label, or own words where they are allowed" {
+    let q = Question { id: .new("q"), fields: [
+        QuestionField {
+            text: "Which format?", options: [QuestionOption { label: "Brief" }, QuestionOption { label: "Detailed" }]
+            allows_text: true
+        }
+        QuestionField { text: "Who is it for?", allows_text: true }
+    ] }
+    assert q.accepts(["Brief", "Everyone"]) && q.accepts(["Something short", "Everyone"])
+    assert !q.accepts(["Brief"]) && !q.accepts(["Brief", " \n"])
+    let strict = QuestionField { allows_text: false, ..q.fields[0].clone() }
+    assert strict.accepts("Detailed") && !strict.accepts("detailed") && !strict.accepts("")
+}

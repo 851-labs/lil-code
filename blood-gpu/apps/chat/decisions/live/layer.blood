@@ -1,0 +1,72 @@
+/// The decisions service on the app's connection. Use it like `chat.sidebar.live`: pass each update of the connection
+/// to `hear`, and run the `errands` after that and after `settle`.
+namespace chat.decisions.live
+
+pub struct DecisionsLink {
+    /// Whether the server can take answers now.
+    priv ready: bool = false
+    /// Waiting conversations whose account is a subscription. The words of a request say so.
+    priv subscribed: Vec<chat.ids.ThreadId> = []
+    priv errands: Vec<chat.connection.link.Errand> = []
+    priv coming: Vec<chat.decisions.Heard> = []
+    priv made: u64 = 0
+}
+pub fn DecisionsLink.new() -> DecisionsLink { DecisionsLink {} }
+
+/// What the connection has to do since the last call.
+pub fn DecisionsLink.errands(mut d: DecisionsLink) -> Vec<chat.connection.link.Errand> {
+    std.mem.replace(mut d.errands, [])
+}
+
+/// Takes in what the connection reported. Updates about other things change nothing here.
+pub fn DecisionsLink.hear(mut d: DecisionsLink, update: chat.connection.link.Update) {
+    match update {
+        .Snapshot(w) => {
+            d.ready = w.phase is .Ready
+            let paid = [a.account_id.clone() for a in w.accounts if a.billing() is .Subscription]
+            d.subscribed = [
+                t.thread_id.clone() for t in w.threads
+                if t.state() is .Waiting && t.account_id is .Some(id) && paid.contains(id)
+            ]
+        }
+        .Answer(.Decision { ticket, failure: .Some(f) }) => {
+            d.coming.push(chat.decisions.Heard { ticket, outcome: .Refused(refusal(f)) })
+            // The window should see what the turn waits for instead.
+            d.errands.push(.Refresh)
+        }
+        .Answer(.Decision { ticket, .. }) => d.coming.push(chat.decisions.Heard { ticket, outcome: .Settled })
+        .Answer(.Conversation { .. } | .Sidebar { .. }) => ()
+    }
+}
+
+priv fn DecisionsLink.settle(
+    mut d: DecisionsLink, thread: chat.ids.ThreadId, reply: chat.decisions.Reply
+) -> core.Ticket {
+    d.made += 1
+    let ticket = core.Ticket.new(d.made)
+    if d.ready {
+        let subscription = d.subscribed.contains(thread)
+        d.errands.push(.Send(.Settle { ticket, thread: thread.clone(), reply: reply.clone(), subscription }))
+    } else {
+        d.coming.push(chat.decisions.Heard { ticket, outcome: .Refused(.Changed) })
+    }
+    ticket
+}
+priv fn refusal(f: chat.connection.service.Failure) -> chat.decisions.Refusal {
+    match f.meaning() {
+        .Denied => .Denied
+        .Unsupported => .Unsupported
+        .Conflict => .Conflict
+        .Configuration => .Configuration
+        .Unavailable => .Unavailable
+        .Unconfirmed => .Unconfirmed
+        .Changed | .Invalid | .StaleTurn | .TrustRequired => .Changed
+    }
+}
+
+pub layer Decisions(held: view Mutex<DecisionsLink>): chat.decisions.Service {
+    fn settle(thread: chat.ids.ThreadId, reply: chat.decisions.Reply) -> core.Ticket {
+        held.with { mut d => d.settle(thread, reply) }
+    }
+    fn take() -> Vec<chat.decisions.Heard> { held.with { mut d => std.mem.replace(mut d.coming, []) } }
+}

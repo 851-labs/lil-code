@@ -1,0 +1,80 @@
+/// How wide the panes are. A readable conversation comes first: the inspector gives way to it, and the
+/// sidebar gives way to both. A width that a hand chose comes back when there is room for it again.
+namespace chat.window.screens
+
+/// The narrowest conversation, with the sidebar beside it and without.
+priv const BESIDE: f32 = 478.0
+priv const ALONE: f32 = 460.0
+/// The narrowest panes, and the widest sidebar.
+priv const SIDE_MIN: f32 = 220.0
+priv const SIDE_MAX: f32 = 390.0
+priv const INFO_MIN: f32 = 280.0
+
+pub struct Panes {
+    /// Whether a person wants them. A narrow window can leave the sidebar out all the same.
+    priv side: bool = true
+    priv info: bool = false
+    priv side_w: f32 = chat.sidebar.screens.WIDTH
+    /// Nothing until a hand chose one: it follows the window then.
+    priv info_w: Option<f32> = .None
+    priv slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: chat.sidebar.screens.WIDTH })
+    /// The last widths of open panes. What slides away keeps them.
+    priv open: kit.panes.Widths = kit.panes.Widths { left: chat.sidebar.screens.WIDTH, right: 300.0 }
+    priv side_grip: kit.panes.Divider = kit.panes.Divider.new()
+    priv info_grip: kit.panes.Divider = kit.panes.Divider.new()
+}
+
+priv fn rest(left: f32) -> f32 { left + if left == 0.0 { ALONE } else { BESIDE } }
+
+/// The widths in a window `w` wide. A pane that is closed has none.
+fn Panes.sizes(a: Panes, w: f32) -> kit.panes.Widths {
+    let reserve: f32 = if a.info { 300.0 } else { 0.0 }
+    let left = if a.side && w - reserve >= SIDE_MIN + BESIDE {
+        std.num.min<f32>(a.side_w, w - reserve - BESIDE)
+    } else {
+        0.0
+    }
+    if !a.info { return kit.panes.Widths { left } }
+    let ideal = a.info_w ?? std.num.max<f32>(300.0, std.num.min<f32>(408.0, (w * 0.3).round()))
+    kit.panes.Widths { left, right: std.num.max<f32>(INFO_MIN, std.num.min<f32>(ideal, w - rest(left))) }
+}
+
+/// How far a hand can pull the dividers.
+fn Panes.side_max(a: Panes, w: f32) -> f32 {
+    std.num.max<f32>(SIDE_MIN, std.num.min<f32>(SIDE_MAX, w - a.sizes(w).right - BESIDE))
+}
+fn Panes.info_max(a: Panes, w: f32) -> f32 { std.num.max<f32>(INFO_MIN, w - rest(a.sizes(w).left)) }
+
+/// Brings the panes to their widths, over time when `from` says when that starts.
+fn Panes.arrange(mut a: Panes, w: f32, from: Option<u64>) {
+    let to = a.sizes(w)
+    if from is .Some(now) { a.slide.go(to, now) } else { a.slide.put(to) }
+    if to.left > 0.0 { a.open.left = to.left }
+    if to.right > 0.0 { a.open.right = to.right }
+}
+
+/// The sidebar can't open beside the inspector in a narrow window, so the inspector closes.
+fn Panes.toggle(mut a: Panes, pane: Pane, w: f32) {
+    if pane is .Info {
+        a.info = !a.info
+        return
+    }
+    a.side = a.sizes(w).left == 0.0
+    if a.side && a.sizes(w).left == 0.0 { a.info = false }
+}
+
+/// A message of a divider. Answers whether the panes slide to where they belong, or are there at once.
+fn Panes.grip(mut a: Panes, pane: Pane, m: kit.panes.DividerMsg) -> Option<bool> {
+    let did = if pane is .Side { a.side_grip.on(m) } else { a.info_grip.on(m) }
+    match did {
+        .Some(.To(w)) => {
+            if pane is .Side { a.side_w = w } else { a.info_w = .Some(w) }
+            .Some(false)
+        }
+        .Some(.Reset) => {
+            if pane is .Side { a.side_w = chat.sidebar.screens.WIDTH } else { a.info_w = .None }
+            .Some(true)
+        }
+        .None => .None
+    }
+}

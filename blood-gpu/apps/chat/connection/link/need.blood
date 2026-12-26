@@ -1,0 +1,202 @@
+/// What the reader asks the server for, because it isn't known yet and can't come as a change.
+namespace chat.connection.link
+
+/// What the next read has to cover.
+struct Need {
+    /// Everything that is visible: the lists, the sidebar and each open conversation.
+    everything: bool = false
+    /// Which folders this app added. It keeps that itself.
+    known: bool = false
+    /// Conversations that miss something.
+    threads: Vec<chat.ids.ThreadId> = []
+    /// Conversations whose next older page someone scrolled to.
+    older: Vec<chat.ids.ThreadId> = []
+}
+fn Need.is_empty(n: Need) -> bool {
+    !n.everything && !n.known && n.threads.is_empty() && n.older.is_empty()
+}
+/// Adds what isn't in the list yet.
+fn want<T: std.Eq + std.Clone>(mut list: Vec<T>, id: T) { if !list.contains(id) { list.push(id.clone()) } }
+
+/// What the windows can do without for a while.
+@derive(Eq) enum Extra {
+    /// The files that the last turn of a conversation changed, if it did.
+    Review(chat.ids.ThreadId)
+    Branches(chat.ids.ProjectId)
+}
+/// The same, with what it takes to ask.
+enum Question { Review(chat.protocol.Thread), Branches(chat.ids.ProjectId) }
+enum Found {
+    Files(Option<chat.connection.sync.PatchRecord>)
+    Names(Vec<str>)
+    /// Nobody answered.
+    Nothing
+}
+
+/// Git needs its time in a large repository. So a task of its own asks for these, one by one, while the reader goes on.
+struct Extras {
+    wanted: Vec<Extra> = []
+    /// Whether that task is asking for one now.
+    asking: bool = false
+    /// When to ask, in the clock's milliseconds. It is put off after nobody answered.
+    due: u64 = 0
+    retry: u64 = FIRST_RETRY_MS
+}
+
+/// Asks until the reader has no more questions.
+fn look_up(
+    a: chat.connection.sync.Api, questions: std.sync.Channel<Question>, notes: std.sync.Channel<Note>
+) needs { chat.connection.sync.Host } {
+    while (try questions.recv()) is .Ok(question) {
+        let (extra, found): (Extra, Found) = match question {
+            .Review(thread) => (.Review(thread.thread_id.clone()), match move (try a.changes(thread)) {
+                .Ok(patch) => .Files(patch)
+                .Err(_) => .Nothing
+            })
+            .Branches(id) => (.Branches(id.clone()), match move (try a.branches(id)) {
+                .Ok(names) => .Names(names)
+                .Err(_) => .Nothing
+            })
+        }
+        let _ = notes.try_send(.Brought { extra, found })
+    }
+}
+
+/// Asks for the first one that is still of use.
+fn Reader.ask_for_extra(mut r: Reader, questions: std.sync.Channel<Question>) {
+    while r.extras.wanted.try_remove(0) is .Some(extra) {
+        let question = r.question(extra) ?? continue
+        r.extras.asking = true
+        let _ = questions.try_send(question)
+        return
+    }
+}
+priv fn Reader.question(r: Reader, extra: Extra) -> Option<Question> {
+    match extra {
+        .Review(id) => {
+            if r.mirror.history(id) is .Some(h) && r.lacks_review(h) { return .Some(.Review(h.thread.clone())) }
+        }
+        .Branches(id) => if r.shown.projects.contains(id) { return .Some(.Branches(id.clone())) }
+    }
+    .None
+}
+/// Takes an answer. What nobody answered stays wanted, behind the others. Nobody needs what isn't shown any more.
+fn Reader.bring(mut r: Reader, extra: Extra, move found: Found, now: u64) {
+    r.extras.asking = false
+    let retry = r.extras.retry
+    r.extras.retry = FIRST_RETRY_MS
+    match move found {
+        .Files(.Some(patch)) => if extra is .Review(id) && r.reviewed.contains(id) {
+            r.view.changes.insert(id.clone(), patch)
+            r.unseen = true
+        }
+        .Files(.None) => ()
+        .Names(names) => if extra is .Branches(id) && r.shown.projects.contains(id) {
+            if !(r.view.branches.get_view(id) is .Some(old) && old.to_owned() == names) { r.unseen = true }
+            r.view.branches.insert(id.clone(), names)
+        }
+        .Nothing => {
+            want(mut r.extras.wanted, extra)
+            r.extras.due = now + retry
+            r.extras.retry = std.num.min(retry * 2, LONGEST_RETRY_MS)
+        }
+    }
+}
+
+/// What one read brought. It counts only when all of it is there.
+struct News {
+    workspace: Option<chat.protocol.Workspace> = .None
+    known: Option<chat.connection.service.Known> = .None
+    /// The newest pages.
+    pages: Vec<chat.protocol.History> = []
+    gone: Vec<chat.ids.ThreadId> = []
+    older: Vec<OlderPage> = []
+}
+/// `end` is where it was asked to end.
+struct OlderPage { end: u64, page: chat.protocol.History }
+
+fn Reader.read(
+    r: Reader, a: chat.connection.sync.Api
+) -> News needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
+    let news = News {}
+    if r.need.everything { news.workspace = .Some(a.workspace()?) }
+    if r.need.everything || r.need.known { news.known = .Some(a.files.known(r.view.device_id)?) }
+    for id in r.shown.threads {
+        let open = r.mirror.history(id)
+        if r.need.everything || open is .None || r.need.threads.contains(id) {
+            match move (a.newest_page(id)?) {
+                .Some(page) => news.pages.push(move page)
+                .None => news.gone.push(id.clone())
+            }
+        }
+    }
+    for id in r.need.older {
+        if r.mirror.history(id) is .Some(h) && h.before is .Some(end) {
+            news.older.push(OlderPage { end, page: a.transcript(id, .Some(end))? })
+        }
+    }
+    news
+}
+
+/// Nothing when the conversation is gone.
+priv fn chat.connection.sync.Api.newest_page(
+    a: chat.connection.sync.Api
+    id: chat.ids.ThreadId
+) -> Option<chat.protocol.History> needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
+    match move (try a.transcript(id, .None)) {
+        .Ok(page) => .Some(page)
+        .Err(f) => if f.is_code("not_found") { .None } else { fail f }
+    }
+}
+
+/// Whether the last turn has ended and may have changed files.
+fn can_have_review(h: chat.protocol.History) -> bool {
+    let t = h.thread
+    let .Some(last) = h.last_turn() else { return false }
+    t.project_id is .Some(_) && !t.is_active() && t.granted() is .Some(.ReadOnly | .Ask)
+        && last.turn_id == t.turn_id && last.access == t.access
+}
+/// Whether someone wants its files. A saved review never changes, so one is enough.
+priv fn Reader.lacks_review(r: Reader, h: chat.protocol.History) -> bool {
+    r.reviewed.contains(h.thread.thread_id) && can_have_review(h) && !(
+        r.view.changes.get_view(h.thread.thread_id) is .Some(p) && p.turn_id == h.thread.turn_id && p.available
+    )
+}
+
+/// Takes over what a read brought. Changes that arrive meanwhile are applied on top of it.
+fn Reader.adopt(mut r: Reader, move news: News, pass: u64) {
+    if move news.workspace is .Some(w) {
+        r.mirror.workspace = w
+        r.view.pass = pass
+    }
+    if move news.known is .Some(k) { r.view.known = k }
+    if r.need.everything { for id in r.shown.projects { want(mut r.extras.wanted, .Branches(id.clone())) } }
+    for page in news.pages {
+        want(mut r.extras.wanted, .Review(page.thread.thread_id.clone()))
+        r.mirror.show(page.clone())
+    }
+    for id in news.gone { r.mirror.close(id) }
+    for o in news.older { r.mirror.lengthen(o.page, o.end) }
+    r.need = Need {}
+    r.view.phase = .Ready
+}
+
+/// What the windows get.
+fn Reader.look(r: Reader) -> Snapshot {
+    let w = r.mirror.workspace
+    let next = r.view.clone()
+    next.projects = w.projects.clone()
+    next.accounts = w.accounts.clone()
+    next.agents = w.agents.clone()
+    next.threads = w.threads.clone()
+    if w.sidebar is .Some(s) { next.sidebar = s.clone() }
+    next.changes = Map.new()
+    for h in r.mirror.open {
+        let id = h.thread.thread_id
+        if can_have_review(h) && r.view.changes.get_view(id) is .Some(p) && p.turn_id == h.thread.turn_id {
+            next.changes.insert(id.clone(), p.to_owned())
+        }
+        next.transcripts.insert(id.clone(), h.clone())
+    }
+    next
+}

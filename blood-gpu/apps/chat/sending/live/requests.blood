@@ -1,0 +1,51 @@
+/// From what a person sends to a job, checked against the snapshot they saw.
+namespace chat.sending.live
+
+fn message_job(
+    w: chat.connection.link.Snapshot, ticket: core.Ticket, m: chat.sending.Message
+) -> chat.connection.link.Job fails { chat.sending.Refusal } {
+    if !wording.has_message(m.text) { fail .Invalid }
+    let (id, access, prompt) = (m.id.clone(), m.access, m.text.clone())
+    match m.to {
+        .Reply { thread, head } => {
+            let project = (w.thread(thread) ?? fail .Changed).project_id.clone()
+            w.permits(chat.connection.view.WindowScope { selected: .Some(thread.clone()) })?
+            .Reply { ticket, id, project, thread: thread.clone(), head: head.clone() ?? fail .Changed, access, prompt }
+        }
+        .New(start) => {
+            if start.project is .None && access != .None { fail .Invalid }
+            w.permits(
+                chat.connection.view.WindowScope { project: start.project.clone(), account: start.account.clone() }
+            )?
+            let account = w.account(start.account.clone() ?? fail .Denied) ?? fail .Denied
+            let start = chat.connection.sync.ThreadStart {
+                project: start.project.clone(), agent: account.agent.clone(), account: start.account.clone()
+                model: start.model.clone(), worktree: start.worktree.clone()
+            }
+            .Start { ticket, id, start, access, prompt }
+        }
+    }
+}
+/// A message that may have arrived before can go again even where a new one can't: its own turn may run by now.
+priv fn chat.connection.link.Snapshot.permits(
+    w: chat.connection.link.Snapshot, scope: chat.connection.view.WindowScope
+) fails { chat.sending.Refusal } {
+    let shown = w.offer(chat.connection.view.WindowScope { unconfirmed: true, ..scope.clone() })?
+    if !shown.can_send() && shown.recovery != .Some(.Retry) { fail .Denied }
+}
+fn stop_job(
+    w: chat.connection.link.Snapshot, ticket: core.Ticket, thread: chat.ids.ThreadId
+) -> chat.connection.link.Job fails { chat.sending.Refusal } {
+    let t = w.thread(thread) ?? fail .Changed
+    if !w.offer(chat.connection.view.WindowScope { selected: .Some(thread.clone()) })?.can_stop() { fail .Denied }
+    .Stop { ticket, turn: chat.connection.sync.Receipt { thread_id: t.thread_id.clone(), turn_id: t.turn_id.clone() } }
+}
+/// What a window there would offer. The time only matters for ages and for what expires, which nobody asks about here.
+priv fn chat.connection.link.Snapshot.offer(
+    w: chat.connection.link.Snapshot, scope: chat.connection.view.WindowScope
+) -> chat.window.workspace.ConnectedState fails { chat.sending.Refusal } {
+    if !(w.phase is .Ready) { fail .Changed }
+    let shown = w.show(scope, 0)
+    if shown.browsing() { fail .Changed }
+    shown
+}

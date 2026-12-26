@@ -1,0 +1,81 @@
+/// Many files get new names, on files that are on no disk.
+namespace file_explorer.browser.screens
+
+priv fn renamer(names: [str]) -> Renamer {
+    let r = Renamer.new()
+    r.files = [Renamed { path: "/a/$n", name: n.clone(), is_folder: !n.contains(".") } for n in names]
+    r.settle()
+    r
+}
+priv fn new_names(r: Renamer) -> Vec<str> { [n.1.clone() for n in r.plan] }
+
+test "only the files that get another name are renamed" {
+    let r = renamer(["cat.png", "dog.png", "Cats"])
+    assert !r.is_ready() && r.example == "cat.png"
+    r.find = "cat"
+    r.with = "lion"
+    r.settle()
+    assert r.is_ready() && new_names(r) == ["lion.png"] && r.example == "lion.png"
+    r.how = .Add
+    r.add = " old"
+    r.settle()
+    assert new_names(r) == ["cat old.png", "dog old.png", "Cats old"]
+    r.before = true
+    r.add = "2/3 "
+    r.settle()
+    // A slash is a colon on the disk.
+    assert new_names(r) == ["2:3 cat.png", "2:3 dog.png", "2:3 Cats"] && r.example == "2/3 cat.png"
+}
+test "numbers follow the order of the files" {
+    let r = renamer(["b.png", "a.png"])
+    r.how = .Format
+    r.base = "Trip"
+    r.settle()
+    assert new_names(r) == ["Trip 1.png", "Trip 2.png"]
+    r.before = true
+    r.settle()
+    assert new_names(r) == ["1 Trip.png", "2 Trip.png"]
+    r.before = false
+    r.numbered = .Counter
+    r.from.set(9.0)
+    r.settle()
+    assert new_names(r) == ["Trip00009.png", "Trip00010.png"]
+}
+test "dates keep the endings, and files of the same minute get numbers" {
+    let clock = file_explorer.browser.Clock { now: file_explorer.browser.Time.at(1_798_286_400) }
+    let r = renamer(["b.png", "a.PNG", "Trips"])
+    for f in mut r.files { f.made = name_date(clock.now, clock) }
+    r.how = .Format
+    r.numbered = .Date
+    r.base = "Trip"
+    r.settle()
+    let day = r.files[0].made.clone()
+    assert day.starts_with("2026-12-26 at ")
+    assert r.is_ready() && new_names(r) == ["Trip $day.png", "Trip $day 2.PNG", "Trip $day"]
+    r.before = true
+    let _ = r.taken.insert("/a/${std.text.lower(day)} trip")
+    r.settle()
+    assert new_names(r) == ["$day Trip.png", "$day Trip 2.PNG", "$day Trip 2"]
+    r.base = ":"
+    r.settle()
+    assert !r.is_ready() && !r.problem.is_empty()
+}
+test "names that are the same, taken or impossible are found before anything happens" {
+    let r = renamer(["cat 1.png", "cat 2.png"])
+    r.find = " 1"
+    let _ = r.taken.insert("/a/cat.png")
+    r.settle()
+    assert !r.is_ready() && r.problem == "More than one file would be called “cat.png”."
+    r.with = " 2"
+    r.settle()
+    assert !r.is_ready()
+    // They can change places with each other, because both go at once.
+    let two = renamer(["a.png", "A 1.png"])
+    two.how = .Format
+    two.base = "a"
+    two.settle()
+    assert two.is_ready() && new_names(two) == ["a 1.png", "a 2.png"]
+    r.with = ":"
+    r.settle()
+    assert !r.is_ready() && !r.problem.is_empty()
+}

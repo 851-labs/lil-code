@@ -1,0 +1,91 @@
+namespace chat.protocol
+
+/// An entry as the server sends it, with the fields that all of them have.
+fn entry_json(id: str, position: u64, rest: str) -> str {
+    r#"{"threadId":"t","ownerId":"o","turnId":"u","entryId":"ID","position":AT,"later":[{}],REST}"#
+        .replace("ID\"", "$id\"").replace("AT,", "$position,").replace("REST", rest)
+}
+fn read_entry(id: str, position: u64, rest: str) -> Entry {
+    RawEntry { json: entry_json(id, position, rest) }.read() ?? Entry {
+        thread_id: .new("t"), turn_id: .new("unreadable"), entry_id: id.clone(), position: 0, block: .Status("Unreadable")
+    }
+}
+priv fn block(rest: str) -> chat.conversation.Block { read_entry("e", 1, rest).block }
+priv fn tool(state: str, call: str, output: str) -> chat.conversation.ToolCall {
+    let made = block(r#""kind":"tool","state":"STATE","call":CALL,"output":OUT"#
+        .replace("STATE", state).replace("CALL", call).replace("OUT", output))
+    let .Work(.Call(c)) = made else { return chat.conversation.ToolCall { kind: .Other("Not a call") } }
+    c.clone()
+}
+priv fn label(state: str, call: str) -> str { tool(state, call, "null").label() }
+
+test "messages keep who wrote them, and notes on the way are work" {
+    assert block(r#""kind":"message","role":"user","text":"Fix it""#) == .Prompt("Fix it")
+    let files = r#""kind":"message","role":"user","text":"See","attachments":[{"attachmentId":"a","name":"map.png"}]"#
+    assert block(files) == .Prompt("See\nAttachment · map.png")
+    assert block(r#""kind":"message","role":"assistant","text":"Done""#) == .Reply("Done")
+    assert block(r#""kind":"message","role":"assistant","phase":null,"text":"Done""#) == .Reply("Done")
+    assert block(r#""kind":"message","role":"assistant","phase":"answer","text":"Done""#) == .Reply("Done")
+    assert block(r#""kind":"message","role":"assistant","phase":"progress","text":"Hm""#) == .Work(.Progress("Hm"))
+}
+
+test "a call says what it did, and how it ended" {
+    let command = r#"{"type":"command","command":"cargo test","exitCode":101}"#
+    let failed = tool("failed", command, r#""1 failed""#)
+    assert failed.label() == "Run cargo test · Failed"
+    assert failed.detail == "cargo test\n\n1 failed\n\nExit code 101"
+    assert label("completed", r#"{"type":"read","path":"src/main.rs"}"#) == "Read main.rs"
+    assert label("running", r#"{"type":"list","path":"src"}"#) == "List src · Running"
+    assert label("completed", r#"{"type":"list","path":""}"#) == "Listed project files"
+    assert label("completed", r#"{"type":"search","query":"map","scope":"files"}"#) == "Searched files for map"
+    assert label("completed", r#"{"type":"search","query":"map","scope":"web"}"#) == "Searched the web for map"
+    let edit = r#"{"type":"edit","path":"src/main.rs","created":false,"added":3,"removed":1}"#
+    assert label("completed", edit) == "Edited main.rs +3 −1"
+    assert label("declined", edit.replace("3", "null").replace("1", "null")) == "Edit main.rs · Declined"
+    assert label("completed", edit.replace("false", "true").replace("1", "0")) == "Created main.rs +3 −0"
+}
+
+test "a call without its details has a short form" {
+    assert label("completed", r#"{"type":"command","command":null,"exitCode":null}"#) == "Ran a command"
+    assert label("failed", r#"{"type":"read","path":null}"#) == "Read a file · Failed"
+    assert label("completed", r#"{"type":"list","path":null}"#) == "Listed a folder"
+    assert label("completed", r#"{"type":"search","query":null,"scope":null}"#) == "Searched files"
+    assert label("completed", r#"{"type":"edit"}"#) == "Edited a file"
+    assert label("completed", r#"{"type":"other"}"#) == "Used a tool"
+}
+
+test "plans, questions and compaction" {
+    let steps = r#"[{"step":"Find it","status":"completed"},{"step":"Fix it","status":"inProgress"}]"#
+    assert block(r#""kind":"plan","explanation":null,"steps":STEPS"#.replace("STEPS", steps)) == .Activity {
+        summary: "Plan · 1 of 2 done", detail: "Done: Find it\nNow: Fix it"
+    }
+    assert block(r#""kind":"plan","explanation":"Two parts","steps":STEPS"#.replace("STEPS", steps)) == .Activity {
+        summary: "Plan · 1 of 2 done", detail: "Two parts\n\nDone: Find it\nNow: Fix it"
+    }
+    assert block(r#""kind":"plan","explanation":null,"steps":[]"#) == .Status("Plan cleared")
+    let asked = r#""kind":"question","state":"answered","fields":[{"fieldId":"f","header":"Scope","question":"Which?","options":[],"allowText":true}],"answers":[{"fieldId":"f","value":"Code"}]"#
+    assert block(asked) == .Activity { summary: "Question answered", detail: "Which?\nCode" }
+    let dismissed = asked.replace("answered", "dismissed").replace(r#"{"fieldId":"f","value":"Code"}"#, "")
+    assert block(dismissed) == .Activity { summary: "Question dismissed", detail: "Which?" }
+    assert block(r#""kind":"compaction","state":"running""#) == .Work(.Compaction(.Running))
+    assert block(r#""kind":"compaction","state":"completed""#) == .Work(.Compaction(.Completed))
+}
+
+test "what this build doesn't know never makes the rest unreadable" {
+    let unsupported = chat.conversation.Block.Status("Unsupported message")
+    for rest in [
+        r#""kind":"drawing","state":{"a":1},"text":7"#, r#""kind":"message","role":"system","text":"x""#
+        r#""kind":"compaction","state":"later""#, r#""kind":"question","state":"later","fields":[]"#
+        r#""kind":"plan","steps":"none""#
+    ] {
+        assert block(rest) == unsupported
+    }
+    assert label("completed", r#"{"type":"mcp","server":"s","tool":"t"}"#) == "Used a tool"
+    assert label("completed", r#"{"type":"later","path":["a"]}"#) == "Used a tool"
+    assert label("paused", r#"{"type":"read","path":"a"}"#) == "Read a"
+    assert label("paused", r#"{"type":"command","command":"ls"}"#) == "Run ls"
+    let page = std.json.decode<Vec<RawEntry>>(r#"[{"kind":"message"},ENTRY]"#
+        .replace("ENTRY", entry_json("e", 4, r#""kind":"later""#)))?
+    assert page[0].read() is .None
+    assert page[1].read() is .Some(e) && e.entry_id == "e" && e.position == 4 && e.turn_id == .new("u")
+}

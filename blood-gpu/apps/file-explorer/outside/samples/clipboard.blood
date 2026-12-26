@@ -1,0 +1,36 @@
+/// A clipboard without a Mac, and what every layer of it has to do.
+namespace file_explorer.outside.samples
+
+/// The caller keeps it between calls.
+pub struct ClipboardWorld { pub files: Vec<str> = [] }
+pub fn ClipboardWorld.new() -> ClipboardWorld { ClipboardWorld {} }
+
+pub layer ClipboardMock(held: view Mutex<ClipboardWorld>): file_explorer.outside.Clipboard {
+    fn put(paths: Vec<str>) { held.with { mut w => if !paths.is_empty() { w.files = paths.clone() } } }
+    fn has_files() -> bool { held.with { w => !w.files.is_empty() } }
+    fn files() -> Vec<str> { held.with { w => w.files.clone() } }
+}
+
+/// Copies twice on an empty clipboard. Returns the steps that went wrong. The mock and the live layer both run it.
+pub fn clipboard_story() -> Vec<str> needs { file_explorer.outside.Clipboard } {
+    let wrong: Vec<str> = []
+    if file_explorer.outside.Clipboard.has_files() || !file_explorer.outside.Clipboard.files().is_empty() {
+        wrong.push("not empty")
+    }
+    // No file has to be there. A name can hold anything but a slash.
+    let many: Vec<str> = ["/none/b", "/none/ä 1%20#?.txt", "/none/two\nlines", "/none/a"]
+    file_explorer.outside.Clipboard.put(many.clone())
+    if !file_explorer.outside.Clipboard.has_files() { wrong.push("nothing to paste") }
+    if file_explorer.outside.Clipboard.files() != many { wrong.push("other files, or in another order") }
+    file_explorer.outside.Clipboard.put(["/none/a"])
+    file_explorer.outside.Clipboard.put([])
+    if file_explorer.outside.Clipboard.files() != ["/none/a"] { wrong.push("the files before are still there") }
+    wrong
+}
+
+test "the mock of the clipboard keeps the contract" {
+    let held = std.sync.Mutex.new(ClipboardWorld.new())
+    let wrong = provide { ClipboardMock(held) } { clipboard_story() }
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert wrong == []
+}

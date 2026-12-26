@@ -1,5 +1,0 @@
-/// The state behind one window, and what it still wants done.
-Package {
-    name: "client.workspace"
-    deps: [Dep { name: "core" }, Dep { name: "model" }, Dep { name: "model.sidebar" }, Dep { name: "model.settings" }]
-}

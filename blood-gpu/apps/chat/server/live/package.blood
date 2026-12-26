@@ -1,0 +1,10 @@
+/// Server access with a server behind it: the service, and what the server's owner does for it.
+Package {
+    name: "chat.server.live"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "chat.connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "worker", caps: [.Clock] }
+        Dep { name: "core" }, Dep { name: "chat.protocol" }, Dep { name: "chat.decisions" }, Dep { name: "chat.accounts" }, Dep { name: "chat.server" }
+    ]
+}

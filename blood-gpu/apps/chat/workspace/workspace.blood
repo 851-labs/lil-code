@@ -1,0 +1,125 @@
+/// The state behind one Miso window.
+///
+/// A view reads `w.app`, and its owner changes it with `perform`. What has to happen outside of the window
+/// then waits in `take_effects`, for whoever runs the window: `chat.samples` plays them.
+///
+///     let w = Workspace.of(app)
+///     w.perform(.Send, cmds.now())
+///     for effect in move w.take_effects() { .. }
+///
+/// Nothing is shared: a page can hold as many workspaces as it likes.
+namespace chat.workspace
+
+pub struct Workspace {
+    pub app: chat.window.App
+    /// `prefer` changes them.
+    pub preferences: chat.settings.Preferences = chat.settings.Preferences {}
+    /// Back and Forward.
+    pub history: chat.window.NavigationHistory
+    /// Goes up with every change, so that a view can tell whether anything happened.
+    pub revision: u64 = 0
+    /// Goes up when what a window shows may have changed. Typing and saving don't count.
+    pub changes: u64 = 0
+    priv effects: Vec<chat.window.Effect> = []
+    priv shown: chat.window.DraftKey
+    priv reader: str = ""
+}
+
+/// A window that shows `app` as it is.
+pub fn Workspace.of(move app: chat.window.App) -> Workspace {
+    let key = app.draft_key()
+    let reader = reader_of(app)
+    Workspace { app: move app, history: chat.window.NavigationHistory.new(key), shown: key, reader }
+}
+
+/// Asks for something at `now_ns`. The rules are the model's: an action that isn't allowed does nothing.
+pub fn Workspace.perform(mut w: Workspace, move action: chat.window.Action, now_ns: u64) {
+    w.app.now = now_ns / 1_000_000_000
+    let effects = w.app.perform(move action)
+    w.keep(move effects)
+}
+
+/// Asks the workspace behind a connected window for another snapshot.
+pub fn Workspace.ask(mut w: Workspace, move intent: chat.window.workspace.WindowIntent) {
+    w.effects.push(.Send(move intent))
+}
+
+/// Shows another snapshot of a connected workspace.
+pub fn Workspace.apply(mut w: Workspace, move state: chat.window.workspace.ConnectedState, now_ns: u64) {
+    w.app.now = now_ns / 1_000_000_000
+    let effects = w.app.apply(move state)
+    w.keep(move effects)
+    w.follow()
+}
+
+/// Something else changed `app`. Views that watch `changes` show it.
+pub fn Workspace.refresh(mut w: Workspace) {
+    w.revision += 1
+    w.changes += 1
+    w.follow()
+}
+
+/// Takes on other preferences.
+pub fn Workspace.prefer(mut w: Workspace, to: chat.settings.Preferences) {
+    if to == w.preferences { return }
+    w.preferences = to
+    w.refresh()
+}
+
+/// Makes a section, for the conversation `moving` if there is one.
+pub fn Workspace.create_section(mut w: Workspace, name: str, moving: Option<chat.ids.ThreadId>, now_ns: u64) {
+    let section = chat.sidebar.SectionName { id: chat.ids.SectionId { text: w.app.make_id("section") }, name: name.clone() }
+    w.perform(.Choose(.Organize(.Create { section, moving: moving.clone() })), now_ns)
+}
+
+/// What has to be carried out now, in order. Each effect says which action answers it.
+pub fn Workspace.take_effects(mut w: Workspace) -> Vec<chat.window.Effect> { std.mem.replace(mut w.effects, []) }
+
+/// Does what only concerns the window, and keeps the rest for the owner.
+priv fn Workspace.keep(mut w: Workspace, move effects: Vec<chat.window.Effect>) {
+    if effects.is_empty() { return }
+    w.revision += 1
+    for effect in move effects {
+        match move effect {
+            .Changed => {
+                w.changes += 1
+                w.follow()
+            }
+            // The views read the transcript in every frame while it grows.
+            .Output { .. } => ()
+            other => w.effects.push(move other)
+        }
+    }
+}
+
+// Back and Forward.
+
+/// Whose conversations a connected window shows.
+priv fn reader_of(app: chat.window.App) -> str {
+    if app.state.directory is .Some(d) { "${d.device_id}/${d.reader_id}" } else { "" }
+}
+
+/// Records where the window went. The trail belongs to one reader. A window without a reader
+/// keeps it for as long as it stays with one account and project.
+priv fn Workspace.follow(mut w: Workspace) {
+    let key = w.app.draft_key()
+    let reader = reader_of(w.app)
+    let same = !reader.is_empty() && reader == w.reader
+    if w.reader == reader && (same || w.shown.scope == key.scope) {
+        w.history.follow(key, w.shown, same)
+    } else {
+        w.history = chat.window.NavigationHistory.new(key)
+    }
+    w.shown = key
+    w.reader = reader
+}
+/// Through what was shown before.
+@derive(Copy, Eq, Show) pub enum Way { Back, Forward }
+pub fn Workspace.can_go(w: Workspace, way: Way) -> bool {
+    match way { .Back => w.history.can_go_back(), .Forward => w.history.can_go_forward() }
+}
+pub fn Workspace.go(mut w: Workspace, way: Way, now_ns: u64) {
+    let target = match way { .Back => w.history.back(), .Forward => w.history.forward() }
+    let .Some(key) = target else { return }
+    w.perform(.Choose(if key.thread is .Some(id) { .Select(id.clone()) } else { .NewThread }), now_ns)
+}

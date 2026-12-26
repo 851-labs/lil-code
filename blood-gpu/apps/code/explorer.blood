@@ -14,15 +14,15 @@ struct Explorer {
     front: bool = false
 }
 
-fn Explorer.list(mut e: Explorer, folder: str) needs { model.project.Service } {
+fn Explorer.list(mut e: Explorer, folder: str) needs { code.project.Service } {
     if !e.listed.contains(folder) { e.listed.push(folder.clone()) }
-    e.waiting.push(model.project.Service.list(folder))
+    e.waiting.push(code.project.Service.list(folder))
 }
 /// Reads every folder again that was open before.
-fn Explorer.refresh(mut e: Explorer) needs { model.project.Service } {
+fn Explorer.refresh(mut e: Explorer) needs { code.project.Service } {
     e.waiting = []
     if !e.listed.contains("") { e.listed.push("") }
-    for folder in e.listed.clone() { e.waiting.push(model.project.Service.list(folder)) }
+    for folder in e.listed.clone() { e.waiting.push(code.project.Service.list(folder)) }
 }
 /// Whether the answer was for the tree.
 fn Explorer.hears(mut e: Explorer, ticket: core.Ticket) -> bool {
@@ -31,12 +31,12 @@ fn Explorer.hears(mut e: Explorer, ticket: core.Ticket) -> bool {
     true
 }
 fn Explorer.fill(
-    mut e: Explorer, folder: str, entries: Vec<model.project.Entry>, now: u64
-) needs { model.project.Service } {
+    mut e: Explorer, folder: str, entries: Vec<code.project.Entry>, now: u64
+) needs { code.project.Service } {
     let nodes: Vec<kit.tree.Node> = []
     for one in entries {
         if !e.hidden && one.name.starts_with(".") { continue }
-        let path = model.project.join(folder, one.name)
+        let path = code.project.join(folder, one.name)
         let node = if one.kind.opens() {
             kit.tree.Node.folder(path, one.name)
         } else { kit.tree.Node.file(path, one.name) }
@@ -55,13 +55,13 @@ fn Explorer.lose(mut e: Explorer, folder: str) {
     if !folder.is_empty() { e.tree.fill(.Some(folder.clone()), []) }
 }
 /// Opens the folders around `path` and chooses it.
-fn Explorer.reveal(mut e: Explorer, path: str, now: u64) needs { model.project.Service } {
+fn Explorer.reveal(mut e: Explorer, path: str, now: u64) needs { code.project.Service } {
     e.seeks = path.clone()
     let folder = ""
-    let rest = model.project.folder_of(path)
+    let rest = code.project.folder_of(path)
     if !rest.is_empty() {
         for part in rest.split("/") {
-            folder = model.project.join(folder, part)
+            folder = code.project.join(folder, part)
             // The one before hasn't come yet, or it is gone.
             if e.tree.name_of(folder) is .None { return }
             if !e.listed.contains(folder) { e.list(folder) }
@@ -73,22 +73,22 @@ fn Explorer.reveal(mut e: Explorer, path: str, now: u64) needs { model.project.S
     if e.tree.chosen() != [path.clone()] { let _ = e.tree.choose(path, now) }
 }
 /// Something has another path now, and everything in it.
-fn Explorer.follow(mut e: Explorer, from: str, to: str) needs { model.project.Service } {
-    e.tree.rename(from, model.project.name_of(to)) { path => model.project.moved(path, from, to) ?? path.clone() }
-    for folder in mut e.listed { folder = model.project.moved(folder, from, to) ?? folder.clone() }
-    e.seeks = model.project.moved(e.seeks, from, to) ?? e.seeks.clone()
+fn Explorer.follow(mut e: Explorer, from: str, to: str) needs { code.project.Service } {
+    e.tree.rename(from, code.project.name_of(to)) { path => code.project.moved(path, from, to) ?? path.clone() }
+    for folder in mut e.listed { folder = code.project.moved(folder, from, to) ?? folder.clone() }
+    e.seeks = code.project.moved(e.seeks, from, to) ?? e.seeks.clone()
     // Somebody opened a folder in it meanwhile, and the answer will be about the old path.
     if e.waiting.is_empty() { return }
-    for folder in e.listed.clone() { if model.project.is_in(folder, to) { e.list(folder) } }
+    for folder in e.listed.clone() { if code.project.is_in(folder, to) { e.list(folder) } }
 }
 /// It is gone, and the next row is chosen.
 fn Explorer.drop(mut e: Explorer, path: str) {
-    e.listed.retain({ f => !model.project.is_in(f, path) })
-    if model.project.is_in(e.seeks, path) { e.seeks = "" }
+    e.listed.retain({ f => !code.project.is_in(f, path) })
+    if code.project.is_in(e.seeks, path) { e.seeks = "" }
     e.tree.remove([path.clone()])
 }
 /// The folder has something that the tree doesn't know yet: chooses it once it is there.
-fn Explorer.welcome(mut e: Explorer, path: str, top: str, now: u64) needs { model.project.Service } {
-    e.list(model.project.folder_of(top))
+fn Explorer.welcome(mut e: Explorer, path: str, top: str, now: u64) needs { code.project.Service } {
+    e.list(code.project.folder_of(top))
     e.reveal(path, now)
 }

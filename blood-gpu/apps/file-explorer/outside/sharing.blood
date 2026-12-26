@@ -1,0 +1,14 @@
+/// The share sheet of the Mac. `file_explorer.outside.live.Sharing` is for a window,
+/// `file_explorer.outside.samples.SharingMock` for everything else. Nothing leaves the Mac before the person picks
+/// where to.
+namespace file_explorer.outside
+
+pub service Sharing {
+    /// Offers the ways to share these files, beside `from`. One that was open ends as `Dismissed`.
+    fn offer(files: Vec<str>, from: Frame) -> core.Ticket
+    /// The offers that ended since the last call. Each ends once.
+    fn take() -> Vec<Offered>
+}
+@derive(Copy, Eq) pub struct Offered { pub ticket: core.Ticket, pub end: OfferEnd }
+/// With `Chosen` macOS goes on by itself. It doesn't say whether the files were sent in the end.
+@derive(Copy, Eq, Show) pub enum OfferEnd { Chosen, Dismissed }

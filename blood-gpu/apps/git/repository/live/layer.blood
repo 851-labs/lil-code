@@ -1,0 +1,97 @@
+/// The git services with the system's git behind them. Provide them on the thread that has the windows:
+///
+///     let fence = git.repository.live.Fence.around(folder)?
+///     let (line, way) = git.repository.live.line()
+///     let held = std.sync.Mutex.new(git.repository.live.GitLink.new(line))
+///     provide { git.repository.live.Looks(held), git.repository.live.GitNews(held) } { .. }
+///
+/// `git.repository.live.serve(way, fence, setup)` runs in the background meanwhile, and `line.close(move way)` ends it.
+namespace git.repository.live
+
+enum Job {
+    Open(str), Close, Status, Refs, Steps, Stashes, Alone(git.repository.Branch)
+    Log { of: git.repository.Tip, skip: u64 }
+    Patch { of: git.repository.Sight, how: git.repository.PatchHow }
+    Forget(core.Ticket)
+    /// The app quits: says when everything before this is done.
+    Settle { round: u64 }
+}
+pub struct Asked {
+    priv ticket: core.Ticket
+    /// The folder of the repository that it is about.
+    priv root: str
+    priv job: Job
+}
+
+pub fn line() -> (
+    worker.Line<Asked, git.repository.Heard>
+    std.sync.Channel<worker.Far<Asked, git.repository.Heard>>
+) { worker.line<Asked, git.repository.Heard>() }
+
+/// So many questions can wait. That keeps the queues of the line short, which have no limit of their own.
+priv const MOST_WAITING: u64 = 256
+
+pub struct GitLink {
+    priv line: worker.Line<Asked, git.repository.Heard>
+    priv made: u64 = 0
+    /// Whose answers are still to come. They are few.
+    priv waiting: Vec<core.Ticket> = []
+    /// Answers without a question to the worker.
+    priv own: Vec<git.repository.Heard> = []
+}
+pub fn GitLink.new(line: worker.Line<Asked, git.repository.Heard>) -> GitLink { GitLink { line: line.clone() } }
+priv fn GitLink.ask(mut l: GitLink, root: str, move job: Job) -> core.Ticket {
+    l.made += 1
+    let ticket = core.Ticket.new(l.made)
+    if l.waiting.len() >= MOST_WAITING {
+        l.own.push(git.repository.Heard { ticket: .Some(ticket), event: .Failed(fault(.Busy)) })
+        return ticket
+    }
+    l.waiting.push(ticket)
+    l.line.send(Asked { ticket, root: root.clone(), job: move job })
+    ticket
+}
+priv fn GitLink.forget(mut l: GitLink, asked: core.Ticket) {
+    l.own.retain { h => h.ticket != .Some(asked) }
+    let .Some(i) = l.waiting.find_index({ t => t == asked }) else { return }
+    let _ = l.waiting.try_remove(i)
+    l.line.send(Asked { ticket: asked, root: "", job: .Forget(asked) })
+}
+/// Answers that nobody waits for were on their way when they were forgotten.
+priv fn GitLink.take(mut l: GitLink) -> Vec<git.repository.Heard> {
+    let out = std.mem.take(mut l.own)
+    for h in move l.line.take() {
+        if h.ticket is .Some(ticket) {
+            let .Some(i) = l.waiting.find_index({ t => t == ticket }) else { continue }
+            let _ = l.waiting.try_remove(i)
+        }
+        out.push(move h)
+    }
+    out
+}
+/// Waits until everything so far is done, but not after `until`, in the clock's milliseconds.
+pub fn GitLink.settle(l: GitLink, until: u64) -> bool needs { std.sys.Clock } {
+    l.line.settle(until, { round => Asked { ticket: .new(0), root: "", job: .Settle { round } } })
+}
+
+pub layer Looks(held: view Mutex<GitLink>): git.repository.Look {
+    fn open(path: str) -> core.Ticket { held.with { mut l => l.ask("", .Open(path.clone())) } }
+    fn close(at: git.repository.Repo) { let _ = held.with { mut l => l.ask(at.root, .Close) } }
+    fn status(at: git.repository.Repo) -> core.Ticket { held.with { mut l => l.ask(at.root, .Status) } }
+    fn refs(at: git.repository.Repo) -> core.Ticket { held.with { mut l => l.ask(at.root, .Refs) } }
+    fn log(at: git.repository.Repo, of: git.repository.Tip, skip: u64) -> core.Ticket {
+        held.with { mut l => l.ask(at.root, .Log { of: of.clone(), skip }) }
+    }
+    fn steps(at: git.repository.Repo) -> core.Ticket { held.with { mut l => l.ask(at.root, .Steps) } }
+    fn stashes(at: git.repository.Repo) -> core.Ticket { held.with { mut l => l.ask(at.root, .Stashes) } }
+    fn alone(at: git.repository.Repo, branch: git.repository.Branch) -> core.Ticket {
+        held.with { mut l => l.ask(at.root, .Alone(branch.clone())) }
+    }
+    fn patch(at: git.repository.Repo, of: git.repository.Sight, how: git.repository.PatchHow) -> core.Ticket {
+        held.with { mut l => l.ask(at.root, .Patch { of: of.clone(), how }) }
+    }
+    fn forget(asked: core.Ticket) { held.with { mut l => l.forget(asked) } }
+}
+pub layer GitNews(held: view Mutex<GitLink>): git.repository.News {
+    fn take() -> Vec<git.repository.Heard> { held.with { mut l => l.take() } }
+}

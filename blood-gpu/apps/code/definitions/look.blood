@@ -1,0 +1,249 @@
+/// What a name of Blood means where it is written. It follows the types as far as they are written down, so it can lose
+/// the trail, but doesn't guess.
+namespace code.definitions
+
+/// `space` is the namespace of the file here.
+struct Look { x: view Index, p: view Page, space: str }
+/// What a name was found to be. `owner` is the type of the value before its dot.
+struct Hit { at: Target, owner: str = "" }
+@derive(Copy) enum Target { Here(u64), There(Id), Nowhere }
+
+/// How many steps one answer can take. Code that a person is typing can lead around in circles.
+priv const STEPS: u64 = 3000
+
+fn find_blood(x: Index, p: Page, facts: Facts, i: u64) -> Answer {
+    if i > 0 && p.says(name_start(p, i) - std.num.min(name_start(p, i), 1), "namespace") { return Answer {} }
+    if is_keyword(p.word(i)) && !(i > 0 && p.is(i - 1, '.')) { return Answer {} }
+    let space = facts.space_at(p.line_of(i)).to_owned()
+    let l = Look { x, p, space }
+    let span = p.place(i)
+    if facts.names.find_index({ n => n.span == span }) is .Some(k) {
+        let own = here(p, i, facts.names[k].kind)
+        own.holder = facts.names[k].holder.clone()
+        return Answer { places: [move own], is_sure: true }
+    }
+    let steps = STEPS
+    let hit = l.look(i, mut steps)
+    match hit.at {
+        .Here(at) => Answer { places: [here(p, at, .Local)], is_sure: true }
+        .There(id) => Answer { places: [x.place(id)], is_sure: true }
+        .Nowhere => {
+            let after_dot = i > 0 && p.is(i - 1, '.')
+            if p.is(i + 1, ':') && label_of(p, i) is .Some(open) {
+                // `.Case { word: 1 }` of a type that we don't know.
+                let end = ".${p.word(open - 1)}"
+                let found = [id for id in x.all(p.word(i)) if x.name(id).holder.ends_with(end)]
+                let is_one = found.len() == 1
+                return Answer { places: [x.place(id) for id in l.near_first(move found)], is_sure: is_one }
+            }
+            // A type that we know has no such name, or it is one of the language's own.
+            if !after_dot || !hit.owner.is_empty() || p.word(i) is "Some" | "None" | "Ok" | "Err" { return Answer {} }
+            let is_case = !has_value(p, i - 1)
+            let calls = p.is(i + 1, '(')
+            let found = [id for id in x.all(p.word(i)) if fits(x.name(id), is_case, calls)]
+            let is_one = found.len() == 1
+            Answer { places: [x.place(id) for id in l.near_first(move found)], is_sure: is_one }
+        }
+    }
+}
+/// Where `a.b.c` starts.
+priv fn name_start(p: Page, i: u64) -> u64 {
+    let start = i
+    while start >= 2 && p.is(start - 1, '.') && p.is_name(start - 2) { start -= 2 }
+    start
+}
+priv fn fits(n: Name, is_case: bool, calls: bool) -> bool {
+    if n.holder.is_empty() { return false }
+    match n.kind {
+        .Case => is_case
+        .Field => !is_case && !calls
+        .Function => !is_case && calls
+        .Struct | .Class | .Enum | .Interface | .Alias | .Module | .Constant | .Local => false
+    }
+}
+/// Those of the same namespace, then those near it, and the rest.
+priv fn Look.near_first(l: Look, move ids: Vec<Id>) -> Vec<Id> {
+    ids.sort_by { a, b => l.shared(b).cmp(l.shared(a)) }
+    move ids
+}
+/// How near a name's namespace is to ours.
+priv fn Look.shared(l: Look, id: Id) -> u64 { shared(l.x.space(id), l.space) }
+/// How many bytes two texts begin with alike. Equal ones have the most.
+fn shared(a: [u8], b: [u8]) -> u64 {
+    let n: u64 = 0
+    while n < a.len() && n < b.len() && a[n] == b[n] { n += 1 }
+    if n == a.len() && n == b.len() { u64.MAX } else { n }
+}
+
+priv fn there(ids: Vec<Id>) -> Hit { Hit { at: if ids.is_empty() { .Nowhere } else { .There(ids[0]) } } }
+
+fn Look.look(l: Look, i: u64, mut steps: u64) -> Hit {
+    let p = l.p
+    let word = p.word(i)
+    if i > 0 && p.is(i - 1, '.') { return l.member(i, mut steps) }
+    if p.is(i + 1, ':') && label_of(p, i) is .Some(open) {
+        let owner = l.filled(open, mut steps)
+        return l.part(owner, word, mut steps)
+    }
+    if local_of(p, i) is .Some(at) { return Hit { at: .Here(at) } }
+    if p.is(i + 1, '.') && l.end_of_space(i) is .Some(end) { return l.look_in(p.from_to(i, end - 1), end) }
+    l.look_in(l.space, i)
+}
+/// The token after a namespace and its dot: of `ui.View.new` that of `View`.
+fn Look.end_of_space(l: Look, i: u64) -> Option<u64> {
+    let p = l.p
+    let end = i
+    let found: Option<u64> = .None
+    while p.is_name(end) && p.is(end + 1, '.') && l.x.is_space(p.from_to(i, end + 1)) {
+        end += 2
+        found = .Some(end)
+    }
+    found
+}
+/// A type, a function or a constant of a namespace. A file's own come first, as a test can have a helper of the
+/// same name.
+fn Look.look_in(l: Look, space: str, i: u64) -> Hit {
+    if !l.p.is_name(i) { return Hit { at: .Nowhere } }
+    let ids = l.x.inside(l.p.word(i), space, "")
+    for id in ids { if l.x.path(id) == l.p.path { return Hit { at: .There(id) } } }
+    there(ids)
+}
+/// The brace or the parenthesis whose label the word is, as in `Row { word: 1 }` and `list("a", word: 1)`.
+priv fn label_of(p: Page, i: u64) -> Option<u64> {
+    if !(i > 0 && (p.is(i - 1, ',') || p.is(i - 1, '{') || p.is(i - 1, '(') || p.line_of(i - 1) != p.line_of(i))) {
+        return .None
+    }
+    let open = around(p, i)?
+    if p.is(open, '(') { return if open > 0 && ends_operand(p, open - 1) { .Some(open) } else { .None } }
+    if p.is(open, '{') && open > 0 && (is_literal(p, open) || p.is(open - 1, '.')) { .Some(open) } else { .None }
+}
+/// The type whose fields a bracket fills.
+fn Look.filled(l: Look, open: u64, mut steps: u64) -> str {
+    let p = l.p
+    if p.is(open, '(') {
+        let sig = l.signature(open - 1, mut steps)
+        return if sig.takes.is_empty() { "" } else { sig.takes[sig.takes.len() - 1].clone() }
+    }
+    if p.is(open - 1, '.') { return l.expected(open - 1, mut steps) }
+    let start = operand_start(p, open)
+    // `.Case { field }` and `Shape.Case { field }`.
+    let name = if p.is(open - 1, '>') { operand_start(p, open) } else { open - 1 }
+    let hit = l.look(name, mut steps)
+    if hit.at is .There(id) {
+        let n = l.x.name(id)
+        if n.kind is .Case { return "${l.x.space(id)}.${n.holder}.${n.word}" }
+        return l.full(p.from_to(start, open), l.space)
+    }
+    ""
+}
+
+/// A type as `namespace.Name`, with those in its angles, as written in `space`.
+fn Look.full(l: Look, t: str, space: str) -> str { l.full_with(t, space, []) }
+/// The same with some names replaced: what `T` stands for.
+fn Look.full_with(l: Look, t: str, space: str, known: [(str, str)]) -> str {
+    let b: [u8] = t
+    let out = ""
+    let i: u64 = 0
+    while i < b.len() {
+        if !(b[i] >= 'a' && b[i] <= 'z' || b[i] >= 'A' && b[i] <= 'Z' || b[i] == '_') {
+            let end = i + 1
+            while end < b.len() && b[end] >= 128 && b[end] < 192 { end += 1 }
+            out.push(t[i..end])
+            i = end
+            continue
+        }
+        let end = i
+        while end < b.len() && (is_word(b[end]) || b[end] == '.' && end + 1 < b.len() && is_word(b[end + 1])) {
+            end += 1
+        }
+        let word = t[i..end]
+        i = end
+        if known.find_index({ k => k.0 == word }) is .Some(k) {
+            out.push(known[k].1)
+            continue
+        }
+        let first = word.byte(0)
+        let is_bare = !(first >= 'a' && first <= 'z') && !word.contains(".")
+        if is_bare && !l.x.inside(word, space, "").is_empty() { out.push("$space.") }
+        out.push(word)
+    }
+    out
+}
+/// The type of this full name.
+fn Look.type_named(l: Look, head: str) -> Option<Id> {
+    let at = head.rfind(".") ?? return .None
+    for id in l.x.inside(head[at + 1..], head[..at], "") {
+        if l.x.name(id).kind.is_type() { return .Some(id) }
+    }
+    .None
+}
+/// The field, the case or the function of a type. A type can get functions in other namespaces.
+fn Look.part(l: Look, t: str, word: view str, mut steps: u64) -> Hit {
+    l.part_as(t, word, .Value, mut steps)
+}
+/// A field and a method can have the same name.
+@derive(Copy, Eq) enum Use { Value, Call }
+priv fn use_of(p: Page, name: u64) -> Use { if p.is(name + 1, '(') { .Call } else { .Value } }
+fn Look.part_as(l: Look, t: str, word: view str, u: Use, mut steps: u64) -> Hit {
+    if t.is_empty() || steps == 0 { return Hit { at: .Nowhere } }
+    steps -= 1
+    let parts = parts_of(t)
+    if parts.head == "Box" { return l.part_as(first(parts), word, u, mut steps) }
+    let at = parts.head.rfind(".") ?? return Hit { at: .Nowhere, owner: t.clone() }
+    let holder = parts.head[at + 1..]
+    let ids = l.x.inside(word, parts.head[..at], holder)
+    if ids.is_empty() {
+        // The fields of a case: `space.Shape.Pt`.
+        if (try parts.head[..at].rfind(".")) is .Ok(before) {
+            ids = l.x.inside(word, parts.head[..before], parts.head[before + 1..])
+        }
+    }
+    if ids.is_empty() {
+        if l.type_named(parts.head) is .Some(id) {
+            let n = l.x.name(id)
+            if n.kind is .Alias && !n.shape.is_empty() {
+                return l.part_as(l.full(n.shape, l.x.space(id)), word, u, mut steps)
+            }
+        }
+        let same = [id for id in l.x.all(word) if l.x.name(id).holder == holder && l.x.name(id).kind is .Function]
+        ids = l.near_first(move same)
+    }
+    let k = ids.find_index({ id => (u == .Call) == (l.x.name(id).kind is .Function) }) ?? 0
+    let hit = Hit { at: if ids.is_empty() { .Nowhere } else { .There(ids[k]) } }
+    hit.owner = t.clone()
+    move hit
+}
+/// Whether the dot belongs to what stands before it, and doesn't begin `.Case`.
+fn has_value(p: Page, dot: u64) -> bool {
+    dot > 0 && ends_operand(p, dot - 1) && (p.line_of(dot - 1) == p.line_of(dot) || goes_on(p, dot))
+}
+/// The word after a dot.
+priv fn Look.member(l: Look, i: u64, mut steps: u64) -> Hit {
+    let p = l.p
+    let dot = i - 1
+    if !has_value(p, dot) { return l.part(l.expected(dot, mut steps), p.word(i), mut steps) }
+    // Only names and dots before it, and the first isn't a value: a namespace or a type.
+    let start = dot - 1
+    while start >= 2 && p.is_name(start) && p.is(start - 1, '.') && p.is_name(start - 2) { start -= 2 }
+    if p.is_name(start) && !(start > 0 && p.is(start - 1, '.')) && local_of(p, start) is .None {
+        let end = l.end_of_space(start) ?? start
+        if end >= i {
+            // The word is a piece of the namespace, or the first after it.
+            let space = p.from_to(start, end - 1)
+            return l.look_in(space, end)
+        }
+        let space = if end == start { l.space.clone() } else { p.from_to(start, end - 1) }
+        if l.look_in(space, end).at is .There(id) {
+            let n = l.x.name(id)
+            if end == dot - 1 && n.kind.is_type() {
+                return l.part_as("$space.${n.word}", p.word(i), use_of(p, i), mut steps)
+            }
+        } else {
+            // `Vec.new` and what `std` has.
+            return Hit { at: .Nowhere, owner: p.from_to(start, dot) }
+        }
+    }
+    let t = l.type_to(operand_start(p, dot), dot, mut steps)
+    if t.is_empty() { return Hit { at: .Nowhere } }
+    l.part_as(t, p.word(i), use_of(p, i), mut steps)
+}

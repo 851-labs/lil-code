@@ -1,0 +1,82 @@
+namespace chat.connection.view
+
+const ASKED: str = r#"{"threadId":"t","turnId":"u2","questionId":"q","expiresAt":100,"fields":[{"fieldId":"1","header":"","question":"Which?","options":[{"label":"Brief","description":""}],"allowText":false}]}"#
+
+/// A conversation whose turn asks something.
+priv fn asking() -> chat.connection.link.Snapshot fails { std.json.Bad } {
+    let p = chat.protocol.page(1, 2, .Some(1), "a")?
+    p.thread.status = "waiting"
+    p.thread.turn_id = chat.ids.TurnId.new("u2")
+    p.turns[1].turn.status = "waiting"
+    p.question = .Some(std.json.decode<chat.protocol.Question>(ASKED)?)
+    let w = chat.connection.link.Snapshot {
+        phase: .Ready, device_id: "d", commands: offering([.Stop, .Answer, .Skip])
+        threads: [p.thread.clone()]
+    }
+    w.transcripts.insert(chat.ids.ThreadId.new("t"), move p)
+    w
+}
+test "a question can be answered without any access, until it expires" {
+    let w = asking()?
+    let open = WindowScope { selected: .Some(.new("t")) }
+    let s = w.show(open, 99)
+    assert s.can_decide() && s.can_stop() && !s.can_send() && s.notice.is_empty() && s.threads[0].status is .Question(q)
+        && q.id.text == "q"
+    let late = w.show(open, 100)
+    assert !late.can_decide() && late.notice.starts_with("This question expired")
+}
+
+test "a question this build doesn’t understand can only be stopped or left alone" {
+    let w = asking()?
+    let page = w.transcripts.get_cloned(chat.ids.ThreadId.new("t")) ?? return
+    if page.question is .Some(q) {
+        let odd = q.clone()
+        odd.fields[0].options = []
+        page.question = .Some(odd)
+    }
+    w.transcripts.insert(chat.ids.ThreadId.new("t"), page)
+    let s = w.show(WindowScope { selected: .Some(.new("t")) }, 0)
+    assert !s.can_decide() && s.can_stop() && s.notice.starts_with("This version can’t answer")
+}
+
+/// The server's own test agent asks for a format.
+priv fn be_asked(
+    l: chat.connection.link.Link, id: str, answers: Vec<str>
+) -> str needs { worker.Bell } fails { chat.connection.service.Failure } {
+    l.send(.Start {
+        ticket: .new(1), id: chat.ids.RequestId.new(id), start: chat.connection.sync.ThreadStart { agent: "fake" }
+        access: .None
+        prompt: "question"
+    })
+    let .Conversation { result: .Ok(taken), .. } = l.answer()? else { fail .Unreadable }
+    let thread = taken.clone()
+    l.open([thread.clone()])
+    let w = l.until() { w => w.question(thread) is .Some(_) && w.thread(thread) is .Some(t) && t.state() is .Waiting }?
+    let question = if w.question(thread) is .Some(q) { q.question_id.clone() } else { chat.ids.QuestionId {} }
+    let reply: chat.decisions.Reply = .Question { question, answers: answers.clone() }
+    l.send(.Settle { ticket: .new(2), thread: thread.clone(), reply, subscription: false })
+    if !(l.answer()? is .Decision { failure: .None, .. }) { fail .Unconfirmed }
+    let done = l.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.thread.state() is .Completed }?
+    assert done.question(thread) is .None
+    let page = done.transcripts.get_cloned(thread) ?? fail .Unreadable
+    let entries = page.turns[page.turns.len() - 1].entries
+    if entries[entries.len() - 1].block is .Reply(text) { text.clone() } else { "no reply" }
+}
+
+priv fn answer_and_skip(l: chat.connection.link.Link) needs { worker.Bell } fails { chat.connection.service.Failure } {
+    let _ = l.until() { w => w.phase is .Ready }?
+    assert be_asked(l, "blood-1", ["Brief"])? == "Brief summary."
+    assert be_asked(l, "blood-2", [])? == "No answer."
+}
+test "real server: a question is answered, and another one skipped" {
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http,
+        worker.Doorbell, chat.connection.service.Secrets.Memory
+    } {
+        let program = chat.connection.service.server_program()
+        if program.is_empty() { return }
+        provide { chat.connection.service.Helper.Program(program) } {
+            chat.connection.link.on_new_server() { l => try answer_and_skip(l) }?
+        }
+    }
+}

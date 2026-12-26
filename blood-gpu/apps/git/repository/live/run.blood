@@ -1,0 +1,105 @@
+/// Runs git, with its words in a list and never through a shell.
+namespace git.repository.live
+
+/// Which git, and what it learns about the person.
+pub struct Setup {
+    pub program: str = "/usr/bin/git"
+    /// Where the person's own settings are, and where filters and hooks look for programs.
+    pub home: str
+    pub path: str = "/usr/bin:/bin:/usr/sbin:/sbin"
+    /// More for its environment, as "NAME=VALUE". Nothing of this app's own gets there.
+    pub more: Vec<str> = []
+}
+
+/// What a run of git said.
+struct Answer {
+    code: i32
+    out: Vec<u8>
+    err: str = ""
+    /// It had more to say than was asked for, and was stopped.
+    cut: bool = false
+    ms: u64 = 0
+}
+struct Order {
+    words: Vec<str>
+    folder: str
+    /// "NAME=VALUE"
+    env: Vec<str>
+    /// What it reads from its standard input.
+    input: Vec<u8> = []
+    /// How much of its output counts.
+    most: u64 = MOST
+}
+/// Nobody wants to know any more.
+struct Stopped {}
+
+const MOST: u64 = 268_435_456
+priv const MOST_WORDS: u64 = 65_536
+/// How long a wait for output is, before it looks whether anybody still wants it.
+priv const SLICE_NS: u64 = 30_000_000
+
+priv enum End { All, Cut, Stopped, Broken(std.sys.IoError) }
+
+/// `goes_on` is asked again and again, and ends git with a no.
+fn Setup.run(s: Setup, move o: Order, goes_on: || -> bool) -> Answer
+    needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError, Stopped } {
+    let began = worker.clock_millis()
+    let Order { words, folder, env, input, most } = move o
+    let cmd = std.sys.command(s.program)
+    cmd.args = move words
+    cmd.cwd = move folder
+    cmd.env = .Some(move env)
+    let how = std.sys.SpawnOptions.piped()
+    if input.is_empty() { how.stdin = .Null }
+    let child = std.sys.spawn_io(cmd, how)?
+    if !input.is_empty() {
+        // It can end before it has read all of it, and then its answer says why.
+        let _ = try child.write_all(input)
+        child.close_stdin()
+    }
+    let out = std.bytes.Bytes.new()
+    let end: End = loop {
+        if !goes_on() { break .Stopped }
+        match try child.read_stdout_within(mut out, SLICE_NS) {
+            .Ok(n) => if n == 0 { break .All } else if out.len() > most { break .Cut }
+            .Err(e) => if e.kind != .TimedOut { break .Broken(e.clone()) }
+        }
+    }
+    if !(end is .All) {
+        std.sys.IoChild.abort(move child)
+        if end is .Broken(e) { fail e.clone() }
+        if end is .Stopped { fail Stopped {} }
+        out.truncate(most)
+        return Answer { code: 0, out: out.into_vec(), cut: true, ms: worker.clock_millis() - began }
+    }
+    let err = std.bytes.Bytes.new()
+    while (try child.read_stderr_some(mut err)) is .Ok(n) && n > 0 && err.len() < MOST_WORDS {}
+    let code: i32 = match std.sys.IoChild.close_exit(move child)? {
+        .Code { code } => code.to_i32(), .Signal { number } => 128 + number.to_i32(), .Unknown => 255
+    }
+    let words = std.text.from_utf8_lossy(err.view_of())
+    Answer { code, out: out.into_vec(), err: words, ms: worker.clock_millis() - began }
+}
+/// What every git has. Nothing named GIT_* gets there from outside: such a variable could name another repository.
+/// `own` comes before what the setup adds.
+fn Setup.env(s: Setup, fence: Fence, own: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = [
+        "HOME=${s.home}", "PATH=${s.path}", "LC_ALL=C", "TERM=dumb", "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat"
+        "GIT_CEILING_DIRECTORIES=${fence.ceiling()}"
+    ]
+    out.append_cloned(own)
+    for one in s.more {
+        let name = one[0..(one.find("=") ?? continue) + 1].clone()
+        if !out.any({ e => e.starts_with(name) }) { out.push(one.clone()) }
+    }
+    out
+}
+/// A setting for one run, which comes before all others.
+@derive(Eq) struct Given { key: str, value: str }
+fn with_settings(mut env: Vec<str>, all: Vec<Given>) {
+    env.push("GIT_CONFIG_COUNT=${all.len()}")
+    for i in 0..all.len() {
+        env.push("GIT_CONFIG_KEY_$i=${all[i].key}")
+        env.push("GIT_CONFIG_VALUE_$i=${all[i].value}")
+    }
+}

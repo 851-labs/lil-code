@@ -4,6 +4,8 @@ A screen asks for things in the words of the app: find this tool, sign in, conne
 
 Accounts, server access, settings, files, the edits of the sidebar, answers to approvals and questions, conversations, changed files, sending, and where a window goes are built this way.
 
+A package’s name is its path, so `chat.accounts.Service` is in `apps/chat/accounts`, its samples are in `samples` there, and its live layer is `chat.accounts.live`, in `live`.
+
 ## The shape
 
 The loop of a part stays as [STRUCTURE.md](STRUCTURE.md) has it: `State`, `Msg`, `on`, `draw`, `Out`. There are no controllers. In the terms of MVVM, `State` with `on` is the view model, `draw` is the view, and the service is what the view model talks to.
@@ -16,65 +18,65 @@ The loop of a part stays as [STRUCTURE.md](STRUCTURE.md) has it: `State`, `Msg`,
 
 `draw` has no `needs`, so it can't call a service. That is checked, not agreed.
 
-To see one whole path, read these in order: `accounts/model/service.blood` (the contract), `AccountSetup.perform` and `hear` in `accounts/model/account_setup.blood`, and `on` in `pixelbook/examples/account_setup.blood`, which provides the mock around the same form that an app will show.
+To see one whole path, read these in order: `accounts/service.blood` (the contract), `AccountSetup.perform` and `hear` in `accounts/account_setup.blood`, and `on` in `pixelbook/examples/account_setup.blood`, which provides the mock around the same form that an app will show.
 
 ## Three layers
 
 | Layer | Where | What it does |
 |---|---|---|
 | Live | `layer.blood` in the feature's `live` | Turns calls into jobs for a worker of its own, and the answers into the app's events. Only live packages know the server's protocol |
-| Mock | `samples` in the feature's `model` | A small believable world, for the galleries |
-| Test | `samples` in the feature's `model` | Notes each call, and answers what the test says |
+| Mock | `samples` in the feature | A small believable world, for the galleries |
+| Test | `samples` in the feature | Notes each call, and answers what the test says |
 
 Each layer borrows its data from whoever provides it, inside a `Mutex`. So every example in Pixelbook has a world of its own, and Reset starts it again. A mock whose answers take time leaves the clock to its owner: `ServerWorld.at` tells it the time, `take` gives what is due, and `wait` says when to come back with `cmds.after`.
 
 A layer can also own its data: it takes it by value, `pub layer Own(move start: Notes): Pad`, and its first line puts it in a lock of its own, `let held: Mutex<Notes> = std.sync.Mutex.new(move start)`. One such layer can give several services over the same data. That fits an app that never needs the data back. Whoever takes it back or starts again, as galleries and tests do, lends it. No layer of ours does it yet, because the apps still ask the links themselves whether something is on its way and wait for the last saves.
 
-Live and Mock run the same contract, such as `accounts/model/samples/contract.blood`. A gallery can't show a flow that the live layer doesn't have.
+Live and Mock run the same contract, such as `accounts/samples/contract.blood`. A gallery can't show a flow that the live layer doesn't have.
 
 ## The services
 
-A `needs` row says what a function can do, so what reads, what changes and what deletes for good are services of their own in `model.browser`. The five layers over one world share their tickets, and two worlds can run beside each other.
+A `needs` row says what a function can do, so what reads, what changes and what deletes for good are services of their own in `file_explorer.browser`. The five layers over one world share their tickets, and two worlds can run beside each other.
 
-A service of a list gives the whole state once, and then typed changes. The connection reads the workspace once and follows the server's stream of changes for every feature, so the live layers of the sidebar, of conversations, of decisions, of changes and of sending have no worker of their own. Drafts have a worker, `live.drafts`, but no service: only the desk asks for them, and a gallery has no disk.
+A service of a list gives the whole state once, and then typed changes. The connection reads the workspace once and follows the server's stream of changes for every feature, so the live layers of the sidebar, of conversations, of decisions, of changes and of sending have no worker of their own. Drafts have a worker, `chat.drafts.live`, but no service: only the desk asks for them, and a gallery has no disk.
 
 | Service | Asks | Hears |
 |---|---|---|
-| `model.accounts.Service` | find a tool, sign in, cancel, load, name and save keys, connect, stop a server | found, keys, sign-in needed or ended, connected, failed |
-| `model.settings.Service` | follow the files with settings and keys, change entries of one, replace its text | the text of a file, also when another program wrote it, or why a change failed |
-| `model.files.Service` | choose a folder or files, open a link | what was chosen |
-| `model.project.Service` | open a project folder, list, read, save, rename, make and delete in it, recent projects | entries, texts, and what other programs change |
-| `model.definitions.Service` | read a project's code, what a name in it means, where it is used | the places, and whether it can only be those |
-| `model.browser.Folders` | look at any folder, the Trash or a search, find out about a file, the side bar. It only reads | items in pieces and in order, news of them, sizes, details, places |
-| `model.browser.Jobs` | copy, move, rename, trash, put back, tag, and take a job back | how far a job is, its questions and its end |
-| `model.browser.Erase` | empty the Trash, delete for good what an alert named | the same, without questions |
-| `model.browser.Opener` | open files, eject a disk, choose the favorites | opened, ejected, or why not |
-| `model.browser.News` | everything that the four above answer, once a turn | |
-| `model.git.Look` | open a repository, its files, branches, commits, stashes and patches. It only reads | one answer each, and `Moved` when something changes |
-| `model.git.Stage`, `Record`, `Names`, `Shelf` | put changes in the index, commit them, make and check out branches and tags, stash. None of it loses work | done, or why not |
-| `model.git.Lose` | give up the changes, the stash, the branch or the tag that an alert named, and bring it back | done, with what brings it back |
-| `model.git.News` | everything that the six above answer, once a turn, and each command that git ran | |
-| `model.views.Service` | how a place is shown, keep another view for it, the usual one | the kept views were read, or can't be saved |
-| `model.outside.QuickLook` | show files, other files, close | an arrow pressed there, the file it went to, its end |
-| `model.outside.Clipboard` | copy files, find out whether there are some to paste, and which | |
-| `model.outside.Drags` | lift files off a window | how each drag ended |
-| `model.outside.Sharing` | offer the ways to share files | whether one was chosen |
-| `file_pictures.Service` | where pictures of files come from | the source, which every picture names when it is drawn |
-| `model.server.Service` | review, update or stop a server, answer its request | the report, or why not and the report |
-| `model.sidebar.Service` | pin, rename, order and archive conversations, make sections | the lists whenever they change, and whether an edit was taken |
-| `model.conversation.Service` | follow the conversations that windows show, read older messages | each conversation once, then new text and activity in order |
-| `model.sending.Service` | send a message, stop a turn | accepted with its conversation, or refused with a reason |
-| `model.places.Service` | where a conversation belongs, add a folder as a project | its project and account, the new project, or why not |
-| `model.decisions.Service` | answer an approval or a question | settled, or why not. What waits comes with its conversation |
-| `model.changes.Service` | follow the conversations that windows show | the files each one changed, whenever that is news |
+| `chat.accounts.Service` | find a tool, sign in, cancel, load, name and save keys, connect, stop a server | found, keys, sign-in needed or ended, connected, failed |
+| `settings.Service` | follow the files with settings and keys, change entries of one, replace its text | the text of a file, also when another program wrote it, or why a change failed |
+| `chat.files.Service` | choose a folder or files, open a link | what was chosen |
+| `code.project.Service` | open a project folder, list, read, save, rename, make and delete in it, recent projects | entries, texts, and what other programs change |
+| `code.definitions.Service` | read a project's code, what a name in it means, where it is used | the places, and whether it can only be those |
+| `file_explorer.browser.Folders` | look at any folder, the Trash or a search, find out about a file, the side bar. It only reads | items in pieces and in order, news of them, sizes, details, places |
+| `file_explorer.browser.Jobs` | copy, move, rename, trash, put back, tag, and take a job back | how far a job is, its questions and its end |
+| `file_explorer.browser.Erase` | empty the Trash, delete for good what an alert named | the same, without questions |
+| `file_explorer.browser.Opener` | open files, eject a disk, choose the favorites | opened, ejected, or why not |
+| `file_explorer.browser.News` | everything that the four above answer, once a turn | |
+| `git.repository.Look` | open a repository, its files, branches, commits, stashes and patches. It only reads | one answer each, and `Moved` when something changes |
+| `git.repository.Stage`, `Record`, `Names`, `Shelf` | put changes in the index, commit them, make and check out branches and tags, stash. None of it loses work | done, or why not |
+| `git.repository.Lose` | give up the changes, the stash, the branch or the tag that an alert named, and bring it back | done, with what brings it back |
+| `git.repository.News` | everything that the six above answer, once a turn, and each command that git ran | |
+| `file_explorer.views.Service` | how a place is shown, keep another view for it, the usual one | the kept views were read, or can't be saved |
+| `file_explorer.outside.QuickLook` | show files, other files, close | an arrow pressed there, the file it went to, its end |
+| `file_explorer.outside.Clipboard` | copy files, find out whether there are some to paste, and which | |
+| `file_explorer.outside.Drags` | lift files off a window | how each drag ended |
+| `file_explorer.outside.Sharing` | offer the ways to share files | whether one was chosen |
+| `file_explorer.pictures.Service` | where pictures of files come from | the source, which every picture names when it is drawn |
+| `chat.server.Service` | review, update or stop a server, answer its request | the report, or why not and the report |
+| `chat.sidebar.Service` | pin, rename, order and archive conversations, make sections | the lists whenever they change, and whether an edit was taken |
+| `chat.conversation.Service` | follow the conversations that windows show, read older messages | each conversation once, then new text and activity in order |
+| `chat.sending.Service` | send a message, stop a turn | accepted with its conversation, or refused with a reason |
+| `chat.places.Service` | where a conversation belongs, add a folder as a project | its project and account, the new project, or why not |
+| `chat.decisions.Service` | answer an approval or a question | settled, or why not. What waits comes with its conversation |
+| `chat.changes.Service` | follow the conversations that windows show | the files each one changed, whenever that is news |
 
 ## An app on a server
 
 No app does this yet. Galleries provide the mocks. An app that shows a real server provides the live layers where it starts:
 
-1. **Lines.** `connection.link.pair()` and `connection.link.serve` are the one connection. `live.accounts`, `live.drafts`, `live.places`, `live.settings`, `live.files`, `live.server`, `live.project`, `live.definitions` and `live.browser` each have a `line()` and a `serve` that runs in the background. `Wake.ring` comes from those threads, and tells the app's thread to look. `live.desk.Lines` holds the four that the desk uses.
+1. **Lines.** `chat.connection.link.pair()` and `chat.connection.link.serve` are the one connection. `chat.accounts.live`, `chat.drafts.live`, `chat.places.live`, `settings.files`, `chat.files.live`, `chat.server.live`, `code.project.live`, `code.definitions.live` and `file_explorer.browser.live` each have a `line()`, a `worker.Line`, and a `serve` that runs in the background. `worker.Wake.ring` comes from those threads, and tells the app's thread to look. `chat.desk.Lines` holds the four that the desk uses.
 2. **Links.** Make one of each `…Link`, in a `Mutex`, and lend it through its layer. The layers of accounts and places share their line with the desk.
-3. **State for all windows.** One `Desk`, one `model.sidebar.Lists`, one `model.conversation.Transcripts`, one `model.changes.Reviews`.
+3. **State for all windows.** One `Desk`, one `chat.sidebar.Lists`, one `chat.conversation.Transcripts`, one `chat.changes.Reviews`.
 
 **When it wakes**
 
@@ -97,10 +99,10 @@ No app does this yet. Galleries provide the mocks. An app that shows a real serv
 | Effect | Call |
 |---|---|
 | `Post`, `Decide`, `Find` | `app.sending.post`, `app.decisions.settle`, `app.places.find` |
-| `AddFolder` | `model.files.Service.choose`, and `app.places.picked` with the answer, also when it was cancelled |
+| `AddFolder` | `chat.files.Service.choose`, and `app.places.picked` with the answer, also when it was cancelled |
 | `Send(.Organize(edit))` | `Lists.arrange` |
 
-Older messages come from `model.conversation.Service.older`. No screen asks for them yet.
+Older messages come from `chat.conversation.Service.older`. No screen asks for them yet.
 
 ## What the language doesn't allow
 
@@ -110,7 +112,7 @@ Older messages come from `model.conversation.Service.older`. No screen asks for 
 
 ## The real Trash
 
-`disk.MacTrash` moves files to the Trash of whoever runs the program, and `--home` doesn't change that. So it has no test, and nobody may try it, not even with files on a disk image: if macOS refuses the image's own Trash, the files could land in the person's. Tests and apps without a window use `disk.BoxTrash`, and `live.browser.serve`, which provides `MacTrash`, is in no app.
+`disk.MacTrash` moves files to the Trash of whoever runs the program, and `--home` doesn't change that. So it has no test, and nobody may try it, not even with files on a disk image: if macOS refuses the image's own Trash, the files could land in the person's. Tests and apps without a window use `disk.BoxTrash`, and `file_explorer.browser.live.serve`, which provides `MacTrash`, is in no app.
 
 A test would need one of these, and which one is for the owner to decide:
 

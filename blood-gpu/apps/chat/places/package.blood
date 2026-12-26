@@ -1,0 +1,2 @@
+/// Where a window can go: the place of a conversation, and new projects.
+Package { name: "chat.places", caps: [], deps: [Dep { name: "core" }, Dep { name: "chat.ids" }] }

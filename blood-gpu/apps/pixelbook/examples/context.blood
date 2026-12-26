@@ -10,22 +10,22 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Bar(client.composer.Msg), Driver(client.samples.Msg) }
+pub enum Msg { Bar(chat.sending.screens.Msg), Driver(chat.samples.Msg) }
 
-pub struct State { data: client.samples.Sample, bar: client.composer.Composer }
+pub struct State { data: chat.samples.Sample, bar: chat.sending.screens.Composer }
 
 pub fn start(variant: u64) -> State {
     let data = if variant == 3 {
-        client.samples.mock()
+        chat.samples.mock()
     } else if variant == 0 {
-        client.samples.example(client.samples.Start {})
+        chat.samples.example(chat.samples.Start {})
     } else {
-        client.samples.example(client.samples.Start {
-            project: .Some(client.samples.fieldbook())
-            input: model.drafts.Input { worktree: variant == 2, access: .Ask }
+        chat.samples.example(chat.samples.Start {
+            project: .Some(chat.samples.fieldbook())
+            input: chat.drafts.Input { worktree: variant == 2, access: .Ask }
         })
     }
-    State { bar: client.composer.Composer.new(data.work.app), data: move data }
+    State { bar: chat.sending.screens.Composer.new(data.work.app), data: move data }
 }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
@@ -33,13 +33,13 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("bar", |move m: client.composer.Msg| -> Msg { .Bar(move m) }) { mut v =>
+    v.scope("bar", |move m: chat.sending.screens.Msg| -> Msg { .Bar(move m) }) { mut v =>
         s.bar.draw_context(s.data.work.app, p, area.w, mut v, area.h)
     }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.scope("bar", |move m: client.composer.Msg| -> Msg { .Bar(move m) }) { mut v =>
+    v.scope("bar", |move m: chat.sending.screens.Msg| -> Msg { .Bar(move m) }) { mut v =>
         s.bar.draw_over(s.data.work.app, p, mut v)
     }
 }
@@ -48,7 +48,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
     let changes = s.data.work.changes
     match move m {
         .Bar(m) => {
-            let asked = c.scope(|move m: client.composer.Msg| -> Msg { .Bar(move m) }) { mut c =>
+            let asked = c.scope(|move m: chat.sending.screens.Msg| -> Msg { .Bar(move m) }) { mut c =>
                 s.bar.on(move m, s.data.work.app, mut c)
             }
             match move asked {
@@ -57,12 +57,12 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
                 .Accounts | .Nothing => ()
             }
         }
-        .Driver(m) => c.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c =>
+        .Driver(m) => c.scope(|move m: chat.samples.Msg| -> Msg { .Driver(move m) }) { mut c =>
             s.data.on(move m, mut c)
         }
     }
-    c.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c => s.data.run(mut c) }
-    let _ = c.scope(|move m: client.composer.Msg| -> Msg { .Bar(move m) }) { mut c =>
+    c.scope(|move m: chat.samples.Msg| -> Msg { .Driver(move m) }) { mut c => s.data.run(mut c) }
+    let _ = c.scope(|move m: chat.sending.screens.Msg| -> Msg { .Bar(move m) }) { mut c =>
         s.bar.sync(s.data.work.app, mut c)
     }
     if s.data.driver.take_news() is .Some(words) { host.report(words) } else if s.data.work.changes != changes {

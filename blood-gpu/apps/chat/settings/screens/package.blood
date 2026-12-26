@@ -1,0 +1,12 @@
+/// The Settings window: its sections, their pages and the window's own keys.
+Package {
+    name: "chat.settings.screens"
+    caps: []
+    deps: [
+        Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }, Dep { name: "chat.window" }
+        Dep { name: "chat.accounts" }, Dep { name: "chat.server" }
+        Dep { name: "chat.settings" }
+        Dep { name: "chat.accounts.screens", allow_ffi: true }, Dep { name: "chat.chrome", allow_ffi: true }
+        Dep { name: "chat.shortcuts", allow_ffi: true }
+    ]
+}

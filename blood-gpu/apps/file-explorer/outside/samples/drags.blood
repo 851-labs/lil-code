@@ -1,0 +1,68 @@
+/// Drags without a Mac, and what every layer of them has to do.
+namespace file_explorer.outside.samples
+
+/// The caller keeps it between calls.
+pub struct DragsWorld {
+    /// What the pointer has.
+    pub lifted: Vec<file_explorer.outside.Lifted> = []
+    pub may: file_explorer.outside.May = .Anything
+    /// The button is up.
+    pub released: bool = false
+    priv made: u64 = 0
+    priv coming: Vec<file_explorer.outside.Dropped> = []
+}
+pub fn DragsWorld.new() -> DragsWorld { DragsWorld {} }
+/// The person lets go, and this comes of it.
+pub fn DragsWorld.drop(mut w: DragsWorld, end: file_explorer.outside.DragEnd) {
+    if w.lifted.is_empty() { return }
+    w.lifted = []
+    w.coming.push(file_explorer.outside.Dropped { ticket: core.Ticket.new(w.made), end })
+}
+
+pub layer DragsMock(held: view Mutex<DragsWorld>): file_explorer.outside.Drags {
+    fn lift(files: Vec<file_explorer.outside.Lifted>, may: file_explorer.outside.May) -> Option<core.Ticket> {
+        held.with { mut w =>
+            if w.released || files.is_empty() { return .None }
+            w.drop(.Back)
+            w.made += 1
+            w.lifted = files.clone()
+            w.may = may
+            .Some(core.Ticket.new(w.made))
+        }
+    }
+    fn take() -> Vec<file_explorer.outside.Dropped> { held.with { mut w => std.mem.replace(mut w.coming, []) } }
+}
+
+priv fn two_files() -> Vec<file_explorer.outside.Lifted> {
+    let at = file_explorer.outside.Frame { x: 0.0, y: 0.0, w: 9.0, h: 9.0 }
+    [file_explorer.outside.Lifted { path: "/none/a b", at }, file_explorer.outside.Lifted { path: "/none/ä", at }]
+}
+
+/// Lifts files twice. `drop` lets go of them: with true where they are moved, else where nothing takes them. Returns
+/// the steps that went wrong. The mock and the live layer both run it.
+pub fn drags_story(drop: |bool| -> () from { drop }) -> Vec<str> needs { file_explorer.outside.Drags } {
+    let wrong: Vec<str> = []
+    if file_explorer.outside.Drags.lift([], .Anything) is .Some(_) { wrong.push("lifted nothing") }
+    let last: Option<core.Ticket> = .None
+    for moves in [true, false] {
+        let lifted = file_explorer.outside.Drags.lift(two_files(), .Anything)
+        let .Some(ticket) = lifted else { return ["not lifted"] }
+        if lifted == last { wrong.push("one ticket for two") }
+        last = lifted
+        if !file_explorer.outside.Drags.take().is_empty() { wrong.push("ended at once") }
+        drop(moves)
+        let end: file_explorer.outside.DragEnd = if moves { .Moved } else { .Back }
+        if file_explorer.outside.Drags.take() != [file_explorer.outside.Dropped { ticket, end }] { wrong.push("another end") }
+        if !file_explorer.outside.Drags.take().is_empty() { wrong.push("ended twice") }
+    }
+    wrong
+}
+
+test "the mock of drags keeps the contract" {
+    let held = std.sync.Mutex.new(DragsWorld.new())
+    let wrong = provide { DragsMock(held) } {
+        drags_story() { moves => held.with { mut w => w.drop(if moves { .Moved } else { .Back }) } }
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert wrong == []
+}

@@ -1,0 +1,232 @@
+namespace chat.accounts
+
+priv fn tool(provider: LocalProvider) -> ToolPath { ToolPath { provider, path: "/Example/bin/${provider.id()}" } }
+/// A form with the service that a test plays.
+struct Played {
+    s: AccountSetup
+    script: chat.accounts.samples.AccountsScript = chat.accounts.samples.AccountsScript.new()
+}
+priv fn played(move s: AccountSetup) -> Played { Played { s: move s } }
+priv fn ready(provider: LocalProvider) -> Played { played(AccountSetup.new([tool(provider)], .None)) }
+priv fn does(mut p: Played, move action: SetupAction) -> SetupOut {
+    let held = std.sync.Mutex.new(std.mem.replace(mut p.script, chat.accounts.samples.AccountsScript.new()))
+    let out = provide { chat.accounts.samples.AccountsTest(held) } { p.s.perform(move action) }
+    p.script = std.sync.Mutex.into_inner(move held)
+    out
+}
+/// The service answers its last call.
+priv fn answer(mut p: Played, move event: Event) -> SetupOut {
+    p.script.answer(move event)
+    p.hears()
+}
+priv fn Played.hears(mut p: Played) -> SetupOut {
+    let out = SetupOut.Nothing
+    let held = std.sync.Mutex.new(std.mem.replace(mut p.script, chat.accounts.samples.AccountsScript.new()))
+    provide { chat.accounts.samples.AccountsTest(held) } {
+        for heard in move Service.take() { out = p.s.hear(move heard) }
+    }
+    p.script = std.sync.Mutex.into_inner(move held)
+    out
+}
+priv fn asked(p: Played) -> chat.accounts.samples.AccountsCall { p.script.last_call() ?? .Survey }
+
+test "sign-in checks the same selection again before it connects" {
+    let p = ready(.Codex)
+    let _ = does(mut p, .SignIn)
+    assert p.script.calls.is_empty()
+    let _ = does(mut p, .Connect)
+    let first = asked(p)
+    let _ = answer(mut p, .SignInRequired)
+    let _ = does(mut p, .SignIn)
+    assert asked(p) is .SignIn(choice) && first == .Connect(choice.clone())
+    let _ = does(mut p, .Provider(.Claude))
+    assert p.s.provider == LocalProvider.Codex
+    let _ = answer(mut p, .SignInEnded(.SignedIn))
+    assert asked(p) == first && p.s.progress() == .Some("Connecting to Codex…") && p.script.calls.len() == 3
+    assert answer(mut p, .Connected(.new("home"))) == .Connected(.new("home"))
+}
+
+test "a cancelled sign-in never connects, however the browser ended" {
+    let p = ready(.Codex)
+    let _ = does(mut p, .Connect)
+    let _ = answer(mut p, .SignInRequired)
+    let _ = does(mut p, .SignIn)
+    let _ = does(mut p, .CancelSignIn)
+    assert asked(p) is .CancelSignIn && p.s.signing_in() && !p.s.can_cancel_sign_in()
+    let _ = answer(mut p, .SignInEnded(.SignedIn))
+    assert asked(p) is .CancelSignIn && p.s.needs_sign_in() && !p.s.signing_in()
+        && p.s.status_message() == "Sign-in canceled." && p.s.connect_title() == "Retry"
+}
+
+test "a search answers only while the person still waits for it" {
+    let p = played(AccountSetup.new([], .None))
+    let _ = does(mut p, .CheckAgain)
+    assert asked(p) is .FindTool(.Codex) && p.s.can_choose_provider() && !p.s.can_connect()
+    let _ = does(mut p, .Provider(.Claude))
+    assert p.s.progress().is_none() && p.s.provider == LocalProvider.Claude
+    let _ = answer(mut p, .Found("/Example/old/codex"))
+    assert !p.s.has_tool()
+    let _ = does(mut p, .CheckAgain)
+    let _ = answer(mut p, .Found("/Example/bin/claude"))
+    assert p.s.can_connect() && p.s.is_detected() && p.s.status_message() == "Found Claude Code on this Mac."
+}
+
+test "a missing tool can be chosen by hand and lost again" {
+    let p = ready(.Claude)
+    let _ = does(mut p, .Provider(.Codex))
+    assert p.s.status_message().contains("Check Again") && p.s.offers_installation_guide()
+    let _ = does(mut p, .Executable { provider: .Claude, path: "/Example/other" })
+    let _ = does(mut p, .Connect)
+    assert p.script.calls.is_empty()
+    let _ = does(mut p, .Executable { provider: .Codex, path: "/Example/native/codex" })
+    let _ = does(mut p, .Connect)
+    assert asked(p) is .Connect(choice) && choice.is_subscription() && choice.tools.len() == 2
+    let _ = answer(mut p, .Failed(SetupError { message: "Choose an installed Codex tool.", remedy: .ChooseTool }))
+    assert !p.s.can_connect() && p.s.failed() && p.s.status_message() == "Choose an installed Codex tool."
+    assert does(mut p, .Back) is .Dismiss
+}
+
+test "API billing needs a loaded account and fresh consent" {
+    let saved = AccountChoice { provider: .Codex, executable: "/Example/bin/codex", key_account_id: .Some(.new("old")) }
+    let p = played(AccountSetup.new([tool(.Codex)], .Some(saved)))
+    assert p.s.uses_api() && !p.s.can_connect() && !p.s.can_allow_billing()
+    let _ = answer(mut p, .Keys([LocalKeyAccount { id: .new("early"), name: "Unasked" }]))
+    assert p.s.api() is .Some(api) && api.accounts.is_empty()
+    let _ = does(mut p, .LoadAccounts)
+    let _ = answer(mut p, .Keys([
+        LocalKeyAccount { id: .new("first"), name: "Team" }, LocalKeyAccount { id: .new("second"), name: "Team" }
+    ]))
+    let _ = does(mut p, .Account(.Some(.new("old"))))
+    assert p.s.account_id() is .None
+    let _ = does(mut p, .Account(.Some(.new("first"))))
+    let _ = does(mut p, .Allow(true))
+    assert p.s.can_connect()
+    let _ = does(mut p, .Account(.Some(.new("second"))))
+    assert !p.s.can_connect() && !allowed(p.s)
+    let _ = does(mut p, .Allow(true))
+    let _ = does(mut p, .Connect)
+    assert asked(p) is .Connect(choice) && choice.key_account_id == .Some(.new("second"))
+    let _ = answer(mut p, .Failed(SetupError { message: "Couldn’t connect.", remedy: .StopServer }))
+    assert p.s.can_stop() && !allowed(p.s) && p.s.account_id() == .Some(.new("second"))
+    let _ = does(mut p, .StopServer)
+    assert asked(p) is .StopServer(tools) && tools.len() == 1
+    let _ = answer(mut p, .Stopped)
+    assert p.s.api() is .Some(api) && api.accounts.is_empty()
+}
+
+test "a server is stopped once, and nothing else starts meanwhile" {
+    let p = ready(.Codex)
+    let _ = does(mut p, .Connect)
+    let _ = answer(mut p, .Failed(SetupError { message: "Couldn’t connect.", remedy: .StopServer }))
+    let _ = does(mut p, .StopServer)
+    let calls = p.script.calls.len()
+    let _ = does(mut p, .StopServer)
+    let _ = does(mut p, .Connect)
+    assert p.script.calls.len() == calls && p.s.progress() == .Some("Stopping the local server…")
+    let _ = answer(mut p, .Stopped)
+    assert p.s.is_ready() && p.s.status_message().starts_with("Server stopped.")
+}
+
+test "a form that closes ends its sign-in, and hears nothing more" {
+    let p = ready(.Codex)
+    let _ = does(mut p, .Connect)
+    let _ = answer(mut p, .SignInRequired)
+    let _ = does(mut p, .SignIn)
+    let held = std.sync.Mutex.new(std.mem.replace(mut p.script, chat.accounts.samples.AccountsScript.new()))
+    provide { chat.accounts.samples.AccountsTest(held) } { p.s.close() }
+    p.script = std.sync.Mutex.into_inner(move held)
+    assert asked(p) is .CancelSignIn
+    let calls = p.script.calls.len()
+    let _ = answer(mut p, .SignInEnded(.SignedIn))
+    assert p.script.calls.len() == calls
+}
+
+test "cancelling a new key only loads the accounts again" {
+    let p = ready(.Codex)
+    let _ = does(mut p, .ApiBilling)
+    let _ = does(mut p, .AddAccount)
+    assert answer(mut p, .KeyNamed("Codex API 1")) == .AskForKey("Codex API 1")
+    let _ = does(mut p, .Key(""))
+    assert asked(p) is .LoadKeys(.Codex)
+}
+
+test "a form opens for the provider that needs attention" {
+    let held = std.sync.Mutex.new(chat.accounts.samples.AccountsWorld.new())
+    provide { chat.accounts.samples.AccountsMock(held) } {
+        let opening = Opening.start(.Some(.Codex), true)
+        for heard in move Service.take() {
+            assert opening.hear(heard) is .Some(s) && s.uses_api() && s.is_detected()
+        }
+        assert Service.take().is_empty()
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}
+
+test "OpenCode needs an OpenAI model, and new consent when it changes" {
+    let p = ready(.OpenCode)
+    assert p.s.uses_api() && p.s.method().title() == "OpenCode"
+    let _ = does(mut p, .LoadAccounts)
+    let _ = answer(mut p, .Keys([LocalKeyAccount { id: .new("own"), name: "OpenCode API 1" }]))
+    let _ = does(mut p, .Account(.Some(.new("own"))))
+    for invalid in ["", "other/test", "openai/", "openai/test invalid", "openai/test\n", "openai/sk-key", "openai/1"] {
+        let _ = does(mut p, .Model("$invalid"))
+        let _ = does(mut p, .Allow(true))
+        assert !p.s.can_connect() && !p.s.can_allow_billing()
+    }
+    let _ = does(mut p, .Model("openai/test-1"))
+    let _ = does(mut p, .Allow(true))
+    assert p.s.can_connect()
+    let _ = does(mut p, .Model("openai/test-2"))
+    assert !p.s.can_connect() && !allowed(p.s)
+}
+
+test "a key is one word of visible ASCII" {
+    assert is_api_key("sample-key") && !is_api_key("")
+    for bad in ["two words", "line\nbreak", "tab\tbed", "naïve"] { assert !is_api_key(bad) }
+}
+
+priv fn allowed(s: AccountSetup) -> bool { s.api() is .Some(api) && api.allowed }
+/// Any action, whether or not the form offers it now.
+priv fn any_action(mut t: std.Tape) -> SetupAction {
+    let who = LocalProvider.values()[t.pick(LocalProvider.values().len())]
+    match t.pick(12) {
+        0 => .Back
+        1 => .Provider(who)
+        2 => .ApiBilling
+        3 => .CheckAgain
+        4 => .SignIn
+        5 => .CancelSignIn
+        6 => .LoadAccounts
+        7 => .AddAccount
+        8 => .Key(if t.pick(2) == 0 { "" } else { "key" })
+        9 => .Account(.Some(.new("own")))
+        10 => .Allow(true)
+        _ => .Connect
+    }
+}
+/// Any answer, whether or not it fits the last call.
+priv fn any_event(mut t: std.Tape) -> Event {
+    match t.pick(9) {
+        0 => .Found("/bin/tool")
+        1 => .Keys([LocalKeyAccount { id: .new("own"), name: "Own" }])
+        2 => .KeyNamed("New")
+        3 => .SignInRequired
+        4 => .SignInEnded(.SignedIn)
+        5 => .Failed(SetupError { message: "no", remedy: .SignIn })
+        6 => .Failed(SetupError { message: "no", remedy: .ChooseTool })
+        7 => .Stopped
+        _ => .Connected(.new("own"))
+    }
+}
+test "whatever happens, the form does one thing and says which" (seed: u64, mut t: std.Tape) {
+    let p = ready(.Codex)
+    for _ in 0..t.pick(12) {
+        let _ = if t.pick(2) == 0 { does(mut p, any_action(mut t)) } else { answer(mut p, any_event(mut t)) }
+        assert p.s.progress().is_none() == p.s.is_ready()
+        assert !(p.s.work is .Searching)
+            || (p.s.can_choose_provider() && p.s.status_message().starts_with("Looking for"))
+        // Signing in is for subscriptions, with a tool that is there.
+        assert !p.s.needs_sign_in() || (!p.s.uses_api() && p.s.has_tool() && !p.s.can_choose_provider())
+        assert !p.s.can_connect() || (p.s.is_ready() && (!p.s.uses_api() || allowed(p.s)))
+    }
+}

@@ -1,0 +1,26 @@
+/// Where conversations belong, and adding a folder as a project. Whoever runs the app provides a layer:
+/// `chat.places.live.Places` for a server, `chat.places.samples.PlacesMock` for the galleries and tests.
+namespace chat.places
+
+/// Each ticket gets one answer. Nothing here waits.
+pub service Service {
+    fn find(thread: chat.ids.ThreadId) -> core.Ticket
+    /// Trusts the folder at this full path. Only call it with what a person picked just now.
+    fn add(folder: str) -> core.Ticket
+    /// The answers since the last call.
+    fn take() -> Vec<Heard>
+}
+@derive(Eq) pub struct Heard { pub ticket: core.Ticket, pub news: News }
+@derive(Eq) pub enum News {
+    Found(Home)
+    /// The lists don't have this conversation, or not yet.
+    Unlisted
+    /// The lists may have the project only later.
+    Added(chat.ids.ProjectId)
+    /// Why, in words for the person.
+    NotAdded(str)
+}
+/// The project and the account of a conversation.
+@derive(Eq) pub struct Home {
+    pub project: Option<chat.ids.ProjectId> = .None, pub account: Option<chat.ids.AccountId> = .None
+}

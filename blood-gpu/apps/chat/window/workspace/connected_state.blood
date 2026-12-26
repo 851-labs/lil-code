@@ -1,0 +1,157 @@
+/// A snapshot from an authorized workspace, for one window. Process control,
+/// credentials and the network never enter it.
+namespace chat.window.workspace
+
+@derive(Eq) pub struct Project { pub id: chat.ids.ProjectId, pub name: str, pub path: str }
+
+/// A supported tool can be chosen before it has an account on this Mac.
+@derive(Copy, Eq) pub struct Harness { pub tool: chat.accounts.LocalProvider, pub setup: HarnessSetup }
+@derive(Copy, Eq) pub enum HarnessSetup { Subscription, Key, Install }
+
+@derive(Eq) pub struct ConnectedAccount {
+    pub id: chat.ids.AccountId = chat.ids.AccountId {}
+    pub name: str = ""
+    pub provider: chat.accounts.Provider = chat.accounts.Provider.Other("")
+    pub subscription: bool = false
+    pub needs_connection: bool = false
+}
+
+pub enum RowStatus {
+    Idle
+    Working
+    Approval { id: Option<chat.ids.ApprovalId>, summary: str, folder: str, details: str }
+    Question(chat.decisions.Question)
+}
+
+/// One conversation as the server describes it.
+pub struct ConversationRow {
+    pub id: chat.ids.ThreadId
+    pub title: str
+    pub model: str
+    pub pinned: bool = false
+    pub age: str = ""
+    pub updated_at: u64 = 0
+    pub head_turn_id: Option<chat.ids.TurnId> = .None
+    /// Set for a conversation that belongs to another account.
+    pub owner: Option<ConnectedAccount> = .None
+    pub needs_review: bool = false
+    pub input: chat.drafts.Input = chat.drafts.Input {}
+    pub status: RowStatus = RowStatus.Idle
+}
+
+/// What a notice offers to do.
+@derive(Copy, Eq) pub enum Recovery { Reconnect, Refresh, Retry, Setup, SignIn, CancelSignIn, ReopenDraft }
+
+@derive(Eq) pub struct WindowNotice { pub text: str, pub action: Option<Recovery> = .None }
+
+/// What can be done in a window now.
+@derive(Copy, Eq) pub enum EditorMode {
+    Open(Offer)
+    /// A conversation to read. The window can still navigate, scroll, search and load earlier messages.
+    Reading
+    /// This provider is being verified. Until it is, only the unsent draft can change.
+    Connecting(chat.accounts.LocalProvider)
+    /// The person is choosing a folder, or the server is taking it in. Only the unsent draft can change.
+    ChoosingProject
+    /// The window waits for its drafts, and nothing can change.
+    Locked
+}
+/// What the server takes from the open conversation.
+@derive(Copy, Eq) pub enum Offer {
+    Nothing
+    Send
+    /// A turn runs. With `decide` its request or question can be answered.
+    Turn { stop: bool, decide: bool }
+}
+
+pub struct ConnectedState {
+    pub project: str = ""
+    pub provider: chat.accounts.Provider = chat.accounts.Provider.Other("")
+    pub account_id: Option<chat.ids.AccountId> = .None
+    pub account_name: str = ""
+    pub subscription: bool = true
+    pub project_id: Option<chat.ids.ProjectId> = .None
+    pub project_path: str = ""
+    pub projects: Vec<Project> = []
+    pub accounts: Vec<ConnectedAccount> = []
+    pub harnesses: Vec<Harness> = []
+    pub directory: Option<chat.sidebar.Directory> = .None
+    pub initial_model: str = ""
+    pub project_binding: str = ""
+    pub project_available: bool = true
+    /// Tells two verified grants apart inside this window. It is not a
+    /// credential and never leaves the app.
+    pub authorization_id: str = ""
+    pub can_request_approval: bool = false
+    pub threads: Vec<ConversationRow> = []
+    pub selected: Option<chat.ids.ThreadId> = .None
+    /// What the open conversation says. The owner has it from `chat.conversation.Transcripts`.
+    pub transcript: chat.conversation.Transcript = chat.conversation.Transcript {}
+    /// What the open conversation changed. The owner has it from `chat.changes.Reviews`.
+    pub changes: chat.changes.Changes = chat.changes.Changes {}
+    pub fresh: chat.drafts.Input = chat.drafts.Input {}
+    /// Shared only across an explicit move of the same unsent draft.
+    pub fresh_identity: str = ""
+    pub branches: Vec<str> = []
+    pub mode: EditorMode = EditorMode.Open(.Nothing)
+    pub notice: str = ""
+    pub recovery: Option<Recovery> = .None
+}
+
+pub fn ConnectedState.connecting(s: ConnectedState) -> bool { s.mode is .Connecting(_) }
+/// Whether the workspace is still checking an account or folder, or reading the drafts.
+pub fn ConnectedState.locked(s: ConnectedState) -> bool { s.mode is .Connecting(_) | .ChoosingProject | .Locked }
+pub fn ConnectedState.browsing(s: ConnectedState) -> bool { s.mode is .Reading }
+pub fn ConnectedState.can_send(s: ConnectedState) -> bool { s.mode is .Open(.Send) }
+pub fn ConnectedState.can_stop(s: ConnectedState) -> bool { s.mode is .Open(.Turn { stop, .. }) && stop }
+/// Also whether a question can be answered.
+pub fn ConnectedState.can_decide(s: ConnectedState) -> bool { s.mode is .Open(.Turn { decide, .. }) && decide }
+pub fn ConnectedState.has_account(s: ConnectedState) -> bool { s.account_id is .Some(_) && !s.connecting() }
+pub fn ConnectedState.accepts_draft_edits(s: ConnectedState) -> bool { !(s.mode is .Locked) }
+pub fn ConnectedState.can_choose_access(s: ConnectedState) -> bool {
+    s.project_id is .Some(_) && s.project_available && s.mode is .Open(_)
+}
+pub fn ConnectedState.subscription_name(s: ConnectedState) -> str {
+    let provider = s.provider.title()
+    if provider == s.account_name { provider } else { "$provider · ${s.account_name}" }
+}
+
+pub fn ConnectedState.show_archived_conversation(mut s: ConnectedState) {
+    s.mode = .Reading
+    s.notice = "Archived conversation"
+    s.recovery = .None
+}
+
+/// Whose unsent text the editor holds. A new grant starts a new editor.
+@derive(Eq, Hash) pub struct EditorScope {
+    pub authorization_id: str = ""
+    pub account_id: Option<chat.ids.AccountId> = .None
+    pub project_id: Option<chat.ids.ProjectId> = .None
+    pub project_binding: str = ""
+}
+fn ConnectedState.editor_scope(s: ConnectedState) -> EditorScope {
+    EditorScope {
+        authorization_id: s.authorization_id.clone()
+        account_id: s.account_id.clone()
+        project_id: s.project_id.clone()
+        project_binding: s.project_binding.clone()
+    }
+}
+
+/// What a window asks of its workspace. The answer is a new snapshot.
+@derive(Eq) pub enum WindowIntent {
+    Organize(chat.sidebar.Edit)
+    ChooseProject(Option<chat.ids.ProjectId>)
+    /// Go to this project as soon as the workspace lists it.
+    Arrive(chat.ids.ProjectId)
+    ChooseAccount(chat.ids.AccountId)
+    ChooseHarness(chat.accounts.LocalProvider)
+    AddAccount
+    /// Go to a conversation, or to a new one. Without a `home` it is where the window is.
+    Go { thread: Option<chat.ids.ThreadId>, home: Option<chat.places.Home> }
+    /// Bring `branches` up to date.
+    ListBranches(chat.ids.ProjectId)
+    Recover(Recovery)
+    NewWindow
+    ReopenDraft
+}

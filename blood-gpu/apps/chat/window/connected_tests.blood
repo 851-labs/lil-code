@@ -1,0 +1,86 @@
+namespace chat.window
+
+test "the newer of two titles wins, and pinning hides the section" {
+    let state = chat.window.workspace.directory_state(.None)
+    state.threads[1].title = "From the row"
+    state.threads[1].updated_at = 5
+    state.threads[2].title = "Older row"
+    let app = App.connect(state.clone(), chat.drafts.WindowDrafts.empty())
+    let .Some(first) = app.thread(.new("t1")) else { fail NotFound {} }
+    assert first.title == "From the row" && first.pinned && first.section_id is .None && first.pinned_position == Option.Some(1)
+    state.directory = .Some(chat.sidebar.Directory {
+        pinned: [], entries: [chat.sidebar.Entry { title: "From the list", updated_at: 6, ..entry_of(state, "t1") }]
+        ..directory_of(state)
+    })
+    let _ = app.apply(state)
+    let .Some(first) = app.thread(.new("t1")) else { fail NotFound {} }
+    assert first.title == "From the list" && first.section_id is .Some(s) && s.text == "a" && first.section_position == Option.Some(1)
+}
+priv fn directory_of(s: chat.window.workspace.ConnectedState) -> chat.sidebar.Directory {
+    s.directory.clone() ?? chat.sidebar.Directory { device_id: "", reader_id: "" }
+}
+priv fn entry_of(s: chat.window.workspace.ConnectedState, id: str) -> chat.sidebar.Entry {
+    if directory_of(s).entry(.new(id)) is .Some(e) {
+        e.to_owned()
+    } else {
+        chat.sidebar.Entry {
+            id: .new(""), owner_id: "", host: "", project: "", provider: .Other(""), title: ""
+        }
+    }
+}
+
+test "a snapshot keeps the window's own text and selection" {
+    let state = page("")
+    state.threads = [chat.window.workspace.ConversationRow { id: .new("one"), title: "One", model: "Fast" }]
+    let app = App.connect(
+        state.clone(), chat.drafts.WindowDrafts.new(chat.drafts.SavedWindow { selected: .Some(.new("one")) }, false)
+    )
+    let _ = app.perform(.Write("Unsent"))
+    state.selected = .None
+    state.transcript.revision = 3
+    state.transcript.entries = [chat.conversation.Entry { id: "status/n", block: .Status("Stopped") }]
+    let _ = app.apply(state)
+    assert app.selected == .Some(.new("one")) && app.draft().text == "Unsent" && app.draft().identity.model == "Fast"
+    assert app.current() is .Some(c) && c.entries[0].id == "status/n" && c.work_revision == 3
+    assert app.accounts[0].models == ["Default", "Fast"]
+}
+
+test "while an account is checked, only the text of a new message changes" {
+    let state = page("")
+    state.mode = .Connecting(.Codex)
+    let app = App.connect(state.clone(), chat.drafts.WindowDrafts.new(typed("Hi"), false))
+    let _ = app.perform(.Write("Hi there"))
+    assert app.draft().text == "Hi there" && app.perform(.Access(.ReadOnly)).is_empty() && app.perform(.Send).is_empty()
+    let _ = app.apply(chat.window.workspace.ConnectedState { mode: .Locked, ..state })
+    assert app.perform(.Write("Lost")).is_empty() && app.draft().text == "Hi there"
+}
+
+test "typed text outlives the next snapshot, whatever the workspace allows by then" {
+    let state = page("")
+    state.can_request_approval = true
+    let app = App.connect(state.clone(), chat.drafts.WindowDrafts.new(typed("Hi"), true))
+    let _ = app.perform(.Access(.Ask))
+    assert app.draft().access == chat.drafts.Access.Ask
+    // Approvals are gone, and then the account is checked again.
+    state.can_request_approval = false
+    for (mode, text) in [(chat.window.workspace.EditorMode.Open(.Send), "Hi there"), (.Connecting(.Codex), "Hi there, you")] {
+        state.mode = mode
+        let _ = app.apply(state.clone())
+        let effects = app.perform(.Write(text.clone()))
+        assert effects.any({ e => e is .Keep(.SaveSoon { .. }) }) && app.draft().text == text
+        let _ = app.apply(state.clone())
+        assert app.draft().text == text && app.draft().access == chat.drafts.Access.Ask
+        assert !app.permits(app.draft())
+    }
+}
+
+test "a reply can be typed while an account is checked" {
+    let state = page("")
+    state.threads = [chat.window.workspace.ConversationRow { id: .new("one"), title: "One", model: "Fast" }]
+    state.mode = .Connecting(.Codex)
+    let open = chat.drafts.SavedWindow { selected: .Some(.new("one")) }
+    let app = App.connect(state.clone(), chat.drafts.WindowDrafts.new(move open, false))
+    let _ = app.perform(.Write("Reply"))
+    let _ = app.apply(state)
+    assert app.draft().text == "Reply"
+}

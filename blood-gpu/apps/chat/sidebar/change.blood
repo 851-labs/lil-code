@@ -1,0 +1,53 @@
+/// What a person does with the sections, the pins, the titles and the archive.
+namespace chat.sidebar
+
+@derive(Eq) pub enum Change {
+    Create { section: SectionName, moving: Option<chat.ids.ThreadId> }
+    Rename { section: chat.ids.SectionId, name: str }
+    /// Up is false.
+    Reorder { section: chat.ids.SectionId, down: bool }
+    Remove(chat.ids.SectionId)
+    Title { thread: chat.ids.ThreadId, title: str }
+    Move { thread: chat.ids.ThreadId, destination: Destination }
+    Pin { thread: chat.ids.ThreadId, pinned: bool }
+    Archive { thread: chat.ids.ThreadId, archived: bool }
+}
+
+/// The server's words for a change. Nothing when the names or IDs are no good.
+pub fn Change.edits(change: Change, sections: Vec<SectionName>) -> Vec<Edit> {
+    match change {
+        .Create { section, moving } => {
+            let .Some(name) = valid_section_name(section.name, sections, .None) else { return [] }
+            let edits: Vec<Edit> = [.Create { id: section.id.clone(), name }]
+            if moving is .Some(thread) {
+                edits.push(.Place {
+                    thread: thread.clone(), destination: .Section { id: section.id.clone(), spot: .End }
+                })
+            }
+            edits
+        }
+        .Rename { section, name } => {
+            let .Some(name) = valid_section_name(name, sections, .Some(section.clone())) else {
+                return []
+            }
+            [.Rename { id: section.clone(), name }]
+        }
+        .Reorder { section, down } => {
+            let .Some(i) = sections.find_index({ s => s.id == section }) else { return [] }
+            if (if down { i + 1 == sections.len() } else { i == 0 }) { return [] }
+            let next = if down { i + 2 } else { i - 1 }
+            [.Reorder {
+                id: section.clone()
+                before: if next == sections.len() { .None } else { .Some(sections[next].id.clone()) }
+            }]
+        }
+        .Remove(section) => [.Remove(section.clone())]
+        .Title { thread, title } => {
+            let .Some(title) = wording.cleaned(title, 200) else { return [] }
+            [.Title { thread: thread.clone(), title }]
+        }
+        .Move { thread, destination } => [.Place { thread: thread.clone(), destination: destination.clone() }]
+        .Pin { thread, pinned } => [.Pin { thread: thread.clone(), pinned }]
+        .Archive { thread, archived } => [.Archive { thread: thread.clone(), archived }]
+    }
+}

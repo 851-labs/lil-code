@@ -4,13 +4,15 @@ namespace file_explorer
 /// A mock has its answers at once. The live services ring for them, and `turn` brings them.
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
     needs {
-        model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.Opener, model.browser.News
-        model.outside.QuickLook, model.outside.Clipboard, model.outside.Sharing, model.outside.Drags
-        file_pictures.Service, model.views.Service
+        file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.Erase,
+        file_explorer.browser.Opener, file_explorer.browser.News
+        file_explorer.outside.QuickLook, file_explorer.outside.Clipboard, file_explorer.outside.Sharing,
+        file_explorer.outside.Drags
+        file_explorer.pictures.Service, file_explorer.views.Service
     } {
     s.handle(move msg, mut cmds)
     loop {
-        let news = model.browser.News.take()
+        let news = file_explorer.browser.News.take()
         if news.is_empty() { break }
         s.hear(news, mut cmds)
     }
@@ -20,18 +22,24 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
 
 priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
     needs {
-        model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.Opener
-        model.outside.QuickLook, model.outside.Clipboard, model.outside.Sharing, model.outside.Drags
-        file_pictures.Service, model.views.Service
+        file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.Erase,
+        file_explorer.browser.Opener
+        file_explorer.outside.QuickLook, file_explorer.outside.Clipboard, file_explorer.outside.Sharing,
+        file_explorer.outside.Drags
+        file_explorer.pictures.Service, file_explorer.views.Service
     } {
     match move msg {
         .Start => {
             let first = s.first.clone()
-            s.add(if first.is_empty() { model.browser.Spot.Recents } else { model.browser.Spot.Folder(first) }, true)
+            s.add(
+                if first.is_empty() { file_explorer.browser.Spot.Recents } else {
+                    file_explorer.browser.Spot.Folder(first)
+                }, true
+            )
         }
         .In(id, m) => {
             let .Some(i) = s.at(id) else { return }
-            let asks = cmds.scope(|move m: client.browser.Msg| -> Msg { .In(id, move m) }) { mut c =>
+            let asks = cmds.scope(|move m: file_explorer.browser.screens.Msg| -> Msg { .In(id, move m) }) { mut c =>
                 s.tabs[i].browser.on(move m, mut c)
             }
             s.answer(id, move asks, mut cmds)
@@ -84,7 +92,9 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
         }
         .Info(id, m) => {
             let .Some(i) = s.infos.find_index({ i => i.id == id }) else { return }
-            let wish = cmds.scope(|move m: client.browser.InfoMsg| -> Msg { .Info(id, move m) }) { mut c =>
+            let wish = cmds.scope(
+                |move m: file_explorer.browser.screens.InfoMsg| -> Msg { .Info(id, move m) }
+            ) { mut c =>
                 s.infos[i].info.on(move m, mut c)
             }
             s.grant(move wish)
@@ -117,11 +127,13 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
     }
 }
 /// The tab that shows does it, so that its Undo takes it back.
-priv fn State.grant(mut s: State, move wish: Option<client.browser.InfoWish>) needs { model.browser.Jobs } {
+priv fn State.grant(
+    mut s: State, move wish: Option<file_explorer.browser.screens.InfoWish>
+) needs { file_explorer.browser.Jobs } {
     if move wish is .Some(w) && s.at(s.shown) is .Some(i) { s.tabs[i].browser.grant(move w) }
 }
 /// Get Info in one window for all of them, which the browser with this number shows.
-priv fn State.sum_up(mut s: State, id: u64, paths: Vec<str>) needs { model.browser.Folders } {
+priv fn State.sum_up(mut s: State, id: u64, paths: Vec<str>) needs { file_explorer.browser.Folders } {
     let .Some(i) = s.at(id) else { return }
     let summary = s.tabs[i].browser.summary(paths)
     summary.start()
@@ -129,13 +141,15 @@ priv fn State.sum_up(mut s: State, id: u64, paths: Vec<str>) needs { model.brows
     s.next += 1
 }
 /// Get Info in a window for each. One that is open already comes to the front.
-priv fn State.inform(mut s: State, paths: Vec<str>) needs { model.browser.Folders, file_pictures.Service } {
+priv fn State.inform(mut s: State, paths: Vec<str>) needs {
+    file_explorer.browser.Folders, file_explorer.pictures.Service
+} {
     for path in paths {
         if s.infos.find_index({ i => i.info.path() == path }) is .Some(i) {
             s.infos[i].asked += 1
             continue
         }
-        let info = client.browser.Info.new(path, s.clock)
+        let info = file_explorer.browser.screens.Info.new(path, s.clock)
         info.start()
         s.infos.push(InfoWindow { id: s.next, info: move info })
         s.next += 1
@@ -143,11 +157,13 @@ priv fn State.inform(mut s: State, paths: Vec<str>) needs { model.browser.Folder
 }
 
 /// Another tab after the one that shows. A program has to say `front` to come before the person.
-priv fn State.add(mut s: State, move at: model.browser.Spot, front: bool)
-    needs { model.browser.Folders, file_pictures.Service, model.views.Service } {
+priv fn State.add(mut s: State, move at: file_explorer.browser.Spot, front: bool)
+    needs { file_explorer.browser.Folders, file_explorer.pictures.Service, file_explorer.views.Service } {
     let id = s.next
     s.next += 1
-    let b = if s.at(s.shown) is .Some(i) { s.tabs[i].browser.like(at) } else { client.browser.State.new(at, s.clock) }
+    let b = if s.at(s.shown) is .Some(i) { s.tabs[i].browser.like(at) } else {
+        file_explorer.browser.screens.State.new(at, s.clock)
+    }
     b.start()
     let after = match s.at(s.shown) { .Some(i) => i + 1, .None => s.tabs.len() }
     kit.reorder.put_item(mut s.tabs, after, Tab { id, browser: move b })
@@ -165,7 +181,7 @@ priv fn State.number(s: State, id: str) -> u64 {
 }
 /// Asks first if something is unfinished in one of them.
 priv fn State.close(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
-    needs { model.browser.Folders, model.browser.Jobs, model.outside.QuickLook } {
+    needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.QuickLook } {
     for t in s.tabs {
         if !ids.contains(t.id) { continue }
         if t.browser.leave() is .Asks { title, text, go, stay } {
@@ -180,7 +196,7 @@ priv fn State.close(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
 }
 /// Without a tab there is no window, and nothing left to do.
 priv fn State.drop(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
-    needs { model.browser.Folders, model.browser.Jobs, model.outside.QuickLook } {
+    needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.QuickLook } {
     let at = s.at(s.shown) ?? 0
     for id in ids {
         let .Some(i) = s.at(id) else { continue }
@@ -193,8 +209,9 @@ priv fn State.drop(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
 
 priv fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>)
     needs {
-        model.browser.Folders, model.browser.Jobs, model.browser.Opener, model.outside.QuickLook
-        model.outside.Clipboard, file_pictures.Service, model.views.Service
+        file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.Opener,
+        file_explorer.outside.QuickLook
+        file_explorer.outside.Clipboard, file_explorer.pictures.Service, file_explorer.views.Service
     } {
     let .Some(i) = s.at(s.shown) else { return }
     if act_called(command) is .Some(a) {
@@ -220,18 +237,18 @@ priv fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>)
         return
     }
     let id = s.shown
-    let asks = cmds.scope(|move m: client.browser.Msg| -> Msg { .In(id, move m) }) { mut c =>
+    let asks = cmds.scope(|move m: file_explorer.browser.screens.Msg| -> Msg { .In(id, move m) }) { mut c =>
         s.tabs[i].browser.run(command, mut c)
     }
     s.answer(id, move asks, mut cmds)
 }
 
-priv fn State.hear(mut s: State, news: Vec<model.browser.Heard>, mut cmds: ui.Cmds<Msg>)
-    needs { model.browser.Folders, model.views.Service } {
+priv fn State.hear(mut s: State, news: Vec<file_explorer.browser.Heard>, mut cmds: ui.Cmds<Msg>)
+    needs { file_explorer.browser.Folders, file_explorer.views.Service } {
     for h in news {
         // Once, and not in each browser, so that a folder keeps its view although nobody shows it.
-        if h.event is .Finished(o) { model.views.Service.moved(o) }
-        if client.browser.own_trouble(h) is .Some((title, text)) {
+        if h.event is .Finished(o) { file_explorer.views.Service.moved(o) }
+        if file_explorer.browser.screens.own_trouble(h) is .Some((title, text)) {
             let a = ui.Alert.new<Msg>(title, text)
             a.cancel("OK")
             cmds.alert(move a)
@@ -240,7 +257,7 @@ priv fn State.hear(mut s: State, news: Vec<model.browser.Heard>, mut cmds: ui.Cm
         for i in 0..s.summaries.len() { s.summaries[i].summary.hear(h) }
         for i in 0..s.tabs.len() {
             let id = s.tabs[i].id
-            cmds.scope(|move m: client.browser.Msg| -> Msg { .In(id, move m) }) { mut c =>
+            cmds.scope(|move m: file_explorer.browser.screens.Msg| -> Msg { .In(id, move m) }) { mut c =>
                 s.tabs[i].browser.hear(h, mut c)
             }
         }
@@ -249,18 +266,21 @@ priv fn State.hear(mut s: State, news: Vec<model.browser.Heard>, mut cmds: ui.Cm
 /// What only the window can do for the browser with this number.
 priv fn State.answer(mut s: State, id: u64, move asks: Vec<block.Ask>, mut cmds: ui.Cmds<Msg>)
     needs {
-        model.browser.Folders, model.browser.Jobs, model.browser.Opener, model.outside.QuickLook
-        model.outside.Clipboard, file_pictures.Service, model.views.Service
+        file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.Opener,
+        file_explorer.outside.QuickLook
+        file_explorer.outside.Clipboard, file_explorer.pictures.Service, file_explorer.views.Service
     } {
     for a in move asks {
         match move a {
             .Open(paths) => {
-                let ticket = model.browser.Opener.open(paths, .None)
+                let ticket = file_explorer.browser.Opener.open(paths, .None)
                 if s.tabs.find_index({ t => t.id == id }) is .Some(at) { s.tabs[at].browser.expect(ticket) }
             }
             .Another { at, front } => s.add(.Folder(move at), front)
-            .Reveal(path) => s.add(.Folder(model.browser.folder_of(path)), true)
-            .Info(paths) => if paths.len() > client.browser.INFO_MOST { s.sum_up(id, paths) } else { s.inform(paths) }
+            .Reveal(path) => s.add(.Folder(file_explorer.browser.folder_of(path)), true)
+            .Info(paths) => if paths.len() > file_explorer.browser.screens.INFO_MOST { s.sum_up(id, paths) } else {
+                s.inform(paths)
+            }
             .Options => {
                 s.options = !s.options
                 if s.front is .Options { s.front = .Main }

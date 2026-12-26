@@ -1,5 +1,0 @@
-/// How folders are shown, and the service that remembers it.
-Package {
-    name: "model.views"
-    deps: [Dep { name: "model.browser" }]
-}

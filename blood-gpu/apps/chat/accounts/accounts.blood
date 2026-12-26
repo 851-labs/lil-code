@@ -1,0 +1,26 @@
+/// Who answers a message, and where.
+namespace chat.accounts
+
+/// The Mac a conversation runs on.
+@derive(Copy, Eq, std.Variants) pub enum Host { Mac, Mini }
+
+pub fn Host.name(h: Host) -> str { if h == Host.Mac { "This Mac" } else { "Mac mini" } }
+/// A host from the server is only a name, which can be one this app doesn't know.
+pub fn Host.find(name: str) -> Option<Host> { Host.values().find({ h => h.name() == name }) }
+
+/// An account the simulated client can send with.
+@derive(Eq) pub struct Account {
+    pub id: chat.ids.AccountId
+    pub name: str
+    pub provider: Provider
+    pub models: Vec<str>
+    pub connected: Vec<Host>
+}
+
+/// The account, host and model a draft will be sent with.
+@derive(Eq) pub struct Identity {
+    pub account_id: Option<chat.ids.AccountId> = .Some(chat.ids.AccountId { text: "work" })
+    pub provider: Provider = Provider.Tool(.Codex)
+    pub host: Host = Host.Mac
+    pub model: str = "Standard"
+}

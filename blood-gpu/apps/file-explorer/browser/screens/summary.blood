@@ -1,0 +1,220 @@
+/// Get Info for many files at once: how many there are, of which kinds, and how large they are together.
+///
+///     let s = browser.summary(paths)
+///     s.start()
+///     // `draw` shows it, `on` gets its messages and `hear` the services' news, and `close` ends it.
+///
+/// It only reads. It begins with what the browser knows of the files and asks the disk only about folders, a few at a
+/// time, so that it opens at once for any number of files.
+namespace file_explorer.browser.screens
+
+@derive(Copy, Eq, std.Variants) enum Sort { Document, Folder, App, Alias, Disk }
+priv fn Sort.of(it: file_explorer.browser.Item) -> Sort {
+    match it.kind {
+        .File => .Document, .Folder => .Folder, .Volume => .Disk, .Link(_) | .Alias => .Alias
+        .Package => if it.path.ends_with(".app") { .App } else { .Document }
+    }
+}
+priv fn Sort.words(s: Sort, n: u64) -> str {
+    let one = match s {
+        .Document => "document", .Folder => "folder", .App => "application", .Alias => "alias", .Disk => "disk"
+    }
+    let many = if s is .Alias { "aliases" } else { "${one}s" }
+    "${grouped(n)} ${if n == 1 { one } else { many }}"
+}
+/// What it takes, as far as that is known.
+@derive(Copy, Eq) enum Weight { Known { size: u64, on_disk: u64 }, Asked, Unknown }
+struct Counted { path: str, sort: Sort, weight: Weight }
+
+pub enum SummaryMsg { Fold }
+
+/// All of them together, so that a frame doesn't go through a hundred thousand files.
+struct Totals {
+    size: u64 = 0
+    on_disk: u64 = 0
+    /// How many aren't in it, and never will be.
+    unknown: u64 = 0
+    kinds: str = ""
+    /// The folder that all of them lie in, or nothing.
+    folder: str = ""
+}
+pub struct Summary {
+    priv files: Vec<Counted>
+    /// Folders that are being counted, and those whose turn comes later, by their place in `files`.
+    priv asked: Vec<(core.Ticket, u64)> = []
+    priv later: Vec<u64> = []
+    priv totals: Totals = Totals {}
+    priv closed: bool = false
+}
+/// How large its window opens.
+pub const SUMMARY_SIZE: ui.Size = ui.Size { w: 300.0, h: 240.0 }
+/// The disk has other things to do.
+priv const AT_ONCE: u64 = 4
+
+/// For Get Info on more files than there should be windows.
+pub fn State.summary(s: State, paths: Vec<str>) -> Summary {
+    let items: Vec<file_explorer.browser.Item> = []
+    for path in paths { if s.item(path) is .Some(it) { items.push(it.clone()) } }
+    Summary.of(items)
+}
+fn Summary.of(items: Vec<file_explorer.browser.Item>) -> Summary {
+    let folders = std.Set.new<str>()
+    for it in items { if it.kind is .Folder | .Package { folders.insert(it.path.clone()) } }
+    let files: Vec<Counted> = []
+    for it in items {
+        let weight: Weight = if above(it.path, folders) is .Some(_) {
+            // The folder around it has it already.
+            .Known { size: 0, on_disk: 0 }
+        } else if it.size is .Some(size) {
+            .Known { size, on_disk: it.on_disk ?? size }
+        } else {
+            match it.kind {
+                .Folder | .Package => .Asked, .Link(_) | .Alias => .Known { size: 0, on_disk: 0 }
+                // All of a disk is too much to read.
+                .Volume | .File => .Unknown
+            }
+        }
+        files.push(Counted { path: it.path.clone(), sort: Sort.of(it), weight })
+    }
+    let s = Summary { files: move files }
+    s.add_up()
+    s
+}
+/// The closest folder around `path` that is one of `folders`.
+priv fn above(path: str, folders: std.Set<str>) -> Option<str> {
+    let at = path.clone()
+    while at != "/" && !at.is_empty() {
+        at = file_explorer.browser.folder_of(at)
+        if folders.contains(at) { return .Some(at) }
+    }
+    .None
+}
+priv fn Summary.add_up(mut s: Summary) {
+    let t = Totals {}
+    let counts: [u64; 5] = [0u64; 5]
+    let kinds = Sort.values()
+    for f in s.files {
+        for k in 0..kinds.len() { if kinds[k] == f.sort { counts[k] += 1 } }
+        match f.weight {
+            .Known { size, on_disk } => {
+                t.size += size
+                t.on_disk += on_disk
+            }
+            .Unknown => t.unknown += 1
+            .Asked => ()
+        }
+    }
+    t.kinds = std.text.join([kinds[k].words(counts[k]) for k in 0..kinds.len() if counts[k] > 0], ", ")
+    if !s.files.is_empty() {
+        let first = file_explorer.browser.folder_of(s.files[0].path)
+        if s.files.all({ f => file_explorer.browser.folder_of(f.path) == first }) { t.folder = move first }
+    }
+    s.totals = move t
+}
+
+pub fn Summary.paths(s: Summary) -> Vec<str> { [f.path.clone() for f in s.files] }
+pub fn Summary.title(_s: Summary) -> str { "Multiple Item Info" }
+pub fn Summary.is_waiting(s: Summary) -> bool { !s.asked.is_empty() }
+
+pub fn Summary.start(mut s: Summary) needs { file_explorer.browser.Folders } {
+    s.later = [i for i in 0..s.files.len() if s.files[i].weight is .Asked]
+    s.ask()
+}
+priv fn Summary.ask(mut s: Summary) needs { file_explorer.browser.Folders } {
+    while s.asked.len() < AT_ONCE {
+        let .Some(i) = s.later.try_pop() else { return }
+        s.asked.push((file_explorer.browser.Folders.measure(s.files[i].path), i))
+    }
+}
+/// Ends what it has asked for.
+pub fn Summary.close(mut s: Summary) needs { file_explorer.browser.Folders } {
+    for (t, _) in s.asked { file_explorer.browser.Folders.leave(t) }
+    s.asked = []
+    s.later = []
+}
+pub fn Summary.on(mut s: Summary, msg: SummaryMsg) { match msg { .Fold => s.closed = !s.closed } }
+
+/// Takes the answers with its own tickets, and follows the files through whatever jobs do to them.
+pub fn Summary.hear(mut s: Summary, h: file_explorer.browser.Heard) needs { file_explorer.browser.Folders } {
+    if h.event is .Finished(o) { return s.follow(o) }
+    let .Some(n) = s.asked.find_index({ a => h.ticket == .Some(a.0) }) else { return }
+    let .Some((_, i)) = s.asked.try_remove(n) else { return }
+    if h.event is .Measured { size, on_disk, .. } {
+        s.files[i].weight = .Known { size, on_disk }
+        s.totals.size += size
+        s.totals.on_disk += on_disk
+    } else {
+        s.files[i].weight = .Unknown
+        s.totals.unknown += 1
+    }
+    s.ask()
+}
+/// Many files can have changed in a job about many others, so neither is searched for each of the other.
+priv fn Summary.follow(mut s: Summary, o: file_explorer.browser.Outcome) needs { file_explorer.browser.Folders } {
+    let moves = std.Map.new<str, str>()
+    // Every folder around a place where something changed.
+    let touched = std.Set.new<str>()
+    for c in o.changes {
+        if !c.from.is_empty() && c.from != c.to { moves.insert(c.from.clone(), c.to.clone()) }
+        if c.from == c.to { continue }
+        for end in [c.from.clone(), c.to.clone()] {
+            let at = end.clone()
+            while at != "/" && !at.is_empty() {
+                at = file_explorer.browser.folder_of(at)
+                if touched.contains(at) { break }
+                touched.insert(at.clone())
+            }
+        }
+    }
+    if touched.is_empty() { return }
+    let kept: Vec<Counted> = []
+    let changed = false
+    for f in s.files {
+        let path = f.path.clone()
+        let at = f.path.clone()
+        while at != "/" && !at.is_empty() {
+            if (try moves.get(at)) is .Ok(to) {
+                path = if to.is_empty() { "" } else { file_explorer.browser.moved(f.path, at, to) ?? f.path.clone() }
+                break
+            }
+            at = file_explorer.browser.folder_of(at)
+        }
+        let again = f.sort is .Folder && (touched.contains(f.path) || touched.contains(path))
+        changed = changed || again || path != f.path
+        // Gone for good, it doesn't count any more.
+        if path.is_empty() { continue }
+        kept.push(Counted { path: move path, sort: f.sort, weight: if again { .Asked } else { f.weight } })
+    }
+    if !changed { return }
+    s.close()
+    s.files = move kept
+    s.add_up()
+    s.start()
+}
+
+/// The size for the header.
+fn Summary.size_line(s: Summary) -> str {
+    if s.is_waiting() { "Calculating…" } else { size_words(s.totals.size) }
+}
+fn Summary.facts(s: Summary) -> Vec<kit.Fact> {
+    let t: view Totals = s.totals
+    let size = if s.is_waiting() { "Calculating…" } else { "${exact(t.size)} (${size_words(t.on_disk)} on disk)" }
+    if t.unknown > 0 { size.push("\n${items_words(t.unknown)} not counted") }
+    let out = [fact("Kind", t.kinds), fact("Size", size)]
+    if !t.folder.is_empty() { out.push(fact("Where", where_words(s.files[0].path))) }
+    out
+}
+pub fn Summary.draw(s: Summary, f: block.Frame, p: kit.Palette, mut v: ui.View<SummaryMsg>) {
+    draw_info_page(s.title(), f, p, mut v) { w, mut v =>
+        v.row("head", ui.Box { gap: kit.SPACE_S, pad: ui.Insets.all(kit.SPACE_XS) }) { mut v =>
+            let ink = v.style(ui.Style { font: p.weight(.Body, ui.FACE_BOLD), color: .Some(p.label) })
+            v.text_box("count", items_words(s.files.len()), .Fill, .Hug, ink)
+            v.text_box("size", s.size_line(), .Hug, .Hug, ink)
+        }
+        kit.accordion_line(mut v, "line", p)
+        kit.collapsible(mut v, "general", "General", kit.Collapsible { open: !s.closed }, p, .Fold) { mut v =>
+            let inner = std.num.max(1.0, w - INFO_INDENT)
+            kit.descriptions(mut v, "facts", "General", s.facts(), inner, kit.Descriptions {}, p)
+        }
+    }
+}

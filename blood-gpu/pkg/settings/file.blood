@@ -1,0 +1,78 @@
+/// One file with settings, as the app knows it. A change shows at once, before it is on the disk.
+namespace settings
+
+pub struct File {
+    pub place: Place
+    /// The entries that hold. While the file is broken they are those from before.
+    pub members: Vec<Member> = []
+    /// The newest text, also a broken one.
+    pub text: str = ""
+    pub broken: Option<Broken> = .None
+    /// Why the last change isn't in the file, or nothing. A person reads it.
+    pub problem: str = ""
+    /// What the disk is known to have.
+    priv saved: str = ""
+    /// The last change that has no answer yet.
+    priv asked: Option<core.Ticket> = .None
+}
+pub fn File.new(place: Place) -> File { File { place: place.clone() } }
+
+/// Whether a change has no answer yet.
+pub fn File.waits(f: File) -> bool { f.asked is .Some(_) }
+
+/// Whether the entries can have changed.
+pub fn File.hear(mut f: File, heard: Heard) -> bool {
+    if heard.place != f.place { return false }
+    // The answer that is still to come has the newest text.
+    if f.asked is .Some(_) && heard.ticket != f.asked { return false }
+    f.asked = .None
+    match heard.event {
+        .Text(text) => {
+            f.saved = text.clone()
+            f.problem = ""
+        }
+        .Failed(why) => { f.problem = why.words(f.place) }
+    }
+    let was = f.members.clone()
+    let text = f.saved.clone()
+    f.show(text)
+    f.members != was
+}
+/// What went wrong with the file of `place`, for a person.
+pub fn Why.words(why: Why, place: Place) -> str {
+    let name = place.name()
+    match why {
+        .Unreadable => "$name can’t be read, so nothing here is saved."
+        .Broken => "$name has an error, so the change wasn’t saved."
+        .Changed => "$name was changed meanwhile, so nothing was saved."
+        .NotSaved => "$name couldn’t be saved."
+    }
+}
+priv fn File.show(mut f: File, move text: str) {
+    match move (try read(text)) {
+        .Ok(document) => {
+            f.members = document.members.clone()
+            f.broken = .None
+        }
+        .Err(broken) => { f.broken = .Some(move broken) }
+    }
+    f.text = move text
+}
+/// Changes entries. A broken file has to be repaired by hand first: nothing happens then.
+pub fn File.change(mut f: File, changes: Vec<Change>) needs { Service } {
+    if f.broken is .Some(_) { return }
+    let text = changed(f.text, changes) ?? return
+    f.show(move text)
+    f.asked = .Some(Service.change(f.place, changes))
+}
+/// The value of the last entry with this name.
+pub fn File.find(f: File, key: str) -> Option<Value> {
+    let found: Option<Value> = .None
+    for m in f.members { if m.key == key { found = .Some(m.value.clone()) } }
+    move found
+}
+/// Where it is broken, as "settings.json, line 3, column 5: a comma is missing before this".
+pub fn File.fault(f: File) -> str {
+    let b = f.broken ?? return ""
+    "${f.place.name()}, line ${b.line}, column ${b.column}: ${b.why}"
+}

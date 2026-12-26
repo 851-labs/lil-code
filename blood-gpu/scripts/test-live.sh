@@ -6,4 +6,4 @@ set -eu
 program=$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")
 [ -x "$program" ] || { echo "no server program at $1" >&2; exit 1; }
 "$program" api export | grep -c '"workspace.read"' >/dev/null || { echo "this server is too old: build ../server first" >&2; exit 1; }
-MISO_BIN="$program" exec "$(dirname "$0")/../b" test pkg/connection pkg/desk features -k "real server"
+MISO_BIN="$program" exec "$(dirname "$0")/../b" test apps/chat -k "real server"

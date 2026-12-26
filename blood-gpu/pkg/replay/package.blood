@@ -1,6 +1,8 @@
 /// The frame HUD, replayed input, captures and the bench report that every gallery shares.
 Package {
     name: "replay"
+    caps: []
+    test_caps: [.Clock, .Env, .Fs, .Process, .Stdio]
     deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }]
     ffi: Ffi {
         symbols: ["dlopen", "dlsym", "replay_socket_*", "@indirect"]

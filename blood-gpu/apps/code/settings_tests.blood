@@ -3,7 +3,7 @@ namespace code
 
 const ID: str = "editor.fontSize"
 /// Another program writes a file with settings.
-fn by_hand(mut d: kit.testing.Desk<Page, Msg>, place: model.settings.Place, text: str) {
+fn by_hand(mut d: kit.testing.Desk<Page, Msg>, place: settings.Place, text: str) {
     d.page.kept.edit(place, text)
     d.say(.Settings([]))
     d.frames(4)
@@ -26,7 +26,7 @@ test "every setting does something, and has what it needs" {
 
 test "the list of all settings is a settings file with the usual values" {
     let d = started()
-    by_hand(mut d, .Person, model.settings.listing(entries()))
+    by_hand(mut d, .Person, settings.listing(entries()))
     assert d.page.inner.settings.person.broken is .None && d.page.inner.settings.ignored(.Person).is_empty()
     for e in entries() { assert d.page.inner.settings.chosen(.Person, e.id) == .Some(e.usual.clone()) }
 }

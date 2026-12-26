@@ -26,11 +26,11 @@ fn act_called(id: str) -> Option<Act> {
 pub enum Msg {
     Start
     /// For the browser in the tab with this number.
-    In(u64, client.browser.Msg)
+    In(u64, file_explorer.browser.screens.Msg)
     /// Answers and news from the services, for all of them.
-    Heard(Vec<model.browser.Heard>)
-    Looked(Vec<model.outside.Looked>)
-    Lent(Vec<model.outside.Dropped>)
+    Heard(Vec<file_explorer.browser.Heard>)
+    Looked(Vec<file_explorer.outside.Looked>)
+    Lent(Vec<file_explorer.outside.Dropped>)
     /// A command of the window or of the browser that shows.
     Run(str), Key(kit.commands.StrokeMsg)
     Strip(kit.strip.TabMsg), Carry(kit.reorder.CarryMsg)
@@ -40,18 +40,18 @@ pub enum Msg {
     Look(ui.Appearance), ToggleHud
     /// This window has the keyboard now.
     Front(WinId)
-    Info(u64, client.browser.InfoMsg), CloseInfo(u64)
-    Summary(u64, client.browser.SummaryMsg), CloseSummary(u64)
+    Info(u64, file_explorer.browser.screens.InfoMsg), CloseInfo(u64)
+    Summary(u64, file_explorer.browser.screens.SummaryMsg), CloseSummary(u64)
     CloseOptions
     /// News of the views that were kept.
-    Viewed(Vec<model.views.News>)
+    Viewed(Vec<file_explorer.views.News>)
 }
 
-pub struct Tab { id: u64, browser: client.browser.State }
+pub struct Tab { id: u64, browser: file_explorer.browser.screens.State }
 
 /// `asked` counts how often it was asked for, and each time it comes to the front.
-struct InfoWindow { id: u64, info: client.browser.Info, asked: u64 = 0 }
-struct SummaryWindow { id: u64, summary: client.browser.Summary }
+struct InfoWindow { id: u64, info: file_explorer.browser.screens.Info, asked: u64 = 0 }
+struct SummaryWindow { id: u64, summary: file_explorer.browser.screens.Summary }
 
 pub struct State {
     /// Follows the Mac unless told otherwise.
@@ -61,7 +61,7 @@ pub struct State {
     is_busy: bool = false
     /// The folder of the command line.
     first: str = ""
-    clock: model.browser.Clock
+    clock: file_explorer.browser.Clock
     tabs: Vec<Tab> = []
     shown: u64 = 0
     infos: Vec<InfoWindow> = []
@@ -78,10 +78,10 @@ pub struct State {
     bar: str = ""
 }
 
-fn State.new(clock: model.browser.Clock) -> State {
+fn State.new(clock: file_explorer.browser.Clock) -> State {
     let all = [a.command() for a in Act.values()]
     // Every browser has the same commands, whatever it shows.
-    for c in client.browser.State.new(.Recents, clock).offer().commands { all.push(c.clone()) }
+    for c in file_explorer.browser.screens.State.new(.Recents, clock).offer().commands { all.push(c.clone()) }
     State { clock, map: kit.commands.Keymap.new(all) }
 }
 fn State.at(s: State, id: u64) -> Option<u64> { s.tabs.find_index({ t => t.id == id }) }
@@ -89,7 +89,7 @@ fn State.at(s: State, id: u64) -> Option<u64> { s.tabs.find_index({ t => t.id ==
 const WIDE: f32 = 912.0
 const HIGH: f32 = 600.0
 /// Only minutes are ever shown.
-fn State.set_clock(mut s: State, clock: model.browser.Clock) {
+fn State.set_clock(mut s: State, clock: file_explorer.browser.Clock) {
     if clock.ahead == s.clock.ahead && clock.now.seconds / 60 == s.clock.now.seconds / 60 { return }
     s.clock = clock
     for i in 0..s.tabs.len() { s.tabs[i].browser.tick(clock) }

@@ -1,9 +1,0 @@
-/// Server access with a server behind it: the service, and what the server's owner does for it.
-Package {
-    name: "live.server"
-    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
-    deps: [
-        Dep { name: "connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
-        Dep { name: "core" }, Dep { name: "protocol" }, Dep { name: "model.decisions" }, Dep { name: "model.accounts" }, Dep { name: "model.server" }
-    ]
-}

@@ -1,0 +1,53 @@
+/// How a place is shown: icons or a list, in which order, how large.
+namespace file_explorer.views
+
+@derive(Copy, Eq, Show, std.Variants) pub enum Look { Icons, List, Columns, Gallery }
+
+@derive(Eq) pub struct View {
+    pub look: Look = .Icons
+    /// The place opens with this look. Otherwise it takes the one that the window has.
+    pub always: bool = false
+    /// Whether hidden files show is up to the window, so nothing here says it.
+    pub order: file_explorer.browser.Order = file_explorer.browser.Order { group: .None }
+    pub icons: Icons = Icons {}
+    /// The columns of the list beside the name, in no order.
+    pub columns: Vec<file_explorer.browser.By> = [.Modified, .Size, .Kind]
+    /// Columns and the gallery show a panel about the chosen file.
+    pub panel: bool = true
+}
+@derive(Copy, Eq) pub struct Icons {
+    /// The side of a picture, in points.
+    pub size: f32 = 64.0
+    /// Between two lines of them.
+    pub gap: f32 = 23.0
+    /// The size of the names.
+    pub text: f32 = 12.0
+    /// Names are at the right of the pictures and not under them.
+    pub beside: bool = false
+    /// A line about each file under its name.
+    pub notes: bool = false
+    /// What is in a file. Without it every file has the icon of its kind.
+    pub contents: bool = true
+}
+
+/// Keeps how each place is shown. `file_explorer.views.live` has a file for it, and
+/// `file_explorer.views.samples.ViewsMock` has none. Nothing here waits. It holds only words about files, and never a
+/// file.
+pub service Service {
+    /// What was kept for this place. Nothing for one that never was changed, and for a search.
+    fn of(at: file_explorer.browser.Spot) -> Option<View>
+    /// How a place without a view of its own is shown.
+    fn usual() -> View
+    fn keep(at: file_explorer.browser.Spot, view: View)
+    fn set_usual(view: View)
+    /// Files have other paths now, or are gone. Whoever hears `file_explorer.browser.Event.Finished` passes it on once.
+    fn moved(by: file_explorer.browser.Outcome)
+    /// What happened since the last call. Call it once a turn: changes are written then.
+    fn take() -> Vec<News>
+}
+@derive(Copy, Eq, Show) pub enum News {
+    /// What was kept before is known now, so every open place may have another view.
+    Loaded
+    /// The last changes are gone when the app quits.
+    NotSaved
+}

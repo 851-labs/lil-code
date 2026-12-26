@@ -1,0 +1,189 @@
+/// What a sample workspace shows, and its answers to messages.
+namespace chat.samples
+
+/// Other harnesses contribute titles to the sidebar. Load a conversation
+/// and its reply draft only after switching to its original account.
+fn SampleWorkspace.snapshot(
+    mut w: SampleWorkspace, active: chat.window.workspace.ConnectedState, window: chat.drafts.SavedWindow
+) -> chat.window.workspace.ConnectedState {
+    let state = active.clone()
+    let scope = scope_of(state)
+    state.threads.retain { t => t.owner is .None }
+    state.selected = window.selected.clone()
+    state.transcript = w.read(state.selected)
+    let can_reopen = w.displaced.get_view(scope) is .Some(waiting) && !waiting.is_empty()
+    state.notice = if can_reopen { "Reopen Saved Draft" } else { "" }
+    state.recovery = if can_reopen { .Some(.ReopenDraft) } else { .None }
+    for row in mut state.threads { row.head_turn_id = .Some(.new("${row.updated_at}")) }
+
+    let sources: Map<chat.ids.ThreadId, SampleScope> = Map.new()
+    for row in state.threads { sources.insert(row.id.clone(), scope.clone()) }
+    for other in w.saved.keys() {
+        if other == scope { continue }
+        let .Some(account) = state.accounts.find({ a => other.account == Option.Some(a.id.clone()) }) else { continue }
+        let .Some(page) = w.saved.get_cloned(other) else { continue }
+        for thread in page.state.threads {
+            sources.insert(thread.id.clone(), other.clone())
+            state.threads.push(title_row(thread, account))
+        }
+    }
+    state.threads.sort_by { a, b =>
+        if a.updated_at == b.updated_at { a.id.text.cmp(b.id.text) } else { b.updated_at.cmp(a.updated_at) }
+    }
+    let directory = w.directory(state, sources)
+    w.list(directory)
+    let waiting = state.threads.find_index({ t =>
+        state.selected == .Some(t.id.clone()) && t.status is .Approval { .. }
+    }) is .Some(_)
+    state.mode = if waiting {
+        .Open(.Turn { stop: false, decide: true })
+    } else if state.has_account() {
+        .Open(.Send)
+    } else {
+        .Open(.Nothing)
+    }
+    let archived = state.selected is .Some(open) && directory.entry(open) is .Some(entry) && entry.archived
+    state.directory = .Some(move directory)
+    if archived { state.show_archived_conversation() }
+    state
+}
+/// A conversation of another account, without its messages.
+priv fn title_row(
+    thread: chat.window.workspace.ConversationRow, account: chat.window.workspace.ConnectedAccount
+) -> chat.window.workspace.ConversationRow {
+    chat.window.workspace.ConversationRow {
+        id: thread.id.clone(), title: thread.title.clone(), model: thread.model.clone(), owner: .Some(account.clone())
+        age: thread.age.clone()
+        input: chat.drafts.Input { worktree: thread.input.worktree }, updated_at: thread.updated_at
+        needs_review: thread.status is .Approval { .. }
+    }
+}
+/// Keeps the sections, names and archive that people changed in the last one.
+priv fn SampleWorkspace.directory(
+    w: SampleWorkspace, state: chat.window.workspace.ConnectedState, sources: Map<chat.ids.ThreadId, SampleScope>
+) -> chat.sidebar.Directory {
+    let entries: Vec<chat.sidebar.Entry> = []
+    for row in state.threads {
+        let source = sources.get_cloned(row.id) ?? scope_of(state)
+        let project = if state.projects.find({ p => source.project == Option.Some(p.id.clone()) }) is .Some(p) {
+            p.name.clone()
+        } else {
+            chat.window.NO_PROJECT
+        }
+        entries.push(chat.sidebar.Entry {
+            id: row.id.clone(), owner_id: "sample", host: chat.accounts.Host.Mac.name(), project_id: source.project.clone()
+            project
+            account_id: source.account.clone(), provider: if row.owner is .Some(o) {
+                o.provider.clone()
+            } else {
+                state.provider.clone()
+            }
+            title: row.title.clone(), updated_at: row.updated_at, busy: row.needs_review
+            worktree: row.input.worktree
+        })
+    }
+    let directory = chat.sidebar.Directory { device_id: "sample", reader_id: "sample", entries }
+    if w.lists.shown() is .Some(before) {
+        directory.grouping = before.grouping
+        directory.pinned = before.pinned.clone()
+        directory.sections = before.sections.clone()
+        for entry in mut directory.entries {
+            if before.entry(entry.id) is .Some(old) {
+                entry.title = old.title.clone()
+                entry.archived = old.archived
+            }
+        }
+    }
+    directory
+}
+
+/// The conversations that take messages now.
+fn SampleWorkspace.talks(
+    mut w: SampleWorkspace, state: chat.window.workspace.ConnectedState
+) -> chat.sending.samples.SendingWorld {
+    let world = chat.sending.samples.SendingWorld.new(w.next_id("thread"))
+    for row in state.threads {
+        if row.owner is .None { world.list(row.id, row.head_turn_id, !(row.status is .Idle)) }
+    }
+    world
+}
+/// A finite sample turn, without starting a service.
+fn SampleWorkspace.took(
+    mut w: SampleWorkspace, parcel: chat.sending.Parcel, thread: chat.ids.ThreadId
+    mut state: chat.window.workspace.ConnectedState
+) {
+    let newest: u64 = 0
+    for t in state.threads { newest = std.num.max(newest, t.updated_at) }
+    let at = state.threads.find_index({ t => t.id == thread })
+    let known = if at is .Some(i) { state.threads.try_remove(i) } else {
+        Option<chat.window.workspace.ConversationRow>.None
+    }
+    let row = match parcel {
+        .Send(message) => w.answered(message, thread, known, state.project_path)
+        .Stop(_) => w.settled(known ?? return, "Stopped")
+    }
+    row.updated_at = newest + 1
+    // The front is always there.
+    state.threads.insert(0, row) ?? ()
+}
+/// What the turns of the sample wait for.
+fn waiting(state: chat.window.workspace.ConnectedState) -> chat.decisions.samples.DecisionsWorld {
+    let world = chat.decisions.samples.DecisionsWorld.new()
+    for row in state.threads {
+        match row.status.phase() {
+            .Waiting(approval) => world.ask(row.id, .Approval(approval))
+            .Asking(question) => world.ask(row.id, .Question(question))
+            .Idle | .Streaming | .Failed(_) => ()
+        }
+    }
+    world
+}
+/// The turn is over once the person has answered.
+fn SampleWorkspace.settle(
+    mut w: SampleWorkspace, thread: chat.ids.ThreadId, reply: chat.decisions.Reply
+    mut state: chat.window.workspace.ConnectedState
+) {
+    let words = match reply {
+        .Approval(d) => if d.allow { "Approved once" } else { "Declined" }
+        .Question { answers, .. } => if answers.is_empty() { "Question skipped" } else { "Answered" }
+    }
+    let i = state.threads.find_index({ t => t.id == thread }) ?? return
+    let row = state.threads.try_remove(i) ?? return
+    // The front is always there.
+    state.threads.insert(0, w.settled(row, words)) ?? ()
+}
+priv fn SampleWorkspace.answered(
+    mut w: SampleWorkspace, m: chat.sending.Message, thread: chat.ids.ThreadId
+    known: Option<chat.window.workspace.ConversationRow>, folder: str
+) -> chat.window.workspace.ConversationRow {
+    let row = known.clone() ?? chat.window.workspace.ConversationRow {
+        id: thread.clone(), title: wording.prefix(m.text, 56), model: "Default"
+        input: if m.to is .New(start) {
+            chat.drafts.Input { worktree: start.worktree is .Some(_), base: start.worktree.clone() ?? "HEAD" }
+        } else {
+            chat.drafts.Input {}
+        }
+    }
+    row.age = "Now"
+    let prompt = chat.conversation.Entry { id: w.next_id("prompt"), block: .Prompt(m.text.clone()) }
+    w.talks.add(row.id, prompt)
+    if m.access == chat.drafts.Access.Ask && !folder.is_empty() {
+        row.status = .Approval {
+            id: .Some(.new(w.next_id("approval"))), summary: "Run swift test", folder: folder.clone()
+            details: "swift test"
+        }
+    } else {
+        let words = "Sample message received in Pixelbook."
+        w.talks.add(row.id, chat.conversation.Entry { id: w.next_id("reply"), block: .Reply(words) })
+    }
+    row
+}
+priv fn SampleWorkspace.settled(
+    mut w: SampleWorkspace, row: chat.window.workspace.ConversationRow, notice: str
+) -> chat.window.workspace.ConversationRow {
+    let next = row.clone()
+    next.status = .Idle
+    let said = chat.conversation.Entry { id: w.next_id("notice"), block: .Status(notice.clone()) }
+    w.talks.add(next.id, said)
+    next
+}

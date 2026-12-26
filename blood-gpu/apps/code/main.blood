@@ -16,7 +16,7 @@ A small code editor. Without a folder it asks for one.
 
 shareable extern service Bell { fn wake() = "code_bell_ring" }
 /// The task that works on the disk rings here.
-layer Ringing: connection.link.Wake needs { Bell } { fn ring() { Bell.wake() } }
+layer Ringing: worker.Wake needs { Bell } { fn ring() { Bell.wake() } }
 
 pub fn main() -> u8 {
     provide {
@@ -32,7 +32,7 @@ pub fn main() -> u8 {
             return 0
         }
         if args.contains("--settings") {
-            replay.tools.print(model.settings.listing(entries()))
+            replay.tools.print(settings.listing(entries()))
             return 0
         }
         provide { interface_icons.Shapes } { interface_icons.use_everywhere() }
@@ -47,9 +47,9 @@ pub fn main() -> u8 {
             // They show a project that isn't on any disk.
             s.tools.album.begin()
             let held = std.sync.Mutex.new(sample_world())
-            let kept = std.sync.Mutex.new(model.settings.samples.SettingsWorld.new())
+            let kept = std.sync.Mutex.new(settings.samples.SettingsWorld.new())
             let r = ui.app.Runner.headless<WinId, Msg>(.Scale1x)
-            provide { model.project.samples.ProjectMock(held), model.settings.samples.SettingsMock(kept) } {
+            provide { code.project.samples.ProjectMock(held), settings.samples.SettingsMock(kept) } {
                 while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (bool, u64) {
                     turn(id, mut s, mut sh, mut w, t)
                 }) {}
@@ -66,31 +66,31 @@ pub fn main() -> u8 {
         defer replay.tools.close_unseen()
         let data = data_folder(args, home)
         s.data = std.sys.Fs.resolve(data) ?? data.clone()
-        let (line, way) = live.project.line()
-        let held = std.sync.Mutex.new(live.project.ProjectLink.new(line))
-        let (kept_line, kept_way) = live.settings.line()
-        let kept = std.sync.Mutex.new(live.settings.SettingsLink.new(kept_line))
-        for heard in live.settings.read_now(data) { s.hear_first(heard) }
+        let (line, way) = code.project.live.line()
+        let held = std.sync.Mutex.new(code.project.live.ProjectLink.new(line))
+        let (kept_line, kept_way) = settings.files.line()
+        let kept = std.sync.Mutex.new(settings.files.SettingsLink.new(kept_line))
+        for heard in settings.files.read_now(data) { s.hear_first(heard) }
         let r = if s.tools.unseen.on {
             ui.app.Runner.headless<WinId, Msg>(s.tools.unseen.scale)
         } else { ui.app.Runner.new<WinId, Msg>() }
         let unseen = s.tools.unseen.on
-        provide { std.tasks.PoolTasks, Bell, Ringing, live.project.Disk, disk.Calls } {
+        provide { std.tasks.PoolTasks, Bell, Ringing, code.project.live.Disk, disk.Calls } {
             scope {
                 let work = fork {
-                    if unseen { live.project.serve_unseen(way, data) } else { live.project.serve(way, data) }
+                    if unseen { code.project.live.serve_unseen(way, data) } else { code.project.live.serve(way, data) }
                 }
                 defer std.tasks.Task.cancel(move work)
-                let keeping = fork { live.settings.serve(kept_way, data) }
+                let keeping = fork { settings.files.serve(kept_way, data) }
                 defer std.tasks.Task.cancel(move keeping)
-                provide { live.project.Files(held), live.settings.Settings(kept) } {
+                provide { code.project.live.Files(held), settings.files.Settings(kept) } {
                     while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (bool, u64) {
                         s.tools.awaits = held.with { mut a => a.awaits() }
                         turn(id, mut s, mut sh, mut w, t)
                     }) {}
                     r.close()
                 }
-                let until = connection.link.clock_millis() + connection.link.LAST_SAVES_MS
+                let until = worker.clock_millis() + worker.LAST_SAVES_MS
                 if !held.with({ mut a => a.settle(until) }) || !kept.with({ mut a => a.settle(until) }) {
                     std.sys.Stdio.eprintln("code: the disk took too long, so the last change may not be saved")
                 }
@@ -105,15 +105,15 @@ pub fn main() -> u8 {
 }
 priv fn turn(id: WinId, mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
     needs {
-        model.project.Service, model.settings.Service, ui.WindowHost, ui.ProbeHost, replay.drive.Socket
+        code.project.Service, settings.Service, ui.WindowHost, ui.ProbeHost, replay.drive.Socket
         std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } {
-    let news = model.project.Service.take()
+    let news = code.project.Service.take()
     if !news.is_empty() {
         ui.dispatch_with(mut w, mut s, .Heard(move news), |s, mut v| draw_window(id, s, mut v), on)
         return (false, 0)
     }
-    let chosen = model.settings.Service.take()
+    let chosen = settings.Service.take()
     if !chosen.is_empty() {
         ui.dispatch_with(mut w, mut s, .Settings(move chosen), |s, mut v| draw_window(id, s, mut v), on)
         return (false, 0)

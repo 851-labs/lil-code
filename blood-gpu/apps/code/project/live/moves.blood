@@ -1,0 +1,102 @@
+/// Renaming, making and deleting in the open project. Nothing here ever takes the place of something else.
+namespace code.project.live
+
+/// The real path of something in the project. A link at the end stays itself, so that nobody moves what it leads to.
+fn Known.itself(
+    o: Known, root: str, path: str
+) -> str needs { std.sys.Fs } fails { code.project.Fault } {
+    o.must_be(root)?
+    place_at(root, path)?
+}
+/// Where something with this path is or would be. Its folder has to be there. The project's own folder has no place.
+priv fn place_at(root: str, path: str) -> str needs { std.sys.Fs } fails { code.project.Fault } {
+    if path.is_empty() || !code.project.is_inside(path) { fail code.project.Fault.Outside }
+    std.path.join(locate(root, code.project.folder_of(path))?, code.project.name_of(path))
+}
+priv fn inode_at(real: str) -> u64 needs { std.sys.Fs } fails { code.project.Fault } {
+    try { std.sys.Fs.stat(real)?.inode } catch { std.sys.IoError { kind, .. } => fail fault_of(kind) }
+}
+priv fn move_to(real: str, to: str) needs { disk.Calls } fails { code.project.Fault } {
+    let code = disk.rename(real, to)
+    if code != 0 { fail fault_of_code(code) }
+}
+
+fn Known.rename(
+    mut o: Known, root: str, from: str, to: str
+) needs { std.sys.Fs, disk.Calls } fails { code.project.Fault } {
+    let real = o.itself(root, from)?
+    move_to(real, place_at(root, to)?)?
+    o.follow(from, to)
+}
+
+/// Returns the outermost folder that wasn't there, or `path`.
+fn make_at(
+    root: str, path: str, what: code.project.New
+) -> str needs { std.sys.Fs } fails { code.project.Fault } {
+    if path.is_empty() || !code.project.is_inside(path) { fail code.project.Fault.Outside }
+    let made: Vec<str> = []
+    let top = ""
+    let done = try {
+        let folder = ""
+        let around = code.project.folder_of(path)
+        if !around.is_empty() {
+            for part in around.split("/") {
+                folder = code.project.join(folder, part)
+                let real = place_at(root, folder)?
+                match move (try std.sys.Fs.create_dir_mode(real, 0x1ff)) {
+                    .Ok(_) => {
+                        if top.is_empty() { top = folder.clone() }
+                        made.push(move real)
+                    }
+                    // It is there, or it is a file: then the next step can't be made in it.
+                    .Err(e) => if e.kind != .Exists { fail fault_of(e.kind) }
+                }
+            }
+        }
+        let real = place_at(root, path)?
+        try {
+            match what {
+                .Folder => std.sys.Fs.create_dir_mode(real, 0x1ff)?
+                .File => std.sys.Fs.close(
+                    std.sys.Fs.open_mode_os(std.path.OsPath.from_str(real), .CreateNew, 0x1b6)?
+                )?
+            }
+        } catch { std.sys.IoError { kind, .. } => fail fault_of(kind) }
+    }
+    if done is .Err(why) {
+        // Only empty ones go. In one that stays another program has put something by now.
+        while made.try_pop() is .Some(real) { let _ = try std.sys.Fs.remove(real) }
+        fail why
+    }
+    if top.is_empty() { path.clone() } else { top }
+}
+
+fn Known.trash(
+    mut o: Known, ticket: core.Ticket, root: str, path: str
+) needs { std.sys.Fs, disk.Trash } fails { code.project.Fault } {
+    let real = o.itself(root, path)?
+    let inode = inode_at(real)?
+    let place = match move disk.Trash.put(real, disk.Only {}) {
+        .Ok(place) => move place
+        .Err(code) => fail fault_of_code(code)
+    }
+    o.drop(path)
+    o.trashed.push(Trashed { ticket, path: path.clone(), place, inode })
+}
+fn Known.path_of(o: Known, trashed: core.Ticket) -> str {
+    for t in o.trashed { if t.ticket == trashed { return t.path.clone() } }
+    ""
+}
+/// Returns where it is again.
+fn Known.restore(
+    mut o: Known, root: str, trashed: core.Ticket
+) -> str needs { std.sys.Fs, disk.Calls } fails { code.project.Fault } {
+    o.must_be(root)?
+    let i = o.trashed.find_index({ t => t.ticket == trashed }) ?? fail code.project.Fault.Missing
+    let (path, place, inode) = (o.trashed[i].path.clone(), o.trashed[i].place.clone(), o.trashed[i].inode)
+    // After the Trash was emptied, another file can have this name in it.
+    if place.is_empty() || inode_at(place)? != inode { fail code.project.Fault.Missing }
+    move_to(place, place_at(root, path)?)?
+    o.trashed.retain({ t => t.ticket != trashed })
+    path
+}

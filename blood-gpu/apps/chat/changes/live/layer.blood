@@ -1,0 +1,71 @@
+/// The changes service on the app's connection. Use it like `chat.sidebar.live`: pass each update of the connection to
+/// `hear`, and run the `errands` after `follow`.
+namespace chat.changes.live
+
+/// The server saves the files of a turn once, so its ID says which they are.
+@derive(Eq) priv struct Saved { turn: chat.ids.TurnId, available: bool }
+
+pub struct ChangesLink {
+    priv followed: Vec<chat.ids.ThreadId> = []
+    /// What was heard last of each of them.
+    priv told: Map<chat.ids.ThreadId, Saved> = Map.new()
+    priv errands: Vec<chat.connection.link.Errand> = []
+    priv coming: Vec<chat.changes.Heard> = []
+}
+pub fn ChangesLink.new() -> ChangesLink { ChangesLink {} }
+
+/// What the connection has to do since the last call.
+pub fn ChangesLink.errands(mut c: ChangesLink) -> Vec<chat.connection.link.Errand> {
+    std.mem.replace(mut c.errands, [])
+}
+
+/// Takes in what the connection reported. Updates about other things change nothing here.
+pub fn ChangesLink.hear(mut c: ChangesLink, update: chat.connection.link.Update) {
+    let .Snapshot(w) = update else { return }
+    for id in c.followed {
+        let record = w.changes.get_view(id)
+        let saved: Option<Saved> = if record is .Some(r) {
+            .Some(Saved { turn: r.turn_id.clone(), available: r.available })
+        } else {
+            .None
+        }
+        if saved == c.told.get_cloned(id) { continue }
+        if saved is .Some(s) { c.told.insert(id.clone(), s) } else { let _ = c.told.remove(id) }
+        c.coming.push(chat.changes.Heard { thread: id.clone(), changes: changes_of(record) })
+    }
+}
+priv fn ChangesLink.follow(mut c: ChangesLink, threads: Vec<chat.ids.ThreadId>) {
+    if threads == c.followed { return }
+    c.followed = threads.clone()
+    c.told.retain { id, _ => threads.contains(id) }
+    c.coming.retain { h => threads.contains(h.thread) }
+    c.errands.push(.Review(threads.clone()))
+}
+
+/// Each file once, first those of the turn.
+priv fn changes_of(record: Option<view chat.connection.sync.PatchRecord>) -> chat.changes.Changes {
+    let .Some(p) = record else { return chat.changes.Changes.unavailable() }
+    if !p.available { return chat.changes.Changes.unavailable() }
+    let out = chat.changes.Changes { notice: if p.omitted { "Some changes omitted" } else { "" } }
+    let paths: Vec<str> = []
+    for f in p.files {
+        if paths.contains(f.path) { continue }
+        paths.push(f.path.clone())
+        let patch = if f.patch.is_empty() { "No patch · ${f.status}" } else { f.patch.clone() }
+        if f.truncated { patch.push("\n[Patch truncated]") }
+        out.files.push(chat.changes.FileChange { path: f.path.clone(), patch })
+    }
+    paths = []
+    for path in p.preexisting {
+        if paths.contains(path) { continue }
+        paths.push(path.clone())
+        let patch = "Present before this turn. No patch was saved."
+        out.files.push(chat.changes.FileChange { path: path.clone(), patch, preexisting: true })
+    }
+    out
+}
+
+pub layer ChangesLayer(held: view Mutex<ChangesLink>): chat.changes.Service {
+    fn follow(threads: Vec<chat.ids.ThreadId>) { held.with { mut c => c.follow(threads) } }
+    fn take() -> Vec<chat.changes.Heard> { held.with { mut c => std.mem.replace(mut c.coming, []) } }
+}

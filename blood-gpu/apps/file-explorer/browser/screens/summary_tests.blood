@@ -1,0 +1,67 @@
+/// Get Info for many files at once.
+namespace file_explorer.browser.screens
+
+priv const SUMMED: str = "/Home/sam"
+
+/// Lets it hear everything after `work`, if there is some.
+priv fn hear_all(
+    mut s: Summary, mut world: file_explorer.browser.samples.BrowserWorld, begins: bool
+    work: Option<file_explorer.browser.Work>
+) {
+    let held = std.sync.Mutex.new(std.mem.replace(mut world, file_explorer.browser.samples.BrowserWorld.new("/")))
+    provide {
+        file_explorer.browser.samples.MockFolders(held), file_explorer.browser.samples.MockJobs(held)
+        file_explorer.browser.samples.MockNews(held)
+    } {
+        if begins { s.start() }
+        if work is .Some(w) { let _ = file_explorer.browser.Jobs.begin(w.clone()) }
+        loop {
+            let news = file_explorer.browser.News.take()
+            if news.is_empty() { break }
+            for h in news { s.hear(h) }
+        }
+    }
+    world = std.sync.Mutex.into_inner(move held)
+}
+priv fn known(world: file_explorer.browser.samples.BrowserWorld, paths: Vec<str>) -> Vec<file_explorer.browser.Item> {
+    let out: Vec<file_explorer.browser.Item> = []
+    for path in paths { if world.item("$SUMMED/$path") is .Some(it) { out.push(it.clone()) } }
+    out
+}
+priv fn value(s: Summary, term: str) -> str {
+    for f in s.facts() { if f.term == term { return f.value.clone() } }
+    ""
+}
+
+test "many files are counted by kind and weighed together, each once" {
+    let world = file_explorer.browser.samples.BrowserWorld.sample()
+    // The second lies in the first.
+    let s = Summary.of(known(world, ["Documents/Taxes", "Documents/Taxes/2025.pdf", "Pictures/Cat.jpg"]))
+    hear_all(mut s, mut world, true, .None)
+    let taxes = Summary.of(known(world, ["Documents/Taxes"]))
+    hear_all(mut taxes, mut world, true, .None)
+    assert !s.is_waiting() && value(s, "Kind") == "2 documents, 1 folder"
+    assert s.totals.size == taxes.totals.size + 3_840_000 && s.totals.unknown == 0
+    assert value(s, "Where") == ""
+}
+test "it follows its files, and forgets those that are gone" {
+    let world = file_explorer.browser.samples.BrowserWorld.sample()
+    let s = Summary.of(known(world, ["Documents/Taxes", "Documents/Lease.pdf"]))
+    hear_all(mut s, mut world, true, .None)
+    let before = s.totals.size
+    assert value(s, "Where") == "Macintosh HD ▸ Home ▸ sam ▸ Documents"
+    hear_all(mut s, mut world, false, .Some(.Rename([("$SUMMED/Documents", "Papers")])))
+    assert s.paths() == ["$SUMMED/Papers/Taxes", "$SUMMED/Papers/Lease.pdf"] && s.totals.size == before
+    // What leaves a folder makes it lighter.
+    hear_all(mut s, mut world, false, .Some(.Trash(["$SUMMED/Papers/Taxes/2025.pdf"])))
+    assert s.totals.size < before && !s.is_waiting()
+    let none: Vec<file_explorer.browser.Change> = [file_explorer.browser.Change { from: "$SUMMED/Papers/Lease.pdf", to: "" }]
+    let held = std.sync.Mutex.new(move world)
+    provide { file_explorer.browser.samples.MockFolders(held) } {
+        s.hear(file_explorer.browser.Heard {
+            ticket: .None, event: .Finished(file_explorer.browser.Outcome { changes: none.clone() })
+        })
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert s.paths() == ["$SUMMED/Papers/Taxes"]
+}

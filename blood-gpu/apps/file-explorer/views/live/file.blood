@@ -1,0 +1,109 @@
+/// The file, and the one task that reads and writes it.
+namespace file_explorer.views.live
+
+const NAME: str = "Views.json"
+/// Many times what `file_explorer.views.MOST` places need.
+priv const LIMIT: u64 = 8_388_608
+
+@derive(std.Json) priv struct Saved { usual: Record, places: Vec<Record> }
+/// A view in plain words. What a file from before doesn't name has its usual value.
+@derive(std.Json) priv struct Record {
+    key: str
+    @std.Json(omit_empty: true) look: Option<str> = .None
+    @std.Json(omit_empty: true) always: Option<bool> = .None
+    @std.Json(omit_empty: true) by: Option<str> = .None
+    @std.Json(omit_empty: true) reversed: Option<bool> = .None
+    @std.Json(omit_empty: true) folders_first: Option<bool> = .None
+    /// Empty for no groups.
+    @std.Json(omit_empty: true) group: Option<str> = .None
+    @std.Json(omit_empty: true) size: Option<f64> = .None
+    @std.Json(omit_empty: true) gap: Option<f64> = .None
+    @std.Json(omit_empty: true) text: Option<f64> = .None
+    @std.Json(omit_empty: true) beside: Option<bool> = .None
+    @std.Json(omit_empty: true) notes: Option<bool> = .None
+    @std.Json(omit_empty: true) contents: Option<bool> = .None
+    @std.Json(omit_empty: true) columns: Option<Vec<str>> = .None
+    @std.Json(omit_empty: true) panel: Option<bool> = .None
+}
+
+priv fn look_word(l: file_explorer.views.Look) -> str {
+    match l { .Icons => "icons", .List => "list", .Columns => "columns", .Gallery => "gallery" }
+}
+priv fn look_of(word: str) -> Option<file_explorer.views.Look> {
+    for l in file_explorer.views.Look.values() { if look_word(l) == word { return .Some(l) } }
+    .None
+}
+priv fn by_word(b: file_explorer.browser.By) -> str {
+    match b {
+        .Name => "name", .Kind => "kind", .Opened => "opened", .Added => "added", .Modified => "modified"
+        .Created => "created", .Size => "size", .Tags => "tags"
+    }
+}
+priv fn by_of(word: str) -> Option<file_explorer.browser.By> {
+    for b in file_explorer.browser.By.values() { if by_word(b) == word { return .Some(b) } }
+    .None
+}
+
+priv fn record(key: str, v: file_explorer.views.View) -> Record {
+    let (o, i) = (v.order, v.icons)
+    Record {
+        key: key.clone(), look: .Some(look_word(v.look)), always: .Some(v.always), by: .Some(by_word(o.by))
+        reversed: .Some(o.reversed), folders_first: .Some(o.folders_first)
+        group: .Some(if o.group is .Some(b) { by_word(b) } else { "" }), size: .Some(i.size.to_f64())
+        gap: .Some(i.gap.to_f64()), text: .Some(i.text.to_f64()), beside: .Some(i.beside), notes: .Some(i.notes)
+        contents: .Some(i.contents), columns: .Some([by_word(b) for b in v.columns]), panel: .Some(v.panel)
+    }
+}
+priv fn number(n: Option<f64>, usual: f32) -> f32 { if n is .Some(n) { n.to_f32() } else { usual } }
+priv fn view_of(r: Record) -> file_explorer.views.View {
+    let usual = file_explorer.views.View {}
+    let columns = usual.columns.clone()
+    if r.columns is .Some(all) {
+        columns = []
+        for word in all { if by_of(word) is .Some(b) { columns.push(b) } }
+    }
+    file_explorer.views.View {
+        look: if r.look is .Some(word) { look_of(word) ?? usual.look } else { usual.look }
+        always: r.always ?? usual.always
+        order: file_explorer.browser.Order {
+            by: if r.by is .Some(word) { by_of(word) ?? usual.order.by } else { usual.order.by }
+            reversed: r.reversed ?? false, folders_first: r.folders_first ?? false
+            group: if r.group is .Some(word) { by_of(word) } else { .None }
+        }
+        icons: file_explorer.views.Icons {
+            size: number(r.size, usual.icons.size), gap: number(r.gap, usual.icons.gap)
+            text: number(r.text, usual.icons.text), beside: r.beside ?? usual.icons.beside
+            notes: r.notes ?? usual.icons.notes, contents: r.contents ?? usual.icons.contents
+        }
+        columns: move columns, panel: r.panel ?? usual.panel
+    }
+}
+
+/// Does jobs in their order until the line is closed. `folder` is the app's own.
+pub fn serve(
+    way: std.sync.Channel<worker.Far<Job, Answer>>, folder: str
+) needs { std.sys.Fs, worker.Wake } {
+    let far = way.recv() ?? return
+    while far.next() is .Some(job) {
+        match job {
+            .Load => far.post(load(folder))
+            .Save(kept) => far.post(save(folder, kept))
+            .Settle { round } => far.settle(round)
+        }
+    }
+    worker.Far.hang_up<Job, Answer>(move far)
+}
+priv fn load(folder: str) -> Answer needs { std.sys.Fs } {
+    let found = private_files.read(std.path.join(folder, NAME), LIMIT) ?? return .Unreadable
+    let .Some(text) = found else { return .Loaded(file_explorer.views.Kept {}) }
+    let saved = std.json.decode<Saved>(text) ?? return .Unreadable
+    .Loaded(file_explorer.views.Kept {
+        usual: view_of(saved.usual)
+        places: [file_explorer.views.Place { key: r.key.clone(), view: view_of(r) } for r in saved.places]
+    })
+}
+priv fn save(folder: str, kept: file_explorer.views.Kept) -> Answer needs { std.sys.Fs } {
+    let saved = Saved { usual: record("", kept.usual), places: [record(p.key, p.view) for p in kept.places] }
+    private_files.write(folder, NAME, std.json.encode(saved)) ?? return .NotSaved
+    .Saved
+}

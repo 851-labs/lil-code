@@ -1,0 +1,90 @@
+namespace chat.window
+
+test "an account that isn't connected can't send or fall back" {
+    let app = sample()
+    let _ = app.perform(.Write("review"))
+    let _ = app.perform(.Choose(.Host(.Mini)))
+    assert !app.available() && app.perform(.Send).is_empty()
+    assert app.selected is .None && app.draft().text == "review"
+    assert app.account() is .Some(a) && a.name == "Work"
+    let _ = app.perform(.Choose(.Account(.new("personal"))))
+    assert app.available() && app.draft().identity.model == "Balanced"
+    let _ = app.perform(.Choose(.Model("Fast")))
+    assert app.draft().identity.model == "Balanced"
+    let _ = app.perform(.Choose(.Model("Quick")))
+    let _ = app.perform(.Send)
+    let identity = app.draft().identity.clone()
+    let _ = app.perform(.Stop)
+    let _ = app.perform(.Choose(.Host(.Mac)))
+    let _ = app.perform(.Choose(.Account(.new("studio"))))
+    assert app.draft().identity == identity
+    assert identity.host == chat.accounts.Host.Mini && identity.model == "Quick"
+}
+
+test "a sample connection belongs to one host" {
+    let app = sample()
+    let _ = app.perform(.Choose(.Connection { account: .new("work"), host: .Mac, enabled: false }))
+    let _ = app.perform(.Choose(.Connection { account: .new("work"), host: .Mini, enabled: true }))
+    assert !app.available()
+    let _ = app.perform(.Choose(.Host(.Mini)))
+    assert app.available()
+    let _ = app.perform(.Choose(.New("lil-mux")))
+    assert !app.available()
+}
+
+test "a project's draft becomes a worktree conversation" {
+    let app = sample()
+    let _ = app.perform(.Write("add coverage"))
+    let _ = app.perform(.Access(.ReadOnly))
+    let _ = app.perform(.Location(.Worktree))
+    let _ = app.perform(.Choose(.New("lil-mux")))
+    assert app.draft() == chat.conversation.Draft {}
+    let _ = app.perform(.Write("other draft"))
+    let _ = app.perform(.Choose(.New("miso")))
+    assert app.draft().text == "add coverage" && app.draft().location == chat.conversation.Location.Worktree
+    let _ = app.perform(.Send)
+    assert app.current() is .Some(c) && c.title == "add coverage" && c.draft.text == ""
+    let _ = app.perform(.Location(.Local))
+    assert app.draft().location == chat.conversation.Location.Worktree
+    let _ = app.perform(.Stop)
+    let _ = app.perform(.Choose(.New("miso")))
+    assert app.draft() == chat.conversation.Draft {}
+    let _ = app.perform(.Choose(.New("lil-mux")))
+    assert app.draft().text == "other draft"
+}
+
+test "a worktree needs access to the project" {
+    let app = sample()
+    let _ = app.perform(.Write("add coverage"))
+    let _ = app.perform(.Location(.Worktree))
+    assert !app.can_send("add coverage") && app.perform(.Send).is_empty()
+    let _ = app.perform(.Access(.ReadOnly))
+    assert app.can_send("add coverage")
+    let _ = app.perform(.Access(.None))
+    assert app.draft().location == chat.conversation.Location.Local && app.draft().branch == "main"
+}
+
+test "only a draft that appears or disappears redraws the window" {
+    let app = sample()
+    assert app.perform(.Write("a")).len() == 1
+    assert app.perform(.Write("ab")).is_empty()
+    assert app.perform(.Write("")).len() == 1
+}
+
+test "moving the text to another project leaves its access behind" {
+    let app = sample()
+    let _ = app.perform(.Write("Plan"))
+    let _ = app.perform(.Access(.Ask))
+    let _ = app.perform(.Choose(.Project(.Some(.new("atlas")))))
+    assert app.project == "atlas" && app.draft() == chat.conversation.Draft { text: "Plan" }
+    let _ = app.perform(.Choose(.Project(.None)))
+    assert !app.has_project() && !app.can_choose_access()
+    assert app.perform(.Choose(.Project(.Some(.new("unknown"))))).is_empty()
+}
+
+test "whitespace is not a message, in any script" {
+    assert !wording.has_message(" \n\t\u{a0}\u{2003}")
+    assert wording.trimmed("\u{3000} é \n") == "é"
+    assert wording.cleaned("a\u{7}b", 10).is_none() && wording.cleaned("abc", 2).is_none()
+        && wording.cleaned("  ", 2).is_none()
+}

@@ -1,0 +1,2 @@
+/// Messages that aren't sent yet: what is kept of each, and when to save it.
+Package { name: "chat.drafts", caps: [], deps: [Dep { name: "chat.ids" }, Dep { name: "wording" }] }

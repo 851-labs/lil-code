@@ -1,0 +1,11 @@
+/// Conversations, drafts, the sidebar and the simulated client, without AppKit.
+Package {
+    name: "chat.window"
+    caps: []
+    deps: [
+        Dep { name: "chat.conversation" }
+        Dep { name: "chat.ids" }, Dep { name: "wording" }, Dep { name: "chat.accounts" }, Dep { name: "chat.sidebar" }
+        Dep { name: "chat.decisions" }, Dep { name: "chat.drafts" }, Dep { name: "chat.sending" }, Dep { name: "chat.places" }
+        Dep { name: "chat.changes" }
+    ]
+}

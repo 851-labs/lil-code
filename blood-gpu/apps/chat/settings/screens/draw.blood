@@ -1,0 +1,104 @@
+/// The window around the pages: the sidebar, the toolbar and the scrolling page.
+namespace chat.settings.screens
+
+priv const SIDE: f32 = 188.0
+priv const BAR: f32 = kit.TOOLBAR_HEIGHT
+
+/// Draws it in the open stack. `problem` is what became of the last change, see `chat.settings.Kept`.
+pub fn Settings.draw(
+    s: Settings, app: chat.window.App, chosen: chat.settings.Preferences, problem: str, p: kit.Palette, size: ui.Size
+    mut v: ui.View<Msg>
+) {
+    let (w, h) = (size.w, size.h)
+    let section = s.section()
+    let main = w - SIDE
+    v.stack(
+        "settings", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) },
+    ) { mut v =>
+        v.stack("side", ui.Box { w: .Fixed(SIDE), h: .Fill }) { mut v =>
+            v.material("material", .Sidebar, ui.CornerRadii { tl: s.corners, bl: s.corners })
+            v.scope("sections", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v =>
+                s.list.draw(p.on_pane(), mut v, SIDE, h)
+            }
+        }
+        v.row("edge", ui.Box { w: .Fixed(SIDE), h: .Fill, justify: .End }) { mut v =>
+            v.rect("line", ui.Box { w: .Fixed(0.5), h: .Fill, style: v.style(ui.Style { bg: .Some(p.separator) }) })
+        }
+        v.decorative()
+        let history = v.scope_id().child("bar").child("line").child("history")
+        v.stack("main", ui.Box { h: .Fill, pad: ui.Insets { left: SIDE } }) { mut v =>
+            v.rect("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.window) }) })
+            v.decorative()
+            // Every section has a scroll view of its own, so it starts at the top.
+            let key = "page ${section.name()}"
+            let id = v.scope_id().child(key)
+            kit.scroll.area(
+                mut v, key, p, ui.Box { h: .Fill }, kit.scroll.Spec { over_top: BAR, edge: .Opaque },
+            ) { mut v =>
+                let room = if v.scrollers_take_room { main - ui.engine.BAR_ZONE } else { main }
+                match section {
+                    .General => s.general(app, chosen, problem, p, room, mut v)
+                    .Accounts => v.stack("accounts", ui.Box { w: .Fixed(room), h: .Fixed(420.0) }) { mut v =>
+                        v.scope("view", |move m: chat.accounts.screens.Msg| -> Msg { .Accounts(move m) }) { mut v =>
+                            s.accounts.draw(app, p, room, mut v)
+                        }
+                    }
+                    .Shortcuts => shortcut_list(p, room, mut v)
+                }
+            }
+            v.describe_name(section.name())
+            let inside = v.focus_within(id)
+            if inside != s.inside { v.tell(.Keyboard(if inside { .Page } else { .Sections })) }
+            backdrop(
+                p, history,
+                kit.scroll.content(id).child(if section is .Accounts { "accounts" } else { "page" }), mut v,
+            )
+        }
+        v.stack("bar", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+            s.toolbar(p, mut v)
+        }
+    }
+}
+
+/// The toolbar over the page. It shows a hint of itself while the pointer is there, also on its buttons, until the
+/// page is scrolled and `kit.scroll` blurs it. What went under it can't be pressed or scrolled.
+priv fn backdrop(p: kit.Palette, history: ui.Id, page: ui.Id, mut v: ui.View<Msg>) {
+    let id = v.scope_id().child("backdrop")
+    let above: f32 = 0.0
+    if v.place_of(page) is .Some(top) && v.place_of(id) is .Some(bar) {
+        above = bar.rect.bottom() - top.rect.y
+    }
+    chat.chrome.hint(mut v, "backdrop", v.hover_within(history), above, p)
+}
+
+priv fn Settings.toolbar(s: Settings, p: kit.Palette, mut v: ui.View<Msg>) {
+    if s.lights { chat.chrome.lights(mut v, p) }
+    v.row("line", ui.Box {
+        h: .Fixed(BAR), gap: 10.0 + kit.CELL, align: .Center, pad: ui.Insets { left: SIDE + kit.SPACE_S, right: 20.0 }
+    }) { mut v =>
+        let names: [str; 2] = [
+            chat.shortcuts.Shortcut.Back.tip("Back"), chat.shortcuts.Shortcut.Forward.tip("Forward")
+        ]
+        kit.toolbar_history(
+            mut v, "history", "Settings history",
+            kit.History {
+                back: names[0].clone(), forward: names[1].clone(), can_back: s.can_go(-1)
+                can_forward: s.can_go(1)
+            },
+            p,
+        ) { by =>
+            .Go(by)
+        }
+        kit.group_tips(mut v, "history", s.tips, names) { move m => .Tip(move m) }
+        let title = chat.chrome.Line { text: .Title3, face: ui.FACE_SEMIBOLD, heading: 1 }
+        chat.chrome.line(mut v, "title", s.section().name(), title, p.label)
+    }
+}
+
+/// The tooltip that is due. Draw it at the end of the root of the Mac's window.
+pub fn Settings.draw_over(s: Settings, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("accounts tips", |move m: chat.accounts.screens.Msg| -> Msg { .Accounts(move m) }) { mut v =>
+        s.accounts.draw_over(p, mut v)
+    }
+    kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
+}

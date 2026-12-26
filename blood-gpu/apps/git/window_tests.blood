@@ -1,15 +1,17 @@
 /// The window as a person uses it, on the made-up repository.
 namespace git
 
-priv struct Page { inner: State, world: model.git.samples.GitWorld }
+priv struct Page { inner: State, world: git.repository.samples.GitWorld }
 impl ui.App<Msg> for Page {
     fn draw(s: Page, mut v: ui.View<Msg>) { draw_window(.Main, s.inner, mut v) }
     fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) {
-        let held = std.sync.Mutex.new(std.mem.replace(mut s.world, model.git.samples.GitWorld.new("/")))
+        let held = std.sync.Mutex.new(std.mem.replace(mut s.world, git.repository.samples.GitWorld.new("/")))
         provide {
-            model.git.samples.MockLook(held), model.git.samples.MockStage(held), model.git.samples.MockRecord(held)
-            model.git.samples.MockNames(held), model.git.samples.MockShelf(held), model.git.samples.MockLose(held)
-            model.git.samples.MockNews(held)
+            git.repository.samples.MockLook(held), git.repository.samples.MockStage(held),
+            git.repository.samples.MockRecord(held)
+            git.repository.samples.MockNames(held), git.repository.samples.MockShelf(held),
+            git.repository.samples.MockLose(held)
+            git.repository.samples.MockNews(held)
         } {
             let done = on(mut s.inner, msg.clone(), std.mem.replace(mut cmds, ui.Cmds.new<Msg>()))
             cmds = move done
@@ -18,7 +20,7 @@ impl ui.App<Msg> for Page {
     }
 }
 priv fn started() -> kit.testing.Desk<Page, Msg> {
-    let world = model.git.samples.harbor()
+    let world = git.repository.samples.harbor()
     let d = kit.testing.Desk.open(WIDE, HIGH, Page { inner: State.new(world.repo.root, world.now), world: move world })
     d.say(.Start)
     d.frames(6)
@@ -46,9 +48,9 @@ test "the list of keys has only what works in the panel with the keyboard, and a
 }
 test "no single letter works while the commands are open" {
     let d = started()
-    assert !d.page.inner.places().contains(client.git.IN_TEXT)
+    assert !d.page.inner.places().contains(git.repository.screens.IN_TEXT)
     press(mut d, .Commands)
-    assert d.page.inner.places() == [client.git.IN_TEXT]
+    assert d.page.inner.places() == [git.repository.screens.IN_TEXT]
 }
 test "a command that is chosen runs in the block" {
     let d = started()

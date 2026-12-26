@@ -1,0 +1,19 @@
+/// The files of this Mac for Miso Files. `ffi` lists folders, watches them and copies, each on threads of the system's
+/// own, so that a server that doesn't answer holds up only who asked for it.
+Package {
+    name: "file_explorer.browser.live"
+    caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "worker", caps: [.Clock] }, Dep { name: "private_files", caps: [.Fs] }
+        Dep { name: "core" }, Dep { name: "disk", allow_ffi: true, caps: [.Env, .Fs] }, Dep { name: "file_explorer.browser" }
+    ]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+    ffi: Ffi {
+        symbols: ["files_*"]
+        macos: Link {
+            c_sources: ["fence.m", "hold.m", "looks.m", "item.m", "facts.m", "work.m"]
+            c_flags: ["-std=c23", "-fobjc-arc"]
+            frameworks: ["AppKit", "CoreServices", "Foundation", "ImageIO", "UniformTypeIdentifiers"]
+        }
+    }
+}

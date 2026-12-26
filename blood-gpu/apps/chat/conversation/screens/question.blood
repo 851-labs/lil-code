@@ -1,0 +1,159 @@
+/// The form that answers what an agent asks. Closing it sends nothing.
+namespace chat.conversation.screens
+
+pub struct Form {
+    pub question: chat.decisions.Question
+    /// The option picked in each field. One past the last is the person's own words.
+    priv picks: Vec<Option<u64>> = []
+    priv words: Vec<ui.TextArea> = []
+}
+
+/// The room the fields have. They wrap in it, and the sheet is as tall as they come out.
+priv const FORM_W: f32 = 420.0
+/// The tallest the fields get before they scroll, and the least they keep in a low window.
+priv const FORM_MOST: f32 = 400.0
+priv const FORM_LEAST: f32 = 120.0
+/// What the window keeps for the rest of the sheet and the space around it.
+priv const FORM_REST: f32 = 190.0
+/// Three lines of the person's own words.
+priv const OWN_H: f32 = 54.0
+/// Where words start under the title of a radio button.
+priv const UNDER_RADIO: f32 = 20.0
+
+pub fn Form.new(question: chat.decisions.Question) -> Form {
+    let f = Form { question: question.clone() }
+    for field in question.fields {
+        f.picks.push(if field.options.is_empty() { .Some(0) } else { .None })
+        f.words.push(ui.TextArea {})
+    }
+    move f
+}
+/// One answer for each field, empty where there is none yet.
+pub fn Form.answers(f: Form) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..f.question.fields.len() {
+        let field = f.question.fields[i]
+        out.push(match f.picks[i] {
+            .Some(k) => if k < field.options.len() {
+                field.options[k].label.clone()
+            } else if field.allows_text {
+                wording.trimmed(f.words[i].text)
+            } else {
+                ""
+            }
+            .None => ""
+        })
+    }
+    move out
+}
+fn Form.is_complete(f: Form) -> bool { f.question.accepts(f.answers()) }
+fn Form.pick(mut f: Form, field: u64, option: u64) { f.picks[field] = .Some(option) }
+/// Typing picks the person's own words. True when Return sends the form.
+fn Form.type_in(mut f: Form, field: u64, move msg: ui.AreaMsg, mut cmds: ui.Cmds<ui.AreaMsg>) -> bool {
+    match f.words[field].on(move msg, mut cmds) {
+        .Edited => {
+            f.picks[field] = .Some(f.question.fields[field].options.len())
+            false
+        }
+        .Submit => true
+        .Nothing => false
+    }
+}
+
+/// Text that wraps, with `under` below it.
+priv fn say(mut v: ui.View<SheetMsg>, key: str, words: str, text: kit.Text, under: f32, ink: ui.Color) {
+    let look = ui.Style { font: text.font(), color: .Some(ink), pad: ui.Insets { bottom: under } }
+    v.text_box(key, words, .Fill, .Hug, v.style(look))
+}
+
+/// The control that gets the keyboard: the first option, or the editor where there are none.
+priv fn Form.first(f: Form) -> Vec<str> {
+    let typed = !f.question.fields.is_empty() && f.question.fields[0].options.is_empty()
+    let steps: [str] = if typed { ["own", "box", "area", "text"] } else { ["choices", "options", "touch"] }
+    let path: Vec<str> = ["form", "view", "content", "fields", "field 0"]
+    for step in steps { path.push(step.clone()) }
+    move path
+}
+
+fn Form.draw(f: Form, p: kit.Palette, mut v: ui.View<SheetMsg>, window_h: f32, stage: Stage) {
+    let one = f.question.fields.len() == 1
+    let title = if one { "Answer this question" } else { "Answer these questions" }
+    let sheet = Panel {
+        name: title.clone(), w: FORM_W + EDGE * 2.0, h: .Hug, stage, focus: f.first(), enter: .Accept
+    }
+    panel(p, mut v, move sheet) { mut v =>
+        v.col("head", ui.Box { h: .Hug, gap: 6.0, pad: HEAD_PAD }) { mut v =>
+            chat.chrome.line(mut v, "title", title, TITLE, p.label)
+            let info = "The answer is saved with the conversation. Don’t include passwords or keys."
+            chat.chrome.line(mut v, "info", info, chat.chrome.Line { text: .Subheadline }, p.label)
+        }
+        let most = std.num.clamp(window_h - FORM_REST, FORM_LEAST, FORM_MOST)
+        let spec = kit.scroll.Spec { pad: ui.Insets { left: EDGE } }
+        kit.scroll.area(mut v, "form", p, ui.Box { h: .Hug, max_h: most }, spec) { mut v =>
+            v.col("fields", ui.Box { w: .Fixed(FORM_W), h: .Hug, gap: 18.0 }) { mut v =>
+                for i in 0..f.question.fields.len() { f.draw_field(i, p, mut v) }
+            }
+        }
+        let pad = ui.Insets { left: EDGE, top: 32.0, right: EDGE, bottom: EDGE }
+        v.row("buttons", ui.Box { h: .Hug, gap: kit.SPACE_S, justify: .End, pad }) { mut v =>
+            kit.button(mut v, "Cancel", "Cancel", kit.Button { size: .Large }, p, .Close)
+            kit.button(mut v, "Skip", "Skip Question", kit.Button { size: .Large }, p, .Skip)
+            let use = kit.Use { enabled: f.is_complete() }
+            kit.button(mut v, "Accept", "Send Answer", kit.Button { role: .Primary, size: .Large, use }, p, .Accept)
+        }
+    }
+}
+
+priv fn Form.draw_field(f: Form, i: u64, p: kit.Palette, mut v: ui.View<SheetMsg>) {
+    let field = f.question.fields[i]
+    let n = field.options.len()
+    v.col("field $i", ui.Box { h: .Hug }) { mut v =>
+        if wording.has_message(field.header) {
+            say(mut v, "header", field.header, .Subheadline, kit.SPACE_XXS, p.secondary)
+        }
+        say(mut v, "text", field.text, .Body, 6.0, p.label)
+        if n > 0 {
+            let choices = [
+                kit.RadioChoice { label: o.label.clone(), about: o.description.clone() } for o in field.options
+            ]
+            if field.allows_text { choices.push(kit.RadioChoice { label: "Something else" }) }
+            let pad = ui.Insets { top: kit.SPACE_XXS, bottom: kit.SPACE_XS }
+            v.col("choices", ui.Box { h: .Hug, pad }) { mut v =>
+                // One past the last is none.
+                let picked = f.picks[i] ?? choices.len()
+                let look = kit.Labeled { max_w: FORM_W }
+                kit.explained_radios(mut v, "options", field.text, choices, picked, look, p) { option =>
+                    .Pick { field: i, option }
+                }
+            }
+        }
+        if field.allows_text { f.own_words(i, if n == 0 { 0.0 } else { UNDER_RADIO }, p, mut v) }
+    }
+}
+/// The editor for the person's own words, `inset` from the left. It scrolls inside its box.
+priv fn Form.own_words(f: Form, i: u64, inset: f32, p: kit.Palette, mut v: ui.View<SheetMsg>) {
+    let area = f.words[i]
+    let hint = "Type an answer"
+    let look = ui.AreaLook {
+        font: p.font(.Body), line_h: p.line(.Body), color: p.label, caret: p.accent, bar: p.ink(0.4)
+        selection: p.text_selection, behind: p.text_selection_quiet, front: p.key
+        label: f.question.fields[i].text.clone(), hint: hint.clone(), tabs_on: true
+    }
+    let inside = ui.Insets.xy(5.0, 3.0)
+    let flow = area.flow(look, FORM_W - inset - inside.left * 2.0, mut v)
+    let box = v.style(ui.Style {
+        radius: p.m.radii.control, bg: .Some(p.content), border_w: 1.0, border: .Some(p.separator)
+    })
+    v.col("own", ui.Box { h: .Hug, pad: ui.Insets { left: inset } }) { mut v =>
+        v.stack("box", ui.Box { h: .Fixed(OWN_H), pad: inside, style: box }) { mut v =>
+            if area.shown().is_empty() {
+                chat.chrome.line(mut v, "hint", hint, chat.chrome.Line {}, p.placeholder)
+                v.decorative()
+            }
+            v.scope("area", |move m: ui.AreaMsg| -> SheetMsg { .Words { field: i, msg: move m } }) { mut v =>
+                let h = OWN_H - inside.top * 2.0
+                area.draw("text", flow, look, h, h, mut v)
+            }
+        }
+    }
+}

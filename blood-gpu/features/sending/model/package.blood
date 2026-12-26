@@ -1,2 +1,0 @@
-/// Sending a message or stopping a turn, and the service that brings it to the server.
-Package { name: "model.sending", deps: [Dep { name: "core" }, Dep { name: "model.drafts" }] }

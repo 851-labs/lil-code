@@ -1,0 +1,5 @@
+namespace chat.connection.sync
+
+test "a reply without what is needed is unreadable" {
+    assert (try decode<chat.protocol.Thread>("{\"threadId\":\"t\"}")) is .Err(f) && f == .Unreadable
+}

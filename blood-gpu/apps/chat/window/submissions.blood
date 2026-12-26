@@ -1,0 +1,201 @@
+/// A connected window's requests. One at a time: a request lasts until its
+/// receipt, while its turn may go on in the workspace's snapshots.
+namespace chat.window
+
+struct Pending {
+    stage: PendingStage
+    parcel: chat.sending.Parcel
+    /// What an answer may clear. Only messages have one.
+    draft: Option<chat.drafts.SavedDraft> = .None
+    /// The conversation it was sent from.
+    thread: Option<chat.ids.ThreadId>
+    navigation: u64
+}
+@derive(Copy, Eq) enum PendingStage { Saving, Sending }
+
+/// Why a message stays here.
+@derive(Copy, Eq) enum Obstacle {
+    /// The window doesn't offer sending now, and shows that by itself.
+    NotOffered
+    /// The composer shows another access or place than the draft has.
+    Changed
+    /// An earlier attempt has no answer yet. Only a retry can go.
+    Unconfirmed
+    /// There is nothing left to retry.
+    NothingToRetry
+}
+fn Obstacle.notice(o: Obstacle) -> Option<chat.window.workspace.WindowNotice> {
+    let text = match o {
+        .NotOffered => return .None
+        .Changed => "The access for this message changed · Check it, then send again"
+        .Unconfirmed => "The last attempt wasn't confirmed · Retry it or change the message"
+        .NothingToRetry => "This message was changed · Send it as a new one"
+    }
+    .Some(chat.window.workspace.WindowNotice { text })
+}
+fn App.explain(mut app: App, o: Obstacle) -> Vec<Effect> {
+    let .Some(notice) = o.notice() else { return [] }
+    app.notice = .Some(move notice)
+    let effects: Vec<Effect> = [.Changed]
+    if o == Obstacle.Changed {
+        // What the composer shows is what the next press sends.
+        let _ = app.drafts.edit(app.draft().input(), app.selected, app.grant())
+        effects.append_move(keep(app.drafts.save_soon()))
+    }
+    effects
+}
+
+fn App.submit(mut app: App, move intent: TurnIntent, input: chat.conversation.Draft) -> Vec<Effect> {
+    let thread = app.selected.clone()
+    if app.busy() || app.drafts.value.selected != thread { return [] }
+    let retries = intent is .RetryPending
+    let p = match move intent {
+        .Stop => {
+            let .Some(open) = thread else { return [] }
+            Pending { stage: .Sending, parcel: .Stop(open.clone()), thread, navigation: app.navigation }
+        }
+        // Only a sample does these here.
+        .RetryFailed | .Respond { .. } => return []
+        .Send | .RetryPending => {
+            let draft = match app.message(thread, input, retries) {
+                .Ok(d) => d.clone()
+                .Err(o) => return app.explain(o)
+            }
+            let .Some(message) = app.addressed(draft, thread) else { return [] }
+            Pending {
+                stage: if app.drafts.persistent { .Saving } else { .Sending }
+                parcel: .Send(message), draft: .Some(draft), thread, navigation: app.navigation
+            }
+        }
+    }
+    app.notice = .None
+    app.pending = .Some(move p)
+    let effects: Vec<Effect> = [.Changed]
+    effects.append_move(app.send_pending())
+    effects
+}
+
+/// The draft as it goes out.
+priv fn App.addressed(
+    app: App, draft: chat.drafts.SavedDraft, thread: Option<chat.ids.ThreadId>
+) -> Option<chat.sending.Message> {
+    let request = draft.request.clone() ?? return .None
+    let to: chat.sending.Destination = if thread is .Some(open) {
+        .Reply { thread: open.clone(), head: request.head_turn_id.clone() }
+    } else {
+        .New(chat.sending.Start {
+            project: app.state.project_id.clone(), account: app.state.account_id.clone(), model: request.model.clone()
+            worktree: if draft.worktree { .Some(draft.base.clone()) } else { .None }
+        })
+    }
+    .Some(chat.sending.Message { id: request.id.clone(), text: draft.text.clone(), access: draft.access, to })
+}
+
+/// Whether the kept draft is what the person sees. A message that was never confirmed can only be retried.
+fn App.mismatch(app: App, input: chat.conversation.Draft, retries: bool) -> Option<Obstacle> {
+    let kept = app.drafts.input(app.selected)
+    if kept.request.is_some() != retries { return .Some(if retries { .NothingToRetry } else { .Unconfirmed }) }
+    if !kept.matches(input.input(), app.selected is .Some(_)) { return .Some(.Changed) }
+    .None
+}
+
+/// The draft with its request ID.
+priv fn App.message(
+    mut app: App, thread: Option<chat.ids.ThreadId>, input: chat.conversation.Draft, retries: bool
+) -> Result<chat.drafts.SavedDraft, Obstacle> {
+    if app.mismatch(input, retries) is .Some(o) { return .Err(o) }
+    let head: Option<chat.ids.TurnId> = if thread is .Some(open) && app.row(open) is .Some(row) {
+        row.head_turn_id.clone()
+    } else {
+        .None
+    }
+    match app.drafts.begin_submission(thread, app.state.initial_model, head) {
+        .Some(draft) => .Ok(draft.clone())
+        .None => .Err(.NotOffered)
+    }
+}
+
+/// Saves the draft first, so that a crash can't lose what was sent.
+priv fn App.send_pending(mut app: App) -> Vec<Effect> {
+    let .Some(p) = app.pending.clone() else { return [] }
+    if p.stage == PendingStage.Saving { return keep(app.drafts.save_request()) }
+    [.Post(p.parcel.clone())]
+}
+
+/// A save finished. The request that waited for it can go, or has to stay here.
+fn App.saved(mut app: App, ok: bool) -> Vec<Effect> {
+    let had_problem = app.drafts.problem
+    let has_request = app.drafts.saves_request()
+    let effects = keep(app.drafts.saved(ok))
+    // Drafts are saved while someone types. Only news about saving is worth drawing the window.
+    let changed = app.drafts.problem != had_problem
+    if app.pending.clone() is .Some(p) && p.stage == PendingStage.Saving && has_request {
+        if ok {
+            app.pending = .Some(Pending { stage: .Sending, ..p.clone() })
+            effects.append_move(app.send_pending())
+        } else {
+            app.pending = .None
+            changed = true
+        }
+    }
+    if changed { effects.push(.Changed) }
+    effects
+}
+
+/// The server answered. A window that went elsewhere since has let go of it.
+fn App.sent(mut app: App, heard: chat.sending.Heard) -> Vec<Effect> {
+    let outcome = app.sending.hear(heard) ?? return []
+    app.finish(outcome)
+}
+/// The owner can't post what the window handed over. It stays here.
+pub fn App.keep_back(mut app: App) -> Vec<Effect> { app.finish(.Refused(.Changed)) }
+
+priv fn App.finish(mut app: App, outcome: chat.sending.Outcome) -> Vec<Effect> {
+    let p = std.mem.replace(mut app.pending, .None) ?? return []
+    let effects = match outcome {
+        .Taken(thread) => app.accept(p, thread)
+        .Refused(why) => app.refuse(p, why)
+    }
+    effects.push(.Changed)
+    effects
+}
+
+priv fn App.accept(mut app: App, p: Pending, thread: chat.ids.ThreadId) -> Vec<Effect> {
+    if thread.is_empty() || (p.thread is .Some(id) && id != thread) { return app.refuse(p, .Changed) }
+    let cleared = p.draft is .Some(draft) && app.drafts.acknowledge(draft, p.thread)
+    app.project_window()
+    if !cleared { return [] }
+    let effects = keep(app.drafts.flush())
+    if p.navigation == app.navigation && !app.composing {
+        effects.push(.Send(.Go { thread: .Some(thread.clone()), home: .None }))
+    }
+    effects
+}
+
+priv fn App.refuse(mut app: App, p: Pending, why: chat.sending.Refusal) -> Vec<Effect> {
+    if p.draft is .Some(draft) {
+        if why == chat.sending.Refusal.StaleTurn { let _ = app.drafts.reject_stale(draft, p.thread) }
+        if why == chat.sending.Refusal.Invalid { app.drafts.withdraw(draft, p.thread) }
+        app.project_window()
+    }
+    // An unconfirmed message has its own notice, with a retry.
+    let unconfirmed = app.drafts.input(app.selected).request is .Some(_)
+    if why != chat.sending.Refusal.Unconfirmed || !unconfirmed { app.notice = .Some(notice_about(why)) }
+    if p.draft is .Some(_) { keep(app.drafts.flush()) } else { [] }
+}
+
+fn notice_about(why: chat.sending.Refusal) -> chat.window.workspace.WindowNotice {
+    let (text, action): (str, Option<chat.window.workspace.Recovery>) = match why {
+        .Invalid => ("Check the message length, access and branch before sending.", .None)
+        .StaleTurn => ("New messages arrived · Review the conversation before sending", .Some(.Refresh))
+        .Changed => ("The request changed · Refresh", .Some(.Refresh))
+        .Denied => ("Access denied · Check your account", .Some(.Setup))
+        .TrustRequired => ("Project changed · Add the folder again on New Thread", .None)
+        .Unsupported => ("This server needs an update · Review setup", .Some(.Setup))
+        .Conflict => ("The server state changed · Refresh", .Some(.Refresh))
+        .Configuration => ("The local server runs with other provider settings · Review setup", .Some(.Setup))
+        .Unavailable => ("The local server can’t take this now · Try again in a moment", .Some(.Refresh))
+        .Unconfirmed => ("Couldn’t confirm the result · Refresh", .Some(.Refresh))
+    }
+    chat.window.workspace.WindowNotice { text, action }
+}

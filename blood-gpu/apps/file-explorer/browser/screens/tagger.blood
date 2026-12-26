@@ -1,0 +1,134 @@
+/// The tag editor: a list of all tags under the button in the toolbar. Its search makes new ones. What was checked is
+/// one job once the list closes, so that one Undo takes it back.
+namespace file_explorer.browser.screens
+
+priv struct Tagged { path: str, old: Vec<file_explorer.browser.Tag>, now: Vec<file_explorer.browser.Tag> }
+
+pub struct Tagger {
+    priv box: kit.ComboBox = kit.ComboBox.new()
+    priv files: Vec<Tagged> = []
+    priv known: Vec<file_explorer.browser.Tag> = []
+}
+pub fn Tagger.new() -> Tagger { Tagger {} }
+fn Tagger.is_open(t: Tagger) -> bool { t.box.is_open() }
+
+/// The option for a tag with the name that was typed. Those of tags have a letter before their name.
+priv const NEW: str = "new"
+priv fn option_id(name: str) -> str { "t$name" }
+
+priv fn Tagger.know(mut t: Tagger, tag: file_explorer.browser.Tag) {
+    if !tag.name.is_empty() && !t.known.any({ k => k.name == tag.name }) { t.known.push(tag.clone()) }
+}
+/// How many of the files have it.
+priv fn Tagger.count(t: Tagger, name: str) -> u64 {
+    let n = 0
+    for f in t.files { if f.now.any({ tag => tag.name == name }) { n += 1 } }
+    n
+}
+/// The name in the search, if no tag has it. Capitals make no difference.
+priv fn Tagger.new_name(t: Tagger) -> Option<str> {
+    let typed = "${t.box.typed().trim()}"
+    let low = std.text.lower(typed)
+    if typed.is_empty() || t.known.any({ k => std.text.lower(k.name) == low }) { return .None }
+    .Some(typed)
+}
+fn Tagger.menu(t: Tagger, p: kit.Palette) -> kit.ComboMenu {
+    let options: Vec<kit.ComboOption> = []
+    let chosen: Vec<str> = []
+    for tag in t.known {
+        let n = t.count(tag.name)
+        let id = option_id(tag.name)
+        if n == t.files.len() { chosen.push(id.clone()) }
+        options.push(kit.ComboOption {
+            id: move id, title: tag.name.clone(), ink: .Some(tag_color(tag.color, p)), symbol: .CircleFill
+            detail: if n > 0 && n < t.files.len() { "$n of ${t.files.len()}" } else { "" }
+        })
+    }
+    if t.new_name() is .Some(name) {
+        options.push(kit.ComboOption { id: NEW.clone(), title: "New Tag “$name”", symbol: .Plus })
+    }
+    kit.ComboMenu { options: move options, chosen: .Some(move chosen) }
+}
+/// Every file gets it, or loses it if all have it.
+priv fn Tagger.toggle(mut t: Tagger, tag: file_explorer.browser.Tag) {
+    let all = t.count(tag.name) == t.files.len()
+    for i in 0..t.files.len() {
+        let has = t.files[i].now.any({ old => old.name == tag.name })
+        if all { t.files[i].now.retain { old => old.name != tag.name } } else if !has {
+            t.files[i].now.push(tag.clone())
+        }
+    }
+}
+
+/// Opens the list for these files, or closes it.
+fn State.edit_tags(mut s: State, chosen: Vec<str>, mut cmds: ui.Cmds<Msg>) needs { file_explorer.browser.Jobs } {
+    if !s.tagger.is_open() {
+        s.tagger = Tagger.new()
+        for at in s.places {
+            if at.look is .Tag(color) { s.tagger.know(file_explorer.browser.Tag { name: at.title.clone(), color }) }
+        }
+        if s.listing is .Some(l) { for i in l.items { for tag in i.tags { s.tagger.know(tag) } } }
+        for path in chosen {
+            let i = s.item(path) ?? continue
+            for tag in i.tags { s.tagger.know(tag) }
+            s.tagger.files.push(Tagged { path: path.clone(), old: i.tags.clone(), now: i.tags.clone() })
+        }
+        if s.tagger.files.is_empty() { return }
+    }
+    s.answer_tagger(.Pop { to: .Toggle(s.tags_id()), list: ui.Id.none() }, mut cmds)
+}
+fn State.answer_tagger(
+    mut s: State, move msg: kit.ComboMsg, mut cmds: ui.Cmds<Msg>
+) needs { file_explorer.browser.Jobs } {
+    let was_open = s.tagger.is_open()
+    // Colors are only for the eye.
+    let menu = s.tagger.menu(kit.palette(false))
+    if s.tagger.box.on(move msg, menu, mut cmds) is .Some(pick) {
+        if pick.id == NEW {
+            if s.tagger.new_name() is .Some(name) {
+                let tag = file_explorer.browser.Tag { name }
+                s.tagger.know(tag)
+                s.tagger.toggle(tag)
+            }
+        } else if s.tagger.known.find_index({ k => option_id(k.name) == pick.id }) is .Some(i) {
+            let tag = s.tagger.known[i].clone()
+            s.tagger.toggle(tag)
+        }
+    }
+    if !was_open || s.tagger.is_open() { return }
+    let files = std.mem.take(mut s.tagger.files)
+    let work = [(f.path.clone(), f.now.clone()) for f in files if f.now != f.old]
+    if work.is_empty() { return }
+    let title = "Tags of ${named([w.0.clone() for w in work])}"
+    s.begin(.Tag(move work), title, .Nothing)
+}
+
+/// Files were dropped on a tag of the side bar.
+fn State.add_tag(mut s: State, name: str, paths: Vec<str>) needs { file_explorer.browser.Jobs } {
+    let tag = file_explorer.browser.Tag { name: name.clone() }
+    for at in s.places {
+        if at.look is .Tag(color) && at.spot == .Tag(name.clone()) { tag.color = color }
+    }
+    let work: Vec<(str, Vec<file_explorer.browser.Tag>)> = []
+    for path in paths {
+        let i = s.item(path) ?? continue
+        if i.tags.any({ t => t.name == name }) { continue }
+        let tags = i.tags.clone()
+        tags.push(tag.clone())
+        work.push((path.clone(), move tags))
+    }
+    if work.is_empty() { return }
+    let title = "Tags of ${named([w.0.clone() for w in work])}"
+    s.begin(.Tag(move work), title, .Nothing)
+}
+
+/// What the list opens beside. It is there also without the toolbar.
+priv fn State.tags_id(s: State) -> ui.Id { s.box.child("files").child("at").child("tags place").child("at") }
+fn draw_tags_place(at: ui.Rect, mut v: ui.View<Msg>) { kit.place(mut v, "tags place", at) { mut _v => } }
+
+/// Draws the list over everything else. Nothing while it is closed.
+fn Tagger.draw(t: Tagger, p: kit.Palette, mut v: ui.View<Msg>) {
+    // Its button is in the bar, so that is no edge for the list.
+    let look = kit.Combo { prompt: "Search or add tags…", top: 0.0 }
+    kit.combo_menu(mut v, "tagger", t.box, t.menu(p), look, p) { move m => .Tagger(move m) }
+}

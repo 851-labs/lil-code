@@ -1,0 +1,11 @@
+/// The accounts in Settings, and the form that adds one.
+Package {
+    name: "chat.accounts.screens"
+    caps: []
+    deps: [
+        Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }
+        Dep { name: "brand", allow_ffi: true }, Dep { name: "chat.ids" }
+        Dep { name: "chat.window" }, Dep { name: "chat.accounts" }, Dep { name: "chat.server" }
+        Dep { name: "chat.chrome", allow_ffi: true }, Dep { name: "chat.server.screens", allow_ffi: true }
+    ]
+}

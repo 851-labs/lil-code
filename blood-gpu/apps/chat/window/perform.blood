@@ -1,0 +1,248 @@
+/// The actions of a person at the window.
+namespace chat.window
+
+/// Whether an action waits until the workspace has checked the account or folder. Typing, saving and
+/// answers don't.
+priv fn Action.waits_for_unlock(action: Action) -> bool {
+    match action {
+        .Write(_) | .RetrySave | .Receive { .. } | .Decided(_) | .Sent(_) | .Placed(_) | .SaveDue { .. }
+        | .Saved { .. } => false
+        .Files(_) | .Choose(_) | .Location(_) | .Branch(_) | .Access(_) | .Send | .Stop | .RetryPending | .Retry(_)
+        | .Respond { .. } | .Answer { .. } => true
+    }
+}
+
+pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
+    if app.connected && app.state.locked() && action.waits_for_unlock() { return [] }
+    match move action {
+        .Receive { thread, run, event } => app.hear(thread, run, move event)
+        .Decided(heard) => app.decided(heard)
+        .Sent(heard) => app.sent(heard)
+        .Placed(heard) => app.placed(heard)
+        .SaveDue { revision } => keep(app.drafts.save_due(revision))
+        .Saved { ok } => app.saved(ok)
+        .Write(text) => app.write(text)
+        .RetrySave => if app.busy() || !app.drafts.problem { [] } else { keep(app.drafts.flush()) }
+        .Branch(value) => {
+            if !app.can_choose_location() || !app.branches().contains(value) { return [] }
+            app.set_draft(chat.conversation.Draft { branch: move value, ..app.draft().to_owned() })
+        }
+        .Location(value) => {
+            if !app.can_choose_location() { return [] }
+            app.set_draft(chat.conversation.Draft { location: value, ..app.draft().to_owned() })
+        }
+        .Files(files) => {
+            if !app.takes_files() { return [] }
+            app.set_draft(chat.conversation.Draft { files: move files, ..app.draft().to_owned() })
+        }
+        .Access(value) => {
+            if !app.can_choose_access() || !app.access_options().contains(value) { return [] }
+            let next = chat.conversation.Draft { access: value, ..app.draft().to_owned() }
+            if value == chat.drafts.Access.None && app.selected is .None {
+                next.location = .Local
+                next.branch = if app.connected { "HEAD" } else { "main" }
+            }
+            app.set_draft(move next)
+        }
+        .Send => match app.obstacle(app.draft().text) {
+            .None => app.start(.Send, app.draft().to_owned())
+            .Some(o) => app.explain(o)
+        }
+        .Stop => if app.can_stop() { app.start(.Stop, chat.conversation.Draft {}) } else { [] }
+        .RetryPending => {
+            let offered = app.connected && app.state.recovery == Option.Some(chat.window.workspace.Recovery.Retry)
+            if offered && !app.browsing() && app.permits(app.draft()) {
+                app.start(.RetryPending, app.draft().to_owned())
+            } else {
+                []
+            }
+        }
+        .Retry(id) => {
+            if app.selected != Option.Some(id.clone()) || !app.can_retry() { return [] }
+            let input: Option<chat.conversation.Draft> = if app.current() is .Some(c) {
+                c.submitted.clone()
+            } else {
+                .None
+            }
+            if input is .Some(input) { app.start(.RetryFailed, input.clone()) } else { [] }
+        }
+        .Respond { thread, approval, allow } => {
+            // The person agreed to what they saw. Anything else on screen now is another request.
+            if app.selected != Option.Some(thread.clone()) || !app.can_respond(allow)
+                || app.phase() != chat.conversation.Phase.Waiting(approval.clone()) {
+                return []
+            }
+            if !app.connected { return app.start(.Respond { approval, allow }, app.decision_input()) }
+            // The server offers nothing to answer.
+            if approval.server_id is .None { return [] }
+            app.decide(thread, .Approval(chat.decisions.Decision { approval, allow }))
+        }
+        .Answer { thread, question, answers } => {
+            if app.selected != Option.Some(thread.clone()) { return [] }
+            // It may have expired, or been answered elsewhere, while the person was typing.
+            if app.phase() != chat.conversation.Phase.Asking(question.clone()) {
+                app.notice = .Some(chat.window.workspace.WindowNotice { text: "That question already ended · Nothing was sent" })
+                return [.Changed]
+            }
+            if !app.can_answer() || !answers.is_empty() && !question.accepts(answers) { return [] }
+            app.decide(thread, .Question { question: question.id.clone(), answers })
+        }
+        .Choose(choice) => if app.connected { app.ask(move choice) } else { app.choose_in_sample(move choice) }
+    }
+}
+
+/// Hands an answer to the owner.
+priv fn App.decide(mut app: App, thread: chat.ids.ThreadId, move reply: chat.decisions.Reply) -> Vec<Effect> {
+    // The window is on its way to another conversation.
+    if app.drafts.value.selected != .Some(thread.clone()) { return [] }
+    app.notice = .None
+    [.Decide { thread: thread.clone(), reply }, .Changed]
+}
+priv fn App.decided(mut app: App, heard: chat.decisions.Heard) -> Vec<Effect> {
+    let outcome = app.decisions.hear(heard) ?? return []
+    if outcome is .Refused(why) { app.notice = .Some(notice_of(why)) }
+    [.Changed]
+}
+priv fn notice_of(why: chat.decisions.Refusal) -> chat.window.workspace.WindowNotice {
+    let refusal: chat.sending.Refusal = match why {
+        .Changed => .Changed
+        .Denied => .Denied
+        .Unsupported => .Unsupported
+        .Conflict => .Conflict
+        .Configuration => .Configuration
+        .Unavailable => .Unavailable
+        .Unconfirmed => .Unconfirmed
+    }
+    notice_about(refusal)
+}
+
+/// A decision belongs to the submitted turn, never to the next draft.
+priv fn App.decision_input(app: App) -> chat.conversation.Draft {
+    let submitted: Option<chat.conversation.Draft> = if app.current() is .Some(c) {
+        c.submitted.clone()
+    } else {
+        .None
+    }
+    let same_tool = chat.conversation.Draft { identity: app.draft().identity.clone() }
+    chat.conversation.Draft { text: "", ..submitted ?? same_tool }
+}
+
+/// Typing. The editor already shows it, so the rest of the window is drawn
+/// again only when the draft appears or disappears.
+priv fn App.write(mut app: App, text: str) -> Vec<Effect> {
+    let empty = app.draft().text.is_empty()
+    let sendable = wording.has_message(app.draft().text)
+    let effects = app.set_draft(chat.conversation.Draft { text: text.clone(), ..app.draft().to_owned() })
+    if empty == app.draft().text.is_empty() && sendable == wording.has_message(text) {
+        effects.retain { e => !(e is .Changed) }
+    }
+    effects
+}
+
+/// Replaces the open draft, if it may change at all.
+priv fn App.set_draft(mut app: App, move draft: chat.conversation.Draft) -> Vec<Effect> {
+    if app.browsing() { return [] }
+    let effects: Vec<Effect> = [.Changed]
+    if app.connected {
+        if app.state.locked() {
+            // While an account or folder is being checked, only the text can change.
+            if !app.state.accepts_draft_edits() { return [] }
+            draft = chat.conversation.Draft { text: draft.text.clone(), ..app.draft().to_owned() }
+            app.drafts.write(draft.text, app.selected)
+        } else {
+            match app.drafts.edit(draft.input(), app.selected, app.grant()) {
+                .Whole => ()
+                .TextOnly => {
+                    draft = chat.conversation.Draft { text: draft.text.clone(), ..app.draft().to_owned() }
+                }
+            }
+        }
+        effects.append_move(keep(app.drafts.save_soon()))
+    }
+    if app.current_index() is .Some(i) { app.threads[i].draft = move draft } else { app.fresh = move draft }
+    effects
+}
+
+/// Changes only this window's sample.
+priv fn App.choose_in_sample(mut app: App, move choice: Choice) -> Vec<Effect> {
+    match move choice {
+        .NewThread => app.open(.None, NO_PROJECT)
+        .New(name) => {
+            if !app.projects.contains(name) { return [] }
+            app.open(.None, name)
+        }
+        .Project(id) => {
+            let name = if id is .Some(project) { project.text.clone() } else { NO_PROJECT }
+            if app.selected is .Some(_) || name == app.project || !(id is .None || app.projects.contains(name)) {
+                return []
+            }
+            // The text moves along. Access and the checkout belong to the project it left.
+            let moving: Option<chat.conversation.Draft> = if app.fresh.text.is_empty() && app.fresh.files.is_empty() {
+                .None
+            } else {
+                .Some(std.mem.replace(mut app.fresh, chat.conversation.Draft {}))
+            }
+            app.open(.None, name)
+            if moving is .Some(draft) { 
+                // Files need a project.
+                let files: Vec<chat.conversation.Attachment> = if id is .None { [] } else { draft.files.clone() }
+                app.fresh = chat.conversation.Draft {
+                    text: draft.text.clone(), identity: draft.identity.clone(), files
+                }
+            }
+        }
+        .Select(id) => {
+            let .Some(i) = app.index(id) else { return [] }
+            app.open(.Some(id.clone()), app.threads[i].project.clone())
+            app.threads[i].unread = false
+        }
+        .Organize(change) => if !app.organize(change) { return [] }
+        .Connection { account, host, enabled } => {
+            let .Some(i) = app.accounts.find_index { a => a.id == account } else { return [] }
+            app.accounts[i].connected.retain { h => h != host }
+            if enabled { app.accounts[i].connected.push(host) }
+        }
+        .Host(host) => {
+            if app.selected is .Some(_) { return [] }
+            app.fresh.identity.host = host
+        }
+        .Account(id) => {
+            if app.selected is .Some(_) || app.fresh.identity.account_id == .Some(id.clone()) { return [] }
+            let .Some(i) = app.accounts.find_index { a => a.id == id } else { return [] }
+            let account = app.accounts[i].clone()
+            app.fresh.identity = chat.accounts.Identity {
+                account_id: .Some(id), provider: account.provider.clone(), host: app.fresh.identity.host
+                model: account.models[0].clone()
+            }
+        }
+        .Model(name) => {
+            if !(app.account() is .Some(a) && a.models.contains(name)) { return [] }
+            let draft = app.draft().to_owned()
+            draft.identity.model = move name
+            return app.set_draft(move draft)
+        }
+        // A sample has no workspace to add to, and its sidebar groups itself.
+        .AddProject | .AddAccount | .GroupBy(_) => return []
+    }
+    [.Changed]
+}
+
+/// Shows a conversation, or a new one, and swaps the project's fresh draft.
+priv fn App.open(mut app: App, id: Option<chat.ids.ThreadId>, project: str) {
+    if app.selected == id && app.project == project { return }
+    // A choice made before typing doesn't outlive the visit.
+    if !wording.has_message(app.draft().text) {
+        if app.current_index() is .Some(i) {
+            app.threads[i].draft.access = .None
+        } else {
+            app.fresh = chat.conversation.Draft {
+                text: app.fresh.text.clone(), identity: app.fresh.identity.clone(), files: app.fresh.files.clone()
+            }
+        }
+    }
+    app.selected = id.clone()
+    if app.project == project { return }
+    let next = app.sample.inactive.remove(project) ?? chat.conversation.Draft {}
+    app.sample.inactive.insert(app.project.clone(), std.mem.replace(mut app.fresh, move next))
+    app.project = project.clone()
+}

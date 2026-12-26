@@ -1,2 +1,0 @@
-/// The files that a conversation changed, and the service that finds them.
-Package { name: "model.changes", deps: [Dep { name: "core" }] }

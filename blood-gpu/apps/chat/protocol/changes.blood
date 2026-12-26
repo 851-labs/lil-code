@@ -1,0 +1,163 @@
+/// The stream of changes that follows a read. Changes that were saved together arrive one by one, and only the last
+/// has an ID. They count once all of them are there.
+///
+/// ```blood
+/// let stream = chat.protocol.Stream.after(workspace.cursor)
+/// match stream.hear(event.id, event.data) { … }    // for every event
+/// stream.reconnect()                               // follow `stream.resume` again
+/// ```
+namespace chat.protocol
+
+@derive(Eq) pub enum Change {
+    /// More of a message. The first piece creates it.
+    Text(TextPiece)
+    Entry { thread_id: chat.ids.ThreadId, entry: Entry }
+    Thread(Thread)
+    Turn(Turn)
+    /// What now waits in this turn, or nothing.
+    Approval { thread_id: chat.ids.ThreadId, turn_id: chat.ids.TurnId, approval: Option<Approval> }
+    Question { thread_id: chat.ids.ThreadId, turn_id: chat.ids.TurnId, question: Option<Question> }
+    Project { project: Project, position: u64 }
+    Account(Account)
+    Sidebar(Sidebar)
+    RemovedProject(chat.ids.ProjectId)
+    RemovedAccount(chat.ids.AccountId)
+    RemovedThread(chat.ids.ThreadId)
+    RemovedTurn(chat.ids.TurnId)
+    RemovedEntry(str)
+    /// Something that this build doesn't know.
+    Unknown
+}
+
+/// The conversation that this changes. A removal inside of one names only what is gone.
+pub fn Change.thread(c: Change) -> Option<chat.ids.ThreadId> {
+    match c {
+        .Text(piece) => .Some(piece.thread_id.clone())
+        .Thread(thread) => .Some(thread.thread_id.clone())
+        .Turn(turn) => .Some(turn.thread_id.clone())
+        .Entry { thread_id, .. } | .Approval { thread_id, .. } | .Question { thread_id, .. } => .Some(thread_id.clone())
+        .RemovedThread(id) => .Some(id.clone())
+        .Project { .. } | .Account(_) | .Sidebar(_) | .RemovedProject(_) | .RemovedAccount(_) | .RemovedTurn(_)
+        | .RemovedEntry(_) | .Unknown => .None
+    }
+}
+fn Change.changes_project(c: Change, id: chat.ids.ProjectId) -> bool {
+    c is .Project { project, .. } && project.project_id == id || c is .RemovedProject(gone) && gone == id
+}
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct TextPiece {
+    pub thread_id: chat.ids.ThreadId
+    pub turn_id: chat.ids.TurnId
+    pub entry_id: str
+    pub position: u64
+    /// Where it belongs in the message, in bytes.
+    pub offset: u64
+    pub text: str
+    pub phase: Option<str>
+}
+
+pub struct Stream {
+    /// The place after the last group that was complete.
+    pub resume: str
+    priv group: Vec<Change> = []
+    /// The place that the open group shares, or empty.
+    priv cursor: str = ""
+}
+pub fn Stream.after(cursor: str) -> Stream { Stream { resume: cursor.clone() } }
+
+@derive(Eq) pub enum Heard {
+    /// Nothing to do yet.
+    More
+    /// Apply these as one step.
+    Apply(Vec<Change>)
+    /// This place can't be followed any more. Read everything and start a new stream there.
+    ReadAgain
+}
+
+@derive(std.Json)
+priv struct ChangeHead { @std.Json(rename: "type") name: str, cursor: Option<str> }
+
+/// One event. `id` may still be the one of an earlier event, as event streams have it.
+pub fn Stream.hear(mut s: Stream, id: str, data: str) -> Heard {
+    let head = std.json.decode<ChangeHead>(data) ?? return s.give_up()
+    // A reset has no place.
+    let cursor = head.cursor.clone() ?? return s.give_up()
+    if cursor.is_empty() || !s.group.is_empty() && cursor != s.cursor { return s.give_up() }
+    let change = read_change(head.name, data) ?? return s.give_up()
+    s.cursor = cursor.clone()
+    s.group.push(change)
+    if id != cursor { return .More }
+    s.resume = cursor
+    s.cursor = ""
+    .Apply(std.mem.take(mut s.group))
+}
+priv fn Stream.give_up(mut s: Stream) -> Heard {
+    s.reconnect()
+    .ReadAgain
+}
+
+/// The connection dropped. The part of a group that was there comes again after `resume`.
+pub fn Stream.reconnect(mut s: Stream) {
+    s.group = []
+    s.cursor = ""
+}
+
+@derive(std.Json) priv struct EntryBody { entry: RawEntry }
+@derive(std.Json) priv struct ThreadBody { thread: Thread }
+@derive(std.Json) priv struct TurnBody { turn: Turn }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct ApprovalBody { thread_id: chat.ids.ThreadId, turn_id: chat.ids.TurnId, approval: Option<Approval> }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct WaitingBody { thread_id: chat.ids.ThreadId, turn_id: chat.ids.TurnId, question: Option<Question> }
+@derive(std.Json) priv struct ProjectBody { project: Project, position: u64 }
+@derive(std.Json) priv struct AccountBody { account: Account }
+@derive(std.Json) priv struct SidebarBody { sidebar: Sidebar }
+@derive(std.Json) priv struct RemovedBody { kind: str, id: str }
+
+/// Nothing when a change of a known type can't be read. Skipping it would leave something old on screen.
+priv fn read_change(name: str, data: str) -> Option<Change> {
+    match name {
+        "text" => .Some(.Text(std.json.decode<TextPiece>(data) ?? return .None))
+        "entry" => {
+            let body = std.json.decode<EntryBody>(data) ?? return .None
+            let entry = body.entry.read() ?? return .None
+            .Some(.Entry { thread_id: entry.thread_id.clone(), entry })
+        }
+        "thread" => .Some(.Thread((std.json.decode<ThreadBody>(data) ?? return .None).thread.clone()))
+        "turn" => .Some(.Turn((std.json.decode<TurnBody>(data) ?? return .None).turn.clone()))
+        "approval" => {
+            let b = std.json.decode<ApprovalBody>(data) ?? return .None
+            .Some(.Approval {
+                thread_id: b.thread_id.clone(), turn_id: b.turn_id.clone(), approval: b.approval.clone()
+            })
+        }
+        "question" => {
+            let b = std.json.decode<WaitingBody>(data) ?? return .None
+            .Some(.Question {
+                thread_id: b.thread_id.clone(), turn_id: b.turn_id.clone(), question: b.question.clone()
+            })
+        }
+        "project" => {
+            let b = std.json.decode<ProjectBody>(data) ?? return .None
+            .Some(.Project { project: b.project.clone(), position: b.position })
+        }
+        "account" => .Some(.Account((std.json.decode<AccountBody>(data) ?? return .None).account.clone()))
+        "sidebar" => .Some(.Sidebar((std.json.decode<SidebarBody>(data) ?? return .None).sidebar.clone()))
+        "removed" => {
+            let b = std.json.decode<RemovedBody>(data) ?? return .None
+            .Some(match b.kind {
+                "project" => .RemovedProject(.new(b.id))
+                "account" => .RemovedAccount(.new(b.id))
+                "thread" => .RemovedThread(.new(b.id))
+                "turn" => .RemovedTurn(.new(b.id))
+                "entry" => .RemovedEntry(b.id.clone())
+                _ => .Unknown
+            })
+        }
+        _ => .Some(.Unknown)
+    }
+}

@@ -1,0 +1,23 @@
+namespace chat.settings.samples
+
+/// An owner of preferences for a gallery or a test, with the mock behind it.
+pub struct Keeper { pub kept: chat.settings.Kept, pub world: settings.samples.SettingsWorld }
+pub fn Keeper.new() -> Keeper {
+    let held = std.sync.Mutex.new(settings.samples.SettingsWorld.new())
+    let kept = provide { settings.samples.SettingsMock(held) } {
+        let kept = chat.settings.Kept.load()
+        for heard in settings.Service.take() { let _ = kept.hear(heard) }
+        kept
+    }
+    Keeper { kept, world: std.sync.Mutex.into_inner(move held) }
+}
+/// Returns what holds then.
+pub fn Keeper.save(mut k: Keeper, to: chat.settings.Preferences) -> chat.settings.Preferences {
+    let held = std.sync.Mutex.new(std.mem.replace(mut k.world, .new()))
+    provide { settings.samples.SettingsMock(held) } {
+        k.kept.save(to)
+        for heard in settings.Service.take() { let _ = k.kept.hear(heard) }
+    }
+    k.world = std.sync.Mutex.into_inner(move held)
+    k.kept.now()
+}

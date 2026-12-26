@@ -11,7 +11,7 @@ pub fn story() -> pixelbook.Story {
 }
 
 pub enum Msg {
-    View(client.transcript.Msg)
+    View(chat.conversation.screens.Msg)
     Begin
     /// The reply has this many words now.
     Word(u64)
@@ -19,27 +19,27 @@ pub enum Msg {
     Listen
 }
 
-pub struct State { variant: u64, thread: model.conversation.Conversation, view: client.transcript.State }
+pub struct State { variant: u64, thread: chat.conversation.Conversation, view: chat.conversation.screens.State }
 
 const REPLY: str = "Remember the first visible message and its distance from the top of the window. When the sidebar opens, remeasure the visible messages and restore that distance. Keep following new replies if the reader is at the bottom."
 priv const WORD_MS: i64 = 135
 const SECOND: u64 = 1_000_000_000
 
 pub fn start(variant: u64) -> State {
-    let thread = model.samples.MockClient {}.history[0].clone()
+    let thread = chat.window.samples.MockClient {}.history[0].clone()
     if variant == 1 {
-        thread.entries = model.conversation.entries([.Prompt("How do we preserve the reading position?"), .Reply("")])
+        thread.entries = chat.conversation.entries([.Prompt("How do we preserve the reading position?"), .Reply("")])
         thread.phase = .Streaming
     }
-    if variant == 2 { thread.entries = model.conversation.entries(long_history()) }
-    let s = State { variant, thread, view: client.transcript.State.of(thread, "Mock agent", 0) }
+    if variant == 2 { thread.entries = chat.conversation.entries(long_history()) }
+    let s = State { variant, thread, view: chat.conversation.screens.State.of(thread, "Mock agent", 0) }
     // At either end, the wheel goes on to the page.
     s.view.view.embedded = true
     move s
 }
 
-priv fn long_history() -> Vec<model.conversation.Block> {
-    let all: Vec<model.conversation.Block> = []
+priv fn long_history() -> Vec<chat.conversation.Block> {
+    let all: Vec<chat.conversation.Block> = []
     for n in 1..101u64 {
         all.push(.Prompt("Check the results of run $n."))
         all.push(.Activity { summary: "Ran 14 tests", detail: "SidebarTests · 8 passed\nComposerTests · 6 passed" })
@@ -56,14 +56,14 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("transcript", |move m: client.transcript.Msg| -> Msg { .View(move m) }) { mut v =>
+    v.scope("transcript", |move m: chat.conversation.screens.Msg| -> Msg { .View(move m) }) { mut v =>
         s.view.draw(p, mut v, area.w, area.h)
     }
 }
 
 /// The tooltips, over the whole window.
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.scope("transcript", |move m: client.transcript.Msg| -> Msg { .View(move m) }) { mut v =>
+    v.scope("transcript", |move m: chat.conversation.screens.Msg| -> Msg { .View(move m) }) { mut v =>
         s.view.draw_over(p, mut v)
     }
 }
@@ -71,7 +71,7 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
         .View(m) => {
-            let out = c.scope(|move m: client.transcript.Msg| -> Msg { .View(move m) }) { mut c =>
+            let out = c.scope(|move m: chat.conversation.screens.Msg| -> Msg { .View(move m) }) { mut c =>
                 s.view.on(move m, mut c)
             }
             match move out {
@@ -89,7 +89,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
             if host.reads { c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) } else { s.view.view.hush() }
         }
         .Begin => {
-            s.thread.entries[0].turn = .Some(model.conversation.TurnRecord {
+            s.thread.entries[0].turn = .Some(chat.conversation.TurnRecord {
                 outcome: .Running, started: .Some(c.now() / SECOND)
             })
             c.after(std.time.millis(WORD_MS), .Word(1))

@@ -1,0 +1,136 @@
+/// The two tasks of accounts under a clock and a scheduler that the test owns. The same seed gives the same run.
+namespace chat.accounts.live
+
+/// A sign-in that nobody completes: it lasts until it is stopped, and then takes a while to end.
+layer PlayedBrowser(parting_ms: i64): Browser needs { std.tasks.Tasks } {
+    fn sign_in(l: Login, files: chat.connection.service.LocalFiles, stop: () -> bool) -> SignInEnd {
+        while !stop() { std.tasks.sleep(std.time.millis(100)) ?? return .Cancelled }
+        std.tasks.sleep(std.time.millis(parting_ms)) ?? ()
+        .Cancelled
+    }
+}
+priv bundle Rehearsed = { chat.connection.sync.Host, worker.Wake, Browser, std.tasks.Tasks }
+
+/// The app's ends of the line. A `Line` would need the native engine, whose clock is the real one.
+priv linear struct Ends {
+    setups: worker.Near<SetupNote, Heard>
+    sign_ins: worker.Near<SignInNote, Heard>
+}
+priv fn Ends.start(l: Ends, n: u64, provider: chat.accounts.LocalProvider) {
+    l.sign_ins.send(.Start { asker: .Form, ticket: .new(n), provider, program: .Some("/program") })
+}
+priv fn Ends.cancel(l: Ends, n: u64) { l.sign_ins.send(.Cancel { asker: .Form, ticket: .new(n) }) }
+priv fn Ends.take(l: Ends) -> Vec<Heard> {
+    let out = l.setups.take_if({ _ => true })
+    out.append_move(l.sign_ins.take_if({ _ => true }))
+    out
+}
+priv fn Ends.settle(mut l: Ends, until: u64) -> bool needs { std.sys.Clock } {
+    l.sign_ins.settle(until, { round => SignInNote.Settle { round } })
+}
+
+/// Runs `play` with a line that is served in the background, then cancels that task and closes the line.
+priv fn rehearse<T: std.Portable>(seed: u64, play: |mut Ends| -> T) -> T needs { Rehearsed } {
+    std.tasks.fiber_seed(seed)
+    let (setups, first) = worker.open_line<SetupNote, Heard>()
+    let (sign_ins, second) = worker.open_line<SignInNote, Heard>()
+    let near = Ends { setups: move setups, sign_ins: move sign_ins }
+    let ways = pack(move first, move second)
+    let played = scope {
+        let work = fork { serve(ways, chat.connection.link.config()) }
+        defer std.tasks.Task.cancel(move work)
+        play(mut near)
+    }
+    let Ends { setups: left, sign_ins: right } = move near
+    worker.Near.let_go<SetupNote, Heard>(move left)
+    worker.Near.let_go<SignInNote, Heard>(move right)
+    unpack(move ways)
+    played
+}
+/// The tickets of the sign-ins that ended, and whether each was cancelled.
+priv fn ended(l: Ends) -> Vec<(u64, bool)> {
+    let all: Vec<(u64, bool)> = []
+    for h in l.take() { if h.news is .SignIn(end) { all.push((h.ticket.number, end is .Cancelled)) } }
+    all
+}
+
+/// Cancels a sign-in that waits, then the one that runs. Returns the ones that ended, in that order.
+priv fn cancel_both(l: Ends) -> Vec<(u64, bool)> needs { std.tasks.Tasks } {
+    l.start(1, .Claude)
+    chat.connection.link.after(200)
+    l.start(2, .Codex)
+    l.cancel(2)
+    chat.connection.link.after(500)
+    l.cancel(1)
+    chat.connection.link.after(5000)
+    ended(l)
+}
+test "a cancelled sign-in answers once, whether it ran or waited" {
+    provide { chat.connection.link.Rehearsal } { provide { PlayedBrowser(0) } {
+        let all = rehearse<Vec<(u64, bool)>>(1) { l => cancel_both(l) }
+        assert all == [(2, true), (1, true)]
+    } }
+}
+
+priv const ASKED: u64 = 15
+/// Asks for programs and sign-ins in any order and cancels at random. Returns the tickets that were answered.
+priv fn ask_for_all(l: Ends, seed: u64) -> Vec<u64> needs { std.tasks.Tasks } {
+    let rng = std.rand.seeded(seed)
+    let answered: Vec<u64> = []
+    for n in 1..ASKED + 1 {
+        if rng.below(2) == 0 {
+            l.setups.send(SetupNote { asker: .Form, ticket: .new(n), job: .Detect(.Claude) })
+        } else {
+            l.start(n, .Claude)
+        }
+        // Whatever this is, it may have been answered, wait or run now.
+        l.cancel(rng.below(n) + 1)
+        chat.connection.link.after(rng.below(150).to_i64())
+        for h in l.take() { answered.push(h.ticket.number) }
+    }
+    for n in 1..ASKED + 1 { l.cancel(n) }
+    chat.connection.link.after(15_000)
+    for h in l.take() { answered.push(h.ticket.number) }
+    answered.sort()
+    answered
+}
+test "whatever is cancelled when, everything that was asked gets exactly one answer" (seed: u64) {
+    provide { chat.connection.link.Rehearsal } { provide { PlayedBrowser(0) } {
+        let answered = rehearse<Vec<u64>>(seed) { l => ask_for_all(l, seed) }
+        assert answered == [n for n in 1..ASKED + 1]
+    } }
+}
+
+/// Quits twice, each time with a sign-in that takes longer to end than the app waits. The first one
+/// has ended when the second call comes.
+priv fn quit_twice(mut l: Ends) -> (bool, bool, u64) needs { std.tasks.Tasks, std.sys.Clock } {
+    let limit = worker.LAST_SAVES_MS
+    l.start(1, .Claude)
+    chat.connection.link.after(200)
+    let first = l.settle(worker.clock_millis() + limit)
+    chat.connection.link.after(2000)
+    l.start(2, .Claude)
+    chat.connection.link.after(200)
+    let asked = worker.clock_millis()
+    let second = l.settle(asked + limit)
+    (first, second, worker.clock_millis() - asked)
+}
+test "an answer that came too late for one wait doesn’t end the next" (seed: u64) {
+    provide { chat.connection.link.Rehearsal } { provide { PlayedBrowser(3000) } {
+        let (first, second, waited) = rehearse<(bool, bool, u64)>(seed) { l => quit_twice(mut l) }
+        let limit = worker.LAST_SAVES_MS
+        assert !first && !second && waited >= limit && waited <= limit + 5
+    } }
+}
+
+test "quitting ends a sign-in" (seed: u64) {
+    provide { chat.connection.link.Rehearsal } { provide { PlayedBrowser(0) } {
+        let (settled, all) = rehearse<(bool, Vec<(u64, bool)>)>(seed) { l => {
+            l.start(1, .Claude)
+            chat.connection.link.after(200)
+            let done = l.settle(worker.clock_millis() + worker.LAST_SAVES_MS)
+            (done, ended(l))
+        } }
+        assert settled && all == [(1, true)]
+    } }
+}

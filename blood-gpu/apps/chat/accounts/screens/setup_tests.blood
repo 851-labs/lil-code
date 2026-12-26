@@ -1,0 +1,144 @@
+/// The setup form, driven with clicks. The tools and accounts are made up here.
+namespace chat.accounts.screens
+
+struct SetupPage {
+    s: Setup
+    did: chat.accounts.SetupOut = .Nothing
+    script: chat.accounts.samples.AccountsScript = chat.accounts.samples.AccountsScript.new()
+}
+impl ui.App<SetupMsg> for SetupPage {
+    fn draw(s: SetupPage, mut v: ui.View<SetupMsg>) {
+        v.stack("page", ui.Box { h: .Fill }) { mut v => s.s.draw(kit.palette(false), SETUP, mut v) }
+    }
+    fn on(mut s: SetupPage, msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>) {
+        let held = std.sync.Mutex.new(std.mem.replace(mut s.script, chat.accounts.samples.AccountsScript.new()))
+        let out = provide { chat.accounts.samples.AccountsTest(held) } { s.s.on(msg.clone(), mut cmds) }
+        s.script = std.sync.Mutex.into_inner(move held)
+        // The pointer's own messages come after the click and ask for nothing.
+        if !(out is .Nothing) { s.did = move out }
+    }
+}
+/// The service answers the last call.
+fn answer(mut d: kit.testing.Desk<SetupPage, SetupMsg>, move event: chat.accounts.Event) {
+    d.page.script.answer(move event)
+    let held = std.sync.Mutex.new(std.mem.replace(mut d.page.script, chat.accounts.samples.AccountsScript.new()))
+    provide { chat.accounts.samples.AccountsTest(held) } {
+        for heard in move chat.accounts.Service.take() { d.page.did = d.page.s.hear(move heard) }
+    }
+    d.page.script = std.sync.Mutex.into_inner(move held)
+    d.redraw()
+}
+fn asked(d: kit.testing.Desk<SetupPage, SetupMsg>) -> chat.accounts.samples.AccountsCall {
+    d.page.script.last_call() ?? .Survey
+}
+
+fn form(tools: [chat.accounts.LocalProvider]) -> kit.testing.Desk<SetupPage, SetupMsg> {
+    let found: Vec<chat.accounts.ToolPath> = [
+        chat.accounts.ToolPath { provider: p, path: "/Sample/bin/${p.id()}" } for p in tools
+    ]
+    kit.testing.Desk.open(
+        SETUP.w, SETUP.h, SetupPage { s: Setup.new(chat.accounts.AccountSetup.new(found, .None)) }
+    )
+}
+/// Presses a button, and forgets what the form asked for and said before.
+fn press(mut d: kit.testing.Desk<SetupPage, SetupMsg>, name: str) {
+    d.page.did = .Nothing
+    let _ = d.page.s.take_words()
+    d.click(name)
+}
+
+test "Connect asks the service, which can send the form to the sign-in page" {
+    let d = form([.Codex])
+    press(mut d, "Connect")
+    assert asked(d) is .Connect(_) && d.page.s.words.len() == 1
+    answer(mut d, .SignInRequired)
+    assert d.page.s.state.needs_sign_in()
+    press(mut d, "Sign in with ${d.page.s.state.subscription_name()} in your browser")
+    assert d.page.s.state.signing_in() && asked(d) is .SignIn(_)
+    // The button under the message now cancels.
+    press(mut d, "Cancel Sign-In")
+    assert asked(d) is .CancelSignIn
+    answer(mut d, .SignInEnded(.Cancelled))
+    assert d.shows("Retry")
+}
+
+test "the command can be copied, and another provider's command is a new one" {
+    let d = form([.Codex, .Claude])
+    assert d.page.s.command.value == "codex login"
+    press(mut d, "Connect")
+    answer(mut d, .SignInRequired)
+    press(mut d, "Copy codex login")
+    assert d.page.s.copied && d.page.s.take_words() == ["Command Copied"]
+    press(mut d, "Back")
+    assert !d.page.s.state.needs_sign_in()
+    d.say(.Do(.Provider(.Claude)))
+    assert d.page.s.command.value == "claude auth login --claudeai"
+    press(mut d, "Connect")
+    answer(mut d, .SignInRequired)
+    assert !d.page.s.copied
+}
+
+test "selecting in the command changes only the selection" {
+    let d = form([.Codex])
+    d.say(.Command(ui.FieldChange { operation: .Type, selection: ui.FieldSelection {}, text: "x" }))
+    assert d.page.s.command.value == "codex login"
+    d.say(.Command(ui.FieldChange { operation: .Select, selection: ui.FieldSelection { anchor: 0, caret: 5 } }))
+    assert d.page.s.command.selected() == "codex"
+}
+
+test "without a tool the guide takes the place of Connect" {
+    let d = form([])
+    press(mut d, "Open the official Codex installation guide in your browser")
+    assert d.page.did is .Guide(.Codex)
+    press(mut d, "Check again for Codex")
+    assert asked(d) is .FindTool(.Codex)
+}
+
+test "accounts with one name show their ids" {
+    let d = form([.Codex])
+    d.say(.Do(.ApiBilling))
+    press(mut d, "Load Accounts")
+    assert asked(d) is .LoadKeys(.Codex)
+    answer(mut d, .Keys([
+        chat.accounts.LocalKeyAccount { id: .new("a"), name: "Team" }
+        chat.accounts.LocalKeyAccount { id: .new("b"), name: "Team" }
+        chat.accounts.LocalKeyAccount { id: .new("c"), name: "Own" },
+    ]))
+    assert d.page.s.chosen_account() == "Choose an account"
+    d.say(.Do(.Account(.Some(.new("b")))))
+    assert d.page.s.chosen_account() == "Team (b)"
+    d.say(.Do(.Account(.Some(.new("c")))))
+    assert d.page.s.chosen_account() == "Own"
+    press(mut d, "Use this separately billed API account.")
+    assert d.page.s.state.api() is .Some(api) && api.allowed
+}
+
+test "Done closes it" {
+    let d = form([.Codex])
+    press(mut d, "Done")
+    assert d.page.did is .Dismiss
+}
+
+test "the path of a tool in a deep folder ends before the buttons" {
+    let path = "/Sample/Library/Application Support/Shared/Tools/Versions/Current/Contents/Resources/bin/codex"
+    let tools: Vec<chat.accounts.ToolPath> = [chat.accounts.ToolPath {
+        provider: chat.accounts.LocalProvider.Codex, path: path.clone()
+    }]
+    let page = SetupPage { s: Setup.new(chat.accounts.AccountSetup.new(tools, .None)) }
+    let d = kit.testing.Desk.open(SETUP.w, SETUP.h, move page)
+    let (title, check) = (d.place("Codex executable · Detected"), d.place("Check again for Codex"))
+    assert title.right() < check.x && !d.shows(path)
+    assert d.place("Choose Codex executable").right() <= SETUP.w - SIDE - INSET
+}
+
+test "a new key is asked for under the name that the service gave it, and shown nowhere" {
+    let d = form([.Codex])
+    d.say(.Do(.ApiBilling))
+    press(mut d, "Add Codex API Account…")
+    answer(mut d, .KeyNamed("Codex API 1"))
+    assert d.page.did == .AskForKey("Codex API 1")
+    d.say(.Do(.Key("inert-test-value")))
+    assert asked(d) == .SaveKey { name: "Codex API 1", key: "inert-test-value" }
+    answer(mut d, .Failed(chat.accounts.SetupError { message: "Couldn’t confirm the save." }))
+    assert d.shows("Couldn’t confirm the save.") && !d.shows("inert-test-value")
+}

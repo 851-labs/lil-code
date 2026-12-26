@@ -1,0 +1,67 @@
+/// The folder that everything here has to stay in. Nothing here works without a fence, and for now one is only made in
+/// the system's folders for temporary files.
+namespace git.repository.live
+
+pub struct Fence { priv root: str }
+pub struct Outside { pub path: str }
+
+/// By their real paths. The second has a folder for each person.
+priv const TEMPORARY: [str; 2] = ["/private/tmp/", "/private/var/folders/"]
+/// How far a repository may borrow objects from one that borrows them too.
+priv const BORROWED: u64 = 5
+priv const SMALL: u64 = 65_536
+
+pub fn Fence.around(folder: str) -> Fence needs { std.sys.Fs } fails { Outside } {
+    // Where the app was started from has no say.
+    if !folder.starts_with("/") { fail Outside { path: folder.clone() } }
+    let root = std.sys.Fs.resolve(folder) ?? fail Outside { path: folder.clone() }
+    let fits = TEMPORARY.any({ t => root.starts_with(t) && root.len() > t.len() })
+    if !fits || !is_folder(root) { fail Outside { path: root } }
+    Fence { root }
+}
+/// Whether something is in the folder, with all links followed. The folder that it is in has to be there.
+fn Fence.holds(f: Fence, path: str) -> bool needs { std.sys.Fs } {
+    let real = std.sys.Fs.resolve(path) ?? return false
+    real == f.root || real.starts_with("${f.root}/")
+}
+/// Git looks for a repository in the folders around, and has to stop there.
+fn Fence.ceiling(f: Fence) -> str { std.path.parent(f.root) ?? "/" }
+
+/// Whether a repository has all of itself in here: its files, what `.git` leads to when that is a file or a link, and
+/// where its objects are.
+fn Fence.check(f: Fence, p: Places) needs { std.sys.Fs } fails { Outside } {
+    for path in [p.root.clone(), p.git.clone(), p.common.clone()] { f.need(path)? }
+    for name in ["HEAD", "index", "logs", "refs"] { f.need_if_there("${p.git}/$name")? }
+    for name in ["HEAD", "config", "objects", "refs", "packed-refs", "logs", "info", "worktrees", "modules"] {
+        f.need_if_there("${p.common}/$name")?
+    }
+    f.check_objects("${p.common}/objects", 0)?
+}
+priv fn Fence.need(f: Fence, path: str) needs { std.sys.Fs } fails { Outside } {
+    if !f.holds(path) { fail Outside { path: path.clone() } }
+}
+priv fn Fence.need_if_there(f: Fence, path: str) needs { std.sys.Fs } fails { Outside } {
+    if (try std.sys.Fs.stat(path)) is .Err(e) && e.kind == .NotFound { return }
+    f.need(path)?
+}
+priv fn Fence.check_objects(f: Fence, objects: str, depth: u64) needs { std.sys.Fs } fails { Outside } {
+    f.need(objects)?
+    let list = "$objects/info/alternates"
+    f.need_if_there("$objects/info")?
+    f.need_if_there("$objects/pack")?
+    f.need_if_there(list)?
+    if (try std.sys.Fs.stat(list)) is .Err(e) && e.kind == .NotFound { return }
+    // What can't be read could lead anywhere.
+    if depth == BORROWED { fail Outside { path: list } }
+    let text = small_file(list) ?? fail Outside { path: list }
+    for line in text.lines() {
+        if line.is_empty() || line.starts_with("#") { continue }
+        f.check_objects(if line.starts_with("/") { line.clone() } else { "$objects/$line" }, depth + 1)?
+    }
+}
+fn is_folder(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.stat(path)) is .Ok(s) && s.kind is .Dir }
+/// Nothing if it isn't there, is no plain file, or is longer than such a file ever is.
+fn small_file(path: str) -> Option<str> needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, SMALL) ?? return .None
+    .Some(std.text.from_utf8_lossy(bytes))
+}

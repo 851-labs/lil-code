@@ -1,0 +1,224 @@
+/// The questions of `git.repository.Look`, each with what git is asked for it.
+namespace git.repository.live
+
+/// A diff that is longer than this isn't shown to its end.
+priv const LONGEST_PATCH: u64 = 4_194_304
+/// So many places where HEAD was.
+priv const STEPS: u64 = 1000
+
+/// The settings can have changed since the last time, and so can the place of the repository.
+fn Shop.status(mut s: Shop, goes_on: || -> bool) -> git.repository.Status
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    let .Some(o) = s.open else { fail fault(.NoRepository) }
+    let (repo, places) = (o.repo.clone(), o.places.clone())
+    if s.find(places.root, goes_on)? != places { fail fault(.NoRepository) }
+    let (env, settings) = s.learn(places, goes_on)?
+    let git_there = places.git.clone()
+    s.open = .Some(Opened { repo: move repo, places: move places, env: move env, settings: move settings })
+    let a = s.look([
+        "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--ignored=no", "--find-renames"
+        "--ignore-submodules=dirty", "--ahead-behind"
+    ], goes_on)?
+    if a.code != 0 { fail said(a) }
+    if a.cut { fail fault(.Git, "Too many files changed.") }
+    let out = git.repository.reading.status(a.out) ?? fail fault(.Git, "Git’s answer makes no sense.")
+    out.doing = doing(git_there)
+    s.fresh.clear()
+    s.was.clear()
+    for f in out.files {
+        if f.is_new { let _ = s.fresh.insert(f.path.clone()) }
+        if !f.was.is_empty() { s.was.insert(f.path.clone(), f.was.clone()) }
+    }
+    out
+}
+/// Git keeps files about what it is in the middle of.
+priv fn doing(git: str) -> git.repository.Doing needs { std.sys.Fs } {
+    for (folder, step, of) in [("rebase-merge", "msgnum", "end"), ("rebase-apply", "next", "last")] {
+        if is_there("$git/$folder") {
+            return .Rebasing { step: number_in("$git/$folder/$step"), of: number_in("$git/$folder/$of") }
+        }
+    }
+    if is_there("$git/MERGE_HEAD") { return .Merging }
+    if is_there("$git/CHERRY_PICK_HEAD") { return .Picking }
+    if is_there("$git/REVERT_HEAD") { return .Reverting }
+    if is_there("$git/BISECT_LOG") { .Bisecting } else { .Nothing }
+}
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.stat(path)) is .Ok(_) }
+priv fn number_in(path: str) -> u64 needs { std.sys.Fs } {
+    std.num.parse_u64((small_file(path) ?? return 0).trim()) ?? 0
+}
+
+fn Shop.refs(mut s: Shop, goes_on: || -> bool) -> git.repository.Refs
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    let format = "--format=${git.repository.reading.refs_format()}"
+    let a = s.look(["for-each-ref", format, "refs/heads", "refs/remotes", "refs/tags"], goes_on)?
+    if a.code != 0 { fail said(a) }
+    let .Some(o) = s.open else { fail fault(.NoRepository) }
+    git.repository.reading.refs(a.out, git.repository.reading.remotes(o.settings))
+}
+
+/// The words that name a tip, so that none of them can be an option or another kind of ref.
+priv fn tip_words(of: git.repository.Tip) -> Vec<str> fails { git.repository.Fault } {
+    let (start, name): (str, str) = match of {
+        .Head => return ["HEAD"]
+        .All => return ["--exclude=refs/stash", "--exclude=refs/notes/*", "--all"]
+        .At(id) => return [checked(id)?]
+        .Branch(name) => ("refs/heads/", name.clone()), .Remote(name) => ("refs/remotes/", name.clone())
+        .Tag(name) => ("refs/tags/", name.clone())
+    }
+    // A name from elsewhere can't be given as words, but its commit can.
+    if !git.repository.reading.is_exact(name) || !git.repository.is_ref_name(name) { fail fault(.Missing) }
+    ["$start$name"]
+}
+fn checked(id: git.repository.Oid) -> str fails { git.repository.Fault } {
+    let digits: [u8] = id.hex
+    let fits = digits.len() == 40 || digits.len() == 64
+    if !fits || digits.any({ b => !(b >= '0' && b <= '9' || b >= 'a' && b <= 'f') }) { fail fault(.Missing) }
+    id.hex.clone()
+}
+/// Whether HEAD leads to a commit. In a new repository it doesn't yet, and git takes a question about it for a mistake.
+priv fn Shop.has(mut s: Shop, name: str, goes_on: || -> bool) -> bool
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    s.look(["rev-parse", "--verify", "--quiet", name.clone()], goes_on)?.code == 0
+}
+
+fn Shop.log(mut s: Shop, of: git.repository.Tip, skip: u64, goes_on: || -> bool) -> git.repository.Event
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    let tip = tip_words(of)?
+    let words: Vec<str> = [
+        "log", "-z", "--topo-order", "--no-color", "--encoding=UTF-8", "--decorate=full", "--clear-decorations"
+        "--format=${git.repository.reading.LOG}", "--max-count=${git.repository.PAGE + 1}", "--skip=$skip"
+    ]
+    words.append_cloned(tip)
+    words.push("--")
+    let a = s.look(move words, goes_on)?
+    if a.code != 0 {
+        if of is .Head && !s.has("HEAD", goes_on)? { return .Log { commits: [], whole: true } }
+        fail if of is .Head | .All { said(a) } else { fault(.Missing) }
+    }
+    let commits = git.repository.reading.log(a.out)
+    let whole = commits.len() <= git.repository.PAGE
+    commits.truncate(git.repository.PAGE)
+    // In the same order the ones that no remote has are among the first of their kind.
+    let words: Vec<str> = ["rev-list", "--topo-order", "--max-count=${skip + git.repository.PAGE}"]
+    words.append_cloned(tip)
+    for one in ["--not", "--remotes", "--"] { words.push(one.clone()) }
+    let own = s.look(move words, goes_on)?
+    let here: Set<str> = Set.new()
+    for line in std.text.from_utf8_lossy(own.out).lines() { let _ = here.insert(line.clone()) }
+    for c in mut commits { c.is_local = here.contains(c.id.hex) }
+    .Log { commits, whole }
+}
+priv fn Shop.places(mut s: Shop, of: str, goes_on: || -> bool) -> Vec<u8>
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    if !s.has(of, goes_on)? { return [] }
+    let a = s.look([
+        "log", "-g", "-z", "--no-color", "--encoding=UTF-8", "--date=unix", "--format=${git.repository.reading.PLACES}"
+        "--max-count=$STEPS", of.clone(), "--"
+    ], goes_on)?
+    if a.code != 0 { fail said(a) }
+    a.out
+}
+fn Shop.steps(mut s: Shop, goes_on: || -> bool) -> Vec<git.repository.Step>
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    git.repository.reading.steps(s.places("HEAD", goes_on)?)
+}
+fn Shop.stashes(mut s: Shop, goes_on: || -> bool) -> Vec<git.repository.Stash>
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    git.repository.reading.stashes(s.places("refs/stash", goes_on)?)
+}
+fn Shop.alone(mut s: Shop, branch: git.repository.Branch, goes_on: || -> bool) -> u64
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    if !git.repository.is_ref_name(branch.name) { fail fault(.Missing) }
+    let a = s.look([
+        "rev-list", "--count", checked(branch.at)?, "--not", "--exclude=${branch.name}", "--branches", "--remotes"
+        "--tags", "--"
+    ], goes_on)?
+    if a.code != 0 { fail fault(.Missing) }
+    std.num.parse_u64(std.text.from_utf8_lossy(a.out).trim()) ?? fail fault(.Missing)
+}
+
+/// How a diff looks, whatever the settings say. Programs that show a file in another way stay out.
+priv fn diff_words(start: Vec<str>, how: git.repository.PatchHow) -> Vec<str> {
+    let out = start.clone()
+    for one in [
+        "--patch", "--no-ext-diff", "--no-textconv", "--no-color", "--no-color-moved", "--src-prefix=a/"
+        "--dst-prefix=b/", "--unified=${how.context}", "--inter-hunk-context=0", "--find-renames"
+        "--submodule=short", "--ignore-submodules=dirty", "--word-diff=none"
+    ] { out.push(one.clone()) }
+    if how.ignores_space { out.push("--ignore-all-space") }
+    out
+}
+fn Shop.patch(
+    mut s: Shop, of: git.repository.Sight, how: git.repository.PatchHow, goes_on: || -> bool
+) -> git.repository.Event
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    let words = match of {
+        .Unstaged(path) => {
+            if s.fresh.contains(path) { return s.new_file(path, how, goes_on)? }
+            with_path(diff_words(["diff"], how), [path.clone()])?
+        }
+        .Staged(path) => {
+            let paths: Vec<str> = [path.clone()]
+            // Git sees that a file has another name only when it looks at both.
+            if s.was.get_view(path) is .Some(was) { paths.push(was.to_owned()) }
+            with_path(diff_words(["diff", "--cached"], how), paths)?
+        }
+        .Commit(id) => {
+            let words = diff_words(["show", "--format=", "--diff-merges=first-parent"], how)
+            words.push(checked(id)?)
+            words.push("--")
+            words
+        }
+        .Stash(id) => return s.stash_patch(checked(id)?, how, goes_on)?
+    }
+    let a = s.look(move words, goes_on, LONGEST_PATCH)?
+    if a.code != 0 { fail if of is .Commit(_) | .Stash(_) { fault(.Missing) } else { said(a) } }
+    patch_of(a)
+}
+/// A stash is a commit whose first parent is where it was made. New files are in the third, if there were any.
+priv fn Shop.stash_patch(
+    mut s: Shop, id: str, how: git.repository.PatchHow, goes_on: || -> bool
+) -> git.repository.Event
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    let words = diff_words(["diff"], how)
+    for one in ["$id^1", id.clone(), "--"] { words.push(one.clone()) }
+    let a = s.look(move words, goes_on, LONGEST_PATCH)?
+    if a.code != 0 { fail fault(.Missing) }
+    if a.cut || !s.has("$id^3", goes_on)? { return patch_of(a) }
+    let words = diff_words(["show", "--format="], how)
+    for one in ["$id^3", "--"] { words.push(one.clone()) }
+    let fresh = s.look(move words, goes_on, LONGEST_PATCH)?
+    a.out.append_move(fresh.out)
+    a.cut = fresh.cut
+    patch_of(a)
+}
+/// Git has no version of it, so it is compared with nothing at all.
+priv fn Shop.new_file(mut s: Shop, path: str, how: git.repository.PatchHow, goes_on: || -> bool) -> git.repository.Event
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    // Another repository in this one.
+    if path.ends_with("/") { return .Patch { text: "", cut: false } }
+    let words = diff_words(["diff", "--no-index"], how)
+    // "-" would be the standard input.
+    for one in ["--", "/dev/null"] { words.push("$one") }
+    words.push(if path == "-" { "./-" } else { path.clone() })
+    let a = s.look(move words, goes_on, LONGEST_PATCH)?
+    // A difference is no trouble.
+    if a.code > 1 { fail fault(.Missing) }
+    patch_of(a)
+}
+priv fn with_path(words: Vec<str>, paths: Vec<str>) -> Vec<str> fails { git.repository.Fault } {
+    let out = words.clone()
+    out.push("--")
+    for p in paths {
+        if !git.repository.reading.is_exact(p) { fail fault(.Git, "This Mac can’t show a file with this name.") }
+        out.push(p.clone())
+    }
+    out
+}
+/// One that was cut ends with a whole line.
+priv fn patch_of(a: Answer) -> git.repository.Event {
+    let text = std.text.from_utf8_lossy(a.out)
+    if a.cut { text = text[0..(text.rfind("\n") ?? 0)].clone() }
+    .Patch { text, cut: a.cut }
+}

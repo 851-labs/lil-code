@@ -19,7 +19,7 @@ priv const TODAY: i64 = 1_798_286_400
 
 shareable extern service Bell { fn wake() = "file_explorer_ring" }
 /// The tasks that work on the disk ring here.
-layer Ringing: connection.link.Wake needs { Bell } { fn ring() { Bell.wake() } }
+layer Ringing: worker.Wake needs { Bell } { fn ring() { Bell.wake() } }
 
 pub fn main() -> u8 {
     provide {
@@ -30,7 +30,7 @@ pub fn main() -> u8 {
             replay.tools.print(USAGE)
             return 0
         }
-        let s = State.new(model.browser.Clock { now: model.browser.Time.at(TODAY) })
+        let s = State.new(file_explorer.browser.Clock { now: file_explorer.browser.Time.at(TODAY) })
         let problem = configure(mut s, args)
         if problem.len > 0 {
             std.sys.Stdio.eprintln("file-explorer: $problem")
@@ -57,67 +57,73 @@ pub fn main() -> u8 {
         } else { ui.app.Runner.new<WinId, Msg>() }
         // What the browsers run on is decided here and nowhere else. The samples and everything without a window have
         // nothing of the Mac around them: files that are on no disk are nothing for the person's clipboard.
-        let looks = std.sync.Mutex.new(model.outside.samples.LookWorld.new())
-        let board = std.sync.Mutex.new(model.outside.samples.ClipboardWorld.new())
-        let sharing = std.sync.Mutex.new(model.outside.samples.SharingWorld.new())
-        let drags = model.outside.samples.DragsWorld.new()
+        let looks = std.sync.Mutex.new(file_explorer.outside.samples.LookWorld.new())
+        let board = std.sync.Mutex.new(file_explorer.outside.samples.ClipboardWorld.new())
+        let sharing = std.sync.Mutex.new(file_explorer.outside.samples.SharingWorld.new())
+        let drags = file_explorer.outside.samples.DragsWorld.new()
         // The pointer never gets the files, so they are dragged inside the window.
         drags.released = true
         let hands = std.sync.Mutex.new(move drags)
         if files is .Box { home, data, disks } {
             // A trial starts no app of the person.
             let notes = std.sync.Mutex.new(Vec.new<str>())
-            let fence = live.browser.Fence.around(home, data, disks)
+            let fence = file_explorer.browser.live.Fence.around(home, data, disks)
             if s.first.is_empty() { s.first = home.clone() }
-            let (line, way) = live.browser.line()
-            let held = std.sync.Mutex.new(live.browser.FilesLink.new(line))
-            let (views_line, views_way) = live.views.line()
-            let views = std.sync.Mutex.new(live.views.ViewsLink.new(views_line))
+            let (line, way) = file_explorer.browser.live.line()
+            let held = std.sync.Mutex.new(file_explorer.browser.live.FilesLink.new(line))
+            let (views_line, views_way) = file_explorer.views.live.line()
+            let views = std.sync.Mutex.new(file_explorer.views.live.ViewsLink.new(views_line))
             provide {
-                std.tasks.PoolTasks, Bell, Ringing, live.browser.Mac, live.browser.Hands, live.browser.Shovel
+                std.tasks.PoolTasks, Bell, Ringing, file_explorer.browser.live.Mac, file_explorer.browser.live.Hands,
+                file_explorer.browser.live.Shovel
                 disk.Calls
             } {
                 scope {
-                    let work = fork { live.browser.serve_unseen(way, fence) }
+                    let work = fork { file_explorer.browser.live.serve_unseen(way, fence) }
                     // A copy that this cuts short leaves its hidden part, which the next start removes.
                     defer std.tasks.Task.cancel(move work)
-                    let keeping = fork { live.views.serve(views_way, data) }
+                    let keeping = fork { file_explorer.views.live.serve(views_way, data) }
                     defer std.tasks.Task.cancel(move keeping)
                     provide {
-                        live.browser.MacFolders(held), live.browser.MacJobs(held), live.browser.MacErase(held)
-                        live.browser.NotedOpener(held, notes), live.browser.MacNews(held), live.views.Views(views)
-                        file_pictures.Mac
+                        file_explorer.browser.live.MacFolders(held), file_explorer.browser.live.MacJobs(held),
+                        file_explorer.browser.live.MacErase(held)
+                        file_explorer.browser.live.NotedOpener(held, notes), file_explorer.browser.live.MacNews(held),
+                        file_explorer.views.live.Views(views)
+                        file_explorer.pictures.Mac
                     } {
                         if s.tools.unseen.on {
                             provide {
-                                model.outside.samples.QuickLookMock(looks), model.outside.samples.ClipboardMock(board)
-                                model.outside.samples.SharingMock(sharing), model.outside.samples.DragsMock(hands)
+                                file_explorer.outside.samples.QuickLookMock(looks),
+                                file_explorer.outside.samples.ClipboardMock(board)
+                                file_explorer.outside.samples.SharingMock(sharing),
+                                file_explorer.outside.samples.DragsMock(hands)
                             } {
                                 while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (
                                     bool, u64
                                 ) {
                                     s.is_busy = held.with({ mut l => l.awaits() })
-                                    s.set_clock(live.browser.clock())
+                                    s.set_clock(file_explorer.browser.live.clock())
                                     turn(mut s, id, mut sh, mut w, t)
                                 }) {}
                             }
                         } else {
                             let trial = "miso-trial-${std.sys.Process.pid()}"
                             provide {
-                                live.outside.Panel, live.outside.Boards, live.outside.Sheet, live.outside.Mac
-                                live.outside.Clipboard(trial), live.outside.Sharing
+                                file_explorer.outside.live.Panel, file_explorer.outside.live.Boards,
+                                file_explorer.outside.live.Sheet, file_explorer.outside.live.Mac
+                                file_explorer.outside.live.Clipboard(trial), file_explorer.outside.live.Sharing
                             } {
                                 let goes_on = true
                                 while goes_on {
                                     // The window is there after the first turn, and drags need it.
                                     let host = r.host(.Main)
-                                    provide { file_drags.Mac(host) } {
+                                    provide { file_explorer.drags.Mac(host) } {
                                         goes_on = r.next(
                                             mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (
                                                 bool, u64
                                             ) {
                                                 s.is_busy = held.with({ mut l => l.awaits() })
-                                                s.set_clock(live.browser.clock())
+                                                s.set_clock(file_explorer.browser.live.clock())
                                                 turn(mut s, id, mut sh, mut w, t)
                                             }
                                         )
@@ -127,7 +133,7 @@ pub fn main() -> u8 {
                         }
                         r.close()
                     }
-                    let until = connection.link.clock_millis() + connection.link.LAST_SAVES_MS
+                    let until = worker.clock_millis() + worker.LAST_SAVES_MS
                     // The windows are gone, and how a folder is shown isn't worth keeping them for.
                     if !views.with({ mut a => a.settle(until) }) {
                         std.sys.Stdio.eprintln("file-explorer: the last changes of the views weren't saved")
@@ -140,14 +146,15 @@ pub fn main() -> u8 {
             let _ = std.sync.Mutex.into_inner(move held)
             let _ = std.sync.Mutex.into_inner(move views)
         } else {
-            let held = std.sync.Mutex.new(model.browser.samples.BrowserWorld.sample())
-            let views = std.sync.Mutex.new(model.views.samples.ViewsWorld.new())
+            let held = std.sync.Mutex.new(file_explorer.browser.samples.BrowserWorld.sample())
+            let views = std.sync.Mutex.new(file_explorer.views.samples.ViewsWorld.new())
             provide {
-                model.browser.samples.MockFolders(held), model.browser.samples.MockJobs(held)
-                model.browser.samples.MockErase(held), model.browser.samples.MockOpener(held)
-                model.browser.samples.MockNews(held), model.views.samples.ViewsMock(views), file_pictures.Samples
-                model.outside.samples.QuickLookMock(looks), model.outside.samples.ClipboardMock(board)
-                model.outside.samples.SharingMock(sharing), model.outside.samples.DragsMock(hands)
+                file_explorer.browser.samples.MockFolders(held), file_explorer.browser.samples.MockJobs(held)
+                file_explorer.browser.samples.MockErase(held), file_explorer.browser.samples.MockOpener(held)
+                file_explorer.browser.samples.MockNews(held), file_explorer.views.samples.ViewsMock(views),
+                file_explorer.pictures.Samples
+                file_explorer.outside.samples.QuickLookMock(looks), file_explorer.outside.samples.ClipboardMock(board)
+                file_explorer.outside.samples.SharingMock(sharing), file_explorer.outside.samples.DragsMock(hands)
             } {
                 while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (bool, u64) {
                     turn(mut s, id, mut sh, mut w, t)
@@ -166,18 +173,20 @@ pub fn main() -> u8 {
 }
 priv fn turn(mut s: State, id: WinId, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
     needs {
-        model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.Opener, model.browser.News
-        model.outside.QuickLook, model.outside.Clipboard, model.outside.Sharing, model.outside.Drags
-        file_pictures.Service, model.views.Service
+        file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.Erase,
+        file_explorer.browser.Opener, file_explorer.browser.News
+        file_explorer.outside.QuickLook, file_explorer.outside.Clipboard, file_explorer.outside.Sharing,
+        file_explorer.outside.Drags
+        file_explorer.pictures.Service, file_explorer.views.Service
         ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock
         std.sys.Fs, std.sys.Stdio
     } {
-    let news = model.browser.News.take()
+    let news = file_explorer.browser.News.take()
     if !news.is_empty() {
         ui.dispatch_with(mut w, mut s, .Heard(move news), |s, mut v| draw_window(id, s, mut v), on)
         return (false, 0)
     }
-    let views = model.views.Service.take()
+    let views = file_explorer.views.Service.take()
     if !views.is_empty() {
         ui.dispatch_with(mut w, mut s, .Viewed(move views), |s, mut v| draw_window(id, s, mut v), on)
         return (false, 0)
@@ -186,18 +195,18 @@ priv fn turn(mut s: State, id: WinId, mut sh: ui.Window, mut w: ui.Scene<Msg>, t
         s.tools.beside(sh, mut w)
         return (false, 1000)
     }
-    let looks = model.outside.QuickLook.take()
+    let looks = file_explorer.outside.QuickLook.take()
     if !looks.is_empty() {
         ui.dispatch_with(mut w, mut s, .Looked(move looks), framed, on)
         return (false, 0)
     }
-    let ends = model.outside.Drags.take()
+    let ends = file_explorer.outside.Drags.take()
     if !ends.is_empty() {
         ui.dispatch_with(mut w, mut s, .Lent(move ends), framed, on)
         return (false, 0)
     }
     // How sharing ends is nobody's business here.
-    let _ = model.outside.Sharing.take()
+    let _ = file_explorer.outside.Sharing.take()
     let waits = s.tabs.any({ t => t.browser.is_waiting() }) || s.infos.any({ i => i.info.is_waiting() })
         || s.summaries.any({ i => i.summary.is_waiting() })
     s.tools.awaits = s.is_busy || waits

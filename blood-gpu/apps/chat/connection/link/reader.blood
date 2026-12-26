@@ -1,0 +1,286 @@
+/// The one task that reads and applies changes. Because it alone holds what the server has, no late reply can overwrite
+/// something newer: changes that arrive during a read wait in its queue and are applied after it.
+namespace chat.connection.link
+
+/// What the reader is told, by the stream, the writer and the windows.
+enum Note {
+    Heard { pulse: chat.connection.sync.Pulse }
+    /// An answer from `look_up`.
+    Brought { extra: Extra, found: Found }
+    /// The windows show these conversations now.
+    Opened { threads: Vec<chat.ids.ThreadId> }
+    /// The windows show these projects now.
+    Visited { projects: Vec<chat.ids.ProjectId> }
+    /// The windows show the files of these conversations.
+    Reviewed { threads: Vec<chat.ids.ThreadId> }
+    /// Someone scrolled to the beginning of what is loaded.
+    Older { thread: chat.ids.ThreadId }
+    /// Someone wants to choose one of the branches of a visible project.
+    Branches { project: chat.ids.ProjectId }
+    /// Read everything again now.
+    Refresh
+    /// The same, and look for the server or start it when it is gone.
+    Connect
+}
+
+/// Why a connection ended. After `Moved` the next one follows at once.
+@derive(Copy, Eq) enum Ending { Closed, Moved, Denied, Failed }
+
+/// A turn that streams sends many changes. The windows get at most one snapshot in this time.
+priv const GATHER_MS: u64 = 35
+const FIRST_RETRY_MS: u64 = 250
+const LONGEST_RETRY_MS: u64 = 8000
+
+/// The stream of changes. Every read of the lists starts it anew from there, so that the lists never go back.
+@derive(Copy, Eq) enum Feed {
+    /// It has no place to start from. The next read of the lists gives one.
+    Unplaced
+    /// It got a new place. What is heard until it starts there is older than what was read.
+    Placed
+    Open
+    /// It broke, and goes on by itself when the server is back. Until then there is no use in reading.
+    Broken
+}
+
+struct Reader {
+    /// What the windows see besides the content of `mirror`.
+    view: Snapshot = Snapshot {}
+    mirror: chat.protocol.Mirror = chat.protocol.Mirror.new()
+    shown: Shown = Shown {}
+    /// Whose changed files are wanted.
+    reviewed: Vec<chat.ids.ThreadId> = []
+    need: Need = Need {}
+    extras: Extras = Extras {}
+    feed: Feed = Feed.Unplaced
+    /// When to read, in the clock's milliseconds.
+    due: u64 = 0
+    retry: u64 = FIRST_RETRY_MS
+    /// Whether something changed since the last snapshot, and when the next one may go out.
+    unseen: bool = false
+    next_look: u64 = 0
+}
+
+/// Starts over for a new connection. What was read stays on screen until it is read again.
+fn Reader.restart(mut r: Reader) {
+    let old = std.mem.replace(mut r, Reader {})
+    let Reader { view, mirror, shown, reviewed, .. } = move old
+    r = Reader {
+        view: Snapshot { phase: .Connecting, ..view }, mirror, shown, reviewed, need: Need { everything: true }
+    }
+}
+
+/// Takes what was asked for before a connection began. What the last connection heard says nothing
+/// about this one: a refusal of the old token would end it at once.
+fn Reader.catch_up(mut r: Reader, notes: std.sync.Channel<Note>) needs { std.sys.Clock } {
+    while notes.try_recv() is .Ok(note) {
+        if note is .Heard(_) | .Brought { .. } { continue }
+        // Nothing but what was heard ends a connection that has only begun.
+        let _ = r.take(move note, worker.clock_millis())
+    }
+}
+
+priv fn Reader.asks_for_extras(r: Reader) -> bool { 
+    r.feed == .Open && !r.extras.asking && !r.extras.wanted.is_empty()
+}
+fn Reader.wants(r: Reader) -> bool { (r.feed == .Unplaced || r.feed == .Open) && !r.need.is_empty() }
+
+/// Takes one note. Whatever has to be read is read by `run`.
+fn Reader.take(mut r: Reader, move note: Note, now: u64) -> Option<Ending> {
+    if r.feed is .Placed && note is .Heard(pulse) && pulse != .Started { return .None }
+    // A person is waiting for the others. After a failed read, what is heard doesn't shorten the wait.
+    let asked = note is .Opened { .. } | .Visited { .. } | .Reviewed { .. } | .Older { .. } | .Refresh | .Connect
+    if asked || r.need.is_empty() { r.due = now }
+    match move note {
+        .Heard(.Started) => { r.feed = .Open }
+        .Heard(.Open) => {
+            // The server is back, so the wait after earlier failures is over.
+            if r.feed is .Broken {
+                r.retry = FIRST_RETRY_MS
+                r.due = now
+                r.extras.retry = FIRST_RETRY_MS
+                r.extras.due = now
+            }
+            r.feed = .Open
+            if r.need.is_empty() && r.view.phase != .Ready {
+                r.view.phase = .Ready
+                r.show_now()
+            }
+        }
+        .Heard(.Changed(group)) => r.apply(group)
+        .Heard(.ReadAgain) => {
+            r.feed = .Unplaced
+            r.need.everything = true
+        }
+        .Heard(.Moved) => return .Some(.Moved)
+        .Heard(.Lost(f)) => {
+            if f.denied() { return .Some(.Denied) }
+            r.feed = .Broken
+            r.fell_behind(f)
+        }
+        .Brought { extra, found } => r.bring(extra, move found, now)
+        .Opened(threads) => r.open(threads)
+        .Visited(projects) => r.visit(projects)
+        .Reviewed(threads) => r.review(threads)
+        .Older(id) => want(mut r.need.older, id)
+        .Branches(id) => {
+            want(mut r.extras.wanted, .Branches(id))
+            // A person is waiting, whatever failed before.
+            r.extras.due = now
+        }
+        .Connect if r.feed != .Open && r.view.phase is .Retrying { .. } => return .Some(.Moved)
+        .Refresh | .Connect => { r.need.everything = true }
+    }
+    .None
+}
+
+/// Applies one step of the server, and notes what it leaves to read. The end of a turn may leave files to review and
+/// new branches.
+priv fn Reader.apply(mut r: Reader, group: Vec<chat.protocol.Change>) {
+    for id in r.mirror.apply(group) { want(mut r.need.threads, id) }
+    for change in group {
+        if change is .Thread(t) && !t.is_active() && t.project_id is .Some(p) && r.shown.projects.contains(p) {
+            want(mut r.extras.wanted, .Branches(p.clone()))
+        }
+        match change {
+            .Thread(chat.protocol.Thread { thread_id: id, .. }) | .Turn(chat.protocol.Turn { thread_id: id, .. }) => {
+                if !r.shown.threads.contains(id) { continue }
+                match r.mirror.history(id) {
+                    .Some(h) => if can_have_review(h) { want(mut r.extras.wanted, .Review(id.clone())) }
+                    .None => want(mut r.need.threads, id)
+                }
+            }
+            .Project { .. } | .RemovedProject(_) | .Account(_) | .RemovedAccount(_) => { r.need.known = true }
+            .Text(_) | .Entry { .. } | .Approval { .. } | .Question { .. } | .Sidebar(_) | .RemovedThread(_)
+            | .RemovedTurn(_) | .RemovedEntry(_) | .Unknown => ()
+        }
+    }
+    r.unseen = true
+}
+
+/// Lets go of what no window shows any more, and wants what is new.
+priv fn Reader.open(mut r: Reader, move threads: Vec<chat.ids.ThreadId>) {
+    let closed = [h.thread.thread_id.clone() for h in r.mirror.open if !threads.contains(h.thread.thread_id)]
+    for id in closed {
+        r.mirror.close(id)
+        let _ = r.view.changes.remove(id)
+        r.unseen = true
+    }
+    for id in threads { if r.mirror.history(id) is .None { want(mut r.need.threads, id) } }
+    r.shown.threads = threads
+}
+priv fn Reader.visit(mut r: Reader, move projects: Vec<chat.ids.ProjectId>) {
+    r.view.branches.retain { id, _ => projects.contains(id) }
+    for id in projects { if !r.shown.projects.contains(id) { want(mut r.extras.wanted, .Branches(id.clone())) } }
+    r.shown.projects = projects
+}
+
+priv fn Reader.review(mut r: Reader, move threads: Vec<chat.ids.ThreadId>) {
+    for id in threads { if !r.reviewed.contains(id) { want(mut r.extras.wanted, .Review(id.clone())) } }
+    r.view.changes.retain { id, _ => threads.contains(id) }
+    r.reviewed = threads
+}
+
+/// Shows what is there, marked as out of date.
+priv fn Reader.fell_behind(mut r: Reader, move f: chat.connection.service.Failure) {
+    r.view.phase = .Retrying { failure: move f }
+    r.show_now()
+}
+priv fn Reader.show_now(mut r: Reader) {
+    r.unseen = true
+    r.next_look = 0
+}
+
+/// Without access, nothing that was read before stays on screen.
+fn Reader.deny(mut r: Reader) {
+    r.view = Snapshot { generation: r.view.generation, phase: .Denied }
+    r.mirror = chat.protocol.Mirror.new()
+}
+
+/// Reads once. A failed read stays wanted and is tried again later.
+priv fn Reader.pass(
+    mut r: Reader, a: chat.connection.sync.Api, starts: std.sync.Channel<str>, begun: std.sync.Atomic<u64>
+) -> Option<Ending> needs { chat.connection.sync.Host } {
+    let pass = begun.fetch_add(1, .SeqCst) + 1
+    match move (try r.read(a)) {
+        .Ok(news) => {
+            if news.workspace is .Some(w) {
+                r.feed = .Placed
+                let _ = starts.try_send(w.cursor.clone())
+            }
+            r.adopt(move news, pass)
+            r.retry = FIRST_RETRY_MS
+            r.show_now()
+        }
+        .Err(f) => {
+            if f.denied() { return .Some(.Denied) }
+            // Without a stream, nobody else notices that the server runs again elsewhere.
+            if r.feed is .Unplaced && a.moved() { return .Some(.Moved) }
+            r.fell_behind(f)
+            r.due = worker.clock_millis() + r.retry
+            r.retry = std.num.min(r.retry * 2, LONGEST_RETRY_MS)
+        }
+    }
+    .None
+}
+
+/// Reads and applies changes until the connection ends. `starts` tells the stream where to start, and `questions` go to
+/// `look_up`. `publish` gets every new snapshot, and `begun` counts the reads, for whoever has to know which of them
+/// can't have seen something yet.
+fn Reader.run(
+    mut r: Reader
+    a: chat.connection.sync.Api
+    notes: std.sync.Channel<Note>
+    starts: std.sync.Channel<str>
+    questions: std.sync.Channel<Question>
+    begun: std.sync.Atomic<u64>
+    publish: |Snapshot| -> () from { publish }
+) -> Ending needs { chat.connection.sync.Host } {
+    loop {
+        while notes.try_recv() is .Ok(note) {
+            if r.take(move note, worker.clock_millis()) is .Some(e) { return e }
+        }
+        let now = worker.clock_millis()
+        if r.wants() && r.due <= now {
+            if r.pass(a, starts, begun) is .Some(e) { return e }
+            continue
+        }
+        if r.unseen && r.next_look <= now {
+            publish(r.next())
+            r.next_look = now + GATHER_MS
+        }
+        if r.asks_for_extras() && r.extras.due <= now {
+            r.ask_for_extra(questions)
+            continue
+        }
+        let next = match r.wakes() {
+            .Some(at) => notes.recv_timeout((at - std.num.min(at, now)) * 1_000_000)
+            .None => waited(try notes.recv())
+        }
+        match move next {
+            .Ok(note) => { if r.take(move note, worker.clock_millis()) is .Some(e) { return e } }
+            .Err(why) => if why is .Closed { return .Closed }
+        }
+    }
+}
+/// The next snapshot for the windows.
+fn Reader.next(mut r: Reader) -> Snapshot {
+    r.unseen = false
+    r.view.generation += 1
+    r.look()
+}
+/// When there is something to do, even if nobody says anything.
+priv fn Reader.wakes(r: Reader) -> Option<u64> {
+    let times: Vec<u64> = []
+    if r.wants() { times.push(r.due) }
+    if r.unseen { times.push(r.next_look) }
+    if r.asks_for_extras() { times.push(r.extras.due) }
+    if times.is_empty() { return .None }
+    times.sort()
+    .Some(times[0])
+}
+priv fn waited(move r: Result<Note, std.sync.ChannelClosed>) -> Result<Note, std.sync.RecvTimeoutError> {
+    match move r {
+        .Ok(note) => .Ok(note)
+        .Err(_) => .Err(.Closed)
+    }
+}

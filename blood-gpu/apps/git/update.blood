@@ -4,12 +4,13 @@ namespace git
 /// A mock has its answers at once. A live service rings for them, and `turn` brings them.
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
     needs {
-        model.git.Look, model.git.Stage, model.git.Record, model.git.Names, model.git.Shelf, model.git.Lose
-        model.git.News
+        git.repository.Look, git.repository.Stage, git.repository.Record, git.repository.Names, git.repository.Shelf,
+        git.repository.Lose
+        git.repository.News
     } {
     s.handle(move msg, mut cmds)
     loop {
-        let news = model.git.News.take()
+        let news = git.repository.News.take()
         if news.is_empty() { break }
         s.hear(news, mut cmds)
     }
@@ -18,12 +19,13 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
 }
 priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
     needs {
-        model.git.Look, model.git.Stage, model.git.Record, model.git.Names, model.git.Shelf, model.git.Lose
+        git.repository.Look, git.repository.Stage, git.repository.Record, git.repository.Names, git.repository.Shelf,
+        git.repository.Lose
     } {
     match move msg {
         .Start => s.block.start()
         .In(m) => {
-            let asks = cmds.scope(|move m: client.git.Msg| -> Msg { .In(move m) }) { mut c =>
+            let asks = cmds.scope(|move m: git.repository.screens.Msg| -> Msg { .In(move m) }) { mut c =>
                 s.block.on(move m, mut c)
             }
             answer(asks, mut cmds)
@@ -42,14 +44,17 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
         .ToggleHud => s.tools.toggle_hud()
     }
 }
-priv fn State.hear(mut s: State, news: Vec<model.git.Heard>, mut cmds: ui.Cmds<Msg>) needs { model.git.Look } {
+priv fn State.hear(
+    mut s: State, news: Vec<git.repository.Heard>, mut cmds: ui.Cmds<Msg>
+) needs { git.repository.Look } {
     for h in news {
-        cmds.scope(|move m: client.git.Msg| -> Msg { .In(move m) }) { mut c => s.block.hear(h, mut c) }
+        cmds.scope(|move m: git.repository.screens.Msg| -> Msg { .In(move m) }) { mut c => s.block.hear(h, mut c) }
     }
 }
 priv fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>)
     needs {
-        model.git.Look, model.git.Stage, model.git.Record, model.git.Names, model.git.Shelf, model.git.Lose
+        git.repository.Look, git.repository.Stage, git.repository.Record, git.repository.Names, git.repository.Shelf,
+        git.repository.Lose
     } {
     if act_called(command) is .Some(a) {
         return match a {
@@ -60,7 +65,9 @@ priv fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>)
             }
         }
     }
-    let asks = cmds.scope(|move m: client.git.Msg| -> Msg { .In(move m) }) { mut c => s.block.run(command, mut c) }
+    let asks = cmds.scope(
+        |move m: git.repository.screens.Msg| -> Msg { .In(move m) }
+    ) { mut c => s.block.run(command, mut c) }
     answer(asks, mut cmds)
 }
 /// The same key closes it again.

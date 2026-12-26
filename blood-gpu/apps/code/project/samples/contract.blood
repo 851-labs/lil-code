@@ -1,0 +1,203 @@
+/// What every working layer of the project service has to do. The mock and the live layer both run it.
+namespace code.project.samples
+
+/// What the project of the contract holds, for the live layer's test to write to a folder of its own.
+pub fn contract_items() -> Vec<(str, Item)> {
+    [
+        ("README.md", .Text("# Lamp\r\n\r\nNo last line break")), ("src/main.swift", .Text("print(1)\n"))
+        ("src/deep/a.txt", .Text("")), ("file 10.txt", .Text("10")), ("file 9.txt", .Text("9"))
+        (".env", .Text("A=1\n")), (".git/HEAD", .Text("ref")), (".DS_Store", .Text("x"))
+        ("photo.png", .Picture { width: 3, height: 2 }), ("tool.bin", .Broken(.Binary)), ("old.txt", .Broken(.NotUtf8))
+    ]
+}
+
+/// Asks one question and waits for its answer. `rest` lets the layer work.
+fn ask(
+    ticket: core.Ticket, rest: || -> () from { rest }
+) -> Option<code.project.Event> needs { code.project.Service } {
+    for _ in 0..400 {
+        for heard in move code.project.Service.take() {
+            if heard.ticket == .Some(ticket) { return .Some(heard.event.clone()) }
+        }
+        rest()
+    }
+    .None
+}
+fn why(e: Option<code.project.Event>) -> Option<code.project.Fault> {
+    if e is .Some(.Failed { why, .. }) { .Some(why) } else { .None }
+}
+fn names(e: Option<code.project.Event>) -> Vec<str> {
+    if e is .Some(.Listed { entries, .. }) { [e.name.clone() for e in entries] } else { [] }
+}
+
+/// Goes through a project at `root` that holds `contract_items`. Returns the steps that went wrong.
+pub fn project_story(root: str, rest: || -> () from { rest }) -> Vec<str> needs { code.project.Service } {
+    let wrong: Vec<str> = []
+    if !(ask(code.project.Service.open("$root/nowhere"), rest) is .Some(.Failed { why: .Missing, .. })) {
+        wrong.push("open nothing")
+    }
+    if !(ask(code.project.Service.open(root), rest) is .Some(.Opened(p)) && p.name == code.project.name_of(root)) {
+        wrong.push("open")
+    }
+    let top = ask(code.project.Service.list(""), rest)
+    if names(top) != ["src", ".env", "file 9.txt", "file 10.txt", "old.txt", "photo.png", "README.md", "tool.bin"] {
+        wrong.push("list")
+    }
+    if names(ask(code.project.Service.list("src"), rest)) != ["deep", "main.swift"] { wrong.push("list a folder") }
+    let faults: Vec<(str, code.project.Fault)> = [
+        ("tool.bin", .Binary), ("old.txt", .NotUtf8), ("none", .Missing), ("src", .WrongKind), ("../a", .Outside)
+    ]
+    let photo = ask(code.project.Service.read("photo.png"), rest)
+    if !(photo is .Some(.Picture { width: 3, height: 2, .. })) { wrong.push("read an image") }
+    for (path, fault) in faults {
+        if why(ask(code.project.Service.read(path), rest)) != .Some(fault) { wrong.push("read $path") }
+    }
+    if why(ask(code.project.Service.list("README.md"), rest)) != .Some(.WrongKind) { wrong.push("list a file") }
+    if why(ask(code.project.Service.list("none"), rest)) != .Some(.Missing) { wrong.push("list nothing") }
+    let all: Vec<str> = [
+        ".env", "README.md", "file 10.txt", "file 9.txt", "old.txt", "photo.png", "src/deep/a.txt", "src/main.swift"
+        "tool.bin"
+    ]
+    if ask(code.project.Service.names(), rest) != .Some(.Names { files: move all, more: false }) {
+        wrong.push("names")
+    }
+    wrong.append_move(saving(root, rest))
+    wrong.append_move(moving(root, rest))
+    code.project.Service.close()
+    if why(ask(code.project.Service.list(""), rest)) != .Some(.Missing) { wrong.push("list after close") }
+    if !(ask(code.project.Service.recents(), rest) is .Some(.Recents(all)) && all.len() == 1 && !all[0].missing) {
+        wrong.push("recents")
+    }
+    if !(ask(code.project.Service.forget(root), rest) is .Some(.Recents(all)) && all.is_empty()) {
+        wrong.push("forget")
+    }
+    move wrong
+}
+priv fn saving(root: str, rest: || -> () from { rest }) -> Vec<str> needs { code.project.Service } {
+    let path = "README.md"
+    let .Some(.Read { contents, stamp, .. }) = ask(code.project.Service.read(path), rest) else { return ["read"] }
+    let wrong: Vec<str> = []
+    if contents.text != "# Lamp\r\n\r\nNo last line break" || contents.ending() != .CrLf { wrong.push("as on disk") }
+    let next = code.project.Contents { text: "# Lamps\r\nstill none", ..contents.clone() }
+    let .Some(.Saved { stamp: saved, .. }) = ask(code.project.Service.save(root, path, next, stamp), rest) else {
+        return ["save"]
+    }
+    // Meant for a folder that isn't open.
+    let other = "$root-2"
+    if why(ask(code.project.Service.save(other, path, contents, saved), rest)) != .Some(.Outside) {
+        wrong.push("save to another project")
+    }
+    if why(ask(code.project.Service.create(other, "new.txt", contents), rest)) != .Some(.Outside) {
+        wrong.push("create in another project")
+    }
+    // The first stamp is an old one now.
+    if why(ask(code.project.Service.save(root, path, contents, stamp), rest)) != .Some(.Changed) {
+        wrong.push("old stamp")
+    }
+    let again = ask(code.project.Service.read(path), rest)
+    if !(again is .Some(.Read { contents: c, stamp: t, .. }) && c == next && t == saved) { wrong.push("read back") }
+    let back = ask(code.project.Service.save(root, path, contents, saved), rest)
+    if !(back is .Some(.Saved { stamp: t, .. }) && t == stamp) {
+        wrong.push("same bytes, same stamp")
+    }
+    if why(ask(code.project.Service.save(root, "none", contents, stamp), rest)) != .Some(.Missing) {
+        wrong.push("save nothing")
+    }
+    if why(ask(code.project.Service.create(root, path, contents), rest)) != .Some(.Changed) {
+        wrong.push("create over")
+    }
+    if why(ask(code.project.Service.create(root, "no/new.txt", contents), rest)) != .Some(.Missing) {
+        wrong.push("create in no folder")
+    }
+    let made = ask(code.project.Service.create(root, "src/new.txt", contents), rest)
+    if !(made is .Some(.Saved { stamp: t, .. }) && t == stamp) { wrong.push("create") }
+    move wrong
+}
+
+/// Names, new things and the Trash.
+priv fn moving(root: str, rest: || -> () from { rest }) -> Vec<str> needs { code.project.Service } {
+    let wrong: Vec<str> = []
+    let .Some(.Read { contents, stamp, .. }) = ask(code.project.Service.read("src/deep/a.txt"), rest) else {
+        return ["read before moving"]
+    }
+    let next = code.project.Contents { text: "more", ..contents }
+    let refused: Vec<(str, str, code.project.Fault)> = [
+        ("src", "README.md", .Exists), ("README.md", "src", .Exists), ("none", "some", .Missing), ("", "x", .Outside)
+        ("README.md", "", .Outside), ("README.md", "../x", .Outside), ("../x", "x", .Outside)
+        ("README.md", "no/x", .Missing), ("README.md", "file 9.txt/x", .WrongKind)
+    ]
+    for (from, to, fault) in refused {
+        if why(ask(code.project.Service.rename(root, from, to), rest)) != .Some(fault) { wrong.push("$from to $to") }
+    }
+    if why(ask(code.project.Service.rename("$root-2", "README.md", "x"), rest)) != .Some(.Outside) {
+        wrong.push("rename in another project")
+    }
+    if !(ask(code.project.Service.rename(root, "src/deep", "src/far"), rest) is .Some(.Moved { from, to })
+        && from == "src/deep" && to == "src/far") { wrong.push("rename a folder") }
+    // What was read below it is at the new path, with the stamp from before.
+    if why(ask(code.project.Service.save(root, "src/deep/a.txt", next, stamp), rest)) != .Some(.Missing) {
+        wrong.push("save to the old path")
+    }
+    if !(ask(code.project.Service.save(root, "src/far/a.txt", next, stamp), rest) is .Some(.Saved { .. })) {
+        wrong.push("save to the new path")
+    }
+    if !(ask(code.project.Service.make(root, "a/b/c.txt", .File), rest) is .Some(.Made { path, top, .. })
+        && path == "a/b/c.txt" && top == "a") { wrong.push("make a file and its folders") }
+    if !(ask(code.project.Service.make(root, "a/d", .Folder), rest) is .Some(.Made { top, .. }) && top == "a/d") {
+        wrong.push("make a folder")
+    }
+    if names(ask(code.project.Service.list("a"), rest)) != ["b", "d"] { wrong.push("list what was made") }
+    for (path, fault) in [
+        ("a/d", code.project.Fault.Exists), ("README.md", .Exists), ("README.md/x", .WrongKind), ("../x", .Outside)
+        ("", .Outside)
+    ] {
+        if why(ask(code.project.Service.make(root, path, .File), rest)) != .Some(fault) { wrong.push("make $path") }
+    }
+    let ticket = code.project.Service.trash(root, "src/far")
+    if !(ask(ticket, rest) is .Some(.Trashed { path }) && path == "src/far") { wrong.push("trash") }
+    if why(ask(code.project.Service.create(root, "src/far/a.txt", next), rest)) != .Some(.Missing) {
+        wrong.push("write into what was deleted")
+    }
+    if !(ask(code.project.Service.make(root, "src/far", .File), rest) is .Some(.Made { .. })) {
+        wrong.push("make in its place")
+    }
+    if why(ask(code.project.Service.restore(root, ticket), rest)) != .Some(.Exists) { wrong.push("restore over") }
+    let _ = ask(code.project.Service.trash(root, "src/far"), rest)
+    if !(ask(code.project.Service.restore(root, ticket), rest) is .Some(.Restored { path }) && path == "src/far") {
+        wrong.push("restore")
+    }
+    if !(ask(code.project.Service.read("src/far/a.txt"), rest) is .Some(.Read { contents: c, .. }) && c == next) {
+        wrong.push("read what came back")
+    }
+    if why(ask(code.project.Service.restore(root, ticket), rest)) != .Some(.Missing) { wrong.push("restore twice") }
+    if why(ask(code.project.Service.trash(root, ""), rest)) != .Some(.Outside) { wrong.push("trash the project") }
+    if why(ask(code.project.Service.trash(root, "none"), rest)) != .Some(.Missing) { wrong.push("trash nothing") }
+    move wrong
+}
+
+test "the mock of projects keeps the contract" {
+    let held = std.sync.Mutex.new(ProjectWorld.new("/code/lamp", contract_items()))
+    let wrong = provide { ProjectMock(held) } { project_story("/code/lamp") { => () } }
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert wrong == []
+}
+test "the mock tells what another program changes" {
+    let held = std.sync.Mutex.new(ProjectWorld.new("/code/lamp", contract_items()))
+    provide { ProjectMock(held) } {
+        let _ = code.project.Service.open("/code/lamp")
+        let _ = code.project.Service.list("src")
+        let _ = code.project.Service.read(".env")
+        let _ = code.project.Service.take()
+        held.with { mut w =>
+            w.write(".env", "A=2\n")
+            w.write("src/new.txt", "")
+            w.write("docs/new.txt", "in a folder that nobody listed")
+            w.write("README.md", "nobody reads this one")
+        }
+        let told = [h.event.clone() for h in code.project.Service.take()]
+        assert told == [
+            .Changed { folders: [], files: [".env"] }, .Changed { folders: ["src"], files: [] }
+        ]
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}

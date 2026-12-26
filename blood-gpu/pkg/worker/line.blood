@@ -1,0 +1,165 @@
+/// A queue to a worker of its own, and what comes back from it. Each feature has one, so that a slow job holds back
+/// nobody else:
+///
+///     let (line, way) = worker.line<Job, Event>()
+///     scope {
+///         let work = fork { serve(way, config) }
+///         defer std.tasks.Task.cancel(move work)
+///         ..
+///     }
+///     line.close(move way)
+///
+/// A `Line` is a plain number, so any callback can keep it. Use it only on the thread that made it, and not after
+/// `close`. Copying it takes a `clone`. The worker takes
+/// its end out of `way`, answers each job with `post`, and hands the end to `hang_up` when `next` has nothing more.
+namespace worker
+
+priv fn tell<T>(line: std.sync.Sink<T>, move note: T) { let _ = line.try_send(move note) }
+
+pub struct Line<Job: std.Storable, Event: std.Storable> { priv ends: u64 }
+/// The app's end. `Line` is its handle for callbacks. A test under a clock of its own uses it directly, because a
+/// `Line` needs the native engine.
+pub linear struct Near<Job: std.Storable, Event: std.Storable> {
+    priv jobs: std.sync.Sink<Job>
+    priv inbox: Shared<Mutex<Vec<Event>>>
+    priv settled: std.sync.Channel<u64>
+    /// How often `settle` was called.
+    priv rounds: u64
+}
+/// The worker's end.
+pub linear struct Far<Job: std.Storable, Event: std.Storable> {
+    priv jobs: std.sync.Channel<Job>
+    priv inbox: Shared<Mutex<Vec<Event>>>
+    priv settled: std.sync.Sink<u64>
+}
+/// For a second task of the worker that has news of its own. Like the ends, it gets there through a channel.
+pub linear struct Voice<Event: std.Storable> { priv inbox: Shared<Mutex<Vec<Event>>> }
+
+pub fn line<Job: std.Storable, Event: std.Storable>() -> (Line<Job, Event>, std.sync.Channel<Far<Job, Event>>) {
+    let (near, way) = open_line<Job, Event>()
+    match std.hot.try_box_new<Near<Job, Event>>(move near) {
+        .Ok(raw) => (Line<Job, Event> { ends: raw }, move way)
+        .Err(back) => {
+            Near.let_go<Job, Event>(move back)
+            (Line<Job, Event> { ends: 0 }, move way)
+        }
+    }
+}
+pub fn open_line<Job: std.Storable, Event: std.Storable>() -> (
+    Near<Job, Event>, std.sync.Channel<Far<Job, Event>>
+) {
+    let jobs = std.sync.Channel.unbounded<Job>()
+    let inbox: Shared<Mutex<Vec<Event>>> = Shared.new_mutex<Vec<Event>>(Vec.new())
+    let settled = std.sync.Channel.unbounded<u64>()
+    let done = settled.sink()
+    let near = Near<Job, Event> { jobs: jobs.sink(), inbox: inbox.share(), settled: move settled, rounds: 0 }
+    let way = std.sync.Channel.unbounded<Far<Job, Event>>()
+    match way.try_send(Far<Job, Event> { jobs: move jobs, inbox: move inbox, settled: move done }) {
+        .Ok(_) => ()
+        .Err(.Full { item } | .Closed { item }) => Far.hang_up<Job, Event>(move item)
+    }
+    (move near, move way)
+}
+pub fn Near.let_go<Job: std.Storable, Event: std.Storable>(move near: Near<Job, Event>) {
+    let Near { jobs, inbox, settled, rounds: _ } = move near
+    std.sync.Sink.release(move jobs)
+    std.sync.Channel.release(move settled)
+    Shared.release_mutex(move inbox)
+}
+pub fn Near.send<Job: std.Storable, Event: std.Storable>(n: Near<Job, Event>, move job: Job) { tell(n.jobs, move job) }
+pub fn Near.take_if<Job: std.Storable, Event: std.Storable>(n: Near<Job, Event>, mine: Event -> bool) -> Vec<Event> {
+    n.inbox.with_mutex() { q =>
+        let own: Vec<Event> = []
+        for e in move std.mem.take(mut q) { if mine(e) { own.push(move e) } else { q.push(move e) } }
+        own
+    }
+}
+pub fn Near.settle<Job: std.Storable, Event: std.Storable>(
+    mut n: Near<Job, Event>
+    until: u64
+    last: u64 -> Job
+) -> bool needs { std.sys.Clock } {
+    n.rounds += 1
+    tell(n.jobs, last(n.rounds))
+    wait_for(n.settled, n.rounds, until)
+}
+
+/// Queues a job.
+pub fn Line.send<Job: std.Storable, Event: std.Storable>(l: Line<Job, Event>, move job: Job) {
+    std.hot.with_box_mut<Near<Job, Event>, ()>(l.ends) { near => near.send(move job) }
+}
+/// Every event since the last call that `mine` picks. The others stay.
+pub fn Line.take_if<Job: std.Storable, Event: std.Storable>(
+    l: Line<Job, Event>
+    mine: Event -> bool
+) -> Vec<Event> {
+    std.hot.with_box_mut<Near<Job, Event>, Vec<Event>>(l.ends) { near => near.take_if({ e => mine(e) }) }
+}
+pub fn Line.take<Job: std.Storable, Event: std.Storable>(l: Line<Job, Event>) -> Vec<Event> { l.take_if({ _ => true }) }
+/// Sends the job that `last` makes of a number and waits until the worker passes that number to `settle`, but not
+/// after `until`, in the clock's milliseconds. Returns whether it did.
+pub fn Line.settle<Job: std.Storable, Event: std.Storable>(
+    l: Line<Job, Event>
+    until: u64
+    last: u64 -> Job
+) -> bool needs { std.sys.Clock } {
+    std.hot.with_box_mut<Near<Job, Event>, bool>(l.ends) { near =>
+        near.settle(until, { round => last(round) })
+    }
+}
+/// What an earlier call gave up on can still come in. It has another number.
+priv fn wait_for(settled: std.sync.Channel<u64>, round: u64, until: u64) -> bool needs { std.sys.Clock } {
+    loop {
+        let now = clock_millis()
+        if now >= until { return false }
+        let .Ok(done) = settled.recv_timeout((until - now) * 1_000_000) else { return false }
+        if done == round { return true }
+    }
+}
+/// Ends it, after the worker was cancelled. The line traps from then on.
+pub fn Line.close<Job: std.Storable, Event: std.Storable>(
+    l: Line<Job, Event>
+    move way: std.sync.Channel<Far<Job, Event>>
+) {
+    l.let_go()
+    end_way<Job, Event>(move way)
+}
+/// The app's side of `close`, for a line that ends together with others.
+pub fn Line.let_go<Job: std.Storable, Event: std.Storable>(l: Line<Job, Event>) {
+    Near.let_go<Job, Event>(std.hot.box_into_inner<Near<Job, Event>>(l.ends))
+}
+/// The worker's side of it.
+pub fn end_way<Job: std.Storable, Event: std.Storable>(move way: std.sync.Channel<Far<Job, Event>>) {
+    std.sync.Channel.close_drain(move way) { move far => Far.hang_up<Job, Event>(move far) }
+}
+
+/// Waits for a job. Nothing means that the app is done with this worker.
+pub fn Far.next<Job: std.Storable, Event: std.Storable>(f: Far<Job, Event>) -> Option<Job> {
+    if move (try f.jobs.recv()) is .Ok(job) { .Some(move job) } else { .None }
+}
+/// A job that is there already.
+pub fn Far.try_next<Job: std.Storable, Event: std.Storable>(f: Far<Job, Event>) -> Option<Job> {
+    if move f.jobs.try_recv() is .Ok(job) { .Some(move job) } else { .None }
+}
+pub fn Far.post<Job: std.Storable, Event: std.Storable>(f: Far<Job, Event>, move event: Event) needs { Wake } {
+    f.inbox.with_mutex() { q => q.push(move event) }
+    Wake.ring()
+}
+pub fn Far.voice<Job: std.Storable, Event: std.Storable>(f: Far<Job, Event>) -> Voice<Event> {
+    Voice<Event> { inbox: f.inbox.share() }
+}
+pub fn Voice.post<Event: std.Storable>(v: Voice<Event>, move event: Event) needs { Wake } {
+    v.inbox.with_mutex() { q => q.push(move event) }
+    Wake.ring()
+}
+pub fn Voice.end<Event: std.Storable>(move v: Voice<Event>) {
+    let Voice { inbox } = move v
+    Shared.release_mutex(move inbox)
+}
+pub fn Far.settle<Job: std.Storable, Event: std.Storable>(f: Far<Job, Event>, round: u64) { tell(f.settled, round) }
+pub fn Far.hang_up<Job: std.Storable, Event: std.Storable>(move f: Far<Job, Event>) {
+    let Far { jobs, inbox, settled } = move f
+    std.sync.Channel.release(move jobs)
+    std.sync.Sink.release(move settled)
+    Shared.release_mutex(move inbox)
+}

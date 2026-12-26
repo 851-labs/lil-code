@@ -1,0 +1,96 @@
+/// The project service with this Mac's disk behind it. Provide it on the thread that has the windows:
+///
+///     let (line, way) = code.project.live.line()
+///     let held = std.sync.Mutex.new(code.project.live.ProjectLink.new(line))
+///     provide { code.project.live.Files(held) } { .. }
+///
+/// `code.project.live.serve(way, folder)` runs in the background meanwhile, with the app's own folder for the recent
+/// projects. `line.close(move way)` ends it.
+namespace code.project.live
+
+enum Job {
+    Open(str), Close, List(str), Read(str), LetGo(str)
+    Save { root: str, path: str, contents: code.project.Contents, stamp: code.project.Stamp }
+    Create { root: str, path: str, contents: code.project.Contents }
+    Rename { root: str, from: str, to: str }
+    Make { root: str, path: str, what: code.project.New }
+    Trash { root: str, path: str }, Restore { root: str, trashed: core.Ticket }, Reveal { root: str, path: str }
+    Names, Recents, Forget(str)
+    /// The app quits: says when everything before this is done.
+    Settle { round: u64 }
+}
+pub struct Asked { priv ticket: core.Ticket, priv job: Job }
+
+pub fn line() -> (
+    worker.Line<Asked, code.project.Heard>
+    std.sync.Channel<worker.Far<Asked, code.project.Heard>>
+) { worker.line<Asked, code.project.Heard>() }
+
+pub struct ProjectLink {
+    priv line: worker.Line<Asked, code.project.Heard>
+    priv made: u64 = 0
+    /// Answers that are still to come.
+    priv open: u64 = 0
+}
+pub fn ProjectLink.new(line: worker.Line<Asked, code.project.Heard>) -> ProjectLink {
+    ProjectLink { line: line.clone() }
+}
+priv fn ProjectLink.ask(mut a: ProjectLink, move job: Job) -> core.Ticket {
+    a.made += 1
+    let ticket = core.Ticket.new(a.made)
+    let silent = job is .Close | .LetGo(_) | .Reveal { .. }
+    if !silent { a.open += 1 }
+    a.line.send(Asked { ticket, job: move job })
+    ticket
+}
+/// Whether an answer is on its way.
+pub fn ProjectLink.awaits(a: ProjectLink) -> bool { a.open > 0 }
+/// Waits until every save so far is done, but not after `until`, in the clock's milliseconds.
+pub fn ProjectLink.settle(a: ProjectLink, until: u64) -> bool needs { std.sys.Clock } {
+    a.line.settle(until, { round => Asked { ticket: .new(0), job: .Settle { round } } })
+}
+
+pub layer Files(held: view Mutex<ProjectLink>): code.project.Service {
+    fn open(root: str) -> core.Ticket { held.with { mut a => a.ask(.Open(root.clone())) } }
+    fn close() { let _ = held.with { mut a => a.ask(.Close) } }
+    fn list(folder: str) -> core.Ticket { held.with { mut a => a.ask(.List(folder.clone())) } }
+    fn read(path: str) -> core.Ticket { held.with { mut a => a.ask(.Read(path.clone())) } }
+    fn let_go(path: str) { let _ = held.with { mut a => a.ask(.LetGo(path.clone())) } }
+    fn save(
+        root: str, path: str, contents: code.project.Contents, stamp: code.project.Stamp
+    ) -> core.Ticket {
+        held.with { mut a =>
+            a.ask(.Save { root: root.clone(), path: path.clone(), contents: contents.clone(), stamp })
+        }
+    }
+    fn create(root: str, path: str, contents: code.project.Contents) -> core.Ticket {
+        held.with { mut a =>
+            a.ask(.Create { root: root.clone(), path: path.clone(), contents: contents.clone() })
+        }
+    }
+    fn rename(root: str, from: str, to: str) -> core.Ticket {
+        held.with { mut a => a.ask(.Rename { root: root.clone(), from: from.clone(), to: to.clone() }) }
+    }
+    fn make(root: str, path: str, what: code.project.New) -> core.Ticket {
+        held.with { mut a => a.ask(.Make { root: root.clone(), path: path.clone(), what }) }
+    }
+    fn trash(root: str, path: str) -> core.Ticket {
+        held.with { mut a => a.ask(.Trash { root: root.clone(), path: path.clone() }) }
+    }
+    fn restore(root: str, trashed: core.Ticket) -> core.Ticket {
+        held.with { mut a => a.ask(.Restore { root: root.clone(), trashed }) }
+    }
+    fn reveal(root: str, path: str) {
+        let _ = held.with { mut a => a.ask(.Reveal { root: root.clone(), path: path.clone() }) }
+    }
+    fn names() -> core.Ticket { held.with { mut a => a.ask(.Names) } }
+    fn recents() -> core.Ticket { held.with { mut a => a.ask(.Recents) } }
+    fn forget(root: str) -> core.Ticket { held.with { mut a => a.ask(.Forget(root.clone())) } }
+    fn take() -> Vec<code.project.Heard> {
+        held.with { mut a =>
+            let all = a.line.take()
+            for heard in all { if heard.ticket is .Some(_) && a.open > 0 { a.open -= 1 } }
+            all
+        }
+    }
+}

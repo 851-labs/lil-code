@@ -1,0 +1,254 @@
+/// How the browser shows a place: what it remembers of it, and the controls for that, for a window beside it.
+///
+/// A place that has a view of its own gets its order and its sizes back. Its look, such as icons or a list, stays what
+/// the window has, unless the person asked for this place to always open with one.
+namespace file_explorer.browser.screens
+
+/// What a view has beyond the look, the order, the grid's sizes and the list's columns.
+pub struct Viewing {
+    /// The place whose view is on.
+    pub at: Option<file_explorer.browser.Spot> = .None
+    /// The look that this place always opens with.
+    priv always: Option<file_explorer.views.Look> = .None
+    pub contents: bool = true
+    pub panel: bool = true
+    /// The look comes from another browser or was chosen here, so only a place that always has one changes it.
+    priv has_look: bool = false
+    /// The view as it was when it was put on or kept last.
+    priv kept: Option<file_explorer.views.View> = .None
+    priv changed: bool = false
+    /// The place has a view of its own, and not the usual one.
+    priv own: bool = false
+}
+/// The same folder has another path. Its own view is kept again there, also if another program moved it.
+fn Viewing.went(mut v: Viewing, to: file_explorer.browser.Spot) {
+    v.at = .Some(to.clone())
+    if v.own { v.kept = .None }
+}
+fn Viewing.like(v: Viewing) -> Viewing { Viewing { contents: v.contents, panel: v.panel, has_look: true } }
+
+pub enum OptionMsg {
+    Always(bool), FoldersFirst(bool), Beside(bool), Notes(bool), Contents(bool), Panel(bool)
+    Size(f32), Gap(f32), Text(f32)
+    /// A menu was asked for.
+    Groups, Sorts, Texts
+    /// This view is that of every place without one of its own.
+    Usual
+}
+
+priv const SMALLEST: f32 = 16.0
+priv const LARGEST: f32 = 512.0
+priv const TIGHTEST: f32 = 4.0
+priv const WIDEST: f32 = 80.0
+/// Most of the way is for small sizes, where a few points matter.
+priv fn size_at(t: f32) -> f32 { std.f32.round(SMALLEST + (LARGEST - SMALLEST) * t * t) }
+priv fn place_of_size(size: f32) -> f32 {
+    std.f32.sqrt(ui.clamp01((size - SMALLEST) / (LARGEST - SMALLEST)))
+}
+
+fn State.view(s: State) -> file_explorer.views.View {
+    let look = s.grid.look()
+    let columns: Vec<file_explorer.browser.By> = []
+    for c in s.list.columns() { if !c.hidden && by_called(c.id) is .Some(b) && !(b is .Name) { columns.push(b) } }
+    file_explorer.views.View {
+        look: s.viewing.always ?? s.look, always: s.viewing.always is .Some(_)
+        order: file_explorer.browser.Order { hidden: false, ..s.order }
+        icons: file_explorer.views.Icons {
+            size: look.icon, gap: look.gap, text: look.text, beside: look.names is .Beside, notes: look.notes
+            contents: s.viewing.contents
+        }
+        columns: move columns, panel: s.viewing.panel
+    }
+}
+/// Puts on the view of a place that is new here, and keeps one that was changed.
+fn State.settle_view(mut s: State, now: u64) needs { file_explorer.browser.Folders, file_explorer.views.Service } {
+    if s.viewing.at == .Some(s.spot.clone()) {
+        let v = s.view()
+        if s.viewing.kept == .Some(v.clone()) { return }
+        file_explorer.views.Service.keep(s.spot, v)
+        s.viewing.kept = .Some(move v)
+        s.viewing.changed = true
+        s.viewing.own = true
+        return
+    }
+    s.viewing.at = .Some(s.spot.clone())
+    // Results show as the place did that was searched.
+    if !(s.spot is .Search(_)) {
+        let own = file_explorer.views.Service.of(s.spot)
+        s.viewing.own = own is .Some(_)
+        s.put_on(own ?? file_explorer.views.Service.usual(), now)
+    }
+    s.viewing.kept = .Some(s.view())
+}
+priv fn State.put_on(mut s: State, v: file_explorer.views.View, now: u64) needs { file_explorer.browser.Folders } {
+    s.set_order(file_explorer.browser.Order { hidden: s.order.hidden, ..v.order })
+    s.grid.set_look(kit.grid.Look {
+        icon: v.icons.size, gap: v.icons.gap, text: v.icons.text, notes: v.icons.notes
+        names: if v.icons.beside { .Beside } else { .Below }
+    })
+    for c in s.list.columns() {
+        if by_called(c.id) is .Some(b) && !(b is .Name) { s.list.set_shown(c.id, v.columns.contains(b)) }
+    }
+    s.viewing.contents = v.icons.contents
+    s.set_panel(v.panel, now)
+    s.viewing.always = if v.always { .Some(v.look) } else { .None }
+    if v.always || !s.viewing.has_look { s.show_as(v.look, now) }
+    s.viewing.has_look = true
+}
+priv fn State.set_order(mut s: State, order: file_explorer.browser.Order) needs { file_explorer.browser.Folders } {
+    if order == s.order { return }
+    s.order = order
+    s.show_order()
+    s.arrange()
+}
+priv fn State.set_panel(mut s: State, on: bool, now: u64) {
+    s.viewing.panel = on
+    s.gallery.set_panel(on)
+    let folder = s.chosen_one() is .Some(path) && s.opens(path)
+    if s.look is .Columns { s.columns.set_preview(on && s.chosen_one() is .Some(_) && !folder, now) }
+}
+/// The views that were kept are known now. The host tells every browser after `file_explorer.views.News.Loaded`.
+pub fn State.views_came(mut s: State, now: u64) needs { file_explorer.browser.Folders, file_explorer.views.Service } {
+    s.viewing.at = .None
+    // What the person chose meanwhile stands.
+    if !s.viewing.changed { s.viewing.has_look = false }
+    s.settle_view(now)
+}
+
+fn State.group_menu(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    m.item("None", .Group(.None))
+    m.checked(s.order.group is .None)
+    m.line()
+    for by in file_explorer.browser.By.values() {
+        m.item(by_title(by), .Group(.Some(by)))
+        m.checked(s.order.group == .Some(by))
+    }
+    m
+}
+fn State.set_option(mut s: State, m: OptionMsg, mut cmds: ui.Cmds<Msg>)
+    needs { file_explorer.browser.Folders, file_explorer.views.Service } {
+    let look = s.grid.look()
+    match m {
+        .Always(on) => s.viewing.always = if on { .Some(s.look) } else { .None }
+        .FoldersFirst(on) => s.set_order(file_explorer.browser.Order { folders_first: on, ..s.order })
+        .Beside(on) => s.grid.set_look(kit.grid.Look { names: if on { .Beside } else { .Below }, ..look })
+        .Notes(on) => s.grid.set_look(kit.grid.Look { notes: on, ..look })
+        .Contents(on) => s.viewing.contents = on
+        .Panel(on) => s.set_panel(on, cmds.now())
+        .Size(t) => s.grid.set_look(kit.grid.Look { icon: size_at(t), ..look })
+        .Gap(t) => s.grid.set_look(kit.grid.Look { gap: std.f32.round(TIGHTEST + (WIDEST - TIGHTEST) * t), ..look })
+        .Text(size) => s.grid.set_look(kit.grid.Look { text: size, ..look })
+        .Groups => cmds.pop_up(s.group_menu())
+        .Sorts => {
+            let menu = ui.Menu.new<Msg>()
+            for by in file_explorer.browser.By.values() {
+                menu.item(by_title(by), .Sort(by))
+                menu.checked(s.order.by == by)
+            }
+            cmds.pop_up(move menu)
+        }
+        .Texts => {
+            let menu = ui.Menu.new<Msg>()
+            for size in 10..17 {
+                menu.item("$size", .Option(.Text(size.to_f32())))
+                menu.checked(size.to_f32() == look.text)
+            }
+            cmds.pop_up(move menu)
+        }
+        .Usual => {
+            let v = s.view()
+            // Always is a wish for one place.
+            v.look = s.look
+            v.always = false
+            file_explorer.views.Service.set_usual(v)
+        }
+    }
+}
+
+/// How large the controls are, for a window around them.
+pub const OPTIONS_SIZE: ui.Size = ui.Size { w: 300.0, h: 430.0 }
+priv const OPTIONS_TERM: f32 = 92.0
+
+/// Draws the controls for the look that shows, as large as `f` says, in the open container.
+pub fn State.draw_options(s: State, f: block.Frame, p: kit.Palette, mut v: ui.View<Msg>) {
+    let look = v.style(ui.Style { clip_children: true, bg: .Some(p.window) })
+    v.stack("options", ui.Box { w: .Fixed(f.w), h: .Fixed(f.h), style: look }) { mut v =>
+        let top: f32 = if f.bar_elsewhere { 0.0 } else { INFO_BAR }
+        kit.scroll.area(
+            mut v, "page", p, ui.Box { h: .Fill }, kit.scroll.Spec { over_top: top, edge: .Opaque }
+        ) { mut v =>
+            let room = f.w - if v.scrollers_take_room { ui.engine.BAR_ZONE } else { 0.0 }
+            v.col("parts", ui.Box { w: .Fixed(room), pad: ui.Insets.all(kit.SPACE_L), gap: kit.SPACE_S }) { mut v =>
+                s.draw_common(p, mut v)
+                kit.divider(mut v, "line", p)
+                let w = room - kit.SPACE_L * 2.0 - OPTIONS_TERM - kit.SPACE_S
+                match s.look {
+                    .Icons => s.draw_icon_options(w, p, mut v), .List => s.draw_list_options(p, mut v)
+                    .Columns => tick(mut v, "panel", "Show preview column", s.viewing.panel, p) { on => .Panel(on) }
+                    .Gallery => tick(mut v, "panel", "Show file details", s.viewing.panel, p) { on => .Panel(on) }
+                }
+                kit.divider(mut v, "last", p)
+                kit.button(mut v, "usual", "Use as Defaults", kit.Button {}, p, .Option(.Usual))
+            }
+        }
+        if top > 0.0 { draw_window_title(mut v, s.title(), f, p) }
+    }
+    v.describe_name("View options of ${s.title()}")
+}
+priv fn State.draw_common(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let name = match s.look { .Icons => "icons", .List => "a list", .Columns => "columns", .Gallery => "a gallery" }
+    tick(mut v, "always", "Always open as $name", s.viewing.always == .Some(s.look), p) { on => .Always(on) }
+    let group = if s.order.group is .Some(by) { "${by_title(by)}" } else { "None" }
+    option(mut v, "group", "Group By", p) { mut v =>
+        kit.popup(mut v, "value", "Group By", group, kit.Popup {}, p, .Option(.Groups))
+    }
+    option(mut v, "sort", "Sort By", p) { mut v =>
+        kit.popup(mut v, "value", "Sort By", "${by_title(s.order.by)}", kit.Popup {}, p, .Option(.Sorts))
+    }
+    tick(mut v, "first", "Keep folders on top", s.order.folders_first, p) { on => .FoldersFirst(on) }
+}
+priv fn State.draw_icon_options(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let look = s.grid.look()
+    let bar = kit.Slider { w: std.num.max(40.0, w) }
+    option(mut v, "size", "Icon size", p) { mut v =>
+        kit.slider(mut v, "value", "Icon size", place_of_size(look.icon), bar, p) { t => .Option(.Size(t)) }
+    }
+    option(mut v, "gap", "Spacing", p) { mut v =>
+        let t = (look.gap - TIGHTEST) / (WIDEST - TIGHTEST)
+        kit.slider(mut v, "value", "Spacing", t, bar, p) { t => .Option(.Gap(t)) }
+    }
+    option(mut v, "text", "Text size", p) { mut v =>
+        kit.popup(mut v, "value", "Text size", "${look.text.to_u64()}", kit.Popup {}, p, .Option(.Texts))
+    }
+    option(mut v, "names", "Label", p) { mut v =>
+        let at: u64 = if look.names is .Beside { 1 } else { 0 }
+        kit.segmented(mut v, "value", "Label", kit.titled(["Bottom", "Right"]), [at], kit.Segmented {}, p) { i =>
+            .Option(.Beside(i == 1))
+        }
+    }
+    tick(mut v, "notes", "Show item info", look.notes, p) { on => .Notes(on) }
+    tick(mut v, "contents", "Show icon preview", s.viewing.contents, p) { on => .Contents(on) }
+}
+priv fn State.draw_list_options(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let quiet = v.style(ui.Style { font: p.font(.Body), color: .Some(p.secondary) })
+    v.text_box("columns", "Show columns", .Fill, .Hug, quiet)
+    for c in s.list.columns() {
+        if c.id == "name" { continue }
+        let state: kit.Check = if c.hidden { .Off } else { .On }
+        let msg: Msg = .Column { id: c.id.clone(), on: c.hidden }
+        kit.checkbox(mut v, "column ${c.id}", c.title, state, kit.Labeled {}, p, move msg)
+    }
+}
+priv fn tick(mut v: ui.View<Msg>, key: str, label: str, on: bool, p: kit.Palette, send: |bool| -> OptionMsg) {
+    kit.checkbox(mut v, key, label, if on { .On } else { .Off }, kit.Labeled {}, p, .Option(send(!on)))
+}
+/// A term, and its control beside it.
+priv fn option(mut v: ui.View<Msg>, key: str, term: str, p: kit.Palette, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { gap: kit.SPACE_S, align: .Center }) { mut v =>
+        let quiet = v.style(ui.Style { font: p.font(.Body), color: .Some(p.secondary) })
+        v.text_box("term", term, .Fixed(OPTIONS_TERM), .Hug, quiet)
+        v.decorative()
+        body(mut v)
+    }
+}

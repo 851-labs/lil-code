@@ -1,0 +1,76 @@
+/// The layers with their worker, as an app has them.
+namespace git.repository.live
+
+/// The answer to a ticket.
+priv fn answer(ticket: core.Ticket, mut heard: Vec<git.repository.Heard>) -> git.repository.Event needs {
+    git.repository.News, worker.Bell
+} {
+    for _ in 0..2000 {
+        if heard.find_index({ h => h.ticket == .Some(ticket) }) is .Some(i) {
+            let h = heard.try_remove(i) ?? break
+            return h.event.clone()
+        }
+        let news = git.repository.News.take()
+        if news.is_empty() { worker.Bell.wait() }
+        heard.append_move(news)
+    }
+    .Failed(fault(.Git, "no answer"))
+}
+priv fn moved(repo: git.repository.Repo, mut heard: Vec<git.repository.Heard>) -> bool needs {
+    git.repository.News, worker.Bell
+} {
+    for _ in 0..200 {
+        if heard.any({ h => h.event == .Moved(repo.clone()) }) { return true }
+        let news = git.repository.News.take()
+        if news.is_empty() { worker.Bell.wait() }
+        heard.append_move(news)
+    }
+    false
+}
+
+test "an app hears its answers and what other programs change, and nothing that it forgot" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        assert c.sh(c.repo, "git init -q -b main; echo a > a; git add a; git commit -q -m One") == ""
+        let fence = Fence.around(c.top)?
+        let setup = c.setup()
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(GitLink.new(line))
+        scope {
+            let work = fork { serve(way, fence, setup) }
+            defer std.tasks.Task.cancel(move work)
+            provide { Looks(held), GitNews(held) } {
+                let heard: Vec<git.repository.Heard> = []
+                assert answer(git.repository.Look.open("/nowhere/at all"), mut heard) is .Failed(_)
+                let .Opened(r) = answer(git.repository.Look.open(c.repo), mut heard) else {
+                    assert false
+                    return
+                }
+                assert r.root == c.repo && r.name == "repo"
+                let forgotten = git.repository.Look.log(r, .All, 0)
+                let kept = git.repository.Look.refs(r)
+                git.repository.Look.forget(forgotten)
+                assert answer(kept, mut heard) is .Refs(_)
+                assert !heard.any({ h => h.ticket == .Some(forgotten) })
+                assert answer(git.repository.Look.status(r), mut heard) is .Status(s) && s.files.is_empty()
+                heard.clear()
+                assert c.sh(c.repo, "echo b > b") == ""
+                assert moved(r, mut heard)
+                assert answer(git.repository.Look.status(r), mut heard) is .Status(s) && s.files.len() == 1
+                heard.clear()
+                assert c.sh(c.repo, "git branch other") == "" && moved(r, mut heard)
+                // More than can wait is turned away at once.
+                let all = [git.repository.Look.refs(r) for _ in 0..300]
+                let last = answer(all[299], mut heard)
+                assert last is .Failed(f) && f.kind == .Busy && answer(all[0], mut heard) is .Refs(_)
+                for one in all { git.repository.Look.forget(one) }
+                git.repository.Look.close(r)
+                assert answer(git.repository.Look.status(r), mut heard) is .Failed(_)
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+    }
+}

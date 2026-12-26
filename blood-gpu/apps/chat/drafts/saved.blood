@@ -1,0 +1,97 @@
+/// The unsent text of one window, as it is kept on disk.
+namespace chat.drafts
+
+/// An unsent message. With a request ID it was sent but never confirmed, and
+/// has to be reconciled before an explicit retry.
+@derive(Eq, std.Json) pub struct SavedDraft {
+    pub text: str = ""
+    pub worktree: bool = false
+    pub access: Access = Access.None
+    pub base: str = "HEAD"
+    pub request: Option<SavedRequest> = .None
+}
+
+/// What a retry must repeat, even if another window has moved the thread forward.
+@derive(Eq, std.Json) pub struct SavedRequest {
+    pub id: chat.ids.RequestId
+    /// The turn this message replies to, unless it starts a conversation.
+    pub head_turn_id: Option<chat.ids.TurnId> = .None
+    /// The model a new conversation starts with. Empty for a reply.
+    pub model: str = ""
+}
+
+/// What to keep of an edited reply. Its conversation already has a checkout.
+pub fn SavedDraft.reply(input: Input) -> SavedDraft {
+    SavedDraft { text: input.text.clone(), access: input.access }
+}
+pub fn SavedDraft.from_input(input: Input) -> SavedDraft {
+    SavedDraft { text: input.text.clone(), worktree: input.worktree, access: input.access, base: input.base.clone() }
+}
+pub fn SavedDraft.input(d: SavedDraft) -> Input {
+    Input { text: d.text.clone(), worktree: d.worktree, base: d.base.clone(), access: d.access }
+}
+/// Whether sending `input` sends this draft. Compares bytes: an edit that looks the same can still change
+/// what is sent. A reply has no say in the checkout, which may even arrive after the text.
+pub fn SavedDraft.matches(d: SavedDraft, input: Input, is_reply: bool) -> bool {
+    d.text == input.text && d.access == input.access
+        && (is_reply || (d.worktree == input.worktree && d.base == input.base))
+}
+/// Whether closing the window would lose something.
+pub fn SavedDraft.unfinished(d: SavedDraft) -> bool { !d.text.is_empty() || d.request is .Some(_) }
+
+/// A choice made before typing applies only while its composer is active.
+priv fn SavedDraft.for_recovery(d: SavedDraft) -> SavedDraft {
+    if d.request is .Some(_) || wording.has_message(d.text) {
+        d.clone()
+    } else {
+        SavedDraft { text: d.text.clone() }
+    }
+}
+
+@derive(std.Json) pub struct SavedWindow {
+    pub id: str = ""
+    /// The open conversation, unless that is a new one.
+    pub selected: Option<chat.ids.ThreadId> = .None
+    pub fresh: SavedDraft = SavedDraft {}
+    /// By the ID of the conversation. JSON has only text for keys.
+    pub threads: Map<str, SavedDraft> = Map.new()
+}
+
+/// The thread owns its checkout. The window supplies only unsent text and
+/// this message's access, even after returning to a worktree.
+pub fn SavedWindow.reply(w: SavedWindow, id: chat.ids.ThreadId, worktree: bool, base: str) -> Input {
+    let draft = w.threads.get_cloned(id.text) ?? SavedDraft {}
+    Input { text: draft.text.clone(), worktree, base: base.clone(), access: draft.access }
+}
+
+/// Only a draft with content or a pending retry can restore project access.
+pub fn SavedWindow.for_recovery(w: SavedWindow) -> SavedWindow {
+    let threads: Map<str, SavedDraft> = Map.new()
+    w.threads.for_each { id, draft => threads.insert(id.clone(), draft.for_recovery()) }
+    SavedWindow { id: w.id.clone(), selected: w.selected.clone(), fresh: w.fresh.for_recovery(), threads: move threads }
+}
+
+/// Moves a fresh draft in from another account. Returns what it displaced, to
+/// reopen separately.
+pub fn SavedWindow.adopt(mut w: SavedWindow, move incoming: SavedDraft) -> Option<SavedWindow> {
+    let displaced = SavedWindow { fresh: std.mem.replace(mut w.fresh, move incoming) }
+    w.selected = .None
+    displaced.reopening_draft()
+}
+
+/// The window opened at its unfinished draft: the selected reply first, then
+/// the fresh draft, then another reply. An access choice alone is not a draft.
+pub fn SavedWindow.reopening_draft(w: SavedWindow) -> Option<SavedWindow> {
+    if w.selected is .Some(open) && w.threads.get_view(open.text) is .Some(draft) && draft.unfinished() {
+        return .Some(w.clone())
+    }
+    if w.fresh.unfinished() { return .Some(SavedWindow { selected: .None, ..w.clone() }) }
+    let ids = w.threads.keys()
+    ids.sort()
+    for id in ids {
+        if w.threads.get_view(id) is .Some(draft) && draft.unfinished() {
+            return .Some(SavedWindow { selected: .Some(.new(id)), ..w.clone() })
+        }
+    }
+    .None
+}

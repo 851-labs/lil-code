@@ -1,0 +1,86 @@
+/// What every working layer of the sending service has to do. The mock and the live layer both run it.
+namespace chat.sending.samples
+
+/// Sends to a workspace with one conversation, "t", whose last turn is "u2" and over. Compare what it returns with
+/// `SENDING_STORY`. `rest` lets the layer work.
+pub fn sending_story(
+    account: chat.ids.AccountId, rest: || -> () from { rest }
+) -> Vec<str> needs { chat.sending.Service } {
+    let t = chat.ids.ThreadId.new("t")
+    let start = chat.sending.Start { account: .Some(account.clone()) }
+    let first = chat.sending.Message { id: .new("r1"), text: "Hello", to: .New(start) }
+    let reply = chat.sending.Message {
+        id: .new("r2"), text: "Go on", to: .Reply { thread: t.clone(), head: .Some(.new("u2")) }
+    }
+    let parcels: Vec<chat.sending.Parcel> = [
+        .Send(first.clone())
+        // The same message again, as after an answer that was lost.
+        .Send(first.clone())
+        .Send(reply.clone())
+        // The conversation has moved on with that.
+        .Send(chat.sending.Message { id: .new("r3"), ..reply.clone() })
+        .Send(chat.sending.Message { id: .new("r4"), to: .Reply { thread: .new("nobody"), head: .None }, ..reply })
+        // There is no project to read.
+        .Send(chat.sending.Message { id: .new("r5"), access: .ReadOnly, ..first })
+        .Stop(t.clone())
+        .Stop(t)
+    ]
+    let s = chat.sending.Sending.new()
+    let told: Vec<str> = []
+    let made: Option<chat.ids.ThreadId> = .None
+    for parcel in parcels {
+        s.post(parcel)
+        // The first one isn't heard yet, so nothing else goes.
+        s.post(parcel)
+        let outcome = outcome_of(mut s) { => rest() }
+        told.push(match outcome {
+            .None => "no answer"
+            .Some(.Refused(why)) => "$why"
+            .Some(.Taken(thread)) => if thread.text == "t" { "in t" } else if made == .Some(thread.clone()) {
+                "in the same one"
+            } else {
+                made = .Some(thread.clone())
+                "in a new one"
+            }
+        })
+    }
+    told
+}
+priv fn outcome_of(
+    mut s: chat.sending.Sending, rest: || -> () from { rest }
+) -> Option<chat.sending.Outcome> needs { chat.sending.Service } {
+    for _ in 0..400 {
+        for heard in move chat.sending.Service.take() { return s.hear(heard) }
+        rest()
+    }
+    .None
+}
+pub const SENDING_STORY: [str; 8] = [
+    "in a new one", "in the same one", "in t", "Refusal.StaleTurn", "Refusal.Changed", "Refusal.Invalid", "in t"
+    "Refusal.Denied"
+]
+
+test "the mock of sending keeps the contract" {
+    let world = SendingWorld.new("made")
+    world.list(.new("t"), .Some(.new("u2")), false)
+    let held = std.sync.Mutex.new(move world)
+    let told = provide { SendingMock(held) } { sending_story(.new("work")) { => () } }
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert told == [s.clone() for s in SENDING_STORY]
+}
+
+test "a window that moved on hears nothing about its last message" {
+    let world = SendingWorld.new("made")
+    world.refusal = .Some(.Denied)
+    let held = std.sync.Mutex.new(move world)
+    provide { SendingMock(held) } {
+        let (one, other) = (chat.sending.Sending.new(), chat.sending.Sending.new())
+        one.post(.Stop(.new("t")))
+        one.let_go()
+        other.post(.Stop(.new("t")))
+        let heard = chat.sending.Service.take()
+        assert heard.len() == 2 && [one.hear(h) for h in heard] == [.None, .None]
+        assert [other.hear(h) for h in heard] == [.None, .Some(.Refused(.Denied))]
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}

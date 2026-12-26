@@ -1,0 +1,89 @@
+/// One in-memory server profile, shared by its callers. No process, files or credentials.
+namespace chat.server.samples
+
+/// A profile can be occupied even when the app cannot identify a server.
+/// Only a confirmed vacancy permits a simulated start.
+@derive(Eq) pub enum HelperDiscovery {
+    Vacant, Starting, Stale, Occupied, Unavailable, Ready(chat.server.ServerReport)
+}
+
+@derive(Eq) pub struct MockHelper {
+    pub state: HelperDiscovery
+    /// Answers every decision by taking the access away.
+    pub revokes_decisions: bool = false
+    priv saved: Option<chat.server.ServerReport> = .None
+    priv made: u64 = 0
+}
+pub fn MockHelper.new(move state: HelperDiscovery) -> MockHelper { MockHelper { state: move state } }
+
+/// The running server, or a new one if the profile is vacant.
+pub fn MockHelper.ensure(mut h: MockHelper) -> chat.server.ServerReport fails { chat.server.Refusal } {
+    match h.state.clone() {
+        .Vacant => {
+            // Changing the mock instance cannot add permissions to an existing profile.
+            let report = h.saved.clone() ?? chat.server.ServerReport { origin: .Sample }
+            h.saved = .None
+            h.made += 1
+            report.managed_instance = "started-${h.made}"
+            report.update_available = false
+            h.state = .Ready(report.clone())
+            report
+        }
+        .Ready(report) => {
+            check_usable(report)?
+            report
+        }
+        .Starting | .Stale | .Occupied | .Unavailable => fail chat.server.Refusal.Unresolved
+    }
+}
+/// An earlier discovery cannot authorize a later stop by itself, so this checks again.
+pub fn MockHelper.stop(mut h: MockHelper, instance: str) fails { chat.server.Refusal } {
+    let .Ready(report) = h.state.clone() else { fail chat.server.Refusal.Unresolved }
+    check_usable(report)?
+    if report.managed_instance.is_empty() { fail chat.server.Refusal.Denied }
+    if report.managed_instance != instance { fail chat.server.Refusal.Changed }
+    if !report.idle() { fail chat.server.Refusal.Busy }
+    h.saved = .Some(report)
+    h.state = .Vacant
+}
+/// Only an explicit update request reaches this path. If a different service
+/// took over, do not replace it or replay the request against it.
+pub fn MockHelper.update(mut h: MockHelper, instance: str) -> chat.server.ServerReport fails { chat.server.Refusal } {
+    let .Ready(current) = h.state.clone() else { fail chat.server.Refusal.Unresolved }
+    if current.managed_instance != instance || !current.update_available { fail chat.server.Refusal.Changed }
+    h.stop(instance)?
+    h.ensure()?
+}
+pub fn MockHelper.answer(mut h: MockHelper, approval: str) -> chat.server.ServerReport fails { chat.server.Refusal } {
+    let .Ready(report) = h.state.clone() else { fail chat.server.Refusal.Unresolved }
+    if !(report.approval is .Some(shown) && shown.id == approval) { fail chat.server.Refusal.Changed }
+    if !report.can_decide() { fail chat.server.Refusal.Denied }
+    if h.revokes_decisions {
+        report.connection = .Denied
+        report.grants = .None
+        report.managed_instance = ""
+        h.state = .Ready(report)
+        fail chat.server.Refusal.Denied
+    }
+    report.approval = .None
+    h.state = .Ready(report.clone())
+    report
+}
+priv fn check_usable(report: chat.server.ServerReport) fails { chat.server.Refusal } {
+    if report.host != chat.accounts.Host.Mac || report.connection != chat.server.ServerConnection.Ready {
+        fail chat.server.Refusal.Denied
+    }
+    if !report.compatible() { fail chat.server.Refusal.Incompatible }
+    if !report.can_read() { fail chat.server.Refusal.Denied }
+}
+
+/// The server as someone finds it who last saw `current`.
+fn MockHelper.look(h: MockHelper, current: chat.server.ServerReport) -> chat.server.ServerReport {
+    if !current.managed_instance.is_empty() { return h.report(current) }
+    chat.server.ServerReport { connection: .Ready, ..current.clone() }
+}
+/// The running server, or `current` as one that is gone.
+fn MockHelper.report(h: MockHelper, current: chat.server.ServerReport) -> chat.server.ServerReport {
+    if h.state is .Ready(latest) { return latest.clone() }
+    chat.server.ServerReport { connection: .Offline, ..current.clone() }
+}

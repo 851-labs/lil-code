@@ -26,7 +26,7 @@ priv fn posed(s: State, mut v: ui.View<Msg>) { draw_window(.Main, s, mut v) }
 /// Goes on to the next picture when the last one is there, and quits after the last.
 fn State.next_picture(
     mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>
-) needs { ui.WindowHost, ui.ProbeHost, model.project.Service, model.settings.Service } {
+) needs { ui.WindowHost, ui.ProbeHost, code.project.Service, settings.Service } {
     if !s.tools.photographed() { return }
     // Without what the last picture edited, so that nothing asks to be saved.
     ui.dispatch_with(mut w, mut s, .Desk(.Close), posed, on)
@@ -72,8 +72,8 @@ fn State.next_picture(
     if pose is .Conflict {
         ui.dispatch_with(mut w, mut s, .Edit("src/lamp/mod.rs", .Text("// ")), posed, on)
         if s.project.at("src/lamp/mod.rs") is .Some(i) {
-            let theirs = model.project.Contents { text: "// Not here any more.\n" }
-            s.project.files[i].read(move theirs, model.project.Stamp.new(1, 0, 0))
+            let theirs = code.project.Contents { text: "// Not here any more.\n" }
+            s.project.files[i].read(move theirs, code.project.Stamp.new(1, 0, 0))
         }
         ui.dispatch_with(mut w, mut s, .Heard([]), posed, on)
     }
@@ -82,14 +82,14 @@ fn State.next_picture(
 }
 
 /// What another program wrote to a file with settings.
-priv fn told(place: model.settings.Place, text: str) -> model.settings.Heard {
-    model.settings.Heard { place: place.clone(), event: .Text(text.clone()) }
+priv fn told(place: settings.Place, text: str) -> settings.Heard {
+    settings.Heard { place: place.clone(), event: .Text(text.clone()) }
 }
 
 const SAMPLE: str = "/Projects/lamp"
 /// The small project of the mock, with a file that has some code in it.
-fn sample_world() -> model.project.samples.ProjectWorld {
-    let w = model.project.samples.ProjectWorld.sample()
+fn sample_world() -> code.project.samples.ProjectWorld {
+    let w = code.project.samples.ProjectWorld.sample()
     w.write("src/lamp/mod.rs", LAMP)
     w
 }

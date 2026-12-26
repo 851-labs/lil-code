@@ -1,0 +1,21 @@
+/// What git prints when it is asked for fields with a NUL after each.
+namespace git.repository.reading
+
+/// The bytes up to the next NUL. `at` goes on behind it.
+fn field(d: [u8], mut at: u64) -> [u8] from { d } {
+    let start = at
+    let end = std.bytes.find_byte(d, start, d.len(), 0)
+    at = std.num.min(end + 1, d.len())
+    d[start..end]
+}
+/// The same as words for people. What is no UTF-8 in them shows as "�".
+fn words(d: [u8], mut at: u64) -> str { std.text.from_utf8_lossy(field(d, mut at)) }
+fn number(text: str) -> i64 { std.num.parse_i64(text) ?? 0 }
+/// The commits in a list with spaces between them.
+fn ids(text: str) -> Vec<git.repository.Oid> {
+    [git.repository.Oid { hex: hex.clone() } for hex in text.split(" ") if !hex.is_empty()]
+}
+/// What comes after a beginning, if the text has it.
+fn rest_of(text: str, start: str) -> Option<str> {
+    if text.starts_with(start) { .Some(text[start.len()..].clone()) } else { .None }
+}

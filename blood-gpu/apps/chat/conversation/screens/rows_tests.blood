@@ -1,0 +1,146 @@
+namespace chat.conversation.screens
+
+/// Every conversation of the samples, and each step of the turns they can play.
+fn stories() -> Vec<chat.conversation.Conversation> {
+    let out = chat.window.samples.sample_history()
+    for c in (chat.window.samples.MockClient {}).history { out.push(c.clone()) }
+    for provider in [chat.accounts.Provider.Tool(.Codex), .Claude] {
+        for access in [chat.drafts.Access.ReadOnly, .Ask] {
+            for allow in [true, false] { for c in play(provider, access, allow) { out.push(c.clone()) } }
+        }
+    }
+    out
+}
+/// A turn of the simulated client, as it is after each event.
+fn play(
+    provider: chat.accounts.Provider, access: chat.drafts.Access, allow: bool
+) -> Vec<chat.conversation.Conversation> {
+    let c = chat.window.samples.sample_history()[0].clone()
+    c.id = .new("played")
+    c.entries = []
+    c.draft.identity.provider = provider.clone()
+    c.draft.access = access
+    let _ = c.add(.Prompt("Add a test"))
+    c.phase = .Streaming
+    let out: Vec<chat.conversation.Conversation> = [c.clone()]
+    let turn = chat.conversation.Turn {
+        thread: .new("played"), run: chat.conversation.RunId { number: 1 }, project: "miso"
+        input: chat.conversation.Draft { text: "Add a test", identity: c.draft.identity.clone(), access }
+    }
+    for step in chat.window.samples.MockClient.run(turn) {
+        let _ = c.receive(step.event.clone(), 5)
+        out.push(c.clone())
+    }
+    if c.phase is .Waiting(request) {
+        let next = chat.conversation.Turn {
+            decision: .Some(chat.decisions.Decision { approval: request.clone(), allow }), ..turn.clone()
+        }
+        c.phase = .Streaming
+        for step in chat.window.samples.MockClient.run(next) {
+            let _ = c.receive(step.event.clone(), 9)
+            out.push(c.clone())
+        }
+    }
+    out
+}
+/// The ids that the plan says show, with some rows turned over. A step draws its details and pictures, and what
+/// was said during the work, itself.
+fn planned(
+    plan: chat.conversation.TranscriptPlan, turned: Map<chat.conversation.NodeId, bool>
+) -> Vec<kit.transcript.RowId> {
+    let out: Vec<kit.transcript.RowId> = []
+    for node in plan.nodes {
+        out.push(row_id(node.id))
+        if turned.get_cloned(node.id) ?? node.initially_open { out.append_move(inside(node, turned)) }
+    }
+    out
+}
+priv fn inside(
+    node: chat.conversation.TranscriptNode, turned: Map<chat.conversation.NodeId, bool>
+) -> Vec<kit.transcript.RowId> {
+    let out: Vec<kit.transcript.RowId> = []
+    for child in node.children {
+        if child.body is .Detail { .. } | .Images(_) | .Message(.Reply(_)) { continue }
+        out.push(row_id(child.id))
+        if turned.get_cloned(child.id) ?? child.initially_open { out.append_move(inside(child, turned)) }
+    }
+    out
+}
+/// Every row on screen that can be turned over, and whether it is open.
+priv fn foldable(
+    nodes: Vec<chat.conversation.TranscriptNode>, turned: Map<chat.conversation.NodeId, bool>
+) -> Vec<(chat.conversation.NodeId, bool)> {
+    let out: Vec<(chat.conversation.NodeId, bool)> = []
+    for node in nodes {
+        if node.children.is_empty() { continue }
+        let open = turned.get_cloned(node.id) ?? node.initially_open
+        out.push((node.id.clone(), open))
+        if open { out.append_move(foldable(node.children, turned)) }
+    }
+    out
+}
+/// The ids on screen, without the row that says what the turn waits for.
+fn on_screen(s: State) -> Vec<kit.transcript.RowId> { [id for id in s.view.showing() if id != foot_id()] }
+
+test "every sample conversation shows the rows of its plan" {
+    for c in stories() {
+        let s = State.of(c, "Codex", 1)
+        assert on_screen(s) == planned(chat.conversation.TranscriptPlan.of(c), Map.new())
+    }
+}
+
+test "folding any row shows what the plan shows, and lasts while the model changes" {
+    for provider in [chat.accounts.Provider.Tool(.Codex), .Claude] {
+        let s = State { agent: "Codex" }
+        let turned: Map<chat.conversation.NodeId, bool> = Map.new()
+        let turn: u64 = 0
+        for c in play(provider, .Ask, true) {
+            s.update(c, turn * 100_000_000)
+            let plan = chat.conversation.TranscriptPlan.of(c)
+            assert on_screen(s) == planned(plan, turned)
+            // Turn over one row after another.
+            let rows = foldable(plan.nodes, turned)
+            if !rows.is_empty() {
+                let (id, open) = rows[turn % rows.len()].clone()
+                s.fold(id, !open)
+                turned.insert(id, !open)
+                assert on_screen(s) == planned(plan, turned)
+            }
+            turn += 1
+        }
+    }
+}
+
+test "an update gives the same rows as opening the conversation again" {
+    for provider in [chat.accounts.Provider.Tool(.Codex), .Claude] { for allow in [true, false] {
+        let s = State { agent: "Codex" }
+        let now: u64 = 0
+        for c in play(provider, .Ask, allow) {
+            s.update(c, now)
+            now += 40_000_000
+            let fresh = State.of(c, "Codex", now)
+            assert s.view.showing() == fresh.view.showing() && s.view.sources() == fresh.view.sources()
+        }
+    } }
+}
+
+test "ids tell every row apart and stay the same" {
+    for c in stories() {
+        let s = State.of(c, "Codex", 1)
+        let seen: Set<kit.transcript.RowId> = Set.new()
+        for id in s.view.showing() {
+            assert !seen.contains(id)
+            seen.insert(id)
+        }
+        assert State.of(c, "Codex", 2).view.showing() == s.view.showing()
+    }
+}
+
+test "what a turn waits for stands under it" {
+    let ask = chat.window.samples.sample_review()
+    assert foot_of(.Idle, "A", true) is .None
+    assert foot_of(.Streaming, "A", true) is .Some(_)
+    assert foot_of(.Waiting(ask), "A", true) is .Some(_)
+        && foot_of(.Asking(chat.window.samples.sample_question()), "A", true) is .Some(_)
+    assert foot_of(.Failed("No answer"), "A", true) is .Some(_)
+}

@@ -3,8 +3,8 @@ Package {
     name: "file_trial"
     entry: "file_trial.main"
     deps: [
-        Dep { name: "model.browser" }, Dep { name: "core" }, Dep { name: "disk", allow_ffi: true, caps: [.Env, .Fs] }
-        Dep { name: "live.browser", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
-        Dep { name: "connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "file_explorer.browser" }, Dep { name: "core" }, Dep { name: "disk", allow_ffi: true, caps: [.Env, .Fs] }
+        Dep { name: "file_explorer.browser.live", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler] }
+        Dep { name: "worker", caps: [.Clock] }
     ]
 }

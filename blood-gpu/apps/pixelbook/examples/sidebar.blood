@@ -11,42 +11,42 @@ pub fn story() -> pixelbook.Story {
 }
 
 pub fn start(variant: u64) -> pixelbook.examples.side_pane.State {
-    let folders = client.samples.sample_folders()
+    let folders = chat.samples.sample_folders()
     match variant {
         0 => {
-            let data = client.samples.example(client.samples.Start { first_run: true })
-            let sidebar = client.sidebar.Sidebar.new(data.work.app)
+            let data = chat.samples.example(chat.samples.Start { first_run: true })
+            let sidebar = chat.sidebar.screens.Sidebar.new(data.work.app)
             pixelbook.examples.side_pane.State.of(
                 move data, move sidebar, variant, "New Thread stays at the top, even before the first message."
             )
         }
         1 => {
-            let data = client.samples.example(client.samples.Start { sample_history: true })
-            let sidebar = client.sidebar.Sidebar.new(data.work.app)
+            let data = chat.samples.example(chat.samples.Start { sample_history: true })
+            let sidebar = chat.sidebar.screens.Sidebar.new(data.work.app)
             pixelbook.examples.side_pane.State.of(move data, move sidebar, variant)
         }
         2 => {
-            let data = client.samples.example(client.samples.Start {
-                project: .Some(client.samples.fieldbook()), sample_history: true
+            let data = chat.samples.example(chat.samples.Start {
+                project: .Some(chat.samples.fieldbook()), sample_history: true
                 second_project: .Some(folders[1].clone()), grouping: .Project
             })
-            let sidebar = client.sidebar.Sidebar.new(data.work.app)
+            let sidebar = chat.sidebar.screens.Sidebar.new(data.work.app)
             pixelbook.examples.side_pane.State.of(
                 move data, move sidebar, variant, "The two Fieldbook folders have different parent folders."
             )
         }
         _ => {
-            let app = model.window.App.sample(model.samples.MockClient {})
+            let app = chat.window.App.sample(chat.window.samples.MockClient {})
             // One starts a new thread, the other opens the first that needs an answer.
             let waits = app.threads.find_index({ t => t.phase is .Waiting(_) || t.needs_review })
-            let first: model.window.Action = if variant == 4 && waits is .Some(i) {
+            let first: chat.window.Action = if variant == 4 && waits is .Some(i) {
                 .Choose(.Select(app.threads[i].id.clone()))
             } else {
                 .Choose(.NewThread)
             }
             let _ = app.perform(first)
-            let sidebar = client.sidebar.Sidebar.new(app)
-            pixelbook.examples.side_pane.State.of(client.samples.Sample.of(move app), move sidebar, variant)
+            let sidebar = chat.sidebar.screens.Sidebar.new(app)
+            pixelbook.examples.side_pane.State.of(chat.samples.Sample.of(move app), move sidebar, variant)
         }
     }
 }

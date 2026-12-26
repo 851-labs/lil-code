@@ -1,0 +1,189 @@
+namespace chat.window
+
+/// Plays every step of the turns among `effects`, and of the turns they lead to.
+fn play(mut app: App, move effects: Vec<Effect>) {
+    for effect in move effects {
+        if move effect is .Run(turn) {
+            for step in chat.window.samples.MockClient.run(turn) {
+                let _ = app.perform(.Receive { thread: turn.thread.clone(), run: turn.run, event: step.event.clone() })
+            }
+        }
+    }
+}
+/// The run that the effects start.
+fn started(effects: Vec<Effect>) -> chat.conversation.Turn {
+    for effect in effects { if effect is .Run(turn) { return turn.clone() } }
+    chat.conversation.Turn { thread: .new(""), project: "", input: chat.conversation.Draft {} }
+}
+fn hear(mut app: App, turn: chat.conversation.Turn, move event: chat.conversation.Event) -> Vec<Effect> {
+    app.perform(.Receive { thread: turn.thread.clone(), run: turn.run, event })
+}
+fn blocks(app: App) -> Vec<chat.conversation.Block> {
+    if app.current() is .Some(c) { [e.block.clone() for e in c.entries] } else { [] }
+}
+fn sample() -> App { App.sample(chat.window.samples.MockClient {}) }
+
+test "a growing reply keeps its entry, and a tool result starts a new one" {
+    let c = chat.conversation.Conversation { id: .new("a"), project: "Test", title: "Long answer" }
+    let _ = c.receive(.Delta("Swift 🐈 "), 0)
+    let saved = c.clone()
+    for _ in 0..300 { let _ = c.receive(.Delta("e\u{301}"), 0) }
+    assert saved.entries[0].block == chat.conversation.Block.Reply("Swift 🐈 ")
+    assert c.entries.len() == 1 && c.entries[0].id == saved.entries[0].id
+    assert c.entries[0].block == chat.conversation.Block.Reply("Swift 🐈 ${std.text.repeat("e\u{301}", 300)}")
+    let _ = c.receive(.Append(.Status("Tool finished")), 0)
+    let _ = c.receive(.Delta("Next"), 0)
+    assert c.entries[1].block == chat.conversation.Block.Status("Tool finished")
+    assert c.entries[2].block == chat.conversation.Block.Reply("Next")
+}
+
+test "two replies at once stay in their own conversations" {
+    let app = sample()
+    let _ = app.perform(.Write("First"))
+    let first = started(app.perform(.Send))
+    let _ = hear(mut app, first, .Delta("A"))
+    let _ = app.perform(.Choose(.New("lil-mux")))
+    let _ = app.perform(.Write("Second"))
+    let second = started(app.perform(.Send))
+    assert first.thread != second.thread && app.threads[0].id == second.thread
+    let _ = hear(mut app, first, .Delta("B"))
+    let _ = hear(mut app, second, .Delta("C"))
+    let _ = hear(mut app, second, .Delta("D"))
+    let _ = hear(mut app, first, .Finished)
+    let _ = hear(mut app, second, .Finished)
+    assert blocks(app) == [chat.conversation.Block.Prompt("Second"), chat.conversation.Block.Reply("CD")]
+    assert app.thread(first.thread) is .Some(c) && c.entries[1].block == chat.conversation.Block.Reply("AB") && c.unread
+}
+
+test "stopping ignores late output while another conversation finishes" {
+    let app = sample()
+    let _ = app.perform(.Write("first"))
+    let first = started(app.perform(.Send))
+    let _ = hear(mut app, first, .Delta("partial"))
+    let _ = app.perform(.Choose(.New("lil-mux")))
+    let _ = app.perform(.Write("second"))
+    let second = started(app.perform(.Send))
+    let _ = app.perform(.Choose(.Select(first.thread.clone())))
+    let _ = app.perform(.Write("follow-up"))
+    assert app.perform(.Send).is_empty()
+    assert app.draft().text == "follow-up"
+    let _ = app.perform(.Stop)
+    let next = started(app.perform(.Send))
+    assert hear(mut app, first, .Delta("stale")).is_empty()
+    let _ = hear(mut app, first, .Finished)
+    let _ = hear(mut app, second, .Delta("background"))
+    let _ = hear(mut app, second, .Finished)
+    let _ = hear(mut app, next, .Delta("new"))
+    let _ = hear(mut app, next, .Delta(" answer"))
+    let _ = hear(mut app, next, .Finished)
+    assert blocks(app) == [
+        chat.conversation.Block.Prompt("first"), chat.conversation.Block.Reply("partial")
+        chat.conversation.Block.Status("Stopped"), chat.conversation.Block.Prompt("follow-up")
+        chat.conversation.Block.Reply("new answer")
+    ]
+    assert app.thread(second.thread) is .Some(c) && c.unread
+    let _ = app.perform(.Choose(.Select(second.thread.clone())))
+    assert app.current() is .Some(c) && !c.unread
+}
+
+test "a decision doesn't send the draft or repeat old consent" {
+    let app = sample()
+    let _ = app.perform(.Access(.Ask))
+    let _ = app.perform(.Write("test"))
+    let turn = started(app.perform(.Send))
+    let id = turn.thread.clone()
+    let old = chat.decisions.Approval { id: "one", action: "Add a test", folder: "sample" }
+    let _ = hear(mut app, turn, .Request(old.clone()))
+    let _ = app.perform(.Write("private next draft"))
+    let _ = app.perform(.Access(.ReadOnly))
+    let _ = app.perform(.Choose(.New("miso")))
+    assert app.perform(.Respond { thread: id.clone(), approval: old.clone(), allow: true }).is_empty()
+    let _ = app.perform(.Choose(.Select(id.clone())))
+    let _ = app.perform(.Choose(.Connection { account: .new("work"), host: .Mac, enabled: false }))
+    assert app.perform(.Respond { thread: id.clone(), approval: old.clone(), allow: true }).is_empty()
+    let _ = app.perform(.Choose(.Connection { account: .new("work"), host: .Mac, enabled: true }))
+    let declined = started(app.perform(.Respond { thread: id.clone(), approval: old.clone(), allow: false }))
+    assert app.perform(.Respond { thread: id.clone(), approval: old.clone(), allow: true }).is_empty()
+    assert declined.input.text == "" && declined.input.access == chat.drafts.Access.Ask
+    assert declined.decision is .Some(d) && !d.allow
+    let next = chat.decisions.Approval { id: "two", ..old.clone() }
+    let _ = hear(mut app, declined, .Request(next.clone()))
+    assert app.perform(.Respond { thread: id.clone(), approval: old.clone(), allow: true }).is_empty()
+    assert started(app.perform(.Respond {
+        thread: id.clone(), approval: next, allow: true
+    })).run.number > declined.run.number
+    assert app.draft().text == "private next draft" && app.draft().access == chat.drafts.Access.ReadOnly
+}
+
+test "a retry uses what was submitted" {
+    let app = sample()
+    let _ = app.perform(.Write("before"))
+    let turn = started(app.perform(.Send))
+    let _ = hear(mut app, turn, .Failed("Lost simulation"))
+    assert hear(mut app, turn, .Delta("after failure")).is_empty()
+    let _ = app.perform(.Write("after"))
+    let again = started(app.perform(.Retry(turn.thread.clone())))
+    assert app.perform(.Retry(turn.thread.clone())).is_empty()
+    assert again.input.text == "before"
+    let _ = hear(mut app, again, .Delta("success"))
+    let _ = hear(mut app, again, .Finished)
+    assert blocks(app) == [
+        chat.conversation.Block.Prompt("before"), chat.conversation.Block.Status("Retrying")
+        chat.conversation.Block.Reply("success")
+    ]
+    assert app.draft().text == "after"
+}
+
+test "losing the client keeps partial output and offers a retry" {
+    let app = sample()
+    let _ = app.perform(.Write("Initial"))
+    let turn = started(app.perform(.Send))
+    let _ = hear(mut app, turn, .Delta("Partial"))
+    let _ = app.disconnect()
+    assert app.phase() == chat.conversation.Phase.Failed("Connection interrupted")
+    assert app.can_retry() && !app.is_running(turn.thread, turn.run)
+}
+
+fn workflow(approve: bool) -> App {
+    let app = sample()
+    let _ = app.perform(.Access(.Ask))
+    let _ = app.perform(.Location(.Worktree))
+    let _ = app.perform(.Write("add a test"))
+    let sent = app.perform(.Send)
+    play(mut app, move sent)
+    if app.phase() is .Waiting(approval) {
+        assert approval.folder == "~/Worktrees/miso-demo"
+        let _ = app.perform(.Write("next"))
+        let answered = app.perform(.Respond {
+            thread: app.selected.clone() ?? chat.ids.ThreadId {}, approval: approval.clone(), allow: approve
+        })
+        play(mut app, move answered)
+    }
+    app
+}
+fn last_reply(app: App) -> str {
+    let all = blocks(app)
+    if all.len() > 0 && all[all.len() - 1] is .Reply(text) { text.clone() } else { "" }
+}
+
+test "the scripted turn asks, answers and then reads only" {
+    let app = workflow(true)
+    assert app.phase() == chat.conversation.Phase.Idle && app.draft().text == "next"
+    assert last_reply(app) == "The approved edit is ready to review in Changes. No files were written."
+    assert app.current() is .Some(c) && c.changes.files.len() == 1
+    let _ = app.perform(.Access(.ReadOnly))
+    let sent = app.perform(.Send)
+    play(mut app, move sent)
+    assert last_reply(app).starts_with("For “next”, I’d start with")
+    assert last_reply(app).ends_with(" Read-only mode is on, so I’ll leave the test as a suggestion.")
+    assert last_reply(workflow(false)) == "I skipped the proposed edit. The project is unchanged."
+}
+
+test "a turn's time is wall clock and its first result stands" {
+    let record = chat.conversation.TurnRecord { outcome: .Running, started: .Some(200) }
+    record.finish(.Completed, 1238)
+    record.finish(.Failed, 9999)
+    assert record.outcome == chat.conversation.Outcome.Completed
+    assert record.elapsed is .Some(s) && chat.conversation.duration(s) == "17m 18s"
+    assert chat.conversation.duration(83383) == "23h 9m 43s" && chat.conversation.duration(0) == "0s"
+}

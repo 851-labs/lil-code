@@ -1,0 +1,27 @@
+namespace chat.settings
+
+test "what was saved comes back, unless the person chose something meanwhile" {
+    let calm = Preferences { animations: false }
+    let held = std.sync.Mutex.new(settings.samples.SettingsWorld.new())
+    provide { settings.samples.SettingsMock(held) } {
+        held.with { mut w => w.edit(.Person, "{\"animations\":false,\"later\":1}") }
+        let kept = Kept.load()
+        assert [kept.hear(h) for h in settings.Service.take()] == [.Some(calm), .None]
+        let late = Kept.load()
+        late.save(Preferences { timestamps: false })
+        let both = Preferences { animations: false, timestamps: false }
+        assert [late.hear(h) for h in settings.Service.take()] == [.None, .None, .Some(both)]
+        assert late.problem.is_empty()
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}
+
+test "a change that isn’t saved says so until one is" {
+    let k = samples.Keeper.new()
+    k.world.refuses = .Some(.NotSaved)
+    let _ = k.save(Preferences { timestamps: false })
+    assert k.kept.problem == "settings.json couldn’t be saved."
+    k.world.refuses = .None
+    let _ = k.save(Preferences { timestamps: false })
+    assert k.kept.problem.is_empty()
+}

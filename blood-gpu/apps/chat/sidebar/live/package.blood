@@ -1,0 +1,10 @@
+/// The sidebar's lists and edits with a server behind them.
+Package {
+    name: "chat.sidebar.live"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "chat.connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "core" }, Dep { name: "chat.ids" }, Dep { name: "chat.sidebar" }
+    ]
+    test_deps: [Dep { name: "chat.protocol" }]
+}

@@ -1,0 +1,18 @@
+/// All windows on one server: what each shows, and where each goes.
+Package {
+    name: "chat.desk"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "chat.connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "chat.accounts.live", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "chat.drafts.live", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "chat.places.live", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "chat.drafts" }, Dep { name: "core" }, Dep { name: "chat.ids" }, Dep { name: "chat.protocol" }, Dep { name: "chat.window" }
+        Dep { name: "chat.accounts" }, Dep { name: "wording" }, Dep { name: "chat.sidebar" }
+        Dep { name: "chat.places" }
+    ]
+    test_deps: [
+        Dep { name: "worker", caps: [.Clock] }, Dep { name: "private_files", caps: [.Fs] }
+        Dep { name: "chat.sending.live", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }, Dep { name: "chat.sending" }
+    ]
+}

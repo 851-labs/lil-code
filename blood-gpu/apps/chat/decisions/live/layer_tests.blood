@@ -1,0 +1,87 @@
+/// The decisions service with a server that a test plays.
+namespace chat.decisions.live
+
+/// Does a job as the connection would: it reads what waits once more. Returns what the app then hears.
+priv fn answered(
+    asked: chat.decisions.samples.Asking, job: chat.connection.link.Job, mut done: Vec<str>
+) -> chat.connection.link.Update {
+    let changed = chat.connection.service.problem(.Changed)
+    let .Settle { ticket, thread, reply, subscription } = job else { return .Answer(.Sidebar { ticket: .new(0) }) }
+    let fits = match reply {
+        .Approval(d) => thread.text == "a" && d.approval == asked.approval && subscription
+        .Question { question, .. } => thread.text == "q" && question == asked.question.id
+    }
+    if !fits || done.contains(thread.text) { return .Answer(.Decision { ticket, failure: .Some(changed) }) }
+    done.push(thread.text.clone())
+    .Answer(.Decision { ticket })
+}
+/// Two waiting conversations, "a" on a subscription.
+priv fn both_wait() -> chat.connection.link.Update fails { std.json.Bad } {
+    let page = chat.protocol.waiting(chat.protocol.command("make test", ""))?
+    .Snapshot(chat.connection.link.Snapshot {
+        phase: .Ready, accounts: [chat.protocol.Account {
+            account_id: .new("work"), name: "Work", agent: "codex", provider: "openai", auth: "subscription"
+            credential_status: "localLogin"
+        }]
+        threads: [
+            chat.protocol.Thread { thread_id: .new("a"), account_id: .Some(.new("work")), ..page.thread.clone() }
+            chat.protocol.Thread { thread_id: .new("q"), account_id: .Some(.new("other")), ..page.thread.clone() }
+        ]
+    })
+}
+
+test "the live layer of decisions keeps the contract" {
+    let asked = chat.decisions.samples.Asking {
+        approval: chat.decisions.Approval {
+            id: "approval/one", action: "Run a command", folder: "/code", server_id: .Some(.new("one")), details: "make"
+        }
+        question: chat.window.samples.sample_question()
+    }
+    let link = DecisionsLink.new()
+    link.hear(both_wait()?)
+    let held = std.sync.Mutex.new(move link)
+    let done: Vec<str> = []
+    let refreshes: u64 = 0
+    let told = provide { Decisions(held) } {
+        chat.decisions.samples.deciding_story(asked) { =>
+            for errand in move held.with({ mut d => d.errands() }) {
+                match errand {
+                    .Send(job) => {
+                        let update = answered(asked, job, mut done)
+                        held.with { mut d => d.hear(update) }
+                    }
+                    .Refresh => { refreshes += 1 }
+                    .Open(_) | .Older(_) | .Review(_) => ()
+                }
+            }
+        }
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert told == [s.clone() for s in chat.decisions.samples.DECIDING_STORY]
+    // The last refusal is heard before its errand is taken.
+    assert refreshes >= 3
+}
+
+test "nothing is answered while the server isn’t there" {
+    let held = std.sync.Mutex.new(DecisionsLink.new())
+    provide { Decisions(held) } {
+        let ticket = chat.decisions.Service.settle(.new("q"), .Question { question: .new("which"), answers: [] })
+        let heard = chat.decisions.Service.take()
+        assert heard.len() == 1 && heard[0].ticket == ticket && heard[0].outcome == .Refused(.Changed)
+    }
+    let link = std.sync.Mutex.into_inner(move held)
+    assert link.errands().is_empty()
+}
+
+test "a server that is busy doesn’t deny the account" {
+    let busy = chat.connection.service.problem(.Busy)
+    let held = std.sync.Mutex.new(DecisionsLink.new())
+    provide { Decisions(held) } {
+        let ticket = chat.decisions.Service.settle(.new("q"), .Question { question: .new("which"), answers: [] })
+        let _ = chat.decisions.Service.take()
+        held.with { mut d => d.hear(.Answer(.Decision { ticket, failure: .Some(busy) })) }
+        let heard = chat.decisions.Service.take()
+        assert heard.len() == 1 && heard[0].outcome == .Refused(.Unavailable)
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}

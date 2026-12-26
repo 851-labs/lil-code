@@ -1,0 +1,2 @@
+/// The files that a conversation changed, and the service that finds them.
+Package { name: "chat.changes", caps: [], deps: [Dep { name: "chat.ids" }] }

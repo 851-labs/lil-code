@@ -1,0 +1,33 @@
+/// The clipboard of macOS.
+namespace file_explorer.outside.live
+
+/// Each call names its board. The person's own has no name.
+pub extern service Boards {
+    /// Notes a file for `put`.
+    fn add(path: [u8]) = "outside_board_add"
+    fn put(board: [u8]) = "outside_board_put"
+    fn has_files(board: [u8]) -> u64 = "outside_board_has_files"
+    /// Copies the paths, each with a zero after it, if they fit. Returns their size.
+    fn files(board: [u8], mut out: [u8]) -> u64 = "outside_board_files"
+}
+
+/// `name` is empty for the clipboard of the person, and that of another board for tests.
+pub layer Clipboard(name: str): file_explorer.outside.Clipboard needs { Boards } {
+    fn put(paths: Vec<str>) {
+        for p in paths { Boards.add(std.bytes.of_str(p).view_of()) }
+        Boards.put(std.bytes.of_str(name).view_of())
+    }
+    fn has_files() -> bool { Boards.has_files(std.bytes.of_str(name).view_of()) != 0 }
+    fn files() -> Vec<str> { read_files(name) }
+}
+priv fn read_files(name: str) -> Vec<str> needs { Boards } {
+    let board = std.bytes.of_str(name)
+    let none: buf<u8> = std.buf.filled<u8>(1, 0u8)
+    let need = Boards.files(board.view_of(), mut std.buf.slice_mut<u8>(mut none, 0, 0))
+    if need == 0 { return [] }
+    let bytes: buf<u8> = std.buf.filled<u8>(need, 0u8)
+    // Another app can copy something in between.
+    if Boards.files(board.view_of(), mut std.buf.slice_mut<u8>(mut bytes, 0, need)) != need { return [] }
+    let text = std.text.from_utf8_lossy(std.buf.slice<u8>(bytes, 0, need))
+    [p.clone() for p in text.split("\0") if !p.is_empty()]
+}

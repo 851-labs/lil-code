@@ -1,0 +1,66 @@
+namespace settings
+
+priv fn after(text: str, key: str, to: Option<Value>) -> str {
+    match move (try changed(text, [Change { key: key.clone(), to: to.clone() }])) {
+        .Ok(text) => move text
+        .Err(b) => "${b.line}:${b.column} ${b.why}"
+    }
+}
+priv fn wrong(text: str) -> str {
+    match move (try read(text)) {
+        .Ok(_) => ""
+        .Err(b) => "${b.line}:${b.column} ${b.why}"
+    }
+}
+
+const HAND: str = "// Mine\n{\n  \"a\": 1, // why\n\n  /* the size */\n  \"b\": \"x\",\n  \"other.app\": { \"deep\": [1, {}] } // last\n}\n"
+
+test "a change touches its own entry, and comments, unknown entries and the layout stay" {
+    assert after(HAND, "a", .Some(.Number(2.5))) == HAND.replace("1, // why", "2.5, // why")
+    assert after(HAND, "c", .Some(.On(true)))
+        == HAND.replace("] } // last\n", "] }, // last\n  \"c\": true\n")
+    assert after(HAND, "a", .None) == HAND.replace("  \"a\": 1, // why", "  // why")
+    assert after(HAND, "b", .None) == HAND.replace("  \"b\": \"x\",\n", "")
+    assert after(HAND, "other.app", .None)
+        == HAND.replace("\"x\",", "\"x\"").replace("  \"other.app\": { \"deep\": [1, {}] } // last", "  // last")
+    assert after(HAND, "nothing", .None) == HAND
+}
+
+test "an entry goes into any kind of file" {
+    let on: Option<Value> = .Some(.On(true))
+    let fresh = "{\n    \"k\": true\n}\n"
+    assert after("", "k", on) == fresh && after(" \n", "k", on) == fresh && after("{}\n", "k", on) == fresh
+    assert after("// Hi\n", "k", on) == "// Hi\n$fresh"
+    assert after("{\n    // Nothing yet\n}\n", "k", on) == "{\n    \"k\": true\n    // Nothing yet\n}\n"
+    assert after("{\"a\": 1}", "k", on) == "{\"a\": 1, \"k\": true}"
+    assert after("{\"a\": 1 // x\n}", "k", on) == "{\"a\": 1, // x\n    \"k\": true\n}"
+    assert after("{\n\t\"a\": 1,\n}", "k", on) == "{\n\t\"a\": 1,\n\t\"k\": true,\n}"
+    assert after("{\r\n  \"a\": 1\r\n}", "k", on) == "{\r\n  \"a\": 1,\n  \"k\": true\r\n}"
+    assert after("{\"a\": 1, \"k\": 2}", "k", .None) == "{\"a\": 1 }"
+    assert after("{\"k\": 1, \"a\": 2, \"k\": 3}", "k", .None) == "{\"a\": 2 }"
+    // The last of two counts, so that is the one that changes.
+    assert after("{\"k\": 1, \"k\": 2}", "k", on) == "{\"k\": 1, \"k\": true}"
+}
+
+test "what is wrong has a place, and such a file isn’t changed" {
+    assert wrong("{\n  \"a\": 1\n  \"b\": 2\n}") == "3:3 a comma is missing before this"
+    assert wrong("{\n  \"é\": tru\n}") == "2:8 a value is missing here"
+    assert wrong("{ \"a\": 1") == "1:9 a } is missing" && wrong("[]") == "1:1 settings begin with {"
+    assert wrong("{ \"a: 1 }") == "1:3 the closing quote is missing" && wrong("{ /* }") == "1:3 this comment has no end"
+    assert wrong("{ \"a\" 1 }") == "1:7 a : is missing after the name" && wrong("{}\n}") == "2:1 nothing can follow the last }"
+    assert wrong("{ \"a\": \"\\x\" }") == "1:8 these words have a \\ that means nothing"
+    assert wrong("{ \"a\": [1 2] }") == "1:11 a comma is missing before this" && wrong("{ a: 1 }").starts_with("1:3 ")
+    assert wrong("{ \"a\": inf }").starts_with("1:8 ") && !wrong("{\"a\":${std.text.repeat("[", 5000)}").is_empty()
+    assert after("{ \"a\": }", "k", .Some(.On(true))) == "1:8 a value is missing here"
+}
+
+test "values are read as they are written" {
+    let all: Vec<Value> = [
+        .On(true), .Number(13.0), .Number(1.5), .Number(-0.05), .Word("a \"b\" \\ ü"), .Words([]), .Words(["cmd+k", "x"])
+    ]
+    for value in all {
+        let d = read("{ \"k\": ${value.text()}, }")?
+        assert d.find("k") is .Some(m) && m.value == value
+    }
+    assert number_text(1.5) == "1.5" && number_text(-0.05) == "-0.05" && number_text(20.0) == "20"
+}

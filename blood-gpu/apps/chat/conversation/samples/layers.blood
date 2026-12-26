@@ -1,0 +1,68 @@
+/// Conversations without a server. The caller keeps them between calls, as with `chat.server.samples.ServerMock`.
+namespace chat.conversation.samples
+
+pub struct ConversationWorld {
+    priv talks: Map<chat.ids.ThreadId, Talk> = Map.new()
+    priv followed: Vec<chat.ids.ThreadId> = []
+    /// What was said about each of them.
+    priv told: Map<chat.ids.ThreadId, chat.conversation.Transcript> = Map.new()
+}
+/// `earlier` comes in front once someone asks for it.
+priv struct Talk { entries: Vec<chat.conversation.Entry> = [], earlier: Vec<chat.conversation.Entry> = [] }
+
+pub fn ConversationWorld.new() -> ConversationWorld { ConversationWorld {} }
+/// The conversation reads like this now.
+pub fn ConversationWorld.write(
+    mut w: ConversationWorld, thread: chat.ids.ThreadId, entries: Vec<chat.conversation.Entry>
+) {
+    let talk = w.talks.remove(thread) ?? Talk {}
+    talk.entries = entries.clone()
+    w.talks.insert(thread.clone(), talk)
+}
+pub fn ConversationWorld.add(mut w: ConversationWorld, thread: chat.ids.ThreadId, entry: chat.conversation.Entry) {
+    let talk = w.talks.remove(thread) ?? Talk {}
+    talk.entries.push(entry.clone())
+    w.talks.insert(thread.clone(), talk)
+}
+/// The conversation has earlier messages that aren't read yet.
+pub fn ConversationWorld.hold_back(
+    mut w: ConversationWorld, thread: chat.ids.ThreadId, earlier: Vec<chat.conversation.Entry>
+) {
+    let talk = w.talks.remove(thread) ?? Talk {}
+    talk.earlier = earlier.clone()
+    w.talks.insert(thread.clone(), talk)
+}
+pub fn ConversationWorld.delete(mut w: ConversationWorld, thread: chat.ids.ThreadId) { let _ = w.talks.remove(thread) }
+
+priv fn ConversationWorld.follow(mut w: ConversationWorld, threads: Vec<chat.ids.ThreadId>) {
+    w.followed = threads.clone()
+    w.told.retain { id, _ => threads.contains(id) }
+}
+priv fn ConversationWorld.older(mut w: ConversationWorld, thread: chat.ids.ThreadId) {
+    if !w.followed.contains(thread) { return }
+    let talk = w.talks.remove(thread) ?? return
+    let entries = std.mem.replace(mut talk.earlier, [])
+    entries.append_move(std.mem.replace(mut talk.entries, []))
+    talk.entries = entries
+    w.talks.insert(thread.clone(), talk)
+}
+priv fn ConversationWorld.take(mut w: ConversationWorld) -> Vec<chat.conversation.Heard> {
+    let out: Vec<chat.conversation.Heard> = []
+    for thread in w.followed {
+        let now: Option<chat.conversation.Transcript> = if w.talks.get_view(thread) is .Some(t) {
+            .Some(chat.conversation.Transcript { entries: t.entries.clone(), has_older: !t.earlier.is_empty() })
+        } else {
+            .None
+        }
+        let news = chat.conversation.News.between(w.told.get_view(thread), now) ?? continue
+        if now is .Some(t) { w.told.insert(thread.clone(), t) } else { let _ = w.told.remove(thread) }
+        out.push(chat.conversation.Heard { thread: thread.clone(), news })
+    }
+    out
+}
+
+pub layer ConversationMock(held: view Mutex<ConversationWorld>): chat.conversation.Service {
+    fn follow(threads: Vec<chat.ids.ThreadId>) { held.with { mut w => w.follow(threads) } }
+    fn older(thread: chat.ids.ThreadId) { held.with { mut w => w.older(thread) } }
+    fn take() -> Vec<chat.conversation.Heard> { held.with { mut w => w.take() } }
+}

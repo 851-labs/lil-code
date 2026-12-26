@@ -1,0 +1,93 @@
+namespace settings
+
+priv fn some_entries() -> Vec<Entry> {
+    [
+        Entry {
+            id: "view.size", group: "View", title: "Size", words: "How large it is.", usual: .Number(13.0)
+            kind: .Number(Limits { least: 8.0, most: 32.0 })
+        }
+        Entry {
+            id: "tool", group: "Tools", title: "Tool", words: "What runs.", usual: .Word("none"), runs: true
+            kind: .Choice([Pick.of("none", "None"), Pick.of("all", "Everything")])
+        }
+        Entry { id: "wrap", group: "View", title: "Wrap", words: "Breaks lines.", usual: .On(false), kind: .Switch }
+    ]
+}
+/// An app's settings and the files behind them.
+priv struct Desk {
+    s: Settings = Settings.new(some_entries())
+    world: samples.SettingsWorld = samples.SettingsWorld.new()
+}
+priv enum Step { Follow(str), Choose(Scope, str, Option<Value>), Hear }
+priv fn Desk.does(mut d: Desk, move steps: Vec<Step>) {
+    let held = std.sync.Mutex.new(std.mem.replace(mut d.world, samples.SettingsWorld.new()))
+    provide { samples.SettingsMock(held) } {
+        for step in move steps {
+            match move step {
+                .Follow(root) => d.s.follow(root)
+                .Choose(scope, id, to) => d.s.choose(scope, id, move to)
+                .Hear => ()
+            }
+        }
+        for heard in Service.take() { let _ = d.s.hear(heard) }
+    }
+    d.world = std.sync.Mutex.into_inner(move held)
+}
+
+test "the project’s choice holds before the person’s, except for what could run something" {
+    let d = Desk {}
+    d.world.edit(.Person, "{ \"view.size\": 15, \"wrap\": true }")
+    d.world.edit(.Project("/p"), "{ \"view.size\": 20, \"tool\": \"all\", \"wrap\": 3, \"other\": 1 }")
+    d.does([.Follow("/p")])
+    assert d.s.number("view.size") == 20.0 && d.s.word("tool") == "none" && d.s.is_on("wrap")
+    assert d.s.at(.Person, "view.size") == .Number(15.0) && d.s.chosen(.Project, "wrap") is .None
+    assert std.text.join(d.s.ignored(.Project), "\n") == ".miso/settings.json, line 1: “Tool” only counts in your own settings.\n.miso/settings.json, line 1: “Wrap” needs true or false."
+    d.does([.Choose(.Project, "view.size", .None)])
+    assert d.s.number("view.size") == 15.0
+    assert d.world.text(.Project("/p")) == "{ \"tool\": \"all\", \"wrap\": 3, \"other\": 1 }"
+    d.does([.Follow("")])
+    assert !d.s.has_project() && d.s.number("view.size") == 15.0
+}
+
+test "a file has only what differs, and a value that doesn’t fit isn’t put there" {
+    let d = Desk {}
+    d.does([.Follow("")])
+    d.does([.Choose(.Person, "wrap", .Some(.On(true))), .Choose(.Person, "view.size", .Some(.Number(14.5)))])
+    assert d.world.text(.Person) == "{\n    \"wrap\": true,\n    \"view.size\": 14.5\n}\n"
+    d.does([.Choose(.Person, "wrap", .Some(.On(false))), .Choose(.Person, "view.size", .Some(.Number(99.0)))])
+    assert d.world.text(.Person) == "{\n    \"view.size\": 14.5\n}\n" && !d.s.is_on("wrap")
+}
+
+test "a broken file changes nothing, says where, and is never overwritten" {
+    let d = Desk {}
+    d.world.edit(.Person, "{ \"wrap\": true }")
+    d.does([.Follow("")])
+    let bad = "{\n  \"wrap\": tru\n}"
+    d.world.edit(.Person, bad)
+    d.does([.Hear])
+    assert d.s.is_on("wrap") && d.s.person.fault() == "settings.json, line 2, column 11: a value is missing here"
+    d.does([.Choose(.Person, "view.size", .Some(.Number(20.0)))])
+    assert d.s.number("view.size") == 13.0 && d.world.text(.Person) == bad
+    d.world.edit(.Person, "{}")
+    d.does([.Hear])
+    assert !d.s.is_on("wrap") && d.s.person.fault().is_empty()
+}
+
+test "a change that isn’t saved goes back and says so" {
+    let d = Desk {}
+    d.does([.Follow("")])
+    d.world.refuses = .Some(.NotSaved)
+    d.does([.Choose(.Person, "wrap", .Some(.On(true)))])
+    assert !d.s.is_on("wrap") && d.s.person.problem == "settings.json couldn’t be saved."
+    d.world.refuses = .None
+    d.does([.Choose(.Person, "wrap", .Some(.On(true)))])
+    assert d.s.is_on("wrap") && d.s.person.problem.is_empty()
+}
+
+test "an entry is found by every word it has, and reads as a person would say it" {
+    let all = some_entries()
+    assert all[1].matches("everything TOOL") && !all[1].matches("everything view") && all[0].matches("")
+    assert all[0].shown(.Number(14.5)) == "14.5" && all[1].shown(.Word("all")) == "Everything"
+    assert all[2].shown(.On(true)) == "On" && groups(all) == ["View", "Tools"]
+    assert all[1].refuses(.Word("x")) == .Some("needs one of \"none\", \"all\"")
+}

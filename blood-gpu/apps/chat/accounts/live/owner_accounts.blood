@@ -1,0 +1,158 @@
+/// Connecting accounts as the server's owner. The provider's program keeps the sign-in. The server
+/// only learns that the account named here uses it, and nothing here ever reads it.
+namespace chat.accounts.live
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct NewAccount {
+    request_id: chat.ids.RequestId, agent: str, name: str, auth: str, @std.Json(omit_empty: true) credential: str
+}
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Binding { request_id: chat.ids.RequestId, account_id: chat.ids.AccountId, connected: bool }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Inspect { agent: str, account_id: chat.ids.AccountId }
+@derive(std.Json) priv struct Inspection { agent: str, available: bool, ready: bool, status: str }
+
+fn belongs_to(a: chat.protocol.Account, p: chat.accounts.LocalProvider) -> bool {
+    a.agent == p.id() && a.provider == (if p is .Claude { "anthropic" } else { "openai" })
+}
+
+priv fn accounts(
+    o: chat.connection.sync.Owner
+    provider: chat.accounts.LocalProvider
+) -> Vec<chat.protocol.Account> needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
+    let all = o.call<chat.connection.sync.Accounts>("account.list", "{}")?.accounts
+    [a.clone() for a in all if belongs_to(a, provider)]
+}
+
+/// The separately billed accounts that have a key.
+fn key_accounts(
+    o: chat.connection.sync.Owner
+    provider: chat.accounts.LocalProvider
+) -> Vec<chat.accounts.LocalKeyAccount> needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
+    if !provider.supports_key() { fail chat.connection.service.setup(.KeyAccount) }
+    let all = accounts(o, provider)?
+    [
+        chat.accounts.LocalKeyAccount { id: a.account_id.clone(), name: a.name.clone() }
+        for a in all
+        if a.billing() is .ApiKey && a.credential() is .ApiKey && !a.name.is_empty()
+    ]
+}
+/// Named by the app, so that no one types something private into a name that every client sees.
+fn key_name(
+    o: chat.connection.sync.Owner
+    provider: chat.accounts.LocalProvider
+) -> str needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
+    if !provider.supports_key() { fail chat.connection.service.setup(.KeyAccount) }
+    let taken = [std.text.lower(a.name) for a in accounts(o, provider)?]
+    let number: u64 = 1
+    while taken.contains(std.text.lower("${provider.title()} API $number")) { number += 1 }
+    "${provider.title()} API $number"
+}
+/// The only way a key goes to the server. It is never written to a file here.
+fn save_key(
+    o: chat.connection.sync.Owner
+    provider: chat.accounts.LocalProvider
+    name: str
+    key: str
+) needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
+    if !provider.supports_key() || !chat.accounts.is_api_key(key) { fail chat.connection.service.setup(.KeyAccount) }
+    let body = NewAccount {
+        request_id: chat.connection.sync.fresh_request()?, agent: provider.id(), name: name.clone()
+        auth: chat.protocol.API_KEY
+        credential: key.clone()
+    }
+    let saved = o.call<chat.protocol.Account>("account.save", std.json.encode(body))?
+    let same = belongs_to(saved, provider) && saved.name == name && !saved.account_id.is_empty()
+    if !same || saved.credential() != .ApiKey { fail .Unreadable }
+}
+
+/// The account a person chose, connected. `known` is the one this app connected last time.
+fn bind(
+    o: chat.connection.sync.Owner
+    choice: chat.accounts.AccountChoice
+    known: Option<chat.ids.AccountId>
+) -> chat.ids.AccountId needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
+    let .Some(key) = choice.key_account_id.clone() else { return subscription(o, choice.provider, known)? }
+    if !key_accounts(o, choice.provider)?.any({ a => a.id == key }) { fail chat.connection.service.setup(.KeyAccount) }
+    key
+}
+
+/// The account that uses the provider's sign-in on this Mac. An unfinished one is continued.
+priv fn subscription(
+    o: chat.connection.sync.Owner
+    provider: chat.accounts.LocalProvider
+    known: Option<chat.ids.AccountId>
+) -> chat.ids.AccountId needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
+    if !provider.supports_subscription() { fail chat.connection.service.setup(.KeyAccount) }
+    let all = accounts(o, provider)?
+    let bound = [a.clone() for a in all if a.credential() is .LocalLogin]
+    if bound.len() > 1 || all.find({ a => a.credential() is .Conflict }) is .Some(_) {
+        fail chat.connection.service.setup(.AccountChanged)
+    }
+    if bound.len() == 1 {
+        if bound[0].billing() != .Subscription || bound[0].name.is_empty() {
+            fail chat.connection.service.setup(.AccountChanged)
+        }
+        return bound[0].account_id.clone()
+    }
+    // A saved account is found by its ID, even if it was renamed.
+    let name = if all.find({ a => known == .Some(a.account_id.clone()) }) is .Some(a) {
+        a.name.clone()
+    } else {
+        "${provider.title()} on this Mac"
+    }
+    let same = [a.clone() for a in all if a.name == name]
+    if same.len() > 1 { fail chat.connection.service.setup(.AccountChanged) }
+    let account = if same.len() == 1 { same[0].clone() } else {
+        let body = NewAccount {
+            request_id: chat.connection.sync.fresh_request()?, agent: provider.id(), name: name.clone()
+            auth: chat.protocol.SUBSCRIPTION, credential: ""
+        }
+        o.call<chat.protocol.Account>("account.save", std.json.encode(body))?
+    }
+    check(account, provider, name, .Lost)?
+    let done = o.call<chat.protocol.Account>(
+        "account.bind"
+        std.json.encode(Binding {
+            request_id: chat.connection.sync.fresh_request()?, account_id: account.account_id.clone(), connected: true
+        })
+    )?
+    check(done, provider, name, .LocalLogin)?
+    if done.account_id != account.account_id { fail chat.connection.service.setup(.AccountChanged) }
+    done.account_id
+}
+priv fn check(
+    a: chat.protocol.Account
+    provider: chat.accounts.LocalProvider
+    name: str
+    expected: chat.protocol.Credential
+) fails { chat.connection.service.Failure } {
+    let same = belongs_to(a, provider) && a.name == name && !a.account_id.is_empty() && a.billing() is .Subscription
+    if !same || a.credential() != expected { fail chat.connection.service.setup(.AccountChanged) }
+}
+
+/// Asks the provider's program whether it is signed in. The server runs it in a sandbox, without a
+/// turn. A key is only checked for being there: trying it would cost money.
+fn inspect(
+    o: chat.connection.sync.Owner
+    provider: chat.accounts.LocalProvider
+    account: chat.ids.AccountId
+    key: bool
+) needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
+    let report = o.call<Inspection>(
+        "agent.inspect", std.json.encode(Inspect { agent: provider.id(), account_id: account.clone() })
+    )?
+    if report.agent != provider.id() { fail .Unreadable }
+    match report.status {
+        "notConfigured" | "invalidExecutable" | "unsupportedPlatform" => fail chat.connection.service.setup(.MissingTool(provider))
+        "keyConfigured" if key && report.available && !report.ready => ()
+        _ if key => fail chat.connection.service.setup(.KeyAccount)
+        "ready" if report.ready && report.available => ()
+        "reauthenticationRequired" | "accountRequired" => fail chat.connection.service.setup(.SignInRequired(provider))
+        "keyConfigured" | "credentialConflict" => fail chat.connection.service.setup(.AccountChanged)
+        _ => fail chat.connection.service.setup(.Inspection(provider))
+    }
+}

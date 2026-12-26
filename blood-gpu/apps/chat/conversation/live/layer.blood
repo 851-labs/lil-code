@@ -1,0 +1,50 @@
+/// The conversation service on the app's connection. Use it like `chat.changes.live`: pass each update of the
+/// connection to `hear`, and run the `errands` after `follow` and `older`.
+namespace chat.conversation.live
+
+pub struct ConversationLink {
+    priv followed: Vec<chat.ids.ThreadId> = []
+    /// What was heard of each of them.
+    priv told: Map<chat.ids.ThreadId, chat.conversation.Transcript> = Map.new()
+    priv errands: Vec<chat.connection.link.Errand> = []
+    priv coming: Vec<chat.conversation.Heard> = []
+}
+pub fn ConversationLink.new() -> ConversationLink { ConversationLink {} }
+
+/// What the connection has to do since the last call.
+pub fn ConversationLink.errands(mut c: ConversationLink) -> Vec<chat.connection.link.Errand> {
+    std.mem.replace(mut c.errands, [])
+}
+
+/// Takes in what the connection reported. Updates about other things change nothing here.
+pub fn ConversationLink.hear(mut c: ConversationLink, update: chat.connection.link.Update) {
+    let .Snapshot(w) = update else { return }
+    for id in c.followed {
+        let now: Option<chat.conversation.Transcript> = if w.transcripts.get_view(id) is .Some(h) {
+            .Some(chat.conversation.Transcript {
+                entries: chat.protocol.transcript(h.turns), has_older: h.before is .Some(_)
+            })
+        } else {
+            .None
+        }
+        let news = chat.conversation.News.between(c.told.get_view(id), now) ?? continue
+        if now is .Some(t) { c.told.insert(id.clone(), t) } else { let _ = c.told.remove(id) }
+        c.coming.push(chat.conversation.Heard { thread: id.clone(), news })
+    }
+}
+priv fn ConversationLink.follow(mut c: ConversationLink, threads: Vec<chat.ids.ThreadId>) {
+    if threads == c.followed { return }
+    c.followed = threads.clone()
+    c.told.retain { id, _ => threads.contains(id) }
+    c.coming.retain { h => threads.contains(h.thread) }
+    c.errands.push(.Open(threads.clone()))
+}
+priv fn ConversationLink.older(mut c: ConversationLink, thread: chat.ids.ThreadId) {
+    if c.followed.contains(thread) { c.errands.push(.Older(thread.clone())) }
+}
+
+pub layer ConversationLayer(held: view Mutex<ConversationLink>): chat.conversation.Service {
+    fn follow(threads: Vec<chat.ids.ThreadId>) { held.with { mut c => c.follow(threads) } }
+    fn older(thread: chat.ids.ThreadId) { held.with { mut c => c.older(thread) } }
+    fn take() -> Vec<chat.conversation.Heard> { held.with { mut c => std.mem.replace(mut c.coming, []) } }
+}

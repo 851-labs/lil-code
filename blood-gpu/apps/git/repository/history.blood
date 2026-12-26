@@ -1,0 +1,91 @@
+/// Commits, the names that lead to them, and what else git keeps.
+namespace git.repository
+
+/// The name of a commit: 40 hexadecimal digits, or 64 in a repository with SHA-256.
+@derive(Eq, Hash) pub struct Oid { pub hex: str }
+pub fn Oid.short(o: Oid) -> str { o.hex[0..std.num.min(o.hex.len(), 7)].clone() }
+
+@derive(Eq) pub struct Person { pub name: str, pub email: str = "" }
+/// The first letters of the first and the last name.
+pub fn Person.initials(p: Person) -> str {
+    let words = std.text.split_whitespace(p.name)
+    if words.is_empty() { return "?" }
+    let first = first_letter(words[0])
+    if words.len() == 1 { first } else { "$first${first_letter(words[words.len() - 1])}" }
+}
+priv fn first_letter(word: str) -> str {
+    for i in 1..word.len() { if word.is_char_boundary(i) { return std.text.upper(word[0..i]) } }
+    std.text.upper(word)
+}
+
+@derive(Eq) pub struct Commit {
+    pub id: Oid
+    /// The first one is the branch that it was made on.
+    pub parents: Vec<Oid> = []
+    pub author: Person
+    /// Seconds since 1970.
+    pub when: i64 = 0
+    pub subject: str = ""
+    pub body: str = ""
+    pub names: Vec<Name> = []
+    /// No remote has it yet, as far as the last fetch says.
+    pub is_local: bool = false
+}
+/// What leads to a commit.
+@derive(Eq) pub struct Name { pub kind: NameKind, pub text: str }
+@derive(Copy, Eq, Show) pub enum NameKind { Head, Branch, Remote, Tag }
+
+@derive(Eq) pub struct Branch {
+    pub name: str
+    pub at: Oid
+    pub is_head: bool = false
+    pub track: Option<Track> = .None
+    pub when: i64 = 0
+    pub subject: str = ""
+}
+@derive(Eq) pub struct Remote { pub name: str, pub url: str, pub branches: Vec<Branch> = [] }
+@derive(Eq) pub struct Tag {
+    pub name: str
+    pub at: Oid
+    pub when: i64 = 0
+    /// Of the tag itself, or of its commit when it has none.
+    pub subject: str = ""
+    /// The tag's own object, when it has words of its own.
+    pub own: Option<Oid> = .None
+}
+@derive(Eq) pub struct Refs { pub branches: Vec<Branch> = [], pub remotes: Vec<Remote> = [], pub tags: Vec<Tag> = [] }
+
+/// A place where HEAD was, newest first.
+@derive(Eq) pub struct Step { pub at: Oid, pub what: str, pub when: i64 = 0 }
+@derive(Eq) pub struct Stash { pub id: Oid, pub branch: str = "", pub title: str, pub when: i64 = 0 }
+
+/// Whether git takes it as the name of a branch or a tag, by the rules of `git check-ref-format`. It also has to be no
+/// option, so it can't begin with "-".
+pub fn is_ref_name(name: str) -> bool {
+    if name.is_empty() || name == "@" || name == "HEAD" || name.starts_with("-") || name.ends_with(".") { return false }
+    if name.contains("..") || name.contains("@{") { return false }
+    let bytes: [u8] = name
+    for b in bytes { if b <= ' ' || b == 0x7f || "~^:?*[\\".contains(std.text.from_utf8_lossy([b])) { return false } }
+    for part in name.split("/") { if part.is_empty() || part.starts_with(".") || part.ends_with(".lock") { return false } }
+    true
+}
+
+/// "now", "5m", "3h", "2d", "4w", "7mo", "2y": how long ago, for a narrow column.
+pub fn ago(when: i64, now: i64) -> str {
+    let s = std.num.max(now - when, 0)
+    let (minute, hour, day): (i64, i64, i64) = (60, 3600, 86400)
+    if s < minute { "now" }
+        else if s < hour { "${s / minute}m" }
+        else if s < day { "${s / hour}h" }
+        else if s < 14 * day { "${s / day}d" }
+        else if s < 60 * day { "${s / (7 * day)}w" }
+        else if s < 365 * day { "${s / (30 * day)}mo" }
+        else { "${s / (365 * day)}y" }
+}
+
+test "names that git takes" {
+    for name in ["main", "fix/a-b", "ünï", "v1.0", "a@b"] { assert is_ref_name(name) }
+    for name in ["", "@", "-d", "a..b", "a b", "a/", "/a", "a//b", ".a", "a/.b", "x.lock", "a~1", "a^", "a:b", "a\\b", "a@{1}", "x."] {
+        assert !is_ref_name(name)
+    }
+}

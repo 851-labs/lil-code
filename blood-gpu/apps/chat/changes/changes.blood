@@ -1,0 +1,46 @@
+/// Files that a conversation changed.
+namespace chat.changes
+
+@derive(Eq) pub struct FileChange {
+    pub path: str
+    pub patch: str
+    /// The change was there before the conversation started.
+    pub preexisting: bool = false
+}
+
+pub fn FileChange.id(c: FileChange) -> str { if c.preexisting { "before:${c.path}" } else { "after:${c.path}" } }
+pub fn FileChange.added(c: FileChange) -> u64 { marked_lines(c.patch, "+", "+++") }
+pub fn FileChange.removed(c: FileChange) -> u64 { marked_lines(c.patch, "-", "---") }
+
+/// Lines that start with `mark`, without the file header that repeats it.
+priv fn marked_lines(patch: str, mark: str, header: str) -> u64 {
+    let lines = [line.clone() for line in patch.split("\n") if line.starts_with(mark) && !line.starts_with(header)]
+    lines.len()
+}
+
+/// What a conversation changed so far. The notice says why files are missing.
+@derive(Eq) pub struct Changes { pub files: Vec<FileChange> = [], pub notice: str = "" }
+/// Nobody can say what changed. That never means that nothing did.
+pub fn Changes.unavailable() -> Changes { Changes { notice: "Review unavailable" } }
+
+/// What is known about the conversations that the windows show, for whoever runs the windows.
+pub struct Reviews { priv known: Map<chat.ids.ThreadId, Changes> = Map.new() }
+pub fn Reviews.new() -> Reviews { Reviews {} }
+
+/// The windows show these conversations now. The others are forgotten.
+pub fn Reviews.follow(mut r: Reviews, threads: Vec<chat.ids.ThreadId>) needs { Service } {
+    r.known.retain { id, _ => threads.contains(id) }
+    Service.follow(threads)
+}
+pub fn Reviews.hear(mut r: Reviews, move heard: Heard) {
+    let Heard { thread, changes } = move heard
+    r.known.insert(thread, changes)
+}
+pub fn Reviews.of(r: Reviews, thread: chat.ids.ThreadId) -> Changes {
+    r.known.get_cloned(thread) ?? Changes.unavailable()
+}
+
+test "a patch counts its lines, but not its headers" {
+    let change = FileChange { path: "a.txt", patch: "--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n-old\n+new\n+more\n same\n" }
+    assert change.added() == 2 && change.removed() == 1
+}

@@ -1,0 +1,60 @@
+/// What a person chose in the Settings of the chat, for every window of the app.
+///
+/// The app has one `Kept`. Whoever changes a preference tells the app, which shows it in every window at once and
+/// has it saved:
+///
+///     let kept = chat.settings.Kept.load()
+///     kept.save(to)                                       // a switch was pressed
+///     for heard in settings.Service.take() {
+///         if kept.hear(heard) is .Some(to) { .. }         // show these from now on
+///     }
+namespace chat.settings
+
+@derive(Copy, Eq, Show) pub struct Preferences {
+    /// Whether panes slide and rows fold.
+    pub animations: bool = true
+    pub timestamps: bool = true
+}
+priv fn entries() -> Vec<settings.Entry> {
+    [
+        settings.Entry {
+            id: "animations", group: "Appearance", title: "Animations", words: "Slides panes and folds rows."
+            kind: .Switch, usual: .On(true)
+        }
+        settings.Entry {
+            id: "timestamps", group: "Appearance", title: "Timestamps", words: "Shows when each message was sent."
+            kind: .Switch, usual: .On(true)
+        }
+    ]
+}
+
+pub struct Kept {
+    priv settings: settings.Settings
+    /// Why the preferences won't be there the next time, or nothing. A person reads it.
+    pub problem: str = ""
+}
+/// Asks for what was saved. Until it comes, the defaults hold.
+pub fn Kept.load() -> Kept needs { settings.Service } {
+    let k = Kept { settings: settings.Settings.new(entries()) }
+    k.settings.follow("")
+    move k
+}
+fn Kept.now(k: Kept) -> Preferences {
+    Preferences { animations: k.settings.is_on("animations"), timestamps: k.settings.is_on("timestamps") }
+}
+pub fn Kept.save(mut k: Kept, to: Preferences) needs { settings.Service } {
+    let was = k.now()
+    if to.animations != was.animations { k.settings.choose(.Person, "animations", .Some(.On(to.animations))) }
+    if to.timestamps != was.timestamps { k.settings.choose(.Person, "timestamps", .Some(.On(to.timestamps))) }
+    k.tell()
+}
+priv fn Kept.tell(mut k: Kept) {
+    let f = k.settings.person
+    k.problem = if f.broken is .Some(_) { "Your changes last until you quit. ${f.fault()}." } else { f.problem.clone() }
+}
+/// Returns what holds now if that is something else than before.
+pub fn Kept.hear(mut k: Kept, heard: settings.Heard) -> Option<Preferences> {
+    let changed = k.settings.hear(heard)
+    k.tell()
+    if changed { .Some(k.now()) } else { .None }
+}

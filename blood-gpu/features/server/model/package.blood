@@ -1,7 +1,0 @@
-/// What a server allows, and looking after it.
-Package {
-    name: "model.server"
-    deps: [
-        Dep { name: "core" }, Dep { name: "model.decisions" }, Dep { name: "model.accounts" }
-    ]
-}

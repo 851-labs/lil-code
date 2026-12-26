@@ -1,0 +1,6 @@
+/// The files of the whole Mac as Miso Files knows them: what is where, in which order, and what can be done with it.
+Package {
+    name: "file_explorer.browser"
+    caps: []
+    deps: [Dep { name: "core" }, Dep { name: "wording" }]
+}

@@ -1,0 +1,11 @@
+/// Windows on sample data, for the galleries and for the tests of screens.
+Package {
+    name: "chat.samples"
+    caps: []
+    deps: [
+        Dep { name: "chat.conversation" }
+        Dep { name: "ui", allow_ffi: true }, Dep { name: "chat.workspace" }, Dep { name: "chat.ids" }, Dep { name: "chat.window" }
+        Dep { name: "chat.accounts" }, Dep { name: "chat.decisions" }, Dep { name: "chat.drafts" }
+        Dep { name: "chat.sending" }, Dep { name: "chat.places" }, Dep { name: "chat.sidebar" }, Dep { name: "wording" }
+    ]
+}

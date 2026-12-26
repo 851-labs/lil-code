@@ -1,0 +1,52 @@
+/// The views of places without a file.
+namespace file_explorer.views.samples
+
+/// The mock's memory. A test sees in it what was kept.
+pub struct ViewsWorld {
+    pub kept: file_explorer.views.Kept = file_explorer.views.Kept {}, pub coming: Vec<file_explorer.views.News> = []
+}
+pub fn ViewsWorld.new() -> ViewsWorld { ViewsWorld {} }
+
+pub layer ViewsMock(held: view Mutex<ViewsWorld>): file_explorer.views.Service {
+    fn of(at: file_explorer.browser.Spot) -> Option<file_explorer.views.View> { held.with { mut w => w.kept.of(at) } }
+    fn usual() -> file_explorer.views.View { held.with { mut w => w.kept.usual.clone() } }
+    fn keep(at: file_explorer.browser.Spot, view: file_explorer.views.View) {
+        held.with { mut w => w.kept.keep(at, view) }
+    }
+    fn set_usual(view: file_explorer.views.View) { held.with { mut w => w.kept.usual = view.clone() } }
+    fn moved(by: file_explorer.browser.Outcome) { held.with { mut w => w.kept.moved(by) } }
+    fn take() -> Vec<file_explorer.views.News> { held.with { mut w => std.mem.replace(mut w.coming, []) } }
+}
+
+/// Notes each call and knows no views, for a test of who asks for what.
+@derive(Eq, Show) pub enum Call { Of(str), Usual, Keep(str), SetUsual, Moved, Take }
+pub struct ViewsNotes { pub calls: Vec<Call> = [] }
+pub fn ViewsNotes.new() -> ViewsNotes { ViewsNotes {} }
+priv fn called(at: file_explorer.browser.Spot) -> str { file_explorer.views.key_of(at) ?? "search" }
+
+pub layer ViewsTest(held: view Mutex<ViewsNotes>): file_explorer.views.Service {
+    fn of(at: file_explorer.browser.Spot) -> Option<file_explorer.views.View> {
+        held.with { mut n =>
+            n.calls.push(.Of(called(at)))
+            Option<file_explorer.views.View>.None
+        }
+    }
+    fn usual() -> file_explorer.views.View {
+        held.with { mut n =>
+            n.calls.push(.Usual)
+            file_explorer.views.View {}
+        }
+    }
+    fn keep(at: file_explorer.browser.Spot, view: file_explorer.views.View) {
+        held.with { mut n => n.calls.push(.Keep(called(at))) }
+    }
+    fn set_usual(view: file_explorer.views.View) { held.with { mut n => n.calls.push(.SetUsual) } }
+    fn moved(by: file_explorer.browser.Outcome) { held.with { mut n => n.calls.push(.Moved) } }
+    fn take() -> Vec<file_explorer.views.News> {
+        held.with { mut n =>
+            n.calls.push(.Take)
+            let none: Vec<file_explorer.views.News> = []
+            move none
+        }
+    }
+}

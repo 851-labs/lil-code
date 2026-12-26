@@ -3,25 +3,26 @@ namespace file_explorer
 
 struct Page {
     inner: State
-    world: model.browser.samples.BrowserWorld
-    views: model.views.samples.ViewsWorld = model.views.samples.ViewsWorld.new()
+    world: file_explorer.browser.samples.BrowserWorld
+    views: file_explorer.views.samples.ViewsWorld = file_explorer.views.samples.ViewsWorld.new()
 }
 impl ui.App<Msg> for Page {
     fn draw(s: Page, mut v: ui.View<Msg>) { framed(s.inner, mut v) }
     fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) {
-        let held = std.sync.Mutex.new(std.mem.replace(mut s.world, model.browser.samples.BrowserWorld.new("/")))
-        let views = std.sync.Mutex.new(std.mem.replace(mut s.views, model.views.samples.ViewsWorld.new()))
+        let held = std.sync.Mutex.new(std.mem.replace(mut s.world, file_explorer.browser.samples.BrowserWorld.new("/")))
+        let views = std.sync.Mutex.new(std.mem.replace(mut s.views, file_explorer.views.samples.ViewsWorld.new()))
         // No test here looks at what is outside.
-        let looks = std.sync.Mutex.new(model.outside.samples.LookWorld.new())
-        let board = std.sync.Mutex.new(model.outside.samples.ClipboardWorld.new())
-        let sharing = std.sync.Mutex.new(model.outside.samples.SharingWorld.new())
-        let drags = std.sync.Mutex.new(model.outside.samples.DragsWorld.new())
+        let looks = std.sync.Mutex.new(file_explorer.outside.samples.LookWorld.new())
+        let board = std.sync.Mutex.new(file_explorer.outside.samples.ClipboardWorld.new())
+        let sharing = std.sync.Mutex.new(file_explorer.outside.samples.SharingWorld.new())
+        let drags = std.sync.Mutex.new(file_explorer.outside.samples.DragsWorld.new())
         provide {
-            model.browser.samples.MockFolders(held), model.browser.samples.MockJobs(held)
-            model.browser.samples.MockErase(held), model.browser.samples.MockOpener(held)
-            model.browser.samples.MockNews(held), file_pictures.Samples, model.outside.samples.QuickLookMock(looks)
-            model.outside.samples.ClipboardMock(board), model.outside.samples.SharingMock(sharing)
-            model.outside.samples.DragsMock(drags), model.views.samples.ViewsMock(views)
+            file_explorer.browser.samples.MockFolders(held), file_explorer.browser.samples.MockJobs(held)
+            file_explorer.browser.samples.MockErase(held), file_explorer.browser.samples.MockOpener(held)
+            file_explorer.browser.samples.MockNews(held), file_explorer.pictures.Samples,
+            file_explorer.outside.samples.QuickLookMock(looks)
+            file_explorer.outside.samples.ClipboardMock(board), file_explorer.outside.samples.SharingMock(sharing)
+            file_explorer.outside.samples.DragsMock(drags), file_explorer.views.samples.ViewsMock(views)
         } {
             let done = on(mut s.inner, msg.clone(), std.mem.replace(mut cmds, ui.Cmds.new<Msg>()))
             cmds = move done
@@ -34,9 +35,9 @@ impl ui.App<Msg> for Page {
         let _ = std.sync.Mutex.into_inner(move drags)
     }
 }
-fn opened(move world: model.browser.samples.BrowserWorld = model.browser.samples.BrowserWorld.sample())
+fn opened(move world: file_explorer.browser.samples.BrowserWorld = file_explorer.browser.samples.BrowserWorld.sample())
     -> kit.testing.Desk<Page, Msg> {
-    let s = State.new(model.browser.Clock { now: model.browser.Time.at(1_798_286_400) })
+    let s = State.new(file_explorer.browser.Clock { now: file_explorer.browser.Time.at(1_798_286_400) })
     s.first = "$HOME/Documents"
     let d = kit.testing.Desk.open(WIDE, HIGH, Page { inner: s, world: move world })
     d.say(.Start)
@@ -96,7 +97,7 @@ test "a file that can't be opened says why" {
     assert d.page.world.opened.is_empty() && d.scene.menus.dialogs.len() == 1
 }
 test "a link that leads nowhere says so" {
-    let world = model.browser.samples.BrowserWorld.sample()
+    let world = file_explorer.browser.samples.BrowserWorld.sample()
     world.write("$HOME/Documents/Way out", "")
     world.change("$HOME/Documents/Way out", { mut t => t.item.kind = .Link(.Nothing) })
     let d = opened(move world)
@@ -191,7 +192,7 @@ test "what Get Info changes is taken back by the browser, and a comment is kept 
     assert d.page.inner.infos.is_empty() && d.page.inner.bar.contains("Undo Comment of “Lease.pdf” true")
 }
 test "Get Info for many files is one window about all of them" {
-    let world = model.browser.samples.BrowserWorld.sample()
+    let world = file_explorer.browser.samples.BrowserWorld.sample()
     for n in 0..12 { world.write("$HOME/Documents/note $n.txt", "four") }
     let d = opened(move world)
     press(mut d, .Char { ch: 'a' })
@@ -207,12 +208,12 @@ test "Get Info for many files is one window about all of them" {
 test "trouble with a file of the app itself is told once, however many tabs there are" {
     let d = opened()
     press(mut d, .Char { ch: 't' })
-    let event = model.browser.Event.Failed { path: "/data/favorites", why: .NoRoom }
+    let event = file_explorer.browser.Event.Failed { path: "/data/favorites", why: .NoRoom }
     // What somebody asked for is answered where it was asked.
-    d.say(.Heard([model.browser.Heard { ticket: .Some(core.Ticket.new(900_000)), event }]))
+    d.say(.Heard([file_explorer.browser.Heard { ticket: .Some(core.Ticket.new(900_000)), event }]))
     d.frames(4)
     assert d.scene.menus.dialogs.is_empty()
-    d.say(.Heard([model.browser.Heard { event: .Failed { path: "/data/favorites", why: .NoRoom } }]))
+    d.say(.Heard([file_explorer.browser.Heard { event: .Failed { path: "/data/favorites", why: .NoRoom } }]))
     d.frames(4)
     assert d.scene.menus.dialogs.len() == 1
 }

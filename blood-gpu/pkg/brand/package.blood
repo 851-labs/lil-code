@@ -1,6 +1,7 @@
 /// The marks of the companies and tools that Miso works with.
 Package {
     name: "brand"
+    caps: []
     deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }]
     ffi: Ffi { macos: Link { c_sources: ["marks.c"], c_flags: ["-std=c23"] } }
 }

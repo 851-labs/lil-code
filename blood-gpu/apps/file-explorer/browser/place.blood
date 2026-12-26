@@ -1,0 +1,52 @@
+/// Where a browser can look, and the side bar.
+namespace file_explorer.browser
+
+@derive(Eq) pub enum Spot {
+    Folder(str)
+    /// What was opened last, on any disk.
+    Recents
+    Shared
+    /// Nothing is ever in it: macOS puts what arrives into Downloads.
+    AirDrop
+    /// The Trash of every volume in one.
+    Trash
+    /// The disks and servers.
+    Computer
+    Tag(str)
+    Search(Query)
+}
+@derive(Eq) pub struct Query {
+    pub words: str
+    /// In this folder and everything below it, or on the whole Mac.
+    pub within: Option<str> = .None
+    /// Only names, and not what is written in the files.
+    pub names_only: bool = false
+}
+/// Whether something can be put there.
+pub fn Spot.takes(s: Spot) -> bool { s is .Folder(_) }
+
+@derive(Copy, Eq, Show) pub enum Section { Top, Favorites, Locations, Tags }
+/// A row of the side bar.
+@derive(Eq) pub struct Place {
+    pub spot: Spot
+    pub title: str
+    pub section: Section
+    pub look: PlaceLook = .Folder
+    pub ejects: bool = false
+}
+/// Which symbol it has.
+@derive(Copy, Eq, Show) pub enum PlaceLook {
+    Folder, Recents, Shared, Home, Applications, Desktop, Documents, Downloads, Movies, Music, Pictures, Cloud
+    AirDrop, Computer, Disk, External, Image, Server, Trash
+    Tag(TagColor)
+}
+/// Where the commands of the Go menu lead, whatever the side bar shows. Empty when there is none.
+@derive(Eq) pub struct Homes {
+    pub home: str = ""
+    pub desktop: str = ""
+    pub documents: str = ""
+    pub downloads: str = ""
+    pub applications: str = ""
+    pub utilities: str = ""
+    pub cloud: str = ""
+}

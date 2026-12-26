@@ -5,7 +5,7 @@ namespace pixelbook
 const PLACES: [str; 1] = ["pixelbook"]
 
 /// What a shortcut does in this window.
-fn act(s: client.shortcuts.Shortcut) -> Option<Msg> {
+fn act(s: chat.shortcuts.Shortcut) -> Option<Msg> {
     match s {
         .Find => .Some(.Find), .Palette => .Some(.ShowPalette), .Reset => .Some(.ResetExample)
         .PreviousExample => .Some(.Step(-1)), .NextExample => .Some(.Step(1))
@@ -45,11 +45,11 @@ fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
 }
 
 /// An item of the menu bar with a shortcut.
-priv fn item(mut m: ui.Menu<Msg>, keys: client.shortcuts.Keys, s: client.shortcuts.Shortcut, title: str, on: bool) {
+priv fn item(mut m: ui.Menu<Msg>, keys: chat.shortcuts.Keys, s: chat.shortcuts.Shortcut, title: str, on: bool) {
     if act(s) is .Some(msg) { keys.item(mut m, s, title, on, move msg) }
 }
 
-fn Bar.menus(b: Bar, keys: client.shortcuts.Keys) -> ui.Menu<Msg> {
+fn Bar.menus(b: Bar, keys: chat.shortcuts.Keys) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     m.menu("Pixelbook") { mut a =>
         a.standard(.About)

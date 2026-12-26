@@ -1,0 +1,6 @@
+/// Files of an app that only this user can read or change.
+Package {
+    name: "private_files"
+    caps: [.Fs]
+    test_caps: [.Env, .Process]
+}

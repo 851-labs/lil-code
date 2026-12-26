@@ -1,0 +1,92 @@
+/// Every test has a folder of its own in the temporary directory, and touches nothing else.
+namespace settings.files
+
+/// Waits for the next thing the service says about `place`.
+priv fn next(place: settings.Place) -> str needs { settings.Service, worker.Bell } {
+    for _ in 0..400 {
+        for heard in settings.Service.take() { if heard.place == place { return "${heard.event}" } }
+        worker.Bell.wait()
+    }
+    "nothing"
+}
+priv fn read(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) ?? "nothing" }
+priv fn write(path: str, words: str) needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/") ?? return
+    std.sys.Fs.write(path, std.bytes.of_str(words)) ?? return
+}
+priv fn text(words: str) -> str { "${settings.Event.Text(words.clone())}" }
+priv fn turn_on(place: settings.Place, key: str) -> str needs { settings.Service, worker.Bell } {
+    let changes: Vec<settings.Change> = [settings.Change { key: key.clone(), to: .Some(.On(true)) }]
+    let _ = settings.Service.change(place, changes)
+    next(place)
+}
+
+test "the live layer of settings keeps the contract" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-settings")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$top/project")?
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(SettingsLink.new(line))
+        let told = scope {
+            let serving = fork { serve(way, "$top/app") }
+            defer std.tasks.Task.cancel(move serving)
+            provide { Settings(held) } {
+                settings.samples.settings_story("$top/project") { => worker.Bell.wait() }
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        for i in 0..told.len() { assert told[i] == settings.samples.SETTINGS_STORY[i] }
+        assert std.sys.Fs.stat("$top/app/settings.json")?.mode & 0x3f == 0
+        assert std.sys.Fs.list("$top/project/.miso")?.len() == 1
+    }
+}
+
+test "changes from outside are heard, and a file is only written where the person has it" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-settings")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        for name in ["app", "dots", "one", "two/.miso"] { std.sys.Fs.make_dir_all("$top/$name")? }
+        // As people keep them who have their settings in a repository.
+        std.sys.Fs.write("$top/dots/mine.json", std.bytes.of_str("{}"))?
+        std.sys.Fs.symlink("$top/dots/mine.json", "$top/app/settings.json")?
+        std.sys.Fs.symlink("$top/dots/mine.json", "$top/two/.miso/settings.json")?
+        std.sys.Fs.make_dir_all("$top/three")?
+        std.sys.Fs.symlink("$top/dots", "$top/three/.miso")?
+        std.sys.Fs.write("$top/app/keys.json", [0xffu8, 0xfeu8])?
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(SettingsLink.new(line))
+        let one: settings.Place = .Project("$top/one")
+        let two: settings.Place = .Project("$top/two")
+        scope {
+            let serving = fork { serve(way, "$top/app") }
+            defer std.tasks.Task.cancel(move serving)
+            provide { Settings(held) } {
+                settings.Service.follow("$top/one")
+                assert next(.Person) == text("{}")
+                assert turn_on(.Person, "a") == text("{\n    \"a\": true\n}")
+                assert read("$top/dots/mine.json") == "{\n    \"a\": true\n}"
+                assert (std.sys.Fs.read_link("$top/app/settings.json") ?? "") == "$top/dots/mine.json"
+                write("$top/dots/mine.json", "{ // by hand\n}")
+                assert next(.Person) == text("{ // by hand\n}")
+                // The folder comes only now.
+                                write("$top/one/.miso/settings.json", "{ \"b\": 1 }")
+                let heard = next(one)
+                // The watch can see the file before its text.
+                assert heard == text("{ \"b\": 1 }") || heard == text("") && next(one) == text("{ \"b\": 1 }")
+                assert turn_on(.Keys, "a").contains("Unreadable")
+                assert (std.sys.Fs.read("$top/app/keys.json") ?? []).len() == 2
+                settings.Service.follow("$top/two")
+                assert next(two).contains("Unreadable") && turn_on(two, "a").contains("Unreadable")
+                assert read("$top/dots/mine.json") == "{ // by hand\n}"
+                assert turn_on(.Project("$top/three"), "a").contains("NotSaved")
+                assert read("$top/dots/settings.json") == "nothing"
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+    }
+}

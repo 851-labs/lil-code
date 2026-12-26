@@ -1,0 +1,72 @@
+/// What the tasks share: the names of the project, and what is known of its files.
+namespace code.definitions.live
+
+struct Room {
+    /// The real path of the project's folder, or nothing.
+    root: str = ""
+    /// Which `follow` this is. What a task began for another one is of no use.
+    turn: u64 = 0
+    shelf: code.definitions.Shelf
+    is_reading: bool = false
+    files: Map<str, Look>
+    /// The folders of the files, by their paths in the project.
+    folders: std.Set<str>
+    /// Folders that git leaves out, such as those of a build. News of them mean nothing.
+    skipped: std.Set<str>
+    /// Questions that a name of a file not read yet could answer.
+    waiting: Vec<Asked> = []
+    /// The last question for uses.
+    uses: core.Ticket = core.Ticket.new(0)
+}
+/// Enough to see that a file has changed.
+@derive(Copy, Eq) struct Look { inode: u64, size: u64, modified: i64 }
+
+fn Room.new(root: str, turn: u64) -> Room {
+    Room {
+        root: root.clone(), turn, shelf: .new(), is_reading: !root.is_empty(), files: std.Map.new<str, Look>()
+        folders: std.Set.new<str>(), skipped: std.Set.new<str>()
+    }
+}
+fn look_at(path: str) -> Option<Look> needs { std.sys.Fs } {
+    let s = std.sys.Fs.stat(path) ?? return .None
+    if s.kind is .File { .Some(Look { inode: s.inode, size: s.len, modified: s.modified.ns }) } else { .None }
+}
+/// The text of a file of the project. A path that leads out of it has none.
+fn text_at(root: str, path: str) -> Option<str> needs { std.sys.Fs } {
+    if root.is_empty() || !code.project.is_inside(path) { return .None }
+    let at = "$root/$path"
+    let look = look_at(at)?
+    if look.size > code.definitions.LARGEST { return .None }
+    let words = std.sys.Fs.read_text(at) ?? return .None
+    .Some(move words)
+}
+
+/// The answer to a question, unless it has to wait for the rest of the project.
+fn Room.answer(mut r: Room, asked: Asked) -> Option<code.definitions.Event> needs { std.sys.Fs } {
+    let .Find(at) = asked.job else { return .None }
+    let root = r.root.clone()
+    let event = r.shelf.find(at) { path => text_at(root, path) }
+    // A local is what it is. All else could still be somewhere else as well.
+    let is_early = r.is_reading && event is .Found(a) && !a.word.is_empty() && !a.is_home
+        && !a.places.any({ p => p.kind == .Local })
+    if is_early {
+        r.waiting.push(asked.clone())
+        return .None
+    }
+    .Some(move event)
+}
+/// Where a folder of the news is in the project.
+fn Room.path_of(r: Room, folder: str) -> Option<str> {
+    let start = "${r.root}/"
+    if folder == r.root { .Some("") }
+    else if folder.starts_with(start) { .Some(folder[start.len()..].clone()) }
+    else { .None }
+}
+/// Whether news of these folders, by their real paths, can be about code.
+fn Room.minds(r: Room, folders: [str]) -> bool {
+    for folder in folders {
+        let path = r.path_of(folder) ?? continue
+        if path != ".git" && !path.starts_with(".git/") && !r.skipped.contains(path) { return true }
+    }
+    false
+}

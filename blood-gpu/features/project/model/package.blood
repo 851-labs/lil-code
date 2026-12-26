@@ -1,5 +1,0 @@
-/// The files of a project folder on this Mac: listing, reading, saving and what changes meanwhile.
-Package {
-    name: "model.project"
-    deps: [Dep { name: "core" }, Dep { name: "model.words" }]
-}

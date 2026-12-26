@@ -1,0 +1,6 @@
+/// What a person chose in the Settings of the chat.
+Package {
+    name: "chat.settings"
+    caps: []
+    deps: [Dep { name: "settings" }]
+}

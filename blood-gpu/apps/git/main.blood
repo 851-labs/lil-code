@@ -17,7 +17,7 @@ pub fn main() -> u8 {
             replay.tools.print(USAGE)
             return 0
         }
-        let world = model.git.samples.harbor()
+        let world = git.repository.samples.harbor()
         let s = State.new(world.repo.root, world.now)
         let problem = configure(mut s, args)
         if problem.len > 0 {
@@ -35,9 +35,11 @@ pub fn main() -> u8 {
         // What the block runs on is decided here and nowhere else.
         let held = std.sync.Mutex.new(move world)
         provide {
-            model.git.samples.MockLook(held), model.git.samples.MockStage(held), model.git.samples.MockRecord(held)
-            model.git.samples.MockNames(held), model.git.samples.MockShelf(held), model.git.samples.MockLose(held)
-            model.git.samples.MockNews(held)
+            git.repository.samples.MockLook(held), git.repository.samples.MockStage(held),
+            git.repository.samples.MockRecord(held)
+            git.repository.samples.MockNames(held), git.repository.samples.MockShelf(held),
+            git.repository.samples.MockLose(held)
+            git.repository.samples.MockNews(held)
         } {
             while r.next(mut s, windows, draw_window, on, |mut s, _id, mut sh, mut w, move t| -> (bool, u64) {
                 turn(mut s, mut sh, mut w, t)
@@ -50,11 +52,12 @@ pub fn main() -> u8 {
 }
 priv fn turn(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
     needs {
-        model.git.Look, model.git.Stage, model.git.Record, model.git.Names, model.git.Shelf, model.git.Lose
-        model.git.News, ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock
+        git.repository.Look, git.repository.Stage, git.repository.Record, git.repository.Names, git.repository.Shelf,
+        git.repository.Lose
+        git.repository.News, ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock
         std.sys.Fs, std.sys.Stdio
     } {
-    let news = model.git.News.take()
+    let news = git.repository.News.take()
     if !news.is_empty() {
         ui.dispatch_with(mut w, mut s, .Heard(move news), framed, on)
         return (false, 0)

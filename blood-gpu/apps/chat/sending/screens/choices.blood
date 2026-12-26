@@ -1,0 +1,75 @@
+/// The composer's pickers. Compare these inputs before constructing option lists:
+/// streaming a reply, typing and selecting text don't change the pickers.
+namespace chat.sending.screens
+
+@derive(Eq) priv struct Choices { access: Option<AccessMenu>, engine: Option<ModelMenu>, harness: HarnessMenu }
+
+@derive(Eq) struct AccessMenu {
+    levels: Vec<chat.drafts.Access>, selected: chat.drafts.Access, project: str, enabled: bool
+}
+
+fn AccessMenu.options(m: AccessMenu) -> Vec<Choice> {
+    [Choice.new(.Access(level), level.name(), access_symbol(level)) for level in m.levels]
+}
+fn AccessMenu.help(m: AccessMenu) -> str {
+    match m.selected {
+        .None => "No file access or commands in ${m.project}."
+        .ReadOnly => "Read files in ${m.project}. No edits or commands."
+        .Ask => "Read files in ${m.project}. Ask before each edit or command."
+    }
+}
+fn AccessMenu.title(m: AccessMenu, compact: bool) -> str {
+    if compact && m.selected == chat.drafts.Access.Ask { "Ask to edit or run" } else { m.selected.name() }
+}
+priv fn access_symbol(access: chat.drafts.Access) -> kit.Symbol {
+    match access {
+        .None => .Lock
+        .ReadOnly => .Eye
+        .Ask => .CheckmarkShield
+    }
+}
+@derive(Eq) struct ModelMenu { provider: chat.accounts.Provider, models: Vec<str>, selected: str, enabled: bool }
+
+fn ModelMenu.options(m: ModelMenu) -> Vec<Choice> {
+    let symbol = chat.chrome.provider(m.provider, .Cpu)
+    [Choice { section: m.provider.title(), ..Choice.new(.Model(name.clone()), name, symbol) } for name in m.models]
+}
+fn ModelMenu.help(m: ModelMenu) -> str { "Choose a ${m.provider.title()} model" }
+fn ModelMenu.title(m: ModelMenu, compact: bool) -> str {
+    if compact { m.selected.clone() } else { "${m.provider.title()} · ${m.selected}" }
+}
+priv fn access_menu(app: chat.window.App) -> AccessMenu {
+    AccessMenu {
+        levels: app.access_options(), selected: app.draft().access
+        project: app.project_label(), enabled: app.can_choose_access()
+    }
+}
+priv fn access_pick(app: chat.window.App) -> kit.composer.Pick {
+    let a = access_menu(app)
+    kit.composer.Pick {
+        title: a.title(false), short: a.title(true), symbol: access_symbol(a.selected)
+        enabled: a.enabled, help: a.help(), value: a.selected.name()
+    }
+}
+priv fn model_menu(app: chat.window.App) -> ModelMenu {
+    let identity = app.draft().identity
+    let models: Vec<str> = if app.account() is .Some(a) { a.models.clone() } else { [] }
+    ModelMenu {
+        provider: identity.provider.clone(), models, selected: identity.model.clone(), enabled: !app.browsing()
+    }
+}
+priv fn model_pick(app: chat.window.App) -> kit.composer.Pick {
+    let e = model_menu(app)
+    kit.composer.Pick {
+        title: e.title(false), short: e.title(true), symbol: chat.chrome.provider(e.provider, .Cpu)
+        enabled: e.enabled, help: e.help(), value: e.selected.clone()
+    }
+}
+
+priv fn composer_choices(app: chat.window.App) -> Choices {
+    Choices {
+        access: if app.has_project() { .Some(access_menu(app)) } else { .None }
+        engine: if app.connected { .None } else { .Some(model_menu(app)) }
+        harness: harness_menu(app)
+    }
+}

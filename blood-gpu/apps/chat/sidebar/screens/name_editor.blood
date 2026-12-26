@@ -1,0 +1,202 @@
+/// The small panel that asks for the name of a section or a conversation.
+namespace chat.sidebar.screens
+
+priv enum NameMsg { Edit(ui.FieldChange), Commit, Cancel, At { field: ui.Id, listed: bool } }
+
+@derive(Eq) priv enum Named {
+    /// A new section, and the conversation that goes into it.
+    NewSection(Option<chat.ids.ThreadId>)
+    Section(chat.ids.SectionId)
+    Thread(chat.ids.ThreadId)
+}
+
+struct NameEditor {
+    what: Named
+    title: str
+    label: str
+    /// The name it has, or empty for something new.
+    current: str
+    field: ui.TextField
+    /// The row it belongs to, from the sidebar's top, and that row's height.
+    y: f32
+    row: f32
+    /// Whether the keyboard has been brought to the field.
+    ready: bool = false
+    /// The keyboard was in the list before. It goes back there, or else to the composer.
+    listed: bool = false
+}
+
+priv const PANEL_W: f32 = 284.0
+priv const PANEL_H: f32 = 126.0
+priv const EDGE: f32 = 14.0
+/// Between the panel and the sides of the window.
+priv const INSET: ui.Insets = ui.Insets { left: 10.0, right: 6.0 }
+
+/// The name that would be kept, or nothing if it's no good.
+priv fn NameEditor.valid(e: NameEditor, app: chat.window.App) -> Option<str> {
+    match e.what {
+        .NewSection(moving) => {
+            if moving is .Some(id) && !(app.thread(id) is .Some(t) && !t.archived) { return .None }
+            chat.sidebar.valid_section_name(e.field.value, app.sections, .None)
+        }
+        .Section(id) => {
+            if app.section_index(id) is .None { return .None }
+            chat.sidebar.valid_section_name(e.field.value, app.sections, .Some(id.clone()))
+        }
+        .Thread(id) => if app.thread(id) is .Some(_) { wording.cleaned(e.field.value, 200) } else { .None }
+    }
+}
+priv fn NameEditor.accepts(e: NameEditor, app: chat.window.App) -> Option<str> {
+    if e.valid(app) is .Some(name) && name != e.current { .Some(name) } else { .None }
+}
+fn NameEditor.hint(e: NameEditor, app: chat.window.App) -> str {
+    if e.field.value.is_empty() || e.valid(app) is .Some(_) { "" }
+    else if wording.cleaned(e.field.value, 120) is .None { "Choose a shorter, single-line name." } else {
+        "Choose a unique section name."
+    }
+}
+
+/// Names a new section, for the conversation `moving` if there is one.
+fn Sidebar.name_section(mut s: Sidebar, moving: Option<chat.ids.ThreadId>, app: chat.window.App, now: u64) {
+    let row = if moving is .Some(id) { thread_key(id) } else { "" }
+    let what: Named = .NewSection(moving.clone())
+    s.edit_name(Naming { what, title: "New Section", label: "Section name", current: "", row }, app, now)
+}
+fn Sidebar.rename_section(mut s: Sidebar, id: chat.ids.SectionId, app: chat.window.App, now: u64) {
+    let .Some(i) = app.section_index(id) else { return }
+    let n = Naming {
+        what: .Section(id.clone()), title: "Rename Section", label: "Section name"
+        current: app.sections[i].name.clone(), row: chat.sidebar.Item.Group(.Custom(id.clone())).key()
+    }
+    s.edit_name(move n, app, now)
+}
+fn Sidebar.name_thread(mut s: Sidebar, id: chat.ids.ThreadId, app: chat.window.App, now: u64) {
+    let title = if app.thread(id) is .Some(t) { t.title.clone() } else { return }
+    let n = Naming {
+        what: .Thread(id.clone()), title: "Rename Thread", label: "Thread name", current: title, row: thread_key(id)
+    }
+    s.edit_name(move n, app, now)
+}
+/// What gets a name, at the row with the key `row`.
+priv struct Naming { what: Named, title: str, label: str, current: str, row: str }
+priv fn Sidebar.edit_name(mut s: Sidebar, move n: Naming, app: chat.window.App, now: u64) {
+    if !can_organize(app) { return }
+    let Naming { what, title, label, current, row } = move n
+    let field = ui.TextField {}
+    field.set(current)
+    field.select_all()
+    // At its row, or at New Thread for one that is out of sight.
+    let (y, h) = (kit.TOOLBAR_HEIGHT + GAP, 32.0f32)
+    if s.list.rect(row, now) is .Some(r) && r.y + r.h > s.list.top && r.y < s.list.height() {
+        y = r.y
+        h = r.h
+    }
+    s.name = .Some(NameEditor {
+        what: move what, title: move title, label: move label, current: move current, field: move field, y, row: h
+    })
+}
+
+fn Sidebar.on_name(mut s: Sidebar, move m: NameMsg, app: chat.window.App, mut cmds: ui.Cmds<Msg>) -> Out {
+    let .Some(e) = std.mem.replace(mut s.name, .None) else { return .Nothing }
+    // The keyboard goes back to who had it.
+    let keyboard: Keyboard = if e.listed { .List } else { .Composer }
+    match move m {
+        .Edit(change) => {
+            let _ = e.field.apply_change(change)
+            s.name = .Some(move e)
+            .Nothing
+        }
+        .At { field, listed } => {
+            cmds.focus(field)
+            e.ready = true
+            e.listed = listed
+            s.name = .Some(move e)
+            .Nothing
+        }
+        .Cancel => {
+            if keyboard is .Composer { return .Compose }
+            s.take_keyboard(mut cmds)
+            .Nothing
+        }
+        .Commit => {
+            let .Some(name) = e.accepts(app) else {
+                s.name = .Some(move e)
+                return .Nothing
+            }
+            if keyboard is .List { s.take_keyboard(mut cmds) }
+            match e.what {
+                .Section(id) => s.organize(.Rename { section: id.clone(), name }, .None, app, keyboard)
+                .NewSection(moving) => {
+                    s.reveal = moving.clone()
+                    .CreateSection { name, moving: moving.clone(), keyboard }
+                }
+                .Thread(id) => s.organize(.Title { thread: id.clone(), title: name }, .Some(id.clone()), app, keyboard)
+            }
+        }
+    }
+}
+
+/// Between the panel and its row, and between the panel and the window's edge.
+priv const GAP: f32 = kit.SPACE_XS
+priv const MARGIN: f32 = kit.SPACE_S
+
+fn Sidebar.draw_name(s: Sidebar, app: chat.window.App, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    let .Some(e) = s.name else { return }
+    let h = area.h
+    let below = e.y + e.row + GAP
+    // Above the row only when there is no room below, and more above.
+    let under = h - MARGIN - below
+    let y = if under >= PANEL_H || under >= e.y - GAP - MARGIN { below } else { e.y - GAP - PANEL_H }
+    y = std.num.max<f32>(MARGIN, std.num.min<f32>(y, h - MARGIN - PANEL_H))
+    // A click anywhere else closes it.
+    v.col("away", ui.Box { h: .Fill }) { mut _v => }
+    v.on_input(|move i| -> ui.Reply<Msg> { if i.kind is .Down { .. } { .Send(.Name(.Cancel)) } else { .Pass } })
+    let w = std.num.min(PANEL_W, area.w - INSET.left - INSET.right)
+    // Over the words on the glass too, such as New Thread.
+    let over = v.style(ui.Style { overlay: true })
+    v.stack("name", ui.Box { h: .Fill, pad: ui.Insets { top: y, ..INSET }, style: over }) { mut v =>
+        let face = ui.Style {
+            radius: p.corner(kit.RADIUS_PANEL), squircle: true
+            bg: .Some(ui.Color.over_srgb(p.window, p.ink(1.0), if p.dark { 0.06 } else { 0.0 })), shadow_blur: 24.0
+            shadow_dy: 4.0, shadow_alpha: 0.2, fade_enter: true, fade_exit: true
+        }
+        v.stack("at", ui.Box { w: .Fixed(w), h: .Fixed(PANEL_H), style: v.style(face) }) { mut v =>
+            e.panel(app, p, w, v.is_focused(s.list.focus_id()), mut v)
+        }
+        v.on_input(|move i| -> ui.Reply<Msg> { if i.kind is .Down { .. } { .Take } else { .Pass } })
+    }
+}
+
+priv fn NameEditor.panel(
+    e: NameEditor, app: chat.window.App, p: kit.Palette, w: f32, listed: bool, mut v: ui.View<Msg>
+) {
+    let ready = e.accepts(app) is .Some(_)
+    let hint = e.hint(app)
+    let pad = ui.Insets { left: EDGE, top: 10.5, right: EDGE, bottom: EDGE }
+    v.col("panel", ui.Box { h: .Hug, gap: 7.0, pad }) { mut v =>
+        chat.chrome.line(
+            mut v, "heading", e.title, chat.chrome.Line { face: ui.FACE_SEMIBOLD, heading: 2 }, p.label,
+        )
+        v.col("entry", ui.Box { h: .Hug, gap: 3.5 }) { mut v =>
+            let look = kit.Field { w: w - EDGE * 2.0, h: 27.0, prompt: e.label.clone() }
+            kit.owned_field(mut v, "name", e.label, e.field, look, p) { move e =>
+                match move e {
+                    .Edit(change) => .Name(.Edit(move change))
+                    .Enter => .Name(.Commit)
+                    .Escape => .Name(.Cancel)
+                }
+            }
+            let field = kit.field_id(v.scope_id().child("name"))
+            if !e.ready { v.tell(.Name(.At { field, listed })) }
+            // It keeps its line while there is nothing to say.
+            chat.chrome.line(mut v, "hint", hint, chat.chrome.Line { text: .Subheadline }, p.secondary)
+        }
+        // Cancel shows no edge, so it stands closer than two capsules would.
+        v.row("buttons", ui.Box { h: .Hug, gap: 5.0, justify: .End }) { mut v =>
+            kit.button(mut v, "cancel", "Cancel", kit.Button { role: .Ghost, size: .Large }, p, .Name(.Cancel))
+            let label = if e.current.is_empty() { "Create" } else { "Rename" }
+            let main = kit.Button { role: .Primary, size: .Large, min_w: 72.0, use: kit.Use { enabled: ready } }
+            kit.button(mut v, "submit", label, main, p, .Name(.Commit))
+        }
+    }
+}

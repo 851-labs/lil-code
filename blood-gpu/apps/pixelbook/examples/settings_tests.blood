@@ -3,7 +3,8 @@ namespace pixelbook
 test "each settings example opens its section, and reports a preference" {
     let d = Desk.make("settings")
     for i in 0..3u64 {
-        assert d.s.page.sections[i].live is .Settings(s) && s.settings.section() == client.settings.Section.values()[i]
+        assert d.s.page.sections[i].live is .Settings(s)
+            && s.settings.section() == chat.settings.screens.Section.values()[i]
     }
     d.say(.Section(d.s.page.id, 0, .Live(0, .Settings(.Settings(.Timestamps(false))))))
     d.wait(2)

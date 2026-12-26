@@ -1,0 +1,37 @@
+/// What the rows are made of. The window's model fills it in, because only that one knows a whole conversation.
+namespace chat.sidebar
+
+pub struct Listing {
+    pub threads: Vec<Listed> = []
+    pub sections: Vec<SectionName> = []
+    /// Tells apart projects with the same name.
+    pub folders: Vec<Folder> = []
+}
+pub struct Folder { pub id: chat.ids.ProjectId, pub path: str }
+
+/// A conversation in the list.
+pub struct Listed {
+    pub id: chat.ids.ThreadId
+    pub title: str
+    pub harness: chat.accounts.Provider
+    pub status: RowState = RowState.Normal
+    /// Whether it waits for an approval or an answer.
+    pub needs_person: bool = false
+    /// Empty when something more important is shown there.
+    pub last_used: str = ""
+    pub project_id: Option<chat.ids.ProjectId> = .None
+    pub project: Option<str> = .None
+    pub host_id: str
+    pub host: str
+    /// Whether it runs on another computer than the app.
+    pub is_elsewhere: bool = false
+    pub branch: str = ""
+    /// What to call its worktree, if it runs in one.
+    pub worktree: Option<str> = .None
+    pub section: Option<chat.ids.SectionId> = .None
+    /// Among the pinned, or in its section.
+    pub position: u64 = std.u64.MAX
+    pub pinned: bool = false
+    pub archived: bool = false
+    pub can_archive: bool = false
+}

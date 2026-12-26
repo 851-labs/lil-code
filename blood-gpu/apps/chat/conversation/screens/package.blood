@@ -1,0 +1,12 @@
+/// The transcript of a conversation, and the sheets over it.
+Package {
+    name: "chat.conversation.screens"
+    caps: []
+    deps: [
+        Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }
+        Dep { name: "chat.ids" }
+        Dep { name: "chat.window" }, Dep { name: "chat.conversation" }, Dep { name: "chat.decisions" }
+        Dep { name: "wording" }, Dep { name: "chat.chrome", allow_ffi: true }
+    ]
+    test_deps: [Dep { name: "chat.accounts" }, Dep { name: "chat.drafts" }]
+}

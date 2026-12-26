@@ -1,0 +1,72 @@
+/// `git log`, for commits, for the places where HEAD was, and for stashes.
+namespace git.repository.reading
+
+/// For `--format`, with `-z` and `--decorate=full`.
+pub const LOG: str = "%H%x00%P%x00%an%x00%ae%x00%ct%x00%D%x00%s%x00%b"
+
+/// `is_local` stays off: a log doesn't know it.
+pub fn log(d: [u8]) -> Vec<git.repository.Commit> {
+    let out: Vec<git.repository.Commit> = []
+    let at: u64 = 0
+    while at < d.len() {
+        let (id, parents) = (words(d, mut at), ids(words(d, mut at)))
+        let author = git.repository.Person { name: words(d, mut at), email: words(d, mut at) }
+        let (when, names) = (number(words(d, mut at)), names_of(path_of(field(d, mut at))))
+        let (subject, body) = (words(d, mut at), words(d, mut at).trim().clone())
+        out.push(
+            git.repository.Commit { id: git.repository.Oid { hex: id }, parents, author, when, subject, body, names }
+        )
+    }
+    out
+}
+/// "HEAD -> refs/heads/main, tag: refs/tags/v1, refs/remotes/origin/main". No name has a space.
+priv fn names_of(all: str) -> Vec<git.repository.Name> {
+    let out: Vec<git.repository.Name> = []
+    if all.is_empty() { return out }
+    for one in all.split(", ") {
+        if one == "HEAD" {
+            out.push(git.repository.Name { kind: .Head, text: "HEAD" })
+        } else if rest_of(one, "HEAD -> ") is .Some(to) {
+            out.push(git.repository.Name { kind: .Head, text: short_name(to.clone()) })
+        } else if rest_of(one, "tag: ") is .Some(to) {
+            out.push(git.repository.Name { kind: .Tag, text: short_name(to.clone()) })
+        } else if one.starts_with("refs/heads/") {
+            out.push(git.repository.Name { kind: .Branch, text: short_name(one) })
+        } else if one.starts_with("refs/remotes/") && !one.ends_with("/HEAD") {
+            out.push(git.repository.Name { kind: .Remote, text: short_name(one) })
+        }
+    }
+    out.sort_by { a, b => std.Ord.cmp(place(a.kind), place(b.kind)) }
+    out
+}
+priv fn place(k: git.repository.NameKind) -> u64 { match k { .Head => 0, .Branch => 1, .Remote => 2, .Tag => 3 } }
+
+/// For `--format`, with `-g`, `-z` and `--date=unix`: "HEAD@{1766700000}" is in the second field.
+pub const PLACES: str = "%H%x00%gd%x00%gs"
+
+pub fn steps(d: [u8]) -> Vec<git.repository.Step> {
+    let out: Vec<git.repository.Step> = []
+    let at: u64 = 0
+    while at < d.len() {
+        let id = words(d, mut at)
+        let when = time_in(words(d, mut at))
+        out.push(git.repository.Step { at: git.repository.Oid { hex: id }, what: words(d, mut at), when })
+    }
+    out
+}
+priv fn time_in(place: str) -> i64 {
+    let start = place.rfind("@{") ?? return 0
+    number(place[start + 2..].clone().replace("}", ""))
+}
+/// A stash is such a place too: "On main: for later", or "WIP on main: 1234567 The last commit".
+pub fn stashes(d: [u8]) -> Vec<git.repository.Stash> {
+    [stash_of(s) for s in steps(d)]
+}
+priv fn stash_of(s: git.repository.Step) -> git.repository.Stash {
+    let whole = git.repository.Stash { id: s.at.clone(), title: s.what.clone(), when: s.when }
+    let colon = s.what.find(": ") ?? return whole
+    let start: u64 = if s.what.starts_with("On ") { 3 } else if s.what.starts_with("WIP on ") { 7 } else { return whole }
+    let title = if start == 3 { s.what[colon + 2..].clone() } else { "Work on ${s.what[colon + 2..]}" }
+    let branch = if start <= colon { s.what[start..colon].clone() } else { "" }
+    git.repository.Stash { branch: if branch == "(no branch)" { "" } else { branch }, title, ..whole }
+}

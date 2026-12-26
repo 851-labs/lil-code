@@ -1,0 +1,376 @@
+/// The browser as a person uses it, on files that are on no disk, twice in one window.
+namespace file_explorer.browser.screens
+
+priv const W: f32 = 700.0
+priv const H: f32 = 760.0
+const HOME: str = "/Home/sam"
+
+/// One of the two browsers, by its number, and what happened in it.
+struct Told { at: u64, msg: Msg }
+/// A layer's world, and the browsers that run on it.
+struct Disk {
+    world: file_explorer.browser.samples.BrowserWorld
+    blocks: Vec<State>
+    looks: file_explorer.outside.samples.LookWorld = file_explorer.outside.samples.LookWorld.new()
+    board: file_explorer.outside.samples.ClipboardWorld = file_explorer.outside.samples.ClipboardWorld.new()
+    sharing: file_explorer.outside.samples.SharingWorld = file_explorer.outside.samples.SharingWorld.new()
+    drags: file_explorer.outside.samples.DragsWorld = file_explorer.outside.samples.DragsWorld.new()
+    views: file_explorer.views.samples.ViewsWorld = file_explorer.views.samples.ViewsWorld.new()
+}
+/// Browsers 0 and 1 are on the first disk, and 2 is on the other.
+struct Page { disks: Vec<Disk>, asks: Vec<block.Ask> = [] }
+
+impl ui.App<Told> for Page {
+    fn draw(s: Page, mut v: ui.View<Told>) {
+        let p = kit.palette_of(v.look())
+        v.stack("window", ui.Box { h: .Fill }) { mut v =>
+            for i in 0..3 {
+                kit.place(mut v, "pane $i", ui.Rect.new(i.to_f32() * W, 0.0, W, H)) { mut v =>
+                    v.scope("block", |move msg: Msg| -> Told { Told { at: i, msg: move msg } }) { mut v =>
+                        let f = block.Frame { w: W, h: H, buttons: if i == 0 { 80.0 } else { 0.0 } }
+                        s.disks[i / 2].blocks[i % 2].draw(f, p, mut v)
+                    }
+                }
+            }
+            for i in 0..3 {
+                v.scope("over $i", |move msg: Msg| -> Told { Told { at: i, msg: move msg } }) { mut v =>
+                    s.disks[i / 2].blocks[i % 2].draw_over(p, mut v)
+                }
+            }
+        }
+    }
+    fn on(mut s: Page, msg: Told, mut cmds: ui.Cmds<Told>) {
+        let first = msg.at / 2 * 2
+        for a in s.disks[msg.at / 2].on(msg, first, mut cmds) { s.asks.push(a.clone()) }
+    }
+}
+/// Only its own browsers hear what its world has to say.
+priv fn Disk.on(mut d: Disk, msg: Told, first: u64, mut cmds: ui.Cmds<Told>) -> Vec<block.Ask> {
+    let asks: Vec<block.Ask> = []
+    let held = std.sync.Mutex.new(std.mem.replace(mut d.world, file_explorer.browser.samples.BrowserWorld.new("/")))
+    let looks = std.sync.Mutex.new(std.mem.replace(mut d.looks, file_explorer.outside.samples.LookWorld.new()))
+    let board = std.sync.Mutex.new(std.mem.replace(mut d.board, file_explorer.outside.samples.ClipboardWorld.new()))
+    let sharing = std.sync.Mutex.new(std.mem.replace(mut d.sharing, file_explorer.outside.samples.SharingWorld.new()))
+    let drags = std.sync.Mutex.new(std.mem.replace(mut d.drags, file_explorer.outside.samples.DragsWorld.new()))
+    let views = std.sync.Mutex.new(std.mem.replace(mut d.views, file_explorer.views.samples.ViewsWorld.new()))
+    provide {
+        file_explorer.views.samples.ViewsMock(views)
+        file_explorer.browser.samples.MockFolders(held), file_explorer.browser.samples.MockJobs(held)
+        file_explorer.browser.samples.MockErase(held), file_explorer.browser.samples.MockOpener(held)
+        file_explorer.browser.samples.MockNews(held), file_explorer.outside.samples.QuickLookMock(looks)
+        file_explorer.outside.samples.ClipboardMock(board), file_explorer.outside.samples.SharingMock(sharing)
+        file_explorer.outside.samples.DragsMock(drags)
+    } {
+        let at = msg.at
+        asks = cmds.scope(|move msg: Msg| -> Told { Told { at, msg: move msg } }) { mut c =>
+            d.blocks[at - first].on(msg.msg.clone(), mut c)
+        }
+        for l in file_explorer.outside.QuickLook.take() {
+            for i in 0..d.blocks.len() {
+                let _ = cmds.scope(|move msg: Msg| -> Told { Told { at: first + i, msg: move msg } }) { mut c =>
+                    d.blocks[i].on(.Looked(l), mut c)
+                }
+            }
+        }
+        for one in file_explorer.outside.Drags.take() {
+            for i in 0..d.blocks.len() {
+                let _ = cmds.scope(|move msg: Msg| -> Told { Told { at: first + i, msg: move msg } }) { mut c =>
+                    d.blocks[i].on(.Lent(one), mut c)
+                }
+            }
+        }
+        loop {
+            let news = file_explorer.browser.News.take()
+            if news.is_empty() { break }
+            for h in news {
+                if h.event is .Finished(o) { file_explorer.views.Service.moved(o) }
+                for i in 0..d.blocks.len() {
+                    let _ = cmds.scope(|move msg: Msg| -> Told { Told { at: first + i, msg: move msg } }) { mut c =>
+                        d.blocks[i].hear(h, mut c)
+                    }
+                }
+            }
+        }
+    }
+    d.world = std.sync.Mutex.into_inner(move held)
+    d.views = std.sync.Mutex.into_inner(move views)
+    d.looks = std.sync.Mutex.into_inner(move looks)
+    d.board = std.sync.Mutex.into_inner(move board)
+    d.sharing = std.sync.Mutex.into_inner(move sharing)
+    d.drags = std.sync.Mutex.into_inner(move drags)
+    asks
+}
+priv fn disk(look: file_explorer.views.Look, folders: [str]) -> Disk {
+    let clock = file_explorer.browser.Clock { now: file_explorer.browser.Time.at(1_798_286_400) }
+    let blocks = [State.new(.Folder(f.clone()), clock) for f in folders]
+    let held = std.sync.Mutex.new(file_explorer.browser.samples.BrowserWorld.sample())
+    let usual = file_explorer.views.samples.ViewsWorld.new()
+    usual.kept.usual.look = look
+    let views = std.sync.Mutex.new(move usual)
+    provide {
+        file_explorer.browser.samples.MockFolders(held), file_explorer.views.samples.ViewsMock(views),
+        file_explorer.pictures.Samples
+    } {
+        for i in 0..blocks.len() {
+            blocks[i].start()
+        }
+    }
+    let views = std.sync.Mutex.into_inner(move views)
+    Disk { world: std.sync.Mutex.into_inner(move held), blocks: move blocks, views: move views }
+}
+fn opened(look: file_explorer.views.Look) -> kit.testing.Desk<Page, Told> {
+    let page = Page { disks: [disk(look, [HOME, "$HOME/Documents"]), disk(look, ["$HOME/Documents"])] }
+    let d = kit.testing.Desk.open(W * 3.0, H, move page)
+    // Anything makes the page take what the start brought.
+    run(mut d, 0, "nothing")
+    run(mut d, 2, "nothing")
+    d
+}
+fn run(mut d: kit.testing.Desk<Page, Told>, at: u64, command: str) {
+    d.say(Told { at, msg: .Run(command.clone()) })
+    d.frames(6)
+}
+fn names(d: kit.testing.Desk<Page, Told>, at: u64) -> Vec<str> {
+    let s: view State = d.page.disks[at / 2].blocks[at % 2]
+    [s.at(i).map({ move one => one.title.clone() }) ?? "" for i in 0..s.count()]
+}
+fn choose(mut d: kit.testing.Desk<Page, Told>, at: u64, path: str) {
+    d.page.disks[at / 2].blocks[at % 2].choose_files([path.clone()], d.scene.now_ns)
+    d.frames(2)
+}
+
+fn key(mut d: kit.testing.Desk<Page, Told>, k: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
+    d.key(k, mods)
+    d.frames(6)
+}
+fn has(d: kit.testing.Desk<Page, Told>, path: str) -> bool { d.page.disks[0].world.has(path) }
+
+test "two browsers in one window share nothing but the files" {
+    let d = opened(.Icons)
+    assert names(d, 0) == ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Projects", "Public"]
+    assert names(d, 1) == ["Budget 2026.numbers", "Lease.pdf", "Letter to Ana.pages", "Recipes", "Taxes", "Travel"]
+    choose(mut d, 0, "$HOME/Documents")
+    choose(mut d, 1, "$HOME/Documents/Travel")
+    run(mut d, 0, "as-list")
+    run(mut d, 0, "open")
+    let (a, b): (view State, view State) = (d.page.disks[0].blocks[0], d.page.disks[0].blocks[1])
+    assert a.spot == .Folder("$HOME/Documents") && a.back.len() == 1 && a.look is .List
+    assert b.look is .Icons && b.back.is_empty() && b.chosen() == ["$HOME/Documents/Travel"]
+    // They look at the same folder now. What one does the other sees, and only the first can take it back.
+    choose(mut d, 0, "$HOME/Documents/Lease.pdf")
+    run(mut d, 0, "trash")
+    assert !names(d, 0).contains("Lease.pdf") && !names(d, 1).contains("Lease.pdf")
+    assert d.page.disks[0].blocks[0].can(.Undo) && !d.page.disks[0].blocks[1].can(.Undo)
+    run(mut d, 1, "undo")
+    assert !has(d, "$HOME/Documents/Lease.pdf")
+    run(mut d, 0, "undo")
+    assert has(d, "$HOME/Documents/Lease.pdf") && names(d, 1).contains("Lease.pdf")
+    run(mut d, 0, "redo")
+    assert !has(d, "$HOME/Documents/Lease.pdf")
+}
+test "two browsers on two layers never see each other's files or news" {
+    let d = opened(.Icons)
+    choose(mut d, 1, "$HOME/Documents/Lease.pdf")
+    run(mut d, 1, "trash")
+    assert !names(d, 1).contains("Lease.pdf") && names(d, 2).contains("Lease.pdf")
+    assert d.page.disks[1].world.has("$HOME/Documents/Lease.pdf") && !d.page.disks[1].blocks[0].can(.Undo)
+    // The same ticket means something else over there.
+    choose(mut d, 2, "$HOME/Documents/Travel")
+    run(mut d, 2, "open")
+    assert d.page.disks[0].blocks[1].spot == .Folder("$HOME/Documents") && names(d, 2) == ["Lisbon.md", "Packing list.txt"]
+    run(mut d, 2, "new-folder")
+    assert has(d, "$HOME/Documents/Travel") && !has(d, "$HOME/Documents/Travel/untitled folder")
+}
+test "back, forward and the enclosing folder choose where they came from" {
+    for look in [file_explorer.views.Look.Icons, .List] {
+        let d = opened(look)
+        choose(mut d, 1, "$HOME/Documents/Recipes")
+        run(mut d, 1, "open")
+        assert names(d, 1) == ["Bread.md", "Pho.md", "Tomato soup.md"]
+        run(mut d, 1, "back")
+        assert d.page.disks[0].blocks[1].chosen() == ["$HOME/Documents/Recipes"] && d.page.disks[0].blocks[1].can(.Forward)
+        run(mut d, 1, "forward")
+        run(mut d, 1, "enclosing")
+        assert d.page.disks[0].blocks[1].spot == .Folder("$HOME/Documents")
+        assert d.page.disks[0].blocks[1].chosen() == ["$HOME/Documents/Recipes"] && !d.page.disks[0].blocks[1].can(.Forward)
+    }
+}
+test "a new folder gets its name at once, and all of it is taken back" {
+    for look in [file_explorer.views.Look.Icons, .List] {
+        let d = opened(look)
+        run(mut d, 1, "new-folder")
+        d.frames(10)
+        d.kind("Garden")
+        key(mut d, .Enter)
+        assert has(d, "$HOME/Documents/Garden") && !has(d, "$HOME/Documents/untitled folder")
+        assert d.page.disks[0].blocks[1].chosen() == ["$HOME/Documents/Garden"]
+        run(mut d, 1, "undo")
+        assert has(d, "$HOME/Documents/untitled folder")
+        run(mut d, 1, "undo")
+        assert !has(d, "$HOME/Documents/untitled folder") && d.page.disks[0].blocks[1].count() == 6
+    }
+}
+test "renaming selects the name without its ending" {
+    for look in [file_explorer.views.Look.Icons, .List] {
+        let d = opened(look)
+        choose(mut d, 1, "$HOME/Documents/Lease.pdf")
+        run(mut d, 1, "rename")
+        d.frames(10)
+        d.kind("9/10")
+        key(mut d, .Enter)
+        // A slash is a colon on the disk.
+        assert has(d, "$HOME/Documents/9:10.pdf") && names(d, 1).contains("9/10.pdf")
+        run(mut d, 1, "rename")
+        d.frames(10)
+        d.kind("x")
+        key(mut d, .Escape)
+        assert has(d, "$HOME/Documents/9:10.pdf")
+    }
+}
+test "nothing is deleted for good without its alert" {
+    let d = opened(.List)
+    choose(mut d, 1, "$HOME/Documents/Lease.pdf")
+    run(mut d, 1, "erase")
+    assert has(d, "$HOME/Documents/Lease.pdf")
+    let item = d.page.disks[0].blocks[1].item("$HOME/Documents/Lease.pdf") ?? file_explorer.browser.Item { path: "nothing", title: "nothing", kind: .File }
+    d.say(Told { at: 1, msg: .Erase(file_explorer.browser.Doomed.of([item])) })
+    assert !has(d, "$HOME/Documents/Lease.pdf") && !d.page.disks[0].blocks[1].can(.Undo)
+}
+test "the side bar and the header of the list" {
+    let d = opened(.List)
+    run(mut d, 1, "side-bar")
+    d.wait(400)
+    d.click("Pictures")
+    d.frames(6)
+    assert d.page.disks[0].blocks[0].spot == .Folder("$HOME/Pictures") && d.page.disks[0].blocks[1].spot == .Folder("$HOME/Documents")
+    run(mut d, 0, "sort-size")
+    assert names(d, 0)[0] == "Forest.jpg"
+    run(mut d, 0, "sort-size")
+    assert names(d, 0)[0] != "Forest.jpg"
+    assert d.page.disks[0].blocks[0].offer().about.title == "Pictures" && !d.page.disks[0].blocks[1].side_on
+}
+test "files are for the host, and folders beside others get tabs" {
+    let d = opened(.List)
+    d.page.disks[1 / 2].blocks[1 % 2].choose_files(["$HOME/Documents/Lease.pdf", "$HOME/Documents/Taxes"], 0)
+    run(mut d, 1, "open")
+    let want: Vec<block.Ask> = [
+        .Another { at: "$HOME/Documents/Taxes", front: false }, .Open(["$HOME/Documents/Lease.pdf"])
+    ]
+    assert d.page.asks == want
+}
+test "columns open folder after folder, and another view shows the one with the keyboard" {
+    let d = opened(.Icons)
+    run(mut d, 0, "as-columns")
+    d.key(.Down)
+    d.key(.Down)
+    d.frames(6)
+    assert d.page.disks[0].blocks[0].columns.path() == [HOME, "$HOME/Documents"]
+    d.key(.Right)
+    d.frames(6)
+    d.key(.Down)
+    d.frames(6)
+    assert d.page.disks[0].blocks[0].folder() == .Some("$HOME/Documents")
+    assert d.page.disks[0].blocks[0].offer().about.title == "Documents"
+    assert d.page.disks[0].blocks[0].chosen() == ["$HOME/Documents/Lease.pdf"]
+    run(mut d, 0, "trash")
+    assert !has(d, "$HOME/Documents/Lease.pdf") && d.page.disks[0].blocks[0].columns.path().len() == 2
+    run(mut d, 0, "undo")
+    run(mut d, 0, "home")
+    d.key(.Down)
+    d.frames(6)
+    assert d.page.disks[0].blocks[0].chosen() == ["$HOME/Desktop"]
+    d.key(.Down)
+    d.key(.Right)
+    d.frames(6)
+    run(mut d, 0, "as-list")
+    assert d.page.disks[0].blocks[0].spot == .Folder("$HOME/Documents") && names(d, 0).contains("Lease.pdf")
+}
+test "columns show at once what was chosen in another view" {
+    let d = opened(.Icons)
+    choose(mut d, 1, "$HOME/Documents/Lease.pdf")
+    assert !d.shows("Information")
+    run(mut d, 1, "as-columns")
+    d.frames(6)
+    assert d.page.disks[0].blocks[1].chosen() == ["$HOME/Documents/Lease.pdf"] && d.shows("Information")
+    choose(mut d, 0, "$HOME/Documents")
+    run(mut d, 0, "as-columns")
+    d.frames(6)
+    assert d.page.disks[0].blocks[0].columns.path() == [HOME, "$HOME/Documents"]
+}
+test "the gallery shows one file large, and keeps what was chosen in another view" {
+    let d = opened(.Icons)
+    choose(mut d, 1, "$HOME/Documents/Lease.pdf")
+    run(mut d, 1, "as-gallery")
+    assert d.page.disks[0].blocks[1].chosen() == ["$HOME/Documents/Lease.pdf"]
+    d.key(.Right)
+    d.frames(6)
+    assert d.page.disks[0].blocks[1].chosen() == ["$HOME/Documents/Letter to Ana.pages"]
+    assert d.shows("Letter to Ana.pages")
+}
+
+priv fn looks(d: kit.testing.Desk<Page, Told>) -> Vec<str> { [f.path.clone() for f in d.page.disks[0].looks.shown] }
+test "Space looks into what is chosen, and arrows there choose the next one" {
+    let d = opened(.Icons)
+    choose(mut d, 1, "$HOME/Documents/Lease.pdf")
+    run(mut d, 1, "as-list")
+    key(mut d, .Space)
+    assert looks(d) == ["$HOME/Documents/Lease.pdf"]
+    d.page.disks[0].looks.press(.Down)
+    run(mut d, 1, "nothing")
+    assert looks(d) == ["$HOME/Documents/Letter to Ana.pages"]
+    assert d.page.disks[0].blocks[1].chosen() == ["$HOME/Documents/Letter to Ana.pages"]
+    // The other browser has nothing to do with it.
+    assert d.page.disks[0].blocks[0].chosen().is_empty() && d.page.disks[0].blocks[0].looks is .None
+    for look in ["as-icons", "as-columns", "as-gallery"] {
+        run(mut d, 1, look)
+        key(mut d, .Space)
+        assert looks(d).is_empty()
+        key(mut d, .Space)
+        assert looks(d) == ["$HOME/Documents/Letter to Ana.pages"]
+    }
+}
+test "how files are pasted says whether they are copied or moved" {
+    let d = opened(.List)
+    choose(mut d, 1, "$HOME/Documents/Lease.pdf")
+    run(mut d, 1, "copy")
+    run(mut d, 1, "paste")
+    // In its own folder the copy has a name of its own.
+    assert d.page.disks[0].world.has("$HOME/Documents/Lease copy.pdf") && has(d, "$HOME/Documents/Lease.pdf")
+    run(mut d, 0, "paste")
+    assert has(d, "$HOME/Lease.pdf") && has(d, "$HOME/Documents/Lease.pdf")
+    run(mut d, 0, "undo")
+    assert !has(d, "$HOME/Lease.pdf")
+    run(mut d, 0, "move-here")
+    assert has(d, "$HOME/Lease.pdf") && !has(d, "$HOME/Documents/Lease.pdf")
+    run(mut d, 0, "undo")
+    assert has(d, "$HOME/Documents/Lease.pdf")
+}
+test "sharing offers what is chosen, and Open With has the apps for it" {
+    let d = opened(.Icons)
+    choose(mut d, 0, "$HOME/Documents")
+    run(mut d, 0, "share")
+    assert d.page.disks[0].sharing.offered == ["$HOME/Documents"]
+    choose(mut d, 1, "$HOME/Documents/Lease.pdf")
+    d.say(Told { at: 1, msg: .Grid(.Menu { cell: .Some(1), keys: false }) })
+    d.frames(6)
+    let s: view State = d.page.disks[0].blocks[1]
+    assert !s.apps.is_empty() && !s.menu_waits
+    let app = s.apps[s.apps.len() - 1].path.clone()
+    d.say(Told { at: 1, msg: .OpenWith(app.clone()) })
+    assert d.page.disks[0].world.opened == [("$HOME/Documents/Lease.pdf", .Some(app))]
+}
+test "only Backspace with exactly its keys deletes from the list" {
+    let lease = "$HOME/Documents/Lease.pdf"
+    for (mods, goes) in [
+        (ui.Mods { cmd: true, ctrl: true }, false), (ui.Mods { cmd: true, opt: true }, false)
+        (ui.Mods { cmd: true, opt: true, shift: true }, false), (ui.Mods {}, false), (ui.Mods { cmd: true }, true)
+    ] {
+        let d = opened(.List)
+        d.page.disks[0].blocks[1].choose_files([lease.clone()], d.scene.now_ns)
+        d.say(Told { at: 1, msg: .List(.Rows(.Key { key: .Backspace, mods })) })
+        d.frames(6)
+        assert has(d, lease) != goes
+        // Option asks first, because it is for good.
+        assert (d.scene.menus.dialogs.len() > 0) == (mods == ui.Mods { cmd: true, opt: true })
+    }
+}

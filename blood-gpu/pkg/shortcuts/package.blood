@@ -1,5 +1,0 @@
-/// Every shortcut of the app, for the windows that hear them and the lists that show them.
-Package {
-    name: "client.shortcuts"
-    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }]
-}
