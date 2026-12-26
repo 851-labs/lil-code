@@ -21,9 +21,20 @@ pub fn State.plain_alone(value: str) -> State {
 /// `source` in the code font, colored for `language`. Long lines wrap.
 pub fn State.code_alone(source: str, language: str) -> State {
     let row = Row { shape: .Reply, source: source.clone(), ..Row.reply("") }
-    row.doc = .Some(Doc.code(source, language))
+    row.doc = .Some(Doc.block(source, code_spans(source, language)))
     State.row_alone(move row)
 }
+
+/// A line of quiet 12 point code, such as a name to copy.
+pub fn State.name_alone(name: str) -> State {
+    let row = Row { shape: .Reply, source: name.clone(), ..Row.reply("") }
+    row.doc = .Some(Doc.block(name, [
+        ui.RichSpan { end: name.len().to_u32(), font: kit.Text.MonoSmall.font(), mark: Ink.Secondary.code() }
+    ]))
+    State.row_alone(move row)
+}
+/// Lets go of the selection, as a label does when another control gets the keyboard.
+pub fn State.deselect(mut s: State) { s.selection = .None }
 
 /// Any one row, such as a card or a quiet line.
 pub fn State.row_alone(move row: Row) -> State {
@@ -34,9 +45,9 @@ pub fn State.row_alone(move row: Row) -> State {
 }
 
 /// Lines of code with nothing around them.
-fn Doc.code(source: str, language: str) -> Doc {
+priv fn Doc.block(source: str, move spans: Vec<ui.RichSpan>) -> Doc {
     let d = Doc { text: source.clone() }
-    d.push_piece(0, source.len(), code_spans(source, language))
+    d.push_piece(0, source.len(), move spans)
     d.blocks.push(Block { kind: .Detail, first: 0, last: 1 })
     move d
 }

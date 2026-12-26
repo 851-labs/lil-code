@@ -20,20 +20,12 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Weight(u64), Name(u64, kit.panes.SourceMsg) }
+pub enum Msg { Weight(u64), Name(u64, kit.transcript.Msg) }
 
-pub struct State { weight: u64 = 3, names: Vec<kit.panes.SourceView> }
+pub struct State { weight: u64 = 3, names: Vec<kit.transcript.State> }
 
 pub fn start(variant: u64) -> State {
-    let names: Vec<kit.panes.SourceView> = []
-    for s in brand.Mark.all() {
-        let name = s.resource()
-        names.push(kit.panes.SourceView {
-            scrolls: false, pad: ui.Insets { left: 2.0, right: 2.0 }
-            ..kit.panes.SourceView.new(name, kit.panes.Source.label(name))
-        })
-    }
-    State { names: move names }
+    State { names: [kit.transcript.State.name_alone(s.resource()) for s in brand.Mark.all()] }
 }
 
 priv const WEIGHTS: [str; 9] = ["Ultralight", "Thin", "Light", "Regular", "Medium", "Semibold", "Bold", "Heavy", "Black"]
@@ -84,9 +76,9 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         pixelbook.label(
             mut v, "title $i", title, 2.0, top + 17.5, NAME - 4.0, kit.Text.Large.weight(ui.FACE_SEMIBOLD), p.label
         )
-        kit.place(mut v, "name $i", ui.Rect.new(0.0, top + 42.0, NAME, 18.0)) { mut v =>
-            v.scope("own", |move m: kit.panes.SourceMsg| -> Msg { .Name(i, move m) }) { mut v =>
-                s.names[i].draw(p, mut v, NAME, 18.0)
+        kit.place(mut v, "name $i", ui.Rect.new(2.0, top + 37.0, NAME, 20.0)) { mut v =>
+            v.scope("own", |move m: kit.transcript.Msg| -> Msg { .Name(i, move m) }) { mut v =>
+                let _ = s.names[i].draw_alone(p, mut v, mark.resource(), NAME - 4.0)
             }
         }
         for k in 0..4u64 {
@@ -106,8 +98,11 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
     match move m {
         .Weight(i) => s.weight = i
         .Name(i, m) => {
-            c.scope(|move m: kit.panes.SourceMsg| -> Msg { .Name(i, move m) }) { mut c => s.names[i].on(m, mut c) }
-            if m is .Focus(false) { s.names[i].deselect() }
+            let left = m is .Focus(false)
+            let _ = c.scope(|move m: kit.transcript.Msg| -> Msg { .Name(i, move m) }) { mut c =>
+                s.names[i].on(move m, mut c)
+            }
+            if left { s.names[i].deselect() }
         }
     }
 }
