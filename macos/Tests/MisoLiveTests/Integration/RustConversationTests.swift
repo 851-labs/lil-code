@@ -250,8 +250,14 @@ struct RustConversationTests {
         try await expectFailure(opposite, status: 409, code: "stale_approval")
         let done = try await fixture.waitFor(receipt, status: .completed)
         #expect(done.pending.isEmpty && done.turns.count == 1)
-        #expect(done.items.map(\.role) == ["user", "tool", "assistant"])
-        #expect(done.items.map(\.text) == ["ask", decision == .allowOnce ? "approved" : "denied", "Done."])
+        let allowed = decision == .allowOnce
+        let expected: [MisoAPI.Entry.Kind] = [
+            .message(role: "user", text: "ask", phase: nil, attachments: []),
+            .tool(
+                state: allowed ? "completed" : "declined", call: .other, output: allowed ? "approved" : "denied"),
+            .message(role: "assistant", text: "Done.", phase: nil, attachments: []),
+        ]
+        #expect(done.entries.map(\.kind) == expected)
         return receipt
     }
 
@@ -263,7 +269,7 @@ struct RustConversationTests {
         #expect(receipt.turnID != first.turnID && receipt.threadID == first.threadID)
         #expect(try await request.send() == receipt)
         let active = try await fixture.waitFor(receipt, status: .running) { page in
-            page.items.contains { $0.turnID == receipt.turnID && $0.role == "assistant" && $0.text == "waiting" }
+            page.entries.contains { $0.turnID == receipt.turnID && $0.replyText == "waiting" }
         }
         #expect(active.turns.map(\.turnID) == [first.turnID, receipt.turnID])
         await #expect(throws: ServiceFailure.busy) {
@@ -282,8 +288,8 @@ struct RustConversationTests {
         ).send()
         let done = try await fixture.waitFor(after, status: .completed)
         #expect(done.turns.map(\.turnID) == [first.turnID, receipt.turnID, after.turnID])
-        #expect(done.items.filter { $0.role == "user" }.map(\.text) == ["ask", "wait", "continue"])
-        #expect(done.items.last?.role == "assistant" && done.items.last?.text == "continue")
+        #expect(done.entries.compactMap(\.userText) == ["ask", "wait", "continue"])
+        #expect(done.entries.last?.replyText == "continue")
     }
 
     private func expectFailure<Output: Sendable>(

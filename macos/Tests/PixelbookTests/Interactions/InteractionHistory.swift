@@ -48,26 +48,27 @@ final class InteractionHistory {
 
     private func page(_ target: ConversationTarget) -> ConversationBrowser.Cached {
         var turns = [MisoAPI.Turn]()
-        var items = [MisoAPI.Item]()
+        var entries = [MisoAPI.Entry]()
         for i in 0..<8 {
             let turn = "turn\(i)"
             turns.append(
                 .init(
                     threadID: target.id, ownerID: "local", turnID: turn, number: UInt64(i + 1),
-                    access: "none", status: "completed", error: nil))
+                    startedAt: 1, finishedAt: 2, access: "none", status: "completed", error: nil))
             for role in ["user", "assistant"] {
                 let text =
                     role == "user"
                     ? "Check \(i) in \(target.id)" : "Checked **\(target.entry.project)** in \(target.id)."
-                items.append(
+                entries.append(
                     .init(
                         threadID: target.id, ownerID: "local", turnID: turn,
-                        itemID: role + turn, position: UInt64(items.count), role: role,
-                        text: text, attachments: []))
+                        entryID: role + turn, position: role == "user" ? 1 : 2,
+                        kind: .message(role: role, text: text, phase: nil, attachments: [])))
             }
         }
         let transcript = FeedTranscript(
-            sequence: 1, thread: target.row, turns: turns, items: items, pending: [], before: nil)
+            sequence: 1, thread: target.row, turns: turns, entries: entries, question: nil, pending: [],
+            before: nil)
         return .init(
             target: target, transcript: transcript, draft: .init(text: "Draft " + target.id), authorization: nil)
     }

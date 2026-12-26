@@ -51,22 +51,26 @@ extension MisoAPI {
         public var knownStatus: ThreadSummary.Status? { ThreadSummary.Status(rawValue: status) }
     }
 
-    /// One page in conversation order. The thread and pending approvals always describe the head,
+    /// One page in conversation order. The thread, approvals and waiting question always describe the head,
     /// even when reading an older page. Only `before` is a paging cursor.
     public struct Transcript: Equatable, Sendable {
         public let sequence: Int64
         public let thread: ThreadRecord
         public let turns: [Turn]
-        public let items: [Item]
+        public let entries: [Entry]
+        public let question: Question?
         public let pending: [Approval]
         public let before: UInt64?
     }
 
+    /// Times are Unix milliseconds on the execution owner.
     public struct Turn: Equatable, Sendable {
         public let threadID: String
         public let ownerID: String
         public let turnID: String
         public let number: UInt64
+        public let startedAt: UInt64
+        public let finishedAt: UInt64?
         public let access: String
         public let status: String
         public let error: String?
@@ -74,15 +78,70 @@ extension MisoAPI {
         public var knownStatus: ThreadSummary.Status? { ThreadSummary.Status(rawValue: status) }
     }
 
-    public struct Item: Equatable, Sendable {
+    /// A stable place in a turn, updated in place as the turn progresses.
+    public struct Entry: Equatable, Sendable {
         public let threadID: String
         public let ownerID: String
         public let turnID: String
-        public let itemID: String
+        public let entryID: String
         public let position: UInt64
-        public let role: String
-        public let text: String
-        public let attachments: [Attachment]
+        public let kind: Kind
+
+        /// Unknown kinds retain their tag and position.
+        public enum Kind: Equatable, Sendable {
+            case message(role: String, text: String, phase: String?, attachments: [Attachment])
+            case tool(state: String, call: ToolCall, output: String?)
+            case plan(explanation: String?, steps: [PlanStep])
+            case question(state: String, fields: [Question.Field], answers: [Question.Answer])
+            case compaction(state: String)
+            case unknown(String)
+        }
+    }
+
+    /// Details can be absent while a tool runs or withheld by the host.
+    public enum ToolCall: Equatable, Sendable {
+        case command(command: String?, exitCode: Int32?)
+        case read(path: String?)
+        case list(path: String?)
+        case search(query: String?, scope: String?)
+        case edit(path: String?, created: Bool?, added: UInt64?, removed: UInt64?)
+        case other
+    }
+
+    /// One step in the latest plan for a turn.
+    public struct PlanStep: Equatable, Sendable {
+        public let step: String
+        public let status: String
+    }
+
+    /// A question still waiting on the execution owner, separate from history and approvals.
+    public struct Question: Equatable, Sendable {
+        public let threadID: String
+        public let turnID: String
+        public let questionID: String
+        public let fields: [Field]
+        public let expiresAt: UInt64
+
+        /// A prompt with suggested answers and an optional free-text response.
+        public struct Field: Equatable, Sendable {
+            public let fieldID: String
+            public let header: String
+            public let question: String
+            public let options: [Option]
+            public let allowText: Bool
+        }
+
+        /// A suggested response to a field.
+        public struct Option: Equatable, Sendable {
+            public let label: String
+            public let description: String
+        }
+
+        /// A saved response to a field.
+        public struct Answer: Equatable, Sendable {
+            public let fieldID: String
+            public let value: String
+        }
     }
 
     public struct Attachment: Equatable, Sendable {

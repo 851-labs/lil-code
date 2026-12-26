@@ -23,7 +23,8 @@ package struct FeedTranscript: Sendable, Equatable {
     package let sequence: Int64
     package let thread: MisoAPI.ThreadRecord
     package let turns: [MisoAPI.Turn]
-    package let items: [MisoAPI.Item]
+    package let entries: [MisoAPI.Entry]
+    package let question: MisoAPI.Question?
     package let pending: [MisoAPI.Approval]
     package let before: UInt64?
 }
@@ -31,26 +32,28 @@ package struct FeedTranscript: Sendable, Equatable {
 extension FeedTranscript {
     init(prefix: MisoAPI.Transcript, history: FeedTranscript) {
         let existing = Set(history.turns.map(\.turnID))
-        let itemIDs = Set(history.items.map(\.itemID))
+        let entryIDs = Set(history.entries.map(\.entryID))
         let earlier = prefix.turns.filter { !existing.contains($0.turnID) }
-        let additions = prefix.items.filter { !existing.contains($0.turnID) && !itemIDs.contains($0.itemID) }
+        let additions = prefix.entries.filter { !existing.contains($0.turnID) && !entryIDs.contains($0.entryID) }
         self.init(
             sequence: prefix.sequence, thread: prefix.thread, turns: earlier + history.turns,
-            items: additions + history.items, pending: prefix.pending, before: prefix.before)
+            entries: additions + history.entries, question: prefix.question, pending: prefix.pending,
+            before: prefix.before)
     }
 
-    /// Each page replaces whole turns, including removed or rewritten items.
+    /// Each page replaces whole turns, including removed or rewritten entries.
     /// After a long disconnect the old and new pages may have a gap. Start
     /// fresh in that case and let the server provide the next older cursor.
     init(head: MisoAPI.Transcript, history: FeedTranscript?) {
         sequence = head.sequence
         thread = head.thread
+        question = head.question
         pending = head.pending
         guard let history, head.before != nil, let first = head.turns.first,
             let boundary = history.turns.firstIndex(where: { $0.turnID == first.turnID })
         else {
             turns = head.turns
-            items = head.items
+            entries = head.entries
             before = head.before
             return
         }
@@ -58,9 +61,11 @@ extension FeedTranscript {
         let replaced = Set(head.turns.map(\.turnID))
         let oldTurns = history.turns.prefix(boundary).filter { !replaced.contains($0.turnID) }
         let oldIDs = Set(oldTurns.map(\.turnID))
-        let newItems = Set(head.items.map(\.itemID))
+        let newEntries = Set(head.entries.map(\.entryID))
         turns = oldTurns + head.turns
-        items = history.items.filter { oldIDs.contains($0.turnID) && !newItems.contains($0.itemID) } + head.items
+        entries =
+            history.entries.filter { oldIDs.contains($0.turnID) && !newEntries.contains($0.entryID) }
+            + head.entries
         before = oldTurns.isEmpty ? head.before : history.before
     }
 }

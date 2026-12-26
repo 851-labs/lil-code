@@ -176,10 +176,10 @@ package struct ConnectedState {
         case approval(id: String, summary: String, folder: String, details: String)
     }
 
-    package enum Message {
+    package enum Message: Equatable {
         case prompt(id: String, text: String)
         case reply(id: String, text: String)
-        case tool(id: String, text: String)
+        case tool(id: String, summary: String, output: String?)
         case notice(id: String, text: String)
     }
 

@@ -38,11 +38,11 @@ actor FeedFixture: ClientTransport {
             let numbers = before == nil ? turns : older
             let next = before == nil ? cursor.map(String.init) ?? "null" : "null"
             let turns = numbers.map {
-                #"{\#(fields),"turnId":"u\#($0)","number":\#($0),"access":"\#(access)","status":"\#(status)"}"#
+                #"{\#(fields),"turnId":"u\#($0)","startedAt":1,"number":\#($0),"access":"\#(access)","status":"\#(status)"}"#
             }.joined(separator: ",")
-            let items = numbers.map {
+            let entries = numbers.map {
                 """
-                {\(fields),"turnId":"u\($0)","itemId":"item\($0)","position":1,"role":"assistant","text":"\(title)"}
+                {\(fields),"turnId":"u\($0)","entryId":"item\($0)","position":1,"kind":"message","role":"assistant","text":"\(title)"}
                 """
             }.joined(separator: ",")
             let approval = """
@@ -51,7 +51,7 @@ actor FeedFixture: ClientTransport {
                 "choices":["allow","deny"],"expiresAt":1234}
                 """
             return """
-                {"seq":\(sequence),"thread":\(record),"turns":[\(turns)],"items":[\(items)],
+                {"seq":\(sequence),"thread":\(record),"turns":[\(turns)],"entries":[\(entries)],
                 "before":\(next),"pending":[\(status == "waiting" ? approval : "")]}
                 """
         }

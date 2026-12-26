@@ -32,19 +32,21 @@ struct ApprovalReviewTests {
         _ action: String, agent: String = "codex", approvalID: String = "a1", cwd: String = "/project",
         status: String = "waiting", access: String = "edit", scope: String = "once",
         choices: String = #""allowOnce","deny""#, accountID: String? = "account", projectID: String? = "p1",
-        turnID: String? = "u1", turnStatus: String = "waiting", turnAccess: String? = nil, archived: Bool = false
+        turnID: String? = "u1", turnStatus: String = "waiting", finished: Bool = false, turnAccess: String? = nil,
+        archived: Bool = false
     ) async throws -> MisoAPI.Transcript {
         let account = accountID.map { #""\#($0)""# } ?? "null"
         let project = projectID.map { #""\#($0)""# } ?? "null"
         let turn =
             turnID.map {
                 """
-                {"threadId":"t1","ownerId":"d1","turnId":"\($0)","number":1,
+                {"threadId":"t1","ownerId":"d1","turnId":"\($0)","startedAt":1,"number":1,
+                 "finishedAt":\(finished ? "2" : "null"),
                  "status":"\(turnStatus)","access":"\(turnAccess ?? access)"}
                 """
             } ?? ""
         let page = """
-            {"seq":4,"items":[],"turns":[\(turn)],"thread":{
+            {"seq":4,"entries":[],"turns":[\(turn)],"thread":{
                "threadId":"t1","ownerId":"d1","projectId":\(project),"turnId":"u1","path":"/project",
                "title":"Session","location":{"kind":"local"},"agent":"\(agent)","accountId":\(account),
                "status":"\(status)","access":"\(access)","updatedAt":1,"archived":\(archived)},
@@ -155,7 +157,8 @@ struct ApprovalReviewTests {
                 snapshot(action, access: access), snapshot(action, access: access, turnAccess: "edit"),
                 snapshot(action, turnAccess: access), snapshot(action, projectID: nil),
                 snapshot(action, turnID: nil), snapshot(action, turnID: "previous"),
-                snapshot(action, turnStatus: "completed"), snapshot(action, archived: true),
+                snapshot(action, turnStatus: "completed"), snapshot(action, finished: true),
+                snapshot(action, archived: true),
             ] {
                 let current = review(page, projectID: page.thread.projectID, subscription: subscription)
                 #expect(!current.canDecide)

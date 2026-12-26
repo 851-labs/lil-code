@@ -139,7 +139,7 @@ struct SubscriptionAppTests {
             }
             let selected = try #require(window.display.selected)
             let transcript = try await window.access.api.readTranscript(id: selected)
-            #expect(transcript.items.map(\.text) == ["Hello", "Native started"])
+            #expect(transcript.entries.map(\.messageText) == ["Hello", "Native started"])
             #expect(transcript.thread.location.kind == "local" && transcript.thread.access == "none")
             #expect(try String(contentsOf: fixture.marker, encoding: .utf8) == "before\n")
 

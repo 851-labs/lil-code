@@ -46,22 +46,25 @@ extension MisoAPI {
             else { throw Failure.invalidResponse }
             return Turn(
                 threadID: id, ownerID: turn.ownerId, turnID: turn.turnId,
-                number: turn.number, access: turn.access, status: turn.status, error: turn.error)
+                number: turn.number, startedAt: turn.startedAt, finishedAt: turn.finishedAt,
+                access: turn.access, status: turn.status, error: turn.error)
         }
-        var itemIDs = Set<String>()
-        let items = try page.items.map { item in
-            guard item.threadId == id, item.ownerId == head.ownerId, turnIDs.contains(item.turnId),
-                Self.hasReadIDs(item.itemId), itemIDs.insert(item.itemId).inserted
+        var entryIDs = Set<String>()
+        let entries = try page.entries.map { value in
+            let entry = value.header
+            guard entry.threadId == id, entry.ownerId == head.ownerId, turnIDs.contains(entry.turnId),
+                Self.hasReadIDs(entry.entryId), entryIDs.insert(entry.entryId).inserted
             else { throw Failure.invalidResponse }
-            let attachments = try (item.attachments ?? []).map { file in
-                guard file.projectId == head.projectId else { throw Failure.invalidResponse }
-                return Attachment(
-                    attachmentID: file.attachmentId, projectID: file.projectId, ownerID: file.ownerId,
-                    name: file.name, mediaType: file.mediaType, byteLength: file.byteLength)
-            }
-            return Item(
-                threadID: id, ownerID: item.ownerId, turnID: item.turnId, itemID: item.itemId,
-                position: item.position, role: item.role, text: item.text, attachments: attachments)
+            return Entry(
+                threadID: id, ownerID: entry.ownerId, turnID: entry.turnId, entryID: entry.entryId,
+                position: entry.position, kind: try value.kind(projectID: head.projectId))
+        }
+        let question = try page.question.map { question in
+            guard question.threadId == id, question.turnId == head.turnId, Self.hasReadIDs(question.questionId)
+            else { throw Failure.invalidResponse }
+            return Question(
+                threadID: id, turnID: question.turnId, questionID: question.questionId,
+                fields: question.fields.map(Question.Field.init), expiresAt: question.expiresAt)
         }
         var approvalIDs = Set<String>()
         let pending = try page.pending.map { approval in
@@ -72,7 +75,7 @@ extension MisoAPI {
         }
         return Transcript(
             sequence: page.seq, thread: ThreadRecord(head), turns: turns,
-            items: items, pending: pending, before: page.before)
+            entries: entries, question: question, pending: pending, before: page.before)
     }
 }
 

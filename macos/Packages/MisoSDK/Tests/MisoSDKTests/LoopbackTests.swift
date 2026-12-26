@@ -36,7 +36,7 @@ struct LoopbackTests {
             {"seq":9223372036854775807,"before":18446744073709551615,
             "thread":{"threadId":"server-id","turnId":"t","projectId":"p","ownerId":"o",
             "title":"Example","agent":"fixture","location":{"kind":"local"},"access":"read",
-            "status":"waiting","updatedAt":18446744073709551615},"items":[],"turns":[],"pending":[]}
+            "status":"waiting","updatedAt":18446744073709551615},"entries":[],"turns":[],"pending":[]}
             """
         async let read = peer.reply(page, headers: "Set-Cookie: test=unexpected\r\n")
         let thread = try await api.readThread(id: "server-id", before: .max)

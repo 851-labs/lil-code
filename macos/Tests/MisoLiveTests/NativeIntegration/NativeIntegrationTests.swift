@@ -25,7 +25,10 @@ struct NativeIntegrationTests {
                 let next = try await access.submit(prepare("Continue", in: access, after: first))
                 let result = try await waitFor(next, in: access)
                 #expect(result.thread.threadID == first.threadID && next.turnID != first.turnID)
-                #expect(result.items.map(\.text) == [original, "Native started", "Continue", "Native continued"])
+                #expect(
+                    result.entries.map(\.messageText) == [
+                        original, "Native started", "Continue", "Native continued",
+                    ])
             }
         }
     }
@@ -58,7 +61,7 @@ struct NativeIntegrationTests {
             #expect(try await access.submit(request) == receipt)
             let page = try await waitFor(receipt, in: access)
             #expect(page.thread.access == "none" && page.thread.path == nil)
-            #expect(page.items.map(\.text) == ["First message", "Native started"])
+            #expect(page.entries.map(\.messageText) == ["First message", "Native started"])
             return (workspace, receipt)
         }
 
@@ -76,7 +79,7 @@ struct NativeIntegrationTests {
             #expect(resumed.turns.map(\.turnID) == [first.1.turnID, next.turnID])
             #expect(resumed.turns.map(\.access) == ["none", "none"])
             #expect(
-                resumed.items.map(\.text) == [
+                resumed.entries.map(\.messageText) == [
                     "First message", "Native started", "Second message", "Native resumed",
                 ])
 
@@ -117,14 +120,14 @@ struct NativeIntegrationTests {
             let initial = try await access.submit(prepare("Start with no access", in: access))
             let page = try await waitFor(initial, in: access)
             #expect(page.thread.access == "none" && page.thread.path == nil)
-            #expect(page.items.map(\.text) == ["Start with no access", "Native started"])
+            #expect(page.entries.map(\.messageText) == ["Start with no access", "Native started"])
 
             let stale = try prepare("Stale edit", in: access, after: initial, permission: .edit)
             let read = try prepare("Read first marker", in: access, after: initial, permission: .read)
             let inspected = try await access.submit(read)
             let result = try await waitFor(inspected, in: access)
             #expect(result.thread.access == "read" && result.thread.path == first.url.path)
-            #expect(result.items.last?.text.contains("READ_OK") == true)
+            #expect(result.entries.last?.replyText?.contains("READ_OK") == true)
             #expect(result.pending.isEmpty)
             await #expect(throws: MisoAPI.Failure.server(status: 409, code: "stale_turn", message: nil)) {
                 try await access.submit(stale)
@@ -142,7 +145,7 @@ struct NativeIntegrationTests {
                 prepare("Read second marker", in: alternate, permission: .read))
             let secondPage = try await waitFor(second, in: alternate)
             #expect(secondPage.thread.path == other.url.path)
-            #expect(secondPage.items.last?.text.contains("SECOND_OK") == true)
+            #expect(secondPage.entries.last?.replyText?.contains("SECOND_OK") == true)
 
             let restored = try await setup.connect(
                 account.selection, using: service, restoring: true, projectID: first.id)
@@ -158,7 +161,7 @@ struct NativeIntegrationTests {
             #expect(final.turns.map(\.access) == ["none", "read", "edit", "none"])
             #expect(final.thread.path == nil && final.pending.isEmpty)
             #expect(
-                final.items.filter { $0.turnID == off.turnID }.map(\.text) == [
+                final.entries.filter { $0.turnID == off.turnID }.map(\.messageText) == [
                     "No further access", "Native started",
                 ])
             #expect(try String(contentsOf: fixture.secondMarker, encoding: .utf8) == "second\n")
@@ -200,7 +203,7 @@ struct NativeIntegrationTests {
             let chat = try await empty.submit(prepare("No project", in: empty))
             let reply = try await waitFor(chat, in: empty)
             #expect(reply.thread.access == "none" && reply.thread.path == nil)
-            #expect(reply.items.map(\.text) == ["No project", "API started"])
+            #expect(reply.entries.map(\.messageText) == ["No project", "API started"])
             // Switching between two saved accounts on the same provider
             // must also switch the client grant, even without a folder.
             let another = try await service.prepareKeyAccount(for: .codex)
@@ -235,7 +238,7 @@ struct NativeIntegrationTests {
             checkReopen(previous: first.0, current: workspace)
             let access = try await checkedAccess(workspace, using: service)
             let page = try await waitFor(first.1, in: access)
-            #expect(page.items.last?.text.contains("Project edited") == true)
+            #expect(page.entries.last?.replyText?.contains("Project edited") == true)
             let review = try await access.api.changesDiff(threadID: first.1.threadID, turnID: first.1.turnID)
             try #require(review.available && !review.omitted && review.preexisting.isEmpty)
             try #require(review.files.count == 1)
@@ -303,7 +306,7 @@ struct NativeIntegrationTests {
             try await access.decide(.allowOnce, shown: shown)
             let page = try await waitFor(receipt, in: access)
             #expect(page.thread.access == "edit" && page.pending.isEmpty)
-            #expect(page.items.last?.text.contains("Project edited") == true)
+            #expect(page.entries.last?.replyText?.contains("Project edited") == true)
             #expect(try String(contentsOf: fixture.marker, encoding: .utf8) == "after\n")
             return receipt
         } catch {

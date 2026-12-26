@@ -139,8 +139,8 @@ actor ClaudeProjectScript: ClientTransport {
             let answer = step == .completed ? "Review complete" : "Reviewing"
             json = """
                 {"seq":\(step.rawValue),"thread":\(thread),"pending":[\(pending)],
-                 "turns":[{\(ids),"number":1,"access":"edit","status":"\(status)"}],
-                 "items":[{\(ids),"itemId":"answer","position":1,"role":"assistant","text":"\(answer)"}]}
+                 "turns":[{\(ids),"startedAt":1,"number":1,"access":"edit","status":"\(status)"}],
+                 "entries":[{\(ids),"entryId":"answer","position":1,"kind":"message","role":"assistant","text":"\(answer)"}]}
                 """
         case "events", "projectList", "clientCurrent":
             return try await reads.send(request, body: body, baseURL: baseURL, operationID: operationID)

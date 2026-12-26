@@ -10,3 +10,4 @@ typeOverrides:
     Unsigned16: Swift.UInt16
     Unsigned32: Swift.UInt32
     Unsigned64: Swift.UInt64
+    ThreadReadResultEntry: WireEntry

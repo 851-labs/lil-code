@@ -82,8 +82,8 @@ import Foundation
                 switch message {
                 case .prompt(let id, let text): Entry(.prompt(text), id: item("item/" + id))
                 case .reply(let id, let text): Entry(.reply(text), id: item("item/" + id))
-                case .tool(let id, let text):
-                    Entry(.activity(summary: "Tool result", detail: text), id: item("item/" + id))
+                case .tool(let id, let summary, let output):
+                    Entry(.activity(summary: summary, detail: output ?? ""), id: item("item/" + id))
                 case .notice(let id, let text): Entry(.status(text), id: item("status/" + id))
                 }
             }

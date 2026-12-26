@@ -46,7 +46,7 @@ struct CompatibilityTests {
                 "location":{"kind":"local"}, "access":"read", "status":"\(status)",
                 "updatedAt":18446744073709551615\(extra)
             },
-            "turns":[], "items":[], "pending":[]
+            "turns":[], "entries":[], "pending":[]
         }
         """
     }

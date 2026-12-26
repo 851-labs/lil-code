@@ -65,7 +65,7 @@ struct ConversationClientTests {
             }
             let page = try await fixture.api.readTranscript(id: id)
             #expect(page.turns.count == 1)
-            #expect(page.items.filter { $0.role == "user" }.map(\.text) == ["First message 🪶"])
+            #expect(page.entries.compactMap(\.userText) == ["First message 🪶"])
             #expect(window.snapshot.threads.map(\.threadID) == [id])
             #expect(content.composer.editor === editor && window.surface.input.isEmpty)
             let restored = try await store.load(access.scope)
@@ -127,7 +127,7 @@ struct ConversationClientTests {
             #expect(!window.busy)
             let page = try await fixture.api.readTranscript(id: id)
             #expect(page.turns.count == 2)
-            #expect(page.items.filter { $0.role == "user" }.map(\.text) == ["initial", "continue without files"])
+            #expect(page.entries.compactMap(\.userText) == ["initial", "continue without files"])
         }
     }
 

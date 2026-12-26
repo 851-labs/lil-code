@@ -128,6 +128,21 @@ def project(document):
             raise ValueError(f"Swift alias collides with {name}")
         schemas[name] = {"type": "integer", "format": fmt, "minimum": 0}
 
+    # Swift generates a closed enum for oneOf and drops sibling properties.
+    # Decode the shared identity and the tagged payload from the same object.
+    entry = schemas["ThreadReadResultEntry"]
+    schemas["ThreadReadResultEntryContent"] = {"oneOf": entry.pop("oneOf")}
+    schemas["ThreadReadResultEntryHeader"] = entry
+    schemas["ThreadReadResultEntry"] = {"allOf": [
+        {"$ref": "#/components/schemas/ThreadReadResultEntryHeader"},
+        {"$ref": "#/components/schemas/ThreadReadResultEntryContent"},
+    ]}
+    # The generator tries variants in order. Only the last accepts a future tag.
+    for name, tag in [("ThreadReadResultEntryContent", "kind"), ("ThreadReadResultToolCall", "type")]:
+        schemas[name]["oneOf"].append({
+            "type": "object", "required": [tag], "properties": {tag: {"type": "string"}},
+        })
+
     components["schemas"] = schemas
     return document
 

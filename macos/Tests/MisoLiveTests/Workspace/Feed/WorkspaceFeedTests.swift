@@ -62,7 +62,7 @@ import Testing
         for window in windows {
             #expect(window.state?.threads.count == threadCount)
             if threadCount == 500 { #expect(window.state?.threads.last?.title == "Changed 499") }
-            #expect(window.state?.transcripts["visible"]?.items.first?.text == "Last visible update")
+            #expect(window.state?.transcripts["visible"]?.entries.first?.replyText == "Last visible update")
             #expect(window.deliveries <= 3)
         }
         #expect(await fixture.listCount == 2)
@@ -314,8 +314,8 @@ import Testing
         await fixture.change()
         try await until { first.state?.transcripts["visible"]?.sequence == 2 }
         let history = try #require(first.state?.transcripts["visible"])
-        #expect(history.items.map(\.text) == ["Original", "Revised"])
-        #expect(history.items.map(\.itemID) == ["item1", "item\(UInt64.max)"])
+        #expect(history.entries.map(\.messageText) == ["Original", "Revised"])
+        #expect(history.entries.map(\.entryID) == ["item1", "item\(UInt64.max)"])
         #expect(history.before == nil)
         await feed.close()
     }

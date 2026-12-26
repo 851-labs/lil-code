@@ -23,7 +23,8 @@ package struct ApprovalReview: Sendable, Equatable {
             self.init(refusing: "This turn has no permission to request edits or commands.")
             return
         }
-        guard thread.knownStatus == .waiting, turn.knownStatus == .waiting, thread.imported == nil,
+        guard thread.knownStatus == .waiting, turn.knownStatus == .waiting, turn.finishedAt == nil,
+            thread.imported == nil,
             !thread.archived, Self.matches(turn.ownerID, ownerID),
             Self.matches(turn.threadID, thread.threadID), Self.matches(turn.turnID, thread.turnID),
             Self.matches(thread.ownerID, ownerID), Self.matches(thread.projectID, projectID),

@@ -73,7 +73,8 @@ struct SubscriptionProjectTests {
         try await decide(window, root, "t", allow: true, matching: ["notes.txt", "draft", "reviewed"])
         try await decide(window, root, "t", allow: true, matching: ["temporary offline copy", "cat notes.txt"])
         try await eventually("Read the scripted Claude reply in the same thread") {
-            window.display.canSend && window.snapshot.transcripts["t"]?.items.last?.text == "Review complete"
+            window.display.canSend
+                && window.snapshot.transcripts["t"]?.entries.last?.replyText == "Review complete"
         }
         #expect(await server.decisions == ["deny", "allowOnce", "allowOnce"])
         #expect(window.display.selected == "t" && window.access.scope.accountID == "a")
@@ -223,7 +224,7 @@ struct SubscriptionProjectTests {
                     && window.display.threads.first?.files.first?.patch.contains("+after") == true
             }
             let page = try await window.access.api.readTranscript(id: id)
-            #expect(page.items.contains { $0.text.contains("FIXTURE_DONE") })
+            #expect(page.entries.contains { $0.replyText?.contains("FIXTURE_DONE") == true })
             #expect(!FileManager.default.fileExists(atPath: checkout.appending(path: "denied.txt").path))
             #expect(try String(contentsOf: marker, encoding: .utf8) == "after\n")
             #expect(try String(contentsOf: fixture.marker, encoding: .utf8) == (worktree ? "before\n" : "after\n"))
@@ -276,7 +277,7 @@ struct SubscriptionProjectTests {
             try chooseAccess(.readOnly, in: root)
             root.composer.send()
             try await eventually("Use the same checkout for the follow-up") {
-                window.snapshot.transcripts[id]?.items.last?.text.contains("FOLLOW_OK") == true
+                window.snapshot.transcripts[id]?.entries.last?.replyText?.contains("FOLLOW_OK") == true
                     && window.display.canSend
             }
             let resumed = try await window.access.api.readTranscript(id: id)

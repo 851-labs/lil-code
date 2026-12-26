@@ -43,6 +43,8 @@ extension WorkspaceAccess {
             switch row.knownStatus {
             case .running, .stopping:
                 item.status = .working
+            case .waiting where history?.question != nil && history?.pending.isEmpty == true:
+                item.status = .working
             case .waiting:
                 let shown = review(row, turn: history?.turns.last, pending: history?.pending ?? [])
                 item.status = .approval(
@@ -116,6 +118,9 @@ extension WorkspaceAccess {
         switch row.knownStatus {
         case .waiting:
             state.canStop = canStop
+            if history.question != nil && history.pending.isEmpty {
+                return WindowNotice("Waiting for an answer")
+            }
             let shown = review(row, turn: history.turns.last, pending: history.pending)
             if let reason = shown.refusal { return WindowNotice(reason, .refresh) }
             state.canDecide = hasApproval
@@ -135,19 +140,11 @@ extension WorkspaceAccess {
 
     static func messages(_ page: FeedTranscript?) -> [ConnectedState.Message] {
         guard let page else { return [] }
-        let grouped = Dictionary(grouping: page.items, by: \.turnID)
+        let grouped = Dictionary(grouping: page.entries, by: \.turnID)
         var messages: [ConnectedState.Message] = []
         for turn in page.turns {
-            for item in grouped[turn.turnID] ?? [] {
-                let id = item.itemID
-                let attachments = item.attachments.map { "Attachment · " + $0.name }
-                let text = ([item.text] + attachments).joined(separator: "\n")
-                switch item.role {
-                case "user": messages.append(.prompt(id: id, text: text))
-                case "assistant": messages.append(.reply(id: id, text: text))
-                case "tool": messages.append(.tool(id: id, text: text))
-                default: messages.append(.notice(id: "item/" + id, text: "Unsupported message"))
-                }
+            for entry in grouped[turn.turnID] ?? [] {
+                messages.append(message(entry))
             }
             let outcome: String?
             switch turn.knownStatus {
@@ -160,6 +157,73 @@ extension WorkspaceAccess {
             if let outcome { messages.append(.notice(id: "turn/" + turn.turnID, text: outcome)) }
         }
         return messages
+    }
+
+    private static func message(_ entry: MisoAPI.Entry) -> ConnectedState.Message {
+        let id = entry.entryID
+        func notice(_ text: String) -> ConnectedState.Message {
+            .notice(id: "entry/" + id, text: text)
+        }
+        switch entry.kind {
+        case .message(let role, let body, _, let attachments):
+            let text = ([body] + attachments.map { "Attachment · " + $0.name }).joined(separator: "\n")
+            switch role {
+            case "user": return .prompt(id: id, text: text)
+            case "assistant": return .reply(id: id, text: text)
+            default: return notice("Unsupported message")
+            }
+        case .tool(let state, let call, let output):
+            return .tool(id: id, summary: toolSummary(call, state: state), output: output)
+        case .plan(_, let steps):
+            return notice(steps.isEmpty ? "Plan cleared" : "Plan updated")
+        case .question("answered", _, _): return notice("Question answered")
+        case .question("dismissed", _, _): return notice("Question dismissed")
+        case .compaction("completed"): return notice("Context compacted")
+        case .compaction("running"): return notice("Compacting context")
+        case .question, .compaction, .unknown:
+            return notice("Unsupported message")
+        }
+    }
+
+    private static func toolSummary(_ call: MisoAPI.ToolCall, state: String) -> String {
+        func label(_ value: String?, fallback: String) -> String {
+            guard let value else { return fallback }
+            let line = value.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            if line.isEmpty { return fallback }
+            return line.count > 80 ? String(line.prefix(79)) + "…" : line
+        }
+        func file(_ path: String?) -> String {
+            label(path.map { ($0 as NSString).lastPathComponent }, fallback: "a file")
+        }
+        func summary(_ verb: String, _ past: String, _ object: String) -> String {
+            let action = verb + object
+            switch state {
+            case "completed": return past + object
+            case "running": return action + " · Running"
+            case "declined": return action + " · Declined"
+            case "interrupted": return action + " · Interrupted"
+            case "failed": return action + " · Failed"
+            default: return action
+            }
+        }
+        switch call {
+        case .command(let command, _):
+            return summary("Run", "Ran", " " + label(command, fallback: "a command"))
+        case .read(let path):
+            return summary("Read", "Read", " " + file(path))
+        case .list(let path):
+            let folder = path == "" ? "project files" : label(path, fallback: "a folder")
+            return summary("List", "Listed", " " + folder)
+        case .search(let query, let scope):
+            let target = scope == "files" ? " files" : ""
+            let term = label(query, fallback: "")
+            return summary("Search", "Searched", target + (term.isEmpty ? "" : " for " + term))
+        case .edit(let path, let created, _, _):
+            return summary(
+                created == true ? "Create" : "Edit", created == true ? "Created" : "Edited", " " + file(path))
+        case .other:
+            return summary("Use", "Used", " a tool")
+        }
     }
 
     private static func apply(_ patch: MisoAPI.SavedPatch?, to row: inout ConnectedState.Row) {

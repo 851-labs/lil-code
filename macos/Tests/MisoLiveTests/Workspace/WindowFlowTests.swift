@@ -102,7 +102,8 @@ struct WindowFlowTests {
             editor.insertText("wait", replacementRange: .init(location: 0, length: 0))
             root.composer.send()
             try await eventually("A running follow-up should enable Stop") {
-                primary.display.canStop && primary.snapshot.transcripts[selected]?.items.last?.text == "waiting"
+                primary.display.canStop
+                    && primary.snapshot.transcripts[selected]?.entries.last?.replyText == "waiting"
             }
             root.model.perform(.stop)
             try await eventually("Wait for the actual cancelled snapshot") {
