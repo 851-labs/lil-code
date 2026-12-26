@@ -47,6 +47,7 @@ A service of a list gives the whole state once, and then typed changes. The conn
 | `model.browser.Erase` | empty the Trash, delete for good what an alert named | the same, without questions |
 | `model.browser.Opener` | open files, eject a disk, choose the favorites | opened, ejected, or why not |
 | `model.browser.News` | everything that the four above answer, once a turn | |
+| `model.views.Service` | how a place is shown, keep another view for it, the usual one | the kept views were read, or can't be saved |
 | `model.outside.QuickLook` | show files, other files, close | an arrow pressed there, the file it went to, its end |
 | `model.outside.Clipboard` | copy files, find out whether there are some to paste, and which | |
 | `model.outside.Drags` | lift files off a window | how each drag ended |

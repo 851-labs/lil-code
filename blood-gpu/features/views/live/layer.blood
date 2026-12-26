@@ -1,0 +1,102 @@
+/// The service of views with a file behind it. Provide it on the thread that has the windows:
+///
+///     let (line, way) = live.views.line()
+///     let held = std.sync.Mutex.new(live.views.ViewsLink.new(line))
+///     provide { live.views.Views(held) } { .. }
+///
+/// `live.views.serve(way, folder)` runs in the background meanwhile. `line.close(move way)` ends it.
+namespace live.views
+
+pub enum Job {
+    Load, Save(model.views.Kept)
+    /// The app quits: says when everything before this is done.
+    Settle { round: u64 }
+}
+pub enum Answer {
+    Loaded(model.views.Kept)
+    /// There was nothing to read, or nothing that can be read. The next change replaces it.
+    Unreadable
+    Saved, NotSaved
+}
+
+pub fn line() -> (connection.link.Line<Job, Answer>, std.sync.Channel<connection.link.Far<Job, Answer>>) {
+    connection.link.line<Job, Answer>()
+}
+
+/// All views are in memory, so an answer never waits. The file follows, at most one save at a time.
+pub struct ViewsLink {
+    priv line: connection.link.Line<Job, Answer>
+    priv kept: model.views.Kept = model.views.Kept {}
+    /// The file was read. Nothing is written before that, or old views would be lost.
+    priv ready: bool = false
+    priv changed: bool = false
+    priv usual_changed: bool = false
+    priv saves: bool = false
+}
+pub fn ViewsLink.new(line: connection.link.Line<Job, Answer>) -> ViewsLink {
+    line.send(.Load)
+    ViewsLink { line: line.clone() }
+}
+priv fn ViewsLink.save(mut a: ViewsLink) {
+    if !a.ready || !a.changed || a.saves { return }
+    a.changed = false
+    a.saves = true
+    a.line.send(.Save(a.kept.clone()))
+}
+priv fn ViewsLink.take(mut a: ViewsLink) -> Vec<model.views.News> {
+    let out: Vec<model.views.News> = []
+    for answer in move a.line.take() {
+        match move answer {
+            .Loaded(old) => {
+                a.ready = true
+                a.kept.under(move old, a.usual_changed)
+                out.push(.Loaded)
+            }
+            .Unreadable => {
+                a.ready = true
+                out.push(.Loaded)
+            }
+            .Saved => a.saves = false
+            .NotSaved => {
+                a.saves = false
+                out.push(.NotSaved)
+            }
+        }
+    }
+    a.save()
+    out
+}
+/// Waits until every change so far is saved, but not after `until`, in the clock's milliseconds.
+pub fn ViewsLink.settle(mut a: ViewsLink, until: u64) -> bool needs { std.sys.Clock } {
+    if !a.line.settle(until, { round => .Settle { round } }) { return false }
+    // What was read or written until now is in, and what changed meanwhile goes out. Nobody is left to hear the news.
+    let failed = a.take().contains(.NotSaved)
+    if !a.saves { return !failed }
+    a.line.settle(until, { round => .Settle { round } }) && !a.take().contains(.NotSaved)
+}
+
+pub layer Views(held: view Mutex<ViewsLink>): model.views.Service {
+    fn of(at: model.browser.Spot) -> Option<model.views.View> { held.with { mut a => a.kept.of(at) } }
+    fn usual() -> model.views.View { held.with { mut a => a.kept.usual.clone() } }
+    fn keep(at: model.browser.Spot, view: model.views.View) {
+        held.with { mut a =>
+            a.kept.keep(at, view)
+            a.changed = true
+        }
+    }
+    fn set_usual(view: model.views.View) {
+        held.with { mut a =>
+            a.kept.usual = view.clone()
+            a.changed = true
+            a.usual_changed = true
+        }
+    }
+    fn moved(by: model.browser.Outcome) {
+        held.with { mut a =>
+            let before = a.kept.clone()
+            a.kept.moved(by)
+            if a.kept != before { a.changed = true }
+        }
+    }
+    fn take() -> Vec<model.views.News> { held.with { mut a => a.take() } }
+}

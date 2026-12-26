@@ -1,0 +1,9 @@
+/// The views of places in a file of the app's own folder.
+Package {
+    name: "live.views"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "model.browser" }, Dep { name: "model.views" }
+    ]
+}

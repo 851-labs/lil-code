@@ -1,0 +1,46 @@
+/// The views of places without a file.
+namespace model.views.samples
+
+/// The mock's memory. A test sees in it what was kept.
+pub struct ViewsWorld { pub kept: model.views.Kept = model.views.Kept {}, pub coming: Vec<model.views.News> = [] }
+pub fn ViewsWorld.new() -> ViewsWorld { ViewsWorld {} }
+
+pub layer ViewsMock(held: view Mutex<ViewsWorld>): model.views.Service {
+    fn of(at: model.browser.Spot) -> Option<model.views.View> { held.with { mut w => w.kept.of(at) } }
+    fn usual() -> model.views.View { held.with { mut w => w.kept.usual.clone() } }
+    fn keep(at: model.browser.Spot, view: model.views.View) { held.with { mut w => w.kept.keep(at, view) } }
+    fn set_usual(view: model.views.View) { held.with { mut w => w.kept.usual = view.clone() } }
+    fn moved(by: model.browser.Outcome) { held.with { mut w => w.kept.moved(by) } }
+    fn take() -> Vec<model.views.News> { held.with { mut w => std.mem.replace(mut w.coming, []) } }
+}
+
+/// Notes each call and knows no views, for a test of who asks for what.
+@derive(Eq, Show) pub enum Call { Of(str), Usual, Keep(str), SetUsual, Moved, Take }
+pub struct ViewsNotes { pub calls: Vec<Call> = [] }
+pub fn ViewsNotes.new() -> ViewsNotes { ViewsNotes {} }
+priv fn called(at: model.browser.Spot) -> str { model.views.key_of(at) ?? "search" }
+
+pub layer ViewsTest(held: view Mutex<ViewsNotes>): model.views.Service {
+    fn of(at: model.browser.Spot) -> Option<model.views.View> {
+        held.with { mut n =>
+            n.calls.push(.Of(called(at)))
+            Option<model.views.View>.None
+        }
+    }
+    fn usual() -> model.views.View {
+        held.with { mut n =>
+            n.calls.push(.Usual)
+            model.views.View {}
+        }
+    }
+    fn keep(at: model.browser.Spot, view: model.views.View) { held.with { mut n => n.calls.push(.Keep(called(at))) } }
+    fn set_usual(view: model.views.View) { held.with { mut n => n.calls.push(.SetUsual) } }
+    fn moved(by: model.browser.Outcome) { held.with { mut n => n.calls.push(.Moved) } }
+    fn take() -> Vec<model.views.News> {
+        held.with { mut n =>
+            n.calls.push(.Take)
+            let none: Vec<model.views.News> = []
+            move none
+        }
+    }
+}
