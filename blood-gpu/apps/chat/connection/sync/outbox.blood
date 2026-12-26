@@ -45,12 +45,18 @@ fn Outbox.save(o: Outbox, p: Prepared) needs { std.sys.Fs } fails { chat.connect
     ) ?? fail .Invalid("Can’t save this action, so it wasn’t sent.")
 }
 
-fn Outbox.holds(o: Outbox, request_id: chat.ids.RequestId) -> bool needs { std.sys.Fs } {
-    std.sys.Fs.exists(o.path(request_id)) ?? false
+/// Whether an earlier attempt left this command. One that can't be looked up may have arrived, and so may one that
+/// can't be read, so neither counts as missing: the same ID would go out with something else.
+fn Outbox.holds(
+    o: Outbox, request_id: chat.ids.RequestId
+) -> bool needs { std.sys.Fs } fails { chat.connection.service.Failure } {
+    std.sys.Fs.exists(o.path(request_id)) ?? fail .Unconfirmed
 }
 
-fn Outbox.find(o: Outbox, request_id: chat.ids.RequestId) -> Option<Prepared> needs { std.sys.Fs } {
-    read_saved(o.path(request_id))
+fn Outbox.find(
+    o: Outbox, request_id: chat.ids.RequestId
+) -> Option<Prepared> needs { std.sys.Fs } fails { chat.connection.service.Failure } {
+    read_saved(o.path(request_id))?
 }
 
 /// The outcome is known, or the person chose to stop tracking it. A file that can't be removed is offered again
@@ -61,22 +67,27 @@ fn Outbox.resolve(o: Outbox, request_id: chat.ids.RequestId) needs { std.sys.Fs 
 
 /// Commands left by a lost reply or an earlier launch, oldest first.
 /// Only tests call this until the app connects to the server.
-fn Outbox.unresolved(o: Outbox) -> Vec<Prepared> needs { std.sys.Fs } {
+fn Outbox.unresolved(
+    o: Outbox
+) -> Vec<Prepared> needs { std.sys.Fs } fails { chat.connection.service.Failure } {
     let found: Vec<(std.time.Timestamp, Prepared)> = []
-    for entry in std.sys.Fs.list(o.folder) ?? [] {
+    for entry in std.sys.Fs.list(o.folder) ?? fail .Unconfirmed {
         if entry.name.contains(".") { continue }
         let path = std.path.join(o.folder, entry.name)
-        let .Some(item) = read_saved(path) else { continue }
-        let .Ok(file) = try std.sys.Fs.stat(path) else { continue }
+        let item = read_saved(path)? ?? continue
+        let file = std.sys.Fs.stat(path) ?? fail .Unconfirmed
         found.push((file.modified, move item))
     }
     found.sort_by_key() { f => f.0 }
     found.map() { f => f.1.clone() }
 }
 
-priv fn read_saved(path: str) -> Option<Prepared> needs { std.sys.Fs } {
-    let text = (private_files.read(path, COMMAND_LIMIT) ?? return .None) ?? return .None
-    try std.json.decode<Prepared>(text)
+/// Nothing only when it isn't there.
+priv fn read_saved(
+    path: str
+) -> Option<Prepared> needs { std.sys.Fs } fails { chat.connection.service.Failure } {
+    let text = (private_files.read(path, COMMAND_LIMIT) ?? fail .Unconfirmed) ?? return .None
+    .Some(std.json.decode<Prepared>(text) ?? fail .Unconfirmed)
 }
 priv fn Outbox.path(o: Outbox, request_id: chat.ids.RequestId) -> str {
     std.path.join(o.folder, chat.connection.service.sha256_hex(request_id.text))

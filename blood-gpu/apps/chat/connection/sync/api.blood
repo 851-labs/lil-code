@@ -141,7 +141,7 @@ priv fn Api.issue(a: Api, authority: Authority) -> str { if authority is .Owner 
 fn Api.send(a: Api, p: Prepared) -> str needs { Host } fails { chat.connection.service.Failure } {
     if !a.permits(p.method) { fail .Missing(p.method.name.clone()) }
     if p.issue != a.issue(p.authority) { fail .Superseded }
-    let earlier = a.outbox.holds(p.request_id)
+    let earlier = a.outbox.holds(p.request_id)?
     // Without room for another copy, a retry still has the first one.
     if !earlier { a.outbox.save(p)? }
     let result = try a.attempt(p.method.name, p.authority, p.body)
@@ -156,6 +156,7 @@ fn Api.send(a: Api, p: Prepared) -> str needs { Host } fails { chat.connection.s
 fn Api.command<T: std.Json>(a: Api, p: Prepared) -> T needs { Host } fails { chat.connection.service.Failure } {
     let text = a.send(p)?
     std.json.decode<T>(text) ?? {
+        // What the person hears is the same either way.
         a.outbox.save(p) ?? ()
         fail .Unreadable
     }

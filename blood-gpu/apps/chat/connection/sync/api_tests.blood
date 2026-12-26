@@ -45,12 +45,12 @@ test "a command stays saved, unchanged, until a real answer" {
         let a = connected(folder.path())?
         let p = a.prepare(steer(), chat.ids.RequestId.new("r1"), STEER, "Steer")?
         assert (try a.send(p)) is .Err(f) && f == .Unconfirmed
-        assert a.outbox.unresolved() == [p.clone()]
+        assert a.outbox.unresolved()? == [p.clone()]
         // The server turned the retry away before looking for the first attempt.
         assert (try a.send(p)) is .Err(f) && f.is_code("busy")
-        assert a.outbox.unresolved()[0].body == STEER
+        assert a.outbox.unresolved()?[0].body == STEER
         assert a.send(p)? == "{}"
-        assert a.outbox.unresolved().is_empty()
+        assert a.outbox.unresolved()?.is_empty()
     }
 }
 
@@ -72,6 +72,36 @@ test "a retry goes out from its saved copy when nothing new can be saved" {
     }
 }
 
+/// Reaches nobody.
+layer chat.connection.service.Helper.Away: chat.connection.service.Helper {
+    fn invoke(args: Vec<str>, input: str) -> str fails { chat.connection.service.Failure } { fail .Offline }
+}
+
+test "a saved command that can’t be read is neither replaced nor called refused" {
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http, chat.connection.service.Helper.Away,
+        chat.connection.service.Secrets.Memory
+    } {
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let a = Api { methods: [steer().listed(), Command.StartThread.method().listed()], ..connected(folder.path())? }
+        let place = std.path.join(folder.path(), "outbox/${chat.connection.service.sha256_hex("d/managed")}")
+        private_files.write(place, chat.connection.service.sha256_hex("r2"), "damaged")?
+        // What was sent under this ID before is unknown, so nothing else goes out under it.
+        let job = chat.connection.link.Job.Start {
+            ticket: .new(1), id: chat.ids.RequestId.new("r2"), start: ThreadStart { agent: "fake" }, access: .None
+            prompt: "hi"
+        }
+        assert a.perform(job) is .Conversation { result: .Err(.Unconfirmed), .. }
+        assert private_files.read(std.path.join(place, chat.connection.service.sha256_hex("r2")), 100)? == .Some("damaged")
+
+        let p = a.prepare(steer(), chat.ids.RequestId.new("r1"), STEER, "Steer")?
+        private_files.restrict("0000", place)?
+        defer { private_files.restrict("0700", place) ?? () }
+        assert (try a.send(p)) is .Err(f) && f == .Unconfirmed
+    }
+}
+
 test "what the server can’t take is refused here" {
     provide {
         std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http, chat.connection.service.Helper.Flaky,
@@ -86,7 +116,7 @@ test "what the server can’t take is refused here" {
             && f.recovery() == .Edit
         let p = Prepared { issue: "3", ..a.prepare(steer(), chat.ids.RequestId.new("r"), "{}", "")? }
         assert (try a.send(p)) is .Err(f) && f == .Superseded
-        assert a.outbox.unresolved().is_empty()
+        assert a.outbox.unresolved()?.is_empty()
     }
 }
 
@@ -103,12 +133,12 @@ test "saved commands are private to the user and to one identity" {
         let outbox = std.path.join(folder.path(), "outbox/${chat.connection.service.sha256_hex("d/one")}")
         let file = std.sys.Fs.list(outbox)?[0].name.clone()
         assert std.sys.Fs.stat(std.path.join(outbox, file))?.mode & 0x1ff == 0x180
-        assert Outbox.open(folder.path(), "d/two")?.unresolved().is_empty()
+        assert Outbox.open(folder.path(), "d/two")?.unresolved()?.is_empty()
         o.save(Prepared {
             method: Method { name: "account.save", grant: "admin", mutation: true, private: true }
             request_id: chat.ids.RequestId.new("r2"), ..p.clone()
         })?
-        assert o.unresolved().len() == 1
+        assert o.unresolved()?.len() == 1
     }
 }
 

@@ -19,7 +19,7 @@ test "real server: a message that was saved but never sent goes out later as it 
             // A new launch. Even different input can't change what this ID means.
             let after = Api.connect(p, e, 0, chat.connection.service.LocalFiles { folder: folder.path() })?
             assert after.current()?.client_id == before.current()?.client_id
-            assert after.outbox.find(chat.ids.RequestId.new("kept-request-1")) is .Some(found) && found.body == kept.body
+            assert after.outbox.find(chat.ids.RequestId.new("kept-request-1"))? is .Some(found) && found.body == kept.body
             let first = after.perform(.Start {
                 ticket: .new(1), id: chat.ids.RequestId.new("kept-request-1"), start: start.clone(), access: .None
                 prompt: "changed"
@@ -29,7 +29,7 @@ test "real server: a message that was saved but never sent goes out later as it 
             } else {
                 chat.ids.ThreadId {}
             }
-            assert !thread.is_empty() && !after.outbox.holds(chat.ids.RequestId.new("kept-request-1"))
+            assert !thread.is_empty() && !after.outbox.holds(chat.ids.RequestId.new("kept-request-1"))?
             let page = after.wait(thread, .Completed)?
             assert page.turns.len() == 1 && page.says("first")
 

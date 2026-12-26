@@ -130,7 +130,7 @@ test "real server: turns are steered, stopped, approved and never doubled" {
             let _ = a.wait(thread, .Cancelled)?
             let late = try a.send(a.reply(fresh_request()?, thread, first.turn_id, .None, "again")?)
             assert late is .Err(f) && f.is_code("stale_turn")
-            assert a.outbox.unresolved().is_empty()
+            assert a.outbox.unresolved()?.is_empty()
 
             let _ = a.send(a.reply(fresh_request()?, thread, next.turn_id, .None, "ask")?)?
             let waiting = a.wait(thread, .Waiting)?

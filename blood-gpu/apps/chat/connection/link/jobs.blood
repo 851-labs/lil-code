@@ -116,7 +116,7 @@ priv fn chat.connection.sync.Api.deliver(
     project: Option<chat.ids.ProjectId>
     move fresh: Result<chat.connection.sync.Prepared, chat.connection.service.Failure>
 ) -> chat.connection.sync.Receipt needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
-    let saved = a.outbox.find(id)
+    let saved = a.outbox.find(id)?
     if saved is .None && project is .Some(p) { a.files.verify_project(a.endpoint.device_id, p)? }
     let p = if move saved is .Some(s) { s } else { (move fresh)? }
     a.command<chat.connection.sync.Receipt>(p)?
