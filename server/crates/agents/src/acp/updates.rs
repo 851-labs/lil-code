@@ -81,7 +81,10 @@ fn tool_activity(io: &mut Peer, tools: &mut Tools, update: &Value) -> Result<()>
             .iter()
             .filter(|p| p["type"] == "content" && p["content"]["type"] == "text")
             .filter_map(|p| p["content"]["text"].as_str())
-            .collect();
+            .collect::<String>();
+        // Check every update, since the next one replaces it. Otherwise the
+        // rest of a split credential would look harmless on its own.
+        let text = io.clean(text).unwrap_or_else(|| "[redacted]".into());
         tools.receive(id, text);
     }
     let state = match update["status"].as_str() {
@@ -89,6 +92,7 @@ fn tool_activity(io: &mut Peer, tools: &mut Tools, update: &Value) -> Result<()>
         Some("failed") => ToolState::Failed,
         _ => return Ok(()),
     };
+    // Other visible text can arrive between an update and the result.
     let output = tools.output(id).and_then(|text| io.clean(text));
     tools.end(io.output.as_mut(), id, state, output)
 }

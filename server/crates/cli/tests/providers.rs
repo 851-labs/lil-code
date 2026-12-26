@@ -307,7 +307,7 @@ async fn exercise(agent: &str) {
             item["kind"] == "tool"
                 && item["call"] == json!({"type":"command","command":null,"exitCode":null})
                 && item["state"] == "completed"
-                && item["output"].is_null()
+                && item["output"] == "test output"
         }));
         receipt.clone()
     };

@@ -334,6 +334,9 @@ async fn show_tool_text_without_the_key_or_private_details() {
             json!([{"type":"diff","path":"/private","newText":"x"}]),
             "failed",
         ),
+        // Text that was replaced or never shown still counts.
+        (text("synthetic-"), "in_progress"),
+        (text("key"), "completed"),
     ] {
         for update in [
             json!({"sessionUpdate":"tool_call","toolCallId":"private","title":"secret","kind":"execute"}),
@@ -355,8 +358,10 @@ async fn show_tool_text_without_the_key_or_private_details() {
             "\"interrupted\" None",
             r#""completed" Some("uses [redacted] here")"#,
             r#""completed" Some("synthetic-")"#,
-            r#""completed" None"#,
+            r#""completed" Some("[redacted]")"#,
             r#""failed" None"#,
+            "\"interrupted\" None",
+            r#""completed" Some("[redacted]")"#,
         ]
     );
 }

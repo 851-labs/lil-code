@@ -54,7 +54,7 @@ impl Tools {
         }
     }
 
-    /// Unfiltered text. Remove credentials before passing it to end.
+    /// Take the text last received. Check it again before passing it to end.
     pub(crate) fn output(&mut self, native_id: &str) -> Option<String> {
         self.active
             .get_mut(native_id)

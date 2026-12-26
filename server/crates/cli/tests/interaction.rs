@@ -430,7 +430,7 @@ async fn normalized_provider_activity_and_nonsecret_codex_questions() {
                 json!({"type":"command","command":null,"exitCode":null})
             );
             assert_eq!(tool["state"], "completed");
-            assert!(tool["output"].is_null());
+            assert_eq!(tool["output"], "[redacted]");
         }
         assert_eq!(activity["entries"][1]["steps"][0]["status"], "completed");
         assert!(activity["question"].is_null());
