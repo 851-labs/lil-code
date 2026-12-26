@@ -100,8 +100,9 @@ pub fn first(t: Option<str>) -> u64 {{
     "pkg/words/help.blood": "namespace words\n\nfn helped() -> u64 { one() }\npriv fn one() -> u64 { 1 }\n",
     "pkg/words/words_tests.blood": '''namespace words
 
+fn weighed(text: str) -> u64 { Word.of(text).weight() }
 test "a word has a weight" {
-    assert Word.of("a").weight() == 1
+    assert weighed("a") == 1
     for n in [1u64, 2] { if n > 1 { assert checked(n) is .Ok(_) } }
 }
 ''',
@@ -215,6 +216,7 @@ BAD = [
         'pub fn told(n: u64) -> Result<u64, str> { if n > 3 { .Err("full") } else { .Ok(n) } }\n'),
     ("bare", "pkg/words", "alone is used only in its file", "pkg/words/help.blood", "fn alone() -> u64 { 2 }\n"),
     ("bare", "pkg/words", "abroad is used by another package", "pkg/words/help.blood", "fn abroad() -> u64 { 2 }\n"),
+    ("tests", "pkg/words", "has tried", "pkg/words/help.blood", 'test "it is tried" { assert tried() == 3 }\n'),
     ("fields", "pkg/words", "Open.a is open", "pkg/words/words.blood", "pub struct Open { a: u64, pub b: u64 }\n"),
     ("engine", "pkg/ui", "more.blood is ours alone", "pkg/ui/more.blood", "namespace ui\n"),
     ("engine", "pkg/ui", "ui.blood is upstream's too", "docs/ENGINE.md",
@@ -236,6 +238,7 @@ BAD = [
 AROUND = {
     "apps/one/above/above.blood": "pub fn high() -> u64 { 1 }\n",
     "apps/one/aside/aside.blood": "namespace one.aside\n\npub fn far() -> u64 { 1 }\n",
+    "pkg/words/words_tests.blood": "fn tried() -> u64 { 3 }\n",
     "apps/two/main.blood": "pub fn others() -> u64 { words.abroad() + one.notes.Note { title: \"\" }.title.len() }\n",
     "pkg/idle/idle.blood": "namespace idle\n\npub fn one() -> u64 { 1 }\n",
     "pkg/misnamed/misnamed.blood": "namespace other\n",

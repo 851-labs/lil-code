@@ -32,6 +32,9 @@ scripts/style-allowance.json lets it have:
            mark isn't what the compiler sees of its use: `pub` for what other packages use, their tests
            included, `priv` for what only its file uses, and neither for the rest. Of a type only a missing
            `pub` counts.
+  tests    a file whose name doesn't end in `_tests.blood`, although it may have tests, that uses a function, constant
+           or type which only such files have. `blood check` loads them and an app's build doesn't. A method called
+           on a value isn't seen here, but ./b check sees it.
   fields   a field of a `pub struct` in a package with neither `pub` nor `priv`: any package can write it
   engine   a file of pkg/ui or pkg/abi that upstream lacks and docs/ENGINE.md doesn't list, or the other way
            round. Tests don't count.
@@ -236,6 +239,37 @@ def bare_items(sources):
                 wrong[package(path)].append(f"{where} is used by another package: make it `pub`")
             elif m[0].split()[-2] in ("fn", "const") and files[m[1].split(".")[-1]] == 1:
                 wrong[package(path)].append(f"{where} is used only in its file: make it `priv`")
+    return wrong
+
+
+def namespace_of(code):
+    found = re.search(r"^namespace ([\w.]+)", code, re.M)
+    return found[1] if found else ""
+
+
+def of_tests(sources):
+    """The names that an app's code takes from files that its build leaves out, by package."""
+    item = re.compile(r"^(?:@\w+(?:\([^)\n]*\))? )*(?:pub )?(?:linear )?(fn|struct|enum|const) (\w+)\b(?!\.)", re.M)
+    wrong, kept, tests = collections.defaultdict(list), collections.defaultdict(set), collections.defaultdict(dict)
+    for path, code in sources.items():
+        for m in item.finditer(code):
+            if path.endswith("_tests.blood"):
+                tests[namespace_of(code)][m[2]] = m[1]
+            else:
+                kept[namespace_of(code)].add(m[2])
+    # A bare word can be a local value, or a case of an enum.
+    after = {"fn": r"\(", "const": r"\b", "struct": r"(?:\.| \{)", "enum": r"\."}
+    for path, code in sources.items():
+        if path.endswith("_tests.blood"):
+            continue
+        space = namespace_of(code)
+        for name in sorted(tests[space].keys() - kept[space]):
+            # The file's own parameter or local value of that name.
+            if re.search(rf"(?<![\w.]){name}: |\blet (?:mut )?{name}\b", code):
+                continue
+            for m in re.finditer(rf"(?<![\w.]){name}{after[tests[space][name]]}", code):
+                line = code.count("\n", 0, m.start()) + 1
+                wrong[package(path)].append(f"{path}:{line}: only a _tests.blood file has {name}")
     return wrong
 
 
@@ -605,6 +639,8 @@ def findings(with_reach):
         found[package(path), "cases"].append(message)
     for where, all_ in bare_items(sources).items():
         found[where, "bare"] += all_
+    for where, all_ in of_tests(sources).items():
+        found[where, "tests"] += all_
     if with_reach:
         told = reach.promised((ROOT / "docs/SERVICES.md").read_text())
         for where, line in reach.wrong(ROOT, sources, package, is_app, engine, told):

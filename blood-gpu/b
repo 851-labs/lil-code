@@ -70,7 +70,16 @@ headers)
 check)
     # A shader edit without a rebuild makes every launch compile the shaders.
     sh "$root/pkg/ui/mac/build-metallib.sh" --check
-    exec "$blood" "$@"
+    "$blood" "$@"
+    # Again without the tests, as an app's build loads it.
+    if [ $# = 1 ]; then
+        cd "$(python3 "$root/scripts/without_tests.py")"
+        "$blood" check >"$root/build/without-tests.txt" 2>&1 || {
+            cat "$root/build/without-tests.txt" >&2
+            echo "No app builds: this uses names that only _tests.blood files have." >&2
+            exit 1
+        }
+    fi
     ;;
 test)
     # Some tests start small Mac programs. They stay behind every window too.

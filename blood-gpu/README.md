@@ -10,7 +10,7 @@ cd blood-gpu
 ./b pixelbook                       # Pixelbook, the pages of the chat
 ./b miso-ui                         # Miso UI, every control of the kit, live, on one long page
 ./b hot miso-ui                     # the same, loading every saved change; Pixelbook without a name
-./b check                           # type-check everything
+./b check                           # type-check everything, with the tests and as an app is built
 ```
 
 It needs Apple silicon, macOS 15 or later and Xcode's command line tools. It has only been run on macOS 27.
