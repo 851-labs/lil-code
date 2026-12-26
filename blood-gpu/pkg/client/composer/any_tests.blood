@@ -1,0 +1,53 @@
+/// Typing in several conversations while messages go out and answers come in.
+namespace client.composer
+
+priv const WORDS: [str; 6] = ["a", "b c", " ", "é", "日本", "👩‍🚀"]
+
+priv fn place(d: kit.testing.Desk<Page, PageMsg>) -> str {
+    match d.page.s.work.app.selected { .Some(id) => id.text.clone(), .None => "new in ${d.page.s.work.app.project}" }
+}
+
+test "what was typed in a conversation is there on return, whatever was sent and answered meanwhile" {
+    verify.property(seed: 941, trials: 60) { mut t =>
+        let connected = t.bool()
+        let d = desk(if connected { client.samples.example(client.samples.Start {}) } else { client.samples.mock() })
+        let texts: Map<str, str> = Map.new()
+        texts.insert(place(d), d.page.c.text())
+        let ids = [c.id.text.clone() for c in d.page.s.work.app.threads]
+        for _ in 0..t.pick(30) {
+            let here = place(d)
+            let does = t.pick(9)
+            t.show("does", does)
+            match does {
+                0 | 1 | 2 => d.kind(WORDS[t.pick(WORDS.len())])
+                3 | 4 => {
+                    if ids.is_empty() || t.pick(4) == 0 {
+                        d.say(.Compose(.Do(.Choose(.NewThread))))
+                    } else {
+                        go(mut d, ids[t.pick(ids.len())])
+                    }
+                    let now = place(d)
+                    if now != here && d.page.c.text() != (texts.get_cloned(now) ?? "") {
+                        t.show("lost", now)
+                        return false
+                    }
+                }
+                5 => d.key(.Enter)
+                6 => d.send(.Key { key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true, shift: t.pick(3) == 0 } })
+                7 => d.key(if t.bool() { .Backspace } else { .Left }, ui.Mods { shift: t.bool() })
+                _ => d.frames(t.pick(80))
+            }
+            if d.page.c.text() != d.page.s.work.app.draft().text {
+                t.show("differs", d.page.c.text())
+                return false
+            }
+            // Only the person moves to another conversation, except that a new one opens when it is sent.
+            if place(d) != here && !(does == 3 || does == 4) {
+                if !here.starts_with("new in ") { return false }
+                texts.insert(here, "")
+            }
+            texts.insert(place(d), d.page.c.text())
+        }
+        true
+    }
+}
