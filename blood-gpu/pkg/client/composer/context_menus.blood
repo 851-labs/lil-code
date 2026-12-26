@@ -58,7 +58,7 @@ fn Composer.on_place(
     if pick.page != "" { c.bar.project.dismiss(mut cmds) }
     c.returns = true
     let action: Option<model.window.Action> = match place {
-        .Host => if host_named(pick.id) is .Some(h) { .Some(.Host(h)) } else { .None }
+        .Host => if host_named(pick.id) is .Some(h) { .Some(.Choose(.Host(h))) } else { .None }
         .Location => if location_named(pick.id) is .Some(l) { .Some(.Location(l)) } else { .None }
         .Branch => .Some(.Branch(pick.id.clone()))
         .Project => project_action(app, pick.id, shown, c.hidden)

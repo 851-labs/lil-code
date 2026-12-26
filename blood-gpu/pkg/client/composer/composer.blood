@@ -261,11 +261,11 @@ pub fn Composer.send(mut c: Composer, app: model.window.App) -> Out {
 priv fn chose(app: model.window.App, which: kit.composer.Picker, id: str) -> Out {
     match which {
         .Access => if access_named(id) is .Some(to) { .Do(.Access(to)) } else { .Nothing }
-        .Model => .Do(.Model(id.clone()))
+        .Model => .Do(.Choose(.Model(id.clone())))
         .Harness => match harness_action(app, id, harness_menu(app)) {
-            .Some(.Account(account)) => .Do(.Account(account.clone()))
+            .Some(.Account(account)) => .Do(.Choose(.Account(account.clone())))
             .Some(.Harness(harness)) => .Ask(.ChooseHarness(harness))
-            .Some(.Manage) => if app.connected { .Do(.AddAccount) } else { .Accounts }
+            .Some(.Manage) => if app.connected { .Do(.Choose(.AddAccount)) } else { .Accounts }
             .None => .Nothing
         }
     }

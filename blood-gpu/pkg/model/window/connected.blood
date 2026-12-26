@@ -152,13 +152,13 @@ priv fn model.workspace.RowStatus.phase(s: model.workspace.RowStatus) -> model.c
 }
 
 /// Commands that the workspace carries out. Only what this snapshot offers can be asked for.
-fn App.ask(mut app: App, move action: Action) -> Vec<Effect> {
-    let intent: model.workspace.WindowIntent = match move action {
+fn App.ask(mut app: App, move choice: Choice) -> Vec<Effect> {
+    let intent: model.workspace.WindowIntent = match move choice {
         .NewThread => model.workspace.WindowIntent.Select("")
         .New(name) => if name == app.project { .Select("") } else { return [] }
         .Select(id) => if app.index(id) is .Some(_) { .Select(id) } else { return [] }
         .AddProject => if app.selected.is_empty() { .AddProject } else { return [] }
-        .ChooseProject(id) => {
+        .Project(id) => {
             let known = id.is_empty() || app.state.projects.find_index({ p => p.id == id }) is .Some(_)
             if !app.selected.is_empty() || id == app.state.project_id || !known { return [] }
             .ChooseProject(id)
@@ -176,7 +176,8 @@ fn App.ask(mut app: App, move action: Action) -> Vec<Effect> {
         } else {
             []
         }
-        _ => return []
+        // The account decides these.
+        .Host(_) | .Model(_) | .Connection { .. } => return []
     }
     if !(intent is .AddAccount) {
         app.navigation += 1

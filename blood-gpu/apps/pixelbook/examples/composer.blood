@@ -31,7 +31,7 @@ fn workspace(variant: u64) -> client.samples.Sample {
         3 => {
             // The simulated client has no account on this host.
             let app = model.window.App.sample(model.samples.MockClient {})
-            let _ = app.perform(.Host(.Mini))
+            let _ = app.perform(.Choose(.Host(.Mini)))
             let _ = app.perform(.Write("Review my changes."))
             return client.samples.Sample.of(app)
         }
@@ -50,7 +50,7 @@ fn workspace(variant: u64) -> client.samples.Sample {
 
 fn with_files() -> client.samples.Sample {
     let app = model.window.App.sample(model.samples.MockClient {})
-    let _ = app.perform(.New(app.projects[0].clone()))
+    let _ = app.perform(.Choose(.New(app.projects[0].clone())))
     let _ = app.perform(.Write("Make the first screen look like these."))
     let picture = model.conversation.Attachment {
         kind: .Image, source: "ridge-1", name: "Lake.png", bytes: 0, width: 890, height: 420

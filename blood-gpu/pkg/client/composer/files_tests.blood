@@ -6,7 +6,7 @@ fn image(source: str, name: str) -> ui.Parcel {
 }
 fn on_project() -> kit.testing.Desk<Page, PageMsg> {
     let d = desk(client.samples.mock())
-    d.say(.Compose(.Do(.New("miso"))))
+    d.say(.Compose(.Do(.Choose(.New("miso")))))
     assert d.page.s.work.app.takes_files()
     move d
 }
@@ -47,7 +47,7 @@ test "a removed picture is given back" {
 
 test "without a project the composer says why it takes nothing" {
     let d = desk(client.samples.mock())
-    d.say(.Compose(.Do(.ChooseProject(""))))
+    d.say(.Compose(.Do(.Choose(.Project("")))))
     give(mut d, [image("held:1", "")])
     assert attached(d).is_empty() && d.page.c.held.is_empty()
     assert d.shows("Choose a project to attach files")
@@ -58,6 +58,6 @@ test "a file stays with its own conversation" {
     give(mut d, [image("held:1", "")])
     go(mut d, "composer")
     assert attached(d).is_empty() && d.page.c.held.len() == 1
-    d.say(.Compose(.Do(.New("miso"))))
+    d.say(.Compose(.Do(.Choose(.New("miso")))))
     assert attached(d) == ["Pasted image"]
 }

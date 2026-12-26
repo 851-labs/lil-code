@@ -29,7 +29,7 @@ pub struct State {
 
 pub fn start(variant: u64) -> State {
     let app = model.window.App.sample(model.samples.MockClient {})
-    if variant == 2 { let _ = app.perform(.Host(.Mini)) }
+    if variant == 2 { let _ = app.perform(.Choose(.Host(.Mini))) }
     let server = client.samples.Server.on_host(app.draft().identity.host)
     let accounts = client.accounts.Accounts.new(server.report())
     let session = pixelbook.examples.session.start(

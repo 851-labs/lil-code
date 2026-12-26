@@ -67,7 +67,7 @@ test "The project menu tells same-named folders apart and keeps hidden ones out"
     assert toggled_projects(app, "folder:two", shorter, hidden).len() == 1
     app.state.locked = false
     assert toggled_projects(app, "folder:two", shorter, hidden).is_empty()
-    assert project_action(app, "folder:two", original, no_projects()) is .Some(.ChooseProject(id)) && id == "two"
+    assert project_action(app, "folder:two", original, no_projects()) is .Some(.Choose(.Project(id))) && id == "two"
 }
 
 test "A chosen folder stays in the menu while the catalog catches up" {
@@ -98,7 +98,7 @@ test "Recovery is checked again when a window becomes locked" {
 test "A disconnected sample asks the host for accounts" {
     let app = model.window.App.sample(model.samples.MockClient {})
     assert composer_notice(app) is .None
-    let _ = app.perform(.Connection { account: "work", host: .Mac, enabled: false })
+    let _ = app.perform(.Choose(.Connection { account: "work", host: .Mac, enabled: false }))
     let .Some(shown) = composer_notice(app) else { assert false }
     assert shown.title == "Connect Work on This Mac in Accounts"
     assert follow_notice(app, shown) == NoticeStep.OpenAccounts

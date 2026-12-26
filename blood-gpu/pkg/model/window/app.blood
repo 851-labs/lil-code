@@ -67,24 +67,10 @@ pub enum Action {
     Write(str)
     /// The files of the open draft, from `accept`.
     Files(Vec<model.conversation.Attachment>)
-    NewThread
-    /// A new conversation in this project.
-    New(str)
-    Select(str)
-    AddProject
-    ChooseProject(str)
-    AddAccount
-    Organize(ThreadOrganization)
-    /// How every window of this workspace groups its sidebar. A sample's sidebar decides alone.
-    GroupBy(model.workspace.SidebarGrouping)
+    Choose(Choice)
     Location(model.conversation.Location)
     Branch(str)
-    Host(model.accounts.Host)
-    Account(str)
-    Model(str)
     Access(model.conversation.Access)
-    /// Connects or disconnects a sample account on a host.
-    Connection { account: str, host: model.accounts.Host, enabled: bool }
     Send
     Stop
     /// Sends the unconfirmed message again, exactly as it was.
@@ -106,6 +92,25 @@ pub enum Action {
     SaveDue { revision: u64 }
     /// Answers `Save`.
     Saved { ok: bool }
+}
+
+/// What the window shows and works with. A sample changes at once. A connected window asks its workspace.
+pub enum Choice {
+    NewThread
+    /// A new conversation in this project.
+    New(str)
+    Select(str)
+    AddProject
+    Project(str)
+    AddAccount
+    Organize(ThreadOrganization)
+    /// How every window of this workspace groups its sidebar. A sample's sidebar decides alone.
+    GroupBy(model.workspace.SidebarGrouping)
+    Host(model.accounts.Host)
+    Account(str)
+    Model(str)
+    /// Connects or disconnects a sample account on a host.
+    Connection { account: str, host: model.accounts.Host, enabled: bool }
 }
 
 /// What the window has to do now.

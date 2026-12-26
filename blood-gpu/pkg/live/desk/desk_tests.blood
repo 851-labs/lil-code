@@ -137,7 +137,7 @@ test "opening another account’s conversation moves the window and leaves the d
     let (d, window, p) = seated([])?
     let _ = p.app.perform(.Write("unsent"))
     p.errands = []
-    let _ = d.act(window, mut p, .Select("t"))
+    let _ = d.act(window, mut p, .Choose(.Select("t")))
     assert p.errands.view_of().any({ e =>
         e is .Save { scope, window: w, .. } && scope == at("work") && w.fresh.text == "unsent"
     })
@@ -150,7 +150,7 @@ test "changing the account of a new conversation brings its text, without its ac
     let (d, window, p) = seated([])?
     let _ = p.app.perform(.Write("unsent"))
     p.errands = []
-    let _ = d.act(window, mut p, .Account("home"))
+    let _ = d.act(window, mut p, .Choose(.Account("home")))
     d.play(
         window, mut p
         [model.workspace.SavedWindow {

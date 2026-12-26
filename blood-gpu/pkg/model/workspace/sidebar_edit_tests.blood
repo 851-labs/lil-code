@@ -62,16 +62,18 @@ test "a directory edit fits or changes nothing" {
 
 test "a move goes to the server only when the directory shown allows it" {
     let app = model.window.App.connect(directory_state(.None), model.window.WindowDrafts.new(SavedWindow {}, false))
-    let effects = app.perform(.Organize(.Create {
+    let effects = app.perform(.Choose(.Organize(.Create {
         section: ThreadSection { id: .new("new-1"), name: " Next " }, moving: .Some("t5")
-    }))
+    })))
     assert effects.len() == 2
     assert effects[0] is .Send(.Organize(edit)) && edit == SidebarEdit.Create { id: .new("new-1"), name: "Next" }
     assert effects[1] is .Send(.Organize(edit))
         && edit == SidebarEdit.Place { thread: "t5", destination: .Section { id: .new("new-1"), spot: .End } }
-    assert app.perform(.Organize(.Move { thread: "t5", destination: .Section { id: .new("missing"), spot: .End } })).is_empty()
-    assert app.perform(.Organize(.Reorder { section: .new("a"), down: false })).is_empty()
-    assert app.perform(.Organize(.Reorder { section: .new("a"), down: true })).len() == 1
+    assert app.perform(.Choose(.Organize(.Move {
+        thread: "t5", destination: .Section { id: .new("missing"), spot: .End }
+    }))).is_empty()
+    assert app.perform(.Choose(.Organize(.Reorder { section: .new("a"), down: false }))).is_empty()
+    assert app.perform(.Choose(.Organize(.Reorder { section: .new("a"), down: true }))).len() == 1
 }
 
 priv fn random_edit(mut r: std.rand.Rng, step: u64) -> SidebarEdit {

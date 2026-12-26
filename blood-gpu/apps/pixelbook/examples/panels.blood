@@ -23,7 +23,7 @@ pub struct State { demo: client.demo.Demo }
 pub fn start(variant: u64) -> State {
     let app = model.window.App.sample(model.samples.MockClient {})
     let first = app.threads[0].id.clone()
-    let _ = app.perform(.Select(first))
+    let _ = app.perform(.Choose(.Select(first)))
     let data = client.samples.Sample.of(move app)
     data.work.preferences.animations = variant != 2
     let demo = client.demo.Demo.of(move data, pixelbook.NATIVE + variant.to_u32() * 16)

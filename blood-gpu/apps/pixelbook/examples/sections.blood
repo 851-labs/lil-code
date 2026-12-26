@@ -15,14 +15,14 @@ pub fn start(variant: u64) -> pixelbook.examples.side_pane.State {
     let front = app.threads[if variant == 0 { 3 } else { 6 }].id.clone()
     match variant {
         0 => {
-            let _ = app.perform(.Organize(.Create {
+            let _ = app.perform(.Choose(.Organize(.Create {
                 section: model.workspace.ThreadSection { id: .new("projects"), name: "Side Projects" }
                 moving: .Some(front.clone())
-            }))
+            })))
             let other = app.threads[6].id.clone()
-            let _ = app.perform(.Organize(.Create {
+            let _ = app.perform(.Choose(.Organize(.Create {
                 section: model.workspace.ThreadSection { id: .new("icebox"), name: "Icebox" }, moving: .Some(other)
-            }))
+            })))
         }
         1 => {
             layout.toggle_group(.Main)
@@ -34,7 +34,7 @@ pub fn start(variant: u64) -> pixelbook.examples.side_pane.State {
             layout.toggle_group(.Host(model.accounts.Host.Mac.name()))
         }
     }
-    let _ = app.perform(.Select(front))
+    let _ = app.perform(.Choose(.Select(front)))
     let sidebar = client.sidebar.Sidebar.arranged(app, layout)
     pixelbook.examples.side_pane.State.of(client.samples.Sample.of(move app), move sidebar, variant)
 }

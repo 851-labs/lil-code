@@ -53,12 +53,12 @@ test "only an approved edit changes a file, and it is the one that was asked for
 test "a sample window can open every conversation, and offers the branches of its project" {
     let app = model.window.App.sample(MockClient {})
     for id in [c.id.clone() for c in app.threads] {
-        let _ = app.perform(.Select(id.clone()))
+        let _ = app.perform(.Choose(.Select(id.clone())))
         assert app.selected == id && app.current().is_some()
         if app.current() is .Some(c) { assert c.id == id && c.project == app.project }
     }
     for project in app.projects.clone() {
-        let _ = app.perform(.New(project.clone()))
+        let _ = app.perform(.Choose(.New(project.clone())))
         let _ = app.perform(.Access(.ReadOnly))
         let names = app.branches()
         assert names.contains(app.draft().branch)

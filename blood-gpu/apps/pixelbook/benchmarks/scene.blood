@@ -122,7 +122,7 @@ fn Stage.of(input: Input, selected: bool) -> Stage {
     let spare = sample_thread(SPARE, "Release notes", model.conversation.entries([.Prompt("Ready?"), .Reply("All checks passed.")]))
     app.threads = [move first, move spare]
     if tools { app.threads.append_move(tool_threads()) }
-    if selected { let _ = app.perform(.Select(thread.clone())) }
+    if selected { let _ = app.perform(.Choose(.Select(thread.clone()))) }
     let data = client.samples.Sample.of(move app)
     data.driver = client.samples.Driver.fed()
     let demo = client.demo.Demo.of(move data, 1)
@@ -183,8 +183,10 @@ priv fn Stage.act(mut s: Stage, deed: Deed, mut c: ui.Cmds<client.demo.Msg>) {
                 s.demo.window.slots.talk.view.scrub(0.5, s.page_h)
             }
         }
-        .Select(primary) => s.demo.perform(.Select(if primary { s.thread.clone() } else { s.other.clone() }), mut c)
-        .Close => s.demo.perform(.New("miso"), mut c)
+        .Select(primary) => s.demo.perform(
+            .Choose(.Select(if primary { s.thread.clone() } else { s.other.clone() })), mut c
+        )
+        .Close => s.demo.perform(.Choose(.New("miso")), mut c)
         .Focus => c.scope(|move m: client.window.Msg| -> client.demo.Msg { .Window(move m) }) { mut c =>
             s.demo.window.focus(mut c)
         }
@@ -242,7 +244,7 @@ priv fn Stage.deliver(mut s: Stage, all: Vec<kit.images.Image>, loaded: bool, no
     s.demo.window.slots.talk.grant(kit.transcript.Assets { files: move files, pictures: move here }, c, now)
 }
 priv fn Stage.show_thread(mut s: Stage, id: str, mut c: ui.Cmds<client.demo.Msg>) {
-    s.demo.perform(.Select(id.clone()), mut c)
+    s.demo.perform(.Choose(.Select(id.clone())), mut c)
 }
 
 priv fn Stage.use_tool(mut s: Stage, t: Tool, mut c: ui.Cmds<client.demo.Msg>) {

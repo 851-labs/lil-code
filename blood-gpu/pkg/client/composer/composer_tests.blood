@@ -61,7 +61,7 @@ fn name_of(place: Place) -> str {
 }
 /// Goes to another conversation.
 fn go(mut d: kit.testing.Desk<Page, PageMsg>, id: str) {
-    d.say(.Compose(.Do(.Select(id.clone()))))
+    d.say(.Compose(.Do(.Choose(.Select(id.clone())))))
     d.frames(2)
 }
 
@@ -152,7 +152,7 @@ test "hiding a project keeps its menu open, and another draft closes it" {
     d.kind("hide")
     d.key(.Enter)
     assert d.page.c.hidden.len() == 1 && d.page.c.bar.project.is_open()
-    d.say(.Compose(.Do(.Account("claude"))))
+    d.say(.Compose(.Do(.Choose(.Account("claude")))))
     assert !d.page.c.bar.project.is_open()
 }
 

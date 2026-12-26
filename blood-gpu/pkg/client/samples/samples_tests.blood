@@ -61,7 +61,7 @@ test "Stopping ends a playback, and the next one is its own" {
 
 test "A failed turn can be tried again" {
     let b = bench(mock())
-    b.perform(.Select("window-restoration"))
+    b.perform(.Choose(.Select("window-restoration")))
     assert b.s.work.app.can_retry()
     b.perform(.Retry("window-restoration"))
     assert b.s.is_playing()
@@ -74,7 +74,7 @@ test "Turns go on in conversations that are not in front" {
     b.perform(.Write("First"))
     b.perform(.Send)
     let first = b.s.work.app.selected.clone()
-    b.perform(.NewThread)
+    b.perform(.Choose(.NewThread))
     b.perform(.Write("Second"))
     b.perform(.Send)
     assert b.s.driver.playing.len() == 2
@@ -93,11 +93,11 @@ test "Every workspace is its own" {
 
 test "Drafts stay with their conversations, and Back finds the way" {
     let b = bench(mock())
-    b.perform(.NewThread)
+    b.perform(.Choose(.NewThread))
     b.perform(.Write("New one"))
-    b.perform(.Select("pinned-threads"))
+    b.perform(.Choose(.Select("pinned-threads")))
     b.perform(.Write("A reply"))
-    b.perform(.Select("split-panes"))
+    b.perform(.Choose(.Select("split-panes")))
     assert b.s.work.app.draft().text == "" && b.s.work.can_go(false) && !b.s.work.can_go(true)
     b.s.work.go(false, 0)
     assert b.s.work.app.selected == "pinned-threads" && b.s.work.app.draft().text == "A reply" && b.s.work.can_go(true)
@@ -109,24 +109,24 @@ test "Drafts stay with their conversations, and Back finds the way" {
 
 test "Sample folders keep their IDs, and permissions never move with a draft" {
     let b = bench(example(Start { input: model.conversation.Input { text: "A question" } }))
-    b.perform(.AddProject)
+    b.perform(.Choose(.AddProject))
     assert b.s.work.app.state.project_id == "work" && b.s.work.app.draft().text == "A question"
     b.perform(.Access(.Ask))
     b.perform(.Location(.Worktree))
     assert b.s.work.app.draft().access == model.conversation.Access.Ask
         && b.s.work.app.draft().location == model.conversation.Location.Worktree
-    b.perform(.AddProject)
+    b.perform(.Choose(.AddProject))
     assert b.s.work.app.state.project_id == "home" && b.s.work.app.draft().text == "A question"
     assert b.s.work.app.draft().access == model.conversation.Access.None
         && b.s.work.app.draft().location == model.conversation.Location.Local
     b.perform(.Access(.ReadOnly))
-    b.perform(.ChooseProject("work"))
+    b.perform(.Choose(.Project("work")))
     assert b.s.work.app.draft().access == model.conversation.Access.None && b.s.work.app.draft().text == "A question"
-    b.perform(.AddProject)
+    b.perform(.Choose(.AddProject))
     assert b.s.work.app.project == "Chats"
-    b.perform(.AddProject)
+    b.perform(.Choose(.AddProject))
     assert b.s.driver.take_news() == .Some("All sample projects added")
-    b.perform(.NewThread)
+    b.perform(.Choose(.NewThread))
     assert b.s.work.app.state.project_id == "" && b.s.work.app.draft().text == ""
 }
 
@@ -154,32 +154,32 @@ test "Changing the harness keeps the draft" {
     b.ask(.ChooseHarness(.Codex))
     assert b.s.work.app.can_send("Hello") && b.s.work.app.draft().text == "Hello"
         && b.s.work.app.state.provider == .Tool(.Codex)
-    b.perform(.AddAccount)
+    b.perform(.Choose(.AddAccount))
     assert b.s.driver.take_news() == .Some("Added Claude Code")
-    b.perform(.Account("claude"))
+    b.perform(.Choose(.Account("claude")))
     assert b.s.work.app.state.provider == .Tool(.Claude) && b.s.work.app.draft().text == "Hello"
 }
 
 test "Shared history opens with its original harness" {
     let b = bench(example(Start { sample_history: true }))
     assert b.s.work.app.selected == "map" && b.s.work.app.threads.len() == 2
-    b.perform(.Select("keys"))
+    b.perform(.Choose(.Select("keys")))
     assert b.s.work.app.selected == "keys" && b.s.work.app.state.account_id == "claude"
         && b.s.work.app.threads.len() == 2
-    b.perform(.Select("map"))
+    b.perform(.Choose(.Select("map")))
     assert b.s.work.app.state.account_id == "codex" && b.s.work.app.threads[0].entries.len() == 2
 }
 
 test "Text that another draft pushes out can be reopened" {
     let b = bench(example(Start { project: .Some(fieldbook()), input: model.conversation.Input { text: "First" } }))
-    b.perform(.Account("claude"))
-    b.perform(.Account("codex"))
+    b.perform(.Choose(.Account("claude")))
+    b.perform(.Choose(.Account("codex")))
     assert b.s.work.app.state.notice == "" && b.s.work.app.draft().text == "First"
-    b.perform(.ChooseProject("home"))
+    b.perform(.Choose(.Project("home")))
     b.perform(.Write(""))
-    b.perform(.ChooseProject("work"))
+    b.perform(.Choose(.Project("work")))
     b.perform(.Write("Second"))
-    b.perform(.ChooseProject("home"))
-    b.perform(.ChooseProject("work"))
+    b.perform(.Choose(.Project("home")))
+    b.perform(.Choose(.Project("work")))
     assert b.s.work.app.draft().text == "Second"
 }

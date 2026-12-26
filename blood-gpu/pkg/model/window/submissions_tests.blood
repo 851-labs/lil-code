@@ -134,7 +134,7 @@ test "a receipt doesn't move someone who went elsewhere" {
     state.threads = [model.workspace.ConversationRow { id: "other", title: "Other", model: "Test" }]
     let app = App.connect(state, WindowDrafts.new(typed("Draft"), false))
     let (ticket, _) = sent(app.perform(.Send))
-    assert selections(app.perform(.Select("other"))) == ["other"]
+    assert selections(app.perform(.Choose(.Select("other")))) == ["other"]
     assert selections(app.perform(.Reply {
         ticket, result: .Ok(model.workspace.ConversationReceipt { thread: "new" })
     })).is_empty()

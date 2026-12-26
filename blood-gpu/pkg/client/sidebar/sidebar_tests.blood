@@ -69,7 +69,7 @@ test "a click on a heading folds it, and a selection opens what hides it" {
     assert !d.page.s.layout.is_collapsed(.Archived)
     click(mut d, "pinned")
     assert d.page.s.layout.is_collapsed(.Pinned) && !d.page.s.threads().contains("split-panes")
-    d.page.data.work.perform(.Select("split-panes"), 0)
+    d.page.data.work.perform(.Choose(.Select("split-panes")), 0)
     d.page.s.sync(d.page.data.work.app, 0)
     assert !d.page.s.layout.is_collapsed(.Pinned)
 }

@@ -1,12 +1,14 @@
 namespace model.window
 
-fn organize(mut app: App, move change: ThreadOrganization) -> bool { !app.perform(.Organize(move change)).is_empty() }
+fn organize(mut app: App, move change: ThreadOrganization) -> bool {
+    !app.perform(.Choose(.Organize(move change))).is_empty()
+}
 fn section_names(app: App) -> str { std.text.join([s.name.clone() for s in app.sections], ", ") }
 
 test "section edits are reversible and keep the draft" {
     let app = sample()
     let id = app.threads[3].id.clone()
-    let _ = app.perform(.Select(id.clone()))
+    let _ = app.perform(.Choose(.Select(id.clone())))
     let _ = app.perform(.Write("Draft to preserve"))
     assert organize(
         mut app

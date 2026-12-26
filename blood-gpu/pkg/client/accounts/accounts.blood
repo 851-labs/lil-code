@@ -54,7 +54,7 @@ pub fn Accounts.show(mut a: Accounts, host: model.accounts.Host) -> Out {
 pub fn Accounts.on(mut a: Accounts, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
         .Host(host) => a.show(host)
-        .Connect { account, on } => .Do(.Connection { account, host: a.host, enabled: on })
+        .Connect { account, on } => .Do(.Choose(.Connection { account, host: a.host, enabled: on }))
         .Access(m) => {
             let out = cmds.scope(|move m: client.access.Msg| -> Msg { .Access(move m) }) { mut c =>
                 a.access.on(move m, mut c)

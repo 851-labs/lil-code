@@ -195,14 +195,14 @@ priv fn Floor.person(mut f: Floor) {
         0 | 1 | 2 => f.write(i)
         3 | 4 => f.act(window, .Send)
         5 => f.act(window, .RetryPending)
-        6 => f.act(window, .Account(if f.rng.below(2) == 0 { "work" } else { "home" }))
+        6 => f.act(window, .Choose(.Account(if f.rng.below(2) == 0 { "work" } else { "home" })))
         7 => {
             let rows = f.windows[i].app.state.threads.len()
             if f.rng.below(2) == 0 || rows == 0 {
-                f.act(window, .NewThread)
+                f.act(window, .Choose(.NewThread))
             } else {
                 let row = f.windows[i].app.state.threads[f.rng.below(rows)].id.clone()
-                f.act(window, .Select(row))
+                f.act(window, .Choose(.Select(row)))
             }
         }
         _ => if f.windows.len() < 3 && f.rng.below(3) > 0 { f.open() } else { f.close(i) }

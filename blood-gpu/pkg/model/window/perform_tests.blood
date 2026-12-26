@@ -3,32 +3,32 @@ namespace model.window
 test "an account that isn't connected can't send or fall back" {
     let app = sample()
     let _ = app.perform(.Write("review"))
-    let _ = app.perform(.Host(.Mini))
+    let _ = app.perform(.Choose(.Host(.Mini)))
     assert !app.available() && app.perform(.Send).is_empty()
     assert app.selected == "" && app.draft().text == "review"
     assert app.account() is .Some(a) && a.name == "Work"
-    let _ = app.perform(.Account("personal"))
+    let _ = app.perform(.Choose(.Account("personal")))
     assert app.available() && app.draft().identity.model == "Balanced"
-    let _ = app.perform(.Model("Fast"))
+    let _ = app.perform(.Choose(.Model("Fast")))
     assert app.draft().identity.model == "Balanced"
-    let _ = app.perform(.Model("Quick"))
+    let _ = app.perform(.Choose(.Model("Quick")))
     let _ = app.perform(.Send)
     let identity = app.draft().identity.clone()
     let _ = app.perform(.Stop)
-    let _ = app.perform(.Host(.Mac))
-    let _ = app.perform(.Account("studio"))
+    let _ = app.perform(.Choose(.Host(.Mac)))
+    let _ = app.perform(.Choose(.Account("studio")))
     assert app.draft().identity == identity
     assert identity.host == model.accounts.Host.Mini && identity.model == "Quick"
 }
 
 test "a sample connection belongs to one host" {
     let app = sample()
-    let _ = app.perform(.Connection { account: "work", host: .Mac, enabled: false })
-    let _ = app.perform(.Connection { account: "work", host: .Mini, enabled: true })
+    let _ = app.perform(.Choose(.Connection { account: "work", host: .Mac, enabled: false }))
+    let _ = app.perform(.Choose(.Connection { account: "work", host: .Mini, enabled: true }))
     assert !app.available()
-    let _ = app.perform(.Host(.Mini))
+    let _ = app.perform(.Choose(.Host(.Mini)))
     assert app.available()
-    let _ = app.perform(.New("lil-mux"))
+    let _ = app.perform(.Choose(.New("lil-mux")))
     assert !app.available()
 }
 
@@ -37,19 +37,19 @@ test "a project's draft becomes a worktree conversation" {
     let _ = app.perform(.Write("add coverage"))
     let _ = app.perform(.Access(.ReadOnly))
     let _ = app.perform(.Location(.Worktree))
-    let _ = app.perform(.New("lil-mux"))
+    let _ = app.perform(.Choose(.New("lil-mux")))
     assert app.draft() == model.conversation.Draft {}
     let _ = app.perform(.Write("other draft"))
-    let _ = app.perform(.New("miso"))
+    let _ = app.perform(.Choose(.New("miso")))
     assert app.draft().text == "add coverage" && app.draft().location == model.conversation.Location.Worktree
     let _ = app.perform(.Send)
     assert app.current() is .Some(c) && c.title == "add coverage" && c.draft.text == ""
     let _ = app.perform(.Location(.Local))
     assert app.draft().location == model.conversation.Location.Worktree
     let _ = app.perform(.Stop)
-    let _ = app.perform(.New("miso"))
+    let _ = app.perform(.Choose(.New("miso")))
     assert app.draft() == model.conversation.Draft {}
-    let _ = app.perform(.New("lil-mux"))
+    let _ = app.perform(.Choose(.New("lil-mux")))
     assert app.draft().text == "other draft"
 }
 
@@ -75,11 +75,11 @@ test "moving the text to another project leaves its access behind" {
     let app = sample()
     let _ = app.perform(.Write("Plan"))
     let _ = app.perform(.Access(.Ask))
-    let _ = app.perform(.ChooseProject("atlas"))
+    let _ = app.perform(.Choose(.Project("atlas")))
     assert app.project == "atlas" && app.draft() == model.conversation.Draft { text: "Plan" }
-    let _ = app.perform(.ChooseProject(""))
+    let _ = app.perform(.Choose(.Project("")))
     assert !app.has_project() && !app.can_choose_access()
-    assert app.perform(.ChooseProject("unknown")).is_empty()
+    assert app.perform(.Choose(.Project("unknown"))).is_empty()
 }
 
 test "whitespace is not a message, in any script" {

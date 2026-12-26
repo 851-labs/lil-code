@@ -84,7 +84,7 @@ pub fn Workspace.confirm(mut w: Workspace, accepted: bool, now_ns: u64) {
 /// Makes a section, for the conversation `moving` if there is one.
 pub fn Workspace.create_section(mut w: Workspace, name: str, moving: Option<str>, now_ns: u64) {
     let section = model.workspace.ThreadSection { id: model.SectionId { text: w.app.make_id("section") }, name: name.clone() }
-    w.perform(.Organize(.Create { section, moving: moving.clone() }), now_ns)
+    w.perform(.Choose(.Organize(.Create { section, moving: moving.clone() })), now_ns)
 }
 
 /// What has to be carried out now, in order. Each effect says which action answers it.
@@ -135,5 +135,5 @@ pub fn Workspace.can_go(w: Workspace, forward: bool) -> bool {
 pub fn Workspace.go(mut w: Workspace, forward: bool, now_ns: u64) {
     let target = if forward { w.history.forward() } else { w.history.back() }
     let .Some(key) = target else { return }
-    w.perform(if key.thread.is_empty() { .NewThread } else { .Select(key.thread.clone()) }, now_ns)
+    w.perform(.Choose(if key.thread.is_empty() { .NewThread } else { .Select(key.thread.clone()) }), now_ns)
 }

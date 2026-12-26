@@ -69,7 +69,7 @@ test "the list of sections slides as the preferences have it" {
 
 test "the account's button opens Accounts on the Mac of the draft" {
     let d = desk()
-    d.page.work.perform(.Host(.Mini), 0)
+    d.page.work.perform(.Choose(.Host(.Mini)), 0)
     d.frames(2)
     d.click("Manage Work in Accounts")
     assert d.page.s.section() == Section.Accounts && d.page.s.accounts.host == model.accounts.Host.Mini

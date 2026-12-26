@@ -178,7 +178,7 @@ fn Sidebar.organize(
 ) -> Out {
     if !can_organize(app) { return .Nothing }
     s.reveal = reveal.clone()
-    .Do { action: .Organize(move change), keyboard }
+    .Do { action: .Choose(.Organize(move change)), keyboard }
 }
 
 /// Opens the row `key`: a conversation comes to the front, a group folds.
@@ -191,7 +191,7 @@ fn Sidebar.open(mut s: Sidebar, key: str, keyboard: Keyboard, app: model.window.
                 return .Nothing
             }
             if keyboard is .List { s.take_keyboard(mut cmds) }
-            .Do { action: .Select(id.clone()), keyboard }
+            .Do { action: .Choose(.Select(id.clone())), keyboard }
         }
         .Some(.Group(group)) => {
             s.layout.toggle_group(group)
@@ -204,7 +204,7 @@ fn Sidebar.open(mut s: Sidebar, key: str, keyboard: Keyboard, app: model.window.
 pub fn Sidebar.on(mut s: Sidebar, move msg: Msg, app: model.window.App, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
         .List(m) => return s.on_list(move m, app, mut cmds)
-        .New => if !locked(app) { return .Do { action: .NewThread, keyboard: .Composer } }
+        .New => if !locked(app) { return .Do { action: .Choose(.NewThread), keyboard: .Composer } }
         .Pick(key) => return s.open(key, .Composer, app, mut cmds)
         .Enter(key) => return s.open(key, .List, app, mut cmds)
         .Fold(key) => if model.window.SidebarItem.from_key(key) is .Some(.Group(_)) {
@@ -216,7 +216,7 @@ pub fn Sidebar.on(mut s: Sidebar, move msg: Msg, app: model.window.App, mut cmds
             s.layout.grouping = mode
             s.layout.expand(.Main)
             if app.current() is .Some(c) { s.layout.reveal(c) }
-            return .Do { action: .GroupBy(mode), keyboard: .List }
+            return .Do { action: .Choose(.GroupBy(mode)), keyboard: .List }
         }
         .Show(property) => {
             s.layout.toggle_property(property)

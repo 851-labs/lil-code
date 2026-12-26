@@ -1,25 +1,27 @@
 /// The actions of a person at the window.
 namespace model.window
 
-pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
-    // An answer counts even while the workspace is locked.
-    match move action {
-        .Receive { thread, run, event } => return app.hear(thread, run, move event)
-        .Confirmed { ticket, accepted } => return app.confirmed(ticket, accepted)
-        .Reply { ticket, result } => return app.reply(ticket, move result)
-        .SaveDue { revision } => return app.drafts.save_due(revision)
-        .Saved { ok } => return app.saved(ok)
-        .Write(text) => return app.write(text)
-        .RetrySave => return if app.busy() || !app.drafts.problem { [] } else { app.drafts.flush() }
-        other => {
-            if app.connected && app.state.locked { return [] }
-            app.command(move other)
-        }
+/// Whether an action waits until the workspace has checked the account or folder. Typing, saving and
+/// answers don't.
+priv fn Action.waits_for_unlock(action: Action) -> bool {
+    match action {
+        .Write(_) | .RetrySave | .Receive { .. } | .Confirmed { .. } | .Reply { .. } | .SaveDue { .. }
+        | .Saved { .. } => false
+        .Files(_) | .Choose(_) | .Location(_) | .Branch(_) | .Access(_) | .Send | .Stop | .RetryPending | .Retry(_)
+        | .Respond { .. } | .Answer { .. } => true
     }
 }
 
-priv fn App.command(mut app: App, move action: Action) -> Vec<Effect> {
+pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
+    if app.connected && app.state.locked && action.waits_for_unlock() { return [] }
     match move action {
+        .Receive { thread, run, event } => app.hear(thread, run, move event)
+        .Confirmed { ticket, accepted } => app.confirmed(ticket, accepted)
+        .Reply { ticket, result } => app.reply(ticket, move result)
+        .SaveDue { revision } => app.drafts.save_due(revision)
+        .Saved { ok } => app.saved(ok)
+        .Write(text) => app.write(text)
+        .RetrySave => if app.busy() || !app.drafts.problem { [] } else { app.drafts.flush() }
         .Branch(value) => {
             if !app.can_choose_location() || !app.branches().contains(value) { return [] }
             app.set_draft(model.conversation.Draft { branch: move value, ..app.draft().to_owned() })
@@ -78,7 +80,7 @@ priv fn App.command(mut app: App, move action: Action) -> Vec<Effect> {
             if !app.can_answer() || !answers.is_empty() && !question.accepts(answers) { return [] }
             app.start(.Answer { question: question.id.clone(), answers }, app.decision_input())
         }
-        other => if app.connected { app.ask(move other) } else { app.command_sample(move other) }
+        .Choose(choice) => if app.connected { app.ask(move choice) } else { app.choose_in_sample(move choice) }
     }
 }
 
@@ -124,15 +126,15 @@ priv fn App.set_draft(mut app: App, move draft: model.conversation.Draft) -> Vec
     effects
 }
 
-/// Commands that change only this window's sample.
-priv fn App.command_sample(mut app: App, move action: Action) -> Vec<Effect> {
-    match move action {
+/// Changes only this window's sample.
+priv fn App.choose_in_sample(mut app: App, move choice: Choice) -> Vec<Effect> {
+    match move choice {
         .NewThread => app.open("", NO_PROJECT)
         .New(name) => {
             if !app.projects.contains(name) { return [] }
             app.open("", name)
         }
-        .ChooseProject(id) => {
+        .Project(id) => {
             let name = if id.is_empty() { NO_PROJECT } else { id.clone() }
             if !app.selected.is_empty() || name == app.project || !(id.is_empty() || app.projects.contains(name)) {
                 return []
@@ -182,7 +184,8 @@ priv fn App.command_sample(mut app: App, move action: Action) -> Vec<Effect> {
             draft.identity.model = move name
             return app.set_draft(move draft)
         }
-        _ => return []
+        // A sample has no workspace to add to, and its sidebar groups itself.
+        .AddProject | .AddAccount | .GroupBy(_) => return []
     }
     [.Changed]
 }

@@ -212,11 +212,11 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
         .Slot(m) => return w.on_slot(move m, mut cmds)
         .New => {
             let _ = w.command(.Dismiss, mut cmds)
-            w.perform(.NewThread, mut cmds)
+            w.perform(.Choose(.NewThread), mut cmds)
             w.focus(mut cmds)
         }
         .Select(id) => {
-            w.perform(.Select(id), mut cmds)
+            w.perform(.Choose(.Select(id)), mut cmds)
             w.focus(mut cmds)
         }
         .Send => {
@@ -242,10 +242,12 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             w.sync(mut cmds)
             w.focus(mut cmds)
         }
-        .Beside(down) => if w.sidebar.beside(down, w.work.app) is .Some(id) { w.perform(.Select(id), mut cmds) }
+        .Beside(down) => if w.sidebar.beside(down, w.work.app) is .Some(id) {
+            w.perform(.Choose(.Select(id)), mut cmds)
+        }
         .Nth(i) => {
             let ids = w.sidebar.threads()
-            if i < ids.len() { w.perform(.Select(ids[i].clone()), mut cmds) }
+            if i < ids.len() { w.perform(.Choose(.Select(ids[i].clone())), mut cmds) }
         }
         .Commands => { let _ = w.command(if w.palette.open { .Dismiss } else { .Open { query: "" } }, mut cmds) }
         .Palette(m) => if w.command(move m, mut cmds) is .Some(i) {
@@ -285,7 +287,7 @@ priv fn Window.on_side(mut w: Window, move m: client.sidebar.Msg, mut cmds: ui.C
     match move out {
         .Do { action, keyboard } => {
             // One that is in front already doesn't come to the front again.
-            let opens = action is .Select(_)
+            let opens = action is .Choose(.Select(_))
             w.work.perform(move action, cmds.now())
             w.leave_keyboard(keyboard, mut cmds)
             if opens && w.work.app.phase() is .Waiting(_) { w.latest(cmds) }

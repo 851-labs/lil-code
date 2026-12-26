@@ -69,11 +69,11 @@ priv fn project_action(
 ) -> Option<model.window.Action> {
     if shown.locked || !(context_choices(app, hidden) is .Some(now) && now == shown) { return .None }
     let sample = shown.project.is_sample()
-    if id == "add" && !sample { return .Some(.AddProject) }
-    if id == "none" { return .Some(.ChooseProject("")) }
+    if id == "add" && !sample { return .Some(.Choose(.AddProject)) }
+    if id == "none" { return .Some(.Choose(.Project(""))) }
     let .Some(project) = folder_of(id) else { return .None }
     if !sample && hidden.contains(project) { return .None }
-    .Some(.ChooseProject(project))
+    .Some(.Choose(.Project(project)))
 }
 /// The hidden projects after a click on "Hide …" or "Show …".
 priv fn toggled_projects(app: model.window.App, id: str, shown: ContextChoices, hidden: Vec<str>) -> Vec<str> {
