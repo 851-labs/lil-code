@@ -1,0 +1,37 @@
+/// Shortcuts drawn as keys.
+namespace miso_ui.caps
+
+pub enum Msg { Next }
+
+pub struct State { at: u64 = 0 }
+
+priv const KEYS: [str; 5] = ["⇧⌘N", "⌘Space", "⌃⌥↑", "⌘K ⌘S", "Esc"]
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let sizes: [(str, kit.Size); 3] = [("Small", .Small), ("Regular", .Regular), ("Large", .Large)]
+    for (name, size) in sizes {
+        let h = size.height()
+        miso_ui.shelf(mut v, name, h, w, p) { mut v =>
+            v.row("keys", ui.Box { h: .Fixed(h), gap: kit.SPACE_L, align: .Center }) { mut v =>
+                for one in KEYS { kit.key_caps(mut v, one, one, kit.KeyCaps { size }, p) }
+            }
+        }
+    }
+    miso_ui.shelf(mut v, "In words", 24.0, w, p) { mut v =>
+        v.row("words", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_S, align: .Center }) { mut v =>
+            miso_ui.say(mut v, "press", "Press", 0.0, kit.Text.Body.font(), p.label)
+            kit.key_caps(mut v, "keys", "⌘W or Esc", kit.KeyCaps { clear: true }, p)
+            miso_ui.say(mut v, "to", "to close, or", 0.0, kit.Text.Body.font(), p.label)
+            kit.key_caps(mut v, "tabs", "⌘1–⌘9", kit.KeyCaps { clear: true }, p)
+            miso_ui.say(mut v, "tab", "for a tab.", 0.0, kit.Text.Body.font(), p.label)
+        }
+    }
+    miso_ui.shelf(mut v, "Any shortcut", 24.0, w, p) { mut v =>
+        v.row("any", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_S, align: .Center }) { mut v =>
+            kit.button(mut v, "next", "Another", kit.Button {}, p, .Next)
+            kit.key_caps(mut v, "keys", KEYS[s.at], kit.KeyCaps {}, p)
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) { match msg { .Next => s.at = (s.at + 1) % KEYS.len } }

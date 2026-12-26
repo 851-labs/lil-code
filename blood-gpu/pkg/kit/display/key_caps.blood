@@ -1,0 +1,111 @@
+/// The keys of a shortcut, each on a cap of its own.
+namespace kit
+
+/// `Clear` caps have no fill, for a menu or a toolbar.
+@derive(Copy) pub struct KeyCaps { pub size: Size = .Regular, pub clear: bool = false }
+
+/// A key, or a word between two shortcuts such as "or".
+@derive(Eq, Show) pub enum KeyPart { Cap(str), Word(str) }
+
+priv const MODIFIERS: [str; 4] = ["⌃", "⌥", "⇧", "⌘"]
+/// Between two shortcuts of a range: "⌘1–⌘9".
+priv const TO: str = "–"
+
+/// Takes "⇧⌘N", "⌘K S" or "⌘1–⌘9" apart. What follows the modifiers up to a space or a dash is one key.
+pub fn key_parts(shortcut: str) -> Vec<KeyPart> {
+    let out: Vec<KeyPart> = []
+    for word in shortcut.split(" ") {
+        if word.is_empty() { continue }
+        if word == "or" || word == "then" {
+            out.push(.Word(word.clone()))
+            continue
+        }
+        let rest = word.clone()
+        while !rest.is_empty() {
+            let at = MODIFIERS.find_index({ m => rest.starts_with(m) })
+            if at is .Some(i) {
+                out.push(.Cap(MODIFIERS[i].clone()))
+                rest = rest[MODIFIERS[i].len()..].clone()
+                continue
+            }
+            // A dash that stands first is a key itself.
+            let end = rest.find_from(TO, std.text.next_grapheme(rest, 0)) ?? rest.len()
+            out.push(.Cap(rest[..end].clone()))
+            rest = rest[end..].clone()
+            if rest.starts_with(TO) {
+                out.push(.Word(TO.clone()))
+                rest = rest[TO.len()..].clone()
+            }
+        }
+    }
+    out
+}
+
+/// "Shift Command N", as VoiceOver says a shortcut.
+pub fn spoken_keys(shortcut: str) -> str {
+    std.text.join([
+        match one { .Cap(key) => key_word(key).clone(), .Word(word) => if word == TO { "to" } else { word.clone() } }
+        for one in key_parts(shortcut)
+    ], " ")
+}
+priv fn key_word(key: str) -> str {
+    for (sign, word) in KEY_WORDS { if sign == key { return word.clone() } }
+    key.clone()
+}
+priv const KEY_WORDS: [(str, str); 22] = [
+    ("⌃", "Control"), ("⌥", "Option"), ("⇧", "Shift"), ("⌘", "Command"), ("↩", "Return"), ("⌤", "Enter"), ("⇥", "Tab")
+    ("⌫", "Delete"), ("⌦", "Forward Delete"), ("Esc", "Escape"), ("⎋", "Escape"), ("↑", "Up Arrow")
+    ("↓", "Down Arrow"), ("←", "Left Arrow"), ("→", "Right Arrow"), ("↖", "Home"), ("↘", "End"), ("⇞", "Page Up")
+    ("⇟", "Page Down"), (",", "Comma"), (".", "Period"), ("-", "Minus")
+]
+
+priv const CAP_GAP: f32 = SPACE_XXS
+/// Between a word and the caps beside it.
+priv const CAP_PAD: f32 = 5.0
+
+priv fn KeyCaps.font(k: KeyCaps) -> ui.Font {
+    let text: Text = match k.size { .Mini | .Small => .Subheadline, .Regular => .Callout, _ => .Body }
+    text.centered(ui.FACE_MEDIUM)
+}
+/// A cap is as wide as it is tall, and wider for a name such as "Space".
+priv fn KeyCaps.cap<Msg>(k: KeyCaps, mut v: ui.View<Msg>, key: str) -> f32 {
+    std.num.max(k.size.height() - 2.0, std.f32.ceil(v.measure_text(key, k.font())) + CAP_PAD * 2.0)
+}
+priv fn KeyCaps.word<Msg>(k: KeyCaps, mut v: ui.View<Msg>, word: str) -> f32 {
+    std.f32.ceil(v.measure_text(word, k.font())) + SPACE_XS * 2.0
+}
+
+/// How wide `key_caps` comes out.
+pub fn key_caps_width<Msg>(mut v: ui.View<Msg>, shortcut: str, k: KeyCaps) -> f32 {
+    let w: f32 = 0.0
+    for one in key_parts(shortcut) {
+        w += CAP_GAP + match one { .Cap(key) => k.cap(mut v, key), .Word(word) => k.word(mut v, word) }
+    }
+    std.num.max(w - CAP_GAP, 0.0)
+}
+
+/// A shortcut such as "⇧⌘N" as keys. VoiceOver says it in words. Beside a control that names its shortcut already,
+/// follow it with `v.decorative()`.
+pub fn key_caps<Msg>(mut v: ui.View<Msg>, key: str, shortcut: str, k: KeyCaps, p: Palette) {
+    let h = k.size.height() - 2.0
+    let words = v.style(ui.Style { font: k.font(), color: .Some(p.secondary) })
+    let face = v.style(ui.Style {
+        radius: RADIUS_SMALL, squircle: true, border_w: 1.0, border: .Some(p.ink(if p.contrast { 0.5 } else { 0.14 }))
+        bg: .Some(if k.clear { ui.Color.clear() } else { p.ink(0.04) })
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(h), gap: CAP_GAP }) { mut v =>
+        v.describe_role(.Label)
+        v.describe_name(spoken_keys(shortcut))
+        let parts = key_parts(shortcut)
+        for i in 0..parts.len() {
+            let (text, w, style) = match parts[i] {
+                .Cap(name) => (name.clone(), k.cap(mut v, name), face)
+                .Word(word) => (word.clone(), k.word(mut v, word), ui.StyleId.none())
+            }
+            v.col_ix(i, ui.Box { w: .Fixed(w), h: .Fill, justify: .Center, style }) { mut v =>
+                v.text_box("t", text, .Fill, .Hug, words)
+            }
+            v.decorative()
+        }
+    }
+}
