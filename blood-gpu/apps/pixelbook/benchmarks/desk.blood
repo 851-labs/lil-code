@@ -97,13 +97,13 @@ priv fn Desk.answer(mut d: Desk, move ask: Ask) -> Option<News>
         .Run(_) if d.unseen => .Some(.Line("Benchmarks need a window."))
         .Run(plan) => {
             if d.suite is .Some(_) { return .None }
-            match move Suite.begin(plan, d.root) {
+            match move (try Suite.begin(plan, d.root)) {
                 .Ok(s) => {
                     d.suite = .Some(move s)
                     d.next = 0
                     .Some(.Began)
                 }
-                .Err(problem) => .Some(d.runs("", problem))
+                .Err(problem) => .Some(d.runs("", problem.line()))
             }
         }
         .Stop => {

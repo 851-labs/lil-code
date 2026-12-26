@@ -288,7 +288,12 @@ priv fn Tools.can_answer(mut k: Tools, native: Option<ui.Native>, choice: u32, p
             "there is no $choice to pick, see the tree"
         } else if n is .Files { save, .. } {
             if !path.starts_with("/") { "a file dialog needs the whole path" }
-            else if !save && !(std.sys.Fs.exists(path) ?? false) { "there is no $path" }
+            else if !save && !(std.sys.Fs.exists(path) ?? {
+                k.fault("nobody can look at $path")
+                return false
+            }) {
+                "there is no $path"
+            }
             else { return true }
         } else { "what is open is no file dialog" }
     }
@@ -587,6 +592,7 @@ priv fn steer<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.
     k.pace(mut w)
     if !k.hot.is_empty() {
         sleep = 50
+        // It is looked for again in the next turn.
         if !k.reload && (std.sys.Fs.exists("${k.hot}/${k.image}.dylib") ?? false) {
             k.reload = true
             let _ = sh.post_event(ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)

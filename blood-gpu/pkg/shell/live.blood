@@ -105,6 +105,7 @@ fn serve(hub: Hub) needs { std.sys.Poll, std.tasks.Tasks, Bell, pty.PtySys, std.
         }
     }
     for r in move all { hub.end(mut queue, move r, .Unknown) }
+    // Every program has ended, and nobody uses it any more.
     std.sys.Poll.close(mut queue) ?? ()
 }
 
@@ -119,6 +120,7 @@ priv fn Hub.answer(h: Hub, mut all: Vec<Running>, move asked: Asked) needs { Bel
             .Err(e) => h.tell(id, .Failed("$e"))
         }
         .Write { id, text } => if place(all, id) is .Some(i) { all[i].typed.push_str(text) }
+        // A program that ended a moment ago has no size, and one that runs keeps the last until the next.
         .Resize { id, size } => if place(all, id) is .Some(i) { all[i].pty.resize(cells(size)) ?? () }
         .Close(id) => if place(all, id) is .Some(i) { all[i].hang_up() }
     }
@@ -201,6 +203,7 @@ priv fn Hub.end(
     h: Hub, mut queue: std.sys.Poller, move r: Running, exit: Exit,
 ) needs { std.sys.Poll, Bell, pty.PtySys, std.os.Libc } {
     let Running { id, pty: p, fd, watched, .. } = move r
+    // Closing the terminal below ends the watch as well.
     if !watched.is_empty() { std.sys.Poll.deregister(mut queue, fd) ?? () }
     let status = pty.Pty.kill_and_close(move p)
     h.tell(id, .Ended(if exit is .Unknown { exit_of(status) } else { exit }))

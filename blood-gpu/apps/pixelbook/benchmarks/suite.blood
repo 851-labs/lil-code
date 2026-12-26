@@ -35,12 +35,21 @@ priv const QUIET_S: f64 = 30.0
 fn Suite.folder(s: Suite) -> str { "${s.root}/${s.run.id}" }
 fn Suite.over(s: Suite) -> bool { s.worker is .None && (s.problem != "" || s.stopping || s.next >= s.jobs.len()) }
 
-/// Prepares a run. Gives what is wrong instead when it can't begin.
-fn Suite.begin(plan: Plan, root: str, version: str = "") -> Result<Suite, str> needs { Mac, std.sys.Fs } {
+/// Why a run can't begin.
+@derive(Copy, Eq, Show) enum NoSuite { NotAPixelbook, NoFolder, NoReport }
+fn NoSuite.line(n: NoSuite) -> str {
+    match n {
+        .NotAPixelbook => "Choose a locally built Pixelbook."
+        .NoFolder => "Could not make a folder for the run."
+        .NoReport => "Could not write to the folder of the run."
+    }
+}
+/// Prepares a run.
+fn Suite.begin(plan: Plan, root: str, version: str = "") -> Suite needs { Mac, std.sys.Fs } fails { NoSuite } {
     let programs: Vec<str> = [program()]
     if plan.against != "" {
         let other = program_at(plan.against)
-        if other == "" || !(std.sys.Fs.exists(other) ?? false) { return .Err("Choose a locally built Pixelbook.") }
+        if other == "" || !(std.sys.Fs.exists(other) ?? fail .NotAPixelbook) { fail .NotAPixelbook }
         programs.push(other)
     }
     let builds = [Build.of(p) for p in programs]
@@ -72,9 +81,9 @@ fn Suite.begin(plan: Plan, root: str, version: str = "") -> Result<Suite, str> n
         version: FORMAT, id, date: now, stamp: date(now), mode: plan.mode.id().clone(), machine: Machine.read(), builds
     }
     let s = Suite { root: root.clone(), run, programs, quick: plan.mode is .Quick, jobs }
-    std.sys.Fs.make_dir_all(s.folder()) ?? return .Err("Could not make a folder for the run.")
-    if !s.run.save(s.folder()) { return .Err("Could not write to the folder of the run.") }
-    .Ok(s)
+    std.sys.Fs.make_dir_all(s.folder()) ?? fail .NoFolder
+    if !s.run.save(s.folder()) { fail .NoReport }
+    s
 }
 
 /// Goes on as far as it can without waiting. Answers whether there is something new to say.
@@ -158,6 +167,7 @@ priv fn Suite.finish(mut s: Suite, w: Worker, status: i64) needs { Mac, std.sys.
     let job = s.jobs[s.next]
     let result = Outcome { scenario: job.scene.id().clone(), kind: job.kind.id().clone() }
     if w.problem != "" { result.failures.push(w.problem.clone()) } else {
+        // Without a text the report says that it isn't complete.
         let text = std.sys.Fs.read_text("${w.folder}/result.json") ?? ""
         let read = try std.json.decode<Outcome>(text)
         if status == 0 && read is .Ok(o) && o.scenario == result.scenario && o.kind == result.kind {

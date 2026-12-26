@@ -68,6 +68,7 @@ priv fn tell_changes(
 priv fn roots(folder: str, project: Option<str>) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = [std.sys.Fs.resolve(folder) ?? folder.clone()]
     for place in [settings.Place.Person, settings.Place.Keys] {
+        // The app's own folder is listened to anyway.
         let real = std.sys.Fs.resolve(path_of(folder, place)) ?? continue
         let up = std.path.parent(real) ?? continue
         if !out.contains(up) { out.push(up.clone()) }

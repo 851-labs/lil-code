@@ -129,6 +129,7 @@ priv fn Client.rejection(c: Client, status: u16, text: str) -> chat.connection.s
     } else {
         .Unreadable
     }
+    // Whatever isn't the envelope isn't shown.
     let p = (std.json.decode<ProblemReply>(text) ?? return other).error
     if !chat.protocol.is_id(p.code) || chat.connection.service.has_control(p.message) { return other }
     if p.message.contains(c.token) || p.code.contains(c.token) { return other }

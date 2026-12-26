@@ -36,6 +36,7 @@ fn recent(root: str) -> Vec<Run> needs { std.sys.Fs } fails { std.sys.IoError } 
     if !std.sys.Fs.exists(root)? { return all }
     let found = std.sys.Fs.list(root)?
     for entry in found {
+        // Another version may have made it, or a crash left it: the others still show.
         let text = std.sys.Fs.read_text("$root/${entry.name}/report.json") ?? continue
         let run = std.json.decode<Run>(text) ?? continue
         if run.version == FORMAT && run.id == entry.name && !run.builds.is_empty() && Mode.named(run.mode) is .Some(_) {

@@ -25,7 +25,7 @@ priv fn check_program(path: str) needs { std.sys.Fs } fails { Failure } {
         let folder = std.sys.Fs.stat(std.path.parent(path) ?? "/")?
         path.starts_with("/") && file.kind is .File && file.mode & 0x49 != 0 && file.mode & 0x12 == 0
             && folder.kind is .Dir && folder.mode & 0x12 == 0
-    } catch { std.sys.IoError { .. } => false }
+    } catch { std.sys.IoError { .. } => fail problem(.Helper) }
     if !safe { fail problem(.Helper) }
 }
 

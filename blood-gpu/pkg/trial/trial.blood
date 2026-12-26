@@ -8,6 +8,7 @@ priv fn value_of(args: [str], option: str) -> str {
 /// The real path of the folder that follows this option. Without one, or if it isn't there, it is empty.
 pub fn folder_of(args: [str], option: str) -> str needs { std.sys.Fs } {
     let path = value_of(args, option)
+    // An empty one is refused as a folder that isn't there.
     if path.is_empty() { path } else { std.sys.Fs.resolve(path) ?? "" }
 }
 pub extern service Users {
@@ -19,6 +20,7 @@ priv const LONGEST: u64 = 4096
 fn real_path(bytes: buf<u8>, len: u64) -> Option<str> needs { std.sys.Fs } {
     if len == 0 || len > LONGEST { return .None }
     let path = std.text.from_utf8_lossy(std.buf.slice<u8>(bytes, 0, len))
+    // The guard refuses everything then.
     .Some(std.sys.Fs.resolve(path) ?? return .None)
 }
 /// What trials stay away from, and where they have to be, all by real paths.

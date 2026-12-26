@@ -76,10 +76,11 @@ pub fn chat.connection.link.Snapshot.show(
     }
     // Never turn the draft of a missing conversation into a new prompt.
     if scope.selected is .Some(open) && s.threads.find_index({ r => r.id == open }) is .None {
+        let row = chat.window.workspace.ConversationRow {
+            id: open.clone(), title: "Saved conversation", model: "Default"
+        }
         // The front is always there.
-        s.threads.insert(
-            0, chat.window.workspace.ConversationRow { id: open.clone(), title: "Saved conversation", model: "Default" }
-        ) ?? ()
+        s.threads.insert(0, row) ?? ()
     }
     w.permit(mut s, scope, now)
     s

@@ -25,6 +25,25 @@ namespace chat.conversation
 /// The files a message has after an offer, and why some of it was left out. Empty if nothing was.
 pub struct Accepted { pub files: Vec<Attachment>, pub problem: str }
 
+/// Why something offered isn't in the message.
+@derive(Eq, Show) enum LeftOut {
+    Folder, Unsupported(str), TooLarge(str), Unreadable(str), TooMany, BadName, SameName(str), LongText(str)
+    LongTogether
+}
+priv fn LeftOut.line(l: LeftOut) -> str {
+    match l {
+        .Folder => "Folders can’t be attached"
+        .Unsupported(name) => "“$name” isn’t an image or a text file"
+        .TooLarge(name) => "“$name” is too large"
+        .Unreadable(name) => "${if name.is_empty() { "The image" } else { "“$name”" }} couldn’t be read"
+        .TooMany => "A message can have up to $MOST_ATTACHMENTS files"
+        .BadName => "A file has a name that can’t be sent"
+        .SameName(name) => "“$name” is already attached"
+        .LongText(name) => "“$name” is larger than 64 KB"
+        .LongTogether => "Text files can’t be larger than 128 KB together"
+    }
+}
+
 priv const MOST_ATTACHMENTS: u64 = 4
 priv const MOST_TEXT: u64 = 64 * 1024
 priv const MOST_TEXT_TOGETHER: u64 = 128 * 1024
@@ -36,9 +55,9 @@ pub fn accept(files: Vec<Attachment>, move offered: Vec<Offered>) -> Accepted {
     let problems: Vec<str> = []
     if offered.is_empty() { problems.push("The clipboard has no text, image or file to paste") }
     for o in offered {
-        match take(all, o) {
-            .Ok(file) => all.push(move file)
-            .Err(problem) => problems.push(move problem)
+        match try take(all, o) {
+            .Ok(file) => all.push(file.clone())
+            .Err(why) => problems.push(why.line())
         }
     }
     let problem = match problems.len() {
@@ -49,28 +68,25 @@ pub fn accept(files: Vec<Attachment>, move offered: Vec<Offered>) -> Accepted {
     Accepted { files: move all, problem }
 }
 
-priv fn take(files: Vec<Attachment>, o: Offered) -> Result<Attachment, str> {
+priv fn take(files: Vec<Attachment>, o: Offered) -> Attachment fails { LeftOut } {
     let file = match o {
-        .Folder => return .Err("Folders can’t be attached")
-        .Unsupported(name) => return .Err("“$name” isn’t an image or a text file")
-        .TooLarge(name) => return .Err("“$name” is too large")
-        .Unreadable(name) => {
-            let what = if name.is_empty() { "The image" } else { "“$name”" }
-            return .Err("$what couldn’t be read")
-        }
+        .Folder => fail .Folder
+        .Unsupported(name) => fail .Unsupported(name.clone())
+        .TooLarge(name) => fail .TooLarge(name.clone())
+        .Unreadable(name) => fail .Unreadable(name.clone())
         .File(file) => file.clone()
     }
-    if files.len() >= MOST_ATTACHMENTS { return .Err("A message can have up to $MOST_ATTACHMENTS files") }
+    if files.len() >= MOST_ATTACHMENTS { fail .TooMany }
     if file.name.is_empty() { file.name = pasted_name(files) }
-    if !is_plain_name(file.name) { return .Err("A file has a name that can’t be sent") }
-    if files.any({ f => f.name == file.name }) { return .Err("“${file.name}” is already attached") }
+    if !is_plain_name(file.name) { fail .BadName }
+    if files.any({ f => f.name == file.name }) { fail .SameName(file.name.clone()) }
     if file.kind == AttachmentKind.Text {
-        if file.bytes > MOST_TEXT { return .Err("“${file.name}” is larger than 64 KB") }
+        if file.bytes > MOST_TEXT { fail .LongText(file.name.clone()) }
         let together = file.bytes
         for f in files { if f.kind == AttachmentKind.Text { together += f.bytes } }
-        if together > MOST_TEXT_TOGETHER { return .Err("Text files can’t be larger than 128 KB together") }
+        if together > MOST_TEXT_TOGETHER { fail .LongTogether }
     }
-    .Ok(move file)
+    file
 }
 
 /// A picture from the clipboard has no name of its own.

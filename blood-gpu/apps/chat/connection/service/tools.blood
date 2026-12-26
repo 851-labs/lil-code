@@ -51,6 +51,7 @@ pub fn is_native_tool(path: str) -> bool needs { std.sys.Fs } {
         let start = try std.sys.Fs.read_exact_at(fd, 0, if file.len < HEADER_BYTES { file.len } else { HEADER_BYTES })
         std.sys.Fs.close(move fd)?
         start is .Ok(bytes) && is_arm64(bytes)
+    // One that can't be looked at can't be run either.
     } catch { std.sys.IoError { .. } => false }
 }
 
