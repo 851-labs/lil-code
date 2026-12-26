@@ -1,0 +1,14 @@
+/// That nothing in a window of controls is left with an SF Symbol.
+namespace interface_icons.interface_icons_tests
+
+test "the symbols that the kit itself draws, and those of an editor's window, have an icon" {
+    let all: Vec<kit.Symbol> = [
+        .ArrowDown, .ArrowUp, .Checkmark, .ChevronBackward, .ChevronDown, .ChevronForward, .ChevronRight
+        .ChevronUpChevronDown, .Command, .Cpu, .Doc, .DocText, .Ellipsis, .ExclamationmarkTriangle
+        .ExclamationmarkTriangleFill, .Folder, .FolderBadgePlus, .InfoCircle, .InfoCircleFill, .Link, .Lock
+        .Magnifyingglass, .Minus, .Photo, .Plus, .QuestionmarkBubble, .SidebarLeft, .SidebarRight, .Textformat, .Xmark
+        .XmarkCircleFill, .CheckmarkCircleFill
+    ]
+    for one in all { assert interface_icons.covers(one.name().clone()) }
+    assert !interface_icons.covers("hand.raised")
+}

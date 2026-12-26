@@ -228,7 +228,8 @@ pub fn draw_hand<M>(
             }
         }
         if icon > 0.0 {
-            kit.symbol_at(mut v, "symbol", symbol, kit.SPACE_S + icon / 2.0 - 2.0, kit.BODY, 0u8, p.secondary)
+            let look = kit.IconLook { x: kit.SPACE_S + icon / 2.0 - 2.0, ink: p.secondary }
+            kit.icon_at(mut v, "symbol", symbol, look, p)
         }
     }
     v.end(move sky)

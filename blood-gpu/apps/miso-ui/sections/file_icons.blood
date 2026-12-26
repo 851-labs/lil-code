@@ -1,0 +1,72 @@
+/// The icon of every kind of file, in both looks.
+namespace miso_ui.icons
+
+pub enum Msg { Nothing }
+pub struct State {}
+
+/// Names that say more than their ending does, or that only our own projects have.
+priv const SAMPLES: [str; 12] = [
+    "tree.blood", "shaders.metal", "package.json", "list.test.ts", "list.ts", "README.md", "AGENTS.md", "Cargo.lock"
+    "LICENSE", ".gitignore", "gradlew", "unknown.xyz"
+]
+priv const CELL_W: f32 = 118.0
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = miso_ui.shelf_width(w)
+    miso_ui.shelf(mut v, "All", 26.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: room, h: 26.0, gap: 8.0 }
+        for icon in file_icons.Icon.values() {
+            f.slot(mut v, CELL_W) { mut v => cell(mut v, icon, p) }
+        }
+    }
+    miso_ui.shelf(mut v, "By name", 26.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: room, h: 26.0, gap: 8.0 }
+        for name in SAMPLES { f.slot(mut v, CELL_W) { mut v => row(mut v, name, false, p) } }
+    }
+    // The color of the words, or some of them would be lost on the blue.
+    miso_ui.shelf(mut v, "Selected", 26.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: room, h: 26.0, gap: 8.0 }
+        for name in SAMPLES { f.slot(mut v, CELL_W) { mut v => row(mut v, name, true, p) } }
+    }
+    miso_ui.shelf(mut v, "Sizes", 60.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: room, h: 60.0, gap: 10.0 }
+        for pt in [13.0f32, 19.5, 26.0, 39.0] {
+            for icon in [file_icons.Icon.Blood, .Metal, .Python, .Folder] {
+                let side = pt * 16.0 / 13.0
+                f.slot(mut v, side) { mut v =>
+                    // Larger than the kit draws it beside words.
+                    let name = icon.symbol(.Plain).name().clone()
+                    v.system_symbol("icon", name, side, pt, ui.SYMBOL_REGULAR, .Color { color: p.label })
+                }
+            }
+        }
+    }
+}
+/// The icon in its colors, in one color, and what it is called.
+priv fn cell(mut v: ui.View<Msg>, icon: file_icons.Icon, p: kit.Palette) {
+    v.stack("cell", ui.Box { w: .Fixed(CELL_W), h: .Fixed(26.0) }) { mut v =>
+        let name = icon.name()
+        v.describe_role(.Label)
+        v.describe_name(name)
+        let font = p.font(.Subheadline)
+        let words = kit.shorten(mut v, name, font, CELL_W - 46.0, .End)
+        let line = p.line(.Subheadline)
+        let at = ui.Rect.new(46.0, (26.0 - line) / 2.0, CELL_W - 46.0, line + 4.0)
+        kit.place_text(mut v, "name", words, at, font, p.secondary)
+        kit.icon_at(mut v, "colored", icon.symbol(.Colored), kit.IconLook { x: 10.0, ink: p.secondary }, p)
+        kit.icon_at(mut v, "plain", icon.symbol(.Plain), kit.IconLook { x: 32.0, ink: p.label }, p)
+    }
+}
+priv fn row(mut v: ui.View<Msg>, name: str, chosen: bool, p: kit.Palette) {
+    let look = ui.Style { radius: p.m.radii.row, bg: if chosen { .Some(p.accent) } else { .None } }
+    v.stack("row", ui.Box { w: .Fixed(CELL_W), h: .Fixed(26.0), style: v.style(look) }) { mut v =>
+        let ink = if chosen { p.on_accent } else { p.label }
+        let line = p.line(.Body)
+        let at = ui.Rect.new(26.0, (26.0 - line) / 2.0, CELL_W - 26.0, line + 4.0)
+        kit.place_text(mut v, "name", name, at, p.font(.Body), ink)
+        let icon = kit.IconLook { x: 13.0, ink, plain: chosen }
+        kit.icon_at(mut v, "icon", file_icons.symbol(name, .File, .Colored), icon, p)
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {}

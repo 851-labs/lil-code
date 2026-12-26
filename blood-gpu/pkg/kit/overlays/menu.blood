@@ -129,10 +129,10 @@ priv fn menu_face<Msg>(mut v: ui.View<Msg>, r: MenuRow, w: f32, lit: bool, p: Pa
     let x = MENU_INSET + 10.0
     if !r.symbol.is_none() {
         ornament(mut v, "symbol", ui.Rect.new(x - 1.0, level - 10.0, 20.0, 20.0), ui.Style {}) { mut v =>
-            v.system_symbol(
-                "image", r.symbol.name(), 20.0, 13.0, 0u8,
-                .Color { color: if r.bright && !lit { p.label } else { mark } }
-            )
+            let ink = if r.bright && !lit { p.label } else { mark }
+            if r.symbol is .Colored { .. } {
+                icon_at(mut v, "image", r.symbol, IconLook { x: 10.0, ink, plain: lit }, p)
+            } else { v.system_symbol("image", r.symbol.name(), 20.0, 13.0, 0u8, .Color { color: ink }) }
         }
     }
     let start = if r.symbol.is_none() { x } else { x + 25.0 }

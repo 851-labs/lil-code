@@ -5,27 +5,35 @@ namespace ui.outlines_tests
 priv const PROGRAM: str = "#import <AppKit/AppKit.h>
 #include \"pkg/ui/mac/outlines_mac.inc\"
 static const float squares[] = { 10,-90, 90,-90, 90,-10, 10,-10, 30,-70, 70,-70, 70,-30, 30,-30 };
+static const float grid[] = { 0,0, 16,0, 16,16, 0,16, 4,4, 12,4, 12,12, 4,12, 0,0, 8,0, 8,2, 0,2 };
 static const UiOutline outlines[] = {
-    { \"test.solid\", { 0, -100, 100, 100 }, 0, false, \"MLLLZMLLLZ\", squares, NULL },
-    { \"test.ring\", { 0, -100, 100, 100 }, 0, true, \"MLLLZMLLLZ\", squares, NULL },
+    { \"test.solid\", { 0, -100, 100, 100 }, 0, false, \"MLLLZMLLLZ\", squares, NULL, NULL },
+    { \"test.ring\", { 0, -100, 100, 100 }, 0, true, \"MLLLZMLLLZ\", squares, NULL, NULL },
+    { \"test.layers\", { 0, 0, 16, 16 }, 0, false, \"MLLLZMLLLZ|MLLLZ\", grid, NULL,
+      (const uint8_t[]){ 40 | UI_OUTLINE_EVEN_ODD, 100 } },
 };
 static int alpha(const char *name, uint8_t weight, int x, int y) {
     static uint8_t px[128 * 128 * 4];
     memset(px, 0, sizeof px);
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     CGContextRef ctx = CGBitmapContextCreate(px, 128, 128, 8, 512, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-    draw_outline(ctx, outline_named((const uint8_t *)name, strlen(name)), weight, 78.0, 128, 128, 128, 128);
+    draw_outline(ctx, outline_named((const uint8_t *)name, strlen(name)), weight, name[5] == 'l' ? 104.0 : 78.0, 128, 128, 128, 128);
     CGContextRelease(ctx);
     CGColorSpaceRelease(space);
     return px[(y * 128 + x) * 4 + 3];
 }
 int main(void) { @autoreleasepool {
     if (outline_named((const uint8_t *)\"test.ring\", 9)) return 1;
-    ui_add_outlines(outlines, 2);
+    ui_add_outlines(outlines, 3);
     if (outline_named((const uint8_t *)\"test.rin\", 8)) return 2;
     if (alpha(\"test.solid\", 0, 64, 64) != 255 || alpha(\"test.solid\", 0, 32, 64) != 255) return 3;
     if (alpha(\"test.ring\", 0, 64, 64) != 0 || alpha(\"test.ring\", 5, 32, 64) != 255) return 4;
     if (alpha(\"test.ring\", 0, 8, 8) != 0) return 5;
+    // 104 pixels to a point size make 8 to a unit, and the grid fills the bitmap.
+    if (alpha(\"test.layers\", 5, 24, 64) != 102 || alpha(\"test.layers\", 0, 64, 64) != 0) return 7;
+    if (alpha(\"test.layers\", 0, 8, 8) != 255 || alpha(\"test.layers\", 0, 8, 15) != 255) return 8;
+    if (alpha(\"test.layers\", 0, 8, 16) != 102 || alpha(\"test.layers\", 0, 63, 8) != 255) return 9;
+    if (alpha(\"test.layers\", 0, 64, 8) != 102) return 10;
     NSImage *image = ui_outline_image(@\"test.ring\", 13.0);
     return image.template && image.size.width == 17.0 && !ui_outline_image(@\"gear\", 13.0) ? 0 : 6;
 } }

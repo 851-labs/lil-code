@@ -375,6 +375,14 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            group: "Content", id: "file-icons", title: "File Icons", symbol: .Doc
+            note: "One for each kind of file, by its name: in colors, and in the color of the words."
+            words: "folder tree explorer language pierre"
+            draw: { l, w, p, mut v =>
+                v.scope("file-icons", LiveMsg.Icons) { mut v => icons.draw(l.icons, w, p, mut v) }
+            }
+        }
+        Section {
             group: "Content", id: "viewer", title: "Zoom and Pan", symbol: .PlusMagnifyingglass
             note: "Drag to move, pinch or Command-scroll to zoom, and double-click for the actual size and back."
             words: "image viewer picture canvas map pinch"
@@ -560,6 +568,7 @@ struct Live {
     trees: trees.State = trees.start()
     tables: tables.State = tables.start()
     symbols: symbols.State = symbols.State {}
+    icons: icons.State = icons.State {}
     images: images.State = images.State {}
     skeletons: skeletons.State = skeletons.State {}
     diff: diff.State = diff.start()
@@ -625,6 +634,7 @@ enum LiveMsg {
     Trees(trees.Msg)
     Tables(tables.Msg)
     Symbols(symbols.Msg)
+    Icons(icons.Msg)
     Images(images.Msg)
     Skeletons(skeletons.Msg)
     Diff(diff.Msg)
@@ -714,6 +724,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Trees(m) => cmds.scope(LiveMsg.Trees) { mut c => trees.on(mut l.trees, move m, mut c) }
         .Tables(m) => cmds.scope(LiveMsg.Tables) { mut c => tables.on(mut l.tables, move m, mut c) }
         .Symbols(m) => cmds.scope(LiveMsg.Symbols) { mut c => symbols.on(mut l.symbols, move m, mut c) }
+        .Icons(m) => cmds.scope(LiveMsg.Icons) { mut c => icons.on(mut l.icons, move m, mut c) }
         .Images(m) => cmds.scope(LiveMsg.Images) { mut c => images.on(mut l.images, move m, mut c) }
         .Skeletons(m) => cmds.scope(LiveMsg.Skeletons) { mut c => skeletons.on(mut l.skeletons, move m, mut c) }
         .Diff(m) => cmds.scope(LiveMsg.Diff) { mut c => diff.on(mut l.diff, move m, mut c) }

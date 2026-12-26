@@ -1,0 +1,221 @@
+/// Made by scripts/icons.py from Pierre's vscode-icons 0.0.14. Don't edit it.
+namespace file_icons
+
+@derive(Copy, Eq, Show, std.Variants)
+pub enum Icon {
+    File, FileText, Image, Folder, FolderOpen, Javascript, Typescript, JavascriptTest, TypescriptTest, Css, Html,
+    Markdown, Swift, Rust, Go, C, Cpp, Csharp, Objc, Python, Ruby, FileSymlink, Server, FileTable, FileZip, Font,
+    Bash, Svg, Braces, Git, Mcp, Nuxt, Astro, Bootstrap, React, Svelte, Vue, Elixir, Graphql, Kotlin, Sass, Terraform,
+    Wasm, Yml, Zig, Agents, Drizzle, Mise, Prisma, PrismaLegacy, Vercel, Npm, Pnpm, Eslint, Prettier, Stylelint, Vite,
+    Vitest, Svgo, Babel, Docker, Tailwind, Nextjs, Webpack, Rolldown, Postcss, Biome, Bun, Oxc, Browserslist, Claude,
+    Vscode, Blood, Metal, Lock
+}
+
+/// What an icon is called, its color, and that of its other layer if it has two.
+struct Facts { name: str, ink: kit.Shades, under: Option<kit.Shades> = .None }
+fn Icon.facts(i: Icon) -> Facts {
+    match i {
+        .File => Facts { name: "file", ink: kit.Shades { light: 0x6c6c71, dark: 0xadadb1 } }
+        .FileText => Facts { name: "file-text", ink: kit.Shades { light: 0x6c6c71, dark: 0xadadb1 } }
+        .Image => Facts { name: "image", ink: kit.Shades { light: 0x6c6c71, dark: 0xadadb1 } }
+        .Folder => Facts { name: "folder", ink: kit.Shades { light: 0x6c6c71, dark: 0xadadb1 } }
+        .FolderOpen => Facts { name: "folder-open", ink: kit.Shades { light: 0x6c6c71, dark: 0xadadb1 } }
+        .Javascript => Facts { name: "javascript", ink: kit.Shades { light: 0xd5a910, dark: 0xffd452 } }
+        .Typescript => Facts { name: "typescript", ink: kit.Shades { light: 0x1a85d4, dark: 0x69b1ff } }
+        .JavascriptTest => Facts { name: "javascript-test", ink: kit.Shades { light: 0xd52c36, dark: 0xff6762 } }
+        .TypescriptTest => Facts { name: "typescript-test", ink: kit.Shades { light: 0xd52c36, dark: 0xff6762 } }
+        .Css => Facts { name: "css", ink: kit.Shades { light: 0x693acf, dark: 0x9d6afb } }
+        .Html => Facts { name: "html", ink: kit.Shades { light: 0xd47628, dark: 0xffa359 } }
+        .Markdown => Facts { name: "markdown", ink: kit.Shades { light: 0x6c6c71, dark: 0xadadb1 } }
+        .Swift => Facts { name: "swift", ink: kit.Shades { light: 0xd47628, dark: 0xffa359 } }
+        .Rust => Facts { name: "rust", ink: kit.Shades { light: 0xd47628, dark: 0xffa359 } }
+        .Go => Facts { name: "go", ink: kit.Shades { light: 0x1ca1c7, dark: 0x68cdf2 } }
+        .C => Facts { name: "c", ink: kit.Shades { light: 0x1a85d4, dark: 0x69b1ff } }
+        .Cpp => Facts { name: "cpp", ink: kit.Shades { light: 0x1a85d4, dark: 0x69b1ff } }
+        .Csharp => Facts { name: "csharp", ink: kit.Shades { light: 0xa631be, dark: 0xd568ea } }
+        .Objc => Facts { name: "objc", ink: kit.Shades { light: 0xd5512f, dark: 0xff8c5b } }
+        .Python => Facts {
+            name: "python", ink: kit.Shades { light: 0x1a85d4, dark: 0x69b1ff }
+            under: .Some(kit.Shades { light: 0xd5a910, dark: 0xffd452 })
+        }
+        .Ruby => Facts { name: "ruby", ink: kit.Shades { light: 0xd52c36, dark: 0xff6762 } }
+        .FileSymlink => Facts { name: "file-symlink", ink: kit.Shades { light: 0x6c6c71, dark: 0xadadb1 } }
+        .Server => Facts { name: "server", ink: kit.Shades { light: 0x6c6c71, dark: 0xadadb1 } }
+        .FileTable => Facts { name: "file-table", ink: kit.Shades { light: 0x6c6c71, dark: 0xadadb1 } }
+        .FileZip => Facts { name: "file-zip", ink: kit.Shades { light: 0x6c6c71, dark: 0xadadb1 } }
+        .Font => Facts { name: "font", ink: kit.Shades { light: 0x6c6c71, dark: 0xadadb1 } }
+        .Bash => Facts { name: "bash", ink: kit.Shades { light: 0x84848a, dark: 0xadadb1 } }
+        .Svg => Facts { name: "svg", ink: kit.Shades { light: 0xd47628, dark: 0xffa359 } }
+        .Braces => Facts { name: "braces", ink: kit.Shades { light: 0x6c6c71, dark: 0xadadb1 } }
+        .Git => Facts { name: "git", ink: kit.Shades { light: 0xd5512f, dark: 0xff8c5b } }
+        .Mcp => Facts { name: "mcp", ink: kit.Shades { light: 0x17a5af, dark: 0x64d1db } }
+        .Nuxt => Facts { name: "nuxt", ink: kit.Shades { light: 0x199f43, dark: 0x5ecc71 } }
+        .Astro => Facts {
+            name: "astro", ink: kit.Shades { light: 0xa631be, dark: 0xd568ea }
+            under: .Some(kit.Shades { light: 0xd32a61, dark: 0xff678d })
+        }
+        .Bootstrap => Facts { name: "bootstrap", ink: kit.Shades { light: 0x693acf, dark: 0x9d6afb } }
+        .React => Facts { name: "react", ink: kit.Shades { light: 0x1ca1c7, dark: 0x68cdf2 } }
+        .Svelte => Facts { name: "svelte", ink: kit.Shades { light: 0xd52c36, dark: 0xff6762 } }
+        .Vue => Facts { name: "vue", ink: kit.Shades { light: 0x199f43, dark: 0x5ecc71 } }
+        .Elixir => Facts { name: "elixir", ink: kit.Shades { light: 0xa631be, dark: 0xd568ea } }
+        .Graphql => Facts { name: "graphql", ink: kit.Shades { light: 0xd32a61, dark: 0xff678d } }
+        .Kotlin => Facts { name: "kotlin", ink: kit.Shades { light: 0xd32a61, dark: 0xff678d } }
+        .Sass => Facts { name: "sass", ink: kit.Shades { light: 0xd32a61, dark: 0xff678d } }
+        .Terraform => Facts { name: "terraform", ink: kit.Shades { light: 0x693acf, dark: 0x9d6afb } }
+        .Wasm => Facts { name: "wasm", ink: kit.Shades { light: 0x693acf, dark: 0x9d6afb } }
+        .Yml => Facts { name: "yml", ink: kit.Shades { light: 0xd52c36, dark: 0xff6762 } }
+        .Zig => Facts { name: "zig", ink: kit.Shades { light: 0xd47628, dark: 0xffa359 } }
+        .Agents => Facts { name: "agents", ink: kit.Shades { light: 0x84848a, dark: 0xadadb1 } }
+        .Drizzle => Facts { name: "drizzle", ink: kit.Shades { light: 0x199f43, dark: 0x5ecc71 } }
+        .Mise => Facts { name: "mise", ink: kit.Shades { light: 0xa631be, dark: 0xd568ea } }
+        .Prisma => Facts { name: "prisma", ink: kit.Shades { light: 0x1ca1c7, dark: 0x68cdf2 } }
+        .PrismaLegacy => Facts { name: "prisma-legacy", ink: kit.Shades { light: 0x693acf, dark: 0x9d6afb } }
+        .Vercel => Facts { name: "vercel", ink: kit.Shades { light: 0x000000, dark: 0xffffff } }
+        .Npm => Facts { name: "npm", ink: kit.Shades { light: 0xd52c36, dark: 0xff6762 } }
+        .Pnpm => Facts { name: "pnpm", ink: kit.Shades { light: 0xd47628, dark: 0xffa359 } }
+        .Eslint => Facts { name: "eslint", ink: kit.Shades { light: 0x693acf, dark: 0x9d6afb } }
+        .Prettier => Facts { name: "prettier", ink: kit.Shades { light: 0x17a5af, dark: 0x64d1db } }
+        .Stylelint => Facts { name: "stylelint", ink: kit.Shades { light: 0x6c6c71, dark: 0xadadb1 } }
+        .Vite => Facts { name: "vite", ink: kit.Shades { light: 0xa631be, dark: 0xd568ea } }
+        .Vitest => Facts { name: "vitest", ink: kit.Shades { light: 0x199f43, dark: 0x5ecc71 } }
+        .Svgo => Facts { name: "svgo", ink: kit.Shades { light: 0x199f43, dark: 0x5ecc71 } }
+        .Babel => Facts { name: "babel", ink: kit.Shades { light: 0xd5a910, dark: 0xffd452 } }
+        .Docker => Facts { name: "docker", ink: kit.Shades { light: 0x1a85d4, dark: 0x69b1ff } }
+        .Tailwind => Facts { name: "tailwind", ink: kit.Shades { light: 0x1ca1c7, dark: 0x68cdf2 } }
+        .Nextjs => Facts { name: "nextjs", ink: kit.Shades { light: 0x6c6c71, dark: 0xadadb1 } }
+        .Webpack => Facts {
+            name: "webpack", ink: kit.Shades { light: 0x1a85d4, dark: 0x69b1ff }
+            under: .Some(kit.Shades { light: 0x1ca1c7, dark: 0x68cdf2 })
+        }
+        .Rolldown => Facts { name: "rolldown", ink: kit.Shades { light: 0xd5512f, dark: 0xff8c5b } }
+        .Postcss => Facts { name: "postcss", ink: kit.Shades { light: 0xd52c36, dark: 0xff6762 } }
+        .Biome => Facts { name: "biome", ink: kit.Shades { light: 0x1a85d4, dark: 0x69b1ff } }
+        .Bun => Facts { name: "bun", ink: kit.Shades { light: 0x956b4f, dark: 0xc3987b } }
+        .Oxc => Facts { name: "oxc", ink: kit.Shades { light: 0x1ca1c7, dark: 0x68cdf2 } }
+        .Browserslist => Facts { name: "browserslist", ink: kit.Shades { light: 0xd5a910, dark: 0xffd452 } }
+        .Claude => Facts { name: "claude", ink: kit.Shades { light: 0xd47628, dark: 0xffa359 } }
+        .Vscode => Facts { name: "vscode", ink: kit.Shades { light: 0x1a85d4, dark: 0x69b1ff } }
+        .Blood => Facts { name: "blood", ink: kit.Shades { light: 0xd52c36, dark: 0xff6762 } }
+        .Metal => Facts { name: "metal", ink: kit.Shades { light: 0x1ca1c7, dark: 0x68cdf2 } }
+        .Lock => Facts { name: "lock", ink: kit.Shades { light: 0x84848a, dark: 0xadadb1 } }
+    }
+}
+
+/// The icon for a whole name, in lowercase.
+fn by_name(low: str) -> Option<Icon> {
+    match low {
+        "license" | "licence" | "copying" | "notice" | "authors" | "contributors" | "changelog"
+        | "license.txt" | "license.md" | "license-mit" | "license-apache" => .Some(.FileText)
+        "go.sum" | "package.resolved" => .Some(.Lock)
+        "b" | "configure" | "gradlew" | "mvnw" | "makefile" | "justfile" | "pre-commit" | "pre-push"
+        | "commit-msg" | ".profile" | ".envrc" | ".bash_logout" | ".bash_aliases" | ".zlogin"
+        | ".bashrc" | ".bash_profile" | ".zshrc" | ".zshenv" | ".zprofile" => .Some(.Bash)
+        ".git-blame-ignore-revs" | ".gitconfig" | ".gitignore" | ".gitattributes" | ".gitmodules"
+        | ".gitkeep" => .Some(.Git)
+        "gemfile" | "rakefile" => .Some(.Ruby)
+        "nuxt.config.js" | "nuxt.config.ts" | "nuxt.config.mjs" | "nuxt.config.mts" => .Some(.Nuxt)
+        "bootstrap.min.css" | "bootstrap.css" | "bootstrap.min.js" | "bootstrap.js"
+        | "bootstrap.bundle.min.js" | "bootstrap.bundle.js" => .Some(.Bootstrap)
+        "mix.lock" => .Some(.Elixir)
+        ".terraform.lock.hcl" => .Some(.Terraform)
+        "agents.md" | "agents.override.md" => .Some(.Agents)
+        "drizzle.config.ts" | "drizzle.config.js" => .Some(.Drizzle)
+        "mise.toml" | ".mise.toml" | "mise.local.toml" | ".mise.local.toml" | "mise.lock"
+        | "mise.local.lock" => .Some(.Mise)
+        "prisma.config.ts" | "prisma.config.js" | "prisma.config.mts" | "prisma.config.mjs"
+        | "prisma.config.cts" | "prisma.config.cjs" => .Some(.Prisma)
+        "vercel.json" | "vercel.ts" | "vercel.toml" | ".vercelignore" => .Some(.Vercel)
+        "package.json" | "package-lock.json" | ".npmrc" | ".npmignore" => .Some(.Npm)
+        "pnpm-lock.yaml" | "pnpm-lock.yml" | "pnpm-workspace.yaml" | "pnpm-workspace.yml"
+        | "pnpmfile.js" | "pnpmfile.cjs" => .Some(.Pnpm)
+        ".eslintrc" | ".eslintrc.json" | ".eslintrc.yml" | ".eslintrc.yaml" | ".eslintrc.js"
+        | ".eslintrc.cjs" | "eslint.config.js" | "eslint.config.mjs" | "eslint.config.cjs"
+        | "eslint.config.ts" | "eslint.config.mts" | ".eslintignore" => .Some(.Eslint)
+        ".prettierrc" | ".prettierrc.json" | ".prettierrc.yml" | ".prettierrc.yaml"
+        | ".prettierrc.js" | ".prettierrc.cjs" | ".prettierrc.mjs" | ".prettierrc.toml"
+        | "prettier.config.js" | "prettier.config.cjs" | "prettier.config.mjs" | ".prettierignore" => .Some(.Prettier)
+        ".stylelintrc" | ".stylelintrc.json" | ".stylelintrc.yml" | ".stylelintrc.yaml"
+        | ".stylelintrc.js" | ".stylelintrc.cjs" | ".stylelintrc.mjs" | "stylelint.config.js"
+        | "stylelint.config.cjs" | "stylelint.config.mjs" | ".stylelintignore" => .Some(.Stylelint)
+        "vite.config.js" | "vite.config.ts" | "vite.config.mjs" | "vite.config.mts" => .Some(.Vite)
+        "vitest.config.js" | "vitest.config.ts" | "vitest.config.mjs" | "vitest.config.mts"
+        | "vitest.config.cjs" | "vitest.config.cts" | "vitest.workspace.js" | "vitest.workspace.ts"
+        | "vitest.workspace.mjs" | "vitest.workspace.mts" => .Some(.Vitest)
+        "svgo.config.js" | "svgo.config.mjs" | "svgo.config.cjs" | "svgo.config.ts" => .Some(.Svgo)
+        ".babelrc" | ".babelrc.json" | "babel.config.js" | "babel.config.json" | "babel.config.cjs"
+        | "babel.config.mjs" => .Some(.Babel)
+        "dockerfile" | ".dockerignore" | "docker-compose.yml" | "docker-compose.yaml"
+        | "docker-compose.override.yml" | "compose.yml" | "compose.yaml" => .Some(.Docker)
+        "tailwind.config.js" | "tailwind.config.ts" | "tailwind.config.mjs"
+        | "tailwind.config.cjs" => .Some(.Tailwind)
+        "next.config.js" | "next.config.ts" | "next.config.mjs" | "next.config.mts" => .Some(.Nextjs)
+        "webpack.config.js" | "webpack.config.ts" | "webpack.config.mjs" | "webpack.config.cjs"
+        | "webpack.config.babel.js" => .Some(.Webpack)
+        "rolldown.config.js" | "rolldown.config.ts" | "rolldown.config.mjs"
+        | "rolldown.config.mts" | "rolldown.config.cjs" | "rolldown.config.cts" => .Some(.Rolldown)
+        "postcss.config.js" | "postcss.config.cjs" | "postcss.config.mjs" | "postcss.config.ts"
+        | ".postcssrc" | ".postcssrc.json" | ".postcssrc.yml" | ".postcssrc.yaml" => .Some(.Postcss)
+        "biome.json" | "biome.jsonc" => .Some(.Biome)
+        "bunfig.toml" | "bun.lockb" | "bun.lock" => .Some(.Bun)
+        ".oxlintrc.json" | ".oxlintrc.jsonc" | "oxlint.config.ts" | "oxlint.config.mts"
+        | ".oxfmtrc.json" | ".oxfmtrc.jsonc" | "oxfmt.config.ts" | "oxfmt.config.mts" => .Some(.Oxc)
+        ".browserslistrc" => .Some(.Browserslist)
+        "claude.md" => .Some(.Claude)
+        _ => .None
+    }
+}
+
+/// The icon for what follows a dot, in lowercase.
+fn by_ending(low: str) -> Option<Icon> {
+    match low {
+        "blood" => .Some(.Blood)
+        "metal" | "metal.inc" | "metallib" => .Some(.Metal)
+        "lock" => .Some(.Lock)
+        "toml" | "plist" | "xml" | "entitlements" | "xcconfig" | "strings" | "pdf" | "properties"
+        | "txt" | "rst" | "rtf" | "log" | "ini" | "cfg" | "conf" | "env" | "env.local"
+        | "env.development" | "env.production" | "editorconfig" | "license" | "authors"
+        | "contributors" | "changelog" => .Some(.FileText)
+        "heic" | "heif" | "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "ico" | "icns" | "bmp"
+        | "tiff" | "tif" => .Some(.Image)
+        "inc" | "c" | "h" => .Some(.C)
+        "dmg" | "zst" | "zip" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "7z" | "rar" | "jar" | "war" => .Some(.FileZip)
+        "md" | "mdx" | "markdown" => .Some(.Markdown)
+        "csv" | "tsv" | "xls" | "xlsx" | "ods" => .Some(.FileTable)
+        "svg" => .Some(.Svg)
+        "js" | "cjs" | "mjs" => .Some(.Javascript)
+        "jsx" | "tsx" => .Some(.React)
+        "ts" | "cts" | "mts" => .Some(.Typescript)
+        "spec.js" | "test.js" | "spec.jsx" | "test.jsx" => .Some(.JavascriptTest)
+        "spec.ts" | "test.ts" | "spec.tsx" | "test.tsx" => .Some(.TypescriptTest)
+        "css" | "less" | "postcss" | "styl" => .Some(.Css)
+        "scss" | "sass" => .Some(.Sass)
+        "html" | "htm" | "xhtml" => .Some(.Html)
+        "swift" => .Some(.Swift)
+        "rs" => .Some(.Rust)
+        "go" => .Some(.Go)
+        "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" | "inl" => .Some(.Cpp)
+        "cs" => .Some(.Csharp)
+        "m" | "mm" => .Some(.Objc)
+        "py" | "pyw" | "pyi" | "pyx" => .Some(.Python)
+        "rb" | "erb" | "gemspec" | "rake" => .Some(.Ruby)
+        "db" | "sql" | "sqlite" | "sqlite3" => .Some(.Server)
+        "ttf" | "otf" | "woff" | "woff2" | "eot" => .Some(.Font)
+        "sh" | "bash" | "zsh" | "fish" | "ksh" | "csh" => .Some(.Bash)
+        "json" | "jsonc" | "json5" | "jsonl" => .Some(.Braces)
+        "mcp" => .Some(.Mcp)
+        "astro" => .Some(.Astro)
+        "svelte" => .Some(.Svelte)
+        "vue" => .Some(.Vue)
+        "ex" | "exs" => .Some(.Elixir)
+        "graphql" | "gql" => .Some(.Graphql)
+        "kt" | "kts" => .Some(.Kotlin)
+        "tf" | "tfvars" | "tfstate" => .Some(.Terraform)
+        "wasm" | "wat" | "wast" => .Some(.Wasm)
+        "yml" | "yaml" => .Some(.Yml)
+        "zig" => .Some(.Zig)
+        "prisma" => .Some(.Prisma)
+        "code-workspace" => .Some(.Vscode)
+        _ => .None
+    }
+}

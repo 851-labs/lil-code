@@ -1,0 +1,33 @@
+/// Which icon a name gets.
+namespace file_icons.file_icons_tests
+
+priv fn of(name: str) -> file_icons.Icon { file_icons.icon_for(name, .File) }
+
+test "a whole name counts before an ending, and the longest ending before a shorter one" {
+    assert of("package.json") == .Npm && of("other.json") == .Braces
+    assert of("AGENTS.md") == .Agents && of("CLAUDE.md") == .Claude && of("notes.md") == .Markdown
+    assert of("list.test.ts") == .TypescriptTest && of("list.ts") == .Typescript && of("a.b.c.spec.js") == .JavascriptTest
+    assert of("Dockerfile") == .Docker && of("vite.config.ts") == .Vite && of("bun.lock") == .Bun
+    assert of(".env.local") == .FileText && of("backup.tar.gz") == .FileZip
+}
+test "what our own projects have gets an icon" {
+    assert of("tree.blood") == .Blood && of("shaders.metal") == .Metal && of("shaders.metal.inc") == .Metal
+    assert of("package.lock") == .Lock && of("Cargo.lock") == .Lock && of("Cargo.toml") == .FileText
+    assert of("LICENSE") == .FileText && of("LICENSE.md") == .FileText && of(".gitignore") == .Git
+    assert of("gradlew") == .Bash && of("b") == .Bash && of("Makefile") == .Bash && of("run.sh") == .Bash
+    assert of("glass_mac.inc") == .C && of("shell_mac.m") == .Objc
+}
+test "any other file gets the plain one, and folders are open or closed" {
+    for name in ["", ".", "..", "README", "a.", "a.unknown", "ts", "md", "ü.ß", ".hidden"] { assert of(name) == .File }
+    assert of("PHOTO.PNG") == .Image && of("Main.Swift") == .Swift
+    assert file_icons.icon_for("a.ts", .Folder) == .Folder && file_icons.icon_for("a.ts", .OpenFolder) == .FolderOpen
+}
+test "only a colored icon has colors, and both looks have the same shape" {
+    for i in file_icons.Icon.values() {
+        let (colored, plain) = (i.symbol(.Colored), i.symbol(.Plain))
+        assert colored is .Colored { .. } && plain is .Custom { .. }
+        assert colored.name() == plain.name() && colored.width() == plain.width()
+    }
+    assert file_icons.Icon.Python.symbol(.Colored) is .Colored { under: .Some(_), .. }
+    assert file_icons.Icon.Rust.symbol(.Colored) is .Colored { under: .None, .. }
+}

@@ -33,6 +33,15 @@ namespace kit
     Tray, Underline, Waveform, Wrench, WrenchAndScrewdriver, Xmark, XmarkCircleFill
     /// One that `View.system_symbol` knows by `name`, `width` wide at 13 points.
     Custom { name: str, width: f32 }
+    /// One with a color of its own, such as the icon of a file. `name` is all of it, for where it takes the color of
+    /// the words. With `under` it has a second color: then `icon_at` draws "NAME.back" in that one, and "NAME.front"
+    /// over it.
+    Colored { name: str, width: f32, ink: Shades, under: Option<Shades> }
+}
+/// A color as 0xRRGGBB, for a light background and for a dark one.
+@derive(Copy, Eq, Show) pub struct Shades { pub light: u32, pub dark: u32 }
+priv fn Shades.color(s: Shades, p: Palette) -> ui.Color {
+    ui.Color.from_rgb(if p.dark { s.dark } else { s.light }, 1.0)
 }
 
 /// Between a symbol and the title beside it.
@@ -191,7 +200,7 @@ priv fn Symbol.info(s: Symbol) -> (view str, f32) from { s } {
         .WrenchAndScrewdriver => ("wrench.and.screwdriver", 19.0)
         .Xmark => ("xmark", 14.0)
         .XmarkCircleFill => ("xmark.circle.fill", 15.0)
-        .Custom { name, width } => (name, width)
+        .Custom { name, width } | .Colored { name, width, .. } => (name, width)
     }
 }
 
@@ -210,7 +219,8 @@ pub fn Symbol.tight(s: Symbol) -> f32 {
     // Round ones and marks fill more of their image.
     let margins: f32 = match s {
         .None => 0.0
-        .ExclamationmarkCircle | .PersonCropCircle | .MinusCircle | .InfoCircle | .Custom { .. } => 2.0
+        .ExclamationmarkCircle | .PersonCropCircle | .MinusCircle | .InfoCircle => 2.0
+        .Custom { .. } | .Colored { .. } => 2.0
         _ => 3.0
     }
     s.width() - margins
@@ -250,6 +260,36 @@ pub fn symbol_at<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, x: f32, pt:
         v.decorative()
         v.system_symbol("image", symbol.name(), side, pt, weight, .Color { color: ink })
     }
+}
+
+/// Where a symbol goes that may have colors of its own, and how.
+@derive(Copy) pub struct IconLook {
+    /// Its middle across the open group.
+    pub x: f32
+    pub pt: f32 = BODY
+    /// For symbols without colors.
+    pub ink: ui.Color
+    /// All in `ink`, for a row that is filled with the accent color.
+    pub plain: bool = false
+    /// Less than 1 for what is cut or ignored.
+    pub fade: f32 = 1.0
+}
+/// `symbol_at` for a symbol that may have colors of its own.
+pub fn icon_at<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, l: IconLook, p: Palette) {
+    if !l.plain && symbol is .Colored { name, width, ink, under } {
+        let front = ink.color(p).scale_alpha(l.fade)
+        if under is .Some(back) {
+            let all = v.open_stack(key, ui.Box { w: .Fill, h: .Fill })
+            let (low, high): (Symbol, Symbol) = (
+                .Custom { name: "$name.back", width }, .Custom { name: "$name.front", width }
+            )
+            symbol_at(mut v, "back", low, l.x, l.pt, 0u8, back.color(p).scale_alpha(l.fade))
+            symbol_at(mut v, "front", high, l.x, l.pt, 0u8, front)
+            v.end(move all)
+        } else { symbol_at(mut v, key, symbol, l.x, l.pt, 0u8, front) }
+        return
+    }
+    symbol_at(mut v, key, symbol, l.x, l.pt, 0u8, l.ink.scale_alpha(l.fade))
 }
 
 /// Puts `symbol` before the item of a native menu that was added last.

@@ -33,6 +33,18 @@ pub fn symbol_of(name: str) -> kit.Symbol {
     }
 }
 
+/// The icon for a name. A node that brings a symbol has that one.
+@derive(Copy) pub struct Icons { pub icon: fn(str, Kind) -> kit.Symbol }
+/// Plain symbols.
+priv fn usual() -> Icons {
+    Icons { icon: { name, kind => if kind is .File { symbol_of(name) } else { .Folder } } }
+}
+fn Icons.of(all: Icons, n: Node, open: bool) -> kit.Symbol {
+    if !n.symbol.is_none() { return n.symbol.clone() }
+    let icon = all.icon
+    icon(n.name.clone(), if !n.folder { .File } else if open { .OpenFolder } else { .Folder }).clone()
+}
+
 fn Mark.color(m: Mark, p: kit.Palette) -> ui.Color {
     match m {
         .None => p.label, .Ignored => p.tertiary, .New => kit.Tone.Good.words(p)
@@ -52,11 +64,18 @@ struct Frame {
     /// This is a folder that stays in view, not the row itself.
     kept: bool
     space: kit.list.Space
+    icons: Icons
 }
 
 /// Draws the tree, `w` by `h`, in the open stack. `c` is what the window's hand holds. A tree that isn't dragged
 /// from or into gets an empty one.
 pub fn State.draw(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
+    s.draw_with(usual(), c, p, mut v, w, h)
+}
+/// The same with icons of the owner's.
+pub fn State.draw_with(
+    s: State, icons: Icons, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32
+) {
     let within: Option<(u64, u64, u64)> = match s.rows.picks.at() {
         .Some(row) => if row < s.nodes.lines.len() && s.nodes.parent_row(row) is .Some(up) {
             let (first, end) = s.nodes.below(up)
@@ -66,7 +85,8 @@ pub fn State.draw(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View
     }
     let held = c.held() is .Some(one) && s.nodes.find(one.id) is .Some(_)
     let space = kit.list.Space { w, h, name: s.name.clone(), hovers: true, keys: true, typing: s.edit is .Some(_) }
-    let f = Frame { p, now: v.now_ns, within, lifted: held, kept: false, space: space.clone() }
+    let f = Frame { p, now: v.now_ns, within, lifted: held, kept: false, space: space.clone(), icons }
+    let over = Frame { p, now: v.now_ns, within, lifted: held, kept: true, space: space.clone(), icons }
     s.rows.draw(mut v, p, space, { move a => .Rows(move a) }, { i => s.about(i) }) { mut v, move r =>
         s.draw_row(mut v, f, r)
     }
@@ -78,7 +98,7 @@ pub fn State.draw(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View
             }))
         }
     }
-    s.draw_kept(mut v, Frame { kept: true, ..f }, w)
+    s.draw_kept(mut v, over, w)
     s.draw_problem(mut v, p, w)
     s.draw_target(mut v, c, p, w, h)
 }
@@ -94,8 +114,8 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, f: Frame, r: kit.list.Shown) {
         v.describe_name(if folder { "New folder" } else { "New file" })
         draw_guides(mut v, f, r, l.depth)
         let typed = match s.edit { .Some(e) => e.field.value.clone(), .None => "" }
-        let symbol: kit.Symbol = if folder { .Folder } else { symbol_of(typed) }
-        kit.symbol_at(mut v, "symbol", symbol, x + ARROW + ICON / 2.0 - 1.0, kit.BODY, 0u8, p.secondary)
+        let symbol = f.icons.of(if folder { Node.folder("", typed) } else { Node.file("", typed) }, false)
+        kit.icon_at(mut v, "symbol", symbol, kit.IconLook { x: x + ARROW + ICON / 2.0 - 1.0, ink: p.secondary }, p)
         s.draw_field(mut v, p, x + ARROW + ICON, r)
         return
     }
@@ -116,14 +136,13 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, f: Frame, r: kit.list.Shown) {
     } else { draw_guides(mut v, f, r, l.depth) }
     if n.folder { draw_arrow(mut v, r, p, x, s.nodes.ref(l.node), e.open, name) }
     let quiet = r.ink(p, if n.mark is .Ignored { p.tertiary } else { p.secondary })
-    let symbol: kit.Symbol = if !n.symbol.is_none() {
-        n.symbol.clone()
-    } else if n.folder { .Folder } else { symbol_of(n.name) }
+    let symbol = f.icons.of(n, e.open)
     let taken = f.lifted && r.chosen
     let faint: f32 = if taken { 0.45 } else { 1.0 }
-    kit.symbol_at(
-        mut v, "symbol", symbol, x + ARROW + ICON / 2.0 - 1.0, kit.BODY, 0u8, quiet.scale_alpha(faint)
-    )
+    // A color says as little as the gray of the name that Git ignores.
+    let fade = if n.mark is .Ignored && symbol is .Colored { .. } { faint * 0.5 } else { faint }
+    let look = kit.IconLook { x: x + ARROW + ICON / 2.0 - 1.0, ink: quiet, plain: r.chosen && r.front, fade }
+    kit.icon_at(mut v, "symbol", symbol, look, p)
     let from = x + ARROW + ICON
     if !f.kept && s.edit is .Some(edit) && edit.what == .Old(l.node) {
         s.draw_field(mut v, p, from, r)
@@ -269,9 +288,13 @@ priv fn State.draw_target(s: State, mut v: ui.View<Msg>, c: kit.reorder.Carry, p
 
 /// What the hand took from this tree, over everything in the window.
 pub fn State.draw_carried<M>(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>) {
+    s.draw_carried_with(usual(), c, p, mut v)
+}
+pub fn State.draw_carried_with<M>(
+    s: State, icons: Icons, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>
+) {
     let .Some(h) = c.held() else { return }
     let .Some(i) = s.nodes.find(h.id) else { return }
     let n: view Node = s.nodes.all[i].node
-    let symbol: kit.Symbol = if n.folder { .Folder } else { symbol_of(n.name) }
-    kit.list.draw_hand(mut v, p, c, n.name, move symbol, s.taken().len())
+    kit.list.draw_hand(mut v, p, c, n.name, icons.of(n, false), s.taken().len())
 }

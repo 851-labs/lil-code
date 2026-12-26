@@ -1,0 +1,34 @@
+/// The icon that belongs to a file by its name. `symbol` goes wherever the kit takes a symbol.
+/// scripts/icons.py makes the drawings and the lists of names from Pierre's, and has what we add to them.
+namespace file_icons
+
+/// Each in its own color, or all in the color of the words beside them.
+@derive(Copy, Eq, Show, std.Variants) pub enum Look { Colored, Plain }
+
+/// The icon for something called `name`. The whole name counts most, then what follows its first dot, then what
+/// follows the next: "a.test.ts" is a test before it is TypeScript. Capitals make no difference.
+pub fn icon_for(name: str, kind: kit.tree.Kind) -> Icon {
+    match kind { .Folder => return .Folder, .OpenFolder => return .FolderOpen, .File => {} }
+    let low = std.text.lower(name)
+    if by_name(low) is .Some(i) { return i }
+    for at in 0..low.len() {
+        if low.byte(at) == '.' && by_ending(low[at + 1..low.len()].clone()) is .Some(i) { return i }
+    }
+    .File
+}
+
+pub fn Icon.name(i: Icon) -> str { i.facts().name }
+
+/// As wide as the grid it is drawn on, at the size of controls.
+priv const WIDE: f32 = 16.0
+
+pub fn Icon.symbol(i: Icon, look: Look) -> kit.Symbol {
+    let f = i.facts()
+    let name = "file.${f.name}"
+    match look {
+        .Colored => .Colored { name, width: WIDE, ink: f.ink, under: f.under }
+        .Plain => .Custom { name, width: WIDE }
+    }
+}
+/// The symbol for something called `name`, for the tree, tabs, a path or a list.
+pub fn symbol(name: str, kind: kit.tree.Kind, look: Look) -> kit.Symbol { icon_for(name, kind).symbol(look) }

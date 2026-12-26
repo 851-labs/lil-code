@@ -15,6 +15,9 @@ pub struct Node {
 pub fn Node.file(id: str, name: str) -> Node { Node { id: id.clone(), name: name.clone() } }
 pub fn Node.folder(id: str, name: str) -> Node { Node { id: id.clone(), name: name.clone(), folder: true } }
 
+/// What an icon in the tree stands for.
+@derive(Copy, Eq, Show, std.Variants) pub enum Kind { File, Folder, OpenFolder }
+
 /// What happened to a file. A folder shows that something in it changed.
 @derive(Copy, Eq, std.Variants) pub enum Mark { None, New, Changed, Renamed, Removed, Conflict, Ignored }
 /// The letter at the end of the row, as Git and editors have it.

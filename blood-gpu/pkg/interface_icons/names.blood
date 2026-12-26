@@ -1,0 +1,21 @@
+/// Made by scripts/icons.py from Pierre's icons 0.9.0. Don't edit it.
+namespace interface_icons
+
+/// The symbols of the kit that have a stand-in.
+pub const NAMES: [str; 94] = [
+    "archivebox", "arrow.clockwise", "arrow.counterclockwise", "arrow.down", "arrow.down.to.line",
+    "arrow.triangle.branch", "arrow.turn.down.left", "arrow.up", "arrow.up.right", "arrow.up.right.square",
+    "arrow.uturn.backward", "bold", "bolt.circle", "book", "bubble.left", "bubble.middle.bottom", "calendar",
+    "chart.xyaxis.line", "checkmark", "checkmark.circle.fill", "checkmark.shield", "chevron.backward", "chevron.down",
+    "chevron.forward", "chevron.left.forwardslash.chevron.right", "chevron.right", "chevron.up.chevron.down",
+    "circle.fill", "circle.lefthalf.filled", "clock", "command", "cpu", "desktopcomputer", "display", "doc",
+    "doc.on.doc", "doc.text", "ellipsis", "exclamationmark.bubble", "exclamationmark.circle",
+    "exclamationmark.triangle", "exclamationmark.triangle.fill", "eye", "eye.slash", "folder", "folder.badge.plus",
+    "gearshape", "info.circle", "info.circle.fill", "italic", "key", "laptopcomputer", "link", "list.bullet", "lock",
+    "lock.open", "magnifyingglass", "minus", "minus.circle", "note.text", "paintpalette", "paperclip", "pencil",
+    "person.bubble", "person.fill", "photo", "pin", "plus", "plus.forwardslash.minus", "puzzlepiece",
+    "questionmark.bubble", "scroll", "server.rack", "sidebar.left", "sidebar.right", "slider.horizontal.3",
+    "sparkles", "square.and.arrow.up", "square.and.pencil", "square.on.square", "square.stack.3d.up", "strikethrough",
+    "switch.2", "tag", "terminal", "text.alignleft", "text.bubble", "text.bubble.fill", "textformat", "trash", "tray",
+    "wrench", "xmark", "xmark.circle.fill"
+]

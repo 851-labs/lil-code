@@ -373,7 +373,9 @@ priv fn paint<Msg>(mut v: ui.View<Msg>, t: Tab, s: Spot, p: kit.Palette, over: b
 priv fn ornaments<Msg>(mut v: ui.View<Msg>, t: Tab, s: Spot, p: kit.Palette, over: bool) {
     if !t.symbol.is_none() {
         let mid = if t.pinned { s.w / 2.0 } else { PAD + ICON / 2.0 }
-        kit.symbol_at(mut v, "symbol", t.symbol, mid, 12.0, 0u8, s.ink(p))
+        // One with colors is drawn on a grid that is sharp at the size of controls.
+        let pt: f32 = if t.symbol is .Colored { .. } { kit.BODY } else { 12.0 }
+        kit.icon_at(mut v, "symbol", t.symbol, kit.IconLook { x: mid, pt, ink: s.ink(p) }, p)
     }
     if t.mark is .Busy && mark_at(t, s, over) is .Some(r) {
         kit.place(mut v, "mark", r) { mut v => kit.spinner(mut v, "spinner", "Busy", r.w, p) }

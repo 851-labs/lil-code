@@ -1,0 +1,15 @@
+/// Draws the symbols of `kit.Symbol` as Pierre's icons, in the whole app. They come as outlines by the names of the
+/// SF Symbols that they stand for, and what a window draws looks for an outline first. A native menu looks for
+/// Apple's first, so menus keep theirs. To add one, name it in scripts/icons.py.
+namespace interface_icons
+
+extern service Shapes { fn add() = "interface_icons_add" }
+
+/// Call it before the first window opens.
+pub fn use_everywhere() needs { Shapes } { Shapes.add() }
+
+/// Whether an icon stands in for the SF Symbol with this name. Any other is still Apple's.
+pub fn covers(symbol: str) -> bool {
+    for name in NAMES { if name == symbol { return true } }
+    false
+}
