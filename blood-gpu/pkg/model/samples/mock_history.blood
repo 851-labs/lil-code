@@ -2,8 +2,8 @@
 namespace model.samples
 
 /// The approval that "Cover sidebar shortcuts" waits for.
-pub fn sample_review() -> model.conversation.Approval {
-    model.conversation.Approval { id: "sidebar-tests", action: "Update Tests/SidebarTests.swift", folder: "~/Projects/miso" }
+pub fn sample_review() -> model.decisions.Approval {
+    model.decisions.Approval { id: "sidebar-tests", action: "Update Tests/SidebarTests.swift", folder: "~/Projects/miso" }
 }
 
 priv const SNIPPET: str = """
@@ -119,7 +119,7 @@ pub fn pinned_patch() -> model.conversation.FileChange {
 }
 
 /// What allowing a simulated approval writes.
-pub fn approved_patch(approval: model.conversation.Approval) -> model.conversation.FileChange {
+pub fn approved_patch(approval: model.decisions.Approval) -> model.conversation.FileChange {
     if approval.id == sample_review().id { return model.conversation.FileChange { path: "Tests/SidebarTests.swift", patch: """
         @@ -12,2 +12,9 @@
          final class SidebarTests {

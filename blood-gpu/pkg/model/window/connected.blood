@@ -21,6 +21,7 @@ pub fn App.apply(mut app: App, move state: model.workspace.ConnectedState) -> Ve
 pub fn App.bind(mut app: App, move drafts: WindowDrafts) {
     app.navigation += 1
     app.pending = .None
+    app.decisions.let_go()
     app.notice = .None
     app.drafts = move drafts
 }
@@ -116,12 +117,12 @@ priv fn model.workspace.ConnectedState.conversation(
     c
 }
 
-priv fn model.workspace.RowStatus.phase(s: model.workspace.RowStatus) -> model.conversation.Phase {
+pub fn model.workspace.RowStatus.phase(s: model.workspace.RowStatus) -> model.conversation.Phase {
     match s {
         .Idle => .Idle
         .Working => .Streaming
         .Question(q) => .Asking(q.clone())
-        .Approval { id, summary, folder, details } => .Waiting(model.conversation.Approval {
+        .Approval { id, summary, folder, details } => .Waiting(model.decisions.Approval {
             id: if id is .Some(known) { "approval/${known.text}" } else { "approval" }, action: summary.clone()
             folder: folder.clone(), server_id: id.clone(), details: details.clone()
         })

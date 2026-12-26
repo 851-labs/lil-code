@@ -5,15 +5,15 @@ namespace protocol
 /// The turn waits, and not for an approval.
 pub fn History.asks(t: History) -> bool { t.thread.state() is .Waiting && t.pending.is_empty() }
 
-pub fn Question.shown(q: Question) -> model.conversation.Question {
-    let fields = [model.conversation.QuestionField {
+pub fn Question.shown(q: Question) -> model.decisions.Question {
+    let fields = [model.decisions.QuestionField {
         header: f.header.clone(), text: f.question.clone(), allows_text: f.allow_text
         options: [
-            model.conversation.QuestionOption { label: o.label.clone(), description: o.description.clone() }
+            model.decisions.QuestionOption { label: o.label.clone(), description: o.description.clone() }
             for o in f.options
         ]
     } for f in q.fields]
-    model.conversation.Question { id: q.question_id.clone(), fields }
+    model.decisions.Question { id: q.question_id.clone(), fields }
 }
 pub fn Question.belongs_to(q: Question, t: Thread) -> bool {
     q.thread_id == t.thread_id && q.turn_id == t.turn_id

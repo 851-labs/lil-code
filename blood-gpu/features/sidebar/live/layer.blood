@@ -8,11 +8,6 @@
 ///     for errand in move held.with({ mut s => s.errands() }) { errand.run(link) }     // also after `arrange`
 namespace live.sidebar
 
-pub enum Errand { Send(connection.link.Job), Refresh }
-pub fn Errand.run(e: Errand, link: connection.link.Link) {
-    match e { .Send(job) => link.send(job.clone()), .Refresh => link.refresh() }
-}
-
 struct Asked { ticket: core.Ticket, edit: model.sidebar.Edit, sent: bool = false }
 @derive(Copy) struct Accepted {
     ticket: core.Ticket
@@ -26,7 +21,7 @@ pub struct SidebarLink {
     priv asked: Vec<Asked> = []
     /// Not in the lists yet.
     priv accepted: Vec<Accepted> = []
-    priv errands: Vec<Errand> = []
+    priv errands: Vec<connection.link.Errand> = []
     priv coming: Vec<model.sidebar.Heard> = []
     /// The real IDs of sections by the ones this app made up. A window may still use those.
     priv sections: Vec<(core.SectionId, core.SectionId)> = []
@@ -35,7 +30,7 @@ pub struct SidebarLink {
 pub fn SidebarLink.new() -> SidebarLink { SidebarLink {} }
 
 /// What the connection has to do since the last call.
-pub fn SidebarLink.errands(mut s: SidebarLink) -> Vec<Errand> { std.mem.replace(mut s.errands, []) }
+pub fn SidebarLink.errands(mut s: SidebarLink) -> Vec<connection.link.Errand> { std.mem.replace(mut s.errands, []) }
 
 /// Takes in what the connection reported. Updates about other things change nothing here.
 pub fn SidebarLink.hear(mut s: SidebarLink, update: connection.link.Update) {
@@ -48,7 +43,7 @@ pub fn SidebarLink.hear(mut s: SidebarLink, update: connection.link.Update) {
         }
         .Answer(.Sidebar { ticket, failure: .Some(_), .. }) => s.refused(ticket)
         .Answer(.Sidebar { ticket, section, begun, .. }) => s.took(ticket, section, begun)
-        .Answer(.Conversation { .. }) | .Drafts { .. } | .Saved { .. } => ()
+        .Answer(.Conversation { .. } | .Decision { .. }) | .Drafts { .. } | .Saved { .. } => ()
     }
 }
 

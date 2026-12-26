@@ -26,7 +26,7 @@ fn waiting(phase: model.conversation.Phase) -> model.conversation.Conversation {
 }
 
 test "a simple request is answered by the card's buttons" {
-    let ask = model.conversation.Approval { server_id: .None, ..model.samples.sample_review() }
+    let ask = model.decisions.Approval { server_id: .None, ..model.samples.sample_review() }
     for (button, allow) in [("Allow once", true), ("Decline", false)] {
         let r = room(waiting(.Waiting(ask.clone())))
         assert r.tab_to(button)
@@ -37,7 +37,7 @@ test "a simple request is answered by the card's buttons" {
 }
 
 test "a server's request is shown in full before it is allowed" {
-    let ask = model.conversation.Approval { server_id: .Some(.new("42")), details: "npm test\nin ~/Projects", ..model.samples.sample_review() }
+    let ask = model.decisions.Approval { server_id: .Some(.new("42")), details: "npm test\nin ~/Projects", ..model.samples.sample_review() }
     let r = room(waiting(.Waiting(ask.clone())))
     assert r.tab_to("Review and Allow")
     r.key(.Space)
@@ -219,7 +219,7 @@ test "reading aloud stops when its answer leaves the page" {
 }
 
 test "the card's button takes the keyboard from anywhere in the conversation" {
-    let r = room(waiting(.Waiting(model.conversation.Approval { server_id: .None, ..model.samples.sample_review() })))
+    let r = room(waiting(.Waiting(model.decisions.Approval { server_id: .None, ..model.samples.sample_review() })))
     let first = r.page.s.view.showing()[0]
     r.page.s.view.show_row(first, 0.0)
     assert !r.page.s.view.following()
@@ -253,7 +253,7 @@ test "a long question wraps, and its form scrolls in a low window" {
 }
 
 test "a request keeps its buttons in a low window" {
-    let ask = model.conversation.Approval { server_id: .Some(.new("42")), details: "npm test\nin ~/Projects", ..model.samples.sample_review() }
+    let ask = model.decisions.Approval { server_id: .Some(.new("42")), details: "npm test\nin ~/Projects", ..model.samples.sample_review() }
     let r = asked(.Waiting(ask), "Review and Allow", 900.0, 360.0)
     let (sheet, text, allow) = (r.place("Allow this action once?"), r.place("Full approval request"), r.place("Allow Once"))
     assert sheet.h <= 340.0 && text.h >= REQUEST_LEAST && text.bottom() < allow.y && allow.bottom() < sheet.bottom()

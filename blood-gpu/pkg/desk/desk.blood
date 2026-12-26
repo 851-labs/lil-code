@@ -104,12 +104,10 @@ fn Desk.answered(mut d: Desk, ticket: core.Ticket) -> Option<Waiting> {
 
 /// The model of a window that has nothing to show yet. Its editor opens once `bind` gives it drafts.
 pub fn new_app() -> model.window.App {
-    let app = model.window.App.connect(
+    model.window.App.connect(
         model.workspace.ConnectedState { mode: .Locked }
         model.window.WindowDrafts.new(model.workspace.SavedWindow {}, false)
     )
-    app.reviews_decisions = true
-    app
 }
 
 /// Adds a window for new conversations, like the window it was opened from.
@@ -197,13 +195,14 @@ fn Desk.hear_link(mut d: Desk, move update: connection.link.Update) -> (Vec<Deli
             }
             ([.Act { window, action: .Reply { ticket: asked, result } }], [.Refresh])
         }
-        // `live.sidebar` hears these.
-        .Answer(.Sidebar { .. }) => ([], [])
+        // `live.sidebar` and `live.decisions` hear these.
+        .Answer(.Sidebar { .. } | .Decision { .. }) => ([], [])
     }
 }
 
 /// Carries out what a window's model asks of the workspace. Returns what the window has to do
-/// next, and hands back an effect that isn't the desk's, such as a sheet, or an edit for `model.sidebar.Lists`.
+/// next, and hands back an effect that isn't the desk's, such as an edit for `model.sidebar.Lists` or a
+/// decision.
 pub fn Desk.handle(
     mut d: Desk, window: connection.WindowId, mut app: model.window.App, effect: model.window.Effect, now: u64
 ) -> Handled {

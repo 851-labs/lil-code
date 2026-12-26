@@ -1,6 +1,6 @@
 /// What an agent wants to know before it goes on. An answer is text for the agent. It never
 /// allows it to do anything.
-namespace model.conversation
+namespace model.decisions
 
 @derive(Eq) pub struct Question {
     pub id: core.QuestionId

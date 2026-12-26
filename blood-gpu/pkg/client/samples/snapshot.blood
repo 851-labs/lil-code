@@ -105,20 +105,33 @@ fn SampleWorkspace.reply(
     match request.action {
         .Submit(draft) => w.submit(draft, existing, state)
         .Stop => if existing is .Some(row) { .Ok(w.settled(row, "Stopped")) } else { .Err(.Changed) }
-        .Decide { approval, details, allow } => {
-            if existing is .Some(row) && row.status is .Approval { id: shown, details: exact, .. }
-                && shown == .Some(approval.clone()) && exact == details {
-                return .Ok(w.settled(row, if allow { "Approved once" } else { "Declined" }))
-            }
-            .Err(.Changed)
-        }
-        .Answer { question, answers } => {
-            if existing is .Some(row) && row.status is .Question(shown) && shown.id == question {
-                return .Ok(w.settled(row, if answers.is_empty() { "Question skipped" } else { "Answered" }))
-            }
-            .Err(.Changed)
+    }
+}
+/// What the turns of the sample wait for.
+fn waiting(state: model.workspace.ConnectedState) -> model.decisions.samples.DecisionsWorld {
+    let world = model.decisions.samples.DecisionsWorld.new()
+    for row in state.threads {
+        match row.status.phase() {
+            .Waiting(approval) => world.ask(row.id, .Approval(approval))
+            .Asking(question) => world.ask(row.id, .Question(question))
+            .Idle | .Streaming | .Failed(_) => ()
         }
     }
+    world
+}
+/// The turn is over once the person has answered.
+fn SampleWorkspace.settle(
+    mut w: SampleWorkspace, thread: core.ThreadId, reply: model.decisions.Reply
+    mut state: model.workspace.ConnectedState
+) {
+    let words = match reply {
+        .Approval(d) => if d.allow { "Approved once" } else { "Declined" }
+        .Question { answers, .. } => if answers.is_empty() { "Question skipped" } else { "Answered" }
+    }
+    let i = state.threads.find_index({ t => t.id == thread }) ?? return
+    let row = state.threads.try_remove(i) ?? return
+    // The front is always there.
+    if w.settled(row, words).row is .Some(done) { state.threads.insert(0, done.clone()) ?? () }
 }
 priv fn SampleWorkspace.submit(
     mut w: SampleWorkspace, draft: model.workspace.SavedDraft, existing: Option<model.workspace.ConversationRow>,

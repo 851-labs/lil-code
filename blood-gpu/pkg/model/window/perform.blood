@@ -5,7 +5,7 @@ namespace model.window
 /// answers don't.
 priv fn Action.waits_for_unlock(action: Action) -> bool {
     match action {
-        .Write(_) | .RetrySave | .Receive { .. } | .Confirmed { .. } | .Reply { .. } | .SaveDue { .. }
+        .Write(_) | .RetrySave | .Receive { .. } | .Decided(_) | .Reply { .. } | .SaveDue { .. }
         | .Saved { .. } => false
         .Files(_) | .Choose(_) | .Location(_) | .Branch(_) | .Access(_) | .Send | .Stop | .RetryPending | .Retry(_)
         | .Respond { .. } | .Answer { .. } => true
@@ -16,7 +16,7 @@ pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
     if app.connected && app.state.locked() && action.waits_for_unlock() { return [] }
     match move action {
         .Receive { thread, run, event } => app.hear(thread, run, move event)
-        .Confirmed { ticket, accepted } => app.confirmed(ticket, accepted)
+        .Decided(heard) => app.decided(heard)
         .Reply { ticket, result } => app.reply(ticket, move result)
         .SaveDue { revision } => app.drafts.save_due(revision)
         .Saved { ok } => app.saved(ok)
@@ -71,7 +71,10 @@ pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
                 || app.phase() != model.conversation.Phase.Waiting(approval.clone()) {
                 return []
             }
-            app.start(.Respond { approval, allow }, app.decision_input())
+            if !app.connected { return app.start(.Respond { approval, allow }, app.decision_input()) }
+            // The server offers nothing to answer.
+            if approval.server_id is .None { return [] }
+            app.decide(thread, .Approval(model.decisions.Decision { approval, allow }))
         }
         .Answer { thread, question, answers } => {
             if app.selected != Option.Some(thread.clone()) { return [] }
@@ -81,10 +84,33 @@ pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
                 return [.Changed]
             }
             if !app.can_answer() || !answers.is_empty() && !question.accepts(answers) { return [] }
-            app.start(.Answer { question: question.id.clone(), answers }, app.decision_input())
+            app.decide(thread, .Question { question: question.id.clone(), answers })
         }
         .Choose(choice) => if app.connected { app.ask(move choice) } else { app.choose_in_sample(move choice) }
     }
+}
+
+/// Hands an answer to the owner.
+priv fn App.decide(mut app: App, thread: core.ThreadId, move reply: model.decisions.Reply) -> Vec<Effect> {
+    // The window is on its way to another conversation.
+    if app.drafts.value.selected != .Some(thread.clone()) { return [] }
+    app.notice = .None
+    [.Decide { thread: thread.clone(), reply }, .Changed]
+}
+priv fn App.decided(mut app: App, heard: model.decisions.Heard) -> Vec<Effect> {
+    let outcome = app.decisions.hear(heard) ?? return []
+    if outcome is .Refused(why) { app.notice = .Some(notice_of(why)) }
+    [.Changed]
+}
+priv fn notice_of(why: model.decisions.Refusal) -> model.workspace.WindowNotice {
+    let failure: model.workspace.ConversationFailure = match why {
+        .Changed => .Changed
+        .Denied => .Denied
+        .Unsupported => .Unsupported
+        .Conflict => .Conflict
+        .Unconfirmed => .Unconfirmed
+    }
+    failure.notice()
 }
 
 /// A decision belongs to the submitted turn, never to the next draft.

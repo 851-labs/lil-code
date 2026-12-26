@@ -38,9 +38,9 @@ test "a turn ends once, at any pace, and asks only for access that includes edit
 }
 
 test "only an approved edit changes a file, and it is the one that was asked for" {
-    for approval in [sample_review(), model.conversation.Approval { id: "example-test-7", action: "Add a test", folder: "/" }] {
+    for approval in [sample_review(), model.decisions.Approval { id: "example-test-7", action: "Add a test", folder: "/" }] {
         for allow in [true, false] {
-            let decision = model.conversation.Decision { approval: approval.clone(), allow }
+            let decision = model.decisions.Decision { approval: approval.clone(), allow }
             let steps = MockClient.run(model.conversation.Turn {
                 thread: .new("t"), run: model.conversation.RunId { number: 7 }, project: "miso"
                 input: model.conversation.Draft {}, decision: .Some(decision)

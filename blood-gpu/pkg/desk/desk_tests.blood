@@ -511,31 +511,3 @@ test "Reconnect asks the link to connect" {
     let asked = d.handle(window, mut p.app, .Send(.Recover(.Reconnect)), 0)
     assert asked.errands.len() == 1 && asked.errands[0] is .Connect
 }
-
-test "an answer goes to the server only for the exact request that was shown" {
-    let page = protocol.waiting(protocol.command("make test", ""))?
-    page.thread.account_id = .Some(core.AccountId.new("work"))
-    page.thread.project_id = .Some(core.ProjectId.new("p"))
-    let w = connection.link.Snapshot {
-        phase: .Ready, device_id: "d", client_id: "c", commands: connection.view.offering([.Approve])
-        threads: [page.thread.clone()]
-        accounts: [account("work")]
-        projects: [protocol.Project {
-            project_id: core.ProjectId.new("p"), name: "code", path: .Some("/code"), trusted: true
-        }]
-    }
-    w.transcripts.insert(core.ThreadId.new("t"), page.clone())
-    let scope = connection.view.WindowScope {
-        project: .Some(.new("p")), account: .Some(.new("work")), selected: .Some(.new("t"))
-    }
-    let details = page.review(true, 1000).details
-    let request = model.workspace.ConversationRequest {
-        thread: .Some(.new("t")), action: .Decide { approval: .new("a"), details: details.clone(), allow: true }
-    }
-    let job = try w.job(.new(1), request, scope, 1000)
-    assert job is .Ok(.Decide { details: sent, allow: true, .. }) && sent == details
-    // Another command under the same ID.
-    page.pending[0].action = protocol.command("rm -rf .", "")
-    w.transcripts.insert(core.ThreadId.new("t"), page.clone())
-    assert (try w.job(.new(1), request, scope, 1000)) is .Err(.Changed)
-}

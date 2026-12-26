@@ -22,16 +22,12 @@ pub enum Msg {
     Key(kit.commands.StrokeMsg)
     /// Opens the command palette, or closes it.
     Commands, Palette(kit.PaletteMsg), Settings(client.settings.Section)
-    /// What the person said to the alert that asks again.
-    Confirm(Reply)
     Tip(kit.TipMsg)
     /// How large the window is drawn, and in which node.
     Here { id: ui.Id, w: f32 }
     /// Where the text in the composer is drawn, for a message to fly from.
     Typed(kit.transcript.Launch)
 }
-
-@derive(Copy, Eq, Show) pub enum Reply { Yes, Cancel }
 
 /// What the owner has to do about a message.
 @derive(Eq, Show) pub enum Out {
@@ -76,8 +72,6 @@ pub struct Window {
     priv keys: client.shortcuts.Keys = client.shortcuts.Keys.new()
     priv palette: kit.CommandPalette = kit.CommandPalette.new()
     priv tips: kit.Tips = kit.Tips.new()
-    /// The sheet that asks about a request is open.
-    priv asking: bool = false
     /// Where the keyboard goes when another conversation comes to the front. The arrow keys that walk the
     /// sidebar leave it there.
     priv keyboard: client.sidebar.Keyboard = .Composer
@@ -175,7 +169,6 @@ pub fn Window.sync(mut w: Window, mut cmds: ui.Cmds<Msg>) {
         w.panes.arrange(w.wide, .None)
     }
     if switched && w.keyboard is .Composer { w.focus(mut cmds) }
-    if w.work.review is .Some(r) && !w.asking { w.ask(r.approval, r.allow, mut cmds) }
 }
 /// Says how the turn in front goes on, for VoiceOver: the answer once all of it is there, and what waits for a
 /// person. Another conversation that comes to the front says nothing.
@@ -193,18 +186,6 @@ priv fn Window.tell(mut w: Window, switched: bool) {
 }
 /// What VoiceOver should say now.
 pub fn Window.take_words(mut w: Window) -> Vec<str> { std.mem.replace(mut w.words, []) }
-/// The model wants a person to read the request again before it is answered.
-priv fn Window.ask(mut w: Window, approval: model.conversation.Approval, allow: bool, mut cmds: ui.Cmds<Msg>) {
-    w.asking = true
-    let a = ui.Alert.new<Msg>(
-        approval.action,
-        "${approval.folder}${if approval.details.is_empty() { "" } else { "\n\n${approval.details}" }}",
-    )
-    a.button(if allow { "Allow" } else { "Deny" }, .Normal, .Confirm(.Yes))
-    a.button("Cancel", .Cancel, .Confirm(.Cancel))
-    cmds.alert(move a)
-}
-
 pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
         .Side(m) => return w.on_side(move m, mut cmds)
@@ -268,11 +249,6 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
         }
         .Tip(m) => w.tips.on(move m, mut cmds) { move m => .Tip(move m) }
         .Settings(section) => return .Settings(section)
-        .Confirm(reply) => {
-            w.asking = false
-            w.work.confirm(reply == .Yes, cmds.now())
-            w.sync(mut cmds)
-        }
         .Typed(from) => { w.typed = .Some(from) }
         .Here { id, w: wide } => {
             w.node = id

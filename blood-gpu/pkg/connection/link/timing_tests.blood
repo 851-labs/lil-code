@@ -238,8 +238,8 @@ priv fn tickets(updates: Vec<Update>) -> Vec<u64> {
     for u in updates {
         match u {
             .Snapshot(_) => ()
-            .Answer(.Conversation { ticket, .. }) | .Answer(.Sidebar { ticket, .. }) | .Drafts { ticket, .. }
-            | .Saved { ticket, .. } => all.push(ticket.number)
+            .Answer(.Conversation { ticket, .. } | .Sidebar { ticket, .. } | .Decision { ticket, .. })
+            | .Drafts { ticket, .. } | .Saved { ticket, .. } => all.push(ticket.number)
         }
     }
     all

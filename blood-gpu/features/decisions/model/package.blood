@@ -1,0 +1,2 @@
+/// What a turn asks of the person, their answer, and the service that brings it to the server.
+Package { name: "model.decisions", deps: [Dep { name: "core" }, Dep { name: "model.words" }] }

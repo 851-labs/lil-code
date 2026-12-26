@@ -93,7 +93,7 @@ test "a long request ends before its buttons in a narrow window" {
     let words = "Update the snapshots of every test in the sidebar and in the settings window"
     assert s.a.state.report.approval is .Some(_)
     let .Some(asked) = s.a.state.report.approval.clone() else { return }
-    s.a.state.report.approval = .Some(model.conversation.Approval { action: words.clone(), ..asked })
+    s.a.state.report.approval = .Some(model.decisions.Approval { action: words.clone(), ..asked })
     let d = kit.testing.Desk.open(360.0, 200.0, move s)
     let (asks, deny, allow) = (d.place(words), d.place("Deny"), d.place("Allow once"))
     assert asks.w > 20.0 && asks.right() < deny.x && deny.right() < allow.x && allow.right() <= 360.0
@@ -102,7 +102,7 @@ test "a long request ends before its buttons in a narrow window" {
 test "a real request that has more to it can only be denied here" {
     let s = sample_page(.Approval)
     let .Some(asked) = s.a.state.report.approval.clone() else { assert false; return }
-    s.a.state.report.approval = .Some(model.conversation.Approval { details: "File  \"a\"\nAll of it", ..asked })
+    s.a.state.report.approval = .Some(model.decisions.Approval { details: "File  \"a\"\nAll of it", ..asked })
     let d = kit.testing.Desk.open(600.0, 200.0, move s)
     assert d.page.a.state.report.detail().starts_with("Open its conversation")
     d.click("Allow once")

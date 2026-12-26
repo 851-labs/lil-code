@@ -2,5 +2,5 @@
 /// connection.
 Package {
     name: "protocol"
-    deps: [Dep { name: "core" }, Dep { name: "model.words" }, Dep { name: "model" }, Dep { name: "model.accounts" }]
+    deps: [Dep { name: "core" }, Dep { name: "model.words" }, Dep { name: "model" }, Dep { name: "model.decisions" }, Dep { name: "model.accounts" }]
 }

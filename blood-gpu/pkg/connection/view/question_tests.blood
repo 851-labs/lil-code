@@ -16,20 +16,12 @@ priv fn asking() -> connection.link.Snapshot fails { std.json.Bad } {
     w.transcripts.insert(core.ThreadId.new("t"), move p)
     w
 }
-priv fn answer_to(id: str) -> model.workspace.ConversationRequest {
-    model.workspace.ConversationRequest {
-        thread: .Some(.new("t")), action: .Answer { question: .new(id), answers: ["Brief"] }
-    }
-}
-
 test "a question can be answered without any access, until it expires" {
     let w = asking()?
     let open = WindowScope { selected: .Some(.new("t")) }
     let s = w.show(open, 99)
     assert s.can_decide() && s.can_stop() && !s.can_send() && s.notice.is_empty() && s.threads[0].status is .Question(q)
         && q.id.text == "q"
-    assert (try w.job(.new(1), answer_to("q"), open, 99)) is .Ok(.Answer { question, .. }) && question.text == "q"
-    assert (try w.job(.new(1), answer_to("other"), open, 99)) is .Err(.Changed)
     let late = w.show(open, 100)
     assert !late.can_decide() && late.notice.starts_with("This question expired")
 }
@@ -59,17 +51,10 @@ priv fn be_asked(
     let thread = receipt.thread.clone()
     l.open(connection.link.Shown { threads: [thread.clone()] })
     let w = l.until() { w => w.question(thread) is .Some(_) && w.thread(thread) is .Some(t) && t.state() is .Waiting }?
-    let scope = WindowScope { selected: .Some(thread.clone()) }
     let question = if w.question(thread) is .Some(q) { q.question_id.clone() } else { core.QuestionId {} }
-    let job = try w.job(
-        .new(2)
-        model.workspace.ConversationRequest {
-            thread: .Some(thread.clone()), action: .Answer { question, answers: answers.clone() }
-        }
-        scope, 0
-    )
-    l.send(if job is .Ok(j) { j.clone() } else { fail .Unreadable })
-    if !(l.answer()? is .Conversation { result: .Ok(_), .. }) { fail .Unconfirmed }
+    let reply: model.decisions.Reply = .Question { question, answers: answers.clone() }
+    l.send(.Settle { ticket: .new(2), thread: thread.clone(), reply, subscription: false })
+    if !(l.answer()? is .Decision { failure: .None, .. }) { fail .Unconfirmed }
     let done = l.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.thread.state() is .Completed }?
     assert done.question(thread) is .None
     let page = done.transcripts.get_cloned(thread) ?? fail .Unreadable

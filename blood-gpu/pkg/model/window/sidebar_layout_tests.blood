@@ -34,8 +34,8 @@ test "a folded folder keeps its approvals in sight" {
 test "a row offers to archive exactly the conversations that can be archived" {
     let app = sample()
     let id = app.threads[0].id.clone()
-    let approval = model.conversation.Approval { id: "a", action: "Run", folder: "/", server_id: .None }
-    let question = model.conversation.Question { id: .new("q"), fields: [] }
+    let approval = model.decisions.Approval { id: "a", action: "Run", folder: "/", server_id: .None }
+    let question = model.decisions.Question { id: .new("q"), fields: [] }
     let phases: Vec<model.conversation.Phase> = [
         .Idle, .Streaming, .Waiting(approval), .Asking(question), .Failed("No connection")
     ]

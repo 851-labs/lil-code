@@ -25,17 +25,6 @@ pub fn Access.name(a: Access) -> str {
     pub files: Vec<Attachment> = []
 }
 
-/// Something the agent may do only after a person agrees. Consent applies to
-/// the exact bytes shown, and `==` on text compares bytes.
-@derive(Eq) pub struct Approval {
-    pub id: str
-    pub action: str
-    pub folder: str
-    /// The server's own ID for the request. A simulated one has none.
-    pub server_id: Option<core.ApprovalId> = .None
-    pub details: str = ""
-}
-
 @derive(Eq) pub enum Block {
     Prompt(str)
     Reply(str)
@@ -56,8 +45,8 @@ fn Entry.starts_turn(e: Entry) -> bool { e.block is .Prompt(_) || e.turn is .Som
 @derive(Eq) pub enum Phase {
     Idle
     Streaming
-    Waiting(Approval)
-    Asking(Question)
+    Waiting(model.decisions.Approval)
+    Asking(model.decisions.Question)
     Failed(str)
 }
 /// The turn goes on only once the person has decided or answered.
@@ -122,9 +111,8 @@ pub struct Turn {
     pub project: str
     pub input: Draft
     /// Set when the turn continues after an approval.
-    pub decision: Option<Decision> = .None
+    pub decision: Option<model.decisions.Decision> = .None
 }
-@derive(Eq) pub struct Decision { pub approval: Approval, pub allow: bool }
 
 /// What a client reports while a turn runs.
 @derive(Eq) pub enum Event {
@@ -132,7 +120,7 @@ pub struct Turn {
     /// `id` names the item, so that a later event can replace it.
     Work { id: str, work: CodexWork }
     Delta(str)
-    Request(Approval)
+    Request(model.decisions.Approval)
     Change(FileChange)
     Failed(str)
     Finished

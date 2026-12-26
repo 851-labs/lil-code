@@ -41,8 +41,8 @@ pub struct App {
     pub drafts: WindowDrafts = WindowDrafts {}
     /// Set while an input method composes. A receipt must not move the editor then.
     pub composing: bool = false
-    /// Ask a person to confirm each approval in a sheet before it is sent.
-    pub reviews_decisions: bool = false
+    /// What this window said to an approval or a question. The owner settles it, see `Effect.Decide`.
+    pub decisions: model.decisions.Decisions = model.decisions.Decisions.new()
     pub notice: Option<model.workspace.WindowNotice> = .None
     /// The message for a new conversation.
     priv fresh: model.conversation.Draft = model.conversation.Draft {}
@@ -66,7 +66,7 @@ priv struct SampleState {
 /// A project of a window without a workspace.
 pub struct ProjectBranches { pub project: str, pub branches: Vec<str> }
 
-/// Brings the answer to a `Confirm` or a `Request` back to what asked for it.
+/// Brings the answer to a `Request` back to what asked for it.
 @derive(Copy, Eq) pub struct Ticket { pub number: u64 }
 /// Which edit of the drafts this is.
 @derive(Copy, Eq) pub struct Revision { pub number: u64 = 0 }
@@ -88,15 +88,15 @@ pub enum Action {
     RetryPending
     /// Runs a failed turn again.
     Retry(core.ThreadId)
-    Respond { thread: core.ThreadId, approval: model.conversation.Approval, allow: bool }
+    Respond { thread: core.ThreadId, approval: model.decisions.Approval, allow: bool }
     /// One answer for each field, or none to let the turn go on without them.
-    Answer { thread: core.ThreadId, question: model.conversation.Question, answers: Vec<str> }
+    Answer { thread: core.ThreadId, question: model.decisions.Question, answers: Vec<str> }
     RetrySave
 
     /// Answers `Run`, once for each event.
     Receive { thread: core.ThreadId, run: model.conversation.RunId, event: model.conversation.Event }
-    /// Answers `Confirm`.
-    Confirmed { ticket: Ticket, accepted: bool }
+    /// Answers `Decide`. Every window may hear every answer: it knows its own.
+    Decided(model.decisions.Heard)
     /// Answers `Request`.
     Reply { ticket: Ticket, result: Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure> }
     /// Answers `SaveSoon`.
@@ -135,8 +135,8 @@ pub enum Effect {
     Run(model.conversation.Turn)
     /// Ask the workspace for another snapshot.
     Send(model.workspace.WindowIntent)
-    /// Show the review sheet, then report `Confirmed`.
-    Confirm { ticket: Ticket, approval: model.conversation.Approval, allow: bool }
+    /// Call `app.decisions.settle` with this, then report `Decided`.
+    Decide { thread: core.ThreadId, reply: model.decisions.Reply }
     /// Send this to the server, then report `Reply`.
     Request { ticket: Ticket, request: model.workspace.ConversationRequest }
     /// Wait 250 ms, then report `SaveDue`.
@@ -223,7 +223,7 @@ pub fn App.available(app: App) -> bool {
 }
 
 /// A request that hasn't been answered. The turn it started may run much longer.
-pub fn App.busy(app: App) -> bool { app.pending is .Some(_) }
+pub fn App.busy(app: App) -> bool { app.pending is .Some(_) || app.decisions.waits() }
 
 /// Whether the send button is lit. Sending then sends, or says why it didn't.
 pub fn App.can_send(app: App, text: str) -> bool {

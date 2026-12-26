@@ -2,7 +2,7 @@
 
 A screen asks for things in the words of the app: find this tool, sign in, connect. A **service** lists what can be asked and what can come back. A **layer** does it. The compiler knows which services a function uses, because its `needs` row names them, and refuses a call that nobody provided a layer for.
 
-Accounts, server access, settings, files and the edits of the sidebar are built this way. Conversations and sending still use the older paths below.
+Accounts, server access, settings, files, the edits of the sidebar, and answers to approvals and questions are built this way. Conversations and sending still use the older paths below.
 
 ## The shape
 
@@ -32,7 +32,7 @@ Live and Mock run the same contract, such as `accounts/model/samples/contract.bl
 
 ## The services
 
-Those with a full name exist. The others are a plan. A service of a list gives the whole state once, and then typed changes. If a server only hints that something changed, its live layer reads again and works out the change.
+Those with a full name exist. The others are a plan. A service of a list gives the whole state once, and then typed changes. The connection reads the workspace once and follows the server's stream of changes for every feature, so the live layers of the sidebar and of decisions have no worker of their own.
 
 | Service | Asks | Hears |
 |---|---|---|
@@ -43,12 +43,12 @@ Those with a full name exist. The others are a plan. A service of a list gives t
 | `model.sidebar.Service` | pin, rename, order and archive conversations, make sections | the lists whenever they change, and whether an edit was taken |
 | Conversations | open, older, close | the conversation once, then new text and activity in order |
 | Sending | send, stop, keep drafts | accepted with its conversation, refused with a reason, saved |
-| Decisions | answer an approval or a question | what waits, and that it is settled |
+| `model.decisions.Service` | answer an approval or a question | settled, or why not. What waits comes with its conversation |
 | Changes | open a conversation's changes | files and their lines |
 
 ## Order
 
-1. **Decisions and changes.** They read one conversation, and each has a screen of its own.
+1. **Changes.** They read one conversation, and have a screen of their own.
 2. **Conversations and sending, together.** The largest step. `model.window.Effect`, `client/samples/driver.blood` and most of `pkg/desk` go.
 
 When it is done, `pkg/connection` holds only what several features need, and an app chooses between live and mock where it starts.

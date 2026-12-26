@@ -62,7 +62,7 @@ priv fn Script.say(mut s: Script, text: str) {
     }
 }
 
-priv fn Script.decided(mut s: Script, decision: model.conversation.Decision) {
+priv fn Script.decided(mut s: Script, decision: model.decisions.Decision) {
     if decision.allow {
         s.send(.Change(approved_patch(decision.approval)))
         s.say("The approved edit is ready to review in Changes. No files were written.")
@@ -91,7 +91,7 @@ priv fn Script.reply(mut s: Script, turn: model.conversation.Turn) {
         } else {
             "~/Worktrees/${turn.project}-demo"
         }
-        s.send(.Request(model.conversation.Approval { id: "example-test-${turn.run.number}", action: "Add a test to Tests/ExampleTests.swift", folder }))
+        s.send(.Request(model.decisions.Approval { id: "example-test-${turn.run.number}", action: "Add a test to Tests/ExampleTests.swift", folder }))
     } else {
         s.say(" Read-only mode is on, so I’ll leave the test as a suggestion.")
         s.send(.Finished)
@@ -115,16 +115,16 @@ priv fn Script.look_around(mut s: Script, project: str, codex: bool) {
     })
 }
 
-pub fn sample_question() -> model.conversation.Question {
-    model.conversation.Question { id: .new("sample"), fields: [
-        model.conversation.QuestionField {
+pub fn sample_question() -> model.decisions.Question {
+    model.decisions.Question { id: .new("sample"), fields: [
+        model.decisions.QuestionField {
             header: "Summary", text: "Which format should I use?"
             options: [
-                model.conversation.QuestionOption { label: "Brief", description: "Only what changed" }
-                model.conversation.QuestionOption { label: "Detailed", description: "Every file and the reason for its change" }
+                model.decisions.QuestionOption { label: "Brief", description: "Only what changed" }
+                model.decisions.QuestionOption { label: "Detailed", description: "Every file and the reason for its change" }
             ]
             allows_text: true
         }
-        model.conversation.QuestionField { text: "Who is it for?", allows_text: true }
+        model.decisions.QuestionField { text: "Who is it for?", allows_text: true }
     ] }
 }

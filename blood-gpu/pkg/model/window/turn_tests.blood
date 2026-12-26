@@ -92,7 +92,7 @@ test "a decision doesn't send the draft or repeat old consent" {
     let _ = app.perform(.Write("test"))
     let turn = started(app.perform(.Send))
     let id = turn.thread.clone()
-    let old = model.conversation.Approval { id: "one", action: "Add a test", folder: "sample" }
+    let old = model.decisions.Approval { id: "one", action: "Add a test", folder: "sample" }
     let _ = hear(mut app, turn, .Request(old.clone()))
     let _ = app.perform(.Write("private next draft"))
     let _ = app.perform(.Access(.ReadOnly))
@@ -106,7 +106,7 @@ test "a decision doesn't send the draft or repeat old consent" {
     assert app.perform(.Respond { thread: id.clone(), approval: old.clone(), allow: true }).is_empty()
     assert declined.input.text == "" && declined.input.access == model.conversation.Access.Ask
     assert declined.decision is .Some(d) && !d.allow
-    let next = model.conversation.Approval { id: "two", ..old.clone() }
+    let next = model.decisions.Approval { id: "two", ..old.clone() }
     let _ = hear(mut app, declined, .Request(next.clone()))
     assert app.perform(.Respond { thread: id.clone(), approval: old.clone(), allow: true }).is_empty()
     assert started(app.perform(.Respond {

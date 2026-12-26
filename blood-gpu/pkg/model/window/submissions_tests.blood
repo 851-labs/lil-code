@@ -22,10 +22,6 @@ priv fn selections(effects: Vec<Effect>) -> Vec<str> {
     }
     ids
 }
-priv fn confirmation(effects: Vec<Effect>) -> Ticket {
-    for effect in effects { if effect is .Confirm { ticket, .. } { return ticket } }
-    Ticket { number: 0 }
-}
 priv fn writes(effects: Vec<Effect>) -> str {
     let all: Vec<str> = []
     for effect in effects {
@@ -77,32 +73,50 @@ test "a stale reply keeps its text and asks for access again" {
         && app.drafts.input(.Some(.new("one"))).request.is_none()
 }
 
-test "a decision is confirmed once, for exactly the request shown" {
+test "a decision goes out once, for exactly the request shown" {
     let state = page("")
     state.threads = [waiting_row("echo café")]
     state.mode = .Open(.Turn { stop: false, decide: true })
     let app = App.connect(
         state.clone(), WindowDrafts.new(model.workspace.SavedWindow { selected: .Some(.new("one")) }, false)
     )
-    app.reviews_decisions = true
     let .Waiting(original) = app.phase() else { fail NotFound {} }
     let original = original.clone()
-    let previous = confirmation(app.perform(.Respond { thread: .new("one"), approval: original.clone(), allow: true }))
-    assert previous.number > 0 && app.busy()
     // Canonically equivalent Unicode can describe different command bytes.
     let _ = app.apply(model.workspace.ConnectedState { threads: [waiting_row("echo cafe\u{301}")], ..state.clone() })
-    assert writes(app.perform(.Confirmed { ticket: previous, accepted: true })) == ""
-    assert !app.busy()
     let .Waiting(current) = app.phase() else { fail NotFound {} }
     let current = current.clone()
     assert app.perform(.Respond { thread: .new("one"), approval: original, allow: true }).is_empty()
-    let retired = confirmation(app.perform(.Respond { thread: .new("one"), approval: current.clone(), allow: true }))
-    app.bind(WindowDrafts.new(model.workspace.SavedWindow { selected: .Some(.new("one")) }, false))
-    assert app.perform(.Confirmed { ticket: retired, accepted: true }).is_empty() && !app.busy()
-    let active = confirmation(app.perform(.Respond { thread: .new("one"), approval: current, allow: false }))
-    assert app.perform(.Confirmed { ticket: previous, accepted: true }).is_empty()
-    assert writes(app.perform(.Confirmed { ticket: active, accepted: true })) == "sent"
-    assert app.perform(.Confirmed { ticket: active, accepted: true }).is_empty()
+
+    let world = model.decisions.samples.DecisionsWorld.new()
+    world.refusal = .Some(.Denied)
+    let held = std.sync.Mutex.new(move world)
+    provide { model.decisions.samples.DecisionsMock(held) } {
+        let effects = app.perform(.Respond { thread: .new("one"), approval: current.clone(), allow: true })
+        assert settle(mut app, effects) == 1 && app.busy()
+        assert app.perform(.Respond { thread: .new("one"), approval: current.clone(), allow: true }).is_empty()
+        for heard in model.decisions.Service.take() { let _ = app.perform(.Decided(heard)) }
+        assert !app.busy() && app.notice is .Some(n) && n.text.starts_with("Access denied")
+
+        // After the window went elsewhere, the answer means nothing to it.
+        let effects = app.perform(.Respond { thread: .new("one"), approval: current, allow: false })
+        assert settle(mut app, effects) == 1 && app.notice.is_none()
+        app.bind(WindowDrafts.new(model.workspace.SavedWindow { selected: .Some(.new("one")) }, false))
+        assert !app.busy()
+        for heard in model.decisions.Service.take() { assert app.perform(.Decided(heard)).is_empty() }
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+}
+/// Does what the owner of a window does. Returns how many answers went out.
+priv fn settle(mut app: App, effects: Vec<Effect>) -> u64 needs { model.decisions.Service } {
+    let out: u64 = 0
+    for effect in effects {
+        if effect is .Decide { thread, reply } {
+            app.decisions.settle(thread, reply)
+            out += 1
+        }
+    }
+    out
 }
 priv fn waiting_row(details: str) -> model.workspace.ConversationRow {
     model.workspace.ConversationRow {
@@ -229,17 +243,16 @@ test "an answer goes only to the question on show" {
     assert app.perform(.Answer { thread: .new("t"), question: question.clone(), answers: ["Brief"] }).is_empty()
     let effects = app.perform(.Answer { thread: .new("t"), question: question.clone(), answers: ["Brief", "Me"] })
     assert effects.view_of().any({ e =>
-        e is .Request { request, .. } && request.action is .Answer { question, answers } && question.text == "sample"
-            && answers.len() == 2
-    }) && app.busy()
+        e is .Decide { reply: .Question { question, answers }, .. } && question.text == "sample" && answers.len() == 2
+    })
 
     let other = App.connect(asking, WindowDrafts.new(model.workspace.SavedWindow { selected: .Some(.new("t")) }, false))
     let late = other.perform(.Answer {
-        thread: .new("t"), question: model.conversation.Question { id: .new("earlier"), ..question.clone() }, answers: []
+        thread: .new("t"), question: model.decisions.Question { id: .new("earlier"), ..question.clone() }, answers: []
     })
     assert late.len() == 1 && !other.busy() && other.notice is .Some(n) && n.text.starts_with("That question already ended")
     // Skipping needs no answers.
     assert other.perform(.Answer {
         thread: .new("t"), question, answers: []
-    }).view_of().any({ e => e is .Request { .. } })
+    }).view_of().any({ e => e is .Decide { .. } })
 }

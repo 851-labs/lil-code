@@ -95,7 +95,7 @@ pub layer ServerMock(held: view Mutex<ServerWorld>): model.server.Service {
     fn update(instance: str) -> core.Ticket {
         held.with { mut w => w.run() { mut h => refusal(try h.update(instance)) } }
     }
-    fn decide(approval: model.conversation.Approval, allow: bool) -> core.Ticket {
+    fn decide(approval: model.decisions.Approval, allow: bool) -> core.Ticket {
         held.with { mut w => w.run() { mut h => refusal(try h.answer(approval.id)) } }
     }
     fn stop(instance: str) -> core.Ticket {
@@ -108,7 +108,7 @@ pub layer ServerMock(held: view Mutex<ServerWorld>): model.server.Service {
 @derive(Eq) pub enum ServerCall {
     Review(model.accounts.Host)
     Update(str)
-    Decide { approval: model.conversation.Approval, allow: bool }
+    Decide { approval: model.decisions.Approval, allow: bool }
     Stop(str)
 }
 pub struct ServerScript {
@@ -128,7 +128,7 @@ priv fn ServerScript.note(mut s: ServerScript, move call: ServerCall) -> core.Ti
 pub layer ServerTest(held: view Mutex<ServerScript>): model.server.Service {
     fn review(host: model.accounts.Host) -> core.Ticket { held.with { mut s => s.note(.Review(host)) } }
     fn update(instance: str) -> core.Ticket { held.with { mut s => s.note(.Update(instance.clone())) } }
-    fn decide(approval: model.conversation.Approval, allow: bool) -> core.Ticket {
+    fn decide(approval: model.decisions.Approval, allow: bool) -> core.Ticket {
         held.with { mut s => s.note(.Decide { approval: approval.clone(), allow }) }
     }
     fn stop(instance: str) -> core.Ticket { held.with { mut s => s.note(.Stop(instance.clone())) } }

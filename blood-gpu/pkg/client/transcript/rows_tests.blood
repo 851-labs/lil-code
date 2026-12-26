@@ -33,7 +33,7 @@ fn play(
     }
     if c.phase is .Waiting(request) {
         let next = model.conversation.Turn {
-            decision: .Some(model.conversation.Decision { approval: request.clone(), allow }), ..turn.clone()
+            decision: .Some(model.decisions.Decision { approval: request.clone(), allow }), ..turn.clone()
         }
         c.phase = .Streaming
         for step in model.samples.MockClient.run(next) {

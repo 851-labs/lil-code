@@ -10,10 +10,6 @@ pub struct ConversationRequest {
 pub enum RequestAction {
     Submit(SavedDraft)
     Stop
-    /// The details are the exact bytes that were shown.
-    Decide { approval: core.ApprovalId, details: str, allow: bool }
-    /// Without answers the question is skipped.
-    Answer { question: core.QuestionId, answers: Vec<str> }
 }
 
 /// The server took the request. The row, when there is one, is already up to

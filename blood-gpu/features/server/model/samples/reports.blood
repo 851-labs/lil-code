@@ -54,7 +54,7 @@ pub fn AccessSample.report(s: AccessSample) -> model.server.ServerReport {
         }
         .Approval | .Revoked => {
             r.managed_instance = "sample"
-            r.approval = .Some(model.conversation.Approval { id: "sample-update", action: "Update SidebarTests.swift", folder: "Sample project" })
+            r.approval = .Some(model.decisions.Approval { id: "sample-update", action: "Update SidebarTests.swift", folder: "Sample project" })
             r.update_available = true
         }
     }

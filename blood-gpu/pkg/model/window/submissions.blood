@@ -8,17 +8,14 @@ struct Pending {
     request: model.workspace.ConversationRequest
     /// What a receipt may clear. Only messages have one.
     draft: Option<model.workspace.SavedDraft>
-    /// What a person has to confirm.
-    approval: Option<model.conversation.Approval>
     navigation: u64
     scope: model.workspace.EditorScope
 }
-@derive(Copy, Eq) enum PendingStage { Reviewing, Saving, Sending }
+@derive(Copy, Eq) enum PendingStage { Saving, Sending }
 
 /// The parts of a request, before it's known how it will be sent.
 struct Asked {
     action: model.workspace.RequestAction, draft: Option<model.workspace.SavedDraft> = .None
-    approval: Option<model.conversation.Approval> = .None, allow: bool = false
 }
 
 /// Why a message stays here.
@@ -59,15 +56,8 @@ fn App.submit(mut app: App, move intent: TurnIntent, input: model.conversation.D
     let retries = intent is .RetryPending
     let asked = match move intent {
         .Stop => Asked { action: .Stop }
-        .Respond { approval, allow } => {
-            let .Some(id) = approval.server_id.clone() else { return [] }
-            Asked {
-                action: .Decide { approval: id, details: approval.details.clone(), allow }, approval: .Some(approval)
-                allow
-            }
-        }
-        .Answer { question, answers } => Asked { action: .Answer { question, answers } }
-        .RetryFailed => return []
+        // Only a sample does these here.
+        .RetryFailed | .Respond { .. } => return []
         .Send | .RetryPending => {
             let draft = match app.message(thread, input, retries) {
                 .Ok(d) => d.clone()
@@ -78,24 +68,18 @@ fn App.submit(mut app: App, move intent: TurnIntent, input: model.conversation.D
     }
     let ticket = Ticket { number: app.next() }
     app.notice = .None
-    let reviews = app.reviews_decisions && asked.approval is .Some(_)
-    let stage: PendingStage = if reviews {
-        PendingStage.Reviewing
-    } else if asked.draft is .Some(_) && app.drafts.persistent {
+    let stage: PendingStage = if asked.draft is .Some(_) && app.drafts.persistent {
         .Saving
     } else {
         .Sending
     }
     let effects: Vec<Effect> = [.Changed]
-    if reviews && asked.approval is .Some(shown) {
-        effects.push(.Confirm { ticket, approval: shown.clone(), allow: asked.allow })
-    }
     app.pending = .Some(Pending {
         ticket, stage, request: model.workspace.ConversationRequest { thread, action: asked.action.clone() }
-        draft: asked.draft.clone(), approval: asked.approval.clone(), navigation: app.navigation
+        draft: asked.draft.clone(), navigation: app.navigation
         scope: app.state.editor_scope()
     })
-    if !reviews { effects.append_move(app.send_pending()) }
+    effects.append_move(app.send_pending())
     effects
 }
 
@@ -128,22 +112,6 @@ priv fn App.send_pending(mut app: App) -> Vec<Effect> {
     let .Some(p) = app.pending.clone() else { return [] }
     if p.stage == PendingStage.Saving { return app.drafts.save_request() }
     [.Request { ticket: p.ticket, request: p.request.clone() }]
-}
-
-/// The review sheet closed. The answer counts only for the request it showed.
-fn App.confirmed(mut app: App, ticket: Ticket, accepted: bool) -> Vec<Effect> {
-    let .Some(p) = app.pending.clone() else { return [] }
-    if p.ticket != ticket || p.stage != PendingStage.Reviewing { return [] }
-    let same = app.selected == p.request.thread && app.state.editor_scope() == p.scope
-        && p.approval is .Some(shown) && app.phase() == model.conversation.Phase.Waiting(shown.clone())
-    if !accepted || !same || app.browsing() || app.state.locked() {
-        app.pending = .None
-        return [.Changed]
-    }
-    app.pending = .Some(Pending { stage: .Sending, ..p.clone() })
-    let effects: Vec<Effect> = [.Changed]
-    effects.append_move(app.send_pending())
-    effects
 }
 
 /// A save finished. The request that waited for it can go, or has to stay here.

@@ -13,7 +13,7 @@ pub service Service {
     /// Replaces this instance with the version that came with the app.
     fn update(instance: str) -> core.Ticket
     /// Answers a request, once. It has to be exactly what the person saw.
-    fn decide(approval: model.conversation.Approval, allow: bool) -> core.Ticket
+    fn decide(approval: model.decisions.Approval, allow: bool) -> core.Ticket
     /// Stops this instance if it is idle.
     fn stop(instance: str) -> core.Ticket
     /// The answers since the last call.

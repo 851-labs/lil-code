@@ -8,7 +8,7 @@ pub enum Job {
     /// Replaces this instance with the version that came with the app.
     Update(str)
     /// Answers exactly this request.
-    Decide { approval: model.conversation.Approval, allow: bool }
+    Decide { approval: model.decisions.Approval, allow: bool }
     Stop(str)
 }
 
@@ -111,8 +111,8 @@ priv fn work_of(threads: Vec<protocol.Thread>) -> model.server.ServerWork {
 
 /// A request that can be answered, as it is now.
 priv struct Waiting { record: protocol.Approval, review: protocol.ApprovalReview }
-priv fn Waiting.approval(w: Waiting) -> model.conversation.Approval {
-    model.conversation.Approval {
+priv fn Waiting.approval(w: Waiting) -> model.decisions.Approval {
+    model.decisions.Approval {
         id: w.record.approval_id.text.clone(), action: w.review.summary.clone(), folder: w.record.cwd.clone()
         server_id: .Some(w.record.approval_id.clone()), details: w.review.details.clone()
     }
@@ -163,7 +163,7 @@ priv fn running_as(
 
 priv fn answer(
     s: connection.sync.LinkConfig
-    seen: model.conversation.Approval
+    seen: model.decisions.Approval
     allow: bool
 ) needs { connection.sync.Host } fails { connection.service.Failure } {
     let o = running(s)?

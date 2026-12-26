@@ -24,7 +24,7 @@ namespace model.server
     pub verified_read: bool = false
     pub start_fields: Vec<str> = ["threadId", "prompt", "requestId", "attachmentIds"]
     pub work: ServerWork = ServerWork.Idle
-    pub approval: Option<model.conversation.Approval> = .None
+    pub approval: Option<model.decisions.Approval> = .None
     pub update_available: bool = false
     /// Set only for a verified local instance with separate management access.
     /// A conversation grant alone never fills it in.

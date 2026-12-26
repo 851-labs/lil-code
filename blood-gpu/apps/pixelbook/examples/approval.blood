@@ -20,7 +20,7 @@ pub fn start(variant: u64) -> State {
     let request = model.samples.sample_review()
     if variant == 3 {
         let details = "Run in ~/Projects/miso\n\nswift test --filter Sidebar\ngit add Tests/Snapshots"
-        request = model.conversation.Approval { server_id: .Some(.new("sample")), details, ..request }
+        request = model.decisions.Approval { server_id: .Some(.new("sample")), details, ..request }
         return .Asks(client.transcript.State.card(.Waiting(request), .new("sample"), "Codex"))
     }
     if variant == 4 {
@@ -30,7 +30,7 @@ pub fn start(variant: u64) -> State {
         return .Asks(client.transcript.State.card(.Asking(long_question()), .new("sample"), "Codex"))
     }
     if variant == 2 {
-        request = model.conversation.Approval {
+        request = model.decisions.Approval {
             id: "snapshots", action: "Update test snapshots for the sidebar and inspector"
             folder: "~/Worktrees/miso/Tests/Workspace/Inspector/Review/Fixtures/Conversation/Examples"
         }
@@ -38,15 +38,15 @@ pub fn start(variant: u64) -> State {
     .Turn(pixelbook.examples.turn.start(.Waiting(request), pixelbook.examples.turn.THIS_MAC, variant != 1))
 }
 
-priv fn long_question() -> model.conversation.Question {
+priv fn long_question() -> model.decisions.Question {
     let q = model.samples.sample_question()
     q.fields[0].text = "The branch has changes that main doesn’t. What should happen to them before I go on?"
     q.fields[0].options = [
-        model.conversation.QuestionOption {
+        model.decisions.QuestionOption {
             label: "Rebase the branch onto main, keep every commit as it is, and stop at the first conflict to ask me"
             description: "Takes longest, and leaves the history as it was written"
         }
-        model.conversation.QuestionOption { label: "Merge main into the branch", description: "One more commit" }
+        model.decisions.QuestionOption { label: "Merge main into the branch", description: "One more commit" }
     ]
     move q
 }

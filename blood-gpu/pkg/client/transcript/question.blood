@@ -2,7 +2,7 @@
 namespace client.transcript
 
 pub struct Form {
-    pub question: model.conversation.Question
+    pub question: model.decisions.Question
     /// The option picked in each field. One past the last is the person's own words.
     priv picks: Vec<Option<u64>> = []
     priv words: Vec<ui.TextArea> = []
@@ -20,7 +20,7 @@ priv const OWN_H: f32 = 54.0
 /// Where words start under the title of a radio button.
 priv const UNDER_RADIO: f32 = 20.0
 
-pub fn Form.new(question: model.conversation.Question) -> Form {
+pub fn Form.new(question: model.decisions.Question) -> Form {
     let f = Form { question: question.clone() }
     for field in question.fields {
         f.picks.push(if field.options.is_empty() { .Some(0) } else { .None })

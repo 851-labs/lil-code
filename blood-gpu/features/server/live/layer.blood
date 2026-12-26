@@ -31,7 +31,7 @@ priv fn ServerLink.ask(mut a: ServerLink, move job: Job) -> core.Ticket {
 pub layer ServerAccess(held: view Mutex<ServerLink>): model.server.Service {
     fn review(host: model.accounts.Host) -> core.Ticket { held.with { mut a => a.ask(.Review(host)) } }
     fn update(instance: str) -> core.Ticket { held.with { mut a => a.ask(.Update(instance.clone())) } }
-    fn decide(approval: model.conversation.Approval, allow: bool) -> core.Ticket {
+    fn decide(approval: model.decisions.Approval, allow: bool) -> core.Ticket {
         held.with { mut a => a.ask(.Decide { approval: approval.clone(), allow }) }
     }
     fn stop(instance: str) -> core.Ticket { held.with { mut a => a.ask(.Stop(instance.clone())) } }

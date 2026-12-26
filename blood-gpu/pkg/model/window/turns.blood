@@ -6,15 +6,11 @@ enum TurnIntent {
     RetryPending
     RetryFailed
     Stop
-    Respond { approval: model.conversation.Approval, allow: bool }
-    Answer { question: core.QuestionId, answers: Vec<str> }
+    Respond { approval: model.decisions.Approval, allow: bool }
 }
 
 fn App.start(mut app: App, move intent: TurnIntent, move input: model.conversation.Draft) -> Vec<Effect> {
-    if app.connected { return app.submit(move intent, input) }
-    // No sample asks anything.
-    if intent is .Answer { .. } { return [] }
-    app.start_sample(move intent, move input)
+    if app.connected { app.submit(move intent, input) } else { app.start_sample(move intent, move input) }
 }
 
 /// The sample writes its own receipt and then plays the turn.
@@ -55,14 +51,14 @@ priv fn App.new_conversation(mut app: App, input: model.conversation.Draft) -> m
     }
 }
 
-enum Begun { Stopped, Running(Option<model.conversation.Decision>) }
+enum Begun { Stopped, Running(Option<model.decisions.Decision>) }
 
 /// Writes down what the person did and opens or closes the turn.
 priv fn model.conversation.Conversation.begin(
     mut c: model.conversation.Conversation, move intent: TurnIntent, input: model.conversation.Draft, now: u64
 ) -> Begun {
     let running = model.conversation.TurnRecord { outcome: .Running, started: .Some(now) }
-    let decision = Option<model.conversation.Decision>.None
+    let decision = Option<model.decisions.Decision>.None
     match move intent {
         .Send | .RetryPending => {
             c.draft.text = ""
@@ -79,9 +75,8 @@ priv fn model.conversation.Conversation.begin(
         .Respond { approval, allow } => {
             let result = if allow { "Approved once" } else { "Declined" }
             let _ = c.add(.Status("$result · ${approval.action}"))
-            decision = .Some(model.conversation.Decision { approval, allow })
+            decision = .Some(model.decisions.Decision { approval, allow })
         }
-        .Answer { .. } => ()
         .Stop => {
             c.finish_turn(.Stopped { notice: "entry-${c.entries.len() + 1}" }, now)
             let _ = c.add(.Status("Stopped"))
@@ -113,6 +108,7 @@ fn App.hear(
 fn App.disconnect(mut app: App) -> Vec<Effect> {
     app.navigation += 1
     app.pending = .None
+    app.decisions.let_go()
     app.notice = .None
     for c in mut app.threads {
         if app.sample.runs.contains(c.id) { let _ = c.receive(.Failed("Connection interrupted"), app.now) }

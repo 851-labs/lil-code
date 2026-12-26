@@ -74,7 +74,7 @@ test "a decision is exclusive, and a late answer can't undo a replacement" {
 test "a request with more to it than its title can't be allowed from its title" {
     let r = model.server.samples.AccessSample.Approval.report()
     let asked = r.approval.clone() ?? return
-    r.approval = .Some(model.conversation.Approval { details: "Everything", ..asked })
+    r.approval = .Some(model.decisions.Approval { details: "Everything", ..asked })
     assert !is_sent(r, .Decide { approval: "sample-update", allow: true })
     assert is_sent(r, .Decide { approval: "sample-update", allow: false })
 }

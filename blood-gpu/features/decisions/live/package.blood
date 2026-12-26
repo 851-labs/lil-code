@@ -1,0 +1,10 @@
+/// Answers to approvals and questions with a server behind them.
+Package {
+    name: "live.decisions"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "core" }, Dep { name: "protocol" }, Dep { name: "model.decisions" }
+    ]
+    test_deps: [Dep { name: "model" }]
+}

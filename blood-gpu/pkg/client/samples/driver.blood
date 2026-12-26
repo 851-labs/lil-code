@@ -80,12 +80,13 @@ priv fn Driver.serve(
         }
         .Send(intent) => d.receive(intent, mut w, mut cmds)
         .Request { ticket, request } => d.reply(ticket, request, mut w, mut cmds)
+        .Decide { thread, reply } => d.decide(thread, reply, mut w, mut cmds)
         // Typing saves once it pauses, not with every letter.
         .SaveSoon { revision } => cmds.after(std.time.millis(250), .Perform(.SaveDue { revision }))
         // Samples keep nothing on disk, so nothing can go wrong there.
         .Save { .. } => d.perform(.Saved { ok: true }, mut w, mut cmds)
         // The workspace does these itself.
-        .Changed | .Output { .. } | .Confirm { .. } => ()
+        .Changed | .Output { .. } => ()
     }
 }
 
@@ -160,6 +161,24 @@ priv fn Driver.reply(
     let result = d.snapshots.reply(request, w.app.state)
     d.perform(.Reply { ticket, result: move result }, mut w, mut cmds)
     d.show(w.app.state.clone(), mut w, mut cmds)
+}
+priv fn Driver.decide(
+    mut d: Driver, thread: core.ThreadId, reply: model.decisions.Reply, mut w: client.workspace.Workspace
+    mut cmds: ui.Cmds<Msg>
+) {
+    if d.source is .Simulated { return }
+    let held = std.sync.Mutex.new(waiting(w.app.state))
+    let heard = provide { model.decisions.samples.DecisionsMock(held) } {
+        w.app.decisions.settle(thread, reply)
+        model.decisions.Service.take()
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    let state = w.app.state.clone()
+    for h in heard {
+        if h.outcome is .Settled { d.snapshots.settle(thread, reply, mut state) }
+        d.perform(.Decided(h), mut w, mut cmds)
+    }
+    d.show(state, mut w, mut cmds)
 }
 priv fn Driver.show(
     mut d: Driver, state: model.workspace.ConnectedState, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>

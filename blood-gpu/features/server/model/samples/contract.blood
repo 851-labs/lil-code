@@ -36,7 +36,7 @@ pub fn server_story(rest: || -> () from { rest }) -> Vec<str> needs { model.serv
 
     // Work isn't cut off, and only the request that was seen is answered, once.
     told.push(words_of(model.server.Service.stop(old)) { => rest() })
-    let other = model.conversation.Approval { id: "another", server_id: .Some(.new("another")), ..asked.clone() }
+    let other = model.decisions.Approval { id: "another", server_id: .Some(.new("another")), ..asked.clone() }
     told.push(words_of(model.server.Service.decide(other, true)) { => rest() })
     let (allowed, idle) = answer_to(model.server.Service.decide(asked, true)) { => rest() }
     told.push(allowed)

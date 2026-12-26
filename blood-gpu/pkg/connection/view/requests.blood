@@ -26,27 +26,6 @@ pub fn connection.link.Snapshot.job(
                 ticket, turn: connection.sync.Receipt { thread_id: t.thread_id.clone(), turn_id: t.turn_id.clone() }
             }
         }
-        .Decide { approval, details, allow } => {
-            let .Some(thread) = request.thread else { fail .Changed }
-            let .Some(page) = w.transcripts.get_view(thread) else { fail .Changed }
-            if !shown.can_decide() { fail .Denied }
-            let review = page.review(shown.subscription, now)
-            if !review.still_shows(details, now) || !(review.approval is .Some(a) && a.approval_id == approval) {
-                fail .Changed
-            }
-            .Decide {
-                ticket, thread: thread.clone(), details: details.clone(), allow
-                subscription: shown.subscription
-            }
-        }
-        .Answer { question, answers } => {
-            let .Some(thread) = request.thread else { fail .Changed }
-            if !shown.can_decide() { fail .Denied }
-            if !(w.question(thread) is .Some(q) && q.question_id == question && q.expires_at > now) {
-                fail .Changed
-            }
-            .Answer { ticket, thread: thread.clone(), question: question.clone(), answers: answers.clone() }
-        }
     }
 }
 

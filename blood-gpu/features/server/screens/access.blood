@@ -80,7 +80,7 @@ fn Access.host(a: Access) -> str {
     if r.connection == model.server.ServerConnection.Ready { "${r.host.name()} · API v${r.api}" } else { r.host.name() }
 }
 /// What the server asks, or how the answer to it is coming along.
-fn Access.proposal(a: Access, approval: model.conversation.Approval) -> str {
+fn Access.proposal(a: Access, approval: model.decisions.Approval) -> str {
     if a.state.pending() is .Some(.Decide { allow, .. }) { return if allow { "Allowing once…" } else { "Denying…" } }
     approval.action.clone()
 }
@@ -143,7 +143,7 @@ priv const BUTTON: f32 = 30.0
 priv const WORDS: f32 = 15.0 + kit.CELL
 
 /// The request, with both answers.
-priv fn Access.request(a: Access, asked: model.conversation.Approval, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn Access.request(a: Access, asked: model.decisions.Approval, p: kit.Palette, mut v: ui.View<Msg>) {
     let use = kit.Use { enabled: a.state.report.can_decide() && a.state.pending() is .None }
     let pad = ui.Insets { left: WORDS, top: 11.0, right: kit.SPACE_M, bottom: 14.0 }
     v.row("request", ui.Box { h: .Hug, gap: 3.0, align: .Center, pad }) { mut v =>

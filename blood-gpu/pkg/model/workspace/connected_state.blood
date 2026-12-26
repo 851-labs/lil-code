@@ -20,7 +20,7 @@ pub enum RowStatus {
     Idle
     Working
     Approval { id: Option<core.ApprovalId>, summary: str, folder: str, details: str }
-    Question(model.conversation.Question)
+    Question(model.decisions.Question)
 }
 
 pub struct RowFile { pub path: str, pub patch: str, pub before: bool = false }

@@ -10,16 +10,12 @@
 /// Nothing is shared: a page can hold as many workspaces as it likes.
 namespace client.workspace
 
-/// An approval that a person has to confirm in a sheet first.
-pub struct Review { pub ticket: model.window.Ticket, pub approval: model.conversation.Approval, pub allow: bool }
-
 pub struct Workspace {
     pub app: model.window.App
     /// `prefer` changes them.
     pub preferences: model.settings.Preferences = model.settings.Preferences {}
     /// Back and Forward.
     pub history: model.window.NavigationHistory
-    pub review: Option<Review> = .None
     /// Goes up with every change, so that a view can tell whether anything happened.
     pub revision: u64 = 0
     /// Goes up when what a window shows may have changed. Typing and saving don't count.
@@ -68,12 +64,6 @@ pub fn Workspace.prefer(mut w: Workspace, to: model.settings.Preferences) {
     w.refresh()
 }
 
-/// Closes the review sheet with the person's answer.
-pub fn Workspace.confirm(mut w: Workspace, accepted: bool, now_ns: u64) {
-    let review = std.mem.replace(mut w.review, .None)
-    if review is .Some(r) { w.perform(.Confirmed { ticket: r.ticket, accepted }, now_ns) }
-}
-
 /// Makes a section, for the conversation `moving` if there is one.
 pub fn Workspace.create_section(mut w: Workspace, name: str, moving: Option<core.ThreadId>, now_ns: u64) {
     let section = model.sidebar.SectionName { id: core.SectionId { text: w.app.make_id("section") }, name: name.clone() }
@@ -95,7 +85,6 @@ priv fn Workspace.keep(mut w: Workspace, move effects: Vec<model.window.Effect>)
             }
             // The views read the transcript in every frame while it grows.
             .Output { .. } => ()
-            .Confirm { ticket, approval, allow } => { w.review = .Some(Review { ticket, approval, allow }) }
             other => w.effects.push(move other)
         }
     }

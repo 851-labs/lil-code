@@ -7,7 +7,7 @@ enum Sheet {
     File { name: str, view: kit.transcript.State }
     Picture { image: model.conversation.ViewedImage, zoom: kit.viewer.Zoom }
     Question(Form)
-    Review { request: model.conversation.Approval, allow: bool, view: kit.transcript.State }
+    Review { request: model.decisions.Approval, allow: bool, view: kit.transcript.State }
 }
 priv enum SheetMsg {
     Text(kit.transcript.Msg)
@@ -29,8 +29,8 @@ pub fn Sheet.file(path: str, source: str) -> Sheet {
 pub fn Sheet.picture(image: model.conversation.ViewedImage) -> Sheet {
     .Picture { image: image.clone(), zoom: kit.viewer.Zoom.new(.ToFit) }
 }
-pub fn Sheet.question(question: model.conversation.Question) -> Sheet { .Question(Form.new(question)) }
-pub fn Sheet.review(request: model.conversation.Approval, allow: bool) -> Sheet {
+pub fn Sheet.question(question: model.decisions.Question) -> Sheet { .Question(Form.new(question)) }
+pub fn Sheet.review(request: model.decisions.Approval, allow: bool) -> Sheet {
     let details = if request.details.is_empty() {
         "${request.action}\n${request.folder}"
     } else {
