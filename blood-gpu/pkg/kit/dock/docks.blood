@@ -18,7 +18,7 @@
 /// s.carry.finish(mut v, .Nowhere) { move m => .Carry(move m) }
 /// // in `on`:
 /// match s.docks.on(mut s.carry, move m, mut cmds) {
-///     .Some(.Close(tab)) => { let _ = s.docks.close(tab, mut cmds) }
+///     .Some(.Close(tab)) => if s.docks.close(tab, mut cmds) is .Some(next) { s.focus(next, mut cmds) }
 ///     …
 /// }
 /// ```
@@ -56,6 +56,10 @@ pub fn Docks.new(move tree: Tree) -> Docks {
     Menu(str)
     /// A new pane without tabs opened. Answer with `open`.
     Opened(PaneId)
+    /// A pane without tabs is gone.
+    Closed(PaneId)
+    /// The last pane doesn't close by itself, and has no tabs. An app may close its window.
+    CloseLast(PaneId)
 }
 
 /// The tab that has the keyboard, or "" in a pane without.
@@ -77,12 +81,13 @@ pub fn Docks.open(mut d: Docks, tab: str, now: u64) -> bool {
     let pane = d.panes.focused()
     d.change(now) { mut g, mut t => g.open(mut t, tab, pane) }
 }
-/// Closes a tab. When that was the last of its pane, the keyboard goes on to the next one.
-pub fn Docks.close<Msg2>(mut d: Docks, tab: str, mut cmds: ui.Cmds<Msg2>) -> bool {
-    let was = d.panes.focused()
-    let done = d.change(cmds.now()) { mut g, mut t => g.close(mut t, tab) }
-    if d.panes.focused() != was { let _ = d.panes.chosen(mut cmds) }
-    done
+/// Closes a tab. If the keyboard was in it, gives the tab that comes next, for the owner to give it the keyboard, or
+/// "" when the pane has none left.
+pub fn Docks.close<Msg2>(mut d: Docks, tab: str, mut cmds: ui.Cmds<Msg2>) -> Option<str> {
+    let (pane, was) = (d.panes.focused(), d.selected())
+    let _ = d.change(cmds.now()) { mut g, mut t => g.close(mut t, tab) }
+    if d.panes.focused() != pane { let _ = d.panes.chosen(mut cmds) }
+    if d.selected() == was { .None } else { .Some(d.selected()) }
 }
 
 /// Every pane has a group and a strip, and nothing else has.
@@ -148,7 +153,9 @@ priv fn Docks.on_panes<Msg2>(mut d: Docks, m: Msg, mut cmds: ui.Cmds<Msg2>) -> O
     d.follow()
     match out {
         .Some(.Opened(pane)) => .Some(.Opened(pane))
+        .Some(.Closed(pane)) => .Some(.Closed(pane))
+        .Some(.CloseLast(pane)) => .Some(.CloseLast(pane))
         .Some(.Focused(_)) => if d.selected() == "" { .None } else { .Some(.Selected(d.selected())) }
-        _ => .None
+        .None => .None
     }
 }

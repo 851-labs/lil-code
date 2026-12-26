@@ -6,6 +6,8 @@ priv struct Page {
     docks: kit.dock.Docks
     carry: kit.reorder.Carry = kit.reorder.Carry.new()
     outs: Vec<kit.dock.DocksOut> = []
+    /// What `close` gave last.
+    next: Option<str> = .None
 }
 
 priv const W: f32 = 800.0
@@ -35,7 +37,7 @@ impl ui.App<Msg> for Page {
     fn on(mut s: Page, msg: Msg, mut c: ui.Cmds<Msg>) {
         match msg.clone() {
             .Docks(m) => if s.docks.on(mut s.carry, move m, mut c) is .Some(out) {
-                if out is .Close(tab) { let _ = s.docks.close(tab, mut c) }
+                if out is .Close(tab) { s.next = s.docks.close(tab, mut c) }
                 if out is .Opened(_) { let _ = s.docks.open("new", c.now()) }
                 s.outs.push(move out)
             }
@@ -132,7 +134,14 @@ test "the keys split and close, tab by tab" {
     assert panes(d) == ["one two three"]
     d.send(.Key { key: .Char { ch: 'w' }, mods: ui.Mods { cmd: true } })
     d.frames(3)
-    assert panes(d) == ["one two"] && d.page.docks.selected() == "two"
+    assert panes(d) == ["one two"] && d.page.docks.selected() == "two" && d.page.next == .Some("two")
+    for _ in 0..3 {
+        d.send(.Key { key: .Char { ch: 'w' }, mods: ui.Mods { cmd: true } })
+        d.frames(3)
+    }
+    // Without tabs, the last pane asks for the window to close.
+    let last = d.page.docks.panes.focused()
+    assert panes(d) == [""] && d.page.next == .Some("") && d.page.outs.contains(.CloseLast(last))
 }
 
 test "panes and tabs come back from text, without the ones that are gone" {
