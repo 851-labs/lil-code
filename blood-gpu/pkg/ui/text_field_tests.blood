@@ -26,6 +26,20 @@ test "replacement undo restores direction, groups typing and forks on the next e
     assert f.value == "other"
 }
 
+test "text commands select, delete and change the case of words" {
+    let f = ui.TextField {}
+    f.set("red plum jam")
+    f.select(6, 6)
+    let first = ui.engine.HOST_KEY_COMMAND
+    assert f.key(field_key_event(first, 0)) is .Handled && f.selected() == "plum"
+    assert f.key(field_key_event(first + 6, 0)) is .Changed
+    assert f.value == "red Plum jam" && f.selected() == "Plum"
+    assert f.key(field_key_event('z', 1)) is .Changed && f.value == "red plum jam"
+    f.select(8, 8)
+    assert f.key(field_key_event(first + 3, 0)) is .Changed && f.value == " jam"
+    assert f.key(field_key_event(first + 1, 0)) is .Handled && f.selected() == " jam"
+}
+
 test "arrows and both delete directions respect flags, accents, ZWJ and skin tones" {
     let f = ui.TextField {}
     f.set("🇯🇵é👩🏽‍💻!")

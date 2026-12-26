@@ -33,6 +33,24 @@ priv fn field_delete(mut f: TextField, right: bool, unit: ui.CaretUnit, ns: u64)
     field_edit(mut f, span.start(), span.end(), "", kind, ns)
 }
 
+priv fn field_command(mut f: TextField, does: ui.TextCommand, ns: u64) -> FieldAction {
+    match does {
+        .SelectLine | .SelectParagraph => { f.select_all(); return .Handled }
+        .DeleteToParagraphStart => return field_delete(mut f, false, .Line, ns)
+        _ => ()
+    }
+    let (lo, hi) = ui.edit_words(f.value, 0u64, f.value.len, f.selection.start(), f.selection.end())
+    let done: FieldAction = .Handled
+    let end = hi
+    if !(does is .SelectWord) && !f.read_only {
+        let cased = ui.edit_cased(f.value[lo..hi].clone(), does)
+        end = lo + cased.len
+        done = field_edit(mut f, lo, hi, cased, .Separate, ns)
+    }
+    field_place(mut f, lo, end)
+    done
+}
+
 /// HostEvent's primary bit is Command on macOS and Control on Linux/Windows.
 /// Let the containing form decide what Return, Tab, Escape and vertical arrows do.
 pub fn TextField.key(mut f: TextField, ev: ui.engine.HostEvent) -> FieldAction {
@@ -54,6 +72,7 @@ pub fn TextField.key(mut f: TextField, ev: ui.engine.HostEvent) -> FieldAction {
         ui.EditKey.Redo => field_history(mut f, true)
         ui.EditKey.Move { unit, right, extend } => field_move(mut f, right, extend, unit)
         ui.EditKey.Delete { unit, right } => field_delete(mut f, right, unit, ev.t_ns)
+        .Command { does } => field_command(mut f, does, ev.t_ns)
     }
 }
 

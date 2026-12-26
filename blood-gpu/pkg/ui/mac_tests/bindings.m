@@ -21,6 +21,8 @@ int main(int argc, char **argv) {
                 "  \"~d\" = \"noop:\";\n"
                 "  \"^j\" = (\"moveToEndOfParagraph:\", \"insertLineBreak:\");\n"
                 "  \"^x\" = { \"^k\" = \"deleteToEndOfLine:\"; };\n"
+                "  \"^g\" = \"capitalizeWord:\";\n"
+                "  \"^$K\" = (\"selectParagraph:\", \"delete:\");\n"
                 "  \"@\\UF72C\" = \"moveToBeginningOfDocument:\";\n"
                 "}\n";
             NSString *file = [folder stringByAppendingPathComponent:@"DefaultKeyBinding.dict"];
@@ -48,6 +50,10 @@ int main(int argc, char **argv) {
         CHECK(g_count == 0u);
         press(@"j", kVK_ANSI_J, CTRL);
         CHECK(g_count == 2u && g_got[0].a == 'e' && g_got[0].mods == CTRL && g_got[1].a == 13 && g_got[1].mods == SHIFT);
+        // Commands that no key of ours stands for.
+        expect(@"g", kVK_ANSI_G, CTRL, UI_KEY_COMMAND + 6, 0);
+        press(@"K", kVK_ANSI_K, CTRL | SHIFT);
+        CHECK(g_count == 2u && g_got[0].a == UI_KEY_COMMAND + 2 && g_got[1].a == 127, "%llu", g_count);
         press(@"x", kVK_ANSI_X, CTRL);
         CHECK(g_count == 0u);
         expect(@"k", kVK_ANSI_K, CTRL, 0xF728, CMD);

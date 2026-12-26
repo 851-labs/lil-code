@@ -588,6 +588,26 @@ test "a focused field keeps caret movement, select-all, undo, and redo ahead of 
     assert state.fired[0] == .SelectAll
 }
 
+test "a focused field carries out the text commands of a person's own key bindings" {
+    let shell = ui.Window.headless(.Dark)
+    let state = Harness { simple_value: "red plum" }
+    let scene = open_scene(state, mut shell)
+    let field = simple_field_id()
+    let plain = ui.Mods {}
+    focus_node(mut scene, mut state, mut shell, field)
+    send_key(mut scene, mut state, mut shell, .Command { does: .SelectWord }, plain)
+    assert selection_range(scene, field) == .Some((4u32, 8u32))
+    send_key(mut scene, mut state, mut shell, .Command { does: .Uppercase }, plain)
+    assert state.simple_value == "red PLUM"
+    send_key(mut scene, mut state, mut shell, .Command { does: .SelectLine }, plain)
+    assert selection_range(scene, field) == .Some((0u32, 8u32))
+    send_key(mut scene, mut state, mut shell, .Command { does: .Capitalize }, plain)
+    assert state.simple_value == "Red Plum"
+    send_key(mut scene, mut state, mut shell, .End, plain)
+    send_key(mut scene, mut state, mut shell, .Command { does: .DeleteToParagraphStart }, plain)
+    assert state.simple_value == "" && state.fired.is_empty()
+}
+
 test "a focused field claims copy and cut only with a non-empty selection and always claims paste" {
     let shell = ui.Window.headless(.Dark)
     let state = Harness {}

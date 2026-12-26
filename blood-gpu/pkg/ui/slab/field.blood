@@ -767,6 +767,23 @@ fn field_select_all<Msg>(w: ui.Scene<Msg>, field: ui.Id) -> Option<PendingField>
     .Some(field_change_at(w, field, ui.FieldOperation.Select, "", all, f.text_rev))
 }
 
+/// The app applies one change, so the caret ends after a word whose case changed. NSTextView leaves it selected.
+fn field_command<Msg>(mut w: ui.Scene<Msg>, field: ui.Id, does: ui.TextCommand) -> Option<PendingField> {
+    if does is .SelectLine || does is .SelectParagraph { return field_select_all(w, field) }
+    if does is .DeleteToParagraphStart { return delete_field(mut w, field, false, .Line) }
+    let _ = flush_deferred_selection(mut w)
+    let .Some(f) = current_field(w, field) else { return .None }
+    let sel = input_selection(w, field, f)
+    let .Some(span) = current_span(w, field) else { return .None }
+    let bytes: [u8] = if w.staged { w.draft.decl.bytes.view_of() } else { w.slab.v.decl.bytes.view_of() }
+    let base = span.0.to_u64()
+    let (lo, hi) = ui.edit_words(bytes, base, field_span_avail(bytes, span.0, span.1).to_u64(), sel.start(), sel.end())
+    let words = ui.FieldSelection { anchor: lo, caret: hi }
+    if does is .SelectWord { return .Some(field_change_at(w, field, ui.FieldOperation.Select, "", words, f.text_rev)) }
+    let cased = ui.edit_cased(std.text.from_utf8_lossy(bytes[base + lo..base + hi]), does)
+    .Some(field_change_at(w, field, ui.FieldOperation.Paste, move cased, words, f.text_rev))
+}
+
 fn field_undo<Msg>(mut w: ui.Scene<Msg>, field: ui.Id, redo: bool) -> Option<PendingField> {
     let op = if redo { ui.FieldOperation.Redo } else { ui.FieldOperation.Undo }
     field_change(mut w, field, op, "")
@@ -879,7 +896,7 @@ pub fn sync_field_clipboard_in<Msg>(mut w: ui.Scene<Msg>, host: u64, ev: ui.engi
                 }
             }
         }
-        .Pass | .Move | .Delete | .SelectAll | .Undo | .Redo => ()
+        .Pass | .Move | .Delete | .SelectAll | .Undo | .Redo | .Command => ()
     }
 }
 

@@ -154,6 +154,11 @@ static const struct { const char *command; uint32_t mods; int32_t key; } g_comma
     { "insertBacktab:", UI_MOD_SHIFT, 9 }, { "selectNextKeyView:", 0u, 9 }, { "selectPreviousKeyView:", UI_MOD_SHIFT, 9 },
     { "cancelOperation:", 0u, 27 }, { "cancel:", 0u, 27 }, { "selectAll:", UI_MOD_CMD, 'a' },
     { "undo:", UI_MOD_CMD, 'z' }, { "redo:", UI_MOD_CMD | UI_MOD_SHIFT, 'z' },
+    // These have no key of their own. The order is that of ui.TextCommand.
+    { "selectWord:", 0u, UI_KEY_COMMAND }, { "selectLine:", 0u, UI_KEY_COMMAND + 1 },
+    { "selectParagraph:", 0u, UI_KEY_COMMAND + 2 }, { "deleteToBeginningOfParagraph:", 0u, UI_KEY_COMMAND + 3 },
+    { "uppercaseWord:", 0u, UI_KEY_COMMAND + 4 }, { "lowercaseWord:", 0u, UI_KEY_COMMAND + 5 },
+    { "capitalizeWord:", 0u, UI_KEY_COMMAND + 6 }, { "delete:", 0u, 127 },
     { "cut:", UI_MOD_CMD, 'x' }, { "copy:", UI_MOD_CMD, 'c' }, { "paste:", UI_MOD_CMD, 'v' },
 };
 

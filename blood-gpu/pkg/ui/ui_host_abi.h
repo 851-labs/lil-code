@@ -113,6 +113,8 @@
 #define UI_KEY_END        0xF72B
 #define UI_KEY_PAGE_UP    0xF72C
 #define UI_KEY_PAGE_DOWN  0xF72D
+// The first text command, in the order of ui.TextCommand. No keyboard sends these.
+#define UI_KEY_COMMAND    0xF780
 
 // UI_EV_A11Y_ACTION mods values (pkg/ui/shell_core.blood's A11Y_ACT_*).
 #define UI_A11Y_ACT_PRESS 1u

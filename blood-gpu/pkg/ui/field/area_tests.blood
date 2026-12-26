@@ -651,6 +651,49 @@ fn words(text: str) -> (Vec<u64>, Vec<u64>) {
 }
 
 // Read from an NSTextView. Offsets are bytes, so a kana or kanji counts three.
+/// A text command from `lo..hi` leaves this text and selection. The numbers are NSTextView's.
+fn commands(does: ui.TextCommand, lo: u64, hi: u64, want: str, sel: (u64, u64)) {
+    let r = rig("foo bar\nsome Words here and more")
+    r.at(lo, hi)
+    r.key(.Command { does }, NO)
+    assert r.s.a.text == want
+    assert r.now() == sel
+}
+
+test "commands without a key of their own do what they do in the Mac's text view" {
+    let same = "foo bar\nsome Words here and more"
+    commands(.SelectWord, 0, 0, same, (0, 3))
+    commands(.SelectWord, 3, 3, same, (0, 3))
+    commands(.SelectWord, 4, 4, same, (3, 4))
+    commands(.SelectWord, 8, 8, same, (8, 12))
+    commands(.SelectWord, 32, 32, same, (28, 32))
+    commands(.SelectWord, 1, 5, same, (0, 7))
+    commands(.SelectLine, 1, 1, same, (0, 8))
+    commands(.SelectLine, 10, 10, same, (8, 19))
+    commands(.SelectLine, 5, 11, same, (0, 8))
+    commands(.SelectLine, 32, 32, same, (28, 32))
+    commands(.SelectParagraph, 1, 1, same, (0, 8))
+    commands(.SelectParagraph, 5, 11, same, (0, 32))
+    commands(.DeleteToParagraphStart, 20, 20, "foo bar\nere and more", (8, 8))
+    commands(.DeleteToParagraphStart, 13, 16, "foo bar\nsome ds here and more", (13, 13))
+    commands(.DeleteToParagraphStart, 8, 8, same, (8, 8))
+    commands(.Uppercase, 1, 1, "FOO bar\nsome Words here and more", (0, 3))
+    commands(.Uppercase, 8, 20, "foo bar\nSOME WORDS HERE and more", (8, 23))
+    commands(.Lowercase, 15, 15, "foo bar\nsome words here and more", (13, 18))
+    commands(.Capitalize, 1, 5, "Foo Bar\nsome Words here and more", (0, 7))
+    let r = rig("don't éCOLE straße")
+    r.ch('a', CMD)
+    r.key(.Command { does: .Capitalize }, NO)
+    assert r.s.a.text == "Don't École Straße"
+    r.ch('z', CMD)
+    assert r.s.a.text == "don't éCOLE straße"
+    // One that changes nothing is no step to undo.
+    r.key(.Command { does: .Lowercase }, NO)
+    r.key(.Command { does: .Lowercase }, NO)
+    r.ch('z', CMD)
+    assert r.s.a.text == "don't éCOLE straße"
+}
+
 test "option arrows stop where the Mac's text view stops" {
     assert words("foo.bar baz") == ([7, 11], [8, 0])
     assert words("3.14 x") == ([4, 6], [5, 0])

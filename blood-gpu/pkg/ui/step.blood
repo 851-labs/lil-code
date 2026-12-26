@@ -51,6 +51,8 @@ pub enum KeyIn {
     F { n: u8 }
     Char { ch: u32 }
     Hotkey { id: u32 }
+    /// A text command that a person put on a key of their own. Only sent while an editor has the caret.
+    Command { does: ui.TextCommand }
 }
 
 /// The modifiers held with a key.
@@ -3972,7 +3974,7 @@ priv fn focused_field_claims_key<Msg>(scene: ui.Scene<Msg>, key: ui.KeyIn, mods:
     let layer = displayed_field_layer(scene.routing.displayed, route.target)
     if ui.is_behind_modal(scene.routing.displayed.top_modal, layer) { return false }
     match ui.edit_key(key, mods) {
-        .Move | .Delete | .SelectAll | .Paste | .Undo | .Redo => true
+        .Move | .Delete | .SelectAll | .Paste | .Undo | .Redo | .Command => true
         .Copy | .Cut => focused_field_has_selection(scene, field)
         .Pass => {
             if mods.cmd || mods.ctrl || mods.opt { return false }
@@ -3982,7 +3984,7 @@ priv fn focused_field_claims_key<Msg>(scene: ui.Scene<Msg>, key: ui.KeyIn, mods:
                 .Up | .Down => std.os.macos()
                 .Tab | .Enter | .Escape | .Backspace | .Insert | .Delete
                     | .Home | .End | .PageUp | .PageDown | .Left | .Right
-                    | .F | .Hotkey => false
+                    | .F | .Hotkey | .Command => false
             }
         }
     }
@@ -4119,6 +4121,7 @@ priv fn own_edit<Msg>(mut w: ui.Scene<Msg>, edit: ui.EditKey) -> (ui.engine.Fram
         ui.EditKey.Cut => ui.engine.field_cut(mut w, field)
         ui.EditKey.Paste => ui.engine.field_paste(mut w, field)
         ui.EditKey.Delete { unit, right } => ui.engine.delete_field(mut w, field, right, unit)
+        .Command { does } => ui.engine.field_command(mut w, field, does)
         ui.EditKey.Pass | ui.EditKey.Move { .. } => .None
     }
     (ui.engine.FrameKind.Idle, field_action(move pending))

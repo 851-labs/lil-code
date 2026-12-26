@@ -22,6 +22,7 @@ pub enum EditKey {
     Paste
     Undo
     Redo
+    Command { does: ui.TextCommand }
 }
 
 /// The shortcut table both `TextField.key` and `View.field` read. `Mods.cmd` is Command on
@@ -35,6 +36,7 @@ pub fn edit_key(key: ui.KeyIn, mods: ui.Mods) -> ui.EditKey {
 /// `edit_key` with the platform spelled out, so one host's tests can pin another's chords.
 @budget(max_heap_allocs: 0)
 pub fn edit_key_on(key: ui.KeyIn, mods: ui.Mods, mac: bool) -> ui.EditKey {
+    if key is .Command { does } { return .Command { does } }
     let ch: u32 = match key {
         ui.KeyIn.Char { ch } => if ch >= 'A' && ch <= 'Z' { ch + 32u32 } else { ch }
         _ => 0u32

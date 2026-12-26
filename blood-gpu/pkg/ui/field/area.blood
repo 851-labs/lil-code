@@ -94,6 +94,8 @@ pub enum AreaAct {
     Compose { text: str, from: u64, caret: u64 }
     Caret { anchor: u64, head: u64, up: bool, goal: f32 }
     Erase { lo: u64, hi: u64, run: AreaRun }
+    /// The same words in another case. They stay selected.
+    Recase { lo: u64, hi: u64, does: ui.TextCommand }
     Undo
     Redo
     Yank
@@ -450,6 +452,21 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             a.remember(run)
             a.put(lo, hi, "")
         }
+        .Recase { lo, hi, does } => {
+            let hi = fit(a.text, hi)
+            let lo = std.num.min<u64>(fit(a.text, lo), hi)
+            let was = cut(a.text, lo, hi)
+            let cased = ui.edit_cased(was, does)
+            let changes = cased != was
+            if changes {
+                a.run = .None
+                a.remember(.None)
+                a.put(lo, hi, cased)
+            }
+            a.anchor = lo
+            a.head = lo + cased.len
+            if !changes { a.wake(); return .Nothing }
+        }
         .Yank => { if a.killed.len == 0u64 { return .Nothing }; a.run = .None; let k = a.killed.clone(); a.insert(k, .None) }
         .OpenLine => { a.insert("\n", .Typing); a.anchor -= 1u64; a.head = a.anchor }
         .Transpose => {
@@ -612,12 +629,33 @@ priv fn holding(a: TextArea, sel: AreaSel, move r: ui.Reply<AreaMsg>) -> ui.Repl
     match move r { .Send(m) => .Send(AreaMsg { held: .Some(sel), ..m }), other => other }
 }
 
+priv fn area_command(b: [u8], sel: AreaSel, flow: TextFlow, does: ui.TextCommand) -> AreaAct {
+    let lo = std.num.min<u64>(sel.anchor, sel.head)
+    let hi = std.num.max<u64>(sel.anchor, sel.head)
+    let from = para_start(b, lo)
+    let (start, end) = match does {
+        .SelectLine => {
+            let l = flow.lines[flow.line_of(FlowSpot { at: lo, up: lo == hi && sel.up })]
+            (l.start, past_break(b, l.end))
+        }
+        .SelectParagraph => (from, whole_para(b, if hi > lo { hi - 1u64 } else { hi }).1)
+        .DeleteToParagraphStart => return .Erase { lo: if lo == hi { from } else { lo }, hi, run: .None }
+        _ => {
+            let (first, last) = ui.edit_words(b, from, b.len - from, lo - from, hi - from)
+            (from + first, from + last)
+        }
+    }
+    if does is .Uppercase || does is .Lowercase || does is .Capitalize { return .Recase { lo: start, hi: end, does } }
+    .Caret { anchor: start, head: end, up: false, goal: -1.0 }
+}
+
 priv fn area_answer_key(a: TextArea, sel: AreaSel, flow: TextFlow, view_h: f32, scroll: f32, most: f32, key: ui.KeyIn, m: ui.Mods) -> ui.Reply<AreaMsg> {
     let b: [u8] = a.text
     let lo = std.num.min<u64>(sel.anchor, sel.head)
     let hi = std.num.max<u64>(sel.anchor, sel.head)
     // The input method owns the keyboard until its text is finished.
     if a.composing() { return .Take }
+    if key is .Command { does } { return say(scroll, area_command(b, sel, flow, does)) }
     match area_key(key, m) {
         .Go { go } => {
             // Without Shift a selection first collapses to the side being moved to.
@@ -704,11 +742,10 @@ priv fn word_at(b: [u8], at: u64) -> (u64, u64) {
     (from + lo, from + hi)
 }
 
+priv fn past_break(b: [u8], at: u64) -> u64 { if at < b.len && b[at] == 10u8 { at + 1u64 } else { at } }
+
 /// The paragraph around `at` with its line break.
-priv fn whole_para(b: [u8], at: u64) -> (u64, u64) {
-    let hi = para_end(b, at)
-    (para_start(b, at), if hi < b.len { hi + 1u64 } else { hi })
-}
+priv fn whole_para(b: [u8], at: u64) -> (u64, u64) { (para_start(b, at), past_break(b, para_end(b, at))) }
 
 /// Whether a point is on the selected text.
 priv fn pressed_in(flow: TextFlow, x: f32, y: f32, lo: u64, hi: u64) -> bool {
