@@ -132,6 +132,12 @@ pub fn Desk.reopen(mut d: Desk, beside: connection.WindowId) -> Option<connectio
     d.windows[at].saved = .Some(saved)
     .Some(id)
 }
+/// A window came to the front. Someone may have made a branch in a terminal meanwhile, and with a second one the
+/// composer has a choice to offer.
+pub fn Desk.front(d: Desk, window: connection.WindowId) -> Vec<Errand> {
+    let i = d.index(window) ?? return []
+    if d.windows[i].project.clone() is .Some(project) { [.ListBranches(project)] } else { [] }
+}
 pub fn Desk.can_reopen(d: Desk, beside: connection.WindowId) -> bool {
     d.index(beside) is .Some(i) && !d.windows[i].others.is_empty()
 }

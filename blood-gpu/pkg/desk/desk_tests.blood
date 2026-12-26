@@ -520,3 +520,14 @@ test "Reconnect asks the link to connect" {
     let asked = d.handle(window, mut p.app, .Send(.Recover(.Reconnect)))
     assert asked.errands.len() == 1 && asked.errands[0] is .Connect
 }
+
+test "a window that comes to the front asks for the branches of its project" {
+    let (d, window, p) = seated([])?
+    assert d.front(window).is_empty()
+    let i = d.index(window) ?? fail NotFound {}
+    d.windows[i].project = .Some(.new("trails"))
+    let errands = d.front(window)
+    assert errands.len() == 1 && errands[0] is .ListBranches(project) && project.text == "trails"
+    let _ = d.close(window, p.app)
+    assert d.front(window).is_empty()
+}
