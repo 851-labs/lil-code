@@ -204,6 +204,22 @@ test "leaving the node and leaving the window both say so once" {
     assert d.w.drops.over.is_none()
 }
 
+test "what a node lent out goes elsewhere in the window, not back" {
+    let d = Desk.open(State { inner: true })
+    d.w.carry([png("a.png", 10)])
+    d.w.drops.lent = zone().child("inner")
+    d.drag(ui.engine.DROP_OVER | ui.engine.DROP_OWN, 20, 150)
+    assert d.w.drops.over.is_none()
+    d.w.drops.lent = ui.key("page")
+    d.drag(ui.engine.DROP_OVER | ui.engine.DROP_OWN, 20, 150)
+    assert d.w.drops.over == zone()
+    // Another app's drag may go where the last one came from.
+    d.w.drops.lent = zone().child("inner")
+    d.drag(ui.engine.DROP_OVER, 20, 151)
+    d.drag(ui.engine.DROP_LAND, 20, 151)
+    assert d.s.log == ["a.png"]
+}
+
 test "the innermost node comes first, and what it passes goes to the one around it" {
     let d = Desk.open(State { inner: true })
     d.w.carry([png("a.png", 10)])

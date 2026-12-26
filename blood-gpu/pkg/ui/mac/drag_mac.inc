@@ -9,7 +9,8 @@
 enum { UI_PARCEL_IMAGE = 0u, UI_PARCEL_TEXT = 1u, UI_PARCEL_FOLDER = 2u, UI_PARCEL_OTHER = 3u, UI_PARCEL_WORDS = 4u };
 enum { UI_PARCEL_LISTED = 0u, UI_PARCEL_READY = 1u, UI_PARCEL_TOO_LARGE = 2u, UI_PARCEL_UNREADABLE = 3u };
 enum { UI_PARCELS_CLIPBOARD = 1u, UI_PARCELS_OVER = 2u, UI_PARCELS_LANDED = 3u };
-enum { UI_DROP_OVER = 1u, UI_DROP_LEAVE = 2u, UI_DROP_LAND = 3u };
+// UI_DROP_OWN is added when the drag began in the same window.
+enum { UI_DROP_OVER = 1u, UI_DROP_LEAVE = 2u, UI_DROP_LAND = 3u, UI_DROP_OWN = 8u };
 
 #define PARCELS_MAX 64u
 #define PARCEL_IMAGE_BYTES (64uLL * 1024 * 1024)
@@ -274,21 +275,27 @@ uint64_t blood_ui_parcels(uint64_t host, uint64_t from, uint8_t *out, uint64_t c
 
 // ---- A drag over a window
 
-// One pointer, so one drag. `takes` is what the app said about the place the pointer was at last.
-static struct { uint64_t host; NSInteger number; int32_t x, y; bool over, takes; } g_drop;
+@class UiCarried, UiDragSource;
+static UiDragSource *drag_source(void);
+static NSData *parcels_dragged(id source, NSPasteboard *board, bool read);
+static uint32_t drag_origin(id source, uint64_t host);
+
+// One pointer, so one drag. `takes` is what the app said about the place the pointer was at last, and `origin`
+// is UI_DROP_OWN or 0.
+static struct { uint64_t host; NSInteger number; int32_t x, y; uint32_t origin; bool over, takes; } g_drop;
 
 static void push_drop(uint64_t host, uint32_t phase) {
     {
         BORROW_SHELL(s, host);
         if (!s) return;
-        inbox_push(s, (HostEvent){ .kind = UI_EV_DROP, .mods = phase, .a = g_drop.x, .b = g_drop.y, .t_ns = shell_now_ns(s) });
+        inbox_push(s, (HostEvent){ .kind = UI_EV_DROP, .mods = phase | g_drop.origin, .a = g_drop.x, .b = g_drop.y, .t_ns = shell_now_ns(s) });
     }
     post_wakeup_event();
 }
 
 // The drag is at `at`, in points from the top left of the window. Returns whether the app takes it there. The
 // app answers after this, so AppKit hears of it when it asks again, a few times a second even at rest.
-static bool drop_over(uint64_t host, NSPasteboard *board, NSInteger number, NSPoint at) {
+static bool drop_over(uint64_t host, NSPasteboard *board, id source, NSInteger number, NSPoint at) {
     double scale = 1.0;
     {
         BORROW_SHELL(s, host);
@@ -303,7 +310,8 @@ static bool drop_over(uint64_t host, NSPasteboard *board, NSInteger number, NSPo
         g_drop.number = number;
         g_drop.over = true;
         g_drop.takes = false;
-        g_over = parcels_on(board, false, false);
+        g_drop.origin = drag_origin(source, host);
+        g_over = parcels_dragged(source, board, false);
     }
     g_drop.x = x;
     g_drop.y = y;
@@ -317,11 +325,11 @@ static void drop_left(uint64_t host) {
     push_drop(host, UI_DROP_LEAVE);
 }
 
-static bool drop_lands(uint64_t host, NSPasteboard *board) {
+static bool drop_lands(uint64_t host, NSPasteboard *board, id source) {
     if (!g_drop.over || g_drop.host != host || !g_drop.takes) { drop_left(host); return false; }
     g_drop.over = g_drop.takes = false;
     // The board is only ours until this returns.
-    g_landed = parcels_on(board, true, false);
+    g_landed = parcels_dragged(source, board, true);
     push_drop(host, UI_DROP_LAND);
     return true;
 }
@@ -333,19 +341,20 @@ uint64_t blood_ui_answer_drop(uint64_t host, uint64_t takes) {
 }
 
 // For tests: what AppKit does with a drag that carries the private board. Returns whether the app takes it.
+// With UI_DROP_OWN it is what a window of the app lent out last.
 uint64_t blood_ui_drag_private(uint64_t host, uint64_t phase, float x, float y) {
     if (!g_private_board) return 0;
-    if (phase == UI_DROP_OVER) return drop_over(host, g_private_board, g_private_board.changeCount, NSMakePoint(x, y));
-    if (phase == UI_DROP_LAND) return drop_lands(host, g_private_board);
+    id source = (phase & UI_DROP_OWN) ? drag_source() : nil;
+    phase &= ~(uint64_t)UI_DROP_OWN;
+    if (phase == UI_DROP_OVER) return drop_over(host, g_private_board, source, g_private_board.changeCount, NSMakePoint(x, y));
+    if (phase == UI_DROP_LAND) return drop_lands(host, g_private_board, source);
     drop_left(host);
     return 0;
 }
 
 static NSDragOperation drop_operation(NSView *view, uint64_t host, id<NSDraggingInfo> drag) {
-    // What this window lent out isn't dropped on itself.
-    if (drag.draggingSource) return NSDragOperationNone;
     NSPoint at = [view convertPoint:drag.draggingLocation fromView:nil];
-    if (!drop_over(host, drag.draggingPasteboard, drag.draggingSequenceNumber, at)) return NSDragOperationNone;
+    if (!drop_over(host, drag.draggingPasteboard, drag.draggingSource, drag.draggingSequenceNumber, at)) return NSDragOperationNone;
     NSDragOperation offered = drag.draggingSourceOperationMask;
     return (offered & NSDragOperationCopy) ? NSDragOperationCopy : offered & NSDragOperationGeneric;
 }
@@ -362,7 +371,7 @@ static void take_drops(NSView *view) {
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)drag { return drop_operation(self, self.shellHandle, drag); } \
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)drag { return drop_operation(self, self.shellHandle, drag); } \
 - (void)draggingExited:(id<NSDraggingInfo>)drag { (void)drag; drop_left(self.shellHandle); } \
-- (BOOL)performDragOperation:(id<NSDraggingInfo>)drag { return drop_lands(self.shellHandle, drag.draggingPasteboard); } \
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)drag { return drop_lands(self.shellHandle, drag.draggingPasteboard, drag.draggingSource); } \
 @end
 TAKES_DROPS(UiMetalView)
 TAKES_DROPS(UiOverlayMetalView)
@@ -517,7 +526,8 @@ static bool copy_carried(NSPasteboard *board, UiCarried *what) {
 @implementation UiDragSource
 - (NSDragOperation)draggingSession:(NSDraggingSession *)session sourceOperationMaskForDraggingContext:(NSDraggingContext)context {
     (void)session;
-    return context == NSDraggingContextOutsideApplication ? NSDragOperationCopy : NSDragOperationNone;
+    (void)context;
+    return NSDragOperationCopy;
 }
 - (void)draggingSession:(NSDraggingSession *)session willBeginAtPoint:(NSPoint)at {
     (void)session;
@@ -539,6 +549,27 @@ static UiDragSource *drag_source(void) {
     static UiDragSource *source;
     if (!source) source = [[UiDragSource alloc] init];
     return source;
+}
+
+static uint32_t drag_origin(id source, uint64_t host) {
+    return source == drag_source() && drag_source().host == host ? UI_DROP_OWN : 0u;
+}
+
+// A picture that a window of this app lent out arrives as it is there. The board only has a PNG of it.
+static NSData *parcels_dragged(id source, NSPasteboard *board, bool read) {
+    UiCarried *what = source == drag_source() ? drag_source().carried : nil;
+    if (!what || what.file || what.width == 0) return parcels_on(board, read, false);
+    Parcel p = { .kind = UI_PARCEL_IMAGE, .state = read ? UI_PARCEL_READY : UI_PARCEL_LISTED, .width = what.width, .height = what.height, .bytes = what.data.length };
+    NSString *held = what.source;
+    if (read && what.data) {
+        // Whoever lent it may release it first.
+        uint64_t id = hold_data(what.data);
+        held = [NSString stringWithFormat:@"held:%llu", id];
+        if (id == 0) p.state = UI_PARCEL_TOO_LARGE;
+    }
+    NSMutableData *out = [NSMutableData data];
+    put_parcel(out, p, held, what.name);
+    return out;
 }
 
 // What Metal shows at `at`, a rect of the view, with round corners.
@@ -567,14 +598,29 @@ static NSImage *picture_of(MacShell *s, NSRect at, CGFloat radius) {
     }];
 }
 
+static id<NSPasteboardWriting> writer_of(UiCarried *what) {
+    NSURL *file = what.file;
+    return file ? (id<NSPasteboardWriting>)file : what.width > 0 && what.height > 0 ? promise_of(what) : nil;
+}
+
+// For tests: a drag that only blood_ui_drag_private moves.
+static bool lend_privately(uint64_t host, UiCarried *what) {
+    id<NSPasteboardWriting> writer = writer_of(what);
+    if (!writer) return false;
+    drag_source().host = host;
+    drag_source().carried = what;
+    [g_private_board clearContents];
+    return [g_private_board writeObjects:@[ writer ]];
+}
+
 static bool drag_carried(uint64_t host, UiCarried *what, NSRect at, CGFloat radius) {
     BORROW_SHELL(s, host);
+    if (s && s->headless && g_private_board) return lend_privately(host, what);
     // Without a pressed button there is nothing to hold on to, and a menu has the pointer for itself.
     if (!s || s->headless || !s->window || !s->metal_view || (NSEvent.pressedMouseButtons & 1u) == 0 || menu_is_tracking()) return false;
     NSView *view = s->metal_view;
-    NSURL *file = what.file;
-    if (!file && (what.width == 0 || what.height == 0)) return false;
-    id<NSPasteboardWriting> writer = file ? (id<NSPasteboardWriting>)file : promise_of(what);
+    id<NSPasteboardWriting> writer = writer_of(what);
+    if (!writer) return false;
     CGFloat scale = s->ui_scale > 0.0f ? (CGFloat)s->ui_scale : 1.0;
     NSRect frame = NSMakeRect(at.origin.x * scale, at.origin.y * scale, at.size.width * scale, at.size.height * scale);
     NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:writer];

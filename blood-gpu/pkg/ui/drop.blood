@@ -99,7 +99,7 @@ pub fn View.drop_over<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool {
 pub fn Cmds.copy_parcel<Msg>(mut c: ui.Cmds<Msg>, p: ui.Parcel) { c.send_parcel(p, .Copy) }
 
 /// Drags `p` out of the window, for the message of a `View.on_drag` whose pointer has strayed. The node `at`
-/// follows the pointer, its corners `radius` round. A picture without a file becomes one where it is dropped.
+/// follows the pointer, its corners `radius` round. No node around `at` takes it back. A picture without a file becomes one where it is dropped.
 pub fn Cmds.drag_out<Msg>(mut c: ui.Cmds<Msg>, p: ui.Parcel, at: ui.Id, radius: f32) {
     c.send_parcel(p, .DragOut { at, radius })
 }
@@ -138,6 +138,8 @@ pub const EV_DROP: u32 = 22u32
 pub const DROP_OVER: u32 = 1u32
 pub const DROP_LEAVE: u32 = 2u32
 pub const DROP_LAND: u32 = 3u32
+/// Added when the drag began in the same window.
+pub const DROP_OWN: u32 = 8u32
 
 /// Where `WindowHost.parcels` reads.
 const PARCELS_CLIPBOARD: u64 = 1u64
@@ -220,10 +222,13 @@ fn fetch_parcels(host: u64, from: u64) -> Vec<ui.Parcel> needs { ui.WindowHost }
     read_parcels(std.buf.slice<u8>(bytes, 0u64, need))
 }
 
+priv fn drop_phase(ev: HostEvent) -> u32 { ev.mods & 7u32 }
+
 /// Fetches what the drag of an `EV_DROP` carries.
 fn fetch_drop<Msg>(mut w: ui.Scene<Msg>, host: u64, ev: HostEvent) needs { ui.WindowHost } {
-    w.drops.asked = ev.mods == DROP_OVER
-    match ev.mods {
+    let phase = drop_phase(ev)
+    w.drops.asked = phase == DROP_OVER
+    match phase {
         DROP_OVER => w.drops.items = fetch_parcels(host, PARCELS_OVER)
         DROP_LAND => w.drops.items = fetch_parcels(host, PARCELS_LANDED)
         _ => ()
@@ -244,6 +249,9 @@ struct DropDesk {
     over: ui.Id = ui.Id.none()
     /// Another node took it from this one, which hears about it next.
     left: ui.Id = ui.Id.none()
+    /// The node that the last drag out of the window came from, and whether that one is over it now.
+    lent: ui.Id = ui.Id.none()
+    own: bool = false
     /// The host waits to hear whether something takes it.
     asked: bool = false
     /// What Command-V brings to an editor when it isn't text.
@@ -276,12 +284,22 @@ fn take_drop_event<Msg>(mut v: ui.View<Msg>) -> Option<ui.DropEvent> {
     }
 }
 
+/// Whether what is dragged came out of the node at `ix`, which doesn't take it back.
+priv fn lent_from<Msg>(w: ui.Scene<Msg>, ix: u32) -> bool {
+    if !w.drops.own { return false }
+    let d = w.slab.v.decl
+    let at = d.find(w.drops.lent) ?? ui.NO_NODE
+    // A parent comes before its children.
+    while at != ui.NO_NODE && at > ix { at = d.parent[at.to_u64()] }
+    at == ix
+}
+
 /// The topmost node under the point that takes drops, of those declared before `below`.
 priv fn drop_target<Msg>(w: ui.Scene<Msg>, x: f32, y: f32, below: u32) -> Option<DropOffer> {
     let best: Option<DropOffer> = .None
     for m in w.slab.v.decl.marks {
         if m.node >= below { break }
-        if !m.takes_drop { continue }
+        if !m.takes_drop || lent_from(w, m.node) { continue }
         let u = m.node.to_u64()
         let id = w.slab.v.decl.id[u]
         let .Some(r) = w.rect_of(id) else { continue }
@@ -387,7 +405,8 @@ fn InputDriver.begin_drop<Msg>(mut w: ui.Scene<Msg>, ev: HostEvent, time_ns: u64
     let d = InputDriver { floor: w.cmd_pending.len(), input_meta: InputMeta { time_ns } }
     let x = ev.a.to_f32() / 16.0
     let y = ev.b.to_f32() / 16.0
-    let pump: Option<Pump<Msg>> = match ev.mods {
+    w.drops.own = (ev.mods & DROP_OWN) != 0u32
+    let pump: Option<Pump<Msg>> = match drop_phase(ev) {
         DROP_OVER => next_drop_offer(mut d, mut w, x, y, std.u32.MAX)
         DROP_LAND => {
             let id = w.drops.over

@@ -471,7 +471,10 @@ fn run_errands<Msg>(host: u64, mut w: ui.Scene<Msg>) needs { ui.WindowHost } {
             .Copy { wire } => { let _ = ui.WindowHost.send_parcel(host, 0.0, 0.0, 0.0, 0.0, -1.0, wire.view_of()) }
             .DragOut { at, radius, wire } => {
                 let .Some(r) = w.rect_of(at) else { continue }
-                if ui.WindowHost.send_parcel(host, r.x, r.y, r.w, r.h, radius, wire.view_of()) == 1u64 { end_press(mut w) }
+                if ui.WindowHost.send_parcel(host, r.x, r.y, r.w, r.h, radius, wire.view_of()) == 1u64 {
+                    w.drops.lent = at
+                    end_press(mut w)
+                }
             }
             .Release { parcel } => { let _ = ui.WindowHost.release_parcel(parcel) }
         }

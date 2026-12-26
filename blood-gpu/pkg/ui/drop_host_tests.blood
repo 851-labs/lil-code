@@ -2,9 +2,13 @@
 namespace ui.drop_host_tests
 
 @derive(Eq, Show)
-priv enum Msg { Got(str), Pasted(str) }
+priv enum Msg { Got(str), Pasted(str), Lend }
 
-priv struct State { log: Vec<str> = [], takes: bool = true }
+priv struct State {
+    log: Vec<str> = [], takes: bool = true
+    /// What the tile in the left half of the window lends out. Without it the window is one piece.
+    lends: Option<ui.Parcel> = .None
+}
 
 /// A picture two pixels wide and one high.
 priv const PNG: [u8; 70] = [
@@ -35,6 +39,7 @@ priv fn told(items: [ui.Parcel]) -> str {
 }
 
 priv fn draw(s: State, mut v: ui.View<Msg>) {
+    if s.lends is .Some(_) { return draw_halves(mut v) }
     v.col("root", ui.Box { w: .Fixed(300.0), h: .Fixed(200.0) }) { mut v => () }
     v.on_drop { move e => match e.phase {
         .Enter | .Move => if s.takes { .Take } else { .Pass }
@@ -50,8 +55,30 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
     v.text_input(ui.Rect.zero(), 0u32, 0u32, std.bytes.of_str("").view_of(), 0u32)
 }
 
+priv fn tile() -> ui.Id { ui.key("root").child("left").child("tile") }
+
+/// Two places that take drops, and a tile to drag in the left one.
+priv fn draw_halves(mut v: ui.View<Msg>) {
+    v.row("root", ui.Box { w: .Fixed(300.0), h: .Fixed(200.0) }) { mut v =>
+        for half in ["left", "right"] {
+            v.col(half, ui.Box { w: .Fixed(150.0), h: .Fill }) { mut v =>
+                if half == "left" {
+                    v.row("tile", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0) }) { mut v => () }
+                    v.on_drag { e => if e.kind is .Move { .Some(.Lend) } else { .None } }
+                }
+            }
+            v.on_drop { move e =>
+                if e.phase is .Land { .Send(.Got("$half ${told(e.items.view_of())} ${e.items[0].source}")) } else { .Take }
+            }
+        }
+    }
+}
+
 priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    match move msg { .Got(what) | .Pasted(what) => s.log.push(move what) }
+    match move msg {
+        .Got(what) | .Pasted(what) => s.log.push(move what)
+        .Lend => if s.lends is .Some(p) { cmds.drag_out(p, tile(), 0.0) }
+    }
     move cmds
 }
 
@@ -72,8 +99,9 @@ priv fn put_away() needs { ui.PrivateBoard } {
 /// The only window of its app.
 priv const ONLY: u8 = 0
 priv struct Desk { windows: ui.app.Runner<u8, Msg>, s: State = State {} }
-priv fn Desk.open() -> Desk needs { ui.WindowHost, ui.ProbeHost } {
-    let d = Desk { windows: ui.app.Runner.headless<u8, Msg>() }
+priv fn Desk.open() -> Desk needs { ui.WindowHost, ui.ProbeHost } { Desk.open_with(State {}) }
+priv fn Desk.open_with(move s: State) -> Desk needs { ui.WindowHost, ui.ProbeHost } {
+    let d = Desk { windows: ui.app.Runner.headless<u8, Msg>(), s: move s }
     d.turn()
     d
 }
@@ -232,6 +260,39 @@ test "a picture without a file is promised as one, and as pixels" {
         assert ui.PrivateBoard.promise(wire.view_of()) == 1
         d.paste()
         assert d.s.log == ["picture ready '' 2x1"]
+    }
+}
+
+/// What the right half hears of `p`, which the tile in the left half lends out.
+priv fn lent(p: ui.Parcel) -> Vec<str> needs { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
+    let d = Desk.open_with(State { lends: .Some(p.clone()) })
+    defer d.windows.close()
+    assert ui.WindowHost.post_event(d.host(), ui.engine.EV_DOWN.to_u64(), 0, 160, 160) != 0
+    assert ui.WindowHost.post_event(d.host(), ui.engine.EV_MOVE.to_u64(), 0, 320, 160) != 0
+    d.turn()
+    d.turn()
+    assert d.windows.scene(ONLY) is .Some(w) && w.drops.lent == tile()
+    for (x, takes) in [(60.0f32, false), (200.0f32, true)] {
+        let _ = d.drag(ui.engine.DROP_OVER | ui.engine.DROP_OWN, x)
+        let took = d.drag(ui.engine.DROP_LAND | ui.engine.DROP_OWN, x)
+        assert (x, took) == (x, takes)
+    }
+    d.s.log.clone()
+}
+
+test "a picture can be dropped anywhere in its own window but where it came from" {
+    provide { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
+        defer put_away()
+        put_png(false)
+        let d = Desk.open()
+        defer d.windows.close()
+        let held = ui.engine.fetch_parcels(d.host(), ui.engine.PARCELS_CLIPBOARD)[0].clone()
+        // It has pixels of its own, for when the lender releases these.
+        let said = lent(ui.Parcel { name: "Sky", ..held.clone() })
+        assert said.len() == 1 && said[0].starts_with("right picture ready 'Sky' 2x1 held:")
+        assert !said[0].ends_with(held.source)
+        let sample = ui.Parcel { kind: .Image, source: "ridge-1", width: 8, height: 4 }
+        assert lent(sample) == ["right picture ready '' 8x4 ridge-1"]
     }
 }
 
