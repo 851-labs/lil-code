@@ -51,3 +51,80 @@ test "a write that fails leaves nothing behind" {
         assert std.sys.Fs.list(dir)?.len() == 1
     }
 }
+
+/// Stops in the middle of a text, and removes nothing after that, like an app that is ended there.
+layer CutOff: std.sys.Fs needs { std.sys.Fs } {
+    fn write_all(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } {
+        std.sys.Fs.write_all(fd, bytes[0..bytes.len() / 2])?
+        fail std.sys.io(.Other { code: 5 }, "")
+    }
+    fn remove(path: str) fails { std.sys.IoError } { fail std.sys.io(.Denied, path) }
+    ..
+}
+
+test "what a write left that was cut off goes with the next one, and the old text stays until then" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let dir = "${std.sys.Fs.resolve(folder.path())?}/private"
+        write(dir, "note", "first")?
+        provide { CutOff } { assert (try write(dir, "note", "second")) is .Err(_) }
+        assert read("$dir/note", 100)? == .Some("first")
+        let left = [e.name.clone() for e in std.sys.Fs.list(dir)? if e.name != "note"]
+        assert left.len() == 1 && read("$dir/${left[0]}", 100)? == .Some("sec")
+        // One for a name that is never written again goes too.
+        write(dir, "other", "text")?
+        assert std.sys.Fs.list(dir)?.len() == 2 && read("$dir/note", 100)? == .Some("first")
+    }
+}
+
+test "a file that another app still writes stays, and so does one with a name that isn’t ours" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let dir = std.sys.Fs.resolve(folder.path())?
+        for name in ["note.part", "note.a-2-0.part", "other.1-2-0.part"] { std.sys.Fs.write("$dir/$name", [])? }
+        let busy = "$dir/note.1-2-0.part"
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(busy), .CreateNew, 0x180)?
+        let is_held = (try std.sys.Fs.lock(fd, .Exclusive)) is .Ok(_)
+        let is_done = (try replace("$dir/note", "text", 0x180)) is .Ok(_)
+        let is_kept = std.sys.Fs.exists(busy) ?? false
+        std.sys.Fs.close(move fd)?
+        assert is_held && is_done && is_kept && std.sys.Fs.list(dir)?.len() == 5
+        // Its app is gone now.
+        replace("$dir/note", "text", 0x180)?
+        assert !std.sys.Fs.exists(busy)? && std.sys.Fs.list(dir)?.len() == 4
+    }
+}
+
+const TURNS: u64 = 60
+/// How many of its writes failed.
+fn write_often(dir: str, text: str) -> u64 needs { std.sys.Fs } {
+    let failed: u64 = 0
+    for _ in 0..TURNS {
+        if (try write(dir, "note", text)) is .Err(_) { failed += 1 }
+    }
+    failed
+}
+test "two that write at once are both done, and the text is always the whole one of either" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let dir = "${std.sys.Fs.resolve(folder.path())?}/private"
+        let one = "a".repeat(200_000)
+        let two = "b".repeat(100_000)
+        write(dir, "note", one)?
+        let (failed, torn) = scope {
+            let first = fork { write_often(dir, one) }
+            let second = fork { write_often(dir, two) }
+            let torn: u64 = 0
+            for _ in 0..TURNS {
+                let text: Option<Option<str>> = try read("$dir/note", 1_000_000)
+                let is_whole = text is .Some(.Some(t)) && (t == one || t == two)
+                if !is_whole { torn += 1 }
+            }
+            (std.tasks.Task.join_ok(move first) + std.tasks.Task.join_ok(move second), torn)
+        }
+        assert failed == 0 && torn == 0 && std.sys.Fs.list(dir)?.len() == 1
+    }
+}

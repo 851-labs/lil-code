@@ -66,6 +66,7 @@
 - Keep the first lines of the functions, types and blocks around the top in sight while scrolling in Miso Code, in the Metal prototype.
 - Open the settings of Miso Code in a window with Command-comma: search them, choose for yourself or for the project, give commands other keys, and open the files behind them, in the Metal prototype.
 - Start Miso Git, a window on a repository with the panels and keys of Lazygit: files, branches, commits with their graph, stashes and changes. For now the repository is made up and no git runs, in the Metal prototype.
+- Let two apps save the same settings, drafts or keys at once without an error, and remove what a save left that was cut off, in the Metal prototype.
 
 ## 0.2.0 · 2026-12-24
 

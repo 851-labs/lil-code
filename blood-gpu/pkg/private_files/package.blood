@@ -2,5 +2,5 @@
 Package {
     name: "private_files"
     caps: [.Fs]
-    test_caps: [.Env, .Process]
+    test_caps: [.Env, .Process, .Scheduler]
 }

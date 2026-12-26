@@ -116,7 +116,7 @@ fn forget_hold(data: str, name: str) needs { std.sys.Fs } { let _ = try std.sys.
 /// Notes that weren't written to their end. What they were about was never begun: that comes after the note.
 fn forget_drafts(data: str) needs { std.sys.Fs, Mac } {
     for start in [UNFINISHED, HOLDS] {
-        for name in left(data, start, ".json.part") { let _ = try std.sys.Fs.remove(std.path.join(data, name)) }
+        for name in left(data, start, ".part") { let _ = try std.sys.Fs.remove(std.path.join(data, name)) }
     }
 }
 /// The files of apps that don't run any more.
