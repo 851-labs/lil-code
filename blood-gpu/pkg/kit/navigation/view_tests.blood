@@ -208,7 +208,7 @@ test "folding, choosing and a row's buttons are apart" {
     d.click_at(21.0, 13.0)
     d.click_at(112.0, 13.0)
     d.click_at(224.0, 13.0)
-    assert d.page.events == [.Toggled("0"), .Selected { id: "0", keys: false }, .Acted { id: "0", action: 0 }]
+    assert d.page.events == [.Toggled("0"), .Selected { id: "0", keys: false }, .Acted { id: "0", action: "Pin" }]
     assert d.scene.eph.focus == list_id(d)
     assert speak(d, "0").contains("Thread") && speak(d, "0").contains("selected")
     d.page.list.row_actions = false

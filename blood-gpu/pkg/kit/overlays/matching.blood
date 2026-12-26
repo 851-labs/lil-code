@@ -12,9 +12,15 @@ pub struct ComboOption {
     pub keywords: str = ""
 }
 
-/// A command of a palette. `keywords` are searched but never shown.
+/// A command of a palette. Ids are unique within a list. `keywords` are searched but never shown.
 @derive(Eq)
-pub struct PaletteAction { pub title: str, pub symbol: Symbol = .None, pub hint: str = "", pub keywords: str = "" }
+pub struct PaletteAction {
+    pub id: str
+    pub title: str
+    pub symbol: Symbol = .None
+    pub hint: str = ""
+    pub keywords: str = ""
+}
 
 /// Accented letters by the letter under the accent.
 const PLAIN: [(str, str); 19] = [

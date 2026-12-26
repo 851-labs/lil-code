@@ -187,6 +187,16 @@ test "the command palette runs a command and gives the keyboard back" {
     assert d.page.one.window.composer.text() == "back"
 }
 
+test "a click on a command that has just gone does nothing" {
+    let d = desk()
+    d.say(.One(.Window(.Select(.new("sidebar-shortcuts")))))
+    d.say(.One(.Window(.Commands)))
+    d.frames(3)
+    d.say(.One(.Window(.Stop)))
+    d.say(.One(.Window(.Palette(.Pick("Stop current turn")))))
+    assert d.page.one.window.palette.is_open() && !d.page.one.window.panes.info
+}
+
 test "a sample's account button asks for Settings" {
     let d = desk()
     d.say(.One(.Window(.Settings(.Accounts))))

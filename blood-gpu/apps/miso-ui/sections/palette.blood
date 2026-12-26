@@ -23,7 +23,7 @@ const ACTIONS: [(str, kit.Symbol, str); 12] = [
 ]
 
 priv fn actions() -> Vec<kit.PaletteAction> {
-    [kit.PaletteAction { title: a.0.clone(), symbol: a.1.clone(), hint: a.2.clone() } for a in ACTIONS]
+    [kit.PaletteAction { id: a.0.clone(), title: a.0.clone(), symbol: a.1.clone(), hint: a.2.clone() } for a in ACTIONS]
 }
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -56,5 +56,5 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let .Palette(m) = move msg
     let all = actions()
     let ran = s.palette.on(move m, all, false, mut cmds) { move m => .Palette(move m) }
-    if ran is .Some(i) { s.ran = all[i].title.clone() }
+    if ran is .Some(title) { s.ran = move title }
 }

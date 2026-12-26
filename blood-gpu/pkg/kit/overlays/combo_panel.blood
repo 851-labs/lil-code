@@ -104,6 +104,8 @@ pub fn ComboState.on<Msg>(
             s.query = move text
             s.at = .None
             let now = matching_options(options, s.query)
+            // Return takes this one, or nothing if it goes before that.
+            if !now.is_empty() && !std.text.trim(s.query).is_empty() { s.at = .Some(options[now[0]].id.clone()) }
             s.reveal(options, now[..], s.index(options, selected, now[..]), list, mut c)
         }
         .Move { by, list } => {
@@ -115,6 +117,11 @@ pub fn ComboState.on<Msg>(
         }
         .Point(id) => { s.at = .Some(move id); s.stamp = stamp_of(options, selected) }
         .Choose => {
+            if s.at is .Some(id) && !found.any({ i => options[i].id == id }) {
+                // It went away under the highlight. Return doesn't choose the one that took its place.
+                s.at = .None
+                return .None
+            }
             if !found.is_empty() {
                 return .Some(ComboPick {
                     id: options[found[s.index(options, selected, found[..])]].id.clone(), page: s.page.clone()

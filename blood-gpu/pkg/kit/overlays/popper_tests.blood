@@ -10,21 +10,26 @@ priv struct State {
     selected: str = "a"
     find: str = ""
     log: Vec<str> = []
+    /// A command or an option that is gone.
+    gone: str = ""
     enabled: bool = true
 }
 
 priv fn menu(s: State) -> kit.ComboMenu {
-    kit.ComboMenu { selected: s.selected.clone(), options: [
+    let menu = kit.ComboMenu { selected: s.selected.clone(), options: [
         kit.ComboOption { id: "a", title: "Main", detail: "Café", section: "Branches" },
         kit.ComboOption { id: "b", title: "Release", section: "Branches" }
         kit.ComboOption { id: "c", title: "Manage", section: "More" }
     ], pages: [kit.ComboPage { id: "c", title: "Manage", options: [
         kit.ComboOption { id: "a", title: "Hide main" }, kit.ComboOption { id: "z", title: "Add" }
     ] }] }
+    menu.options.retain { o => o.id != s.gone }
+    menu
 }
-priv fn actions() -> Vec<kit.PaletteAction> {
-    let out: Vec<kit.PaletteAction> = [kit.PaletteAction { title: "New thread", hint: "⌘N" }]
-    for i in 0u64..20 { out.push(kit.PaletteAction { title: "Item $i" }) }
+priv fn actions(s: State) -> Vec<kit.PaletteAction> {
+    let out: Vec<kit.PaletteAction> = [kit.PaletteAction { id: "new", title: "New thread", hint: "⌘N" }]
+    for i in 0u64..20 { out.push(kit.PaletteAction { id: "$i", title: "Item $i" }) }
+    out.retain { a => a.id != s.gone }
     out
 }
 
@@ -60,7 +65,7 @@ impl ui.App<Msg> for State {
                 .Box(move m)
             }
             let (look, room) = (kit.PaletteLook { glass: 2 }, ui.Size { w: 600.0, h: 500.0 })
-            kit.command_palette(mut v, "palette", s.palette, actions(), look, room, p) { move m => .Palette(move m) }
+            kit.command_palette(mut v, "palette", s.palette, actions(s), look, room, p) { move m => .Palette(move m) }
             kit.popper(
                 mut v, "note", s.note, ui.Size { w: 100.0, h: 40.0 }, kit.Popper { glass: 3 }, p,
                 |m: kit.PopMsg| -> Msg { .Note(m) }
@@ -80,8 +85,9 @@ priv fn answer(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             }
         }
         .Palette(m) => {
-            let ran = s.palette.on(move m, actions(), false, mut cmds) { move m => .Palette(move m) }
-            if ran is .Some(i) { s.log.push("ran $i") }
+            let all = actions(s)
+            let ran = s.palette.on(move m, all, false, mut cmds) { move m => .Palette(move m) }
+            if ran is .Some(id) { s.log.push("ran $id") }
         }
         .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
         .Find(t) => { s.find = move t }
@@ -159,6 +165,18 @@ test "a page takes the menu's place and stays open" {
     assert d.page.log == ["c/a"] && d.page.box.is_open() && d.scene.focused() == field()
 }
 
+test "Return doesn't choose the option that took the place of one that went" {
+    let d = desk()
+    open(mut d)
+    d.kind("ma")
+    d.page.gone = "a"
+    d.redraw()
+    d.key(.Enter)
+    assert d.page.box.is_open() && d.page.box.list.page.is_empty() && d.page.log.is_empty()
+    d.key(.Enter)
+    assert d.page.box.list.page == "c"
+}
+
 test "a menu whose button leaves the view goes, and one switched off closes" {
     let d = desk()
     open(mut d)
@@ -198,10 +216,29 @@ test "the palette runs a command and gives the keyboard back" {
     assert d.page.palette.is_open() && d.scene.focused() != find()
     d.key(.Down)
     d.kind("item 1")
-    assert d.page.palette.at == 0
+    assert d.page.palette.at == .Some("1")
     d.key(.Down)
     d.key(.Enter)
-    assert d.page.log == ["ran 11"] && !d.page.palette.is_open() && d.scene.focused() == find()
+    assert d.page.log == ["ran 10"] && !d.page.palette.is_open() && d.scene.focused() == find()
+}
+
+test "a command that goes takes its highlight along, and neither Return nor a late click runs its neighbour" {
+    let d = desk()
+    d.say(.Palette(.Open { query: "" }))
+    d.frames(3)
+    d.key(.Down)
+    d.page.gone = "0"
+    d.redraw()
+    d.key(.Enter)
+    d.say(.Palette(.Pick("0")))
+    assert d.page.palette.is_open() && d.page.log.is_empty()
+    d.key(.Down)
+    d.key(.Down)
+    // What comes back above it doesn't move it.
+    d.page.gone = ""
+    d.redraw()
+    d.key(.Enter)
+    assert d.page.log == ["ran 1"]
 }
 
 test "a palette in a page takes the keyboard only from someone who clicks it" {
@@ -215,12 +252,12 @@ test "a palette in a page takes the keyboard only from someone who clicks it" {
     d.click_at(300.0, 115.0)
     assert !d.scene.focused().is_none()
     d.key(.Enter)
-    assert d.page.log == ["ran 2"] && !d.page.palette.is_open()
+    assert d.page.log == ["ran 1"] && !d.page.palette.is_open()
     d.page.palette.present("item 19")
     d.redraw()
     d.frames(3)
     d.key(.Enter)
-    assert d.page.log == ["ran 2", "ran 20"]
+    assert d.page.log == ["ran 1", "ran 19"]
 }
 
 test "a palette that was scrolled opens at its top again" {
@@ -331,7 +368,7 @@ test "the palette opens with a search, and what is beside it is out of reach" {
     assert (d.scene.rect_of(page) ?? ui.Rect.zero()) == before
     assert d.page.palette.is_open() && d.page.log.is_empty()
     d.key(.Enter)
-    assert d.page.log == ["ran 2"]
+    assert d.page.log == ["ran 1"]
 }
 
 test "a tip goes when the palette covers its control" {

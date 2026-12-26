@@ -9,7 +9,7 @@ pub enum Msg {
     Roll(kit.scroll.HeldMsg)
     Press(str)
     Toggle(str)
-    Act { id: str, action: u64 }
+    Act { id: str, action: str }
     Point(str)
     Menu { id: Option<str>, keys: bool }
     Key(ui.KeyIn)
@@ -59,7 +59,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<E
         }
         .Toggle(id) => return s.toggle(id)
         .Act { id, action } => if s.row_actions && s.layout.index.contains(id) {
-            return .Some(.Acted { id: move id, action })
+            return .Some(.Acted { id: move id, action: move action })
         }
         .Point(id) => if s.selection != .Some(id.clone()) && s.layout.index.contains(id) {
             s.selection = .Some(id.clone())

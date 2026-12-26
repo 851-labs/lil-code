@@ -107,8 +107,8 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             let query = s.palette.typed()
             if s.palette.on(
                 move m, s.actions, true, mut cmds, |move m: kit.PaletteMsg| -> Msg { .Palette(move m) }
-            ) is .Some(i) {
-                let story = leaves(s.all)[i].clone()
+            ) is .Some(id) {
+                let .Some(story) = leaves(s.all).find({ a => a.id == id }) else { return move cmds }
                 let section = matching_section(story, query, s.all)
                 s.nav.filter("", s.all)
                 s.choose(story, section, mut cmds)
@@ -167,7 +167,7 @@ priv fn pages(all: Vec<CatalogItem>) -> Vec<kit.PaletteAction> {
         let path = catalog_path(s.id, all)
         let above = [path[i].title.clone() for i in 0..path.len() - 1]
         out.push(kit.PaletteAction {
-            title: s.title.clone(), symbol: s.symbol.clone(), hint: std.text.join(above, " › ")
+            id: s.id.clone(), title: s.title.clone(), symbol: s.symbol.clone(), hint: std.text.join(above, " › ")
             keywords: "${s.id} ${std.text.join(s.variants, " ")} ${std.text.join(s.keywords, " ")}"
         })
     }

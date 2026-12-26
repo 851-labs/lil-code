@@ -182,9 +182,11 @@ test "a workspace's sidebar groups through the workspace, and its buttons pin an
     assert d.page.s.threads().len() == 2
     d.say(.Group(.Project))
     assert d.page.data.work.app.state.directory is .Some(f) && f.grouping == model.workspace.SidebarGrouping.Project
-    d.say(.List(.Act { id: "thread/keys", action: 0 }))
+    d.say(.List(.Act { id: "thread/keys", action: "Pin Map shortcuts" }))
+    // A click on the button that was there before does nothing.
+    d.say(.List(.Act { id: "thread/keys", action: "Pin Map shortcuts" }))
     assert d.page.s.threads()[0].text == "keys" && d.page.s.rows[0].item() == model.window.SidebarItem.Group(.Pinned)
-    d.say(.List(.Act { id: "thread/map", action: 1 }))
+    d.say(.List(.Act { id: "thread/map", action: "Archive Plan a trail map" }))
     assert d.page.data.work.app.thread(.new("map")) is .Some(t) && t.archived
 }
 

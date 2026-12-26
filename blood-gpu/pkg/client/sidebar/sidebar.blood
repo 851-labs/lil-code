@@ -39,7 +39,7 @@ pub enum Out {
     /// Changes the workspace. The keyboard goes to the composer after a click, and stays in the list when
     /// the arrow keys came by.
     Do { action: model.window.Action, keyboard: Keyboard }
-    /// Makes a section of this name, with the conversation `moving` in it unless that is empty.
+    /// Makes a section of this name, with the conversation `moving` in it, if there is one.
     CreateSection { name: str, moving: Option<model.ThreadId>, keyboard: Keyboard }
     /// The person shows or hides timestamps, which is a setting.
     Timestamps(bool)
@@ -235,13 +235,19 @@ pub fn Sidebar.on(mut s: Sidebar, move msg: Msg, app: model.window.App, mut cmds
 }
 
 /// A button of a row, in the order of `thread_item`.
-fn Sidebar.act(mut s: Sidebar, key: str, n: u64, app: model.window.App) -> Out {
+fn Sidebar.act(mut s: Sidebar, key: str, label: str, app: model.window.App) -> Out {
     let .Some(i) = s.index(key) else { return .Nothing }
     let .Thread(row) = s.rows[i].clone() else { return .Nothing }
     let id = row.id.clone()
-    if row.archived { return s.organize(.Archive { thread: id.clone(), archived: false }, .Some(id), app) }
-    if n == 0 { return s.organize(.Pin { thread: id.clone(), pinned: !row.pinned }, .Some(id), app) }
-    if row.can_archive { return s.organize(.Archive { thread: id.clone(), archived: true }, .None, app) }
+    for act in row_acts(row) {
+        if act.button(row).label != label { continue }
+        return match act {
+            .Pin(pinned) => s.organize(.Pin { thread: id.clone(), pinned }, .Some(id), app)
+            .Archive(archived) => {
+                s.organize(.Archive { thread: id.clone(), archived }, if archived { .None } else { .Some(id) }, app)
+            }
+        }
+    }
     .Nothing
 }
 

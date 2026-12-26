@@ -44,7 +44,7 @@ test "the keyboard walks the files, removes them and comes back to the text" {
     r.key(.Right)
     assert r.focus().starts_with("c.png, attachment 3 of 3")
     r.key(.Backspace)
-    assert last(r) == .Remove(2)
+    assert last(r) == .Remove("file:/c.png")
     let _ = r.page.set.files.try_remove(2)
     r.redraw()
     assert r.focus().starts_with("b.txt, attachment 2 of 2")
@@ -53,7 +53,7 @@ test "the keyboard walks the files, removes them and comes back to the text" {
     r.redraw()
     assert r.focus().starts_with("a.png, attachment 1 of 1")
     r.key(.Delete)
-    assert last(r) == .Remove(0)
+    assert last(r) == .Remove("file:/a.png")
     let _ = r.page.set.files.try_remove(0)
     r.redraw()
     assert r.focus().starts_with("Message")
@@ -66,7 +66,7 @@ test "the cross takes a file away and leaves the caret alone" {
     r.frames(40)
     let cross = r.scene.place_named("Remove b.txt") ?? ui.Rect.zero()
     r.click_at(cross.x + 8.0, cross.y + 8.0)
-    assert last(r) == .Remove(1)
+    assert last(r) == .Remove("file:/b.txt")
     r.kind("hi")
     assert r.page.c.editor.text == "hi"
 }

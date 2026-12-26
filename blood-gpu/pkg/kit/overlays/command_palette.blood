@@ -8,7 +8,7 @@
 /// kit.command_palette(mut v, "palette", s.palette, actions, look, size, p) { move m => .Palette(move m) }
 /// // and in `on`, where `actions` are the same:
 /// let ran = s.palette.on(move m, actions, false, mut cmds) { move m => .Palette(move m) }
-/// if ran is .Some(i) { … }
+/// if ran is .Some(id) { … }
 /// ```
 namespace kit
 
@@ -20,9 +20,9 @@ pub enum PaletteMsg {
     Query { text: str, list: ui.Id }
     Move { by: i32, list: ui.Id }
     /// The pointer moved onto a row.
-    Point(u64)
+    Point(str)
     Run
-    Pick(u64)
+    Pick(str)
     /// Fingers left the list, `y` points down. It comes to rest on a whole row, unless it still coasts.
     Lift { list: ui.Id, y: f32 }
     Coast
@@ -32,11 +32,13 @@ pub enum PaletteMsg {
 /// `back` had the keyboard before it was on screen.
 @derive(Copy, Eq) enum PaletteStage { Closed, Opening, Shown { back: ui.Id } }
 
-/// Whether it is open, its search, and the highlighted row.
+/// Whether it is open, its search, and the highlighted command.
 pub struct CommandPalette {
     priv stage: PaletteStage = .Closed
     priv query: str = ""
-    priv at: u64 = 0
+    /// The highlighted command, by its id. The commands can change while it is open, and Return never runs the
+    /// one that took the place of another. Before anything moved the highlight it is on the first.
+    priv at: Option<str> = .None
     priv turn: u64 = 0
     /// Part of a page: Escape is only its own while the keyboard is in it.
     priv embedded: bool = false
@@ -83,16 +85,17 @@ pub fn CommandPalette.dismiss<Msg>(mut s: CommandPalette, mut c: ui.Cmds<Msg>) {
     s = CommandPalette { turn: s.turn, embedded: s.embedded }
 }
 
-/// The position in `actions` of the command to run, if the message asks for one. It has closed by then.
+/// The id of the command to run, if the message asks for one. It has closed by then.
 pub fn CommandPalette.on<Msg>(
     mut s: CommandPalette, move m: PaletteMsg, actions: Vec<PaletteAction>, titles_first: bool, mut c: ui.Cmds<Msg>,
     send: |move PaletteMsg| -> Msg
-) -> Option<u64> {
+) -> Option<str> {
     if !s.is_open() && !(m is .Open { .. }) { return .None }
     match move m {
         .Open { query } => {
             let stage = if s.is_open() { s.stage } else { PaletteStage.Opening }
             s = CommandPalette { stage, query: move query, turn: s.turn + 1, embedded: s.embedded }
+            s.start(actions, titles_first)
         }
         .Dismiss => s.dismiss(mut c)
         .Shown { back, focus, list } => {
@@ -105,20 +108,31 @@ pub fn CommandPalette.on<Msg>(
         .Query { text, list } => {
             if text == s.query { return .None }
             s.query = move text
-            s.at = 0
+            s.start(actions, titles_first)
             s.turn += 1
             c.scroll(list, .Start, false)
         }
         .Move { by, list } => {
             let found = matching_actions(actions, s.query, titles_first)
             if found.is_empty() { return .None }
-            s.at = wrapped(s.at, by, found.len())
+            let to = match s.lit(actions, found) {
+                .Some(i) => wrapped(i, by, found.len())
+                .None => if by > 0 { 0 } else { found.len() - 1 }
+            }
+            let id = actions[found[to]].id.clone()
             s.turn += 1
-            c.scroll(list.child("rows").child("action:${found[s.at]}"), .Reveal, false)
+            c.scroll(list.child("rows").child(action_key(id)), .Reveal, false)
+            s.at = .Some(move id)
         }
-        .Point(i) => { s.at = i }
-        .Run => return s.run(s.at, actions, titles_first, mut c)
-        .Pick(i) => return s.run(i, actions, titles_first, mut c)
+        .Point(id) => { s.at = .Some(move id) }
+        .Run => {
+            let found = matching_actions(actions, s.query, titles_first)
+            if s.lit(actions, found) is .Some(i) { return s.run(actions[found[i]].id, mut c) }
+        }
+        .Pick(id) => {
+            let found = matching_actions(actions, s.query, titles_first)
+            if found.any({ i => actions[i].id == id }) { return s.run(id, mut c) }
+        }
         .Lift { list, y } => { s.turn += 1; c.after(std.time.millis(LIFT_MS), send(.Rest { list, y, turn: s.turn })) }
         .Coast => { s.turn += 1 }
         .Rest { list, y, turn } => {
@@ -130,14 +144,22 @@ pub fn CommandPalette.on<Msg>(
     .None
 }
 
-fn CommandPalette.run<Msg>(
-    mut s: CommandPalette, i: u64, actions: Vec<PaletteAction>, titles_first: bool, mut c: ui.Cmds<Msg>
-) -> Option<u64> {
-    let found = matching_actions(actions, s.query, titles_first)
-    if i >= found.len() { return .None }
+priv fn CommandPalette.run<Msg>(mut s: CommandPalette, id: str, mut c: ui.Cmds<Msg>) -> Option<str> {
     s.dismiss(mut c)
-    .Some(found[i])
+    .Some(id.clone())
 }
+/// Highlights the first command of a search.
+priv fn CommandPalette.start(mut s: CommandPalette, actions: Vec<PaletteAction>, titles_first: bool) {
+    let found = matching_actions(actions, s.query, titles_first)
+    s.at = if found.is_empty() { .None } else { .Some(actions[found[0]].id.clone()) }
+}
+/// The place of the highlight among `found`. A command that is gone leaves nothing highlighted.
+priv fn CommandPalette.lit(s: CommandPalette, actions: Vec<PaletteAction>, found: Vec<u64>) -> Option<u64> {
+    if s.at is .Some(id) { return found.find_index { i => actions[i].id == id } }
+    if found.is_empty() { .None } else { .Some(0) }
+}
+/// The key of a command's row, for `Cmds.scroll`.
+priv fn action_key(id: str) -> str { "action:$id" }
 
 /// Where the panel is in a space of `room`, and how tall its list is. Filtering never moves the field.
 priv fn palette_frame(room: ui.Size, count: u64) -> (ui.Rect, f32) {
@@ -249,18 +271,19 @@ priv fn palette_list<Msg: std.Clone>(
         kit.scroll.Spec { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: MENU_INSET } }
     ) { mut v =>
         v.col("rows", ui.Box { h: .Hug, style: v.style(ui.Style { swap_children: true }) }) { mut v =>
+            let lit = s.lit(actions, found)
             for i in 0..found.len() {
                 let a = actions[found[i]]
                 let spoken = if a.hint.is_empty() { a.title.clone() } else if is_shortcut(a.hint) {
                     tip_text(a.title, a.hint)
                 } else { "${a.title}, ${a.hint}" }
                 menu_row(
-                    mut v, "action:${found[i]}",
+                    mut v, action_key(a.id),
                     MenuRow {
                         title: a.title.clone(), symbol: a.symbol.clone(), detail: a.hint.clone(), spoken,
                         place: .Some((i + 1, found.len())), h: PALETTE_ROW
                     },
-                    w, i == s.at, p, send(.Point(i)), send(.Pick(i))
+                    w, lit == .Some(i), p, send(.Point(a.id.clone())), send(.Pick(a.id.clone()))
                 )
             }
         }

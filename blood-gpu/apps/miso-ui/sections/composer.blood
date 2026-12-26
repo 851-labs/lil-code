@@ -144,7 +144,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                     let fits = i.state is .Ready && (i.kind is .Image || i.kind is .Text) && s.files.len() < 4
                     if fits { s.files.push(i.clone()) } else { cmds.release_parcel(i.source) }
                 }
-                .Remove(i) => if s.files.try_remove(i) is .Some(f) { cmds.release_parcel(f.source) }
+                .Remove(source) => if s.files.find_index({ f => f.source == source }) is .Some(i) {
+                    let _ = s.files.try_remove(i)
+                    cmds.release_parcel(source)
+                }
                 .Chose { which, id } => {
                     let i: u64 = if id == "0" { 0 } else if id == "1" { 1 } else { 2 }
                     match which { .Access => s.access = i, .Harness => s.harness = i, .Model => s.model = i }

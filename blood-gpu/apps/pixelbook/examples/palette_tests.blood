@@ -5,12 +5,9 @@ priv struct Runs { s: pixelbook.examples.palette.State, host: Host = Host {}, wa
 priv fn Runs.titles(r: Runs) -> str { std.text.join(r.s.actions().map { a => a.title.clone() }, "|") }
 priv fn Runs.run(mut r: Runs, title: str) {
     r.s.palette.present("")
-    let .Some(i) = r.s.actions().find_index({ a => a.title == title }) else {
-        assert title == ""
-        return
-    }
+    assert r.s.actions().any { a => a.title == title }
     let cmds = ui.Cmds.new<pixelbook.examples.palette.Msg>()
-    pixelbook.examples.palette.on(mut r.s, .Palette(.Pick(i)), mut cmds, mut r.host)
+    pixelbook.examples.palette.on(mut r.s, .Palette(.Pick(title.clone())), mut cmds, mut r.host)
     cmds.drain() { move e => if e is .After { .. } { r.waits += 1 } }
     assert !r.s.palette.is_open()
     assert (r.host.said ?? "") == title

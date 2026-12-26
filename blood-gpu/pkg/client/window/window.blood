@@ -254,9 +254,8 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             if i < ids.len() { w.perform(.Choose(.Select(ids[i].clone())), mut cmds) }
         }
         .Commands => { let _ = w.command(if w.palette.is_open() { .Dismiss } else { .Open { query: "" } }, mut cmds) }
-        .Palette(m) => if w.command(move m, mut cmds) is .Some(i) {
-            let all = w.commands()
-            if all.try_remove(i) is .Some(c) { return w.on(move c.msg, mut cmds) }
+        .Palette(m) => if w.command(move m, mut cmds) is .Some(title) {
+            for c in w.commands() { if c.title == title { return w.on(c.msg.clone(), mut cmds) } }
         }
         .Tip(m) => w.tips.on(move m, mut cmds) { move m => .Tip(move m) }
         .Settings(section) => return .Settings(section)
@@ -335,8 +334,8 @@ fn Window.arrange(mut w: Window, slides: bool, cmds: ui.Cmds<Msg>) {
     w.panes.arrange(w.wide, if slides && w.work.preferences.animations { .Some(cmds.now()) } else { .None })
 }
 
-/// Tells the palette, and answers the place of the command it runs.
-fn Window.command(mut w: Window, move m: kit.PaletteMsg, mut cmds: ui.Cmds<Msg>) -> Option<u64> {
+/// Tells the palette, and answers the title of the command it runs.
+fn Window.command(mut w: Window, move m: kit.PaletteMsg, mut cmds: ui.Cmds<Msg>) -> Option<str> {
     let actions = w.palette_actions()
     w.palette.on(move m, actions, false, mut cmds) { move m => .Palette(move m) }
 }

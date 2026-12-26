@@ -80,7 +80,8 @@ pub enum Msg {
     Notice
     /// Dropped on the panel.
     Files(Vec<ui.Parcel>)
-    File { index: u64, act: FileAct }
+    /// `source` is the file it is about.
+    File { source: str, act: FileAct }
 }
 
 /// What the owner has to do about a message.
@@ -94,8 +95,8 @@ pub enum Msg {
     Notice
     /// Dropped or pasted, and not in the message yet. Empty if the clipboard has nothing that can be read.
     Files(Vec<ui.Parcel>)
-    /// Take the file with this number away.
-    Remove(u64)
+    /// Take the file with this source away.
+    Remove(str)
 }
 
 /// Whether there is anything to send.
@@ -146,7 +147,7 @@ pub fn on(mut s: State, setup: Setup, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Ou
         .Tip(m) => { s.tips.on(move m, mut cmds) { move m => .Tip(move m) }; .Nothing }
         .Notice => .Notice
         .Files(items) => .Files(move items)
-        .File { index, act } => on_file(setup, index, act, mut cmds)
+        .File { source, act } => on_file(setup, source, act, mut cmds)
     }
 }
 

@@ -75,8 +75,8 @@ struct Rename { id: str, text: str, seen: bool = false }
     Highlighted(str)
     /// Fold or unfold this row: change its `expanded` and what is under it, and `apply`.
     Toggled(str)
-    /// The button `action` of a row.
-    Acted { id: str, action: u64 }
+    /// The button with the label `action` of a row.
+    Acted { id: str, action: str }
     /// A right click on a row, or beside all of them. Answer with
     /// `Cmds.context_menu_at` and `State.menu_id`: a menu from the keyboard opens at the row.
     Menu(Option<str>)

@@ -1,7 +1,8 @@
 /// What the command palette offers, and the window's shortcuts.
 namespace client.window
 
-/// `hint` is the shortcut, or what the command belongs to. `keywords` are found by a search too.
+/// Its title says what it does and is unique among those that work, so it also names the command. `hint` is the
+/// shortcut, or what the command belongs to. `keywords` are found by a search too.
 pub struct Command { pub title: str, pub symbol: kit.Symbol, pub msg: Msg, pub hint: str = "", pub keywords: str = "" }
 
 /// The command of a shortcut.
@@ -77,7 +78,8 @@ priv fn Window.add_history_commands(w: Window, mut out: Vec<Command>) {
 /// The same for the palette.
 fn Window.palette_actions(w: Window) -> Vec<kit.PaletteAction> {
     [kit.PaletteAction {
-        title: c.title.clone(), symbol: c.symbol.clone(), hint: c.hint.clone(), keywords: c.keywords.clone()
+        id: c.title.clone(), title: c.title.clone(), symbol: c.symbol.clone()
+        hint: c.hint.clone(), keywords: c.keywords.clone()
     } for c in w.commands()]
 }
 

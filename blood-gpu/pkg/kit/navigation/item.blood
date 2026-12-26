@@ -1,7 +1,7 @@
 /// What one row of a navigation list shows.
 namespace kit.navigation
 
-/// A button that a row shows under the pointer.
+/// A button that a row shows under the pointer. Its label says what it does and names it in messages.
 @derive(Eq) pub struct Action { pub symbol: kit.Symbol, pub label: str }
 
 /// Rows with children either fold on a click (`Group` and `Heading`) or are selected by it and have

@@ -46,18 +46,23 @@ priv fn thread_item(r: model.window.ThreadRow, parent: Option<str>, edits: bool)
     look.secondary = r.archived
     look.fixed = r.archived
     if !edits { return look }
-    if r.archived {
-        look.actions = [kit.navigation.Action { symbol: .ArrowUturnBackward, label: "Restore ${r.title}" }]
-        return look
-    }
-    look.actions = [kit.navigation.Action {
-        symbol: if r.pinned { .PinSlash } else { .Pin }
-        label: "${if r.pinned { "Unpin" } else { "Pin" }} ${r.title}"
-    }]
-    if r.can_archive {
-        look.actions.push(kit.navigation.Action { symbol: .Archivebox, label: "Archive ${r.title}" })
-    }
+    look.actions = [act.button(r) for act in row_acts(r)]
     look
+}
+/// What the buttons of a conversation do.
+@derive(Copy) enum RowAct { Pin(bool), Archive(bool) }
+fn row_acts(r: model.window.ThreadRow) -> Vec<RowAct> {
+    if r.archived { return [.Archive(false)] }
+    if r.can_archive { [.Pin(!r.pinned), .Archive(true)] } else { [.Pin(!r.pinned)] }
+}
+fn RowAct.button(act: RowAct, r: model.window.ThreadRow) -> kit.navigation.Action {
+    let (symbol, verb) = match act {
+        .Pin(true) => (kit.Symbol.Pin, "Pin")
+        .Pin(false) => (kit.Symbol.PinSlash, "Unpin")
+        .Archive(true) => (kit.Symbol.Archivebox, "Archive")
+        .Archive(false) => (kit.Symbol.ArrowUturnBackward, "Restore")
+    }
+    kit.navigation.Action { symbol, label: "$verb ${r.title}" }
 }
 
 /// Shows `rows` in the list, which takes them to their places unless a conversation is dragged.

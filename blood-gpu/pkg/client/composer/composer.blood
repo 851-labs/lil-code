@@ -222,10 +222,10 @@ priv fn Composer.on_box(
             .Do(.Write(c.field.editor.text.clone()))
         }
         .Files(items) => c.attach(app, items)
-        .Remove(i) => {
+        .Remove(source) => {
             c.refused = ""
             let files = app.draft().files.clone()
-            let _ = files.try_remove(i)
+            if files.find_index({ f => f.source == source }) is .Some(i) { let _ = files.try_remove(i) }
             .Do(.Files(move files))
         }
         .Send => c.send(app)

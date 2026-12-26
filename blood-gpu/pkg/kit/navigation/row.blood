@@ -145,7 +145,7 @@ priv fn State.draw_buttons(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Loo
         }
         v.end(move button)
         v.describe_name(a.label)
-        v.on_click(.Act { id: item.id.clone(), action: i })
+        v.on_click(.Act { id: item.id.clone(), action: a.label.clone() })
         v.skip_tab()
         v.keep_focus()
         v.end(move hold)
