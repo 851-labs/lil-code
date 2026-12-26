@@ -95,3 +95,10 @@ test "An input method hears when the caret moves on the screen" {
         assert passes("caret_moves")?
     }
 }
+
+test "A covered window with a motion that never ends wakes the app less and less" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        assert passes("covered")?
+    }
+}

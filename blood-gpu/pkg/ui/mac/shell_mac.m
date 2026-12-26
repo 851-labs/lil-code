@@ -169,6 +169,7 @@ typedef struct MacShell {
     bool               covered;
     bool               cover_missed;
     bool               cover_ticks;
+    uint32_t           cover_ticked;  // Slow ticks since the last rest.
     // Another window has the keyboard now. False in a window that never had it.
     bool               lost_key;
     bool               in_live_resize;

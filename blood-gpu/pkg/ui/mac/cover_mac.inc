@@ -4,8 +4,16 @@
 // clock behind its motion slows down. When some part of the window shows again, it draws before the next
 // refresh.
 
-// How often motion goes on while the window is covered, in milliseconds.
-enum { UI_COVERED_TICK_MS = 100 };
+// How often motion goes on while the window is covered, in milliseconds. Most is over within the quick ticks.
+// What still moves then may never end, as a spinner, so the ticks slow down. They don't stop, because the app's
+// timers wait for them as long as something moves.
+enum { UI_COVERED_TICK_MS = 100, UI_COVERED_TICK_MAX_MS = 1000, UI_COVERED_QUICK_TICKS = 10 };
+
+static uint32_t covered_tick_ms(uint32_t ticks) {
+    uint32_t ms = UI_COVERED_TICK_MS;
+    for (uint32_t i = UI_COVERED_QUICK_TICKS; i <= ticks && ms < UI_COVERED_TICK_MAX_MS; i++) ms *= 2u;
+    return MIN(ms, (uint32_t)UI_COVERED_TICK_MAX_MS);
+}
 
 // Captures look at a window behind all others. MISO_BACKGROUND=rest is for watching it rest there.
 static bool covered_windows_draw(void) {
@@ -17,7 +25,8 @@ static void covered_tick_later(MacShell *s) {
     if (s->cover_ticks) return;
     s->cover_ticks = true;
     uint64_t host = s->handle;
-    dispatch_time_t at = dispatch_time(DISPATCH_TIME_NOW, UI_COVERED_TICK_MS * (int64_t)NSEC_PER_MSEC);
+    dispatch_time_t at = dispatch_time(DISPATCH_TIME_NOW, covered_tick_ms(s->cover_ticked) * (int64_t)NSEC_PER_MSEC);
+    if (s->cover_ticked < UINT32_MAX) s->cover_ticked++;
     dispatch_after(at, dispatch_get_main_queue(), ^{
         BORROW_SHELL(t, host);
         if (!t) return;
@@ -36,6 +45,7 @@ static bool shell_leaves_out_frame(MacShell *s, bool active) {
     s->link_lingers = false;
     set_display_link_active(s, false);
     if (active) covered_tick_later(s);
+    else s->cover_ticked = 0u;
     return true;
 }
 
@@ -48,6 +58,7 @@ static void shell_sync_covered(uint64_t host) {
     bool covered = (s->window.occlusionState & NSWindowOcclusionStateVisible) == 0;
     if (covered == s->covered) return;
     s->covered = covered;
+    s->cover_ticked = 0u;
     shell_sync_caret(s);
     if (covered) { trim_later(s); return; }
     if (!s->cover_missed) return;
