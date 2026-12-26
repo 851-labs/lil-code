@@ -45,9 +45,9 @@ pub fn Language.opens_block(l: Language, words: str, spans: [LineSpan]) -> bool 
     let s: [u8] = words
     let end = code_end(s, spans)
     if end == 0 { return false }
-    match l {
-        .Python | .Yaml => s[end - 1] == ':'
-        .Make => s[0] != '\t' && std.bytes.find_byte(s, 0, end, ':') < end && byte_at(s, end) != '='
+    match l.facts().nesting {
+        .Colon | .Python => s[end - 1] == ':'
+        .Rules => s[0] != '\t' && std.bytes.find_byte(s, 0, end, ':') < end && byte_at(s, end) != '='
             && std.bytes.find_byte(s, 0, end, '=') >= end
         .Shell => {
             let last = last_word(s, end)
@@ -67,7 +67,7 @@ pub fn Language.opens_block(l: Language, words: str, spans: [LineSpan]) -> bool 
             in_words(RUBY_BLOCKS, first) || std.bytes.eq(last_word(s, end), b"do")
                 || (s[end - 1] == '|' && has_word(s, spans, b"do"))
         }
-        _ => false
+        .Brackets => false
     }
 }
 /// Whether a line that starts with `words` belongs one step less deep than the block it ends, as `end` does.
@@ -75,12 +75,12 @@ pub fn Language.closes_block(l: Language, words: str) -> bool {
     let s: [u8] = words
     let from = skip_blank(s, 0)
     let first = s[from..skip_name(s, from)]
-    match l {
+    match l.facts().nesting {
         .Python => in_words(["elif", "else", "except", "finally"], first)
         .Lua => in_words(["else", "elseif", "end", "until"], first)
         .Ruby => in_words(["else", "elsif", "end", "ensure", "rescue", "when"], first)
         .Shell => in_words(["done", "elif", "else", "esac", "fi"], first)
-        _ => false
+        .Brackets | .Colon | .Rules => false
     }
 }
 priv const RUBY_BLOCKS: [str; 15] = [

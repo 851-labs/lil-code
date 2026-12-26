@@ -1,5 +1,5 @@
 /// One lexer for languages with names, numbers, brackets and quotes. It knows enough grammar to color code, not to
-/// parse it. What differs between languages is in `code_quotes.blood` and `code_words.blood`.
+/// parse it. What differs between languages is in `language_facts.blood`.
 namespace text
 
 /// How deep values inside strings nest. Below that, a value has the color of its string.
@@ -27,6 +27,7 @@ priv struct CodeLexer {
     at: u64 = 0
     state: CodeState
     language: Language
+    grammar: Grammar
     /// Whether the last token ended a value, so that a slash after it divides.
     ends_value: bool = false
     /// Whether no regular expression ends in the rest of the line.
@@ -39,7 +40,8 @@ priv struct CodeLexer {
 priv fn Language.is_script(l: Language) -> bool { l is .JavaScript | .Jsx | .Tsx | .TypeScript }
 
 fn lex_code(mut state: CodeState, language: Language, line: [u8], mut out: Vec<LineSpan>) {
-    let l = CodeLexer { state, language }
+    let .Some(grammar) = language.facts().grammar else { return }
+    let l = CodeLexer { state, language, grammar }
     l.start_line(line, mut out)
     while l.at < line.len() {
         let start = l.at
@@ -111,7 +113,7 @@ priv fn CodeLexer.token(mut l: CodeLexer, s: [u8]) -> HighlightRole {
     }
     let after = l.state.after
     l.state.after = .Nothing
-    match comment_at(l.language, s, l.at) {
+    match comment_at(l.grammar.comments, s, l.at) {
         .None => {}
         .Line => {
             l.at = s.len()
@@ -120,7 +122,7 @@ priv fn CodeLexer.token(mut l: CodeLexer, s: [u8]) -> HighlightRole {
         .Block => return l.block_comment(s)
     }
     // After a value a `%` is a sign, not Ruby's `%w[…]`.
-    if (b != '%' || !l.ends_value) && quote_at(l.language, s, l.at) is .Some(opened) {
+    if (b != '%' || !l.ends_value) && quote_at(l.grammar.quotes, s, l.at) is .Some(opened) {
         if l.language == .Json && is_key(s, l.at + 1) {
             l.at = end_of_string(s, l.at + 1)
             return .Property
@@ -130,7 +132,7 @@ priv fn CodeLexer.token(mut l: CodeLexer, s: [u8]) -> HighlightRole {
         // The marks and the text after them are one stretch.
         return if l.at < s.len() { l.string_start(s) } else { opened.1.role }
     }
-    if later_text_at(l.language, s, l.at) is .Some(later) {
+    if later_text_at(l.grammar.later, s, l.at) is .Some(later) {
         l.at = later.end
         l.state.pending = later.quote
         l.state.ending = later.ending
@@ -153,7 +155,7 @@ priv fn CodeLexer.token(mut l: CodeLexer, s: [u8]) -> HighlightRole {
     if is_name(b) || (b == '`' && l.language is .Swift | .Kotlin | .Scala) { return l.name(s, after) }
     l.at += 1
     if is_operator(b) {
-        while is_operator(byte_at(s, l.at)) && comment_at(l.language, s, l.at) == .None { l.at += 1 }
+        while is_operator(byte_at(s, l.at)) && comment_at(l.grammar.comments, s, l.at) == .None { l.at += 1 }
         return .Operator
     }
     if b == '.' {
@@ -183,12 +185,8 @@ priv fn CodeLexer.sign(mut l: CodeLexer, s: [u8], b: u8, after: After) -> Option
             let word = s[start..end]
             if std.bytes.eq(word, b"#available") { return .Some(.Plain) }
             if b == '#' { return .Some(if l.language == .Php { .Attribute } else { .Keyword }) }
-            .Some(match l.language {
-                .Ruby => .Variable
-                // `@import(…)` is built in.
-                .Zig => .Call
-                _ => .Attribute
-            })
+            // Zig's `@import(…)` is built in.
+            .Some(if l.language == .Ruby { .Variable } else if l.language == .Zig { .Call } else { .Attribute })
         }
         '$' => {
             l.at = skip_name(s, start + 1)
@@ -271,7 +269,7 @@ priv fn CodeLexer.block_comment(mut l: CodeLexer, s: [u8]) -> HighlightRole {
         l.at = s.len()
         return .Comment
     }
-    let nests = l.language is .Swift | .Scala | .Dart | .Kotlin
+    let nests = l.grammar.comments == .NestedSlashes
     while l.at < s.len() {
         let next = byte_at(s, l.at + 1)
         if s[l.at] == '/' && next == '*' && (nests || l.state.comments == 0) {
@@ -359,14 +357,14 @@ priv fn CodeLexer.name(mut l: CodeLexer, s: [u8], after: After) -> HighlightRole
         return .Attribute
     }
     if after == .Dot { return if calls || next == '{' { .Call } else { .Property } }
-    if !quoted && is_keyword(l.language, word) {
+    if !quoted && l.grammar.keywords.has(word) {
         // `self` in `def self.name` keeps waiting for the name.
         if declares_function(word) || (after == .Function && next == '.') { l.state.after = .Function }
         return .Keyword
     }
     if after == .Function { return .Call }
-    if is_constant(l.language, word) { return .Constant }
-    if is_small_type(l.language, word) { return .Type }
+    if l.grammar.constants.has(word) { return .Constant }
+    if l.grammar.types.has(word) { return .Type }
     // The start of a call looks alike, whether it names a type or not.
     if calls { return .Call }
     // Ruby's `name: value`, and the fields of a schema.

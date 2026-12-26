@@ -74,12 +74,11 @@ fn LineLexer.is_in_fence(l: LineLexer) -> bool { l.fence.mark != 0 }
 priv fn LineLexer.enter(mut l: LineLexer, language: Language) {
     l.here = language
     l.inner = lexer_of(language)
-    l.frame = match language {
-        .Html | .Xml => .Markup(MarkupState {})
-        // A file starts with HTML, but a snippet often leaves out the tag.
-        .Php => .Markup(MarkupState { place: .Unknown })
-        .Dockerfile | .Make => .Build(.Fresh)
-        _ => .None
+    l.frame = match language.facts().around {
+        .Nothing => .None
+        .Markup => .Markup(MarkupState {})
+        .Snippet => .Markup(MarkupState { place: .Unknown })
+        .Build => .Build(.Fresh)
     }
 }
 fn lexer_of(l: Language) -> Lexer {

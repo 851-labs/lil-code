@@ -79,6 +79,8 @@ test "every language can be named and has a title" {
     for l in Language.values() {
         assert l == .Plain || Language.named(l.name()) == l
         assert !l.title().is_empty()
+        // The one lexer has something to go by, and the others don't need it.
+        assert lexer_of(l) is .Code { .. } == l.facts().grammar.is_some()
     }
 }
 test "languages from names of files, and from the first line of others" {
@@ -94,8 +96,11 @@ test "languages from names of files, and from the first line of others" {
     assert Language.of("feed", "<?xml version=\"1.0\"?>") == .Xml
 }
 test "the lists of words are sorted, so that every word is found" {
-    for pair in LISTED_WORDS { assert is_keyword(pair.0, pair.1) }
-    for word in ["Infinity", "NaN", "false", "null", "true", "undefined"] { assert is_constant(.TypeScript, word) }
+    for (language, word) in LISTED_WORDS {
+        assert language.facts().grammar is .Some(g) && g.keywords.has(word)
+    }
+    for word in ["Infinity", "NaN", "false", "null", "true", "undefined"] { assert Constants.Usual.has(word) }
+    assert Constants.AnyCase.has("TRUE") && !Constants.Usual.has("TRUE") && !Constants.Nil.has("true")
 }
 /// The first, one in the middle and the last word of each list.
 priv const LISTED_WORDS: [(Language, str); 45] = [

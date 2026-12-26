@@ -1,48 +1,40 @@
 /// The words that languages keep for themselves. Every list is sorted by its bytes, because `in_words` needs that.
 namespace text
 
-/// Whether `word` belongs to the grammar of `language`.
-fn is_keyword(language: Language, word: [u8]) -> bool {
-    match language {
-        .Blood => in_words(BLOOD_KEYWORDS, word)
-        .Kotlin => in_words(KOTLIN_KEYWORDS, word)
-        .JavaScript | .Jsx | .Tsx | .TypeScript => in_words(JAVASCRIPT_KEYWORDS, word)
-        .Swift => in_words(SWIFT_KEYWORDS, word)
-        .Go => in_words(GO_KEYWORDS, word)
-        .Java => in_words(JAVA_KEYWORDS, word)
-        .CSharp => in_words(CSHARP_KEYWORDS, word)
-        .Ruby => in_words(RUBY_KEYWORDS, word)
-        .Php => in_words(PHP_KEYWORDS, word)
-        .Dart => in_words(DART_KEYWORDS, word)
-        .Lua => in_words(LUA_KEYWORDS, word)
-        .Scala => in_words(SCALA_KEYWORDS, word)
-        .Zig => in_words(ZIG_KEYWORDS, word)
-        .Protobuf => in_words(PROTO_KEYWORDS, word)
-        .GraphQl => in_words(GRAPHQL_KEYWORDS, word)
-        _ => false
-    }
-}
-/// Whether `word` is a type of the language that is written small, unlike those of a library.
-fn is_small_type(language: Language, word: [u8]) -> bool {
-    match language {
-        .Blood => in_words(BLOOD_TYPES, word)
-        .Go => in_words(GO_TYPES, word)
-        .Java => in_words(JAVA_TYPES, word)
-        .CSharp => in_words(CSHARP_TYPES, word)
-        .Php => in_words(PHP_TYPES, word)
-        .Dart => in_words(DART_TYPES, word)
-        .Zig => in_words(ZIG_TYPES, word)
-        .Protobuf => in_words(PROTO_TYPES, word)
-        _ => false
+fn Words.has(w: Words, word: [u8]) -> bool {
+    match w {
+        .None => false
+        .BloodWords => in_words(BLOOD_KEYWORDS, word)
+        .KotlinWords => in_words(KOTLIN_KEYWORDS, word)
+        .JavaScriptWords => in_words(JAVASCRIPT_KEYWORDS, word)
+        .SwiftWords => in_words(SWIFT_KEYWORDS, word)
+        .GoWords => in_words(GO_KEYWORDS, word)
+        .JavaWords => in_words(JAVA_KEYWORDS, word)
+        .CSharpWords => in_words(CSHARP_KEYWORDS, word)
+        .RubyWords => in_words(RUBY_KEYWORDS, word)
+        .PhpWords => in_words(PHP_KEYWORDS, word)
+        .DartWords => in_words(DART_KEYWORDS, word)
+        .LuaWords => in_words(LUA_KEYWORDS, word)
+        .ScalaWords => in_words(SCALA_KEYWORDS, word)
+        .ZigWords => in_words(ZIG_KEYWORDS, word)
+        .ProtobufWords => in_words(PROTO_KEYWORDS, word)
+        .GraphQlWords => in_words(GRAPHQL_KEYWORDS, word)
+        .BloodTypes => in_words(BLOOD_TYPES, word)
+        .GoTypes => in_words(GO_TYPES, word)
+        .JavaTypes => in_words(JAVA_TYPES, word)
+        .CSharpTypes => in_words(CSHARP_TYPES, word)
+        .PhpTypes => in_words(PHP_TYPES, word)
+        .DartTypes => in_words(DART_TYPES, word)
+        .ZigTypes => in_words(ZIG_TYPES, word)
+        .ProtobufTypes => in_words(PROTO_TYPES, word)
     }
 }
 /// Whether `word` is a value that has a name of its own.
-fn is_constant(language: Language, word: [u8]) -> bool {
-    match language {
-        // Xcode shows Swift's `true` as a keyword.
-        .Swift => std.bytes.eq(word, b"nil")
-        .Php => in_words(CONSTANTS, std.text.lower(std.text.from_utf8_slice(word) ?? ""))
-        _ => in_words(CONSTANTS, word)
+fn Constants.has(c: Constants, word: [u8]) -> bool {
+    match c {
+        .Usual => in_words(CONSTANTS, word)
+        .AnyCase => in_words(CONSTANTS, std.text.lower(std.text.from_utf8_slice(word) ?? ""))
+        .Nil => std.bytes.eq(word, b"nil")
     }
 }
 priv const CONSTANTS: [str; 8] = [

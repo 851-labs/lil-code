@@ -42,27 +42,27 @@ fn Values.brackets(v: Values) -> (u8, u8) { if v == .SlashParenthesis { ('(', ')
 
 @derive(Copy, Eq) enum CommentStart { None, Line, Block }
 
-fn comment_at(language: Language, s: [u8], at: u64) -> CommentStart {
+fn comment_at(comments: Comments, s: [u8], at: u64) -> CommentStart {
     let next = byte_at(s, at + 1)
+    let after_slash: CommentStart = if next == '/' { .Line } else if next == '*' { .Block } else { .None }
     match byte_at(s, at) {
-        '/' => match language {
-            .Lua | .Ruby | .GraphQl => .None
-            .Zig | .Blood if next == '*' => .None
-            _ => if next == '/' { .Line } else if next == '*' { .Block } else { .None }
+        '/' => match comments {
+            .Slashes | .NestedSlashes | .SlashesOrNumber => after_slash
+            .LineSlashes => if next == '/' { .Line } else { .None }
+            .Number | .Dashes => .None
         }
-        '#' => match language {
-            .Ruby | .GraphQl => .Line
-            // `#[Attribute]`
-            .Php if next != '[' => .Line
-            _ => .None
+        '#' => match comments {
+            .Number => .Line
+            .SlashesOrNumber => if next != '[' { .Line } else { .None }
+            .Slashes | .NestedSlashes | .LineSlashes | .Dashes => .None
         }
-        '-' if language == .Lua && next == '-' => if long_bracket(s, at + 2).is_some() { .None } else { .Line }
+        '-' if comments == .Dashes && next == '-' => if long_bracket(s, at + 2).is_some() { .None } else { .Line }
         _ => .None
     }
 }
 
 /// The string that starts at `at`, and how long its opening marks are.
-fn quote_at(language: Language, s: [u8], at: u64) -> Option<(u64, Quote)> {
+fn quote_at(quotes: Quotes, s: [u8], at: u64) -> Option<(u64, Quote)> {
     let b = byte_at(s, at)
     // Most tokens start with something else.
     match b {
@@ -73,9 +73,9 @@ fn quote_at(language: Language, s: [u8], at: u64) -> Option<(u64, Quote)> {
     let is_triple = (b == '"' || b == '\'') && count_of(s, at, b, 3) == 3
     let line = Quote { mark: b }
     let triple = Quote { mark: b, count: 3, lines: true }
-    match language {
+    match quotes {
         .Swift => swift_quote(s, at)
-        .Java => if is_triple && b == '"' { .Some((3, triple)) } else { plain_quote(line) }
+        .Triple => if is_triple && b == '"' { .Some((3, triple)) } else { plain_quote(line) }
         .Go => if b == '`' { .Some((1, Quote { lines: true, escapes: .None, ..line })) } else { plain_quote(line) }
         .CSharp => csharp_quote(s, at)
         .Scala => {
@@ -101,7 +101,7 @@ fn quote_at(language: Language, s: [u8], at: u64) -> Option<(u64, Quote)> {
             if is_triple && b == '"' { return .Some((3, Quote { escapes: .None, values: .DollarBrace, ..triple })) }
             plain_quote(Quote { values: .DollarBrace, ..line })
         }
-        .JavaScript | .Jsx | .Tsx | .TypeScript => {
+        .Script => {
             if b == '`' { .Some((1, Quote { lines: true, values: .DollarBrace, ..line })) } else { plain_quote(line) }
         }
         .Dart => {
@@ -137,9 +137,8 @@ fn quote_at(language: Language, s: [u8], at: u64) -> Option<(u64, Quote)> {
             if b == '\\' && next == '\\' { return .Some((2, Quote { mark: UNTIL_WORD, escapes: .None })) }
             plain_quote(line)
         }
-        .GraphQl => if is_triple && b == '"' { .Some((3, triple)) } else { plain_quote(line) }
         .Json => if b == '"' { .Some((1, line)) } else { .None }
-        _ => plain_quote(line)
+        .Plain => plain_quote(line)
     }
 }
 priv fn plain_quote(quote: Quote) -> Option<(u64, Quote)> {
@@ -252,23 +251,26 @@ fn Quote.value_at(q: Quote, s: [u8], at: u64) -> Option<u64> {
 /// A text that begins on the next line and goes on until a line that starts with a word.
 struct LaterText { end: u64, quote: Quote, ending: u32 }
 /// Ruby's `<<~WORD` and PHP's `<<<WORD`. Quotes around the word can say that nothing in the text is special.
-fn later_text_at(language: Language, s: [u8], at: u64) -> Option<LaterText> {
+fn later_text_at(later: Later, s: [u8], at: u64) -> Option<LaterText> {
     if byte_at(s, at) != '<' || byte_at(s, at + 1) != '<' { return .None }
     let from = at + 2
     let next = byte_at(s, from)
-    match language {
+    match later {
         .Ruby => { if next == '~' || next == '-' { from += 1 } }
-        .Php if next == '<' => { from = skip_blank(s, from + 1) }
-        _ => return .None
+        .Php => {
+            if next != '<' { return .None }
+            from = skip_blank(s, from + 1)
+        }
+        .None => return .None
     }
     let mark = byte_at(s, from)
     let is_quoted = mark == '\'' || mark == '"'
     let start = if is_quoted { from + 1 } else { from }
     let end = skip_name(s, start)
     // `list << item` appends to a list.
-    let is_word = end > start && !is_digit(s[start]) && (language == .Php || is_quoted || is_capital(s[start]))
+    let is_word = end > start && !is_digit(s[start]) && (later == .Php || is_quoted || is_capital(s[start]))
     if !is_word || (is_quoted && byte_at(s, end) != mark) { return .None }
-    let values: Values = if mark == '\'' { .None } else if language == .Php { .BraceDollar } else { .HashBrace }
+    let values: Values = if mark == '\'' { .None } else if later == .Php { .BraceDollar } else { .HashBrace }
     let escapes: Escapes = if mark == '\'' { .None } else { .Backslash }
     .Some(LaterText {
         end: if is_quoted { end + 1 } else { end }

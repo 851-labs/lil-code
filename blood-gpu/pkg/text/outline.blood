@@ -79,43 +79,43 @@ priv const TAB_COLUMNS: u32 = 4
 pub fn declared_in(language: Language, words: str, spans: [LineSpan]) -> Option<Declaration> {
     if spans.is_empty() { return .None }
     let s: [u8] = words
-    match language {
-        .Plain | .Diff | .Html | .Json | .Shell | .Xml => {
-            // `name() {` in shell.
-            if language != .Shell { return .None }
+    let symbols = language.facts().symbols
+    match symbols {
+        .Nothing => .None
+        .Shell => {
             let first = skip_blank(s, 0)
             let named = if std.bytes.starts_with(s[first..], b"function ") { first + 9 } else { first }
             let end = skip_word(s, named)
             let declares = named > first || std.bytes.starts_with(s[end..], b"()")
             if declares && end > named { .Some(Declaration { kind: .Function, start: named, end }) } else { .None }
         }
-        .Markdown => {
+        .Headings => {
             if spans[0].role != .Heading { return .None }
             let start = skip_blank(s, spans[0].start + count_of(s, spans[0].start, '#', 7))
             let end = s.len()
             while end > start && (is_blank(s[end - 1]) || s[end - 1] == '#') { end -= 1 }
             section(start, end)
         }
-        .Ini | .Toml => {
+        .Tables => {
             let start = skip_blank(s, 0) + count_of(s, skip_blank(s, 0), '[', 2)
             if start == skip_blank(s, 0) { return .None }
             section(start, std.bytes.find_byte(s, start, s.len(), ']'))
         }
-        .Yaml => if spans[0].start == 0 && spans[0].role == .Property { section(0, spans[0].end) } else { .None }
-        .Make => if spans[0].start == 0 && spans[0].role == .Call { section(0, spans[0].end) } else { .None }
-        .Dockerfile => {
+        .Keys => if spans[0].start == 0 && spans[0].role == .Property { section(0, spans[0].end) } else { .None }
+        .Targets => if spans[0].start == 0 && spans[0].role == .Call { section(0, spans[0].end) } else { .None }
+        .Stages => {
             if spans[0].role != .Keyword || !is_same_word(s[spans[0].start..spans[0].end], b"from") { return .None }
             section(skip_blank(s, spans[0].end), code_end(s, spans))
         }
-        .Css | .Scss => {
+        .Selectors => {
             let end = code_end(s, spans)
             if end == 0 || s[end - 1] != '{' { return .None }
             end -= 1
             while end > 0 && is_blank(s[end - 1]) { end -= 1 }
             section(skip_blank(s, 0), end)
         }
-        .Sql => created_in(s, spans)
-        _ => keyword_declares(language, s, spans)
+        .Created => created_in(s, spans)
+        .Keywords | .Typed | .Script => keyword_declares(language, s, spans)
     }
 }
 priv fn section(start: u64, end: u64) -> Option<Declaration> {
@@ -197,13 +197,14 @@ priv fn keyword_declares(language: Language, s: [u8], spans: [LineSpan]) -> Opti
         let end = code_end(s, spans)
         return if is_c && end > 0 && s[end - 1] == ';' { .None } else { .Some(d) }
     }
-    match language {
-        .JavaScript | .Jsx | .Tsx | .TypeScript => {
+    match language.facts().symbols {
+        .Script => {
             let arrow = arrow_in(s, spans)
             if arrow.is_some() { arrow } else { typed_function(language, s, spans) }
         }
-        .C | .Cpp | .CSharp | .Dart | .Java | .ObjectiveC => typed_function(language, s, spans)
-        _ => .None
+        .Typed => typed_function(language, s, spans)
+        .Nothing | .Keywords | .Shell | .Headings | .Tables | .Keys | .Targets | .Stages | .Selectors
+        | .Created => .None
     }
 }
 /// The first character that isn't blank after the next `byte`, or the end of the line without one.
