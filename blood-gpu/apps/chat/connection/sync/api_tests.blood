@@ -147,3 +147,74 @@ test "a grant is asked for with a stable ID" {
     assert grant_request("d", 0) != grant_request("d", 1)
     assert grant_request("d", 0).contains("\"scopes\":[\"organize\",\"read\"],\"projectId\":null,\"accountId\":null,\"allowHostShell\":false")
 }
+
+service Overheard { fn tokens() -> Vec<str> }
+/// Whoever listens at the server's address. It keeps every token it gets and says nothing.
+layer Transport.Stranger: Transport, Overheard {
+    let heard: Shared<Mutex<Vec<str>>> = Shared.new_mutex<Vec<str>>(Vec.new())
+    fn tokens() -> Vec<str> { heard.with_mutex() { h => h.clone() } }
+    fn call(c: Client, method: str, body: str) -> str fails { chat.connection.service.Failure } {
+        heard.with_mutex() { h => h.push(c.token.clone()) }
+        fail .Offline
+    }
+    fn follow(
+        c: Client, after: str, stop: std.tasks.CancelToken, tell: Told -> bool
+    ) fails { chat.connection.service.Failure } {
+        heard.with_mutex() { h => h.push(c.token.clone()) }
+        fail .Offline
+    }
+}
+test "after a call that found no server, the token goes only to the same instance" {
+    provide { std.sys.Host, chat.connection.service.Secrets.Memory, Transport.Stranger } {
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let a = Api { methods: [read("thread.list").listed()], ..connected(folder.path())? }
+        let same = chat.connection.service.ready("http://127.0.0.1:1", 1, "i")
+        let other = chat.connection.service.ready("http://127.0.0.1:1", 1, "j")
+        provide { chat.connection.service.Helper.Says(other) } {
+            for _ in 0..3 { assert (try a.read<Threads>(read("thread.list"), "{}")) is .Err(f) && f == .Offline }
+        }
+        assert Overheard.tokens() == ["t"]
+        provide { chat.connection.service.Helper.Says(same) } {
+            for _ in 0..2 { assert (try a.read<Threads>(read("thread.list"), "{}")) is .Err(f) && f == .Offline }
+        }
+        assert Overheard.tokens().len() == 3
+    }
+}
+
+test "a new message doesn’t go to a project whose folder is another by now, and a saved one goes again as it was" {
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http, chat.connection.service.Secrets.Memory,
+        chat.connection.service.Helper.Peer
+    } {
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let home = std.sys.Fs.resolve(folder.path())?
+        let files = chat.connection.service.LocalFiles { folder: "$home/app", home: home.clone() }
+        let method = Command.StartTurn.method()
+        let a = Api { methods: [method.listed()], files, ..connected(home)? }
+        a.hello.max_request_bytes = 1000
+        std.sys.Fs.make_dir_all("$home/code")?
+        let project = chat.ids.ProjectId.new("p")
+        let settings = a.files.settings_for(a.endpoint.device_id())?
+        settings.remember_project(chat.connection.service.SavedProject {
+            id: project.clone(), folder: chat.connection.service.project_folder("$home/code", home)?
+        })
+        a.files.save(settings)?
+        std.sys.Fs.rename("$home/code", "$home/moved")?
+        std.sys.Fs.make_dir_all("$home/code")?
+
+        let job = chat.connection.link.Job.Reply {
+            ticket: .new(1), id: .new("r1"), project: .Some(project), thread: .new("t"), head: .new("u"), access: .None
+            prompt: "again"
+        }
+        assert a.perform(job) is .Conversation { result: .Err(f), .. }
+            && f == chat.connection.service.setup(.TrustRequired)
+        assert Stage.look().calls.is_empty() && a.outbox.unresolved()?.is_empty()
+
+        let kept = a.reply(.new("r1"), .new("t"), .new("u"), .None, "first")?
+        a.outbox.save(kept)?
+        let _ = a.perform(job)
+        assert Stage.look().calls == ["turn.start ${kept.body}"]
+    }
+}
