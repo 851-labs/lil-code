@@ -52,7 +52,7 @@ priv fn Quick.narrow(mut q: Quick, words: str) {
             let path = q.names[i].0
             let name = model.project.name_of(path)
             q.few.push(kit.PaletteAction {
-                id: path.clone(), symbol: kit.tree.symbol_of(name), title: move name
+                id: path.clone(), symbol: icon_of(name), title: move name
                 hint: model.project.folder_of(path), keywords: path.clone()
             })
         }

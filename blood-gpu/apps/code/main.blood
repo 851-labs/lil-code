@@ -27,6 +27,7 @@ pub fn main() -> u8 {
             for p in Pose.values() { replay.tools.print("${p.name()}\n") }
             return 0
         }
+        provide { interface_icons.Shapes } { interface_icons.use_everywhere() }
         let home = std.sys.Env.var("HOME") ?? ""
         let s = State { home: home.clone() }
         let problem = configure(mut s, args, std.sys.Fs.resolve(".") ?? "")

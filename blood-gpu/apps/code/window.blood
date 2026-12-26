@@ -126,7 +126,7 @@ priv fn Project.draw_side(pr: Project, w: f32, h: f32, p: kit.Palette, mut v: ui
     let room = std.num.max(1.0, h - top - HEADER)
     kit.place(mut v, "tree", ui.Rect.new(0.0, top + HEADER, w, room)) { mut v =>
         v.scope("files", |move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut v =>
-            pr.explorer.tree.draw(pr.carry, p, mut v, w, room)
+            pr.explorer.tree.draw_with(tree_icons(), pr.carry, p, mut v, w, room)
         }
     }
 }
@@ -134,7 +134,7 @@ priv fn Project.draw_side(pr: Project, w: f32, h: f32, p: kit.Palette, mut v: ui
 fn Project.tabs(pr: Project) -> Vec<kit.strip.Tab> {
     [
         kit.strip.Tab {
-            id: pr.files[i].path.clone(), title: tab_title(pr.files, i), symbol: kit.tree.symbol_of(pr.files[i].name)
+            id: pr.files[i].path.clone(), title: tab_title(pr.files, i), symbol: icon_of(pr.files[i].name)
             mark: pr.files[i].mark(), preview: pr.files[i].preview, help: pr.files[i].path.clone()
         } for i in 0..pr.files.len()
     ]
@@ -146,7 +146,7 @@ fn Project.steps(pr: Project) -> Vec<kit.bars.Step> {
     let path = ""
     for part in pr.shown.split("/") {
         path = model.project.join(path, part)
-        let symbol = if path == pr.shown { kit.tree.symbol_of(part) } else { kit.Symbol.None }
+        let symbol = if path == pr.shown { icon_of(part) } else { kit.Symbol.None }
         out.push(kit.bars.Step { id: path.clone(), title: part.clone(), symbol })
     }
     out

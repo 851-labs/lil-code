@@ -1,0 +1,10 @@
+/// The icons of files, the same in the explorer, the tabs, the path and Quick Open.
+namespace code
+
+/// `.Plain` draws them all in the color of the words.
+priv const ICONS: file_icons.Look = .Colored
+
+fn icon_of(name: str) -> kit.Symbol { file_icons.symbol(name, .File, ICONS) }
+fn tree_icons() -> kit.tree.Icons {
+    kit.tree.Icons { icon: { name, kind => file_icons.symbol(name, kind, ICONS) } }
+}
