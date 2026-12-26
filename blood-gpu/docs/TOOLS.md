@@ -5,6 +5,7 @@
 ./b pixelbook --review [story ...]  # capture stories as the Swift Pixelbook does
 ./b miso-ui [section] [flags] # build and open Miso UI
 ./b miso-ui changes --bench   # replay an interaction and print a report as JSON
+./b pictures [name ...]       # compare sections and stories with the approved pictures
 ./b review [section ...]      # capture sections of Miso UI in every look, into build/review/sheet.png
 ./b hot [miso-ui] [flags]     # open Pixelbook or Miso UI and load every saved change into it
 python3 scripts/measure.py   # time clean and incremental builds, about a minute
@@ -30,6 +31,7 @@ A story or a section can follow without `--page`.
 | `--list` | print the stories or sections |
 | `--slow`, `--calm` | slow motion, and Reduce Motion for this window |
 | `--bench` | replay a script, print a report, then quit |
+| `--pictures [name ...]`, `--approve` | compare with the approved pictures, or replace them; `./b pictures` runs both galleries |
 | `--review [story ...]` | Pixelbook: capture stories, in `build/pixelbook-review/` without `--out` |
 | `--wide N` | Miso UI: how wide the window opens, 820 at least and 1240 without it |
 | `--benchmarks FOLDER` | Pixelbook: where the Benchmarks page keeps its reports |
@@ -40,6 +42,12 @@ A story or a section can follow without `--page`.
 `--light` and `--dark` hold that look. Without them the gallery follows the Mac.
 
 `--bench`, `--script` and `--shot` open the window behind the others and leave the keyboard and the front app alone (`MISO_BACKGROUND=1`). The window still looks active, Keyboard Navigation is on, and a double click has 0.5 s. Captures need the Screen Recording permission for the terminal. A window that nobody can see draws no frames, except with `MISO_BACKGROUND=1`. `MISO_BACKGROUND=rest` opens one behind the others that rests as usual.
+
+## Pictures
+
+`./b pictures` draws every section of Miso UI and the main stories of Pixelbook, light and dark, and compares them with `pictures/`. It needs no window and no permission, and takes seconds. The clock moves by the same step in every frame, so the same code gives the same pixels. For what changed it writes the approved picture, the new one and the changed pixels in red side by side to `build/pictures/NAME.diff.png`, and fails. What has no approved picture yet is only listed, with its picture in `build/pictures`. Look at them, then run it with `--approve`. Names limit both to those sections and stories. A story outside the main ones, like `markdown`, is drawn when it is named.
+
+They have the accent color of the Mac that draws them. What macOS draws isn't in them: native glass, materials, menus and the title bar. For those, use `./b review`.
 
 ## HUD
 

@@ -31,4 +31,6 @@
 
 ## Checking
 
+`./b pictures [NAME ...]` compares what the galleries draw with the approved pictures in `pictures/` and shows each difference in `build/pictures`. After looking at them, `./b pictures [NAME ...] --approve` keeps the new ones.
+
 `./b check`, `./b test PACKAGE`. To see a page as the screen shows it, native glass included, run `build/miso_ui SECTION` and then `scripts/shot.sh PID out.png`. Set `MISO_BACKGROUND=1` first and the window opens behind everything without taking the keyboard.

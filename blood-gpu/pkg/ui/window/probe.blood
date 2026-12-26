@@ -28,6 +28,8 @@ pub extern service ProbeHost {
     fn clock() -> u64 = "blood_ui_probe_clock"
     /// Hides time that just passed from the app, so that motion goes on where it stopped.
     fn hide_time(ns: u64) = "blood_ui_hide_time"
+    /// Stops every clock of the app at `ns`, until the next call. 0 lets them go on.
+    fn stop_clock(ns: u64) = "blood_ui_stop_clock"
     /// The number that `screencapture -l` takes.
     fn window_number(host: u64) -> u64 = "blood_ui_window_number"
     fn refresh_hz(host: u64) -> u64 = "blood_ui_refresh_hz"

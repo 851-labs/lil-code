@@ -32,14 +32,24 @@ pub fn main() -> u8 {
             return 1
         }
         let folder = s.tools.hot.clone()
+        if s.tools.album.on { s.tools.album.begin() }
         let wanted = ui.Size { w: s.wide, h: HIGH }
-        let .Some((sh, size)) = replay.window.open("Miso UI", wanted, s.look) else { return 2 }
+        let unseen = s.tools.album.on
+        let .Some((sh, size)) = (if unseen {
+            replay.window.unseen("Miso UI", PICTURE)
+        } else {
+            replay.window.open("Miso UI", wanted, s.look)
+        }) else { return 2 }
         s.wide = size.w
         s.look_set = s.look
         let scene = ui.Scene.new<Msg>(size.w, size.h)
         ui.dispatch_with(mut scene, mut s, .Start, framed, on)
         if s.probe { ui.dispatch_with(mut scene, mut s, .Live(.Glass(.Step)), framed, on) }
         sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t => after(mut s, mut sh, mut w, t) }
+        if s.tools.album.on {
+            sh.close()
+            return s.tools.album.finish([c.id.clone() for c in catalog()])
+        }
         let kept = leave(move sh, move s)
         if kept != 0 {
             provide { std.Unsafe } {

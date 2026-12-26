@@ -11,6 +11,8 @@ enum Msg {
     Filter(str), OpenFirst, EndSearch, Find
     /// Shows the section with this number, and the one before or after.
     Go(u64), Step(i64)
+    /// Shows it at once.
+    Show(u64)
     /// The keyboard goes to the list.
     ToList
     ToggleSide, Grip(kit.panes.DividerMsg)
@@ -43,5 +45,7 @@ struct State {
     look_set: ui.Appearance = .System
     /// `--probe`: only moving glass between marks.
     probe: bool = false
+    /// `--pictures`: the sections left to draw, each in one look.
+    poses: Vec<(u64, ui.Appearance)> = []
     tools: replay.tools.Tools = replay.tools.Tools.new()
 }

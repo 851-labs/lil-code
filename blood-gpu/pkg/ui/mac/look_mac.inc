@@ -175,14 +175,15 @@ uint64_t blood_ui_look(uint64_t host, float *out, uint64_t count) {
         }
         if (front) flags |= LOOK_KEY | LOOK_ACTIVE;
 
-        NSWorkspace *ws = NSWorkspace.sharedWorkspace;
+        // Without a screen every Mac looks the same.
+        NSWorkspace *ws = s->headless ? nil : NSWorkspace.sharedWorkspace;
         if (ws.accessibilityDisplayShouldIncreaseContrast || look_forced("contrast")) flags |= LOOK_CONTRAST;
         if (ws.accessibilityDisplayShouldReduceMotion || look_forced("reduce-motion")) flags |= LOOK_REDUCE_MOTION;
         s->look_opaque = ws.accessibilityDisplayShouldReduceTransparency || look_forced("reduce-transparency");
         if (s->look_opaque) flags |= LOOK_REDUCE_TRANSPARENCY;
         if (ws.accessibilityDisplayShouldDifferentiateWithoutColor || look_forced("differentiate")) flags |= LOOK_DIFFERENTIATE;
-        if (NSScroller.preferredScrollerStyle == NSScrollerStyleOverlay && !look_forced("legacy-scrollers")) flags |= LOOK_OVERLAY_SCROLLERS;
-        if ([NSUserDefaults.standardUserDefaults boolForKey:@"AppleScrollerPagingBehavior"]) flags |= LOOK_SCROLLER_JUMPS;
+        if ((s->headless || NSScroller.preferredScrollerStyle == NSScrollerStyleOverlay) && !look_forced("legacy-scrollers")) flags |= LOOK_OVERLAY_SCROLLERS;
+        if (!s->headless && [NSUserDefaults.standardUserDefaults boolForKey:@"AppleScrollerPagingBehavior"]) flags |= LOOK_SCROLLER_JUMPS;
         s->look_input = look_input(s);
     }
     return flags | s->look_input;
@@ -197,6 +198,7 @@ uint64_t blood_ui_set_appearance(uint64_t host, uint64_t mode) {
         NSWindow *win = s->headless ? nil : s->window;
         if (!win) {
             if (mode != 0uLL) s->theme_light = mode == 1uLL;
+            (void)inbox_push(s, (HostEvent){ .kind = UI_EV_LOOK, .t_ns = shell_now_ns(s) });
             return 1;
         }
         win.appearance = own;

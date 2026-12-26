@@ -35,6 +35,9 @@ pub struct Tools {
 
     /// A script is running.
     priv running: bool = false
+    /// `--pictures`: what a picture shows is compared instead of saved. `part` is the node it shows.
+    pub album: replay.album.Album = replay.album.Album.none()
+    priv part: ui.Id = ui.Id.none()
     pub steps: Vec<replay.script.Step> = []
     /// Where pictures go, from `--out`. Empty until somebody says.
     pub folder: str = ""
@@ -91,8 +94,9 @@ pub fn Tools.start(mut k: Tools) -> Option<str> {
 }
 
 /// Takes one picture when the window rests, for a program that changes what it shows between them.
-/// `photographed` says when the next one can be asked for.
-pub fn Tools.photograph(mut k: Tools, name: str) needs { ui.ProbeHost } {
+/// `photographed` says when the next one can be asked for. In an album it shows `part` alone.
+pub fn Tools.photograph(mut k: Tools, name: str, part: ui.Id = ui.Id.none()) needs { ui.ProbeHost } {
+    k.part = part
     k.steps = [
         replay.script.Step { at_ms: 0, act: .Settle }
         replay.script.Step { at_ms: 0, act: .Shot { name: name.clone() } }
@@ -140,6 +144,7 @@ priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
 priv fn rested(mut k: Tools, now: u64) -> bool {
     if k.settling == 0 { k.settling = now }
     k.settled = now - k.last_busy > 80 * MS && now - k.settling > 80 * MS
+    if k.album.on { return k.album.is_time() }
     k.settled || now - k.settling > LONGEST_SETTLE
 }
 
@@ -228,7 +233,9 @@ priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64
             .Shot { name } => {
                 if posted { return 0 }
                 let file = name.clone()
-                shoot(mut k, host, file)
+                if k.album.on {
+                    k.album.take(sh, w.rect_of(k.part), file, w.slab.v.look.dark)
+                } else { shoot(mut k, host, file) }
             }
             .Size { w, h } => {
                 ui.WindowHost.set_logical_size(host, w, h)
@@ -299,6 +306,10 @@ pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Tu
             k.reload = true
             let _ = sh.post_event(ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)
         }
+    }
+    if k.album.on {
+        k.album.tick(sh)
+        sleep = 0
     }
     if !k.hud && !k.running { return (false, sleep) }
     let now = ui.ProbeHost.clock()

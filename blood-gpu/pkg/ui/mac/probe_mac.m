@@ -11,13 +11,14 @@ bool g_ui_probe_on = false;
 uint64_t g_ui_probe_draws = 0;
 uint64_t g_ui_probe_wait_ns = 0;
 _Atomic uint64_t g_ui_clock_skew_ns = 0;
+_Atomic uint64_t g_ui_clock_stopped_ns = 0;
 
 typedef struct { UiProbeFrame frame; bool gpu_done, shown_done; } Record;
 static os_unfair_lock g_lock = OS_UNFAIR_LOCK_INIT;
 static Record g_records[PROBE_CAP];
 static uint64_t g_seq = 0, g_read = 0;
 
-uint64_t ui_probe_clock(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+uint64_t ui_probe_clock(void) { return atomic_load(&g_ui_clock_stopped_ns) ?: clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 
 // The record of `seq`, or NULL once newer frames took its place. Call with the lock held.
 static Record *record_of(uint64_t seq) {
@@ -75,3 +76,6 @@ uint64_t blood_ui_probe_clock(void) { return ui_probe_clock(); }
 
 // Hides `ns` nanoseconds that just passed from every timestamp the app gets from now on.
 void blood_ui_hide_time(uint64_t ns) { atomic_fetch_add(&g_ui_clock_skew_ns, ns); }
+
+// Every clock of the app shows `ns` until the next call. 0 lets them go on.
+void blood_ui_stop_clock(uint64_t ns) { atomic_store(&g_ui_clock_stopped_ns, ns); }

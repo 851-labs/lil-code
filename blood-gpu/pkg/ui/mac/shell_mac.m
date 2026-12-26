@@ -474,6 +474,8 @@ static uint64_t mac_mono_ns(void) {
 
 static inline uint64_t shell_now_ns(const MacShell *s) {
     (void)s;
+    uint64_t stopped = atomic_load_explicit(&g_ui_clock_stopped_ns, memory_order_relaxed);
+    if (stopped) return stopped;
     return mac_mono_ns() - atomic_load_explicit(&g_ui_clock_skew_ns, memory_order_relaxed);
 }
 

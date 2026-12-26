@@ -94,7 +94,8 @@ pub struct Runner<WinId, Msg> {
     priv bar: Option<Bar<Msg>> = .None
     priv key: Option<WinId> = .None
     priv pool: ui.LiveRelayoutPool
-    priv headless: bool = false
+    /// Its windows have no screen, and this many pixels for a point.
+    priv headless: Option<ui.BackingScale> = .None
     priv quit: bool = false
     /// Something changed that the windows have yet to show, so the next turn comes at once.
     priv hurry: bool = true
@@ -103,9 +104,9 @@ pub struct Runner<WinId, Msg> {
 }
 
 pub fn Runner.new<WinId, Msg>() -> Runner<WinId, Msg> { Runner<WinId, Msg> { pool: ui.LiveRelayoutPool.empty() } }
-/// For tests: its windows have no screen, and it never waits.
-pub fn Runner.headless<WinId, Msg>() -> Runner<WinId, Msg> {
-    Runner<WinId, Msg> { pool: ui.LiveRelayoutPool.empty(), headless: true }
+/// For tests and pictures: its windows have no screen, and it never waits.
+pub fn Runner.headless<WinId, Msg>(scale: ui.BackingScale = .Retina2x) -> Runner<WinId, Msg> {
+    Runner<WinId, Msg> { pool: ui.LiveRelayoutPool.empty(), headless: .Some(scale) }
 }
 
 priv fn Runner.at<WinId: std.Eq, Msg>(r: Runner<WinId, Msg>, id: WinId) -> Option<u64> {
@@ -196,7 +197,7 @@ priv fn Runner.open_window<WinId: std.Copy, Msg: std.Clone>(
     mut r: Runner<WinId, Msg>, id: WinId, title: str, spec: WindowSpec, move closes: Msg,
     move opens: Option<Msg>, raised: u64, revision: Option<u64>
 ) needs { ui.WindowHost } {
-    let mode: ui.SurfaceMode = if r.headless { .Headless {} } else {
+    let mode: ui.SurfaceMode = if r.headless is .Some(scale) { .Headless { scale } } else {
         .Standard {
             start_hidden: true, unified_toolbar: true, auxiliary: spec.auxiliary
             min_w_pt: spec.least.w, min_h_pt: spec.least.h
@@ -204,10 +205,10 @@ priv fn Runner.open_window<WinId: std.Copy, Msg: std.Clone>(
     }
     let sh = ui.Window.open(spec.size.w, spec.size.h, title, if spec.look is .Light { .Light } else { .Dark }, mode)
     let size = spec.size
-    if !r.headless && sh.is_open() {
+    if sh.is_open() { for f in spec.faces { let _ = sh.font(f.face, f.spec, f.weight) } }
+    if r.headless is .None && sh.is_open() {
         let _ = sh.set_appearance(spec.look)
         size = sh.settle_place(spec.kind, spec.size, spec.least)
-        for f in spec.faces { let _ = sh.font(f.face, f.spec, f.weight) }
         let _ = sh.set_own_keys(spec.own_keys)
     }
     let w = Open<WinId, Msg> {
@@ -251,7 +252,7 @@ priv fn Runner.rest<WinId, Msg>(mut r: Runner<WinId, Msg>) needs { ui.WindowHost
         if !r.hurry { wait = std.num.min(wait, ui.engine.rest_ms(r.open[i].sh, r.open[i].scene, r.open[i].wait_ms)) }
     }
     r.hurry = false
-    if r.headless { return }
+    if r.headless is .Some(_) { return }
     let host = r.open[0].sh.host_handle()
     let parked: Vec<u64> = []
     for i in 0..r.open.len() {

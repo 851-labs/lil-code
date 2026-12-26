@@ -20,6 +20,12 @@ pub fn open(title: str, wanted: ui.Size, look: ui.Appearance) -> Option<(ui.Wind
     .Some((move sh, size))
 }
 
+/// The window of `--pictures`, which has no screen.
+pub fn unseen(title: str, size: ui.Size) -> Option<(ui.Window, ui.Size)> needs { ui.WindowHost } {
+    let sh = ui.Window.open(size.w, size.h, title, .Light, .Headless { scale: .Scale1x })
+    if sh.is_open() { .Some((move sh, size)) } else { .None }
+}
+
 /// The same window for `ui.app.Runner`.
 pub fn spec(kind: str, size: ui.Size, look: ui.Appearance) -> ui.app.WindowSpec {
     ui.app.WindowSpec { size, least: LEAST, look, kind: kind.clone() }

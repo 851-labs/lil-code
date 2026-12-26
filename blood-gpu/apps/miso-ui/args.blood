@@ -21,6 +21,11 @@ fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
         .Err(problem) => return problem.line()
     }
     s.look = o.look
+    if o.pictures {
+        for name in o.names { if section_called(name) is .None { return "no section is called \"$name\", see --list" } }
+        s.pose(o.names, o.approve)
+        return ""
+    }
     let bench = "scroll"
     for name in o.names {
         let .Some(at) = section_called(name) else { return "no section is called \"$name\", see --list" }

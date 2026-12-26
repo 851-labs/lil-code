@@ -1,0 +1,235 @@
+/// `./b pictures`: what a gallery draws, compared with the pictures that were approved. The window has no screen
+/// and its clock moves by the same step in every turn, so the same code gives the same pixels.
+namespace replay.album
+
+/// Approved pictures are part of the repository. What is new or changed goes to `OUT`.
+priv const APPROVED: str = "pictures"
+priv const OUT: str = "build/pictures"
+
+/// The clock moves this far between two turns.
+priv const STEP: u64 = 25 * replay.tools.MS
+/// Every picture starts at a multiple of this, so that what never rests looks the same whatever came before it:
+/// spinners and the like turn a whole number of times in it, at 0.7, 0.8, 0.9, 1.2, 1.4 or 1.6 s and many more.
+priv const SLOT: u64 = 2_520_000 * replay.tools.MS
+/// How long after that it is taken. Pages have come to rest by then, and what never does is always as far.
+priv const TAKEN_AT: u64 = 2000 * replay.tools.MS
+
+/// GPUs round differently: steps of a channel that nobody sees, and a few pixels that may be further off.
+priv const STEP_OFF: u32 = 2
+priv const FEW: u64 = 8
+priv const FAR_OFF: u32 = 24
+/// Around the part of the window that a picture shows.
+priv const MARGIN: f32 = 12.0
+
+/// The pictures of one app.
+pub struct Album {
+    /// Pictures are what this run is for.
+    pub on: bool = false
+    priv app: str = ""
+    pub approve: bool = false
+    /// All of them are wanted, so one without a page is out of date.
+    priv whole: bool = false
+    priv now: u64 = SLOT
+    priv same: u64 = 0
+    priv fresh: Vec<str> = []
+    priv changed: u64 = 0
+}
+
+pub fn Album.none() -> Album { Album {} }
+pub fn Album.of(app: str, whole: bool, approve: bool) -> Album { Album { on: true, app: app.clone(), whole, approve } }
+
+/// Stops the clock where the first picture starts. Before the window opens.
+pub fn Album.begin(a: Album) needs { ui.ProbeHost } { ui.ProbeHost.stop_clock(a.now) }
+
+/// The refresh of the screen that isn't there.
+fn Album.tick(mut a: Album, sh: ui.Window) needs { ui.WindowHost, ui.ProbeHost } {
+    a.now += STEP
+    a.refresh(sh)
+}
+priv fn Album.refresh(a: Album, sh: ui.Window) needs { ui.WindowHost, ui.ProbeHost } {
+    ui.ProbeHost.stop_clock(a.now)
+    let _ = ui.WindowHost.post_event(sh.host_handle(), ui.engine.EV_TICK.to_u64(), 0, 0, 0)
+}
+
+/// What macOS draws behind the window's content (textBackgroundColor), in light and in dark.
+priv const BEHIND: (u32, u32) = (0xFF_FFFF, 0x1E_1E1E)
+
+/// A premultiplied pixel of the window over what is behind it.
+fn over(c: u32, behind: u32) -> u32 {
+    let through = 255 - (c >> 24)
+    if through == 0 { return c & 0xFF_FFFF }
+    let out: u32 = 0
+    for shift in [0u32, 8, 16] {
+        let sum = (c >> shift & 255) + ((behind >> shift & 255) * through + 127) / 255
+        out |= std.num.min<u32>(sum, 255) << shift
+    }
+    out
+}
+
+/// The part of the window in `part`, without the empty rows under it.
+priv fn read(sh: ui.Window, part: ui.Rect, behind: u32) -> replay.png.Picture needs { ui.WindowHost } {
+    let size = sh.pixel_size()
+    let bytes = std.buf.filled<u8>(size.byte_len(), 0u8)
+    let got = {
+        let into: [u8] = std.buf.slice_u8_mut(mut bytes, 0, size.byte_len())
+        sh.read_pixels(mut into)
+    }
+    if got == 0 { return replay.png.Picture {} }
+    let (wide, high) = (size.w.to_f32(), size.h.to_f32())
+    let x0 = std.f32.max(0.0, (part.x - MARGIN).floor()).to_u64()
+    let y0 = std.f32.max(0.0, (part.y - MARGIN).floor()).to_u64()
+    let x1 = std.f32.min(wide, (part.x + part.w + MARGIN).ceil()).to_u64()
+    let y1 = std.f32.min(high, (part.y + part.h + MARGIN).ceil()).to_u64()
+    if x1 <= x0 || y1 <= y0 { return replay.png.Picture {} }
+    let p = replay.png.Picture { w: x1 - x0, h: y1 - y0, px: Vec.with_capacity((x1 - x0) * (y1 - y0)) }
+    let from: [u8] = std.buf.slice_u8(bytes, 0, size.byte_len())
+    for y in y0..y1 {
+        for x in x0..x1 {
+            p.px.push(over(std.bytes.load_u32_le(from, (y * size.w.to_u64() + x) * 4), behind))
+        }
+    }
+    trim(mut p)
+    p
+}
+
+/// Takes off the rows at the end that are all of one color, but for a margin.
+fn trim(mut p: replay.png.Picture) {
+    if p.px.is_empty() { return }
+    let empty = p.px[p.px.len() - 1]
+    let end = p.px.len()
+    while end > 0 && p.px[end - 1] == empty { end -= 1 }
+    p.h = std.num.min(p.h, (end + p.w - 1) / p.w + MARGIN.to_u64())
+    p.px.truncate(p.w * p.h)
+}
+
+/// How far apart two colors are, in the channel where they differ most.
+priv fn apart(a: u32, b: u32) -> u32 {
+    if a == b { return 0 }
+    let most: u32 = 0
+    for shift in [0u32, 8, 16] {
+        let (x, y) = (a >> shift & 255, b >> shift & 255)
+        most = std.num.max(most, if x > y { x - y } else { y - x })
+    }
+    most
+}
+
+/// What is different, in words, or nothing when only rounding is.
+fn difference(old: replay.png.Picture, new: replay.png.Picture) -> Option<str> {
+    if old.w != new.w || old.h != new.h { return .Some("was ${old.w} × ${old.h}, is ${new.w} × ${new.h}") }
+    let off: u64 = 0
+    let worst: u32 = 0
+    for i in 0..new.px.len() {
+        let by = apart(old.px[i], new.px[i])
+        if by > STEP_OFF { off += 1 }
+        worst = std.num.max(worst, by)
+    }
+    if off <= FEW && worst <= FAR_OFF { return .None }
+    .Some("$off pixels differ, by up to $worst of 255")
+}
+
+priv fn pixel(p: replay.png.Picture, x: u64, y: u64) -> Option<u32> {
+    if x < p.w && y < p.h { .Some(p.px[y * p.w + x]) } else { .None }
+}
+/// The approved picture, the new one, and the new one faded with what changed in red.
+fn side_by_side(old: replay.png.Picture, new: replay.png.Picture) -> replay.png.Picture {
+    let gap: u64 = 16
+    let w = std.num.max(old.w, new.w)
+    let h = std.num.max(old.h, new.h)
+    let out = replay.png.Picture { w: w * 3 + gap * 2, h, px: Vec.with_capacity((w * 3 + gap * 2) * h) }
+    let around: u32 = 0x80_8080
+    for y in 0..h {
+        for x in 0..w { out.px.push(pixel(old, x, y) ?? around) }
+        for _ in 0..gap { out.px.push(around) }
+        for x in 0..w { out.px.push(pixel(new, x, y) ?? around) }
+        for _ in 0..gap { out.px.push(around) }
+        for x in 0..w {
+            let (a, b) = (pixel(old, x, y), pixel(new, x, y))
+            out.px.push(match (a, b) {
+                (.None, .None) => around
+                (.Some(a), .Some(b)) => if apart(a, b) > STEP_OFF { 0xFF_0000 } else { faded(b) }
+                _ => 0xFF_0000
+            })
+        }
+    }
+    out
+}
+/// A light gray version, so that red stands out in both looks.
+priv fn faded(c: u32) -> u32 {
+    let gray = ((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10
+    (170 + gray / 3) * 0x01_0101
+}
+
+priv fn save(path: str, p: replay.png.Picture) needs { std.sys.Fs, std.sys.Stdio } {
+    let made = try {
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".")?
+        std.sys.Fs.write(path, replay.png.encode(p))?
+    }
+    if made is .Err(_) { std.sys.Stdio.eprintln("pictures: can't write $path") }
+}
+priv fn discard(path: str) needs { std.sys.Fs } {
+    if std.sys.Fs.exists(path) ?? false { std.sys.Fs.remove(path) ?? () }
+}
+
+fn Album.is_time(a: Album) -> bool { a.now % SLOT >= TAKEN_AT }
+
+/// Compares the part of the window that `part` covers with the approved picture called `name`.
+fn Album.take(mut a: Album, sh: ui.Window, part: Option<ui.Rect>, name: str, dark: bool)
+    needs { ui.WindowHost, ui.ProbeHost, std.sys.Fs, std.sys.Stdio } {
+    let new = if part is .Some(r) { read(sh, r, if dark { BEHIND.1 } else { BEHIND.0 }) } else { replay.png.Picture {} }
+    if new.px.is_empty() {
+        a.changed += 1
+        replay.tools.print("FAILED   ${a.app}/$name: nothing was drawn\n")
+    } else { a.judge(name, new) }
+    // The next one starts like the first.
+    a.now = (a.now / SLOT + 1) * SLOT
+    a.refresh(sh)
+}
+
+fn Album.judge(mut a: Album, name: str, new: replay.png.Picture) needs { std.sys.Fs, std.sys.Stdio } {
+    let id = "${a.app}/$name"
+    let approved = "$APPROVED/$id.png"
+    let out = "$OUT/$id.png"
+    let both = "$OUT/$id.diff.png"
+    discard(out)
+    discard(both)
+    if !(std.sys.Fs.exists(approved) ?? false) {
+        a.fresh.push(name.clone())
+        save(if a.approve { approved } else { out }, new)
+        return
+    }
+    let old = try { replay.png.decode(std.sys.Fs.read(approved)?)? } catch {
+        replay.png.Bad { why } => { replay.tools.print("$approved: $why\n"); replay.png.Picture {} }
+        std.sys.IoError { .. } => { replay.tools.print("$approved: can't be read\n"); replay.png.Picture {} }
+    }
+    let .Some(what) = difference(old, new) else { a.same += 1; return }
+    a.changed += 1
+    if a.approve {
+        save(approved, new)
+        replay.tools.print("approved $id: $what\n")
+        return
+    }
+    save(out, new)
+    save(both, side_by_side(old, new))
+    replay.tools.print("CHANGED  $id: $what, see $both\n")
+}
+
+/// Prints what is left to say, `known` being the pages that there are. Gives the exit code of the app.
+pub fn Album.finish(a: Album, known: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let bad = if a.approve { 0 } else { a.changed }
+    if !a.fresh.is_empty() {
+        let names = std.text.join(a.fresh, " ")
+        let what = if a.approve { "approved, new" } else { "not approved yet, see $OUT/${a.app}" }
+        replay.tools.print("${a.app}: ${a.fresh.len()} $what: $names\n")
+    }
+    if a.whole {
+        for entry in std.sys.Fs.list("$APPROVED/${a.app}") ?? [] {
+            let name = entry.name.strip_suffix(".png") catch { std.NotFound {} => continue }
+            let page = name[0..std.text.rfind(name, "-") catch { std.NotFound {} => name.len }]
+            if known.contains(page) { continue }
+            if a.approve { discard("$APPROVED/${a.app}/${entry.name}") } else { bad += 1 }
+            replay.tools.print("${if a.approve { "removed " } else { "GONE    " }} ${a.app}/$name\n")
+        }
+    }
+    replay.tools.print("${a.app}: ${a.same} the same, ${a.changed} changed, ${a.fresh.len()} new\n")
+    if bad == 0 { 0 } else { 1 }
+}

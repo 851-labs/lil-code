@@ -44,6 +44,10 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             cmds.focus(search_id())
         }
         .Go(i) => s.go(i, mut cmds)
+        .Show(i) => {
+            s.page.sync.go(i)
+            s.jump(i, false, mut cmds)
+        }
         .ToList => cmds.focus(s.list.focus_id())
         .Step(by) => {
             let to = s.page.sync.current.to_i64() + by
@@ -183,6 +187,7 @@ fn after(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (
         ui.dispatch_with(mut w, mut s, move m, framed, on)
         return TURN_NOW
     }
+    if s.tools.album.on { s.next_picture(mut sh, mut w) }
     replay.tools.turn(mut s.tools, mut sh, mut w, t)
 }
 

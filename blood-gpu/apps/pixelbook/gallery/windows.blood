@@ -13,7 +13,11 @@ fn framed(s: State, mut v: ui.View<Msg>) {
 /// The windows that the app has now. It ends without any.
 fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
     if s.gallery {
-        let size = if s.review.on { ui.Size { w: REVIEW_SIZE.0, h: REVIEW_SIZE.1 } } else { SIZE }
+        let size = if s.tools.album.on {
+            PICTURE_SIZE
+        } else if s.review.on {
+            ui.Size { w: REVIEW_SIZE.0, h: REVIEW_SIZE.1 }
+        } else { SIZE }
         let spec = replay.window.spec("Pixelbook", size, s.look)
         spec.faces = kit.code_faces()
         sh.window(.Gallery, "${s.page.story.title} — Pixelbook", move spec, .CloseGallery)

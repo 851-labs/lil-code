@@ -1,0 +1,81 @@
+/// How pictures are kept and compared.
+namespace replay.album
+
+priv fn flat(w: u64, h: u64, c: u32) -> replay.png.Picture {
+    replay.png.Picture { w, h, px: Vec.filled(w * h, c) }
+}
+
+test "a picture survives its file, with few colors and with many" {
+    let noise: Vec<u32> = Vec.from_fn(31 * 29, |i| (i * 7919 & 0xFF_FFFF).to_u32())
+    let many = replay.png.Picture { w: 31, h: 29, px: move noise }
+    let few = replay.png.Picture { w: 40, h: 9, px: Vec.from_fn(360, |i| (i % 5 * 0x10_2030).to_u32()) }
+    for p in [many, few, flat(1, 1, 0xFF_FFFF)] {
+        let file = replay.png.encode(p)
+        assert replay.png.decode(file)? == p
+        let half = file.view_of()[0..file.len() / 2]
+        assert try { let _ = replay.png.decode(half)?; false } catch { replay.png.Bad { why } => !why.is_empty() }
+    }
+}
+
+test "rounding is no difference, but a hairline, a new tint and another size are" {
+    let old = flat(100, 50, 0x40_4040)
+    let near = flat(100, 50, 0x42_4040)
+    assert difference(old, near) is .None
+    assert difference(old, flat(100, 50, 0x43_4040)) is .Some(_)
+    assert difference(old, flat(100, 51, 0x40_4040)) is .Some(what) && what.contains("100 × 51")
+    let line = old.clone()
+    for y in 0..12 { line.px[y * 100 + 7] = 0x50_4040 }
+    assert difference(old, line) is .Some(what) && what.starts_with("12 pixels")
+    let dot = old.clone()
+    dot.px[0] = 0xFF_4040
+    assert difference(old, dot) is .Some(_)
+}
+
+test "the comparison shows both pictures and marks what changed, also where only one of them has pixels" {
+    let new = flat(4, 3, 0)
+    new.px[5] = 0xFF_FFFF
+    let both = side_by_side(flat(4, 2, 0), new)
+    assert both.w == 4 * 3 + 32 && both.h == 3
+    let marks: u64 = 0
+    for c in both.px { if c == 0xFF_0000 { marks += 1 } }
+    assert marks == 5
+}
+
+test "the empty end of a page is left out" {
+    let p = flat(50, 400, 0xFF_FFFF)
+    p.px[50 * 99 + 3] = 0
+    trim(mut p)
+    assert p.h == 112 && p.px.len() == 50 * 112
+}
+
+test "what shows through is the background behind the window" {
+    assert over(0xFF12_3456, 0xFF_FFFF) == 0x12_3456
+    assert over(0, 0x1E_1E1E) == 0x1E_1E1E
+    assert over(0x8040_4040, 0xFF_FFFF) == 0xBF_BFBF
+}
+
+test "a change fails until it is approved, and a new picture is only listed" {
+    provide { std.sys.MemFs, std.sys.SystemStdio } {
+        let approve = Album.of("x", true, true)
+        approve.judge("one-light", flat(9, 9, 0))
+        assert approve.finish(["one"]) == 0
+
+        let again = Album.of("x", true, false)
+        again.judge("one-light", flat(9, 9, 0))
+        again.judge("two-light", flat(9, 9, 0))
+        assert again.finish(["one", "two"]) == 0
+        assert !std.sys.Fs.exists("build/pictures/x/one-light.png")?
+        assert std.sys.Fs.exists("build/pictures/x/two-light.png")?
+
+        let changed = Album.of("x", true, false)
+        changed.judge("one-light", flat(9, 9, 0xFF_FFFF))
+        assert changed.finish(["one"]) == 1
+        assert replay.png.decode(std.sys.Fs.read("pictures/x/one-light.png")?)? == flat(9, 9, 0)
+        assert std.sys.Fs.exists("build/pictures/x/one-light.diff.png")?
+
+        // The page is gone, and its picture with the next approval.
+        assert Album.of("x", true, false).finish(["two"]) == 1
+        assert Album.of("x", true, true).finish(["two"]) == 0
+        assert !std.sys.Fs.exists("pictures/x/one-light.png")?
+    }
+}

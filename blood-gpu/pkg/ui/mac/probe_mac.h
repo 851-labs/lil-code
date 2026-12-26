@@ -20,6 +20,8 @@ extern uint64_t g_ui_probe_draws;
 extern uint64_t g_ui_probe_wait_ns;
 // Time that a capture took, hidden from the app so that motion goes on where it stopped.
 extern _Atomic uint64_t g_ui_clock_skew_ns;
+// Where blood_ui_stop_clock stopped the clocks, or 0.
+extern _Atomic uint64_t g_ui_clock_stopped_ns;
 
 uint64_t ui_probe_clock(void);
 static inline void ui_probe_draw(void) { if (__builtin_expect(g_ui_probe_on, 0)) g_ui_probe_draws++; }

@@ -6,6 +6,9 @@ pub struct Options {
     /// What was named without an option or with `--page`: stories or sections.
     pub names: Vec<str> = []
     pub bench: bool = false
+    /// `--pictures` and `--approve`.
+    pub pictures: bool = false
+    pub approve: bool = false
     priv script: str = ""
 }
 
@@ -54,6 +57,14 @@ pub fn read(mut k: replay.tools.Tools, args: [str], own: |str, str| -> Own) -> O
             }
             "--bench" => {
                 o.bench = true
+                used = 1
+            }
+            "--pictures" => {
+                o.pictures = true
+                used = 1
+            }
+            "--approve" => {
+                o.approve = true
                 used = 1
             }
             "--page" => o.names.push(move value)

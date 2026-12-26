@@ -56,11 +56,17 @@ pub fn main() -> u8 {
             return 1
         }
         let folder = s.tools.hot.clone()
-        let r = ui.app.Runner.new<WinId, Msg>()
+        let unseen = s.tools.album.on
+        if s.tools.album.on { s.tools.album.begin() }
+        let r = if unseen { ui.app.Runner.headless<WinId, Msg>(.Scale1x) } else { ui.app.Runner.new<WinId, Msg>() }
         provide { std.Unsafe } { provide { Voice, pixelbook.benchmarks.Mac, replay.hot.Images, std.mem.Arena } {
             while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (bool, u64) {
                 after(mut s, id, mut sh, mut w, t)
             }) {}
+            if s.tools.album.on {
+                r.close()
+                return s.tools.album.finish([s.id.clone() for s in leaves(catalog())])
+            }
             let kept = leave(move r, move s)
             if kept != 0 { replay.hot.run(folder, c"pixelbook_hot", kept) }
         } }

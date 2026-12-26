@@ -8,6 +8,35 @@ const REVIEW_FOLDER: str = "build/pixelbook-review"
 /// Something to change before a picture, or the picture.
 enum Pose { Story(str), Reveal(u64), Look(ui.Appearance), Inspector, Code, Compact, Shot(str) }
 
+/// The window of `./b pictures`: as narrow as the widest page, and tall enough for nearly all of them.
+const PICTURE_SIZE: ui.Size = ui.Size { w: 980.0, h: 2400.0 }
+/// It shows how fast this Mac is.
+priv const NEVER_THE_SAME: str = "benchmarks"
+
+/// The stories of the app itself. Those of single controls would show what the pictures of Miso UI have.
+priv fn main_stories() -> Vec<str> {
+    let ids: Vec<str> = []
+    for place in catalog() {
+        if place.title == "Primitives" || place.title == "Foundations" { continue }
+        for s in place.leaves() { ids.push(s.id.clone()) }
+    }
+    ids
+}
+
+/// The stories called `ids`, or the main ones, in both looks.
+fn picture_poses(ids: Vec<str>) -> Vec<Pose> {
+    let out: Vec<Pose> = []
+    for id in if ids.is_empty() { main_stories() } else { ids.clone() } {
+        if id == NEVER_THE_SAME { continue }
+        out.push(.Story(id.clone()))
+        out.push(.Shot("$id-light"))
+        out.push(.Look(.Dark))
+        out.push(.Shot("$id-dark"))
+        out.push(.Look(.Light))
+    }
+    out
+}
+
 struct Review { on: bool = false, poses: Vec<Pose> = [], next: u64 = 0 }
 
 /// The stories whose variants each get a picture, and the one that shows in Dark Mode.
@@ -59,7 +88,7 @@ fn Review.plan(mut r: Review, ids: Vec<str>) {
 fn State.review_next(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>)
     needs { ui.WindowHost, ui.ProbeHost, std.sys.Stdio } {
     if !s.tools.photographed() { return }
-    if s.review.next > 0 && s.review.poses[s.review.next - 1] is .Shot(name) {
+    if !s.tools.album.on && s.review.next > 0 && s.review.poses[s.review.next - 1] is .Shot(name) {
         replay.tools.print("$name.png\n")
     }
     while s.review.next < s.review.poses.len() {
@@ -81,7 +110,7 @@ fn State.review_next(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>)
                 let _ = sh.post_event(ui.engine.EV_RESIZE, 0, 830 * 16, 570 * 16)
             }
             .Shot(name) => {
-                s.tools.photograph(name)
+                s.tools.photograph(name, page_view().child("page ${s.page.id}"))
                 return
             }
         }

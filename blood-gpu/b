@@ -1,8 +1,8 @@
 #!/bin/sh
 # Runs the pinned compiler in this workspace: ./b check, ./b test shell. And the galleries:
-# ./b pixelbook, ./b miso-ui, ./b review [section of Miso UI ...], ./b hot [miso-ui]. ./b style checks
-# line lengths, parameter counts, lint warnings and what each package and folder uses. ./b headers writes the headers
-# that the engine's C and Metal share with its Blood.
+# ./b pixelbook, ./b miso-ui, ./b review [section of Miso UI ...], ./b hot [miso-ui]. ./b pictures compares
+# both with approved pictures. ./b style checks line lengths, parameter counts, lint warnings and what each
+# package and folder uses. ./b headers writes the headers that the engine's C and Metal share with its Blood.
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
 blood=$(sh "$root/scripts/toolchain.sh")
@@ -24,6 +24,12 @@ pixelbook | miso-ui)
         case "$argument" in --bench | --script | --shot | --review) export MISO_BACKGROUND=1 ;; esac
     done
     exec "build/$app" "$@"
+    ;;
+pictures)
+    shift
+    mkdir -p build
+    for app in miso_ui pixelbook; do "$blood" build $app.main -o build/$app ${BLOOD_FLAGS:-} >&2; done
+    exec sh "$root/scripts/pictures.sh" "$@"
     ;;
 review)
     shift
