@@ -165,6 +165,7 @@ fn State.hear_settings(
     if s.settings.hear(heard) { s.use_settings() }
     if s.keys.hear(heard) { s.use_keys() }
     s.hear_own(heard, mut cmds)
+    s.end_after(heard, mut cmds)
 }
 fn State.use_keys(mut s: State) {
     s.map.reset_all()

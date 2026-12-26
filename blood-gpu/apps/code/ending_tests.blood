@@ -1,0 +1,56 @@
+namespace code
+
+/// Calls `on` with files of settings whose answers come only when `heard` is true.
+priv fn State.told(
+    mut s: State, mut w: model.settings.samples.SettingsWorld, move msg: Msg, heard: bool
+) -> bool {
+    let held = std.sync.Mutex.new(model.project.samples.ProjectWorld.new("", []))
+    let kept = std.sync.Mutex.new(std.mem.replace(mut w, .new()))
+    let quits = false
+    provide { model.project.samples.ProjectMock(held), model.settings.samples.SettingsMock(kept) } {
+        let cmds = ui.Cmds.new<Msg>()
+        if heard { cmds = on(mut s, move msg, move cmds) } else { s.handle(move msg, mut cmds) }
+        while cmds.pop() is .Some(effect) { if effect is .Quit { quits = true } }
+    }
+    w = std.sync.Mutex.into_inner(move kept)
+    let _ = std.sync.Mutex.into_inner(move held)
+    quits
+}
+/// A window whose last choice is on its way to the disk.
+priv fn choosing(mut w: model.settings.samples.SettingsWorld) -> State {
+    let s = State {}
+    let _ = s.told(mut w, .Start, true)
+    let kept = std.sync.Mutex.new(std.mem.replace(mut w, .new()))
+    provide { model.settings.samples.SettingsMock(kept) } {
+        s.settings.choose(.Person, "editor.fontSize", .Some(.Number(20.0)))
+    }
+    w = std.sync.Mutex.into_inner(move kept)
+    s
+}
+
+test "quitting waits for the last choice to be saved" {
+    let w = model.settings.samples.SettingsWorld.new()
+    let s = choosing(mut w)
+    assert !s.told(mut w, .Do(.Quit), false)
+    assert s.told(mut w, .Settings([]), true) && w.text(.Person).contains("20")
+}
+test "quitting asks when the last choice can't be saved" {
+    let w = model.settings.samples.SettingsWorld.new()
+    w.refuses = .Some(.NotSaved)
+    let s = choosing(mut w)
+    assert !s.told(mut w, .Do(.Quit), false) && !s.told(mut w, .Settings([]), true)
+    assert s.ending is .Some(e) && e.asked && e.why == "settings.json couldn’t be saved."
+    assert !s.told(mut w, .End(.Stay), true) && s.ending is .None
+    // Its answer is here, and nobody asks about it again.
+    assert s.told(mut w, .Do(.Quit), true)
+}
+test "quitting asks when the disk takes too long, and goes on by itself once it is done" {
+    let w = model.settings.samples.SettingsWorld.new()
+    let s = choosing(mut w)
+    assert !s.told(mut w, .Do(.Quit), false) && !s.told(mut w, .End(.Late(s.rounds)), false)
+    assert s.ending is .Some(e) && e.asked
+    assert s.told(mut w, .Settings([]), true)
+    let s = choosing(mut w)
+    assert !s.told(mut w, .Do(.Quit), false) && !s.told(mut w, .End(.Late(s.rounds)), false)
+    assert s.told(mut w, .End(.Anyway), false)
+}

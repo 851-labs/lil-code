@@ -44,6 +44,8 @@ pub enum Msg {
     /// The answer to the question whether to save.
     Answer(Choice)
     Look(ui.Appearance), ToggleHud
+    /// About quitting, while the last settings are being saved.
+    End(EndMsg)
 }
 @derive(Copy, Eq) enum Choice { Save, Drop, Stay }
 
@@ -98,6 +100,10 @@ pub struct State {
 
     quick: Quick = Quick {}
     leaving: Option<Leave> = .None
+    ending: Option<Ending> = .None
+    /// How often quitting has waited, and whether the person wants to quit without what isn't saved.
+    rounds: u64 = 0
+    anyway: bool = false
     /// Gets the keyboard once it is on screen.
     wants: Option<ui.Id> = .None
     map: kit.commands.Keymap = kit.commands.Keymap.new(commands())

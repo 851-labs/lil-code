@@ -45,7 +45,7 @@ fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
     sh.on_open(.Start)
     sh.on_key(.InFront(.Main))
     sh.raised(s.raised)
-    sh.on_quit(.Do(.Quit), s.leaving is .Some(l) && l.what is .App)
+    sh.on_quit(.Do(.Quit), s.ending is .Some(_) || s.leaving is .Some(l) && l.what is .App)
     // The pictures are all of one window, which shows the settings by themselves then.
     if s.desk.open && !s.tools.album.on {
         sh.window(.Settings, "Settings", s.settings_spec(), .Desk(.Close))

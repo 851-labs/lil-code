@@ -17,6 +17,9 @@ pub struct File {
 }
 pub fn File.new(place: Place) -> File { File { place: place.clone() } }
 
+/// Whether a change has no answer yet.
+pub fn File.waits(f: File) -> bool { f.asked is .Some(_) }
+
 /// Whether the entries can have changed.
 pub fn File.hear(mut f: File, heard: Heard) -> bool {
     if heard.place != f.place { return false }
@@ -35,7 +38,8 @@ pub fn File.hear(mut f: File, heard: Heard) -> bool {
     f.show(text)
     f.members != was
 }
-priv fn Why.words(why: Why, place: Place) -> str {
+/// What went wrong with the file of `place`, for a person.
+pub fn Why.words(why: Why, place: Place) -> str {
     let name = place.name()
     match why {
         .Unreadable => "$name can’t be read, so nothing here is saved."

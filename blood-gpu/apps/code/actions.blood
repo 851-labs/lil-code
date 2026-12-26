@@ -56,7 +56,7 @@ fn Msg.waits(m: Msg) -> bool {
         .Start | .Size(_) | .Settings(_) | .Desk(_) | .InFront(_) | .SaveSoon(_) | .Awake(_) | .Heard(_) | .Key(_)
         | .Take | .Slow(_) | .Recents(_) | .Picked | .Forget(_) | .Tree(_) | .Front(_) | .Grip(_) | .Strip(_)
         | .Carry(_) | .Nowhere | .Path(_) | .Reveal(_) | .Quick(_) | .Show(_) | .Keep(_) | .Copy(_) | .Edit(_, _)
-        | .Find(_, _) | .Zoom(_, _) | .Retry(_) | .Look(_) | .ToggleHud => false
+        | .Find(_, _) | .Zoom(_, _) | .Retry(_) | .Look(_) | .ToggleHud | .End(_) => false
     }
 }
 /// Where a path is after `from` became `to`.

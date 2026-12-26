@@ -112,7 +112,7 @@ priv fn State.go(
             s.wants = .Some(s.chooser.focus_id())
             let _ = model.project.Service.recents()
         }
-        .App => cmds.quit()
+        .App => s.quit(mut cmds)
         .Trash { path, undoes } => s.trash(path, undoes)
     }
 }

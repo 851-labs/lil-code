@@ -107,6 +107,7 @@ fn State.handle(
             .System => "system"
         })))
         .ToggleHud => s.tools.toggle_hud()
+        .End(m) => s.on_end(m, mut cmds)
         .Show(path) => s.show(path, true, mut cmds)
         .Edit(path, m) => s.edit(path, move m, mut cmds)
         .Find(path, m) => s.find(path, move m, mut cmds)
@@ -158,7 +159,8 @@ priv fn Msg.needs_project(m: Msg) -> bool {
         | .ReadAgain(_) | .SaveAnew(_) | .SaveCopy(_) | .Retry(_) => true
         .Start | .Size(_) | .Settings(_) | .Desk(_) | .InFront(_) | .SaveSoon(_) | .Awake(_) | .Heard(_) | .Do(_)
         | .Key(_) | .Take | .Slow(_) | .Recents(_) | .Picked | .OpenFolder(_) | .Forget(_) | .Grip(_) | .Quick(_)
-        | .Show(_) | .Close(_) | .Copy(_) | .Edit(_, _) | .Find(_, _) | .Answer(_) | .Look(_) | .ToggleHud => false
+        | .Show(_) | .Close(_) | .Copy(_) | .Edit(_, _) | .Find(_, _) | .Answer(_) | .Look(_) | .ToggleHud
+        | .End(_) => false
     }
 }
 priv fn State.on_tree(
@@ -247,7 +249,10 @@ fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs { model.proje
             s.leave(move what, mut cmds)
         }
         .ReopenTab => s.reopen_tab(mut cmds)
-        .CloseWindow | .Quit => s.leave(.App, mut cmds)
+        .CloseWindow | .Quit => {
+            s.anyway = false
+            s.leave(.App, mut cmds)
+        }
         .Find | .Replace => s.open_finder(act is .Replace, mut cmds)
         .FindNext | .FindPrevious => {
             let back = act is .FindPrevious

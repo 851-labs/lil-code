@@ -1,0 +1,66 @@
+/// Quitting once the last choices are saved. Texts were asked about before, see `State.leave`.
+namespace code
+
+/// Quitting waits for the files with settings, or has asked what to do without them.
+struct Ending { round: u64, why: str = "", asked: bool = false }
+@derive(Copy) enum EndMsg {
+    /// This round of waiting takes too long.
+    Late(u64)
+    Anyway, Stay
+}
+
+priv fn State.is_choosing(s: State) -> bool {
+    s.settings.person.waits() || s.settings.project.waits() || s.keys.waits()
+}
+fn State.quit(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.anyway || !s.is_choosing() {
+        s.ending = .None
+        cmds.quit()
+        return
+    }
+    if s.ending is .Some(_) { return }
+    s.rounds += 1
+    s.ending = .Some(Ending { round: s.rounds })
+    cmds.after(std.time.millis(connection.link.LAST_SAVES_MS.to_i64()), .End(.Late(s.rounds)))
+}
+/// Goes on with quitting after an answer about settings.
+fn State.end_after(
+    mut s: State, heard: model.settings.Heard, mut cmds: ui.Cmds<Msg>
+) needs { model.project.Service, model.settings.Service } {
+    let .Some(e) = s.ending else { return }
+    let e = e.clone()
+    if heard.ticket is .Some(_) && heard.event is .Failed(why) { e.why = why.words(heard.place) }
+    let (why, asked) = (e.why.clone(), e.asked)
+    s.ending = .Some(move e)
+    if s.is_choosing() { return }
+    if !why.is_empty() {
+        if !asked { s.ask_to_end(why, mut cmds) }
+        return
+    }
+    s.ending = .None
+    // Something can have been typed since.
+    s.leave(.App, mut cmds)
+}
+priv fn State.ask_to_end(mut s: State, why: str, mut cmds: ui.Cmds<Msg>) {
+    let .Some(e) = s.ending else { return }
+    s.ending = .Some(Ending { asked: true, ..e.clone() })
+    let a = ui.Alert.new<Msg>("Do you want to quit without your last settings?", why)
+    a.button("Cancel", .Cancel, .End(.Stay))
+    a.button("Quit Anyway", .Destructive, .End(.Anyway))
+    cmds.alert(move a)
+}
+fn State.on_end(
+    mut s: State, m: EndMsg, mut cmds: ui.Cmds<Msg>
+) needs { model.project.Service, model.settings.Service } {
+    match m {
+        .Late(round) => if s.ending is .Some(e) && e.round == round && !e.asked {
+            s.ask_to_end("They are still being saved.", mut cmds)
+        }
+        .Anyway => {
+            s.ending = .None
+            s.anyway = true
+            s.leave(.App, mut cmds)
+        }
+        .Stay => s.ending = .None
+    }
+}
