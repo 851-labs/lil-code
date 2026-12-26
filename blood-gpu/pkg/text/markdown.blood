@@ -52,6 +52,8 @@ pub fn MarkdownBlock.marker(b: MarkdownBlock) -> str {
     Strikethrough
     /// Untrusted. The parser never opens or loads a destination.
     Link { destination: str }
+    /// Its range is the description, which can be empty. Untrusted like a link.
+    Image { source: str }
 }
 
 priv const MAXIMUM_MARKDOWN_BYTES: u64 = 16 * 1024 * 1024

@@ -352,3 +352,17 @@ test "whatever Tab reaches in a row of work has a whole focus ring" {
     }
     assert heads >= 2
 }
+
+test "the number of a footnote brings the note into sight" {
+    let long = std.text.repeat("A paragraph.\n\n", 60)
+    let s = State {}
+    s.push(Row.reply("Said[^1].\n\n$long\n\n[^1]: Because"))
+    s.ready()
+    let d = desk_of(move s)
+    d.send(.Wheel { x: 300.0, y: 200.0, dx: 0.0, dy: -100000.0, precise: true })
+    d.frames(90)
+    assert d.scene.place_named("Note 1") is .Some(_)
+    d.click("Note 1")
+    d.frames(90)
+    assert d.page.view.sought is .None && d.scene.place_named("Note 1") is .None
+}

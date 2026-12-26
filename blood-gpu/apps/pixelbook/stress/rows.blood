@@ -197,6 +197,7 @@ priv fn styled(
                 .Strong => { strong = true }
                 .Emphasis => { lean = true }
                 .Code => { mono = true }
+                .Image { .. } => {}
                 .Strikethrough => { span.mark = span.mark | STRIKE }
                 .Link { .. } => { span.mark = (span.mark & STRIKE) | LINK }
             }

@@ -37,6 +37,8 @@ fn Body.base(b: Body, l: u64) -> f32 { std.f32.ceil((b.y + b.exact_base(l)) * 2.
 @derive(Copy) struct Panel { block: u64, body: u64, y: f32, h: f32, key: u64, wrapped: bool, most: f32 }
 /// A table with more columns than fit, which moves sideways: its bodies, how far it can go, and how far it is.
 @derive(Copy) struct Wide { block: u64, from: u64, to: u64, y: f32, h: f32, key: u64, most: f32, at: f32 }
+/// An image that is a paragraph.
+@derive(Copy) struct Photo { block: u64, at: ui.Rect }
 /// Something that isn't text: a rule, or the line under a table's row.
 @derive(Copy) struct Mark { x: f32, y: f32, w: f32, h: f32, faint: bool = false }
 fn mix(a: u64, b: u64) -> u64 { std.hash.mix64(a ^ std.hash.mix64(b)) }
@@ -46,6 +48,7 @@ struct Laid {
     bodies: Vec<Body> = []
     panels: Vec<Panel> = []
     wides: Vec<Wide> = []
+    photos: Vec<Photo> = []
     marks: Vec<Mark> = []
     /// Something in it is on its way to another height.
     busy: bool = false

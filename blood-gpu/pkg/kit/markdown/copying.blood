@@ -27,13 +27,17 @@ fn Doc.as_markdown(d: Doc, from: u32, to: u32) -> str {
         if last is .Some(before) { out.push(break_between(d.blocks[before], b)) }
         let first = out.is_empty()
         let whole = b.first == b.last || d.pieces[b.first].start >= from
-        let words = match b.kind {
+        let shows = !b.image.is_empty() && whole && d.pieces[b.first].end <= to
+        let words = if shows {
+            "![${shield(d.piece_text(d.pieces[b.first]))}](${address(b.image)})"
+        } else { match b.kind {
             .Prose { .. } => d.prose_source(b, from, to)
+            .Photo(_) => ""
             .Code { language, .. } => d.code_source(b, language, from, to, first)
             .Detail | .Listing => d.taken(d.pieces[b.first], from, to).to_owned()
             .Table { columns } => d.table_source(b, columns, from, to)
             .Rule => "---"
-        }
+        } }
         let deep = b.depth.saturating_sub(out_by ?? 0)
         let (start, rest) = if whole || !first { b.margins(deep) } else { ("", "") }
         push_lines(mut out, words, start, rest)
@@ -46,6 +50,8 @@ fn Doc.as_markdown(d: Doc, from: u32, to: u32) -> str {
 priv fn Doc.takes(d: Doc, i: u64, from: u32, to: u32) -> bool {
     let b = d.blocks[i]
     if b.first == b.last {
+        // The rule over the notes is not in the source.
+        if i + 1 < d.blocks.len() && d.blocks[i + 1].note > 0 { return false }
         return i > 0 && i + 1 < d.blocks.len() && d.reaches(i - 1, from, to) && d.reaches(i + 1, from, to)
     }
     d.reaches(i, from, to)
@@ -62,6 +68,7 @@ priv fn break_between(above: Block, below: Block) -> str {
 }
 /// What stands before the first line of a block, and before the others.
 priv fn Block.margins(b: Block, depth: u64) -> (str, str) {
+    if b.note > 0 { return (if b.marker == "${b.note}." { "[^${b.note}]: " } else { "    " }, "    ") }
     let quote = std.text.repeat("> ", b.quote)
     if b.heading > 0 { return ("$quote${std.text.repeat("#", b.heading)} ", quote) }
     if depth == 0 { return (quote.clone(), quote) }
@@ -92,14 +99,7 @@ priv fn Doc.code_source(d: Doc, b: Block, language: str, from: u32, to: u32, alo
     let code = d.taken(p, from, to)
     if alone && (from > p.start || to < p.end) && to <= p.end { return code.to_owned() }
     // A fence is longer than any in the code.
-    let ticks: u64 = 3
-    let run: u64 = 0
-    let bytes: [u8] = code
-    for c in bytes {
-        run = if c == '`' { run + 1 } else { 0 }
-        ticks = std.num.max(ticks, run + 1)
-    }
-    let fence = std.text.repeat("`", ticks)
+    let fence = std.text.repeat("`", std.num.max(3, longest_run(code) + 1))
     "$fence$language\n$code\n$fence"
 }
 
@@ -162,13 +162,20 @@ priv fn Doc.inline_source(d: Doc, p: Piece, b: Block, from: u32, to: u32) -> str
         let (a, z) = (std.num.max(at, from), std.num.min(p.start + span.end, to))
         at = p.start + span.end
         if a >= z { continue }
+        let link = link_of(span.mark)
+        let note: u64 = match link { .Some(i) => d.note_at(d.links[i.to_u64()]), .None => 0 }
+        if note > 0 {
+            w.turn(d, Dress {})
+            w.out.push("[^$note]")
+            continue
+        }
         let words = d.text[a.to_u64()..z.to_u64()].clone().replace(ICON_ROOM, "")
         let face = span.font.face
         // Headings are strong by themselves.
         let strong = b.heading == 0 && (face == ui.FACE_SEMIBOLD || face == ui.FACE_BOLD_ITALIC)
             && !(b.kind is .Table { .. })
         let on = Dress {
-            link: link_of(span.mark), strike: span.mark & MARK_STRIKE != 0, strong
+            link, strike: span.mark & MARK_STRIKE != 0, strong
             lean: face == ui.FACE_ITALIC || face == ui.FACE_BOLD_ITALIC
         }
         w.add(d, words, on, span.mark & MARK_CHIP != 0)
@@ -204,7 +211,7 @@ priv fn Marker.turn(mut w: Marker, d: Doc, on: Dress) {
     if was.lean && lean { w.out.push("*") }
     if was.strong && strong { w.out.push("**") }
     if was.strike && strike { w.out.push("~~") }
-    if link && was.link is .Some(i) { w.out.push("](${d.links[i.to_u64()]})") }
+    if link && was.link is .Some(i) { w.out.push("](${address(d.links[i.to_u64()])})") }
     w.out.push(w.space)
     w.space = ""
     if link && on.link is .Some(_) { w.out.push("[") }
@@ -214,8 +221,48 @@ priv fn Marker.turn(mut w: Marker, d: Doc, on: Dress) {
     w.on = on
 }
 priv fn code_words(words: str) -> str {
-    if !words.contains("`") { return "`$words`" }
-    if words.contains("``") { "``` $words ```" } else { "`` $words ``" }
+    // Its marks are longer than any in it, and a space keeps them from one that it starts or ends with.
+    let marks = std.text.repeat("`", longest_run(words) + 1)
+    if words.starts_with("`") || words.ends_with("`") { "$marks $words $marks" } else { "$marks$words$marks" }
+}
+/// How many backticks there are in a row at most.
+priv fn longest_run(words: str) -> u64 {
+    let most: u64 = 0
+    let run: u64 = 0
+    let b: [u8] = words
+    for c in b {
+        run = if c == '`' { run + 1 } else { 0 }
+        most = std.num.max(most, run)
+    }
+    most
+}
+/// Where a link goes, for between its brackets. A space or a bracket would end it, unless it is in angle ones.
+priv fn address(to: str) -> str {
+    let b: [u8] = to
+    let out = ""
+    let from: u64 = 0
+    let held = to.is_empty()
+    for i in 0..b.len() {
+        if b[i] <= ' ' || b[i] == '(' || b[i] == ')' { held = true }
+        if b[i] == '\\' || b[i] == '<' || b[i] == '>' || b[i] == '&' && starts_entity(to[i..]) {
+            out.push(to[from..i])
+            out.push("\\")
+            from = i
+        }
+    }
+    out.push(to[from..])
+    if held { "<$out>" } else { out }
+}
+/// Whether `rest`, which starts with "&", would be read as another letter, as "&amp;" is.
+priv fn starts_entity(rest: str) -> bool {
+    let b: [u8] = rest
+    let i: u64 = 1
+    if i < b.len() && b[i] == '#' { i += 1 }
+    let from = i
+    while i < b.len() && (b[i] >= '0' && b[i] <= '9' || b[i] >= 'a' && b[i] <= 'z' || b[i] >= 'A' && b[i] <= 'Z') {
+        i += 1
+    }
+    i > from && i < b.len() && b[i] == ';'
 }
 /// Keeps what would be a mark as the letter it is.
 priv fn shield(words: str) -> str {
@@ -232,6 +279,7 @@ priv fn shield(words: str) -> str {
             // Within a word it is only a letter.
             '_' => before == ' ' || after == ' '
             '<' => after != ' '
+            '&' => starts_entity(words[i..])
             _ => false
         }
         if !needs { continue }

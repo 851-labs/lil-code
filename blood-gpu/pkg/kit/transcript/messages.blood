@@ -62,6 +62,8 @@ pub enum Msg {
     Strip { line: LineId, what: kit.images.StripMsg, at: f32, room: f32 }
     /// The image that the keyboard goes to is in view.
     Found(ui.Id)
+    /// How to get to the footnote that was asked for, if it is out of sight.
+    Reached(Option<Leap>)
     /// The answer being read aloud has left the page.
     Unheard
     /// The buttons of the card.

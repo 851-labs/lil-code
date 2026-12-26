@@ -96,6 +96,14 @@ fn lay_blocks<Msg>(
             }
             .Code { .. } => { at = lay_code(mut v, set, mut laid, c, i, key, at) }
             .Table { columns } => { at = lay_table(mut v, set, mut laid, c, i, key, columns.view_of(), at) }
+            .Photo(image) => {
+                // Never larger than it is, and never so tall that nothing else fits in the window.
+                let own = ui.Size { w: image.width.to_f32(), h: image.height.to_f32() }
+                let room = ui.Size { w: std.num.min(c.w - b.indent, own.w), h: std.num.min(TALLEST, own.h) }
+                let size = image.fit(room)
+                laid.photos.push(Photo { block: i, at: ui.Rect.new(c.x + b.indent, at, size.w, size.h) })
+                at += size.h
+            }
             .Rule => {
                 let line = line_height(kit.BODY)
                 laid.marks.push(Mark {
@@ -107,6 +115,8 @@ fn lay_blocks<Msg>(
     }
     at
 }
+
+priv const TALLEST: f32 = 420.0
 
 /// A block of prose. `ends` is whether its last line is the last of the text.
 priv fn prose<Msg>(mut v: ui.View<Msg>, c: Column, i: u64, key: u64, size: f32, ends: bool) -> Body {

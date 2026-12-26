@@ -10,9 +10,11 @@ pub struct State {
 const NOTES: str = """
 # Field notes
 
-A **slow** walk by the river, *mostly* flat. We left the ~~east~~ west gate with `river.path` open and followed [the guide](https://example.com/guide).
+A **slow** walk by the river, *mostly* flat[^1]. We left the ~~east~~ west gate with `river.path` open and followed [the guide](https://example.com/guide).
 
 ## What to bring
+
+![The lake at noon](lake.png)
 
 - Water, and something to eat
   - Rye bread
@@ -48,11 +50,15 @@ print(miles.reduce(0, +)) // all of it, in one long line that goes on past the e
 ---
 
 Back by noon.
+
+[^1]: Fifty metres up in all, by the *new* path.
 """
 
 pub fn start() -> State {
+    let assets = kit.markdown.Assets {}
+    assets.images.insert("lake.png", kit.images.sample_landscapes()[0].clone())
     State {
-        notes: kit.markdown.State.new(NOTES)
+        notes: kit.markdown.State.with(NOTES, assets)
         words: kit.markdown.State.plain("Words as they are: **no** marks are read here.")
         source: kit.markdown.State.code("let stops = [\"Bridge\", \"Mill\"]\nprint(stops.count) // 2", "swift")
     }

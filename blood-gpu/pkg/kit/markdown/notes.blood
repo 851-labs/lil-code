@@ -1,0 +1,198 @@
+/// Footnotes. The parser leaves them as text, so they are taken out of the source before it reads it: each `[^name]`
+/// becomes a link on a small number, and the notes go to the end, in the order they are first named.
+namespace kit.markdown
+
+/// A source without its notes, and the notes by number, from 1.
+struct Noted { text: str, notes: Vec<str> }
+
+/// How a link to a note starts. Its number follows.
+priv const NOTE_LINK: str = "note:"
+/// The number of the note that a link goes to.
+fn note_of(link: str) -> Option<u64> {
+    if !link.starts_with(NOTE_LINK) { return .None }
+    let n = std.text.parse_u64(link[NOTE_LINK.len()..]) ?? 0
+    if n > 0 { .Some(n) } else { .None }
+}
+
+/// `None` when the source has no notes. A name that nothing explains stays as it is written, and a note that
+/// nothing names is left out.
+fn part_notes(source: str) -> Option<Noted> {
+    if !source.contains("[^") { return .None }
+    let (rest, bodies) = take_notes(source)
+    if bodies.is_empty() { return .None }
+    let order: Vec<str> = []
+    let text = number_names(rest, bodies, mut order)
+    if order.is_empty() { return .None }
+    let notes: Vec<str> = []
+    // A note can name another, which then comes after it.
+    while notes.len() < order.len() {
+        let body = bodies.get_cloned(order[notes.len()]) ?? ""
+        notes.push(number_names(body, bodies, mut order))
+    }
+    .Some(Noted { text: move text, notes: move notes })
+}
+
+/// Follows the fences of code, line by line.
+priv struct Fence { mark: u8 = 0, long: u64 = 0 }
+/// Whether `line` belongs to code, its fences too.
+priv fn Fence.holds(mut f: Fence, line: str) -> bool {
+    let bare = std.text.trim_start(line)
+    let b: [u8] = bare
+    let mark: u8 = if b.is_empty() { 0 } else { b[0] }
+    let long: u64 = 0
+    while long < b.len() && b[long] == mark { long += 1 }
+    let is_fence = (mark == '`' || mark == '~') && long >= 3
+    if f.long == 0 {
+        if is_fence { f = Fence { mark, long } }
+        return is_fence
+    }
+    if is_fence && mark == f.mark && long >= f.long && bare[long..].trim().is_empty() { f = Fence {} }
+    true
+}
+
+/// The name that a line explains, and what it says on that line.
+priv fn definition(line: str) -> Option<(str, str)> {
+    let bare = std.text.trim_start(line)
+    if line.len() - bare.len() > 3 || !bare.starts_with("[^") { return .None }
+    let end = bare.find("]:") ?? return .None
+    let name = bare[2..end].clone()
+    if !is_name(name) { return .None }
+    .Some((name, bare[end + 2..].trim().clone()))
+}
+priv fn is_name(name: str) -> bool {
+    let b: [u8] = name
+    for c in b { if c <= ' ' || c == '[' || c == ']' || c == '`' { return false } }
+    !b.is_empty()
+}
+
+/// Splits the source into what isn't a note and the notes by name. A note goes on over the lines right after it, and
+/// past an empty line as long as they are indented.
+priv fn take_notes(source: str) -> (str, Map<str, str>) {
+    let lines = [line.clone() for line in source.split("\n")]
+    let rest = ""
+    let bodies: Map<str, str> = Map.new()
+    let fence = Fence {}
+    let i: u64 = 0
+    while i < lines.len() {
+        let line = lines[i].clone()
+        i += 1
+        if !fence.holds(line) && definition(line) is .Some((name, first)) {
+            let body = first
+            let gap = false
+            while i < lines.len() {
+                let next = lines[i].clone()
+                let deep = next.starts_with("    ") || next.starts_with("\t")
+                if next.trim().is_empty() {
+                    gap = true
+                } else if definition(next) is .Some(_) || gap && !deep {
+                    break
+                }
+                body.push("\n")
+                let from: u64 = if next.starts_with("\t") { 1 } else if deep { 4 } else { 0 }
+                body.push(next[from..])
+                i += 1
+            }
+            if gap { rest.push("\n") }
+            // The first one counts, as with the addresses of links.
+            let words = body.trim().clone()
+            if !words.is_empty() && !bodies.contains(name) { bodies.insert(name, words) }
+            continue
+        }
+        rest.push(line)
+        if i < lines.len() { rest.push("\n") }
+    }
+    (move rest, move bodies)
+}
+
+/// Turns the names of notes into links with their numbers. Code keeps its letters. `order` gets new names.
+priv fn number_names(source: str, bodies: Map<str, str>, mut order: Vec<str>) -> str {
+    let out = ""
+    let fence = Fence {}
+    let first = true
+    // A run of backticks that is open, over the lines of a paragraph.
+    let ticks: u64 = 0
+    for line in source.split("\n") {
+        if !first { out.push("\n") }
+        first = false
+        if ticks == 0 && fence.holds(line) || line.trim().is_empty() {
+            ticks = 0
+            out.push(line)
+            continue
+        }
+        let b: [u8] = line
+        let at: u64 = 0
+        let from: u64 = 0
+        while at < b.len() {
+            if b[at] == '\\' && ticks == 0 {
+                at += 2
+                continue
+            }
+            if b[at] == '`' {
+                let run: u64 = 0
+                while at + run < b.len() && b[at + run] == '`' { run += 1 }
+                at += run
+                if ticks == run {
+                    ticks = 0
+                } else if ticks == 0 && has_run(line[at..], run) {
+                    ticks = run
+                }
+                continue
+            }
+            if ticks == 0 && b[at] == '[' && name_at(line[at..]) is .Some(name) && bodies.contains(name) {
+                let i: u64 = 0
+                while i < order.len() && order[i] != name { i += 1 }
+                if i == order.len() { order.push(name.clone()) }
+                out.push(line[from..at])
+                out.push("[${raised(i + 1)}]($NOTE_LINK${i + 1})")
+                at += name.len() + 3
+                from = at
+                continue
+            }
+            at += 1
+        }
+        out.push(line[from..])
+    }
+    move out
+}
+/// Whether a run of exactly `n` backticks closes one on the same line.
+priv fn has_run(rest: str, n: u64) -> bool {
+    let run: u64 = 0
+    let b: [u8] = rest
+    for c in b {
+        if c == '`' {
+            run += 1
+        } else {
+            if run == n { return true }
+            run = 0
+        }
+    }
+    run == n
+}
+/// The name in `[^name]` at the start of `rest`.
+priv fn name_at(rest: str) -> Option<str> {
+    if !rest.starts_with("[^") { return .None }
+    let end = rest.find("]") ?? return .None
+    let name = rest[2..end].clone()
+    if is_name(name) { .Some(name) } else { .None }
+}
+
+/// A number in small raised digits.
+fn raised(n: u64) -> str {
+    let out = ""
+    let digits = "$n"
+    let b: [u8] = digits
+    for c in b { out.push(["⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"][(c - '0').to_u64()]) }
+    move out
+}
+
+test "notes are numbered in the order they are named, and code keeps its letters" {
+    let source = "One[^b] and two[^a], `[^a]` and [^none].\n\n[^a]: First\n    more\n\n    Again\n\n[^b]: See[^a]\n[^c]: Unused\n\n```\n[^a]\n```"
+    let .Some(n) = part_notes(source) else {
+        assert false
+        return
+    }
+    assert n.text.starts_with("One[¹](note:1) and two[²](note:2), `[^a]` and [^none].")
+    assert n.text.contains("```\n[^a]\n```") && !n.text.contains("Unused")
+    assert n.notes == ["See[²](note:2)", "First\nmore\n\nAgain"]
+    assert part_notes("Nothing[^1] here") is .None && raised(120) == "¹²⁰"
+}

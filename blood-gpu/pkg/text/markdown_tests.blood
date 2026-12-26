@@ -25,6 +25,7 @@ priv fn substrings(d: MarkdownDocument, ranges: Vec<Range>) -> Vec<str> {
     out
 }
 priv fn kinds(d: MarkdownDocument) -> Vec<InlineKind> { [s.kind.clone() for s in d.inlines] }
+priv fn image(source: str) -> InlineKind { .Image { source: source.clone() } }
 priv fn link(destination: str) -> InlineKind { .Link { destination: destination.clone() } }
 
 test "a mixed reply" {
@@ -121,7 +122,7 @@ test "an unfinished reply" {
 test "HTML stays text, images show their description and entities are decoded" {
     let d = MarkdownDocument.parse("<b>raw</b> ![alt](https://example.org/a) &lt; &#x1F680; &amp; &unknown; a\0b")
     assert d.text == "<b>raw</b> alt < 🚀 & &unknown; a\u{fffd}b"
-    assert d.inlines.is_empty()
+    assert kinds(d) == [image("https://example.org/a")] && styled(d) == ["alt"]
     assert d.blocks[0].range.length == utf16_length(d.text)
     assert lines(
         MarkdownDocument.parse("<em>Plain text</em>\nnext\n\n<div>\nblock")
@@ -130,11 +131,11 @@ test "HTML stays text, images show their description and entities are decoded" {
 
 test "a later reference definition updates earlier links" {
     let reply = "[**Read** ![*alt*](image)][id]"
-    assert kinds(MarkdownDocument.parse(reply)) == [InlineKind.Strong, InlineKind.Emphasis]
+    assert kinds(MarkdownDocument.parse(reply)) == [InlineKind.Strong, image("image"), InlineKind.Emphasis]
     let resolved = MarkdownDocument.parse("$reply\n\n[id]: /help")
     assert resolved.text == "Read alt"
-    assert kinds(resolved) == [link("/help"), InlineKind.Strong, InlineKind.Emphasis]
-    assert styled(resolved) == ["Read alt", "Read", "alt"]
+    assert kinds(resolved) == [link("/help"), InlineKind.Strong, image("image"), InlineKind.Emphasis]
+    assert styled(resolved) == ["Read alt", "Read", "alt", "alt"]
 }
 
 test "automatic links" {

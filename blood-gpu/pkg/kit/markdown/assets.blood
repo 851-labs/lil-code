@@ -7,9 +7,11 @@ pub struct Assets {
     pub files: Map<str, str> = Map.new()
     /// The images that can be shown.
     pub pictures: Set<str> = Set.new()
+    /// The images that show where a paragraph is nothing but one, by what the text calls their source.
+    pub images: Map<str, kit.images.Image> = Map.new()
 }
 
-@derive(Eq, Show) pub enum Target { Web(str), File(str), Picture(str) }
+@derive(Eq, Show) pub enum Target { Web(str), File(str), Picture(str), Note(u64) }
 
 /// How an image stands: one that isn't granted has no pixels.
 pub fn Assets.look(a: Assets, id: str) -> kit.images.Look { if a.pictures.contains(id) { .Ready } else { .Missing } }
@@ -29,6 +31,8 @@ pub fn Assets.target(a: Assets, link: str) -> Option<Target> {
         let key = link[PICTURE_LINK.len()..].clone()
         return if a.pictures.contains(key) { .Some(.Picture(key)) } else { .None }
     }
+    if a.images.get_cloned(link) is .Some(image) { return .Some(.Picture(image.source)) }
+    if note_of(link) is .Some(n) { return .Some(.Note(n)) }
     if is_web(link) { .Some(.Web(link.clone())) } else { .None }
 }
 
@@ -53,7 +57,7 @@ const ICON_ROOM: str = "\u{2004}\u{2004}\u{2005}\u{2009}"
 fn Doc.reply(source: str, assets: Assets) -> Doc {
     let d = Doc.markdown(source)
     if d.links.is_empty() { return move d }
-    let targets = [assets.target(link) for link in d.links]
+    let targets = [d.target(link, assets) for link in d.links]
     for block in d.blocks {
         let plain = if block.quote > 0 { Ink.Secondary } else { Ink.Label }
         for p in block.first..block.last {
@@ -67,6 +71,24 @@ fn Doc.reply(source: str, assets: Assets) -> Doc {
     }
     d.make_room(targets)
     move d
+}
+
+/// The same for a link of this text, which has only so many notes.
+fn Doc.target(d: Doc, link: str, assets: Assets) -> Option<Target> {
+    let to = assets.target(link)
+    if to is .Some(.Note(n)) && (n == 0 || n > d.notes.len()) { .None } else { to }
+}
+/// Shows the images that `assets` has where a paragraph is nothing but one.
+fn Doc.show_images(mut d: Doc, assets: Assets) {
+    if assets.images.is_empty() { return }
+    for i in 0..d.blocks.len() {
+        if d.blocks[i].image.is_empty() { continue }
+        if assets.images.get_cloned(d.blocks[i].image) is .Some(image) {
+            // It opens like a link.
+            d.links.push(d.blocks[i].image.clone())
+            d.blocks[i].kind = .Photo(image)
+        }
+    }
 }
 
 /// Puts space before links to images, for their icon.

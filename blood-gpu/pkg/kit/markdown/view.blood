@@ -32,8 +32,8 @@ pub enum Msg {
     Press { at: u32, clicks: u32, extend: bool, x: f32, y: f32 }
     /// The pointer selects up to here.
     Drag(u32)
-    /// The press ended, on a link or beside one.
-    Release(Option<u32>)
+    /// The press ended, on a link or beside one. `root` is the container that the parts of the text are in.
+    Release { link: Option<u32>, root: ui.Id }
     Drop
     Over(Over)
     Focus(bool)
@@ -57,7 +57,9 @@ pub enum Msg {
 pub fn State.new(markdown: str) -> State { State.with(markdown, Assets {}) }
 /// Markdown that may also open what `assets` has.
 pub fn State.with(markdown: str, move assets: Assets) -> State {
-    State { doc: Doc.reply(markdown, assets), assets: move assets, reads: .Markdown }
+    let doc = Doc.reply(markdown, assets)
+    doc.show_images(assets)
+    State { doc: move doc, assets: move assets, reads: .Markdown }
 }
 /// Words as they are, without reading any Markdown in them.
 pub fn State.plain(value: str) -> State { State { doc: Doc.plain(value) } }
@@ -99,10 +101,13 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.hover = .Text
             if s.selection is .Some(chosen) { s.selection = .Some(chosen.drag(s.doc.text, Pos { row: 0, at })) }
         }
-        .Release(link) => {
+        .Release { link, root } => {
             let click = !s.drags
             s.drop()
-            if click && link is .Some(i) && i.to_u64() < s.doc.links.len() { return s.open(s.doc.links[i.to_u64()]) }
+            if click && link is .Some(i) && i.to_u64() < s.doc.links.len() {
+                let to = s.doc.links[i.to_u64()].clone()
+                return s.follow(to, note_id(root, s.doc.note_at(to)), mut cmds)
+            }
         }
         .Drop => s.drop()
         .Over(what) => { s.hover = what }
@@ -122,7 +127,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.copied = .Some(button)
             cmds.after(std.time.millis(1000), .Copied(button))
         }
-        .Act(.Follow { to, .. }) => return s.open(to)
+        .Act(.Follow { to, me }) => return s.follow(to, me, mut cmds)
         .Act(.Tip(m)) => s.tips.on(move m, mut cmds) { move m => .Act(.Tip(move m)) }
         .Menu { at, link } => {
             // A right click outside the selection takes the word under it.
@@ -153,8 +158,13 @@ priv fn State.drop(mut s: State) {
     s.pressed = .None
     s.drags = false
 }
-priv fn State.open(s: State, link: str) -> Option<Ask> {
-    match s.assets.target(link) {
+/// Follows a link. One to a note scrolls to `me`, which is the note.
+priv fn State.follow(s: State, link: str, me: ui.Id, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
+    match s.doc.target(link, s.assets) {
+        .Some(.Note(_)) => {
+            cmds.scroll(me, .Reveal, true)
+            .None
+        }
         .Some(.Web(page)) => .Some(.Open(page))
         .Some(.File(key)) => .Some(.File(key))
         .Some(.Picture(id)) => .Some(.Picture(id))
@@ -164,7 +174,7 @@ priv fn State.open(s: State, link: str) -> Option<Ask> {
 /// The menu over the text. macOS draws it.
 priv fn State.menu(s: State, link: Option<u32>) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
-    if link is .Some(i) && i.to_u64() < s.doc.links.len() {
+    if link is .Some(i) && i.to_u64() < s.doc.links.len() && s.doc.note_at(s.doc.links[i.to_u64()]) == 0 {
         let to = s.doc.links[i.to_u64()].clone()
         m.item("Open Link", .Act(.Follow { to: to.clone(), me: ui.Id.none() }))
         kit.menu_symbol(mut m, .Safari)
@@ -222,17 +232,19 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str, w: f
     }
     let box = v.open_stack("text", ui.Box { w: .Fixed(w), h: .Fixed(h) })
     v.describe_name(name)
+    let root = ui.Id.none()
     v.describe(ui.READ_ONLY, s.doc.text[0..s.doc.text.floor_char_boundary(std.num.min(s.doc.text.len(), SPOKEN))])
     a.paint(mut v)
     if a.has_parts() {
         v.scope("parts", |move act: Act| -> Msg { .Act(move act) }) { mut v =>
+            root = v.scope_id()
             a.parts(mut v)
             for panel in laid.panels { name_panel(mut v, a, panel) }
         }
     }
     v.end(move box)
     let (on, keys) = s.asked(mut v, laid, h)
-    v.on_input { move e => s.answer(e, on, keys) }
+    v.on_input { move e => s.answer(e, on, keys, root) }
     v.always_tab()
     match s.hover {
         .Link(_) => v.pointer(.Pointer)
@@ -275,7 +287,9 @@ priv fn State.asked(s: State, mut v: ui.View<Msg>, laid: Laid, h: f32) -> (Optio
     let (_, body, line) = laid.nearest(e.x, y) ?? return (.None, .None)
     (.Some(laid.touch(mut v, s.doc, body, line, e.x, y)), .None)
 }
-priv fn State.answer(s: State, e: ui.InputEvent, on: Option<Touch>, keys: Option<Selection>) -> ui.Reply<Msg> {
+priv fn State.answer(
+    s: State, e: ui.InputEvent, on: Option<Touch>, keys: Option<Selection>, root: ui.Id,
+) -> ui.Reply<Msg> {
     let over: Over = if on is .Some(t) { t.over } else { .Nothing }
     let link: Option<u32> = if over is .Link(i) { .Some(i) } else { .None }
     match e.kind {
@@ -300,7 +314,7 @@ priv fn State.answer(s: State, e: ui.InputEvent, on: Option<Touch>, keys: Option
             }
             if over == s.hover { .Take } else { .Send(.Over(over)) }
         }
-        .Up { .. } => .Send(.Release(link))
+        .Up { .. } => .Send(.Release { link, root })
         .Cancel => .Send(.Drop)
         .Leave => if s.hover is .Nothing { .Pass } else { .Send(.Over(.Nothing)) }
         .Focus => .Send(.Focus(true))

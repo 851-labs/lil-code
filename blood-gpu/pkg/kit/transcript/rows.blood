@@ -53,7 +53,11 @@ pub fn Row.card(card: Card) -> Row {
 fn Row.read(row: Row, assets: kit.markdown.Assets) -> kit.markdown.Doc {
     match row.shape {
         .Prompt => kit.markdown.Doc.plain(row.source)
-        .Reply => kit.markdown.Doc.reply(row.source, assets)
+        .Reply => {
+            let d = kit.markdown.Doc.reply(row.source, assets)
+            d.show_images(assets)
+            d
+        }
         .Note => kit.markdown.Doc.note(row.source)
         .Code => kit.markdown.Doc.file(row.title, row.source)
         // Work brings the document it was made with.

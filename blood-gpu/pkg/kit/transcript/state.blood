@@ -31,6 +31,8 @@ pub struct State {
     /// The image of it that gets the keyboard once it shows: its number, and what takes its clicks. What is out of
     /// sight cannot have the keyboard.
     priv seeking: Option<(u64, ui.Id)> = .None
+    /// The footnote to go to, until a draw says how far that is.
+    priv sought: Option<kit.markdown.Pos> = .None
     /// Ids never repeat.
     priv next_id: u64 = 1
     /// The guessed height above each row.
@@ -176,6 +178,10 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.selection = .Some(selection)
             if go is .Some(to) { s.leap(to, now) }
         }
+        .Reached(go) => {
+            s.sought = .None
+            if go is .Some(to) { s.leap(to, now) }
+        }
         .Slide { code, by, most } => {
             let x = std.num.clamp((s.slid.lookup(code) ?? 0.0) + by, 0.0, most)
             s.slid.insert(code, x)
@@ -223,10 +229,18 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.pull = 0.0
             s.turn += 1
             if click && link is .Some((row, link)) && s.rows[row].link(link) is .Some(to) {
+                if s.note_place(s.rows[row].id, to) is .Some(at) {
+                    s.sought = .Some(at)
+                    return .None
+                }
                 return s.link(s.rows[row].id, to)
             }
         }
         .Follow { row, to, me } => {
+            if s.note_place(row, to) is .Some(at) {
+                s.sought = .Some(at)
+                return .None
+            }
             s.opener = me
             return s.link(row, to)
         }
@@ -368,6 +382,14 @@ priv fn Row.link(row: Row, link: u32) -> Option<str> {
     let .Some(doc) = row.doc else { return .None }
     if link.to_u64() < doc.links.len() { .Some(doc.links[link.to_u64()].clone()) } else { .None }
 }
+/// Where the footnote starts that a link goes to.
+priv fn State.note_place(s: State, id: RowId, to: str) -> Option<kit.markdown.Pos> {
+    let row = s.row_of(id) ?? return .None
+    let .Some(doc) = s.rows[row].doc else { return .None }
+    let n = doc.note_at(to)
+    if n == 0 { return .None }
+    .Some(kit.markdown.Pos { row, at: doc.pieces[doc.notes[n - 1]].start })
+}
 /// Follows a link by where it goes, since its number can change while an answer is written.
 priv fn State.link(s: State, id: RowId, to: str) -> Option<Ask> {
     let row = s.row_of(id) ?? return .None
@@ -378,6 +400,7 @@ priv fn State.link(s: State, id: RowId, to: str) -> Option<Ask> {
         .Some(.Web(page)) => .Some(.Open(page))
         .Some(.File(key)) => .Some(.File(key))
         .Some(.Picture(id)) => .Some(.Picture(id))
+        .Some(.Note(_)) => .None
         .None => .None
     }
 }

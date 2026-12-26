@@ -55,7 +55,7 @@ priv fn Plan.next_caret(
 }
 
 /// The move that brings the caret's line into the window, if it is out of it.
-priv fn Plan.showing(plan: Plan, mut v: ui.View<Msg>, s: State, c: kit.markdown.Caret) -> Option<Leap> {
+fn Plan.showing(plan: Plan, mut v: ui.View<Msg>, s: State, c: kit.markdown.Caret) -> Option<Leap> {
     let shown = lay_row(mut v, s, plan.f, c.pos.row)
     let line: Option<(f32, f32)> = match shown.laid.line_of(shown.doc(s), c) {
         .Some(on) => {

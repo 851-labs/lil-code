@@ -21,7 +21,8 @@ fn Art.paint<Msg>(a: Art, mut v: ui.View<Msg>) {
 
 /// Whether it has anything for `parts` to draw.
 fn Art.has_parts(a: Art) -> bool {
-    if !a.laid.panels.is_empty() || !a.laid.wides.is_empty() || !a.doc.links.is_empty() { return true }
+    let l = a.laid
+    if !l.panels.is_empty() || !l.wides.is_empty() || !l.photos.is_empty() || !a.doc.links.is_empty() { return true }
     for b in a.doc.blocks { if b.heading > 0 { return true } }
     false
 }
@@ -29,17 +30,21 @@ fn Art.has_parts(a: Art) -> bool {
 fn Art.parts(a: Art, mut v: ui.View<Act>) {
     for panel in a.laid.panels { if panel.h > 0.0 && a.sees(a.y + panel.y, panel.h) { draw_panel(mut v, a, panel) } }
     for t in a.laid.wides { if a.sees(a.y + t.y, t.h) { draw_wide(mut v, a, t) } }
+    for shown in a.laid.photos { if a.sees(a.y + shown.at.y, shown.at.h) { draw_image(mut v, a, shown) } }
+    let root = v.scope_id()
     for i in 0..a.laid.bodies.len() {
         let b: view Body = a.laid.bodies[i]
         if b.clip { continue }
         name_heading(mut v, a, i)
-        draw_links(mut v, a, i, a.x + b.x, a.y + b.y)
+        name_note(mut v, a, i)
+        draw_links(mut v, a, root, i, a.x + b.x, a.y + b.y)
     }
 }
 
 /// Draws the cells of a table that is wider than its room.
 priv fn draw_wide(mut v: ui.View<Act>, a: Art, t: Wide) {
     let y = a.y + t.y
+    let root = v.scope_id()
     let at = kit.open_at(mut v, "table${t.block}", a.x, y)
     let clip = v.style(ui.Style { clip_children: true })
     let cells = v.open_stack("cells", ui.Box { w: .Fixed(a.w), h: .Fixed(t.h), style: clip })
@@ -49,7 +54,7 @@ priv fn draw_wide(mut v: ui.View<Act>, a: Art, t: Wide) {
         let top = b.y - t.y
         paint_body(mut v, inside, b, b.x, top)
         // What is out of sight can't be pressed.
-        if b.x + b.w > 0.0 && b.x < a.w { draw_links(mut v, inside, i, b.x, top) }
+        if b.x + b.w > 0.0 && b.x < a.w { draw_links(mut v, inside, root, i, b.x, top) }
     }
     SideThumb { of: t.key, view: a.w, most: t.most, at: t.at }.draw(mut v, a.side, a.p, t.h)
     v.end(move cells)
@@ -69,11 +74,37 @@ priv fn name_heading(mut v: ui.View<Act>, a: Art, index: u64) {
     v.end(move words)
     v.end(move at)
 }
+/// Makes the start of a footnote an element, for its number to lead to.
+priv fn name_note(mut v: ui.View<Act>, a: Art, index: u64) {
+    let b: view Body = a.laid.bodies[index]
+    let n = a.doc.blocks[b.block].note
+    if n == 0 || a.doc.notes[n - 1] != b.piece { return }
+    let at = kit.open_at(mut v, "note$n", a.x + b.x, a.y + b.y)
+    let words = v.open_stack("words", ui.Box { w: .Fixed(b.w), h: .Fixed(b.height()) })
+    v.describe(ui.READ_ONLY, a.doc.piece_text(a.doc.pieces[b.piece]))
+    v.end(move words)
+    v.end(move at)
+}
+/// What `name_note` makes of note `n`, below the container that the parts of the text are in.
+fn note_id(root: ui.Id, n: u64) -> ui.Id { root.child("note$n").child("words") }
+
+priv fn draw_image(mut v: ui.View<Act>, a: Art, shown: Photo) {
+    let block: view Block = a.doc.blocks[shown.block]
+    let .Photo(image) = block.kind else { return }
+    let said = a.doc.piece_text(a.doc.pieces[block.first])
+    let named = kit.images.Image { name: if said.is_empty() { image.name.clone() } else { said.to_owned() }, ..image }
+    let at = kit.open_at(mut v, "image${shown.block}", a.x + shown.at.x, a.y + shown.at.y)
+    let me = kit.touch_id(v.scope_id().child("image"))
+    let open: Act = .Follow { to: block.image.clone(), me }
+    kit.images.thumbnail(mut v, "image", named, ui.Size { w: shown.at.w, h: shown.at.h }, a.p, move open)
+    v.end(move at)
+}
+
 /// Bullets, numbers and quote bars.
 priv fn draw_margins<Msg>(mut v: ui.View<Msg>, a: Art) {
     for b in a.laid.bodies {
         let block: view Block = a.doc.blocks[b.block]
-        let ink = if block.quote > 0 { Ink.Secondary } else { Ink.Label }
+        let ink = if block.quote > 0 || block.note > 0 { Ink.Secondary } else { Ink.Label }
         if !block.marker.is_empty() {
             kit.put_text(
                 mut v, block.marker, a.x + block.marker_x, a.y + b.y + b.base(0), 28.0, plain_font(), ink.color(a.p),

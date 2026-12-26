@@ -41,6 +41,7 @@ pub fn State.draw_under(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h
         .Elsewhere => false
     }
     if !heard { v.tell(.Unheard) }
+    if s.sought is .Some(pos) { v.tell(.Reached(plan.showing(mut v, s, kit.markdown.Caret { pos }))) }
     let above = plan.up
     plan.finish(mut v)
     above

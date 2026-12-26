@@ -196,9 +196,9 @@ priv fn Builder.inline(mut b: Builder, event: md.Inline) {
         .Close { .. } => b.close()
         .Link { dest, .. } => b.open(.Link { destination: std.text.from_utf8_lossy(dest) })
         .EndLink => b.close()
-        // Images contribute only their alternative text.
-        .Image { .. } => ()
-        .EndImage => ()
+        // An image contributes its description to the text.
+        .Image { dest, .. } => b.open(.Image { source: std.text.from_utf8_lossy(dest) })
+        .EndImage => b.close()
         .Break { kind } => b.append(if kind is .Hard { "\n" } else { " " })
     }
 }

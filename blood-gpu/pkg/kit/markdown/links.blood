@@ -3,7 +3,8 @@ namespace kit.markdown
 
 /// Makes the links of body `index` elements, so that the keyboard and a screen reader can follow them.
 /// One that wraps has its element on its first line, and the pointer finds the rest of it.
-fn draw_links(mut v: ui.View<Act>, a: Art, index: u64, x: f32, y: f32) {
+/// `root` is the container that the parts of the text are in.
+fn draw_links(mut v: ui.View<Act>, a: Art, root: ui.Id, index: u64, x: f32, y: f32) {
     let b: view Body = a.laid.bodies[index]
     let piece: view Piece = a.doc.pieces[b.piece]
     let seen: Option<u32> = .None
@@ -28,15 +29,28 @@ fn draw_links(mut v: ui.View<Act>, a: Art, index: u64, x: f32, y: f32) {
             let words = link_words(a.doc, piece, link)
             let at = kit.open_at(mut v, "link$index-$link", x + b.inset(l) + first.x, top)
             if is_picture(a.doc.links[link.to_u64()]) { draw_photo(mut v, -0.4, b.base(l) - b.line_top(l) - 11.0, a.p) }
-            let me = v.scope_id().child("button")
             let to = a.doc.links[link.to_u64()].clone()
+            let button = v.scope_id().child("button")
+            let note = a.doc.note_at(to)
+            let me = if note > 0 { note_id(root, note) } else { button }
             kit.unseen_button(mut v, words, end - first.x, b.line_tall(l), .Follow { to, me })
             v.describe_role(.Link)
-            v.describe_name(words)
-            kit.tip_for(mut v, me, a.tips, a.doc.links[link.to_u64()]) { move m => .Tip(move m) }
+            if note > 0 {
+                v.describe_name("Note $note")
+                let says = a.doc.piece_text(a.doc.pieces[a.doc.notes[note - 1]]).to_owned()
+                kit.tip_for(mut v, button, a.tips, says) { move m => .Tip(move m) }
+            } else {
+                v.describe_name(words)
+                kit.tip_for(mut v, button, a.tips, a.doc.links[link.to_u64()]) { move m => .Tip(move m) }
+            }
             v.end(move at)
         }
     }
+}
+/// The number of the note that a link of this text goes to, or 0.
+fn Doc.note_at(d: Doc, link: str) -> u64 {
+    let n = note_of(link) ?? 0
+    if n <= d.notes.len() { n } else { 0 }
 }
 /// The words of a link, without the text around them.
 fn link_words(doc: Doc, piece: Piece, link: u32) -> view str {

@@ -75,3 +75,24 @@ test "a table that is too wide moves sideways under the wheel, and one that fits
     small.send(.Wheel { x: 100.0, y: 12.0, dx: 90.0, dy: 0.0, precise: true })
     assert small.page.view.slid.is_empty()
 }
+
+test "the number of a note leads to it, and shows it in a tip" {
+    let d = desk_of(State.new("Said[^a].\n\nMore\n\n[^a]: Because of *this*"))
+    assert d.page.view.selected() == "" && d.scene.place_named("Note 1") is .Some(_)
+    d.click("Note 1")
+    assert d.page.asked is .None
+    d.say(.SelectAll)
+    assert d.page.view.selected() == "Said¹.\nMore\nBecause of this"
+}
+
+test "a paragraph that is one known image shows it, and opens it" {
+    let lake = kit.images.Image { source: "ridge-0", name: "Lake", width: 560, height: 420 }
+    let assets = Assets {}
+    assets.images.insert("lake.png", lake)
+    let source = "Look:\n\n![A quiet lake](lake.png)\n\n![Unknown](sea.png)\n\n![Inline](lake.png) stays words"
+    let d = desk_of(State.with(source, assets))
+    let at = d.scene.place_named("A quiet lake") ?? ui.Rect.zero()
+    assert at.w == 560.0 && at.h == 420.0 && d.scene.place_named("Unknown") is .None
+    d.click("A quiet lake")
+    assert d.page.asked == .Some(Ask.Picture("ridge-0"))
+}

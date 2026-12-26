@@ -15,6 +15,8 @@ struct Piece { start: u32, end: u32, spans: Vec<ui.RichSpan> = [], hash: u64 = 0
     Listing
     Table { columns: Vec<text.CellAlignment> }
     Rule
+    /// The image that its paragraph was. Its piece is the description.
+    Photo(kit.images.Image)
 }
 @derive(Eq) struct Block {
     kind: BlockKind
@@ -30,6 +32,10 @@ struct Piece { start: u32, end: u32, spans: Vec<ui.RichSpan> = [], hash: u64 = 0
     heading: u64 = 0
     marker: str = ""
     marker_x: f32 = 0.0
+    /// The footnote it belongs to, or 0.
+    note: u64 = 0
+    /// Where the image is from that is all there is in the paragraph.
+    image: str = ""
 }
 
 struct Doc {
@@ -37,6 +43,8 @@ struct Doc {
     blocks: Vec<Block> = []
     pieces: Vec<Piece> = []
     links: Vec<str> = []
+    /// The piece that each footnote starts with.
+    notes: Vec<u64> = []
 }
 
 /// Where UTF-16 units, which the Markdown parser counts in, fall in the bytes. Plain ASCII needs no table.
@@ -73,11 +81,39 @@ struct Reader {
     low: u64 = 0
     /// The inline style the last link came from. Two links next to each other may go to one place.
     linked: Option<u64> = .None
+    /// The ink of what has none of its own.
+    ink: Ink = .Label
 }
 
 fn Doc.markdown(source: str) -> Doc {
+    let .Some(Noted { text, notes }) = part_notes(source) else { return read_markdown(source, .Label) }
+    let d = read_markdown(text, .Label)
+    d.blocks.push(Block { kind: .Rule, first: d.pieces.len(), last: d.pieces.len(), before: 14.0 })
+    for i in 0..notes.len() {
+        let note = read_markdown(notes[i], .Secondary)
+        for b in 0..note.blocks.len() {
+            note.blocks[b].note = i + 1
+            note.blocks[b].indent += NOTE_IN
+            note.blocks[b].marker_x += NOTE_IN
+        }
+        if !note.blocks.is_empty() {
+            note.blocks[0].before = if i == 0 { 7.0 } else { 0.0 }
+            if note.blocks[0].marker.is_empty() {
+                note.blocks[0].marker = "${i + 1}."
+                note.blocks[0].marker_x = 1.0
+            }
+        }
+        d.notes.push(d.pieces.len())
+        d.add(move note)
+    }
+    move d
+}
+/// How far in a footnote is, as in a list with numbers.
+priv const NOTE_IN: f32 = 28.0
+
+priv fn read_markdown(source: str, ink: Ink) -> Doc {
     let parsed = text.MarkdownDocument.parse(source)
-    let r = Reader { units: Units.of(parsed.text) }
+    let r = Reader { units: Units.of(parsed.text), ink }
     r.doc.text = parsed.text.clone()
     let i: u64 = 0
     while i < parsed.blocks.len() {
@@ -167,7 +203,7 @@ priv fn Reader.block(mut r: Reader, parsed: text.MarkdownDocument, i: u64, befor
     let edge = quote.to_f32() * 14.0
     let block = Block { kind: .Rule, first: r.doc.pieces.len(), last: r.doc.pieces.len(), before, indent: edge, quote
         depth: source.list_depth }
-    let base = Base { ink: if source.quote_depth > 0 { .Secondary } else { .Label } }
+    let base = Base { ink: if source.quote_depth > 0 { .Secondary } else { r.ink } }
     match source.kind {
         .Heading { level } => {
             base.size = heading_size(level)
@@ -175,7 +211,10 @@ priv fn Reader.block(mut r: Reader, parsed: text.MarkdownDocument, i: u64, befor
             block.kind = .Prose(base.size)
             block.heading = level
         }
-        .Paragraph => { block.kind = .Prose(kit.BODY) }
+        .Paragraph => {
+            block.kind = .Prose(kit.BODY)
+            block.image = only_image(parsed, source.range)
+        }
         .Code { language, info } => {
             block.kind = .Code { title: code_title(language), language: language.clone() }
             r.code(source.range, code_language(language))
@@ -200,6 +239,12 @@ priv fn Reader.block(mut r: Reader, parsed: text.MarkdownDocument, i: u64, befor
     r.styled(parsed, source.range, base)
     block.last = r.doc.pieces.len()
     r.doc.blocks.push(move block)
+}
+
+/// Where the image is from that a paragraph consists of, or "".
+priv fn only_image(parsed: text.MarkdownDocument, range: text.Range) -> str {
+    for i in parsed.inlines { if i.range == range && i.kind is .Image { source } { return source.clone() } }
+    ""
 }
 
 /// Reads the rows of a table from block `from`, and answers the block after it.
@@ -269,6 +314,7 @@ priv fn Reader.style(
             .Emphasis => { lean = true }
             .Strong => { strong = true }
             .Code => { code = true }
+            .Image { .. } => {}
             .Strikethrough => { mark = mark | MARK_STRIKE }
             .Link { destination } => {
                 if r.linked != .Some(i) {
