@@ -27,13 +27,17 @@ scripts/style-allowance.json lets it have:
   bare     a function or constant with neither `pub` nor `priv` that no other file mentions, so it should be
            `priv`, or any such item that another package names in full, so it should be `pub`. A method called
            on a value isn't seen, nor a type that only its file names: others can still hold its values.
+  reach    with --reach, which takes two minutes: a function, constant or type that nothing uses, or whose
+           mark isn't what the compiler sees of its use: `pub` for what other packages use, their tests
+           included, `priv` for what only its file uses, and neither for the rest. Of a type only a missing
+           `pub` counts.
   fields   a field of a `pub struct` in a package with neither `pub` nor `priv`: any package can write it
   engine   a file of pkg/ui or pkg/abi that upstream lacks and docs/ENGINE.md doesn't list, or the other way
            round. Tests don't count.
   docs     a file that docs/ names and that doesn't exist, or a block of Blood code there, which nothing
            compiles: name a file that shows the same
 
-./b style --shrink lowers the allowance to what is left. Nothing raises it.
+./b style --shrink lowers the allowance to what is left, for `reach` only with --reach. Nothing raises it.
 """
 import collections
 import json
@@ -43,6 +47,7 @@ import subprocess
 import sys
 
 import engine_files
+import reach
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 STRUCTURE = ROOT / "docs/STRUCTURE.md"
@@ -575,7 +580,7 @@ def warnings(text):
             yield where_is[name], line
 
 
-def findings():
+def findings(with_reach):
     found, sources = collections.defaultdict(list), {}
     # What the engine and the language name. The tests of the engine have enums that nothing else sees.
     foreign = [frozenset(two) for two in (("Some", "None"), ("Ok", "Err"), ("Less", "Equal", "Greater"))]
@@ -611,6 +616,9 @@ def findings():
         found[package(path), "cases"].append(message)
     for where, all_ in bare_items(sources).items():
         found[where, "bare"] += all_
+    if with_reach:
+        for where, line in reach.wrong(ROOT, sources, package, is_app):
+            found[where, "reach"].append(line)
     lint = subprocess.run([ROOT / "b", "lint"], capture_output=True, text=True)
     text = lint.stdout + lint.stderr
     if "lint[" not in text and lint.returncode:
@@ -629,7 +637,8 @@ def findings():
 
 
 def main():
-    found = findings()
+    with_reach = "--reach" in sys.argv[1:]
+    found = findings(with_reach)
     allowed = json.loads(ALLOWANCE.read_text()) if ALLOWANCE.exists() else None
     now = collections.defaultdict(dict)
     for (where, rule), all_ in sorted(found.items()):
@@ -637,7 +646,10 @@ def main():
     if "--shrink" in sys.argv[1:]:
         if allowed is not None:
             now = {
-                where: {rule: min(n, now.get(where, {}).get(rule, 0)) for rule, n in rules.items()}
+                where: {
+                    rule: n if rule == "reach" and not with_reach else min(n, now.get(where, {}).get(rule, 0))
+                    for rule, n in rules.items()
+                }
                 for where, rules in allowed.items()
             }
         left = {where: {r: n for r, n in rules.items() if n} for where, rules in now.items()}
@@ -652,7 +664,7 @@ def main():
             print("\n".join(all_))
             print(f"style: {where} has {len(all_)} of `{rule}`, {limit} allowed\n")
     total = sum(len(all_) for all_ in found.values())
-    room = sum(n for rules in allowed.values() for n in rules.values())
+    room = sum(n for rules in allowed.values() for rule, n in rules.items() if with_reach or rule != "reach")
     if failed:
         sys.exit(1)
     print(f"ok: style, {total} left of {room} allowed")

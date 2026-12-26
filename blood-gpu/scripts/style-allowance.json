@@ -9,7 +9,7 @@
     "cases": 1
   },
   "apps/code/definitions/live": {
-    "dropped": 3
+    "dropped": 2
   },
   "apps/code/project/live": {
     "dropped": 7
@@ -19,9 +19,6 @@
   },
   "apps/git/repository": {
     "cases": 3
-  },
-  "apps/git/repository/live": {
-    "dropped": 3
   },
   "apps/git/repository/screens": {
     "cases": 5

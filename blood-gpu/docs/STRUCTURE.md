@@ -120,7 +120,7 @@ Add it to `Symbol` and `Symbol.info` in `kit/symbols/symbol.blood`. `swift scrip
 - `priv`: only its file uses it.
 - Neither: other files of the package use it. The compiler takes that for public today, so nothing but this rule keeps other packages away from it.
 
-`./b style` finds a function or constant without either that only its file mentions, and any name without either that another package names in full. It can't see a method called on a value.
+`./b style` finds a function or constant without either that only its file mentions, and any name without either that another package names in full. It can't see a method called on a value. `./b style --reach` can: it asks the compiler, takes two minutes, and also finds what nothing uses. Run it after larger changes.
 
 ## Tests
 
