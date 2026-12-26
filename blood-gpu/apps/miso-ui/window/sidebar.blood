@@ -3,7 +3,7 @@ namespace miso_ui
 
 const SEARCH_TOP: f32 = 9.0
 /// Where the rows begin, under the search field.
-fn list_top(p: kit.Palette) -> f32 { kit.TOOLBAR_HEIGHT + SEARCH_TOP + p.height(.Large) + 8.0 }
+priv fn list_top(p: kit.Palette) -> f32 { kit.TOOLBAR_HEIGHT + SEARCH_TOP + p.height(.Large) + 8.0 }
 
 fn search_id() -> ui.Id {
     let content = ui.key("window").child("miso").child("side").child("slide").child("content")
