@@ -31,6 +31,8 @@ pub extern service ProbeHost {
     /// The number that `screencapture -l` takes.
     fn window_number(host: u64) -> u64 = "blood_ui_window_number"
     fn refresh_hz(host: u64) -> u64 = "blood_ui_refresh_hz"
+    /// The room inside the window now, in points: its width times 2^32 and its height.
+    fn content_size(host: u64) -> u64 = "blood_ui_content_size"
 }
 
 /// One turn of the loop: the events since the last one, then the frame that they asked for.

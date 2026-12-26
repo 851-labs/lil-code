@@ -231,7 +231,13 @@ priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64
             }
             .Size { w, h } => {
                 ui.WindowHost.set_logical_size(host, w, h)
-                post(host, ui.engine.EV_RESIZE, 0, w.to_i32() * 16, h.to_i32() * 16)
+                // A window has a least size, and AppKit keeps it on its screen.
+                let is = ui.ProbeHost.content_size(host)
+                let (is_w, is_h) = ((is >> 32).to_u32(), (is & 0xFFFF_FFFF).to_u32())
+                if (is_w, is_h) != (w, h) {
+                    say("replay: the window can't be $w by $h here, so it is $is_w by $is_h")
+                }
+                post(host, ui.engine.EV_RESIZE, 0, is_w.to_i32() * 16, is_h.to_i32() * 16)
                 posted = true
             }
             .Quit => {

@@ -20,3 +20,12 @@ uint64_t blood_ui_refresh_hz(uint64_t host) {
     NSScreen *screen = s && s->window ? (s->window.screen ?: NSScreen.mainScreen) : nil;
     return screen ? (uint64_t)screen.maximumFramesPerSecond : 0;
 }
+
+// The room inside the window, in its own points: the width in the upper half.
+uint64_t blood_ui_content_size(uint64_t host) {
+    BORROW_SHELL(s, host);
+    if (!s || !s->window) return 0;
+    NSSize size = s->window.contentView.bounds.size;
+    double scale = s->ui_scale > 0.0f ? s->ui_scale : 1.0;
+    return (uint64_t)lround(size.width / scale) << 32 | (uint32_t)lround(size.height / scale);
+}

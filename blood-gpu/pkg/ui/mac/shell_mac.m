@@ -4746,6 +4746,12 @@ void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
         s->shadow_dirty = true;
         [s->window setFrame:NSMakeRect(old_f.origin.x, next_y, phys_w, phys_h) display:NO];
         s->resizing_programmatic = false;
+        // AppKit keeps a titled window on its screen, so it can come out smaller.
+        if (!s->is_panel && s->metal_view) {
+            NSSize got = s->metal_view.bounds.size;
+            s->w_pt = (uint32_t)lround(got.width / (double)ui_sc);
+            s->h_pt = (uint32_t)lround(got.height / (double)ui_sc);
+        }
         float bs = (float)s->window.backingScaleFactor;
         if (bs >= 1.0f) s->scale = bs;
         if (s->metal_view) layout_backdrop(s, s->metal_view.bounds.size);

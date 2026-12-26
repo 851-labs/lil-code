@@ -12,7 +12,7 @@
 ///     3.0 pick 2                    choose the second item of the open menu, or close it with 0
 ///     3.2 settle                    wait until nothing moves, 3 s at most
 ///     3.2 shot after-press          capture the window; time stands still meanwhile
-///     3.3 size 900 600              resize the window
+///     3.3 size 900 600              resize the window, as far as it and the screen allow
 ///     3.3 side press Accounts       any of these but quit, in the window beside the main one
 ///     3.4 quit                      otherwise it quits half a second after the last line
 namespace replay.script
