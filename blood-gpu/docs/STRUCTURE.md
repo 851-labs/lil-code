@@ -155,6 +155,7 @@ A package uses only those below it, and a folder in a package only those after i
 | `pkg/kit` | `overlays` |
 | `pkg/kit` | `viewer` |
 | `pkg/kit` | `images` |
+| `pkg/kit` | `grid` |
 | `pkg/kit` | `tree` |
 | `pkg/kit` | `table` |
 | `pkg/kit` | `list` |

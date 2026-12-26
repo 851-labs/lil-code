@@ -18,7 +18,16 @@ pub struct Picks {
 }
 
 pub fn Picks.new(many: bool) -> Picks { Picks { many } }
-pub fn Picks.has(s: Picks, row: u64) -> bool { s.runs.any({ r => row >= r.from && row < r.to }) }
+pub fn Picks.has(s: Picks, row: u64) -> bool {
+    // A rubber band over a grid leaves a run in each of its lines.
+    let low: u64 = 0
+    let high = s.runs.len()
+    while low < high {
+        let mid = (low + high) / 2
+        if s.runs[mid].to <= row { low = mid + 1 } else { high = mid }
+    }
+    low < s.runs.len() && s.runs[low].from <= row
+}
 /// Nothing is chosen, and the keyboard is on no row.
 fn Picks.is_new(s: Picks) -> bool { s.runs.is_empty() && s.anchor is .None && s.cursor is .None }
 /// How many rows are chosen. Headers in the middle of a run count too.
@@ -78,6 +87,49 @@ fn Picks.press(mut s: Picks, row: u64, mods: ui.Mods) {
     if s.many && mods.shift { s.stretch(row) } else if s.many && mods.cmd { s.toggle(row) } else { s.only(row) }
 }
 
+/// Chooses these, which are in order, and leaves the keyboard on the first.
+pub fn Picks.these(mut s: Picks, rows: [u64]) {
+    s.clear()
+    s.runs = runs_of(rows)
+    if !rows.is_empty() {
+        s.anchor = .Some(rows[0])
+        s.cursor = .Some(rows[0])
+    }
+}
+/// What a rubber band does with the rows it lies over, which are in order. `was` is what was chosen before it.
+/// With `turns` it lets go of those that were chosen, as with Command.
+/// Says whether other rows are chosen now.
+fn Picks.band(mut s: Picks, was: [Run], over: [Run], turns: bool) -> bool {
+    let all: Vec<Run> = []
+    // Both are in order, so one walk through the ends of all runs does it.
+    let (i, k, at): (u64, u64, u64) = (0, 0, 0)
+    loop {
+        let a = if i < was.len() { was[i] } else { FAR }
+        let b = if k < over.len() { over[k] } else { FAR }
+        if a.from == FAR.from && b.from == FAR.from { break }
+        let (in_a, in_b) = (at >= a.from, at >= b.from)
+        let end = std.num.min(if in_a { a.to } else { a.from }, if in_b { b.to } else { b.from })
+        if end > at && (if turns { in_a != in_b } else { in_a || in_b }) {
+            let n = all.len()
+            if n > 0 && all[n - 1].to == at { all[n - 1].to = end } else { all.push(Run { from: at, to: end }) }
+        }
+        at = end
+        if at >= a.to { i += 1 }
+        if at >= b.to { k += 1 }
+    }
+    s.kept = []
+    if all == s.runs { return false }
+    // The arrows and Shift go on from the first.
+    let first: Option<u64> = if all.is_empty() { .None } else { .Some(all[0].from) }
+    s.anchor = first
+    s.cursor = first
+    s.runs = move all
+    true
+}
+/// What is chosen now, for `band`.
+fn Picks.now(s: Picks) -> Vec<Run> { s.runs.clone() }
+priv const FAR: Run = Run { from: 0xFFFF_FFFF_FFFF, to: 0xFFFF_FFFF_FFFF }
+
 /// The rows have other numbers now: `to` says which, or that a row is gone.
 fn Picks.moved(mut s: Picks, to: |u64| -> Option<u64>) {
     s.runs = carried(s.runs, to)
@@ -89,6 +141,9 @@ priv fn carried(runs: [Run], to: |u64| -> Option<u64>) -> Vec<Run> {
     let rows: Vec<u64> = []
     for r in runs { for i in r.from..r.to { if to(i) is .Some(k) { rows.push(k) } } }
     rows.sort()
+    runs_of(rows)
+}
+priv fn runs_of(rows: [u64]) -> Vec<Run> {
     let out: Vec<Run> = []
     for i in rows {
         let n = out.len()

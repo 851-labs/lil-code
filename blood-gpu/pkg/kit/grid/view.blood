@@ -1,0 +1,390 @@
+/// Draws the lines in sight. The cells only show and speak: one layer over them all takes the pointer, so a press
+/// goes on when its cell has scrolled away, and a rubber band can start anywhere.
+namespace kit.grid
+
+/// Lines are ready this far beyond the edges.
+priv const BEYOND: f32 = 120.0
+/// How long something is held over a cell before it opens.
+priv const SPRING_NS: u64 = 700_000_000
+/// How long after a click on a chosen name the name is edited: a second click could still come.
+priv const SLOW_NS: u64 = 600_000_000
+/// Left and right of the words, for the fill of a name that is chosen.
+priv const WORD_SIDE: f32 = 4.0
+/// How much of something faint shows, and of what is in the hand.
+priv const FAINT: f32 = 0.5
+
+/// What all cells of a frame share.
+@derive(Copy) struct Frame {
+    p: kit.Palette
+    /// How far the content is scrolled, and how much of it shows.
+    up: f32
+    h: f32
+    front: bool
+    /// What is chosen is in the hand.
+    lifted: bool
+    /// The cell that something would be dropped on.
+    aimed: Option<u64>
+    font: ui.Font
+    note: ui.Font
+}
+
+/// The layout for this width: the one there is, or a new one until `Sized` has arrived.
+priv fn State.laid(s: State, fresh: Option<Layout>) -> view Layout from { s, fresh } {
+    if fresh is .Some(l) { return l }
+    s.lay
+}
+priv fn State.relaid(s: State, w: f32) -> Option<Layout> {
+    if s.lay.w == w { return .None }
+    let l = Layout { look: s.lay.look, w, groups: s.lay.groups.clone() }
+    l.lay()
+    .Some(move l)
+}
+/// How far the content is scrolled in a box of this size.
+fn State.fit(s: State, w: f32, h: f32, now: u64) -> f32 {
+    let fresh = s.relaid(w)
+    let l = s.laid(fresh)
+    let most = std.num.max(l.all - h, 0.0)
+    if s.pending is .Some(i) {
+        let r = l.room(i)
+        return std.num.clamp(r.y + r.h / 2.0 - h / 2.0, 0.0, most)
+    }
+    if s.lay.w == w { return if s.held.view == h { s.held.at(now) } else { std.num.min(s.held.at(now), most) } }
+    std.num.clamp(l.kept(s.lay, s.held.target()), 0.0, most)
+}
+
+/// Draws the grid in the open stack. `c` is what the window's hand holds. A grid that isn't dragged from or into
+/// gets an empty one. `about` says what a cell is, and `picture` draws one into the open square. Both are asked
+/// only for cells in sight or close to it.
+pub fn State.draw<M: std.Clone>(
+    s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>, size: ui.Size, send: |move Msg| -> M,
+    about: |u64| -> Item, picture: |mut ui.View<M>, move Cell| -> (),
+) {
+    let now = v.now_ns
+    let (w, h) = (size.w, size.h)
+    let calm = p.reduce_motion || !(v.springs.pref is .Full)
+    let box = v.scope_id().child("box")
+    if s.box != box || s.held.view != h || s.lay.w != w || s.calm != calm { v.tell(send(.Sized { box, w, h, calm })) }
+    if s.held.busy(now) { v.keep_moving() }
+    let fresh = s.relaid(w)
+    let l = s.laid(fresh)
+    let up = ui.engine.on_pixels(s.fit(w, h, now))
+    let target = s.hand(mut v, c, up, send, about)
+    s.wait(mut v, now, target, send)
+    let aimed: Option<u64> = match target { .Some(.On(i)) => .Some(i), _ => .None }
+    let k = l.look
+    let font = ui.Font.sized(k.text, p.m.type.face(ui.FACE_REGULAR))
+    let lifted = c.held() is .Some(one) && s.grab is .Some(g) && g.moved && s.ids[g.cell] == one.id
+    let front = v.is_focused(box.child("cells")) && p.key
+    let f = Frame {
+        p, up, h, front, lifted, aimed, font
+        note: ui.Font.sized(k.text - NOTE_LESS, p.m.type.face(ui.FACE_REGULAR))
+    }
+
+    let all = v.open_stack("box", ui.Box {
+        w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true })
+    })
+    s.draw_lines(mut v, l, f, send, about, picture)
+    v.describe_name(s.name)
+    v.on_input { move e => with_send(s.on_keys(move e, now), send) }
+    v.always_tab()
+    if s.ids.is_empty() {
+        let line = p.line(.Body)
+        kit.place(mut v, "empty", ui.Rect.new(0.0, (h - line) / 2.0, w, line)) { mut v =>
+            v.text_box("words", s.o.empty, .Fill, .Hug, v.style(ui.Style {
+                font: p.centered(.Body), color: .Some(p.secondary)
+            }))
+        }
+    }
+    s.draw_layer(mut v, l, p, up, target)
+    v.on_input { move e => with_send(s.on_pointer(e, l, up, front), send) }
+    v.skip_tab()
+    v.keep_focus()
+    v.decorative()
+    s.draw_field(mut v, l, p, up, send)
+    if s.held.knob(ui.Rect.new(0.0, 0.0, w, h), l.all, up, now, v.scrollers_take_room) is .Some(k) {
+        s.held.draw_knob(mut v, k, p, |m: kit.scroll.HeldMsg| -> M { send(.Roll(m)) })
+    }
+    v.end(move all)
+}
+
+/// What the hand took from this grid, over everything in the window: the name of the cell and how many there are.
+pub fn State.draw_carried<M>(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>, name: |u64| -> str) {
+    let .Some(one) = c.held() else { return }
+    let .Some(i) = s.find(one.id) else { return }
+    kit.list.draw_hand(mut v, p, c, name(i), .None, s.picks.count())
+}
+
+priv fn State.draw_lines<M: std.Clone>(
+    s: State, mut v: ui.View<M>, l: Layout, f: Frame, send: |move Msg| -> M,
+    about: |u64| -> Item, picture: |mut ui.View<M>, move Cell| -> (),
+) {
+    let (up, h) = (f.up, f.h)
+    if l.rows == 0 {
+        v.end(v.open_list("cells", ui.Box { w: .Fill, h: .Fill }, ui.ListAt.none()))
+        return
+    }
+    let (first, end) = (l.row_at(up - BEYOND), l.row_at(up + h + BEYOND) + 1)
+    let kept = l.pinned(up)
+    let shown = ui.ListAt { first, end, anchor: first, top: l.row(first).top - up, sticky: kept, count: l.rows }
+    let list = v.open_list("cells", ui.Box { w: .Fill, h: .Fill }, shown)
+    for n in first..end {
+        let r = l.row(n)
+        let g = l.spans[r.span]
+        let .Some(line) = r.line else {
+            let hides = kept is .Some(k) && k.row == n
+            let own = v.open_stack_at("heading", n, ui.Box { w: .Fixed(l.w), h: .Fixed(r.h) })
+            if r.h > 0.0 && !hides { draw_heading(mut v, f.p, l.groups[r.span].title, l.w, .Lies) }
+            v.end(move own)
+            continue
+        }
+        let row = v.open_row_at("line", n, ui.Box {
+            w: .Fixed(l.w), h: .Fixed(r.h), pad: ui.Insets { left: SIDE, right: 0.0, top: 0.0, bottom: 0.0 }
+        })
+        let start = g.first + line * l.columns
+        for i in start..std.num.min(start + l.columns, g.end) { s.draw_cell(mut v, l, f, i, send, about, picture) }
+        v.end(move row)
+        v.describe_role(.Group)
+    }
+    if kept is .Some(k) {
+        let own = v.open_stack("pinned", ui.Box { w: .Fixed(l.w), h: .Fixed(HEADING) })
+        draw_heading(mut v, f.p, l.groups[l.row(k.row).span].title, l.w, .Stays)
+        v.end(move own)
+    }
+    v.end(move list)
+}
+/// The heading that stays at the top while its cells pass under it. The next one pushes it out.
+fn Layout.pinned(s: Layout, up: f32) -> Option<ui.Sticky> {
+    let n = s.span_at(up)
+    let g = s.spans[n]
+    if g.body <= g.top || g.top >= up { return .None }
+    let next = if n + 1 < s.spans.len() { s.spans[n + 1].top } else { s.all }
+    .Some(ui.Sticky { row: g.row, y: std.num.min(next - up - HEADING, 0.0) })
+}
+@derive(Copy) enum Heading { Lies, Stays }
+priv fn draw_heading<M>(mut v: ui.View<M>, p: kit.Palette, title: str, w: f32, how: Heading) {
+    if how is .Stays {
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, HEADING), fill: p.content })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, HEADING - 1.0, w, 1.0), fill: p.separator })
+    }
+    let line = p.line(.Headline)
+    let x = SIDE * 2.0
+    let room = std.num.max(w - x * 2.0, 0.0)
+    let font = p.font(.Headline)
+    let short = kit.shorten(mut v, title, font, room, .End)
+    kit.place_text(mut v, "title", short, ui.Rect.new(x, (HEADING - line) / 2.0, room, line), font, p.label, 2)
+}
+
+priv fn State.draw_cell<M: std.Clone>(
+    s: State, mut v: ui.View<M>, l: Layout, f: Frame, i: u64, send: |move Msg| -> M,
+    about: |u64| -> Item, picture: |mut ui.View<M>, move Cell| -> (),
+) {
+    let item = about(i)
+    let p = f.p
+    let chosen = s.picks.has(i)
+    let aimed = f.aimed == .Some(i)
+    let pale = item.faint || f.lifted && chosen
+    let style = if pale { v.style(ui.Style { opacity: FAINT }) } else { ui.StyleId.none() }
+    let own = v.open_stack_at("cell", s.ids[i].hash(), ui.Box { w: .Fixed(l.step.w), h: .Fixed(l.step.h), style })
+    v.describe_name(item.name)
+    v.describe(if chosen { ui.SELECTED } else { 0u8 }, item.note)
+    let plate = l.plate()
+    if chosen || aimed {
+        let _ = v.paint_rect(ui.PaintRect { at: plate, fill: p.selection(false).fill, radius: p.corner(PLATE_RADIUS) })
+    }
+    let edited = s.edit is .Some(e) && e.cell == i
+    if !edited { draw_words(mut v, l, f, item, if aimed { .Aimed } else if chosen { .Chosen } else { .Plain }) }
+    let side = l.look.icon
+    kit.place(mut v, "picture", ui.Rect.new(plate.x + PLATE, plate.y + PLATE, side, side)) { mut v =>
+        picture(mut v, Cell { at: i, side, chosen, front: f.front })
+    }
+    v.decorative()
+    v.end(move own)
+    v.describe_role(.ListItem)
+    v.describe_place(i + 1, l.count)
+    v.on_click(send(.Take(i)))
+    v.skip_tab()
+    v.keep_focus()
+}
+priv const PLATE_RADIUS: f32 = 6.0
+
+@derive(Copy) enum Stand { Plain, Chosen, Aimed }
+priv fn draw_words<M>(mut v: ui.View<M>, l: Layout, f: Frame, item: Item, stand: Stand) {
+    let p = f.p
+    let k = l.look
+    let r = l.words()
+    let room = r.w - WORD_SIDE * 2.0
+    let (first, second) = lines_of(mut v, item.name, f.font, room)
+    let line = k.line()
+    let wide = std.f32.ceil(std.num.max(v.measure_text(first, f.font), v.measure_text(second, f.font)))
+    let tall = if second.is_empty() { line } else { line * 2.0 }
+    let all = tall + if item.note.is_empty() { 0.0 } else { k.note_line() }
+    // Beside its picture a name is as far from the top as from the bottom.
+    let top = if k.names is .Beside { r.y + (r.h - all) / 2.0 } else { r.y }
+    let left = if k.names is .Beside { r.x + WORD_SIDE } else { r.x + (r.w - wide) / 2.0 }
+    let look = p.selection(f.front || stand is .Aimed)
+    if !(stand is .Plain) {
+        let at = ui.Rect.new(left - WORD_SIDE, top, wide + WORD_SIDE * 2.0, tall)
+        let _ = v.paint_rect(ui.PaintRect { at, fill: look.fill, radius: p.corner(WORD_SIDE) })
+    }
+    let ink = if stand is .Plain { p.label } else { look.label }
+    say_line(mut v, l, first, f.font, top, ink)
+    if !second.is_empty() { say_line(mut v, l, second, f.font, top + line, ink) }
+    if k.notes && !item.note.is_empty() {
+        let short = kit.shorten(mut v, item.note, f.note, room, .End)
+        say_line(mut v, l, short, f.note, top + tall, p.secondary)
+    }
+}
+priv fn say_line<M>(mut v: ui.View<M>, l: Layout, words: str, font: ui.Font, y: f32, color: ui.Color) {
+    let r = l.words()
+    let wide = std.f32.ceil(v.measure_text(words, font))
+    let x = if l.look.names is .Beside { r.x + WORD_SIDE } else { r.x + (r.w - wide) / 2.0 }
+    let _ = v.paint_text(words, ui.PaintText { at: ui.Rect.new(x, y, wide + 1.0, l.look.line()), color, font })
+}
+
+/// A name on two lines, the second "" if it fits on one. It breaks after a space or a mark, and what is left over
+/// is cut in its middle, so that its ending shows.
+fn lines_of<M>(mut v: ui.View<M>, name: str, font: ui.Font, room: f32) -> (str, str) {
+    if v.measure_text(name, font) <= room { return (name.clone(), "") }
+    let (at, good): (u64, u64) = (0, 0)
+    let left = room
+    while at < name.len() {
+        let next = std.text.next_grapheme(name, at)
+        left -= v.measure_text(name[at..next], font)
+        let mark = name.byte(at)
+        // A space may hang over the end of a line.
+        if left < 0.0 && mark != ' ' { break }
+        at = next
+        if mark == ' ' || mark == '-' || mark == '_' || mark == '.' || mark == ',' { good = at }
+    }
+    // A first line that is almost empty is worse than a broken word.
+    let cut = if good * 3 >= at && good < name.len() { good } else { std.num.max(at, std.text.next_grapheme(name, 0)) }
+    let rest = std.text.trim_start(name[cut..])
+    (std.text.trim_end(name[0..cut]).clone(), kit.shorten(mut v, rest, font, room, .Middle))
+}
+
+/// The rubber band, and the line between two cells where something would land.
+priv fn State.draw_layer<M>(s: State, mut v: ui.View<M>, l: Layout, p: kit.Palette, up: f32, to: Option<Target>) {
+    let layer = v.open_stack("pointer", ui.Box { w: .Fill, h: .Fill })
+    if s.band_rect(up) is .Some(r) {
+        let at = r.offset(0.0, -up)
+        let _ = v.paint_rect(ui.PaintRect { at, fill: p.ink(0.08), border_w: 1.0, border_color: p.ink(0.25) })
+    }
+    if to is .Some(.Before(i)) {
+        let r = l.before(i)
+        let at = ui.Rect.new(std.num.max(r.x - 1.0, 0.0), r.y - up, 2.0, r.h)
+        let _ = v.paint_rect(ui.PaintRect { at, fill: p.accent, radius: 1.0 })
+    }
+    v.end(move layer)
+}
+
+/// The field for a name. It lies over the layer, in a list of its own that is scrolled like the other.
+priv fn State.draw_field<M>(s: State, mut v: ui.View<M>, l: Layout, p: kit.Palette, up: f32, send: |move Msg| -> M) {
+    let .Some(e) = s.edit else { return }
+    if e.cell >= l.count { return }
+    let row = l.row_of(e.cell)
+    let r = l.room(e.cell)
+    let words = l.words()
+    let tall = l.look.line() + FIELD_MORE
+    let shown = ui.ListAt { first: row, end: row + 1, anchor: row, top: r.y - up, sticky: .None, count: l.rows }
+    let list = v.open_list("editor", ui.Box { w: .Fill, h: .Fill }, shown)
+    let line = v.open_stack("line", ui.Box { w: .Fixed(l.w), h: .Fixed(r.h) })
+    let wide = std.num.max(words.w, FIELD_LEAST)
+    let x = std.num.clamp(r.x + words.x + (words.w - wide) / 2.0, 0.0, std.num.max(l.w - wide, 0.0))
+    kit.place(mut v, "edit", ui.Rect.new(x, words.y, wide, tall)) { mut v =>
+        let id = kit.field_id(v.scope_id().child("name"))
+        let look = kit.Field { w: wide, h: tall, side: WORD_SIDE, problem: e.problem.clone() }
+        kit.owned_field(mut v, "name", "Name", e.field, look, p) { move c => send(.Field(move c)) }
+        let here = v.is_focused(id)
+        let at = v.focused_id()
+        // Somebody may have gone elsewhere in the meantime.
+        if !here && !e.seen { v.tell(send(if at.is_none() || at == s.focus_id() { .FieldWaits } else { .FieldLeft })) }
+        if here && !e.seen { v.tell(send(.FieldSeen)) }
+        if !here && e.seen { v.tell(send(.FieldLeft)) }
+    }
+    v.end(move line)
+    v.end(move list)
+    v.describe_role(.Group)
+}
+priv const FIELD_MORE: f32 = 6.0
+priv const FIELD_LEAST: f32 = 96.0
+fn State.field_id(s: State) -> ui.Id {
+    kit.field_id(s.box.child("editor").child("line").child("edit").child("at").child("name"))
+}
+
+// What the hand and the clock do
+
+/// Where what the hand holds would go, if it is over the grid. Near an end the grid scrolls.
+priv fn State.hand<M>(
+    s: State, mut v: ui.View<M>, c: kit.reorder.Carry, up: f32, send: |move Msg| -> M, about: |u64| -> Item,
+) -> Option<Target> {
+    let r = c.over(mut v, s.box)?
+    let h = c.held()?
+    s.creep(mut v, kit.reorder.pull(h.y, r.y, r.bottom()), send)
+    let to = s.target(h.x - r.x, h.y - r.y + up, s.find(h.id) is .Some(_), about)?
+    c.land(mut v, send(.Land(to)))
+    .Some(to)
+}
+priv fn State.creep<M>(s: State, mut v: ui.View<M>, pull: f32, send: |move Msg| -> M) {
+    let at = s.held.at(v.now_ns)
+    if pull < 0.0 && at > 0.0 || pull > 0.0 && at < s.held.most() {
+        v.tell(send(.Creep { pull, now: v.now_ns }))
+        v.keep_moving()
+    }
+}
+/// What happens when nothing does for a while.
+priv fn State.wait<M>(s: State, mut v: ui.View<M>, now: u64, to: Option<Target>, send: |move Msg| -> M) {
+    if s.band is .Some(b) && b.moved {
+        let pull = kit.reorder.pull(b.to.y, 0.0, s.held.view)
+        s.creep(mut v, pull, send)
+        // The content may still roll on under a hand that rests.
+        if pull == 0.0 && s.held.busy(now) { v.tell(send(.Creep { pull: 0.0, now })) }
+    }
+    let over: Option<u64> = match to { .Some(.On(i)) => .Some(i), _ => .None }
+    let was: Option<u64> = match s.aim { .Some(a) => .Some(a.cell), .None => .None }
+    if over != was { v.tell(send(.Aim(over))) } else if s.aim is .Some(a) && !a.done {
+        if now >= a.since + SPRING_NS { v.tell(send(.Spring)) } else { v.keep_moving() }
+    }
+    if s.slow is .Some(w) { if now >= w.since + SLOW_NS { v.tell(send(.Slow)) } else { v.keep_moving() } }
+}
+
+// Input
+
+priv fn State.on_pointer(s: State, e: ui.InputEvent, l: Layout, up: f32, front: bool) -> ui.Reply<Msg> {
+    let at = Spot { x: e.x, y: e.y, left: e.rect.x, top: e.rect.y, up }
+    let under = l.pinned(up) is .Some(k) && e.y < k.y + HEADING
+    let hit: Option<(u64, Part)> = if under { .None } else { l.hit(e.x, e.y + up) }
+    let busy = s.grab is .Some(_) || s.band is .Some(_)
+    match e.kind {
+        .Down { button, clicks } => {
+            if button is .Right || button is .Left && e.mods.ctrl {
+                return .Menu(.Menu { cell: match hit { .Some((i, _)) => .Some(i), .None => .None }, keys: false })
+            }
+            if !(button is .Left) { return .Pass }
+            let what: Option<(u64, bool)> = match hit { .Some((i, part)) => .Some((i, part is .Name)), .None => .None }
+            .Send(.Press { hit: what, at, clicks, mods: e.mods, front })
+        }
+        .Move => if busy { .Send(.Pull(at)) } else { .Pass }
+        .Up { .. } => if busy { .Send(.Release(at)) } else { .Pass }
+        .Cancel => if busy { .Send(.LetGo) } else { .Pass }
+        _ => roll(s.held.input(e))
+    }
+}
+priv fn roll(r: Option<ui.Reply<kit.scroll.HeldMsg>>) -> ui.Reply<Msg> {
+    match r ?? .Pass { .Send(m) => .Send(.Roll(m)), .Menu(m) => .Menu(.Roll(m)), .Take => .Take, .Pass => .Pass }
+}
+priv fn State.on_keys(s: State, move e: ui.InputEvent, now: u64) -> ui.Reply<Msg> {
+    match e.kind {
+        .Key { key, .. } => {
+            if key is .F { n } && n == 10 && e.mods.shift || key is .Enter && e.mods.ctrl {
+                return .Menu(.Menu { cell: s.picks.at(), keys: true })
+            }
+            if s.takes(key, e.mods, now) { .Send(.Key { key, mods: e.mods }) } else { .Pass }
+        }
+        .Text { text } => if text.is_empty() { .Pass } else { .Send(.Type(move text)) }
+        _ => .Pass
+    }
+}
+/// The reply with the owner's message.
+priv fn with_send<M>(move r: ui.Reply<Msg>, send: |move Msg| -> M) -> ui.Reply<M> {
+    match move r { .Send(a) => .Send(send(move a)), .Menu(a) => .Menu(send(move a)), .Take => .Take, .Pass => .Pass }
+}

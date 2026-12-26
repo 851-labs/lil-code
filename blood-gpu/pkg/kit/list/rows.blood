@@ -3,8 +3,6 @@
 /// the table are built on it. Rows are numbers here. The owner says what each is, and draws it.
 namespace kit.list
 
-/// This long after a letter, the next one starts a new word.
-priv const TYPE_NS: u64 = 700_000_000
 /// Rows are ready this far beyond the edges.
 priv const BEYOND: f32 = 60.0
 /// The row under the hand is drawn while the list scrolls on, up to this many rows away: it holds the pointer.
@@ -34,8 +32,7 @@ pub struct Rows {
     priv pending: Option<u64> = .None
     /// When the list last scrolled under something carried.
     priv crept: u64 = 0
-    priv typed: str = ""
-    priv typed_at: u64 = 0
+    priv typed: Typed = Typed {}
     priv grab: Option<Grab> = .None
 }
 /// The row under the button of the mouse.
@@ -218,7 +215,7 @@ pub fn Rows.on<M>(
         }
         .Press { row, clicks, mods, x, y, .. } => {
             cmds.focus(r.focus_id())
-            r.typed = ""
+            r.typed.forget()
             if row >= r.count() { return .None }
             let plain = !mods.cmd && !mods.shift
             let late = plain && clicks < 2 && r.picks.has(row) && r.picks.count() > 1
@@ -327,7 +324,7 @@ priv fn Rows.key(
         .Enter => if r.picks.at() is .Some(i) && about(i).picks { return .Some(.Opened { row: i, how: .Keys }) }
         // A space can be part of a name, but no name starts with one.
         .Space => {
-            if !r.typed.is_empty() && now <= r.typed_at + TYPE_NS { return r.type_ahead(" ", now, about, starts) }
+            if r.typed.goes_on(now) { return r.type_ahead(" ", now, about, starts) }
             if r.picks.at() is .Some(i) && about(i).picks { return .Some(.Opened { row: i, how: .Keys }) }
         }
         .Char { ch } => if ch == SELECT_ALL && mods.cmd && r.picks.many {
@@ -373,27 +370,14 @@ fn Rows.next(r: Rows, key: ui.KeyIn, about: |u64| -> Row) -> Option<u64> {
     .None
 }
 
-/// Letters go to the next row that starts with them. The same letter again goes to the one after it.
+/// Letters go to the next row that starts with them.
 priv fn Rows.type_ahead(
     mut r: Rows, text: str, now: u64, about: |u64| -> Row, starts: |u64, str| -> bool,
 ) -> Option<Event> {
-    if now > r.typed_at + TYPE_NS { r.typed = "" }
-    r.typed_at = now
-    let letter = std.text.lower(text)
-    let again = r.typed == letter
-    if !again { r.typed.push(letter) }
-    let n = r.count()
-    if n == 0 { return .None }
-    let from = match r.picks.at() { .Some(i) => if again || r.typed == letter { i + 1 } else { i }, .None => 0 }
-    for k in 0..n {
-        let i = (from + k) % n
-        if about(i).picks && starts(i, r.typed) {
-            r.picks.only(i)
-            r.reveal(i, now)
-            return .Some(.Picked(.Keys))
-        }
-    }
-    .None
+    let i = r.typed.next(text, now, r.count(), r.picks.at()) { i, letters => about(i).picks && starts(i, letters) }?
+    r.picks.only(i)
+    r.reveal(i, now)
+    .Some(.Picked(.Keys))
 }
 /// Whether `name` begins with `letters`, which are small already.
 pub fn begins(name: str, letters: str) -> bool {

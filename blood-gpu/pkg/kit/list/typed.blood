@@ -1,0 +1,29 @@
+/// Letters that are typed to go to a name.
+namespace kit.list
+
+/// This long after a letter, the next one starts a new word.
+priv const TYPE_NS: u64 = 700_000_000
+
+pub struct Typed { priv letters: str = "", priv at: u64 = 0 }
+
+pub fn Typed.new() -> Typed { Typed {} }
+fn Typed.forget(mut t: Typed) { t.letters = "" }
+/// Whether a letter now belongs to the word before it. A space can be part of a name, but no name starts with one.
+fn Typed.goes_on(t: Typed, now: u64) -> bool { !t.letters.is_empty() && now <= t.at + TYPE_NS }
+
+/// The next of `count` that starts with what was typed, from the one that has the keyboard. The same letter again
+/// goes to the one after it.
+fn Typed.next(
+    mut t: Typed, text: str, now: u64, count: u64, from: Option<u64>, starts: |u64, str| -> bool,
+) -> Option<u64> {
+    if now > t.at + TYPE_NS { t.letters = "" }
+    t.at = now
+    let letter = std.text.lower(text)
+    if t.letters != letter { t.letters.push(letter) }
+    let first = match from { .Some(i) => if t.letters == letter { i + 1 } else { i }, .None => 0 }
+    for k in 0..count {
+        let i = (first + k) % count
+        if starts(i, t.letters) { return .Some(i) }
+    }
+    .None
+}

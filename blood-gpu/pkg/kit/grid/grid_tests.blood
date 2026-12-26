@@ -1,0 +1,435 @@
+/// Where cells are, and the grid as a person uses it.
+namespace kit.grid
+
+/// Four columns of cells, 109 points from one to the next, as in the Finder.
+priv const W: f32 = 452.0
+priv const H: f32 = 400.0
+
+priv fn laid(w: f32, counts: [u64], look: Look = Look {}) -> Layout {
+    let title = if counts.len() > 1 { "Group" } else { "" }
+    let l = Layout { look, w, groups: [Group { title: title.clone(), count: n } for n in counts] }
+    l.lay()
+    move l
+}
+
+test "cells of 64 points stand as in the Finder, 109 by 117" {
+    let l = laid(W, [10])
+    assert l.columns == 4 && l.step.w == 109.0 && (l.step.h - 117.0).abs() <= 1.0
+    let r = l.room(5)
+    assert r.x == SIDE + 109.0 && r.y == TOP + l.step.h
+    // However narrow it is, there is a column.
+    assert laid(20.0, [3]).columns == 1 && laid(0.0, []).count == 0
+}
+
+test "a point finds the picture or the name that is there, and nothing between them" {
+    for names in [Names.Below, Names.Beside] {
+        for icon in [16.0f32, 64.0, 512.0] {
+            let l = laid(1400.0, [30, 0, 7], Look { icon, names })
+            for i in 0..l.count {
+                let r = l.room(i)
+                let (a, b) = (l.plate().offset(r.x, r.y), l.name().offset(r.x, r.y))
+                assert l.hit(a.x + a.w / 2.0, a.y + a.h / 2.0) == .Some((i, .Picture))
+                assert l.hit(b.x + b.w / 2.0, b.y + b.h / 2.0) == .Some((i, .Name))
+                assert l.hit(r.x + 0.5, r.bottom() - 1.0) is .None
+                assert l.row(l.row_of(i)).top == r.y
+            }
+        }
+    }
+}
+
+test "arrows keep their column from group to group and pass over empty ones" {
+    let l = laid(W, [6, 0, 3, 5])
+    assert l.beside(1, .Down) == .Some(5) && l.beside(3, .Down) == .Some(5)
+    assert l.beside(5, .Down) == .Some(7) && l.beside(7, .Up) == .Some(5)
+    assert l.beside(8, .Down) == .Some(11) && l.beside(9, .Left) == .Some(8)
+    assert l.beside(12, .Down) == .Some(13) && l.beside(13, .Down) is .None
+    assert l.beside(0, .Up) is .None && l.beside(0, .Left) is .None && l.beside(13, .Right) is .None
+}
+
+test "a rubber band finds the cells that it touches, in any grid" {
+    verify.property(seed: 901, trials: 2000) { mut t =>
+        let counts: Vec<u64> = [t.pick(30) for _ in 0..1 + t.pick(4)]
+        let names: Names = if t.bool() { .Below } else { .Beside }
+        let l = laid(t.pick(900).to_f32(), counts, Look { icon: (16 + t.pick(100)).to_f32(), names })
+        let (x, y) = (t.pick(1000).to_f32() - 50.0, t.pick(3000).to_f32() - 50.0)
+        let band = ui.Rect.new(x, y, t.pick(700).to_f32() + 0.5, t.pick(900).to_f32() + 0.5)
+        let found: Vec<u64> = []
+        for r in l.under(band) { for i in r.from..r.to { found.push(i) } }
+        let (plate, name) = (l.plate(), l.name())
+        let left = std.num.min(plate.x, name.x)
+        let right = std.num.max(plate.right(), name.right())
+        let real: Vec<u64> = [i for i in 0..l.count if {
+            let r = l.room(i)
+            r.x + left < band.right() && r.x + right > band.x && r.y < band.bottom()
+                && r.y + l.look.cell().h > band.y
+        }]
+        t.show("found", found)
+        t.show("real", real)
+        found == real
+    }
+}
+
+test "what a band chooses is what was chosen and what it lies over, or with Command only one of the two" {
+    verify.property(seed: 902, trials: 3000) { mut t =>
+        let some: Vec<Vec<u64>> = [[i for i in 0..24 if t.pick(3) == 0] for _ in 0..2]
+        let (a, b) = (kit.list.Picks.new(true), kit.list.Picks.new(true))
+        a.these(some[0])
+        b.these(some[1])
+        let turns = t.bool()
+        let was = a.now()
+        let _ = a.band(was, b.now(), turns)
+        let real: Vec<u64> = [
+            i for i in 0..24 if {
+                let (x, y) = (some[0].contains(i), some[1].contains(i))
+                if turns { x != y } else { x || y }
+            }
+        ]
+        a.rows() == real && [i for i in 0..24 if a.has(i)] == real
+    }
+}
+
+// The grid in a window
+
+enum PageMsg { Grid(Msg), Carry(kit.reorder.CarryMsg) }
+struct Page {
+    grid: State
+    names: Vec<str>
+    carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    said: Vec<str> = []
+}
+/// Every tenth is a folder.
+priv fn item(names: [str], i: u64) -> Item {
+    Item { name: names[i].clone(), takes: i % 10 == 0, note: if i % 2 == 0 { "$i items" } else { "" } }
+}
+impl ui.App<PageMsg> for Page {
+    fn draw(s: Page, mut v: ui.View<PageMsg>) {
+        let p = kit.palette(false)
+        v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let size = ui.Size { w: W, h: H }
+            s.grid.draw(s.carry, p, mut v, size, |move m: Msg| -> PageMsg { .Grid(move m) }, { i =>
+                item(s.names, i)
+            }) { mut v, move c =>
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, c.side, c.side), fill: p.accent })
+            }
+            s.grid.draw_carried(s.carry, p, mut v, { i => s.names[i].clone() })
+            s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
+        }
+    }
+    fn on(mut s: Page, msg: PageMsg, mut c: ui.Cmds<PageMsg>) {
+        match msg.clone() {
+            .Carry(m) => s.carry.on(m.clone(), mut c)
+            .Grid(m) => {
+                let out = s.hear(m.clone(), mut c)
+                match out {
+                    .Some(.Carry(m)) => s.carry.on(m.clone(), mut c)
+                    .Some(.Opened(id)) => s.said.push("open $id")
+                    .Some(.Sprung(id)) => s.said.push("spring $id")
+                    .Some(.Menu(id)) => s.said.push("menu ${id ?? "none"}")
+                    .Some(.Edited { id, name }) => s.said.push("$id is $name")
+                    .Some(.Typed { name, .. }) => s.grid.set_problem(if name.contains("/") { "No slash" } else { "" })
+                    .Some(.Dropped(to)) => {
+                        let _ = s.carry.take()
+                        s.said.push(match to { .On(id) => "on $id", .Before(i) => "before $i", .Inside => "inside" })
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+priv fn Page.hear(mut s: Page, move m: Msg, mut c: ui.Cmds<PageMsg>) -> Option<Out> {
+    let names = s.names.clone()
+    s.grid.on(move m, mut c) { i => item(names, i) }
+}
+priv fn page(
+    count: u64, move o: Options = Options {}, move groups: Vec<Group> = [],
+) -> kit.testing.Desk<Page, PageMsg> {
+    let g = State.new("Files", Look {}, move o)
+    g.show(["$i" for i in 0..count], move groups)
+    kit.testing.Desk.open(W, H, Page { grid: move g, names: ["Cell $i.txt" for i in 0..count] })
+}
+/// The middle of a cell's picture, or of the first line of its name.
+priv fn at(d: kit.testing.Desk<Page, PageMsg>, cell: u64, part: Part = .Picture) -> (f32, f32) {
+    let g: view State = d.page.grid
+    let r = g.lay.room(cell).offset(0.0, 0.0 - g.held.at(d.scene.now_ns))
+    let q = if part is .Name { g.lay.name() } else { g.lay.plate() }
+    (r.x + q.x + q.w / 2.0, r.y + q.y + if part is .Name { 6.0 } else { q.h / 2.0 })
+}
+priv fn press(mut d: kit.testing.Desk<Page, PageMsg>, cell: u64, mods: ui.Mods = ui.Mods {}) {
+    let (x, y) = at(d, cell)
+    // As the host has them: Command is 1, and Shift 2.
+    let bits: u32 = if mods.cmd { 1 } else if mods.shift { 2 } else { 0 }
+    for kind in [ui.engine.EV_MOVE, ui.engine.EV_DOWN, ui.engine.EV_UP] {
+        d.host(ui.engine.HostEvent {
+            kind, mods: bits, t_ns: d.scene.now_ns, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32()
+        })
+    }
+    // So that the next one isn't a double click.
+    d.wait(600)
+}
+priv fn drag(mut d: kit.testing.Desk<Page, PageMsg>, points: [(f32, f32)]) {
+    d.send(.Move { x: points[0].0, y: points[0].1 })
+    d.send(.Down { x: points[0].0, y: points[0].1 })
+    for (x, y) in points { d.send(.Move { x, y }) }
+}
+
+test "a click chooses, Command adds and takes out, and Shift goes on to a cell" {
+    let d = page(40)
+    press(mut d, 1)
+    assert d.page.grid.chosen() == ["1"] && d.scene.focused() == d.page.grid.focus_id()
+    press(mut d, 6, ui.Mods { cmd: true })
+    press(mut d, 1, ui.Mods { cmd: true })
+    assert d.page.grid.chosen() == ["6"]
+    press(mut d, 9, ui.Mods { shift: true })
+    assert d.page.grid.count_chosen() == 9
+    press(mut d, 7)
+    assert d.page.grid.chosen() == ["7"]
+    d.click_at(W - 3.0, H - 3.0)
+    assert d.page.grid.chosen() == []
+    let (x, y) = at(d, 2)
+    d.click_at(x, y)
+    d.click_at(x, y)
+    d.right_click_at(at(d, 4).0, at(d, 4).1)
+    assert d.page.said == ["open 2", "menu 4"] && d.page.grid.chosen() == ["4"]
+}
+
+test "arrows, pages, letters and Command-A choose and scroll, and other keys go on to the owner" {
+    let d = page(400)
+    press(mut d, 0)
+    d.key(.Right)
+    d.key(.Down)
+    assert d.page.grid.chosen() == ["5"]
+    d.key(.Down, ui.Mods { shift: true })
+    assert d.page.grid.chosen() == ["5", "6", "7", "8", "9"]
+    d.key(.End)
+    d.wait(600)
+    assert d.page.grid.chosen() == ["399"] && d.shows("Cell 399.txt") && !d.shows("Cell 0.txt")
+    d.key(.PageUp)
+    d.wait(600)
+    assert d.page.grid.chosen() == ["387"]
+    d.kind("cell")
+    d.key(.Space)
+    d.kind("20.")
+    d.wait(900)
+    assert d.page.grid.chosen() == ["20"] && d.shows("Cell 20.txt")
+    d.key(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    assert d.page.grid.count_chosen() == 400
+    let g: view State = d.page.grid
+    assert !g.takes(.Space, ui.Mods {}, d.scene.now_ns) && !g.takes(.Down, ui.Mods { cmd: true }, d.scene.now_ns)
+}
+
+test "a rubber band chooses what it lies over, scrolls at the edge and lets go again" {
+    let d = page(400)
+    drag(mut d, [(3.0, 3.0), (60.0, 30.0), (200.0, 180.0)])
+    assert d.page.grid.chosen() == ["0", "1", "4", "5"]
+    d.send(.Move { x: 100.0, y: 60.0 })
+    assert d.page.grid.chosen() == ["0"]
+    d.send(.Move { x: 200.0, y: H + 40.0 })
+    d.wait(1000)
+    let many = d.page.grid.count_chosen()
+    assert many >= 14 && d.page.grid.held.at(d.scene.now_ns) > 300.0
+    d.key(.Escape)
+    assert d.page.grid.count_chosen() == 0
+    d.send(.Up { x: 200.0, y: H + 40.0 })
+    d.frames(4)
+    assert d.page.grid.band is .None
+}
+
+test "chosen cells are dragged onto one that takes them, which opens when they stay, and never onto themselves" {
+    let d = page(40)
+    press(mut d, 1)
+    press(mut d, 2, ui.Mods { cmd: true })
+    let (from, to) = (at(d, 2), at(d, 10))
+    drag(mut d, [from, (from.0 + 10.0, from.1), to])
+    d.frames(2)
+    assert d.page.carry.holds("2") && d.page.grid.chosen() == ["1", "2"]
+    d.wait(800)
+    assert d.page.said == ["spring 10"]
+    d.send(.Up { x: to.0, y: to.1 })
+    d.frames(3)
+    assert d.page.said[1] == "on 10" && d.page.carry.held() is .None
+    let from = at(d, 10)
+    drag(mut d, [from, (from.0 + 10.0, from.1), (from.0 + 12.0, from.1)])
+    d.send(.Up { x: from.0 + 12.0, y: from.1 })
+    d.frames(3)
+    assert d.page.said.len() == 2 && d.page.carry.held() is .None
+}
+
+test "with an order of its own, something lands between two cells" {
+    let d = page(12, Options { between: true })
+    let (from, to) = (at(d, 1), at(d, 7))
+    drag(mut d, [from, (from.0 + 10.0, from.1), (to.0 - 50.0, to.1)])
+    d.send(.Up { x: to.0 - 50.0, y: to.1 })
+    d.frames(3)
+    assert d.page.said == ["before 7"]
+}
+
+test "Return edits the name without its ending, and Escape, an empty name and a problem leave it" {
+    let d = page(40)
+    press(mut d, 3)
+    d.key(.Enter)
+    d.frames(3)
+    assert d.focus().contains("Name")
+    d.kind("New")
+    d.key(.Enter)
+    assert d.page.said == ["3 is New.txt"] && d.scene.focused() == d.page.grid.focus_id()
+    d.key(.Enter)
+    d.kind("a/b")
+    d.key(.Enter)
+    assert d.page.grid.edit is .Some(_) && d.page.said.len() == 1
+    d.key(.Escape)
+    assert d.page.grid.edit is .None && d.page.said.len() == 1
+    // Typed before the field is there.
+    d.send(.Key { key: .Enter, mods: ui.Mods {} })
+    d.send(.Commit { text: "X" })
+    d.frames(4)
+    d.click_at(W - 3.0, H - 3.0)
+    d.frames(3)
+    assert d.page.said[1] == "3 is X.txt"
+}
+
+test "a second click on a name edits it a moment later, and a double click opens" {
+    let d = page(40)
+    press(mut d, 3)
+    let (x, y) = at(d, 3, .Name)
+    d.click_at(x, y)
+    assert d.page.grid.edit is .None
+    d.wait(700)
+    assert d.page.grid.edit is .Some(_)
+    d.key(.Escape)
+    d.wait(600)
+    d.click_at(x, y)
+    d.click_at(x, y)
+    d.wait(900)
+    assert d.page.grid.edit is .None && d.page.said == ["open 3"]
+}
+
+test "the heading of a group stays while its cells pass, and a screen reader hears names and places" {
+    let d = page(60, Options {}, [Group { title: "Today", count: 40 }, Group { title: "Earlier", count: 20 }])
+    d.send(.Wheel { x: 50.0, y: 90.0, dy: 500.0, precise: true })
+    d.frames(3)
+    assert d.place("Today").y < HEADING && d.shows("Cell 20.txt")
+    d.send(.Wheel { x: 50.0, y: 90.0, dy: 3000.0, precise: true })
+    d.frames(3)
+    assert d.place("Earlier").y < H && d.shows("Cell 59.txt")
+    press(mut d, 59)
+    let id = d.page.grid.cell_id("59") ?? ui.Id.none()
+    let words = d.scene.a11y.speak(id)
+    assert words.contains("Cell 59.txt") && words.contains("60 of 60") && words.contains("selected")
+}
+
+test "another size or width keeps the cells at the top, and other cells keep what is chosen" {
+    let d = page(4000)
+    d.send(.Wheel { x: 50.0, y: 90.0, dy: 40_000.0, precise: true })
+    d.frames(3)
+    let g: view State = d.page.grid
+    let first = (g.lay.row_at(g.held.target()) - 1) * g.lay.columns
+    d.page.grid.set_look(Look { icon: 128.0 })
+    d.redraw()
+    d.frames(3)
+    let g: view State = d.page.grid
+    let row = g.lay.row_of(first)
+    assert g.lay.row_at(g.held.target()) == row
+    d.page.grid.choose("2000", d.scene.now_ns)
+    d.page.grid.show(["${3999 - i}" for i in 0..4000])
+    d.redraw()
+    d.frames(3)
+    assert d.page.grid.chosen() == ["2000"] && d.page.grid.picks.at() == .Some(1999)
+}
+
+struct Try { name: str }
+priv fn draw_name(t: Try, mut v: ui.View<u64>) {
+    let font = ui.Font.sized(12.0, ui.FACE_REGULAR)
+    let room = v.measure_text("the-first-part", font)
+    let (a, b) = lines_of(mut v, t.name, font, room)
+    let fits = v.measure_text(b, font) <= room
+    v.col("page", ui.Box { h: .Fill }) { mut v =>
+        v.text_box("words", "-", .Fill, .Hug, v.style(ui.Style { font }))
+        v.describe(ui.READ_ONLY, "$a|$b|$fits")
+    }
+}
+priv fn broken(name: str) -> Vec<str> {
+    let scene = ui.Scene.open<u64>(64, 400.0, 100.0)
+    let sh = ui.FakeShell {}
+    let t = Try { name: name.clone() }
+    for _ in 0..3 {
+        scene.invalidate()
+        let _ = scene.step_with(t, mut sh, ui.OutlineText {}, draw_name)
+    }
+    [part.clone() for part in std.text.join(scene.read_aloud(), "").split("|")]
+}
+test "a long name breaks after a mark and loses its middle, not its ending" {
+    let long = broken("the-first-part-and-then-a-lot-more-of-it.txt")
+    assert long[0].ends_with("the-first-") && long[1].contains("…") && long[1].ends_with("txt") && long[2] == "true"
+    let short = broken("Report")
+    assert short[0].ends_with("Report") && short[1] == ""
+    let plain = broken("aaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    assert plain[0].len() > 5 && !plain[1].is_empty() && plain[2] == "true"
+}
+
+test "the grid fits together whatever is shown, pressed, typed and dragged" {
+    verify.property(seed: 903, trials: 120) { mut t =>
+        let d = page(t.pick(60))
+        for _ in 0..t.pick(25) {
+            let (x, y) = (t.pick(460).to_f32(), t.pick(420).to_f32())
+            let does = t.pick(12)
+            t.show("does", does)
+            match does {
+                0 => {
+                    let n = t.pick(60)
+                    let from = t.pick(20)
+                    d.page.names = ["Cell ${from + i}.txt" for i in 0..n]
+                    let part = t.pick(n + 1)
+                    d.page.grid.show(["${from + i}" for i in 0..n], if t.bool() { [] } else {
+                        let last = Group { title: "B", count: n - part }
+                        [Group { title: "A", count: part }, Group { title: "", count: 0 }, move last]
+                    })
+                    d.redraw()
+                }
+                1 => {
+                    d.page.grid.set_look(Look {
+                        icon: (t.pick(600)).to_f32(), names: if t.bool() { .Below } else { .Beside }, notes: t.bool()
+                    })
+                    d.redraw()
+                }
+                2 | 3 => d.click_at(x, y)
+                4 => d.send(.Down { x, y })
+                5 | 6 => d.send(.Move { x, y })
+                7 => d.send(.Up { x, y })
+                8 => d.send(.Wheel { x: 50.0, y: 50.0, dy: y - 200.0, precise: t.bool() })
+                9 => d.kind(["c", "1", "/"][t.pick(3)])
+                _ => {
+                    let keys: [ui.KeyIn; 8] = [.Up, .Down, .Left, .Right, .Enter, .PageDown, .End, .Escape]
+                    d.key(keys[t.pick(8)], ui.Mods { shift: t.pick(3) == 0 })
+                }
+            }
+            d.frames(t.pick(4))
+            let g: view State = d.page.grid
+            let n = g.ids.len()
+            let bad = if g.picks.rows().any({ i => i >= n }) { "pick" } else if g.lay.count != n { "count" } else if
+                g.edit is .Some(e) && e.cell >= n { "edit" } else if g.held.target() > g.held.most() + 0.5 {
+                "scroll"
+            } else { "" }
+            if !bad.is_empty() {
+                t.show("wrong", bad)
+                return false
+            }
+        }
+        true
+    }
+}
+
+test "a rubber band over most of 100,000 cells chooses them, and only cells in sight are drawn" {
+    let d = page(100_000)
+    d.send(.Move { x: 3.0, y: 3.0 })
+    d.send(.Down { x: 3.0, y: 3.0 })
+    let most = d.page.grid.held.most()
+    d.page.grid.held.put(most - 1000.0)
+    d.redraw()
+    d.send(.Move { x: 230.0, y: 200.0 })
+    // Two of the four columns.
+    let n = d.page.grid.count_chosen()
+    assert n > 49_000 && n < 50_000 && !d.shows("Cell 0.txt") && !d.shows("Cell 99999.txt")
+    d.send(.Up { x: 230.0, y: 200.0 })
+    assert d.page.grid.count_chosen() == n
+}

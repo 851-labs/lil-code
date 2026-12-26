@@ -1,0 +1,565 @@
+/// A grid of pictures with their names, as the Finder's icons: any number of cells in groups, chosen by click,
+/// rubber band, arrows and letters, dragged together, and renamed in place. The owner keeps what the cells are,
+/// says their names while they are drawn, and draws each picture into a square whose side never changes, so one
+/// that arrives late moves nothing. The grid itself knows of names and ids only.
+///
+/// `grid_tests.blood` has a complete owner.
+namespace kit.grid
+
+pub struct Options {
+    /// More than one cell can be chosen.
+    pub many: bool = true
+    /// Names can be edited: Return does it, and a second click on the name a moment after the first. Otherwise
+    /// Return opens.
+    pub edits: bool = true
+    pub drags: bool = true
+    /// Something can be dropped between two cells, for an owner whose order is the person's.
+    pub between: bool = false
+    pub empty: str = "No Items"
+}
+
+/// A cell, as its owner knows it.
+pub struct Item {
+    pub name: str
+    /// The small line under the name, with `Look.notes`. VoiceOver says it in any case.
+    pub note: str = ""
+    /// Something can be dropped on it, and it opens when that is held over it for a moment.
+    pub takes: bool = false
+    /// It is there and yet not: hidden, or cut.
+    pub faint: bool = false
+}
+/// What is asked for a picture.
+@derive(Copy) pub struct Cell {
+    /// Its number in the ids.
+    pub at: u64
+    /// The side of the square, which is the open stack.
+    pub side: f32
+    pub chosen: bool
+    /// The grid has the keyboard, in the window in front.
+    pub front: bool
+}
+
+pub struct State {
+    priv name: str
+    priv o: Options
+    priv ids: Vec<str> = []
+    priv lay: Layout = Layout {}
+    priv picks: kit.list.Picks
+    priv held: kit.scroll.Held = kit.scroll.Held.new()
+    priv box: ui.Id = ui.Id.none()
+    priv calm: bool = false
+    /// To come into sight once the size is known.
+    priv pending: Option<u64> = .None
+    priv typed: kit.list.Typed = kit.list.Typed.new()
+    priv grab: Option<Grab> = .None
+    priv band: Option<Band> = .None
+    /// When the grid last scrolled under the hand.
+    priv crept: u64 = 0
+    /// The cell under what the hand holds.
+    priv aim: Option<Aim> = .None
+    /// A second click on a name, which edits it unless it turns out to be the first of two.
+    priv slow: Option<Slow> = .None
+    priv edit: Option<Edit> = .None
+}
+/// The cell under the button of the mouse.
+@derive(Copy) struct Grab {
+    cell: u64
+    from: Spot
+    /// Neither Shift nor Command was held.
+    plain: bool
+    /// It is one of several, and is chosen alone only when the button goes up without a drag.
+    late: bool
+    /// The press was on the name of what was chosen alone already.
+    again: bool
+    moved: bool = false
+}
+struct Band {
+    /// Where it began in the content, and where the hand is in the box.
+    x: f32
+    y: f32
+    to: Spot
+    was: Vec<kit.list.Run>
+    turns: bool
+    moved: bool = false
+}
+@derive(Copy, Eq) struct Aim { cell: u64, since: u64, done: bool = false }
+@derive(Copy) struct Slow { cell: u64, since: u64 }
+struct Edit {
+    cell: u64
+    field: ui.TextField
+    /// The field had the keyboard, so losing it ends the editing.
+    seen: bool = false
+    /// Why it can't be the name, or "".
+    problem: str = ""
+}
+
+/// The pointer, in the box and from its top left in the window. `up` is how far the content was scrolled.
+@derive(Copy, Eq) pub struct Spot { priv x: f32, priv y: f32, priv left: f32, priv top: f32, priv up: f32 }
+@derive(Copy, Eq) pub enum Target { On(u64), Before(u64), Inside }
+
+pub enum Msg {
+    Sized { box: ui.Id, w: f32, h: f32, calm: bool }
+    Roll(kit.scroll.HeldMsg)
+    Press { hit: Option<(u64, bool)>, at: Spot, clicks: u32, mods: ui.Mods, front: bool }
+    Pull(Spot)
+    Release(Spot)
+    /// Something took the press away.
+    LetGo
+    /// The hand is near an end, or the content moves under it.
+    Creep { pull: f32, now: u64 }
+    /// VoiceOver pressed the cell.
+    Take(u64)
+    Menu { cell: Option<u64>, keys: bool }
+    Key { key: ui.KeyIn, mods: ui.Mods }
+    Type(str)
+    Aim(Option<u64>)
+    /// Something was held over the cell long enough.
+    Spring
+    Slow
+    Land(Target)
+    Field(kit.FieldEvent)
+    /// The field is there, and wants the keyboard.
+    FieldWaits
+    FieldSeen
+    FieldLeft
+}
+
+/// Where something was dropped.
+@derive(Eq, Show) pub enum Place {
+    On(str)
+    /// Before the cell with this number, or after the last.
+    Before(u64)
+    /// Somewhere else in the grid.
+    Inside
+}
+
+/// What the owner should do or know. Cells are named by their ids.
+@derive(Eq) pub enum Out {
+    /// See `State.chosen`.
+    Chose
+    /// A double click, or Return where names aren't edited.
+    Opened(str)
+    /// Answer with `cmds.context_menu`. Without a cell it is the menu of the grid.
+    Menu(Option<str>)
+    /// Somebody types a name. `State.set_problem` says what is wrong with it, if anything is.
+    Typed { id: str, name: str }
+    /// It has another name now. The grid shows what the owner says it is called.
+    Edited { id: str, name: str }
+    /// For the window's `kit.reorder.Carry`. What is chosen goes along.
+    Carry(kit.reorder.CarryMsg)
+    /// `Carry.take` says what it was, and if it came from here, `State.chosen` has all of it.
+    Dropped(Place)
+    /// Something is held over this cell: open it.
+    Sprung(str)
+}
+
+pub fn State.new(name: str, look: Look = Look {}, move o: Options = Options {}) -> State {
+    let picks = kit.list.Picks.new(o.many)
+    State { name: name.clone(), o: move o, picks, lay: Layout { look: look.sane() } }
+}
+
+/// The cells in their order, and the groups they are in. Without groups they are one. What was chosen and still
+/// is there stays chosen.
+pub fn State.show(mut s: State, move ids: Vec<str>, move groups: Vec<Group> = []) {
+    let all: Vec<Group> = if groups.is_empty() { [Group { title: "", count: ids.len() }] } else { move groups }
+    if ids == s.ids && all == s.lay.groups { return }
+    let old = std.mem.replace(mut s.ids, move ids)
+    let places = std.Map.new<str, u64>()
+    let follows = !s.picks.is_new() || s.grab is .Some(_) || s.edit is .Some(_) || s.pending is .Some(_)
+    if follows { for i in 0..s.ids.len() { places.insert(s.ids[i].clone(), i) } }
+    s.picks.moved({ i => places.lookup(old[i]) })
+    if s.pending is .Some(i) { s.pending = places.lookup(old[i]) }
+    if s.grab is .Some(g) {
+        s.grab = match places.lookup(old[g.cell]) { .Some(cell) => .Some(Grab { cell, ..g }), .None => .None }
+    }
+    if s.edit is .Some(e) {
+        s.edit = match places.lookup(old[e.cell]) {
+            .Some(cell) => .Some(Edit { cell, field: e.field.clone(), seen: e.seen, problem: e.problem.clone() })
+            .None => .None
+        }
+    }
+    s.band = .None
+    s.aim = .None
+    s.slow = .None
+    s.lay.groups = move all
+    s.lay.lay()
+    s.settle(s.held.target())
+}
+/// Another size of the pictures or the names. What was at the top stays there.
+pub fn State.set_look(mut s: State, look: Look) {
+    let sane = look.sane()
+    if sane == s.lay.look { return }
+    let old = s.lay.clone()
+    s.lay.look = sane
+    s.lay.lay()
+    s.settle(s.lay.kept(old, s.held.target()))
+}
+pub fn State.look(s: State) -> Look { s.lay.look }
+priv fn State.settle(mut s: State, at: f32) {
+    s.held.all = s.lay.all
+    // A shorter grid can't stay where the longer one was.
+    if s.held.view > 0.0 && at != s.held.target() || at > s.held.most() { s.held.put(at) }
+}
+
+pub fn State.ids(s: State) -> [str] { s.ids.view_of() }
+/// In the order of the grid.
+pub fn State.chosen(s: State) -> Vec<str> { [s.ids[i].clone() for i in s.picks.rows()] }
+pub fn State.count_chosen(s: State) -> u64 { s.picks.count() }
+fn State.find(s: State, id: str) -> Option<u64> { s.ids.find_index({ one => one == id }) }
+/// Chooses one cell and shows it.
+pub fn State.choose(mut s: State, id: str, now: u64) {
+    let .Some(i) = s.find(id) else { return }
+    s.picks.only(i)
+    s.reveal(i, now)
+}
+/// Chooses all of these that are here, as after a change from another view, and shows the first.
+pub fn State.choose_all(mut s: State, ids: [str], now: u64) {
+    let wanted: Set<str> = Set.new()
+    for id in ids { let _ = wanted.insert(id.clone()) }
+    let rows = if wanted.is_empty() { [] } else { [i for i in 0..s.ids.len() if wanted.contains(s.ids[i])] }
+    s.picks.these(rows)
+    if !rows.is_empty() { s.reveal(rows[0], now) }
+}
+/// What takes the keyboard, for `cmds.focus`.
+pub fn State.focus_id(s: State) -> ui.Id { s.box.child("cells") }
+/// A cell, for a menu beside it or something that flies out of it.
+pub fn State.cell_id(s: State, id: str) -> Option<ui.Id> {
+    let i = s.find(id)?
+    .Some(s.focus_id().child("line").index(s.lay.row_of(i)).child("cell").index(id.hash()))
+}
+/// Where something from another app would land, by a point of the grid's box.
+pub fn State.place_at(s: State, x: f32, y: f32, now: u64, about: |u64| -> Item) -> Place {
+    s.place(s.target(x, y + s.held.at(now), false, about) ?? .Inside)
+}
+priv fn State.place(s: State, t: Target) -> Place {
+    match t {
+        .On(i) => if i < s.ids.len() { .On(s.ids[i].clone()) } else { .Inside }
+        .Before(i) => .Before(std.num.min(i, s.ids.len())), .Inside => .Inside
+    }
+}
+/// The same for the content. `own` came from this grid.
+fn State.target(s: State, x: f32, y: f32, own: bool, about: |u64| -> Item) -> Option<Target> {
+    if s.lay.hit(x, y) is .Some((i, _)) && !(own && s.picks.has(i)) && about(i).takes { return .Some(.On(i)) }
+    if s.o.between { return .Some(.Before(s.lay.gap(x, y))) }
+    if own { .None } else { .Some(.Inside) }
+}
+
+/// Scrolls just far enough that the cell shows, and the heading with it if it is in the first line.
+priv fn State.reveal(mut s: State, cell: u64, now: u64) {
+    if s.held.view <= 0.0 {
+        s.pending = .Some(cell)
+        return
+    }
+    let (top, bottom) = s.around(cell)
+    if !s.calm { return s.held.reveal(top, bottom, now) }
+    s.held.put(std.num.min(top, std.num.max(s.held.target(), bottom - s.held.view)))
+}
+priv fn State.around(s: State, cell: u64) -> (f32, f32) {
+    let r = s.lay.room(cell)
+    let g = s.lay.spans[s.lay.span_of(cell)]
+    let top = std.num.max(r.y - std.num.max(g.body - g.top, TOP), 0.0)
+    // A cell taller than the window shows its picture.
+    (top, std.num.min(r.bottom() + TOP, top + std.num.max(s.held.view, 1.0)))
+}
+
+/// Edits the name of a cell in its place. All of it is selected but the ending.
+pub fn State.begin_rename<M>(mut s: State, id: str, name: str, mut cmds: ui.Cmds<M>) {
+    let .Some(cell) = s.find(id) else { return }
+    s.picks.only(cell)
+    let (top, bottom) = s.around(cell)
+    // It is there at once: what is typed next is for the field.
+    if s.held.view > 0.0 { s.held.put(std.num.min(top, std.num.max(s.held.target(), bottom - s.held.view))) }
+    let field = ui.TextField {}
+    field.set(name)
+    field.select(0, kit.stem(name))
+    s.slow = .None
+    s.edit = .Some(Edit { cell, field: move field })
+    cmds.focus(s.focus_id())
+}
+/// What is wrong with the name that is typed, or "". It can't be left with Return then, and leaving it otherwise
+/// changes nothing.
+pub fn State.set_problem(mut s: State, problem: str) {
+    let .Some(e) = s.edit else { return }
+    s.edit = .Some(Edit { cell: e.cell, field: e.field.clone(), seen: e.seen, problem: problem.clone() })
+}
+priv fn State.end_edit(mut s: State, keep: bool, about: |u64| -> Item) -> Option<Out> {
+    let .Some(e) = std.mem.replace(mut s.edit, .None) else { return .None }
+    let name = e.field.value.clone()
+    if !keep || !e.problem.is_empty() || name.trim().is_empty() || name == about(e.cell).name { return .None }
+    .Some(.Edited { id: s.ids[e.cell].clone(), name: move name })
+}
+priv fn State.type_in(mut s: State, change: ui.FieldChange) -> Option<Out> {
+    let .Some(e) = s.edit else { return .None }
+    let field = e.field.clone()
+    let _ = field.apply_change(change)
+    let out: Out = .Typed { id: s.ids[e.cell].clone(), name: field.value.clone() }
+    s.edit = .Some(Edit { cell: e.cell, field: move field, seen: e.seen })
+    .Some(move out)
+}
+
+/// It takes the owner's own `cmds`. `about` says what a cell is, by its number in the ids.
+pub fn State.on<M>(mut s: State, move m: Msg, mut cmds: ui.Cmds<M>, about: |u64| -> Item) -> Option<Out> {
+    let now = cmds.now()
+    match move m {
+        .Sized { box, w, h, calm } => {
+            let at = s.fit(w, h, now)
+            s.box = box
+            s.calm = calm
+            if s.lay.w != w {
+                s.lay.w = w
+                s.lay.lay()
+            }
+            s.held.all = s.lay.all
+            s.held.view = h
+            s.pending = .None
+            s.held.put(at)
+        }
+        .Roll(m) => {
+            s.slow = .None
+            s.held.on(m, now)
+            return s.stretch_band(now)
+        }
+        .Press { hit, at, clicks, mods, front } => {
+            cmds.focus(s.focus_id())
+            return s.press(hit, at, clicks, mods, front)
+        }
+        .Pull(to) => return s.pull(to, now)
+        .Release(at) => {
+            if s.band is .Some(_) { s.band = .None }
+            let .Some(g) = std.mem.replace(mut s.grab, .None) else { return .None }
+            if g.moved { return .Some(.Carry(.Drop { x: at.left + at.x, y: at.top + at.y })) }
+            if g.late {
+                s.picks.only(g.cell)
+                return .Some(.Chose)
+            }
+            if g.again && s.o.edits { s.slow = .Some(Slow { cell: g.cell, since: now }) }
+        }
+        .LetGo => {
+            s.band = .None
+            if std.mem.replace(mut s.grab, .None) is .Some(g) && g.moved { return .Some(.Carry(.Cancel)) }
+        }
+        .Creep { pull, now: at } => {
+            let since = at.saturating_sub(s.crept)
+            s.crept = at
+            // The first frame near an end only starts the clock.
+            if pull != 0.0 && since < CREEP_PAUSE { s.held.put(s.held.at(now) + pull * since.to_f32() / 1.0e9) }
+            return s.stretch_band(now)
+        }
+        .Take(cell) => {
+            cmds.focus(s.focus_id())
+            if cell >= s.ids.len() { return .None }
+            s.picks.only(cell)
+            return .Some(.Chose)
+        }
+        .Menu { cell, keys } => {
+            s.slow = .None
+            let .Some(i) = cell else {
+                // As in the Finder, the menu of the folder is about nothing that is chosen.
+                s.picks.clear()
+                return .Some(.Menu(.None))
+            }
+            if i >= s.ids.len() { return .None }
+            if keys { s.reveal(i, now) }
+            if !s.picks.has(i) { s.picks.only(i) }
+            return .Some(.Menu(.Some(s.ids[i].clone())))
+        }
+        .Key { key, mods } => return s.key(key, mods, mut cmds, about)
+        .Type(text) => return s.letters(text, now, about)
+        .Aim(cell) => s.aim = match cell { .Some(cell) => .Some(Aim { cell, since: now }), .None => .None }
+        .Spring => if s.aim is .Some(a) && !a.done && a.cell < s.ids.len() {
+            s.aim = .Some(Aim { done: true, ..a })
+            return .Some(.Sprung(s.ids[a.cell].clone()))
+        }
+        .Slow => if std.mem.replace(mut s.slow, .None) is .Some(w) && w.cell < s.ids.len() {
+            let id = s.ids[w.cell].clone()
+            s.begin_rename(id, about(w.cell).name, mut cmds)
+        }
+        .Land(t) => {
+            s.aim = .None
+            return .Some(.Dropped(s.place(t)))
+        }
+        .Field(.Edit(change)) => return s.type_in(change)
+        .Field(.Enter) => {
+            if s.edit is .Some(e) && !e.problem.is_empty() { return .None }
+            cmds.focus(s.focus_id())
+            return s.end_edit(true, about)
+        }
+        .Field(.Escape) => {
+            cmds.focus(s.focus_id())
+            return s.end_edit(false, about)
+        }
+        .FieldWaits => if s.edit is .Some(_) { cmds.focus_caret(s.field_id()) }
+        .FieldSeen => if s.edit is .Some(e) {
+            s.edit = .Some(Edit { cell: e.cell, field: e.field.clone(), seen: true, problem: e.problem.clone() })
+        }
+        .FieldLeft => return s.end_edit(true, about)
+    }
+    .None
+}
+priv const CREEP_PAUSE: u64 = 100_000_000
+
+// The pointer
+
+priv fn State.press(
+    mut s: State, hit: Option<(u64, bool)>, at: Spot, clicks: u32, mods: ui.Mods, front: bool,
+) -> Option<Out> {
+    s.typed.forget()
+    s.slow = .None
+    s.grab = .None
+    let plain = !mods.cmd && !mods.shift
+    let .Some((cell, on_name)) = hit else {
+        let had = s.picks.count() > 0
+        if plain { s.picks.clear() }
+        if s.o.many {
+            s.band = .Some(Band { x: at.x, y: at.y + at.up, to: at, was: s.picks.now(), turns: mods.cmd })
+        }
+        return if plain && had { .Some(.Chose) } else { .None }
+    }
+    if cell >= s.ids.len() { return .None }
+    if clicks == 2 && plain { return .Some(.Opened(s.ids[cell].clone())) }
+    let had = s.picks.has(cell)
+    let alone = had && s.picks.count() == 1
+    let late = plain && had && !alone
+    s.grab = .Some(Grab { cell, from: at, plain, late, again: plain && alone && on_name && front && clicks == 1 })
+    if late || plain && alone { return .None }
+    s.picks.press(cell, mods)
+    .Some(.Chose)
+}
+
+fn State.pull(mut s: State, to: Spot, now: u64) -> Option<Out> {
+    if s.band is .Some(b) {
+        let moved = b.moved || far(b.to, to)
+        // Until it has moved, `to` is where it was pressed.
+        if !moved { return .None }
+        s.band = .Some(Band { x: b.x, y: b.y, to, was: b.was.clone(), turns: b.turns, moved })
+        return s.stretch_band(now)
+    }
+    let .Some(g) = s.grab else { return .None }
+    let (x, y) = (to.left + to.x, to.top + to.y)
+    if g.moved { return .Some(.Carry(.Move { x, y })) }
+    // Command may have taken the cell out with this press.
+    if !far(g.from, to) || !s.o.drags || !s.picks.has(g.cell) { return .None }
+    s.grab = .Some(Grab { moved: true, ..g })
+    let f = g.from
+    let from = s.lay.room(g.cell).offset(f.left, f.top - f.up)
+    let id = s.ids[g.cell].clone()
+    .Some(.Carry(.Lift { id, node: ui.NO_KEY, from, start_x: f.left + f.x, start_y: f.top + f.y, x, y }))
+}
+fn far(a: Spot, b: Spot) -> bool {
+    (a.x - b.x).abs() >= kit.reorder.SLOP || (a.y - b.y).abs() >= kit.reorder.SLOP
+}
+
+/// The rubber band in the content.
+fn State.band_rect(s: State, at: f32) -> Option<ui.Rect> {
+    let .Some(b) = s.band else { return .None }
+    if !b.moved { return .None }
+    let x = std.num.clamp(b.to.x, 0.0, std.num.max(s.lay.w, 0.0))
+    let y = std.num.clamp(b.to.y, 0.0, std.num.max(s.held.view, 0.0)) + at
+    let (left, top) = (std.num.min(x, b.x), std.num.min(y, b.y))
+    .Some(ui.Rect.new(left, top, (x - b.x).abs(), (y - b.y).abs()))
+}
+priv fn State.stretch_band(mut s: State, now: u64) -> Option<Out> {
+    let r = s.band_rect(s.held.at(now))?
+    let .Some(b) = s.band else { return .None }
+    if s.picks.band(b.was, s.lay.under(r), b.turns) { .Some(.Chose) } else { .None }
+}
+
+// The keyboard
+
+priv const SELECT_ALL: u32 = 'a'
+
+/// Whether a key is the grid's. All others go on to the owner.
+fn State.takes(s: State, key: ui.KeyIn, mods: ui.Mods, now: u64) -> bool {
+    if mods.ctrl || mods.opt { return false }
+    if s.edit is .Some(_) { return !mods.cmd && key is .Enter | .Escape | .Space | .Backspace | .Delete }
+    match key {
+        .Up | .Down | .Left | .Right | .Home | .End | .PageUp | .PageDown => !mods.cmd
+        .Enter => !mods.cmd && !mods.shift && s.picks.count() > 0
+        // A space can be part of a name, but no name starts with one.
+        .Space => !mods.cmd && !mods.shift && s.typed.goes_on(now)
+        .Escape => s.band is .Some(_)
+        .Char { ch } => ch == SELECT_ALL && mods.cmd && !mods.shift && s.o.many
+        _ => false
+    }
+}
+
+priv fn State.key<M>(
+    mut s: State, key: ui.KeyIn, mods: ui.Mods, mut cmds: ui.Cmds<M>, about: |u64| -> Item,
+) -> Option<Out> {
+    let now = cmds.now()
+    s.slow = .None
+    if s.edit is .Some(_) { return s.early(key, mut cmds, about) }
+    let n = s.ids.len()
+    match key {
+        .Escape => if std.mem.replace(mut s.band, .None) is .Some(b) {
+            return if s.picks.band(b.was, [], false) { .Some(.Chose) } else { .None }
+        }
+        .Space => return s.letters(" ", now, about)
+        .Enter => {
+            let i = s.picks.at()?
+            if !s.picks.has(i) { return .None }
+            let id = s.ids[i].clone()
+            if !s.o.edits { return .Some(.Opened(move id)) }
+            if s.picks.count() == 1 { s.begin_rename(id, about(i).name, mut cmds) }
+        }
+        .Char { .. } => if n > 0 {
+            s.picks.all(n, 0)
+            return .Some(.Chose)
+        }
+        _ => {
+            let to = s.next(key)?
+            if mods.shift { s.picks.stretch(to) } else { s.picks.only(to) }
+            s.reveal(to, now)
+            return .Some(.Chose)
+        }
+    }
+    .None
+}
+/// The cell that a key goes to.
+fn State.next(s: State, key: ui.KeyIn) -> Option<u64> {
+    let n = s.ids.len()
+    if n == 0 { return .None }
+    let .Some(at) = s.picks.at() else {
+        return .Some(if key is .Up | .Left | .End | .PageUp { n - 1 } else { 0 })
+    }
+    match key {
+        .Left => s.lay.beside(at, .Left), .Right => s.lay.beside(at, .Right)
+        .Up => s.lay.beside(at, .Up), .Down => s.lay.beside(at, .Down)
+        .Home => .Some(0), .End => .Some(n - 1)
+        .PageUp | .PageDown => {
+            let to = at
+            for _ in 0..std.num.max((s.held.view / s.lay.step.h).to_u64(), 1) {
+                let .Some(next) = s.lay.beside(to, if key is .PageUp { .Up } else { .Down }) else { break }
+                to = next
+            }
+            .Some(to)
+        }
+        _ => .None
+    }
+}
+/// What is typed before the field has the keyboard.
+priv fn State.early<M>(mut s: State, key: ui.KeyIn, mut cmds: ui.Cmds<M>, about: |u64| -> Item) -> Option<Out> {
+    let .Some(e) = s.edit else { return .None }
+    let selection = e.field.selection
+    match key {
+        .Enter => s.on(.Field(.Enter), mut cmds, about)
+        .Escape => s.on(.Field(.Escape), mut cmds, about)
+        .Space => s.type_in(ui.FieldChange { operation: .Type, selection, text: " " })
+        .Backspace => s.type_in(ui.FieldChange { operation: .Backspace, selection, text: "" })
+        .Delete => s.type_in(ui.FieldChange { operation: .ForwardDelete, selection, text: "" })
+        _ => .None
+    }
+}
+priv fn State.letters(mut s: State, text: str, now: u64, about: |u64| -> Item) -> Option<Out> {
+    s.slow = .None
+    if s.edit is .Some(e) {
+        let selection = e.field.selection
+        return s.type_in(ui.FieldChange { operation: .Type, selection, text: text.clone() })
+    }
+    let i = s.typed.next(text, now, s.ids.len(), s.picks.at()) { i, letters =>
+        kit.list.begins(about(i).name, letters)
+    }?
+    s.picks.only(i)
+    s.reveal(i, now)
+    .Some(.Chose)
+}

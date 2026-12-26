@@ -1,0 +1,64 @@
+/// How long a frame of 100,000 cells takes: `./b bench pkg/kit/grid/measure.blood`. At 120 Hz there are 8.3 ms for one.
+namespace kit.grid
+
+priv const CELLS: u64 = 100_000
+
+@derive(Eq) enum MeasureMsg { Grid }
+struct Measured { grid: State, carry: kit.reorder.Carry }
+impl ui.App<MeasureMsg> for Measured {
+    fn draw(s: Measured, mut v: ui.View<MeasureMsg>) {
+        v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let size = ui.Size { w: 1400.0, h: 900.0 }
+            s.grid.draw(s.carry, kit.palette(false), mut v, size, |move _m: Msg| -> MeasureMsg { .Grid }, { i =>
+                Item { name: "A picture with a rather long name $i.png" }
+            }) { mut v, move c =>
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, c.side, c.side), fill: ui.Color.clear() })
+            }
+        }
+    }
+    fn on(mut _s: Measured, _msg: MeasureMsg, mut _c: ui.Cmds<MeasureMsg>) {}
+}
+priv fn measured(icon: f32) -> Measured {
+    let g = State.new("Files", Look { icon })
+    g.show(["$i" for i in 0..CELLS])
+    g.lay.w = 1400.0
+    g.lay.lay()
+    g.held.view = 900.0
+    g.held.all = g.lay.all
+    Measured { grid: move g, carry: kit.reorder.Carry.new() }
+}
+/// Scrolls on by 40 points in every frame.
+priv fn scrolled(mut b: std.perf.Bencher, icon: f32) -> u64 {
+    let page = measured(icon)
+    let scene = ui.Scene.open<MeasureMsg>(4096, 1400.0, 900.0)
+    let shell = ui.FakeShell {}
+    let at: f32 = 0.0
+    while b.step() {
+        at = if at + 40.0 > page.grid.held.most() { 0.0 } else { at + 40.0 }
+        page.grid.held.put(at)
+        scene.invalidate()
+        let _ = scene.step(page, mut shell, ui.OutlineText {})
+    }
+    at.to_u64()
+}
+pub fn bench_scroll(mut b: std.perf.Bencher) -> u64 { scrolled(mut b, 64.0) }
+/// The smallest cells, which are the most in a window.
+pub fn bench_scroll_small(mut b: std.perf.Bencher) -> u64 { scrolled(mut b, 16.0) }
+/// A rubber band over nearly all cells, which moves in every frame.
+pub fn bench_band(mut b: std.perf.Bencher) -> u64 {
+    let page = measured(64.0)
+    let scene = ui.Scene.open<MeasureMsg>(4096, 1400.0, 900.0)
+    let shell = ui.FakeShell {}
+    let end = page.grid.lay.all - 1200.0
+    let from = Spot { x: 2.0, y: 2.0, left: 0.0, top: 0.0, up: 0.0 }
+    let n: u64 = 0
+    page.grid.held.put(end)
+    page.grid.band = .Some(Band { x: 2.0, y: 2.0, to: from, was: [], turns: false })
+    while b.step() {
+        n += 1
+        let _ = page.grid.pull(Spot { x: 700.0 + (n % 2).to_f32() * 300.0, y: 300.0, up: end, ..from }, 0)
+        scene.invalidate()
+        let _ = scene.step(page, mut shell, ui.OutlineText {})
+    }
+    n + page.grid.picks.count()
+}

@@ -270,7 +270,7 @@ pub fn State.begin_rename(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
     let name: view str = s.nodes.all[i].node.name
     let field = ui.TextField {}
     field.set(name)
-    field.select(0, if s.nodes.all[i].node.folder { name.len() } else { stem(name) })
+    field.select(0, if s.nodes.all[i].node.folder { name.len() } else { kit.stem(name) })
     s.edit = .Some(Edit { what: .Old(i), field: move field })
     cmds.focus(s.rows.focus_id())
 }
@@ -288,12 +288,6 @@ pub fn State.begin_new(mut s: State, parent: Option<str>, folder: bool, mut cmds
 }
 priv fn State.field_id(s: State, key: u64) -> ui.Id {
     kit.field_id(s.rows.row_id(key).child("edit").child("at").child("name"))
-}
-/// How much of a file's name comes before its ending. ".gitignore" is all name.
-priv fn stem(name: str) -> u64 {
-    let at: u64 = 0
-    for i in 1..name.len() { if name.byte(i) == '.' { at = i } }
-    if at == 0 { name.len() } else { at }
 }
 fn State.problem(s: State) -> str { match s.edit { .Some(e) => e.problem.clone(), .None => "" } }
 /// Asks again whether what is typed can be the name.

@@ -1,0 +1,291 @@
+/// Where the cells of a grid are. Nothing here grows with their number: groups are few, and in a group every line
+/// is as tall as the next.
+namespace kit.grid
+
+/// Where the name goes.
+@derive(Copy, Eq) pub enum Names { Below, Beside }
+
+@derive(Copy, Eq) pub struct Look {
+    /// The side of the square that a picture gets, from 16 to 512.
+    pub icon: f32 = 64.0
+    /// Between two lines. Names are closer to each other than that, a third of it.
+    pub gap: f32 = 15.0
+    pub names: Names = .Below
+    /// The size of the names.
+    pub text: f32 = 12.0
+    /// Every cell has a small line under its name.
+    pub notes: bool = false
+}
+/// So many of the cells, one after the other. One without a title has no heading.
+@derive(Eq) pub struct Group { pub title: str, pub count: u64 }
+
+/// Around the picture, for the plate of one that is chosen.
+const PLATE: f32 = 4.0
+/// The narrowest name, for text of 12 points.
+priv const NAME: f32 = 104.0
+/// A name beside its picture.
+priv const NAME_BESIDE: f32 = 128.0
+/// From a picture to the name beside it.
+const APART: f32 = 4.0
+/// Left and right of all cells.
+const SIDE: f32 = 8.0
+/// Over the first line and under the last.
+const TOP: f32 = 8.0
+const HEADING: f32 = 32.0
+/// The note is this much smaller than the name.
+const NOTE_LESS: f32 = 1.0
+
+fn Look.line(k: Look) -> f32 { kit.line_of(k.text) }
+fn Look.note_line(k: Look) -> f32 { if k.notes { kit.line_of(k.text - NOTE_LESS) } else { 0.0 } }
+/// Two lines of the name, and the note.
+priv fn Look.words_h(k: Look) -> f32 { k.line() * 2.0 + k.note_line() }
+priv fn Look.words_w(k: Look) -> f32 {
+    let scale = k.text / 12.0
+    match k.names {
+        .Below => std.num.max(k.icon + PLATE * 2.0, std.f32.round(NAME * scale))
+        .Beside => std.f32.round(NAME_BESIDE * scale)
+    }
+}
+fn Look.cell(k: Look) -> ui.Size {
+    let plate = k.icon + PLATE * 2.0
+    match k.names {
+        .Below => ui.Size { w: k.words_w(), h: plate + k.words_h() }
+        .Beside => ui.Size { w: plate + APART + k.words_w(), h: std.num.max(plate, k.words_h()) }
+    }
+}
+
+@derive(Copy) struct Span {
+    /// The number of its first cell, and of the first one after it.
+    first: u64
+    end: u64
+    /// Its top in the content, and where its cells begin.
+    top: f32
+    body: f32
+    /// The number of the row with its heading, which is there without a title too. Its lines are the next rows.
+    row: u64
+}
+
+struct Layout {
+    look: Look = Look {}
+    w: f32 = 0.0
+    columns: u64 = 1
+    /// From one cell to the next.
+    step: ui.Size = ui.Size { w: 1.0, h: 1.0 }
+    groups: Vec<Group> = []
+    spans: Vec<Span> = []
+    count: u64 = 0
+    /// Headings and lines.
+    rows: u64 = 0
+    all: f32 = 0.0
+}
+
+fn Layout.lay(mut s: Layout) {
+    let k = s.look
+    let cell = k.cell()
+    let room = std.num.max(s.w - SIDE * 2.0, 1.0)
+    s.columns = std.num.max((room / (cell.w + k.gap / 3.0)).to_u64(), 1)
+    s.step = ui.Size { w: room / s.columns.to_f32(), h: cell.h + k.gap }
+    s.spans = []
+    let y = TOP
+    let (at, row): (u64, u64) = (0, 0)
+    for g in s.groups {
+        let body = y + if g.title.is_empty() { 0.0 } else { HEADING }
+        let lines = (g.count + s.columns - 1) / s.columns
+        s.spans.push(Span { first: at, end: at + g.count, top: y, body, row })
+        at += g.count
+        row += lines + 1
+        y = body + s.step.h * lines.to_f32()
+    }
+    s.count = at
+    s.rows = row
+    s.all = y + TOP
+}
+
+/// The last span for which `before` holds. It holds for some of them from the first on, and for none after.
+priv fn Layout.last(s: Layout, before: |Span| -> bool) -> u64 {
+    let low: u64 = 0
+    let high = s.spans.len()
+    while high - low > 1 {
+        let mid = (low + high) / 2
+        if before(s.spans[mid]) { low = mid } else { high = mid }
+    }
+    low
+}
+fn Layout.span_of(s: Layout, cell: u64) -> u64 { s.last({ g => g.first <= cell }) }
+fn Layout.span_at(s: Layout, y: f32) -> u64 { s.last({ g => g.top <= y }) }
+fn Layout.lines(s: Layout, g: Span) -> u64 { (g.end - g.first + s.columns - 1) / s.columns }
+
+/// The room of a cell in the content: its picture, its name and half of the gaps around them.
+fn Layout.room(s: Layout, cell: u64) -> ui.Rect {
+    let g = s.spans[s.span_of(cell)]
+    let i = cell - g.first
+    let (x, y) = ((i % s.columns).to_f32(), (i / s.columns).to_f32())
+    ui.Rect.new(SIDE + x * s.step.w, g.body + y * s.step.h, s.step.w, s.step.h)
+}
+
+/// A heading, or the line `line` of the group.
+@derive(Copy) struct Row { span: u64, line: Option<u64>, top: f32, h: f32 }
+fn Layout.row(s: Layout, row: u64) -> Row {
+    let n = s.last({ g => g.row <= row })
+    let g = s.spans[n]
+    if row == g.row { return Row { span: n, line: .None, top: g.top, h: g.body - g.top } }
+    let line = row - g.row - 1
+    Row { span: n, line: .Some(line), top: g.body + line.to_f32() * s.step.h, h: s.step.h }
+}
+/// The number of the row at `y`, or of the nearest one.
+fn Layout.row_at(s: Layout, y: f32) -> u64 {
+    let g = s.spans[s.span_at(y)]
+    let lines = s.lines(g)
+    if y < g.body || lines == 0 { return g.row }
+    g.row + 1 + std.num.min(((y - g.body) / s.step.h).to_u64(), lines - 1)
+}
+/// The number of the row that a cell is in.
+fn Layout.row_of(s: Layout, cell: u64) -> u64 {
+    let g = s.spans[s.span_of(cell)]
+    g.row + 1 + (cell - g.first) / s.columns
+}
+
+@derive(Copy, Eq) enum Part { Picture, Name }
+/// What of which cell is at a point of the content. Beside a picture or a name there is nothing.
+fn Layout.hit(s: Layout, x: f32, y: f32) -> Option<(u64, Part)> {
+    if s.count == 0 || x < SIDE || y < 0.0 { return .None }
+    let r = s.row(s.row_at(y))
+    let line = r.line?
+    let column = ((x - SIDE) / s.step.w).to_u64()
+    let g = s.spans[r.span]
+    let cell = g.first + line * s.columns + column
+    if column >= s.columns || cell >= g.end { return .None }
+    let (dx, dy) = (x - SIDE - column.to_f32() * s.step.w, y - r.top)
+    if s.plate().contains(dx, dy) { return .Some((cell, .Picture)) }
+    if s.name().contains(dx, dy) { .Some((cell, .Name)) } else { .None }
+}
+/// The part of a room that counts as its name. Names are as wide as they are, and nobody measures those out of
+/// sight: most fill two thirds of their place.
+fn Layout.name(s: Layout) -> ui.Rect {
+    let r = s.words()
+    let w = r.w * 2.0 / 3.0
+    match s.look.names { .Below => ui.Rect { x: r.x + r.w / 6.0, w, ..r }, .Beside => ui.Rect { w, ..r } }
+}
+/// The cell that something dropped at a point goes before, up to `count`.
+fn Layout.gap(s: Layout, x: f32, y: f32) -> u64 {
+    if s.count == 0 { return 0 }
+    let r = s.row(s.row_at(y))
+    let g = s.spans[r.span]
+    let start = std.num.min(g.first + (r.line ?? 0) * s.columns, g.end)
+    let column = (std.num.max(x - SIDE, 0.0) / s.step.w + 0.5).to_u64()
+    start + std.num.min(column, std.num.min(g.end - start, s.columns))
+}
+/// Where the line goes that says something lands before this cell: `w` is 0.
+fn Layout.before(s: Layout, cell: u64) -> ui.Rect {
+    let h = s.look.cell().h
+    if s.count == 0 { return ui.Rect.new(SIDE, TOP, 0.0, h) }
+    if cell < s.count { return ui.Rect { w: 0.0, h, ..s.room(cell) } }
+    let r = s.room(s.count - 1)
+    ui.Rect.new(r.right(), r.y, 0.0, h)
+}
+
+/// The plate around the picture in a room of this size.
+fn Layout.plate(s: Layout) -> ui.Rect {
+    let k = s.look
+    let side = k.icon + PLATE * 2.0
+    match k.names {
+        .Below => ui.Rect.new((s.step.w - side) / 2.0, 0.0, side, side)
+        .Beside => ui.Rect.new((s.step.w - k.cell().w) / 2.0, (k.cell().h - side) / 2.0, side, side)
+    }
+}
+/// The place for the words in a room.
+fn Layout.words(s: Layout) -> ui.Rect {
+    let k = s.look
+    let plate = s.plate()
+    match k.names {
+        .Below => ui.Rect.new((s.step.w - k.words_w()) / 2.0, plate.bottom(), k.words_w(), k.words_h())
+        .Beside => {
+            ui.Rect.new(plate.right() + APART, (k.cell().h - k.words_h()) / 2.0, k.words_w(), k.words_h())
+        }
+    }
+}
+
+/// The cells whose picture or name `band` touches, as runs in order. Both in the content.
+fn Layout.under(s: Layout, band: ui.Rect) -> Vec<kit.list.Run> {
+    let out: Vec<kit.list.Run> = []
+    if s.count == 0 { return move out }
+    let (plate, name) = (s.plate(), s.name())
+    let (left, right) = (std.num.min(plate.x, name.x), std.num.max(plate.right(), name.right()))
+    let bottom = s.look.cell().h
+    let last_column = s.columns.to_f32() - 1.0
+    // The first column whose right side is right of the band's left, and the last whose left is left of its right.
+    let from = std.f32.floor((band.x - SIDE - right) / s.step.w) + 1.0
+    let to = std.f32.ceil((band.right() - SIDE - left) / s.step.w) - 1.0
+    if to < 0.0 || from > last_column || to < from { return move out }
+    let (a, b) = (std.num.max(from, 0.0).to_u64(), std.num.min(to, last_column).to_u64())
+    for n in s.span_at(band.y)..s.spans.len() {
+        let g = s.spans[n]
+        if g.top > band.bottom() { break }
+        let lines = s.lines(g)
+        if lines == 0 { continue }
+        let top = std.f32.floor((band.y - g.body - bottom) / s.step.h) + 1.0
+        let end = std.f32.ceil((band.bottom() - g.body) / s.step.h)
+        if end <= 0.0 { continue }
+        for line in std.num.max(top, 0.0).to_u64()..std.num.min(end.to_u64(), lines) {
+            let start = g.first + line * s.columns
+            let run = kit.list.Run { from: start + a, to: std.num.min(start + b + 1, g.end) }
+            if run.from >= run.to { continue }
+            let last = out.len()
+            if last > 0 && out[last - 1].to == run.from { out[last - 1].to = run.to } else { out.push(run) }
+        }
+    }
+    out
+}
+
+@derive(Copy, Eq) enum Way { Left, Right, Up, Down }
+
+/// The cell that an arrow goes to.
+fn Layout.beside(s: Layout, cell: u64, way: Way) -> Option<u64> {
+    let n = s.span_of(cell)
+    let g = s.spans[n]
+    let column = (cell - g.first) % s.columns
+    match way {
+        .Left => if cell > 0 { .Some(cell - 1) } else { .None }
+        .Right => if cell + 1 < s.count { .Some(cell + 1) } else { .None }
+        .Up => {
+            if cell - g.first >= s.columns { return .Some(cell - s.columns) }
+            let up = n
+            while up > 0 {
+                up -= 1
+                let o = s.spans[up]
+                if o.end > o.first {
+                    let last = o.first + (s.lines(o) - 1) * s.columns
+                    return .Some(std.num.min(last + column, o.end - 1))
+                }
+            }
+            .None
+        }
+        .Down => {
+            if (cell - g.first) / s.columns + 1 < s.lines(g) {
+                return .Some(std.num.min(cell + s.columns, g.end - 1))
+            }
+            for k in n + 1..s.spans.len() {
+                let o = s.spans[k]
+                if o.end > o.first { return .Some(std.num.min(o.first + column, o.end - 1)) }
+            }
+            .None
+        }
+    }
+}
+
+/// Sizes that can be drawn.
+fn Look.sane(k: Look) -> Look {
+    let (icon, text) = (std.num.clamp(k.icon, 16.0, 512.0), std.num.clamp(k.text, 9.0, 24.0))
+    Look { icon, text, gap: std.num.max(k.gap, 0.0), ..k }
+}
+/// Where the content has to stand so that the cell at the top is the one that was there in `old`.
+fn Layout.kept(s: Layout, old: Layout, at: f32) -> f32 {
+    if at <= 0.0 || s.count == 0 || old.count != s.count { return at }
+    let r = old.row(old.row_at(at))
+    let g = old.spans[r.span]
+    let cell = std.num.min(g.first + (r.line ?? 0) * old.columns, s.count - 1)
+    // A line that is half gone stays half gone.
+    let part = if r.h > 0.0 { (at - r.top) / r.h } else { 0.0 }
+    let room = s.room(cell)
+    if r.line is .None { room.y - HEADING * (1.0 - part) } else { room.y + part * room.h }
+}
