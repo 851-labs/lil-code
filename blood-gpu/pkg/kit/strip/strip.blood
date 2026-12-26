@@ -124,6 +124,8 @@ pub struct Bar {
     pub w: f32
     /// What the strip is on. Tabs fade into it at the ends.
     pub under: Option<ui.Color> = .None
+    /// Files are held over this tab, which would take them. No tab for "".
+    pub aimed: str = ""
 }
 
 /// Where a tab is now, of `n`. `sent` is what the arrow keys go to.
@@ -134,6 +136,8 @@ priv fn view_id(strip: ui.Id) -> ui.Id { kit.scroll.content(strip.child("scroll"
 priv fn row_id(strip: ui.Id) -> ui.Id { view_id(strip).child("row") }
 priv fn aim_id(row: ui.Id) -> ui.Id { row.child("aim").child("at") }
 priv fn face_id(row: ui.Id, id: str) -> ui.Id { row.child(id).child("face") }
+/// The box of tab `id` of the strip `strip`, for `v.place_of`: to tell which tab is under dragged files.
+pub fn tab_box(strip: ui.Id, id: str) -> ui.Id { face_id(row_id(strip), id) }
 /// What has the keyboard in tab `id` of the strip `strip`, for `cmds.focus`.
 pub fn tab_id(strip: ui.Id, id: str) -> ui.Id { focus_id(row_id(strip), id) }
 priv fn focus_id(row: ui.Id, id: str) -> ui.Id { kit.touch_id(face_id(row, id)) }
@@ -289,7 +293,9 @@ priv fn tab<Msg: std.Clone>(
     let box = v.open_stack("face", ui.Box { w: .Fixed(s.w), h: .Fixed(TAB_H), style: look })
     let r = ui.Rect.new(0.0, 0.0, s.w, TAB_H)
     if s.lifted { kit.plate(mut v, r, p.m.radii.control, kit.raised(p, p.content)) }
-    if s.selected || s.lifted {
+    if t.id == b.aimed {
+        kit.plate(mut v, r, p.m.radii.control, p.accent.with_alpha(0.35))
+    } else if s.selected || s.lifted {
         kit.plate(mut v, r, p.m.radii.control, p.fill_strong)
     } else if over {
         kit.plate(mut v, r, p.m.radii.control, p.hover)

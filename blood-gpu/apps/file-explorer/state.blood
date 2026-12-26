@@ -34,6 +34,7 @@ pub enum Msg {
     /// A command of the window or of the browser that shows.
     Run(str), Key(kit.commands.StrokeMsg)
     Strip(kit.strip.TabMsg), Carry(kit.reorder.CarryMsg)
+    TabDrop(TabDrop)
     CloseOthers(u64)
     /// The answer to whether these tabs may close although something is unfinished.
     Close(Vec<u64>)
@@ -74,6 +75,7 @@ pub struct State {
     next: u64 = 1
     strip: kit.strip.Strip = kit.strip.Strip.new()
     carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    over_tab: TabAim = TabAim {}
     map: kit.commands.Keymap
     strokes: kit.commands.Strokes = kit.commands.Strokes.new()
     /// Quitting goes on once the views are saved, or anyway.

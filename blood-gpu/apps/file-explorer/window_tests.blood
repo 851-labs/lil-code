@@ -217,3 +217,38 @@ test "trouble with a file of the app itself is told once, however many tabs ther
     d.frames(4)
     assert d.scene.menus.dialogs.len() == 1
 }
+
+/// The Mac holds this file at a place in the window, or lets go of it there.
+priv fn carry(mut d: kit.testing.Desk<Page, Msg>, path: str, phase: u32, at: (f32, f32)) {
+    d.scene.carry([ui.Parcel { kind: .Other, source: "file:$path" }])
+    d.host(ui.engine.HostEvent {
+        kind: ui.engine.EV_DROP, mods: phase, t_ns: d.scene.now_ns
+        a: (at.0 * 16.0).to_i32(), b: (at.1 * 16.0).to_i32()
+    })
+    d.frames(4)
+}
+test "a tab takes the files that are dropped on it, and comes to the front when they stay" {
+    let d = opened()
+    let lease = "$HOME/Documents/Lease.pdf"
+    press(mut d, .Char { ch: 't' })
+    d.click("Pictures")
+    d.frames(6)
+    press(mut d, .Tab, ui.Mods { ctrl: true })
+    let (first, second) = (d.page.inner.tabs[0].id, d.page.inner.tabs[1].id)
+    // Only the tab that shows has a button, and the other one is after it.
+    let r = d.place("Close Documents")
+    let tab = (r.x + r.w + 40.0, r.y + r.h / 2.0)
+    assert d.page.inner.shown == first
+    carry(mut d, lease, ui.engine.DROP_OVER, tab)
+    assert d.page.inner.over_tab.id == .Some(second) && d.page.inner.shown == first
+    carry(mut d, lease, ui.engine.DROP_LAND, tab)
+    assert d.page.world.has("$HOME/Pictures/Lease.pdf") && !d.page.world.has(lease)
+    // It doesn't come to the front later.
+    d.wait(1000)
+    assert d.page.inner.shown == first && d.page.inner.over_tab.id is .None
+    carry(mut d, "$HOME/Documents/Taxes", ui.engine.DROP_OVER, tab)
+    d.wait(1000)
+    assert d.page.inner.shown == second
+    carry(mut d, "$HOME/Documents/Taxes", ui.engine.DROP_LEAVE, tab)
+    assert d.page.inner.over_tab.id is .None && d.page.world.has("$HOME/Documents/Taxes")
+}

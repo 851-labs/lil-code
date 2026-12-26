@@ -23,6 +23,12 @@ pub struct Coming {
     priv x: f32 = 0.0
     priv y: f32 = 0.0
 }
+pub fn Coming.of(e: ui.FileDrop, around: bool) -> Coming {
+    Coming {
+        paths: e.paths.clone(), promised: e.promised, own: e.own, keys: e.keys, may_move: e.may_move
+        may_link: e.may_link, around, x: e.rect.x + e.x, y: e.rect.y + e.y
+    }
+}
 /// How large the grid shows a file.
 priv const CELL_ICON: f32 = 64.0
 /// What a view calls files that aren't its own.
@@ -178,6 +184,14 @@ fn State.land_files(mut s: State, move c: Coming, mut cmds: ui.Cmds<Msg>) needs 
     s.end_drop(mut cmds)
     s.put_down(c, move goes)
 }
+/// What becomes of files that are dropped on its tab, or nothing if they can't go there.
+pub fn State.drop_way(s: State, c: Coming) -> Option<ui.DropHow> {
+    match s.goes_to(c, s.spot)? { .Into(_, how) => .Some(how), .ToTrash => .Some(.Move), .Tagged(_) => .Some(.Link) }
+}
+pub fn State.drop_here(mut s: State, c: Coming) needs { file_explorer.browser.Jobs } {
+    let goes = s.goes_to(c, s.spot)
+    s.put_down(c, move goes)
+}
 /// The same for files that never left the window. `row` is a folder that they were dropped on.
 fn State.land(mut s: State, move row: Option<str>) needs { file_explorer.browser.Jobs } {
     if s.carry.take() is .None { return }
@@ -209,10 +223,7 @@ fn State.put_down(mut s: State, c: Coming, move goes: Option<Goes>) needs { file
 /// Lets files be dropped on the node just closed, which has the files or is `around` them.
 fn State.take_drops(s: State, around: bool, mut v: ui.View<Msg>) {
     v.on_file_drop { move e =>
-        let c = Coming {
-            paths: e.paths.clone(), promised: e.promised, own: e.own, keys: e.keys, may_move: e.may_move
-            may_link: e.may_link, around, x: e.rect.x + e.x, y: e.rect.y + e.y
-        }
+        let c = Coming.of(e, around)
         // Where nothing would happen the pointer shows a move, which has no sign. It has to stay with us, as a folder
         // may be next.
         let how: ui.DropHow = match s.goes(c) {

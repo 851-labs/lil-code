@@ -81,6 +81,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             }
         }
         .Carry(m) => s.carry.on(move m, mut cmds)
+        .TabDrop(m) => s.on_tab_drop(move m, mut cmds)
         .CloseOthers(id) => s.close([t.id for t in s.tabs if t.id != id], mut cmds)
         .Close(ids) => s.drop(ids, mut cmds)
         .Look(look) => s.look = look
@@ -174,7 +175,7 @@ priv fn State.add(mut s: State, move at: file_explorer.browser.Spot, front: bool
     kit.reorder.put_item(mut s.tabs, after, Tab { id, browser: move b })
     if front { s.show(id) }
 }
-priv fn State.show(mut s: State, id: u64) {
+fn State.show(mut s: State, id: u64) {
     let .Some(i) = s.at(id) else { return }
     s.shown = id
     s.tabs[i].browser.take_keyboard()

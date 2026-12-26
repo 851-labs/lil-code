@@ -1,0 +1,60 @@
+/// Files held over the tabs: a tab comes to the front when they stay on it, and its folder takes what is dropped on it.
+namespace file_explorer
+
+/// What dragged files do on the strip.
+pub enum TabDrop {
+    /// Another tab, or none, is under them.
+    Over(Option<u64>)
+    /// They stayed since the turn with this number.
+    Stays(u64)
+    Land { id: u64, files: file_explorer.browser.screens.Coming }
+}
+/// The tab under the files. `turn` counts how often that changed, so that an old timer opens nothing.
+struct TabAim { id: Option<u64> = .None, turn: u64 = 0 }
+
+/// As long as a folder waits.
+priv const SPRINGS_MS: i64 = 700
+
+fn State.on_tab_drop(
+    mut s: State, move m: TabDrop, mut cmds: ui.Cmds<Msg>
+) needs { file_explorer.browser.Jobs } {
+    match move m {
+        .Over(id) => {
+            s.over_tab = TabAim { id, turn: s.over_tab.turn + 1 }
+            if id is .Some(_) { cmds.after(std.time.millis(SPRINGS_MS), .TabDrop(.Stays(s.over_tab.turn))) }
+        }
+        .Stays(turn) => if turn == s.over_tab.turn && s.over_tab.id is .Some(id) { s.show(id) }
+        .Land { id, files } => {
+            s.over_tab = TabAim { turn: s.over_tab.turn + 1 }
+            if s.at(id) is .Some(i) { s.tabs[i].browser.drop_here(files) }
+        }
+    }
+}
+
+/// The strip takes files, on the node just closed. `strip` is its id.
+fn State.take_tab_drops(s: State, strip: ui.Id, mut v: ui.View<Msg>) {
+    let boxes: Vec<(u64, ui.Rect)> = []
+    for t in s.tabs {
+        if v.place_of(kit.strip.tab_box(strip, "${t.id}")) is .Some(at) { boxes.push((t.id, at.rect)) }
+    }
+    v.on_file_drop { move e =>
+        let files = file_explorer.browser.screens.Coming.of(e, false)
+        let (x, y) = (e.rect.x + e.x, e.rect.y + e.y)
+        let under: Option<u64> = .None
+        for (id, r) in boxes { if r.contains(x, y) { under = .Some(id) } }
+        let way: Option<ui.DropHow> = match under {
+            .Some(id) => if s.at(id) is .Some(i) { s.tabs[i].browser.drop_way(files) } else { .None }
+            .None => .None
+        }
+        // It stays with us also where nothing would happen, as the next tab may take it.
+        let how: ui.DropHow = way ?? if e.may_move { .Move } else { .Copy }
+        match e.phase {
+            .Enter | .Move => if under == s.over_tab.id { (how, .Take) } else { (how, .Send(.TabDrop(.Over(under)))) }
+            .Land => match under {
+                .Some(id) => (how, .Send(.TabDrop(.Land { id, files: move files })))
+                .None => (how, .Send(.TabDrop(.Over(.None))))
+            }
+            .Leave => (how, .Send(.TabDrop(.Over(.None))))
+        }
+    }
+}

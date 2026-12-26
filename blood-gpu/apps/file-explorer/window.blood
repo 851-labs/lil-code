@@ -110,9 +110,11 @@ priv fn State.names(s: State) -> Vec<kit.strip.Tab> {
 }
 priv fn State.draw_tabs(s: State, r: ui.Rect, p: kit.Palette, mut v: ui.View<Msg>) {
     let (tabs, shown) = (s.names(), "${s.shown}")
+    let aimed = if s.over_tab.id is .Some(id) { "$id" } else { "" }
     let w = std.num.max(1.0, r.w - 14.0)
     kit.place(mut v, "strip", ui.Rect.new(7.0, 0.0, w, kit.strip.HEIGHT)) { mut v =>
-        let bar = kit.strip.Bar { label: "Tabs", tabs, selected: shown, w, under: .Some(p.content) }
+        let bar = kit.strip.Bar { label: "Tabs", tabs, selected: shown, w, under: .Some(p.content), aimed }
         kit.strip.draw(mut v, "strip", s.strip, s.carry, bar, p) { move m => .Strip(move m) }
+        s.take_tab_drops(v.scope_id().child("strip"), mut v)
     }
 }
