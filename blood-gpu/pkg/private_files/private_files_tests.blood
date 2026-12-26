@@ -38,3 +38,16 @@ test "a folder where others can write is no place for private files" {
         assert (try write("$root/shared", "note", "text")) is .Err(_)
     }
 }
+
+test "a write that fails leaves nothing behind" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let dir = "${std.sys.Fs.resolve(folder.path())?}/private"
+        // A folder has the name, so the file can't take its place.
+        own_folder("$dir/note")?
+        std.sys.Fs.write("$dir/note/inside", [])?
+        assert (try write(dir, "note", "text")) is .Err(_)
+        assert std.sys.Fs.list(dir)?.len() == 1
+    }
+}

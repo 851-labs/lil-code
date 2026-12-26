@@ -42,7 +42,7 @@ priv fn is_missing(path: str) -> bool needs { std.sys.Fs } {
         .Err(e) => e.kind == .NotFound
     }
 }
-/// Replaces the text in one step: the new version is complete beside the old one before it takes its place.
+/// Replaces the text in one step.
 fn save(folder: str, place: settings.Place, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     let path = path_of(folder, place)
     let up = std.path.parent(path) ?? "/"
@@ -53,17 +53,5 @@ fn save(folder: str, place: settings.Place, text: str) needs { std.sys.Fs } fail
     let real = real_of(folder, place)?
     let usual = if place is .Project(_) { SHARED } else { OWN }
     let mode = if fresh { usual } else { std.sys.Fs.stat(real)?.mode.to_u32() & 0x1ff }
-    let part = "$real.part"
-    if std.sys.Fs.exists(part)? { std.sys.Fs.remove(part)? }
-    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(part), .CreateNew, mode)?
-    let written = try {
-        std.sys.Fs.write_all(fd, text)?
-        std.sys.Fs.sync(fd, .Stable)?
-    }
-    std.sys.Fs.close(move fd)?
-    if written is .Err(e) {
-        let _ = try std.sys.Fs.remove(part)
-        fail e.clone()
-    }
-    std.sys.Fs.rename(part, real)?
+    private_files.replace(real, text, mode)?
 }

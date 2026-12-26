@@ -16,16 +16,35 @@ pub fn read(
 /// Replaces `dir/name` in one step. Only this user can read it.
 pub fn write(dir: str, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     own_folder(dir)?
-    let part = std.path.join(dir, "${name}.part")
+    replace(std.path.join(dir, name), text, 0x180)?
+}
+/// Puts a new file with this text at `path`, in one step: it is complete beside the old one before it takes its place.
+/// A failure leaves the old one, and nothing beside it. Of two apps that do it at once, one fails or both are done, and
+/// what stays is the whole text of one.
+pub fn replace(path: str, text: str, mode: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let part = "$path.part"
+    // From an app that ended in the middle.
     if std.sys.Fs.exists(part)? { std.sys.Fs.remove(part)? }
-    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(part), .CreateNew, 0x180)?
+    let done = try {
+        fill(part, text, mode)?
+        std.sys.Fs.rename(part, path)?
+    }
+    if done is .Err(e) {
+        // It may not be there. The failure to tell is the first one, and the next write removes what is left.
+        std.sys.Fs.remove(part) ?? ()
+        fail e.clone()
+    }
+}
+priv fn fill(part: str, text: str, mode: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(part), .CreateNew, mode)?
     let written = try {
         std.sys.Fs.write_all(fd, text)?
         std.sys.Fs.sync(fd, .Stable)?
     }
-    std.sys.Fs.close(move fd)?
-    if written is .Err(e) { fail e.clone() }
-    std.sys.Fs.rename(part, std.path.join(dir, name))?
+    let closed = try std.sys.Fs.close(move fd)
+    // What went wrong first is the reason.
+    written?
+    closed?
 }
 /// Makes `dir` for this user only, along with missing parents. Refuses one that isn't a folder, or
 /// where others could put their own files in the place of ours.
