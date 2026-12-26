@@ -116,7 +116,7 @@ A package uses only those below it, and a folder in a package only those after i
 | `pkg/brand` | The marks of companies and tools | `kit`, `ui` |
 | `pkg/tree_icons` | An icon in one or two colors for each kind of file, from Pierre's set, for trees and tabs | `kit` |
 | `pkg/file_icons` | An icon in many colors for each kind of file and folder, from Material Icon Theme | `kit` |
-| `pkg/interface_icons` | Pierre's icons in place of SF Symbols, for an app that asks for them | `kit` in tests |
+| `pkg/interface_icons` | Pierre's icons in place of SF Symbols, for an app that asks for them, and a few symbols of our own | `kit` and `ui` in tests |
 | `pkg/file_pictures` | The icon and the thumbnail of a file, from macOS or as samples | `ui` |
 | `pkg/file_drags` | Drags of files out of a window of the Mac | `core`, `model.outside`, `ui` |
 | `pkg/block` | What a tool that fills a pane says to the app around it: its name, commands, toolbar and wishes | `kit`, `ui` |

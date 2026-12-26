@@ -12,3 +12,30 @@ test "the symbols that the kit itself draws, and those of an editor's window, ha
     for one in all { assert interface_icons.covers(one.name().clone()) }
     assert !interface_icons.covers("hand.raised")
 }
+
+@derive(Copy) priv struct Nothing {}
+priv const SIDE: f32 = 20.0
+
+priv fn draw(name: str, mut v: ui.View<Nothing>) {
+    v.system_symbol("symbol", name, SIDE, 14.0, 0u8, .Color(kit.palette_of(v.look()).label))
+}
+/// How many bytes of the window differ from its first pixel.
+priv fn inked(name: str) -> u64 needs { ui.WindowHost } {
+    let sh = ui.Window.open(SIDE, SIDE, "symbol", .Light, .Headless { scale: .Scale1x })
+    defer sh.close()
+    let w = ui.Scene.new<Nothing>(SIDE, SIDE)
+    let kind = w.step_host_with(name, mut sh, draw)
+    let _ = sh.present_offscreen(mut w, kind, false)
+    let size: u64 = 20 * 20 * 4
+    let px: buf<u8> = std.buf.filled<u8>(size, 0u8)
+    { let dst: [u8] = std.buf.slice_mut<u8>(mut px, 0, size); assert sh.read_pixels(mut dst) == size }
+    let n: u64 = 0
+    for i in 0..size { if px.get(i) != px.get(i % 4) { n += 1 } }
+    n
+}
+test "our own symbol is drawn, unlike one that nobody has" {
+    provide { ui.WindowHost } {
+        assert inked("miso.nothing") == 0
+        assert inked(interface_icons.APPLICATIONS) > 100
+    }
+}

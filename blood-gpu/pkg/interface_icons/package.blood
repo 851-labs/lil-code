@@ -1,9 +1,9 @@
-/// Pierre's icons in place of SF Symbols, for the windows of an app that asks for them.
+/// Pierre's icons in place of SF Symbols, for the windows of an app that asks for them, and a few symbols of our own.
 Package {
     name: "interface_icons"
-    test_deps: [Dep { name: "kit", allow_ffi: true }]
+    test_deps: [Dep { name: "kit", allow_ffi: true }, Dep { name: "ui", allow_ffi: true }]
     ffi: Ffi {
         symbols: ["interface_icons_add"]
-        macos: Link { c_sources: ["shapes.c"], c_flags: ["-std=c23"] }
+        macos: Link { c_sources: ["shapes.c", "own.c"], c_flags: ["-std=c23"] }
     }
 }
