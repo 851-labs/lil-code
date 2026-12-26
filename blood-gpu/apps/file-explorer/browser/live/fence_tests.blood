@@ -36,7 +36,7 @@ priv fn questions(files: u64, path: str) -> Vec<(str, Kind, u64)> needs { Mac } 
 }
 /// A home with a link out of it, and a disk that nobody named. `outside` is beside it.
 priv fn yard(camp: Camp) -> str needs { std.sys.Process } {
-    let make = "mkdir -p ../outside/sub in/sub loose; echo secret > ../outside/a; echo b > ../outside/sub/b"
+    let make = "mkdir -p ../outside/sub in/sub loose; echo secret > ../outside/a; echo b > ../outside/sub/b; mkdir ../home2; echo c > ../home2/a"
     let links = "echo mine > in/a; ln -s ../outside door; ln -s ../outside/a window; ln -s in way"
     let said = sh(camp.home, "$make; $links")
     let image = "hdiutil create -quiet -type SPARSE -size 20m -fs APFS -volname L loose.sparseimage"
@@ -50,7 +50,8 @@ priv fn ways_out(camp: Camp) -> Vec<str> needs { std.sys.Process } {
     let (home, outside) = (camp.home.clone(), "${file_explorer.browser.folder_of(camp.home)}/outside")
     let by_number = sh(home, "stat -f '/.vol/%d/%i' ../outside").trim().clone()
     [
-        outside.clone(), "$home/../outside", "$home/in/../../outside", "$home/door/sub", "$home/door/.", "$home/loose"
+        // Its name begins like that of the home.
+        "${home}2", outside.clone(), "$home/../outside", "$home/in/../../outside", "$home/door/sub", "$home/door/.", "$home/loose"
         "/System/Volumes/Data$outside", by_number, "$home/.."
     ]
 }

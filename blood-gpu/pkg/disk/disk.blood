@@ -109,3 +109,41 @@ test "a rename never takes a place, and a deleted thing says where it is" {
         assert std.sys.Fs.read_text("$top/b")? == "b" && std.sys.Fs.read_text("$top/trash/0 A")? == "a"
     }
 }
+/// What a program of the Mac says, or why it failed.
+priv fn sh(folder: str, script: str) -> str needs { std.sys.Process } {
+    let command = std.sys.Command {
+        program: "/bin/sh", args: ["-c", script.clone()], cwd: folder.clone(), stdout: .Capture, stderr: .Capture
+        timeout_ns: 60_000_000_000
+    }
+    let out: Option<std.sys.Output> = try std.sys.Process.run(command)
+    match move out {
+        .Some(out) => if out.status is .Code { code: 0 } { out.stdout.clone() } else { "failed: ${out.stderr}" }
+        .None => "failed: $script"
+    }
+}
+priv fn let_go(top: str) needs { std.sys.Process } { let _ = sh(top, "hdiutil detach -quiet -force far") }
+test "a rename takes no place on a disk that can't promise it either" {
+    provide { std.sys.Host, Calls } {
+        // `leftover_disks.py` knows this name.
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        let make = "hdiutil create -quiet -type SPARSE -size 20m -fs ExFAT -volname T d.sparseimage; mkdir far"
+        assert sh(top, "$make; hdiutil attach -quiet -nobrowse -noautoopen -mountpoint far d.sparseimage") == ""
+        defer let_go(top)
+        let far = "$top/far"
+        assert sh(far, "echo a > a; echo b > b; : > empty; mkdir in full none; echo c > full/c; ln -s b link") == ""
+        for from in ["a", "in", "full", "link", "empty"] {
+            for to in ["b", "empty", "full", "none", "link"] {
+                if from != to { assert rename("$far/$from", "$far/$to") == TAKEN }
+            }
+        }
+        assert sh(far, "cat a b full/c; LC_ALL=C ls; readlink link") == "a\nb\nc\na\nb\nempty\nfull\nin\nlink\nnone\nb\n"
+        // Into a free place, and to the same name in other capitals.
+        for (from, to) in [("a", "a2"), ("full", "full2"), ("link", "link2"), ("a2", "A2"), ("full2", "Full2")] {
+            assert rename("$far/$from", "$far/$to") == 0
+        }
+        assert rename("$far/gone", "$far/new") == 2 && rename("$far/b", "$far/gone/b") == 2
+        assert sh(far, "cat A2 Full2/c; LC_ALL=C ls; readlink link2") == "a\nc\nA2\nFull2\nb\nempty\nin\nlink2\nnone\nb\n"
+    }
+}

@@ -230,6 +230,50 @@ test "saves and moves in any order never meet an old path" {
         }
     }
 }
+shareable service Notes {
+    fn note(what: str)
+    fn all() -> Vec<str>
+}
+layer Notebook: Notes {
+    let log: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new<Vec<str>>([])
+    fn note(what: str) { log.with({ mut l => l.push(what.clone()) }) }
+    fn all() -> Vec<str> { log.with({ mut l => l.clone() }) }
+}
+/// The disk, with a note of the order in which it was asked to keep things.
+layer Noted: std.sys.Fs needs { std.sys.Fs, Notes } {
+    fn write_all(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } {
+        Notes.note("write")
+        std.sys.Fs.write_all(fd, bytes)?
+    }
+    fn sync(fd: std.os.Fd, how: std.os.SyncMode) fails { std.sys.IoError } {
+        Notes.note(if how is .Stable { "keep" } else { "sync" })
+        std.sys.Fs.sync(fd, how)?
+    }
+    fn exchange(a: str, b: str) fails { std.sys.IoError } {
+        Notes.note("swap")
+        std.sys.Fs.exchange(a, b)?
+    }
+    fn link_os(from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } {
+        Notes.note("name")
+        std.sys.Fs.link_os(from, to)?
+    }
+    ..
+}
+test "a text is on the disk before it gets its name" {
+    provide { std.sys.Host, Disk, Notebook } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        let done = provide { Noted } {
+            try {
+                let stamp = create_file(root, "a", code.project.Contents { text: "one", encoding: .Utf8 })?
+                let _ = save_file(root, "a", code.project.Contents { text: "two", encoding: .Utf8 }, stamp)?
+            }
+        }
+        assert done is .Ok(_) && words("$root/a") == "two"
+        assert Notes.all() == ["write", "keep", "name", "write", "keep", "swap"]
+    }
+}
 test "the Mac's own calls leave nothing behind on their thread" {
     provide { std.sys.Host, Disk, disk.Pools } {
         let dir = std.r#test.TempDir.with_prefix("miso-project")?

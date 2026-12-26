@@ -48,6 +48,18 @@ uint64_t disk_watch_new(void) {
 }
 static MisoFolderWatch *watch_of(uint64_t handle) { return (__bridge MisoFolderWatch *)(void *)(uintptr_t)handle; }
 
+// For tests: what the system would say about these paths, each with a 0 after it. It loses changes only under load.
+void disk_watch_told(uint64_t handle, const uint8_t *paths, size_t length, uint32_t flags) {
+    @autoreleasepool {
+        NSString *all = [[NSString alloc] initWithBytes:paths length:length encoding:NSUTF8StringEncoding];
+        NSMutableArray<NSString *> *each = [[all componentsSeparatedByString:@"\0"] mutableCopy];
+        [each removeObject:@""];
+        NSMutableData *same = [NSMutableData new];
+        for (NSUInteger i = 0; i < each.count; i++) [same appendBytes:&flags length:sizeof flags];
+        on_events(NULL, (__bridge void *)watch_of(handle), each.count, (__bridge void *)each, same.bytes, NULL);
+    }
+}
+
 // Ends the watching of a folder, and forgets what nobody took.
 void disk_watch_close(uint64_t handle) {
     @autoreleasepool {

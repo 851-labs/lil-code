@@ -55,6 +55,24 @@ test "an original that changed after its copy stays" {
         assert codes.0 != 0
     }
 }
+test "an original stays when its copy is gone or another by the time it would be deleted" {
+    provide { std.sys.Host, Mac, Hands, Shovel } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir f; for n in fine gone other kind; do printf $$n > f/$$n; done; ln -s fine f/link") == ""
+        let files = camp.fence().files()
+        let copied: [u64; 2] = [0u64; 2]
+        assert Hands.copy(files, 1, "$home/f", "$home/g", mut copied) == 0 && Hands.check(files, "$home/f", "$home/g") == 0
+        assert sh(home, "rm g/gone; echo theirs > g/other; rm g/kind; mkdir g/kind; ln -sfh away g/link") == ""
+        // Past the check of the whole copy, which has just been fine.
+        let code = Shovel.remove(files, 1, 3, "$home/f", "$home/g", [0, 0])
+        Mac.stop(files)
+        Mac.free(files)
+        assert code != 0 && sh(home, "ls f; cat f/gone f/other f/kind") == "gone\nkind\nlink\nother\ngoneotherkind"
+    }
+}
 test "a Trash that is a link isn't emptied" {
     provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell, Mac, Hands, Shovel, disk.Calls } {
         let dir = std.r#test.TempDir.with_prefix("miso-files")?

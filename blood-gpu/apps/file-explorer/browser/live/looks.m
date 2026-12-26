@@ -214,6 +214,17 @@ static void on_events(ConstFSEventStreamRef stream, void *info, size_t count, vo
     @autoreleasepool { tell_changes(f, l); }
 }
 
+// For tests: what the system would say about one path in a look's folder. It loses changes only under load.
+void files_told(uint64_t handle, uint64_t ticket, const uint8_t *path, size_t length, uint32_t flags) {
+    @autoreleasepool {
+        MisoFiles *f = files_of(handle);
+        NSArray<NSString *> *one = @[ text_of(path, length) ];
+        MisoLook *l;
+        @synchronized(f->looks) { l = f->looks[@(ticket)]; }
+        if (l) dispatch_async(l->queue, ^{ on_events(NULL, (__bridge void *)l, 1, (__bridge void *)one, &flags, NULL); });
+    }
+}
+
 // 0 without folders to stay in.
 uint64_t files_new(const uint8_t *folders, size_t length) {
     @autoreleasepool {

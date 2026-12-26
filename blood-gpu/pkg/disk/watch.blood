@@ -76,3 +76,28 @@ test "waiting for changes leaves nothing behind on its thread" {
         assert is_tidy({ => let _ = rename("$folder/x", "$folder/é") })
     }
 }
+/// The system's side of a watch.
+priv shareable extern service System { fn told(watch: u64, paths: [u8], flags: u32) = "disk_watch_told" }
+test "after changes that got lost, or too many to name, any folder can have changed" {
+    provide { std.sys.Host, Calls, System } {
+        let watch = Watch.new()
+        defer watch.free()
+        System.told(watch.handle, "/a/\0/b/\0", 0)
+        assert watch.next() is .Some(.Folders(some)) && some.len() == 2 && some.contains("/a") && some.contains("/b")
+        // `kFSEventStreamEventFlag`: MustScanSubDirs, UserDropped, KernelDropped, RootChanged.
+        for flag in [1u32, 2u32, 4u32, 32u32] {
+            System.told(watch.handle, "/a/\0", 0)
+            System.told(watch.handle, "/b/\0", flag)
+            assert watch.next() is .Some(.Anything)
+        }
+        let many = ""
+        for n in 0..3000 { many.push("/a folder with a long name/$n/\0") }
+        System.told(watch.handle, many, 0)
+        assert watch.next() is .Some(.Anything)
+        // Nothing of that is told again.
+        System.told(watch.handle, "/c/\0", 0)
+        assert watch.next() is .Some(.Folders(last)) && last.len() == 1 && last[0] == "/c"
+        watch.stop()
+        assert watch.next() is .None
+    }
+}

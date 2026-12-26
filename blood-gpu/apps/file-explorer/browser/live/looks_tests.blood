@@ -72,3 +72,36 @@ test "a big folder is listed whole, and follows what other programs do" {
         assert seen == (true, true, true, true)
     }
 }
+
+/// The system's side of a look.
+priv shareable extern service System {
+    fn told(files: u64, ticket: u64, path: [u8], flags: u32) = "files_told"
+}
+/// Whether the folder was read again, whole, before anything else came.
+priv fn is_read_again(files: u64) -> bool needs { Mac } {
+    loop {
+        let n = next_news(files) ?? return false
+        if n.kind is .Room { continue }
+        return n.kind is .Listed && n.extra == 3
+    }
+}
+test "after changes that got lost a folder is read again" {
+    provide { std.sys.Host, Mac, System } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let files = camp.fence().files()
+        Mac.look(files, 1, "${camp.home}\0")
+        // Whole, and then its room.
+        let first = next_news(files)
+        // `kFSEventStreamEventFlag`: MustScanSubDirs, UserDropped, KernelDropped.
+        let again: Vec<bool> = []
+        for flag in [1u32, 2u32, 4u32] {
+            System.told(files, 1, camp.home, flag)
+            again.push(is_read_again(files))
+        }
+        Mac.stop(files)
+        Mac.free(files)
+        assert first is .Some(n) && n.kind is .Listed && again == [true, true, true]
+    }
+}
