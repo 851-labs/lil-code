@@ -2,12 +2,18 @@
 /// dropped there, and open when it stays over them.
 namespace file_explorer.browser.screens
 
-/// The place under the hand.
-struct Aim { spot: file_explorer.browser.Spot, id: str, since: u64, opened: bool = false }
+/// What is under the hand.
+@derive(Eq) pub enum Under {
+    /// A place, by the id of its row or step.
+    On { spot: file_explorer.browser.Spot, id: str }
+    /// Between two rows of the favorites, in front of the folder `before` or at the end.
+    Between { gap: kit.navigation.Gap, before: Option<str> }
+}
+struct Aim { under: Under, since: u64, opened: bool = false }
 /// Files are held over a place of the side bar or the path.
 pub enum AimMsg {
     /// Another place, or none, is under the hand.
-    Over(Option<(file_explorer.browser.Spot, str)>)
+    Over(Option<Under>)
     /// The hand stayed there.
     Open
     /// It let go there.
@@ -24,14 +30,35 @@ priv fn State.in_hand(s: State) -> Option<Coming> {
     if !s.lifted.contains(h.id) { return .None }
     .Some(Coming { paths: s.lifted.clone(), own: true, around: true })
 }
-/// The place that would take it, and the id of its row or step.
-priv fn State.place_under(s: State, mut v: ui.View<Msg>) -> Option<(file_explorer.browser.Spot, str)> {
+/// The folders in the hand, if there is nothing else in it: only those can be favorites.
+priv fn State.folders_in(s: State, c: Coming) -> bool {
+    !c.paths.is_empty() && c.paths.len() <= FAVOR_MOST && c.paths.all({ path => s.opens(path) })
+}
+/// The place between two favorites, if this is one.
+priv fn State.between(s: State, gap: kit.navigation.Gap) -> Option<Under> {
+    let all = s.favorites()
+    let (.Before(row) | .After(row)) = gap
+    let next: u64 = if row == heading(.Favorites) { 0 } else {
+        let at = s.place_called(row)?
+        if !(at.section is .Favorites) { return .None }
+        let .Folder(path) = at.spot else { return .None }
+        let i = all.find_index({ f => f == path })?
+        if gap is .Before(_) { i } else { i + 1 }
+    }
+    .Some(.Between { gap: gap.clone(), before: if next < all.len() { .Some(all[next].clone()) } else { .None } })
+}
+/// The place that would take it.
+priv fn State.place_under(s: State, mut v: ui.View<Msg>) -> Option<Under> {
     let .Some(c) = s.in_hand() else { return .None }
     let .Some(h) = s.carry.held() else { return .None }
     if s.carry.over(mut v, s.side.focus_id()) is .Some(r) {
-        let id = s.side.row_at(h.y - r.y, v.now_ns)?
+        let y = h.y - r.y
+        if s.folders_in(c) && s.side.gap_at(y, v.now_ns) is .Some(gap) && s.between(gap) is .Some(u) {
+            return .Some(move u)
+        }
+        let id = s.side.row_at(y, v.now_ns)?
         let at = s.place_called(id)?
-        return if s.goes_to(c, at.spot) is .Some(_) { .Some((at.spot.clone(), move id)) } else { .None }
+        return if s.goes_to(c, at.spot) is .Some(_) { .Some(.On { spot: at.spot.clone(), id: move id }) } else { .None }
     }
     if !s.path_bar { return .None }
     let bar = s.path_id()
@@ -40,7 +67,7 @@ priv fn State.place_under(s: State, mut v: ui.View<Msg>) -> Option<(file_explore
         // The last step can be a file.
         if s.item(step.id) is .Some(i) && !i.kind.opens() { return .None }
         let spot: file_explorer.browser.Spot = .Folder(step.id.clone())
-        return if s.goes_to(c, spot) is .Some(_) { .Some((move spot, step.id.clone())) } else { .None }
+        return if s.goes_to(c, spot) is .Some(_) { .Some(.On { spot: move spot, id: step.id.clone() }) } else { .None }
     }
     .None
 }
@@ -48,27 +75,37 @@ priv fn State.place_under(s: State, mut v: ui.View<Msg>) -> Option<(file_explore
 fn State.follow_aim(s: State, mut v: ui.View<Msg>) {
     let under = s.place_under(mut v)
     let same = match under {
-        .Some(u) => s.aim is .Some(a) && a.spot == u.0 && a.id == u.1
+        .Some(u) => s.aim is .Some(a) && a.under == u
         .None => s.aim is .None
     }
-    if same && s.aim is .Some(a) && !a.opened {
+    if same && s.aim is .Some(a) && !a.opened && a.under is .On { .. } {
         if v.now_ns >= a.since + OPENS_NS { v.tell(.Aim(.Open)) } else { v.keep_moving() }
     }
     let takes = under is .Some(_)
     if !same { v.tell(.Aim(.Over(move under))) }
     if takes { s.carry.land(mut v, .Aim(.Land)) }
 }
-fn State.on_aim(mut s: State, m: AimMsg, mut cmds: ui.Cmds<Msg>)
-    needs { file_explorer.browser.Folders, file_explorer.browser.Jobs } {
-    match m {
-        .Over(u) => s.set_aim(match u {
-            .Some(u) => .Some(Aim { spot: u.0.clone(), id: u.1.clone(), since: cmds.now() })
+/// What becomes of files that are let go where the hand is.
+fn State.goes_aimed(s: State, c: Coming, a: Aim) -> Option<Goes> {
+    match a.under {
+        .On { spot, .. } => s.goes_to(c, spot)
+        .Between { before, .. } => if s.folders_in(c) { .Some(.Favored(before.clone())) } else { .None }
+    }
+}
+fn State.on_aim(mut s: State, move m: AimMsg, mut cmds: ui.Cmds<Msg>)
+    needs { file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.Opener } {
+    match move m {
+        .Over(under) => s.set_aim(match move under {
+            .Some(u) => .Some(Aim { under: move u, since: cmds.now() })
             .None => .None
         })
-        .Open => if s.aim is .Some(a) {
-            let spot = a.spot.clone()
-            s.aim = .Some(Aim { opened: true, ..a.clone() })
-            if spot is .Folder(_) { s.go(move spot, mut cmds) }
+        .Open => {
+            let .Some(a) = std.mem.replace(mut s.aim, .None) else { return }
+            let to: Option<file_explorer.browser.Spot> = match a.under {
+                .On { spot, .. } => .Some(spot.clone()), .Between { .. } => .None
+            }
+            s.aim = .Some(Aim { under: a.under.clone(), since: a.since, opened: true })
+            if move to is .Some(spot) && spot is .Folder(_) { s.go(move spot, mut cmds) }
         }
         .Land => {
             let .Some(a) = std.mem.replace(mut s.aim, .None) else { return }
@@ -76,13 +113,20 @@ fn State.on_aim(mut s: State, m: AimMsg, mut cmds: ui.Cmds<Msg>)
             let c = s.in_hand()
             if s.carry.take() is .None { return }
             if c is .Some(c) {
-                let goes = s.goes_to(c, a.spot)
+                let goes = s.goes_aimed(c, a)
                 s.put_down(c, move goes)
             }
         }
     }
 }
 fn State.set_aim(mut s: State, move to: Option<Aim>) {
-    s.side.aimed = if to is .Some(a) && s.place_called(a.id) is .Some(_) { a.id.clone() } else { "" }
+    s.side.aimed = ""
+    s.side.gap = .None
+    if to is .Some(a) {
+        match a.under {
+            .On { id, .. } => if s.place_called(id) is .Some(_) { s.side.aimed = id.clone() }
+            .Between { gap, .. } => s.side.gap = .Some(gap.clone())
+        }
+    }
     s.aim = move to
 }

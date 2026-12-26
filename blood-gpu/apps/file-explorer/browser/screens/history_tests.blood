@@ -47,6 +47,24 @@ test "a right click on Back and a Command-click on the title open their menus" {
     assert labels(d.page.disks[0].blocks[0].title_menu()) == ["Taxes", "Documents", "sam", "Home", "Macintosh HD"]
 }
 
+test "holding Back opens its menu, and letting go then goes nowhere" {
+    for held in [false, true] {
+        let d = opened(.Icons)
+        d.say(Told { at: 0, msg: .Go(.Folder("$HOME/Documents/Taxes")) })
+        d.frames(4)
+        let r = d.place("Back")
+        let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+        d.send(.Move { x, y })
+        d.send(.Down { x, y })
+        d.wait(if held { 700 } else { 200 })
+        assert (d.scene.menus.popup is .Some(_)) == held
+        d.send(.Up { x, y })
+        d.frames(4)
+        let there = d.page.disks[0].blocks[0].spot == .Folder("$HOME/Documents/Taxes")
+        assert there == held
+    }
+}
+
 test "the folders of the last while are in the Go menu, the last first, until it is cleared" {
     let d = opened(.Icons)
     for name in ["Taxes", "Recipes", "Taxes"] { d.say(Told { at: 1, msg: .Go(.Folder("$HOME/Documents/$name")) }) }

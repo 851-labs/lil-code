@@ -46,12 +46,15 @@ priv fn shine_rect(i: u64, n: u64, w: f32, h: f32) -> ui.Rect {
 pub fn toolbar_group<Msg>(
     mut v: ui.View<Msg>, key: str, label: str, actions: [ToolbarAction], g: ToolbarGroup, p: Palette, send: |u64| -> Msg
 ) {
-    toolbar_group_menus(mut v, key, label, actions, g, p, send) { _i => .None }
+    toolbar_group_menus(mut v, key, label, actions, g, p, send) { _i, _at => .None }
 }
-/// `menu` has what a right click on an action asks for, such as the places that Back leads to.
+/// So long an action is held until its menu opens.
+priv const HOLD_NS: u64 = 500_000_000
+/// `menu` has what a right click on an action asks for, or holding it, such as the places that Back leads to. It gets
+/// the action's node. Answer with `cmds.context_menu_at` there, which also ends the press.
 pub fn toolbar_group_menus<Msg>(
     mut v: ui.View<Msg>, key: str, label: str, actions: [ToolbarAction], g: ToolbarGroup, p: Palette
-    send: |u64| -> Msg, menu: |u64| -> Option<Msg>
+    send: |u64| -> Msg, menu: |u64, ui.Id| -> Option<Msg>
 ) {
     let n = actions.len()
     let h = if g.h > 0.0 { g.h } else { p.m.toolbar_control }
@@ -106,7 +109,10 @@ pub fn toolbar_group_menus<Msg>(
                         if actions[i].opens {
                             v.describe_role(.PopUp)
                             if live[i] { v.opens_menu(.PullDown, send(i)) }
-                        } else if live[i] && menu(i) is .Some(m) { v.on_menu(m) }
+                        } else if live[i] {
+                            if menu(i, ids[i]) is .Some(m) { v.on_menu(m) }
+                            if v.is_held_for(ids[i], HOLD_NS) && menu(i, ids[i]) is .Some(m) { v.tell(m) }
+                        }
                         // The symbol sits in the middle of its light, and one of two chevrons a point further out.
                         let pair = g.divider && n == 2
                         let out: f32 = if actions[i].opens { ARROW_ROOM / -2.0 } else if !pair { 0.0 } else if i == 0 {

@@ -85,7 +85,15 @@ fn State.hear_lent(mut s: State, d: file_explorer.outside.Dropped) needs { file_
 }
 
 /// What a drop does.
-enum Goes { Into(str, ui.DropHow), ToTrash, Tagged(str) }
+enum Goes {
+    Into(str, ui.DropHow), ToTrash, Tagged(str)
+    /// Into the side bar, in front of this folder or at the end.
+    Favored(Option<str>)
+}
+/// What the pointer shows for it.
+priv fn Goes.how(g: Goes) -> ui.DropHow {
+    match g { .Into(_, how) => how, .ToTrash => .Move, .Tagged(_) | .Favored(_) => .Link }
+}
 
 /// The folder that a drop goes to now: a row under the hand that opens, or the one that is shown there. What lit up in
 /// the last draw is what gets it. Files from many folders are in none.
@@ -107,7 +115,7 @@ fn State.is_folder(s: State, column: str) -> Option<str> {
 }
 /// What would become of files that are over the browser, or nothing if they can't go there.
 priv fn State.goes(s: State, c: Coming) -> Option<Goes> {
-    if c.around { return if s.aim is .Some(a) { s.goes_to(c, a.spot) } else { .None } }
+    if c.around { return if s.aim is .Some(a) { s.goes_aimed(c, a) } else { .None } }
     if s.under_hand() is .Some(into) { return s.goes_to(c, .Folder(into)) }
     if s.spot is .Trash { s.goes_to(c, .Trash) } else { .None }
 }
@@ -179,16 +187,20 @@ fn State.end_drop(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.set_aim(.None)
     if std.mem.replace(mut s.over, .None) is .Some(_) { s.carry.on(.Cancel, mut cmds) }
 }
-fn State.land_files(mut s: State, move c: Coming, mut cmds: ui.Cmds<Msg>) needs { file_explorer.browser.Jobs } {
+fn State.land_files(
+    mut s: State, move c: Coming, mut cmds: ui.Cmds<Msg>
+) needs { file_explorer.browser.Jobs, file_explorer.browser.Opener } {
     let goes = s.goes(c)
     s.end_drop(mut cmds)
     s.put_down(c, move goes)
 }
 /// What becomes of files that are dropped on its tab, or nothing if they can't go there.
 pub fn State.drop_way(s: State, c: Coming) -> Option<ui.DropHow> {
-    match s.goes_to(c, s.spot)? { .Into(_, how) => .Some(how), .ToTrash => .Some(.Move), .Tagged(_) => .Some(.Link) }
+    .Some(s.goes_to(c, s.spot)?.how())
 }
-pub fn State.drop_here(mut s: State, c: Coming) needs { file_explorer.browser.Jobs } {
+pub fn State.drop_here(
+    mut s: State, c: Coming
+) needs { file_explorer.browser.Jobs, file_explorer.browser.Opener } {
     let goes = s.goes_to(c, s.spot)
     s.put_down(c, move goes)
 }
@@ -199,24 +211,30 @@ fn State.land(mut s: State, move row: Option<str>) needs { file_explorer.browser
     let to: Option<str> = if row is .Some(_) { move row } else { s.is_folder(s.root()) }
     if move to is .Some(into) {
         let how = s.way(c, into)
-        s.put_down(c, .Some(.Into(move into, how)))
+        s.put_into(c, move into, how)
     }
 }
-fn State.put_down(mut s: State, c: Coming, move goes: Option<Goes>) needs { file_explorer.browser.Jobs } {
+fn State.put_down(
+    mut s: State, c: Coming, move goes: Option<Goes>
+) needs { file_explorer.browser.Jobs, file_explorer.browser.Opener } {
     match move goes {
-        .Some(.Into(into, how)) => {
-            let items = arriving(c.paths, into, how)
-            if items.is_empty() { return }
-            let what = named(items)
-            match how {
-                .Move => s.begin(.Move { items: move items, into: move into }, "Move of $what", .Nothing)
-                .Copy => s.begin(.Copy { items: move items, into: move into }, "Copy of $what", .Nothing)
-                .Link => s.begin(.Alias { items: move items, into: move into }, "Alias of $what", .Nothing)
-            }
-        }
+        .Some(.Into(into, how)) => s.put_into(c, move into, how)
         .Some(.ToTrash) => s.trash(c.paths)
         .Some(.Tagged(name)) => s.add_tag(name, c.paths)
+        .Some(.Favored(before)) => s.favor(c.paths, before)
         .None => {}
+    }
+}
+priv fn State.put_into(
+    mut s: State, c: Coming, move into: str, how: ui.DropHow
+) needs { file_explorer.browser.Jobs } {
+    let items = arriving(c.paths, into, how)
+    if items.is_empty() { return }
+    let what = named(items)
+    match how {
+        .Move => s.begin(.Move { items: move items, into: move into }, "Move of $what", .Nothing)
+        .Copy => s.begin(.Copy { items: move items, into: move into }, "Copy of $what", .Nothing)
+        .Link => s.begin(.Alias { items: move items, into: move into }, "Alias of $what", .Nothing)
     }
 }
 
@@ -227,9 +245,7 @@ fn State.take_drops(s: State, around: bool, mut v: ui.View<Msg>) {
         // Where nothing would happen the pointer shows a move, which has no sign. It has to stay with us, as a folder
         // may be next.
         let how: ui.DropHow = match s.goes(c) {
-            .Some(.Into(_, how)) => how
-            .Some(.ToTrash) => .Move
-            .Some(.Tagged(_)) => .Link
+            .Some(goes) => goes.how()
             .None => if c.may_move { .Move } else { .Copy }
         }
         match e.phase {

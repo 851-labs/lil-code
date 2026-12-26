@@ -4425,6 +4425,7 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             w.eph.down_y = y
             w.eph.down_at = shown_at(w, id)
             let pressed = w.eph.press_to(id)
+            w.eph.press_since = w.now_ns
             let was_ptr = w.eph.pointer_focus
             let (keeps, from) = if w.staged { w.draft.decl.press_marks(id) } else { w.slab.v.decl.press_marks(id) }
             // As in AppKit, a press on nothing leaves the keyboard with whatever has it.

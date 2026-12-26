@@ -191,3 +191,33 @@ test "without a Mac files are dragged inside the window" {
         assert has(d, "$HOME/Music/Movies") && !has(d, "$HOME/Movies")
     }
 }
+
+test "folders go in between the favorites, and a file only onto one" {
+    for released in [false, true] {
+        let d = opened(.Icons)
+        d.page.disks[0].drags.released = released
+        let before = d.page.disks[0].blocks[0].favorites()
+        let (x, y) = in_side(d, "Favorites folder $DOCS")
+        // The upper edge of its row.
+        let edge = (x, y - 14.0)
+        let at = before.find_index({ f => f == DOCS }) ?? 0
+        if released { pull(mut d, middle(d, "Public"), edge) } else {
+            drag(mut d, ["$HOME/Public"], ui.engine.DROP_OVER | ui.engine.DROP_LINKS, edge.0, edge.1)
+        }
+        let gap = d.page.disks[0].blocks[0].side.gap
+        assert gap is .Some(_) && aimed(d) == ""
+        // No place opens there.
+        d.wait(900)
+        assert d.page.disks[0].blocks[0].folder() == .Some(HOME)
+        if released { d.send(.Up { x: edge.0, y: edge.1 }) } else {
+            drag(mut d, ["$HOME/Public"], ui.engine.DROP_LAND | ui.engine.DROP_LINKS, edge.0, edge.1)
+        }
+        d.frames(6)
+        let after = d.page.disks[0].blocks[0].favorites()
+        assert after.len() == before.len() + 1 && after[at] == "$HOME/Public" && after[at + 1] == DOCS
+        assert has(d, "$HOME/Public") && d.page.disks[0].blocks[0].side.gap is .None
+        // The browser can't tell that this is a folder, so it goes into the one under the hand.
+        drag(mut d, ["$DOCS/Lease.pdf"], ui.engine.DROP_OVER, edge.0, edge.1)
+        assert d.page.disks[0].blocks[0].side.gap is .None
+    }
+}

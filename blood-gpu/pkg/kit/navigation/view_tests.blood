@@ -423,6 +423,18 @@ test "rows that open beside still scroll the list, have menus and are chosen by 
     assert d.page.list.offset(d.scene.now_ns) > 0.0
 }
 
+test "between two rows is near the edge of one, and nothing goes in front of a heading" {
+    let items = rows_of(3, 30.0)
+    kit.reorder.put_item(mut items, 0, Item { height: 30.0, ..Item.heading("top", "Top") })
+    let d = desk(listed(move items, "0"))
+    let now = d.scene.now_ns
+    let expected: Vec<(f32, Option<Gap>)> = [
+        (3.0, .None), (15.0, .None), (28.0, .Some(.After("top"))), (33.0, .Some(.Before("0"))), (45.0, .None)
+        (58.0, .Some(.After("0"))), (200.0, .None)
+    ]
+    for (y, gap) in expected { assert d.page.list.gap_at(d.page.list.top + y, now) == gap }
+}
+
 test "only rows in sight offer tooltips" {
     let items = rows_of(100, 27.0)
     items[1].tool_tip = "Second"

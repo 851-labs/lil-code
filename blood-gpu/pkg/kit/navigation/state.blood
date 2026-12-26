@@ -40,6 +40,8 @@ pub struct State {
     pub still: bool = false
     /// Something held over this row would land on it. Empty for none.
     pub aimed: str = ""
+    /// Something held between two rows would land there. A line shows where.
+    pub gap: Option<Gap> = .None
     /// The corner of the panel under a `Menu` list, for the highlight of its last row.
     pub corner: f32 = 0.0
     priv items: Vec<Item> = []
@@ -71,6 +73,8 @@ pub struct State {
 pub fn State.new(name: str, options: Options = Options {}) -> State {
     State { name: name.clone(), top: options.top, drags: options.drags, visits_headings: options.visits_headings }
 }
+/// A place between two rows, from the row on one side of it.
+@derive(Eq, Show) pub enum Gap { Before(str), After(str) }
 /// A title being edited in its row.
 struct Rename { id: str, text: str, seen: bool = false }
 

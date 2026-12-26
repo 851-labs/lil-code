@@ -134,7 +134,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
         }
         .Bar(b) => {
             if b.menu {
-                cmds.context_menu(s.history_menu(b.command == Act.Back.id()))
+                cmds.context_menu_at(b.at, s.history_menu(b.command == Act.Back.id()))
                 return []
             }
             return s.perform(b.command, mut cmds)
@@ -159,7 +159,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
         .DropOver(c) => s.hear_drop(move c, mut cmds)
         .DropLand(c) => s.land_files(move c, mut cmds)
         .DropLeft => s.end_drop(mut cmds)
-        .Aim(m) => s.on_aim(m, mut cmds)
+        .Aim(m) => s.on_aim(move m, mut cmds)
         .Lent(d) => s.hear_lent(d)
         .MenuNow(n) => s.show_menu(n, mut cmds)
         .ChoiceStays(turn) => if turn == s.lit_turn { let _ = s.ask_apps() }

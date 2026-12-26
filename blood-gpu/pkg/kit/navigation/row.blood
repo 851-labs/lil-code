@@ -120,8 +120,20 @@ priv fn dragged(id: str, e: ui.DragEvent, stale: bool) -> Option<Msg> {
     .Some(.Drag { id: id.clone(), pull: Pull { row: e.rect, grab: e.start_y - e.rect.y, dx: e.dx, dy: e.dy, out } })
 }
 
+/// The line where something held between two rows would land.
+priv fn State.draw_gap(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look) {
+    let y: f32 = match s.gap {
+        .Some(.Before(id)) => if id == l.item.id { 0.0 } else { return }
+        .Some(.After(id)) => if id == l.item.id { l.m.content_height - 2.0 } else { return }
+        .None => return
+    }
+    let style = ui.Style { bg: .Some(p.accent), radius: 1.0 }
+    kit.ornament(mut v, "gap", ui.Rect.new(s.pad(), y, l.w - s.pad() * 2.0, 2.0), style) { mut _v => }
+}
+
 /// Selection and hover follow the input at once, also while rows move.
 fn State.draw_fill(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look) {
+    s.draw_gap(mut v, p, l)
     let menu = s.style is .Menu
     let fill = if l.item.id == s.aimed {
         p.accent

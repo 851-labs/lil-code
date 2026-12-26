@@ -20,11 +20,17 @@ fn State.new_favorites(s: State) -> Vec<str> {
     let all: Vec<str> = if n > 0 { s.chosen() } else if s.folder() is .Some(path) { [path] } else { [] }
     [path.clone() for path in all if (n == 0 || s.opens(path)) && !s.is_favorite(path)]
 }
-priv const FAVOR_MOST: u64 = 20
-/// Puts them at the end.
-fn State.favor(s: State, new: Vec<str>) needs { file_explorer.browser.Opener } {
-    let all = s.favorites()
-    for path in new { if !all.contains(path) { all.push(path.clone()) } }
+const FAVOR_MOST: u64 = 20
+/// Puts them in front of the folder `before`, or at the end.
+fn State.favor(s: State, new: Vec<str>, before: Option<str>) needs { file_explorer.browser.Opener } {
+    let old = s.favorites()
+    // The folder that they go in front of can be one of them.
+    let at = if before is .Some(b) { old.find_index({ f => f == b }) ?? old.len() } else { old.len() }
+    let all: Vec<str> = []
+    for i in 0..old.len() + 1 {
+        if i == at { for path in new { if !all.contains(path) { all.push(path.clone()) } } }
+        if i < old.len() && !new.contains(old[i]) { all.push(old[i].clone()) }
+    }
     file_explorer.browser.Opener.favor(all)
 }
 /// The row `id` goes in front of the row `before`, or to the end.
@@ -51,7 +57,7 @@ fn State.at_place(mut s: State, path: str, act: PlaceAct, mut cmds: ui.Cmds<Msg>
         .Enclosing => s.show_in(path, mut cmds)
         .Info => return [.Info([path.clone()])]
         .CopyPath => file_explorer.outside.Clipboard.put_text(path)
-        .Favor => s.favor([path.clone()])
+        .Favor => s.favor([path.clone()], .None)
         .Unfavor => file_explorer.browser.Opener.favor([f.clone() for f in s.favorites() if f != path])
         .Eject => s.asked.push(file_explorer.browser.Opener.eject(path))
     }

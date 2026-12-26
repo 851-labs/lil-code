@@ -35,7 +35,7 @@ priv fn ink_of(at: file_explorer.browser.Place) -> kit.navigation.Ink {
     }
 }
 /// The title over a section. The places at the top have none.
-priv fn heading(s: file_explorer.browser.Section) -> view str {
+fn heading(s: file_explorer.browser.Section) -> view str {
     match s { .Top => "", .Favorites => "Favorites", .Locations => "Locations", .Tags => "Tags" }
 }
 

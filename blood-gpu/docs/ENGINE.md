@@ -42,7 +42,7 @@ Blood, in `pkg/ui`:
 | `menu_host.blood` | the menu bar, context menus, alerts and file panels as data |
 | `menu_kept.blood` | the menus, alerts and file panels of a window without a screen, for a tool to answer |
 | `picture.blood` | pictures by name, which the renderer paints and keeps |
-| `touch.blood` | which control is pressed, held, dragged or focused, for `draw` |
+| `touch.blood` | which control is pressed, held and for how long, dragged or focused, for `draw` |
 | `walk.blood` | a row of buttons that is one stop for Tab, with the arrow keys inside it |
 | `field/area.blood` | the editor of many lines |
 | `field/enter.blood` | what a field of one line selects when it gets the keyboard |

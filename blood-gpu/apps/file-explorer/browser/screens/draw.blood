@@ -226,7 +226,7 @@ fn rule(mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
 priv fn State.draw_path(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     v.stack("rule", ui.Box { w: .Fixed(w), h: .Fixed(1.0) }) { mut v => rule(mut v, w, p) }
     let steps = s.steps()
-    let aimed = if s.aim is .Some(a) && s.side.aimed.is_empty() { a.id.clone() } else { "" }
+    let aimed = if s.aim is .Some(a) && s.side.aimed.is_empty() && a.under is .On { id, .. } { id.clone() } else { "" }
     let path = kit.bars.Path { label: "Path", steps, w, aimed, menus: true }
     kit.bars.path_bar(mut v, "steps", path, p) { move m => .Path(move m) }
     s.take_drops(true, mut v)

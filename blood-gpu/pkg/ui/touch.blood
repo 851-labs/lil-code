@@ -5,6 +5,7 @@ namespace ui.engine
 @derive(Copy, Eq)
 pub struct Touch {
     press: ui.Id = ui.Id.none()
+    since: u64 = 0
     focus: ui.Id = ui.Id.none()
     /// The control Space or Return just pressed. It looks pressed for a moment.
     tap: ui.Id = ui.Id.none()
@@ -19,7 +20,7 @@ const TAP_NS: u64 = 110_000_000
 @budget(max_heap_allocs: 0)
 fn Ephemera.touch(e: Ephemera) -> Touch {
     let (slide, strayed): (f32, f32) = if e.drag is .Some(d) { (e.pointer_x - d.start_x, d.strayed) } else { (0.0, 0.0) }
-    Touch { press: e.press, focus: e.focus, tap: e.tap, slide, strayed }
+    Touch { press: e.press, since: e.press_since, focus: e.focus, tap: e.tap, slide, strayed }
 }
 
 /// Lets a key's press up again. True when there was one to let up.
@@ -80,6 +81,14 @@ pub fn View.dragged<Msg>(mut v: ui.View<Msg>, id: ui.Id, slop: f32) -> f32 {
 
 /// Whether `id` is held down, wherever the pointer went since: a slider's thumb during a drag.
 pub fn View.is_held<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool { reads(mut v).press == id && !id.is_none() }
+
+/// Whether `id` has been held down for `ns`. It draws again until then, so that a control can open its menu.
+pub fn View.is_held_for<Msg>(mut v: ui.View<Msg>, id: ui.Id, ns: u64) -> bool {
+    if !v.is_held(id) { return false }
+    let long = v.now_ns >= v.touch.since + ns
+    if !long { v.keep_moving() }
+    long
+}
 
 /// Whether `id` has the focus, from a click or from the keyboard.
 pub fn View.is_focused<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool { reads(mut v).focus == id && !id.is_none() }
