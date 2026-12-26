@@ -18,12 +18,16 @@ namespace kit
 
 @derive(Copy, Eq) pub enum Size { Mini, Small, Regular, Large, ExtraLarge }
 
-pub fn Size.height(s: Size) -> f32 {
-    match s { .Mini => 16.0, .Small => 20.0, .Regular => 24.0, .Large => 28.0, .ExtraLarge => 36.0 }
+/// The Mac's height. With a palette it is `p.height(size)`.
+pub fn Size.height(s: Size) -> f32 { (Metrics {}).heights.of(s) }
+fn Size.pad(s: Size) -> f32 { (Metrics {}).pads.of(s) }
+/// The theme's number for a control of `size`: `p.m.heights.of(.Small)`.
+pub fn Steps.of(s: Steps, size: Size) -> f32 {
+    match size {
+        .Mini => s.mini, .Small => s.small, .Regular => s.regular, .Large => s.large, .ExtraLarge => s.extra_large
+    }
 }
-fn Size.pad(s: Size) -> f32 {
-    match s { .Mini => 8.0, .Small => 10.0, .Regular => 12.0, .Large => 14.0, .ExtraLarge => 18.0 }
-}
+pub fn Palette.height(p: Palette, s: Size) -> f32 { p.m.heights.of(s) }
 /// The type of a push button. Pop-up buttons and segments are 13 points in every size.
 fn Size.type_size(s: Size) -> f32 { match s { .Mini => 9.0, .Small => Text.Subheadline.size(), _ => BODY } }
 fn Size.font(s: Size) -> ui.Font { ui.Font.sized(s.type_size(), ui.FACE_REGULAR) }
@@ -106,7 +110,8 @@ fn stroke<Msg>(mut v: ui.View<Msg>, at: ui.Rect, radius: f32, w: f32, ink: ui.Co
 
 /// The focus ring, for a pinned pose. The engine draws the live one.
 fn pinned_ring<Msg>(mut v: ui.View<Msg>, f: Feel, at: ui.Rect, radius: f32, p: Palette) {
-    if f.ring { stroke(mut v, at.inset(-3.0), std.num.min(radius, at.h / 2.0) + 3.0, 3.0, p.focus) }
+    let w = std.num.min(p.m.ring, 3.0)
+    if f.ring { stroke(mut v, at.inset(-w), std.num.min(radius, at.h / 2.0) + w, w, p.focus) }
 }
 
 /// Paints one line of text, centered on the open group's height.

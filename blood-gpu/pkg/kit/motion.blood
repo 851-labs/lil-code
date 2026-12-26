@@ -63,15 +63,20 @@ pub const LIFT_SHADOW: f32 = 0.35
 /// `ui.motion.MAX_SETTLE`, or the engine gives long ones a quicker spring and rows drift apart.
 priv const SLOW: f32 = 4.0
 
-/// The motion of one view. With `calm`, for Reduce Motion, nothing travels: things fade where they are.
+/// The motion of one view. `p.motion()` is the theme's. With `calm`, for Reduce Motion, nothing travels:
+/// things fade where they are.
 @derive(Copy, Eq)
-pub struct Motion { pub slow: bool = false, pub calm: bool = false }
-
-priv fn Motion.pace(m: Motion) -> f32 { if m.slow { SLOW } else { 1.0 } }
-
-pub fn Motion.spring(m: Motion, s: ui.motion.Spring) -> ui.motion.Spring {
-    ui.motion.Spring { duration: s.duration * m.pace(), bounce: s.bounce }
+pub struct Motion {
+    pub slow: bool = false
+    pub calm: bool = false
+    /// How long it takes and how much it bounces, as a part of the numbers above.
+    pub pace: f32 = 1.0
+    pub bounce: f32 = 1.0
 }
+
+priv fn Motion.stretch(m: Motion) -> f32 { m.pace * if m.slow { SLOW } else { 1.0 } }
+
+pub fn Motion.spring(m: Motion, s: ui.motion.Spring) -> ui.motion.Spring { paced(s, m.stretch(), m.bounce) }
 
 /// The layout spring for a number `draw` works out itself with `v.spring`.
 pub fn Motion.token(m: Motion) -> ui.motion.Token {
@@ -131,7 +136,7 @@ pub fn Motion.fade(m: Motion, s: ui.Style) -> ui.Style {
 /// out together.
 pub fn Motion.reveal(m: Motion, i: u64, s: ui.Style) -> ui.Style {
     let turn = std.num.min(i, STAGGER_ROWS).to_f32()
-    let after = 0.001 + if m.calm { 0.0 } else { STAGGER * turn * m.pace() }
+    let after = 0.001 + if m.calm { 0.0 } else { STAGGER * turn * m.stretch() }
     ui.Style { enter_dy: if m.calm { 0.0 } else { 8.0 }, enter_after: after, ..m.appear(m.on(s, LAYOUT)) }
 }
 

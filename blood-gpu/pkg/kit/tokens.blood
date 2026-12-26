@@ -1,4 +1,5 @@
 /// Colors, type, spacing and motion. Views take these and never write a number of their own.
+/// The constants are the Mac's values. A control takes what its theme says from the palette instead: see theme.blood.
 namespace kit
 
 /// The colors of one frame. `kit.palette_of(v.look())` follows the Mac: its appearance, accent and
@@ -6,6 +7,8 @@ namespace kit
 @derive(Copy)
 pub struct Palette {
     pub dark: bool
+    /// The color that labels, fills and lines are mixed from, at full strength. See `Palette.ink`.
+    pub full: ui.Color
     /// labelColor and the three quieter ones.
     pub label: ui.Color
     pub secondary: ui.Color
@@ -53,6 +56,18 @@ pub struct Palette {
     pub pink: ui.Color
     pub cyan: ui.Color
     pub purple: ui.Color
+    /// The ground of a text field, and of a tip.
+    pub field: ui.Color
+    pub tip: ui.Color
+    /// What content fades into where it scrolls under a bar.
+    pub edge: ui.Color
+    /// Mixed into glass, if the theme has a color for that.
+    pub glass_tint: Option<ui.Color>
+    pub code: CodeInks
+    /// The terminal's colors as 0xRRGGBB. See `Palette.ansi_color`.
+    pub ansi: [u32; 16]
+    /// Radii, type, sizes and motion.
+    pub m: Metrics
     /// The window has the keyboard.
     pub key: bool = true
     /// The window looks active, as its title bar does.
@@ -65,40 +80,14 @@ pub struct Palette {
     pub overlay_scrollers: bool = true
 }
 
-/// The colors for how the Mac looks now: `kit.palette_of(v.look())`.
-pub fn palette_of(look: ui.Look) -> Palette {
-    let c = look.colors
-    let ink = c.text
-    Palette {
-        dark: look.dark
-        label: c.label, secondary: c.secondary_label, tertiary: c.tertiary_label, quaternary: c.quaternary_label
-        placeholder: c.placeholder_text, disabled: c.disabled_control_text, link: c.link
-        content: c.text_background, window: c.window_background, under_page: c.under_page_background,
-        separator: c.separator
-        fill: c.tertiary_system_fill, fill_strong: c.system_fill, fill_weak: c.quaternary_system_fill
-        hover: ink.with_alpha(if look.dark { 0.10 } else { 0.07 }),
-        press: ink.with_alpha(if look.dark { 0.14 } else { 0.10 })
-        control: c.control
-        accent: c.accent, on_accent: c.alternate_selected_control_text
-        selected: c.selected_content_background, on_selected: c.alternate_selected_control_text
-        selected_quiet: c.unemphasized_selected_content_background
-        text_selection: c.selected_text_background, text_selection_quiet: c.unemphasized_selected_text_background
-        focus: c.keyboard_focus_indicator, find: c.find_highlight
-        red: c.red, orange: c.orange, yellow: c.yellow, green: c.green, blue: c.blue
-        pink: ui.Color.from_rgb(if look.dark { 0xFF375F } else { 0xFF2D55 }, 1.0),
-        cyan: ui.Color.from_rgb(if look.dark { 0x00D2E0 } else { 0x00C3D0 }, 1.0)
-        purple: ui.Color.from_rgb(if look.dark { 0xDB34F2 } else { 0xCB30E0 }, 1.0)
-        key: look.key, active: look.active, contrast: look.contrast
-        reduce_motion: look.reduce_motion, reduce_transparency: look.reduce_transparency
-        differentiate: look.differentiate, overlay_scrollers: look.overlay_scrollers
-    }
-}
+/// The colors for how the Mac looks now, in the Mac's own theme: `kit.palette_of(v.look())`.
+pub fn palette_of(look: ui.Look) -> Palette { MAC.palette(look) }
 
 /// The colors of a plain Mac with the blue accent, for tests. An app uses `palette_of`.
 pub fn palette(dark: bool) -> Palette { palette_of(ui.Look.standard(dark)) }
 
-/// Black on light, white on dark, at `a`: how macOS mixes every quiet fill.
-pub fn Palette.ink(p: Palette, a: f32) -> ui.Color { ui.Color.from_rgb(if p.dark { 0xFFFFFF } else { 0x000000 }, a) }
+/// The theme's ink at `a`: how macOS mixes every quiet fill. The Mac's is black on light and white on dark.
+pub fn Palette.ink(p: Palette, a: f32) -> ui.Color { p.full.with_alpha(a) }
 /// `ink` already mixed into the content, for shapes that overlap.
 pub fn Palette.tone(p: Palette, a: f32) -> ui.Color { ui.Color.over_srgb(p.content, p.ink(1.0), a) }
 fn white(a: f32) -> ui.Color { ui.Color.from_rgb(0xFFFFFF, a) }
@@ -168,21 +157,10 @@ pub enum Text {
     MonoSmall
 }
 
-pub fn Text.size(t: Text) -> f32 {
-    match t {
-        .LargeTitle => 26.0, .Title => 22.0, .Title2 => 17.0, .Title3 => 15.0, .Large => 14.0,
-        .Headline | .Body | .Mono => 13.0
-        .Callout | .MonoSmall => 12.0, .Subheadline => 11.0, .Caption | .CaptionStrong => 10.0
-    }
-}
+/// The Mac's size. A control that has a palette takes `p.size(t)`, and `p.font(t)` for the font.
+pub fn Text.size(t: Text) -> f32 { (Type {}).size(t) }
 /// The height of one line, which is what the engine lays it out with.
-pub fn Text.line(t: Text) -> f32 {
-    match t {
-        .LargeTitle => 30.0, .Title => 26.0, .Title2 => 20.0, .Title3 => 18.0, .Large => 17.0,
-        .Headline | .Body | .Mono => 16.0
-        .Callout | .MonoSmall => 15.0, .Subheadline => 13.0, .Caption | .CaptionStrong => 12.0
-    }
-}
+pub fn Text.line(t: Text) -> f32 { line_of(t.size()) }
 pub fn Text.face(t: Text) -> u8 {
     match t {
         .Headline => ui.FACE_BOLD, .CaptionStrong => ui.FACE_MEDIUM, .Mono | .MonoSmall => ui.FACE_MONO,

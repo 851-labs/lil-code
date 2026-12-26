@@ -1,8 +1,13 @@
-/// The heavier weights of the code font. The engine has only the regular one, `ui.FACE_MONO`.
+/// The faces that the engine doesn't have: heavier weights of the code font, whose regular one is `ui.FACE_MONO`,
+/// and the rounded system font.
 namespace kit
 
 pub const FACE_CODE_MEDIUM: u8 = ui.FACE_USER
 pub const FACE_CODE_SEMIBOLD: u8 = ui.FACE_USER + 1u8
+pub const FACE_ROUND: u8 = ui.FACE_USER + 2u8
+pub const FACE_ROUND_MEDIUM: u8 = ui.FACE_USER + 3u8
+pub const FACE_ROUND_SEMIBOLD: u8 = ui.FACE_USER + 4u8
+pub const FACE_ROUND_BOLD: u8 = ui.FACE_USER + 5u8
 
 /// Every window that shows them asks for them once, when it opens (`ui.app.WindowSpec.faces`). Without this
 /// they are the system font.
@@ -11,4 +16,14 @@ pub fn code_faces() -> Vec<ui.WindowFace> {
         ui.WindowFace { face: FACE_CODE_MEDIUM, spec: ".AppleSystemUIFontMonospaced-Medium", weight: 1 }
         ui.WindowFace { face: FACE_CODE_SEMIBOLD, spec: ".AppleSystemUIFontMonospaced-Semibold", weight: 2 }
     ]
+}
+
+/// The same with the faces of every theme, for a window that can change its theme.
+pub fn theme_faces() -> Vec<ui.WindowFace> {
+    let all = code_faces()
+    all.push(ui.WindowFace { face: FACE_ROUND, spec: ".AppleSystemUIFontRounded-Regular", weight: 0 })
+    all.push(ui.WindowFace { face: FACE_ROUND_MEDIUM, spec: ".AppleSystemUIFontRounded-Medium", weight: 1 })
+    all.push(ui.WindowFace { face: FACE_ROUND_SEMIBOLD, spec: ".AppleSystemUIFontRounded-Semibold", weight: 2 })
+    all.push(ui.WindowFace { face: FACE_ROUND_BOLD, spec: ".AppleSystemUIFontRounded-Bold", weight: 3 })
+    move all
 }

@@ -136,16 +136,21 @@ struct LookInk {
     text_srgb: [u8; 3]
     /// Clear in a window that doesn't have the keyboard.
     focus: ui.Color
+    ring_w: f32
     /// Behind the selected text of a field.
     selection: ui.Color
 }
 
 fn LookInk.of(look: ui.Look) -> LookInk {
     let c = look.colors
+    let own = if look.dark { look.dress.dark } else { look.dress.light }
+    let text = (own.text ?? c.label).with_alpha(c.label.a)
+    let ring = (own.focus ?? c.keyboard_focus_indicator).with_alpha(c.keyboard_focus_indicator.a)
     LookInk {
-        text: c.label
-        text_srgb: [ui.linear_to_srgb_u8(c.label.r), ui.linear_to_srgb_u8(c.label.g), ui.linear_to_srgb_u8(c.label.b)]
-        focus: if look.key { c.keyboard_focus_indicator } else { ui.Color.clear() }
+        text
+        text_srgb: [ui.linear_to_srgb_u8(text.r), ui.linear_to_srgb_u8(text.g), ui.linear_to_srgb_u8(text.b)]
+        focus: if look.key { ring } else { ui.Color.clear() }
+        ring_w: std.num.min<f32>(look.dress.ring_w, FOCUS_OUTSET)
         selection: if look.key { c.selected_text_background } else { c.unemphasized_selected_text_background }
     }
 }
@@ -487,6 +492,7 @@ fn touches_clip(at: ui.Rect, clip: ui.Rect, pad: f32) -> bool {
         && at.x - pad < clip.x + clip.w && at.x + at.w + pad > clip.x
 }
 
+/// The widest focus ring, and the Mac's. A theme can have a narrower one: `LookInk.ring_w`.
 const FOCUS_OUTSET: f32 = 3.0
 
 /// Metal's quad_vs pads by 1.5 pt, or 2.4 blur radii + |dy| + 2 pt
@@ -942,10 +948,10 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
         | quad_band_flags(mut bands, overlay, reach, clip, alpha > 0.0)
     if draw_focus {
         // The Mac's ring: keyboardFocusIndicatorColor, hugging the control, with the same corner centers.
-        let inset = FOCUS_OUTSET
+        let inset = bands.ink.ring_w
         let ink = bands.ink.focus
         let fq = ui.engine.quad(at.inset(-inset), clip, ui.engine.QUAD_RECT, flags, eff_radius + inset,
-            FOCUS_OUTSET, clear, ink, 0.0, 0.0, 0.0, alpha)
+            inset, clear, ink, 0.0, 0.0, 0.0, alpha)
         let fq2 = if asym {
             fq.with_radii(eff_radii[0u64] + inset, eff_radii[1u64] + inset, eff_radii[2u64] + inset, eff_radii[3u64] + inset)
         } else { fq }

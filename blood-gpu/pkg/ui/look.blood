@@ -54,6 +54,25 @@ pub struct SystemColors {
     blue: ui.Color
 }
 
+/// What an app's theme changes of the colors that the engine uses by itself. `.None` keeps the system's.
+@derive(Copy, Eq)
+pub struct DressInks {
+    /// Words without a color of their own. They stay as strong as the system's label.
+    text: Option<ui.Color> = .None
+    /// The focus ring.
+    focus: Option<ui.Color> = .None
+    /// What is opaque instead of clear with Reduce Transparency.
+    window: Option<ui.Color> = .None
+}
+
+/// The same for both appearances, and how wide the focus ring is: 3 points at most. See `Scene.set_dress`.
+@derive(Copy, Eq)
+pub struct Dress {
+    light: ui.DressInks = ui.DressInks {}
+    dark: ui.DressInks = ui.DressInks {}
+    ring_w: f32 = 3.0
+}
+
 @derive(Copy, Eq)
 pub struct Look {
     dark: bool
@@ -78,6 +97,8 @@ pub struct Look {
     /// How soon a second press has to come to make a double click.
     double_click_ns: u64 = ui.DOUBLE_CLICK_NS
     colors: ui.SystemColors
+    /// What the app's theme changes. The host doesn't know of it, and `Scene.set_dress` sets it.
+    dress: ui.Dress = ui.Dress {}
 }
 
 /// Encoded sRGB bytes and alpha, as the values below were read from `NSColor`.
@@ -176,12 +197,19 @@ pub fn Scene.set_look<Msg>(mut w: ui.Scene<Msg>, look: ui.Look) {
     w.invalidate()
 }
 
+/// Gives the scene the colors of an app's theme for what the engine draws by itself. They stay when the Mac's look
+/// changes. Everything is drawn anew.
+pub fn Scene.set_dress<Msg>(mut w: ui.Scene<Msg>, dress: ui.Dress) {
+    let look = ui.Look { dress, ..w.slab.v.look }
+    w.set_look(look)
+}
+
 namespace ui.engine
 
 /// Reads the host's look into the scene. The run loop calls it at the start and on `EV_LOOK`.
 fn sync_look<Msg>(mut sh: ui.Window, mut w: ui.Scene<Msg>) needs { ui.WindowHost } {
     let look = sh.look()
     sh.core.theme = if look.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
-    w.set_look(look)
+    w.set_look(ui.Look { dress: w.slab.v.look.dress, ..look })
     w.prefer_scrollers(!look.overlay_scrollers, look.scroller_jumps)
 }
