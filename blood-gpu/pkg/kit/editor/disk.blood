@@ -1,0 +1,66 @@
+/// Taking over what another program wrote.
+namespace kit.editor
+
+/// The file has other text on disk now, and the editor takes it. The carets stay with their words, the view stays
+/// where it is, and Undo brings the old text back.
+pub fn State.read_again(mut s: State, source: str) {
+    if s.marked is .Some(_) {
+        s.unmark()
+        s.epoch += 1
+    }
+    let fresh = text.Buffer.of(source)
+    let old = s.buffer.to_str()
+    let new = fresh.to_str()
+    s.buffer.ending = fresh.ending
+    s.buffer.was_mixed = fresh.was_mixed
+    if old != new {
+        let (lo, hi, with) = middle(old, new)
+        let before = s.carets()
+        let change = Middle { lo, hi, len: with.len() }
+        let after = [
+            text.Caret {
+                anchor: change.follow(s.buffer, fresh, c.anchor), head: change.follow(s.buffer, fresh, c.head)
+            }
+            for c in before
+        ]
+        let main = s.main
+        let step = text.Step {
+            edits: [text.Edit { lo, hi, with }], before: move before, after: after.clone(), run: .Alone
+        }
+        let lines = s.history.apply(mut s.buffer, move step)
+        s.edited(lines)
+        s.set_points([Point { caret, closers: 0 } for caret in after], main)
+        s.chosen = s.to_copy()
+        s.find_pair()
+        s.read()
+    }
+    s.saved()
+}
+/// What differs: `lo..hi` of `old`, and what `new` has there.
+priv fn middle(old: str, new: str) -> (u64, u64, str) {
+    let a: [u8] = old
+    let b: [u8] = new
+    let most = std.num.min(a.len(), b.len())
+    let lo: u64 = 0
+    while lo < most && a[lo] == b[lo] { lo += 1 }
+    // Not in the middle of a letter.
+    while lo > 0 && (inside(a, lo) || inside(b, lo)) { lo -= 1 }
+    let same: u64 = 0
+    while same < most - lo && a[a.len() - 1 - same] == b[b.len() - 1 - same] { same += 1 }
+    while same > 0 && inside(a, a.len() - same) { same -= 1 }
+    (lo, a.len() - same, new[lo..b.len() - same].clone())
+}
+/// Whether a letter began before `at`.
+priv fn inside(bytes: [u8], at: u64) -> bool { at < bytes.len() && bytes[at] >= 0x80 && bytes[at] < 0xC0 }
+struct Middle { lo: u64, hi: u64, len: u64 }
+/// Where a place of `old` is in `new`. In what changed it is the same line and byte of that, or the nearest there is.
+priv fn Middle.follow(m: Middle, old: text.Buffer, new: text.Buffer, at: u64) -> u64 {
+    if at <= m.lo { return at }
+    if at >= m.hi { return at - m.hi + m.lo + m.len }
+    let row = old.line_of(at)
+    let line = std.num.min(row, new.line_of(m.lo + m.len))
+    let words = new.line(line)
+    let byte = std.num.min(at - old.line_start(row), words.len())
+    while byte > 0 && inside(words, byte) { byte -= 1 }
+    new.line_start(line) + byte
+}

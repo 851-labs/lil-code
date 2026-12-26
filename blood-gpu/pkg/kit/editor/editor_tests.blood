@@ -533,6 +533,24 @@ test "Copy has the caret's line before anything has moved" {
     assert State.open("ab\nc", Options {}).chosen == "ab\n"
 }
 
+test "text that another program wrote keeps the carets, and Undo brings the old text back" {
+    let d = swift("one\ntwö\nthree")
+    d.key(.Down)
+    d.key(.End)
+    d.page.s.read_again("zero\none\ntwé\nthree")
+    d.redraw()
+    assert all(d) == "zero\none\ntwé\nthree" && carets(d) == "2:4" && !d.page.s.is_changed()
+    d.kind("!")
+    assert all(d) == "zero\none\ntwé!\nthree" && d.page.s.is_changed()
+    d.key(.Char { ch: 'z' }, CMD)
+    assert !d.page.s.is_changed()
+    d.key(.Char { ch: 'z' }, CMD)
+    assert all(d) == "one\ntwö\nthree" && d.page.s.is_changed()
+    // A shorter one leaves the caret at its end. Other line breaks are no other text.
+    d.page.s.read_again("a\r\nb\r\n")
+    assert carets(d) == "1:1" && d.page.s.buffer.saved() == "a\r\nb\r\n" && !d.page.s.is_changed()
+}
+
 /// An editor in a page that scrolls.
 struct Around { page: Page }
 impl ui.App<Msg> for Around {
