@@ -14,7 +14,7 @@ pub fn window(look: ui.Appearance) -> ui.app.WindowSpec {
         size: SIZE, least: LEAST, look, kind: "Settings", auxiliary: true
         // The menu bar has the same keys for the app's pages.
         own_keys: own_keys()
-        faces: kit.code_faces()
+        faces: kit.theme_faces()
     }
 }
 

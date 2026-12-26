@@ -15,10 +15,11 @@ pub struct Options {
 /// How many arguments an app's own option takes, with itself.
 @derive(Copy, Eq) pub enum Own { Unknown, Flag, Value }
 
-pub enum Problem { Unknown(str), Unreadable(str), Script(str) }
+pub enum Problem { Unknown(str), Theme(str), Unreadable(str), Script(str) }
 pub fn Problem.line(p: Problem) -> str {
     match p {
         .Unknown(option) => "no option is called $option"
+        .Theme(name) => "no theme is called $name"
         .Unreadable(path) => "can't read $path"
         .Script(why) => why.clone()
     }
@@ -68,6 +69,7 @@ pub fn read(mut k: replay.tools.Tools, args: [str], own: |str, str| -> Own) -> O
                 used = 1
             }
             "--page" => o.names.push(move value)
+            "--theme" => k.theme = theme_called(value) ?? fail .Theme(value.clone())
             "--hot" => k.hot = move value
             "--out" => k.folder = move value
             "--shot" => o.script = "0 settle\n0 shot $value\n0 quit\n"
@@ -85,6 +87,13 @@ pub fn read(mut k: replay.tools.Tools, args: [str], own: |str, str| -> Own) -> O
         i += used
     }
     move o
+}
+
+priv fn theme_called(name: str) -> Option<u64> {
+    for i in 0..kit.THEMES.len() {
+        if std.text.lower(kit.THEMES[i].name) == std.text.lower(name) { return .Some(i) }
+    }
+    .None
 }
 
 /// Starts the script, if there is one. A bench without one plays `bench`, the text of its own, and calls

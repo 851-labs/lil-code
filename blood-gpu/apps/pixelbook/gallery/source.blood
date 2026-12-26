@@ -35,8 +35,13 @@ priv fn on_well(p: kit.Palette) -> kit.Palette {
     // Punctuation is part ink and part content, so a darker content makes it closer too.
     let content = ui.Color.over_srgb(p.content, ink, 0.25)
     kit.Palette {
-        content, pink: closer(p.pink, ink, p.dark), red: closer(p.red, ink, p.dark), blue: closer(p.blue, ink, p.dark)
-        cyan: closer(p.cyan, ink, p.dark), purple: closer(p.purple, ink, p.dark), ..p
+        content, red: closer(p.red, ink, p.dark)
+        code: kit.CodeInks {
+            keyword: closer(p.code.keyword, ink, p.dark), string: closer(p.code.string, ink, p.dark)
+            number: closer(p.code.number, ink, p.dark), kind: closer(p.code.kind, ink, p.dark)
+            call: closer(p.code.call, ink, p.dark), ..p.code
+        }
+        ..p
     }
 }
 

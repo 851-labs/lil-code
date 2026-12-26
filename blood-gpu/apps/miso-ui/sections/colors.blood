@@ -41,6 +41,20 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         ],
         w, p
     )
+    let k = p.code
+    swatches(
+        mut v, "Source",
+        [
+            ("Keyword", k.keyword), ("String", k.string), ("Number", k.number), ("Type", k.kind), ("Call", k.call)
+            ("Comment", k.comment)
+        ],
+        w, p
+    )
+    let names = ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White"]
+    let plain: Vec<(str, ui.Color)> = [(names[i].clone(), p.ansi_color(i)) for i in 0..8]
+    swatches(mut v, "Terminal", plain, w, p)
+    let bright: Vec<(str, ui.Color)> = [(names[i].clone(), p.ansi_color(i + 8)) for i in 0..8]
+    swatches(mut v, "Terminal, bright", bright, w, p)
     let glass = p.on_glass()
     let material = p.on_material()
     swatches(

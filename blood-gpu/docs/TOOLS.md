@@ -24,6 +24,7 @@ A story or a section can follow without `--page`.
 | Flag | What it does |
 | --- | --- |
 | `--page NAME`, `--light`, `--dark` | where to start |
+| `--theme NAME` | the theme to start with: `mac`, `grid` or `clay` |
 | `--hud` | show the frame HUD; ⌃⌘P toggles it |
 | `--script FILE` | replay events, then quit |
 | `--shot NAME` | capture the page at rest, then quit |

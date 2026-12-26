@@ -66,6 +66,16 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             .None => {}
         }
         .Turn => s.look = if s.dark { .Light } else { .Dark }
+        .PickTheme => {
+            let m = ui.Menu.new<Msg>()
+            for i in 0..kit.THEMES.len() {
+                m.item(kit.THEMES[i].name, .Theme(i))
+                m.checked(i == s.tools.theme)
+            }
+            cmds.pop_up(move m)
+        }
+        .Theme(i) => s.wear(i)
+        .NextTheme => s.wear((s.tools.theme + 1) % kit.THEMES.len())
         .Saw(now) => {
             let turned = s.page.sync.current != now.sync.current
             s.page.sync = now.sync
@@ -90,6 +100,12 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .ToggleHud => s.tools.toggle_hud()
     }
     move cmds
+}
+
+/// Another theme gives every section another height.
+priv fn State.wear(mut s: State, theme: u64) {
+    s.tools.theme = theme
+    s.page.measuring = true
 }
 
 /// Selects a section and glides there.
@@ -130,6 +146,7 @@ fn keys(mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'f' }, ui.Mods { cmd: true }, .Find)
     v.key(.Char { ch: '[' }, ui.Mods { cmd: true }, .Step(-1))
     v.key(.Char { ch: ']' }, ui.Mods { cmd: true }, .Step(1))
+    v.key(.Char { ch: 't' }, ui.Mods { cmd: true, ctrl: true }, .NextTheme)
     v.key(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }, .ToggleSide)
 }
 
@@ -164,6 +181,8 @@ fn menus() -> ui.Menu<Msg> {
         w.item("Toggle Sidebar", .ToggleSide)
         w.key(ui.keys(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }))
         w.item("Switch Appearance", .Turn)
+        w.item("Next Theme", .NextTheme)
+        w.key(ui.keys(.Char { ch: 't' }, ui.Mods { cmd: true, ctrl: true }))
         w.line()
         w.standard(.FullScreen)
     }

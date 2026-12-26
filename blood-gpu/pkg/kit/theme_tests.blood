@@ -106,3 +106,22 @@ test "The Mac's theme has the Mac's sizes" {
     for s in [kit.Size.Mini, .Small, .Regular, .Large, .ExtraLarge] { assert p.height(s) == s.height() }
     assert p.pill(24.0) == 12.0 && p.moves(kit.PRESS) == kit.PRESS
 }
+
+test "The engine takes a theme's ring and selection, and keeps them when the Mac's look changes" {
+    let own = kit.Theme {
+        name: "Own", dark: kit.Colors { accent: .Some(0xFF8800), ink: .Some(0xFFEEDD) }, metrics: kit.Metrics { ring: 2.0 }
+    }
+    let w = ui.Scene.open<bool>(16, 100.0, 100.0)
+    w.set_look(ui.Look.standard(true))
+    w.set_dress(own.dress())
+    let p = own.palette(ui.Look.standard(true))
+    for key in [true, false] {
+        let look = ui.Look { key, dress: w.slab.v.look.dress, ..ui.Look.standard(true) }
+        w.set_look(look)
+        let ink = ui.engine.LookInk.of(w.slab.v.look)
+        assert ink.ring_w == 2.0 && ink.focus == if key { p.focus } else { ui.Color.clear() }
+        assert ink.selection == if key { p.text_selection } else { p.text_selection_quiet }
+        assert ink.text == p.label
+    }
+    assert kit.MAC.dress() != kit.GRID.dress()
+}

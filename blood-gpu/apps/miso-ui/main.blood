@@ -41,6 +41,7 @@ pub fn main() -> u8 {
             replay.window.open("Miso UI", wanted, s.look)
         }) else { return 2 }
         s.wide = size.w
+        for f in kit.theme_faces() { let _ = sh.font(f.face, f.spec, f.weight) }
         s.look_set = s.look
         let scene = ui.Scene.new<Msg>(size.w, size.h)
         ui.dispatch_with(mut scene, mut s, .Start, framed, on)

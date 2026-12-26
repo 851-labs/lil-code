@@ -187,13 +187,27 @@ pub fn Palette.shadow(p: Palette, alpha: f32) -> f32 { ui.clamp01(alpha * p.m.sh
 /// What the engine draws by itself in this theme: the focus ring, selected text and words without a color. Give it
 /// to the scene when the window opens and when its theme changes: `w.set_dress(theme.dress())`.
 pub fn Theme.dress(t: Theme) -> ui.Dress {
-    ui.Dress { light: t.light.inks(), dark: t.dark.inks(), ring_w: t.metrics.ring }
+    ui.Dress { name: name_code(t.name), light: t.inks(false), dark: t.inks(true), ring_w: t.metrics.ring }
 }
-priv fn Colors.inks(c: Colors) -> ui.DressInks {
+/// Tells two themes apart that give the engine the same colors.
+priv fn name_code(name: str) -> u64 {
+    let code: u64 = 0
+    let bytes: [u8] = name
+    for b in bytes { code = code.wrapping_mul(31).wrapping_add(b.to_u64()) }
+    code
+}
+priv fn Theme.inks(t: Theme, dark: bool) -> ui.DressInks {
+    let own = if dark { t.dark } else { t.light }
+    let p = t.palette(ui.Look.standard(dark))
     ui.DressInks {
-        text: solid(c.ink), focus: solid(if c.focus is .Some(_) { c.focus } else { c.accent }), window: solid(c.window)
+        text: solid(own.ink), focus: solid(if own.focus is .Some(_) { own.focus } else { own.accent })
+        selection: if own.accent is .Some(_) { .Some(p.text_selection) } else { .None }
+        selection_quiet: if own.mixes() { .Some(p.text_selection_quiet) } else { .None }
+        window: solid(own.window)
     }
 }
+/// Whether the system's opaque grays don't fit this theme.
+priv fn Colors.mixes(c: Colors) -> bool { c.ink is .Some(_) || c.content is .Some(_) }
 priv fn solid(rgb: Option<u32>) -> Option<ui.Color> {
     match rgb { .Some(c) => .Some(ui.Color.from_rgb(c, 1.0)), .None => .None }
 }
@@ -212,6 +226,22 @@ fn paced(s: ui.motion.Spring, pace: f32, bounce: f32) -> ui.motion.Spring {
     ui.motion.Spring { duration: s.duration * pace, bounce: std.num.min(s.bounce * bounce, 0.6) }
 }
 
+/// The color of a stretch of source code, for an editor.
+pub fn Palette.role(p: Palette, role: text.HighlightRole) -> ui.Color {
+    match role {
+        .Plain | .Variable | .Strong | .Emphasis => p.ink(1.0)
+        .Keyword | .Operator | .Tag | .Heading => p.code.keyword
+        .String | .Escape => p.code.string
+        .Number | .Constant => p.code.number
+        .Type => p.code.kind
+        .Call | .Property | .Attribute => p.code.call
+        .Comment | .Punctuation => p.code.comment
+        .Link => p.link
+        .Added => p.green
+        .Removed => p.red
+    }
+}
+
 /// One of the terminal's 16 colors.
 pub fn Palette.ansi_color(p: Palette, i: u64) -> ui.Color { ui.Color.from_rgb(p.ansi[i & 15], 1.0) }
 
@@ -222,6 +252,9 @@ priv fn color(rgb: Option<u32>, or: ui.Color) -> ui.Color {
 }
 /// A system color that is black or white at some strength, in the theme's ink.
 priv fn dyed(c: ui.Color, ink: Option<u32>) -> ui.Color { color(ink, c).with_alpha(c.a) }
+
+/// How much ink a selection has in a list or a window without the keyboard.
+priv const QUIET: f32 = 0.2
 
 /// What the system has as an opaque gray. A theme with an ink or a content of its own mixes it from those.
 priv fn grayed(base: Option<(ui.Color, ui.Color)>, system: ui.Color, ink: f32) -> ui.Color {
@@ -234,9 +267,8 @@ pub fn Theme.palette(t: Theme, look: ui.Look) -> Palette {
     let c = look.colors
     let full = color(own.ink, ui.Color.from_rgb(if dark { 0xFFFFFF } else { 0x000000 }, 1.0))
     let content = color(own.content, c.text_background)
-    let mixes = own.ink is .Some(_) || own.content is .Some(_)
+    let mixes = own.mixes()
     let base: Option<(ui.Color, ui.Color)> = if mixes { .Some((content, full)) } else { .None }
-    let quiet: f32 = if look.contrast { 0.28 } else { 0.18 }
     let secondary = dyed(c.secondary_label, own.ink)
     let accent = color(own.accent, c.accent)
     let red = color(own.red, c.red)
@@ -262,13 +294,13 @@ pub fn Theme.palette(t: Theme, look: ui.Look) -> Palette {
         accent, on_accent: color(own.on_accent, c.alternate_selected_control_text)
         selected: if hers { accent } else { c.selected_content_background }
         on_selected: color(own.on_accent, c.alternate_selected_control_text)
-        selected_quiet: grayed(base, c.unemphasized_selected_content_background, quiet)
+        selected_quiet: grayed(base, c.unemphasized_selected_content_background, QUIET)
         text_selection: if hers {
             ui.Color.over_srgb(content, accent, if dark { 0.45 } else { 0.3 })
         } else {
             c.selected_text_background
         }
-        text_selection_quiet: grayed(base, c.unemphasized_selected_text_background, quiet)
+        text_selection_quiet: grayed(base, c.unemphasized_selected_text_background, QUIET)
         focus: color(own.focus, if hers { accent } else { c.keyboard_focus_indicator })
             .with_alpha(c.keyboard_focus_indicator.a)
         find: c.find_highlight

@@ -151,7 +151,9 @@ fn LookInk.of(look: ui.Look) -> LookInk {
         text_srgb: [ui.linear_to_srgb_u8(text.r), ui.linear_to_srgb_u8(text.g), ui.linear_to_srgb_u8(text.b)]
         focus: if look.key { ring } else { ui.Color.clear() }
         ring_w: std.num.min<f32>(look.dress.ring_w, FOCUS_OUTSET)
-        selection: if look.key { c.selected_text_background } else { c.unemphasized_selected_text_background }
+        selection: if look.key {
+            own.selection ?? c.selected_text_background
+        } else { own.selection_quiet ?? c.unemphasized_selected_text_background }
     }
 }
 

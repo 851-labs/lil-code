@@ -28,6 +28,9 @@ pub struct Tools {
     /// `--calm`: Reduce Motion for this window alone.
     pub calm: bool = false
 
+    /// Which of `kit.THEMES` the app has, `--theme` for the first.
+    pub theme: u64 = 0
+
     pub hud: bool = false
     priv log: replay.hud.FrameLog = replay.hud.FrameLog {}
     priv hud_drawn: u64 = 0
@@ -109,9 +112,9 @@ pub fn Tools.photograph(mut k: Tools, name: str, part: ui.Id = ui.Id.none()) nee
 }
 pub fn Tools.photographed(k: Tools) -> bool { k.next >= k.steps.len() }
 
-/// The palette for this window, with less motion for `--calm`.
+/// The palette for this window in its theme, with less motion for `--calm`.
 pub fn Tools.palette(k: Tools, look: ui.Look) -> kit.Palette {
-    let p = kit.palette_of(look)
+    let p = kit.THEMES[k.theme].palette(look)
     if k.calm { p.reduce_motion = true }
     p
 }
@@ -299,6 +302,7 @@ priv fn measure_idle(mut k: Tools, sh: ui.Window) -> u64 needs { ui.WindowHost, 
 pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
     needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let sleep = SLEEP_MS
+    w.set_dress(kit.THEMES[k.theme].dress())
     k.pace(mut w)
     if !k.hot.is_empty() {
         sleep = 50

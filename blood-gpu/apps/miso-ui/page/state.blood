@@ -18,6 +18,8 @@ enum Msg {
     ToggleSide, Grip(kit.panes.DividerMsg)
     /// The other look.
     Turn
+    /// Asks which theme, takes one, or takes the one after this.
+    PickTheme, Theme(u64), NextTheme
     /// What a frame showed.
     Saw(Sight), Measure, Measured(Vec<f32>)
     Live(LiveMsg)

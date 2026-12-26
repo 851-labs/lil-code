@@ -313,13 +313,14 @@ priv fn role_ink(role: text.HighlightRole) -> Ink {
     match role {
         .Plain | .Variable | .Strong | .Emphasis => .Label
         .Keyword | .Operator | .Tag | .Heading => .Keyword
-        .String | .Escape | .Removed => .String
+        .String | .Escape => .String
         .Number | .Constant => .Number
         .Type => .Type
         .Call | .Property | .Attribute => .Call
         .Comment | .Punctuation => .Secondary
         .Link => .Link
         .Added => .Added
+        .Removed => .Removed
     }
 }
 
