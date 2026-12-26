@@ -282,7 +282,11 @@ pub fn ShellCore.encode(mut c: ui.engine.ShellCore, decl: ui.engine.Decl, shown:
         c.ime_cursor = shown.ime_cursor
         c.ime_dirty = true
     }
-    let spots: [ui.engine.TextSpot] = decl.text_spots.view_of()[shown.spots_from.to_u64()..shown.spots_to.to_u64()]
+    let spots: [ui.engine.TextSpot] = if shown.field_spots.is_empty() {
+        decl.text_spots.view_of()[shown.spots_from.to_u64()..shown.spots_to.to_u64()]
+    } else {
+        shown.field_spots.view_of()
+    }
     if c.text_spots.view_of() != spots {
         c.text_spots.clear()
         for s in spots { c.text_spots.push(s) }

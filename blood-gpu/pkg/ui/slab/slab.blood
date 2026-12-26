@@ -1400,6 +1400,8 @@ pub struct Shown {
     unmeasured: u32 = 0u32
     field_preedit_node: u32 = ui.NO_NODE
     ime_cursor: ui.ImeCursor = ui.ImeCursor.inactive()
+    /// Where the letters of the field of one line with the keyboard are.
+    field_spots: Vec<ui.engine.TextSpot> = []
     /// The focused editor's part of `Decl.text_spots`.
     spots_from: u32 = 0u32
     spots_to: u32 = 0u32
@@ -1519,6 +1521,7 @@ pub fn Shown.clear(mut s: ui.engine.Shown) {
     s.ghost_bytes_from = 0u32
     s.field_preedit_node = ui.NO_NODE
     s.ime_cursor = ui.ImeCursor.inactive()
+    s.field_spots.clear()
     s.spots_from = 0u32
     s.spots_to = 0u32
     s.focus_anchor = ui.NO_NODE

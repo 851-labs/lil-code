@@ -45,6 +45,7 @@ Blood, in `pkg/ui`:
 | `field/area.blood` | the editor of many lines |
 | `field/enter.blood` | what a field of one line selects when it gets the keyboard |
 | `field/leave.blood` | keeps the unfinished text of an input method when its field is left |
+| `field/line_spots.blood` | where the letters of a field of one line are, for input methods and assistive apps |
 | `field/line_press.blood` | the mouse in fields of one line |
 | `field/press.blood` | what a held press selects, for both kinds of editor |
 | `field/text_input.blood` | tells input methods and the clipboard about an editor that the app draws itself |

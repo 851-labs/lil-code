@@ -497,3 +497,59 @@ test "the pointer is an I-beam over a field, and while it selects past the end o
         assert !ui.engine.over_text_input(r.scene)
     }
 }
+
+test "input methods and assistive apps hear where every letter in sight is" {
+    provide { ui.WindowHost } {
+        for text in texts() {
+            let r = rig(Page { text: text.clone() })
+            defer r.window.close()
+            let (at, xs) = r.shaped(text)
+            let spots = r.window.core.text_spots
+            assert spots.len() == at.len()
+            for i in 0u64..at.len() {
+                assert spots[i].at == ui.edit_utf16(std.bytes.of_str(text), 0u64, text.len, at[i]) && spots[i].y == 0.0
+                assert near(spots[i].x + r.window.core.ime_cursor.x - r.left(), xs[i])
+            }
+        }
+        // Of text that is longer than its field only what shows.
+        let long = rig(Page { text: "The quick brown fox jumps over the lazy dog", w: 100.0 })
+        defer long.window.close()
+        let spots = long.window.core.text_spots
+        assert spots.len() > 5u64 && spots.len() < 25u64 && spots[spots.len() - 1u64].at == 43u32
+        long.send(.Focus { id: ui.Id.none() })
+        assert long.window.core.text_spots.is_empty()
+    }
+}
+
+test "marked text is among the letters that an input method hears of" {
+    provide { ui.WindowHost } {
+        let r = rig(Page { text: "a👍b" })
+        defer r.window.close()
+        r.select(5u64, 5u64)
+        r.send(.Preedit { text: "にほ", cursor_start: 3, cursor_end: 6 })
+        let (_, xs) = r.shaped("a👍にほb")
+        let spots = r.window.core.text_spots
+        let want: [u32; 6] = [0u32, 1u32, 3u32, 4u32, 5u32, 6u32]
+        assert spots.len() == 6u64 && r.window.core.ime_cursor.sel_start == 3u32
+        for i in 0u64..6u64 {
+            assert spots[i].at == want[i] && near(spots[i].x + r.window.core.ime_cursor.x - r.left(), xs[i])
+        }
+    }
+}
+
+test "an assistive app or an input method selects by UTF-16 units, but not in marked text" {
+    provide { ui.WindowHost } {
+        let r = rig(Page { text: "a👍bc" })
+        defer r.window.close()
+        r.send(.Select { lo: 1, hi: 4 })
+        assert r.scene.eph.selection is .Some(s) && s.anchor == 1u32 && s.head == 6u32
+        r.send(.Commit { text: "é" })
+        assert r.page.text == "aéc" && r.caret() == 3u64
+        r.send(.Select { lo: 0, hi: 900 })
+        assert r.scene.eph.selection is .Some(s) && s.anchor == 0u32 && s.head == 4u32
+        r.send(.Key { key: .End })
+        r.send(.Preedit { text: "に", cursor_start: 3, cursor_end: 3 })
+        r.send(.Select { lo: 0, hi: 1 })
+        assert r.scene.eph.selection is .None && r.scene.eph.preedit is .Some(_)
+    }
+}

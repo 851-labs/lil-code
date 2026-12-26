@@ -26,7 +26,7 @@
 // The view that edits this text while it has the keyboard.
 - (NSView<UiTextGeometry> *)editor {
     NSView *view = self.store.hostView;
-    if (self.roleRaw != UI_A11Y_ROLE_TEXT_AREA || !self.isAccessibilityEnabled || !self.isAccessibilityFocused) return nil;
+    if (![self isText] || !self.isAccessibilityEnabled || !self.isAccessibilityFocused) return nil;
     return [view conformsToProtocol:@protocol(UiTextGeometry)] ? (NSView<UiTextGeometry> *)view : nil;
 }
 - (NSRect)accessibilityFrameForRange:(NSRange)range {

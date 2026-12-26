@@ -24,6 +24,7 @@
 - Tell VoiceOver which rows and buttons are collapsed in the Metal prototype.
 - Tell search fields and secret fields apart from other text fields for VoiceOver in the Metal prototype.
 - Put the caret, the selection and the pointer where the letters are in one-line fields of the Metal prototype.
+- Let assistive apps and input methods find, select and replace letters in one-line fields, in the Metal prototype.
 - Select the text of a one-line field reached with Tab or opened for renaming, in the Metal prototype.
 - Keep unfinished text of an input method when its one-line field is left, in the Metal prototype.
 - Select in one-line fields by dragging, double-clicking and Shift-clicking, and drag the selected text, in the Metal prototype.

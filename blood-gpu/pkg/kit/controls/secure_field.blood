@@ -165,6 +165,7 @@ pub fn secure_field(mut v: ui.View<SecretMsg>, key: str, label: str, s: Secret, 
                 } else if s.grip is .None { .Pass } else { .Take }
                 .Up { .. } | .Cancel => .Send(.LetGo)
                 .Key { key: k, .. } => secret_key(s, k, ev.mods)
+                .Select { lo, hi } => .Send(.Select(std.num.min(lo.to_u64(), n), std.num.min(hi.to_u64(), n)))
                 .Text { text } => .Send(.Insert(move text))
                 .Paste { text } => .Send(.Insert(move text))
                 .Composing { .. } => .Take

@@ -744,7 +744,7 @@ priv fn area_answer_key(a: TextArea, sel: AreaSel, flow: TextFlow, view_h: f32, 
 }
 
 /// The byte that is `units` UTF-16 units into the text.
-priv fn byte_of(b: [u8], units: u32) -> u64 {
+fn byte_of(b: [u8], units: u32) -> u64 {
     let left = units
     let p: u64 = 0u64
     while p < b.len && left > 0u32 {

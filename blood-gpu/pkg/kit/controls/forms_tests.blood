@@ -217,6 +217,17 @@ test "a secret takes text, a paste, the caret keys and Return, and gives itself 
     assert b.page.secret.is_empty()
 }
 
+test "an assistive app replaces a whole secret, and nothing says where its dots are" {
+    let b = bench(Page {})
+    b.click_at(50.0, 175.0)
+    b.send(.Commit { text: "abc" })
+    b.frames(2)
+    assert b.scene.slab.shown.field_spots.is_empty() && b.scene.slab.v.decl.text_spots.is_empty()
+    b.send(.Select { lo: 0, hi: 3 })
+    b.send(.Commit { text: "xy" })
+    assert b.page.secret.take() == "xy"
+}
+
 test "the mouse selects dots of a secret or all of them, and never drags them out" {
     let b = bench(Page {})
     let at: fn(u32, i32) -> ui.engine.HostEvent = { kind, x =>
