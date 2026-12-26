@@ -1,0 +1,242 @@
+/// What a deletion must not reach, asked of the calls themselves: the jobs above them look too, but things can change
+/// after that.
+namespace file_explorer.browser.live
+
+priv const ANY: [u64; 2] = [0u64; 2]
+
+test "a deletion stops at a disk in a folder, and what stays is as locked as it was" {
+    provide { std.sys.Host, Mac, Hands, Shovel } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir -p in/shut/far; echo a > in/a") == ""
+        std.sys.Fs.make_dir_all("${camp.data}/in/shut")?
+        let mounted = mount(camp, "in/shut/far", 20)
+        let made = sh(home, "echo mine > in/shut/far/mine; chmod 555 in/shut; chflags uchg in")
+        // Nobody named this disk, as when it comes while the app runs.
+        let files = Fence.around(home, camp.data, []).files()
+        let stays = Mac.stays(files, "$home/in/shut/far")
+        let code = Shovel.remove(files, 1, 0, "$home/in", "", ANY)
+        let left = sh(home, "cat in/shut/far/mine; stat -f '%Sf %Lp' in in/shut; chflags nouchg in; chmod 755 in/shut")
+        Mac.stop(files)
+        Mac.free(files)
+        unmount(camp, "in/shut/far")
+        assert mounted == "" && made == "" && files != 0 && stays
+        assert code == disk.OTHER_VOLUME && left == "mine\nuchg 755\n- 555\n"
+    }
+}
+test "only the very file is deleted, and its other names stay locked" {
+    provide { std.sys.Host, Mac, Hands, Shovel } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "echo a > a; echo b > b; echo c > c; ln c c2; chflags uchg c") == ""
+        let files = camp.fence().files()
+        let other = item_at(files, "$home/b")?.id
+        let codes = (
+            Shovel.remove(files, 1, 0, "$home/a", "", [other.disk, other.file]),
+            Shovel.remove(files, 1, 0, "$home/c", "", ANY)
+        )
+        let left = sh(home, "cat a b c2; ls; stat -f %Sf c2; chflags nouchg c2")
+        Mac.stop(files)
+        Mac.free(files)
+        assert codes == (disk.REPLACED, 0) && left == "a\nb\nc\na\nb\nc2\nuchg\n"
+    }
+}
+test "nothing of a folder goes when its copy isn't whole" {
+    provide { std.sys.Host, Mac, Hands, Shovel } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir f; echo a > f/a; echo b > f/b; echo c > f/c") == ""
+        let files = camp.fence().files()
+        let copied: [u64; 2] = [0u64; 2]
+        assert Hands.copy(files, 1, "$home/f", "$home/g", mut copied) == 0
+        assert sh(home, "rm g/b") == ""
+        let code = provide { BoxPerson(home, "${camp.data}/trash") } {
+            remove(files, .new(1), .Moved { from: "$home/f", to: "$home/g", id: file_explorer.browser.Id {} })
+        }
+        Mac.stop(files)
+        Mac.free(files)
+        assert code != 0 && sh(home, "ls f") == "a\nb\nc\n"
+    }
+}
+test "a folder whose own tags changed after its copy stays with them" {
+    provide { std.sys.Host, Mac, Hands, Shovel } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir f; echo a > f/a") == ""
+        let files = camp.fence().files()
+        let copied: [u64; 2] = [0u64; 2]
+        assert Hands.copy(files, 1, "$home/f", "$home/g", mut copied) == 0
+        assert sh(home, "xattr -w com.example.note hours f") == ""
+        let code = Shovel.remove(files, 1, 3, "$home/f", "$home/g", ANY)
+        Mac.stop(files)
+        Mac.free(files)
+        assert code != 0 && sh(home, "xattr -p com.example.note f") == "hours\n"
+    }
+}
+test "a note on an original that came within the second of its copy stays, on HFS+" {
+    provide { std.sys.Host, Mac, Hands, Shovel } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        let make = "mkdir far; hdiutil create -quiet -type SPARSE -size 60m -fs HFS+ -volname T d.sparseimage"
+        let mounted = sh(home, "$make; hdiutil attach -quiet -nobrowse -noautoopen -mountpoint far d.sparseimage")
+        let files = camp.fence().files()
+        let codes: Vec<i32> = []
+        // It has to be the same second. One of a few is.
+        for n in 0..4 {
+            let _ = sh(home, "echo a > far/f$n")
+            let copied: [u64; 2] = [0u64; 2]
+            codes.push(Hands.copy(files, 1, "$home/far/f$n", "$home/t$n", mut copied))
+            let _ = sh(home, "xattr -w com.example.note hours far/f$n")
+            let _ = Shovel.remove(files, 1, 3, "$home/far/f$n", "$home/t$n", ANY)
+        }
+        let notes = sh(home, "for n in 0 1 2 3; do xattr -p com.example.note far/f$$n; done")
+        Mac.stop(files)
+        Mac.free(files)
+        let _ = sh(home, "hdiutil detach -quiet -force far")
+        assert mounted == "" && codes == [0i32, 0i32, 0i32, 0i32] && notes == "hours\nhours\nhours\nhours\n"
+    }
+}
+test "an empty file isn't taken for the thing that held its new place" {
+    provide { std.sys.Host, Mac, Hands } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, ": > note") == ""
+        let files = camp.fence().files()
+        let times: [u64; 2] = [0u64; 2]
+        Mac.began(0, mut times)
+        // The app ended right after it wrote the name in other capitals.
+        let code = Hands.unhold(files, "$home/note", "$home/Note", times[1])
+        Mac.stop(files)
+        Mac.free(files)
+        assert code == 0 && is_there("$home/note")
+    }
+}
+
+/// Another program, which saves the file that comes just after the one there went to the Trash.
+layer Meddler(coming: str): disk.Trash needs { disk.Trash, std.sys.Process } {
+    fn put(real: str, only: disk.Only) -> Result<str, i32> {
+        let place = disk.Trash.put(real, only)
+        let _ = sh("/", "echo theirs > '$coming.new' && mv '$coming.new' '$coming'")
+        move place
+    }
+}
+/// Its steps are done one by one, so that something can come between them.
+priv fn with_shop<T>(camp: Camp, work: (Shop, Common) -> T) -> T needs { std.sys.Fs, Mac } {
+    let files = camp.fence().files()
+    let memory = std.sync.Mutex.new(Memory { looks: Looks {}, works: Works {} })
+    let notes = std.sync.Mutex.new(Unfinished {})
+    let out = work(Shop { files, data: camp.data.clone(), process: 77 }, Common { memory, notes })
+    let _ = std.sync.Mutex.into_inner(move memory)
+    let _ = std.sync.Mutex.into_inner(move notes)
+    Mac.stop(files)
+    Mac.free(files)
+    move out
+}
+test "what was replaced comes back when nothing can take its place" {
+    provide { std.sys.Host, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir to; echo new > a; echo old > to/a") == ""
+        let trash = "${camp.data}/trash"
+        let done = provide { BoxPerson(home, trash), disk.BoxTrash(trash) } {
+            provide { Meddler("$home/a") } {
+                with_shop(camp) { s, m =>
+                    let j = Job.new(.new(1), .EmptyTrash)
+                    let b = Bring { from: "$home/a", to: "$home/to/a", copies: false }
+                    try {
+                        let ids = (item_at(s.files, b.from)?.id, item_at(s.files, b.to)?.id)
+                        s.answer(m, mut j, b, ids, .Replace)?
+                    }
+                }
+            }
+        }
+        assert done is .Err(_) && sh(home, "cat a to/a; ls ../data/trash") == "theirs\nold\n"
+    }
+}
+test "a merge doesn't go on when one of its folders is another by now" {
+    provide { std.sys.Host, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir f to other; echo a > f/a") == ""
+        let trash = "${camp.data}/trash"
+        let done = provide { BoxPerson(home, trash), disk.BoxTrash(trash) } {
+            with_shop(camp) { s, m =>
+                let j = Job.new(.new(1), .EmptyTrash)
+                try {
+                    let ids = (item_at(s.files, "$home/f")?.id, item_at(s.files, "$home/other")?.id)
+                    s.step(m, mut j, .Bring(Bring {
+                        from: "$home/f/a", to: "$home/to/a", copies: false, within: .Some(ids)
+                    }))?
+                }
+            }
+        }
+        assert done == .Err(.Changed) && sh(home, "ls f to") == "f:\na\n\nto:\n"
+    }
+}
+test "an answer is only about the file that the person saw" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir to; echo new > a; echo old > to/a") == ""
+        // While the first question is open, another program saves the file.
+        let between = "echo asked >> ../data/log; test -f to/seen || { echo x > to/seen; echo theirs > n; mv n to/a; }"
+        let done = tries(camp, [.Copy { items: ["$home/a"], into: "$home/to" }], .Replace, between)
+        assert sh(home, "cat ../data/log") == "asked\nasked\n"
+        // What the second question showed was replaced, and is in the Trash.
+        assert done[0].troubles.is_empty() && sh(home, "cat to/a ../data/trash/*") == "new\ntheirs\n"
+    }
+}
+test "a folder isn't replaced by something that is in it" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir -p d/d; echo a > d/a; echo b > d/d/b") == ""
+        let done = tries(camp, [.Move { items: ["$home/d/d"], into: home.clone() }], .Replace, "")
+        assert done[0].troubles.any({ t => t.why is .Inside })
+        assert sh(home, "cat d/a d/d/b; ls") == "a\nb\nd\n"
+    }
+}
+test "undo doesn't move a file that somebody put there since" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir to; echo a > a") == ""
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(FilesLink.new(line))
+        let undone = scope {
+            let work = fork { serve_unseen(way, camp.fence()) }
+            defer std.tasks.Task.cancel(move work)
+            provide { MacJobs(held), MacNews(held) } {
+                let moved = file_explorer.browser.Jobs.begin(.Move { items: ["$home/a"], into: "$home/to" })
+                let _ = until_asked(moved)
+                let _ = sh(home, "echo theirs > n; mv n to/a")
+                does(.Undo(moved), .Stop)
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        assert !undone.troubles.is_empty() && sh(home, "cat to/a; ls") == "theirs\nto\n"
+    }
+}

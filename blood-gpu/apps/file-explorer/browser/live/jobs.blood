@@ -133,21 +133,23 @@ fn run(
         s.count(mut j)
         j.tell(s, m, voice, true)
     }
-    if j.asks is .Some(c) && j.answer is .Some(choice) {
-        let b = c.bring.clone()
-        let ids = (c.coming, c.there)
-        j.asks = .None
-        j.answer = .None
-        let done = try s.answer(m, mut j, b, ids, choice)
-        s.settle_step(mut j, b.from, done)
-    }
     while !Mac.is_stopped(s.files, ticket.number) {
-        let step = j.steps.pop() catch { std.NotFound {} => break }
-        let path = step.path()
-        j.tally.at = file_explorer.browser.typed(file_explorer.browser.name_of(path))
-        j.tell(s, m, voice, false)
-        let done = try s.step(m, mut j, step)
-        s.settle_step(mut j, path, done)
+        // An answer can lead to another question, as a step can.
+        if j.asks is .Some(c) && j.answer is .Some(choice) {
+            let b = c.bring.clone()
+            let ids = (c.coming, c.there)
+            j.asks = .None
+            j.answer = .None
+            let done = try s.answer(m, mut j, b, ids, choice)
+            s.settle_step(mut j, b.from, done)
+        } else {
+            let step = j.steps.pop() catch { std.NotFound {} => break }
+            let path = step.path()
+            j.tally.at = file_explorer.browser.typed(file_explorer.browser.name_of(path))
+            j.tell(s, m, voice, false)
+            let done = try s.step(m, mut j, step)
+            s.settle_step(mut j, path, done)
+        }
         if j.asks is .Some(_) && !Mac.is_stopped(s.files, ticket.number) {
             s.save_origins(m, mut j)
             // It has to be put aside before anyone can answer.

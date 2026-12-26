@@ -129,7 +129,8 @@ test "a folder with a named disk in it stays, and one beside it doesn't" {
         let camp = pitch(dir.path())?
         let home = camp.home.clone()
         assert sh(home, "mkdir -p in/far other; echo a > in/a; echo b > other/b") == ""
-        assert mount(camp, "in/far", 20) == "" || is_there("$home/in/far")
+        std.sys.Fs.make_dir_all("${camp.data}/in")?
+        assert mount(camp, "in/far", 20) == "" && std.sys.Fs.stat("$home/in/far")?.dev != std.sys.Fs.stat(home)?.dev
         let files = Fence.around(home, camp.data, ["$home/in/far"]).files()
         let stays = [Mac.stays(files, "$home/$name") for name in ["in", "in/far", "other", "other/b"]]
         let any: [u64; 2] = [0u64; 2]
