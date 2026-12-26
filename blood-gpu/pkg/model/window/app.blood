@@ -7,7 +7,7 @@
 ///     let effects = app.perform(.Send)
 ///
 /// and hands the effects to the window, which carries them out. `Changed`
-/// asks for a redraw, `Run` plays a simulated turn, `Request` goes to the
+/// asks for a redraw, `Run` plays a simulated turn, `Post` goes to the
 /// server. No effects means that nothing happened: the rules are checked
 /// here, so a view may send an action without asking first. Whoever carries
 /// out an effect reports back with another action, such as `Receive`.
@@ -43,6 +43,8 @@ pub struct App {
     pub composing: bool = false
     /// What this window said to an approval or a question. The owner settles it, see `Effect.Decide`.
     pub decisions: model.decisions.Decisions = model.decisions.Decisions.new()
+    /// The message or the stop that is on its way. The owner posts it, see `Effect.Post`.
+    pub sending: model.sending.Sending = model.sending.Sending.new()
     pub notice: Option<model.workspace.WindowNotice> = .None
     /// The message for a new conversation.
     priv fresh: model.conversation.Draft = model.conversation.Draft {}
@@ -66,8 +68,6 @@ priv struct SampleState {
 /// A project of a window without a workspace.
 pub struct ProjectBranches { pub project: str, pub branches: Vec<str> }
 
-/// Brings the answer to a `Request` back to what asked for it.
-@derive(Copy, Eq) pub struct Ticket { pub number: u64 }
 
 /// What a person or the window asks for. Buttons, shortcuts and the
 /// simulation all come through the same checks.
@@ -95,8 +95,8 @@ pub enum Action {
     Receive { thread: core.ThreadId, run: model.conversation.RunId, event: model.conversation.Event }
     /// Answers `Decide`. Every window may hear every answer: it knows its own.
     Decided(model.decisions.Heard)
-    /// Answers `Request`.
-    Reply { ticket: Ticket, result: Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure> }
+    /// Answers `Post`. Every window may hear every answer: it knows its own.
+    Sent(model.sending.Heard)
     /// Answers `SaveSoon`.
     SaveDue { revision: model.drafts.Revision }
     /// Answers `Save`.
@@ -135,8 +135,8 @@ pub enum Effect {
     Send(model.workspace.WindowIntent)
     /// Call `app.decisions.settle` with this, then report `Decided`.
     Decide { thread: core.ThreadId, reply: model.decisions.Reply }
-    /// Send this to the server, then report `Reply`.
-    Request { ticket: Ticket, request: model.workspace.ConversationRequest }
+    /// Call `app.sending.post` with this, then report `Sent`. Without the ability to, call `app.keep_back`.
+    Post(model.sending.Parcel)
     /// The drafts want this from the owner of the disk.
     Keep(model.drafts.Wish)
 }

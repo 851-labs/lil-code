@@ -84,7 +84,7 @@ priv fn replace_a_folder(
         ticket: .new(4), id: core.RequestId.new("blood-1")
         start: connection.sync.ThreadStart { agent: "fake", project: .Some(id.clone()) }, access: .None, prompt: "hello"
     })
-    assert l.link.answer()? is .Conversation { result: .Err(.TrustRequired), .. }
+    assert l.link.answer()? is .Conversation { result: .Err(f), .. } && f == connection.service.setup(.TrustRequired)
 
     // Choosing it again trusts the new folder as the same project.
     l.add(code.clone())
@@ -171,8 +171,8 @@ priv fn change_a_file(l: Lines, home: str) needs {
         ticket: .new(2), id: core.RequestId.new("blood-1")
         start: connection.sync.ThreadStart { agent: "fake", project: .Some(id.clone()) }, access: .ReadOnly, prompt: "wait"
     })
-    let .Conversation { result: .Ok(receipt), .. } = l.link.answer()? else { fail .Unreadable }
-    let thread = receipt.thread.clone()
+    let .Conversation { result: .Ok(taken), .. } = l.link.answer()? else { fail .Unreadable }
+    let thread = taken.clone()
     l.link.open(connection.link.Shown { threads: [thread.clone()], projects: [id.clone()] })
     let running = l.link.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.turns[0].entries.len() > 1 }?
     connection.service.write_private(code, "notes", "two\n") ?? fail .Offline

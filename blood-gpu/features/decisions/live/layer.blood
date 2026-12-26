@@ -53,7 +53,7 @@ priv fn DecisionsLink.settle(
     ticket
 }
 priv fn refusal(f: connection.service.Failure) -> model.decisions.Refusal {
-    match f.conversation() {
+    match f.meaning() {
         .Denied => .Denied
         .Unsupported => .Unsupported
         .Conflict => .Conflict

@@ -6,6 +6,7 @@
 |---|---|
 | One feature: accounts, server access, settings, files, the sidebar | `features/NAME` |
 | Messages that aren’t sent yet | `features/drafts` |
+| Sending a message, stopping a turn | `features/sending` |
 | Conversations, the composer, changes | `pkg/client` for the screens, `pkg/model` for the rules. They move to `features` one by one |
 | A control, a color, a font size | `pkg/kit` |
 | What several screens draw alike | `pkg/chrome` |
@@ -70,7 +71,7 @@ In the feature's folder:
 
 1. Add it to `Command` in `connection/sync/method.blood`, with the server's method and grant.
 2. Build its body in `connection/sync/writes.blood`, with `Api.prepare`, and test the bytes in `writes_tests.blood`.
-3. What a person asks for is a `RequestAction` or a `SidebarEdit` in `model/workspace`. `connection/view/requests.blood` checks a `RequestAction` against what that person saw and makes a `Job` of it, which `connection/link/jobs.blood` runs.
+3. What a person asks for is a call of the feature’s service. Its live layer checks it against the last snapshot and makes a `Job` of it, which `connection/link/jobs.blood` runs. `features/sending/live` shows both.
 
 ### A host function
 
@@ -102,16 +103,16 @@ A package uses only those below it, and a folder in a package only those after i
 |---|---|---|
 | `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `brand`, `model`, `core`, `model.decisions`, `model.drafts`, `model.sidebar`, `model.accounts`, `model.server`, `client.chrome`, `client.accounts`, `client.server`, `model.settings`, `model.files`, `client.settings`, `client.sidebar`, `client.shortcuts`, `text`, `ui` |
 | `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `text`, `ui` |
-| `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `core`, `model.decisions`, `model.drafts`, `model.sidebar`, `model.words`, `model.accounts`, `client.chrome`, `model.settings`, `client.settings`, `client.sidebar`, `client.shortcuts`, `client.server`, `ui` |
+| `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `core`, `model.decisions`, `model.drafts`, `model.sending`, `model.sidebar`, `model.words`, `model.accounts`, `client.chrome`, `model.settings`, `client.settings`, `client.sidebar`, `client.shortcuts`, `client.server`, `ui` |
 | `pkg/shortcuts` | Every shortcut of the app, and the lists that show them | `kit`, `ui` |
 | `pkg/chrome` | What the screens draw alike, and the symbols for what the model names | `kit`, `brand`, `model`, `model.accounts`, `ui` |
 | `pkg/replay` | The frame HUD, replays, captures, the picture check and the bench report | `kit`, `ui` |
 | `pkg/brand` | The marks of companies and tools | `kit`, `ui` |
 | `pkg/kit` | Our tokens and controls | `terminal`, `text`, `ui`, and `appkit` in tests |
-| `pkg/desk` | All windows on one server: what each shows, and where each goes. No app uses it yet | `connection`, `live.accounts`, `live.drafts`, `protocol`, `model`, `core`, `model.drafts`, `model.sidebar`, `model.words`, `model.accounts` |
+| `pkg/desk` | All windows on one server: what each shows, and where each goes. No app uses it yet | `connection`, `live.accounts`, `live.drafts`, `protocol`, `model`, `core`, `model.drafts`, `model.sidebar`, `model.words`, `model.accounts`, and `live.sending` and `model.sending` in tests |
 | `pkg/connection` | The connection to the server, and a queue with a worker for each feature | `protocol`, `model`, `core`, `model.decisions`, `model.drafts`, `model.sidebar`, `model.words`, `model.accounts` |
 | `pkg/protocol` | The server's records, its stream of changes, and the transcript they make | `model`, `core`, `model.decisions`, `model.drafts`, `model.words`, `model.accounts` |
-| `pkg/model` | State and rules, without drawing | `core`, `model.decisions`, `model.drafts`, `model.sidebar`, `model.words`, `model.accounts` |
+| `pkg/model` | State and rules, without drawing | `core`, `model.decisions`, `model.drafts`, `model.sending`, `model.sidebar`, `model.words`, `model.accounts` |
 | `pkg/words` | Small text rules that several models share | nothing |
 | `pkg/core` | The names that every feature shares: the server's IDs, and tickets for answers | nothing |
 | `pkg/text` | Markdown and source highlighting, without drawing | nothing |

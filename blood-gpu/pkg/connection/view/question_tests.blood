@@ -47,8 +47,8 @@ priv fn be_asked(
         ticket: .new(1), id: core.RequestId.new(id), start: connection.sync.ThreadStart { agent: "fake" }, access: .None
         prompt: "question"
     })
-    let .Conversation { result: .Ok(receipt), .. } = l.answer()? else { fail .Unreadable }
-    let thread = receipt.thread.clone()
+    let .Conversation { result: .Ok(taken), .. } = l.answer()? else { fail .Unreadable }
+    let thread = taken.clone()
     l.open(connection.link.Shown { threads: [thread.clone()] })
     let w = l.until() { w => w.question(thread) is .Some(_) && w.thread(thread) is .Some(t) && t.state() is .Waiting }?
     let question = if w.question(thread) is .Some(q) { q.question_id.clone() } else { core.QuestionId {} }

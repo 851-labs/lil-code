@@ -6,6 +6,7 @@ namespace live.desk
 /// Everything around the desk: the windows, the disk, the server and what is under way between them.
 struct Floor {
     desk: Desk = Desk {}
+    link: live.sending.SendingLink = live.sending.SendingLink.new()
     rng: std.rand.Rng
     windows: Vec<OpenWindow> = []
     /// What the disk was asked, in its order. It answers in this order too.
@@ -70,17 +71,28 @@ priv fn Floor.draw(mut f: Floor) {
 priv fn Floor.run(mut f: Floor, move errands: Vec<Errand>) {
     for errand in move errands {
         match errand {
-            .Send(job) => {
-                if job is .Start { id, prompt, .. } | .Reply { id, prompt, .. } {
-                    let kept = f.kept.get_cloned(id.text) == .Some(prompt.clone())
-                    f.check(kept, "a message went before the disk had it")
-                }
-                f.jobs.push(job.clone())
-            }
             .Load { .. } | .Save { .. } => f.disk_queue.push(errand.clone())
             _ => {}
         }
     }
+}
+/// Hands a parcel to the live layer, or only listens to it, and tells every window what came back.
+priv fn Floor.post(mut f: Floor, parcel: Option<(u64, model.sending.Parcel)>) {
+    let held = std.sync.Mutex.new(std.mem.replace(mut f.link, .new()))
+    let heard = provide { live.sending.Sending(held) } {
+        if parcel is .Some((i, p)) { f.windows[i].app.sending.post(p) }
+        model.sending.Service.take()
+    }
+    f.link = std.sync.Mutex.into_inner(move held)
+    for errand in f.link.errands() {
+        let .Send(job) = errand else { continue }
+        if job is .Start { id, prompt, .. } | .Reply { id, prompt, .. } {
+            let kept = f.kept.get_cloned(id.text) == .Some(prompt.clone())
+            f.check(kept, "a message went before the disk had it")
+        }
+        f.jobs.push(job.clone())
+    }
+    for h in heard { for w in f.windows.clone() { f.act(w.id, .Sent(h.clone())) } }
 }
 priv fn Floor.deliver(mut f: Floor, move deliveries: Vec<Delivery>) {
     for delivery in move deliveries {
@@ -108,7 +120,8 @@ priv fn Floor.act(mut f: Floor, window: connection.WindowId, move action: model.
             f.edits.push((window, revision))
             continue
         }
-        let handled = f.desk.handle(window, mut f.windows[i].app, effect, 0)
+        let handled = f.desk.handle(window, mut f.windows[i].app, effect)
+        if handled.rest is .Some(.Post(parcel)) { f.post(.Some((i, parcel.clone()))) }
         todo.append_move(std.mem.take(mut handled.effects))
         f.run(std.mem.take(mut handled.errands))
         for delivery in handled.deliveries {
@@ -158,7 +171,11 @@ priv fn Floor.turn_server(mut f: Floor) fails { std.json.Bad } {
     let luck = f.rng.below(6)
     let known = f.taken.get_cloned(id)
     if known is .None && luck == 0 {
-        let refused: model.workspace.ConversationFailure = if f.rng.below(2) == 0 { .Invalid } else { .StaleTurn }
+        let refused: connection.service.Failure = if f.rng.below(2) == 0 {
+            .Invalid { reason: "" }
+        } else {
+            .Rejected { status: 409, code: "stale_turn", message: "" }
+        }
         f.news.push(.Link(.Answer(.Conversation { ticket, result: .Err(refused) })))
         return
     }
@@ -188,14 +205,15 @@ priv fn Floor.turn_server(mut f: Floor) fails { std.json.Bad } {
     if luck == 2 {
         f.news.push(.Link(.Answer(.Conversation { ticket, result: .Err(.Unconfirmed) })))
     } else {
-        let receipt = model.workspace.ConversationReceipt { thread }
-        f.news.push(.Link(.Answer(.Conversation { ticket, result: .Ok(receipt) })))
+        f.news.push(.Link(.Answer(.Conversation { ticket, result: .Ok(thread) })))
     }
 }
 /// The desk hears one of the answers.
 priv fn Floor.hear(mut f: Floor) {
     if f.news.is_empty() { return }
     let .Some(update) = f.news.try_remove(f.rng.below(f.news.len())) else { return }
+    if update is .Link(u) { f.link.hear(u) }
+    f.post(.None)
     let (deliveries, errands) = f.desk.hear(move update)
     f.run(move errands)
     f.deliver(move deliveries)
@@ -233,6 +251,7 @@ priv fn Floor.read(mut f: Floor) fails { std.json.Bad } {
 priv fn Floor.publish(mut f: Floor, w: connection.link.Snapshot) {
     f.view = connection.link.Snapshot { generation: f.next() + 1, ..w.clone() }
     let _ = f.desk.hear_link(.Snapshot(f.view.clone()))
+    f.link.hear(.Snapshot(f.view.clone()))
 }
 /// The stream broke or the connection starts over: the reader shows what it read last once more.
 priv fn Floor.break_off(mut f: Floor) {

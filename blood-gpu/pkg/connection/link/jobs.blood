@@ -27,9 +27,8 @@ pub enum Job {
 }
 
 pub enum Answer {
-    Conversation {
-        ticket: core.Ticket, result: Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure>
-    }
+    /// The conversation that took the message, or whose turn was stopped.
+    Conversation { ticket: core.Ticket, result: Result<core.ThreadId, connection.service.Failure> }
     Decision { ticket: core.Ticket, failure: Option<connection.service.Failure> = .None }
     /// `section` is the server's ID for a section this edit made.
     Sidebar {
@@ -92,8 +91,8 @@ fn Job.unsent(job: Job) -> Answer {
 
 priv fn answer(ticket: core.Ticket, result: Result<connection.sync.Receipt, connection.service.Failure>) -> Answer {
     .Conversation { ticket, result: match result {
-        .Ok(r) => .Ok(model.workspace.ConversationReceipt { thread: r.thread_id.clone() })
-        .Err(f) => .Err(f.conversation())
+        .Ok(r) => .Ok(r.thread_id.clone())
+        .Err(f) => .Err(f.clone())
     } }
 }
 
@@ -171,32 +170,6 @@ priv fn connection.sync.Api.arrange_now(
     if edit is .Create { .. } {
         .Some(connection.sync.decode<connection.sync.NewSection>(text)?.section_id)
     } else { .None }
-}
-
-/// How the window's model names a failure. Anything that may have reached the server, now or in
-/// an earlier attempt, keeps the message's request ID.
-pub fn connection.service.Failure.conversation(f: connection.service.Failure) -> model.workspace.ConversationFailure {
-    if f.is_code("stale_turn") { return .StaleTurn }
-    match f {
-        .Rejected { status, .. } => if status == 401 || status == 403 {
-            .Denied
-        } else if f.uncertain() {
-            .Unconfirmed
-        } else if status == 409 {
-            .Conflict
-        } else if f.recovery() is .Edit {
-            .Invalid
-        } else {
-            .Changed
-        }
-        .Offline | .Unconfirmed | .Unreadable => .Unconfirmed
-        .Unsupported(_) | .Missing(_) => .Unsupported
-        .NotPermitted(_) => .Denied
-        .Service(p) => if p is .Changed { .Changed } else if p is .Incompatible { .Unsupported } else { .Denied }
-        .Superseded => .Changed
-        .Invalid(_) => .Invalid
-        .Setup(p) => if p is .TrustRequired { .TrustRequired } else { .Denied }
-    }
 }
 
 priv fn unix_millis() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }

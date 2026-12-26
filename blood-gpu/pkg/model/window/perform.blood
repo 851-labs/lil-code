@@ -5,7 +5,7 @@ namespace model.window
 /// answers don't.
 priv fn Action.waits_for_unlock(action: Action) -> bool {
     match action {
-        .Write(_) | .RetrySave | .Receive { .. } | .Decided(_) | .Reply { .. } | .SaveDue { .. }
+        .Write(_) | .RetrySave | .Receive { .. } | .Decided(_) | .Sent(_) | .SaveDue { .. }
         | .Saved { .. } => false
         .Files(_) | .Choose(_) | .Location(_) | .Branch(_) | .Access(_) | .Send | .Stop | .RetryPending | .Retry(_)
         | .Respond { .. } | .Answer { .. } => true
@@ -17,7 +17,7 @@ pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
     match move action {
         .Receive { thread, run, event } => app.hear(thread, run, move event)
         .Decided(heard) => app.decided(heard)
-        .Reply { ticket, result } => app.reply(ticket, move result)
+        .Sent(heard) => app.sent(heard)
         .SaveDue { revision } => keep(app.drafts.save_due(revision))
         .Saved { ok } => app.saved(ok)
         .Write(text) => app.write(text)
@@ -103,14 +103,14 @@ priv fn App.decided(mut app: App, heard: model.decisions.Heard) -> Vec<Effect> {
     [.Changed]
 }
 priv fn notice_of(why: model.decisions.Refusal) -> model.workspace.WindowNotice {
-    let failure: model.workspace.ConversationFailure = match why {
+    let refusal: model.sending.Refusal = match why {
         .Changed => .Changed
         .Denied => .Denied
         .Unsupported => .Unsupported
         .Conflict => .Conflict
         .Unconfirmed => .Unconfirmed
     }
-    failure.notice()
+    notice_about(refusal)
 }
 
 /// A decision belongs to the submitted turn, never to the next draft.

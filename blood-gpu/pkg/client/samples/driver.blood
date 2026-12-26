@@ -79,7 +79,7 @@ priv fn Driver.serve(
             .Played => d.play(turn, mut cmds)
         }
         .Send(intent) => d.receive(intent, mut w, mut cmds)
-        .Request { ticket, request } => d.reply(ticket, request, mut w, mut cmds)
+        .Post(parcel) => d.post(parcel, mut w, mut cmds)
         .Decide { thread, reply } => d.decide(thread, reply, mut w, mut cmds)
         // Typing saves once it pauses, not with every letter.
         .Keep(.SaveSoon { revision }) => cmds.after(std.time.millis(250), .Perform(.SaveDue { revision }))
@@ -152,14 +152,25 @@ priv fn Driver.receive(
         }
     }
 }
-priv fn Driver.reply(
-    mut d: Driver, ticket: model.window.Ticket, request: model.workspace.ConversationRequest
-    mut w: client.workspace.Workspace
-    mut cmds: ui.Cmds<Msg>
+priv fn Driver.post(
+    mut d: Driver, parcel: model.sending.Parcel, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
 ) {
     if d.source is .Simulated { return }
-    let result = d.snapshots.reply(request, w.app.state)
-    d.perform(.Reply { ticket, result: move result }, mut w, mut cmds)
+    let held = std.sync.Mutex.new(d.snapshots.talks(w.app.state))
+    let heard = provide { model.sending.samples.SendingMock(held) } {
+        w.app.sending.post(parcel)
+        model.sending.Service.take()
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    for h in heard {
+        // The conversation is there before the window goes to it.
+        if h.outcome is .Taken(thread) {
+            let state = w.app.state.clone()
+            d.snapshots.took(parcel, thread, mut state)
+            d.show(state, mut w, mut cmds)
+        }
+        d.perform(.Sent(h.clone()), mut w, mut cmds)
+    }
     d.show(w.app.state.clone(), mut w, mut cmds)
 }
 priv fn Driver.decide(

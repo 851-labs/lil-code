@@ -24,8 +24,8 @@ test "real server: a message that was saved but never sent goes out later as it 
                 ticket: .new(1), id: core.RequestId.new("kept-request-1"), start: start.clone(), access: .None
                 prompt: "changed"
             })
-            let thread = if first is .Conversation { result: .Ok(receipt), .. } {
-                receipt.thread.clone()
+            let thread = if first is .Conversation { result: .Ok(taken), .. } {
+                taken.clone()
             } else {
                 core.ThreadId {}
             }
@@ -38,7 +38,7 @@ test "real server: a message that was saved but never sent goes out later as it 
             let again = after.perform(.Start {
                 ticket: .new(2), id: core.RequestId.new("kept-request-1"), start, access: .None, prompt: "changed"
             })
-            assert again is .Conversation { result: .Ok(receipt), .. } && receipt.thread == thread
+            assert again is .Conversation { result: .Ok(taken), .. } && taken == thread
             assert after.workspace()?.threads.len() == 1 && after.transcript(thread, .None)?.turns.len() == 1
         }
     }

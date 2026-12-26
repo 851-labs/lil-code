@@ -1,0 +1,67 @@
+/// The sending service on the app's connection. Use it like `live.sidebar`: pass each update of the connection to
+/// `hear`, and run the `errands` after that and after a message was sent.
+namespace live.sending
+
+pub struct SendingLink {
+    /// What the windows were drawn from. A message has to fit it when it goes.
+    priv view: connection.link.Snapshot = connection.link.Snapshot {}
+    priv errands: Vec<connection.link.Errand> = []
+    priv coming: Vec<model.sending.Heard> = []
+    priv made: u64 = 0
+}
+pub fn SendingLink.new() -> SendingLink { SendingLink {} }
+
+/// What the connection has to do since the last call.
+pub fn SendingLink.errands(mut s: SendingLink) -> Vec<connection.link.Errand> { std.mem.replace(mut s.errands, []) }
+
+/// Takes in what the connection reported. Updates about other things change nothing here.
+pub fn SendingLink.hear(mut s: SendingLink, update: connection.link.Update) {
+    match update {
+        .Snapshot(w) => { s.view = w.clone() }
+        .Answer(.Conversation { ticket, result }) => {
+            let outcome: model.sending.Outcome = match result {
+                .Ok(thread) => .Taken(thread.clone())
+                .Err(f) => .Refused(refusal(f))
+            }
+            s.coming.push(model.sending.Heard { ticket, outcome })
+            s.errands.push(.Refresh)
+        }
+        .Answer(.Sidebar { .. } | .Decision { .. }) => ()
+    }
+}
+priv fn refusal(f: connection.service.Failure) -> model.sending.Refusal {
+    match f.meaning() {
+        .Invalid => .Invalid
+        .StaleTurn => .StaleTurn
+        .Changed => .Changed
+        .Denied => .Denied
+        .TrustRequired => .TrustRequired
+        .Unsupported => .Unsupported
+        .Conflict => .Conflict
+        .Unconfirmed => .Unconfirmed
+    }
+}
+
+/// Sends the job on, or refuses at once what doesn't fit.
+priv fn SendingLink.ask(
+    mut s: SendingLink
+    job: (connection.link.Snapshot, core.Ticket) -> Result<connection.link.Job, model.sending.Refusal>
+) -> core.Ticket {
+    s.made += 1
+    let ticket = core.Ticket.new(s.made)
+    match job(s.view, ticket) {
+        .Ok(fits) => s.errands.push(.Send(fits.clone()))
+        .Err(why) => s.coming.push(model.sending.Heard { ticket, outcome: .Refused(why) })
+    }
+    ticket
+}
+
+pub layer Sending(held: view Mutex<SendingLink>): model.sending.Service {
+    fn send(message: model.sending.Message) -> core.Ticket {
+        held.with { mut s => s.ask({ w, ticket => try message_job(w, ticket, message) }) }
+    }
+    fn stop(thread: core.ThreadId) -> core.Ticket {
+        held.with { mut s => s.ask({ w, ticket => try stop_job(w, ticket, thread) }) }
+    }
+    fn take() -> Vec<model.sending.Heard> { held.with { mut s => std.mem.replace(mut s.coming, []) } }
+}

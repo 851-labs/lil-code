@@ -96,16 +96,32 @@ priv fn SampleWorkspace.directory(
     directory
 }
 
-/// Pixelbook returns a finite sample snapshot without starting a service.
-fn SampleWorkspace.reply(
-    mut w: SampleWorkspace, request: model.workspace.ConversationRequest, state: model.workspace.ConnectedState
-) -> Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure> {
-    if state.selected != request.thread { return .Err(.Changed) }
-    let existing = state.threads.find { t => request.thread == .Some(t.id.clone()) && t.owner is .None }
-    match request.action {
-        .Submit(draft) => w.submit(draft, existing, state)
-        .Stop => if existing is .Some(row) { .Ok(w.settled(row, "Stopped")) } else { .Err(.Changed) }
+/// The conversations that take messages now.
+fn SampleWorkspace.talks(
+    mut w: SampleWorkspace, state: model.workspace.ConnectedState
+) -> model.sending.samples.SendingWorld {
+    let world = model.sending.samples.SendingWorld.new(w.next_id("thread"))
+    for row in state.threads {
+        if row.owner is .None { world.list(row.id, row.head_turn_id, !(row.status is .Idle)) }
     }
+    world
+}
+/// A finite sample turn, without starting a service.
+fn SampleWorkspace.took(
+    mut w: SampleWorkspace, parcel: model.sending.Parcel, thread: core.ThreadId
+    mut state: model.workspace.ConnectedState
+) {
+    let newest: u64 = 0
+    for t in state.threads { newest = std.num.max(newest, t.updated_at) }
+    let at = state.threads.find_index({ t => t.id == thread })
+    let known = if at is .Some(i) { state.threads.try_remove(i) } else { Option<model.workspace.ConversationRow>.None }
+    let row = match parcel {
+        .Send(message) => w.answered(message, thread, known, state.project_path)
+        .Stop(_) => w.settled(known ?? return, "Stopped")
+    }
+    row.updated_at = newest + 1
+    // The front is always there.
+    state.threads.insert(0, row) ?? ()
 }
 /// What the turns of the sample wait for.
 fn waiting(state: model.workspace.ConnectedState) -> model.decisions.samples.DecisionsWorld {
@@ -131,43 +147,37 @@ fn SampleWorkspace.settle(
     let i = state.threads.find_index({ t => t.id == thread }) ?? return
     let row = state.threads.try_remove(i) ?? return
     // The front is always there.
-    if w.settled(row, words).row is .Some(done) { state.threads.insert(0, done.clone()) ?? () }
+    state.threads.insert(0, w.settled(row, words)) ?? ()
 }
-priv fn SampleWorkspace.submit(
-    mut w: SampleWorkspace, draft: model.drafts.SavedDraft, existing: Option<model.workspace.ConversationRow>,
-    state: model.workspace.ConnectedState
-) -> Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure> {
-    let head: Option<core.TurnId> = if draft.request is .Some(r) { r.head_turn_id.clone() } else { .None }
-    let row = if existing is .Some(open) {
-        if open.head_turn_id != head { return .Err(.StaleTurn) }
-        open.clone()
-    } else {
-        if state.selected is .Some(_) { return .Err(.StaleTurn) }
-        model.workspace.ConversationRow {
-            id: core.ThreadId { text: w.next_id("thread") }, title: model.words.prefix(draft.text, 56)
-            model: "Default", input: draft.input()
+priv fn SampleWorkspace.answered(
+    mut w: SampleWorkspace, m: model.sending.Message, thread: core.ThreadId
+    known: Option<model.workspace.ConversationRow>, folder: str
+) -> model.workspace.ConversationRow {
+    let row = known.clone() ?? model.workspace.ConversationRow {
+        id: thread.clone(), title: model.words.prefix(m.text, 56), model: "Default"
+        input: if m.to is .New(start) {
+            model.drafts.Input { worktree: start.worktree is .Some(_), base: start.worktree.clone() ?? "HEAD" }
+        } else {
+            model.drafts.Input {}
         }
     }
-    let newest: u64 = 0
-    for t in state.threads { newest = std.num.max(newest, t.updated_at) }
-    row.updated_at = newest + 1
     row.age = "Now"
-    row.entries.push(model.conversation.Entry { id: w.next_id("prompt"), block: .Prompt(draft.text.clone()) })
-    if draft.access == model.drafts.Access.Ask && !state.project_path.is_empty() {
+    row.entries.push(model.conversation.Entry { id: w.next_id("prompt"), block: .Prompt(m.text.clone()) })
+    if m.access == model.drafts.Access.Ask && !folder.is_empty() {
         row.status = .Approval {
-            id: .Some(.new(w.next_id("approval"))), summary: "Run swift test", folder: state.project_path.clone()
+            id: .Some(.new(w.next_id("approval"))), summary: "Run swift test", folder: folder.clone()
             details: "swift test"
         }
     } else {
         row.entries.push(model.conversation.Entry { id: w.next_id("reply"), block: .Reply("Sample message received in Pixelbook.") })
     }
-    .Ok(model.workspace.ConversationReceipt { thread: row.id.clone(), row: .Some(row) })
+    row
 }
 priv fn SampleWorkspace.settled(
     mut w: SampleWorkspace, row: model.workspace.ConversationRow, notice: str
-) -> model.workspace.ConversationReceipt {
+) -> model.workspace.ConversationRow {
     let next = row.clone()
     next.status = .Idle
     next.entries.push(model.conversation.Entry { id: w.next_id("notice"), block: .Status(notice.clone()) })
-    model.workspace.ConversationReceipt { thread: next.id.clone(), row: .Some(next) }
+    next
 }

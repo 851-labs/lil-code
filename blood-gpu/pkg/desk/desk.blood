@@ -9,8 +9,6 @@ pub enum Errand {
     Older(core.ThreadId)
     /// Connects, or reads everything again if there is a connection.
     Connect
-    Refresh
-    Send(connection.link.Job)
     Load { ticket: core.Ticket, scope: live.drafts.DraftScope }
     Save {
         ticket: core.Ticket
@@ -37,8 +35,6 @@ pub fn Lines.run(l: Lines, move errands: Vec<Errand>) {
             .Open(shown) => l.link.open(shown)
             .Older(thread) => l.link.older(thread)
             .Connect => l.link.connect()
-            .Refresh => l.link.refresh()
-            .Send(job) => l.link.send(move job)
             .Load { ticket, scope } => l.drafts.load(ticket, scope)
             .Save { ticket, scope, window, order } => l.drafts.save(ticket, scope, window, order)
             .Folder { ticket, job } => l.folders.send(FolderNote { ticket, job: move job })
@@ -87,8 +83,7 @@ pub struct Desk {
 }
 pub fn Desk.new() -> Desk { Desk {} }
 @derive(Copy) struct Waiting { ticket: core.Ticket, window: Option<connection.WindowId>, purpose: Purpose }
-/// A request carries the number that the window's model gave it.
-@derive(Copy, Eq) enum Purpose { Request(model.window.Ticket), Save, Load, Project, Account, SignIn }
+@derive(Copy, Eq) enum Purpose { Save, Load, Project, Account, SignIn }
 
 priv fn Desk.next(mut d: Desk) -> u64 {
     d.made += 1
@@ -193,22 +188,16 @@ fn Desk.hear_link(mut d: Desk, move update: connection.link.Update) -> (Vec<Deli
             d.view = snapshot
             ([.Everyone], [])
         }
-        .Answer(.Conversation { ticket, result }) => {
-            let .Some(Waiting { window: .Some(window), purpose: .Request(asked), .. }) = d.answered(ticket) else {
-                return ([], [])
-            }
-            ([.Act { window, action: .Reply { ticket: asked, result } }], [.Refresh])
-        }
-        // `live.sidebar` and `live.decisions` hear these.
-        .Answer(.Sidebar { .. } | .Decision { .. }) => ([], [])
+        // The live layers of the features hear these.
+        .Answer(_) => ([], [])
     }
 }
 
 /// Carries out what a window's model asks of the workspace. Returns what the window has to do
-/// next, and hands back an effect that isn't the desk's, such as an edit for `model.sidebar.Lists` or a
-/// decision.
+/// next, and hands back an effect that isn't the desk's, such as an edit for `model.sidebar.Lists`, a
+/// decision or a message.
 pub fn Desk.handle(
-    mut d: Desk, window: connection.WindowId, mut app: model.window.App, effect: model.window.Effect, now: u64
+    mut d: Desk, window: connection.WindowId, mut app: model.window.App, effect: model.window.Effect
 ) -> Handled {
     let .Some(i) = d.index(window) else { return Handled {} }
     match effect {
@@ -222,15 +211,8 @@ pub fn Desk.handle(
             let ticket = d.wait(window, .Save)
             Handled { errands: [d.save(ticket, scope, latest)] }
         }
-        .Request { ticket, request } => {
-            let own = d.wait(window, .Request(ticket))
-            let ready = !d.windows[i].is_moving()
-            match try d.view.job(own, request, d.windows[i].scope(app), now) {
-                .Ok(job) if ready => Handled { errands: [.Send(job.clone())] }
-                .Ok(_) => d.refuse(own, ticket, .Changed)
-                .Err(f) => d.refuse(own, ticket, f)
-            }
-        }
+        // It was written for the place that the window leaves.
+        .Post(_) if d.windows[i].is_moving() => Handled { effects: app.keep_back() }
         .Send(intent) => d.intend(i, mut app, intent)
         other => Handled { rest: .Some(other.clone()) }
     }
@@ -242,13 +224,6 @@ pub struct Handled {
     pub effects: Vec<model.window.Effect> = []
     pub rest: Option<model.window.Effect> = .None
 }
-priv fn Desk.refuse(
-    mut d: Desk, own: core.Ticket, ticket: model.window.Ticket, failure: model.workspace.ConversationFailure
-) -> Handled {
-    let .Some(Waiting { window: .Some(window), .. }) = d.answered(own) else { return Handled {} }
-    Handled { deliveries: [.Act { window, action: .Reply { ticket, result: .Err(failure) } }] }
-}
-
 priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.window.App, intent: model.workspace.WindowIntent) -> Handled {
     if intent is .Recover(.CancelSignIn) { return d.cancel_sign_in(i) }
     // Also for a window that is waiting for its server, which the panel may put right.

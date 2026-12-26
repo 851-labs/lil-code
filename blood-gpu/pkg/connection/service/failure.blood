@@ -183,3 +183,43 @@ pub fn Failure.setup_message(f: Failure) -> str {
         | .Missing { .. } | .Superseded => "Couldn’t confirm the server or account. Check the local service and try again."
     }
 }
+
+/// What it means for a person that a command failed.
+@derive(Copy, Eq)
+pub enum Meaning {
+    /// Refused before sending.
+    Invalid
+    /// The conversation has moved on.
+    StaleTurn
+    Changed
+    Denied
+    TrustRequired
+    /// The server is too old for it.
+    Unsupported
+    Conflict
+    /// The server may have it, from now or from an earlier attempt.
+    Unconfirmed
+}
+pub fn Failure.meaning(f: Failure) -> Meaning {
+    if f.is_code("stale_turn") { return .StaleTurn }
+    match f {
+        .Rejected { status, .. } => if status == 401 || status == 403 {
+            .Denied
+        } else if f.uncertain() {
+            .Unconfirmed
+        } else if status == 409 {
+            .Conflict
+        } else if f.recovery() is .Edit {
+            .Invalid
+        } else {
+            .Changed
+        }
+        .Offline | .Unconfirmed | .Unreadable => .Unconfirmed
+        .Unsupported(_) | .Missing(_) => .Unsupported
+        .NotPermitted(_) => .Denied
+        .Service(p) => if p is .Changed { .Changed } else if p is .Incompatible { .Unsupported } else { .Denied }
+        .Superseded => .Changed
+        .Invalid(_) => .Invalid
+        .Setup(p) => if p is .TrustRequired { .TrustRequired } else { .Denied }
+    }
+}

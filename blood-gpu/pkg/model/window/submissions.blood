@@ -3,20 +3,15 @@
 namespace model.window
 
 struct Pending {
-    ticket: Ticket
     stage: PendingStage
-    request: model.workspace.ConversationRequest
-    /// What a receipt may clear. Only messages have one.
-    draft: Option<model.drafts.SavedDraft>
+    parcel: model.sending.Parcel
+    /// What an answer may clear. Only messages have one.
+    draft: Option<model.drafts.SavedDraft> = .None
+    /// The conversation it was sent from.
+    thread: Option<core.ThreadId>
     navigation: u64
-    scope: model.workspace.EditorScope
 }
 @derive(Copy, Eq) enum PendingStage { Saving, Sending }
-
-/// The parts of a request, before it's known how it will be sent.
-struct Asked {
-    action: model.workspace.RequestAction, draft: Option<model.drafts.SavedDraft> = .None
-}
 
 /// Why a message stays here.
 @derive(Copy, Eq) enum Obstacle {
@@ -54,8 +49,11 @@ fn App.submit(mut app: App, move intent: TurnIntent, input: model.conversation.D
     let thread = app.selected.clone()
     if app.busy() || app.drafts.value.selected != thread { return [] }
     let retries = intent is .RetryPending
-    let asked = match move intent {
-        .Stop => Asked { action: .Stop }
+    let p = match move intent {
+        .Stop => {
+            let .Some(open) = thread else { return [] }
+            Pending { stage: .Sending, parcel: .Stop(open.clone()), thread, navigation: app.navigation }
+        }
         // Only a sample does these here.
         .RetryFailed | .Respond { .. } => return []
         .Send | .RetryPending => {
@@ -63,24 +61,34 @@ fn App.submit(mut app: App, move intent: TurnIntent, input: model.conversation.D
                 .Ok(d) => d.clone()
                 .Err(o) => return app.explain(o)
             }
-            Asked { action: .Submit(draft.clone()), draft: .Some(move draft) }
+            let .Some(message) = app.addressed(draft, thread) else { return [] }
+            Pending {
+                stage: if app.drafts.persistent { .Saving } else { .Sending }
+                parcel: .Send(message), draft: .Some(draft), thread, navigation: app.navigation
+            }
         }
     }
-    let ticket = Ticket { number: app.next() }
     app.notice = .None
-    let stage: PendingStage = if asked.draft is .Some(_) && app.drafts.persistent {
-        .Saving
-    } else {
-        .Sending
-    }
+    app.pending = .Some(move p)
     let effects: Vec<Effect> = [.Changed]
-    app.pending = .Some(Pending {
-        ticket, stage, request: model.workspace.ConversationRequest { thread, action: asked.action.clone() }
-        draft: asked.draft.clone(), navigation: app.navigation
-        scope: app.state.editor_scope()
-    })
     effects.append_move(app.send_pending())
     effects
+}
+
+/// The draft as it goes out.
+priv fn App.addressed(
+    app: App, draft: model.drafts.SavedDraft, thread: Option<core.ThreadId>
+) -> Option<model.sending.Message> {
+    let request = draft.request.clone() ?? return .None
+    let to: model.sending.Destination = if thread is .Some(open) {
+        .Reply { thread: open.clone(), head: request.head_turn_id.clone() }
+    } else {
+        .New(model.sending.Start {
+            project: app.state.project_id.clone(), account: app.state.account_id.clone(), model: request.model.clone()
+            worktree: if draft.worktree { .Some(draft.base.clone()) } else { .None }
+        })
+    }
+    .Some(model.sending.Message { id: request.id.clone(), text: draft.text.clone(), access: draft.access, to })
 }
 
 /// Whether the kept draft is what the person sees. A message that was never confirmed can only be retried.
@@ -111,7 +119,7 @@ priv fn App.message(
 priv fn App.send_pending(mut app: App) -> Vec<Effect> {
     let .Some(p) = app.pending.clone() else { return [] }
     if p.stage == PendingStage.Saving { return keep(app.drafts.save_request()) }
-    [.Request { ticket: p.ticket, request: p.request.clone() }]
+    [.Post(p.parcel.clone())]
 }
 
 /// A save finished. The request that waited for it can go, or has to stay here.
@@ -134,48 +142,56 @@ fn App.saved(mut app: App, ok: bool) -> Vec<Effect> {
     effects
 }
 
-/// The server answered. A retired request has no ticket any more.
-fn App.reply(
-    mut app: App, ticket: Ticket, move result: Result<model.workspace.ConversationReceipt
-    model.workspace.ConversationFailure>
-) -> Vec<Effect> {
-    let .Some(p) = app.pending.clone() else { return [] }
-    if p.ticket != ticket || p.stage != PendingStage.Sending { return [] }
-    app.pending = .None
-    let effects = match move result {
-        .Ok(receipt) => app.accept(p, receipt)
-        .Err(failure) => app.refuse(p, failure)
+/// The server answered. A window that went elsewhere since has let go of it.
+fn App.sent(mut app: App, heard: model.sending.Heard) -> Vec<Effect> {
+    let outcome = app.sending.hear(heard) ?? return []
+    app.finish(outcome)
+}
+/// The owner can't post what the window handed over. It stays here.
+pub fn App.keep_back(mut app: App) -> Vec<Effect> { app.finish(.Refused(.Changed)) }
+
+priv fn App.finish(mut app: App, outcome: model.sending.Outcome) -> Vec<Effect> {
+    let p = std.mem.replace(mut app.pending, .None) ?? return []
+    let effects = match outcome {
+        .Taken(thread) => app.accept(p, thread)
+        .Refused(why) => app.refuse(p, why)
     }
     effects.push(.Changed)
     effects
 }
 
-priv fn App.accept(mut app: App, p: Pending, receipt: model.workspace.ConversationReceipt) -> Vec<Effect> {
-    let expected = p.request.thread
-    if receipt.thread.is_empty() || (expected is .Some(id) && id != receipt.thread) {
-        return app.refuse(p, .Changed)
-    }
-    if receipt.row is .Some(row) { app.replace_row(row) }
-    let cleared = p.draft is .Some(draft) && app.drafts.acknowledge(draft, expected)
+priv fn App.accept(mut app: App, p: Pending, thread: core.ThreadId) -> Vec<Effect> {
+    if thread.is_empty() || (p.thread is .Some(id) && id != thread) { return app.refuse(p, .Changed) }
+    let cleared = p.draft is .Some(draft) && app.drafts.acknowledge(draft, p.thread)
     app.project_window()
     if !cleared { return [] }
     let effects = keep(app.drafts.flush())
-    if p.navigation == app.navigation && !app.composing { effects.push(.Send(.Select(.Some(receipt.thread.clone())))) }
+    if p.navigation == app.navigation && !app.composing { effects.push(.Send(.Select(.Some(thread.clone())))) }
     effects
 }
 
-priv fn App.refuse(mut app: App, p: Pending, failure: model.workspace.ConversationFailure) -> Vec<Effect> {
+priv fn App.refuse(mut app: App, p: Pending, why: model.sending.Refusal) -> Vec<Effect> {
     if p.draft is .Some(draft) {
-        if failure == model.workspace.ConversationFailure.StaleTurn {
-            let _ = app.drafts.reject_stale(draft, p.request.thread)
-        }
-        if failure == model.workspace.ConversationFailure.Invalid { app.drafts.withdraw(draft, p.request.thread) }
+        if why == model.sending.Refusal.StaleTurn { let _ = app.drafts.reject_stale(draft, p.thread) }
+        if why == model.sending.Refusal.Invalid { app.drafts.withdraw(draft, p.thread) }
         app.project_window()
     }
     // An unconfirmed message has its own notice, with a retry.
     let unconfirmed = app.drafts.input(app.selected).request is .Some(_)
-    if failure != model.workspace.ConversationFailure.Unconfirmed || !unconfirmed {
-        app.notice = .Some(failure.notice())
-    }
+    if why != model.sending.Refusal.Unconfirmed || !unconfirmed { app.notice = .Some(notice_about(why)) }
     if p.draft is .Some(_) { keep(app.drafts.flush()) } else { [] }
+}
+
+fn notice_about(why: model.sending.Refusal) -> model.workspace.WindowNotice {
+    let (text, action): (str, Option<model.workspace.Recovery>) = match why {
+        .Invalid => ("Check the message length, access and branch before sending.", .None)
+        .StaleTurn => ("New messages arrived · Review the conversation before sending", .Some(.Refresh))
+        .Changed => ("The request changed · Refresh", .Some(.Refresh))
+        .Denied => ("Access denied · Check your account", .Some(.Setup))
+        .TrustRequired => ("Project changed · Add the folder again on New Thread", .None)
+        .Unsupported => ("This server needs an update · Review setup", .Some(.Setup))
+        .Conflict => ("The server state changed · Refresh", .Some(.Refresh))
+        .Unconfirmed => ("Couldn’t confirm the result · Refresh", .Some(.Refresh))
+    }
+    model.workspace.WindowNotice { text, action }
 }

@@ -22,17 +22,13 @@ pub fn App.bind(mut app: App, move drafts: model.drafts.WindowDrafts) {
     app.navigation += 1
     app.pending = .None
     app.decisions.let_go()
+    app.sending.let_go()
     app.notice = .None
     app.drafts = move drafts
 }
 
 fn App.row(app: App, id: core.ThreadId) -> Option<view model.workspace.ConversationRow> {
     if app.state.threads.find_index({ r => r.id == id }) is .Some(i) { app.state.threads.get_view(i) } else { .None }
-}
-fn App.replace_row(mut app: App, row: model.workspace.ConversationRow) {
-    app.state.threads.retain { r => r.id != row.id }
-    // The front is always there.
-    app.state.threads.insert(0, row.clone()) ?? ()
 }
 
 /// Rebuilds what the views read. IDs are the server's own, so a row, an open

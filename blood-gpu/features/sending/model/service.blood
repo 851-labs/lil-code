@@ -1,0 +1,35 @@
+/// Sending. Whoever runs the app provides a layer: `live.sending.Sending` for a server,
+/// `model.sending.samples.SendingMock` for the galleries and tests.
+namespace model.sending
+
+/// Whatever gives a ticket gets one answer for it. Nothing here waits. What the agent then says comes with its
+/// conversation.
+pub service Service {
+    /// The message is on the disk by now, so that it can go again after a crash. The same ID again is the same message.
+    fn send(message: Message) -> core.Ticket
+    /// Ends the turn that runs in this conversation.
+    fn stop(thread: core.ThreadId) -> core.Ticket
+    /// What happened since the last call.
+    fn take() -> Vec<Heard>
+}
+pub struct Heard { pub ticket: core.Ticket, pub outcome: Outcome }
+@derive(Eq) pub enum Outcome {
+    /// The conversation it is in. A new one gets its name from the server.
+    Taken(core.ThreadId)
+    Refused(Refusal)
+}
+@derive(Copy, Eq, Show) pub enum Refusal {
+    /// Refused before sending.
+    Invalid
+    /// The conversation has moved on since the person saw it.
+    StaleTurn
+    Changed
+    Denied
+    /// Another folder took the project's place.
+    TrustRequired
+    /// The server is too old for it.
+    Unsupported
+    Conflict
+    /// No answer. The server may have it.
+    Unconfirmed
+}

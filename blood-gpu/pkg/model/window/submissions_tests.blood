@@ -9,11 +9,32 @@ fn page(text: str) -> model.workspace.ConnectedState {
 fn typed(text: str) -> model.drafts.SavedWindow {
     model.drafts.SavedWindow { fresh: model.drafts.SavedDraft { text: text.clone() } }
 }
-priv fn sent(effects: Vec<Effect>) -> (Ticket, model.drafts.SavedDraft) {
-    for effect in effects {
-        if effect is .Request { ticket, request } && request.action is .Submit(draft) { return (ticket, draft.clone()) }
+/// The message that goes out, or an empty one.
+priv fn sent(effects: Vec<Effect>) -> model.sending.Message {
+    for effect in effects { if effect is .Post(.Send(message)) { return message.clone() } }
+    model.sending.Message { id: .new(""), text: "", to: .New(model.sending.Start {}) }
+}
+/// Posts it as the owner of a window does, to a workspace with the conversation "one". Returns the answer, for later.
+priv fn posted(
+    mut app: App, effects: Vec<Effect>, mut world: model.sending.samples.SendingWorld
+) -> model.sending.Heard fails { NotFound } {
+    let held = std.sync.Mutex.new(std.mem.replace(mut world, .new("new")))
+    let heard = provide { model.sending.samples.SendingMock(held) } {
+        for effect in effects { if effect is .Post(parcel) { app.sending.post(parcel) } }
+        model.sending.Service.take()
     }
-    (Ticket { number: 0 }, model.drafts.SavedDraft {})
+    world = std.sync.Mutex.into_inner(move held)
+    if heard.len() != 1 { fail NotFound {} }
+    heard[0].clone()
+}
+/// The same with the answer heard at once. Returns what the window then wants.
+priv fn answered(
+    mut app: App, effects: Vec<Effect>, refusal: Option<model.sending.Refusal>
+) -> Vec<Effect> fails { NotFound } {
+    let world = model.sending.samples.SendingWorld.new("new")
+    world.refusal = refusal
+    let heard = posted(mut app, effects, mut world)?
+    app.perform(.Sent(heard))
 }
 priv fn selections(effects: Vec<Effect>) -> Vec<str> {
     let ids: Vec<str> = []
@@ -29,17 +50,17 @@ priv fn writes(effects: Vec<Effect>) -> str {
             let request = if window.fresh.request is .Some(_) { "pending" } else { "cleared" }
             all.push(if flush { "$request flush" } else { request })
         }
-        if effect is .Request { .. } { all.push("sent") }
+        if effect is .Post(_) { all.push("sent") }
     }
     std.text.join(all, ", ")
 }
 
 test "a refused message comes back without a request" {
     let app = App.connect(page(""), model.drafts.WindowDrafts.new(typed("Review"), false))
-    let (ticket, draft) = sent(app.perform(.Send))
-    assert draft.text == "Review" && app.busy() && !app.can_send("Review")
+    let effects = app.perform(.Send)
+    assert sent(effects).text == "Review" && app.busy() && !app.can_send("Review")
     assert app.perform(.Send).is_empty()
-    let _ = app.perform(.Reply { ticket, result: .Err(.Invalid) })
+    let _ = answered(mut app, effects, .Some(.Invalid))?
     assert !app.busy() && app.selected is .None && app.drafts.value.fresh == typed("Review").fresh
     assert app.notice is .Some(n) && n.text.starts_with("Check the message length")
 }
@@ -51,10 +72,10 @@ test "a lit button sends, or says why not and sends the next time" {
     window.fresh.access = .ReadOnly
     let app = App.connect(state, model.drafts.WindowDrafts.new(window, false))
     assert app.draft().access == model.drafts.Access.None && app.can_send("Review")
-    assert !(app.perform(.Send).any { e => e is .Request { .. } })
+    assert !(app.perform(.Send).any { e => e is .Post(_) })
     assert app.notice is .Some(n) && n.text.starts_with("The access for this message changed")
-    let (_, draft) = sent(app.perform(.Send))
-    assert draft.text == "Review" && draft.access == model.drafts.Access.None && app.notice is .None
+    let message = sent(app.perform(.Send))
+    assert message.text == "Review" && message.access == model.drafts.Access.None && app.notice is .None
 }
 
 test "a stale reply keeps its text and asks for access again" {
@@ -66,9 +87,9 @@ test "a stale reply keeps its text and asks for access again" {
     let window = model.drafts.SavedWindow { selected: .Some(.new("one")) }
     window.threads.insert("one", model.drafts.SavedDraft { text: "Go on", access: .Ask })
     let app = App.connect(state, model.drafts.WindowDrafts.new(window, false))
-    let (ticket, draft) = sent(app.perform(.Send))
-    assert draft.request is .Some(r) && r.head_turn_id == Option.Some(core.TurnId.new("7")) && r.model == ""
-    let _ = app.perform(.Reply { ticket, result: .Err(.StaleTurn) })
+    let effects = app.perform(.Send)
+    assert sent(effects).to is .Reply { thread, head } && thread.text == "one" && head == .Some(.new("7"))
+    let _ = answered(mut app, effects, .Some(.StaleTurn))?
     assert app.draft().text == "Go on" && app.draft().access == model.drafts.Access.None
         && app.drafts.input(.Some(.new("one"))).request.is_none()
 }
@@ -140,10 +161,11 @@ test "a failed save sends nothing, and saving again doesn't retry" {
         recovery: .Some(.Retry), mode: .Open(.Nothing), initial_model: "Other", ..state
     })
     let _ = app.perform(.RetryPending)
-    let (ticket, again) = sent(app.perform(.Saved { ok: true }))
-    assert again == first
-    let done = app.perform(.Reply { ticket, result: .Ok(model.workspace.ConversationReceipt { thread: .new("one") }) })
-    assert writes(done) == "cleared flush" && selections(done) == ["one"]
+    let effects = app.perform(.Saved { ok: true })
+    assert app.drafts.value.fresh == first && sent(effects).id.text == "a1-request-1"
+        && sent(effects).to is .New(start) && start.model == "Original"
+    let done = answered(mut app, effects, .None)?
+    assert writes(done) == "cleared flush" && selections(done) == ["new-1"]
     assert app.drafts.value.fresh == model.drafts.SavedDraft {}
 }
 
@@ -164,12 +186,12 @@ test "a message typed over while an earlier save runs is on the disk before it i
     let request = saved_window(app.perform(.Saved { ok: true })).fresh
     assert request.text == "Message" && request.request is .Some(_) && app.busy()
     let after = app.perform(.Saved { ok: true })
-    let (ticket, draft) = sent(after)
-    assert draft == request
+    let id: Option<core.RequestId> = if request.request is .Some(r) { .Some(r.id.clone()) } else { .None }
+    assert sent(after).text == "Message" && id == .Some(sent(after).id)
     // What was typed since is saved next, and stays when the message arrives.
     assert saved_window(after).fresh.text == "Next"
     let _ = app.perform(.Saved { ok: true })
-    let _ = app.perform(.Reply { ticket, result: .Ok(model.workspace.ConversationReceipt { thread: .new("one") }) })
+    let _ = answered(mut app, after, .None)?
     assert !app.busy() && !app.drafts.busy() && app.drafts.value.fresh.text == "Next"
 }
 
@@ -184,47 +206,49 @@ test "only the save with the message decides whether it goes" {
         // The save before it fails or not. That says nothing about the message.
         assert saved_window(app.perform(.Saved { ok: !fails })).fresh.text == "Message"
         let after = app.perform(.Saved { ok: !fails })
-        assert app.busy() == !fails && sent(after).1.text == (if fails { "" } else { "Message" })
+        assert app.busy() == !fails && sent(after).text == (if fails { "" } else { "Message" })
         assert saved_window(after).fresh.text == "Next"
     }
 }
 
 test "a late receipt can't clear or move the next editor" {
     let app = App.connect(page(""), model.drafts.WindowDrafts.new(typed("Same text"), false))
-    let (old, _) = sent(app.perform(.Send))
+    let world = model.sending.samples.SendingWorld.new("new")
+    let late = posted(mut app, app.perform(.Send), mut world)?
     app.bind(model.drafts.WindowDrafts.new(typed("Same text"), false))
-    assert app.perform(.Reply {
-        ticket: old, result: .Ok(model.workspace.ConversationReceipt { thread: .new("retired") })
-    }).is_empty()
-    assert app.drafts.value.fresh == typed("Same text").fresh
-    let (ticket, _) = sent(app.perform(.Send))
-    assert selections(app.perform(.Reply {
-        ticket, result: .Ok(model.workspace.ConversationReceipt { thread: .new("new") })
-    })) == ["new"]
-    assert app.drafts.value.fresh.text == ""
+    assert app.perform(.Sent(late.clone())).is_empty() && app.drafts.value.fresh == typed("Same text").fresh
+    let heard = posted(mut app, app.perform(.Send), mut world)?
+    assert app.perform(.Sent(late)).is_empty() && app.busy()
+    assert selections(app.perform(.Sent(heard))).len() == 1 && app.drafts.value.fresh.text == ""
 }
 
 test "a receipt doesn't move someone who went elsewhere" {
     let state = page("")
     state.threads = [model.workspace.ConversationRow { id: .new("other"), title: "Other", model: "Test" }]
     let app = App.connect(state, model.drafts.WindowDrafts.new(typed("Draft"), false))
-    let (ticket, _) = sent(app.perform(.Send))
+    let effects = app.perform(.Send)
     assert selections(app.perform(.Choose(.Select(.new("other"))))) == ["other"]
-    assert selections(app.perform(.Reply {
-        ticket, result: .Ok(model.workspace.ConversationReceipt { thread: .new("new") })
-    })).is_empty()
+    assert selections(answered(mut app, effects, .None)?).is_empty()
 }
 
 test "an unconfirmed message keeps its request for a retry" {
     let app = App.connect(page(""), model.drafts.WindowDrafts.new(typed("Draft"), false))
-    let (ticket, draft) = sent(app.perform(.Send))
-    let _ = app.perform(.Reply { ticket, result: .Err(.Unconfirmed) })
+    let effects = app.perform(.Send)
+    let draft = app.drafts.value.fresh.clone()
+    let _ = answered(mut app, effects, .Some(.Unconfirmed))?
     assert app.drafts.value.fresh == draft && app.notice.is_none()
-    assert !(app.perform(.Send).any { e => e is .Request { .. } })
+    assert !(app.perform(.Send).any { e => e is .Post(_) })
     assert app.notice is .Some(n) && n.text.starts_with("The last attempt wasn't confirmed")
     app.state.recovery = .Some(.Retry)
-    let (_, again) = sent(app.perform(.RetryPending))
-    assert again == draft
+    assert sent(app.perform(.RetryPending)) == sent(effects)
+}
+
+test "a message that its owner can't post stays, and says so" {
+    let app = App.connect(page(""), model.drafts.WindowDrafts.new(typed("Draft"), false))
+    let _ = app.perform(.Send)
+    let _ = app.keep_back()
+    assert !app.busy() && app.draft().text == "Draft"
+        && app.notice is .Some(n) && n.text.starts_with("The request changed")
 }
 
 test "an answer goes only to the question on show" {
