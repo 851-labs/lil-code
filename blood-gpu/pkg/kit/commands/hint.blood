@@ -1,0 +1,43 @@
+/// What a window shows while it waits for the next key of a sequence.
+namespace kit.commands
+
+priv const HINT_W: f32 = 280.0
+priv const HINT_ROW: f32 = 24.0
+priv const HINT_ROWS: u64 = 8
+priv const HINT_PAD: f32 = kit.SPACE_S
+
+/// Draws the keys so far and the ways to go on, at the bottom of the window. Call it at the end of the root.
+pub fn Strokes.hint<Msg>(s: Strokes, mut v: ui.View<Msg>, key: str, map: Keymap, now: [str], p: kit.Palette) {
+    if !s.is_waiting() { return }
+    let next = s.next(map, now)
+    let more = next.len() > HINT_ROWS
+    let shown = if more { HINT_ROWS - 1 } else { next.len() }
+    let rows = shown + 1 + if more { 1u64 } else { 0u64 }
+    let (w, h) = (std.num.min(HINT_W, v.width() - HINT_PAD * 2.0), rows.to_f32() * HINT_ROW + HINT_PAD * 2.0)
+    let at = ui.Insets {
+        left: std.f32.round((v.width() - w) / 2.0), top: std.num.max(HINT_PAD, v.height() - h - kit.SPACE_L)
+        right: 0.0, bottom: 0.0
+    }
+    let look = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(if p.dark { 0x2D2D2D } else { 0xF3F3F3 }, 1.0)), border_w: 0.5
+        border: .Some(p.ink(if p.dark { 0.2 } else { 0.16 })), radius: p.m.radii.group, squircle: true
+        shadow_blur: 16.0, shadow_dy: 4.0, shadow_alpha: p.shadow(0.24), pad: ui.Insets.all(HINT_PAD)
+        blocks_input: false
+    })
+    v.col(key, ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false, pad: at }) }) { mut v =>
+        v.col("panel", ui.Box { w: .Fixed(w), h: .Fixed(h), style: look }) { mut v =>
+            line(mut v, "typed", s.label(), "then…", p)
+            for i in 0..shown { line(mut v, "$i", next[i].keys, next[i].title, p) }
+            if more { line(mut v, "more", "", "${next.len() - shown} more", p) }
+        }
+    }
+}
+
+priv fn line<Msg>(mut v: ui.View<Msg>, key: str, keys: str, title: str, p: kit.Palette) {
+    let ink = if keys.is_empty() { p.secondary } else { p.label }
+    let words = v.style(ui.Style { font: p.font(.Body), color: .Some(ink) })
+    v.row(key, ui.Box { h: .Fixed(HINT_ROW), gap: kit.SPACE_S, align: .Center }) { mut v =>
+        if !keys.is_empty() { kit.key_caps(mut v, "keys", keys, kit.KeyCaps { size: .Small }, p) }
+        v.text_box("title", title, .Fill, .Fixed(p.line(.Body)), words)
+    }
+}

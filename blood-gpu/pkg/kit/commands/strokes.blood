@@ -1,0 +1,99 @@
+/// Hears the keys of commands in a window, one after the other. After the first of a sequence every key belongs to it:
+/// one that doesn't go on ends it, and so does waiting for too long.
+namespace kit.commands
+
+@derive(Copy, Eq) pub enum StrokeMsg {
+    Press(kit.Chord)
+    /// A key that no sequence goes on with.
+    Other
+    /// The wait that began with this turn is over.
+    Late(u64)
+}
+
+/// A command to run. `nth` says which of its keys were pressed, for one such as "go to tab 1 to 9".
+@derive(Eq, Show) pub struct Run { pub command: str, pub nth: u64 }
+
+/// How long the next key can take.
+priv const WAIT_MS: i64 = 5000
+
+/// The keys of a sequence so far.
+pub struct Strokes {
+    priv typed: Vec<kit.Chord> = []
+    priv turn: u64 = 0
+    priv wait_ms: i64 = WAIT_MS
+}
+pub fn Strokes.new() -> Strokes { Strokes {} }
+/// With another limit. Keys that also begin a sequence run only when it is over, so an app with many of them wants
+/// a short one.
+pub fn Strokes.waiting(ms: i64) -> Strokes { Strokes { wait_ms: ms } }
+pub fn Strokes.is_waiting(s: Strokes) -> bool { !s.typed.is_empty() }
+/// Forgets the keys so far, for a window that loses the keyboard.
+pub fn Strokes.cancel(mut s: Strokes) {
+    s.typed.clear()
+    s.turn += 1
+}
+
+/// Binds the keys that count in the places `now`. Call it in every draw at the root of the window. Keys with Command
+/// come after what has the keyboard, so a field keeps those for text. The others come before it, as do sequences and
+/// keys that a person chose.
+pub fn Strokes.bind<Msg>(s: Strokes, mut v: ui.View<Msg>, map: Keymap, now: [str], send: |StrokeMsg| -> Msg) {
+    let waits = s.is_waiting()
+    let typed = s.typed.view_of()
+    for r in map.all() {
+        if !r.waits(typed, now) { continue }
+        let chord = r.keys.chords()[typed.len]
+        let early = waits || r.own || r.keys.is_sequence() || !chord.mods.cmd
+        for (key, mods) in chord.presses() {
+            if early { v.key_first(key, mods, send(.Press(chord))) } else { v.key(key, mods, send(.Press(chord))) }
+        }
+    }
+    if waits { v.any_key(send(.Other)) }
+}
+
+/// Answers the command to run. `now` are the same places as in `bind`.
+pub fn Strokes.on<Msg>(
+    mut s: Strokes, m: StrokeMsg, map: Keymap, now: [str], mut cmds: ui.Cmds<Msg>, send: |move StrokeMsg| -> Msg
+) -> Option<Run> {
+    match m {
+        .Press(chord) => {
+            s.typed.push(chord)
+            s.turn += 1
+            if map.goes_on(s.typed.view_of(), now) {
+                cmds.after(std.time.millis(s.wait_ms), send(.Late(s.turn)))
+                return .None
+            }
+        }
+        .Other => {
+            s.cancel()
+            return .None
+        }
+        .Late(turn) => if turn != s.turn || !s.is_waiting() { return .None }
+    }
+    let run = if map.meant(s.typed.view_of(), now) is .Some(i) {
+        let r = map.all()[i]
+        Option<Run>.Some { value: Run { command: r.command.clone(), nth: r.nth } }
+    } else { .None }
+    s.cancel()
+    run
+}
+
+/// The keys so far, such as "⌃B".
+fn Strokes.label(s: Strokes) -> str { kit.Keys.of(s.typed.view_of()).label() }
+
+/// A way to go on: the keys that are left, and what they do.
+@derive(Eq, Show) pub struct NextKeys { pub keys: str, pub title: str }
+
+/// The ways to go on from here, as `Strokes.hint` lists them.
+pub fn Strokes.next(s: Strokes, map: Keymap, now: [str]) -> Vec<NextKeys> {
+    let out: Vec<NextKeys> = []
+    if !s.is_waiting() { return out }
+    let typed = s.typed.view_of()
+    for r in map.all() {
+        if !r.waits(typed, now) { continue }
+        // Another rule may have the same keys and count more.
+        if map.meant(r.keys.chords(), now) is .Some(i) && map.all()[i].command != r.command { continue }
+        let keys = kit.Keys.of(r.keys.chords()[typed.len..]).label()
+        out.push(NextKeys { keys, title: r.title.clone() })
+    }
+    out
+}

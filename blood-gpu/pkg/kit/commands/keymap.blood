@@ -1,0 +1,210 @@
+/// Which keys run which command, and where: the usual ones, and those a person chose instead.
+namespace kit.commands
+
+/// Where a rule holds, see `Binding.place`.
+struct Place { all: Vec<str> = [], none: Vec<str> = [] }
+fn Place.of(text: str) -> Place {
+    let p = Place {}
+    for word in std.text.split_whitespace(text) {
+        if word.starts_with("!") { p.none.push(word[1..].clone()) } else { p.all.push(word.clone()) }
+    }
+    p
+}
+fn Place.holds(p: Place, now: [str]) -> bool {
+    p.all.all { word => has(now, word) } && !p.none.any { word => has(now, word) }
+}
+priv fn has(words: [str], word: str) -> bool {
+    for one in words { if one == word { return true } }
+    false
+}
+/// Whether every place of `other` is one of these too.
+priv fn Place.covers(p: Place, other: Place) -> bool {
+    p.all.all { word => has(other.all.view_of(), word) } && p.none.all { word => has(other.none.view_of(), word) }
+}
+
+struct Rule {
+    command: str
+    title: str
+    keys: kit.Keys
+    label: str
+    place: Place
+    /// Which of the keys of its command, from 0.
+    nth: u64
+    /// The person chose it.
+    own: bool = false
+    listed: bool = false
+}
+/// Of two rules for the same keys the higher one counts: the one for a closer place, then the person's own.
+fn Rule.weight(r: Rule) -> u64 {
+    r.place.all.len() * 4 + (if r.own { 2u64 } else { 0u64 }) + (if r.place.none.is_empty() { 0u64 } else { 1u64 })
+}
+
+/// The commands with their keys. Build it once, and again when commands come or go.
+pub struct Keymap {
+    /// In the order of the commands.
+    priv rules: Vec<Rule> = []
+    priv usual: Vec<Rule> = []
+    /// The titles by command, for those without keys too.
+    priv names: Vec<(str, str)> = []
+    priv chosen: Vec<Choice> = []
+}
+/// The keys that a person gave a command. None of them takes the usual ones away.
+priv struct Choice { command: str, keys: Vec<kit.Keys> }
+
+pub fn Keymap.new(all: [Command]) -> Keymap {
+    let map = Keymap {}
+    for c in all {
+        map.names.push((c.id.clone(), c.title.clone()))
+        for i in 0..c.usual.len() {
+            let b = c.usual[i]
+            map.usual.push(Rule {
+                command: c.id.clone(), title: c.title.clone(), keys: b.keys.clone(), label: b.keys.label()
+                place: Place.of(b.place), nth: i, listed: b.listed
+            })
+        }
+    }
+    map.build()
+    map
+}
+
+fn Keymap.all(m: Keymap) -> [Rule] { m.rules.view_of() }
+
+priv fn Keymap.build(mut m: Keymap) {
+    m.rules.clear()
+    for (id, title) in m.names {
+        if m.chosen.find({ c => c.command == id }) is .Some(choice) {
+            // They hold where the usual ones did.
+            let place = if m.usual.find({ r => r.command == id }) is .Some(r) { r.place.clone() } else { Place {} }
+            for i in 0..choice.keys.len() {
+                let keys = choice.keys[i].clone()
+                m.rules.push(Rule {
+                    command: id.clone(), title: title.clone(), label: keys.label(), keys: move keys
+                    place: place.clone(), nth: i, own: true
+                })
+            }
+        } else {
+            for r in m.usual { if r.command == id { m.rules.push(r.clone()) } }
+        }
+    }
+}
+
+/// Gives a command these keys and no others.
+pub fn Keymap.set(mut m: Keymap, command: str, move keys: Vec<kit.Keys>) {
+    m.chosen.retain({ c => c.command != command })
+    m.chosen.push(Choice { command: command.clone(), keys: move keys })
+    m.build()
+}
+/// Gives it the usual ones back.
+pub fn Keymap.reset(mut m: Keymap, command: str) {
+    m.chosen.retain({ c => c.command != command })
+    m.build()
+}
+pub fn Keymap.reset_all(mut m: Keymap) {
+    m.chosen.clear()
+    m.build()
+}
+pub fn Keymap.is_changed(m: Keymap, command: str) -> bool { m.chosen.any({ c => c.command == command }) }
+
+/// All its keys.
+pub fn Keymap.keys_of(m: Keymap, command: str) -> Vec<kit.Keys> {
+    [r.keys.clone() for r in m.rules if r.command == command]
+}
+/// The keys to show for it.
+pub fn Keymap.first(m: Keymap, command: str) -> Option<kit.Keys> {
+    for r in m.rules { if r.command == command { return .Some(r.keys.clone()) } }
+    .None
+}
+/// The same, written as "⌘K ⌘S", or nothing.
+pub fn Keymap.label(m: Keymap, command: str) -> str {
+    for r in m.rules { if r.command == command { return r.label.clone() } }
+    ""
+}
+/// A tooltip for a control that runs it: the control's name with the keys.
+pub fn Keymap.tip(m: Keymap, command: str, name: str) -> str { kit.tip_text(name, m.label(command)) }
+
+/// How keys get in the way of others.
+@derive(Copy, Eq, Show) pub enum Clash {
+    /// They are the same.
+    Same
+    /// They begin the others, so they only run once the wait for the next key is over.
+    Begins
+    /// The others begin them.
+    Follows
+}
+pub struct Conflict { pub command: str, pub title: str, pub keys: kit.Keys, pub clash: Clash }
+
+/// What else `keys` run, if `command` gets them. Commands for places that have nothing to do with each other can
+/// share keys.
+pub fn Keymap.conflicts(m: Keymap, command: str, keys: kit.Keys) -> Vec<Conflict> {
+    let place = Place {}
+    for r in m.usual {
+        if r.command == command {
+            place = r.place.clone()
+            break
+        }
+    }
+    let out: Vec<Conflict> = []
+    for r in m.rules {
+        if r.command == command || !(r.place.covers(place) || place.covers(r.place)) { continue }
+        let clash = if r.keys == keys { Clash.Same } else if r.keys.begins_with(keys.chords()) { Clash.Begins } else if
+            keys.begins_with(r.keys.chords()) { Clash.Follows } else { continue }
+        out.push(Conflict { command: r.command.clone(), title: r.title.clone(), keys: r.keys.clone(), clash })
+    }
+    out
+}
+
+/// What a person chose, a line for each command: "file.save = cmd+s or cmd+k s". Nothing after the sign is a
+/// command without keys.
+pub fn Keymap.save(m: Keymap) -> str {
+    let out = ""
+    for c in m.chosen {
+        let keys = std.text.join([k.text() for k in c.keys], " or ")
+        out.push(if keys.is_empty() { "${c.command} =\n" } else { "${c.command} = $keys\n" })
+    }
+    out
+}
+/// Takes what `save` wrote, in place of what was chosen before. Gives back the lines it can't use, with a command or
+/// keys that it doesn't know. Empty lines and those that start with "#" are for people.
+pub fn Keymap.load(mut m: Keymap, text: str) -> Vec<str> {
+    m.chosen.clear()
+    let wrong: Vec<str> = []
+    for line in text.split("\n") {
+        let words = line.trim()
+        if words.is_empty() || words.starts_with("#") { continue }
+        if m.read_choice(words) is .Some(choice) {
+            m.chosen.retain({ c => c.command != choice.command })
+            m.chosen.push(move choice)
+        } else { wrong.push(words.clone()) }
+    }
+    m.build()
+    wrong
+}
+priv fn Keymap.read_choice(m: Keymap, line: str) -> Option<Choice> {
+    let at = line.find("=") ?? 0
+    let command = line[..at].trim().clone()
+    if !m.names.any({ n => n.0 == command }) { return .None }
+    let keys: Vec<kit.Keys> = []
+    let rest = line[at + 1..].trim().clone()
+    if !rest.is_empty() { for one in rest.split(" or ") { keys.push(kit.Keys.parse(one)?) } }
+    .Some(Choice { command, keys })
+}
+
+/// The rule that `typed` completes here, if there is one.
+fn Keymap.meant(m: Keymap, typed: [kit.Chord], now: [str]) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0..m.rules.len() {
+        let r = m.rules[i]
+        if r.listed || r.keys.chords().len != typed.len || !r.keys.begins_with(typed) { continue }
+        if !r.place.holds(now) { continue }
+        if best is .Some(b) && m.rules[b].weight() >= r.weight() { continue }
+        best = .Some(i)
+    }
+    best
+}
+/// Whether some keys go on after `typed`.
+fn Keymap.goes_on(m: Keymap, typed: [kit.Chord], now: [str]) -> bool {
+    m.rules.any({ r => r.waits(typed, now) })
+}
+fn Rule.waits(r: Rule, typed: [kit.Chord], now: [str]) -> bool {
+    !r.listed && r.keys.chords().len > typed.len && r.keys.begins_with(typed) && r.place.holds(now)
+}
