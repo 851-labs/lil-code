@@ -64,7 +64,12 @@ priv fn size_note(i: model.browser.Item) -> str { if i.size is .Some(n) { size_w
 fn State.draw_picture(
     s: State, mut v: ui.View<Msg>, i: model.browser.Item, side: f32, look: file_pictures.Look
 ) {
-    file_pictures.draw(mut v, "icon", side, s.pictures, picture_of(i), look)
+    file_pictures.draw(mut v, "icon", side, s.pictures, picture_of(i), look_at(i, look))
+}
+/// How much of a file may be shown. A link whose original isn't there for the browser, and an alias, which can lead
+/// anywhere, never show what they lead to.
+fn look_at(i: model.browser.Item, wanted: file_pictures.Look) -> file_pictures.Look {
+    if i.kind is .Link(.Nothing) | .Alias { .Icon } else { wanted }
 }
 fn picture_of(i: model.browser.Item) -> file_pictures.File {
     let kind: file_pictures.Kind = match i.kind {
@@ -127,5 +132,17 @@ priv fn State.nothing(s: State) -> str {
         .Failed(why) => unseen_words(why, "“${s.title()}”")
         .Whole => if l.rows.order.is_empty() && s.spot is .Search(_) { "No Results" } else { "" }
         .Coming => ""
+    }
+}
+
+test "a link out of sight and an alias show no contents" {
+    let i = model.browser.Item { path: "/box/a.png", title: "a.png", kind: .File }
+    assert look_at(i, .Preview) is .Preview
+    let kinds: [(model.browser.Kind, bool); 4] = [
+        (.Link(.Nothing), false), (.Alias, false), (.Link(.File), true), (.Folder, true)
+    ]
+    for (kind, shows) in kinds {
+        let one = model.browser.Item { kind, ..i.clone() }
+        assert (look_at(one, .Thumbnail) is .Thumbnail) == shows
     }
 }

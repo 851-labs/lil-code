@@ -61,7 +61,9 @@ priv fn State.lifted(s: State, path: str, from: ui.Rect) -> model.outside.Lifted
         }
     }
     let look: file_pictures.Look = if s.look is .List | .Columns { .Icon } else { .Thumbnail }
-    let picture = if s.item(path) is .Some(i) { file_pictures.number(side, s.pictures, picture_of(i), look) } else { 0 }
+    let picture = if s.item(path) is .Some(i) {
+        file_pictures.number(side, s.pictures, picture_of(i), look_at(i, look))
+    } else { 0 }
     let at = model.outside.Frame { x: from.x + x, y: from.y + y, w: side, h: side }
     model.outside.Lifted { path: path.clone(), at, picture }
 }

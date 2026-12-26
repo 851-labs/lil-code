@@ -6,10 +6,14 @@ namespace client.browser
 /// Opens it, or closes the one that is open.
 fn State.toggle_look(mut s: State) needs { model.outside.QuickLook } {
     if s.looks is .Some(_) { return s.end_look() }
-    let paths = s.chosen()
+    let paths = s.lookable()
     if paths.is_empty() { return }
     s.looks = .Some(model.outside.QuickLook.show(shown(paths), 0))
     s.looked = move paths
+}
+/// The chosen files that may show what is in them.
+priv fn State.lookable(s: State) -> Vec<str> {
+    [path.clone() for path in s.chosen() if s.item(path) is .Some(i) && look_at(i, .Preview) is .Preview]
 }
 fn State.end_look(mut s: State) needs { model.outside.QuickLook } {
     if std.mem.replace(mut s.looks, .None) is .Some(ticket) { model.outside.QuickLook.close(ticket) }
@@ -20,7 +24,7 @@ priv fn shown(paths: Vec<str>) -> Vec<model.outside.Shown> {
 /// Something else may be chosen now. An open Quick Look shows that, and keeps what it has if there is nothing.
 fn State.follow_choice(mut s: State) needs { model.outside.QuickLook } {
     let .Some(ticket) = s.looks else { return }
-    let paths = s.chosen()
+    let paths = s.lookable()
     if paths.is_empty() || paths == s.looked { return }
     model.outside.QuickLook.turn(ticket, shown(paths), 0)
     s.looked = move paths

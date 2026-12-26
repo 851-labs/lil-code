@@ -324,7 +324,7 @@ const INFO_INDENT: f32 = kit.SPACE_S * 2.0 + 22.0
 
 priv fn Info.draw_head(i: Info, it: model.browser.Item, w: f32, p: kit.Palette, mut v: ui.View<InfoMsg>) {
     v.row("head", ui.Box { gap: kit.SPACE_S, align: .Center, pad: ui.Insets.all(kit.SPACE_XS) }) { mut v =>
-        file_pictures.draw(mut v, "icon", INFO_ICON, i.pictures, picture_file(it), .Icon)
+        file_pictures.draw(mut v, "icon", INFO_ICON, i.pictures, picture_of(it), .Icon)
         v.col("words", ui.Box { gap: kit.SPACE_XXS }) { mut v =>
             let strong = p.weight(.Body, ui.FACE_BOLD)
             let quiet = v.style(ui.Style { font: p.font(.Subheadline), color: .Some(p.secondary) })
@@ -366,14 +366,8 @@ priv fn Info.draw_comment(i: Info, w: f32, p: kit.Palette, mut v: ui.View<InfoMs
 priv fn Info.draw_preview_of(i: Info, it: model.browser.Item, w: f32, p: kit.Palette, mut v: ui.View<InfoMsg>) {
     let side = std.num.min(w, INFO_PICTURE)
     v.row("middle", ui.Box { justify: .Center }) { mut v =>
-        file_pictures.draw(mut v, "picture", side, i.pictures, picture_file(it), .Preview)
+        file_pictures.draw(mut v, "picture", side, i.pictures, picture_of(it), look_at(it, .Preview))
     }
-}
-priv fn picture_file(it: model.browser.Item) -> file_pictures.File {
-    let kind: file_pictures.Kind = match it.kind {
-        .Folder | .Volume => .Folder, .Package => .Package, .File | .Link(_) | .Alias => .File
-    }
-    file_pictures.File { path: it.path.clone(), kind, stamp: it.stamp }
 }
 
 /// Each in a line with its color.
