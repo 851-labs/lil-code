@@ -173,7 +173,8 @@ pub fn Desk.bind(
     let free = [w.clone() for w in loaded.windows if !taken.contains(.Some(w.id.clone()))]
     let value = d.windows[i].restore(free, loaded.session)
     let errands: Vec<Errand> = []
-    if next.carried is .Some(carried) {
+    // An account that is chosen again leads back to the same drafts, which have the message.
+    if next.carried is .Some(carried) && carried.from != loaded.scope {
         let displaced = value.adopt(carried.draft.clone())
         errands.push(.Save { ticket: d.ticket(), scope: loaded.scope.clone(), window: value.clone() })
         if displaced is .Some(old) {
