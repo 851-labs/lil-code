@@ -2,10 +2,6 @@
 /// See docs/TOOLS.md for --light, --dark, --shot and --script.
 namespace git
 
-shareable extern service Bell { fn wake() = "git_ring" }
-/// The task that runs git rings here.
-layer Ringing: worker.Wake needs { Bell } { fn ring() { Bell.wake() } }
-
 priv const USAGE: str = """
 Usage: git
 
@@ -62,7 +58,7 @@ pub fn main() -> u8 {
             }
             let (line, way) = git.repository.live.line()
             let held = std.sync.Mutex.new(git.repository.live.GitLink.new(line))
-            provide { std.tasks.PoolTasks, Bell, Ringing, disk.Calls } {
+            provide { std.tasks.PoolTasks, bell.Mac, bell.Ringing, disk.Calls } {
                 scope {
                     let work = fork { git.repository.live.serve(way, fence, setup) }
                     // The change that git is at goes on to its end without us.

@@ -78,7 +78,7 @@ KINDS = {
     "apps/file-explorer/drags": "screens", "apps/file-explorer/pictures": "screens", "pkg/block": "screens",
     "pkg/brand": "screens",
     "pkg/interface_icons": "screens", "pkg/kit": "screens", "pkg/tree_icons": "screens", "pkg/ui": "screens",
-    "apps/chat/connection": "live", "apps/chat/desk": "live", "pkg/disk": "live", "pkg/private_files": "live",
+    "apps/chat/connection": "live", "apps/chat/desk": "live", "pkg/bell": "live", "pkg/disk": "live", "pkg/private_files": "live",
     "pkg/settings/files": "live", "pkg/worker": "live",
 }
 MAY_USE = {"model": {"model"}, "screens": {"model", "screens"}, "live": {"model", "live"}}

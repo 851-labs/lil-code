@@ -1,4 +1,4 @@
-/// Miso Git: a window on a repository, with Lazygit's panels and keys. `ffi` wakes it from the task that runs git.
+/// Miso Git: a window on a repository, with Lazygit's panels and keys.
 Package {
     name: "git"
     entry: "git.main"
@@ -8,10 +8,9 @@ Package {
         Dep { name: "replay", allow_ffi: true }, Dep { name: "git.repository" }, Dep { name: "git.repository.screens", allow_ffi: true }
         Dep { name: "git.repository.live", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler] }
         Dep { name: "disk", allow_ffi: true, caps: [.Env, .Fs] }, Dep { name: "worker", caps: [.Clock] }
+        Dep { name: "bell", allow_ffi: true, caps: [.Clock] }
         Dep { name: "trial", allow_ffi: true, caps: [.Env, .Fs] }
     ]
-    ffi: Ffi {
-        symbols: ["git_*"]
-        macos: Link { c_sources: ["bell.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit"] }
-    }
+    // For `std.os.Libc`, which `./b drive` listens with. There is no C here.
+    ffi: Ffi {}
 }

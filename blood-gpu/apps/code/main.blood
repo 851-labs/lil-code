@@ -14,10 +14,6 @@ A small code editor. Without a folder it asks for one.
 --light, --dark, --theme, --hud, --shot and --script are explained in docs/TOOLS.md.
 """
 
-shareable extern service Bell { fn wake() = "code_bell_ring" }
-/// The task that works on the disk rings here.
-layer Ringing: worker.Wake needs { Bell } { fn ring() { Bell.wake() } }
-
 pub fn main() -> u8 {
     provide {
         std.sys.Host, ui.WindowHost, ui.ProbeHost, ui.PrivateBoard, replay.drive.Socket, std.os.Libc, std.Unsafe
@@ -82,7 +78,7 @@ pub fn main() -> u8 {
             ui.app.Runner.headless<WinId, Msg>(s.tools.unseen.scale)
         } else { ui.app.Runner.new<WinId, Msg>() }
         let unseen = s.tools.unseen.on
-        provide { std.tasks.PoolTasks, Bell, Ringing, code.project.live.Disk, disk.Calls } {
+        provide { std.tasks.PoolTasks, bell.Mac, bell.Ringing, code.project.live.Disk, disk.Calls } {
             scope {
                 let work = fork {
                     if unseen { code.project.live.serve_unseen(way, data) } else { code.project.live.serve(way, data) }

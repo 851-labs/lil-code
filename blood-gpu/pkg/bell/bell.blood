@@ -1,0 +1,6 @@
+/// How the workers of an app wake its window. `main` provides both.
+namespace bell
+
+pub shareable extern service Mac { fn ring() = "bell_ring" }
+/// Rings from any thread. However often that is, the window takes one turn for it and looks for all answers then.
+pub layer Ringing: worker.Wake needs { Mac } { fn ring() { Mac.ring() } }

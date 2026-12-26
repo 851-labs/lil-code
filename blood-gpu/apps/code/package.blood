@@ -1,4 +1,4 @@
-/// Miso Code, a small code editor. `ffi` wakes the window from the task that works on the disk.
+/// Miso Code, a small code editor.
 Package {
     name: "code"
     entry: "code.main"
@@ -12,10 +12,9 @@ Package {
         Dep { name: "code.definitions.live", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler] }
         Dep { name: "settings.files", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler] }
         Dep { name: "worker", caps: [.Clock] }
+        Dep { name: "bell", allow_ffi: true, caps: [.Clock] }
     ]
     test_deps: [Dep { name: "verify", source: .Blood }]
-    ffi: Ffi {
-        symbols: ["code_bell_*"]
-        macos: Link { c_sources: ["bell.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit"] }
-    }
+    // For `std.os.Libc`, which `./b drive` listens with. There is no C here.
+    ffi: Ffi {}
 }

@@ -17,10 +17,6 @@ and the second holds the Trash. ./b drive box makes both. It refuses all others.
 const HOME: str = "/Home/sam"
 priv const TODAY: i64 = 1_798_286_400
 
-shareable extern service Bell { fn wake() = "file_explorer_ring" }
-/// The tasks that work on the disk ring here.
-layer Ringing: worker.Wake needs { Bell } { fn ring() { Bell.wake() } }
-
 pub fn main() -> u8 {
     provide {
         std.sys.Host, ui.WindowHost, ui.ProbeHost, ui.PrivateBoard, replay.drive.Socket, std.os.Libc
@@ -73,8 +69,8 @@ pub fn main() -> u8 {
             let held = std.sync.Mutex.new(file_explorer.browser.live.FilesLink.new(line))
             let (views_line, views_way) = file_explorer.views.live.line()
             provide {
-                std.tasks.PoolTasks, Bell, Ringing, file_explorer.browser.live.Mac, file_explorer.browser.live.Hands,
-                file_explorer.browser.live.Shovel
+                std.tasks.PoolTasks, bell.Mac, bell.Ringing, file_explorer.browser.live.Mac,
+                file_explorer.browser.live.Hands, file_explorer.browser.live.Shovel
                 disk.Calls
             } {
                 scope {

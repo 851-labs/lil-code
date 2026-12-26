@@ -4,7 +4,7 @@
 
 static atomic_bool g_rung;
 
-void file_explorer_ring(void) {
+void bell_ring(void) {
     if (atomic_exchange(&g_rung, true)) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         atomic_store(&g_rung, false);

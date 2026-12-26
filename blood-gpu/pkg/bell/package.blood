@@ -1,0 +1,11 @@
+/// Wakes the window of an app from the workers that it runs. `ffi` posts an event to the app's loop. The clock is only
+/// for `worker`, which has the service.
+Package {
+    name: "bell"
+    caps: [.Clock]
+    deps: [Dep { name: "worker", caps: [.Clock] }]
+    ffi: Ffi {
+        symbols: ["bell_*"]
+        macos: Link { c_sources: ["bell.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit"] }
+    }
+}
