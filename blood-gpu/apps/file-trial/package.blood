@@ -1,0 +1,10 @@
+/// Does what a list says with the files of a throwaway folder, for scripts/crash_trials.py.
+Package {
+    name: "file_trial"
+    entry: "file_trial.main"
+    deps: [
+        Dep { name: "model.browser" }, Dep { name: "core" }, Dep { name: "disk", allow_ffi: true, caps: [.Env, .Fs] }
+        Dep { name: "live.browser", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}

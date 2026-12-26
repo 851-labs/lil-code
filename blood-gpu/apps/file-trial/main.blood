@@ -1,0 +1,100 @@
+/// The jobs of the File Explorer without a window, so that scripts/crash_trials.py can end them at any moment. It works
+/// only inside the folders that it is given, and the live layer refuses the home of whoever runs it.
+///
+///     file_trial HOME DATA DISK LIST
+///
+/// Each line of the list is a choice for all questions, a work, and what it is about, with tabs between them. An empty
+/// list only starts the layer, which cleans up after the last one.
+namespace file_trial
+
+shareable service Bell { fn wait() }
+/// The tasks ring here, and `main` waits for it.
+layer Doorbell: connection.link.Wake, Bell {
+    let rung: std.sync.Semaphore = std.sync.Semaphore.new(0)
+    fn ring() { rung.release(1) }
+    fn wait() { let _ = rung.acquire_timeout(1, std.time.seconds(5)) }
+}
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, Doorbell, live.browser.Mac, live.browser.Hands, live.browser.Shovel
+        disk.Calls
+    } {
+        let args = std.os.args()
+        if args.len() != 4 {
+            std.sys.Stdio.eprintln("Usage: file_trial HOME DATA DISK LIST")
+            return 2
+        }
+        let list = std.sys.Fs.read_text(args[3]) ?? {
+            std.sys.Stdio.eprintln("file_trial: no list")
+            return 2
+        }
+        let (line, way) = live.browser.line()
+        let held = std.sync.Mutex.new(live.browser.FilesLink.new(line))
+        let is_done = scope {
+            let work = fork { live.browser.serve_unseen(way, .around(args[0], args[1], [args[2].clone()])) }
+            defer std.tasks.Task.cancel(move work)
+            provide { live.browser.MacJobs(held), live.browser.MacNews(held) } { do_all(list.lines()) }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        if is_done { 0 } else { 1 }
+    }
+}
+/// False if one of them had no answer.
+priv fn do_all(lines: Vec<str>) -> bool needs {
+    model.browser.Jobs, model.browser.News, Bell, std.sys.Stdio
+} {
+    let done: Vec<core.Ticket> = []
+    // The first answer comes after the cleaning.
+    let all: Vec<str> = ["skip\ttrash"]
+    all.append_cloned(lines)
+    for line in all {
+        let words = line.split("\t")
+        if words.len() < 2 { continue }
+        let job = model.browser.Jobs.begin(work_of(words[1], words.slice(2, words.len()), done))
+        let o = finish(job, choice_of(words[0])) ?? return false
+        done.push(job)
+        for t in o.troubles { std.sys.Stdio.eprintln("${words[1]} ${t.why}") }
+    }
+    true
+}
+priv fn finish(job: core.Ticket, choice: model.browser.Choice) -> Option<model.browser.Outcome> needs {
+    model.browser.Jobs, model.browser.News, Bell
+} {
+    let quiet: u64 = 0
+    while quiet < 12 {
+        let news = model.browser.News.take()
+        if news.is_empty() {
+            Bell.wait()
+            quiet += 1
+        } else { quiet = 0 }
+        for h in news {
+            if h.ticket != .Some(job) { continue }
+            if h.event is .Finished(o) { return .Some(o.clone()) }
+            if h.event is .Asks(_) { model.browser.Jobs.settle(job, choice, true) }
+        }
+    }
+    .None
+}
+priv fn choice_of(word: str) -> model.browser.Choice {
+    match word { "replace" => .Replace, "both" => .KeepBoth, "merge" => .Merge, _ => .Skip }
+}
+/// `rest` is paths, after the folder that they go into if the work has one.
+priv fn work_of(word: str, rest: Vec<str>, done: Vec<core.Ticket>) -> model.browser.Work {
+    if rest.is_empty() { return .Trash([]) }
+    let first = rest[0].clone()
+    let items = rest.slice(1, rest.len())
+    match word {
+        "copy" => .Copy { items, into: first }
+        "move" => .Move { items, into: first }
+        "duplicate" => .Duplicate(rest.clone())
+        "alias" => .Alias { items, into: first }
+        "compress" => .Compress(rest.clone())
+        "folder" => .NewFolder { into: first, name: "new", holding: items }
+        "rename" => .Rename([(rest[i * 2].clone(), rest[i * 2 + 1].clone()) for i in 0..rest.len() / 2])
+        "tag" => .Tag([(path.clone(), [model.browser.Tag { name: "Red", color: .Red }]) for path in rest])
+        "undo" => .Undo(done[std.num.min(std.num.parse_u64(first) ?? 0, done.len() - 1)])
+        _ => .Trash(rest.clone())
+    }
+}
