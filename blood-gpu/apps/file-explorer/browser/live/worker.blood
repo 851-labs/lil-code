@@ -3,6 +3,8 @@
 namespace file_explorer.browser.live
 
 priv const JOBS_AT_ONCE: u64 = 4
+/// As many as a person can ask for while a very large folder is sorted.
+priv const WISHES_AT_ONCE: u64 = 64
 
 /// The folders that a worker stays in: a home, the app's own folder, and each disk that is named. A link, "..", or a
 /// disk that is mounted there without being named doesn't lead out. There is no worker without a fence, and for now
@@ -65,13 +67,14 @@ fn serve_with(way: std.sync.Channel<worker.Far<Asked, file_explorer.browser.Hear
     if origins is .Err(why) { far.post(unreadable(std.path.join(data, ORIGINS), why)) }
     let looks = Looks {
         favorites: if favorites is .Ok(.Some(all)) { all.clone() } else { first }
-        origins: if origins is .Ok(all) { all.clone() } else { [] }
         inside: fence.folders()
     }
     let (process, times): (u32, [u64; 2]) = (std.sys.Process.pid(), [0u64; 2])
     Mac.began(process.to_u64(), mut times)
     let s = Shop { files, data: data.clone(), process, turn: times[1] }
-    let memory = std.sync.Mutex.new(Memory { looks: move looks, works: Works {} })
+    let memory = std.sync.Mutex.new(Memory {
+        origins: Origins { all: if origins is .Ok(all) { all.clone() } else { [] } }
+    })
     let notes = std.sync.Mutex.new(Unfinished {})
     let m = Common { memory, notes }
     for t in s.clean() { far.post(unreadable(t.path, t.why)) }
@@ -82,18 +85,24 @@ fn serve_with(way: std.sync.Channel<worker.Far<Asked, file_explorer.browser.Hear
         }
     }
     let jobs = std.sync.Channel.unbounded<Job>()
+    let wishes = std.sync.Channel.new<Wish>(WISHES_AT_ONCE)
+    let started = std.sync.Channel.new<Looks>(1)
+    // There is room for it: it is the only one.
+    let _ = started.try_send(move looks)
     scope {
-        let telling = fork { tell_news(s, m, voices) }
+        let telling = fork { tell_news(s, m, started, wishes, voices) }
         let working = fork {
             std.tasks.par_for([n for n in 0..JOBS_AT_ONCE]) { _ => do_jobs(s, m, jobs, voices) }
         }
-        while far.next() is .Some(asked) { for h in move s.ask(m, asked, jobs) { far.post(move h) } }
+        while far.next() is .Some(asked) { for h in move s.ask(m, asked, jobs, wishes) { far.post(move h) } }
         Mac.stop(s.files)
         std.sync.Channel.close(jobs)
         std.tasks.Task.join_ok(move working)
         std.tasks.Task.join_ok(move telling)
     }
     std.sync.Channel.release(move jobs)
+    std.sync.Channel.release(move wishes)
+    std.sync.Channel.release(move started)
     std.sync.Channel.close_drain(move voices) { move v => worker.Voice.end<file_explorer.browser.Heard>(move v) }
     Mac.free(s.files)
     let _ = std.sync.Mutex.into_inner(move memory)
@@ -131,16 +140,23 @@ priv fn refuse(
     }
     worker.Far.hang_up<Asked, file_explorer.browser.Heard>(move far)
 }
+/// The looks come through `started`, and nobody else has them after that.
 priv fn tell_news(
-    s: Shop, m: Common, voices: std.sync.Channel<worker.Voice<file_explorer.browser.Heard>>
+    s: Shop, m: Common, started: std.sync.Channel<Looks>, wishes: std.sync.Channel<Wish>
+    voices: std.sync.Channel<worker.Voice<file_explorer.browser.Heard>>
 ) needs { Mac, Person, worker.Wake } {
     let voice = voices.recv() ?? return
+    let looks = started.recv() ?? Looks {}
     while next_news(s.files) is .Some(n) {
+        // First, as `n` can be the answer to one of them.
+        let all: Vec<Wish> = []
+        while move wishes.try_recv() is .Ok(w) { all.push(move w) }
+        for h in move looks.grant(s.files, all) { voice.post(move h) }
         if n.kind == .Copied {
             if s.copied(m, n) is .Some(h) { voice.post(h.clone()) }
             continue
         }
-        for h in move m.memory.with({ mut a => a.looks.hear(n, s.files) }) { voice.post(move h) }
+        for h in move looks.hear(n, s.files, m) { voice.post(move h) }
     }
     worker.Voice.end<file_explorer.browser.Heard>(move voice)
 }
@@ -155,48 +171,41 @@ priv fn do_jobs(
     worker.Voice.end<file_explorer.browser.Heard>(move voice)
 }
 
+/// Waits for room if there is none. That is soon: whoever takes them out waits for nobody.
+priv fn Shop.wish(s: Shop, wishes: std.sync.Channel<Wish>, move w: Wish) needs { Mac } {
+    let _ = wishes.send(move w)
+    Mac.nudge(s.files)
+}
 /// Passes a question on. What is known already comes back at once.
 priv fn Shop.ask(
-    s: Shop, m: Common, asked: Asked, jobs: std.sync.Channel<Job>
+    s: Shop, m: Common, asked: Asked, jobs: std.sync.Channel<Job>, wishes: std.sync.Channel<Wish>
 ) -> Vec<file_explorer.browser.Heard> needs { std.sys.Fs, Mac, Person } {
     let (ticket, n) = (asked.ticket, asked.ticket.number)
     match asked.ask {
         .Look { at, order } => {
             let trashes = if at is .Trash { Person.trashes(s.files) } else { [] }
-            return m.memory.with { mut a => a.looks.look(s.files, ticket, at, order, trashes) }
+            s.wish(wishes, .Look { ticket, at: at.clone(), order, trashes })
         }
-        .Arrange { look, order } => return m.memory.with { mut a => a.looks.arrange(look, order) }
-        .Leave(look) => {
-            m.memory.with { mut a => a.looks.leave(look) }
-            Mac.leave(s.files, look.number)
-        }
+        .Arrange { look, order } => s.wish(wishes, .Arrange { look, order })
+        .Leave(look) => s.wish(wishes, .Leave(look))
         .Resolve { path, from } => Mac.resolve(s.files, n, full_path(path, from))
         .Details(path) => Mac.details(s.files, n, path)
         .Measure(path) => {
-            m.memory.with { mut a => a.looks.measured.push((ticket, path.clone())) }
+            s.wish(wishes, .Measure { ticket, path: path.clone() })
             Mac.measure(s.files, n, path)
         }
         .Apps(path) => Mac.apps(s.files, n, path)
         .Places => {
             Mac.volumes(s.files, Person.disks_in())
-            let has_cloud = sees_cloud(s.files)
-            return m.memory.with { mut a =>
-                a.looks.has_cloud = has_cloud
-                a.looks.wants_places = true
-                [a.looks.places()]
-            }
+            s.wish(wishes, .Places { has_cloud: sees_cloud(s.files) })
         }
         .Favor(folders) => {
             let done = try {
                 s.has_data()?
                 save_favorites(s.data, folders)?
             }
-            let out: Vec<file_explorer.browser.Heard> = m.memory.with { mut a =>
-                a.looks.favorites = folders.clone()
-                if a.looks.wants_places { [a.looks.places()] } else { [] }
-            }
-            if done is .Err(why) { out.push(unreadable(std.path.join(s.data, PLACES), why)) }
-            return out
+            s.wish(wishes, .Favor(folders.clone()))
+            if done is .Err(why) { return [unreadable(std.path.join(s.data, PLACES), why)] }
         }
         .Begin(work) => let_run(jobs, Job.new(ticket, .Work(work.clone())))
         .EmptyTrash => let_run(jobs, Job.new(ticket, .EmptyTrash))
@@ -210,7 +219,7 @@ priv fn Shop.ask(
             if !Person.open(s.files, n, "${std.text.join(paths, "\0")}\0", app ?? "") { return [heard(ticket, .Opened)] }
         }
         .Eject(path) => {
-            m.memory.with { mut a => a.looks.ejecting.push((ticket, path.clone())) }
+            s.wish(wishes, .Eject { ticket, path: path.clone() })
             Mac.eject(s.files, n, path)
         }
     }

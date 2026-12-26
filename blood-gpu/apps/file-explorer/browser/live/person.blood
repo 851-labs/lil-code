@@ -29,6 +29,7 @@ pub layer MacPerson(place: str): Person needs { Mac, Index } {
         Mac.open(files, ticket, paths, app)
         true
     }
+    fn clock() -> file_explorer.browser.Clock { clock() }
 }
 
 /// The question in Spotlight's own words, or "" if there is none.

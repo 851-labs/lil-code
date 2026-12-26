@@ -19,6 +19,7 @@ enum {
     NEWS_COPIED = 10,  // bytes and items of a job so far
     NEWS_DONE = 11,    // opened or ejected
     NEWS_APPS = 12,    // path and title of each, with a 0 after both; `extra` is 1 if the first is the usual one
+    NEWS_ASKED = 13,   // nothing in it: whoever waits has something else to look at
 };
 // How many numbers an item has: kind, flags, size, size on the disk, four dates, disk, file, stamp, and the lengths of
 // path, title, type, words, tags and target.

@@ -279,7 +279,7 @@ fn Shop.step(s: Shop, m: Common, mut j: Job, step: Step) needs {
         }
         .PutBack(path) => {
             let it = item_at(s.files, s.itself(path)?)?
-            let known = m.memory.with { a => a.looks.origin_of(it.path, it.id.file) }
+            let known = m.memory.with { a => origin_in(a.origins.all, it.path, it.id.file) }
             // Another app with the same folder can have put it there.
             let to = known ?? origin_in(
                 saved_origins(s.data)?, it.path, it.id.file
@@ -563,8 +563,8 @@ priv fn Shop.trash(s: Shop, m: Common, mut j: Job, path: str, id: file_explorer.
     j.backs.push(.Moved { from: path.clone(), to: place.clone(), id: it.id })
     m.memory.with { mut a =>
         let origin = Origin { place: place.clone(), file: it.id.file, from: path.clone() }
-        a.looks.origins.push(origin.clone())
-        a.looks.new_origins.push(origin)
+        a.origins.all.push(origin.clone())
+        a.origins.fresh.push(origin)
     }
 }
 /// What was replaced gets its place back, because nothing came there.
@@ -671,7 +671,10 @@ priv fn Shop.rename(s: Shop, m: Common, mut j: Job, names: Vec<Name>) needs {
             let code = s.move_to(only(ways[i].id ?? continue), ways[i].from, ways[i].to)
             if code == 0 { continue }
             // Whoever took the old name meanwhile keeps it. Then the file is under its new one, which is no secret.
-            for back in 0..i { let _ = s.move_to(disk.Only {}, ways[i - 1 - back].to, ways[i - 1 - back].from) }
+            for back in 0..i {
+                let way = ways[i - 1 - back].clone()
+                let _ = s.move_to(only(way.id ?? continue), way.to, way.from)
+            }
             j.trouble(names[i].from, fault_of(code))
             return
         }

@@ -384,6 +384,10 @@ void files_stop(uint64_t handle) {
         [f->rest unlock];
     }
 }
+// Whoever waits for news wakes up.
+void files_nudge(uint64_t handle) {
+    @autoreleasepool { [files_of(handle) post:[MisoNews kind:NEWS_ASKED ticket:0]]; }
+}
 // What still runs has its own hold on it.
 void files_free(uint64_t handle) {
     @autoreleasepool { CFBridgingRelease((void *)(uintptr_t)handle); }

@@ -11,6 +11,7 @@ pub shareable extern service Mac {
     fn is_stopped(files: u64, ticket: u64) -> bool = "files_is_stopped"
     fn wait(files: u64, mut head: [u64]) -> bool = "files_wait"
     fn take(files: u64, mut numbers: [u64], mut text: [u8]) -> bool = "files_take"
+    fn nudge(files: u64) = "files_nudge"
     fn stop(files: u64) = "files_stop"
     fn free(files: u64) = "files_free"
 
@@ -73,6 +74,8 @@ pub shareable service Person {
     /// Looks for files. They come as a folder's do.
     fn find(files: u64, ticket: u64, at: file_explorer.browser.Spot)
     fn open(files: u64, ticket: u64, paths: str, app: str) -> bool
+    /// Where they are, for "Today" and the like.
+    fn clock() -> file_explorer.browser.Clock
 }
 /// A home in a folder, without anything of the person who runs it. Nothing is opened.
 pub layer BoxPerson(place: str, trash: str): Person needs { Mac } {
@@ -89,6 +92,7 @@ pub layer BoxPerson(place: str, trash: str): Person needs { Mac } {
         }
     }
     fn open(_files: u64, _ticket: u64, _paths: str, _app: str) -> bool { false }
+    fn clock() -> file_explorer.browser.Clock { clock() }
 }
 priv const FIND_NAME: u64 = 0
 priv const FIND_TAG: u64 = 1

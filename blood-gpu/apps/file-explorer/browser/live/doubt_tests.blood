@@ -10,7 +10,7 @@ test "names that change places survive a crash" {
         assert sh(home, "printf one > a; printf two > b") == ""
         let files = camp.fence().files()
         let files_of = [("$home/$name", item_at(files, "$home/$name")?.id) for name in ["a", "b"]]
-        let memory = std.sync.Mutex.new(Memory { looks: Looks {}, works: Works {} })
+        let memory = std.sync.Mutex.new(Memory {})
         let notes = std.sync.Mutex.new(Unfinished {})
         let m = Common { memory, notes }
         // What a rename does until the power goes, just before anything has its new name.
@@ -343,7 +343,7 @@ priv fn after_away(fs: str) -> str needs {
     let files = camp.fence().files()
     let _ = sh(home, "printf one > far/a; : > far/b; : > far/c")
     let files_of = [("$home/far/$name", item_at(files, "$home/far/$name")?.id) for name in ["a", "b", "c"]]
-    let memory = std.sync.Mutex.new(Memory { looks: Looks {}, works: Works {} })
+    let memory = std.sync.Mutex.new(Memory {})
     let notes = std.sync.Mutex.new(Unfinished {})
     let m = Common { memory, notes }
     let dead = Shop { files, data: camp.data.clone(), process: 99_999_999 }
@@ -468,4 +468,47 @@ test "an original on another disk that changed right after its copy stays, on Ex
 }
 test "an original on another disk that changed right after its copy stays, on FAT32" {
     provide { std.sys.Host, Mac, Hands, Shovel } { assert changed_after("FAT32")? == "FAT32 0 " }
+}
+
+test "of several files all are renamed, or none" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "echo a > a; echo b > b") == ""
+        // No disk takes this name, which only the rename finds out.
+        let long = "x".repeat(300)
+        let done = tries(camp, [.Rename([("$home/a", "c"), ("$home/b", long)])], .Stop, "")
+        assert done[0].troubles.len() == 1 && sh(home, "ls; cat a b") == "a\nb\na\nb\n"
+    }
+}
+test "a folder with the Trash in it can't go there" {
+    provide { std.sys.Host, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir -p deep/trash; echo a > deep/a") == ""
+        let trash = "$home/deep/trash"
+        let done = provide { BoxPerson(home, trash), disk.BoxTrash(trash) } {
+            with_shop(camp) { s, m =>
+                let j = Job.new(.new(1), .EmptyTrash)
+                try { s.step(m, mut j, .Trash("$home/deep"))? }
+            }
+        }
+        assert done == .Err(.NoPermission) && sh(home, "ls deep") == "a\ntrash\n"
+    }
+}
+test "a side bar that can't be read isn't replaced" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        save_favorites(camp.data, ["/a", "/b"])?
+        assert sh(camp.data, "chmod 0 $PLACES") == ""
+        let done = try save_favorites(camp.data, ["/c"])
+        assert sh(camp.data, "chmod 600 $PLACES") == ""
+        assert done is .Err(_) && saved_favorites(camp.data)? == .Some(["/a", "/b"])
+    }
 }

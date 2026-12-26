@@ -105,3 +105,62 @@ test "after changes that got lost a folder is read again" {
         assert first is .Some(n) && n.kind is .Listed && again == [true, true, true]
     }
 }
+
+/// Sorting asks for the time first. Here it waits there, so that a sort takes as long as the test likes.
+priv shareable service Gate {
+    fn pass()
+    /// Waits until somebody is there.
+    fn meet() -> bool
+    fn open()
+    /// Whether nobody opened it in time.
+    fn is_stuck() -> bool
+}
+priv layer Barrier: Gate {
+    let came: std.sync.Semaphore = std.sync.Semaphore.new(0)
+    let opened: std.sync.Semaphore = std.sync.Semaphore.new(0)
+    let stuck: std.sync.Mutex<bool> = std.sync.Mutex.new(false)
+    fn pass() {
+        came.release(1)
+        if !opened.acquire_timeout(1, std.time.seconds(10)) { stuck.with { mut s => s = true } }
+    }
+    fn meet() -> bool { came.acquire_timeout(1, std.time.seconds(10)) }
+    fn open() { opened.release(1_000) }
+    fn is_stuck() -> bool { stuck.with { s => s } }
+}
+priv layer SlowSort: Person needs { Person, Gate } {
+    fn clock() -> file_explorer.browser.Clock {
+        Gate.pass()
+        Person.clock()
+    }
+    ..
+}
+test "files are renamed while a folder is being sorted" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell, Mac, Hands, Shovel, disk.Calls, Barrier } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        assert sh(camp.home, "mkdir many; echo a > many/a; echo b > b") == ""
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(FilesLink.new(line))
+        let trash = "${camp.data}/trash"
+        let done = scope {
+            let work = fork {
+                provide { BoxPerson(camp.home, trash), disk.BoxTrash(trash) } {
+                    provide { SlowSort } { serve_with(way, camp.fence()) }
+                }
+            }
+            defer std.tasks.Task.cancel(move work)
+            provide { MacFolders(held), MacJobs(held), MacNews(held) } {
+                let _ = file_explorer.browser.Folders.look(.Folder("${camp.home}/many"), file_explorer.browser.Order {})
+                let sorts = Gate.meet()
+                let o = does(.Rename([("${camp.home}/b", "c")]), .Stop)
+                let out = (sorts, o.troubles.len(), is_there("${camp.home}/c"), Gate.is_stuck())
+                Gate.open()
+                out
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        assert done == (true, 0, true, false)
+    }
+}

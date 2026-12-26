@@ -104,7 +104,7 @@ struct Works {
     tallies: Vec<(core.Ticket, Tally)> = []
     parts: u64 = 0
 }
-struct Memory { looks: Looks, works: Works }
+struct Memory { origins: Origins = Origins {}, works: Works = Works {} }
 /// What the workers share. Whoever has `memory` doesn't touch a disk: everybody else waits, also for a folder on
 /// another one. `notes` is for taking turns while the file in the app's own folder is written, which has to have all
 /// of it: one job at a time waits for that, and nobody who only looks.
@@ -242,16 +242,16 @@ fn Shop.copied(s: Shop, m: Common, n: News) -> Option<file_explorer.browser.Hear
 }
 /// What can't be written down now is tried again with the next job, and said once.
 priv fn Shop.save_origins(s: Shop, m: Common, mut j: Job) needs { std.sys.Fs, Mac } {
-    let new = m.memory.with({ mut a => std.mem.replace(mut a.looks.new_origins, []) })
+    let new = m.memory.with({ mut a => std.mem.replace(mut a.origins.fresh, []) })
     if new.is_empty() { return }
     let done = try {
         s.has_data()?
         save_origins(s.data, new)?
     }
     let is_news = m.memory.with { mut a =>
-        let was_told = a.looks.lacks_origins
-        a.looks.lacks_origins = done is .Err(_)
-        if done is .Err(_) { a.looks.new_origins.append_cloned(new) }
+        let was_told = a.origins.is_lacking
+        a.origins.is_lacking = done is .Err(_)
+        if done is .Err(_) { a.origins.fresh.append_cloned(new) }
         !was_told
     }
     if done is .Err(why) && is_news { j.trouble(std.path.join(s.data, ORIGINS), why) }

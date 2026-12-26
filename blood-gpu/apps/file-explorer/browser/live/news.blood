@@ -4,7 +4,7 @@ namespace file_explorer.browser.live
 /// The numbers of `files.h`.
 /// In the order of the numbers in `files.h`, which start with 1.
 @derive(Copy, Eq, std.Variants) enum Kind {
-    Listed, Changed, Went, Failed, Found, Details, Measured, Volumes, Room, Copied, Done, Apps
+    Listed, Changed, Went, Failed, Found, Details, Measured, Volumes, Room, Copied, Done, Apps, Asked
 }
 struct News { kind: Kind, ticket: core.Ticket, extra: u64, numbers: Vec<u64>, text: Vec<u8> }
 

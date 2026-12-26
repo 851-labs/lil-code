@@ -10,18 +10,13 @@ struct Look {
     /// What came so far when a folder is read once more.
     again: Vec<file_explorer.browser.Item> = []
 }
+/// Only the task that tells the news has them, so sorting a large folder holds up nobody who works with files.
 struct Looks {
     all: Vec<Look> = []
     /// Nothing until the disks were counted.
     volumes: Option<Vec<Volume>> = .None
     favorites: Vec<str> = []
     wants_places: bool = false
-    /// Where things in the Trash were.
-    origins: Vec<Origin> = []
-    /// Those that aren't in the file yet.
-    new_origins: Vec<Origin> = []
-    /// That was said.
-    lacks_origins: bool = false
     /// The folders of the fence, as they were named and as they are. Whether a favorite is in one shows in its path:
     /// a look at a server that is away would take long. Opening it is what is checked.
     inside: Vec<str> = []
@@ -30,6 +25,14 @@ struct Looks {
     /// What the disk's answer doesn't say again.
     measured: Vec<(core.Ticket, str)> = []
     ejecting: Vec<(core.Ticket, str)> = []
+}
+/// Where things in the Trash were. The jobs add to them.
+struct Origins {
+    all: Vec<Origin> = []
+    /// Those that aren't in the file yet.
+    fresh: Vec<Origin> = []
+    /// That was said.
+    is_lacking: bool = false
 }
 /// `place` is its path in the Trash. After the Trash was emptied another file can have that, so `file` has to fit too.
 @derive(Eq, std.Json) struct Origin { place: str, file: u64, from: str }
@@ -41,8 +44,51 @@ fn failed(ticket: core.Ticket, path: str, why: file_explorer.browser.Fault) -> f
     heard(ticket, .Failed { path: path.clone(), why })
 }
 
+/// What the task that takes the questions wants of the looks.
+enum Wish {
+    Look { ticket: core.Ticket, at: file_explorer.browser.Spot, order: file_explorer.browser.Order, trashes: Vec<str> }
+    Arrange { look: core.Ticket, order: file_explorer.browser.Order }
+    Leave(core.Ticket)
+    /// The disk is asked right after that, so what it is about is known before the answer.
+    Measure { ticket: core.Ticket, path: str }
+    Eject { ticket: core.Ticket, path: str }
+    Places { has_cloud: bool }
+    Favor(Vec<str>)
+}
+fn Looks.grant(mut l: Looks, files: u64, wishes: Vec<Wish>) -> Vec<file_explorer.browser.Heard> needs { Mac, Person } {
+    let out: Vec<file_explorer.browser.Heard> = []
+    for i in 0..wishes.len() {
+        match wishes[i] {
+            .Look { ticket, at, order, trashes } => out.append_move(l.look(files, ticket, at, order, trashes))
+            .Arrange { look, order } => {
+                // Only the last order counts, however long the one before took.
+                let later = wishes[i + 1..wishes.len()]
+                let is_old = later.any({ w => w is .Arrange { look: other, .. } && other == look })
+                if !is_old { out.append_move(l.arrange(look, order)) }
+            }
+            // Here, so that it comes after the look has begun.
+            .Leave(look) => {
+                l.leave(look)
+                Mac.leave(files, look.number)
+            }
+            .Measure { ticket, path } => l.measured.push((ticket, path.clone()))
+            .Eject { ticket, path } => l.ejecting.push((ticket, path.clone()))
+            .Places { has_cloud } => {
+                l.has_cloud = has_cloud
+                l.wants_places = true
+                out.push(l.places())
+            }
+            .Favor(folders) => {
+                l.favorites = folders.clone()
+                if l.wants_places { out.push(l.places()) }
+            }
+        }
+    }
+    out
+}
+
 /// Begins a look. What is known already comes back at once. `trashes` are its folders, if that is what is looked at.
-fn Looks.look(
+priv fn Looks.look(
     mut l: Looks, files: u64, ticket: core.Ticket, at: file_explorer.browser.Spot, order: file_explorer.browser.Order
     trashes: Vec<str>
 ) -> Vec<file_explorer.browser.Heard> needs { Mac, Person } {
@@ -71,24 +117,26 @@ fn Looks.look(
         }
     }
 }
-fn Looks.arrange(
+priv fn Looks.arrange(
     mut l: Looks, ticket: core.Ticket, order: file_explorer.browser.Order
-) -> Vec<file_explorer.browser.Heard> needs { Mac } {
+) -> Vec<file_explorer.browser.Heard> needs { Mac, Person } {
     let .Some(i) = l.find(ticket) else { return [] }
     l.all[i].order = order
-    let rows = order.arrange(l.all[i].listing.items, clock())
+    let rows = order.arrange(l.all[i].listing.items, Person.clock())
     l.all[i].listing.rows = rows.clone()
     [heard(ticket, .Arranged(rows))]
 }
-fn Looks.leave(mut l: Looks, ticket: core.Ticket) { l.all.retain({ look => look.listing.ticket != ticket }) }
+priv fn Looks.leave(mut l: Looks, ticket: core.Ticket) { l.all.retain({ look => look.listing.ticket != ticket }) }
 priv fn Looks.find(l: Looks, ticket: core.Ticket) -> Option<u64> {
     l.all.find_index({ look => look.listing.ticket == ticket })
 }
 
 /// What the browsers hear of a piece of news. Nothing for one that nobody waits for any more.
-fn Looks.hear(mut l: Looks, n: News, files: u64) -> Vec<file_explorer.browser.Heard> needs { Mac, Person } {
+fn Looks.hear(
+    mut l: Looks, n: News, files: u64, m: Common
+) -> Vec<file_explorer.browser.Heard> needs { Mac, Person } {
     match n.kind {
-        .Listed | .Changed | .Went | .Room | .Failed => l.hear_look(n, files)
+        .Listed | .Changed | .Went | .Room | .Failed => l.hear_look(n, files, m)
         .Found => [heard(n.ticket, .Found(items_of(n.numbers, n.text, 1).0[0].clone()))]
         .Details => [heard(n.ticket, .Details(details_of(n)))]
         .Measured => {
@@ -108,11 +156,13 @@ fn Looks.hear(mut l: Looks, n: News, files: u64) -> Vec<file_explorer.browser.He
             Mac.volumes(files, Person.disks_in())
             [heard(n.ticket, .Ejected)]
         }
-        // `Shop.copied` has it.
-        .Copied => []
+        // `Shop.copied` and `Looks.grant` have them.
+        .Copied | .Asked => []
     }
 }
-priv fn Looks.hear_look(mut l: Looks, n: News, files: u64) -> Vec<file_explorer.browser.Heard> needs { Mac } {
+priv fn Looks.hear_look(
+    mut l: Looks, n: News, files: u64, m: Common
+) -> Vec<file_explorer.browser.Heard> needs { Mac, Person } {
     let .Some(i) = l.find(n.ticket) else {
         if n.kind != .Failed { return [] }
         let path = take_path(mut l.measured, n.ticket) ?? take_path(mut l.ejecting, n.ticket) ?? ""
@@ -122,13 +172,13 @@ priv fn Looks.hear_look(mut l: Looks, n: News, files: u64) -> Vec<file_explorer.
     match n.kind {
         .Listed => {
             let (items, _, _) = items_of(n.numbers, n.text, count)
-            l.add_origins(mut items, l.all[i].at)
+            if l.all[i].at is .Trash { m.add_origins(mut items) }
             let is_last = n.extra & 1 != 0
             (if n.extra & 2 == 0 { l.all[i].take(items, is_last) } else { l.all[i].take_again(items, is_last) }) ?? []
         }
         .Changed => {
             let (items, gone, _) = items_of(n.numbers, n.text, count)
-            l.add_origins(mut items, l.all[i].at)
+            if l.all[i].at is .Trash { m.add_origins(mut items) }
             l.all[i].change(gone, items) ?? []
         }
         .Went => {
@@ -145,15 +195,11 @@ priv fn Looks.hear_look(mut l: Looks, n: News, files: u64) -> Vec<file_explorer.
             Mac.leave(files, n.ticket.number)
             [failed(n.ticket, path, fault_of(n.extra.to_i32()))]
         }
-        .Found | .Details | .Measured | .Apps | .Volumes | .Done | .Copied => []
+        .Found | .Details | .Measured | .Apps | .Volumes | .Done | .Copied | .Asked => []
     }
 }
-priv fn Looks.add_origins(l: Looks, mut items: Vec<file_explorer.browser.Item>, at: file_explorer.browser.Spot) {
-    if !(at is .Trash) { return }
-    for i in mut items { i.origin = l.origin_of(i.path, i.id.file) }
-}
-fn Looks.origin_of(l: Looks, place: str, file: u64) -> Option<str> {
-    origin_in(l.origins, place, file)
+priv fn Common.add_origins(m: Common, mut items: Vec<file_explorer.browser.Item>) {
+    m.memory.with { a => for i in mut items { i.origin = origin_in(a.origins.all, i.path, i.id.file) } }
 }
 fn origin_in(all: Vec<Origin>, place: str, file: u64) -> Option<str> {
     for o in all { if o.place == place && o.file == file { return .Some(o.from.clone()) } }
@@ -169,19 +215,19 @@ priv fn take_path(mut all: Vec<(core.Ticket, str)>, ticket: core.Ticket) -> Opti
 
 priv fn Look.take(
     mut l: Look, items: Vec<file_explorer.browser.Item>, is_last: bool
-) -> Option<Vec<file_explorer.browser.Heard>> needs { Mac } {
+) -> Option<Vec<file_explorer.browser.Heard>> needs { Person } {
     l.held.append_cloned(items)
     if !is_last && l.held.len() < std.num.max(file_explorer.browser.PIECE, l.listing.items.len()) { return .None }
     let news = std.mem.replace(mut l.held, [])
     for i in news { l.listing.put(i) }
     if is_last { l.listing.stage = .Whole }
-    l.listing.rows = l.order.arrange(l.listing.items, clock())
+    l.listing.rows = l.order.arrange(l.listing.items, Person.clock())
     .Some([heard(l.listing.ticket, .Listed { items: news, whole: is_last, rows: l.listing.rows.clone() })])
 }
 /// The folder was read once more: what is different is news.
 priv fn Look.take_again(
     mut l: Look, items: Vec<file_explorer.browser.Item>, is_last: bool
-) -> Option<Vec<file_explorer.browser.Heard>> needs { Mac } {
+) -> Option<Vec<file_explorer.browser.Heard>> needs { Person } {
     l.again.append_cloned(items)
     if !is_last { return .None }
     let all = std.mem.replace(mut l.again, [])
@@ -192,7 +238,7 @@ priv fn Look.take_again(
 /// Nothing if it is all known already.
 priv fn Look.change(
     mut l: Look, gone: Vec<str>, now: Vec<file_explorer.browser.Item>
-) -> Option<Vec<file_explorer.browser.Heard>> needs { Mac } {
+) -> Option<Vec<file_explorer.browser.Heard>> needs { Person } {
     let lost = [path.clone() for path in gone if l.listing.find(path) is .Some(_)]
     let other = [
         i.clone() for i in now if match l.listing.find(i.path) { .Some(at) => l.listing.items[at] != i, .None => true }
@@ -200,12 +246,12 @@ priv fn Look.change(
     if lost.is_empty() && other.is_empty() { return .None }
     for path in lost { l.listing.drop(path) }
     for i in other { l.listing.put(i) }
-    l.listing.rows = l.order.arrange(l.listing.items, clock())
+    l.listing.rows = l.order.arrange(l.listing.items, Person.clock())
     .Some([heard(l.listing.ticket, .Changed { gone: lost, now: other, rows: l.listing.rows.clone() })])
 }
 
 /// The disks are listed as a folder would be.
-priv fn Looks.tell_disks(mut l: Looks) -> Vec<file_explorer.browser.Heard> needs { Mac } {
+priv fn Looks.tell_disks(mut l: Looks) -> Vec<file_explorer.browser.Heard> needs { Mac, Person } {
     let .Some(volumes) = l.volumes else { return [] }
     let items = [v.item.clone() for v in volumes]
     let out: Vec<file_explorer.browser.Heard> = []
