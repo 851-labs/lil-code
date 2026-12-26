@@ -25,6 +25,7 @@ fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
     if s.review.on {
         s.review.plan(o.names)
         s.look = .Light
+        if s.tools.folder.is_empty() { s.tools.folder = REVIEW_FOLDER.clone() }
         return ""
     }
     if !o.names.is_empty() {

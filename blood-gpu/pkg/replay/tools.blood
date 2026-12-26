@@ -9,6 +9,8 @@ const LONGEST_SETTLE: u64 = 3000 * MS
 pub const LONGEST_BENCH_MS: u64 = 14000
 /// How often the HUD draws itself while frames arrive.
 const HUD_EVERY: u64 = 200 * MS
+/// Where pictures go when nobody says.
+const SHOTS: str = "build/shots"
 /// How long the bench watches an idle window.
 const IDLE: u64 = 1500 * MS
 /// Long sleeps are fine: every event and every frame of a motion wakes the loop.
@@ -34,8 +36,8 @@ pub struct Tools {
     /// A script is running.
     running: bool = false
     steps: Vec<replay.script.Step> = []
-    /// Where pictures go.
-    folder: str = "build/shots"
+    /// Where pictures go, from `--out`. Empty until somebody says.
+    pub folder: str = ""
     next: u64 = 0
     started: u64 = 0
     finger: Option<(f32, f32)> = .None
@@ -146,8 +148,9 @@ priv fn shoot(mut k: Tools, host: u64, name: str)
     let from = ui.ProbeHost.clock()
     // The frame that was just presented needs a moment to reach the screen.
     std.sys.Clock.sleep(std.time.millis(34))
-    let path = "${k.folder}/$name.png"
-    if (try std.sys.Fs.make_dir_all(k.folder)) is .Err(_) { say("replay: could not make the folder ${k.folder}") }
+    let folder = if k.folder.is_empty() { SHOTS } else { k.folder }
+    let path = "$folder/$name.png"
+    if (try std.sys.Fs.make_dir_all(folder)) is .Err(_) { say("replay: could not make the folder $folder") }
     let c = std.sys.command("/usr/sbin/screencapture")
     c.args = ["-x", "-o", "-l", "${ui.ProbeHost.window_number(host)}", path.clone()]
     // macOS updates a window that others cover only when somebody looks at it. The first capture gets

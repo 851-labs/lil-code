@@ -1,0 +1,15 @@
+/// The options of Pixelbook alone.
+namespace pixelbook
+
+test "--review puts its pictures in the folder that --out names, and otherwise in one of its own" {
+    provide { std.sys.Host } {
+        for (args, folder) in [
+            (["--review", "buttons"], REVIEW_FOLDER), (["--review", "buttons", "--out", "build/mine"], "build/mine")
+            (["--out", "build/mine", "--review", "buttons"], "build/mine")
+        ] {
+            let s = State.open("transcript")
+            assert configure(mut s, args) == ""
+            assert s.tools.folder == folder && s.review.on && !s.review.poses.is_empty()
+        }
+    }
+}

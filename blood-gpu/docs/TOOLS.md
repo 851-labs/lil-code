@@ -27,7 +27,7 @@ A story or a section can follow without `--page`.
 | `--list` | print the stories or sections |
 | `--slow`, `--calm` | slow motion, and Reduce Motion for this window |
 | `--bench` | replay a script, print a report, then quit |
-| `--review [story ...]` | Pixelbook: capture stories in `build/pixelbook-review/` |
+| `--review [story ...]` | Pixelbook: capture stories, in `build/pixelbook-review/` without `--out` |
 | `--probe` | Miso UI: glass between marks, for `scripts/pane-motion.swift` |
 | `-AppleShowScrollBars Always` | scrollers that always show, as with a mouse |
 
