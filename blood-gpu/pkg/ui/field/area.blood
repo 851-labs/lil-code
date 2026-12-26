@@ -10,7 +10,11 @@ namespace ui
 struct AreaPast { text: str, anchor: u64, head: u64 }
 
 /// What a press selects while the pointer moves.
-@derive(Eq, Show, Copy) pub enum AreaGrip { None, Letter, Word, Paragraph }
+@derive(Eq, Show, Copy) pub enum AreaGrip {
+    None, Letter, Word, Paragraph
+    /// The press is on the selection. Moved or held it drags the text, and let go it places the caret.
+    Lift
+}
 
 pub struct TextArea {
     pub text: str = ""
@@ -33,6 +37,9 @@ pub struct TextArea {
     from_hi: u64 = 0u64
     px: f32 = 0.0
     py: f32 = 0.0
+    /// What a press on the selection would drag, and which press it is.
+    lift: Option<AreaLift> = .None
+    presses: u64 = 0u64
     /// Where dragged text is held over the editor.
     drop: Option<AreaDrop> = .None
     view_h: f32 = 0.0
@@ -48,11 +55,17 @@ pub struct TextArea {
 /// The pointer of a drag, in points from the top left of the editor.
 @derive(Copy) struct AreaDrop { x: f32, y: f32 }
 
+/// The selection as the node `id` shows it, line by line.
+struct AreaLift { id: ui.Id, lines: Vec<ui.Rect> }
+
 /// How many steps can be undone.
 pub const AREA_UNDO: u64 = 80u64
 const AUTOSCROLL_MS: i64 = 16i64
 /// So near the top or bottom, dragged text scrolls the editor.
 const DROP_EDGE: f32 = 20.0
+/// A pointer that moves this far on the selection drags it, or one that stays for so long.
+const LIFT_FROM: f32 = 4.0
+const LIFT_MS: i64 = 300i64
 
 pub struct AreaLook {
     pub font: ui.Font = ui.Font {}
@@ -88,6 +101,10 @@ pub enum AreaAct {
     OpenLine
     Press { grip: AreaGrip, lo: u64, hi: u64, anchor: u64, head: u64, up: bool, x: f32, y: f32, view_h: f32, most: f32 }
     Drag { x: f32, y: f32 }
+    /// A press on the selection.
+    Hold { x: f32, y: f32, id: ui.Id, lines: Vec<ui.Rect> }
+    /// Press `n` moved or was held long enough.
+    Lift { n: u64 }
     Settle { anchor: u64, head: u64, up: bool }
     Scroll
     Submit
@@ -97,8 +114,8 @@ pub enum AreaAct {
     AutoScroll
     DropOver { x: f32, y: f32, view_h: f32, most: f32 }
     DropAway
-    /// Text was dropped at byte `at` of the editor `id`.
-    Drop { text: str, at: u64, id: ui.Id }
+    /// Text was dropped at byte `at` of the editor `id`. It `moves` there if it is the selection.
+    Drop { text: str, at: u64, id: ui.Id, moves: bool, x: f32, y: f32 }
     /// Opens the context menu on this selection.
     Menu { anchor: u64, head: u64 }
 }
@@ -244,7 +261,7 @@ priv fn TextArea.travel(mut a: TextArea, mut from: Vec<AreaPast>, mut to: Vec<Ar
 priv fn TextArea.past_edge(a: TextArea) -> f32 {
     let (y, edge) = match a.drop {
         .Some(d) => (d.y, std.num.min<f32>(DROP_EDGE, a.view_h / 4.0))
-        .None => if a.grip is .None { return 0.0 } else { (a.py, 0.0f32) }
+        .None => if a.grip is .None || a.grip is .Lift { return 0.0 } else { (a.py, 0.0f32) }
     }
     if y < edge { y - edge } else if y > a.view_h - edge { y - a.view_h + edge } else { 0.0 }
 }
@@ -254,7 +271,7 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
     if m.scroll >= 0.0 { a.scroll = m.scroll }
     // Anything but the pointer and the clock ends a press that is still held, with what it selected:
     // its offsets are of the text before the change.
-    if !(a.grip is .None) && !(m.act is .Drag { .. } || m.act is .AutoScroll || m.act is .DropOver { .. } || m.act is .DropAway || m.act is .Scroll || m.act is .HideBar { .. } || m.act is .Focus || m.act is .Settle { .. }) {
+    if !(a.grip is .None) && !(m.act is .Drag { .. } || m.act is .AutoScroll || m.act is .DropOver { .. } || m.act is .Lift { .. } || m.act is .DropAway || m.act is .Scroll || m.act is .HideBar { .. } || m.act is .Focus || m.act is .Settle { .. }) {
         a.grip = .None
         if m.held is .Some(s) { a.anchor = fit(a.text, s.anchor); a.head = fit(a.text, s.head); a.up = s.up }
     }
@@ -288,7 +305,7 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             return .Nothing
         }
         .DropAway => { a.drop = .None; return .Nothing }
-        .Drop { text, at, id } => {
+        .Drop { text, at, id, moves, x, y } => {
             a.drop = .None
             // The bytes were counted with the unfinished text in place, which stays where it is.
             a.take_marked()
@@ -296,8 +313,18 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             let clean = area_clean(text)
             if clean.len == 0u64 { return .Nothing }
             let at = fit(a.text, at)
+            let (lo, hi) = (a.lo(), a.hi())
+            if moves && at >= lo && at <= hi {
+                // It never went anywhere, so this was a slow click.
+                if (x - a.px).abs() < LIFT_FROM && (y - a.py).abs() < LIFT_FROM { a.anchor = at; a.head = at; a.wake() }
+                return .Nothing
+            }
             a.run = .None
             a.remember(.None)
+            if moves {
+                a.put(lo, hi, "")
+                if at >= hi { at -= hi - lo }
+            }
             a.put(at, at, clean)
             // What was dropped stays selected, as in the Mac's text view.
             a.anchor = at
@@ -337,6 +364,24 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             a.run = .None
             a.wake()
             return if had { .Edited } else { .Nothing }
+        }
+        .Hold { x, y, id, lines } => {
+            a.focused = true
+            a.grip = .Lift
+            a.lift = .Some(AreaLift { id, lines: move lines })
+            a.px = x
+            a.py = y
+            a.reveal = false
+            a.presses += 1u64
+            cmds.after(std.time.millis(LIFT_MS), AreaMsg { act: .Lift { n: a.presses } })
+            return .Nothing
+        }
+        .Lift { n } => {
+            if !(a.grip is .Lift) || n != a.presses { return .Nothing }
+            a.grip = .None
+            let .Some(lift) = std.mem.replace(mut a.lift, .None) else { return .Nothing }
+            cmds.drag_text(cut(a.text, a.lo(), a.hi()), lift.id, lift.lines)
+            return .Nothing
         }
         .Settle { anchor, head, up } => {
             a.grip = .None
@@ -674,7 +719,7 @@ priv fn pressed_in(flow: TextFlow, x: f32, y: f32, lo: u64, hi: u64) -> bool {
 
 /// The selection as drawn: while the pointer is held, it follows the pointer.
 priv fn TextArea.live(a: TextArea, flow: TextFlow, b: [u8], scroll: f32) -> (u64, u64, bool) {
-    if a.grip is .None { return (a.anchor, a.head, a.up) }
+    if a.grip is .None || a.grip is .Lift { return (a.anchor, a.head, a.up) }
     let y = std.num.min<f32>(std.num.max<f32>(a.py, -1.0), a.view_h + 1.0) + scroll
     let spot = flow.hit(a.px, y)
     if a.grip is .Letter { return (a.anchor, spot.at, spot.up) }
@@ -701,7 +746,12 @@ pub fn TextArea.offset(a: TextArea, flow: TextFlow, view_h: f32) -> f32 {
 
 /// Fills `lo..hi` on every line it touches, out to the edge where it runs past a line's end.
 priv fn paint_span(flow: TextFlow, lo: u64, hi: u64, top: f32, h: f32, scroll: f32, box_h: f32, to_edge: bool, fill: ui.Color, mut v: ui.View<AreaMsg>) {
-    if hi <= lo { return }
+    for at in span_rects(flow, lo, hi, top, h, scroll, box_h, to_edge) { let _ = v.paint_rect(ui.PaintRect { at, fill }) }
+}
+
+priv fn span_rects(flow: TextFlow, lo: u64, hi: u64, top: f32, h: f32, scroll: f32, box_h: f32, to_edge: bool) -> Vec<ui.Rect> {
+    let out: Vec<ui.Rect> = []
+    if hi <= lo { return out }
     let i = flow.line_of(FlowSpot { at: lo })
     while i < flow.lines.len() && flow.lines[i].start < hi {
         let l = flow.lines[i]
@@ -717,7 +767,7 @@ priv fn paint_span(flow: TextFlow, lo: u64, hi: u64, top: f32, h: f32, scroll: f
             let x0 = std.num.min<f32>(std.num.min<f32>(flow.xs[k], flow.xs[k + 1u64]), flow.width)
             let x1 = std.num.min<f32>(std.num.max<f32>(flow.xs[k], flow.xs[k + 1u64]), flow.width)
             if open && x0 <= to + 0.5 && x1 >= from - 0.5 { from = std.num.min<f32>(from, x0); to = std.num.max<f32>(to, x1); continue }
-            if open { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(from, y, to - from, h), fill }) }
+            if open { out.push(ui.Rect.new(from, y, to - from, h)) }
             from = x0
             to = x1
             open = true
@@ -728,8 +778,9 @@ priv fn paint_span(flow: TextFlow, lo: u64, hi: u64, top: f32, h: f32, scroll: f
             else { if !open { from = std.num.min<f32>(x, flow.width) }; to = flow.width }
             open = true
         }
-        if open && to > from { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(from, y, to - from, h), fill }) }
+        if open && to > from { out.push(ui.Rect.new(from, y, to - from, h)) }
     }
+    out
 }
 
 /// Draws the editor `box_h` tall. `view_h` is the height it is settling to, which decides the
@@ -790,6 +841,7 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
         }
     }
     let sel = AreaSel { anchor, head, up }
+    let id = v.last_id()
     v.on_input(|move ev| -> ui.Reply<AreaMsg> {
         if ui.engine.asks_for_menu(ev, false) && !(a.composing() && ev.kind is .Key { .. }) {
             // A press outside the selection selects what it is on first, as the Mac's does.
@@ -807,12 +859,22 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
                     let keep = if at.at < lo { hi } else if at.at > hi { lo } else { anchor }
                     return say(scroll, .Press { grip: .Letter, lo: keep, hi: keep, anchor: keep, head: at.at, up: at.up, x: ev.x, y: ev.y, view_h, most })
                 }
+                if clicks <= 1u32 && !a.composing() && pressed_in(flow, ev.x, ev.y + scroll, lo, hi) {
+                    let lines = span_rects(flow, lo, hi, 0.0, flow.line_h, scroll, box_h, false)
+                    return say(scroll, .Hold { x: ev.x, y: ev.y, id, lines: move lines })
+                }
                 let (from, to) = if grip is .Word { word_at(b, flow.under(ev.x, ev.y + scroll)) }
                     else if grip is .Paragraph { whole_para(b, at.at) } else { (at.at, at.at) }
                 say(scroll, .Press { grip, lo: from, hi: to, anchor: from, head: to, up: at.up && grip is .Letter, x: ev.x, y: ev.y, view_h, most })
             }
-            .Move => if a.grip is .None { .Pass } else { say(scroll, .Drag { x: ev.x, y: ev.y }) }
-            .Up { .. } => if a.grip is .None { .Pass } else { say(scroll, .Settle { anchor, head, up }) }
+            .Move => if a.grip is .None { .Pass } else if a.grip is .Lift {
+                let far = (ev.x - a.px).abs() >= LIFT_FROM || (ev.y - a.py).abs() >= LIFT_FROM
+                if far { say(scroll, .Lift { n: a.presses }) } else { .Take }
+            } else { say(scroll, .Drag { x: ev.x, y: ev.y }) }
+            .Up { .. } => if a.grip is .None { .Pass } else if a.grip is .Lift {
+                let at = flow.hit(ev.x, ev.y + scroll)
+                say(scroll, .Settle { anchor: at.at, head: at.at, up: at.up })
+            } else { say(scroll, .Settle { anchor, head, up }) }
             .Cancel => if a.grip is .None { .Pass } else { say(scroll, .Settle { anchor, head, up }) }
             .Wheel { dy, .. } => {
                 if most <= 0.0 { return .Pass }
@@ -832,13 +894,15 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
             _ => .Pass
         }
     })
-    let id = v.last_id()
     v.on_drop(|move e| -> ui.Reply<AreaMsg> {
         if look.read_only || e.items.is_empty() || !(e.items[0].kind is .Words) { return .Pass }
         match e.phase {
             .Enter | .Move => say(scroll, .DropOver { x: e.x, y: e.y, view_h, most })
             .Leave => say(scroll, .DropAway)
-            .Land => say(scroll, .Drop { text: e.items[0].source.clone(), at: flow.hit(e.x, e.y + scroll).at, id })
+            .Land => {
+                let at = flow.hit(e.x, e.y + scroll).at
+                say(scroll, .Drop { text: e.items[0].source.clone(), at, id, moves: e.moves, x: e.x, y: e.y })
+            }
         }
     })
     let real: [u8] = a.text

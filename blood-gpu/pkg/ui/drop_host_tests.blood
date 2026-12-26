@@ -65,6 +65,10 @@ priv fn draw_halves(mut v: ui.View<Msg>) {
                 if half == "left" {
                     v.row("tile", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0) }) { mut v => () }
                     v.on_drag { e => if e.kind is .Move { .Some(.Lend) } else { .None } }
+                    v.on_drop { move e =>
+                        if !(e.items[0].kind is .Words) { return .Pass }
+                        if e.phase is .Land { .Send(.Got("moves ${e.moves}")) } else { .Take }
+                    }
                 }
             }
             v.on_drop { move e =>
@@ -77,7 +81,10 @@ priv fn draw_halves(mut v: ui.View<Msg>) {
 priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {
         .Got(what) | .Pasted(what) => s.log.push(move what)
-        .Lend => if s.lends is .Some(p) { cmds.drag_out(p, tile(), 0.0) }
+        .Lend => if s.lends is .Some(p) {
+            if p.kind is .Words { cmds.drag_text(p.source, tile(), [ui.Rect.new(0.0, 0.0, 9.0, 9.0)]) }
+            else { cmds.drag_out(p, tile(), 0.0) }
+        }
     }
     move cmds
 }
@@ -263,15 +270,21 @@ test "a picture without a file is promised as one, and as pixels" {
     }
 }
 
-/// What the right half hears of `p`, which the tile in the left half lends out.
-priv fn lent(p: ui.Parcel) -> Vec<str> needs { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
+/// The tile in the left half is dragged and lends out `p`.
+priv fn lending(p: ui.Parcel) -> Desk needs { ui.WindowHost, ui.ProbeHost } {
     let d = Desk.open_with(State { lends: .Some(p.clone()) })
-    defer d.windows.close()
     assert ui.WindowHost.post_event(d.host(), ui.engine.EV_DOWN.to_u64(), 0, 160, 160) != 0
     assert ui.WindowHost.post_event(d.host(), ui.engine.EV_MOVE.to_u64(), 0, 320, 160) != 0
     d.turn()
     d.turn()
     assert d.windows.scene(ONLY) is .Some(w) && w.drops.lent == tile()
+    d
+}
+
+/// What the right half hears of `p`, which the left half doesn't take back.
+priv fn lent(p: ui.Parcel) -> Vec<str> needs { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
+    let d = lending(p)
+    defer d.windows.close()
     for (x, takes) in [(60.0f32, false), (200.0f32, true)] {
         let _ = d.drag(ui.engine.DROP_OVER | ui.engine.DROP_OWN, x)
         let took = d.drag(ui.engine.DROP_LAND | ui.engine.DROP_OWN, x)
@@ -293,6 +306,24 @@ test "a picture can be dropped anywhere in its own window but where it came from
         assert !said[0].ends_with(held.source)
         let sample = ui.Parcel { kind: .Image, source: "ridge-1", width: 8, height: 4 }
         assert lent(sample) == ["right picture ready '' 8x4 ridge-1"]
+    }
+}
+
+test "text moves within its node, and is copied elsewhere and with Option" {
+    provide { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
+        defer put_away()
+        put(TEXT_TYPE, "before", false)
+        let d = lending(ui.Parcel { kind: .Words, source: "zwei ß" })
+        defer d.windows.close()
+        let own = ui.engine.DROP_OWN
+        let copy = own | ui.engine.DROP_COPY
+        let ways: [(u32, f32, u64); 3] = [(own, 20.0, 2), (copy, 20.0, 1), (own, 200.0, 1)]
+        for (keys, x, takes) in ways {
+            let _ = d.drag(ui.engine.DROP_OVER | keys, x)
+            assert ui.PrivateBoard.drag(d.host(), (ui.engine.DROP_OVER | keys).to_u64(), x, 20.0) == takes
+            assert d.drag(ui.engine.DROP_LAND | keys, x)
+        }
+        assert d.s.log == ["moves true", "moves false", "right words ready '' 0x0, zwei ß zwei ß"]
     }
 }
 

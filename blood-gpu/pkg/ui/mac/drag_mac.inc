@@ -9,8 +9,10 @@
 enum { UI_PARCEL_IMAGE = 0u, UI_PARCEL_TEXT = 1u, UI_PARCEL_FOLDER = 2u, UI_PARCEL_OTHER = 3u, UI_PARCEL_WORDS = 4u };
 enum { UI_PARCEL_LISTED = 0u, UI_PARCEL_READY = 1u, UI_PARCEL_TOO_LARGE = 2u, UI_PARCEL_UNREADABLE = 3u };
 enum { UI_PARCELS_CLIPBOARD = 1u, UI_PARCELS_OVER = 2u, UI_PARCELS_LANDED = 3u };
-// UI_DROP_OWN is added when the drag began in the same window.
-enum { UI_DROP_OVER = 1u, UI_DROP_LEAVE = 2u, UI_DROP_LAND = 3u, UI_DROP_OWN = 8u };
+// UI_DROP_OWN is added when the drag began in the same window, and UI_DROP_COPY when it can only copy, as with Option.
+enum { UI_DROP_OVER = 1u, UI_DROP_LEAVE = 2u, UI_DROP_LAND = 3u, UI_DROP_OWN = 8u, UI_DROP_COPY = 16u };
+// How the app takes a drag.
+enum { UI_TAKES_NOT = 0u, UI_TAKES_COPY = 1u, UI_TAKES_MOVE = 2u };
 
 #define PARCELS_MAX 64u
 #define PARCEL_IMAGE_BYTES (64uLL * 1024 * 1024)
@@ -280,39 +282,40 @@ static UiDragSource *drag_source(void);
 static NSData *parcels_dragged(id source, NSPasteboard *board, bool read);
 static uint32_t drag_origin(id source, uint64_t host);
 
-// One pointer, so one drag. `takes` is what the app said about the place the pointer was at last, and `origin`
-// is UI_DROP_OWN or 0.
-static struct { uint64_t host; NSInteger number; int32_t x, y; uint32_t origin; bool over, takes; } g_drop;
+// One pointer, so one drag. `takes` is what the app said about the place the pointer was at last, a UI_TAKES,
+// and `how` has UI_DROP_OWN and UI_DROP_COPY.
+static struct { uint64_t host; NSInteger number; int32_t x, y; uint32_t how, takes; bool over; } g_drop;
 
 static void push_drop(uint64_t host, uint32_t phase) {
     {
         BORROW_SHELL(s, host);
         if (!s) return;
-        inbox_push(s, (HostEvent){ .kind = UI_EV_DROP, .mods = phase | g_drop.origin, .a = g_drop.x, .b = g_drop.y, .t_ns = shell_now_ns(s) });
+        inbox_push(s, (HostEvent){ .kind = UI_EV_DROP, .mods = phase | g_drop.how, .a = g_drop.x, .b = g_drop.y, .t_ns = shell_now_ns(s) });
     }
     post_wakeup_event();
 }
 
-// The drag is at `at`, in points from the top left of the window. Returns whether the app takes it there. The
+// The drag is at `at`, in points from the top left of the window. Returns how the app takes it there. The
 // app answers after this, so AppKit hears of it when it asks again, a few times a second even at rest.
-static bool drop_over(uint64_t host, NSPasteboard *board, id source, NSInteger number, NSPoint at) {
+static uint32_t drop_over(uint64_t host, NSPasteboard *board, id source, bool copies, NSInteger number, NSPoint at) {
     double scale = 1.0;
     {
         BORROW_SHELL(s, host);
-        if (!s) return false;
+        if (!s) return UI_TAKES_NOT;
         if (s->ui_scale > 0.0f) scale = 1.0 / (double)s->ui_scale;
     }
     int32_t x = (int32_t)lround(at.x * scale * 16.0), y = (int32_t)lround(at.y * scale * 16.0);
     bool same = g_drop.over && g_drop.host == host && g_drop.number == number;
-    if (same && g_drop.x == x && g_drop.y == y) return g_drop.takes;
+    uint32_t how = drag_origin(source, host) | (copies ? UI_DROP_COPY : 0u);
+    if (same && g_drop.x == x && g_drop.y == y && g_drop.how == how) return g_drop.takes;
     if (!same) {
         g_drop.host = host;
         g_drop.number = number;
         g_drop.over = true;
-        g_drop.takes = false;
-        g_drop.origin = drag_origin(source, host);
+        g_drop.takes = UI_TAKES_NOT;
         g_over = parcels_dragged(source, board, false);
     }
+    g_drop.how = how;
     g_drop.x = x;
     g_drop.y = y;
     push_drop(host, UI_DROP_OVER);
@@ -321,13 +324,15 @@ static bool drop_over(uint64_t host, NSPasteboard *board, id source, NSInteger n
 
 static void drop_left(uint64_t host) {
     if (!g_drop.over || g_drop.host != host) return;
-    g_drop.over = g_drop.takes = false;
+    g_drop.over = false;
+    g_drop.takes = UI_TAKES_NOT;
     push_drop(host, UI_DROP_LEAVE);
 }
 
 static bool drop_lands(uint64_t host, NSPasteboard *board, id source) {
     if (!g_drop.over || g_drop.host != host || !g_drop.takes) { drop_left(host); return false; }
-    g_drop.over = g_drop.takes = false;
+    g_drop.over = false;
+    g_drop.takes = UI_TAKES_NOT;
     // The board is only ours until this returns.
     g_landed = parcels_dragged(source, board, true);
     push_drop(host, UI_DROP_LAND);
@@ -336,17 +341,18 @@ static bool drop_lands(uint64_t host, NSPasteboard *board, id source) {
 
 uint64_t blood_ui_answer_drop(uint64_t host, uint64_t takes) {
     if (!g_drop.over || g_drop.host != host) return 0;
-    g_drop.takes = takes != 0uLL;
+    g_drop.takes = takes <= UI_TAKES_MOVE ? (uint32_t)takes : UI_TAKES_NOT;
     return 1;
 }
 
-// For tests: what AppKit does with a drag that carries the private board. Returns whether the app takes it.
-// With UI_DROP_OWN it is what a window of the app lent out last.
+// For tests: what AppKit does with a drag that carries the private board. Returns how the app takes it.
+// With UI_DROP_OWN it is what a window of the app lent out last, and with UI_DROP_COPY Option is held.
 uint64_t blood_ui_drag_private(uint64_t host, uint64_t phase, float x, float y) {
     if (!g_private_board) return 0;
     id source = (phase & UI_DROP_OWN) ? drag_source() : nil;
-    phase &= ~(uint64_t)UI_DROP_OWN;
-    if (phase == UI_DROP_OVER) return drop_over(host, g_private_board, source, g_private_board.changeCount, NSMakePoint(x, y));
+    bool copies = (phase & UI_DROP_COPY) != 0;
+    phase &= ~(uint64_t)(UI_DROP_OWN | UI_DROP_COPY);
+    if (phase == UI_DROP_OVER) return drop_over(host, g_private_board, source, copies, g_private_board.changeCount, NSMakePoint(x, y));
     if (phase == UI_DROP_LAND) return drop_lands(host, g_private_board, source);
     drop_left(host);
     return 0;
@@ -354,8 +360,12 @@ uint64_t blood_ui_drag_private(uint64_t host, uint64_t phase, float x, float y) 
 
 static NSDragOperation drop_operation(NSView *view, uint64_t host, id<NSDraggingInfo> drag) {
     NSPoint at = [view convertPoint:drag.draggingLocation fromView:nil];
-    if (!drop_over(host, drag.draggingPasteboard, drag.draggingSource, drag.draggingSequenceNumber, at)) return NSDragOperationNone;
+    // The keys that are held narrow this down: with Option it is only a copy.
     NSDragOperation offered = drag.draggingSourceOperationMask;
+    bool copies = (offered & NSDragOperationMove) == 0;
+    uint32_t takes = drop_over(host, drag.draggingPasteboard, drag.draggingSource, copies, drag.draggingSequenceNumber, at);
+    if (takes == UI_TAKES_NOT) return NSDragOperationNone;
+    if (takes == UI_TAKES_MOVE && !copies) return NSDragOperationMove;
     return (offered & NSDragOperationCopy) ? NSDragOperationCopy : offered & NSDragOperationGeneric;
 }
 
@@ -381,11 +391,14 @@ TAKES_DROPS(UiOverlayMetalView)
 // The longest side of a picture that is painted for another app.
 #define CARRIED_SIDE 8192u
 
-// One file or picture on its way out. It keeps the bytes of a held one, which may be released before they are asked for.
+// One file, picture or text on its way out. It keeps the bytes of a held one, which may be released before they are asked for.
 @interface UiCarried : NSObject <NSPasteboardItemDataProvider, NSFilePromiseProviderDelegate>
 @property NSString *source, *name;
 @property uint32_t width, height;
 @property NSData *data;
+// Dragged text, and the lines it covers, rects of the node it comes from.
+@property NSString *words;
+@property NSArray<NSValue *> *lines;
 @end
 
 @implementation UiCarried
@@ -477,15 +490,30 @@ TAKES_DROPS(UiOverlayMetalView)
 }
 @end
 
-// Reads `[width: u32][height: u32][source][name]`.
+// Reads `[kind: u32][width: u32][height: u32][source][name]`, and for text `[count: u32]` lines, four f32 each.
 static UiCarried *carried_from(const uint8_t *bytes, uint64_t len) {
     if (!bytes) return nil;
     Wire wire = { .at = bytes, .end = bytes + len };
     UiCarried *what = [[UiCarried alloc] init];
+    uint32_t kind = wire_number(&wire, 4);
     what.width = wire_number(&wire, 4);
     what.height = wire_number(&wire, 4);
     what.source = wire_text(&wire, 4);
     what.name = wire_text(&wire, 4);
+    if (kind == UI_PARCEL_WORDS) {
+        what.words = what.source;
+        what.source = @"";
+        NSMutableArray<NSValue *> *lines = [NSMutableArray array];
+        for (uint32_t n = wire_number(&wire, 4); n > 0 && !wire.bad; n--) {
+            float at[4];
+            for (int i = 0; i < 4; i++) {
+                uint32_t bits = wire_number(&wire, 4);
+                memcpy(&at[i], &bits, 4);
+            }
+            [lines addObject:[NSValue valueWithRect:NSMakeRect(at[0], at[1], at[2], at[3])]];
+        }
+        what.lines = lines;
+    }
     if ([what.source hasPrefix:@"held:"]) what.data = held_data(strtoull(what.source.UTF8String + strlen("held:"), NULL, 10));
     return wire.bad ? nil : what;
 }
@@ -526,8 +554,9 @@ static bool copy_carried(NSPasteboard *board, UiCarried *what) {
 @implementation UiDragSource
 - (NSDragOperation)draggingSession:(NSDraggingSession *)session sourceOperationMaskForDraggingContext:(NSDraggingContext)context {
     (void)session;
-    (void)context;
-    return NSDragOperationCopy;
+    // Text moves within its editor.
+    bool moves = self.carried.words && context == NSDraggingContextWithinApplication;
+    return moves ? NSDragOperationCopy | NSDragOperationMove : NSDragOperationCopy;
 }
 - (void)draggingSession:(NSDraggingSession *)session willBeginAtPoint:(NSPoint)at {
     (void)session;
@@ -572,8 +601,8 @@ static NSData *parcels_dragged(id source, NSPasteboard *board, bool read) {
     return out;
 }
 
-// What Metal shows at `at`, a rect of the view, with round corners.
-static NSImage *picture_of(MacShell *s, NSRect at, CGFloat radius) {
+// What Metal shows at `at`, a rect of the view, inside `shape`, a path from its corner.
+static NSImage *picture_of(MacShell *s, NSRect at, NSBezierPath *shape) {
     uint64_t size = ui_metal_read_pixels(s->metal, NULL, 0);
     size_t w = (size_t)(size >> 32), h = (size_t)(size & UINT32_MAX);
     CGFloat scale = NSWidth(s->metal_view.bounds) > 0 ? w / NSWidth(s->metal_view.bounds) : 0;
@@ -591,14 +620,15 @@ static NSImage *picture_of(MacShell *s, NSRect at, CGFloat radius) {
     if (!part) return nil;
     NSImage *flat = [[NSImage alloc] initWithCGImage:part size:at.size];
     CGImageRelease(part);
-    return [NSImage imageWithSize:at.size flipped:NO drawingHandler:^BOOL(NSRect box) {
-        [[NSBezierPath bezierPathWithRoundedRect:box xRadius:radius yRadius:radius] addClip];
-        [flat drawInRect:box];
+    return [NSImage imageWithSize:at.size flipped:YES drawingHandler:^BOOL(NSRect box) {
+        [shape addClip];
+        [flat drawInRect:box fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:YES hints:nil];
         return YES;
     }];
 }
 
 static id<NSPasteboardWriting> writer_of(UiCarried *what) {
+    if (what.words) return what.words.length ? what.words : nil;
     NSURL *file = what.file;
     return file ? (id<NSPasteboardWriting>)file : what.width > 0 && what.height > 0 ? promise_of(what) : nil;
 }
@@ -622,9 +652,19 @@ static bool drag_carried(uint64_t host, UiCarried *what, NSRect at, CGFloat radi
     id<NSPasteboardWriting> writer = writer_of(what);
     if (!writer) return false;
     CGFloat scale = s->ui_scale > 0.0f ? (CGFloat)s->ui_scale : 1.0;
-    NSRect frame = NSMakeRect(at.origin.x * scale, at.origin.y * scale, at.size.width * scale, at.size.height * scale);
+    // Selected text is lifted line by line, as far as it shows.
+    NSRect whole = what.words ? NSZeroRect : at;
+    for (NSValue *line in what.lines) whole = NSUnionRect(whole, NSIntersectionRect(NSOffsetRect(line.rectValue, at.origin.x, at.origin.y), at));
+    if (NSIsEmptyRect(whole)) return false;
+    NSRect frame = NSMakeRect(whole.origin.x * scale, whole.origin.y * scale, whole.size.width * scale, whole.size.height * scale);
+    NSRect box = { NSZeroPoint, frame.size };
+    NSBezierPath *shape = what.words ? [NSBezierPath bezierPath] : [NSBezierPath bezierPathWithRoundedRect:box xRadius:radius * scale yRadius:radius * scale];
+    for (NSValue *line in what.lines) {
+        NSRect r = NSOffsetRect(line.rectValue, at.origin.x - whole.origin.x, at.origin.y - whole.origin.y);
+        [shape appendBezierPathWithRect:NSMakeRect(r.origin.x * scale, r.origin.y * scale, r.size.width * scale, r.size.height * scale)];
+    }
     NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:writer];
-    [item setDraggingFrame:frame contents:picture_of(s, frame, radius * scale)];
+    [item setDraggingFrame:frame contents:picture_of(s, frame, shape)];
     NSEvent *press = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDragged location:s->window.mouseLocationOutsideOfEventStream modifierFlags:NSEvent.modifierFlags
         timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:s->window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1.0];
     UiDragSource *source = drag_source();
@@ -635,7 +675,7 @@ static bool drag_carried(uint64_t host, UiCarried *what, NSRect at, CGFloat radi
     return session != nil;
 }
 
-// Copies the parcel in `wire` (`[width: u32][height: u32][source][name]`), or with a `radius` of 0 or more starts
+// Copies the parcel in `wire` (see carried_from), or with a `radius` of 0 or more starts
 // to drag it from the rect, in points. The Mac beeps if it can't be copied.
 uint64_t blood_ui_send_parcel(uint64_t host, float x, float y, float w, float h, float radius, const uint8_t *bytes, uint64_t len) {
     if (![NSThread isMainThread]) return 0;

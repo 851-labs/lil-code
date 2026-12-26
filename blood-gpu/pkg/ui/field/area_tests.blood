@@ -867,3 +867,93 @@ test "files over the editor are for whoever is behind it" {
     let _ = ui.engine.dispatch_host_event_with(ev, mut r.w, mut r.s, draw, on)
     assert r.w.drops.over.is_none() && r.s.a.drop is .None
 }
+
+fn the_node() -> ui.Id { ui.Id.root().child("t") }
+
+/// Whether the window was asked to drag text out, since the last time.
+fn Rig.lifted(mut r: Rig) -> bool {
+    let errands = std.mem.replace(mut r.w.menus.errands, [])
+    if errands.is_empty() { return false }
+    errands[0] is .DragOut { at, .. } && at == the_node()
+}
+
+/// Drops the selection of the editor back on it.
+fn Rig.put_down(mut r: Rig, text: str, x: i32, y: i32, keys: u32) {
+    r.w.drops.lent = the_node()
+    assert r.drag(ui.engine.DROP_OVER | ui.engine.DROP_OWN | keys, text, x, y)
+    let _ = r.drag(ui.engine.DROP_LAND | ui.engine.DROP_OWN | keys, text, x, y)
+}
+
+test "a press on the selection keeps it until the button is up, and then places the caret" {
+    let r = rig(TEXT)
+    r.at(0, 5)
+    r.press(17.0, 8.0)
+    assert r.now() == (0, 5) && r.s.a.grip is .Lift
+    r.input(.Move { x: 19.0, y: 8.0 })
+    assert r.now() == (0, 5) && !r.lifted()
+    r.input(.Up { x: 17.0, y: 8.0 })
+    assert r.now() == (2, 2)
+    // The clock of that press comes too late to lift anything.
+    r.input(.Tick { now_ns: 400_000_000 })
+    assert !r.lifted()
+}
+
+test "the selection is dragged by moving, or by holding still" {
+    let r = rig(TEXT)
+    r.at(0, 5)
+    r.press(17.0, 8.0)
+    r.input(.Move { x: 23.0, y: 8.0 })
+    assert r.lifted() && r.now() == (0, 5) && r.s.a.grip is .None
+    let q = rig(TEXT)
+    q.at(0, 5)
+    q.press(17.0, 8.0)
+    q.input(.Tick { now_ns: 200_000_000 })
+    assert !q.lifted()
+    q.input(.Tick { now_ns: 400_000_000 })
+    assert q.lifted() && q.now() == (0, 5)
+}
+
+test "a press beside the selection, with Shift, or a second one selects as before" {
+    let r = rig(TEXT)
+    r.at(0, 5)
+    r.press(60.0, 8.0)
+    r.input(.Move { x: 80.0, y: 8.0 })
+    assert !r.lifted() && r.now().0 == 8
+    let q = rig(TEXT)
+    q.at(0, 5)
+    q.click(17.0, 8.0)
+    q.click(17.0, 8.0)
+    assert q.now() == (0, 5) && !q.lifted()
+}
+
+test "dragged text moves within its editor in one step" {
+    let r = rig(TEXT)
+    r.at(0, 6)
+    r.put_down("hello ", 78, 8, 0)
+    assert r.s.a.text == "big hello world\ntwo words" && r.now() == (4, 10)
+    r.ch('z', CMD)
+    assert r.s.a.text == TEXT && r.now() == (0, 6)
+    r.at(16, 20)
+    r.put_down("two ", 0, 8, 0)
+    assert r.s.a.text == "two hello big world\nwords" && r.now() == (0, 4)
+}
+
+test "with Option the text is copied" {
+    let r = rig(TEXT)
+    r.at(0, 6)
+    r.put_down("hello ", 78, 8, ui.engine.DROP_COPY)
+    assert r.s.a.text == "hello big hello world\ntwo words" && r.now() == (10, 16)
+}
+
+test "text that is let go on itself stays, and a slow click places the caret" {
+    let r = rig(TEXT)
+    r.at(0, 5)
+    r.press(10.0, 8.0)
+    r.input(.Move { x: 30.0, y: 8.0 })
+    r.put_down("hello", 30, 8, 0)
+    assert r.s.a.text == TEXT && r.now() == (0, 5) && r.s.a.past.is_empty()
+    r.press(16.0, 8.0)
+    r.input(.Tick { now_ns: 900_000_000 })
+    r.put_down("hello", 16, 8, 0)
+    assert r.s.a.text == TEXT && r.now() == (2, 2)
+}

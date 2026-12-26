@@ -65,6 +65,8 @@ pub enum DropPhase {
 pub struct DropEvent {
     pub phase: ui.DropPhase
     pub items: Vec<ui.Parcel>
+    /// The text came from this very node and Option isn't held, so it moves rather than being copied.
+    pub moves: bool = false
     /// In points from the top left of `rect`, the node.
     pub x: f32
     pub y: f32
@@ -104,6 +106,15 @@ pub fn Cmds.drag_out<Msg>(mut c: ui.Cmds<Msg>, p: ui.Parcel, at: ui.Id, radius: 
     c.send_parcel(p, .DragOut { at, radius })
 }
 
+/// Drags `text` out of the window, for a press on a selection. `lines` are what it covers of the node `at`.
+/// Dropped back on that node it moves there (`DropEvent.moves`).
+pub fn Cmds.drag_text<Msg>(mut c: ui.Cmds<Msg>, text: str, at: ui.Id, lines: [ui.Rect]) {
+    let wire = ui.engine.parcel_wire(ui.Parcel { kind: .Words, source: text.clone() })
+    wire.push_u32_le(lines.len().to_u32())
+    for r in lines { for side in [r.x, r.y, r.w, r.h] { wire.push_u32_le(side.to_bits()) } }
+    c.asks.push(ui.HostAsk { kind: .DragOut { at, radius: 0.0 }, wire: move wire, choices: ui.engine.Choices {} })
+}
+
 priv fn Cmds.send_parcel<Msg>(mut c: ui.Cmds<Msg>, p: ui.Parcel, kind: ui.AskKind) {
     let wire = ui.engine.parcel_wire(p)
     c.asks.push(ui.HostAsk { kind, wire: move wire, choices: ui.engine.Choices {} })
@@ -140,6 +151,13 @@ pub const DROP_LEAVE: u32 = 2u32
 pub const DROP_LAND: u32 = 3u32
 /// Added when the drag began in the same window.
 pub const DROP_OWN: u32 = 8u32
+/// Added when it can only be copied, as with Option.
+pub const DROP_COPY: u32 = 16u32
+
+/// How `WindowHost.answer_drop` takes a drag.
+const TAKES_NOT: u64 = 0u64
+const TAKES_COPY: u64 = 1u64
+const TAKES_MOVE: u64 = 2u64
 
 /// Where `WindowHost.parcels` reads.
 const PARCELS_CLIPBOARD: u64 = 1u64
@@ -184,9 +202,10 @@ fn read_parcels(bytes: [u8]) -> Vec<ui.Parcel> {
 }
 priv const PARCEL_HEAD: u64 = 20u64
 
-/// `[width: u32][height: u32][source][name]`, both texts after their length.
+/// `[kind: u32][width: u32][height: u32][source][name]`, both texts after their length.
 fn parcel_wire(p: ui.Parcel) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
+    out.push_u32_le(match p.kind { .Image => 0u32, .Text => 1u32, .Folder => 2u32, .Other => 3u32, .Words => 4u32 })
     out.push_u32_le(p.width)
     out.push_u32_le(p.height)
     put_menu_text(mut out, p.source)
@@ -235,11 +254,12 @@ fn fetch_drop<Msg>(mut w: ui.Scene<Msg>, host: u64, ev: HostEvent) needs { ui.Wi
     }
 }
 
-/// Tells the host whether a node takes the drag, once all of them heard about it.
+/// Tells the host how a node takes the drag, once all of them heard about it.
 fn answer_drop<Msg>(mut w: ui.Scene<Msg>, host: u64) needs { ui.WindowHost } {
     if !w.drops.asked { return }
     w.drops.asked = false
-    let _ = ui.WindowHost.answer_drop(host, if w.drops.over.is_none() { 0u64 } else { 1u64 })
+    let takes = if w.drops.over.is_none() { TAKES_NOT } else if text_moves(w, w.drops.over) { TAKES_MOVE } else { TAKES_COPY }
+    let _ = ui.WindowHost.answer_drop(host, takes)
 }
 
 /// The drag over one window.
@@ -252,6 +272,8 @@ struct DropDesk {
     /// The node that the last drag out of the window came from, and whether that one is over it now.
     lent: ui.Id = ui.Id.none()
     own: bool = false
+    /// It can only be copied.
+    copies: bool = false
     /// The host waits to hear whether something takes it.
     asked: bool = false
     /// What Command-V brings to an editor when it isn't text.
@@ -279,14 +301,21 @@ fn take_drop_event<Msg>(mut v: ui.View<Msg>) -> Option<ui.DropEvent> {
     v.request_consumed = true
     let ui.InputEvent { kind, x, y, rect, .. } = taken.event
     match move kind {
-        .Drop { phase, items } => .Some(ui.DropEvent { phase, items: move items, x, y, rect })
+        .Drop { phase, items, moves } => .Some(ui.DropEvent { phase, items: move items, moves, x, y, rect })
         _ => .None
     }
 }
 
-/// Whether what is dragged came out of the node at `ix`, which doesn't take it back.
+priv fn carries_text(d: DropDesk) -> bool { !d.items.is_empty() && d.items[0].kind is .Words }
+
+/// Whether the dragged text would leave its place for another one in the same node.
+priv fn text_moves<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> bool {
+    w.drops.own && !w.drops.copies && w.drops.lent == id && carries_text(w.drops)
+}
+
+/// Whether what is dragged came out of the node at `ix`, which doesn't take it back. Text can go to another place there.
 priv fn lent_from<Msg>(w: ui.Scene<Msg>, ix: u32) -> bool {
-    if !w.drops.own { return false }
+    if !w.drops.own || carries_text(w.drops) { return false }
     let d = w.slab.v.decl
     let at = d.find(w.drops.lent) ?? ui.NO_NODE
     // A parent comes before its children.
@@ -319,7 +348,7 @@ priv fn offer_drop<Msg>(
     let rect = w.rect_of(at.id) ?? ui.Rect.zero()
     let items = w.drops.items.clone()
     let event = ui.InputEvent {
-        kind: .Drop { phase, items: move items }
+        kind: .Drop { phase, items: move items, moves: text_moves(w, at.id) }
         x: at.x - rect.x
         y: at.y - rect.y
         rect
@@ -342,7 +371,7 @@ fn drop_goes_to<Msg>(mut w: ui.Scene<Msg>, id: ui.Id) {
 
 /// The topmost field of one line under the point that takes dragged text, if it lies over `other`.
 priv fn drop_field<Msg>(w: ui.Scene<Msg>, x: f32, y: f32, below: u32, other: Option<DropOffer>) -> Option<FieldBinding> {
-    if w.drops.items.is_empty() || !(w.drops.items[0].kind is .Words) { return .None }
+    if !carries_text(w.drops) { return .None }
     let best: Option<FieldBinding> = .None
     for f in w.slab.v.fields {
         if f.node >= below || (other is .Some(o) && f.node <= o.node) { continue }
@@ -406,6 +435,7 @@ fn InputDriver.begin_drop<Msg>(mut w: ui.Scene<Msg>, ev: HostEvent, time_ns: u64
     let x = ev.a.to_f32() / 16.0
     let y = ev.b.to_f32() / 16.0
     w.drops.own = (ev.mods & DROP_OWN) != 0u32
+    w.drops.copies = (ev.mods & DROP_COPY) != 0u32
     let pump: Option<Pump<Msg>> = match drop_phase(ev) {
         DROP_OVER => next_drop_offer(mut d, mut w, x, y, std.u32.MAX)
         DROP_LAND => {

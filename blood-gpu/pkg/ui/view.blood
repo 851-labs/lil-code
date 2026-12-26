@@ -1142,7 +1142,7 @@ priv fn clone_input_kind(k: ui.InputKind) -> ui.InputKind {
         .Composing { text, caret, from } => .Composing { text: text.clone(), caret, from }
         .Paste { text } => .Paste { text: text.clone() }
         .PasteItems { items } => .PasteItems { items: items.clone() }
-        .Drop { phase, items } => .Drop { phase, items: items.clone() }
+        .Drop { phase, items, moves } => .Drop { phase, items: items.clone(), moves }
         _ => k
     }
 }
@@ -1763,7 +1763,7 @@ pub enum InputKind {
     /// The same, when the clipboard holds files or a picture instead of text, or nothing that can be read.
     PasteItems { items: Vec<ui.Parcel> }
     /// Something dragged from another app. It goes to `View.on_drop` only.
-    Drop { phase: ui.DropPhase, items: Vec<ui.Parcel> }
+    Drop { phase: ui.DropPhase, items: Vec<ui.Parcel>, moves: bool }
     /// The system asks a node that declared `View.text_input` to select `lo..hi`, in UTF-16 units.
     Select { lo: u32, hi: u32 }
     /// This node gained keyboard focus.

@@ -508,9 +508,9 @@ pub extern service WindowHost {
     /// Copies what is on the clipboard or was dropped (`ui.engine.PARCELS_*`). An empty `out` only returns
     /// its size, and reads the clipboard.
     fn parcels(host: u64, from: u64, mut out: [u8]) -> u64 = "blood_ui_parcels"
-    /// Says whether the app takes the drag where `EV_DROP` said it was.
+    /// Says how the app takes the drag where `EV_DROP` said it was: not at all, as a copy, or moved.
     fn answer_drop(host: u64, takes: u64) -> u64 = "blood_ui_answer_drop"
-    /// Copies the file or picture in `parcel`, or drags it out of the window from the rect if `radius`, the
+    /// Copies the file, picture or text in `parcel`, or drags it out of the window from the rect if `radius`, the
     /// corners of its picture, isn't negative. `0` if that can't be done.
     fn send_parcel(host: u64, x: f32, y: f32, w: f32, h: f32, radius: f32, parcel: [u8]) -> u64 = "blood_ui_send_parcel"
     /// Forgets a picture that has no file.

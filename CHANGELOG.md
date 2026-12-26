@@ -25,6 +25,7 @@
 - Show VoiceOver lists as the tables that macOS has, so that it can say a row's place, in the Metal prototype.
 - Drop or paste images and text files into the composer of the Metal prototype, and drag or copy images out of it.
 - Drop text and links into any text field of the Metal prototype.
+- Drag selected text in the message field of the Metal prototype to move it, or copy it to other apps.
 - Use shortcuts on non-Latin keyboards, your own text key bindings, Emoji & Symbols and Globe keys in the Metal prototype.
 
 ## [0.2.0](https://github.com/851-labs/miso/releases/tag/v0.2.0) · 2026-12-24
