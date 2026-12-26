@@ -127,7 +127,8 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, f: Frame, r: kit.list.Shown) {
     let level = "level ${l.depth + 1}"
     let current = !r.chosen && !s.current.is_empty() && n.id == s.current
     let said = if words.is_empty() { level } else { "$words, $level" }
-    r.say(mut v, name, flags, if current { "shown, $said" } else { said })
+    // Its menu has everything that can be done to a node, also for VoiceOver.
+    r.say(mut v, name, flags | if s.o.edits { ui.HAS_MENU } else { 0u8 }, if current { "shown, $said" } else { said })
     if current {
         let look = ui.Style { bg: .Some(p.fill), radius: p.m.radii.control }
         kit.ornament(mut v, "current", ui.Rect.new(kit.SPACE_XS, 0.0, r.w - kit.SPACE_XS * 2.0, r.h), look) { mut _v => }

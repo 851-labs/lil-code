@@ -23,6 +23,8 @@ pub struct Options {
     pub clicks: Clicks = .Open
     /// Names can be edited. Return does it then, and Command with Down opens.
     pub edits: bool = true
+    /// What gets a name can be in new folders: "a/b.txt". The owner makes them.
+    pub paths: bool = false
     pub drags: bool = true
     /// Folders that hold nothing but one folder share a row with it: "src/main/java".
     pub joins: bool = false
@@ -163,7 +165,30 @@ pub fn State.add(mut s: State, parent: Option<str>, move node: Node) {
 }
 /// Takes nodes away, with all that is in them.
 pub fn State.remove(mut s: State, ids: [str]) {
-    for id in ids { if s.nodes.find(id) is .Some(i) { s.nodes.remove(i) } }
+    let at = s.rows.picks.at()
+    for id in ids {
+        let .Some(i) = s.nodes.find(id) else { continue }
+        // The row was in a folder that goes: what comes after that one is next.
+        if at is .Some(row) && s.nodes.row_of(i) is .Some(top) && row > top && row < s.nodes.below(top).1 {
+            at = .Some(top)
+        }
+        s.nodes.remove(i)
+    }
+    s.settle_edit()
+    s.relay(.None)
+    // With one at a time the next one is chosen, so that the same key goes on.
+    let n = s.nodes.lines.len()
+    if !s.o.many && s.rows.picks.count() == 0 && n > 0 && at is .Some(row) {
+        let next = std.num.min(row, n - 1)
+        if s.nodes.lines[next].node != DRAFT { s.rows.picks.only(next) }
+    }
+}
+/// Gives a node another name, and `ids` gives it and everything in it other ids, for an owner whose ids are paths.
+/// It stays open and chosen. Something else with one of the new ids goes.
+pub fn State.rename(mut s: State, id: str, name: str, ids: |str| -> str) {
+    let .Some(i) = s.nodes.find(id) else { return }
+    s.nodes.renumber(i, ids)
+    s.nodes.rename(i, name)
     s.settle_edit()
     s.relay(.None)
 }
@@ -219,6 +244,9 @@ fn State.taken(s: State) -> Vec<u64> {
 }
 pub fn State.is_open(s: State, id: str) -> bool {
     match s.nodes.find(id) { .Some(i) => s.nodes.all[i].open, .None => false }
+}
+pub fn State.is_folder(s: State, id: str) -> bool {
+    match s.nodes.find(id) { .Some(i) => s.nodes.all[i].node.folder, .None => false }
 }
 pub fn State.name_of(s: State, id: str) -> Option<str> {
     s.nodes.find(id).map({ move i => s.nodes.all[i].node.name.clone() })
@@ -277,7 +305,14 @@ priv fn State.judge(mut s: State) {
 priv fn State.fault(s: State, e: Edit) -> str {
     let name = e.field.value.trim()
     if name == "." || name == ".." { return "“$name” can’t be a name." }
-    if name.contains("/") { return "A name can’t have a slash." }
+    if name.contains("/") {
+        if e.what is .Old(_) || !s.o.paths { return "A name can’t have a slash." }
+        if name.split("/").any({ part => part.trim().is_empty() || part == "." || part == ".." }) {
+            return "“$name” can’t be a path."
+        }
+    }
+    // Something new without a name is given up instead.
+    if name.is_empty() && e.what is .Old(_) { return "It needs a name." }
     let (folder, own) = match e.what {
         .Old(i) => (s.nodes.all[i].parent, i), .New { .. } => (s.nodes.draft ?? ROOT, DRAFT)
     }
@@ -309,7 +344,8 @@ priv fn State.end_edit(mut s: State, keep: bool) -> Option<Out> {
         .New { folder: made } => if good {
             .Some(.Made { parent: s.id_of(folder), name: move name, folder: made })
         } else { .None }
-        .Old(i) => if good && s.nodes.all[i].node.name != name {
+        // A name with a space at its end isn't changed by looking at it.
+        .Old(i) => if good && s.nodes.all[i].node.name != name && s.nodes.all[i].node.name != e.field.value {
             s.nodes.rename(i, name)
             .Some(.Renamed { id: s.nodes.all[i].node.id.clone(), name: move name })
         } else { .None }

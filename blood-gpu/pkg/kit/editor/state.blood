@@ -158,6 +158,16 @@ pub fn State.open(source: str, move options: Options) -> State {
     s.find_pair()
     move s
 }
+/// The file has another name now, and maybe another language. The text, its history and the carets stay.
+pub fn State.renamed(mut s: State, name: str, language: str) {
+    s.options.name = name.clone()
+    if s.options.language == language { return }
+    s.options.language = language.clone()
+    s.language = text.Language.named(language)
+    s.colors = text.LineColors.start(language)
+    s.read()
+    s.find_pair()
+}
 /// What most of the first lines are indented with.
 priv fn indent_of(b: text.Buffer) -> Indent {
     let tabs: u64 = 0

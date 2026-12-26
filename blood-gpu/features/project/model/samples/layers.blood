@@ -329,7 +329,7 @@ pub layer ProjectMock(held: view Mutex<ProjectWorld>): model.project.Service {
     fn trash(root: str, path: str) -> core.Ticket { held.with { mut w => w.trash(root, path) } }
     fn restore(root: str, trashed: core.Ticket) -> core.Ticket { held.with { mut w => w.restore(root, trashed) } }
     fn reveal(root: str, path: str) {
-        held.with { mut w => if w.place(root, path) is .None { w.revealed.push(path.clone()) } }
+        held.with { mut w => if path.is_empty() || w.place(root, path) is .None { w.revealed.push(path.clone()) } }
     }
     fn names() -> core.Ticket {
         held.with { mut w =>

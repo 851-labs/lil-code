@@ -77,7 +77,7 @@ test "the tree fits together whatever is filled, moved, renamed and taken away, 
         s.fill(.None, some(mut t))
         for _ in 0..t.pick(30) {
             let before = s.chosen()
-            let does = t.pick(14)
+            let does = t.pick(15)
             t.show("does", does)
             match does {
                 0 | 1 | 2 => s.fill(any_folder(mut t, s), some(mut t))
@@ -88,6 +88,14 @@ test "the tree fits together whatever is filled, moved, renamed and taken away, 
                 4 => s.remove([any_id(mut t)])
                 5 => s.put([any_id(mut t), any_id(mut t)], any_folder(mut t, s))
                 6 => s.set_open(any_id(mut t), t.bool())
+                13 => {
+                    let (from, to) = (any_id(mut t), any_id(mut t))
+                    let inside = s.nodes.find(from) is .Some(i) && s.nodes.find(to) is .Some(k)
+                        && (s.nodes.holds(i, k) || s.nodes.holds(k, i))
+                    if !inside {
+                        s.rename(from, any_id(mut t)) { id => if id == from { to.clone() } else { id.clone() } }
+                    }
+                }
                 7 => s.set_mark(any_id(mut t), if t.bool() { .New } else { .None })
                 8 => s.begin_rename(any_id(mut t), mut cmds)
                 9 => s.begin_new(any_folder(mut t, s), t.bool(), mut cmds)

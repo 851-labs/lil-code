@@ -103,7 +103,8 @@ priv fn do_job(
             .Some(.Recents(recents(folder)))
         }
         .Reveal { root, path } => {
-            if project.with({ p => try p.itself(root, path) }) is .Ok(at) { Finder.reveal(at) }
+            let at = project.with({ p => if path.is_empty() { try p.root() } else { try p.itself(root, path) } })
+            if move at is .Ok(real) { Finder.reveal(real) }
             .None
         }
         .List(path) | .Read(path) | .Save { path, .. } | .Create { path, .. } | .Rename { from: path, .. }

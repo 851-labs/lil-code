@@ -326,3 +326,44 @@ test "the file on screen stays marked beside the chosen row, and VoiceOver says 
         assert said[1].contains("selected") && !said[1].contains("shown, ")
     }
 }
+
+test "another path for a folder keeps what is open and chosen in it, and the next row is chosen after a deletion" {
+    let s = State.new("Files", Options { many: false })
+    s.fill(.None, files(["a/", "c", "d"]))
+    s.fill(.Some("a/"), [Node.folder("a/in", "in"), Node.file("a/x", "x")])
+    s.fill(.Some("a/in"), files(["a/in/deep"]))
+    s.set_open("a/", true)
+    s.set_open("a/in", true)
+    let _ = s.choose("a/in/deep", 0)
+    s.rename("a/", "z") { id => "z/${id[2..id.len()]}" }
+    assert s.chosen() == ["z/in/deep"] && s.name_of("z/") == .Some("z") && s.find_all() == ["z/", "z/in", "z/in/deep", "z/x"]
+    s.rename("c", "d2") { _ => "d" }
+    assert s.count() == 5 && s.name_of("d") == .Some("d2")
+    s.remove(["z/in"])
+    assert s.chosen() == ["z/x"]
+    s.remove(["d"])
+    s.remove(["z/x"])
+    assert s.chosen() == ["z/"]
+}
+priv fn State.find_all(s: State) -> Vec<str> {
+    [s.nodes.all[l.node].node.id.clone() for l in s.nodes.lines if s.nodes.all[l.node].node.id.starts_with("z")]
+}
+test "a new name can have folders, an old one can't, and nothing isn't a name" {
+    let d = project(Options { paths: true })
+    d.say(.NewIn("src/"))
+    d.frames(2)
+    d.kind("b.ts/")
+    assert d.shows("“b.ts/” can’t be a path.")
+    d.kind("c.ts")
+    d.key(.Enter)
+    assert d.page.said == ["make b.ts/c.ts in src/"]
+    d.click("notes.txt")
+    d.key(.Enter)
+    d.key(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    d.key(.Backspace)
+    assert d.shows("It needs a name.")
+    d.kind("a/b")
+    assert d.shows("A name can’t have a slash.")
+    d.key(.Escape)
+    assert d.page.said.len() == 2
+}

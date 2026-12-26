@@ -634,3 +634,14 @@ test "a tab that comes back has its caret, its scroll position and its undo" {
     d.key(.Char { ch: 'z' }, CMD)
     assert d.page.files[0].buffer.to_str() == long && d.page.files[1].buffer.to_str() == "bshort"
 }
+test "another name with another language keeps the text, its history and the carets" {
+    let d = swift("let a = 1\nlet b = 2")
+    d.key(.Down)
+    d.kind("x")
+    let was = carets(d)
+    d.page.s.renamed("b.py", "python")
+    d.frames(2)
+    assert all(d) == "let a = 1\nxlet b = 2" && carets(d) == was && d.page.s.options.language == "python"
+    d.key(.Char { ch: 'z' }, CMD)
+    assert all(d) == "let a = 1\nlet b = 2"
+}

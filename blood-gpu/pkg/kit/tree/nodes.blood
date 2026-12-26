@@ -358,6 +358,23 @@ fn Nodes.open_all(mut s: Nodes, node: u64, open: bool) {
         left.append_copy(s.all[i].kids)
     }
 }
+/// Other ids for a node and what is below it.
+fn Nodes.renumber(mut s: Nodes, node: u64, ids: |str| -> str) {
+    let all: Vec<u64> = []
+    let left: Vec<u64> = [node]
+    while left.try_pop() is .Some(i) {
+        all.push(i)
+        left.append_copy(s.all[i].kids)
+    }
+    for i in all { let _ = s.places.remove(s.all[i].node.id) }
+    for i in all {
+        let id = ids(s.all[i].node.id)
+        // The owner said so of the one here, so another one is out of date. It can't be a folder around it.
+        if s.places.lookup(id) is .Some(old) && !s.holds(old, node) { s.remove(old) }
+        s.all[i].node.id = id.clone()
+        s.places.insert(move id, i)
+    }
+}
 fn Nodes.rename(mut s: Nodes, node: u64, name: str) {
     s.all[node].node.name = name.clone()
     let parent = s.all[node].parent
