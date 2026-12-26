@@ -139,6 +139,7 @@ test "a press puts the caret where the letters are" {
             let left = r.left()
             for i in 0u64..at.len() {
                 let x = left + xs[i] + 0.2
+                r.scene.now_ns += 1_000_000_000u64
                 r.send(.Down { x, y: 22.0 })
                 r.send(.Up { x, y: 22.0 })
                 assert r.caret() == at[i]
@@ -264,5 +265,232 @@ test "a frame that changes nothing about a field measures and allocates nothing"
         let before = std.perf.heap_allocs()
         r.step()
         assert std.perf.heap_allocs() == before
+    }
+}
+
+priv const SHIFT: u32 = 2u32
+priv const CTRL: u32 = 8u32
+priv const RIGHT: u32 = 1u32 << ui.engine.BUTTON_SHIFT
+/// Apart by less than a double-click, and by more.
+priv const SOON: u64 = 50_000_000u64
+priv const LATER: u64 = 2_000_000_000u64
+
+/// What the host says of the pointer, `x` points into the text, `after` the last time.
+priv fn Rig.point(mut r: Rig, kind: u32, x: f32, mods: u32, after: u64) needs { ui.WindowHost } {
+    r.scene.now_ns += after
+    let a = ((r.left() + x) * 16.0).to_i32()
+    let ev = ui.engine.HostEvent { kind, mods, a, b: 22 * 16, t_ns: r.scene.now_ns }
+    let _ = ui.engine.dispatch_host_event_with(ev, mut r.scene, mut r.page, draw, on)
+    r.step()
+}
+
+priv fn Rig.click(mut r: Rig, x: f32, mods: u32, times: u32) needs { ui.WindowHost } {
+    for i in 0u32..times {
+        r.point(ui.engine.EV_DOWN, x, mods, if i == 0u32 { LATER } else { SOON })
+        r.point(ui.engine.EV_UP, x, mods, SOON)
+    }
+}
+
+/// The selection as anchor and head.
+priv fn Rig.chosen(r: Rig) -> (u64, u64) {
+    if r.scene.eph.selection is .Some(s) { return (s.anchor.to_u64(), s.head.to_u64()) }
+    (r.caret(), r.caret())
+}
+
+priv fn Rig.scrolled(r: Rig) -> f32 { 0.0 - r.scene.slab.shown.field_slides[0u64].dx }
+
+priv const WORDS: str = "Mac mini in the hall"
+
+test "a double-click takes a word, a triple-click all, and Shift-click what is between" {
+    provide { ui.WindowHost } {
+        let r = rig(Page { text: WORDS.clone() })
+        defer r.window.close()
+        // In the left half of the first letter and in the right half of the last one.
+        for x in [r.width("Mac ") + 1.0, r.width("Mac mini") - 1.0] {
+            r.click(x, 0u32, 2u32)
+            assert r.chosen() == (4u64, 8u64)
+            assert near(r.marks()[0u64].x, r.width("Mac ")) && near(r.marks()[0u64].w, r.width("mini"))
+        }
+        r.click(r.width("Mac mi"), 0u32, 3u32)
+        assert r.chosen() == (0u64, WORDS.len)
+        r.click(r.width("Mac mini in"), 0u32, 1u32)
+        assert r.chosen() == (11u64, 11u64)
+        r.click(r.width("Mac mini in the"), SHIFT, 1u32)
+        assert r.chosen() == (11u64, 15u64)
+        // Before the selection it goes on from the far end.
+        r.click(r.width("Mac"), SHIFT, 1u32)
+        assert r.chosen() == (15u64, 3u64)
+    }
+}
+
+test "dragging selects letters, and whole words after a double-click, both ways" {
+    provide { ui.WindowHost } {
+        let r = rig(Page { text: WORDS.clone() })
+        defer r.window.close()
+        r.point(ui.engine.EV_DOWN, r.width("Mac mi"), 0u32, LATER)
+        r.point(ui.engine.EV_MOVE, r.width("Mac mini in"), 0u32, SOON)
+        assert r.chosen() == (6u64, 11u64)
+        r.point(ui.engine.EV_MOVE, r.width("M"), 0u32, SOON)
+        assert r.chosen() == (6u64, 1u64)
+        r.point(ui.engine.EV_UP, r.width("M"), 0u32, SOON)
+        r.point(ui.engine.EV_MOVE, r.width("Mac mini"), 0u32, SOON)
+        assert r.chosen() == (6u64, 1u64)
+
+        r.click(r.width("Mac mini i"), 0u32, 1u32)
+        r.point(ui.engine.EV_DOWN, r.width("Mac mini i"), 0u32, SOON)
+        assert r.chosen() == (9u64, 11u64)
+        r.point(ui.engine.EV_MOVE, r.width("Mac mini in th"), 0u32, SOON)
+        assert r.chosen() == (9u64, 15u64)
+        r.point(ui.engine.EV_MOVE, r.width("Mac m"), 0u32, SOON)
+        assert r.chosen() == (11u64, 4u64)
+        r.point(ui.engine.EV_UP, r.width("Mac m"), 0u32, SOON)
+        assert r.chosen() == (11u64, 4u64)
+    }
+}
+
+test "a word in text of two directions is taken by its letters" {
+    provide { ui.WindowHost } {
+        let r = rig(Page { text: "abc שלום def" })
+        defer r.window.close()
+        r.click(r.width("abc ") + 3.0, 0u32, 2u32)
+        assert r.chosen() == (4u64, 12u64)
+        assert near(r.marks()[0u64].x, r.width("abc ")) && near(r.marks()[0u64].w, r.width("שלום"))
+    }
+}
+
+test "a press held past an end scrolls the field and selects on the way" {
+    provide { ui.WindowHost } {
+        let text = "iiiiiiiiiiiiiiiiiiiiWWWWWWWWWWWWWWWWWWWW"
+        let r = rig(Page { text: text.clone(), w: 132.0 })
+        defer r.window.close()
+        r.select(0u64, 0u64)
+        r.point(ui.engine.EV_DOWN, r.width("iiii"), 0u32, LATER)
+        r.point(ui.engine.EV_MOVE, 160.0, 0u32, SOON)
+        assert r.scene.wants_frame_now()
+        let before = r.scrolled()
+        for _ in 0u32..5u32 { r.step() }
+        assert r.scrolled() > before && r.chosen().0 == 4u64
+        for _ in 0u32..200u32 { r.step() }
+        assert r.chosen() == (4u64, 40u64) && !r.scene.wants_frame_now()
+        r.point(ui.engine.EV_MOVE, -40.0, 0u32, SOON)
+        for _ in 0u32..200u32 { r.step() }
+        assert r.chosen() == (4u64, 0u64) && r.scrolled() == 0.0
+        r.point(ui.engine.EV_UP, -40.0, 0u32, SOON)
+        assert r.chosen() == (4u64, 0u64) && !r.scene.wants_frame_now()
+    }
+}
+
+test "a click in a scrolled field leaves the text where it is" {
+    provide { ui.WindowHost } {
+        let r = rig(Page { text: "iiiiiiiiiiiiiiiiiiiiWWWWWWWWWWWWWWWWWWWW", w: 132.0 })
+        defer r.window.close()
+        r.select(40u64, 40u64)
+        let was = r.scrolled()
+        r.click(118.5 - r.width("WWW"), 0u32, 1u32)
+        assert r.caret() == 37u64 && near(r.scrolled(), was)
+        // The caret leaves by the left, and the text follows.
+        r.select(0u64, 0u64)
+        assert r.scrolled() == 0.0
+    }
+}
+
+test "a press on the selection drags its text out, and let go there places the caret" {
+    provide { ui.WindowHost } {
+        let r = rig(Page { text: WORDS.clone() })
+        defer r.window.close()
+        let x = r.width("Mac mi")
+        r.click(x, 0u32, 2u32)
+        r.click(x, 0u32, 1u32)
+        assert r.chosen() == (6u64, 6u64)
+        r.click(x, 0u32, 2u32)
+        r.point(ui.engine.EV_DOWN, x, 0u32, LATER)
+        r.point(ui.engine.EV_MOVE, x + 2.0, 0u32, SOON)
+        assert r.chosen() == (4u64, 8u64) && r.scene.menus.errands.is_empty()
+        r.point(ui.engine.EV_MOVE, x + 6.0, 0u32, SOON)
+        assert r.scene.menus.errands.len() == 1u64 && r.chosen() == (4u64, 8u64)
+        let .DragOut { at, wire, .. } = r.scene.menus.errands[0u64] else { assert false; return }
+        assert at == field() && std.text.from_utf8_lossy(wire.view_of()).contains("mini")
+        // The Mac has the pointer now.
+        r.point(ui.engine.EV_MOVE, 0.0, 0u32, SOON)
+        assert r.chosen() == (4u64, 8u64)
+    }
+}
+
+priv fn Rig.drop(mut r: Rig, text: str, x: f32, whose: u32) needs { ui.WindowHost } {
+    r.scene.carry([ui.Parcel { kind: .Words, source: text.clone(), bytes: text.len }])
+    r.scene.drops.lent = field()
+    r.point(ui.engine.EV_DROP, x, ui.engine.DROP_OVER | whose, SOON)
+    r.point(ui.engine.EV_DROP, x, ui.engine.DROP_LAND | whose, SOON)
+}
+
+test "text dragged inside its field moves, or is copied with Option, and stays selected" {
+    provide { ui.WindowHost } {
+        for (from, to, x, want, lo) in [
+            (4u64, 8u64, "Mac mini in ", "Mac  in minithe hall", 8u64),
+            (9u64, 11u64, "Mac ", "Mac inmini  the hall", 4u64),
+        ] {
+            let r = rig(Page { text: WORDS.clone() })
+            defer r.window.close()
+            r.click(r.width(std.text.from_utf8_lossy(std.bytes.of_str(WORDS)[0u64..from])) + 2.0, 0u32, 2u32)
+            assert r.chosen() == (from, to)
+            r.drop(std.text.from_utf8_lossy(std.bytes.of_str(WORDS)[from..to]), r.width(x), ui.engine.DROP_OWN)
+            assert r.page.text == want && r.chosen() == (lo, lo + to - from)
+            let _ = r.scene.edit_field_with(mut r.page, field(), ui.FieldChange { operation: .Undo, selection: ui.FieldSelection {} }, draw, on)
+            r.step()
+            assert r.page.text == WORDS
+        }
+        let r = rig(Page { text: "ab" })
+        defer r.window.close()
+        r.select(0u64, 1u64)
+        r.drop("a", r.width("ab"), ui.engine.DROP_OWN | ui.engine.DROP_COPY)
+        assert r.page.text == "aba" && r.chosen() == (2u64, 3u64)
+        // On itself nothing happens.
+        r.drop("a", r.width("ab") + 1.0, ui.engine.DROP_OWN)
+        assert r.page.text == "aba" && r.chosen() == (2u64, 3u64)
+    }
+}
+
+test "a right click takes the word it is on, and leaves a selection it is in" {
+    provide { ui.WindowHost } {
+        for mods in [RIGHT, CTRL] {
+            let r = rig(Page { text: WORDS.clone() })
+            defer r.window.close()
+            r.point(ui.engine.EV_DOWN, r.width("Mac mi"), mods, LATER)
+            assert r.chosen() == (4u64, 8u64)
+            assert r.scene.menus.errands.len() == 1u64 && r.scene.menus.errands[0u64] is .Popup { .. }
+            assert r.scene.eph.press.is_none()
+            r.scene.menus.popup = .None
+            r.select(0u64, 11u64)
+            r.point(ui.engine.EV_DOWN, r.width("Mac mi"), mods, LATER)
+            assert r.chosen() == (0u64, 11u64) && r.scene.menus.errands.len() == 2u64
+        }
+    }
+}
+
+test "typing ends a held press" {
+    provide { ui.WindowHost } {
+        let r = rig(Page { text: WORDS.clone() })
+        defer r.window.close()
+        r.point(ui.engine.EV_DOWN, r.width("Mac"), 0u32, LATER)
+        r.send(.Key { key: .Char { ch: '!' } })
+        assert r.page.text == "Mac! mini in the hall"
+        r.point(ui.engine.EV_MOVE, r.width("Mac! mini in"), 0u32, SOON)
+        assert r.chosen() == (4u64, 4u64)
+    }
+}
+
+test "the pointer is an I-beam over a field, and while it selects past the end of one" {
+    provide { ui.WindowHost } {
+        let r = rig(Page { text: "abc", w: 132.0 })
+        defer r.window.close()
+        r.point(ui.engine.EV_MOVE, 300.0, 0u32, SOON)
+        assert !ui.engine.over_text_input(r.scene)
+        r.point(ui.engine.EV_MOVE, 10.0, 0u32, SOON)
+        assert ui.engine.over_text_input(r.scene)
+        r.point(ui.engine.EV_DOWN, 10.0, 0u32, LATER)
+        r.point(ui.engine.EV_MOVE, 300.0, 0u32, SOON)
+        assert ui.engine.over_text_input(r.scene)
+        r.point(ui.engine.EV_UP, 300.0, 0u32, SOON)
+        assert !ui.engine.over_text_input(r.scene)
     }
 }

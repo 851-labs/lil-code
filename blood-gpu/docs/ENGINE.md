@@ -43,6 +43,8 @@ Blood, in `pkg/ui`:
 | `touch.blood` | which control is pressed, held, dragged or focused, for `draw` |
 | `walk.blood` | a row of buttons that is one stop for Tab, with the arrow keys inside it |
 | `field/area.blood` | the editor of many lines |
+| `field/line_press.blood` | the mouse in fields of one line |
+| `field/press.blood` | what a held press selects, for both kinds of editor |
 | `field/text_input.blood` | tells input methods and the clipboard about an editor that the app draws itself |
 | `inspect/access_lint.blood` | finds controls that a screen reader can't name |
 | `motion/roll.blood` | how scrolled content moves by itself, with AppKit's numbers |

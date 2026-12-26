@@ -166,6 +166,8 @@ pub struct Ephemera {
     selection: Option<ui.engine.Selection>
     /// Text that is dragged over a field of one line.
     drop: Option<ui.engine.FieldDrop> = .None
+    field_view: Option<ui.engine.FieldView> = .None
+    field_clicks: ui.engine.InputClickTracker = ui.engine.InputClickTracker {}
     declared_selection: Option<ui.engine.DeclaredSelection> = .None
     deferred_selection: Option<ui.engine.DeclaredSelection> = .None
     preedit: Option<ui.engine.Preedit>
@@ -195,6 +197,12 @@ pub struct Ephemera {
     win_h: f32 = 0.0
     /// When the host saw the input being routed.
     input_ns: u64 = 0
+    input_mods: ui.Mods = ui.Mods {}
+}
+
+@budget(max_heap_allocs: 0)
+fn Ephemera.release_view(mut e: ui.engine.Ephemera) {
+    if e.field_view is .Some(v) { e.field_view = .Some(ui.engine.FieldView { press: .None, ..v }) }
 }
 
 pub fn Ephemera.with_capacity(cap: u64) -> ui.engine.Ephemera {
@@ -272,6 +280,7 @@ pub fn Ephemera.press_to(mut e: ui.engine.Ephemera, id: ui.Id) -> bool {
     if id.is_none() {
         e.grip = .None
         e.grip_serial = 0
+        e.release_view()
         if e.held_field_tap is .Some(_) {
             e.held_field_tap = .None
             if e.pointer is .Touches { .. } { e.pointer = .Away }

@@ -1407,6 +1407,7 @@ priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem
     }
     ui.engine.run_scroll_asks(mut w)
     ui.engine.roll_field_drop(mut w)
+    ui.engine.roll_field_press(mut w)
     w.eph.win_w = w.slab.v.vw
     w.eph.win_h = w.slab.v.vh
     w.surfaces_dirty = false
@@ -2615,10 +2616,16 @@ fn apply_input_plan<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, move plan: ui
     }
 }
 
+@budget(max_heap_allocs: 0)
+priv fn asks_for_field_menu(m: InputMeta) -> bool { m.button is .Right || (m.button is .Left && m.mods.ctrl) }
+
 fn route_input_after_prefix<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<Msg>, ev: ui.Input) -> Pump<Msg> {
     match ev {
         ui.Input.Down { x, y } => {
             let meta = d.input_meta
+            if asks_for_field_menu(meta) && ui.engine.menu_in_field(mut w, x, y) {
+                return apply_input_plan(mut d, mut w, .Ready { need: .Paint, action: .Done })
+            }
             if meta.button is .Left {
                 let picked = w.pick(.Control, x, y)
                 if picked is .Some(p) && is_member_input_handler(w.members, p.target.owner)
@@ -2650,7 +2657,9 @@ fn route_input_after_prefix<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<
             .Done
         }
         ui.Input.Move { x, y } => {
-            if w.eph.drag is .None {
+            // Selecting in a field is nobody else's business.
+            let selects = w.eph.field_view is .Some(v) && v.press is .Some(_)
+            if w.eph.drag is .None && !selects {
                 for i in 0..w.routing.hover_path.len() {
                     let target = w.routing.hover_path[i]
                     if !input_owner_live(w.authority, w.members, target) { continue }
@@ -2828,12 +2837,17 @@ fn InputDriver.begin_input_with_meta<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: u
     ui.clear_stale_drag_cleared_leave_target(mut w)
     let d = InputDriver { floor: w.cmd_pending.len(), input_serial: serial, input_meta: meta }
     w.eph.input_ns = meta.time_ns
+    w.eph.input_mods = meta.mods
     let has_any = !w.eph.input_ancestors.is_empty() || w.has_input_handlers() || w.eph.input_grip is .Some(_) || w.eph.input_hover is .Some(_)
         || w.eph.input_focused is .Some(_) || !(w.routing.displayed.inputs.is_empty())
         || w.routing.displayed.focused_input is .Some(_)
     if !has_any {
         if ev is ui.Input.Down { .. } | ui.Input.Cancel {
             w.eph.input_clicks.reset()
+        }
+        if ev is ui.Input.Down { x, y } && asks_for_field_menu(meta) && ui.engine.menu_in_field(mut w, x, y) {
+            ui.input_finish(mut w, .Paint)
+            return (InputDriver {}, .Done)
         }
         if (ev is ui.Input.Down { .. } || ev is ui.Input.Up { .. }) && !(meta.button is .Left) {
             if ev is ui.Input.Down { x, y } {
@@ -4240,6 +4254,10 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             w.eph.pointer_x = x
             w.eph.pointer_y = y
             if ui.engine.bar_up(mut w) { return .Ready { need: .Paint, action: .Done } }
+            // Nothing else lit up under the pointer while it selected.
+            if ui.engine.release_field(mut w, x) && w.eph.hover_to(pick_hover_id(w, x, y)) && scene_reads_hover(w) {
+                w.pending = w.pending.join(.Rebuild { cause: .Msg })
+            }
             let held = w.eph.grip
             let active_drag = w.eph.drag
             w.eph.drag = .None
@@ -4292,6 +4310,7 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             w.eph.pointer_x = x
             w.eph.pointer_y = y
             if ui.engine.bar_move(mut w, x, y) { return .Ready { need: .Paint, action: .Done } }
+            if ui.engine.drag_in_field(mut w, x, y) is .Some(draws) { return .Ready { need: paint_if(draws), action: .Done } }
             let on_bar = ui.engine.bar_hover(mut w, x, y)
             let moved = w.eph.hover_to(if on_bar { ui.Id.none() } else { pick_hover_id(w, x, y) })
             let hover_need = if moved && scene_reads_hover(w) {
@@ -4334,7 +4353,7 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             if ui.engine.bar_down(mut w, x, y) { return .Ready { need: .Paint, action: .Done } }
             let picked = w.pick(.Control, x, y)
             let id = if picked is .Some(p) { ui.Id { bits: p.target.owner.key } } else { ui.Id.none() }
-            let keep = ui.engine.prior_field_sel(w, id)
+            let had: Option<ui.FieldSelection> = if w.eph.focus == id { ui.engine.prior_field_sel(w, id) } else { .None }
             w.eph.grip = picked
             w.eph.grip_serial = serial
             w.eph.down_x = x
@@ -4349,7 +4368,7 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             let focused = !stays && focus_button(mut w.eph, id)
             if !rests { w.eph.pointer_focus = true }
             let modality = w.eph.pointer_focus != was_ptr
-            let placed = if stays { false } else { ui.engine.place_field_hit(mut w, id, x, keep) }
+            let placed = if stays { false } else { ui.engine.press_field(mut w, id, x, y, had) }
             let down_need = paint_if(pressed || focused || modality || placed)
             let next_grip: Option<ui.engine.DragGrip> = if picked is .Some(p)
                 && std.f32.is_finite(x) && std.f32.is_finite(y)

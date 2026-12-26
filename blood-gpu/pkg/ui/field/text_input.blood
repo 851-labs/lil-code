@@ -44,9 +44,13 @@ fn is_text_input<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> bool {
 @budget(max_heap_allocs: 0)
 fn text_input_stays<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> bool { focused_text_input(w) is .Some(_) && current_field(w, id) is .None }
 
-/// Whether the pointer is over a declared editor, or still selecting in one.
+/// Whether the pointer is over text that can be edited, or still selecting there.
 @budget(max_heap_allocs: 0)
 fn over_text_input<Msg>(w: ui.Scene<Msg>) -> bool {
+    if w.eph.field_view is .Some(v) && v.press is .Some(_) { return true }
+    if !w.eph.hover.is_none() && w.eph.press.is_none() {
+        for f in w.slab.v.fields { if f.id == w.eph.hover { return f.kind is .SingleLine && !f.read_only } }
+    }
     if w.slab.v.decl.inputs.len() == 0u64 { return false }
     let key: u64 = match w.eph.input_grip {
         .Some(g) => g.owner.key

@@ -166,6 +166,7 @@ pub fn Scene.set_look<Msg>(mut w: ui.Scene<Msg>, look: ui.Look) {
     w.slab.v.look = look
     w.draft.look = look
     w.eph.input_clicks.within_ns = look.double_click_ns
+    w.eph.field_clicks.within_ns = look.double_click_ns
     let ink = ui.engine.LookInk.of(look)
     w.slab.v.decl.ink = .Some(ink)
     w.draft.decl.ink = .Some(ink)

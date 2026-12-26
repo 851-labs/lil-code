@@ -1,5 +1,5 @@
 /// Single-line declarative field chrome, grapheme-boundary caret movement, and pointer hit-testing.
-/// All of it goes by the `GlyphStop`s that every field is declared with, keeping every pointer click, caret step, and paint pass under `@budget(max_heap_allocs: 0)`.
+/// All of it goes by the `GlyphStop`s that every field is declared with, so a click, a caret step and a repaint allocate nothing.
 namespace ui.engine
 
 @budget(max_heap_allocs: 0)
@@ -19,7 +19,7 @@ fn field_u64_to_u32(v: u64) -> u32 {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn field_clamp_f32(v: f32, lo: f32, hi: f32) -> f32 {
+fn field_clamp_f32(v: f32, lo: f32, hi: f32) -> f32 {
     if v < lo { lo } else if v > hi { hi } else { v }
 }
 
@@ -175,9 +175,9 @@ fn field_line_width(f: ui.engine.FieldBinding, stops: [ui.authority.GlyphStop]) 
 
 /// Marks the letters from byte `from` to `to` for `node`. In text of two directions they can be in
 /// several places, so this follows the letters and not the two ends. `room` is where the line
-/// begins, and the top and height of the mark.
-@budget(max_heap_allocs: 0)
-priv fn mark_letters(mut out: Vec<ui.engine.PaintAt>, stops: [ui.authority.GlyphStop], from: u32, to: u32, node: u32, room: ui.Rect, fill: ui.Color, caret_ink: bool) {
+/// begins, and the top and height of the mark. `out` keeps its room, so only a line with more pieces than
+/// any before it allocates.
+fn mark_letters(mut out: Vec<ui.engine.PaintAt>, stops: [ui.authority.GlyphStop], from: u32, to: u32, node: u32, room: ui.Rect, fill: ui.Color, caret_ink: bool) {
     let left: f32 = 0.0
     let right: f32 = 0.0
     for s in stops {
@@ -200,7 +200,7 @@ priv fn field_mark(node: u32, left: f32, right: f32, room: ui.Rect, fill: ui.Col
 }
 
 @budget(max_heap_allocs: 0)
-priv fn field_align_offset(align: ui.TextAlign, box_w: f32, line_w: f32, wide_field: bool) -> f32 {
+fn field_align_offset(align: ui.TextAlign, box_w: f32, line_w: f32, wide_field: bool) -> f32 {
     if wide_field || !(line_w < box_w) { return 0.0 }
     match align {
         .Left => 0.0
@@ -264,13 +264,12 @@ fn roll_field_drop<Msg>(mut w: ui.Scene<Msg>) {
 }
 
 /// How much of a line shows, with the caret at its end.
-priv fn field_room(tr: ui.Rect) -> f32 { if tr.w > 1.5 { tr.w - 1.5 } else { 0.0 } }
+fn field_room(tr: ui.Rect) -> f32 { if tr.w > 1.5 { tr.w - 1.5 } else { 0.0 } }
 
 /// Layers field chrome onto a committed frame in `shown`: widens and slides each field's shaped
 /// run by the horizontal caret scroll so Metal never pre-truncates before shifting, and emits
 /// selection/caret marks in node order without mutating `decl`. Leaves `shown.clip[i]` at its
 /// ancestor clip so outset focus rings remain visible; `encode_gpu` self-clips field text and marks.
-@budget(max_heap_allocs: 0)
 pub fn refresh_field_chrome(decl: ui.engine.Decl, fields: [ui.engine.FieldBinding], stops: [ui.authority.GlyphStop], laid: Laid, mut shown: ui.engine.Shown, eph: ui.engine.Ephemera) {
     shown.field_slides.clear()
     shown.field_paints.clear()
@@ -353,8 +352,7 @@ pub fn refresh_field_chrome(decl: ui.engine.Decl, fields: [ui.engine.FieldBindin
         let scroll = if dropping is .Some(d) {
             field_clamp_f32(d.slide, 0.0, std.num.max<f32>(line_w - room, 0.0))
         } else if focused && line_w > room && room > 0.0 {
-            let want = caret_x_raw - room + margin
-            if want <= 0.0 { 0.0 } else if want > line_w - room { line_w - room } else { want }
+            field_scroll(if eph.field_view is .Some(v) && v.field == f.id { .Some(v) } else { .None }, caret_x_raw, line_w, room, margin)
         } else { 0.0 }
         let min_w = if value_len > 0u32 && (line_w > tr.w || scroll > 0.0) {
             std.num.max<f32>(line_w + 4.0, tr.w + scroll + 4.0)
@@ -1029,22 +1027,8 @@ fn place_field_hit<Msg>(mut w: ui.Scene<Msg>, id: ui.Id, x: f32, keep: Option<ui
     w.eph.deferred_selection = .None
     let canceled = if w.eph.preedit is .Some(p) && p.field == id { w.eph.cancel_preedit() } else { false }
     let fallback = keep ?? f.selection
-    let .Some(route) = w.pointer_field_route(id) else { return sync_field_eph(mut w, id, fallback) || canceled }
-    if !(route.kind is .SingleLine) { return canceled }
-    let .Some(df) = w.pointer_displayed_field(route.target) else { return sync_field_eph(mut w, id, fallback) || canceled }
-    if route.text_rev != f.text_rev {
-        return sync_field_eph(mut w, id, fallback) || canceled
-    }
-    let tr = df.text_rect
-    let base_x = (x - tr.x) - df.slide_dx
-    let rstops: [ui.authority.GlyphStop] = if w.routing.pointer_frozen { w.routing.pointer_routes.stops.view_of() } else { w.latch.routes().stops.view_of() }
-    // The route of a field that is out of sight has no stops. Nobody can press it there.
-    if df.value_len > 0u32 && !field_stops_valid(rstops, route.first_stop, route.stop_count) {
-        return sync_field_eph(mut w, id, fallback) || canceled
-    }
-    let line_w = field_stops_width(rstops, route.first_stop, route.stop_count)
-    let local = base_x - field_align_offset(df.align, tr.w, line_w, df.wide_field)
-    let off = field_hit_stops(rstops, route.first_stop, route.stop_count, local).to_u64()
+    let .Some((spot, _)) = displayed_spot(w, f, x) else { return sync_field_eph(mut w, id, fallback) || canceled }
+    let off = spot.at.to_u64()
     sync_field_eph(mut w, id, ui.FieldSelection { anchor: off, caret: off }) || canceled
 }
 

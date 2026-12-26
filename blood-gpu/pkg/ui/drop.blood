@@ -409,13 +409,18 @@ priv fn drop_over_field<Msg>(mut w: ui.Scene<Msg>, f: FieldBinding, x: f32) {
 
 /// Puts the dropped text where it was let go, and the keyboard there too.
 priv fn drop_into_field<Msg>(mut w: ui.Scene<Msg>, field: ui.Id, x: f32) -> Option<PendingField> {
-    let clean = ui.field_single_line(w.drops.items[0].source)
-    if clean.len == 0u64 || w.control(field) is .None { return .None }
+    let text = w.drops.items[0].source.clone()
+    if text.len == 0u64 || w.control(field) is .None { return .None }
+    let moves = text_moves(w, field) && w.eph.focus == field
     ui.clear_pending_focus(mut w)
-    let _ = ui.focus_button(mut w.eph, field)
+    // A new focus forgets the selection, which is what moves.
+    if !moves { let _ = ui.focus_button(mut w.eph, field) }
     w.eph.pointer_focus = true
-    let _ = place_field_hit(mut w, field, x, .None)
-    field_change(mut w, field, .Paste, move clean)
+    // Text that moves is still the selection. Any other goes to where the caret is now.
+    if !moves { let _ = place_field_hit(mut w, field, x, .None) }
+    let f = current_field(w, field)?
+    let to = if displayed_spot(w, f, x) is .Some((spot, _)) { spot.at.to_u64() } else { input_selection(w, field, f).caret }
+    field_change(mut w, field, .Drop { to, moves }, move text)
 }
 
 /// Offers the drag to the topmost node under it that was declared before `below`.

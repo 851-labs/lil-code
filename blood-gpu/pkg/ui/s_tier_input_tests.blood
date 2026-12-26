@@ -1642,6 +1642,8 @@ test "PR B: declared selection preserves local caret and preedit on unchanged re
     assert w.eph.selection == .Some(ui.engine.Selection { field: main_id, anchor: 1u32, head: 3u32 })
 
     // Pointer capture defers conflicting selection-only update until release.
+    // Late enough not to be a double-click with the first press.
+    w.now_ns += 1_000_000_000u64
     w.input_with(mut app, .Down { x: mrect.x + 2.0, y: mrect.y + mrect.h * 0.5 }, flow_app_draw, flow_app_on)
     assert w.eph.caret == .Some(ui.engine.Caret { field: main_id, at: 0u32 })
     ui.dispatch_with(mut w, mut app, .Cmd(.SelectRange), flow_app_draw, flow_app_on)

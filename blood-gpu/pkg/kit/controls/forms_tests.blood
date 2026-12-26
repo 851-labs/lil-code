@@ -217,6 +217,30 @@ test "a secret takes text, a paste, the caret keys and Return, and gives itself 
     assert b.page.secret.is_empty()
 }
 
+test "the mouse selects dots of a secret or all of them, and never drags them out" {
+    let b = bench(Page {})
+    let at: fn(u32, i32) -> ui.engine.HostEvent = { kind, x =>
+        ui.engine.HostEvent { kind, mods: 0, a: x * 16, b: 175 * 16, t_ns: 0 }
+    }
+    b.click_at(50.0, 175.0)
+    b.send(.Commit { text: "one two" })
+    b.frames(1)
+    b.host(at(ui.engine.EV_DOWN, 150))
+    b.host(at(ui.engine.EV_MOVE, 0))
+    b.host(at(ui.engine.EV_UP, 0))
+    assert b.page.secret.anchor == 7 && b.page.secret.head == 0
+    // On the selection too a press only selects.
+    b.host(at(ui.engine.EV_DOWN, 40))
+    b.host(at(ui.engine.EV_MOVE, 150))
+    assert b.page.secret.head == 7 && b.scene.menus.errands.is_empty()
+    b.host(at(ui.engine.EV_UP, 150))
+    for _ in 0..2 {
+        b.host(at(ui.engine.EV_DOWN, 150))
+        b.host(at(ui.engine.EV_UP, 150))
+    }
+    assert b.page.secret.anchor == 0 && b.page.secret.head == 7
+}
+
 test "what is typed in a secret is nowhere in what is drawn or said" {
     let b = bench(Page {})
     b.click_at(50.0, 175.0)

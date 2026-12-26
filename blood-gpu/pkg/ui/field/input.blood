@@ -126,7 +126,10 @@ pub fn TextField.release(mut f: TextField) { f.pointer.down = false }
 /// Positions are UTF-8 bytes in the last committed value. The platform owns
 /// transient composition. A committed replacement is one undoable edit.
 @derive(Copy)
-pub enum FieldOperation { Select, Type, Commit, Paste, Backspace, ForwardDelete, Cut, Undo, Redo }
+pub enum FieldOperation { Select, Type, Commit, Paste, Backspace, ForwardDelete, Cut, Undo, Redo
+    /// Text that was dragged to byte `to`. With `moves` it is the selection, which leaves its old place.
+    Drop { to: u64, moves: bool }
+}
 
 pub struct FieldChange {
     operation: FieldOperation
@@ -136,6 +139,24 @@ pub struct FieldChange {
     /// Set for offsets derived from a specific text snapshot. An unstamped
     /// continuation after a write must use the editor's live selection.
     basis: Option<u64> = .None
+}
+
+/// One step for Undo, even when the text leaves another place. What was dropped stays selected.
+priv fn field_drop(mut f: TextField, text: str, to: u64, moves: bool) -> FieldAction {
+    let clean = field_single_line(text)
+    let at = field_boundary(f.value, to, false)
+    let s = f.selection
+    if f.read_only || clean.len == 0u64 || (moves && at >= s.start() && at <= s.end()) { return .Handled }
+    if moves {
+        let rest = field_splice(f.value, s.start(), s.end(), "")
+        if at >= s.end() { at -= s.end() - s.start() }
+        let all = f.value.len
+        let _ = field_edit(mut f, 0u64, all, field_splice(rest, at, at, clean), .Separate, 0u64)
+    } else {
+        let _ = field_edit(mut f, at, at, clean, .Separate, 0u64)
+    }
+    f.select(at, at + clean.len)
+    .Changed
 }
 
 @budget(max_heap_allocs: 0)
@@ -158,6 +179,7 @@ pub fn TextField.apply_change(mut f: TextField, change: FieldChange) -> FieldAct
         FieldOperation.Backspace => field_delete(mut f, false, .Grapheme, change.time_ns)
         FieldOperation.ForwardDelete => field_delete(mut f, true, .Grapheme, change.time_ns)
         FieldOperation.Cut => f.cut()
+        FieldOperation.Drop { to, moves } => field_drop(mut f, change.text, to, moves)
         FieldOperation.Undo => field_history(mut f, false)
         FieldOperation.Redo => field_history(mut f, true)
     }
