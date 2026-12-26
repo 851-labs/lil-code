@@ -42,6 +42,7 @@ pub struct State {
     priv headers: Vec<u64> = []
     priv name: str
     priv empty: str
+    priv opens: Opens
 }
 
 pub enum Msg { Rows(Act), Land(u64) }
@@ -68,9 +69,15 @@ pub struct Options {
     pub empty: str = "No Items"
     /// Items can be dragged: to another place here with `draw_drops`, and to other places of the window.
     pub drags: bool = false
+    pub opens: Opens = .Twice
 }
+/// How many clicks open an item.
+@derive(Copy, Eq) pub enum Opens { Once, Twice }
 pub fn State.new(name: str, o: Options = Options {}) -> State {
-    State { rows: Rows.new(many: o.many, drags: o.drags, pad: INSET), name: name.clone(), empty: o.empty.clone() }
+    State {
+        rows: Rows.new(many: o.many, drags: o.drags, pad: INSET), name: name.clone(), empty: o.empty.clone()
+        opens: o.opens
+    }
 }
 
 /// Shows these. What was chosen stays so where it still exists.
@@ -116,7 +123,9 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out
     let .Some(what) = move e else { return .None }
     match move what {
         .Picked(how) => .Some(.Chose { how })
-        .Clicked { late, .. } => if late { .Some(.Chose { how: .Pointer }) } else { .None }
+        .Clicked { row, late } => if s.opens is .Once {
+            .Some(.Opened(s.items[row].id.clone()))
+        } else if late { .Some(.Chose { how: .Pointer }) } else { .None }
         .Opened { row, .. } => .Some(.Opened(s.items[row].id.clone()))
         .Menu(row) => {
             let named = row is .Some(i) && s.items[i].kind is .Item

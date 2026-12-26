@@ -44,6 +44,8 @@ fn Point.at(at: u64) -> Point { Point { caret: text.Caret.at(at) } }
     pub pairs: bool = true
     /// Whether the first lines of the blocks around the top stay in sight.
     pub sticky: bool = true
+    /// Whether names lead somewhere, for a click with Command. See `Out.Follow`.
+    pub links: bool = false
     /// What VoiceOver calls it.
     pub name: str = "Editor"
 }
@@ -90,6 +92,7 @@ pub struct State {
     priv folds: Vec<Fold> = []
     /// The pointer is on the gutter, which shows what can be folded.
     priv at_gutter: bool = false
+    priv aim: Aim = Aim {}
     priv marks: Vec<Mark> = []
     /// Lines that differ, in order: in the file as it is saved, if that is known, and with the edits since.
     priv tracks: bool = false
@@ -151,6 +154,9 @@ pub enum Msg {
     /// A press on a line that stays at the top, or on its arrow.
     Head(u64), FoldHead(u64)
     AtGutter(bool)
+    Aim(Aim)
+    /// A click with Command on the name at this place.
+    Follow(u64)
 }
 /// A press on the text.
 @derive(Copy) pub struct Hit {
@@ -162,7 +168,11 @@ pub enum Msg {
     priv mods: ui.Mods
 }
 
-@derive(Copy, Eq, Show) pub enum Out { Nothing, Edited }
+@derive(Copy, Eq, Show) pub enum Out {
+    Nothing, Edited
+    /// The person wants to see where the name at this byte comes from. The caret is there.
+    Follow(u64)
+}
 
 pub fn State.open(source: str, move options: Options) -> State {
     let buffer = text.Buffer.of(source)
@@ -258,7 +268,7 @@ pub fn State.set_wrap(mut s: State, wrap: Wrap) {
 pub fn State.choose(mut s: State, o: Options) {
     let was = s.options.clone()
     s.options = Options {
-        language: was.language.clone(), name: was.name.clone(), read_only: was.read_only, ..o.clone()
+        language: was.language.clone(), name: was.name.clone(), read_only: was.read_only, links: was.links, ..o.clone()
     }
     if s.options == was { return }
     if (s.options.indent, s.options.tab) != (was.indent, was.tab) {

@@ -1,0 +1,58 @@
+/// Names that lead somewhere.
+namespace kit.editor
+
+priv const LINKED: str = "func lamp() {}\n// lamp\nlet a = lamp() + 12\n"
+
+priv fn linked(source: str) -> kit.testing.Desk<Page, Msg> { desk(source, Options { language: "swift", links: true }) }
+/// The pointer does something with Command held, or without.
+priv fn point(mut d: kit.testing.Desk<Page, Msg>, kind: u32, row: u64, col: u64, held: bool) {
+    let (x, y) = place(d.page.s, row, col)
+    let mods = ui.engine.mac_mod_bits(ui.Mods { cmd: held })
+    d.host(ui.engine.HostEvent { kind, mods, t_ns: d.scene.now_ns, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32() })
+    d.frames(2)
+}
+priv fn over(d: kit.testing.Desk<Page, Msg>) -> str {
+    if d.page.s.aim.over is .Some((lo, hi)) { "$lo-$hi" } else { "" }
+}
+
+test "with Command the name under the pointer is a link, and nothing else is" {
+    let d = linked(LINKED)
+    let at = LINKED.find("lamp() +") ?? 0
+    point(mut d, ui.engine.EV_MOVE, 2, 9, false)
+    assert over(d) == ""
+    // The key goes down over a pointer that rests, and up again.
+    point(mut d, ui.engine.EV_MODS, 2, 9, true)
+    assert over(d) == "$at-${at + 4}"
+    point(mut d, ui.engine.EV_MODS, 2, 9, false)
+    assert over(d) == ""
+    // A keyword, a comment, a number, and the room after a line.
+    for (row, col) in [(0u64, 1u64), (1, 4), (2, 18), (0, 30)] {
+        point(mut d, ui.engine.EV_MOVE, row, col, true)
+        assert over(d) == ""
+    }
+    point(mut d, ui.engine.EV_MOVE, 0, 6, true)
+    assert over(d) == "5-9" && d.scene.slab.v.cursor is .Pointer
+}
+test "a click with Command puts the caret there and asks the owner" {
+    let d = linked(LINKED)
+    point(mut d, ui.engine.EV_MOVE, 2, 9, true)
+    point(mut d, ui.engine.EV_DOWN, 2, 9, true)
+    point(mut d, ui.engine.EV_UP, 2, 9, true)
+    let at = (LINKED.find("lamp() +") ?? 0) + 1
+    assert d.page.s.here() == at && over(d) == ""
+    assert d.page.s.on(.Follow(at), mut ui.Cmds.new<Msg>()) == Out.Follow(at)
+}
+test "a place that is shown lies clear of the edges, and one in sight already doesn't move the text" {
+    let d = linked(std.text.repeat("let a = 1\n", 300))
+    d.page.s.show(2, 4, d.scene.now_ns)
+    assert carets(d) == "2:4" && d.page.s.held.target() == 0.0
+    for line in [150u64, 20, 299] {
+        d.page.s.show(line, 4, d.scene.now_ns)
+        d.wait(1000)
+        let r = d.page.s.place_of(d.page.s.here(), d.page.s.here() + 1, d.scene.now_ns)
+        assert r is .Some(r) && r.y > 2.0 * LINE && r.bottom() < H - LINE
+    }
+    // A line that isn't there any more.
+    d.page.s.show(5000, 4000, d.scene.now_ns)
+    assert carets(d) == "300:0"
+}

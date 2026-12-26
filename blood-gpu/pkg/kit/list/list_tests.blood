@@ -82,6 +82,20 @@ test "the arrow keys pass over headers and rows that are off, and Shift takes ro
     assert d.page.said == ["open apple"]
 }
 
+test "an item opens with a double click, or with one when the list says so" {
+    let d = fruit(false)
+    let at = d.place("Apple")
+    d.click_at(at.x + 20.0, at.y + 10.0)
+    assert d.page.said.is_empty() && d.page.list.chosen() == ["apple"]
+    d.page.list.opens = .Once
+    // Also the one that is chosen.
+    d.wait(1000)
+    d.click_at(at.x + 20.0, at.y + 10.0)
+    let at = d.place("Banana")
+    d.click_at(at.x + 20.0, at.y + 10.0)
+    assert d.page.said == ["open apple", "open banana"]
+}
+
 test "letters go to the next name that starts with them, also when they come one by one" {
     let d = fruit(false)
     assert d.tab_to("Fruit")

@@ -69,7 +69,7 @@ priv fn row_at(rows: Vec<Seen>, y: f32) -> u64 {
 }
 
 /// Where a selection is on a row.
-priv fn band(r: Seen, lo: u64, hi: u64, letter: f32) -> Option<ui.Rect> {
+fn band(r: Seen, lo: u64, hi: u64, letter: f32) -> Option<ui.Rect> {
     let from = std.num.max(lo, r.start + r.run.lo)
     let to = std.num.min(hi, r.start + r.run.hi)
     if from > to || lo == hi { return .None }
@@ -94,12 +94,13 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
     let top = if heads.is_empty() { 0.0 } else { heads[heads.len() - 1].y + s.line() }
     let gutter = s.gutter()
     let clip = v.style(ui.Style { clip_children: true })
+    s.aim_again(mut v, rows, heads, across)
     let g = v.open_stack("editor", ui.Box { w: .Fixed(w), h: .Fixed(h), style: clip })
     let code = v.open_stack("code", ui.Box { w: .Fill, h: .Fill })
     s.paint_rows(mut v, p, Band { key: "rows", top, h: h - top }, mut rows, across)
     if !heads.is_empty() { s.paint_heads(mut v, p, heads, across) }
     v.end(move code)
-    v.pointer(.Text)
+    v.pointer(if s.aim.over is .Some(_) { .Pointer } else { .Text })
     v.on_input { move e => s.reply(move e, rows, heads, across) }
     v.always_tab()
     s.describe(mut v, rows, across)
@@ -112,6 +113,18 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
         s.slide.draw_knob(mut v, k, p, |m: kit.scroll.HeldMsg| -> Msg { .Slide(m) })
     }
     v.end(move g)
+}
+
+/// Command went down, or the text moved, under a pointer that rests.
+priv fn State.aim_again(s: State, mut v: ui.View<Msg>, rows: Vec<Seen>, heads: Vec<Head>, across: f32) {
+    if !s.aim.on || s.aim.over is .Some(_) || s.press is .Some(_) { return }
+    let id = v.scope_id().child("editor").child("code")
+    let .Some(at) = v.place_of(id) else { return }
+    let (px, py) = v.pointer_now()
+    let (x, y) = (px - at.rect.x, py - at.rect.y)
+    if x < s.gutter() || y < 0.0 || !at.rect.contains(px, py) || head_at(heads, y, s.line()) is .Some(_) { return }
+    let over = s.link_under(rows, x - s.gutter() + across, y)
+    if over is .Some(_) { v.tell(.Aim(Aim { on: true, over })) }
 }
 
 /// A part of the box from `top` on. What sticks out of it doesn't show.
@@ -220,6 +233,7 @@ priv fn State.paint_text(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Ve
     }
     s.paint_marks(mut v, p, rows, across)
     for r in rows { r.run.paint(mut v, p, 0.0 - across, r.y) }
+    s.paint_link(mut v, p, rows, across)
     for r in rows {
         if !r.last || !s.is_folded(r.line) { continue }
         let at = s.dots(r, across)
@@ -322,6 +336,8 @@ priv fn State.reply(s: State, move e: ui.InputEvent, rows: Vec<Seen>, heads: Vec
             if r.last && s.is_folded(r.line) && s.dots(r, across).contains(e.x - gutter, e.y) {
                 return .Send(.Fold(r.line))
             }
+            let plain = clicks == 1 && e.mods.cmd && !e.mods.shift && !e.mods.opt && !e.mods.ctrl
+            if plain && s.link_under(rows, x, e.y) is .Some(_) { return .Send(.Follow(under(rows, x, e.y))) }
             let (at, up) = hit(rows, x, e.y)
             // A press on a line's number selects the line.
             let clicks = if e.x < gutter { 3u32 } else { clicks }
@@ -330,7 +346,13 @@ priv fn State.reply(s: State, move e: ui.InputEvent, rows: Vec<Seen>, heads: Vec
         }
         .Move => {
             let on = e.x < gutter
-            if s.press is .None { return if on == s.at_gutter { .Pass } else { .Send(.AtGutter(on)) } }
+            if s.press is .None {
+                if on != s.at_gutter { return .Send(.AtGutter(on)) }
+                let leads = e.mods.cmd && head is .None && !on
+                let over: Option<(u64, u64)> = if leads { s.link_under(rows, x, e.y) } else { .None }
+                let aim = Aim { on: e.mods.cmd, over }
+                return if aim == s.aim { .Pass } else { .Send(.Aim(aim)) }
+            }
             let (at, up) = hit(rows, x, e.y)
             .Send(.Drag { at, up, x: e.x, y: e.y })
         }
@@ -353,7 +375,10 @@ priv fn State.reply(s: State, move e: ui.InputEvent, rows: Vec<Seen>, heads: Vec
                 lo: s.buffer.byte_at_units(base + lo.to_u64()), hi: s.buffer.byte_at_units(base + hi.to_u64())
             })
         }
-        .Leave => if s.at_gutter { .Send(.AtGutter(false)) } else { .Pass }
+        // The pointer didn't move, so the next frame looks where it is.
+        .Mods => if e.mods.cmd == s.aim.on { .Pass } else { .Send(.Aim(Aim { on: e.mods.cmd })) }
+        .Leave => if s.at_gutter { .Send(.AtGutter(false)) }
+            else if s.aim.is_off() { .Pass } else { .Send(.Aim(Aim {})) }
         .Focus => .Send(.Focus)
         .Blur => .Send(.Blur)
         _ => .Pass

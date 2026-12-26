@@ -228,6 +228,7 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
                 if dy.abs() > 2.0 * dx.abs() { s.sway = .Down } else if dx.abs() > 2.0 * dy.abs() { s.sway = .Across }
             }
             s.follows = false
+            s.aim.over = .None
             if s.sway != .Across { s.held.on(.Wheel { by: dy, precise, phase, momentum, at_ns }, now) }
             if s.sway != .Down { s.slide.on(.Wheel { by: dx, precise, phase, momentum, at_ns }, now) }
             if phase is .None && momentum is .None || momentum is .Ended | .Cancelled { s.sway = .Free }
@@ -292,6 +293,14 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             s.at_gutter = on
             return .Nothing
         }
+        .Aim(aim) => {
+            s.aim = aim
+            return .Nothing
+        }
+        .Follow(at) => {
+            s.follow(at)
+            return .Follow(at)
+        }
         .Up => {
             s.press = .None
             return .Nothing
@@ -304,6 +313,7 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
         .Blur => {
             s.focused = false
             s.press = .None
+            s.aim = Aim {}
             if s.marked is .None { return .Nothing }
             s.keep_marked()
             return .Edited
