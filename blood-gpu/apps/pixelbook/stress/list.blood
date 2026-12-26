@@ -230,21 +230,13 @@ fn List.find(s: List, key: str) -> Option<u64> { s.rows.find_index { r => r.key 
 fn List.piece(s: List, spot: Spot) -> u64 { s.first[spot.row] + spot.part }
 /// The part of a row that piece `i` is.
 fn List.spot(s: List, i: u64) -> Spot {
-    let (low, high): (u64, u64) = (0, s.rows.len())
-    while low + 1 < high {
-        let mid = (low + high) / 2
-        if s.first[mid] <= i { low = mid } else { high = mid }
-    }
-    Spot { row: low, part: i - s.first[low] }
+    let row = std.slice.partition_point(s.first[0..s.rows.len()], { first => first <= i }) - 1
+    Spot { row, part: i - s.first[row] }
 }
 /// Where the window is once it has moved to `y` of the guessed height.
 fn List.near(s: List, y: f32) -> Spot {
-    let (low, high): (u64, u64) = (0, s.above.len() - 1)
-    while low + 1 < high {
-        let mid = (low + high) / 2
-        if s.above[mid] <= y { low = mid } else { high = mid }
-    }
-    Spot { within: std.f32.max(0.0, y - s.above[low]), ..s.spot(low) }
+    let i = std.slice.partition_point(s.above[0..s.above.len() - 1], { top => top <= y }).saturating_sub(1)
+    Spot { within: std.f32.max(0.0, y - s.above[i]), ..s.spot(i) }
 }
 
 fn List.jump(mut s: List, key: str, part: u64) {

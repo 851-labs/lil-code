@@ -31,13 +31,7 @@ pub fn State.matches(s: State) -> (Option<u64>, u64) {
 }
 /// The first match that starts at `at` or later.
 fn first_from(hits: Vec<text.Match>, at: u64) -> u64 {
-    let lo: u64 = 0
-    let hi = hits.len()
-    while lo < hi {
-        let mid = (lo + hi) / 2
-        if hits[mid].lo < at { lo = mid + 1 } else { hi = mid }
-    }
-    lo
+    std.slice.partition_point(hits, { m => m.lo < at })
 }
 /// Selects the next match after the caret, or the one before it, and goes around at the ends.
 fn State.find_next(mut s: State, back: bool) {

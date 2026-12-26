@@ -129,13 +129,7 @@ priv fn Layout.retained_slots(l: Layout, items: Vec<Item>) -> Vec<u64> {
     matches
 }
 priv fn first_tail(tails: Vec<Tail>, row: u64) -> u64 {
-    let lo: u64 = 0
-    let hi = tails.len()
-    while lo < hi {
-        let mid = (lo + hi) / 2
-        if tails[mid].row < row { lo = mid + 1 } else { hi = mid }
-    }
-    lo
+    std.slice.partition_point(tails, { t => t.row < row })
 }
 
 priv fn Layout.reorder(mut l: Layout, items: Vec<Item>, animated: bool) {

@@ -74,13 +74,8 @@ fn Strip.add_cells(mut s: Strip, cells: [Cell], pool: Pool) {
 
 /// The piece over cell `col`.
 priv fn Strip.piece_at(s: Strip, col: u64) -> Option<Piece> {
-    let (low, high) = (0u64, s.pieces.len())
-    while low < high {
-        let middle = (low + high) / 2
-        let p = s.pieces[middle]
-        if col < p.col { high = middle } else if col >= p.col + p.cols { low = middle + 1 } else { return .Some(p) }
-    }
-    .None
+    let i = std.slice.partition_point(s.pieces, { p => p.col + p.cols <= col })
+    if i < s.pieces.len() && s.pieces[i].col <= col { .Some(s.pieces[i]) } else { .None }
 }
 
 /// The byte that the letter over cell `col` starts at.
@@ -93,13 +88,9 @@ priv fn Strip.byte_at(s: Strip, col: u64) -> u64 {
 
 /// The cell that the letter with byte `at` starts in.
 priv fn Strip.col_at(s: Strip, at: u64) -> u64 {
-    let (low, high) = (0u64, s.pieces.len())
-    while low < high {
-        let middle = (low + high) / 2
-        if s.pieces[middle].to <= at { low = middle + 1 } else { high = middle }
-    }
-    if low == s.pieces.len() { return s.cols }
-    let p = s.pieces[low]
+    let i = std.slice.partition_point(s.pieces, { p => p.to <= at })
+    if i == s.pieces.len() { return s.cols }
+    let p = s.pieces[i]
     if p.ascii { p.col + (at - p.from) } else { p.col }
 }
 

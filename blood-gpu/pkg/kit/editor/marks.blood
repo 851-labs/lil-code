@@ -21,13 +21,8 @@ pub fn State.set_changes(mut s: State, move changes: Vec<Change>) {
     s.changes = move changes
 }
 fn State.change_of(s: State, line: u64) -> kit.GutterMark {
-    let lo: u64 = 0
-    let hi = s.changes.len()
-    while lo < hi {
-        let mid = (lo + hi) / 2
-        if s.changes[mid].line < line { lo = mid + 1 } else { hi = mid }
-    }
-    if lo < s.changes.len() && s.changes[lo].line == line { s.changes[lo].mark } else { .None }
+    let i = std.slice.partition_point(s.changes, { c => c.line < line })
+    if i < s.changes.len() && s.changes[i].line == line { s.changes[i].mark } else { .None }
 }
 
 /// Places to find again after edits, such as those that Back goes to. They take the place of the ones before.

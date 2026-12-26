@@ -47,10 +47,6 @@ fn Fold.rows(f: Fold) -> u64 { f.above(f.ends.len()) + f.open }
 fn Fold.row_of(f: Fold, line: u64) -> u64 { f.above(line.saturating_sub(f.first)) }
 /// The line that row `row` is part of, and which of its rows that is.
 fn Fold.line_at(f: Fold, row: u64) -> (u64, u64) {
-    let (low, high) = (0u64, f.ends.len())
-    while low < high {
-        let middle = (low + high) / 2
-        if f.ends[middle] <= row { low = middle + 1 } else { high = middle }
-    }
-    (f.first + low, row - f.above(low))
+    let i = std.slice.partition_point(f.ends, { end => end <= row })
+    (f.first + i, row - f.above(i))
 }

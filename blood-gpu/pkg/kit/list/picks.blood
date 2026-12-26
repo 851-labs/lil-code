@@ -22,13 +22,8 @@ pub fn Picks.new(many: bool) -> Picks { Picks { many } }
 /// Whether a row is chosen. This and `count` copy nothing, so a view can ask in every frame.
 pub fn Picks.has(s: Picks, row: u64) -> bool {
     // A rubber band over a grid leaves a run in each of its lines.
-    let low: u64 = 0
-    let high = s.runs.len()
-    while low < high {
-        let mid = (low + high) / 2
-        if s.runs[mid].to <= row { low = mid + 1 } else { high = mid }
-    }
-    low < s.runs.len() && s.runs[low].from <= row
+    let i = std.slice.partition_point(s.runs, { r => r.to <= row })
+    i < s.runs.len() && s.runs[i].from <= row
 }
 /// Nothing is chosen, and the keyboard is on no row.
 fn Picks.is_new(s: Picks) -> bool { s.runs.is_empty() && s.anchor is .None && s.cursor is .None }

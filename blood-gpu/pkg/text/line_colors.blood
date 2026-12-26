@@ -61,13 +61,7 @@ pub fn LineColors.edited(mut c: LineColors, e: LineEdit) {
 pub fn LineColors.has_read(c: LineColors, line: u64) -> bool { c.done > line }
 /// The first stop past line `line`.
 priv fn LineColors.after(c: LineColors, line: u64) -> u64 {
-    let lo: u64 = 0
-    let hi = c.stops.len()
-    while lo < hi {
-        let mid = (lo + hi) / 2
-        if c.stops[mid].line <= line { lo = mid + 1 } else { hi = mid }
-    }
-    lo
+    std.slice.partition_point(c.stops, { s => s.line <= line })
 }
 
 /// Reads on toward line `to`, at most `budget` lines of the usual length, and visits all that it reads. False if there

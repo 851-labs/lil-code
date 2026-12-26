@@ -33,17 +33,8 @@ fn end_of_character(s: [u8], from: u64) -> u64 {
 }
 /// Looks `word` up in a sorted list.
 fn in_words(words: [str], word: [u8]) -> bool {
-    let low: u64 = 0
-    let high = words.len()
-    while low < high {
-        let mid = (low + high) / 2
-        match order_of(words[mid], word) {
-            .Equal => return true
-            .Less => { low = mid + 1 }
-            .Greater => { high = mid }
-        }
-    }
-    false
+    let i = std.slice.partition_point(words, { w => order_of(w, word) is .Less })
+    i < words.len() && order_of(words[i], word) is .Equal
 }
 priv fn order_of(a: [u8], b: [u8]) -> std.Ordering {
     for i in 0..std.num.min(a.len(), b.len()) {

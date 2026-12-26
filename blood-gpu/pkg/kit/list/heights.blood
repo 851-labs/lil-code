@@ -43,14 +43,6 @@ fn Heights.at(s: Heights, y: f32) -> u64 {
     if n == 0 || y <= 0.0 { return 0 }
     match s {
         .Same { h, .. } => std.num.min((y / h).to_u64(), n - 1)
-        .Own(tops) => {
-            let low: u64 = 0
-            let high = n
-            while high - low > 1 {
-                let mid = (low + high) / 2
-                if tops[mid] <= y { low = mid } else { high = mid }
-            }
-            low
-        }
+        .Own(tops) => std.slice.partition_point(tops[0..n], { top => top <= y }).saturating_sub(1)
     }
 }

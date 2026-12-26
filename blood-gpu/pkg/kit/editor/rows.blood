@@ -38,14 +38,10 @@ fn Rows.of_line(r: Rows, line: u64) -> u64 { r.count[line].to_u64() }
 /// The line that a row shows, and which of its rows that is.
 fn Rows.at(r: Rows, row: u64) -> (u64, u64) {
     let row = std.num.min(row, r.total - 1)
-    let lo: u64 = 0
-    let hi = r.before.len()
-    while hi - lo > 1 {
-        let mid = (lo + hi) / 2
-        if r.before[mid] <= row { lo = mid } else { hi = mid }
-    }
-    let left = row - r.before[lo]
-    let line = lo * BLOCK
+    // Nothing is before the first block.
+    let block = std.slice.partition_point(r.before, { rows => rows <= row }) - 1
+    let left = row - r.before[block]
+    let line = block * BLOCK
     while left >= r.count[line].to_u64() {
         left -= r.count[line].to_u64()
         line += 1

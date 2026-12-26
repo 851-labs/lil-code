@@ -241,18 +241,11 @@ fn Row.color(mut r: Row) {
 
 /// The spans of one part, counted from its start.
 fn Row.spans_in(r: Row, part: Part) -> Vec<ui.RichSpan> {
-    let low: u64 = 0
-    let high = r.spans.len()
-    while low < high {
-        let mid = (low + high) / 2
-        if r.spans[mid].end <= part.start { low = mid + 1 } else { high = mid }
-    }
     let out: Vec<ui.RichSpan> = []
-    while low < r.spans.len() {
-        let s = r.spans[low]
+    for i in std.slice.partition_point(r.spans, { s => s.end <= part.start })..r.spans.len() {
+        let s = r.spans[i]
         out.push(ui.RichSpan { end: std.num.min(s.end, part.end) - part.start, ..s })
         if s.end >= part.end { break }
-        low += 1
     }
     out
 }

@@ -118,7 +118,7 @@ priv fn Page.about(s: Page) -> str {
 fn Run.title(r: Run) -> str {
     let mode = r.mode.clone()
     let version = r.builds[0].version.clone()
-    let short = version[0..std.num.min(10, version.len())]
+    let short = version[0..version.floor_char_boundary(std.num.min(10, version.len()))]
     let partial = if r.complete { "" } else { " · Partial" }
     "${std.text.upper(mode[0..1])}${mode[1..mode.len()]} · ${r.stamp} · $short$partial"
 }

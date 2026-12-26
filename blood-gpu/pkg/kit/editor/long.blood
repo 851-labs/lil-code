@@ -1,6 +1,9 @@
 /// Long lines, of which a frame draws only the part in sight. What is known about the others that show comes from
 /// going through them in every frame, and that would take too long for these: a minified file is a line of a megabyte.
 ///
+/// A letter typed in such a line still gives all of it its colors again, in about 0.2 s for a megabyte. Such files are
+/// made by programs and seldom typed in, so that may stay.
+///
 /// A frame that meets a long line that isn't here goes through it, and asks for it to be kept.
 namespace kit.editor
 
