@@ -3688,6 +3688,12 @@ static uint64_t blood_ui_poll_impl(
                     } else if (t == NSEventTypeFlagsChanged) {
                         uint32_t mods = translate_mods(e.modifierFlags);
                         inbox_push(dst, (HostEvent){ .kind = UI_EV_MODS, .mods = mods, .a = 0, .b = 0, .t_ns = ts });
+                        // Input methods listen for it too: a tap on Shift switches between Chinese and Latin letters.
+                        end_shell_borrow(dst);
+                        dst = NULL;
+                        tl_live_poll.in_appkit_send = true;
+                        [NSApp sendEvent:e];
+                        tl_live_poll.in_appkit_send = false;
                     } else {
                         end_shell_borrow(dst);
                         dst = NULL;

@@ -116,3 +116,10 @@ test "Behind a sheet only the app's own commands work, from the menu bar and by 
         assert passes("sheet_keys")?
     }
 }
+
+test "Input methods hear of modifier keys, and the app hears once" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        assert passes("modifiers")?
+    }
+}
