@@ -7,7 +7,7 @@ fn entry_json(id: str, position: u64, rest: str) -> str {
 }
 fn read_entry(id: str, position: u64, rest: str) -> Entry {
     RawEntry { json: entry_json(id, position, rest) }.read() ?? Entry {
-        turn_id: .new("unreadable"), entry_id: id.clone(), position: 0, block: .Status("Unreadable")
+        thread_id: .new("t"), turn_id: .new("unreadable"), entry_id: id.clone(), position: 0, block: .Status("Unreadable")
     }
 }
 priv fn block(rest: str) -> model.conversation.Block { read_entry("e", 1, rest).block }

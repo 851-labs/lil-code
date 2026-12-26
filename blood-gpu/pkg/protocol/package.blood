@@ -1,2 +1,3 @@
-/// A conversation's history as the server writes it, and how it reads in a transcript. It has no connection.
+/// The server's records and its stream of changes, and how a conversation's history reads in a transcript. It has no
+/// connection.
 Package { name: "protocol", deps: [Dep { name: "core" }, Dep { name: "model" }] }

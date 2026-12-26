@@ -1,0 +1,113 @@
+/// What the server says about conversations, projects and accounts. The records keep its own words, because one that
+/// this build doesn't know must not fail a whole reply. Unknown fields are skipped.
+namespace protocol
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Thread {
+    pub thread_id: core.ThreadId
+    pub project_id: Option<core.ProjectId>
+    pub owner_id: str
+    pub title: str
+    pub agent: str
+    pub account_id: Option<core.AccountId>
+    pub model: Option<str>
+    pub location: Location
+    pub access: str
+    pub turn_id: core.TurnId
+    pub status: str
+    pub updated_at: u64
+    pub pinned: bool = false
+    pub archived: bool = false
+    /// The checkout, only while the server considers it active.
+    pub path: Option<str>
+    /// JSON of where it came from, or `null`.
+    @std.Json(raw: true) pub imported: str = "null"
+}
+@derive(std.Json, Eq)
+pub struct Location { pub kind: str, @std.Json(omit_empty: true) pub base: Option<str> }
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Approval {
+    pub thread_id: core.ThreadId
+    pub turn_id: core.TurnId
+    pub approval_id: core.ApprovalId
+    pub agent: str
+    pub cwd: str
+    /// The exact JSON of what the agent wants to do.
+    @std.Json(raw: true) pub action: str
+    pub scope: str
+    pub choices: Vec<str>
+    pub expires_at: u64
+}
+
+/// What the agent wants to know. Only the device that runs the turn has it.
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Question {
+    pub thread_id: core.ThreadId
+    pub turn_id: core.TurnId
+    pub question_id: core.QuestionId
+    pub fields: Vec<QuestionField>
+    pub expires_at: u64
+}
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct QuestionField {
+    pub field_id: str, pub header: str, pub question: str, pub options: Vec<QuestionOption>, pub allow_text: bool
+}
+@derive(std.Json, Eq)
+pub struct QuestionOption { pub label: str, pub description: str }
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Project { pub project_id: core.ProjectId, pub name: str, pub path: Option<str>, pub trusted: bool }
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Account {
+    pub account_id: core.AccountId, pub name: str, pub agent: str, pub provider: str
+    pub auth: str, pub credential_status: str
+}
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Sidebar {
+    pub group_by: str
+    pub pinned_thread_ids: Vec<core.ThreadId>
+    pub sections: Vec<Section>
+}
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Section { pub section_id: core.SectionId, pub name: str, pub thread_ids: Vec<core.ThreadId> }
+
+/// A provider's program as the server was started with it.
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Agent { pub agent: str, pub available: bool, pub requires_account: bool }
+
+/// One page of a conversation, and what holds for all of it.
+@derive(std.Json, Eq)
+pub struct Page {
+    pub thread: Thread
+    pub turns: Vec<Turn>
+    pub entries: Vec<RawEntry>
+    pub question: Option<Question>
+    pub pending: Vec<Approval>
+    /// Where the next older page ends. Nothing when this is the beginning.
+    pub before: Option<u64>
+}
+
+/// Everything the app may see, without the insides of conversations.
+@derive(std.Json, Eq)
+pub struct Workspace {
+    /// Where to follow the changes from.
+    pub cursor: str
+    pub projects: Vec<Project>
+    pub accounts: Vec<Account>
+    pub agents: Vec<Agent>
+    pub threads: Vec<Thread>
+    /// Nothing for a client that may see only a part.
+    pub sidebar: Option<Sidebar>
+}

@@ -9,6 +9,7 @@ pub struct RawEntry { @std.Json(raw: true) pub json: str }
 
 /// A stable place in a turn. A newer version has the same `entry_id` and takes the place of the older one.
 @derive(Eq) pub struct Entry {
+    pub thread_id: core.ThreadId
     pub turn_id: core.TurnId
     pub entry_id: str
     /// From 1 within the turn. There can be gaps.
@@ -18,13 +19,15 @@ pub struct RawEntry { @std.Json(raw: true) pub json: str }
 
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct Head { turn_id: core.TurnId, entry_id: str, position: u64, kind: str }
+priv struct EntryHead {
+    thread_id: core.ThreadId, turn_id: core.TurnId, entry_id: str, position: u64, kind: str
+}
 
 priv const UNSUPPORTED: str = "Unsupported message"
 
 /// Nothing when it doesn't even say which entry it is.
 pub fn RawEntry.read(raw: RawEntry) -> Option<Entry> {
-    let head = std.json.decode<Head>(raw.json) ?? return .None
+    let head = std.json.decode<EntryHead>(raw.json) ?? return .None
     let block: Option<model.conversation.Block> = match head.kind {
         "message" => read_message(raw.json)
         "tool" => read_tool(raw.json)
@@ -34,7 +37,8 @@ pub fn RawEntry.read(raw: RawEntry) -> Option<Entry> {
         _ => .None
     }
     .Some(Entry {
-        turn_id: head.turn_id.clone(), entry_id: head.entry_id.clone(), position: head.position
+        thread_id: head.thread_id.clone(), turn_id: head.turn_id.clone(), entry_id: head.entry_id.clone()
+        position: head.position
         block: block ?? .Status(UNSUPPORTED)
     })
 }
@@ -50,9 +54,14 @@ priv fn read_message(json: str) -> Option<model.conversation.Block> {
     for a in body.attachments { text.push("\nAttachment · ${a.name}") }
     match body.role {
         "user" => .Some(.Prompt(text))
-        "assistant" => .Some(if body.phase == .Some("progress") { .Work(.Progress(text)) } else { .Reply(text) })
+        "assistant" => .Some(assistant_block(text, body.phase))
         _ => .None
     }
+}
+
+/// A note on the way is work. Not every provider says which messages are.
+fn assistant_block(text: str, phase: Option<str>) -> model.conversation.Block {
+    if phase == .Some("progress") { .Work(.Progress(text.clone())) } else { .Reply(text.clone()) }
 }
 
 @derive(std.Json)

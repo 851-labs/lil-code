@@ -1,0 +1,108 @@
+/// What the server has, as far as the app follows it: the workspace and the conversations that are open.
+namespace protocol
+
+pub struct Mirror { pub workspace: Workspace, pub open: Vec<History> = [] }
+
+pub fn Mirror.history(m: Mirror, id: core.ThreadId) -> Option<view History> {
+    let i = m.index(id) ?? return .None
+    m.open.get_view(i)
+}
+priv fn Mirror.index(m: Mirror, id: core.ThreadId) -> Option<u64> {
+    m.open.find_index { h => h.thread.thread_id == id }
+}
+
+/// Opens a conversation, or takes a newer read of it.
+pub fn Mirror.show(mut m: Mirror, move page: History) {
+    let .Some(i) = m.index(page.thread.thread_id) else {
+        m.open.push(page)
+        return
+    }
+    m.open[i] = page.after(m.open[i])
+}
+pub fn Mirror.close(mut m: Mirror, id: core.ThreadId) { m.open.retain { h => h.thread.thread_id != id } }
+
+/// Applies one group. The answer names conversations that miss some text and have to be read again. Changes inside
+/// conversations that aren't open are left out: opening one reads it.
+pub fn Mirror.apply(mut m: Mirror, group: Vec<Change>) -> Vec<core.ThreadId> {
+    m.apply_projects(group)
+    // An entry can come before the turn it belongs to.
+    for change in group {
+        if change is .Turn(turn) && m.index(turn.thread_id) is .Some(i) { m.open[i].put_turn(turn) }
+    }
+    let gaps: Vec<core.ThreadId> = []
+    for change in group {
+        if m.apply_one(change) == Applied.Gap && change is .Text(piece) && !gaps.contains(piece.thread_id) {
+            gaps.push(piece.thread_id.clone())
+        }
+    }
+    gaps
+}
+
+/// The positions hold once every project of the group is out of the list.
+priv fn Mirror.apply_projects(mut m: Mirror, group: Vec<Change>) {
+    for change in group {
+        match change {
+            .Project { project, .. } => m.workspace.projects.retain { p => p.project_id != project.project_id }
+            .RemovedProject(id) => m.workspace.projects.retain { p => p.project_id != id }
+            _ => {}
+        }
+    }
+    for change in group {
+        if change is .Project { project, position } {
+            let at = std.num.min(position, m.workspace.projects.len())
+            // `at` is never past the end.
+            m.workspace.projects.insert(at, project.clone()) ?? ()
+        }
+    }
+}
+
+priv fn Mirror.apply_one(mut m: Mirror, change: Change) -> Applied {
+    match change {
+        .Text(piece) => { if m.index(piece.thread_id) is .Some(i) { return m.open[i].add_text(piece) } }
+        .Entry { thread_id, entry } => { if m.index(thread_id) is .Some(i) { m.open[i].put_entry(entry) } }
+        .Thread(thread) => m.put_thread(thread)
+        .Approval { thread_id, turn_id, approval } => {
+            if m.index(thread_id) is .Some(i) {
+                m.open[i].pending.retain { a => a.turn_id != turn_id }
+                if approval is .Some(a) { m.open[i].pending.push(a.clone()) }
+            }
+        }
+        .Question { thread_id, turn_id, question } => {
+            if m.index(thread_id) is .Some(i) {
+                let settled = m.open[i].question is .Some(q) && q.turn_id == turn_id
+                if question is .Some(_) || settled { m.open[i].question = question.clone() }
+            }
+        }
+        .Account(account) => {
+            if m.workspace.accounts.find_index({ a => a.account_id == account.account_id }) is .Some(i) {
+                m.workspace.accounts[i] = account.clone()
+            } else {
+                m.workspace.accounts.push(account.clone())
+            }
+        }
+        .Sidebar(sidebar) => { m.workspace.sidebar = .Some(sidebar.clone()) }
+        .RemovedAccount(id) => m.workspace.accounts.retain { a => a.account_id != id }
+        .RemovedThread(id) => {
+            m.workspace.threads.retain { t => t.thread_id != id }
+            m.close(id)
+        }
+        .RemovedTurn(id) => { for i in 0..m.open.len() { m.open[i].turns.retain { t => t.turn.turn_id != id } } }
+        .RemovedEntry(id) => {
+            for i in 0..m.open.len() {
+                for k in 0..m.open[i].turns.len() { m.open[i].turns[k].entries.retain { e => e.entry_id != id } }
+            }
+        }
+        // These went first.
+        .Turn(_) | .Project { .. } | .RemovedProject(_) | .Unknown => {}
+    }
+    .Done
+}
+
+priv fn Mirror.put_thread(mut m: Mirror, thread: Thread) {
+    if m.index(thread.thread_id) is .Some(i) { m.open[i].thread = thread.clone() }
+    if m.workspace.threads.find_index({ t => t.thread_id == thread.thread_id }) is .Some(i) {
+        m.workspace.threads[i] = thread.clone()
+    } else {
+        m.workspace.threads.push(thread.clone())
+    }
+}

@@ -57,16 +57,10 @@ priv fn Turn.outcome(t: Turn, notice: str) -> model.conversation.Outcome {
     }
 }
 
-/// The transcript of `turns`, oldest first. The entries of each turn are in their order already.
-pub fn transcript(turns: Vec<Turn>, entries: Vec<Entry>) -> Vec<model.conversation.Entry> {
-    let of_turn: Map<core.TurnId, Vec<u64>> = Map.new()
-    for i in 0..entries.len() {
-        let list = of_turn.remove(entries[i].turn_id) ?? []
-        list.push(i)
-        of_turn.insert(entries[i].turn_id.clone(), list)
-    }
+/// How `turns` read, oldest first.
+pub fn transcript(turns: Vec<TurnHistory>) -> Vec<model.conversation.Entry> {
     let out: Vec<model.conversation.Entry> = []
-    for t in turns { t.add_rows([entries[i].clone() for i in of_turn.remove(t.turn_id) ?? []], mut out) }
+    for t in turns { t.turn.add_rows(t.entries, mut out) }
     out
 }
 
