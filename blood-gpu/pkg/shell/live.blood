@@ -74,7 +74,7 @@ priv linear struct Running {
 }
 
 /// Runs what is asked for until `Hub.finish`. It needs a thread to itself.
-pub fn serve(hub: Hub) needs { std.sys.Poll, Bell, pty.PtySys, std.os.Libc } {
+pub fn serve(hub: Hub) needs { std.sys.Poll, std.tasks.Tasks, Bell, pty.PtySys, std.os.Libc } {
     let .Some(queue) = hub.queue.with({ mut q => std.mem.replace(mut q, .None) }) else { return }
     let all: Vec<Running> = []
     let ready: Vec<std.sys.PollEvent> = []
@@ -100,7 +100,9 @@ pub fn serve(hub: Hub) needs { std.sys.Poll, Bell, pty.PtySys, std.os.Libc } {
         if finished && all.is_empty() { break }
         let ending = all.find_index({ r => r.due is .Some(_) }) is .Some(_)
         // Without a queue there is no telling when to go on, so it looks now and then.
-        let _ = std.sys.Poll.wait(mut queue, mut ready, if ending { .Some(LOOK_NS) } else { .None }) ?? 0
+        if (try std.sys.Poll.wait(mut queue, mut ready, if ending { .Some(LOOK_NS) } else { .None })) is .Err(_) {
+            std.tasks.sleep(std.time.nanos(LOOK_NS)) ?? ()
+        }
     }
     for r in move all { hub.end(mut queue, move r, .Unknown) }
     std.sys.Poll.close(mut queue) ?? ()
