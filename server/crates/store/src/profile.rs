@@ -125,7 +125,7 @@ fn unlock(profile: &Path, passphrase: &str) -> anyhow::Result<Connection> {
         unsafe { rusqlite::ffi::sqlite3_key(conn.handle(), passphrase.as_ptr().cast(), len) };
     ensure!(
         status == rusqlite::ffi::SQLITE_OK,
-        "Profile encryption failed"
+        "Profile encryption failed (code {status})"
     );
     // Closing the last SQLite connection normally checkpoints any outstanding
     // WAL. Leave recovery to the profile's own version. For a clean profile,

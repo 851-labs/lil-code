@@ -80,7 +80,7 @@ fn turn_cleanup_keeps_other_turns_and_never_touches_shared_history() {
     db.remember(QUEUE, "first", &true).unwrap();
     let turn = serde_json::from_value(json!({
         "threadId":"t","turnId":"first","ownerId":db.id(),
-        "number":1,"access":"none","status":"completed"
+        "number":1,"access":"none","status":"completed","startedAt":1,"finishedAt":2
     }))
     .unwrap();
     db.put(kinds::TURN, "first", &turn).unwrap();
