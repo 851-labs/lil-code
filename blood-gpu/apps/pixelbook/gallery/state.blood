@@ -37,8 +37,8 @@ struct State {
     /// Whether the panes move to their widths. Only showing and hiding one does that: a drag, a new window size
     /// and another page have them there at once.
     slides: bool = false
-    side_grip: kit.panes.Divider = kit.panes.Divider {}
-    info_grip: kit.panes.Divider = kit.panes.Divider {}
+    side_grip: kit.panes.Divider = kit.panes.Divider.new()
+    info_grip: kit.panes.Divider = kit.panes.Divider.new()
     all: Vec<CatalogItem>
     nav: Navigator
     toc: kit.navigation.State = kit.navigation.State.new("Table of Contents", top: CONTENTS_TOP)

@@ -16,7 +16,7 @@ const LEAST: f32 = 84.0
 
 pub enum Msg { Grip(kit.panes.DividerMsg) }
 
-pub struct State { split: f32 = USUAL, grip: kit.panes.Divider = kit.panes.Divider {} }
+pub struct State { split: f32 = USUAL, grip: kit.panes.Divider = kit.panes.Divider.new() }
 
 pub fn start(variant: u64) -> State { State {} }
 
