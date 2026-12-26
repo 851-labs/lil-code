@@ -15,7 +15,10 @@ struct Known {
     open: Option<str> = .None
     priv listed: Vec<Listed> = []
     priv held: Vec<Held> = []
+    /// What went to the Trash from here, for taking it back.
+    trashed: Vec<Trashed> = []
 }
+struct Trashed { ticket: core.Ticket, path: str, place: str, inode: u64 }
 fn Known.of(root: str) -> Known { Known { open: .Some(root.clone()) } }
 fn Known.root(o: Known) -> str fails { model.project.Fault } {
     if o.open is .Some(root) { root.clone() } else { fail model.project.Fault.Missing }
@@ -78,6 +81,23 @@ fn Known.hold(mut o: Known, path: str, stamp: model.project.Stamp) needs { std.s
 }
 fn Known.let_go(mut o: Known, path: str) { o.held.retain({ h => h.path != path }) }
 fn Known.holds(o: Known, path: str) -> bool { o.held.any({ h => h.path == path }) }
+
+/// Everything the app knows below `from` is below `to` now. The app moved it, so that is no news.
+fn Known.follow(mut o: Known, from: str, to: str) needs { std.sys.Fs } {
+    for h in mut o.held { if model.project.moved(h.path, from, to) is .Some(path) { h.path = move path } }
+    let root = o.root() ?? return
+    for l in mut o.listed {
+        let .Some(folder) = model.project.moved(l.folder, from, to) else { continue }
+        // Events name real paths. One that can't be found is dropped with the next news.
+        l.real = locate(root, folder) ?? l.real.clone()
+        l.folder = move folder
+    }
+}
+/// The app deleted this.
+fn Known.drop(mut o: Known, path: str) {
+    o.held.retain({ h => !model.project.is_in(h.path, path) })
+    o.listed.retain({ l => !model.project.is_in(l.folder, path) })
+}
 
 /// The listed folders and held files that aren't what the app knows, after something happened in `moved`.
 fn Known.news(mut o: Known, moved: Moved) -> (Vec<str>, Vec<str>) needs { std.sys.Fs } {

@@ -8,6 +8,13 @@ pub fn serve(
     way: std.sync.Channel<connection.link.Far<Asked, model.project.Heard>>
     folder: str
 ) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, connection.link.Wake, Disk } {
+    provide { MacFinder } { serve_with(way, folder) }
+}
+/// The same with another Trash, for tests.
+fn serve_with(
+    way: std.sync.Channel<connection.link.Far<Asked, model.project.Heard>>
+    folder: str
+) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, connection.link.Wake, Disk, Finder } {
     let far = way.recv() ?? return
     let watch = Disk.watch_new()
     let project: std.sync.Mutex<Known> = std.sync.Mutex.new(Known {})
@@ -26,7 +33,7 @@ pub fn serve(
                 let _ = questions.try_send(Question { ticket: asked.ticket, root })
                 continue
             }
-            let event = do_job(asked.job, watch, folder, project, far) ?? continue
+            let event = do_job(asked, watch, folder, project, far) ?? continue
             far.post(model.project.Heard { ticket: .Some(asked.ticket), event })
         }
         Disk.watch_stop(watch)
@@ -70,10 +77,10 @@ priv fn find_names(
 
 /// Nothing for a job without an answer.
 priv fn do_job(
-    job: Job, watch: u64, folder: str, project: std.sync.Mutex<Known>
+    asked: Asked, watch: u64, folder: str, project: std.sync.Mutex<Known>
     far: connection.link.Far<Asked, model.project.Heard>
-) -> Option<model.project.Event> needs { std.sys.Fs, Disk } {
-    match job {
+) -> Option<model.project.Event> needs { std.sys.Fs, Disk, Finder } {
+    match asked.job {
         .Open(root) => .Some(open(root, watch, folder, project))
         .Close => {
             Disk.watch_close(watch)
@@ -95,12 +102,21 @@ priv fn do_job(
             forget(folder, root)
             .Some(.Recents(recents(folder)))
         }
-        .List(path) | .Read(path) | .Save { path, .. } | .Create { path, .. } => .Some(project.with { mut p =>
-            match move (try in_project(mut p, job)) {
-                .Ok(event) => move event
-                .Err(why) => .Failed { path: path.clone(), why }
-            }
-        })
+        .Reveal { root, path } => {
+            if project.with({ p => try p.itself(root, path) }) is .Ok(at) { Finder.reveal(at) }
+            .None
+        }
+        .List(path) | .Read(path) | .Save { path, .. } | .Create { path, .. } | .Rename { from: path, .. }
+        | .Make { path, .. } | .Trash { path, .. } => .Some(project.with { mut p => p.answer(asked, path) })
+        .Restore { trashed, .. } => .Some(project.with { mut p => p.answer(asked, p.path_of(trashed)) })
+    }
+}
+priv fn Known.answer(
+    mut o: Known, asked: Asked, path: str
+) -> model.project.Event needs { std.sys.Fs, Disk, Finder } {
+    match move (try in_project(mut o, asked)) {
+        .Ok(event) => move event
+        .Err(why) => .Failed { path: path.clone(), why }
     }
 }
 priv fn open(
@@ -116,7 +132,12 @@ priv fn open(
         project.with { mut p => p = Known {} }
         return .Failed { path: root.clone(), why: .Other }
     }
-    project.with { mut p => p = Known.of(real) }
+    project.with { mut p =>
+        // The same folder again: what went to the Trash can still come back.
+        let kept = if p.open == .Some(real.clone()) { std.mem.replace(mut p.trashed, []) } else { [] }
+        p = Known.of(real)
+        p.trashed = move kept
+    }
     remember(folder, real)
     .Opened(model.project.Project { root: real.clone(), name: model.project.name_of(real) })
 }
@@ -134,9 +155,9 @@ priv fn folder_at(root: str) -> str needs { std.sys.Fs } fails { model.project.F
     }
 }
 priv fn in_project(
-    mut o: Known, job: Job
-) -> model.project.Event needs { std.sys.Fs, Disk } fails { model.project.Fault } {
-    match job {
+    mut o: Known, asked: Asked
+) -> model.project.Event needs { std.sys.Fs, Disk, Finder } fails { model.project.Fault } {
+    match asked.job {
         .List(folder) => .Listed { folder: folder.clone(), entries: o.list(folder)? }
         .Read(path) => {
             let (event, stamp) = read_any(o.root()?, path)?
@@ -155,7 +176,20 @@ priv fn in_project(
             o.hold(path, saved)
             .Saved { path: path.clone(), stamp: saved }
         }
-        .Open(_) | .Close | .LetGo(_) | .Names | .Recents | .Forget(_) | .Settle { .. } => {
+        .Rename { root, from, to } => {
+            o.rename(root, from, to)?
+            .Moved { from: from.clone(), to: to.clone() }
+        }
+        .Make { root, path, what } => {
+            o.must_be(root)?
+            .Made { path: path.clone(), what, top: make_at(root, path, what)? }
+        }
+        .Trash { root, path } => {
+            o.trash(asked.ticket, root, path)?
+            .Trashed { path: path.clone() }
+        }
+        .Restore { root, trashed } => .Restored { path: o.restore(root, trashed)? }
+        .Open(_) | .Close | .LetGo(_) | .Names | .Recents | .Forget(_) | .Settle { .. } | .Reveal { .. } => {
             fail model.project.Fault.Other
         }
     }

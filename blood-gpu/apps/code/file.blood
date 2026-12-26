@@ -191,10 +191,10 @@ fn excuse(why: model.project.Fault) -> (kit.Symbol, str, str) {
         .Binary => (.Cpu, "Binary File", "It has no text to show.")
         .NotUtf8 => (.Textformat, "Unknown Encoding", "Only text in UTF-8 can be shown.")
         .TooLarge => (.DocText, "The File Is Too Large", "Files of more than 20 MB aren’t opened.")
-        .Changed | .NoRoom | .Other => (.ExclamationmarkTriangle, "The File Can’t Be Read", "")
+        .Changed | .NoRoom | .Exists | .BadName | .NoTrash | .Other => (.ExclamationmarkTriangle, "The File Can’t Be Read", "")
     }
 }
 /// Whether another try could go better.
 fn may_retry(why: model.project.Fault) -> bool {
-    why is .Missing | .NoPermission | .WrongKind | .Changed | .NoRoom | .Other
+    why is .Missing | .NoPermission | .WrongKind | .Changed | .NoRoom | .Exists | .BadName | .NoTrash | .Other
 }

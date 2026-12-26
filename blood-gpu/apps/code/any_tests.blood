@@ -7,6 +7,9 @@ enum Late {
     Open(str), Close, List(str), Read(str), LetGo(str)
     Save { root: str, path: str, contents: model.project.Contents, stamp: model.project.Stamp }
     Create { root: str, path: str, contents: model.project.Contents }
+    Rename { root: str, from: str, to: str }
+    Make { root: str, path: str, what: model.project.New }
+    Trash { root: str, path: str }, Restore { root: str, trashed: core.Ticket }, Reveal { root: str, path: str }
     Names, Recents, Forget(str)
 }
 /// Folders with files of the same names, and what is asked and answered but not done or heard.
@@ -16,6 +19,8 @@ struct SlowDisk {
     asked: Vec<(core.Ticket, Late)> = []
     said: Vec<model.project.Heard> = []
     made: u64 = 0
+    /// Our tickets for what is in the Trash, and those of the folder.
+    trashed: Vec<(core.Ticket, core.Ticket)> = []
 }
 fn SlowDisk.ask(mut d: SlowDisk, move call: Late) -> core.Ticket {
     d.made += 1
@@ -56,6 +61,15 @@ fn SlowDisk.in_folder(mut d: SlowDisk, ticket: core.Ticket, move call: Late) {
             .LetGo(path) => model.project.Service.let_go(path)
             .Save { root, path, contents, stamp } => { let _ = model.project.Service.save(root, path, contents, stamp) }
             .Create { root, path, contents } => { let _ = model.project.Service.create(root, path, contents) }
+            .Rename { root, from, to } => { let _ = model.project.Service.rename(root, from, to) }
+            .Make { root, path, what } => { let _ = model.project.Service.make(root, path, what) }
+            .Trash { root, path } => d.trashed.push((ticket, model.project.Service.trash(root, path)))
+            .Restore { root, trashed } => {
+                let known = d.trashed.find_index({ t => t.0 == trashed })
+                let theirs = match known { .Some(i) => d.trashed[i].1, .None => trashed }
+                let _ = model.project.Service.restore(root, theirs)
+            }
+            .Reveal { root, path } => model.project.Service.reveal(root, path)
             .Names => { let _ = model.project.Service.names() }
             .Recents => { let _ = model.project.Service.recents() }
             .Forget(root) => { let _ = model.project.Service.forget(root) }
@@ -83,6 +97,21 @@ layer SlowMock(held: view Mutex<SlowDisk>): model.project.Service {
     }
     fn create(root: str, path: str, contents: model.project.Contents) -> core.Ticket {
         held.with { mut d => d.ask(.Create { root: root.clone(), path: path.clone(), contents: contents.clone() }) }
+    }
+    fn rename(root: str, from: str, to: str) -> core.Ticket {
+        held.with { mut d => d.ask(.Rename { root: root.clone(), from: from.clone(), to: to.clone() }) }
+    }
+    fn make(root: str, path: str, what: model.project.New) -> core.Ticket {
+        held.with { mut d => d.ask(.Make { root: root.clone(), path: path.clone(), what }) }
+    }
+    fn trash(root: str, path: str) -> core.Ticket {
+        held.with { mut d => d.ask(.Trash { root: root.clone(), path: path.clone() }) }
+    }
+    fn restore(root: str, trashed: core.Ticket) -> core.Ticket {
+        held.with { mut d => d.ask(.Restore { root: root.clone(), trashed }) }
+    }
+    fn reveal(root: str, path: str) {
+        let _ = held.with { mut d => d.ask(.Reveal { root: root.clone(), path: path.clone() }) }
     }
     fn names() -> core.Ticket { held.with { mut d => d.ask(.Names) } }
     fn recents() -> core.Ticket { held.with { mut d => d.ask(.Recents) } }

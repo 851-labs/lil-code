@@ -12,16 +12,21 @@ fn fault_of(kind: std.sys.IoKind) -> model.project.Fault {
         .Denied => .NoPermission
         .NotDir | .IsDir | .Invalid => .WrongKind
         .Other { code } => fault_of_code(code)
-        .Exists | .NotEmpty | .TimedOut | .BrokenPipe | .UnexpectedEof | .WouldBlock => .Other
+        .Exists | .NotEmpty => .Exists
+        .TimedOut | .BrokenPipe | .UnexpectedEof | .WouldBlock => .Other
     }
 }
 /// The same for a number of the system, from `errno.h`.
-priv fn fault_of_code(code: i32) -> model.project.Fault {
+fn fault_of_code(code: i32) -> model.project.Fault {
     match code {
         2 => .Missing
         1 | 13 => .NoPermission
         // A full disk, a used up quota, and a volume that can only be read.
         28 | 69 | 30 => .NoRoom
+        17 | 66 => .Exists
+        20 | 21 => .WrongKind
+        // Too long, or letters that the disk doesn't know.
+        63 | 92 => .BadName
         _ => .Other
     }
 }

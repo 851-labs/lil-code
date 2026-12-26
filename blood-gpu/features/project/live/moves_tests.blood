@@ -1,0 +1,232 @@
+/// Every test has a folder of its own in the temporary directory, with a Trash in it.
+namespace live.project
+
+priv const ONE: core.Ticket = core.Ticket.new(1)
+priv fn words(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) ?? "nothing" }
+priv fn all(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names = [e.name.clone() for e in std.sys.Fs.list(folder)?]
+    names.sort()
+    names
+}
+
+test "links are renamed and deleted themselves, and nothing outside is touched" {
+    provide { std.sys.Host, Disk } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        let (root, trash) = ("$top/project", "$top/trash")
+        for folder in ["$top/far", trash.clone(), "$root/in"] { std.sys.Fs.make_dir_all(folder)? }
+        std.sys.Fs.write("$top/far/secret", b"far".to_vec())?
+        for (to, name) in [("../far", "folder"), ("../far/secret", "file"), ("nowhere", "lost"), ("in", "near")] {
+            std.sys.Fs.symlink(to, "$root/$name")?
+        }
+        provide { BoxFinder(trash) } {
+            let known = Known.of(root)
+            known.rename(root, "folder", "in/folder")?
+            assert std.sys.Fs.read_link("$root/in/folder")? == "../far"
+            known.rename(root, "lost", "still lost")?
+            known.trash(ONE, root, "file")?
+            assert known.restore(root, ONE)? == "file" && std.sys.Fs.read_link("$root/file")? == "../far/secret"
+            known.trash(ONE, root, "file")?
+            // Through a link that stays inside is fine. One that leads out is not.
+            known.rename(root, "near/folder", "near/again")?
+            std.sys.Fs.symlink("../far", "$root/out")?
+            assert (try known.rename(root, "out/secret", "secret")) == .Err(.Outside)
+            assert (try known.rename(root, "still lost", "out/lost")) == .Err(.Outside)
+            assert (try known.trash(ONE, root, "out/secret")) == .Err(.Outside)
+            assert (try make_at(root, "out/new", .File)) == .Err(.Outside)
+            assert (try make_at(root, "out/a/b", .Folder)) == .Err(.Outside)
+            assert (try known.trash(ONE, root, "")) == .Err(.Outside)
+        }
+        assert all("$top/far")? == ["secret"] && words("$top/far/secret") == "far"
+        assert all(root)? == ["in", "near", "out", "still lost"] && all("$root/in")? == ["again"]
+    }
+}
+test "capitals alone can change, and a second name of the same file is another file" {
+    provide { std.sys.Host, Disk } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.write("$root/readme", b"one".to_vec())?
+        std.sys.Fs.make_dir_all("$root/src")?
+        std.sys.Fs.write("$root/src/a", b"two".to_vec())?
+        let known = Known.of(root)
+        known.rename(root, "readme", "README")?
+        known.rename(root, "src", "Src")?
+        assert all(root)? == ["README", "Src"] && words("$root/Src/a") == "two"
+        std.sys.Fs.link_os(std.path.OsPath.from_str("$root/README"), std.path.OsPath.from_str("$root/b"))?
+        assert (try known.rename(root, "README", "b")) == .Err(.Exists)
+        assert (try known.rename(root, "Src", "Src/in")) is .Err(_)
+        assert (try known.rename(root, "b", "${"long".repeat(80)}")) == .Err(.BadName)
+        // Letters stay as they were typed.
+        known.rename(root, "b", "\u{e9}")?
+        assert all(root)? == ["README", "Src", "\u{e9}"]
+    }
+}
+test "a volume without a Trash keeps everything, and an emptied Trash gives nothing back" {
+    provide { std.sys.Host, Disk } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        let (root, trash) = ("$top/project", "$top/trash")
+        for folder in [root.clone(), trash.clone()] { std.sys.Fs.make_dir_all(folder)? }
+        std.sys.Fs.write("$root/a", b"one".to_vec())?
+        let known = Known.of(root)
+        let (_, stamp) = read_file(root, "a")?
+        known.hold("a", stamp)
+        provide { BoxFinder("") } { assert (try known.trash(ONE, root, "a")) == .Err(.NoTrash) }
+        assert words("$root/a") == "one" && known.holds("a")
+        provide { BoxFinder(trash) } { known.trash(ONE, root, "a")? }
+        assert !known.holds("a") && known.news(.Anything) == ([], [])
+        // Emptied, and another file has the name there.
+        std.sys.Fs.write("$trash/other", b"other".to_vec())?
+        std.sys.Fs.rename("$trash/other", "$trash/0 a")?
+        assert (try known.restore(root, ONE)) == .Err(.Missing) && all(root)?.is_empty()
+    }
+}
+test "folders that were made for nothing go again" {
+    provide { std.sys.Host, Disk } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        assert (try make_at(root, "a/b/${"long".repeat(80)}", .File)) == .Err(.BadName)
+        assert all(root)?.is_empty()
+        assert make_at(root, "a/b/c", .Folder)? == "a" && make_at(root, "a/b/d", .File)? == "a/b/d"
+        assert all("$root/a/b")? == ["c", "d"]
+    }
+}
+
+test "what is open goes along with a folder that gets another name, and that is no news" {
+    provide { std.sys.Host, Disk } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$root/a/deep")?
+        std.sys.Fs.write("$root/a/deep/x", b"one".to_vec())?
+        let known = Known.of(root)
+        for folder in ["", "a", "a/deep"] { let _ = known.list(folder)? }
+        let (_, stamp) = read_file(root, "a/deep/x")?
+        known.hold("a/deep/x", stamp)
+        known.rename(root, "a", "b")?
+        assert known.holds("b/deep/x") && !known.holds("a/deep/x")
+        assert known.news(.Anything) == ([""], [])
+        put("$root/b/deep/x", "two")?
+        std.sys.Fs.write("$root/b/deep/y", [])?
+        assert known.news(.Folders(["$root/b/deep"])) == (["b/deep"], ["b/deep/x"])
+    }
+}
+
+priv const TIMES: u64 = 120
+/// Another program makes files under the very names that we want, all the time. Whoever comes second is told so, and
+/// no text is ever lost.
+test "nothing is overwritten, also not what turns up at the same moment" (seed: u64) {
+    provide { std.sys.Host, std.tasks.PoolTasks, Disk } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        let (root, trash) = ("$top/project", "$top/trash")
+        for folder in [root.clone(), trash.clone()] { std.sys.Fs.make_dir_all(folder)? }
+        for n in 0..TIMES { std.sys.Fs.write("$root/mine $n", std.bytes.of_str("mine $n"))? }
+        let theirs = std.sync.Atomic.new(0u64)
+        let won = 0u64
+        scope {
+            let other = fork {
+                for n in 0..TIMES {
+                    for _ in 0..(n * 13 + seed * 31) % 5 { let _ = std.sys.Fs.stat(root) ?? continue }
+                    for kind in ["to", "new"] {
+                        if (try make("$root/$kind $n", 0x1b6, std.bytes.of_str("theirs $n"))) is .Ok(_) {
+                            let _ = theirs.fetch_add(1, .SeqCst)
+                        }
+                    }
+                }
+            }
+            provide { BoxFinder(trash) } {
+                let known = Known.of(root)
+                for n in 0..TIMES {
+                    match move (try known.rename(root, "mine $n", "to $n")) {
+                        .Ok(_) => { won += 1 }
+                        .Err(why) => { assert why == .Exists && words("$root/mine $n") == "mine $n" }
+                    }
+                    match move (try make_at(root, "new $n", .File)) {
+                        .Ok(_) => { won += 1 }
+                        .Err(why) => { assert why == .Exists }
+                    }
+                }
+            }
+            std.tasks.Task.join_ok(move other)
+        }
+        let made = std.sync.Atomic.into_inner(move theirs)
+        // Each name went to exactly one of the two.
+        assert won + made == TIMES * 2
+        let texts: Vec<str> = [words("$root/$name") for name in all(root)?]
+        for n in 0..TIMES { assert texts.contains("mine $n") }
+        assert [t.clone() for t in texts if t.starts_with("theirs")].len() == made
+    }
+}
+
+/// Renames, saves, deletes and takes back in any order, while the watch looks and another program writes. The text
+/// that was saved last is always where the app thinks it is, and nowhere else.
+test "saves and moves in any order never meet an old path" {
+    verify.property(seed: 77, trials: 60) { mut t =>
+        provide { std.sys.Host, Disk } {
+            let dir = std.r#test.TempDir.with_prefix("miso-project")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let top = std.sys.Fs.resolve(dir.path())?
+            let (root, trash) = ("$top/project", "$top/trash")
+            for folder in ["$root/a", "$root/b", trash.clone()] { std.sys.Fs.make_dir_all(folder)? }
+            std.sys.Fs.write("$root/a/x", b"0".to_vec())?
+            let known = Known.of(root)
+            for folder in ["", "a", "b"] { let _ = known.list(folder)? }
+            let path = "a/x"
+            let (_, stamp) = read_file(root, path)?
+            known.hold(path, stamp)
+            let text = "0"
+            let gone: Option<core.Ticket> = .None
+            let good = true
+            provide { BoxFinder(trash) } {
+                for n in 1..25 {
+                    let ticket = core.Ticket.new(n)
+                    match t.pick(6) {
+                        0 | 1 => {
+                            let old = path.clone()
+                            // The file, or the folder that it is in.
+                            let whole = t.bool()
+                            let from = if whole { model.project.folder_of(old) } else { old.clone() }
+                            let to = if whole { "f$n" } else { model.project.join(model.project.folder_of(old), "n$n") }
+                            if from.is_empty() || whole && gone is .Some(_) { continue }
+                            let done = try known.rename(root, from, to)
+                            good = good && (done is .Ok(_)) == (gone is .None)
+                            if done is .Ok(_) { path = model.project.moved(old, from, to) ?? old }
+                        }
+                        2 | 3 => {
+                            let job = Job.Save { root: root.clone(), path: path.clone(), contents: plain("$n"), stamp }
+                            let done = try in_project(mut known, Asked { ticket, job: move job })
+                            good = good && (done is .Ok(_)) == (gone is .None)
+                            if done is .Ok(.Saved { stamp: next, .. }) {
+                                stamp = next
+                                text = "$n"
+                            }
+                        }
+                        4 => {
+                            if gone is .Some(old) {
+                                let done = try known.restore(root, old)
+                                if done is .Ok(_) {
+                                    gone = .None
+                                    known.hold(path, stamp)
+                                }
+                            } else {
+                                known.trash(ticket, root, path)?
+                                gone = .Some(ticket)
+                            }
+                        }
+                        _ => good = good && known.news(.Anything).1.is_empty()
+                    }
+                    let there = words("$root/$path")
+                    good = good && there == if gone is .Some(_) { "nothing" } else { text.clone() }
+                }
+            }
+            t.show("path", path)
+            good
+        }
+    }
+}

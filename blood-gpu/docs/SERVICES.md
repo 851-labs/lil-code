@@ -39,7 +39,7 @@ A service of a list gives the whole state once, and then typed changes. The conn
 | `model.accounts.Service` | find a tool, sign in, cancel, load, name and save keys, connect, stop a server | found, keys, sign-in needed or ended, connected, failed |
 | `model.settings.Service` | read and save preferences | the preferences, saved or not |
 | `model.files.Service` | choose a folder or files, open a link | what was chosen |
-| `model.project.Service` | open a project folder, list, read and save in it, recent projects | entries, texts, and what other programs change |
+| `model.project.Service` | open a project folder, list, read, save, rename, make and delete in it, recent projects | entries, texts, and what other programs change |
 | `model.server.Service` | review, update or stop a server, answer its request | the report, or why not and the report |
 | `model.sidebar.Service` | pin, rename, order and archive conversations, make sections | the lists whenever they change, and whether an edit was taken |
 | `model.conversation.Service` | follow the conversations that windows show, read older messages | each conversation once, then new text and activity in order |

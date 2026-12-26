@@ -12,6 +12,9 @@ enum Job {
     Open(str), Close, List(str), Read(str), LetGo(str)
     Save { root: str, path: str, contents: model.project.Contents, stamp: model.project.Stamp }
     Create { root: str, path: str, contents: model.project.Contents }
+    Rename { root: str, from: str, to: str }
+    Make { root: str, path: str, what: model.project.New }
+    Trash { root: str, path: str }, Restore { root: str, trashed: core.Ticket }, Reveal { root: str, path: str }
     Names, Recents, Forget(str)
     /// The app quits: says when everything before this is done.
     Settle { round: u64 }
@@ -55,6 +58,21 @@ pub layer Files(held: view Mutex<ProjectLink>): model.project.Service {
         held.with { mut a =>
             a.ask(.Create { root: root.clone(), path: path.clone(), contents: contents.clone() })
         }
+    }
+    fn rename(root: str, from: str, to: str) -> core.Ticket {
+        held.with { mut a => a.ask(.Rename { root: root.clone(), from: from.clone(), to: to.clone() }) }
+    }
+    fn make(root: str, path: str, what: model.project.New) -> core.Ticket {
+        held.with { mut a => a.ask(.Make { root: root.clone(), path: path.clone(), what }) }
+    }
+    fn trash(root: str, path: str) -> core.Ticket {
+        held.with { mut a => a.ask(.Trash { root: root.clone(), path: path.clone() }) }
+    }
+    fn restore(root: str, trashed: core.Ticket) -> core.Ticket {
+        held.with { mut a => a.ask(.Restore { root: root.clone(), trashed }) }
+    }
+    fn reveal(root: str, path: str) {
+        let _ = held.with { mut a => a.ask(.Reveal { root: root.clone(), path: path.clone() }) }
     }
     fn names() -> core.Ticket { held.with { mut a => a.ask(.Names) } }
     fn recents() -> core.Ticket { held.with { mut a => a.ask(.Recents) } }

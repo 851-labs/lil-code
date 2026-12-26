@@ -67,6 +67,15 @@ pub fn join(folder: str, name: str) -> str { if folder.is_empty() { name.clone()
 pub fn folder_of(path: str) -> str {
     if (try path.rfind("/")) is .Ok(at) { path[0..at].clone() } else { "" }
 }
+/// Whether `path` is `folder` or something in it.
+pub fn is_in(path: str, folder: str) -> bool {
+    folder.is_empty() || path == folder || path.starts_with("$folder/")
+}
+/// Where `path` is after `from` became `to`. Nothing for a path that stays.
+pub fn moved(path: str, from: str, to: str) -> Option<str> {
+    if from.is_empty() || !is_in(path, from) { return .None }
+    .Some("$to${path[from.len()..path.len()]}")
+}
 /// The last part of a path.
 pub fn name_of(path: str) -> str {
     if (try path.rfind("/")) is .Ok(at) { path[at + 1..path.len()].clone() } else { path.clone() }
@@ -89,4 +98,6 @@ test "paths stay inside" {
     for path in ["", "a", "a/b.c", ".env", "..a/b"] { assert is_inside(path) }
     for path in ["/a", "a/", "a//b", "..", "a/../b", "./a"] { assert !is_inside(path) }
     assert folder_of("a/b/c") == "a/b" && folder_of("a") == "" && join("", "a") == "a" && name_of("a/b") == "b"
+    assert is_in("a/b", "a") && is_in("a", "a") && !is_in("ab", "a") && is_in("a", "")
+    assert moved("a/b", "a", "c/d") == .Some("c/d/b") && moved("a", "a", "b") == .Some("b") && moved("ab", "a", "b") is .None
 }

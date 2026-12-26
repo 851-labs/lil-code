@@ -62,6 +62,7 @@ pub fn project_story(root: str, rest: || -> () from { rest }) -> Vec<str> needs 
         wrong.push("names")
     }
     wrong.append_move(saving(root, rest))
+    wrong.append_move(moving(root, rest))
     model.project.Service.close()
     if why(ask(model.project.Service.list(""), rest)) != .Some(.Missing) { wrong.push("list after close") }
     if !(ask(model.project.Service.recents(), rest) is .Some(.Recents(all)) && all.len() == 1 && !all[0].missing) {
@@ -110,6 +111,67 @@ priv fn saving(root: str, rest: || -> () from { rest }) -> Vec<str> needs { mode
     }
     let made = ask(model.project.Service.create(root, "src/new.txt", contents), rest)
     if !(made is .Some(.Saved { stamp: t, .. }) && t == stamp) { wrong.push("create") }
+    move wrong
+}
+
+/// Names, new things and the Trash.
+priv fn moving(root: str, rest: || -> () from { rest }) -> Vec<str> needs { model.project.Service } {
+    let wrong: Vec<str> = []
+    let .Some(.Read { contents, stamp, .. }) = ask(model.project.Service.read("src/deep/a.txt"), rest) else {
+        return ["read before moving"]
+    }
+    let next = model.project.Contents { text: "more", ..contents }
+    let refused: Vec<(str, str, model.project.Fault)> = [
+        ("src", "README.md", .Exists), ("README.md", "src", .Exists), ("none", "some", .Missing), ("", "x", .Outside)
+        ("README.md", "", .Outside), ("README.md", "../x", .Outside), ("../x", "x", .Outside)
+        ("README.md", "no/x", .Missing), ("README.md", "file 9.txt/x", .WrongKind)
+    ]
+    for (from, to, fault) in refused {
+        if why(ask(model.project.Service.rename(root, from, to), rest)) != .Some(fault) { wrong.push("$from to $to") }
+    }
+    if why(ask(model.project.Service.rename("$root-2", "README.md", "x"), rest)) != .Some(.Outside) {
+        wrong.push("rename in another project")
+    }
+    if !(ask(model.project.Service.rename(root, "src/deep", "src/far"), rest) is .Some(.Moved { from, to })
+        && from == "src/deep" && to == "src/far") { wrong.push("rename a folder") }
+    // What was read below it is at the new path, with the stamp from before.
+    if why(ask(model.project.Service.save(root, "src/deep/a.txt", next, stamp), rest)) != .Some(.Missing) {
+        wrong.push("save to the old path")
+    }
+    if !(ask(model.project.Service.save(root, "src/far/a.txt", next, stamp), rest) is .Some(.Saved { .. })) {
+        wrong.push("save to the new path")
+    }
+    if !(ask(model.project.Service.make(root, "a/b/c.txt", .File), rest) is .Some(.Made { path, top, .. })
+        && path == "a/b/c.txt" && top == "a") { wrong.push("make a file and its folders") }
+    if !(ask(model.project.Service.make(root, "a/d", .Folder), rest) is .Some(.Made { top, .. }) && top == "a/d") {
+        wrong.push("make a folder")
+    }
+    if names(ask(model.project.Service.list("a"), rest)) != ["b", "d"] { wrong.push("list what was made") }
+    for (path, fault) in [
+        ("a/d", model.project.Fault.Exists), ("README.md", .Exists), ("README.md/x", .WrongKind), ("../x", .Outside)
+        ("", .Outside)
+    ] {
+        if why(ask(model.project.Service.make(root, path, .File), rest)) != .Some(fault) { wrong.push("make $path") }
+    }
+    let ticket = model.project.Service.trash(root, "src/far")
+    if !(ask(ticket, rest) is .Some(.Trashed { path }) && path == "src/far") { wrong.push("trash") }
+    if why(ask(model.project.Service.create(root, "src/far/a.txt", next), rest)) != .Some(.Missing) {
+        wrong.push("write into what was deleted")
+    }
+    if !(ask(model.project.Service.make(root, "src/far", .File), rest) is .Some(.Made { .. })) {
+        wrong.push("make in its place")
+    }
+    if why(ask(model.project.Service.restore(root, ticket), rest)) != .Some(.Exists) { wrong.push("restore over") }
+    let _ = ask(model.project.Service.trash(root, "src/far"), rest)
+    if !(ask(model.project.Service.restore(root, ticket), rest) is .Some(.Restored { path }) && path == "src/far") {
+        wrong.push("restore")
+    }
+    if !(ask(model.project.Service.read("src/far/a.txt"), rest) is .Some(.Read { contents: c, .. }) && c == next) {
+        wrong.push("read what came back")
+    }
+    if why(ask(model.project.Service.restore(root, ticket), rest)) != .Some(.Missing) { wrong.push("restore twice") }
+    if why(ask(model.project.Service.trash(root, ""), rest)) != .Some(.Outside) { wrong.push("trash the project") }
+    if why(ask(model.project.Service.trash(root, "none"), rest)) != .Some(.Missing) { wrong.push("trash nothing") }
     move wrong
 }
 

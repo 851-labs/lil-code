@@ -53,16 +53,33 @@ priv fn stray(root: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoErro
     [e.name.clone() for e in std.sys.Fs.list(root)? if e.name.starts_with(".miso-save") || e.name.ends_with(".new")]
 }
 
+/// Stands for the person's Trash: a folder of the test. Without one, the volume has none.
+layer BoxFinder(place: str): Finder needs { std.sys.Fs } {
+    fn trash(real: str) -> Result<str, model.project.Fault> {
+        if place.is_empty() { return .Err(.NoTrash) }
+        for n in 0..1000 {
+            let to = "$place/$n ${model.project.name_of(real)}"
+            if (std.sys.Fs.exists(to) ?? true) { continue }
+            if (try std.sys.Fs.rename(real, to)) is .Err(e) { return .Err(fault_of(e.kind)) }
+            return .Ok(to)
+        }
+        .Err(.Other)
+    }
+    fn reveal(_real: str) {}
+}
+
 test "the live layer of projects keeps the contract" {
     provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Disk } {
         let dir = std.r#test.TempDir.with_prefix("miso-project")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = furnish(dir.path())?
         let own = "${std.sys.Fs.resolve(dir.path())?}/app"
+        let trash = "${std.sys.Fs.resolve(dir.path())?}/trash"
+        std.sys.Fs.make_dir_all(trash)?
         let (line, way) = line()
         let held = std.sync.Mutex.new(ProjectLink.new(line))
         let wrong = scope {
-            let work = fork { serve(way, own) }
+            let work = fork { provide { BoxFinder(trash) } { serve_with(way, own) } }
             defer std.tasks.Task.cancel(move work)
             provide { Files(held) } {
                 model.project.samples.project_story(root) { => connection.link.Bell.wait() }
@@ -97,11 +114,13 @@ test "the layer tells what other programs change, and nothing about its own save
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = furnish(dir.path())?
         let own = "${std.sys.Fs.resolve(dir.path())?}/app"
+        let trash = "${std.sys.Fs.resolve(dir.path())?}/trash"
+        std.sys.Fs.make_dir_all(trash)?
         let (line, way) = line()
         let held = std.sync.Mutex.new(ProjectLink.new(line))
         let told: Vec<Vec<str>> = []
         scope {
-            let work = fork { serve(way, own) }
+            let work = fork { provide { BoxFinder(trash) } { serve_with(way, own) } }
             defer std.tasks.Task.cancel(move work)
             provide { Files(held) } {
                 let _ = model.project.Service.open(root)
@@ -128,8 +147,9 @@ test "the layer tells what other programs change, and nothing about its own save
     }
 }
 
+priv fn asked(move job: Job) -> Asked { Asked { ticket: core.Ticket.new(1), job: move job } }
 test "a save for one folder never reaches another one with the same files" {
-    provide { std.sys.Host, Disk } {
+    provide { std.sys.Host, Disk, BoxFinder("") } {
         let dir = std.r#test.TempDir.with_prefix("miso-project")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let (one, two) = ("${std.sys.Fs.resolve(dir.path())?}/one", "${std.sys.Fs.resolve(dir.path())?}/two")
@@ -140,9 +160,9 @@ test "a save for one folder never reaches another one with the same files" {
         let known = Known.of(two)
         let stamp = stamp_of(b"same")
         let save = Job.Save { root: one.clone(), path: "a.txt", contents: plain("mine"), stamp }
-        assert (try in_project(mut known, save)) == .Err(.Outside)
+        assert (try in_project(mut known, asked(save))) == .Err(.Outside)
         let create = Job.Create { root: one.clone(), path: "b.txt", contents: plain("mine") }
-        assert (try in_project(mut known, create)) == .Err(.Outside)
+        assert (try in_project(mut known, asked(create))) == .Err(.Outside)
         for root in [one, two] {
             assert std.sys.Fs.read_text("$root/a.txt")? == "same" && std.sys.Fs.list(root)?.len() == 1
         }
