@@ -203,6 +203,10 @@ priv fn Rows.row_reply(r: Rows, e: ui.InputEvent, s: Shown) -> ui.Reply<Act> {
         }
         .Up { .. } => if held { .Send(.Release { x: e.rect.x + e.x, y: e.rect.y + e.y }) } else { .Pass }
         .Cancel => if held { .Send(.LetGo) } else { .Pass }
+        // The engine asks only what is in front, and that is the row.
+        .Wheel { .. } => match r.held.input(e) ?? .Pass {
+            .Send(m) => .Send(.Roll(m)), .Menu(m) => .Menu(.Roll(m)), .Take => .Take, .Pass => .Pass
+        }
         _ => .Pass
     }
 }

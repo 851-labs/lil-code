@@ -1,0 +1,5 @@
+# Scrolls through the 50,000 rows and part of the way back.
+0 settle
+0.3 move 556 500
+0.5 wheel 0 -40000 2.5
+3.6 wheel 0 30000 2.5

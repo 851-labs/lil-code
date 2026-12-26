@@ -983,6 +983,24 @@ fn Scene.pick_input_below<Msg>(w: Scene<Msg>, x: f32, y: f32, before: u64) -> Op
     }
 }
 
+/// The control that a wheel at `(x, y)` asks. One that is gone, but still on the screen, doesn't count: rows of
+/// a long list go while events of the same scroll still come, and those are for the list around them.
+@budget(max_heap_allocs: 0)
+fn Scene.pick_wheel<Msg>(w: Scene<Msg>, x: f32, y: f32) -> Option<(ui.authority.Pick, ui.Rect)> {
+    let routes: view ui.authority.RouteTable = if w.routing.pointer_frozen {
+        w.routing.pointer_routes
+    } else { w.latch.routes() }
+    let before = w.pointer_routes_len()
+    loop {
+        let (picked, at) = ui.authority.pick_below(routes, .Control, x, y, before)?
+        if ui.authority.admit(w.authority, picked) is .Some(_) {
+            let (p, rect, _) = w.pick_input_below(x, y, before)?
+            return .Some((p, rect))
+        }
+        before = at
+    }
+}
+
 @budget(max_heap_allocs: 0)
 pub fn Scene.scroll_range<Msg>(w: Scene<Msg>, x: f32, y: f32) -> Option<ui.engine.ScrollRange> {
     let picked = w.pick(.Scroll, x, y)?
