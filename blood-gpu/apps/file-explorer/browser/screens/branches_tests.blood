@@ -1,7 +1,6 @@
 /// Folders that open inside the list.
 namespace file_explorer.browser.screens
 
-
 priv fn listed(d: kit.testing.Desk<Page, Told>) -> Vec<str> { names(d, 1) }
 priv fn fold(mut d: kit.testing.Desk<Page, Told>, path: str, k: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
     choose(mut d, 1, path)
@@ -100,4 +99,31 @@ test "the Trash has a bar with a button that asks before it empties" {
     d.frames(6)
     d.click("Empty Trash")
     assert d.scene.menus.dialogs.len() == 1 && mine_of(d).count() > 0
+}
+/// How many files the view of browser 1 has. Half of them are folders.
+priv fn rows_of(d: kit.testing.Desk<Page, Told>) -> u64 {
+    let s: view State = mine_of(d)
+    [i for i in 0..s.count_lines() if s.line(i) is .Some(_)].len()
+}
+test "a group closes under its heading in the list and among icons, and opens again" {
+    for look in [file_explorer.views.Look.List, file_explorer.views.Look.Icons] {
+        let d = opened(look)
+        d.say(Told { at: 1, msg: .Group(.Some(.Kind)) })
+        d.frames(6)
+        assert rows_of(d) == 6
+        d.click("Close Folders")
+        d.frames(12)
+        assert rows_of(d) == 3 && mine_of(d).count() == 6
+        // What shows is still found at its place.
+        choose(mut d, 1, "$DOCS/Lease.pdf")
+        assert mine_of(d).chosen() == ["$DOCS/Lease.pdf"]
+        assert mine_of(d).any_chosen({ i => i.path == "$DOCS/Lease.pdf" })
+        // Another view has the same groups closed.
+        run(mut d, 1, if look is .List { "as-icons" } else { "as-list" })
+        d.frames(6)
+        assert rows_of(d) == 3
+        d.click("Open Folders")
+        d.frames(12)
+        assert rows_of(d) == 6
+    }
 }

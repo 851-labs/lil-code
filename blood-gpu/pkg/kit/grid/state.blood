@@ -112,6 +112,8 @@ pub enum Msg {
     /// VoiceOver pressed the cell.
     Take(u64)
     Menu { cell: Option<u64>, keys: bool }
+    /// The chevron of the group with this number.
+    Fold(u64)
     Key { key: ui.KeyIn, mods: ui.Mods }
     Type(str)
     Aim(Option<u64>)
@@ -155,6 +157,8 @@ pub enum Msg {
     Dropped(Place)
     /// Something is held over this cell: open it.
     Sprung(str)
+    /// Open or close the group with this number, and `show` its cells or none.
+    Folded { group: u64, open: bool }
 }
 
 /// `name` is what VoiceOver calls the grid. It is empty until `show`.
@@ -379,6 +383,9 @@ pub fn State.on<M>(mut s: State, move m: Msg, mut cmds: ui.Cmds<M>, about: |u64|
             if keys { s.reveal(i, now) }
             if !s.picks.has(i) { s.picks.only(i) }
             return .Some(.Menu(.Some(s.ids[i].clone())))
+        }
+        .Fold(n) => if n < s.lay.groups.len() && s.lay.groups[n].open is .Some(open) {
+            return .Some(.Folded { group: n, open: !open })
         }
         .Key { key, mods } => return s.key(key, mods, mut cmds, about)
         .Type(text) => return s.letters(text, now, about)

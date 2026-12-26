@@ -1,8 +1,17 @@
 /// Rows that are only a title over those below them, such as "Today". Nobody can choose one.
 namespace kit.table
 
-/// Says which rows are headings, from the top. Call it after `show`. Their words are those of the first column.
-pub fn State.set_heads(mut s: State, move rows: Vec<u64>) { s.heads = move rows }
+/// Says which rows are headings, from the top. Call it after `show`. Their words are those of the first column. With
+/// `open`, one for each, they can be opened and closed, which comes as `Out.Folded`.
+pub fn State.set_heads(mut s: State, move rows: Vec<u64>, move open: Vec<bool> = []) {
+    s.heads = move rows
+    s.heads_open = move open
+}
+/// Whether what is under this heading shows. Nothing for one that can't be closed, and for other rows.
+fn State.head_open(s: State, row: u64) -> Option<bool> {
+    let i = s.heads.find_index({ one => one == row })?
+    if i < s.heads_open.len() { .Some(s.heads_open[i]) } else { .None }
+}
 fn State.is_head(s: State, row: u64) -> bool { s.heads.contains(row) }
 
 /// The rows that are chosen. One that goes from row to row passes over headings, and they don't count.
@@ -16,11 +25,17 @@ fn State.rows_chosen(s: State) -> Vec<u64> {
     }
     out
 }
-fn draw_heading<M>(mut v: ui.View<M>, p: kit.Palette, r: kit.list.Shown, title: str) {
+fn State.draw_heading<M>(
+    s: State, mut v: ui.View<M>, p: kit.Palette, r: kit.list.Shown, title: str, send: |move Msg| -> M from {},
+) {
+    let open = s.head_open(r.row)
     let line = p.line(.Headline)
-    let room = std.num.max(r.w - TITLE_PAD * 2.0, 0.0)
+    let room = std.num.max(r.w - TITLE_PAD * 2.0 - if open is .Some(_) { kit.FOLD } else { 0.0 }, 0.0)
     let short = kit.shorten(mut v, title, p.font(.Headline), room, .End)
     let at = ui.Rect.new(TITLE_PAD, (r.h - line) / 2.0, room, line)
     kit.place_text(mut v, "title", short, at, p.font(.Headline), p.label, 2)
+    if open is .Some(open) {
+        kit.fold_mark(mut v, p, r.w - TITLE_PAD, r.h, title, open, send(.Fold { row: r.row, all: false }))
+    }
 }
 priv const TITLE_PAD: f32 = 8.0

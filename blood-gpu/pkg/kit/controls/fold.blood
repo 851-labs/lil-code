@@ -1,0 +1,22 @@
+/// The chevron at the end of a heading that closes what is under it.
+namespace kit
+
+const FOLD: f32 = 24.0
+
+/// Draws it in the open stack, a heading of `w` by `h`. `title` is that of the heading.
+fn fold_mark<Msg>(mut v: ui.View<Msg>, p: kit.Palette, w: f32, h: f32, title: str, open: bool, move msg: Msg) {
+    let hold = open_at(mut v, "fold", w - FOLD, 0.0)
+    let box = v.open_stack("press", ui.Box { w: .Fixed(FOLD), h: .Fixed(h) })
+    let turn = v.spring("turn", if open { 1.0 } else { 0.0 }, p.motion().token())
+    let mid = open_at(mut v, "mid", (FOLD - FOLD_SIDE) / 2.0, (h - FOLD_SIDE) / 2.0)
+    chevron(mut v, turn, FOLD_SIDE, p.secondary)
+    v.end(move mid)
+    v.end(move box)
+    v.describe_name(if open { "Close $title" } else { "Open $title" })
+    v.describe_role(.Disclosure)
+    v.on_click(move msg)
+    v.skip_tab()
+    v.keep_focus()
+    v.end(move hold)
+}
+priv const FOLD_SIDE: f32 = 12.0

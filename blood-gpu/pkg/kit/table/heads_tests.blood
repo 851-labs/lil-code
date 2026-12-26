@@ -12,3 +12,12 @@ test "headings are never among what is chosen, however it was chosen" {
     s.show(["a", "b"])
     assert s.about(0).picks
 }
+test "a heading that can be closed says so, and others don't" {
+    let s = State.new("Days", columns())
+    s.show(["today", "a", "before"])
+    s.set_heads([0, 2], [true, false])
+    assert s.fold(0, false) == .Some(.Folded { rows: ["today"], open: false, all: false })
+    assert s.fold(2, false) == .Some(.Folded { rows: ["before"], open: true, all: false }) && s.fold(1, false) is .None
+    s.set_heads([0, 2])
+    assert s.fold(0, false) is .None
+}

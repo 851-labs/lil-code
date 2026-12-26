@@ -168,7 +168,7 @@ priv fn State.draw_row<M>(
     let cells = s.o.picks is .Cells
     let name = if places.is_empty() { "" } else { text(r.row, places[0].at) }
     if s.is_head(r.row) {
-        draw_heading(mut v, p, r, name)
+        s.draw_heading(mut v, p, r, name, send)
         return false
     }
     r.say(mut v, name, 0u8, s.value(r.row, f.block, places, text))

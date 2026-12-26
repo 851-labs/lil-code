@@ -135,7 +135,7 @@ priv fn State.draw_lines<M: std.Clone>(
         let .Some(line) = r.line else {
             let hides = kept is .Some(k) && k.row == n
             let own = v.open_stack_at("heading", n, ui.Box { w: .Fixed(l.w), h: .Fixed(r.h) })
-            if r.h > 0.0 && !hides { draw_heading(mut v, f.p, l.groups[r.span].title, l.w, .Lies) }
+            if r.h > 0.0 && !hides { draw_heading(mut v, f.p, l, r.span, .Lies, send) }
             v.end(move own)
             continue
         }
@@ -150,15 +150,15 @@ priv fn State.draw_lines<M: std.Clone>(
     if kept is .Some(k) {
         let own = v.open_stack("pinned", ui.Box { w: .Fixed(l.w), h: .Fixed(HEADING) })
         // The list makes a heading of the whole row.
-        let title = l.groups[l.row(k.row).span].title.clone()
-        v.describe_name(title)
-        draw_heading(mut v, f.p, title, l.w, .Stays)
+        let span = l.row(k.row).span
+        v.describe_name(l.groups[span].title)
+        draw_heading(mut v, f.p, l, span, .Stays, send)
         v.end(move own)
     }
     v.end(move list)
 }
 /// The heading that stays at the top while its cells pass under it. The next one pushes it out.
-priv fn Layout.pinned(s: Layout, up: f32) -> Option<ui.Sticky> {
+fn Layout.pinned(s: Layout, up: f32) -> Option<ui.Sticky> {
     let n = s.span_at(up)
     let g = s.spans[n]
     if g.body <= g.top || g.top >= up { return .None }
@@ -166,16 +166,21 @@ priv fn Layout.pinned(s: Layout, up: f32) -> Option<ui.Sticky> {
     .Some(ui.Sticky { row: g.row, y: std.num.min(next - up - HEADING, 0.0) })
 }
 @derive(Copy) enum Heading { Lies, Stays }
-priv fn draw_heading<M>(mut v: ui.View<M>, p: kit.Palette, title: str, w: f32, how: Heading) {
+priv fn draw_heading<M>(
+    mut v: ui.View<M>, p: kit.Palette, l: Layout, span: u64, how: Heading, send: |move Msg| -> M from {},
+) {
+    let (g, w): (view Group, f32) = (l.groups[span], l.w)
     if how is .Stays {
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, HEADING), fill: p.content })
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, HEADING - 1.0, w, 1.0), fill: p.separator })
     }
     let line = p.line(.Headline)
     let x = SIDE * 2.0
-    let room = std.num.max(w - x * 2.0, 0.0)
+    let room = std.num.max(w - x * 2.0 - if g.open is .Some(_) { kit.FOLD } else { 0.0 }, 0.0)
     let font = p.font(.Headline)
-    let short = kit.shorten(mut v, title, font, room, .End)
+    // The layer over the cells hears the pointer, so a press on this comes from `Layout.fold_at`.
+    if g.open is .Some(open) { kit.fold_mark(mut v, p, w - SIDE, HEADING, g.title, open, send(.Fold(span))) }
+    let short = kit.shorten(mut v, g.title, font, room, .End)
     let at = ui.Rect.new(x, (HEADING - line) / 2.0, room, line)
     if how is .Stays { return kit.place_named_text(mut v, "title", short, at, font, p.label) }
     kit.place_text(mut v, "title", short, at, font, p.label, 2)
@@ -384,6 +389,7 @@ priv fn State.on_pointer(s: State, e: ui.InputEvent, l: Layout, up: f32, front: 
                 return .Menu(.Menu { cell: match hit { .Some((i, _)) => .Some(i), .None => .None }, keys: false })
             }
             if !(button is .Left) { return .Pass }
+            if l.fold_at(e.x, e.y, up) is .Some(n) { return .Send(.Fold(n)) }
             let what: Option<(u64, bool)> = match hit { .Some((i, part)) => .Some((i, part is .Name)), .None => .None }
             .Send(.Press { hit: what, at, clicks, mods: e.mods, front })
         }

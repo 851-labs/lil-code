@@ -116,6 +116,8 @@ pub struct State {
     priv deep: Vec<Deep> = []
     /// The rows of the list, unless they are just those of `listing`.
     priv lines: Vec<Line> = []
+    /// The titles of the groups that show only their heading.
+    priv closed: Vec<str> = []
     priv gallery: kit.gallery.State = kit.gallery.State.new("Files", kit.gallery.Options { empty: "" })
     priv carry: kit.reorder.Carry = kit.reorder.Carry.new()
     /// Files of this browser that macOS drags, and files that are over it.
@@ -250,9 +252,11 @@ fn State.any_chosen(s: State, holds: |file_explorer.browser.Item| -> bool) -> bo
     if s.look is .Columns {
         for d in s.deep { if d.path == s.columns.active() { return s.any_chosen_in(d.listing, holds) } }
     }
-    if s.look is .List {
+    if s.look is .List | .Icons {
+        let icons = s.look is .Icons
         for row in 0..s.count_lines() {
-            if s.list.is_chosen(row) && s.line(row) is .Some(i) && holds(i) { return true }
+            let chosen = if icons { s.grid.is_chosen(row) } else { s.list.is_chosen(row) }
+            if chosen && s.line(row) is .Some(i) && holds(i) { return true }
         }
         return false
     }
@@ -263,7 +267,7 @@ priv fn State.any_chosen_in(
 ) -> bool {
     for row in 0..l.rows.order.len() {
         let chosen = match s.look {
-            .Icons => s.grid.is_chosen(row), .List => false
+            .Icons | .List => false
             .Columns => s.columns.is_chosen(row), .Gallery => s.gallery.is_chosen(row)
         }
         if chosen && holds(l.items[l.rows.order[row]]) { return true }

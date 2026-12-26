@@ -17,7 +17,13 @@ namespace kit.grid
     pub notes: bool = false
 }
 /// So many of the cells, one after the other. One without a title has no heading.
-@derive(Eq) pub struct Group { pub title: str, pub count: u64 }
+@derive(Eq) pub struct Group {
+    pub title: str
+    /// How many of its cells are there: none while it is closed.
+    pub count: u64
+    /// Whether it is open. Nothing for one that can't be closed.
+    pub open: Option<bool> = .None
+}
 
 /// Around the picture, for the plate of one that is chosen.
 const PLATE: f32 = 4.0
@@ -133,6 +139,14 @@ pub fn Layout.row(s: Layout, row: u64) -> Row {
     if row == g.row { return Row { span: n, line: .None, top: g.top, h: g.body - g.top } }
     let line = row - g.row - 1
     Row { span: n, line: .Some(line), top: g.body + line.to_f32() * s.step.h, h: s.step.h }
+}
+/// The group whose heading opens and closes it at a point of the box, while the content is `up`.
+fn Layout.fold_at(s: Layout, x: f32, y: f32, up: f32) -> Option<u64> {
+    if s.spans.is_empty() || x < s.w - SIDE - kit.FOLD || x >= s.w - SIDE { return .None }
+    let pinned = s.pinned(up) is .Some(k) && y >= k.y && y < k.y + HEADING
+    let n = s.span_at(if pinned { up } else { y + up })
+    let inside = pinned || y + up >= s.spans[n].top && y + up < s.spans[n].body
+    if inside && s.groups[n].open is .Some(_) { .Some(n) } else { .None }
 }
 /// The number of the row at `y`, or of the nearest one.
 fn Layout.row_at(s: Layout, y: f32) -> u64 {

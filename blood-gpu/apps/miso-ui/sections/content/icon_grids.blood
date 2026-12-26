@@ -189,7 +189,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
 }
 priv fn State.heed(mut s: State, board: u64, move out: kit.grid.Out, mut cmds: ui.Cmds<Msg>) {
     match move out {
-        .Chose => {}
+        // The groups here can't be closed.
+        .Chose | .Folded { .. } => {}
         .Opened(id) | .OpenedBeside(id) => s.said = "${s.boards[board].name_of(id)} is open"
         .Sprung(id) => s.said = "${s.boards[board].name_of(id)} springs open"
         .Menu(id) => {

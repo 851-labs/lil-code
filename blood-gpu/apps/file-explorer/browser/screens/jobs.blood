@@ -281,14 +281,19 @@ pub fn State.hear(mut s: State, h: file_explorer.browser.Heard, mut cmds: ui.Cmd
 fn State.show_files(mut s: State, now: u64) {
     if s.look is .Columns { return s.show_columns(now) }
     if s.look is .List { return s.show_lines() }
+    if s.look is .Icons { s.lay_lines() }
     let .Some(l) = s.listing else { return }
-    let ids = [l.items[i].path.clone() for i in l.rows.order]
-    if s.look is .Gallery { return s.gallery.show(move ids) }
+    if s.look is .Gallery { return s.gallery.show(paths_of(l)) }
+    if l.rows.groups.is_empty() { return s.grid.show(paths_of(l)) }
+    let ids: Vec<str> = []
     let groups: Vec<kit.grid.Group> = []
     for i in 0..l.rows.groups.len() {
-        let end = if i + 1 < l.rows.groups.len() { l.rows.groups[i + 1].from } else { ids.len() }
-        let g: view file_explorer.browser.Group = l.rows.groups[i]
-        groups.push(kit.grid.Group { title: g.title.clone(), count: end - g.from })
+        let (from, end) = group_rows(l.rows, i)
+        let title = l.rows.groups[i].title.clone()
+        let open = !s.closed.contains(title)
+        let group = kit.grid.Group { title: move title, count: if open { end - from } else { 0 }, open: .Some(open) }
+        for row in from..from + group.count { ids.push(l.items[l.rows.order[row]].path.clone()) }
+        groups.push(move group)
     }
     s.grid.show(move ids, move groups)
 }

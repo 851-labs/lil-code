@@ -114,14 +114,12 @@ fn marks_of(i: file_explorer.browser.Item, p: kit.Palette) -> kit.Marks {
 
 /// The file that is shown at this place, from the top.
 fn State.at(s: State, row: u64) -> Option<file_explorer.browser.Item> {
-    if s.look is .List { return if s.line(row) is .Some(i) { .Some(i.to_owned()) } else { .None } }
+    if s.look is .List | .Icons { return if s.line(row) is .Some(i) { .Some(i.to_owned()) } else { .None } }
     let l: view file_explorer.browser.Listing = s.listing?
     item_at(l, row)
 }
-fn cell_of(l: Option<file_explorer.browser.Listing>, at: u64) -> kit.grid.Item {
-    let .Some(l) = l else { return kit.grid.Item { name: "" } }
-    if at >= l.rows.order.len() || l.rows.order[at] >= l.items.len() { return kit.grid.Item { name: "" } }
-    grid_item(l.items[l.rows.order[at]])
+fn cell_of(file: Option<view file_explorer.browser.Item>) -> kit.grid.Item {
+    if file is .Some(i) { grid_item(i) } else { kit.grid.Item { name: "" } }
 }
 fn grid_item(i: file_explorer.browser.Item) -> kit.grid.Item {
     let folder = i.kind.opens()
@@ -157,7 +155,7 @@ fn State.draw_files(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg
     let size = ui.Size { w, h }
     if s.look is .Icons {
         s.grid.draw(s.carry, p, mut v, size, { move m => .Grid(move m) }, { i =>
-            let cell = cell_of(s.listing, i)
+            let cell = cell_of(s.line(i))
             if s.at(i) is .Some(file) { cell.marks = marks_of(file, p) }
             cell
         }) {

@@ -47,6 +47,7 @@ fn State.fold_chosen(mut s: State, turn: Turn, now: u64) -> Option<Out> {
     .Some(.Chose)
 }
 fn State.fold(s: State, row: u64, all: bool) -> Option<Out> {
+    if s.head_open(row) is .Some(open) { return .Some(.Folded { rows: [s.ids[row].clone()], open: !open, all }) }
     if row >= s.branches.len() || row >= s.ids.len() { return .None }
     let is = s.branches[row].open?
     .Some(.Folded { rows: [s.ids[row].clone()], open: !is, all })

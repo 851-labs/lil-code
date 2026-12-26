@@ -4,25 +4,38 @@ namespace file_explorer.browser.screens
 /// A row of the list while a folder is open in it: the file at `item` of the folder at `deep`, or of the place itself.
 /// With `head` it is the heading of the group `item`.
 @derive(Copy) struct Line { deep: Option<u64>, item: u64, depth: u64, head: bool = false }
+/// Before the title of a heading in the names of the list's rows. No path begins like this.
+const GROUP: str = "group "
 /// So many folders open at once with everything in them. The next ones stay closed.
 priv const MOST_OPEN: u64 = 300
 
 /// An app is one file here, and a link could lead back to where it is.
 priv fn unfolds(i: file_explorer.browser.Item) -> bool { i.kind is .Folder | .Volume }
 
+/// The rows of a group: its first one, and the first one after it.
+fn group_rows(r: file_explorer.browser.Rows, n: u64) -> (u64, u64) {
+    (r.groups[n].from, if n + 1 < r.groups.len() { r.groups[n + 1].from } else { r.order.len() })
+}
+/// Shows what is in a group, or only its heading.
+fn State.turn_group(mut s: State, title: str, open: bool, now: u64) {
+    s.closed.retain({ t => t != title })
+    if !open { s.closed.push(title.clone()) }
+    s.show_files(now)
+}
+
 /// Puts the rows together, each open folder before what is in it. Without one the listing's own order is enough.
-priv fn State.lay_lines(mut s: State) {
+fn State.lay_lines(mut s: State) {
     s.lines = []
     let .Some(root) = s.listing else { return }
     // Under headings no folder opens, as in the Finder.
     if !root.rows.groups.is_empty() {
-        let next: u64 = 0
-        for row in 0..root.rows.order.len() {
-            if next < root.rows.groups.len() && root.rows.groups[next].from == row {
-                s.lines.push(Line { deep: .None, item: next, depth: 0, head: true })
-                next += 1
-            }
-            s.lines.push(Line { deep: .None, item: root.rows.order[row], depth: 0 })
+        let icons = s.look is .Icons
+        if icons && s.closed.is_empty() { return }
+        for n in 0..root.rows.groups.len() {
+            if !icons { s.lines.push(Line { deep: .None, item: n, depth: 0, head: true }) }
+            if s.closed.contains(root.rows.groups[n].title) { continue }
+            let rows = group_rows(root.rows, n)
+            for row in rows.0..rows.1 { s.lines.push(Line { deep: .None, item: root.rows.order[row], depth: 0 }) }
         }
         return
     }
@@ -47,7 +60,7 @@ priv fn State.lay_lines(mut s: State) {
     }
 }
 /// The file in this row of the list.
-priv fn line_item(
+fn line_item(
     listing: Option<file_explorer.browser.Listing>, deep: Vec<Deep>, lines: Vec<Line>, row: u64
 ) -> Option<view file_explorer.browser.Item> {
     let .Some(l) = listing else { return .None }
@@ -79,10 +92,9 @@ fn line_words(
     }
     cell_words(line_item(listing, deep, lines, row), days, weights, column)
 }
-/// How many files the list has. Headings don't count.
+/// How many files the list has, also those in closed groups. Headings don't count.
 fn State.count_files(s: State) -> u64 {
-    let heads = if !s.lines.is_empty() && s.listing is .Some(l) { l.rows.groups.len() } else { 0 }
-    s.count_lines().saturating_sub(heads)
+    if s.listing is .Some(l) && !l.rows.groups.is_empty() { l.rows.order.len() } else { s.count_lines() }
 }
 fn State.count_lines(s: State) -> u64 {
     if !s.lines.is_empty() { return s.lines.len() }
@@ -99,11 +111,13 @@ fn State.show_lines(mut s: State) {
     let grouped = s.listing is .Some(l) && !l.rows.groups.is_empty()
     let folds = !grouped && s.spot is .Folder(_) | .Computer
     let heads: Vec<u64> = []
+    let opened: Vec<bool> = []
     for row in 0..s.count_lines() {
         if row < s.lines.len() && s.lines[row].head {
             heads.push(ids.len())
-            // No path looks like this.
-            ids.push("group ${line_words(s.listing, s.deep, s.lines, s.days(), s.weights, row, 0)}")
+            let title = line_words(s.listing, s.deep, s.lines, s.days(), s.weights, row, 0)
+            opened.push(!s.closed.contains(title))
+            ids.push("$GROUP$title")
             targets.push(false)
             continue
         }
@@ -116,7 +130,7 @@ fn State.show_lines(mut s: State) {
     }
     s.list.show(move ids)
     s.list.set_targets(move targets)
-    s.list.set_heads(move heads)
+    s.list.set_heads(move heads, move opened)
     s.list.set_branches(move branches)
 }
 /// Opens folders in the list, or closes them with everything in them.

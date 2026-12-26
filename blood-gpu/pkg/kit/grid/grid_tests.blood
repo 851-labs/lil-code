@@ -124,6 +124,7 @@ impl ui.App<PageMsg> for Page {
                     .Some(.Carry(m)) => s.carry.on(m.clone(), mut c)
                     .Some(.Opened(id)) => s.said.push("open $id")
                     .Some(.Sprung(id)) => s.said.push("spring $id")
+                    .Some(.Folded { group, open }) => s.said.push("group $group ${if open { "opened" } else { "closed" }}")
                     .Some(.Menu(id)) => s.said.push("menu ${id ?? "none"}")
                     .Some(.Edited { id, name }) => s.said.push("$id is $name")
                     .Some(.Typed { name, .. }) => s.grid.set_problem(if name.contains("/") { "No slash" } else { "" })
@@ -338,6 +339,20 @@ test "the heading of a group stays while its cells pass, and a screen reader hea
     assert words.contains("Cell 59.txt") && words.contains("60 of 60") && words.contains("selected")
 }
 
+test "the chevron of a heading closes its group, also when the heading stays at the top" {
+    let d = page(60, Options {}, [
+        Group { title: "Today", count: 40, open: .Some(true) }, Group { title: "Earlier", count: 20, open: .Some(true) }
+    ])
+    for by in [0.0f32, 200.0] {
+        d.send(.Wheel { x: 50.0, y: 90.0, dy: by, precise: true })
+        d.frames(3)
+        let r = d.place("Close Today")
+        d.click_at(r.x + r.w / 2.0, r.y + r.h / 2.0)
+        assert d.page.said == ["group 0 closed"]
+        d.page.said = []
+    }
+    assert d.page.grid.chosen().is_empty() && ui.access_faults(d.scene).is_empty()
+}
 test "another size or width keeps the cells at the top, and other cells keep what is chosen" {
     let d = page(4000)
     d.send(.Wheel { x: 50.0, y: 90.0, dy: 40_000.0, precise: true })

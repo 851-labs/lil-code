@@ -48,6 +48,7 @@ pub struct State {
     priv text: Option<f32> = .None
     /// The rows that are headings, from the top.
     priv heads: Vec<u64> = []
+    priv heads_open: Vec<bool> = []
     /// See `set_branches`.
     priv branches: Vec<Branch> = []
     /// What was dragged from here last.
@@ -164,6 +165,7 @@ pub fn State.show(mut s: State, move ids: Vec<str>) {
         s.targets = []
         s.branches = []
         s.heads = []
+        s.heads_open = []
         s.aim = .None
     }
     s.rows.lay(.Same { h: s.o.row, count: s.ids.len() }, { i => places.lookup(old[i]) })
