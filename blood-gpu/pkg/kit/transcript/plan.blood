@@ -38,8 +38,8 @@ priv fn State.floor_room(s: State) -> f32 {
     if last is .Status | .Card { BOTTOM } else if last is .Prompt { s.rest + 29.0 } else { s.rest }
 }
 
-fn Plan.new<Msg>(mut v: ui.View<Msg>, s: State, w: f32, h: f32, cover: f32) -> Plan {
-    let plan = Plan { f: frame(w, h, cover, s.page) }
+fn Plan.new<Msg>(mut v: ui.View<Msg>, s: State, w: f32, h: f32, cover: f32, m: kit.Metrics) -> Plan {
+    let plan = Plan { f: frame(w, h, cover, s.page, m) }
     let n = s.rows.len()
     if n == 0 {
         plan.up = 0.0

@@ -90,7 +90,7 @@ priv const DIALOG_SYMBOL: f32 = 20.0
 priv const DIALOG_LEAST: f32 = 40.0
 priv const DIALOG_RADIUS: f32 = 16.0
 /// The buttons with the room over and under them.
-priv const DIALOG_FOOT: f32 = Size.Large.height() + DIALOG_PAD * 2.0
+priv fn dialog_foot(p: Palette) -> f32 { p.height(.Large) + DIALOG_PAD * 2.0 }
 
 /// `body` gets a column under the text and its width. Leave it empty for a question.
 @inline
@@ -126,7 +126,7 @@ priv fn dialog_open<Msg>(mut v: ui.View<Msg>, key: str, o: Dialog, p: Palette) -
     let face = v.open_col("panel", ui.Box { w: .Fixed(at.w), h: .Hug, style: v.style(dialog_face(o, p)) })
     let w = at.w - DIALOG_PAD * 2.0
     let head = dialog_title(mut v, o, w, p)
-    let most = std.num.max(at.h - head - DIALOG_FOOT, DIALOG_LEAST)
+    let most = std.num.max(at.h - head - dialog_foot(p), DIALOG_LEAST)
     let area = kit.scroll.open_area(mut v, "inside", ui.Box { h: .Hug, max_h: most }, DIALOG_SCROLL)
     if !o.text.is_empty() {
         let look = v.style(ui.Style { font: p.font(.Body), color: .Some(p.secondary) })
@@ -214,7 +214,7 @@ priv fn dialog_buttons<Msg: std.Clone>(
     mut v: ui.View<Msg>, o: Dialog, p: Palette, says: [Msg]
 ) {
     let b = Button { size: .Large, min_w: DIALOG_BUTTON }
-    v.row("buttons", ui.Box { h: .Fixed(DIALOG_FOOT), gap: SPACE_S, pad: ui.Insets.all(DIALOG_PAD) }) { mut v =>
+    v.row("buttons", ui.Box { h: .Fixed(dialog_foot(p)), gap: SPACE_S, pad: ui.Insets.all(DIALOG_PAD) }) { mut v =>
         if !o.other.is_empty() { button(mut v, "other", o.other, b, p, says[1].clone()) }
         v.space()
         if !o.cancel.is_empty() { button(mut v, "cancel", o.cancel, b, p, says[2].clone()) }

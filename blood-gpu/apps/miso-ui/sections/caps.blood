@@ -10,7 +10,7 @@ priv const KEYS: [str; 5] = ["⇧⌘N", "⌘Space", "⌃⌥↑", "⌘K ⌘S", "E
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let sizes: [(str, kit.Size); 3] = [("Small", .Small), ("Regular", .Regular), ("Large", .Large)]
     for (name, size) in sizes {
-        let h = size.height()
+        let h = p.height(size)
         miso_ui.shelf(mut v, name, h, w, p) { mut v =>
             v.row("keys", ui.Box { h: .Fixed(h), gap: kit.SPACE_L, align: .Center }) { mut v =>
                 for one in KEYS { kit.key_caps(mut v, one, one, kit.KeyCaps { size }, p) }

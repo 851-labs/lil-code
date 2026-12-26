@@ -47,7 +47,7 @@ fn talk(n: u64) -> State {
     move s
 }
 fn plan_of(mut d: kit.testing.Desk<Talk, Msg>) -> Plan {
-    Plan.new(mut d.scene.slab.v, d.page.view, W, H, d.page.view.bottom)
+    Plan.new(mut d.scene.slab.v, d.page.view, W, H, d.page.view.bottom, kit.Metrics {})
 }
 /// One event, without the frames that `Desk.key` waits.
 fn press(mut d: kit.testing.Desk<Talk, Msg>, key: ui.KeyIn) { d.send(.Key { key }) }

@@ -34,17 +34,18 @@ fn connecting(to: str) -> str { "Connecting to $to…" }
 priv const NO_ACCESS: str = "No project access"
 priv const NOTE: kit.Text = .Callout
 
-fn Fit.measure(mut f: Fit, mut v: ui.View<Msg>, setup: Setup, w: f32) {
-    let note = NOTE.weight(ui.FACE_MEDIUM)
+fn Fit.measure(mut f: Fit, mut v: ui.View<Msg>, setup: Setup, w: f32, m: kit.Metrics) {
+    let note = m.font(NOTE, ui.FACE_MEDIUM)
     f.wants = Wants {
         access: match setup.access {
-            .Some(a) => face_w(mut v, f.access, a.symbol), .None => 24.0 + std.f32.ceil(v.measure_text(f.access, note))
+            .Some(a) => face_w(mut v, f.access, a.symbol, m)
+            .None => 24.0 + std.f32.ceil(v.measure_text(f.access, note))
         }
         harness: match setup.connecting {
-            .None => face_w(mut v, f.harness, setup.harness.symbol)
+            .None => face_w(mut v, f.harness, setup.harness.symbol, m)
             .Some(to) => std.f32.ceil(v.measure_text(connecting(to), note)) + 22.0
         }
-        model: match setup.model { .Some(m) => face_w(mut v, f.model, m.symbol), .None => 0.0 }
+        model: match setup.model { .Some(pick) => face_w(mut v, f.model, pick.symbol, m), .None => 0.0 }
     }
     f.row = arrange(w, setup.attach, f.wants)
 }
@@ -52,7 +53,7 @@ fn Fit.measure(mut f: Fit, mut v: ui.View<Msg>, setup: Setup, w: f32) {
 fn Fit.cuts(f: Fit) -> bool { f.row.model < f.wants.model || f.row.harness < f.wants.harness }
 
 /// Picks the titles for a panel `w` wide.
-fn fit(mut v: ui.View<Msg>, setup: Setup, w: f32) -> Fit {
+fn fit(mut v: ui.View<Msg>, setup: Setup, w: f32, m: kit.Metrics) -> Fit {
     let tight = w < TIGHT
     let none = Row { access: 0.0, harness: 0.0, model: 0.0, gap: 0.0 }
     let f = Fit {
@@ -63,43 +64,44 @@ fn fit(mut v: ui.View<Msg>, setup: Setup, w: f32) -> Fit {
         model: match setup.model { .Some(m) => m.titled(tight), .None => "" }
         row: none, wants: Wants { access: 0.0, harness: 0.0, model: 0.0 }
     }
-    f.measure(mut v, setup, w)
+    f.measure(mut v, setup, w, m)
     // The attach button takes room that the Mac app gives the pickers, so short names step in sooner
     // here rather than being cut off: the model's first, then the harness's, then the one of the access.
     if setup.attach && setup.connecting is .None {
-        if f.cuts() && setup.model is .Some(m) {
-            f.model = m.titled(true)
-            f.measure(mut v, setup, w)
+        if f.cuts() && setup.model is .Some(pick) {
+            f.model = pick.titled(true)
+            f.measure(mut v, setup, w, m)
         }
         if f.cuts() {
             f.harness = setup.harness.titled(true)
-            f.measure(mut v, setup, w)
+            f.measure(mut v, setup, w, m)
         }
         if f.cuts() && setup.access is .Some(a) {
             f.access = a.titled(true)
-            f.measure(mut v, setup, w)
+            f.measure(mut v, setup, w, m)
         }
     }
-    let room = label_of(setup.harness.symbol).room(f.row.harness) + 1.0
-    f.harness = kit.shorten(mut v, f.harness, kit.Text.Body.font(), room, .Middle)
+    let room = label_of(setup.harness.symbol, m).room(f.row.harness) + 1.0
+    f.harness = kit.shorten(mut v, f.harness, m.font(.Body), room, .Middle)
     move f
 }
 
 /// The colors of the panel's quiet controls, measured from AppKit on glass.
 @derive(Copy) struct Tones {
     rest: ui.Color, full: ui.Color, off: ui.Color, plate: ui.Color, plate_off: ui.Color, down: ui.Color
+    m: kit.Metrics
 }
 
 fn tones(p: kit.Palette) -> Tones {
     Tones {
         rest: p.ink(if p.dark { 0.39 } else { 0.425 }), full: p.ink(1.0), off: p.ink(0.25)
         plate: p.ink(if p.dark { 0.13 } else { 0.071 }), plate_off: p.ink(if p.dark { 0.065 } else { 0.034 })
-        down: p.ink(if p.dark { 0.23 } else { 0.154 })
+        down: p.ink(if p.dark { 0.23 } else { 0.154 }), m: p.m
     }
 }
 
 fn Tones.quiet(t: Tones, on: bool) -> kit.Quiet {
-    kit.Quiet { on, rest: t.rest, full: t.full, off: t.off, hover: t.plate, down: t.down, m: TYPE }
+    kit.Quiet { on, rest: t.rest, full: t.full, off: t.off, hover: t.plate, down: t.down, m: t.m }
 }
 
 /// The same on a page, where the round button is one like any other.
@@ -178,7 +180,7 @@ fn Desk.harness(d: Desk, mut v: ui.View<Msg>) {
 
 /// A few quiet words in place of a picker, with a tip.
 fn Desk.note(d: Desk, mut v: ui.View<Msg>, text: str, tip: str) {
-    let look = v.style(ui.Style { color: .Some(d.p.secondary), font: NOTE.weight(ui.FACE_MEDIUM) })
+    let look = v.style(ui.Style { color: .Some(d.p.secondary), font: d.p.weight(NOTE, ui.FACE_MEDIUM) })
     v.text_box("words", text, .Fill, .Fixed(LINE), look)
     v.describe_help(text, tip)
     let me = v.scope_id().child("words")
@@ -197,7 +199,7 @@ fn Desk.face(d: Desk, mut v: ui.View<Msg>, which: Picker, pick: Pick, title: str
         }
         kit.combo_opens(mut v, d.s.box(which), says) { move m => .Menu(which, move m) }
         if !pick.help.is_empty() { kit.tip_for(mut v, me, d.s.tips, pick.help) { move m => .Tip(move m) } }
-        label_of(pick.symbol).draw(mut v, pick.symbol, title, w, FACE_H, words)
+        label_of(pick.symbol, d.p.m).draw(mut v, pick.symbol, title, w, FACE_H, words)
     }
 }
 
@@ -207,7 +209,7 @@ fn Desk.notice(d: Desk, mut v: ui.View<Msg>, n: Notice, most: f32) {
     let hover = ui.Color.mix_srgb(t.plate, t.down, 0.45)
     let lit = kit.Quiet { rest: t.full, fill: t.plate, hover, ..t.quiet(true) }
     let look = if n.action { lit } else { t.quiet(false) }
-    let w = std.num.min(face_w(mut v, n.title, .ExclamationmarkCircle), most)
+    let w = std.num.min(face_w(mut v, n.title, .ExclamationmarkCircle, d.p.m), most)
     let fades = v.style(ui.Style { fade_enter: true, fade_exit: true })
     v.stack("notice", ui.Box { w: .Fixed(w), h: .Fixed(24.0), style: fades }) { mut v =>
         kit.quiet(mut v, "button", w, 24.0, look) { mut v, words =>
@@ -215,7 +217,7 @@ fn Desk.notice(d: Desk, mut v: ui.View<Msg>, n: Notice, most: f32) {
             // It says the rest of a title that doesn't fit.
             let me = v.scope_id()
             kit.tip_for(mut v, me, d.s.tips, n.title) { move m => .Tip(move m) }
-            label_of(.ExclamationmarkCircle).draw(mut v, .ExclamationmarkCircle, n.title, w, 24.0, words)
+            label_of(.ExclamationmarkCircle, d.p.m).draw(mut v, .ExclamationmarkCircle, n.title, w, 24.0, words)
         }
     }
 }

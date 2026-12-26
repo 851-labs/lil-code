@@ -37,11 +37,12 @@ struct Shown {
     made: Option<kit.markdown.Doc> = .None
 }
 
-/// The size the transcript is drawn at. `cover` is what lies over its lower end in this frame.
-@derive(Copy) struct Frame { w: f32, h: f32, x: f32, column: f32, cover: f32 = 0.0 }
-fn frame(w: f32, h: f32, cover: f32, page: Page) -> Frame {
+/// The size the transcript is drawn at. `cover` is what lies over its lower end in this frame, `m` the theme's
+/// sizes for the controls in it.
+@derive(Copy) struct Frame { w: f32, h: f32, x: f32, column: f32, m: kit.Metrics, cover: f32 = 0.0 }
+fn frame(w: f32, h: f32, cover: f32, page: Page, m: kit.Metrics) -> Frame {
     let column = std.num.min(page.column, std.num.max(120.0, w - page.gutter))
-    Frame { w, h, cover, x: std.f32.floor((w - column) / 2.0), column }
+    Frame { w, h, cover, m, x: std.f32.floor((w - column) / 2.0), column }
 }
 
 fn Shown.doc(shown: Shown, s: State) -> view kit.markdown.Doc {
@@ -77,7 +78,7 @@ fn lay_row<Msg>(mut v: ui.View<Msg>, s: State, f: Frame, index: u64) -> Shown {
             .Work => lay_lines(mut v, s, mut shown, kit.markdown.Column { doc, w }, 0, row.lines.len(), 0.0)
             .Actions => 26.0
             .Status => 28.0
-            .Card => if row.card is .Some(card) { card.height(mut v, w) } else { 0.0 }
+            .Card => if row.card is .Some(card) { card.height(mut v, w, f.m) } else { 0.0 }
         }
     }
     if row.doc is .None { shown.made = .Some(move made) }

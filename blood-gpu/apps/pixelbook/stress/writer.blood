@@ -35,7 +35,7 @@ fn Writer.height(s: Writer, p: kit.Palette, w: f32, mut v: ui.View<WriterMsg>) -
     let foot: f32 = 0.0
     if s.foot is .Some(f) {
         v.scope("foot", |move m: kit.transcript.Msg| -> WriterMsg { .Foot(move m) }) { mut v =>
-            foot = f.height_alone(mut v, w)
+            foot = f.height_alone(mut v, w, p.m)
         }
     }
     box + if foot > 0.0 { foot + 16.0 } else { 0.0 }

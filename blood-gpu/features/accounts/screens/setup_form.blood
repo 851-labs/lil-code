@@ -255,7 +255,7 @@ priv fn Setup.sign_in(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
 }
 /// Stops the browser's sign-in, or takes the command to do it in Terminal.
 priv fn Setup.sign_in_step(s: Setup, use: kit.Use, p: kit.Palette, mut v: ui.View<SetupMsg>) {
-    v.row("step", ui.Box { w: .Hug, h: .Fixed(kit.Size.Large.height()), align: .Center }) { mut v =>
+    v.row("step", ui.Box { w: .Hug, h: .Fixed(p.height(.Large)), align: .Center }) { mut v =>
         if s.state.signing_in() {
             let look = kit.Button { size: .Large, w: 180.0, use: kit.Use { enabled: s.state.can_cancel_sign_in() } }
             s.push("cancel", "Cancel Sign-In", Push { b: look }, p, .Do(.CancelSignIn), mut v)

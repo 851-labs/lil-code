@@ -10,9 +10,12 @@ pub fn State.row_alone(move row: Row) -> State {
     move s
 }
 
-/// How tall `draw_alone` comes out.
-pub fn State.height_alone(s: State, mut v: ui.View<Msg>, w: f32) -> f32 {
-    let row = lay_row(mut v, s, Frame { w, h: 1.0e6, x: 0.0, column: w }, 0)
+/// The frame of a row `w` wide that nothing cuts.
+fn alone_in(w: f32, m: kit.Metrics) -> Frame { Frame { w, h: 1.0e6, x: 0.0, column: w, m } }
+
+/// How tall `draw_alone` comes out with the theme's sizes, `p.m`.
+pub fn State.height_alone(s: State, mut v: ui.View<Msg>, w: f32, m: kit.Metrics) -> f32 {
+    let row = lay_row(mut v, s, alone_in(w, m), 0)
     let h = row.h
     row.give_back(mut v)
     h
@@ -21,9 +24,9 @@ pub fn State.height_alone(s: State, mut v: ui.View<Msg>, w: f32) -> f32 {
 /// Draws the text `w` wide at the top left of the open stack and answers how tall it is. `name` is what
 /// VoiceOver calls it.
 pub fn State.draw_alone(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str, w: f32) -> f32 {
-    let row = lay_row(mut v, s, Frame { w, h: 1.0e6, x: 0.0, column: w }, 0)
+    let row = lay_row(mut v, s, alone_in(w, p.m), 0)
     let h = row.h
-    let plan = Plan { f: Frame { w, h: 1.0e6, x: 0.0, column: w }, up: 0.0, down: 0.0, rest_up: 0.0, rest_down: 0.0 }
+    let plan = Plan { f: alone_in(w, p.m), up: 0.0, down: 0.0, rest_up: 0.0, rest_down: 0.0 }
     plan.rows.push(move row)
     let selection = live_selection(plan, mut v, s, h)
     let g = Ground {

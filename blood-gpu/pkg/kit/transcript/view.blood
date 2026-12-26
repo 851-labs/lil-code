@@ -12,7 +12,7 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
 /// The same under something that is `cover` tall in this frame, such as a composer that grows. The end of
 /// the conversation stays clear of it. `bottom` is what it covers at rest. Answers how much is above the window.
 pub fn State.draw_under(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, cover: f32) -> f32 {
-    let plan = Plan.new(mut v, s, w, h, cover)
+    let plan = Plan.new(mut v, s, w, h, cover, p.m)
     let selection = live_selection(plan, mut v, s, h)
     let g = Ground {
         s, plan, p, now: v.now_ns, full: v.springs.pref is .Full, selection, select: p.selected_text(s.focused)

@@ -23,8 +23,8 @@ const PANES: u32 = miso_ui.NATIVE
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
     for (size, name) in SIZES {
-        miso_ui.shelf(mut v, name, size.height(), w, p) { mut v =>
-            let f = miso_ui.Flow { w: room, h: size.height() }
+        miso_ui.shelf(mut v, name, p.height(size), w, p) { mut v =>
+            let f = miso_ui.Flow { w: room, h: p.height(size) }
             one(mut v, mut f, "primary", "Save", kit.Button { role: .Primary, size }, p)
             one(mut v, mut f, "plain", "Cancel", kit.Button { size }, p)
             one(mut v, mut f, "destructive", "Delete", kit.Button { role: .Destructive, size }, p)
@@ -36,7 +36,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             )
             one(
                 mut v, mut f, "icon", "",
-                kit.Button { size, symbol: .Gearshape, w: size.height() * 1.5, name: "Settings" }, p
+                kit.Button { size, symbol: .Gearshape, w: p.height(size) * 1.5, name: "Settings" }, p
             )
         }
     }

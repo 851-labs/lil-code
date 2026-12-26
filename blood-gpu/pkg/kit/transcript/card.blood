@@ -24,28 +24,28 @@ priv const CARD_TOP: f32 = 12.0
 priv const CARD_LINE: f32 = 20.0
 /// What the symbol takes in front of the title, with the gap after it.
 priv const CARD_ICON: f32 = 25.0
-priv const CARD_BUTTON: f32 = 28.0
 priv const CARD_BUTTON_MIN: f32 = 80.0
 
 /// How the buttons of a card are arranged: side by side, or on top of each other where that is too narrow.
 @derive(Copy, Eq) priv enum Footer { Beside { accept: f32, decline: f32 }, Stacked }
-priv fn Card.footer<Msg>(c: Card, mut v: ui.View<Msg>, w: f32) -> Footer {
+priv fn Card.footer<Msg>(c: Card, mut v: ui.View<Msg>, w: f32, m: kit.Metrics) -> Footer {
     let look = kit.Button { size: .Large }
-    let accept = std.num.max(CARD_BUTTON_MIN, kit.button_width(mut v, c.accept, look, kit.Metrics {}))
+    let accept = std.num.max(CARD_BUTTON_MIN, kit.button_width(mut v, c.accept, look, m))
     if c.decline.is_empty() { return .Beside { accept, decline: 0.0 } }
-    let decline = std.num.max(CARD_BUTTON_MIN, kit.button_width(mut v, c.decline, look, kit.Metrics {}))
+    let decline = std.num.max(CARD_BUTTON_MIN, kit.button_width(mut v, c.decline, look, m))
     if accept + decline + kit.SPACE_S + CARD_EDGE * 2.0 > w { .Stacked } else { .Beside { accept, decline } }
 }
 
-fn Card.height<Msg>(c: Card, mut v: ui.View<Msg>, w: f32) -> f32 {
-    let words: f32 = if c.folder.is_empty() { 118.0 } else { 144.0 }
-    if c.footer(mut v, w) is .Stacked { words + CARD_BUTTON + kit.SPACE_S } else { words }
+fn Card.height<Msg>(c: Card, mut v: ui.View<Msg>, w: f32, m: kit.Metrics) -> f32 {
+    let button = m.heights.of(.Large)
+    let words = (if c.folder.is_empty() { 90.0 } else { 116.0 }) + button
+    if c.footer(mut v, w, m) is .Stacked { words + button + kit.SPACE_S } else { words }
 }
 
 fn draw_card(mut v: ui.View<Msg>, g: Ground, r: RowArt, c: Card) {
     let w = g.plan.f.column
     let h = r.shown.h - r.shown.gap
-    let footer = c.footer(mut v, w)
+    let footer = c.footer(mut v, w, g.p.m)
     let at = kit.open_at(mut v, "card", r.x, r.y)
     let size = ui.Box { w: .Fixed(w), h: .Fixed(h), justify: .SpaceBetween }
     let card = v.open_col(
@@ -82,19 +82,12 @@ fn draw_card(mut v: ui.View<Msg>, g: Ground, r: RowArt, c: Card) {
 }
 /// The buttons, each with its width.
 priv fn draw_choices(mut v: ui.View<Msg>, g: Ground, c: Card, accept: f32, decline: f32) {
-    // Their widths come from the layout, which has the Mac's type as all of the transcript.
-    let font = kit.Text.Body.font()
     if !c.decline.is_empty() {
-        let look = kit.Button {
-            font: .Some(font), role: .Destructive, size: .Large, w: decline
-            use: kit.Use { enabled: c.declines }
-        }
+        let look = kit.Button { role: .Destructive, size: .Large, w: decline, use: kit.Use { enabled: c.declines } }
         kit.button(mut v, "decline", c.decline, look, g.p, .Decline)
         choice_tip(mut v, g, "decline", c.decline_tip)
     }
-    let look = kit.Button {
-        font: .Some(font), role: .Primary, size: .Large, w: accept, use: kit.Use { enabled: c.accepts }
-    }
+    let look = kit.Button { role: .Primary, size: .Large, w: accept, use: kit.Use { enabled: c.accepts } }
     kit.button(mut v, "accept", c.accept, look, g.p, .Accept)
     choice_tip(mut v, g, "accept", c.accept_tip)
 }

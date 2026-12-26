@@ -12,7 +12,9 @@ impl ui.App<Msg> for Alone {
 fn one_row(move row: Row) -> kit.testing.Desk<Alone, Msg> {
     kit.testing.Desk.open(W, H, Alone { view: State.row_alone(move row) })
 }
-fn tall(mut d: kit.testing.Desk<Alone, Msg>) -> f32 { d.page.view.height_alone(mut d.scene.slab.v, 600.0) }
+fn tall(mut d: kit.testing.Desk<Alone, Msg>) -> f32 {
+    d.page.view.height_alone(mut d.scene.slab.v, 600.0, kit.Metrics {})
+}
 
 test "activity opens at once on its own page" {
     let d = one_row(Row.work(Step { title: "Read 3 files", detail: "a\nb\nc", leads: true }))
@@ -41,7 +43,7 @@ test "lines in other scripts are as tall as AppKit makes them" {
     let d = one_row(
         Row.prompt("Can we test these labels?\n日本語 · 新しい会話\nالعربية · محادثة جديدة\nRomână · Conversație nouă")
     )
-    let row = lay_row(mut d.scene.slab.v, d.page.view, Frame { w: 600.0, h: H, x: 0.0, column: 600.0 }, 0)
+    let row = lay_row(mut d.scene.slab.v, d.page.view, alone_in(600.0, kit.Metrics {}), 0)
     let b = row.laid.bodies[0]
     let tops: [f32; 5] = [0.0, 22.310_547, 45.310_547, 68.458_984, 90.769_53]
     for l in 0..5 { assert (b.line_top(l) - tops[l]).abs() < 0.001 }
@@ -77,4 +79,12 @@ test "a card says what its lines and buttons are, and fades in once" {
     let able = Card { accepts: true, accept_tip: "", ..card }
     s.sync([.Keep(.lasting(5)), .Row(Row.card(able).with_id(.lasting(6)))], 3_000)
     assert s.rows[1].came == 2_000
+}
+
+test "a card makes room for its buttons in every theme" {
+    let d = one_row(Row.card(Card { symbol: .CheckmarkShield, title: "Update", detail: "A file", accept: "Approve" }))
+    for t in kit.THEMES {
+        let h = d.page.view.height_alone(mut d.scene.slab.v, 600.0, t.metrics)
+        assert h == tall(mut d) + t.metrics.heights.large - 28.0
+    }
 }
