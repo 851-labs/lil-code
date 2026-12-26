@@ -8,7 +8,7 @@
 namespace settings.files
 
 priv enum Job {
-    Follow(str), Change(settings.Place, Vec<settings.Change>)
+    Follow(Option<str>), Change(settings.Place, Vec<settings.Change>)
     Write { place: settings.Place, text: str, was: str }
     /// The app quits: says when everything before this is done.
     Settle { round: u64 }
@@ -43,7 +43,7 @@ pub service Works {
 
 pub layer Settings(move start: SettingsLink): settings.Service, Works needs { std.sys.Clock } {
     let held: Mutex<SettingsLink> = std.sync.Mutex.new(move start)
-    fn follow(project: str) { let _ = held.with { mut a => a.ask(.Follow(project.clone())) } }
+    fn follow(project: Option<str>) { let _ = held.with { mut a => a.ask(.Follow(project.clone())) } }
     fn change(place: settings.Place, changes: Vec<settings.Change>) -> core.Ticket {
         held.with { mut a => a.ask(.Change(place.clone(), changes.clone())) }
     }

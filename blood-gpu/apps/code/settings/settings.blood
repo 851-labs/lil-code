@@ -12,7 +12,7 @@ priv fn switch_of(id: str, group: str, title: str, words: str, usual: bool) -> s
 }
 /// The first of the choices is the usual one.
 priv fn choice_of(
-    id: str, group: str, title: str, words: str, picks: [(str, str)]
+    id: str, group: str, title: str, words: str, picks: Vec<(str, str)>
 ) -> settings.Entry {
     settings.Entry {
         id: id.clone(), group: group.clone(), title: title.clone(), words: words.clone()
@@ -22,8 +22,7 @@ priv fn choice_of(
 fn entries() -> Vec<settings.Entry> {
     [
         choice_of(
-            "window.appearance", LOOK, "Appearance", "Light, dark, or whichever the Mac has."
-            [("system", "Like the Mac"), ("light", "Light"), ("dark", "Dark")]
+            "window.appearance", LOOK, "Appearance", "Light, dark, or whichever the Mac has.", look_picks()
         )
         settings.Entry {
             id: "window.theme", group: LOOK, title: "Theme", words: "The style of the whole window."
@@ -31,8 +30,7 @@ fn entries() -> Vec<settings.Entry> {
             usual: .Word(std.text.lower(kit.THEMES[0].name))
         }
         choice_of(
-            "window.sideBar", LOOK, "Sidebar", "The side of the window that has the explorer."
-            [("right", "Right"), ("left", "Left")]
+            "window.sideBar", LOOK, "Sidebar", "The side of the window that has the explorer.", Side.picks()
         )
         settings.Entry {
             id: "editor.fontSize", group: EDITOR, title: "Font Size", words: "How large the letters of the text are."
@@ -49,8 +47,7 @@ fn entries() -> Vec<settings.Entry> {
             kind: .Number(settings.Limits { least: 1.0, most: 16.0 }), usual: .Number(4.0), also: "indent"
         }
         choice_of(
-            "editor.indentation", EDITOR, "Indentation", "What the Tab key puts in."
-            [("auto", "Like the File"), ("spaces", "Spaces"), ("tabs", "Tabs")]
+            "editor.indentation", EDITOR, "Indentation", "What the Tab key puts in.", Indentation.picks()
         )
         switch_of("editor.wordWrap", EDITOR, "Wrap Lines", "Breaks lines that are wider than the window.", false)
         switch_of("editor.lineNumbers", EDITOR, "Line Numbers", "Shows the numbers beside the lines.", true)
@@ -68,8 +65,7 @@ fn entries() -> Vec<settings.Entry> {
         )
         switch_of("editor.vimMode", EDITOR, "Vim Mode", "Moves and edits with the keys of Vim.", false)
         choice_of(
-            "files.autoSave", FILES, "Auto Save", "Saves edits without Command-S."
-            [("off", "Off"), ("afterDelay", "After a Delay"), ("onFocusChange", "When the Window Loses Focus")]
+            "files.autoSave", FILES, "Auto Save", "Saves edits without Command-S.", AutoSave.picks()
         )
         settings.Entry {
             id: "files.autoSaveDelay", group: FILES, title: "Auto Save Delay"
@@ -96,11 +92,7 @@ fn State.options(s: State) -> kit.editor.Options {
     let tab = s.settings.number("editor.tabSize").to_u64()
     kit.editor.Options {
         size, line: std.f32.round(size * s.settings.number("editor.lineHeight").to_f32()), tab
-        indent: match s.settings.word("editor.indentation") {
-            "spaces" => .Some(.Spaces(tab))
-            "tabs" => .Some(.Tab)
-            _ => .None
-        }
+        indent: match s.indentation() { .Auto => .None, .Spaces => .Some(.Spaces(tab)), .Tabs => .Some(.Tab) }
         wrap: if s.settings.is_on("editor.wordWrap") { .On } else { .Off }, numbers: s.settings.is_on("editor.lineNumbers")
         folding: s.settings.is_on("editor.folding"), current_line: s.settings.is_on("editor.highlightLine"), pairs: s.settings.is_on("editor.matchBrackets")
         sticky: s.settings.is_on("editor.stickyHeaders")
@@ -134,16 +126,12 @@ fn State.hear_first(mut s: State, heard: settings.Heard) {
     if s.keys.hear(heard) { s.use_keys() }
 }
 priv fn State.use_look(mut s: State) {
-    s.look = s.fixed.look ?? match s.settings.word("window.appearance") {
-        "light" => .Light
-        "dark" => .Dark
-        _ => .System
-    }
+    s.look = s.fixed.look ?? s.chosen_look()
     let theme = s.settings.word("window.theme")
     for i in 0..kit.THEMES.len() {
         if std.text.lower(kit.THEMES[i].name) == theme { s.tools.theme = s.fixed.theme ?? i }
     }
-    let left = s.settings.word("window.sideBar") == "left"
+    let left = s.chosen_side() == .Left
     if left != s.left {
         s.left = left
         s.slide.put(s.side_widths())
@@ -188,7 +176,7 @@ fn State.save_all(mut s: State) needs { code.project.Write, settings.Service } {
 /// After an edit.
 fn State.plan_save(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.edits += 1
-    if s.settings.word("files.autoSave") != "afterDelay" { return }
+    if s.auto_save() != .AfterDelay { return }
     let wait = (s.settings.number("files.autoSaveDelay") * 1000.0).to_i64()
     cmds.after(std.time.millis(wait), .SaveSoon(s.edits))
 }

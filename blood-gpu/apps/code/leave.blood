@@ -114,7 +114,7 @@ priv fn State.go(
             s.opening = .None
             code.project.Look.close()
             s.put_away()
-            s.settings.follow("")
+            s.settings.follow(.None)
             s.use_settings()
             s.wants = .Some(s.chooser.focus_id())
             let _ = code.project.Recents.recents()

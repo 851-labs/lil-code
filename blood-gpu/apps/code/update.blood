@@ -40,7 +40,7 @@ fn State.handle(
     }
     match move msg {
         .Start => {
-            s.settings.follow("")
+            s.settings.follow(.None)
             let _ = code.project.Recents.recents()
             s.wants = .Some(s.chooser.focus_id())
             if !s.first.is_empty() { s.open(s.first.clone(), mut cmds) }
@@ -56,7 +56,7 @@ fn State.handle(
         .SaveSoon(edit) => if edit == s.edits { s.save_all() }
         .Awake(on) => {
             s.awake = on
-            if !on && s.settings.word("files.autoSave") == "onFocusChange" { s.save_all() }
+            if !on && s.auto_save() == .OnFocusChange { s.save_all() }
         }
         .Do(act) => s.act(act, mut cmds)
         .Key(m) => {
@@ -107,11 +107,7 @@ fn State.handle(
         }
         .Answer(choice, round) => if s.leaving is .Some(l) && l.round == round { s.answer(choice, mut cmds) }
         .Copy(text) => cmds.copy_text(move text)
-        .Look(look) => s.choose(.Person, "window.appearance", .Some(.Word(match look {
-            .Light => "light"
-            .Dark => "dark"
-            .System => "system"
-        })))
+        .Look(look) => s.choose(.Person, "window.appearance", .Some(.Word(look_word(look))))
         .ToggleHud => s.tools.toggle_hud()
         .End(m) => s.on_end(m, mut cmds)
         .In(m) => if s.has_project() { s.in_project(move m, mut cmds) }
@@ -605,7 +601,7 @@ priv fn State.enter(
     explorer.refresh()
     s.wants = .Some(explorer.tree.focus_id())
     s.project = Project { root: p.root.clone(), name: p.name.clone(), explorer: move explorer }
-    s.settings.follow(p.root)
+    s.settings.follow(.Some(p.root.clone()))
     s.use_settings()
 }
 /// Leaves the project. Its tree stays as it is for the next time.

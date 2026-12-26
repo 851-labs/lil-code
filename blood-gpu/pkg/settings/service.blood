@@ -5,8 +5,8 @@ namespace settings
 /// Whatever gives a ticket gets one answer for it. Nothing here waits.
 pub service Service {
     /// Tells what is in the person's files and in those of the project with this root, and from then on whenever
-    /// another program changes one. "" is no project. It takes the place of the call before.
-    fn follow(project: str)
+    /// another program changes one. It takes the place of the call before.
+    fn follow(project: Option<str>)
     /// Changes entries in the newest text of a file, which is made if there is none. The answer has the text after it.
     fn change(place: Place, changes: Vec<Change>) -> core.Ticket
     /// Replaces the whole text, for a person who edits the file by hand. It may be broken. The answer is `Changed`,

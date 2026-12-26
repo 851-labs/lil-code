@@ -36,7 +36,7 @@ pub struct Kept {
 /// Asks for what was saved. Until it comes, the defaults hold.
 pub fn Kept.load() -> Kept needs { settings.Service } {
     let k = Kept { settings: settings.Settings.new(entries()) }
-    k.settings.follow("")
+    k.settings.follow(.None)
     move k
 }
 fn Kept.now(k: Kept) -> Preferences {

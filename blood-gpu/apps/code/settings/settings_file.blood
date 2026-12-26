@@ -52,7 +52,7 @@ priv fn State.text_of(s: State, place: settings.Place) -> str {
     match place {
         .Person => s.settings.person.text.clone()
         .Keys => s.keys.text.clone()
-        .Project(_) => s.settings.project.text.clone()
+        .Project(_) => match s.settings.project { .Some(f) => f.text.clone(), .None => "" }
     }
 }
 

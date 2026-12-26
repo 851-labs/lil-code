@@ -5,7 +5,8 @@ namespace settings.samples
 pub struct SettingsWorld {
     priv files: Vec<(settings.Place, str)> = []
     pub refuses: Option<settings.Why> = .None
-    /// Whom it tells about changes: "" without a project, and nobody before the first `follow`.
+    /// It tells nobody about changes before the first `follow`.
+    priv followed: bool = false
     priv project: Option<str> = .None
     priv made: u64 = 0
     priv coming: Vec<settings.Heard> = []
@@ -25,13 +26,14 @@ priv fn SettingsWorld.put(mut w: SettingsWorld, place: settings.Place, text: str
     w.files.push((place.clone(), text.clone()))
 }
 priv fn SettingsWorld.follows(w: SettingsWorld, place: settings.Place) -> bool {
-    let project = w.project ?? return false
-    if place is .Project(root) { root == project } else { true }
+    if !w.followed { return false }
+    match place { .Person | .Keys => true, .Project(root) => w.project == .Some(root.clone()) }
 }
-priv fn SettingsWorld.follow(mut w: SettingsWorld, project: str) {
-    w.project = .Some(project.clone())
+priv fn SettingsWorld.follow(mut w: SettingsWorld, project: Option<str>) {
+    w.followed = true
+    w.project = project.clone()
     let places: Vec<settings.Place> = [.Person, .Keys]
-    if !project.is_empty() { places.push(.Project(project.clone())) }
+    if project is .Some(root) { places.push(.Project(root.clone())) }
     for place in move places {
         let text = w.text(place)
         w.coming.push(settings.Heard { place: move place, event: .Text(move text) })
@@ -57,7 +59,7 @@ priv fn SettingsWorld.answer(
 }
 
 pub layer SettingsMock(held: view Mutex<SettingsWorld>): settings.Service {
-    fn follow(project: str) { held.with { mut w => w.follow(project) } }
+    fn follow(project: Option<str>) { held.with { mut w => w.follow(project) } }
     fn change(place: settings.Place, changes: Vec<settings.Change>) -> core.Ticket {
         held.with { mut w =>
             let to: Result<str, settings.Why> = match move (try settings.changed(w.text(place), changes)) {

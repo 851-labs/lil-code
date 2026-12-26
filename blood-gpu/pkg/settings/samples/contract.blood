@@ -29,7 +29,7 @@ priv fn change(
 /// The first start of an app without files, changes from it in each, and another project. `root` is the folder of a
 /// project. Compare what it returns with `SETTINGS_STORY`.
 pub fn settings_story(root: str, rest: || -> () from { rest }) -> Vec<str> needs { settings.Service } {
-    settings.Service.follow(root)
+    settings.Service.follow(.Some(root.clone()))
     let told: Vec<str> = [next(3) { => rest() }]
     change(.Person, "a", .Some(.On(true)))
     told.push(next(1) { => rest() })
@@ -44,7 +44,7 @@ pub fn settings_story(root: str, rest: || -> () from { rest }) -> Vec<str> needs
     change(place, "size", .None)
     change(.Keys, "save", .Some(.Words(["cmd+s"])))
     told.push(next(3) { => rest() })
-    settings.Service.follow("")
+    settings.Service.follow(.None)
     told.push(next(2) { => rest() })
     told
 }

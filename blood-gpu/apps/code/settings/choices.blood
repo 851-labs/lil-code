@@ -1,0 +1,52 @@
+/// The settings of Miso Code that are one of a few words. Each has the word in the file and the one a person reads.
+/// The first of each is the usual one, and also what holds for a word that nobody knows.
+namespace code
+
+@derive(Copy, Eq, std.Variants) enum AutoSave { Off, AfterDelay, OnFocusChange }
+priv fn AutoSave.pick(a: AutoSave) -> (str, str) {
+    match a {
+        .Off => ("off", "Off"), .AfterDelay => ("afterDelay", "After a Delay")
+        .OnFocusChange => ("onFocusChange", "When the Window Loses Focus")
+    }
+}
+fn AutoSave.picks() -> Vec<(str, str)> { [a.pick() for a in AutoSave.values()] }
+fn State.auto_save(s: State) -> AutoSave {
+    let word = s.settings.word("files.autoSave")
+    for a in AutoSave.values() { if a.pick().0 == word { return a } }
+    .Off
+}
+
+/// What the Tab key puts in.
+@derive(Copy, Eq, std.Variants) enum Indentation { Auto, Spaces, Tabs }
+priv fn Indentation.pick(i: Indentation) -> (str, str) {
+    match i { .Auto => ("auto", "Like the File"), .Spaces => ("spaces", "Spaces"), .Tabs => ("tabs", "Tabs") }
+}
+fn Indentation.picks() -> Vec<(str, str)> { [i.pick() for i in Indentation.values()] }
+fn State.indentation(s: State) -> Indentation {
+    let word = s.settings.word("editor.indentation")
+    for i in Indentation.values() { if i.pick().0 == word { return i } }
+    .Auto
+}
+
+/// The side of the window that has the explorer.
+@derive(Copy, Eq, std.Variants) enum Side { Right, Left }
+priv fn Side.pick(s: Side) -> (str, str) { match s { .Right => ("right", "Right"), .Left => ("left", "Left") } }
+fn Side.picks() -> Vec<(str, str)> { [one.pick() for one in Side.values()] }
+fn State.chosen_side(s: State) -> Side {
+    let word = s.settings.word("window.sideBar")
+    for one in Side.values() { if one.pick().0 == word { return one } }
+    .Right
+}
+
+priv const LOOKS: [ui.Appearance; 3] = [.System, .Light, .Dark]
+priv fn look_pick(look: ui.Appearance) -> (str, str) {
+    match look { .System => ("system", "Like the Mac"), .Light => ("light", "Light"), .Dark => ("dark", "Dark") }
+}
+fn look_picks() -> Vec<(str, str)> { [look_pick(look) for look in LOOKS] }
+/// The word in the file.
+fn look_word(look: ui.Appearance) -> str { look_pick(look).0.clone() }
+fn State.chosen_look(s: State) -> ui.Appearance {
+    let word = s.settings.word("window.appearance")
+    for look in LOOKS { if look_pick(look).0 == word { return look } }
+    .System
+}

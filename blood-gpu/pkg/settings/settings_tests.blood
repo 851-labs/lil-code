@@ -18,7 +18,7 @@ priv struct Desk {
     s: Settings = Settings.new(some_entries())
     world: samples.SettingsWorld = samples.SettingsWorld.new()
 }
-priv enum Step { Follow(str), Choose(Scope, str, Option<Value>), Hear }
+priv enum Step { Follow(Option<str>), Choose(Scope, str, Option<Value>), Hear }
 priv fn Desk.does(mut d: Desk, move steps: Vec<Step>) {
     let held = std.sync.Mutex.new(std.mem.replace(mut d.world, samples.SettingsWorld.new()))
     provide { samples.SettingsMock(held) } {
@@ -38,20 +38,20 @@ test "the project’s choice holds before the person’s, except for what could 
     let d = Desk {}
     d.world.edit(.Person, "{ \"view.size\": 15, \"wrap\": true }")
     d.world.edit(.Project("/p"), "{ \"view.size\": 20, \"tool\": \"all\", \"wrap\": 3, \"other\": 1 }")
-    d.does([.Follow("/p")])
+    d.does([.Follow(.Some("/p"))])
     assert d.s.number("view.size") == 20.0 && d.s.word("tool") == "none" && d.s.is_on("wrap")
     assert d.s.at(.Person, "view.size") == .Number(15.0) && d.s.chosen(.Project, "wrap") is .None
     assert std.text.join(d.s.ignored(.Project), "\n") == ".miso/settings.json, line 1: “Tool” only counts in your own settings.\n.miso/settings.json, line 1: “Wrap” needs true or false."
     d.does([.Choose(.Project, "view.size", .None)])
     assert d.s.number("view.size") == 15.0
     assert d.world.text(.Project("/p")) == "{ \"tool\": \"all\", \"wrap\": 3, \"other\": 1 }"
-    d.does([.Follow("")])
+    d.does([.Follow(.None)])
     assert !d.s.has_project() && d.s.number("view.size") == 15.0
 }
 
 test "a file has only what differs, and a value that doesn’t fit isn’t put there" {
     let d = Desk {}
-    d.does([.Follow("")])
+    d.does([.Follow(.None)])
     d.does([.Choose(.Person, "wrap", .Some(.On(true))), .Choose(.Person, "view.size", .Some(.Number(14.5)))])
     assert d.world.text(.Person) == "{\n    \"wrap\": true,\n    \"view.size\": 14.5\n}\n"
     d.does([.Choose(.Person, "wrap", .Some(.On(false))), .Choose(.Person, "view.size", .Some(.Number(99.0)))])
@@ -61,7 +61,7 @@ test "a file has only what differs, and a value that doesn’t fit isn’t put t
 test "a broken file changes nothing, says where, and is never overwritten" {
     let d = Desk {}
     d.world.edit(.Person, "{ \"wrap\": true }")
-    d.does([.Follow("")])
+    d.does([.Follow(.None)])
     let bad = "{\n  \"wrap\": tru\n}"
     d.world.edit(.Person, bad)
     d.does([.Hear])
@@ -75,7 +75,7 @@ test "a broken file changes nothing, says where, and is never overwritten" {
 
 test "a change that isn’t saved goes back and says so" {
     let d = Desk {}
-    d.does([.Follow("")])
+    d.does([.Follow(.None)])
     d.world.refuses = .Some(.NotSaved)
     d.does([.Choose(.Person, "wrap", .Some(.On(true)))])
     assert !d.s.is_on("wrap") && d.s.person.problem == "settings.json couldn’t be saved."

@@ -10,7 +10,7 @@ struct Ending { round: u64, why: str = "", asked: bool = false }
 }
 
 priv fn State.is_choosing(s: State) -> bool {
-    s.settings.person.waits() || s.settings.project.waits() || s.keys.waits()
+    s.settings.waits() || s.keys.waits()
 }
 fn State.quit(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if s.anyway || !s.is_choosing() {

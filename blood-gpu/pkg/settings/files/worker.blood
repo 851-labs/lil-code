@@ -63,21 +63,21 @@ priv fn tell_changes(
 }
 
 /// The folders to listen to. Somebody who keeps their settings elsewhere has a link in the app's folder.
-priv fn roots(folder: str, project: str) -> Vec<str> needs { std.sys.Fs } {
+priv fn roots(folder: str, project: Option<str>) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = [std.sys.Fs.resolve(folder) ?? folder.clone()]
     for place in [settings.Place.Person, settings.Place.Keys] {
         let real = std.sys.Fs.resolve(path_of(folder, place)) ?? continue
         let up = std.path.parent(real) ?? continue
         if !out.contains(up) { out.push(up.clone()) }
     }
-    if !project.is_empty() { out.push("$project/.miso") }
+    if project is .Some(root) { out.push("$root/.miso") }
     out
 }
 
 /// Reads every file again and says what it has, for an app that begins with a project or goes on to another.
-priv fn Known.follow(mut k: Known, project: str) -> Vec<settings.Heard> needs { std.sys.Fs } {
+priv fn Known.follow(mut k: Known, project: Option<str>) -> Vec<settings.Heard> needs { std.sys.Fs } {
     let places: Vec<settings.Place> = [.Person, .Keys]
-    if !project.is_empty() { places.push(.Project(project.clone())) }
+    if project is .Some(root) { places.push(.Project(root.clone())) }
     k.told = [(place.clone(), look(k.folder, place)) for place in places]
     [settings.Heard { place: t.0.clone(), event: t.1.clone() } for t in k.told]
 }

@@ -89,7 +89,7 @@ priv fn State.draw_sheet(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) 
             s.draw_commands(w, p, mut v)
         }
         .Settings => {
-            draw_trouble(s.settings.file(s.desk.scope), s.settings.ignored(s.desk.scope), p, mut v)
+            if s.settings.file(s.desk.scope) is .Some(f) { draw_trouble(f, s.settings.ignored(s.desk.scope), p, mut v) }
             for g in s.found_groups() {
                 v.col("section $g", ui.Box {}) { mut v =>
                     kit.form_group(mut v, "group", g, "", w, p) { mut v =>
@@ -138,7 +138,7 @@ priv fn State.draw_entry(
     let id = e.id.clone()
     let value = s.settings.at(scope, id)
     let changed = s.settings.chosen(scope, id) is .Some(_)
-    let enabled = s.settings.file(scope).broken is .None
+    let enabled = s.settings.file(scope) is .Some(f) && f.broken is .None
     let detail = e.words.clone()
     if scope == .Person && s.settings.chosen(.Project, id) is .Some(own) {
         detail = "$detail This project has its own: ${e.shown(own)}."

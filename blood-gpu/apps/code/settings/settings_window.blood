@@ -182,7 +182,7 @@ fn State.on_desk(
         }
         .OpenFile => s.open_file(match s.desk.sheet {
             .Keys => .Keys
-            .Settings => s.settings.file(scope).place.clone()
+            .Settings => match s.settings.file(scope) { .Some(f) => f.place.clone(), .None => .Person }
         }, mut cmds)
     }
     s.fill_desk(cmds.now())

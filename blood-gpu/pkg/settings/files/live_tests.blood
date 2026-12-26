@@ -62,7 +62,7 @@ test "changes from outside are heard, and a file is only written where the perso
             let serving = fork { serve(way, "$top/app") }
             defer std.tasks.Task.cancel(move serving)
             provide { Settings(SettingsLink.new(line)) } {
-                settings.Service.follow("$top/one")
+                settings.Service.follow(.Some("$top/one"))
                 assert next(.Person) == text("{}")
                 assert turn_on(.Person, "a") == text("{\n    \"a\": true\n}")
                 assert read("$top/dots/mine.json") == "{\n    \"a\": true\n}"
@@ -76,7 +76,7 @@ test "changes from outside are heard, and a file is only written where the perso
                 assert heard == text("{ \"b\": 1 }") || heard == text("") && next(one) == text("{ \"b\": 1 }")
                 assert turn_on(.Keys, "a").contains("Unreadable")
                 assert (std.sys.Fs.read("$top/app/keys.json") ?? []).len() == 2
-                settings.Service.follow("$top/two")
+                settings.Service.follow(.Some("$top/two"))
                 assert next(two).contains("Unreadable") && turn_on(two, "a").contains("Unreadable")
                 assert read("$top/dots/mine.json") == "{ // by hand\n}"
                 assert turn_on(.Project("$top/three"), "a").contains("NotSaved")
