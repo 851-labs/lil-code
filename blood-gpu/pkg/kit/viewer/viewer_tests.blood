@@ -135,3 +135,70 @@ test "keys zoom, and Escape shows all of it before it closes anything" {
     d.wait(400)
     assert d.page.z.is_fit()
 }
+
+test "whatever is done to it, content covers its room or sits in the middle, and then the window rests" {
+    verify.property(seed: 881, trials: 200) { mut t =>
+        let sizes: [f32; 6] = [0.0, 1.0, 90.0, 400.0, 1300.0, 9000.0]
+        let d = desk(sizes[t.pick(6)], sizes[t.pick(6)])
+        let down = false
+        for _ in 0..t.pick(24) {
+            let (x, y) = (t.pick(W.to_u64()).to_f32(), t.pick(H.to_u64()).to_f32())
+            let does = t.pick(11)
+            t.show("does", does)
+            match does {
+                0 | 1 => wheel(mut d, x - 200.0, y - 150.0, ui.Mods { cmd: t.bool() })
+                2 => if !down {
+                    d.send(.Down { x, y })
+                    down = true
+                }
+                3 | 4 => d.send(.Move { x, y })
+                5 => if down {
+                    d.send(.Up { x, y })
+                    down = false
+                }
+                6 => {
+                    let keys: [ui.KeyIn; 5] = [.Up, .Down, .Left, .Right, .Escape]
+                    d.key(keys[t.pick(5)])
+                }
+                7 => {
+                    let all: [ZoomMsg; 4] = [.In, .Out, .Fit, .Actual]
+                    d.say(.Zoom(all[t.pick(4)]))
+                }
+                8 => {
+                    d.page.room = ui.Size { w: x, h: y }
+                    d.redraw()
+                }
+                9 => if !down {
+                    d.click_at(x, y)
+                    d.click_at(x, y)
+                }
+                _ => {
+                    d.page.content = ui.Size { w: sizes[t.pick(6)], h: sizes[t.pick(6)] }
+                    d.redraw()
+                }
+            }
+            if t.bool() { d.wait(t.pick(300)) }
+            let (left, top, scale) = d.page.z.corner(d.scene.now_ns)
+            let sound = scale > 0.0 && scale < 1.0e6 && left.abs() < 1.0e7 && top.abs() < 1.0e7
+            if !sound {
+                t.show("scale", scale.to_i64())
+                return false
+            }
+        }
+        if down { d.send(.Up { x: 1.0, y: 1.0 }) }
+        d.wait(3000)
+        let (left, top, scale) = d.page.z.corner(d.scene.now_ns)
+        let (room, all) = (d.page.room, d.page.content)
+        for (at, size, span) in [(left, all.w * scale, room.w), (top, all.h * scale, room.h)] {
+            let fits = if size <= span + 0.1 { (at - (span - size) / 2.0).abs() < 0.6 } else { at < 0.6 && at + size > span - 0.6 }
+            if !fits {
+                t.show("at", at.to_i64())
+                t.show("size", size.to_i64())
+                t.show("span", span.to_i64())
+                return false
+            }
+        }
+        t.show("wakes", if d.scene.wants_frame() { 1u64 } else { 0u64 })
+        !d.scene.wants_frame()
+    }
+}
