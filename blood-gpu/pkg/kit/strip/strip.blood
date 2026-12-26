@@ -28,6 +28,8 @@ priv const ICON: f32 = 16.0
 priv const CLOSE: f32 = 18.0
 /// From the close button to the end of the tab.
 priv const CLOSE_PAD: f32 = 5.0
+/// So much of a title can always be read: about eight letters, whichever they are, and what stands for the rest.
+priv const READABLE: str = "readable…"
 /// Over which tabs that go on past an end fade out.
 priv const FADE: f32 = 24.0
 
@@ -142,7 +144,7 @@ pub fn draw<Msg: std.Clone>(
     let tabs = b.tabs.view_of()
     let row = row_id(id)
     let wants = [want(mut v, t, p.m) for t in tabs]
-    let wide = widths(tabs, wants, b.w)
+    let wide = widths(tabs, wants, least(mut v, tabs, p.m), b.w)
     let slots = slots(wide)
     let all = if slots.is_empty() { 0.0 } else { slots[slots.len() - 1].end() }
     let at = b.selected
@@ -169,11 +171,11 @@ pub fn draw<Msg: std.Clone>(
     let scroll = kit.scroll.open_area(mut v, "scroll", ui.Box { w: .Fixed(b.w), h: .Fixed(HEIGHT) }, spec)
     let extra = if drop is .Some(d) && held is .None { d.w + GAP } else { 0.0 }
     let line = v.open_stack("row", ui.Box { w: .Fixed(std.num.max(all + extra, b.w)), h: .Fixed(HEIGHT) })
-    // Where the selected tab will be. The tab itself may still be on its way.
+    // Where the selected tab will be, clear of the fades. The tab itself may still be on its way.
     if selected is .Some(i) {
-        kit.ornament(
-            mut v, "aim", ui.Rect.new(slots[i].start, TOP, slots[i].len, TAB_H), ui.Style { blocks_input: false }
-        ) { mut _v => }
+        let from = std.num.max(slots[i].start - FADE, 0.0)
+        let r = ui.Rect.new(from, TOP, std.num.min(slots[i].end() + FADE, all) - from, TAB_H)
+        kit.ornament(mut v, "aim", r, ui.Style { blocks_input: false }) { mut _v => }
     }
     let token = p.motion().token()
     for pass in [false, true] {
@@ -211,12 +213,20 @@ pub fn draw<Msg: std.Clone>(
 priv fn in_sight<Msg>(mut v: ui.View<Msg>, strip: ui.Id) -> bool {
     let .Some(view) = v.place_of(view_id(strip)) else { return false }
     let .Some(at) = v.place_of(aim_id(row_id(strip))) else { return false }
-    at.rect.right() > view.rect.x && at.rect.x < view.rect.right()
+    at.rect.right() - FADE > view.rect.x && at.rect.x + FADE < view.rect.right()
 }
 
 priv fn want<Msg>(mut v: ui.View<Msg>, t: Tab, m: kit.Metrics) -> f32 {
-    let icon = if t.symbol.is_none() { 0.0 } else { ICON + 4.0 }
-    std.f32.ceil(PAD + icon + v.measure_text(t.title, t.font(m)) + 6.0 + CLOSE + CLOSE_PAD)
+    around(t) + std.f32.ceil(v.measure_text(t.title, t.font(m)))
+}
+/// What a tab has beside its title.
+priv fn around(t: Tab) -> f32 { PAD + if t.symbol.is_none() { 0.0 } else { ICON + 4.0 } + 6.0 + CLOSE + CLOSE_PAD }
+/// The width that no tab shrinks below: the same for all of a strip, so that they stay alike.
+priv fn least<Msg>(mut v: ui.View<Msg>, tabs: [Tab], m: kit.Metrics) -> f32 {
+    let title = std.f32.ceil(v.measure_text(READABLE, m.font(.Body, ui.FACE_REGULAR)))
+    let out = LEAST_W
+    for t in tabs { if !t.pinned { out = std.num.max(out, around(t) + title) } }
+    out
 }
 
 /// Where what is held over this strip would land, how much room it takes, and where it is in the row now.

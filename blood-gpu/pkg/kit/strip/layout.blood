@@ -34,13 +34,14 @@ fn Tab.font(t: Tab, m: kit.Metrics) -> ui.Font {
 }
 
 const PINNED_W: f32 = 36.0
-/// A tab gets narrower down to this. With less room the strip scrolls.
+/// The narrowest tab, for a title of a few letters.
 const LEAST_W: f32 = 84.0
 const MOST_W: f32 = 220.0
 const GAP: f32 = 2.0
 
-/// How wide each tab is in `room` points: as wide as it wants, or all of the wide ones equally narrower.
-fn widths(tabs: [Tab], wants: [f32], room: f32) -> Vec<f32> {
+/// How wide each tab is in `room` points: as wide as it wants, or all of the wide ones equally narrower, down to
+/// `least`. With less room than that the strip scrolls.
+fn widths(tabs: [Tab], wants: [f32], least: f32, room: f32) -> Vec<f32> {
     let out: Vec<f32> = [
         if tabs[i].pinned { PINNED_W } else { std.num.clamp(wants[i], LEAST_W, MOST_W) } for i in 0..tabs.len()
     ]
@@ -55,7 +56,7 @@ fn widths(tabs: [Tab], wants: [f32], room: f32) -> Vec<f32> {
         if share <= cap { break }
         cap = share
     }
-    cap = std.num.max(cap, LEAST_W)
+    cap = std.num.max(cap, least)
     for i in 0..tabs.len() { if !tabs[i].pinned { out[i] = std.num.min(out[i], cap) } }
     out
 }

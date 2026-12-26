@@ -1,0 +1,138 @@
+/// A strip with more tabs than it has room for, as a person uses it.
+namespace kit.strip
+
+priv const W: f32 = 420.0
+priv const NAMES: [str; 9] = [
+    "window.blood", "sidebar_layout_tests.blood", "README.md", "tokens.blood", "divider.blood", "a.c", "history.blood"
+    "keyboard_shortcuts.blood", "scrolling.blood"
+]
+
+@derive(Eq) priv enum PageMsg { Strip(TabMsg), Carry(kit.reorder.CarryMsg) }
+priv struct Page {
+    strip: Strip = Strip.new()
+    carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    tabs: Vec<Tab>
+    selected: str
+    w: f32 = W
+}
+impl ui.App<PageMsg> for Page {
+    fn draw(s: Page, mut v: ui.View<PageMsg>) {
+        let p = kit.palette(false)
+        v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let bar = Bar { label: "Editors", tabs: s.tabs, selected: s.selected, w: s.w }
+            draw(mut v, "tabs", s.strip, s.carry, bar, p) { move m => .Strip(move m) }
+            s.strip.draw_carried(mut v, s.carry, s.tabs, p)
+            s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
+        }
+    }
+    fn on(mut s: Page, msg: PageMsg, mut c: ui.Cmds<PageMsg>) {
+        match msg.clone() {
+            .Carry(m) => s.carry.on(m.clone(), mut c)
+            .Strip(m) => match s.strip.on(mut s.carry, m.clone(), mut c) {
+                .Some(.Select(id)) => s.selected = id.clone()
+                .Some(.Close(id)) => {
+                    let i = s.tabs.find_index({ t => t.id == id }) ?? 0
+                    s.tabs.retain({ t => t.id != id })
+                    if s.selected == id && !s.tabs.is_empty() {
+                        s.selected = s.tabs[std.num.min(i, s.tabs.len() - 1)].id.clone()
+                    }
+                }
+                .Some(.Place { id, to }) => {
+                    let i = s.tabs.find_index({ t => t.id == id }) ?? 0
+                    kit.reorder.move_item(mut s.tabs, i, to)
+                }
+                _ => {}
+            }
+        }
+    }
+}
+priv fn page() -> kit.testing.Desk<Page, PageMsg> {
+    let tabs = [Tab { id: name.clone(), title: name.clone(), symbol: .DocText } for name in NAMES]
+    let d = kit.testing.Desk.open(900.0, 200.0, Page { tabs: move tabs, selected: NAMES[0].clone() })
+    d.frames(60)
+    move d
+}
+priv fn place(d: kit.testing.Desk<Page, PageMsg>, id: str) -> ui.Rect {
+    d.scene.rect_of(tab_id(ui.key("page").child("tabs"), id)) ?? ui.Rect.zero()
+}
+/// It shows all of itself, and no fade lies on it.
+priv fn clear(d: kit.testing.Desk<Page, PageMsg>, id: str) -> bool {
+    let r = place(d, id)
+    let (left, right) = (if id == d.page.tabs[0].id { 0.0 } else { FADE }, d.page.w - FADE)
+    let last = id == d.page.tabs[d.page.tabs.len() - 1].id
+    r.w > 0.0 && r.x >= left - 0.5 && r.right() <= if last { d.page.w } else { right } + 0.5
+}
+priv fn ids(d: kit.testing.Desk<Page, PageMsg>) -> Vec<str> { [t.id.clone() for t in d.page.tabs] }
+
+test "eight letters of a title stay readable however narrow the strip is, and a short one takes no more than it needs" {
+    let d = page()
+    for w in [420.0f32, 300.0, 200.0] {
+        d.page.w = w
+        d.redraw()
+        d.frames(60)
+        for name in NAMES {
+            let r = place(d, name)
+            let room = r.w - PAD - ICON - 4.0 - CLOSE - CLOSE_PAD - 4.0
+            if name == "a.c" { assert r.w == LEAST_W } else { assert room >= 55.0 && r.w < 140.0 }
+        }
+    }
+}
+
+test "the chosen tab is in sight and clear of the fades, however it was chosen and when the strip gets narrower" {
+    let d = page()
+    for id in ["history.blood", "README.md", "scrolling.blood", "window.blood", "divider.blood"] {
+        d.page.selected = id.clone()
+        d.redraw()
+        d.frames(90)
+        assert clear(d, id)
+    }
+    d.page.w = 260.0
+    d.redraw()
+    d.frames(90)
+    assert clear(d, "divider.blood")
+}
+
+test "the arrow keys walk and move tabs through all of the strip, and Delete closes on the way" {
+    let d = page()
+    assert d.tab_to("window.blood")
+    for i in 1..NAMES.len {
+        d.key(.Right)
+        d.frames(90)
+        assert d.page.selected == NAMES[i] && clear(d, NAMES[i]) && d.focus().starts_with(NAMES[i])
+    }
+    for _ in 0..3 { d.key(.Left, ui.Mods { opt: true }) }
+    d.frames(90)
+    assert ids(d)[5] == "scrolling.blood" && clear(d, "scrolling.blood")
+    d.key(.Delete)
+    d.frames(90)
+    assert d.page.tabs.len() == 8 && d.focus().starts_with("a.c") && clear(d, d.page.selected)
+}
+
+test "tabs close one after the other under a pointer that stays where it is" {
+    let d = page()
+    let r = d.place("Close window.blood")
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    for left in [8u64, 7, 6, 5] {
+        d.click_at(x, y)
+        d.wait(600)
+        assert d.page.tabs.len() == left
+        // The next one is as wide, so its button came to the same place.
+        assert d.shows("Close ${d.page.tabs[0].title}")
+    }
+}
+
+test "a tab is dragged past the end, and the strip scrolls along under it" {
+    let d = page()
+    let r = place(d, "window.blood")
+    let (x, y) = (r.x + 30.0, r.y + r.h / 2.0)
+    d.send(.Down { x, y })
+    d.send(.Move { x: x + 10.0, y })
+    d.frames(2)
+    d.send(.Move { x: W - 6.0, y })
+    d.wait(4000)
+    d.send(.Up { x: W - 6.0, y })
+    d.frames(90)
+    let last = ids(d)
+    assert last[last.len() - 1] == "window.blood" && clear(d, "window.blood")
+    assert d.page.carry.held() is .None
+}

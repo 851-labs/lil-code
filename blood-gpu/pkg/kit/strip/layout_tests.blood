@@ -6,12 +6,13 @@ priv fn some(pinned: [bool]) -> Vec<Tab> { [Tab { id: "$i", title: "$i", pinned:
 test "tabs are as wide as they want while there is room, then the wide ones shrink alike" {
     let tabs = some([false, false, false])
     let wants: [f32; 3] = [90.0, 150.0, 400.0]
-    assert widths(tabs, wants, 600.0) == [90.0f32, 150.0, MOST_W]
+    assert widths(tabs, wants, 100.0, 600.0) == [90.0f32, 150.0, MOST_W]
     // The narrow one keeps what it wants, and the two others share the rest.
-    assert widths(tabs, wants, 374.0) == [90.0f32, 140.0, 140.0]
-    assert widths(tabs, wants, 100.0) == [LEAST_W, LEAST_W, LEAST_W]
-    assert widths(some([true, false]), [300.0, 100.0], 600.0) == [PINNED_W, 100.0]
-    assert widths([], [], 100.0).is_empty()
+    assert widths(tabs, wants, 100.0, 374.0) == [90.0f32, 140.0, 140.0]
+    // From some point on they stay as they are, and the strip scrolls.
+    assert widths(tabs, wants, 100.0, 120.0) == [90.0f32, 100.0, 100.0]
+    assert widths(some([true, false]), [300.0, 100.0], 100.0, 600.0) == [PINNED_W, 100.0]
+    assert widths([], [], 100.0, 100.0).is_empty()
 }
 
 test "pinned tabs stay before the others" {
