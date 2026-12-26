@@ -210,3 +210,66 @@ test "panes and tabs come back from text, without the ones that are gone" {
     assert fewer.panes.tree.panes().len() == 1 && fewer.selected() == "three"
 }
 priv fn broken() { assert false }
+
+test "whatever is dragged, zoomed and closed in whatever order, every pane has its tabs and the hand is empty again" {
+    verify.property(seed: 865, trials: 100) { mut t =>
+        let d = desk()
+        d.page.docks.groups.keep(d.page.docks.panes.focused(), t.bool())
+        let held = false
+        let at: (f32, f32) = (0.0, 0.0)
+        for _ in 0..t.pick(30) {
+            let does = t.pick(12)
+            t.show("does", does)
+            let place = (t.pick(W.to_u64()).to_f32(), t.pick(H.to_u64() + 60).to_f32())
+            match does {
+                0 | 1 | 2 => if !held {
+                    // From the tabs of a pane, or from anywhere.
+                    let from = place
+                    let all = d.page.docks.panes.tree.frames(kit.dock.Room {
+                        area: ui.Rect.new(0.0, 0.0, W, H), gap: 1.0
+                    }).panes
+                    if t.pick(4) > 0 {
+                        let r = all[t.pick(all.len())].rect
+                        from = (r.x + t.pick(r.w.to_u64() + 1).to_f32(), r.y + 12.0)
+                    }
+                    d.send(.Down { x: from.0, y: from.1 })
+                    d.send(.Move { x: from.0 + 9.0, y: from.1 + 2.0 })
+                    held = true
+                    at = from
+                }
+                3 | 4 => if held {
+                    d.send(.Move { x: place.0, y: place.1 })
+                    at = place
+                }
+                5 | 6 => if held {
+                    d.send(.Up { x: at.0, y: at.1 })
+                    held = false
+                }
+                7 => {
+                    let all = d.page.docks.panes.tree.panes()
+                    d.page.docks.panes.tree.toggle_zoom(all[t.pick(all.len())])
+                    d.redraw()
+                }
+                8 => {
+                    let all: [kit.dock.Act; 5] = [.Zoom, .Close, .Split(.Right), .Split(.Top), .Equalize]
+                    d.say(.Docks(.Panes(.Do(all[t.pick(5)]))))
+                }
+                9 => {
+                    let _ = d.page.docks.open(["one", "two", "three", "four"][t.pick(4)], d.scene.now_ns)
+                    d.redraw()
+                }
+                10 => { d.key(if t.bool() { .Escape } else { .Tab }) }
+                _ => { d.wait(t.pick(300)) }
+            }
+            let docks: view kit.dock.Docks = d.page.docks
+            let all = docks.panes.tree.panes()
+            if !all.contains(docks.panes.focused()) || docks.groups.views().len() != all.len() { return false }
+            for one in docks.groups.views() {
+                if !all.contains(one.pane) || !one.tabs.is_empty() && !one.tabs.contains(one.selected) { return false }
+            }
+        }
+        if held { d.send(.Up { x: at.0, y: at.1 }) }
+        d.wait(1500)
+        d.page.carry.held() is .None && !d.scene.wants_frame()
+    }
+}
