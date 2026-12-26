@@ -3,13 +3,23 @@ namespace client.browser
 
 priv const INFO_HOME: str = "/Home/sam"
 
-struct InfoPage { info: Info, world: model.browser.samples.BrowserWorld }
+struct InfoPage {
+    info: Info
+    world: model.browser.samples.BrowserWorld
+    /// What it asked for.
+    wishes: Vec<str> = []
+}
 impl ui.App<InfoMsg> for InfoPage {
     fn draw(s: InfoPage, mut v: ui.View<InfoMsg>) {
         let f = block.Frame { w: INFO_SIZE.w, h: INFO_SIZE.h, buttons: 78.0 }
         s.info.draw(f, kit.palette_of(v.look()), mut v)
     }
-    fn on(mut s: InfoPage, msg: InfoMsg, mut _cmds: ui.Cmds<InfoMsg>) { s.info.on(msg) }
+    fn on(mut s: InfoPage, msg: InfoMsg, mut cmds: ui.Cmds<InfoMsg>) {
+        if s.info.on(msg.clone(), mut cmds) is .Some(w) {
+            s.wishes.push(w.title.clone())
+            s.settle(false, .Some(w.work.clone()))
+        }
+    }
 }
 /// Begins `work` if there is some, and lets the pane hear everything.
 priv fn InfoPage.settle(mut s: InfoPage, begins: bool, work: Option<model.browser.Work>) {
@@ -44,10 +54,9 @@ test "a file says what it is, how large, where, and who may do what" {
     let i = info_of("Pictures/Cat.jpg").info
     assert i.title() == "Cat.jpg Info" && i.size_line() == "3.8 MB" && !i.is_waiting()
     assert says(i, .General, "Size") == "3,840,000 bytes (3.8 MB on disk)"
-    assert says(i, .General, "Where") == "Macintosh HD ▸ Home ▸ sam ▸ Pictures" && says(i, .General, "Locked") == "No"
+    assert says(i, .General, "Where") == "Macintosh HD ▸ Home ▸ sam ▸ Pictures"
     assert says(i, .Rights, "sam") == "Read & Write" && says(i, .Rights, "everyone") == "Read only"
     assert says(i, .Apps, "Usual app") == "TextEdit" && says(i, .Apps, "Others") == "Preview"
-    assert says(info_of("Documents/Taxes/2024.pdf").info, .General, "Locked") == "Yes"
     assert where_words("/Volumes/Backup/Old/a.zip") == "Backup ▸ Old"
     assert right_words(0) == "No Access" && right_words(2) == "Write only (Drop Box)"
 }
@@ -92,6 +101,37 @@ test "asking again ends the count that isn't done, and other tickets are nothing
         assert i.details is .Some(_)
     }
     let _ = std.sync.Mutex.into_inner(move held)
+}
+test "what is changed here is asked for, and shows once it is done" {
+    let d = kit.testing.Desk.open(INFO_SIZE.w, 900.0, info_of("Pictures/Cat.jpg"))
+    d.frames(3)
+    d.click("Name & Extension")
+    d.click("Comments")
+    d.wait(600)
+    d.click("Hide extension")
+    d.frames(4)
+    assert d.page.info.title() == "Cat Info" && d.page.info.details is .Some(a) && a.hides_ending
+    d.click("Comment")
+    d.kind("She sleeps")
+    d.frames(4)
+    // Not with every letter.
+    assert d.page.wishes == ["Hide Extension of “Cat.jpg”"]
+    d.key(.Tab)
+    d.frames(4)
+    assert d.page.wishes.len() == 2 && d.page.info.details is .Some(b) && b.comment == "She sleeps"
+    d.click("Locked")
+    d.frames(4)
+    assert d.page.info.details is .Some(c) && c.item.flags.locked && d.page.wishes[2] == "Lock of “Cat.jpg”"
+    d.click("Hide extension")
+    d.frames(4)
+    assert d.page.wishes.len() == 3
+}
+test "a disk says how large it is and how much is free" {
+    let page = info_of("Pictures")
+    page.info = Info.new("/Volumes/Backup", model.browser.Clock { now: model.browser.Time.at(1_798_286_400) })
+    page.settle(true, .None)
+    assert says(page.info, .General, "Capacity") == "494 GB" && says(page.info, .General, "Available") == "218 GB"
+    assert says(page.info, .General, "Used") == "276,000,000,000 bytes" && says(page.info, .General, "Size") == ""
 }
 test "its parts open and close" {
     let d = kit.testing.Desk.open(INFO_SIZE.w, INFO_SIZE.h, info_of("Pictures/Cat.jpg"))

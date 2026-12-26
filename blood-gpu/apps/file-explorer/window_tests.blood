@@ -146,3 +146,20 @@ test "the view options are about the tab that shows, and leave the menu bar to i
     press(mut d, .Char { ch: 'j' })
     assert !d.page.inner.options && d.page.inner.front is .Main
 }
+test "what Get Info changes is taken back by the browser, and a comment is kept when its window closes" {
+    let d = opened()
+    d.click("Lease.pdf")
+    press(mut d, .Char { ch: 'i' })
+    let id = d.page.inner.infos[0].id
+    d.say(.Info(id, .Lock(true)))
+    d.frames(4)
+    assert d.page.inner.bar.contains("Undo Lock of “Lease.pdf” true")
+    press(mut d, .Char { ch: 'z' })
+    assert d.page.inner.bar.contains("Redo Lock of “Lease.pdf” true")
+    d.say(.Info(id, .Comment(ui.AreaMsg { act: .Insert { text: "signed" } })))
+    d.frames(4)
+    assert !d.page.inner.bar.contains("Undo Comment")
+    d.say(.CloseInfo(id))
+    d.frames(4)
+    assert d.page.inner.infos.is_empty() && d.page.inner.bar.contains("Undo Comment of “Lease.pdf” true")
+}

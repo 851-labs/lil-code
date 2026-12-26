@@ -136,6 +136,12 @@ fn State.begin(mut s: State, move work: model.browser.Work, title: str, then: Th
     s.jobs.push(Job { ticket: model.browser.Jobs.begin(work), title: title.clone(), then })
 }
 
+/// Does what the person changed in Get Info, as if it had been done here.
+pub fn State.grant(mut s: State, move wish: InfoWish) needs { model.browser.Jobs } {
+    let InfoWish { work, title } = move wish
+    s.begin(move work, title, .Nothing)
+}
+
 fn State.trash(mut s: State, paths: Vec<str>) needs { model.browser.Jobs } {
     s.begin(.Trash(paths.clone()), "Move of ${named(paths)} to Trash", .Nothing)
 }

@@ -4,7 +4,8 @@
 ///     i.start()
 ///     // `draw` shows it, `on` gets its messages and `hear` the services' news, and `close` ends it.
 ///
-/// It only reads. What it shows is changed elsewhere, and it hears of that.
+/// It only reads. When the person changes something, `on` returns what has to be done, and the host has a browser do
+/// it, so that Undo knows of it. The pane hears of the end like of any other change.
 namespace client.browser
 
 /// The parts under the header, as the Finder orders them.
@@ -16,7 +17,13 @@ fn InfoPart.title(p: InfoPart) -> str {
     }
 }
 
-@derive(Eq) pub enum InfoMsg { Fold(InfoPart) }
+pub enum InfoMsg {
+    Fold(InfoPart), Lock(bool), HideEnding(bool), Comment(ui.AreaMsg)
+    /// The person is done with the comment.
+    Keep
+}
+/// Something that the person changed. `title` is what the menu says after Undo.
+@derive(Eq) pub struct InfoWish { pub work: model.browser.Work, pub title: str }
 
 /// What was asked, until its answer comes.
 struct InfoAsked {
@@ -37,6 +44,9 @@ pub struct Info {
     /// The folder can't be counted.
     priv uncounted: bool = false
     priv apps: Vec<model.browser.App> = []
+    priv comment: ui.TextArea = ui.TextArea.of("")
+    /// The comment that the file has, or gets by the last wish.
+    priv said: str = ""
     /// Why there is nothing to show.
     priv trouble: Option<model.browser.Fault> = .None
     priv folds: kit.Folds<InfoPart> = kit.Folds.new<InfoPart>(false, [.General, .More, .Preview, .Rights])
@@ -66,8 +76,34 @@ pub fn Info.close(mut i: Info) needs { model.browser.Folders } {
     i.asked = InfoAsked {}
 }
 
-pub fn Info.on(mut i: Info, msg: InfoMsg) {
-    match msg { .Fold(part) => i.folds.toggle(part) }
+pub fn Info.on(mut i: Info, move msg: InfoMsg, mut cmds: ui.Cmds<InfoMsg>) -> Option<InfoWish> {
+    match move msg {
+        .Fold(part) => i.folds.toggle(part)
+        .Lock(on) => return i.wish(.Lock { items: [i.path.clone()], on }, if on { "Lock" } else { "Unlock" })
+        .HideEnding(on) => {
+            let word = if on { "Hide Extension" } else { "Show Extension" }
+            return i.wish(.HideEnding { items: [i.path.clone()], on }, word)
+        }
+        .Comment(m) => {
+            let _ = cmds.scope(|move m: ui.AreaMsg| -> InfoMsg { .Comment(move m) }) { mut c =>
+                kit.area_on(mut i.comment, move m, mut c)
+            }
+        }
+        .Keep => return i.keep()
+    }
+    .None
+}
+priv fn Info.wish(i: Info, move work: model.browser.Work, word: str) -> Option<InfoWish> {
+    .Some(InfoWish { work: move work, title: "$word of ${named([i.path.clone()])}" })
+}
+/// A comment that was written and isn't kept yet. The host also asks before the window closes.
+pub fn Info.keep(mut i: Info) -> Option<InfoWish> {
+    if i.comment.text == i.said || !i.can_comment() { return .None }
+    i.said = i.comment.text.clone()
+    i.wish(.Comment([(i.path.clone(), i.said.clone())]), "Comment")
+}
+priv fn Info.can_comment(i: Info) -> bool {
+    i.details is .Some(d) && !d.item.flags.locked && !d.item.flags.read_only && !(d.item.kind is .Volume)
 }
 
 /// Takes the answers with its own tickets, and follows the file through whatever jobs do to it.
@@ -94,7 +130,8 @@ priv fn Info.follow(mut i: Info, o: model.browser.Outcome) needs { model.browser
             !p.is_empty() && (model.browser.is_in(i.path, p) || model.browser.is_in(p, i.path))
         })
     })
-    if !mine { return }
+    // What a wish didn't change is shown as it is.
+    if !mine && !o.troubles.any({ t => t.path == i.path }) { return }
     // Gone for good, it is asked for where it was, and the answer says so.
     if o.follow(i.path) is .Some(to) { i.path = move to }
     i.refresh()
@@ -114,6 +151,9 @@ priv fn Info.hear_details(mut i: Info, e: model.browser.Event) needs { model.bro
     } else { i.inside = .None }
     if d.item.kind is .File { i.asked.apps = .Some(model.browser.Folders.apps(i.path)) }
     i.details = .Some(d.clone())
+    // What is being written stands.
+    if i.comment.text == i.said && d.comment != i.said { i.comment.reset(d.comment) }
+    i.said = d.comment.clone()
 }
 
 priv fn Info.name(i: Info) -> str {
@@ -157,7 +197,6 @@ fn right_words(bits: u32) -> str {
         (false, false) => "No Access"
     }
 }
-priv fn yes(b: bool) -> str { if b { "Yes" } else { "No" } }
 priv fn fact(term: str, value: str) -> kit.Fact { kit.Fact { term: term.clone(), value: value.clone() } }
 
 /// What a part says. Without facts it isn't there, except those that `draw_part` draws itself.
@@ -170,12 +209,17 @@ fn Info.facts(i: Info, part: InfoPart) -> Vec<kit.Fact> {
             out.push(fact("Kind", it.class.words))
             // A volume isn't counted: that would read all of the disk.
             if !(it.kind is .Volume) { out.push(fact("Size", i.size_facts())) }
+            if d.room is .Some(r) {
+                out.push(fact("Capacity", size_words(r.total)))
+                out.push(fact("Available", size_words(r.free)))
+                // What the system could make free counts as free, so this can be less than what lies there.
+                out.push(fact("Used", exact(if r.total > r.free { r.total - r.free } else { 0 })))
+            }
             out.push(fact("Where", where_words(i.path)))
             if !d.target.is_empty() { out.push(fact("Original", d.target)) }
             if !d.version.is_empty() { out.push(fact("Version", d.version)) }
             out.push(fact("Created", date_words(it.times.created, i.clock)))
             out.push(fact("Modified", date_words(it.times.modified, i.clock)))
-            out.push(fact("Locked", yes(it.flags.locked)))
             if it.flags.away { out.push(fact("iCloud", "Not downloaded to this Mac")) }
         }
         .More => {
@@ -184,11 +228,8 @@ fn Info.facts(i: Info, part: InfoPart) -> Vec<kit.Fact> {
             if it.times.added.is_known() { out.push(fact("Added", date_words(it.times.added, i.clock))) }
             if it.times.opened.is_known() { out.push(fact("Last opened", date_words(it.times.opened, i.clock))) }
         }
-        .Name => {
-            out.push(fact("Name", model.browser.typed(model.browser.name_of(i.path))))
-            if it.kind is .File | .Package { out.push(fact("Hide extension", yes(it.flags.short))) }
-        }
-        .Comments => if !d.comment.is_empty() { out.push(fact("Comment", d.comment)) }
+        .Name => out.push(fact("Name", model.browser.typed(model.browser.name_of(i.path))))
+        .Comments => ()
         .Apps => {
             for a in i.apps { if a.usual { out.push(fact("Usual app", a.title)) } }
             let others = [a.title.clone() for a in i.apps if !a.usual]
@@ -256,14 +297,19 @@ priv fn Info.draw_parts(i: Info, w: f32, p: kit.Palette, mut v: ui.View<InfoMsg>
     if !d.item.tags.is_empty() { draw_tags(d.item.tags, p, mut v) }
     for part in InfoPart.values() {
         let facts = i.facts(part)
-        if facts.is_empty() && !(part is .Preview) { continue }
+        let own = part is .Preview || part is .Comments && !(d.item.kind is .Volume)
+        if facts.is_empty() && !own { continue }
         kit.accordion_line(mut v, "line ${part.title()}", p)
         let c = kit.Collapsible { open: i.folds.has(part) }
         kit.collapsible(mut v, part.title(), part.title(), c, p, .Fold(part)) { mut v =>
             // The body starts under the title, past the arrow.
             let inner = std.num.max(1.0, w - INFO_INDENT)
             if part is .Preview { return i.draw_preview_of(d.item, inner, p, mut v) }
-            kit.descriptions(mut v, "facts", part.title(), facts.clone(), inner, kit.Descriptions {}, p)
+            if part is .Comments { return i.draw_comment(inner, p, mut v) }
+            v.col("body", ui.Box { gap: kit.SPACE_S }) { mut v =>
+                kit.descriptions(mut v, "facts", part.title(), facts.clone(), inner, kit.Descriptions {}, p)
+                i.draw_switch(d, part, p, mut v)
+            }
         }
     }
 }
@@ -287,6 +333,29 @@ priv fn Info.draw_head(i: Info, it: model.browser.Item, w: f32, p: kit.Palette, 
             v.text_box("date", "Modified: ${date_words(it.times.modified, i.clock)}", .Fill, .Hug, quiet)
         }
     }
+}
+/// What can be changed in a part, under its facts.
+priv fn Info.draw_switch(i: Info, d: model.browser.Details, part: InfoPart, p: kit.Palette, mut v: ui.View<InfoMsg>) {
+    let it: view model.browser.Item = d.item
+    let locked = it.flags.locked
+    if part is .General && !(it.kind is .Volume) {
+        kit.checkbox(mut v, "locked", "Locked", if locked { .On } else { .Off }, kit.Labeled {}, p, .Lock(!locked))
+    }
+    let has_ending = !model.browser.split_name(model.browser.name_of(i.path)).1.is_empty()
+    if part is .Name && it.kind is .File | .Package && has_ending {
+        let look = kit.Labeled { use: kit.Use { enabled: !locked && !it.flags.read_only } }
+        let on = d.hides_ending
+        kit.checkbox(mut v, "ending", "Hide extension", if on { .On } else { .Off }, look, p, .HideEnding(!on))
+    }
+}
+priv fn Info.draw_comment(i: Info, w: f32, p: kit.Palette, mut v: ui.View<InfoMsg>) {
+    let area = kit.Area { w, h: 60.0, most: 200.0, use: kit.Use { enabled: i.can_comment() } }
+    v.scope("comment", |move m: ui.AreaMsg| -> InfoMsg { .Comment(move m) }) { mut v =>
+        kit.text_area(mut v, "field", "Comment", i.comment, area, p)
+    }
+    // Every word would be a step of Undo, so it is kept when the keyboard goes elsewhere.
+    let writes = p.key && v.focus_within(v.scope_id().child("comment").child("field"))
+    if i.comment.text != i.said && i.can_comment() && !writes { v.tell(.Keep) }
 }
 priv fn Info.draw_preview_of(i: Info, it: model.browser.Item, w: f32, p: kit.Palette, mut v: ui.View<InfoMsg>) {
     let side = std.num.min(w, INFO_PICTURE)

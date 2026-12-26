@@ -82,9 +82,17 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
                 if s.infos[i].id == n && !s.infos[i].info.is_waiting() { s.infos[i].info.refresh() }
             }
         }
-        .Info(id, m) => for i in 0..s.infos.len() { if s.infos[i].id == id { s.infos[i].info.on(m) } }
+        .Info(id, m) => {
+            let .Some(i) = s.infos.find_index({ i => i.id == id }) else { return }
+            let wish = cmds.scope(|move m: client.browser.InfoMsg| -> Msg { .Info(id, move m) }) { mut c =>
+                s.infos[i].info.on(move m, mut c)
+            }
+            s.grant(move wish)
+        }
         .CloseInfo(id) => {
             let .Some(i) = s.infos.find_index({ i => i.id == id }) else { return }
+            let wish = s.infos[i].info.keep()
+            s.grant(move wish)
             s.infos[i].info.close()
             let _ = s.infos.try_remove(i)
             if s.front == .Info(id) { s.front = .Main }
@@ -98,6 +106,10 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             for i in 0..s.tabs.len() { s.tabs[i].browser.views_came(cmds.now()) }
         }
     }
+}
+/// The tab that shows does it, so that its Undo takes it back.
+priv fn State.grant(mut s: State, move wish: Option<client.browser.InfoWish>) needs { model.browser.Jobs } {
+    if move wish is .Some(w) && s.at(s.shown) is .Some(i) { s.tabs[i].browser.grant(move w) }
 }
 /// Get Info in a window for each. One that is open already comes to the front.
 priv fn State.inform(mut s: State, paths: Vec<str>) needs { model.browser.Folders, file_pictures.Service } {
@@ -175,7 +187,18 @@ priv fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>)
             .CloseTab => s.close([s.shown], mut cmds)
             .NextTab => s.show(s.tabs[(i + 1) % n].id)
             .PreviousTab => s.show(s.tabs[(i + n - 1) % n].id)
-            .CloseWindow | .Quit => s.close([t.id for t in s.tabs], mut cmds)
+            .CloseWindow | .Quit => {
+                let writes = false
+                for k in 0..s.infos.len() {
+                    if s.infos[k].info.keep() is .Some(w) {
+                        s.grant(.Some(w.clone()))
+                        writes = true
+                    }
+                }
+                // Once that is done, or it is said to be unfinished.
+                if writes { return cmds.send(.Run(command.clone())) }
+                s.close([t.id for t in s.tabs], mut cmds)
+            }
         }
         return
     }
