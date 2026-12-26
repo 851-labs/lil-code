@@ -116,15 +116,6 @@ fn leaves(items: Vec<CatalogItem>) -> Vec<Story> {
     found
 }
 
-/// Older names still open the right story.
-fn component_id(id: str) -> str {
-    match id {
-        "harness-symbols" => "symbols"
-        "combo-box" => "combobox"
-        "codex-transcript" => "transcript"
-        _ => id.clone()
-    }
-}
 /// The item called `id` with everything above it, outermost first.
 fn catalog_path(id: str, items: Vec<CatalogItem>) -> Vec<CatalogItem> {
     for item in items {
@@ -142,8 +133,7 @@ fn catalog_path(id: str, items: Vec<CatalogItem>) -> Vec<CatalogItem> {
 /// Whether the table of contents has something to list.
 fn Story.has_contents(s: Story) -> bool { s.variants.len() > 1 && s.id != STRESS }
 fn story_called(id: str) -> Option<Story> {
-    let own = component_id(id)
-    for s in stories() { if s.id == own { return .Some(s.clone()) } }
+    for s in stories() { if s.id == id { return .Some(s.clone()) } }
     .None
 }
 /// The story that opens when nobody asked for another.
