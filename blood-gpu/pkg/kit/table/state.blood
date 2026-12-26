@@ -2,7 +2,7 @@
 /// owner keeps the rows and says what is in a cell while it is drawn, as words or with a drawing of its own. With
 /// `Picks.Cells` the keyboard is on one cell, whose words can be edited.
 ///
-/// `apps/miso-ui/sections/tables.blood` is a complete owner.
+/// `apps/miso-ui/sections/content/tables.blood` is a complete owner.
 namespace kit.table
 
 /// What the keyboard and the pointer choose.

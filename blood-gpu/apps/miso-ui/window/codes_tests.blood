@@ -29,8 +29,10 @@ test "the code is what the files say now" {
     provide { Sources, std.sys.Host } {
         let all = read_sources()
         assert all.len() > 50
-        for name in ["buttons", "sliders", "tree_marks", "console"] {
-            let path = match name { "tree_marks" => "tree_icons", _ => name }
+        for (name, path) in [
+            ("buttons", "controls/buttons"), ("sliders", "controls/sliders"), ("tree_marks", "content/tree_icons")
+            ("console", "conversation/console")
+        ] {
             assert file_of(all, name) == .Some(std.sys.Fs.read_text("apps/miso-ui/sections/$path.blood") ?? "")
         }
     }

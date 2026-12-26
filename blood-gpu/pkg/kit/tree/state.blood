@@ -2,7 +2,7 @@
 /// and rows that are dragged into other folders. The owner gives it what a folder holds when it is asked, and does
 /// what the tree says a person wants. The tree itself touches no file.
 ///
-/// `apps/miso-ui/sections/trees.blood` is a complete owner.
+/// `apps/miso-ui/sections/content/trees.blood` is a complete owner.
 namespace kit.tree
 
 /// How long something is held over a closed folder before it opens.

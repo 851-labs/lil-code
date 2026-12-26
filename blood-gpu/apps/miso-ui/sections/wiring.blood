@@ -1,7 +1,7 @@
-/// The sections of the page, in order. A section is one file in `sections/` with a `State`, a `Msg`,
-/// `draw` and `on`. A new one needs four places here: `catalog`, `Live`, `LiveMsg` and `Live.on`, and a line in
-/// `Live.draw_over` if it draws over the window. Blood has no trait objects that could hold any state with its
-/// messages, so the last three stay apart. The compiler asks for the one in `Live.on`.
+/// The sections of the page, in order. A section is one file in the folder of its group, with a `State`,
+/// a `Msg`, `draw` and `on`. A new one needs four places here: `catalog`, `Live`, `LiveMsg` and `Live.on`, and a
+/// line in `Live.draw_over` if it draws over the window. Blood has no trait objects that could hold any state with
+/// its messages, so the last three stay apart. The compiler asks for the one in `Live.on`.
 namespace miso_ui
 
 struct Section {
