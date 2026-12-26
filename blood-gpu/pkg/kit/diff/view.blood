@@ -239,7 +239,12 @@ priv fn State.paint_words(s: State, mut v: ui.View<Msg>, p: kit.Palette, down: f
         let f: view File = s.files[r.file.to_u64()].file
         let (y, h) = (s.heights.top(i) - down, s.heights.height(i))
         if r.kind is .Break(_) | .Fold(_) {
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y, s.frame.w, h), fill: p.fill_weak })
+            let at = ui.Rect.new(0.0, y, s.frame.w, h)
+            let _ = v.paint_rect(ui.PaintRect { at, fill: p.fill_weak })
+            if r.kind is .Fold(k) && s.is_fold_marked(r.file.to_u64(), k.to_u64()) {
+                let fill = if p.key && s.focused { p.text_selection } else { p.text_selection_quiet }
+                let _ = v.paint_rect(ui.PaintRect { at, fill })
+            }
         }
         let words = match r.kind { .Note => note(f), .Break(k) => skipped(f.breaks[k.to_u64()]), _ => continue }
         let line = p.line(.Subheadline)
@@ -248,6 +253,13 @@ priv fn State.paint_words(s: State, mut v: ui.View<Msg>, p: kit.Palette, down: f
             font: p.font(.Subheadline)
         })
     }
+}
+/// Whether the selection goes over a fold, whose lines are copied then.
+priv fn State.is_fold_marked(s: State, file: u64, fold: u64) -> bool {
+    let .Some(m) = s.marked else { return false }
+    let (lo, hi) = m.ends()
+    let f = s.files[file].folds[fold]
+    lo.before(Spot { file, line: f.from, at: 1 }) && Spot { file, line: f.to - 1, at: 0 }.before(hi)
 }
 priv fn skipped(b: Break) -> str {
     let parts: Vec<str> = []

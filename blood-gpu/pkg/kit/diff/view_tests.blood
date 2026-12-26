@@ -70,6 +70,21 @@ test "folded lines show from an end or all at once" {
     assert d.page.s.row_of(Place { file: 0, line: 0, side: .Both }) == .Some(1)
 }
 
+test "a selection over folded lines copies them, and Select All takes all of them" {
+    let d = desk(long(), Options {})
+    d.page.s.unfold(0, 0, .Below)
+    d.wait(2)
+    let all = [l.text.clone() for l in d.page.s.file(0).lines if !(l.change is .Removed)]
+    // From above the fold at the end to the last line that shows.
+    d.say(.SelectAll)
+    let words = d.page.s.selected()
+    assert words.starts_with("line 0\nline 1\n") && words.ends_with("line 58\nline 59")
+    assert words.lines().len() == 61
+    d.page.s.set_layout(.Split)
+    d.say(.SelectAll)
+    assert d.page.s.selected() == std.text.join(all, "\n")
+}
+
 test "a header folds its file, and other files of the same name stay folded" {
     let d = desk(read_patch(PATCH), Options {})
     let all = d.page.s.height()

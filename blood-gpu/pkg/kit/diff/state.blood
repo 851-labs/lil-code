@@ -186,19 +186,23 @@ fn State.offers(s: State, a: Action, on: Lines) -> bool {
     a.on is .Any || on.lines.any({ i => !(s.files[on.file].file.lines[i].change is .Same) })
 }
 
-/// The selected text, with a line break between lines. Lines selected by number are copied without their signs too.
+/// The selected text, with a line break between lines, also those that are folded in it. Lines
+/// selected by number are copied without their signs too.
 pub fn State.selected(s: State) -> str {
     let parts: Vec<str> = []
     if s.marked is .Some(m) {
         let (lo, hi) = m.ends()
-        for r in s.rows {
-            let .Some(i) = r.line_on(m.side) else { continue }
-            let f = r.file.to_u64()
-            if f < lo.file || f == lo.file && i < lo.line || f > hi.file || f == hi.file && i > hi.line { continue }
-            let words = s.files[f].file.lines[i].text
-            let a = if f == lo.file && i == lo.line { lo.at } else { 0 }
-            let b = if f == hi.file && i == hi.line { hi.at } else { words.len() }
-            parts.push(words[a..b].clone())
+        for f in lo.file..hi.file + 1 {
+            let lines = s.files[f].file.lines
+            let from = if f == lo.file { lo.line } else { 0 }
+            let to = if f == hi.file { hi.line + 1 } else { lines.len() }
+            for i in from..to {
+                if !m.side.has(lines[i].change) { continue }
+                let words = lines[i].text
+                let a = if f == lo.file && i == lo.line { lo.at } else { 0 }
+                let b = if f == hi.file && i == hi.line { hi.at } else { words.len() }
+                parts.push(words[a..b].clone())
+            }
         }
     } else if s.lines_picked() is .Some(q) {
         for i in q.lines { parts.push(s.files[q.file].file.lines[i].text.clone()) }

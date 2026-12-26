@@ -197,11 +197,13 @@ priv fn State.select_all(mut s: State) {
     }
     let first: Option<Spot> = .None
     let last: Option<Spot> = .None
-    for r in s.rows {
-        let .Some(line) = r.line_on(side) else { continue }
-        let file = r.file.to_u64()
-        if first is .None { first = .Some(Spot { file, line, at: 0 }) }
-        last = .Some(Spot { file, line, at: s.files[file].file.lines[line].text.len() })
+    for file in 0..s.files.len() {
+        let lines = s.files[file].file.lines
+        for line in 0..lines.len() {
+            if !side.has(lines[line].change) { continue }
+            if first is .None { first = .Some(Spot { file, line, at: 0 }) }
+            last = .Some(Spot { file, line, at: lines[line].text.len() })
+        }
     }
     let (.Some(anchor), .Some(head)) = (first, last) else { return }
     s.picked = .None
