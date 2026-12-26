@@ -15,7 +15,7 @@ fn State.title(s: State) -> str {
     match spot {
         .Folder(path) => if path == "/" { "Macintosh HD" } else { model.browser.typed(model.browser.name_of(path)) }
         .Recents => "Recents", .Shared => "Shared", .Trash => "Trash", .Computer => "Computer"
-        .Tag(name) => name.clone(), .Search(q) => "Searching “${q.words}”"
+        .Tag(name) => name.clone(), .Search(q) => "Searching “${s.scope_title(q.within)}”"
     }
 }
 priv fn State.symbol(s: State) -> kit.Symbol {
@@ -26,7 +26,7 @@ priv fn State.symbol(s: State) -> kit.Symbol {
 }
 /// The files have the keys unless a text is being written.
 priv fn State.keyboard(s: State) -> Vec<str> {
-    if s.is_writing() || s.renamer.is_open() { ["text"] } else { [IN_FILES.clone()] }
+    if s.is_writing() || s.is_asking() { ["text"] } else { [IN_FILES.clone()] }
 }
 priv fn State.is_writing(s: State) -> bool {
     let names = match s.look {
@@ -46,8 +46,7 @@ priv fn State.leave(s: State) -> block.Leave {
 
 /// Whether it can be done now.
 fn State.can(s: State, a: Act) -> bool {
-    // The form over the files has to be answered first.
-    if s.renamer.is_open() { return false }
+    if s.is_asking() { return false }
     let n = s.count_chosen()
     let lies_in = s.spot is .Folder(_)
     let trash = s.spot is .Trash
@@ -69,7 +68,7 @@ fn State.can(s: State, a: Act) -> bool {
         .SideBar | .PathBar | .StatusBar | .Hidden | .Find | .Groups | .Actions => true
         .Back => !s.back.is_empty(), .Forward => !s.ahead.is_empty()
         .Enclosing => s.folder() is .Some(path) && path != "/"
-        .Recents | .Computer => true
+        .Recents | .Computer | .GoTo => true
         .Documents | .Desktop | .Downloads | .Home | .Applications | .Utilities => s.home_of(a) is .Some(_)
     }
 }
@@ -170,7 +169,7 @@ priv fn menus() -> Vec<block.Menu> {
         block.Menu { title: "Go", entries: [
             does(.Back), does(.Forward), does(.Enclosing), .Line
             does(.Recents), does(.Documents), does(.Desktop), does(.Downloads), does(.Home), does(.Computer)
-            does(.Applications), does(.Utilities)
+            does(.Applications), does(.Utilities), .Line, does(.GoTo)
         ] }
     ]
 }

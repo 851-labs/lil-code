@@ -1,0 +1,66 @@
+/// Go to Folder: a path is typed, and the browser goes there.
+namespace client.browser
+
+pub enum GoingMsg { Path(str), Dialog(kit.DialogMsg) }
+
+/// What was typed stays for the next time, as in the Finder.
+pub struct Going {
+    priv modal: kit.Modal = kit.Modal.new()
+    priv path: str = ""
+    priv problem: str = ""
+    /// The path was asked for.
+    priv asked: Option<core.Ticket> = .None
+}
+pub fn Going.new() -> Going { Going {} }
+fn Going.is_open(g: Going) -> bool { g.modal.is_open() }
+fn Going.open(mut g: Going) {
+    g.problem = ""
+    g.modal.open()
+}
+
+fn State.answer_going(mut s: State, move msg: GoingMsg, mut cmds: ui.Cmds<Msg>) needs { model.browser.Folders } {
+    match move msg {
+        .Path(path) => {
+            s.going.path = move path
+            s.going.problem = ""
+        }
+        .Dialog(m) => if s.going.modal.on(m, mut cmds) is .Some(.Confirm) && !s.going.path.trim().is_empty() {
+            let path = "${s.going.path.trim()}"
+            s.going.asked = .Some(model.browser.Folders.resolve(path, s.folder() ?? s.homes.home.clone()))
+        }
+    }
+}
+/// The answer to the path, if `h` is that. Without one the form comes back and says why.
+fn State.hear_going(mut s: State, h: model.browser.Heard, mut cmds: ui.Cmds<Msg>) -> bool {
+    if h.ticket is .None || h.ticket != s.going.asked { return false }
+    s.going.asked = .None
+    if h.event is .Found(i) { cmds.send(.Arrive(i.clone())) }
+    if h.event is .Failed { why, .. } {
+        s.going.problem = fault_words(why, "“${s.going.path.trim()}”")
+        s.going.modal.open()
+    }
+    true
+}
+/// A folder is shown, and a file is chosen in its folder.
+fn State.arrive(mut s: State, i: model.browser.Item, mut cmds: ui.Cmds<Msg>) needs { model.browser.Folders } {
+    if i.kind.opens() { return s.go(.Folder(i.path.clone()), mut cmds) }
+    if s.item(i.path) is .Some(_) { return s.choose_files([i.path.clone()], cmds.now()) }
+    s.go(.Folder(model.browser.folder_of(i.path)), mut cmds)
+    s.coming = [i.path.clone()]
+}
+
+fn Going.draw(g: Going, p: kit.Palette, mut v: ui.View<Msg>) {
+    let o = kit.Dialog {
+        title: "Go to the Folder", confirm: "Go", ready: !g.path.trim().is_empty(), place: .Top, w: 460.0
+        focus: ["path", "field"]
+    }
+    kit.dialog(mut v, "going", g.modal, o, p, |m: kit.DialogMsg| -> Msg { .Going(.Dialog(m)) }) { mut v, w =>
+        kit.text_field(mut v, "path", "Path", g.path, kit.Field { w, problem: g.problem.clone() }, p) { move t =>
+            .Going(.Path(move t))
+        }
+        if !g.problem.is_empty() {
+            v.spacer("gap", .Fill, .Fixed(kit.SPACE_S))
+            v.text_box("why", g.problem, .Fill, .Hug, v.style(ui.Style { font: p.font(.Body), color: .Some(p.red) }))
+        }
+    }
+}

@@ -7,7 +7,7 @@ namespace client.browser
     Eject, Find, Undo, Redo
     AsIcons, AsList, AsColumns, AsGallery, SideBar, PathBar, StatusBar, Hidden
     Back, Forward, Enclosing
-    Recents, Documents, Desktop, Downloads, Home, Computer, Applications, Utilities
+    Recents, Documents, Desktop, Downloads, Home, Computer, Applications, Utilities, GoTo
     // Buttons that open a menu.
     Groups, Actions
 }
@@ -39,6 +39,7 @@ fn Act.facts(a: Act) -> (view str, view str, view str) {
         .Home => ("home", "Home", "shift+cmd+h"), .Computer => ("computer", "Computer", "shift+cmd+c")
         .Applications => ("applications", "Applications", "shift+cmd+a")
         .Utilities => ("utilities", "Utilities", "shift+cmd+u")
+        .GoTo => ("go-to", "Go to Folder…", "shift+cmd+g")
         .Groups => ("groups", "Group", ""), .Actions => ("actions", "More", "")
     }
 }

@@ -41,6 +41,9 @@ pub fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     } }
     s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
     s.renamer.draw(p, mut v)
+    s.going.draw(p, mut v)
+    s.draw_question(p, mut v)
+    s.see_jobs(mut v)
 }
 /// Where the host's tabs go: the room that `Frame.shelf` asked for.
 pub fn State.shelf(s: State, f: block.Frame) -> ui.Rect {
@@ -75,11 +78,21 @@ priv fn State.draw_page(s: State, f: block.Frame, left: f32, p: kit.Palette, mut
     let top: f32 = if f.bar_elsewhere { 0.0 } else { block.BAR }
     if !f.bar_elsewhere { s.draw_bar(w, std.num.max(0.0, f.buttons - left), p, mut v) }
     let feet: f32 = (if s.path_bar { FOOT } else { 0.0 }) + if s.status_bar { FOOT } else { 0.0 }
-    let from = top + f.shelf
+    let jobs = s.jobs_height()
+    feet += jobs
+    let scope: f32 = if s.spot is .Search(_) { SCOPE } else { 0.0 }
+    if scope > 0.0 {
+        kit.place(mut v, "scope", ui.Rect.new(0.0, top + f.shelf, w, SCOPE)) { mut v => s.draw_scope(w, p, mut v) }
+    }
+    let from = top + f.shelf + scope
     let room = std.num.max(1.0, f.h - from - feet)
     kit.place(mut v, "items", ui.Rect.new(0.0, from, w, room)) { mut v => s.draw_files(w, room, p, mut v) }
     s.take_drops(mut v)
     let y = from + room
+    if jobs > 0.0 {
+        kit.place(mut v, "jobs", ui.Rect.new(0.0, y, w, jobs)) { mut v => s.draw_jobs(w, p, mut v) }
+        y += jobs
+    }
     if s.path_bar {
         kit.place(mut v, "path", ui.Rect.new(0.0, y, w, FOOT)) { mut v => s.draw_path(w, p, mut v) }
         y += FOOT
@@ -145,7 +158,32 @@ priv fn State.draw_bar(s: State, w: f32, skip: f32, p: kit.Palette, mut v: ui.Vi
     }
 }
 
-priv fn rule(mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
+/// Where a search looks, under the toolbar.
+priv const SCOPE: f32 = 33.0
+fn State.scope_title(s: State, within: Option<str>) -> str {
+    let .Some(path) = within else { return "This Mac" }
+    for p in s.places { if p.spot is .Folder(at) && at == path { return p.title.clone() } }
+    model.browser.typed(model.browser.name_of(path))
+}
+priv fn State.draw_scope(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let line = p.line(.Body)
+    let words = "Search:"
+    let wide = v.measure_text(words, p.font(.Body)) + 1.0
+    let at = ui.Rect.new(12.0, (SCOPE - line) / 2.0, wide, line)
+    kit.place_text(mut v, "words", words, at, p.font(.Body), p.secondary)
+    let titles: Vec<str> = ["This Mac"]
+    if s.sought_from is .Some(.Folder(path)) { titles.push("“${s.scope_title(.Some(path.clone()))}”") }
+    let on: u64 = if s.everywhere || titles.len() == 1 { 0 } else { 1 }
+    let h = p.height(.Small)
+    kit.place(mut v, "where", ui.Rect.new(wide + 20.0, (SCOPE - h) / 2.0, std.num.max(1.0, w - wide - 32.0), h)) { mut v =>
+        kit.segmented(mut v, "scope", "Search in", kit.titled(titles), [on], kit.Segmented { size: .Small }, p) { i =>
+            .Everywhere(i == 0)
+        }
+    }
+    kit.place(mut v, "line", ui.Rect.new(0.0, SCOPE - 1.0, w, 1.0)) { mut v => rule(mut v, w, p) }
+}
+
+fn rule(mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 1.0), fill: p.separator })
 }
 priv fn State.draw_path(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {

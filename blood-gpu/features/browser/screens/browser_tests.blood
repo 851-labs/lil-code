@@ -29,6 +29,7 @@ impl ui.App<Told> for Page {
                     v.scope("block", |move msg: Msg| -> Told { Told { at: i, msg: move msg } }) { mut v =>
                         let f = block.Frame { w: W, h: H, buttons: if i == 0 { 80.0 } else { 0.0 } }
                         s.disks[i / 2].blocks[i % 2].draw(f, p, mut v)
+                        s.disks[i / 2].blocks[i % 2].draw_over(p, mut v)
                     }
                 }
                 x += W

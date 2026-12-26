@@ -1,7 +1,7 @@
 /// Files dragged out of the browser and into it.
 namespace client.browser
 
-priv const DOCS: str = "/Home/sam/Documents"
+const DOCS: str = "/Home/sam/Documents"
 
 /// The Mac drags files over the window, or lets go of them there. `mods` is a phase and the keys.
 priv fn drag(mut d: kit.testing.Desk<Page, Told>, paths: [str], mods: u32, x: f32, y: f32) {

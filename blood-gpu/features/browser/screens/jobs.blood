@@ -101,6 +101,7 @@ fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
         .Recents | .Documents | .Desktop | .Downloads | .Home | .Computer | .Applications | .Utilities => {
             if s.home_of(a) is .Some(spot) { s.go(move spot, mut cmds) }
         }
+        .GoTo => s.going.open()
         .Groups => {
             let m = ui.Menu.new<Msg>()
             m.item("None", .Group(.None))
@@ -204,7 +205,7 @@ pub fn State.hear(mut s: State, h: model.browser.Heard, mut cmds: ui.Cmds<Msg>) 
         if h.event is .Failed { path, why } { say(fault_words(why, named([path.clone()])), mut cmds) }
         return []
     }
-    if s.hear_apps(h, mut cmds) { return [] }
+    if s.hear_apps(h, mut cmds) || s.hear_going(h, mut cmds) { return [] }
     let heard = false
     if std.mem.replace(mut s.listing, .None) is .Some(l) {
         let mine = move l
@@ -254,9 +255,10 @@ priv fn State.choose_coming(mut s: State, mut cmds: ui.Cmds<Msg>) {
 
 priv fn State.hear_job(mut s: State, at: u64, e: model.browser.Event, mut cmds: ui.Cmds<Msg>) {
     if e is .Progress(p) { s.jobs[at].progress = p.clone() }
-    if e is .Asks(c) { ask_about(c, s.jobs[at].ticket, mut cmds) }
+    if e is .Asks(c) { s.questions.ask(s.jobs[at].ticket, c) }
     let .Finished(o) = e else { return }
     let .Some(job) = s.jobs.try_remove(at) else { return }
+    s.questions.forget(job.ticket, mut cmds)
     if !s.past.ended(job.ticket, o) { s.past.did(job.ticket, job.title, o) }
     // The way back goes to where the folders are now.
     follow(mut s.back, o)
@@ -276,18 +278,4 @@ priv fn follow(mut all: Vec<Visit>, o: model.browser.Outcome) {
     for i in 0..all.len() {
         if all[i].spot is .Folder(path) && o.follow(path) is .Some(to) { all[i].spot = .Folder(move to) }
     }
-}
-/// Something is in the way. Only the person decides what becomes of it.
-priv fn ask_about(c: model.browser.Conflict, job: core.Ticket, mut cmds: ui.Cmds<Msg>) {
-    let kind = if c.there.kind.opens() { "A folder" } else { "Something" }
-    let ask = ui.Alert.new<Msg>(
-        "$kind with the name “${c.there.title}” is already here."
-        "Replacing moves what is here to the Trash."
-    )
-    ask.button("Keep Both", .Normal, .Settle { job, choice: .KeepBoth })
-    if c.merges { ask.button("Merge", .Normal, .Settle { job, choice: .Merge }) }
-    ask.button("Replace", .Destructive, .Settle { job, choice: .Replace })
-    if c.more > 0 { ask.button("Skip", .Normal, .Settle { job, choice: .Skip }) }
-    ask.button("Stop", .Cancel, .Settle { job, choice: .Stop })
-    cmds.alert(move ask)
 }

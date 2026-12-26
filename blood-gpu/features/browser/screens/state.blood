@@ -37,7 +37,15 @@ pub enum Msg {
     /// Something that `wants` waits for is on screen.
     Take
     /// The answer to a job that found something in the way.
-    Settle { job: core.Ticket, choice: model.browser.Choice }
+    Question(QuestionMsg)
+    Going(GoingMsg)
+    /// What the path of Go to Folder means.
+    Arrive(model.browser.Item)
+    /// Jobs began, and one may have taken long enough to be shown.
+    JobsSeen, JobsLate
+    StopJob(core.Ticket)
+    /// Search the whole Mac, or where the search began.
+    Everywhere(bool)
     /// The person agreed, in an alert that named all of it.
     Erase(Vec<str>)
     Renamer(RenamerMsg)
@@ -56,6 +64,9 @@ struct Job {
     title: str
     then: Then = .Choose
     progress: model.browser.Progress = model.browser.Progress {}
+    /// When it was seen first, and whether it takes long enough to be shown.
+    since: Option<u64> = .None
+    late: bool = false
 }
 /// What happens to the new files when it is done.
 @derive(Copy, Eq) enum Then { Nothing, Choose, Rename }
@@ -94,6 +105,8 @@ pub struct State {
     /// Where the pictures of the files come from.
     pub pictures: file_pictures.Source = file_pictures.Source.none()
     pub renamer: Renamer = Renamer.new()
+    pub going: Going = Going.new()
+    pub questions: Questions = Questions.new()
     /// What else was asked for, to say why when it fails.
     pub asked: Vec<core.Ticket> = []
     pub jobs: Vec<Job> = []
@@ -118,6 +131,8 @@ pub struct State {
     pub seeking: bool = false
     pub words: str = ""
     pub turn: u64 = 0
+    /// It looks on the whole Mac.
+    pub everywhere: bool = true
     /// Where Escape goes back to.
     pub sought_from: Option<model.browser.Spot> = .None
     /// Gets the keyboard once it is on screen.
@@ -163,6 +178,9 @@ pub fn State.is_waiting(s: State) -> bool { s.listing is .Some(l) && l.stage is 
 /// Its files get the keyboard.
 pub fn State.take_keyboard(mut s: State) { s.wants = .Some(.Files) }
 pub fn State.spot(s: State) -> model.browser.Spot { s.spot.clone() }
+
+/// A form over the files has to be answered first.
+fn State.is_asking(s: State) -> bool { s.renamer.is_open() || s.going.is_open() || s.questions.is_open() }
 
 /// The folder that new things go into. Nothing in a search or the Trash.
 fn State.folder(s: State) -> Option<str> {
