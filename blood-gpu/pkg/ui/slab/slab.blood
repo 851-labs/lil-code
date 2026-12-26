@@ -1164,11 +1164,13 @@ pub fn Decl.drifting(d: ui.engine.Decl) -> bool {
     any
 }
 
-/// Whether what drifts is all `Drift.Fade`, as in a spinner. It needs only a frame now and then.
-@budget(max_heap_allocs: 0)
-fn Decl.only_fades(d: ui.engine.Decl) -> bool {
-    for way in d.drift { if !(way is .Still | .Fade { .. }) { return false } }
-    d.drifting()
+/// How often what shows on a frame's canvases needs another one. What is scrolled away, hidden or faded out needs
+/// none: a spinner far down a page must not keep the window awake.
+@derive(Copy, Eq) pub enum Drifting {
+    Not
+    /// Only `Drift.Fade`, as in a spinner, which steps now and then.
+    Fades
+    Always
 }
 
 @budget(max_heap_allocs: 0)
@@ -1433,6 +1435,7 @@ pub struct Shown {
     moving: bool = false
     /// A sprung scroll is still settling, whatever any other track is doing.
     scrolling: bool = false
+    drifting: ui.engine.Drifting = .Not
     bounds_settled: bool = false
     /// True when the committed layout used cell-based (terminal) metrics.
     priv cell_medium: bool = false
@@ -1528,6 +1531,7 @@ pub fn Shown.clear(mut s: ui.engine.Shown) {
     s.holds_keys = false
     s.moving = false
     s.scrolling = false
+    s.drifting = .Not
     s.bounds_settled = false
     s.cell_medium = false
     s.exiting_from = 0u32

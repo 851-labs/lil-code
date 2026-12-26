@@ -1,0 +1,33 @@
+/// A page at rest asks for no frames, except for what moves on screen.
+namespace miso_ui
+
+test "nothing off screen keeps the page awake, in any section" {
+    let d = Desk.make()
+    let restless: Vec<str> = []
+    for i in 0..catalog_size() {
+        d.say(.Go(i))
+        // Longer than a glide, any motion and the fade of a scroller.
+        d.wait(400)
+        let why = d.asks()
+        if why != "" { restless.push("${Desk.id(i)}: $why") }
+    }
+    assert std.text.join(restless, "\n") == ""
+}
+/// Who asks for a frame without a reason that shows, or nothing.
+priv fn Desk.asks(d: Desk) -> str {
+    let w: view ui.Scene<Msg> = d.scene
+    let seen = false
+    for r in w.slab.v.decl.canvases {
+        let at = w.slab.shown.presented[r.node.to_u64()]
+        if r.drifts && at.x < d.s.wide && at.right() > 0.0 && at.y < 800.0 && at.bottom() > 0.0 { seen = true }
+    }
+    if seen { return "" }
+    if !w.wants_frame() { return "" }
+    let out: Vec<str> = []
+    if w.slab.v.springs.moving { out.push("draw") }
+    if w.motion.busy(w.shown_ns) { out.push("a motion") }
+    if w.eph.scroll_busy(w.shown_ns) { out.push("a scroll") }
+    if !(w.slab.shown.drifting is .Not) { out.push("a canvas") }
+    if !w.later.is_empty() { out.push("a timer") }
+    if out.is_empty() { "something" } else { std.text.join(out, ", ") }
+}

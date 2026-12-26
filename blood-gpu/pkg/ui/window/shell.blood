@@ -435,7 +435,7 @@ priv fn live_relayout_apply(mut st: LiveRelayoutBox, target_host: u64, modal_ev:
             ui.engine.FrameKind.Relayout
         }
     } else {
-        let busy = st.motion.busy(st.shown_ns) || st.eph.scroll_busy(st.shown_ns) || st.decl.drifting()
+        let busy = st.motion.busy(st.shown_ns) || st.eph.scroll_busy(st.shown_ns) || !(st.shown.drifting is .Not)
         if busy {
             ui.engine.FrameKind.Paint
         } else if st.has_later {
@@ -493,7 +493,7 @@ priv fn live_relayout_apply(mut st: LiveRelayoutBox, target_host: u64, modal_ev:
     st.motion.sweep(st.now_ns)
     st.shown_ns = st.now_ns
     st.frames = st.frames + 1u64
-    let animating = st.motion.busy(st.shown_ns) || st.eph.scroll_busy(st.shown_ns) || st.decl.drifting()
+    let animating = st.motion.busy(st.shown_ns) || st.eph.scroll_busy(st.shown_ns) || !(st.shown.drifting is .Not)
     let active = live_relayout_active(animating, st.has_later, st.wake_timers)
     let _ = flush_with_flags(mut st.sh, st.decl.bytes.view_of(), kind, active, animating, 0u64)
     if st.sh.core.gpu.error is .None { st.routing.publish(mut st.latch) }

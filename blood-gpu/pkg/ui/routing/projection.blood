@@ -626,6 +626,8 @@ priv fn emit_canvas_rec(decl: ui.engine.Decl, rec: ui.canvas.Rec, t_ns: u64, nod
     let visible_clip = is_no_clip(clip) || (clip.w > 0.0 && clip.h > 0.0)
     let clip_ix: u32 = if alpha > 0.0 && visible_clip { shown.push_rounded_clip(clip, clip_r) } else { ui.engine.NO_CLIP }
     if alpha > 0.0 && visible_clip {
+        // A stroke may slide back in where the box shows, and one outside its box may show by itself.
+        if rec.drifts && box_shows(at, clip) { note_drift(decl, rec, mut shown) }
         for i in rec.from.to_u64()..rec.to.to_u64() {
             let moved = if rec.drifts { ui.canvas.drifted(decl.strokes[i], decl.drift[i], t_ns) } else { decl.strokes[i] }
             let scale = shown.scale_at(node)
@@ -649,6 +651,7 @@ priv fn emit_canvas_rec(decl: ui.engine.Decl, rec: ui.canvas.Rec, t_ns: u64, nod
                     ui.engine.NO_CLIP
                 }
                 shown.live.push(ui.canvas.styled(moved, ix, alpha, node_ov))
+                if rec.drifts && !(decl.drift[i] is .Still) { note_drift(decl, rec, mut shown) }
             }
         }
     }
@@ -666,12 +669,25 @@ priv fn emit_canvas_rec(decl: ui.engine.Decl, rec: ui.canvas.Rec, t_ns: u64, nod
     })
 }
 
+priv fn box_shows(at: ui.Rect, clip: ui.Rect) -> bool {
+    is_no_clip(clip) || at.x < clip.x + clip.w && at.x + at.w > clip.x && at.y < clip.y + clip.h && at.y + at.h > clip.y
+}
+@budget(max_heap_allocs: 0)
+priv fn note_drift(decl: ui.engine.Decl, rec: ui.canvas.Rec, mut shown: ui.engine.Shown) {
+    if shown.drifting is .Always { return }
+    shown.drifting = .Fades
+    for i in rec.from.to_u64()..rec.to.to_u64() {
+        match decl.drift[i] { .Still | .Fade { .. } => {}, _ => shown.drifting = .Always }
+    }
+}
+
 /// Phase 3b: resolves every declared canvas into `shown.live` / `shown.lives` (in each box's own
 /// coordinates), advancing any `Drift` at `t_ns`, scaling premultiplied ink by `shown.alpha`,
 /// interning and culling against `shown.clip` (plus the canvas's own `clip_children`), stamping
 /// `STROKE_OVERLAY`, and ordering base canvases strictly before overlay canvases.
 @budget(max_heap_allocs: 0)
 pub fn paint_live(decl: ui.engine.Decl, t_ns: u64, mut shown: ui.engine.Shown) {
+    shown.drifting = .Not
     if decl.canvases.len() == 0u64 { return }
     let any_ov = false
     for rec in decl.canvases {

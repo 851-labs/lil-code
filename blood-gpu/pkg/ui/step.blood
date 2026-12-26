@@ -366,7 +366,7 @@ pub fn Scene.wants_frame_now<Msg>(w: ui.Scene<Msg>) -> bool {
 @budget(max_heap_allocs: 0)
 pub fn Scene.next_deadline_ns<Msg>(w: ui.Scene<Msg>) -> Option<u64> {
     let best = w.eph.bar_deadline(w.shown_ns) ?? std.u64.MAX
-    if w.slab.v.decl.only_fades() { best = std.num.min<u64>(best, w.shown_ns + ui.engine.FADE_STEP_NS) }
+    if w.slab.shown.drifting is .Fades { best = std.num.min<u64>(best, w.shown_ns + ui.engine.FADE_STEP_NS) }
     for later in w.later { if later.due_ns < best { best = later.due_ns } }
     if best == std.u64.MAX { .None } else { .Some(best) }
 }
@@ -611,7 +611,7 @@ priv fn hover_cause<Msg>(w: ui.Scene<Msg>) -> ui.engine.Cause {
 
 @budget(max_heap_allocs: 0)
 priv fn moving<Msg>(w: ui.Scene<Msg>) -> bool {
-    springing(w) || w.motion.busy(w.shown_ns) || w.eph.scroll_busy(w.shown_ns) || w.eph.scroll_clock != w.last_commit_scroll_clock || (w.slab.v.decl.drifting() && !w.slab.v.decl.only_fades())
+    springing(w) || w.motion.busy(w.shown_ns) || w.eph.scroll_busy(w.shown_ns) || w.eph.scroll_clock != w.last_commit_scroll_clock || w.slab.shown.drifting is .Always
 }
 
 /// Internal to `pkg/ui`: swaps `w.slab.v` and `w.draft` so single-site inline pump loops always
