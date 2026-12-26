@@ -59,7 +59,9 @@ priv fn least(p: kit.Palette, look: ui.Look, pad: f32) -> f64 needs { ui.WindowH
         let text: [f64; 3] = [0.0; 3]
         for c in 0..3 {
             glass[c] = px.get(at + c).to_f64() / 255.0
-            text[c] = glass[c] * (1.0 - a) + inks[c] * a
+            // What Color.vibrant does.
+            let moved = if p.dark { glass[c] + inks[c] * a } else { glass[c] - (1.0 - inks[c]) * a }
+            text[c] = std.num.max(std.num.min(moved, 1.0), 0.0)
         }
         let (x, y) = (light(glass) + 0.05, light(text) + 0.05)
         worst = std.num.min(worst, std.num.max(x, y) / std.num.min(x, y))

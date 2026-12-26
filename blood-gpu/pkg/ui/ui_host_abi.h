@@ -216,6 +216,7 @@
 #define UI_ICON_MULTICOLOR 0x08u
 #define UI_ICON_ULTRALIGHT 0x0Cu
 #define UI_ICON_LARGE      0x8000u
+#define UI_ICON_VIBRANT    0x4000u
 
 // Generic haptic patterns (pkg/ui/host_abi.blood's HAPTIC_*).
 #define UI_HAPTIC_ALIGNMENT    0u

@@ -22,6 +22,8 @@ extern "C" {
 #ifndef UI_RUN_ON_DARK
 #define UI_RUN_ON_DARK       0x20u
 #endif
+// Both together: the ink is a Color.vibrant.
+#define UI_RUN_VIBRANT       (UI_RUN_ON_LIGHT | UI_RUN_ON_DARK)
 
 // macOS-only unsafe native-pointer binding (extern service MacUnsafeHost in pkg/ui/host/abi.blood):
 // binds id<MTLTexture>, CVPixelBufferRef, or IOSurfaceRef (retained until replaced or cleared) to

@@ -9,11 +9,14 @@ pub struct Color {
     g: f32
     b: f32
     a: f32
+    /// For words and symbols on glass: a light ink is added to what is under it and a dark one taken away, `a` of
+    /// it, so both keep their distance from any color. Everything else draws the color as usual.
+    vibrant: bool = false
 }
 
 impl std.Eq for Color {
     @inline(always)
-    fn eq(a: Color, b: Color) -> bool { a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a }
+    fn eq(a: Color, b: Color) -> bool { a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a && a.vibrant == b.vibrant }
 }
 
 @inline(always)
@@ -547,7 +550,7 @@ pub struct TextRun {
     size_milli: u16
     /// The face slot (`ui.FACE_*`): a built-in system face, or one the app registered.
     face: u8
-    /// Bits 0..1 align (0..2); bit 2 RUN_TRIM_CAP; bit 3 RUN_BANDED; bits 4..5 RUN_ON_LIGHT / RUN_ON_DARK; bit 6 RUN_CLIP_INDEX; bit 7 overlay.
+    /// Bits 0..1 align (0..2); bit 2 RUN_TRIM_CAP; bit 3 RUN_BANDED; bits 4..5 RUN_ON_LIGHT / RUN_ON_DARK, both for `Color.vibrant`; bit 6 RUN_CLIP_INDEX; bit 7 overlay.
     align: u8
     /// sRGB rgba, 0..255.
     rgba: [u8; 4]
@@ -582,6 +585,7 @@ namespace ui.engine
 /// `TextRun.align` backdrop polarity bits (bits 4..5; `0` = auto).
 pub const RUN_ON_LIGHT: u8 = 16u8
 pub const RUN_ON_DARK: u8 = 32u8
+pub const RUN_VIBRANT: u8 = 48u8
 
 /// One native icon (an SF Symbol, a file or bundle icon, a color emoji, or an atlas prewarm) the
 /// Mac shell rasterizes into its 2048x2048 BGRA8 icon atlas: 48 bytes, 16-aligned, no padding.
@@ -594,7 +598,7 @@ pub struct IconRun {
     /// The symbol name, file/bundle path, extension or emoji UTF-8 bytes in the frame's text.
     byte_off: u32
     byte_len: u32
-    /// The symbol size in points times 16, or 0 to size from `rect`. The top bit is `ICON_LARGE`.
+    /// The symbol size in points times 16, or 0 to size from `rect`. The top bits are `ICON_LARGE` and `ICON_VIBRANT`.
     size_milli: u16
     /// Bits 0..1 `ICON_*` kind (`ICON_KIND_MASK`); bits 2..5 draw band low nibble (`ICON_BAND_LO_MASK`); bit 6 `ICON_CLIP_INDEX`; bit 7 `ICON_OVERLAY`.
     kind: u8
@@ -615,6 +619,8 @@ pub const ICON_MULTICOLOR: u8 = 8u8
 pub const ICON_ULTRALIGHT: u8 = 12u8
 /// In `IconRun.size_milli`: draw the symbol at AppKit's large scale.
 pub const ICON_LARGE: u16 = 0x8000u16
+/// In `IconRun.size_milli`: the ink is a `Color.vibrant`.
+pub const ICON_VIBRANT: u16 = 0x4000u16
 /// Masks/shifts for `IconRun` kind, weight, and split 8-bit draw band (matches `UI_ICON_*` in `ui_clips.h`).
 pub const ICON_KIND_MASK: u8 = 0x03u8
 pub const ICON_BAND_LO_SHIFT: u8 = 2u8

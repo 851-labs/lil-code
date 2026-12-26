@@ -52,6 +52,7 @@ priv fn text_align_code(a: ui.TextAlign) -> u8 {
 namespace ui.engine
 
 priv const PT_FLAG_TRIM_CAP: u8 = 16u8
+priv const PT_FLAG_VIBRANT: u8 = 32u8
 
 /// Compact retained-node-free text mark stored in `Decl.paint_texts` (68 bytes, `Copy`).
 @derive(Copy)
@@ -144,7 +145,7 @@ fn emit_paint_texts_at(
         if !touches_clip(shifted_tr, run_clip, pad) { continue }
 
         fb.glyph_layers |= if overlay { 2u8 } else { 1u8 }
-        let pol_bit: u8 = if it.ink_lin < bg_lin { ui.engine.RUN_ON_LIGHT } else { ui.engine.RUN_ON_DARK }
+        let pol_bit: u8 = if it.flags & PT_FLAG_VIBRANT != 0u8 { ui.engine.RUN_VIBRANT } else if it.ink_lin < bg_lin { ui.engine.RUN_ON_LIGHT } else { ui.engine.RUN_ON_DARK }
         let trim_bit: u8 = if (it.flags & PT_FLAG_TRIM_CAP) != 0u8 { ui.engine.RUN_TRIM_CAP } else { 0u8 }
         let align: u8 = (it.align & 3u8) | trim_bit | pol_bit | overlay_bit
         let run = ui.engine.text_run(
@@ -201,7 +202,8 @@ pub fn View.paint_text<Msg>(mut v: ui.View<Msg>, text: str, mark: ui.PaintText) 
         }
         let flags: u8 = pin_code(mark.pin_x)
             | (pin_code(mark.pin_y) << 2u8)
-            | (if mark.trim_cap { 16u8 } else { 0u8 })
+            | (if mark.trim_cap { ui.engine.PT_FLAG_TRIM_CAP } else { 0u8 })
+            | (if mark.color.vibrant { ui.engine.PT_FLAG_VIBRANT } else { 0u8 })
         let rgb: [u8; 3] = [
             ui.linear_to_srgb_u8(mark.color.r),
             ui.linear_to_srgb_u8(mark.color.g),

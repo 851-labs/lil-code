@@ -46,6 +46,14 @@ static inline float4 to_target(float4 c) {
     return float4(float3(txb_srgb_encode(l.r), txb_srgb_encode(l.g), txb_srgb_encode(l.b)) * c.a, c.a);
 }
 
+// Ink that moves what is under it by its strength, up for a light one and down for a dark one (Color.vibrant), as
+// words on glass do on the Mac. The pipeline for dark ink subtracts (dark_ink in metal_mac.m), and neither covers
+// anything.
+static inline float4 vibrant_ink(half4 color) {
+    float4 c = to_target(float4(color));
+    return float4(color.g < 0.2h * color.a ? c.a - c.rgb : c.rgb, 0.0f);
+}
+
 static inline QuadFOut quad_over(float4 c) {
     return QuadFOut { c, float4(0.0f, 0.0f, 0.0f, c.a) };
 }
@@ -575,7 +583,8 @@ fragment float4 glyph_fs(
     }
     if (cov <= 0.002f) discard_fragment();
     // Encoded blending gives the stem weight Core Graphics has, so coverage needs no correction.
-    return to_target(float4(in.color)) * (cov * coverage_scale);
+    float4 ink = in.clip_ix >> 30u == 3u ? vibrant_ink(in.color) : to_target(float4(in.color));
+    return ink * (cov * coverage_scale);
 }
 
 // One color-glyph instance (e.g. AppleColorEmoji) from the sRGB-premultiplied BGRA8 color-glyph
@@ -637,9 +646,12 @@ fragment float4 icon_fs(
     constant float2 &target_px    [[buffer(4)]]
 ) {
     float clip_cov = 1.0f;
-    if (in.clip_ix != 0xFFFFFFFFu && in.clip_ix < 16384u) {
+    // Bit 30 marks vibrant ink. Without a clip every bit is set, or all of the lower half.
+    bool vibrant = in.clip_ix >> 30u == 1u;
+    uint slot = vibrant ? in.clip_ix & 0xFFFFu : in.clip_ix;
+    if (slot < 16384u) {
         float aa = 0.5f / max(u.scale, 1.0f);
-        clip_cov = clip_coverage(clips[in.clip_ix], frag_pt(in.pos, u.viewport_pt, target_px, u.scale), aa);
+        clip_cov = clip_coverage(clips[slot], frag_pt(in.pos, u.viewport_pt, target_px, u.scale), aa);
         if (clip_cov <= 0.0005f) discard_fragment();
     }
     constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
@@ -647,7 +659,7 @@ fragment float4 icon_fs(
     if (tex.a <= 0.002f) discard_fragment();
     float4 tint = float4(in.color);
     if (tint.a > 0.001f) {
-        return to_target(tint) * (tex.a * clip_cov);
+        return (vibrant ? vibrant_ink(in.color) : to_target(tint)) * (tex.a * clip_cov);
     }
     float op = tint.a < -0.001f ? -tint.a : 1.0f;
     return float4(min(tex.rgb, float3(tex.a)), tex.a) * (op * clip_cov);

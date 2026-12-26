@@ -67,3 +67,45 @@ test "a material is opaque, and with Reduce Transparency it is the system's colo
         assert plain.material(.Sidebar) == look.colors.under_page_background
     }
 }
+
+priv fn inks(color: ui.Color, mut v: ui.View<Msg>) {
+    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x804060, 1.0)) }) }) { mut v =>
+        let look = v.style(ui.Style { color: .Some(color), font: ui.Font.sized(40.0, ui.FACE_REGULAR) })
+        v.text_box("words", "\u{2588}\u{2588}", .Fixed(90.0), .Fixed(60.0), look)
+        v.row("place", ui.Box { h: .Fill, pad: ui.Insets { left: 100.0 } }) { mut v =>
+            v.system_symbol("mark", "square.fill", 60.0, 50.0, 0u8, .Color { color })
+        }
+    }
+}
+
+/// The blue, green and red of a letter and of a symbol in this ink on 0x804060.
+priv fn shown(color: ui.Color) -> [[i32; 3]; 2] needs { ui.WindowHost } {
+    let sh = ui.Window.open(200.0, 60.0, "ink", .Light, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
+    defer sh.close()
+    let w = ui.Scene.new<Msg>(200.0, 60.0)
+    let kind = w.step_host_with(color, mut sh, inks)
+    let _ = sh.present_offscreen(mut w, kind, false)
+    let bytes: u64 = 200 * 60 * 4
+    let px: buf<u8> = std.buf.filled<u8>(bytes, 0u8)
+    { let dst: [u8] = std.buf.slice_mut<u8>(mut px, 0, bytes); assert sh.read_pixels(mut dst) == bytes }
+    let out: [[i32; 3]; 2] = [[0; 3]; 2]
+    for i in 0..2 {
+        for c in 0..3 { out[i][c] = px.get((30 * 200 + 20 + i * 110) * 4 + c).to_i32() }
+    }
+    out
+}
+
+test "vibrant ink adds light when it is light and takes light away when it is dark, in words and symbols" {
+    if std.os.target_os() != 1u8 { return }
+    provide { ui.WindowHost } {
+        let light = shown(ui.Color { vibrant: true, ..ui.Color.from_rgb(0xFFFFFF, 0.2) })
+        let dark = shown(ui.Color { vibrant: true, ..ui.Color.from_rgb(0x000000, 0.2) })
+        let under: [i32; 3] = [0x60, 0x40, 0x80]
+        for i in 0..2 {
+            for c in 0..3 {
+                assert (light[i][c] - under[c] - 51).abs() <= 1
+                assert (dark[i][c] - under[c] + 51).abs() <= 1
+            }
+        }
+    }
+}

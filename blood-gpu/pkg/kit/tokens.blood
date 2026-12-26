@@ -124,13 +124,26 @@ priv fn Palette.over(p: Palette, first: f32, second: f32, third: f32, fourth: f3
 pub fn Palette.on_pane(p: Palette) -> Palette {
     if p.dark { p.over(0.9, 0.36, 0.235, 0.175) } else { p.over(0.75, 0.43, 0.325, 0.27) }
 }
-/// For glass. Secondary text has a contrast of 4.5 there over the pages of the theme.
+/// For glass, where the quieter labels light up what is under them, or darken it in light mode. They do so as
+/// much as AppKit's, but secondary text goes further: it has a contrast of 4.5 over the pages of the theme.
 pub fn Palette.on_glass(p: Palette) -> Palette {
-    let on = p.on_pane()
-    // Ink that is less than white or black needs more of itself.
-    let ink = luminance(p.secondary.with_alpha(1.0))
-    let least = if p.dark { 0.78 + 0.45 * (1.0 - ink) } else { 0.58 + 0.45 * ink }
-    Palette { secondary: p.secondary.with_alpha(std.num.max(p.secondary.a, least)), ..on }
+    let full = ui.Color { vibrant: true, ..p.label }
+    // How bright the ink is, from 0 to 1 as sRGB has it. Less than white or black needs more of itself.
+    let ink = std.f32.sqrt(luminance(full))
+    let secondary = full.with_alpha(if p.dark { 0.5 / ink } else { 0.56 / (1.0 - ink) })
+    if p.contrast || p.reduce_transparency { return Palette { secondary, ..p } }
+    if p.dark {
+        // Added to light glass, a full label would lose its color. AppKit lays it over the glass, and so does this.
+        Palette {
+            label: p.label.with_alpha(0.9), secondary, tertiary: full.with_alpha(0.21)
+            quaternary: full.with_alpha(0.15), ..p
+        }
+    } else {
+        Palette {
+            label: full.with_alpha(0.7), secondary, tertiary: full.with_alpha(0.29)
+            quaternary: full.with_alpha(0.22), ..p
+        }
+    }
 }
 /// For visual effect materials.
 pub fn Palette.on_material(p: Palette) -> Palette {

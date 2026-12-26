@@ -333,6 +333,7 @@ typedef struct {
     uint32_t        ov_g_count;
     bool            has_mono_glyphs;
     bool            has_color_glyphs;
+    bool            has_less_ink;
     // The quads that are glass or a blur, in the order they are drawn.
     uint32_t        glass_n;
     uint32_t        glass_ix[MAX_GLASS];
@@ -343,7 +344,7 @@ typedef struct {
 } UiLastFrame;
 
 typedef enum {
-    PIPE_QUAD, PIPE_TRI, PIPE_GLYPH, PIPE_GLYPH_COLOR, PIPE_ICON, PIPE_STROKE, PIPE_IMAGE, PIPE_BLUR_FIRST, PIPE_BLUR, PIPE_GLASS,
+    PIPE_QUAD, PIPE_TRI, PIPE_GLYPH, PIPE_GLYPH_COLOR, PIPE_ICON, PIPE_GLYPH_LESS, PIPE_ICON_LESS, PIPE_STROKE, PIPE_IMAGE, PIPE_BLUR_FIRST, PIPE_BLUR, PIPE_GLASS,
     PIPE_EDGE, PIPE_UPLOAD_MASK, PIPE_UPLOAD, PIPE_COUNT
 } UiPipeline;
 
@@ -647,6 +648,7 @@ struct UiMetal {
     bool                       frame_offscreen;
     bool                       frame_atlas_reset;
     bool                       frame_saw_color_glyph;
+    bool                       frame_saw_less_ink;
     bool                       immediate_wake_needed;
     uint8_t                    drop_retry_shift;
     uint32_t                   glyph_raster_n;
@@ -2136,24 +2138,36 @@ static bool grow_glyphs(UiMetal *m, InstanceBuffer *b) {
 
 // Preserve painter order across monochrome/color, small/large glyphs and overlays; only adjacent
 // matching texture selectors coalesce. Per-ring selectors survive screenshot replays too.
+// Dark vibrant ink is subtracted (vibrant_ink in the shaders), which takes another blend state.
+#define INK_VIBRANT_SHIFT 30u
+#define GLYPH_VIBRANT     3u
+#define ICON_VIBRANT      1u
+static inline bool dark_ink(const _Float16 premul[4]) { return (float)premul[1] < 0.2f * (float)premul[3]; }
+static inline bool takes_light(const GlyphInst *g, uint32_t vibrant) {
+    return (g->clip_ix >> INK_VIBRANT_SHIFT) == vibrant && dark_ink((const _Float16 *)&g->color);
+}
+
 static void draw_glyphs(
     UiMetal *m,
     id<MTLRenderPipelineState> glyph_pso,
     id<MTLRenderPipelineState> color_glyph_pso,
+    id<MTLRenderPipelineState> less_pso,
     id<MTLRenderCommandEncoder> enc,
     uint32_t ri,
     uint32_t start,
     uint32_t count
 ) {
     const uint16_t *textures = glyph_textures(&m->slots[ri].glyphs);
+    const GlyphInst *glyphs = m->slots[ri].glyphs.items;
     uint32_t end = start + count;
     id<MTLRenderPipelineState> bound_pso = nil;
     while (start < end) {
         uint16_t texture = textures[start];
+        bool less = less_pso && takes_light(&glyphs[start], GLYPH_VIBRANT);
         uint32_t next = start + 1;
-        while (next < end && textures[next] == texture) next++;
+        while (next < end && textures[next] == texture && less == (less_pso && takes_light(&glyphs[next], GLYPH_VIBRANT))) next++;
         bool is_color = (texture & GLYPH_COLOR_BIT) != 0u;
-        id<MTLRenderPipelineState> want_pso = is_color ? color_glyph_pso : glyph_pso;
+        id<MTLRenderPipelineState> want_pso = is_color ? color_glyph_pso : less ? less_pso : glyph_pso;
         id<MTLTexture> tex = glyph_texture(m, texture);
         if (want_pso && tex) {
             if (bound_pso != want_pso) {
@@ -3730,7 +3744,8 @@ static bool shape_runs_to_glyphs(
         // Empty or out-of-range effective clip discards every fragment in clip_coverage.
         if (!(want_clip.rect[2] > 0.0f && want_clip.rect[3] > 0.0f &&
               want_clip.rect[2] < 1e9f && want_clip.rect[3] < 1e9f)) continue;
-        uint32_t pol = (tr->align & UI_RUN_ON_LIGHT) ? 1u : ((tr->align & UI_RUN_ON_DARK) ? 2u : 0u);
+        bool vibrant = (tr->align & UI_RUN_VIBRANT) == UI_RUN_VIBRANT;
+        uint32_t pol = vibrant ? GLYPH_VIBRANT : (tr->align & UI_RUN_ON_LIGHT) ? 1u : ((tr->align & UI_RUN_ON_DARK) ? 2u : 0u);
         uint32_t clip_ix = 0u; // Stamped after emission via resolve_run_clip.
 
         float a = (float)tr->rgba[3] / 255.0f;
@@ -3740,6 +3755,7 @@ static bool shape_runs_to_glyphs(
             (_Float16)(srgb_to_lin(tr->rgba[2]) * a),
             (_Float16)a,
         };
+        if (vibrant && dark_ink(col)) m->frame_saw_less_ink = true;
 
         if (!cur_font || tr->size_milli != cur_size || tr->face != cur_face) {
             if (cur_font) CFRelease(cur_font);
@@ -4789,7 +4805,7 @@ static void shape_icons_to_insts(
         uint32_t dst_h = (uint32_t)fmaxf(1.0f, raw_hf);
         uint16_t pw = (uint16_t)fminf((float)ICON_MAX_PX, fmaxf(8.0f, raw_wf));
         uint16_t ph = (uint16_t)fminf((float)ICON_MAX_PX, fmaxf(8.0f, raw_hf));
-        const AtlasEntry *e = lookup_or_raster_icon(m, base_kind, icon_weight, ir->size_milli, pw, ph, dst_w, dst_h, ptr, len);
+        const AtlasEntry *e = lookup_or_raster_icon(m, base_kind, icon_weight, ir->size_milli & (uint16_t)~UI_ICON_VIBRANT, pw, ph, dst_w, dst_h, ptr, len);
         sync_icon_uv_scale(m, out_insts, *out_count, uv_atlas_size, &inv_atlas);
         if (!e || e->w == 0u || e->h == 0u) continue;
 
@@ -4816,6 +4832,10 @@ static void shape_icons_to_insts(
             inst->color = (blood_f16x4){ 0, 0, 0, 0 };
         }
         inst->clip_ix = clip_ix;
+        if (monochrome_symbol && (ir->size_milli & UI_ICON_VIBRANT)) {
+            inst->clip_ix = (clip_ix & 0xFFFFu) | (ICON_VIBRANT << INK_VIBRANT_SHIFT);
+            if (dark_ink((const _Float16 *)&inst->color)) m->frame_saw_less_ink = true;
+        }
     }
 }
 
@@ -4935,6 +4955,8 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, char *diag, siz
         [PIPE_GLYPH]       = { @"glyph_vs", @"glyph_fs" },
         [PIPE_GLYPH_COLOR] = { @"glyph_vs", @"color_glyph_fs" },
         [PIPE_ICON]        = { @"glyph_vs", @"icon_fs" },
+        [PIPE_GLYPH_LESS]  = { @"glyph_vs", @"glyph_fs" },
+        [PIPE_ICON_LESS]   = { @"glyph_vs", @"icon_fs" },
         [PIPE_STROKE]      = { @"stroke_vs", @"stroke_fs" },
         [PIPE_IMAGE]       = { @"image_vs", @"image_fs" },
         [PIPE_BLUR_FIRST]  = { @"vs_fullscreen", @"fs_blur_first" },
@@ -4968,6 +4990,10 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, char *diag, siz
         color.sourceAlphaBlendFactor = MTLBlendFactorOne;
         color.destinationRGBBlendFactor = dst;
         color.destinationAlphaBlendFactor = dst;
+    }
+    if (pass == PIPE_GLYPH_LESS || pass == PIPE_ICON_LESS) {
+        color.rgbBlendOperation = MTLBlendOperationReverseSubtract;
+        color.destinationRGBBlendFactor = MTLBlendFactorOne;
     }
     NSError *err = nil;
     p->state[pass] = [p->library.device newRenderPipelineStateWithDescriptor:pd error:&err];
@@ -5020,6 +5046,8 @@ static bool frame_pipelines(UiMetal *m, const UiLastFrame *f, UiMetalPipelines *
         [PIPE_GLYPH] = f->has_mono_glyphs,
         [PIPE_GLYPH_COLOR] = f->has_color_glyphs,
         [PIPE_ICON] = f->base_ic_count || f->ov_ic_count,
+        [PIPE_GLYPH_LESS] = f->has_less_ink,
+        [PIPE_ICON_LESS] = f->has_less_ink,
         [PIPE_STROKE] = f->base_s_count || f->ov_s_count,
         [PIPE_IMAGE] = f->base_i_count || f->ov_i_count,
         [PIPE_BLUR_FIRST] = f->glass_n,
@@ -5571,6 +5599,7 @@ uint64_t ui_metal_render(
 static void draw_icons_range(
     UiMetal *m,
     id<MTLRenderPipelineState> icon_pso,
+    id<MTLRenderPipelineState> less_pso,
     id<MTLRenderCommandEncoder> enc,
     uint32_t ri,
     uint32_t start,
@@ -5584,13 +5613,22 @@ static void draw_icons_range(
     [enc setFragmentBytes:u length:sizeof(*u) atIndex:1];
     [enc setFragmentTexture:m->icon_atlas_tex atIndex:0];
     [enc setFragmentBuffer:m->slots[ri].clips.buffer offset:0 atIndex:2];
-    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:count baseInstance:start]; ui_probe_draw();
+    const GlyphInst *icons = m->slots[ri].icons.items;
+    bool bound = false;
+    for (uint32_t end = start + count, next; start < end; start = next) {
+        bool less = less_pso && takes_light(&icons[start], ICON_VIBRANT);
+        for (next = start + 1u; next < end && less == (less_pso && takes_light(&icons[next], ICON_VIBRANT));) next++;
+        if (less != bound) [enc setRenderPipelineState:less ? less_pso : icon_pso];
+        bound = less;
+        [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:next - start baseInstance:start]; ui_probe_draw();
+    }
 }
 
 static void draw_glyphs_range(
     UiMetal *m,
     id<MTLRenderPipelineState> glyph_pso,
     id<MTLRenderPipelineState> color_glyph_pso,
+    id<MTLRenderPipelineState> less_pso,
     id<MTLRenderCommandEncoder> enc,
     uint32_t ri,
     uint32_t start,
@@ -5602,7 +5640,7 @@ static void draw_glyphs_range(
     [enc setVertexBytes:u length:sizeof(*u) atIndex:1];
     [enc setFragmentBytes:u length:sizeof(*u) atIndex:1];
     [enc setFragmentBuffer:m->slots[ri].clips.buffer offset:0 atIndex:2];
-    draw_glyphs(m, glyph_pso, color_glyph_pso, enc, ri, start, count);
+    draw_glyphs(m, glyph_pso, color_glyph_pso, less_pso, enc, ri, start, count);
 }
 
 // Returns the encoder that the next layer goes on with, which is another one after glass, or nil.
@@ -5637,8 +5675,8 @@ static id<MTLRenderCommandEncoder> draw_layer(
         draw_tris(m, psos->state[PIPE_TRI], enc, ri, t_start, t_count, u);
         draw_images(m, psos->state[PIPE_IMAGE], enc, slot->images.buffer, idst, i_start, i_count, slot->clips.buffer, u);
         draw_strokes(m, psos->state[PIPE_STROKE], enc, ri, s_start, s_count, u);
-        draw_icons_range(m, psos->state[PIPE_ICON], enc, ri, ic_start, ic_count, u);
-        draw_glyphs_range(m, psos->state[PIPE_GLYPH], psos->state[PIPE_GLYPH_COLOR], enc, ri, g_start, g_count, u);
+        draw_icons_range(m, psos->state[PIPE_ICON], psos->state[PIPE_ICON_LESS], enc, ri, ic_start, ic_count, u);
+        draw_glyphs_range(m, psos->state[PIPE_GLYPH], psos->state[PIPE_GLYPH_COLOR], psos->state[PIPE_GLYPH_LESS], enc, ri, g_start, g_count, u);
         return enc;
     }
     uint32_t qi = q_start, qe = q_start + q_count;
@@ -5678,10 +5716,10 @@ static id<MTLRenderCommandEncoder> draw_layer(
             }
         }
         if (bands->icons.count[b] > 0u) {
-            draw_icons_range(m, psos->state[PIPE_ICON], enc, ri, bands->icons.start[b], bands->icons.count[b], u);
+            draw_icons_range(m, psos->state[PIPE_ICON], psos->state[PIPE_ICON_LESS], enc, ri, bands->icons.start[b], bands->icons.count[b], u);
         }
         if (bands->glyphs.count[b] > 0u) {
-            draw_glyphs_range(m, psos->state[PIPE_GLYPH], psos->state[PIPE_GLYPH_COLOR], enc, ri, bands->glyphs.start[b], bands->glyphs.count[b], u);
+            draw_glyphs_range(m, psos->state[PIPE_GLYPH], psos->state[PIPE_GLYPH_COLOR], psos->state[PIPE_GLYPH_LESS], enc, ri, bands->glyphs.start[b], bands->glyphs.count[b], u);
         }
     }
     return enc;
@@ -6171,6 +6209,7 @@ uint64_t ui_metal_render_frame(
         m->glyph_stage_short = false;
         m->glyph_budget_short = false;
         m->frame_saw_color_glyph = false;
+        m->frame_saw_less_ink = false;
         m->glyph_raster_n = 0u;
         m->glyph_raster_ns = 0uLL;
         bool can_wake = atomic_load_explicit(&m->has_icon_ready_cb, memory_order_acquire);
@@ -6499,6 +6538,7 @@ uint64_t ui_metal_render_frame(
             .ov_g_count = ov_g_count,
             .has_mono_glyphs = has_mono_glyphs,
             .has_color_glyphs = has_color_glyphs,
+            .has_less_ink = m->frame_saw_less_ink,
             .glass_n = glass_n,
             .caret_ix = caret_ix,
             .caret_quad = caret_quad,

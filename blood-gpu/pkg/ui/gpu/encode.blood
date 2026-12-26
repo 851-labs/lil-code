@@ -1159,6 +1159,12 @@ priv fn emit_icon(spec: ui.IconSpec, at: ui.Rect, clip: ui.Rect, ic_r: [f32; 4],
                 }
             }
             if spec.weight & ui.SYMBOL_LARGE != 0u8 { ir.size_milli |= ui.engine.ICON_LARGE }
+            let vibrant = match spec.tint {
+                .Color { color: c } => c.vibrant
+                .StyleInk => resolve_ink_color(st, state) is .Some(c) && c.vibrant
+                .Native { alpha: _ } => false
+            }
+            if vibrant { ir.size_milli |= ui.engine.ICON_VIBRANT }
             let band = icon_band_for(mut bands, ov, at, clip, ir.rgba[3u64] > 0u8)
             fb.icons.push(apply_icon_clip(ir, clip, ic_r, mut fb).with_band(band))
         }
@@ -1424,7 +1430,8 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
             } else {
                 lin_y(theme_palette(theme).bg)
             }
-            let pol_bit: u8 = if ink_lin < bg_lin { ui.engine.RUN_ON_LIGHT } else { ui.engine.RUN_ON_DARK }
+            let vibrant = resolve_ink_color(shown.style[i], state) is .Some(c) && c.vibrant
+            let pol_bit: u8 = if vibrant { ui.engine.RUN_VIBRANT } else if ink_lin < bg_lin { ui.engine.RUN_ON_LIGHT } else { ui.engine.RUN_ON_DARK }
             // RUN_TRIM_CAP is single-line non-field text only: multiline editors keep wrapping, and
             // single-line fields keep advance-width centering so caret/selection/IME stay aligned.
             let trim_bit: u8 = if !has_field && !is_ml_field && !was_field && shown.style[i].text_trim is ui.TextTrim.Cap { ui.engine.RUN_TRIM_CAP } else { 0u8 }

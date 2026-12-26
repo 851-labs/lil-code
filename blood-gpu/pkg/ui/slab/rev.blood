@@ -298,7 +298,8 @@ impl ui.Stamp for ui.Color {
         let h = ui.stamp_mix(STAMP_COLOR, v.r.to_bits().to_u64())
         let h = ui.stamp_mix(h, v.g.to_bits().to_u64())
         let h = ui.stamp_mix(h, v.b.to_bits().to_u64())
-        ui.stamp_mix(h, v.a.to_bits().to_u64())
+        let h = ui.stamp_mix(h, v.a.to_bits().to_u64())
+        ui.stamp_mix(h, if v.vibrant { 1u64 } else { 0u64 })
     }
 }
 
