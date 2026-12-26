@@ -4,7 +4,7 @@ namespace kit.table
 priv const W: f32 = 400.0
 priv const H: f32 = 200.0
 
-priv fn columns() -> Vec<Column> {
+fn columns() -> Vec<Column> {
     [
         Column { grows: true, edits: true, ..Column.new("name", "Name", 100.0) }
         Column { align: .End, edits: true, ..Column.new("size", "Size", 80.0) }, Column.new("kind", "Kind", 60.0)
@@ -41,8 +41,8 @@ test "a dragged column lands once its edge has passed the middle of another" {
     assert landing(p, 2, 290.0, 350.0) == .Some((1, 260.0)) && landing(p, 2, 100.0, 160.0) == .Some((0, 0.0))
 }
 
-priv enum PageMsg { Table(Msg), Carry(kit.reorder.CarryMsg) }
-priv struct Page {
+enum PageMsg { Table(Msg), Carry(kit.reorder.CarryMsg) }
+struct Page {
     table: State
     carry: kit.reorder.Carry = kit.reorder.Carry.new()
     said: Vec<str> = []
@@ -75,7 +75,9 @@ impl ui.App<PageMsg> for Page {
                     .Some(.Arranged { moved }) => if moved { let _ = s.carry.take() }
                     .Some(.Sorted(o)) => s.said.push("sort ${o.by} ${if o.down { "down" } else { "up" }}")
                     .Some(.Opened(id)) => s.said.push("open $id")
-                    .Some(.Edited { row, column, text }) => s.said.push("$column of $row is $text")
+                    .Some(.Edited(all)) => s.said.push(std.text.join([
+                        "${e.column} of ${e.row} is ${e.text}" for e in all
+                    ], ", "))
                     .Some(.HeadMenu(at)) => s.said.push("menu ${at ?? "none"}")
                     _ => {}
                 }
@@ -87,7 +89,7 @@ fn Page.hear(mut s: Page, move m: Msg, mut c: ui.Cmds<PageMsg>) -> Option<Out> {
     let ids: Vec<str> = [i.clone() for i in s.table.ids()]
     s.table.on(move m, mut c, { r, k => words(ids, r, k) })
 }
-priv fn page(move all: Vec<Column>, move o: Options, rows: u64) -> kit.testing.Desk<Page, PageMsg> {
+fn page(move all: Vec<Column>, move o: Options, rows: u64) -> kit.testing.Desk<Page, PageMsg> {
     let t = State.new("Files", move all, move o)
     t.show(["$i" for i in 0..rows])
     kit.testing.Desk.open(W, H, Page { table: move t })

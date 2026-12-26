@@ -77,6 +77,8 @@ pub enum Act {
     Menu { row: Option<u64>, how: How }
     Key { key: ui.KeyIn, mods: ui.Mods }
     Type(str)
+    /// Only for `Space.cells`, whose owner takes it.
+    Paste(str)
 }
 
 pub enum Event {
@@ -240,6 +242,7 @@ pub fn Rows.on<M>(
         }
         .Key { key, mods } => return r.key(key, mods, now, about, starts)
         .Type(text) => return r.type_ahead(text, now, about, starts)
+        .Paste(_) => {}
     }
     .None
 }

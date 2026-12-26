@@ -1,0 +1,71 @@
+/// Blocks of cells, and the clipboard. The clipboard of a page in a test is the page's own, never the Mac's.
+namespace kit.table
+
+test "cells go out and come back as lines with tabs, and quotes keep what would break them" {
+    let cells = ["a", "", "two\nlines", "say \"hi\"", "tab\there", "é"]
+    let b = Block.between(1, 2, 0, 0)
+    let text = b.write(9, { r, c => cells[r * 3 + c].clone() })
+    assert text == "a\t\t\"two\nlines\"\n\"say \"\"hi\"\"\"\t\"tab\there\"\té"
+    assert read_cells(text) == [["a", "", "two\nlines"], ["say \"hi\"", "tab\there", "é"]]
+    // Other apps end lines in their own ways, and the last one too.
+    assert read_cells("1\t2\r\n3\t\r\n") == [["1", "2"], ["3", ""]] && read_cells("") == [[""]]
+    assert read_cells("\"a\" b\t\"open") == [["\"a\" b", "\"open"]]
+}
+
+priv const CMD: ui.Mods = ui.Mods { cmd: true }
+priv const SHIFT: ui.Mods = ui.Mods { shift: true }
+
+test "Tab goes from cell to cell and row to row, keeps what was typed, and leaves at the ends" {
+    let d = page(columns(), Options { picks: .Cells }, 2)
+    d.click_at(300.0, HEAD + 10.0)
+    d.key(.Tab)
+    d.key(.Tab)
+    assert d.page.table.cell() == .Some(("1", "name"))
+    d.kind("New")
+    d.key(.Tab)
+    assert d.page.said == ["name of 1 is New"] && d.page.table.cell() == .Some(("1", "size"))
+    d.key(.Tab, SHIFT)
+    d.key(.Tab, SHIFT)
+    assert d.page.table.cell() == .Some(("0", "kind"))
+    d.key(.Tab, SHIFT)
+    d.key(.Tab, SHIFT)
+    assert d.page.table.cell() == .Some(("0", "name")) && d.scene.focused() == d.page.table.focus_id()
+    d.key(.Tab, SHIFT)
+    assert d.scene.focused() != d.page.table.focus_id()
+}
+
+test "Shift and the pointer choose a block, which is copied, cleared, and pasted elsewhere" {
+    let d = page(columns(), Options { picks: .Cells }, 5)
+    d.click_at(100.0, HEAD + 10.0)
+    d.key(.Right, SHIFT)
+    d.key(.Down, SHIFT)
+    d.key(.Char { ch: 'c' }, CMD)
+    assert d.scene.clipboard == "File 0\t0\nFile 1\t10"
+    d.key(.Down)
+    d.key(.Char { ch: 'v' }, CMD)
+    assert d.page.said == ["size of 2 is File 0, size of 3 is File 1"]
+    // The same with the pointer, from the bottom up.
+    d.send(.Move { x: 300.0, y: HEAD + 60.0 })
+    d.send(.Down { x: 300.0, y: HEAD + 60.0 })
+    d.send(.Move { x: 200.0, y: HEAD + 40.0 })
+    d.send(.Move { x: 100.0, y: HEAD + 34.0 })
+    d.send(.Up { x: 100.0, y: HEAD + 34.0 })
+    d.key(.Char { ch: 'x' }, CMD)
+    assert d.scene.clipboard == "File 1\t10\nFile 2\t20"
+    assert d.page.said[1] == "name of 1 is , size of 1 is , name of 2 is , size of 2 is "
+    // One cell goes into all that are chosen.
+    d.scene.clipboard = "7"
+    d.key(.Char { ch: 'v' }, CMD)
+    assert d.page.said[2] == "name of 1 is 7, size of 1 is 7, name of 2 is 7, size of 2 is 7"
+    d.key(.Right)
+    d.key(.Backspace)
+    assert d.page.said[3] == "size of 1 is "
+}
+
+test "a whole long grid is copied, not only the rows the system was told of" {
+    let d = page(columns(), Options { picks: .Cells }, 300)
+    d.click_at(100.0, HEAD + 10.0)
+    d.key(.Char { ch: 'a' }, CMD)
+    d.key(.Char { ch: 'c' }, CMD)
+    assert d.scene.clipboard.starts_with("File 0\t0\tText\n") && d.scene.clipboard.ends_with("File 299\t2990\tText")
+}

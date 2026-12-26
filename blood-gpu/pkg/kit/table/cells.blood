@@ -1,0 +1,191 @@
+/// The keyboard, the pointer and the clipboard in a grid, where one cell or a block of them is chosen.
+namespace kit.table
+
+/// So many rows of a block are told to the system in every frame. More are only put together when they are copied.
+priv const TOLD: u64 = 50
+
+fn State.edits_here(s: State) -> bool { s.here() is .Some(at) && s.columns.all[at].edits }
+
+/// The cells that are chosen. `places` are the columns that show.
+fn State.block(s: State, places: [Place]) -> Option<Block> {
+    let row = s.rows.picks.at()?
+    let column = places.find_index({ q => q.at == s.cell })?
+    let other = s.corner ?? Corner { row, column: s.cell }
+    let far = places.find_index({ q => q.at == other.column })?
+    .Some(Block.between(row, column, other.row, far))
+}
+/// What the rows have to know of the grid.
+fn State.told(s: State, places: [Place], text: |u64, u64| -> str) -> kit.list.Cells {
+    let .Some(b) = s.block(places) else { return kit.list.Cells { chosen: "", before: false, after: false } }
+    kit.list.Cells {
+        chosen: b.write(TOLD, { r, c => text(r, places[c].at) }), before: s.beside(true) is .Some(_)
+        after: s.beside(false) is .Some(_)
+    }
+}
+/// The cell that Tab goes to. After the last one of a row comes the first of the next.
+priv fn State.beside(s: State, back: bool) -> Option<Corner> {
+    let places = s.columns.places(s.w)
+    let row = s.rows.picks.at()?
+    let i = places.find_index({ q => q.at == s.cell })?
+    if back {
+        if i > 0 { return .Some(Corner { row, column: places[i - 1].at }) }
+        return if row > 0 { .Some(Corner { row: row - 1, column: places[places.len() - 1].at }) } else { .None }
+    }
+    if i + 1 < places.len() { return .Some(Corner { row, column: places[i + 1].at }) }
+    if row + 1 < s.ids.len() { .Some(Corner { row: row + 1, column: places[0].at }) } else { .None }
+}
+fn State.tab(mut s: State, back: bool, now: u64) -> Option<Out> {
+    let to = s.beside(back)?
+    s.corner = .None
+    s.go(to, now)
+    .Some(.Chose)
+}
+/// Moves the keyboard to a cell and scrolls it into sight.
+priv fn State.go(mut s: State, to: Corner, now: u64) {
+    if s.rows.picks.at() != .Some(to.row) {
+        s.rows.picks.only(to.row)
+        s.rows.reveal(to.row, now)
+    }
+    s.cell = to.column
+    for q in s.columns.places(s.w) { if q.at == to.column { s.slide.reveal(q.x, q.end(), now) } }
+}
+
+fn State.on_cells<M>(
+    mut s: State, move act: kit.list.Act, mut cmds: ui.Cmds<M>, text: |u64, u64| -> str,
+) -> Option<Out> from {} {
+    let now = cmds.now()
+    let places = s.columns.places(s.w)
+    let was: Option<Corner> = if s.rows.picks.at() is .Some(row) && s.here() is .Some(column) {
+        .Some(Corner { row, column })
+    } else { .None }
+    // Shift leaves the other corner where it is, or puts it where the keyboard was.
+    let stretches = false
+    match act {
+        .Press { row, inside, mods, .. } => {
+            let moved = place_at(places, inside + s.slide.at(now))
+            stretches = mods.shift
+            if moved is .Some(i) { s.cell = places[i].at }
+        }
+        .Pull { x, row, list, .. } => {
+            let _ = s.on_rows(move act, mut cmds, text)
+            let .Some(from) = was else { return .None }
+            let .Some(over) = s.rows.under(list, now) else { return .None }
+            let .Some(i) = place_at(places, x - row.x + s.slide.at(now)) else { return .None }
+            let to = Corner { row: over, column: places[i].at }
+            if to == from { return .None }
+            s.corner = .Some(s.corner ?? from)
+            s.go(to, now)
+            return .Some(.Chose)
+        }
+        .Menu { row: .Some(row), .. } => {
+            // The menu is for the whole block when it comes up over it.
+            if s.block(places) is .Some(b) && row >= b.top && row < b.bottom {
+                return .Some(.Menu(.Some(s.ids[row].clone())))
+            }
+        }
+        .Take(_) => {}
+        .Type(letters) => {
+            if was is .Some(at) { s.type_in(at.row, letters, mut cmds) }
+            return .None
+        }
+        .Paste(words) => return s.paste(words, places)
+        .Key { key, mods } => {
+            stretches = mods.shift
+            match key {
+                .Tab => return s.tab(mods.shift, now)
+                .Left | .Right => {
+                    let i = places.find_index({ q => q.at == s.cell })?
+                    let to = if key is .Right { i + 1 } else if i > 0 { i - 1 } else { places.len() }
+                    if to >= places.len() { return .None }
+                    s.corner = if mods.shift { .Some(s.corner ?? was?) } else { .None }
+                    s.go(Corner { row: was?.row, column: places[to].at }, now)
+                    return .Some(.Chose)
+                }
+                .Enter | .F { .. } => if was is .Some(at) && s.edits_here() {
+                    s.begin_edit(at.row, text(at.row, at.column), .All, mut cmds)
+                    return .None
+                }
+                .Backspace | .Delete => return s.clear(places)
+                .Char { ch } => return s.chord(ch, places, mut cmds, text)
+                _ => {}
+            }
+        }
+        _ => return s.on_rows(move act, mut cmds, text)
+    }
+    let before = s.corner
+    let out = s.on_rows(move act, mut cmds, text)
+    // What changed nothing in the rows, such as a menu, may still have gone to another cell.
+    let here: Option<Corner> = if s.rows.picks.at() is .Some(row) {
+        .Some(Corner { row, column: s.cell })
+    } else { .None }
+    s.corner = if stretches {
+        if before is .Some(_) { before } else { was }
+    } else if here == was && out is .None { before } else { .None }
+    if out is .None && (here != was || s.corner != before) { return .Some(.Chose) }
+    move out
+}
+
+/// Letters replace what is in the cell.
+priv fn State.type_in<M>(mut s: State, row: u64, letters: str, mut cmds: ui.Cmds<M>) {
+    // The field for the letters before may not have the keyboard yet.
+    if s.edit is .Some(e) && !e.seen {
+        let field = e.field.clone()
+        field.set("${field.value}$letters")
+        field.select(field.value.len(), field.value.len())
+        s.edit = .Some(Edit { row: e.row.clone(), at: e.at, field: move field })
+        return
+    }
+    s.begin_edit(row, letters, .End, mut cmds)
+}
+priv fn State.chord<M>(
+    mut s: State, ch: u32, places: [Place], mut cmds: ui.Cmds<M>, text: |u64, u64| -> str,
+) -> Option<Out> from {} {
+    if ch == 'a' {
+        if s.ids.is_empty() || places.is_empty() { return .None }
+        // The keyboard stays at the top, so that nothing scrolls away.
+        s.rows.picks.only(0)
+        s.cell = places[0].at
+        s.corner = .Some(Corner { row: s.ids.len() - 1, column: places[places.len() - 1].at })
+        return .Some(.Chose)
+    }
+    let b = s.block(places)?
+    // The system copied the rows it was told of.
+    if b.bottom - b.top > TOLD { cmds.copy_text(b.write(b.bottom, { r, c => text(r, places[c].at) })) }
+    if ch == 'x' { s.clear(places) } else { .None }
+}
+priv fn State.clear(s: State, places: [Place]) -> Option<Out> { s.write(s.block(places)?, places, { _, _ => "" }) }
+
+/// Puts cells in from the top left of what is chosen. One alone goes into every cell that is chosen.
+priv fn State.paste(mut s: State, words: str, places: [Place]) -> Option<Out> {
+    let b = s.block(places)?
+    let lines = read_cells(words)
+    if lines.len() == 1 && lines[0].len() == 1 {
+        let only = lines[0][0].clone()
+        return s.write(b, places, { _, _ => only.clone() })
+    }
+    let wide: u64 = 1
+    for line in lines { wide = std.num.max(wide, line.len()) }
+    let to = Block {
+        top: b.top, left: b.left, bottom: std.num.min(b.top + lines.len(), s.ids.len())
+        right: std.num.min(b.left + wide, places.len())
+    }
+    s.rows.picks.only(to.top)
+    s.cell = places[to.left].at
+    s.corner = .Some(Corner { row: to.bottom - 1, column: places[to.right - 1].at })
+    s.write(to, places, { r, c =>
+        let line: view Vec<str> = lines[r]
+        if c < line.len() { line[c].clone() } else { "" }
+    })
+}
+/// The changes that give the cells of a block other words, by their place in it. What can't be edited stays.
+priv fn State.write(s: State, b: Block, places: [Place], words: |u64, u64| -> str) -> Option<Out> {
+    let all: Vec<Change> = []
+    for r in b.top..b.bottom {
+        for c in b.left..b.right {
+            let col: view Column = s.columns.all[places[c].at]
+            if !col.edits { continue }
+            all.push(Change { row: s.ids[r].clone(), column: col.id.clone(), text: words(r - b.top, c - b.left) })
+        }
+    }
+    if all.is_empty() { .None } else { .Some(.Edited(move all)) }
+}

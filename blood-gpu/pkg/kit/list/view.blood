@@ -13,6 +13,17 @@ pub struct Space {
     pub keys: bool = false
     /// There is more to see at the sides, so fingers that go sideways are for the owner.
     pub wide: bool = false
+    /// The owner has a grid of cells in the rows. See `Cells`.
+    pub cells: Option<Cells> = .None
+}
+/// What a grid of cells takes: Tab, Command-A, Backspace, and the clipboard, which come as `Act.Key` and
+/// `Act.Paste`.
+pub struct Cells {
+    /// What Command-C copies, and Command-X.
+    pub chosen: str
+    /// There is a cell before and one after this one. At the ends Tab leaves the grid.
+    pub before: bool
+    pub after: bool
 }
 
 /// A row as it is drawn.
@@ -134,6 +145,7 @@ pub fn Rows.close<M>(
     v.end(move list)
     v.describe_name(at.name)
     v.on_input { move e => with_send(r.reply(move e, at, now), send) }
+    if at.cells is .Some(c) { v.text_input(ui.Rect.zero(), 0, 0, c.chosen, 0) }
     v.always_tab()
     if r.held.knob(ui.Rect.new(0.0, 0.0, at.w, at.h), r.held.all, offset, now, v.scrollers_take_room) is .Some(k) {
         r.held.draw_knob(mut v, k, p, |m: kit.scroll.HeldMsg| -> M { send(.Roll(m)) })
@@ -269,11 +281,13 @@ priv fn Rows.reply(r: Rows, move e: ui.InputEvent, at: Space, now: u64) -> ui.Re
             }
             if r.takes(key, e.mods, at) { .Send(.Key { key, mods: e.mods }) } else { .Pass }
         }
+        .Paste { text } => if at.cells is .Some(_) { .Send(.Paste(move text)) } else { .Pass }
         .Text { text } => if text.is_empty() { .Pass } else { .Send(.Type(move text)) }
         _ => .Pass
     }
 }
 priv fn Rows.takes(r: Rows, key: ui.KeyIn, mods: ui.Mods, at: Space) -> bool {
+    if at.cells is .Some(c) && c.takes(key, mods) { return true }
     let sides = at.keys && key is .Left | .Right
     if mods.ctrl || mods.opt && !sides { return false }
     match key {
@@ -284,6 +298,16 @@ priv fn Rows.takes(r: Rows, key: ui.KeyIn, mods: ui.Mods, at: Space) -> bool {
         .Backspace => at.keys && mods.cmd
         .Escape => r.grab is .Some(_)
         .Char { ch } => ch == SELECT_ALL && mods.cmd && r.picks.many
+        _ => false
+    }
+}
+
+priv fn Cells.takes(c: Cells, key: ui.KeyIn, mods: ui.Mods) -> bool {
+    if mods.ctrl || mods.opt { return false }
+    match key {
+        .Tab => !mods.cmd && if mods.shift { c.before } else { c.after }
+        .Backspace | .Delete => !mods.cmd
+        .Char { ch } => mods.cmd && !mods.shift && (ch == 'a' || ch == 'c' || ch == 'x')
         _ => false
     }
 }

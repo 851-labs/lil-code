@@ -176,11 +176,11 @@ priv fn State.sort(mut s: State, o: kit.table.Sort) {
 }
 priv fn State.heed_grid(mut s: State, move out: kit.table.Out, mut cmds: ui.Cmds<Msg>) {
     match move out {
-        .Edited { row, column, text } => {
-            let .Some(i) = s.beds.find_index({ b => b.id == row }) else { return }
-            match column {
-                "bed" => s.beds[i].name = move text, "plant" => s.beds[i].cells[0] = move text
-                _ => s.beds[i].cells[1] = move text
+        .Edited(all) => for e in all {
+            let .Some(i) = s.beds.find_index({ b => b.id == e.row }) else { continue }
+            match e.column {
+                "bed" => s.beds[i].name = e.text.clone(), "plant" => s.beds[i].cells[0] = e.text.clone()
+                _ => s.beds[i].cells[1] = e.text.clone()
             }
         }
         .Sorted(o) => {

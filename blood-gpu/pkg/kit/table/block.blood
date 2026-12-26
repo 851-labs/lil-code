@@ -1,0 +1,88 @@
+/// A block of cells in a grid, and how cells go to other apps and come back: as lines with a tab between the
+/// cells, which every spreadsheet reads and writes.
+namespace kit.table
+
+/// Rows from `top` up to `bottom`, and columns from `left` up to `right`, without the ends. The columns count
+/// from the left among those that show.
+@derive(Copy, Eq) struct Block { top: u64, bottom: u64, left: u64, right: u64 }
+
+/// The block between two cells, whichever comes first.
+fn Block.between(row: u64, column: u64, other_row: u64, other_column: u64) -> Block {
+    Block {
+        top: std.num.min(row, other_row), bottom: std.num.max(row, other_row) + 1
+        left: std.num.min(column, other_column), right: std.num.max(column, other_column) + 1
+    }
+}
+fn Block.has(b: Block, row: u64, column: u64) -> bool {
+    row >= b.top && row < b.bottom && column >= b.left && column < b.right
+}
+fn Block.count(b: Block) -> u64 { (b.bottom - b.top) * (b.right - b.left) }
+
+/// The cells of at most `rows` rows as text. `words` gives those of a cell by its row and its place in the block.
+fn Block.write(b: Block, rows: u64, words: |u64, u64| -> str) -> str {
+    let out = ""
+    for row in b.top..std.num.min(b.bottom, b.top + rows) {
+        if row > b.top { out.push("\n") }
+        for column in b.left..b.right {
+            if column > b.left { out.push("\t") }
+            put_cell(mut out, words(row, column))
+        }
+    }
+    out
+}
+/// A cell that has a tab, a line's end or a quote in it goes in quotes.
+priv fn put_cell(mut out: str, words: str) {
+    if !words.contains("\t") && !words.contains("\n") && !words.contains("\"") {
+        out.push(words)
+        return
+    }
+    out.push("\"")
+    out.push(words.replace("\"", "\"\""))
+    out.push("\"")
+}
+
+/// The cells in a text, line by line. The end of the last line doesn't start another.
+fn read_cells(text: str) -> Vec<Vec<str>> {
+    let lines: Vec<Vec<str>> = []
+    let line: Vec<str> = []
+    let n = text.len()
+    let i: u64 = 0
+    while true {
+        let (words, end) = read_cell(text, i)
+        line.push(move words)
+        if end < n && text.byte(end) == '\t' {
+            i = end + 1
+            continue
+        }
+        lines.push(std.mem.replace(mut line, []))
+        i = end + if end + 1 < n && text.byte(end) == '\r' && text.byte(end + 1) == '\n' { 2 } else { 1 }
+        if i >= n { break }
+    }
+    lines
+}
+/// The cell that starts at `from`, and where it ends.
+priv fn read_cell(text: str, from: u64) -> (str, u64) {
+    let n = text.len()
+    if from < n && text.byte(from) == '"' && quoted(text, from) is .Some(found) { return found }
+    let end = from
+    while end < n && !ends_cell(text.byte(end)) { end += 1 }
+    (text[from..end].clone(), end)
+}
+/// The same for one in quotes, if they close where the cell ends. Otherwise they are part of the words.
+priv fn quoted(text: str, from: u64) -> Option<(str, u64)> {
+    let n = text.len()
+    let i = from + 1
+    while i < n {
+        if text.byte(i) != '"' {
+            i += 1
+        } else if i + 1 < n && text.byte(i + 1) == '"' {
+            i += 2
+        } else {
+            if i + 1 < n && !ends_cell(text.byte(i + 1)) { return .None }
+            let inside: str = text[from + 1..i].clone()
+            return .Some((inside.replace("\"\"", "\""), i + 1))
+        }
+    }
+    .None
+}
+priv fn ends_cell(b: u8) -> bool { b == '\t' || b == '\n' || b == '\r' }
