@@ -21,8 +21,12 @@ test "a private file is replaced whole, and one that others could reach isn’t 
 
         std.sys.Fs.symlink("$dir/note", "$dir/link")?
         assert is_refused("$dir/link", 100)
-        restrict("0644", "$dir/note")?
-        assert is_refused("$dir/note", 100)
+        for mode in ["0640", "0620", "0610", "0604", "0602", "0601"] {
+            restrict(mode, "$dir/note")?
+            assert is_refused("$dir/note", 100)
+        }
+        restrict("0600", "$dir/note")?
+        assert !is_refused("$dir/note", 100)
     }
 }
 
@@ -34,8 +38,13 @@ test "a folder where others can write is no place for private files" {
         own_folder("$root/shared/deep")?
         std.sys.Fs.symlink("$root/shared", "$root/link")?
         assert (try write("$root/link", "note", "text")) is .Err(_)
-        restrict("0777", "$root/shared")?
-        assert (try write("$root/shared", "note", "text")) is .Err(_)
+        for mode in ["0720", "0702"] {
+            restrict(mode, "$root/shared")?
+            assert (try write("$root/shared", "note", "text")) is .Err(_)
+        }
+        // Others may look, since each file is closed to them by itself.
+        restrict("0755", "$root/shared")?
+        write("$root/shared", "note", "text")?
     }
 }
 
