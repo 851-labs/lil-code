@@ -29,7 +29,7 @@ pub struct Tools {
     pub calm: bool = false
 
     hud: bool = false
-    log: kit.FrameLog = kit.FrameLog {}
+    log: replay.hud.FrameLog = replay.hud.FrameLog {}
     hud_drawn: u64 = 0
     hud_seq: u64 = 0
 
@@ -71,7 +71,7 @@ pub fn Tools.toggle_hud(mut k: Tools) {
     k.hud = !k.hud
     k.hud_drawn = 0
     k.hud_seq = 0
-    if k.bench.len == 0 { k.log = kit.FrameLog {} }
+    if k.bench.len == 0 { k.log = replay.hud.FrameLog {} }
 }
 
 /// Checks the steps and runs them from the next turn on. Gives what is wrong with them, or an empty text.
@@ -127,7 +127,7 @@ pub fn Tools.frame<Msg: std.Clone>(k: Tools, move toggle: Msg, mut v: ui.View<Ms
     v.key(.Char { ch: 'p' }, ui.Mods { cmd: true, ctrl: true }, move toggle)
     v.stack("window", ui.Box { h: .Fill }) { mut v =>
         content(mut v)
-        if k.hud { kit.hud(k.log, mut v) }
+        if k.hud { replay.hud.panel(k.log, mut v) }
     }
 }
 
@@ -298,7 +298,7 @@ pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Tu
     if t.seq != 0 || t.moving || w.wants_frame_now() || k.other is .Some(o) && o.moving { k.last_busy = now }
     if k.log.cap == 0 && k.log.samples.is_empty() {
         k.log.refresh_ms = 1000.0 / ui.ProbeHost.refresh_hz(sh.host_handle()).to_f64()
-        if k.bench.len == 0 { k.log.cap = kit.HUD_FRAMES }
+        if k.bench.len == 0 { k.log.cap = replay.hud.HUD_FRAMES }
     }
     k.log.turn(t)
     drain(mut k)

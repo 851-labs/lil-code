@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory() as folder:
     for command in [["check"], release, dev, image]:
         blood(folder, *command)
     report("Build, nothing changed", [blood(folder, *release) for _ in range(runs)])
-    for file in ["apps/miso-ui/sections/motion.blood", "pkg/kit/hud.blood"]:
+    for file in ["apps/miso-ui/sections/motion.blood", "pkg/kit/motion.blood"]:
         name = file.split("/")[1]
         for number, (what, command) in enumerate([("check", ["check"]), ("build", release), ("dev build", dev), ("hot image", image)]):
             times = []

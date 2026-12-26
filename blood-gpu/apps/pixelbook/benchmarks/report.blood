@@ -80,8 +80,8 @@ fn Outcome.record(mut o: Outcome, key: str, samples: Vec<f64>) {
     o.set("${key}Count", n.to_f64())
     o.set("${key}Max", s[n - 1])
     o.set("${key}Median", median(s) ?? 0.0)
-    if n >= 100 { o.set("${key}P95", kit.percentile(s, 950)) }
-    if n >= 1000 { o.set("${key}P99", kit.percentile(s, 990)) }
+    if n >= 100 { o.set("${key}P95", replay.hud.percentile(s, 950)) }
+    if n >= 1000 { o.set("${key}P99", replay.hud.percentile(s, 990)) }
 }
 
 /// Reads a movement. Only a frame that the display confirmed, that came after the last one and that shows

@@ -20,7 +20,7 @@ priv fn spread(name: str, values: Vec<f64>) -> str {
     let mean = if values.is_empty() { 0.0 } else { sum / values.len().to_f64() }
     let line = "\"$name\": {\"mean\": ${num(mean)}"
     for (key, per_mille) in [("p50", 500u64), ("p95", 950), ("p99", 990), ("max", 1000)] {
-        line.push(", \"$key\": ${num(kit.percentile(values, per_mille))}")
+        line.push(", \"$key\": ${num(replay.hud.percentile(values, per_mille))}")
     }
     line.push("}")
     line
@@ -29,7 +29,7 @@ priv fn spread(name: str, values: Vec<f64>) -> str {
 /// Everything in milliseconds. A gap counts as over a limit when it is over by more than 1 ms, so that
 /// frames right on time at 120 or 60 Hz don't count.
 /// macOS gives no display time for a window that others cover. Such frames are timed when they are submitted.
-pub fn json(page: str, log: kit.FrameLog, refresh_hz: u64, ran_ns: u64, cut_short: bool, idle: Idle) -> str {
+pub fn json(page: str, log: replay.hud.FrameLog, refresh_hz: u64, ran_ns: u64, cut_short: bool, idle: Idle) -> str {
     let input: Vec<f64> = []
     let draw: Vec<f64> = []
     let layout: Vec<f64> = []
