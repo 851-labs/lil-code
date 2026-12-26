@@ -1,4 +1,4 @@
-/// Quick Look and the clipboard of macOS.
+/// Quick Look, the clipboard and the share sheet of macOS.
 Package {
     name: "live.outside"
     deps: [Dep { name: "core" }, Dep { name: "model.outside" }]
@@ -6,7 +6,7 @@ Package {
     ffi: Ffi {
         symbols: ["outside_*"]
         macos: Link {
-            c_sources: ["quick_look.m", "clipboard.m"]
+            c_sources: ["quick_look.m", "clipboard.m", "sharing.m"]
             c_flags: ["-std=c23", "-fobjc-arc"]
             frameworks: ["AppKit", "Quartz"]
         }

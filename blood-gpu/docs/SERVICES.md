@@ -50,6 +50,7 @@ A service of a list gives the whole state once, and then typed changes. The conn
 | `model.outside.QuickLook` | show files, other files, close | an arrow pressed there, the file it went to, its end |
 | `model.outside.Clipboard` | copy files, find out whether there are some to paste, and which | |
 | `model.outside.Drags` | lift files off a window | how each drag ended |
+| `model.outside.Sharing` | offer the ways to share files | whether one was chosen |
 | `file_pictures.Service` | where pictures of files come from | the source, which every picture names when it is drawn |
 | `model.server.Service` | review, update or stop a server, answer its request | the report, or why not and the report |
 | `model.sidebar.Service` | pin, rename, order and archive conversations, make sections | the lists whenever they change, and whether an edit was taken |

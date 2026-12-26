@@ -1,0 +1,27 @@
+/// The share sheet of macOS, for the thread that has the windows. The app's loop wakes up when there is news.
+namespace live.outside
+
+pub extern service Sheet {
+    /// Notes a file for `offer`.
+    fn add(path: [u8]) = "outside_share_add"
+    /// Offers the files noted, beside a place in the window with the keyboard, and gives the ticket.
+    fn offer(x: f32, y: f32, w: f32, h: f32) -> u64 = "outside_share_offer"
+    /// Takes the oldest end: its ticket times 2, and 1 more if a way was chosen. 0 if there is none.
+    fn next() -> u64 = "outside_share_next"
+}
+
+pub layer Sharing: model.outside.Sharing needs { Sheet } {
+    fn offer(files: Vec<str>, from: model.outside.Frame) -> core.Ticket {
+        for f in files { Sheet.add(std.bytes.of_str(f).view_of()) }
+        core.Ticket.new(Sheet.offer(from.x, from.y, from.w, from.h))
+    }
+    fn take() -> Vec<model.outside.Offered> {
+        let all: Vec<model.outside.Offered> = []
+        loop {
+            let news = Sheet.next()
+            if news == 0 { return all }
+            let end: model.outside.OfferEnd = if news & 1 == 1 { .Chosen } else { .Dismissed }
+            all.push(model.outside.Offered { ticket: core.Ticket.new(news >> 1), end })
+        }
+    }
+}

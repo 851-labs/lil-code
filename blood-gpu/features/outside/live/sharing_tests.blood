@@ -1,0 +1,8 @@
+/// Without a window with the keyboard nobody sees a sheet, and each offer ends at once.
+namespace live.outside.sharing_tests
+
+test "the share sheet of the Mac keeps the contract" {
+    if std.os.target_os() != 1u8 { return }
+    let wrong = provide { live.outside.Sheet, live.outside.Sharing } { model.outside.samples.sharing_story() { => () } }
+    assert wrong == []
+}

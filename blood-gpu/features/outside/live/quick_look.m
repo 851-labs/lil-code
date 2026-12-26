@@ -2,6 +2,7 @@
 #import <AppKit/AppKit.h>
 #import <Quartz/Quartz.h>
 #include <stdint.h>
+#include "wake.h"
 
 enum { NEWS_TURNED = 1, NEWS_PRESSED = 2, NEWS_ENDED = 3 };
 
@@ -32,9 +33,7 @@ static OutsidePreviewer *previewer;
 static void tell(uint64_t what, uint64_t number) {
     if (!news) news = [NSMutableArray array];
     [news addObject:@[ @(previewer.ticket), @(what), @(number) ]];
-    // The app's loop may be asleep.
-    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0
-        windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+    outside_wake();
 }
 
 static QLPreviewPanel *panel_if_any(void) {
