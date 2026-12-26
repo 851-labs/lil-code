@@ -352,7 +352,7 @@ fn State.shape(mut s: State, frame: Frame) {
     s.lay_out()
     // The line at the top stays there.
     let row_now = s.rows.first(line) + std.num.min(within, s.rows.of_line(line) - 1)
-    if row > 0 { s.held.put(row_now.to_f32() * LINE + PAD_Y) }
+    if row > 0 { s.held.put(row_now.to_f32() * s.line() + PAD_Y) }
     s.read()
 }
 /// How far a press past an edge scrolls each time: more the farther it is.
@@ -368,7 +368,7 @@ priv fn State.pull_on(s: State, mut cmds: ui.Cmds<Msg>) {
 /// The place nearest a point of the box, by columns.
 priv fn State.near(s: State, x: f32, y: f32, now: u64) -> Point {
     let y = std.num.clamp(y, 0.0, s.frame.h - 1.0) + s.held.at(now) - PAD_Y
-    let row = std.num.min((std.num.max(y, 0.0) / LINE).to_u64(), s.rows.total - 1)
+    let row = std.num.min((std.num.max(y, 0.0) / s.line()).to_u64(), s.rows.total - 1)
     let x = std.num.clamp(x, s.gutter(), s.frame.w) - s.gutter() + s.slide.at(now)
     s.on_row(row, (std.num.max(x, 0.0) / s.frame.letter + 0.5).to_u64())
 }

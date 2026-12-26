@@ -8,6 +8,7 @@ namespace kit.editor
 priv fn State.depth(s: State, line: u64) -> Option<u32> { text.indent_of(s.buffer.line(line)) }
 /// Whether deeper lines follow this one.
 fn State.folds_at(s: State, line: u64) -> bool {
+    if !s.options.folding { return false }
     let .Some(depth) = s.depth(line) else { return false }
     let next: Option<u32> = .None
     s.buffer.each_line(line + 1) { at, words =>
@@ -65,6 +66,7 @@ fn State.fold_here(mut s: State, open: bool) {
 /// Folds every block that is in no other.
 fn State.fold_all(mut s: State) {
     s.unfold_all()
+    if !s.options.folding { return }
     let folds: Vec<Fold> = []
     // The line that the block before the current one would belong to.
     let head: Option<(u64, u32)> = .None

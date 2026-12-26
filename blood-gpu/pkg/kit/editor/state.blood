@@ -22,8 +22,8 @@ fn Point.at(at: u64) -> Point { Point { caret: text.Caret.at(at) } }
 /// What Tab puts in: a tab, or this many spaces.
 @derive(Copy, Eq, Show) pub enum Indent { Tab, Spaces(u64) }
 
-/// What an editor is opened with.
-pub struct Options {
+/// What an editor is opened with, and what `State.choose` changes later.
+@derive(Eq) pub struct Options {
     /// The name of the language, or a file's ending. An unknown one gets no colors.
     pub language: str = ""
     pub wrap: Wrap = .Off
@@ -32,6 +32,18 @@ pub struct Options {
     /// `.None` takes what the file has.
     pub indent: Option<Indent> = .None
     pub read_only: bool = false
+    /// The size of the letters and the height of a row, in points.
+    pub size: f32 = kit.BODY
+    pub line: f32 = kit.cells.LINE
+    pub numbers: bool = true
+    /// Whether deeper lines can go out of sight.
+    pub folding: bool = true
+    /// Whether the line of the caret has a ground of its own.
+    pub current_line: bool = true
+    /// Whether the bracket at the caret and its other one have a frame.
+    pub pairs: bool = true
+    /// Whether the first lines of the blocks around the top stay in sight.
+    pub sticky: bool = true
     /// What VoiceOver calls it.
     pub name: str = "Editor"
 }
@@ -103,7 +115,6 @@ fn Print.of(b: text.Buffer) -> Print {
 /// The box and the width of a letter, as last drawn.
 @derive(Copy, Eq) struct Frame { w: f32 = 600.0, h: f32 = 400.0, letter: f32 = 8.0 }
 
-const LINE: f32 = kit.cells.LINE
 /// Around the text: above and below, and from the gutter and the right edge.
 const PAD_Y: f32 = 6.0
 priv const PAD_X: f32 = 6.0
@@ -150,7 +161,8 @@ pub fn State.open(source: str, move options: Options) -> State {
     let s = State {
         language: text.Language.named(options.language)
         colors: text.LineColors.start(options.language), rows: Rows.of(lines)
-        indent: options.indent ?? indent_of(buffer), print: Print.of(buffer), buffer: move buffer, options: move options
+        indent: options.indent ?? indent_of(buffer, options.tab), print: Print.of(buffer)
+        buffer: move buffer, options: move options
     }
     s.lay_out()
     s.read()
@@ -169,7 +181,7 @@ pub fn State.renamed(mut s: State, name: str, language: str) {
     s.find_pair()
 }
 /// What most of the first lines are indented with.
-priv fn indent_of(b: text.Buffer) -> Indent {
+priv fn indent_of(b: text.Buffer, usual: u64) -> Indent {
     let tabs: u64 = 0
     let spaces: u64 = 0
     let least: u64 = 8
@@ -185,7 +197,7 @@ priv fn indent_of(b: text.Buffer) -> Indent {
         }
         line < 1000
     }
-    if tabs > spaces { .Tab } else if spaces == 0 || least == 8 { .Spaces(4) } else { .Spaces(least) }
+    if tabs > spaces { .Tab } else if spaces == 0 || least == 8 { .Spaces(usual) } else { .Spaces(least) }
 }
 
 pub fn State.carets(s: State) -> Vec<text.Caret> { [p.caret for p in s.points] }
@@ -225,14 +237,39 @@ pub fn State.set_wrap(mut s: State, wrap: Wrap) {
     let (line, _) = s.rows.at(s.top_row(0))
     s.options.wrap = wrap
     s.lay_out()
-    s.held.put(s.rows.first(line).to_f32() * LINE)
+    s.held.put(s.rows.first(line).to_f32() * s.line())
     s.slide.put(0.0)
     s.read()
 }
 
+/// Puts on what a person chose. The text, its language and name, the carets and what is locked stay.
+pub fn State.choose(mut s: State, o: Options) {
+    let was = s.options.clone()
+    s.options = Options {
+        language: was.language.clone(), name: was.name.clone(), read_only: was.read_only, ..o.clone()
+    }
+    if s.options == was { return }
+    if (s.options.indent, s.options.tab) != (was.indent, was.tab) {
+        s.indent = s.options.indent ?? indent_of(s.buffer, s.options.tab)
+    }
+    if was.folding && !s.options.folding { s.unfold_all() }
+    let row = (std.num.max(s.held.target() - PAD_Y, 0.0) / was.line).to_u64()
+    let (line, _) = s.rows.at(row)
+    s.lay_out()
+    // The line at the top stays there.
+    if row > 0 { s.held.put(s.rows.first(line).to_f32() * s.line() + PAD_Y) }
+    if s.options.wrap != was.wrap { s.slide.put(0.0) }
+    s.read()
+}
+fn State.face(s: State) -> kit.cells.Face { kit.cells.Face { size: s.options.size, line: s.options.line } }
+/// The height of a row, and the font of the text.
+fn State.line(s: State) -> f32 { s.options.line }
+fn State.font(s: State) -> ui.Font { s.face().font() }
+
 /// How wide the gutter is.
 fn State.gutter(s: State) -> f32 {
-    BEFORE + kit.gutter_digits(s.buffer.line_count()).to_f32() * s.frame.letter + AFTER
+    let digits = if s.options.numbers { kit.gutter_digits(s.buffer.line_count()) } else { 0 }
+    BEFORE + digits.to_f32() * s.frame.letter + AFTER
 }
 /// How many columns a row has room for if lines wrap.
 fn State.cols(s: State) -> Option<u64> {
@@ -242,7 +279,7 @@ fn State.cols(s: State) -> Option<u64> {
 }
 fn State.wrapped(s: State, line: str) -> kit.cells.Wrapped { kit.cells.wrap(line, s.cols(), s.options.tab) }
 fn State.top_row(s: State, now: u64) -> u64 {
-    (std.num.max(s.held.at(now) - PAD_Y, 0.0) / LINE).to_u64()
+    (std.num.max(s.held.at(now) - PAD_Y, 0.0) / s.line()).to_u64()
 }
 
 /// Works out the rows of all lines, after something changed that all depend on.
@@ -303,7 +340,7 @@ fn State.settle(mut s: State) {
 }
 /// Tells the scroll views how big the text is.
 fn State.measure(mut s: State) {
-    let all = s.rows.total.to_f32() * LINE + 2.0 * PAD_Y
+    let all = s.rows.total.to_f32() * s.line() + 2.0 * PAD_Y
     if s.held.all != all || s.held.view != s.frame.h { s.held.on(.Sized { view: s.frame.h, all }, 0) }
     let view = std.num.max(s.frame.w - s.gutter(), 1.0)
     let wide = if s.options.wrap == .On { 0.0 } else {
@@ -315,7 +352,7 @@ fn State.measure(mut s: State) {
 priv const READ: u64 = 6000
 /// Reads the colors down to the last line in sight, or a part of the way.
 fn State.read(mut s: State) {
-    let bottom = s.top_row(0) + (s.frame.h / LINE).to_u64() + 2
+    let bottom = s.top_row(0) + (s.frame.h / s.line()).to_u64() + 2
     let (line, _) = s.rows.at(bottom)
     let was = s.reading
     s.reading = !s.colors.read(s.buffer, line, READ)
@@ -327,9 +364,9 @@ fn State.read(mut s: State) {
 fn State.reveal(mut s: State, now: u64) {
     let p = s.points[s.main]
     let (row, x) = s.spot(p.caret.head, p.up)
-    let top = PAD_Y + row.to_f32() * LINE
+    let top = PAD_Y + row.to_f32() * s.line()
     let at = s.held.target()
-    let to = std.num.min(top, std.num.max(at, top + LINE - s.held.view))
+    let to = std.num.min(top, std.num.max(at, top + s.line() - s.held.view))
     // The first and the last line show with the space around them.
     if row == 0 { to = 0.0 }
     if row + 1 == s.rows.total { to = std.num.max(to, s.held.most()) }

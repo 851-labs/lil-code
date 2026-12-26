@@ -17,11 +17,11 @@ struct Seen {
 /// Lays out what shows with the text scrolled by `down` and `across`.
 fn State.look<Msg2>(s: State, mut v: ui.View<Msg2>, down: f32, across: f32) -> Vec<Seen> {
     let out: Vec<Seen> = []
-    let row = (std.num.max(down - PAD_Y, 0.0) / LINE).to_u64()
-    let y = PAD_Y - down + row.to_f32() * LINE
+    let row = (std.num.max(down - PAD_Y, 0.0) / s.line()).to_u64()
+    let y = PAD_Y - down + row.to_f32() * s.line()
     let (line, skip) = s.rows.at(row)
     let (cols, tab) = (s.cols(), s.options.tab)
-    let seen = kit.cells.Window { across, w: s.frame.w, letter: s.frame.letter, tab }
+    let seen = kit.cells.Window { across, w: s.frame.w, letter: s.frame.letter, tab, face: s.face() }
     let bottom = s.frame.h
     while line < s.buffer.line_count() && y < bottom {
         let start = s.buffer.line_start(line)
@@ -37,7 +37,7 @@ fn State.look<Msg2>(s: State, mut v: ui.View<Msg2>, down: f32, across: f32) -> V
                 out.push(Seen {
                     line: at, start, len: bytes.len(), first: i == 0, last: i + 1 == w.starts.len(), y, run: move run
                 })
-                y += LINE
+                y += s.line()
             }
             skip = 0
             start += bytes.len() + 1
@@ -77,13 +77,13 @@ priv fn band(r: Seen, lo: u64, hi: u64, letter: f32) -> Option<ui.Rect> {
     let end = r.run.x_of(to - r.start)
     // The line break is as wide as a letter.
     if r.last && hi > r.start + r.run.hi { end += letter }
-    if end > x { .Some(ui.Rect.new(x, r.y, end - x, LINE)) } else { .None }
+    if end > x { .Some(ui.Rect.new(x, r.y, end - x, r.run.face.line)) } else { .None }
 }
 
 /// Draws the editor, `w` by `h`, in the open container.
 pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
     let now = v.now_ns
-    let frame = Frame { w, h, letter: kit.cells.letter_width(mut v) }
+    let frame = Frame { w, h, letter: s.face().letter(mut v) }
     if frame != s.frame { v.tell(.Shaped(frame)) }
     if s.reading { v.tell(.Read) }
     if s.held.busy(now) || s.slide.busy(now) { v.keep_moving() }
@@ -122,21 +122,21 @@ priv fn State.paint_gutter(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: 
     let gutter = s.gutter()
     for r in rows {
         let active = r.line == here
-        if active && lone && s.focused {
-            let at = ui.Rect.new(gutter, r.y, s.frame.w - gutter, LINE)
+        if s.options.current_line && active && lone && s.focused {
+            let at = ui.Rect.new(gutter, r.y, s.frame.w - gutter, s.line())
             let _ = v.paint_rect(ui.PaintRect { at, fill: p.fill_weak })
         }
         kit.gutter_row(mut v, kit.GutterRow {
-            y: r.y, w: gutter, h: LINE, pad: AFTER, font: kit.cells.font()
+            y: r.y, w: gutter, h: s.line(), pad: AFTER, font: s.font()
             ink: if active { p.label } else { p.tertiary }
-            number: if r.first { .Some(r.line + 1) } else { .None }, mark: s.change_of(r.line)
+            number: if r.first && s.options.numbers { .Some(r.line + 1) } else { .None }, mark: s.change_of(r.line)
         }, p)
         if !r.first { continue }
         let folded = s.is_folded(r.line)
         if folded || s.at_gutter && s.folds_at(r.line) {
-            let at = ui.Rect.new(gutter - AFTER + 4.0, r.y, AFTER, LINE)
+            let at = ui.Rect.new(gutter - AFTER + 4.0, r.y, AFTER, s.line())
             let ink = if folded { p.secondary } else { p.tertiary }
-            let _ = v.paint_text(if folded { "›" } else { "⌄" }, ui.PaintText { at, color: ink, font: kit.cells.font() })
+            let _ = v.paint_text(if folded { "›" } else { "⌄" }, ui.PaintText { at, color: ink, font: s.font() })
         }
     }
 }
@@ -172,11 +172,11 @@ priv fn State.paint_text(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Ve
             let clause = m.to > m.from && m.to - m.from < m.len
             let part: Option<ui.Rect> = if clause { band(r, m.lo + m.from, m.lo + m.to, 0.0) } else { .None }
             if all is .Some(at) {
-                let line = ui.Rect.new(at.x - across, at.y + LINE - 2.5, at.w, 1.0)
+                let line = ui.Rect.new(at.x - across, at.y + s.line() - 2.5, at.w, 1.0)
                 let _ = v.paint_rect(ui.PaintRect { at: line, fill: p.label.scale_alpha(0.6) })
             }
             if part is .Some(at) {
-                let line = ui.Rect.new(at.x - across, at.y + LINE - 3.0, at.w, 2.0)
+                let line = ui.Rect.new(at.x - across, at.y + s.line() - 3.0, at.w, 2.0)
                 let _ = v.paint_rect(ui.PaintRect { at: line, fill: p.label })
             }
         }
@@ -187,8 +187,8 @@ priv fn State.paint_text(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Ve
         if !r.last || !s.is_folded(r.line) { continue }
         let at = s.dots(r, across)
         let _ = v.paint_rect(ui.PaintRect { at, fill: p.fill, radius: 4.0 })
-        let words = ui.Rect.new(at.x + s.frame.letter * 0.5, r.y, at.w, LINE)
-        let _ = v.paint_text("…", ui.PaintText { at: words, color: p.secondary, font: kit.cells.font() })
+        let words = ui.Rect.new(at.x + s.frame.letter * 0.5, r.y, at.w, s.line())
+        let _ = v.paint_text("…", ui.PaintText { at: words, color: p.secondary, font: s.font() })
     }
     if !s.focused || !p.key { return }
     for q in s.points {
@@ -196,14 +196,14 @@ priv fn State.paint_text(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Ve
         if caret_at(rows, q) is .Some((x, y)) {
             // At the start of a line it would lose its left half.
             let left = x - across
-            let at = ui.Rect.new(if left > -1.0 { std.num.max(left - 0.5, 0.0) } else { left }, y, 1.5, LINE)
+            let at = ui.Rect.new(if left > -1.0 { std.num.max(left - 0.5, 0.0) } else { left }, y, 1.5, s.line())
             let _ = v.paint_rect(ui.PaintRect { at, fill: p.label, radius: 0.5, beat: s.beat })
         }
     }
 }
 /// What stands for the lines that are folded, after the one that shows.
 priv fn State.dots(s: State, r: Seen, across: f32) -> ui.Rect {
-    ui.Rect.new(r.run.x_of(r.run.hi) - across + s.frame.letter, r.y + 3.0, 2.0 * s.frame.letter, LINE - 6.0)
+    ui.Rect.new(r.run.x_of(r.run.hi) - across + s.frame.letter, r.y + 3.0, 2.0 * s.frame.letter, s.line() - 6.0)
 }
 /// Dots under the text that a mark is about.
 priv fn State.paint_marks(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Vec<Seen>, across: f32) {
@@ -212,7 +212,7 @@ priv fn State.paint_marks(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: V
             // An empty place has the width of a letter.
             let here = m.lo == m.hi && m.lo >= r.start + r.run.lo && m.lo <= r.start + r.run.hi
             let wide = if here {
-                Option.Some(ui.Rect.new(r.run.x_of(m.lo - r.start), r.y, s.frame.letter, LINE))
+                Option.Some(ui.Rect.new(r.run.x_of(m.lo - r.start), r.y, s.frame.letter, s.line()))
             } else {
                 band(r, m.lo, m.hi, s.frame.letter)
             }
@@ -220,7 +220,7 @@ priv fn State.paint_marks(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: V
             let x = std.num.max(at.x - across, 0.0)
             let end = std.num.min(at.x - across + at.w, s.frame.w)
             while x < end {
-                let dot = ui.Rect.new(x, r.y + LINE - 3.5, 2.0, 2.0)
+                let dot = ui.Rect.new(x, r.y + s.line() - 3.5, 2.0, 2.0)
                 let _ = v.paint_rect(ui.PaintRect { at: dot, fill: m.kind.ink(p), radius: 1.0 })
                 x += 4.0
             }
@@ -240,7 +240,7 @@ priv fn caret_at(rows: Vec<Seen>, q: Point) -> Option<(f32, f32)> {
 }
 /// A frame around the bracket at the caret and the one that belongs to it.
 priv fn State.paint_pair(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Vec<Seen>, across: f32) {
-    if !s.focused { return }
+    if !s.focused || !s.options.pairs { return }
     let .Some((a, b)) = s.pair else { return }
     for at in [a, b] {
         for r in rows {
@@ -248,7 +248,7 @@ priv fn State.paint_pair(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Ve
             let x = r.run.x_of(at - r.start)
             let wide = r.run.x_of(at + 1 - r.start) - x
             let _ = v.paint_rect(ui.PaintRect {
-                at: ui.Rect.new(x - across, r.y + 1.0, wide, LINE - 2.0), fill: p.fill
+                at: ui.Rect.new(x - across, r.y + 1.0, wide, s.line() - 2.0), fill: p.fill
                 radius: 3.0, border_w: 1.0, border_color: p.quaternary
             })
         }
@@ -346,9 +346,9 @@ priv fn State.describe(s: State, mut v: ui.View<Msg>, rows: Vec<Seen>, across: f
     // The candidates line up with the start of the clause.
     let spot = match s.marked { .Some(m) => Point.at(m.lo + std.num.min(m.from, m.to)), .None => s.points[s.main] }
     let gutter = s.gutter()
-    let (x, y) = caret_at(rows, spot) ?? (0.0, 0.0 - LINE)
+    let (x, y) = caret_at(rows, spot) ?? (0.0, 0.0 - s.line())
     let chosen = if s.marked is .Some(_) { "" } else { s.chosen.clone() }
-    let at = ui.Rect.new(gutter + x - across, y, 1.0, LINE)
+    let at = ui.Rect.new(gutter + x - across, y, 1.0, s.line())
     v.text_input(at, s.unit_in(told, start), s.unit_in(told, end), chosen, s.epoch)
     if s.options.read_only { v.text_read_only() } else { v.text_history(s.history.can_undo(), s.history.can_redo()) }
     if s.focused {

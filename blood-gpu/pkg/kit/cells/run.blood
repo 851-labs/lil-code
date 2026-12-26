@@ -2,19 +2,23 @@
 /// code with it.
 namespace kit.cells
 
-pub fn font() -> ui.Font { ui.Font.sized(kit.BODY, ui.FACE_MONO) }
-/// The height of a row.
-const LINE: f32 = 20.0
-fn letter_width<Msg>(mut v: ui.View<Msg>) -> f32 { v.measure_text("0000000000", font()) / 10.0 }
+pub fn font() -> ui.Font { Face {}.font() }
+/// The usual height of a row.
+pub const LINE: f32 = 20.0
+/// How large the letters are, and how high a row is.
+@derive(Copy, Eq) struct Face { size: f32 = kit.BODY, line: f32 = LINE }
+fn Face.font(f: Face) -> ui.Font { ui.Font.sized(f.size, ui.FACE_MONO) }
+fn Face.letter<Msg>(f: Face, mut v: ui.View<Msg>) -> f32 { v.measure_text("0000000000", f.font()) / 10.0 }
 
 /// What shows of the rows: from `across` on, `w` wide. A tab is `tab` columns.
-@derive(Copy) struct Window { across: f32, w: f32, letter: f32, tab: u64 }
+@derive(Copy) struct Window { across: f32, w: f32, letter: f32, tab: u64, face: Face = Face {} }
 
 /// Bytes `lo..hi` of a line. `x` is where they start, from the left of what scrolls.
 struct Run {
     lo: u64
     hi: u64
     x: f32
+    face: Face
     drawn: Drawn
     flow: ui.TextFlow
     spans: Vec<text.LineSpan>
@@ -44,8 +48,8 @@ fn Run.lay<Msg>(
         lo = a
     }
     let drawn = drawn(words, lo, hi, col, tab)
-    let flow = v.text_flow(drawn.text, font(), LINE, 1_000_000.0)
-    Run { lo, hi, x, drawn: move drawn, flow: move flow, spans: spans.clone() }
+    let flow = v.text_flow(drawn.text, seen.face.font(), seen.face.line, 1_000_000.0)
+    Run { lo, hi, x, face: seen.face, drawn: move drawn, flow: move flow, spans: spans.clone() }
 }
 
 /// The x of a byte of the line.
@@ -53,9 +57,9 @@ fn Run.x_of(r: Run, at: u64) -> f32 {
     r.x + r.flow.x_on(0, r.drawn.to_text(std.num.clamp(at, r.lo, r.hi) - r.lo))
 }
 /// The byte nearest `x`, where a caret goes.
-fn Run.hit(r: Run, x: f32) -> u64 { r.lo + r.drawn.from_text(r.flow.hit(x - r.x, LINE / 2.0).at) }
+fn Run.hit(r: Run, x: f32) -> u64 { r.lo + r.drawn.from_text(r.flow.hit(x - r.x, r.face.line / 2.0).at) }
 /// The byte of the letter under `x`, for a double-click.
-fn Run.under(r: Run, x: f32) -> u64 { r.lo + r.drawn.from_text(r.flow.under(x - r.x, LINE / 2.0)) }
+fn Run.under(r: Run, x: f32) -> u64 { r.lo + r.drawn.from_text(r.flow.under(x - r.x, r.face.line / 2.0)) }
 
 /// Paints the letters, a stretch of one color at a time, with what scrolls starting at (`left`, `y`).
 fn Run.paint<Msg>(r: Run, mut v: ui.View<Msg>, p: kit.Palette, left: f32, y: f32) {
@@ -77,8 +81,8 @@ priv fn Run.paint_part<Msg>(
 ) {
     if a >= b { return }
     let x = r.flow.x_on(0, a)
-    let at = ui.Rect.new(left + r.x + x, y, r.flow.x_on(0, b) - x + 80.0, LINE)
-    let _ = v.paint_text(r.drawn.text[a..b], ui.PaintText { at, color: kit.code_ink(role, p), font: font() })
+    let at = ui.Rect.new(left + r.x + x, y, r.flow.x_on(0, b) - x + 80.0, r.face.line)
+    let _ = v.paint_text(r.drawn.text[a..b], ui.PaintText { at, color: kit.code_ink(role, p), font: r.face.font() })
 }
 
 /// How far a press at `at`, held past `lo..hi`, scrolls in a 60th of a second: more the farther it is.

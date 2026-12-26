@@ -44,7 +44,7 @@ fn State.in_sight(s: State, down: f32) -> std.Range {
 /// Draws it, `w` by `h`, in the open container.
 pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
     let now = v.now_ns
-    let frame = Frame { w, h, letter: kit.cells.letter_width(mut v) }
+    let frame = Frame { w, h, letter: kit.cells.Face {}.letter(mut v) }
     if frame != s.frame { v.tell(.Shaped(frame)) }
     if s.is_reading() { v.tell(.Read) }
     if s.held.busy(now) || s.slide.busy(now) { v.keep_moving() }

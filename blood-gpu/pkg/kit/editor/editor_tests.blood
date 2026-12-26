@@ -3,6 +3,8 @@ namespace kit.editor
 
 const W: f32 = 700.0
 const H: f32 = 400.0
+/// The height of a row, unless a test chooses another.
+const LINE: f32 = kit.cells.LINE
 
 struct Page { s: State, copied: str = "", outs: u64 = 0 }
 impl ui.App<Msg> for Page {
@@ -644,4 +646,44 @@ test "another name with another language keeps the text, its history and the car
     assert all(d) == "let a = 1\nxlet b = 2" && carets(d) == was && d.page.s.options.language == "python"
     d.key(.Char { ch: 'z' }, CMD)
     assert all(d) == "let a = 1\nlet b = 2"
+}
+
+test "what a person chooses shows at once, and the text, the carets and the line at the top stay" {
+    let source = std.text.join(["fn f$i() {\n    go($i)\n}" for i in 0..100], "\n")
+    let d = desk(source, Options { language: "rust", name: "a.rs" })
+    d.key(.Down)
+    d.page.s.fold_all()
+    let was = carets(d)
+    let folded = d.page.s.rows.total
+    d.page.s.choose(Options { size: 18.0, line: 30.0, tab: 2, numbers: false, folding: false, wrap: .On })
+    d.scene.invalidate()
+    d.frames(4)
+    let s: view State = d.page.s
+    assert carets(d) == was && all(d) == source && s.rows.total == 300 && folded == 200
+    assert s.options.language == "rust" && s.options.name == "a.rs" && !s.is_changed()
+    assert s.frame.letter > 10.0 && s.gutter() == 34.0
+    d.page.s.held.put(150.0 * 30.0 + PAD_Y)
+    d.page.s.choose(Options {})
+    d.scene.invalidate()
+    d.frames(4)
+    assert d.page.s.top_row(d.scene.now_ns) == 150
+    // A click lands on the row that shows there.
+    d.page.s.choose(Options { size: 11.0, line: 16.0 })
+    d.page.s.held.put(0.0)
+    d.scene.invalidate()
+    d.frames(4)
+    d.click_at(60.0, PAD_Y + 16.0 * 4.5)
+    assert carets(d).starts_with("4:")
+}
+
+test "Tab puts in what a person chose, or what the file has" {
+    let d = desk("a", Options {})
+    d.page.s.choose(Options { indent: .Some(.Tab) })
+    d.key(.Tab)
+    assert all(d) == "\ta"
+    d.page.s.choose(Options { tab: 2 })
+    assert d.page.s.unit() == "\t"
+    let empty = desk("", Options {})
+    empty.page.s.choose(Options { tab: 2 })
+    assert empty.page.s.unit() == "  "
 }
