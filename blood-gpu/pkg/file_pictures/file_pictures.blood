@@ -52,7 +52,8 @@ priv fn picture(source: Source, f: File, look: Look) -> Option<ui.Picture> {
     .Some(ui.Picture {
         name: "file-$maker:one:$what:$kind:${f.stamp}:${f.path}"
         until: "file-$maker:any:icon:$kind:0:x.$ending"
-        same: "$maker:$what:${f.path}"
+        // One place has another picture for each maker and look.
+        same: std.hash.fnv1a_from(std.hash.fnv1a_from(std.hash.fnv1a(maker), what), f.path)
     })
 }
 /// In lowercase, and empty without one. A name that starts with its only dot has none.

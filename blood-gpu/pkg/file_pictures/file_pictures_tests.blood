@@ -116,3 +116,21 @@ test "the ending of a name is what stands after its last dot" {
     assert file_pictures.ending_of("/a/.zshrc") == "" && file_pictures.ending_of(".zshrc") == ""
     assert file_pictures.ending_of("/a/b.tar.gz") == "gz" && file_pictures.ending_of("/a/b.") == ""
 }
+
+test "a picture takes little memory in each frame, and the same for each of many" {
+    for n in [10u64, 200] {
+        let from = provide { file_pictures.Samples } { file_pictures.Service.source() }
+        let files = [(from, file("/Home/sam/Documents/a long folder/file $i.TXT", .File, 1_798_286_400)) for i in 0..n]
+        let page = Page { files: move files, look: .Thumbnail }
+        let (scene, shell) = (ui.Scene.open<Msg>(64, 700.0, 500.0), ui.FakeShell {})
+        let cost: u64 = 0
+        for _ in 0..5u64 {
+            let before = std.perf.heap_allocs()
+            scene.invalidate()
+            let _ = scene.step_with(page, mut shell, ui.OutlineText {}, draw)
+            cost = std.perf.heap_allocs() - before
+        }
+        // Its name and that of the picture before it. `View.picture` takes nothing.
+        if cost > n * 3 { std.test.fail_msg("$n pictures: $cost") }
+    }
+}
