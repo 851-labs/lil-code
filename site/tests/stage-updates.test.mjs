@@ -21,22 +21,6 @@ const local = { releases: [image], feed: null, get: async () => new Response(byt
 const cdn = 'https://release-assets.githubusercontent.com/github-production-release-asset/1501584152/a1b2-ccc'
 const redirect = target => Response.redirect(target, 302)
 
-test('the first public Mac preview keeps its original download address', () => {
-  const first = macReleases.find(release => release.build === 8)
-  assert.ok(first)
-  assert.equal(first.size, 18_232_924)
-  assert.equal(imagePath(first), '/updates/macos/preview/downloads/'
-    + '33077edd698892ebca8e89edacbff171806e64b3eaa251b7760b628cbacfff04/Lil-Code-0.1.0-8-arm64.dmg')
-})
-
-test('Lil Code 0.2.0 keeps its download address and the exact bytes of its signed feed', async () => {
-  assert.equal(imagePath(macReleases.find(release => release.build === 9)), '/updates/macos/preview/downloads/'
-    + '2c799333da55c2e58eee787edd774586b08deae9f617a956abdd60ea9f615e13/Lil-Code-0.2.0-9-arm64.dmg')
-  const feed = await readFile(new URL('../release/appcast.xml', import.meta.url))
-  assert.equal(feed.length, signedFeed.size)
-  assert.equal(digest(feed), signedFeed.sha256)
-})
-
 async function workspace(t) {
   const root = await mkdtemp(join(tmpdir(), 'docs-update-'))
   t.after(() => rm(root, { recursive: true, force: true }))

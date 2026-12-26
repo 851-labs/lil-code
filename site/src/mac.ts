@@ -15,6 +15,7 @@ export const macPreview: Guide = {
       title: 'Download and install',
       macRelease: macReleases.find(release => release.build === signedFeed?.build),
       blocks: [
+        '**There is no download right now.** The first Mac app was withdrawn while a new one is being written. Copies that are already installed keep working, without updates. The steps below are for those.',
         'To install the Mac preview, check **Apple menu → About This Mac** for Apple silicon and macOS 15 or later. If you have an older local copy, [check its app identity](/mac-dev#older-builds) first.',
         'Open the disk image and drag **Lil Code.app** to **Applications**. Eject the image.',
         'Install [Codex](/subscriptions#chatgpt) or [Claude Code](/subscriptions#claude) separately. For subscription access, sign in with the matching command-line tool on this Mac.',

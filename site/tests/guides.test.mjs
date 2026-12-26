@@ -435,16 +435,14 @@ test('the Dev guide checks app identity and keeps the build separate from distri
   }
 })
 
-test('the Mac download follows the published feed and stays separate from Dev', () => {
+test('no guide offers a Mac download, and the preview notes stay separate from Dev', () => {
   const { sections, lead } = guides.find(g => g.path === '/mac-preview')
   const prose = id => sections.find(s => s.id === id).blocks.join('\n')
-  assert.ok(signedFeed)
-  const links = guides.flatMap(g => g.sections.filter(s => s.macRelease))
-  assert.deepEqual(links, [sections.find(s => s.id === 'install')])
-  assert.equal(links[0].macRelease, macReleases.find(r => r.build === signedFeed.build))
+  assert.equal(signedFeed, null)
+  assert.deepEqual(macReleases, [])
+  assert.deepEqual(guides.flatMap(g => g.sections.filter(s => s.macRelease)), [])
+  assert.match(prose('install'), /There is no download right now/)
   assert.match(lead, /signed Mac app.*local server/)
-  assert.ok(macReleases.some(r => r.version === '0.1.0' && r.build === 8))
-  assert.ok(!macReleases.some(r => r.build === 7))
   assert.match(prose('build-eight'), /first public Mac preview/)
   assert.match(prose('build-eight'), /temporary offline copy/)
   assert.match(prose('build-eight'), /recovered a draft.*offline with a test provider/)
@@ -469,7 +467,6 @@ test('Mac setup, updates and recovery have distinct searchable sections', () => 
     ['Mac preview', undefined], ['Pixelbook', 'try-it'], ['Mac setup', 'setup'],
     ['0.1.0 (8)', 'build-eight'], ['build 8', 'build-eight'], ['0.1.0 (7)', 'build-seven'],
     ['build 7', 'build-seven'], ['Install the Mac preview', 'install'],
-    ['Download for Mac', 'install'], ['SHA-256 checksum', 'install'], ['DMG', 'install'],
     ['Apple silicon', 'install'], ['Local Chat', 'setup'], ['Project Coding', 'setup'],
     ['Codex · ChatGPT', 'setup'], ['Review and Allow', 'approvals'],
     ['Load Accounts', 'add-codex-account'], ['Add Codex Account', 'add-codex-account'],
