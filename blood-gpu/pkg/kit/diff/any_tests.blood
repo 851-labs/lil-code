@@ -1,0 +1,58 @@
+/// Patches that nobody wrote, texts of any shape, and a view of them under any use.
+namespace kit.diff
+
+priv const PIECES: [str; 27] = [
+    "diff --git a/one b/one", "diff --git a/xyzé b/w", "diff --git \"a/\\303\\251\" \"b/\\303\\251\"", "--- a/one", "+++ b/one"
+    "--- /dev/null", "+++ /dev/null", "@@ -1,2 +1,2 @@ fn a", "@@ -40 +41,3 @@", "@@ bad @@", "@@ -18446744073709551615 +1 @@", "@@ ", " same", "-gone", "+came é"
+    "-", "+", "", " ", "\\ No newline at end of file", "rename from é", "rename to \"b\\1 \"", "new file mode 100644"
+    "Binary files a and b differ", "--- ", "+++ ", "index 1..2"
+]
+priv const WORDS: [str; 9] = ["a", "b c", "", "é a", "    a(b)", "a, b, 日本", "\tx\r", "aa bb cc", "b c d"]
+
+priv fn any_lines(mut t: std.Tape, most: u64) -> str {
+    let all = [WORDS[t.pick(WORDS.len())].clone() for _ in 0..t.pick(most)]
+    let text = std.text.join(all, "\n")
+    if t.bool() { text.push("\n") }
+    text
+}
+priv fn without_returns(s: str) -> str { s.replace("\r", "") }
+
+test "any patch can be read, and each of its lines is in one file" {
+    verify.property(seed: 41, trials: 2000) { mut t =>
+        let lines = [PIECES[t.pick(PIECES.len())].clone() for _ in 0..t.pick(12)]
+        let patch = std.text.join(lines, "\n")
+        t.show("patch", patch)
+        for f in read_patch(patch) {
+            for b in f.breaks { if b.at > f.lines.len() { return false } }
+            let _ = (f.counts(), f.folds(), f.partners())
+        }
+        true
+    }
+}
+
+test "a diff of two texts has both of them" {
+    verify.property(seed: 42, trials: 1000) { mut t =>
+        let (a, b) = (any_lines(mut t, 14), any_lines(mut t, 14))
+        t.show("a", a)
+        t.show("b", b)
+        let f = File.of_texts("a.swift", a, b)
+        let (old, new) = ("", "")
+        let (i, j): (u64, u64) = (0, 0)
+        for l in f.lines {
+            let end = if l.unended { "" } else { "\n" }
+            if !(l.change is .Added) {
+                i += 1
+                if l.old != i { return false }
+                old.push("${l.text}$end")
+            }
+            if !(l.change is .Removed) {
+                j += 1
+                if l.new != j { return false }
+                new.push("${l.text}$end")
+            }
+        }
+        t.show("old", old)
+        t.show("new", new)
+        old == without_returns(a) && new == without_returns(b)
+    }
+}
