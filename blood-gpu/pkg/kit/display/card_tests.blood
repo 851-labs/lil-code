@@ -9,8 +9,9 @@ impl ui.App<Msg> for Page {
         let p = kit.palette(false)
         v.col("page", ui.Box { h: .Fill }) { mut v =>
             let look = kit.Card { box: ui.Box { w: .Fixed(300.0) }, use: kit.Use { enabled: s.enabled } }
-            kit.card_button(mut v, "card", "Open report", look, p, .Card) { mut v =>
-                kit.card_head(mut v, "head", kit.CardHead { title: "Report", detail: "Three pages" }, p)
+            let head = kit.CardHead { title: "Report", detail: "Three pages", spoken: false }
+            kit.card_button(mut v, "card", head.label(), look, p, .Card) { mut v =>
+                kit.card_head(mut v, "head", head, p)
                 kit.button(mut v, "inside", "Share", kit.Button {}, p, .Inside)
             }
         }
@@ -22,17 +23,22 @@ impl ui.App<Msg> for Page {
 
 test "all of a card is its button, except the controls in it" {
     let d = kit.testing.Desk.open(400.0, 300.0, Page {})
-    let r = d.place("Open report")
+    let r = d.place("Report, Three pages")
     assert r.w == 300.0 && r.h > 80.0
     d.click_at(r.x + r.w - 4.0, r.y + r.h - 4.0)
     assert d.page.cards == 1
     d.click("Share")
     assert d.page.cards == 1 && d.page.inside == 1
-    d.press("Open report")
+    d.press("Report, Three pages")
     assert d.page.cards == 2
+}
+test "VoiceOver hears a card once, and what is in it" {
+    let d = kit.testing.Desk.open(400.0, 300.0, Page {})
+    assert d.shows("Report, Three pages") && d.shows("Share")
+    assert !d.shows("Report") && !d.shows("Three pages")
 }
 test "a card that is off does nothing" {
     let d = kit.testing.Desk.open(400.0, 300.0, Page { enabled: false })
-    d.click("Open report")
+    d.click("Report, Three pages")
     assert d.page.cards == 0
 }

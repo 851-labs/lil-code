@@ -55,8 +55,8 @@ pub fn card<Msg>(mut v: ui.View<Msg>, key: str, c: Card, p: Palette, body: |mut 
     v.end(move g)
 }
 
-/// A card that is one large button. `label` is what VoiceOver says; what `body` draws is for the eye. Controls in
-/// `body` still get their own clicks.
+/// A card that is one large button. `label` is all that VoiceOver says of it, so it has to say what `body` shows:
+/// `CardHead.label` does for a head, which then leaves `spoken` off. Controls in `body` still get their own clicks.
 @inline
 pub fn card_button<Msg>(
     mut v: ui.View<Msg>, key: str, label: str, c: Card, p: Palette, move msg: Msg, body: |mut ui.View<Msg>| -> ()
@@ -75,7 +75,18 @@ pub fn card_button<Msg>(
 }
 
 /// What a card says first: a symbol in the accent, a title and a quieter line. Leave out what it doesn't have.
-pub struct CardHead { pub symbol: Symbol = .None, pub title: str = "", pub detail: str = "" }
+pub struct CardHead {
+    pub symbol: Symbol = .None
+    pub title: str = ""
+    pub detail: str = ""
+    /// Off in a `card_button`, whose own label says it.
+    pub spoken: bool = true
+}
+
+/// The words of the head for the `label` of a `card_button`.
+pub fn CardHead.label(h: CardHead) -> str {
+    if h.detail.is_empty() { h.title.clone() } else { "${h.title}, ${h.detail}" }
+}
 
 pub fn card_head<Msg>(mut v: ui.View<Msg>, key: str, h: CardHead, p: Palette) {
     v.row(key, ui.Box { gap: SPACE_S, align: .Center }) { mut v =>
@@ -95,4 +106,5 @@ pub fn card_head<Msg>(mut v: ui.View<Msg>, key: str, h: CardHead, p: Palette) {
             }
         }
     }
+    if !h.spoken { v.decorative() }
 }

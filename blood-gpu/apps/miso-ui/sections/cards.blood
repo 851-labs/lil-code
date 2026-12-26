@@ -29,8 +29,10 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             for i in 0..PLANS.len {
                 let (title, detail, symbol) = PLANS[i]
                 let look = kit.Card { look: .Outlined, chosen: s.plan == i }
-                kit.card_button(mut v, title, title, look, p, .Pick(i)) { mut v =>
-                    let head = kit.CardHead { symbol: symbol.clone(), title: title.clone(), detail: detail.clone() }
+                let head = kit.CardHead {
+                    symbol: symbol.clone(), title: title.clone(), detail: detail.clone(), spoken: false
+                }
+                kit.card_button(mut v, title, head.label(), look, p, .Pick(i)) { mut v =>
                     kit.card_head(mut v, "head", head, p)
                 }
             }
