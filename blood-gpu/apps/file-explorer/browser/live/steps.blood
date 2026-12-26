@@ -456,10 +456,11 @@ priv fn Shop.choose(
                 std.sys.IoError { kind, .. } => fail fault_of(disk.code_of(kind))
             }
             if !b.copies { j.steps.push(.Clear { path: b.from.clone(), id: coming.id }) }
-            let doubles = Hands.doubles(s.files, b.from)
+            let names: Set<str> = Set.new()
+            if Hands.doubles(s.files, b.from) { for e in all { names.insert(e.name.clone()) } }
             for e in all {
                 // It goes with the first one.
-                if doubles && e.name.starts_with("._") && all.any({ o => "._${o.name}" == e.name }) { continue }
+                if e.name.starts_with("._") && names.contains(e.name[2..e.name.len()]) { continue }
                 let to = file_explorer.browser.join(b.to, e.name)
                 if e.name == STORE && is_there(to) { continue }
                 let from = file_explorer.browser.join(b.from, e.name)
@@ -552,8 +553,10 @@ priv fn Shop.trash(s: Shop, m: Common, mut j: Job, path: str, id: file_explorer.
     let it = item_at(s.files, path)?
     if it.id != id { fail file_explorer.browser.Fault.Changed }
     let real = s.itself(path)?
+    // The Trash of another disk can be one that nobody may look at. That is no reason to keep this here.
     let holds = Person.trashes(s.files).any(
-        { trash => file_explorer.browser.is_in(resolve(trash) ?? trash.clone(), real) }
+        { trash => file_explorer.browser.is_in(trash, real) || (try resolve(trash)) is .Ok(at)
+            && file_explorer.browser.is_in(at, real) }
     )
     if it.kind is .Volume || holds || Mac.stays(s.files, real) { fail file_explorer.browser.Fault.NoPermission }
     if it.flags.locked { fail file_explorer.browser.Fault.Locked }
@@ -643,22 +646,30 @@ priv fn Shop.rename(s: Shop, m: Common, mut j: Job, names: Vec<Name>) needs {
 } {
     let ways: Vec<Name> = []
     let steps_aside = false
+    // The names that get free and the new ones, in small letters.
+    let (leave, come): (Set<str>, Set<str>) = (Set.new(), Set.new())
+    let froms: Vec<str> = []
     for n in names {
+        match move (try s.itself(n.from)) {
+            .Ok(from) => {
+                leave.insert(std.text.lower(from))
+                froms.push(move from)
+            }
+            .Err(why) => return j.trouble(n.from, why)
+        }
+    }
+    for i in 0..names.len() {
+        let n = names[i].clone()
         let done = try {
-            let (from, to) = (s.itself(n.from)?, s.itself(n.to)?)
+            let (from, to) = (froms[i].clone(), s.itself(n.to)?)
             let _ = file_explorer.browser.disk_name(file_explorer.browser.typed(file_explorer.browser.name_of(to)))?
             let it = item_at(s.files, from)?
             if (n.id ?? it.id) != it.id { fail file_explorer.browser.Fault.Missing }
             if it.flags.locked { fail file_explorer.browser.Fault.Locked }
-            if ways.any({ way => file_explorer.browser.is_same_name(way.to, to) }) {
-                fail file_explorer.browser.Fault.Exists
-            }
+            if come.contains(std.text.lower(to)) { fail file_explorer.browser.Fault.Exists }
+            come.insert(std.text.lower(to))
             if is_there(to) && !(file_explorer.browser.is_same_name(from, to) && id_at(s.files, to)? == it.id) {
-                let is_one = false
-                for other in names {
-                    if file_explorer.browser.is_same_name(s.itself(other.from)?, to) { is_one = true }
-                }
-                if !is_one { fail file_explorer.browser.Fault.Exists }
+                if !leave.contains(std.text.lower(to)) { fail file_explorer.browser.Fault.Exists }
                 steps_aside = true
             }
             ways.push(Name { from, to, id: .Some(it.id) })

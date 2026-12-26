@@ -483,6 +483,40 @@ test "of several files all are renamed, or none" {
         assert done[0].troubles.len() == 1 && sh(home, "ls; cat a b") == "a\nb\na\nb\n"
     }
 }
+/// Tells real paths only so many times.
+priv layer Tired(most: u64): std.sys.Fs needs { std.sys.Fs } {
+    let asked: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64)
+    fn resolve(path: str) -> str fails { std.sys.IoError } {
+        let n = asked.with { mut n =>
+            n += 1
+            n
+        }
+        if n > most { fail std.sys.io(.Denied, path) }
+        std.sys.Fs.resolve(path)?
+    }
+    ..
+}
+test "each of many files is looked at once to give all of them the next number" {
+    provide { std.sys.Host, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        for i in 1..61 { std.sys.Fs.write("$home/f $i", std.bytes.of_str("$i\n"))? }
+        let names = [Name { from: "$home/f $i", to: "$home/f ${i + 1}", id: .None } for i in 1..61]
+        let trash = "${camp.data}/trash"
+        let done = provide { BoxPerson(home, trash), disk.BoxTrash(trash) } {
+            provide { Tired(60 * 4) } {
+                with_shop(camp) { s, m =>
+                    let j = Job.new(.new(1), .EmptyTrash)
+                    try s.step(m, mut j, .Names(names.clone()))
+                }
+            }
+        }
+        assert done is .Ok(_) && !is_there("$home/f 1")
+        for i in 1..61 { assert std.sys.Fs.read_text("$home/f ${i + 1}")? == "$i\n" }
+    }
+}
 test "a folder with the Trash in it can't go there" {
     provide { std.sys.Host, Mac, Hands, Shovel, disk.Calls } {
         let dir = std.r#test.TempDir.with_prefix("miso-files")?
