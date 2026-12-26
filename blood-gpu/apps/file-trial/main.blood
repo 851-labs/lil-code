@@ -32,21 +32,16 @@ pub fn main() -> u8 {
             return 2
         }
         let (line, way) = file_explorer.browser.live.line()
-        let held = std.sync.Mutex.new(file_explorer.browser.live.FilesLink.new(line))
         let is_done = scope {
             let work = fork {
                 file_explorer.browser.live.serve_unseen(way, .around(args[0], args[1], [args[2].clone()]))
             }
             defer std.tasks.Task.cancel(move work)
-            provide {
-                file_explorer.browser.live.MacFolders(held), file_explorer.browser.live.MacJobs(held),
-                file_explorer.browser.live.MacNews(held)
-            } {
+            provide { file_explorer.browser.live.Files(file_explorer.browser.live.FilesLink.new(line)) } {
                 do_all(list.lines())
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         if is_done { 0 } else { 1 }
     }
 }

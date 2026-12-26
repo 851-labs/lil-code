@@ -52,11 +52,10 @@ test "folders are listed while another app holds what is known of the Trash" {
         let other = std.sys.Fs.open_mode_os(path, .ReadWriteCreate, 0x180)?
         let is_held = (try std.sys.Fs.lock(other, .Exclusive)) is .Ok(_)
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         let seen = scope {
             let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacJobs(held), MacFolders(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 // That one tells when the file is gone.
                 let _ = until_listed(
                     file_explorer.browser.Folders.look(.Folder(home.clone()), file_explorer.browser.Order {})
@@ -75,7 +74,6 @@ test "folders are listed while another app holds what is known of the Trash" {
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         assert is_held && seen == (true, true)
     }
 }
@@ -92,11 +90,10 @@ fn until_listed(look: core.Ticket) -> bool needs { file_explorer.browser.News, w
 test "every question gets an answer where nothing may be done" {
     provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell, Mac, Hands, Shovel, disk.Calls } {
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         let said = scope {
             let work = fork { serve_unseen(way, Fence.around("/", "/", [])) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacFolders(held), MacJobs(held), MacErase(held), MacOpener(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 let open: Vec<core.Ticket> = [
                     file_explorer.browser.Folders.look(.Folder("/a"), file_explorer.browser.Order {})
                     file_explorer.browser.Folders.look(.Recents, file_explorer.browser.Order {}),
@@ -125,11 +122,10 @@ test "every question gets an answer where nothing may be done" {
                         open.retain({ t => h.ticket != .Some(t) })
                     }
                 }
-                (places, bad, held.with({ mut l => l.awaits() }))
+                (places, bad, Ends.awaits())
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         assert said == (1, 0, false)
     }
 }

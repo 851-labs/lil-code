@@ -1,8 +1,7 @@
 /// The browser's services with this Mac's disk behind them. Provide them on the thread that has the windows:
 ///
 ///     let (line, way) = file_explorer.browser.live.line()
-///     let held = std.sync.Mutex.new(file_explorer.browser.live.FilesLink.new(line))
-///     provide { file_explorer.browser.live.MacFolders(held), file_explorer.browser.live.MacJobs(held), .. } { .. }
+///     provide { file_explorer.browser.live.Files(file_explorer.browser.live.FilesLink.new(line)) } { .. }
 ///
 /// `file_explorer.browser.live.serve_unseen(way, .around(home, data, disks))` runs in the background meanwhile, and
 /// never leaves these folders. `data` is the app's own. `line.close(move way)` ends it. Another line is another world,
@@ -80,10 +79,30 @@ priv fn Ask.gives_way(old: Ask, next: Ask) -> bool {
     }
 }
 priv fn FilesLink.end(mut l: FilesLink, ticket: core.Ticket) { l.open.retain({ t => t != ticket }) }
-/// Whether something is on its way, a job that asks aside.
-pub fn FilesLink.awaits(l: FilesLink) -> bool { !l.open.is_empty() }
+/// The job says how it went once more.
+priv fn FilesLink.settle(mut l: FilesLink, job: core.Ticket, choice: file_explorer.browser.Choice, all: bool) {
+    l.open.push(job)
+    l.tell(.Settle { job, choice, all })
+}
+priv fn FilesLink.take(mut l: FilesLink) -> Vec<file_explorer.browser.Heard> {
+    let all = l.line.take()
+    for h in all { if h.ticket is .Some(t) && is_answer(h.event) { l.end(t) } }
+    all
+}
 
-pub layer MacFolders(held: view Mutex<FilesLink>): file_explorer.browser.Folders {
+/// For whoever runs the app, and for no window.
+pub service Ends {
+    /// Whether an answer is on its way.
+    fn awaits() -> bool
+    /// A ticket that nothing answers.
+    fn unasked() -> core.Ticket
+}
+
+pub layer Files(move start: FilesLink):
+    file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.Erase,
+    file_explorer.browser.Opener, file_explorer.browser.News, Ends
+{
+    let held: Mutex<FilesLink> = std.sync.Mutex.new(move start)
     fn look(at: file_explorer.browser.Spot, order: file_explorer.browser.Order) -> core.Ticket {
         held.with { mut l => l.ask(.Look { at: at.clone(), order }) }
     }
@@ -103,52 +122,40 @@ pub layer MacFolders(held: view Mutex<FilesLink>): file_explorer.browser.Folders
     fn measure(path: str) -> core.Ticket { held.with { mut l => l.ask(.Measure(path.clone())) } }
     fn apps(path: str) -> core.Ticket { held.with { mut l => l.ask(.Apps(path.clone())) } }
     fn places() { held.with { mut l => l.tell(.Places) } }
-}
-pub layer MacJobs(held: view Mutex<FilesLink>): file_explorer.browser.Jobs {
     fn begin(work: file_explorer.browser.Work) -> core.Ticket { held.with { mut l => l.ask(.Begin(work.clone())) } }
     fn settle(job: core.Ticket, choice: file_explorer.browser.Choice, all: bool) {
-        held.with { mut l =>
-            l.open.push(job)
-            l.tell(.Settle { job, choice, all })
-        }
+        held.with { mut l => l.settle(job, choice, all) }
     }
     fn stop(job: core.Ticket) { held.with { mut l => l.tell(.Stop(job)) } }
-}
-pub layer MacErase(held: view Mutex<FilesLink>): file_explorer.browser.Erase {
     fn empty_trash() -> core.Ticket { held.with { mut l => l.ask(.EmptyTrash) } }
     fn erase(doomed: file_explorer.browser.Doomed) -> core.Ticket {
         held.with { mut l => l.ask(.Erase(doomed.clone())) }
     }
-}
-pub layer MacOpener(held: view Mutex<FilesLink>): file_explorer.browser.Opener {
     fn open(paths: Vec<str>, app: Option<str>) -> core.Ticket {
         held.with { mut l => l.ask(.Open { paths: paths.clone(), app: app.clone() }) }
     }
     fn eject(path: str) -> core.Ticket { held.with { mut l => l.ask(.Eject(path.clone())) } }
     fn favor(folders: Vec<str>) { held.with { mut l => l.tell(.Favor(folders.clone())) } }
+    fn take() -> Vec<file_explorer.browser.Heard> { held.with { mut l => l.take() } }
+    fn awaits() -> bool { held.with { l => !l.open.is_empty() } }
+    fn unasked() -> core.Ticket { held.with { mut l => l.unasked() } }
 }
-/// For a trial: it only notes what `MacOpener` would have done, so that no app of the person starts and no disk goes.
-/// Nothing answers.
-pub layer NotedOpener(held: view Mutex<FilesLink>, notes: view Mutex<Vec<str>>): file_explorer.browser.Opener {
+/// For a trial, over `Files`: it only notes what that would have done, so that no app of the person starts and no disk
+/// goes. Nothing answers.
+pub layer NotedOpener(notes: view Mutex<Vec<str>>):
+    file_explorer.browser.Opener
+    needs { file_explorer.browser.Opener, Ends }
+{
     fn open(paths: Vec<str>, app: Option<str>) -> core.Ticket {
         let with = if app is .Some(a) { " with $a" } else { "" }
         notes.with { mut all => all.push("open ${std.text.join(paths, ", ")}$with") }
-        held.with { mut l => l.unasked() }
+        Ends.unasked()
     }
     fn eject(path: str) -> core.Ticket {
         notes.with { mut all => all.push("eject $path") }
-        held.with { mut l => l.unasked() }
+        Ends.unasked()
     }
-    fn favor(folders: Vec<str>) { held.with { mut l => l.tell(.Favor(folders.clone())) } }
-}
-pub layer MacNews(held: view Mutex<FilesLink>): file_explorer.browser.News {
-    fn take() -> Vec<file_explorer.browser.Heard> {
-        held.with { mut l =>
-            let all = l.line.take()
-            for h in all { if h.ticket is .Some(t) && is_answer(h.event) { l.end(t) } }
-            all
-        }
-    }
+    fn favor(folders: Vec<str>) { file_explorer.browser.Opener.favor(folders) }
 }
 /// Whether nothing more has to come after it.
 priv fn is_answer(e: file_explorer.browser.Event) -> bool {
@@ -162,16 +169,16 @@ priv fn is_answer(e: file_explorer.browser.Event) -> bool {
 
 test "what a trial would open is noted, and nobody is asked to open it" {
     let (line, way) = line()
-    let held = std.sync.Mutex.new(FilesLink.new(line))
     let notes = std.sync.Mutex.new(Vec.new<str>())
-    provide { NotedOpener(held, notes) } {
-        let first = file_explorer.browser.Opener.open(["/box/a.txt", "/box/b.txt"], .None)
-        let second = file_explorer.browser.Opener.open(["/box/a.txt"], .Some("/Applications/Text.app"))
-        let third = file_explorer.browser.Opener.eject("/box/Stick")
-        assert first != second && second != third && !held.with({ mut l => l.awaits() })
+    provide { Files(FilesLink.new(line)) } {
+        provide { NotedOpener(notes) } {
+            let first = file_explorer.browser.Opener.open(["/box/a.txt", "/box/b.txt"], .None)
+            let second = file_explorer.browser.Opener.open(["/box/a.txt"], .Some("/Applications/Text.app"))
+            let third = file_explorer.browser.Opener.eject("/box/Stick")
+            assert first != second && second != third && !Ends.awaits()
+        }
     }
     line.close(move way)
-    let _ = std.sync.Mutex.into_inner(move held)
     assert std.sync.Mutex.into_inner(move notes) == [
         "open /box/a.txt, /box/b.txt", "open /box/a.txt with /Applications/Text.app", "eject /box/Stick"
     ]
@@ -179,19 +186,17 @@ test "what a trial would open is noted, and nobody is asked to open it" {
 
 test "a job that finds no room ends at once with a reason, and a word to stop one waits" {
     let (line, way) = line()
-    let held = std.sync.Mutex.new(FilesLink.new(line))
-    provide { MacFolders(held), MacJobs(held), MacNews(held) } {
-        for i in 0..worker.MOST_JOBS { let _ = file_explorer.browser.Folders.details("/box/$i") }
-        let open = held.with { l => l.open.len() }
-        let late = file_explorer.browser.Jobs.begin(.Trash(["/box/a.txt"]))
-        file_explorer.browser.Jobs.settle(.new(1), .Skip, false)
-        file_explorer.browser.Jobs.stop(.new(1))
-        let heard = file_explorer.browser.News.take()
-        assert heard.len() == 1 && heard[0].ticket == .Some(late)
-        assert heard[0].event is .Finished(o) && o.troubles[0].why == .Crowded && o.changes.is_empty()
-        // Only what is on its way, and the job that was asked about.
-        assert held.with({ l => l.open.len() }) == open + 1
-    }
+    let l = FilesLink.new(line)
+    for i in 0..worker.MOST_JOBS { let _ = l.ask(.Details("/box/$i")) }
+    let open = l.open.len()
+    let late = l.ask(.Begin(.Trash(["/box/a.txt"])))
+    l.settle(.new(1), .Skip, false)
+    l.tell(.Stop(.new(1)))
+    let heard = l.take()
+    assert heard.len() == 1 && heard[0].ticket == .Some(late)
+    assert heard[0].event is .Finished(o) && o.troubles[0].why == .Crowded && o.changes.is_empty()
+    // Only what is on its way, and the job that was asked about.
+    assert l.open.len() == open + 1
     let said: Vec<Ask> = []
     if move (try way.recv()) is .Ok(far) {
         for _ in 0..worker.MOST_JOBS { let _ = far.next() }
@@ -201,6 +206,5 @@ test "a job that finds no room ends at once with a reason, and a word to stop on
         worker.Far.hang_up<Asked, file_explorer.browser.Heard>(move far)
     }
     line.close(move way)
-    let _ = std.sync.Mutex.into_inner(move held)
     assert said.len() == 1 && said[0] is .Stop(job) && job == .new(1)
 }

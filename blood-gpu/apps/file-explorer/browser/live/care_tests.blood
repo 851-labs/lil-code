@@ -48,11 +48,10 @@ test "a copy keeps everything that belongs to a file, here and on another disk" 
         assert mount(camp, "far", 40) == ""
         let facts = sh("$home/rich", FACTS)
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         let seen = scope {
             let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacJobs(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 let rich: Vec<str> = ["$home/rich"]
                 let near = does(.Copy { items: rich.clone(), into: "$home/near" }, .Stop)
                 let far = does(.Copy { items: rich.clone(), into: "$home/far" }, .Stop)
@@ -60,7 +59,6 @@ test "a copy keeps everything that belongs to a file, here and on another disk" 
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         unmount(camp, "far")
         let _ = sh(home, FREE)
         assert (seen.0, seen.1) == (0, 0)
@@ -82,11 +80,10 @@ test "a move to another disk leaves nothing behind, and comes back" {
         assert sh(home, "mkdir big && mkfile -n 200m big/file && echo small > big/a && dd if=/dev/urandom of=big/full bs=1m count=60 2>/dev/null") == ""
         let facts = sh("$home/rich", FACTS)
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         let seen = scope {
             let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacJobs(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 let job = file_explorer.browser.Jobs.begin(.Move { items: ["$home/rich"], into: "$home/far" })
                 let there = until_asked(job)
                 let (left, moved) = (is_there("$home/rich"), sh("$home/far/rich", FACTS))
@@ -96,7 +93,6 @@ test "a move to another disk leaves nothing behind, and comes back" {
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         let left = (is_there("$home/far/big"), stray("$home/far"))
         let full = std.sys.Fs.stat("$home/big/full")?.len
         unmount(camp, "far")
@@ -130,11 +126,10 @@ test "a stopped job is whole or not there, and parts of a crash go" {
         ]
         save_unfinished(camp.data, unfinished_name(99_999_999, 0), Unfinished { parts })?
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         let seen = scope {
             let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacJobs(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 let job = file_explorer.browser.Jobs.begin(.Move { items: ["$home/many"], into: "$home/far" })
                 for _ in 0..200 {
                     if file_explorer.browser.News.take().any({ h => h.event is .Progress(p) && p.items > 0 }) { break }
@@ -145,7 +140,6 @@ test "a stopped job is whole or not there, and parts of a crash go" {
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         let here = (std.sys.Fs.list("$home/many") ?? []).len()
         let there = (std.sys.Fs.list("$home/far/many") ?? []).len()
         let left = stray("$home/far")
@@ -223,13 +217,12 @@ test "what Get Info changes leaves the rest of the file as it was, and a disk sa
         assert sh(home, "echo a > a.txt; xattr -w com.example.note kept a.txt; echo odd > odd.txt; $odd; mkdir far") == ""
         assert mount(camp, "far", 40) == ""
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         let path = "$home/a.txt"
         let list = "xattr -lsx a.txt; stat -f '%m %B %Sf' a.txt"
         let seen = scope {
             let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacFolders(held), MacJobs(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 let red = file_explorer.browser.Tag { name: "Red", color: .Red }
                 let _ = does(.Tag([(path.clone(), [red])]), .Stop)
                 let before = sh(home, list)
@@ -246,7 +239,6 @@ test "what Get Info changes leaves the rest of the file as it was, and a disk sa
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         unmount(camp, "far")
         assert seen.1 is .Some(d) && d.hides_ending && d.comment == "seen" && d.item.tags.len() == 1
         assert seen.0 == seen.2 && seen.0.contains("com.example.note")

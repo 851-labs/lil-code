@@ -251,11 +251,10 @@ test "undo doesn't move a file that somebody put there since" {
         let home = camp.home.clone()
         assert sh(home, "mkdir to; echo a > a") == ""
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         let undone = scope {
             let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacJobs(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 let moved = file_explorer.browser.Jobs.begin(.Move { items: ["$home/a"], into: "$home/to" })
                 let _ = until_asked(moved)
                 let _ = sh(home, "echo theirs > n; mv n to/a")
@@ -263,7 +262,6 @@ test "undo doesn't move a file that somebody put there since" {
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         assert !undone.troubles.is_empty() && sh(home, "cat to/a; ls") == "theirs\nto\n"
     }
 }

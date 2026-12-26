@@ -144,14 +144,12 @@ test "taking everything back in turn leaves the home as it was" {
             let camp = pitch(dir.path())?
             seed_home(camp.home)?
             let (line, way) = line()
-            let held = std.sync.Mutex.new(FilesLink.new(line))
             let found = scope {
                 let work = fork { serve_unseen(way, camp.fence()) }
                 defer std.tasks.Task.cancel(move work)
-                provide { MacJobs(held), MacNews(held) } { try back_and_forth(mut t, camp) }
+                provide { Files(FilesLink.new(line)) } { try back_and_forth(mut t, camp) }
             }
             line.close(move way)
-            let _ = std.sync.Mutex.into_inner(move held)
             found? && stray(camp.home).is_empty()
         }
     }
@@ -165,14 +163,12 @@ test "no text is ever lost, whatever others do" {
             let camp = pitch(dir.path())?
             seed_home(camp.home)?
             let (line, way) = line()
-            let held = std.sync.Mutex.new(FilesLink.new(line))
             let found = scope {
                 let work = fork { serve_unseen(way, camp.fence()) }
                 defer std.tasks.Task.cancel(move work)
-                provide { MacJobs(held), MacNews(held) } { try among_others(mut t, camp) }
+                provide { Files(FilesLink.new(line)) } { try among_others(mut t, camp) }
             }
             line.close(move way)
-            let _ = std.sync.Mutex.into_inner(move held)
             let lost = found?
             t.show("lost", lost)
             lost.is_empty() && stray(camp.home).is_empty()

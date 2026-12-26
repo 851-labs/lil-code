@@ -80,14 +80,12 @@ test "a Trash that is a link isn't emptied" {
         let camp = pitch(dir.path())?
         assert sh(camp.home, "mkdir Documents; echo a > Documents/a; rmdir ../data/trash; ln -s ../home/Documents ../data/trash") == ""
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         scope {
             let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacErase(held), MacNews(held) } { let _ = until_asked(file_explorer.browser.Erase.empty_trash()) }
+            provide { Files(FilesLink.new(line)) } { let _ = until_asked(file_explorer.browser.Erase.empty_trash()) }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         assert sh(camp.home, "ls Documents") == "a\n"
     }
 }
@@ -99,11 +97,10 @@ fn tries(
     Shovel, disk.Calls
 } {
     let (line, way) = line()
-    let held = std.sync.Mutex.new(FilesLink.new(line))
     let out: Vec<file_explorer.browser.Outcome> = scope {
         let work = fork { serve_unseen(way, camp.fence()) }
         defer std.tasks.Task.cancel(move work)
-        provide { MacJobs(held), MacNews(held) } {
+        provide { Files(FilesLink.new(line)) } {
             let all: Vec<file_explorer.browser.Outcome> = []
             for w in works {
                 let job = file_explorer.browser.Jobs.begin(w)
@@ -120,7 +117,6 @@ fn tries(
         }
     }
     line.close(move way)
-    let _ = std.sync.Mutex.into_inner(move held)
     out
 }
 test "a folder that nobody may delete is copied, as Documents is one" {
@@ -171,11 +167,10 @@ test "undo leaves alone what somebody put in the place" {
         let home = camp.home.clone()
         assert sh(home, "echo a > a; echo t > t") == ""
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         scope {
             let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacJobs(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 let named = file_explorer.browser.Jobs.begin(.Rename([("$home/a", "b")]))
                 let _ = until_asked(named)
                 let tagged = file_explorer.browser.Jobs.begin(.Tag([("$home/t", [])]))
@@ -186,7 +181,6 @@ test "undo leaves alone what somebody put in the place" {
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         assert sh(home, "cat b; xattr t | grep Tags") == "theirs\ncom.apple.metadata:_kMDItemUserTags\n"
     }
 }
@@ -198,11 +192,10 @@ test "quitting in the middle of a copy leaves no part for good" {
         let home = camp.home.clone()
         assert sh(home, "mkdir many to && cd many && seq 9000 | split -l 1 -a 4 -") == ""
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         scope {
             let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacJobs(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 let _ = file_explorer.browser.Jobs.begin(.Copy { items: ["$home/many"], into: "$home/to" })
                 for _ in 0..200 {
                     if file_explorer.browser.News.take().any({ h => h.event is .Progress(p) && p.items > 0 }) { break }
@@ -211,7 +204,6 @@ test "quitting in the middle of a copy leaves no part for good" {
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         let left = stray("$home/to")
         let known = sh(camp.data, "cat Copies-* 2>/dev/null; true")
         assert left.is_empty() || known.contains(".miso-copy")
@@ -302,11 +294,10 @@ test "what couldn't be taken back can be another time, and a lock is only taken 
         let home = camp.home.clone()
         assert sh(home, "mkdir in to; echo a > in/a; echo b > b; chflags uchg b") == ""
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         let seen = scope {
             let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacJobs(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 let moved = file_explorer.browser.Jobs.begin(.Move { items: ["$home/in/a"], into: "$home/to" })
                 let _ = until_asked(moved)
                 let _ = sh(home, "chmod 555 in")
@@ -321,7 +312,6 @@ test "what couldn't be taken back can be another time, and a lock is only taken 
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         assert seen == (1, 0, 1) && is_there("$home/in/a") && sh(home, "stat -f '%Sf' b") == "-\n"
     }
 }

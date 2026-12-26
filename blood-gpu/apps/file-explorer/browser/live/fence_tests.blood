@@ -170,12 +170,11 @@ test "no job takes or changes something outside, also not one that was dropped f
             ])
         }
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         let wrong: Vec<str> = []
         scope {
             let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacJobs(held), MacErase(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 for i in 0..works.len() {
                     let o = does(works[i], .Replace)
                     if !o.troubles.any({ t => t.why == .NoPermission }) || !o.changes.is_empty() {
@@ -188,7 +187,6 @@ test "no job takes or changes something outside, also not one that was dropped f
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         let after = sh(home, list)
         unmount(camp, "loose")
         assert ready == "" && wrong == [] && before == after
@@ -206,18 +204,16 @@ test "there is no worker without a fence" {
         assert Fence.around("", camp.data, []).files() == 0 && Fence.around(camp.home, "", []).files() == 0
         assert Fence.around(camp.home, camp.data, ["${camp.home}/none"]).files() == 0
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         let is_listed = scope {
             let work = fork { serve_unseen(way, .around("/", "${camp.data}/new", [])) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacFolders(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 until_listed(
                     file_explorer.browser.Folders.look(.Folder(camp.home.clone()), file_explorer.browser.Order {})
                 )
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         assert !is_listed && !is_there("${camp.data}/new")
     }
 }
@@ -241,11 +237,10 @@ test "a link in the place of the app's own folder gets no Trash and no notes" {
         let camp = pitch(dir.path())?
         assert sh(camp.home, "mkdir ../outside to; echo a > a; echo b > b") == ""
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         let troubles = scope {
             let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacJobs(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 let before = does(.Trash(["${camp.home}/a"]), .Stop).troubles.len()
                 let _ = sh(camp.home, "mv ../data ../data2; ln -s outside ../data")
                 let after = does(.Trash(["${camp.home}/b"]), .Stop).troubles.len()
@@ -254,7 +249,6 @@ test "a link in the place of the app's own folder gets no Trash and no notes" {
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         assert troubles == (0, 1, 1) && sh(camp.home, "ls . to ../outside") == ".:\nb\nto\n\n../outside:\n\nto:\n"
     }
 }
@@ -266,11 +260,10 @@ test "undo and put back don't lead out" {
         let home = camp.home.clone()
         assert sh(home, "mkdir ../outside to from; echo a > from/a; echo b > from/b") == ""
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         let seen = scope {
             let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacJobs(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 let moved = file_explorer.browser.Jobs.begin(.Move { items: ["$home/from/a"], into: "$home/to" })
                 let _ = until_asked(moved)
                 let gone = does(.Trash(["$home/from/b"]), .Stop)
@@ -281,7 +274,6 @@ test "undo and put back don't lead out" {
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         assert seen == (1, 1) && sh(home, "cd ../outside; find . | sort") == ".\n./from\n./to\n./to/a\n"
     }
 }
@@ -442,11 +434,10 @@ test "an app that starts leaves the copies of another one alone" {
         let home = camp.home.clone()
         assert sh(home, "mkdir many to; cd many; seq 3000 | split -l 1 -a 4 -") == ""
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         let troubles = scope {
             let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacJobs(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 let job = file_explorer.browser.Jobs.begin(.Copy { items: ["$home/many"], into: "$home/to" })
                 for _ in 0..200 {
                     if file_explorer.browser.News.take().any({ h => h.event is .Progress(p) && p.items > 0 }) { break }
@@ -457,7 +448,6 @@ test "an app that starts leaves the copies of another one alone" {
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         assert troubles == 0 && sh(home, "ls to/many | wc -l | tr -d ' \\n'") == "3000"
     }
 }

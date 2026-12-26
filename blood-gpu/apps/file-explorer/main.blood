@@ -66,7 +66,6 @@ pub fn main() -> u8 {
             let fence = file_explorer.browser.live.Fence.around(home, data, disks)
             if s.first.is_empty() { s.first = home.clone() }
             let (line, way) = file_explorer.browser.live.line()
-            let held = std.sync.Mutex.new(file_explorer.browser.live.FilesLink.new(line))
             let (views_line, views_way) = file_explorer.views.live.line()
             provide {
                 std.tasks.PoolTasks, bell.Mac, bell.Ringing, file_explorer.browser.live.Mac,
@@ -80,44 +79,34 @@ pub fn main() -> u8 {
                     let keeping = fork { file_explorer.views.live.serve(views_way, data) }
                     defer std.tasks.Task.cancel(move keeping)
                     provide {
-                        file_explorer.browser.live.MacFolders(held), file_explorer.browser.live.MacJobs(held),
-                        file_explorer.browser.live.MacErase(held)
-                        file_explorer.browser.live.NotedOpener(held, notes), file_explorer.browser.live.MacNews(held),
+                        file_explorer.browser.live.Files(file_explorer.browser.live.FilesLink.new(line))
                         file_explorer.views.live.Views(file_explorer.views.live.ViewsLink.new(views_line))
                         file_explorer.pictures.Mac
                     } {
-                        if s.tools.unseen.on {
-                            provide {
-                                file_explorer.outside.samples.QuickLookMock(looks),
-                                file_explorer.outside.samples.ClipboardMock(board)
-                                file_explorer.outside.samples.SharingMock(sharing),
-                                file_explorer.outside.samples.DragsMock(hands)
-                            } {
-                                while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (
-                                    bool, u64
-                                ) {
-                                    turn_on_disk(held, mut s, id, mut sh, mut w, t)
-                                }) {}
-                            }
-                        } else {
-                            let trial = "miso-trial-${std.sys.Process.pid()}"
-                            provide {
-                                file_explorer.outside.live.Panel, file_explorer.outside.live.Boards,
-                                file_explorer.outside.live.Sheet, file_explorer.outside.live.Mac
-                                file_explorer.outside.live.Clipboard(trial), file_explorer.outside.live.Sharing
-                            } {
-                                let goes_on = true
-                                while goes_on {
-                                    // The window is there after the first turn, and drags need it.
-                                    let host = r.host(.Main(s.lead))
-                                    provide { file_explorer.drags.Mac(host) } {
-                                        goes_on = r.next(
-                                            mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (
-                                                bool, u64
-                                            ) {
-                                                turn_on_disk(held, mut s, id, mut sh, mut w, t)
-                                            }
-                                        )
+                        provide { file_explorer.browser.live.NotedOpener(notes) } {
+                            if s.tools.unseen.on {
+                                provide {
+                                    file_explorer.outside.samples.QuickLookMock(looks),
+                                    file_explorer.outside.samples.ClipboardMock(board)
+                                    file_explorer.outside.samples.SharingMock(sharing),
+                                    file_explorer.outside.samples.DragsMock(hands)
+                                } {
+                                    while r.next(mut s, windows, draw_window, on, turn_on_disk) {}
+                                }
+                            } else {
+                                let trial = "miso-trial-${std.sys.Process.pid()}"
+                                provide {
+                                    file_explorer.outside.live.Panel, file_explorer.outside.live.Boards,
+                                    file_explorer.outside.live.Sheet, file_explorer.outside.live.Mac
+                                    file_explorer.outside.live.Clipboard(trial), file_explorer.outside.live.Sharing
+                                } {
+                                    let goes_on = true
+                                    while goes_on {
+                                        // The window is there after the first turn, and drags need it.
+                                        let host = r.host(.Main(s.lead))
+                                        provide { file_explorer.drags.Mac(host) } {
+                                            goes_on = r.next(mut s, windows, draw_window, on, turn_on_disk)
+                                        }
                                     }
                                 }
                             }
@@ -134,7 +123,6 @@ pub fn main() -> u8 {
             line.close(move way)
             views_line.close(move views_way)
             for one in std.sync.Mutex.into_inner(move notes) { std.sys.Stdio.eprintln("file-explorer: would $one") }
-            let _ = std.sync.Mutex.into_inner(move held)
         } else {
             let held = std.sync.Mutex.new(file_explorer.browser.samples.BrowserWorld.sample())
             let views = std.sync.Mutex.new(file_explorer.views.samples.ViewsWorld.new())
@@ -163,11 +151,10 @@ pub fn main() -> u8 {
 }
 /// A turn on real files, which take their time and have the clock of the Mac.
 priv fn turn_on_disk(
-    held: view Mutex<file_explorer.browser.live.FilesLink>, mut s: State, id: WinId, mut sh: ui.Window
-    mut w: ui.Scene<Msg>, t: ui.Turn
+    mut s: State, id: WinId, mut sh: ui.Window, mut w: ui.Scene<Msg>, move t: ui.Turn
 ) -> (bool, u64)
     needs {
-        file_explorer.browser.live.Mac
+        file_explorer.browser.live.Mac, file_explorer.browser.live.Ends
         file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.Erase,
         file_explorer.browser.Opener, file_explorer.browser.News
         file_explorer.outside.QuickLook, file_explorer.outside.Clipboard, file_explorer.outside.Sharing,
@@ -176,7 +163,7 @@ priv fn turn_on_disk(
         ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock
         std.sys.Fs, std.sys.Stdio
     } {
-    s.is_busy = held.with({ mut l => l.awaits() })
+    s.is_busy = file_explorer.browser.live.Ends.awaits()
     s.set_clock(file_explorer.browser.live.clock())
     turn(mut s, id, mut sh, mut w, t)
 }

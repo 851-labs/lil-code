@@ -74,16 +74,14 @@ test "the live layers of the browser keep the contract" {
         let camp = pitch(dir.path())?
         furnish(camp.home)?
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         let wrong = scope {
             let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacFolders(held), MacJobs(held), MacErase(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 file_explorer.browser.samples.browser_story(camp.home) { => worker.Bell.wait() }
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         assert wrong == []
         assert stray(camp.home) == []
     }

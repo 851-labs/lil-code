@@ -36,16 +36,14 @@ test "the box itself can't be deleted" {
         Mac.stop(files)
         Mac.free(files)
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         scope {
             let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacErase(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 let _ = until_asked(file_explorer.browser.Erase.erase(file_explorer.browser.Doomed.of([it])))
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         assert sh(camp.data, "cat ../home/a ../home/in/b 2>/dev/null; true") == "a\nb\n"
     }
 }

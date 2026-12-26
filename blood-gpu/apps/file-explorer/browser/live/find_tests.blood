@@ -34,7 +34,6 @@ test "searches and tags find files, with the index and without" {
         let seen: Vec<Vec<str>> = []
         for with_index in [false, true] {
             let (line, way) = line()
-            let held = std.sync.Mutex.new(FilesLink.new(line))
             scope {
                 let work = fork {
                     if with_index {
@@ -45,7 +44,7 @@ test "searches and tags find files, with the index and without" {
                     } else { serve_unseen(way, camp.fence()) }
                 }
                 defer std.tasks.Task.cancel(move work)
-                provide { MacFolders(held), MacJobs(held), MacNews(held) } {
+                provide { Files(FilesLink.new(line)) } {
                     let _ = does(.Tag([("$home/in/other", [red.clone()])]), .Stop)
                     seen.push(names_at(.Search(file_explorer.browser.Query { words: "PLAN big", within: .Some(home.clone()) })))
                     seen.push(names_at(.Tag("Red")))
@@ -53,7 +52,6 @@ test "searches and tags find files, with the index and without" {
                 }
             }
             line.close(move way)
-            let _ = std.sync.Mutex.into_inner(move held)
         }
         assert seen == [["Big plan.txt", "plan big"], ["other"], [], ["other"], ["other"], []]
         // The first ticket was the job's.
@@ -71,11 +69,10 @@ test "a disk is in the side bar until it is ejected, and one in use stays" {
         assert mount(camp, "far", 20) == ""
         std.sys.Fs.write("$home/far/open", [])?
         let (line, way) = line()
-        let held = std.sync.Mutex.new(FilesLink.new(line))
         let seen = scope {
             let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
-            provide { MacFolders(held), MacOpener(held), MacNews(held) } {
+            provide { Files(FilesLink.new(line)) } {
                 let before = names_at(.Computer)
                 let fd: Option<std.os.Fd> = try std.sys.Fs.open("$home/far/open", .Read)
                 let busy = ejects("$home/far")
@@ -88,7 +85,6 @@ test "a disk is in the side bar until it is ejected, and one in use stays" {
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         unmount(camp, "far")
         assert seen.0.len() == 1 && seen.1 == "Fault.Busy" && seen.2 == "" && seen.3.is_empty() && !seen.4
     }
