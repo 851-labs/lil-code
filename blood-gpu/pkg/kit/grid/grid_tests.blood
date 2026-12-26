@@ -293,6 +293,10 @@ test "Return edits the name without its ending, and Escape, an empty name and a 
     d.kind("a/b")
     d.key(.Enter)
     assert d.page.grid.edit is .Some(_) && d.page.said.len() == 1
+    // Under the field, and not beyond the edge although the cell is the last of its row.
+    let says = d.place("No slash")
+    let field = d.scene.rect_of(d.page.grid.field_id()) ?? ui.Rect.zero()
+    assert says.y >= field.bottom() - 4.0 && says.right() <= W && says.w > 100.0
     d.key(.Escape)
     assert d.page.grid.edit is .None && d.page.said.len() == 1
     // Typed before the field is there.

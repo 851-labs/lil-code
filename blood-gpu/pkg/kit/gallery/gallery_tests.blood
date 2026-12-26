@@ -146,6 +146,33 @@ test "several are dragged to a folder, which opens under them" {
     assert d.page.said[1] == "on in 5 5" && d.page.carry.held() is .None
 }
 
+test "the large preview is dragged like its square, and goes on when other things are shown" {
+    let d = page(9)
+    d.send(.Down { x: 200.0, y: 200.0 })
+    d.send(.Move { x: 220.0, y: 200.0 })
+    assert d.page.gallery.dragged() == ["1"] && d.page.carry.holds("1") && d.page.gallery.chosen() == ["1"]
+    let (x, y) = at(d, 4)
+    d.send(.Move { x, y })
+    d.wait(800)
+    assert d.page.said == ["spring 5"] && d.page.carry.holds("1")
+    d.send(.Up { x, y })
+    d.frames(3)
+    assert d.page.said.len() == 2 && d.page.carry.held() is .None
+}
+
+test "what is wrong with a name is said below it" {
+    let d = page(9)
+    press(mut d, 1)
+    d.key(.Enter)
+    d.frames(3)
+    d.page.gallery.set_problem("The name is taken.")
+    d.redraw()
+    let says = d.place("The name is taken.")
+    assert says.y >= H - STRIP - TITLE && says.bottom() <= H
+    d.key(.Enter)
+    assert d.page.gallery.edit is .Some(_) && d.page.said == []
+}
+
 test "the panel is resized at its edge, and hides when there is no room" {
     let d = page(3)
     let x = W - 260.0

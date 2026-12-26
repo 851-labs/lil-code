@@ -64,6 +64,8 @@ pub struct State {
     from: Spot
     /// It is one of several, and is chosen alone only when the button goes up without a drag.
     late: bool
+    /// It is the large preview.
+    large: bool = false
     moved: bool = false
     /// The cell isn't shown any more. Only the hand still has it.
     gone: bool = false
@@ -92,7 +94,7 @@ pub enum Msg {
     Key { key: ui.KeyIn, mods: ui.Mods }
     Type(str)
     /// A click on the large preview, or two.
-    Large { clicks: u32 }
+    Large { at: Spot, clicks: u32 }
     Rename
     TakeEdge { w: f32, x: f32 }
     PullEdge(f32)
@@ -314,9 +316,18 @@ pub fn State.on<M>(mut s: State, move m: Msg, mut cmds: ui.Cmds<M>, about: |u64|
         }
         .Key { key, mods } => return s.key(key, mods, mut cmds, about)
         .Type(text) => return s.letters(text, now, about)
-        .Large { clicks } => {
+        .Large { at, clicks } => {
             cmds.focus(s.focus_id())
-            if clicks == 2 && s.current() is .Some(id) { return .Some(.Opened(move id)) }
+            s.typed.forget()
+            s.grab = .None
+            let i = s.large()?
+            if clicks == 2 { return .Some(.Opened(s.ids[i].clone())) }
+            s.grab = .Some(Grab { cell: i, from: at, late: false, large: true })
+            // What is in the hand is what is chosen.
+            if s.picks.count() == 0 {
+                s.picks.only(i)
+                return .Some(.Chose)
+            }
         }
         .Rename => if s.o.edits && s.edit is .None && s.large() is .Some(i) {
             let id = s.ids[i].clone()
@@ -395,7 +406,9 @@ priv fn State.pull(mut s: State, to: Spot, now: u64, about: |u64| -> Item) -> Op
     if !far || !s.o.drags || !s.picks.has(g.cell) { return .None }
     s.grab = .Some(Grab { moved: true, ..g })
     let left = s.lead(s.strip.view) + g.cell.to_f32() * STEP - s.strip.at(now)
-    let from = ui.Rect.new(f.left + left, f.top, STEP, STRIP)
+    let from = if g.large {
+        ui.Rect.new(f.left + f.x - STEP / 2.0, f.top + f.y - STRIP / 2.0, STEP, STRIP)
+    } else { ui.Rect.new(f.left + left, f.top, STEP, STRIP) }
     let id = s.ids[g.cell].clone()
     s.hand = Hand { id: id.clone(), name: about(g.cell).name.clone(), ids: s.chosen() }
     .Some(.Carry(.Lift { id, node: ui.NO_KEY, from, start_x: f.left + f.x, start_y: f.top + f.y, x, y }))

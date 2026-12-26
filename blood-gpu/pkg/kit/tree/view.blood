@@ -15,8 +15,6 @@ priv const MARK: f32 = 16.0
 priv const FIELD: f32 = 20.0
 /// From the edge of that field to the name. The usual one would put the edge over the icon.
 priv const FIELD_SIDE: f32 = 2.0
-/// What is wrong with a name gets this much, further to the left if it has to, and then fits in two lines.
-priv const PROBLEM: f32 = 158.0
 
 /// The symbol for a file with this name.
 pub fn symbol_of(name: str) -> kit.Symbol {
@@ -241,28 +239,8 @@ priv fn State.draw_problem(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32
     if words.is_empty() { return }
     let .Some(row) = s.nodes.row_of(match e.what { .Old(i) => i, .New { .. } => DRAFT }) else { return }
     let top = s.rows.top(row, v.now_ns)
-    let end = top + s.tall()
-    // It isn't cut off with the rows, so it goes when its row is out of sight.
-    if end <= 0.0 || top >= h { return }
-    let from = left_of(s.nodes.lines[row].depth) + ARROW + ICON - FIELD_SIDE
-    let x = std.num.max(std.num.min(from, w - PAD - PROBLEM), PAD)
-    let room = std.num.max(w - x - PAD, 40.0)
-    let font = p.font(.Subheadline)
-    let two = p.line(.Subheadline) * 2.0 + kit.SPACE_XS * 2.0
-    let above = h - end < two && top >= two
-    // Over the other rows, whose names must not show through.
-    let box = v.style(ui.Style {
-        overlay: true, bg: .Some(kit.raised(p, p.window)), border_w: 1.0, border: .Some(p.red), radius: p.m.radii.field
-        pad: ui.Insets.all(kit.SPACE_XS)
-    })
-    let hold = kit.open_at(mut v, "problem", x, if above { 0.0 } else { end })
-    let tall: ui.Sizing = if above { .Fixed(top) } else { .Hug }
-    let side = v.open_col("side", ui.Box { w: .Fixed(room), h: tall, justify: if above { .End } else { .Start } })
-    let plate = v.open_stack("plate", ui.Box { w: .Fixed(room), h: .Hug, style: box })
-    v.text_box("words", words, .Fill, .Hug, v.style(ui.Style { color: .Some(kit.Tone.Alert.words(p)), font }))
-    v.end(move plate)
-    v.end(move side)
-    v.end(move hold)
+    let left = left_of(s.nodes.lines[row].depth) + ARROW + ICON - FIELD_SIDE
+    kit.naming_problem(mut v, words, ui.Rect.new(left, top, std.num.max(w - left, 1.0), s.tall()), ui.Size { w, h }, p)
 }
 
 // Dragging

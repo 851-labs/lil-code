@@ -69,6 +69,23 @@ priv fn State.draw_large<M: std.Clone>(
 ) {
     let p = f.p
     let line = p.line(.Body)
+    let h = std.num.max(f.top() - TITLE, 0.0)
+    // This one stays whatever it shows, so a drag that began here goes on.
+    let hold = v.open_stack("preview", ui.Box {
+        w: .Fixed(f.w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true })
+    })
+    if f.large is .Some(i) {
+        // Keyed by what it shows, so that a preview keeps nothing of the one before it.
+        let own = v.open_stack_at("large", s.ids[i].hash(), ui.Box { w: .Fixed(f.w), h: .Fixed(h) })
+        part(mut v, .Large { at: i, w: f.w, h })
+        v.end(move own)
+        v.describe_role(.Image)
+        v.describe_name(about(i).name)
+    }
+    v.end(move hold)
+    v.on_input { move e => with_send(s.on_large(e, f), send) }
+    v.skip_tab()
+    v.keep_focus()
     let .Some(i) = f.large else {
         kit.place_text(
             mut v, "empty", s.o.empty, ui.Rect.new(0.0, (f.h - line) / 2.0, f.w, line), p.centered(.Body), p.secondary,
@@ -76,23 +93,6 @@ priv fn State.draw_large<M: std.Clone>(
         return
     }
     let item = about(i)
-    let h = std.num.max(f.top() - TITLE, 0.0)
-    // Keyed by what it shows, so that a preview keeps nothing of the one before it.
-    let own = v.open_stack_at("large", s.ids[i].hash(), ui.Box {
-        w: .Fixed(f.w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true })
-    })
-    part(mut v, .Large { at: i, w: f.w, h })
-    v.end(move own)
-    v.describe_role(.Image)
-    v.describe_name(item.name)
-    v.on_input { move e => with_send(match e.kind {
-        .Down { button, clicks } => if button is .Right || button is .Left && e.mods.ctrl {
-            .Menu(.Menu { cell: .Some(i), keys: false })
-        } else if button is .Left { .Send(.Large { clicks }) } else { .Pass }
-        _ => .Pass
-    }, send) }
-    v.skip_tab()
-    v.keep_focus()
     if s.edit is .Some(_) { return }
     let font = p.font(.Headline)
     let short = kit.shorten(mut v, item.name, font, std.num.max(f.w - SIDE * 4.0, 0.0), .Middle)
@@ -251,6 +251,8 @@ priv fn State.draw_field<M>(s: State, mut v: ui.View<M>, f: Frame, send: |move M
         if here && !e.name.seen { v.tell(send(.FieldSeen)) }
         if !here && e.name.seen { v.tell(send(.FieldLeft)) }
     }
+    let at = ui.Rect.new((f.w - wide) / 2.0, y, wide, FIELD)
+    kit.naming_problem(mut v, e.name.problem, at, ui.Size { w: f.w, h: f.h }, f.p)
 }
 
 // What the hand and the clock do
@@ -306,6 +308,17 @@ priv fn State.on_pointer(s: State, e: ui.InputEvent, f: Frame) -> ui.Reply<Msg> 
             if s.strip.most() <= 0.0 { return .Pass }
             .Send(.Roll(.Wheel { by, precise, phase, momentum, at_ns: e.time_ns }))
         }
+        _ => .Pass
+    }
+}
+/// The large preview, which is clicked and dragged like its square in the strip.
+priv fn State.on_large(s: State, e: ui.InputEvent, f: Frame) -> ui.Reply<Msg> {
+    let at = Spot { x: e.x, y: e.y, left: e.rect.x, top: e.rect.y }
+    match e.kind {
+        .Down { button, clicks } => if button is .Right || button is .Left && e.mods.ctrl {
+            .Menu(.Menu { cell: f.large, keys: false })
+        } else if button is .Left && f.large is .Some(_) { .Send(.Large { at, clicks }) } else { .Pass }
+        .Move | .Up { .. } | .Cancel => s.on_pointer(e, f)
         _ => .Pass
     }
 }

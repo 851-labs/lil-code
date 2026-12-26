@@ -308,6 +308,8 @@ priv fn State.draw_field<M>(
     v.end(move line)
     v.end(move list)
     v.describe_role(.Group)
+    let at = ui.Rect.new(x, r.y - up + words.y, wide, tall)
+    kit.naming_problem(mut v, e.name.problem, at, ui.Size { w: l.w, h: s.held.view }, p)
 }
 priv const FIELD_MORE: f32 = 6.0
 priv const FIELD_LEAST: f32 = 96.0

@@ -203,6 +203,26 @@ test "Return edits a name in its row, also one that was typed before the field w
     assert d.page.columns.edit is .None && d.page.said[2] == "open c.txt"
 }
 
+test "what is wrong with a name is said under it, and over it at the bottom" {
+    let d = page(200)
+    for (row, above) in [(0u64, false), (11, true)] {
+        let id = "$row.txt"
+        d.page.columns.choose(id, d.scene.now_ns)
+        d.redraw()
+        d.wait(600)
+        press(mut d, id)
+        d.key(.Enter)
+        d.frames(3)
+        d.page.columns.set_problem("No slash")
+        d.redraw()
+        let (says, row) = (d.place("No slash"), at(d, id).1)
+        assert if above { says.bottom() <= row } else { says.y >= row }
+        assert says.y >= 0.0 && says.bottom() <= H
+        d.key(.Escape)
+        d.wait(600)
+    }
+}
+
 test "a column of 100,000 rows draws those in sight, and other rows keep what is chosen" {
     let d = page(100_000)
     d.page.columns.choose("70000.txt", d.scene.now_ns)

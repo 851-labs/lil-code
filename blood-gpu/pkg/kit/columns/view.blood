@@ -73,6 +73,7 @@ pub fn State.draw<M: std.Clone>(
         v.end(move hold)
     }
     s.draw_edges(mut v, p, x, size, send)
+    s.draw_problem(mut v, p, x, size)
     if s.fit is .Some(key) { s.measure(mut v, p, key, send, about) }
     if s.slide.knob_across(ui.Rect.new(0.0, 0.0, w, h), s.wide(), x, now, v.scrollers_take_room) is .Some(k) {
         s.slide.draw_knob(mut v, k, p, |m: kit.scroll.HeldMsg| -> M { send(.Slide(m)) })
@@ -198,6 +199,18 @@ priv fn State.draw_field<M>(
         if here && !e.name.seen { v.tell(send(.FieldSeen)) }
         if !here && e.name.seen { v.tell(send(.FieldLeft)) }
     }
+}
+
+/// What is wrong with a name goes over the columns beside it too.
+priv fn State.draw_problem<M>(s: State, mut v: ui.View<M>, p: kit.Palette, x: f32, size: ui.Size) {
+    let .Some(e) = s.edit else { return }
+    let .Some(k) = s.find_key(e.key) else { return }
+    let c: view Column = s.columns[k]
+    let .Some(row) = c.find(e.id) else { return }
+    let left = s.left(k) - x + NAME - FIELD_SIDE
+    let top = c.rows.top(row, v.now_ns) + (kit.LIST_ROW - FIELD) / 2.0
+    let at = ui.Rect.new(left, top, std.num.max(c.w - NAME - PAD, 40.0), FIELD)
+    kit.naming_problem(mut v, e.name.problem, at, size, p)
 }
 
 /// The lines between the columns. They lie over the rows, so that a hand near one gets it.
