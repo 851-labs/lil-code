@@ -109,3 +109,17 @@ test "Command-X takes only what it copied, also right after the block grew" {
     let (said, _, copied) = at_once([press(.Down, SHIFT), press(.Char { ch: 'x' }, CMD)])
     assert said == ["name of 0 is ", "name of 1 is "] && copied == "File 0\nFile 1"
 }
+
+test "words typed in a cell out of sight all arrive once it has scrolled back" {
+    for ends in [ui.KeyIn.Enter, .Tab] {
+        let d = page(columns(), Options { picks: .Cells }, 40)
+        d.click_at(100.0, HEAD + 10.0)
+        d.send(.Wheel { x: 50.0, y: 90.0, dy: 700.0, precise: true })
+        d.frames(2)
+        for letter in ["h", "e", "l", "l"] { d.send(.Commit { text: letter.clone() }) }
+        d.wait(1000)
+        d.send(.Commit { text: "o" })
+        d.key(ends)
+        assert d.page.said == ["name of 0 is hello"]
+    }
+}

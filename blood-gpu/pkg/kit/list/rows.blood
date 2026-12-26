@@ -160,6 +160,11 @@ fn Rows.offset(r: Rows, now: u64, h: f32) -> f32 {
     }
     r.held.at(now)
 }
+/// Whether all of a row shows and the list doesn't move, so that a field in it can take the keyboard.
+pub fn Rows.stands(r: Rows, row: u64, now: u64) -> bool {
+    let top = r.top(row, now)
+    !r.held.busy(now) && top >= 0.0 && top + r.heights.height(row) <= r.held.view
+}
 /// How tall the list was when it was last drawn.
 pub fn Rows.view(r: Rows) -> f32 { r.held.view }
 /// Where a row is in the list's box.

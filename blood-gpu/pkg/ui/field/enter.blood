@@ -7,6 +7,8 @@ enum FieldEntry {
     All
     /// The app asked for it. That selects all too, unless the app says what else.
     Asked
+    /// The app asked for it with the caret where it is.
+    Kept
     /// What had taken the keyboard closed. The field has the selection from before.
     Back
     /// With the pointer, which then places the caret itself.
@@ -19,7 +21,7 @@ fn entry_selection<Msg>(w: ui.Scene<Msg>, f: FieldBinding, entry: FieldEntry) ->
     match entry {
         .All => all
         .Asked => if f.selection.empty() { all } else { f.selection }
-        .Pressed => f.selection
+        .Pressed | .Kept => f.selection
         .Back => {
             for old in w.eph.left {
                 if old is .Some(s) && s.field == f.id {

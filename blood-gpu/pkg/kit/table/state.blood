@@ -232,7 +232,7 @@ pub fn State.on<M>(
             cmds.focus(s.rows.focus_id())
             return s.end_edit(false)
         }
-        .FieldWaits => if s.edit is .Some(e) { cmds.focus(s.field_id(e)) }
+        .FieldWaits => if s.edit is .Some(e) { cmds.focus_caret(s.field_id(e)) }
         .FieldGone => {
             cmds.focus(s.rows.focus_id())
             return s.end_edit(true)
@@ -291,7 +291,6 @@ fn State.begin_edit<M>(
     match caret { .All => field.select_all(), .End => field.select(words.len(), words.len()) }
     let e = Edit { row: s.ids[row].clone(), at, field: move field }
     s.rows.reveal(row, cmds.now())
-    cmds.focus(s.field_id(e))
     s.edit = .Some(move e)
 }
 priv fn State.field_id(s: State, e: Edit) -> ui.Id {

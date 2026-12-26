@@ -61,6 +61,8 @@ pub enum Msg {
     /// A press on a folder that stays in view: goes to its row.
     Rise(Ref)
     Name(kit.FieldEvent)
+    /// The field stands in sight, and wants the keyboard.
+    NameWaits
     NameSeen
     NameLeft
     Aim(Option<Ref>)
@@ -237,7 +239,7 @@ pub fn State.begin_rename(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
     field.set(name)
     field.select(0, if s.nodes.all[i].node.folder { name.len() } else { stem(name) })
     s.edit = .Some(Edit { what: .Old(i), field: move field })
-    cmds.focus(s.field_id(id.hash()))
+    cmds.focus(s.rows.focus_id())
 }
 /// Shows a row in this folder that asks for the name of something new. `.None` is the top level.
 pub fn State.begin_new(mut s: State, parent: Option<str>, folder: bool, mut cmds: ui.Cmds<Msg>) {
@@ -249,7 +251,7 @@ pub fn State.begin_new(mut s: State, parent: Option<str>, folder: bool, mut cmds
     s.relay(.None)
     if s.nodes.row_of(DRAFT) is .Some(row) { s.reveal(row, cmds.now()) }
     if s.nodes.all[i].stock is .Unknown && i != ROOT { cmds.send(.Ask(s.nodes.ref(i))) }
-    cmds.focus(s.field_id(DRAFT))
+    cmds.focus(s.rows.focus_id())
 }
 priv fn State.field_id(s: State, key: u64) -> ui.Id {
     kit.field_id(s.rows.row_id(key).child("edit").child("at").child("name"))
@@ -341,6 +343,18 @@ priv fn State.open_row(mut s: State, row: u64, keep: bool, mut cmds: ui.Cmds<Msg
 pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out> {
     match move m {
         .Rows(act) => {
+            if s.edit is .Some(e) && !e.seen {
+                match s.early(act) {
+                    .Took => return .None
+                    .Name(m) => return s.on(.Name(move m), mut cmds)
+                    .Ends => {
+                        let first = s.end_edit(true)
+                        let then = s.on(.Rows(move act), mut cmds)
+                        return if first is .Some(_) { move first } else { move then }
+                    }
+                    .Beside => {}
+                }
+            }
             if act is .Key { key, mods } && s.key(key, mods, mut cmds) is .Mine(out) { return out }
             let nodes: view Nodes = s.nodes
             let edit: view Option<Edit> = s.edit
@@ -376,6 +390,10 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out
         .Name(.Escape) => {
             cmds.focus(s.rows.focus_id())
             return s.end_edit(false)
+        }
+        .NameWaits => if s.edit is .Some(e) {
+            let key = match e.what { .Old(i) => s.nodes.all[i].node.id.hash(), .New { .. } => DRAFT }
+            cmds.focus_caret(s.field_id(key))
         }
         .NameSeen => if s.edit is .Some(e) {
             s.edit = .Some(Edit { what: e.what, field: e.field.clone(), seen: true, problem: e.problem.clone() })
@@ -428,6 +446,39 @@ priv fn State.heed(mut s: State, move e: kit.list.Event, mut cmds: ui.Cmds<Msg>)
         .Carried(m) => .Some(.Carry(move m))
         .Key { .. } => .None
     }
+}
+
+/// What becomes of something that a person does while the row of the field still scrolls into sight.
+priv enum Early {
+    /// The field got it, or would have ignored it.
+    Took
+    Name(kit.FieldEvent)
+    /// It ends the editing first.
+    Ends
+    Beside
+}
+priv fn State.early(mut s: State, act: kit.list.Act) -> Early {
+    match act {
+        .Type(letters) => s.type_in(.Type, letters)
+        .Key { key, .. } => match key {
+            .Space => s.type_in(.Type, " ")
+            .Backspace => s.type_in(.Backspace, "")
+            .Delete => s.type_in(.ForwardDelete, "")
+            .Enter => .Name(.Enter)
+            .Escape => .Name(.Escape)
+            _ => .Took
+        }
+        .Press { .. } | .Take(_) | .Menu { .. } | .Beside => .Ends
+        _ => .Beside
+    }
+}
+priv fn State.type_in(mut s: State, operation: ui.FieldOperation, words: str) -> Early {
+    let .Some(e) = s.edit else { return .Beside }
+    let field = e.field.clone()
+    let _ = field.apply_change(ui.FieldChange { operation, selection: field.selection, text: words.clone() })
+    s.edit = .Some(Edit { what: e.what, field: move field })
+    s.judge()
+    .Took
 }
 
 /// Whether a key is one of the tree's own, and what comes of it.

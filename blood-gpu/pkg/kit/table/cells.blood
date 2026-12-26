@@ -17,11 +17,11 @@ fn State.block(s: State, places: [Place]) -> Option<Block> {
 /// What the rows have to know of the grid.
 fn State.told(s: State, places: [Place], text: |u64, u64| -> str) -> kit.list.Cells {
     let .Some(b) = s.block(places) else {
-        return kit.list.Cells { chosen: "", before: false, after: false, typing: false }
+        return kit.list.Cells { chosen: "", before: false, after: false }
     }
     kit.list.Cells {
         chosen: b.write(TOLD, { r, c => text(r, places[c].at) }), before: s.beside(true) is .Some(_)
-        after: s.beside(false) is .Some(_), typing: s.edit is .Some(_)
+        after: s.beside(false) is .Some(_)
     }
 }
 /// The cell that Tab goes to. After the last one of a row comes the first of the next.
@@ -86,6 +86,7 @@ priv fn State.early(mut s: State, act: kit.list.Act) -> Early {
         .Type(letters) => s.put(.Type, letters)
         .Paste(words) => s.put(.Paste, words)
         .Key { key, mods } => match key {
+            .Space => s.put(.Type, " ")
             .Backspace => s.put(.Backspace, "")
             .Delete => s.put(.ForwardDelete, "")
             .Enter => .Field(.Field(.Enter))

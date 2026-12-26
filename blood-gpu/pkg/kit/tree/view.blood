@@ -63,7 +63,7 @@ pub fn State.draw(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View
         .None => .None
     }
     let held = c.held() is .Some(one) && s.nodes.find(one.id) is .Some(_)
-    let space = kit.list.Space { w, h, name: s.name.clone(), hovers: true, keys: true }
+    let space = kit.list.Space { w, h, name: s.name.clone(), hovers: true, keys: true, typing: s.edit is .Some(_) }
     let f = Frame { p, now: v.now_ns, within, lifted: held, kept: false, space: space.clone() }
     s.rows.draw(mut v, p, space, { move a => .Rows(move a) }, { i => s.about(i) }) { mut v, move r =>
         s.draw_row(mut v, f, r)
@@ -193,6 +193,10 @@ priv fn State.draw_field(s: State, mut v: ui.View<Msg>, p: kit.Palette, x: f32, 
         let look = kit.Field { w: wide, h: FIELD, problem: s.problem() }
         kit.owned_field(mut v, "name", label, e.field, look, p) { move c => .Name(move c) }
         let here = v.is_focused(id)
+        // Until it stands still in sight the tree keeps the keyboard and hands on what is typed.
+        if !here && !e.seen && s.nodes.row_of(e.node()) is .Some(row) && s.rows.stands(row, v.now_ns) {
+            v.tell(.NameWaits)
+        }
         if here && !e.seen { v.tell(.NameSeen) }
         if !here && e.seen { v.tell(.NameLeft) }
     }

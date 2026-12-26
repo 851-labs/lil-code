@@ -15,6 +15,9 @@ pub struct Space {
     pub wide: bool = false
     /// The owner has a grid of cells in the rows. See `Cells`.
     pub cells: Option<Cells> = .None
+    /// A field in a row is open, and hasn't the keyboard before all of it shows. What is typed until then comes
+    /// here, with Backspace and Escape.
+    pub typing: bool = false
 }
 /// What a grid of cells takes: Tab, Command-A, Backspace, and the clipboard, which come as `Act.Key` and
 /// `Act.Paste`.
@@ -24,8 +27,6 @@ pub struct Cells {
     /// There is a cell before and one after this one. At the ends Tab leaves the grid.
     pub before: bool
     pub after: bool
-    /// A cell is edited, so Escape is taken too.
-    pub typing: bool
 }
 
 /// A row as it is drawn.
@@ -291,6 +292,7 @@ priv fn Rows.reply(r: Rows, move e: ui.InputEvent, at: Space, now: u64) -> ui.Re
 }
 priv fn Rows.takes(r: Rows, key: ui.KeyIn, mods: ui.Mods, at: Space) -> bool {
     if at.cells is .Some(c) && c.takes(key, mods) { return true }
+    if at.typing && key is .Backspace | .Delete | .Escape { return !mods.cmd && !mods.ctrl && !mods.opt }
     let sides = at.keys && key is .Left | .Right
     if mods.ctrl || mods.opt && !sides { return false }
     match key {
@@ -310,7 +312,6 @@ priv fn Cells.takes(c: Cells, key: ui.KeyIn, mods: ui.Mods) -> bool {
     match key {
         .Tab => !mods.cmd && if mods.shift { c.before } else { c.after }
         .Backspace | .Delete => !mods.cmd
-        .Escape => c.typing && !mods.cmd
         .Char { ch } => mods.cmd && !mods.shift && (ch == 'a' || ch == 'c' || ch == 'x')
         _ => false
     }

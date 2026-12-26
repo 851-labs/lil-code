@@ -71,3 +71,16 @@ test "a row that the keyboard goes to is never under the folders that stay" {
         assert d.page.tree.rows.top(row, now) >= above - 0.5 && d.page.tree.top_of(row, now) < H
     }
 }
+
+test "a name typed while its row still scrolls into sight arrives whole" {
+    let d = long()
+    wheel(mut d, 1500.0)
+    d.say(.NewIn("src/"))
+    for letter in ["n", "e", "x"] { d.send(.Commit { text: letter.clone() }) }
+    d.send(.Key { key: .Backspace, mods: ui.Mods {} })
+    d.wait(1000)
+    assert d.focus().contains("File name")
+    d.kind("w")
+    d.key(.Enter)
+    assert d.page.said == ["make new in src/"]
+}

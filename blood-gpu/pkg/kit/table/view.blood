@@ -82,6 +82,7 @@ priv fn State.draw_body<M>(
     let cells: Option<kit.list.Cells> = if s.o.picks is .Cells { .Some(s.told(places, text)) } else { .None }
     let space = kit.list.Space {
         w: at.w, h: at.h, name: s.name.clone(), keys: true, wide: end_of(places) > at.w, cells: move cells
+        typing: s.edit is .Some(_)
     }
     let block: Option<Block> = if s.o.picks is .Cells { s.block(places) } else { .None }
     let f = Frame { p, x: at.x, front, block }
@@ -201,8 +202,8 @@ priv fn State.draw_field<M>(
     v.describe_name(s.columns.all[e.at].title)
     v.end(move box)
     let here = v.is_focused(id)
-    // It takes the keyboard once it is there: its row may have had to scroll into sight first.
-    if !here && !e.seen { v.tell(send(.FieldWaits)) }
+    // Until it stands still in sight the grid keeps the keyboard and hands on what is typed.
+    if !here && !e.seen && s.rows.stands(c.row, v.now_ns) && !s.slide.busy(v.now_ns) { v.tell(send(.FieldWaits)) }
     if here && !e.seen { v.tell(send(.FieldSeen)) }
     if !here && e.seen { v.tell(send(.FieldLeft)) }
 }

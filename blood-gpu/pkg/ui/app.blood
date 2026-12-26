@@ -18,6 +18,7 @@ pub enum Effect<Msg> {
     Focus { key: ui.Id },
     /// Gives the keyboard back to `key`, which had it before.
     FocusBack { key: ui.Id },
+    FocusCaret { key: ui.Id },
     Animate { key: ui.Id, prop: ui.Prop, to: f32, token: ui.motion.Token },
     /// Move a scroll view, or the ones around a node, as `to` says.
     Scroll { key: ui.Id, to: ui.ScrollGoal, animated: bool },
@@ -50,6 +51,7 @@ pub fn Effect.map<Msg, Out>(move e: ui.Effect<Msg>, wrap: |move Msg| -> Out) -> 
         .After { delay_ns, msg } => (true, delay_ns, move msg)
         .Focus { key } => return .Focus { key }
         .FocusBack { key } => return .FocusBack { key }
+        .FocusCaret { key } => return .FocusCaret { key }
         .Animate { key, prop, to, token } => return .Animate { key, prop, to, token }
         .Scroll { key, to, animated } => return .Scroll { key, to, animated }
         .Quit => return .Quit
@@ -140,6 +142,11 @@ pub fn Cmds.focus_back<Msg>(mut c: ui.Cmds<Msg>, key: ui.Id) {
     c.items.push(ui.Effect<Msg>.FocusBack { key })
 }
 
+/// Give the keyboard to a one-line field that somebody already types in. Its caret stays where the app has it.
+pub fn Cmds.focus_caret<Msg>(mut c: ui.Cmds<Msg>, key: ui.Id) {
+    c.items.push(ui.Effect<Msg>.FocusCaret { key })
+}
+
 /// Send the animated property `prop` of `key` to `to` using `token`.
 pub fn Cmds.animate<Msg>(mut c: ui.Cmds<Msg>, key: ui.Id, prop: ui.Prop, to: f32, token: ui.motion.Token) {
     c.items.push(ui.Effect<Msg>.Animate { key, prop, to, token })
@@ -191,6 +198,7 @@ pub fn Cmds.scope<Msg, Child, R>(mut c: ui.Cmds<Msg>, wrap: |move Child| -> Msg,
                 .After { delay_ns, msg } => (true, delay_ns, move msg)
                 .Focus { key } => { c.items.push(.Focus { key }); continue }
                 .FocusBack { key } => { c.items.push(.FocusBack { key }); continue }
+                .FocusCaret { key } => { c.items.push(.FocusCaret { key }); continue }
                 .Animate { key, prop, to, token } => { c.items.push(.Animate { key, prop, to, token }); continue }
                 .Quit => { c.items.push(.Quit); continue }
                 .Fullscreen => { c.items.push(.Fullscreen); continue }
