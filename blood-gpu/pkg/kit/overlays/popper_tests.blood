@@ -378,7 +378,7 @@ test "a panel that opens after another takes its place at once" {
     assert left.id.len() == left.exiting_from.to_u64()
     // As VoiceOver does it: there is no press, so the menu learns of it only when the keyboard goes.
     d.say(.Note(.Toggle(ui.key("root").child("page").child("line").child("pick"))))
-    d.say(.Box(.Leave))
+    d.say(.Box(.List(.Leave)))
     d.frames(3)
     let now = d.scene.slab.shown
     assert d.page.note.is_open() && !d.page.box.is_open() && now.id.len() == now.exiting_from.to_u64()

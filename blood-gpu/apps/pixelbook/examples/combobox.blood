@@ -23,7 +23,7 @@ priv const ALONG: [kit.Along; 3] = [.Leading, .Center, .Trailing]
 pub enum Msg {
     /// Picker `0` is the first from the left.
     Pick(u64, kit.ComboMsg)
-    Panel(kit.ComboMsg)
+    Panel(kit.ComboPanelMsg)
     Tip(kit.TipMsg)
 }
 

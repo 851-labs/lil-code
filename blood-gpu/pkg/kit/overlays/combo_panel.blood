@@ -20,7 +20,8 @@ pub struct ComboPage { id: str, title: str, options: Vec<ComboOption>, help: str
 /// What was chosen, and on which page.
 @derive(Eq, Show) pub struct ComboPick { id: str, page: str = "" }
 
-pub enum ComboMsg {
+/// What is done in the list.
+pub enum ComboPanelMsg {
     Query { text: str, list: ui.Id }
     Move { by: i32, list: ui.Id }
     /// The pointer moved onto an option.
@@ -29,8 +30,6 @@ pub enum ComboMsg {
     Pick(str)
     /// Escape. It clears the search of a panel in a page.
     Leave
-    /// The menu of a `ComboBox` opens and closes.
-    Pop { to: PopMsg, list: ui.Id }
 }
 
 /// The search, the highlight and the page.
@@ -93,7 +92,7 @@ priv fn option_key(id: str) -> str { "option:$id" }
 
 /// What the message chose, if it chose something. Give it the menu that was drawn.
 pub fn ComboState.on<Msg>(
-    mut s: ComboState, move m: ComboMsg, menu: ComboMenu, mut c: ui.Cmds<Msg>
+    mut s: ComboState, move m: ComboPanelMsg, menu: ComboMenu, mut c: ui.Cmds<Msg>
 ) -> Option<ComboPick> {
     let options = menu.shown(s.page)
     let selected = menu.checked(s.page)
@@ -125,7 +124,6 @@ pub fn ComboState.on<Msg>(
             if options.any({ o => o.id == id }) { return .Some(ComboPick { id: move id, page: s.page.clone() }) }
         }
         .Leave => { s.query = ""; s.at = .None }
-        _ => {}
     }
     .None
 }
@@ -193,7 +191,7 @@ fn combo_fit(size: ui.Size, room: ui.Size) -> ui.Size {
 /// Draws the list on glass of its own, as large as `size`: `kit.combo_size`.
 pub fn combo_panel<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, s: ComboState, menu: ComboMenu, o: ComboPanel, size: ui.Size, p: Palette,
-    send: |move ComboMsg| -> Msg
+    send: |move ComboPanelMsg| -> Msg
 ) {
     v.glass_panel(key, o.glass, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }, MENU_RADIUS) { mut v =>
         combo_contents(mut v, s, menu, o, size.w, size.h, p, send)
@@ -202,7 +200,7 @@ pub fn combo_panel<Msg: std.Clone>(
 
 fn combo_contents<Msg: std.Clone>(
     mut v: ui.View<Msg>, s: ComboState, menu: ComboMenu, o: ComboPanel, w: f32, h: f32, p: Palette,
-    send: |move ComboMsg| -> Msg
+    send: |move ComboPanelMsg| -> Msg
 ) {
     let options = menu.shown(s.page)
     let selected = menu.checked(s.page)
@@ -247,7 +245,7 @@ fn combo_contents<Msg: std.Clone>(
 }
 
 priv fn combo_head<Msg: std.Clone>(
-    mut v: ui.View<Msg>, query: str, o: ComboPanel, w: f32, list: ui.Id, p: Palette, send: |move ComboMsg| -> Msg
+    mut v: ui.View<Msg>, query: str, o: ComboPanel, w: f32, list: ui.Id, p: Palette, send: |move ComboPanelMsg| -> Msg
 ) {
     let spec = menu_field(mut v, query, w, o.glass, p)
     v.field("field", o.prompt, query, spec) { move text => send(.Query { text: move text, list }) }
@@ -257,7 +255,7 @@ priv fn combo_head<Msg: std.Clone>(
 
 priv fn combo_rows<Msg: std.Clone>(
     mut v: ui.View<Msg>, options: Vec<ComboOption>, found: [u64], lit: u64, selected: str, room: ui.Size, p: Palette,
-    send: |move ComboMsg| -> Msg
+    send: |move ComboPanelMsg| -> Msg
 ) {
     // A search can leave room under the last row. Then it doesn't touch the glass.
     let full = rows_in(options, found).to_f32() * MENU_ROW >= room.h

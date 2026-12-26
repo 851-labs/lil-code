@@ -50,17 +50,27 @@ pub fn ComboBox.dismiss<Msg>(mut s: ComboBox, mut c: ui.Cmds<Msg>) {
     s.list = ComboState {}
 }
 
+pub enum ComboMsg {
+    /// The menu opens and closes. `list` is what scrolls in it.
+    Pop { to: PopMsg, list: ui.Id }
+    /// In the open menu.
+    List(ComboPanelMsg)
+}
+
 /// What the message chose, if it chose something. The menu has closed by then, unless a page is open.
 pub fn ComboBox.on<Msg>(mut s: ComboBox, move m: ComboMsg, menu: ComboMenu, mut c: ui.Cmds<Msg>) -> Option<ComboPick> {
-    if m is .Pop { to, list } {
-        s.pop.on(to, mut c)
-        if to is .Shown { .. } { s.list.show(menu, list, mut c) } else { s.list = ComboState {} }
-        return .None
+    let inner = match move m {
+        .Pop { to, list } => {
+            s.pop.on(to, mut c)
+            if to is .Shown { .. } { s.list.show(menu, list, mut c) } else { s.list = ComboState {} }
+            return .None
+        }
+        .List(inner) => inner
     }
     // What a menu sent before it closed is void.
     if !s.pop.is_open() { return .None }
-    if m is .Leave { s.dismiss(mut c); return .None }
-    let pick = s.list.on(move m, menu, mut c)?
+    if inner is .Leave { s.dismiss(mut c); return .None }
+    let pick = s.list.on(move inner, menu, mut c)?
     if pick.page != "" { return .Some(move pick) }
     if menu.page_of(pick.id) {
         s.list = ComboState { page: move pick.id }
@@ -169,7 +179,11 @@ pub fn combo_menu<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, s: ComboBox, menu: ComboMenu, o: Combo, p: Palette, send: |move ComboMsg| -> Msg
 ) {
     let look = ComboPanel { glass: o.glass, prompt: o.prompt.clone(), max_w: o.max_w }
-    let size = if s.pop.is_open() { combo_size(mut v, menu.shown(s.list.page), look) } else { ui.Size { w: 0.0, h: 0.0 } }
+    let size = if s.pop.is_open() {
+        combo_size(mut v, menu.shown(s.list.page), look)
+    } else {
+        ui.Size { w: 0.0, h: 0.0 }
+    }
     let id = popper_id(v, key)
     let on = id.child("menu")
     let list = kit.scroll.content(on.child("list place").child("list"))
@@ -178,7 +192,7 @@ pub fn combo_menu<Msg: std.Clone>(
     }
     let a = pop_at(mut v, s.pop, pop) { room => combo_fit(size, room) }
     let g = pop_open(mut v, key, s.pop, a, pop, p)
-    if a.at is .Some(r) { combo_contents(mut v, s.list, menu, look, r.w, r.h, p, send) }
+    if a.at is .Some(r) { combo_contents(mut v, s.list, menu, look, r.w, r.h, p) { move m => send(.List(move m)) } }
     let says: Vec<Msg> = []
     for to in pop_says(mut v, id, s.pop, a, pop, p) { says.push(send(.Pop { to, list })) }
     pop_close(mut v, s.pop, a, move g, says)
