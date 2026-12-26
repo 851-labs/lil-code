@@ -293,7 +293,6 @@ test "measured stops and revision are pinned through a delayed field replacement
     let app = Form {}
     let id = ui.key("root").child("name")
     app.field.set("é")
-    provide { ui.WindowHost } { app.field.layout(0, ui.FieldFont {}, 120.0) }
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, form_draw)
     w.input_with(mut app, .Focus(id), form_draw, form_on)
     let .Some(old) = w.field_route(id) else { assert false; return }
@@ -313,7 +312,7 @@ test "measured stops and revision are pinned through a delayed field replacement
     assert w.confirm_present(receipt, .Displayed)
     let .Some(current) = w.field_route(id) else { assert false; return }
     assert current.text_rev == old.text_rev + 2 && current.target == old.target
-    assert current.stop_count == 0 && w.latch.routes().stops.len() == 0 && app.field.value == "éab"
+    assert current.stop_count == 4 && w.latch.routes().stops[3].byte == 5 && app.field.value == "éab"
     assert ui.engine.authorize(mut w, .Retire(id))
     w.input_with(mut app, .Focus(id), form_draw, form_on)
     assert !w.edit_field_with(mut app, id, type_at(5, "c"), form_draw, form_on) && app.edits == 2

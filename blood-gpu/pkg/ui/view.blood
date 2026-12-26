@@ -442,6 +442,19 @@ fn View.sync_measure_host<Msg>(mut v: ui.View<Msg>, text: ui.engine.HostText) {
     v.measure.sync_host(text)
 }
 
+/// Internal to `pkg/ui`: a scene without a host has only guessed where the letters of its fields are.
+/// This asks `text`, which lays the scene out.
+@budget(max_heap_allocs: 0)
+fn View.measure_fields_without_host<Msg, T: ui.engine.TextSystem>(mut v: ui.View<Msg>, text: T) needs { ui.engine.HostTextOps } {
+    if v.measure.handle != 0u64 { return }
+    for f in v.fields { ui.engine.measure_field(f, v.decl, text, mut v.field_stops) }
+}
+
+/// Internal to `pkg/ui`: measures the line that `ui.engine.compose_preedit` put together.
+fn View.measure_preedit<Msg, T: ui.engine.TextSystem>(mut v: ui.View<Msg>, text: T, mut shown: ui.engine.Shown) needs { ui.engine.HostTextOps } {
+    ui.engine.measure_preedit(mut v.measure, v.decl, text, mut shown)
+}
+
 @inline(always)
 @budget(max_heap_allocs: 0)
 fn View.measure_stale<Msg>(v: ui.View<Msg>) -> bool {
@@ -2478,10 +2491,15 @@ priv fn declare_field_with_hint<Msg>(mut v: View<Msg>, key: str, label: str, hin
         flags: if read_only { READ_ONLY } else { 0u8 }
         value_at: v.decl.text_at[node.to_u64()], value_len
     })
-    let first_stop = v.field_stops.len().to_u32()
+    // A probe measures too, so there never is a field whose letters nobody knows the places of.
+    let first_stop = v.field_stops.len()
+    if kind is .SingleLine && value_len > 0u32 {
+        v.reads_measure = true
+        if v.measure.line_stops(text, font, mut v.field_stops) { v.measure_miss = true }
+    }
     v.fields.push(ui.engine.FieldBinding {
         node, id, selection, text_rev: rev, kind, value_len, read_only, input_owner,
-        first_stop, stop_count: 0,
+        first_stop: first_stop.to_u32(), stop_count: (v.field_stops.len() - first_stop).to_u32(),
     })
 }
 
@@ -2529,9 +2547,6 @@ priv fn text_field_declare<Msg>(mut v: View<Msg>, key: str, label: str, f: ui.Te
     if v.request is .Some(_) {
         return take_field_change(mut v, f)
     }
-    if v.drag_request is .Some(_) || v.request_consumed || v.reply is .Some(_) || v.input_request is .Some(_) || v.is_probe { return .None }
-    let count = f.append_stops(mut v.field_stops)
-    v.fields[v.fields.len() - 1].stop_count = count
     .None
 }
 
@@ -2600,10 +2615,6 @@ priv fn simple_field_declare_in<Msg>(
         } else {
             .None
         }
-    } else if !is_probe {
-        let count = f.append_stops(mut v.field_stops)
-        v.fields[v.fields.len() - 1].stop_count = count
-        .None
     } else {
         .None
     }

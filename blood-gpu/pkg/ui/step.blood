@@ -1317,7 +1317,7 @@ priv fn can_reuse_shown_pose<Msg>(
         && w.eph.scroll_clock == w.last_commit_scroll_clock
         // Quiescent fields are safe: `focus`, `press`, `pointer_focus`, and `edit_gen` are
         // unchanged and `caret`, `selection`, and `preedit` are all `.None`, leaving
-        // `ensure_field_text` and `refresh_field_chrome_with` invariant across hover.
+        // `draw_field_chrome` invariant across hover.
         && w.pending_focus is .None
         && (w.auto_confirm || w.routing.staged.focus is .None)
         && w.auto_confirm == w.last_commit_auto_confirm
@@ -1358,6 +1358,13 @@ priv fn send_told<Msg>(mut w: ui.Scene<Msg>) {
     }
 }
 
+/// Text marks, selection and caret of every field, with an input method's text measured first.
+priv fn draw_field_chrome<Msg, T: ui.engine.TextSystem>(mut w: ui.Scene<Msg>, text: T) needs { ui.engine.HostTextOps } {
+    ui.engine.compose_preedit(w.slab.v.decl, w.slab.v.fields, w.eph, mut w.slab.shown)
+    w.slab.v.measure_preedit(text, mut w.slab.shown)
+    ui.engine.refresh_field_chrome(w.slab.v.decl, w.slab.v.fields, w.slab.v.field_stops.view_of(), w.slab.laid, mut w.slab.shown, w.eph)
+}
+
 priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem>(
     mut w: ui.Scene<Msg>,
     mut shell: S,
@@ -1376,6 +1383,7 @@ priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem
     }
     let layout = build || kind is ui.engine.FrameKind.Relayout
     let paint = !(kind is ui.engine.FrameKind.Idle)
+    if build { w.slab.v.measure_fields_without_host(text) }
     if layout {
         if !build || w.motion.sizing || !w.slab.v.place_regions_with(text, mut w.slab.laid) {
             ui.engine.place_frame_with(w.slab.v.decl, w.slab.v.vw, w.slab.v.vh, text,
@@ -1442,8 +1450,7 @@ priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem
             if w.slab.shown.has_hover_effects && focus_changed {
                 sync_scene_hover_sidecars(mut w)
             }
-            ui.engine.ensure_field_text(w.slab.v.fields.view_of(), w.eph, mut w.slab.shown)
-            ui.engine.refresh_field_chrome_with(w.slab.v.decl, w.slab.v.fields, w.slab.v.field_stops.view_of(), w.slab.laid, text, mut w.slab.shown, w.eph)
+            draw_field_chrome(mut w, text)
             let scrolled = w.scroll_moved || w.slab.shown.scrolling || w.slab.prev.scrolling
             w.scroll_moved = false
             // Whatever moved on its own may have left the pointer, or come under it.
@@ -1472,7 +1479,7 @@ priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem
                         if w.auto_confirm && w.slab.v.decl.has_overlay && w.release_occluded() {
                             ui.engine.sync_focus_shown(w.slab.v.decl, w.eph, mut w.slab.shown)
                             sync_scene_hover_sidecars(mut w)
-                            ui.engine.refresh_field_chrome_with(w.slab.v.decl, w.slab.v.fields, w.slab.v.field_stops.view_of(), w.slab.laid, text, mut w.slab.shown, w.eph)
+                            draw_field_chrome(mut w, text)
                             ui.engine.project(w.slab.v.decl, w.slab.shown, projects_paint, mut w.slab.out)
                         }
                         let _ = w.routing.prepare_at(mut w.latch, w.members, w.slab.v.decl, w.slab.laid, w.slab.shown,

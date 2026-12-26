@@ -107,7 +107,6 @@ pub struct DisplayedField {
     align: ui.TextAlign
     slide_dx: f32
     wide_field: bool
-    line_w: f32
     value_len: u32
     priv layer: DisplayedKey
 }
@@ -259,7 +258,6 @@ fn push_field(mut r: Routing, target: ui.authority.Target, decl: Decl, laid: Lai
                 align: field_text_align(st, font)
                 slide_dx
                 wide_field: slide_min_w > text_rect.w
-                line_w: field_line_width(decl, laid, f, stops)
                 value_len: f.value_len
                 layer: field_displayed_layer(shown, f)
             })

@@ -1587,7 +1587,6 @@ test "refresh_field_chrome skips fields when shown.style is shorter than decl" {
         w.slab.v.fields.view_of(),
         w.slab.v.field_stops.view_of(),
         w.slab.laid,
-        text,
         mut w.slab.shown,
         w.eph,
     )

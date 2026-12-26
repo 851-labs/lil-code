@@ -18,6 +18,7 @@
 - Let VoiceOver say what a control is and how it is set while it is off in the Metal prototype.
 - Tell VoiceOver which rows and buttons are collapsed in the Metal prototype.
 - Tell search fields and secret fields apart from other text fields for VoiceOver in the Metal prototype.
+- Put the caret, the selection and the pointer where the letters are in one-line fields of the Metal prototype.
 - Offer VoiceOver only the actions each control has, and let it resize panes, in the Metal prototype.
 - Let VoiceOver read each button and each row of a menu once in the Metal prototype.
 - Name buttons for VoiceOver by what they do, with their shortcut as help, in the Metal prototype.

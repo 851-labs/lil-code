@@ -7,7 +7,8 @@ namespace ui.engine
 priv struct Shape {
     hash: u64
     size_bits: u32
-    face: u8
+    /// `Font.measure_key`.
+    face: u32
     last_frame: u32
     /// Holds right-to-left letters, so a wrapped line has to be shaped alone.
     mixed: bool
@@ -16,6 +17,8 @@ priv struct Shape {
     text: Vec<u8>
     at: Vec<u64>
     xs: Vec<f32>
+    /// The edges of every grapheme if the text is `mixed`.
+    cells: Vec<(f32, f32)>
 }
 
 /// Shapes and what is waiting to be shaped, inside `TextMeasureCache`.
@@ -46,19 +49,19 @@ fn ShapeCache.is_empty(c: ShapeCache) -> bool { c.done.len() == 0u64 && c.waitin
 @budget(max_heap_allocs: 0)
 fn ShapeCache.restamp(mut c: ShapeCache) { for s in mut c.done { s.last_frame = 0u32 } }
 
-priv fn shape_hash(size_bits: u32, face: u8, text: [u8]) -> u64 {
+priv fn shape_hash(size_bits: u32, face: u32, text: [u8]) -> u64 {
     let meta: u64 = size_bits.to_u64() | (face.to_u64() << 32u64)
     std.hash.mix64(std.hash.fnv1a_from(std.hash.FNV_BASIS, text) ^ std.hash.mix64(meta))
 }
 
 @budget(max_heap_allocs: 0)
-priv fn shape_is(s: Shape, hash: u64, size_bits: u32, face: u8, text: [u8]) -> bool {
+priv fn shape_is(s: Shape, hash: u64, size_bits: u32, face: u32, text: [u8]) -> bool {
     s.hash == hash && s.size_bits == size_bits && s.face == face && s.text.len() == text.len()
         && std.bytes.eq(s.text.view_of(), text)
 }
 
 @budget(max_heap_allocs: 0)
-priv fn find_shape(c: ShapeCache, hash: u64, size_bits: u32, face: u8, text: [u8]) -> Option<u64> {
+priv fn find_shape(c: ShapeCache, hash: u64, size_bits: u32, face: u32, text: [u8]) -> Option<u64> {
     if c.buckets.len() == 0u64 { return .None }
     let mask = c.buckets.len() - 1u64
     let b = hash & mask
@@ -100,7 +103,7 @@ priv fn keep_shape(mut c: ShapeCache, move s: Shape, frame: u32) {
 }
 
 /// Every grapheme stop of `text`, and its direction. Positions are left empty.
-priv fn blank_shape(hash: u64, size_bits: u32, face: u8, frame: u32, text: [u8]) -> Shape {
+priv fn blank_shape(hash: u64, size_bits: u32, face: u32, frame: u32, text: [u8]) -> Shape {
     let at: Vec<u64> = Vec.with_capacity<u64>(text.len + 1u64)
     at.push(0u64)
     let p: u64 = 0u64
@@ -126,7 +129,7 @@ priv fn blank_shape(hash: u64, size_bits: u32, face: u8, frame: u32, text: [u8])
     }
     let own: Vec<u8> = Vec.with_capacity<u8>(text.len)
     own.push_bytes(text)
-    Shape { hash, size_bits, face, last_frame: frame, mixed, rtl, text: move own, at: move at, xs: [] }
+    Shape { hash, size_bits, face, last_frame: frame, mixed, rtl, text: move own, at: move at, xs: [], cells: [] }
 }
 
 /// The deterministic positions used without a host, and for one pass before a host answers.
@@ -136,13 +139,13 @@ priv fn guess_xs(mut s: Shape, adv: f32, sc: f32) {
     s.xs.push(0.0)
     let bytes: [u8] = s.text.view_of()
     for i in 1u64..s.at.len() {
-        x += host_fallback_width(adv, sc, bytes[s.at[i - 1u64]..s.at[i]])
+        x += host_fallback_width(adv, sc, bytes[s.at[i - 1u64]..s.at[i]], s.face)
         s.xs.push(x)
     }
 }
 
 /// The shape of `text`, and whether it is a guess the host still has to replace.
-fn TextMeasureCache.shape(mut c: TextMeasureCache, text: [u8], size_pt: f32, sc: f32, face: u8) -> (Shape, bool) {
+fn TextMeasureCache.shape(mut c: TextMeasureCache, text: [u8], size_pt: f32, sc: f32, face: u32) -> (Shape, bool) {
     let size_bits = size_pt.to_bits()
     let hash = shape_hash(size_bits, face, text)
     if find_shape(c.shapes, hash, size_bits, face, text) is .Some(i) {
@@ -158,6 +161,70 @@ fn TextMeasureCache.shape(mut c: TextMeasureCache, text: [u8], size_pt: f32, sc:
     (move s, true)
 }
 
+priv fn set_xs(mut s: Shape, move xs: Vec<f32>) {
+    s.xs = move xs
+    if s.mixed { s.cells = ui.bidi_cells(s.text, s.at, s.xs, s.rtl) }
+}
+
+priv fn push_stops(s: Shape, mut out: Vec<ui.authority.GlyphStop>) {
+    let last = s.at.len() - 1u64
+    for i in 0u64..s.at.len() {
+        let (lo, hi) = if i == last { (s.xs[i], s.xs[i]) }
+            else if i < s.cells.len() { s.cells[i] }
+            else { (s.xs[i], s.xs[i + 1u64]) }
+        out.push(ui.authority.GlyphStop { byte: s.at[i], x: s.xs[i], lo, hi })
+    }
+}
+
+/// Adds the stops of `text` on one line to `out`, as `shape` finds them, and says whether they are a
+/// guess that the host still has to replace. Allocates only for a line it has not seen.
+fn TextMeasureCache.line_stops(mut c: TextMeasureCache, text: [u8], font: ui.Font, mut out: Vec<ui.authority.GlyphStop>) -> bool {
+    let (size_bits, face) = (font.effective_pt().to_bits(), font.measure_key())
+    let hash = shape_hash(size_bits, face, text)
+    if find_shape(c.shapes, hash, size_bits, face, text) is .Some(i) {
+        c.shapes.done[i].last_frame = c.frame_id
+        push_stops(c.shapes.done[i], mut out)
+        return false
+    }
+    let x: f32 = 0.0
+    let p: u64 = 0u64
+    while p < text.len {
+        let next = ui.next_utf8_cluster(text, p, text.len)
+        let to = x + host_fallback_width(c.fallback_adv, font.effective_scale(), text[p..next], face)
+        out.push(ui.authority.GlyphStop { byte: p, x, lo: x, hi: to })
+        p = next
+        x = to
+    }
+    out.push(ui.authority.GlyphStop { byte: p, x, lo: x, hi: x })
+    if c.handle == 0u64 { return false }
+    for w in c.shapes.waiting { if shape_is(w, hash, size_bits, face, text) { return true } }
+    c.shapes.waiting.push(blank_shape(hash, size_bits, face, c.frame_id, text))
+    bump_seq(mut c)
+    true
+}
+
+/// The same for text that no draw has seen, such as an input method's, measured right away.
+fn TextMeasureCache.line_stops_now<T: ui.engine.TextSystem>(mut c: TextMeasureCache, sys: T, text: Vec<u8>, font: ui.Font, mut out: Vec<ui.authority.GlyphStop>) needs { HostTextOps } {
+    let (size_bits, face) = (font.effective_pt().to_bits(), font.measure_key())
+    let bytes: [u8] = text.view_of()
+    let hash = shape_hash(size_bits, face, bytes)
+    if find_shape(c.shapes, hash, size_bits, face, bytes) is .Some(i) {
+        c.shapes.done[i].last_frame = c.frame_id
+        push_stops(c.shapes.done[i], mut out)
+        return
+    }
+    let s = blank_shape(hash, size_bits, face, c.frame_id, bytes)
+    let xs: Vec<f32> = []
+    if HostTextOps.offsets(font, text, s.at, mut xs) {
+        set_xs(mut s, move xs)
+        push_stops(s, mut out)
+        keep_shape(mut c.shapes, move s, c.frame_id)
+        return
+    }
+    for at in s.at { s.xs.push(if at == 0u64 { 0.0 } else { ui.nonneg_f32(text_line(sys, font, text, 0u32, at.to_u32()).w) }) }
+    push_stops(s, mut out)
+}
+
 /// Shapes what the last draw asked for. Returns how many it shaped.
 fn ShapeCache.resolve(mut c: ShapeCache, handle: u64, adv: f32, frame: u32) -> u64 needs { MeasureTextHost } {
     let list = std.mem.replace(mut c.waiting, [])
@@ -165,8 +232,8 @@ fn ShapeCache.resolve(mut c: ShapeCache, handle: u64, adv: f32, frame: u32) -> u
     for s in move list {
         let pt = std.f32.from_bits(s.size_bits)
         let xs: Vec<f32> = []
-        let got = MeasureTextHost.offsets(handle, s.text, pt, s.face.to_u32(), s.at, mut xs)
-        if got == s.at.len() && xs.len() == s.at.len() { s.xs = move xs }
+        let got = MeasureTextHost.offsets(handle, s.text, pt, s.face, s.at, mut xs)
+        if got == s.at.len() && xs.len() == s.at.len() { set_xs(mut s, move xs) }
         else { guess_xs(mut s, adv, pt / 13.0) }
         s.last_frame = frame
         keep_shape(mut c, move s, frame)
@@ -320,7 +387,7 @@ priv fn tab_stop(x: f32, width: f32) -> Option<f32> {
 }
 
 /// Puts the paragraph `text[from..to]` into `flow`.
-priv fn flow_paragraph(mut c: ui.engine.TextMeasureCache, mut flow: TextFlow, mut missed: bool, text: [u8], from: u64, to: u64, size_pt: f32, sc: f32, face: u8) {
+priv fn flow_paragraph(mut c: ui.engine.TextMeasureCache, mut flow: TextFlow, mut missed: bool, text: [u8], from: u64, to: u64, size_pt: f32, sc: f32, face: u32) {
     let (whole, miss) = c.shape(text[from..to], size_pt, sc, face)
     if miss { missed = true }
     let n = whole.at.len() - 1u64
@@ -421,7 +488,7 @@ pub fn View.text_flow<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, line_h
     loop {
         let to = from
         while to < bytes.len && bytes[to] != 10u8 { to += 1u64 }
-        flow_paragraph(mut v.measure, mut flow, mut missed, bytes, from, to, size_pt, sc, font.face)
+        flow_paragraph(mut v.measure, mut flow, mut missed, bytes, from, to, size_pt, sc, font.measure_key())
         if to >= bytes.len { break }
         from = to + 1u64
     }

@@ -1283,6 +1283,8 @@ service HostTextOps {
     fn line(font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> Option<ui.engine.GlyphMetrics>
     fn wrap(font: ui.Font, bytes: Vec<u8>, at: u32, len: u32, width: f32) -> Option<ui.engine.GlyphMetrics>
     fn empty(font: ui.Font) -> Option<ui.engine.GlyphMetrics>
+    /// The x of every grapheme stop `at` in `text`. False if there is no host to ask.
+    fn offsets(font: ui.Font, text: Vec<u8>, at: Vec<u64>, mut out: Vec<f32>) -> bool
 }
 
 /// Internal to `pkg/ui` (bare `Vis.Public` only because `priv` is file-scoped in Blood; do not call outside `pkg/ui`).
@@ -1295,6 +1297,9 @@ layer LiveHostText(text: ui.engine.HostText): HostTextOps needs { ui.WindowHost 
     }
     fn empty(font: ui.Font) -> Option<ui.engine.GlyphMetrics> {
         Option.Some(text.empty(font))
+    }
+    fn offsets(font: ui.Font, bytes: Vec<u8>, at: Vec<u64>, mut out: Vec<f32>) -> bool {
+        ui.host_field_offsets(text.handle, bytes, font.effective_pt(), font.measure_key().to_u64(), at, mut out) == at.len()
     }
 }
 
@@ -1309,6 +1314,7 @@ layer NoHostText: HostTextOps {
     fn empty(_font: ui.Font) -> Option<ui.engine.GlyphMetrics> {
         Option.None
     }
+    fn offsets(_font: ui.Font, _text: Vec<u8>, _at: Vec<u64>, mut _out: Vec<f32>) -> bool { false }
 }
 
 /// Internal to `pkg/ui` (bare `Vis.Public` only because `priv` is file-scoped in Blood; do not call outside `pkg/ui`).

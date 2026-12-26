@@ -106,6 +106,7 @@ What macOS does decides. We keep our side of a conflict in these places.
 - A press on an empty part of the window leaves the keyboard, and its ring, where they are.
 - The click that brings a window forward presses nothing, except a scroller or the edge of a pane (`routing/first_press.blood`). With Command held it leaves the window behind, on glass too.
 - Keys go through the person's own key bindings, and an input method gets the Control keys while it composes (`mac/keys_mac.inc`). The menu bar is offered shortcuts without Command too, and Cmd+` stays with macOS. The shell tells an input method when the caret moved, so its candidates stay beside it.
+- Declaring a field of one line measures it with the host, through the cache that `View.text_flow` uses. Upstream leaves that to the app, with `TextField.layout`, and otherwise gives every letter the same width.
 - `View.text_input` is our editor (`field/area.blood`). With the focus in one, the clipboard is read at once.
 - The menu bar comes from the app (`mac/menu_mac.inc`). Context menus carry symbols, headers, destructive items and standard commands (wire version 2). Undo and Redo are on only when they would do something, and Hide and Quit name the app.
 - Files and pictures come from the clipboard and from drags (`drop.blood`, `mac/drag_mac.inc`). Every text field takes dropped text and links, and selected text can be dragged to move or copy it.

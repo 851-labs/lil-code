@@ -110,8 +110,10 @@ pub struct Region {
 @derive(Copy, Eq)
 pub enum FieldKind { SingleLine, MultiLine }
 
+/// A caret place `x` in a line, and the edges `lo` and `hi` of the letter after it. In text of two
+/// directions the letter need not begin at `x`. The last stop has no letter.
 @derive(Copy)
-pub struct GlyphStop { byte: u64, x: f32 }
+pub struct GlyphStop { byte: u64, x: f32, lo: f32 = 0.0, hi: f32 = 0.0 }
 
 /// The stop range belongs to this table only. Map offsets from text_rev
 /// through committed edits or ask for fresh selection; never replay draw.

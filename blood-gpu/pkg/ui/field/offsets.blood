@@ -188,6 +188,31 @@ priv fn bidi_layout(text: Vec<u8>, bytes: Vec<u64>, base: u8, mut out: Vec<f32>)
     pen
 }
 
+/// The left and right edge of every grapheme between the stops `bytes`, whose caret offsets are `xs`.
+/// Where the direction changes, a caret offset belongs to only one of its two neighbours, so there
+/// the stops alone don't say where a letter is drawn. The offsets still are the edges of all
+/// letters, and the letters fill them in visual order.
+fn bidi_cells(text: Vec<u8>, bytes: Vec<u64>, xs: Vec<f32>, base_rtl: bool) -> Vec<(f32, f32)> {
+    let n = bytes.len() - 1u64
+    let levels: Vec<u8> = Vec.with_capacity<u8>(n)
+    for i in 0..n { levels.push(bidi_interval_packed(text, bytes[i], bytes[i + 1u64])) }
+    ui.tokens.bidi_resolve_implicit_in_place(mut levels, base_rtl)
+    let runs: Vec<ui.tokens.BidiRun> = []
+    ui.tokens.bidi_coalesce_and_reorder(levels.view_of(), mut runs)
+    let edges = xs.clone()
+    edges.sort_by(|a, b| if a < b { .Less } else if a > b { .Greater } else { .Equal })
+    let cells: Vec<(f32, f32)> = Vec.filled(n, (0.0f32, 0.0f32))
+    let seen: u64 = 0u64
+    for r in runs {
+        for i in 0..r.len {
+            let at = if r.is_rtl() { r.start + r.len - 1u64 - i } else { r.start + i }
+            cells[at] = (edges[seen], edges[seen + 1u64])
+            seen += 1u64
+        }
+    }
+    cells
+}
+
 /// Caret offsets for `bytes` stops in `text` on `host`: the host's own caret map where it has one
 /// (Core Text on macOS), else `bidi_offsets` over `WindowHost.measure_text`. Returns `bytes.len()`
 /// with `out` filled, or zero.

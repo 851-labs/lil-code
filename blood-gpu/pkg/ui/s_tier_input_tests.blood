@@ -282,7 +282,7 @@ test "P1-15: Window.reserve preserves springs, timers, authority rights, focus a
 // ---- Finding 3: View.field pointer hit-testing (grapheme clusters, shaped stops, and scroll) ----
 
 test "Finding 3: View.field populates laid.line, lands pointer clicks on exact grapheme/shaped-stop boundaries, and widens scrolled runs" {
-    // 1. Unshaped multi-byte + ZWJ grapheme cluster hit-testing via populated laid.line
+    // 1. Multi-byte + ZWJ grapheme cluster hit-testing without a host
     let app = QueryApp { query: ui.TextField { value: "Aé👩‍💻Z" } }
     let w = ui.Scene.open<QueryMsg>(64, 240.0, 60.0)
     w.prefer(.Instant)
@@ -290,37 +290,36 @@ test "Finding 3: View.field populates laid.line, lands pointer clicks on exact g
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, query_app_draw)
     let field = ui.key("root").child("q")
     let node = (w.slab.v.decl.find(field) ?? 0u32).to_u64()
-    let line_w = w.slab.laid.line[node]
-    assert line_w > 0.0
+    assert w.slab.laid.line[node] > 0.0 && w.slab.v.field_stops.len() == 5u64
+    let (x1, x2, x3, x4) = (w.slab.v.field_stops[1].x, w.slab.v.field_stops[2].x, w.slab.v.field_stops[3].x, w.slab.v.field_stops[4].x)
+    assert 0.0 < x1 && x1 < x2 && x2 < x3 && x3 < x4
     let tr = ui.engine.button_text_rect(w.slab.shown.presented[node], w.slab.shown.style[node].pad)
     let mid_y = tr.y + tr.h * 0.5
 
     // 4 grapheme clusters at byte offsets [0 ("A"), 1 ("é"), 3 ("👩‍💻"), 14 ("Z"), 15 (end)]
-    w.input_with(mut app, ui.Input.Down { x: tr.x + line_w * 0.25, y: mid_y }, query_app_draw, query_app_on)
-    w.input_with(mut app, ui.Input.Up { x: tr.x + line_w * 0.25, y: mid_y }, query_app_draw, query_app_on)
+    w.input_with(mut app, ui.Input.Down { x: tr.x + x1, y: mid_y }, query_app_draw, query_app_on)
+    w.input_with(mut app, ui.Input.Up { x: tr.x + x1, y: mid_y }, query_app_draw, query_app_on)
     assert (w.eph.caret ?? ui.engine.Caret { field, at: 999u32 }).at == 1u32
 
-    w.input_with(mut app, ui.Input.Down { x: tr.x + line_w * 0.50, y: mid_y }, query_app_draw, query_app_on)
-    w.input_with(mut app, ui.Input.Up { x: tr.x + line_w * 0.50, y: mid_y }, query_app_draw, query_app_on)
+    w.input_with(mut app, ui.Input.Down { x: tr.x + x2, y: mid_y }, query_app_draw, query_app_on)
+    w.input_with(mut app, ui.Input.Up { x: tr.x + x2, y: mid_y }, query_app_draw, query_app_on)
     assert (w.eph.caret ?? ui.engine.Caret { field, at: 999u32 }).at == 3u32
 
-    w.input_with(mut app, ui.Input.Down { x: tr.x + line_w * 0.75, y: mid_y }, query_app_draw, query_app_on)
-    w.input_with(mut app, ui.Input.Up { x: tr.x + line_w * 0.75, y: mid_y }, query_app_draw, query_app_on)
+    w.input_with(mut app, ui.Input.Down { x: tr.x + x3, y: mid_y }, query_app_draw, query_app_on)
+    w.input_with(mut app, ui.Input.Up { x: tr.x + x3, y: mid_y }, query_app_draw, query_app_on)
     assert (w.eph.caret ?? ui.engine.Caret { field, at: 999u32 }).at == 14u32
 
-    w.input_with(mut app, ui.Input.Down { x: tr.x + line_w, y: mid_y }, query_app_draw, query_app_on)
-    w.input_with(mut app, ui.Input.Up { x: tr.x + line_w, y: mid_y }, query_app_draw, query_app_on)
+    w.input_with(mut app, ui.Input.Down { x: tr.x + x4, y: mid_y }, query_app_draw, query_app_on)
+    w.input_with(mut app, ui.Input.Up { x: tr.x + x4, y: mid_y }, query_app_draw, query_app_on)
     assert (w.eph.caret ?? ui.engine.Caret { field, at: 999u32 }).at == 15u32
 
     // 2. Shaped proportional stops hit-testing ("iiiiWWWW") + scrolled narrow field run width & click
     provide { ui.WindowHost } {
-        let host: u64 = if ui.host_capabilities().is_empty() { 0u64 } else {
+        if !ui.host_capabilities().is_empty() {
             let real = ui.Window.open(240.0, 60.0, "field-hit", .Dark, .Headless {})
-            let h = real.core.host_handle()
             defer real.close()
             let sapp = QueryApp {}
             sapp.query.set("iiiiWWWW")
-            sapp.query.layout(h, ui.FieldFont { size: 16.0, face: 0 }, 200.0)
             let sw = ui.Scene.open<QueryMsg>(64, 240.0, 60.0)
             sw.prefer(.Instant)
             let _ = sw.step_host_with(sapp, mut real, query_app_draw)
@@ -333,15 +332,12 @@ test "Finding 3: View.field populates laid.line, lands pointer clicks on exact g
             sw.input_with(mut sapp, ui.Input.Down { x: str_rect.x + x4 + 0.5, y: str_rect.y + str_rect.h * 0.5 }, query_app_draw, query_app_on)
             sw.input_with(mut sapp, ui.Input.Up { x: str_rect.x + x4 + 0.5, y: str_rect.y + str_rect.h * 0.5 }, query_app_draw, query_app_on)
             assert (sw.eph.caret ?? ui.engine.Caret { field, at: 999u32 }).at == 4u32
-            h
         }
-        let _ = host
 
         // 3. Narrow horizontally scrolled field: run rect is widened past viewport so Metal never pre-truncates,
         // clip stays locked to inner text rect, and clicking near right edge hits the scrolled tail grapheme.
         let napp = QueryApp {}
         napp.query.set("0123456789abcdefghij")
-        napp.query.layout(0u64, ui.FieldFont { size: 13.0, face: 0 }, 36.0)
         let nw = ui.Scene.open<QueryMsg>(64, 56.0, 60.0)
         nw.prefer(.Instant)
         let nsh = ui.Window.headless(.Dark)
@@ -538,8 +534,9 @@ test "Re-review P1-2: View.field handles RTL min/max stop bounds and Center/Righ
     let rnode = (w.slab.v.decl.find(rid) ?? 0u32).to_u64()
     let ctr = ui.engine.button_text_rect(w.slab.shown.presented[cnode], w.slab.shown.style[cnode].pad)
     let rtr = ui.engine.button_text_rect(w.slab.shown.presented[rnode], w.slab.shown.style[rnode].pad)
-    let cw = w.slab.laid.line[cnode]
-    let rw = w.slab.laid.line[rnode]
+    let (cf, rf0) = (w.slab.v.fields[0], w.slab.v.fields[1])
+    let cw = ui.engine.field_stops_width(w.slab.v.field_stops.view_of(), cf.first_stop, cf.stop_count)
+    let rw = ui.engine.field_stops_width(w.slab.v.field_stops.view_of(), rf0.first_stop, rf0.stop_count)
     assert cw > 0.0 && cw < ctr.w && rw > 0.0 && rw < rtr.w
 
     let c_left = ctr.x + (ctr.w - cw) * 0.5
@@ -570,10 +567,8 @@ test "Re-review P1-2: View.field handles RTL min/max stop bounds and Center/Righ
             let real = ui.Window.open(240.0, 100.0, "field-rtl", .Dark, .Headless {})
             defer real.close()
             if real.is_open() {
-                let h = real.core.host_handle()
                 let rapp = AlignedFieldApp {}
                 rapp.right_q.set("שלום")
-                rapp.right_q.layout(h, ui.FieldFont { size: 13.0, face: 0 }, 200.0)
                 let rw_win = ui.Scene.open<QueryMsg>(64, 240.0, 100.0)
                 rw_win.prefer(.Instant)
                 let _ = rw_win.step_host_with(rapp, mut real, aligned_field_app_draw)
@@ -704,7 +699,6 @@ priv fn idle_reserve_app_on(mut s: IdleReserveApp, move msg: IdleReserveMsg, mov
 test "Final P1-1: Window.reserve on an idle window preserves confirmed button clicks, field hit/edits, and deferred presentation receipts" {
     let app = IdleReserveApp {}
     app.field.set("abcd")
-    provide { ui.WindowHost } { app.field.layout(0u64, ui.FieldFont { size: 13.0, face: 0 }, 200.0) }
     let w = ui.Scene.open<IdleReserveMsg>(16, 240.0, 120.0)
     w.prefer(.Instant)
     w.auto_confirm = false
@@ -768,7 +762,6 @@ test "Final P1-1: Window.reserve on an idle window preserves confirmed button cl
 test "Final P1-2: resizing a right-aligned field and dropping the unconfirmed frame still hit-tests the visible confirmed text" {
     let app = AlignedFieldApp {}
     app.right_q.set("ABCD")
-    provide { ui.WindowHost } { app.right_q.layout(0u64, ui.FieldFont { size: 13.0, face: 0 }, 200.0) }
     let w = ui.Scene.open<QueryMsg>(64, 240.0, 100.0)
     w.prefer(.Instant)
     w.auto_confirm = false
@@ -886,7 +879,6 @@ test "Re-review Final P1-1: Window opened at cap 16 and grown via reserve(128) r
 test "Re-review Final P1-2: right-aligned '1111' with dropped appended '1111' submission never jumps to byte 5 on click" {
     let app = AlignedFieldApp {}
     app.right_q.set("1111")
-    provide { ui.WindowHost } { app.right_q.layout(0u64, ui.FieldFont { size: 13.0, face: 0 }, 200.0) }
     let w = ui.Scene.open<QueryMsg>(64, 240.0, 100.0)
     w.prefer(.Instant)
     w.auto_confirm = false
@@ -914,7 +906,6 @@ test "Re-review Final P1-2: right-aligned '1111' with dropped appended '1111' su
     // Append "1111" -> "11111111" (shaped stops populated), submit Frame 2, and drop it.
     let _ = app.right_q.commit("1111", 0u64)
     assert app.right_q.value == "11111111"
-    provide { ui.WindowHost } { app.right_q.layout(0u64, ui.FieldFont { size: 13.0, face: 0 }, 200.0) }
     w.pending = ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Msg }
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, aligned_field_app_draw)
     let s2 = ui.authority.Submission {
@@ -956,7 +947,6 @@ test "Re-review Final P1-2: right-aligned '1111' with dropped appended '1111' su
     assert (w.eph.caret ?? ui.engine.Caret { field: rid, at: 99u32 }).at == 2u32
 
     // 4. Once "11111111" is confirmed on screen, clicking after its first visible digit lands on byte 1.
-    provide { ui.WindowHost } { app.right_q.layout(0u64, ui.FieldFont { size: 13.0, face: 0 }, 200.0) }
     w.pending = ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Msg }
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, aligned_field_app_draw)
     let s4 = ui.authority.Submission {

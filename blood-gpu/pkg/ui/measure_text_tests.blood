@@ -999,11 +999,10 @@ test "hostless dispatch commits fallback declaration synchronously and resolves 
     let box_id = ui.key("root").child("measure_box")
 
     provide { ui.WindowHost, MockMeasureHost(cfg_box) } {
-        // (a) Frame 0 has reads_measure == false; a hostless dispatch keeps "note" mounted
+        // (a) Frame 0 only measures the field; a hostless dispatch keeps "note" mounted
         // alongside an unseen "wide_label" measurement. Focus, selection, and undo all survive,
         // and the next step resolves "wide_label" to 120.0 in one draw.
         let _ = w.step_host_text_measured_with(app, mut sh, ht, field_spec_app_draw)
-        assert !w.slab.v.reads_measure
 
         w.input_with(mut app, .Focus { id: note_id }, field_spec_app_draw, field_spec_app_on)
         assert w.edit_field_with(mut app, note_id, ui.FieldChange {
@@ -1017,7 +1016,7 @@ test "hostless dispatch commits fallback declaration synchronously and resolves 
             selection: ui.FieldSelection { anchor: 1u64, caret: 4u64 }
         }, field_spec_app_draw, field_spec_app_on)
         let _ = w.step_host_text_measured_with(app, mut sh, ht, field_spec_app_draw)
-        assert app.text == "hello" && w.eph.focus == note_id && !w.slab.v.reads_measure
+        assert app.text == "hello" && w.eph.focus == note_id && read_cfg(cfg_box).calls == 0u64
 
         ui.dispatch_with(mut w, mut app, .TriggerSpeculative, field_spec_app_draw, field_spec_app_on)
         assert w.staged && w.pending is ui.engine.FrameKind.Rebuild { cause: _ }

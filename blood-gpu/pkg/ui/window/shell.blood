@@ -487,8 +487,9 @@ priv fn live_relayout_apply(mut st: LiveRelayoutBox, target_host: u64, modal_ev:
         ui.engine.sync_focus_shown(st.decl, st.eph, mut st.shown)
         if st.shown.has_hover_effects { ui.engine.refresh_hover_sidecars(st.decl, st.now_ns, mut st.shown) }
     }
-    ui.engine.ensure_field_text(st.fields.view_of(), st.eph, mut st.shown)
-    ui.engine.refresh_field_chrome_host_text(st.decl, st.fields, st.stops.view_of(), st.laid, st.text, mut st.shown, st.eph)
+    ui.engine.compose_preedit(st.decl, st.fields, st.eph, mut st.shown)
+    ui.engine.measure_preedit_host(st.decl, st.text, mut st.shown)
+    ui.engine.refresh_field_chrome(st.decl, st.fields, st.stops.view_of(), st.laid, mut st.shown, st.eph)
     ui.engine.project(st.decl, st.shown, false, mut st.out)
     let _ = st.routing.prepare_at(mut st.latch, st.members, st.decl, st.laid, st.shown,
         st.out.hits, st.fields, st.stops, false, 0.0, 0.0, st.vw, st.vh, st.eph.focus, false)

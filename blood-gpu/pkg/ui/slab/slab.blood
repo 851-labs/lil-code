@@ -1393,6 +1393,9 @@ pub struct Shown {
     field_slides: Vec<ui.engine.TextSlide> = []
     field_paints: Vec<ui.engine.PaintAt> = []
     field_text: Vec<u8> = []
+    /// The letters of `field_text`, and what the input method replaces in it.
+    field_stops: Vec<ui.authority.GlyphStop> = []
+    field_swap: ui.engine.PreeditSwap = ui.engine.PreeditSwap {}
     field_preedit_node: u32 = ui.NO_NODE
     ime_cursor: ui.ImeCursor = ui.ImeCursor.inactive()
     /// The focused editor's part of `Decl.text_spots`.
@@ -1504,6 +1507,7 @@ pub fn Shown.clear(mut s: ui.engine.Shown) {
     s.field_slides.clear()
     s.field_paints.clear()
     s.field_text.clear()
+    s.field_stops.clear()
     s.fade_texts.clear()
     s.fade_icons.clear()
     s.fade_bytes.clear()
