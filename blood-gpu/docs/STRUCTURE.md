@@ -26,7 +26,7 @@ A folder groups files, and a namespace can span folders. Inside a package a fold
 | `apps/pixelbook` | files, `gallery`, `catalog`, `examples`, `benchmarks`, `stress`, `samples`, `story` |
 | `apps/miso-ui` | files, `window`, `page`, `sections`, `parts` |
 | `pkg/client` | `demo`, `window`, `samples`, `settings`, `accounts`, `access`, `sidebar`, `composer`, `changes`, `transcript`, `setup`, `workspace`, `shortcuts`, `symbols`, `chrome` |
-| `pkg/kit` | `testing`, `composer`, `dock`, `panes`, `transcript`, `navigation`, `toolbar`, `overlays`, `images`, `display`, `controls`, `symbols`, `scroll`, `list`, `reorder`, files |
+| `pkg/kit` | `testing`, `composer`, `dock`, `panes`, `transcript`, `navigation`, `toolbar`, `overlays`, `images`, `list`, `display`, `controls`, `symbols`, `scroll`, `reorder`, files |
 | `pkg/live` | `desk`, `link`, `accounts`, `sync`, `service`, files |
 | `pkg/model` | `samples`, `window`, `workspace`, `server`, `conversation`, `accounts`, `words`, files |
 
