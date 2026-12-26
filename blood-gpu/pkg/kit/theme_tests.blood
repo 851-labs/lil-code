@@ -76,6 +76,36 @@ test "Text can be read on its background in every theme" {
     assert all == ""
 }
 
+test "The title of a main button that is off can be read in every theme" {
+    let all = ""
+    for t in kit.THEMES {
+        for (name, p) in palettes(t) {
+            for role in [kit.Role.Primary, .Destructive] {
+                for front in [true, false] {
+                    // Behind other windows a theme's button is as quiet as any other.
+                    if !front && t.name != "Mac" { continue }
+                    let f = kit.Feel { hover: false, press: false, held: false, ring: false, front }
+                    let fill = kit.button_fill(role, f, 0.0, false, p)
+                    let ground = ui.Color.over_srgb(p.content, fill, fill.a)
+                    let bad = unreadable("$name", kit.button_ink(role, f, false, p), ground, kit.OFF_TITLE)
+                    if !bad.is_empty() { all.push("$bad\n") }
+                }
+            }
+        }
+    }
+    assert all == ""
+}
+test "On the Mac a main button that is off loses its color, as AppKit's default button does" {
+    for dark in [false, true] {
+        let p = kit.palette(dark)
+        let f = kit.Feel { hover: false, press: false, held: false, ring: false, front: true }
+        for role in [kit.Role.Primary, .Destructive] {
+            assert kit.button_fill(role, f, 0.0, false, p) == kit.button_fill(.Plain, f, 0.0, false, p)
+            assert kit.button_fill(role, f, 0.0, true, p) != kit.button_fill(.Plain, f, 0.0, true, p)
+        }
+    }
+}
+
 priv fn draw_save(p: kit.Palette, mut v: ui.View<u8>) {
     v.col("page", ui.Box { h: .Fill }) { mut v => kit.button(mut v, "save", "Save", kit.Button {}, p, 1u8) }
 }

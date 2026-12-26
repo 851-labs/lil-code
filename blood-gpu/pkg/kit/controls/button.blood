@@ -26,15 +26,24 @@ pub struct Button {
     pub use: Use = Use {}
 }
 
-priv fn button_fill(role: Role, f: Feel, press: f32, enabled: bool, p: Palette) -> ui.Color {
+/// The contrast of a main button's title while it is off. AppKit's has less, but here it still says what is to come.
+const OFF_TITLE: f32 = 3.0
+
+/// Whether a main button that is off is gray, as AppKit's default button is. Other themes keep a faded color.
+priv fn grays_off(role: Role, enabled: bool, p: Palette) -> bool {
+    role is .Primary | .Destructive && !enabled && p.m.off_contrast <= 0.0
+}
+
+fn button_fill(role: Role, f: Feel, press: f32, enabled: bool, p: Palette) -> ui.Color {
     let quiet = if enabled { p.between(CONTROL, CONTROL_PRESSED, press) } else { p.shade(CONTROL_OFF) }
     if role is .Ghost { return if f.hover || press > 0.01 { quiet } else { ui.Color.clear() } }
-    if role is .Plain || !f.front { return quiet }
+    if role is .Plain || !f.front || grays_off(role, enabled, p) { return quiet }
     let c = if role is .Primary { p.accent } else { p.red }
     if enabled { p.pushed(c, press) } else { faded(c) }
 }
 
-priv fn button_ink(role: Role, f: Feel, enabled: bool, p: Palette) -> ui.Color {
+fn button_ink(role: Role, f: Feel, enabled: bool, p: Palette) -> ui.Color {
+    if grays_off(role, enabled, p) { return p.readable(p.ink(1.0), p.shade(CONTROL_OFF), p.amount(DIM), OFF_TITLE) }
     if role is .Primary | .Destructive && f.front {
         let on = if role is .Primary { p.on_accent } else { p.on_red }
         return if enabled { on } else { p.off_words(on, button_fill(role, f, 0.0, false, p), 0.15) }

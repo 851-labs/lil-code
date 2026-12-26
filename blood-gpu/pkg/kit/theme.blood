@@ -118,7 +118,7 @@ pub struct Metrics {
     /// The light along the edge of glass, 1 as on the Mac.
     pub rim: f32 = 1.0
     /// The least contrast of words on a colored control that is off, 3 for one that can still be read. The Mac asks
-    /// for none, and there they nearly vanish.
+    /// for none: its main buttons lose their color, and the words on a chosen segment get faint.
     pub off_contrast: f32 = 0.0
     /// How long motion takes and how much it bounces, as a part of the Mac's.
     pub pace: f32 = 1.0
@@ -220,9 +220,14 @@ fn Palette.off_words(p: Palette, on: ui.Color, fill: ui.Color, usual: f32) -> ui
     let ground = ui.Color.over_srgb(p.content, fill, fill.a)
     let best = on
     for c in [p.full, p.content] { if contrast(c, ground) > contrast(best, ground) { best = c } }
+    p.readable(best, fill, usual, p.m.off_contrast)
+}
+/// `ink` at the strength `usual`, or at what it takes for the contrast `least` with `fill` on the page.
+fn Palette.readable(p: Palette, ink: ui.Color, fill: ui.Color, usual: f32, least: f32) -> ui.Color {
+    let ground = ui.Color.over_srgb(p.content, fill, fill.a)
     let a = usual
-    while a < 1.0 && contrast(ui.Color.over_srgb(ground, best, a), ground) < p.m.off_contrast { a += 0.05 }
-    best.scale_alpha(std.num.min(a, 1.0))
+    while a < 1.0 && contrast(ui.Color.over_srgb(ground, ink, a), ground) < least { a += 0.05 }
+    ink.scale_alpha(std.num.min(a, 1.0))
 }
 
 /// A shadow's strength in this theme: `shadow_alpha: p.shadow(0.2)`.
