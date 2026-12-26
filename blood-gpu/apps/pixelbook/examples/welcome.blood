@@ -15,7 +15,7 @@ pub enum Msg { Show, Begin, Tip(kit.TipMsg), Window(client.demo.Msg) }
 
 pub struct State {
     variant: u64
-    welcome: client.setup.Welcome = client.setup.Welcome {}
+    welcome: client.setup.Welcome = client.setup.Welcome.new()
     /// What takes the place of the welcome.
     demo: client.demo.Demo
     /// The welcome is on screen.

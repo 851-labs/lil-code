@@ -5,12 +5,13 @@ namespace client.setup
 pub const WELCOME_SIZE: ui.Size = ui.Size { w: 500.0, h: 324.0 }
 
 @derive(Copy, Eq) pub struct Welcome {
-    hero: Hero = Hero {}
+    priv hero: Hero = Hero {}
     /// "Get Started" was clicked. It works once.
-    started: bool = false
+    priv started: bool = false
     /// Says that the accounts of an older version have to be connected again.
     pub reconnect: bool = false
 }
+pub fn Welcome.new() -> Welcome { Welcome {} }
 
 /// Plays the artwork, once the window shows. `now` is `cmds.now()`.
 pub fn Welcome.show(mut w: Welcome, now: u64) { w.hero.play(now) }

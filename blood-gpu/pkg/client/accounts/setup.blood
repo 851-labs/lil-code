@@ -36,13 +36,13 @@ pub enum SetupOut {
 
 pub struct Setup {
     pub state: model.accounts.AccountSetup
-    command: ui.TextField = ui.TextField {}
-    copied: bool = false
+    priv command: ui.TextField = ui.TextField {}
+    priv copied: bool = false
     /// The last status that VoiceOver heard about.
-    said: str = ""
+    priv said: str = ""
     /// What it has not heard yet.
-    words: Vec<str> = []
-    tips: kit.Tips = kit.Tips.new()
+    priv words: Vec<str> = []
+    priv tips: kit.Tips = kit.Tips.new()
 }
 
 pub fn Setup.new(move state: model.accounts.AccountSetup) -> Setup {

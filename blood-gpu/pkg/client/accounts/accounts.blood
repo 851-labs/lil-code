@@ -38,7 +38,7 @@ pub enum Out {
 pub struct Accounts {
     pub host: model.accounts.Host
     pub access: client.access.Access
-    tips: kit.Tips = kit.Tips.new()
+    priv tips: kit.Tips = kit.Tips.new()
 }
 /// Opens on the Mac that `report` is about.
 pub fn Accounts.new(report: model.server.ServerReport) -> Accounts {

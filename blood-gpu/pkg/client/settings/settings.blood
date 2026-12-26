@@ -64,14 +64,14 @@ pub struct Settings {
     pub lights: bool = false
     /// The corners of the frame around such a one.
     pub corners: f32 = 0.0
-    glass: u32
+    priv glass: u32
     /// The sections that were in front, and which of them is now.
-    trail: Vec<Section>
-    at: u64 = 0
-    list: kit.navigation.State
+    priv trail: Vec<Section>
+    priv at: u64 = 0
+    priv list: kit.navigation.State
     pub accounts: client.accounts.Accounts
-    inside: bool = false
-    tips: kit.Tips = kit.Tips.new()
+    priv inside: bool = false
+    priv tips: kit.Tips = kit.Tips.new()
 }
 
 /// `report` is about the server that Accounts shows first.

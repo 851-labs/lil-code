@@ -23,9 +23,9 @@ pub struct Presenter {
     /// What had the last window's keyboard. The owner notes it after every frame.
     pub keys: ui.Id = ui.Id.none()
     /// The window has yet to give the keyboard back to it.
-    fresh: bool = false
+    priv fresh: bool = false
     /// Counts what the server told.
-    told: u64 = 0
+    priv told: u64 = 0
 }
 
 /// Its window has no glass of others, so the numbers start at 1.
