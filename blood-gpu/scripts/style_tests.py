@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 import engine_files
+import reach
 import style
 
 REPOSITORY = style.ROOT
@@ -253,11 +254,37 @@ def findings(folder):
     engine_files.UPSTREAM = folder / "scripts/upstream-files.txt"
     style.GALLERIES, style.ALONE = {}, {"pkg/ui": "the engine"}
     style.KINDS = {"pkg/words": "model"}
-    return [(rule, where, one) for (where, rule), all_ in style.findings().items() for one in all_]
+    return [(rule, where, one) for (where, rule), all_ in style.findings(False).items() for one in all_]
+
+
+# For the rule `reach`: an item, who uses it, and what is wrong with that. The compiler needs minutes to say who uses
+# what, so here a table says it.
+REACH = [
+    ("pub fn T.f(t: T) {}", "a.T.f", {"pkg/b/b.blood"}, None),
+    ("fn T.f(t: T) {}", "a.T.f", {"pkg/b/b.blood"}, "make it `pub`"),
+    ("fn g() {}", "a.g", {"pkg/a/more.blood"}, None),
+    ("pub fn g() {}", "a.g", {"pkg/a/more.blood"}, "leave out `pub`"),
+    ("priv fn h() {}", "a.h", {"pkg/a/a.blood"}, None),
+    ("fn h() {}", "a.h", {"pkg/a/a.blood"}, "make it `priv`"),
+    ("priv fn i() {}", "a.i", set(), "take it out"),
+]
+
+
+def reach_mistakes():
+    """What the rule `reach` says wrongly or not at all."""
+    asked = reach.callers
+    for item, name, files, words in REACH:
+        reach.callers = lambda root, names: {name: files}
+        package = lambda path: path.rsplit("/", 1)[0]
+        sources = {"pkg/a/a.blood": f"namespace a\n\n{item}\n"}
+        found = [line for _, line in reach.wrong(None, sources, package, lambda where: False)]
+        if len(found) != bool(words) or (words and words not in found[0]):
+            yield f"reach says {found} of `{item}`, not {words}"
+    reach.callers = asked
 
 
 def main():
-    wrong = []
+    wrong = list(reach_mistakes())
     with tempfile.TemporaryDirectory(prefix="miso-style-") as top:
         good, bad = pathlib.Path(top, "good"), pathlib.Path(top, "bad")
         written(good, GOOD)
@@ -272,10 +299,10 @@ def main():
             wrong.append(f"not found: {rule} in {where}: {words}")
     wrong += [f"found, and nothing in BAD says so: {one}" for one in left]
     rules = set(re.findall(r"^  ([a-z]+) {2,}\w", style.__doc__, re.M))
-    wrong += [f"BAD has nothing for the rule {rule}" for rule in sorted(rules - {rule for rule, *_ in BAD})]
+    wrong += [f"BAD has nothing for the rule {rule}" for rule in sorted(rules - {rule for rule, *_ in BAD} - {"reach"})]
     if wrong:
         sys.exit("\n".join(["style_tests: style.py doesn't find what it should", *wrong]))
-    print(f"ok: style_tests, {len(BAD)} offences found")
+    print(f"ok: style_tests, {len(BAD) + sum(bool(words) for *_, words in REACH)} offences found")
 
 
 if __name__ == "__main__":
