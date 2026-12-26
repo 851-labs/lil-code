@@ -10,7 +10,10 @@ fn framed(s: State, mut v: ui.View<Msg>) {
     s.tools.frame(Msg.ToggleHud, mut v) { mut v => s.draw(s.tools.palette(v.look()), mut v) }
 }
 fn draw_window(id: WinId, s: State, mut v: ui.View<Msg>) {
-    match id { .Main => framed(s, mut v), .Info(n) => s.draw_info(n, mut v), .Options => s.draw_options(mut v) }
+    match id {
+        .Main => framed(s, mut v), .Info(n) => s.draw_info(n, mut v), .Summary(n) => s.draw_summary(n, mut v)
+        .Options => s.draw_options(mut v)
+    }
 }
 fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
     let title = if s.at(s.shown) is .Some(i) { s.tabs[i].browser.offer().about.title } else { "File Explorer" }
@@ -26,6 +29,11 @@ fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
         sh.window(.Info(i.id), i.info.title(), move small, .CloseInfo(i.id))
         sh.on_key(.Front(.Info(i.id)))
         sh.raised(i.asked)
+    }
+    for i in s.summaries {
+        let small = s.small("Get Info", client.browser.SUMMARY_SIZE)
+        sh.window(.Summary(i.id), i.summary.title(), move small, .CloseSummary(i.id))
+        sh.on_key(.Front(.Summary(i.id)))
     }
     if s.options {
         sh.window(.Options, "View Options", s.small("View Options", client.browser.OPTIONS_SIZE), .CloseOptions)
@@ -60,6 +68,15 @@ priv fn State.draw_info(s: State, id: u64, mut v: ui.View<Msg>) {
     let f = block.Frame { w: v.vw, h: v.vh, buttons: BUTTONS }
     v.scope("info $id", |move m: client.browser.InfoMsg| -> Msg { .Info(id, move m) }) { mut v =>
         s.infos[n].info.draw(f, s.tools.palette(v.look()), mut v)
+    }
+}
+
+priv fn State.draw_summary(s: State, id: u64, mut v: ui.View<Msg>) {
+    let .Some(n) = s.summaries.find_index({ i => i.id == id }) else { return }
+    v.key(CLOSE_KEY, CLOSE_MODS, .CloseSummary(id))
+    let f = block.Frame { w: v.vw, h: v.vh, buttons: BUTTONS }
+    v.scope("summary $id", |move m: client.browser.SummaryMsg| -> Msg { .Summary(id, move m) }) { mut v =>
+        s.summaries[n].summary.draw(f, s.tools.palette(v.look()), mut v)
     }
 }
 

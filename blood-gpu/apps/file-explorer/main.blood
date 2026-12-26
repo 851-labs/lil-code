@@ -162,6 +162,7 @@ priv fn turn(mut s: State, id: WinId, mut sh: ui.Window, mut w: ui.Scene<Msg>, t
     // How sharing ends is nobody's business here.
     let _ = model.outside.Sharing.take()
     let waits = s.tabs.any({ t => t.browser.is_waiting() }) || s.infos.any({ i => i.info.is_waiting() })
+        || s.summaries.any({ i => i.summary.is_waiting() })
     s.tools.awaits = s.is_busy || waits
     let did = replay.tools.turn(mut s.tools, mut sh, mut w, t)
     // The windows beside this one tell again in their own turns.

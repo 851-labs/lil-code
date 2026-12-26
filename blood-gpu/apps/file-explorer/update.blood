@@ -97,6 +97,15 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             let _ = s.infos.try_remove(i)
             if s.front == .Info(id) { s.front = .Main }
         }
+        .Summary(id, m) => for i in 0..s.summaries.len() {
+            if s.summaries[i].id == id { s.summaries[i].summary.on(m) }
+        }
+        .CloseSummary(id) => {
+            let .Some(i) = s.summaries.find_index({ i => i.id == id }) else { return }
+            s.summaries[i].summary.close()
+            let _ = s.summaries.try_remove(i)
+            if s.front == .Summary(id) { s.front = .Main }
+        }
         .CloseOptions => {
             s.options = false
             if s.front is .Options { s.front = .Main }
@@ -110,6 +119,14 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
 /// The tab that shows does it, so that its Undo takes it back.
 priv fn State.grant(mut s: State, move wish: Option<client.browser.InfoWish>) needs { model.browser.Jobs } {
     if move wish is .Some(w) && s.at(s.shown) is .Some(i) { s.tabs[i].browser.grant(move w) }
+}
+/// Get Info in one window for all of them, which the browser with this number shows.
+priv fn State.sum_up(mut s: State, id: u64, paths: Vec<str>) needs { model.browser.Folders } {
+    let .Some(i) = s.at(id) else { return }
+    let summary = s.tabs[i].browser.summary(paths)
+    summary.start()
+    s.summaries.push(SummaryWindow { id: s.next, summary: move summary })
+    s.next += 1
 }
 /// Get Info in a window for each. One that is open already comes to the front.
 priv fn State.inform(mut s: State, paths: Vec<str>) needs { model.browser.Folders, file_pictures.Service } {
@@ -215,6 +232,7 @@ priv fn State.hear(mut s: State, news: Vec<model.browser.Heard>, mut cmds: ui.Cm
         // Once, and not in each browser, so that a folder keeps its view although nobody shows it.
         if h.event is .Finished(o) { model.views.Service.moved(o) }
         for i in 0..s.infos.len() { s.infos[i].info.hear(h) }
+        for i in 0..s.summaries.len() { s.summaries[i].summary.hear(h) }
         for i in 0..s.tabs.len() {
             let id = s.tabs[i].id
             cmds.scope(|move m: client.browser.Msg| -> Msg { .In(id, move m) }) { mut c =>
@@ -234,7 +252,7 @@ priv fn State.answer(mut s: State, id: u64, move asks: Vec<block.Ask>, mut cmds:
             .Open(paths) => { let _ = model.browser.Opener.open(paths, .None) }
             .Another { at, front } => s.add(.Folder(move at), front)
             .Reveal(path) => s.add(.Folder(model.browser.folder_of(path)), true)
-            .Info(paths) => s.inform(paths)
+            .Info(paths) => if paths.len() > client.browser.INFO_MOST { s.sum_up(id, paths) } else { s.inform(paths) }
             .Options => {
                 s.options = !s.options
                 if s.front is .Options { s.front = .Main }

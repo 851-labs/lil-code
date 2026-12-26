@@ -5,7 +5,7 @@ namespace file_explorer
 fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let .Some(i) = s.at(s.shown) else { return }
     let o = s.tabs[i].browser.offer()
-    if s.front is .Info(_) {
+    if s.front is .Info(_) | .Summary(_) {
         // They would be about files in the window behind.
         for c in mut o.commands { c.available = false }
         o.places = []

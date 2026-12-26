@@ -1,8 +1,8 @@
 /// The window: a browser in each tab, and the commands of the one that shows.
 namespace file_explorer
 
-/// The browser's window, one for each file with Get Info, and the view options of the tab that shows.
-@derive(Copy, Eq) enum WinId { Main, Info(u64), Options }
+/// The browser, Get Info of one file and of many together, and the view options of the tab that shows.
+@derive(Copy, Eq) enum WinId { Main, Info(u64), Summary(u64), Options }
 
 /// What the window does itself. The rest is up to the browser that shows.
 @derive(Copy, Eq, std.Variants) enum Act { NewTab, CloseTab, NextTab, PreviousTab, CloseWindow, Quit }
@@ -41,6 +41,7 @@ pub enum Msg {
     /// This window has the keyboard now.
     Front(WinId)
     Info(u64, client.browser.InfoMsg), CloseInfo(u64)
+    Summary(u64, client.browser.SummaryMsg), CloseSummary(u64)
     CloseOptions
     /// News of the views that were kept.
     Viewed(Vec<model.views.News>)
@@ -50,6 +51,7 @@ pub struct Tab { id: u64, browser: client.browser.State }
 
 /// `asked` counts how often it was asked for, and each time it comes to the front.
 struct InfoWindow { id: u64, info: client.browser.Info, asked: u64 = 0 }
+struct SummaryWindow { id: u64, summary: client.browser.Summary }
 
 pub struct State {
     /// Follows the Mac unless told otherwise.
@@ -63,6 +65,7 @@ pub struct State {
     tabs: Vec<Tab> = []
     shown: u64 = 0
     infos: Vec<InfoWindow> = []
+    summaries: Vec<SummaryWindow> = []
     options: bool = false
     front: WinId = .Main
     /// The number that the next tab or window gets.

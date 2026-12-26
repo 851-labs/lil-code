@@ -60,8 +60,8 @@ fn State.can(s: State, a: Act) -> bool {
         .Trash => n > 0 && !trash, .PutBack => n > 0 && trash, .Erase => n > 0
         .EmptyTrash => !trash || s.count() > 0
         .Eject => s.volume() is .Some(_)
-        // Without files it is about the folder. More windows at once would bury the screen.
-        .GetInfo => if n == 0 { lies_in } else { n <= INFO_MOST }
+        // Without files it is about the folder.
+        .GetInfo => n > 0 || lies_in
         .Undo => !s.past.is_going() && s.past.undo() is .Some(_)
         .Redo => !s.past.is_going() && s.past.redo() is .Some(_)
         .AsIcons | .AsList | .AsColumns | .AsGallery => true

@@ -34,10 +34,11 @@ impl ui.App<Msg> for Page {
         let _ = std.sync.Mutex.into_inner(move drags)
     }
 }
-fn opened() -> kit.testing.Desk<Page, Msg> {
+fn opened(move world: model.browser.samples.BrowserWorld = model.browser.samples.BrowserWorld.sample())
+    -> kit.testing.Desk<Page, Msg> {
     let s = State.new(model.browser.Clock { now: model.browser.Time.at(1_798_286_400) })
     s.first = "$HOME/Documents"
-    let d = kit.testing.Desk.open(WIDE, HIGH, Page { inner: s, world: model.browser.samples.BrowserWorld.sample() })
+    let d = kit.testing.Desk.open(WIDE, HIGH, Page { inner: s, world: move world })
     d.say(.Start)
     d.frames(10)
     d
@@ -162,4 +163,18 @@ test "what Get Info changes is taken back by the browser, and a comment is kept 
     d.say(.CloseInfo(id))
     d.frames(4)
     assert d.page.inner.infos.is_empty() && d.page.inner.bar.contains("Undo Comment of “Lease.pdf” true")
+}
+test "Get Info for many files is one window about all of them" {
+    let world = model.browser.samples.BrowserWorld.sample()
+    for n in 0..12 { world.write("$HOME/Documents/note $n.txt", "four") }
+    let d = opened(move world)
+    press(mut d, .Char { ch: 'a' })
+    press(mut d, .Char { ch: 'i' })
+    assert d.page.inner.infos.is_empty() && d.page.inner.summaries.len() == 1
+    let id = d.page.inner.summaries[0].id
+    assert d.page.inner.summaries[0].summary.paths().len() > 12 && !d.page.inner.summaries[0].summary.is_waiting()
+    d.say(.Front(.Summary(id)))
+    assert d.page.inner.bar.contains("Move to Trash") && !d.page.inner.bar.contains("items) true")
+    d.say(.CloseSummary(id))
+    assert d.page.inner.summaries.is_empty() && d.page.inner.front == .Main
 }
