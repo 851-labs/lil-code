@@ -21,7 +21,9 @@ priv enum SheetMsg {
 }
 
 pub fn Sheet.file(path: str, source: str) -> Sheet {
-    .File { name: model.words.file_name(path), view: kit.transcript.State.file(path, source, 0.0) }
+    let view = kit.transcript.State.file(path, source, 0.0)
+    view.pages = true
+    .File { name: model.words.file_name(path), view: move view }
 }
 pub fn Sheet.question(question: model.conversation.Question) -> Sheet { .Question(Form.new(question)) }
 pub fn Sheet.review(request: model.conversation.Approval, allow: bool) -> Sheet {

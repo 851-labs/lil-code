@@ -30,6 +30,7 @@ pub fn State.draw_under(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h
     v.describe_name("Conversation")
     v.on_input { move e => reply(s, e, hit, place, thumb) }
     v.always_tab()
+    if s.pages { page_keys(mut v, s, place) }
     // Rows that fold or a long line that unwraps can bring the end back, and then the page follows it again.
     let free = s.pressed is .None && s.grab is .None && !plan.is_busy()
     if s.at is .Row { .. } && plan.rest_down < 0.5 && free { v.tell(.AtEnd) }
@@ -43,6 +44,17 @@ pub fn State.draw_under(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h
     let above = plan.up
     plan.finish(mut v)
     above
+}
+
+/// The keys that turn pages work while a button beside the text has the keyboard.
+priv fn page_keys(mut v: ui.View<Msg>, s: State, at: Place) {
+    let shift = ui.Mods { shift: true }
+    for (key, mods) in [
+        (ui.KeyIn.PageUp, ui.Mods {}), (.PageDown, ui.Mods {}), (.Home, ui.Mods {}), (.End, ui.Mods {})
+        (.Space, ui.Mods {}), (.Space, shift)
+    ] {
+        if key_reply(s, key, mods, at) is .Send(m) { v.key(key, mods, m.clone()) }
+    }
 }
 
 /// What is under the pointer, when an input asks.

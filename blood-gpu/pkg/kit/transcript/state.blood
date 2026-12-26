@@ -20,6 +20,8 @@ pub struct State {
     /// What opened the last file or image. It gets the keyboard back.
     pub opener: ui.Id = ui.Id.none()
     speaking: Speaking = .Nothing
+    /// The keys that turn pages are its own wherever the keyboard is in the window, as in a preview.
+    pub pages: bool = false
     /// When another conversation, or a row by itself, came up. It fades in.
     came: u64 = 0
     /// Steps the reader opened or closed, by their own ids.
