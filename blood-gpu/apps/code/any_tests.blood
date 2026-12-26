@@ -97,7 +97,7 @@ priv const PATHS: [str; 3] = ["a.txt", "b.txt", "in/a.txt"]
 priv fn life() -> Life {
     let folders: Vec<(str, model.project.samples.ProjectWorld)> = [
         (
-            root.clone()
+            root.clone(),
             model.project.samples.ProjectWorld.new(root, [(path.clone(), .Text("same\n")) for path in PATHS])
         )
         for root in ROOTS
