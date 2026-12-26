@@ -9,10 +9,8 @@ pub struct Space {
     pub name: str
     /// Rows light up under the pointer.
     pub hovers: bool = false
-    /// The owner has uses for Left, Right, F2 and Command with Delete.
+    /// The owner has uses for Left, Right, F2, and Command with Delete, Up and Down.
     pub keys: bool = false
-    /// The pointer and the keyboard leave the rows alone, as while a name is edited.
-    pub still: bool = false
 }
 
 /// A row as it is drawn.
@@ -67,6 +65,7 @@ pub fn Rows.draw<M>(
     let calm = p.reduce_motion || !(v.springs.pref is .Full)
     let box = v.scope_id().child("box")
     if r.box != box || r.held.view != at.h || r.calm != calm { v.tell(send(.Sized { box, h: at.h, calm })) }
+    if r.grab is .Some(g) && g.gone { v.tell(send(.LetGo)) }
     if r.held.busy(now) { v.keep_moving() }
     let offset = ui.engine.on_pixels(r.offset(now, at.h))
     let (first, end) = r.in_sight(offset, at.h)
@@ -82,7 +81,7 @@ pub fn Rows.draw<M>(
         let h = r.heights.height(i)
         let id = v.id_at("row", row.key)
         let chosen = row.picks && r.picks.has(i)
-        let hovered = at.hovers && row.picks && !at.still && r.grab is .None && v.hover_within(id)
+        let hovered = at.hovers && row.picks && r.grab is .None && v.hover_within(id)
         let s = Shown {
             row: i, w: at.w, h, y: r.pad + r.heights.top(i) - offset, chosen, front, hovered
             ringed: front && !chosen && r.picks.at() == .Some(i)
@@ -92,7 +91,7 @@ pub fn Rows.draw<M>(
         let own = v.open_stack_at("row", row.key, ui.Box { w: .Fixed(at.w), h: .Fixed(h) })
         draw(mut v, s)
         v.end(move own)
-        if !row.picks || at.still { continue }
+        if !row.picks || row.busy { continue }
         v.on_click(send(.Take(i)))
         v.on_input { move e => with_send(r.row_reply(e, s), send) }
         v.skip_tab()
@@ -114,7 +113,7 @@ priv fn Rows.in_sight(r: Rows, offset: f32, h: f32) -> (u64, u64) {
     if n == 0 { return (0, 0) }
     let first = r.heights.at(offset - r.pad - BEYOND)
     let end = std.num.min(r.heights.at(offset - r.pad + h + BEYOND) + 1, n)
-    if r.grab is .Some(g) && g.row < n {
+    if r.grab is .Some(g) && !g.gone {
         if g.row < first && first - g.row < HELD_ROWS { return (g.row, end) }
         if g.row >= end && g.row - end < HELD_ROWS { return (first, g.row + 1) }
     }
@@ -189,7 +188,7 @@ priv const HAND_HEIGHT: f32 = 26.0
 
 /// What the pointer does to a row.
 priv fn Rows.row_reply(r: Rows, e: ui.InputEvent, s: Shown) -> ui.Reply<Act> {
-    let held = r.grab is .Some(g) && g.row == s.row
+    let held = r.grab is .Some(g) && g.row == s.row && !g.gone
     match e.kind {
         .Down { button, clicks } => {
             if button is .Right || button is .Left && e.mods.ctrl {
@@ -213,7 +212,6 @@ priv fn Rows.reply(r: Rows, move e: ui.InputEvent, at: Space, now: u64) -> ui.Re
     if r.held.input(e) is .Some(m) {
         return match m { .Send(m) => .Send(.Roll(m)), .Menu(m) => .Menu(.Roll(m)), .Take => .Take, .Pass => .Pass }
     }
-    if at.still { return .Pass }
     match e.kind {
         .Down { button, .. } => {
             if button is .Right || button is .Left && e.mods.ctrl {
@@ -232,7 +230,8 @@ priv fn Rows.reply(r: Rows, move e: ui.InputEvent, at: Space, now: u64) -> ui.Re
     }
 }
 priv fn Rows.takes(r: Rows, key: ui.KeyIn, mods: ui.Mods, at: Space) -> bool {
-    if mods.ctrl || mods.opt { return false }
+    let sides = at.keys && key is .Left | .Right
+    if mods.ctrl || mods.opt && !sides { return false }
     match key {
         .Down | .Up => at.keys || !mods.cmd
         .Home | .End | .PageUp | .PageDown | .Enter | .Space => !mods.cmd

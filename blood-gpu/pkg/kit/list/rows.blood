@@ -16,6 +16,8 @@ priv const HELD_ROWS: u64 = 400
     pub key: u64
     /// It can be chosen. A header can't.
     pub picks: bool = true
+    /// Something in it has the pointer and the keyboard, such as a field for its name.
+    pub busy: bool = false
 }
 
 pub struct Rows {
@@ -40,9 +42,13 @@ pub struct Rows {
     /// Where it was taken, in the window.
     x: f32
     y: f32
+    /// Neither Shift nor Command was held.
+    plain: bool
     /// It was chosen among others, and is chosen alone unless this becomes a drag.
     late: bool = false
     moved: bool = false
+    /// The row went away under the hand.
+    gone: bool = false
 }
 
 @derive(Copy, Eq) pub enum How { Pointer, Keys }
@@ -73,6 +79,9 @@ pub enum Act {
 pub enum Event {
     /// Other rows are chosen: see `picks`.
     Picked(How)
+    /// The button of the mouse went up again over the row, with no key held and without a drag. The row alone is
+    /// chosen now, and wasn't before if it was `late`.
+    Clicked { row: u64, late: bool }
     /// A double click, or Return.
     Opened(u64)
     /// Somebody asks for the menu of a row, or of the list itself. The row is chosen.
@@ -108,13 +117,16 @@ pub fn Rows.focus_id(r: Rows) -> ui.Id { r.box.child("rows") }
 pub fn Rows.row_id(r: Rows, key: u64) -> ui.Id { r.focus_id().child("row").index(key) }
 pub fn Rows.count(r: Rows) -> u64 { r.heights.count() }
 
-/// Other rows, or other heights. Tell `picks` where the old ones went.
-pub fn Rows.lay(mut r: Rows, move heights: Heights) {
+/// Other rows, or other heights. `to` says which number an old row has now, or that it is gone: what is chosen
+/// and what is dragged go along.
+pub fn Rows.lay(mut r: Rows, move heights: Heights, to: |u64| -> Option<u64>) {
+    r.picks.moved(to)
+    if r.pending is .Some(i) { r.pending = to(i) }
+    if r.grab is .Some(g) && !g.gone {
+        r.grab = .Some(match to(g.row) { .Some(row) => Grab { row, ..g }, .None => Grab { gone: true, ..g } })
+    }
     r.heights = move heights
     r.held.all = r.heights.all() + r.pad * 2.0
-    let n = r.count()
-    if r.grab is .Some(g) && g.row >= n { r.grab = .None }
-    if r.pending is .Some(i) && i >= n { r.pending = .None }
     // A shorter list can't stay where the longer one was.
     if r.held.view > 0.0 && r.held.roll.target() > r.held.most() { r.held.put(r.held.most()) }
 }
@@ -171,8 +183,12 @@ pub fn Rows.on<M>(
             if row >= r.count() { return .None }
             let plain = !mods.cmd && !mods.shift
             let late = plain && clicks < 2 && r.picks.has(row) && r.picks.count() > 1
-            r.grab = .Some(Grab { row, x, y, late })
-            if clicks == 2 && plain { return .Some(.Opened(row)) }
+            r.grab = .Some(Grab { row, x, y, plain, late })
+            if clicks == 2 && plain {
+                // Letting go of it isn't a click of its own.
+                r.grab = .Some(Grab { row, x, y, plain: false })
+                return .Some(.Opened(row))
+            }
             if late { return .None }
             r.picks.press(row, mods)
             return .Some(.Picked(.Pointer))
@@ -182,10 +198,9 @@ pub fn Rows.on<M>(
             let .Some(g) = r.grab else { return .None }
             r.grab = .None
             if g.moved && r.drags { return .Some(.Carried(.Drop { x, y })) }
-            if g.late {
-                r.picks.only(g.row)
-                return .Some(.Picked(.Pointer))
-            }
+            if g.moved || !g.plain { return .None }
+            if g.late { r.picks.only(g.row) }
+            return .Some(.Clicked { row: g.row, late: g.late })
         }
         .LetGo => {
             let .Some(g) = r.grab else { return .None }
@@ -264,14 +279,15 @@ priv fn Rows.key(
             r.grab = .None
             return if g.moved && r.drags { .Some(.Carried(.Cancel)) } else { .None }
         }
-        .Enter => if r.picks.at() is .Some(i) { return .Some(.Opened(i)) }
+        .Enter => if r.picks.at() is .Some(i) && about(i).picks { return .Some(.Opened(i)) }
         // A space can be part of a name, but no name starts with one.
         .Space => {
             if !r.typed.is_empty() && now <= r.typed_at + TYPE_NS { return r.type_ahead(" ", now, about, starts) }
-            if r.picks.at() is .Some(i) { return .Some(.Opened(i)) }
+            if r.picks.at() is .Some(i) && about(i).picks { return .Some(.Opened(i)) }
         }
         .Char { ch } => if ch == SELECT_ALL && mods.cmd && r.picks.many {
-            r.picks.all(r.count())
+            let first = r.next(.Home, about) ?? return .None
+            r.picks.all(r.count(), first)
             return .Some(.Picked(.Keys))
         }
         _ => {}
@@ -294,7 +310,7 @@ fn Rows.next(r: Rows, key: ui.KeyIn, about: |u64| -> Row) -> Option<u64> {
             let top = r.heights.top(at)
             let page = std.num.max(r.held.view - r.heights.height(at), 1.0)
             let to = if !pages { at } else if down { r.heights.at(top + page) } else { r.heights.at(top - page) }
-            if to != at { to } else if down { at + 1 } else if at == 0 { return .Some(0) } else { at - 1 }
+            if to != at { to } else if down { at + 1 } else { at.saturating_sub(1) }
         }
     }
     let first = i

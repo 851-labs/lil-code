@@ -75,20 +75,16 @@ pub fn State.new(name: str, o: Options = Options {}) -> State {
 
 /// Shows these. What was chosen stays so where it still exists.
 pub fn State.show(mut s: State, move items: Vec<Item>) {
-    if s.rows.picks.at() is .Some(_) {
-        let places = std.Map.with_capacity<str, u64>(items.len())
-        for i in 0..items.len() { places.insert(items[i].id.clone(), i) }
-        let old: view Vec<Item> = s.items
-        s.rows.picks.moved({ i => places.lookup(old[i].id) })
-    }
-    s.headers = []
+    let places = std.Map.with_capacity<str, u64>(items.len())
     let heights = Vec.with_capacity<f32>(items.len())
+    s.headers = []
     for i in 0..items.len() {
+        places.insert(items[i].id.clone(), i)
         heights.push(items[i].height())
         if items[i].kind is .Header { s.headers.push(i) }
     }
-    s.items = move items
-    s.rows.lay(.of(heights))
+    let old = std.mem.replace(mut s.items, move items)
+    s.rows.lay(.of(heights), { i => places.lookup(old[i].id) })
 }
 
 pub fn State.chosen(s: State) -> Vec<str> {
@@ -120,6 +116,7 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out
     let .Some(what) = move e else { return .None }
     match move what {
         .Picked(how) => .Some(.Chose { how })
+        .Clicked { late, .. } => if late { .Some(.Chose { how: .Pointer }) } else { .None }
         .Opened(i) => .Some(.Opened(s.items[i].id.clone()))
         .Menu(row) => {
             let named = row is .Some(i) && s.items[i].kind is .Item
@@ -160,7 +157,7 @@ pub fn State.draw_drops(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: u
 pub fn State.draw_carried(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<Msg>) {
     let .Some(h) = c.held() else { return }
     let .Some(item) = s.items.find({ i => i.id == h.id }) else { return }
-    draw_hand(mut v, p, c, item.title, item.symbol.clone(), s.rows.picks.count())
+    draw_hand(mut v, p, c, item.title, item.symbol.clone(), s.chosen().len())
 }
 
 /// The header of the first row in sight stays at the top. The next one pushes it out.

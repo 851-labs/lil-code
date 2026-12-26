@@ -45,12 +45,12 @@ pub fn Picks.clear(mut s: Picks) {
     s.kept = []
     s.anchor = .None
 }
-pub fn Picks.all(mut s: Picks, count: u64) {
-    if !s.many || count == 0 { return }
+/// Chooses all `count` rows. `first` is the first of them that isn't a header.
+fn Picks.all(mut s: Picks, count: u64, first: u64) {
     s.runs = [Run { from: 0, to: count }]
     s.kept = []
-    s.anchor = .Some(0)
-    if s.cursor is .None { s.cursor = .Some(0) }
+    s.anchor = .Some(first)
+    if s.cursor is .None { s.cursor = .Some(first) }
 }
 /// Adds the row or takes it out, as Command does.
 fn Picks.toggle(mut s: Picks, row: u64) {
@@ -75,7 +75,7 @@ fn Picks.press(mut s: Picks, row: u64, mods: ui.Mods) {
 }
 
 /// The rows have other numbers now: `to` says which, or that a row is gone.
-pub fn Picks.moved(mut s: Picks, to: |u64| -> Option<u64>) {
+fn Picks.moved(mut s: Picks, to: |u64| -> Option<u64>) {
     s.runs = carried(s.runs, to)
     s.kept = carried(s.kept, to)
     s.anchor = match s.anchor { .Some(i) => to(i), .None => .None }

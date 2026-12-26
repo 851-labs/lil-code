@@ -200,3 +200,48 @@ test "chosen rows are dragged together, the list scrolls near its end, and Escap
     d.frames(3)
     assert d.page.carry.held() is .None && d.page.before.len() == 1
 }
+
+priv fn named(ids: [str]) -> Vec<Item> { [Item.new(i, "Row $i") for i in ids] }
+
+test "what is chosen keeps its rows when the row of the keyboard goes away" {
+    let s = State.new("Letters", many: true)
+    s.show(named(["a", "b", "c"]))
+    s.rows.picks.only(0)
+    s.rows.picks.stretch(2)
+    s.show(named(["a", "b"]))
+    s.show(named(["x", "a", "b"]))
+    assert s.chosen() == ["a", "b"]
+    s.show([])
+    assert s.chosen() == []
+}
+
+test "a dragged row keeps the pointer when rows come before it, and is let go when it is gone" {
+    let s = State.new("Letters", drags: true)
+    s.show(named(["a", "b", "c"]))
+    let d = kit.testing.Desk.open(W, H, Shelf { list: move s })
+    d.send(.Move { x: 50.0, y: 40.0 })
+    d.send(.Down { x: 50.0, y: 40.0 })
+    d.send(.Move { x: 50.0, y: 60.0 })
+    assert d.page.carry.holds("b")
+    d.page.list.show(named(["new", "a", "b", "c"]))
+    d.redraw()
+    d.send(.Move { x: 50.0, y: 100.0 })
+    assert d.page.carry.held() is .Some(h) && h.y == 100.0
+    d.page.list.show(named(["new", "a", "c"]))
+    d.redraw()
+    d.frames(2)
+    assert d.page.carry.held() is .None && d.page.list.rows.grab is .None
+    d.send(.Up { x: 50.0, y: 100.0 })
+    d.frames(2)
+    assert d.page.before == []
+}
+
+test "Command-A leaves the keyboard on a row that can be chosen" {
+    let d = fruit(true)
+    assert d.tab_to("Fruit")
+    d.key(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    d.key(.Enter)
+    assert d.page.said == ["open apple"]
+    d.key(.Up)
+    assert d.page.list.rows.picks.at() == .Some(1)
+}
