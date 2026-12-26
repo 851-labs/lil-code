@@ -419,7 +419,7 @@ pub fn Shift.place(s: Shift, b: Buffer, at: u64) -> u64 {
 }
 
 /// Where the character starts that byte `at` is in.
-pub fn Buffer.floor(b: Buffer, at: u64) -> u64 {
+fn Buffer.floor(b: Buffer, at: u64) -> u64 {
     let at = std.num.min(at, b.len())
     let (i, base) = b.place(at)
     if i < b.pieces.len() { base + b.pieces[i].text.floor_char_boundary(at - base) } else { at }
