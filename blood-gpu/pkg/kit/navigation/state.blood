@@ -124,8 +124,10 @@ fn State.offset_in(s: State, now: u64, h: f32) -> f32 {
     // A window past its end stretches only under fingers and in a bounce.
     if s.held.roll is .Rest { .. } | .Glide { .. } { std.num.clamp(at, 0.0, most) } else { at }
 }
+/// How far the rows are scrolled up now, for a line over the list that shows once it is.
 pub fn State.offset(s: State, now: u64) -> f32 { s.offset_in(now, s.held.view) }
 
+/// All rows as the owner gave them, also those that are folded away.
 pub fn State.items(s: State) -> [Item] { s.items.view_of() }
 /// The selected row, unless it is folded away.
 pub fn State.selected(s: State) -> Option<view str> {
@@ -137,6 +139,7 @@ pub fn State.active(s: State) -> Option<view str> {
     match s.focus_group { .Some(id) => .Some(id[0..]), .None => s.selected() }
 }
 fn State.is_active(s: State, item: Item) -> bool { match s.active() { .Some(id) => id == item.id, .None => false } }
+/// The row with this id, unless it is folded away.
 pub fn State.item(s: State, id: str) -> Option<view Item> {
     let .Some(i) = s.layout.index.lookup(id) else { return .None }
     .Some(s.layout.slots[i].item)

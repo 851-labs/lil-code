@@ -104,6 +104,7 @@ pub enum Out {
 /// Marks the row of the file that the window shows, softly, whatever row is chosen. "" marks none.
 pub fn State.mark_current(mut s: State, id: str) { if s.current != id { s.current = id.clone() } }
 
+/// `name` is what VoiceOver calls the tree. It is empty until `fill`.
 pub fn State.new(name: str, move o: Options = Options {}) -> State {
     let habits = kit.list.Habits { many: o.many, drags: o.drags, pad: kit.SPACE_XS }
     State { rows: kit.list.Rows.new(habits), nodes: Nodes.new(o.joins), name: name.clone(), o: move o }
@@ -209,6 +210,7 @@ pub fn State.set_open(mut s: State, id: str, open: bool) {
     s.nodes.all[i].open = open
     s.relay(.Some(i))
 }
+/// Closes every folder, for a button over the tree. What they hold stays known.
 pub fn State.close_all(mut s: State) {
     s.nodes.open_all(ROOT, false)
     let at = s.rows.picks.at()
@@ -227,6 +229,7 @@ pub fn State.choose(mut s: State, id: str, now: u64) -> bool {
     true
 }
 
+/// The ids of what is chosen, from the top. For a command on files use `dragged`, which names none twice.
 pub fn State.chosen(s: State) -> Vec<str> { [s.nodes.all[i].node.id.clone() for i in s.picked()] }
 priv fn State.picked(s: State) -> Vec<u64> {
     [s.nodes.lines[r].node for r in s.rows.picks.rows() if s.nodes.lines[r].node != DRAFT]
@@ -242,20 +245,25 @@ fn State.taken(s: State) -> Vec<u64> {
     }
     out
 }
+/// Whether this folder is open. `false` for one that the tree doesn't know.
 pub fn State.is_open(s: State, id: str) -> bool {
     match s.nodes.find(id) { .Some(i) => s.nodes.all[i].open, .None => false }
 }
+/// Whether this is a folder. `false` for what the tree doesn't know.
 pub fn State.is_folder(s: State, id: str) -> bool {
     match s.nodes.find(id) { .Some(i) => s.nodes.all[i].node.folder, .None => false }
 }
+/// Its name, without the folders that share its row.
 pub fn State.name_of(s: State, id: str) -> Option<str> {
     s.nodes.find(id).map({ move i => s.nodes.all[i].node.name.clone() })
 }
+/// The folder it is in, for something new beside it. Nothing at the top level.
 pub fn State.parent_of(s: State, id: str) -> Option<str> {
     match s.nodes.find(id) { .Some(i) => s.id_of(s.nodes.all[i].parent), .None => .None }
 }
 /// How many nodes the tree knows of.
 fn State.count(s: State) -> u64 { s.nodes.count() }
+/// What takes the keyboard, for `cmds.focus`.
 pub fn State.focus_id(s: State) -> ui.Id { s.rows.focus_id() }
 
 // Names
@@ -375,6 +383,7 @@ priv fn State.open_row(mut s: State, row: u64, keep: bool, mut cmds: ui.Cmds<Msg
     .Some(.Opened { id: s.nodes.all[node].node.id.clone(), keep })
 }
 
+/// Folds, scrolls and edits names by itself. Says what the owner has to load, open or change.
 pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out> {
     match move m {
         .Rows(act) => {

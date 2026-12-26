@@ -157,6 +157,7 @@ pub enum Msg {
     Sprung(str)
 }
 
+/// `name` is what VoiceOver calls the grid. It is empty until `show`.
 pub fn State.new(name: str, look: Look = Look {}, move o: Options = Options {}) -> State {
     let picks = kit.list.Picks.new(o.many)
     State { name: name.clone(), o: move o, picks, lay: Layout { look: look.sane() } }
@@ -202,6 +203,7 @@ pub fn State.set_look(mut s: State, look: Look) {
     s.lay.lay()
     s.settle(s.lay.kept(old, s.held.target()))
 }
+/// How the cells look now, for the controls that change it.
 pub fn State.look(s: State) -> Look { s.lay.look }
 priv fn State.settle(mut s: State, at: f32) {
     s.held.all = s.lay.all
@@ -215,6 +217,7 @@ pub fn State.dragged(s: State) -> [str] { s.hand.ids.view_of() }
 pub fn State.chosen(s: State) -> Vec<str> { [s.ids[i].clone() for i in s.picks.rows()] }
 /// Whether the cell at this place is chosen. It copies nothing.
 pub fn State.is_chosen(s: State, cell: u64) -> bool { s.picks.has(cell) }
+/// For words such as "3 of 12 selected". It copies nothing, unlike `chosen`.
 pub fn State.count_chosen(s: State) -> u64 { s.picks.count() }
 priv fn State.find(s: State, id: str) -> Option<u64> { s.ids.find_index({ one => one == id }) }
 /// Chooses one cell and shows it.
@@ -277,6 +280,7 @@ pub fn State.aimed(s: State) -> Option<str> {
     let a = s.aim?
     if a.cell < s.ids.len() { .Some(s.ids[a.cell].clone()) } else { .None }
 }
+/// Whether a name is being edited. Keys such as Return and Escape belong to its field then.
 pub fn State.is_editing(s: State) -> bool { s.edit is .Some(_) }
 /// Edits the name of a cell in its place.
 pub fn State.begin_rename<M>(mut s: State, id: str, item: Item, mut cmds: ui.Cmds<M>) {

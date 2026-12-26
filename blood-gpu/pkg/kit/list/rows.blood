@@ -115,6 +115,7 @@ fn Lift.carry(l: Lift, id: str) -> kit.reorder.CarryMsg {
     .Lift { id: id.clone(), node: ui.NO_KEY, from: l.from, start_x: l.start_x, start_y: l.start_y, x: l.x, y: l.y }
 }
 
+/// Empty until `lay` says how many rows there are and how tall.
 pub fn Rows.new(h: Habits) -> Rows { Rows { picks: Picks.new(h.many), drags: h.drags, pad: h.pad } }
 /// What takes the keyboard, for `cmds.focus`.
 pub fn Rows.focus_id(r: Rows) -> ui.Id { r.box.child("rows") }

@@ -17,6 +17,7 @@ pub struct Picks {
     priv cursor: Option<u64> = .None
 }
 
+/// For a view of your own with rows or cells. `Rows` has one already.
 pub fn Picks.new(many: bool) -> Picks { Picks { many } }
 fn Picks.has(s: Picks, row: u64) -> bool {
     // A rubber band over a grid leaves a run in each of its lines.
@@ -36,6 +37,7 @@ fn Picks.count(s: Picks) -> u64 {
     for r in s.runs { n += r.to - r.from }
     n
 }
+/// The row that the keyboard is on, for the ring around it and for keys that act on one row.
 pub fn Picks.at(s: Picks) -> Option<u64> { s.cursor }
 /// The first chosen row.
 fn Picks.first(s: Picks) -> Option<u64> { if s.runs.is_empty() { .None } else { .Some(s.runs[0].from) } }

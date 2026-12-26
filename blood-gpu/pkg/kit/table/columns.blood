@@ -22,6 +22,7 @@ pub struct Column {
     /// The words of its cells start so far in, after what the owner draws there, such as an icon.
     pub lead: f32 = 0.0
 }
+/// One that sorts and is aligned at the start. Set the other fields after it.
 pub fn Column.new(id: str, title: str, w: f32) -> Column { Column { id: id.clone(), title: title.clone(), w } }
 
 /// How the rows are sorted: by which column, and whether from the end.

@@ -103,6 +103,7 @@ pub struct Open {
     priv box: ui.Group
     priv list: ui.Group
 }
+/// Begins the list. `Rows.draw` does all of this for an owner that needs nothing else between the rows.
 pub fn Rows.open<M>(r: Rows, mut v: ui.View<M>, p: kit.Palette, at: Space, send: |move Act| -> M from {}) -> Open {
     let now = v.now_ns
     let calm = p.reduce_motion || !(v.springs.pref is .Full)

@@ -142,6 +142,7 @@ priv fn edge<Msg>(mut v: ui.View<Msg>, key: str, h: f32, under: ui.Style, p: kit
 
 /// NSScroller's own colors on macOS 27.
 pub fn track_ink(p: kit.Palette) -> ui.Color { p.ink(0.047) }
+/// For a scroller of your own, with `track_ink` under it.
 pub fn knob_ink(p: kit.Palette) -> ui.Color { p.ink(if p.dark { 0.549 } else { 0.498 }) }
 
 /// The strip along an edge with a track and a knob. The engine places both and shows them.

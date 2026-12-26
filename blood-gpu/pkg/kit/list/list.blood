@@ -25,9 +25,11 @@ pub struct Item {
 }
 @derive(Copy, Eq) pub enum Kind { Item, Header, Off }
 
+/// A row that can be chosen. Set `detail` and `note` after it.
 pub fn Item.new(id: str, title: str, move symbol: kit.Symbol = .None) -> Item {
     Item { id: id.clone(), title: title.clone(), symbol }
 }
+/// The title of a group. It can't be chosen, and the arrow keys pass it.
 pub fn Item.header(id: str, title: str) -> Item {
     Item { id: id.clone(), title: title.clone(), kind: .Header }
 }
@@ -94,9 +96,11 @@ pub fn State.show(mut s: State, move items: Vec<Item>) {
     s.rows.lay(.of(heights), { i => places.lookup(old[i].id) })
 }
 
+/// The ids of what is chosen, from the top. Ask after `Out.Chose`.
 pub fn State.chosen(s: State) -> Vec<str> {
     [s.items[i].id.clone() for i in s.rows.picks.rows() if s.items[i].kind is .Item]
 }
+/// What takes the keyboard, for `cmds.focus`.
 pub fn State.focus_id(s: State) -> ui.Id { s.rows.focus_id() }
 /// Chooses an item and scrolls to it.
 pub fn State.choose(mut s: State, id: str, now: u64) {
@@ -109,6 +113,7 @@ priv fn about(items: [Item], i: u64) -> Row {
     Row { key: items[i].id.hash(), picks: items[i].kind is .Item }
 }
 
+/// What is chosen has changed already when this says so.
 pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out> {
     let act = match move m {
         .Rows(a) => move a

@@ -42,6 +42,7 @@ pub enum Part {
 }
 
 struct Column { id: str, w: f32, ids: Vec<str>, rows: kit.list.Rows }
+/// Tells its messages from those of the other columns.
 pub fn Column.key(c: Column) -> u64 { c.id.hash() }
 fn Column.find(c: Column, id: str) -> Option<u64> { c.ids.find_index({ one => one == id }) }
 
@@ -145,6 +146,7 @@ priv const MOST: f32 = 900.0
 /// The preview gets the room that is left, and at least this.
 const PREVIEW: f32 = 260.0
 
+/// `name` is what VoiceOver calls the columns. They are empty until something is shown in them.
 pub fn State.new(name: str, move o: Options = Options {}) -> State { State { name: name.clone(), o: move o } }
 
 priv fn State.make(s: State, id: str, move ids: Vec<str>) -> Column {
@@ -250,6 +252,7 @@ pub fn State.chosen(s: State) -> Vec<str> {
 pub fn State.is_chosen(s: State, row: u64) -> bool {
     s.active < s.columns.len() && s.columns[s.active].rows.picks.has(row)
 }
+/// For words such as "3 of 12 selected". It copies nothing, unlike `chosen`.
 pub fn State.count_chosen(s: State) -> u64 {
     if s.active < s.columns.len() { s.columns[s.active].rows.picks.count() } else { 0 }
 }
@@ -278,6 +281,7 @@ pub fn State.clear(mut s: State, now: u64) {
     s.columns[s.active].rows.picks.clear()
     s.trim(s.active, now)
 }
+/// Chooses this one alone and shows it, as after it was made or found.
 pub fn State.choose(mut s: State, id: str, now: u64) { s.choose_all([id.clone()], now) }
 /// What takes the keyboard, for `cmds.focus`.
 pub fn State.focus_id(s: State) -> ui.Id {

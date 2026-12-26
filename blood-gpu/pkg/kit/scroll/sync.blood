@@ -15,6 +15,7 @@ namespace kit.scroll
 /// whether it is still on its way.
 @derive(Copy, Eq) pub struct Reading { pub section: u64, pub rest: f32, pub moving: bool }
 
+/// For a section that was chosen in the list. Scroll the page there as well.
 pub fn Sync.go(mut s: Sync, to: u64) { s = Sync { current: to, glide: .Some(Glide { to }) } }
 
 /// The selection after a frame. Another resting place than the glide's means that a hand has taken over.

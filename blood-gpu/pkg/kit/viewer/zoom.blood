@@ -30,6 +30,7 @@ namespace kit.viewer
     priv calm: bool = false
 }
 
+/// Shows all of the content. With `.ToFit` a small picture grows to its room as well.
 pub fn Zoom.new(grow: Grow) -> Zoom { Zoom { grow } }
 
 @derive(Copy) pub enum ZoomMsg {
@@ -113,6 +114,7 @@ priv fn Zoom.zoom_to(mut z: Zoom, scale: f32, x: f32, y: f32, how: Way, now: u64
     if z.is_fit() { z.held = false }
 }
 
+/// For all its messages. `now` is `cmds.now()`.
 pub fn Zoom.on(mut z: Zoom, m: ZoomMsg, now: u64) {
     let (mx, my) = (z.room.w / 2.0, z.room.h / 2.0)
     match m {

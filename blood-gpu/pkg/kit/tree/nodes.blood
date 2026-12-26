@@ -12,7 +12,9 @@ pub struct Node {
     /// In place of the symbol that its name gives it.
     pub symbol: kit.Symbol = .None
 }
+/// Its symbol comes from its name. `mark` and `symbol` can be set after it.
 pub fn Node.file(id: str, name: str) -> Node { Node { id: id.clone(), name: name.clone() } }
+/// A closed one. The tree asks for what is in it when it is opened, with `Out.Load`.
 pub fn Node.folder(id: str, name: str) -> Node { Node { id: id.clone(), name: name.clone(), folder: true } }
 
 /// What an icon in the tree stands for.
@@ -80,6 +82,7 @@ struct Nodes {
     draft: Option<u64> = .None
 }
 
+/// The store of an empty tree. With `joins`, folders that hold nothing but a folder share a row.
 pub fn Nodes.new(joins: bool) -> Nodes {
     let root = Entry { node: Node.folder("", ""), parent: ROOT, open: true }
     Nodes { all: [move root], joins }

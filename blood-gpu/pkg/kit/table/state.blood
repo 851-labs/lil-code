@@ -143,6 +143,7 @@ priv fn State.asked_key(s: State, key: ui.KeyIn, mods: ui.Mods, now: u64) -> Opt
     }
 }
 
+/// `name` is what VoiceOver calls the table. It is empty until `show`.
 pub fn State.new(name: str, move columns: Vec<Column>, move o: Options = Options {}) -> State {
     let habits = kit.list.Habits { many: o.many && o.picks is .Rows, drags: o.drags }
     let cell = columns.find_index({ c => !c.hidden }) ?? 0
@@ -167,6 +168,7 @@ pub fn State.show(mut s: State, move ids: Vec<str>) {
 }
 /// Says for each row, in the order of `show`, whether something can be dropped on it. Call it after `show`.
 pub fn State.set_targets(mut s: State, move all: Vec<bool>) { s.targets = move all }
+/// The rows that were dragged from here last. Ask when they are dropped somewhere.
 pub fn State.dragged(s: State) -> [str] { s.hand.ids.view_of() }
 /// The row under what the hand holds, if that can be dropped on it.
 pub fn State.aimed(s: State) -> Option<str> {
@@ -195,6 +197,7 @@ fn State.has(s: State, e: Edit, places: [Place]) -> bool {
 pub fn State.columns(s: State) -> Vec<Column> { [s.columns.all[i].clone() for i in s.columns.order] }
 /// The ids of all rows, from the top.
 pub fn State.ids(s: State) -> [str] { s.ids.view_of() }
+/// The ids of the chosen rows, from the top.
 pub fn State.chosen(s: State) -> Vec<str> { [s.ids[i].clone() for i in s.rows_chosen()] }
 fn State.choose(mut s: State, id: str, now: u64) {
     let .Some(i) = s.ids.find_index({ one => one == id }) else { return }
@@ -225,6 +228,7 @@ fn State.cell(s: State) -> Option<(str, str)> {
     let at = s.here()?
     .Some((s.ids[row].clone(), s.columns.all[at].id.clone()))
 }
+/// What takes the keyboard, for `cmds.focus`.
 pub fn State.focus_id(s: State) -> ui.Id { s.rows.focus_id() }
 
 fn State.about(s: State, row: u64) -> kit.list.Row {
@@ -412,6 +416,7 @@ pub fn State.edit(mut s: State, row: str, column: str, words: str, chosen: u64, 
     s.rows.picks.only(i)
     s.put_field(i, at, words, 0, std.num.min(chosen, words.len()), now)
 }
+/// Whether a cell is being edited. Keys such as Return and Escape belong to its field then.
 pub fn State.is_editing(s: State) -> bool { s.edit is .Some(_) }
 priv fn State.field_id(s: State, e: Edit) -> ui.Id {
     let cell = s.rows.row_id(e.row.hash()).child(s.columns.all[e.at].id).child("cell").child("whole").child("lead")

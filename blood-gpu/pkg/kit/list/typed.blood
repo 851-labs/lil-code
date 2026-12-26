@@ -6,6 +6,7 @@ priv const TYPE_NS: u64 = 700_000_000
 
 pub struct Typed { priv letters: str = "", priv at: u64 = 0 }
 
+/// For a view of your own whose things are found by typing. `Rows` has one already.
 pub fn Typed.new() -> Typed { Typed {} }
 fn Typed.forget(mut t: Typed) { t.letters = "" }
 /// Whether a letter now belongs to the word before it. A space can be part of a name, but no name starts with one.

@@ -111,6 +111,7 @@ pub fn Held.rect(h: Held) -> ui.Rect { ui.Rect.new(h.x - h.grab_x, h.y - h.grab_
     /// When a list last scrolled under it.
     priv crept: u64 = 0
 }
+/// One for each window, so that a thing can go from one view to another.
 pub fn Carry.new() -> Carry { Carry {} }
 
 @derive(Eq) pub enum CarryMsg {
@@ -123,6 +124,7 @@ pub fn Carry.new() -> Carry { Carry {} }
     Creep { scroll: ui.Id, axis: Axis, offset: f32, pull: f32, now: u64 }
 }
 
+/// For every message about a drag, whichever view it comes from.
 pub fn Carry.on<Msg>(mut c: Carry, move m: CarryMsg, mut cmds: ui.Cmds<Msg>) {
     match move m {
         .Lift { id, node, from, start_x, start_y, x, y } => {
@@ -162,6 +164,7 @@ priv fn Carry.go(mut c: Carry, x: f32, y: f32) {
 pub fn Carry.held(c: Carry) -> Option<view Held> from { c } {
     match c.held { .Some(h) => .Some(h), .None => .None }
 }
+/// Whether this is what the hand holds, to leave its place empty while it is away.
 pub fn Carry.holds(c: Carry, id: str) -> bool { match c.held { .Some(h) => h.id == id, .None => false } }
 
 /// Ends the drag and gives what was dropped. Call it when a `land` message comes. `.None`: it was cancelled, or

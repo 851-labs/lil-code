@@ -27,6 +27,7 @@ pub enum Msg {
     EditDone(bool)
 }
 
+/// Folds, scrolls and drags by itself. Says what the owner has to do, such as show the row that was chosen.
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Event> {
     let now = cmds.now()
     s.settle(now)

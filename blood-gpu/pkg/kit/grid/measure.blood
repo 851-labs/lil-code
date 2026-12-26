@@ -41,6 +41,7 @@ priv fn scrolled(mut b: std.perf.Bencher, icon: f32) -> u64 {
     }
     at.to_u64()
 }
+/// Icons of the usual size, as most windows have them.
 pub fn bench_scroll(mut b: std.perf.Bencher) -> u64 { scrolled(mut b, 64.0) }
 /// The smallest cells, which are the most in a window.
 pub fn bench_scroll_small(mut b: std.perf.Bencher) -> u64 { scrolled(mut b, 16.0) }

@@ -32,6 +32,7 @@ pub struct Held {
     Sized { view: f32, all: f32 }
 }
 
+/// At the top. It learns the sizes from the first draw.
 pub fn Held.new() -> Held { Held {} }
 /// Stays at `y`, also past an end, until something moves it.
 fn Held.stay(mut h: Held, y: f32) { h.roll = .Rest { at: y } }
