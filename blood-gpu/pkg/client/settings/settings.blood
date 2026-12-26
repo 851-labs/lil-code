@@ -35,7 +35,7 @@ pub enum Msg {
     Keyboard(Side)
     Tip(kit.TipMsg)
     /// Keys of its own window: a section, the one after or before, and closing it.
-    Show(Section), Beside(client.sidebar.Neighbor), Close
+    Key(kit.commands.StrokeMsg), Show(Section), Beside(client.sidebar.Neighbor), Close
     /// A window opens. The owner sends it before the first frame.
     Starts
     /// The window opened, and its keyboard belongs there, or in the sidebar.
@@ -68,6 +68,7 @@ pub struct Settings {
     pub accounts: client.accounts.Accounts
     priv inside: bool = false
     priv tips: kit.Tips = kit.Tips.new()
+    priv keys: client.shortcuts.Keys = client.shortcuts.Keys.new()
 }
 
 /// Accounts shows the server of `host` first.
@@ -145,6 +146,12 @@ priv fn Settings.handle(
             let .Some(.Selected { id, .. }) = event else { return .Nothing }
             let to = Section.values().find({ to => to.name() == id }) ?? return .Nothing
             s.select(to, work, now)
+        }
+        .Key(m) => {
+            let run = s.keys.on(m, PLACES, mut cmds) { move m => .Key(m) }
+            if run is .Some((one, _)) && act(one) is .Some(msg) {
+                return s.handle(move msg, work, mut cmds)
+            }
         }
         .Go(by) => s.navigate(by, work, now)
         .Manage => s.select(.Accounts, work, now)

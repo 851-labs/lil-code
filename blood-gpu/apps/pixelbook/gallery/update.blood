@@ -67,6 +67,12 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .First(page, i) => s.section(page, i, .First, mut cmds)
         .Open(id) => if story_called(id) is .Some(story) { s.choose(story, 0, mut cmds) }
         .Reveal(i) => s.page.reveal(i, mut cmds)
+        .Key(m) => {
+            let run = s.keys.on(m, PLACES, mut cmds) { move m => .Key(m) }
+            if run is .Some((one, _)) && act(one) is .Some(msg) {
+                return on(mut s, move msg, move cmds)
+            }
+        }
         .Pick => if s.page.sections[0].live.example().picker is .Some(k) {
             let m = ui.Menu.new<Msg>()
             for i in 0..k.options.len() {

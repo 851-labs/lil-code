@@ -72,7 +72,7 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
     // The transcript has the same column, so the message leaves from its left edge.
     let from = kit.composer.launch_from(setup, ui.Rect.new(0.0, a.y, a.column, a.tall), scroll)
     if s.typed != .Some(from) { v.tell(.Typed(from)) }
-    s.keys(mut v)
+    s.bind_keys(mut v)
     let clip = v.style(ui.Style { clip_children: true })
     v.stack("window", ui.Box { w: .Fixed(w), h: .Fixed(h), style: clip }) { mut v =>
         v.row("panes", ui.Box { h: .Fill }) { mut v =>

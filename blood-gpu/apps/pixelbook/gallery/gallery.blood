@@ -18,7 +18,7 @@ fn gallery(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let right = kit.pane_width(mut v, "info", want.right, if slides { .None } else { .Some(want.right) }, m).round()
     let a = Spots { w, h, left, right }
     let middle = std.f32.max(w - left - right, 1.0)
-    keys(s, mut v)
+    s.bind_keys(mut v)
     v.row("pixelbook", ui.Box { h: .Fill }) { mut v =>
         let clip = v.style(ui.Style { clip_children: true })
         v.stack("side", ui.Box { w: .Fixed(left), h: .Fill, style: clip }) { mut v =>

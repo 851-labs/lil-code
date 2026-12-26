@@ -1,6 +1,6 @@
-/// Every shortcut of the app. A window binds its keys from here, and the hints in the command palette and in tooltips,
-/// what VoiceOver says of them and the list in Settings are made from the same keys. What a shortcut does is up to
-/// the window: each has a function `act`.
+/// Every shortcut of the app, as commands of the kit. A window hears its keys with `Keys`, and the hints in the
+/// command palette and in tooltips, what VoiceOver says of them and the list in Settings are made from the same keys.
+/// What a shortcut does is up to the window: each has a function `act`.
 namespace client.shortcuts
 
 /// In the order of the list in Settings, which `Shortcut.values()` gives.
@@ -107,17 +107,59 @@ pub fn Shortcut.keys(s: Shortcut) -> str {
 /// A tooltip: the control's name with the hint.
 pub fn Shortcut.tip(s: Shortcut, name: str) -> str { kit.tip_text(name, s.hint()) }
 
-/// Binds the keys of every shortcut that `act` has a message for. It also gets the number of the key, for `Nth`.
-/// A key without ⌘ or ⌃, such as Return, belongs to the text that has the keyboard.
-pub fn bind<Msg>(mut v: ui.View<Msg>, act: |Shortcut, u64| -> Option<Msg>) {
-    // Every frame binds them, so this makes no list.
-    for k in 0..Shortcut.count() {
-        let .Some(s) = Shortcut.at(k) else { break }
-        if act(s, 0) is .None { continue }
-        let i: u64 = 0
-        while s.chord(i) is .Some(c) {
-            if c.mods.cmd || c.mods.ctrl { if act(s, i) is .Some(msg) { v.key(c.key, c.mods, msg) } }
-            i += 1
-        }
+/// Its name as a command of the kit.
+pub fn Shortcut.id(s: Shortcut) -> str { "$s" }
+
+/// Where it works: in a window of Miso, in that of Settings or in Pixelbook. An open palette has the keyboard.
+priv fn Shortcut.place(s: Shortcut) -> str {
+    match s {
+        .Back | .Forward => "!pixelbook !palette"
+        .Previous | .Next | .Nth | .New | .Send | .Newline | .Review | .Stop => "window !palette"
+        .Palette => "!settings"
+        .Sidebar | .Inspector | .Settings => "!settings !palette"
+        .General | .Accounts | .Shortcuts | .NextSection | .PreviousSection => "settings"
+        .Find | .PreviousExample | .NextExample | .Reset => "pixelbook"
+        .Close | .Minimize | .Hide | .Quit | .Undo | .Redo | .Cut | .Copy | .Paste | .SelectAll => ""
     }
+}
+
+fn Shortcut.command(s: Shortcut) -> kit.commands.Command {
+    let theirs = s.group() is .Application | .Editing
+    kit.commands.Command {
+        id: s.id(), title: s.title(), group: s.group().name()
+        // A key without ⌘ or ⌃, such as Return, belongs to the text that has the keyboard.
+        usual: [kit.commands.Binding {
+            keys: kit.Keys.of([c]), place: s.place(), listed: theirs || !(c.mods.cmd || c.mods.ctrl)
+        } for c in s.chords()]
+    }
+}
+
+/// What a window hears its shortcuts with:
+///
+///     s.keys.bind(mut v, ["window"]) { m => .Key(m) }
+///     .Key(m) => if s.keys.on(m, ["window"], mut cmds) { move m => .Key(m) } is .Some((shortcut, nth)) { .. }
+pub struct Keys { priv map: kit.commands.Keymap, priv strokes: kit.commands.Strokes = kit.commands.Strokes.new() }
+pub fn Keys.new() -> Keys {
+    let all = [s.command() for s in Shortcut.values()]
+    Keys { map: kit.commands.Keymap.new(all) }
+}
+/// `now` are the words of `Shortcut.place` that hold.
+pub fn Keys.bind<Msg>(k: Keys, mut v: ui.View<Msg>, now: [str], send: |kit.commands.StrokeMsg| -> Msg) {
+    k.strokes.bind(mut v, k.map, now, send)
+}
+/// The shortcut to answer, and the number of its key, for `Nth`.
+pub fn Keys.on<Msg>(
+    mut k: Keys, m: kit.commands.StrokeMsg, now: [str], mut cmds: ui.Cmds<Msg>,
+    send: |move kit.commands.StrokeMsg| -> Msg
+) -> Option<(Shortcut, u64)> {
+    let run = k.strokes.on(m, k.map, now, mut cmds, send)?
+    let which = Shortcut.values().find({ s => s.id() == run.command })?
+    .Some((which, run.nth))
+}
+/// Adds the command of a shortcut to a menu, under the title it has now.
+pub fn Keys.item<Msg>(k: Keys, mut m: ui.Menu<Msg>, s: Shortcut, title: str, available: bool, move msg: Msg) {
+    let c = s.command()
+    c.title = title.clone()
+    c.available = available
+    c.item(mut m, k.map, move msg)
 }

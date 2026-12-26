@@ -1,14 +1,18 @@
 /// What the command palette offers, and the window's shortcuts.
 namespace client.window
 
-/// Its title says what it does and is unique among those that work, so it also names the command. `hint` is the
-/// shortcut, or what the command belongs to. `keywords` are found by a search too.
-pub struct Command { pub title: str, pub symbol: kit.Symbol, pub msg: Msg, pub hint: str = "", pub keywords: str = "" }
+/// `id` stays the same while the title says what it does now, so the palette knows it again. `hint` is the shortcut,
+/// or what the command belongs to. `keywords` are found by a search too.
+pub struct Command {
+    pub id: str, pub title: str, pub symbol: kit.Symbol, pub msg: Msg, pub hint: str = "", pub keywords: str = ""
+}
 
 /// The command of a shortcut.
 priv fn add(mut out: Vec<Command>, s: client.shortcuts.Shortcut, title: str, symbol: kit.Symbol, keywords: str) {
     let .Some(msg) = act(s, 0) else { return }
-    out.push(Command { title: title.clone(), symbol: symbol.clone(), msg, hint: s.hint(), keywords: keywords.clone() })
+    out.push(Command {
+        id: s.id(), title: title.clone(), symbol: symbol.clone(), msg, hint: s.hint(), keywords: keywords.clone()
+    })
 }
 
 /// The commands that work now, the usual ones first.
@@ -30,7 +34,7 @@ pub fn Window.commands(w: Window) -> Vec<Command> {
 priv fn Window.add_turn_commands(w: Window, mut out: Vec<Command>) {
     let app = w.work.app
     if app.can_stop() { add(mut out, .Stop, "Stop current turn", .StopCircle, "") }
-    if app.can_retry() { out.push(Command { title: "Retry failed turn", symbol: .ArrowClockwise, msg: .Retry }) }
+    if app.can_retry() { out.push(Command { id: "retry", title: "Retry failed turn", symbol: .ArrowClockwise, msg: .Retry }) }
     if app.phase() is .Waiting(_) { add(mut out, .Review, "Review approval", .CheckmarkShield, "") }
     let shown = w.panes.sizes(w.wide).right > 0.0
     let title = if shown { "Hide inspector" } else { "Show inspector" }
@@ -40,7 +44,7 @@ priv fn Window.add_turn_commands(w: Window, mut out: Vec<Command>) {
 priv fn Window.add_app_commands(w: Window, mut out: Vec<Command>) {
     add(mut out, .Settings, "Settings…", .Gearshape, "preferences general shortcuts")
     out.push(Command {
-        title: "Manage accounts", symbol: .PersonCropCircle, keywords: "host connections provider"
+        id: "accounts", title: "Manage accounts", symbol: .PersonCropCircle, keywords: "host connections provider"
         msg: .Settings(.Accounts)
     })
     let shown = w.panes.sizes(w.wide).left > 0.0
@@ -51,7 +55,7 @@ priv fn Window.add_app_commands(w: Window, mut out: Vec<Command>) {
 priv fn Window.add_draft_commands(w: Window, mut out: Vec<Command>) {
     let app = w.work.app
     if !w.is_fresh() {
-        out.push(Command { title: "Jump to latest message", symbol: .ArrowDownToLine, msg: .Latest })
+        out.push(Command { id: "latest", title: "Jump to latest message", symbol: .ArrowDownToLine, msg: .Latest })
     } else if app.can_choose_location() {
         let place = if app.draft().location == model.conversation.Location.Local {
             model.conversation.Location.Worktree
@@ -59,14 +63,17 @@ priv fn Window.add_draft_commands(w: Window, mut out: Vec<Command>) {
             model.conversation.Location.Local
         }
         out.push(Command {
-            title: "Use ${place.name()}", symbol: .ArrowTriangleBranch, keywords: "location checkout"
+            id: "location", title: "Use ${place.name()}", symbol: .ArrowTriangleBranch, keywords: "location checkout"
             msg: .Do(.Location(place))
         })
     }
     if !app.can_choose_access() { return }
     for one in app.access_options() {
         if one == app.draft().access { continue }
-        out.push(Command { title: one.name(), symbol: .CheckmarkShield, hint: "Access", msg: .Do(.Access(one)) })
+        out.push(Command {
+            id: "access ${one.name()}", title: one.name(), symbol: .CheckmarkShield, hint: "Access"
+            msg: .Do(.Access(one))
+        })
     }
 }
 
@@ -78,7 +85,7 @@ priv fn Window.add_history_commands(w: Window, mut out: Vec<Command>) {
 /// The same for the palette.
 fn Window.palette_actions(w: Window) -> Vec<kit.PaletteAction> {
     [kit.PaletteAction {
-        id: c.title.clone(), title: c.title.clone(), symbol: c.symbol.clone()
+        id: c.id.clone(), title: c.title.clone(), symbol: c.symbol.clone()
         hint: c.hint.clone(), keywords: c.keywords.clone()
     } for c in w.commands()]
 }
@@ -97,9 +104,10 @@ fn act(s: client.shortcuts.Shortcut, nth: u64) -> Option<Msg> {
     }
 }
 
-fn Window.keys(w: Window, mut v: ui.View<Msg>) {
-    if !w.frame.shortcuts { return }
-    // The palette has the keyboard while it is open.
-    let open = w.palette.is_open()
-    client.shortcuts.bind(mut v) { s, nth => if open && s != .Palette { .None } else { act(s, nth) } }
+/// How many of `PLACES` hold, for its shortcuts. The palette has the keyboard while it is open.
+fn Window.places(w: Window) -> u64 { if w.palette.is_open() { 2 } else { 1 } }
+const PLACES: [str; 2] = ["window", "palette"]
+
+fn Window.bind_keys(w: Window, mut v: ui.View<Msg>) {
+    if w.frame.shortcuts { w.keys.bind(mut v, PLACES[..w.places()]) { m => .Key(m) } }
 }

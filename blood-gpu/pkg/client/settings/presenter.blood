@@ -37,7 +37,7 @@ pub fn Presenter.open(host: model.accounts.Host) -> Presenter needs { model.serv
 pub fn Presenter.revision(s: Presenter, work: client.workspace.Workspace) -> u64 { work.changes + s.told }
 
 pub fn Presenter.draw(s: Presenter, work: client.workspace.Workspace, mut v: ui.View<Msg>) {
-    s.settings.keys(mut v)
+    s.settings.bind_keys(mut v)
     let p = kit.palette_of(v.look())
     let (w, h) = (v.width(), v.height())
     v.stack("window", ui.Box { h: .Fill }) { mut v =>
@@ -69,6 +69,9 @@ pub fn Presenter.hear(mut s: Presenter, move heard: model.server.Heard) {
 /// For VoiceOver. Take them after every `hear`.
 pub fn Presenter.take_words(mut s: Presenter) -> Vec<str> { s.settings.take_words() }
 
+/// Where its shortcuts are.
+const PLACES: [str; 1] = ["settings"]
+
 /// What a shortcut does in this window.
 fn act(s: client.shortcuts.Shortcut) -> Option<Msg> {
     match s {
@@ -92,7 +95,7 @@ priv fn own_keys() -> Vec<ui.KeyChord> {
     out
 }
 
-fn Settings.keys(_s: Settings, mut v: ui.View<Msg>) {
-    client.shortcuts.bind(mut v) { s, _nth => act(s) }
+fn Settings.bind_keys(s: Settings, mut v: ui.View<Msg>) {
+    s.keys.bind(mut v, PLACES) { m => .Key(m) }
     v.key(.Escape, ui.Mods {}, .Close)
 }

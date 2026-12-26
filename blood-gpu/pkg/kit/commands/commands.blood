@@ -59,9 +59,7 @@ pub fn Command.item<Msg>(c: Command, mut m: ui.Menu<Msg>, map: Keymap, move msg:
     let single = first is .Some(keys) && !keys.is_sequence()
     m.item(if single { c.title.clone() } else { map.tip(c.id, c.title) }, move msg)
     if first is .Some(keys) && single { m.key(keys.chords()[0].menu()) }
-    if !(c.symbol is .None) {
-        m.symbol("${c.symbol.name()}")
-    }
+    if !(c.symbol is .None) { kit.menu_symbol(mut m, c.symbol) }
     m.enabled(c.available)
     m.checked(c.checked)
 }

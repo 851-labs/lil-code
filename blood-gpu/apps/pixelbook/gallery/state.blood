@@ -18,7 +18,7 @@ enum Msg {
     Open(str), Reveal(u64), ShowPalette, Step(i64), ResetExample
     /// What the window noticed about the frame on screen.
     Seen(Seen), First(u64, u64), Follow(f32), TakeKeys
-    ToggleHud
+    ToggleHud, Key(kit.commands.StrokeMsg)
     /// For the settings window of an example, and the window that has the keyboard now.
     Settings(SettingsKey, client.settings.Msg), Front(WinId)
     ShowGallery, CloseGallery, ShowSettings
@@ -45,6 +45,7 @@ struct State {
     palette: kit.CommandPalette = kit.CommandPalette.new()
     actions: Vec<kit.PaletteAction> = []
     tips: kit.Tips = kit.Tips.new()
+    keys: client.shortcuts.Keys = client.shortcuts.Keys.new()
     seen: Seen = Seen {}
     /// Where the keyboard was before the palette opened.
     focus: ui.Id = ui.Id.none()
