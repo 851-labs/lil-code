@@ -9,6 +9,7 @@ pub enum Msg {
     Roll(kit.scroll.HeldMsg), Slide(kit.scroll.HeldMsg)
     /// What the owner drew in a slot is this tall.
     Slotted { id: str, h: f32 }
+    SlotKeys { id: str, has: bool }
     Toggle(u64)
     Unfold { file: u64, fold: u64, how: Unfold }
     Over(Option<Hover>)
@@ -48,6 +49,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
         .Roll(m) => s.held.on(m, now)
         .Slide(m) => s.slide.on(m, now)
         .Slotted { id, h } => s.fit_slot(id, h, now)
+        .SlotKeys { id, has } => s.key_slot(id, has)
         .Toggle(file) => if file < s.files.len() { s.set_open(file, !s.files[file].open) }
         .Unfold { file, fold, how } => s.unfold(file, fold, how)
         .Over(at) => { s.hover = at }
@@ -316,7 +318,7 @@ priv fn State.next_line(s: State, from: u64, side: Side, on: bool) -> Option<u64
     }
 }
 /// Brings a row into sight, clear of the header that stays at the top.
-priv fn State.show_row(mut s: State, r: u64, now: u64) {
+fn State.show_row(mut s: State, r: u64, now: u64) {
     let head = if s.options.headers is .Shown { HEAD } else { 0.0 }
     s.held.reveal(s.heights.top(r) - head, s.heights.top(r) + s.heights.height(r), now)
 }

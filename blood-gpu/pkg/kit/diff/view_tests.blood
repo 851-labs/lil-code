@@ -253,7 +253,7 @@ impl ui.App<Msg> for Noted {
     fn draw(a: Noted, mut v: ui.View<Msg>) {
         v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             a.s.draw(kit.palette_of(v.look()), mut v, W, H)
-            for i in a.s.slots_in_sight(v.now_ns) {
+            for i in a.s.slots_to_draw(v.now_ns) {
                 let room = a.s.open_slot(mut v, i)
                 v.stack("note", ui.Box { w: .Fixed(200.0), h: .Fixed(a.tall) }) { mut _v => }
                 v.describe_role(.Group)
