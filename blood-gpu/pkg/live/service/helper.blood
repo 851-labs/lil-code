@@ -69,16 +69,18 @@ fn rejection(diagnostic: str) -> Failure {
     for k in known { if diagnostic.contains(k.0) { return k.1.clone() } }
     .Unconfirmed
 }
+priv const HTTP_ERROR: str = "Error: HTTP "
 /// `Error: HTTP 409 stale_turn — Another turn started`
 priv fn http_rejection(diagnostic: str) -> Option<Failure> {
     let lines = diagnostic.lines()
     let first = lines.get_cloned(0) ?? ""
-    if !first.starts_with("Error: HTTP ") { return .None }
-    let dash = try { first.find(" — ")? } catch { NotFound {} => return .None }
-    let head = first[12..dash].clone().split(" ")
+    if !first.starts_with(HTTP_ERROR) { return .None }
+    let rest = first[HTTP_ERROR.len()..].clone()
+    let dash = try { rest.find(" — ")? } catch { NotFound {} => return .None }
+    let head = rest[..dash].clone().split(" ")
     if head.len() != 2 { return .None }
     let status = std.num.parse_u64(head[0]) ?? 0
-    let message = first[dash + 5..].clone()
+    let message = rest[dash + 5..].clone()
     if status < 100 || status > 999 || !is_id(head[1]) || has_control(message) { return .None }
     .Some(.Rejected { status: status.to_u16(), code: head[1].clone(), message })
 }

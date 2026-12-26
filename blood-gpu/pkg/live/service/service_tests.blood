@@ -23,6 +23,10 @@ test "helper errors keep only the declared envelope" {
     let stale = rejection("Error: HTTP 409 stale_turn — Another turn started\n\nCaused by: secret")
     assert stale == .Rejected { status: 409, code: "stale_turn", message: "Another turn started" }
     assert rejection("Error: something with a token") == .Unconfirmed
+    // Without a status, or cut off anywhere.
+    for cut in ["Error: HTTP — lost", "Error: HTTP ", "Error: HTTP  — ", "Error: HTTP 409 — lost"] {
+        assert rejection(cut) == .Unconfirmed
+    }
     assert rejection("Error: Service busy. Let active work finish") == problem(.Busy)
     assert rejection("Error: No running managed instance") == .Offline
 }
