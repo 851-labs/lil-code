@@ -2,13 +2,13 @@
 /// `chat.window.screens.demo` has the whole one.
 namespace chat.samples
 
-pub struct Sample { pub work: chat.workspace.Workspace, pub driver: Driver = Driver {} }
+pub struct Sample { pub work: chat.window.Workspace, pub driver: Driver = Driver {} }
 
 /// A window of the simulated client.
 pub fn mock() -> Sample { Sample.of(chat.window.App.sample(chat.window.samples.MockClient {})) }
 
 /// A window of the simulated client that shows `app` as it is.
-pub fn Sample.of(move app: chat.window.App) -> Sample { Sample { work: chat.workspace.Workspace.of(move app) } }
+pub fn Sample.of(move app: chat.window.App) -> Sample { Sample { work: chat.window.Workspace.of(move app) } }
 
 /// How a connected sample starts. Without anything it's a new window on Codex.
 pub struct Start {

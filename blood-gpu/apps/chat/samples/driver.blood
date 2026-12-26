@@ -54,7 +54,7 @@ pub fn Driver.replaces(mut d: Driver, old: Driver) { d.plays = old.plays }
 
 pub fn Driver.take_news(mut d: Driver) -> Option<str> { std.mem.replace(mut d.news, .None) }
 
-pub fn Driver.on(mut d: Driver, move msg: Msg, mut w: chat.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
+pub fn Driver.on(mut d: Driver, move msg: Msg, mut w: chat.window.Workspace, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Perform(action) => d.perform(move action, mut w, mut cmds)
         .Play(id) => d.play_next(id, mut w, mut cmds)
@@ -62,17 +62,17 @@ pub fn Driver.on(mut d: Driver, move msg: Msg, mut w: chat.workspace.Workspace, 
 }
 
 /// Carries out what `w` asks for, and what follows from that. Call it after anything that changed `w`.
-pub fn Driver.run(mut d: Driver, mut w: chat.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
+pub fn Driver.run(mut d: Driver, mut w: chat.window.Workspace, mut cmds: ui.Cmds<Msg>) {
     for effect in move w.take_effects() { d.serve(move effect, mut w, mut cmds) }
 }
 priv fn Driver.perform(
-    mut d: Driver, move action: chat.window.Action, mut w: chat.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+    mut d: Driver, move action: chat.window.Action, mut w: chat.window.Workspace, mut cmds: ui.Cmds<Msg>
 ) {
     w.perform(move action, cmds.now())
     d.run(mut w, mut cmds)
 }
 priv fn Driver.serve(
-    mut d: Driver, move effect: chat.window.Effect, mut w: chat.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+    mut d: Driver, move effect: chat.window.Effect, mut w: chat.window.Workspace, mut cmds: ui.Cmds<Msg>
 ) {
     match move effect {
         .Run(turn) => match d.turns {
@@ -113,7 +113,7 @@ priv fn Driver.wait(mut d: Driver, i: u64, mut cmds: ui.Cmds<Msg>) {
         let _ = d.playing.try_remove(i)
     }
 }
-priv fn Driver.play_next(mut d: Driver, id: u64, mut w: chat.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
+priv fn Driver.play_next(mut d: Driver, id: u64, mut w: chat.window.Workspace, mut cmds: ui.Cmds<Msg>) {
     let .Some(i) = d.playing.find_index({ p => p.id == id }) else { return }
     let thread = d.playing[i].thread.clone()
     let run = d.playing[i].run
@@ -136,7 +136,7 @@ pub fn Driver.is_playing(d: Driver, app: chat.window.App) -> bool {
 // The connected sample.
 
 priv fn Driver.receive(
-    mut d: Driver, intent: chat.window.workspace.WindowIntent, mut w: chat.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+    mut d: Driver, intent: chat.window.workspace.WindowIntent, mut w: chat.window.Workspace, mut cmds: ui.Cmds<Msg>
 ) {
     if d.source is .Simulated { return }
     let answer = d.snapshots.receive(intent, w.app.state, w.app.drafts.value)
@@ -158,7 +158,7 @@ priv fn Driver.receive(
     }
 }
 priv fn Driver.post(
-    mut d: Driver, parcel: chat.sending.Parcel, mut w: chat.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+    mut d: Driver, parcel: chat.sending.Parcel, mut w: chat.window.Workspace, mut cmds: ui.Cmds<Msg>
 ) {
     if d.source is .Simulated { return }
     let held = std.sync.Mutex.new(d.snapshots.talks(w.app.state))
@@ -179,7 +179,7 @@ priv fn Driver.post(
     d.show(w.app.state.clone(), mut w, mut cmds)
 }
 /// Looks up a conversation, or picks the next sample folder for the person.
-priv fn Driver.place(mut d: Driver, wish: PlaceWish, mut w: chat.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
+priv fn Driver.place(mut d: Driver, wish: PlaceWish, mut w: chat.window.Workspace, mut cmds: ui.Cmds<Msg>) {
     if d.source is .Simulated { return }
     let held = std.sync.Mutex.new(places(w.app.state))
     let heard = provide { chat.places.samples.PlacesMock(held) } {
@@ -198,7 +198,7 @@ priv fn Driver.place(mut d: Driver, wish: PlaceWish, mut w: chat.workspace.Works
 }
 priv enum PlaceWish { Thread(chat.ids.ThreadId), Folder }
 priv fn Driver.decide(
-    mut d: Driver, thread: chat.ids.ThreadId, reply: chat.decisions.Reply, mut w: chat.workspace.Workspace
+    mut d: Driver, thread: chat.ids.ThreadId, reply: chat.decisions.Reply, mut w: chat.window.Workspace
     mut cmds: ui.Cmds<Msg>
 ) {
     if d.source is .Simulated { return }
@@ -216,7 +216,7 @@ priv fn Driver.decide(
     d.show(state, mut w, mut cmds)
 }
 priv fn Driver.show(
-    mut d: Driver, state: chat.window.workspace.ConnectedState, mut w: chat.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+    mut d: Driver, state: chat.window.workspace.ConnectedState, mut w: chat.window.Workspace, mut cmds: ui.Cmds<Msg>
 ) {
     let next = d.snapshots.snapshot(state, w.app.drafts.value)
     w.apply(move next, cmds.now())

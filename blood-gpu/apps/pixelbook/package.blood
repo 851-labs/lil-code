@@ -12,7 +12,7 @@ Package {
         Dep { name: "chat.accounts.screens", allow_ffi: true }, Dep { name: "chat.server.screens", allow_ffi: true }
         Dep { name: "chat.settings" }, Dep { name: "chat.files" }, Dep { name: "chat.sidebar" }, Dep { name: "chat.settings.screens", allow_ffi: true }
         Dep { name: "chat.sidebar.screens", allow_ffi: true }
-        Dep { name: "chat.sending.screens", allow_ffi: true }, Dep { name: "chat.samples", allow_ffi: true }, Dep { name: "chat.workspace" }
+        Dep { name: "chat.sending.screens", allow_ffi: true }, Dep { name: "chat.samples", allow_ffi: true }
         Dep { name: "chat.shortcuts", allow_ffi: true }, Dep { name: "text" }
     ]
     ffi: Ffi {

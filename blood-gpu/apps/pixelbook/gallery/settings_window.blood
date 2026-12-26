@@ -91,7 +91,7 @@ fn SettingsDesk.hear(mut k: SettingsDesk, now: u64) -> bool {
 
 /// Whether the example has to show something new.
 fn SettingsDesk.run(
-    mut k: SettingsDesk, mut work: chat.workspace.Workspace, move msg: chat.settings.screens.Msg,
+    mut k: SettingsDesk, mut work: chat.window.Workspace, move msg: chat.settings.screens.Msg,
     mut cmds: ui.Cmds<chat.settings.screens.Msg>
 ) -> bool {
     let before = work.changes

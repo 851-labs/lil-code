@@ -17,14 +17,14 @@ pub enum Msg {
 }
 
 pub struct State {
-    work: chat.workspace.Workspace
+    work: chat.window.Workspace
     settings: chat.settings.screens.Settings
     servers: chat.server.samples.ServerWorld
     keeper: chat.settings.samples.Keeper
 }
 
 pub fn start(variant: u64) -> State {
-    let work = chat.workspace.Workspace.of(chat.window.App.sample(chat.window.samples.MockClient {}))
+    let work = chat.window.Workspace.of(chat.window.App.sample(chat.window.samples.MockClient {}))
     let held = std.sync.Mutex.new(chat.server.samples.ServerWorld.both_macs())
     let settings = provide { chat.server.samples.ServerMock(held) } {
         let settings = chat.settings.screens.Settings.open(work.app.draft().identity.host)

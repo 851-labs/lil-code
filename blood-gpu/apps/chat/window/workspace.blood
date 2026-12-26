@@ -8,7 +8,7 @@
 ///     for effect in move w.take_effects() { .. }
 ///
 /// Nothing is shared: a page can hold as many workspaces as it likes.
-namespace chat.workspace
+namespace chat.window
 
 pub struct Workspace {
     pub app: chat.window.App

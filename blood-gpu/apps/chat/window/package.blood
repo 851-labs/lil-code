@@ -3,6 +3,7 @@ Package {
     name: "chat.window"
     caps: []
     deps: [
+        Dep { name: "chat.settings" }
         Dep { name: "chat.conversation" }
         Dep { name: "chat.ids" }, Dep { name: "wording" }, Dep { name: "chat.accounts" }, Dep { name: "chat.sidebar" }
         Dep { name: "chat.decisions" }, Dep { name: "chat.drafts" }, Dep { name: "chat.sending" }, Dep { name: "chat.places" }

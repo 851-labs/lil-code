@@ -1,6 +1,0 @@
-/// The state behind one window, and what it still wants done.
-Package {
-    name: "chat.workspace"
-    caps: []
-    deps: [Dep { name: "chat.ids" }, Dep { name: "chat.window" }, Dep { name: "chat.sidebar" }, Dep { name: "chat.settings" }]
-}

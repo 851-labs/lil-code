@@ -1,5 +1,5 @@
 /// A workspace alone: it carries nothing out by itself.
-namespace chat.workspace
+namespace chat.window
 
 test "what has to happen outside waits for the owner, once" {
     let w = Workspace.of(chat.window.App.sample(chat.window.samples.MockClient {}))

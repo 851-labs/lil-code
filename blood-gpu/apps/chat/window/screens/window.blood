@@ -1,7 +1,7 @@
 /// Miso's window on live data: the sidebar, the conversation, the composer and the inspector, with
 /// the Morph page's geometry and motion. A page can hold several, each with a workspace of its own:
 ///
-///     let one = Window.new(chat.workspace.Workspace.of(app))
+///     let one = Window.new(chat.window.Workspace.of(app))
 ///     match one.on(msg, mut cmds) { .Settings(section) => .., _ => () }
 ///     for effect in move one.work.take_effects() { .. }     // then `one.sync(mut cmds)`
 ///     v.scope("one", |move m: chat.window.screens.Msg| -> Msg { .One(move m) }) { mut v =>
@@ -18,7 +18,7 @@ pub enum Msg {
     New, Select(chat.ids.ThreadId), Send, Stop, Retry, Review, Latest
     Toggle(Pane), Grip(Pane, kit.panes.DividerMsg)
     /// Back and Forward, the neighbor in the sidebar, and one by its place there.
-    Go(chat.workspace.Way), Beside(chat.sidebar.screens.Neighbor), Nth(u64)
+    Go(chat.window.Way), Beside(chat.sidebar.screens.Neighbor), Nth(u64)
     Key(kit.commands.StrokeMsg)
     /// Opens the command palette, or closes it.
     Commands, Palette(kit.PaletteMsg), Settings(chat.settings.screens.Section)
@@ -56,7 +56,7 @@ pub struct Frame {
 pub fn Frame.on_page() -> Frame { Frame { lights: true, corners: kit.RADIUS_GROUP, shortcuts: false } }
 
 pub struct Window {
-    pub work: chat.workspace.Workspace
+    pub work: chat.window.Workspace
     pub sidebar: chat.sidebar.screens.Sidebar
     pub composer: chat.sending.screens.Composer
     pub slots: Slots = Slots.new()
@@ -81,7 +81,7 @@ pub struct Window {
     priv words: Vec<str> = []
 }
 
-pub fn Window.new(move work: chat.workspace.Workspace) -> Window {
+pub fn Window.new(move work: chat.window.Workspace) -> Window {
     let sidebar = chat.sidebar.screens.Sidebar.new(work.app)
     let composer = chat.sending.screens.Composer.new(work.app)
     let shown = work.app.draft_key()
