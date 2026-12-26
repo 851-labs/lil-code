@@ -1,0 +1,62 @@
+/// A grid whose rows and columns come, go and move while someone works in it.
+namespace kit.table
+
+priv const KEYS: [ui.KeyIn; 12] = [
+    .Up, .Down, .Left, .Right, .Tab, .Enter, .Escape, .Home, .End, .Backspace, .PageDown, .Space
+]
+
+test "whatever is typed goes into the cell it was typed in, while rows and columns move" {
+    verify.property(seed: 101, trials: 100) { mut t =>
+        let d = page(columns(), Options { picks: .Cells }, t.pick(40))
+        let made: u64 = 0
+        for _ in 0..t.pick(30) {
+            let does = t.pick(10)
+            t.show("does", does)
+            let mods = ui.Mods { shift: t.pick(3) == 0 }
+            match does {
+                0 | 1 => d.key(KEYS[t.pick(KEYS.len())], mods)
+                2 => d.click_at(t.pick(W.to_u64()).to_f32(), t.pick(H.to_u64()).to_f32())
+                3 => {
+                    // Rows go, come and change places.
+                    let ids = [i.clone() for i in d.page.table.ids() if t.pick(6) > 0]
+                    if t.bool() { ids.reverse() }
+                    made += 1
+                    if t.bool() { ids.push("new $made") }
+                    d.page.table.show(move ids)
+                }
+                4 => d.page.table.set_shown(["name", "size", "kind"][t.pick(3)], t.pick(3) > 0)
+                5 => d.key(.Char { ch: "acvx".byte(t.pick(4)).to_u32() }, ui.Mods { cmd: true })
+                6 => d.send(.Wheel { x: 50.0, y: 100.0, dy: t.pick(600).to_f32() - 300.0, precise: t.bool() })
+                7 => d.wait(t.pick(300))
+                _ => {
+                    let was = d.page.table.cell()
+                    if d.scene.focused() != d.page.table.focus_id() || d.page.table.edit is .Some(_) { continue }
+                    made += 1
+                    let word = "typed$made"
+                    d.kind(word)
+                    if t.bool() { d.send(.Wheel { x: 50.0, y: 100.0, dy: 900.0, precise: true }) }
+                    if t.bool() { d.frames(2) }
+                    let way = t.pick(3)
+                    match way {
+                        0 => d.key(.Enter)
+                        1 => d.key(.Tab, mods)
+                        _ => d.click_at(t.pick(W.to_u64()).to_f32(), HEAD + 5.0 + t.pick(150).to_f32())
+                    }
+                    d.frames(3)
+                    let .Some((row, column)) = was else { continue }
+                    if column == "kind" { continue }
+                    let want = "$column of $row is $word"
+                    // A press into the field itself goes on with it.
+                    if way == 2 && d.page.table.edit is .Some(e) && e.row == row && e.field.value == word { continue }
+                    if !d.page.said.any({ s => s.contains(want) }) {
+                        t.show("lost", want)
+                        return false
+                    }
+                }
+            }
+            if t.bool() { d.redraw() }
+            if d.page.table.cell() is .Some((row, _)) && !d.page.table.ids.contains(row) { return false }
+        }
+        true
+    }
+}
