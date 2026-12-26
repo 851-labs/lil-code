@@ -27,8 +27,93 @@ pub(super) async fn run(prompt: &str, output: &mut dyn Runtime) -> Result<()> {
         "question" => question(output).await,
         "ask" => approval(output).await,
         "crash" => anyhow::bail!("simulated loss"),
-        _ => echo(prompt, output).await,
+        _ => match Reply::parse(prompt) {
+            Some(reply) => reply.send(output).await,
+            None => echo(prompt, output).await,
+        },
     }
+}
+
+// stream <total bytes> <bytes per piece> <delay ms> [fail]
+// Equal sizes produce one piece, including pieces larger than an SSE frame.
+struct Reply {
+    total: usize,
+    piece: usize,
+    delay: Duration,
+    fail: bool,
+}
+
+impl Reply {
+    fn parse(prompt: &str) -> Option<Self> {
+        let mut fields = prompt.strip_prefix("stream ")?.split_ascii_whitespace();
+        let mut number = || {
+            let field = fields.next()?;
+            field.bytes().all(|b| b.is_ascii_digit()).then_some(())?;
+            field.parse::<usize>().ok()
+        };
+        let total = number()?;
+        let piece = number()?;
+        let delay = number()?;
+        let fail = match fields.next() {
+            None => false,
+            Some("fail") if total > 1 => true,
+            _ => return None,
+        };
+        // Stay within the turn and message limits. Also bound the work for
+        // tiny pieces and the time a scripted turn can occupy a worker.
+        if fields.next().is_some()
+            || !(1..=2 * 1024 * 1024).contains(&total)
+            || !(1..=32 * 1024).contains(&piece)
+            || delay > 5000
+        {
+            return None;
+        }
+        let pieces = total.div_ceil(piece);
+        if pieces > 8192 || (pieces - 1) * delay > 60_000 {
+            return None;
+        }
+        Some(Self {
+            total,
+            piece,
+            delay: Duration::from_millis(delay as u64),
+            fail,
+        })
+    }
+
+    async fn send(self, output: &mut dyn Runtime) -> Result<()> {
+        let end = if self.fail {
+            self.total / 2
+        } else {
+            self.total
+        };
+        for offset in (0..end).step_by(self.piece) {
+            if offset != 0 {
+                // Let the worker's cancellation select run even in a burst.
+                if self.delay.is_zero() {
+                    tokio::task::yield_now().await;
+                } else {
+                    sleep(self.delay).await;
+                }
+            }
+            let size = self.piece.min(end - offset);
+            output.emit(Event::Text(piece_text(offset, size)))?;
+        }
+        if self.fail {
+            anyhow::bail!("simulated loss");
+        }
+        Ok(())
+    }
+}
+
+fn piece_text(offset: usize, size: usize) -> String {
+    // Exercise JSON escaping as well as UTF-8 byte offsets on the wire.
+    let pattern = format!("é🍣\"\\\n{offset} ");
+    let mut text = pattern.repeat(size.div_ceil(pattern.len()));
+    text.truncate(text.floor_char_boundary(size));
+    while text.len() < size {
+        text.push('.');
+    }
+    text
 }
 
 async fn echo(prompt: &str, output: &mut dyn Runtime) -> Result<()> {
@@ -96,5 +181,39 @@ fn summary_format() -> QuestionField {
             })
             .collect(),
         allow_text: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Reply, piece_text};
+
+    #[test]
+    fn invalid_stream_requests_are_ordinary_prompts() {
+        for prompt in [
+            "stream 8 4",
+            "stream 8 4 -1",
+            "stream 8 4 5 typo",
+            "stream 8 4 5 fail twice",
+            "stream 0 1 0",
+            "stream 8 0 0",
+            "stream 2097153 1024 0",
+            "stream 40000 32769 0",
+            "stream 100000 1 0",
+            "stream 1000 10 5000",
+            "stream 8 4 9999999999999999999999999",
+        ] {
+            assert!(Reply::parse(prompt).is_none(), "{prompt}");
+        }
+    }
+
+    #[test]
+    fn pieces_fit_even_when_the_last_character_would_overflow() {
+        for size in 1..=60 {
+            let text = piece_text(60, size);
+            assert_eq!(text.len(), size);
+            assert_eq!(text, piece_text(60, size));
+            assert_eq!(text.contains('🍣'), size >= 6);
+        }
     }
 }

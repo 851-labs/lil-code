@@ -1,5 +1,17 @@
 # Server benchmarks
 
+## Streamed replies
+
+Run [streaming.py](streaming.py) from `server/` on macOS or Linux. Both release builds need the scripted agent from this change. For the baseline, apply only the `fake.rs` change to the earlier server. Each build gets its own disposable profile and one warm-up turn.
+
+```sh
+python3 -IB crates/cli/tests/system/bench/streaming.py --before "$BEFORE" --after "$AFTER"
+```
+
+`stream 8000 60 15` sends 8,000 UTF-8 bytes in 134 pieces about 15 ms apart. First text runs from sending `thread.start` to the first nonempty assistant text. The baseline rereads on plain event hints. The new client uses `?text=true` and checks the joined reply against one final read. Server CPU covers the same turn through that final read, excluding startup and warm-up. Short runs can round to a single CPU clock tick.
+
+The `thread.read` revision (`seq`) counts all shared record writes. Subtract six from the increase since warm-up to count assistant message saves. Starting saves the thread, turn and user item. Finishing saves the thread, turn and review patch, even without a checkout. Other activity such as sync, tools or edits would distort the count.
+
 ## Conversation lists
 
 Run [conversations.py](conversations.py) with two trusted release binaries that support the same profile format. The script creates one encrypted temporary profile through the public API. Four fake accounts each have folderless chats and conversations in seven projects. A restricted reader sees one account in one project. No provider is configured.
