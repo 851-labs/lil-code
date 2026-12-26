@@ -2,23 +2,22 @@
 /// its part of it.
 namespace live.link
 
-@derive(Copy, Eq, Show)
+@derive(Eq, Show)
 pub enum Phase {
     Connecting
     Ready
     /// Shown as last read while the connection is tried again.
-    Retrying
+    Retrying { failure: live.service.Failure }
     /// The server refused this app's token.
     Denied
-    /// The server couldn't be started or used. `failure` says why.
-    Failed
+    /// The server couldn't be started or used.
+    Failed { failure: live.service.Failure }
 }
 
 pub struct Snapshot {
     /// Orders the snapshots of one connection.
     pub generation: u64 = 0
     pub phase: Phase = Phase.Connecting
-    pub failure: Option<live.service.Failure> = .None
     pub device_id: str = ""
     pub client_id: str = ""
     /// Commands the running server offers as this build knows them.

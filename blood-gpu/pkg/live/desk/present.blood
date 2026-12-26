@@ -201,12 +201,12 @@ priv fn live.link.Snapshot.permit(
     let (text, recovery): (str, Option<model.workspace.Recovery>) = match w.phase {
         .Connecting => ("Connecting to the local server…", .None)
         // Connecting again can't help while this app's own records are damaged.
-        .Retrying if w.failure == .Some(live.service.setup(.Settings)) => (
+        .Retrying { failure } if failure == live.service.setup(.Settings) => (
             "Check saved accounts in Settings", .Some(.Setup)
         )
-        .Retrying => ("Connection interrupted · Reconnect", .Some(.Reconnect))
+        .Retrying { .. } => ("Connection interrupted · Reconnect", .Some(.Reconnect))
         .Denied => ("Access denied · Check your account", .Some(.Setup))
-        .Failed => (if w.failure is .Some(f) { f.message() } else { "The local server stopped." }, .Some(.Reconnect))
+        .Failed { failure } => (failure.message(), .Some(.Reconnect))
         .Ready => {
             if !s.project_available { ("Project unavailable · Review setup", .Some(.Setup)) }
             else if scope.selected.is_empty() {

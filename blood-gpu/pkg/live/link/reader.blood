@@ -83,7 +83,7 @@ fn Reader.take(mut r: Reader, move note: Note, now: u64) -> Option<Ending> {
             r.shown = shown
         }
         .Older(id) => { r.need.older.push(id) }
-        .Connect if !r.listening && r.view.phase is .Retrying => return .Some(.Moved)
+        .Connect if !r.listening && r.view.phase is .Retrying { .. } => return .Some(.Moved)
         .Refresh | .Connect => { r.need.everything = true }
     }
     r.due = due
@@ -92,8 +92,7 @@ fn Reader.take(mut r: Reader, move note: Note, now: u64) -> Option<Ending> {
 
 /// Shows what was last read, marked as out of date.
 fn Reader.fell_behind(mut r: Reader, move f: live.service.Failure) {
-    r.view.phase = .Retrying
-    r.view.failure = .Some(f)
+    r.view.phase = .Retrying { failure: move f }
 }
 
 /// Without access, nothing that was read before stays on screen.

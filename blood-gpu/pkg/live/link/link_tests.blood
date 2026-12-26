@@ -19,7 +19,7 @@ test "nothing is read while the stream is gone, and everything after it returns"
     let r = reader()
     let _ = r.take(.Heard(.Lost(.Offline)), 0)
     let _ = r.take(.Opened(Shown { threads: [model.ThreadId.new("b")] }), 0)
-    assert !r.wants() && r.view.phase == .Retrying
+    assert !r.wants() && r.view.phase == .Retrying { failure: .Offline }
     let _ = r.take(.Heard(.Ready), 0)
     assert r.wants() && r.need.everything
 }
@@ -141,7 +141,7 @@ test "real server: a link connects, follows and commands without the UI thread w
                     use_link(near)?
                     let .Ready(first) = p.discover()? else { fail live.service.Failure.Offline }
                     p.stop(first)?
-                    let _ = near.until() { w => w.phase is .Retrying }?
+                    let _ = near.until() { w => w.phase is .Retrying { .. } }?
                     near.connect()
                     let _ = near.until() { w => w.phase is .Ready }?
                     assert p.discover()? is .Ready(second) && second.instance_id != first.instance_id
@@ -167,15 +167,15 @@ test "a link connects only when asked, and says why it can’t" {
                 defer std.tasks.Task.cancel(move work)
                 near.refresh()
                 near.connect()
-                let why = try near.until() { w => w.phase is .Failed }
-                assert why is .Ok(w) && w.failure == .Some(live.service.problem(.Helper)) && w.generation == 2
+                let why = try near.until() { w => w.phase is .Failed { .. } }
+                assert why is .Ok(w) && w.phase == .Failed { failure: live.service.problem(.Helper) } && w.generation == 2
                 // Neither this nor the message waits for a later connection.
                 near.refresh()
                 near.send(.Arrange { ticket: 9, edit: .Create { id: .new("temporary"), name: "Work" } })
                 near.connect()
                 assert (try near.answer()) is .Ok(.Sidebar { ticket: 9, failure: .Some(.Offline), .. })
                 near.connect()
-                let again = try near.until() { w => w.phase is .Failed && w.generation > 4 }
+                let again = try near.until() { w => w.phase is .Failed { .. } && w.generation > 4 }
                 assert again is .Ok(_)
             }
             near.close(move line)

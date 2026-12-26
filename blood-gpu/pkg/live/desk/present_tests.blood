@@ -36,10 +36,10 @@ test "nothing can be sent on what is out of date" {
     w.threads[0].turn_id = model.TurnId.new("u3")
     assert !w.show(open(), 0).can_send
     w = in_state("completed")?
-    w.phase = .Retrying
+    w.phase = .Retrying { failure: .Offline }
     let s = w.show(open(), 0)
     assert !s.can_send && s.recovery == .Some(.Reconnect) && s.threads[0].messages.len() == 2
-    w.failure = .Some(live.service.setup(.Settings))
+    w.phase = .Retrying { failure: live.service.setup(.Settings) }
     assert w.show(open(), 0).recovery == .Some(.Setup)
 }
 

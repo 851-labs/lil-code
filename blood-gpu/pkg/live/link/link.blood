@@ -306,8 +306,7 @@ priv fn keep(
                 .Ok(e) => ending = e
                 .Err(f) => {
                     ending = .Failed
-                    r.view.phase = .Failed
-                    r.view.failure = .Some(f)
+                    r.view.phase = .Failed { failure: f }
                 }
             }
         }
