@@ -6,7 +6,7 @@ const GIT: [str; 3] = [
     "/Library/Developer/CommandLineTools/usr/bin/git", "/Applications/Xcode.app/Contents/Developer/usr/bin/git"
     "/opt/homebrew/bin/git"
 ]
-/// Git gets this long, in nanoseconds. A save can be waiting.
+/// Git gets this long, in nanoseconds. A person is waiting.
 priv const PATIENCE: u64 = 3_000_000_000
 
 /// The files that git knows or would add, or every file where git has no answer. True when there are more.

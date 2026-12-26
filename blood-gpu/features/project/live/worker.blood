@@ -1,5 +1,6 @@
-/// The two tasks behind the layer: one does the jobs, the other waits for what other programs change. They take turns
-/// with the open project, so that a save is never seen half done.
+/// The tasks behind the layer. One does the jobs, and one waits for what other programs change: they take turns with
+/// the open project, so that a save is never seen half done. The third looks for names, which can take seconds, so that
+/// no save waits for it.
 namespace live.project
 
 /// Does jobs in their order until the line is closed. `folder` is the app's own.
@@ -11,18 +12,29 @@ pub fn serve(
     let watch = Disk.watch_new()
     let project: std.sync.Mutex<Known> = std.sync.Mutex.new(Known {})
     let voices = std.sync.Channel.unbounded<connection.link.Voice<model.project.Heard>>()
-    if move voices.try_send(far.voice()) is .Err(.Full { item } | .Closed { item }) {
-        connection.link.Voice.end<model.project.Heard>(move item)
+    for _ in 0..2 {
+        if move voices.try_send(far.voice()) is .Err(.Full { item } | .Closed { item }) {
+            connection.link.Voice.end<model.project.Heard>(move item)
+        }
     }
+    let questions = std.sync.Channel.unbounded<Question>()
     scope {
         let watching = fork { tell_changes(watch, project, voices) }
+        let naming = fork { find_names(questions, voices) }
         while far.next() is .Some(asked) {
+            if asked.job is .Names && project.with({ mut p => p.open.clone() }) is .Some(root) {
+                let _ = questions.try_send(Question { ticket: asked.ticket, root })
+                continue
+            }
             let event = do_job(asked.job, watch, folder, project, far) ?? continue
             far.post(model.project.Heard { ticket: .Some(asked.ticket), event })
         }
         Disk.watch_stop(watch)
+        std.sync.Channel.close(questions)
         std.tasks.Task.join_ok(move watching)
+        std.tasks.Task.cancel(move naming)
     }
+    std.sync.Channel.release(move questions)
     std.sync.Channel.close_drain(move voices) { move v => connection.link.Voice.end<model.project.Heard>(move v) }
     Disk.watch_free(watch)
     let _ = std.sync.Mutex.into_inner(move project)
@@ -43,11 +55,24 @@ priv fn tell_changes(
     connection.link.Voice.end<model.project.Heard>(move voice)
 }
 
+/// Where to look for names.
+priv struct Question { ticket: core.Ticket, root: str }
+priv fn find_names(
+    questions: std.sync.Channel<Question>, voices: std.sync.Channel<connection.link.Voice<model.project.Heard>>
+) needs { std.sys.Fs, std.sys.Process, connection.link.Wake } {
+    let voice = voices.recv() ?? return
+    while (try questions.recv()) is .Ok(q) {
+        let (files, more) = names(q.root, GIT)
+        voice.post(model.project.Heard { ticket: .Some(q.ticket), event: .Names { files, more } })
+    }
+    connection.link.Voice.end<model.project.Heard>(move voice)
+}
+
 /// Nothing for a job without an answer.
 priv fn do_job(
     job: Job, watch: u64, folder: str, project: std.sync.Mutex<Known>
     far: connection.link.Far<Asked, model.project.Heard>
-) -> Option<model.project.Event> needs { std.sys.Fs, std.sys.Process, Disk } {
+) -> Option<model.project.Event> needs { std.sys.Fs, Disk } {
     match job {
         .Open(root) => .Some(open(root, watch, folder, project))
         .Close => {
@@ -63,15 +88,8 @@ priv fn do_job(
             far.settle(round)
             .None
         }
-        .Names => {
-            match project.with({ mut p => p.open.clone() }) {
-                .Some(root) => {
-                    let (files, more) = names(root, GIT)
-                    .Some(.Names { files, more })
-                }
-                .None => .Some(.Failed { path: "", why: .Missing })
-            }
-        }
+        // With a project open it went to `find_names`.
+        .Names => .Some(.Failed { path: "", why: .Missing })
         .Recents => .Some(.Recents(recents(folder)))
         .Forget(root) => {
             forget(folder, root)
