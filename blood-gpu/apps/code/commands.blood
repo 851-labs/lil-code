@@ -5,6 +5,7 @@ namespace code
     OpenFolder, CloseFolder, Search, GoToFile, Commands, Save, CloseTab, ReopenTab, CloseWindow, Quit
     Find, Replace, FindNext, FindPrevious
     Sidebar, Explorer, NextTab, PreviousTab
+    NewFile, NewFolder, Rename, Delete, TakeBack, CopyPath, CopyRelativePath, Reveal
 }
 /// Its name, its title in the menus, and its keys. The menus show the first of them.
 fn Act.facts(a: Act) -> (view str, view str, view str) {
@@ -21,11 +22,27 @@ fn Act.facts(a: Act) -> (view str, view str, view str) {
         .Sidebar => ("sidebar", "Toggle Sidebar", "cmd+b"), .Explorer => ("explorer", "Show Explorer", "shift+cmd+e")
         .NextTab => ("next-tab", "Show Next Tab", "ctrl+tab, shift+cmd+], opt+cmd+right")
         .PreviousTab => ("previous-tab", "Show Previous Tab", "ctrl+shift+tab, shift+cmd+[, opt+cmd+left")
+        .NewFile => ("new-file", "New File", ""), .NewFolder => ("new-folder", "New Folder", "")
+        .Rename => ("rename", "Rename", "enter"), .Delete => ("delete", "Delete", "cmd+backspace")
+        .TakeBack => ("take-back", "Undo in Explorer", "cmd+z")
+        .CopyPath => ("copy-path", "Copy Path", "")
+        .CopyRelativePath => ("copy-relative-path", "Copy Relative Path", "")
+        .Reveal => ("reveal", "Reveal in Finder", "")
     }
 }
+/// Where the explorer has the keyboard. Elsewhere these keys are for the text.
+const IN_EXPLORER: str = "explorer"
+/// Its keys mean something else in a text.
+priv fn Act.is_for_files(a: Act) -> bool { a is .Rename | .Delete | .TakeBack }
 fn Act.command(a: Act) -> kit.commands.Command {
     let (id, title, keys) = a.facts()
     let c = kit.commands.Command.new(id, title)
+    if a.is_for_files() {
+        c = c.keys_in(IN_EXPLORER, keys)
+        // The tree hears these two by itself.
+        if !(a is .TakeBack) { for b in mut c.usual { b.listed = true } }
+        return c
+    }
     if !keys.is_empty() { for one in keys.split(", ") { c = c.keys(one) } }
     c
 }
@@ -45,6 +62,8 @@ priv fn Act.symbol(a: Act) -> kit.Symbol {
         .Replace => .Pencil, .FindNext => .ArrowDown, .FindPrevious => .ArrowUp
         .Sidebar => .SidebarRight, .Explorer => .ListBullet
         .NextTab => .ChevronForward, .PreviousTab => .ChevronBackward
+        .NewFile => .Doc, .NewFolder | .Reveal => .Folder, .Rename => .Pencil, .Delete => .Trash
+        .TakeBack => .ArrowUturnBackward, .CopyPath | .CopyRelativePath => .DocOnDoc
     }
 }
 /// What can be done now, for the palette. Not the commands that open it.
@@ -74,16 +93,26 @@ fn State.can(s: State, a: Act) -> bool {
         .Find | .Replace => s.shown() is .Some(f) && f.body is .Code
         .FindNext | .FindPrevious => s.shown() is .Some(f) && f.finding
         .NextTab | .PreviousTab => s.project.files.len() > 1
+        .NewFile | .NewFolder => s.has_project() && !s.is_moving()
+        .Rename | .Delete => !s.is_moving() && !s.target().is_empty()
+        .TakeBack => !s.is_moving() && !s.project.done.is_empty()
+        .CopyPath | .CopyRelativePath => !s.target().is_empty()
+        .Reveal => s.has_project()
     }
 }
 
 /// What the menu bar says, and which of its items are on.
-@derive(Eq) struct Bar { on: Vec<bool>, recents: Vec<(str, str)>, look: ui.Appearance }
+@derive(Eq) struct Bar {
+    on: Vec<bool>
+    /// Whether the keys for files are the menu's. macOS asks the menu bar first, before a text.
+    front: bool
+    recents: Vec<(str, str)>, look: ui.Appearance
+}
 
 /// Gives macOS the menu bar when something in it has changed.
 fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let bar = Bar {
-        on: [s.can(a) for a in Act.values()], look: s.look
+        on: [s.can(a) for a in Act.values()], front: s.project.explorer.front, look: s.look
         recents: [
             (r.root.clone(), "${r.name} — ${s.tilde(model.project.folder_of(r.root))}") for r in s.recents if !r.missing
         ]
@@ -93,7 +122,7 @@ fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.bar = .Some(move bar)
 }
 priv fn Bar.item(b: Bar, mut m: ui.Menu<Msg>, map: kit.commands.Keymap, a: Act) {
-    a.command().item(mut m, map, .Do(a))
+    if a.is_for_files() && !b.front { m.item(a.facts().1, .Do(a)) } else { a.command().item(mut m, map, .Do(a)) }
     let all = Act.values()
     for i in 0..all.len() { if all[i] == a { m.enabled(b.on[i]) } }
 }
@@ -110,6 +139,9 @@ fn Bar.menus(b: Bar, map: kit.commands.Keymap) -> ui.Menu<Msg> {
         a.app_wide()
     }
     m.menu("File") { mut f =>
+        b.item(mut f, map, .NewFile)
+        b.item(mut f, map, .NewFolder)
+        f.line()
         b.item(mut f, map, .OpenFolder)
         f.menu("Open Recent") { mut r =>
             for (root, title) in b.recents { r.item(title, .OpenFolder(root.clone())) }
@@ -121,6 +153,10 @@ fn Bar.menus(b: Bar, map: kit.commands.Keymap) -> ui.Menu<Msg> {
         b.item(mut f, map, .GoToFile)
         f.line()
         b.item(mut f, map, .Save)
+        f.line()
+        for a in [Act.Rename, Act.Delete] { b.item(mut f, map, a) }
+        f.line()
+        for a in [Act.CopyPath, Act.CopyRelativePath, Act.Reveal] { b.item(mut f, map, a) }
         f.line()
         b.item(mut f, map, .CloseTab)
         b.item(mut f, map, .ReopenTab)

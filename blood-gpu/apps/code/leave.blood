@@ -1,16 +1,26 @@
 /// Leaving a file, a project or the app without losing text: whatever has edits is asked about first.
 namespace code
 
-@derive(Eq) enum Leaving { Tab(str), Open(str), Folder, App }
+@derive(Eq) enum Leaving {
+    Tab(str), Open(str), Folder, App
+    /// The file or folder goes to the Trash. `back` takes back that it was made.
+    Trash { path: str, back: bool }
+}
 /// `saving` is once the person chose Save. It goes on when everything is on disk.
-struct Leave { what: Leaving, saving: bool = false }
+/// The question was about `asked`.
+struct Leave { what: Leaving, saving: bool = false, asked: Vec<str> = [] }
 
 /// The open files with edits that `what` would lose.
 priv fn State.at_stake(s: State, what: Leaving) -> Vec<str> {
     // They were asked about before the next folder was sent for.
     if s.is_moving() { return [] }
-    let one = match what { .Tab(path) => path.clone(), _ => "" }
-    [f.path.clone() for f in s.project.files if f.is_changed() && (one.is_empty() || one == f.path)]
+    [
+        f.path.clone() for f in s.project.files
+        if f.is_changed() && match what {
+            .Tab(path) => path == f.path, .Trash { path, .. } => model.project.is_in(f.path, path)
+            .Open(_) | .Folder | .App => true
+        }
+    ]
 }
 
 fn State.leave(mut s: State, move what: Leaving, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
@@ -24,9 +34,13 @@ fn State.leave(mut s: State, move what: Leaving, mut cmds: ui.Cmds<Msg>) needs {
     }
     let open = [path.clone() for path in all if !(s.project.at(path) is .Some(i) && s.project.files[i].is_saving())]
     let waits = open.is_empty()
-    s.leaving = .Some(Leave { what: move what, saving: waits })
+    s.leaving = .Some(Leave { what: move what, saving: waits, asked: open.clone() })
     if waits { return }
     let names = [model.project.name_of(path) for path in open]
+    if s.leaving is .Some(l) && l.what is .Trash { path, .. } {
+        cmds.alert(trash_question(path, names))
+        return
+    }
     let title = if names.len() == 1 {
         "Do you want to save the changes you made to “${names[0]}”?"
     } else { "Do you want to save the changes you made to ${names.len()} files?" }
@@ -43,7 +57,11 @@ fn State.answer(mut s: State, choice: Choice, mut cmds: ui.Cmds<Msg>) needs { mo
     let l = move l
     match choice {
         .Stay => {}
-        .Drop => s.go(l.what, mut cmds)
+        .Drop => {
+            // A file with edits can have come into the folder since.
+            let more = l.what is .Trash { .. } && s.at_stake(l.what).any({ path => !l.asked.contains(path) })
+            if more { s.leave(l.what.clone(), mut cmds) } else { s.go(l.what, mut cmds) }
+        }
         .Save => {
             let all = s.at_stake(l.what)
             l.saving = true
@@ -87,5 +105,6 @@ priv fn State.go(mut s: State, what: Leaving, mut cmds: ui.Cmds<Msg>) needs { mo
             let _ = model.project.Service.recents()
         }
         .App => cmds.quit()
+        .Trash { path, back } => s.trash(path, back)
     }
 }

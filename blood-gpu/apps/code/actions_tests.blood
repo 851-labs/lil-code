@@ -1,0 +1,347 @@
+/// Renaming, making and deleting in the explorer, as a person does it, and in any order on a slow disk.
+namespace code
+
+const CMD: ui.Mods = ui.Mods { cmd: true }
+fn tree(d: kit.testing.Desk<Page, Msg>) -> view kit.tree.State from { d } { d.page.inner.project.explorer.tree }
+fn in_explorer(d: kit.testing.Desk<Page, Msg>) -> bool {
+    d.page.inner.project.explorer.front && d.focus().starts_with("Files")
+}
+fn menu_titles(d: kit.testing.Desk<Page, Msg>, path: str) -> Vec<str> {
+    let m = d.page.inner.row_menu(path)
+    let out: Vec<str> = []
+    for n in m.nodes() {
+        out.push(match n {
+            .Item { label, chord, .. } => if chord is .Some(_) { "$label+" } else { label.clone() }
+            _ => "-"
+        })
+    }
+    out
+}
+/// How many of the commands for files have their key in the menu bar.
+fn keys_in_bar(d: kit.testing.Desk<Page, Msg>) -> u64 {
+    let .Some(b) = d.page.inner.bar else { return 9 }
+    let m = b.menus(d.page.inner.map)
+    let n = 0u64
+    for one in m.nodes() {
+        if one is .Item { label, chord: .Some(_), .. } && (label == "Rename" || label == "Delete") { n += 1 }
+    }
+    n
+}
+
+test "Return renames in the row, and the tab goes along with its text, caret and history" {
+    let d = opened()
+    d.say(.Show("src/main.rs"))
+    pause(mut d)
+    d.kind("one")
+    d.say(.Do(.Explorer))
+    d.frames(4)
+    assert in_explorer(d)
+    d.key(.Enter)
+    // Without the ending, so that is kept.
+    d.kind("start")
+    d.key(.Enter)
+    d.frames(4)
+    assert tabs(d) == ["src/start.rs"] && shown(d) == "src/start.rs" && tree(d).chosen() == ["src/start.rs"]
+    assert in_explorer(d) && d.page.world.text("src/main.rs") is .None
+    d.say(.Do(.Save))
+    d.frames(4)
+    assert (d.page.world.text("src/start.rs") ?? "").starts_with("onemod lamp;") && !d.page.world.has("src/main.rs")
+    // Undo in the text is about the text, and in the explorer about files.
+    d.say(.Edit("src/start.rs", .Key(.Char { ch: 'z' }, CMD)))
+    assert d.page.inner.project.files[0].text.buffer.saved().starts_with("mod lamp;")
+    d.key(.Char { ch: 'z' }, CMD)
+    d.frames(4)
+    assert tabs(d) == ["src/main.rs"] && tree(d).chosen() == ["src/main.rs"] && d.page.world.has("src/main.rs")
+    assert d.page.inner.project.files[0].is_changed()
+}
+test "a folder that gets another name takes open folders and tabs along, and an ending changes the language" {
+    let d = opened()
+    for path in ["src/lamp/mod.rs", "README.md"] { d.say(.Show(path.clone())) }
+    d.frames(4)
+    d.say(.Rename { from: "src", to: "Source" })
+    d.say(.Rename { from: "README.md", to: "README.json" })
+    d.frames(4)
+    assert tabs(d) == ["Source/lamp/mod.rs", "README.json"] && tree(d).is_open("Source/lamp")
+    assert d.page.inner.project.files[1].text.options.language == text.Language.of_file("a.json").name()
+    d.page.world.write("Source/lamp/new.rs", "")
+    news(mut d)
+    assert d.shows("new.rs")
+    // Only capitals.
+    d.say(.Rename { from: "Source", to: "source" })
+    d.frames(4)
+    assert tabs(d)[0] == "source/lamp/mod.rs" && d.page.world.has("source/main.rs")
+}
+test "a name that can't be is told in the row, and Escape keeps the old one" {
+    let d = opened()
+    d.click("README.md")
+    d.say(.Do(.Explorer))
+    d.frames(4)
+    for (name, words) in [
+        ("src", "“src” is already here."), ("a/b", "A name can’t have a slash."), ("..", "“..” can’t be a name.")
+    ] {
+        d.key(.Enter)
+        d.key(.Char { ch: 'a' }, CMD)
+        d.kind(name)
+        d.key(.Enter)
+        assert d.shows(words)
+        d.key(.Escape)
+        d.frames(2)
+        assert in_explorer(d)
+    }
+    assert d.page.world.has("README.md") && d.page.inner.project.done.is_empty()
+}
+test "Command-Backspace deletes in the explorer only, chooses the next row, and Command-Z brings it back" {
+    let d = opened()
+    d.say(.Show("README.md"))
+    d.say(.Show("src/main.rs"))
+    pause(mut d)
+    d.key(.Backspace, CMD)
+    d.key(.Char { ch: 'z' }, CMD)
+    assert d.page.world.has("src/main.rs")
+    d.say(.Do(.Explorer))
+    d.frames(4)
+    d.key(.Backspace, CMD)
+    d.frames(4)
+    assert !d.page.world.has("src/main.rs") && tabs(d) == ["README.md"] && shown(d) == "README.md"
+    assert in_explorer(d) && tree(d).chosen().len() == 1 && tree(d).chosen() != ["README.md"]
+    d.say(.Do(.ReopenTab))
+    assert tabs(d) == ["README.md"]
+    d.key(.Char { ch: 'z' }, CMD)
+    d.frames(4)
+    assert d.page.world.has("src/main.rs") && tree(d).chosen() == ["src/main.rs"] && in_explorer(d)
+}
+test "a folder with unsaved files asks before it goes to the Trash" {
+    let d = opened()
+    d.say(.Show("src/main.rs"))
+    pause(mut d)
+    d.kind("x")
+    d.say(.On(.Delete, "src"))
+    answer(mut d, .Stay)
+    assert d.page.world.has("src/main.rs") && tabs(d).len() == 1
+    d.say(.On(.Delete, "src"))
+    answer(mut d, .Drop)
+    assert !d.page.world.has("src") && tabs(d).is_empty() && !d.shows("main.rs")
+}
+test "a disk without a Trash keeps the file, its tab and its row" {
+    let d = opened()
+    d.say(.Show("README.md"))
+    pause(mut d)
+    d.page.world.holds = .Some(.NoTrash)
+    d.say(.On(.Delete, "README.md"))
+    d.say(.Rename { from: "README.md", to: "x.md" })
+    d.frames(4)
+    assert d.page.world.has("README.md") && tabs(d) == ["README.md"] && d.shows("README.md")
+    assert d.page.inner.project.done.is_empty()
+}
+test "a new file opens, its folders are made, and taking it back takes them too" {
+    let d = opened()
+    d.say(.On(.NewFile, "src/main.rs"))
+    d.frames(4)
+    assert d.focus().contains("File name")
+    d.kind("a/b.txt")
+    d.key(.Enter)
+    d.frames(4)
+    assert shown(d) == "src/a/b.txt" && d.page.world.text("src/a/b.txt") == .Some("")
+    d.kind("hello")
+    d.say(.Do(.Save))
+    d.say(.Do(.Explorer))
+    d.frames(4)
+    assert tree(d).chosen() == ["src/a/b.txt"]
+    d.key(.Char { ch: 'z' }, CMD)
+    d.frames(4)
+    assert !d.page.world.has("src/a") && tabs(d).is_empty()
+    d.say(.On(.NewFolder, ""))
+    d.frames(4)
+    d.kind("empty")
+    d.key(.Enter)
+    d.frames(4)
+    assert tree(d).chosen() == ["empty"] && in_explorer(d) && d.page.world.has("empty")
+}
+test "a name can be typed right away from the palette, with a closed sidebar and after a file was opened" {
+    let d = opened()
+    d.say(.Show("src/main.rs"))
+    d.say(.On(.Rename, "README.md"))
+    d.frames(6)
+    d.kind("READ")
+    d.key(.Enter)
+    d.frames(4)
+    assert d.page.world.has("READ.md")
+    d.say(.Show("src/main.rs"))
+    pause(mut d)
+    d.say(.Do(.Sidebar))
+    d.say(.Do(.Commands))
+    d.frames(4)
+    d.kind("new folder")
+    d.key(.Enter)
+    d.wait(600)
+    d.kind("late")
+    d.key(.Enter)
+    d.frames(4)
+    assert d.page.world.has("src/late") && d.page.inner.side
+}
+test "the menus have the same commands, off when nothing fits, and the keys only where they count" {
+    let d = opened()
+    assert menu_titles(d, "src") == [
+        "New File", "New Folder", "-", "Rename+", "Delete+", "-", "Copy Path", "Copy Relative Path", "Reveal in Finder"
+    ]
+    assert menu_titles(d, "") == ["New File", "New Folder", "Reveal in Finder"]
+    let at = d.place("README.md")
+    d.right_click_at(at.x + 4.0, at.y + 4.0)
+    d.frames(4)
+    assert tree(d).chosen() == ["README.md"] && in_explorer(d)
+    d.say(.Do(.Reveal))
+    d.say(.On(.Reveal, ""))
+    assert d.page.world.revealed == ["README.md", ""]
+    assert keys_in_bar(d) == 2
+    d.say(.Show("README.md"))
+    pause(mut d)
+    assert keys_in_bar(d) == 0
+    d.say(.Do(.CloseFolder))
+    assert !d.page.inner.can(.NewFile) && !d.page.inner.can(.Delete) && !d.page.inner.can(.TakeBack)
+}
+test "a text that nothing else has keeps its place" {
+    let d = opened()
+    d.say(.Show("README.md"))
+    pause(mut d)
+    d.page.world.remove("README.md")
+    news(mut d)
+    d.say(.Rename { from: ".gitignore", to: "README.md" })
+    d.frames(4)
+    assert d.page.world.has(".gitignore") && !d.page.world.has("README.md") && tabs(d) == ["README.md"]
+    assert tree(d).name_of(".gitignore") == .Some(".gitignore")
+}
+
+priv const PLACES: [str; 6] = ["a.txt", "b.txt", "in/a.txt", "in/b.txt", "out/a.txt", "out/b.txt"]
+priv const FOLDERS: [str; 2] = ["in", "out"]
+
+/// Every file has a sign of its own. Wherever it goes, what was typed into it goes along and never into another one,
+/// and it is never in two places. Those in `loose` were moved by another program, so a tab may have saved them anew.
+priv fn Life.stray(l: Life, typed: Vec<(str, str)>, loose: Vec<str>) -> str {
+    for n in 0..3 {
+        let sign = "#$n"
+        if loose.contains(sign) { continue }
+        let at = [path.clone() for path in PLACES if l.disk.text("/one", path).contains(sign)]
+        if at.len() > 1 { return "$sign is in ${std.text.join(at, " and ")}" }
+    }
+    for (word, sign) in typed {
+        for path in PLACES {
+            let there = l.disk.text("/one", path)
+            if there.contains(word) && !there.contains(sign) { return "$word of $sign is in $path" }
+        }
+    }
+    for w in l.words {
+        if !w.over && !l.s.project.files.any({ f => f.text.buffer.to_str().contains(w.text) }) { return "${w.text} is gone" }
+    }
+    ""
+}
+/// What was on the disk once is safe: it can only go to the Trash from there.
+priv fn Life.note(mut l: Life) {
+    for i in 0..l.words.len() {
+        if PLACES.any({ p => l.disk.text("/one", p).contains(l.words[i].text) }) { l.words[i].over = true }
+    }
+}
+/// Until nothing is on its way, looking at the disk after each call: a file can be saved and then deleted.
+priv fn Life.settle(mut l: Life) {
+    for _ in 0..400 {
+        l.disk.work()
+        l.note()
+        let still = l.disk.said.is_empty()
+        l.say(.Heard([]))
+        if still && l.disk.asked.is_empty() { return }
+    }
+}
+test "whatever moves while files are saved, no text is lost, doubled or put into another file" {
+    verify.property(seed: 4242, trials: 2500) { mut t =>
+        let world = model.project.samples.ProjectWorld.new("/one", [
+            ("a.txt", .Text("#0\n")), ("in/a.txt", .Text("#1\n")), ("in/b.txt", .Text("#2\n")), ("out", .Folder)
+        ])
+        let l = Life { s: State {}, disk: SlowDisk { folders: [("/one", move world)] } }
+        l.say(.Start)
+        l.say(.OpenFolder("/one"))
+        l.settle()
+        for path in ["a.txt", "in/a.txt", "in/b.txt"] { l.say(.Show(path.clone())) }
+        l.settle()
+        let typed: Vec<(str, str)> = []
+        let log: Vec<str> = []
+        let loose: Vec<str> = []
+        for _ in 0..t.pick(50) + 5 {
+            let path = PLACES[t.pick(PLACES.len())].clone()
+            let other = PLACES[t.pick(PLACES.len())].clone()
+            let folder = FOLDERS[t.pick(2)].clone()
+            let what = match t.pick(20) {
+                0 | 1 | 2 | 3 => {
+                    if l.s.project.at(path) is .Some(i) && l.s.project.files[i].body is .Code
+                        && !l.s.project.files[i].text.options.read_only {
+                        let sign = l.s.project.files[i].text.buffer.saved()
+                        let from = sign.find("#") ?? 0
+                        l.made += 1
+                        let word = "<${l.made}>"
+                        l.say(.Edit(path.clone(), .Text(word.clone())))
+                        l.words.push(Words { root: "/one", path: path.clone(), text: word.clone() })
+                        typed.push((word, sign[from..from + 2].clone()))
+                    }
+                    "type $path"
+                }
+                4 | 5 => { l.say(.SaveAnew(path.clone())); "save $path" }
+                6 | 7 | 8 => { l.say(.Rename { from: path.clone(), to: other.clone() }); "rename $path to $other" }
+                9 | 10 => {
+                    let to = if folder == "in" { "out" } else { "in" }
+                    l.say(.Rename { from: folder.clone(), to })
+                    "rename $folder"
+                }
+                11 => { l.say(.On(.Delete, path.clone())); "delete $path" }
+                12 => { l.say(.On(.Delete, folder.clone())); "delete $folder" }
+                13 | 14 => { l.say(.Do(.TakeBack)); "take back" }
+                15 => {
+                    // A question has one answer, which may still wait.
+                    let answered = l.s.project.after.any({ m => m is .Answer(_) })
+                    if !answered && l.s.leaving is .Some(w) && !w.saving {
+                        // Those that are given up are the ones whose tabs go.
+                        if w.what is .Trash { path: top, .. } {
+                            for f in l.s.project.files {
+                                if !model.project.is_in(f.path, top) && !w.asked.contains(f.path) { continue }
+                                let text = f.text.buffer.to_str()
+                                for one in mut l.words { if text.contains(one.text) { one.over = true } }
+                            }
+                        }
+                        l.say(.Answer(.Drop))
+                    }
+                    "answer"
+                }
+                16 => { l.say(.Show(path.clone())); "show $path" }
+                17 => {
+                    let text = l.disk.text("/one", path)
+                    for n in 0..3 { if text.contains("#$n") { loose.push("#$n") } }
+                    l.disk.folders[0].1.carry(path, other)
+                    "another program moves $path to $other"
+                }
+                18 => { l.settle(); "calm" }
+                _ => { l.disk.work(); l.note(); "work" }
+            }
+            l.note()
+            log.push(move what)
+            if t.bool() {
+                l.disk.work()
+                l.note()
+            }
+            if t.bool() { l.say(.Heard([])); log.push("hear") }
+            let wrong = l.stray(typed, loose)
+            if !wrong.is_empty() {
+                t.show("steps", std.text.join(log, ", "))
+                t.show("wrong", wrong)
+                return false
+            }
+        }
+        l.settle()
+        let wrong = l.stray(typed, loose)
+        if l.s.project.doing is .Some(_) || !l.s.project.after.is_empty() { wrong = "something still waits" }
+        for f in l.s.project.files {
+            // A tab whose file is there shows that file.
+            if f.body is .Code && f.disk is .Same && !f.is_changed()
+                && f.text.buffer.saved() != l.disk.text("/one", f.path) { wrong = "${f.path} isn't what its tab shows" }
+        }
+        t.show("steps", std.text.join(log, ", "))
+        t.show("wrong", wrong)
+        wrong.is_empty()
+    }
+}

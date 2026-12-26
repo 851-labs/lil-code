@@ -36,7 +36,9 @@ fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let (w, h) = (v.vw, v.vh)
     if s.wide != w { v.tell(.Size(w)) }
     if s.wants is .Some(id) && v.place_of(id) is .Some(_) { v.tell(.Take) }
-    s.strokes.bind(mut v, s.map, []) { m => .Key(m) }
+    s.strokes.bind(mut v, s.map, s.places()) { m => .Key(m) }
+    let front = s.has_project() && v.is_focused(s.project.explorer.tree.focus_id())
+    if front != s.project.explorer.front { v.tell(.Front(front)) }
     let root = v.scope_id().child("code")
     v.row("code", ui.Box { h: .Fill }) { mut v =>
         if s.has_project() { s.draw_project(s.project, p, mut v) } else { s.draw_chooser(w, h, p, mut v) }
@@ -150,12 +152,6 @@ fn Project.steps(pr: Project) -> Vec<kit.bars.Step> {
         out.push(kit.bars.Step { id: path.clone(), title: part.clone(), symbol })
     }
     out
-}
-fn Project.path_menu(pr: Project, path: str) -> ui.Menu<Msg> {
-    let m = ui.Menu.new<Msg>()
-    m.item("Copy Path", .Copy("${pr.root}/$path"))
-    m.item("Copy Relative Path", .Copy(path.clone()))
-    m
 }
 fn Project.tab_menu(pr: Project, path: str) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()

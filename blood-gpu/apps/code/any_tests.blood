@@ -142,7 +142,7 @@ priv fn life() -> Life {
     l.calm()
     l
 }
-priv fn Life.say(mut l: Life, move msg: Msg) {
+fn Life.say(mut l: Life, move msg: Msg) {
     if l.ended { return }
     let held = std.sync.Mutex.new(std.mem.replace(mut l.disk, SlowDisk { folders: [] }))
     provide { SlowMock(held) } {

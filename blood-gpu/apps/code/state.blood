@@ -17,7 +17,13 @@ pub enum Msg {
     /// The panel for a folder has closed.
     Picked
     OpenFolder(str), Forget(str)
-    Tree(kit.tree.Msg), Grip(kit.panes.DividerMsg)
+    Tree(kit.tree.Msg)
+    /// The explorer got the keyboard, or lost it.
+    Front(bool)
+    /// A command for this file or folder. "" is the project.
+    On(Act, str)
+    Rename { from: str, to: str }, Make { path: str, what: model.project.New }
+    Grip(kit.panes.DividerMsg)
     Strip(kit.strip.TabMsg), Carry(kit.reorder.CarryMsg), Nowhere
     Path(kit.bars.BarMsg), Reveal(str)
     Quick(kit.PaletteMsg), Show(str), Keep(str), Close(str), CloseOthers(str), Copy(str)
@@ -91,6 +97,11 @@ struct Project {
     visited: Vec<str> = []
     /// The tabs that were closed and where they were, the last one last.
     closed: Vec<(str, u64)> = []
+    /// What is being done to a file or folder, and what waits until it is.
+    doing: Option<Doing> = .None
+    after: Vec<Msg> = []
+    /// What the explorer did, the last one last.
+    done: Vec<Done> = []
 }
 
 const WIDE: f32 = 1240.0

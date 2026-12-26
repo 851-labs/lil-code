@@ -168,6 +168,16 @@ fn File.saved(mut f: File, root: str, stamp: model.project.Stamp) needs { model.
     if s.again { f.save(root) }
 }
 
+/// It has another path now. The text, its edits and the carets stay.
+fn File.follow(mut f: File, from: str, to: str) needs { model.project.Service } {
+    let .Some(path) = model.project.moved(f.path, from, to) else { return }
+    f.name = model.project.name_of(path)
+    f.path = move path
+    if f.body is .Code { f.text.renamed(f.name, text.Language.of_file(f.path).name()) }
+    // An answer about the old path says nothing, and another ending can make something else of it.
+    if f.asked is .Some(_) || !(f.body is .Code) { f.ask() }
+}
+
 /// The name on its tab: with its folder if another open file has the same name, and with the whole path to it if that
 /// isn't enough.
 fn tab_title(files: Vec<File>, at: u64) -> str {

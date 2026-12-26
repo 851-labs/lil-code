@@ -2,12 +2,14 @@
 namespace code
 
 struct Explorer {
-    tree: kit.tree.State = kit.tree.State.new("Files", kit.tree.Options { many: false, edits: false, drags: false })
+    tree: kit.tree.State = kit.tree.State.new("Files", kit.tree.Options { many: false, paths: true, drags: false })
     /// The folders whose entries are known, so that they can be read again.
     listed: Vec<str> = []
     waiting: Vec<core.Ticket> = []
     /// The path to choose once the folders around it are there.
     seeks: str = ""
+    /// It has the keyboard, so the keys for files count.
+    front: bool = false
 }
 
 fn Explorer.list(mut e: Explorer, folder: str) needs { model.project.Service } {
@@ -66,4 +68,24 @@ fn Explorer.reveal(mut e: Explorer, path: str, now: u64) needs { model.project.S
     if e.tree.name_of(path) is .None { return }
     e.seeks = ""
     if e.tree.chosen() != [path.clone()] { let _ = e.tree.choose(path, now) }
+}
+/// Something has another path now, and everything in it.
+fn Explorer.follow(mut e: Explorer, from: str, to: str) needs { model.project.Service } {
+    e.tree.rename(from, model.project.name_of(to)) { path => model.project.moved(path, from, to) ?? path.clone() }
+    for folder in mut e.listed { folder = model.project.moved(folder, from, to) ?? folder.clone() }
+    e.seeks = model.project.moved(e.seeks, from, to) ?? e.seeks.clone()
+    // Somebody opened a folder in it meanwhile, and the answer will be about the old path.
+    if e.waiting.is_empty() { return }
+    for folder in e.listed.clone() { if model.project.is_in(folder, to) { e.list(folder) } }
+}
+/// It is gone, and the next row is chosen.
+fn Explorer.drop(mut e: Explorer, path: str) {
+    e.listed.retain({ f => !model.project.is_in(f, path) })
+    if model.project.is_in(e.seeks, path) { e.seeks = "" }
+    e.tree.remove([path.clone()])
+}
+/// The folder has something that the tree doesn't know yet: chooses it once it is there.
+fn Explorer.welcome(mut e: Explorer, path: str, top: str, now: u64) needs { model.project.Service } {
+    e.list(model.project.folder_of(top))
+    e.reveal(path, now)
 }

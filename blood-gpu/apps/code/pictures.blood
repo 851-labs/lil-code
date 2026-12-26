@@ -1,9 +1,12 @@
 /// `--pictures`: the window as it looks with a small project, compared with the approved pictures. See `replay.album`.
 namespace code
 
-@derive(Copy, Eq, std.Variants) enum Pose { Chooser, Project, Conflict, Search }
+@derive(Copy, Eq, std.Variants) enum Pose { Chooser, Project, Conflict, Search, Rename, WrongName }
 fn Pose.name(p: Pose) -> view str {
-    match p { .Chooser => "chooser", .Project => "project", .Conflict => "conflict", .Search => "quick-search" }
+    match p {
+        .Chooser => "chooser", .Project => "project", .Conflict => "conflict", .Search => "quick-search"
+        .Rename => "rename", .WrongName => "wrong-name"
+    }
 }
 fn pose_called(name: str) -> Option<Pose> {
     for p in Pose.values() { if p.name() == name { return .Some(p) } }
@@ -31,13 +34,23 @@ fn State.next_picture(
     s.look = look
     let steps: Vec<Msg> = match pose {
         .Chooser => []
-        .Project | .Conflict | .Search => [
+        .Project | .Conflict | .Search | .Rename | .WrongName => [
             .OpenFolder(SAMPLE.clone()), .Show("README.md"), .Show("src/main.rs"), .Show("src/shade/mod.rs")
             .Show("src/lamp/mod.rs"), .Tree(.Rows(.Beside))
         ]
     }
     for m in move steps { ui.dispatch_with(mut w, mut s, move m, framed, on) }
     if pose is .Search { ui.dispatch_with(mut w, mut s, .Do(.Search), framed, on) }
+    if pose is .Rename | .WrongName {
+        ui.dispatch_with(mut w, mut s, .On(.Rename, "src/main.rs"), framed, on)
+        if pose is .WrongName {
+            // As a paste of a name that the row above has.
+            let all = ui.FieldSelection { anchor: 0, caret: "main.rs".len() }
+            let change = ui.FieldChange { operation: .Paste, selection: all, text: "lamp" }
+            ui.dispatch_with(mut w, mut s, .Tree(.Name(.Edit(move change))), framed, on)
+            ui.dispatch_with(mut w, mut s, .Tree(.Name(.Enter)), framed, on)
+        }
+    }
     if pose is .Conflict {
         ui.dispatch_with(mut w, mut s, .Edit("src/lamp/mod.rs", .Text("// ")), framed, on)
         if s.project.at("src/lamp/mod.rs") is .Some(i) {

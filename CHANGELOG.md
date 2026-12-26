@@ -54,6 +54,7 @@
 - Use shortcuts on non-Latin keyboards, your own text key bindings, Emoji & Symbols and Globe keys in the Metal prototype.
 - Find commands by a few of their letters, with the ones you ran lately first, in the Metal prototype.
 - Show two sets of icons in Miso UI: calm ones for trees, in gray and in color, and over 300 colorful ones for files and folders.
+- Make, rename and delete files and folders in the explorer of Miso Code, with a right click or the keyboard, and undo it with Command-Z. Deleted ones go to the Trash.
 
 ## 0.2.0 · 2026-12-24
 

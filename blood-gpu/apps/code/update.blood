@@ -10,7 +10,10 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         for heard in move news { s.hear(move heard, mut cmds) }
     }
     let locked = s.is_moving()
-    for f in mut s.project.files { f.text.options.read_only = locked }
+    for i in 0..s.project.files.len() {
+        let closes = s.closes(s.project.files[i].path)
+        s.project.files[i].text.options.read_only = locked || closes
+    }
     s.project.explorer.tree.mark_current(s.project.shown)
     // What it has is of another folder.
     if s.quick.root != s.project.root { s.quick.close(mut cmds) }
@@ -18,7 +21,11 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
     move cmds
 }
 
-priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+    if s.project.doing is .Some(_) && msg.waits() {
+        s.project.after.push(move msg)
+        return
+    }
     match move msg {
         .Start => {
             let _ = model.project.Service.recents()
@@ -32,15 +39,15 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs 
         .Heard(all) => for heard in move all { s.hear(move heard, mut cmds) }
         .Do(act) => s.act(act, mut cmds)
         .Key(m) => {
-            let run = s.strokes.on(m, s.map, [], mut cmds) { move m => .Key(m) }
+            let run = s.strokes.on(m, s.map, s.places(), mut cmds) { move m => .Key(m) }
             if run is .Some(r) {
                 if r.command == TAB_BY_NUMBER { s.go_to_tab(r.nth, mut cmds) }
-                if act_called(r.command) is .Some(act) { s.act(act, mut cmds) }
+                if act_called(r.command) is .Some(act) { s.handle(.Do(act), mut cmds) }
             }
         }
         .Quick(m) => match move s.quick.on(move m, mut cmds) {
             .Some(.File(path)) => s.show(path, true, mut cmds)
-            .Some(.Command(act)) => s.act(act, mut cmds)
+            .Some(.Command(act)) => s.handle(.Do(act), mut cmds)
             .None => {}
         }
         .Take => if std.mem.replace(mut s.wants, .None) is .Some(id) { cmds.focus(id) }
@@ -55,7 +62,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs 
         }
         .Picked => {
             let paths = cmds.paths().to_vec()
-            if !paths.is_empty() { s.leave(.Open(paths[0].clone()), mut cmds) }
+            if !paths.is_empty() { s.handle(.OpenFolder(paths[0].clone()), mut cmds) }
         }
         .OpenFolder(root) => s.leave(.Open(move root), mut cmds)
         .Forget(root) => {
@@ -96,10 +103,27 @@ priv fn State.in_project(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) ne
             match move out {
                 .Some(.Opened { id, keep }) => s.show(id, keep, mut cmds)
                 .Some(.Load(folder)) => s.project.explorer.list(folder)
-                .Some(.Menu(id)) => if id is .Some(path) { cmds.context_menu(s.project.path_menu(path)) }
+                .Some(.Menu(id)) => {
+                    // The keys go on from the row that the menu is about.
+                    s.wants = .Some(s.project.explorer.tree.focus_id())
+                    cmds.context_menu(s.row_menu(id ?? ""))
+                }
+                .Some(.Renamed { id, name }) => {
+                    let to = model.project.join(model.project.folder_of(id), name)
+                    s.handle(.Rename { from: move id, to }, mut cmds)
+                }
+                .Some(.Made { parent, name, folder }) => s.handle(
+                    .Make { path: model.project.join(parent ?? "", name), what: if folder { .Folder } else { .File } }
+                    mut cmds
+                )
+                .Some(.Remove) => s.handle(.Do(.Delete), mut cmds)
                 _ => {}
             }
         }
+        .Front(on) => s.project.explorer.front = on
+        .On(act, path) => s.act_on(act, path, mut cmds)
+        .Rename { from, to } => s.rename(from, to, mut cmds)
+        .Make { path, what } => s.make(path, what)
         .Strip(m) => match move s.project.strip.on(mut s.project.carry, move m, mut cmds) {
             .Some(.Select(id)) => {
                 // A second click keeps the file, as on its row.
@@ -109,7 +133,7 @@ priv fn State.in_project(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) ne
                 s.pressed = .Some((id.clone(), now))
                 s.show(id, false, mut cmds)
             }
-            .Some(.Close(id)) => s.leave(.Tab(move id), mut cmds)
+            .Some(.Close(id)) => s.handle(.Close(move id), mut cmds)
             .Some(.Menu(id)) => cmds.context_menu(s.project.tab_menu(id))
             .Some(.Place { id, to }) => if s.project.at(id) is .Some(i) {
                 s.project.files[i].preview = false
@@ -191,6 +215,10 @@ fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs { model.proje
         }
         .NextTab => s.step_tab(true, mut cmds)
         .PreviousTab => s.step_tab(false, mut cmds)
+        .TakeBack => s.take_back(mut cmds)
+        .NewFile | .NewFolder | .Rename | .Delete | .CopyPath | .CopyRelativePath | .Reveal => {
+            s.act_on(act, s.target(), mut cmds)
+        }
     }
 }
 /// Opens the palette. The same keys again close it.
@@ -207,7 +235,7 @@ priv fn State.look_up(mut s: State, what: Scope, mut cmds: ui.Cmds<Msg>) needs {
     for path in s.project.visited { if !open.contains(path) { recent.push(path.clone()) } }
     s.quick.open(what, s.project.root, move recent, s.offers(), mut cmds)
 }
-priv fn State.toggle_side(mut s: State, mut cmds: ui.Cmds<Msg>) {
+fn State.toggle_side(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.side = !s.side
     s.slide.go(kit.panes.Widths { right: s.side_target() }, cmds.now())
     if !s.side && s.shown() is .Some(f) && f.body is .Code { s.wants = .Some(code_id(f.path)) }
@@ -358,9 +386,21 @@ priv fn State.hear(mut s: State, move heard: model.project.Heard, mut cmds: ui.C
     let now = cmds.now()
     let .Some(t) = ticket else {
         if event is .Changed { folders, files } {
+            if s.project.doing is .Some(d) {
+                // It may be about a path that is an old one in a moment.
+                let d = d.clone()
+                for f in folders { d.folders.push(f.clone()) }
+                for f in files { d.files.push(f.clone()) }
+                s.project.doing = .Some(move d)
+                return
+            }
             for folder in folders { if s.project.explorer.listed.contains(folder) { s.project.explorer.list(folder) } }
             for f in mut s.project.files { if files.contains(f.path) { f.ask() } }
         }
+        return
+    }
+    if s.project.doing is .Some(d) && d.ticket == t {
+        s.finish(move event, mut cmds)
         return
     }
     if s.quick.asked == .Some(t) {
