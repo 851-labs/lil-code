@@ -1093,7 +1093,8 @@ static void on_a11y_action(void *ctx, uint32_t action, uint64_t node_id) {
     };
     inbox_push(s, ev);
     if (step) {
-        int32_t key = action == UI_A11Y_ACT_MORE ? NSRightArrowFunctionKey : NSLeftArrowFunctionKey;
+        // Up is always more. Right makes a pane at the trailing edge narrower.
+        int32_t key = action == UI_A11Y_ACT_MORE ? NSUpArrowFunctionKey : NSDownArrowFunctionKey;
         inbox_push(s, (HostEvent){ .kind = 7u, .a = key, .t_ns = shell_now_ns(s) });
     }
     if (!s->headless) post_wakeup_event();

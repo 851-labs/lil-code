@@ -229,6 +229,20 @@ test "a compact window shows the contents, or the sidebar in their place" {
     d.wait(20)
     assert d.scene.focused() == list_keys()
 }
+test "more is wider for the pane on either side" {
+    let d = Desk.make("transcript")
+    let was = d.s.widths()
+    let window = ui.key("window")
+    // As VoiceOver steps them: the focus, then the key.
+    d.send(.Focus { id: window.child("side edge").child("at").child("grip") })
+    d.press(.Up)
+    assert d.s.widths() == PaneWidths { left: was.left + 10.0, right: was.right }
+    d.send(.Focus { id: window.child("info edge").child("at").child("grip") })
+    d.press(.Up)
+    d.press(.Up)
+    d.press(.Down)
+    assert d.s.widths() == PaneWidths { left: was.left + 10.0, right: was.right + 10.0 }
+}
 test "the stress test starts over with the streams it has" {
     let d = Desk.make("transcript-stress")
     d.click("5")

@@ -51,6 +51,8 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         })
         v.on_key(.Left, ui.Mods {}, .To(w - 10.0, area.w))
         v.on_key(.Right, ui.Mods {}, .To(w + 10.0, area.w))
+        v.on_key(.Up, ui.Mods {}, .To(w + 10.0, area.w))
+        v.on_key(.Down, ui.Mods {}, .To(w - 10.0, area.w))
     }
 }
 

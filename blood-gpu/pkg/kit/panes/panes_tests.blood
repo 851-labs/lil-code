@@ -1,6 +1,6 @@
 namespace kit.panes
 
-struct Page { view: SourceView, grip: Divider = Divider {}, wide: f32 = 255.0 }
+struct Page { view: SourceView, grip: Divider = Divider {}, wide: f32 = 255.0, edge: Edge = .Leading }
 enum Msg { Text(SourceMsg), Grip(DividerMsg) }
 
 const W: f32 = 400.0
@@ -15,7 +15,7 @@ impl ui.App<Msg> for Page {
             }
             v.row("panes", ui.Box { h: .Fixed(H), pad: ui.Insets { left: m.wide - 4.0 } }) { mut v =>
                 divider(
-                    mut v, "grip", m.grip, Span { edge: .Leading, w: m.wide, min: 210.0, max: 344.0 }, p,
+                    mut v, "grip", m.grip, Span { edge: m.edge, w: m.wide, min: 210.0, max: 344.0 }, p,
                     |m: DividerMsg| -> Msg { .Grip(m) }
                 )
             }
@@ -123,6 +123,21 @@ test "the divider follows the hand, stops at its limits, and a double-click rese
     d.click_at(210.0, 150.0)
     d.click_at(210.0, 150.0)
     assert d.page.wide == 255.0
+}
+
+test "Up widens the pane of a divider and Down narrows it, on either side" {
+    for (edge, right) in [(Edge.Leading, 265.0f32), (Edge.Trailing, 245.0)] {
+        let d = desk(Source.patch("x"))
+        d.page.edge = edge
+        d.click_at(255.0, 150.0)
+        d.send(.Key { key: .Right })
+        assert d.page.wide == right
+        d.send(.Key { key: .Up })
+        d.send(.Key { key: .Up })
+        assert d.page.wide == right + 20.0
+        d.send(.Key { key: .Down })
+        assert d.page.wide == right + 10.0
+    }
 }
 
 test "both panes share one timeline, and turning around starts from what shows" {

@@ -78,6 +78,9 @@ pub fn divider<Msg>(
                 match key {
                     .Left => .Send(send(.Set(std.num.clamp(w - dir * STEP, min, max))))
                     .Right => .Send(send(.Set(std.num.clamp(w + dir * STEP, min, max))))
+                    // VoiceOver's more and less, whichever side the pane is on.
+                    .Up => .Send(send(.Set(std.num.clamp(w + STEP, min, max))))
+                    .Down => .Send(send(.Set(std.num.clamp(w - STEP, min, max))))
                     .Home => .Send(send(.Set(min)))
                     .End => .Send(send(.Set(max)))
                     .Enter | .Space => .Send(send(.Reset))

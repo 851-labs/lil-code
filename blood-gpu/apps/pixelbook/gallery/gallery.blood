@@ -92,6 +92,8 @@ priv fn divider(key: str, name: str, pane: Pane, x: f32, width: f32, h: f32, p: 
         })
         v.on_key(.Left, ui.Mods {}, .Nudge(pane, -10.0 * dir))
         v.on_key(.Right, ui.Mods {}, .Nudge(pane, 10.0 * dir))
+        v.on_key(.Up, ui.Mods {}, .Nudge(pane, 10.0))
+        v.on_key(.Down, ui.Mods {}, .Nudge(pane, -10.0))
     }
 }
 
