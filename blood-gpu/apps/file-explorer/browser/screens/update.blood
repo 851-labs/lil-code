@@ -258,7 +258,7 @@ fn State.on_list(mut s: State, move m: kit.table.Msg, mut cmds: ui.Cmds<Msg>) ->
     let (listing, deep, lines): (
         view Option<file_explorer.browser.Listing>, view Vec<Deep>, view Vec<Line>
     ) = (s.listing, s.deep, s.lines)
-    let out = s.list.on(move m, mut cmds, { r, c => cell_words(line_item(listing, deep, lines, r), clock, c) })
+    let out = s.list.on(move m, mut cmds, { r, c => line_words(listing, deep, lines, clock, r, c) })
     if move out is .Some(o) { s.heed(move o, mut cmds) } else { [] }
 }
 fn State.on_grid(mut s: State, move m: kit.grid.Msg, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
@@ -383,6 +383,7 @@ pub fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
         file_explorer.outside.Clipboard, file_explorer.views.Service
     } {
     let asks = s.perform(command, mut cmds)
+    s.prune()
     s.settle_view(cmds.now())
     s.follow_choice()
     asks

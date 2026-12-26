@@ -161,6 +161,10 @@ priv fn State.draw_row<M>(
     let edits = false
     let cells = s.o.picks is .Cells
     let name = if places.is_empty() { "" } else { text(r.row, places[0].at) }
+    if s.is_head(r.row) {
+        draw_heading(mut v, p, r, name)
+        return false
+    }
     r.say(mut v, name, 0u8, s.value(r.row, f.block, places, text))
     if s.o.stripes && r.row % 2 == 1 {
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, r.w, r.h), fill: p.fill_weak })

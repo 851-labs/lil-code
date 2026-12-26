@@ -75,3 +75,29 @@ test "open folders follow a new name and an order, and close when they go or the
     assert listed(d).len() == 5
 }
 priv fn mine_of(d: kit.testing.Desk<Page, Told>) -> view State { d.page.disks[0].blocks[1] }
+test "a grouped list has headings that are no files, and no folder opens in it" {
+    let d = opened(.List)
+    let all = listed(d)
+    fold(mut d, "$DOCS/Recipes", .Right)
+    run(mut d, 1, "group-kind")
+    d.frames(4)
+    let s: view State = mine_of(d)
+    assert s.deep.is_empty() && s.count() == all.len() && s.all().len() == all.len()
+    assert s.count_lines() > all.len() && d.shows("Folders") && s.at(0) is .None
+    run(mut d, 1, "select-all")
+    key(mut d, .Char { ch: 'a' }, ui.Mods { cmd: true })
+    assert mine_of(d).count_chosen() == all.len() && mine_of(d).chosen().len() == all.len()
+    run(mut d, 1, "group-none")
+    d.frames(4)
+    assert mine_of(d).count_lines() == all.len() && !d.shows("Folders")
+}
+test "the Trash has a bar with a button that asks before it empties" {
+    let d = opened(.List)
+    assert !d.shows("Empty Trash")
+    choose(mut d, 0, "$DOCS")
+    run(mut d, 0, "trash")
+    d.say(Told { at: 0, msg: .Go(.Trash) })
+    d.frames(6)
+    d.click("Empty Trash")
+    assert d.scene.menus.dialogs.len() == 1 && mine_of(d).count() > 0
+}

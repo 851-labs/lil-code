@@ -305,7 +305,7 @@ fn State.item(s: State, path: str) -> Option<file_explorer.browser.Item> {
 /// All that are shown, in the column with the keyboard if there are several.
 fn State.all(s: State) -> Vec<str> {
     if s.look is .Columns { for d in s.deep { if d.path == s.columns.active() { return paths_of(d.listing) } } }
-    if s.look is .List { return [path.clone() for path in s.list.ids()] }
+    if s.look is .List { return [path.clone() for path in s.list.ids() if path.starts_with("/")] }
     if s.listing is .Some(l) { paths_of(l) } else { [] }
 }
 /// How many files are shown, in the column with the keyboard if there are several.
@@ -313,6 +313,6 @@ fn State.count(s: State) -> u64 {
     if s.look is .Columns {
         for d in s.deep { if d.path == s.columns.active() { return d.listing.rows.order.len() } }
     }
-    if s.look is .List { return s.count_lines() }
+    if s.look is .List { return s.count_files() }
     if s.listing is .Some(l) { l.rows.order.len() } else { 0 }
 }

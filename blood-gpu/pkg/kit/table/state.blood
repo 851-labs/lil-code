@@ -44,6 +44,8 @@ pub struct State {
     priv edit: Option<Edit> = .None
     /// Which rows something can be dropped on, in their order.
     priv targets: Vec<bool> = []
+    /// The rows that are headings, from the top.
+    priv heads: Vec<u64> = []
     /// See `set_branches`.
     priv branches: Vec<Branch> = []
     /// What was dragged from here last.
@@ -158,6 +160,7 @@ pub fn State.show(mut s: State, move ids: Vec<str>) {
         s.corner = .None
         s.targets = []
         s.branches = []
+        s.heads = []
         s.aim = .None
     }
     s.rows.lay(.Same { h: s.o.row, count: s.ids.len() }, { i => places.lookup(old[i]) })
@@ -190,8 +193,8 @@ fn State.has(s: State, e: Edit, places: [Place]) -> bool {
 }
 /// The columns as they stand now, for the next time.
 pub fn State.columns(s: State) -> Vec<Column> { [s.columns.all[i].clone() for i in s.columns.order] }
-fn State.ids(s: State) -> [str] { s.ids.view_of() }
-pub fn State.chosen(s: State) -> Vec<str> { [s.ids[i].clone() for i in s.rows.picks.rows()] }
+pub fn State.ids(s: State) -> [str] { s.ids.view_of() }
+pub fn State.chosen(s: State) -> Vec<str> { [s.ids[i].clone() for i in s.rows_chosen()] }
 fn State.choose(mut s: State, id: str, now: u64) {
     let .Some(i) = s.ids.find_index({ one => one == id }) else { return }
     s.rows.picks.only(i)
@@ -208,9 +211,13 @@ pub fn State.choose_all(mut s: State, ids: Vec<str>, now: u64) {
     if !rows.is_empty() { s.rows.reveal(rows[0], now) }
 }
 /// Whether the row at this place is. It copies nothing.
-pub fn State.is_chosen(s: State, row: u64) -> bool { s.rows.picks.has(row) }
+pub fn State.is_chosen(s: State, row: u64) -> bool { s.rows.picks.has(row) && !s.is_head(row) }
 /// How many rows are chosen.
-pub fn State.count(s: State) -> u64 { s.rows.picks.count() }
+pub fn State.count(s: State) -> u64 {
+    let heads: u64 = 0
+    for row in s.heads { if s.rows.picks.has(row) { heads += 1 } }
+    s.rows.picks.count() - heads
+}
 /// The row and the column that the keyboard is in.
 fn State.cell(s: State) -> Option<(str, str)> {
     let row = s.rows.picks.at()?
@@ -219,7 +226,9 @@ fn State.cell(s: State) -> Option<(str, str)> {
 }
 pub fn State.focus_id(s: State) -> ui.Id { s.rows.focus_id() }
 
-fn State.about(s: State, row: u64) -> kit.list.Row { kit.list.Row { key: s.ids[row].hash() } }
+fn State.about(s: State, row: u64) -> kit.list.Row {
+    kit.list.Row { key: s.ids[row].hash(), picks: !s.is_head(row) }
+}
 /// What a column is called while it is dragged. Another table in the window has other names.
 fn State.carried(s: State, at: u64) -> str { "column ${s.name} ${s.columns.all[at].id}" }
 
@@ -347,12 +356,12 @@ fn State.on_rows<M>(
         .Press { .. } | .Beside | .Take(_) | .Menu { .. } | .Type(_) | .Paste(_) | .Sized { .. } | .Roll(_)
         | .Pull { .. } | .Release { .. } | .LetGo | .Creep { .. } => {}
     }
-    let ids: view Vec<str> = s.ids
+    let (ids, heads): (view Vec<str>, view Vec<u64>) = (s.ids, s.heads)
     let places = s.columns.places(s.w)
     let first: Option<u64> = if places.is_empty() { .None } else { .Some(places[0].at) }
-    let e = s.rows.on(move act, mut cmds, { i => kit.list.Row { key: ids[i].hash() } }) { i, letters =>
-        first is .Some(c) && kit.list.begins(text(i, c), letters)
-    }
+    let e = s.rows.on(
+        move act, mut cmds, { i => kit.list.Row { key: ids[i].hash(), picks: !heads.contains(i) } }
+    ) { i, letters => first is .Some(c) && kit.list.begins(text(i, c), letters) }
     match move e? {
         .Picked(_) => .Some(.Chose)
         .Clicked { late, .. } => if late { .Some(.Chose) } else { .None }

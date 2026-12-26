@@ -1,0 +1,14 @@
+/// Headings between the rows.
+namespace kit.table
+
+test "headings are never among what is chosen, however it was chosen" {
+    let s = State.new("Days", columns())
+    s.show(["today", "a", "b", "before", "c"])
+    s.set_heads([0, 3])
+    s.rows.picks.these([0, 1, 2, 3, 4])
+    assert s.chosen() == ["a", "b", "c"] && s.count() == 3 && !s.is_chosen(3) && s.is_chosen(4)
+    assert !s.about(0).picks && s.about(1).picks
+    // Other rows have to say again which are headings.
+    s.show(["a", "b"])
+    assert s.about(0).picks
+}

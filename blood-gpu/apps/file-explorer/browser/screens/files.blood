@@ -125,7 +125,7 @@ fn State.draw_files(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg
         return
     }
     s.list.draw(s.carry, p, mut v, size, { move m => .List(move m) }, { r, c =>
-        cell_words(s.line(r), s.clock, c)
+        line_words(s.listing, s.deep, s.lines, s.clock, r, c)
     }) { mut v, move c =>
         if c.column == NAME { return s.draw_name(mut v, c, p) }
         if c.chosen { false } else {
