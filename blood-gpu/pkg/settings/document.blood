@@ -252,13 +252,18 @@ priv fn line_rest(text: str, from: u64) -> (u64, bool) {
             continue
         }
         if r.now() != '/' { break }
-        let next = r.bytes[r.at + 1]
+        // The text was read before, so this is a whole comment.
+        let is_block = r.bytes[r.at + 1] == '*'
+        r.at += 2
         while r.at < r.bytes.len() && r.now() != '\n' {
+            if is_block && r.now() == '*' && r.bytes[r.at + 1] == '/' { break }
             r.at += 1
-            if next == '*' && r.bytes[r.at - 1] == '/' && r.bytes[r.at - 2] == '*' && r.at > end + 3 { break }
         }
-        // A comment that goes on in the next line belongs to what follows.
-        if next == '*' && r.bytes[r.at - 1] != '/' { return (end, end > from) }
+        if is_block {
+            // One that goes on in the next line belongs to what follows.
+            if r.now() == '\n' { return (end, end > from) }
+            r.at += 2
+        }
         end = r.at
     }
     (end, end > from)

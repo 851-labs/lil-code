@@ -34,6 +34,8 @@ test "an entry goes into any kind of file" {
     assert after("{\n    // Nothing yet\n}\n", "k", on) == "{\n    \"k\": true\n    // Nothing yet\n}\n"
     assert after("{\"a\": 1}", "k", on) == "{\"a\": 1, \"k\": true}"
     assert after("{\"a\": 1 // x\n}", "k", on) == "{\"a\": 1, // x\n    \"k\": true\n}"
+    assert after("{\"a\": 1, /*/ x */}", "k", on) == "{\"a\": 1, /*/ x */\n    \"k\": true,}"
+    assert after("{\"a\": 1 /* x/\n */}", "k", on) == "{\"a\": 1, \"k\": true /* x/\n */}"
     assert after("{\n\t\"a\": 1,\n}", "k", on) == "{\n\t\"a\": 1,\n\t\"k\": true,\n}"
     assert after("{\r\n  \"a\": 1\r\n}", "k", on) == "{\r\n  \"a\": 1,\n  \"k\": true\r\n}"
     assert after("{\"a\": 1, \"k\": 2}", "k", .None) == "{\"a\": 1 }"
@@ -63,4 +65,62 @@ test "values are read as they are written" {
         assert d.find("k") is .Some(m) && m.value == value
     }
     assert number_text(1.5) == "1.5" && number_text(-0.05) == "-0.05" && number_text(20.0) == "20"
+}
+
+priv fn any_blank(mut t: std.Tape) -> str {
+    let all = [
+        "", " ", "\n", "\r\n", "\n  ", "\t", "/* x */", " /* y\n */", " /*/ x */", " /* x/\n */", " /**/ ", "/***/", "// y\n"
+        " // }\r\n", " // */\n", "/* // */"
+    ]
+    all[t.pick(all.len())].clone()
+}
+/// Any file that can be read, with comments and blanks wherever they can be. One inside an entry goes with it, so an
+/// entry that `goes` has none.
+priv fn any_file(mut t: std.Tape, goes: str) -> str {
+    let out = "${any_blank(mut t)}{${any_blank(mut t)}"
+    let count = t.pick(5)
+    for i in 0..count {
+        let key = ["a", "b", "k", "é", "/*"][t.pick(5)]
+        let value = ["1", "true", "\"w,}\"", "\"//\"", "[1, {}]", "{\"k\": 1,}", "[\"x\",]", "null"][t.pick(8)]
+        let comma = if i + 1 < count || t.pick(3) == 0 { "," } else { "" }
+        let colon = if key == goes { ":" } else { "${any_blank(mut t)}:${any_blank(mut t)}" }
+        out.push("\"$key\"$colon$value${any_blank(mut t)}$comma${any_blank(mut t)}")
+    }
+    out.push("}${any_blank(mut t)}")
+    out
+}
+priv fn others(d: Document) -> Vec<(str, Value)> {
+    [(m.key.clone(), m.value.clone()) for m in d.members if m.key != "k"]
+}
+/// Everything in comments but the blanks, found without the reader under test.
+priv fn comments(text: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let rest = text[at..text.len()]
+        let end = if rest.starts_with("\"") {
+            1 + (rest[1..rest.len()].find("\"") ?? return out) + 1
+        } else if rest.starts_with("//") {
+            rest.find("\n") ?? rest.len()
+        } else if rest.starts_with("/*") {
+            2 + (rest[2..rest.len()].find("*/") ?? return out) + 2
+        } else { 1 }
+        if rest.starts_with("/") { out.push(rest[0..end]) }
+        at += end
+    }
+    out.replace(" ", "").replace("\r", "").replace("\n", "")
+}
+
+test "a change to any file changes that entry, and keeps every other one and every comment" {
+    verify.property(seed: 77, trials: 5000) { mut t =>
+        let to: Option<Value> = if t.pick(3) == 0 { .None } else { .Some(.On(true)) }
+        let text = any_file(mut t, if to is .None { "k" } else { "" })
+        t.show("text", text)
+        let before = read(text) ?? return false
+        let new = changed(text, [Change { key: "k", to: to.clone() }]) ?? return false
+        t.show("new", new)
+        let now = read(new) ?? return false
+        let has: Option<Value> = if now.find("k") is .Some(m) { .Some(m.value.clone()) } else { .None }
+        has == to && others(before) == others(now) && comments(new) == comments(text)
+    }
 }
