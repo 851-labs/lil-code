@@ -27,7 +27,9 @@ pub fn Steps.of(s: Steps, size: Size) -> f32 {
 pub fn Palette.height(p: Palette, s: Size) -> f32 { p.m.heights.of(s) }
 /// The type of a push button. Pop-up buttons and segments are 13 points in every size.
 fn Metrics.title_size(m: Metrics, s: Size) -> f32 {
-    match s { .Mini => m.type.body - 4.0, .Small => m.type.subheadline, _ => m.type.body }
+    match s {
+        .Mini => m.type.body - 4.0, .Small => m.type.subheadline, .Regular | .Large | .ExtraLarge => m.type.body
+    }
 }
 fn Metrics.title_font(m: Metrics, s: Size) -> ui.Font { ui.Font.sized(m.title_size(s), m.type.regular) }
 /// AppKit rounds the larger ones all the way.

@@ -36,7 +36,9 @@ pub struct Tool {
 priv fn Tool.text(t: Tool) -> view str from { t } {
     if !t.words.is_empty() || !t.symbol.is_none() { t.words } else { t.label }
 }
-priv fn Tool.acts(t: Tool) -> Acts { match t.kind { .Toggle => .Toggle, .Menu => .Menu, _ => .Button } }
+priv fn Tool.acts(t: Tool) -> Acts {
+    match t.kind { .Toggle => .Toggle, .Menu => .Menu, .Button | .Line | .Space => .Button }
+}
 /// Lines and spaces only divide the row.
 priv fn Tool.divides(t: Tool) -> bool { t.kind is .Line | .Space }
 
@@ -71,7 +73,7 @@ pub fn tool_row<Msg: std.Clone>(
         match t.kind {
             .Space => v.rect("space $i", ui.Box { w: .Fill, h: .Fixed(1.0) })
             .Line => line(mut v, i, p)
-            _ => {
+            .Button | .Toggle | .Menu => {
                 let own = item_key(t.id)
                 let f = Face {
                     name: t.label, help: "", symbol: t.symbol, words: t.text(), font, w: wants[i], h: TOOL_FACE
@@ -100,7 +102,9 @@ priv fn tool_width<Msg>(mut v: ui.View<Msg>, t: Tool, font: ui.Font) -> f32 {
     match t.kind {
         .Space => 0.0
         .Line => LINE_W
-        _ => if t.text().is_empty() { TOOL_ICON } else { face_width(mut v, t.symbol, t.text(), font, t.acts()) }
+        .Button | .Toggle | .Menu => {
+            if t.text().is_empty() { TOOL_ICON } else { face_width(mut v, t.symbol, t.text(), font, t.acts()) }
+        }
     }
 }
 

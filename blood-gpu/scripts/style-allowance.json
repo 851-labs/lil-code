@@ -24,15 +24,12 @@
     "cases": 27
   },
   "pkg/kit": {
-    "cases": 29
+    "cases": 1
   },
   "pkg/replay": {
     "cases": 1
   },
   "pkg/terminal": {
     "cases": 2
-  },
-  "pkg/text": {
-    "cases": 1
   }
 }

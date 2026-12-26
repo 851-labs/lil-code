@@ -16,7 +16,7 @@ fn Tone.wash(t: Tone, p: Palette) -> ui.Color {
 /// The color as words that can be read on its `wash`. The system's own colors are too light for that in light mode.
 fn Tone.words(t: Tone, p: Palette) -> ui.Color {
     if t is .Quiet { return p.secondary }
-    let share: f32 = match t { .Good | .Warning => 0.55, _ => 0.35 }
+    let share: f32 = match t { .Good | .Warning => 0.55, .Quiet | .Accent | .Alert => 0.35 }
     ui.Color.mix_srgb(t.color(p), p.ink(1.0), if p.dark { 0.35 } else { share })
 }
 /// White or black, whichever reads better on the opaque color `c`.

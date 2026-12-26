@@ -346,7 +346,7 @@ fn Blocks.head_of(b: Blocks, line: u64) -> Option<u64> {
                 i = b.shallow_before(i, x.depth) ?? return .None
             }
             .Joint => { i = b.shallow_before(i, x.depth) ?? return .Some(i) }
-            _ => {
+            .Nothing | .Code | .Keyword | .Round | .Square | .Curly | .Branch => {
                 // An argument on a line of its own stands for itself.
                 if !goes_on || y.depth >= x.depth || y.end == .Comma && y.starts > 0 { return .Some(i) }
                 i = before

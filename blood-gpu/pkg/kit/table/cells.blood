@@ -95,7 +95,7 @@ priv fn State.early(mut s: State, act: kit.list.Act) -> Early {
             _ => .Ends
         }
         .Press { .. } | .Take(_) | .Menu { .. } | .Beside => .Ends
-        _ => .Beside
+        .Sized { .. } | .Roll(_) | .Side(_) | .Pull { .. } | .Release { .. } | .LetGo | .Creep { .. } => .Beside
     }
 }
 priv fn State.put(mut s: State, operation: ui.FieldOperation, words: str) -> Early {
@@ -172,7 +172,8 @@ priv fn State.act<M>(
                 _ => {}
             }
         }
-        _ => return s.on_rows(move act, mut cmds, text)
+        .Menu { row: .None, .. } | .Beside | .Sized { .. } | .Roll(_) | .Side(_) | .Release { .. } | .LetGo
+        | .Creep { .. } => return s.on_rows(move act, mut cmds, text)
     }
     let before = s.corner
     let out = s.on_rows(move act, mut cmds, text)

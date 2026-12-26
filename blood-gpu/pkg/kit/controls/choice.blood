@@ -15,7 +15,7 @@ pub fn switch<Msg>(
     // The track, and how wide the thumb is.
     let (w, h, kw): (f32, f32, f32) = match s.size {
         .Mini => (36.0, 16.0, 20.5), .Small => (44.0, 20.0, 26.0), .Regular => (54.0, 24.0, 32.0)
-        _ => (64.0, 28.0, 38.0)
+        .Large | .ExtraLarge => (64.0, 28.0, 38.0)
     }
     let by = p.height(s.size) / MAC.metrics.heights.of(s.size)
     let (w, h, kw) = (w * by, h * by, kw * by)

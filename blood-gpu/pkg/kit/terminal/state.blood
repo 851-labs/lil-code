@@ -190,7 +190,9 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<O
         .Release => if s.hand.let_go() { s.hand.selection = .None }
         .Over(link) => s.hover = link
         .Mouse { kind, col, row, mods } => {
-            s.told = match kind { .Press(b) => .Some(b), .Release(_) => .None, _ => s.told }
+            s.told = match kind {
+                .Press(b) => .Some(b), .Release(_) => .None, .Move(_) | .WheelUp | .WheelDown => s.told
+            }
             s.told_cell = .Some((col, row))
             return sent(s.screen.mouse(kind, col, row, mods_of(mods)))
         }

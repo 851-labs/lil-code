@@ -320,7 +320,7 @@ priv fn State.fault(s: State, e: Edit) -> str {
 }
 /// The node that is edited may be gone.
 priv fn State.settle_edit(mut s: State) {
-    let gone = match s.edit { .Some(e) => match e.what { .Old(i) => !s.nodes.all[i].live, _ => false }, .None => false }
+    let gone = s.edit is .Some(e) && e.what is .Old(i) && !s.nodes.all[i].live
     if gone { s.edit = .None }
     if s.nodes.draft is .Some(i) && !s.nodes.all[i].live {
         s.nodes.draft = .None
@@ -506,7 +506,8 @@ priv fn State.early(mut s: State, act: kit.list.Act) -> Early {
             _ => .Took
         }
         .Press { .. } | .Take(_) | .Menu { .. } | .Beside => .Ends
-        _ => .Beside
+        .Paste(_) | .Sized { .. } | .Roll(_) | .Side(_) | .Pull { .. } | .Release { .. } | .LetGo
+        | .Creep { .. } => .Beside
     }
 }
 priv fn State.type_in(mut s: State, operation: ui.FieldOperation, words: str) -> Early {

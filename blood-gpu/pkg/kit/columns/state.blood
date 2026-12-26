@@ -447,7 +447,9 @@ priv fn State.on_rows<M>(
     if act is .Side(m) { s.slide.on(m, now) }
     if s.edit is .Some(e) && !e.name.seen {
         let typed: Option<kit.FieldEvent> = match act {
-            .Type(text) => .Some(e.name.typing(text)), .Key { key, .. } => e.name.early(key), _ => .None
+            .Type(text) => .Some(e.name.typing(text)), .Key { key, .. } => e.name.early(key)
+            .Press { .. } | .Beside | .Take(_) | .Menu { .. } | .Paste(_) => .None
+            .Sized { .. } | .Roll(_) | .Side(_) | .Pull { .. } | .Release { .. } | .LetGo | .Creep { .. } => .None
         }
         if move typed is .Some(event) { return s.on(.Field(move event), mut cmds, about) }
         if act is .Key { .. } { return .None }
@@ -465,7 +467,7 @@ priv fn State.on_rows<M>(
             s.slow = .None
             s.active = k
         }
-        _ => {}
+        .Paste(_) | .Sized { .. } | .Roll(_) | .Side(_) | .Pull { .. } | .Release { .. } | .LetGo | .Creep { .. } => {}
     }
     let edited: Option<str> = match s.edit { .Some(e) => .Some(e.id.clone()), .None => .None }
     // Out of the column for a moment, so that its ids can be read meanwhile.

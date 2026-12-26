@@ -44,7 +44,7 @@ priv fn paint_of(p: kit.Palette, style: terminal.Style) -> Paint {
     let ink = match style.ink {
         .Indexed(0) if style.ground != .Default => ui.Color.from_rgb(0x000000, 1.0)
         .Indexed(15) if style.ground != .Default => ui.Color.from_rgb(0xFFFFFF, 1.0)
-        _ => color_of(p, style.ink, p.label)
+        .Default | .Indexed(_) | .Rgb(_, _, _) => color_of(p, style.ink, p.label)
     }
     let ground: Option<ui.Color> = if style.ground == .Default { .None } else {
         .Some(color_of(p, style.ground, p.content))

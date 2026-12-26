@@ -258,7 +258,10 @@ priv fn State.paint_words(s: State, mut v: ui.View<Msg>, p: kit.Palette, down: f
                 let _ = v.paint_rect(ui.PaintRect { at, fill })
             }
         }
-        let words = match r.kind { .Note => note(f), .Break(k) => skipped(f.breaks[k.to_u64()]), _ => continue }
+        let words = match r.kind {
+            .Note => note(f), .Break(k) => skipped(f.breaks[k.to_u64()])
+            .Head | .Fold(_) | .Code { .. } | .Slot(_) | .Space => continue
+        }
         let line = p.line(.Subheadline)
         let _ = v.paint_text(words, ui.PaintText {
             at: ui.Rect.new(14.0, y + (h - line) / 2.0, s.frame.w - 28.0, line), color: p.secondary

@@ -67,7 +67,9 @@ priv const CAP_GAP: f32 = SPACE_XXS
 priv const CAP_PAD: f32 = 5.0
 
 priv fn KeyCaps.font(k: KeyCaps, p: Palette) -> ui.Font {
-    let text: Text = match k.size { .Mini | .Small => .Subheadline, .Regular => .Callout, _ => .Body }
+    let text: Text = match k.size {
+        .Mini | .Small => .Subheadline, .Regular => .Callout, .Large | .ExtraLarge => .Body
+    }
     p.centered(text, ui.FACE_MEDIUM)
 }
 /// A cap is as wide as it is tall, and wider for a name such as "Space".

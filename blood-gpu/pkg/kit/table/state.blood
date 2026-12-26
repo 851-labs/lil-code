@@ -338,7 +338,8 @@ fn State.on_rows<M>(
             s.slide.glide(s.slide.target() + if key is .Right { STEP } else { -STEP }, cmds.now())
             return .None
         }
-        _ => {}
+        .Press { .. } | .Beside | .Take(_) | .Menu { .. } | .Type(_) | .Paste(_) | .Sized { .. } | .Roll(_)
+        | .Pull { .. } | .Release { .. } | .LetGo | .Creep { .. } => {}
     }
     let ids: view Vec<str> = s.ids
     let places = s.columns.places(s.w)

@@ -144,7 +144,9 @@ pub fn segmented<Msg>(
             if press > 0.0 { plate(mut v, r, round, p.shade(SEGMENT_PRESSED).scale_alpha(press)) }
             // The line at a chosen or a pressed segment goes, except between two that are chosen.
             if i + 1 < n && !on && !is_in(chosen, i + 1) && !feels[i].press && !feels[i + 1].press {
-                let inset: f32 = match s.size { .Mini => 3.0, .Small => 4.0, .ExtraLarge => 8.0, _ => 5.0 }
+                let inset: f32 = match s.size {
+                    .Mini => 3.0, .Small => 4.0, .Regular | .Large => 5.0, .ExtraLarge => 8.0
+                }
                 plate(mut v, ui.Rect.new(r.right(), inset, 1.0, h - inset * 2.0), 0.5, p.shade(DIVIDER))
             }
             segment_title(mut v, items[i], r, segment_color(on && white_on, live[i], p), p.m)
@@ -175,7 +177,9 @@ pub fn segmented<Msg>(
 
 fn Segmented.round(s: Segmented, p: Palette) -> f32 {
     if s.corners is .Capsule || s.corners is .Automatic && s.size.is_round() { return p.pill(p.height(s.size)) }
-    match s.size { .Mini => p.m.radii.small, .Small => p.m.radii.field, _ => p.m.radii.control }
+    match s.size {
+        .Mini => p.m.radii.small, .Small => p.m.radii.field, .Regular | .Large | .ExtraLarge => p.m.radii.control
+    }
 }
 
 /// Neighbors that are both chosen share one plate with a line between them.

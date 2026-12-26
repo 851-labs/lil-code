@@ -220,8 +220,9 @@ pub fn Text.size(t: Text) -> f32 { (Type {}).size(t) }
 pub fn Text.line(t: Text) -> f32 { line_of(t.size()) }
 pub fn Text.face(t: Text) -> u8 {
     match t {
-        .Headline => ui.FACE_BOLD, .CaptionStrong => ui.FACE_MEDIUM, .Mono | .MonoSmall => ui.FACE_MONO,
-        _ => ui.FACE_REGULAR
+        .Headline => ui.FACE_BOLD, .CaptionStrong => ui.FACE_MEDIUM, .Mono | .MonoSmall => ui.FACE_MONO
+        .LargeTitle | .Title | .Title2 | .Title3 | .Large | .Body | .Callout | .Subheadline
+        | .Caption => ui.FACE_REGULAR
     }
 }
 pub fn Text.font(t: Text) -> ui.Font { ui.Font.sized(t.size(), t.face()) }

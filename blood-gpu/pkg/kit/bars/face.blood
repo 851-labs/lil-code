@@ -130,7 +130,7 @@ fn face<Msg: std.Clone>(
             if f.on { v.describe(ui.CHECKED | if f.enabled { 0u8 } else { ui.DISABLED }, "") }
         }
         .Menu => if f.enabled { v.opens_menu(.PullDown, move asks) }
-        _ => {}
+        .Button | .Nothing => {}
     }
     if f.enabled { v.walk_in(bar) }
     for (arrow, to) in [(ui.KeyIn.Up, f.above), (ui.KeyIn.Down, f.below)] {

@@ -367,7 +367,10 @@ priv fn mark_at(t: Tab, s: Spot, over: bool) -> Option<ui.Rect> {
 /// The title and the dot, on the tab itself: before anything lies on it.
 priv fn paint<Msg>(mut v: ui.View<Msg>, t: Tab, s: Spot, p: kit.Palette, over: bool) {
     if mark_at(t, s, over) is .Some(r) && !(t.mark is .Busy) {
-        kit.plate(mut v, r, r.w, match t.mark { .Attention => p.accent, .Failed => p.red, _ => p.secondary })
+        let fill = match t.mark {
+            .Attention => p.accent, .Failed => p.red, .None | .Unsaved | .Busy => p.secondary
+        }
+        kit.plate(mut v, r, r.w, fill)
     }
     if t.pinned { return }
     let x = PAD + if t.symbol.is_none() { 0.0 } else { ICON + 4.0 }

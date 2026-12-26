@@ -16,7 +16,7 @@ pub fn popup_width<Msg>(mut v: ui.View<Msg>, value: str, o: Popup, m: Metrics) -
     let lead = if !o.symbol.is_none() { o.symbol.width(m.type.body) + SYMBOL_GAP } else { 0.0 }
     std.f32.ceil(
         half_up(v.measure_text(value, m.font(.Body))) + lead + m.pads.of(o.size) * 2.0 + match o.size {
-            .Mini | .Small => 19.5, .Regular => 23.5, _ => 27.5
+            .Mini | .Small => 19.5, .Regular => 23.5, .Large | .ExtraLarge => 27.5
         }
     )
 }
@@ -78,7 +78,8 @@ fn Popup.marks<Msg>(o: Popup, mut v: ui.View<Msg>, w: f32, p: Palette) {
         symbol_at(mut v, "symbol", o.symbol, p.m.pads.of(o.size) + o.symbol.width(size) / 2.0, size, 0u8, ink)
     }
     let (edge, scale): (f32, f32) = match o.size {
-        .Mini | .Small => (11.5, 0.85), .Regular => (if o.pull_down { 13.5 } else { 14.0 }, 1.0), _ => (15.5, 1.3)
+        .Mini | .Small => (11.5, 0.85), .Regular => (if o.pull_down { 13.5 } else { 14.0 }, 1.0)
+        .Large | .ExtraLarge => (15.5, 1.3)
     }
     let at = ui.Rect.new(w - edge - 5.0, p.height(o.size) / 2.0 - 6.75, 10.0, 14.0)
     ornament(mut v, "chevrons", at, ui.Style {}) { mut v =>

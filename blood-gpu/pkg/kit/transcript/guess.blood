@@ -68,7 +68,7 @@ fn guess_answer(source: str) -> f32 {
                 y += 62.0
             }
             .Table => { y += 36.0 }
-            _ => { run = letters }
+            .Nothing | .Text | .Item | .Heading => { run = letters }
         }
         last = part
         apart = false

@@ -427,7 +427,7 @@ fn State.reply(s: State, move e: ui.InputEvent, seen: Vec<Seen>, down: f32, acro
             .None => {
                 let over: Option<Hover> = match under {
                     .Numbers(at) | .Code(at) => .Some(Hover { at, down })
-                    _ => .None
+                    .Nothing | .Head(_) => .None
                 }
                 if over == s.hover { .Pass } else { .Send(.Over(over)) }
             }

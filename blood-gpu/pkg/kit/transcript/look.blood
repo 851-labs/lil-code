@@ -23,6 +23,6 @@ fn gap_between(above: Shape, row: Shape) -> f32 {
     match row {
         .Actions => if above is .Prompt { 44.0 } else { 7.0 }
         .Prompt => 31.0
-        _ => if above is .Prompt { 44.0 } else { 15.0 }
+        .Reply | .Work | .Status | .Note | .Code | .Card => if above is .Prompt { 44.0 } else { 15.0 }
     }
 }

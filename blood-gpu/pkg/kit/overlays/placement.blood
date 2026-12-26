@@ -54,7 +54,8 @@ pub fn Placement.frame(
         return .Some(ui.Rect.new(x, lined_up(p.along, anchor.y, anchor.h, h, area.y, area.h), w, h))
     }
     let along: Along = match p.along {
-        .Leading if rtl => .Trailing, .Trailing if rtl => .Leading, _ => p.along
+        .Leading => if rtl { .Trailing } else { .Leading }, .Trailing => if rtl { .Leading } else { .Trailing }
+        .Center => .Center
     }
     let y = if on_near { anchor.y - gap - h } else { anchor.y + anchor.h + gap }
     .Some(ui.Rect.new(lined_up(along, anchor.x, anchor.w, w, area.x, area.w), y, w, h))
