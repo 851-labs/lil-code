@@ -93,6 +93,14 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            group: "Controls", id: "times", title: "Times", symbol: .Clock
+            note: "Type a time, or step it with the arrow keys."
+            words: "time picker clock hour minute"
+            draw: { l, w, p, mut v =>
+                v.scope("times", LiveMsg.Times) { mut v => times.draw(l.times, w, p, mut v) }
+            }
+        }
+        Section {
             group: "Display", id: "cards", title: "Cards and Boxes", symbol: .RectangleOnRectangle
             note: "Surfaces for what belongs together. Some are one large button."
             words: "card panel group box surface"
@@ -456,6 +464,7 @@ struct Live {
     find: find.State = find.State {}
     recorders: recorders.State = recorders.State {}
     dates: dates.State = dates.State {}
+    times: times.State = times.State {}
     cards: cards.State = cards.State {}
     badges: badges.State = badges.State {}
     caps: caps.State = caps.State {}
@@ -512,6 +521,7 @@ enum LiveMsg {
     Find(find.Msg)
     Recorders(recorders.Msg)
     Dates(dates.Msg)
+    Times(times.Msg)
     Cards(cards.Msg)
     Badges(badges.Msg)
     Caps(caps.Msg)
@@ -588,6 +598,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Find(m) => cmds.scope(LiveMsg.Find) { mut c => find.on(mut l.find, move m, mut c) }
         .Recorders(m) => cmds.scope(LiveMsg.Recorders) { mut c => recorders.on(mut l.recorders, move m, mut c) }
         .Dates(m) => cmds.scope(LiveMsg.Dates) { mut c => dates.on(mut l.dates, move m, mut c) }
+        .Times(m) => cmds.scope(LiveMsg.Times) { mut c => times.on(mut l.times, move m, mut c) }
         .Cards(m) => cmds.scope(LiveMsg.Cards) { mut c => cards.on(mut l.cards, move m, mut c) }
         .Badges(m) => cmds.scope(LiveMsg.Badges) { mut c => badges.on(mut l.badges, move m, mut c) }
         .Caps(m) => cmds.scope(LiveMsg.Caps) { mut c => caps.on(mut l.caps, move m, mut c) }

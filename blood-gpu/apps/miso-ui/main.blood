@@ -44,7 +44,11 @@ pub fn main() -> u8 {
         for f in kit.theme_faces() { let _ = sh.font(f.face, f.spec, f.weight) }
         s.look_set = s.look
         // Pictures have the same day and the same country everywhere.
-        if !unseen { s.live.dates.calendar = provide { kit.MacCalendar } { kit.mac_calendar() } }
+        if !unseen {
+            let calendar = provide { kit.MacCalendar } { kit.mac_calendar() }
+            s.live.times.calendar = calendar.clone()
+            s.live.dates.calendar = calendar
+        }
         let scene = ui.Scene.new<Msg>(size.w, size.h)
         ui.dispatch_with(mut scene, mut s, .Start, framed, on)
         if s.probe { ui.dispatch_with(mut scene, mut s, .Live(.Glass(.Step)), framed, on) }

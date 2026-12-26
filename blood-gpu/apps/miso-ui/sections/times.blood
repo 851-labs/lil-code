@@ -1,0 +1,37 @@
+/// A time of the day, as this Mac writes it and with 24 hours.
+namespace miso_ui.times
+
+pub enum Msg { From(kit.TimeMsg), To(kit.TimeMsg), Pinned }
+
+pub struct State {
+    /// How the Mac writes times. `main` asks for it.
+    calendar: kit.Calendar = kit.Calendar {}
+    from: kit.TimePicker = kit.TimePicker { time: kit.DayTime { hour: 9, minute: 30 } }
+    to: kit.TimePicker = kit.TimePicker { time: kit.DayTime { hour: 17, minute: 0 } }
+}
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let on = kit.Use {}
+    miso_ui.shelf(mut v, "Quiet hours", 24.0, w, p) { mut v =>
+        v.row("hours", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_S, align: .Center }) { mut v =>
+            kit.time_field(mut v, "from", "From", s.from, s.calendar, on, p) { m => .From(m) }
+            miso_ui.say(mut v, "to-word", "to", 0.0, kit.Text.Body.font(), p.label)
+            kit.time_field(mut v, "to", "To", s.to, s.calendar, on, p) { m => .To(m) }
+        }
+    }
+    let long = kit.Calendar { time: "HH:mm" }
+    miso_ui.shelf(mut v, "24 hours", 24.0, w, p) { mut v =>
+        kit.time_field(mut v, "long", "From, 24 hours", s.from, long, on, p) { m => .From(m) }
+    }
+    miso_ui.shelf(mut v, "States", 24.0, w, p) { mut v =>
+        v.row("states", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_M }) { mut v =>
+            for (name, use) in [("Off", kit.Use { enabled: false }), ("Focused", kit.Use { pose: .Focused })] {
+                kit.time_field(mut v, name, name, s.from, s.calendar, use, p) { _m => .Pinned }
+            }
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg { .From(m) => s.from.on(m, mut cmds), .To(m) => s.to.on(m, mut cmds), .Pinned => () }
+}
