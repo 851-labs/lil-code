@@ -1,99 +1,18 @@
 {
-  "apps/chat/accounts": {
-    "reach": 4
-  },
-  "apps/chat/accounts/live": {
-    "reach": 3
-  },
-  "apps/chat/changes": {
-    "reach": 6
-  },
-  "apps/chat/changes/screens": {
-    "reach": 1
-  },
-  "apps/chat/chrome": {
-    "reach": 1
-  },
-  "apps/chat/connection": {
-    "reach": 37
-  },
-  "apps/chat/conversation": {
-    "reach": 10
-  },
   "apps/chat/conversation/screens": {
-    "cases": 2,
-    "reach": 7
-  },
-  "apps/chat/decisions": {
-    "reach": 1
-  },
-  "apps/chat/desk": {
-    "reach": 21
-  },
-  "apps/chat/drafts": {
-    "reach": 1
-  },
-  "apps/chat/drafts/live": {
-    "reach": 2
-  },
-  "apps/chat/files": {
-    "reach": 1
-  },
-  "apps/chat/files/live": {
-    "reach": 6
+    "cases": 2
   },
   "apps/chat/protocol": {
     "cases": 1
   },
-  "apps/chat/samples": {
-    "reach": 6
-  },
-  "apps/chat/sending/screens": {
-    "reach": 8
-  },
-  "apps/chat/server": {
-    "reach": 11
-  },
-  "apps/chat/server/live": {
-    "reach": 3
-  },
-  "apps/chat/server/screens": {
-    "reach": 1
-  },
-  "apps/chat/settings": {
-    "reach": 3
-  },
-  "apps/chat/settings/screens": {
-    "reach": 3
-  },
-  "apps/chat/shortcuts": {
-    "reach": 3
-  },
-  "apps/chat/sidebar": {
-    "reach": 5
-  },
-  "apps/chat/sidebar/screens": {
-    "reach": 1
-  },
   "apps/chat/window": {
-    "cases": 1,
-    "reach": 9
-  },
-  "apps/chat/window/screens": {
-    "reach": 7
-  },
-  "apps/code": {
-    "reach": 8
+    "cases": 1
   },
   "apps/code/definitions/live": {
     "dropped": 2
   },
-  "apps/code/project": {
-    "reach": 6
-  },
   "apps/code/project/live": {
-    "dropped": 7,
-    "reach": 1
+    "dropped": 7
   },
   "apps/file-explorer": {
     "reach": 2
@@ -126,12 +45,8 @@
   "apps/git/repository/screens": {
     "reach": 5
   },
-  "apps/miso-ui": {
-    "reach": 69
-  },
   "apps/pixelbook": {
-    "cases": 1,
-    "reach": 49
+    "cases": 1
   },
   "pkg/kit": {
     "reach": 1
