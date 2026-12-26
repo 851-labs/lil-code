@@ -171,5 +171,7 @@ fn State.open(mut s: State, root: str, mut cmds: ui.Cmds<Msg>) needs { code.proj
     s.opening = .Some(Opening { ticket, root: root.clone() })
     cmds.after(std.time.millis(SLOW_MS), .Slow(ticket))
 }
+/// A text and not an `Option`: Blood can't change the value of a case in place, so each edit would take the project
+/// with its texts out and put it back, and a step that forgot to would lose them.
 fn State.has_project(s: State) -> bool { !s.project.root.is_empty() }
 fn Project.at(p: Project, path: str) -> Option<u64> { p.files.find_index({ f => f.path == path }) }

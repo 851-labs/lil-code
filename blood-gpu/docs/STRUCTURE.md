@@ -59,7 +59,7 @@ A feature has a `live` only when that has a worker or system calls of its own. F
 
 Every part that keeps state has the same shape, from a menu in the kit to the whole window.
 
-- `struct State` holds what it remembers. It has no handles and does no work of its own.
+- `struct State` holds what it remembers. It has no handles and does no work of its own. What excludes each other is an enum, except where a case would hold text that is being edited: Blood can’t change a case in place, so every edit would take the text out and put it back, and one forgotten step would lose it. Such a state is a struct, with a function that says which kind it is.
 - `enum Msg` lists what can happen to it.
 - `on(mut s, move m, mut cmds)` is the only place that changes the state. Timers, focus, scrolling and the clipboard go through `cmds`.
 - `draw(s, p, …, mut v)` reads the state and builds the frame. `p` is the palette. It changes nothing.

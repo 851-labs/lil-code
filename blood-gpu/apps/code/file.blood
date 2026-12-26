@@ -1,6 +1,8 @@
 /// An open file: what it shows, and what it waits for.
 namespace code
 
+/// One struct and not a case for each kind: a text in a case would have to be taken out and put back for every edit,
+/// see "A part of the screen" in docs/STRUCTURE.md.
 struct File {
     path: str
     name: str
